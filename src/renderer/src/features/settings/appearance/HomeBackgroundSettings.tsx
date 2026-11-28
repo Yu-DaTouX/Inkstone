@@ -61,8 +61,8 @@ const TEXT: Record<'zh-CN' | 'en-US', HomeBackgroundText> = {
     blossom: '用花簇',
     flowStyle: '风格',
     flowStyleDesc: '抖动保留色彩与细节，网点是黑白圆点。',
-    choose: '选择图片…',
-    replace: '更换图片…',
+    choose: '选择图片',
+    replace: '更换图片',
     remove: '移除',
     painting: '用内置画作',
     fade: '遮罩强度',
@@ -96,8 +96,8 @@ const TEXT: Record<'zh-CN' | 'en-US', HomeBackgroundText> = {
     blossom: 'Use blossoms',
     flowStyle: 'Style',
     flowStyleDesc: 'Dither keeps color and detail; halftone uses round monochrome dots.',
-    choose: 'Choose image…',
-    replace: 'Replace image…',
+    choose: 'Choose image',
+    replace: 'Replace image',
     remove: 'Remove',
     painting: 'Use built-in painting',
     fade: 'Mask strength',
@@ -191,21 +191,21 @@ export function HomeBackgroundSettings(): ReactElement {
         <SettingsRow settingId={mode === 'dither' ? 'appearance-home-dither-image' : 'appearance-home-image'} label={mode === 'dither' ? text.flowPicture : text.picture} description={mode === 'dither' ? text.flowPictureDesc : text.pictureDesc}>
           <div className="home-bg-picker">
             {shown ? <img className="home-bg-thumb" src={homeImageSource(shown)} alt="" data-testid="v3-home-bg-thumb" /> : null}
-            <Button size="sm" variant="secondary" icon={<ImagePlus size={14} aria-hidden />} isPending={busy} onPress={() => void pickImage()} data-testid="v3-home-bg-choose">
+            <Button variant="secondary" icon={<ImagePlus size={14} aria-hidden />} isPending={busy} onPress={() => void pickImage()} data-testid="v3-home-bg-choose">
               {shown ? text.replace : text.choose}
             </Button>
             {shown !== BUILTIN_PAINTING ? (
-              <Button size="sm" variant="ghost" icon={<Palette size={14} aria-hidden />} onPress={usePainting} data-testid="v3-home-bg-painting">
+              <Button variant="secondary" icon={<Palette size={14} aria-hidden />} onPress={usePainting} data-testid="v3-home-bg-painting">
                 {text.painting}
               </Button>
             ) : null}
             {mode === 'dither' && shown !== BUILTIN_BLOSSOM ? (
-              <Button size="sm" variant="ghost" icon={<Flower size={14} aria-hidden />} onPress={useBlossom} data-testid="v3-home-bg-blossom">
+              <Button variant="secondary" icon={<Flower size={14} aria-hidden />} onPress={useBlossom} data-testid="v3-home-bg-blossom">
                 {text.blossom}
               </Button>
             ) : null}
             {shown ? (
-              <Button size="sm" variant="ghost" icon={<Trash2 size={14} aria-hidden />} onPress={removeImage} data-testid="v3-home-bg-remove">
+              <Button variant="secondary" icon={<Trash2 size={14} aria-hidden />} onPress={removeImage} data-testid="v3-home-bg-remove">
                 {text.remove}
               </Button>
             ) : null}

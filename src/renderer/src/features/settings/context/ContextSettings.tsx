@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactElement } from 'react'
+import type { CSSProperties, ReactElement, ReactNode } from 'react'
 import { useCompactionInfo } from './use-compaction-info'
 import { useI18n } from '../../../i18n'
 import { useStore } from '../../../state/store'
@@ -34,7 +34,8 @@ function ContextUsageMeter({
   usedLabel,
   unknownText,
   markers,
-  warnAt
+  warnAt,
+  action
 }: {
   tokens: number | null
   estimated: boolean
@@ -44,6 +45,7 @@ function ContextUsageMeter({
   unknownText: string
   markers: UsageMarker[]
   warnAt: number | null
+  action?: ReactNode
 }): ReactElement {
   const shown = useTweenedNumber(tokens ?? 0)
   const measurable = windowSize > 0 && tokens !== null
@@ -60,6 +62,7 @@ function ContextUsageMeter({
           / {windowText}
         </span>
         {measurable ? <span className="settings-usage__pct">{estimated ? '≈' : ''}{Math.round(percent)}%</span> : null}
+        {action}
       </div>
       {windowSize > 0 ? (
         <div
@@ -141,15 +144,17 @@ export function ContextSettings({ piNative, lede }: { piNative: PiNativeSettings
           unknownText={text.contextUnknown}
           markers={markers}
           warnAt={autoEnabled ? effective : null}
+          action={
+            <Button
+              variant="secondary"
+              isDisabled={!available || busy || contextTokens === 0}
+              data-testid="v3-ctx-compact-now"
+              onPress={() => void compact()}
+            >
+              {text.contextCompactNow}
+            </Button>
+          }
         />
-        <Button
-          variant="secondary"
-          isDisabled={!available || busy || contextTokens === 0}
-          data-testid="v3-ctx-compact-now"
-          onPress={() => void compact()}
-        >
-          {text.contextCompactNow}
-        </Button>
       </SettingsRow>
 
       <SettingsRow settingId="session-auto-compact" label={text.contextAutoCompact}>

@@ -81,3 +81,8 @@ export function updateStatusDetail(status: AppUpdateStatus | null): string {
   if (status.phase === 'error' && status.error) parts.push(status.error)
   return parts.join(' · ')
 }
+
+export function joinDescription(parts: ReadonlyArray<string | false | null | undefined>): string {
+  const list = parts.filter((part): part is string => typeof part === 'string' && part.trim() !== '')
+  return list.map((part, index) => (index < list.length - 1 ? part.replace(/[。.]\s*$/, '') : part)).join(' · ')
+}

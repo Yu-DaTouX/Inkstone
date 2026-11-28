@@ -6,7 +6,7 @@ import { useStore } from '../../../state/store'
 import { Button, ConfirmDialog, Notice, Switch } from '../../../ui'
 import { generalText, type GeneralText } from './general-text'
 import { devicesDataText } from './devices-data-text'
-import { bytesText } from './general-model'
+import { bytesText, joinDescription } from './general-model'
 import { SettingsAdvanced, SettingsGroup, SettingsRow } from '../root/controls'
 import { settingsText } from '../settings-text'
 import { PiShareDestinationGroup } from './PiNativeSettings'
@@ -141,9 +141,7 @@ function AttachmentsRow(): ReactElement {
         label={t('pkg.attach')}
         description={
           <>
-            {t('pkg.attachDesc')}
-            <span className="settings-row__line">{t('pkg.attachAuto')}</span>
-            {size ? <span className="settings-row__line" data-testid="v3-data-attachments-size">{size}</span> : null}
+            {joinDescription([t('pkg.attachAuto'), size])}
           </>
         }
       >
@@ -406,7 +404,7 @@ export function DataSettings(): ReactElement {
           <Notice tone="stall" compact className="dd-message" data-testid="v3-data-backup-changed">
             {local.backupChanged
               .replace('{count}', String(changedTotal ?? changed.length))
-              .replace('{files}', changed.slice(0, 5).map((item) => `${item.path}${changeLabel(item.kind)}`).join(' / ') + ((changedTotal ?? changed.length) > 5 ? ' …' : ''))}
+              .replace('{files}', changed.slice(0, 5).map((item) => `${item.path}${changeLabel(item.kind)}`).join(' / '))}
           </Notice>
         ) : null}
       </>
@@ -495,12 +493,7 @@ export function DataSettings(): ReactElement {
           <SettingsRow
             settingId="data-location"
             label={text.dataLocation}
-            description={
-              <>
-                {text.dataLocationDesc}
-                <StorageFacts info={info} text={text} />
-              </>
-            }
+            description={<StorageFacts info={info} text={text} />}
           >
             {info ? (
               <Button variant="secondary" onPress={() => void window.yan.revealPath(info.realDir)}>
@@ -513,9 +506,8 @@ export function DataSettings(): ReactElement {
             label={text.dataMove}
             description={
               <>
-                {local.dataMoveDesc}
+                {info && !info.movable ? text.dataNotMovable : local.dataMoveDesc}
                 {target ? <span className="settings-row__line">{text.dataTarget.replace('{path}', target)}</span> : null}
-                {info && !info.movable ? <span className="settings-row__line">{text.dataNotMovable}</span> : null}
               </>
             }
           >

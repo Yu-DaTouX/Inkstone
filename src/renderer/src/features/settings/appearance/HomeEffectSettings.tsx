@@ -219,7 +219,7 @@ export function HomeEffectSettings({ target, params, preset }: { target: Target;
         </>
       ) : null}
       <SettingsRow settingId="appearance-home-params-reset" label={text.resetLabel}>
-        <Button size="sm" variant="ghost" onPress={() => updateHomeParams({ ...HOME_PARAM_DEFAULTS, ...preset })} data-testid="v3-home-params-reset">
+        <Button variant="secondary" onPress={() => updateHomeParams({ ...HOME_PARAM_DEFAULTS, ...preset })} data-testid="v3-home-params-reset">
           {text.reset}
         </Button>
       </SettingsRow>

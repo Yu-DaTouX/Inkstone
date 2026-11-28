@@ -12,7 +12,7 @@ import { useStore } from '../../../state/store'
 import { Badge, Button, EmptyState, ListBoxItem, Notice, QrCode, Select, settingCardClass, Switch } from '../../../ui'
 import { generalText, type GeneralText } from './general-text'
 import { devicesDataText } from './devices-data-text'
-import { formatWhen } from './general-model'
+import { formatWhen, joinDescription } from './general-model'
 import { Segmented, SettingsGroup, SettingsRow } from '../root/controls'
 import { settingsText } from '../settings-text'
 import { RelayPairingPanel, RelayRows, relaySettingsOf } from './RelaySettings'
@@ -340,15 +340,13 @@ function DevicesSettingsInner(): ReactElement {
           description={
             <>
               {text.devicesEnableDesc}
-              <span className="settings-row__status">
-                {status?.running ? (
+              {status?.running ? (
+                <span className="settings-row__status">
                   <Badge tone="ok">
                     {text.devicesRunning} · {status.host}:{status.port}
                   </Badge>
-                ) : (
-                  <Badge tone="neutral">{text.devicesStopped}</Badge>
-                )}
-              </span>
+                </span>
+              ) : null}
               {startError ? (
                 <span className="settings-row__desc settings-row__desc--error settings-row__line" role="alert" data-testid="v3-devices-start-error">
                   {text.devicesStartFailed.replace('{error}', startError)}
@@ -370,18 +368,7 @@ function DevicesSettingsInner(): ReactElement {
           block={pairing}
           settingId="devices-pair"
           label={text.devicesPair}
-          description={
-            <>
-              {text.devicesPairDesc}
-              {!pairing
-                ? pairHints.map((hint) => (
-                    <span key={hint} className="settings-row__line">
-                      {hint}
-                    </span>
-                  ))
-                : null}
-            </>
-          }
+          description={joinDescription([text.devicesPairDesc, ...(pairing ? [] : pairHints)])}
         >
           {directPairing ? (
             <div className="settings-device dd-pairing" data-testid="v3-devices-pairing">

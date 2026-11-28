@@ -54,7 +54,7 @@ export function Entry({
   control,
   meta,
   metaTitle,
-  metaWrap,
+  metaWrap = true,
   actions,
   children,
   testId,

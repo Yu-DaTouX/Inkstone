@@ -11,7 +11,7 @@ export function AntigravitySettingsRow() {
   const { discovery, discover } = useAntigravityDiscovery(cwd)
   const count = discovery?.models?.length ?? 0
   const empty = discovery?.models?.length === 0
-  const actionLabel = discovery?.loading ? (en ? 'Checking…' : '正在检测…')
+  const actionLabel = discovery?.loading ? (en ? 'Checking' : '正在检测')
     : discovery?.error || empty ? (en ? 'Retry discovery' : '重新检测')
       : count > 0 ? (en ? 'Refresh models' : '刷新模型') : (en ? 'Connect CLI' : '连接 CLI')
   return (

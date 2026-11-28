@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
-import { useI18n } from '../../../i18n'
+import { useI18n, useT } from '../../../i18n'
 import { BUILD_INFO, formatBuildTime } from '../../../../../shared/build-info'
 import type { AppUpdateStatus } from '../../../../../shared/app-update'
 import { useStore } from '../../../state/store'
@@ -28,6 +28,7 @@ export interface AboutSettingsProps {
 export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): ReactElement {
   const { lang } = useI18n()
   const text = generalText(lang)
+  const t = useT()
   const settingsCopy = settingsText(lang)
   const piInfo = useStore((s) => s.piInfo)
   const redetectPi = useStore((s) => s.redetectPi)
@@ -36,7 +37,10 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
   const [detecting, setDetecting] = useState(false)
   const [confirmInstall, setConfirmInstall] = useState(false)
   const [error, setError] = useState('')
+  const [installRequested, setInstallRequested] = useState(false)
+  const installStage = status?.installing ?? (installRequested ? 'backup' : undefined)
   const downloading = status?.phase === 'downloading'
+  const fastPoll = downloading || installStage !== undefined
   const alive = useRef(true)
 
   useEffect(() => {
@@ -53,12 +57,12 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
         })
     }
     refresh()
-    const id = window.setInterval(refresh, downloading ? 1000 : 5000)
+    const id = window.setInterval(refresh, fastPoll ? 1000 : 5000)
     return () => {
       alive.current = false
       window.clearInterval(id)
     }
-  }, [downloading])
+  }, [fastPoll])
 
   const act = (action: 'check' | 'download'): void => {
     setError('')
@@ -74,13 +78,21 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
 
   const install = (): void => {
     setConfirmInstall(false)
+    if (installStage) return
+    setError('')
+    setInstallRequested(true)
     void window.yan.appUpdate
       .install()
-      .then((result) => {
+      .then(async (result) => {
         if (!result.ok && alive.current) setError(result.error ?? '')
+        const next = await window.yan.appUpdate.status()
+        if (alive.current) setStatus(next)
       })
       .catch((cause) => {
         if (alive.current) setError(cause instanceof Error ? cause.message : String(cause))
+      })
+      .finally(() => {
+        if (alive.current) setInstallRequested(false)
       })
   }
 
@@ -96,6 +108,8 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
   const phase = status ? text[PHASE_TEXT[status.phase]] : text.aboutPhaseIdle
   const detail = updateStatusDetail(status)
   const percent = updatePercent(status)
+  const installText = installStage === 'restart' ? t('settings.about.installRestart') : t('settings.about.installBackup')
+  const installStep = installStage === 'restart' ? 2 : 1
 
   return (
     <section className="settings-section" data-testid="v3-about-settings">
@@ -123,10 +137,23 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
           label={text.aboutUpdates}
           description={
             <>
-              <span data-testid="v3-about-update-state" className={status?.phase === 'error' ? 'settings-row__desc--error' : undefined}>
-                {detail ? `${phase} · ${detail}` : phase}
+              <span data-testid="v3-about-update-state" className={status?.phase === 'error' && !installStage ? 'settings-row__desc--error' : undefined}>
+                {installStage
+                  ? `${installText} · ${t('settings.about.installStep', { n: installStep })}`
+                  : detail
+                    ? `${phase} · ${detail}`
+                    : phase}
               </span>
-              {percent !== null ? (
+              {installStage ? (
+                <ProgressBar
+                  aria-label={installText}
+                  isIndeterminate
+                  tone="run"
+                  className="about-update-progress"
+                  data-testid="v3-about-update-install-progress"
+                  data-stage={installStage}
+                />
+              ) : percent !== null ? (
                 <ProgressBar aria-label={text.aboutPhaseDownloading} value={percent} className="about-update-progress" data-testid="v3-about-update-progress" />
               ) : null}
             </>
@@ -147,14 +174,19 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
               {text.aboutUpdateDownload}
             </Button>
           ) : null}
-          {status?.phase === 'downloaded' ? (
-            <Button variant="primary" data-testid="v3-about-update-install" onPress={() => setConfirmInstall(true)}>
-              {text.aboutUpdateInstall}
+          {status?.phase === 'downloaded' || installStage ? (
+            <Button
+              variant="primary"
+              isDisabled={installStage !== undefined}
+              data-testid="v3-about-update-install"
+              onPress={() => setConfirmInstall(true)}
+            >
+              {installStage ? t('settings.about.installing') : text.aboutUpdateInstall}
             </Button>
           ) : null}
           <Button
             variant="secondary"
-            isDisabled={!status || status.phase === 'checking' || status.phase === 'downloading'}
+            isDisabled={!status || installStage !== undefined || status.phase === 'checking' || status.phase === 'downloading'}
             data-testid="v3-about-update-check"
             onPress={() => act('check')}
           >
@@ -188,7 +220,7 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
           label={text.aboutPi}
           description={
             <>
-              {text.aboutPiDesc.replace(/[。.]$/, '')} · {piSourceLabel(piInfo?.source)} {piInfo?.version ?? '—'}
+              {text.aboutPiDesc} {piSourceLabel(piInfo?.source)} · {piInfo?.version ?? '—'}
               {piInfo?.error ? <span className="settings-row__line settings-row__desc--error">{piInfo.error}</span> : null}
             </>
           }

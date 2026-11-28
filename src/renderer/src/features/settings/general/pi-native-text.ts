@@ -84,7 +84,7 @@ const ZH: PiNativeText = {
   trustAlways: '总是信任',
   trustNever: '从不信任',
   share: '会话分享',
-  shareDesc: '仅用于 pi 终端：自动时优先 Radius，否则用 Gist。砚桌面 /share 固定使用 GitHub Gist，上传前会询问。',
+  shareDesc: '仅影响 pi 终端；砚的 /share 固定用 GitHub Gist。',
   shareAuto: '自动',
   shareGist: 'GitHub Gist',
   shareRadius: 'Radius'
@@ -129,7 +129,7 @@ const EN: PiNativeText = {
   trustAlways: 'Always trust',
   trustNever: 'Never trust',
   share: 'Session sharing',
-  shareDesc: 'Pi terminal only: Auto prefers Radius, then Gist. Inkstone desktop /share uses GitHub Gist and asks before uploading.',
+  shareDesc: 'Pi terminal only; Inkstone /share always uses GitHub Gist.',
   shareAuto: 'Auto',
   shareGist: 'GitHub Gist',
   shareRadius: 'Radius'

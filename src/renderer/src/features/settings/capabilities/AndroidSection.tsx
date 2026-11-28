@@ -98,7 +98,7 @@ export function AndroidSection(): ReactElement {
                 meta={[
                   install.state === 'running'
                     ? install.phase === 'download'
-                      ? t('android.progress', { got: fmtBytes(install.received), total: install.total ? fmtBytes(install.total) : '…' })
+                      ? t('android.progress', { got: fmtBytes(install.received), total: install.total ? fmtBytes(install.total) : '—' })
                       : t(`android.phase.${install.phase}` as 'android.phase.extract')
                     : null
                 ]}

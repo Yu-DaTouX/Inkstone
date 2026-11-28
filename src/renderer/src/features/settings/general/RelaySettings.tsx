@@ -4,6 +4,7 @@ import type { RemoteAccessSettings, RemoteAccessStatus, RemoteRelaySettings } fr
 import { Badge, Button, isImeComposing, QrCode, Switch, TextField } from '../../../ui'
 import { SettingsRow } from '../root/controls'
 import { devicesDataText } from './devices-data-text'
+import { joinDescription } from './general-model'
 
 const RELAY_PLACEHOLDER = 'https://relay.example.com'
 
@@ -45,8 +46,7 @@ export function RelayRows({ saved, status, busy, configure }: RelayRowsProps): R
         label={t('remote.relay')}
         description={
           <>
-            {t('remote.relayDesc')}
-            {needsUrl ? <span className="settings-row__line">{text.relayNeedsUrl}</span> : null}
+            {joinDescription([t('remote.relayDesc'), needsUrl && text.relayNeedsUrl])}
             {relay.enabled ? (
               <span className="settings-row__status">
                 {state?.connected ? (

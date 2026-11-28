@@ -7,12 +7,12 @@ import { SettingsRow } from '../settings/root/controls'
 const TEXT = {
   'zh-CN': {
     label: '记录界面问题',
-    desc: '按 Ctrl+Alt+F 存下刚才一分钟的界面；跳动、卡顿、连点和报错也会自动存。只存本机，7 天后清理。',
+    desc: 'Ctrl+Alt+F 保存最近一分钟的界面，异常时自动保存；7 天后清理。',
     open: '打开文件夹'
   },
   'en-US': {
     label: 'Record UI friction',
-    desc: 'Ctrl+Alt+F saves the last minute of the interface; jumps, stalls, repeated clicks and errors save on their own. Local only, cleared after 7 days.',
+    desc: 'Ctrl+Alt+F saves the last minute of UI, glitches save on their own; cleared after 7 days.',
     open: 'Open folder'
   }
 } as const

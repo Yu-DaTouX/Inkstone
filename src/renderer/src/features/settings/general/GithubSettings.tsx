@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import type { GithubAccountStatus } from '../../../../../shared/github'
 import { useT } from '../../../i18n'
 import { useStore } from '../../../state/store'
-import { Button, MiddleTruncate } from '../../../ui'
+import { Button } from '../../../ui'
 import { SettingsGroup, SettingsRow } from '../root/controls'
 
 export function GithubSettingsGroup(): ReactElement {
@@ -53,18 +53,13 @@ export function GithubSettingsGroup(): ReactElement {
       <SettingsRow
         settingId="github-clone-dir"
         label={t('settings.github.cloneDir')}
-        description={
-          <>
-            {t('settings.github.cloneDirDesc')}
-            <MiddleTruncate className="settings-path" value={cloneDir || fallbackDir} />
-          </>
-        }
+        description={<span className="settings-path">{cloneDir || fallbackDir}</span>}
       >
         <Button variant="secondary" onPress={() => void choose()} data-testid="v3-github-clone-dir-choose">
           {t('settings.github.choose')}
         </Button>
         {cloneDir ? (
-          <Button variant="ghost" onPress={() => void patchSettings({ cloneDir: '' })} data-testid="v3-github-clone-dir-reset">
+          <Button variant="secondary" onPress={() => void patchSettings({ cloneDir: '' })} data-testid="v3-github-clone-dir-reset">
             {t('settings.github.reset')}
           </Button>
         ) : null}

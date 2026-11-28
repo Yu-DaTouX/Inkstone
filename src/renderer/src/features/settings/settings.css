@@ -278,7 +278,7 @@
 
   .settings-usage__head {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: var(--s-6);
     min-width: 0;
   }
@@ -299,6 +299,7 @@
 
   .settings-usage__pct {
     margin-left: auto;
+    margin-right: var(--s-4);
     color: var(--fg2);
     font-size: var(--t-footnote);
     font-variant-numeric: tabular-nums;

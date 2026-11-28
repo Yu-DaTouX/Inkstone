@@ -27,8 +27,8 @@ export const DATA_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     id: 'devices-relay',
     section: 'devices',
-    zh: '中继接入（不用 Tailscale）',
-    en: 'Relay access (no Tailscale)',
+    zh: '中继接入',
+    en: 'Relay access',
     keywords: ['中继', 'relay', '礁石', 'reef'],
     more: true
   },

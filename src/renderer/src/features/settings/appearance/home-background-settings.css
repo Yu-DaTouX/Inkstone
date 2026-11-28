@@ -8,8 +8,8 @@
 
   .home-bg-thumb {
     flex: none;
-    width: 64px;
-    height: 40px;
+    width: 52px;
+    height: 32px;
     object-fit: cover;
     border-radius: var(--r-sm);
     box-shadow: var(--ring-line);

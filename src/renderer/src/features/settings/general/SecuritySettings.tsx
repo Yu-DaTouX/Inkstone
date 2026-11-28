@@ -3,7 +3,7 @@ import { useI18n, useT } from '../../../i18n'
 import { PERMISSION_MODES, normalizePermissionMode, type PermissionMode } from '../../../../../shared/approval'
 import type { PinnedNetworkStatus, UserBrowserStatusView } from '../../../../../shared/ipc'
 import { useStore } from '../../../state/store'
-import { Button, ConfirmDialog, EmptyState, MiddleTruncate, Switch } from '../../../ui'
+import { Button, ConfirmDialog, EmptyState, Switch } from '../../../ui'
 import { generalText } from './general-text'
 import { permissionNeedsConfirm } from './general-model'
 import { SettingsGroup, SettingsRow, Segmented } from '../root/controls'
@@ -28,7 +28,7 @@ export function AllowRootsList({ roots, emptyText, removeText, onRemove }: Allow
     <ul className="settings-roots" data-testid="v3-security-roots">
       {roots.map((path) => (
         <li className="settings-root" key={path} data-testid="v3-security-root">
-          <MiddleTruncate className="settings-root__path" value={path} />
+          <span className="settings-root__path">{path}</span>
           <Button size="sm" variant="danger" onPress={() => onRemove(path)}>
             {removeText}
           </Button>

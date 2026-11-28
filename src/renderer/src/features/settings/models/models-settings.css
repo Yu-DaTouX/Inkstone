@@ -177,6 +177,10 @@
     grid-row: 1;
   }
 
+  .ms-service:has(> .ms-service-detail) > .ms-service-actions:not(:has(.ms-key-edit)) {
+    grid-row: 1 / span 2;
+  }
+
   .ms-service-detail {
     display: flex;
     flex-direction: column;

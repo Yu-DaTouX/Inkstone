@@ -49,7 +49,7 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'session-images-resize', section: 'session', zh: '自动缩小大图', en: 'Shrink large images', keywords: ['图片', '缩放', 'image', 'resize'], more: true },
   { id: 'session-images-block', section: 'session', zh: '不向模型发送图片', en: 'Never send images to the model', keywords: ['图片', '屏蔽', 'image', 'block'], more: true },
 
-  { id: 'notifications-sound', section: 'notifications', zh: '提示音总开关', en: 'Sound', keywords: ['声音', '提示音', '响铃', 'sound', 'chime'] },
+  { id: 'notifications-sound', section: 'notifications', zh: '提示音', en: 'Sound', keywords: ['声音', '提示音', '响铃', 'sound', 'chime'] },
   { id: 'notifications-system', section: 'notifications', zh: '系统通知', en: 'System notifications', keywords: ['通知', '弹窗', 'notification'] },
   { id: 'notifications-volume', section: 'notifications', zh: '音量', en: 'Volume', keywords: ['声音大小', '试听', 'volume'] },
   { id: 'notifications-event-done', section: 'notifications', zh: '回合完成', en: 'Turn done', keywords: ['完成提醒', '试听', 'done'] },

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from 'rea
 import type { PromptTemplateDirectories } from '../../../../../shared/ipc'
 import { useStore } from '../../../state/store'
 import { FolderOpen } from '../../../ui/icons'
-import { Button, IconButton, MiddleTruncate } from '../../../ui'
+import { Button, IconButton } from '../../../ui'
 import { useCapsText } from './text'
 import { Empty, Entry, Group, Meta, Panel, Warn } from './parts'
 import { promptCommands } from './model'
@@ -108,7 +108,7 @@ export function PromptsSection(): ReactElement {
                   }
                 >
                   <Meta>
-                    <MiddleTruncate value={path} />
+                    {path}
                   </Meta>
                 </Entry>
               ) : null

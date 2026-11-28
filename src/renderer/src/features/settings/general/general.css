@@ -40,6 +40,7 @@
   .settings-root__path {
     flex: 1 1 0;
     min-width: 0;
+    overflow-wrap: anywhere;
     color: var(--fg2);
     font-family: var(--font-mono);
     font-size: var(--t-footnote);

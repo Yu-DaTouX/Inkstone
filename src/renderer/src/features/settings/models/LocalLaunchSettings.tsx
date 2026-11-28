@@ -381,7 +381,6 @@ export function LocalLaunchSettings(): ReactElement | null {
                     </div>
                     <Button
                       variant="secondary"
-                      size="sm"
                       isDisabled={!!busy}
                       icon={<Plus size={13} aria-hidden />}
                       data-testid={`ms-local-add-model-${item.provider}`}
@@ -427,7 +426,6 @@ export function LocalLaunchSettings(): ReactElement | null {
                             {item.models.length > 1 ? (
                               <Button
                                 variant="ghost"
-                                size="sm"
                                 isDisabled={!!busy}
                                 icon={<Trash2 size={13} aria-hidden />}
                                 data-testid={`ms-local-model-remove-${model.id}`}
@@ -481,7 +479,6 @@ export function LocalLaunchSettings(): ReactElement | null {
                           <div className="ms-custom-actions">
                             <Button
                               variant="secondary"
-                              size="sm"
                               isDisabled={!!busy}
                               aria-label={`${t('localLaunch.detect')} · ${model.name || model.id}`}
                               data-testid={`ms-local-model-detect-${model.id}`}
@@ -491,7 +488,6 @@ export function LocalLaunchSettings(): ReactElement | null {
                             </Button>
                             <Button
                               variant="primary"
-                              size="sm"
                               isDisabled={!!busy || !cmdDirty}
                               aria-label={`${t('localLaunch.save')} · ${model.name || model.id}`}
                               data-testid={`ms-local-model-save-${model.id}`}
@@ -511,7 +507,6 @@ export function LocalLaunchSettings(): ReactElement | null {
                         <span className="ms-local-shared-title">{t('localLaunch.addTitle', { provider: item.name })}</span>
                         <Button
                           variant="secondary"
-                          size="sm"
                           isDisabled={!!busy}
                           data-testid={`ms-local-add-detect-${item.provider}`}
                           onPress={() => void detectForAdd(item)}
@@ -668,7 +663,6 @@ export function LocalLaunchSettings(): ReactElement | null {
                       {showSharedCmd ? (
                         <Button
                           variant="secondary"
-                          size="sm"
                           isDisabled={!!busy}
                           data-testid={`ms-local-launch-detect-${item.provider}`}
                           onPress={() => void detectShared(item)}
@@ -678,7 +672,6 @@ export function LocalLaunchSettings(): ReactElement | null {
                       ) : null}
                       <Button
                         variant="primary"
-                        size="sm"
                         isDisabled={!!busy || !sharedDirty(item)}
                         aria-label={`${t('localLaunch.save')} · ${t('localLaunch.sharedTitle')}`}
                         data-testid={`ms-local-launch-save-${item.provider}`}
