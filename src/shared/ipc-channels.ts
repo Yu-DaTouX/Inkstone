@@ -72,14 +72,6 @@ export interface IpcChannelMap {
   'yan:packages:list': Contract<B['packages']['list']>
   'yan:packages:action': Contract<B['packages']['action']>
 
-  'yan:mcpAppView:prepare': Contract<B['mcpApps']['prepare']>
-  'yan:mcpAppView:dispatch': Contract<B['mcpApps']['dispatch']>
-  'yan:mcpAppView:release': Contract<B['mcpApps']['release']>
-  'yan:mcpAppView:audit': Contract<B['mcpApps']['audit']>
-  'yan:mcpAppView:snapshot': Contract<B['mcpApps']['snapshot']>
-  'yan:mcpAppView:refresh': Contract<B['mcpApps']['refresh']>
-  'yan:mcpAppView:hostContext': Contract<B['mcpApps']['hostContext']>
-
   'yan:github:status': Contract<B['github']['status']>
   'yan:github:createDefaults': Contract<B['github']['createDefaults']>
   'yan:github:list': Contract<B['github']['list']>

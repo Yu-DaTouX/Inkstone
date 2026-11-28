@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import { YAN_DIR } from './paths'
 import { HtmlArtifactPreviewStore } from './html-artifact-preview-store'
 import { HTML_ARTIFACT_CSP, HTML_ARTIFACT_SCHEME, htmlArtifactAsset, htmlArtifactToken, withPreviewRuntime } from '../shared/html-artifact-preview'
-import { parseMcpAppUrl } from '../shared/mcp-app-preview'
 import { withBundledLibs } from './artifact-libs'
 import { pinnedGuardStatus } from './net/pinned-network'
 
@@ -53,9 +52,7 @@ export function registerHtmlArtifactProtocol(): void {
     }
     const source = details.frame?.url ?? ''
     if (details.resourceType === 'subFrame') {
-      const controlled =
-        htmlArtifactPreviews.read(details.url) !== null || parseMcpAppUrl(details.url) !== null
-      callback({ cancel: !controlled })
+      callback({ cancel: htmlArtifactPreviews.read(details.url) === null })
     } else if (isPreviewUrl(source) || isPreviewUrl(details.referrer)) {
       callback({ cancel: !/^(data:|blob:)/.test(details.url) && !sameSnapshotAsset(details.url, isPreviewUrl(source) ? source : details.referrer) })
     } else {
@@ -74,7 +71,7 @@ export function guardHtmlArtifactFrames(contents: WebContents): void {
     if (event.isMainFrame) return
     const parentInitiated = event.initiator === contents.mainFrame
     const directChild = event.frame?.parent === contents.mainFrame
-    const controlled = htmlArtifactPreviews.read(event.url) !== null || parseMcpAppUrl(event.url) !== null
+    const controlled = htmlArtifactPreviews.read(event.url) !== null
     if (!parentInitiated || !directChild || !controlled) event.preventDefault()
   })
 }

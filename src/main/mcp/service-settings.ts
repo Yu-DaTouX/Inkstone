@@ -23,35 +23,6 @@ export interface McpSettingsHost {
   isBusy?(): boolean
   nativeConfigChanged: boolean | null
   assertContext?(): void
-  refreshManagedTools?(): Promise<{ ok: boolean; warning?: string }>
-  managedToolsChanged?(): string[]
-}
-
-const MANAGED_REFRESH_TIMEOUT_MS = 15_000
-
-async function refreshManagedSnapshot(host: McpSettingsHost): Promise<string | undefined> {
-  if (!host.refreshManagedTools) return undefined
-  let timer: NodeJS.Timeout | undefined
-  try {
-    const timeout = new Promise<{ ok: boolean; warning?: string }>((resolve) => {
-      timer = setTimeout(() => resolve({ ok: false, warning: pick('刷新超时，仍在后台继续', 'Timed out; still refreshing in the background') }), MANAGED_REFRESH_TIMEOUT_MS)
-    })
-    const result = await Promise.race([host.refreshManagedTools(), timeout])
-    return result.ok && !result.warning ? undefined : (result.warning ?? pick('未知原因', 'unknown reason'))
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error)
-  } finally {
-    if (timer) clearTimeout(timer)
-  }
-}
-
-async function managedResult(host: McpSettingsHost, takesEffect: NonNullable<McpSettingsResult['takesEffect']>): Promise<McpSettingsResult> {
-  const warning = await refreshManagedSnapshot(host)
-  return { ok: true, takesEffect, ...(warning ? { warning: pick(`托管工具列表没有更新：${warning}`, `The managed tool list was not updated: ${warning}`) } : {}) }
-}
-
-function isManagedEntry(entry: ObjectValue): boolean {
-  return entry.ownedBy === 'inkstone' && entry.appHost !== undefined
 }
 
 function object(value: unknown): ObjectValue | null {
@@ -141,6 +112,7 @@ function serviceSnapshot(host: McpSettingsHost, data: Awaited<ReturnType<typeof 
       connection: endpoint(config as unknown as ObjectValue), special: config.id === WINDOWS_MCP_SERVER_ID
     }
     const matching = config.projectScope ? nativeProject : nativeGlobal
+    if (!service.special && !matching) errors.push(pick(`服务 ${name} 还在砚的旧配置（${data.hostPath}）里，没能自动搬到 pi 原生：多半是名称含 pi 不接受的字符、所属项目已不在，或 pi 的 mcp.json 写不进去。处理后重启砚会再试一次`, `Service ${name} is still in Inkstone's legacy config (${data.hostPath}) and could not be moved to pi native, usually because its name has characters pi does not accept, its project is gone, or pi's mcp.json could not be written. Fix it and restart Inkstone to retry`))
     if (matching) {
       if (config.enabled !== false) { matching.conflict = true; errors.push(pick(`服务 ${name} 同时出现在 pi 与砚的配置里，请在配置文件中删除其中一份`, `Service ${name} is configured in both pi and Inkstone. Remove one of them from its config file`)) }
       continue
@@ -156,9 +128,7 @@ function serviceSnapshot(host: McpSettingsHost, data: Awaited<ReturnType<typeof 
     if (host.project) projectServices.push({ ...global[global.length - 1], inherited: true })
   }
   if (host.project && !host.projectTrusted && Object.keys(data.project?.servers ?? {}).length) errors.push(pick('项目尚未受信任，项目配置暂不生效', 'Project is not trusted. Project config is not in effect'))
-  const listedHosts = new Set([...global, ...projectServices].filter((service) => service.backend === 'host' && service.enabled).map((service) => service.name))
-  const managedToolsChanged = (host.managedToolsChanged?.() ?? []).filter((name) => listedHosts.has(name))
-  return { context: host.context, revision: data.revision, project: host.project, projectTrusted: host.projectTrusted, global, projectServices, errors, busy: host.busy, nativeConfigChanged: host.nativeConfigChanged, ...(managedToolsChanged.length ? { managedToolsChanged } : {}) }
+  return { context: host.context, revision: data.revision, project: host.project, projectTrusted: host.projectTrusted, global, projectServices, errors, busy: host.busy, nativeConfigChanged: host.nativeConfigChanged }
 }
 
 function nativeText(doc: Document): string {
@@ -222,22 +192,6 @@ export function changeMcpServiceSettings(host: McpSettingsHost, input: McpSettin
         const target = input.scope === 'global' ? data.global : data.project!
         if (data.global.servers[name] || data.project?.servers[name] || data.loaded.servers.some((server) => server.id === name)) throw new Error(pick('已有同名服务，请使用现有条目或更换名称', 'A service with this name exists. Use it or pick another name'))
         const config = validateConfig(input.config)
-        if (input.owner === 'inkstone') {
-          const document = data.loaded.document ?? []
-          const list = Array.isArray(document) ? document : object(document)?.servers
-          if (!Array.isArray(list)) throw new Error(pick('砚的 MCP 配置格式有误', 'Invalid Inkstone MCP config format'))
-          list.push({
-            id: name,
-            transport: config.url ? 'http' : 'stdio',
-            ...config,
-            ...(input.scope === 'project' ? { projectScope: host.project!.id } : {}),
-            ownedBy: 'inkstone',
-            appHost: { at: new Date().toISOString(), natives: [] }
-          })
-          host.assertContext?.()
-          await atomicWrite(data.hostPath, `${JSON.stringify(document, null, 2)}\n`, nativeMcpTextFingerprint(data.hostText))
-          return await managedResult(host, 'new-session')
-        }
         target.servers[name] = config
         await writeDocuments(host, [target])
         return { ok: true, takesEffect: 'new-session' }
@@ -254,7 +208,6 @@ export function changeMcpServiceSettings(host: McpSettingsHost, input: McpSettin
         if (!Array.isArray(list)) throw new Error(pick('旧服务配置格式有误', 'Invalid legacy service config format'))
         const entry = list.find((item) => object(item)?.id === service.name) as ObjectValue | undefined
         if (!entry) throw new Error(pick('服务已不存在，请重新读取列表', 'Service no longer exists. Reload the list'))
-        const managed = isManagedEntry(entry)
         if (input.action === 'move') {
           if (input.scope === 'project') entry.projectScope = host.project!.id
           else delete entry.projectScope
@@ -270,8 +223,7 @@ export function changeMcpServiceSettings(host: McpSettingsHost, input: McpSettin
         host.assertContext?.()
         if (host.isBusy?.() ?? host.busy) throw new Error(pick('有任务正在运行，任务结束后可调整此服务', 'A task is running. Adjust this service after it finishes'))
         await atomicWrite(data.hostPath, `${JSON.stringify(document, null, 2)}\n`, nativeMcpTextFingerprint(data.hostText))
-        if (!managed) return { ok: true, takesEffect: 'next-call' }
-        return await managedResult(host, input.action === 'remove' || input.action === 'disable' ? 'next-call-list-later' : 'new-session')
+        return { ok: true, takesEffect: 'next-call' }
       }
       const origin = service.scope === 'global' ? data.global : data.project!
       if (input.action === 'move') {

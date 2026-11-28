@@ -155,45 +155,15 @@ function postJson(url, body, { token, signal } = {}) {
   })
 }
 
-section('L1 真实 native-exe：薄层加载 + mcp-app-proxy 注册与宿主执行')
+section('L1 真实 native-exe：薄层加载')
 try {
   const bag = makeFixture('l1')
-  const snapshotPath = join(bag.baseDir, 'proxy-tools.json')
-  writeFileSync(snapshotPath, JSON.stringify({
-    version: 1,
-    generatedAt: new Date().toISOString(),
-    source: 'pb2-fixture',
-    tools: [{ name: 'mcp__demo__echo', serverId: 'demo', toolName: 'echo', description: 'PB2 synthetic echo tool', inputSchema: { type: 'object', properties: { message: { type: 'string' } } }, annotations: { readOnlyHint: true } }],
-    servers: [],
-    excluded: []
-  }))
-  const calls = []
-  const caps = new CapabilityServer({
-    opsDir: join(bag.baseDir, 'ops'),
-    onlyCommands: ['mcp.app.call'],
-    handlers: {
-      run: async (command, params) => {
-        calls.push({ command, params })
-        if (command === 'mcp.app.call') return { summary: { text: 'host-proxy-ok' } }
-        throw new Error(`unexpected ${command}`)
-      }
-    }
-  })
-  const endpoint = await caps.start({ sessionId: 'pb2-session', projectId: 'pb2-project' })
-  const provider = await startProvider({ tools: [{ name: 'mcp__demo__echo', args: { message: 'hi' } }] })
+  const provider = await startProvider({ tools: [] })
   const diagOut = join(bag.baseDir, 'tools.json')
   const rpc = launch('candidate', bag, {
     port: provider.port,
     args: [...thinExtensionArgs(), '--extension', DIAG_FIXTURE],
-    env: {
-      DIAG_TOOLS_OUT: diagOut,
-      YAN_CLI_URL: endpoint.url,
-      YAN_CLI_TOKEN: endpoint.token,
-      YAN_SESSION_ID: 'pb2-session',
-      YAN_PROJECT_ID: 'pb2-project',
-      YAN_MCP_APP_TOOLS: snapshotPath,
-      YAN_MCP_APP_PROJECT_ID: 'pb2-project'
-    }
+    env: { DIAG_TOOLS_OUT: diagOut, YAN_SESSION_ID: 'pb2-session', YAN_PROJECT_ID: 'pb2-project' }
   })
   rpc.spawn()
   const state = await rpc.command('get_state', {}, { timeoutMs: 60000 })
@@ -204,22 +174,12 @@ try {
   for (const expected of ['read', 'write', 'edit', 'bash', 'codemode', 'diag_danger']) {
     check(names.has(expected), `L1 工具可见：${expected}`)
   }
-  check(names.has('mcp__demo__echo'), 'L1 mcp-app-proxy 注册了快照工具', JSON.stringify([...names]))
+  check(![...names].some((name) => name.startsWith('mcp__')), 'L1 薄层不再注册托管 MCP 工具', JSON.stringify([...names]))
   const diag = (toolFile?.tools ?? []).find((t) => t.name === 'diag_danger')
   check(diag?.annotations?.destructiveHint === true, 'L1 diag_danger 危险注解保留')
   check(rpc.__events.some((e) => e.type === 'session_start') || state.data?.sessionId, 'L1 会话已建立')
-
-  await rpc.command('prompt', { message: 'call proxy tool' }, { timeoutMs: 60000 })
-  check(await waitForSettled(rpc, { timeoutMs: 60000 }), 'L1 一轮结束')
-  const msgs = await rpc.command('get_messages', {}, { timeoutMs: 20000 })
-  const proxyResult = (msgs.data?.messages ?? []).find((m) => (m.role === 'toolResult' || m.role === 'tool') && m.toolName === 'mcp__demo__echo')
-  check(!!proxyResult && !proxyResult.isError, 'L1 代理工具执行未报错')
-  check(JSON.stringify(proxyResult?.content ?? '').includes('host-proxy-ok'), 'L1 结果来自宿主 mcp.app.call 端点')
-  check(calls.some((c) => c.command === 'mcp.app.call' && c.params?.toolName === 'echo'), 'L1 宿主收到 mcp.app.call')
-  check(calls.every((c) => c.command !== 'danger.confirm'), 'L1 只读注解未触发危险确认')
   await rpc.close()
   await closeServer(provider.server)
-  caps.stop()
 } catch (error) {
   check(false, 'L1 场景异常结束', String(error?.stack ?? error).slice(0, 600))
 }

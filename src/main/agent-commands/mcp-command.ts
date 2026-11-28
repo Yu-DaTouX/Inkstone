@@ -5,7 +5,6 @@ import { paramString } from '../command-params'
 import { YAN_DIR } from '../paths'
 import type { McpConnectionManager } from '../mcp/connection-manager'
 import { callMcpTool, describeMcpTool, McpToolError } from '../mcp/tool-service'
-import { assertLegacyMcpAccessBlocked } from '../mcp/app-proxy-service'
 import { mcpApprovalNeeded, mcpCallDanger, mcpCallsAskInMode } from '../../shared/mcp-approval'
 import { APPROVAL_DETAIL_MAX, type ApprovalDecision, type ApprovalOwner } from '../../shared/approval'
 import type { DangerConfirmPrompt } from '../agent'
@@ -161,7 +160,6 @@ export async function runMcpCommand(host: McpCommandHost, action: string, params
     throw new CapabilityCommandError('mcp_tool_required', '需要 --tool <工具名>（先用 yan mcp describe 拿 schema）')
   }
 
-  assertLegacyMcpAccessBlocked({ serverId, toolName, action })
   const manager = host.mcpConnectionManager()
   try {
     if (action === 'describe') {

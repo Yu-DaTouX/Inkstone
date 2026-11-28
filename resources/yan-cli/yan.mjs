@@ -146,7 +146,7 @@ const GROUP_USAGE = {
               {"name":"…","command":"…","args":["…"],"env":{"KEY":"$YAN_SECRET_KEY"}}
               EOF
             密钥一律先用 question 工具的 secret 字段向用户要，再用 $YAN_SECRET_… 传；不要让用户把密钥发在对话里。
-            --app 表示带界面的 MCP App（由砚连接）；--scope project 只是把「当前项目」选项排前。
+            --scope project 只是把「当前项目」选项排前。
   remove / enable / disable  删除、启用、停用一个已配置的服务（同样先弹面板）：
               yan mcp disable --name github [--scope project]
             改动在当前会话这一轮结束后自动重启生效，用户下一条消息起可用。

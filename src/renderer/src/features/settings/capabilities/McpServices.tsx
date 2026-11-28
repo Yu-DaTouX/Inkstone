@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useI18n, useT } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { ANTIGRAVITY_PROVIDER } from '../../../../../shared/antigravity'
@@ -12,9 +12,8 @@ import { McpServiceForm } from './McpServiceForm'
 import { mcpServicesText } from './mcp-services-text'
 import { summarizeMcpStatus } from './mcp-status-summary'
 import { useCodegraphStatus } from './CodegraphStatusRow'
-import { SettingsAdvanced } from '../root/controls'
 
-export function McpServices({ advanced }: { advanced: ReactNode }) {
+export function McpServices() {
   const { lang } = useI18n()
   const t = useT()
   const text = mcpServicesText(lang)
@@ -87,7 +86,7 @@ export function McpServices({ advanced }: { advanced: ReactNode }) {
       if (view !== viewKey()) return
       if (!result.ok) setError(result.error || text.failed)
       else {
-        const effect = result.takesEffect === 'next-call' ? text.nextCall : result.takesEffect === 'next-call-list-later' ? text.nextCallListLater : text.nextSession
+        const effect = result.takesEffect === 'next-call' ? text.nextCall : text.nextSession
         setNotice(effect)
         setWarning(result.warning ?? '')
         notifyMcpSettingsChanged()
@@ -189,7 +188,6 @@ export function McpServices({ advanced }: { advanced: ReactNode }) {
       {errorDetail ? <pre className="caps-raw" tabIndex={0} role="region" aria-label={t('cap.operation.errorDetail')} data-testid="mcp-check-error">{errorDetail}</pre> : null}
       {notice ? <Meta>{notice}</Meta> : null}
       {warning ? <McpWarning text={warning} /> : null}
-      {snapshot?.managedToolsChanged?.length ? <div data-testid="mcp-tools-changed"><Meta>{t('cap.mcpToolsChanged', { names: snapshot.managedToolsChanged.join(lang === 'en-US' ? ', ' : '、') })}</Meta></div> : null}
       {snapshot?.errors.map((problem) => <Warn key={problem}>{problem}</Warn>)}
       {adding && snapshot ? <McpServiceForm snapshot={snapshot} initialScope={scope} onSave={change} onCancel={() => setAdding(false)} busy={busy} /> : null}
       {loading && !snapshot ? <ListSkeleton rows={3} /> : <div className="caps-list" data-testid="mcp-services">
@@ -198,9 +196,6 @@ export function McpServices({ advanced }: { advanced: ReactNode }) {
       {snapshot && !services.length ? <Meta>{text.noServices}</Meta> : null}
       {nativeStatus && nativeStatus.sessionId === useStore.getState().session?.sessionId ? <div className="mcp-session-result" role="status"><Meta>{text.checkResult}</Meta><Meta>{nativeStatus.pending ? text.checking : nativeStatus.text}</Meta></div> : null}
     </Group>
-    <SettingsAdvanced label={text.advanced} testId="mcp-advanced">
-      <div className="caps-stack">{advanced}</div>
-    </SettingsAdvanced>
   </Panel>
 }
 

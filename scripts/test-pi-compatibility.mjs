@@ -157,8 +157,6 @@ async function runBundledRuntimeTests() {
     ['qwen-token-plan', 'deepseek-v4.1-flash', 'deepseek', 'DeepSeek V4.1 Flash', 'openai-completions']
   ]
   const registry = join(root, 'registry.json')
-  const mcpSnapshot = join(root, 'mcp-tools.json')
-  await writeFile(mcpSnapshot, JSON.stringify({ tools: [{ serverId: 'fixture', toolName: 'echo' }] }))
   const probe = join(root, 'registry.mjs')
   await writeFile(probe, `import { writeFileSync } from 'node:fs'\nexport default (pi) => pi.on('session_start', (_event, ctx) => writeFileSync(${JSON.stringify(registry)}, JSON.stringify(ctx.modelRegistry.getAll())))\n`)
   const groups = [[...ordered, probe], ['subagent-guide.js'], ['readonly-tools.js'], ['side-question.js'], ['shell-fallback.js']]
@@ -171,7 +169,7 @@ async function runBundledRuntimeTests() {
     const child = spawnSync(process.execPath, [cli, '--mode', 'rpc', '--no-session', '--no-extensions', '--no-skills', '--no-prompt-templates',
       ...group.flatMap((file) => ['--extension', resolve(extensionDir, file)])], {
       input: JSON.stringify({ id, type: 'get_state' }) + '\n', cwd: root, encoding: 'utf8', timeout: 30_000, windowsHide: true,
-      env: { ...env, PI_CODING_AGENT_DIR: piDir, YAN_DATA_DIR: yanDir, YAN_NATIVE_BRIDGE: '1', YAN_MCP_APP_TOOLS: mcpSnapshot, OPENAI_API_KEY: 'SYNTHETIC_COMPAT_FIXTURE', ...(index === 4 ? { YAN_SHELL: 'powershell' } : {}) }
+      env: { ...env, PI_CODING_AGENT_DIR: piDir, YAN_DATA_DIR: yanDir, YAN_NATIVE_BRIDGE: '1', OPENAI_API_KEY: 'SYNTHETIC_COMPAT_FIXTURE', ...(index === 4 ? { YAN_SHELL: 'powershell' } : {}) }
     })
     const label = index === 0 ? `${ordered.length} desktop extensions` : group.join(', ')
     check(child.status === 0, `${label}: RPC startup exits normally: ${child.error ?? child.stderr}`)

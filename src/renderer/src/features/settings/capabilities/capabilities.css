@@ -159,13 +159,6 @@
     align-self: flex-start;
   }
 
-  .mcp-form-field {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-4);
-    min-width: 0;
-  }
-
   .mcp-service-form > .caps-actions {
     justify-content: flex-end;
   }

@@ -6,7 +6,6 @@ import type { IpcRegistrar } from './registrar'
 import type { AgentController } from '../agent'
 import type { RunnerRegistry } from '../runners'
 import type { BrowserController } from '../browser'
-import type { McpAppViewService } from '../mcp/app-view-service'
 import type { AttentionService } from '../attention'
 import type { AttentionNotices } from '../attention-notice'
 import type { DeepLink } from '../deeplink'
@@ -52,7 +51,6 @@ export interface ShellIpcDeps {
   runners(): RunnerRegistry | null
   ac(): AgentController | null
   browser(): BrowserController | null
-  mcpAppViewService(): McpAppViewService | null
   attention(): AttentionService | null
   isQuitting(): boolean
   setHotkeyGuardPaused(paused: boolean): void
@@ -114,7 +112,6 @@ export function registerShellIpc(ipc: IpcRegistrar, deps: ShellIpcDeps): void {
   })
   ipcMain.on('yan:renderer-ready', (event) => {
     if (!isTrustedIpc(event)) return
-    deps.mcpAppViewService()?.resetForReload()
     deps.setHotkeyGuardPaused(false)
     const rid = deps.runners()?.activeRunnerId
     const c = ac()?.getConn()

@@ -27,7 +27,6 @@ import { changeMcpServiceSettings, listMcpServiceSettings, type McpSettingsHost 
 import { createMcpSettingsHost, mcpContextOf, type McpSettingsTarget } from '../mcp/settings-host'
 import { McpCheckHistory, mcpConfigFingerprint, withConnectionFacts, type McpCheckScope } from '../mcp/connection-facts'
 import { loadMcpServers } from '../mcp/config'
-import { mcpAppProxyService } from '../mcp/app-proxy-service'
 import { validateNativeSessionRequest } from '../native-session-guard'
 import type { McpSettingsMutation } from '../../shared/mcp-settings'
 import type { NativeMcpServerListView } from '../../shared/mcp-native'
@@ -150,9 +149,6 @@ export function registerCapabilitiesIpc(ipc: IpcRegistrar, deps: CapabilitiesIpc
     mcpApplications.add(agent)
     try {
       fresh()
-      const result = await mcpAppProxyService().refresh({ callerProjectId: agent.capabilityProjectId ?? undefined, allowEmpty: true })
-      fresh()
-      if (!result.ok) throw new Error(result.errors.map((entry) => `${entry.serverId}: ${entry.error}`).join('\n') || result.error || pick('托管工具刷新失败', 'Failed to refresh managed tools'))
       await agent.reloadMcpServers({ immediate: true })
       await agent.nativeReload()
       const reloaded = await agent.reloadAntigravityMcp?.()

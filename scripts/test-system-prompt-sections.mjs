@@ -69,7 +69,6 @@ try {
     capabilityGuideExtension: ext('capability-guide.js'),
     autoCompactExtension: ext('auto-compact.js'),
     nativeSessionExtension: ext('native-session-bridge.js'),
-    mcpAppProxyExtension: ext('mcp-app-proxy.js'),
     repeatGuardExtension: ext('repeat-guard.js'),
     dangerGuardExtension: ext('danger-guard.js')
   })
@@ -99,7 +98,7 @@ try {
     ['short plain prose', 0, 'old prose-only answer format is gone'],
     ['<inkstone_progress>', 0, 'old progress section name is gone'],
     ['\n- Once the requested change is made and the relevant tests or checks pass, stop and report;', 0, 'no finish rule is added'],
-    ['\n- When exploring code, read whole files or large ranges', 1, 'work rules are added to pi rules once'],
+    ['read whole files or large ranges', 0, 'no read-range rule is added to pi rules'],
     ['<docs>', 0, 'pi docs section is dropped entirely, not just compacted'],
     ['Main documentation', 0, 'docs block content is not sent either']
   ]

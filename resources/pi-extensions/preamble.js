@@ -71,16 +71,7 @@ export function runnerPrompt(env = process.env) {
   return { identity: YAN_PREAMBLE, work: WORK_GUIDANCE, report: REPORT_GUIDANCE }
 }
 
-export const WORK_RULES = [
-  'When exploring code, read whole files or large ranges unless the user asks for a narrower look, and send independent reads in one response, not one at a time.'
-]
-
-const fallbackGuidance = (prompt) => [prompt.work, prompt.report, ...WORK_RULES.map((rule) => `- ${rule}`)].join('\n')
-
-function addWorkRules(guidelines) {
-  if (!Array.isArray(guidelines)) return
-  for (const rule of WORK_RULES) if (!guidelines.includes(rule)) guidelines.push(rule)
-}
+const fallbackGuidance = (prompt) => [prompt.work, prompt.report].join('\n')
 
 const DOCS_BLOCK = /<docs>\n([\s\S]*?)\n<\/docs>/
 const NATIVE_DOCS_MARKER = 'Main documentation:'
@@ -125,7 +116,6 @@ export default function preambleExtension(pi) {
       reserveInkstoneSections(sections)
       sections.inkstone_work = prompt.work
       sections.inkstone_report = prompt.report
-      addWorkRules(event.systemPromptOptions.promptGuidelines)
       return
     }
     const native = nativePreambleIn(base)

@@ -6,7 +6,6 @@ export const INKSTONE_SECTION_ORDER = [
   'inkstone_response_detail',
   'inkstone_capabilities',
   'inkstone_computer_use',
-  'inkstone_hosted_mcp',
   'inkstone_session_skills',
   'inkstone_environment',
   'inkstone_language',

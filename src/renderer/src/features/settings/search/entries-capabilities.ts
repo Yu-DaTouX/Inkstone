@@ -59,15 +59,6 @@ export const CAPABILITIES_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     keywords: ['/mcp', 'MCP 状态', 'mcp status', '连接状态']
   },
   {
-    id: 'caps-mcp-app-snapshot',
-    section: 'capabilities',
-    tab: 'mcp',
-    zh: 'App 工具快照',
-    en: 'App tool snapshot',
-    keywords: ['刷新工具快照', 'MCP App', 'tool snapshot', 'schema'],
-    more: true
-  },
-  {
     id: 'caps-tools-computer-use',
     section: 'capabilities',
     tab: 'tools',

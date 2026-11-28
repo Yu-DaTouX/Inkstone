@@ -29,7 +29,6 @@ export interface McpSettingsSnapshot {
   errors: string[]
   busy: boolean
   nativeConfigChanged: boolean | null
-  managedToolsChanged?: string[]
 }
 
 export type McpSettingsMutation = {
@@ -37,13 +36,13 @@ export type McpSettingsMutation = {
   revision: string
   scope: McpSettingsScope
 } & (
-  | { action: 'add'; name: string; owner?: 'pi' | 'inkstone'; config: { command?: string; args?: string[]; url?: string; env?: Record<string, string> } }
+  | { action: 'add'; name: string; config: { command?: string; args?: string[]; url?: string; env?: Record<string, string> } }
   | { action: 'enable' | 'disable' | 'inherit' | 'remove' | 'move'; key: string }
 )
 
 export interface McpSettingsResult {
   ok: boolean
   error?: string
-  takesEffect?: 'new-session' | 'next-call' | 'next-call-list-later'
+  takesEffect?: 'new-session' | 'next-call'
   warning?: string
 }

@@ -53,7 +53,6 @@ export interface McpAddRequest {
   args?: string[]
   url?: string
   env?: Record<string, string>
-  app?: boolean
   scope?: string
   reason?: string
   source?: string
@@ -147,7 +146,6 @@ export function mcpAddRequestOf(params: Record<string, unknown>): McpAddRequest 
     ...(args?.length ? { args } : {}),
     ...(url ? { url } : {}),
     ...(env ? { env } : {}),
-    ...(params.app === true || params.app === 'true' ? { app: true } : {}),
     ...(scope ? { scope } : {}),
     ...(reason ? { reason } : {})
   }
@@ -200,7 +198,6 @@ export async function runMcpAdd(host: InstallCommandHost, services: InstallServi
       ? pick(`服务地址：${request.url}`, `Address: ${request.url}`)
       : pick(`启动命令：${[request.command, ...(request.args ?? [])].join(' ')}`, `Start command: ${[request.command, ...(request.args ?? [])].join(' ')}`),
     envNames.length > 0 && pick(`环境变量：${envNames.join('、')}（值不显示）`, `Environment variables: ${envNames.join(', ')} (values hidden)`),
-    request.app && pick('带界面（MCP App），由砚连接', 'Has a UI (MCP App), connected by Inkstone'),
     request.source && pick(`来源：${request.source}`, `Source: ${request.source}`),
     request.url
       ? pick('这个服务会收到发给它的请求内容。', 'This service receives the requests sent to it.')
@@ -216,7 +213,6 @@ export async function runMcpAdd(host: InstallCommandHost, services: InstallServi
     scope,
     action: 'add',
     name: request.name,
-    owner: request.app ? 'inkstone' : 'pi',
     config: {
       ...(request.url ? { url: request.url } : { command: request.command, ...(request.args ? { args: request.args } : {}) }),
       ...(request.env ? { env: request.env } : {})

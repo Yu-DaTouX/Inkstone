@@ -12,7 +12,6 @@ export function McpServiceForm({ snapshot, initialScope, onSave, onCancel, busy 
   const [name, setName] = useState('')
   const [scope, setScope] = useState<McpSettingsScope>(snapshot.project && snapshot.projectTrusted ? initialScope : 'global')
   const [transport, setTransport] = useState<'local' | 'remote'>('local')
-  const [owner, setOwner] = useState<'pi' | 'inkstone'>('pi')
   const [command, setCommand] = useState('')
   const [args, setArgs] = useState('')
   const [url, setUrl] = useState('')
@@ -28,7 +27,7 @@ export function McpServiceForm({ snapshot, initialScope, onSave, onCancel, busy 
         variables = parsed as Record<string, string>
       } catch { setError(text.envInvalid); return }
     }
-    await onSave({ action: 'add', scope, context: snapshot.context, revision: snapshot.revision, name: name.trim(), owner, config: {
+    await onSave({ action: 'add', scope, context: snapshot.context, revision: snapshot.revision, name: name.trim(), config: {
       ...(transport === 'local' ? { command: command.trim(), args: args.split(/\r?\n/).filter((arg) => arg.length > 0) } : { url: url.trim() }),
       ...(variables ? { env: variables } : {})
     } })
@@ -39,10 +38,6 @@ export function McpServiceForm({ snapshot, initialScope, onSave, onCancel, busy 
       { value: 'global', label: text.allSessions },
       { value: 'project', label: `${text.projectOnly}：${snapshot.project.name}` }
     ]} /> : <Meta>{text.scopeAllOnly}</Meta>}
-    <div className="mcp-form-field">
-      <SegmentedControl showLabel label={text.owner} value={owner} onChange={setOwner} isDisabled={busy} options={[{ value: 'pi', label: text.ownerPi, testId: 'mcp-owner-pi' }, { value: 'inkstone', label: text.ownerHost, testId: 'mcp-owner-inkstone' }]} />
-      <Meta>{text.ownerHint}</Meta>
-    </div>
     <SegmentedControl showLabel label={text.transport} value={transport} onChange={setTransport} isDisabled={busy} options={[{ value: 'local', label: text.local }, { value: 'remote', label: text.remote }]} />
     {transport === 'local' ? <>
       <TextField label={text.command} value={command} onChange={setCommand} isDisabled={busy} />

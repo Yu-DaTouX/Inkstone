@@ -84,7 +84,6 @@ export const KNOWN_COMMANDS = new Set([
   'mcp.list',
   'mcp.describe',
   'mcp.call',
-  'mcp.app.call',
   'mcp.services',
   'mcp.add',
   'mcp.remove',

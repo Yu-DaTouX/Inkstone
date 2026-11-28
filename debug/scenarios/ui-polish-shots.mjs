@@ -3831,11 +3831,6 @@ async function settingsReview2({ S, ev, sleep, report, go, into, scrollTo, modal
       await sleep(1800)
       await shoot('mcp-services', mcpInject, '[data-testid="mcp-services"]')
       if (label === 'wide') await shoot('mcp-details', async () => [await mcpInject(), await sleep(300), await mcpDetails(), await fh('[data-testid="mcp-add"]', `(s) => { const i = s.findIndex((v, j) => s[j + 2] === 'global' && typeof s[j + 3] === 'boolean' && typeof s[j + 4] === 'string'); return i < 0 ? -1 : i + 4 }`, '保存失败：mcp.json 被其他程序占用，稍后重试。')], '[data-testid="mcp-services"]')
-      if (label === 'wide') {
-        await openAdvanced()
-        await sleep(900)
-        await shoot('mcp-app-tools', async () => [], '[data-testid="v3-mcp-app-refresh"]')
-      }
 
       await go('caps-tab-tools')
       await sleep(1800)
@@ -4281,9 +4276,6 @@ async function settingsBatch3Wrap({ S, ev, sleep, go, into, scrollTo, modal, R }
     R.r3w[`${tag}-git-clipped`] = await ev(`[...document.querySelectorAll('.caps-entry > .caps-meta, .caps-entry .caps-name')].filter((n) => n.scrollWidth > n.clientWidth + 1).map((n) => n.textContent.slice(0, 60))`)
     await go('caps-tab-mcp')
     await sleep(1800)
-    await ev(`(() => { for (const b of document.querySelectorAll('.ui-settings__content .settings-advanced > button[aria-expanded="false"]')) b.click(); return true })()`)
-    await sleep(900)
-    await shot(`${tag}-mcp-app-refresh`, null, '[data-testid="v3-mcp-app-refresh"]')
     R.r3w[`${tag}-meta-clipped`] = await ev(`[...document.querySelectorAll('.caps-entry > .caps-meta')].filter((n) => n.scrollWidth > n.clientWidth + 1).map((n) => n.textContent.slice(0, 60))`)
     if (width) await S.wide()
   }
@@ -4340,9 +4332,6 @@ async function settingsBatch3Extra({ S, ev, sleep, go, into, scrollTo, modal, R 
   R.r3x.mcpFormEdges = await ev(`(() => { const f = document.querySelector('[data-testid="mcp-service-form"]'); if (!f) return null; const r = (el) => el ? Math.round(el.getBoundingClientRect().left) : null; return { form: r(f), field: r(f.querySelector('.ui-field')), advanced: r(f.querySelector('.settings-advanced > button')), chevron: r(f.querySelector('.settings-advanced > button svg')), seg: [...f.querySelectorAll('.ui-seg')].map((s) => [s.getAttribute('aria-label'), s.getAttribute('aria-labelledby')]) } })()`)
   await ev(`(() => { const b = [...document.querySelectorAll('[data-testid="mcp-service-form"] .caps-actions button')][0]; b?.click(); return !!b })()`)
   await sleep(500)
-  await ev(`(() => { for (const b of document.querySelectorAll('.ui-settings__content .settings-advanced > button[aria-expanded="false"]')) b.click(); return true })()`)
-  await sleep(900)
-  await twice('r3x-mcp-app-refresh', null, '[data-testid="v3-mcp-app-refresh"]')
 
   await go('v3-settings-nav-models')
   await sleep(1800)

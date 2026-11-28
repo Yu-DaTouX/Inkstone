@@ -606,9 +606,8 @@ export default async function run(ctx) {
 
   const sandboxFixtures = async () => {
     writeFileSync(join(box.dataDir, 'api-keys.json.plaintext-20261110T120000Z-a11y01.bak'), '{}')
-    const snap = await ev(`window.yan.capabilities.mcpServices()`)
-    const res = await ev(`window.yan.capabilities.changeMcpService(${JSON.stringify({ context: snap.context, revision: snap.revision, scope: 'global', action: 'add', name: 'a11y-broken', owner: 'inkstone', config: { command: 'a11y-no-such-binary-xyz', args: ['--serve'] } })})`)
-    report.sections['夜间新界面:fixtures'] = { mcpAdd: res }
+    writeFileSync(join(box.dataDir, 'mcp-servers.json'), JSON.stringify({ servers: [{ id: 'a11y-broken', transport: 'stdio', command: 'a11y-no-such-binary-xyz', args: ['--serve'] }] }, null, 2))
+    report.sections['夜间新界面:fixtures'] = { mcpLegacyEntry: 'a11y-broken' }
   }
 
   await phase('夜间新界面：准备', sandboxFixtures)

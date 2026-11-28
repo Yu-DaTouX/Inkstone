@@ -112,7 +112,6 @@ await runSuite(import.meta.url, async (ok) => {
   const { unresolved, preloadText, preloadSent, preloadTyped, preloadUnmapped, mainRegistered, registrarRegistered } = scan()
   ok(preloadSent.size > 200 && mainRegistered.size > 200, '扫描到足够多的通道，抽取规则没有失效', `preload ${preloadSent.size} / main ${mainRegistered.size}`)
   ok(unresolved.length === 0, '所有通道名都能静态解析（字面量或 shared 里的常量表）', unresolved.join('; '))
-  ok(preloadSent.has('yan:mcpAppView:prepare') && mainRegistered.has('yan:mcpAppView:prepare'), '常量表通道（MCP_APP_VIEW_CHANNELS）两端都被识别')
   ok(preloadSent.has('win:minimize') && mainRegistered.has('win:minimize'), 'send / ipcMain.on 通道被识别')
 
   const preloadOnly = [...preloadSent.keys()].filter((channel) => !mainRegistered.has(channel)).sort()

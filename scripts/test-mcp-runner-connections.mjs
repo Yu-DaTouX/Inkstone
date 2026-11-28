@@ -47,21 +47,12 @@ try {
       }
       return manager
     }
-    const managedConfig = (id, extra = {}) => ({ id, transport: 'http', url: 'https://managed.example/mcp', ownedBy: 'inkstone', appHost: { at: '2026-11-01T00:00:00.000Z', natives: [] }, ...extra })
     const harness = (options = {}) => {
       const env = {
         servers: options.servers ?? [{ id: 'legacy', transport: 'stdio', command: 'node' }],
         error: options.error,
         projectId: options.projectId,
-        created: [],
-        hostCalls: []
-      }
-      const host = {
-        statusOf: (id) => ({ status: id === 'managed' ? 'ready' : 'disconnected' }),
-        toolCountOf: () => 4,
-        reconcile: async (id) => { env.hostCalls.push(['reconcile', id]) },
-        listToolsWithMeta: async (id) => { env.hostCalls.push(['list', id]); return [{ name: 'one' }] },
-        disconnect: async (id) => { env.hostCalls.push(['disconnect', id]); return true }
+        created: []
       }
       const connections = new RunnerMcpConnections({
         projectId: () => env.projectId,
@@ -70,8 +61,7 @@ try {
           const manager = fakeManager(configs)
           env.created.push(manager)
           return manager
-        },
-        host: () => host
+        }
       })
       return { connections, env }
     }
@@ -81,14 +71,14 @@ try {
         servers: [
           { id: 'legacy', transport: 'stdio', command: 'node' },
           { id: 'other-project', transport: 'stdio', command: 'node', projectScope: 'p2' },
-          managedConfig('managed')
+          { id: 'stale-managed', transport: 'http', url: 'https://managed.example/mcp', ownedBy: 'inkstone', appHost: { at: '2026-11-01T00:00:00.000Z', natives: [] } }
         ],
         error: 'broken entry',
         projectId: 'p1'
       })
       ok(connections.current() === undefined && connections.configError() === undefined, '未取用前不创建连接管理器')
       const manager = connections.connectionManager()
-      ok(env.created.length === 1 && JSON.stringify(manager.listServerIds()) === JSON.stringify(['legacy']), '只把本项目可见、非砚托管的服务交给旧连接管理器')
+      ok(env.created.length === 1 && JSON.stringify(manager.listServerIds()) === JSON.stringify(['legacy', 'stale-managed']), '本项目可见的服务都交给连接管理器，旧的托管标记不再分流')
       ok(connections.configError() === 'broken entry', '记录最近一次读配置的错误')
       env.error = undefined
       ok(connections.connectionManager() === manager && env.created.length === 1, '再次取用时复用同一个管理器')
@@ -110,32 +100,6 @@ try {
     }
 
     {
-      const { connections, env } = harness({ servers: [{ id: 'managed', transport: 'stdio', command: 'node' }] })
-      const manager = connections.connectionManager()
-      const release = gate()
-      manager.releases.set('managed', release)
-      env.servers = [managedConfig('managed')]
-      connections.connectionManager()
-      release.open({ confirmed: false, unknown: 1 })
-      let failure
-      try {
-        await connections.verify('managed')
-      } catch (error) {
-        failure = error
-      }
-      ok(failure?.code === 'legacy-holder-unresolved', '旧连接关闭未确认时拒绝交给砚宿主', String(failure?.code))
-      ok(env.hostCalls.length === 0, '未确认释放前不触碰砚宿主')
-    }
-
-    {
-      const { connections, env } = harness({ servers: [managedConfig('managed')] })
-      const verified = await connections.verify('managed')
-      ok(verified.status === 'ready' && verified.toolCount === 1, '托管服务走砚宿主检查')
-      ok(env.hostCalls.some(([call, id]) => call === 'reconcile' && id === 'managed'), '托管检查先让宿主对齐配置')
-      ok(await connections.disconnect('managed') === true && env.hostCalls.at(-1)?.[0] === 'disconnect', '托管服务断开交给砚宿主')
-    }
-
-    {
       const { connections } = harness()
       const verified = await connections.verify('legacy')
       ok(verified.status === 'ready' && verified.toolCount === 3, '旧服务检查刷新工具清单')
@@ -152,16 +116,13 @@ try {
     {
       const { connections } = harness({
         servers: [
-          { id: 'legacy', title: 'Legacy', transport: 'http', url: 'https://legacy.example:8443/mcp', effect: 'read' },
-          managedConfig('managed', { title: 'Managed', projectScope: 'p1' })
+          { id: 'legacy', title: 'Legacy', transport: 'http', url: 'https://legacy.example:8443/mcp', effect: 'read' }
         ],
         projectId: 'p1'
       })
       const servers = await connections.settingsServers()
       const legacy = servers.find((server) => server.id === 'legacy')
-      const managed = servers.find((server) => server.id === 'managed')
-      ok(legacy?.ownedBy === 'pi' && legacy.endpointOrigin === 'https://legacy.example:8443' && legacy.toolCount === 2 && legacy.effect === 'read', '设置页列出旧服务并只给出端点来源')
-      ok(managed?.ownedBy === 'inkstone' && managed.status === 'ready' && managed.toolCount === 4 && managed.projectScoped === true, '设置页列出托管服务的宿主事实')
+      ok(servers.length === 1 && legacy?.ownedBy === 'pi' && legacy.endpointOrigin === 'https://legacy.example:8443' && legacy.toolCount === 2 && legacy.effect === 'read', '设置页列出服务并只给出端点来源')
     }
 
     {

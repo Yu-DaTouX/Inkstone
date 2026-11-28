@@ -67,8 +67,7 @@
 | [Rare UI](https://rareui.com) Grid Reveal（`swamimalode07/rare-ui`）生图卡的网格揭示动画，去掉 Tailwind 与 motion 后改写为 [`GridReveal`](src/renderer/src/ui/GridReveal.tsx) | MIT + Commons Clause + 署名要求，Copyright (c) 2026 Swami Malode；许可原文见 [`LICENSE-rare-ui`](src/renderer/src/ui/LICENSE-rare-ui) |
 | React / React DOM / Zustand / CodeMirror 6 / xterm.js 等 npm 依赖 | 各自包内声明（多为 MIT） |
 | React Aria Components（`react-aria-components`） | Apache-2.0 |
-| Model Context Protocol SDK（`@modelcontextprotocol/sdk`、`@modelcontextprotocol/ext-apps`，MCP 连接与 MCP Apps 宿主） | MIT |
-| Model Context Protocol SDK v2（`@modelcontextprotocol/client`、`@modelcontextprotocol/core`，MCP Apps 宿主依赖） | Apache-2.0 |
+| Model Context Protocol SDK（`@modelcontextprotocol/sdk`，MCP 连接） | MIT |
 | [@pierre/diffs](https://www.npmjs.com/package/@pierre/diffs)（改动与差异视图） | Apache-2.0 |
 | [pele](https://github.com/obsidianmd/pele)（Mermaid 图渲染） | MIT |
 | [DOMPurify](https://github.com/cure53/DOMPurify)（`dompurify`，Mermaid 图 SVG 清理） | MPL-2.0 或 Apache-2.0（双许可） |

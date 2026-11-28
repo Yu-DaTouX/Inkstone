@@ -112,8 +112,6 @@ export async function runExtensionInventoryTests(ok, { readUserExtensions, exten
           /const template = core\.createBashToolDefinition\(/.test(source) &&
           /const template = core\.createPowerShellToolDefinition\(process\.cwd\(\)\)\s*pi\.registerTool\(\{\s*\.\.\.template,\s*execute:[\s\S]*?createPowerShellToolDefinition\([\s\S]*?\{ spawnHook \}\)/.test(source) &&
           /\.registerTool\(\{\s*\.\.\.template,\s*parameters: withDescriptionParameter\(template\.parameters\),\s*execute:/.test(source)
-        const mcpAppProxy =
-          file === 'mcp-app-proxy.js' && toolCalls === 1 && /\.registerTool\(definition\)/.test(source)
         const hostTool =
           (file === 'question.js' && toolCalls === 1 && /\.registerTool\(createQuestionTool\(callHostTool, store\)\)/.test(source)) ||
           (file === 'capability-guide.js' && toolCalls === 2 && /\.registerTool\(createTodosTool\(\)\)/.test(source) && /createWebTools\(\)/.test(source))
@@ -122,7 +120,7 @@ export async function runExtensionInventoryTests(ok, { readUserExtensions, exten
           file === 'readonly-tools.js' &&
           toolCalls === 4 &&
           ['GIT_INSPECT_TOOL', 'WEB_SEARCH_TOOL', 'WEB_FETCH_TOOL', 'WEB_DOCS_TOOL'].every((name) => source.includes(`.registerTool(${name})`))
-        if (toolCalls && !bashOverride && !mcpAppProxy && !hostTool && !phoneTools && !readOnlyTools) offenders.push(`${file}:registerTool`)
+        if (toolCalls && !bashOverride && !hostTool && !phoneTools && !readOnlyTools) offenders.push(`${file}:registerTool`)
 
         const commandCalls = source.match(/\.registerCommand\s*\(/g)?.length ?? 0
         if (commandCalls === 0) continue
@@ -159,7 +157,7 @@ export async function runExtensionInventoryTests(ok, { readUserExtensions, exten
     const offenders = scanThinLayerSources(sources)
     ok(
       offenders.length === 0,
-      `薄层只注册经批准的模型工具（shell-fallback / mcp-app-proxy / phone-tools / computer-tools / question / todos / 只读子代理工具），pi 命令只放行宿主专用那一个（扫了 ${files.length} 个文件）`,
+      `薄层只注册经批准的模型工具（shell-fallback / phone-tools / computer-tools / question / todos / 只读子代理工具），pi 命令只放行宿主专用那一个（扫了 ${files.length} 个文件）`,
       offenders.join('、')
     )
 

@@ -111,76 +111,6 @@ function buildCss() {
   return lines.join('\n') + '\n'
 }
 
-function buildAppThemeShared() {
-  const c = tokens.color
-  const px = (v) => `${v}px`
-  const vars = {
-    '--color-background-primary': pair(c.surface),
-    '--color-background-secondary': pair(c.bg),
-    '--color-background-tertiary': pair(c.sunken),
-    '--color-background-inverse': pair(c.ink),
-    '--color-background-ghost': 'transparent',
-    '--color-background-info': pair(c.sel),
-    '--color-background-danger': pair(c['fail-bg']),
-    '--color-background-success': pair(c['add-bg']),
-    '--color-background-warning': pair(c['ask-bg']),
-    '--color-text-primary': pair(c.fg),
-    '--color-text-secondary': pair(c.fg2),
-    '--color-text-tertiary': pair(c.fg3),
-    '--color-text-inverse': pair(c['on-ink']),
-    '--color-text-info': pair(c['accent-t']),
-    '--color-text-danger': pair(c['fail-t']),
-    '--color-text-success': pair(c['ok-t']),
-    '--color-text-warning': pair(c['ask-t']),
-    '--color-border-primary': pair(c.line2),
-    '--color-border-secondary': pair(c.line2),
-    '--color-border-tertiary': pair(c.line),
-    '--color-ring-primary': pair(c.accent),
-    '--font-sans': tokens.font.ui,
-    '--font-mono': tokens.font.mono,
-    '--font-weight-normal': '400',
-    '--font-weight-medium': '500',
-    '--font-weight-semibold': '600',
-    '--font-weight-bold': '700',
-    '--font-text-xs-size': px(tokens.type.caption[0]),
-    '--font-text-sm-size': px(tokens.type.footnote[0]),
-    '--font-text-md-size': px(tokens.type.body[0]),
-    '--font-text-lg-size': px(tokens.type.prose[0]),
-    '--font-heading-xs-size': px(tokens.type.footnote[0]),
-    '--font-heading-sm-size': px(tokens.type.body[0]),
-    '--font-heading-md-size': px(tokens.type.heading[0]),
-    '--font-heading-lg-size': px(16),
-    '--font-heading-xl-size': px(tokens.type.title[0]),
-    '--font-heading-2xl-size': px(24),
-    '--font-heading-3xl-size': px(28),
-    '--border-radius-xs': px(tokens.radius.xs),
-    '--border-radius-sm': px(tokens.radius.sm),
-    '--border-radius-md': px(tokens.radius.md),
-    '--border-radius-lg': px(tokens.radius.lg),
-    '--border-radius-xl': px(tokens.radius.xl),
-    '--border-radius-full': '9999px',
-    '--border-width-regular': '1px',
-    '--shadow-hairline': `0 0 0 1px ${pair(c.line)}`,
-    '--shadow-sm': `0 0 0 1px ${pair(c.line)}`
-  }
-  const shadowVars = {
-    light: {
-      '--shadow-md': tokens.shadow.comp[0],
-      '--shadow-lg': tokens.shadow.pop[0]
-    },
-    dark: {
-      '--shadow-md': tokens.shadow.comp[1],
-      '--shadow-lg': tokens.shadow.pop[1]
-    }
-  }
-  return (
-    `/* ${HEADER} */\n` +
-    `export const APP_THEME_VARIABLES: Readonly<Record<string, string>> = ${JSON.stringify(vars, null, 2)}\n` +
-    '\n' +
-    `export const APP_THEME_SHADOW_VARIABLES: Readonly<\n  Record<'light' | 'dark', Readonly<Record<string, string>>>\n> = ${JSON.stringify(shadowVars, null, 2)}\n`
-  )
-}
-
 function buildMobile() {
   const light = {}
   const dark = {}
@@ -195,7 +125,6 @@ function buildMobile() {
 
 const outputs = [
   [join(root, 'src/renderer/src/design/tokens.css'), buildCss()],
-  [join(root, 'src/shared/mcp-app-theme.generated.ts'), buildAppThemeShared()],
   [join(root, 'mobile/src/theme.v3.generated.ts'), buildMobile()]
 ]
 

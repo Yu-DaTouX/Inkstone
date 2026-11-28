@@ -20,7 +20,6 @@ import { access, readdir, readFile, stat } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { loadModelPricing } from './model-pricing'
-import { mcpAppProxyService } from './mcp/app-proxy-service'
 import { AgentController, type CapabilityAuthorizationChoice, type CapabilityAuthorizationPrompt, type ExternalApiConfirmationRequest, type ToolConsentPrompt } from './agent'
 import { applyRememberedModel } from './model-default'
 import { applyTurnTimings, readTurnTimings, timingKey } from './turn-timing-store'
@@ -51,7 +50,6 @@ import { pinnedGuardNotice, type PinnedGuardNotice } from './pinned-guard-notice
 import { captureHtmlPreviewShots } from './artifact-preview-shots'
 import { exportVideo } from './video-export'
 import { exportHtmlImage } from './artifact-image-export'
-import './mcp/app-protocol'
 import { readRepoState } from './git-service'
 import { configureWriteContext } from './git-actions'
 import { configurePackageContext, installManagedPiPackage, listPackages } from './packages'
@@ -94,15 +92,6 @@ import { registerGithubIpc } from './ipc/github-ipc'
 import { registerSourcesIpc } from './ipc/sources-ipc'
 import { preserveSearchOp, registerSearchOpsIpc } from './ipc/search-ops-ipc'
 import { registerCapabilitiesIpc } from './ipc/capabilities-ipc'
-import { registerMcpAppViewIpc } from './ipc/mcp-app-view-ipc'
-import { McpAppViewService, createMcpAppViewRuntime, type McpAppViewRunnerFacts } from './mcp/app-view-service'
-import { McpAppViewAuditStore } from './mcp/app-view-audit'
-import { createMcpAppHostRequests } from './mcp/app-host-requests'
-import { createMcpAppResourceLoader, registerMcpAppProtocol } from './mcp/app-protocol'
-import { mcpAppHost, closeMcpAppHost, configureMcpAppHostOwnership } from './mcp/app-host'
-import { loadMcpServersCached } from './mcp/config'
-import type { McpAppOwner } from '../shared/mcp-app-preview'
-import { createMcpAppRuntimeOwnershipFacts } from './mcp/app-runtime-ownership'
 import { refreshMinecraftPluginOnStartup, registerPackagesIpc } from './ipc/packages-ipc'
 import { BundledPlugins } from './bundled-plugins'
 import { COMMANDCODE_PROXY_PLUGIN, ensureCommandCodeProxyProvider } from './commandcode-proxy-provider'
@@ -167,6 +156,8 @@ import { createControlExecutor, decodeControlCommand, writeControlResponse, type
 import { smoothTextEnabledSync } from './early-switches'
 import { DEFAULT_YAN_DIR, DOWNLOADS_DIR, ELECTRON_CRASH_DUMPS_DIR, PI_AGENT_DIR, YAN_DIR } from './paths'
 import { fillNativeMcpDescriptions } from './mcp/native-describe'
+import { migrateLegacyMcpServers } from './mcp/legacy-migration'
+import { mcpServersFile } from './mcp/config'
 import { armProbeRun, armProbeShots } from './probe-hooks'
 import { migrateLegacyPlaybooks, userSkillPaths } from './user-skills'
 import { extensionDiagnostics } from './extensions-inventory'
@@ -373,8 +364,6 @@ function pinnedTargetMatches(pin: PinnedSendTarget): boolean {
 }
 
 let runsHost: RunsHost | null = null
-let mcpAppViewService: McpAppViewService | null = null
-let appViewForeground: { runnerId: string; sessionId: string; sessionFile: string; generation: number } | null = null
 let updateControl: ReturnType<typeof registerAppUpdate> | null = null
 const runnerVisibility = new RunnerVisibility()
 const piPackageActivation = createPiPackageActivationTicker({
@@ -572,45 +561,6 @@ function ac(): AgentController | null {
   return runners?.active() ?? null
 }
 
-function appViewForegroundFacts(): McpAppViewRunnerFacts | null {
-  const runner = runners?.activeRunner()
-  if (!runner) return null
-  const agent = runners?.agentOf(runner.id)
-  const envelope = runners?.runtimeOf(runner.id)
-  if (!agent || !envelope) return null
-  const sessionFile = agent.getState()?.sessionFile
-  const sessionId = envelope.sessionId
-  const projectId = agent.capabilityProjectId ?? envelope.projectId
-  if (!sessionFile || !sessionId || !projectId) return null
-  return {
-    sessionId,
-    sessionFile,
-    projectId,
-    runnerId: runner.id,
-    generation: envelope.generation,
-    cwd: runner.cwd
-  }
-}
-
-function syncAppViewForeground(): void {
-  const facts = appViewForegroundFacts()
-  const next = facts ? { runnerId: facts.runnerId, sessionId: facts.sessionId, sessionFile: facts.sessionFile, generation: facts.generation } : null
-  const previous = appViewForeground
-  appViewForeground = next
-  if (!mcpAppViewService || !previous) return
-  if (
-    next &&
-    previous.runnerId === next.runnerId &&
-    previous.sessionId === next.sessionId &&
-    previous.sessionFile === next.sessionFile &&
-    previous.generation === next.generation
-  ) {
-    return
-  }
-  mcpAppViewService.invalidateRunnerId(previous.runnerId)
-  mcpAppViewService.invalidateSession(previous.sessionId)
-}
-
 const stopRunner = async (agent: AgentController | null): Promise<QueueSnapshot> =>
   (await agent?.abort()) ?? { steering: [], followUp: [] }
 
@@ -700,7 +650,6 @@ const YAN_THIN_EXTENSION_FILES = {
   ultracodeExtension: 'ultracode.js',
   turnModelSwitchExtension: 'turn-model-switch.js',
   capabilityGuideExtension: 'capability-guide.js',
-  mcpAppProxyExtension: 'mcp-app-proxy.js',
   phoneToolsExtension: 'phone-tools.js',
   computerToolsExtension: 'computer-tools.js',
   autoCompactExtension: 'auto-compact.js',
@@ -1095,7 +1044,6 @@ function adoptSubagentParentSessions(statuses: RunnerStatus[]): void {
 function pushRunners(): void {
   const statuses = runners?.statuses() ?? []
   push({ ch: 'runners', payload: statuses })
-  syncAppViewForeground()
   refreshTrayMenu()
   refreshTaskbar()
   void syncKeepAwake(statuses.some((r) => r.running))
@@ -1303,13 +1251,6 @@ async function runShutdown(): Promise<void> {
       { name: 'terminals', run: () => disposeTerminals() },
       { name: 'runners', run: () => runners?.stopAll({ parallel: true }) },
       { name: 'antigravity-probes', run: () => disposeAntigravityProbes?.() },
-      {
-        name: 'mcp-app-view',
-        run: () => {
-          try { mcpAppViewService?.close() } finally { mcpAppViewService = null; appViewForeground = null }
-        }
-      },
-      { name: 'mcp-app-host', run: () => closeMcpAppHost() },
       { name: 'plugins', run: () => pluginsClosing },
       { name: 'subagents', run: () => subagentService.current()?.stopAll() },
       { name: 'pi-process-trees', run: () => piTreeRegistry.sweepAll(), timeoutMs: 10_000 },
@@ -1834,8 +1775,25 @@ let startupError: string | null = null
 let agentResponseDetail: 'brief' | 'standard' | 'detailed' = 'standard'
 let launchSettings: Awaited<ReturnType<typeof getSettings>> | null = null
 
+let legacyMcpMigration: Promise<void> | null = null
+
+function migrateLegacyMcpOnce(projects: readonly { id: string; cwd: string }[]): Promise<void> {
+  legacyMcpMigration ??= migrateLegacyMcpServers({ hostFile: mcpServersFile(), agentDir: PI_AGENT_DIR, projects }).then((result) => {
+    const lines = [
+      ...result.moved.map((item) => pick(`[MCP] 已把 ${item.name} 搬到 pi 原生配置：${item.path}`, `[MCP] Moved ${item.name} to pi native config: ${item.path}`)),
+      ...result.kept.map((item) => pick(`[MCP] ${item.name} 未搬到 pi 原生（${item.reason}），仍留在砚的旧配置里`, `[MCP] ${item.name} was not moved to pi native (${item.reason}); it stays in Inkstone's legacy config`))
+    ]
+    for (const text of lines) {
+      console.log(text)
+      push({ ch: 'log', payload: { text } })
+    }
+  }).catch((error) => reportMainError('mcp-legacy-migration', error))
+  return legacyMcpMigration
+}
+
 async function refreshLaunchContext(): Promise<Awaited<ReturnType<typeof getSettings>>> {
   const settings = await getSettings()
+  await migrateLegacyMcpOnce(settings.projects)
   await refreshManagedGit().catch(() => undefined)
   applyBundledSearchTools()
   agentResponseDetail = settings.responseDetail
@@ -1930,7 +1888,6 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
     isParentProtected: (sessionId, runId) => subagentService.current()?.hasParentRun(sessionId, runId) ?? false,
     hasRunningSubagents: (sessionId) => (subagentService.current()?.runningSiblings({ parentSessionId: sessionId }) ?? 0) > 0,
     onReclaimed: ({ id, sessionId, idleMs, remaining }) => {
-      mcpAppViewService?.invalidateRunnerId(id)
       const text = `[运行实例回收] ${id} (${sessionId ?? 'unknown'}) 空闲 ${Math.floor(idleMs / 1000)} 秒，释放1个 pi 实例，剩余 ${remaining} 个`
       console.log(text)
       push({ ch: 'log', payload: { text } })
@@ -1964,8 +1921,6 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
         }, agent),
         switchSpareAccount,
         activeAccountKey,
-        mcpAppToolsSnapshot: mcpAppProxyService().snapshotPath(),
-        ensureMcpAppTools: (projectId) => mcpAppProxyService().ensureFresh({ callerProjectId: projectId }).then(() => undefined),
         providerExtensions: launchResources().providers,
         bundledSkills: launchResources().skills,
         userSkills: () => userSkillPaths(),
@@ -2226,7 +2181,6 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
         activationSnapshot: (target) => runners?.activationSnapshot(target) ?? null,
         agentOf: (id) => runners?.agentOf(id) ?? null,
         restartOne: async (id) => {
-          mcpAppViewService?.invalidateRunnerId(id)
           return (await runners?.restartOne(id)) ?? { ok: false, error: pick('运行实例注册表尚未就绪', 'Runtime registry is not ready') }
         },
         hasBusyCwd: (cwd) => runners?.hasBusyCwd(cwd) ?? false
@@ -2554,7 +2508,6 @@ function registerIpc(): void {
     runners: () => runners,
     ac,
     browser: () => browser,
-    mcpAppViewService: () => mcpAppViewService,
     attention: () => attention,
     isQuitting: () => isQuitting,
     setHotkeyGuardPaused: (paused) => { hotkeyGuardPaused = paused },
@@ -2636,15 +2589,6 @@ function registerIpc(): void {
     isProjectTrusted: async (cwd) => (await trustStatus(cwd)).trusted
   })
 
-  registerMcpAppViewIpc(ipc, { service: () => mcpAppViewService })
-
-  configureMcpAppHostOwnership(
-    createMcpAppRuntimeOwnershipFacts({
-      registry: () => runners,
-      agentDir: PI_AGENT_DIR,
-      projects: async () => (await getSettings()).projects.map((project) => ({ id: project.id, cwd: project.cwd }))
-    })
-  )
 
 
 
@@ -2928,7 +2872,6 @@ function createWindow(): void {
   })
   win.webContents.on('render-process-gone', (_e, details) => {
     runnerVisibility.reset()
-    mcpAppViewService?.close()
     trayMotionAllowed = false
     refreshTaskbar()
     reportMainError('render-process-gone', new Error(`${details.reason} code=${details.exitCode}`))
@@ -2942,13 +2885,11 @@ function createWindow(): void {
   win.webContents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
     if (!isMainFrame || isInPlace) return
     runnerVisibility.reset()
-    mcpAppViewService?.close()
     trayMotionAllowed = false
     refreshTaskbar()
   })
   win.on('closed', () => {
     runnerVisibility.reset()
-    mcpAppViewService?.close()
     trayMotionAllowed = false
   })
 
@@ -3210,64 +3151,6 @@ app.whenReady().then(async () => {
         level: 'error'
       }
     })
-  }
-
-  const mcpAppViewRuntime = createMcpAppViewRuntime({
-    current: () => appViewForegroundFacts(),
-    currentProject: (): string | null => appViewForegroundFacts()?.projectId ?? null,
-    isActive: (owner: McpAppOwner): boolean => {
-      const facts = appViewForegroundFacts()
-      if (!facts) return false
-      return (
-        owner.runnerId === facts.runnerId &&
-        owner.sessionId === facts.sessionId &&
-        owner.sessionFile === facts.sessionFile &&
-        owner.projectId === facts.projectId &&
-        owner.generation === facts.generation
-      )
-    }
-  })
-
-  const pushMcpToolsChanged = () => {
-    if (win && !win.isDestroyed()) win.webContents.send('yan:push', { ch: 'mcp-tools-changed', payload: null } satisfies MainPush)
-  }
-  mcpAppHost().onToolsChanged((serverId, projectId) => {
-    pushMcpToolsChanged()
-    void mcpAppProxyService().refreshChanged(serverId, projectId).catch((error) => {
-      console.warn('[mcp-app] automatic tools refresh failed:', error)
-    }).then(pushMcpToolsChanged)
-  })
-
-  try {
-    mcpAppViewService = new McpAppViewService({
-      proxy: mcpAppProxyService(),
-      host: mcpAppHost(),
-      runtime: mcpAppViewRuntime.runtime,
-      ownerGuard: mcpAppViewRuntime.ownerGuard,
-      ask: (request) => {
-        const agent = request.runId ? runners?.agentOf(request.runId) : undefined
-        const owner = agent?.approvalOwner()
-        const sessionId = request.sessionId ?? agent?.getState()?.sessionId
-        return approvals.ask({ ...request, ...(owner ? { owner } : {}), ...(sessionId ? { sessionId } : {}) })
-      },
-      audit: new McpAppViewAuditStore(),
-      serverConfigOf: (serverId) => loadMcpServersCached().servers.find((server) => server.id === serverId) ?? null,
-      permissionMode: async () => (await getSettings()).permissionMode ?? 'danger',
-      theme: async () => (await getSettings()).theme,
-      systemPrefersDark: () => nativeTheme.shouldUseDarkColors,
-      grantsOf: () => [],
-      hostRequests: createMcpAppHostRequests(async (text, facts, signal) => {
-        const agent = runners?.agentOf(facts.runnerId)
-        if (!agent || signal.aborted || agent.getState()?.sessionId !== facts.sessionId) throw new Error('App 所属会话已失效')
-        const result = await agent.send(text, undefined, undefined, undefined, facts.generation)
-        if (!result.ok) throw new Error(result.error ?? '消息发送失败')
-      }),
-      fetchResource: createMcpAppResourceLoader(mcpAppHost())
-    })
-    registerMcpAppProtocol(mcpAppViewService.resourceStore())
-  } catch (error) {
-    mcpAppViewService = null
-    reportMainError('mcp-app-view', error)
   }
 
   let agentStartSettled = false

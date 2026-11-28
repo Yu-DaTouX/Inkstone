@@ -38,7 +38,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const res = await run(host, 'mcp.add', { name: 'github', command: 'npx', arg: ['-y', '@mcp/github'], env: ['GITHUB_TOKEN=secret-value-123'], reason: '读 issue' })
     const mutation = calls.mcp[0]
     ok(res.data.state === 'done' && calls.refresh === 1, 'mcp add：批准后写入并刷新运行实例')
-    ok(mutation?.action === 'add' && mutation.scope === 'global' && mutation.owner === 'pi' && mutation.context === 'ctx' && mutation.revision === 'rev', 'mcp add：默认 pi 原生、全局，带上快照的 context 与 revision')
+    ok(mutation?.action === 'add' && mutation.scope === 'global' && !('owner' in mutation) && mutation.context === 'ctx' && mutation.revision === 'rev', 'mcp add：默认 pi 原生、全局，带上快照的 context 与 revision')
     ok(JSON.stringify(mutation.config) === JSON.stringify({ command: 'npx', args: ['-y', '@mcp/github'], env: { GITHUB_TOKEN: 'secret-value-123' } }), 'mcp add：启动命令、参数和环境变量原样写入')
     const shown = JSON.stringify([calls.approvals, res])
     ok(!shown.includes('secret-value-123') && calls.approvals[0].message.includes('GITHUB_TOKEN'), '环境变量的值不出现在批准面板和返回结果里，只显示名字')
@@ -48,7 +48,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   {
     const { host, calls } = setup({ answer: (req) => req.options[1] })
     const res = await run(host, 'mcp.add', { name: 'docs', url: 'https://example.com/mcp', app: true })
-    ok(calls.mcp[0]?.scope === 'project' && calls.mcp[0].owner === 'inkstone' && calls.mcp[0].config.url === 'https://example.com/mcp' && res.data.scope === 'project', 'mcp add：选当前项目写项目范围，--app 交给砚连接')
+    ok(calls.mcp[0]?.scope === 'project' && !('owner' in calls.mcp[0]) && calls.mcp[0].config.url === 'https://example.com/mcp' && res.data.scope === 'project', 'mcp add：选当前项目写项目范围，旧的 --app 不再改变连接方')
   }
 
   {

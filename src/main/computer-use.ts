@@ -6,6 +6,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { mcpServersFile } from './mcp/config'
+import { serializedWrite } from './mcp/write-queue'
 import { mcpCallsAskInMode } from '../shared/mcp-approval'
 import { DEFAULT_PERMISSION_MODE } from '../shared/approval'
 import { INTERACTIVE_RESOURCE, sharedResources } from './interactive-resources'
@@ -89,12 +90,7 @@ async function writeServers(shape: 'array' | 'object', raw: unknown, list: unkno
   await rename(tmp, file)
 }
 
-let serverWriteQueue: Promise<unknown> = Promise.resolve()
-function serializeServerWrite<T>(operation: () => Promise<T>): Promise<T> {
-  const result = serverWriteQueue.then(operation, operation)
-  serverWriteQueue = result.then(() => undefined, () => undefined)
-  return result
-}
+const serializeServerWrite = serializedWrite
 
 const isOurs = (item: unknown): boolean => !!item && typeof item === 'object' && (item as { id?: unknown }).id === COMPUTER_USE_SERVER_ID
 

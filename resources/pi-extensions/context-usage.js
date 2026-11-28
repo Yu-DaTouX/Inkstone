@@ -4,7 +4,7 @@ export const CONTEXT_USAGE_STATUS_KEY = 'inkstone_context_usage'
 
 const MEMORY_SECTIONS = new Set(['project_context'])
 const SKILL_SECTIONS = new Set(['skills', 'inkstone_session_skills'])
-const MCP_INFO_SECTIONS = new Set(['mcp_servers', 'inkstone_hosted_mcp'])
+const MCP_INFO_SECTIONS = new Set(['mcp_servers'])
 const SYSTEM_ROLES = new Set(['system', 'developer'])
 const PLACEHOLDER_TOOLS = new Set(['__pi_deferred_placeholder__'])
 
@@ -125,13 +125,6 @@ export function skillsOf(text) {
 
 export function mcpServersOf(text) {
   const servers = []
-  const hosted = /Inkstone-hosted MCP servers: ([^\n]*?)\.(?=\s|$)/.exec(text)
-  if (hosted) {
-    const names = hosted[1].split(',').map((name) => name.trim()).filter(Boolean)
-    const share = Math.ceil(estimateTextTokens(text) / Math.max(1, names.length))
-    for (const name of names) servers.push([name, share])
-    return servers
-  }
   const pattern = /^- ([^\s(:]+)[^\n]*(?:\n(?!- |<\/)[^\n]*)*/gm
   let match
   while ((match = pattern.exec(text))) servers.push([match[1], estimateTextTokens(match[0])])

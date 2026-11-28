@@ -5,7 +5,6 @@ import type { AgentController } from '../agent'
 import type { RunnerRegistry } from '../runners'
 import { PI_AGENT_DIR, YAN_DIR } from '../paths'
 import { verifyNativeStartupWitness } from './app-native-witness'
-import { mcpAppProxyService } from './app-proxy-service'
 import type { McpSettingsHost } from './service-settings'
 
 export interface McpSettingsTarget {
@@ -46,15 +45,6 @@ export async function createMcpSettingsHost(deps: McpSettingsHostDeps, target: (
     project: project && runner ? { id: project.id, name: project.name || basename(runner.cwd), cwd: runner.cwd } : null,
     projectTrusted, projects: st.projects, nativeConfigChanged,
     busy: busy(), isBusy: busy,
-    managedToolsChanged: () => mcpAppProxyService().toolsChangedServers(agent?.capabilityProjectId ?? undefined),
-    refreshManagedTools: async () => {
-      const result = await mcpAppProxyService().refresh({ callerProjectId: agent?.capabilityProjectId ?? undefined, allowEmpty: true })
-      const problems = [
-        ...result.errors.map((entry) => `${entry.serverId}: ${entry.error}`),
-        ...result.collisions.map((entry) => pick(`工具名 ${entry.name} 重名，已跳过相关工具`, `Tool name ${entry.name} is duplicated; the affected tools were skipped`))
-      ]
-      return problems.length ? { ok: false, warning: problems.join('；') } : { ok: true }
-    },
     assertContext: () => { if (context !== contextNow()) changed() }
   }
 }

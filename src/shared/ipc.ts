@@ -7,7 +7,6 @@ import type { ViewResyncRequest } from './view-resync'
 import type { ArtifactLibraryResult, SaveInlineArtifactInput, SaveInlineArtifactResult } from './artifact-library'
 import type { NativeMcpServerListView } from './mcp-native'
 import type { McpSettingsMutation, McpSettingsResult, McpSettingsSnapshot } from './mcp-settings'
-import type { McpAppViewApi } from './mcp-app-view'
 
 export type {
   CustomProviderDiscoverResult,
@@ -1163,7 +1162,6 @@ export type MainPushBody =
   | { ch: 'runners'; payload: RunnerStatus[] }
   | { ch: 'runs'; payload: { revision: number; upsert: import('./runs').RunSnapshot[]; remove: string[] } }
   | { ch: 'tray-new-session'; payload: null }
-  | { ch: 'mcp-tools-changed'; payload: null }
   | { ch: 'github-clone'; payload: import('./github').GithubCloneProgress }
   | { ch: 'session-moved'; payload: { sessionId: string; sessionFile: string; cwd: string; ok: boolean; error?: string; continued?: boolean; continuationError?: string } }
   | {
@@ -1870,7 +1868,6 @@ export interface YanBridge {
     set(enabled: boolean): Promise<ComputerUseActionResult>
   }
   capabilities: CapabilitiesBridge
-  mcpApps: McpAppViewApi
   git: GitBridge
   github: GithubBridge
 

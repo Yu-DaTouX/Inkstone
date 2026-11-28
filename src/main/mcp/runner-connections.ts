@@ -3,23 +3,11 @@ import type { McpServerConfig, McpServerStatus } from '../../shared/mcp'
 import type { CapabilityMcpServerSettingView } from '../../shared/ipc'
 import { McpConnectionManager, type McpCloseOutcome, type McpSyncServersOptions } from './connection-manager'
 import { loadMcpServers, mcpServersForProject, type McpConfigLoadResult } from './config'
-import { mcpAppHost, type McpAppHost } from './app-host'
-import { isInkstoneManaged } from './app-spec'
-import {
-  disconnectManagedServer,
-  managedRuntimeFacts,
-  reconcileLegacyManaged,
-  verifyManagedServer,
-  SettingsSafeAccessError,
-  type LegacyReconcileResult,
-  type SettingsSafeAccess
-} from './settings-safe-access'
 
 export interface RunnerMcpConnectionsDeps {
   projectId(): string | undefined
   loadServers?(): McpConfigLoadResult
   createManager?(configs: readonly McpServerConfig[]): McpConnectionManager
-  host?(): McpAppHost
 }
 
 function endpointOriginOf(server: { transport: string; url?: string }): string | undefined {
@@ -58,13 +46,12 @@ export class RunnerMcpConnections {
   connectionManager(syncOptions: McpSyncServersOptions = {}): McpConnectionManager {
     const loaded = this.load()
     this.lastConfigError = loaded.error
-    const visible = mcpServersForProject(loaded.servers, this.deps.projectId())
-    const legacyConfigs = visible.filter((server) => !isInkstoneManaged(server))
+    const configs = mcpServersForProject(loaded.servers, this.deps.projectId())
     if (!this.manager) {
-      this.manager = this.deps.createManager ? this.deps.createManager(legacyConfigs) : new McpConnectionManager(legacyConfigs)
+      this.manager = this.deps.createManager ? this.deps.createManager(configs) : new McpConnectionManager(configs)
       return this.manager
     }
-    const releases = this.manager.syncServers(legacyConfigs, syncOptions)
+    const releases = this.manager.syncServers(configs, syncOptions)
     for (const { serverId, release } of releases) {
       this.releasing.set(serverId, release)
       void release.then(
@@ -94,12 +81,6 @@ export class RunnerMcpConnections {
   }
 
   async settingsServers(): Promise<CapabilityMcpServerSettingView[]> {
-    const loaded = this.load()
-    this.lastConfigError = loaded.error
-    const visible = mcpServersForProject(loaded.servers, this.deps.projectId())
-    const managedConfigs = visible.filter((server) => isInkstoneManaged(server))
-    for (const managed of managedConfigs) await this.reconcileForManaged(managed.id)
-    const access = this.settingsAccess()
     const manager = this.connectionManager()
     await this.closeRetired()
     const servers: CapabilityMcpServerSettingView[] = []
@@ -118,31 +99,10 @@ export class RunnerMcpConnections {
         ownedBy: 'pi'
       })
     }
-    for (const config of managedConfigs) {
-      const facts = managedRuntimeFacts(access, config.id)
-      const endpointOrigin = endpointOriginOf(config)
-      servers.push({
-        id: config.id,
-        title: config.title ?? config.id,
-        transport: config.transport,
-        enabled: config.enabled !== false,
-        effect: config.effect ?? 'unknown',
-        projectScoped: Boolean(config.projectScope),
-        ...(endpointOrigin ? { endpointOrigin } : {}),
-        status: facts.status,
-        toolCount: facts.toolCount,
-        ownedBy: 'inkstone'
-      })
-    }
     return servers
   }
 
   async verify(serverId: string): Promise<{ status: McpServerStatus; toolCount: number; error?: string }> {
-    const access = this.settingsAccess()
-    const managed = await this.reconcileForManaged(serverId)
-    if (managed.managed) {
-      return verifyManagedServer(access, serverId, this.deps.projectId())
-    }
     const manager = this.connectionManager()
     await this.closeRetired()
     if (!manager.listServerIds().includes(serverId)) throw new Error(pick('当前 runner 没有这个 MCP 服务', 'This runner has no such MCP server'))
@@ -152,9 +112,6 @@ export class RunnerMcpConnections {
   }
 
   async disconnect(serverId: string): Promise<boolean> {
-    const access = this.settingsAccess()
-    const managed = await this.reconcileForManaged(serverId)
-    if (managed.managed) return disconnectManagedServer(access, serverId, this.deps.projectId())
     return this.connectionManager().disconnect(serverId)
   }
 
@@ -228,14 +185,6 @@ export class RunnerMcpConnections {
     )
   }
 
-  private settingsAccess(): SettingsSafeAccess {
-    return {
-      loadServers: () => this.load(),
-      legacyManagers: () => this.legacyManagers(),
-      host: () => (this.deps.host ? this.deps.host() : mcpAppHost())
-    }
-  }
-
   private async closeRetiredNow(): Promise<void> {
     if (this.retired.length === 0) return
     const remaining: McpConnectionManager[] = []
@@ -244,27 +193,5 @@ export class RunnerMcpConnections {
       if (!outcome.confirmed) remaining.push(manager)
     }
     this.retired = remaining
-  }
-
-  private async reconcileForManaged(serverId: string): Promise<LegacyReconcileResult> {
-    const result = await reconcileLegacyManaged(
-      this.settingsAccess(),
-      serverId,
-      this.deps.projectId()
-    )
-    const releasing = this.releasing.get(serverId)
-    if (releasing) {
-      const outcome = await releasing
-      if (!outcome.confirmed) {
-        throw new SettingsSafeAccessError(
-          'legacy-holder-unresolved',
-          `旧 MCP 连接 ${serverId} 的关闭未能确认，不交给砚宿主，避免双连接`
-        )
-      }
-      if (this.releasing.get(serverId) === releasing) this.releasing.delete(serverId)
-      result.legacyReleased = true
-    }
-    await this.closeRetired()
-    return result
   }
 }

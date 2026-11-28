@@ -17,15 +17,14 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const skillA = '  <skill>\n    <name>artifact</name>\n    <description>Make &amp; preview HTML</description>\n    <location>/s/artifact/SKILL.md</location>\n  </skill>'
   const skillB = '  <skill>\n    <name>office</name>\n    <description>docs</description>\n    <location>/s/office/SKILL.md</location>\n  </skill>'
   const skills = `<skills>\nThe following skills provide specialized instructions.\n<available_skills>\n${skillA}\n${skillB}\n</available_skills>\n</skills>`
-  const mcpServers = '<mcp_servers>\nMCP servers whose tools are not declared to you.\n- github: code hosting\n</mcp_servers>'
-  const hosted = '<inkstone_hosted_mcp>\nInkstone-hosted MCP servers: figma.\n</inkstone_hosted_mcp>'
+  const mcpServers = '<mcp_servers>\nMCP servers whose tools are not declared to you.\n- github: code hosting\n- figma: design files\n</mcp_servers>'
   const preamble = 'You are a coding assistant.'
   const rules = '<rules>\n- be concise\n</rules>'
-  const systemText = [preamble, '<tools>\n- read: Read files\n</tools>', rules, projectContext, skills, mcpServers, hosted, '<cwd>\nE:/proj\n</cwd>'].join('\n\n')
+  const systemText = [preamble, '<tools>\n- read: Read files\n</tools>', rules, projectContext, skills, mcpServers, '<cwd>\nE:/proj\n</cwd>'].join('\n\n')
 
   const sections = ext.splitSections(systemText)
   ok(sections.map((s) => s.text).join('') === systemText, '分段覆盖整段系统提示，不丢不重')
-  ok(sections.filter((s) => s.name).map((s) => s.name).join(',') === 'tools,rules,project_context,skills,mcp_servers,inkstone_hosted_mcp,cwd', '按 pi 段落标签拆分')
+  ok(sections.filter((s) => s.name).map((s) => s.name).join(',') === 'tools,rules,project_context,skills,mcp_servers,cwd', '按 pi 段落标签拆分')
 
   const registered = [
     { name: 'read', description: 'Read files', parameters: { type: 'object' }, exposure: 'direct' },
@@ -57,7 +56,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(a.memory === est(projectContext) && a.memoryFiles.length === 2, 'anthropic：记忆文件段与两个文件', JSON.stringify(a.memoryFiles))
   ok(a.memoryFiles.find(([path]) => path === 'E:\\proj\\AGENTS.md')?.[1] === est(memoryA), '记忆文件按路径给出各自大小')
   ok(a.skills === est(skills) && a.skillList.map(([n]) => n).sort().join(',') === 'artifact,office', 'anthropic：技能清单')
-  ok(a.mcpInfo === est(mcpServers) + est(hosted), 'anthropic：MCP 服务说明含 pi 原生与砚托管两段')
+  ok(a.mcpInfo === est(mcpServers), 'anthropic：MCP 服务说明只有 pi 原生一段')
   const promptExpected = est(systemText) - 0
   ok(a.prompt + a.memory + a.skills + a.mcpInfo >= promptExpected - 8 && a.prompt + a.memory + a.skills + a.mcpInfo <= promptExpected + 8, '各段之和与整段估算基本一致')
   ok(a.builtin === tok(readTool) + tok(bashTool), 'anthropic：内置工具含大小写改名的 Read，不含占位工具')
@@ -67,10 +66,9 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(a.mcpTools.length === 3 && a.mcpTools.at(-1)[0] === 'mcp__figma__get_file' && a.mcpTools.at(-1)[2] === 1, 'MCP 清单列出已发出与延迟的工具，延迟的排后并带标记')
   ok(a.builtinTools.filter(([, , d]) => !d).map(([n]) => n).sort().join(',') === 'bash,read' && a.builtinTools.find(([n]) => n === 'grep')?.[2] === 1, '内置工具清单：已发出的按注册名，未发出的带延迟标记，hidden 不列', JSON.stringify(a.builtinTools))
   ok(a.builtinTools.filter(([, , d]) => !d).reduce((n, [, t]) => n + t, 0) === a.builtin, '内置工具清单与合计一致')
-  ok(a.mcpServers.map(([n]) => n).sort().join(',') === 'figma,github', 'MCP 服务说明按服务拆开：pi 原生逐行与砇托管一行', JSON.stringify(a.mcpServers))
+  ok(a.mcpServers.map(([n]) => n).sort().join(',') === 'figma,github', 'MCP 服务说明按服务逐行拆开', JSON.stringify(a.mcpServers))
   const servers = ext.mcpServersOf('MCP servers whose tools are not declared to you. Call codemode tools from scripts.\n- mcp__codegraph (codemode): # Codegraph\n  details line\n- docs: library docs')
   ok(servers.map(([n]) => n).join(',') === 'mcp__codegraph,docs' && servers[0][1] > servers[1][1], '原生服务行去掉括号与冒号，续行算入同一服务', JSON.stringify(servers))
-  ok(ext.mcpServersOf('Inkstone-hosted MCP servers: a, b. Their tools are not declared.').map(([n]) => n).join(',') === 'a,b', '托管服务句中的多个名字')
 
   const responses = {
     instructions: systemText,

@@ -1,6 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { stripIpcErrorPrefix } from '../shared/ipc-error'
-import { MCP_APP_VIEW_CHANNELS } from '../shared/mcp-app-view'
 import { FRICTION_CAPTURE_CHANNEL, FRICTION_OPEN_CHANNEL } from '../shared/friction'
 import {
   CANVAS_CAPTURE_CHANNEL,
@@ -359,15 +358,6 @@ const api: YanBridge = {
     changeMcpService: (input) => invoke('yan:capabilities:changeMcpService', input),
     applyMcpServices: (input) => invoke('yan:capabilities:applyMcpServices', input),
     manageNativeServer: (action: 'enable' | 'disable' | 'remove', name: string) => invoke('yan:capabilities:manageNativeMcpServer', { action, name })
-  },
-  mcpApps: {
-    prepare: (callId: string) => invoke(MCP_APP_VIEW_CHANNELS.prepare, callId),
-    dispatch: (instanceId: string, message: unknown) => invoke(MCP_APP_VIEW_CHANNELS.dispatch, instanceId, message),
-    release: (instanceId: string) => invoke(MCP_APP_VIEW_CHANNELS.release, instanceId),
-    audit: (callId: string) => invoke(MCP_APP_VIEW_CHANNELS.audit, callId),
-    snapshot: () => invoke(MCP_APP_VIEW_CHANNELS.snapshot),
-    refresh: () => invoke(MCP_APP_VIEW_CHANNELS.refresh),
-    hostContext: (instanceId: string) => invoke(MCP_APP_VIEW_CHANNELS.hostContext, instanceId)
   },
   git: {
     state: (cwd, options) => invoke('yan:git:state', cwd, options),

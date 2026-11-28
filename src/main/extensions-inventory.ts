@@ -52,7 +52,7 @@ export function extensionDiagnostics(opts: ExtensionExpectation): string[] {
 
   lines.push(
     `[来源] 砚内置薄层 ${thin.length} 项：${thin.join('、') || '（无）'}` +
-      `（显式传入；承载宿主生命周期与授权适配；只注册提问（question）、待办（todos）与托管 MCP 工具，执行都回到宿主，yan question ask / yan tasks apply 保留为兼容入口；上下文由 Agent 原生管理）`
+      `（显式传入；承载宿主生命周期与授权适配；只注册提问（question）、待办（todos）等宿主工具，执行都回到宿主，yan question ask / yan tasks apply 保留为兼容入口；上下文由 Agent 原生管理）`
   )
 
   lines.push(

@@ -110,7 +110,6 @@ import { runSignalFromUiRequest, runSignalFromUiResolved, signalFromQueueUpdate,
 import type { RunModel, RunSignal } from '../shared/runs'
 import { McpConnectionManager } from './mcp/connection-manager'
 import { RunnerMcpConnections, type RunnerMcpSyncOptions } from './mcp/runner-connections'
-import { awaitMcpAppToolsForStart } from './mcp/app-tools-startup'
 import {
   captureNativeStartupWitness,
   newBootId,
@@ -118,7 +117,6 @@ import {
   type McpNativeBootWitness,
   type McpNativeConfigReader
 } from './mcp/app-native-witness'
-import { runMcpAppProxyCommand } from './mcp/app-proxy-service'
 import type { McpServerStatus } from '../shared/mcp'
 import type { ApprovalOwner } from '../shared/approval'
 import { taskPlanLogEntry, type TaskAction, type TaskPlanRequest } from '../shared/task-plan'
@@ -459,11 +457,8 @@ export class AgentController extends EventEmitter {
     previousThinkingLevel: string
   }
   private capabilityGuideExtension?: string
-  private mcpAppProxyExtension?: string
   private phoneToolsExtension?: string
   private computerToolsExtension?: string
-  private mcpAppToolsSnapshot?: string
-  private ensureMcpAppTools?: (projectId?: string) => Promise<void>
   private nativeConfigReader?: McpNativeConfigReader
   private autoCompactExtension?: string
   private contextCompactExtension?: string
@@ -813,11 +808,8 @@ export class AgentController extends EventEmitter {
     ultracodeExtension?: string
     turnModelSwitchExtension?: string
     capabilityGuideExtension?: string
-    mcpAppProxyExtension?: string
     phoneToolsExtension?: string
     computerToolsExtension?: string
-    mcpAppToolsSnapshot?: string
-    ensureMcpAppTools?: (projectId?: string) => Promise<void>
     nativeConfigReader?: McpNativeConfigReader
     autoCompactExtension?: string
     contextCompactExtension?: string
@@ -901,11 +893,8 @@ export class AgentController extends EventEmitter {
     this.ultracodeExtension = opts.ultracodeExtension
     this.turnModelSwitchExtension = opts.turnModelSwitchExtension
     this.capabilityGuideExtension = opts.capabilityGuideExtension
-    this.mcpAppProxyExtension = opts.mcpAppProxyExtension
     this.phoneToolsExtension = opts.phoneToolsExtension
     this.computerToolsExtension = opts.computerToolsExtension
-    this.mcpAppToolsSnapshot = opts.mcpAppToolsSnapshot
-    this.ensureMcpAppTools = opts.ensureMcpAppTools
     this.nativeConfigReader = opts.nativeConfigReader
     this.autoCompactExtension = opts.autoCompactExtension
     this.contextCompactExtension = opts.contextCompactExtension
@@ -1073,11 +1062,7 @@ export class AgentController extends EventEmitter {
       this.ensureCapability(),
       this.userSkills ? this.userSkills().catch(() => [] as string[]) : Promise.resolve([] as string[]),
       probe.home ? readFile(join(probe.home, 'package.json'), 'utf8').then(text => JSON.parse(text).version as string).catch(() => undefined) : Promise.resolve(undefined),
-      hasBash(),
-      awaitMcpAppToolsForStart({
-        snapshotPath: this.mcpAppToolsSnapshot,
-        refresh: this.ensureMcpAppTools ? this.ensureMcpAppTools(this.capabilityOpts?.projectId).catch(() => undefined) : undefined
-      })
+      hasBash()
     ])
     const nativeTools = nativePiToolsSupported(version)
     const projectPackageArgs = nativeTools ? [] : await projectPiPackageArgs(this.cwd)
@@ -1106,7 +1091,6 @@ export class AgentController extends EventEmitter {
         ...(this.autoCompactExtension ? ['--extension', this.autoCompactExtension] : []),
         ...(this.imageLabelsExtension ? ['--extension', this.imageLabelsExtension] : []),
         ...(this.repeatGuardExtension ? ['--extension', this.repeatGuardExtension] : []),
-        ...(this.mcpAppProxyExtension ? ['--extension', this.mcpAppProxyExtension] : []),
         ...(this.phoneToolsExtension ? ['--extension', this.phoneToolsExtension] : []),
         ...(this.computerToolsExtension ? ['--extension', this.computerToolsExtension] : []),
         ...(this.dangerGuardExtension ? ['--extension', this.dangerGuardExtension] : []),
@@ -1135,10 +1119,6 @@ export class AgentController extends EventEmitter {
           ? { YAN_RUNNER_ID: this.capabilityOpts.sessionId }
           : { YAN_RUNNER_ID: 'primary' }),
         YAN_RUNNER_EPOCH: String(this.capabilityOpts?.runnerGeneration ?? 1),
-        ...(this.mcpAppToolsSnapshot ? { YAN_MCP_APP_TOOLS: this.mcpAppToolsSnapshot } : {}),
-        ...(this.mcpAppToolsSnapshot && this.capabilityOpts?.projectId
-          ? { YAN_MCP_APP_PROJECT_ID: this.capabilityOpts.projectId }
-          : {}),
         ...(this.capabilityOpts?.projectId
           ? { YAN_PROJECT_ID: this.capabilityOpts.projectId }
           : {}),
@@ -1581,9 +1561,6 @@ export class AgentController extends EventEmitter {
     if (INSTALL_COMMANDS.has(command)) {
       return runInstallCommand(this.installHost, command, params)
     }
-    if (command.startsWith('mcp.app.')) {
-      return this.runMcpAppCommand(command, params, signal)
-    }
     if (command.startsWith('mcp.')) {
       return runMcpCommand(this.commandHost, command.slice('mcp.'.length), params, signal)
     }
@@ -2006,28 +1983,6 @@ export class AgentController extends EventEmitter {
         scoreReasons: candidate.scoreReasons
       }))
     }
-  }
-
-  private async runMcpAppCommand(
-    command: string,
-    params: Record<string, unknown>,
-    signal?: AbortSignal
-  ): Promise<CapabilityCommandResult> {
-    const sessionId = this.capabilityOpts?.sessionId
-    const projectId = this.capabilityOpts?.projectId
-    if (!sessionId || !projectId) {
-      throw new CapabilityCommandError('mcp_app_owner_unavailable', '宿主 runner 身份不可用，拒绝托管 MCP 代理调用')
-    }
-    return runMcpAppProxyCommand({
-      command: command.slice('mcp.app.'.length),
-      params,
-      owner: {
-        sessionId,
-        projectId,
-        ...(this.capabilityOpts?.runnerGeneration !== undefined ? { epoch: this.capabilityOpts.runnerGeneration } : {})
-      },
-      ...(signal ? { signal } : {})
-    })
   }
 
   private async currentUserRound(): Promise<number> {
@@ -4707,7 +4662,6 @@ export class AgentController extends EventEmitter {
     this.capabilityServer?.stop()
     this.capabilityServer = undefined
     this.yanCliEnv = undefined
-    this.mcpAppToolsSnapshot = undefined
     this.nativeWitness = null
     this.nativeWitnessPending = null
     const mcpClosing = this.mcp.close()

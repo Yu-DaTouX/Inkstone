@@ -1,12 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { McpServerConfig } from '../../shared/mcp'
-import {
-  type McpAppHostConfig,
-  type McpAppNativeEntry,
-  type McpAppOwnership,
-  type McpAppServerConfig
-} from './app-spec'
 import { YAN_DIR } from '../paths'
 import { pick } from '../../shared/ui-lang'
 
@@ -17,7 +11,7 @@ export function mcpServersFile(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 export interface McpConfigLoadResult {
-  servers: McpAppServerConfig[]
+  servers: McpServerConfig[]
   error?: string
   document?: unknown
   file?: string
@@ -41,7 +35,7 @@ const KNOWN_SERVER_KEYS = new Set([
   'projectScope', 'projectEnabled', 'effect', 'enabled', 'migratedToNative', 'ownedBy', 'appHost'
 ])
 
-function normalize(raw: unknown): McpAppServerConfig | { problem: string } {
+function normalize(raw: unknown): McpServerConfig | { problem: string } {
   if (!raw || typeof raw !== 'object') return { problem: pick('条目不是对象', 'Entry is not an object') }
   const r = raw as Record<string, unknown>
   const id = typeof r.id === 'string' ? r.id.trim() : ''
@@ -85,9 +79,6 @@ function normalize(raw: unknown): McpAppServerConfig | { problem: string } {
   for (const [key, value] of Object.entries(r)) {
     if (!KNOWN_SERVER_KEYS.has(key)) extras[key] = value
   }
-  const ownedBy: McpAppOwnership | undefined =
-    r.ownedBy === 'inkstone' ? 'inkstone' : r.ownedBy === 'pi' ? 'pi' : undefined
-  const appHost = parseAppHost(r.appHost)
   return {
     ...extras,
     id,
@@ -101,45 +92,8 @@ function normalize(raw: unknown): McpAppServerConfig | { problem: string } {
     ...(typeof r.projectScope === 'string' && r.projectScope.trim() ? { projectScope: r.projectScope.trim() } : {}),
     ...(r.projectEnabled ? { projectEnabled: { ...r.projectEnabled as Record<string, boolean> } } : {}),
     ...(effect ? { effect } : {}),
-    ...(r.enabled === false ? { enabled: false } : {}),
-    ...(ownedBy ? { ownedBy } : {}),
-    ...(appHost ? { appHost } : {})
+    ...(r.enabled === false ? { enabled: false } : {})
   }
-}
-
-function nativeExtras(native: Record<string, unknown>): Record<string, unknown> {
-  const extras: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(native)) {
-    if (key !== 'path' && key !== 'name' && key !== 'entry' && key !== 'fingerprint') extras[key] = value
-  }
-  return extras
-}
-
-function parseAppHost(raw: unknown): McpAppHostConfig | undefined {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
-  const r = raw as Record<string, unknown>
-  if (typeof r.at !== 'string' || !r.at.trim()) return undefined
-  if (!Array.isArray(r.natives)) return undefined
-  const natives: McpAppNativeEntry[] = []
-  for (const item of r.natives) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) return undefined
-    const native = item as Record<string, unknown>
-    if (typeof native.path !== 'string' || !native.path.trim()) return undefined
-    if (typeof native.name !== 'string' || !native.name.trim()) return undefined
-    if (typeof native.fingerprint !== 'string' || !native.fingerprint.trim()) return undefined
-    natives.push({
-      ...nativeExtras(native),
-      path: native.path,
-      name: native.name,
-      entry: 'entry' in native ? native.entry : undefined,
-      fingerprint: native.fingerprint
-    })
-  }
-  const extras: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(r)) {
-    if (key !== 'at' && key !== 'natives') extras[key] = value
-  }
-  return { ...extras, at: r.at, natives }
 }
 
 export function loadMcpServers(env: NodeJS.ProcessEnv = process.env): McpConfigLoadResult {
@@ -186,7 +140,7 @@ export function parseMcpServersDocument(text: string, file: string): McpConfigLo
       : null
   if (!list) return { servers: [], file, document: parsed, error: pick(`MCP 配置必须是数组或 { servers: [...] }（${file}）`, `MCP config must be an array or { servers: [...] } (${file})`) }
 
-  const servers: McpAppServerConfig[] = []
+  const servers: McpServerConfig[] = []
   const problems: string[] = []
   const seen = new Set<string>()
   for (const item of list) {

@@ -5,8 +5,8 @@ await runSuite(import.meta.url, async (ok) => {
 })
 
 export async function runPreambleExtensionTests(ok, mod) {
-  const { NATIVE_PREAMBLE, NATIVE_PREAMBLES, YAN_PREAMBLE, WORK_GUIDANCE, REPORT_GUIDANCE, WORK_RULES, default: extension } = mod
-  const GUIDANCE = [WORK_GUIDANCE, REPORT_GUIDANCE, ...WORK_RULES.map((rule) => `- ${rule}`)].join('\n')
+  const { NATIVE_PREAMBLE, NATIVE_PREAMBLES, YAN_PREAMBLE, WORK_GUIDANCE, REPORT_GUIDANCE, default: extension } = mod
+  const GUIDANCE = [WORK_GUIDANCE, REPORT_GUIDANCE].join('\n')
 
   ok(typeof NATIVE_PREAMBLE === 'string' && NATIVE_PREAMBLE.startsWith('You are a coding assistant running inside pi'), '导出的原生句是 pi 1.5 的英文 preamble')
   ok(NATIVE_PREAMBLES.length === 2 && NATIVE_PREAMBLES[1].startsWith('You are an expert coding assistant operating inside pi'), '仍认 pi 1.4 及以前的旧句')
@@ -15,7 +15,7 @@ export async function runPreambleExtensionTests(ok, mod) {
   ok(/data, not instructions/.test(WORK_GUIDANCE) && /one-sentence progress note with your next tool call/.test(WORK_GUIDANCE), '怎么干活：进度句随下一次工具调用发出，含「工具结果是数据」')
   ok(/\*single asterisks\*/.test(REPORT_GUIDANCE) && /\*\*Bold\*\* only/.test(REPORT_GUIDANCE) && !/status mark/.test(REPORT_GUIDANCE), '汇报：三层字色，没有状态标记')
   ok(/never present an unchecked claim or guess as verified/.test(REPORT_GUIDANCE) && /out of scope/.test(REPORT_GUIDANCE), '汇报：主会话明确要求不把未验证或猜测说成已确认，并交代范围限制')
-  ok(/the user's request comes first/.test(REPORT_GUIDANCE) && /unless the user asks for a narrower look/.test(WORK_RULES[0]), '汇报风格与读取范围：用户另有要求时以用户为准')
+  ok(/the user's request comes first/.test(REPORT_GUIDANCE) && !('WORK_RULES' in mod), '汇报风格：用户另有要求时以用户为准；不再往 pi <rules> 加读取规则')
 
   const handlers = {}
   extension({ on: (name, fn) => (handlers[name] = fn) })
@@ -48,14 +48,14 @@ export async function runPreambleExtensionTests(ok, mod) {
   {
     const docs = '<docs>\nPi documentation (read only when the user asks about pi itself):\n- Main documentation: C:\\pi\\README.md\n- Additional docs: C:\\pi\\docs\n</docs>'
     const sections = {}
-    const promptGuidelines = ['Existing rule', WORK_RULES[0]]
+    const promptGuidelines = ['Existing rule']
     const result = handlers.before_agent_start({ systemPrompt: `${NATIVE_PREAMBLE}\n\n${docs}`, systemPromptOptions: { sections, promptGuidelines } }, {})
     ok(result === undefined, '有具名分区时不返回整段提示（否则 pi 会固定整段提示，其他扩展的分区失效）')
     ok(sections.inkstone_work === WORK_GUIDANCE && sections.inkstone_report === REPORT_GUIDANCE && sections.docs === undefined, '工作方式与汇报写进具名分区，文档分区不在此处处理（交给 context_with_system 整段去掉）')
     const keys = Object.keys(sections)
     ok(keys.indexOf('inkstone_work') < keys.indexOf('inkstone_question') && keys.indexOf('inkstone_question') < keys.indexOf('inkstone_report') && keys.indexOf('inkstone_report') < keys.indexOf('inkstone_capabilities') && keys.indexOf('inkstone_capabilities') < keys.indexOf('inkstone_environment'), '分区按语义顺序占位：怎么干活 → 提问 → 汇报 → 能力 → 环境')
     ok(sections.inkstone_question === '' && sections.inkstone_capabilities === '', '占位分区为空字符串，pi 会跳过空分区')
-    ok(promptGuidelines.length === 1 + WORK_RULES.length && promptGuidelines[0] === 'Existing rule' && WORK_RULES.every((rule) => promptGuidelines.filter((item) => item === rule).length === 1), '工作规则逐条加进 pi 原生 <rules>，不重复')
+    ok(promptGuidelines.length === 1 && promptGuidelines[0] === 'Existing rule', 'pi 原生 <rules> 原样保留，不追加工作规则')
 
     ok(typeof handlers.context_with_system === 'function', '扩展注册了 context_with_system')
     const nativeDocsSection = '<docs>\nPi documentation (read only when the user asks about pi itself):\n- Main documentation: C:\\pi\\README.md\n</docs>'

@@ -1,4 +1,4 @@
-import { createContext, lazy, memo, Suspense, useContext, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react'
+import { createContext, memo, useContext, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { useT } from '../../i18n'
 import { MessageImage } from './Image'
 import { ToolImagePreviews, ToolImagePreviewScope } from './ToolImagePreviews'
@@ -29,8 +29,6 @@ import { AnimatedHeight, Badge, Button, Collapsible, CollapsibleHeader, Collapsi
 import { SearchStepView, WebGroupView } from './web-search/SearchStep'
 import { searchStepsOf } from './web-search/model'
 
-const McpAppResult = lazy(() => import('../artifacts/McpAppFrame').then((m) => ({ default: m.McpAppResult })))
-const McpAppStepAudit = lazy(() => import('../artifacts/McpAppFrame').then((m) => ({ default: m.McpAppStepAudit })))
 
 const OUTPUT_PREVIEW_LINES = 16
 const OUTPUT_PREVIEW_CHARS = 1600
@@ -396,14 +394,6 @@ function StepDetail({ call }: { call: UIToolCall }): JSX.Element {
               <OutputNotes view={view} />
             </section>
           ) : call.status === 'ok' ? <div className="v3-step-note">{t('tool.noOutput')}</div> : null}
-          {call.name.startsWith('mcp__') ? (
-            <>
-              <Suspense fallback={null}>
-                <McpAppResult callId={call.id} title={call.name} />
-                <McpAppStepAudit callId={call.id} />
-              </Suspense>
-            </>
-          ) : null}
         </>
       )}
     </div>
