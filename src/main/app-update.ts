@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, net } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { startupInstallDue, type AppUpdateStatus, type AppUpdateWhatsNew } from '../shared/app-update'
+import { startupInstallDue, type AppUpdateInstallStage, type AppUpdateStatus, type AppUpdateWhatsNew } from '../shared/app-update'
 import type { BackupSummary } from '../shared/data-backup'
 import type { IpcRegistrar } from './ipc/registrar'
 import { createUpdateAutoBackup } from './data-backup'
@@ -73,6 +73,10 @@ export function registerAppUpdate(
   autoUpdater.on('download-progress', (progress) => { state.phase = 'downloading'; state.percent = progress.percent })
   let prefs: UpdatePreferences = {}
   let installing = false
+  const setInstalling = (stage?: AppUpdateInstallStage): void => {
+    installing = stage !== undefined
+    state.installing = stage
+  }
   let latestNotes: { version: string; text: string } | undefined
   const readPrefs = async (): Promise<void> => {
     prefs = await readFile(preferences, 'utf8').then((value) => JSON.parse(value) as UpdatePreferences).catch(() => prefs)
@@ -296,8 +300,8 @@ export function registerAppUpdate(
   ipc.handle('yan:update:install', async () => {
     if (state.phase !== 'downloaded') return { ok: false, error: pick('更新尚未下载完成', 'The update has not finished downloading') }
     if (busy()) return { ok: false, error: pick('请等任务结束并保存文件后再重启安装', 'Finish running tasks and save your files, then restart to install') }
-    if (installing) return { ok: false, error: pick('正在准备安装', 'Installation is being prepared') }
-    installing = true
+    if (installing) return { ok: true }
+    setInstalling('backup')
     let scheduled = false
     let backup: BackupSummary | null = null
     try {
@@ -326,35 +330,37 @@ export function registerAppUpdate(
         return { ok: false, error: state.error }
       }
       scheduled = true
+      setInstalling('restart')
       setTimeout(() => {
         if (busy()) {
-          installing = false
+          setInstalling()
           state.error = pick('备份之后又有任务开始，暂时不重启安装；等任务结束后再点安装', 'A task started after the backup; not restarting to install yet. Try again when the task finishes')
           return
         }
         if (state.phase !== 'downloaded') {
-          installing = false
+          setInstalling()
           return
         }
         state.error = undefined
-        void requestRestart('manual', backup ?? undefined).then((accepted) => { if (!accepted) installing = false })
+        void requestRestart('manual', backup ?? undefined).then((accepted) => { if (!accepted) setInstalling() })
       }, 300)
       return { ok: true, ...(backup ? { backup } : {}) }
     } finally {
-      if (!scheduled) installing = false
+      if (!scheduled) setInstalling()
     }
   })
 
   const startupInstall = async (): Promise<void> => {
     launchPending = undefined
-    installing = true
+    setInstalling('backup')
     let scheduled = false
     try {
       const summary = await runBackup().catch(() => null)
       if (!summary || !state.automatic || busy() || state.phase !== 'downloaded') return
+      setInstalling('restart')
       scheduled = await requestRestart('startup', summary)
     } finally {
-      if (!scheduled) installing = false
+      if (!scheduled) setInstalling()
     }
   }
 

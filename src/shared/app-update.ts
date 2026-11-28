@@ -18,12 +18,15 @@ export interface AppUpdateWhatsNew {
   notes: string
 }
 
+export type AppUpdateInstallStage = 'backup' | 'restart'
+
 export interface AppUpdateStatus {
   phase: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'downloaded' | 'error' | 'manual'
   current: string
   latest?: string
   percent?: number
   error?: string
+  installing?: AppUpdateInstallStage
   automatic: boolean
   packaged: boolean
   releaseUrl: string
