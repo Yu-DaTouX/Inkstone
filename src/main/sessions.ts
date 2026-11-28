@@ -14,6 +14,7 @@ import { sessionSkillsDir } from './capabilities/acquired-skills'
 import { plainTitleText } from '../shared/title-text'
 import { visibleTextOfBlock } from '../shared/thinking-narration'
 import { pick } from '../shared/ui-lang'
+import { isRestoredReadonly } from './restored-readonly'
 
 export const SESSIONS_DIR =
   process.env.YAN_SESSIONS_DIR?.trim() || join(PI_AGENT_DIR, 'sessions')
@@ -36,10 +37,72 @@ function shortenPaths(s: string): string {
 
 interface CacheEntry {
   mtimeMs: number
+  size: number
   summary: SessionSummary
 }
 
 const cache = new Map<string, CacheEntry>()
+
+const SUMMARY_CACHE_FILE = join(YAN_DIR, 'session-summaries.json')
+const SUMMARY_CACHE_VERSION = 1
+const SUMMARY_CACHE_MAX = 2000
+const SUMMARY_CACHE_DELAY_MS = 1500
+let summaryCacheLoad: Promise<void> | null = null
+let summaryCacheDirty = false
+let summaryCacheTimer: ReturnType<typeof setTimeout> | null = null
+
+function summaryCacheLang(): string {
+  return pick('zh', 'en')
+}
+
+function cachedSummary(path: string, value: unknown): SessionSummary | null {
+  if (!value || typeof value !== 'object') return null
+  const summary = value as SessionSummary
+  if (summary.path !== path || typeof summary.id !== 'string' || typeof summary.title !== 'string' || typeof summary.cwd !== 'string') return null
+  if (typeof summary.messageCount !== 'number' || typeof summary.updatedAt !== 'number' || typeof summary.createdAt !== 'number') return null
+  return summary
+}
+
+function loadSummaryCache(): Promise<void> {
+  summaryCacheLoad ??= (async () => {
+    try {
+      const doc = JSON.parse(await readFile(SUMMARY_CACHE_FILE, 'utf8')) as { version?: unknown; lang?: unknown; entries?: unknown }
+      if (doc?.version !== SUMMARY_CACHE_VERSION || doc.lang !== summaryCacheLang() || !Array.isArray(doc.entries)) return
+      for (const item of doc.entries as Array<Record<string, unknown>>) {
+        const path = item?.path
+        if (typeof path !== 'string' || typeof item.mtimeMs !== 'number' || typeof item.size !== 'number' || cache.has(path)) continue
+        const summary = cachedSummary(path, item.summary)
+        if (summary) cache.set(path, { mtimeMs: item.mtimeMs, size: item.size, summary })
+      }
+    } catch {
+    }
+  })()
+  return summaryCacheLoad
+}
+
+async function persistSummaryCache(): Promise<void> {
+  if (!summaryCacheDirty) return
+  summaryCacheDirty = false
+  const entries = [...cache]
+    .sort((a, b) => b[1].mtimeMs - a[1].mtimeMs)
+    .slice(0, SUMMARY_CACHE_MAX)
+    .map(([path, entry]) => ({ path, mtimeMs: entry.mtimeMs, size: entry.size, summary: entry.summary }))
+  try {
+    await atomicWriteFile(SUMMARY_CACHE_FILE, JSON.stringify({ version: SUMMARY_CACHE_VERSION, lang: summaryCacheLang(), entries }))
+  } catch {
+    summaryCacheDirty = true
+  }
+}
+
+function markSummaryCacheDirty(): void {
+  summaryCacheDirty = true
+  if (summaryCacheTimer || isRestoredReadonly()) return
+  summaryCacheTimer = setTimeout(() => {
+    summaryCacheTimer = null
+    void persistSummaryCache()
+  }, SUMMARY_CACHE_DELAY_MS)
+  summaryCacheTimer.unref?.()
+}
 
 function decodeDirName(name: string): string | null {
   if (!name.startsWith('-') || !name.endsWith('-')) return null
@@ -305,7 +368,8 @@ async function readSessionSummary(f: { path: string; mtimeMs: number; size: numb
     if (head.parentSession) {
       summary.branchOrigin = await readBranchOrigin(f.path, head.createdAt)
     }
-    cache.set(f.path, { mtimeMs: f.mtimeMs, summary })
+    cache.set(f.path, { mtimeMs: f.mtimeMs, size: f.size, summary })
+    markSummaryCacheDirty()
     return summary
   } catch {
     return undefined
@@ -339,10 +403,14 @@ export async function listSessions(limit = 200, projects?: ProjectRecord[]): Pro
     return found.flat()
   }
 
-  const files = await walk(SESSIONS_DIR, 0)
+  const [files] = await Promise.all([walk(SESSIONS_DIR, 0), loadSummaryCache()])
 
   const present = new Set(files.map((f) => f.path))
-  for (const path of cache.keys()) if (!present.has(path)) cache.delete(path)
+  for (const path of cache.keys()) {
+    if (present.has(path)) continue
+    cache.delete(path)
+    markSummaryCacheDirty()
+  }
   forgetSessionMessageCounts(present)
 
   files.sort((a, b) => b.mtimeMs - a.mtimeMs)
@@ -361,7 +429,7 @@ export async function listSessions(limit = 200, projects?: ProjectRecord[]): Pro
       const index = cursor++
       const f = picked[index]
       const hit = cache.get(f.path)
-      if (hit && hit.mtimeMs === f.mtimeMs) {
+      if (hit && hit.mtimeMs === f.mtimeMs && hit.size === f.size) {
         out[index] = hit.summary
         continue
       }
@@ -561,7 +629,7 @@ export async function deleteSession(path: string, protectedPath?: string): Promi
     for (const [index, source] of moving.entries()) {
       const destination = join(TRASH_DIR, `${token}-${index}-${source.split(/[\\/]/).pop()}`)
       await rename(source, destination)
-      cache.delete(source)
+      if (cache.delete(source)) markSummaryCacheDirty()
       entries.push({ from: source, to: destination })
     }
   } catch (error) {

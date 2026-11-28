@@ -1,7 +1,7 @@
 import { pick } from '../shared/ui-lang'
 import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, delimiter, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -137,7 +137,7 @@ export function resolvePi(opts: { override?: string } = {}): PiProbe {
 export async function piInfo(override?: string, opts: { fresh?: boolean } = {}): Promise<PiInfo> {
   const probe = resolvePi({ override })
   const bin = probe.args[probe.args.length - 1] ?? probe.cmd
-  const version = probe.ok ? await readPiVersion(probe, !!opts.fresh) : undefined
+  const version = probe.ok ? (bundledVersion(probe) ?? await readPiVersion(probe, !!opts.fresh)) : undefined
 
   return {
     bin,
@@ -147,6 +147,16 @@ export async function piInfo(override?: string, opts: { fresh?: boolean } = {}):
     bundled: probe.source === 'bundled',
     bundledAvailable: bundledAvailable(),
     error: probe.error
+  }
+}
+
+function bundledVersion(probe: PiProbe): string | undefined {
+  if (probe.source !== 'bundled' || !probe.home) return undefined
+  try {
+    const version = (JSON.parse(readFileSync(join(probe.home, 'package.json'), 'utf8')) as { version?: unknown }).version
+    return typeof version === 'string' && /^\d+\.\d+\.\d+/.test(version) ? version : undefined
+  } catch {
+    return undefined
   }
 }
 
