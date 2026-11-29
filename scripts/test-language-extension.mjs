@@ -7,9 +7,9 @@ await runSuite(import.meta.url, async (ok) => {
 export async function runLanguageExtensionTests(ok, mod) {
   const { LANGUAGE_RULE, default: extension } = mod
 
-  ok(/language of the user's latest message/.test(LANGUAGE_RULE), '回复语言跟随用户最新一条消息', LANGUAGE_RULE)
-  ok(/not host notices, context summaries or tool output/.test(LANGUAGE_RULE), '宿主通知、压缩摘要和工具输出不算用户消息', LANGUAGE_RULE)
-  ok(/progress lines/.test(LANGUAGE_RULE) && !/reasoning|thinking/i.test(LANGUAGE_RULE), '进度句跟随，不要求思考过程的语言', LANGUAGE_RULE)
+  ok(LANGUAGE_RULE.includes("language of the user's latest message with their own prose") && LANGUAGE_RULE.includes('most recent message that does'), '跟随用户最新的原话；没有原话时沿用上一次', LANGUAGE_RULE)
+  ok(/Do not switch languages based on .*assistant text.*host notices.*context summaries.*tool output/.test(LANGUAGE_RULE), '助手旧文案和宿主内容不改变沟通语言', LANGUAGE_RULE)
+  ok(/progress lines.*replies.*question text.*field labels.*option labels.*command descriptions/.test(LANGUAGE_RULE) && !/reasoning|thinking/i.test(LANGUAGE_RULE), '覆盖用户可见文案，不要求思考过程的语言', LANGUAGE_RULE)
   ok(/AGENTS\.md/.test(LANGUAGE_RULE) && /follow the project instructions/.test(LANGUAGE_RULE), '项目指令规定沟通语言时按项目来', LANGUAGE_RULE)
 
   const handlers = {}
