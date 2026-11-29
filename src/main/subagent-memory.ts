@@ -1,0 +1,52 @@
+import { freemem } from 'node:os'
+import { pick } from '../shared/ui-lang'
+
+const MIB = 1024 * 1024
+
+export const SUBAGENT_MEMORY_ESTIMATE_BYTES = 300 * MIB
+export const SUBAGENT_MEMORY_RESERVE_BYTES = 1024 * MIB
+export const SUBAGENT_MEMORY_ERROR_CODE = 'subagent_memory_low'
+
+export interface SubagentMemoryShortfall {
+  freeMiB: number
+  needMiB: number
+  pending: number
+}
+
+export function subagentMemoryShortfall(input: { freeBytes: number; pending: number }): SubagentMemoryShortfall | null {
+  const pending = Math.max(0, Math.floor(input.pending))
+  const free = Number.isFinite(input.freeBytes) ? Math.max(0, input.freeBytes) : 0
+  const need = (pending + 1) * SUBAGENT_MEMORY_ESTIMATE_BYTES + SUBAGENT_MEMORY_RESERVE_BYTES
+  if (free >= need) return null
+  return { freeMiB: Math.floor(free / MIB), needMiB: Math.ceil(need / MIB), pending }
+}
+
+export function subagentMemoryError(shortfall: SubagentMemoryShortfall): string {
+  const each = SUBAGENT_MEMORY_ESTIMATE_BYTES / MIB
+  const reserve = SUBAGENT_MEMORY_RESERVE_BYTES / MIB
+  return pick(
+    `可用内存不足，没有启动子 Agent：当前可用约 ${shortfall.freeMiB} MB；每个子 Agent 估算约 ${each} MB，加上正在启动的 ${shortfall.pending} 个和系统保留 ${reserve} MB，需要约 ${shortfall.needMiB} MB。先用提问工具问用户：是否仍要启动（可能导致系统变慢），或者先等其他子 Agent 结束、少开几个。用户同意后带 --confirm-memory（请求文件写 "memoryConfirmed": true）重试；不要自行认定用户已同意。`,
+    `Not enough free memory to start a subagent: about ${shortfall.freeMiB} MB available; each subagent is estimated at ${each} MB, plus ${shortfall.pending} still starting and a ${reserve} MB system reserve, so about ${shortfall.needMiB} MB is needed. Ask the user with the question tool whether to start anyway (the system may slow down) or wait for other subagents / start fewer. Only after the user agrees, retry with --confirm-memory (request file: "memoryConfirmed": true); do not assume consent.`
+  )
+}
+
+export function checkSubagentMemory(pending: number, confirmed: boolean | undefined, freeBytes: () => number = freemem): string | null {
+  if (confirmed) return null
+  const shortfall = subagentMemoryShortfall({ freeBytes: freeBytes(), pending })
+  return shortfall ? subagentMemoryError(shortfall) : null
+}
+
+export function subagentMemoryRoom(pending: number, freeBytes: () => number = freemem): { freeMiB: number; perSubagentMiB: number; room: number } {
+  const free = Math.max(0, freeBytes())
+  const usable = free - SUBAGENT_MEMORY_RESERVE_BYTES - Math.max(0, pending) * SUBAGENT_MEMORY_ESTIMATE_BYTES
+  return {
+    freeMiB: Math.floor(free / MIB),
+    perSubagentMiB: SUBAGENT_MEMORY_ESTIMATE_BYTES / MIB,
+    room: Math.max(0, Math.floor(usable / SUBAGENT_MEMORY_ESTIMATE_BYTES))
+  }
+}
+
+export function memoryConfirmedParam(params: Record<string, unknown>): boolean {
+  const value = params.memoryConfirmed ?? params['confirm-memory']
+  return value === true || value === 'true'
+}

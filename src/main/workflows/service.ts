@@ -27,6 +27,7 @@ import { buildWorkflowNotice, createWorkflowNotifier, type WorkflowNotifier, typ
 import { WorkflowRunner, type WorkflowOutcome } from './runner'
 import { checkWorkflowScript } from './script'
 import { SlotGate } from './slots'
+import { memoryConfirmedParam } from '../subagent-memory'
 
 export interface WorkflowContext {
   model?: string
@@ -61,6 +62,7 @@ interface WorkflowRecord {
   notified?: boolean
   journalChecked?: boolean
   legacyJournalUncertain?: boolean
+  memoryConfirmed?: boolean
 }
 
 interface LaunchTicket {
@@ -348,6 +350,7 @@ export class WorkflowService {
       context: recordContext,
       journalChecked: true,
       ...(argsJson !== undefined ? { argsJson } : {}),
+      ...(memoryConfirmedParam(params) ? { memoryConfirmed: true } : {}),
       view: {
         id,
         ...(context.parentSessionId ? { sessionId: context.parentSessionId } : {}),
@@ -419,7 +422,7 @@ export class WorkflowService {
       ...(this.deps.modelHost ? { modelHost: this.deps.modelHost } : {}),
       host: {
         start: async (params) => {
-          const out = await this.deps.subagentCommand('subagent.start', params, subagentContext())
+          const out = await this.deps.subagentCommand('subagent.start', record.memoryConfirmed ? { ...params, memoryConfirmed: true } : params, subagentContext())
           const run = out.data as Partial<SubagentRun> | undefined
           const started = typeof run?.id === 'string' ? run.id : typeof out.summary.id === 'string' ? out.summary.id : ''
           if (!started) throw new Error('子代理启动后没有返回 id')

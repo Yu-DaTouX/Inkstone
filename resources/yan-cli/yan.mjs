@@ -336,7 +336,7 @@ models.generateImages() 生成，image() 在结果里展示；生图可能要几
   subagent: `yan subagent <动作> [选项]
 
 动作（结果都落成 JSON 文件；stdout 只回一段摘要）：
-  start --task <任务> [--title <短标题>] [--model <模型>] [--thinking <档位>] [--read-only] [--isolation worktree|none] [--fork]
+  start --task <任务> [--title <短标题>] [--model <模型>] [--thinking <档位>] [--read-only] [--isolation worktree|none] [--fork] [--confirm-memory]
        或 --request-file subagent.json
        请求文件示例：{"task":"检查当前项目的测试入口","title":"查测试入口","readOnly":true}
        带上任务输入（并行的子任务建议都带，免得跑偏）：
@@ -383,6 +383,9 @@ models.generateImages() 生成，image() 在结果里展示；生图可能要几
   · 任务要窄（一个文件或一个问题，结论几行说完）；
   · 任务输入里的 goal 决定它做什么，deliverables / sources / boundary 决定它交回什么与不碰什么；
     工具调用次数由执行模型自主决定，宿主只统计次数；全应用最多同时24个子代理。
+    每个子代理按约 300 MB 估算；可用内存不够时 start 和续接用的 send 报 subagent_memory_low，先用提问工具问用户，
+    用户同意后才带 --confirm-memory（请求文件 "memoryConfirmed": true）重试；一次要开多个时先看 list 摘要里的 memory.room（还能容纳几个），
+    打算开的数量超过它就先问用户；
     默认连续10分钟没有模型输出或工具事件才超时；timeoutMinutes（1–60）可选，到点时宿主只通知你、不会停止子代理，不设置则不提醒，写在 task 正文中不会设置宿主提醒。
     超时先让它收尾交结论，75秒宽限内仍不结束才停止；
   · 派出后不要 sleep 轮询：结束时宿主会通知你（用户关掉通知时才需要自己 list / get）；
@@ -400,7 +403,8 @@ model() 不派子代理、直接调一次模型（批量翻译、改写），rea
 脚本写法、限制和常用模式见 subagent 技能目录里的 workflow.md。
 
 动作（结果都落成 JSON 文件；stdout 只回一段摘要）：
-  run    --file <脚本.js> [--args <JSON>] [--concurrency <1–24>] [--model-concurrency <1–32>]
+  run    --file <脚本.js> [--args <JSON>] [--concurrency <1–24>] [--model-concurrency <1–32>] [--confirm-memory]
+         可用内存不够时 agent() 先排队等待，等不到就失败；用户同意内存紧张也要跑时才加 --confirm-memory
          校验 meta 和语法后在后台启动，立刻返回运行 ID；也可 --request-file run.json
          run.json：{"file":"audit.js","args":{"dir":"src/routes"},"concurrency":8}
          结束时宿主把最终答案（脚本 return 的值）作为通知发给你，附运行目录和待处置的 worktree 子代理；不要 sleep 轮询

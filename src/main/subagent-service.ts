@@ -12,6 +12,7 @@ import type { SubagentPatch, SubagentRun } from '../shared/ipc'
 import type { PreservedOutputs } from './subagent-isolation'
 import { forkContextError, sideQuestionForkSource, type SubagentForkSource } from './subagent-fork'
 import { pick } from '../shared/ui-lang'
+import { memoryConfirmedParam } from './subagent-memory'
 import { normalizeSubagentId } from '../shared/subagent-id'
 import { writtenPaths } from '../shared/subagent-brief'
 import { THINKING_LEVELS } from '../shared/thinking-levels'
@@ -226,7 +227,8 @@ export class SubagentService {
     readOnly: boolean,
     isolation: unknown,
     briefInput: unknown,
-    context: SubagentCommandContext
+    context: SubagentCommandContext,
+    memoryConfirmed: boolean
   ): Promise<{ data?: unknown; summary: Record<string, unknown> }> {
     if (readOnly || isolation === 'worktree') {
       throw new CapabilityCommandError('subagent_fork_isolation', 'fork 子代理只在当前目录运行，不能和 --read-only 或 --isolation worktree 一起用；需要只读或隔离时改派普通子代理')
@@ -241,8 +243,8 @@ export class SubagentService {
     }
     const tooLarge = forkContextError(source)
     if (tooLarge) throw new CapabilityCommandError('subagent_fork_context', tooLarge)
-    const result = await ctrl.start(task, source.model, 'shared-cwd', briefInput, source, context)
-    if (!result.ok || !result.run) throw new CapabilityCommandError('subagent_start_failed', result.error ?? '子代理启动失败')
+    const result = await ctrl.start(task, source.model, 'shared-cwd', briefInput, source, { ...context, memoryConfirmed })
+    if (!result.ok || !result.run) throw new CapabilityCommandError(result.code ?? 'subagent_start_failed', result.error ?? '子代理启动失败')
     return startSummary(result.run)
   }
 
@@ -292,7 +294,8 @@ export class SubagentService {
         throw new CapabilityCommandError('subagent_fork_thinking', 'fork 子代理沿用当前会话的思考档，不能再传 --thinking；需要别的档位时改派普通子代理')
       }
       const isolation = parseIsolation(params.isolation)
-      if (params.fork === true) return this.startFork(ctrl, task, requested, readOnly, isolation, briefInput, context)
+      const memoryConfirmed = memoryConfirmedParam(params)
+      if (params.fork === true) return this.startFork(ctrl, task, requested, readOnly, isolation, briefInput, context, memoryConfirmed)
       let model = requested
       if (this.deps.resolveModelLabel) {
         const resolved = await this.deps.resolveModelLabel(requested ?? '', context)
@@ -302,7 +305,7 @@ export class SubagentService {
       if (signal?.aborted) throw new CapabilityCommandError('cancelled', pick('父会话已停止，未派发子代理', 'The parent session stopped; no subagent was started'))
       if (context.fromAntigravity && model?.startsWith('antigravity/')) throw new CapabilityCommandError('subagent_model_invalid', pick('Antigravity 只可从此入口派发 Pi 子代理', 'Antigravity can only delegate to Pi subagents through this entry point'))
       const extensionSkip = this.deps.extensionSkip?.(context) ?? null
-      const startContext = { ...context, ...(context.fromAntigravity && signal ? { launchSignal: signal } : {}), ...(model ? { modelPinned: true } : {}), ...(thinkingLevel ? { thinkingLevel } : {}), ...(extensionSkip ? { extensionSkip } : {}) }
+      const startContext = { ...context, ...(context.fromAntigravity && signal ? { launchSignal: signal } : {}), ...(model ? { modelPinned: true } : {}), ...(thinkingLevel ? { thinkingLevel } : {}), ...(extensionSkip ? { extensionSkip } : {}), ...(memoryConfirmed ? { memoryConfirmed } : {}) }
       const autoIsolate = !readOnly && !isolation && (params.isolation === undefined || params.isolation === null || params.isolation === '')
       const started = autoIsolate
         ? await this.startDefaultWriter(ctrl, context.cwd, (choice) => ctrl.start(task, model ?? (context.fromAntigravity ? undefined : context.model), choice, briefInput, undefined, startContext))
@@ -310,7 +313,7 @@ export class SubagentService {
       const result = started.result
       if (!result.ok || !result.run) {
         throw new CapabilityCommandError(
-          'subagent_start_failed',
+          result.code ?? 'subagent_start_failed',
           result.error ?? '子代理启动失败'
         )
       }
@@ -328,6 +331,7 @@ export class SubagentService {
           action: 'list',
           count: runs.length,
           active: active.length,
+          memory: ctrl.memoryRoom(),
           runs: runs.map((run) => ({ id: run.id, status: run.status, latestActivity: run.latestActivity }))
         }
       }
@@ -409,9 +413,9 @@ export class SubagentService {
       if (context.fromAntigravity && model?.startsWith('antigravity/')) {
         throw new CapabilityCommandError('subagent_model_invalid', pick('Antigravity 只可从此入口操作 Pi 子代理模型', 'Antigravity can only select Pi models through this entry point'))
       }
-      const result = await ctrl.send(id, message, mode, { parentSessionId: context.parentSessionId, from: 'parent', ...(model ? { model } : {}), ...(thinkingLevel ? { thinkingLevel } : {}) })
+      const result = await ctrl.send(id, message, mode, { parentSessionId: context.parentSessionId, from: 'parent', ...(model ? { model } : {}), ...(thinkingLevel ? { thinkingLevel } : {}), ...(memoryConfirmedParam(params) ? { memoryConfirmed: true } : {}) })
       if (!result.ok || !result.run) {
-        throw new CapabilityCommandError('subagent_send_failed', result.error ?? `追加信息失败：${id}`)
+        throw new CapabilityCommandError(result.code ?? 'subagent_send_failed', result.error ?? `追加信息失败：${id}`)
       }
       return {
         data: result.run,

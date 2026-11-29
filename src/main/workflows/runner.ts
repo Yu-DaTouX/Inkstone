@@ -60,7 +60,7 @@ interface Job {
   requeues: number
 }
 
-const CAPACITY_ERROR = /同时最多运行|At most \d+ subagents can run/
+const CAPACITY_ERROR = /同时最多运行|At most \d+ subagents can run|可用内存不足|Not enough free memory/
 const MAX_REQUEUES = 50
 const MAX_LOG_CHARS = 500
 const STOP_GRACE_MS = 5000

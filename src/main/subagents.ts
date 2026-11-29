@@ -10,6 +10,7 @@ import { pruneSubagentArchive, pruneSubagentOutputs } from './subagent-prune'
 import { delimiter, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { PI_AGENT_DIR, YAN_DIR } from './paths'
+import { checkSubagentMemory, subagentMemoryRoom, SUBAGENT_MEMORY_ERROR_CODE } from './subagent-memory'
 import { reserveWorkspaceMutation, workspaceMutationInProgress } from './workspace-mutation'
 import type { QuotaWindow, SubagentEndReason, SubagentPatch, SubagentRecovery, SubagentRun, SubagentStopResult, UIMessage } from '../shared/ipc'
 import { decideQuotaResume, isQuotaWaitError, QUOTA_RESUME_POLL_MS } from '../shared/quota-resume'
@@ -265,6 +266,7 @@ export interface SubagentContext {
   thinkingLevel?: string
   modelPinned?: boolean
   extensionSkip?: SubagentExtensionSkip
+  memoryConfirmed?: boolean
 }
 
 export interface SubagentExtensionSkip {
@@ -275,12 +277,13 @@ export interface SubagentExtensionSkip {
 export type SubagentSendMode = 'steer' | 'followUp'
 export type SubagentSendFrom = 'parent' | 'user'
 interface QueuedMessage { text: string; mode: SubagentSendMode; from: SubagentSendFrom }
-export interface SubagentSendOptions { parentSessionId?: string; from?: SubagentSendFrom; model?: string; thinkingLevel?: string }
-export interface SubagentSendResult { ok: boolean; error?: string; run?: SubagentRun; delivery?: 'queued' | 'started' | 'resumed' }
+export interface SubagentSendOptions { parentSessionId?: string; from?: SubagentSendFrom; model?: string; thinkingLevel?: string; memoryConfirmed?: boolean }
+export interface SubagentSendResult { ok: boolean; error?: string; code?: string; run?: SubagentRun; delivery?: 'queued' | 'started' | 'resumed' }
 export interface SubagentModelResult { ok: boolean; error?: string; run?: SubagentRun; applied?: 'live' | 'next-resume' }
 
 export interface SubagentOptions {
   cwd: string
+  freeMemory?: () => number
   launchSignal?: AbortSignal
   piBin?: string
   thinkingLevel?: string
@@ -906,6 +909,18 @@ export class SubagentController {
     return live + this.preparing
   }
 
+  private get unallocated(): number {
+    return this.preparing + [...this.runs.values()].filter((r) => r.status === 'starting').length
+  }
+
+  private memoryError(confirmed: boolean | undefined): string | null {
+    return checkSubagentMemory(this.unallocated, confirmed, this.opts.freeMemory)
+  }
+
+  memoryRoom(): ReturnType<typeof subagentMemoryRoom> {
+    return subagentMemoryRoom(this.unallocated, this.opts.freeMemory)
+  }
+
   async clearFinished(ids?: readonly string[]): Promise<void> {
     const only = ids ? new Set(ids) : null
     for (const run of [...this.runs.values()]) {
@@ -974,7 +989,7 @@ export class SubagentController {
     briefInput?: unknown,
     fork?: SubagentForkSource,
     context?: SubagentContext
-  ): Promise<{ ok: boolean; error?: string; run?: SubagentRun }> {
+  ): Promise<{ ok: boolean; error?: string; code?: string; run?: SubagentRun }> {
     if (fork && isolation !== 'shared-cwd') return { ok: false, error: pick('fork 子 Agent只能在当前目录运行', 'Fork subagents can only run in the current folder') }
     if (this.stoppingAll) return { ok: false, error: pick('子 Agent正在停止清理，请稍后重试', 'Subagents are being stopped; try again shortly') }
     const text = task.trim()
@@ -984,6 +999,8 @@ export class SubagentController {
     if (this.runningCount >= MAX_CONCURRENT) {
       return { ok: false, error: pick(`同时最多运行 ${MAX_CONCURRENT} 个子 Agent（当前 ${this.runningCount} 个），先等一个结束或停掉它`, `At most ${MAX_CONCURRENT} subagents can run at once (${this.runningCount} running); wait for one to finish or stop it`) }
     }
+    const memoryError = this.memoryError(context?.memoryConfirmed)
+    if (memoryError) return { ok: false, error: memoryError, code: SUBAGENT_MEMORY_ERROR_CODE }
     const parsed = parseSubagentBrief(briefInput, text)
     if (!parsed.ok) return { ok: false, error: parsed.error }
 
@@ -1419,7 +1436,7 @@ export class SubagentController {
     if (this.resuming.has(id) || live?.status === 'starting') return { ok: false, error: pick('子 Agent正在启动，稍后再发', 'Subagent is starting; send again shortly') }
     const switchError = this.validateModelSwitch(snapshot, model)
     if (switchError) return { ok: false, error: switchError }
-    if (!live || live.status !== 'running' || live.settled) return this.resume(id, text, from, { model, thinkingLevel })
+    if (!live || live.status !== 'running' || live.settled) return this.resume(id, text, from, { model, thinkingLevel, memoryConfirmed: origin.memoryConfirmed })
     if (live.wrapUp || live.settling || live.finalizing) return { ok: false, error: pick('子 Agent正在收尾，等它结束后再发即可续接', 'Subagent is wrapping up; send again after it finishes to resume it') }
     if (live.quotaRecovery) {
       if ((model && model !== live.model) || (thinkingLevel && thinkingLevel !== live.thinkingLevel)) {
@@ -1470,12 +1487,14 @@ export class SubagentController {
     id: string,
     text: string,
     from: SubagentSendFrom,
-    overrides: { model?: string; thinkingLevel?: string } = {}
+    overrides: { model?: string; thinkingLevel?: string; memoryConfirmed?: boolean } = {}
   ): Promise<SubagentSendResult> {
     if (this.retiring.has(id)) return { ok: false, error: retiringError() }
     if (this.reviewing.has(id)) return { ok: false, error: pick('这个子 Agent的改动正在合并或放弃，不能同时续接；处理完再发', 'This subagent\'s changes are being merged or discarded; send again afterwards') }
     if (this.stoppingAll) return { ok: false, error: pick('子 Agent正在停止清理，请稍后重试', 'Subagents are being stopped; try again shortly') }
     if (this.runningCount >= MAX_CONCURRENT) return { ok: false, error: pick(`同时最多运行 ${MAX_CONCURRENT} 个子 Agent（当前 ${this.runningCount} 个），先等一个结束或停掉它`, `At most ${MAX_CONCURRENT} subagents can run at once (${this.runningCount} running); wait for one to finish or stop it`) }
+    const memoryError = this.memoryError(overrides.memoryConfirmed)
+    if (memoryError) return { ok: false, error: memoryError, code: SUBAGENT_MEMORY_ERROR_CODE }
     const ticket = { cancelled: false }
     const generation = this.launchGeneration
     this.resuming.set(id, ticket)

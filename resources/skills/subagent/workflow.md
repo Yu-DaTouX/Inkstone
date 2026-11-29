@@ -148,7 +148,7 @@ schema 只支持 `type`（object / array / string / number / integer / boolean /
 - `Date.now()`、`Math.random()`、无参数的 `new Date()`（以及 `Date()`）会让运行失败：续跑时要按同样的顺序重放 `agent()` 调用。需要时间戳或随机种子就从 `args` 传进来。
 - `agent()` / `model()` 的参数不合法（未知选项、类型不对、schema 不支持）也会让整个运行失败，不会悄悄变成 `null`。
 - 单次运行最多 200 个 `agent()` 调用、5000 个 `model()` 调用；单次 `parallel()` / `pipeline()` 最多 1000 项。超了直接报错，不会悄悄截断；更大的活拆成几次运行。
-- 单次运行默认同时跑 8 个子 Agent（`--concurrency` 最多 24），和全应用其他子 Agent 共用 24 个名额，满了自动排队。`model()` 不占这些名额，单独限并发：默认同时 8 个（`--model-concurrency` 最多 32）。
+- 单次运行默认同时跑 8 个子 Agent（`--concurrency` 最多 24），和全应用其他子 Agent 共用 24 个名额，满了自动排队。每个子 Agent 按约 300 MB 估算，可用内存不够时也排队，等不到就失败；`--concurrency` 大于 `yan subagent list` 摘要里的 `memory.room` 时先问用户，同意后加 `--confirm-memory`。`model()` 不占这些名额，单独限并发：默认同时 8 个（`--model-concurrency` 最多 32）。
 - `model()` 撞上额度用尽（不是余额不足）时，和子 Agent 一样等额度：查得到重置时间且在 30 分钟内，就暂停这个模型的所有 `model()` 调用、到点再试（不算重试次数）；查不到重置时间或超过 30 分钟就失败，错误里带原始报错。余额不足、鉴权失败直接失败。`model()` 不自动换号。
 - 运行中不能向用户提问。需要用户中途拍板时，拆成几个工作流分别跑，中间停下来问。
 - 子 Agent 的每次工具调用照常过权限检查。
