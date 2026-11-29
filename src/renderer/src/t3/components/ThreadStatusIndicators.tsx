@@ -1,8 +1,7 @@
-import { FolderGit2Icon } from "../../ui/icons";
+import { GitBranch } from "../../ui/icons";
 
 import { useT } from "../../i18n";
 import { cx } from "../../ui/cx";
-import { Focusable, TooltipTrigger, Tooltip, TooltipHint } from "../../ui";
 import "./ThreadStatusIndicators.css";
 
 export interface ThreadDiff {
@@ -28,12 +27,9 @@ export function ThreadWorktreeIndicator({
   const path = worktreePath?.trim();
   if (!path) return null;
   return (
-    <TooltipTrigger>
-      <Focusable excludeFromTabOrder><span role="img" aria-label={t("sidebar.t3.worktree", { path })} className={cx("t3-worktree-mark", className)}>
-        <FolderGit2Icon className="t3-icon--sm" />
-      </span></Focusable>
-      <Tooltip><TooltipHint label={branch ? t("sidebar.t3.worktreeBranch", { path, branch }) : t("sidebar.t3.worktree", { path })} /></Tooltip>
-    </TooltipTrigger>
+    <span role="img" aria-label={branch ? t("sidebar.t3.worktreeBranch", { path, branch }) : t("sidebar.t3.worktree", { path })} className={cx("t3-worktree-mark", className)}>
+      <GitBranch className="t3-icon--sm" />
+    </span>
   );
 }
 
