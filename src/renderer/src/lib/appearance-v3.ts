@@ -2,6 +2,7 @@ import { CONTRAST_DEFAULT, CONTRAST_MAX, FONT_STACKS, resolveUiDensity, sanitize
 import tokens from '../design/tokens.json'
 import { APPEARANCE_EVENT } from './appearance'
 import { setAppReducedMotion } from './reduced-motion'
+import { getCodeFontFile, loadSavedCodeFont, subscribeCodeFontFile } from './code-font-file'
 
 export interface AppearanceV3Settings {
   density?: string
@@ -52,7 +53,7 @@ function codeFontStack(s: AppearanceV3Settings, base: string): string | null {
   const choice = codeFontChoice(s.fontCode)
   if (choice === 'maple') return FONT_STACKS.maple
   if (choice === 'custom') {
-    const name = sanitizeFontName(s.fontCodeCustom)
+    const name = getCodeFontFile()?.face.family ?? sanitizeFontName(s.fontCodeCustom)
     return name ? `"${name}", ${base}` : null
   }
   return null
@@ -60,9 +61,9 @@ function codeFontStack(s: AppearanceV3Settings, base: string): string | null {
 
 function overrides(s: AppearanceV3Settings, base: (name: string) => string): Record<string, string> {
   const out: Record<string, string> = {}
-  const ui = uiFontStack(s, base('--font-ui'))
+  const ui = uiFontStack(s, base('--font-ui') || tokens.font.ui)
   if (ui) out['--font-ui'] = ui
-  const code = codeFontStack(s, base('--font-mono'))
+  const code = codeFontStack(s, base('--font-mono') || tokens.font.mono)
   if (code) out['--font-mono'] = code
   const width = sanitizeStreamWidth(s.streamWidth)
   if (width !== undefined) out['--size-chat'] = `${width}px`
@@ -104,6 +105,10 @@ function contrastOverrides(contrast: number | undefined): Record<string, string>
 
 let appliedKey: string | null = null
 let appliedOverrides: Record<string, string> = {}
+let lastAppearance: { root: HTMLElement; settings: AppearanceV3Settings } | undefined
+subscribeCodeFontFile(() => {
+  if (lastAppearance?.settings.fontCode === 'custom') applyAppearanceV3(lastAppearance.root, lastAppearance.settings)
+})
 const baseValues = new Map<string, string>()
 
 function baseValue(root: HTMLElement, name: string): string {
@@ -113,11 +118,13 @@ function baseValue(root: HTMLElement, name: string): string {
   if (inline) root.style.removeProperty(name)
   const value = getComputedStyle(root).getPropertyValue(name).trim()
   if (inline) root.style.setProperty(name, inline)
-  baseValues.set(name, value)
+  if (value) baseValues.set(name, value)
   return value
 }
 
 export function applyAppearanceV3(root: HTMLElement, s: AppearanceV3Settings): void {
+  lastAppearance = { root, settings: s }
+  if (s.fontCode === 'custom') void loadSavedCodeFont()
   const density = resolveUiDensity(s.density, s.fontSizeUi)
   if (root.dataset.density !== density) root.dataset.density = density
   setAppReducedMotion(root, s.reduceMotion === true)

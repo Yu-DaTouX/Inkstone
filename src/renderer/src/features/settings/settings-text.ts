@@ -83,6 +83,13 @@ export interface SettingsText {
   fontCustom: string
   fontCustomPlaceholder: string
   fontInvalid: string
+  fontCodeFile: string
+  fontCodeFileHint: string
+  fontCodeFilePick: string
+  fontCodeFileReplace: string
+  fontCodeFileRemove: string
+  fontCodeFileActive: string
+  fontCodeFileError: string
   sound: string
   asciiBackground: string
   asciiBackgroundDesc: string
@@ -220,6 +227,13 @@ const ZH: SettingsText = {
   fontCustom: '自定义',
   fontCustomPlaceholder: '输入本机已安装的字体名',
   fontInvalid: '字体名只能包含文字、数字、空格、点、连字符与下划线',
+  fontCodeFile: '文件字体',
+  fontCodeFileHint: '支持 .ttf 和 .woff2，不超过 {max} MB。',
+  fontCodeFilePick: '从文件加载',
+  fontCodeFileReplace: '更换文件',
+  fontCodeFileRemove: '改用系统字体',
+  fontCodeFileActive: '正在使用文件字体。',
+  fontCodeFileError: '无法加载或保存字体，原字体未更改。',
   sound: '声音提示',
   asciiBackground: '动态背景',
   asciiBackgroundDesc: '新会话空态显示缓慢流动的字符。',
@@ -357,6 +371,13 @@ const EN: SettingsText = {
   fontCustom: 'Custom',
   fontCustomPlaceholder: 'Type an installed font name',
   fontInvalid: 'Font names may only contain letters, digits, spaces, dots, hyphens and underscores',
+  fontCodeFile: 'Font file',
+  fontCodeFileHint: 'Supports .ttf and .woff2, up to {max} MB.',
+  fontCodeFilePick: 'Load from file',
+  fontCodeFileReplace: 'Replace file',
+  fontCodeFileRemove: 'Use system font',
+  fontCodeFileActive: 'Using a font file.',
+  fontCodeFileError: 'Could not load or save the font. The previous font was kept.',
   sound: 'Sound',
   asciiBackground: 'Dynamic background',
   asciiBackgroundDesc: 'Slow drifting characters on the empty state.',

@@ -11,6 +11,7 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'appearance-font-read-custom', section: 'appearance', zh: '阅读字体 · 自定义', en: 'Reading font · Custom', keywords: ['自定义字体', 'custom font'], more: true },
   { id: 'appearance-font-code', section: 'appearance', zh: '代码字体', en: 'Code font', keywords: ['等宽', '字体', 'monospace', 'Maple', 'font'], more: true },
   { id: 'appearance-font-code-custom', section: 'appearance', zh: '代码字体 · 自定义', en: 'Code font · Custom', keywords: ['自定义等宽字体', 'custom mono'], more: true },
+  { id: 'appearance-font-code-file', section: 'appearance', zh: '代码字体 · 从文件加载', en: 'Code font · Load from file', keywords: ['文件字体', '导入字体', 'ttf', 'woff2', 'import font'], more: true },
   { id: 'appearance-reduce-motion', section: 'appearance', zh: '减少动效', en: 'Reduce motion', keywords: ['动画', '过渡', '动效', 'animation', 'motion'], more: true },
   { id: 'appearance-window-glass', section: 'appearance', zh: '窗口玻璃', en: 'Window glass', keywords: ['透明', '毛玻璃', '亚克力', '全窗口', '不透明度', 'transparent', 'acrylic', 'glass', 'opacity'] },
   { id: 'appearance-glass-opacity', section: 'appearance', zh: '毛玻璃不透明度', en: 'Glass opacity', keywords: ['透明', '毛玻璃', '模糊', '输入框', '菜单', 'transparent', 'glass', 'blur'] },

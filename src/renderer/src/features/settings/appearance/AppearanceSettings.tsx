@@ -1,15 +1,16 @@
-import { useEffect, useState, useSyncExternalStore, type ReactElement } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react'
 import { useI18n } from '../../../i18n'
 import type { AppSettings } from '../../../../../shared/ipc'
 import { FONT_UI_DEFAULT, resolveUiDensity, sanitizeFontName } from '../../../../../shared/appearance'
 import { useStore } from '../../../state/store'
-import { Switch, TextField } from '../../../ui'
+import { Button, Switch, TextField } from '../../../ui'
 import { filesHiddenStore } from '../../files/files-hidden'
 import { filesText } from '../../files/files-text'
 import { settingsText } from '../settings-text'
 import { generalText } from '../general/general-text'
 import { Segmented, SettingsAdvanced, SettingsGroup, SettingsReveal, SettingsRow } from '../root/controls'
 import { codeFontChoice } from '../../../lib/appearance-v3'
+import { CODE_FONT_FILE_ACCEPT, CODE_FONT_FILE_MAX_MIB, getCodeFontFile, importCodeFontFile, removeCodeFontFile, subscribeCodeFontFile } from '../../../lib/code-font-file'
 import { useTranscriptViews } from '../../../state/transcript-view'
 import { TRANSCRIPT_VIEWS } from '../../session/transcript-view-model'
 import { transcriptViewText } from '../../session/transcript-view-text'
@@ -32,6 +33,57 @@ function reportSaveFailure(error: unknown): void {
   useStore.getState().notify('error', error instanceof Error ? error.message : String(error))
 }
 
+function CodeFontFileRow({ name }: { name: string | undefined }): ReactElement {
+  const { lang } = useI18n()
+  const text = settingsText(lang)
+  const input = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const change = async (action: () => Promise<void>): Promise<void> => {
+    setBusy(true)
+    setFailed(false)
+    try {
+      await action()
+    } catch {
+      setFailed(true)
+      useStore.getState().notify('error', text.fontCodeFileError)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <SettingsRow
+      nested
+      settingId="appearance-font-code-file"
+      label={text.fontCodeFile}
+      description={
+        failed
+          ? <span className="settings-row__desc--error">{text.fontCodeFileError}</span>
+          : name ? <span className="settings-path">{name}</span> : text.fontCodeFileHint.replace('{max}', String(CODE_FONT_FILE_MAX_MIB))
+      }
+    >
+      <div className="settings-actions">
+        <input
+          type="file"
+          hidden
+          ref={input}
+          accept={CODE_FONT_FILE_ACCEPT}
+          data-testid="v3-code-font-file-input"
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0]
+            event.currentTarget.value = ''
+            if (file) void change(() => importCodeFontFile(file))
+          }}
+        />
+        <Button size="sm" variant="secondary" isDisabled={busy} onPress={() => input.current?.click()} data-testid="v3-code-font-file-pick">
+          {name ? text.fontCodeFileReplace : text.fontCodeFilePick}
+        </Button>
+        {name ? <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => void change(removeCodeFontFile)} data-testid="v3-code-font-file-remove">{text.fontCodeFileRemove}</Button> : null}
+      </div>
+    </SettingsRow>
+  )
+}
+
 function FontRow({ kind }: { kind: 'ui' | 'code' }): ReactElement {
   const { lang } = useI18n()
   const text = settingsText(lang)
@@ -40,6 +92,8 @@ function FontRow({ kind }: { kind: 'ui' | 'code' }): ReactElement {
   const codePreset = useStore((s) => s.settings?.fontCode)
   const uiCustom = useStore((s) => s.settings?.fontUiCustom)
   const codeCustom = useStore((s) => s.settings?.fontCodeCustom)
+  const file = useSyncExternalStore(subscribeCodeFontFile, getCodeFontFile, getCodeFontFile)
+  const fileName = kind === 'code' ? file?.name : undefined
   const preset: string = kind === 'ui' ? uiPreset ?? 'sans' : codeFontChoice(codePreset)
   const custom = (kind === 'ui' ? uiCustom : codeCustom) ?? ''
   const [draft, setDraft] = useState<string | null>(null)
@@ -97,7 +151,7 @@ function FontRow({ kind }: { kind: 'ui' | 'code' }): ReactElement {
           settingId={`${settingId}-custom`}
           label={text.fontCustom}
           description={
-            !valid ? <span className="settings-row__desc--error">{text.fontInvalid}</span> : undefined
+            fileName ? text.fontCodeFileActive : !valid ? <span className="settings-row__desc--error">{text.fontInvalid}</span> : undefined
           }
         >
           <TextField
@@ -106,6 +160,7 @@ function FontRow({ kind }: { kind: 'ui' | 'code' }): ReactElement {
             maxLength={64}
             placeholder={text.fontCustomPlaceholder}
             aria-label={text.fontCustom}
+            isDisabled={!!fileName}
             isInvalid={!valid}
             onChange={setDraft}
             onBlur={commit}
@@ -117,6 +172,7 @@ function FontRow({ kind }: { kind: 'ui' | 'code' }): ReactElement {
             }}
           />
         </SettingsRow>
+        {kind === 'code' ? <CodeFontFileRow name={fileName} /> : null}
       </SettingsReveal>
     </>
   )
