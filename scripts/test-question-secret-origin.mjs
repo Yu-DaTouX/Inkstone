@@ -78,9 +78,9 @@ await runSuite(import.meta.url, async (ok, compile) => {
   await hostTools.callHostTool({ command: 'question.ask', params: {}, toolCallId: 'c', env, fetchImpl: async (_url, init) => { seen.push(init); return { json: async () => ({ ok: true, summary: {} }) } } })
   ok(seen[0]?.headers?.['x-yan-tool-token'] === 'tool-token-fixture', '宿主工具调用带上移走前保存的工具凭据')
 
-  const indexSource = await readFile('src/main/index.ts', 'utf8')
+  const launchSource = await readFile('src/main/launch-resources.ts', 'utf8')
   const agentSource = await readFile('src/main/agent.ts', 'utf8')
-  ok(/hostToolTokenExtension: 'host-tool-token\.js'/.test(indexSource), '取令牌扩展登记在薄层清单里')
+  ok(/hostToolTokenExtension: 'host-tool-token\.js'/.test(launchSource), '取令牌扩展登记在薄层清单里')
   ok(/'--no-extensions',\s*\.\.\.\(this\.hostToolTokenExtension \? \['--extension', this\.hostToolTokenExtension\] : \[\]\),/.test(agentSource), '取令牌扩展排在所有扩展最前面，不依赖 question / capability-guide 加载成功')
   ok(/YAN_TOOL_TOKEN: this\.yanCliEnv\.toolToken/.test(agentSource) && /this\.yanCliEnv\.toolToken && this\.hostToolTokenExtension &&/.test(agentSource), '没有取令牌扩展时不下发工具凭据')
 
