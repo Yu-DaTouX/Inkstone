@@ -24,10 +24,7 @@ export function subagentMemoryShortfall(input: { freeBytes: number; pending: num
 export function subagentMemoryError(shortfall: SubagentMemoryShortfall): string {
   const each = SUBAGENT_MEMORY_ESTIMATE_BYTES / MIB
   const reserve = SUBAGENT_MEMORY_RESERVE_BYTES / MIB
-  return pick(
-    `可用内存不足，没有启动子 Agent：当前可用约 ${shortfall.freeMiB} MB；每个子 Agent 估算约 ${each} MB，加上正在启动的 ${shortfall.pending} 个和系统保留 ${reserve} MB，需要约 ${shortfall.needMiB} MB。先用提问工具问用户：是否仍要启动（可能导致系统变慢），或者先等其他子 Agent 结束、少开几个。用户同意后带 --confirm-memory（请求文件写 "memoryConfirmed": true）重试；不要自行认定用户已同意。`,
-    `Not enough free memory to start a subagent: about ${shortfall.freeMiB} MB available; each subagent is estimated at ${each} MB, plus ${shortfall.pending} still starting and a ${reserve} MB system reserve, so about ${shortfall.needMiB} MB is needed. Ask the user with the question tool whether to start anyway (the system may slow down) or wait for other subagents / start fewer. Only after the user agrees, retry with --confirm-memory (request file: "memoryConfirmed": true); do not assume consent.`
-  )
+  return pick(`可用内存不足，没有启动子 Agent：当前可用约 ${shortfall.freeMiB} MB；每个子 Agent 估算约 ${each} MB，加上正在启动的 ${shortfall.pending} 个和系统保留 ${reserve} MB，需要约 ${shortfall.needMiB} MB。先用提问工具问用户：是否仍要启动（可能导致系统变慢），或者先等其他子 Agent 结束、少开几个。用户同意后带 --confirm-memory（请求文件写 "memoryConfirmed": true）重试；不要自行认定用户已同意。`, `Not enough free memory to start a subagent: about ${shortfall.freeMiB} MB available; each subagent is estimated at ${each} MB, plus ${shortfall.pending} still starting and a ${reserve} MB system reserve, so about ${shortfall.needMiB} MB is needed. Ask the user with the question tool whether to start anyway (the system may slow down) or wait for other subagents / start fewer. Only after the user agrees, retry with --confirm-memory (request file: "memoryConfirmed": true); do not assume consent.`)
 }
 
 export function checkSubagentMemory(pending: number, confirmed: boolean | undefined, freeBytes: () => number = freemem): string | null {

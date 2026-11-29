@@ -1,9 +1,10 @@
 import type { CapabilitySearchResultView } from '../../shared/ipc'
 import { CapabilityCommandError } from '../capability-server'
+import { pick } from '../../shared/ui-lang'
 
 const DISCOVERY_SOURCE_IDS = new Set(['github-skills', 'npm-registry', 'mcp-registry', 'skill-directory'])
 
-const INVALID_DISCOVERY_MESSAGE = '能力目录返回的数据格式无效，请重试'
+const invalidDiscoveryMessage = (): string => pick('能力目录返回的数据格式无效，请重试', 'The capability catalog returned data in an invalid format; try again')
 
 type DiscoveryData = {
   query: string
@@ -26,11 +27,11 @@ type DiscoveryData = {
 
 export function projectCapabilityDiscovery(rawData: unknown): CapabilitySearchResultView {
   if (!rawData || typeof rawData !== 'object' || Array.isArray(rawData)) {
-    throw new CapabilityCommandError('capability_discovery_invalid', INVALID_DISCOVERY_MESSAGE)
+    throw new CapabilityCommandError('capability_discovery_invalid', invalidDiscoveryMessage())
   }
   const candidateData = rawData as Record<string, unknown>
   if (typeof candidateData.query !== 'string' || !Array.isArray(candidateData.sources) || !Array.isArray(candidateData.candidates)) {
-    throw new CapabilityCommandError('capability_discovery_invalid', INVALID_DISCOVERY_MESSAGE)
+    throw new CapabilityCommandError('capability_discovery_invalid', invalidDiscoveryMessage())
   }
   const data = candidateData as DiscoveryData
   return {
