@@ -62,7 +62,7 @@ const ok = (condition, message, detail) => {
   assert.ok(condition, `${message}${detail === undefined ? '' : `: ${detail}`}`)
   checks++
 }
-const pinFor = (body, version = '0.1.2') => {
+const pinFor = (body, version = '0.1.5') => {
   const bytes = Buffer.from(body)
   return { version, sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length }
 }
@@ -89,10 +89,10 @@ try {
     runtime: 'C:/Inkstone/Inkstone.exe',
     tempDir: join(root, 'yan', 'tmp')
   }
-  ok(mc.MINECRAFT_PLUGIN_PIN.version === '0.1.1', '最低版本与历史已核验发布一致')
-  ok(mc.MINECRAFT_PLUGIN_PIN.size === 1_392_640, '固定包大小与已核验发布一致')
-  ok(mc.MINECRAFT_PLUGIN_PIN.sha256 === '09b1caa5b07442884ddab2578a4c025089af6a8b863d9634d1eeb8cfd043a9f4', '固定摘要与已核验发布元数据一致')
-  ok(mc.MINECRAFT_PLUGIN_ARCHIVE === 'https://github.com/Yu-DaTouX/inkstone-minecraft-plugin/releases/download/v0.1.1/inkstone-minecraft-plugin.zip', '历史锚点的下载地址指向精确标签')
+  ok(mc.MINECRAFT_PLUGIN_PIN.version === '0.1.4', '最低版本与最近已核验发布一致')
+  ok(mc.MINECRAFT_PLUGIN_PIN.size === 800_580, '固定包大小与已核验发布一致')
+  ok(mc.MINECRAFT_PLUGIN_PIN.sha256 === 'b854e1873cf7c4ae02b7afa6426bb7463527118e56e53053eebaf18fa3449cda', '固定摘要与已核验发布元数据一致')
+  ok(mc.MINECRAFT_PLUGIN_ARCHIVE === 'https://github.com/Yu-DaTouX/inkstone-minecraft-plugin/releases/download/v0.1.4/inkstone-minecraft-plugin.zip', '锚点的下载地址指向精确标签')
 
   const seen = []
   const serve = (body, status = 200, headers = {}) => async (url) => {
@@ -101,7 +101,7 @@ try {
   }
   const has = (name) => readFile(join(paths.pluginDir, name), 'utf8').then(() => true, () => false)
   const archive = zipArchive(Object.entries({
-    'package.json': JSON.stringify({ name: 'inkstone-minecraft', version: '0.1.2' }),
+    'package.json': JSON.stringify({ name: 'inkstone-minecraft', version: '0.1.5' }),
     'mcp/server.ts': 'server',
     'skills/inkstone-fabric-dev/SKILL.md': 'skill'
   }))
@@ -130,7 +130,7 @@ try {
     ok(!changed.ok && seen.at(-1) === metadataUrl, '用户确认后同标签摘要变化也拒绝下载')
     const result = await mc.installMinecraftPlugin(paths, { fetch: fetchUpdate(payload), expectedRelease: mc.minecraftReleaseKey(candidate) })
     ok(result.ok, '确认的稳定版和摘要一致时安装成功', result.error)
-    ok(seen.at(-1) === mc.minecraftArchiveUrl('0.1.2'), '下载锁定到确认的版本标签')
+    ok(seen.at(-1) === mc.minecraftArchiveUrl('0.1.5'), '下载锁定到确认的版本标签')
     ok(await has('mcp/server.ts'), '摘要通过后解包出插件文件')
     ok((await readdir(paths.tempDir)).length === 0, '安装完清理临时目录')
   }
@@ -172,7 +172,7 @@ try {
     const older = await mc.installMinecraftPlugin(paths, { fetch: serve(archive), pin: mc.MINECRAFT_PLUGIN_PIN })
     ok(!older.ok && /拒绝降级/.test(older.error), '伪旧版不能覆盖已安装新版')
     const badVersion = await mc.installMinecraftPlugin(paths, { fetch: serve(archive), pin: pinFor(archive, '9.9.9') })
-    ok(!badVersion.ok && /版本不匹配/.test(badVersion.error) && badVersion.status.installedVersion === '0.1.2', '压缩包声明版本不符时保留旧版')
+    ok(!badVersion.ok && /版本不匹配/.test(badVersion.error) && badVersion.status.installedVersion === '0.1.5', '压缩包声明版本不符时保留旧版')
     for (const invalid of [
       { ...release(fixture), draft: true },
       { ...release(fixture), prerelease: true },
@@ -182,6 +182,9 @@ try {
       { ...release(fixture), assets: release(fixture).assets.map(a => ({ ...a, digest: null })) },
       { ...release(fixture), assets: release(fixture).assets.map(a => ({ ...a, browser_download_url: 'https://example.com/bad.zip' })) }
     ]) await assert.rejects(() => mc.latestMinecraftPlugin(fetchUpdate(invalid)))
+    const pinnedVersion = pinFor(archive, mc.MINECRAFT_PLUGIN_PIN.version)
+    const sameTagDifferentBytes = async url => url === metadataUrl ? Response.json(release(pinnedVersion)) : new Response(archive)
+    await assert.rejects(() => mc.latestMinecraftPlugin(sameTagDifferentBytes), /摘要与固定版本不一致/)
     ok(mc.compareMinecraftVersions('0.1.10', '0.1.9') > 0, '版本排序按数值计算')
   }
 

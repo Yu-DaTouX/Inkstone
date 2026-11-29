@@ -103,20 +103,20 @@
       "id": "inkstone-minecraft",
       "kind": "mcp",
       "name": "Inkstone Minecraft",
-      "version": "0.1.1",
+      "version": "0.1.4",
       "url": "https://github.com/Yu-DaTouX/inkstone-minecraft-plugin",
       "text": {
         "zh-CN": {
           "name": "Minecraft 模组开发",
-          "desc": "让 agent 开发和测试 Fabric 模组。",
-          "target": "从 GitHub 下载后装到砚的数据目录，用砚自带的运行时启动，写入 pi 的 mcp.json 与技能目录；新会话生效。",
-          "hint": "编译与热替换、开发客户端、截图、命令、界面与输入、GameTest、测试存档，共 22 个 mc_* 工具，附带开发技能。需要本机 Java（1.21.x 用 Java 21，26.x 用 Java 25）。支持 Minecraft 1.21–1.21.1 与 26.1.x。"
+          "desc": "让 agent 离线建图，以及开发和测试 Fabric 模组。",
+          "target": "从 GitHub 下载后装到砚的数据目录，用砚自带的运行时启动，写入 pi 的 mcp.json 与技能目录；新会话生效。写在配置里的默认入口负责离线建图，Fabric 开发入口与开发技能由卡片上的开关按需启停。",
+          "hint": "默认入口 12 个工具：世界与方块编辑、批量改造、预览、存档导出，加 scene_* 独立 3D 构件原型。开发入口 26 个工具：建工程、编译与热替换、开发客户端、截图、命令、界面与输入、GameTest、测试存档，并附带开发技能。需要本机 Java（1.21.x 用 Java 21，26.x 用 Java 25）。支持 Minecraft 1.21–1.21.1 与 26.1.x。"
         },
         "en-US": {
           "name": "Minecraft mod development",
-          "desc": "Lets the agent build and test Fabric mods.",
-          "target": "Downloaded from GitHub into Inkstone's data directory, runs on Inkstone's bundled runtime and writes pi's mcp.json and skills folder; applies to new sessions.",
-          "hint": "Build and hot-swap, dev client, screenshots, commands, screens and input, GameTests and test worlds: 22 mc_* tools plus a development skill. Needs a local Java (Java 21 for 1.21.x, Java 25 for 26.x). Supports Minecraft 1.21–1.21.1 and 26.1.x."
+          "desc": "Lets the agent map worlds offline and build and test Fabric mods.",
+          "target": "Downloaded from GitHub into Inkstone's data directory, runs on Inkstone's bundled runtime and writes pi's mcp.json and skills folder; applies to new sessions. The default entry in the config maps worlds offline; the Fabric development entry and skill switch on from the card when needed.",
+          "hint": "Default entry, 12 tools: world and block editing, batch edits, previews, save export, plus scene_* standalone 3D prototypes. Development entry, 26 tools: project setup, build and hot-swap, dev client, screenshots, commands, screens and input, GameTests and test worlds, plus a development skill. Needs a local Java (Java 21 for 1.21.x, Java 25 for 26.x). Supports Minecraft 1.21–1.21.1 and 26.1.x."
         }
       }
     }

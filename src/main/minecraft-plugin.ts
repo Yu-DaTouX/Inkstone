@@ -20,9 +20,9 @@ export interface MinecraftPluginPin {
 }
 
 export const MINECRAFT_PLUGIN_PIN: MinecraftPluginPin = {
-  version: '0.1.1',
-  sha256: '09b1caa5b07442884ddab2578a4c025089af6a8b863d9634d1eeb8cfd043a9f4',
-  size: 1_392_640
+  version: '0.1.4',
+  sha256: 'b854e1873cf7c4ae02b7afa6426bb7463527118e56e53053eebaf18fa3449cda',
+  size: 800_580
 }
 
 const versionPattern = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/
