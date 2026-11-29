@@ -97,7 +97,15 @@ export interface RemoteServerOptions {
   relayClientPaired?: (clientId: string) => void | Promise<void>
   relayClientRevoked?: (clientId: string) => void | Promise<void>
   viewersChanged?: (sessionId: string) => void
+  ui?: RemoteUiBridge
 }
+
+export interface RemoteUiBridge {
+  invoke(channel: string, args: unknown[]): Promise<unknown>
+}
+
+const UI_MAX_BODY_BYTES = 8 * 1024 * 1024
+const UI_STREAMS_MAX = 8
 
 export interface RemoteTunnelHooks {
   upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void
@@ -289,6 +297,7 @@ export class RemoteServer {
   private server: Server | null = null
   private heartbeat: NodeJS.Timeout | null = null
   private readonly clients = new Set<ServerResponse>()
+  private readonly uiClients = new Set<ServerResponse>()
   private readonly openStreams = new Set<Readable>()
   private readonly token: string | null
   private boundPort: number
@@ -377,6 +386,7 @@ export class RemoteServer {
         this.writeSse(client, ': heartbeat\n\n')
       }
       for (const client of [...this.watchers.keys()]) this.writeSse(client, ': heartbeat\n\n')
+      for (const client of [...this.uiClients]) this.writeSse(client, ': heartbeat\n\n')
       this.pruneIdempotency()
     }, 25_000)
     this.heartbeat.unref()
@@ -398,6 +408,13 @@ export class RemoteServer {
       }
     }
     this.clients.clear()
+    for (const client of this.uiClients) {
+      try {
+        client.end()
+      } catch {
+      }
+    }
+    this.uiClients.clear()
     for (const client of this.watchers.keys()) {
       try {
         client.end()
@@ -502,6 +519,12 @@ export class RemoteServer {
     for (const [client, meta] of [...this.watchers]) if (meta.sessionId === sessionId) this.writeSse(client, text)
   }
 
+  publishUi(message: MainPush): void {
+    if (!this.uiClients.size) return
+    const frame = `data: ${JSON.stringify(message)}\n\n`
+    for (const client of [...this.uiClients]) this.writeSse(client, frame)
+  }
+
   publish(message: MainPush): void {
     if (!REMOTE_CHANNELS.has(message.ch)) return
     const envelope: RemoteEventEnvelope = {
@@ -533,6 +556,7 @@ export class RemoteServer {
       return true
     } catch {
       this.clients.delete(client)
+      this.uiClients.delete(client)
       this.watchers.delete(client)
       client.destroy()
       return false
@@ -735,6 +759,11 @@ export class RemoteServer {
     const isPeer = caller.device?.kind === 'peer'
     if (isPeer && url.pathname !== '/remote/v1/info') {
       writeError(res, 403, pick('砚对砚互通已移除，这台设备不能再操作这台电脑', 'Inkstone-to-Inkstone links were removed; this device can no longer control this computer'), 'peer_scope')
+      return
+    }
+
+    if (this.options.ui && url.pathname.startsWith('/remote/v1/ui/')) {
+      await this.uiRoute(req, res, url, this.options.ui)
       return
     }
 
@@ -1324,6 +1353,37 @@ export class RemoteServer {
     for (const entry of this.watchBuffer) {
       if (entry.seq > since && entry.sessionId === sessionId && !this.writeSse(res, entry.text)) break
     }
+  }
+
+  private async uiRoute(req: IncomingMessage, res: ServerResponse, url: URL, ui: RemoteUiBridge): Promise<void> {
+    if (req.method === 'POST' && url.pathname === '/remote/v1/ui/invoke') {
+      const body = await this.readJson(req, UI_MAX_BODY_BYTES)
+      const channel = body.channel
+      const args = body.args ?? []
+      if (typeof channel !== 'string' || !/^yan:[A-Za-z0-9:_.-]{1,120}$/.test(channel) || !Array.isArray(args)) {
+        return writeError(res, 400, pick('界面调用格式无效', 'Invalid UI call'), 'ui_call_invalid')
+      }
+      try {
+        writeJson(res, 200, { ok: true, data: (await ui.invoke(channel, args)) ?? null })
+      } catch (error) {
+        writeJson(res, 200, { ok: false, error: error instanceof Error ? error.message : String(error) })
+      }
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/remote/v1/ui/push') {
+      if (this.uiClients.size >= UI_STREAMS_MAX) return writeError(res, 429, pick('界面推送连接过多', 'Too many UI push connections'))
+      this.uiClients.add(res)
+      res.on('close', () => this.uiClients.delete(res))
+      res.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-cache, no-store',
+        connection: 'keep-alive',
+        'x-accel-buffering': 'no'
+      })
+      this.writeSse(res, ': ready\n\n')
+      return
+    }
+    writeError(res, 404, pick('没有这个界面接口', 'Unknown UI endpoint'))
   }
 
   private async openEvents(req: IncomingMessage, res: ServerResponse, caller: Caller, sinceRaw: string | null): Promise<void> {

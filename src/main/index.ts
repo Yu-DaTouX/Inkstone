@@ -74,7 +74,7 @@ import { installSessionPermissionBoundary, trustedFrameTrust } from './browser/p
 import { choiceFromResponse, needsQuitConfirm, parseProbeChoice, quitPrompt, quitReasons, type ExitChoice, type QuitActivity } from './quit-guard'
 import { runShutdownSteps } from './shutdown'
 import { piTreeRegistry } from './process-tree'
-import { createIpcRegistrar } from './ipc/registrar'
+import { createIpcRegistrar, invokeBridged } from './ipc/registrar'
 import { discoverAntigravityModels, knownAntigravityModels, registerAntigravityIpc } from './ipc/antigravity-ipc'
 import { ANTIGRAVITY_PROVIDER } from '../shared/antigravity'
 import { registerBrowserIpc } from './ipc/browser-ipc'
@@ -1465,6 +1465,7 @@ async function startRemoteServer(): Promise<void> {
       }
     )
     remoteAccess.onSharesChanged = (sessionId) => push({ ch: 'session-share', payload: { sessionId, share: remoteAccess?.shareView(sessionId) ?? null } })
+    if (process.env.YAN_REMOTE_UI_BRIDGE === '1') remoteAccess.ui = { invoke: invokeBridged }
   }
   try {
     await remoteAccess.apply((await getSettings()).remoteAccess)

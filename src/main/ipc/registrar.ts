@@ -12,6 +12,18 @@ export interface IpcRegistrar {
   rawHandle<C extends IpcChannel>(channel: C, fn: NoInfer<IpcRawHandler<C>>): void
 }
 
+const bridged = new Map<string, (...args: unknown[]) => unknown>()
+
+export async function invokeBridged(channel: string, args: unknown[]): Promise<unknown> {
+  const call = bridged.get(channel)
+  if (!call) throw new Error(pick(`这个接口不能远程调用：${channel}`, `This call is not available remotely: ${channel}`))
+  try {
+    return await call(...args)
+  } catch (error) {
+    throw humanized(error)
+  }
+}
+
 function humanized(error: unknown): unknown {
   if (!(error instanceof Error)) return error
   const text = humanizeSystemError(error.message)
@@ -25,6 +37,7 @@ export function createIpcRegistrar(isTrusted: (event: Electron.IpcMainInvokeEven
   return {
     handle(channel, fn) {
       const call = fn as (...args: unknown[]) => unknown
+      bridged.set(channel, call)
       ipcMain.handle(channel, async (event, ...args) => {
         guard(event)
         try {

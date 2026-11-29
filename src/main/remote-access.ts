@@ -12,7 +12,7 @@ import { RemoteDeviceStore } from './remote-devices'
 import { randomBytes } from 'node:crypto'
 import { RelayBridge } from './relay-bridge'
 import { DirectTunnelEndpoint } from './relay-bridge/direct'
-import { REMOTE_TUNNEL_PATH, RemoteServer, type RemoteServerHandlers } from './remote-server'
+import { REMOTE_TUNNEL_PATH, RemoteServer, type RemoteServerHandlers, type RemoteUiBridge } from './remote-server'
 import { RemotePushCoalescer } from './remote-push-coalesce'
 import { remotePushPayload } from './remote-host'
 import { hostname } from 'node:os'
@@ -90,6 +90,7 @@ export class RemoteAccess {
   private readonly direct: DirectTunnelEndpoint
   private readonly shares = new Map<string, { title: string; invite: string; startedAt: number }>()
   onSharesChanged: (sessionId: string) => void = () => undefined
+  ui: RemoteUiBridge | undefined = undefined
 
   constructor(
     dataDir: string,
@@ -162,7 +163,8 @@ export class RemoteAccess {
       },
       relayClientPaired: (clientId) => this.relay.store.markPaired(clientId).then(() => undefined),
       relayClientRevoked: (clientId) => this.relay.revoke(clientId).then(() => undefined),
-      onLog: this.log
+      onLog: this.log,
+      ...(this.ui ? { ui: this.ui } : {})
     })
     await server.start()
     if (this.stopped) {
@@ -317,6 +319,7 @@ export class RemoteAccess {
 
   publish(message: MainPush): void {
     if (!this.server && !this.relayServer) return
+    if (this.ui) this.server?.publishUi(message)
     const projected = { ...message, payload: remotePushPayload(message.ch, message.payload) } as MainPush
     this.outgoing.push(projected)
     if (!this.shares.size || !this.relayServer) return
