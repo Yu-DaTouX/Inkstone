@@ -654,9 +654,6 @@ export type ProjectDirectoryResult = { ok: true; settings: AppSettings } | { ok:
 
 export interface AppSettings {
   lastMainModel?: import('./model-selection').ModelChoice
-  lastSubagentModel?: import('./model-selection').ModelChoice | 'follow'
-  subagentDefaultModel?: import('./model-selection').ModelChoice | 'follow'
-  subagentModelForce?: boolean
   modelFavorites?: import('./model-selection').ModelChoice[]
   modelHidden?: import('./model-selection').ModelChoice[]
   modelProviderOrder?: string[]

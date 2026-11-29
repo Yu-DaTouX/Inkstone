@@ -256,9 +256,7 @@ function sanitizeSettings(parsed: Partial<AppSettings>): AppSettings {
   settings.guardOutsideWrites = !isLegacyPermissionMode(settings.permissionMode) && settings.guardOutsideWrites === true
   settings.permissionMode = normalizePermissionMode(settings.permissionMode)
   settings.lastMainModel = cleanModelChoice(settings.lastMainModel)
-  settings.lastSubagentModel = settings.lastSubagentModel === 'follow' ? 'follow' : cleanModelChoice(settings.lastSubagentModel)
-  settings.subagentDefaultModel = cleanModelChoice(settings.subagentDefaultModel)
-  settings.subagentModelForce = settings.subagentDefaultModel && settings.subagentModelForce === true ? true : undefined
+  for (const key of ['lastSubagentModel', 'subagentDefaultModel', 'subagentModelForce']) delete (settings as unknown as Record<string, unknown>)[key]
   settings.modelFavorites = cleanModelFavorites(settings.modelFavorites)
   settings.modelHidden = cleanModelHidden(settings.modelHidden)
   settings.modelProviderOrder = cleanProviderOrder(settings.modelProviderOrder)
@@ -446,7 +444,7 @@ function cleanAllowRoots(value: unknown): string[] {
   return [...new Set(roots)].slice(0, 30)
 }
 
-const RENDERER_SETTINGS_KEYS = new Set<string>(['apiKeyFailover','accountFailover','lastMainModel','lastSubagentModel','subagentDefaultModel','subagentModelForce','modelFavorites','modelHidden','modelProviderOrder','cwd','theme','lang','recentCwds','projectNames','projects','providerBudgets','rightPanelOpen','alwaysOnTop','uiScale','profile','codemode','asciiBackground','guardOutsideWrites','permissionMode','checkpointsEnabled','sendKey','responseDetail','density','sound','subagentNotify','streamLoopAutoContinue','subagentHistoryPrune','promptSuggestions','promptSuggestionsLocal','workspaceTiles','smoothText','frictionRecorder','usageCurrency','remoteAccess','keepAwakeWhileWorking','keepAwakeOnBattery','visualAnswers','autoCompactTokens','fontUi','fontUiCustom','fontCode','fontCodeCustom','fontSizeUi','streamWidth','composerHeight','reduceMotion','glassOpacity','windowGlass','windowGlassOpacity','contrast','codeWrap','panelMotionMs','cloneDir','autoArchiveDays','voiceInput','shortcutOverrides','browserSearchEngine','nativeWebSearch','fastMode','compressArchivedSessions','thinkingDisplay','translateService','translateTarget','translateModel'])
+const RENDERER_SETTINGS_KEYS = new Set<string>(['apiKeyFailover','accountFailover','lastMainModel','modelFavorites','modelHidden','modelProviderOrder','cwd','theme','lang','recentCwds','projectNames','projects','providerBudgets','rightPanelOpen','alwaysOnTop','uiScale','profile','codemode','asciiBackground','guardOutsideWrites','permissionMode','checkpointsEnabled','sendKey','responseDetail','density','sound','subagentNotify','streamLoopAutoContinue','subagentHistoryPrune','promptSuggestions','promptSuggestionsLocal','workspaceTiles','smoothText','frictionRecorder','usageCurrency','remoteAccess','keepAwakeWhileWorking','keepAwakeOnBattery','visualAnswers','autoCompactTokens','fontUi','fontUiCustom','fontCode','fontCodeCustom','fontSizeUi','streamWidth','composerHeight','reduceMotion','glassOpacity','windowGlass','windowGlassOpacity','contrast','codeWrap','panelMotionMs','cloneDir','autoArchiveDays','voiceInput','shortcutOverrides','browserSearchEngine','nativeWebSearch','fastMode','compressArchivedSessions','thinkingDisplay','translateService','translateTarget','translateModel'])
 export function validateRendererSettingsPatch(value: unknown): Partial<AppSettings> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(pick('设置补丁必须是对象', 'The settings patch must be an object'))
   for (const key of Object.keys(value)) if (!RENDERER_SETTINGS_KEYS.has(key) || ['__proto__','constructor','prototype'].includes(key)) throw new Error(pick(`不允许修改设置项：${key}`, `Changing this setting is not allowed: ${key}`))
@@ -474,9 +472,6 @@ async function applyPatch(patch: Partial<AppSettings>): Promise<AppSettings> {
   next.guardOutsideWrites = next.guardOutsideWrites === true
   next.permissionMode = normalizePermissionMode(next.permissionMode)
   next.lastMainModel = cleanModelChoice(next.lastMainModel)
-  next.lastSubagentModel = next.lastSubagentModel === 'follow' ? 'follow' : cleanModelChoice(next.lastSubagentModel)
-  next.subagentDefaultModel = cleanModelChoice(next.subagentDefaultModel)
-  next.subagentModelForce = next.subagentDefaultModel && next.subagentModelForce === true ? true : undefined
   next.modelFavorites = cleanModelFavorites(next.modelFavorites)
   next.modelHidden = cleanModelHidden(next.modelHidden)
   next.modelProviderOrder = cleanProviderOrder(next.modelProviderOrder)

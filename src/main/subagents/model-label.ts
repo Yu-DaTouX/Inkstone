@@ -65,21 +65,12 @@ export function resolveSubagentModelLabel(
   return unknownModel(raw, models)
 }
 
-export interface SubagentModelPreference {
-  model?: { provider: string; id: string }
-  force?: boolean
-}
-
 export function resolveSubagentModelPick(
   requested: string | undefined,
   models: readonly ModelLabelCandidate[],
-  parentLabel: string | undefined,
-  preference: SubagentModelPreference = {}
+  parentLabel: string | undefined
 ): ModelLabelResolution {
   const explicit = requested?.trim() ?? ''
-  const preferredLabel = preference.model ? labelOf(preference.model) : ''
-  const preferredUsable = !!preferredLabel && (models.length === 0 || models.some((model) => labelOf(model) === preferredLabel))
-  const picked = preferredUsable && preference.force ? preferredLabel : explicit || (preferredUsable ? preferredLabel : '')
-  if (!picked) return { ok: true, label: '' }
-  return resolveSubagentModelLabel(picked, models, parentLabel)
+  if (!explicit) return { ok: true, label: '' }
+  return resolveSubagentModelLabel(explicit, models, parentLabel)
 }

@@ -40,8 +40,6 @@ export function SessionSettings(): ReactElement {
     detailed: text.responseDetailDetailed
   }
   const models = useStore((s) => s.models)
-  const subagentDefault = settings?.subagentDefaultModel
-  const subagentModelKey = subagentDefault && subagentDefault !== 'follow' ? `${subagentDefault.provider}/${subagentDefault.id}` : FOLLOW_SESSION
   const session = useStore((s) => s.session)
   const autoRetry = useStore((s) => s.autoRetryEnabled)
   const setAutoRetry = useStore((s) => s.setAutoRetry)
@@ -277,43 +275,6 @@ export function SessionSettings(): ReactElement {
               isSelected={subagentNotify}
               onChange={(on) => void patchSettings({ subagentNotify: on })}
               data-testid="v3-session-subagent-notify"
-            />
-          </SettingsRow>
-          <SettingsRow settingId="session-subagent-model" label={text.sessionSubagentModel} description={text.sessionSubagentModelDesc}>
-            <Select
-              aria-label={text.sessionSubagentModel}
-              selectedKey={subagentModelKey}
-              onSelectionChange={(next) => {
-                const key = String(next ?? FOLLOW_SESSION)
-                const picked = models.find((item) => `${item.provider}/${item.id}` === key)
-                void patchSettings(
-                  picked
-                    ? { subagentDefaultModel: { provider: picked.provider, id: picked.id, name: picked.name } }
-                    : { subagentDefaultModel: 'follow', subagentModelForce: false }
-                )
-              }}
-              data-testid="v3-session-subagent-model"
-            >
-              <ListBoxItem id={FOLLOW_SESSION}>{text.sessionSubagentModelFollow}</ListBoxItem>
-              {models.map((item) => (
-                <ListBoxItem key={`${item.provider}/${item.id}`} id={`${item.provider}/${item.id}`}>
-                  {item.name || item.id}
-                </ListBoxItem>
-              ))}
-            </Select>
-          </SettingsRow>
-          <SettingsRow
-            nested
-            settingId="session-subagent-model-force"
-            label={text.sessionSubagentModelForce}
-            description={text.sessionSubagentModelForceDesc}
-          >
-            <Switch
-              aria-label={text.sessionSubagentModelForce}
-              isSelected={settings?.subagentModelForce === true}
-              isDisabled={subagentModelKey === FOLLOW_SESSION}
-              onChange={(on) => void patchSettings({ subagentModelForce: on })}
-              data-testid="v3-session-subagent-model-force"
             />
           </SettingsRow>
         </SettingsGroup>

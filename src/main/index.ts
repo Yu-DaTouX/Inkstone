@@ -438,17 +438,14 @@ const subagentService: SubagentService = new SubagentService({
     const parent = (context.parentRunId ? runners?.agentOf(context.parentRunId) : null) ??
       (context.parentSessionId ? runners?.agentForSession(context.parentSessionId) : null) ?? null
     const models = parent ? await parent.listModels().catch(() => []) : []
-    const settings = await getSettings()
-    const preferred = settings.subagentDefaultModel
-    const external = [requested, preferred && preferred !== 'follow' ? `${preferred.provider}/${preferred.id}` : ''].flatMap(label => label.startsWith(`${ANTIGRAVITY_PROVIDER}/`) ? [{ provider: ANTIGRAVITY_PROVIDER, id: label.slice(ANTIGRAVITY_PROVIDER.length + 1) }] : [])
+    const external = [requested].flatMap(label => label.startsWith(`${ANTIGRAVITY_PROVIDER}/`) ? [{ provider: ANTIGRAVITY_PROVIDER, id: label.slice(ANTIGRAVITY_PROVIDER.length + 1) }] : [])
     if (context.fromAntigravity && !models.length) return { ok: false, error: pick('Pi 没有可用模型，未派发子代理。', 'Pi has no available model; no subagent was started.') }
-    const preference = { ...(preferred && preferred !== 'follow' ? { model: preferred } : {}), force: settings.subagentModelForce === true }
-    if (context.fromAntigravity) return resolveSubagentModelPick(requested, models.filter(model => model.provider !== ANTIGRAVITY_PROVIDER), context.model, preference)
+    if (context.fromAntigravity) return resolveSubagentModelPick(requested, models.filter(model => model.provider !== ANTIGRAVITY_PROVIDER), context.model)
     const withAntigravity = (agy: Array<{ id: string; name: string }>) => [...models, ...external, ...agy.filter(({ id }) => ![...models, ...external].some((item) => item.provider === ANTIGRAVITY_PROVIDER && item.id === id)).map(({ id, name }) => ({ provider: ANTIGRAVITY_PROVIDER, id, name }))]
-    const first = resolveSubagentModelPick(requested, withAntigravity(knownAntigravityModels()), context.model, preference)
+    const first = resolveSubagentModelPick(requested, withAntigravity(knownAntigravityModels()), context.model)
     if (first.ok || knownAntigravityModels().length || !requested.trim()) return first
     const discovered = await discoverAntigravityModels(context.cwd)
-    return discovered.length ? resolveSubagentModelPick(requested, withAntigravity(discovered), context.model, preference) : first
+    return discovered.length ? resolveSubagentModelPick(requested, withAntigravity(discovered), context.model) : first
   },
   approveAntigravity: async (request, cwd, origin, signal) => {
     const answer = await approvals.askTimed({ ...origin, kind: 'consent', tool: 'Antigravity', title: `Antigravity · ${request.title}`, detail: request.detail, cwd, reasons: [], canRemember: false, onTimeout: 'deny' }, DANGER_CONFIRM_TIMEOUT_MS, signal)
