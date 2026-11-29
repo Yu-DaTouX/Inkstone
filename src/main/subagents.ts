@@ -267,6 +267,7 @@ export interface SubagentContext {
   modelPinned?: boolean
   extensionSkip?: SubagentExtensionSkip
   memoryConfirmed?: boolean
+  mcp?: boolean
 }
 
 export interface SubagentExtensionSkip {
@@ -277,13 +278,14 @@ export interface SubagentExtensionSkip {
 export type SubagentSendMode = 'steer' | 'followUp'
 export type SubagentSendFrom = 'parent' | 'user'
 interface QueuedMessage { text: string; mode: SubagentSendMode; from: SubagentSendFrom }
-export interface SubagentSendOptions { parentSessionId?: string; from?: SubagentSendFrom; model?: string; thinkingLevel?: string; memoryConfirmed?: boolean }
+export interface SubagentSendOptions { parentSessionId?: string; from?: SubagentSendFrom; model?: string; thinkingLevel?: string; memoryConfirmed?: boolean; mcp?: boolean }
 export interface SubagentSendResult { ok: boolean; error?: string; code?: string; run?: SubagentRun; delivery?: 'queued' | 'started' | 'resumed' }
 export interface SubagentModelResult { ok: boolean; error?: string; run?: SubagentRun; applied?: 'live' | 'next-resume' }
 
 export interface SubagentOptions {
   cwd: string
   freeMemory?: () => number
+  mcp?: boolean
   launchSignal?: AbortSignal
   piBin?: string
   thinkingLevel?: string
@@ -684,6 +686,7 @@ export class SubagentController {
       ...(run.pendingOutputs ? { pendingOutputs: run.pendingOutputs } : {}),
       model: run.model,
       ...(run.modelPinned ? { modelPinned: true } : {}),
+      ...(run.mcp ? { mcp: true } : {}),
       thinkingLevel: run.thinkingLevel,
       contextUsage: run.contextUsage,
       status: run.status,
@@ -913,8 +916,8 @@ export class SubagentController {
     return this.preparing + [...this.runs.values()].filter((r) => r.status === 'starting').length
   }
 
-  private memoryError(confirmed: boolean | undefined): string | null {
-    return checkSubagentMemory(this.unallocated, confirmed, this.opts.freeMemory)
+  private memoryError(confirmed: boolean | undefined, mcp: boolean): string | null {
+    return checkSubagentMemory(this.unallocated, confirmed, this.opts.freeMemory, mcp)
   }
 
   memoryRoom(): ReturnType<typeof subagentMemoryRoom> {
@@ -999,7 +1002,7 @@ export class SubagentController {
     if (this.runningCount >= MAX_CONCURRENT) {
       return { ok: false, error: pick(`同时最多运行 ${MAX_CONCURRENT} 个子 Agent（当前 ${this.runningCount} 个），先等一个结束或停掉它`, `At most ${MAX_CONCURRENT} subagents can run at once (${this.runningCount} running); wait for one to finish or stop it`) }
     }
-    const memoryError = this.memoryError(context?.memoryConfirmed)
+    const memoryError = this.memoryError(context?.memoryConfirmed, !!fork || !!context?.mcp)
     if (memoryError) return { ok: false, error: memoryError, code: SUBAGENT_MEMORY_ERROR_CODE }
     const parsed = parseSubagentBrief(briefInput, text)
     if (!parsed.ok) return { ok: false, error: parsed.error }
@@ -1078,6 +1081,7 @@ export class SubagentController {
       launch: { appendSystemPrompt: ctx.appendSystemPrompt, extensions: ctx.extensions, readOnlyExtension: ctx.readOnlyExtension },
       model,
       ...(ctx.modelPinned ? { modelPinned: true } : {}),
+      ...(ctx.mcp && !fork ? { mcp: true } : {}),
       status: 'starting',
       startedAt: Date.now(),
       activeSince: Date.now(),
@@ -1204,7 +1208,7 @@ export class SubagentController {
     if (fork) return this.createForkRpc(ctx, id, fork, sessionFile)
     let version: string | undefined
     try { const probe = resolvePi({ override: ctx.piBin }); if (probe.home) version = JSON.parse(readFileSync(join(probe.home, 'package.json'), 'utf8')).version } catch { }
-    const baseArgs = subagentPiArgs({ sessionDir: join(ctx.archiveDir ?? join(YAN_DIR, 'subagents'), 'sessions', id), sessionFile, native: nativePiToolsSupported(version), readOnly: isolation === 'controlled-cwd', model: model ?? process.env.YAN_TEST_MODEL, systemPrompt: ctx.appendSystemPrompt, extensions: ctx.extensions, readOnlyExtension: ctx.readOnlyExtension, thinkingLevel: ctx.thinkingLevel })
+    const baseArgs = subagentPiArgs({ sessionDir: join(ctx.archiveDir ?? join(YAN_DIR, 'subagents'), 'sessions', id), sessionFile, native: nativePiToolsSupported(version), readOnly: isolation === 'controlled-cwd', model: model ?? process.env.YAN_TEST_MODEL, systemPrompt: ctx.appendSystemPrompt, extensions: ctx.extensions, readOnlyExtension: ctx.readOnlyExtension, thinkingLevel: ctx.thinkingLevel, mcp: ctx.mcp })
     const skip = ctx.extensionSkip
     const args = skip && !baseArgs.includes('--no-extensions')
       ? reapplyPiExtensionSkip({ args: baseArgs, skip: skip.skip, resolved: await (ctx.resolveExtensions ?? resolvePiExtensions)({ cwd, piBin: ctx.piBin }), sourceCwd: skip.cwd, targetCwd: cwd })
@@ -1436,7 +1440,7 @@ export class SubagentController {
     if (this.resuming.has(id) || live?.status === 'starting') return { ok: false, error: pick('子 Agent正在启动，稍后再发', 'Subagent is starting; send again shortly') }
     const switchError = this.validateModelSwitch(snapshot, model)
     if (switchError) return { ok: false, error: switchError }
-    if (!live || live.status !== 'running' || live.settled) return this.resume(id, text, from, { model, thinkingLevel, memoryConfirmed: origin.memoryConfirmed })
+    if (!live || live.status !== 'running' || live.settled) return this.resume(id, text, from, { model, thinkingLevel, memoryConfirmed: origin.memoryConfirmed, mcp: origin.mcp })
     if (live.wrapUp || live.settling || live.finalizing) return { ok: false, error: pick('子 Agent正在收尾，等它结束后再发即可续接', 'Subagent is wrapping up; send again after it finishes to resume it') }
     if (live.quotaRecovery) {
       if ((model && model !== live.model) || (thinkingLevel && thinkingLevel !== live.thinkingLevel)) {
@@ -1487,13 +1491,14 @@ export class SubagentController {
     id: string,
     text: string,
     from: SubagentSendFrom,
-    overrides: { model?: string; thinkingLevel?: string; memoryConfirmed?: boolean } = {}
+    overrides: { model?: string; thinkingLevel?: string; memoryConfirmed?: boolean; mcp?: boolean } = {}
   ): Promise<SubagentSendResult> {
     if (this.retiring.has(id)) return { ok: false, error: retiringError() }
     if (this.reviewing.has(id)) return { ok: false, error: pick('这个子 Agent的改动正在合并或放弃，不能同时续接；处理完再发', 'This subagent\'s changes are being merged or discarded; send again afterwards') }
     if (this.stoppingAll) return { ok: false, error: pick('子 Agent正在停止清理，请稍后重试', 'Subagents are being stopped; try again shortly') }
     if (this.runningCount >= MAX_CONCURRENT) return { ok: false, error: pick(`同时最多运行 ${MAX_CONCURRENT} 个子 Agent（当前 ${this.runningCount} 个），先等一个结束或停掉它`, `At most ${MAX_CONCURRENT} subagents can run at once (${this.runningCount} running); wait for one to finish or stop it`) }
-    const memoryError = this.memoryError(overrides.memoryConfirmed)
+    const resumed = this.runs.get(id) ?? this.history.get(id)?.run
+    const memoryError = this.memoryError(overrides.memoryConfirmed, !!(overrides.mcp || resumed?.mcp || resumed?.fork))
     if (memoryError) return { ok: false, error: memoryError, code: SUBAGENT_MEMORY_ERROR_CODE }
     const ticket = { cancelled: false }
     const generation = this.launchGeneration
@@ -1560,7 +1565,7 @@ export class SubagentController {
       const stale = this.staleOwners.has(id)
       const parentSessionFile = previous?.parentSessionFile ?? record?.resume?.parentSessionFile ?? (snapshot.parentSessionId && snapshot.parentSessionId === this.opts.parentSessionId ? this.opts.parentSessionFile : undefined)
       const restoredUserMessages = previous?.userMessages ?? (Array.isArray(record?.resume?.userMessages) ? record.resume.userMessages.filter((item): item is string => typeof item === 'string' && !!item.trim()) : [])
-      const ctx: SubagentOptions = { ...this.opts, ...resolvedLaunch.launch, parentSessionId: snapshot.parentSessionId, parentSessionFile, parentRunId: stale ? undefined : snapshot.parentRunId, parentGeneration: stale ? undefined : snapshot.parentGeneration, parentMessageId: snapshot.parentMessageId, projectId: snapshot.projectId, thinkingLevel: nextThinking }
+      const ctx: SubagentOptions = { ...this.opts, ...resolvedLaunch.launch, parentSessionId: snapshot.parentSessionId, parentSessionFile, parentRunId: stale ? undefined : snapshot.parentRunId, parentGeneration: stale ? undefined : snapshot.parentGeneration, parentMessageId: snapshot.parentMessageId, projectId: snapshot.projectId, thinkingLevel: nextThinking, mcp: !!(overrides.mcp || snapshot.mcp) }
       let brief: SubagentBrief
       let rpc: SubagentRpc
       try {
@@ -1605,7 +1610,7 @@ export class SubagentController {
       const earlier = [...(run.parentMessageIds ?? []), ...(run.parentMessageId ? [run.parentMessageId] : [])]
       Object.assign(run, {
         ...(resumedIn && resumedIn !== run.parentMessageId ? { parentMessageId: resumedIn, parentMessageIds: [...new Set(earlier)].slice(-20) } : {}),
-        model: nextModel, thinkingLevel: nextThinking,
+        model: nextModel, thinkingLevel: nextThinking, mcp: ctx.mcp && !snapshot.fork ? true : undefined,
         rpc, activation, status: 'starting', settled: false, resumed: true, activeSince: now, lastProgressAt: now, followUp: text, quotaWait: undefined, queued: undefined,
         latestActivity: pick('正在续接…', 'Resuming…'), stderrTail: [], runningTools: new Set<string>(),
         contextRevision: (run.contextRevision ?? 0) + 1, diff: undefined, resultPath: undefined,

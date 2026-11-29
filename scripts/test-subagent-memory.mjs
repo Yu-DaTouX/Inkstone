@@ -22,15 +22,35 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(typeof message === 'string' && message.includes('--confirm-memory') && /用户|user/.test(message), '错误提示让模型先问用户并给出确认参数')
   ok(mem.memoryConfirmedParam({ memoryConfirmed: true }) && mem.memoryConfirmedParam({ 'confirm-memory': true }) && mem.memoryConfirmedParam({ 'confirm-memory': 'true' }), '请求文件与命令行参数都能确认')
   ok(!mem.memoryConfirmedParam({}) && !mem.memoryConfirmedParam({ memoryConfirmed: 'yes' }), '缺省或非法值不算确认')
+  const withMcp = mem.SUBAGENT_MCP_MEMORY_ESTIMATE_BYTES
+  ok(withMcp > each && mem.subagentMemoryEstimate(true) === withMcp && mem.subagentMemoryEstimate(false) === each, '带 MCP 的估算更大')
+  ok(mem.subagentMemoryShortfall({ freeBytes: reserve + each, pending: 0 }) === null && mem.subagentMemoryShortfall({ freeBytes: reserve + each, pending: 0, mcp: true }) !== null, '同样内存够开不带 MCP 的，不够开带 MCP 的')
   const room = mem.subagentMemoryRoom(1, () => reserve + 4 * each + 10)
   ok(room.room === 3 && room.perSubagentMiB === each / MIB, '容量按可用内存减保留和预留计算')
+  ok(room.roomWithMcp < room.room && room.perSubagentWithMcpMiB === withMcp / MIB, '带 MCP 的容量单独给出')
+
+  const launch = await compile('src/shared/subagent-pi-launch.ts')
+  const args = (extra) => launch.subagentPiArgs({ sessionDir: 'S', native: true, readOnly: false, ...extra })
+  ok(args({}).includes('--no-mcp'), '普通子 Agent 默认带 --no-mcp')
+  ok(!args({ mcp: true }).includes('--no-mcp'), '要 MCP 时不带 --no-mcp')
+  ok(args({ readOnly: true }).includes('--no-mcp') && !args({ readOnly: true, mcp: true }).includes('--no-mcp'), '只读子 Agent 同样默认关闭、可打开')
+
+  const wf = await compile('src/main/workflows/agent-options.ts')
+  const call = wf.normalizeAgentCall('t', { mcp: true })
+  ok(call.options.mcp === true && wf.subagentStartParams(call.prompt, call.options).mcp === true, '工作流 agent() 接受 mcp 并传给子 Agent')
+  ok(wf.subagentStartParams('t', wf.normalizeAgentCall('t', {}).options).mcp === undefined, '工作流默认不开 MCP')
+  let rejected = false
+  try { wf.normalizeAgentCall('t', { mcp: 'yes' }) } catch { rejected = true }
+  ok(rejected, '工作流 mcp 只接受布尔值')
   ok(mem.subagentMemoryRoom(0, () => 0).room === 0, '容量不为负')
 
   const piDir = process.env.YAN_PI_DIR
   await mkdir(piDir, { recursive: true })
   await writeFile(join(piDir, 'auth.json'), JSON.stringify({ deepseek: { type: 'api_key', key: 'dummy-key' } }))
   const { SubagentController } = await compile('src/main/subagents.ts')
-  const createRpc = () => {
+  const launches = []
+  const createRpc = (input) => {
+    launches.push(input?.args ?? [])
     const rpc = {
       running: false,
       on() { return rpc },
@@ -57,6 +77,9 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const enough = await ctrl.start('内存充足任务', 'deepseek/deepseek-chat', 'shared-cwd')
     ok(enough.ok === true, '内存充足时照常启动', enough.error ?? '')
     ok(ctrl.memoryRoom().room > 0, '控制器报告剩余容量')
+    ok(launches.at(-1).includes('--no-mcp') && !ctrl.list().find((r) => r.id === enough.run.id)?.mcp, '默认启动不带 MCP')
+    const withTools = await ctrl.start('要用 MCP 的任务', 'deepseek/deepseek-chat', 'shared-cwd', undefined, undefined, { cwd: archive, mcp: true })
+    ok(withTools.ok === true && !launches.at(-1).includes('--no-mcp') && withTools.run.mcp === true, '带 mcp 启动时不加 --no-mcp 并记在记录上', withTools.error ?? '')
   } finally {
     await ctrl.stopAll()
     await rm(archive, { recursive: true, force: true })

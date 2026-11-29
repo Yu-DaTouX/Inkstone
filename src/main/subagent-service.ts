@@ -305,7 +305,7 @@ export class SubagentService {
       if (signal?.aborted) throw new CapabilityCommandError('cancelled', pick('父会话已停止，未派发子代理', 'The parent session stopped; no subagent was started'))
       if (context.fromAntigravity && model?.startsWith('antigravity/')) throw new CapabilityCommandError('subagent_model_invalid', pick('Antigravity 只可从此入口派发 Pi 子代理', 'Antigravity can only delegate to Pi subagents through this entry point'))
       const extensionSkip = this.deps.extensionSkip?.(context) ?? null
-      const startContext = { ...context, ...(context.fromAntigravity && signal ? { launchSignal: signal } : {}), ...(model ? { modelPinned: true } : {}), ...(thinkingLevel ? { thinkingLevel } : {}), ...(extensionSkip ? { extensionSkip } : {}), ...(memoryConfirmed ? { memoryConfirmed } : {}) }
+      const startContext = { ...context, ...(context.fromAntigravity && signal ? { launchSignal: signal } : {}), ...(model ? { modelPinned: true } : {}), ...(thinkingLevel ? { thinkingLevel } : {}), ...(extensionSkip ? { extensionSkip } : {}), ...(memoryConfirmed ? { memoryConfirmed } : {}), ...(params.mcp === true || params.mcp === 'true' ? { mcp: true } : {}) }
       const autoIsolate = !readOnly && !isolation && (params.isolation === undefined || params.isolation === null || params.isolation === '')
       const started = autoIsolate
         ? await this.startDefaultWriter(ctrl, context.cwd, (choice) => ctrl.start(task, model ?? (context.fromAntigravity ? undefined : context.model), choice, briefInput, undefined, startContext))
@@ -413,7 +413,7 @@ export class SubagentService {
       if (context.fromAntigravity && model?.startsWith('antigravity/')) {
         throw new CapabilityCommandError('subagent_model_invalid', pick('Antigravity 只可从此入口操作 Pi 子代理模型', 'Antigravity can only select Pi models through this entry point'))
       }
-      const result = await ctrl.send(id, message, mode, { parentSessionId: context.parentSessionId, from: 'parent', ...(model ? { model } : {}), ...(thinkingLevel ? { thinkingLevel } : {}), ...(memoryConfirmedParam(params) ? { memoryConfirmed: true } : {}) })
+      const result = await ctrl.send(id, message, mode, { parentSessionId: context.parentSessionId, from: 'parent', ...(model ? { model } : {}), ...(thinkingLevel ? { thinkingLevel } : {}), ...(memoryConfirmedParam(params) ? { memoryConfirmed: true } : {}), ...(params.mcp === true || params.mcp === 'true' ? { mcp: true } : {}) })
       if (!result.ok || !result.run) {
         throw new CapabilityCommandError(result.code ?? 'subagent_send_failed', result.error ?? `追加信息失败：${id}`)
       }

@@ -53,6 +53,7 @@ export interface SubagentRun {
   pendingOutputs?: { path: string; files: string[] }
   model?: string
   modelPinned?: boolean
+  mcp?: boolean
   thinkingLevel?: string
   contextUsage?: SessionContextUsage
   status: 'starting' | 'running' | 'done' | 'error' | 'cancelled'

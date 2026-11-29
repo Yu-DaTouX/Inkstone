@@ -8,6 +8,7 @@ export interface WorkflowAgentOptions {
   thinking?: string
   readOnly?: boolean
   isolation?: 'worktree'
+  mcp?: boolean
   timeoutMinutes?: number
   goal?: string
   deliverables?: string[]
@@ -16,7 +17,7 @@ export interface WorkflowAgentOptions {
   schema?: JsonSchema
 }
 
-const KNOWN = new Set(['label', 'model', 'thinking', 'readOnly', 'isolation', 'timeoutMinutes', 'goal', 'deliverables', 'sources', 'boundary', 'schema'])
+const KNOWN = new Set(['label', 'model', 'thinking', 'readOnly', 'isolation', 'mcp', 'timeoutMinutes', 'goal', 'deliverables', 'sources', 'boundary', 'schema'])
 
 function text(value: unknown, name: string, max?: number): string | undefined {
   if (value === undefined || value === null) return undefined
@@ -49,13 +50,14 @@ export function normalizeAgentCall(prompt: unknown, raw: unknown): { prompt: str
     if (!THINKING_LEVELS.includes(thinking)) throw new RangeError(`agent() 选项 thinking 只能是 ${THINKING_LEVELS.join(' / ')}`)
     options.thinking = thinking
   }
-  if (box.readOnly !== undefined && typeof box.readOnly !== 'boolean') throw new TypeError('agent() 选项 readOnly 必须是 true 或 false')
+  for (const key of ['readOnly', 'mcp'] as const) if (box[key] !== undefined && typeof box[key] !== 'boolean') throw new TypeError(`agent() 选项 ${key} 必须是 true 或 false`)
   if (box.readOnly === true) options.readOnly = true
   if (box.isolation !== undefined && box.isolation !== null && box.isolation !== 'none') {
     if (box.isolation !== 'worktree') throw new RangeError("agent() 选项 isolation 只能是 'worktree'")
     if (options.readOnly) throw new RangeError('agent() 的 readOnly 和 isolation: \'worktree\' 不能同时用：只读代理不改文件，不需要隔离')
     options.isolation = 'worktree'
   }
+  if (box.mcp === true) options.mcp = true
   if (box.timeoutMinutes !== undefined && box.timeoutMinutes !== null) {
     const minutes = box.timeoutMinutes
     if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 1 || minutes > 60) throw new RangeError('agent() 选项 timeoutMinutes 必须是 1–60 的整数')
@@ -108,6 +110,7 @@ export function subagentStartParams(prompt: string, options: WorkflowAgentOption
     ...(options.thinking ? { thinking: options.thinking } : {}),
     ...(options.readOnly ? { readOnly: true } : {}),
     ...(options.isolation ? { isolation: options.isolation } : {}),
+    ...(options.mcp ? { mcp: true } : {}),
     ...(Object.keys(brief).length ? { brief } : {})
   }
 }

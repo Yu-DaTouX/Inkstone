@@ -336,7 +336,7 @@ models.generateImages() 生成，image() 在结果里展示；生图可能要几
   subagent: `yan subagent <动作> [选项]
 
 动作（结果都落成 JSON 文件；stdout 只回一段摘要）：
-  start --task <任务> [--title <短标题>] [--model <模型>] [--thinking <档位>] [--read-only] [--isolation worktree|none] [--fork] [--confirm-memory]
+  start --task <任务> [--title <短标题>] [--model <模型>] [--thinking <档位>] [--read-only] [--isolation worktree|none] [--fork] [--mcp] [--confirm-memory]
        或 --request-file subagent.json
        请求文件示例：{"task":"检查当前项目的测试入口","title":"查测试入口","readOnly":true}
        带上任务输入（并行的子任务建议都带，免得跑偏）：
@@ -383,8 +383,9 @@ models.generateImages() 生成，image() 在结果里展示；生图可能要几
   · 任务要窄（一个文件或一个问题，结论几行说完）；
   · 任务输入里的 goal 决定它做什么，deliverables / sources / boundary 决定它交回什么与不碰什么；
     工具调用次数由执行模型自主决定，宿主只统计次数；全应用最多同时24个子代理。
-    每个子代理按约 300 MB 估算；可用内存不够时 start 和续接用的 send 报 subagent_memory_low，先用提问工具问用户，
-    用户同意后才带 --confirm-memory（请求文件 "memoryConfirmed": true）重试；一次要开多个时先看 list 摘要里的 memory.room（还能容纳几个），
+    普通子代理默认不启动 MCP 服务，任务要用 MCP 工具时加 --mcp（请求文件 "mcp": true）；续接沿用上次设置，send 带 --mcp 可在续接时打开；fork 沿用当前会话。
+    每个子代理按约 150 MB（带 MCP 约 300 MB）估算；可用内存不够时 start 和续接用的 send 报 subagent_memory_low，先用提问工具问用户，
+    用户同意后才带 --confirm-memory（请求文件 "memoryConfirmed": true）重试；一次要开多个时先看 list 摘要里的 memory.room（还能容纳几个，带 MCP 看 roomWithMcp），
     打算开的数量超过它就先问用户；
     默认连续10分钟没有模型输出或工具事件才超时；timeoutMinutes（1–60）可选，到点时宿主只通知你、不会停止子代理，不设置则不提醒，写在 task 正文中不会设置宿主提醒。
     超时先让它收尾交结论，75秒宽限内仍不结束才停止；
