@@ -17,6 +17,11 @@ async function runWithoutHost(ok) {
   const factory = mod.default
   ok(typeof factory === 'function', 'question.js 默认导出扩展工厂函数')
 
+  const schema = mod.createQuestionTool().parameters.properties
+  const fields = schema.fields.items.properties
+  ok(schema.question.maxLength === 4000 && schema.options.items.maxLength === 500, '问题与普通选项的长度上限写入工具 schema')
+  ok(fields.name.maxLength === 40 && fields.label.maxLength === 200 && fields.options.items.maxLength === 80, '表单字段名、标签与选项的长度上限写入工具 schema')
+
   const handlers = {}
   let registerCalls = 0
   factory({

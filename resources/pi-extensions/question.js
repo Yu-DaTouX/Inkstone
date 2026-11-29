@@ -70,8 +70,8 @@ const QUESTION_TOOL = {
   parameters: {
     type: 'object',
     properties: {
-      question: { type: 'string' },
-      options: { type: 'array', items: { type: 'string' }, maxItems: 3 },
+      question: { type: 'string', maxLength: 4000 },
+      options: { type: 'array', items: { type: 'string', maxLength: 500 }, maxItems: 3 },
       fields: {
         type: 'array',
         description: 'Use kind secret for passwords, tokens and keys: the user types it privately, you never see the value, and later shell commands get it as $YAN_SECRET_<NAME>.',
@@ -79,10 +79,10 @@ const QUESTION_TOOL = {
         items: {
           type: 'object',
           properties: {
-            name: { type: 'string', description: 'Unique id, at most 40 characters: an ASCII letter, then letters, digits, _ or -.' },
-            label: { type: 'string', description: 'At most 200 characters.' },
+            name: { type: 'string', maxLength: 40, description: 'Unique id, at most 40 characters: an ASCII letter, then letters, digits, _ or -.' },
+            label: { type: 'string', maxLength: 200, description: 'At most 200 characters.' },
             kind: { type: 'string', enum: FIELD_KINDS },
-            options: { type: 'array', items: { type: 'string' }, description: 'Required for choice (2-3) and multi (2-6); ignored for other kinds. Each at most 80 characters.' },
+            options: { type: 'array', items: { type: 'string', maxLength: 80 }, description: 'Required for choice (2-3) and multi (2-6); ignored for other kinds. Each at most 80 characters.' },
             min: { type: 'number', description: 'Required for range, optional for number; below max.' },
             max: { type: 'number', description: 'Required for range, optional for number; above min.' },
             step: { type: 'number', description: 'For number or range.' },
