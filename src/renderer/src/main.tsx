@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { I18nProvider, currentLang } from './i18n'
 import { useStore } from './state/store'
+import { startBoot } from './state/boot'
 import { useRunsV3 } from './state/runs-v3'
 import { useLiveQuota } from './state/live-quota'
 import { useRightPanel } from './state/right-panel'
@@ -45,6 +46,8 @@ if (probeMode) {
   window.__yanFrameClock = frameClockStatus
   window.__yanWorkflows = useWorkflows
 }
+
+startBoot()
 
 installAudioUnlock()
 

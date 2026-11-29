@@ -70,8 +70,7 @@ import { LANE_GAP, MESSAGE_MIN_WIDTH, TILES_WIDTH_DEFAULT, TILES_WIDTH_MAX, TILE
 import { createFrameBatch } from './frame-batch'
 import { ArtifactLibraryPage, UsagePage, scheduleIdlePreloads } from './route-pages'
 import './ShellV3.css'
-
-let bootstrapStarted = false
+import { startBoot } from '../state/boot'
 
 
 const CHAT_MIN_WIDTH_PX = 420
@@ -161,8 +160,6 @@ export default function ShellV3(): ReactElement {
   const sessionFile = useStore((s) => s.session?.sessionFile)
   const peekedSessionId = useStore((s) => s.peekedSessionId)
   const peekedPath = useStore((s) => s.peekedPath)
-  const applyPush = useStore((s) => s.applyPush)
-  const bootstrap = useStore((s) => s.bootstrap)
   const startConnWatch = useStore((s) => s.startConnWatch)
   const nativeSessionPanel = useStore((s) => s.nativeSessionPanel)
 
@@ -205,14 +202,9 @@ export default function ShellV3(): ReactElement {
   }, [liveSessionId])
 
   useEffect(() => {
-    const off = window.yan.onPush(applyPush)
-    if (!bootstrapStarted) {
-      bootstrapStarted = true
-      void bootstrap()
-    }
+    startBoot()
     startConnWatch()
-    return off
-  }, [applyPush, bootstrap, startConnWatch])
+  }, [startConnWatch])
 
   useEffect(() => startRunSync(), [])
 

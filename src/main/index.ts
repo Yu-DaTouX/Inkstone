@@ -2859,17 +2859,21 @@ app.whenReady().then(async () => {
   refreshPackageProjectRoots(await getSettings())
   registerDeepLinkProtocol(app, { isPackaged: app.isPackaged, execPath: process.execPath, appPath: process.argv[1] })
   registerHtmlArtifactProtocol()
-  try {
-    const guard = await attachPinnedNetworkGuard(session.defaultSession)
+  const restoreReady = Promise.all([
+    migrateLegacyPlaybooks().catch((error) => console.error('[yan] 办事模板导出失败：', error)),
+    restorePreviousSession()
+  ])
+  restoreReady.catch(() => undefined)
+  const pinnedGuardReady = attachPinnedNetworkGuard(session.defaultSession).then((guard) => {
     const notice = pinnedGuardNotice(guard)
     if (notice) {
       pendingPinnedGuardNotice = notice
       reportMainError('pinned-network-guard', new Error(notice.message))
     }
-  } catch (error) {
+  }, (error: unknown) => {
     pendingPinnedGuardNotice = { message: error instanceof Error ? error.message : String(error) }
     reportMainError('pinned-network-guard', error)
-  }
+  })
   void loadModelPricing()
   watchPowerSource()
   browser = new BrowserController(() => win, push, askProfileSyncApproval, askLargeDownloadApproval)
@@ -2925,9 +2929,58 @@ app.whenReady().then(async () => {
   }
   void bundledPlugins.startInstalled().catch((error) => reportMainError('plugins-startup', error))
   void fillNativeMcpDescriptions(join(PI_AGENT_DIR, 'mcp.json'), undefined, { cachePath: join(YAN_DIR, 'native-mcp-describe-cache.json') }).catch((error) => reportMainError('mcp-describe', error))
+  const agentBoot = (async () => {
+    try {
+      runsHost = await createRunsHost({ push })
+    } catch (error) {
+      runsHost = null
+      reportMainError('runs-host', error)
+      push({
+        ch: 'log',
+        payload: {
+          text: `[runs] 运行注册表初始化失败，运行状态不可用：${error instanceof Error ? error.message : String(error)}`,
+          level: 'error'
+        }
+      })
+    }
+
+    let agentStartSettled = false
+    let modelsChangedWhileStarting = false
+    modelsWatcher ??= watchModelsFile({
+      file: MODELS_FILE,
+      onChange: () => {
+        if (!agentStartSettled) {
+          modelsChangedWhileStarting = true
+          return
+        }
+        void restartAgent('models.json changed').catch((error) => reportMainError('models-watch-refresh', error))
+      },
+      onError: (error) => console.error('[models-watch]', error)
+    })
+
+    const [, restore] = await restoreReady
+    primaryRestoring = true
+    primaryRestoreFile = restore?.sessionFile ?? null
+    try {
+      await Promise.all([
+        startAgent(restore ? { sessionFile: restore.sessionFile } : undefined),
+        startRemoteServer()
+      ])
+    } finally {
+      primaryRestoring = false
+      primaryRestoreFile = null
+      agentStartSettled = true
+    }
+    if (modelsChangedWhileStarting) {
+      modelsChangedWhileStarting = false
+      void restartAgent('models.json changed').catch((error) => reportMainError('models-watch-refresh', error))
+    }
+  })()
+  agentBoot.catch(() => undefined)
   trayLanguage = (await getSettings()).lang
   trayResources.ensureAssets()
   attention?.ensureTray()
+  await pinnedGuardReady
   createWindow()
 
   auxWindows = createAuxWindows({
@@ -3031,54 +3084,7 @@ app.whenReady().then(async () => {
   if (win && !win.isDestroyed() && !win.webContents.isLoading()) deliverStartupDeepLinks()
   else win?.webContents.once('did-finish-load', deliverStartupDeepLinks)
 
-  try {
-    runsHost = await createRunsHost({ push })
-  } catch (error) {
-    runsHost = null
-    reportMainError('runs-host', error)
-    push({
-      ch: 'log',
-      payload: {
-        text: `[runs] 运行注册表初始化失败，运行状态不可用：${error instanceof Error ? error.message : String(error)}`,
-        level: 'error'
-      }
-    })
-  }
-
-  let agentStartSettled = false
-  let modelsChangedWhileStarting = false
-  modelsWatcher ??= watchModelsFile({
-    file: MODELS_FILE,
-    onChange: () => {
-      if (!agentStartSettled) {
-        modelsChangedWhileStarting = true
-        return
-      }
-      void restartAgent('models.json changed').catch((error) => reportMainError('models-watch-refresh', error))
-    },
-    onError: (error) => console.error('[models-watch]', error)
-  })
-
-  const [, restore] = await Promise.all([
-    migrateLegacyPlaybooks().catch((error) => console.error('[yan] 办事模板导出失败：', error)),
-    restorePreviousSession()
-  ])
-  primaryRestoring = true
-  primaryRestoreFile = restore?.sessionFile ?? null
-  try {
-    await Promise.all([
-      startAgent(restore ? { sessionFile: restore.sessionFile } : undefined),
-      startRemoteServer()
-    ])
-  } finally {
-    primaryRestoring = false
-    primaryRestoreFile = null
-    agentStartSettled = true
-  }
-  if (modelsChangedWhileStarting) {
-    modelsChangedWhileStarting = false
-    void restartAgent('models.json changed').catch((error) => reportMainError('models-watch-refresh', error))
-  }
+  await agentBoot
 
   const initialControl = decodeControlCommand(process.argv)
   if (initialControl) void dispatchControlCommand(initialControl)

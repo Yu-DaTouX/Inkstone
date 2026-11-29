@@ -610,6 +610,10 @@ export const useStore = create<Store>((rawSet, get) => {
     const pushed = { state: false, messages: false }
     bootPushes = pushed
     if (get().bootstrapError) set({ bootstrapError: null })
+    void timedBoot('listSessions', get().refreshSessions())
+    void timedBoot('piInfo', api.piInfo().catch(() => null)).then((info) => {
+      if (info) set({ piInfo: info })
+    })
     let loadedSettings: Awaited<ReturnType<typeof api.getSettings>>
     let session: Awaited<ReturnType<typeof api.getState>>
     let messages: Awaited<ReturnType<typeof api.getMessages>>
@@ -655,10 +659,6 @@ export const useStore = create<Store>((rawSet, get) => {
     if (!browserState.open) releaseResource('browser')
 
     performance.mark('yan:bootstrap-set')
-    void timedBoot('listSessions', get().refreshSessions())
-    void timedBoot('piInfo', api.piInfo().catch(() => null)).then((info) => {
-      if (info) set({ piInfo: info })
-    })
     void get().reloadModels()
     void window.yan.pendingApprovals().then((approvals) => {
       if (bootstrapApprovals !== approvalBootstrapSeq) return
