@@ -525,11 +525,14 @@ const subagentService: SubagentService = new SubagentService({
   },
   onFinished: (run) => {
     runsHost?.settleSubagent(run, run.status === 'done' ? 'done' : run.status === 'cancelled' ? (run.endReason === 'interrupted' ? 'interrupted' : 'stopped') : 'failed', run.error)
-    if (workflowService.owns(run)) workflowService.onSubagentFinished(run)
-    else if (!run.launchFailed && !run.sideQuestion) notifySubagentFinished(run)
+    if (workflowService.owns(run)) {
+      workflowService.onSubagentFinished(run)
+      if (!run.worktreeNeedsReview || (run.status !== 'cancelled' && !run.launchFailed)) return
+    }
+    if (!run.sideQuestion && (!run.launchFailed || run.worktreeNeedsReview)) notifySubagentFinished(run)
   },
   onRecovered: (run) => {
-    if (!workflowService.owns(run) && !run.launchFailed && !run.sideQuestion) notifySubagentFinished(run)
+    if (!run.sideQuestion) notifySubagentFinished(run)
   }
 })
 const workflowService: WorkflowService = new WorkflowService({

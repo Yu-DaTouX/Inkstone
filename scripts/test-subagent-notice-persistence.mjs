@@ -67,6 +67,17 @@ try {
   await sleep(200)
   check(sent.length === 1, '已投递的不会在下一次重启时再投')
 
+  const retainedStore = createSubagentNoticeStore(join(work, 'retained.json'))
+  const resultPath = 'C:/fixture/kept-worktree'
+  const busyParent = { send: async () => ({ ok: false }), getState: () => ({ isAgentRunning: true }) }
+  createSubagentNotifier({ enabled: () => true, find: () => busyParent, store: retainedStore })(finished('sub-abcd0001', {
+    isolation: 'worktree', review: 'pending', worktreeNeedsReview: true, resultPath
+  }))
+  await Promise.resolve()
+  check(retainedStore.load()['sess-1']?.[0]?.resultPath === resultPath, '待处置的路径在通知等待合并前就写盘')
+  await sleep(NOTICE_COALESCE_WINDOW_MS + 100)
+  check(retainedStore.load()['sess-1']?.[0]?.resultPath === resultPath, '父会话忙时，重启仍能找回待处置通知')
+
   const stale = createSubagentNoticeStore(join(work, 'stale.json'), () => Date.now() + 8 * 24 * 60 * 60 * 1000)
   stale.save({ k: [finished('sub-bbbb0001')] })
   check(Object.keys(stale.load()).length === 0, '超过 7 天的通知不再重投')

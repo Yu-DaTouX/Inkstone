@@ -15,10 +15,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
 })
 
 async function suite(ok, compile, work) {
-  const { createSubagentNotifier, markSubagentResultRead, createSubagentNoticeStore, buildSubagentInterruptedNotice, isSubagentNotice, parseHostNotice } = await compile(undefined, {
+  const { createSubagentNotifier, markSubagentResultRead, createSubagentNoticeStore, buildSubagentInterruptedNotice, isSubagentNotice, parseHostNotice, NOTICE_COALESCE_WINDOW_MS } = await compile(undefined, {
     stdin: {
       contents: `
-        export { createSubagentNotifier, markSubagentResultRead } from './src/main/subagent-notify'
+        export { createSubagentNotifier, markSubagentResultRead, NOTICE_COALESCE_WINDOW_MS } from './src/main/subagent-notify'
         export { createSubagentNoticeStore } from './src/main/subagent-notice-store'
         export { buildSubagentInterruptedNotice, isSubagentNotice } from './src/shared/subagent-notice'
         export { parseHostNotice } from './src/shared/host-notice'
@@ -89,6 +89,12 @@ async function suite(ok, compile, work) {
   await sleep(200)
   ok(target.sent.length === 1, '再次重启也不重复投递')
 
+  const stopped = interrupted('sub-0000a005', { endReason: 'stopped', worktreeNeedsReview: true })
+  const stoppedTarget = makeTarget(false)
+  createSubagentNotifier({ enabled: () => true, find: () => stoppedTarget })(stopped)
+  await sleep(NOTICE_COALESCE_WINDOW_MS + 200)
+  ok(stoppedTarget.sent.length === 1 && stoppedTarget.sent[0].text.includes(stopped.resultPath), '手动停止但工作树待处置时，仍向主会话投递路径')
+
   const file2 = join(work, 'notices-2.json')
   const exit2 = createSubagentNotifier({ enabled: () => true, find: () => null, store: createSubagentNoticeStore(file2) })
   exit2(interrupted('sub-0000b001'))
@@ -98,7 +104,7 @@ async function suite(ok, compile, work) {
   const latest2 = new Map([
     ['sub-0000b001', { ...interrupted('sub-0000b001'), status: 'running', endReason: undefined }],
     ['sub-0000b002', interrupted('sub-0000b002', { review: 'merged', resumable: { ok: false, reason: '已合并' } })],
-    ['sub-0000b004', interrupted('sub-0000b004')]
+    ['sub-0000b004', interrupted('sub-0000b004', { worktreeNeedsReview: true, resumable: { ok: false, reason: '启动失败' } })]
   ])
   const target2 = makeTarget(true)
   const restarted2 = createSubagentNotifier({ enabled: () => true, find: () => target2, latest: (run) => latest2.get(run.id), store: createSubagentNoticeStore(file2) })
@@ -106,6 +112,7 @@ async function suite(ok, compile, work) {
   await sleep(200)
   const text2 = target2.sent[0]?.text ?? ''
   ok(target2.sent.length === 1 && text2.includes('sub-0000b004') && !/sub-0000b00[123]/.test(text2), '已续接、已合并或已不存在的运行不再列出', text2)
+  ok(text2.includes('工作树保留：C:/tmp/yan-subagent-sub-0000b004/worktree') && text2.includes('不可续派'), '无法续派但还需处置的工作树仍通知主会话', text2)
 
   const file3 = join(work, 'notices-3.json')
   createSubagentNotifier({ enabled: () => true, find: () => null, store: createSubagentNoticeStore(file3) })(interrupted('sub-0000c001'))

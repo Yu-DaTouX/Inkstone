@@ -121,6 +121,10 @@ function awaitsReview(run: SubagentRun): boolean {
   return run.review === 'pending' || run.review === 'conflict'
 }
 
+function retainedWorktree(run: SubagentRun): boolean {
+  return !!run.worktreeNeedsReview && awaitsReview(run)
+}
+
 interface SentBatch {
   key: string
   runs: SubagentRun[]
@@ -262,7 +266,7 @@ export function createSubagentNotifier(deps: SubagentNotifierDeps): SubagentNoti
     stopPoll(batch)
     void (async () => {
       if (!(await deps.enabled())) return
-      const runs = takeUnread([...(undelivered.get(key) ?? []), ...batch.runs])
+      const runs = latestPerRun(takeUnread([...(undelivered.get(key) ?? []), ...batch.runs]))
       undelivered.delete(key)
       if (runs.length === 0) {
         persist()
@@ -276,6 +280,12 @@ export function createSubagentNotifier(deps: SubagentNotifierDeps): SubagentNoti
         return
       }
       if (targetBusy(target)) {
+        const retained = runs.filter(retainedWorktree)
+        if (retained.length) {
+          undelivered.set(key, retained)
+          trimUndelivered()
+          persist()
+        }
         holdUntilIdle(key, runs)
         return
       }
@@ -311,7 +321,7 @@ export function createSubagentNotifier(deps: SubagentNotifierDeps): SubagentNoti
     const kept: SubagentRun[] = []
     for (const run of runs) {
       const latest = await Promise.resolve(deps.latest(run)).catch(() => null)
-      if (latest && interruptedOnExit(latest) && latest.endedAt === run.endedAt && latest.resumable?.ok !== false) kept.push(latest)
+      if (latest && interruptedOnExit(latest) && latest.endedAt === run.endedAt && (latest.resumable?.ok !== false || retainedWorktree(latest))) kept.push(latest)
     }
     return kept
   }
@@ -456,14 +466,21 @@ export function createSubagentNotifier(deps: SubagentNotifierDeps): SubagentNoti
     if (!key) return
     void (async () => {
       if (!(await deps.enabled())) return
-      const siblings = await siblingsOf(run)
+      const interrupted = interruptedOnExit(run)
+      const retained = retainedWorktree(run)
+      const siblings = retained ? 0 : await siblingsOf(run)
       const open = pending.get(key)
 
-      if (run.status === 'cancelled') {
+      if (run.status === 'cancelled' && (interrupted || !retained)) {
         if (open && siblings <= 0) shorten(key, open)
         return
       }
 
+      if (retained) {
+        undelivered.set(key, latestPerRun([...(undelivered.get(key) ?? []), slimNoticeRun(run)]))
+        trimUndelivered()
+        persist()
+      }
       const urgent = run.status === 'error' || awaitsReview(run)
       if (open) {
         open.runs.push(run)

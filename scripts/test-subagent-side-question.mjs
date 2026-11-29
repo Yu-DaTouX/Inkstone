@@ -117,5 +117,5 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(failed.restored.join() === '/btw 问题' && failed.notes.some(([level, note]) => level === 'error' && note === '来源会话没有在运行'), '启动失败时恢复输入并报出原因')
 
   const main = await readFile('src/main/index.ts', 'utf8')
-  ok(/if \(!run\.launchFailed && !run\.sideQuestion\) notifySubagentFinished\(run\)/.test(main), '旁路快问结束不给主会话发通知')
+  ok(/if \(!run\.sideQuestion && .+\) notifySubagentFinished\(run\)/.test(main), '旁路快问结束不给主会话发通知')
 })

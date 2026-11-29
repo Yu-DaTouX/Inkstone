@@ -53,13 +53,14 @@ export function buildWorkflowNotice(input: WorkflowNoticeInput): string {
   }
   const pending = input.worktrees.filter((item) => item.review === 'pending' || item.review === 'conflict')
   if (pending.length) {
-    lines.push('worktree 子代理的改动没有合并（脚本里不合并），由你审阅后处置：')
+    lines.push('以下 worktree 子代理保留了工作区或有待审阅的改动，由你检查后处置：')
     for (const item of pending) {
       const title = item.brief?.title || clip(item.task ?? '', 40)
-      const diff = item.diff ? `${item.diff.files} 个文件 +${item.diff.additions}/-${item.diff.deletions}` : '有改动'
+      const diff = item.diff?.files ? `${item.diff.files} 个文件 +${item.diff.additions}/-${item.diff.deletions}` : '没有生成可合并的差异'
       const where = item.resultPath ? `，工作区 ${item.resultPath}` : ''
       const conflict = item.review === 'conflict' ? '（合并有冲突）' : ''
-      lines.push(`- ${item.id}「${title}」：${diff}${conflict}${where}；合并 yan subagent merge --id ${item.id}；放弃 yan subagent discard --id ${item.id}`)
+      const merge = item.diff?.files ? `；合并 yan subagent merge --id ${item.id}` : ''
+      lines.push(`- ${item.id}「${title}」：${diff}${conflict}${where}${merge}；放弃 yan subagent discard --id ${item.id}`)
     }
   }
   lines.push(NOT_AUTHORIZATION)
