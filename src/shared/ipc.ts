@@ -1596,7 +1596,7 @@ export interface YanBridge {
   removeQueued(queueId: string, expectedRuntime: ExpectedRuntimeOwner): Promise<{ ok: boolean; text?: string; images?: QueueItem['images']; error?: string }>
   queueEdit(arg: QueueState | QueueEditOp, expectedRuntime: ExpectedRuntimeOwner): Promise<{ ok: boolean; error?: string; dropped?: QueueItem[] }>
   abort(expectedRuntime?: ExpectedRuntimeOwner): Promise<QueueSnapshot & { error?: string }>
-  newSession(target?: { cwd?: string; projectId?: string; scope?: SessionScope; worktree?: boolean }): Promise<{
+  newSession(target?: { cwd?: string; projectId?: string; scope?: SessionScope; worktree?: boolean; activate?: boolean }): Promise<{
     ok: boolean
     error?: string
     id?: string
