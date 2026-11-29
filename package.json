@@ -169,7 +169,7 @@
     "remark-math": "^6.0.0",
     "tar": "7.5.22",
     "unist-util-visit": "^5.1.0",
-    "virtua": "^0.51.2",
+    "virtua": "0.51.2",
     "ws": "^8.22.1",
     "zustand": "^5.0.15"
   },
