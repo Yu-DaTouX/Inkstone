@@ -56,11 +56,6 @@ export interface GeneralText {
   responseDetailDetailed: string
   sessionSubagentNotify: string
   sessionSubagentNotifyDesc: string
-  sessionSubagentModel: string
-  sessionSubagentModelDesc: string
-  sessionSubagentModelFollow: string
-  sessionSubagentModelForce: string
-  sessionSubagentModelForceDesc: string
   sessionLoopAutoContinue: string
   sessionLoopAutoContinueDesc: string
   sessionDelivery: string
@@ -256,11 +251,6 @@ const ZH: GeneralText = {
   responseDetailDetailed: '详细',
   sessionSubagentNotify: '子 Agent 结束时通知主会话',
   sessionSubagentNotifyDesc: '唤醒主会话继续汇总。',
-  sessionSubagentModel: '子 Agent 默认模型',
-  sessionSubagentModelDesc: '未指定时使用；「跟随会话」用当前模型。',
-  sessionSubagentModelFollow: '跟随会话',
-  sessionSubagentModelForce: '强制使用默认模型',
-  sessionSubagentModelForceDesc: '忽略任务里指定的其他模型。',
   sessionLoopAutoContinue: '循环停止后自动继续',
   sessionLoopAutoContinueDesc: '安全停止后自动续一次，关闭则等你发送。',
   sessionDelivery: '消息投递',
@@ -456,11 +446,6 @@ const EN: GeneralText = {
   responseDetailDetailed: 'Detailed',
   sessionSubagentNotify: 'Notify parent when a subagent ends',
   sessionSubagentNotifyDesc: 'Wakes the parent to summarize.',
-  sessionSubagentModel: 'Default subagent model',
-  sessionSubagentModelDesc: 'Used when none is given; Follow uses the session model.',
-  sessionSubagentModelFollow: 'Follow session',
-  sessionSubagentModelForce: 'Always use the default model',
-  sessionSubagentModelForceDesc: 'Ignore models named in the task.',
   sessionLoopAutoContinue: 'Auto-continue after a loop stop',
   sessionLoopAutoContinueDesc: 'Continue once after a safe stop; off waits for you.',
   sessionDelivery: 'Message delivery',
