@@ -65,6 +65,13 @@ export async function runSettingsStoreTests(ok) {
   await patchSettings({ streamWidth: undefined })
   ok((await getSettings()).streamWidth === undefined && !('streamWidth' in JSON.parse(await readFile(FILE, 'utf8'))), '恢复默认移除宽度覆盖')
 
+  ok((await getSettings()).quotaAutoResume === undefined, '额度用完自动续跑默认关闭')
+  ok((await patchSettings({ quotaAutoResume: true })).quotaAutoResume === true, '打开额度用完自动续跑会落盘')
+  ok(JSON.parse(await readFile(FILE, 'utf8')).quotaAutoResume === true, '磁盘上保存了自动续跑开关')
+  await patchSettings({ quotaAutoResume: false })
+  ok((await getSettings()).quotaAutoResume === undefined && !('quotaAutoResume' in JSON.parse(await readFile(FILE, 'utf8'))), '关闭自动续跑恢复默认值')
+  ok(validateRendererSettingsPatch({ quotaAutoResume: true }).quotaAutoResume === true, '渲染补丁允许自动续跑开关')
+
   await rename(FILE, `${FILE}.backup`)
   await mkdir(FILE, { recursive: true })
   let failed = false

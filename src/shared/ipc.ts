@@ -706,6 +706,7 @@ export interface AppSettings {
   profile: UserProfile
   subagentNotify?: boolean
   streamLoopAutoContinue?: boolean
+  quotaAutoResume?: boolean
   apiKeyFailover?: boolean
   accountFailover?: boolean
   subagentHistoryPrune?: boolean

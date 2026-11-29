@@ -63,6 +63,8 @@ export interface GeneralText {
   sessionSubagentNotifyDesc: string
   sessionLoopAutoContinue: string
   sessionLoopAutoContinueDesc: string
+  sessionQuotaAutoResume: string
+  sessionQuotaAutoResumeDesc: string
   sessionDelivery: string
   sessionSteeringMode: string
   sessionSteeringModeDesc: string
@@ -263,6 +265,8 @@ const ZH: GeneralText = {
   sessionSubagentNotifyDesc: '唤醒主会话继续汇总。',
   sessionLoopAutoContinue: '循环停止后自动继续',
   sessionLoopAutoContinueDesc: '安全停止后自动续一次，关闭则等你发送。',
+  sessionQuotaAutoResume: '额度用完自动等待并续跑',
+  sessionQuotaAutoResumeDesc: '遇周/日用量等可等待的额度错误时，自动等额度恢复后继续；默认关闭，余额不足不生效。',
   sessionDelivery: '消息投递',
   sessionSteeringMode: '运行中插话',
   sessionSteeringModeDesc: '运行中发出的插话，逐条或一次送达。',
@@ -463,6 +467,8 @@ const EN: GeneralText = {
   sessionSubagentNotifyDesc: 'Wakes the parent to summarize.',
   sessionLoopAutoContinue: 'Auto-continue after a loop stop',
   sessionLoopAutoContinueDesc: 'Continue once after a safe stop; off waits for you.',
+  sessionQuotaAutoResume: 'Wait for quota and resume automatically',
+  sessionQuotaAutoResumeDesc: 'On resettable quota errors (daily or weekly usage), wait for the reset and continue. Off by default; balance errors are not affected.',
   sessionDelivery: 'Message delivery',
   sessionSteeringMode: 'Steering while running',
   sessionSteeringModeDesc: 'Mid-run messages, one by one or all at once.',

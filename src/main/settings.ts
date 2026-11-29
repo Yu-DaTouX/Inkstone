@@ -273,6 +273,7 @@ function sanitizeSettings(parsed: Partial<AppSettings>): AppSettings {
   settings.translateModel = typeof settings.translateModel === 'string' && /^[^/\s]+\/\S+$/.test(settings.translateModel) && settings.translateModel.length <= 200 ? settings.translateModel : undefined
   settings.subagentNotify = settings.subagentNotify === false ? false : undefined
   settings.streamLoopAutoContinue = settings.streamLoopAutoContinue === false ? false : undefined
+  settings.quotaAutoResume = settings.quotaAutoResume === true ? true : undefined
   settings.apiKeyFailover = settings.apiKeyFailover === true ? true : undefined
   settings.accountFailover = settings.accountFailover === true ? true : undefined
   settings.subagentHistoryPrune = settings.subagentHistoryPrune === false ? false : undefined
@@ -444,7 +445,7 @@ function cleanAllowRoots(value: unknown): string[] {
   return [...new Set(roots)].slice(0, 30)
 }
 
-const RENDERER_SETTINGS_KEYS = new Set<string>(['apiKeyFailover','accountFailover','lastMainModel','modelFavorites','modelHidden','modelProviderOrder','cwd','theme','lang','recentCwds','projectNames','projects','providerBudgets','rightPanelOpen','alwaysOnTop','uiScale','profile','codemode','asciiBackground','guardOutsideWrites','permissionMode','checkpointsEnabled','sendKey','responseDetail','density','sound','subagentNotify','streamLoopAutoContinue','subagentHistoryPrune','promptSuggestions','promptSuggestionsLocal','workspaceTiles','smoothText','frictionRecorder','usageCurrency','remoteAccess','keepAwakeWhileWorking','keepAwakeOnBattery','visualAnswers','autoCompactTokens','fontUi','fontUiCustom','fontCode','fontCodeCustom','fontSizeUi','streamWidth','composerHeight','reduceMotion','glassOpacity','windowGlass','windowGlassOpacity','contrast','codeWrap','panelMotionMs','cloneDir','autoArchiveDays','voiceInput','shortcutOverrides','browserSearchEngine','nativeWebSearch','fastMode','compressArchivedSessions','thinkingDisplay','translateService','translateTarget','translateModel'])
+const RENDERER_SETTINGS_KEYS = new Set<string>(['apiKeyFailover','accountFailover','lastMainModel','modelFavorites','modelHidden','modelProviderOrder','cwd','theme','lang','recentCwds','projectNames','projects','providerBudgets','rightPanelOpen','alwaysOnTop','uiScale','profile','codemode','asciiBackground','guardOutsideWrites','permissionMode','checkpointsEnabled','sendKey','responseDetail','density','sound','subagentNotify','streamLoopAutoContinue','quotaAutoResume','subagentHistoryPrune','promptSuggestions','promptSuggestionsLocal','workspaceTiles','smoothText','frictionRecorder','usageCurrency','remoteAccess','keepAwakeWhileWorking','keepAwakeOnBattery','visualAnswers','autoCompactTokens','fontUi','fontUiCustom','fontCode','fontCodeCustom','fontSizeUi','streamWidth','composerHeight','reduceMotion','glassOpacity','windowGlass','windowGlassOpacity','contrast','codeWrap','panelMotionMs','cloneDir','autoArchiveDays','voiceInput','shortcutOverrides','browserSearchEngine','nativeWebSearch','fastMode','compressArchivedSessions','thinkingDisplay','translateService','translateTarget','translateModel'])
 export function validateRendererSettingsPatch(value: unknown): Partial<AppSettings> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(pick('设置补丁必须是对象', 'The settings patch must be an object'))
   for (const key of Object.keys(value)) if (!RENDERER_SETTINGS_KEYS.has(key) || ['__proto__','constructor','prototype'].includes(key)) throw new Error(pick(`不允许修改设置项：${key}`, `Changing this setting is not allowed: ${key}`))
@@ -481,6 +482,7 @@ async function applyPatch(patch: Partial<AppSettings>): Promise<AppSettings> {
   next.browserSearchEngine = normalizeSearchEngine(next.browserSearchEngine)
   next.nativeWebSearch = next.nativeWebSearch === true ? true : undefined
   next.fastMode = next.fastMode === true ? true : undefined
+  next.quotaAutoResume = next.quotaAutoResume === true ? true : undefined
   next.compressArchivedSessions = next.compressArchivedSessions === false ? false : undefined
   next.thinkingDisplay = next.thinkingDisplay === 'updates' ? 'updates' : undefined
   next.translateService = next.translateService === 'google' || next.translateService === 'model' ? next.translateService : undefined

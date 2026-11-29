@@ -38,6 +38,15 @@ async function claudeSubscriptionQuota(
 export async function providerQuota(rawProvider: string, monthlyBudget?: number, resolvedSecret?: string): Promise<ProviderQuota> {
   const provider = rawProvider.trim().toLowerCase()
   const checkedAt = Date.now()
+  const fixture = process.env.YAN_PROBE && process.env.YAN_USER_DATA ? process.env.YAN_DEBUG_QUOTA_FIXTURE : undefined
+  if (fixture) {
+    try {
+      const cards = JSON.parse(await readFile(fixture, 'utf8')) as Array<{ key?: unknown; provider?: unknown; windows?: unknown }>
+      const card = cards.find((item) => item.key === `debug:${provider}` || item.provider === provider)
+      if (card && Array.isArray(card.windows)) return { provider, supported: true, windows: card.windows as QuotaWindow[], checkedAt }
+    } catch {
+    }
+  }
   if (provider === 'claude-bridge') {
     try {
       const dir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')

@@ -112,7 +112,7 @@ export const FAKE_TRIGGERS = {
   BIGOUT: '一次 bash 输出 6000 行，期间分段停顿',
   'READFILE=<路径>': '用 read 工具读指定文件的 40 行（READOFFSET=<n> 从第 n 行读），用来看读取结果的显示与高亮',
   WRITES: '用 write 工具新建两个文件（notes/a.md、notes/b.md），再流出一句答复，用来看运行结束时的改动卡',
-  FAIL: '返回 502，用来看模型错误与重试；FAILQUOTA 429 额度用完，FAILAUTH 401，FAILHTML 503 网关错页，FAILNET 断开连接，FAILHANG 不响应，FAILFLAKY 前两次 502 之后成功，FAILMID 流到一半断开',
+  FAIL: '返回 502，用来看模型错误与重试；FAILQUOTA 429 余额用完，FAILUSAGE 429 周用量上限，FAILAUTH 401，FAILHTML 503 网关错页，FAILNET 断开连接，FAILHANG 不响应，FAILFLAKY 前两次 502 之后成功，FAILMID 流到一半断开',
   APPROVAL: '一次命中危险规则的 bash（删除不存在的注册表项），用来看审批',
   APPROVALMULTI: '一次同时命中三条危险规则的 bash（强推不存在的分支、丢弃不存在的 stash、删除不存在的注册表项），用来看审批卡多原因与回执「等 N 项」',
   SUBAPPROVAL: '用 yan subagent start 派一个假模型子代理，子代理跑一条要审批的删除注册表命令（含 REVIEWALLOW 时子代理那次审阅放行），用来看子代理审批、审阅回执进主流和子代理行的审阅徽章',
@@ -553,6 +553,11 @@ export function startFakeModel(port = 0) {
       if (failTag === 'FAILQUOTA') {
         res.writeHead(429, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ error: { type: 'insufficient_quota', code: 'insufficient_quota', message: 'You exceeded your current quota, please check your plan and billing details.' } }))
+        return
+      }
+      if (failTag === 'FAILUSAGE') {
+        res.writeHead(429, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: { type: 'rate_limit_error', code: 'usage_limit', message: "You've hit your weekly usage limit. Your limit resets at 5pm." } }))
         return
       }
       if (text.includes('KEYQUOTA') && String(req.headers.authorization ?? '').includes('broke-key')) {

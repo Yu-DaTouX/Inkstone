@@ -1,8 +1,8 @@
-import { createContext, useContext, useEffect, useState, type JSX } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type JSX } from 'react'
 import { useI18n } from '../../i18n'
 import { pushNotice, useStore } from '../../state/store'
 import { refreshLiveQuota, useLiveQuota } from '../../state/live-quota'
-import { blockedQuotaWindows } from '../../../../shared/quota-resume'
+import { blockedQuotaWindows, isQuotaWaitError } from '../../../../shared/quota-resume'
 import { EMPTY_MODEL_ERROR_NOTICE, modelErrorCause, modelErrorResetTime, TRUNCATED_OUTPUT_NOTICE, type ModelErrorCause } from '../../../../shared/model-errors'
 import { viewMatchesProjectedSession, sessionViewIdentity } from './view-state'
 import { Button } from '../../ui'
@@ -47,6 +47,23 @@ function splitErrorBody(body: string): { explanation: string; raw: string } {
 }
 
 export const ErrorCardRetryContext = createContext(true)
+
+function AutoQuotaResume({ enabled, active, windowFull, onArm }: { enabled: boolean; active: boolean; windowFull: boolean; onArm: (arming: boolean) => void }): null {
+  const armQuotaResume = useStore((s) => s.armQuotaResume)
+  const mountEnabled = useRef(enabled)
+  const fired = useRef(false)
+  useEffect(() => {
+    if (!active) {
+      fired.current = true
+      return
+    }
+    if (!mountEnabled.current || fired.current) return
+    fired.current = true
+    onArm(true)
+    void armQuotaResume(windowFull).finally(() => onArm(false))
+  }, [active, windowFull, armQuotaResume, onArm])
+  return null
+}
 
 const FOLLOW_UP_HINT: Partial<Record<ModelErrorCause, SessionTextKey>> = {
   empty: 'errHintEmptyFollowUp',
@@ -95,6 +112,7 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
   const peekedSessionId = useStore((s) => s.peekedSessionId)
   const peekedPath = useStore((s) => s.peekedPath)
   const armQuotaResume = useStore((s) => s.armQuotaResume)
+  const autoResumeEnabled = useStore((s) => s.settings?.quotaAutoResume === true)
   const quotaResume = useStore((s) => s.quotaResume)
   const provider = session?.model?.provider
   const liveQuota = useLiveQuota((s) => (provider ? s.entries[provider]?.snapshot : undefined))
@@ -102,6 +120,7 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [rawOpen, setRawOpen] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [arming, setArming] = useState(false)
 
   const parsed = errorCardModel(error)
   const rateLimited = parsed?.kind === 'quota' && parsed.quotaScope === 'rate' && !readOnly && !recovered
@@ -118,6 +137,7 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
   const actions = active && latest && !readOnly && !recovered
     ? model.actions.filter((action) => (action !== 'retry' || hasPrompt) && (action !== 'wait' || !quotaResume))
     : []
+  const autoResume = parsed.kind === 'quota' && isQuotaWaitError(model.body) && active && latest && !readOnly && !recovered && !quotaResume
 
   const run = (action: ErrorCardAction): void => {
     if (action === 'retry') {
@@ -208,6 +228,21 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
   const ordered = [...actions.filter((action) => !PRIMARY_ACTIONS.has(action)), ...actions.filter((action) => PRIMARY_ACTIONS.has(action))]
   const tools = (
     <div className="v3-errorcard-tools">
+      {autoResume ? (
+        <Button
+          size="sm"
+          variant="secondary"
+          className="v3-errorcard-tool"
+          isDisabled={arming}
+          data-testid="v3-error-auto-resume"
+          onPress={() => {
+            setArming(true)
+            void armQuotaResume(windowFull).finally(() => setArming(false))
+          }}
+        >
+          {tt('errorWaitQuota')}
+        </Button>
+      ) : null}
       {bodyParts.raw ? (
         <Button
           size="sm"
@@ -226,6 +261,7 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
   )
   return (
     <Card tone="fail" padding="md" className="v3-errorcard" role="alert" data-testid="v3-error-card" data-kind={model.kind}>
+      <AutoQuotaResume enabled={autoResumeEnabled} active={autoResume} windowFull={windowFull} onArm={setArming} />
       <CardHead>
         <CardStatus tone="fail" icon={<Icon name="warn" size={14} />}>{tt('errStatus')}</CardStatus>
         <CardTitle data-testid="v3-error-title">{title}</CardTitle>
