@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import { Maximize2 } from '../../ui/icons'
 import { Badge } from '../../ui'
 import { HTML_ARTIFACT_SANDBOX, HTML_PREVIEW_CHANNEL, readProbeReply } from '../../../../shared/html-artifact-preview'
@@ -7,28 +7,46 @@ const VIEW_WIDTH = 1280
 const VIEW_HEIGHT = 800
 const MAX_HEIGHT = 360
 const MIN_HEIGHT = 120
+const REMEMBERED_LIMIT = 200
+const rememberedDocHeights = new Map<string, number>()
+const rememberedThumbHeights = new Map<string, number>()
 
-export function HtmlArtifactThumb({ url, title, openLabel, onOpen }: { url: string; title: string; openLabel: string; onOpen: () => void }): ReactElement {
+function remember(map: Map<string, number>, key: string, value: number): void {
+  map.delete(key)
+  map.set(key, value)
+  if (map.size > REMEMBERED_LIMIT) map.delete(map.keys().next().value as string)
+}
+
+export function rememberedThumbHeight(key: string): number | undefined {
+  return rememberedThumbHeights.get(key)
+}
+
+export function HtmlArtifactThumb({ url, title, openLabel, onOpen, cacheKey }: { url: string; title: string; openLabel: string; onOpen: () => void; cacheKey?: string }): ReactElement {
   const boxRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const frameRef = useRef<HTMLIFrameElement>(null)
-  const [docHeight, setDocHeight] = useState(0)
+  const [docHeight, setDocHeight] = useState(() => cacheKey ? rememberedDocHeights.get(cacheKey) ?? 0 : 0)
+  const shownUrlRef = useRef(url)
 
   useEffect(() => {
-    setDocHeight(0)
-  }, [url])
+    if (shownUrlRef.current === url) return
+    shownUrlRef.current = url
+    if (!cacheKey) setDocHeight(0)
+  }, [url, cacheKey])
 
   useEffect(() => {
     const onMessage = (event: MessageEvent): void => {
       if (!frameRef.current || event.source !== frameRef.current.contentWindow) return
       const reply = readProbeReply(event.data)
-      if (reply && reply.docHeight > 0) setDocHeight(reply.docHeight)
+      if (!reply || reply.docHeight <= 0) return
+      if (cacheKey) remember(rememberedDocHeights, cacheKey, reply.docHeight)
+      setDocHeight(reply.docHeight)
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [])
+  }, [cacheKey])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const box = boxRef.current
     if (!box) return undefined
     const observer = new ResizeObserver(() => setWidth(box.clientWidth))
@@ -40,6 +58,10 @@ export function HtmlArtifactThumb({ url, title, openLabel, onOpen }: { url: stri
   const scale = width > 0 ? width / VIEW_WIDTH : 0
   const contentHeight = docHeight > 0 ? Math.round(docHeight * scale) : 0
   const height = scale ? Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, contentHeight || Math.round(VIEW_HEIGHT * scale))) : 0
+
+  useEffect(() => {
+    if (cacheKey && height > 0) remember(rememberedThumbHeights, cacheKey, height)
+  }, [cacheKey, height])
 
   const askHeight = (frame: HTMLIFrameElement): void => {
     frame.contentWindow?.postMessage({ [HTML_PREVIEW_CHANNEL]: 'chrome', bare: true }, '*')

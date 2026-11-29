@@ -7,7 +7,7 @@ import { Badge, Button, IconButton, Notice } from '../../ui'
 import { GridReveal } from '../../ui/GridReveal'
 import { isHtmlArtifact, type HtmlArtifactPreviewError } from '../../../../shared/html-artifact-preview'
 import { filePreviewUrl } from '../../lib/file-preview-url'
-import { HtmlArtifactThumb } from '../artifacts/HtmlArtifactThumb'
+import { HtmlArtifactThumb, rememberedThumbHeight } from '../artifacts/HtmlArtifactThumb'
 import { deriveArtifactIdentityKey, useNearViewport, usePreviewSnapshot } from '../artifacts/widget-lifecycle'
 import { artifactVersions } from '../artifacts/model'
 import type { AssistantArtifact, ImageGenerationProgress, UIMessage } from '../../../../shared/ipc'
@@ -364,7 +364,7 @@ function ArtifactCardView({
         showSource ? (
           codeView(readError ? t('artifact.htmlRead') : shownCode ?? t('artifact.reading'))
         ) : snapshot.url ? (
-          <HtmlArtifactThumb url={snapshot.url} title={artifact.filename} openLabel={t('artifact.previewHint')} onOpen={() => void previewFile(artifact.path)} />
+          <HtmlArtifactThumb url={snapshot.url} title={artifact.filename} openLabel={t('artifact.previewHint')} onOpen={() => void previewFile(artifact.path)} cacheKey={identityKey} />
         ) : snapshot.status === 'paused' ? (
           <Notice
             compact
@@ -377,6 +377,8 @@ function ArtifactCardView({
           >
             {t('artifact.htmlBusy')}
           </Notice>
+        ) : snapshot.status !== 'error' && rememberedThumbHeight(identityKey) ? (
+          <div className="v3-artifact-thumb" role="status" aria-busy="true" aria-label={t('artifact.reading')} data-testid="v3-artifact-thumb-reserve" style={{ height: rememberedThumbHeight(identityKey) }} />
         ) : (
           <Notice tone={snapshot.status === 'error' ? 'fail' : 'info'} compact>
             {snapshot.status === 'error' ? t(htmlErrorKey(snapshot.error)) : t('artifact.reading')}

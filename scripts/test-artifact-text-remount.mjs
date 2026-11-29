@@ -9,8 +9,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
     '../../state/store': 'export const useStore = selector => selector({ messages: [], previewFile() {} })',
     '../../ui': "import React from 'react'; const Item = p => React.createElement('button', { onClick: p.onPress, 'data-testid': p['data-testid'] }, p.children); export const Button = Item, IconButton = Item, Badge = Item, Notice = Item; export const TermSpinner = () => null",
     '../../lib/file-preview-url': 'export const filePreviewUrl = path => path',
-    '../artifacts/HtmlArtifactThumb': 'export const HtmlArtifactThumb = () => null',
-    '../artifacts/widget-lifecycle': 'export const deriveArtifactIdentityKey = (...args) => args.join("|"); export const useNearViewport = () => [true, () => {}]; export const usePreviewSnapshot = () => ({ status: "idle" })',
+    '../artifacts/HtmlArtifactThumb': 'export const HtmlArtifactThumb = () => null; export const rememberedThumbHeight = key => globalThis.__thumbHeights?.get(key)',
+    '../artifacts/widget-lifecycle': 'export const deriveArtifactIdentityKey = (...args) => args.join("|"); export const useNearViewport = () => [true, () => {}]; export const usePreviewSnapshot = () => globalThis.__snapshot ?? ({ status: "idle" })',
     './Icon': 'export const Icon = () => null',
     '../composer/image-viewer': 'export const ImageViewer = () => null'
   }
@@ -91,6 +91,22 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const beforeBudget = requests.length
     await render(artifact('large-0'))
     ok(requests.length === beforeBudget + 1, '总字符预算淘汰旧大文件，不无界保留正文')
+
+    const page = artifact('page', { path: 'C:/fixture/page.html', filename: 'page.html', mediaType: 'text/html' })
+    const reserve = () => document.querySelector('[data-testid="v3-artifact-thumb-reserve"]')
+    globalThis.__snapshot = { status: 'preparing' }
+    await render(page)
+    ok(!reserve(), '没量过高度的网页成果仍显示读取提示')
+    globalThis.__thumbHeights = new Map([['fixture||page', 360]])
+    await render(null)
+    await render(page)
+    ok(reserve()?.getAttribute('style')?.includes('360'), '量过高度的网页成果重挂载时先占住同样高度，不让消息流跳动')
+    globalThis.__snapshot = { status: 'error', error: 'x' }
+    await render(null)
+    await render(page)
+    ok(!reserve(), '快照失败时显示错误，不用占位挡住')
+    delete globalThis.__snapshot
+    delete globalThis.__thumbHeights
   } finally {
     await act(async () => root.unmount())
   }
