@@ -134,6 +134,7 @@ export interface IpcChannelMap {
   'yan:setPiNativeSettings': Contract<B['setPiNativeSettings']>
   'yan:getSettings': Contract<B['getSettings']>
   'yan:patchSettings': Contract<B['patchSettings']>
+  'yan:loginStartup': Contract<B['loginStartup']>
   'yan:removeGuardAllowRoot': Contract<B['removeGuardAllowRoot']>
   'yan:setCwd': Contract<B['setCwd']>
   'yan:storage:info': Contract<B['storage']['info']>

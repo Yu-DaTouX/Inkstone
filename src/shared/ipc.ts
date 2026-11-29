@@ -1744,6 +1744,7 @@ export interface YanBridge {
 
   getSettings(): Promise<AppSettings>
   patchSettings(patch: Partial<AppSettings>): Promise<AppSettings>
+  loginStartup(enabled?: boolean): Promise<boolean | null>
   removeGuardAllowRoot(path: string): Promise<AppSettings>
   changeProjectDirectory(request: ProjectDirectoryChange): Promise<ProjectDirectoryResult>
   pickCwd(): Promise<string | null>

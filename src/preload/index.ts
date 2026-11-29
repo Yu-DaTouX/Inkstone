@@ -392,6 +392,7 @@ const api: YanBridge = {
 
   getSettings: () => invoke('yan:getSettings'),
   patchSettings: (patch) => invoke('yan:patchSettings', patch),
+  loginStartup: (enabled) => invoke('yan:loginStartup', enabled),
   removeGuardAllowRoot: (path) => invoke('yan:removeGuardAllowRoot', path),
   changeProjectDirectory: (request) => invoke('yan:project:changeDirectory', request),
   pickCwd: () => invoke('yan:pickCwd'),

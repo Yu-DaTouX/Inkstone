@@ -1,5 +1,5 @@
 import type { BrowserWindow } from 'electron'
-import { dialog, session, shell } from 'electron'
+import { app, dialog, session, shell } from 'electron'
 import { isAbsolute } from 'node:path'
 import type { IpcRegistrar } from './registrar'
 import type { AgentController } from '../agent'
@@ -12,6 +12,7 @@ import { readPiNativeSettings, readPiRuntimePrefs, writePiNativeSettings } from 
 import { pinnedGuardStatus, pinnedRoutingStatus } from '../net/pinned-network'
 import { cancelStorageMove, scheduleStorageMove, storageInfo, storageSize, syncFolderService, trashOldStorageCopy } from '../storage-move'
 import { computerUseModeTightens, computerUseStopSync, refreshComputerUseEntry } from '../computer-use'
+import { loginStartup } from '../login-startup'
 
 type Settings = Awaited<ReturnType<typeof getSettings>>
 
@@ -49,6 +50,7 @@ export function registerSettingsIpc(ipc: IpcRegistrar, deps: SettingsIpcDeps): v
     guard: pinnedGuardStatus(session.defaultSession),
     routing: pinnedRoutingStatus()
   }))
+  handle('yan:loginStartup', (enabled) => loginStartup(app, enabled))
   handle('yan:getSettings', async () => {
     const s = await getSettings()
     return { ...s, lang: s.lang, theme: s.theme }

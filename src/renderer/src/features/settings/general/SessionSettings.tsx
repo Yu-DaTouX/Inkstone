@@ -11,6 +11,7 @@ import { ContextSettings } from '../context/ContextSettings'
 import { PiRetryDetailRows, PiSessionGroups, usePiNativeSettings } from './PiNativeSettings'
 import { piNativeText } from './pi-native-text'
 import { UserAddressSetting } from './UserAddressSetting'
+import { LoginStartupSetting } from './LoginStartupSetting'
 
 const ARCHIVE_OPTIONS = [0, 3, 7, 14, 30] as const
 const RESPONSE_DETAILS = ['brief', 'standard', 'detailed'] as const
@@ -134,6 +135,7 @@ export function SessionSettings(): ReactElement {
       </SettingsGroup>
 
       <SettingsGroup title={labels.groupSessionRun}>
+        <LoginStartupSetting />
         <SettingsRow settingId="session-keep-awake" label={text.sessionKeepAwake} description={text.sessionKeepAwakeDesc}>
           <Switch
             aria-label={text.sessionKeepAwake}

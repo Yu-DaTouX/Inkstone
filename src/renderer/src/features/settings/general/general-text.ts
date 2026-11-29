@@ -38,6 +38,11 @@ export interface GeneralText {
   sessionCompressNone: string
   archiveNever: string
   archiveDays: string
+  loginStartup: string
+  loginStartupDesc: string
+  loginStartupUnsupported: string
+  loginStartupReadFailed: string
+  loginStartupSaveFailed: string
   sessionKeepAwake: string
   sessionKeepAwakeDesc: string
   sessionKeepAwakeBattery: string
@@ -230,6 +235,11 @@ const ZH: GeneralText = {
   sessionCompressNone: '暂时没有符合条件的会话。',
   archiveNever: '从不',
   archiveDays: '{n} 天',
+  loginStartup: '开机自启',
+  loginStartupDesc: '登录 Windows 后自动打开砚。',
+  loginStartupUnsupported: '仅在 Windows 正式版中可用。',
+  loginStartupReadFailed: '无法读取 Windows 启动项。',
+  loginStartupSaveFailed: '未能更改开机自启，请在 Windows 启动应用设置中检查。',
   sessionKeepAwake: '运行时保持唤醒',
   sessionKeepAwakeDesc: '阻止系统睡眠，跑完自动恢复。',
   sessionKeepAwakeBattery: '用电池时也保持唤醒',
@@ -425,6 +435,11 @@ const EN: GeneralText = {
   sessionCompressNone: 'No eligible sessions right now.',
   archiveNever: 'Never',
   archiveDays: '{n} days',
+  loginStartup: 'Launch at login',
+  loginStartupDesc: 'Open Inkstone automatically when you sign in to Windows.',
+  loginStartupUnsupported: 'Available only in Windows release builds.',
+  loginStartupReadFailed: 'Could not read Windows startup apps.',
+  loginStartupSaveFailed: 'Could not change launch at login. Check Startup apps in Windows Settings.',
   sessionKeepAwake: 'Keep awake while running',
   sessionKeepAwakeDesc: 'Blocks system sleep until the run ends.',
   sessionKeepAwakeBattery: 'Also on battery',

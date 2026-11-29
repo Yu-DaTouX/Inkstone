@@ -92,6 +92,12 @@ FunctionEnd
 
 !macro customUnInstall
   ${ifNot} ${isUpdated}
+    ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}"
+    ${if} $0 == '$\"$INSTDIR\${APP_EXECUTABLE_FILENAME}$\"'
+    ${orIf} $0 == "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+      DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}"
+      DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${APP_ID}"
+    ${endIf}
     DeleteRegKey HKCU "Software\Google\Chrome\NativeMessagingHosts\app.inkstone.browser_bridge"
     DeleteRegKey HKCU "Software\Microsoft\Edge\NativeMessagingHosts\app.inkstone.browser_bridge"
     DeleteRegKey HKCU "Software\Mozilla\NativeMessagingHosts\app.inkstone.browser_bridge"
