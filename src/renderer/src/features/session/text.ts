@@ -298,6 +298,14 @@ export type SessionTextKey =
   | 'wrapUpDecide'
   | 'decisionYes'
   | 'decisionNo'
+  | 'suggestTaskLabel'
+  | 'suggestTaskStart'
+  | 'suggestTaskHere'
+  | 'suggestTaskStarted'
+  | 'suggestTaskOpen'
+  | 'suggestTaskSentHere'
+  | 'suggestTaskDetails'
+  | 'suggestTaskInheritFailed'
   | 'browserHandoffTitle'
   | 'browserHandoffReason'
   | 'browserHandoffHint'
@@ -603,6 +611,14 @@ const ZH: Record<SessionTextKey, string> = {
   wrapUpDecide: '等你决定',
   decisionYes: '好',
   decisionNo: '先不',
+  suggestTaskLabel: '建议另开会话',
+  suggestTaskStart: '开新会话',
+  suggestTaskHere: '在这里做',
+  suggestTaskStarted: '已在新会话开始',
+  suggestTaskOpen: '打开',
+  suggestTaskSentHere: '已发到本会话',
+  suggestTaskDetails: '任务说明',
+  suggestTaskInheritFailed: '新会话已建好，但没能沿用原会话的模型设置，任务没有发出。',
   browserHandoffTitle: '浏览器交给你了',
   browserHandoffReason: '需要你在浏览器里亲自完成一步操作，比如登录、验证码或支付。',
   browserHandoffHint: '这期间 Agent 不会操作浏览器。',
@@ -909,6 +925,14 @@ const EN: Record<SessionTextKey, string> = {
   wrapUpDecide: 'Your call',
   decisionYes: 'Yes',
   decisionNo: 'Not now',
+  suggestTaskLabel: 'Suggested new session',
+  suggestTaskStart: 'Start new session',
+  suggestTaskHere: 'Do it here',
+  suggestTaskStarted: 'Started in a new session',
+  suggestTaskOpen: 'Open',
+  suggestTaskSentHere: 'Sent to this session',
+  suggestTaskDetails: 'Task details',
+  suggestTaskInheritFailed: 'The new session was created, but it could not take over this session\'s model settings, so the task was not sent.',
   browserHandoffTitle: 'The browser is yours',
   browserHandoffReason: 'A step needs you in the browser, such as signing in, a captcha, or a payment.',
   browserHandoffHint: 'The agent will not touch the browser meanwhile.',

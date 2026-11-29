@@ -209,7 +209,7 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
     }
   })
 
-  handle('yan:newSession', async (target?: { cwd?: string; projectId?: string; scope?: 'global' | 'project' | 'pending'; worktree?: boolean }) => {
+  handle('yan:newSession', async (target?: { cwd?: string; projectId?: string; scope?: 'global' | 'project' | 'pending'; worktree?: boolean; activate?: boolean }) => {
     const settings = await getSettings()
     const cwdResult = await host.validateCwd(target?.cwd ?? settings.cwd)
     if (!cwdResult.ok) return cwdResult
@@ -230,7 +230,7 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
       if (!opened.ok) return opened
       cwd = opened.cwd
     }
-    const res = await host.runners()!.select({ cwd, projectId, scope })
+    const res = await host.runners()!.select({ cwd, projectId, scope, ...(target?.activate === false ? { activate: false } : {}) })
     await host.rememberRunnerSession(res, { cwd, projectId, scope })
     if (res.ok && res.id) void host.pushRunnerSnapshot(res.id)
     host.pushRunners()

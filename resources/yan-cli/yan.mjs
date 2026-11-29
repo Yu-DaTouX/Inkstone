@@ -39,6 +39,7 @@ const USAGE = `yan — 砚宿主能力 CLI
   yan office read --path <文件.docx|xlsx|pptx|pdf>
   yan file trash --path <文件或目录>     删除改为移到回收站（可恢复）
   yan session move --dir <文件夹> [--reason <原因>]   任务属于别的文件夹时，请用户批准把会话移过去
+  yan session suggest --title <标题> --task <说明>   与当前任务无关的事，建议用户开新会话去做
   yan consent request --capability <能力> --action <操作> [--resource <资源>] [--purpose <用途>]
   yan subagent start --request-file subagent.json
   yan subagent list
@@ -205,6 +206,13 @@ pi 插件（pi-package：扩展、技能、提示词模板的合集）。
           批准后**本轮结束时**才切换：对话保留，之后的命令在新文件夹里运行，并读取那里的
           AGENTS.md 与项目设置。所以批准后先简短说明下一步，然后结束本轮，不要在本轮继续改文件。
           用户发现你找错地方、或任务明显属于另一个仓库时用它；只是读几个外部文件不需要移动。
+  suggest 建议把一件与当前任务无关的事放到新会话里做：对话里出现一张卡片，用户点「开新会话」
+          就开一个沿用本会话模型与思考档的新会话（Git 项目里默认在新工作树）并把 --task 作为
+          第一条消息发出，点「在这里做」就发到本会话。
+          yan session suggest --title "修复登录页的样式错位" --task "<新会话看得懂的完整说明>"
+          或 --request-file - 传 {"title":"…","task":"…"}。立刻返回，不等用户；继续当前任务。
+          发现值得做但不属于当前任务的事，或用户顺带提了一件无关的事时用它；
+          --task 要写全背景，新会话看不到这里的对话。不要自己去做，也不要用它拆分当前任务。
 
 `,
   file: `yan file <动作> [选项]
@@ -716,8 +724,8 @@ const GROUP_SPECS = {
     required: {}
   },
   session: {
-    actions: ['move'],
-    required: { move: ['dir'] }
+    actions: ['move', 'suggest'],
+    required: { move: ['dir'], suggest: ['title', 'task'] }
   },
   search: {
     actions: ['query', 'fetch', 'docs', 'doctor'],

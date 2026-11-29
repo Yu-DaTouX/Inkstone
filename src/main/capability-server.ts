@@ -114,6 +114,7 @@ export const KNOWN_COMMANDS = new Set([
   'danger.review',
   'shell.background',
   'session.move',
+  'session.suggest',
   'subagent.start',
   'subagent.list',
   'subagent.get',

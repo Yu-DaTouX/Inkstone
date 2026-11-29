@@ -21,6 +21,7 @@ import { runDangerConfirmCommand, runDangerReviewCommand } from './agent-command
 import type { ModelReviewReceiptInput } from './approval-log'
 import { runFileTrashCommand } from './agent-commands/file-trash'
 import { runSessionMoveCommand } from './agent-commands/session-move'
+import { runSessionSuggestCommand } from './agent-commands/session-suggest'
 import { runArtifactExportImageCommand, runArtifactExportVideoCommand } from './agent-commands/artifact-export'
 import { PiRpc, resolvePi } from './protocol'
 import { assistantModelIdentity } from '../shared/assistant-model'
@@ -1580,6 +1581,7 @@ export class AgentController extends EventEmitter {
     if (command === 'danger.review') return runDangerReviewCommand(this.commandHost, params)
     if (command === 'danger.prefs') return { summary: { kind: 'danger-prefs', ...(await dangerGuardPrefs()) } }
     if (command === 'session.move') return runSessionMoveCommand(this.commandHost, params)
+    if (command === 'session.suggest') return runSessionSuggestCommand(params)
     switch (command) {
       case 'tasks.apply':
         return this.applyTaskPlan(params)
