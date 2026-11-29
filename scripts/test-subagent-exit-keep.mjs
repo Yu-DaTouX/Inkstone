@@ -35,7 +35,9 @@ function rpcFactory() {
       spawn() { rpc.running = true },
       async command(type, payload) {
         rpc.commands.push({ type, payload })
-        return { success: true, data: type === 'get_state' ? {} : undefined }
+        const label = args.includes('--model') ? args[args.indexOf('--model') + 1] : undefined
+        const model = label ? { provider: label.split('/')[0], id: label.slice(label.indexOf('/') + 1) } : undefined
+        return { success: true, data: type === 'get_state' ? { model } : undefined }
       },
       async close() {
         rpc.running = false
@@ -73,6 +75,7 @@ function listFiles(dir) {
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { SubagentController } = await compile('src/main/subagents.ts')
+  const { buildSubagentNotice } = await compile('src/shared/subagent-notice.ts')
   const base = await mkdtemp(join(tmpdir(), 'inkstone-exit-keep-'))
   const controllers = []
   const trees = []
@@ -80,8 +83,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
     if (started?.run?.isolation === 'worktree' && /yan-subagent-/.test(started.run.cwd)) trees.push(started.run.cwd)
     return started
   }
-  const make = (cwd, archive, factory) => {
-    const ctrl = new SubagentController({ cwd, archiveDir: archive, createRpc: factory.createRpc, onChange: () => {}, onFinished: () => {} })
+  const make = (cwd, archive, factory, events = {}) => {
+    const ctrl = new SubagentController({ cwd, archiveDir: archive, createRpc: factory.createRpc, onChange: () => {}, onFinished: () => {}, ...events })
     ctrl.waitTranscriptQuiet = async () => {}
     controllers.push(ctrl)
     return ctrl
@@ -165,8 +168,70 @@ await runSuite(import.meta.url, async (ok, compile) => {
       await writeFile(join(started.run.cwd, 'a.txt'), 'workflow change\n')
       await ctrl.stopAll()
       const run = ctrl.get(started.run.id)
-      ok(run.status === 'cancelled' && run.review === 'archived' && !existsSync(started.run.cwd), '工作流 agent() 子代理退出时照旧归档并清理（由工作流 resume 重放）')
-      ok(!!run.diff?.patchPath && existsSync(run.diff.patchPath), '工作流子代理的补丁照旧存档')
+      ok(run.status === 'cancelled' && run.review === 'pending' && existsSync(started.run.cwd), '工作流 agent() 子代理在应用退出时也保留工作树')
+      ok(!!run.diff?.patchPath && existsSync(run.diff.patchPath), '保留工作树的同时备份补丁')
+    }
+
+    {
+      const repo = await newRepo(base, 'repo-unfinished')
+      const archive = join(base, 'archive-unfinished')
+      const factory = rpcFactory()
+      const finished = new Map()
+      const ctrl = make(repo, archive, factory, { onFinished: (run) => finished.set(run.id, run) })
+      const parent = { parentSessionId: 'parent-unfinished', from: 'parent' }
+      const modelError = (rpc, errorMessage) => {
+        rpc.emit('event', { type: 'message_end', message: { role: 'assistant', content: [], stopReason: 'error', errorMessage } })
+        rpc.emit('event', { type: 'agent_settled' })
+      }
+      const runs = new Map()
+      for (const reason of ['quota', 'failed', 'stopped', 'aborted', 'exited', 'timeout', 'completed']) {
+        const started = track(await ctrl.start(reason, 'deepseek/deepseek-test', 'worktree', undefined, undefined, parent))
+        ok(started.ok, `${reason} 夹具启动`, started.error)
+        const run = started.run
+        runs.set(reason, run)
+        const rpc = factory.created.at(-1)
+        const nativeFile = await sessionFor(archive, run.id)
+        if (reason === 'quota') {
+          runs.set('quota-session', nativeFile)
+          modelError(rpc, '429 weekly usage limit reached')
+        } else if (reason === 'failed') modelError(rpc, '400 invalid request')
+        else if (reason === 'stopped') await ctrl.stop(run.id)
+        else if (reason === 'exited') rpc.emit('exit', 1, null)
+        else {
+          if (reason === 'timeout') await ctrl.wrapUp(ctrl.runs.get(run.id), '模拟闲置超时')
+          if (reason === 'aborted') rpc.emit('event', { type: 'message_end', message: { role: 'assistant', content: [], stopReason: 'aborted' } })
+          rpc.emit('event', { type: 'agent_settled' })
+        }
+        ok(await waitFor(() => finished.has(run.id)), `${reason} 完成收尾`)
+        const notice = finished.get(run.id)
+        if (reason === 'completed') ok(notice.review === 'none' && !existsSync(run.cwd), '正常结束且没有差异仍自动清理')
+        else {
+          ok(notice.worktreeNeedsReview && notice.review === 'pending' && notice.diff?.files === 0 && existsSync(run.cwd), `${reason} 没有 Git 差异仍待处置`)
+          const text = buildSubagentNotice(notice)
+          ok(text.includes(run.cwd) && text.includes(`discard --id ${run.id}`) && !text.includes('subagent merge'), `${reason} 通知给出路径，但不提示合并空补丁`)
+        }
+      }
+      await ctrl.stopAll()
+      const next = rpcFactory()
+      const reopened = make(repo, archive, next)
+      await reopened.loadHistory()
+      const later = Date.now() + 365 * DAY
+      ok((await reopened.pruneIdleWorktrees({ now: later })).length === 0, '非正常结束的工作树过了保留期也不删除')
+      const quota = runs.get('quota')
+      const restored = reopened.get(quota.id)
+      ok(restored.worktreeNeedsReview && restored.resumable?.ok && restored.review === 'pending' && existsSync(quota.cwd), '额度中断标记和原工作树重启后仍可续派')
+      const newModel = 'anthropic/claude-test'
+      const resumed = await reopened.send(quota.id, '检查已做的部分后继续', 'steer', { ...parent, model: newModel })
+      ok(resumed.ok && resumed.delivery === 'resumed' && resumed.run.model === newModel, '主会话能为做了一半的普通子代理指定另一个模型续派', resumed.error)
+      const rpc = next.created[0]
+      const arg = (name) => rpc.args[rpc.args.indexOf(name) + 1]
+      ok(rpc.cwd === quota.cwd && arg('--session') === runs.get('quota-session') && arg('--model') === newModel, '换模型时沿用原会话文件和工作树')
+      ok(rpc.commands.some((c) => c.type === 'prompt' && c.payload.message.includes('上一轮没有正常完成')), '模型收到的是接着做半成品，而不是重新开始')
+      rpc.emit('event', { type: 'agent_settled' })
+      await reopened.runs.get(quota.id).settling
+      ok(reopened.get(quota.id).review === 'pending' && existsSync(quota.cwd), '续派成功且仍无差异，也等主会话明确处置')
+      ok(!(await reopened.merge(quota.id)).ok && existsSync(quota.cwd), '无补丁不能合并，工作树不动')
+      ok((await reopened.discard(quota.id)).ok && !existsSync(quota.cwd), '显式放弃后才清理原工作树')
     }
 
     {
@@ -205,7 +270,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
     {
       const repo = await newRepo(base, 'repo-review2')
       const archive = join(base, 'archive-review2')
-      const ctrl = make(repo, archive, rpcFactory())
+      const first = rpcFactory()
+      const ctrl = make(repo, archive, first)
       const ctx = (over = {}) => ({ cwd: repo, parentSessionId: 'parent-v', ...over })
       const wfMoved = track(await ctrl.start('工作流子代理被主会话 send 过', undefined, 'worktree', undefined, undefined, ctx({ parentMessageId: 'workflow:wf-0123abcd' })))
       ctrl.runs.get(wfMoved.run.id).parentMessageIds = ['workflow:wf-0123abcd']
@@ -231,11 +297,14 @@ await runSuite(import.meta.url, async (ok, compile) => {
       await writeFile(join(tampered.run.cwd, 'a.txt'), 'tampered change\n')
       const crashWf = track(await ctrl.start('崩溃时的工作流子代理', undefined, 'worktree', undefined, undefined, ctx({ parentMessageId: 'workflow:wf-0badc0de' })))
       await writeFile(join(crashWf.run.cwd, 'a.txt'), 'crash wf\n')
-      for (const started of [wfMoved, stale, grow, edited, resumedBefore, big, tampered]) await ctrl.stop(started.run.id)
-      const exitedWf = ctrl.get(wfMoved.run.id)
-      ok(exitedWf.review === 'archived' || exitedWf.review === 'pending', '停止后待处置')
+      for (const started of [wfMoved, stale]) await ctrl.stop(started.run.id)
+      ok(ctrl.get(wfMoved.run.id).review === 'pending', '停止后待处置')
+      for (const [i, started] of [grow, edited, resumedBefore, big, tampered].entries()) {
+        first.created[i + 2].emit('event', { type: 'agent_settled' })
+        await ctrl.runs.get(started.run.id).settling
+      }
       await ctrl.history.save({ ...ctrl.history.get(crashWf.run.id).run, status: 'running', endedAt: undefined, review: 'none' }, repo)
-      for (const started of [wfMoved, stale, grow, edited, resumedBefore, big, tampered]) {
+      for (const started of [wfMoved, stale]) {
         const record = ctrl.history.get(started.run.id)
         await ctrl.history.save({ ...record.run, status: 'cancelled', endReason: 'interrupted' }, record.rootCwd)
       }
@@ -245,7 +314,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       await reopened.loadHistory()
       await sleep(200)
       const crashRun = reopened.get(crashWf.run.id)
-      ok(!existsSync(crashWf.run.cwd) && (crashRun.review === 'archived' || crashRun.review === 'none') && !!crashRun.diff?.patchPath, '崩溃恢复：工作流子代理照旧归档并删除工作树', JSON.stringify({ review: crashRun.review, diff: crashRun.diff }))
+      ok(existsSync(crashWf.run.cwd) && crashRun.review === 'pending' && !!crashRun.diff?.patchPath, '崩溃恢复：工作流子代理保留工作树并补收差异', JSON.stringify({ review: crashRun.review, diff: crashRun.diff }))
 
       const staleSend = await reopened.send(stale.run.id, '冒名续接', 'steer', { parentSessionId: 'pending:r1', from: 'parent' })
       ok(!staleSend.ok && /归属无法确认/.test(staleSend.error ?? '') && second.created.length === 0, '上次启动的 pending: 归属：父会话 send 一律拒绝', staleSend.error)
@@ -285,7 +354,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       await reopened.pruneIdleWorktrees({ now: later })
       ok(reopened.get(grow.run.id).error === errorsBefore, '同一原因不重复追加')
       const wfRun = reopened.get(wfMoved.run.id)
-      ok(!existsSync(wfMoved.run.cwd) && wfRun.review === 'archived', '工作流子代理被主会话 send 过（锚点换掉）时退出仍照旧归档', JSON.stringify({ review: wfRun.review }))
+      ok(existsSync(wfMoved.run.cwd) && wfRun.review === 'pending', '工作流子代理停止后即使换过锚点，也不会因闲置超期而删除', JSON.stringify({ review: wfRun.review }))
     }
 
     {
@@ -296,7 +365,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
       await writeFile(join(targets, 'deps', 'pkg', 'index.js'), 'module.exports = 1\n')
       await mkdir(join(targets, 'shared'), { recursive: true })
       await writeFile(join(targets, 'shared', 'keep.txt'), 'keep\n')
-      const ctrl = make(repo, archive, rpcFactory())
+      const factory = rpcFactory()
+      const ctrl = make(repo, archive, factory)
       const startedOld = track(await ctrl.start('闲置很久的工作树', undefined, 'worktree', undefined, undefined, { cwd: repo, parentSessionId: 'parent-p' }))
       const startedFresh = track(await ctrl.start('刚中断的工作树', undefined, 'worktree', undefined, undefined, { cwd: repo, parentSessionId: 'parent-p' }))
       const startedBroken = track(await ctrl.start('补丁存不下来的工作树', undefined, 'worktree', undefined, undefined, { cwd: repo, parentSessionId: 'parent-p' }))
@@ -309,6 +379,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
       symlinkSync(join(targets, 'shared'), join(oldTree, 'linked', 'shared'), 'junction')
       await writeFile(join(startedFresh.run.cwd, 'a.txt'), 'fresh change\n')
       await writeFile(join(startedBroken.run.cwd, 'a.txt'), 'broken change\n')
+      for (const [i, started] of [startedOld, startedFresh, startedBroken].entries()) {
+        factory.created[i].emit('event', { type: 'agent_settled' })
+        await ctrl.runs.get(started.run.id).settling
+      }
       await ctrl.stopAll()
 
       const later = Date.now() + 8 * DAY

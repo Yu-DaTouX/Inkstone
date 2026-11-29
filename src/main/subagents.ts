@@ -39,6 +39,7 @@ import { subagentModelError, subagentPiArgs } from '../shared/subagent-pi-launch
 import { THINKING_LEVELS } from '../shared/thinking-levels'
 import { confirmRegisteredModel } from './subagents/registered-model'
 import { workflowIdOfAnchor } from '../shared/workflows'
+import { subagentEndedAbnormally } from '../shared/subagent-outcome'
 import { forkPiArgs, forkPrompt, sideQuestionPrompt, writeForkSession, type SubagentForkSource } from './subagent-fork'
 import { runArtifactPreview, type PreviewHtml } from './artifact-preview-command'
 import { dangerReviewOf } from './agent-commands/danger-confirm'
@@ -442,6 +443,7 @@ export class SubagentController {
     for (const record of this.history.list()) {
       const { run } = record
       if (run.isolation !== 'worktree' || (run.review !== 'pending' && run.review !== 'conflict' && run.review !== 'merged')) continue
+      if (run.review !== 'merged' && (run.worktreeNeedsReview || subagentEndedAbnormally(run))) continue
       if (now - Math.max(run.endedAt ?? 0, run.startedAt) <= maxIdleMs) continue
       if (this.runs.has(run.id) || this.resuming.has(run.id) || this.reviewing.has(run.id) || this.stoppingAll) continue
       const workspace = keptWorktreeOf(record)
@@ -556,19 +558,22 @@ export class SubagentController {
           console.warn('[subagent] interrupted worktree failed verification; diff not collected', run.id, untrusted)
           continue
         }
-        const collected = await collectDiff(workspace, archiveDir, run.id, { patchName: `${run.id}-recovered-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}` })
-        if (workflowOwned(run) && await this.archiveRecoveredWorkflow(record, workspace, collected, archiveDir)) continue
+        const collected = await collectDiff(workspace, archiveDir, run.id, { patchName: `${run.id}-recovered-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}` }).catch((error: unknown) => {
+          console.warn('[subagent] 中断工作树未能生成差异，仍保留工作树', run.id, error)
+          return undefined
+        })
         const next: SubagentRun = {
           ...run,
-          review: 'pending',
-          diff: collected.summary,
+          worktreeNeedsReview: true,
+          review: collected ? 'pending' : 'conflict',
+          diff: collected?.summary,
           resultPath: workspace.worktreePath,
-          ...(collected.ignoredOutputs?.length ? { pendingOutputs: { path: savedOutputsDir(archiveDir, run.id), files: collected.ignoredOutputs } } : {}),
+          ...(collected?.ignoredOutputs?.length ? { pendingOutputs: { path: savedOutputsDir(archiveDir, run.id), files: collected.ignoredOutputs } } : {}),
           latestActivity: `${interruptedActivity()}${pick('；', '; ')}${keptWorktreeNote()}`
         }
-        await this.history.save(next, record.rootCwd, { patchPath: collected.patchPath, resume: { ...record.resume, workspace } })
+        await this.history.save(next, record.rootCwd, { patchPath: collected?.patchPath, resume: { ...record.resume, workspace } })
         const saved = this.history.get(run.id)
-        if (saved?.run.review === 'pending' && !workflowOwned(saved.run)) {
+        if (saved) {
           try {
             this.opts.onRecovered?.(this.historic(saved))
           } catch {
@@ -578,27 +583,6 @@ export class SubagentController {
         console.warn('[subagent] 恢复中断的 worktree 子代理失败', run.id, error)
       }
     }
-  }
-
-  private async archiveRecoveredWorkflow(record: SubagentHistoryRecord, workspace: PreparedWorkspace, collected: Awaited<ReturnType<typeof collectDiff>>, archiveDir: string): Promise<boolean> {
-    const { run } = record
-    if (collected.summary.files > 0 && !collected.patchPath) return false
-    if (await verifyKeptWorktree(run.id, workspace)) return false
-    const saved = await preserveIgnoredOutputs(workspace, archiveDir, run.id, undefined, MOVE_OVERFLOW)
-    if (!saved.ok || saved.skipped?.length || saved.links?.length) return false
-    const cleaned = await removeWorkspace(workspace)
-    if (!cleaned.ok) return false
-    const next: SubagentRun = {
-      ...run,
-      review: collected.summary.files > 0 ? 'archived' : 'none',
-      diff: collected.summary,
-      resultPath: collected.patchPath ?? saved.path,
-      ...(saved.path ? { savedOutputsPath: saved.path } : {}),
-      ...(outputNotes(saved).length ? { error: [run.error, ...outputNotes(saved)].filter(Boolean).join(String.fromCharCode(10)) } : {})
-    }
-    delete next.pendingOutputs
-    await this.history.save(next, record.rootCwd, { patchPath: collected.patchPath, resume: { ...record.resume, workspace: undefined } })
-    return true
   }
 
   private async pruneArchive(): Promise<void> {
@@ -671,6 +655,7 @@ export class SubagentController {
       task: run.task,
       ...(run.followUp ? { followUp: run.followUp } : {}),
       ...(run.quotaWait ? { quotaWait: run.quotaWait } : {}),
+      ...(run.worktreeNeedsReview ? { worktreeNeedsReview: true } : {}),
       cwd: run.cwd,
       parentSessionId: run.parentSessionId,
       parentRunId: run.parentRunId,
@@ -1614,6 +1599,7 @@ export class SubagentController {
         rpc, activation, status: 'starting', settled: false, resumed: true, activeSince: now, lastProgressAt: now, followUp: text, quotaWait: undefined, queued: undefined,
         latestActivity: pick('正在续接…', 'Resuming…'), stderrTail: [], runningTools: new Set<string>(),
         contextRevision: (run.contextRevision ?? 0) + 1, diff: undefined, resultPath: undefined,
+        ...(workspace.isolation === 'worktree' && (snapshot.worktreeNeedsReview || subagentEndedAbnormally(snapshot)) ? { worktreeNeedsReview: true, review: 'none' } : {}),
         settling: undefined, finalizing: undefined, notified: false, reviewDecided: false, worktreeDone: false,
         endedAt: undefined, endReason: undefined, error: undefined, stopReason: undefined, wrapUp: undefined,
         progressWarning: undefined, recovery: undefined, retryAttempt: undefined, retryMaxAttempts: undefined,
@@ -1664,7 +1650,7 @@ export class SubagentController {
         if (!current('running')) return stoppedError()
         this.emit(run)
         this.noteQuotaAccount(run)
-        const res = await rpc.command('prompt', { message: forwardedMessage(text, snapshot.endReason === 'interrupted' ? 'interrupted' : 'resume', from) }, { timeoutMs: 10_000 })
+        const res = await rpc.command('prompt', { message: forwardedMessage(text, snapshot.endReason === 'interrupted' ? 'interrupted' : subagentEndedAbnormally(snapshot) ? 'incomplete' : 'resume', from) }, { timeoutMs: 10_000 })
         if (!current('running')) return stoppedError()
         if (!res.success) {
           await this.fail(id, res.error ?? pick('续接后发送信息失败', 'Could not send the message after resuming'))
@@ -1835,15 +1821,14 @@ export class SubagentController {
   }
 
   private async finalizeOnce(run: Run, cleanupReview: boolean): Promise<void> {
+    if (run.workspace.worktreePath && subagentEndedAbnormally(run)) run.worktreeNeedsReview = true
     try {
       const archiveDir = this.opts.archiveDir ?? join(YAN_DIR, 'subagents')
       const collected = await collectDiff(run.workspace, archiveDir, run.id)
       run.diff = collected.summary
       const changed = collected.summary.files > 0
       run.pendingOutputs = run.isolation === 'worktree' && collected.ignoredOutputs?.length ? { path: savedOutputsDir(archiveDir, run.id), files: collected.ignoredOutputs } : undefined
-      const keepOnExit = cleanupReview && this.keepsWorktreeOnExit(run)
-
-      if (keepOnExit) {
+      if ((run.worktreeNeedsReview && run.workspace.worktreePath) || (cleanupReview && this.keepsWorktreeOnExit(run))) {
         run.review = 'pending'
         run.resultPath = run.workspace.worktreePath
       } else if (run.isolation === 'worktree' && changed) {
@@ -1945,7 +1930,7 @@ export class SubagentController {
   }
 
   private keepsWorktreeOnExit(run: Run): boolean {
-    return run.isolation === 'worktree' && !!run.workspace.worktreePath && !run.worktreeDone && !workflowOwned(run)
+    return run.isolation === 'worktree' && !!run.workspace.worktreePath && !run.worktreeDone && (run.worktreeNeedsReview || !workflowOwned(run))
   }
 
   private async backupOnExit(run: Run): Promise<void> {
@@ -2701,9 +2686,10 @@ export class SubagentController {
     const unsent = run.queued?.length ?? 0
     run.queued = undefined
     run.quotaWait = undefined
-    const modelFailed = run.status !== 'cancelled' && run.stopReason === 'error'
-    const wrapped = run.status !== 'cancelled' && !modelFailed ? run.wrapUp : undefined
-    run.status = run.status === 'cancelled' ? 'cancelled' : modelFailed ? 'error' : 'done'
+    const cancelled = run.status === 'cancelled' || (run.stopReason === 'aborted' && !run.wrapUp)
+    const modelFailed = !cancelled && run.stopReason === 'error'
+    const wrapped = !cancelled && !modelFailed ? run.wrapUp : undefined
+    run.status = cancelled ? 'cancelled' : modelFailed ? 'error' : 'done'
     run.endReason = run.status === 'cancelled' ? 'stopped' : modelFailed ? 'model-error' : (wrapped?.reason ?? 'completed')
     run.wrapUp = undefined
     run.progressWarning = undefined
@@ -2715,7 +2701,7 @@ export class SubagentController {
     }
     run.latestActivity = modelFailed
       ? modelFailureActivity(run.recovery)
-      : wrapped ? pick('超时，已收尾', 'Timed out; wrapped up') : pick('已完成', 'Done')
+      : cancelled ? pick('已停止', 'Stopped') : wrapped ? pick('超时，已收尾', 'Timed out; wrapped up') : pick('已完成', 'Done')
     this.emit(run)
     run.settling = (async () => {
       await this.waitTranscriptQuiet(run)
@@ -2813,10 +2799,12 @@ function finiteCount(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : undefined
 }
 
-function forwardedMessage(text: string, mode: SubagentSendMode | 'resume' | 'interrupted', from: SubagentSendFrom): string {
+function forwardedMessage(text: string, mode: SubagentSendMode | 'resume' | 'interrupted' | 'incomplete', from: SubagentSendFrom): string {
   const label = from === 'user' ? '【用户追加】' : '【主会话追加】'
   const timing = mode === 'interrupted'
     ? '你上一轮在应用退出时被中断，原会话与工作目录都还在；先核对已有的工具结果和文件状态，接着做完被打断的工作，不重复已完成的操作，并处理这条消息'
+    : mode === 'incomplete'
+    ? '你上一轮没有正常完成；先核对已有结果和文件，再接着做，不重复已完成的操作'
     : mode === 'resume'
     ? '你已经完成过原任务，这是新的消息；在之前的工作基础上继续'
     : mode === 'steer' ? '请在继续之前先考虑这条信息' : '这是在你完成原任务后补充的要求'

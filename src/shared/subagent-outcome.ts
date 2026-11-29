@@ -32,6 +32,10 @@ export function isDismissed(run: Pick<SubagentRun, 'status'> & Partial<Pick<Suba
   return run.status === 'error' && typeof run.dismissedAt === 'number' && Number.isFinite(run.dismissedAt)
 }
 
+export function subagentEndedAbnormally(run: Pick<SubagentRun, 'status' | 'endReason'>): boolean {
+  return run.status === 'error' || run.status === 'cancelled' || (run.status === 'done' && !!run.endReason && run.endReason !== 'completed')
+}
+
 export function subagentOutcome(run: OutcomeInput): SubagentOutcome {
   const partial = run.endReason === 'timeout' || run.endReason === 'budget'
   const make = (key: SubagentOutcomeKey, tone: SubagentTone, attention: boolean, live = false): SubagentOutcome => ({

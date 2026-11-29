@@ -65,6 +65,7 @@ export interface SubagentRun {
   transcriptOmitted?: boolean
   diff?: SubagentDiffSummary
   review: SubagentReviewState
+  worktreeNeedsReview?: true
   error?: string
   endReason?: SubagentEndReason
   launchFailed?: boolean

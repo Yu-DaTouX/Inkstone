@@ -298,10 +298,11 @@ await runSuite(import.meta.url, async (ok, compile) => {
     }
 
     {
-      const { ctrl, archive, id, tree } = await prepared('workflow', '工作流 agent()', { parentMessageId: 'workflow:wf-0123abcd' })
+      const { ctrl, archive, first, id, tree } = await prepared('workflow', '工作流 agent()', { parentMessageId: 'workflow:wf-0123abcd' })
+      ok(await finish(ctrl, first, id), '工作流子代理正常完成')
       await ctrl.stopAll()
       const run = ctrl.get(id)
-      ok(!existsSync(tree) && run.review === 'archived' && existsSync(join(archive, `${id}-outputs`, '.tmp', 'run.bin')), '工作流子代理退出归档时产物超限：搬走后照常清理', JSON.stringify({ review: run.review }))
+      ok(!existsSync(tree) && run.review === 'archived' && existsSync(join(archive, `${id}-outputs`, '.tmp', 'run.bin')), '正常完成的工作流子代理退出归档时产物超限：搬走后照常清理', JSON.stringify({ review: run.review }))
       ok(!!run.diff?.patchPath && existsSync(run.diff.patchPath), '补丁照常存档')
     }
 
@@ -310,7 +311,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       await blockMove(archive, id)
       await ctrl.stopAll()
       const run = ctrl.get(id)
-      ok(existsSync(join(tree, '.tmp', 'run.bin')) && run.review === 'pending', '工作流子代理搬不走时不删工作树，留作待处置', JSON.stringify({ review: run.review }))
+      ok(existsSync(join(tree, '.tmp', 'run.bin')) && run.review === 'pending', '中断的工作流子代理不删工作树，超限产物保留原位', JSON.stringify({ review: run.review }))
     }
 
     {

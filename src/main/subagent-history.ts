@@ -32,6 +32,7 @@ const RUN_FIELDS: readonly (keyof SubagentRun)[] = [
   'resultPath',
   'savedOutputsPath',
   'pendingOutputs',
+  'worktreeNeedsReview',
   'thinkingLevel',
   'contextUsage',
   'latestActivity',

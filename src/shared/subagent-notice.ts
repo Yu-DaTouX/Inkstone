@@ -1,6 +1,6 @@
 import type { SubagentRun } from './subagent-run'
 import { pick, toModelText } from './ui-lang'
-import { subagentOutcome, type SubagentOutcomeKey } from './subagent-outcome'
+import { subagentEndedAbnormally, subagentOutcome, type SubagentOutcomeKey } from './subagent-outcome'
 
 export const SUBAGENT_NOTICE_TAG = 'subagent-notification'
 export const SUBAGENT_REPORT_TAG = 'subagent-report'
@@ -50,11 +50,12 @@ function headlineWord(key: SubagentOutcomeKey, status: string): string {
 
 export function buildSubagentNotice(
   run: Pick<SubagentRun, 'id' | 'task' | 'status' | 'isolation' | 'model' | 'diff' | 'review' | 'error' | 'result'> &
-    Partial<Pick<SubagentRun, 'endReason' | 'resultPath' | 'resumable' | 'followUp' | 'savedOutputsPath' | 'pendingOutputs'>>
+    Partial<Pick<SubagentRun, 'endReason' | 'resultPath' | 'resumable' | 'followUp' | 'savedOutputsPath' | 'pendingOutputs' | 'worktreeNeedsReview'>>
 ): string {
   const status = run.status === 'done' || run.status === 'error' || run.status === 'cancelled' ? run.status : 'done'
   const mode = run.isolation === 'controlled-cwd' ? '只读' : '可修改'
   const outcome = subagentOutcome({ status, review: 'none', endReason: run.endReason })
+  const reviewPending = run.review === 'pending' || run.review === 'conflict'
   const lines = [`子代理 ${run.id}（${mode}）${headlineWord(outcome.key, status)}：${clip(run.followUp || run.task, HEADLINE_TASK_MAX)}`]
   if (run.followUp) lines.push(`原任务：${clip(run.task, HEADLINE_TASK_MAX)}`)
   if (run.model) lines.push(`模型：${run.model}`)
@@ -71,16 +72,20 @@ export function buildSubagentNotice(
   }
   if (run.error && run.result?.summaryFrom === 'last-message') lines.push(`原因：${clip(error ?? '', 200)}`)
   if (outcome.partial) lines.push('这是到点收尾或被停止时的部分结论：关键事实先自己核对，缺的部分决定是重派、缩小范围还是自己补。')
+  if (reviewPending && (run.worktreeNeedsReview || subagentEndedAbnormally(run))) lines.push('工作树已保留，请先检查已有文件，再决定是否续派、合并或放弃。')
   if (run.diff && run.diff.files > 0) {
     const review =
-      run.review === 'pending' || run.review === 'conflict'
+      reviewPending
         ? '，尚未合并，由你处置'
         : run.review === 'archived'
           ? '，已归档为补丁'
           : ''
     lines.push(`改动：${run.diff.files} 个文件 +${run.diff.additions}/-${run.diff.deletions}${review}`)
-    if ((run.review === 'pending' || run.review === 'conflict') && run.resultPath) lines.push(`工作区：${run.resultPath}`)
-    if (run.review === 'pending' || run.review === 'conflict') lines.push(`处置：合并 yan subagent merge --id ${run.id}；放弃 yan subagent discard --id ${run.id}；要它继续改或解决冲突用 yan subagent send --id ${run.id}`)
+  }
+  if (reviewPending) {
+    if (run.resultPath) lines.push(`工作区：${run.resultPath}`)
+    const merge = run.diff?.patchPath && run.diff.files > 0 ? `合并 yan subagent merge --id ${run.id}；` : ''
+    lines.push(`处置：${merge}放弃 yan subagent discard --id ${run.id}`)
   }
   const skippedLinks = run.diff?.skippedLinkCount ?? 0
   if (skippedLinks > 0) lines.push(`补丁跳过了 ${skippedLinks} 个链接（联接或目录链接，目标里的文件没有收进补丁）：${(run.diff?.skippedLinks ?? []).slice(0, 5).join(', ')}${skippedLinks > 5 ? ' …' : ''}`)
@@ -136,14 +141,14 @@ export function buildSubagentOvertimeNotice(
 }
 
 export function buildSubagentInterruptedNotice(
-  runs: Array<Pick<SubagentRun, 'id' | 'isolation'> & Partial<Pick<SubagentRun, 'brief' | 'review' | 'resultPath'>>>
+  runs: Array<Pick<SubagentRun, 'id' | 'isolation'> & Partial<Pick<SubagentRun, 'brief' | 'review' | 'resultPath' | 'resumable'>>>
 ): string {
   const lines = [
-    `上次应用退出时，以下 ${runs.length} 个子代理的运行被中断，原会话保留，可用 yan subagent send --id <id> --message <内容> 续接：`,
+    `上次应用退出时，以下 ${runs.length} 个子代理的运行被中断。可续派的任务用 yan subagent send --id <id> --message <内容> 续接；保留的工作树由主会话检查后决定如何处置：`,
     ...runs.map((run) => {
       const tree = run.isolation === 'worktree' && (run.review === 'pending' || run.review === 'conflict') && run.resultPath ? `（工作树保留：${run.resultPath}）` : ''
       const title = run.brief?.title?.split(/\r?\n/)[0]?.trim()
-      return `- ${run.id}${title ? `：${clip(title, HEADLINE_TASK_MAX)}` : ''}${tree}`
+      return `- ${run.id}${title ? `：${clip(title, HEADLINE_TASK_MAX)}` : ''}${tree}${run.resumable?.ok === false ? '（不可续派）' : ''}`
     }),
     NOT_AUTHORIZATION,
     '这是宿主自动发出的通知，不是用户的新消息。'
