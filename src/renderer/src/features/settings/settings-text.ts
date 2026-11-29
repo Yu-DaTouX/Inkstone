@@ -83,6 +83,8 @@ export interface SettingsText {
   fontCustom: string
   fontCustomPlaceholder: string
   fontInvalid: string
+  fontListPlaceholder: string
+  fontInvalidList: string
   fontCodeFile: string
   fontCodeFileHint: string
   fontCodeFilePick: string
@@ -227,6 +229,8 @@ const ZH: SettingsText = {
   fontCustom: '自定义',
   fontCustomPlaceholder: '输入本机已安装的字体名',
   fontInvalid: '字体名只能包含文字、数字、空格、点、连字符与下划线',
+  fontListPlaceholder: '输入本机已安装的字体名，可用逗号分隔多个，排在前面的优先',
+  fontInvalidList: '字体名只能包含文字、数字、空格、点、连字符与下划线；多个用逗号分隔，最多四个',
   fontCodeFile: '文件字体',
   fontCodeFileHint: '支持 .ttf 和 .woff2，不超过 {max} MB。',
   fontCodeFilePick: '从文件加载',
@@ -371,6 +375,8 @@ const EN: SettingsText = {
   fontCustom: 'Custom',
   fontCustomPlaceholder: 'Type an installed font name',
   fontInvalid: 'Font names may only contain letters, digits, spaces, dots, hyphens and underscores',
+  fontListPlaceholder: 'Type installed font names separated by commas; earlier fonts win',
+  fontInvalidList: 'Font names may only contain letters, digits, spaces, dots, hyphens and underscores; separate up to four with commas',
   fontCodeFile: 'Font file',
   fontCodeFileHint: 'Supports .ttf and .woff2, up to {max} MB.',
   fontCodeFilePick: 'Load from file',

@@ -1,4 +1,4 @@
-import { CONTRAST_DEFAULT, CONTRAST_MAX, FONT_STACKS, resolveUiDensity, sanitizeContrast, sanitizeFontName, sanitizeGlassOpacity, sanitizePanelMotion, sanitizeStreamWidth, sanitizeWindowGlass, sanitizeWindowGlassOpacity } from '../../../shared/appearance'
+import { CONTRAST_DEFAULT, CONTRAST_MAX, FONT_STACKS, fontStackFromList, resolveUiDensity, sanitizeContrast, sanitizeFontName, sanitizeGlassOpacity, sanitizePanelMotion, sanitizeStreamWidth, sanitizeWindowGlass, sanitizeWindowGlassOpacity } from '../../../shared/appearance'
 import tokens from '../design/tokens.json'
 import { APPEARANCE_EVENT } from './appearance'
 import { setAppReducedMotion } from './reduced-motion'
@@ -42,10 +42,7 @@ export function codeFontChoice(preset: string | undefined): CodeFontChoice {
 function uiFontStack(s: AppearanceV3Settings, base: string): string | null {
   if (s.fontUi === 'serif') return FONT_STACKS.serif
   if (s.fontUi === 'maple') return FONT_STACKS.maple
-  if (s.fontUi === 'custom') {
-    const name = sanitizeFontName(s.fontUiCustom)
-    return name ? `"${name}", ${base}` : null
-  }
+  if (s.fontUi === 'custom') return fontStackFromList(s.fontUiCustom, base)
   return null
 }
 

@@ -25,7 +25,7 @@ import { isTranslateTarget } from '../shared/translate'
 import { AUTO_COMPACT_STEPS, DEFAULT_AUTO_COMPACT_TOKENS, pickTokenStep } from '../shared/context-limits'
 import { normalizeAutoArchiveDays } from '../shared/session-archive'
 import { normalizeUsageCurrency } from '../shared/currency'
-import { FONT_UI_DEFAULT, FONT_UI_MAX, FONT_UI_MIN, sanitizeFontCodePreset, sanitizeFontName, sanitizeFontSize, sanitizeFontUiPreset, sanitizeComposerHeight, sanitizeStreamWidth, sanitizeGlassOpacity, sanitizeWindowGlass, sanitizeWindowGlassOpacity, sanitizeContrast, sanitizePanelMotion } from '../shared/appearance'
+import { FONT_UI_DEFAULT, FONT_UI_MAX, FONT_UI_MIN, sanitizeFontCodePreset, sanitizeFontList, sanitizeFontName, sanitizeFontSize, sanitizeFontUiPreset, sanitizeComposerHeight, sanitizeStreamWidth, sanitizeGlassOpacity, sanitizeWindowGlass, sanitizeWindowGlassOpacity, sanitizeContrast, sanitizePanelMotion } from '../shared/appearance'
 import { allowedSiteList } from './preview-site-access'
 import { normalizeSearchEngine } from '../shared/browser-navigation'
 import { electronGuardSealStore, guardFieldsOf, sameGuardFields, trustedGuardFields, type GuardFields } from './settings-guard-seal'
@@ -302,7 +302,7 @@ function sanitizeSettings(parsed: Partial<AppSettings>): AppSettings {
   settings.asciiBackground = settings.asciiBackground === false ? false : undefined
   settings.autoCompactTokens = pickTokenStep(settings.autoCompactTokens, AUTO_COMPACT_STEPS, DEFAULT_AUTO_COMPACT_TOKENS)
   settings.fontUi = sanitizeFontUiPreset(settings.fontUi)
-  settings.fontUiCustom = sanitizeFontName(settings.fontUiCustom)
+  settings.fontUiCustom = sanitizeFontList(settings.fontUiCustom)
   settings.fontCode = sanitizeFontCodePreset(settings.fontCode)
   settings.fontCodeCustom = sanitizeFontName(settings.fontCodeCustom)
   settings.fontSizeUi = sanitizeFontSize(settings.fontSizeUi, FONT_UI_MIN, FONT_UI_MAX, FONT_UI_DEFAULT)
@@ -521,7 +521,7 @@ async function applyPatch(patch: Partial<AppSettings>): Promise<AppSettings> {
   if ('promptSuggestionsLocal' in patch) next.promptSuggestionsLocal = next.promptSuggestionsLocal === true ? true : undefined
   if ('autoCompactTokens' in patch) next.autoCompactTokens = pickTokenStep(next.autoCompactTokens, AUTO_COMPACT_STEPS, DEFAULT_AUTO_COMPACT_TOKENS)
   if ('fontUi' in patch) next.fontUi = sanitizeFontUiPreset(next.fontUi)
-  if ('fontUiCustom' in patch) next.fontUiCustom = sanitizeFontName(next.fontUiCustom)
+  if ('fontUiCustom' in patch) next.fontUiCustom = sanitizeFontList(next.fontUiCustom)
   if ('fontCode' in patch) next.fontCode = sanitizeFontCodePreset(next.fontCode)
   if ('fontCodeCustom' in patch) next.fontCodeCustom = sanitizeFontName(next.fontCodeCustom)
   if ('fontSizeUi' in patch) next.fontSizeUi = sanitizeFontSize(next.fontSizeUi, FONT_UI_MIN, FONT_UI_MAX, FONT_UI_DEFAULT)

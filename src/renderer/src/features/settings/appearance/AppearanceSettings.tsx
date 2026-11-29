@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react'
 import { useI18n } from '../../../i18n'
 import type { AppSettings } from '../../../../../shared/ipc'
-import { FONT_UI_DEFAULT, resolveUiDensity, sanitizeFontName } from '../../../../../shared/appearance'
+import { FONT_UI_DEFAULT, resolveUiDensity, sanitizeFontList, sanitizeFontName } from '../../../../../shared/appearance'
 import { useStore } from '../../../state/store'
 import { Button, Switch, TextField } from '../../../ui'
 import { filesHiddenStore } from '../../files/files-hidden'
@@ -98,7 +98,8 @@ function FontRow({ kind }: { kind: 'ui' | 'code' }): ReactElement {
   const custom = (kind === 'ui' ? uiCustom : codeCustom) ?? ''
   const [draft, setDraft] = useState<string | null>(null)
   const shown = draft ?? custom
-  const valid = shown === '' || sanitizeFontName(shown) !== undefined
+  const clean = (value: string): string | undefined => (value === '' ? '' : kind === 'ui' ? sanitizeFontList(value) : sanitizeFontName(value))
+  const valid = clean(shown) !== undefined
   const settingId = kind === 'ui' ? 'appearance-font-read' : 'appearance-font-code'
 
   useEffect(() => {
@@ -107,11 +108,11 @@ function FontRow({ kind }: { kind: 'ui' | 'code' }): ReactElement {
 
   const commit = (): void => {
     if (draft === null) return
-    const clean = draft === '' ? '' : sanitizeFontName(draft)
-    if (clean === undefined) return
+    const next = clean(draft)
+    if (next === undefined) return
     setDraft(null)
-    if (clean === custom) return
-    void patchSettings(fontPatch(kind, 'custom', clean)).catch(reportSaveFailure)
+    if (next === custom) return
+    void patchSettings(fontPatch(kind, 'custom', next)).catch(reportSaveFailure)
   }
 
   const options: readonly { value: FontChoice; label: string }[] =
@@ -151,14 +152,14 @@ function FontRow({ kind }: { kind: 'ui' | 'code' }): ReactElement {
           settingId={`${settingId}-custom`}
           label={text.fontCustom}
           description={
-            fileName ? text.fontCodeFileActive : !valid ? <span className="settings-row__desc--error">{text.fontInvalid}</span> : undefined
+            fileName ? text.fontCodeFileActive : !valid ? <span className="settings-row__desc--error">{kind === 'ui' ? text.fontInvalidList : text.fontInvalid}</span> : undefined
           }
         >
           <TextField
             className="settings-font-field"
             value={shown}
-            maxLength={64}
-            placeholder={text.fontCustomPlaceholder}
+            maxLength={kind === 'ui' ? 128 : 64}
+            placeholder={kind === 'ui' ? text.fontListPlaceholder : text.fontCustomPlaceholder}
             aria-label={text.fontCustom}
             isDisabled={!!fileName}
             isInvalid={!valid}

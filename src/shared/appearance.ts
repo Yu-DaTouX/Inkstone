@@ -34,6 +34,28 @@ export function sanitizeFontName(value: unknown): string | undefined {
   return /^[\p{L}\p{N} ._-]{1,64}$/u.test(name) ? name : undefined
 }
 
+export const FONT_LIST_MAX = 4
+
+export function sanitizeFontList(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const names: string[] = []
+  for (const part of value.split(/[,，、]/)) {
+    const trimmed = part.trim()
+    if (!trimmed) continue
+    const name = sanitizeFontName(trimmed)
+    if (!name) return undefined
+    if (!names.some((known) => known.toLowerCase() === name.toLowerCase())) names.push(name)
+  }
+  if (names.length > FONT_LIST_MAX) return undefined
+  return names.length ? names.join(', ') : undefined
+}
+
+export function fontStackFromList(value: unknown, base: string): string | null {
+  const list = sanitizeFontList(value)
+  if (!list) return null
+  return `${list.split(', ').map((name) => `"${name}"`).join(', ')}, ${base}`
+}
+
 export function sanitizeFontUiPreset(value: unknown): Exclude<FontUiPreset, 'sans'> | undefined {
   return value === 'maple' || value === 'serif' || value === 'custom' ? value : undefined
 }

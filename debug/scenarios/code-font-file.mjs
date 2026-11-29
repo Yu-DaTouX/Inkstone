@@ -125,4 +125,8 @@ export default async function run({ cdp, box, runDir, check, waitFor, shot, slee
   await waitFor(`!!document.querySelector('.v3-code pre')`)
   const helix = await codeFonts()
   check('系统字体 Helix Mono 通过自定义字体名生效', helix.fonts.some((font) => contains(font.familyName, 'Helix Mono')), helix)
+  await ev(`window.__yanStore.getState().patchSettings({ fontUi: 'custom', fontUiCustom: 'Helix Mono, Inter Variable' })`)
+  const stack = await ev(`(() => { const node = document.querySelector('.v3-prose') ?? document.body; return node ? getComputedStyle(node).fontFamily : '' })()`)
+  const saved = await ev(`window.__yanStore.getState().settings?.fontUiCustom`)
+  check('阅读字体可用逗号混用多个并保持顺序', typeof stack === 'string' && stack.startsWith('"Helix Mono", "Inter Variable"') && saved === 'Helix Mono, Inter Variable', { stack, saved })
 }
