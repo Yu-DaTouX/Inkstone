@@ -329,6 +329,16 @@ export async function runGitRepoTests(ok, modules) {
     await mkdir(join(root, 'not-a-repo'), { recursive: true })
     clearRepoCache()
     ok((await resolveRepo(join(root, 'not-a-repo'))) === null, '空目录也返回 null')
+    const { listWorktrees } = modules.worktree
+    ok((await listWorktrees(repo)).ok === true, '实际 Git 仓库能列出工作树')
+    ok((await listWorktrees(join(root, 'not-a-repo'))).notRepository === true, '明确是普通目录才返回 notRepository')
+    const brokenRepo = join(root, 'broken-repo')
+    await mkdir(brokenRepo)
+    await writeFile(join(brokenRepo, '.git'), 'gitdir: missing\n')
+    ok((await resolveRepo(brokenRepo)) === null, '普通视图可把损坏的仓库作为无仓库处理')
+    let rejected = false
+    try { await listWorktrees(brokenRepo) } catch { rejected = true }
+    ok(rejected, '严格工作树查询不沿用空缓存，不把损坏的 Git 仓库当普通目录')
 
     const { readRepoSnapshot, readRepoState, readExpected } = modules.service
     const [snapA, snapB] = await Promise.all([readRepoSnapshot(id), readRepoSnapshot(id)])

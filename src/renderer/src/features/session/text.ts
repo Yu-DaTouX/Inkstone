@@ -300,6 +300,7 @@ export type SessionTextKey =
   | 'decisionNo'
   | 'suggestTaskLabel'
   | 'suggestTaskStart'
+  | 'suggestTaskStartFailed'
   | 'suggestTaskHere'
   | 'suggestTaskStarted'
   | 'suggestTaskOpen'
@@ -613,6 +614,7 @@ const ZH: Record<SessionTextKey, string> = {
   decisionNo: '先不',
   suggestTaskLabel: '建议另开会话',
   suggestTaskStart: '开新会话',
+  suggestTaskStartFailed: '没能开新会话，任务未发送。',
   suggestTaskHere: '在这里做',
   suggestTaskStarted: '已在新会话开始',
   suggestTaskOpen: '打开',
@@ -927,6 +929,7 @@ const EN: Record<SessionTextKey, string> = {
   decisionNo: 'Not now',
   suggestTaskLabel: 'Suggested new session',
   suggestTaskStart: 'Start new session',
+  suggestTaskStartFailed: 'Could not start a new session. The task was not sent.',
   suggestTaskHere: 'Do it here',
   suggestTaskStarted: 'Started in a new session',
   suggestTaskOpen: 'Open',

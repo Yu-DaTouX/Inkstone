@@ -2,7 +2,7 @@ import { pick } from '../../shared/ui-lang'
 import type { McpServerConfig, McpServerStatus } from '../../shared/mcp'
 import type { CapabilityMcpServerSettingView } from '../../shared/ipc'
 import { McpConnectionManager, type McpCloseOutcome, type McpSyncServersOptions } from './connection-manager'
-import { loadMcpServers, mcpServersForProject, type McpConfigLoadResult } from './config'
+import { hostMcpServersForProject, loadMcpServers, type McpConfigLoadResult } from './config'
 
 export interface RunnerMcpConnectionsDeps {
   projectId(): string | undefined
@@ -46,7 +46,7 @@ export class RunnerMcpConnections {
   connectionManager(syncOptions: McpSyncServersOptions = {}): McpConnectionManager {
     const loaded = this.load()
     this.lastConfigError = loaded.error
-    const configs = mcpServersForProject(loaded.servers, this.deps.projectId())
+    const configs = hostMcpServersForProject(loaded.servers, this.deps.projectId())
     if (!this.manager) {
       this.manager = this.deps.createManager ? this.deps.createManager(configs) : new McpConnectionManager(configs)
       return this.manager

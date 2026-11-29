@@ -49,15 +49,6 @@ function originOf(sessionId: string | null, cwd: string | undefined): Origin {
   return { ...(home ? { cwd: home } : {}), ...(projectId ? { projectId } : {}), steps: inheritSteps(sourceState(sessionId)) }
 }
 
-async function isGitFolder(cwd: string | undefined): Promise<boolean> {
-  if (!cwd) return false
-  try {
-    return (await window.yan.git.worktrees(cwd)).ok
-  } catch {
-    return false
-  }
-}
-
 async function applyStep(step: InheritStep, expected: ExpectedRuntimeOwner): Promise<{ ok: boolean; error?: string }> {
   if (step.kind === 'model') return window.yan.setModel(step.provider, step.modelId, expected)
   if (step.kind === 'mode') return window.yan.antigravity.setMode(step.mode, expected)
@@ -66,8 +57,10 @@ async function applyStep(step: InheritStep, expected: ExpectedRuntimeOwner): Pro
 }
 
 async function startInNewSession(task: string, origin: Origin, failed: string): Promise<string | undefined> {
-  const worktree = await isGitFolder(origin.cwd)
-  const created = await window.yan.newSession({ cwd: origin.cwd, projectId: origin.projectId, scope: origin.projectId ? 'project' : 'global', activate: false, ...(worktree ? { worktree: true } : {}) })
+  if (!origin.cwd) throw new Error()
+  const worktrees = await window.yan.git.worktrees(origin.cwd)
+  if (!worktrees.ok && !worktrees.notRepository) throw new Error(worktrees.error)
+  const created = await window.yan.newSession({ cwd: origin.cwd, projectId: origin.projectId, scope: origin.projectId ? 'project' : 'global', activate: false, ...(worktrees.ok ? { worktree: true } : {}) })
   const runId = created.runId ?? created.id
   if (!created.ok || !runId) throw new Error(created.error ?? '')
   const expected = { runId, sessionId: created.sessionId, projectId: origin.projectId, generation: created.generation }
@@ -112,7 +105,7 @@ function SuggestedTaskCard({ item, sessionId, cwd, readOnly }: { item: Suggested
     setBusy(true)
     startInNewSession(item.task, originOf(sessionId, cwd), tt('suggestTaskInheritFailed')).then(
       (started) => settle({ state: 'started', ...(started ? { sessionId: started } : {}) }),
-      (error: unknown) => showToast(error instanceof Error && error.message ? error.message : tt('suggestTaskStart'), { tone: 'danger' })
+      (error: unknown) => showToast(error instanceof Error && error.message ? error.message : tt('suggestTaskStartFailed'), { tone: 'danger' })
     ).finally(() => setBusy(false))
   }
   const here = (): void => {

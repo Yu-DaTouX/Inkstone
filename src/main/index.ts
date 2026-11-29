@@ -1670,7 +1670,7 @@ let launchSettings: Awaited<ReturnType<typeof getSettings>> | null = null
 let legacyMcpMigration: Promise<void> | null = null
 
 function migrateLegacyMcpOnce(projects: readonly { id: string; cwd: string }[]): Promise<void> {
-  legacyMcpMigration ??= migrateLegacyMcpServers({ hostFile: mcpServersFile(), agentDir: PI_AGENT_DIR, projects }).then((result) => {
+  legacyMcpMigration ??= migrateLegacyMcpServers({ hostFile: mcpServersFile(), agentDir: PI_AGENT_DIR, projects, isProjectTrusted: async (cwd) => (await trustStatus(cwd)).trusted }).then((result) => {
     const lines = [
       ...result.moved.map((item) => pick(`[MCP] 已把 ${item.name} 搬到 pi 原生配置：${item.path}`, `[MCP] Moved ${item.name} to pi native config: ${item.path}`)),
       ...result.kept.map((item) => pick(`[MCP] ${item.name} 未搬到 pi 原生（${item.reason}），仍留在砚的旧配置里`, `[MCP] ${item.name} was not moved to pi native (${item.reason}); it stays in Inkstone's legacy config`))
@@ -1685,7 +1685,7 @@ function migrateLegacyMcpOnce(projects: readonly { id: string; cwd: string }[]):
 
 async function refreshLaunchContext(): Promise<Awaited<ReturnType<typeof getSettings>>> {
   const settings = await getSettings()
-  await migrateLegacyMcpOnce(settings.projects)
+  if (!isRestoredReadonly()) await migrateLegacyMcpOnce(settings.projects)
   await refreshManagedGit().catch(() => undefined)
   applyBundledSearchTools()
   agentResponseDetail = settings.responseDetail

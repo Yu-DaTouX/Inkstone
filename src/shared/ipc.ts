@@ -1206,6 +1206,7 @@ export interface WorktreeInfo {
 
 export interface WorktreeListing {
   ok: boolean
+  notRepository?: true
   repoRoot: string
   worktrees: WorktreeInfo[]
   error?: string

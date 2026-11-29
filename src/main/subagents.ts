@@ -10,7 +10,7 @@ import { pruneSubagentArchive, pruneSubagentOutputs } from './subagent-prune'
 import { delimiter, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { PI_AGENT_DIR, YAN_DIR } from './paths'
-import { checkSubagentMemory, subagentMemoryRoom, SUBAGENT_MEMORY_ERROR_CODE } from './subagent-memory'
+import { checkSubagentMemory, subagentMemoryEstimate, subagentMemoryRoom, SUBAGENT_MEMORY_ERROR_CODE } from './subagent-memory'
 import { reserveWorkspaceMutation, workspaceMutationInProgress } from './workspace-mutation'
 import type { QuotaWindow, SubagentEndReason, SubagentPatch, SubagentRecovery, SubagentRun, SubagentStopResult, UIMessage } from '../shared/ipc'
 import { decideQuotaResume, isQuotaWaitError, QUOTA_RESUME_POLL_MS } from '../shared/quota-resume'
@@ -407,7 +407,7 @@ export class SubagentController {
   private authBlipRuns = new Set<string>()
   private pushedTranscript = new Map<string, { length: number; firstId: string; lastId: string; lastText: string; lastThinking: string }>()
   private watched = new Set<string>()
-  private preparing = 0
+  private preparing = new Map<symbol, number>()
   private launchGeneration = 0
   private pendingLaunches = new Set<Promise<void>>()
   private resuming = new Map<string, { cancelled: boolean }>()
@@ -909,11 +909,21 @@ export class SubagentController {
 
   get runningCount(): number {
     const live = [...this.runs.values()].filter((r) => r.status === 'running' || r.status === 'starting').length
-    return live + this.preparing
+    return live + this.preparing.size
   }
 
-  private get unallocated(): number {
-    return this.preparing + [...this.runs.values()].filter((r) => r.status === 'starting').length
+  private get unallocated(): number[] {
+    const estimates = [...this.preparing.values()]
+    for (const run of this.runs.values()) {
+      if (run.status === 'starting') estimates.push(subagentMemoryEstimate(run.mcp || run.fork))
+    }
+    return estimates
+  }
+
+  private reservePreparing(mcp: boolean): () => void {
+    const key = Symbol()
+    this.preparing.set(key, subagentMemoryEstimate(mcp))
+    return () => { this.preparing.delete(key) }
   }
 
   private memoryError(confirmed: boolean | undefined, mcp: boolean): string | null {
@@ -1002,20 +1012,15 @@ export class SubagentController {
     if (this.runningCount >= MAX_CONCURRENT) {
       return { ok: false, error: pick(`同时最多运行 ${MAX_CONCURRENT} 个子 Agent（当前 ${this.runningCount} 个），先等一个结束或停掉它`, `At most ${MAX_CONCURRENT} subagents can run at once (${this.runningCount} running); wait for one to finish or stop it`) }
     }
-    const memoryError = this.memoryError(context?.memoryConfirmed, !!fork || !!context?.mcp)
+    const ctx: SubagentOptions = context ? { ...this.opts, ...context } : this.opts
+    const mcp = !!(fork || ctx.mcp)
+    const memoryError = this.memoryError(context?.memoryConfirmed, mcp)
     if (memoryError) return { ok: false, error: memoryError, code: SUBAGENT_MEMORY_ERROR_CODE }
     const parsed = parseSubagentBrief(briefInput, text)
     if (!parsed.ok) return { ok: false, error: parsed.error }
 
-    const ctx: SubagentOptions = context ? { ...this.opts, ...context } : this.opts
     const generation = this.launchGeneration
-    this.preparing += 1
-    let reserved = true
-    const releasePreparing = () => {
-      if (!reserved) return
-      reserved = false
-      this.preparing -= 1
-    }
+    const releasePreparing = this.reservePreparing(mcp)
     let settleLaunch: () => void = () => {}
     const pendingLaunch = new Promise<void>((resolve) => { settleLaunch = () => resolve() })
     this.pendingLaunches.add(pendingLaunch)
@@ -1498,18 +1503,13 @@ export class SubagentController {
     if (this.stoppingAll) return { ok: false, error: pick('子 Agent正在停止清理，请稍后重试', 'Subagents are being stopped; try again shortly') }
     if (this.runningCount >= MAX_CONCURRENT) return { ok: false, error: pick(`同时最多运行 ${MAX_CONCURRENT} 个子 Agent（当前 ${this.runningCount} 个），先等一个结束或停掉它`, `At most ${MAX_CONCURRENT} subagents can run at once (${this.runningCount} running); wait for one to finish or stop it`) }
     const resumed = this.runs.get(id) ?? this.history.get(id)?.run
-    const memoryError = this.memoryError(overrides.memoryConfirmed, !!(overrides.mcp || resumed?.mcp || resumed?.fork))
+    const mcp = !!(overrides.mcp || resumed?.mcp || resumed?.fork)
+    const memoryError = this.memoryError(overrides.memoryConfirmed, mcp)
     if (memoryError) return { ok: false, error: memoryError, code: SUBAGENT_MEMORY_ERROR_CODE }
     const ticket = { cancelled: false }
     const generation = this.launchGeneration
     this.resuming.set(id, ticket)
-    this.preparing += 1
-    let reserved = true
-    const release = (): void => {
-      if (!reserved) return
-      reserved = false
-      this.preparing -= 1
-    }
+    const release = this.reservePreparing(mcp)
     let settleLaunch: () => void = () => {}
     const pendingLaunch = new Promise<void>((resolve) => { settleLaunch = () => resolve() })
     this.pendingLaunches.add(pendingLaunch)

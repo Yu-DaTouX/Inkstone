@@ -217,7 +217,7 @@ function hashId(input: string): string {
   return createHash('sha1').update(input).digest('hex').slice(0, 16)
 }
 
-export async function resolveRepo(cwd: string): Promise<RepoIdentity | null> {
+export async function resolveRepo(cwd: string, strict = false): Promise<RepoIdentity | null> {
   const dir = resolve(cwd)
   const cached = repoCache.get(dir)
   if (cached && Date.now() - cached.at < REPO_TTL) {
@@ -227,7 +227,7 @@ export async function resolveRepo(cwd: string): Promise<RepoIdentity | null> {
         () => -1
       )
       if (mtime === cached.gitDirMtime) return cached.value
-    } else if (cached.marker !== false || !(await findGitMarker(dir))) {
+    } else if (!strict && (cached.marker !== false || !(await findGitMarker(dir)))) {
       return null
     }
   }
@@ -235,10 +235,14 @@ export async function resolveRepo(cwd: string): Promise<RepoIdentity | null> {
   const res = await gitRun(
     dir,
     ['rev-parse', '--show-toplevel', '--absolute-git-dir', '--git-common-dir'],
-    { allowFailure: true, timeout: 8000 }
+    { allowFailure: true, timeout: 8000, ...(strict ? { env: { LC_ALL: 'C' } } : {}) }
   )
   if (!res.ok) {
-    cacheRepo(dir, null, -1, (await findGitMarker(dir)) !== null)
+    const marker = (await findGitMarker(dir)) !== null
+    if (strict && (res.code !== 'NOT_A_REPO' || marker)) {
+      throw gitFailure(res.error ?? pick('无法判断目录是否是 Git 仓库', 'Could not determine whether the folder is a Git repository'), !!res.timedOut, res.code ?? 'QUERY_FAILED')
+    }
+    cacheRepo(dir, null, -1, marker)
     return null
   }
   const lines = res.stdout.trim().split(/\r?\n/)
@@ -246,6 +250,7 @@ export async function resolveRepo(cwd: string): Promise<RepoIdentity | null> {
   const gitDirRaw = lines[1]
   const commonRaw = lines[2]
   if (!rootRaw || !gitDirRaw) {
+    if (strict) throw gitFailure(pick('Git 返回了不完整的仓库信息', 'Git returned incomplete repository information'), false, 'QUERY_FAILED')
     cacheRepo(dir, null, -1)
     return null
   }

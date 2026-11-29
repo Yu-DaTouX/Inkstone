@@ -1,4 +1,5 @@
-import { copyFile, readFile, writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { atomicWrite, nativeMcpTextFingerprint } from './config-write'
 import { parseMcpServersDocument } from './config'
@@ -11,6 +12,7 @@ export interface LegacyMcpMigrationOptions {
   hostFile: string
   agentDir: string
   projects: readonly { id: string; cwd: string }[]
+  isProjectTrusted(cwd: string): Promise<boolean>
   now?: () => Date
 }
 
@@ -26,7 +28,6 @@ interface NativeDoc {
   text: string | null
   root: ObjectValue
   servers: ObjectValue
-  changed: boolean
 }
 
 const object = (value: unknown): ObjectValue | null =>
@@ -66,7 +67,7 @@ async function migrate(options: LegacyMcpMigrationOptions): Promise<LegacyMcpMig
   const list = Array.isArray(document) ? document : object(document)?.servers
   if (!Array.isArray(list)) return { ...result, kept: [{ name: '*', reason: 'invalid-shape' }] }
   const normalized = new Map(parseMcpServersDocument(hostText, options.hostFile).servers.map((server) => [server.id, server as unknown as ObjectValue]))
-  const suffix = stamp((options.now ?? (() => new Date()))())
+  const suffix = `${stamp((options.now ?? (() => new Date()))())}-${randomUUID().slice(0, 8)}`
   const docs = new Map<string, NativeDoc | null>()
   const nativeDoc = async (path: string): Promise<NativeDoc | null> => {
     if (docs.has(path)) return docs.get(path) ?? null
@@ -75,7 +76,7 @@ async function migrate(options: LegacyMcpMigrationOptions): Promise<LegacyMcpMig
       const text = await readText(path)
       const root = text === null ? {} : object(JSON.parse(text))
       const servers = root ? (root.mcpServers === undefined ? {} : object(root.mcpServers)) : null
-      if (root && servers) doc = { path, text, root, servers, changed: false }
+      if (root && servers) doc = { path, text, root, servers }
     } catch {
       doc = null
     }
@@ -83,9 +84,28 @@ async function migrate(options: LegacyMcpMigrationOptions): Promise<LegacyMcpMig
     return doc
   }
   const projectPath = (cwd: string): string => join(cwd, '.pi', 'mcp.json')
-  const plans: Array<{ name: string; doc: NativeDoc; drop: boolean }> = []
-
-  for (const entry of list) {
+  const backedUp = new Set<string>()
+  const writeEntry = async (doc: NativeDoc, name: string, entry: ObjectValue): Promise<boolean> => {
+    const servers = { ...doc.servers, [name]: entry }
+    const text = `${JSON.stringify({ ...doc.root, mcpServers: servers }, null, 2)}\n`
+    try {
+      if (doc.text !== null && !backedUp.has(doc.path)) {
+        const backup = `${doc.path}.bak-inkstone-${suffix}`
+        await writeFile(backup, doc.text, { encoding: 'utf8', flag: 'wx', mode: 0o600 })
+        result.backups.push(backup)
+      }
+      backedUp.add(doc.path)
+      await atomicWrite(doc.path, text, nativeMcpTextFingerprint(doc.text))
+      doc.text = text
+      doc.servers = servers
+      return true
+    } catch {
+      return false
+    }
+  }
+  const removed = new Set<string>()
+  const trusted = new Map<string, Promise<boolean>>()
+  server: for (const entry of list) {
     const raw = object(entry)
     const id = typeof raw?.id === 'string' ? raw.id.trim() : ''
     if (!raw || !id || id === WINDOWS_MCP_SERVER_ID) continue
@@ -100,50 +120,46 @@ async function migrate(options: LegacyMcpMigrationOptions): Promise<LegacyMcpMig
     const doc = await nativeDoc(project ? projectPath(project.cwd) : join(options.agentDir, 'mcp.json'))
     if (!doc) { result.kept.push({ name: id, reason: 'native-config-invalid' }); continue }
     const migrated = nativeEntry(raw, config)
-    if (object(doc.servers[named.name])) {
-      if (config.enabled === false || JSON.stringify(doc.servers[named.name]) === JSON.stringify(migrated)) plans.push({ name: id, doc, drop: true })
-      else result.kept.push({ name: id, reason: 'name-conflict' })
+    const current = doc.servers[named.name]
+    const overrides = Object.entries(!scope ? object(config.projectEnabled) ?? {} : {}).filter(([, enabled]) => enabled !== (config.enabled !== false))
+    if (current !== undefined && JSON.stringify(current) !== JSON.stringify(migrated) && !(object(current) && config.enabled === false && !overrides.length)) {
+      result.kept.push({ name: id, reason: 'name-conflict' })
       continue
     }
-    doc.servers[named.name] = migrated
-    doc.changed = true
-    plans.push({ name: id, doc, drop: false })
-    const overrides = !scope ? object(config.projectEnabled) : null
-    for (const [projectId, enabled] of Object.entries(overrides ?? {})) {
+    const projectWrites: Array<{ doc: NativeDoc; entry: ObjectValue }> = []
+    for (const [projectId, enabled] of overrides) {
       const target = options.projects.find((item) => item.id === projectId)
-      if (!target || typeof enabled !== 'boolean' || enabled === (config.enabled !== false)) continue
+      if (!target) continue
       const overrideDoc = await nativeDoc(projectPath(target.cwd))
-      if (!overrideDoc || overrideDoc.servers[named.name] !== undefined) continue
-      overrideDoc.servers[named.name] = { enabled }
-      overrideDoc.changed = true
-    }
-  }
-
-  const written = new Set<NativeDoc>()
-  for (const doc of docs.values()) {
-    if (!doc?.changed) continue
-    try {
-      if (doc.text !== null) {
-        const backup = `${doc.path}.bak-inkstone-${suffix}`
-        await copyFile(doc.path, backup)
-        result.backups.push(backup)
+      if (!overrideDoc) { result.kept.push({ name: id, reason: 'project-config-invalid' }); continue server }
+      if (enabled === false) {
+        const check = trusted.get(target.cwd) ?? options.isProjectTrusted(target.cwd).catch(() => false)
+        trusted.set(target.cwd, check)
+        if (!await check) { result.kept.push({ name: id, reason: 'project-untrusted' }); continue server }
       }
-      await atomicWrite(doc.path, `${JSON.stringify({ ...doc.root, mcpServers: doc.servers }, null, 2)}\n`, nativeMcpTextFingerprint(doc.text))
-      written.add(doc)
-    } catch {
-      continue
+      const rawOverride = overrideDoc.servers[named.name]
+      const patch = rawOverride === undefined ? {} : object(rawOverride)
+      if (!patch || Object.keys(patch).some((key) => !['enabled', 'exposure', 'toolExposure'].includes(key)) || (patch.enabled !== undefined && patch.enabled !== enabled)) {
+        result.kept.push({ name: id, reason: 'project-override-conflict' })
+        continue server
+      }
+      if (patch.enabled !== enabled) projectWrites.push({ doc: overrideDoc, entry: { ...patch, enabled } })
     }
-  }
-
-  const removed = new Set<string>()
-  for (const plan of plans) {
-    if (plan.drop) { removed.add(plan.name); result.dropped.push(plan.name); continue }
-    if (written.has(plan.doc)) { removed.add(plan.name); result.moved.push({ name: plan.name, path: plan.doc.path }) }
-    else result.kept.push({ name: plan.name, reason: 'native-write-failed' })
+    for (const project of projectWrites) {
+      if (!await writeEntry(project.doc, named.name, project.entry)) {
+        result.kept.push({ name: id, reason: 'project-write-failed' })
+        continue server
+      }
+    }
+    if (current === undefined) {
+      if (!await writeEntry(doc, named.name, migrated)) { result.kept.push({ name: id, reason: 'native-write-failed' }); continue }
+      result.moved.push({ name: id, path: doc.path })
+    } else result.dropped.push(id)
+    removed.add(id)
   }
   if (!removed.size) return result
   const backup = `${options.hostFile}.bak-inkstone-${suffix}`
-  await writeFile(backup, hostText, 'utf8')
+  await writeFile(backup, hostText, { encoding: 'utf8', flag: 'wx', mode: 0o600 })
   result.backups.push(backup)
   await removeHostEntries(options.hostFile, removed)
   return result

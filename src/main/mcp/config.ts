@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { McpServerConfig } from '../../shared/mcp'
 import { YAN_DIR } from '../paths'
 import { pick } from '../../shared/ui-lang'
+import { WINDOWS_MCP_SERVER_ID } from '../../shared/mcp-native'
 
 export function mcpServersFile(env: NodeJS.ProcessEnv = process.env): string {
   const override = env.YAN_MCP_SERVERS_FILE
@@ -25,6 +26,10 @@ export function mcpServersForProject<T extends McpServerConfig>(
     .map((server) => projectId && !server.projectScope && typeof server.projectEnabled?.[projectId] === 'boolean'
       ? { ...server, enabled: server.projectEnabled[projectId] }
       : server)
+}
+
+export function hostMcpServersForProject(servers: readonly McpServerConfig[], projectId: string | undefined): McpServerConfig[] {
+  return mcpServersForProject(servers.filter((server) => server.id === WINDOWS_MCP_SERVER_ID), projectId)
 }
 
 const TRANSPORTS = new Set(['stdio', 'http'])

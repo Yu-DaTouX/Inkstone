@@ -27,7 +27,7 @@ try {
         list: () => manager.configs,
         listServerIds: () => manager.configs.map((config) => config.id),
         statusOf: (id) => ({ status: manager.configs.some((config) => config.id === id) ? 'ready' : 'error' }),
-        toolCountOf: (id) => (id === 'legacy' ? 2 : null),
+        toolCountOf: (id) => (id === 'windows-mcp' ? 2 : null),
         listToolsCached: async () => [{ name: 'a' }, { name: 'b' }, { name: 'c' }],
         disconnect: async (id) => { manager.disconnected.push(id); manager.configs = manager.configs.filter((config) => config.id !== id); return true },
         syncOptions: [],
@@ -49,7 +49,7 @@ try {
     }
     const harness = (options = {}) => {
       const env = {
-        servers: options.servers ?? [{ id: 'legacy', transport: 'stdio', command: 'node' }],
+        servers: options.servers ?? [{ id: 'windows-mcp', transport: 'stdio', command: 'uvx' }],
         error: options.error,
         projectId: options.projectId,
         created: []
@@ -69,8 +69,8 @@ try {
     {
       const { connections, env } = harness({
         servers: [
+          { id: 'windows-mcp', transport: 'stdio', command: 'uvx' },
           { id: 'legacy', transport: 'stdio', command: 'node' },
-          { id: 'other-project', transport: 'stdio', command: 'node', projectScope: 'p2' },
           { id: 'stale-managed', transport: 'http', url: 'https://managed.example/mcp', ownedBy: 'inkstone', appHost: { at: '2026-11-01T00:00:00.000Z', natives: [] } }
         ],
         error: 'broken entry',
@@ -78,7 +78,7 @@ try {
       })
       ok(connections.current() === undefined && connections.configError() === undefined, '未取用前不创建连接管理器')
       const manager = connections.connectionManager()
-      ok(env.created.length === 1 && JSON.stringify(manager.listServerIds()) === JSON.stringify(['legacy', 'stale-managed']), '本项目可见的服务都交给连接管理器，旧的托管标记不再分流')
+      ok(env.created.length === 1 && JSON.stringify(manager.listServerIds()) === JSON.stringify(['windows-mcp']), '只有 windows-mcp 能直连；未执行迁移的普通和旧托管服务都不接入')
       ok(connections.configError() === 'broken entry', '记录最近一次读配置的错误')
       env.error = undefined
       ok(connections.connectionManager() === manager && env.created.length === 1, '再次取用时复用同一个管理器')
@@ -86,22 +86,22 @@ try {
     }
 
     {
-      const { connections, env } = harness({ servers: [{ id: 'legacy', transport: 'stdio', command: 'node' }, { id: 'gone', transport: 'stdio', command: 'node' }] })
+      const { connections, env } = harness()
       const manager = connections.connectionManager()
       const release = gate()
-      manager.releases.set('gone', release)
-      env.servers = [{ id: 'legacy', transport: 'stdio', command: 'node' }]
+      manager.releases.set('windows-mcp', release)
+      env.servers = []
       connections.connectionManager()
       const snapshot = connections.holderSnapshot().services
-      ok(snapshot.some((service) => service.serverId === 'gone' && service.status === 'connecting'), '移除的服务在关闭确认前仍算旧持有者')
+      ok(snapshot.some((service) => service.serverId === 'windows-mcp' && service.status === 'connecting'), '移除的服务在关闭确认前仍算旧持有者')
       release.open({ confirmed: true, unknown: 0 })
       await settle()
-      ok(!connections.holderSnapshot().services.some((service) => service.serverId === 'gone'), '关闭确认后不再算旧持有者')
+      ok(!connections.holderSnapshot().services.some((service) => service.serverId === 'windows-mcp'), '关闭确认后不再算旧持有者')
     }
 
     {
       const { connections } = harness()
-      const verified = await connections.verify('legacy')
+      const verified = await connections.verify('windows-mcp')
       ok(verified.status === 'ready' && verified.toolCount === 3, '旧服务检查刷新工具清单')
       let failure
       try {
@@ -110,19 +110,19 @@ try {
         failure = error
       }
       ok(failure instanceof Error && !failure.code, '当前 runner 没有的服务直接报错')
-      ok(await connections.disconnect('legacy') === true && connections.current().disconnected.includes('legacy'), '旧服务断开交给旧连接管理器')
+      ok(await connections.disconnect('windows-mcp') === true && connections.current().disconnected.includes('windows-mcp'), '旧服务断开交给旧连接管理器')
     }
 
     {
       const { connections } = harness({
         servers: [
-          { id: 'legacy', title: 'Legacy', transport: 'http', url: 'https://legacy.example:8443/mcp', effect: 'read' }
+          { id: 'windows-mcp', transport: 'http', url: 'https://fixture.example:8443/mcp', effect: 'read' }
         ],
         projectId: 'p1'
       })
       const servers = await connections.settingsServers()
-      const legacy = servers.find((server) => server.id === 'legacy')
-      ok(servers.length === 1 && legacy?.ownedBy === 'pi' && legacy.endpointOrigin === 'https://legacy.example:8443' && legacy.toolCount === 2 && legacy.effect === 'read', '设置页列出服务并只给出端点来源')
+      const windows = servers.find((server) => server.id === 'windows-mcp')
+      ok(servers.length === 1 && windows?.ownedBy === 'pi' && windows.endpointOrigin === 'https://fixture.example:8443' && windows.toolCount === 2 && windows.effect === 'read', '设置页列出服务并只给出端点来源')
     }
 
     {
@@ -158,7 +158,7 @@ try {
       manager.syncServers = (next) => { syncs.push(next.map((config) => config.id)); return baseSync(next) }
       env.servers = [{ id: 'legacy', transport: 'stdio', command: 'node' }]
       ok((await connections.syncChanged()) === 'synced' && syncs.length === 1 && manager.closed === 0 && env.created.length === 1, '空闲时只做差量同步，不关闭整个管理器也不新建')
-      ok(manager.configs.map((config) => config.id).join() === 'legacy', '同步后管理器只剩配置里的服务')
+      ok(manager.configs.length === 0, '同步后旧服务仍不进入直连列表')
 
       env.servers = [{ id: 'legacy', transport: 'stdio', command: 'node' }, { id: 'windows-mcp', transport: 'stdio', command: 'uvx' }]
       manager.busy = true
@@ -169,7 +169,7 @@ try {
       for (const waiter of manager.idleWaiters.splice(0)) waiter()
       await settle()
       await settle()
-      ok(syncs.length === before + 1 && manager.configs.map((config) => config.id).join() === 'legacy,windows-mcp', '空闲后补做同步')
+      ok(syncs.length === before + 1 && manager.configs.map((config) => config.id).join() === 'windows-mcp', '空闲后补做同步，只接入 windows-mcp')
       ok(manager.closed === 0, '延后同步也不关闭整个管理器')
     }
 
@@ -186,7 +186,7 @@ try {
       manager.syncOptions.length = 0
       env.servers = [{ id: 'legacy', transport: 'stdio', command: 'node' }]
       ok((await connections.syncChanged({ immediate: true, cancelInFlight: '电脑操作已被关闭' })) === 'synced', '关闭电脑操作或调低权限：正忙也立即同步，不延后')
-      ok(manager.configs.map((config) => config.id).join() === 'legacy', '立即同步后 windows-mcp 已从管理器移除')
+      ok(manager.configs.length === 0, '立即同步后 windows-mcp 已从管理器移除，旧服务未接入')
       ok(manager.syncOptions.length === 1 && manager.syncOptions[0].cancelInFlight === '电脑操作已被关闭', '立即同步把中止进行中调用的提示交给管理器')
       ok(manager.idleWaiters.length === 0, '立即同步不再登记等待')
       ok(manager.aborts.length === 1 && manager.aborts[0] === '电脑操作已被关闭', '急停直接中止电脑操作调用，不依赖配置有没有变化')

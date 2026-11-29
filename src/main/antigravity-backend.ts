@@ -20,7 +20,7 @@ import { antigravityMcpFingerprint, antigravityMcpServices, warmAntigravityMcp, 
 import { readAntigravityPreference, saveAntigravityPreference } from './antigravity-preferences'
 import { buildElicitationUi } from './antigravity-elicitation'
 import { splitAntigravityErrorLine } from './antigravity-error-line'
-import { loadMcpServers, mcpServersFile, mcpServersForProject } from './mcp/config'
+import { hostMcpServersForProject, loadMcpServers, mcpServersFile } from './mcp/config'
 import { McpConnectionManager } from './mcp/connection-manager'
 import type { RunnerMcpConnections } from './mcp/runner-connections'
 import type { McpCommandHost } from './agent-commands/mcp-command'
@@ -932,7 +932,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
 
   async currentMcpFingerprint(): Promise<string> {
     const trusted = await trustStatus(this.host.cwd).then(({ trusted }) => trusted, () => false)
-    const hostConfigs = mcpServersForProject(loadMcpServers().servers, this.host.capabilityOpts?.projectId)
+    const hostConfigs = hostMcpServersForProject(loadMcpServers().servers, this.host.capabilityOpts?.projectId)
     return antigravityMcpFingerprint({ agentDir: PI_AGENT_DIR, cwd: this.host.cwd, trusted, hostConfigs })
   }
 
