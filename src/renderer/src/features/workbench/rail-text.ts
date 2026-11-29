@@ -45,7 +45,6 @@ export interface RailText {
   localOnly: string
   upstream: (name: string) => string
   worktree: string
-  worktreeTip: string
   compactLeft: string
   windowLeft: string
   compactReached: string
@@ -107,7 +106,6 @@ const ZH: RailText = {
   localOnly: '仅本地',
   upstream: (name) => `上游 ${name}`,
   worktree: '工作树',
-  worktreeTip: '这个文件夹是主仓库的一个工作树',
   compactLeft: '离自动压缩',
   windowLeft: '剩余',
   compactReached: '已到自动压缩线',
@@ -169,7 +167,6 @@ const EN: RailText = {
   localOnly: 'Local only',
   upstream: (name) => `Upstream ${name}`,
   worktree: 'Worktree',
-  worktreeTip: 'This folder is a worktree of the main repository',
   compactLeft: 'Until auto-compact',
   windowLeft: 'Free',
   compactReached: 'At auto-compact line',

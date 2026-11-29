@@ -117,6 +117,7 @@ export interface RailRowProps {
   hint?: string
   truncate?: 'start' | 'middle'
   title?: string
+  noTip?: boolean
   icon?: ReactNode
   dot?: StatusDotKind
   value?: ReactNode
@@ -138,6 +139,7 @@ export function RailRow({
   hint,
   truncate,
   title,
+  noTip,
   icon,
   dot,
   value,
@@ -153,7 +155,7 @@ export function RailRow({
   children,
   ...rest
 }: RailRowProps) {
-  const tip = title ?? label
+  const tip = noTip ? undefined : (title ?? label)
   const body = (
     <>
       <span className="ui-rail-row__lead" aria-hidden="true">

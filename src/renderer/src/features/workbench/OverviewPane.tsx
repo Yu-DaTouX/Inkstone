@@ -288,6 +288,7 @@ function RailRowMenu({
   truncate,
   icon,
   title,
+  noTip,
   menuLabel,
   items,
   onAction,
@@ -296,7 +297,8 @@ function RailRowMenu({
   label: string
   truncate?: 'start'
   icon: ReactNode
-  title: string
+  title?: string
+  noTip?: boolean
   menuLabel: string
   items: RowMenuItem[]
   onAction: (key: RowMenuKey) => void
@@ -309,6 +311,7 @@ function RailRowMenu({
       label={label}
       truncate={truncate}
       title={title}
+      noTip={noTip}
       icon={icon}
       onPress={() => setOpen(true)}
       buttonProps={{ ref: anchor, 'aria-haspopup': 'menu', 'aria-expanded': open, 'data-testid': testId }}
@@ -1011,8 +1014,8 @@ export const OverviewPane = memo(function OverviewPane({ owner, onOpenView }: Ov
             <RailRowMenu
               label={cwd}
               truncate="start"
-              icon={<FolderGit2 size={14} aria-label={rail.worktree} />}
-              title={`${rail.worktreeTip}\n${cwd}`}
+              icon={<GitBranch size={14} aria-label={rail.worktree} />}
+              noTip
               menuLabel={rail.folderMenu}
               testId="wb-rail-worktree"
               onAction={(key) => runRowAction(key, cwd)}
