@@ -202,10 +202,30 @@ function diffStats(before?: string, after?: string): { added: number; removed: n
 
   const n = midA.length
   const m = midB.length
-  const dp: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0))
+  const ids = new Map<string, number>()
+  const idOf = (line: string): number => {
+    let id = ids.get(line)
+    if (id === undefined) {
+      id = ids.size
+      ids.set(line, id)
+    }
+    return id
+  }
+  const idA = Int32Array.from(midA, idOf)
+  const idB = Int32Array.from(midB, idOf)
+  const width = m + 1
+  const dp = new Int32Array((n + 1) * width)
   for (let i = n - 1; i >= 0; i--) {
+    const row = i * width
+    const next = row + width
+    const ai = idA[i]
     for (let j = m - 1; j >= 0; j--) {
-      dp[i][j] = midA[i] === midB[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1])
+      if (ai === idB[j]) dp[row + j] = dp[next + j + 1] + 1
+      else {
+        const down = dp[next + j]
+        const right = dp[row + j + 1]
+        dp[row + j] = down >= right ? down : right
+      }
     }
   }
 
@@ -213,11 +233,11 @@ function diffStats(before?: string, after?: string): { added: number; removed: n
   let i = 0
   let j = 0
   while (i < n && j < m) {
-    if (midA[i] === midB[j]) {
+    if (idA[i] === idB[j]) {
       lines.push(`  ${midA[i]}`)
       i++
       j++
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+    } else if (dp[(i + 1) * width + j] >= dp[i * width + j + 1]) {
       lines.push(`- ${midA[i]}`)
       removed++
       i++
