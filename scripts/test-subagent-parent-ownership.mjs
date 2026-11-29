@@ -105,12 +105,18 @@ export async function runSubagentParentOwnershipTests(ok) {
       const indexFile = fileURLToPath(new URL('../src/main/index.ts', import.meta.url))
       const source = await fs.readFile(indexFile, 'utf8')
       const sf = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true)
-      const names = ['normalizeExpectedRuntime', 'targetMatchesExpected', 'resolveExpectedTarget', 'parentContextFromOwner', 'captureDefaultParent', 'parentContextFromCapture', 'resolveSubagentParentContext', 'adoptSubagentParentSessions', 'pushRunners']
+      const names = ['targetMatchesExpected', 'resolveExpectedTarget', 'parentContextFromOwner', 'captureDefaultParent', 'parentContextFromCapture', 'resolveSubagentParentContext', 'adoptSubagentParentSessions', 'pushRunners']
       const extracted = names.map((name) => {
         const node = sf.statements.find((n) => ts.isFunctionDeclaration(n) && n.name?.text === name)
         if (!node) throw new Error('Missing ' + name)
         return node.getText(sf)
       }).join('\n')
+      const expectedRuntime = await loadBundle(
+        fileURLToPath(new URL('../src/main/runs/expected-runtime.ts', import.meta.url)),
+        dir,
+        'expected-runtime'
+      )
+      if (!expectedRuntime.normalizeExpectedRuntime) throw new Error('Missing normalizeExpectedRuntime')
       const code = ts.transpileModule(extracted, {
         compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
       }).outputText
@@ -142,6 +148,7 @@ export async function runSubagentParentOwnershipTests(ok) {
       const context = {
         runners: registry,
         RuntimeRef: runState.RuntimeRef,
+        normalizeExpectedRuntime: expectedRuntime.normalizeExpectedRuntime,
         projectIdForCwd: (s, cwd) => s.projects.find((p) => p.cwd === cwd)?.id
       }
       vm.createContext(context)

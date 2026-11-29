@@ -14,9 +14,9 @@ import { disposeGitReadHost } from './git-read-host'
 import { disposeContentSearch } from './file-content-search'
 import { join, dirname, isAbsolute, resolve } from 'node:path'
 import { release as osRelease } from 'node:os'
-import { constants as fsConstants, appendFileSync, existsSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
 import { logMainEvent, mainLogDir as crashLogDir } from './main-log'
-import { access, readdir, readFile, stat } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { loadModelPricing } from './model-pricing'
@@ -124,6 +124,9 @@ import { lockDataRoot } from '../core/data-root-lock'
 import { executionBusy } from '../core/run-state'
 import { setLocalModelBusyChecker, startLocalModelIdleUnload, type LocalModelEndpoint } from './local-model-launch'
 import { RuntimeRef } from '../shared/runs'
+import { normalizeExpectedRuntime, type ExpectedRuntimeInput } from './runs/expected-runtime'
+import { validateCwd } from './cwd-validation'
+import { createLaunchResources, MODEL_CALL_PROVIDER_FILES, YAN_THIN_EXTENSION_FILES } from './launch-resources'
 import { isWithin } from './file-path-gate'
 import { SubagentService } from './subagent-service'
 import { LookupCommands } from './lookup-commands'
@@ -185,6 +188,16 @@ import { redactSecretText } from '../shared/redact-diagnostic'
 import type { FileRequestContext, MainPush, QueueSnapshot, RunnerStatus, RuntimeEnvelope, SessionState, TerminalProgramStatus } from '../shared/ipc'
 
 const __dirname_ = fileURLToPath(new URL('.', import.meta.url))
+
+const flatLaunchResources = createLaunchResources({
+  appDir: __dirname_,
+  resourcesPath: process.resourcesPath,
+  cwd: () => process.cwd(),
+  pluginExtensionPaths: () => bundledPlugins.extensionPaths(),
+  pluginSkillPaths: (extensionPaths) => bundledPlugins.skillPaths(extensionPaths),
+  isAgentContextExtension
+})
+const { yanThinResourcePath, yanThinExtensions, launchResources, providerExtensionPaths, yanThinExtensionPaths } = flatLaunchResources
 
 let exitReason: string | undefined
 let exitSource: string | undefined
@@ -587,7 +600,7 @@ const bundledPlugins = new BundledPlugins({
 configurePluginCommands((command, params, context, signal) => bundledPlugins.command(command, params, context, signal))
 
 async function runBundledPluginAction(id: string, action: string): Promise<Awaited<ReturnType<BundledPlugins['action']>>> {
-  launchResourceCache = null
+  flatLaunchResources.invalidate()
   try {
     const result = await bundledPlugins.action(id, action)
     const url = (result.status as { url?: unknown } | undefined)?.url
@@ -598,98 +611,11 @@ async function runBundledPluginAction(id: string, action: string): Promise<Await
     }
     return result
   } finally {
-    launchResourceCache = null
+    flatLaunchResources.invalidate()
   }
 }
 
-function bundledSkillPaths(): string[] {
-  const roots = [
-    process.resourcesPath ? join(process.resourcesPath, 'yan-skills') : '',
-    join(__dirname_, '..', '..', 'resources', 'skills'),
-    join(process.cwd(), 'resources', 'skills')
-  ].filter(Boolean)
-  const root = roots.find((dir) => existsSync(dir))
-  if (!root) return []
-  try {
-    return readdirSync(root, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => join(root, entry.name, 'SKILL.md'))
-      .filter((file) => existsSync(file))
-  } catch {
-    return []
-  }
-}
-
-const foundYanThinResources = new Map<string, string>()
-
-function yanThinResourcePath(file: string): string | undefined {
-  const known = foundYanThinResources.get(file)
-  if (known) return known
-  const candidates = [
-    process.resourcesPath ? join(process.resourcesPath, 'yan-thin', file) : '',
-    join(__dirname_, '..', '..', 'resources', 'pi-extensions', file),
-    join(process.cwd(), 'resources', 'pi-extensions', file)
-  ].filter(Boolean)
-  const found = candidates.find((p) => existsSync(p))
-  if (found) foundYanThinResources.set(file, found)
-  return found
-}
-
-const YAN_THIN_EXTENSION_FILES = {
-  codemodeExtension: 'codemode-policy.js',
-  questionExtension: 'question.js',
-  promptSuggestionExtension: 'prompt-suggestion.js',
-  shellFallbackExtension: 'shell-fallback.js',
-  responseDetailExtension: 'response-detail.js',
-  preambleExtension: 'preamble.js',
-  languageExtension: 'language.js',
-  userAddressExtension: 'user-address.js',
-  ultracodeExtension: 'ultracode.js',
-  turnModelSwitchExtension: 'turn-model-switch.js',
-  capabilityGuideExtension: 'capability-guide.js',
-  phoneToolsExtension: 'phone-tools.js',
-  computerToolsExtension: 'computer-tools.js',
-  autoCompactExtension: 'auto-compact.js',
-  contextCompactExtension: 'context-compact.js',
-  contextUsageExtension: 'context-usage.js',
-  imageLabelsExtension: 'image-labels.js',
-  nativeSessionExtension: 'native-session-bridge.js',
-  hostToolTokenExtension: 'host-tool-token.js',
-  repeatGuardExtension: 'repeat-guard.js',
-  dangerGuardExtension: 'danger-guard.js'
-} as const
-
-const PROVIDER_EXTENSION_FILES = ['commandcode.js', 'provider-diagnostics.js', 'anthropic-progress-updates.js', 'cache-retention.js', 'parallel-tool-calls.js', 'native-web-search.js', 'fast-mode.js'] as const
-const MODEL_CALL_PROVIDER_FILES = ['commandcode.js'] as const
 setModelCallProviderExtensions(() => MODEL_CALL_PROVIDER_FILES.map(yanThinResourcePath).filter((p): p is string => !!p))
-
-function yanThinExtensions(): { -readonly [K in keyof typeof YAN_THIN_EXTENSION_FILES]: string | undefined } {
-  const entries = Object.entries(YAN_THIN_EXTENSION_FILES).map(([key, file]) => [key, yanThinResourcePath(file)])
-  return Object.fromEntries(entries) as { -readonly [K in keyof typeof YAN_THIN_EXTENSION_FILES]: string | undefined }
-}
-
-let launchResourceCache: { at: number; providers: string[]; skills: string[]; signature: string } | null = null
-
-function launchResources(): { providers: string[]; skills: string[]; signature: string } {
-  if (launchResourceCache && Date.now() - launchResourceCache.at < 2000) return launchResourceCache
-  const pluginExtensions = bundledPlugins.extensionPaths()
-  const providers = [...PROVIDER_EXTENSION_FILES.map(yanThinResourcePath).filter((p): p is string => !!p), ...pluginExtensions]
-  const skills = [...bundledSkillPaths(), ...bundledPlugins.skillPaths(pluginExtensions)]
-  const signature = JSON.stringify([...providers, ...skills].map((path) => {
-    try { return `${path}@${statSync(path).mtimeMs}` } catch { return path }
-  }))
-  launchResourceCache = { at: Date.now(), providers, skills, signature }
-  return launchResourceCache
-}
-
-function providerExtensionPaths(): string[] {
-  return launchResources().providers
-}
-
-function yanThinExtensionPaths(): string[] {
-  return [...Object.values(yanThinExtensions()), ...providerExtensionPaths()]
-    .filter((p): p is string => !!p && isAgentContextExtension(p))
-}
 
 function push(msg: MainPush): void {
   remoteAccess?.publish(msg)
@@ -1071,19 +997,6 @@ function scheduleEpochSnapshots(): void {
     }
     for (const key of [...publishedRunnerGenerations.keys()]) if (!live.has(key)) publishedRunnerGenerations.delete(key)
   })
-}
-
-type ExpectedRuntimeInput = RuntimeRef
-
-function normalizeExpectedRuntime(input: unknown): ExpectedRuntimeInput | null | 'invalid' {
-  if (input === undefined || input === null) return null
-  if (typeof input !== 'object') return 'invalid'
-  const { sessionId, runId, generation } = input as Record<string, unknown>
-  if (sessionId !== undefined && (typeof sessionId !== 'string' || !sessionId)) return 'invalid'
-  if (runId !== undefined && (typeof runId !== 'string' || !runId)) return 'invalid'
-  if (generation !== undefined && (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation <= 0)) return 'invalid'
-  if (sessionId === undefined && runId === undefined && generation === undefined) return 'invalid'
-  return { sessionId, runId, generation }
 }
 
 function targetMatchesExpected(id: string, expected: ExpectedRuntimeInput | null): boolean {
@@ -1513,24 +1426,6 @@ async function relocateMissingCwd(missing: string): Promise<string | null> {
   while (!existsSync(near) && dirname(near) !== near) near = dirname(near)
   const picked = await dialog.showOpenDialog(win, { title: pick('选择这个会话的项目文件夹', 'Choose the project folder for this session'), defaultPath: near, properties: ['openDirectory'] })
   return picked.canceled ? null : picked.filePaths[0] ?? null
-}
-
-async function validateCwd(cwd: unknown): Promise<{ ok: true; cwd: string } | { ok: false; error: string }> {
-  if (typeof cwd !== 'string' || !cwd.trim()) {
-    return { ok: false, error: pick('工作目录不能为空', 'Working folder is required') }
-  }
-  const raw = cwd.trim()
-  const absolute = resolve(raw)
-  try {
-    const info = await stat(absolute)
-    if (!info.isDirectory()) {
-      return { ok: false, error: pick(`工作目录不是文件夹：${raw}`, `Working folder is not a folder: ${raw}`) }
-    }
-    await access(absolute, fsConstants.R_OK)
-    return { ok: true, cwd: absolute }
-  } catch {
-    return { ok: false, error: pick(`工作目录不存在或不可访问：${raw}`, `Working folder does not exist or is inaccessible: ${raw}`) }
-  }
 }
 
 interface SessionMoveJob {

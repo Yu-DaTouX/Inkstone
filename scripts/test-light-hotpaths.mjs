@@ -17,16 +17,19 @@ let checks = 0
 const check = (condition, label) => { assert(condition, label); checks++ }
 try {
   const sourceTree = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true)
-  const ownershipHelperNames = ['normalizeExpectedRuntime', 'targetMatchesExpected', 'resolveExpectedTarget', 'pinSendTarget', 'pinnedTargetMatches']
+  const ownershipHelperNames = ['targetMatchesExpected', 'resolveExpectedTarget', 'pinSendTarget', 'pinnedTargetMatches']
   const ownershipHelpers = ownershipHelperNames.map(name => {
     const node = sourceTree.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name)
     assert(node, `Missing production helper: ${name}`)
     return node.getText(sourceTree)
   }).join('\n')
+  const expectedRuntimeBundle = await build({ entryPoints: [resolve('src/main/runs/expected-runtime.ts')], bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent' })
+  const { normalizeExpectedRuntime } = await import(`data:text/javascript;base64,${Buffer.from(expectedRuntimeBundle.outputFiles[0].text).toString('base64')}`)
+  assert(normalizeExpectedRuntime, 'Missing production helper: normalizeExpectedRuntime')
   const runsBundle = await build({ entryPoints: [resolve('src/shared/runs.ts')], bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent' })
   const { RuntimeRef } = await import(`data:text/javascript;base64,${Buffer.from(runsBundle.outputFiles[0].text).toString('base64')}`)
   assert(RuntimeRef?.matches, 'Missing production helper: RuntimeRef.matches')
-  const ownershipDeps = ownershipHelpers
+  const ownershipDeps = `const normalizeExpectedRuntime = globalThis.normalizeExpectedRuntime;\n` + ownershipHelpers
   const compileHandler = async (name, end, ports, prelude = '') => {
     const start = agentIpcSource.indexOf(`  handle('yan:${name}',`)
     assert(start >= 0)
@@ -34,7 +37,7 @@ try {
     const { transform } = await import('esbuild')
     const js = await transform(ownershipDeps + '\n' + prelude + '\n' + text, { loader: 'ts', target: 'es2022' })
     let callback
-    vm.runInNewContext(js.code, { RuntimeRef, ...ports, handle: (_channel, handler) => { callback = handler } })
+    vm.runInNewContext(js.code, { RuntimeRef, normalizeExpectedRuntime, ...ports, handle: (_channel, handler) => { callback = handler } })
     return callback
   }
 

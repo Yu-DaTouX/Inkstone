@@ -97,6 +97,7 @@ import { createStreamLoopDetector, type LoopHit } from '../shared/stream-loop-de
 import { AutoContinueBudget, StreamLoopGuard, streamLoopGuardEnabled } from './stream-loop-guard'
 import { skillsFromCommands, type RawSkillCommand } from './capabilities/skill-service'
 import { CapabilityAcquisition } from './capabilities/acquisition-commands'
+import { projectCapabilityDiscovery } from './capabilities/discovery-settings'
 
 import { BrowserCommands } from './browser-commands'
 import { TerminalAgentCommands } from './terminal-agent'
@@ -1936,55 +1937,7 @@ export class AgentController extends EventEmitter {
 
   async discoverCapabilitiesForSettings(queryText: string) {
     const result = await this.acquisition.runCapabilitiesDiscover({ queryText })
-    const rawData = result.data
-    if (!rawData || typeof rawData !== 'object' || Array.isArray(rawData)) {
-      throw new CapabilityCommandError('capability_discovery_invalid', '能力目录返回的数据格式无效，请重试')
-    }
-    const candidateData = rawData as Record<string, unknown>
-    if (typeof candidateData.query !== 'string' || !Array.isArray(candidateData.sources) || !Array.isArray(candidateData.candidates)) {
-      throw new CapabilityCommandError('capability_discovery_invalid', '能力目录返回的数据格式无效，请重试')
-    }
-    const data = candidateData as {
-      query: string
-      reason: string | null
-      sources: Array<{ sourceId: string; ok: boolean; pages: number; candidateCount: number }>
-      candidates: Array<{
-        candidateId: string
-        kind: 'skill' | 'mcp-server'
-        title: string
-        summary: string
-        publisher?: string
-        version?: string
-        requirements: string[]
-        verification: 'metadata-only' | 'source-checked' | 'smoke-passed'
-        installKind: 'skill-files' | 'pi-package' | 'mcp-package' | 'remote'
-        score: number
-        scoreReasons: string[]
-      }>
-    }
-    const sourceIds = new Set(['github-skills', 'npm-registry', 'mcp-registry', 'skill-directory'])
-    return {
-      query: data.query,
-      reason: data.candidates.length === 0 && data.reason
-        ? (data.sources.length > 0 && data.sources.every((source) => !source.ok) ? 'unavailable' : 'no-candidates')
-        : null,
-      sources: data.sources
-        .filter((source) => sourceIds.has(source.sourceId))
-        .map(({ sourceId, ok, pages, candidateCount }) => ({ sourceId, ok, pages, candidateCount })),
-      candidates: data.candidates.map((candidate) => ({
-        candidateId: candidate.candidateId,
-        kind: candidate.kind,
-        title: candidate.title,
-        summary: candidate.summary,
-        ...(candidate.publisher ? { publisher: candidate.publisher } : {}),
-        ...(candidate.version ? { version: candidate.version } : {}),
-        requirements: candidate.requirements,
-        verification: candidate.verification,
-        installKind: candidate.installKind,
-        score: candidate.score,
-        scoreReasons: candidate.scoreReasons
-      }))
-    }
+    return projectCapabilityDiscovery(result.data)
   }
 
   private async currentUserRound(): Promise<number> {

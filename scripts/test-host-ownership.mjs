@@ -10,12 +10,22 @@ export async function runHostOwnershipTests(ok) {
   const indexFile = fileURLToPath(new URL('../src/main/index.ts', import.meta.url))
   const source = await fs.readFile(indexFile, 'utf8')
   const sf = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true)
-  const names = ['normalizeExpectedRuntime', 'targetMatchesExpected', 'resolveExpectedTarget', 'pinSendTarget', 'pinnedTargetMatches']
+  const names = ['targetMatchesExpected', 'resolveExpectedTarget', 'pinSendTarget', 'pinnedTargetMatches']
   const extracted = names.map((name) => {
     const node = sf.statements.find((n) => ts.isFunctionDeclaration(n) && n.name?.text === name)
     if (!node) throw new Error('Missing ' + name)
     return node.getText(sf)
   }).join('\n')
+  const expectedRuntime = await build({
+    entryPoints: [fileURLToPath(new URL('../src/main/runs/expected-runtime.ts', import.meta.url))],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    write: false
+  })
+  const { normalizeExpectedRuntime } = await import(
+    `data:text/javascript;base64,${Buffer.from(expectedRuntime.outputFiles[0].text).toString('base64')}`
+  )
   const code = ts.transpileModule(extracted, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
   }).outputText
@@ -81,7 +91,7 @@ export async function runHostOwnershipTests(ok) {
   const context = { runners: registry, RuntimeRef }
   vm.createContext(context)
   vm.runInContext(code, context)
-  const { normalizeExpectedRuntime, targetMatchesExpected, resolveExpectedTarget } = context
+  const { targetMatchesExpected, resolveExpectedTarget } = context
 
   {
     ok(normalizeExpectedRuntime(undefined) === null, 'undefined → null（老调用）')
@@ -184,6 +194,7 @@ export async function runHostOwnershipTests(ok) {
       reserveWorkspaceMutation: () => () => {},
       warnSharedCwdOnce: () => {},
       userMessageSent: () => {},
+      normalizeExpectedRuntime,
       RuntimeRef
     })
     vm.runInContext(sendCode, context)
@@ -291,6 +302,7 @@ export async function runHostOwnershipTests(ok) {
       reserveWorkspaceMutation: () => () => {},
       warnSharedCwdOnce: () => {},
       userMessageSent: () => {},
+      normalizeExpectedRuntime,
       RuntimeRef
     })
     vm.runInContext(sendCode, context)

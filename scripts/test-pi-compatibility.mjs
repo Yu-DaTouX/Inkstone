@@ -131,11 +131,11 @@ async function runBundledRuntimeTests() {
   const { version } = JSON.parse(await readFile(join(runtime, 'package.json'), 'utf8'))
   const cli = join(runtime, 'dist/bundle/cli.js')
   const extensionDir = resolve('resources/pi-extensions')
-  const app = await readFile(resolve('src/main/index.ts'), 'utf8')
+  const app = await readFile(resolve('src/main/launch-resources.ts'), 'utf8')
   const agent = await readFile(resolve('src/main/agent.ts'), 'utf8')
   const desktopBlock = app.match(/const YAN_THIN_EXTENSION_FILES = \{([\s\S]*?)\} as const/)?.[1] ?? ''
   const desktop = Object.fromEntries([...desktopBlock.matchAll(/(\w+Extension): '([^']+\.js)'/g)].map(([, key, file]) => [key, file]))
-  const providerLine = app.match(/^const PROVIDER_EXTENSION_FILES = .*$/m)?.[0] ?? ''
+  const providerLine = app.match(/^export const PROVIDER_EXTENSION_FILES = .*$/m)?.[0] ?? ''
   const providers = [...providerLine.matchAll(/'([^']+\.js)'/g)].map(([, file]) => file)
   const extArgs = agent.match(/args: skipLaunch \? skipLaunch\.args : agentOwnedPiArgs\(\[([\s\S]*?)\], nativeTools\)/)?.[1] ?? ''
   const ordered = [...extArgs.matchAll(/this\.(\w+Extension|providerExtensions)\s*(?:\?|\.flatMap)/g)]
