@@ -31,7 +31,13 @@ files:
   - 'node_modules/@yuuang/ffi-rs-*/**'
   - 'node_modules/pdfjs-dist/**'
   - '!out/test/**'
-  - '!**/*.{map,md,ts,tsx,tsbuildinfo}'
+  - '!**/*.{map,md,ts,tsx,tsbuildinfo,pdb}'
+  - '!node_modules/node-pty/{deps,third_party,scripts,src,typings}/**'
+  - '!node_modules/node-pty/prebuilds/{darwin-arm64,darwin-x64,win32-arm64}/**'
+  - '!node_modules/@yuuang/ffi-rs-win32-ia32-msvc/**'
+  - '!node_modules/pdfjs-dist/{build,web,image_decoders,types}/**'
+  - '!node_modules/pdfjs-dist/legacy/{web,image_decoders}/**'
+  - '!node_modules/pdfjs-dist/legacy/build/{*.min.mjs,pdf.sandbox*}'
 
 extraResources:
   - from: resources/browser-cookie-bridge
@@ -48,7 +54,7 @@ extraResources:
     filter: ['**/*']
   - from: resources/pi-runtime/node_modules
     to: pi-runtime/node_modules
-    filter: ['**/*']
+    filter: ['**/*', '!**/*.{map,d.ts,d.mts,d.cts}']
   - from: resources/pi-runtime/docs
     to: pi-runtime/docs
     filter: ['codemode.md']
