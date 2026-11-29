@@ -1,16 +1,19 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
+import { EventEmitter, once } from 'node:events'
 import { mock } from 'node:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
+import { callHostTool } from '../resources/pi-extensions/host-tool-call.js'
+import { createQuestionTool } from '../resources/pi-extensions/question.js'
 
 const dir = await mkdtemp(resolve('node_modules/.inkstone-question-timeout-'))
 try {
   const file = join(dir, 'question.mjs')
-  await build({ stdin: { contents: `export * from './src/main/ui-requests'; export * from './src/shared/ui-timeout'; export * from './src/renderer/src/state/session-runtime'; export { consumeQuestionPush } from './src/renderer/src/state/push-consumers'`, resolveDir: process.cwd() }, outfile: file, bundle: true, platform: 'node', format: 'esm', packages: 'external', logLevel: 'silent' })
-  const { UiRequests, UI_TIMEOUT_HARD, reduceSessionRuntime, consumeQuestionPush } = await import(pathToFileURL(file).href)
+  await build({ stdin: { contents: `export * from './src/main/ui-requests'; export { CapabilityServer } from './src/main/capability-server'; export * from './src/shared/ui-timeout'; export * from './src/renderer/src/state/session-runtime'; export { consumeQuestionPush } from './src/renderer/src/state/push-consumers'`, resolveDir: process.cwd() }, outfile: file, bundle: true, platform: 'node', format: 'esm', packages: 'external', logLevel: 'silent' })
+  const { UiRequests, CapabilityServer, UI_TIMEOUT_HARD, reduceSessionRuntime, consumeQuestionPush } = await import(pathToFileURL(file).href)
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 })
   const events = [], pi = []
   const ui = new UiRequests({ push: (event) => events.push(event), respondToPi: (response) => pi.push(response) })
@@ -58,7 +61,57 @@ try {
   mock.timers.tick(UI_TIMEOUT_HARD * 2)
   assert.equal(events.filter((e) => e.ch === 'ui-resolved' && e.payload.id === third.id).length, 1)
   assert.equal(events.at(-1).payload.by, 'desktop')
-  console.log('question-timeout: 16 focused checks passed')
+  const bus = new EventEmitter()
+  const toolUi = new UiRequests({ push: (event) => bus.emit(event.ch, event.payload), respondToPi: () => false })
+  const server = new CapabilityServer({
+    opsDir: join(dir, 'ops'),
+    toolBacked: { 'question.ask': 'Use the question tool' },
+    handlers: { async run(_command, params, _ctx, signal) {
+      const response = await toolUi.requestHostUi({ method: 'input', message: params.question, timeout: 100, signal })
+      return { summary: {}, data: { question: params.question, answer: response.value, cancelled: response.cancelled } }
+    } }
+  })
+  const fetch = globalThis.fetch
+  try {
+    const { url, token, toolToken } = await server.start({ sessionId: 's', projectId: 'p' })
+    const env = { YAN_RUNNER_ID: 'test', YAN_CLI_URL: url, YAN_CLI_TOKEN: token, YAN_TOOL_TOKEN: toolToken, YAN_SESSION_ID: 's', YAN_PROJECT_ID: 'p' }
+    const tool = createQuestionTool((args) => callHostTool({ ...args, env }))
+    const transportDeadline = new AbortController()
+    globalThis.fetch = (url, options) => fetch(url, { ...options, signal: transportDeadline.signal })
+
+    const open = async (signal) => {
+      const raised = once(bus, 'ui-request')
+      const result = tool.execute('call', { question: 'Q?' }, signal)
+      const [{ id }] = await Promise.race([raised, result.then((value) => assert.fail(value.content[0].text))])
+      return { id, result }
+    }
+    const waiting = await open()
+    toolUi.startHostUiTimer(waiting.id)
+    transportDeadline.abort(new DOMException('Headers deadline exceeded', 'TimeoutError'))
+    mock.timers.tick(100)
+    const timeout = await waiting.result
+    assert.equal(timeout.isError, undefined, timeout.content[0].text)
+    assert.equal(timeout.details.timedOut, true)
+    assert.match(timeout.content[0].text, /No answer before the question timed out/)
+
+    const answered = await open()
+    await toolUi.respondUi({ id: answered.id, value: 'yes' })
+    assert.equal((await answered.result).content[0].text, 'Answer: yes')
+
+    const controller = new AbortController()
+    const cancelling = await open(controller.signal)
+    const resolved = once(bus, 'ui-resolved')
+    controller.abort()
+    const cancelled = await cancelling.result
+    assert.equal(cancelled.isError, undefined)
+    assert.equal(cancelled.details.cancelled, true)
+    assert.equal((await resolved)[0].id, cancelling.id)
+    assert.equal(toolUi.pendingUiRequests().length, 0)
+  } finally {
+    globalThis.fetch = fetch
+    server.stop()
+  }
+  console.log('question-timeout: card lifecycle and question-tool transport checks passed')
 } finally {
   mock.timers.reset()
   await rm(dir, { recursive: true, force: true })

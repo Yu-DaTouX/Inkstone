@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { request } from 'node:http'
 import { takeHostToolToken } from './host-tool-token.js'
 
 export function hostToolsAvailable(env = process.env) {
@@ -23,7 +24,17 @@ function toolTokenHeader(env) {
   return typeof token === 'string' && token ? { 'x-yan-tool-token': token } : {}
 }
 
-export async function callHostTool({ command, params, toolCallId, cwd, signal, env = process.env, fetchImpl = fetch }) {
+function postQuestion(url, { method, headers, body, signal }) {
+  return new Promise((resolve, reject) => {
+    const req = request(url, { method, headers, signal }, (res) => {
+      resolve({ json: async () => JSON.parse(Buffer.concat(await res.toArray()).toString('utf8')) })
+    })
+    req.once('error', reject)
+    req.end(body)
+  })
+}
+
+export async function callHostTool({ command, params, toolCallId, cwd, signal, env = process.env, fetchImpl = command === 'question.ask' ? postQuestion : fetch }) {
   if (!hostToolsAvailable(env)) return { ok: false, error: 'Inkstone host endpoint is not ready' }
   let response
   try {
