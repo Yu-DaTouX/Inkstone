@@ -7,7 +7,7 @@ export async function runRunnerReclaimTests(ok) {
     stdin: { contents: "export * from './src/main/runners'; export * from './src/main/runner-reclaim'", resolveDir: fileURLToPath(new URL('..', import.meta.url)) },
     bundle: true, platform: 'node', format: 'esm', write: false
   })
-  const { RunnerRegistry, RunnerVisibility, canReclaimIdle, IDLE_RECLAIM_AFTER_MS: T, IDLE_RECLAIM_SCAN_MS } =
+  const { RunnerRegistry, RunnerVisibility, canReclaimIdle, idleReclaimAfterMs, IDLE_RECLAIM_PRESSURE_MS: P, MEMORY_PRESSURE_FREE_BYTES: LOW, IDLE_RECLAIM_AFTER_MS: T, IDLE_RECLAIM_SCAN_MS } =
     await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
   const deferred = () => {
     let resolve
@@ -22,6 +22,7 @@ export async function runRunnerReclaimTests(ok) {
       limit: 3,
       isSessionVisible: () => false,
       onReclaimed: entry => reclaimed.push(entry),
+      freeMemory: () => 64 * 1024 ** 3,
       ...options,
       createAgent: (id, cwd, generation) => {
         const agent = {
@@ -101,6 +102,16 @@ export async function runRunnerReclaimTests(ok) {
     ok(restored.ok && restored.via === 'new', '切回回收会话可以新建实例')
     ok(restored.generation > generation && restored.id !== id, '恢复使用新身份和更高代次')
     ok(f.reg.active().switches.includes('C:/s0.jsonl'), '恢复载入原会话文件')
+    await f.reg.stopAll()
+  }
+  ok(idleReclaimAfterMs(LOW) === T && idleReclaimAfterMs(LOW - 1) === P && P < T, '可用内存低于阈值时缩短空闲回收时间')
+  ok(idleReclaimAfterMs(undefined) === T && idleReclaimAfterMs(NaN) === T, '读不到内存时按常规时间')
+  {
+    const f = await setup({ freeMemory: () => LOW - 1 })
+    f.at(P - 1)
+    ok(await f.reg.reclaimIdle() === null, '内存紧张时也要空闲满短阈值')
+    f.at(P)
+    ok(await f.reg.reclaimIdle() === f.agents[0].id, '内存紧张时空闲满短阈值就回收')
     await f.reg.stopAll()
   }
   {

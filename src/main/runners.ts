@@ -7,7 +7,8 @@ import type { McpServerStatus } from '../shared/mcp'
 import type { RunnerMcpSyncOptions } from './mcp/runner-connections'
 import { executionBusy, runEnvelope, runStatus } from '../core/run-state'
 import { RuntimeRef } from '../shared/runs'
-import { canReclaimIdle, IDLE_RECLAIM_SCAN_MS } from './runner-reclaim'
+import { freemem } from 'node:os'
+import { canReclaimIdle, idleReclaimAfterMs, IDLE_RECLAIM_SCAN_MS } from './runner-reclaim'
 import {
   admissionClaimedBy,
   guardSameCwdExecute,
@@ -235,6 +236,7 @@ export class RunnerRegistry {
     private opts: {
       limit?: number
       now?: () => number
+      freeMemory?: () => number
       isSessionVisible?: (state: ReturnType<AgentController['getState']>) => boolean
       isParentProtected?: (sessionId: string | undefined, runId: string) => boolean
       hasRunningSubagents?: (sessionId: string) => boolean
@@ -285,6 +287,7 @@ export class RunnerRegistry {
     const operation = this.serialize(async () => {
       if (this.disposed) return null
       const now = this.now()
+      const afterMs = idleReclaimAfterMs((this.opts.freeMemory ?? freemem)())
       for (const runner of [...this.runners.values()].sort((a, b) => a.lastActiveAt - b.lastActiveAt)) {
         const state = runner.agent.getState()
         const queue = runner.agent.queueSnapshot()
@@ -305,7 +308,7 @@ export class RunnerRegistry {
         if (facts.active || facts.busy || facts.busyCwd || facts.queued || facts.visible || facts.parentProtected || facts.restarting || (!facts.ready && !facts.dead)) {
           runner.lastActiveAt = now
         }
-        if (!canReclaimIdle(facts, now)) continue
+        if (!canReclaimIdle(facts, now, afterMs)) continue
         const idleMs = now - runner.lastActiveAt
         if (await this.stopOne(runner.id, false, true)) {
           this.opts.onReclaimed?.({ id: runner.id, sessionId: state?.sessionId, idleMs, remaining: this.size })
