@@ -52,6 +52,26 @@ assert.deepEqual(mixed.working.map(view => view.id), ['running'])
 assert.ok(mixed.active.some(view => view.id === 'finished'))
 assert.equal(mixed.active.find(view => view.id === 'active').title, 'Manual')
 
+const completedSessions = ['older', 'newer', 'failed', 'stopped', 'marked', 'archived', 'snoozed', 'working'].map((id) => session(id, {
+  ...(id === 'newer' ? { pinned: true } : {}),
+  ...(id === 'marked' ? { markedUnread: true } : {}),
+  ...(id === 'archived' ? { archivedAt: now - 100 } : {}),
+  ...(id === 'snoozed' ? { snoozedUntil: now + 60000 } : {})
+}))
+const completedRuns = completedSessions.map(({ id }, i) => run(id, id, now - 100 + i, {
+  phase: id === 'failed' ? { kind: 'failed', at: now + i, cause: 'model-error', seen: false }
+    : id === 'stopped' ? { kind: 'stopped', at: now + i, by: 'user' }
+      : { kind: 'done', at: now + i, seen: id === 'marked' }
+}))
+const completion = (runs) => buildSidebarSections(input(completedSessions, runs, { subagentsSince: new Map([['working', now - 200]]) }))
+const beforeSeen = completion(completedRuns)
+assert.deepEqual(beforeSeen.completed.map(view => view.id), ['newer', 'older'])
+assert.deepEqual(beforeSeen.working.map(view => view.id), ['working'])
+assert.deepEqual(beforeSeen.active.map(view => view.id), ['failed', 'stopped', 'marked'])
+const afterSeen = completion(completedRuns.map(r => r.runId === 'newer' ? { ...r, phase: { ...r.phase, seen: true } } : r))
+assert.deepEqual(afterSeen.completed.map(view => view.id), ['older'])
+assert.deepEqual(afterSeen.pinned.map(view => view.id), ['newer'])
+
 const manySessions = Array.from({ length: 200 }, (_, i) => session(`s-${i}`))
 const manyRuns = Array.from({ length: 1200 }, (_, i) => run(`r-${i}`, `s-${i % 220}`, i % 37, {
   sessionPath: manySessions[(i * 7) % manySessions.length].path

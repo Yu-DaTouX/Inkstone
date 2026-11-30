@@ -57,7 +57,7 @@ export function useSidebarSearch(query: string, sections: SidebarSections): Side
   }, [trimmed, searchable])
 
   const all = useMemo(
-    () => [...sections.pinned, ...sections.active, ...sections.working, ...sections.snoozed, ...sections.settled],
+    () => [...sections.completed, ...sections.pinned, ...sections.active, ...sections.working, ...sections.snoozed, ...sections.settled],
     [sections]
   )
   const threads = useMemo(() => all.filter((view) => matchesThread(view, trimmed)), [all, trimmed])

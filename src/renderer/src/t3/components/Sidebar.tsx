@@ -33,6 +33,7 @@ import {
   sidebarMarkerId,
   type SidebarDropTarget,
   type SidebarDropVerb,
+  type SidebarListItem,
   type SidebarSection,
   type SidebarThreadDropPlan
 } from './Sidebar.logic'
@@ -62,6 +63,7 @@ const SIDEBAR_DRAG_LABEL_HEIGHT = 24
 export type SidebarRowVariant = 'card' | 'slim' | 'folder' | 'folder-multiline'
 
 export interface SidebarThreadSections {
+  completed: readonly string[]
   pinned: readonly string[]
   active: readonly string[]
   working: readonly string[]
@@ -71,11 +73,10 @@ export interface SidebarThreadSections {
 
 export interface SidebarRowRenderProps {
   threadKey: string
-  section: SidebarSection
   variant: SidebarRowVariant
   navigationParent?: string
   dropVerb: SidebarDropVerb | null
-  sortable: SidebarSortableBag
+  sortable?: SidebarSortableBag
 }
 
 function SortableRowSlot(props: {
@@ -127,6 +128,7 @@ export interface SidebarThreadListProps {
   projectFolders?: readonly SidebarProjectFolderView[] | null
   folderRowsMultiline?: boolean
   onToggleFolder?: (projectKey: string) => void
+  onShowMoreInFolder?: (projectKey: string) => void
   onNewThreadInFolder?: (projectKey: string) => void
   onFolderContextMenu?: (projectKey: string, position: { x: number; y: number }) => void
   folderNewThreadLabel?: (projectKey: string) => string
@@ -174,7 +176,8 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
   const shelves = props.shelves ?? { working: true, snoozed: true, settled: true }
   const routeThreadKey = props.settledRouteThreadKey ?? null
   const hasAnyRow =
-    sections.pinned.length +
+    sections.completed.length +
+      sections.pinned.length +
       sections.active.length +
       sections.working.length +
       sections.snoozed.length +
@@ -263,11 +266,12 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
     }
   }, [])
 
-  const folderKey = props.projectFolders?.map((folder) => `${folder.projectKey}:${folder.collapsed ? '' : folder.threadKeys.join(',')}`).join('|')
+  const folderKey = props.projectFolders?.map((folder) => `${folder.projectKey}:${folder.threadKeys.join(',')}`).join('|')
+  const completedKey = sections.completed.join('\n')
 
   useLayoutEffect(() => {
     listMotionRef.current?.update(dragState === null)
-  }, [listKey, folderKey, props.draftKey, dragState])
+  }, [listKey, folderKey, completedKey, props.draftKey, dragState])
 
   useEffect(() => {
     if (
@@ -341,9 +345,14 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
     })
   }
 
+  const dropTargetFor = (items: readonly SidebarListItem[], activeKey: string, activeSection: SidebarSection | undefined, overId: string) => {
+    const target = resolveSidebarDropTarget(items, activeKey, overId)
+    return hasProjectFolders && activeSection === 'active' && target?.section !== 'pinned' ? null : target
+  }
+
   const handleThreadDragOver = (event: DragOverEvent) => {
     const target = event.over
-      ? resolveSidebarDropTarget(itemsRef.current, String(event.active.id), String(event.over.id))
+      ? dropTargetFor(itemsRef.current, String(event.active.id), sectionByThreadKeyRef.current.get(String(event.active.id)), String(event.over.id))
       : null
     setDragState((current) =>
       current === null || current.activeKey !== String(event.active.id)
@@ -358,17 +367,18 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
     const target =
       event.over === null
         ? null
-        : resolveSidebarDropTarget(itemsRef.current, activeKey, String(event.over.id))
+        : dropTargetFor(itemsRef.current, activeKey, activeSection, String(event.over.id))
     if (activeSection === undefined || target === null) return
     const plan = planSidebarThreadDrop({ activeSection, target })
     if (plan.kind === 'none') return
     props.onDropPlan({ threadKey: activeKey, from: activeSection, target, plan })
   }
 
+  const sortingFolderRow = hasProjectFolders && dragState?.activeSection === 'active'
   const sortableIds = items.map(sidebarListItemId)
   const sidebarSortingStrategy = createSidebarSortingStrategy({
     items,
-    enabled: !dragOutside,
+    enabled: !dragOutside && !sortingFolderRow,
     boundaryLabelHeight: SIDEBAR_DRAG_LABEL_HEIGHT,
     settledOrder: sections.settled,
     activeOrder: hasProjectFolders ? sections.active : undefined,
@@ -387,7 +397,7 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
       return createSidebarCollisionDetection(() => true)
     return createSidebarCollisionDetection(
       (id) => {
-        const target = resolveSidebarDropTarget(items, draggedThreadKey, id)
+        const target = dropTargetFor(items, draggedThreadKey, draggedFromSection, id)
         if (target === null) return false
         return planSidebarThreadDrop({ activeSection: draggedFromSection, target }).kind !== 'none'
       },
@@ -411,12 +421,10 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
           ? 'settled'
           : null
 
-  const nodes: ReactNode[] = []
+  const nodes = sections.completed.map((threadKey) => renderRow({ threadKey, variant: 'card', dropVerb: null }))
   if (props.draftRows) {
     nodes.push(<Fragment key="draft-sessions">{props.draftRows}</Fragment>)
   }
-  const rowDisabled = (section: SidebarSection, inFolder: boolean) =>
-    inFolder || section === 'working'
   for (const item of items) {
     if (item.kind === 'thread') {
       if (hasProjectFolders && item.section === 'active') continue
@@ -424,11 +432,10 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
         <SortableRowSlot
           key={item.key}
           rowId={item.key}
-          disabled={rowDisabled(item.section, false)}
+          disabled={item.section === 'working'}
           render={(sortable) =>
             renderRow({
               threadKey: item.key,
-              section: item.section,
               variant: rowVariant(item.section, false),
               navigationParent:
                 item.section === 'working' ||
@@ -456,6 +463,7 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
             marker="pinned-header"
             label={labels.pinned}
             visible={from !== null && !dragOutside}
+            reserveSpace={sortingFolderRow}
             isDropTarget={dragTargetSection === 'pinned'}
             resting={sections.pinned.length > 0}
           />
@@ -468,6 +476,7 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
             marker="pinned-divider"
             label={labels.active}
             visible={from !== null && !dragOutside}
+            reserveSpace={sortingFolderRow}
             isDropTarget={dragTargetSection === 'active'}
             resting={sections.pinned.length > 0}
           />
@@ -482,7 +491,7 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
                 projectKey={folder.projectKey}
                 displayName={folder.displayName}
                 collapsed={folder.collapsed}
-                empty={folder.threadKeys.length === 0}
+                empty={folder.threadKeys.length === 0 && folder.hiddenCount === 0}
                 hiddenCount={folder.hiddenCount}
                 dot={folder.dot}
                 dotLabel={folder.dotLabel}
@@ -494,22 +503,33 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
                 onContextMenu={props.onFolderContextMenu}
               />
             )
-            for (const threadKey of folder.collapsed ? folder.threadKeys.filter((key) => key === routeThreadKey) : folder.threadKeys) {
+            const parent = sidebarFolderRowId(folder.projectKey)
+            for (const threadKey of folder.threadKeys) {
               nodes.push(
                 <SortableRowSlot
                   key={`${folder.projectKey}:${threadKey}`}
                   rowId={threadKey}
-                  disabled
+                  disabled={false}
                   render={(sortable) =>
                     renderRow({
                       threadKey,
-                      section: 'active',
                       variant: rowVariant('active', true),
-                      navigationParent: sidebarFolderRowId(folder.projectKey),
-                      dropVerb: null,
+                      navigationParent: parent,
+                      dropVerb: dragState?.activeKey === threadKey ? resolveSidebarDropVerb('active', dragTargetSection) : null,
                       sortable
                     })
                   }
+                />
+              )
+            }
+            if (folder.moreLabel !== null) {
+              nodes.push(
+                <SidebarShowMoreRow
+                  key={`${parent}:more`}
+                  parent={parent}
+                  label={folder.moreLabel}
+                  disabled={false}
+                  onShowMore={() => props.onShowMoreInFolder?.(folder.projectKey)}
                 />
               )
             }
@@ -605,6 +625,7 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
     nodes.push(
       <SidebarShowMoreRow
         key="settled-show-more"
+        parent="shelf:settled"
         label={props.showMore.label}
         disabled={props.showMore.disabled}
         onShowMore={props.showMore.onShowMore}

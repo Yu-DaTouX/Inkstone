@@ -24,12 +24,13 @@ export interface SidebarProjectFolderView {
   collapsed: boolean
   threadKeys: readonly string[]
   hiddenCount: number
+  moreLabel: string | null
   dot: SidebarFolderDot | null
   dotLabel: string | null
   manageable?: boolean
 }
 
-export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHeader(props: Omit<SidebarProjectFolderView, 'threadKeys'> & {
+export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHeader(props: Omit<SidebarProjectFolderView, 'threadKeys' | 'moreLabel'> & {
   empty: boolean
   newThreadLabel: string
   menuLabel: string

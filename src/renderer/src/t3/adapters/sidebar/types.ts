@@ -14,6 +14,7 @@ export interface SidebarThreadView extends EnvironmentThreadShell {
   readonly modelLabel: string | null
   readonly markedUnread: boolean
   readonly unread: boolean
+  readonly unseenCompletionAt: number | null
   readonly activityAt: number
 }
 
@@ -226,6 +227,7 @@ export function toThreadView(item: SessionSummary, ctx: ThreadViewContext): Side
     modelLabel: model?.label ?? item.model ?? null,
     markedUnread: item.markedUnread === true,
     unread: item.markedUnread === true || unreadRun,
+    unseenCompletionAt: phase?.kind === 'done' && !phase.seen ? phase.at : null,
     activityAt
   }
 }

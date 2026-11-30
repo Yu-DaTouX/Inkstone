@@ -12,7 +12,7 @@ export function viewingSessionPath(): string | null {
 export function openSidebarSession(item: { id?: string; path: string }): Promise<void> {
   useUiV3.getState().navigate({ name: 'chat' })
   return useStore.getState().switchSession(item.path).then(() => {
-    if (!sameSessionPathLoose(useStore.getState().peekedPath, item.path)) return
+    if (!sameSessionPathLoose(viewingSessionPath(), item.path)) return
     const summary = useStore.getState().sessions.find((entry) => sameSessionPathLoose(entry.path, item.path))
     markSessionRunsSeen({ id: item.id ?? summary?.id, path: item.path })
   })

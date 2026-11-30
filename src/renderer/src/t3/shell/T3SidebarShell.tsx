@@ -72,6 +72,7 @@ import type { SidebarProjectFolderView } from '../components/sidebar/SidebarProj
 import './T3SidebarShell.css'
 
 const SHELF_PAGE_SIZE = 10
+const FOLDER_PAGE_SIZE = 6
 const PROJECT_FILTER_KEY = 'inkstone.v3.sidebarProjectFilter'
 const COLLAPSED_FOLDERS_KEY = 'inkstone.v3.sidebarCollapsedFolders'
 const SHELVES_KEY = 'inkstone.v3.sidebarShelves'
@@ -90,7 +91,6 @@ function writeStored(key: string, value: unknown): void {
 }
 
 const DEFAULT_SHELVES = { working: true, snoozed: true, settled: true }
-const EMPTY_SORTABLE = {}
 
 const listedPaths = memoByReference((sessions: ReturnType<typeof useStore.getState>['sessions']) => {
   let previousPath: string | undefined
@@ -167,6 +167,7 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
   useEffect(() => writeStored(COLLAPSED_FOLDERS_KEY, [...collapsedFolders]), [collapsedFolders])
   useEffect(() => writeStored(SHELVES_KEY, shelves), [shelves])
   const [settledVisible, setSettledVisible] = useState(SHELF_PAGE_SIZE)
+  const [folderVisible, setFolderVisible] = useState<Record<string, number>>({})
   const [retrying, setRetrying] = useState(false)
   const [announcement, setAnnouncement] = useState('')
 
@@ -186,7 +187,7 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
   }, [])
   const folderCounts = useMemo(() => {
     const counts = new Map<string, number>()
-    for (const list of [allSections.pinned, allSections.active, allSections.working, allSections.snoozed, allSections.settled]) {
+    for (const list of Object.values(allSections)) {
       for (const view of list) counts.set(view.projectId, (counts.get(view.projectId) ?? 0) + 1)
     }
     return counts
@@ -198,7 +199,7 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
     const keep = (list: SidebarThreadView[]): SidebarThreadView[] => list.filter((view) =>
       scopedKeyOf(view.id) === activeKey ||
       ((projectFilter === null || view.projectId === projectFilter) && (statusFilter === null || matchesStatusFilter(statusFilter, view, resolveRowStatus(view, now)))))
-    return { pinned: keep(allSections.pinned), active: keep(allSections.active), working: keep(allSections.working), snoozed: keep(allSections.snoozed), settled: keep(allSections.settled) }
+    return { completed: keep(allSections.completed), pinned: keep(allSections.pinned), active: keep(allSections.active), working: keep(allSections.working), snoozed: keep(allSections.snoozed), settled: keep(allSections.settled) }
   }, [allSections, projectFilter, statusFilter, activeKey, now])
   const draftIdList = useSidebarDraftIds()
   const undo = useThreadUndoNotice()
@@ -258,7 +259,7 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
   }, [running, currentListed, refreshSessions])
 
   const allViews = useMemo(
-    () => [...sections.pinned, ...sections.active, ...sections.working, ...sections.snoozed, ...sections.settled],
+    () => [...sections.completed, ...sections.pinned, ...sections.active, ...sections.working, ...sections.snoozed, ...sections.settled],
     [sections]
   )
   const viewByKey = useMemo(() => new Map(allViews.map((view) => [scopedKeyOf(view.id), view])), [allViews])
@@ -372,19 +373,29 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
       const project = projects.byId.get(projectId)
       const collapsed = collapsedFolders.has(projectId)
       const dot = collapsed ? resolveCollapsedFolderDot(rows, now) : null
-      const threadKeys = rows.map((view) => scopedKeyOf(view.id))
+      const keys = rows.map((view) => scopedKeyOf(view.id))
+      const limit = folderVisible[projectId] ?? FOLDER_PAGE_SIZE
+      const activeIndex = activeKey === null ? -1 : keys.indexOf(activeKey)
+      const threadKeys = collapsed ? keys.filter((key) => key === activeKey) : keys.slice(0, limit)
+      if (!collapsed && activeIndex >= limit) threadKeys[limit - 1] = keys[activeIndex]
+      const remaining = keys.length - threadKeys.length
       return {
         projectKey: projectId,
         displayName: project?.displayName ?? rows[0]?.projectDisplayName ?? text.groupUngrouped,
         collapsed,
         threadKeys,
-        hiddenCount: collapsed ? threadKeys.length - Number(activeKey !== null && threadKeys.includes(activeKey)) : 0,
+        hiddenCount: collapsed ? remaining : 0,
+        moreLabel: !collapsed && remaining > 0 ? own.showMore.replace('{n}', String(Math.min(remaining, FOLDER_PAGE_SIZE))) : null,
         dot,
         dotLabel: dot !== null ? own.attention : null,
         manageable: project !== undefined
       }
     })
-  }, [activeKey, collapsedFolders, now, own.attention, projectFilter, projects, sections.active, statusFilter, text.groupUngrouped])
+  }, [activeKey, collapsedFolders, folderVisible, now, own.attention, own.showMore, projectFilter, projects, sections.active, statusFilter, text.groupUngrouped])
+
+  const showMoreInFolder = useCallback((projectKey: string): void => {
+    setFolderVisible((previous) => ({ ...previous, [projectKey]: (previous[projectKey] ?? FOLDER_PAGE_SIZE) + FOLDER_PAGE_SIZE }))
+  }, [])
 
   const toggleFolder = useCallback((projectKey: string): void => {
     setCollapsedFolders((previous) => {
@@ -526,8 +537,8 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
   }, [sections.settled, settledVisible, activeKey])
   const listSectionKeys = useMemo(() => {
     const keys = (views: SidebarThreadView[]) => views.map((view) => scopedKeyOf(view.id))
-    return { pinned: keys(sections.pinned), active: keys(sections.active), working: keys(sections.working), snoozed: keys(sections.snoozed), settled: keys(settledShown) }
-  }, [sections.pinned, sections.active, sections.working, sections.snoozed, settledShown])
+    return { completed: keys(sections.completed), pinned: keys(sections.pinned), active: projectFolders.flatMap((folder) => folder.threadKeys), working: keys(sections.working), snoozed: keys(sections.snoozed), settled: keys(settledShown) }
+  }, [projectFolders, sections.completed, sections.pinned, sections.working, sections.snoozed, settledShown])
   const settledRemaining = Math.max(0, sections.settled.length - settledShown.length)
   const undoNotice = undo.text === null ? null : { text: undo.text, label: undo.label, undo: undo.undo }
   const menuView = sessionMenu === null ? null : viewByKey.get(sessionMenu.key)
@@ -609,7 +620,7 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
               ) : null}
               {search.threads.length > 0 ? (
                 <ul aria-label={t('sidebar.t3.searchThreads')} className="v3-swap-fade t3-sidebar-shell__results">
-                  {search.threads.map((view) => renderRow({ threadKey: scopedKeyOf(view.id), section: 'active', variant: 'slim', dropVerb: null, sortable: EMPTY_SORTABLE }))}
+                  {search.threads.map((view) => renderRow({ threadKey: scopedKeyOf(view.id), variant: 'slim', dropVerb: null }))}
                 </ul>
               ) : null}
               <SidebarSearchContentMatches
@@ -648,6 +659,7 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
               }
               projectFolders={projectFolders}
               onToggleFolder={toggleFolder}
+              onShowMoreInFolder={showMoreInFolder}
               onFolderContextMenu={openFolderMenu}
               onNewThreadInFolder={newThreadInFolder}
               folderNewThreadLabel={(projectKey) => t('sidebar.t3.newThreadInProjectName', { name: projects.byId.get(projectKey)?.displayName ?? '' })}

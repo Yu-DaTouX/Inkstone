@@ -7,6 +7,7 @@ import { NO_PROJECT_ID, toThreadView, type SidebarThreadView } from './types'
 import { normalizeLayoutPath as normalize } from '../../../../../shared/session-path'
 
 export interface SidebarSections {
+  completed: SidebarThreadView[]
   pinned: SidebarThreadView[]
   active: SidebarThreadView[]
   working: SidebarThreadView[]
@@ -87,6 +88,7 @@ export function buildSidebarSections(input: BuildSidebarSectionsInput): SidebarS
     views.push(inArchivedProject && view.archivedAt === null ? { ...view, archivedAt: view.updatedAt, settledAt: view.updatedAt } : view)
   }
 
+  const completed: SidebarThreadView[] = []
   const pinned: SidebarThreadView[] = []
   const active: SidebarThreadView[] = []
   const working: SidebarThreadView[] = []
@@ -95,6 +97,7 @@ export function buildSidebarSections(input: BuildSidebarSectionsInput): SidebarS
   for (const view of views) {
     if (effectiveSnoozed(view, input.now)) snoozed.push(view)
     else if (view.archivedAt !== null) settled.push(view)
+    else if (view.unseenCompletionAt !== null && !isThreadWorking(view)) completed.push(view)
     else if (view.pinnedAt !== null) pinned.push(view)
     else if (isThreadWorking(view)) working.push(view)
     else active.push(view)
@@ -102,6 +105,7 @@ export function buildSidebarSections(input: BuildSidebarSectionsInput): SidebarS
 
   const byActivity = (left: SidebarThreadView, right: SidebarThreadView): number => right.activityAt - left.activityAt
   return {
+    completed: completed.sort((left, right) => right.unseenCompletionAt! - left.unseenCompletionAt!),
     pinned: pinned.sort((left, right) => (Date.parse(right.pinnedAt ?? '') || 0) - (Date.parse(left.pinnedAt ?? '') || 0) || byActivity(left, right)),
     active: active.sort(byActivity),
     working: working.sort((left, right) => (Date.parse(right.latestUserAuthoredMessageAt ?? '') || 0) - (Date.parse(left.latestUserAuthoredMessageAt ?? '') || 0) || byActivity(left, right)),

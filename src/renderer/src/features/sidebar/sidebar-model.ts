@@ -17,12 +17,13 @@ function activityOf(session: SessionSummary): number {
 
 export function unreadRunIdsForSession(
   runs: readonly RunSnapshot[],
-  session: { id?: string | null; path?: string | null }
+  session: { id?: string | null; path?: string | null },
+  outcome?: 'done' | 'failed'
 ): string[] {
   if (!session.id && !session.path) return []
   return runs
     .filter((run) => (!!session.id && run.sessionId === session.id) || (!!session.path && run.sessionPath === session.path))
-    .filter((run) => (run.phase.kind === 'done' || run.phase.kind === 'failed') && !run.phase.seen)
+    .filter(({ phase }) => (phase.kind === 'done' || phase.kind === 'failed') && !phase.seen && (outcome === undefined || phase.kind === outcome))
     .map((run) => run.runId)
 }
 

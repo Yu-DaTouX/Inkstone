@@ -35,8 +35,9 @@ export function useCurrentRunsSeen(): void {
 
   useEffect(() => {
     if (!attended) return
-    if (unreadRunIdsForSession(runs, { id: sessionId, path: sessionFile }).length === 0) return
-    markSessionRunsSeen({ id: sessionId, path: sessionFile })
+    for (const id of unreadRunIdsForSession(runs, { id: sessionId, path: sessionFile }, 'failed')) {
+      useRunsV3.getState().requestMarkSeen(id)
+    }
   }, [attended, runs, sessionId, sessionFile])
 
   const clearedFor = useRef<string | null>(null)

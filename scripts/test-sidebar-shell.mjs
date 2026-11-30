@@ -31,6 +31,7 @@ async function run() {
     assert.deepEqual(model.unreadRunIdsForSession(seenRuns, { id: 's-open' }), ['r1', 'r2'], '同一会话所有未读结束运行都标已读，不只最新一次')
     assert.deepEqual(model.unreadRunIdsForSession(seenRuns, { id: 's-open', path: 'E:/a.jsonl' }), ['r1', 'r2', 'r6'], '按会话文件也能对上')
     assert.deepEqual(model.unreadRunIdsForSession(seenRuns, { id: null, path: null }), [], '没有当前会话时不标')
+    assert.deepEqual(model.unreadRunIdsForSession(seenRuns, { id: 's-open' }, 'failed'), ['r2'], '自动已读只处理失败，成功完成等用户打开')
     assert.equal(layout.clampSidebarWidth(null), 288, '没有存储值用默认宽')
     assert.equal(layout.clampSidebarWidth(''), 288)
     assert.equal(layout.clampSidebarWidth('abc'), 288)

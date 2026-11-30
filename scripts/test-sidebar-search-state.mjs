@@ -17,7 +17,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   Object.assign(globalThis, { window, document: window.document, IS_REACT_ACT_ENVIRONMENT: true })
   window.yan = { searchSessions: query => new Promise((resolve, reject) => calls.push({ query, resolve, reject })) }
   const root = createRoot(document.getElementById('root'))
-  const sections = { pinned: [], active: [{ title: '错误回归', path: 'fixture' }], working: [], snoozed: [], settled: [] }
+  const sections = { completed: [], pinned: [], active: [{ title: '错误回归', path: 'fixture' }], working: [], snoozed: [], settled: [] }
   let view
   const Probe = ({ query }) => { view = useSidebarSearch(query, sections); return null }
   const render = query => act(async () => root.render(React.createElement(Probe, { query })))
