@@ -1,4 +1,4 @@
-import { CONTRAST_DEFAULT, CONTRAST_MAX, FONT_STACKS, fontStackFromList, resolveUiDensity, sanitizeContrast, sanitizeFontName, sanitizeGlassOpacity, sanitizePanelMotion, sanitizeStreamWidth, sanitizeWindowGlass, sanitizeWindowGlassOpacity } from '../../../shared/appearance'
+import { CONTRAST_DEFAULT, CONTRAST_MAX, FONT_STACKS, fontStackFromList, resolveUiDensity, sanitizeContrast, sanitizeFontName, sanitizeGlassOpacity, sanitizePanelMotion, sanitizeSessionBarOpacity, sanitizeStreamWidth, sanitizeWindowGlass, sanitizeWindowGlassOpacity } from '../../../shared/appearance'
 import tokens from '../design/tokens.json'
 import { APPEARANCE_EVENT } from './appearance'
 import { setAppReducedMotion } from './reduced-motion'
@@ -14,6 +14,7 @@ export interface AppearanceV3Settings {
   fontCodeCustom?: string
   reduceMotion?: boolean
   glassOpacity?: number
+  sessionBarOpacity?: number
   windowGlass?: string
   windowGlassOpacity?: number
   contrast?: number
@@ -22,7 +23,7 @@ export interface AppearanceV3Settings {
 
 export type CodeFontChoice = 'mono' | 'maple' | 'custom'
 
-const OVERRIDE_VARS = ['--font-ui', '--font-mono', '--size-chat', '--glass-opacity', '--window-glass', '--panel-dur', '--line', '--line2', '--fg2', '--fg3'] as const
+const OVERRIDE_VARS = ['--font-ui', '--font-mono', '--size-chat', '--glass-opacity', '--sessionbar-bg', '--window-glass', '--panel-dur', '--line', '--line2', '--fg2', '--fg3'] as const
 const LINE_TOKENS = ['line', 'line2'] as const
 const TEXT_TOKENS = ['fg2', 'fg3'] as const
 
@@ -66,12 +67,20 @@ function overrides(s: AppearanceV3Settings, base: (name: string) => string): Rec
   if (width !== undefined) out['--size-chat'] = `${width}px`
   const glass = sanitizeGlassOpacity(s.glassOpacity)
   if (glass !== undefined && !reducedTransparency()) out['--glass-opacity'] = `${glass}%`
+  const sessionBar = sanitizeSessionBarOpacity(s.sessionBarOpacity)
+  if (sessionBar !== undefined) out['--sessionbar-bg'] = sessionBarBackground(sessionBar)
   const windowGlass = sanitizeWindowGlassOpacity(s.windowGlassOpacity)
   if (windowGlass !== undefined) out['--window-glass'] = `${windowGlass}%`
   const panel = sanitizePanelMotion(s.panelMotionMs)
   if (panel !== undefined) out['--panel-dur'] = `${panel}ms`
   Object.assign(out, contrastOverrides(sanitizeContrast(s.contrast)))
   return out
+}
+
+function sessionBarBackground(percent: number): string {
+  const [light, dark] = tokens.color['sessionbar-bg'] as unknown as [string, string]
+  const alpha = (rgba: string): string => rgba.replace(/,\s*[\d.]+\)$/, `,${percent / 100})`)
+  return `light-dark(${alpha(light)}, ${alpha(dark)})`
 }
 
 function reducedTransparency(): boolean {

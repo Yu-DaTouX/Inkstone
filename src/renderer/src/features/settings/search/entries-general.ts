@@ -14,6 +14,7 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'appearance-font-code-file', section: 'appearance', zh: '代码字体 · 从文件加载', en: 'Code font · Load from file', keywords: ['文件字体', '导入字体', 'ttf', 'woff2', 'import font'], more: true },
   { id: 'appearance-reduce-motion', section: 'appearance', zh: '减少动效', en: 'Reduce motion', keywords: ['动画', '过渡', '动效', 'animation', 'motion'], more: true },
   { id: 'appearance-window-glass', section: 'appearance', zh: '窗口玻璃', en: 'Window glass', keywords: ['透明', '毛玻璃', '亚克力', '全窗口', '不透明度', '渐变', '配色', '调色', '拖尾', 'transparent', 'acrylic', 'glass', 'opacity', 'gradient', 'palette', 'color'] },
+  { id: 'appearance-sessionbar-opacity', section: 'appearance', zh: '会话栏底色不透明度', en: 'Session bar backing', keywords: ['会话栏', '遮罩', '底色', '透明', '不透明度', 'session bar', 'mask', 'backing', 'opacity', 'transparent'] },
   { id: 'appearance-glass-opacity', section: 'appearance', zh: '毛玻璃不透明度', en: 'Glass opacity', keywords: ['透明', '毛玻璃', '模糊', '输入框', '菜单', 'transparent', 'glass', 'blur'] },
   { id: 'appearance-contrast', section: 'appearance', zh: '对比度', en: 'Contrast', keywords: ['边框', '次要文字', '颜色', 'border', 'colors'] },
   { id: 'appearance-code-wrap', section: 'appearance', zh: '代码自动换行', en: 'Word wrap', keywords: ['换行', '长行', '代码块', 'diff', '文件预览', 'wrap', 'long lines'] },
