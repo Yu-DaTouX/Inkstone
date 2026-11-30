@@ -6,9 +6,9 @@
     min-height: 0;
     color: var(--fg);
   }
-  .t3-sidebar-shell__close {
-    width: 1.5rem;
-    height: 1.5rem;
+  .t3-sidebar-shell__toggle-slot {
+    width: var(--size-btn);
+    height: var(--size-btn);
   }
   .t3-sidebar-shell__header {
     display: flex;

@@ -303,6 +303,20 @@
     gap: 8px;
   }
 
+  .v3-head-rail-toggle {
+    position: fixed;
+    inset-block-start: calc((var(--size-head) - var(--size-btn)) / 2);
+    inset-inline-start: 12px;
+    z-index: calc(var(--z-rail) + 1);
+    -webkit-app-region: no-drag;
+  }
+
+  .v3-head-rail-slot {
+    flex: none;
+    width: var(--size-btn);
+    height: var(--size-btn);
+  }
+
   .v3-head-drag {
     flex: 1 1 auto;
     align-self: stretch;

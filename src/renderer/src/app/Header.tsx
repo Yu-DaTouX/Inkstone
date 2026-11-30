@@ -30,6 +30,16 @@ interface Props {
   onTogglePane: (tab: WorkbenchTabId) => void
 }
 
+export const RailToggle = memo(function RailToggle({ open, onToggle }: { open: boolean; onToggle: () => void }): ReactElement {
+  const { lang } = useI18n()
+  const label = v3Text(lang).toggleSidebar
+  return (
+    <IconButton className="v3-head-rail-toggle" tooltip={label} aria-label={label} aria-expanded={open} onPress={onToggle} data-testid="v3-rail-toggle">
+      <PanelLeft size={16} />
+    </IconButton>
+  )
+})
+
 export const Header = memo(function Header({ sidebarOverlay = false, sidebarOpen, route, onToggleSidebar, onBack, sessionBarOpen, sessionBarHidden, onToggleSessionBar, splitActive = false }: Props): ReactElement {
   const { lang } = useI18n()
   const t = useT()
@@ -67,10 +77,12 @@ export const Header = memo(function Header({ sidebarOverlay = false, sidebarOpen
     <header className="v3-head" data-chat={route === 'chat' ? '' : undefined}>
       <div className="v3-head-left">
         {route === 'chat' ? (
-          !sidebarOpen || sidebarOverlay ? (
+          sidebarOverlay ? (
             <IconButton tooltip={text.toggleSidebar} aria-label={text.toggleSidebar} onPress={onToggleSidebar} data-testid="v3-rail-toggle">
               <PanelLeft size={16} />
             </IconButton>
+          ) : !sidebarOpen ? (
+            <span className="v3-head-rail-slot" aria-hidden />
           ) : null
         ) : (
           <IconButton tooltip={text.back} aria-label={text.back} onPress={onBack} data-testid="v3-back">

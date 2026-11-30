@@ -1,4 +1,4 @@
-import { Layers, PanelLeftClose, Settings } from '../../ui/icons'
+import { Layers, Settings } from '../../ui/icons'
 import type { GithubAccountStatus } from '../../../../shared/github'
 import {
   memo,
@@ -29,7 +29,7 @@ import { matchesStatusFilter, StatusFilter, type SessionStatusFilter } from '../
 import { openAddProjectPalette } from '../../features/projects'
 import { quoteTargetUnder, SESSION_QUOTE_DROP_EVENT, sidebarEdge } from '../../features/sidebar/session-drag'
 import { createSessionSplitDrag, setSplitBadge, type SessionSplitDrag } from '../../features/split/split-drag'
-import { IconButton, Menu, MenuItem, Popover } from '../../ui'
+import { Menu, MenuItem, Popover } from '../../ui'
 import { compactAgo } from '../../features/sidebar/sidebar-model'
 import { modelDisplayName } from '../../patterns/model-display-name'
 import { sidebarText } from '../../features/sidebar/sidebar-text'
@@ -567,22 +567,7 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
       >
         <SidebarChromeHeader
           toggleLabel={closeLabel}
-          leading={
-            onClose ? (
-              <IconButton
-                data-t3-btn
-                variant="ghost"
-                size="md"
-                aria-label={closeLabel}
-                title={closeLabel}
-                onPress={onClose}
-                className="t3-sidebar-shell__close"
-                data-testid="v3-side-close"
-              >
-                <PanelLeftClose />
-              </IconButton>
-            ) : null
-          }
+          leading={onClose ? <span className="t3-sidebar-shell__toggle-slot" aria-hidden /> : null}
         />
 
         <div className="t3-sidebar-shell__header">

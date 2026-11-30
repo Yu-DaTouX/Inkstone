@@ -41,7 +41,7 @@ import { StopBackgroundDialog } from '../features/session/StopBackgroundDialog'
 import { SettingsPanelV3 } from './SettingsPanelV3'
 import { openSettingsDialog } from '../features/settings/root/deep-link'
 import { RunAttentionToasts } from '../patterns/RunAttentionToasts'
-import { Header } from './Header'
+import { Header, RailToggle } from './Header'
 import { useColumnGlide } from './column-glide'
 import { WindowControls } from './WindowControls'
 import { applyAppearanceV3 } from '../lib/appearance-v3'
@@ -589,6 +589,7 @@ export default function ShellV3(): ReactElement {
     <V3ErrorBoundary>
       <div className="v3-root" data-workspace-ui="" style={{ '--sidebar-width': `${sidebarWidth}px` } as CSSProperties} data-narrow={sidebarCompact ? '1' : '0'} data-side={sidebarOpen && !sidebarDragHidden ? 'open' : 'closed'} data-side-drag={sidebarDragHidden ? '1' : undefined} data-panel={panelMaximized ? 'maximized' : panelOpen ? panelMode : 'closed'}>
         {!sidebarOpen && !drawerPresence.present ? <button type="button" className="v3-sidebar-reveal" aria-label={lang === 'en-US' ? 'Show sessions' : '展开会话列表'} data-testid="v3-sidebar-reveal" onClick={() => useUiV3.getState().setSidebarOpen(true)} /> : null}
+        {!sidebarCompact && (route.name === 'chat' || sidebarOpen) ? <RailToggle open={sidebarOpen} onToggle={toggleSidebarFromHeader} /> : null}
         <FocusScope contain={drawerOpen}>
           <Sidebar {...sidebarActions} inert={!sidebarOpen || sidebarDragHidden} />
         </FocusScope>

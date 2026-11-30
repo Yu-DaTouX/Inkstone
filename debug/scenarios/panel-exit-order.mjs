@@ -84,7 +84,7 @@ export default async function run({ cdp, newSession, waitFor, sleep, check, shot
   await ev(`window.__yanRightPanel.getState().setOpen(false)`)
   await waitFor(`!document.querySelector('.t3-rp--docked')`)
   await patch({panelMotionMs:600,reduceMotion:false})
-  await ev(`(()=>{const b=document.querySelector('[data-testid="v3-side-close"]');b.focus();b.click()})()`)
+  await ev(`(()=>{const b=document.querySelector('[data-testid="v3-rail-toggle"]');b.focus();b.click()})()`)
   await sleep(35)
   const returned=await ev(`document.activeElement?.dataset.testid==='v3-rail-toggle'`)
   for(const type of ['keyDown','keyUp']) await cdp.call('Input.dispatchKeyEvent',{type,key:'Tab',code:'Tab',windowsVirtualKeyCode:9})
