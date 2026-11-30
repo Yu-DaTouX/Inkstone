@@ -677,6 +677,7 @@ export interface AppSettings {
   composerHeight?: number
   reduceMotion?: boolean
   glassOpacity?: number
+  sessionBarOpacity?: number
   windowGlass?: 'side' | 'full' | 'off' | 'gradient'
   windowGlassOpacity?: number
   windowGradient?: WindowGradient

@@ -11,6 +11,9 @@ import {
   PANEL_MOTION_DEFAULT,
   PANEL_MOTION_MAX,
   PANEL_MOTION_MIN,
+  SESSIONBAR_OPACITY_DEFAULT,
+  SESSIONBAR_OPACITY_MAX,
+  SESSIONBAR_OPACITY_MIN,
   WINDOW_GLASS_OPACITY_DEFAULT,
   WINDOW_GLASS_OPACITY_MAX,
   WINDOW_GLASS_OPACITY_MIN,
@@ -34,6 +37,8 @@ interface TuningText {
   windowOpacityDesc: string
   glass: string
   glassDesc: string
+  sessionBar: string
+  sessionBarDesc: string
   contrast: string
   contrastDesc: string
   wrap: string
@@ -57,6 +62,8 @@ const TEXT: Record<'zh-CN' | 'en-US', TuningText> = {
     windowOpacityDesc: '越大越实，背后透出得越少。',
     glass: '毛玻璃不透明度',
     glassDesc: '越大越实，越少透出背后内容。',
+    sessionBar: '会话栏底色不透明度',
+    sessionBarDesc: '右侧会话栏背后那层底色的深浅，0 为全透明。',
     contrast: '对比度',
     contrastDesc: '整体调强或调弱次要文字和边框的颜色。',
     wrap: '代码自动换行',
@@ -78,6 +85,8 @@ const TEXT: Record<'zh-CN' | 'en-US', TuningText> = {
     windowOpacityDesc: 'Higher is more solid; less shows through.',
     glass: 'Glass opacity',
     glassDesc: 'Higher is more solid, less see-through.',
+    sessionBar: 'Session bar backing',
+    sessionBarDesc: 'Opacity of the backing behind the session bar; 0 is clear.',
     contrast: 'Contrast',
     contrastDesc: 'Strength of secondary text and borders.',
     wrap: 'Word wrap',
@@ -89,9 +98,9 @@ const TEXT: Record<'zh-CN' | 'en-US', TuningText> = {
   }
 }
 
-type NumberKey = 'glassOpacity' | 'windowGlassOpacity' | 'contrast' | 'panelMotionMs'
+type NumberKey = 'glassOpacity' | 'sessionBarOpacity' | 'windowGlassOpacity' | 'contrast' | 'panelMotionMs'
 
-const SETTING_IDS: Record<NumberKey, string> = { glassOpacity: 'appearance-glass-opacity', windowGlassOpacity: 'appearance-window-glass-opacity', contrast: 'appearance-contrast', panelMotionMs: 'appearance-panel-motion' }
+const SETTING_IDS: Record<NumberKey, string> = { glassOpacity: 'appearance-glass-opacity', sessionBarOpacity: 'appearance-sessionbar-opacity', windowGlassOpacity: 'appearance-window-glass-opacity', contrast: 'appearance-contrast', panelMotionMs: 'appearance-panel-motion' }
 
 function reportSaveFailure(error: unknown): void {
   useStore.getState().notify('error', error instanceof Error ? error.message : String(error))
@@ -142,6 +151,7 @@ export function InterfaceTuningSettings(): ReactElement {
   const codeWrap = useStore((s) => s.settings?.codeWrap !== false)
   const patchSettings = useStore((s) => s.patchSettings)
   const windowGlass: WindowGlass = useStore((s) => s.settings?.windowGlass ?? 'side')
+  const light = useStore((s) => s.settings?.theme === 'light')
   const setWrap = (next: boolean): void => {
     fileViewSettingsStore().set('wordWrap', next)
     void patchSettings({ codeWrap: next ? undefined : false }).catch(reportSaveFailure)
@@ -187,6 +197,18 @@ export function InterfaceTuningSettings(): ReactElement {
         format={(value) => `${value}%`}
         unit="percent"
         resetLabel={text.reset(text.glass)}
+      />
+      <SliderRow
+        settingKey="sessionBarOpacity"
+        label={text.sessionBar}
+        description={text.sessionBarDesc}
+        min={SESSIONBAR_OPACITY_MIN}
+        max={SESSIONBAR_OPACITY_MAX}
+        step={5}
+        fallback={light ? SESSIONBAR_OPACITY_DEFAULT.light : SESSIONBAR_OPACITY_DEFAULT.dark}
+        format={(value) => `${value}%`}
+        unit="percent"
+        resetLabel={text.reset(text.sessionBar)}
       />
       <SliderRow
         settingKey="contrast"

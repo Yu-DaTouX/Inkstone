@@ -108,6 +108,14 @@ export function sanitizeGlassOpacity(value: unknown): number | undefined {
   return steppedNumber(value, GLASS_OPACITY_MIN, GLASS_OPACITY_MAX, Number.NaN, 5)
 }
 
+export const SESSIONBAR_OPACITY_MIN = 0
+export const SESSIONBAR_OPACITY_MAX = 100
+export const SESSIONBAR_OPACITY_DEFAULT = { light: 55, dark: 60 } as const
+
+export function sanitizeSessionBarOpacity(value: unknown): number | undefined {
+  return steppedNumber(value, SESSIONBAR_OPACITY_MIN, SESSIONBAR_OPACITY_MAX, Number.NaN, 5)
+}
+
 export function sanitizeWindowGlass(value: unknown): WindowGlass | undefined {
   return value === 'full' || value === 'off' || value === 'gradient' ? value : undefined
 }
