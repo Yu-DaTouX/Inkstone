@@ -1320,13 +1320,30 @@
     min-width: 0;
   }
   .ui-toast__title {
+    display: block;
     font: var(--t-body) / var(--t-body-lh) var(--font-ui);
     font-weight: var(--w-medium);
     color: var(--fg);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .ui-toast__desc {
     font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
     color: var(--fg2);
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  .ui-toast-detail__text {
+    max-height: min(50vh, 420px);
+    overflow: auto;
+    margin: 0;
+    color: var(--fg2);
+    font: var(--t-body) / var(--t-body-lh) var(--font-ui);
+    white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
   .ui-toast__action {

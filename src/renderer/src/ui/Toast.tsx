@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState, type JSX } from 'react'
 import {
   UNSTABLE_Toast as RACToast,
   UNSTABLE_ToastContent as RACToastContent,
@@ -10,6 +10,7 @@ import { CircleAlert, CircleCheck, Info, TriangleAlert } from './icons'
 import { useOptionalT } from '../i18n'
 import { cx } from './cx'
 import { Button } from './Button'
+import { Dialog, DialogFooter, Modal, ModalOverlay } from './Dialog'
 import { motionAllowed, motionMs } from './motion-hooks'
 import { CloseButton } from './IconButton'
 
@@ -20,6 +21,50 @@ export interface ToastContent {
   description?: string
   tone?: ToastTone
   action?: { label: string; onAction: () => void }
+  detail?: { label: string; onOpen: () => void }
+}
+
+const DETAIL_TITLE_MAX = 36
+const DETAIL_DESC_MAX = 120
+
+export interface ToastDetails {
+  title: string
+  text: string
+}
+
+let detailsListener: ((details: ToastDetails) => void) | null = null
+
+export function showToastDetails(details: ToastDetails): void {
+  detailsListener?.(details)
+}
+
+function ToastDetailsDialog({ details, onClose }: { details: ToastDetails; onClose: () => void }): JSX.Element {
+  const t = useOptionalT()
+  const [copied, setCopied] = useState(false)
+  return (
+    <ModalOverlay isDismissable isOpen onOpenChange={(open) => { if (!open) onClose() }}>
+      <Modal data-dialog-size="sm">
+        <Dialog title={details.title} closeLabel={t('ui.close')} data-testid="toast-details">
+          <div className="ui-toast-detail__text">{details.text}</div>
+          <DialogFooter>
+            <Button
+              size="sm"
+              variant="ghost"
+              onPress={() => {
+                void navigator.clipboard.writeText(details.text).then(
+                  () => setCopied(true),
+                  () => undefined
+                )
+              }}
+            >
+              {copied ? t('ui.toastCopied') : t('ui.toastCopy')}
+            </Button>
+            <Button size="sm" variant="primary" onPress={onClose}>{t('ui.close')}</Button>
+          </DialogFooter>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  )
 }
 
 export const toastQueue = new UNSTABLE_ToastQueue<ToastContent>({ maxVisibleToasts: 3 })
@@ -69,6 +114,13 @@ function toneIcon(tone: ToastTone | undefined) {
 
 export function ToastRegion({ className }: { className?: string } = {}) {
   const t = useOptionalT()
+  const [details, setDetails] = useState<ToastDetails | null>(null)
+  useEffect(() => {
+    detailsListener = setDetails
+    return () => {
+      detailsListener = null
+    }
+  }, [])
   useEffect(() => {
     const pause = (): void => toastQueue.pauseAll()
     const resume = (): void => toastQueue.resumeAll()
@@ -80,46 +132,74 @@ export function ToastRegion({ className }: { className?: string } = {}) {
     }
   }, [])
   return (
-    <RACToastRegion
-      queue={toastQueue}
-      data-workspace-ui=""
-      aria-label={t('ui.toastRegion')}
-      className={composeRenderProps(className, (cn) => cx('ui-toast-region', cn))}
-    >
-      {({ toast }) => (
-        <RACToast toast={toast} data-toast-key={toast.key} className={cx('ui-toast', `ui-toast--${toast.content.tone ?? 'info'}`)}>
-          <RACToastContent className="ui-toast__content">
-            <span className="ui-toast__icon" aria-hidden="true">
-              {toneIcon(toast.content.tone)}
-            </span>
-            <span className="ui-toast__text">
-              <span className="ui-toast__title">{toast.content.title}</span>
-              {toast.content.description ? (
-                <span className="ui-toast__desc">{toast.content.description}</span>
+    <>
+      <RACToastRegion
+        queue={toastQueue}
+        data-workspace-ui=""
+        aria-label={t('ui.toastRegion')}
+        className={composeRenderProps(className, (cn) => cx('ui-toast-region', cn))}
+      >
+        {({ toast }) => {
+          const long = toast.content.title.length > DETAIL_TITLE_MAX || (toast.content.description?.length ?? 0) > DETAIL_DESC_MAX
+          const problem = toast.content.tone === 'danger' || toast.content.tone === 'warning'
+          const detail = toast.content.detail ?? (problem && long ? {
+            label: t('ui.toastDetails'),
+            onOpen: () => showToastDetails({
+              title: t('ui.toastDetailsTitle'),
+              text: [toast.content.title, toast.content.description].filter(Boolean).join('\n\n')
+            })
+          } : undefined)
+          return (
+            <RACToast toast={toast} data-toast-key={toast.key} className={cx('ui-toast', `ui-toast--${toast.content.tone ?? 'info'}`)}>
+              <RACToastContent className="ui-toast__content">
+                <span className="ui-toast__icon" aria-hidden="true">
+                  {toneIcon(toast.content.tone)}
+                </span>
+                <span className="ui-toast__text">
+                  <span className="ui-toast__title" title={toast.content.title}>{toast.content.title}</span>
+                  {toast.content.description ? (
+                    <span className="ui-toast__desc">{toast.content.description}</span>
+                  ) : null}
+                </span>
+              </RACToastContent>
+              {detail ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="ui-toast__action"
+                  data-testid="toast-detail"
+                  onPress={() => {
+                    detail.onOpen()
+                    toastQueue.close(toast.key)
+                  }}
+                >
+                  {detail.label}
+                </Button>
               ) : null}
-            </span>
-          </RACToastContent>
-          {toast.content.action ? (
-            <Button
-              size="sm"
-              variant="secondary"
-              className="ui-toast__action"
-              onPress={() => {
-                toast.content.action?.onAction()
-                toastQueue.close(toast.key)
-              }}
-            >
-              {toast.content.action.label}
-            </Button>
-          ) : null}
-          <CloseButton
-            aria-label={t('ui.closeToast')}
-            size="md"
-            className="ui-toast__close"
-            onPress={() => toastQueue.close(toast.key)}
-          />
-        </RACToast>
-      )}
-    </RACToastRegion>
+              {toast.content.action ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="ui-toast__action"
+                  onPress={() => {
+                    toast.content.action?.onAction()
+                    toastQueue.close(toast.key)
+                  }}
+                >
+                  {toast.content.action.label}
+                </Button>
+              ) : null}
+              <CloseButton
+                aria-label={t('ui.closeToast')}
+                size="md"
+                className="ui-toast__close"
+                onPress={() => toastQueue.close(toast.key)}
+              />
+            </RACToast>
+          )
+        }}
+      </RACToastRegion>
+      {details ? <ToastDetailsDialog details={details} onClose={() => setDetails(null)} /> : null}
+    </>
   )
 }
