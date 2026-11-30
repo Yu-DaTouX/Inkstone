@@ -1,6 +1,5 @@
 import { useCallback, useEffect, type ReactElement } from 'react'
 import {
-  ANTIGRAVITY_QUOTA_REFRESH_MS,
   antigravityWindowResetAt,
   type AntigravityModel,
   type AntigravityQuotaGroup,
@@ -27,7 +26,7 @@ export function useAntigravityQuota(enabled: boolean, running: boolean) {
     if (!enabled) return undefined
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void refresh()
-    }, ANTIGRAVITY_QUOTA_REFRESH_MS)
+    }, 60_000)
     return () => window.clearInterval(timer)
   }, [enabled, refresh])
 

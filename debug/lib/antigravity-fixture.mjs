@@ -9,6 +9,7 @@ export function installAntigravityFixture(box) {
   const fixture = join(dir, 'fixture.cs')
   const executable = join(dir, 'agy.exe')
   const quotaState = join(dir, 'quota-state.txt')
+  const quotaCalls = join(dir, 'quota-calls.txt')
   const effortFailure = join(dir, 'effort-failure.txt')
   const literal = (value) => `@"${value.replaceAll('"', '""')}"`
   const quota = { status: 'SUCCESS', num_turns: 0, conversation_id: '', command: { name: 'usage', data: { groups: [
@@ -34,6 +35,7 @@ class Fixture {
     if (args.Length == 1 && args[0] == "--version") { Console.WriteLine("1.5.13"); return 0; }
     if (args.Length == 10 && args[0] == "--sandbox" && args[3] == "--disable-slash-commands=false" && args[4] == "--print" && args[5] == "/usage" && args[6] == "--output-format" && args[7] == "json") {
       Console.OutputEncoding = new UTF8Encoding(false);
+      File.AppendAllText(${literal(quotaCalls)}, "1");
       var quotaState = ${literal(quotaState)};
       if (File.Exists(quotaState)) {
         var state = File.ReadAllText(quotaState);
@@ -69,5 +71,5 @@ class Fixture {
   const csc = join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe')
   const compile = spawnSync(csc, ['/nologo', '/target:exe', `/out:${executable}`, fixture], { encoding: 'utf8', windowsHide: true })
   assert.equal(compile.status, 0, String(compile.error ?? compile.stdout ?? compile.stderr))
-  return { quotaState, effortFailure }
+  return { quotaState, quotaCalls, effortFailure }
 }

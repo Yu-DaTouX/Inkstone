@@ -9,7 +9,7 @@ import { installAntigravityFixture } from '../lib/antigravity-fixture.mjs'
 export const meta = { description: '用本地 ACP 夹具验证 Antigravity 会话、模型切换、审批和取消' }
 
 export default async function run({ box, cdp, fake, runDir, check, waitFor, sleep }) {
-  const { quotaState, effortFailure } = installAntigravityFixture(box)
+  const { quotaState, quotaCalls, effortFailure } = installAntigravityFixture(box)
 
   const kit = shotKit(cdp, runDir)
   const picker = '[data-chat-provider-model-picker]'
@@ -105,6 +105,11 @@ export default async function run({ box, cdp, fake, runDir, check, waitFor, slee
   const mainModel = await cdp.evaluate('window.__yanStore.getState().models.find(m => m.provider !== "antigravity")')
   assert.ok(mainModel, '需要隔离的 Pi 假模型')
   await choose(mainModel.provider, mainModel.name)
+  await ev(`window.__yanRightPanel.getState().setOpen(true); window.__yanRightPanel.getState().open({ id: 'quota', kind: 'quota' })`)
+  await waitFor(has('[data-testid="v3-wb-quota"]', '更新于'))
+  await sleep(500)
+  check('非 AGY 会话打开右栏额度页不会自动查询 AGY', !existsSync(quotaCalls))
+  await ev('window.__yanRightPanel.getState().setOpen(false)')
   const baseSession = await cdp.evaluate('window.__yanStore.getState().session?.sessionId')
   await send('记住夹具暗号：砚石')
   await waitFor('!s.session?.isAgentRunning && s.messages.some(m => m.role === "assistant" && m.text)')
@@ -193,6 +198,7 @@ export default async function run({ box, cdp, fake, runDir, check, waitFor, slee
   await unfold('connectors')
   await waitFor(`${has(rail('stats'), '140')} && ${has(rail('connectors'), '砚子代理桥')}`)
   await waitFor(`${has(rail('usage'), '7.5%')} && ${has(rail('usage'), '22%')}`)
+  check('进入 AGY 会话后，概览自动查询一次', readFileSync(quotaCalls, 'utf8') === '1')
   check('右栏展示实报上下文、上下文明细、简洁带进度条订阅用量和同步 MCP', await ev(`${has(rail('stats'), 'tok/s')} && ${has(rail('context'), '25%')} && !!document.querySelector('${rail('context')} [data-testid="wb-ov-ctx-breakdown"]') && !(${has(rail('usage'), '最近已上报回合')}) && !(${has(rail('usage'), '订阅剩余额度')}) && ${has(rail('usage'), 'Claude and GPT models')} && !!document.querySelector('${rail('usage')} .wb-ov-qmini .wb-ctx-bar .wb-ov-qfill') && !!document.querySelector('[data-testid="antigravity-quota-refresh"]') && ${has(rail('changes'), '未上报')} && ${has(rail('connectors'), 'sync-fixture')} && !(${has(rail('connectors'), 'disabled-fixture')}) && !!document.querySelector('[data-testid="wb-rail-env-summary"] .wb-env-dirty')`))
   const quotaResets = await ev(`Array.from(document.querySelectorAll('[data-testid="rail-antigravity-quota"] .wb-ov-qmain'), group => ({
     name: group.querySelector('.wb-ov-qmain-label')?.textContent?.trim(),
@@ -250,11 +256,13 @@ export default async function run({ box, cdp, fake, runDir, check, waitFor, slee
   await kit.theme('light')
   await kit.clip('antigravity-quota-panel-light', '[data-testid="v3-wb-quota-group-antigravity"]')
   await kit.theme('dark')
-  await ev('window.__yanRightPanel.getState().setOpen(false)')
   const quotaRefresh = '[data-testid="antigravity-quota-refresh"]'
   writeFileSync(quotaState, 'offline')
   await sleep(5100)
-  await click(quotaRefresh)
+  await click('[data-testid="v3-wb-quota-refresh"]')
+  await waitFor(has('[data-testid="v3-wb-quota-antigravity-stale"]', '正在显示上次成功查询的额度'))
+  check('右栏额度页点击刷新才重新查询 AGY', readFileSync(quotaCalls, 'utf8') === '11')
+  await ev('window.__yanRightPanel.getState().setOpen(false)')
   await waitFor(`${has(rail('usage'), '正在显示上次成功查询的额度')} && ${has(rail('usage'), '7.5%')}`)
   check('额度查询暂时失败时，仍显示上次额度和旧数据提示', true)
   writeFileSync(quotaState, 'signed-out')

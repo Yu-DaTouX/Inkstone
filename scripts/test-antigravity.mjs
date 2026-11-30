@@ -14,7 +14,7 @@ import { runSuite } from './lib/test-suite.mjs'
 import { agentTestBuildOptions } from './lib/agent-test-bundle.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
-  const { ANTIGRAVITY_DEFAULT_MODE } = await compile('src/shared/antigravity.ts')
+  const { ANTIGRAVITY_DEFAULT_MODE, ANTIGRAVITY_QUOTA_REFRESH_MS, ANTIGRAVITY_QUOTA_STALE_MS } = await compile('src/shared/antigravity.ts')
   const { AntigravityHandoffLimitError, AntigravitySession, antigravityExecutable, antigravityPrompt, normalizeAntigravityImages, scheduleAntigravityToolIdleTimeout } = await compile('src/main/antigravity.ts')
   const longHistory = [{ role: 'user', text: 'A' + 'x'.repeat(110_000) + 'Z' }, { role: 'assistant', text: '答复', thinking: 'internal thought should be omitted', toolCalls: [{ id: 'tc-1', name: 'read', status: 'ok', args: { Path: 'a.ts' }, output: 'ok', details: { antigravity: true, kind: 'read', antigravityDiffs: [{ path: 'a.ts', patch: 'huge-diff' }] }, startedAt: 1, endedAt: 2 }] }]
   const handoff = antigravityPrompt('继续', longHistory)
@@ -68,7 +68,11 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const initial = refresh()
     assert.equal(refresh(true), initial)
     const fresh = await initial
-    time += 4999
+    assert.equal(ANTIGRAVITY_QUOTA_REFRESH_MS, 5 * 60_000)
+    time = fresh.checkedAt + ANTIGRAVITY_QUOTA_REFRESH_MS - 1
+    assert.equal(await refresh(), fresh)
+    assert.equal(reads, 1)
+    time = fresh.checkedAt + 4999
     assert.equal(await refresh(true), fresh)
     assert.equal(reads, 1)
     time++
@@ -85,18 +89,22 @@ await runSuite(import.meta.url, async (ok, compile) => {
     query = () => readAntigravityQuotaOutput('{broken', '')
     const malformed = await refresh(true)
     assert.equal(malformed.staleSince, fresh.checkedAt)
-    time += 9999
+    time = malformed.checkedAt + ANTIGRAVITY_QUOTA_REFRESH_MS - 1
     assert.equal(await refresh(), malformed)
-    time = fresh.checkedAt + 300_000
-    assert.deepEqual((await refresh()).groups, [])
+    time++
+    const stillStale = await refresh()
     assert.equal(reads, 4)
+    assert.equal(stillStale.staleSince, fresh.checkedAt)
+    time = fresh.checkedAt + ANTIGRAVITY_QUOTA_STALE_MS
+    assert.deepEqual((await refresh()).groups, [])
+    assert.equal(reads, 5)
     ok(true, '合并额度请求，区分手动与自动节流；超时和坏回执保留成功值但不延长旧数据寿命')
     for (const [failure, expected] of [
       [() => readAntigravityQuotaOutput('{"status":"FAILED","error":"UNAUTHENTICATED"}', ''), /先登录/],
       [() => { throw Object.assign(new Error('exit'), { code: 2, stderr: 'API key detected' }) }, /登录方式/],
       [() => [], /没有返回/]
     ]) {
-      time += 60_000
+      time += ANTIGRAVITY_QUOTA_REFRESH_MS
       query = () => [group]
       assert.equal((await refresh()).groups.length, 1)
       time += 5000
@@ -109,6 +117,26 @@ await runSuite(import.meta.url, async (ok, compile) => {
       assert.deepEqual((await refresh(true)).groups, [])
     }
     ok(true, '认证失效、API Key 无订阅和明确空额度立即清空，后续抖动不会恢复旧账号数据')
+  }
+
+  {
+    const { refreshAntigravityQuota } = await compile('src/renderer/src/state/antigravity-quota.ts', { packages: 'external' })
+    const requests = []
+    globalThis.window = { yan: { antigravity: { quota: async (force) => {
+      requests.push(force)
+      return { checkedAt: Date.now(), groups: [], error: 'Offline' }
+    } } } }
+    try {
+      const initial = refreshAntigravityQuota()
+      assert.equal(refreshAntigravityQuota(), initial)
+      const snapshot = await initial
+      assert.equal(await refreshAntigravityQuota(), snapshot)
+      await refreshAntigravityQuota(true)
+      assert.deepEqual(requests, [false, true])
+      ok(true, '额度页与概览共享缓存，自动重试不会反复调用宿主，手动仍可刷新')
+    } finally {
+      delete globalThis.window
+    }
   }
 
   const { AntigravityQuotaDetails, AntigravityQuotaPaneSection, antigravityQuotaSummary, antigravityQuotaTone, I18nProvider } = await compile(null, {

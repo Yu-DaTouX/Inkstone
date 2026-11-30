@@ -1,6 +1,6 @@
 export const ANTIGRAVITY_PROVIDER = 'antigravity'
-export const ANTIGRAVITY_QUOTA_REFRESH_MS = 60_000
-export const ANTIGRAVITY_QUOTA_STALE_MS = 5 * ANTIGRAVITY_QUOTA_REFRESH_MS
+export const ANTIGRAVITY_QUOTA_REFRESH_MS = 5 * 60_000
+export const ANTIGRAVITY_QUOTA_STALE_MS = 3 * ANTIGRAVITY_QUOTA_REFRESH_MS
 
 export interface AntigravityQuotaWindow {
   id: string

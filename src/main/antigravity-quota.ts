@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process'
+import { closeSync, openSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
+import { devNull } from 'node:os'
 import { join } from 'node:path'
 import { ANTIGRAVITY_QUOTA_REFRESH_MS, ANTIGRAVITY_QUOTA_STALE_MS, antigravityQuotaFailure, antigravityWindowResetAt, type AntigravityQuotaGroup, type AntigravityQuotaSnapshot } from '../shared/antigravity'
 import { pick } from '../shared/ui-lang'
@@ -7,14 +9,22 @@ import { antigravityExecutable } from './antigravity'
 import { YAN_DIR } from './paths'
 import { killProcessTree } from './process-tree'
 
-const ERROR_CACHE_MS = 10_000
 const FORCE_ERROR_CACHE_MS = 2_000
 const FORCE_SUCCESS_CACHE_MS = 5_000
 const MAX_OUTPUT_BYTES = 256_000
 
+function spawnWithHiddenConsole(executable: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv }) {
+  const stdin = openSync(devNull, 'r')
+  try {
+    return spawn(executable, args, { cwd: opts.cwd, env: opts.env, windowsHide: true, stdio: [stdin, 'pipe', 'pipe'] })
+  } finally {
+    closeSync(stdin)
+  }
+}
+
 function execute(executable: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; timeout: number }): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(executable, args, { cwd: opts.cwd, env: opts.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawnWithHiddenConsole(executable, args, opts)
     let stdout = ''
     let stderr = ''
     let bytes = 0
@@ -47,8 +57,8 @@ function execute(executable: string, args: string[], opts: { cwd: string; env: N
       if (kind === 'stdout') stdout += chunk
       else stderr += chunk
     }
-    child.stdout.setEncoding('utf8').on('data', (chunk: string) => append('stdout', chunk))
-    child.stderr.setEncoding('utf8').on('data', (chunk: string) => append('stderr', chunk))
+    child.stdout?.setEncoding('utf8').on('data', (chunk: string) => append('stdout', chunk))
+    child.stderr?.setEncoding('utf8').on('data', (chunk: string) => append('stderr', chunk))
     child.once('error', (err) => finish(Object.assign(err, { stdout, stderr, killed })))
     child.once('close', (code) => {
       if (code === 0) finish(null)
@@ -126,9 +136,7 @@ export function createAntigravityQuota(read = readQuota, now = Date.now): (force
 
   return (force = false) => {
     if (pending) return pending
-    const ttl = latest?.error
-      ? (force ? FORCE_ERROR_CACHE_MS : ERROR_CACHE_MS)
-      : (force ? FORCE_SUCCESS_CACHE_MS : ANTIGRAVITY_QUOTA_REFRESH_MS)
+    const ttl = !force ? ANTIGRAVITY_QUOTA_REFRESH_MS : latest?.error ? FORCE_ERROR_CACHE_MS : FORCE_SUCCESS_CACHE_MS
     const at = now()
     if (latest?.staleSince !== undefined && at - latest.staleSince >= ANTIGRAVITY_QUOTA_STALE_MS) {
       latest = { checkedAt: latest.checkedAt, groups: [], error: latest.error }

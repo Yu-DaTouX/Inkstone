@@ -64,7 +64,7 @@ export function QuotaPane({ visible = true }: QuotaPaneProps): ReactElement {
   const load = useCallback(async (force = false) => {
     const requestId = ++loadId.current
     setLoading(true)
-    void refreshAntigravityQuota(force)
+    if (force) void refreshAntigravityQuota(true)
     try {
       const next = await window.yan.accountQuota()
       if (!alive.current || requestId !== loadId.current) return

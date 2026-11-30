@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { antigravityQuotaFailure, type AntigravityQuotaSnapshot } from '../../../shared/antigravity'
+import { ANTIGRAVITY_QUOTA_REFRESH_MS, antigravityQuotaFailure, type AntigravityQuotaSnapshot } from '../../../shared/antigravity'
 import { pick } from '../../../shared/ui-lang'
 
 interface AntigravityQuotaState {
@@ -13,8 +13,9 @@ let pending: Promise<AntigravityQuotaSnapshot | undefined> | undefined
 
 export function refreshAntigravityQuota(force = false): Promise<AntigravityQuotaSnapshot | undefined> {
   if (pending) return pending
+  const { snapshot } = useAntigravityQuotaStore.getState()
   const read = window.yan?.antigravity?.quota
-  if (!read) return Promise.resolve(useAntigravityQuotaStore.getState().snapshot)
+  if (!read || (!force && snapshot && Date.now() - snapshot.checkedAt < ANTIGRAVITY_QUOTA_REFRESH_MS)) return Promise.resolve(snapshot)
   useAntigravityQuotaStore.setState({ loading: true })
   const request = Promise.resolve()
     .then(() => read(force))
