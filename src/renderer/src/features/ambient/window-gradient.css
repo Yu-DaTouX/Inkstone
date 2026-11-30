@@ -1,0 +1,19 @@
+@layer features {
+  .v3-window-gradient {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;
+    background:
+      radial-gradient(80vmax 80vmax at 14% 70%, var(--grad-a), transparent 70%),
+      radial-gradient(86vmax 86vmax at 88% 64%, var(--grad-b), transparent 70%),
+      color-mix(in srgb, var(--grad-a), var(--grad-b));
+  }
+
+  .v3-window-gradient__canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+}

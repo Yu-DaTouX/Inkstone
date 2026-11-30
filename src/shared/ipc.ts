@@ -1,4 +1,5 @@
 import type { BrowserViewport } from './browser-viewport'
+import type { WindowGradient } from './appearance'
 import type { ApiKeyPools } from './api-keys'
 import type { FileNameSearchRequest, FileNameSearchResult } from './file-name-search'
 import type { HtmlArtifactPreviewResult } from './html-artifact-preview'
@@ -676,8 +677,9 @@ export interface AppSettings {
   composerHeight?: number
   reduceMotion?: boolean
   glassOpacity?: number
-  windowGlass?: 'side' | 'full' | 'off'
+  windowGlass?: 'side' | 'full' | 'off' | 'gradient'
   windowGlassOpacity?: number
+  windowGradient?: WindowGradient
   contrast?: number
   codeWrap?: boolean
   panelMotionMs?: number

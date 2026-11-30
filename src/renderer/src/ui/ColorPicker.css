@@ -1,0 +1,99 @@
+@layer primitives {
+  .ui-color-well {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-6);
+    height: var(--size-btn-sm);
+    padding: 0 var(--s-8) 0 var(--s-4);
+    border: 0;
+    border-radius: var(--r-sm);
+    background: var(--surface);
+    box-shadow: var(--ring-line);
+    color: var(--fg2);
+    font: var(--t-code) / var(--t-footnote-lh) var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    outline: none;
+    transition: background-color var(--dur-fast) var(--ease);
+  }
+  .ui-color-well[data-focus-visible] {
+    box-shadow: var(--ring-focus);
+  }
+  @media (hover: hover) {
+    .ui-color-well[data-hovered] {
+      background: var(--hover);
+    }
+  }
+  .ui-color-well[data-pressed] {
+    background: var(--press);
+  }
+  .ui-color-well__chip {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    border-radius: var(--r-xs);
+    box-shadow: var(--ring-line);
+  }
+
+  .ui-color-pop__body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-10);
+    width: 216px;
+    outline: none;
+  }
+  .ui-color-area {
+    width: 100%;
+    height: 144px;
+    border-radius: var(--r-sm);
+    box-shadow: var(--ring-line);
+  }
+  .ui-color-hue {
+    width: 100%;
+  }
+  .ui-color-hue__track {
+    height: 14px;
+    border-radius: var(--r-full);
+    box-shadow: var(--ring-line);
+  }
+  .ui-color-thumb {
+    top: 50%;
+    width: 16px;
+    height: 16px;
+    border-radius: var(--r-full);
+    border: 2px solid white;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.35);
+  }
+  .ui-color-area .ui-color-thumb {
+    top: auto;
+  }
+  .ui-color-thumb[data-focus-visible] {
+    width: 20px;
+    height: 20px;
+  }
+  .ui-color-field__input {
+    width: 100%;
+    height: var(--size-btn-sm);
+    padding: 0 var(--s-8);
+    border: 0;
+    border-radius: var(--r-sm);
+    background: var(--sunken);
+    box-shadow: var(--ring-line);
+    color: var(--fg);
+    font: var(--t-code) / var(--t-footnote-lh) var(--font-mono);
+    outline: none;
+  }
+  .ui-color-field__input[data-focused] {
+    box-shadow: var(--ring-focus);
+  }
+
+  .ui-gradient-chip {
+    display: inline-block;
+    flex: none;
+    width: 16px;
+    height: 16px;
+    border-radius: var(--r-full);
+    background: linear-gradient(135deg, var(--chip-a), var(--chip-b));
+    box-shadow: var(--ring-line);
+  }
+}

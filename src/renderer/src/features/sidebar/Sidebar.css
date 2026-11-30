@@ -20,14 +20,14 @@
   .v3-side > * { min-width: var(--side-panel-w); transition: transform var(--panel-dur, var(--dur-base)) var(--ease); }
 
   @media (prefers-reduced-transparency: no-preference) {
-    :root[data-material][data-shell],
-    :root[data-material][data-shell] body {
+    :root:is([data-material], [data-glass='gradient'])[data-shell],
+    :root:is([data-material], [data-glass='gradient'])[data-shell] body {
       background: transparent;
     }
-    :root[data-material] .v3-root[data-narrow='0'] {
+    :root:is([data-material], [data-glass='gradient']) .v3-root[data-narrow='0'] {
       background: transparent;
     }
-    :root[data-material] .v3-root[data-narrow='0'] > .v3-main {
+    :root:is([data-material], [data-glass='gradient']) .v3-root[data-narrow='0'] > .v3-main {
       background: var(--bg);
     }
     :root[data-material] .v3-root[data-narrow='0']::after {
@@ -49,7 +49,7 @@
       background-color: var(--bg);
       transition: width 0s linear var(--panel-dur, var(--dur-base)), left 0s linear var(--panel-dur, var(--dur-base)), background-color var(--panel-dur, var(--dur-base)) var(--ease);
     }
-    :root[data-material] .v3-root[data-narrow='0'] > .v3-side {
+    :root:is([data-material], [data-glass='gradient']) .v3-root[data-narrow='0'] > .v3-side {
       background: color-mix(in srgb, var(--glass-side) min(100%, calc(var(--window-glass, 60%) + 10%)), transparent);
       --fg2: var(--side-fg2);
       --fg3: var(--side-fg3);
@@ -60,27 +60,27 @@
     :root[data-material][data-glass='off'] .v3-root[data-narrow='0'] > .v3-side {
       background: var(--side);
     }
-    :root[data-material][data-glass='full'] {
+    :root:is([data-material][data-glass='full'], [data-glass='gradient']) {
       --bg: color-mix(in srgb, var(--glass-main) var(--window-glass, 60%), transparent);
     }
-    :root[data-material][data-glass='full'] .v3-root[data-narrow='0']::after {
+    :root:is([data-material][data-glass='full'], [data-glass='gradient']) .v3-root[data-narrow='0']::after {
       content: none;
     }
-    :root[data-material][data-glass='full'] .v3-stream-host::after {
+    :root:is([data-material][data-glass='full'], [data-glass='gradient']) .v3-stream-host::after {
       content: none;
     }
-    :root[data-material][data-glass='full'] .v3-chat::before {
+    :root:is([data-material][data-glass='full'], [data-glass='gradient']) .v3-chat::before {
       content: none;
     }
-    :root[data-material][data-glass='full'] .t3-composer-shell {
+    :root:is([data-material][data-glass='full'], [data-glass='gradient']) .t3-composer-shell {
       --chat-composer-glass-surface: var(--glass-main);
       --glass-opacity: 90%;
     }
-    :root[data-material][data-glass='full'] .v3-stream {
+    :root:is([data-material][data-glass='full'], [data-glass='gradient']) .v3-stream {
       --surface: color-mix(in srgb, var(--glass-main) 45%, transparent);
       --sunken: color-mix(in srgb, var(--glass-main) 55%, transparent);
     }
-    :root[data-material][data-glass='full'] .v3-root[data-narrow='0'] > .v3-side {
+    :root:is([data-material][data-glass='full'], [data-glass='gradient']) .v3-root[data-narrow='0'] > .v3-side {
       border-right-color: color-mix(in srgb, var(--line) 60%, transparent);
     }
     :root[data-material][data-splitter-dragging] .v3-root::after { transition: none; }

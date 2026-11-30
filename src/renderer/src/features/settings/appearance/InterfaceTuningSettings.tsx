@@ -20,6 +20,7 @@ import { useStore } from '../../../state/store'
 import { Switch } from '../../../ui'
 import { fileViewSettingsStore } from '../../preview/use-file-view-settings'
 import { Segmented, SettingsGroup, SettingsRange, SettingsRow, type RangeUnit } from '../root/controls'
+import { WindowGradientSettings } from './WindowGradientSettings'
 
 interface TuningText {
   group: string
@@ -27,6 +28,7 @@ interface TuningText {
   windowDesc: string
   windowSide: string
   windowFull: string
+  windowGradient: string
   windowOff: string
   windowOpacity: string
   windowOpacityDesc: string
@@ -46,12 +48,13 @@ const TEXT: Record<'zh-CN' | 'en-US', TuningText> = {
   'zh-CN': {
     group: '界面',
     window: '窗口玻璃',
-    windowDesc: 'Windows 11 上透出模糊的桌面：只给左栏，或整个窗口。',
+    windowDesc: 'Windows 11 上透出模糊的桌面：只给左栏，或整个窗口；渐变用自选配色铺满窗口。',
     windowSide: '仅左栏',
     windowFull: '全窗口',
+    windowGradient: '渐变',
     windowOff: '关闭',
     windowOpacity: '窗口不透明度',
-    windowOpacityDesc: '越大越实，桌面透出得越少。',
+    windowOpacityDesc: '越大越实，背后透出得越少。',
     glass: '毛玻璃不透明度',
     glassDesc: '越大越实，越少透出背后内容。',
     contrast: '对比度',
@@ -66,12 +69,13 @@ const TEXT: Record<'zh-CN' | 'en-US', TuningText> = {
   'en-US': {
     group: 'Interface',
     window: 'Window glass',
-    windowDesc: 'On Windows 11, show the blurred desktop behind the sidebar or the whole window.',
+    windowDesc: 'On Windows 11, show the blurred desktop behind the sidebar or the whole window; Gradient fills the window with colors you pick.',
     windowSide: 'Sidebar',
     windowFull: 'Whole window',
+    windowGradient: 'Gradient',
     windowOff: 'Off',
     windowOpacity: 'Window opacity',
-    windowOpacityDesc: 'Higher is more solid; less desktop shows through.',
+    windowOpacityDesc: 'Higher is more solid; less shows through.',
     glass: 'Glass opacity',
     glassDesc: 'Higher is more solid, less see-through.',
     contrast: 'Contrast',
@@ -151,6 +155,7 @@ export function InterfaceTuningSettings(): ReactElement {
           options={[
             { value: 'side', label: text.windowSide, testId: 'v3-window-glass-side' },
             { value: 'full', label: text.windowFull, testId: 'v3-window-glass-full' },
+            { value: 'gradient', label: text.windowGradient, testId: 'v3-window-glass-gradient' },
             { value: 'off', label: text.windowOff, testId: 'v3-window-glass-off' }
           ]}
           onChange={(next) => void patchSettings({ windowGlass: next === 'side' ? undefined : next }).catch(reportSaveFailure)}
@@ -170,6 +175,7 @@ export function InterfaceTuningSettings(): ReactElement {
           resetLabel={text.reset(text.windowOpacity)}
         />
       ) : null}
+      {windowGlass === 'gradient' ? <WindowGradientSettings /> : null}
       <SliderRow
         settingKey="glassOpacity"
         label={text.glass}
