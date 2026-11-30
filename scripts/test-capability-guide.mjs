@@ -27,11 +27,37 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(/Today: 2026-10-19/.test(win) && /Git Bash/.test(win) && /do not prefix commands with a cd/.test(win), '环境说明：本地日期、Windows 走 Git Bash、命令已在工作目录启动')
     ok(/PowerShell/.test(mod.environmentGuide(day, 'win32', 'powershell')) && !/Git Bash/.test(mod.environmentGuide(day, 'win32', 'powershell')), '环境说明：没有 Git Bash 时写 PowerShell')
     ok(/OS: macOS\./.test(mod.environmentGuide(day, 'darwin')), '环境说明：其他系统只写系统名')
+    for (const shell of ['bash', 'powershell']) {
+      ok(/5\.1 reads BOM-less \.ps1.*system code page.*non-ASCII.*UTF-8 with BOM.*-Command/.test(mod.environmentGuide(day, 'win32', shell, false)), `环境说明：${shell} 无 pwsh 时说明脚本编码与内联替代办法`)
+      ok(!/BOM/.test(mod.environmentGuide(day, 'win32', shell, true)), `环境说明：${shell} 有 pwsh 时不加 5.1 编码引导`)
+    }
+    ok(!/BOM/.test(mod.environmentGuide(day, 'linux', 'bash', false)) && !/BOM/.test(mod.environmentGuide(day, 'win32', 'bash', false, { readOnly: true })), '环境说明：非 Windows 与只读会话不提示 5.1 编码')
   }
   {
     const hooks = {}
     mod.default({ on: (name, fn) => { (hooks[name] ??= []).push(fn) } })
     ok(!hooks.before_provider_request && !hooks.message_end && !hooks.tool_result, '能力扩展只写系统提示分区，不在请求末尾追加待办或收尾提醒')
+  }
+  {
+    const requests = []
+    const tool = mod.createTodosTool(async ({ params }) => {
+      requests.push(params)
+      return { ok: true }
+    })
+    const run = (params) => tool.execute('todo-test', params)
+    const example = '{"items":[{"text":"A"}]}'
+    for (const input of [{}, { items: [] }]) {
+      const missing = await run(input)
+      ok(missing.isError && tool.parameters.properties.action.enum.every((action) => missing.content[0].text.includes(action)) && missing.content[0].text.includes(example), 'todos：无操作与待办时给出合法操作和可调用示例')
+    }
+    ok(tool.parameters.properties.items.items.properties.text.maxLength === undefined && /80 characters/.test(tool.description), 'todos：标题上限对模型可见，schema 不抢先拦截超长标题')
+    const long = await run({ action: 'add', items: [{ text: 'A' }, { text: '中'.repeat(81) }] })
+    ok(long.isError && /items\[1\]\.text.*80 characters/.test(long.content[0].text) && long.content[0].text.includes(example), 'todos：定位超长标题并给出长度上限和可调用示例')
+    ok(requests.length === 0, 'todos：空输入与超长标题均不调用宿主')
+    await run(JSON.parse(example))
+    const title = '😀'.repeat(80)
+    await run({ action: 'add', items: [{ text: title }] })
+    ok(requests[0]?.action === 'set' && requests[0]?.items[0].text === 'A' && requests[1]?.action === 'add' && requests[1]?.items[0].text === title, 'todos：示例可直接执行，80 个 Unicode 字符按原文发送')
   }
   const visual = mod.VISUAL_ANSWER_GUIDE
   const grammarModel = { model: { compat: { supportsOpenAIGrammarTools: true } } }

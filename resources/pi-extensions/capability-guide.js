@@ -136,27 +136,31 @@ export function environmentGuide(now = new Date(), platform = process.platform, 
         (pwsh ? ' For PowerShell run `pwsh` (PowerShell 7); `powershell` 5.1 is blocked.' : '')
   return [
     `Today: ${day} (local date).`,
-    shellLine,
+    shellLine + (platform === 'win32' && !pwsh ? ' Windows PowerShell 5.1 reads BOM-less .ps1 files using the system code page; for scripts with non-ASCII text, use UTF-8 with BOM or pass the code inline with -Command.' : ''),
     'Every command starts in the <cwd> folder and `cd` does not carry over between calls: use paths relative to it and do not prefix commands with a cd into it.'
   ].join('\n')
 }
 const ENVIRONMENT_SECTION = 'inkstone_environment'
 
+const TODO_ACTIONS = ['set', 'add', 'complete', 'uncomplete', 'remove', 'clear']
+const TODO_TITLE_LIMIT = 80
+const TODO_EXAMPLE = 'Example (replaces the list): {"items":[{"text":"A"}]}'
+
 const TODOS_TOOL = {
   name: 'todos',
   label: 'To-dos',
-  description: 'Update the user\'s to-do panel. action "set" (the default when items are given) replaces the list; "add" appends; "complete"/"uncomplete"/"remove" take a 1-based index; "clear" empties it. Item status: pending, running (the step in progress), done or blocked; done: true is the same as status "done". Each text is a short title.',
+  description: `Update the user's to-do panel. action "set" (the default when items are given) replaces the list; "add" appends; "complete"/"uncomplete"/"remove" take a 1-based index; "clear" empties it. Item status: pending, running (the step in progress), done or blocked; done: true is the same as status "done". Each text is a short title of at most ${TODO_TITLE_LIMIT} characters.`,
   parameters: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['set', 'add', 'complete', 'uncomplete', 'remove', 'clear'] },
+      action: { type: 'string', enum: TODO_ACTIONS },
       items: {
         type: 'array',
         maxItems: 20,
         items: {
           type: 'object',
           properties: {
-            text: { type: 'string', maxLength: 80 },
+            text: { type: 'string' },
             done: { type: 'boolean' },
             status: { type: 'string', enum: ['pending', 'running', 'done', 'blocked'] }
           },
@@ -198,7 +202,10 @@ export function createTodosTool(call = callHostTool) {
     ...TODOS_TOOL,
     async execute(toolCallId, params, signal, _onUpdate, ctx) {
       const input = params ?? {}
-      const action = input.action ?? (input.items !== undefined ? 'set' : undefined)
+      const action = input.action ?? (input.items?.length ? 'set' : undefined)
+      if (action === undefined) return toolText(`Provide an action (${TODO_ACTIONS.join(', ')}) or a nonempty items array. ${TODO_EXAMPLE}`, {}, true)
+      const tooLong = input.items?.findIndex((item) => [...item.text].length > TODO_TITLE_LIMIT) ?? -1
+      if (tooLong !== -1) return toolText(`Shorten items[${tooLong}].text to at most ${TODO_TITLE_LIMIT} characters. ${TODO_EXAMPLE}`, {}, true)
       const request = { action, ...(input.items !== undefined ? { items: input.items } : {}), ...(input.index !== undefined ? { index: input.index } : {}), operationId: toolCallId }
       return todosResult(await call({ command: 'tasks.apply', params: request, toolCallId, cwd: ctx?.cwd, signal }))
     }
