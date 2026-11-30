@@ -24,6 +24,7 @@ import { Switch } from '../../../ui'
 import { fileViewSettingsStore } from '../../preview/use-file-view-settings'
 import { Segmented, SettingsGroup, SettingsRange, SettingsRow, type RangeUnit } from '../root/controls'
 import { WindowGradientSettings } from './WindowGradientSettings'
+import { applyAppearanceV3 } from '../../../lib/appearance-v3'
 
 interface TuningText {
   group: string
@@ -123,8 +124,20 @@ function SliderRow({ settingKey, label, description, min, max, step, fallback, f
   const [draft, setDraft] = useState<number | null>(null)
   useEffect(() => setDraft(null), [saved])
   const value = draft ?? saved ?? fallback
+  const apply = (next?: number): void => {
+    const current = useStore.getState().settings
+    if (current) applyAppearanceV3(document.documentElement, next === undefined ? current : { ...current, [settingKey]: next })
+  }
+  const preview = (next: number): void => {
+    setDraft(next)
+    apply(next)
+  }
   const save = (next: number | undefined): void => {
-    void patchSettings({ [settingKey]: next } as Partial<AppSettings>).catch(reportSaveFailure)
+    void patchSettings({ [settingKey]: next } as Partial<AppSettings>).catch((error: unknown) => {
+      setDraft(null)
+      apply()
+      reportSaveFailure(error)
+    })
   }
   return (
     <SettingsRow settingId={SETTING_IDS[settingKey]} label={label} description={description}>
@@ -136,7 +149,7 @@ function SliderRow({ settingKey, label, description, min, max, step, fallback, f
         value={value}
         format={format}
         unit={unit}
-        onChange={setDraft}
+        onChange={preview}
         onChangeEnd={save}
         reset={saved !== undefined ? { label: resetLabel, onPress: () => save(undefined), testId: `v3-reset-${settingKey}` } : undefined}
         testId={`v3-slider-${settingKey}`}
