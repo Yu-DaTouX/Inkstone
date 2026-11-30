@@ -279,7 +279,7 @@ export interface SubagentExtensionSkip {
 export type SubagentSendMode = 'steer' | 'followUp'
 export type SubagentSendFrom = 'parent' | 'user'
 interface QueuedMessage { text: string; mode: SubagentSendMode; from: SubagentSendFrom }
-export interface SubagentSendOptions { parentSessionId?: string; from?: SubagentSendFrom; model?: string; thinkingLevel?: string; memoryConfirmed?: boolean; mcp?: boolean }
+export interface SubagentSendOptions { parentSessionId?: string; from?: SubagentSendFrom; model?: string; thinkingLevel?: string; memoryConfirmed?: boolean; mcp?: boolean; isolation?: 'worktree' | 'shared-cwd' }
 export interface SubagentSendResult { ok: boolean; error?: string; code?: string; run?: SubagentRun; delivery?: 'queued' | 'started' | 'resumed' }
 export interface SubagentModelResult { ok: boolean; error?: string; run?: SubagentRun; applied?: 'live' | 'next-resume' }
 
@@ -1430,7 +1430,11 @@ export class SubagentController {
     if (this.resuming.has(id) || live?.status === 'starting') return { ok: false, error: pick('子 Agent正在启动，稍后再发', 'Subagent is starting; send again shortly') }
     const switchError = this.validateModelSwitch(snapshot, model)
     if (switchError) return { ok: false, error: switchError }
-    if (!live || live.status !== 'running' || live.settled) return this.resume(id, text, from, { model, thinkingLevel, memoryConfirmed: origin.memoryConfirmed, mcp: origin.mcp })
+    if (origin.isolation) {
+      if (snapshot.isolation !== 'controlled-cwd') return { ok: false, error: pick('只有只读子 Agent需要切换成可写，它已经可以修改文件', 'Only read-only subagents need switching to writable; this one can already modify files') }
+      if (live && live.status === 'running' && !live.settled) return { ok: false, error: pick('运行中的只读子 Agent不能切换成可写；等它结束或先停止后再发', 'A running read-only subagent cannot switch to writable; wait for it to finish or stop it, then send again') }
+    }
+    if (!live || live.status !== 'running' || live.settled) return this.resume(id, text, from, { model, thinkingLevel, memoryConfirmed: origin.memoryConfirmed, mcp: origin.mcp, isolation: origin.isolation })
     if (live.wrapUp || live.settling || live.finalizing) return { ok: false, error: pick('子 Agent正在收尾，等它结束后再发即可续接', 'Subagent is wrapping up; send again after it finishes to resume it') }
     if (live.quotaRecovery) {
       if ((model && model !== live.model) || (thinkingLevel && thinkingLevel !== live.thinkingLevel)) {
@@ -1481,7 +1485,7 @@ export class SubagentController {
     id: string,
     text: string,
     from: SubagentSendFrom,
-    overrides: { model?: string; thinkingLevel?: string; memoryConfirmed?: boolean; mcp?: boolean } = {}
+    overrides: { model?: string; thinkingLevel?: string; memoryConfirmed?: boolean; mcp?: boolean; isolation?: 'worktree' | 'shared-cwd' } = {}
   ): Promise<SubagentSendResult> {
     if (this.retiring.has(id)) return { ok: false, error: retiringError() }
     if (this.reviewing.has(id)) return { ok: false, error: pick('这个子 Agent的改动正在合并或放弃，不能同时续接；处理完再发', 'This subagent\'s changes are being merged or discarded; send again afterwards') }
@@ -1540,7 +1544,19 @@ export class SubagentController {
       if (snapshot.fork && !forkSource) return { ok: false, error: pick('这个 fork 子 Agent没有保存来源信息，砚重启后不能续接；需要继续时重新派一个', 'This fork subagent has no saved source and cannot be resumed after a restart; start a new one') }
 
       const rootCwd = previous?.workspace.rootCwd ?? record?.rootCwd ?? snapshot.cwd
-      const workspace: PreparedWorkspace = previous?.workspace ?? keptWorkspace ?? { isolation: snapshot.isolation, rootCwd, cwd: snapshot.cwd }
+      let workspace: PreparedWorkspace = previous?.workspace ?? keptWorkspace ?? { isolation: snapshot.isolation, rootCwd, cwd: snapshot.cwd }
+      const switched = !!overrides.isolation && snapshot.isolation === 'controlled-cwd'
+      if (switched && overrides.isolation) {
+        try {
+          workspace = await (this.opts.prepare ?? prepareWorkspace)(rootCwd, id, overrides.isolation)
+        } catch (error) {
+          return { ok: false, error: error instanceof Error ? error.message : String(error) }
+        }
+        if (abandoned()) {
+          await cleanupWorkspace(workspace)
+          return abandonedError()
+        }
+      }
       const storedLaunch = previous?.launch ?? record?.resume?.launch
       const resolvedLaunch = resolveResumeLaunch(
         storedLaunch ? { launch: storedLaunch, digest: record?.resume?.launchDigest ?? launchDigest(storedLaunch) } : undefined,
@@ -1557,10 +1573,12 @@ export class SubagentController {
         brief = previous?.brief ?? resumeBrief(snapshot)
         rpc = await this.createRpc(ctx, workspace.cwd, nextModel, workspace.isolation, id, sessionFile, forkSource, antigravitySessionId)
       } catch (error) {
+        if (switched) await cleanupWorkspace(workspace)
         return { ok: false, error: error instanceof Error ? error.message : String(error) }
       }
       if (abandoned()) {
         await rpc.close().catch(() => undefined)
+        if (switched) await cleanupWorkspace(workspace)
         return abandonedError()
       }
 
@@ -1595,6 +1613,7 @@ export class SubagentController {
       const earlier = [...(run.parentMessageIds ?? []), ...(run.parentMessageId ? [run.parentMessageId] : [])]
       Object.assign(run, {
         ...(resumedIn && resumedIn !== run.parentMessageId ? { parentMessageId: resumedIn, parentMessageIds: [...new Set(earlier)].slice(-20) } : {}),
+        ...(switched ? { isolation: workspace.isolation, cwd: workspace.cwd, workspace } : {}),
         model: nextModel, thinkingLevel: nextThinking, mcp: ctx.mcp && !snapshot.fork ? true : undefined,
         rpc, activation, status: 'starting', settled: false, resumed: true, activeSince: now, lastProgressAt: now, followUp: text, quotaWait: undefined, queued: undefined,
         latestActivity: pick('正在续接…', 'Resuming…'), stderrTail: [], runningTools: new Set<string>(),
@@ -1650,7 +1669,10 @@ export class SubagentController {
         if (!current('running')) return stoppedError()
         this.emit(run)
         this.noteQuotaAccount(run)
-        const res = await rpc.command('prompt', { message: forwardedMessage(text, snapshot.endReason === 'interrupted' ? 'interrupted' : subagentEndedAbnormally(snapshot) ? 'incomplete' : 'resume', from) }, { timeoutMs: 10_000 })
+        const writableNote = !switched ? '' : workspace.isolation === 'worktree'
+          ? toModelText(pick(`宿主已把你从只读切换为可写，工作目录换成独立的 worktree：${workspace.cwd}（从 HEAD 开始，不含未提交的改动）；现在可以修改文件，修改范围以下面的消息为准。\n\n`, `The host switched you from read-only to writable in a separate worktree: ${workspace.cwd} (starts from HEAD, without uncommitted changes). You can now modify files; the message below sets the scope.\n\n`))
+          : toModelText(pick(`宿主已把你从只读切换为可写，工作目录不变：${workspace.cwd}；现在可以修改文件，修改范围以下面的消息为准。\n\n`, `The host switched you from read-only to writable in the same folder: ${workspace.cwd}. You can now modify files; the message below sets the scope.\n\n`))
+        const res = await rpc.command('prompt', { message: forwardedMessage(writableNote + text, snapshot.endReason === 'interrupted' ? 'interrupted' : subagentEndedAbnormally(snapshot) ? 'incomplete' : 'resume', from) }, { timeoutMs: 10_000 })
         if (!current('running')) return stoppedError()
         if (!res.success) {
           await this.fail(id, res.error ?? pick('续接后发送信息失败', 'Could not send the message after resuming'))

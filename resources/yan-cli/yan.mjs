@@ -352,13 +352,15 @@ models.generateImages() 生成，image() 在结果里展示；生图可能要几
                                --final 直接把最终结论全文打到 stdout；
                                --transcript 额外附上完整转录（体积大，一般不需要）
   status --id <子代理ID>        get 的别名
-  send   --id <子代理ID> --message <信息> [--mode steer|follow-up]
+  send   --id <子代理ID> --message <信息> [--mode steer|follow-up] [--writable [--isolation worktree|none]]
                                向本会话派出的子代理发信息；也可 --request-file send.json
                                运行中：steer（默认）在当前工具结束后送达，用来纠偏或补充资料；
                                        follow-up 等它做完原任务再处理
                                等额度时：先收下排队，额度恢复或换号后与原任务一起处理
                                已结束：用它原来的会话续接，它记得之前做过的事（追问不用重派、不用重讲背景）
                                worktree 子代理在合并或放弃前续接，会在原工作树继续修改
+                               --writable 把已结束的只读子代理切换成可写再续接，保留它读过的上下文（运行中不能切换）；
+                               不写 --isolation 时同新派写入型子代理的规则（同目录已有写入者就进 worktree），worktree 从 HEAD 开始
                                没启动成功、或 worktree 已合并/放弃/归档清理的，不能续接；完成通知和 get 会标明能否续接
   merge  --id <子代理ID>        worktree 子代理的改动由你审阅处置：把补丁应用到当前项目目录；有冲突时报错、工作树保留，可 send 让它继续解决
   discard --id <子代理ID> [--drop-outputs]

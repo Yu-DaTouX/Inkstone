@@ -162,6 +162,58 @@ export async function runSubagentControllerTests(ok, SubagentController) {
   }
 
   {
+    const archive = await mkdtemp(join(tmpdir(), 'inkstone-subagent-writable-'))
+    const factory = makeRpcFactory(), prompts = [], prepared = []
+    const createRpc = opts => {
+      const rpc = factory.createRpc(opts), inner = rpc.command
+      rpc.command = async (type, payload, options) => {
+        if (type === 'prompt') prompts.push({ rpc, payload })
+        return inner(type, payload, options)
+      }
+      return rpc
+    }
+    const prepare = async (rootCwd, id, isolation) => {
+      prepared.push(isolation)
+      return isolation === 'worktree' ? { isolation, rootCwd, cwd: join(rootCwd, 'wt') } : { isolation, rootCwd, cwd: rootCwd }
+    }
+    const ctrl = new SubagentController({ cwd: archive, archiveDir: archive, parentSessionId: 'parent-a', prepare, createRpc, onChange: () => {}, readOnlyExtension: '/ext/ro.js' })
+    const own = { parentSessionId: 'parent-a' }
+    const finish = async (id) => {
+      factory.created.at(-1).emit('event', { type: 'agent_settled', aborted: false })
+      return waitFor(() => ctrl.get(id)?.status === 'done')
+    }
+    try {
+      const reader = await ctrl.start('只读复核', undefined, 'controlled-cwd')
+      const id = reader.run.id
+      ok(factory.created[0].args.includes('--tools'), '可写续接：只读子代理启动时限定工具', JSON.stringify(factory.created[0].args))
+      const busy = await ctrl.send(id, '开始改', 'steer', { ...own, isolation: 'shared-cwd' })
+      ok(!busy.ok && busy.error.includes('运行中') && ctrl.get(id).isolation === 'controlled-cwd', '可写续接：运行中的只读子代理不能切换', busy.error)
+      ok(await finish(id), '可写续接：只读子代理结束')
+      await mkdir(join(archive, 'sessions', id), { recursive: true })
+      await writeFile(join(archive, 'sessions', id, 'a.jsonl'), '{}\n')
+      const shared = await ctrl.send(id, '按结论修改', 'steer', { ...own, isolation: 'shared-cwd' })
+      const relaunched = factory.created.at(-1)
+      ok(shared.ok && shared.delivery === 'resumed' && ctrl.get(id).isolation === 'shared-cwd', '可写续接：结束后切换成同目录可写', JSON.stringify(shared))
+      ok(!relaunched.args.includes('--tools') && relaunched.args.includes('--session'), '可写续接：用原会话以完整工具重新拉起 pi', JSON.stringify(relaunched.args))
+      ok(prompts.at(-1).payload.message.includes('切换为可写') && prompts.at(-1).payload.message.endsWith('按结论修改'), '可写续接：续接消息告知已可修改', prompts.at(-1).payload.message)
+      ok(await finish(id), '可写续接：切换后正常结束')
+      const again = await ctrl.send(id, '再切一次', 'steer', { ...own, isolation: 'worktree' })
+      ok(!again.ok && again.error.includes('只有只读'), '可写续接：已可写的子代理不再切换', again.error)
+
+      const second = await ctrl.start('另一个只读', undefined, 'controlled-cwd')
+      ok(await finish(second.run.id), '可写续接：第二个只读子代理结束')
+      await mkdir(join(archive, 'sessions', second.run.id), { recursive: true })
+      await writeFile(join(archive, 'sessions', second.run.id, 'a.jsonl'), '{}\n')
+      const tree = await ctrl.send(second.run.id, '在工作树里改', 'steer', { ...own, isolation: 'worktree' })
+      ok(tree.ok && ctrl.get(second.run.id).isolation === 'worktree' && ctrl.get(second.run.id).cwd === join(archive, 'wt') && prepared.at(-1) === 'worktree', '可写续接：可切换到新建的 worktree', JSON.stringify(tree))
+      ok(prompts.at(-1).payload.message.includes('worktree') && factory.created.at(-1).cwd === join(archive, 'wt'), '可写续接：pi 在 worktree 里启动并告知从 HEAD 开始', prompts.at(-1).payload.message)
+    } finally {
+      await ctrl.stopAll()
+      await rm(archive, { recursive: true, force: true })
+    }
+  }
+
+  {
     const archive = await mkdtemp(join(tmpdir(), 'inkstone-subagent-coalesce-'))
     const factory = makeRpcFactory(), pushed = []
     const ctrl = new SubagentController({ cwd: archive, archiveDir: archive, prepare: fakePrepare,

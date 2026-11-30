@@ -158,7 +158,7 @@ export class SubagentService {
   private readonly startingWriters = new Map<string, number>()
   private watched: readonly string[] = []
 
-  private async startDefaultWriter(ctrl: SubagentController, cwd: string, start: (isolation: 'worktree' | 'shared-cwd') => ReturnType<SubagentController['start']>): Promise<{ result: Awaited<ReturnType<SubagentController['start']>>; note?: string }> {
+  private async startDefaultWriter<T>(ctrl: SubagentController, cwd: string, start: (isolation: 'worktree' | 'shared-cwd') => Promise<T>): Promise<{ result: T; note?: string }> {
     const root = resolve(cwd)
     const claimed = this.startingWriters.get(root) ?? 0
     this.startingWriters.set(root, claimed + 1)
@@ -413,7 +413,23 @@ export class SubagentService {
       if (context.fromAntigravity && model?.startsWith('antigravity/')) {
         throw new CapabilityCommandError('subagent_model_invalid', pick('Antigravity 只可从此入口操作 Pi 子代理模型', 'Antigravity can only select Pi models through this entry point'))
       }
-      const result = await ctrl.send(id, message, mode, { parentSessionId: context.parentSessionId, from: 'parent', ...(model ? { model } : {}), ...(thinkingLevel ? { thinkingLevel } : {}), ...(memoryConfirmedParam(params) ? { memoryConfirmed: true } : {}), ...(params.mcp === true || params.mcp === 'true' ? { mcp: true } : {}) })
+      const writableArg = params.writable
+      if (writableArg !== undefined && writableArg !== true && writableArg !== false && writableArg !== 'true' && writableArg !== 'false') {
+        throw new CapabilityCommandError('subagent_writable_invalid', pick('writable 只能是 true 或 false', 'writable must be true or false'))
+      }
+      const writable = writableArg === true || writableArg === 'true'
+      const isolationGiven = !(params.isolation === undefined || params.isolation === null || params.isolation === '')
+      if (isolationGiven && !writable) {
+        throw new CapabilityCommandError('subagent_isolation_invalid', pick('send 的 isolation 只在 --writable 时使用', 'isolation on send is only used with --writable'))
+      }
+      const sendOptions = { parentSessionId: context.parentSessionId, from: 'parent' as const, ...(model ? { model } : {}), ...(thinkingLevel ? { thinkingLevel } : {}), ...(memoryConfirmedParam(params) ? { memoryConfirmed: true } : {}), ...(params.mcp === true || params.mcp === 'true' ? { mcp: true } : {}) }
+      const sendWith = (isolation?: 'worktree' | 'shared-cwd') => ctrl.send(id, message, mode, { ...sendOptions, ...(isolation ? { isolation } : {}) })
+      const sent = !writable
+        ? { result: await sendWith() }
+        : isolationGiven
+          ? { result: await sendWith(parseIsolation(params.isolation) === 'worktree' ? 'worktree' : 'shared-cwd') }
+          : await this.startDefaultWriter(ctrl, ctrl.get(id)?.cwd ?? context.cwd, sendWith)
+      const result = sent.result
       if (!result.ok || !result.run) {
         throw new CapabilityCommandError(result.code ?? 'subagent_send_failed', result.error ?? `追加信息失败：${id}`)
       }
@@ -429,6 +445,8 @@ export class SubagentService {
           status: result.run.status,
           model: result.run.model,
           ...(result.run.thinkingLevel ? { thinkingLevel: result.run.thinkingLevel } : {}),
+          ...(writable ? { isolation: result.run.isolation } : {}),
+          ...('note' in sent && sent.note ? { note: sent.note } : {}),
           latestActivity: result.run.latestActivity
         }
       }
