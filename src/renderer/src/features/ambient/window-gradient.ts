@@ -6,7 +6,7 @@ export interface GradientPreset {
   id: string
   zh: string
   en: string
-  value: Omit<WindowGradient, 'trail'>
+  value: Pick<WindowGradient, 'from' | 'to' | 'spread' | 'brightness'>
 }
 
 export const GRADIENT_PRESETS: readonly GradientPreset[] = [

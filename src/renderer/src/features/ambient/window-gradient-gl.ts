@@ -4,7 +4,6 @@ import type { WindowGradient } from '../../../../shared/appearance'
 const TRAIL_MAX = 24
 const TRAIL_STEP_PX = 18
 const TRAIL_SIGMA = 0.045
-const TRAIL_LIFE = 0.85
 const BG_SCALE = 0.5
 const DPR_CAP = 1.5
 
@@ -64,6 +63,7 @@ uniform int u_count;
 uniform float u_aspect;
 uniform float u_sigma;
 uniform float u_life;
+uniform float u_strength;
 void main() {
   vec2 uv = v_uv;
   vec2 dirSum = vec2(0.0);
@@ -86,10 +86,10 @@ void main() {
   vec2 dirN = length(dirSum) > 1e-5 ? normalize(dirSum) : vec2(0.0);
   vec3 c0 = texture(u_bg, uv).rgb;
   vec3 behind = texture(u_bg, clamp(uv - dirN * (u_sigma * 2.8) * inkC, vec2(0.0), vec2(1.0))).rgb;
-  vec3 col = c0 + clamp(mix(c0, behind, min(inkC, 0.95)) - c0, vec3(-0.032), vec3(0.032));
+  vec3 col = c0 + clamp(mix(c0, behind, min(inkC, 0.95)) - c0, vec3(-0.032 * u_strength), vec3(0.032 * u_strength));
   float l0 = dot(c0, vec3(0.2126, 0.7152, 0.0722));
   float lc = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  col *= clamp(l0 * (1.0 + 0.012 * inkC) / max(lc, 1e-4), 0.60, 1.60);
+  col *= clamp(l0 * (1.0 + 0.012 * u_strength * inkC) / max(lc, 1e-4), 0.60, 1.60);
   float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
   col += (n - 0.5) / 255.0;
   outC = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -139,7 +139,7 @@ export function createGradientRenderer(canvas: HTMLCanvasElement): GradientRende
   const bgProgram = link(gl, BG_FRAG)
   const showProgram = link(gl, SHOW_FRAG)
   const bgU = uniforms(gl, bgProgram, ['aspect', 'time', 'brightness', 'spread', 'base', 'a', 'b', 'floor'] as const)
-  const showU = uniforms(gl, showProgram, ['bg', 'p0', 'p1', 'count', 'aspect', 'sigma', 'life'] as const)
+  const showU = uniforms(gl, showProgram, ['bg', 'p0', 'p1', 'count', 'aspect', 'sigma', 'life', 'strength'] as const)
 
   const quad = gl.createBuffer()
   const vao = gl.createVertexArray()
@@ -164,6 +164,9 @@ export function createGradientRenderer(canvas: HTMLCanvasElement): GradientRende
   let spread = 1
   let brightness = 1
   let trailOn = true
+  let sigma = TRAIL_SIGMA
+  let strength = 1
+  let life = 0.85
 
   const trail: TrailPoint[] = []
   let last: { x: number; y: number } | null = null
@@ -192,7 +195,7 @@ export function createGradientRenderer(canvas: HTMLCanvasElement): GradientRende
   }
 
   const push = (u: number, v: number, dx: number, dy: number, now: number): void => {
-    trail.push({ x: u, y: v, t0: now, w: Math.min(0.3 + speed / 900, 1), dx, dy })
+    trail.push({ x: u, y: v, t0: now, w: Math.min(0.3 + speed / 900, 1) * strength, dx, dy })
     if (trail.length > TRAIL_MAX) trail.shift()
   }
 
@@ -212,7 +215,10 @@ export function createGradientRenderer(canvas: HTMLCanvasElement): GradientRende
       a = hexToRgb(params.from)
       b = hexToRgb(params.to)
       base = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]
-      floor = [base[0] * 0.66, base[1] * 0.66, base[2] * 0.66]
+      floor = [base[0] * params.floor, base[1] * params.floor, base[2] * params.floor]
+      sigma = TRAIL_SIGMA * params.trailSize
+      strength = params.trailStrength
+      life = params.trailLife
       spread = params.spread
       brightness = params.brightness
       trailOn = params.trail
@@ -255,7 +261,7 @@ export function createGradientRenderer(canvas: HTMLCanvasElement): GradientRende
       last = { x, y }
     },
     trailAlive(nowSec) {
-      while (trail.length && nowSec - trail[0].t0 > TRAIL_LIFE) trail.shift()
+      while (trail.length && nowSec - trail[0].t0 > life) trail.shift()
       return trail.length > 0
     },
     draw(nowSec) {
@@ -291,8 +297,9 @@ export function createGradientRenderer(canvas: HTMLCanvasElement): GradientRende
       }
       gl.uniform1i(showU.count, n)
       gl.uniform1f(showU.aspect, aspect)
-      gl.uniform1f(showU.sigma, TRAIL_SIGMA)
-      gl.uniform1f(showU.life, TRAIL_LIFE)
+      gl.uniform1f(showU.sigma, sigma)
+      gl.uniform1f(showU.life, life)
+      gl.uniform1f(showU.strength, strength)
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
       gl.bindVertexArray(null)
     },

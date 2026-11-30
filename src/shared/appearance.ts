@@ -125,14 +125,26 @@ export interface WindowGradient {
   to: string
   spread: number
   brightness: number
+  floor: number
   trail: boolean
+  trailSize: number
+  trailStrength: number
+  trailLife: number
 }
 
 export const WINDOW_GRADIENT_SPREAD_MIN = 0.6
 export const WINDOW_GRADIENT_SPREAD_MAX = 1.6
 export const WINDOW_GRADIENT_BRIGHTNESS_MIN = 0.8
 export const WINDOW_GRADIENT_BRIGHTNESS_MAX = 1.6
-export const WINDOW_GRADIENT_DEFAULT: Readonly<WindowGradient> = { from: '#008C8C', to: '#002FA7', spread: 1, brightness: 1.15, trail: true }
+export const WINDOW_GRADIENT_FLOOR_MIN = 0
+export const WINDOW_GRADIENT_FLOOR_MAX = 1
+export const WINDOW_GRADIENT_TRAIL_SIZE_MIN = 0.25
+export const WINDOW_GRADIENT_TRAIL_SIZE_MAX = 2
+export const WINDOW_GRADIENT_TRAIL_STRENGTH_MIN = 0.2
+export const WINDOW_GRADIENT_TRAIL_STRENGTH_MAX = 3
+export const WINDOW_GRADIENT_TRAIL_LIFE_MIN = 0.3
+export const WINDOW_GRADIENT_TRAIL_LIFE_MAX = 1.5
+export const WINDOW_GRADIENT_DEFAULT: Readonly<WindowGradient> = { from: '#008C8C', to: '#002FA7', spread: 1, brightness: 1.15, floor: 0.65, trail: true, trailSize: 1, trailStrength: 1, trailLife: 0.85 }
 
 function hexColor(value: unknown, fallback: string): string {
   return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value.trim()) ? value.trim().toUpperCase() : fallback
@@ -151,12 +163,16 @@ export function resolveWindowGradient(value: unknown): WindowGradient {
     to: hexColor(v.to, d.to),
     spread: stepped(v.spread, WINDOW_GRADIENT_SPREAD_MIN, WINDOW_GRADIENT_SPREAD_MAX, d.spread),
     brightness: stepped(v.brightness, WINDOW_GRADIENT_BRIGHTNESS_MIN, WINDOW_GRADIENT_BRIGHTNESS_MAX, d.brightness),
-    trail: v.trail === false ? false : d.trail
+    floor: stepped(v.floor, WINDOW_GRADIENT_FLOOR_MIN, WINDOW_GRADIENT_FLOOR_MAX, d.floor),
+    trail: v.trail === false ? false : d.trail,
+    trailSize: stepped(v.trailSize, WINDOW_GRADIENT_TRAIL_SIZE_MIN, WINDOW_GRADIENT_TRAIL_SIZE_MAX, d.trailSize),
+    trailStrength: stepped(v.trailStrength, WINDOW_GRADIENT_TRAIL_STRENGTH_MIN, WINDOW_GRADIENT_TRAIL_STRENGTH_MAX, d.trailStrength),
+    trailLife: stepped(v.trailLife, WINDOW_GRADIENT_TRAIL_LIFE_MIN, WINDOW_GRADIENT_TRAIL_LIFE_MAX, d.trailLife)
   }
 }
 
 export function sameWindowGradient(a: WindowGradient, b: Readonly<WindowGradient>): boolean {
-  return a.from === b.from && a.to === b.to && a.spread === b.spread && a.brightness === b.brightness && a.trail === b.trail
+  return (Object.keys(b) as (keyof WindowGradient)[]).every((key) => a[key] === b[key])
 }
 
 export function sanitizeWindowGradient(value: unknown): WindowGradient | undefined {
