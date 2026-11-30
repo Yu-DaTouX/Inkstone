@@ -295,7 +295,7 @@ export function SettingsPage({ isOpen = true, onClose, onShowOnboarding }: Setti
     const targets = new Map<string, SearchTarget>()
     const results: SettingsSearchResult[] = []
     const needle = query.trim().toLowerCase()
-    if (narrow || !needle) return { results, targets }
+    if (!needle) return { results, targets }
     const hits = matchSettings(searchEntries, query, lang, sectionLabel, 60)
     const order: string[] = []
     const byNav = new Map<string, SettingsSearchEntry[]>()
@@ -353,7 +353,7 @@ export function SettingsPage({ isOpen = true, onClose, onShowOnboarding }: Setti
       }
     }
     return { results, targets }
-  }, [narrow, query, lang, sectionLabel, navLabel, text, searchEntries])
+  }, [query, lang, sectionLabel, navLabel, text, searchEntries])
 
   useEffect(() => {
     if (!request) return
@@ -427,11 +427,12 @@ export function SettingsPage({ isOpen = true, onClose, onShowOnboarding }: Setti
     [search]
   )
   const onDialogKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.nativeEvent.isComposing) return
     const target = event.target as HTMLElement
-    const typing = target.matches('input, textarea, select, [contenteditable="true"]')
+    const typing = target.matches('input, textarea, select') || target.isContentEditable
     const slash = event.key === '/' && !typing && !event.ctrlKey && !event.metaKey && !event.altKey
     const find = !event.altKey && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f'
-    if (narrow || !(slash || find)) return
+    if (!(slash || find)) return
     event.preventDefault()
     event.stopPropagation()
     searchInput.current?.focus()
@@ -459,24 +460,23 @@ export function SettingsPage({ isOpen = true, onClose, onShowOnboarding }: Setti
     )
   }), [text, navLabel, isCurrent, selectEntry])
 
+  const searchField = (
+    <SettingsSearch
+      ref={searchInput}
+      value={query}
+      onChange={setQuery}
+      results={search.results}
+      onSelect={chooseResult}
+      label={text.searchLabel}
+      placeholder={text.searchPlaceholder}
+      resultsLabel={text.searchResults}
+      emptyLabel={text.searchEmpty}
+      data-testid="settings-search"
+    />
+  )
+
   const nav = (
-    <SettingsNav
-      label={text.navLabel}
-      search={
-        <SettingsSearch
-          ref={searchInput}
-          value={query}
-          onChange={setQuery}
-          results={search.results}
-          onSelect={chooseResult}
-          label={text.searchLabel}
-          placeholder={text.searchPlaceholder}
-          resultsLabel={text.searchResults}
-          emptyLabel={text.searchEmpty}
-          data-testid="settings-search"
-        />
-      }
-    >
+    <SettingsNav label={text.navLabel} search={searchField}>
       {navGroups}
     </SettingsNav>
   )
@@ -507,7 +507,7 @@ export function SettingsPage({ isOpen = true, onClose, onShowOnboarding }: Setti
       title={legacy ? text.title : `${text.title} / ${pageTitle}`}
       closeLabel={text.close}
       nav={nav}
-      narrowNav={narrowNav}
+      narrowNav={<>{searchField}{narrowNav}</>}
       narrow={narrow}
       onKeyDown={onDialogKeyDown}
       data-testid="settings-root"

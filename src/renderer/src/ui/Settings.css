@@ -444,6 +444,14 @@
     background: var(--bg);
   }
 
+  .ui-settings-narrow > .ui-settings-search {
+    margin-inline: var(--s-8);
+  }
+
+  .ui-settings-narrow .ui-settings-search__results {
+    max-width: 100%;
+  }
+
   .ui-settings-narrow__head {
     display: flex;
     align-items: center;

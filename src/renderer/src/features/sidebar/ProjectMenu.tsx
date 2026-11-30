@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactElement, type RefObject } from 'react'
 import type { ProjectRecord } from '../../../../shared/ipc'
 import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
-import { Button, Dialog, DialogFooter, Menu, MenuItem, Modal, ModalOverlay, Notice, Popover, SubmenuTrigger } from '../../ui'
+import { Button, Dialog, DialogFooter, Menu, MenuItem, MenuSeparator, Modal, ModalOverlay, Notice, Popover, SubmenuTrigger } from '../../ui'
 import { normalizeIconText, PROJECT_ICON_COLORS, projectIconLook } from '../../patterns/project-icon'
 import { v3Text } from '../../app/v3-text'
 import { ArchiveConfirm, ProjectDirectoryDialog, setProjectArchived } from './ProjectHeader'
@@ -115,6 +115,7 @@ export function ProjectMenu({ project, anchor, open, onOpenChange, onNew, onNewW
       }} data-testid="v3-project-menu">
         {!project.archived ? <MenuItem id="new" icon={<Plus size={14} />}>{text.newInProject}</MenuItem> : null}
         {git ? <MenuItem id="new-worktree" icon={<FolderGit2 size={14} />} data-testid="v3-project-new-worktree">{own.newInWorktree}</MenuItem> : null}
+        {!project.archived ? <MenuSeparator /> : null}
         <MenuItem id="rename" icon={<Pencil size={14} />}>{t('rail.renameProject')}</MenuItem>
         <SubmenuTrigger>
           <MenuItem id="icon-color" textValue={own.iconColor} icon={<Palette size={14} />} data-testid="v3-project-icon-color">{own.iconColor}</MenuItem>
@@ -135,11 +136,13 @@ export function ProjectMenu({ project, anchor, open, onOpenChange, onNew, onNewW
         </SubmenuTrigger>
         <MenuItem id="icon-text" icon={<Type size={14} />} data-testid="v3-project-icon-text">{own.iconText}</MenuItem>
         <MenuItem id="directory" icon={<Replace size={14} />}>{t('rail.changeDirectory')}</MenuItem>
+        <MenuSeparator />
         <MenuItem id="reveal" icon={<FolderOpen size={14} />}>{t('rail.reveal')}</MenuItem>
         <MenuItem id="copy" icon={<Link size={14} />}>{t('rail.copyPath')}</MenuItem>
+        <MenuSeparator />
         {project.archived
           ? <MenuItem id="restore" icon={<ArchiveRestore size={14} />}>{own.restoreProject}</MenuItem>
-          : <MenuItem id="archive" tone="danger" icon={<Archive size={14} />}>{t('rail.removeProject')}</MenuItem>}
+          : <MenuItem id="archive" icon={<Archive size={14} />}>{t('rail.removeProject')}</MenuItem>}
         <MenuItem id="delete" tone="danger" icon={<Trash2 size={14} />} data-testid="v3-project-delete-item">{t('rail.deleteProject')}</MenuItem>
       </Menu>
     </Popover>
