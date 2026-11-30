@@ -56,6 +56,10 @@
     backdrop-filter: none;
   }
 
+  .ui-settings-modal[data-peek] .ui-setting-row[data-peek][data-indent='1'] {
+    padding-left: calc(var(--s-16) * 2);
+  }
+
   .ui-settings-modal[data-peek] {
     visibility: hidden;
     border-color: transparent;
@@ -65,6 +69,8 @@
 
   .ui-settings-modal[data-peek] .ui-setting-row[data-peek] {
     visibility: visible;
+    margin-inline: calc(-1 * var(--s-16));
+    padding-inline: var(--s-16);
     border-radius: var(--r-lg);
     background: var(--surface);
     box-shadow: var(--shadow-dialog);
