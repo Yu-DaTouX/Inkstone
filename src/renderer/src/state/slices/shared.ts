@@ -12,11 +12,12 @@ export function pushNotice(
   list: Notice[],
   type: Notice['type'],
   text: string,
-  id?: string
+  id?: string,
+  sessionScoped = false
 ): Notice[] {
   if (!text.trim()) return list
   if (list.some((n) => n.text === text && Date.now() - (n.at ?? 0) < 8000)) return list
-  const next = [...list, { id: id ?? `n-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, type, text, at: Date.now() }]
+  const next = [...list, { id: id ?? `n-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, type, text, at: Date.now(), ...(sessionScoped ? { sessionScoped: true } : {}) }]
   return next.slice(-MAX_NOTICES)
 }
 

@@ -110,6 +110,7 @@ export interface Notice {
   at: number
   action?: 'search-api-hint' | 'git-install' | 'app-update' | 'copy-share-link'
   actionValue?: string
+  sessionScoped?: boolean
 }
 
 export interface Store {

@@ -50,6 +50,7 @@ const rendererModules = {
       subscribe: () => () => {}, visibleToasts: []
     }
     export const showToast = (title, options) => String(globalThis.quotaFixture.shown.push({ title, ...options }))
+    export const showToastDetails = () => {}
     export const ToastRegion = () => null
   `
 }

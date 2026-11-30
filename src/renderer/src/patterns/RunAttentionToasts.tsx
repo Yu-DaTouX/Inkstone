@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { RunPhase, RunRequestType, RunSnapshot } from '../../../shared/runs'
-import { useI18n } from '../i18n'
+import { useI18n, useT } from '../i18n'
 import { showToast, toastQueue, type ToastTone } from '../ui'
 import { useStore } from '../state/store'
 import { useSplitView } from '../state/split-view'
@@ -10,7 +10,7 @@ import { sessionText } from '../features/session/text'
 import { focusAskDockFor } from '../features/session/AskDock'
 
 const DETAIL_MAX = 140
-const TITLE_MAX = 60
+const TITLE_MAX = 36
 const toasted = new Set<string>()
 
 function phaseSignature(run: RunSnapshot): string {
@@ -39,13 +39,8 @@ function toastDetail(lang: Parameters<typeof phaseDetail>[0], phase: RunPhase): 
 const approvalRequest = (type: RunRequestType): boolean => type === 'danger' || type === 'confirm'
 
 function askTitle(lang: Parameters<typeof phaseDetail>[0], name: string, type: RunRequestType): string {
-  if (lang === 'en-US') return approvalRequest(type) ? `"${name}" needs your approval` : `"${name}" is waiting for your answer`
-  return approvalRequest(type) ? `「${name}」在等你确认` : `「${name}」在等你回答`
-}
-
-function askAction(lang: Parameters<typeof phaseDetail>[0], type: RunRequestType): string {
-  if (lang === 'en-US') return approvalRequest(type) ? 'Review' : 'Answer'
-  return approvalRequest(type) ? '去处理' : '去回答'
+  if (lang === 'en-US') return `${approvalRequest(type) ? 'Needs approval' : 'Needs answer'} · ${name}`
+  return `${approvalRequest(type) ? '等你确认' : '等你回答'} · ${name}`
 }
 
 function clip(text: string | null | undefined, max = DETAIL_MAX): string | undefined {
@@ -56,6 +51,7 @@ function clip(text: string | null | undefined, max = DETAIL_MAX): string | undef
 
 export function RunAttentionToasts({ onOpen }: { onOpen: (run: RunSnapshot) => void }): null {
   const { lang } = useI18n()
+  const t = useT()
   const runs = useRunsV3((s) => s.runs)
   const sessionId = useStore((s) => s.session?.sessionId)
   const sessionPath = useStore((s) => s.session?.sessionFile)
@@ -85,12 +81,12 @@ export function RunAttentionToasts({ onOpen }: { onOpen: (run: RunSnapshot) => v
       toasted.add(signature)
       const asking = run.phase.kind === 'needs-you' ? run.phase : null
       const name = clip(run.title, TITLE_MAX) || text.untitled
-      const key = showToast(asking ? askTitle(lang, name, asking.request.type) : `${run.code} ${name} · ${phaseWord(lang, run.phase)}`, {
+      const key = showToast(asking ? askTitle(lang, name, asking.request.type) : `${phaseWord(lang, run.phase)} · ${run.code} ${name}`, {
         tone: toneOf(run.phase),
         description: clip(asking ? asking.request.summary : toastDetail(lang, run.phase)),
-        action: {
-          label: asking ? askAction(lang, asking.request.type) : text.openSession,
-          onAction: () => {
+        detail: {
+          label: t('ui.toastDetails'),
+          onOpen: () => {
             onOpenRef.current(run)
             if (asking && run.sessionId) focusAskDockFor(run.sessionId)
           }

@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'react'
 import { subagentQuotaAttentionProviders, type SubagentRun } from '../../../shared/subagent-run'
+import { toastHeadline } from '../../../shared/toast-text'
 import { pick } from '../../../shared/ui-lang'
 import { useT, type TFunc } from '../i18n'
 import { useStore, type Notice } from '../state/store'
-import { showToast, toastQueue, ToastRegion, type ToastContent } from '../ui'
+import { showToast, showToastDetails, toastQueue, ToastRegion, type ToastContent } from '../ui'
 
 const TOAST_REGION_WIDTH = 360
 const TOAST_EDGE = 16
@@ -45,11 +46,10 @@ function useToastClearance(): void {
 function noticeTitle(notice: Notice, t: TFunc): string {
   if (notice.action === 'search-api-hint') return t('search.apiHint')
   if (notice.action === 'app-update') return notice.text ? t('update.notice', { v: notice.text }) : t('update.available')
-  return notice.text
+  return toastHeadline(notice.text)
 }
 
 function noticeAction(notice: Notice, t: TFunc): ToastContent['action'] {
-  if (notice.action === 'git-install') return { label: t('git.goInstall'), onAction: () => useStore.getState().openSettings('git') }
   if (notice.action === 'copy-share-link' && notice.actionValue) {
     const url = notice.actionValue
     return { label: t('state.native.copyShareLink'), onAction: () => {
@@ -59,7 +59,42 @@ function noticeAction(notice: Notice, t: TFunc): ToastContent['action'] {
   return undefined
 }
 
+function revealLastError(): boolean {
+  if (useStore.getState().settingsOpen) return false
+  const cards = document.querySelectorAll<HTMLElement>('[data-testid="v3-error-card"]')
+  const card = cards[cards.length - 1]
+  if (!card || !card.isConnected) return false
+  card.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  card.setAttribute('data-flash', '')
+  window.setTimeout(() => card.removeAttribute('data-flash'), 1400)
+  return true
+}
+
+function noticeDetail(notice: Notice, t: TFunc): ToastContent['detail'] {
+  if (notice.action === 'copy-share-link') return undefined
+  if (notice.action === 'git-install') return { label: t('ui.toastDetails'), onOpen: () => useStore.getState().openSettings('git') }
+  if (notice.action === 'search-api-hint') return { label: t('ui.toastDetails'), onOpen: () => useStore.getState().openSettings('capabilities-tools') }
+  if (notice.action === 'app-update') return { label: t('ui.toastDetails'), onOpen: () => useStore.getState().openSettings('about') }
+  if (notice.type === 'error' || notice.type === 'warning') {
+    return {
+      label: t('ui.toastDetails'),
+      onOpen: () => {
+        if (notice.sessionScoped && revealLastError()) return
+        showToastDetails({ title: t('ui.toastDetailsTitle'), text: notice.text })
+      }
+    }
+  }
+  if (notice.text.replace(/\s+/g, ' ').trim() !== toastHeadline(notice.text)) {
+    return {
+      label: t('ui.toastDetails'),
+      onOpen: () => showToastDetails({ title: t('ui.toastDetailsTitle'), text: notice.text })
+    }
+  }
+  return undefined
+}
+
 function useSubagentQuotaToasts(): void {
+  const t = useT()
   useEffect(() => {
     const open = new Map<string, string>()
     const reconcile = (runs: readonly SubagentRun[]): void => {
@@ -74,6 +109,7 @@ function useSubagentQuotaToasts(): void {
         const key = showToast(pick(`${provider} 的子 Agent 在等额度`, `${provider} subagents are waiting for quota`), {
           tone: 'warning',
           description: pick('可在额度页手动换号，或等额度恢复后自动继续。', 'Switch accounts on the quota page, or wait for quota to reset and the subagents will continue.'),
+          detail: { label: t('ui.toastDetails'), onOpen: () => useStore.getState().openSettings('models') },
           timeout: 10000
         })
         open.set(provider, key)
@@ -87,7 +123,7 @@ function useSubagentQuotaToasts(): void {
       unsubscribe()
       for (const key of open.values()) toastQueue.close(key)
     }
-  }, [])
+  }, [t])
 }
 
 export function NoticeBridge() {
@@ -100,9 +136,11 @@ export function NoticeBridge() {
     for (const notice of notices) {
       if (forwarded.current.has(notice.id)) continue
       forwarded.current.add(notice.id)
-      showToast(noticeTitle(notice, t), {
+      const title = noticeTitle(notice, t)
+      showToast(title, {
         tone: notice.type === 'error' ? 'danger' : notice.type,
         action: noticeAction(notice, t),
+        detail: noticeDetail(notice, t),
         timeout: notice.action ? undefined : notice.type === 'error' || notice.type === 'warning' ? 10000 : undefined
       })
       useStore.getState().dismissNotice(notice.id)
