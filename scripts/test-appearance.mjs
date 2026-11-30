@@ -32,4 +32,10 @@ export async function runAppearanceTests(ok) {
   ok(a.resolveUiDensity('comfortable') === 'comfortable' && a.resolveUiDensity('compact', 11) === 'compact', '密度：旧「宽松」映射为舒适，小字号保持紧凑')
   ok(a.resolveUiDensity('standard', 14) === 'comfortable' && a.resolveUiDensity('compact', 16) === 'comfortable' && a.resolveUiDensity(undefined, 13) === 'compact', '密度：旧界面字号调大（≥14）迁移为舒适')
   ok(a.resolveUiDensity('weird', 'abc') === 'compact', '密度：脏值回退紧凑')
+  ok(a.sanitizeWindowGlass('gradient') === 'gradient' && a.sanitizeWindowGlass('side') === undefined && a.sanitizeWindowGlass('rainbow') === undefined, '窗口玻璃：渐变可落盘，左栏缺省，未知值丢弃')
+  ok(a.sanitizeWindowGradient(undefined) === undefined && a.sanitizeWindowGradient({ ...a.WINDOW_GRADIENT_DEFAULT }) === undefined, '渐变：缺省值不落盘')
+  ok(a.sanitizeWindowGradient({ from: '#ff7700' })?.from === '#FF7700' && a.sanitizeWindowGradient({ from: '#ff7700' })?.to === a.WINDOW_GRADIENT_DEFAULT.to, '渐变：颜色统一大写，缺的字段补缺省')
+  ok(a.resolveWindowGradient({ from: 'red', to: '#12345', spread: 'x' }).from === a.WINDOW_GRADIENT_DEFAULT.from && a.resolveWindowGradient({ to: '#12345' }).to === a.WINDOW_GRADIENT_DEFAULT.to, '渐变：非六位十六进制颜色回退缺省')
+  ok(a.resolveWindowGradient({ spread: 9, brightness: 0 }).spread === a.WINDOW_GRADIENT_SPREAD_MAX && a.resolveWindowGradient({ spread: 9, brightness: 0 }).brightness === a.WINDOW_GRADIENT_BRIGHTNESS_MIN, '渐变：柔化与亮度夹进区间')
+  ok(a.resolveWindowGradient({ spread: 1.234 }).spread === 1.25 && a.sanitizeWindowGradient({ trail: false })?.trail === false, '渐变：按 0.05 取整，拖尾可关')
 }

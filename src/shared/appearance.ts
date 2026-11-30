@@ -85,7 +85,7 @@ export const GLASS_OPACITY_MIN = 30
 export const GLASS_OPACITY_MAX = 100
 export const GLASS_OPACITY_DEFAULT = 65
 
-export type WindowGlass = 'side' | 'full' | 'off'
+export type WindowGlass = 'side' | 'full' | 'off' | 'gradient'
 export const WINDOW_GLASS_OPACITY_MIN = 40
 export const WINDOW_GLASS_OPACITY_MAX = 95
 export const WINDOW_GLASS_OPACITY_DEFAULT = 60
@@ -109,7 +109,52 @@ export function sanitizeGlassOpacity(value: unknown): number | undefined {
 }
 
 export function sanitizeWindowGlass(value: unknown): WindowGlass | undefined {
-  return value === 'full' || value === 'off' ? value : undefined
+  return value === 'full' || value === 'off' || value === 'gradient' ? value : undefined
+}
+
+export interface WindowGradient {
+  from: string
+  to: string
+  spread: number
+  brightness: number
+  trail: boolean
+}
+
+export const WINDOW_GRADIENT_SPREAD_MIN = 0.6
+export const WINDOW_GRADIENT_SPREAD_MAX = 1.6
+export const WINDOW_GRADIENT_BRIGHTNESS_MIN = 0.8
+export const WINDOW_GRADIENT_BRIGHTNESS_MAX = 1.6
+export const WINDOW_GRADIENT_DEFAULT: Readonly<WindowGradient> = { from: '#008C8C', to: '#002FA7', spread: 1, brightness: 1.15, trail: true }
+
+function hexColor(value: unknown, fallback: string): string {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value.trim()) ? value.trim().toUpperCase() : fallback
+}
+
+function stepped(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
+  return Math.round(Math.min(max, Math.max(min, value)) * 20) / 20
+}
+
+export function resolveWindowGradient(value: unknown): WindowGradient {
+  const d = WINDOW_GRADIENT_DEFAULT
+  const v = value && typeof value === 'object' ? (value as Partial<Record<keyof WindowGradient, unknown>>) : {}
+  return {
+    from: hexColor(v.from, d.from),
+    to: hexColor(v.to, d.to),
+    spread: stepped(v.spread, WINDOW_GRADIENT_SPREAD_MIN, WINDOW_GRADIENT_SPREAD_MAX, d.spread),
+    brightness: stepped(v.brightness, WINDOW_GRADIENT_BRIGHTNESS_MIN, WINDOW_GRADIENT_BRIGHTNESS_MAX, d.brightness),
+    trail: v.trail === false ? false : d.trail
+  }
+}
+
+export function sameWindowGradient(a: WindowGradient, b: Readonly<WindowGradient>): boolean {
+  return a.from === b.from && a.to === b.to && a.spread === b.spread && a.brightness === b.brightness && a.trail === b.trail
+}
+
+export function sanitizeWindowGradient(value: unknown): WindowGradient | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const next = resolveWindowGradient(value)
+  return sameWindowGradient(next, WINDOW_GRADIENT_DEFAULT) ? undefined : next
 }
 
 export function sanitizeWindowGlassOpacity(value: unknown): number | undefined {

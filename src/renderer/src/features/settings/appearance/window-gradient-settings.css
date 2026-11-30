@@ -1,0 +1,14 @@
+@layer features {
+  .window-gradient-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-6);
+    min-width: 0;
+  }
+
+  .window-gradient-colors {
+    display: flex;
+    align-items: center;
+    gap: var(--s-8);
+  }
+}

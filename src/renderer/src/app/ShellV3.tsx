@@ -46,6 +46,7 @@ import { useColumnGlide } from './column-glide'
 import { WindowControls } from './WindowControls'
 import { applyAppearanceV3 } from '../lib/appearance-v3'
 import { ConnBanner } from './ConnBanner'
+import { WindowGradientLayer } from '../features/ambient/WindowGradientLayer'
 import { OnboardingWizard, markOnboarded, shouldAutoWizard } from '../features/onboarding'
 import { NativeSessionSurfaces } from '../features/session/native'
 import { V3ErrorBoundary } from './ErrorBoundary'
@@ -690,6 +691,7 @@ export default function ShellV3(): ReactElement {
       <SessionDragLayer />
       <SplitDropLayer />
       <NoticeBridge />
+      <WindowGradientLayer />
       <BrowserSiteAskDialog />
       <SessionWatchDialogs />
       <StopBackgroundDialog />

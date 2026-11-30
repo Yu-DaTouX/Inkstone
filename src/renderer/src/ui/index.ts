@@ -164,6 +164,7 @@ export { ScrambleText } from './ScrambleText'
 export { Separator, type SeparatorProps } from './Separator'
 export { AsciiRule, AsciiSpark, TermSpinner, type AsciiGlyph, type AsciiRuleProps, type AsciiSparkProps, type AsciiTone, type TermSpinnerProps } from './Terminal'
 export { Slider, type SliderProps } from './Slider'
+export { ColorWell, GradientChip, type ColorWellProps, type GradientChipProps } from './ColorPicker'
 export {
   SettingDescription,
   SettingRow,
