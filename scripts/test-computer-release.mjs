@@ -48,14 +48,14 @@ const warnings = []
 const originalWarn = console.warn
 console.warn = (...args) => warnings.push(args.join(' '))
 
-async function withManager(name, fn, { id = 'windows-mcp', failRelease = false, hangRelease = false } = {}) {
+async function withManager(name, fn, { id = 'windows-mcp', failRelease = false, hangRelease = false, handoff = '' } = {}) {
   const log = join(root, `${name}.log`)
   const manager = new McpConnectionManager([{
     id,
     transport: 'stdio',
     command: process.execPath,
     args: [fixture],
-    env: { WINDOWS_MCP_FIXTURE_LOG: log, ...(failRelease ? { WINDOWS_MCP_FIXTURE_FAIL_RELEASE: '1' } : {}), ...(hangRelease ? { WINDOWS_MCP_FIXTURE_HANG_RELEASE: '1' } : {}) }
+    env: { WINDOWS_MCP_FIXTURE_LOG: log, WINDOWS_MCP_FIXTURE_HANDOFF: handoff, ...(failRelease ? { WINDOWS_MCP_FIXTURE_FAIL_RELEASE: '1' } : {}), ...(hangRelease ? { WINDOWS_MCP_FIXTURE_HANG_RELEASE: '1' } : {}) }
   }])
   const calls = async () => (existsSync(log) ? (await readFile(log, 'utf8')).trim().split('\n').filter(Boolean) : [])
   try {
@@ -265,14 +265,39 @@ try {
       return { decision: 'allow' }
     }
     await manager.callTool('windows-mcp', 'Click', {})
-    await runMcpCommand(agent.commandHost, 'call', { server: 'windows-mcp', tool: 'Type', arguments: { text: 'b' }, via: 'computer_type', toolCall: { id: 'tc-1', cwd: root, subagent: false } })
-    assert.deepEqual(seenAtApproval[0], ['Click {}', 'ControlStatus {"release":true}'], '弹审批卡时控制已经交还')
+    await runMcpCommand(agent.commandHost, 'call', { server: 'windows-mcp', tool: 'Type', arguments: { text: 'b', loc: [40, 50] }, via: 'computer_type', toolCall: { id: 'tc-1', cwd: root, subagent: false } })
+    assert.deepEqual(seenAtApproval[0].map((line) => line.split(' ')[0]), ['Click', 'Screenshot', 'ControlStatus'], '弹审批卡时已记录目标并交还桌面')
+    assert.equal(seenAtApproval[0].at(-1), 'ControlStatus {"release":true}')
     assert.equal(asked[0].tool, 'computer_type', '审批卡显示实际工具名')
-    assert.deepEqual(await calls(), ['Click {}', 'ControlStatus {"release":true}', 'Type {"text":"b"}'])
-    await runMcpCommand(agent.commandHost, 'call', { server: 'windows-mcp', tool: 'Type', arguments: { text: 'c' }, via: 'computer_type' })
+    assert.deepEqual((await calls()).slice(3).map((line) => line.split(' ')[0]), ['ControlStatus', 'ControlStatus', 'Screenshot', 'Type'], '点击批准后等待控制恢复并复核目标，只发送一次动作')
+    await runMcpCommand(agent.commandHost, 'call', { server: 'windows-mcp', tool: 'Type', arguments: { text: 'c', loc: [40, 50] }, via: 'computer_type' })
     assert.equal(asked[1].tool, 'yan mcp call', '没有 toolCall（命令行）时不信 via')
     assert.equal(seenAtApproval[1].at(-1), 'ControlStatus {"release":true}', '第二张审批前也先释放')
-  })
+  }, { handoff: 'wait' })
+
+  for (const [handoff, code] of [['busy', 'desktop_user_control'], ['changed', 'desktop_target_changed'], ['changed-label', 'desktop_target_changed'], ['changed-focus', 'desktop_target_changed'], ['cancelled', 'mcp_cancelled'], ['denied', 'mcp_call_denied']]) {
+    await withManager(`handoff-${handoff}`, async (manager, calls) => {
+      const abort = new AbortController()
+      const host = {
+        cwd: () => root,
+        mcpConnectionManager: () => manager,
+        mcpConfigError: () => undefined,
+        permissionMode: async () => 'danger',
+        confirmDanger: async () => {
+          if (handoff === 'cancelled') setTimeout(() => abort.abort(), 50)
+          return { decision: handoff === 'denied' ? 'deny' : 'allow' }
+        },
+        approvalOwner: () => ({})
+      }
+      const label = handoff === 'changed-label'
+      const tool = handoff === 'changed-focus' ? 'Shortcut' : 'Click'
+      const args = tool === 'Shortcut' ? { shortcut: 'enter' } : label ? { label: 0 } : { loc: [40, 50] }
+      if (label) await manager.callTool('windows-mcp', 'Snapshot', {})
+      await assert.rejects(() => runMcpCommand(host, 'call', { server: 'windows-mcp', tool, arguments: args }, abort.signal), (error) => error.code === code)
+      assert.ok(!(await calls()).some((line) => line.startsWith(`${tool} `)), '接管、取消、拒绝或目标变更时不发送动作')
+      if (handoff === 'denied') assert.ok(!(await calls()).includes('ControlStatus {}'), '拒绝时不等待桌面控制')
+    }, { handoff: handoff === 'cancelled' ? 'wait' : handoff })
+  }
 
   await withManager('defer-during-input', async (manager, calls) => {
     const agent = Object.create(AgentController.prototype)
@@ -324,9 +349,10 @@ try {
       approvalOwner: () => ({})
     }
     const toolCall = { id: 'tc', cwd: root, subagent: false }
-    await runMcpCommand(host, 'call', { server: 'windows-mcp', tool: 'Click', arguments: {}, via: 'computer_snapshot', toolCall })
-    await runMcpCommand(host, 'call', { server: 'windows-mcp', tool: 'Click', arguments: {}, via: 'computer_click', toolCall })
-    await runMcpCommand(host, 'call', { server: 'windows-mcp', tool: 'Click', arguments: {}, via: 'toString', toolCall })
+    const args = { server: 'windows-mcp', tool: 'Click', arguments: { loc: [40, 50] }, toolCall }
+    await runMcpCommand(host, 'call', { ...args, via: 'computer_snapshot' })
+    await runMcpCommand(host, 'call', { ...args, via: 'computer_click' })
+    await runMcpCommand(host, 'call', { ...args, via: 'toString' })
     assert.deepEqual(asked, ['yan mcp call', 'computer_click', 'yan mcp call'], 'via 与实际工具不符时按命令行请求显示')
   })
 

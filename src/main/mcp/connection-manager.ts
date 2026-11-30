@@ -3,10 +3,11 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioTreeClientTransport } from './stdio-tree-transport'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { ToolListChangedNotificationSchema, type ClientCapabilities } from '@modelcontextprotocol/sdk/types.js'
-import type { McpServerConfig, McpServerStatus, McpToolDescriptor } from '../../shared/mcp'
+import { classifyMcpResult, type McpServerConfig, type McpServerStatus, type McpToolDescriptor } from '../../shared/mcp'
 import { sharedResources, INTERACTIVE_RESOURCE } from '../interactive-resources'
 import { WINDOWS_MCP_SERVER_ID } from '../../shared/mcp-native'
 import { windowsMcpKeepsProcess } from './windows-mcp-tree'
+import type { WindowsMcpHandoff } from './windows-mcp-handoff'
 
 const WINDOWS_MCP_CONNECT_TIMEOUT_MS = 60_000
 const WINDOWS_MCP_OBSERVE_TOOLS = new Set(['Snapshot', 'Screenshot', 'DisplayInventory', 'Wait', 'WaitFor'])
@@ -26,6 +27,7 @@ interface Connection {
   transportError?: unknown
   connecting?: Promise<void>
   inflight?: Set<(reason: unknown) => void>
+  desktopSnapshot?: string
 }
 
 function stderrTailOf(transport: unknown): string {
@@ -68,6 +70,7 @@ export interface McpRequestOptions {
   connection?: McpConnectionPin
   timeoutMs?: number
   longRunning?: boolean
+  windowsHandoff?: WindowsMcpHandoff
 }
 
 export const MCP_LONG_CALL_IDLE_TIMEOUT_MS = 10 * 60_000
@@ -591,6 +594,11 @@ export class McpConnectionManager {
     )
   }
 
+  windowsSnapshot(pin: McpConnectionPin | undefined): string | undefined {
+    this.assertPinCurrent(pin)
+    return pin ? this.connections.get(pin.serverId)?.desktopSnapshot : undefined
+  }
+
   async callTool(
     serverId: string,
     toolName: string,
@@ -612,9 +620,24 @@ export class McpConnectionManager {
           const conn = this.require(serverId)
           await this.connect(conn)
           this.assertPinCurrent(pin)
+          const invoke = async (name: string, params: Record<string, unknown>, requestOptions: McpRequestOptions) => {
+            this.assertPinCurrent(pin)
+            if (name === 'Snapshot' || name === 'Screenshot' || name === 'WaitFor' || name === 'App') conn.desktopSnapshot = undefined
+            const result = await this.callToolUncoordinated(conn, serverId, name, params, requestOptions)
+            if (name === 'Snapshot') {
+              const view = classifyMcpResult(result)
+              if (!view.toolError) conn.desktopSnapshot = view.text
+            }
+            return result
+          }
+          if (takesControl && options.windowsHandoff) {
+            await options.windowsHandoff((name, params) => invoke(name, params, { signal: options.signal, timeoutMs: 3000 }), options.signal)
+            this.assertPinCurrent(pin)
+            options.signal?.throwIfAborted()
+          }
           if (takesControl) this.computerControlHeld = true
           try {
-            const result = await this.callToolUncoordinated(conn, serverId, toolName, args, options)
+            const result = await invoke(toolName, args, options)
             if (releases && !(result as { isError?: unknown } | null)?.isError) {
               this.computerControlHeld = false
               this.releaseAfterInput = false

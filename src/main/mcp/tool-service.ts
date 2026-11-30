@@ -9,7 +9,7 @@ import {
   type McpResultTextOptions,
   type McpToolDescriptor
 } from '../../shared/mcp'
-import type { McpConnectionManager, McpConnectionPin } from './connection-manager'
+import type { McpConnectionManager, McpRequestOptions } from './connection-manager'
 import { WINDOWS_MCP_SERVER_ID } from '../../shared/mcp-native'
 import { pruneWindowsSnapshot } from './windows-mcp-tree'
 import { COMPUTER_USE_SERVER_ID } from '../computer-use'
@@ -80,12 +80,10 @@ export async function describeMcpTool(
   }
 }
 
-export interface McpCallOptions {
+export interface McpCallOptions extends Pick<McpRequestOptions, 'signal' | 'connection' | 'windowsHandoff'> {
   resultsDir: string
   maxInlineBytes?: number
   expectedRevision?: string
-  signal?: AbortSignal
-  connection?: McpConnectionPin
 }
 
 async function pruneResultFiles(dir: string): Promise<void> {
@@ -201,7 +199,7 @@ export async function callMcpTool(
   }
 
   options.signal?.throwIfAborted()
-  const raw = await manager.callTool(serverId, toolName, args, { signal: options.signal, longRunning: true, ...(options.connection ? { connection: options.connection } : {}) })
+  const raw = await manager.callTool(serverId, toolName, args, { signal: options.signal, connection: options.connection, windowsHandoff: options.windowsHandoff, longRunning: true })
   const snapshotAdvice = await offersSnapshotTool(manager, serverId, options.signal)
   const saved = await saveResultImages(raw, serverId, toolName, options.resultsDir, snapshotAdvice)
   const classified = classifyMcpResult(raw, saved.options)

@@ -5,6 +5,7 @@ import { paramString } from '../command-params'
 import { YAN_DIR } from '../paths'
 import type { McpConnectionManager } from '../mcp/connection-manager'
 import { callMcpTool, describeMcpTool, McpToolError } from '../mcp/tool-service'
+import { captureWindowsMcpHandoff, WindowsMcpHandoffError, type WindowsMcpHandoff } from '../mcp/windows-mcp-handoff'
 import { mcpApprovalNeeded, mcpCallDanger, mcpCallsAskInMode } from '../../shared/mcp-approval'
 import { APPROVAL_DETAIL_MAX, type ApprovalDecision, type ApprovalOwner } from '../../shared/approval'
 import type { DangerConfirmPrompt } from '../agent'
@@ -112,7 +113,8 @@ export async function confirmMcpCall(
   serverId: string,
   toolName: string,
   params: Record<string, unknown>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  beforeApproval?: () => Promise<void>
 ): Promise<void> {
   signal?.throwIfAborted()
   const mode = await host.permissionMode()
@@ -122,6 +124,8 @@ export async function confirmMcpCall(
   if (!mcpApprovalNeeded(described.annotations)) return
   const detail = `${serverId} / ${toolName}\n${JSON.stringify(params.arguments ?? params.args ?? {})}`
   if (detail.length > APPROVAL_DETAIL_MAX) throw new CapabilityCommandError('mcp_call_too_long', `MCP 调用参数有 ${detail.length} 字，超过 ${APPROVAL_DETAIL_MAX} 字，无法完整展示给用户确认。请缩短参数后重试`)
+  await beforeApproval?.()
+  signal?.throwIfAborted()
   const answer = await host.confirmDanger({
     tool: mcpCallLabel(serverId, toolName, params),
     detail,
@@ -183,7 +187,13 @@ export async function runMcpCommand(host: McpCommandHost, action: string, params
     const rawArgs = params.arguments ?? params.args
     const args = rawArgs && typeof rawArgs === 'object' ? (rawArgs as Record<string, unknown>) : {}
     assertComputerUseArguments(serverId, toolName, args)
-    if (action === 'call') await confirmMcpCall(host, manager, serverId, toolName, params, signal)
+    let windowsHandoff: WindowsMcpHandoff | undefined
+    if (action === 'call') await confirmMcpCall(host, manager, serverId, toolName, params, signal, async () => {
+      if (serverId === COMPUTER_USE_SERVER_ID) {
+        windowsHandoff = await captureWindowsMcpHandoff(toolName, args, (name, probeArgs) =>
+          manager.callTool(serverId, name, probeArgs, { signal, connection, timeoutMs: 3000 }), manager.windowsSnapshot(connection))
+      }
+    })
 
     const expectedRevision = paramString(params, [
       'schemaRevision',
@@ -195,6 +205,7 @@ export async function runMcpCommand(host: McpCommandHost, action: string, params
       resultsDir: join(YAN_DIR, 'mcp-results'),
       signal,
       ...(connection ? { connection } : {}),
+      ...(windowsHandoff ? { windowsHandoff } : {}),
       ...(expectedRevision ? { expectedRevision } : {})
     })
     const configError = host.mcpConfigError()
@@ -215,6 +226,7 @@ export async function runMcpCommand(host: McpCommandHost, action: string, params
   } catch (error) {
     if (signal?.aborted) throw new CapabilityCommandError('mcp_cancelled', 'MCP 请求已取消')
     if (error instanceof CapabilityCommandError) throw error
+    if (error instanceof WindowsMcpHandoffError) throw new CapabilityCommandError(error.code, error.message)
     if (error instanceof McpToolError) {
       throw new CapabilityCommandError(error.code, error.message, error.data)
     }
