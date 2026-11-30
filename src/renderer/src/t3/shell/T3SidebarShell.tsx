@@ -1,4 +1,5 @@
 import { Layers, PanelLeftClose, Settings } from '../../ui/icons'
+import type { GithubAccountStatus } from '../../../../shared/github'
 import {
   memo,
   useCallback,
@@ -211,6 +212,26 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
 
   const projectRecords = useStore((s) => s.settings?.projects)
   const profileName = useStore((s) => s.settings?.profile?.name)
+  const [githubAccount, setGithubAccount] = useState<GithubAccountStatus | null>(null)
+  useEffect(() => {
+    let active = true
+    let pending = false
+    const refresh = (): void => {
+      if (pending) return
+      pending = true
+      void window.yan.github.account().then((account) => {
+        if (active) setGithubAccount(account.authed ? account : null)
+      }).catch(() => {
+        if (active) setGithubAccount(null)
+      }).finally(() => { pending = false })
+    }
+    refresh()
+    window.addEventListener('focus', refresh)
+    return () => {
+      active = false
+      window.removeEventListener('focus', refresh)
+    }
+  }, [])
   const shortcutOverrides = useStore((s) => s.settings?.shortcutOverrides)
   const conn = useStore((s) => s.conn)
   const connDetail = useStore((s) => s.connDetail)
@@ -516,7 +537,7 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
   const connBannerShown = useUiV3((s) => s.route.name === 'chat')
 
   const connLabel = conn === 'ready' ? t('conn.ready') : conn === 'starting' ? t('conn.starting') : t('conn.down')
-  const userName = profileName?.trim() || own.localUser
+  const userName = profileName?.trim() || githubAccount?.login || own.localUser
   const newThreadShortcut = useMemo(() => shortcutKeysText('newSession', shortcutOverridesFromSettings({ shortcutOverrides })), [shortcutOverrides])
 
   const utilities: SidebarUtilityEntry[] = []
@@ -715,6 +736,7 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
           showUndoNotice={searching || allViews.length === 0}
           undo={undoNotice}
           userName={userName}
+          userAvatarUrl={githubAccount?.avatarUrl}
           connection={{ state: conn, label: connLabel, detail: connDetail }}
           utilities={utilities}
           retrying={retrying}

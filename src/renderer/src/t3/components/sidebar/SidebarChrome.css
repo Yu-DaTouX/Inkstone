@@ -137,7 +137,9 @@
     height: 1.25rem;
   }
   .t3-sidebar-user__name {
+    padding-block: var(--s-4);
     overflow: hidden;
+    text-box: trim-both cap alphabetic;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

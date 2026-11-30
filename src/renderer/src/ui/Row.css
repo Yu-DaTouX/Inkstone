@@ -251,4 +251,10 @@
     font: var(--w-medium) var(--t-caption) / 1 var(--font-ui);
     overflow: hidden;
   }
+
+  .ui-avatar > img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
 }

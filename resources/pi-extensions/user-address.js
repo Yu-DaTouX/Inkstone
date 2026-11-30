@@ -6,6 +6,7 @@ function preferredName() {
   const dir = process.env.YAN_DATA_DIR?.trim() || join(homedir(), '.pi', 'agent', 'yan')
   try {
     const settings = JSON.parse(readFileSync(join(dir, 'desktop.json'), 'utf8'))
+    if (settings?.userAddressEnabled === false) return ''
     const name = settings?.profile?.name
     return typeof name === 'string' ? name.slice(0, 32).replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').trim() : ''
   } catch {

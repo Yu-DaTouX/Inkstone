@@ -18,7 +18,8 @@ if (control.delayMs && (!control.delayOp || control.delayOp === operationName)) 
 try {
   if (!stateFile || !isAbsolute(stateFile)) fail('demo gh requires an absolute YAN_DEBUG_GH_STATE')
   const dir = dirname(stateFile)
-  if (!inside(dir, process.cwd())) fail('HTTP 403: demo gh only operates inside this demo directory')
+  const accountLookup = (args.length === 1 && args[0] === '--version') || (args.length === 2 && args[0] === 'api' && args[1] === 'user')
+  if (!accountLookup && !inside(dir, process.cwd())) fail('HTTP 403: demo gh only operates inside this demo directory')
   lock = `${stateFile}.lock`
   const until = Date.now() + 10000
   while (!locked) {

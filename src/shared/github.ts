@@ -249,6 +249,7 @@ export interface GithubAccountStatus {
   installed: boolean
   authed: boolean
   login?: string
+  avatarUrl?: string
   error?: string
 }
 

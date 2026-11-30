@@ -14,6 +14,8 @@ export interface GeneralText {
   sessionUserAddress: string
   sessionUserAddressDesc: string
   sessionUserAddressPlaceholder: string
+  sessionUserAddressEnabled: string
+  sessionUserAddressEnabledDesc: string
   sessionKeepAwakeBatteryOff: string
   sessionAutoArchive: string
   sessionAutoArchiveDesc: string
@@ -254,9 +256,11 @@ const ZH: GeneralText = {
   sessionPromptSuggestionsLocalDesc: '默认跳过，避免占用本机显卡。',
   sessionPromptSuggestionsLocalOff: '先打开上面的「预测下一句」',
   sessionResponseDetail: '回复详细程度',
-  sessionUserAddress: '如何称呼你',
-  sessionUserAddressDesc: '也用作侧栏名称；留空则不指定。',
+  sessionUserAddress: '你的称呼',
+  sessionUserAddressDesc: '优先用作侧栏名称。留空时，侧栏显示 GitHub 用户名或「本机」。',
   sessionUserAddressPlaceholder: '你的名字或昵称',
+  sessionUserAddressEnabled: '让助手使用称呼',
+  sessionUserAddressEnabledDesc: '关闭后，助手不再收到这个称呼；侧栏显示不变。',
   sessionResponseDetailDesc: '只控制讲多细，与思考强度无关。',
   responseDetailBrief: '简洁',
   responseDetailStandard: '标准',
@@ -456,9 +460,11 @@ const EN: GeneralText = {
   sessionPromptSuggestionsLocalDesc: 'Skipped by default to keep the GPU free.',
   sessionPromptSuggestionsLocalOff: 'Turn on the suggestion above first.',
   sessionResponseDetail: 'Response detail',
-  sessionUserAddress: 'What should the model call you?',
-  sessionUserAddressDesc: 'Also your sidebar name; blank for none.',
+  sessionUserAddress: 'Your name',
+  sessionUserAddressDesc: 'Used in the sidebar. If blank, the sidebar shows your GitHub username or “This computer”.',
   sessionUserAddressPlaceholder: 'Your name or nickname',
+  sessionUserAddressEnabled: 'Let the assistant use your name',
+  sessionUserAddressEnabledDesc: 'Turn this off to stop sharing your name with the assistant without changing the sidebar.',
   sessionResponseDetailDesc: 'Controls length, not thinking effort.',
   responseDetailBrief: 'Brief',
   responseDetailStandard: 'Standard',

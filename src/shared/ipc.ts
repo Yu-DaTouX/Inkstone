@@ -686,6 +686,7 @@ export interface AppSettings {
   cloneDir?: string
   keepAwakeOnBattery?: boolean
   checkpointsEnabled?: boolean
+  userAddressEnabled?: boolean
   guardOutsideWrites?: boolean
   permissionMode?: PermissionMode
   guardAllowRoots?: string[]

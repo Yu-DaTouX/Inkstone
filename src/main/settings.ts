@@ -3,7 +3,7 @@ import { readFile, mkdir, copyFile, rename } from 'node:fs/promises'
 import { statSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { basename, isAbsolute, parse, resolve } from 'node:path'
-import { homedir, userInfo } from 'node:os'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
 import { isBroadAllowRoot } from './guard-roots'
@@ -100,13 +100,8 @@ function sanitizeSound(v: unknown): SoundSettings {
 }
 
 function defaultProfile(): UserProfile {
-  let name = ''
-  try {
-    name = userInfo().username ?? ''
-  } catch {
-  }
   return {
-    name,
+    name: '',
     avatarKind: 'letter',
     avatarValue: '',
     avatarHue: -1,
@@ -261,6 +256,7 @@ function sanitizeSettings(parsed: Partial<AppSettings>): AppSettings {
   settings.modelHidden = cleanModelHidden(settings.modelHidden)
   settings.modelProviderOrder = cleanProviderOrder(settings.modelProviderOrder)
   settings.checkpointsEnabled = settings.checkpointsEnabled !== false
+  settings.userAddressEnabled = settings.userAddressEnabled === false ? false : undefined
   settings.guardAllowRoots = cleanAllowRoots(settings.guardAllowRoots)
   settings.browserAllowedSites = allowedSiteList(settings.browserAllowedSites)
   settings.browserSearchEngine = normalizeSearchEngine(settings.browserSearchEngine)
@@ -446,7 +442,7 @@ function cleanAllowRoots(value: unknown): string[] {
   return [...new Set(roots)].slice(0, 30)
 }
 
-const RENDERER_SETTINGS_KEYS = new Set<string>(['apiKeyFailover','accountFailover','lastMainModel','modelFavorites','modelHidden','modelProviderOrder','cwd','theme','lang','recentCwds','projectNames','projects','providerBudgets','rightPanelOpen','alwaysOnTop','uiScale','profile','codemode','asciiBackground','guardOutsideWrites','permissionMode','checkpointsEnabled','sendKey','responseDetail','density','sound','subagentNotify','streamLoopAutoContinue','quotaAutoResume','subagentHistoryPrune','promptSuggestions','promptSuggestionsLocal','workspaceTiles','smoothText','frictionRecorder','usageCurrency','remoteAccess','keepAwakeWhileWorking','keepAwakeOnBattery','visualAnswers','autoCompactTokens','fontUi','fontUiCustom','fontCode','fontCodeCustom','fontSizeUi','streamWidth','composerHeight','reduceMotion','glassOpacity','windowGlass','windowGlassOpacity','windowGradient','contrast','codeWrap','panelMotionMs','cloneDir','autoArchiveDays','voiceInput','shortcutOverrides','browserSearchEngine','nativeWebSearch','fastMode','compressArchivedSessions','thinkingDisplay','translateService','translateTarget','translateModel'])
+const RENDERER_SETTINGS_KEYS = new Set<string>(['apiKeyFailover','accountFailover','lastMainModel','modelFavorites','modelHidden','modelProviderOrder','cwd','theme','lang','recentCwds','projectNames','projects','providerBudgets','rightPanelOpen','alwaysOnTop','uiScale','profile','codemode','asciiBackground','guardOutsideWrites','permissionMode','checkpointsEnabled','userAddressEnabled','sendKey','responseDetail','density','sound','subagentNotify','streamLoopAutoContinue','quotaAutoResume','subagentHistoryPrune','promptSuggestions','promptSuggestionsLocal','workspaceTiles','smoothText','frictionRecorder','usageCurrency','remoteAccess','keepAwakeWhileWorking','keepAwakeOnBattery','visualAnswers','autoCompactTokens','fontUi','fontUiCustom','fontCode','fontCodeCustom','fontSizeUi','streamWidth','composerHeight','reduceMotion','glassOpacity','windowGlass','windowGlassOpacity','windowGradient','contrast','codeWrap','panelMotionMs','cloneDir','autoArchiveDays','voiceInput','shortcutOverrides','browserSearchEngine','nativeWebSearch','fastMode','compressArchivedSessions','thinkingDisplay','translateService','translateTarget','translateModel'])
 export function validateRendererSettingsPatch(value: unknown): Partial<AppSettings> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(pick('设置补丁必须是对象', 'The settings patch must be an object'))
   for (const key of Object.keys(value)) if (!RENDERER_SETTINGS_KEYS.has(key) || ['__proto__','constructor','prototype'].includes(key)) throw new Error(pick(`不允许修改设置项：${key}`, `Changing this setting is not allowed: ${key}`))
@@ -478,6 +474,7 @@ async function applyPatch(patch: Partial<AppSettings>): Promise<AppSettings> {
   next.modelHidden = cleanModelHidden(next.modelHidden)
   next.modelProviderOrder = cleanProviderOrder(next.modelProviderOrder)
   next.checkpointsEnabled = next.checkpointsEnabled !== false
+  next.userAddressEnabled = next.userAddressEnabled === false ? false : undefined
   next.guardAllowRoots = cleanAllowRoots(next.guardAllowRoots)
   next.browserAllowedSites = allowedSiteList(next.browserAllowedSites)
   next.browserSearchEngine = normalizeSearchEngine(next.browserSearchEngine)

@@ -109,6 +109,7 @@ export interface SidebarChromeFooterProps {
   showUndoNotice?: boolean;
   undo?: SidebarUndoNotice | null | undefined;
   userName: string;
+  userAvatarUrl?: string | undefined;
   connection?: SidebarConnectionView | undefined;
   utilities?: readonly SidebarUtilityEntry[] | undefined;
   retrying?: boolean | undefined;
@@ -130,6 +131,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
   showUndoNotice = false,
   undo,
   userName,
+  userAvatarUrl,
   connection,
   utilities = [],
   retrying = false,
@@ -185,7 +187,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
             data-testid="t3-sidebar-user"
           >
             <span className="t3-sidebar-user__avatar">
-              <Avatar name={userName} />
+              <Avatar name={userName} src={userAvatarUrl} />
             </span>
             <span className="t3-sidebar-user__name">{userName}</span>
           </span>

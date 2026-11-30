@@ -50,6 +50,12 @@ const missing = await repos.listGithubRepos({}, async () => bad('', { missing: t
 assert.equal(missing.failure.code, 'gh-missing')
 
 assert.deepEqual(await repos.readGithubAccount(run, '/fixture'), { installed: true, authed: true, login: 'demo' })
+const avatarUrl = 'https://avatars.githubusercontent.com/u/123?v=4'
+const readAccountWithAvatar = (avatar_url) => repos.readGithubAccount(async (cwd, args) => args[0] === '--version' ? ok('gh') : ok({ login: 'demo', avatar_url }), '/fixture')
+assert.deepEqual(await readAccountWithAvatar(avatarUrl), { installed: true, authed: true, login: 'demo', avatarUrl })
+for (const avatar of ['http://avatars.githubusercontent.com/u/123', 'https://avatars.githubusercontent.com.evil.test/u/123', 'https://avatars.githubusercontent.com/u/123?token=secret']) {
+  assert.deepEqual(await readAccountWithAvatar(avatar), { installed: true, authed: true, login: 'demo' })
+}
 assert.deepEqual(await repos.readGithubAccount(async () => bad('', { missing: true }), '/fixture'), { installed: false, authed: false })
 const loggedOut = await repos.readGithubAccount(async (cwd, args) => (args[0] === '--version' ? ok('gh') : bad('gh auth login')), '/fixture')
 assert.deepEqual(loggedOut, { installed: true, authed: false })

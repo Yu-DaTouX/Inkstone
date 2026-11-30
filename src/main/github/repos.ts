@@ -95,8 +95,11 @@ export async function readGithubAccount(run: GhRunner = runGh, cwd = homedir()):
     const failure = classifyGhFailure(viewer)
     return { installed: true, authed: false, ...(failure.code === 'not-authenticated' ? {} : { error: failure.message }) }
   }
-  const login = str((parseJson<Record<string, unknown>>(viewer.stdout) ?? {}).login, 80)
-  return { installed: true, authed: true, ...(login ? { login } : {}) }
+  const user = parseJson<Record<string, unknown>>(viewer.stdout)
+  const login = str(user?.login, 80)
+  const avatar = typeof user?.avatar_url === 'string' ? user.avatar_url : ''
+  const avatarUrl = /^https:\/\/avatars\.githubusercontent\.com\/u\/\d+(?:\?v=\d+)?$/.test(avatar) ? avatar : undefined
+  return { installed: true, authed: true, ...(login ? { login } : {}), ...(avatarUrl ? { avatarUrl } : {}) }
 }
 
 export async function listGithubRepos(request: GithubRepoListRequest, run: GhRunner = runGh, cwd = homedir()): Promise<GithubRepoListResult> {
