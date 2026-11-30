@@ -15,7 +15,7 @@ export default function WindowGradientBackdrop(): JSX.Element {
   const rendererRef = useRef<GradientRenderer | null>(null)
   const redrawRef = useRef<() => void>(() => undefined)
   const [failed, setFailed] = useState(false)
-  const { from, to, spread, brightness, trail } = params
+  const { from, to, spread, brightness, floor, trail, trailSize, trailStrength, trailLife } = params
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -58,7 +58,7 @@ export default function WindowGradientBackdrop(): JSX.Element {
   useEffect(() => {
     const renderer = rendererRef.current
     if (!renderer) return undefined
-    renderer.setParams({ from, to, spread, brightness, trail: trail && motion })
+    renderer.setParams({ from, to, spread, brightness, floor, trail: trail && motion, trailSize, trailStrength, trailLife })
     if (!motion) {
       redrawRef.current = () => rendererRef.current?.draw(0)
       redrawRef.current()
@@ -103,7 +103,7 @@ export default function WindowGradientBackdrop(): JSX.Element {
       document.removeEventListener('visibilitychange', apply)
       window.removeEventListener('pointermove', move)
     }
-  }, [from, to, spread, brightness, trail, motion, failed])
+  }, [from, to, spread, brightness, floor, trail, trailSize, trailStrength, trailLife, motion, failed])
 
   return createPortal(
     <div className="v3-window-gradient" aria-hidden data-fallback={failed ? '' : undefined} style={{ '--grad-a': from, '--grad-b': to } as CSSProperties} data-testid="v3-window-gradient">

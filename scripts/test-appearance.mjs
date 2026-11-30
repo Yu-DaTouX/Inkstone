@@ -38,5 +38,7 @@ export async function runAppearanceTests(ok) {
   ok(a.sanitizeWindowGradient({ from: '#ff7700' })?.from === '#FF7700' && a.sanitizeWindowGradient({ from: '#ff7700' })?.to === a.WINDOW_GRADIENT_DEFAULT.to, '渐变：颜色统一大写，缺的字段补缺省')
   ok(a.resolveWindowGradient({ from: 'red', to: '#12345', spread: 'x' }).from === a.WINDOW_GRADIENT_DEFAULT.from && a.resolveWindowGradient({ to: '#12345' }).to === a.WINDOW_GRADIENT_DEFAULT.to, '渐变：非六位十六进制颜色回退缺省')
   ok(a.resolveWindowGradient({ spread: 9, brightness: 0 }).spread === a.WINDOW_GRADIENT_SPREAD_MAX && a.resolveWindowGradient({ spread: 9, brightness: 0 }).brightness === a.WINDOW_GRADIENT_BRIGHTNESS_MIN, '渐变：柔化与亮度夹进区间')
+  ok(a.resolveWindowGradient({ floor: 0 }).floor === 0 && a.resolveWindowGradient({ floor: 2 }).floor === a.WINDOW_GRADIENT_FLOOR_MAX && a.resolveWindowGradient({ trailSize: 0 }).trailSize === a.WINDOW_GRADIENT_TRAIL_SIZE_MIN && a.resolveWindowGradient({ trailStrength: 9 }).trailStrength === a.WINDOW_GRADIENT_TRAIL_STRENGTH_MAX && a.resolveWindowGradient({ trailLife: 0.1 }).trailLife === a.WINDOW_GRADIENT_TRAIL_LIFE_MIN, '渐变：最暗下限与拖尾参数夹进区间')
+  ok(a.resolveWindowGradient({ from: '#112233', spread: 1.2, brightness: 1 }).trailLife === a.WINDOW_GRADIENT_DEFAULT.trailLife && a.sanitizeWindowGradient({ trailStrength: 1 }) === undefined && a.sanitizeWindowGradient({ trailStrength: 2 })?.trailStrength === 2, '渐变：旧存档缺新字段补缺省，仅缺省值时不落盘')
   ok(a.resolveWindowGradient({ spread: 1.234 }).spread === 1.25 && a.sanitizeWindowGradient({ trail: false })?.trail === false, '渐变：按 0.05 取整，拖尾可关')
 }
