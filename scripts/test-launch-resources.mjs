@@ -1,7 +1,7 @@
+import { runSuite } from './lib/test-suite.mjs'
 import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { createLaunchResources, YAN_THIN_EXTENSION_FILES, PROVIDER_EXTENSION_FILES, MODEL_CALL_PROVIDER_FILES } =

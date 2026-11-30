@@ -176,7 +176,7 @@ try {
   assert.equal(new Set(revoked).size, revoked.length)
 
   const csp = await readFile('src/renderer/index.html', 'utf8')
-  assert.match(csp, /img-src 'self' data: blob:;/)
+  assert.match(csp, /img-src 'self' data: blob: https:\/\/avatars\.githubusercontent\.com;/)
   assert.match(csp, /script-src 'self';/)
   assert.doesNotMatch(csp, /script-src[^;]*blob:/)
   console.log('inline-images: render/commit ownership, replacement, abort, replay, unmount, byte preservation, original copy/save, conversion cleanup and image-only CSP passed')

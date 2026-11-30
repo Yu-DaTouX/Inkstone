@@ -72,7 +72,7 @@ export function buildSubagentNotice(
   }
   if (run.error && run.result?.summaryFrom === 'last-message') lines.push(`原因：${clip(error ?? '', 200)}`)
   if (outcome.partial) lines.push('这是到点收尾或被停止时的部分结论：关键事实先自己核对，缺的部分决定是重派、缩小范围还是自己补。')
-  if (reviewPending && (run.worktreeNeedsReview || subagentEndedAbnormally(run))) lines.push('工作树已保留，请先检查已有文件，再决定是否续派、合并或放弃。')
+  if (reviewPending && (run.worktreeNeedsReview || subagentEndedAbnormally(run))) lines.push(toModelText(pick('工作树已保留，请先检查已有文件，再决定是否续派、合并或放弃。', 'The worktree was kept. Inspect the files before resuming, merging, or discarding.')))
   if (run.diff && run.diff.files > 0) {
     const review =
       reviewPending
@@ -83,9 +83,9 @@ export function buildSubagentNotice(
     lines.push(`改动：${run.diff.files} 个文件 +${run.diff.additions}/-${run.diff.deletions}${review}`)
   }
   if (reviewPending) {
-    if (run.resultPath) lines.push(`工作区：${run.resultPath}`)
-    const merge = run.diff?.patchPath && run.diff.files > 0 ? `合并 yan subagent merge --id ${run.id}；` : ''
-    lines.push(`处置：${merge}放弃 yan subagent discard --id ${run.id}`)
+    if (run.resultPath) lines.push(toModelText(pick(`工作区：${run.resultPath}`, `Worktree: ${run.resultPath}`)))
+    const merge = run.diff?.patchPath && run.diff.files > 0 ? toModelText(pick(`合并 yan subagent merge --id ${run.id}；`, `merge with yan subagent merge --id ${run.id}; `)) : ''
+    lines.push(toModelText(pick(`处置：${merge}放弃 yan subagent discard --id ${run.id}`, `Review: ${merge}discard with yan subagent discard --id ${run.id}`)))
   }
   const skippedLinks = run.diff?.skippedLinkCount ?? 0
   if (skippedLinks > 0) lines.push(`补丁跳过了 ${skippedLinks} 个链接（联接或目录链接，目标里的文件没有收进补丁）：${(run.diff?.skippedLinks ?? []).slice(0, 5).join(', ')}${skippedLinks > 5 ? ' …' : ''}`)
@@ -144,11 +144,11 @@ export function buildSubagentInterruptedNotice(
   runs: Array<Pick<SubagentRun, 'id' | 'isolation'> & Partial<Pick<SubagentRun, 'brief' | 'review' | 'resultPath' | 'resumable'>>>
 ): string {
   const lines = [
-    `上次应用退出时，以下 ${runs.length} 个子代理的运行被中断。可续派的任务用 yan subagent send --id <id> --message <内容> 续接；保留的工作树由主会话检查后决定如何处置：`,
+    toModelText(pick(`上次应用退出时，以下 ${runs.length} 个子代理的运行被中断。可续派的任务用 yan subagent send --id <id> --message <内容> 续接；保留的工作树由主会话检查后决定如何处置：`, `The app exit interrupted these ${runs.length} subagents. Resume eligible tasks with yan subagent send --id <id> --message <message>. The main session should inspect any retained worktree before deciding what to do:`)),
     ...runs.map((run) => {
       const tree = run.isolation === 'worktree' && (run.review === 'pending' || run.review === 'conflict') && run.resultPath ? `（工作树保留：${run.resultPath}）` : ''
       const title = run.brief?.title?.split(/\r?\n/)[0]?.trim()
-      return `- ${run.id}${title ? `：${clip(title, HEADLINE_TASK_MAX)}` : ''}${tree}${run.resumable?.ok === false ? '（不可续派）' : ''}`
+      return toModelText(pick(`- ${run.id}${title ? `：${clip(title, HEADLINE_TASK_MAX)}` : ''}${tree}${run.resumable?.ok === false ? '（不可续派）' : ''}`, `- ${run.id}${title ? `: ${clip(title, HEADLINE_TASK_MAX)}` : ''}${tree}${run.resumable?.ok === false ? ' (not resumable)' : ''}`))
     }),
     NOT_AUTHORIZATION,
     '这是宿主自动发出的通知，不是用户的新消息。'

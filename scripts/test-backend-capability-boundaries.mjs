@@ -76,6 +76,7 @@ let fullReads = 0
 let stops = 0
 let starts = []
 const controller = {
+  memoryRoom: () => ({ freeMiB: 8192, perSubagentMiB: 256, perSubagentWithMcpMiB: 512, room: 8, roomWithMcp: 4 }),
   setContext() {}, hasActiveWriter: () => false, list: () => [own, foreign, { ...own, id: 'sub-c3c3c3c3', parentSessionId: undefined }],
   get: id => [own, foreign].find(run => run.id === id),
   parentOwns: (id, sessionId) => !!sessionId && [own, foreign].find(run => run.id === id)?.parentSessionId === sessionId,

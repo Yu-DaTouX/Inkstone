@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict'
 import { runSuite } from './lib/test-suite.mjs'
+import assert from 'node:assert/strict'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { loginStartup } = await compile('src/main/login-startup.ts')

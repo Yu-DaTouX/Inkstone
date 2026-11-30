@@ -1,4 +1,4 @@
-import { pick } from '../../shared/ui-lang'
+import { pick, toModelText } from '../../shared/ui-lang'
 import type { SubagentRun } from '../../shared/ipc'
 import { workflowTotals, type WorkflowRunView } from '../../shared/workflows'
 import type { NoticeTarget } from '../subagent-notify'
@@ -53,14 +53,14 @@ export function buildWorkflowNotice(input: WorkflowNoticeInput): string {
   }
   const pending = input.worktrees.filter((item) => item.review === 'pending' || item.review === 'conflict')
   if (pending.length) {
-    lines.push('以下 worktree 子代理保留了工作区或有待审阅的改动，由你检查后处置：')
+    lines.push(toModelText(pick('以下 worktree 子代理保留了工作区或有待审阅的改动，由你检查后处置：', 'These subagents kept a worktree or have changes awaiting review. Inspect them before deciding what to do:')))
     for (const item of pending) {
       const title = item.brief?.title || clip(item.task ?? '', 40)
-      const diff = item.diff?.files ? `${item.diff.files} 个文件 +${item.diff.additions}/-${item.diff.deletions}` : '没有生成可合并的差异'
+      const diff = toModelText(pick(item.diff?.files ? `${item.diff.files} 个文件 +${item.diff.additions}/-${item.diff.deletions}` : '没有生成可合并的差异', item.diff?.files ? `${item.diff.files} files +${item.diff.additions}/-${item.diff.deletions}` : 'No mergeable diff was produced'))
       const where = item.resultPath ? `，工作区 ${item.resultPath}` : ''
       const conflict = item.review === 'conflict' ? '（合并有冲突）' : ''
-      const merge = item.diff?.files ? `；合并 yan subagent merge --id ${item.id}` : ''
-      lines.push(`- ${item.id}「${title}」：${diff}${conflict}${where}${merge}；放弃 yan subagent discard --id ${item.id}`)
+      const merge = item.diff?.files ? toModelText(pick(`；合并 yan subagent merge --id ${item.id}`, `; merge with yan subagent merge --id ${item.id}`)) : ''
+      lines.push(toModelText(pick(`- ${item.id}「${title}」：${diff}${conflict}${where}${merge}；放弃 yan subagent discard --id ${item.id}`, `- ${item.id} “${title}”: ${diff}${conflict}${where}${merge}; discard with yan subagent discard --id ${item.id}`)))
     }
   }
   lines.push(NOT_AUTHORIZATION)

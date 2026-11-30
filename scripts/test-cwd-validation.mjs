@@ -1,7 +1,7 @@
+import { runSuite } from './lib/test-suite.mjs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { validateCwd } = await compile('src/main/cwd-validation.ts')

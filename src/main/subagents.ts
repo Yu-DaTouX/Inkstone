@@ -1,4 +1,4 @@
-import { pick } from '../shared/ui-lang'
+import { pick, toModelText } from '../shared/ui-lang'
 import { ANTIGRAVITY_PROVIDER } from '../shared/antigravity'
 import { AntigravitySubagentRpc } from './antigravity-subagent-rpc'
 import { randomBytes } from 'node:crypto'
@@ -559,7 +559,7 @@ export class SubagentController {
           continue
         }
         const collected = await collectDiff(workspace, archiveDir, run.id, { patchName: `${run.id}-recovered-${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}` }).catch((error: unknown) => {
-          console.warn('[subagent] 中断工作树未能生成差异，仍保留工作树', run.id, error)
+          console.warn('[subagent] Could not collect changes from interrupted run; worktree kept', run.id, error)
           return undefined
         })
         const next: SubagentRun = {
@@ -2804,7 +2804,7 @@ function forwardedMessage(text: string, mode: SubagentSendMode | 'resume' | 'int
   const timing = mode === 'interrupted'
     ? '你上一轮在应用退出时被中断，原会话与工作目录都还在；先核对已有的工具结果和文件状态，接着做完被打断的工作，不重复已完成的操作，并处理这条消息'
     : mode === 'incomplete'
-    ? '你上一轮没有正常完成；先核对已有结果和文件，再接着做，不重复已完成的操作'
+    ? toModelText(pick('你上一轮没有正常完成；先核对已有结果和文件，再接着做，不重复已完成的操作', 'Your previous turn did not complete. Verify the existing results and files before continuing, and do not repeat completed actions.'))
     : mode === 'resume'
     ? '你已经完成过原任务，这是新的消息；在之前的工作基础上继续'
     : mode === 'steer' ? '请在继续之前先考虑这条信息' : '这是在你完成原任务后补充的要求'
