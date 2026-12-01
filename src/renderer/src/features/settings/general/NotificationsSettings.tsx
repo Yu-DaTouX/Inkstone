@@ -1,9 +1,9 @@
-import { useEffect, useState, type ReactElement } from 'react'
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import { Volume2 } from '../../../ui/icons'
-import { useI18n } from '../../../i18n'
+import { useI18n, useT } from '../../../i18n'
 import type { SoundEvent, SoundSettings } from '../../../../../shared/ipc'
 import { useStore } from '../../../state/store'
-import { Button, IconButton, Switch } from '../../../ui'
+import { Button, IconButton, Notice, Switch } from '../../../ui'
 import { previewSound } from '../../../lib/sound'
 import { generalText } from './general-text'
 import { DEFAULT_SOUND_SETTINGS, mergeSound } from './general-model'
@@ -17,6 +17,8 @@ const EVENT_KEYS: readonly { id: SoundEvent; textKey: 'notifEventDone' | 'notifE
 ]
 
 
+type SoundRow = 'enabled' | 'volume' | 'notifications' | SoundEvent
+
 function modelRef(): { model?: { provider: string; id: string } } {
   const model = useStore.getState().session?.model
   return model ? { model: { provider: model.provider, id: model.id } } : {}
@@ -24,45 +26,59 @@ function modelRef(): { model?: { provider: string; id: string } } {
 
 export function NotificationsSettings(): ReactElement {
   const { lang } = useI18n()
+  const t = useT()
   const text = generalText(lang)
   const labels = settingsText(lang)
   const sound = useStore((s) => s.settings?.sound) ?? DEFAULT_SOUND_SETTINGS
   const patchSettings = useStore((s) => s.patchSettings)
   const notify = useStore((s) => s.notify)
   const [draft, setDraft] = useState<number | null>(null)
+  const [failed, setFailed] = useState<Partial<Record<SoundRow, boolean>>>({})
   const shown = draft ?? sound.volume
 
   useEffect(() => {
     setDraft(null)
   }, [sound.volume])
 
-  const write = (patch: Partial<SoundSettings>): Promise<void> => {
+  const write = async (row: SoundRow, patch: Partial<SoundSettings>): Promise<void> => {
     const latest = useStore.getState().settings?.sound ?? DEFAULT_SOUND_SETTINGS
-    return patchSettings({ sound: mergeSound(latest, patch) })
+    try {
+      await patchSettings({ sound: mergeSound(latest, patch) })
+      setFailed((current) => current[row] ? { ...current, [row]: false } : current)
+    } catch {
+      setFailed((current) => current[row] ? current : { ...current, [row]: true })
+    }
   }
+
+  const description = (row: SoundRow, detail?: string): ReactNode => failed[row] ? (
+    <>
+      {detail}
+      <Notice variant="hint" tone="fail" compact>{t('state.error.settingsSaveFailed')}</Notice>
+    </>
+  ) : detail
 
   const commitVolume = (value: number): void => {
     if (value === sound.volume) {
       setDraft(null)
       return
     }
-    void write({ volume: value }).finally(() => setDraft((current) => (current === value ? null : current)))
+    void write('volume', { volume: value }).finally(() => setDraft((current) => (current === value ? null : current)))
     previewSound('done', value)
   }
 
   return (
     <section className="settings-section" data-testid="v3-notifications-settings">
       <SettingsGroup title={labels.groupNotifSound}>
-        <SettingsRow settingId="notifications-sound" label={text.notifSound} description={text.notifSoundDesc}>
+        <SettingsRow settingId="notifications-sound" label={text.notifSound} description={description('enabled', text.notifSoundDesc)}>
           <Switch
             aria-label={text.notifSound}
             isSelected={sound.enabled}
-            onChange={(on) => write({ enabled: on })}
+            onChange={(on) => void write('enabled', { enabled: on })}
             data-testid="v3-notif-sound"
           />
         </SettingsRow>
 
-        <SettingsRow nested settingId="notifications-volume" label={text.notifVolume}>
+        <SettingsRow nested settingId="notifications-volume" label={text.notifVolume} description={description('volume')}>
           <SettingsRange
             label={text.notifVolume}
             min={0}
@@ -81,12 +97,12 @@ export function NotificationsSettings(): ReactElement {
         <SettingsRow
           settingId="notifications-system"
           label={text.notifSystem}
-          description={text.notifSystemDesc}
+          description={description('notifications', text.notifSystemDesc)}
         >
           <Switch
             aria-label={text.notifSystem}
             isSelected={sound.notifications}
-            onChange={(on) => write({ notifications: on })}
+            onChange={(on) => void write('notifications', { notifications: on })}
             data-testid="v3-notif-system"
           />
         </SettingsRow>
@@ -108,7 +124,7 @@ export function NotificationsSettings(): ReactElement {
 
       <SettingsGroup title={labels.groupNotifEvents}>
         {EVENT_KEYS.map((event) => (
-          <SettingsRow key={event.id} settingId={`notifications-event-${event.id}`} label={text[event.textKey]}>
+          <SettingsRow key={event.id} settingId={`notifications-event-${event.id}`} label={text[event.textKey]} description={description(event.id)}>
             <IconButton
               aria-label={`${text.notifPreview} · ${text[event.textKey]}`}
               isDisabled={!sound.enabled}
@@ -121,7 +137,7 @@ export function NotificationsSettings(): ReactElement {
               aria-label={text[event.textKey]}
               isSelected={sound.events?.[event.id] ?? true}
               isDisabled={!sound.enabled}
-              onChange={(on) => write({ events: { ...sound.events, [event.id]: on } })}
+              onChange={(on) => void write(event.id, { events: { ...sound.events, [event.id]: on } })}
               data-testid={`v3-notif-event-${event.id}`}
             />
           </SettingsRow>
