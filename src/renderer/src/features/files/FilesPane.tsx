@@ -339,7 +339,7 @@ export function FilesPane({ owner, visible: paneVisible = true, onPreview, path:
   )
 
   usePaneMenu('files', [
-    ...(layout.showPreview ? [{ id: 'files:search', label: text.goToFile, icon: <Search size={14} aria-hidden />, onAction: focusFilter }] : []),
+    ...(!layout.showTree ? [{ id: 'files:search', label: text.goToFile, icon: <Search size={14} aria-hidden />, onAction: focusFilter }] : []),
     ...(canToggleTree ? [{ id: 'files:tree', label: layout.treePressed ? text.hideTree : text.showTree, icon: <List size={14} aria-hidden />, onAction: toggleTree }] : []),
     ...(layout.showTree
       ? [
@@ -387,25 +387,9 @@ export function FilesPane({ owner, visible: paneVisible = true, onPreview, path:
       data-files-quickopen=""
     >
       <PaneTitle>
-        <span className="v3-files-headlead" data-testid="v3-files-head">
-          <span className="v3-files-headtitle">{text.title}</span>
-          <span className="v3-files-headtabs" ref={setTabsHost} />
-        </span>
+        <span className="v3-files-headtabs" ref={setTabsHost} />
       </PaneTitle>
       <PaneTools>
-        {layout.showPreview ? null : (
-          <IconButton
-            size="sm"
-            aria-label={text.goToFile}
-            tooltip={text.goToFile}
-            tooltipShortcut="Ctrl+P"
-            aria-keyshortcuts="Control+P"
-            data-testid="v3-files-search-toggle"
-            onPress={focusFilter}
-          >
-            <Search size={14} />
-          </IconButton>
-        )}
         {canToggleTree ? (
           <IconButton
             size="sm"

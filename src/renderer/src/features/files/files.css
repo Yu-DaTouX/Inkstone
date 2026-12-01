@@ -10,10 +10,6 @@
     color: var(--fg);
   }
 
-  .v3-files-headtitle {
-    color: var(--fg);
-  }
-
   .v3-files-row {
     color: var(--fg);
   }
@@ -89,23 +85,6 @@
 }
 
 @layer features {
-  .v3-files-headlead {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: var(--s-4);
-  }
-
-  .v3-files-headtitle {
-    flex: none;
-    padding-inline: var(--s-4);
-    font-size: var(--t-body);
-    line-height: var(--t-body-lh);
-    font-weight: var(--w-medium);
-    white-space: nowrap;
-  }
-
   .v3-files-headtabs {
     flex: 1;
     min-width: 0;
@@ -113,10 +92,6 @@
   }
 
   .v3-files-headtabs:empty {
-    display: none;
-  }
-
-  .v3-files-headlead:has(.v3-files-headtabs:not(:empty)) .v3-files-headtitle {
     display: none;
   }
 
