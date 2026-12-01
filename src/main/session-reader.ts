@@ -139,6 +139,7 @@ interface Snapshot {
   localizer: number
   result: ReadResult
   at: number
+  expiry: ReturnType<typeof setTimeout>
 }
 
 const snapshots = new Map<string, Snapshot>()
@@ -152,6 +153,7 @@ function versionKey(path: string, version: BigIntStats, localizer: number): stri
 function dropSnapshot(key: string): void {
   const snapshot = snapshots.get(key)
   if (!snapshot) return
+  clearTimeout(snapshot.expiry)
   snapshots.delete(key)
   snapshotBytes -= snapshot.result.bytes
 }
@@ -169,12 +171,12 @@ function hitSnapshot(key: string): ReadResult | undefined {
 }
 
 export function clearSessionReadCache(): void {
-  snapshots.clear()
-  snapshotBytes = 0
+  for (const key of snapshots.keys()) dropSnapshot(key)
 }
 
 function keepSnapshot(key: string, path: string, localizer: number, result: ReadResult): void {
-  if (result.bytes > MAX_SNAPSHOT_BYTES) return
+  const ttl = snapshotTtlMs()
+  if (!ttl || result.bytes > MAX_SNAPSHOT_BYTES) return
   for (const [cachedKey, snapshot] of snapshots) {
     if (snapshot.path === path && snapshot.localizer === localizer) dropSnapshot(cachedKey)
   }
@@ -184,7 +186,8 @@ function keepSnapshot(key: string, path: string, localizer: number, result: Read
     if (oldest.done) break
     dropSnapshot(oldest.value)
   }
-  snapshots.set(key, { path, localizer, result, at: Date.now() })
+  const expiry = setTimeout(() => dropSnapshot(key), Math.min(Math.ceil(ttl), 2_147_483_647)).unref()
+  snapshots.set(key, { path, localizer, result, at: Date.now(), expiry })
   snapshotBytes += result.bytes
 }
 
