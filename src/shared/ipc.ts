@@ -522,7 +522,13 @@ export interface SessionLayoutDocument {
   entries: SessionLayoutEntry[]
 }
 
+export interface PeekOptions {
+  trackSync?: boolean
+  ifVersion?: string | null
+}
+
 export interface PeekResult {
+  version?: string
   messages: UIMessage[]
   total: number
   truncated: number
@@ -1691,7 +1697,7 @@ export interface YanBridge {
   searchSessions(query: string, limit?: number): Promise<SessionSearchResult>
   usageStats(range: UsageRange): Promise<UsageStatsResult>
 
-  peekSession(path: string, opts?: { trackSync?: boolean }): Promise<PeekResult | null>
+  peekSession(path: string, opts?: PeekOptions): Promise<PeekResult | { unchanged: true } | null>
 
   authProviders(deep?: boolean): Promise<AuthProviderInfo[]>
   codexLogin(): Promise<CodexLoginResult>

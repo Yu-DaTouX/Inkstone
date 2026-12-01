@@ -1,4 +1,4 @@
-import type { SessionState, UIMessage } from '../../../../shared/ipc'
+import type { PeekResult, SessionState, UIMessage } from '../../../../shared/ipc'
 import { uiText } from '../../i18n/ui-text'
 import { sameComposerView, type ComposerSubmitIdentity } from '../composer-recovery'
 import { beginSessionSwitch as markSessionSwitch, endSessionSwitch as unmarkSessionSwitch } from '../session-activation'
@@ -54,6 +54,18 @@ export type SessionNavSlice = Pick<Store, 'compactCommand' | 'peekedPath' | 'pee
 
 export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSlice {
   let rollbackView: Partial<Store> | undefined
+  const previews = new Map<string, PeekResult>()
+  const keepPreview = (path: string, peek: PeekResult | null): void => {
+    previews.delete(path)
+    if (!peek?.version || !peek.messages.length || peek.bytes > 48 * 1024 * 1024) return
+    previews.set(path, peek)
+    let bytes = [...previews.values()].reduce((sum, value) => sum + value.bytes, 0)
+    while (previews.size > 6 || bytes > 48 * 1024 * 1024) {
+      const oldest = previews.keys().next().value!
+      bytes -= previews.get(oldest)!.bytes
+      previews.delete(oldest)
+    }
+  }
   return {
   compactCommand: null,
   peekedPath: null,
@@ -163,8 +175,11 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
 
     markSwitchTiming('start')
     try {
-      const peek = await window.yan.peekSession(path, { trackSync: !cachedMessages?.length })
+      const cachedPeek = previews.get(path)
+      const reply = await window.yan.peekSession(path, { trackSync: !cachedMessages?.length, ifVersion: cachedPeek?.version ?? null })
       if (gate !== nav.gate) return
+      const peek = reply && 'unchanged' in reply ? cachedPeek ?? null : reply
+      keepPreview(path, peek)
       markSwitchTiming('peeked')
       if (peek) {
         const stableId = peek.sessionId ?? sum?.id

@@ -72,7 +72,7 @@ export function useSessionViewSource(pane?: SessionPaneBinding): SessionViewSour
     let alive = true
     void window.yan
       .peekSession(targetPath)
-      .then((peek) => { if (alive) setHistory(peek?.messages ?? []) })
+      .then((peek) => { if (alive) setHistory(peek && !('unchanged' in peek) ? peek.messages : []) })
       .catch(() => { if (alive) setHistory([]) })
     return () => { alive = false }
   }, [hasPane, fromStore, cached?.length, targetPath])

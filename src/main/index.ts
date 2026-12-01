@@ -22,7 +22,7 @@ import { randomUUID } from 'node:crypto'
 import { loadModelPricing } from './model-pricing'
 import { AgentController, type CapabilityAuthorizationChoice, type CapabilityAuthorizationPrompt, type ExternalApiConfirmationRequest, type ToolConsentPrompt } from './agent'
 import { applyRememberedModel } from './model-default'
-import { applyTurnTimings, readTurnTimings, timingKey } from './turn-timing-store'
+import { applyTurnTimings, readTurnTimings, timingKey, turnTimingFile } from './turn-timing-store'
 import { RunnerRegistry } from './runners'
 import { createRunsHost, type RunsHost } from './runs-host'
 import { createAttentionService, createTaskbarThrottle, createTrayResources, type AttentionMenuNode, type AttentionService, type AttentionWindowPort, type TraySelectTarget } from './attention'
@@ -42,6 +42,7 @@ import { disposeKeepAwake, updateKeepAwake, watchPowerSource } from './keep-awak
 import { rewriteSessionCwd, movedSessionContinuationPrompt, beginSessionMove, restoreSessionHeaderCwd, type SessionMoveAnswer, type SessionMovePrompt, type SessionMoveLease } from './session-move'
 import { resolveSessionOpenTarget } from './session-open-target'
 import { readChainMessages } from './session-history'
+import { historyPreviewVersion } from './session-preview'
 import { localizeImage } from './image-store'
 import { ArtifactStore, sessionArtifactDir } from './artifacts'
 import { registerHtmlArtifactProtocol, guardHtmlArtifactFrames, htmlArtifactPreviews } from './html-artifact-preview'
@@ -2811,6 +2812,10 @@ const sessionHost: SessionHost = {
   openSessionWorktree: (cwd) => isolation.openWorktree(cwd),
   sessionWorktrees: () => isolation.worktrees(),
   readHistoryWithArtifacts,
+  historyPreviewVersion: (file) => {
+    const bucket = timingKey(file)
+    return historyPreviewVersion(file, sessionChains, artifactStore, bucket ? turnTimingFile(YAN_DIR, bucket) : undefined, liveTimingRunIdOf(file))
+  },
   projectIdForCwd
 }
 

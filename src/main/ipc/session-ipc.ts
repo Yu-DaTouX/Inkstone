@@ -1,9 +1,9 @@
 import type { IpcRegistrar } from './registrar'
 import type { SessionHost } from '../session-host'
-import type { ExpectedRuntimeOwner } from '../../shared/ipc'
+import type { ExpectedRuntimeOwner, PeekOptions } from '../../shared/ipc'
 import { requiredSessionActionAgent, sessionActionChanged } from './session-action-target'
 import { shell } from 'electron'
-import { rememberSyncBaseline, takeSyncBaseline } from '../sync-baseline'
+import { createSessionPreview } from '../session-preview'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { YAN_DIR } from '../paths'
@@ -428,12 +428,10 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
   )
   handle('yan:setSessionMarkedUnread', async (sessionId: string, marked: boolean) => setFlags(String(sessionId), { markedUnread: marked === true }))
 
-  handle('yan:peekSession', async (path: string, opts?: { trackSync?: boolean }) => {
+  const peekSession = createSessionPreview(host.readHistoryWithArtifacts, host.historyPreviewVersion)
+  handle('yan:peekSession', async (path: string, opts?: PeekOptions) => {
     if (typeof path !== 'string' || !path) return null
     if (!(await isSessionFileInSessionsDir(path))) return null
-    const result = await host.readHistoryWithArtifacts(path)
-    if (result && opts?.trackSync === true) rememberSyncBaseline(path, result.messages)
-    else takeSyncBaseline(path)
-    return result
+    return peekSession(path, opts)
   })
 }

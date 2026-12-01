@@ -36,6 +36,7 @@ export async function runSessionSwitchTests(ok) {
   globalThis.cancelAnimationFrame = () => {}
 
   const peekDelays = new Map()
+  let versionedPeek = null
   const selectDelays = new Map()
   const selected = []
   const yan = new Proxy(
@@ -43,8 +44,12 @@ export async function runSessionSwitchTests(ok) {
     {
       get: (_target, prop) => {
         if (prop === 'peekSession') {
-          return async (path) => {
+          return async (path, opts) => {
             await sleep(peekDelays.get(path) ?? 0)
+            if (versionedPeek && path === 'A') {
+              if (opts?.ifVersion === versionedPeek.version) return { unchanged: true }
+              return versionedPeek
+            }
             return {
               messages: [{ id: `msg-${path}`, role: 'user', text: path }],
               sessionId: path,
@@ -153,6 +158,21 @@ export async function runSessionSwitchTests(ok) {
     messages: [], activeRunnerId: 'old-run', sessionRuntimes: {},
     peekedPath: null, peekedSessionId: null, pendingActivation: null, notices: []
   })
+  {
+    resetView()
+    peekDelays.clear()
+    const load = () => useStore.getState().switchSession('A')
+    const messages = [{ id: 'cached-a', role: 'user', text: '第一版' }]
+    versionedPeek = { messages, total: 1, truncated: 1, bytes: 32, sessionId: 'sess-a', version: 'v1' }
+    await load()
+    await useStore.getState().switchSession('B')
+    await load()
+    ok(useStore.getState().messages === messages && useStore.getState().peekNote?.truncated === 1, '未变化时复用同一批预览消息和截断提示')
+    versionedPeek = { ...versionedPeek, version: 'v2', messages: [{ ...messages[0], text: '第二版' }] }
+    await load()
+    ok(useStore.getState().messages[0]?.text === '第二版', '版本变化时使用磁盘返回的新正文')
+    versionedPeek = null
+  }
   const tray = (id) => useStore.getState().applyPush({
     ch: 'tray-select-session', payload: { sessionId: id, cwd: 'C:/proj' }
   })

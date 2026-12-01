@@ -7,6 +7,13 @@ export type HistorySegmentHydrator = (sessionFile: string, messages: UIMessage[]
 
 export type HistoryImageLocalizer = (mimeType: string, data: string) => string
 
+export async function historyFiles(headFile: string, chains: SessionChainStore | null | undefined): Promise<string[]> {
+  if (process.env.YAN_NO_CHAIN_HISTORY === '1' || !chains) return [headFile]
+  await chains.load()
+  const plan = planHistoryRead(chains.chainOf(headFile))
+  return plan.length ? plan : [headFile]
+}
+
 export async function readChainMessages(
   headFile: string,
   chains: SessionChainStore | null | undefined,
@@ -29,9 +36,7 @@ export async function readChainMessages(
 
   if (process.env.YAN_NO_CHAIN_HISTORY === '1') return readOne(headFile)
   if (!chains) return readOne(headFile)
-  await chains.load()
-  const plan = planHistoryRead(chains.chainOf(headFile))
-  const files = plan.length ? plan : [headFile]
+  const files = await historyFiles(headFile, chains)
 
   const messages: ReadResult['messages'] = []
   let total = 0

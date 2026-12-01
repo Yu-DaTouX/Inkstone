@@ -14,9 +14,13 @@ function keyOf(file: string): string {
 
 export function rememberSyncBaseline(file: string | undefined, messages: readonly UIMessage[]): void {
   if (!file || !messages.length) return
+  rememberPreparedSyncBaseline(file, syncBaselineOf(messages))
+}
+
+export function rememberPreparedSyncBaseline(file: string, baseline: SyncBaseline): void {
   const key = keyOf(file)
   entries.delete(key)
-  entries.set(key, { at: Date.now(), baseline: syncBaselineOf(messages) })
+  entries.set(key, { at: Date.now(), baseline })
   while (entries.size > MAX_ENTRIES) {
     const oldest = entries.keys().next().value
     if (oldest === undefined) break
