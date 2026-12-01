@@ -875,10 +875,18 @@ export class SubagentController {
     }
   }
 
-  hasParentRun(sessionId: string | undefined, runId: string): boolean {
+  hasActiveParentRun(sessionId: string | undefined, runId: string): boolean {
     const matches = (run: { parentSessionId?: string; parentRunId?: string }): boolean =>
       (!!sessionId && run.parentSessionId === sessionId) || run.parentRunId === runId
-    return [...this.runs.values()].some(matches) || this.history.list().some(({ run }) => matches(run))
+    for (const run of this.runs.values()) {
+      if ((run.status === 'starting' || run.status === 'running' || !run.notified) && matches(run)) return true
+    }
+    for (const [id, ticket] of this.resuming) {
+      if (ticket.cancelled) continue
+      const run = this.runs.get(id) ?? this.history.get(id)?.run
+      if (run && matches(run)) return true
+    }
+    return false
   }
 
   runningSiblings(input: { parentSessionId?: string; parentRunId?: string }): number {

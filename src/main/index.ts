@@ -1781,7 +1781,7 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
 
   runners = new RunnerRegistry({
     isSessionVisible: (state) => runnerVisibility.includes(state),
-    isParentProtected: (sessionId, runId) => subagentService.current()?.hasParentRun(sessionId, runId) ?? false,
+    isParentProtected: (sessionId, runId) => subagentService.current()?.hasActiveParentRun(sessionId, runId) ?? false,
     hasRunningSubagents: (sessionId) => (subagentService.current()?.runningSiblings({ parentSessionId: sessionId }) ?? 0) > 0,
     onReclaimed: ({ id, sessionId, idleMs, remaining }) => {
       const text = `[运行实例回收] ${id} (${sessionId ?? 'unknown'}) 空闲 ${Math.floor(idleMs / 1000)} 秒，释放1个 pi 实例，剩余 ${remaining} 个`
