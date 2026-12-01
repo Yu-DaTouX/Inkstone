@@ -168,6 +168,20 @@ export function GitRuntimeSection(): ReactElement | null {
           {progress.phase === 'done' && runtime.managedInstalled ? <Meta>{progress.message ?? t('git.installed')}</Meta> : null}
           {removeError ? <Warn>{removeError}</Warn> : null}
         </Entry>
+        {tools?.pwsh ? (
+          <Entry
+            name={toolBadge(tools.pwsh, 'PowerShell 7', t)}
+            testId="cap-pwsh-runtime"
+            meta={tools.pwsh.ok ? undefined : [t('git.pwshInstallHint')]}
+            actions={tools.pwsh.ok ? null : (
+              <Button variant="secondary" onPress={() => void window.yan.browser.openExternal('https://learn.microsoft.com/powershell/scripting/install/install-powershell-on-windows')}>
+                {t('git.pwshInstallGuide')}
+              </Button>
+            )}
+          >
+            {!tools.pwsh.ok ? <Meta><code>winget install --id Microsoft.PowerShell --exact</code></Meta> : null}
+          </Entry>
+        ) : null}
       </Group>
     </div>
   )

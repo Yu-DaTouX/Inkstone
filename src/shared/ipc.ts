@@ -619,6 +619,7 @@ export interface ToolchainStatus {
   platform: string
   bash: ToolStatus
   git: ToolStatus
+  pwsh?: ToolStatus
 }
 
 export interface AuthProviderInfo {

@@ -72,7 +72,7 @@ function revealLastError(): boolean {
 
 function noticeDetail(notice: Notice, t: TFunc): ToastContent['detail'] {
   if (notice.action === 'copy-share-link') return undefined
-  if (notice.action === 'git-install') return { label: t('ui.toastDetails'), onOpen: () => useStore.getState().openSettings('git') }
+  if (notice.action === 'git-install' || notice.action === 'pwsh-install') return { label: t('ui.toastDetails'), onOpen: () => useStore.getState().openSettings('git') }
   if (notice.action === 'search-api-hint') return { label: t('ui.toastDetails'), onOpen: () => useStore.getState().openSettings('capabilities-tools') }
   if (notice.action === 'app-update') return { label: t('ui.toastDetails'), onOpen: () => useStore.getState().openSettings('about') }
   if (notice.type === 'error' || notice.type === 'warning') {
@@ -139,6 +139,7 @@ export function NoticeBridge() {
       const title = noticeTitle(notice, t)
       showToast(title, {
         tone: notice.type === 'error' ? 'danger' : notice.type,
+        description: notice.action === 'pwsh-install' ? t('notice.pwshRecommendation') : undefined,
         action: noticeAction(notice, t),
         detail: noticeDetail(notice, t),
         timeout: notice.action ? undefined : notice.type === 'error' || notice.type === 'warning' ? 10000 : undefined

@@ -108,7 +108,7 @@ export interface Notice {
   type: 'info' | 'warning' | 'error'
   text: string
   at: number
-  action?: 'search-api-hint' | 'git-install' | 'app-update' | 'copy-share-link'
+  action?: 'search-api-hint' | 'git-install' | 'pwsh-install' | 'app-update' | 'copy-share-link'
   actionValue?: string
   sessionScoped?: boolean
 }

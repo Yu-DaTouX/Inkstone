@@ -30,14 +30,14 @@ export function createNoticesSlice({ set, get }: SliceContext): NoticesSlice {
       .toolchainStatus()
       .then((tools) => {
         const missing = [tools.bash, tools.git].filter((tool) => !tool.ok && tool.reason)
-        if (!missing.length) return
         if (tools.platform === 'win32') {
-          set({
-            notices: [
-              ...get().notices.filter((n) => n.id !== 'git-install'),
-              { id: 'git-install', type: 'warning', text: uiText('notice.toolsMissing'), at: Date.now(), action: 'git-install' }
-            ]
-          })
+          const missingPwsh = tools.pwsh?.ok === false
+          if (!missing.length && !missingPwsh) return
+          const notices = get().notices.filter((n) => n.id !== 'git-install' && n.id !== 'pwsh-install')
+          const at = Date.now()
+          if (missing.length) notices.push({ id: 'git-install', type: 'warning', text: uiText('notice.toolsMissing'), at, action: 'git-install' })
+          if (missingPwsh) notices.push({ id: 'pwsh-install', type: 'warning', text: uiText('notice.pwshMissing'), at, action: 'pwsh-install' })
+          set({ notices })
         } else {
           for (const tool of missing) get().notify('warning', toolMissingText(tool.reason, uiText))
         }

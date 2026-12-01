@@ -20,7 +20,7 @@ function isManaged(path: string): boolean {
   return path.toLowerCase().startsWith(MANAGED_GIT_ROOT.toLowerCase())
 }
 
-async function detectBash(): Promise<ToolStatus> {
+async function detectBash(hasPwsh: boolean): Promise<ToolStatus> {
   if (process.platform !== 'win32') return { ok: true }
 
   const custom = await configuredShellPath()
@@ -29,7 +29,7 @@ async function detectBash(): Promise<ToolStatus> {
   }
   const found = await findSystemBash()
   if (found) return { ok: true, path: found, ...(isManaged(found) ? { managed: true } : {}) }
-  return { ok: false, reason: { code: 'bash-missing', shell: hasPowerShell7() ? 'pwsh' : 'powershell' } }
+  return { ok: false, reason: { code: 'bash-missing', shell: hasPwsh ? 'pwsh' : 'powershell' } }
 }
 
 function detectGit(): ToolStatus {
@@ -39,5 +39,7 @@ function detectGit(): ToolStatus {
 }
 
 export async function detectToolchain(): Promise<ToolchainStatus> {
-  return { platform: process.platform, bash: await detectBash(), git: detectGit() }
+  const platform = process.platform
+  const pwsh = platform === 'win32' ? { ok: hasPowerShell7() } : undefined
+  return { platform, bash: await detectBash(pwsh?.ok ?? false), git: detectGit(), ...(pwsh ? { pwsh } : {}) }
 }
