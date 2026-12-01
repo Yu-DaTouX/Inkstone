@@ -45,8 +45,17 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
           running.get(el)?.cancel()
           continue
         }
+        const keyframes = [{ translate: `${dx}px 0` }, { translate: '0 0' }]
         running.get(el)?.cancel()
-        running.set(el, el.animate([{ translate: `${dx}px 0` }, { translate: '0 0' }], { duration: glide.duration, easing: glide.easing }))
+        running.set(el, el.animate(keyframes, glide))
+        const composer = el.parentElement
+        if (composer?.classList.contains('v3-composer')) {
+          const jump = composer.previousElementSibling?.querySelector<HTMLElement>('.v3-jump')
+          if (jump) {
+            running.get(jump)?.cancel()
+            running.set(jump, jump.animate(keyframes, glide))
+          }
+        }
       }
     }
     let idle = 0

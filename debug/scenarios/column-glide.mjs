@@ -1,4 +1,4 @@
-export const meta = { description: '右栏与会话栏开合时，消息列和输入框从旧位置平滑滑到新位置，文字只重排一次；逐帧量正文左缘' }
+export const meta = { description: '右栏与会话栏开合时，逐帧检查消息列、输入框与回到最新消息按钮；正文只按目标列宽重排一次' }
 
 const PROBE = (action) => `(async () => {
   const reserveBefore = document.querySelector('.v3-chat')?.dataset.barReserve ?? null
@@ -7,11 +7,12 @@ const PROBE = (action) => `(async () => {
   const tick = () => setTimeout(measure, 0)
   const measure = () => {
     const p = document.querySelector('[data-turn-id="glide-a"] p')
-    const c = document.querySelector('.v3-composer > :first-child')
-    samples.push([performance.now() - t0, p ? Math.round(p.getBoundingClientRect().left) : -1, p ? Math.round(p.getBoundingClientRect().width) : -1, c ? Math.round(c.getBoundingClientRect().left) : -1])
+    const c = document.querySelector('.v3-composer > :first-child')?.getBoundingClientRect()
+    const b = document.querySelector('[data-testid="v3-jump"]')?.getBoundingClientRect()
+    samples.push([performance.now() - t0, p ? Math.round(p.getBoundingClientRect().left) : -1, p ? Math.round(p.getBoundingClientRect().width) : -1, c ? Math.round(c.left) : -1, c && b ? Math.abs(c.right - b.right) : null])
     if (performance.now() - t0 < 900) requestAnimationFrame(tick)
   }
-  requestAnimationFrame(tick)
+  measure()
   ${action}
   await new Promise(r => setTimeout(r, 1000))
   const settled = samples.slice(2)
@@ -19,7 +20,7 @@ const PROBE = (action) => `(async () => {
   const jump = (i) => Math.max(0, ...settled.slice(1).map((s, k) => Math.abs(s[i] - settled[k][i])))
   const lefts = samples.map(s => s[1])
   const seq = samples.filter((s, i) => i === 0 || s[1] !== samples[i - 1][1]).slice(0, 12).map(s => Math.round(s[0]) + ':' + s[1]).join(' ')
-  return { seq, reserve: [reserveBefore, document.querySelector('.v3-chat')?.dataset.barReserve ?? null], range: Math.max(...lefts) - Math.min(...lefts), steps: steps(1), jump: jump(1), composerSteps: steps(3), composerJump: jump(3), widths: new Set(samples.map(s => s[2])).size }
+  return { seq, reserve: [reserveBefore, document.querySelector('.v3-chat')?.dataset.barReserve ?? null], range: Math.max(...lefts) - Math.min(...lefts), steps: steps(1), jump: jump(1), composerSteps: steps(3), composerJump: jump(3), jumpButtonGap: samples.some(s => s[4] === null) ? null : Math.max(...samples.map(s => s[4])), widths: new Set(samples.map(s => s[2])).size }
 })()`
 
 export default async function run({ cdp, check, waitFor, sleep, newSession, report }) {
@@ -36,6 +37,12 @@ export default async function run({ cdp, check, waitFor, sleep, newSession, repo
   await sleep(600)
   const panelOpen = `document.querySelector('.v3-root').dataset.panel === 'inline'`
   if (await ev(panelOpen)) { await ev(`document.querySelector('[data-testid="v3-head-panel-toggle"]').click()`); await sleep(900) }
+  await ev(`(() => {
+    const stream = document.querySelector('.v3-stream')
+    stream.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, bubbles: true }))
+    stream.scrollTop = 0
+  })()`)
+  await waitFor(`!!document.querySelector('[data-testid="v3-jump"]')`, 5000)
   const toggle = `document.querySelector('[data-testid="v3-head-panel-toggle"]').click()`
   const bar = `document.querySelector('[data-testid="v3-head-sessionbar-toggle"]').click()`
   report.state = await ev(`({ chat: document.querySelector('.v3-chat')?.clientWidth, bar: !!document.querySelector('.v3-sessionbar'), pressed: document.querySelector('[data-testid="v3-head-sessionbar-toggle"]')?.getAttribute('aria-pressed'), tiles: window.__yanStore.getState().settings?.workspaceTiles, msgs: window.__yanStore.getState().messages.length, chats: [...document.querySelectorAll('.v3-chat')].map(c => [c.dataset.barReserve ?? '-', c.dataset.sessionbar ?? '-', c.clientWidth]) })`)
@@ -46,6 +53,7 @@ export default async function run({ cdp, check, waitFor, sleep, newSession, repo
     const moved = r.range > 40
     check(`${name}：消息列逐帧滑动，没有整段跳变`, !moved || (r.steps >= 10 && r.jump <= 40), r)
     check(`${name}：输入框随消息列一起滑动`, !moved || (r.composerSteps >= 10 && r.composerJump <= 40), r)
+    check(`${name}：回到最新消息按钮始终与输入框右缘对齐`, r.jumpButtonGap !== null && r.jumpButtonGap <= 4, r)
     check(`${name}：正文宽度最多变一次`, r.widths <= 2, r)
     await sleep(300)
   }
@@ -56,6 +64,7 @@ export default async function run({ cdp, check, waitFor, sleep, newSession, repo
     report.glide[name] = r
     check(`${name}：消息列逐帧滑动，没有整段跳变`, r.range > 40 && r.steps >= 10 && r.jump <= 40, r)
     check(`${name}：输入框随消息列一起滑动`, r.composerSteps >= 10 && r.composerJump <= 40, r)
+    check(`${name}：回到最新消息按钮始终与输入框右缘对齐`, r.jumpButtonGap !== null && r.jumpButtonGap <= 4, r)
     await sleep(300)
   }
   check('至少有一组开合让消息列移动', Object.values(report.glide).some((r) => r.range > 40), report.glide)
@@ -63,5 +72,11 @@ export default async function run({ cdp, check, waitFor, sleep, newSession, repo
   await waitFor(`document.documentElement.dataset.reduceMotion === 'true'`, 5000).catch(() => {})
   const reduced = await ev(PROBE(toggle))
   report.reduced = reduced
-  check('减少动效时直接到位，不滑动', reduced.steps <= 2, reduced)
+  check('减少动效时消息列直接到位且按钮保持对齐', reduced.steps <= 2 && reduced.jumpButtonGap !== null && reduced.jumpButtonGap <= 4, reduced)
+  await ev(`document.querySelector('[data-testid="v3-jump"]').click()`)
+  await waitFor(`(() => {
+    const stream = document.querySelector('.v3-stream')
+    return stream.scrollHeight - stream.clientHeight - stream.scrollTop <= 2 && !document.querySelector('[data-testid="v3-jump"]')
+  })()`, 5000)
+  check('点击按钮回到最新消息后按钮隐藏', true)
 }

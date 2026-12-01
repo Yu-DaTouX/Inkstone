@@ -1273,13 +1273,15 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
           </div>
         )}
 
-        {showJump && !stick && !readOnly ? (
+        {readOnly ? null : (
           <div className="v3-jump">
-            <Button className="v3-jump-btn" data-testid="v3-jump" variant="glass" size="sm" icon={<ChevronDown size={14} />} aria-label={t('chat.jumpToBottom')} title={t('chat.jumpToBottom')} onPress={jumpToBottom}>
-              {t('chat.jumpToBottom')}
-            </Button>
+            {showJump && !stick ? (
+              <Button className="v3-jump-btn" data-testid="v3-jump" variant="glass" size="sm" icon={<ChevronDown size={14} />} aria-label={t('chat.jumpToBottom')} title={t('chat.jumpToBottom')} onPress={jumpToBottom}>
+                {t('chat.jumpToBottom')}
+              </Button>
+            ) : null}
           </div>
-        ) : null}
+        )}
 
         {readOnly ? null : <OutlineRail messages={outlineMessages} streamingId={streamingId} onJump={jumpToTurn} readActiveIndex={readActiveIndex} readRange={readRange} />}
       </div>
