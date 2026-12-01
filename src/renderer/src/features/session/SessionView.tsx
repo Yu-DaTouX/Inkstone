@@ -338,10 +338,46 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
   const flightRef = useRef<Flight | null>(null)
   const ghostRef = useRef<GhostLayer | null>(null)
   const [keepMounted, setKeepMounted] = useState<readonly number[] | undefined>(undefined)
+  const [selectedTurns, setSelectedTurns] = useState<{ identity: string; ids: string[] } | null>(null)
   const [flying, setFlying] = useState(false)
   const [wideBuffer, setWideBuffer] = useState(false)
   const renderTurnsRef = useRef(renderTurns)
   renderTurnsRef.current = renderTurns
+  useEffect(() => {
+    if (!virtual) return undefined
+    const update = (): void => {
+      const box = hostRef.current?.querySelector('.v3-stream')
+      const selection = document.getSelection()
+      const rowOf = (node: Node | null): HTMLElement | null => {
+        const element = node instanceof Element ? node : node?.parentElement
+        return element?.closest<HTMLElement>('.v3-stream-row[data-row]') ?? null
+      }
+      const start = selection && !selection.isCollapsed ? rowOf(selection.anchorNode) : null
+      const end = selection && !selection.isCollapsed ? rowOf(selection.focusNode) : null
+      if (!box || !start || !end || !box.contains(start) || !box.contains(end)) {
+        setSelectedTurns(null)
+        return
+      }
+      const first = Math.min(Number(start.dataset.row), Number(end.dataset.row))
+      const last = Math.max(Number(start.dataset.row), Number(end.dataset.row))
+      const ids = [...box.querySelectorAll<HTMLElement>('.v3-stream-row[data-row]')].flatMap((row) => {
+        const index = Number(row.dataset.row)
+        const item = renderTurnsRef.current[index]
+        return index >= first && index <= last && item ? [item.id] : []
+      })
+      setSelectedTurns((previous) => previous?.identity === identity && ids.length === previous.ids.length && ids.every((id, index) => id === previous.ids[index])
+        ? previous : { identity, ids })
+    }
+    update()
+    document.addEventListener('selectionchange', update)
+    return () => document.removeEventListener('selectionchange', update)
+  }, [identity, virtual])
+  const selectedIndices = useMemo(() => {
+    if (!virtual || selectedTurns?.identity !== identity) return undefined
+    const ids = new Set(selectedTurns.ids)
+    return renderTurns.flatMap((turn, index) => ids.has(turn.id) ? [index] : [])
+  }, [identity, renderTurns, selectedTurns, virtual])
+  const retainedIndices = useMemo(() => keepMounted && selectedIndices ? [...new Set([...keepMounted, ...selectedIndices])] : keepMounted ?? selectedIndices, [keepMounted, selectedIndices])
   const measurementRun = useMemo(() => ({ items: renderTurns }), [identity, virtual])
   measurementRun.items = renderTurns
   const userIndices = useMemo(() => {
@@ -1159,11 +1195,11 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
             className="v3-stream"
             bufferSize={wideBuffer && !narrowBuffer ? VIRTUAL_BUFFER_PX : VIRTUAL_BUFFER_NARROW_PX}
             itemSize={VIRTUAL_ITEM_SIZE_PX}
-            keepMounted={keepMounted}
+            keepMounted={retainedIndices}
             cache={measurementCache}
             onScroll={onVirtualScroll}
           >
-            {(item, index) => flightRef.current?.skim && !flightRef.current.real.has(index) ? (
+            {(item, index) => flightRef.current?.skim && !flightRef.current.real.has(index) && !selectedIndices?.includes(index) ? (
               <div key={`${identity}|${turnKey(item.id)}`} className="v3-stream-skim" data-row={index} style={{ height: vlistRef.current?.getItemSize(index) ?? VIRTUAL_ITEM_SIZE_PX }} aria-hidden />
             ) : (
               <div key={`${identity}|${turnKey(item.id)}`} data-row={index} className={`v3-stream-row${index === 0 ? ' v3-stream-row--head' : ''}${index === renderTurns.length - 1 ? ' v3-stream-row--tail' : ''}`}>
