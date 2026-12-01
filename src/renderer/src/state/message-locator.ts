@@ -1,10 +1,12 @@
 import { prefersReducedMotion } from '../lib/reduced-motion'
-export type MessageLocator = (messageId: string) => Promise<boolean>
+export type MessageLocator = (messageId: string, toolCallId?: string) => Promise<boolean>
 
 const HIGHLIGHT_MS = 1800
 const REGISTER_WAIT_FRAMES = 12
 
 let activeLocator: MessageLocator | null = null
+let highlighted: Element | null = null
+let highlightTimer = 0
 
 export function registerMessageLocator(locator: MessageLocator): () => void {
   activeLocator = locator
@@ -21,14 +23,19 @@ export function cssQuoted(value: string): string {
   return value.replace(/["\\]/g, '\\$&')
 }
 
-export function highlightMessageElement(el: Element): void {
-  const reduceMotion = prefersReducedMotion()
-  el.scrollIntoView({ block: 'center', behavior: reduceMotion ? 'auto' : 'smooth' })
+export function highlightMessageElement(el: Element, instant = false): void {
+  el.scrollIntoView({ block: 'center', behavior: instant ? 'instant' : prefersReducedMotion() ? 'auto' : 'smooth' })
+  window.clearTimeout(highlightTimer)
+  highlighted?.classList.remove('msg-located')
+  highlighted = el
   el.classList.add('msg-located')
-  window.setTimeout(() => el.classList.remove('msg-located'), HIGHLIGHT_MS)
+  highlightTimer = window.setTimeout(() => {
+    el.classList.remove('msg-located')
+    highlighted = null
+  }, HIGHLIGHT_MS)
 }
 
-export async function locateMessageInView(messageId: string): Promise<boolean> {
+export async function locateMessageInView(messageId: string, toolCallId?: string): Promise<boolean> {
   for (let frame = 0; !activeLocator && frame < REGISTER_WAIT_FRAMES; frame++) await nextFrame()
-  return activeLocator ? activeLocator(messageId) : false
+  return activeLocator ? activeLocator(messageId, toolCallId) : false
 }

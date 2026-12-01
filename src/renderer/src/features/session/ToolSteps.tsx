@@ -20,7 +20,7 @@ import { QuestionReceipt } from './QuestionReceipt'
 import { ApprovalReceipt } from './ApprovalReceipt'
 import { isQuestionCall } from './question-receipt'
 import { ToolRunStats } from './ToolRunStats'
-import { ToolExpansionScope, useHeldRunLabel, useSettledToolRows, useToolExpansion } from './use-tool-run'
+import { ToolExpansionScope, ToolLocateScope, useHeldRunLabel, useSettledToolRows, useToolExpansion } from './use-tool-run'
 import { toolExpansion } from './tool-expansion'
 import { useRunNow } from './run-clock'
 import { formatDuration } from '../../../../shared/duration'
@@ -110,22 +110,28 @@ export function ToolSteps({ tools: allTools, approvalIds = NO_APPROVALS, glowId:
   const glowId = glowProp === undefined ? liveToolGlowId(tools) : glowProp
   const tallied = useContext(ToolTallyScope)
   const scope = useContext(ToolExpansionScope)
+  const target = useContext(ToolLocateScope)
   const approvalCall = useCurrentApprovalCall(tools, approvalIds)
   const cache = useRef<ToolRowsCache | null>(null)
-  cache.current = cachedToolRows(cache.current, tools, approvalIds)
+  cache.current = cachedToolRows(cache.current, tools, approvalIds, target?.callId)
   const grouped = cache.current.rows
   const sole = tallied && grouped.length === 1 && grouped[0].kind === 'group' ? grouped[0] : null
   const rows: ToolRow[] = sole ? sole.nodes.map((node) => ({ kind: 'single', id: node.call.id, node, standalone: false, blocked: approvalIds.has(node.call.id) })) : grouped
   if (!rows.length) return null
-  const shown = !staged ? rows : rows.filter((row, index) => index >= rows.length - NEST_VISIBLE || toolExpansion.get(scope, row.id) === true || (row.kind === 'single' && (isRunning(row.node.call) || toolExpansion.get(scope, `step:${row.id}`) === true)) || (row.kind === 'group' && row.summary.running))
+  const shown = !staged ? rows : rows.filter((row, index) => index >= rows.length - NEST_VISIBLE || toolExpansion.get(scope, row.id) === true || (row.kind === 'single' && (isRunning(row.node.call) || toolExpansion.get(scope, `step:${row.id}`) === true)) || (row.kind === 'group' && row.summary.running) || (target && holdsCall(row.kind === 'single' ? [row.node] : row.nodes, target.callId)))
   return (
     <section className="v3-steps" data-testid="v3-steps" aria-label={t('proc.title')}>
       <div className="v3-steps-list" data-testid="v3-steps-list">
         {shown.map((row) => {
           if (row.kind === 'group') return <MemoToolGroupRow key={row.id} row={row} glowId={glowId} alertFailures={alertFailures} asking={!!approvalCall && holdsCall(row.nodes, approvalCall)} />
-          if (row.kind === 'web') return <WebGroupRow key={row.id} row={row} glowId={glowId} />
+          if (row.kind === 'web') {
+            if (target && holdsCall(row.nodes, target.callId)) return row.nodes.map((node) => <MemoStepNode key={node.call.id} node={node} glowId={glowId} depth={0} />)
+            return <WebGroupRow key={row.id} row={row} glowId={glowId} />
+          }
           if (row.standalone && isQuestionCall(row.node.call)) {
-            return <QuestionStep key={row.id} call={row.node.call} />
+            return target?.callId === row.id
+              ? <div key={row.id} data-tool-call-id={row.id}><QuestionStep call={row.node.call} /></div>
+              : <QuestionStep key={row.id} call={row.node.call} />
           }
           return <MemoStepNode key={row.id} node={row.node} glowId={glowId} depth={0} blocked={row.blocked} asking={!!approvalCall && holdsCall([row.node], approvalCall)} />
         })}
@@ -151,7 +157,9 @@ function WebGroupRow({ row, glowId }: { row: Extract<ToolRow, { kind: 'web' }>; 
 function ToolGroupRow({ row, asking, glowId, alertFailures }: { row: Extract<ToolRow, { kind: 'group' }>; asking: boolean; glowId: string | null; alertFailures: boolean }): JSX.Element {
   const t = useT()
   const tt = useSessionText()
-  const [stored, setOpen] = useToolExpansion(row.id)
+  const target = useContext(ToolLocateScope)
+  const reveal = target && holdsCall(row.nodes, target.callId) ? target : null
+  const [stored, setOpen] = useToolExpansion(row.id, reveal)
   const open = stored ?? false
   const { summary } = row
   const label = formatToolRun(summary, tt)
@@ -159,7 +167,7 @@ function ToolGroupRow({ row, asking, glowId, alertFailures }: { row: Extract<Too
   const running = summary.running
   const held = useHeldRunLabel(running ? running.id : null, running ? toolRunningLabel(running, t('tool2.generatingArgs'), tt) : label)
   const shown = held.key !== null ? held.label : label
-  const members = open ? coalesceNodes(row.nodes) : []
+  const members = open ? coalesceNodes(row.nodes, reveal?.callId) : []
   const showImages = useContext(ToolImagePreviewScope)
   const tallied = useContext(ToolTallyScope)
   const tally = useMemo(() => tallied ? groupTally(row.nodes) : null, [tallied, row.nodes])
@@ -199,9 +207,12 @@ function ToolGroupRow({ row, asking, glowId, alertFailures }: { row: Extract<Too
 function StepNode({ node, depth, glowId, blocked = false, repeat = 1, asking = false }: StepNodeProps): JSX.Element {
   const t = useT()
   const tt = useSessionText()
-  const [stored, setOpen] = useToolExpansion(`step:${node.call.id}`)
-  const [nestAll, setNestAll] = useToolExpansion(`nest:${node.call.id}`)
   const call = node.call
+  const target = useContext(ToolLocateScope)
+  const located = target?.callId === call.id ? target : null
+  const revealChild = target && holdsCall(node.children, target.callId) ? target : null
+  const [stored, setOpen] = useToolExpansion(`step:${call.id}`, located ?? revealChild)
+  const [nestAll, setNestAll] = useToolExpansion(`nest:${call.id}`, revealChild)
   const running = isRunning(call)
   const denied = isDeniedCall(call)
   const open = stored ?? false
@@ -213,7 +224,7 @@ function StepNode({ node, depth, glowId, blocked = false, repeat = 1, asking = f
   const selfContained = !!nestedTitle || (stepCategory(call.name, call.details) === 'bash' && !!stepDescription(call))
   const meta = generatingArgs(call) ? t('tool2.generatingArgs') : title.meta || (selfContained ? '' : t('tool2.noTarget'))
   const nested = collapsedNest(visibleNestedNodes(children, nestAll === true), children, open, running)
-  const searches = nestedTitle || blocked || asking ? [] : searchStepsOf(call)
+  const searches = located || nestedTitle || blocked || asking ? [] : searchStepsOf(call)
   const failed = call.status === 'error' && !call.cancelled && !denied
   const kind = detailKind(call.name, call.details)
   const command = kind === 'command' ? commandOf(call) : ''
@@ -225,7 +236,7 @@ function StepNode({ node, depth, glowId, blocked = false, repeat = 1, asking = f
 
   const step = (
     <>
-      <CollapsibleHeader className="v3-step-head" size="compact" chevron="none" rowHover data-testid="v3-step" icon={<Icon name={stepIconName(call)} size={13} />} actions={!showImages ? undefined : <ToolImagePreviews calls={[call, ...(!nested.shown.length ? flattenToolNodes(node.children).map((child) => child.call) : [])]} limit={node.children.length ? 3 : Infinity} />}>
+      <CollapsibleHeader className="v3-step-head" size="compact" chevron="none" rowHover data-testid="v3-step" data-tool-call-id={call.id} icon={<Icon name={stepIconName(call)} size={13} />} actions={!showImages ? undefined : <ToolImagePreviews calls={[call, ...(!nested.shown.length ? flattenToolNodes(node.children).map((child) => child.call) : [])]} limit={node.children.length ? 3 : Infinity} />}>
         <CompletionSweep done={!running && !call.cancelled && !denied} settledAt={call.endedAt} />
         <span className="v3-step-line" title={tooltip}>
           <span className="v3-step-label">

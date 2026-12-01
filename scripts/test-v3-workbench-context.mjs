@@ -24,7 +24,7 @@ function ok(cond, label, detail) {
 
 const entry = `
 export { WORKBENCH_TABS, WORKBENCH_ACTIVE_TABS } from '${posix(resolve(ROOT, 'src/renderer/src/features/workbench/types'))}'
-export { autoCompactDistance, autoCompactLimitOf, contextUsageSummary, contextPaneData, contextPaneToolCalls, largestToolCalls, shortTokens, turnAnchorIds } from '${posix(resolve(ROOT, 'src/renderer/src/features/workbench/context-pane-view'))}'
+export { autoCompactDistance, autoCompactLimitOf, contextUsageSummary, contextPaneData, contextPaneToolCalls, largestToolCalls, shortTokens } from '${posix(resolve(ROOT, 'src/renderer/src/features/workbench/context-pane-view'))}'
 export { contextCells } from '${posix(resolve(ROOT, 'src/renderer/src/features/workbench/context-cells'))}'
 export { compactionHistory, compactionReclaim, loadCompactionHistory } from '${posix(resolve(ROOT, 'src/renderer/src/features/workbench/context-compactions'))}'
 export { contextBreakdown, contextFromOf, inContextMessages } from '${posix(resolve(ROOT, 'src/renderer/src/state/context-breakdown'))}'
@@ -56,7 +56,6 @@ async function main() {
     contextPaneData,
     contextPaneToolCalls,
     largestToolCalls,
-    turnAnchorIds,
     autoCompactDistance,
     compactionHistory,
     compactionReclaim,
@@ -185,21 +184,18 @@ async function main() {
         { id: 'w1', name: 'web_fetch', args: { url: 'https://example.com' }, output: 'w'.repeat(2000), images: [{ mimeType: 'image/png', data: 'x' }], status: 'ok' }
       ] }
     ]
-    const anchors = turnAnchorIds(msgs)
-    ok(anchors.get('a2') === 'a1' && anchors.get('a1') === 'a1', '同一轮的助手消息都锚到这一轮的首条（TurnView 的 data-turn-id）', [...anchors])
-    ok(anchors.get('a3') === 'a3' && anchors.get('b1') === 'b1', '用户 / bash 消息切开新的一轮')
-    const top = largestToolCalls(msgs, msgs)
+    const top = largestToolCalls(msgs)
     ok(top.map((r) => r.id).join() === 'w1,r1,c1,b1,g1', '按估算 token 从大到小排列', top.map((r) => `${r.id}:${r.tokens}`))
     ok(!top.some((r) => r.id === 'c1/1'), 'codemode 子调用不单列（模型只收到父调用的结果）')
     ok(top.find((r) => r.id === 'c1').target === '' && top.find((r) => r.id === 'c1').detail === 'const a = await read("x")' && top.find((r) => r.id === 'c1').scriptLines === 2, '脚本不作标题，首行进悬停并给出行数', top.find((r) => r.id === 'c1'))
-    ok(top.find((r) => r.id === 'r1').target === 'ContextPane.tsx' && top.find((r) => r.id === 'r1').anchorId === 'a1', '文件工具显示文件名并锚到所属轮次')
-    ok(top.find((r) => r.id === 'b1').target === 'npm test' && top.find((r) => r.id === 'b1').anchorId === 'b1', '用户 bash 取命令首行，锚到自身')
+    ok(top.find((r) => r.id === 'r1').target === 'ContextPane.tsx' && top.find((r) => r.id === 'r1').messageId === 'a1' && top.find((r) => r.id === 'r1').toolCallId === 'r1', '文件工具保留所属消息和具体调用')
+    ok(top.find((r) => r.id === 'b1').target === 'npm test' && top.find((r) => r.id === 'b1').messageId === 'b1' && !top.find((r) => r.id === 'b1').toolCallId, '用户 bash 取命令首行，锚到自身')
     ok(top.find((r) => r.id === 'w1').tokens === 500 + 1200 + Math.ceil(JSON.stringify({ url: 'https://example.com' }).length / 4), '图片按 1200 计入，口径与构成一致', top.find((r) => r.id === 'w1'))
-    ok(largestToolCalls(msgs, msgs, 2).length === 2, '条数有上限')
-    const sliced = largestToolCalls(msgs, msgs.slice(2))
-    ok(!sliced.some((r) => r.id === 'r1') && sliced.find((r) => r.id === 'c1')?.anchorId === 'a1', '只取上下文内的消息，锚点仍按完整会话计算', sliced)
+    ok(largestToolCalls(msgs, 2).length === 2, '条数有上限')
+    const sliced = largestToolCalls(msgs.slice(2))
+    ok(!sliced.some((r) => r.id === 'r1') && sliced.find((r) => r.id === 'c1')?.messageId === 'a2' && sliced.find((r) => r.id === 'c1')?.toolCallId === 'c1', '上下文截断不改变所属消息与具体调用', sliced)
     const tools = contextBreakdown(msgs, 1_000_000).find((s) => s.id === 'tools').tokens
-    const listed = largestToolCalls(msgs, msgs, 99).reduce((n, r) => n + r.tokens, 0)
+    const listed = largestToolCalls(msgs, 99).reduce((n, r) => n + r.tokens, 0)
     ok(tools === listed, '构成里的工具一栏与列表合计口径相同（子调用不重复计）', [tools, listed])
     const squeezed = contextBreakdown(msgs, 1000, 300)
     ok(squeezed.find((s) => s.id === 'system').tokens >= 300 && squeezed.reduce((n, s) => n + s.tokens, 0) === 1000, '消息估算超过总量时系统提示按实测保底，不被挤成 0', squeezed)

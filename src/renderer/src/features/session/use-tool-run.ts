@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { toolExpansion } from './tool-expansion'
 import { holdRunLabel, type HeldRunLabel } from './tool-run-model'
 import { DEFAULT_TRANSCRIPT_VIEW, type TranscriptView } from './transcript-view-model'
@@ -6,6 +6,8 @@ import type { UIToolCall } from '../../../../shared/ipc'
 import { argsRowDueAt } from './tool-summary'
 
 export const ToolExpansionScope = createContext('')
+export type ToolLocateTarget = { callId: string }
+export const ToolLocateScope = createContext<ToolLocateTarget | null>(null)
 
 export const TranscriptViewScope = createContext<TranscriptView>(DEFAULT_TRANSCRIPT_VIEW)
 
@@ -19,9 +21,12 @@ export function useAsideFit(): boolean {
   return useContext(AsideFitScope)
 }
 
-export function useToolExpansion(id: string): [boolean | undefined, (open: boolean | undefined) => void] {
+export function useToolExpansion(id: string, reveal?: ToolLocateTarget | null): [boolean | undefined, (open: boolean | undefined) => void] {
   const scope = useContext(ToolExpansionScope)
   const stored = useSyncExternalStore(toolExpansion.subscribe, () => toolExpansion.get(scope, id), () => toolExpansion.get(scope, id))
+  useLayoutEffect(() => {
+    if (reveal) toolExpansion.set(scope, id, true)
+  }, [scope, id, reveal])
   return [stored, (open: boolean | undefined) => toolExpansion.set(scope, id, open)]
 }
 

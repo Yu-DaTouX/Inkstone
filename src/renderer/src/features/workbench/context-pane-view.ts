@@ -32,7 +32,8 @@ export interface ContextUsageSummary {
 
 export interface ContextToolCall {
   id: string
-  anchorId: string
+  messageId: string
+  toolCallId?: string
   name: string
   target: string
   detail?: string
@@ -143,21 +144,6 @@ function settledMessages(
   return running && messages[messages.length - 1]?.role === 'assistant' ? messages.slice(0, -1) : messages
 }
 
-export function turnAnchorIds(messages: readonly UIMessage[]): Map<string, string> {
-  const anchors = new Map<string, string>()
-  let turnStart: string | null = null
-  for (const m of messages) {
-    if (m.role === 'assistant') {
-      turnStart ??= m.id
-      anchors.set(m.id, turnStart)
-    } else {
-      turnStart = null
-      anchors.set(m.id, m.id)
-    }
-  }
-  return anchors
-}
-
 function firstLine(text: string): string {
   return text.split('\n').map((line) => line.trim()).find(Boolean) ?? ''
 }
@@ -170,23 +156,20 @@ function toolCallRow(call: Parameters<typeof toolTarget>[0]): Pick<ContextToolCa
 }
 
 export function largestToolCalls(
-  messages: readonly UIMessage[],
   inContext: readonly UIMessage[],
   limit = TOP_TOOL_CALLS
 ): ContextToolCall[] {
-  const anchors = turnAnchorIds(messages)
   const rows: ContextToolCall[] = []
   for (const m of inContext) {
-    const anchorId = anchors.get(m.id) ?? m.id
     if (m.role === 'bash') {
       const tokens = bashMessageTokens(m)
-      if (tokens > 0) rows.push({ id: m.id, anchorId, name: 'bash', target: firstLine(redactCommandSecrets(m.bash?.command ?? '')), tokens })
+      if (tokens > 0) rows.push({ id: m.id, messageId: m.id, name: 'bash', target: firstLine(redactCommandSecrets(m.bash?.command ?? '')), tokens })
       continue
     }
     if (m.role !== 'assistant') continue
     for (const call of modelVisibleToolCalls(m)) {
       const tokens = toolCallTokens(call)
-      if (tokens > 0) rows.push({ id: call.id, anchorId, name: call.name, ...toolCallRow(call), tokens })
+      if (tokens > 0) rows.push({ id: call.id, messageId: m.id, toolCallId: call.id, name: call.name, ...toolCallRow(call), tokens })
     }
   }
   return rows.sort((a, b) => b.tokens - a.tokens).slice(0, Math.max(0, limit))
@@ -237,5 +220,5 @@ export function contextReserve(usage: ContextUsageSummary): ContextReserve {
 
 export function contextPaneToolCalls(input: ContextPaneInput, limit = TOP_TOOL_CALLS): ContextToolCall[] {
   const range = contextRange(input, contextUsageSummary(input.session, input.stats, input.autoCompactLimit))
-  return range ? largestToolCalls(range.settled, range.inContext, limit) : []
+  return range ? largestToolCalls(range.inContext, limit) : []
 }

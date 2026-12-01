@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react'
 import { useI18n, useT, type Lang } from '../../i18n'
 import { useStore } from '../../state/store'
+import { locateMessageInView } from '../../state/message-locator'
 import { useShallow } from 'zustand/react/shallow'
 import { selectContextSession } from './rail-selectors'
 import type { SessionStats, UIMessage } from '../../../../shared/ipc'
@@ -117,6 +118,7 @@ function ContextCells({ cells, focus, compacting, reserveFrom }: { cells: CellKi
 
 function ToolCallRows({ rows, text }: { rows: ContextToolCall[]; text: ContextPaneText }): ReactElement {
   const [missed, setMissed] = useState<string | null>(null)
+  const locateVersion = useRef(0)
   useEffect(() => {
     if (!missed) return undefined
     const timer = window.setTimeout(() => setMissed(null), 4000)
@@ -136,7 +138,16 @@ function ToolCallRows({ rows, text }: { rows: ContextToolCall[]; text: ContextPa
                 aria-label={`${text.jumpTo(label)} · ${shortTokens(row.tokens)}`}
                 data-testid="v3-wb-ctx-tool"
                 trailing={`≈${shortTokens(row.tokens)}`}
-                onClick={() => void useStore.getState().locateMessage(row.anchorId).then((found) => setMissed(found ? null : row.id))}
+                onClick={() => {
+                  const version = ++locateVersion.current
+                  setMissed(null)
+                  const locate = row.toolCallId
+                    ? locateMessageInView(row.messageId, row.toolCallId)
+                    : useStore.getState().locateMessage(row.messageId)
+                  void locate.then((found) => {
+                    if (!found && version === locateVersion.current) setMissed(row.id)
+                  })
+                }}
               >
                 {row.name}
                 {target ? <span className="wb-ctx-tool-target">{` ${target}`}</span> : null}

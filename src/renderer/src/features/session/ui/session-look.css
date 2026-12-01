@@ -127,9 +127,10 @@
     border-radius: var(--r-md);
     background: var(--sunken);
   }
-  .v3-msg.msg-located { border-radius: var(--r-md); animation: v3-msg-nav-flash calc(var(--dur-slow) * 2) var(--ease-glide) both; }
-  @media (prefers-reduced-motion: reduce) { .v3-msg.msg-located { animation: none; } }
-  :root[data-reduce-motion='true'] .v3-msg.msg-located { animation: none; }
+  :is(.v3-msg, [data-tool-call-id]).msg-located { border-radius: var(--r-md); animation: v3-msg-nav-flash calc(var(--dur-slow) * 2) var(--ease-glide) both; }
+  [data-tool-call-id].msg-located { outline: 1px solid var(--accent); outline-offset: var(--s-4); }
+  @media (prefers-reduced-motion: reduce) { :is(.v3-msg, [data-tool-call-id]).msg-located { animation: none; } }
+  :root[data-reduce-motion='true'] :is(.v3-msg, [data-tool-call-id]).msg-located { animation: none; }
 
   .v3-fallback-note { margin: var(--s-6) 0; }
 

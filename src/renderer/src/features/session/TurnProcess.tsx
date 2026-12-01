@@ -11,7 +11,7 @@ import { formatDuration } from '../../../../shared/duration'
 import { useSessionText } from './text'
 import { conciseSegment, hasSegmentContent, mergeQuietSegments, splitAtCompaction, type CompactionCut, pickLiveSegments, processSummary, segmentSteps, spreadProcess, stageSegmentCount, withoutThinking, type ProcessFileChange, type ProcessSummary } from './turn-process'
 import type { StripPart } from './process-strip'
-import { ToolExpansionScope, useToolExpansion } from './use-tool-run'
+import { ToolExpansionScope, ToolLocateScope, useToolExpansion } from './use-tool-run'
 import { toolExpansion } from './tool-expansion'
 import { useRunProgress, useWorkingLine } from './run-status'
 import { isHistoryQuestionCall } from './question-receipt'
@@ -262,7 +262,9 @@ function ProcessGroup({ segments, groupKey, live, openByDefault, alertFailures, 
   const tt = useSessionText()
   const panelId = useId()
   const key = `process:${groupKey}`
-  const [manual, setManual] = useToolExpansion(key)
+  const target = useContext(ToolLocateScope)
+  const reveal = target && segments.some((segment) => segment.tools.some((call) => call.id === target.callId)) ? target : null
+  const [manual, setManual] = useToolExpansion(key, reveal)
   const summary = useMemo(() => processSummary(segments), [segments])
   const headless = (!summary.thinking && !summary.actions) || (summary.actions > 0 && segments.every((segment) => segment.tools.every(isWebTool)))
   const open = headless || (manual ?? (view === 'thinking' || (openByDefault && !live)))

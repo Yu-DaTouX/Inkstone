@@ -451,7 +451,7 @@ export function toolNodesEqual(a: readonly ToolCallNode[], b: readonly ToolCallN
 export function buildToolRows(
   tools: readonly UIToolCall[],
   approvalIds: ReadonlySet<string> = EMPTY_IDS,
-  options: { cwd?: string; min?: number; previous?: readonly ToolRow[] } = {}
+  options: { cwd?: string; min?: number; previous?: readonly ToolRow[]; revealId?: string } = {}
 ): ToolRow[] {
   const min = Math.max(2, options.min ?? TOOL_GROUP_MIN)
   const previous = new Map<string, ToolRow>()
@@ -498,7 +498,7 @@ export function buildToolRows(
     }
     run = []
   }
-  for (const node of withVisibleWebNodes(toolCallForest(tools.filter((call) => !isHiddenTodoCall(call))))) {
+  for (const node of withVisibleWebNodes(toolCallForest(tools.filter((call) => call.id === options.revealId || !isHiddenTodoCall(call))))) {
     if (isGroupedWebNode(node, approvalIds)) {
       flush()
       web.push(node)
@@ -519,6 +519,7 @@ export function buildToolRows(
 export interface ToolRowsCache {
   tools: readonly UIToolCall[]
   approvalIds: ReadonlySet<string>
+  revealId?: string
   rows: ToolRow[]
 }
 
@@ -536,9 +537,10 @@ function sameIds(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   return true
 }
 
-export function cachedToolRows(cache: ToolRowsCache | null, tools: readonly UIToolCall[], approvalIds: ReadonlySet<string>): ToolRowsCache {
-  if (cache && sameCalls(cache.tools, tools) && sameIds(cache.approvalIds, approvalIds)) return cache
-  return { tools, approvalIds, rows: buildToolRows(tools, approvalIds, { previous: cache?.rows }) }
+export function cachedToolRows(cache: ToolRowsCache | null, tools: readonly UIToolCall[], approvalIds: ReadonlySet<string>, targetId?: string): ToolRowsCache {
+  const revealId = targetId && tools.some((call) => call.id === targetId && isHiddenTodoCall(call)) ? targetId : undefined
+  if (cache && cache.revealId === revealId && sameCalls(cache.tools, tools) && sameIds(cache.approvalIds, approvalIds)) return cache
+  return { tools, approvalIds, revealId, rows: buildToolRows(tools, approvalIds, { previous: cache?.rows, revealId }) }
 }
 
 function coalesceKey(node: ToolCallNode): string | null {
@@ -552,11 +554,11 @@ function coalesceKey(node: ToolCallNode): string | null {
   return `${category}:${normalizeToolPath(path)}:${outcome}`
 }
 
-export function coalesceNodes(nodes: readonly ToolCallNode[]): CoalescedNode[] {
+export function coalesceNodes(nodes: readonly ToolCallNode[], separateId?: string): CoalescedNode[] {
   const out: CoalescedNode[] = []
   let lastKey: string | null = null
   for (const node of nodes) {
-    const key = coalesceKey(node)
+    const key = node.call.id === separateId ? null : coalesceKey(node)
     const previous = out[out.length - 1]
     if (key !== null && key === lastKey && previous) {
       previous.node = node

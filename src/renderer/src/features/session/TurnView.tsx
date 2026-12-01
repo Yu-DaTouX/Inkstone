@@ -51,18 +51,19 @@ import { runMessagesFrom, turnChangeSet, turnRunPlace, turnSpanMs } from './turn
 import { groupIntoTurns } from '../../../../shared/turns'
 import type { UIMessage } from '../../../../shared/ipc'
 import { splitDecision, type DecisionOutcome } from './turn-outcome'
+import { ToolLocateScope, type ToolLocateTarget } from './use-tool-run'
 
 const COMPACTION_AT_END = '\u0000end'
 const NO_RUN_MESSAGES: UIMessage[] = []
 
 const REPLY_APPEAR_MS = 160
 
-export const TurnView = memo(function TurnView({ turn, streaming, readOnly = false, sessionId = null, rewindOwner = null, branchPager, subagentScope, tail, answer, outcome = null }: { turn: Turn; streaming?: boolean; readOnly?: boolean; sessionId?: string | null; rewindOwner?: string | null; branchPager?: BranchPagerBinding; subagentScope?: TurnSubagentScope; tail?: boolean; answer?: string | null; outcome?: DecisionOutcome | null }): JSX.Element | null {
+export const TurnView = memo(function TurnView({ turn, streaming, readOnly = false, sessionId = null, rewindOwner = null, branchPager, subagentScope, tail, answer, outcome = null, toolTarget = null }: { turn: Turn; toolTarget?: ToolLocateTarget | null; streaming?: boolean; readOnly?: boolean; sessionId?: string | null; rewindOwner?: string | null; branchPager?: BranchPagerBinding; subagentScope?: TurnSubagentScope; tail?: boolean; answer?: string | null; outcome?: DecisionOutcome | null }): JSX.Element | null {
   if (turn.kind === 'user') return <UserTurnView turn={turn} readOnly={readOnly || turn.msg.id.startsWith('submitting-')} rewindOwner={rewindOwner} branchPager={branchPager} />
   if (turn.kind === 'host') return <HostTurnView turn={turn} />
   if (turn.kind === 'bash') return <BashTurnView turn={turn} />
   if (turn.kind === 'note') return <NoteTurnView turn={turn} sessionId={sessionId} />
-  return <AssistantTurnView turn={turn} streaming={streaming} readOnly={readOnly} sessionId={sessionId} rewindOwner={rewindOwner} subagentScope={subagentScope} tail={tail} answer={answer} outcome={outcome} />
+  return <ToolLocateScope.Provider value={toolTarget}><AssistantTurnView turn={turn} streaming={streaming} readOnly={readOnly} sessionId={sessionId} rewindOwner={rewindOwner} subagentScope={subagentScope} tail={tail} answer={answer} outcome={outcome} /></ToolLocateScope.Provider>
 })
 
 const FRESH_USER_MS = 1500

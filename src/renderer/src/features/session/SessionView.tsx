@@ -8,7 +8,7 @@ import { createTurnProjector, type Turn } from '../../../../shared/turns'
 import { mergeQuestionLog } from '../../../../shared/question-log'
 import { TurnView } from './TurnView'
 import { withoutWrapUpMessages } from './wrap-up'
-import { AsideFitScope, ToolExpansionScope } from './use-tool-run'
+import { AsideFitScope, ToolExpansionScope, type ToolLocateTarget } from './use-tool-run'
 import { toolExpansionScopeOf } from './tool-expansion'
 import { PendingRunNotice } from './RunNotice'
 import { OutlineRail, userTurnRenderIndex } from './OutlineRail'
@@ -83,15 +83,18 @@ function prefersReducedMotion(): boolean {
 interface Flight {
   skim: boolean
   real: Set<number>
+  cancel?: () => void
 }
 
 interface FlightRequest {
   destination: () => number
   exact?: () => number | null
+  write?: (top: number) => void
   landing?: () => number[]
   renderLanding?: boolean
   instant?: boolean
   arrive?: () => void
+  cancel?: () => void
 }
 
 function jumpThreshold(running: boolean): number {
@@ -322,6 +325,8 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
   followRunRef.current.running = tailRunning
 
   const identity = view.key
+  const [locatedTool, setLocatedTool] = useState<(ToolLocateTarget & { identity: string; turnId: string }) | null>(null)
+  const locateRequest = useRef<object | null>(null)
   const [stick, setStick] = useState(true)
   const [showJump, setShowJump] = useState(false)
   const stickRef = useRef(true)
@@ -935,7 +940,9 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     navRef.current = null
     if (frame !== null) cancelAnimationFrame(frame)
     settlingRef.current = false
+    const flight = flightRef.current
     flightRef.current = null
+    if (!retainLanding) flight?.cancel?.()
     ghostRef.current?.clear()
     if (retainLanding) landingReleaseRef.current = window.setTimeout(() => {
       landingReleaseRef.current = 0
@@ -964,9 +971,12 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
   const fly = useCallback((request: FlightRequest) => {
     endNavigation()
     const box = scrollBox()
-    if (!box) return
+    if (!box) {
+      request.cancel?.()
+      return
+    }
     settlingRef.current = true
-    const flight: Flight = { skim: false, real: new Set() }
+    const flight: Flight = { skim: false, real: new Set(), cancel: request.cancel }
     flightRef.current = flight
     setFlying(true)
     let origin = box.scrollTop
@@ -983,7 +993,10 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     const instant = !!request.instant || prefersReducedMotion() || plan.duration === 0
     const write = (top: number): void => {
       const next = Math.min(Math.max(0, box.scrollHeight - box.clientHeight), Math.max(0, top))
-      if (Math.abs(next - box.scrollTop) > 0.25) box.scrollTo({ top: next, behavior: 'instant' })
+      if (Math.abs(next - box.scrollTop) > (request.write ? 0.75 : 0.25)) {
+        if (request.write) request.write(next)
+        else box.scrollTo({ top: next, behavior: 'instant' })
+      }
       written = box.scrollTop
       if (flight.skim) paintGhosts(box)
     }
@@ -1010,7 +1023,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
       const handle = instant && virtual ? vlistRef.current : null
       const measured = !handle || [...box.querySelectorAll<HTMLElement>('.v3-stream-row[data-row]')].every((row) =>
         Math.abs(row.offsetHeight - handle.getItemSize(Number(row.dataset.row))) <= 1)
-      still = measured && exact !== null && Math.abs(box.scrollTop - before) < 0.5 ? still + 1 : 0
+      still = measured && exact !== null && Math.abs(box.scrollTop - before) < 0.5 && (!request.write || Math.abs(box.scrollTop - exact) <= 0.75) ? still + 1 : 0
       if (still >= FLIGHT_SETTLE_STILL || ++frames >= FLIGHT_SETTLE_FRAMES) {
         finish()
         return
@@ -1048,14 +1061,17 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     navRef.current = requestAnimationFrame(step)
   }, [endNavigation, scrollBox, virtual, onVirtualScroll, readScroll, paintGhosts])
 
-  const flyToRow = useCallback((index: number, turnId: string, align: 'start' | 'center', options: { instant?: boolean; arrive?: () => void } = {}) => {
+  const flyToRow = useCallback((index: number, turnId: string, align: 'start' | 'center', options: { instant?: boolean; target?: () => Element | null; arrive?: () => void; cancel?: () => void } = {}) => {
     const box = scrollBox()
-    if (!box) return
+    if (!box) {
+      options.cancel?.()
+      return
+    }
     const handle = virtual ? vlistRef.current : null
     const limit = (top: number): number => Math.min(Math.max(0, box.scrollHeight - box.clientHeight), Math.max(0, top))
     const lead = (height: number, viewport: number): number => align === 'center' ? Math.max(FLIGHT_INSET_PX, (viewport - height) / 2) : FLIGHT_INSET_PX
     const exact = (): number | null => {
-      const el = turnNode(turnId)
+      const el = options.target?.() ?? turnNode(turnId)
       if (!el) return null
       const rect = el.getBoundingClientRect()
       return limit(rect.top - box.getBoundingClientRect().top + box.scrollTop - lead(rect.height, box.clientHeight))
@@ -1075,10 +1091,11 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
           return landingIndices(index, around, renderTurnsRef.current.length)
         }
       : undefined
-    fly({ destination, exact, landing, instant: options.instant, arrive: options.arrive ?? (() => revealTurn(turnId)) })
+    fly({ destination, exact, landing, write: options.target && handle ? (top) => handle.scrollTo(top) : undefined, instant: options.instant, arrive: options.arrive ?? (() => revealTurn(turnId)), cancel: options.cancel })
   }, [fly, scrollBox, turnNode, revealTurn, virtual])
 
   useEffect(() => () => {
+    locateRequest.current = null
     endNavigation()
     const flash = flashRef.current
     if (flash.timer) window.clearTimeout(flash.timer)
@@ -1095,23 +1112,36 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     flyToRow(target, turn.id, 'start')
   }, [setStickNow, flyToRow])
 
-  useEffect(() => readOnly ? undefined : registerMessageLocator(async (messageId) => {
+  useEffect(() => readOnly ? undefined : registerMessageLocator(async (messageId, toolCallId) => {
+    if (toolCallId && !viewActive) return false
     const items = renderTurnsRef.current
     const index = items.findIndex((item) => !isPending(item) && (item.id === messageId || (item.kind === 'assistant' && item.sourceIds.includes(messageId))))
-    if (index < 0) return false
+    const turn = items[index]
+    if (!turn || (toolCallId && (turn.kind !== 'assistant' || !turn.tools.some((call) => call.id === toolCallId)))) return false
+    const request = { identity, turnId: turn.id, callId: toolCallId ?? '' }
+    locateRequest.current = request
+    setLocatedTool(toolCallId ? request : null)
+    const selector = toolCallId
+      ? `[data-tool-call-id="${cssQuoted(toolCallId)}"]`
+      : `[data-msg-id="${cssQuoted(messageId)}"], .v3-msg[data-turn-id="${cssQuoted(turn.id)}"]`
+    const target = () => hostRef.current?.querySelector(selector) ?? null
     setStickNow(false)
-    await new Promise<void>((arrived) => flyToRow(index, items[index].id, 'center', { arrive: arrived }))
-    const selector = `[data-msg-id="${cssQuoted(messageId)}"], .v3-msg[data-turn-id="${cssQuoted(items[index].id)}"]`
-    for (let frame = 0; frame < LOCATE_MOUNT_FRAMES; frame++) {
-      const el = hostRef.current?.querySelector(selector)
+    const arrived = await new Promise<boolean>((resolve) => flyToRow(index, turn.id, 'center', {
+      instant: !!toolCallId,
+      target: toolCallId ? target : undefined,
+      arrive: () => resolve(true),
+      cancel: () => resolve(false)
+    }))
+    for (let frame = 0; arrived && locateRequest.current === request && frame < LOCATE_MOUNT_FRAMES; frame++) {
+      const el = target()
       if (el) {
-        highlightMessageElement(el)
+        highlightMessageElement(el, !!toolCallId)
         return true
       }
       await nextFrame()
     }
     return false
-  }), [flyToRow, setStickNow, readOnly])
+  }), [flyToRow, identity, setStickNow, readOnly, viewActive])
 
   const findScope = useCallback((): HTMLElement | null => hostRef.current?.querySelector<HTMLElement>('.v3-stream') ?? null, [])
 
@@ -1203,7 +1233,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
               <div key={`${identity}|${turnKey(item.id)}`} className="v3-stream-skim" data-row={index} style={{ height: vlistRef.current?.getItemSize(index) ?? VIRTUAL_ITEM_SIZE_PX }} aria-hidden />
             ) : (
               <div key={`${identity}|${turnKey(item.id)}`} data-row={index} className={`v3-stream-row${index === 0 ? ' v3-stream-row--head' : ''}${index === renderTurns.length - 1 ? ' v3-stream-row--tail' : ''}`}>
-                {isPending(item) ? <PendingRunNotice /> : <TurnView turn={item} sessionId={view.sessionId} rewindOwner={rewindOwner} branchPager={branchPager} subagentScope={source.subagentScope} readOnly={readOnly} streaming={item.kind === 'assistant' && item.streaming} tail={item === renderTurns.at(-1)} answer={answers.get(item.id)} outcome={outcomes.get(item.id)} />}
+                {isPending(item) ? <PendingRunNotice /> : <TurnView turn={item} toolTarget={locatedTool?.identity === identity && locatedTool.turnId === item.id ? locatedTool : null} sessionId={view.sessionId} rewindOwner={rewindOwner} branchPager={branchPager} subagentScope={source.subagentScope} readOnly={readOnly} streaming={item.kind === 'assistant' && item.streaming} tail={item === renderTurns.at(-1)} answer={answers.get(item.id)} outcome={outcomes.get(item.id)} />}
               </div>
             )}
           </VList>
@@ -1213,7 +1243,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
               {turns.length === 0 ? (readOnly ? <PeerEmpty running={!!(session?.isAgentRunning || session?.isStreaming)} /> : switchLoading ? <SwitchSkeleton label={t('chat.switchLoading')} /> : <V3EmptyState key={view.sessionId || identity} />) : renderTurns.map((item) =>
                 isPending(item)
                   ? <PendingRunNotice key={`${identity}|${turnKey(item.id)}`} />
-                  : <TurnView key={`${identity}|${turnKey(item.id)}`} turn={item} sessionId={view.sessionId} rewindOwner={rewindOwner} branchPager={branchPager} subagentScope={source.subagentScope} readOnly={readOnly} streaming={item.kind === 'assistant' && item.streaming} tail={item === renderTurns.at(-1)} answer={answers.get(item.id)} outcome={outcomes.get(item.id)} />
+                  : <TurnView key={`${identity}|${turnKey(item.id)}`} turn={item} toolTarget={locatedTool?.identity === identity && locatedTool.turnId === item.id ? locatedTool : null} sessionId={view.sessionId} rewindOwner={rewindOwner} branchPager={branchPager} subagentScope={source.subagentScope} readOnly={readOnly} streaming={item.kind === 'assistant' && item.streaming} tail={item === renderTurns.at(-1)} answer={answers.get(item.id)} outcome={outcomes.get(item.id)} />
               )}
             </div>
           </div>
