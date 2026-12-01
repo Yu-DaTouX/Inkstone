@@ -57,7 +57,7 @@ export function canvasColor(token: string, fallback: string, scope?: Element | n
 export function subscribeCanvasTheme(listener: () => void): () => void {
   if (typeof document === 'undefined') return () => {}
   const observer = new MutationObserver(listener)
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] })
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-dark', 'class'] })
   const media = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null
   media?.addEventListener('change', listener)
   window.addEventListener(APPEARANCE_EVENT, listener)

@@ -78,7 +78,7 @@ export function observeTerminalEnvironment(onChange: (change: TerminalEnvironmen
   const onAppearance = (): void => onChange('appearance')
   const onResize = (): void => onChange('resize')
   const themeObserver = new MutationObserver(onAppearance)
-  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-density'] })
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-dark', 'data-density'] })
   window.addEventListener('resize', onResize)
   window.addEventListener(APPEARANCE_EVENT, onAppearance)
   let dprQuery: MediaQueryList | null = null

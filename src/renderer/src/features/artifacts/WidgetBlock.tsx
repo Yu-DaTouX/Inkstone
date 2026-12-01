@@ -282,7 +282,7 @@ export function WidgetBlock({ html, fallback, blockId }: WidgetBlockProps): JSX.
     }
     push()
     const themes = new MutationObserver(push)
-    themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] })
+    themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-dark', 'class'] })
     const scheme = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null
     scheme?.addEventListener('change', push)
     window.addEventListener(APPEARANCE_EVENT, push)

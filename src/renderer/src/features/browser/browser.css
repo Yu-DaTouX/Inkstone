@@ -76,6 +76,7 @@
     height: var(--size-bar);
     min-width: 0;
     padding: 0 var(--s-6) 0 var(--s-8);
+    border-color: var(--line);
     border-bottom: 1px solid var(--line);
   }
 

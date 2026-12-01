@@ -19,6 +19,13 @@ export interface VisualLink {
 }
 
 export type ChartType = 'bar' | 'hbar' | 'stacked' | 'line' | 'area' | 'dumbbell' | 'diverging'
+export interface ChartSlider {
+  label: string
+  min: number
+  max: number
+  initial: number
+  totalLabel?: string
+}
 export interface ChartBlock {
   kind: 'chart'
   type: ChartType
@@ -28,6 +35,7 @@ export interface ChartBlock {
   max?: number
   labels: string[]
   series: Array<{ name: string; values: number[] }>
+  slider?: ChartSlider
   stats?: Array<{ label: string; value: string; detail?: string }>
   source: string
   note?: string
@@ -189,6 +197,18 @@ function chartAliases(data: Record<string, unknown>): Record<string, unknown> {
   }
   return { ...data, labels, series }
 }
+function parseChartSlider(value: unknown, peak: number): ChartSlider {
+  const data = obj(value, 'slider')
+  const min = num(data.min, 'slider.min', { min: 0 })
+  const max = num(data.max, 'slider.max')
+  const initial = num(data.initial, 'slider.initial', { min: 1 })
+  if (![min, max, initial].every(Number.isInteger) || max > 1000 || min >= max || initial < min || initial > max) {
+    fail('slider 需要 0–1000 的整数范围，且正数 initial 须在范围内')
+  }
+  if (peak * (max / initial) > 1_000_000_000) fail('slider 最大档位的图表数值不能超过 10 亿')
+  return { label: str(data.label, 'slider.label', 40), min, max, initial, totalLabel: optStr(data.totalLabel, 'slider.totalLabel', 40) }
+}
+
 function parseChart(input: Record<string, unknown>): ChartBlock {
   const data = chartAliases(input)
   const declared = data.type === undefined ? 'bar' : CHART_TYPES.includes(data.type as ChartType) ? data.type as ChartType : fail(`type 只能是 ${CHART_TYPES.join(' / ')}`)
@@ -207,12 +227,19 @@ function parseChart(input: Record<string, unknown>): ChartBlock {
   const max = data.max === undefined ? undefined : typeof data.max === 'number' && Number.isFinite(data.max) && data.max > 0 ? data.max : fail('max 应为正数')
   const peak = type === 'stacked' ? Math.max(...labels.map((_, j) => series.reduce((sum, s) => sum + s.values[j], 0))) : Math.max(...series.flatMap((s) => s.values.map(Math.abs)))
   if (max !== undefined && peak > max) fail('有数值超过 max')
+  let slider: ChartSlider | undefined
+  if (data.slider !== undefined) {
+    if ((type !== 'bar' && type !== 'hbar') || series.length !== 1 || max !== undefined || data.stats !== undefined) {
+      fail('slider 仅用于单系列柱状图，不能与 max 或 stats 同时使用')
+    }
+    slider = parseChartSlider(data.slider, peak)
+  }
   const stats = optList(data.stats, 'stats', LIMIT.stats)?.map((raw, i) => {
     const item = obj(raw, `stats[${i}]`)
     return { label: str(item.label, `stats[${i}].label`, 40), value: str(item.value, `stats[${i}].value`, 24), detail: optStr(item.detail, `stats[${i}].detail`, 60) }
   })
   return {
-    kind: 'chart', type, labels, series, max, stats,
+    kind: 'chart', type, labels, series, max, stats, ...(slider ? { slider } : {}),
     title: str(data.title, 'title'),
     subtitle: optStr(data.subtitle, 'subtitle'),
     unit: optStr(data.unit, 'unit', 12),

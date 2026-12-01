@@ -699,7 +699,7 @@ function startLandscape(host: HTMLElement, canvas: HTMLCanvasElement): Landscape
   window.addEventListener('blur', onBlur)
   const unsubscribeReduced = subscribeReducedMotion(onReducedChange)
   darkMedia.addEventListener('change', onTheme)
-  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-dark'] })
   ro.observe(host)
   io.observe(host)
   const settle = window.setTimeout(() => {

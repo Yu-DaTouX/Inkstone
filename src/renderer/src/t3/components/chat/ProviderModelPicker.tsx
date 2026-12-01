@@ -154,6 +154,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         placement="top start"
         offset={4}
         className="t3-model-popover"
+        data-instant-enter=""
       >
         <Dialog aria-label={props.triggerAriaLabel ?? props.triggerLabel ?? triggerLabel} className="t3-model-dialog">
           <div

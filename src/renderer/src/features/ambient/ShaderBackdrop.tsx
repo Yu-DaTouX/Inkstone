@@ -49,7 +49,7 @@ function useThemeColors(): ThemeColors {
       key = next
       setColors(readThemeColors())
     })
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style', 'class'] })
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-dark', 'style', 'class'] })
     return () => observer.disconnect()
   }, [])
   return colors

@@ -1,7 +1,7 @@
-import { useMemo, type CSSProperties, type JSX, type ReactNode } from 'react'
+import { useMemo, useState, type CSSProperties, type JSX, type ReactNode } from 'react'
 import { useT } from '../../i18n'
-import { Stat, StatGrid } from '../../ui'
-import { niceScale, type ChartBlock } from '../../../../shared/visual-blocks'
+import { Slider, Stat, StatGrid } from '../../ui'
+import { niceScale, type ChartBlock, type ChartSlider } from '../../../../shared/visual-blocks'
 import { spreadLabels } from './chart-layout'
 
 const SERIES_COLORS = ['var(--data-1)', 'var(--data-2)', 'var(--data-3)', 'var(--data-4)'] as const
@@ -269,6 +269,32 @@ function HorizontalPlot({ block }: { block: ChartBlock }): JSX.Element {
 }
 
 export function VisualChart({ block, sources }: { block: ChartBlock; sources?: ReactNode }): JSX.Element {
+  return block.slider
+    ? <SliderChart block={block} slider={block.slider} sources={sources} />
+    : <ChartContent block={block} sources={sources} />
+}
+
+function SliderChart({ block, slider, sources }: { block: ChartBlock; slider: ChartSlider; sources?: ReactNode }): JSX.Element {
+  const [value, setValue] = useState(slider.initial)
+  const base = block.series[0]
+  const values = base.values.map((entry) => entry * (value / slider.initial))
+  const max = Math.max(...base.values) * (slider.max / slider.initial) || 1
+  const stats = slider.totalLabel ? [{ label: slider.totalLabel, value: fmtValue(values.reduce((sum, entry) => sum + entry, 0), block.unit) }] : undefined
+  const control = (
+    <Slider
+      className="v3-visual-chart-slider"
+      label={slider.label}
+      minValue={slider.min}
+      maxValue={slider.max}
+      value={value}
+      onChange={(next) => { if (typeof next === 'number') setValue(next) }}
+      showValue
+    />
+  )
+  return <ChartContent block={{ ...block, series: [{ ...base, values }], max, stats }} sources={sources} control={control} />
+}
+
+function ChartContent({ block, sources, control }: { block: ChartBlock; sources?: ReactNode; control?: ReactNode }): JSX.Element {
   const t = useT()
   const horizontal = block.type === 'hbar' || block.type === 'dumbbell' || block.type === 'diverging'
   const line = block.type === 'line' || block.type === 'area'
@@ -288,6 +314,7 @@ export function VisualChart({ block, sources }: { block: ChartBlock; sources?: R
           </span>
         ) : null}
       </header>
+      {control}
       {block.stats?.length ? (
         <StatGrid columns={Math.min(block.stats.length, 4)} className="v3-visual-statgrid">
           {block.stats.map((s, i) => (

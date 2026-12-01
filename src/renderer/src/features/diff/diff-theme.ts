@@ -41,7 +41,7 @@ function readMetrics(): DiffSurfaceMetrics {
 function subscribe(onChange: () => void): () => void {
   if (typeof MutationObserver === 'undefined' || typeof document === 'undefined') return () => undefined
   const observer = new MutationObserver(onChange)
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-density', 'class', 'style'] })
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-dark', 'data-density', 'class', 'style'] })
   return () => observer.disconnect()
 }
 

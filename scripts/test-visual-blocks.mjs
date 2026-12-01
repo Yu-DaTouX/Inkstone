@@ -54,6 +54,13 @@ export async function runVisualBlockTests(ok) {
     ok(!parseVisualBlock('yan-chart', JSON.stringify({ title: 't', xKey: 'k', data: [{ k: 'a', v: 1 }] })).ok, '图表：兼容写法缺数据来源仍拒绝')
   }
   ok(!parseVisualBlock('yan-chart', JSON.stringify({ ...base, type: 'stacked', max: 4, series: [{ name: 'a', values: [3, 1] }, { name: 'b', values: [2, 1] }] })).ok, '图表：堆叠总和超过上限拒绝')
+  const slider = { label: '人数', min: 0, max: 12, initial: 4, totalLabel: '合计' }
+  const sliderChart = { ...base, type: 'hbar', series: [{ name: '用量', values: [320, 600] }], slider }
+  const interactive = (patch = {}) => parseVisualBlock('yan-chart', JSON.stringify({ ...sliderChart, ...patch }), { yaml: false })
+  const parsedSlider = interactive()
+  ok(parsedSlider.ok && JSON.stringify(parsedSlider.block.slider) === JSON.stringify(slider) && parsedSlider.block.series[0].values.join() === '320,600', '图表滑块：接受有效范围并保留初始数据')
+  ok([null, { ...slider, min: -1 }, { ...slider, max: 1001 }, { ...slider, min: 4, max: 4 }, { ...slider, initial: 0 }, { ...slider, initial: 13 }, { ...slider, initial: 2.5 }].every((invalid) => !interactive({ slider: invalid }).ok), '图表滑块：拒绝无效、非整数或越界范围')
+  ok([{ type: 'line' }, { max: 5000 }, { stats: [] }, { series: [{ name: 'a', values: [1, 2] }, { name: 'b', values: [3, 4] }] }, { series: [{ name: 'a', values: [-1, 2] }] }, { series: [{ name: 'a', values: [1e308, 0] }] }].every((patch) => !interactive(patch).ok), '图表滑块：拒绝不支持的图表组合和乘数溢出')
   const stats = parseVisualBlock('yan-stats', JSON.stringify({ items: [{ label: '耗时', value: 28, delta: '-33%', trend: 'down', good: 'down', spark: [42, 28] }, { label: '额度', value: '4.2/5', meter: { value: 9, max: 5 } }] }))
   ok(stats.ok && stats.block.items[0].value === '28' && stats.block.items[1].meter.value === 5, '指标：数字值转文字，进度条封顶')
   ok(!parseVisualBlock('yan-stats', JSON.stringify({ items: [{ label: 'a', value: '1', trend: 'sideways' }] })).ok, '指标：未知趋势拒绝')

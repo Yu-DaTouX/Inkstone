@@ -17,6 +17,7 @@ import {
   WINDOW_GLASS_OPACITY_DEFAULT,
   WINDOW_GLASS_OPACITY_MAX,
   WINDOW_GLASS_OPACITY_MIN,
+  WINDOW_GLASS_DEFAULT,
   type WindowGlass
 } from '../../../../../shared/appearance'
 import { useStore } from '../../../state/store'
@@ -163,7 +164,7 @@ export function InterfaceTuningSettings(): ReactElement {
   const text = TEXT[lang === 'en-US' ? 'en-US' : 'zh-CN']
   const codeWrap = useStore((s) => s.settings?.codeWrap !== false)
   const patchSettings = useStore((s) => s.patchSettings)
-  const windowGlass: WindowGlass = useStore((s) => s.settings?.windowGlass ?? 'side')
+  const windowGlass: WindowGlass = useStore((s) => s.settings?.windowGlass ?? WINDOW_GLASS_DEFAULT)
   const light = useStore((s) => s.settings?.theme === 'light')
   const setWrap = (next: boolean): void => {
     fileViewSettingsStore().set('wordWrap', next)
@@ -181,7 +182,7 @@ export function InterfaceTuningSettings(): ReactElement {
             { value: 'gradient', label: text.windowGradient, testId: 'v3-window-glass-gradient' },
             { value: 'off', label: text.windowOff, testId: 'v3-window-glass-off' }
           ]}
-          onChange={(next) => void patchSettings({ windowGlass: next === 'side' ? undefined : next }).catch(reportSaveFailure)}
+          onChange={(next) => void patchSettings({ windowGlass: next === WINDOW_GLASS_DEFAULT ? undefined : next }).catch(reportSaveFailure)}
         />
       </SettingsRow>
       {windowGlass !== 'off' ? (

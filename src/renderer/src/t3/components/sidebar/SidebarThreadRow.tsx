@@ -215,6 +215,27 @@ function JumpHintBadge({ label }: { label: string }) {
   );
 }
 
+const TITLE_MARQUEE_SPEED = 40;
+
+function startTitleMarquee(row: HTMLElement) {
+  const title = row.querySelector<HTMLElement>(".t3-thread-row__title");
+  const text = title?.firstElementChild as HTMLElement | null | undefined;
+  if (!title || !text) return;
+  const overflow = text.scrollWidth - title.clientWidth;
+  if (overflow <= 1) {
+    delete title.dataset.marquee;
+    return;
+  }
+  title.style.setProperty("--title-overflow", `${overflow}px`);
+  title.style.setProperty("--title-marquee-dur", `${Math.max(2400, Math.round(((overflow + 24) / TITLE_MARQUEE_SPEED) * 1000 / 0.6))}ms`);
+  title.dataset.marquee = "";
+}
+
+function stopTitleMarquee(row: HTMLElement) {
+  const title = row.querySelector<HTMLElement>(".t3-thread-row__title");
+  if (title) delete title.dataset.marquee;
+}
+
 function DragDestination({ verb, t }: { verb: SidebarRowDropVerb; t: TFunc }) {
   const { labelKey, Icon } = DROP_VERB_PRESENTATION[verb];
   return (
@@ -386,7 +407,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
       dir="auto"
     >
-      {view.title}
+      <span className="t3-thread-row__title-text">{view.title}</span>
     </span>
   );
 
@@ -624,6 +645,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 onRenameStart?.();
               }}
               onKeyDown={handleKeyDown}
+              onPointerEnter={(event) => startTitleMarquee(event.currentTarget)}
+              onPointerLeave={(event) => stopTitleMarquee(event.currentTarget)}
+              onFocus={(event) => startTitleMarquee(event.currentTarget)}
+              onBlur={(event) => stopTitleMarquee(event.currentTarget)}
               onContextMenu={(event) => {
                 event.preventDefault();
                 onContextMenu?.(event.button === 2 ? { x: event.clientX, y: event.clientY } : null);

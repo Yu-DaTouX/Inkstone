@@ -48,11 +48,13 @@ const hex = (c) =>
     .map((v) => Math.round(v).toString(16).padStart(2, '0'))
     .join('')
 
-const MODES = ['light', 'dark']
-const roleLabel = { light: '浅色', dark: '深色' }
+const MODES = ['light', 'dark', 'oled']
+const roleLabel = { light: '浅色', dark: '深色', oled: 'OLED 黑' }
+
+const pick = (name, mode) => (mode === 'light' ? tokens.color[name][0] : mode === 'oled' ? tokens.colorOled[name] ?? tokens.color[name][1] : tokens.color[name][1])
 
 function tokenColor(name, mode, base) {
-  const raw = parseColor(tokens.color[name][mode === 'light' ? 0 : 1])
+  const raw = parseColor(pick(name, mode))
   if (raw.a >= 1 || !base) return raw
   return over(raw, tokenColor(base, mode))
 }
@@ -60,12 +62,12 @@ function tokenColor(name, mode, base) {
 function rawToken(name, mode) {
   const alpha = /^alpha-(\d+)$/.exec(name)
   if (alpha) return parseColor(`rgba(${tokens.alphaInk[mode === 'light' ? 0 : 1]},${tokens.alpha[Number(alpha[1])]})`)
-  return parseColor(tokens.color[name][mode === 'light' ? 0 : 1])
+  return parseColor(pick(name, mode))
 }
 
 function bgColor(spec, mode) {
   if (typeof spec === 'string') return tokenColor(spec, mode)
-  if (spec.backdrop) return parseColor(spec.backdrop[mode])
+  if (spec.backdrop) return parseColor(spec.backdrop[mode === 'light' ? 'light' : 'dark'])
   if (typeof spec.over === 'string') return tokenColor(spec.tint, mode, spec.over)
   const raw = rawToken(spec.tint, mode)
   return raw.a >= 1 ? raw : over(raw, bgColor(spec.over, mode))

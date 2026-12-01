@@ -116,8 +116,14 @@ export function sanitizeSessionBarOpacity(value: unknown): number | undefined {
   return steppedNumber(value, SESSIONBAR_OPACITY_MIN, SESSIONBAR_OPACITY_MAX, Number.NaN, 5)
 }
 
+export const WINDOW_GLASS_DEFAULT: WindowGlass = 'off'
+
 export function sanitizeWindowGlass(value: unknown): WindowGlass | undefined {
-  return value === 'full' || value === 'off' || value === 'gradient' ? value : undefined
+  return value === 'side' || value === 'full' || value === 'gradient' ? value : undefined
+}
+
+export function sanitizeDarkStyle(value: unknown): 'oled' | undefined {
+  return value === 'oled' ? value : undefined
 }
 
 export interface WindowGradient {

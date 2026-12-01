@@ -2566,11 +2566,11 @@ function resolveWindowMaterial(): 'acrylic' | 'mica' | 'none' {
   return windowsBuildNumber() >= WIN11_MATERIAL_MIN_BUILD ? 'acrylic' : 'none'
 }
 
-const WINDOW_BACKGROUND = { dark: '#171717', light: '#fcfcfa' } as const
+const WINDOW_BACKGROUND = { dark: '#0f0f0f', oled: '#000000', light: '#faf9f5' } as const
 
-function syncNativeThemeSource(theme: 'light' | 'dark'): void {
+function syncNativeThemeSource(theme: 'light' | 'dark', darkStyle?: 'gray' | 'oled'): void {
   if (windowMaterialActive) nativeTheme.themeSource = theme
-  else if (win && !win.isDestroyed()) win.setBackgroundColor(WINDOW_BACKGROUND[theme])
+  else if (win && !win.isDestroyed()) win.setBackgroundColor(WINDOW_BACKGROUND[theme === 'dark' && darkStyle === 'oled' ? 'oled' : theme])
 }
 
 function createWindow(): void {
@@ -2632,7 +2632,7 @@ function createWindow(): void {
 
   void getSettings().then((s) => {
     if (!win) return
-    syncNativeThemeSource(s.theme)
+    syncNativeThemeSource(s.theme, s.darkStyle)
     if (s.alwaysOnTop) {
       win.setAlwaysOnTop(true)
       pushWinState()

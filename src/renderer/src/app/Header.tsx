@@ -35,7 +35,7 @@ export const RailToggle = memo(function RailToggle({ open, onToggle }: { open: b
   const label = v3Text(lang).toggleSidebar
   return (
     <IconButton className="v3-head-rail-toggle" tooltip={label} aria-label={label} aria-expanded={open} onPress={onToggle} data-testid="v3-rail-toggle">
-      <PanelLeft size={16} />
+      <PanelLeft size={16} weight={open ? 'fill' : 'regular'} />
     </IconButton>
   )
 })
@@ -79,7 +79,7 @@ export const Header = memo(function Header({ sidebarOverlay = false, sidebarOpen
         {route === 'chat' ? (
           sidebarOverlay ? (
             <IconButton tooltip={text.toggleSidebar} aria-label={text.toggleSidebar} onPress={onToggleSidebar} data-testid="v3-rail-toggle">
-              <PanelLeft size={16} />
+              <PanelLeft size={16} weight={sidebarOpen ? 'fill' : 'regular'} />
             </IconButton>
           ) : !sidebarOpen ? (
             <span className="v3-head-rail-slot" aria-hidden />

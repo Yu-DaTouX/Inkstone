@@ -50,7 +50,7 @@ export function FluidEffortSlider(props: {
     }
     paint()
     const themes = new MutationObserver(paint)
-    themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] })
+    themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-dark', 'class'] })
     window.addEventListener(APPEARANCE_EVENT, paint)
     return () => {
       themes.disconnect()

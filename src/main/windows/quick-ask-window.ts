@@ -32,7 +32,7 @@ export function createQuickAskWindow(deps: QuickAskWindowDeps): QuickAskWindow {
     skipTaskbar: true,
     alwaysOnTop: true,
     hasShadow: true,
-    backgroundColor: '#171717',
+    backgroundColor: '#0f0f0f',
     webPreferences: {
       preload: deps.preloadPath,
       sandbox: true,

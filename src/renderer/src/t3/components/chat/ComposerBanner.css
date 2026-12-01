@@ -261,4 +261,29 @@
   .t3-banner__chevron--collapsed {
     rotate: 180deg;
   }
+
+  .t3-frame__form:has(> .t3-banner-dock [data-composer-banner-surface="attached"]) {
+    --chat-composer-drawer-inset: 0px;
+    width: calc(100% + 2 * var(--s-4));
+    max-width: none;
+    margin-inline: calc(-1 * var(--s-4));
+    padding: 0 var(--s-4) var(--s-4);
+    border-radius: calc(var(--r-2xl) + var(--s-4));
+    background: var(--sunken);
+    box-shadow: inset 0 0 0 var(--hair, 1px) var(--line);
+  }
+  .t3-frame__form:has(> .t3-banner-dock [data-composer-banner-surface="attached"]) > .t3-banner-attachment {
+    margin-bottom: 0;
+  }
+  .t3-frame__form:has(> .t3-banner-dock [data-composer-banner-surface="attached"]) .t3-banner::after {
+    height: 0;
+  }
+  .t3-frame__form:has(> .t3-banner-dock [data-composer-banner-surface="attached"]) .t3-banner-surface::before {
+    border: 0;
+    border-radius: calc(var(--r-2xl) + var(--s-4)) calc(var(--r-2xl) + var(--s-4)) 0 0;
+    background: var(--chat-composer-attached-tint);
+    box-shadow: none;
+    backdrop-filter: none;
+    mask-image: none;
+  }
 }

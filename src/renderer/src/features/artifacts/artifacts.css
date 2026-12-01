@@ -147,6 +147,10 @@
     margin-bottom: var(--s-8);
   }
 
+  .v3-visual-chart-slider {
+    margin-block-end: var(--s-8);
+  }
+
   .v3-visual-title {
     font-size: var(--t-prose);
     font-weight: var(--w-semibold);

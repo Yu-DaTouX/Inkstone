@@ -244,7 +244,7 @@ function start(): void {
   reduced = prefersReducedMotion()
   unsubscribeReduced = subscribeReducedMotion(onReducedChange)
   themeObserver = new MutationObserver(onThemeChange)
-  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-dark'] })
   document.addEventListener('visibilitychange', onVisibility)
   observer = new IntersectionObserver((changes) => {
     for (const change of changes) {

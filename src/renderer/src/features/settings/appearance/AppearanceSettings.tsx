@@ -207,7 +207,7 @@ export function AppearanceSettings(): ReactElement {
   const general = generalText(lang)
   const settings = useStore((s) => s.settings)
   const patchSettings = useStore((s) => s.patchSettings)
-  const theme = settings?.theme ?? 'dark'
+  const theme = settings?.theme === 'light' ? 'light' : settings?.darkStyle === 'oled' ? 'oled' : 'dark'
   const density = resolveUiDensity(settings?.density, settings?.fontSizeUi)
   const reduceMotion = settings?.reduceMotion === true
   const sendKey: SendKeyChoice = settings?.sendKey === 'ctrlEnter' ? 'ctrlEnter' : 'enter'
@@ -228,9 +228,10 @@ export function AppearanceSettings(): ReactElement {
             value={theme}
             options={[
               { value: 'light', label: text.themeLight, testId: 'v3-theme-light' },
-              { value: 'dark', label: text.themeDark, testId: 'v3-theme-dark' }
+              { value: 'dark', label: text.themeDark, testId: 'v3-theme-dark' },
+              { value: 'oled', label: text.themeOled, testId: 'v3-theme-oled' }
             ]}
-            onChange={(value) => void patchSettings({ theme: value }).catch(reportSaveFailure)}
+            onChange={(value) => void patchSettings(value === 'light' ? { theme: 'light' } : { theme: 'dark', darkStyle: value === 'oled' ? 'oled' : 'gray' }).catch(reportSaveFailure)}
           />
         </SettingsRow>
 

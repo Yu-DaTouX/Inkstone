@@ -36,13 +36,13 @@
     height: 14px;
     border-radius: var(--r-2xs);
     background: var(--ink);
+    box-shadow: 0 0 0 var(--hair, 1px) var(--surface), var(--shadow-sm);
     transition:
       background-color var(--dur-fast) var(--ease),
       width var(--dur-fast) var(--ease);
   }
   .ui-slider__thumb[data-focus-visible] {
     outline: none;
-    box-shadow: var(--ring-focus);
   }
   @media (hover: hover) {
     .ui-slider__thumb[data-hovered] {

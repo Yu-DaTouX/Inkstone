@@ -1,4 +1,4 @@
-import { CONTRAST_DEFAULT, CONTRAST_MAX, FONT_STACKS, fontStackFromList, resolveUiDensity, sanitizeContrast, sanitizeFontName, sanitizeGlassOpacity, sanitizePanelMotion, sanitizeSessionBarOpacity, sanitizeStreamWidth, sanitizeWindowGlass, sanitizeWindowGlassOpacity } from '../../../shared/appearance'
+import { CONTRAST_DEFAULT, CONTRAST_MAX, FONT_STACKS, fontStackFromList, resolveUiDensity, sanitizeContrast, sanitizeDarkStyle, sanitizeFontName, sanitizeGlassOpacity, sanitizePanelMotion, sanitizeSessionBarOpacity, sanitizeStreamWidth, sanitizeWindowGlass, sanitizeWindowGlassOpacity, WINDOW_GLASS_DEFAULT } from '../../../shared/appearance'
 import tokens from '../design/tokens.json'
 import { APPEARANCE_EVENT } from './appearance'
 import { setAppReducedMotion } from './reduced-motion'
@@ -19,7 +19,11 @@ export interface AppearanceV3Settings {
   windowGlassOpacity?: number
   contrast?: number
   panelMotionMs?: number
+  darkStyle?: string
 }
+
+type ColorName = keyof typeof tokens.color
+const OLED_COLORS: Partial<Record<ColorName, string>> = tokens.colorOled
 
 export type CodeFontChoice = 'mono' | 'maple' | 'custom'
 
@@ -57,7 +61,12 @@ function codeFontStack(s: AppearanceV3Settings, base: string): string | null {
   return null
 }
 
+function darkValue(name: ColorName, oled: boolean): string {
+  return (oled ? OLED_COLORS[name] : undefined) ?? (tokens.color[name] as unknown as [string, string])[1]
+}
+
 function overrides(s: AppearanceV3Settings, base: (name: string) => string): Record<string, string> {
+  const oled = sanitizeDarkStyle(s.darkStyle) === 'oled'
   const out: Record<string, string> = {}
   const ui = uiFontStack(s, base('--font-ui') || tokens.font.ui)
   if (ui) out['--font-ui'] = ui
@@ -68,17 +77,18 @@ function overrides(s: AppearanceV3Settings, base: (name: string) => string): Rec
   const glass = sanitizeGlassOpacity(s.glassOpacity)
   if (glass !== undefined && !reducedTransparency()) out['--glass-opacity'] = `${glass}%`
   const sessionBar = sanitizeSessionBarOpacity(s.sessionBarOpacity)
-  if (sessionBar !== undefined) out['--sessionbar-bg'] = sessionBarBackground(sessionBar)
+  if (sessionBar !== undefined) out['--sessionbar-bg'] = sessionBarBackground(sessionBar, oled)
   const windowGlass = sanitizeWindowGlassOpacity(s.windowGlassOpacity)
   if (windowGlass !== undefined) out['--window-glass'] = `${windowGlass}%`
   const panel = sanitizePanelMotion(s.panelMotionMs)
   if (panel !== undefined) out['--panel-dur'] = `${panel}ms`
-  Object.assign(out, contrastOverrides(sanitizeContrast(s.contrast)))
+  Object.assign(out, contrastOverrides(sanitizeContrast(s.contrast), oled))
   return out
 }
 
-function sessionBarBackground(percent: number): string {
-  const [light, dark] = tokens.color['sessionbar-bg'] as unknown as [string, string]
+function sessionBarBackground(percent: number, oled: boolean): string {
+  const light = tokens.color['sessionbar-bg'][0]
+  const dark = darkValue('sessionbar-bg', oled)
   const alpha = (rgba: string): string => rgba.replace(/,\s*[\d.]+\)$/, `,${percent / 100})`)
   return `light-dark(${alpha(light)}, ${alpha(dark)})`
 }
@@ -87,13 +97,9 @@ function reducedTransparency(): boolean {
   return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-transparency: reduce)').matches
 }
 
-function themed(name: keyof typeof tokens.color): string {
-  const [light, dark] = tokens.color[name] as unknown as [string, string]
-  return `light-dark(${light}, ${dark})`
-}
-
-function contrastOverrides(contrast: number | undefined): Record<string, string> {
+function contrastOverrides(contrast: number | undefined, oled: boolean): Record<string, string> {
   if (contrast === undefined) return {}
+  const themed = (name: ColorName): string => `light-dark(${tokens.color[name][0]}, ${darkValue(name, oled)})`
   const shift = (contrast - CONTRAST_DEFAULT) / (CONTRAST_MAX - CONTRAST_DEFAULT)
   const out: Record<string, string> = {}
   for (const name of LINE_TOKENS) {
@@ -134,8 +140,16 @@ export function applyAppearanceV3(root: HTMLElement, s: AppearanceV3Settings): v
   const density = resolveUiDensity(s.density, s.fontSizeUi)
   if (root.dataset.density !== density) root.dataset.density = density
   setAppReducedMotion(root, s.reduceMotion === true)
-  const glass = sanitizeWindowGlass(s.windowGlass) ?? 'side'
+  const glass = sanitizeWindowGlass(s.windowGlass) ?? WINDOW_GLASS_DEFAULT
   if (root.dataset.glass !== glass) root.dataset.glass = glass
+  const dark = sanitizeDarkStyle(s.darkStyle) ?? 'gray'
+  if (root.dataset.dark !== dark) {
+    root.dataset.dark = dark
+    try {
+      localStorage.setItem('yan.dark', dark)
+    } catch {
+    }
+  }
   const next = overrides(s, (name) => baseValue(root, name))
   for (const name of OVERRIDE_VARS) {
     const value = next[name]
@@ -145,7 +159,7 @@ export function applyAppearanceV3(root: HTMLElement, s: AppearanceV3Settings): v
   }
   appliedOverrides = next
   if (s.fontUi === 'maple' || codeFontChoice(s.fontCode) === 'maple') void loadMaple()
-  const key = JSON.stringify([density, glass, next])
+  const key = JSON.stringify([density, glass, dark, next])
   if (key === appliedKey) return
   appliedKey = key
   window.dispatchEvent(new Event(APPEARANCE_EVENT))

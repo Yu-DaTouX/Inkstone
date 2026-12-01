@@ -9,6 +9,7 @@ import { contextFromEntry } from './compaction'
 import type { ContextFrom, UIMessage } from '../shared/ipc'
 
 const MAX_LINE_BYTES = 48 * 1024 * 1024
+const BYTE_LINE_BUFFER_LIMIT = 8 * 1024 * 1024
 
 const MAX_TEXT = 64 * 1024
 
@@ -317,18 +318,17 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
         if (entry.parentId === undefined) linked = false
         entries.push(entry)
       }
-      const flush = (): void => {
-        const isHeader = lineHead.startsWith('{"type":"session"')
-        if (discarded) {
-          if (hasMessage) truncated++
-          if (!isHeader) link(linkOfHead(lineHead))
-        } else if (chars) {
-          const rawLine = parts.join('')
+      const flush = (rawLine: string, head = rawLine.slice(0, LINE_HEAD_CHARS), messageMarker = hasMessageMarker(rawLine), oversized = false): void => {
+        const isHeader = head.startsWith('{"type":"session"')
+        if (oversized) {
+          if (messageMarker) truncated++
+          if (!isHeader) link(linkOfHead(head))
+        } else if (rawLine) {
           if ((!sessionId || !sourceCwd) && rawLine.includes('"type":"session"')) {
             try {
-              const head = JSON.parse(rawLine) as { id?: unknown; cwd?: unknown }
-              if (!sessionId && typeof head.id === 'string' && head.id) sessionId = head.id
-              if (!sourceCwd && typeof head.cwd === 'string' && head.cwd.trim()) sourceCwd = head.cwd
+              const header = JSON.parse(rawLine) as { id?: unknown; cwd?: unknown }
+              if (!sessionId && typeof header.id === 'string' && header.id) sessionId = header.id
+              if (!sourceCwd && typeof header.cwd === 'string' && header.cwd.trim()) sourceCwd = header.cwd
             } catch { }
           }
           let compactionLinked: LinkedEntry | undefined
@@ -352,7 +352,7 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
               }
             } catch { }
           }
-          if (hasMessage) {
+          if (messageMarker) {
             let linkedEntry: LinkedEntry | undefined
             try {
               const entry = JSON.parse(rawLine) as { message?: unknown; id?: unknown; parentId?: unknown }
@@ -363,36 +363,74 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
                 linkedEntry.value = result.value; truncated += result.cut; total++
               }
             } catch { }
-            if (!isHeader) link(linkedEntry ?? linkOfHead(lineHead))
-          } else if (!isHeader) link(compactionLinked ?? linkOfHead(lineHead))
+            if (!isHeader) link(linkedEntry ?? linkOfHead(head))
+          } else if (!isHeader) link(compactionLinked ?? linkOfHead(head))
         }
-        parts = []; chars = 0; discarded = false; hasMessage = false; scanTail = ''; lineHead = ''
       }
-      const decoder = new StringDecoder('utf8')
       const buffer = Buffer.allocUnsafe(64 * 1024)
-      let offset = 0
-      const consume = (text: string): void => {
-        let start = 0, end: number
-        while ((end = text.indexOf('\n', start)) !== -1) {
-          piece(text.slice(start, end)); flush(); start = end + 1
+      let lineBuffer = Buffer.alloc(0)
+      let lineBytes = 0
+      let slowDecoder: StringDecoder | undefined
+      const append = (bytes: Buffer): void => {
+        if (!bytes.length) return
+        if (slowDecoder) {
+          piece(slowDecoder.write(bytes))
+          return
         }
-        piece(text.slice(start))
+        const needed = lineBytes + bytes.length
+        if (needed > BYTE_LINE_BUFFER_LIMIT) {
+          slowDecoder = new StringDecoder('utf8')
+          piece(slowDecoder.write(lineBuffer.subarray(0, lineBytes)))
+          piece(slowDecoder.write(bytes))
+          lineBytes = 0
+          return
+        }
+        if (needed > lineBuffer.length) {
+          const grown = Buffer.allocUnsafe(Math.min(BYTE_LINE_BUFFER_LIMIT, Math.max(needed, lineBuffer.length * 2, buffer.length)))
+          lineBuffer.copy(grown, 0, 0, lineBytes)
+          lineBuffer = grown
+        }
+        bytes.copy(lineBuffer, lineBytes)
+        lineBytes = needed
       }
+      const finish = (): void => {
+        if (slowDecoder) {
+          piece(slowDecoder.end())
+          flush(parts.join(''), lineHead, hasMessage, discarded)
+          slowDecoder = undefined
+          parts = []; chars = 0; discarded = false; hasMessage = false; scanTail = ''; lineHead = ''
+        } else {
+          flush(lineBuffer.toString('utf8', 0, lineBytes))
+          lineBytes = 0
+        }
+      }
+      let offset = 0
       while (offset < size) {
         const { bytesRead } = await fh.read(buffer, 0, Math.min(buffer.length, size - offset), offset)
         if (!bytesRead) break
         offset += bytesRead
-        consume(decoder.write(buffer.subarray(0, bytesRead)))
+        const bytes = buffer.subarray(0, bytesRead)
+        let start = 0
+        for (let end = bytes.indexOf(10); end >= 0; end = bytes.indexOf(10, start)) {
+          if (lineBytes || slowDecoder) {
+            append(bytes.subarray(start, end))
+            finish()
+          } else {
+            flush(bytes.toString('utf8', start, end))
+          }
+          start = end + 1
+        }
+        append(bytes.subarray(start))
       }
-      consume(decoder.end())
       const after = await fh.stat({ bigint: true })
       const current = await stat(path, { bigint: true })
       if (offset !== size || !sameFile(before, after) || !sameFile(before, current) ||
           after.size < before.size || current.size < before.size ||
           (after.size === before.size && !sameVersion(before, after)) ||
           (current.size === before.size && !sameVersion(before, current))) continue
-      if (after.size === before.size && current.size === before.size) flush()
+      if (after.size === before.size && current.size === before.size) finish()
       const activePath = leafPath(entries, linked)
+      entries.length = 0
       const compactionIdx = activePath.findLastIndex((entry) => !!entry.compaction)
       let compaction: SessionCompactionInfo | undefined
       if (compactionIdx >= 0) {
@@ -408,6 +446,7 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
       for (const entry of activePath) {
         if (entry.value === undefined) continue
         projector.appendPersisted(entry.value, entry.id)
+        entry.value = undefined
         if (performance.now() - sliceStart > PROJECTION_SLICE_MS) {
           await new Promise<void>(resolve => setImmediate(resolve))
           sliceStart = performance.now()

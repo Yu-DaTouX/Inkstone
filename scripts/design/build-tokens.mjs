@@ -9,6 +9,8 @@ const tokens = JSON.parse(readFileSync(source, 'utf8'))
 const HEADER = '由 scripts/design/build-tokens.mjs 生成，不要手改。'
 
 const pair = ([light, dark]) => (light === dark ? light : `light-dark(${light}, ${dark})`)
+const strayOled = Object.keys(tokens.colorOled).filter((name) => !(name in tokens.color))
+if (strayOled.length) throw new Error(`colorOled 里有 color 没有的键：${strayOled.join(', ')}`)
 
 function darkShadowLines(indent = '    ') {
   return Object.entries(tokens.shadow).map(([name, value]) => `${indent}--shadow-${name}: ${value[1]};`)
@@ -43,7 +45,6 @@ function buildCss() {
   lines.push('  :root {')
   lines.push('    color-scheme: light dark;')
   for (const [name, value] of Object.entries(tokens.color)) lines.push(`    --${name}: ${pair(value)};`)
-  for (const [name, value] of Object.entries(tokens.workspaceColor)) lines.push(`    --workspace-${name}: ${pair(value)};`)
   for (const [name, value] of Object.entries(tokens.syntax ?? {})) lines.push(`    --syn-${name}: ${pair(value)};`)
   const [inkLight, inkDark] = tokens.alphaInk
   tokens.alpha.forEach((a, i) => lines.push(`    --alpha-${i}: ${pair([`rgba(${inkLight},${a})`, `rgba(${inkDark},${a})`])};`))
@@ -77,6 +78,9 @@ function buildCss() {
   lines.push("  :root[data-theme='dark'] {")
   lines.push(...darkShadowLines())
   lines.push(...glassLines(1))
+  lines.push('  }')
+  lines.push("  :root[data-theme='dark'][data-dark='oled'] {")
+  for (const [name, value] of Object.entries(tokens.colorOled)) lines.push(`    --${name}: ${value};`)
   lines.push('  }')
   lines.push('  @media (prefers-reduced-transparency: reduce) {')
   lines.push('    :root, :root[data-theme] {')

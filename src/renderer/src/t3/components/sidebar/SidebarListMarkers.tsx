@@ -85,7 +85,6 @@ export function SidebarDragBoundary(props: {
   visible: boolean
   isDropTarget: boolean
   resting?: boolean
-  reserveSpace?: boolean
 }) {
   const header = props.marker === 'pinned-header'
   return (
@@ -93,7 +92,7 @@ export function SidebarDragBoundary(props: {
       marker={props.marker}
       data-testid={`sidebar-${props.marker}`}
       data-resting={props.resting || undefined}
-      className={cx('t3-marker--boundary', props.resting && !header && 't3-marker--resting', props.visible && props.reserveSpace && 't3-marker--boundary-expanded')}
+      className={cx('t3-marker--boundary', props.resting && !header && 't3-marker--resting', props.visible && 't3-marker--boundary-expanded')}
     >
       {props.resting && !props.visible && !header ? (
         <div aria-hidden className="t3-marker__divider" />

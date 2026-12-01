@@ -46,6 +46,10 @@ export const FIXTURES = {
     message('u', 'user', [{ type: 'text', text: '图' }, { type: 'image', mimeType: 'image/png', data: 'A'.repeat(70000) }]) +
     message('a', 'assistant', [{ type: 'toolCall', id: 'big', name: 'bash', arguments: { command: 'x'.repeat(70000) } }]) +
     message('t', 'toolResult', [{ type: 'text', text: 'y'.repeat(100000) }], { toolCallId: 'big', toolName: 'bash', isError: false }),
+  bufferTransitions: head() +
+    message('fast', 'user', [{ type: 'image', mimeType: 'image/png', data: 'A'.repeat(2 * 1024 * 1024) }, { type: 'text', text: '缓冲🙂' }]) +
+    message('slow', 'user', [{ type: 'image', mimeType: 'image/png', data: 'B'.repeat(9 * 1024 * 1024) }, { type: 'text', text: '回退🙂' }]) +
+    message('tail', 'user', '最后一行').trimEnd(),
   oversized: head() + message('big', 'user', 'z'.repeat(48 * 1024 * 1024 + 1)) + message('small', 'user', '仍可读取')
 }
 
@@ -107,6 +111,14 @@ export async function runSessionReadEquivalenceTests(ok = (value, label) => asse
     ok(image?.url === 'file://image/png/70000' && image?.data === '', '图片经 localizeImage 落盘，消息里不留 base64')
     ok(images.messages[1].toolCalls?.[0]?.output?.includes('已截断'), '工具结果超长时截断并标记')
     ok(images.truncated >= 2, `图片夹具的截断计数计入参数与输出（实际 ${images.truncated}）`)
+
+    const transitions = await read('bufferTransitions')
+    ok(transitions.total === 3 && transitions.truncated === 0, '字节缓冲内外的完整行都不丢失')
+    assert.deepEqual(transitions.messages.map(m => [m.entryId, m.text, m.images?.[0]?.url]), [
+      ['fast', '缓冲🙂', 'file://image/png/2097152'],
+      ['slow', '回退🙂', 'file://image/png/9437184'],
+      ['tail', '最后一行', undefined]
+    ], '切换缓冲路径后图片、UTF-8、无换行的最后一条都完整')
 
     const oversized = await read('oversized')
     ok(oversized.total === 1 && oversized.truncated === 1, '超过单行上限的整行被跳过并计一次截断')

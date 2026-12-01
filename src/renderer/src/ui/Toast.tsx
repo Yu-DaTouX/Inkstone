@@ -135,7 +135,6 @@ export function ToastRegion({ className }: { className?: string } = {}) {
     <>
       <RACToastRegion
         queue={toastQueue}
-        data-workspace-ui=""
         aria-label={t('ui.toastRegion')}
         className={composeRenderProps(className, (cn) => cx('ui-toast-region', cn))}
       >

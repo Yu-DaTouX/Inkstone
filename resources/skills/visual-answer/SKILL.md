@@ -67,6 +67,16 @@ description: 写 yan-chart、yan-stats、yan-cards 等回答块、mermaid 图或
 - `type`：`bar`、`hbar`、`stacked`（部分占整体）、`line`、`area`（单一趋势）、`dumbbell`（之前/之后，恰好两组）、`diverging`（可为负数，只一组）。`labels` 最多 24 个；`series` 最多 4 组，`values` 个数与 `labels` 相同，只能是数字（除 diverging 外不能为负）。
 - `source` 必填。`unit` 可选；`max` 可选，不写时砚自动取整。折线的纵轴按数据范围取，不必从 0 开始。`stats` 最多 4 个，可省略。
 
+图表只需随一个量按比例缩放时（例如人数与食材用量），可以在单系列 `bar` / `hbar` 图上加一个 `slider`：
+
+```yan-chart
+{ "type": "hbar", "title": "聚餐备料", "unit": "克", "labels": ["大米", "鸡肉", "西兰花"],
+  "series": [{ "name": "用量", "values": [320, 600, 400] }], "source": "示例：四人份用量",
+  "slider": { "label": "用餐人数", "min": 1, "max": 12, "initial": 4, "totalLabel": "食材总重" } }
+```
+
+`values` 填初始档的数值；砚乘以「当前档 ÷ `initial`」。`min`、`max`、`initial` 均为 0–1000 的整数，`min < max`，`initial` 为范围内的正数。可相加时才填 `totalLabel` 显示合计；不要同时写图表的 `max` 或 `stats`。手机仍显示初始数据。
+
 ## yan-stats
 
 一排关键数字，竖细线分隔。带涨跌和小趋势：

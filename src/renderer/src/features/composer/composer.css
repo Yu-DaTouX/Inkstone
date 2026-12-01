@@ -252,7 +252,7 @@
   }
 
   .composer {
-    --cborder-fade: calc(2 * var(--r-side));
+    --cborder-fade: calc(2 * var(--r-2xl));
     position: relative;
     display: flex;
     flex-direction: column;
@@ -261,7 +261,7 @@
     container-type: inline-size;
     padding: var(--s-8);
     border: 1px solid transparent;
-    border-radius: var(--r-side);
+    border-radius: var(--r-2xl);
     background: var(--surface-3);
     box-shadow: var(--shadow-comp-float);
     color: var(--fg);
@@ -281,7 +281,7 @@
   }
 
   .composer:has(> .plan-card + .composer-queue) {
-    --cborder-fade: calc(2 * var(--r-side) + var(--t-footnote-lh) + 2 * var(--s-6) + 1px);
+    --cborder-fade: calc(2 * var(--r-2xl) + var(--t-footnote-lh) + 2 * var(--s-6) + 1px);
   }
 
   .composer:has(.composer-text:focus) {

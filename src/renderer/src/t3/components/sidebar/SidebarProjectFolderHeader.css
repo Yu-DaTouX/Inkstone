@@ -37,7 +37,7 @@
     line-height: 1.385;
     font-weight: 600;
     letter-spacing: 0.01em;
-    text-overflow: ellipsis;
+    mask-image: linear-gradient(to right, black calc(100% - var(--s-20)), transparent);
     white-space: nowrap;
     transition: color var(--dur-quick);
   }

@@ -5,7 +5,7 @@ import { useStore } from '../../../state/store'
 import { Badge, Button, Notice } from '../../../ui'
 
 const BRIDGE_NAME = 'pi-claude-bridge'
-const BRIDGE_VERSION = '0.9.3'
+const BRIDGE_VERSION = '0.13.2'
 
 function bridgeEntry(listing: PackageListingView): { version: string | null } | undefined {
   return listing.entries.find(

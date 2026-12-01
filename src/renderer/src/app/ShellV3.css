@@ -311,6 +311,10 @@
     -webkit-app-region: no-drag;
   }
 
+  .v3-head-rail-toggle[aria-expanded='true']:not(:hover, [data-pressed], [data-focus-visible]) {
+    background: transparent;
+  }
+
   .v3-head-rail-slot {
     flex: none;
     width: var(--size-btn);
@@ -410,6 +414,20 @@
     padding-inline: var(--s-4);
   }
 
+  .v3-winbtn-min {
+    position: relative;
+  }
+
+  .v3-winbtn-min::before {
+    content: '';
+    position: absolute;
+    inset-block: calc((var(--size-head) - var(--s-16)) / 2);
+    inset-inline-start: 0;
+    width: var(--hair, 1px);
+    background: var(--line);
+    pointer-events: none;
+  }
+
   .v3-winbtn {
     width: var(--v3-win-button);
     height: var(--size-head);
@@ -433,7 +451,7 @@
 
   .v3-winbtn-close:hover {
     background: var(--win-close);
-    color: var(--on-accent);
+    color: var(--on-fill);
   }
 
   .v3-winbtn:active {
@@ -443,7 +461,7 @@
 
   .v3-winbtn-close:active {
     background: var(--win-close);
-    color: var(--on-accent);
+    color: var(--on-fill);
     filter: brightness(0.85);
   }
 

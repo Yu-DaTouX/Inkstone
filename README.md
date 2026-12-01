@@ -14,10 +14,10 @@
 </p>
 
 <p align="center">
-<img src="assets/inkstone/workspace-0.17-dark-floral.png" alt="深色花朵背景的砚工作台：左侧选择会话，中间查看对账复核结果，右侧对照文件差异。" width="1280">
+<img src="assets/inkstone/workspace-0.18-dark.png" alt="黑底的砚工作台：左侧是会话列表，中间显示对账复核和会话统计，右侧打开 GitHub PR，输入框高亮 GPT-6.2 Astra 的 XHigh 思考档。" width="1280">
 </p>
 
-<p align="center"><sub>桌面工作台实拍 · 深色主题，115% 缩放。项目、会话及文件改动均为演示数据。</sub></p>
+<p align="center"><sub>桌面工作台实拍 · 深色主题。项目、会话及文件改动均为演示数据。</sub></p>
 
 ## 下载与上手
 

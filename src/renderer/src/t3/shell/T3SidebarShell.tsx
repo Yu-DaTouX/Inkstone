@@ -631,7 +631,6 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
               onToggleShelf={(shelf) => setShelves((current) => ({ ...current, [shelf]: !current[shelf] }))}
               settledCount={sections.settled.length}
               settledExpanded={shelves.settled}
-              settledVisibleCount={settledVisible}
               settledRouteThreadKey={activeKey}
               showMore={
                 settledRemaining === 0

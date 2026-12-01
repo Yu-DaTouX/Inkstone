@@ -84,6 +84,12 @@
     transform: translateX(var(--chart-shift));
     pointer-events: none;
   }
+  .ui-area-chart__readout.ui-tip-surface {
+    border-radius: var(--r-lg);
+    background: var(--surface-3);
+    color: var(--fg);
+    box-shadow: 0 0 0 1px var(--line), var(--shadow-md);
+  }
   .ui-area-chart__readout:empty {
     display: none;
   }

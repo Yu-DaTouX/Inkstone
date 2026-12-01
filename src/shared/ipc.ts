@@ -667,6 +667,7 @@ export interface AppSettings {
   modelProviderOrder?: string[]
   cwd: string
   theme: 'dark' | 'light'
+  darkStyle?: 'gray' | 'oled'
   lang: 'zh-CN' | 'en-US'
   piBin?: string
   codemode?: 'auto' | 'on' | 'off'

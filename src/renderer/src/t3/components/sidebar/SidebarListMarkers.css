@@ -16,7 +16,7 @@
   .t3-marker--boundary {
     pointer-events: none;
   }
-  .t3-marker--boundary:not(.t3-marker--resting).t3-marker--boundary-expanded {
+  .t3-marker--boundary.t3-marker--boundary-expanded {
     height: 1.5rem;
     margin-bottom: 0;
   }

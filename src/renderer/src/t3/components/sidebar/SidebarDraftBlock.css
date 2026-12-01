@@ -22,7 +22,7 @@
     font-size: 0.75rem;
     line-height: 1.333;
     font-weight: 500;
-    text-overflow: ellipsis;
+    mask-image: linear-gradient(to right, black calc(100% - var(--s-20)), transparent);
     white-space: nowrap;
   }
   .t3-draft-row__discard-slot {
@@ -52,7 +52,7 @@
     font-size: 0.875rem;
     line-height: 1.429;
     font-weight: 500;
-    text-overflow: ellipsis;
+    mask-image: linear-gradient(to right, black calc(100% - var(--s-20)), transparent);
     white-space: nowrap;
   }
   .t3-draft-divider {

@@ -30,14 +30,6 @@
   .ui-ptabs[data-ink='settled'] > .ui-ptabs__ink {
     transition: translate var(--dur-base) var(--ease);
   }
-  .ui-ptabs[data-ink] > .ui-ptab[data-active='1'] {
-    background: transparent;
-  }
-  @media (hover: hover) {
-    .ui-ptabs[data-ink] > .ui-ptab[data-active='1']:hover {
-      background: var(--hover);
-    }
-  }
 
   .ui-ptab {
     position: relative;
@@ -60,17 +52,12 @@
     }
   }
   .ui-ptab[data-active='1'] {
+    border-radius: var(--r-md);
     background: var(--sel);
     color: var(--fg);
   }
   .ui-ptabs--plain .ui-ptab[data-active='1'] {
-    background: transparent;
     font-weight: var(--w-medium);
-  }
-  @media (hover: hover) {
-    .ui-ptabs--plain .ui-ptab[data-active='1']:hover {
-      background: var(--hover);
-    }
   }
   .ui-ptab[data-muted] .ui-ptab__text,
   .ui-ptab[data-muted] .ui-ptab__glyph {
@@ -209,7 +196,8 @@
     flex-direction: column;
     width: min(88vw, 480px);
     min-width: 0;
-    background: var(--surface);
+    background: var(--surface-0);
+    color: var(--fg);
     box-shadow: var(--shadow-lg);
     outline: none;
   }

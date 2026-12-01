@@ -27,7 +27,7 @@ export interface SettingsIpcDeps {
   normalizeCwdForIdentity(value: string): string
   reportMainError(kind: string, error: unknown): void
   refreshPackageProjectRoots(settings: Settings): void
-  syncNativeThemeSource(theme: 'light' | 'dark'): void
+  syncNativeThemeSource(theme: 'light' | 'dark', darkStyle?: 'gray' | 'oled'): void
   setTrayLanguage(lang: Settings['lang']): void
   refreshTrayMenu(): void
   setResponseDetail(detail: Settings['responseDetail']): void
@@ -116,8 +116,8 @@ export function registerSettingsIpc(ipc: IpcRegistrar, deps: SettingsIpcDeps): v
         )
         .catch((error) => reportMainError(pick('电脑操作', 'Computer use'), error))
     }
-    if (typeof patch.theme === 'string' && patch.theme !== before.theme) {
-      syncNativeThemeSource(next.theme)
+    if ((typeof patch.theme === 'string' && patch.theme !== before.theme) || ('darkStyle' in patch && next.darkStyle !== before.darkStyle)) {
+      syncNativeThemeSource(next.theme, next.darkStyle)
     }
     if (typeof patch.lang === 'string' && patch.lang !== before.lang) {
       deps.setTrayLanguage(next.lang)

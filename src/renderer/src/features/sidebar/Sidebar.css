@@ -9,6 +9,7 @@
     position: relative;
     z-index: var(--z-rail);
     background: var(--side);
+    border-color: var(--line);
     border-right: 1px solid var(--line);
     color: var(--fg);
   }

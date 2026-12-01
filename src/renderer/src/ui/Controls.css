@@ -15,8 +15,8 @@
     width: 100%;
     min-width: 0;
     height: var(--size-btn);
-    border: 1px solid var(--line-ctl);
-    border-radius: var(--r-sm);
+    border: 1px solid var(--line2);
+    border-radius: var(--r-md);
     background: var(--surface);
     color: var(--fg);
     font: var(--t-body) / var(--t-body-lh) var(--font-ui);
@@ -27,32 +27,7 @@
   .ui-input-group--sm {
     font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
   }
-  .ui-input-group--ghost {
-    border-color: transparent;
-    background: transparent;
-  }
-  .ui-input-group[data-hovered] {
-    border-color: var(--fg3);
-  }
-  .ui-input-group--ghost[data-hovered] {
-    border-color: transparent;
-    background: var(--hover);
-  }
-  .ui-input-group[data-focus-within] {
-    border-color: var(--fg2);
-  }
-  .ui-input-group--ghost[data-focus-within] {
-    border-color: var(--line-ctl);
-    background: var(--surface);
-  }
-  .ui-input-group--bare,
-  .ui-input-group--bare[data-hovered],
-  .ui-input-group--bare[data-focus-within] {
-    border-color: transparent;
-    background: transparent;
-  }
-  .ui-input-group[data-invalid],
-  .ui-input-group[data-empty='true'] {
+  .ui-input-group[data-invalid] {
     border-color: var(--fail);
   }
   .ui-input-group[data-disabled] {
@@ -521,9 +496,9 @@
     max-height: min(480px, 76vh);
     min-height: 0;
     overflow: hidden;
-    border: var(--hair, 1px) solid var(--line2);
+    border: var(--hair, 1px) solid var(--line);
     border-radius: var(--r-xl);
-    background: light-dark(var(--surface-3), color-mix(in srgb, var(--surface-3) 94%, var(--fg)));
+    background: var(--surface-0);
     box-shadow: var(--shadow-pop);
     color: var(--fg);
     font: var(--t-body) / var(--t-body-lh) var(--font-ui);
@@ -563,8 +538,6 @@
   }
   .ui-command__head .ui-input-group {
     height: auto;
-    border-color: transparent;
-    background: transparent;
     font: var(--t-prose) / var(--t-prose-lh) var(--font-ui);
   }
   .ui-command__body {
@@ -589,6 +562,7 @@
     gap: var(--s-4) var(--s-12);
     min-height: var(--size-bar);
     padding: var(--s-4) var(--s-12);
+    border-color: var(--line);
     border-top: var(--hair, 1px) solid var(--line);
     background: var(--sunken);
     color: var(--fg3);

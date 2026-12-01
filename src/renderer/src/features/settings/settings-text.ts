@@ -65,6 +65,7 @@ export interface SettingsText {
   theme: string
   themeLight: string
   themeDark: string
+  themeOled: string
   density: string
   densityDesc: string
   densityCompact: string
@@ -211,6 +212,7 @@ const ZH: SettingsText = {
   theme: '主题',
   themeLight: '浅色',
   themeDark: '深色',
+  themeOled: 'OLED 黑',
   density: '字号与密度',
   densityDesc: '紧凑 13px，舒适 14px，行距更大。',
   densityCompact: '紧凑',
@@ -357,6 +359,7 @@ const EN: SettingsText = {
   theme: 'Theme',
   themeLight: 'Light',
   themeDark: 'Dark',
+  themeOled: 'OLED black',
   density: 'Text size & density',
   densityDesc: 'Compact 13px; comfortable 14px with more space.',
   densityCompact: 'Compact',

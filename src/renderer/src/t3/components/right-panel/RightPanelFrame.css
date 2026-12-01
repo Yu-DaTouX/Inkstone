@@ -23,6 +23,10 @@
     max-width: 28rem;
     height: 100%;
     max-height: 100%;
+    background: var(--bg);
+  }
+  .t3-rp-frame__sheet .t3-rp--floating {
+    background: transparent;
   }
   @media (width < 760px) {
     .t3-rp-frame__sheet {

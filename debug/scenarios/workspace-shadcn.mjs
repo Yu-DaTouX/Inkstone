@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import { click, MOD, press, textAudit } from '../lib/review-kit.mjs'
 
-export const meta = { description: 'shadcn 外观覆盖全应用：深浅色、消息/输入框与外围同一套外观、模型弹层、设置、命令面板和原生浏览器；只用夹具' }
+export const meta = { description: 'shadcn 外观：深浅色、消息/输入框、模型弹层、设置、命令面板和原生浏览器；只用夹具' }
 
 export default async function run({ cdp, check, waitFor, sleep, newSession, shot }) {
   const ev = (expr) => cdp.evaluate(expr)
@@ -11,7 +11,6 @@ export default async function run({ cdp, check, waitFor, sleep, newSession, shot
   const gone = (selector) => waitFor(`!(${exists(selector)})`, 12000)
   const el = (selector) => `document.querySelector(${JSON.stringify(selector)})`
   const style = (selector, property) => `getComputedStyle(${el(selector)}).getPropertyValue(${JSON.stringify(property)})`
-  const workspaceRoot = '.v3-root'
   const settings = '.ui-settings-modal'
   const modelTrigger = '[data-chat-provider-model-picker]'
   const modelPopup = '.t3-model-popover'
@@ -37,8 +36,8 @@ export default async function run({ cdp, check, waitFor, sleep, newSession, shot
     await ev(`window.__yanStore.getState().patchSettings({theme:${JSON.stringify(theme)}})`)
     await waitFor(`document.documentElement.dataset.theme === ${JSON.stringify(theme)}`)
     await sleep(260)
-    const { now, old, sidebar, oldSidebar, glass, oldGlass } = await ev(`(() => {
-      const read = ${snapshot}, root = ${el(workspaceRoot)}
+    const { now, sidebar, glass } = await ev(`(() => {
+      const read = ${snapshot}
       const readGlass = () => {
         const bar = document.querySelector('.v3-sessionbar')
         const tiles = [...bar.querySelectorAll('.wb-tile')]
@@ -52,34 +51,25 @@ export default async function run({ cdp, check, waitFor, sleep, newSession, shot
           separator: getComputedStyle(tiles[1], '::before').backgroundColor
         }
       }
-      const now = read(), glass = readGlass(), sidebar = ${style('.v3-side', 'background-color')}
-      root.removeAttribute('data-workspace-ui')
-      try { return { now, old: read(), glass, oldGlass: readGlass(), sidebar, oldSidebar: ${style('.v3-side', 'background-color')} } }
-      finally { root.setAttribute('data-workspace-ui', '') }
+      return { now: read(), glass: readGlass(), sidebar: ${style('.v3-side', 'background-color')} }
     })()`)
-    const diffs = now.flatMap((row, i) => JSON.stringify(row) === JSON.stringify(old[i]) ? [] : [{ row, old: old[i] }])
-    check(`${theme} 消息流和输入框随外围同一套外观`, now.length > 25 && now.length === old.length && diffs.length > 0, { elements: now.length, diffs: diffs.slice(0, 3) })
-    check(`${theme} 侧栏保留 55% 不透明度，直接用玻璃令牌`, sidebar === oldSidebar && sidebar.endsWith(' / 0.55)'), { sidebar, oldSidebar })
+    check(`${theme} 消息流和输入框已渲染`, now.length > 25, { elements: now.length })
+    check(`${theme} 侧栏保留 55% 不透明度，直接用玻璃令牌`, sidebar.endsWith(' / 0.55)'), { sidebar })
     const clear = 'rgba(0, 0, 0, 0)'
-    check(`${theme} 会话栏共用半透明底，条目只用分隔线`, glass.header === oldGlass.header && glass.bar === oldGlass.bar && glass.bar !== clear && glass.tiles.length > 1 && glass.tiles.every(([bg, shadow, border]) => bg === clear && shadow === 'none' && border === '0px') && glass.separator !== clear && glass.separator === oldGlass.separator, glass)
+    check(`${theme} 会话栏共用半透明底，条目只用分隔线`, glass.bar !== clear && glass.tiles.length > 1 && glass.tiles.every(([bg, shadow, border]) => bg === clear && shadow === 'none' && border === '0px') && glass.separator !== clear, glass)
     await shot(`workspace-${theme}`)
-    if (theme === 'light') {
-      await ev(`${el(workspaceRoot)}.removeAttribute('data-workspace-ui')`)
-      try { await shot('workspace-light-before') }
-      finally { await ev(`${el(workspaceRoot)}.setAttribute('data-workspace-ui','')`) }
-    }
   }
 
   await click(cdp, modelTrigger)
   await wait(modelPopup)
-  check('聊天模型弹层采用外围样式', await ev(`!!${el(modelPopup)}.closest('[data-workspace-ui]')`))
+  check('聊天模型弹层是玻璃底', await ev(`${style(modelPopup, 'backdrop-filter')}.includes('blur') && ${style(modelPopup, 'border-top-left-radius')} === '12px'`))
   await press(cdp, 'Escape')
   await gone(modelPopup)
   check('关闭模型弹层后焦点回到输入框控件', await ev(`!!document.activeElement.closest('.v3-composer')`))
 
   await press(cdp, 'k', { modifiers: MOD.ctrl })
   await wait('.cmd-surface')
-  check('命令面板的 Portal 采用外围样式', await ev(`!!${el('.cmd-surface')}.closest('[data-workspace-ui]') && ${style('.cmd-surface', 'border-radius')} === '10px'`))
+  check('命令面板圆角 16px', await ev(`${style('.cmd-surface', 'border-radius')} === '16px'`))
   await press(cdp, 'Escape')
   await gone('.cmd-surface')
 
@@ -87,7 +77,7 @@ export default async function run({ cdp, check, waitFor, sleep, newSession, shot
   await wait(settings)
   await click(cdp, '[data-testid="v3-settings-nav-models"]')
   await wait(`${settings} .ui-setting-rows`)
-  check('设置弹层采用外围样式', await ev(`!!${el(settings)}.closest('[data-workspace-ui]') && ${style(settings, 'border-radius')} === '10px'`))
+  check('设置弹层圆角 16px', await ev(`${style(settings, 'border-radius')} === '16px'`))
   await shot('settings-dark')
   await width(730)
   await ev(`window.__yanStore.getState().patchSettings({theme:'light'})`)
@@ -113,7 +103,7 @@ export default async function run({ cdp, check, waitFor, sleep, newSession, shot
     await waitFor('s.browserState.open', 12000)
     await wait(browserTabs)
     await waitFor('s.browserNativeVisible', 12000)
-    check('内置浏览器的标签栏不额外铺底', await ev(`!!${el(browserTabs)}.closest('[data-workspace-ui]') && ${style(browserTabs, 'background-color')} === 'rgba(0, 0, 0, 0)'`))
+    check('内置浏览器的标签栏不额外铺底', await ev(`${style(browserTabs, 'background-color')} === 'rgba(0, 0, 0, 0)'`))
     await ev(`window.__yanStore.getState().openSettings()`)
     await wait(settings)
     await waitFor('!s.browserNativeVisible')
