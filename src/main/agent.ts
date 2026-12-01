@@ -3819,10 +3819,17 @@ export class AgentController extends EventEmitter {
   }> {
     if (!this.rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
     try {
-      const res = await this.requireRpc().command<{
+      const rpc = this.requireRpc()
+      const current = this.sessionReadCurrent()
+      const sessionId = this.state?.sessionId
+      const light = sessionId ? await this.nativeRuntime?.readTree(sessionId) : null
+      if (!current()) return { ok: false, error: sessionSwitchUnconfirmed() }
+      if (light) return { ok: true, ...light }
+      const res = await rpc.command<{
         tree?: Record<string, unknown>[]
         leafId?: string | null
       }>('get_tree')
+      if (!current()) return { ok: false, error: sessionSwitchUnconfirmed() }
       if (!res.success) return { ok: false, error: res.error }
       return { ok: true, tree: flattenNativeTree(res.data?.tree ?? []), leafId: res.data?.leafId ?? null }
     } catch (err) {

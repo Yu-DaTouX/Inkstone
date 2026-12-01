@@ -1,6 +1,5 @@
 import { open, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { StringDecoder } from 'node:string_decoder'
 
 export type LiteEntry = Record<string, unknown>
 
@@ -8,14 +7,35 @@ interface IndexState {
   file: string
   offset: number
   headerHash: string
-  tail: string
-  decoder: StringDecoder
+  head: Buffer
+  headUsed: number
+  rest: Buffer[] | false | null
   entries: LiteEntry[]
 }
 
 const HEAD_CHARS = 400
-
+const HEAD_BYTES = HEAD_CHARS * 4
 const READ_CHUNK_BYTES = 2 * 1024 * 1024
+
+function scanPiece(state: IndexState, bytes: Buffer): void {
+  if (!bytes.length || state.rest === false) return
+  if (state.rest === null) {
+    const copied = bytes.copy(state.head, state.headUsed, 0, Math.min(bytes.length, state.head.length - state.headUsed))
+    state.headUsed += copied
+    if (state.headUsed < state.head.length) return
+    state.rest = entryFromHead(state.head.toString('utf8', 0, state.headUsed).slice(0, HEAD_CHARS)) === undefined ? [] : false
+    bytes = bytes.subarray(copied)
+  }
+  if (state.rest && bytes.length) state.rest.push(Buffer.from(bytes))
+}
+
+function finishLine(state: IndexState): void {
+  const head = state.head.subarray(0, state.headUsed)
+  const entry = liteEntryOf(state.rest && state.rest.length ? Buffer.concat([head, ...state.rest]).toString('utf8') : head.toString('utf8'))
+  if (entry) state.entries.push(entry)
+  state.headUsed = 0
+  state.rest = null
+}
 
 export class SessionEntriesLite {
   private state: IndexState | null = null
@@ -46,7 +66,7 @@ export class SessionEntriesLite {
     } catch { this.state = null; return null }
     let s = this.state
     if (!s || s.file !== file || size < s.offset || s.headerHash !== headerHash) {
-      s = { file, offset: 0, headerHash, tail: '', decoder: new StringDecoder('utf8'), entries: [] }
+      s = { file, offset: 0, headerHash, head: Buffer.allocUnsafe(HEAD_BYTES), headUsed: 0, rest: null, entries: [] }
       this.state = s
     }
     if (size === s.offset) return s.entries
@@ -59,20 +79,15 @@ export class SessionEntriesLite {
         const want = Math.min(buf.length, size - s.offset)
         const r = await fh.read(buf, 0, want, s.offset)
         if (r.bytesRead <= 0) break
-        const text = s.tail + s.decoder.write(buf.subarray(0, r.bytesRead))
+        const bytes = buf.subarray(0, r.bytesRead)
         s.offset += r.bytesRead
-        const lastNl = text.lastIndexOf('\n')
-        s.tail = lastNl >= 0 ? text.slice(lastNl + 1) : text
-        const body = lastNl >= 0 ? text.slice(0, lastNl) : ''
         let start = 0
-        while (start < body.length) {
-          let nl = body.indexOf('\n', start)
-          if (nl < 0) nl = body.length
-          const line = body.slice(start, nl)
-          start = nl + 1
-          const entry = liteEntryOf(line)
-          if (entry) s.entries.push(entry)
+        for (let end = bytes.indexOf(10); end >= 0; end = bytes.indexOf(10, start)) {
+          scanPiece(s, bytes.subarray(start, end))
+          finishLine(s)
+          start = end + 1
         }
+        scanPiece(s, bytes.subarray(start))
       }
       return s.entries
     } catch {
@@ -84,11 +99,27 @@ export class SessionEntriesLite {
   }
 }
 
+function entryType(head: string): string | undefined {
+  return /^\{"type":"([A-Za-z_]+)"/.exec(head)?.[1]
+}
+
+function entryFromHead(head: string, type = entryType(head)): LiteEntry | null | undefined {
+  if (type === 'message') {
+    const role = /"message":\{"role":"([A-Za-z]+)"/.exec(head)?.[1]
+    const id = /^\{"type":"message","id":"([^"]+)"/.exec(head)?.[1]
+    return role ? { type, ...(id ? { id } : {}), message: { role } } : undefined
+  }
+  if (type === 'custom' || type === 'compaction' || type === 'branch_summary' || type === 'usage') return undefined
+  return null
+}
+
 export function liteEntryOf(rawLine: string): LiteEntry | null {
   const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
   if (!line) return null
   const head = line.slice(0, HEAD_CHARS)
-  const type = /^\{"type":"([A-Za-z_]+)"/.exec(head)?.[1]
+  const type = entryType(head)
+  const fromHead = entryFromHead(head, type)
+  if (fromHead !== undefined) return fromHead
   if (type === 'custom') {
     try {
       return JSON.parse(line) as LiteEntry
@@ -105,9 +136,6 @@ export function liteEntryOf(rawLine: string): LiteEntry | null {
     }
   }
   if (type === 'message') {
-    const role = /"message":\{"role":"([A-Za-z]+)"/.exec(head)?.[1]
-    const id = /^\{"type":"message","id":"([^"]+)"/.exec(head)?.[1]
-    if (role) return { type: 'message', ...(id ? { id } : {}), message: { role } }
     try {
       const e = JSON.parse(line) as { id?: unknown; message?: { role?: unknown } }
       return { type: 'message', ...(typeof e.id === 'string' ? { id: e.id } : {}), message: { role: e.message?.role } }

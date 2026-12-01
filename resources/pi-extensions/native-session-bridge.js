@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
+import { flattenNativeTree } from './generated/native-session-tree.mjs'
 
 export const NATIVE_COMMAND = '__inkstone_native'
 export const RECEIPT_PREFIX = '__inkstone_native_receipt__:'
@@ -327,7 +328,7 @@ export default function nativeSessionBridge(pi) {
           reason,
           version: ENVELOPE_VERSION,
           command: NATIVE_COMMAND,
-          capabilities: ['navigate_tree', 'reload', 'scoped_models_read', 'scoped_models_set', 'trust_read', 'trust_save', 'navigate_tree_summary', 'set_label', 'append_antigravity_turn', 'append_antigravity_compaction', 'package_resources']
+          capabilities: ['navigate_tree', 'reload', 'scoped_models_read', 'scoped_models_set', 'trust_read', 'trust_save', 'navigate_tree_summary', 'set_label', 'append_antigravity_turn', 'append_antigravity_compaction', 'package_resources', 'tree_read']
         }
       }),
       'info'
@@ -428,6 +429,11 @@ export default function nativeSessionBridge(pi) {
         if (outcome?.cancelled || manager.getLeafId() !== entryId) throw new Error('压缩记录已写入，但 Pi 未能同步该分支，请重新打开会话')
         return { entryId }
       }
+      case 'tree_read': {
+        const manager = ctx.sessionManager
+        if (args.sessionId !== manager.getSessionId()) throw new Error('会话已经切换，未读取会话树')
+        return { tree: flattenNativeTree(manager.getTree()), leafId: manager.getLeafId() }
+      }
       case 'navigate_tree': {
         const targetId = String(args?.targetId ?? '')
         if (!targetId) throw new Error('缺少 targetId')
@@ -518,7 +524,7 @@ export default function nativeSessionBridge(pi) {
       const ui = ctx.ui
       const { id, op, args } = envelope
       try {
-        if (!ctx.isIdle()) {
+        if (op !== 'tree_read' && !ctx.isIdle()) {
           ui.notify(buildReceipt({ id, op, ok: false, error: { code: 'busy', message: '会话不空闲，宿主命令被拒绝' } }), 'warning')
           return
         }

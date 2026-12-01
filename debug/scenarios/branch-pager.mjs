@@ -10,9 +10,8 @@ export default async function run({ cdp, state, until, check, log, newSession, t
   const sessionId = await state('s.session.sessionId')
   const sessionFile = await state('s.session.sessionFile')
   const tree = await cdp.evaluate(`window.yan.nativeSession({ action: 'tree', expectedSessionId: ${JSON.stringify(sessionId)} })`)
-  const userEntries = []
-  const walk = (nodes) => { for (const node of nodes ?? []) { if (node.entry?.type === 'message' && node.entry.message?.role === 'user') userEntries.push([node.entry.id, JSON.stringify(node.entry.message.content)]); walk(node.children) } }
-  walk(tree?.tree)
+  const userEntries = (tree?.tree ?? []).filter(({ entry }) => entry?.type === 'message' && entry.message?.role === 'user')
+    .map(({ entry }) => [entry.id, entry.message.content])
   const second = userEntries.find(([, text]) => text.includes('第二句'))
   await cdp.evaluate(`window.yan.nativeSession({ action: 'navigate', expectedSessionId: ${JSON.stringify(sessionId)}, entryId: ${JSON.stringify(second[0])} })`)
   await sleep(1500)

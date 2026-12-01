@@ -156,6 +156,25 @@ try {
     deepEqual(await agent.sessionTree(), { ok: false, error: 'pi 进程已退出' }, '进程退出：不抛')
   }
 
+  {
+    const { agent, rpc } = fresh()
+    agent.state = { sessionId: 'owner' }
+    const tree = [{ entry: { type: 'message', id: 'e1', parentId: null }, parentId: null }]
+    agent.nativeRuntime = { readTree: async (id) => {
+      deepEqual(id, 'owner', '轻量树请求携带会话归属')
+      return { tree, leafId: 'e1' }
+    } }
+    deepEqual(await agent.sessionTree(), { ok: true, tree, leafId: 'e1' }, '主进程直接转发扁平轻量树')
+    agent.nativeRuntime.readTree = async () => { throw new Error('short tree failed') }
+    deepEqual(await agent.sessionTree(), { ok: false, error: 'short tree failed' }, '轻量树失败不回退整树')
+    check(!lastCall(rpc, 'get_tree'), '支持轻量树的进程未被请求整树')
+    agent.nativeRuntime.readTree = async () => {
+      agent.state = { sessionId: 'other' }
+      return { tree, leafId: 'e1' }
+    }
+    check(!(await agent.sessionTree()).ok, '切走的树结果不会返回到新会话')
+  }
+
   console.log('\n--- 3. compact：customInstructions 兼容 ---')
   {
     const { agent, rpc } = fresh()

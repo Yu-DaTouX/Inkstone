@@ -218,6 +218,21 @@ async function testExtensionHandlers(ext, runtime) {
   const busyReceipt = receiptOf(busy.receipts.at(-1), runtime)
   ok(busyReceipt?.ok === false && busyReceipt.error?.code === 'busy' && !navigated, '会话不空闲时拒绝且不执行')
 
+  const large = 'z'.repeat(2 * 1024 * 1024)
+  const leaf = { entry: { type: 'message', id: 'leaf-42', parentId: 'root', message: { role: 'toolResult', toolName: 'read', content: [{ type: 'text', text: large }], details: large } }, children: [] }
+  const root = { entry: { type: 'message', id: 'root', parentId: null, message: { role: 'user', content: [{ type: 'image', data: large }] } }, label: 'bookmarked', children: [leaf] }
+  Object.assign(busy.ctx.sessionManager, { getSessionId: () => 'original', getTree: () => [root] })
+  const readTree = async (sessionId) => {
+    await busy.pi.commands[ext.NATIVE_COMMAND].handler(runtime.encodeEnvelope('tree', 'tree_read', { sessionId }), busy.ctx)
+    return receiptOf(busy.receipts.at(-1), runtime)
+  }
+  const tree = await readTree('original')
+  ok(tree?.ok && tree.result.leafId === 'leaf-42' && tree.result.tree[1]?.parentId === 'root', '运行中仍可读取叶子和父子关系')
+  ok(tree.result.tree[0]?.label === 'bookmarked' && tree.result.tree[0]?.entry.message.content === '[image]', '轻量树保留标签和图片占位')
+  ok(tree.result.tree[1]?.entry.message.content.length === 160 && busy.receipts.at(-1).length < 1024, '跨进程回执没有原始工具结果或图片载荷')
+  ok(root.entry.message.content[0].data === large && leaf.entry.message.details === large, '投影不删改原生历史对象')
+  ok((await readTree('stale')).ok === false, '拒绝读取已切走的会话')
+
   const scoped = makeFakeHost(ext, { settings: { enabledModels: ['a/b'] } })
   const scopedCtx = Object.assign(Object.create(Object.getPrototypeOf(scoped.ctx)), scoped.ctx, {
     scopedModels: [{ model: { provider: 'a', id: 'b', name: 'B' }, thinkingLevel: 'high' }]

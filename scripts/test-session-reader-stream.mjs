@@ -97,6 +97,15 @@ try {
   assert.equal(malformed.messages[0].entryId, 'u')
   assert.equal(await readSessionMessages(join(dir, 'missing')), null)
 
+  const crossChunk = join(dir, 'type-across-chunk.jsonl')
+  const crossHead = head('cross')
+  const prefix = '{"padding":"'
+  const padding = 'x'.repeat(65536 - 5 - Buffer.byteLength(crossHead + prefix + '",'))
+  const splitRecord = line({ padding, type: 'message', id: 'across', message: { role: 'user', content: '类型标记跨块' } })
+  await writeFile(crossChunk, crossHead + splitRecord)
+  const across = await readSessionMessages(crossChunk)
+  assert.equal(across.messages[0].text, '类型标记跨块', 'message type in noncanonical key order can span two chunks')
+
   const versionFile = join(dir, 'version.jsonl')
   await writeFile(versionFile, head('v1') + msg('a', '第一版'))
   assert.equal((await readSessionMessages(versionFile)).sessionId, 'v1')
@@ -179,6 +188,38 @@ try {
   assert.equal(opens, heavyHits, 'newest heavy snapshot is retained')
   assert.equal((await readSessionMessages(heavy[0])).sessionId, 'heavy1')
   assert.equal(opens, heavyHits + 1, 'two 25MiB snapshots cannot both stay under the 48MiB budget')
+
+  mod.clearSessionReadCache()
+  const oversized = join(dir, 'oversized.jsonl')
+  const filler = line({ type: 'custom', data: 'd'.repeat(1024 * 1024) })
+  await writeFile(oversized, head('large') + filler.repeat(49) + msg('shown', '保留下来的历史'))
+  const beforeHandoff = opens
+  const preview = await readSessionMessages(oversized)
+  assert.ok(preview.bytes > 48 * 1024 * 1024)
+  const handedOff = await readSessionMessages(oversized)
+  assert.equal(opens, beforeHandoff + 1, 'the next read reuses a detached projection from the same large file version')
+  assert.deepEqual(handedOff, preview)
+  assert.notEqual(handedOff.messages, preview.messages)
+  assert.throws(() => { handedOff.messages[0].text = 'changed' }, TypeError)
+  await readSessionMessages(oversized)
+  assert.equal(opens, beforeHandoff + 2, 'the large handoff is consumed once')
+  await appendFile(oversized, msg('added', '追加的新记录'))
+  const changedLarge = await readSessionMessages(oversized)
+  assert.equal(opens, beforeHandoff + 3, 'a changed version misses the handoff')
+  assert.deepEqual(changedLarge.messages.map(m => m.text), ['保留下来的历史', '追加的新记录'])
+  mod.clearSessionReadCache()
+  const savedTtl = process.env.YAN_HISTORY_CACHE_TTL_MS
+  try {
+    process.env.YAN_HISTORY_CACHE_TTL_MS = '25'
+    await readSessionMessages(oversized)
+    const beforeExpiry = opens
+    await new Promise(resolve => setTimeout(resolve, 75))
+    await readSessionMessages(oversized)
+    assert.equal(opens, beforeExpiry + 1, 'handoff expires without another read')
+  } finally {
+    if (savedTtl === undefined) delete process.env.YAN_HISTORY_CACHE_TTL_MS
+    else process.env.YAN_HISTORY_CACHE_TTL_MS = savedTtl
+  }
 
   mod.clearSessionReadCache()
   const lru = []

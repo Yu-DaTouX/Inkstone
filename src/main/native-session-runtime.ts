@@ -1,4 +1,5 @@
 import { pick } from '../shared/ui-lang'
+import type { NativeTreeFlatNode } from '../shared/native-session'
 import { randomUUID } from 'node:crypto'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -348,6 +349,13 @@ export class NativeSessionRuntime {
     const { entryId } = receipt.result ?? {}
     if (typeof entryId !== 'string' || !entryId) throw new Error('Invalid Antigravity compaction receipt')
     return { entryId }
+  }
+
+  async readTree(sessionId: string): Promise<{ tree: NativeTreeFlatNode[]; leafId: string | null } | null> {
+    if (!this.capabilities.includes('tree_read')) return null
+    const { result } = await this.invoke('tree_read', { sessionId }, this.defaultTimeoutMs)
+    if (!Array.isArray(result?.tree)) throw new Error('Invalid native session tree receipt')
+    return { tree: result.tree as NativeTreeFlatNode[], leafId: typeof result.leafId === 'string' ? result.leafId : null }
   }
 
   async navigateTree(entryId: string, options?: { summarize?: boolean }): Promise<NavigateTreeResult> {

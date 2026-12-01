@@ -2,6 +2,7 @@ import { pick } from '../shared/ui-lang'
 import { open, realpath, stat } from 'node:fs/promises'
 import type { BigIntStats } from 'node:fs'
 import { StringDecoder } from 'node:string_decoder'
+import { deserialize, serialize } from 'node:v8'
 import { entryMessage } from './normalize'
 import { SessionItemProjector } from './session-items/projector'
 import { contextFromEntry } from './compaction'
@@ -76,6 +77,12 @@ function truncateDeep(v: unknown, depth = 0): { value: unknown; cut: number } {
 
 
 const LINE_HEAD_CHARS = 512
+const LINE_TYPE_MARKERS = ['"type":"message"', '"type":"custom_message"', '"type":"branch_summary"']
+const LINE_TYPE_OVERLAP = Math.max(...LINE_TYPE_MARKERS.map(marker => marker.length)) - 1
+
+function hasMessageMarker(text: string): boolean {
+  return LINE_TYPE_MARKERS.some(marker => text.includes(marker))
+}
 
 interface LinkedEntry {
   id?: string
@@ -127,6 +134,8 @@ let localizerSeq = 0
 const MAX_SNAPSHOTS = 6
 const MAX_SNAPSHOT_BYTES = 48 * 1024 * 1024
 const DEFAULT_SNAPSHOT_TTL_MS = 30_000
+const LARGE_READ_HANDOFF_MS = 5_000
+const LARGE_READ_HANDOFF_BYTES = 16 * 1024 * 1024
 
 function snapshotTtlMs(): number {
   const raw = process.env.YAN_HISTORY_CACHE_TTL_MS
@@ -144,6 +153,43 @@ interface Snapshot {
 
 const snapshots = new Map<string, Snapshot>()
 let snapshotBytes = 0
+let largeReadHandoff: { key: string; payload: Buffer; expiry: ReturnType<typeof setTimeout> } | undefined
+
+function clearLargeReadHandoff(): void {
+  if (largeReadHandoff) clearTimeout(largeReadHandoff.expiry)
+  largeReadHandoff = undefined
+}
+
+function takeLargeReadHandoff(key: string): ReadResult | undefined {
+  const handoff = largeReadHandoff
+  if (handoff?.key !== key) return undefined
+  clearLargeReadHandoff()
+  return freezeSnapshot(deserialize(handoff.payload) as ReadResult)
+}
+
+function keepLargeReadHandoff(key: string, result: ReadResult, ttl: number): void {
+  let remaining = LARGE_READ_HANDOFF_BYTES
+  const fits = (value: unknown, depth = 0): boolean => {
+    remaining -= typeof value === 'string' ? value.length * 2 + 16 : 16
+    if (remaining < 0 || depth > 32) return false
+    if (value && typeof value === 'object') {
+      const record = value as Record<string, unknown>
+      for (const name in record) {
+        if (!Object.hasOwn(record, name)) continue
+        remaining -= name.length * 2
+        if (!fits(record[name], depth + 1)) return false
+      }
+    }
+    return true
+  }
+  if (!fits(result)) return
+  try {
+    const payload = serialize(result)
+    if (payload.buffer.byteLength > LARGE_READ_HANDOFF_BYTES) return
+    clearLargeReadHandoff()
+    largeReadHandoff = { key, payload, expiry: setTimeout(clearLargeReadHandoff, Math.min(ttl, LARGE_READ_HANDOFF_MS)).unref() }
+  } catch { }
+}
 
 function versionKey(path: string, version: BigIntStats, localizer: number): string {
   return JSON.stringify([path, String(version.dev), String(version.ino), String(version.size),
@@ -172,11 +218,16 @@ function hitSnapshot(key: string): ReadResult | undefined {
 
 export function clearSessionReadCache(): void {
   for (const key of snapshots.keys()) dropSnapshot(key)
+  clearLargeReadHandoff()
 }
 
 function keepSnapshot(key: string, path: string, localizer: number, result: ReadResult): void {
   const ttl = snapshotTtlMs()
-  if (!ttl || result.bytes > MAX_SNAPSHOT_BYTES) return
+  if (!ttl) return
+  if (result.bytes > MAX_SNAPSHOT_BYTES) {
+    keepLargeReadHandoff(key, result, ttl)
+    return
+  }
   for (const [cachedKey, snapshot] of snapshots) {
     if (snapshot.path === path && snapshot.localizer === localizer) dropSnapshot(cachedKey)
   }
@@ -217,7 +268,7 @@ export async function readSessionMessages(path: string, opts?: ReadOptions): Pro
     }
     const identity = process.platform === 'win32' ? canonical.toLowerCase() : canonical
     const key = versionKey(identity, version, localizer)
-    const cached = hitSnapshot(key)
+    const cached = hitSnapshot(key) ?? takeLargeReadHandoff(key)
     if (cached) return cached
     const existing = inFlight.get(key)
     if (existing) return existing
@@ -251,9 +302,14 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
         if (!text) return
         if (lineHead.length < LINE_HEAD_CHARS) lineHead += text.slice(0, LINE_HEAD_CHARS - lineHead.length)
         chars += text.length
-        const scan = scanTail + text
-        hasMessage ||= scan.includes('"type":"message"') || scan.includes('"type":"custom_message"') || scan.includes('"type":"branch_summary"')
-        scanTail = scan.slice(-32)
+        if (!hasMessage) {
+          hasMessage = hasMessageMarker(text) || (scanTail !== '' && hasMessageMarker(scanTail + text.slice(0, LINE_TYPE_OVERLAP)))
+          if (!hasMessage) {
+            scanTail = text.length >= LINE_TYPE_OVERLAP
+              ? text.slice(-LINE_TYPE_OVERLAP)
+              : (scanTail + text).slice(-LINE_TYPE_OVERLAP)
+          }
+        }
         if (chars > MAX_LINE_BYTES) { discarded = true; parts = [] }
         if (!discarded) parts.push(text)
       }
