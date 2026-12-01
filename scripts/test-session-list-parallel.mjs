@@ -28,6 +28,13 @@ import * as real from 'node:fs/promises'
 const probe = globalThis.__fsProbe ?? (globalThis.__fsProbe = { inFlight: 0, peak: 0, delayMs: 0 })
 const deny = () => globalThis.__fsDeny ?? []
 
+export async function readdir(path, opts) {
+  if (String(path) === process.env.YAN_SESSIONS_DIR) probe.rootScans = (probe.rootScans ?? 0) + 1
+  const entries = await real.readdir(path, opts)
+  await probe.afterRead?.(path)
+  return entries
+}
+
 export async function open(path, flags) {
   const target = String(path)
   if (deny().some((part) => target.includes(part))) {
@@ -268,6 +275,42 @@ try {
     const child = list.find((item) => item.id === 'branch-child')
     assert.equal(child.parentSession, 'branch-parent')
     assert.equal(child.branchOrigin, '分支起点标题')
+  })
+
+  await check('并发列表共享目录扫描但保留各自上限，下次读取重新扫描', async () => {
+    const probe = resetProbe(0)
+    await probed.listSessions(500)
+    const start = probe.rootScans
+    const [short, long] = await Promise.all([probed.listSessions(3), probed.listSessions(6)])
+    assert.equal(probe.rootScans, start + 1)
+    assert.deepEqual(short, long.slice(0, 3))
+    await probed.listSessions(3)
+    assert.equal(probe.rootScans, start + 2)
+  })
+
+  await check('旧扫描已经读完目录时，新请求仍能看到刚写入的会话', async () => {
+    const probe = resetProbe(0)
+    const { promise: started, resolve: notify } = Promise.withResolvers()
+    const { promise: released, resolve: release } = Promise.withResolvers()
+    probe.afterRead = async (path) => {
+      if (path !== projectDir) return
+      delete probe.afterRead
+      notify()
+      await released
+    }
+    const old = probed.listSessions(500)
+    try {
+      await started
+      const ts = BASE + 90 * 60_000
+      const path = await writeSession('after-scan.jsonl', { ts, text: sessionText({ id: 'after-scan', ts, messages: [] }) })
+      const recent = await probed.listSessions(500)
+      release()
+      assert.ok(recent.some(item => item.path === path))
+      assert.ok(!(await old).some(item => item.path === path))
+    } finally {
+      release()
+      delete probe.afterRead
+    }
   })
 
   await check('并发池确实并行且不超过 8', async () => {

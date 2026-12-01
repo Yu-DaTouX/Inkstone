@@ -1,6 +1,7 @@
 import { readdir, readFile, stat, open, mkdir, rename, rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
+import { setImmediate as nextTurn } from 'node:timers/promises'
 import { sep } from 'node:path'
 import { join, resolve } from 'node:path'
 import type { ProjectRecord, SessionSummary } from '../shared/ipc'
@@ -376,44 +377,51 @@ async function readSessionSummary(f: { path: string; mtimeMs: number; size: numb
   }
 }
 
-export async function listSessions(limit = 200, projects?: ProjectRecord[]): Promise<SessionSummary[]> {
-  if (!existsSync(SESSIONS_DIR)) return []
+type SessionFile = { path: string; mtimeMs: number; size: number }
 
-  type SessionFile = { path: string; mtimeMs: number; size: number }
-
-  async function walk(dir: string, depth: number): Promise<SessionFile[]> {
-    if (depth > 3) return []
-    let entries
+async function walkSessionFiles(dir: string, depth: number): Promise<SessionFile[]> {
+  if (depth > 3) return []
+  let entries
+  try {
+    entries = await readdir(dir, { withFileTypes: true })
+  } catch {
+    return []
+  }
+  const found = await Promise.all(entries.map(async (e): Promise<SessionFile[]> => {
+    const p = join(dir, e.name)
+    if (e.isDirectory()) return walkSessionFiles(p, depth + 1)
+    if (!e.name.endsWith('.jsonl')) return []
     try {
-      entries = await readdir(dir, { withFileTypes: true })
+      const s = await stat(p)
+      return [{ path: p, mtimeMs: s.mtimeMs, size: s.size }]
     } catch {
       return []
     }
-    const found = await Promise.all(entries.map(async (e): Promise<SessionFile[]> => {
-      const p = join(dir, e.name)
-      if (e.isDirectory()) return walk(p, depth + 1)
-      if (!e.name.endsWith('.jsonl')) return []
-      try {
-        const s = await stat(p)
-        return [{ path: p, mtimeMs: s.mtimeMs, size: s.size }]
-      } catch {
-        return []
-      }
-    }))
-    return found.flat()
-  }
+  }))
+  return found.flat()
+}
 
-  const [files] = await Promise.all([walk(SESSIONS_DIR, 0), loadSummaryCache()])
+let queuedSessionFileScan: Promise<SessionFile[]> | undefined
 
-  const present = new Set(files.map((f) => f.path))
-  for (const path of cache.keys()) {
-    if (present.has(path)) continue
-    cache.delete(path)
-    markSummaryCacheDirty()
-  }
-  forgetSessionMessageCounts(present)
+function scanSessionFiles(): Promise<SessionFile[]> {
+  return queuedSessionFileScan ??= nextTurn().then(async () => {
+    queuedSessionFileScan = undefined
+    const [files] = await Promise.all([walkSessionFiles(SESSIONS_DIR, 0), loadSummaryCache()])
+    const present = new Set(files.map((file) => file.path))
+    for (const path of cache.keys()) {
+      if (present.has(path)) continue
+      cache.delete(path)
+      markSummaryCacheDirty()
+    }
+    forgetSessionMessageCounts(present)
+    return files.sort((a, b) => b.mtimeMs - a.mtimeMs)
+  })
+}
 
-  files.sort((a, b) => b.mtimeMs - a.mtimeMs)
+export async function listSessions(limit = 200, projects?: ProjectRecord[]): Promise<SessionSummary[]> {
+  if (!existsSync(SESSIONS_DIR)) return []
+  const files = await scanSessionFiles()
+
   const picked = files.slice(0, limit)
   if (projects && files.length > limit) {
     const archived = new Set(
