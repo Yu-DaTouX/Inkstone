@@ -18,6 +18,7 @@ export interface PreviewTabs {
 }
 
 export interface PreviewOpenOptions {
+  background?: boolean
   preview?: boolean
   line?: number
   lineEnd?: number
@@ -75,6 +76,11 @@ export function openPreviewTab(
 ): PreviewBindings {
   if (!ownerKey || !path) return bindings
   const current = bindings.get(ownerKey)
+  if (options.background && current) {
+    if (current.tabs.includes(path)) return bindings
+    const tabs = trimPreviewTabs([...current.tabs, path], [current.active, current.preview, path])
+    return withBinding(bindings, ownerKey, compose(tabs, current.active, current.preview, current.target))
+  }
   const existing = current?.tabs ?? []
   const asPreview = options.preview === true
   let tabs: string[]

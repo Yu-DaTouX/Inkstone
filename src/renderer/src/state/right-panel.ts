@@ -630,7 +630,7 @@ export interface RightPanelState {
   dockLeft: number
   dockBottom: number
   load: (sessionId: string | null | undefined) => void
-  open: (surface: RightPanelSurface) => void
+  open: (surface: RightPanelSurface, key?: string) => void
   updateSurface: (key: string, surface: RightPanelSurface) => void
   activate: (id: string) => void
   insertNear: (surface: RightPanelSurface, nearId: string) => void
@@ -670,12 +670,12 @@ function entryKeyed(state: Pick<RightPanelState, 'byKey' | 'order'>, key: string
 const initial = readRightPanel()
 
 export const useRightPanel = create<RightPanelState>((set, get) => {
-  const update = (fn: (entry: RightPanelEntry) => RightPanelEntry): void => {
+  const update = (fn: (entry: RightPanelEntry) => RightPanelEntry, key = get().key): void => {
     const state = get()
-    const current = state.byKey[state.key] ?? EMPTY_PANEL
+    const current = state.byKey[key] ?? EMPTY_PANEL
     const next = fn(current)
     if (next === current) return
-    set(entryKeyed(state, state.key, next))
+    set(entryKeyed(state, key, next))
   }
   return {
     key: HOME_PANEL_KEY,
@@ -695,7 +695,7 @@ export const useRightPanel = create<RightPanelState>((set, get) => {
       }
       set({ key })
     },
-    open: (surface) => update((entry) => upsertSurface(entry, surface)),
+    open: (surface, key) => update((entry) => upsertSurface(entry, surface), key),
     updateSurface: (key, surface) => {
       const state = get()
       const current = state.byKey[key]

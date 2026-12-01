@@ -1,7 +1,13 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { create } from 'zustand'
+import { panelKeyFor, toolSurface, useRightPanel } from '../../state/right-panel'
 import { useStore } from '../../state/store'
-import { showPreview, usePreviewBindings } from '../workbench/preview-bindings'
+import { useUiV3 } from '../../state/ui-v3'
+import { viewIdentityOf } from '../../state/view-identity'
+import { workspaceKeyFor } from '../../state/workspace-key'
+import { usePreviewBindings } from '../workbench/preview-bindings'
+import { previewTabsFor, type PreviewTabs } from '../workbench/preview-state'
+import { fileViewSettingsStore } from './use-file-view-settings'
 import { currentTurnHtmlCalls, resolveAgainst, thinkingHtmlDraft, type HtmlToolCall } from './live-html-calls'
 
 export interface LiveHtmlTarget {
@@ -36,9 +42,7 @@ const THINKING_DRAFT_PATH = 'artifacts/draft.html'
 
 export const useLiveHtml = create<{ target: LiveHtmlTarget | null }>(() => ({ target: null }))
 
-export function useLiveHtmlFollow(ownerKey: string | null): void {
-  const ownerRef = useRef(ownerKey)
-  ownerRef.current = ownerKey
+export function useLiveHtmlFollow(): void {
   useEffect(() => {
     const opened = new Set<string>()
     const live = new Set<string>()
@@ -48,12 +52,28 @@ export function useLiveHtmlFollow(ownerKey: string | null): void {
     let returning = false
     let thinkingDraft: string | null = null
     let thinkingDraftAt = 0
-    let draftPreview: { owner: string | null; sessionId: string; path: string } | null = null
+    let draftPreview: { owner: string; sessionId: string; path: string } | null = null
+    let automaticSelection: PreviewTabs | undefined
+    const openAutomatically = (owner: string, sessionId: string, path: string, preview: boolean): void => {
+      const files = usePreviewBindings.getState()
+      const current = previewTabsFor(files.bindings, owner)
+      const panels = useRightPanel.getState()
+      const key = panelKeyFor(sessionId)
+      const panel = panels.byKey[key]
+      const manualFile = current != null && current !== automaticSelection
+      const background = manualFile || (panel?.open && panel.active !== 'files') || useUiV3.getState().route.name !== 'chat'
+      files.bind(owner, path, { preview: preview && fileViewSettingsStore().getSnapshot().previewTabs, background })
+      if (!manualFile) automaticSelection = previewTabsFor(usePreviewBindings.getState().bindings, owner)
+      if (!background) panels.open(toolSurface('files'), key)
+    }
     const closeDraftPreview = (): void => {
       if (!draftPreview) return
       const { owner, sessionId, path } = draftPreview
       draftPreview = null
-      usePreviewBindings.getState().close(owner, path)
+      const files = usePreviewBindings.getState()
+      const wasAutomatic = previewTabsFor(files.bindings, owner) === automaticSelection
+      files.close(owner, path)
+      if (wasAutomatic) automaticSelection = previewTabsFor(usePreviewBindings.getState().bindings, owner)
       opened.delete(`${sessionId}|${path.toLowerCase()}`)
       const target = useLiveHtml.getState().target
       if (target?.sessionId === sessionId && target.path === path) useLiveHtml.setState({ target: null })
@@ -69,9 +89,13 @@ export function useLiveHtmlFollow(ownerKey: string | null): void {
         finished.clear()
         returning = true
         thinkingDraft = null
+        automaticSelection = undefined
         if (useLiveHtml.getState().target?.sessionId !== sessionId) useLiveHtml.setState({ target: null })
       }
-      if (!sessionId || !cwd) return
+      if (!sessionId || !cwd || state.switchLoading) return
+      const view = viewIdentityOf(state)
+      if (view.sessionId !== sessionId) return
+      const owner = workspaceKeyFor({ sessionId, path: view.sessionFile ?? undefined })
       const running = !!(state.session?.isStreaming || state.session?.isAgentRunning)
       const turnCalls = currentTurnHtmlCalls(state.messages)
       if (returning && state.messages.length) {
@@ -83,7 +107,7 @@ export function useLiveHtmlFollow(ownerKey: string | null): void {
           renderedHtml.add(htmlKey(recentPath))
           if (!opened.has(recentKey)) {
             opened.add(recentKey)
-            showPreview(ownerRef.current, recentPath, { preview: true })
+            openAutomatically(owner, sessionId, recentPath, true)
           }
         }
       }
@@ -150,8 +174,8 @@ export function useLiveHtmlFollow(ownerKey: string | null): void {
       const openKey = `${sessionId}|${path.toLowerCase()}`
       if (!opened.has(openKey)) {
         opened.add(openKey)
-        showPreview(ownerRef.current, path, { preview: latest.id === 'thinking' })
-        if (latest.id === 'thinking' && !lastCall) draftPreview = { owner: ownerRef.current, sessionId, path }
+        openAutomatically(owner, sessionId, path, latest.id === 'thinking')
+        if (latest.id === 'thinking' && !lastCall) draftPreview = { owner, sessionId, path }
       }
     })
   }, [])

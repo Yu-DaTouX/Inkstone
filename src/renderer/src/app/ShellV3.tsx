@@ -190,7 +190,7 @@ export default function ShellV3(): ReactElement {
 
   const owner = useWorkspaceOwner()
   useChatFilePreview(owner.key)
-  useLiveHtmlFollow(owner.key)
+  useLiveHtmlFollow()
   const sidebarReserves = sidebarOpen && !sidebarCompact
   const rowWidth = Math.max(0, windowWidth - (sidebarReserves ? sidebarWidth + 1 : 0))
   const panelMode: 'inline' | 'sheet' = rowWidth > 0 && rowWidth < SHEET_BELOW_PX ? 'sheet' : 'inline'

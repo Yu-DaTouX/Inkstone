@@ -294,6 +294,16 @@ check('跳转目标随打开记录，换别的文件不丢，重开同一文件�
   assert.equal(b.get('o').target, undefined)
 })
 
+check('后台打开成果不会替换手动预览或行定位，不串到别的会话', () => {
+  const manual = state.openPreviewTab(new Map(), 'owner', 'manual.txt', { preview: true, line: 12 })
+  const withHtml = state.openPreviewTab(manual, 'owner', 'result.html', { preview: true, background: true })
+  assert.deepEqual(withHtml.get('owner'), { ...manual.get('owner'), tabs: ['manual.txt', 'result.html'] })
+  assert.equal(state.openPreviewTab(withHtml, 'owner', 'result.html', { background: true }), withHtml)
+  const other = state.openPreviewTab(withHtml, 'other', 'result.html', { background: true })
+  assert.equal(other.get('owner'), withHtml.get('owner'))
+  assert.equal(other.get('other').active, 'result.html')
+})
+
 check('关闭右侧、关闭其他、关闭预览标签时清理预览标记', () => {
   let b = new Map()
   for (const p of ['a', 'b', 'c', 'd']) b = state.openPreviewTab(b, 'o', p)
