@@ -4317,7 +4317,13 @@ export class AgentController extends EventEmitter {
     return this.capabilityOpts?.projectId ?? null
   }
 
-  async runtimeCommandPaths(): Promise<string[]> {
+  async runtimePackagePaths(): Promise<string[]> {
+    const rpc = this.rpc
+    const sessionFile = this.state?.sessionFile
+    const current = (): boolean => this.rpc === rpc && this.state?.sessionFile === sessionFile
+    const nativePaths = await this.nativeRuntime?.packageResourcePaths().catch(() => [])
+    if (!current()) return []
+    if (nativePaths) return nativePaths
     const paths = new Set<string>()
     for (const command of await this.rawCommands()) {
       if (typeof command.path === 'string' && command.path.trim()) paths.add(command.path.trim())
@@ -4327,7 +4333,7 @@ export class AgentController extends EventEmitter {
         if (typeof path === 'string' && path.trim()) paths.add(path.trim())
       }
     }
-    return [...paths]
+    return current() ? [...paths] : []
   }
 
   flushLiveOutput(): void {

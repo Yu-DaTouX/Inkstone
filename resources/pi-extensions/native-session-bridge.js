@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, 
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { pathToFileURL } from 'node:url'
 
 export const NATIVE_COMMAND = '__inkstone_native'
 export const RECEIPT_PREFIX = '__inkstone_native_receipt__:'
@@ -287,6 +288,33 @@ function scopedModelEntry(scoped) {
   }
 }
 
+async function runtimePackagePaths(pi) {
+  if (typeof pi.getCommands !== 'function') return null
+  const entry = process.argv[1]
+  const sdk = entry ? await import(new URL('./index.js', pathToFileURL(entry)).href).catch(() => null) : null
+  const runner = sdk?.ExtensionRunner?.prototype
+  const original = runner?.getRegisteredCommands
+  const paths = new Set()
+  const collect = () => {
+    for (const command of pi.getCommands()) {
+      const path = command.sourceInfo?.path
+      if (typeof path === 'string' && path) paths.add(path)
+    }
+    return [...paths]
+  }
+  if (typeof original !== 'function' || typeof runner.getExtensionPaths !== 'function') return collect()
+  runner.getRegisteredCommands = function () {
+    const commands = original.call(this)
+    for (const path of this.getExtensionPaths()) paths.add(path)
+    return commands
+  }
+  try {
+    return collect()
+  } finally {
+    runner.getRegisteredCommands = original
+  }
+}
+
 export default function nativeSessionBridge(pi) {
   if (process.env.YAN_NATIVE_BRIDGE !== '1') return
   const hello = (ctx, reason) => {
@@ -299,7 +327,7 @@ export default function nativeSessionBridge(pi) {
           reason,
           version: ENVELOPE_VERSION,
           command: NATIVE_COMMAND,
-          capabilities: ['navigate_tree', 'reload', 'scoped_models_read', 'scoped_models_set', 'trust_read', 'trust_save', 'navigate_tree_summary', 'set_label', 'append_antigravity_turn', 'append_antigravity_compaction']
+          capabilities: ['navigate_tree', 'reload', 'scoped_models_read', 'scoped_models_set', 'trust_read', 'trust_save', 'navigate_tree_summary', 'set_label', 'append_antigravity_turn', 'append_antigravity_compaction', 'package_resources']
         }
       }),
       'info'
@@ -426,6 +454,8 @@ export default function nativeSessionBridge(pi) {
         await ctx.reload()
         return { phase: 'completed', requestId: args?.__requestId ?? null }
       }
+      case 'package_resources':
+        return { paths: await runtimePackagePaths(pi) }
       case 'scoped_models_read': {
         const scoped = []
         try {

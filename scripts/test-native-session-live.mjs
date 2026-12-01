@@ -15,9 +15,15 @@ const check = (value, message) => { assert.ok(value, message); checks++ }
 const equal = (actual, expected, message) => { assert.deepEqual(actual, expected, message); checks++ }
 try {
   const pi = join(root, 'pi'), data = join(root, 'data'), sessions = join(root, 'sessions')
-  for (const path of [pi, data, sessions, join(root, '.pi')]) await mkdir(path)
-  await writeFile(join(root, '.pi', 'settings.json'), '{}')
-  Object.assign(process.env, { YAN_PI_DIR: pi, PI_CODING_AGENT_DIR: pi, YAN_DATA_DIR: data, YAN_SESSIONS_DIR: sessions })
+  const projectConfig = join(root, '.pi', 'settings.json')
+  const packages = [join(root, 'hooks'), join(root, 'disabled-hooks')]
+  for (const path of [pi, data, sessions, join(root, '.git'), join(root, '.pi'), ...packages]) await mkdir(path)
+  for (const path of packages) {
+    await writeFile(join(path, 'package.json'), JSON.stringify({ name: path.split(/[\\/]/).at(-1), version: '1.0.0', pi: { extensions: ['hooks.mjs'] } }))
+    await writeFile(join(path, 'hooks.mjs'), "export default pi => pi.on('session_start', () => {})")
+  }
+  await writeFile(projectConfig, JSON.stringify({ packages: [packages[0], { source: packages[1], extensions: [] }] }))
+  Object.assign(process.env, { YAN_PI_DIR: pi, PI_CODING_AGENT_DIR: pi, YAN_DATA_DIR: data, YAN_SESSIONS_DIR: sessions, HOME: root, USERPROFILE: root, PI_OFFLINE: '1' })
   for (const key of Object.keys(process.env)) if (/API_KEY$|AUTH_TOKEN$|ACCESS_TOKEN$|^ANTHROPIC_|^CLAUDE_CODE_OAUTH_TOKEN$/.test(key)) delete process.env[key]
   await writeFile(join(pi, 'settings.json'), JSON.stringify({ packages: [], defaultProvider: 'fixture', defaultModel: 'one', compaction: { enabled: false } }))
   await writeFile(join(pi, 'auth.json'), '{}')
@@ -35,6 +41,7 @@ try {
   const create = () => new AgentController({ cwd:root, piBin:join(selectedPiRuntime(resolve('resources/pi-runtime')),'dist/bundle/cli.js'), nativeSessionExtension:resolve('resources/pi-extensions/native-session-bridge.js'), push:()=>{} })
   agent = create()
   check((await agent.start()).ok, 'real bundled pi starts with thin bridge')
+  check(!(await agent.runtimePackagePaths()).includes(join(packages[0], 'hooks.mjs')), 'untrusted project hook package is not active')
   const timestamp = new Date().toISOString()
   const user = text => ({ role:'user',content:[{type:'text',text}],timestamp:Date.now() })
   const assistant = text => ({ role:'assistant',content:[{type:'text',text}],api:'openai-completions',provider:'fixture',model:'one',usage:{input:0,output:0,cacheRead:0,cacheWrite:0,totalTokens:0,cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}},stopReason:'stop',timestamp:Date.now() })
@@ -78,6 +85,19 @@ try {
   check((await agent.start()).ok,'new isolated runtime applies saved native settings')
   equal((await agent.nativeScopedModels()).scopedModels.map(m=>m.key),['fixture/two'],'scope becomes effective after runtime recreation')
   check((await agent.nativeProjectTrust()).effectiveTrusted,'new runtime recognizes saved trust')
+  const paths = await agent.runtimePackagePaths()
+  check(paths.includes(join(packages[0], 'hooks.mjs')), `loaded hooks-only package appears in runtime resources: ${JSON.stringify(paths)}`)
+  check(!paths.includes(join(packages[1], 'hooks.mjs')), 'filtered-out extension is not active')
+  const added = join(pi, 'extensions', 'added-hook.js')
+  await mkdir(join(pi, 'extensions'))
+  await writeFile(added, "export default pi => pi.on('session_start', () => {})")
+  await agent.nativeReload()
+  const reloadedPaths = await agent.runtimePackagePaths()
+  check(reloadedPaths.includes(added), `runtime resource check sees the added hook after reload: ${JSON.stringify(reloadedPaths)}`)
+  const broken = join(pi, 'extensions', 'broken-hook.js')
+  await writeFile(broken, 'export default () => { throw new Error("fixture factory failed") }')
+  await agent.nativeReload()
+  check(!(await agent.runtimePackagePaths()).includes(broken), 'extension whose factory threw is not active')
   console.log(`native-session-live: ${checks} checks passed (real pi, no model/network)`)
 } catch (error) {
   console.error(error)

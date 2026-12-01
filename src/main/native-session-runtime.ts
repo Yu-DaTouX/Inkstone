@@ -378,6 +378,12 @@ export class NativeSessionRuntime {
     return { ok: true }
   }
 
+  async packageResourcePaths(): Promise<string[] | null> {
+    if (!this.capabilities.includes('package_resources')) return null
+    const { result } = await this.invoke('package_resources', {}, this.defaultTimeoutMs)
+    return Array.isArray(result?.paths) ? result.paths.filter((path): path is string => typeof path === 'string' && !!path) : null
+  }
+
   async getScopedModels(): Promise<ScopedModelsSnapshot> {
     const receipt = await this.invoke('scoped_models_read', {}, this.defaultTimeoutMs)
     const result = (receipt.result ?? {}) as Record<string, unknown>

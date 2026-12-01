@@ -85,11 +85,15 @@ export function createPiPackageActivationHostPorts(deps: PiPackageActivationHost
     if (!agent || agent.getState()?.sessionFile !== target.sessionFile) {
       return { ok: false, problems: ['当前 runner 与持久会话文件不一致'] }
     }
-    const packagePaths = await agent.runtimeCommandPaths()
-    const found = packagePaths.some((path) => within(installed.path!, path))
-    return found
+    const packagePaths = await agent.runtimePackagePaths()
+    const current = await runner(target)
+    if (current?.id !== activeRunner.id || current.generation !== activeRunner.generation || !current.ready || current.busy ||
+      deps.runners.agentOf(current.id) !== agent || agent.getState()?.sessionFile !== target.sessionFile) {
+      return { ok: false, problems: ['读取资源清单时，目标 pi runner 或会话已变化'] }
+    }
+    return packagePaths.some((path) => within(installed.path!, path))
       ? { ok: true, problems: [] }
-      : { ok: false, problems: ['pi 包已登记，但运行时命令 / Skill 清单未报告来自该包的资源'] }
+      : { ok: false, problems: ['pi 包已登记，但运行时未报告来自该包的扩展、命令或 Skill'] }
   }
 
   return {

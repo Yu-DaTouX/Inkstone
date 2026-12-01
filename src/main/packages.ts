@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'no
 import { cp, mkdtemp, rename, rm } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { PI_AGENT_DIR, YAN_DIR } from './paths'
+import { parseRemoteUrl } from './git-remote-identity'
 
 export interface PackageEntry {
   source: string
@@ -26,6 +27,17 @@ export interface PackageListing {
   error?: string
 }
 
+function gitPackageRepo(source: string): ReturnType<typeof parseRemoteUrl> {
+  if (!/^(?:git:|https?:\/\/|ssh:\/\/)/.test(source)) return null
+  const body = source.replace(/^git:(?!\/\/)/, '').split('#', 1)[0]
+  const url = body.includes('://') || body.startsWith('git@') ? body : `https://${body}`
+  const pathStart = url.startsWith('git@') ? url.indexOf(':') : url.indexOf('/', url.indexOf('://') + 3)
+  const refStart = pathStart < 0 ? -1 : url.indexOf('@', pathStart)
+  const remote = parseRemoteUrl(refStart < 0 ? url : url.slice(0, refStart))
+  if (!remote || [remote.host, ...remote.owner.split('/'), remote.name].some(part => part === '.' || part === '..')) return null
+  return remote
+}
+
 export function packageNameOf(source: string): string {
   const raw = String(source ?? '').trim()
   if (!raw) return ''
@@ -34,7 +46,7 @@ export function packageNameOf(source: string): string {
     return body.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? body
   }
   if (raw.startsWith('git:') || /^https?:|^ssh:/.test(raw)) {
-    return body.replace(/(?:\.git)?(?:[#@][^/#@]+)?$/, '').split('/').pop()?.split(':').pop() ?? body
+    return gitPackageRepo(raw)?.name ?? (body.replace(/(?:\.git)?(?:[#@][^/#@]+)?$/, '').split('/').pop()?.split(':').pop() ?? body)
   }
   const noVersion = body.replace(/@[^@/]+$/, '')
   return noVersion
@@ -58,15 +70,16 @@ function readJson<T>(path: string): T | null {
 
 const NPM_SOURCE_BODY = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*(?:@[^\s@/\\]+)?$/i
 
-export function readPackageSources(settingsPath: string): string[] {
+export function readPackageSources(settingsPath: string, includeObjects = true): string[] {
   const json = readJson<{ packages?: unknown }>(settingsPath)
   if (json === null) return []
   const list = json?.packages
   if (!Array.isArray(list)) return []
   const valid = NPM_SOURCE_BODY
   return list.flatMap((entry) => {
-    if (typeof entry !== 'string' || !entry.trim()) return []
-    const source = entry.trim()
+    const value: unknown = includeObjects && entry && typeof entry === 'object' ? entry.source : entry
+    if (typeof value !== 'string' || !value.trim()) return []
+    const source = value.trim()
     const safe = source.startsWith('npm:')
       ? valid.test(source.slice(4))
       : /^(?:git:|https?:|ssh:)/.test(source)
@@ -77,15 +90,14 @@ export function readPackageSources(settingsPath: string): string[] {
   })
 }
 
-export function packageDirOf(agentDir: string, source: string, settingsDir?: string): string | null {
+export function packageDirOf(agentDir: string, source: string, settingsDir = agentDir): string | null {
   const raw = String(source ?? '').trim()
-  if (!raw) return null
-  if (/^\.{1,2}[\\/]/.test(raw) || /^[a-zA-Z]:[\\/]/.test(raw)) {
-    return resolve(settingsDir ?? agentDir, raw)
+  if (/^\.{1,2}[\\/]/.test(raw) || /^[a-zA-Z]:[\\/]/.test(raw)) return resolve(settingsDir, raw)
+  if (raw.startsWith('npm:') && NPM_SOURCE_BODY.test(raw.slice(4))) {
+    return join(settingsDir, 'npm', 'node_modules', packageNameOf(raw))
   }
-  const name = packageNameOf(raw)
-  if (!name) return null
-  return join(agentDir, 'npm', 'node_modules', ...name.split('/'))
+  const git = gitPackageRepo(raw)
+  return git ? join(settingsDir, 'git', git.host, git.owner, git.name) : null
 }
 
 export function describePackage(
@@ -95,10 +107,10 @@ export function describePackage(
   settingsDir?: string
 ): PackageEntry {
   const name = packageNameOf(source)
-  const dir = packageDirOf(agentDir, source, settingsDir) ?? join(agentDir, 'npm', 'node_modules', ...name.split('/'))
-  const meta = readJson<{ name?: string; version?: string; description?: string; repository?: { url?: string } | string; license?: string }>(
+  const dir = packageDirOf(agentDir, source, settingsDir)
+  const meta = dir ? readJson<{ name?: string; version?: string; description?: string; repository?: { url?: string } | string; license?: string }>(
     join(dir, 'package.json')
-  )
+  ) : null
   return {
     source,
     scope,
@@ -149,7 +161,7 @@ export function projectPackageDirs(cwd: string, agentDirOverride?: string): stri
   const settingsDir = join(cwd, '.pi')
   const seen = new Set<string>()
   const out: string[] = []
-  for (const src of readPackageSources(join(settingsDir, 'settings.json'))) {
+  for (const src of readPackageSources(join(settingsDir, 'settings.json'), false)) {
     const dir = packageDirOf(agentDir, src, settingsDir)
     if (!dir) continue
     const resolved = resolve(dir)
@@ -436,13 +448,6 @@ interface PackageBackup {
   source: string
 }
 
-function installedPackageDir(entry: PackageEntry, cwd: string): string | null {
-  if (entry.path) return entry.path
-  if (entry.scope !== 'project' || !cwd) return null
-  const candidate = join(cwd, '.pi', 'npm', 'node_modules', ...entry.name.split('/'))
-  return existsSync(join(candidate, 'package.json')) ? candidate : null
-}
-
 function packageKey(source: string): string {
   const trimmed = String(source ?? '').trim()
   return trimmed.startsWith('npm:') ? `npm:${packageNameOf(trimmed).toLowerCase()}` : trimmed
@@ -459,7 +464,7 @@ async function backupInstalled(cwd: string, source: string, kind: PackageActionK
   if (!listing.ok) return []
   const backups: PackageBackup[] = []
   for (const entry of targetEntries(listing, source, kind, local)) {
-    const dir = installedPackageDir(entry, cwd)
+    const dir = entry.path
     if (!dir || !existsSync(join(dir, 'package.json'))) continue
     try {
       const root = await mkdtemp(join(globalPackageCwd(), 'rollback-'))
@@ -517,7 +522,7 @@ async function verifyInstalled(input: {
   const notChecked: string[] = []
   const warnings: string[] = []
   for (const entry of targets) {
-    const dir = installedPackageDir(entry, cwd)
+    const dir = entry.path
     if (!dir) {
       notChecked.push(entry.name)
       continue

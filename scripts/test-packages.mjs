@@ -1,6 +1,6 @@
 import './lib/test-isolate.mjs'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { writePackageSourcesForTest } from './helpers/package-sources-fixture.mjs'
@@ -67,8 +67,10 @@ export async function runPackagesTests(ok, packagesModule) {
     ok(readPackageSources(join(root, 'missing.json')).length === 0, '文件不存在 = 空数组（不是抛错）')
     writeFileSync(f, JSON.stringify({ packages: 'not-an-array' }))
     ok(readPackageSources(f).length === 0, '字段类型不对时当作空（不让脏数据炸开）')
-    writeFileSync(f, JSON.stringify({ packages: ['npm:a', 42, null] }))
-    ok(readPackageSources(f).length === 1, '数组里的非字符串元素被过滤', JSON.stringify(readPackageSources(f)))
+    const filtered = { source: 'npm:b', extensions: [], autoload: false }
+    writeFileSync(f, JSON.stringify({ packages: ['npm:a', filtered, { source: 42 }, 42, null] }))
+    ok(JSON.stringify(readPackageSources(f)) === JSON.stringify(['npm:a', 'npm:b']), '对象式包可列出，忽略非字符串来源')
+    ok(JSON.stringify(readPackageSources(f, false)) === JSON.stringify(['npm:a']), '旧版显式加载不把有资源过滤的包整包打开')
     const ranged = ['npm:foo@^1.0.0', 'npm:@s/p@~2.1', 'npm:foo@>=1.2.0', 'npm:foo@1.x', 'npm:foo@latest']
     for (const source of ranged) {
       writeFileSync(f, JSON.stringify({ packages: [source] }))
@@ -105,6 +107,10 @@ export async function runPackagesTests(ok, packagesModule) {
     ok(packageDirOf(agent, '..\\my-ext') === join('C:\\', 'my-ext'), '相对路径按 agentDir 解析', String(packageDirOf(agent, '..\\my-ext')))
     ok(packageDirOf(agent, 'C:\\work\\ext') === 'C:\\work\\ext', '绝对路径原样使用')
     ok(packageDirOf(agent, '') === null, '空 source 给 null', String(packageDirOf(agent, '')))
+    for (const source of ['git:gitlab.example.com/a/b/plugin@feature/next', 'git:https://gitlab.example.com/a/b/plugin.git#main', 'ssh://git@gitlab.example.com:2222/a/b/plugin.git@v1', 'git:git@gitlab.example.com:a/b/plugin.git@v1']) {
+      ok(packageDirOf(agent, source) === join(agent, 'git', 'gitlab.example.com', 'a', 'b', 'plugin'), `Git 路径按主机和仓库分层：${source}`)
+    }
+    ok(packageDirOf(agent, 'git:example.org/a/../../other') === null, 'Git 安装路径不接受穿越片段')
   }
 
   {
@@ -119,15 +125,36 @@ export async function runPackagesTests(ok, packagesModule) {
     )
     const fromSettings = relative(join(root, '.pi'), pkg)
     mkdirSync(join(root, '.pi'), { recursive: true })
-    writePackageSourcesForTest(join(root, '.pi', 'settings.json'), [fromSettings])
 
     ok(
       packageDirOf(agent, fromSettings, join(root, '.pi')) === pkg,
       'packageDirOf：显式给 settings 目录时按它解析项目级本地路径',
       String(packageDirOf(agent, fromSettings, join(root, '.pi')))
     )
+    const npmSource = 'npm:@scope/fixture'
+    const projectDir = join(root, '.pi')
+    const userNpm = join(agent, 'npm', 'node_modules', '@scope', 'fixture')
+    const projectNpm = join(projectDir, 'npm', 'node_modules', '@scope', 'fixture')
+    const userGit = join(agent, 'git', 'github.com', 'fixture', 'repository')
+    const projectGit = join(projectDir, 'git', 'github.com', 'fixture', 'repository')
+    const gitSource = 'git:github.com/fixture/repository@v1'
+    const projectSettings = join(projectDir, 'settings.json')
+    for (const [dir, version] of [[userNpm, '1.0.0'], [projectNpm, '2.0.0'], [userGit, '3.0.0'], [projectGit, '4.0.0']]) {
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ version }))
+    }
+    writeFileSync(join(agent, 'settings.json'), JSON.stringify({ packages: [npmSource, gitSource, 'npm:only-project'] }))
+    writeFileSync(projectSettings, JSON.stringify({ packages: [fromSettings, { source: npmSource, skills: [] }, gitSource, 'npm:only-user'] }))
+    for (const dir of [join(projectDir, 'npm', 'node_modules', 'only-project'), join(agent, 'npm', 'node_modules', 'only-user')]) {
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'package.json'), '{}')
+    }
+    const settingsBefore = readFileSync(projectSettings, 'utf8')
     const listed = listPackages(root, agent)
-    const projectEntry = listed.entries.find((e) => e.scope === 'project')
+    ok(listed.ok && listed.entries.filter(entry => [npmSource, gitSource].includes(entry.source)).map(entry => entry.version).join() === '1.0.0,3.0.0,2.0.0,4.0.0', '全局和项目的同名 npm / Git 包使用各自实际版本', JSON.stringify(listed.entries))
+    ok(listed.entries.filter(entry => entry.source.startsWith('npm:only-')).every(entry => !entry.installed && entry.path === null), '不从另一作用域借用同名包以报告已安装')
+    ok(readFileSync(projectSettings, 'utf8') === settingsBefore, '读取对象式条目不改写资源过滤配置')
+    const projectEntry = listed.entries.find((e) => e.scope === 'project' && e.source === fromSettings)
     ok(projectEntry?.installed === true, '项目级本地包：从项目 .pi 解析后能在磁盘上找到', JSON.stringify(projectEntry))
     ok(projectEntry?.name === '@scope/proj-ext', '项目级本地包：包名来自 package.json（不是目录名）', String(projectEntry?.name))
     ok(projectEntry?.version === '9.9.9', '项目级本地包：版本来自 package.json', String(projectEntry?.version))

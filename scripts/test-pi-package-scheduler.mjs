@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
@@ -21,6 +21,36 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(!(await ports.restartRunner(target, snapshot)).ok && restarted.length === 0, '同 ID 的 runner 已换代时，不按旧快照再次重载')
   current = { ...snapshot }
   ok((await ports.restartRunner(target, snapshot)).ok && restarted.join() === snapshot.id, '原 ID 与代次均一致时允许定向重载')
+
+  const dir = await mkdtemp(join(tmpdir(), 'yan-package-active-path-'))
+  try {
+    const packageDir = join(dir, 'package')
+    await mkdir(packageDir)
+    await writeFile(join(packageDir, 'package.json'), '{"name":"hooks-only","version":"1.0.0"}')
+    const tx = { piPackageTarget: { ...target, packageName: 'hooks-only', packageVersion: '1.0.0' } }
+    const hookPath = join(packageDir, 'hooks.js')
+    let paths = [hookPath]
+    let changesGeneration = false
+    const agent = {
+      getState: () => ({ sessionFile: target.sessionFile }),
+      async runtimePackagePaths() {
+        if (changesGeneration) current = { ...current, generation: current.generation + 1 }
+        return paths
+      }
+    }
+    const host = createPiPackageActivationHostPorts({
+      listPackages: () => ({ ok: true, entries: [{ scope: 'project', name: 'hooks-only', version: '1.0.0', installed: true, path: packageDir }] }),
+      runners: { activationSnapshot: () => current, agentOf: () => agent }
+    })
+    ok((await host.verifyActive(tx)).ok, '已加载的扩展文件可以证明包生效，不需要注册斜杠命令')
+    paths = [join(dir, 'package-other', 'hooks.js')]
+    ok(!(await host.verifyActive(tx)).ok, '同名前缀但不在包目录的扩展不能证明生效')
+    paths = [hookPath]
+    changesGeneration = true
+    ok(!(await host.verifyActive(tx)).ok, '核对资源期间 runner 换代不使用旧结果')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })
 
 export async function runPiPackageSchedulerTests(ok, { AcquisitionService, PiPackageActivationScheduler }) {
