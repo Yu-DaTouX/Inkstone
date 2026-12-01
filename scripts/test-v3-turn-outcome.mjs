@@ -115,6 +115,7 @@ process.stdout.write('\n▌决策卡结局：取下一轮结论首句或状态\n
   ok(outcomes.get('a3')?.state === 'stopped', '下一轮被中止：结局为已中止', outcomes.get('a3'))
   ok(!outcomes.has('a4'), '没有后续回复：不给结局', outcomes.get('a4'))
   ok(leadSentence('- 第一项很长' + '字'.repeat(200)).length <= 120, '首句过长时截断', leadSentence('- 第一项很长' + '字'.repeat(200)).length)
+  ok(leadSentence('🖋️ 已完成。' + '还有后文。'.repeat(200)) === '🖋️ 已完成。', '独立摘要保留表情与原标点')
   const repeated = decisionOutcomes([...turns])
   ok(repeated.get('a1') === outcomes.get('a1'), '未变化的历史结论保持同一对象，避免触发历史回合重渲染')
   const streamingChanged = [...turns]

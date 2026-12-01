@@ -19,7 +19,7 @@ import { motionAllowed } from '../../ui/motion-hooks'
 import { cancelClockFrame, requestClockFrame } from '../../lib/frame-clock'
 import { ChevronDown } from '../../ui/icons'
 import { sessionViewIdentity, viewMatchesProjectedSession } from './view-state'
-import { useSessionViewSource, type SessionPaneBinding } from './session-view-source'
+import { useSessionViewSource, type SessionPaneBinding, type SessionViewSource } from './session-view-source'
 import { TurnScopeContext } from './turn-scope'
 import { V3EmptyState } from './V3EmptyState'
 import { PeerEmpty, SwitchSkeleton } from './SessionPlaceholders'
@@ -49,7 +49,7 @@ import { createGhostLayer, type GhostLayer } from './flight-ghosts'
 import './session.css'
 import { readVirtualCache, saveVirtualCache, virtualizeSession } from './virtual-cache'
 import { withSubmittingMessages } from '../../state/submitting-messages'
-import { cssQuoted, highlightMessageElement, nextFrame, registerMessageLocator } from '../../state/message-locator'
+import { cssQuoted, highlightMessageElement, nextFrame, registerMessageLocator, type MessageLocator } from '../../state/message-locator'
 
 const PAGER_TREE_DEBOUNCE_MS = 400
 
@@ -131,18 +131,57 @@ function virtualAnchor(handle: VListHandle, items: ReadonlyArray<RenderItem>): R
 
 const SKELETON_DELAY_MS = 180
 
+function forwardMessageLocator(ref: { current: MessageLocator }): MessageLocator {
+  return (messageId, toolCallId) => ref.current(messageId, toolCallId)
+}
+
+function useSessionMessageLocator(identity: string, readOnly: boolean, locate: MessageLocator): void {
+  const latest = useRef(locate)
+  useLayoutEffect(() => { latest.current = locate })
+  useEffect(() => readOnly ? undefined : registerMessageLocator(forwardMessageLocator(latest)), [identity, readOnly])
+}
+
+function useEntrySignature(messages: SessionViewSource['messages'], busy: boolean): string {
+  return useMemo(() => busy ? '' : messageEntrySignature(messages), [messages, busy])
+}
+
+function useSessionContent(source: SessionViewSource, view: ReturnType<typeof sessionViewIdentity>, viewActive: boolean) {
+  const { messages, session, questionLog, questionLogSession, approvalLog, approvalLogSession, runTail, submittingMessages, readOnly, ownsSubmission } = source
+  const projectTurns = useMemo(() => createTurnProjector(), [])
+  const streamingId = readOnly ? source.streamingId : viewActive ? streamingMessageId({ session, messages, runTail }) : undefined
+  const effectiveMessages = useMemo(
+    () => mergeApprovalLogCached(
+      mergeQuestionLog(withSubmittingMessages(messages, submittingMessages.filter((item) => ownsSubmission(item.identity))), questionLogSession && questionLogSession === view.sessionId ? questionLog : []),
+      approvalLogSession && approvalLogSession === view.sessionId ? approvalLog : []
+    ),
+    [messages, submittingMessages, ownsSubmission, questionLog, questionLogSession, approvalLog, approvalLogSession, view.key, session]
+  )
+  const userCount = useMemo(() => countUserMessages(effectiveMessages), [effectiveMessages])
+  const visibleMessages = useMemo(() => withoutImageNotices(effectiveMessages), [effectiveMessages])
+  const projectedMessages = useMemo(() => withoutWrapUpMessages(visibleMessages), [visibleMessages])
+  const turns = useMemo(() => projectTurns(projectedMessages, streamingId), [projectedMessages, streamingId, projectTurns])
+  const answers = useMemo(() => turnAnswers(turns), [turns])
+  const outcomes = useMemo(() => decisionOutcomes(turns), [turns])
+  const awaitingReply = viewActive && turns.length > 0 && turns[turns.length - 1].kind !== 'assistant' && !!(session?.isAgentRunning || session?.isStreaming)
+  const renderTurns = useMemo<RenderItem[]>(
+    () => awaitingReply ? [...turns, { kind: 'pending' as const, id: '__pending__' }] : turns,
+    [turns, awaitingReply]
+  )
+  return { turns, renderTurns, visibleMessages, answers, outcomes, streamingId, userCount }
+}
+
 export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.Element {
   const t = useT()
   const source = useSessionViewSource(pane)
-  const { messages, session, questionLog, questionLogSession, approvalLog, approvalLogSession, runTail, peekedSessionId, peekedPath, settings, switchLoading, submittingMessages, readOnly, ownsSubmission } = source
+  const { messages, session, peekedSessionId, peekedPath, settings, switchLoading, readOnly, view: paneView, scrollKey } = source
 
   const baseView = useMemo(
-    () => source.view ?? sessionViewIdentity({ peekedSessionId, peekedPath, session }),
-    [source.view, peekedSessionId, peekedPath, session]
+    () => paneView ?? sessionViewIdentity({ peekedSessionId, peekedPath, session }),
+    [paneView, peekedSessionId, peekedPath, session]
   )
   const view = useMemo(
-    () => (source.scrollKey && source.scrollKey !== baseView.key ? { ...baseView, key: source.scrollKey } : baseView),
-    [baseView, source.scrollKey]
+    () => (scrollKey && scrollKey !== baseView.key ? { ...baseView, key: scrollKey } : baseView),
+    [baseView, scrollKey]
   )
   const viewActive = !readOnly && viewMatchesProjectedSession(view, session)
   const viewPathSessionId = useStore((s) => (view.sessionId || !view.sessionFile ? null : (s.sessions.find((item) => toolExpansionScopeOf(null, item.path) === toolExpansionScopeOf(null, view.sessionFile))?.id ?? null)))
@@ -159,7 +198,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
 
   const pagerSessionId = viewActive ? (session?.sessionId ?? null) : null
   const pagerBusy = viewActive && !!(session?.isAgentRunning || session?.isStreaming || session?.isCompacting)
-  const entrySignature = useMemo(() => (pagerBusy ? '' : messageEntrySignature(messages)), [messages, pagerBusy])
+  const entrySignature = useEntrySignature(messages, pagerBusy)
   const [branchTree, setBranchTree] = useState<NativeTreeNode[] | null>(null)
   const [branchLeafId, setBranchLeafId] = useState<string | null>(null)
   const [branchPending, setBranchPending] = useState<string | null>(null)
@@ -275,32 +314,15 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     }
   }, [pagerSessionId, branchPagerModels, branchPending, branchError, pagerBusy, navigateBranchPager])
 
-  const projectTurns = useMemo(() => createTurnProjector(), [])
-  const streamingId = readOnly ? source.streamingId : viewActive ? streamingMessageId({ session, messages, runTail }) : undefined
-  const effectiveMessages = useMemo(
-    () => mergeApprovalLogCached(
-      mergeQuestionLog(withSubmittingMessages(messages, submittingMessages.filter((item) => ownsSubmission(item.identity))), questionLogSession && questionLogSession === view.sessionId ? questionLog : []),
-      approvalLogSession && approvalLogSession === view.sessionId ? approvalLog : []
-    ),
-    [messages, submittingMessages, ownsSubmission, questionLog, questionLogSession, approvalLog, approvalLogSession, view.key, session]
-  )
-  const visibleMessages = useMemo(() => withoutImageNotices(effectiveMessages), [effectiveMessages])
-  const projectedMessages = useMemo(() => withoutWrapUpMessages(visibleMessages), [visibleMessages])
-  const turns = useMemo(() => projectTurns(projectedMessages, streamingId), [projectedMessages, streamingId, projectTurns])
-  const answers = useMemo(() => turnAnswers(turns), [turns])
-  const outcomes = useMemo(() => decisionOutcomes(turns), [turns])
-
-  const awaitingReply = viewActive && turns.length > 0 && turns[turns.length - 1].kind !== 'assistant' && !!(session?.isAgentRunning || session?.isStreaming)
-  const renderTurns = useMemo<RenderItem[]>(
-    () => awaitingReply ? [...turns, { kind: 'pending' as const, id: '__pending__' }] : turns,
-    [turns, awaitingReply]
-  )
+  const { turns, renderTurns, visibleMessages, answers, outcomes, streamingId, userCount } = useSessionContent(source, view, viewActive)
+  const renderTurnsRef = useRef(renderTurns)
+  renderTurnsRef.current = renderTurns
   const keyAliasRef = useRef<{ identity: string; aliases: Map<string, string>; submitting: Map<string, string>; seen: Set<string> } | null>(null)
   const turnKey = useMemo(() => {
     const state = keyAliasRef.current?.identity === view.key ? keyAliasRef.current : { identity: view.key, aliases: new Map<string, string>(), submitting: new Map<string, string>(), seen: new Set<string>() }
     keyAliasRef.current = state
     const submitting = new Map<string, string>()
-    for (const item of renderTurns) {
+    for (const item of renderTurnsRef.current) {
       if (isPending(item) || item.kind !== 'user') continue
       const text = item.msg.text
       if (item.id.startsWith('submitting-')) submitting.set(text, item.id)
@@ -346,8 +368,6 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
   const [selectedTurns, setSelectedTurns] = useState<{ identity: string; ids: string[] } | null>(null)
   const [flying, setFlying] = useState(false)
   const [wideBuffer, setWideBuffer] = useState(false)
-  const renderTurnsRef = useRef(renderTurns)
-  renderTurnsRef.current = renderTurns
   useEffect(() => {
     if (!virtual) return undefined
     const update = (): void => {
@@ -380,18 +400,21 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
   const selectedIndices = useMemo(() => {
     if (!virtual || selectedTurns?.identity !== identity) return undefined
     const ids = new Set(selectedTurns.ids)
-    return renderTurns.flatMap((turn, index) => ids.has(turn.id) ? [index] : [])
+    return renderTurnsRef.current.flatMap((turn, index) => ids.has(turn.id) ? [index] : [])
   }, [identity, renderTurns, selectedTurns, virtual])
   const retainedIndices = useMemo(() => keepMounted && selectedIndices ? [...new Set([...keepMounted, ...selectedIndices])] : keepMounted ?? selectedIndices, [keepMounted, selectedIndices])
-  const measurementRun = useMemo(() => ({ items: renderTurns }), [identity, virtual])
-  measurementRun.items = renderTurns
-  const userIndices = useMemo(() => {
+  const measurementRun = useMemo(() => ({ ids: [] as string[] }), [identity, virtual])
+  const { ids, userIndices } = useMemo(() => {
+    const ids: string[] = []
     let userIndex = -1
-    return renderTurns.map((turn) => {
+    const userIndices = renderTurnsRef.current.map((turn) => {
+      ids.push(turn.id)
       if (turn.kind === 'user') userIndex++
       return userIndex
     })
+    return { ids, userIndices }
   }, [renderTurns])
+  measurementRun.ids = ids
   const userIndicesRef = useRef(userIndices)
   userIndicesRef.current = userIndices
   const readActiveIndex = useCallback((): number | undefined => {
@@ -415,7 +438,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
   const measurementCache = useMemo(() => {
     if (!virtual) return undefined
     return readVirtualCache(identity, () => ({
-      ids: measurementRun.items.map((item) => item.id),
+      ids: measurementRun.ids,
       width: hostRef.current?.querySelector<HTMLElement>('.v3-stream')?.clientWidth ?? hostRef.current?.clientWidth ?? 0
     }))
   }, [identity, virtual, remountKey])
@@ -424,7 +447,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     const box = hostRef.current?.querySelector<HTMLElement>('.v3-stream')
     if (!virtual || !handle || !box) return undefined
     const width = box.clientWidth
-    return () => saveVirtualCache(identity, measurementRun.items.map((item) => item.id), box.clientWidth || width, handle.cache)
+    return () => saveVirtualCache(identity, measurementRun.ids, box.clientWidth || width, handle.cache)
   }, [identity, virtual, remountKey, switchLoading])
   const arriveStage = `${identity}|${switchLoading ? 'l' : 'r'}`
   const [seenStage, setSeenStage] = useState(arriveStage)
@@ -1112,7 +1135,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     flyToRow(target, turn.id, 'start')
   }, [setStickNow, flyToRow])
 
-  useEffect(() => readOnly ? undefined : registerMessageLocator(async (messageId, toolCallId) => {
+  useSessionMessageLocator(identity, readOnly, async (messageId, toolCallId) => {
     if (toolCallId && !viewActive) return false
     const items = renderTurnsRef.current
     const index = items.findIndex((item) => !isPending(item) && (item.id === messageId || (item.kind === 'assistant' && item.sourceIds.includes(messageId))))
@@ -1141,7 +1164,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
       await nextFrame()
     }
     return false
-  }), [flyToRow, identity, setStickNow, readOnly, viewActive])
+  })
 
   const findScope = useCallback((): HTMLElement | null => hostRef.current?.querySelector<HTMLElement>('.v3-stream') ?? null, [])
 
@@ -1200,7 +1223,6 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     return () => window.clearTimeout(timer)
   }, [narrowBuffer, identity])
 
-  const userCount = useMemo(() => countUserMessages(effectiveMessages), [effectiveMessages])
   const sentRef = useRef({ identity, count: userCount, loading: switchLoading })
   useEffect(() => {
     const prev = sentRef.current
@@ -1209,6 +1231,8 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     if (!stickRef.current) jumpToBottom()
   }, [identity, userCount, switchLoading, jumpToBottom])
 
+  {
+  const frame = { renderTurns, answers, outcomes, branchPager, subagentScope: source.subagentScope }
   return (
     <div className="v3-session" data-view-key={view.key} data-view-active={viewActive ? '1' : '0'} data-empty={empty && !readOnly ? '' : undefined}>
       <HomeBackdrop active={!readOnly && turns.length === 0 && !switchLoading} asciiEnabled={asciiBackgroundEnabled(settings)} lift={!pane} />
@@ -1232,8 +1256,8 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
             {(item, index) => flightRef.current?.skim && !flightRef.current.real.has(index) && !selectedIndices?.includes(index) ? (
               <div key={`${identity}|${turnKey(item.id)}`} className="v3-stream-skim" data-row={index} style={{ height: vlistRef.current?.getItemSize(index) ?? VIRTUAL_ITEM_SIZE_PX }} aria-hidden />
             ) : (
-              <div key={`${identity}|${turnKey(item.id)}`} data-row={index} className={`v3-stream-row${index === 0 ? ' v3-stream-row--head' : ''}${index === renderTurns.length - 1 ? ' v3-stream-row--tail' : ''}`}>
-                {isPending(item) ? <PendingRunNotice /> : <TurnView turn={item} toolTarget={locatedTool?.identity === identity && locatedTool.turnId === item.id ? locatedTool : null} sessionId={view.sessionId} rewindOwner={rewindOwner} branchPager={branchPager} subagentScope={source.subagentScope} readOnly={readOnly} streaming={item.kind === 'assistant' && item.streaming} tail={item === renderTurns.at(-1)} answer={answers.get(item.id)} outcome={outcomes.get(item.id)} />}
+              <div key={`${identity}|${turnKey(item.id)}`} data-row={index} className={`v3-stream-row${index === 0 ? ' v3-stream-row--head' : ''}${index === frame.renderTurns.length - 1 ? ' v3-stream-row--tail' : ''}`}>
+                {isPending(item) ? <PendingRunNotice /> : <TurnView turn={item} toolTarget={locatedTool?.identity === identity && locatedTool.turnId === item.id ? locatedTool : null} sessionId={view.sessionId} rewindOwner={rewindOwner} branchPager={frame.branchPager} subagentScope={frame.subagentScope} readOnly={readOnly} streaming={item.kind === 'assistant' && item.streaming} tail={item === frame.renderTurns.at(-1)} answer={frame.answers.get(item.id)} outcome={frame.outcomes.get(item.id)} />}
               </div>
             )}
           </VList>
@@ -1243,7 +1267,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
               {turns.length === 0 ? (readOnly ? <PeerEmpty running={!!(session?.isAgentRunning || session?.isStreaming)} /> : switchLoading ? <SwitchSkeleton label={t('chat.switchLoading')} /> : <V3EmptyState key={view.sessionId || identity} />) : renderTurns.map((item) =>
                 isPending(item)
                   ? <PendingRunNotice key={`${identity}|${turnKey(item.id)}`} />
-                  : <TurnView key={`${identity}|${turnKey(item.id)}`} turn={item} toolTarget={locatedTool?.identity === identity && locatedTool.turnId === item.id ? locatedTool : null} sessionId={view.sessionId} rewindOwner={rewindOwner} branchPager={branchPager} subagentScope={source.subagentScope} readOnly={readOnly} streaming={item.kind === 'assistant' && item.streaming} tail={item === renderTurns.at(-1)} answer={answers.get(item.id)} outcome={outcomes.get(item.id)} />
+                  : <TurnView key={`${identity}|${turnKey(item.id)}`} turn={item} toolTarget={locatedTool?.identity === identity && locatedTool.turnId === item.id ? locatedTool : null} sessionId={view.sessionId} rewindOwner={rewindOwner} branchPager={frame.branchPager} subagentScope={frame.subagentScope} readOnly={readOnly} streaming={item.kind === 'assistant' && item.streaming} tail={item === frame.renderTurns.at(-1)} answer={frame.answers.get(item.id)} outcome={frame.outcomes.get(item.id)} />
               )}
             </div>
           </div>
@@ -1271,4 +1295,5 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
 
     </div>
   )
+  }
 }

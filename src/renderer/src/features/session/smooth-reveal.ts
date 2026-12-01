@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { prefersReducedMotion } from '../../lib/reduced-motion'
 import { cancelClockFrame, requestClockFrame } from '../../lib/frame-clock'
 import { revealClosedMermaid, skipLinkDestination, skipTableSeparator } from './markdown-blocks'
+import { copyShortText } from './copy-short-text'
 
 export const REVEAL_DRAIN_MS = 160
 export const MAX_DRAIN_MS = 700
@@ -41,8 +42,10 @@ const progress = new Map<string, { shown: number; head: string }>()
 
 function remember(id: string | null | undefined, text: string, shown: number): void {
   if (!id) return
+  const previous = progress.get(id)
+  const head = text.slice(0, HEAD_CHARS)
   progress.delete(id)
-  progress.set(id, { shown, head: text.slice(0, HEAD_CHARS) })
+  progress.set(id, { shown, head: previous?.head === head ? previous.head : copyShortText(head) })
   if (progress.size > PROGRESS_LIMIT) progress.delete(progress.keys().next().value as string)
 }
 

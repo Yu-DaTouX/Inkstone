@@ -1,6 +1,7 @@
 import { classifyLink } from '../../../../shared/links'
 import type { AssistantTurn, Turn } from '../../../../shared/turns'
 import { fileBaseName as baseOf } from './tool-title'
+import { copyShortText } from './copy-short-text'
 
 const DECISION_MAX_CHARS = 320
 const NOT_PROSE = /^\s*(?:[-*+]\s|\d+[.)]\s|\||#|>|```|~~~|<)/
@@ -136,7 +137,7 @@ export function leadSentence(text: string): string {
     .replace(/\s+/g, ' ')
     .trim()
   const first = sentencesOf(plain)[0] ?? ''
-  return first.length > OUTCOME_MAX_CHARS ? `${first.slice(0, OUTCOME_MAX_CHARS - 1).trimEnd()}\u2026` : first
+  return copyShortText(first.length > OUTCOME_MAX_CHARS ? `${first.slice(0, OUTCOME_MAX_CHARS - 1).trimEnd()}\u2026` : first)
 }
 
 function outcomeOf(turn: AssistantTurn): DecisionOutcome | null {
