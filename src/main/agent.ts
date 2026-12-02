@@ -145,7 +145,6 @@ import type {
   BrowserObservation,
   BrowserNetworkSnapshot,
   BrowserState,
-  CustomEntry,
   ExtensionUiRequest,
   ForkPoint,
   MainPush,
@@ -469,7 +468,7 @@ export class AgentController extends EventEmitter {
   private repeatGuardExtension?: string
   private bundledSkills: string[] = []
   private userSkills?: () => Promise<string[]>
-  private readHistory?: (sessionFile: string, liveRunId?: string, fullText?: boolean) => Promise<ReadResult | null>
+  private readHistory?: (sessionFile: string, liveRunId?: string, fullText?: boolean, leafId?: string | null) => Promise<ReadResult | null>
   private getResponseDetail?: () => ResponseDetail
   private getBrowserHost?: () => BrowserCommandHost | null
   private subagentHost?: SubagentCommandHost
@@ -781,10 +780,10 @@ export class AgentController extends EventEmitter {
     return this.agentRunning ? this.turn.runId : undefined
   }
 
-  private async readHistoryOf(sessionFile: string, fullText?: boolean): Promise<ReadResult | null> {
-    if (this.readHistory) return this.readHistory(sessionFile, this.liveTimingRunId(), fullText).catch(() => null)
-    return readSessionMessages(sessionFile, { localizeImage: this.localizeHistoryImage, fullText })
-      .then(result => result ? { ...result, messages: structuredClone(result.messages) } : null)
+  private async readHistoryOf(sessionFile: string, fullText?: boolean, leafId?: string | null): Promise<ReadResult | null> {
+    if (this.readHistory) return this.readHistory(sessionFile, this.liveTimingRunId(), fullText, leafId).catch(() => null)
+    return readSessionMessages(sessionFile, { localizeImage: this.localizeHistoryImage, fullText, leafId })
+      .then(result => !result || fullText || leafId !== undefined ? result : { ...result, messages: structuredClone(result.messages) })
       .catch(() => null)
   }
 
@@ -819,7 +818,7 @@ export class AgentController extends EventEmitter {
     repeatGuardExtension?: string
     bundledSkills?: string[]
     userSkills?: () => Promise<string[]>
-    readHistory?: (sessionFile: string, liveRunId?: string, fullText?: boolean) => Promise<ReadResult | null>
+    readHistory?: (sessionFile: string, liveRunId?: string, fullText?: boolean, leafId?: string | null) => Promise<ReadResult | null>
     getResponseDetail?: () => ResponseDetail
     browserHost?: () => BrowserCommandHost | null
     subagentHost?: SubagentCommandHost
@@ -1105,6 +1104,7 @@ export class AgentController extends EventEmitter {
       env: {
         YAN_DATA_DIR: YAN_DIR,
         PI_CODING_AGENT_DIR: PI_AGENT_DIR,
+        PI_RPC_COMPACT_EVENTS: '1',
         PI_COMPACTION_STRATEGY: 'fast',
         PI_COMPACTION_MAX_TOKENS: String(autoCompactTokens),
         PI_COMPACTION_WINDOW_RATIO: String(AUTO_COMPACT_WINDOW_RATIO),
@@ -1341,14 +1341,16 @@ export class AgentController extends EventEmitter {
     const stillOwned = (): boolean => this.ownerCurrent(owner) && this.state?.sessionId === hydrateSessionId
     if (!stillOwned()) return superseded()
 
-    const fromFile = sessionFile ? await this.readHistoryOf(sessionFile) : null
+    const selected = this.nativeBranchView && sessionFile ? await this.sessionEntries(undefined, 'leaf') : undefined
+    if (!stillOwned()) return superseded()
+    if (selected && !selected.ok) throw new Error(selected.error ?? pick('无法读取当前原生分支', 'Cannot read the current native branch'))
+    const fromFile = sessionFile ? await this.readHistoryOf(sessionFile, undefined, selected ? selected.leafId ?? null : undefined) : null
     if (!stillOwned()) return superseded()
     let presentationReady = false
     let nextMessages: UIMessage[] = this.messages
     let nextContext: { value: ContextFrom | undefined } | null = null
-    if (!this.nativeBranchView && outsideExpected()) return superseded()
-    if (supersededByLive()) return superseded()
-    if (this.nativeBranchView) {
+    if (outsideExpected() || supersededByLive()) return superseded()
+    if (this.nativeBranchView && !fromFile) {
       const snapshot = await this.sessionEntries()
       if (outsideExpected() || !stillOwned()) return superseded()
       if (!snapshot.ok) throw new Error(snapshot.error ?? pick('无法读取当前原生分支', 'Cannot read the current native branch'))
@@ -1359,13 +1361,15 @@ export class AgentController extends EventEmitter {
       })
       const compactionEntry = path.findLast(entry => entry.type === 'compaction')
       nextContext = { value: compactionEntry ? contextFromEntry(compactionEntry) : undefined }
-      const previousSegments = fromFile?.messages.filter(message => message.id.startsWith('history:')) ?? []
+      const recent = sessionFile ? await this.readHistoryOf(sessionFile) : null
+      if (outsideExpected() || !stillOwned() || supersededByLive()) return superseded()
+      const previousSegments = recent?.messages.filter(message => message.id.startsWith('history:')) ?? []
       nextMessages = [...previousSegments, ...projectHistory(messageEntries.map(entry => entry.message),
         this.localizeHistoryImage,
         messageEntries.map(entry => typeof entry.id === 'string' ? entry.id : undefined))]
-    } else if (fromFile?.messages.length) {
+    } else if (fromFile && (selected || fromFile.messages.length)) {
       nextMessages = fromFile.messages
-      nextContext = { value: fromFile.contextFrom ?? contextFromRun(this.compactionState.last) }
+      nextContext = { value: fromFile.contextFrom ?? (selected ? undefined : contextFromRun(this.compactionState.last)) }
       presentationReady = this.readHistory !== undefined
     } else {
       const msgs = await rpc.command('get_messages').catch(() => null)
@@ -1444,22 +1448,6 @@ export class AgentController extends EventEmitter {
         messages: plan.messages
       }
     })
-  }
-
-  async getCustomEntries(): Promise<CustomEntry[]> {
-    try {
-      const entries = await this.sessionEntriesLite()
-      if (!entries) return []
-      return entries
-        .filter((e) => e.type === 'custom')
-        .map((e) => ({
-          id: String(e.id ?? ''),
-          customType: String(e.customType ?? ''),
-          data: e.data
-        }))
-    } catch {
-      return []
-    }
   }
 
   private async attachLiveEntryIds(): Promise<void> {
@@ -2428,7 +2416,6 @@ export class AgentController extends EventEmitter {
           this.turn.terminal = terminal
           this.releaseComputerControl()
         }
-        void this.refreshStats()
         break
 
       case 'queue_update':
@@ -3808,19 +3795,22 @@ export class AgentController extends EventEmitter {
     return res.success ? (res.data?.messages ?? []) : []
   }
 
-  async sessionEntries(since?: string): Promise<{
+  async sessionEntries(since?: string, view?: 'preview' | 'compaction' | 'leaf'): Promise<{
     ok: boolean
     entries?: Record<string, unknown>[]
     leafId?: string | null
     error?: string
   }> {
     if (!this.rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
-    const payload: Record<string, unknown> = typeof since === 'string' && since ? { since } : {}
+    const current = this.sessionReadCurrent()
+    const expectedSessionId = this.state?.sessionId
+    const payload = { ...(since ? { since } : {}), ...(view ? { view } : {}), ...(expectedSessionId ? { expectedSessionId } : {}) }
     try {
       const res = await this.requireRpc().command<{
         entries?: Record<string, unknown>[]
         leafId?: string | null
       }>('get_entries', payload)
+      if (!current()) return { ok: false, error: sessionSwitchUnconfirmed() }
       if (!res.success) return { ok: false, error: res.error }
       return { ok: true, entries: res.data?.entries ?? [], leafId: res.data?.leafId ?? null }
     } catch (err) {
@@ -4401,9 +4391,8 @@ export class AgentController extends EventEmitter {
 
   async refreshStats(opts: { expectGeneration?: number } = {}): Promise<SessionStats | null> {
     try {
-      const generation = this.capabilityOpts?.runnerGeneration
-      const ownerSession = this.state?.sessionId
-      if (!generationMatches(opts.expectGeneration, generation)) return null
+      if (!generationMatches(opts.expectGeneration, this.capabilityOpts?.runnerGeneration)) return null
+      const current = this.sessionReadCurrent()
       if (this.acp.connection) {
         const stats = this.acp.stats()
         this.push({ ch: 'stats', payload: stats })
@@ -4411,12 +4400,9 @@ export class AgentController extends EventEmitter {
       }
       const res = await this.rpc?.command<SessionStats>('get_session_stats')
       if (res?.success && res.data) {
-        if (ownerSession !== this.state?.sessionId || this.acp.connection) return null
-        if (opts.expectGeneration !== undefined && generation !== opts.expectGeneration) return null
-        if (opts.expectGeneration !== undefined && this.capabilityOpts?.runnerGeneration !== opts.expectGeneration) return null
+        if (!current() || this.acp.connection) return null
         const stats = await this.withOverheadUsage(this.statsForCurrentModel(res.data))
-        if (ownerSession !== this.state?.sessionId || this.acp.connection) return null
-        if (opts.expectGeneration !== undefined && this.capabilityOpts?.runnerGeneration !== opts.expectGeneration) return null
+        if (!current() || this.acp.connection) return null
         this.push({ ch: 'stats', payload: stats })
         return stats
       }
@@ -4576,6 +4562,7 @@ export class AgentController extends EventEmitter {
   }
 
   private async withOverheadUsage(stats: SessionStats): Promise<SessionStats> {
+    if (stats.overheadUsage) return stats
     const entries = await this.sessionEntriesLite().catch(() => null)
     if (!entries) return stats
     const sum: TokenCounts = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }

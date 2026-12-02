@@ -139,6 +139,15 @@ try {
     deepEqual(res, { ok: false, error: '命令 get_entries 超时（30000ms）' }, '超时：不抛，返回 {ok:false,error}')
   }
 
+  {
+    const { agent, rpc } = fresh()
+    agent.state = { sessionId: 'owner' }
+    const projected = agent.sessionEntries('cursor', 'preview')
+    deepEqual(lastCall(rpc, 'get_entries').payload, { since: 'cursor', view: 'preview', expectedSessionId: 'owner' }, '面板只请求所属会话的预览条目')
+    agent.state = { sessionId: 'other' }
+    check(!(await projected).ok, '切走的条目结果不会返回到新会话')
+  }
+
   console.log('\n--- 2. sessionTree：透传与失败翻译 ---')
   {
     const { agent, rpc } = fresh()
@@ -245,24 +254,7 @@ try {
     deepEqual(await agent.newSession(), { ok: false, error: '命令 new_session 超时（30000ms）' }, '超时：不抛')
   }
 
-  console.log('\n--- 7. 内部 sessionEntriesLite 改名后行为不变 ---')
-  {
-    const { agent } = fresh({
-      data: {
-        get_entries: {
-          entries: [
-            { id: 'c1', type: 'custom', customType: 'todos', data: { items: [] } },
-            { id: 'm1', type: 'message', message: { role: 'user' } }
-          ],
-          leafId: 'm1'
-        }
-      }
-    })
-    const custom = await agent.getCustomEntries()
-    deepEqual(custom, [{ id: 'c1', customType: 'todos', data: { items: [] } }], 'getCustomEntries 仍走内部读取并过滤 custom 条目')
-  }
-
-  console.log('\n--- 8. pi 未就绪：全部返回 {ok:false}，不抛 ---')
+  console.log('\n--- 7. pi 未就绪：全部返回 {ok:false}，不抛 ---')
   {
     const agent = new AgentController({ push: () => {}, cwd: join(temp, 'cwd') })
     deepEqual(await agent.sessionEntries(), { ok: false, error: 'pi 尚未就绪' }, 'sessionEntries：pi 未就绪')
@@ -273,7 +265,7 @@ try {
     deepEqual(await agent.newSession(), { ok: false, error: 'pi 尚未就绪' }, 'newSession：pi 未就绪')
   }
 
-  console.log('\n--- 9. 正在运行：读取/导出类命令不被状态门挡住 ---')
+  console.log('\n--- 8. 正在运行：读取/导出类命令不被状态门挡住 ---')
   {
     const { agent, rpc } = fresh()
     agent.agentRunning = true

@@ -231,7 +231,7 @@ async function main() {
     ok(compactionHistory([], null).length === 0 && compactionHistory([null, 3, 'x'], null).length === 0, '空或异常条目不报错')
     const asked = []
     const loaded = await loadCompactionHistory(async (req) => { asked.push(req); return { ok: true, entries, leafId: 'm4' } }, 'sid')
-    ok(loaded.ok && loaded.items.length === 2 && asked[0].action === 'entries' && asked[0].expectedSessionId === 'sid', '读取带上会话归属', asked)
+    ok(loaded.ok && loaded.items.length === 2 && asked[0].action === 'entries' && asked[0].entryView === 'compaction' && asked[0].expectedSessionId === 'sid', '只读取所属会话的压缩历史', asked)
     const failed = await loadCompactionHistory(async () => { throw new Error('boom') }, 'sid')
     ok(!failed.ok && failed.error === 'boom', '读取失败返回错误供界面回退')
   }

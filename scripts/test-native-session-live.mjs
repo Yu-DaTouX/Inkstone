@@ -1,6 +1,6 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, open, writeFile, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -38,7 +38,11 @@ try {
   }}] })
   const { AgentController } = await import(pathToFileURL(outfile).href)
   const { exportSessionJsonl, importSessionJsonl } = await import('../out/test/native-session-io.mjs')
-  const create = () => new AgentController({ cwd:root, piBin:join(selectedPiRuntime(resolve('resources/pi-runtime')),'dist/bundle/cli.js'), push:()=>{} })
+  const create = () => {
+    const controller = new AgentController({ cwd:root, piBin:join(selectedPiRuntime(resolve('resources/pi-runtime')),'dist/bundle/cli.js'), push:()=>{} })
+    controller.maybeGenerateTitle = async () => null
+    return controller
+  }
   agent = create()
   check((await agent.start()).ok, 'real bundled pi starts with thin bridge')
   check(!(await agent.runtimePackagePaths()).includes(join(packages[0], 'hooks.mjs')), 'untrusted project hook package is not active')
@@ -59,8 +63,17 @@ try {
   const initialLeaf = initialSnapshot.entries.find(entry => entry.id === tree.leafId)
   check(tree.leafId === 'u3' || initialLeaf?.parentId === 'u3', 'native leaf includes pi metadata appended during restore')
   check((tree.tree ?? []).length>0,'get_tree returns real nodes')
+  const rpc = agent.rpc
+  const send = rpc.command.bind(rpc)
+  const entryViews = []
+  rpc.command = (type, payload, opts) => {
+    if (type === 'get_entries') entryViews.push(payload?.view)
+    return send(type, payload, opts)
+  }
   const navigated = await agent.nativeNavigate('a1')
+  rpc.command = send
   check(navigated.ok && !navigated.cancelled,'native navigation succeeds without a summary call')
+  equal(entryViews, ['leaf'], 'branch navigation reads only the native leaf over RPC')
   equal((await agent.sessionTree()).leafId,'a1','real native leaf changed in memory')
   equal((await agent.getMessages()).filter(m=>m.role==='user').map(m=>m.text),['ROOT'],'desktop chat projects only selected branch')
   const delta = await agent.sessionEntries('u2')
@@ -98,6 +111,37 @@ try {
   await writeFile(broken, 'export default () => { throw new Error("fixture factory failed") }')
   await agent.nativeReload()
   check(!(await agent.runtimePackagePaths()).includes(broken), 'extension whose factory threw is not active')
+  if (process.argv.includes('--large-branch')) {
+    const large = join(sessions, 'large-branch.jsonl')
+    const fh = await open(large, 'wx')
+    const write = (entry) => fh.write(JSON.stringify(entry) + '\n')
+    try {
+      await write({ ...header, id: 'native-large-fixture' })
+      await write(records[1])
+      await write(records[2])
+      const state = 'x'.repeat(1024 * 1024)
+      for (let i = 0; i < 70; i++) {
+        await write({ type: 'custom', customType: 'codemode-store', data: { state }, id: `big-${i}`, parentId: i ? `big-${i - 1}` : 'a1', timestamp })
+      }
+      await write({ type: 'message', id: 'big-side-user', parentId: 'big-69', timestamp, message: user('OLD-SIDE') })
+      await write({ type: 'message', id: 'big-main-user', parentId: 'a1', timestamp, message: user('NEW-SIDE') })
+    } finally { await fh.close() }
+    const bytes = (await stat(large)).size
+    check(bytes > 64 * 1024 * 1024, 'large fixture exceeds the host maximum RPC line length')
+    check((await agent.switchSession(large)).ok, 'large branched session opens without a model request')
+    const activeRpc = agent.rpc
+    const send = activeRpc.command.bind(activeRpc)
+    activeRpc.command = (type, payload, opts) => {
+      if (type === 'get_entries' && payload?.view !== 'leaf') throw new Error('large branch must not request full history')
+      return send(type, payload, opts)
+    }
+    const t = performance.now()
+    const navigation = await agent.nativeNavigate('a1')
+    activeRpc.command = send
+    check(navigation.ok && !navigation.cancelled, 'large branch navigates with the leaf-only RPC')
+    equal((await agent.getMessages()).filter(m => m.role === 'user').map(m => m.text), ['ROOT'], 'large session shows only the chosen branch')
+    console.log(`large branch: ${bytes} bytes, navigation ${Math.round(performance.now() - t)} ms`)
+  }
   console.log(`native-session-live: ${checks} checks passed (real pi, no model/network)`)
 } catch (error) {
   console.error(error)

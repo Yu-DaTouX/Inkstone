@@ -1305,6 +1305,7 @@ export class SubagentController {
       const rpc = new PiRpc({
         cwd, piBin, args, trackTree: true,
         env: { ...env,
+          PI_RPC_COMPACT_EVENTS: '1',
           PATH: `${join(YAN_DIR, 'bin')}${delimiter}${env.PATH ?? process.env.PATH ?? ''}`,
           YAN_CLI_URL: endpoint.url, YAN_CLI_TOKEN: endpoint.token,
           YAN_SESSION_ID: id, YAN_PROJECT_ID: ctx.projectId ?? id,

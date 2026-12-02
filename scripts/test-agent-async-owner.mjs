@@ -187,6 +187,30 @@ console.log('--- refreshState：返回时代次或 rpc 变化 ---')
   check(ctl.state.sessionName === undefined && channels(pushed, 'state').length === 0, 'refreshState rpc 替换后不写状态不推送')
 }
 
+console.log('--- refreshStats：同会话替换运行实例 ---')
+{
+  const gate = deferred()
+  const { ctl, pushed } = controller({
+    commands: { get_session_stats: async () => { await gate.promise; return { success: true, data: { tokens: { input: 1, output: 1, total: 2 }, cost: 0 } } } }
+  })
+  const pending = ctl.refreshStats()
+  ctl.rpc = { running: true, command: async () => ({ success: true, data: {} }) }
+  gate.release()
+  check(await pending === null && channels(pushed, 'stats').length === 0, '旧进程的统计不覆盖新运行实例')
+}
+
+console.log('--- refreshStats：使用内核已聚合的开销，无需读会话条目 ---')
+{
+  const overheadUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+  const { ctl, pushed } = controller({
+    commands: { get_session_stats: async () => ({ success: true, data: { tokens: { input: 1, output: 1, total: 2 }, cost: 0, overheadUsage } }) }
+  })
+  let reads = 0
+  ctl.sessionEntriesLite = async () => { reads++; return [] }
+  const stats = await ctl.refreshStats()
+  check(stats?.overheadUsage === overheadUsage && reads === 0 && channels(pushed, 'stats').length === 1, '原生开销为零也不再扫描历史')
+}
+
 console.log('--- refreshStateWithThinkingLevels：多段等待后核对归属 ---')
 {
   const gate = deferred()

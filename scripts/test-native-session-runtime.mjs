@@ -60,8 +60,11 @@ async function run() {
           return {
             success: true,
             data: {
-              leafId: 'u1',
-              tree: [{ entry: { type: 'message', id: 'u1', parentId: null, message: { role: 'user', content: 'hi' } }, children: [] }]
+              leafId: 'u2',
+              tree: [
+                { entry: { type: 'message', id: 'u1', parentId: null, message: { role: 'user', content: 'hi' } }, parentId: null },
+                { entry: { type: 'message', id: 'u2', parentId: 'u1', message: { role: 'user', content: 'branch' } }, parentId: 'u1', label: 'branch' }
+              ]
             }
           }
         default:
@@ -109,7 +112,8 @@ async function run() {
 
   const tree = await host.readTree('sess-1')
   const treeCall = calls.at(-1)
-  ok(treeCall.type === 'get_tree' && treeCall.payload.slim === true && treeCall.payload.expectedSessionId === 'sess-1' && tree?.leafId === 'u1' && tree.tree.length === 1, 'readTree 调用 get_tree(slim=true) 并扁平化')
+  ok(treeCall.type === 'get_tree' && treeCall.payload.slim === true && treeCall.payload.flat === true && treeCall.payload.expectedSessionId === 'sess-1', 'readTree 请求所属会话的扁平轻量树')
+  ok(tree?.leafId === 'u2' && tree.tree[1]?.parentId === 'u1' && tree.tree[1]?.label === 'branch', '扁平树保留父节点及书签')
 
   const timeoutHost = new runtime.NativeSessionRuntime({ command: () => new Promise(() => {}) }, 30)
   let timeoutErr

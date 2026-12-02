@@ -889,10 +889,10 @@ function liveTimingRunIdOf(sessionFile: string): string | undefined {
   return undefined
 }
 
-function readHistoryWithArtifacts(sessionFile: string, liveRunId?: string) {
+function readHistoryWithArtifacts(sessionFile: string, liveRunId?: string, leafId?: string | null) {
   const liveRun = liveRunId ?? liveTimingRunIdOf(sessionFile)
   return readChainMessages(sessionFile, sessionChains, (file, messages) =>
-    artifactStore.hydrateMessages(file, messages), localizeHistoryImage
+    artifactStore.hydrateMessages(file, messages), localizeHistoryImage, undefined, leafId
   ).then(async (result) => {
     if (!result) return result
     const bucket = timingKey(sessionFile)
@@ -1821,9 +1821,9 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
         providerExtensions: launchResources().providers,
         bundledSkills: launchResources().skills,
         userSkills: () => userSkillPaths(),
-        readHistory: (sessionFile, liveRunId, fullText) => fullText
-          ? readChainMessages(sessionFile, sessionChains, undefined, localizeHistoryImage, true)
-          : readHistoryWithArtifacts(sessionFile, liveRunId),
+        readHistory: (sessionFile, liveRunId, fullText, leafId) => fullText
+          ? readChainMessages(sessionFile, sessionChains, undefined, localizeHistoryImage, true, leafId)
+          : readHistoryWithArtifacts(sessionFile, liveRunId, leafId),
         capability: {
           sessionId: id ?? 'primary',
           runnerGeneration: generation ?? 1,

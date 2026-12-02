@@ -121,7 +121,7 @@ export async function loadCompactionHistory(
   expectedSessionId: string
 ): Promise<CompactionHistoryLoad> {
   try {
-    const result = await request({ action: 'entries', expectedSessionId })
+    const result = await request({ action: 'entries', expectedSessionId, entryView: 'compaction' })
     if (!result?.ok) return { ok: false, error: result?.error ?? '' }
     const leafId = typeof result.leafId === 'string' && result.leafId ? result.leafId : null
     return { ok: true, items: compactionHistory(Array.isArray(result.entries) ? result.entries : [], leafId) }

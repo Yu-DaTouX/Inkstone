@@ -442,12 +442,6 @@ export interface SessionTodoSnapshot {
   round: number
 }
 
-export interface CustomEntry {
-  id: string
-  customType: string
-  data: unknown
-}
-
 export interface SessionSearchHit {
   path: string
   snippet: string

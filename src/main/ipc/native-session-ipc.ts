@@ -34,7 +34,7 @@ export function registerNativeSessionIpc(ipc: IpcRegistrar, host: SessionHost, p
     const request = check.request
     try {
       if (request.action === 'tree') return await agent.sessionTree()
-      if (request.action === 'entries') return await agent.sessionEntries(request.since)
+      if (request.action === 'entries') return await agent.sessionEntries(request.since, request.entryView ?? 'preview')
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
@@ -80,8 +80,10 @@ export function registerNativeSessionIpc(ipc: IpcRegistrar, host: SessionHost, p
         }
         const stale = fresh()
         if (stale) return stale
-        const snapshot = await agent.sessionEntries()
+        const snapshot = await agent.sessionEntries(undefined, 'leaf')
         if (!snapshot.ok) return snapshot
+        const changed = fresh()
+        if (changed) return changed
         const result = await exportSessionJsonl({ sourcePath: sourceFile, outputPath: path, overwrite: true, leafId: snapshot.leafId })
         return result.ok ? { ok: true, path: result.outputPath } : result
       }

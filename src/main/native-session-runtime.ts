@@ -227,7 +227,7 @@ export class NativeSessionRuntime {
   }
 
   async readTree(sessionId: string): Promise<{ tree: NativeTreeFlatNode[]; leafId: string | null } | null> {
-    const result = await this.call('get_tree', { expectedSessionId: sessionId, slim: true }, this.defaultTimeoutMs)
+    const result = await this.call('get_tree', { expectedSessionId: sessionId, slim: true, flat: true }, this.defaultTimeoutMs)
     if (!Array.isArray(result.tree)) throw new Error('Invalid native session tree response')
     return {
       tree: flattenNativeTree(result.tree),

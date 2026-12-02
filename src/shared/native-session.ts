@@ -188,7 +188,7 @@ export function flattenNativeTree(tree: readonly unknown[]): NativeTreeFlatNode[
   const stack: Array<{ node: Record<string, unknown>; parentId: string | null }> = []
   for (let i = tree.length - 1; i >= 0; i -= 1) {
     const raw = tree[i]
-    if (isRecord(raw)) stack.push({ node: raw, parentId: null })
+    if (isRecord(raw)) stack.push({ node: raw, parentId: typeof raw.parentId === 'string' ? raw.parentId : null })
   }
   while (stack.length) {
     const { node, parentId } = stack.pop()!

@@ -12,6 +12,7 @@ export interface NativeSessionHostRequest {
   summarize?: boolean
   label?: string
   since?: string
+  entryView?: 'compaction'
   modelIds?: string[]
   trusted?: boolean
   parentSession?: string

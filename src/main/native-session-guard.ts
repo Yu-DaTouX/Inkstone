@@ -25,6 +25,7 @@ export function validateNativeSessionRequest(
     }
   }
   if ((req.action === 'navigate' || req.action === 'set-label') && (typeof req.entryId !== 'string' || !req.entryId.trim())) return { ok: false, error: pick('缺少会话树目标条目', 'Missing session tree target entry') }
+  if (req.entryView !== undefined && (req.action !== 'entries' || req.entryView !== 'compaction')) return { ok: false, error: pick('原生会话参数无效', 'Invalid native session parameters') }
   if (req.summarize !== undefined && typeof req.summarize !== 'boolean') return { ok: false, error: pick('原生会话参数无效', 'Invalid native session parameters') }
   if (req.label !== undefined && (typeof req.label !== 'string' || req.label.length > 200)) return { ok: false, error: pick('书签名称无效', 'Invalid bookmark name') }
   if (req.action === 'set-trust' && typeof req.trusted !== 'boolean') return { ok: false, error: pick('必须明确选择信任或不信任', 'Choose trust or not trust explicitly') }
