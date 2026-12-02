@@ -43,8 +43,8 @@
 - 借鉴其他客户端只借结构、数值和交互，不复制其代码、文案、schema、提示词或素材。
 - 新测试写成可直接执行的 `scripts/test-*.mjs`，自动发现；纯逻辑套件复用 `scripts/lib/test-suite.mjs`。真实模型、打包等需单独环境的入口在 `scripts/lib/test-catalog.mjs` 显式排除。
 - 渲染端通过 preload 和 `src/shared/ipc.ts` 调用宿主能力，不直接导入 pi 内部模块。
-- 上下文、恢复、技能、MCP、压缩触发与会话记录交给 pi 原生管理。砚只自己生成压缩摘要（`resources/pi-extensions/context-compact.js`，须排在所有改上下文的扩展之后加载，见 `src/main/agent.ts`；改请求体的扩展都经 `resources/pi-extensions/provider-request.js` 注册阶段，先后由 `PROVIDER_REQUEST_STAGES` 决定），并在到达「自动压缩上限」时调用原生 `compact()`（`resources/pi-extensions/auto-compact.js`）。
-- 不裁剪或删改发给模型的历史消息；不恢复旧的预算、召回与目标自动续跑，现有续跑范围以 `DECISIONS.md`「续跑」为准。pi 新增且与砚重复的能力优先适配原生，随包 pi 扩展保持必要且薄。
+- 上下文、恢复、技能、MCP、压缩与会话记录交给 pi 原生管理。压缩摘要与自动压缩上限、请求协议阶段（诊断、并行工具调用、思考展示、原生搜索、fast 模式、缓存保留）在砚的 pi fork（`Yu-DaTouX/pi` 的 `lab/inkstone-core` 分支）核心实现，砚经子进程环境变量 `PI_COMPACTION_*` / `PI_PROVIDER_*`（`src/main/agent.ts`、`src/main/subagents.ts`）和 RPC `set_runtime_config` 配置。
+- 不裁剪或删改发给模型的历史消息；不恢复旧的预算、召回与目标自动续跑，现有续跑范围以 `DECISIONS.md`「续跑」为准。上游 pi 新增且与砚重复的能力优先采用原生；砚需要的模型循环能力可直接在 pi fork 核心实现，现有和新增功能都不要求做成薄扩展或薄适配层。
 - 放松对模型的限制，默认对齐 pi 原生。模型行为不对时，先找并去掉砚自己造成它的原因，不靠加规则、请求末尾提醒或催办。
 - 会话历史以持久化记录为准；后台事件必须核对会话归属，不能覆盖当前会话状态。WebContentsView 属于原生层，浮层、焦点、窗口位置与缩放要与主进程协调。
 - 界面只有 v3 一套外壳（`src/renderer/src/app/ShellV3.tsx`）。控件外观只来自 `src/renderer/src/ui/`，功能 CSS 只管版面，令牌唯一来源是 `src/renderer/src/design/tokens.json`。保持深浅主题、键盘可用和窄屏可读；grid 弹性列用 `minmax(0, 1fr)`。
@@ -62,7 +62,7 @@
 
 ## 代码地图
 
-一条宿主能力的通路：`src/shared/ipc.ts`（契约）→ `src/preload/index.ts`（桥）→ `src/main/ipc/` 里对应的 `<域>-ipc.ts`（在 `src/main/index.ts` 注册）→ 主进程模块；宿主推给界面的事件在 `src/renderer/src/state/store.ts` 落地。模型能看到和调用的东西在 `resources/pi-extensions/`（清单在 `src/main/index.ts`，加载顺序在 `src/main/agent.ts`）和 `resources/yan-cli/yan.mjs`（命令行，请求发到 `src/main/capability-server.ts`）。
+一条宿主能力的通路：`src/shared/ipc.ts`（契约）→ `src/preload/index.ts`（桥）→ `src/main/ipc/` 里对应的 `<域>-ipc.ts`（在 `src/main/index.ts` 注册）→ 主进程模块；宿主推给界面的事件在 `src/renderer/src/state/store.ts` 落地。模型能看到和调用的东西在 `resources/pi-extensions/`（清单在 `src/main/index.ts`，加载顺序在 `src/main/agent.ts`）、pi fork 核心和 `resources/yan-cli/yan.mjs`（命令行，请求发到 `src/main/capability-server.ts`）。
 
 插件源码：随包插件在 `integrations/<id>/`，插件市场清单是 `catalog/inkstone-plugins.json`（各条的 `repo` 指向源码或上游）；Minecraft 插件与启动器是独立仓库 `Yu-DaTouX/inkstone-minecraft-plugin`、`Yu-DaTouX/inkstone-minecraft`。本机克隆与已安装副本的位置见 `.local-docs/README.md`。
 
@@ -78,10 +78,10 @@
 | 子代理 | `subagents` `subagent-service` `subagent-notify` `subagent-isolation` `git-worktree` | `subagent-brief` `subagent-notice` `subagent-outcome` | `session/SubagentTranscriptPane` `session/SubagentLine` | `resources/pi-extensions/subagent-guide.js` | `subagent` `worktree` | `subagent-resume` `subagent-auto-worktree` |
 | 终端与后台命令 | `terminal-agent`（模型起的命令，结束通知经 `agent` 投递） `terminal` `terminal-jobs`（任务表） | `host-notice-text` `terminal-jobs` | `terminal/` `workbench/BackgroundTasks` | `resources/pi-extensions/shell-background.js`（bash 转后台） | `terminal` `shell` `background` | `agent-terminal` `background-terminal` |
 | 提示词、扩展与 `yan` 命令 | `capability-server`（命令行请求的服务端） `yan-cli` `command-registry` `agent-commands/` `phone-agent` `computer-use` | `agent-context` `continuation-prompt` | — | `resources/pi-extensions/prompt-sections.js` `resources/pi-extensions/capability-guide.js` `resources/yan-cli/yan.mjs` | `system-prompt` `preamble` `language` `capability` `command` `pi` | `language-injection` `phone-cli` |
-| 压缩与上下文 | `compaction`（上限与状态） `session-compress` `native-compaction-line` | `context-limits` `session-compress` | `workbench/ContextPane` `session/CompactionMarker` | `resources/pi-extensions/auto-compact.js`（触发） `resources/pi-extensions/context-compact.js`（摘要） | `context` `auto-compact` `compaction` | `context-compact-threshold` |
+| 压缩与上下文 | `compaction`（上限与状态） `session-compress` `native-compaction-line` | `context-limits` `session-compress` | `workbench/ContextPane` `session/CompactionMarker` | pi fork `packages/coding-agent/src/core/compaction/compaction.ts`（上限） `packages/coding-agent/src/core/compaction/fast-compaction.ts`（摘要） | `context` `auto-compact` `compaction` | `context-compact-threshold` |
 | 模型、凭证、额度与用量 | `oauth` `credentials` `api-key-pool` `custom-providers` `pi-model-catalog` `quota` `account-autoswitch` `usage-stats` | `model-selection` `model-capabilities` `account-quota` `quota-resume` | `settings/models/` `workbench/QuotaPane` `usage/` | — | `model` `oauth` `quota` `api-key` `account` `credentials` `usage` | `key-failover` `quota-states` `model-view` |
 | 内置浏览器与用户浏览器 | `browser` `browser-commands` `browser/` `net/` `user-browser/` | `browser-navigation` `local-servers` | `browser/` | `resources/browser-cookie-bridge/` `resources/browser-bridge-host/` | `browser` `network` `pinned` `local-server` `cookie` `user-browser` | `browser-session-tabs` `browser-local-servers` |
-| 搜索与网页读取 | `search/` `search-tools` `web-content-worker` | `search` | `session/web-search/` | `resources/pi-extensions/web-tools.js` `resources/pi-extensions/native-web-search.js` | `search` `web` `hidden-page` | `web-search` `web-search-cards` |
+| 搜索与网页读取 | `search/` `search-tools` `web-content-worker` | `search` | `session/web-search/` | `resources/pi-extensions/web-tools.js` pi fork `packages/coding-agent/src/core/provider-protocol.ts`（原生搜索） | `search` `web` `hidden-page` | `web-search` `web-search-cards` |
 | 文件、Git 与预览 | `files` `file-search-host` `git-service` `checkpoints` `github/` | `git` `github` `checkpoints` | `files/` `changes/` `diff/` `preview/` `editor/` `github/` | — | `file` `git` `github` `changes` `preview` `checkpoint` | `tool-image-preview` |
 | 产物与 MCP | `artifacts` `artifact-library` `html-artifact-preview` `mcp/` | `mcp` `html-artifact-preview` `visual-blocks` | `artifacts/VisualFence`（消息流入口） `artifacts/ArtifactFrame` `preview/canvas-tools/` | `resources/skills/artifact/SKILL.md` | `artifact` `mcp` `html` `canvas` `visual` | `mermaid-gallery` |
 | 技能、插件与包 | `capabilities/` `skill-manager` `user-skills` `plugin-market` `packages` `bundled-plugins` | `capabilities` `plugin-catalog` `skill-security` | `settings/capabilities/` | `integrations/` | `skill` `capabilities` `package` `plugin` `acquisition` `comfyui` | — |
