@@ -1,4 +1,5 @@
 import type { Attachment } from '../../../../shared/ipc'
+import { resolveImageMime } from '../../../../shared/image-mime'
 
 export const INLINE_IMAGE_MAX_BYTES = 12 * 1024 * 1024
 
@@ -13,7 +14,7 @@ export async function readFiles(files: File[], add: (a: Attachment[]) => void, s
       out.push({
         id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         name: f.name || 'pasted.png',
-        mimeType: f.type || 'image/png',
+        mimeType: resolveImageMime(f.type, data),
         size: f.size,
         data,
         preview: data

@@ -1,5 +1,6 @@
 import type { MainPush, QueueEditOp, QueueItem, QueueSnapshot, QueueState } from '../shared/ipc'
 import { pick } from '../shared/ui-lang'
+import { resolveImageMime } from '../shared/image-mime'
 import { RuntimeRef } from '../shared/runs'
 import { isSubagentNotice } from '../shared/subagent-notice'
 import { isHostTextNotice } from '../shared/host-notice-text'
@@ -240,7 +241,7 @@ export class QueueCoordinator {
 
   payload(item: Pick<QueueItem, 'text' | 'images'>): Record<string, unknown> {
     return { message: item.text, ...(item.images?.length ? {
-      images: item.images.map(image => ({ type: 'image', data: image.data, mimeType: image.mimeType }))
+      images: item.images.map(image => ({ type: 'image', data: image.data, mimeType: resolveImageMime(image.mimeType, image.data) }))
     } : {}) }
   }
 

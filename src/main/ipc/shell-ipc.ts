@@ -14,6 +14,7 @@ import type { ModelRef } from '../../shared/model-brand'
 import type { Attachment, AttentionNotify, MainPush } from '../../shared/ipc'
 import { pick } from '../../shared/ui-lang'
 import { isNetworkPath } from '../../shared/network-path'
+import { resolveImageMime } from '../../shared/image-mime'
 import { getSettings, patchSettings, setGuardSettingsNoticeSink } from '../settings'
 import { isRestoredReadonly, restoredReadonlyMessage } from '../restored-readonly'
 import { openBlockedByName } from '../open-guard'
@@ -235,7 +236,7 @@ export function registerShellIpc(ipc: IpcRegistrar, deps: ShellIpcDeps): void {
         }
         total += buf.byteLength
         const ext = extname(file).slice(1).toLowerCase()
-        const mimeType = ext === 'jpg' ? 'image/jpeg' : `image/${ext || 'png'}`
+        const mimeType = resolveImageMime(ext === 'jpg' ? 'image/jpeg' : `image/${ext || 'png'}`, buf)
         const data = buf.toString('base64')
         const thumb = buf.byteLength > PICK_IMAGES_PREVIEW_MIN_BYTES
           ? nativeImage.createFromBuffer(buf).resize({ width: PICK_IMAGES_PREVIEW_WIDTH }).toDataURL().replace(/^data:[^;]+;base64,/, '')

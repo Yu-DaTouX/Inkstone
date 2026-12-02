@@ -1,4 +1,5 @@
 import { pick } from '../../shared/ui-lang'
+import { resolveImageMime } from '../../shared/image-mime'
 import type { IpcRegistrar } from './registrar'
 import { isAbsolute, join } from 'node:path'
 import { existsSync } from 'node:fs'
@@ -284,7 +285,8 @@ export function registerFilesIpc(ipc: IpcRegistrar, deps: FilesIpcDeps): void {
     const file = await managedAttachment(url)
     if (!file) return { ok: false }
     try {
-      return { ok: true, data: (await readFile(file.path)).toString('base64'), mimeType: file.mimeType }
+      const buf = await readFile(file.path)
+      return { ok: true, data: buf.toString('base64'), mimeType: resolveImageMime(file.mimeType, buf) }
     } catch { return { ok: false } }
   })
   handle('yan:attachments:usage',() => attachmentsUsage(join(YAN_DIR, 'attachments')))

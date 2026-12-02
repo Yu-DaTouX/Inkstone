@@ -16,7 +16,7 @@ const plugin = {
   name: 'files-ipc-fixtures',
   setup(api) {
     api.onResolve({ filter: /^\.\.?\/paths$/ }, () => ({ path: 'paths', namespace: 'fixture' }))
-    api.onResolve({ filter: /^\.\.?\// }, (args) => (args.kind === 'entry-point' || args.path === '../attachment-file' ? undefined : { path: args.path, namespace: 'inert' }))
+    api.onResolve({ filter: /^\.\.?\// }, (args) => (args.kind === 'entry-point' || args.path === '../attachment-file' || args.path === '../../shared/image-mime' ? undefined : { path: args.path, namespace: 'inert' }))
     api.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: `exports.YAN_DIR = ${JSON.stringify(yanDir)}`, loader: 'js' }))
     api.onLoad({ filter: /.*/, namespace: 'inert' }, () => ({ contents: 'module.exports = new Proxy({}, { get: () => () => undefined })', loader: 'js' }))
   }
@@ -49,6 +49,10 @@ try {
   assert.deepEqual({ ok: good.ok, mimeType: good.mimeType, data: good.data }, { ok: true, mimeType: 'image/png', data: png.toString('base64') }, '附件目录内的内容寻址图片原样读回')
   const jpg = await read(url(join(attachments, `${'b'.repeat(40)}.jpg`)))
   assert.equal(jpg.ok === true && jpg.mimeType, 'image/jpeg', 'jpg 的 MIME 是 image/jpeg')
+  const fakeJpg = Buffer.concat([Buffer.from('RIFF'), Buffer.from([0x24, 0x00, 0x00, 0x00]), Buffer.from('WEBP')])
+  await writeFile(join(attachments, `${'1'.repeat(40)}.jpg`), fakeJpg)
+  const sniffed = await read(url(join(attachments, `${'1'.repeat(40)}.jpg`)))
+  assert.equal(sniffed.ok === true && sniffed.mimeType, 'image/webp', '扩展名为 .jpg 但实际为 WebP 时按魔数返回 image/webp')
 
   for (const [label, target] of [
     ['非内容寻址文件名', join(attachments, 'notes.txt')],

@@ -1,4 +1,5 @@
 import { pick } from '../shared/ui-lang'
+import { resolveImageMime } from '../shared/image-mime'
 import { ANTIGRAVITY_PROVIDER } from '../shared/antigravity'
 import { AntigravityBackend, type AntigravityHost } from './antigravity-backend'
 import { isRestoredReadonly, restoredReadonlyMessage } from './restored-readonly'
@@ -3076,14 +3077,15 @@ export class AgentController extends EventEmitter {
   ): Promise<{ ok: boolean; error?: string }> {
     if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
     if (!autoContinue) this.autoContinue.invalidate()
+    const normalizedImages = images?.map((i) => ({ data: i.data, mimeType: resolveImageMime(i.mimeType, i.data) }))
     const sendToPi = (): Promise<{ ok: boolean; error?: string }> => {
       const sessionId = this.state?.sessionId
       return this.withOperation('send', expectGeneration, () => this.withReadyLocalModel(sessionId, autoContinue,
-        () => this.withExecutionAdmission(() => this.sendAdmitted(text, images, mode, autoContinue))))
+        () => this.withExecutionAdmission(() => this.sendAdmitted(text, normalizedImages, mode, autoContinue))))
     }
     if (this.acp.connection) {
       if (autoContinue) return { ok: false, error: pick('Antigravity 不支持流式自动续跑。', 'Antigravity does not support automatic stream continuation.') }
-      return this.acp.route(mode === 'steer' ? 'steering' : 'followUp', text, images, expectGeneration, sendToPi)
+      return this.acp.route(mode === 'steer' ? 'steering' : 'followUp', text, normalizedImages, expectGeneration, sendToPi)
     }
     return sendToPi()
   }
@@ -3145,7 +3147,7 @@ export class AgentController extends EventEmitter {
     if (this.loopGuard.blocking) return { ok: false, error: pick('正在按流式防护终止本次生成，请稍候再发送', 'Stream guard is stopping generation. Try sending again shortly') }
     const payload: Record<string, unknown> = { message: text }
     if (images?.length) {
-      payload.images = images.map((i) => ({ type: 'image', data: i.data, mimeType: i.mimeType }))
+      payload.images = images.map((i) => ({ type: 'image', data: i.data, mimeType: resolveImageMime(i.mimeType, i.data) }))
     }
 
     return this.queue.run(async () => {

@@ -9,6 +9,7 @@ import type { CapabilityCommandResult } from './capability-server'
 import { ANTIGRAVITY_PROVIDER } from '../shared/antigravity'
 import { mcpApprovalNeeded } from '../shared/mcp-approval'
 import { THINKING_LEVELS } from '../shared/thinking-levels'
+import { resolveImageMime } from '../shared/image-mime'
 import { runMcpCommand, type McpCommandHost } from './agent-commands/mcp-command'
 import type { AntigravityMcpService } from './antigravity-mcp'
 import { describeMcpTool, type McpCallOutcome } from './mcp/tool-service'
@@ -94,7 +95,10 @@ export async function openAntigravityDelegation(script: string, active: () => De
             'call', { serverId: service.name, toolName: params.name, arguments: args }, signal)
           const data = response.data as McpCallOutcome
           const images = await Promise.all((data.images ?? []).slice(0, MAX_RELAYED_IMAGES).map(async (file) => {
-            try { return { type: 'image' as const, data: (await readFile(file)).toString('base64'), mimeType: imageMime(file) } } catch { return null }
+            try {
+              const buf = await readFile(file)
+              return { type: 'image' as const, data: buf.toString('base64'), mimeType: resolveImageMime(imageMime(file), buf) }
+            } catch { return null }
           }))
           return { content: [{ type: 'text' as const, text: data.text }, ...images.filter((image) => image !== null)], ...(data.toolError ? { isError: true } : {}) }
         }
@@ -105,7 +109,8 @@ export async function openAntigravityDelegation(script: string, active: () => De
             const path = typeof summary.savedTo === 'string' ? summary.savedTo : ''
             const mimeType = typeof summary.mimeType === 'string' ? summary.mimeType : 'image/png'
             if (!path) return result({ error: 'Screenshot was not saved.' }, true)
-            return { content: [{ type: 'image' as const, data: (await readFile(path)).toString('base64'), mimeType }] }
+            const buf = await readFile(path)
+            return { content: [{ type: 'image' as const, data: buf.toString('base64'), mimeType: resolveImageMime(mimeType, buf) }] }
           }
           if (turn.mode === 'plan') return result({ error: 'Plan mode does not permit browser actions; use browser_screenshot to look.' }, true)
           if (typeof args.code !== 'string' || !args.code.trim()) return result({ error: 'browser_run needs code.' }, true)

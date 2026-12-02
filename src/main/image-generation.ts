@@ -1,4 +1,5 @@
 import { pick } from '../shared/ui-lang'
+import { detectImageMimeFromBytes } from '../shared/image-mime'
 import { randomUUID } from 'node:crypto'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path'
@@ -296,7 +297,10 @@ async function loadSources(paths: string[] | undefined, roots: { cwd?: string; a
     const info = await stat(source).catch(() => null)
     if (!info?.isFile()) throw new ImageProviderError('image_source_missing', raw)
     if (info.size > MAX_SOURCE_BYTES) throw new ImageProviderError('image_source_too_large', raw)
-    out.push({ name: path.split(/[\\/]/).pop() ?? 'source', mime, bytes: await readFile(source) })
+    const bytes = await readFile(source)
+    const detected = detectImageMimeFromBytes(bytes)
+    const resolvedMime: SourceImage['mime'] = detected === 'image/png' || detected === 'image/jpeg' || detected === 'image/webp' ? detected : mime
+    out.push({ name: path.split(/[\\/]/).pop() ?? 'source', mime: resolvedMime, bytes })
   }
   return out
 }

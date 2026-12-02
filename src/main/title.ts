@@ -5,6 +5,7 @@ import { PiRpc } from './protocol'
 import { PI_AGENT_DIR, YAN_DIR } from './paths'
 import { ANTIGRAVITY_PROVIDER } from '../shared/antigravity'
 import { stripTitleMarkdown } from '../shared/title-text'
+import { resolveImageMime } from '../shared/image-mime'
 
 const TITLES_FILE = join(YAN_DIR, 'titles.json')
 
@@ -268,7 +269,7 @@ export async function generateTitle(opts: {
         await rpc.command('prompt', {
           message: buildPrompt(samples),
           ...(opts.images?.length
-            ? { images: opts.images.map((i) => ({ type: 'image', data: i.data, mimeType: i.mimeType })) }
+            ? { images: opts.images.map((i) => ({ type: 'image', data: i.data, mimeType: resolveImageMime(i.mimeType, i.data) })) }
             : {})
         })
       } catch (e) {

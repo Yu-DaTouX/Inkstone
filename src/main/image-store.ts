@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileUrl } from '../shared/file-url'
+import { resolveImageMime } from '../shared/image-mime'
 
 function extOf(mimeType: string): string | null {
   const m = mimeType.toLowerCase()
@@ -13,7 +14,7 @@ function extOf(mimeType: string): string | null {
 }
 
 export function imageFile(dir: string, mimeType: string, data: string): string | null {
-  const ext = extOf(mimeType)
+  const ext = extOf(resolveImageMime(mimeType, data))
   return ext ? join(dir, `${createHash('sha1').update(data, 'latin1').digest('hex')}.${ext}`) : null
 }
 
