@@ -77,6 +77,10 @@ export async function runSessionHistoryTests(ok, history, chainService) {
     const fromOld = await history.readChainMessages(a, chains)
     ok(fromOld?.messages.length === 3 && fromOld.messages[0].text === '第一段的问题', '从旧段打开也拿到完整时间线')
 
+    const emptyBranch = await history.readChainMessages(b, chains, undefined, undefined, undefined, null)
+    ok(emptyBranch?.messages.length === 2 && emptyBranch.messages.every(message => message.id.startsWith('history:s-a:')), '活动段回到根时保留上一段')
+    ok(await history.readChainMessages(b, chains, undefined, undefined, undefined, 'not-saved') === null, '不能把缺失选中叶子的旧段当成完整结果')
+
     const c = await writeSession('c.jsonl', 's-c', ['第三段'])
     await chains.link(b, c, 'h-2')
     await rm(b)

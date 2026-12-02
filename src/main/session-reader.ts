@@ -10,6 +10,7 @@ import type { ContextFrom, UIMessage } from '../shared/ipc'
 
 const MAX_LINE_BYTES = 48 * 1024 * 1024
 const BYTE_LINE_BUFFER_LIMIT = 8 * 1024 * 1024
+const DEFERRED_IMAGE_LINE_BYTES = 256 * 1024
 
 const MAX_TEXT = 64 * 1024
 
@@ -89,6 +90,7 @@ interface LinkedEntry {
   id?: string
   parentId?: string | null
   value?: unknown
+  range?: { start: number; length: number }
   meta?: boolean
   compaction?: SessionCompactionInfo
 }
@@ -113,8 +115,19 @@ function linkOfHead(head: string): LinkedEntry {
   }
 }
 
-function leafPath(entries: readonly LinkedEntry[], linked = true): LinkedEntry[] {
-  const leaf = entries.findLast((entry) => !entry.meta) ?? entries.at(-1)
+function linkOfRecordLine(rawLine: string, head: string): LinkedEntry {
+  if (head.startsWith('{"type":"custom","customType":')) {
+    const tail = /,"id":"([^"\\]+)","parentId":(null|"([^"\\]*)"),"timestamp":"[^"\\]+"\}\r?$/.exec(rawLine.slice(-LINE_HEAD_CHARS))
+    if (tail) return { id: tail[1], parentId: tail[2] === 'null' ? null : tail[3] }
+    try { return linkOf(JSON.parse(rawLine)) } catch { }
+  }
+  return linkOfHead(head)
+}
+
+function leafPath(entries: readonly LinkedEntry[], linked = true, leafId?: string): LinkedEntry[] {
+  const leaf = leafId === undefined
+    ? entries.findLast((entry) => !entry.meta) ?? entries.at(-1)
+    : entries.findLast((entry) => entry.id === leafId)
   if (!linked || !leaf?.id) return [...entries]
   const parents = new Map<string, string | null | undefined>()
   for (const entry of entries) if (entry.id) parents.set(entry.id, entry.parentId)
@@ -127,7 +140,7 @@ export function leafBranch(entries: readonly LinkedEntry[], linked = true): Link
   return leafPath(entries, linked).filter((entry) => entry.value !== undefined)
 }
 
-type ReadOptions = { localizeImage?: (mimeType: string, data: string) => string; fullText?: boolean }
+type ReadOptions = { localizeImage?: (mimeType: string, data: string) => string; fullText?: boolean; leafId?: string | null }
 const inFlight = new Map<string, Promise<ReadResult | null>>()
 const localizers = new WeakMap<NonNullable<ReadOptions['localizeImage']>, number>()
 let localizerSeq = 0
@@ -259,9 +272,9 @@ function freezeSnapshot<T>(value: T): T {
 
 export async function readSessionMessages(path: string, opts?: ReadOptions): Promise<ReadResult | null> {
   try {
+    if (opts?.fullText || opts?.leafId !== undefined) return (await readStable(path, opts))?.result ?? null
     const canonical = await realpath(path)
     const version = await stat(path, { bigint: true })
-    if (opts?.fullText) return (await readStable(path, opts))?.result ?? null
     let localizer = 0
     if (opts?.localizeImage) {
       localizer = localizers.get(opts.localizeImage) ?? ++localizerSeq
@@ -294,6 +307,9 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
       const size = Number(before.size)
       if (!before.isFile() || !Number.isSafeInteger(size)) return null
       const projector = new SessionItemProjector(opts?.localizeImage)
+      const fullText = opts?.fullText || opts?.leafId !== undefined
+      const deferImages = attempt === 0 && !fullText && !!opts?.localizeImage && size > MAX_SNAPSHOT_BYTES
+      let lineStart = 0, lineEnd = 0
       let total = 0, truncated = 0
       let sessionId: string | undefined, sourceCwd: string | undefined, contextFrom: ContextFrom | undefined
       let parts: string[] = [], chars = 0, discarded = false, hasMessage = false, scanTail = '', lineHead = ''
@@ -359,12 +375,16 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
               linkedEntry = linkOf(entry)
               const message = entryMessage(entry)
               if (message) {
-                const result = opts?.fullText ? { value: message, cut: 0 } : truncateDeep(message)
-                linkedEntry.value = result.value; truncated += result.cut; total++
+                const result = fullText ? { value: message, cut: 0 } : truncateDeep(message)
+                const length = lineEnd - lineStart
+                if (deferImages && length >= DEFERRED_IMAGE_LINE_BYTES && length <= BYTE_LINE_BUFFER_LIMIT && rawLine.includes('"type":"image"')) {
+                  linkedEntry.range = { start: lineStart, length }
+                } else linkedEntry.value = result.value
+                truncated += result.cut; total++
               }
             } catch { }
             if (!isHeader) link(linkedEntry ?? linkOfHead(head))
-          } else if (!isHeader) link(compactionLinked ?? linkOfHead(head))
+          } else if (!isHeader) link(compactionLinked ?? linkOfRecordLine(rawLine, head))
         }
       }
       const buffer = Buffer.allocUnsafe(64 * 1024)
@@ -412,6 +432,7 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
         const bytes = buffer.subarray(0, bytesRead)
         let start = 0
         for (let end = bytes.indexOf(10); end >= 0; end = bytes.indexOf(10, start)) {
+          lineEnd = offset - bytesRead + end
           if (lineBytes || slowDecoder) {
             append(bytes.subarray(start, end))
             finish()
@@ -419,6 +440,7 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
             flush(bytes.toString('utf8', start, end))
           }
           start = end + 1
+          lineStart = lineEnd + 1
         }
         append(bytes.subarray(start))
       }
@@ -428,14 +450,18 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
           after.size < before.size || current.size < before.size ||
           (after.size === before.size && !sameVersion(before, after)) ||
           (current.size === before.size && !sameVersion(before, current))) continue
+      lineEnd = size
       if (after.size === before.size && current.size === before.size) finish()
-      const activePath = leafPath(entries, linked)
+      const leafId = opts?.leafId
+      if (typeof leafId === 'string' && (!linked || !entries.some((entry) => entry.id === leafId))) return null
+      const activePath = leafId === null ? [] : leafPath(entries, linked, leafId)
       entries.length = 0
+      if (leafId !== undefined) contextFrom = undefined
       const compactionIdx = activePath.findLastIndex((entry) => !!entry.compaction)
       let compaction: SessionCompactionInfo | undefined
       if (compactionIdx >= 0) {
         const picked = activePath[compactionIdx].compaction!
-        const firstPostEntryId = activePath.slice(compactionIdx + 1).find((entry) => entry.value !== undefined && entry.id)?.id
+        const firstPostEntryId = activePath.slice(compactionIdx + 1).find((entry) => (entry.value !== undefined || entry.range) && entry.id)?.id
         compaction = { ...picked, ...(firstPostEntryId ? { firstPostEntryId } : {}) }
         contextFrom = {
           ...(picked.firstKeptEntryId ? { firstKeptEntryId: picked.firstKeptEntryId } : {}),
@@ -443,15 +469,31 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
         }
       }
       let sliceStart = performance.now()
+      let reread = false
       for (const entry of activePath) {
-        if (entry.value === undefined) continue
-        projector.appendPersisted(entry.value, entry.id)
+        let value = entry.value
+        if (entry.range) {
+          const { start, length } = entry.range
+          let read = 0
+          while (read < length) {
+            const { bytesRead } = await fh.read(lineBuffer, read, length - read, start + read)
+            if (!bytesRead) throw new Error('Session changed')
+            read += bytesRead
+          }
+          const message = entryMessage(JSON.parse(lineBuffer.toString('utf8', 0, length)))
+          if (!message) throw new Error('Session changed')
+          value = truncateDeep(message).value
+          reread = true
+        }
+        if (value === undefined) continue
+        projector.appendPersisted(value, entry.id)
         entry.value = undefined
         if (performance.now() - sliceStart > PROJECTION_SLICE_MS) {
           await new Promise<void>(resolve => setImmediate(resolve))
           sliceStart = performance.now()
         }
       }
+      if (reread && (!sameVersion(after, await fh.stat({ bigint: true })) || !sameVersion(current, await stat(path, { bigint: true })))) continue
       return { version: before, result: { messages: projector.uiMessages(), total, truncated, bytes: size,
         ...(sessionId ? { sessionId } : {}), ...(sourceCwd ? { sourceCwd } : {}), ...(contextFrom ? { contextFrom } : {}), ...(compaction ? { compaction } : {}) } }
     } catch { if (attempt === 0) continue; return null }

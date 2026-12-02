@@ -26,10 +26,15 @@ try {
     msg('u2b', 'a1', 'user', '第二句 B') +
     msg('a2b', 'u2b', 'assistant', '回复 B') +
     line({ type: 'model_change', id: 'mc', parentId: 'a2b', provider: 'fake', modelId: 'm' }) +
-    msg('u3', 'mc', 'user', '第三句'))
+    line({ type: 'custom', customType: 'codemode-store', data: { id: 'nested', parentId: 'u2a', text: 'x'.repeat(5000) }, id: 'store', parentId: 'mc', timestamp: '2026-12-03T00:00:00.000Z' }) +
+    msg('u3', 'store', 'user', '第三句'))
   const result = await readSessionMessages(branched)
   assert.deepEqual(texts(result), ['第一句', '回复一', '第二句 B', '回复 B', '第三句'], '只读当前叶子所在分支')
   assert.deepEqual(result.messages.map((m) => m.entryId), ['u1', 'a1', 'u2b', 'a2b', 'u3'])
+  assert.deepEqual(texts(await readSessionMessages(branched, { leafId: 'a2a' })), ['第一句', '回复一', '第二句 A', '回复 A'], '原生叶子读旧支，不复用磁盘默认分支的缓存')
+  assert.deepEqual(texts(await readSessionMessages(branched, { leafId: null })), [], '原生叶子为空时不回退到文件末尾')
+  assert.equal(await readSessionMessages(branched, { leafId: 'missing' }), null, '尚未落盘的叶子允许调用方回退到 RPC')
+  assert.deepEqual(texts(await readSessionMessages(branched)), texts(result), '显式读取不污染默认叶子缓存')
 
   const backToA = join(dir, 'back-to-a.jsonl')
   await writeFile(backToA, head +

@@ -1,4 +1,4 @@
-import { planHistoryRead } from '../shared/session-chain'
+import { normalizeChainKey, planHistoryRead } from '../shared/session-chain'
 import { readSessionMessages, type ReadResult, type SessionCompactionInfo } from './session-reader'
 import type { SessionChainStore } from './session-chain-service'
 import type { UIMessage } from '../shared/ipc'
@@ -19,12 +19,13 @@ export async function readChainMessages(
   chains: SessionChainStore | null | undefined,
   hydrate?: HistorySegmentHydrator,
   localizeImage?: HistoryImageLocalizer,
-  fullText?: boolean
+  fullText?: boolean,
+  leafId?: string | null
 ): Promise<ReadResult | null> {
-  const readOne = async (file: string): Promise<ReadResult | null> => {
-    const result = await readSessionMessages(file, { localizeImage, fullText }).catch(() => null)
+  const readOne = async (file: string, selectedLeaf?: string | null): Promise<ReadResult | null> => {
+    const result = await readSessionMessages(file, { localizeImage, fullText, leafId: selectedLeaf }).catch(() => null)
     if (!result) return null
-    const isolated = structuredClone(result.messages)
+    const isolated = fullText || selectedLeaf !== undefined ? result.messages : structuredClone(result.messages)
     let messages = hydrate
       ? await hydrate(file, isolated).catch(() => isolated)
       : isolated
@@ -34,9 +35,11 @@ export async function readChainMessages(
     return { ...result, messages }
   }
 
-  if (process.env.YAN_NO_CHAIN_HISTORY === '1') return readOne(headFile)
-  if (!chains) return readOne(headFile)
-  const files = await historyFiles(headFile, chains)
+  if (process.env.YAN_NO_CHAIN_HISTORY === '1' || !chains) return readOne(headFile, leafId)
+  const history = await historyFiles(headFile, chains)
+  const targetIndex = leafId === undefined ? -1 : history.indexOf(normalizeChainKey(headFile) ?? headFile)
+  const files = leafId === undefined ? history : targetIndex >= 0 ? history.slice(0, targetIndex + 1) : [headFile]
+  const activeFile = files.at(-1)
 
   const messages: ReadResult['messages'] = []
   let total = 0
@@ -50,12 +53,12 @@ export async function readChainMessages(
   let missing = 0
 
   for (const file of files) {
-    const result = await readOne(file)
+    const result = await readOne(file, file === activeFile ? leafId : undefined)
     if (!result) {
+      if (file === activeFile && leafId !== undefined) return null
       missing += 1
       continue
     }
-    const activeFile = files.at(-1)
     messages.push(...result.messages.map(message => file === activeFile ? message : {
       ...message,
       id: `history:${result.sessionId ?? file}:${message.id}`
@@ -66,7 +69,7 @@ export async function readChainMessages(
     if (read === 0) sourceCwd = result.sourceCwd
     else if (sourceCwd !== result.sourceCwd) sourceCwd = undefined
     if (result.sessionId) sessionId = result.sessionId
-    if (file === files.at(-1)) {
+    if (file === activeFile) {
       contextFrom = result.contextFrom
       compaction = result.compaction
     }
