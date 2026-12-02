@@ -17,7 +17,7 @@ await build({ stdin: { resolveDir: process.cwd(), contents: `
   export { useStore, pendingSendsForView } from './src/renderer/src/state/store'
   export { useTerminalJobs } from './src/renderer/src/state/terminal-jobs'
   export { answerStopConfirm, stopConfirmSummary } from './src/renderer/src/features/session/stop-with-background'
-  export { materializeWorktreeIntent, setWorktreeIntent } from './src/renderer/src/features/composer/worktree-intent'
+  export { isWorktreeStarting, materializeWorktreeIntent, setWorktreeIntent } from './src/renderer/src/features/composer/worktree-intent'
   export { useQueueAdapter } from './src/renderer/src/t3/adapters/composer-queue'
 ` }, outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', alias: { '@/state/store': './src/renderer/src/state/store' }, define: { 'import.meta.env.DEV': 'false', 'import.meta.env.PROD': 'true' }, plugins: [{ name: 'adapter-ports', setup(b) {
   b.onResolve({ filter: /^@\/state\/store$/ }, (a) => a.importer.endsWith('composer-queue.ts') ? { path: 'store-proxy', namespace: 'queue-port' } : undefined)
@@ -25,7 +25,7 @@ await build({ stdin: { resolveDir: process.cwd(), contents: `
   b.onResolve({ filter: /^(react|\.\.\/\.\.\/i18n|\.\.\/\.\.\/ui)$/ }, (a) => a.importer.endsWith('composer-queue.ts') ? { path: a.path, namespace: 'queue-port' } : undefined)
   b.onLoad({ filter: /.*/, namespace: 'queue-port' }, (a) => ({ contents: a.path === 'store-proxy' ? `import { useStore as real } from 'audit-real-store'; export { pendingSendsForView } from 'audit-real-store'; export const useStore = Object.assign(fn => fn(real.getState()), { getState: real.getState, setState: real.setState })` : a.path === 'react' ? 'export const useCallback = f=>f, useMemo = f=>f()' : a.path.endsWith('i18n') ? 'export const useT = () => key => key' : 'export const showToast = (_, options) => { globalThis.undoClear = options.action.onAction }' }))
 }}] })
-const { useStore, pendingSendsForView, useTerminalJobs, answerStopConfirm, stopConfirmSummary, useQueueAdapter, materializeWorktreeIntent, setWorktreeIntent } = await import(pathToFileURL(outfile).href)
+const { useStore, pendingSendsForView, useTerminalJobs, answerStopConfirm, stopConfirmSummary, useQueueAdapter, isWorktreeStarting, materializeWorktreeIntent, setWorktreeIntent } = await import(pathToFileURL(outfile).href)
 const get = useStore.getState
 const baseline = get()
 const runtime = (id) => ({ sessionId: id, runId: `run-${id}`, generation: 1 })
@@ -48,10 +48,13 @@ const record = (name, data) => console.log(name, JSON.stringify(data))
   useStore.setState({ syncRunners: async () => { if (!get().runners.some(item => item.id === 'run-new')) useStore.setState({ runners: [...get().runners, worktreeRunner] }) } })
   setWorktreeIntent('run-A')
   const move = materializeWorktreeIntent(key => key)
+  assert.equal(isWorktreeStarting('run-A'), true)
   switchView('B')
   useStore.setState({ attachments: [] })
   created({ ok: true, runId: 'run-new', sessionId: 'new' })
   const outcome = await move
+  assert.equal(isWorktreeStarting('run-A'), false)
+  assert.equal(isWorktreeStarting('run-new'), false)
   assert.equal(outcome.kind, 'created')
   assert.equal(outcome.shown(), false)
   assert.deepEqual(outcome.expected, { sessionId: 'new', runId: 'run-new', generation: 7 })

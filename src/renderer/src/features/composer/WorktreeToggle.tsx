@@ -7,7 +7,7 @@ import { Toggle } from '../../ui'
 import { composerDraftForView, composerDraftKey } from '../../state/composer-recovery'
 import { saveDraft } from './draft-store'
 import { nav } from '../../state/slices/runtime'
-import { isCreatedWorktreeView, setWorktreeIntent, useWorktreeIntended } from './worktree-intent'
+import { isCreatedWorktreeView, setWorktreeIntent, useWorktreeIntended, useWorktreeStarting } from './worktree-intent'
 
 export function WorktreeToggle({ text }: { text?: string } = {}): ReactElement | null {
   const t = useT()
@@ -25,13 +25,15 @@ export function WorktreeToggle({ text }: { text?: string } = {}): ReactElement |
   const git = useGitFolder(branch ? undefined : runner?.cwd, fresh)
   const runKey = runner ? runner.runId ?? runner.id : undefined
   const intended = useWorktreeIntended(runKey)
+  const starting = useWorktreeStarting(runKey)
   if (!runner || !fresh || (!branch && !git)) return null
 
-  const selected = !!branch || intended
-  const tip = branch ? t('composer.worktree.on', { branch }) : intended ? t('composer.worktree.pending') : t('composer.worktree.off')
+  const activeBusy = busy || starting
+  const selected = !!branch || intended || starting
+  const tip = branch ? t('composer.worktree.on', { branch }) : intended || starting ? t('composer.worktree.pending') : t('composer.worktree.off')
 
   const change = async (on: boolean): Promise<void> => {
-    if (busy || !fresh || !home) return
+    if (activeBusy || !fresh || !home) return
     if (!branch) {
       setWorktreeIntent(on && runKey ? runKey : null)
       return
@@ -62,14 +64,14 @@ export function WorktreeToggle({ text }: { text?: string } = {}): ReactElement |
         variant="ghost"
         size="md"
         isSelected={selected}
-        isDisabled={busy || !home}
+        isDisabled={activeBusy || !home}
         onChange={(on) => void change(on)}
         tooltip={tip}
         tooltipPlacement="top"
         aria-label={t('composer.worktree.label')}
         className="v3-home-worktree-btn"
         data-testid="composer-worktree"
-        data-busy={busy || undefined}
+        data-busy={activeBusy || undefined}
       >
         <GitBranch size={14} className="v3-home-worktree-icon" aria-hidden />
         <span className="v3-home-worktree-label">{t('composer.worktree.label')}</span>

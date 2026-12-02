@@ -9,7 +9,7 @@ import { expectedRuntimeFor } from '../../state/slices/runtime'
 import { useStore } from '../../state/store'
 import { loadDraft, restoreDraft, saveDraft } from './draft-store'
 
-const useIntent = create<{ runId: string | null }>(() => ({ runId: null }))
+const useIntent = create<{ runId: string | null; starting: Record<string, number> }>(() => ({ runId: null, starting: {} }))
 type WorktreeView = { runId?: string; sessionId?: string }
 type InheritedSelection = { modelId: string; mode?: string; effort?: string }
 type CapabilityResult = { ok: boolean; error?: string }
@@ -17,6 +17,24 @@ const pendingSelections = new Map<string, { view: WorktreeView; selection: Inher
 
 export function useWorktreeIntended(runId: string | undefined): boolean {
   return useIntent((s) => !!runId && s.runId === runId)
+}
+
+export function useWorktreeStarting(runId: string | undefined): boolean {
+  return useIntent((s) => !!runId && (s.starting[runId] ?? 0) > 0)
+}
+
+export function isWorktreeStarting(runId: string | undefined): boolean {
+  return !!runId && (useIntent.getState().starting[runId] ?? 0) > 0
+}
+
+function markStarting(runId: string, delta: 1 | -1): void {
+  useIntent.setState((s) => {
+    const next = (s.starting[runId] ?? 0) + delta
+    const starting = { ...s.starting }
+    if (next > 0) starting[runId] = next
+    else delete starting[runId]
+    return { starting }
+  })
 }
 
 export function setWorktreeIntent(runId: string | null): void {
@@ -136,63 +154,73 @@ export async function materializeWorktreeIntent(t: HostT): Promise<WorktreeOutco
     if (!useIntent.getState().runId) setWorktreeIntent(active)
     return FAILED
   }
-  const created = await before.newSession({ cwd: runner.cwd, projectId: runner.projectId, scope: runner.projectId ? 'project' : 'global', worktree: true })
-  if (!created.ok || !created.runId) return giveUp()
-  const runId = created.runId
-  const shown = () => isCreatedWorktreeView(created)
-  const first = await ownerOf(runId)
-  if (!first) return giveUp()
-  let nextKey = ''
-  if (model?.provider === ANTIGRAVITY_PROVIDER) {
-    const selection = { modelId: model.id, mode: before.session?.antigravity?.mode, effort: before.session?.antigravity?.thinking?.current }
-    const live = new Set(useStore.getState().runners.map((item) => item.runId ?? item.id))
-    for (const id of pendingSelections.keys()) if (!live.has(id) && id !== useStore.getState().activeRunnerId) pendingSelections.delete(id)
-    pendingSelections.set(runId, { view: created, selection })
-    if (shown()) {
-      nextKey = composerDraftKey(useStore.getState())
-      if (nextKey && nextKey !== key) {
-        saveDraft(nextKey, { text: draft, attachments })
-        useStore.getState().setSessionDraft(draft, nextKey)
-      }
-      if (attachments.length) useStore.setState({ attachments })
+  const tracked: string[] = [active]
+  markStarting(active, 1)
+  try {
+    const created = await before.newSession({ cwd: runner.cwd, projectId: runner.projectId, scope: runner.projectId ? 'project' : 'global', worktree: true })
+    if (!created.ok || !created.runId) return giveUp()
+    const runId = created.runId
+    if (runId !== active) {
+      tracked.push(runId)
+      markStarting(runId, 1)
     }
-    if (!(await applySelection(first, selection, shown))) {
+    const shown = () => isCreatedWorktreeView(created)
+    const first = await ownerOf(runId)
+    if (!first) return giveUp()
+    let nextKey = ''
+    if (model?.provider === ANTIGRAVITY_PROVIDER) {
+      const selection = { modelId: model.id, mode: before.session?.antigravity?.mode, effort: before.session?.antigravity?.thinking?.current }
+      const live = new Set(useStore.getState().runners.map((item) => item.runId ?? item.id))
+      for (const id of pendingSelections.keys()) if (!live.has(id) && id !== useStore.getState().activeRunnerId) pendingSelections.delete(id)
+      pendingSelections.set(runId, { view: created, selection })
       if (shown()) {
-        const current = useStore.getState()
-        const currentKey = composerDraftKey(current)
-        const edited = composerDraftForView(current, currentKey).text
-        if (draft && (!edited || edited === draft)) useStore.setState({ editorInject: { text: draft, mode: 'replace' } })
-        if (attachments.length && !current.attachments.length) useStore.setState({ attachments })
-        return FAILED
+        nextKey = composerDraftKey(useStore.getState())
+        if (nextKey && nextKey !== key) {
+          saveDraft(nextKey, { text: draft, attachments })
+          useStore.getState().setSessionDraft(draft, nextKey)
+        }
+        if (attachments.length) useStore.setState({ attachments })
+      }
+      if (!(await applySelection(first, selection, shown))) {
+        if (shown()) {
+          const current = useStore.getState()
+          const currentKey = composerDraftKey(current)
+          const edited = composerDraftForView(current, currentKey).text
+          if (draft && (!edited || edited === draft)) useStore.setState({ editorInject: { text: draft, mode: 'replace' } })
+          if (attachments.length && !current.attachments.length) useStore.setState({ attachments })
+          return FAILED
+        }
+        pendingSelections.delete(runId)
+        if (nextKey && nextKey !== key) {
+          saveDraft(nextKey, { text: '', attachments: [] })
+          useStore.getState().setSessionDraft('', nextKey)
+        }
+        return giveUp()
       }
       pendingSelections.delete(runId)
-      if (nextKey && nextKey !== key) {
-        saveDraft(nextKey, { text: '', attachments: [] })
-        useStore.getState().setSessionDraft('', nextKey)
-      }
-      return giveUp()
     }
-    pendingSelections.delete(runId)
-  }
-  const expected = await ownerOf(runId, first.generation)
-  if (!expected) return giveUp()
-  saveDraft(key, { text: '', attachments: [] })
-  if (key) useStore.getState().setSessionDraft('', key)
-  if (shown()) {
-    if (attachments.length && model?.provider !== ANTIGRAVITY_PROVIDER) useStore.setState({ attachments })
-  } else if (nextKey && nextKey !== key) {
-    saveDraft(nextKey, { text: '', attachments: [] })
-    useStore.getState().setSessionDraft('', nextKey)
-  }
-  void announce(t, runId)
-  const draftKey = expected.sessionId || `run:${runId}`
-  return {
-    kind: 'created',
-    identity: { draftKey, sessionId: expected.sessionId, runId, generation: expected.generation },
-    expected,
-    shown,
-    origin,
-    originRunId: active
+    const expected = await ownerOf(runId, first.generation)
+    if (!expected) return giveUp()
+    saveDraft(key, { text: '', attachments: [] })
+    if (key) useStore.getState().setSessionDraft('', key)
+    if (shown()) {
+      if (attachments.length && model?.provider !== ANTIGRAVITY_PROVIDER) useStore.setState({ attachments })
+    } else if (nextKey && nextKey !== key) {
+      saveDraft(nextKey, { text: '', attachments: [] })
+      useStore.getState().setSessionDraft('', nextKey)
+    }
+    void announce(t, runId)
+    const draftKey = expected.sessionId || `run:${runId}`
+    return {
+      kind: 'created',
+      identity: { draftKey, sessionId: expected.sessionId, runId, generation: expected.generation },
+      expected,
+      shown,
+      origin,
+      originRunId: active
+    }
+  } finally {
+    for (const id of tracked) markStarting(id, -1)
   }
 }
 
