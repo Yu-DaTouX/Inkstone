@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { lstat } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pick } from '../shared/ui-lang'
 import { ANTIGRAVITY_DEFAULT_MODE, ANTIGRAVITY_PROVIDER, isAntigravityMode, type AntigravityEvent, type AntigravityModel, type AntigravityModels } from '../shared/antigravity'
 import { AntigravityHandoffLimitError, antigravityFileDiffs, antigravityPrompt, antigravityStopError, launchAntigravity, normalizeAntigravityImages, scheduleAntigravityToolIdleTimeout, type AntigravitySession, type AntigravitySteer } from './antigravity'
@@ -105,7 +105,7 @@ export interface AntigravityHost<Ctx extends AntigravityRunContext = Antigravity
   readonly messages: UIMessage[]
   readonly nativeRuntime: NativeSessionRuntime | null
   readonly nativeBranchView: boolean
-  readonly nativeSessionExtension: string | undefined
+  readonly antigravityMcpScript: string | undefined
   readonly capabilityOpts: { runnerGeneration?: number; sessionId?: string; projectId?: string } | undefined
   readonly subagentHost: { run(command: string, params: Record<string, unknown>, context: {
     cwd: string; parentSessionId?: string; parentSessionFile?: string; parentRunId?: string
@@ -822,7 +822,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
       session = reuse || launchAntigravity(this.host.cwd)
       const proc = session
       const host = this.host.subagentHost
-      const script = this.host.nativeSessionExtension ? join(dirname(this.host.nativeSessionExtension), 'antigravity-pi-mcp.mjs') : undefined
+      const script = this.host.antigravityMcpScript
       const nativeMcp = !reuse && script ? (this.nativeMcp ??= new McpConnectionManager([])) : undefined
       const mcp = !reuse && script ? await antigravityMcpServices({
         agentDir: PI_AGENT_DIR,

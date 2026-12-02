@@ -153,3 +153,55 @@ export function syncNativeCompactionLines(models: LineModel[], cap: number): Pro
   }
   return withPiSettingsLock(run)
 }
+
+export function clearOwnedLines(
+  settings: Json,
+  owned: Record<string, number>
+): { settings: Json; owned: Record<string, number> } | undefined {
+  const keys = Object.keys(owned)
+  if (keys.length === 0) return undefined
+  const compaction: Json = isObj(settings.compaction) ? { ...settings.compaction } : {}
+  const overrides: Json = isObj(compaction.modelOverrides) ? { ...compaction.modelOverrides } : {}
+  let changed = false
+  for (const key of keys) {
+    const entry = isObj(overrides[key]) ? { ...(overrides[key] as Json) } : undefined
+    if (!entry || entry.reserveTokens !== owned[key]) continue
+    delete entry.reserveTokens
+    if (Object.keys(entry).length > 0) overrides[key] = entry
+    else delete overrides[key]
+    changed = true
+  }
+  if (!changed) return { settings, owned: {} }
+  if (Object.keys(overrides).length > 0) compaction.modelOverrides = overrides
+  else delete compaction.modelOverrides
+  const next = { ...settings }
+  if (Object.keys(compaction).length > 0) next.compaction = compaction
+  else delete next.compaction
+  return { settings: next, owned: {} }
+}
+
+export function clearOwnedNativeCompactionLines(): Promise<void> {
+  const run = async (): Promise<void> => {
+    const file = join(PI_AGENT_DIR, 'settings.json')
+    const recordFile = join(YAN_DIR, 'compaction-lines.json')
+    const owned = await readPersistedJson<Record<string, number>>(
+      recordFile,
+      (value) => {
+        if (!isObj(value)) return {}
+        return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, number] => typeof entry[1] === 'number'))
+      },
+      () => ({})
+    )
+    if (Object.keys(owned).length === 0) return
+    const cleared = await modifyPiSettings<{ cleared: boolean }>(file, (settings) => {
+      if (!settings) return { result: { cleared: false } }
+      const result = clearOwnedLines(settings, owned)
+      if (!result) return { result: { cleared: false } }
+      return result.settings === settings
+        ? { result: { cleared: true } }
+        : { next: result.settings, result: { cleared: true } }
+    })
+    if (cleared.cleared) await atomicWriteFile(recordFile, '{}\n')
+  }
+  return withPiSettingsLock(run)
+}

@@ -43,6 +43,7 @@ import { subagentEndedAbnormally } from '../shared/subagent-outcome'
 import { forkPiArgs, forkPrompt, sideQuestionPrompt, writeForkSession, type SubagentForkSource } from './subagent-fork'
 import { runArtifactPreview, type PreviewHtml } from './artifact-preview-command'
 import { dangerReviewOf } from './agent-commands/danger-confirm'
+import { AUTO_COMPACT_WINDOW_RATIO, DEFAULT_AUTO_COMPACT_TOKENS } from '../shared/context-limits'
 import type { ModelReviewReceiptInput } from './approval-log'
 import {
   applyPatch,
@@ -311,6 +312,8 @@ export interface SubagentOptions {
   recordDangerReview?(review: ModelReviewReceiptInput, origin?: SubagentApprovalOrigin): void
   resolveModelApi?(label: string, origin: { sessionId?: string; runId?: string }): Promise<string | undefined>
   pruneHistory?(): boolean | Promise<boolean>
+  autoCompactTokens?(): number | Promise<number>
+  providerProtocolEnv?(): Record<string, string> | Promise<Record<string, string>>
   extensions?: string[]
   readOnlyExtension?: string
   runReadOnlyCommand?(command: string, params: Record<string, unknown>, cwd: string, signal?: AbortSignal, ownerId?: string): Promise<CapabilityCommandResult>
@@ -1212,7 +1215,10 @@ export class SubagentController {
       ? reapplyPiExtensionSkip({ args: baseArgs, skip: skip.skip, resolved: await (ctx.resolveExtensions ?? resolvePiExtensions)({ cwd, piBin: ctx.piBin }), sourceCwd: skip.cwd, targetCwd: cwd })
       : baseArgs
     if (ctx.createRpc) return ctx.createRpc({ cwd, piBin: ctx.piBin, args })
-    return this.spawnWithApproval(ctx, id, cwd, ctx.piBin, args, { PI_CODING_AGENT_DIR: PI_AGENT_DIR, YAN_DATA_DIR: YAN_DIR, YAN_RUNNER_KIND: 'subagent', ...(ctx.parentSessionFile ? { YAN_PARENT_SESSION_FILE: ctx.parentSessionFile } : {}), ...(isolation === 'controlled-cwd' ? { YAN_READ_ONLY_SUBAGENT: '1' } : {}) }, ctx.runReadOnlyCommand)
+    const rawCap = ctx.autoCompactTokens ? await ctx.autoCompactTokens() : DEFAULT_AUTO_COMPACT_TOKENS
+    const compactionCap = typeof rawCap === 'number' && Number.isFinite(rawCap) && rawCap > 0 ? Math.floor(rawCap) : DEFAULT_AUTO_COMPACT_TOKENS
+    const protocolEnv = ctx.providerProtocolEnv ? await ctx.providerProtocolEnv() : {}
+    return this.spawnWithApproval(ctx, id, cwd, ctx.piBin, args, { PI_CODING_AGENT_DIR: PI_AGENT_DIR, YAN_DATA_DIR: YAN_DIR, YAN_RUNNER_KIND: 'subagent', PI_COMPACTION_STRATEGY: 'fast', PI_COMPACTION_MAX_TOKENS: String(compactionCap), PI_COMPACTION_WINDOW_RATIO: String(AUTO_COMPACT_WINDOW_RATIO), ...(process.env.YAN_COMPACT_REINJECT === '0' ? { PI_COMPACTION_REINJECT: '0' } : {}), PI_PROVIDER_DIAGNOSTICS: '1', PI_PROVIDER_PARALLEL_TOOL_CALLS: '1', PI_PROVIDER_CACHE_POLICY: 'auto', ...protocolEnv, ...(ctx.parentSessionFile ? { YAN_PARENT_SESSION_FILE: ctx.parentSessionFile } : {}), ...(isolation === 'controlled-cwd' ? { YAN_READ_ONLY_SUBAGENT: '1' } : {}) }, ctx.runReadOnlyCommand)
   }
 
   private async createForkRpc(ctx: SubagentOptions, id: string, fork: SubagentForkSource, sessionFile?: string): Promise<SubagentRpc> {

@@ -17,6 +17,7 @@ import { normalizeSubagentId } from '../shared/subagent-id'
 import { writtenPaths } from '../shared/subagent-brief'
 import { THINKING_LEVELS } from '../shared/thinking-levels'
 import { markSubagentResultRead } from './subagent-notify'
+import { DEFAULT_AUTO_COMPACT_TOKENS } from '../shared/context-limits'
 
 const PROGRESS_NOTES = 3
 const PROGRESS_NOTE_CHARS = 200
@@ -114,7 +115,6 @@ export interface SubagentServiceDeps {
   guardExtension?(): string | undefined
   shellExtension?(): string | undefined
   guideExtension?(): string | undefined
-  contextCompactExtension?(): string | undefined
   readOnlyExtension?(): string | undefined
   sideQuestionExtension?(): string | undefined
   runReadOnlyCommand?(command: string, params: Record<string, unknown>, cwd: string, signal?: AbortSignal, ownerId?: string): Promise<CapabilityCommandResult>
@@ -198,7 +198,16 @@ export class SubagentService {
       cwd: s.cwd,
       piBin: s.piBin,
       pruneHistory: async () => (await getSettings()).subagentHistoryPrune !== false,
-      extensions: [this.deps.preambleExtension?.(), this.deps.codemodeExtension?.(), this.deps.shellExtension?.(), this.deps.guardExtension?.(), this.deps.guideExtension?.(), ...(this.deps.providerExtensions?.() ?? []), this.deps.contextCompactExtension?.()].filter((path): path is string => !!path),
+      autoCompactTokens: async () => (await getSettings()).autoCompactTokens ?? DEFAULT_AUTO_COMPACT_TOKENS,
+      providerProtocolEnv: async () => {
+        const current = await getSettings()
+        return {
+          PI_PROVIDER_FAST_MODE: current.fastMode === true ? '1' : '0',
+          PI_PROVIDER_THINKING_DISPLAY: current.thinkingDisplay === 'updates' ? 'updates' : 'summarized',
+          PI_PROVIDER_NATIVE_WEB_SEARCH: current.nativeWebSearch === true ? '1' : '0'
+        }
+      },
+      extensions: [this.deps.preambleExtension?.(), this.deps.codemodeExtension?.(), this.deps.shellExtension?.(), this.deps.guardExtension?.(), this.deps.guideExtension?.(), ...(this.deps.providerExtensions?.() ?? [])].filter((path): path is string => !!path),
       ...(this.deps.readOnlyExtension?.() && this.deps.runReadOnlyCommand ? { readOnlyExtension: this.deps.readOnlyExtension(), runReadOnlyCommand: this.deps.runReadOnlyCommand } : {}),
       ...(this.deps.previewHtml ? { previewHtml: this.deps.previewHtml } : {}),
       confirmDanger: (params, cwd, origin, signal) => this.deps.confirmDanger?.(params, cwd, origin, signal) ?? Promise.resolve(false),

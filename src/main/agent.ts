@@ -23,6 +23,7 @@ import type { ModelReviewReceiptInput } from './approval-log'
 import { runFileTrashCommand } from './agent-commands/file-trash'
 import { runSessionMoveCommand } from './agent-commands/session-move'
 import { runSessionSuggestCommand } from './agent-commands/session-suggest'
+import { runQuotaCommand, type QuotaCommandDeps } from './agent-commands/quota-command'
 import { runArtifactExportImageCommand, runArtifactExportVideoCommand } from './agent-commands/artifact-export'
 import { PiRpc, resolvePi } from './protocol'
 import { assistantModelIdentity } from '../shared/assistant-model'
@@ -75,6 +76,7 @@ import { snapshotQueue } from './queue-items'
 import type { QueueRewriteResult } from './queue-edit'
 import { contextWindowAssumed } from './custom-providers'
 import { attributeCompaction, clearStaleRunning, contextFromEntry, contextFromRun, EMPTY_COMPACTION_ORIGIN, EMPTY_COMPACTION_STATE, measuredAfterCompaction, reduceCompaction, type CompactionOrigin, type CompactionState } from './compaction'
+import { AUTO_COMPACT_WINDOW_RATIO, DEFAULT_AUTO_COMPACT_TOKENS } from '../shared/context-limits'
 import { PI_AGENT_DIR, YAN_DIR } from './paths'
 import { androidAgentEnv } from './android/android-paths'
 import { projectPackageDirs } from './packages'
@@ -167,7 +169,6 @@ import type {
 import { hasUsageNumbers } from '../shared/turns'
 import type { SubagentForkSource } from './subagent-fork'
 import { isUltracodeOn, setUltracodeOn } from './ultracode-sessions'
-import { readPendingModelSwitch, takePendingModelSwitch, writePendingModelSwitch } from './pending-model-switch'
 import { captureMoveContinuation, type SessionMoveAnswer, type SessionMovePrompt } from './session-move'
 import { ensureLocalModelReady } from './local-model-launch'
 
@@ -392,6 +393,7 @@ export interface CapabilityRunOptions {
     root: string,
     request: { width?: number; height?: number; scale?: number; selector?: string; outPath?: string }
   ) => Promise<unknown>
+  quota?: QuotaCommandDeps
 }
 
 async function projectPiPackageArgs(cwd: string): Promise<string[]> {
@@ -437,7 +439,7 @@ export class AgentController extends EventEmitter {
   private rpc: PiRpc | null = null
   private nativeRuntime: NativeSessionRuntime | null = null
   private nativeBranchView = false
-  private nativeSessionExtension?: string
+  private antigravityMcpScript?: string
   private hostToolTokenExtension?: string
   private push: Push
   private cwd: string
@@ -451,7 +453,6 @@ export class AgentController extends EventEmitter {
   private languageExtension?: string
   private userAddressExtension?: string
   private ultracodeExtension?: string
-  private turnModelSwitchExtension?: string
   private deferredModelSwitch?: {
     sessionId: string
     model?: ModelInfo
@@ -463,8 +464,6 @@ export class AgentController extends EventEmitter {
   private phoneToolsExtension?: string
   private computerToolsExtension?: string
   private nativeConfigReader?: McpNativeConfigReader
-  private autoCompactExtension?: string
-  private contextCompactExtension?: string
   private contextUsageExtension?: string
   private imageLabelsExtension?: string
   private repeatGuardExtension?: string
@@ -684,7 +683,7 @@ export class AgentController extends EventEmitter {
       get messages() { return agent.messages },
       get nativeRuntime() { return agent.nativeRuntime },
       get nativeBranchView() { return agent.nativeBranchView },
-      get nativeSessionExtension() { return agent.nativeSessionExtension },
+      get antigravityMcpScript() { return agent.antigravityMcpScript },
       get capabilityOpts() { return agent.capabilityOpts },
       get subagentHost() { return agent.subagentHost },
       get operations() { return agent.operations },
@@ -809,16 +808,13 @@ export class AgentController extends EventEmitter {
     languageExtension?: string
     userAddressExtension?: string
     ultracodeExtension?: string
-    turnModelSwitchExtension?: string
     capabilityGuideExtension?: string
     phoneToolsExtension?: string
     computerToolsExtension?: string
     nativeConfigReader?: McpNativeConfigReader
-    autoCompactExtension?: string
-    contextCompactExtension?: string
     contextUsageExtension?: string
     imageLabelsExtension?: string
-    nativeSessionExtension?: string
+    antigravityMcpScript?: string
     hostToolTokenExtension?: string
     repeatGuardExtension?: string
     bundledSkills?: string[]
@@ -867,6 +863,7 @@ export class AgentController extends EventEmitter {
         root: string,
         request: { width?: number; height?: number; scale?: number; selector?: string; outPath?: string }
       ) => Promise<unknown>
+      quota?: QuotaCommandDeps
     }
     observeRun?: RunObserver
   }) {
@@ -894,16 +891,13 @@ export class AgentController extends EventEmitter {
     this.languageExtension = opts.languageExtension
     this.userAddressExtension = opts.userAddressExtension
     this.ultracodeExtension = opts.ultracodeExtension
-    this.turnModelSwitchExtension = opts.turnModelSwitchExtension
     this.capabilityGuideExtension = opts.capabilityGuideExtension
     this.phoneToolsExtension = opts.phoneToolsExtension
     this.computerToolsExtension = opts.computerToolsExtension
     this.nativeConfigReader = opts.nativeConfigReader
-    this.autoCompactExtension = opts.autoCompactExtension
-    this.contextCompactExtension = opts.contextCompactExtension
     this.contextUsageExtension = opts.contextUsageExtension
     this.imageLabelsExtension = opts.imageLabelsExtension
-    this.nativeSessionExtension = opts.nativeSessionExtension
+    this.antigravityMcpScript = opts.antigravityMcpScript
     this.hostToolTokenExtension = opts.hostToolTokenExtension
     this.repeatGuardExtension = opts.repeatGuardExtension
     this.bundledSkills = opts.bundledSkills ?? []
@@ -1061,12 +1055,14 @@ export class AgentController extends EventEmitter {
     this.setConn('starting')
 
     const probe = resolvePi({ override: this.piBin })
-    const [, userSkillArgs, version, bashAvailable] = await Promise.all([
+    const [, userSkillArgs, version, bashAvailable, desktopSettings] = await Promise.all([
       this.ensureCapability(),
       this.userSkills ? this.userSkills().catch(() => [] as string[]) : Promise.resolve([] as string[]),
       probe.home ? readFile(join(probe.home, 'package.json'), 'utf8').then(text => JSON.parse(text).version as string).catch(() => undefined) : Promise.resolve(undefined),
-      hasBash()
+      hasBash(),
+      getSettings().catch(() => null)
     ])
+    const autoCompactTokens = desktopSettings?.autoCompactTokens ?? DEFAULT_AUTO_COMPACT_TOKENS
     const nativeTools = nativePiToolsSupported(version)
     const projectPackageArgs = nativeTools ? [] : await projectPiPackageArgs(this.cwd)
     const shellFallback = !bashAvailable
@@ -1078,7 +1074,6 @@ export class AgentController extends EventEmitter {
       args: skipLaunch ? skipLaunch.args : agentOwnedPiArgs([
         '--no-extensions',
         ...(this.hostToolTokenExtension ? ['--extension', this.hostToolTokenExtension] : []),
-        ...(this.nativeSessionExtension ? ['--extension', this.nativeSessionExtension] : []),
         ...(nativeTools && this.codemodeExtension ? ['--extension', this.codemodeExtension] : []),
         ...(this.questionExtension ? ['--extension', this.questionExtension] : []),
         ...(this.shellFallbackExtension ? ['--extension', this.shellFallbackExtension] : []),
@@ -1087,11 +1082,9 @@ export class AgentController extends EventEmitter {
         ...(this.languageExtension ? ['--extension', this.languageExtension] : []),
         ...(this.userAddressExtension ? ['--extension', this.userAddressExtension] : []),
         ...(this.ultracodeExtension ? ['--extension', this.ultracodeExtension] : []),
-        ...(this.turnModelSwitchExtension ? ['--extension', this.turnModelSwitchExtension] : []),
         ...(this.capabilityGuideExtension
           ? ['--extension', this.capabilityGuideExtension]
           : []),
-        ...(this.autoCompactExtension ? ['--extension', this.autoCompactExtension] : []),
         ...(this.imageLabelsExtension ? ['--extension', this.imageLabelsExtension] : []),
         ...(this.repeatGuardExtension ? ['--extension', this.repeatGuardExtension] : []),
         ...(this.phoneToolsExtension ? ['--extension', this.phoneToolsExtension] : []),
@@ -1099,7 +1092,6 @@ export class AgentController extends EventEmitter {
         ...(this.dangerGuardExtension ? ['--extension', this.dangerGuardExtension] : []),
         ...this.providerExtensions.flatMap((path) => ['--extension', path]),
         ...(this.promptSuggestionExtension ? ['--extension', this.promptSuggestionExtension] : []),
-        ...(this.contextCompactExtension ? ['--extension', this.contextCompactExtension] : []),
         ...(this.contextUsageExtension ? ['--extension', this.contextUsageExtension] : []),
         ...this.bundledSkills.flatMap((skill) => ['--skill', skill]),
         ...userSkillArgs.flatMap((skill) => ['--skill', skill]),
@@ -1113,7 +1105,16 @@ export class AgentController extends EventEmitter {
       env: {
         YAN_DATA_DIR: YAN_DIR,
         PI_CODING_AGENT_DIR: PI_AGENT_DIR,
-        ...(this.nativeSessionExtension ? { YAN_NATIVE_BRIDGE: '1' } : {}),
+        PI_COMPACTION_STRATEGY: 'fast',
+        PI_COMPACTION_MAX_TOKENS: String(autoCompactTokens),
+        PI_COMPACTION_WINDOW_RATIO: String(AUTO_COMPACT_WINDOW_RATIO),
+        ...(process.env.YAN_COMPACT_REINJECT === '0' ? { PI_COMPACTION_REINJECT: '0' } : {}),
+        PI_PROVIDER_DIAGNOSTICS: '1',
+        PI_PROVIDER_PARALLEL_TOOL_CALLS: '1',
+        PI_PROVIDER_CACHE_POLICY: 'auto',
+        PI_PROVIDER_FAST_MODE: desktopSettings?.fastMode === true ? '1' : '0',
+        PI_PROVIDER_THINKING_DISPLAY: desktopSettings?.thinkingDisplay === 'updates' ? 'updates' : 'summarized',
+        PI_PROVIDER_NATIVE_WEB_SEARCH: desktopSettings?.nativeWebSearch === true ? '1' : '0',
         ...(shellFallback ? { YAN_SHELL: 'powershell' } : {}),
         ...(this.capabilityOpts?.sessionId
           ? { YAN_SESSION_ID: this.capabilityOpts.sessionId }
@@ -1142,14 +1143,9 @@ export class AgentController extends EventEmitter {
     this.rpc = rpc
     this.rpcInstanceId = randomUUID()
     this.activateApprovals?.(this.approvalOwner())
-    this.nativeRuntime = new NativeSessionRuntime(
-      { command: (type, payload, options) => rpc.command(type, payload, options) },
-      undefined,
-      (receipt) => {
-        if (this.rpc !== rpc || receipt.op !== 'model_select') return
-        void this.refreshStateWithThinkingLevels()
-      }
-    )
+    this.nativeRuntime = new NativeSessionRuntime({
+      command: (type, payload, options) => rpc.command(type, payload, options)
+    })
 
     this.spawnFailure = undefined
     this.startupStderr = []
@@ -1210,7 +1206,6 @@ export class AgentController extends EventEmitter {
 
     rpc.on('ui', (req) => {
       if (this.rpc !== rpc) return
-      if (this.nativeRuntime?.handleUi(req)) return
       this.ui.handleUi(req)
     })
     rpc.on('event', (evt) => {
@@ -1584,6 +1579,10 @@ export class AgentController extends EventEmitter {
     if (command === 'danger.prefs') return { summary: { kind: 'danger-prefs', ...(await dangerGuardPrefs()) } }
     if (command === 'session.move') return runSessionMoveCommand(this.commandHost, params)
     if (command === 'session.suggest') return runSessionSuggestCommand(params)
+    if (command === 'quota.show') {
+      if (!this.capabilityOpts?.quota) throw new CapabilityCommandError('quota_unavailable', '当前运行环境未提供额度查询能力')
+      return runQuotaCommand(this.capabilityOpts.quota, params)
+    }
     switch (command) {
       case 'tasks.apply':
         return this.applyTaskPlan(params)
@@ -2165,7 +2164,6 @@ export class AgentController extends EventEmitter {
             this.push({ ch: 'msg-add', payload: added })
             this.queue.consume(added.text, imagesOf(m.content) ?? [])
           }
-          this.syncDeferredModelSwitch()
         } else if (m?.role === 'custom') {
           const added = this.items.liveMessageStart(m, Date.now())
           if (added) this.push({ ch: 'msg-add', payload: added })
@@ -2387,7 +2385,6 @@ export class AgentController extends EventEmitter {
             }
           })
         }).catch(() => undefined)
-        this.syncDeferredModelSwitch()
         void this.refreshState()
         void this.refreshStats()
         void this.refreshTodos()
@@ -2431,7 +2428,6 @@ export class AgentController extends EventEmitter {
           this.turn.terminal = terminal
           this.releaseComputerControl()
         }
-        this.syncDeferredModelSwitch()
         void this.refreshStats()
         break
 
@@ -2501,6 +2497,24 @@ export class AgentController extends EventEmitter {
       case 'thinking_level_changed':
         void this.refreshState()
         break
+
+      case 'model_select':
+        void this.refreshStateWithThinkingLevels()
+        break
+
+      case 'pending_model_switch_applied': {
+        const deferred = this.deferredModelSwitch
+        this.deferredModelSwitch = undefined
+        void this.refreshStateWithThinkingLevels().then(() => {
+          const state = this.state
+          if (deferred?.model && state?.sessionId === deferred.sessionId && (evt.applied !== true || modelKeyOf(state.model) !== modelKeyOf(deferred.model))) {
+            const label = `${deferred.model.provider}/${deferred.model.id}`
+            this.push({ ch: 'notify', payload: { id: `model-switch-unapplied-${Date.now()}`, method: 'notify', notifyType: 'warning', message: pick(`没能切换到 ${label}，仍在使用原来的模型。`, `Could not switch to ${label}; still using the previous model.`) } })
+          }
+          return this.refreshStats()
+        })
+        break
+      }
 
       case 'session_info_changed': {
         const name = typeof evt.name === 'string' ? evt.name.trim() : ''
@@ -3156,6 +3170,7 @@ export class AgentController extends EventEmitter {
       }
       if (workspaceMutationInProgress(this.cwd)) return { ok: false, error: pick('项目正在回退代码，请稍后发送', 'The project is reverting code. Try sending again shortly') }
       payload.streamingBehavior = mode ?? 'followUp'
+      if (autoContinue || isSubagentNotice(text) || isHostTextNotice(text)) payload.automated = true
       if (!autoContinue && this.deferredModelSwitch && !this.executionActive()) {
         const wanted = this.deferredModelSwitch
         const label = wanted.model ? `${wanted.model.provider}/${wanted.model.id}` : wanted.thinkingLevel ? pick(`思考档 ${wanted.thinkingLevel}`, `thinking level ${wanted.thinkingLevel}`) : ''
@@ -3240,7 +3255,7 @@ export class AgentController extends EventEmitter {
       }
       const rpc = this.rpc, sessionId = this.state?.sessionId, generation = this.capabilityOpts?.runnerGeneration
       if (!rpc) return { ok: false, idle: true }
-      const res = await this.queue.submit('steer', text, undefined, 'steering', this.queue.payload({ text }))
+      const res = await this.queue.submit('steer', text, undefined, 'steering', { ...this.queue.payload({ text }), automated: true })
       if (!res.success) return { ok: false, error: res.error }
       if (this.rpc !== rpc || this.state?.sessionId !== sessionId || this.capabilityOpts?.runnerGeneration !== generation) return { ok: false, error: pick('会话已切换', 'Session changed') }
       return { ok: true }
@@ -4061,9 +4076,13 @@ export class AgentController extends EventEmitter {
     if (this.state?.sessionId !== sessionId) return { ok: false, error: pick('会话已切换，设置已取消', 'Session changed; settings change cancelled') }
     const pending = !!model || thinkingLevel !== undefined
     this.deferredModelSwitch = pending ? { sessionId, model, thinkingLevel, previousModel, previousThinkingLevel } : undefined
-    writePendingModelSwitch(sessionId, pending
-      ? { ...(model ? { provider: model.provider, id: model.id } : {}), ...(thinkingLevel ? { thinkingLevel } : {}) }
-      : null)
+    const pendingTarget = pending
+      ? {
+          ...(model ? { model: { provider: model.provider, modelId: model.id } } : {}),
+          ...(thinkingLevel ? { thinkingLevel } : {})
+        }
+      : null
+    await this.rpc.command('set_runtime_config', { pendingModelSwitch: pendingTarget }).catch(() => undefined)
     const { pendingModelChange: _, ...rest } = this.state
     this.state = {
       ...rest,
@@ -4080,14 +4099,14 @@ export class AgentController extends EventEmitter {
     const rpc = this.rpc
     if (!deferred || !rpc || deferred.sessionId !== this.state?.sessionId) return { ok: true }
     this.deferredModelSwitch = undefined
-    const target = takePendingModelSwitch(deferred.sessionId)
+    await rpc.command('set_runtime_config', { pendingModelSwitch: null }).catch(() => undefined)
     let error: string | undefined
-    if (target?.provider && target.id) {
-      const res = await rpc.command('set_model', { provider: target.provider, modelId: target.id })
+    if (deferred.model) {
+      const res = await rpc.command('set_model', { provider: deferred.model.provider, modelId: deferred.model.id })
       if (!res.success) error = res.error
     }
-    if (target?.thinkingLevel) {
-      const res = await rpc.command('set_thinking_level', { level: target.thinkingLevel })
+    if (deferred.thinkingLevel) {
+      const res = await rpc.command('set_thinking_level', { level: deferred.thinkingLevel })
       if (!res.success) error ??= res.error
     }
     await this.refreshStateWithThinkingLevels()
@@ -4095,25 +4114,10 @@ export class AgentController extends EventEmitter {
     return error ? { ok: false, error } : { ok: true }
   }
 
-  private syncDeferredModelSwitch(): void {
-    const deferred = this.deferredModelSwitch
-    if (!deferred || deferred.sessionId !== this.state?.sessionId) return
-    if (readPendingModelSwitch(deferred.sessionId)) return
-    this.deferredModelSwitch = undefined
-    void this.refreshStateWithThinkingLevels().then(() => {
-      const state = this.state
-      if (deferred.model && state?.sessionId === deferred.sessionId && modelKeyOf(state.model) !== modelKeyOf(deferred.model)) {
-        const label = `${deferred.model.provider}/${deferred.model.id}`
-        this.push({ ch: 'notify', payload: { id: `model-switch-unapplied-${Date.now()}`, method: 'notify', notifyType: 'warning', message: pick(`没能切换到 ${label}，仍在使用原来的模型。`, `Could not switch to ${label}; still using the previous model.`) } })
-      }
-      return this.refreshStats()
-    })
-  }
-
   private clearPendingModelChange(): void {
     const deferred = this.deferredModelSwitch
     this.deferredModelSwitch = undefined
-    if (deferred) writePendingModelSwitch(deferred.sessionId, null)
+    if (deferred && this.rpc) void this.rpc.command('set_runtime_config', { pendingModelSwitch: null }).catch(() => undefined)
     if (!this.state?.pendingModelChange) return
     const { pendingModelChange: _, ...current } = this.state
     this.state = current
@@ -4185,6 +4189,31 @@ export class AgentController extends EventEmitter {
     if (!this.rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
     const res = await this.rpc.command('set_auto_compaction', { enabled })
     if (res.success) await this.refreshState()
+    return res.success ? { ok: true } : { ok: false, error: res.error }
+  }
+
+  async setCompactionConfig(compaction: {
+    maxTokens?: number | null
+    windowRatio?: number | null
+    strategy?: 'classic' | 'fast'
+    reinjectFiles?: boolean
+    historySnapshot?: boolean
+  }): Promise<{ ok: boolean; error?: string }> {
+    if (!this.rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
+    const res = await this.rpc.command('set_runtime_config', { compaction })
+    return res.success ? { ok: true } : { ok: false, error: res.error }
+  }
+
+  async setProviderConfig(provider: {
+    diagnostics?: boolean
+    parallelToolCalls?: boolean
+    fastMode?: boolean
+    thinkingDisplay?: 'summarized' | 'updates'
+    nativeWebSearch?: boolean
+    cacheRetentionPolicy?: 'default' | 'auto'
+  }): Promise<{ ok: boolean; error?: string }> {
+    if (!this.rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
+    const res = await this.rpc.command('set_runtime_config', { provider })
     return res.success ? { ok: true } : { ok: false, error: res.error }
   }
 

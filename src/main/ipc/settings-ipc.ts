@@ -32,6 +32,7 @@ export interface SettingsIpcDeps {
   refreshTrayMenu(): void
   setResponseDetail(detail: Settings['responseDetail']): void
   syncCompactionLines(models: LineModel[]): Promise<void>
+  syncProviderConfig?(): Promise<void>
   syncKeepAwake(working: boolean): Promise<void>
   requestExit(options: { relaunch?: boolean; source?: string }): Promise<{ action: 'cancelled' | 'save-and-exit' | 'interrupt-exit' | 'already-exiting' }>
 }
@@ -39,7 +40,7 @@ export interface SettingsIpcDeps {
 export function registerSettingsIpc(ipc: IpcRegistrar, deps: SettingsIpcDeps): void {
   const { handle } = ipc
   const {
-    ac, push, isObject, validateCwd, normalizeCwdForIdentity, reportMainError, refreshPackageProjectRoots, syncNativeThemeSource,
+    push, isObject, validateCwd, normalizeCwdForIdentity, reportMainError, refreshPackageProjectRoots, syncNativeThemeSource,
     refreshTrayMenu, syncCompactionLines, syncKeepAwake, requestExit
   } = deps
 
@@ -130,7 +131,8 @@ export function registerSettingsIpc(ipc: IpcRegistrar, deps: SettingsIpcDeps): v
       })
     }
     if (patch.responseDetail !== undefined) deps.setResponseDetail(next.responseDetail)
-    if ('autoCompactTokens' in patch) void ac()?.listModels().then(syncCompactionLines)
+    if ('autoCompactTokens' in patch) void syncCompactionLines([])
+    if ('fastMode' in patch || 'thinkingDisplay' in patch || 'nativeWebSearch' in patch) void deps.syncProviderConfig?.()
     if ('keepAwakeWhileWorking' in patch || 'keepAwakeOnBattery' in patch) void syncKeepAwake((deps.runners()?.statuses() ?? []).some((r) => r.running))
     return next
   })

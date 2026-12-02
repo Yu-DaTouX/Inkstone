@@ -11,21 +11,17 @@ export const YAN_THIN_EXTENSION_FILES = {
   languageExtension: 'language.js',
   userAddressExtension: 'user-address.js',
   ultracodeExtension: 'ultracode.js',
-  turnModelSwitchExtension: 'turn-model-switch.js',
   capabilityGuideExtension: 'capability-guide.js',
   phoneToolsExtension: 'phone-tools.js',
   computerToolsExtension: 'computer-tools.js',
-  autoCompactExtension: 'auto-compact.js',
-  contextCompactExtension: 'context-compact.js',
   contextUsageExtension: 'context-usage.js',
   imageLabelsExtension: 'image-labels.js',
-  nativeSessionExtension: 'native-session-bridge.js',
   hostToolTokenExtension: 'host-tool-token.js',
   repeatGuardExtension: 'repeat-guard.js',
   dangerGuardExtension: 'danger-guard.js'
 } as const
 
-export const PROVIDER_EXTENSION_FILES = ['commandcode.js', 'provider-diagnostics.js', 'anthropic-progress-updates.js', 'cache-retention.js', 'parallel-tool-calls.js', 'native-web-search.js', 'fast-mode.js'] as const
+export const PROVIDER_EXTENSION_FILES = ['commandcode.js'] as const
 export const MODEL_CALL_PROVIDER_FILES = ['commandcode.js'] as const
 
 export interface LaunchResourcesOptions {

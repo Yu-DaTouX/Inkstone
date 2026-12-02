@@ -1,9 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { appendInstruction } from './context-compact.js'
+import { appendInstruction } from './payload-instruction.js'
 import { isHostAutomatedMessage, isHostContinuation } from './host-message.js'
-import { registerProviderRequestStage } from './provider-request.js'
 
 export const SUGGESTION_STATUS_KEY = 'inkstone_prompt_suggestion'
 export const SUGGESTION_MARKER = '[Inkstone: predict the user\'s next message]'
@@ -314,7 +313,7 @@ export function createPromptSuggestion({ enabled = suggestionsEnabled, localEnab
 export default function promptSuggestionExtension(pi) {
   if (process.env.YAN_RUNNER_KIND === 'fork' || process.env.YAN_RUNNER_KIND === 'subagent' || process.env.YAN_SIDE_QUESTION === '1') return
   const suggestion = createPromptSuggestion()
-  registerProviderRequestStage(pi, 'prompt-suggestion', (payload, ctx) => suggestion.onRequest({ payload }, ctx))
+  pi.on('before_provider_request', (event, ctx) => suggestion.onRequest(event, ctx))
   pi.on('before_agent_start', suggestion.onAgentStart)
   pi.on('agent_end', suggestion.onAgentEnd)
   for (const event of ['session_before_switch', 'session_before_fork', 'session_before_tree', 'session_shutdown']) {

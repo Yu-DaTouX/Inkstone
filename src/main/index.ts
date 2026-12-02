@@ -8,6 +8,7 @@ import { unsavedFiles } from './unsaved-files'
 import { disposeFileNameSearch } from './file-name-search'
 import { disposeUsageStatsWorker, readUsageStatsOffThread } from './usage-stats-host'
 import { accountQuotaReport } from './account-quota'
+import { providerQuotaWithFallback } from './quota'
 import { createQuotaCache, readTextHead, remoteJobsFor, remoteQuotaOf, remoteStopJob, remoteSubagentPatch, remoteUsageOf, remoteWorkflowControl, remoteWorkflowsFor } from './remote-activity'
 import { stopTerminalJob } from './terminal-job-stop'
 import { disposeGitReadHost } from './git-read-host'
@@ -34,8 +35,8 @@ import { RunnerVisibility } from './runner-reclaim'
 import { isBroadAllowRoot } from './guard-roots'
 import { getSettings, onProjectsAdded, patchSettings } from './settings'
 import { trustProjectFolders } from './project-auto-trust'
-import { syncNativeCompactionLines, type LineModel } from './native-compaction-line'
-import { DEFAULT_AUTO_COMPACT_TOKENS } from '../shared/context-limits'
+import { clearOwnedNativeCompactionLines, type LineModel } from './native-compaction-line'
+import { AUTO_COMPACT_WINDOW_RATIO, DEFAULT_AUTO_COMPACT_TOKENS } from '../shared/context-limits'
 import { registerWorkspaceDataIpc } from './ipc/workspace-data-ipc'
 import { getSessionLayout, moveSessionLayout, rememberSession } from './session-layout'
 import { disposeKeepAwake, updateKeepAwake, watchPowerSource } from './keep-awake'
@@ -423,7 +424,6 @@ const subagentService: SubagentService = new SubagentService({
   codemodeExtension: () => yanThinResourcePath(YAN_THIN_EXTENSION_FILES.codemodeExtension),
   providerExtensions: providerExtensionPaths,
   guardExtension: () => yanThinResourcePath(YAN_THIN_EXTENSION_FILES.dangerGuardExtension),
-  contextCompactExtension: () => yanThinResourcePath(YAN_THIN_EXTENSION_FILES.contextCompactExtension),
   shellExtension: () => yanThinResourcePath(YAN_THIN_EXTENSION_FILES.shellFallbackExtension),
   guideExtension: () => yanThinResourcePath('subagent-guide.js'),
   readOnlyExtension: () => yanThinResourcePath('readonly-tools.js'),
@@ -1803,6 +1803,7 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
         cwd,
         piBin: (launchSettings ?? settings).piBin,
         ...yanThinExtensions(),
+        antigravityMcpScript: yanThinResourcePath('antigravity-pi-mcp.mjs'),
         getResponseDetail: () => agentResponseDetail,
         browserHost: () => browser,
         subagentHost: { run: (command, params, context, signal) => command.startsWith('workflow.') ? workflowService.run(command, params, context) : command.startsWith('model.') ? runModelAsk(params, context, { call: async (req) => callModel(req, await appModelRuntime()) }, signal) : subagentService.capabilityHost.run(command, params, context, signal) },
@@ -1848,7 +1849,8 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
           exportVideo: (htmlPath: string, root: string, request: { fps?: number; scale?: number; outPath?: string }) =>
             exportVideo({ htmlPath, root, ...request }),
           exportImage: (htmlPath: string, root: string, request: { width?: number; height?: number; scale?: number; selector?: string; outPath?: string }) =>
-            exportHtmlImage({ previews: htmlArtifactPreviews, htmlPath, root, ...request })
+            exportHtmlImage({ previews: htmlArtifactPreviews, htmlPath, root, ...request }),
+          quota: { accounts: accountQuotaReport, provider: (id: string) => providerQuotaWithFallback(id) }
         },
         confirmCapabilityAuthorization: async (
           request: CapabilityAuthorizationPrompt
@@ -2200,9 +2202,29 @@ function registerIpc(): void {
     return resolved.context.cwd
   })
 
-  const syncCompactionLines = async (models: LineModel[]): Promise<void> => {
+  let ownedCompactionLinesCleared = false
+  const syncCompactionLines = async (_models: LineModel[] = []): Promise<void> => {
     const cap = (await getSettings()).autoCompactTokens ?? DEFAULT_AUTO_COMPACT_TOKENS
-    await syncNativeCompactionLines(models, cap).catch((e) => reportMainError('压缩线', e))
+    if (!ownedCompactionLinesCleared) {
+      ownedCompactionLinesCleared = true
+      await clearOwnedNativeCompactionLines().catch((e) => reportMainError('压缩线', e))
+    }
+    await applyToAllAgents((agent) => agent.setCompactionConfig({
+      maxTokens: cap,
+      windowRatio: AUTO_COMPACT_WINDOW_RATIO,
+      strategy: 'fast'
+    })).catch((e) => reportMainError('压缩线', e))
+  }
+  const syncProviderConfig = async (): Promise<void> => {
+    const current = await getSettings()
+    await applyToAllAgents((agent) => agent.setProviderConfig({
+      diagnostics: true,
+      parallelToolCalls: true,
+      cacheRetentionPolicy: 'auto',
+      fastMode: current.fastMode === true,
+      thinkingDisplay: current.thinkingDisplay === 'updates' ? 'updates' : 'summarized',
+      nativeWebSearch: current.nativeWebSearch === true
+    })).catch((e) => reportMainError('模型协议配置', e))
   }
   registerAgentIpc(ipc, {
     runners: () => runners,
@@ -2394,6 +2416,7 @@ function registerIpc(): void {
     refreshTrayMenu,
     setResponseDetail: (detail) => { agentResponseDetail = detail },
     syncCompactionLines,
+    syncProviderConfig,
     syncKeepAwake,
     requestExit
   })
