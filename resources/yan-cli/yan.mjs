@@ -40,6 +40,7 @@ const USAGE = `yan — 砚宿主能力 CLI
   yan file trash --path <文件或目录>     删除改为移到回收站（可恢复）
   yan session move --dir <文件夹> [--reason <原因>]   任务属于别的文件夹时，请用户批准把会话移过去
   yan session suggest --title <标题> --task <说明>   与当前任务无关的事，建议用户开新会话去做
+  yan quota show [--provider <供应商>]   查看已登录账号的额度用量与重置时间（如 --provider openai-codex）
   yan consent request --capability <能力> --action <操作> [--resource <资源>] [--purpose <用途>]
   yan subagent start --request-file subagent.json
   yan subagent list
@@ -213,6 +214,17 @@ pi 插件（pi-package：扩展、技能、提示词模板的合集）。
           或 --request-file - 传 {"title":"…","task":"…"}。立刻返回，不等用户；继续当前任务。
           发现值得做但不属于当前任务的事，或用户顺带提了一件无关的事时用它；
           --task 要写全背景，新会话看不到这里的对话。不要自己去做，也不要用它拆分当前任务。
+
+`,
+  quota: `yan quota <动作> [选项]
+
+动作：
+  show    实时查询已登录账号的额度：每个账号各窗口（5 小时、本周、本月等）的已用百分比、
+          重置时间与剩余重置卡；与界面「额度」页同一数据源，只读。
+          yan quota show
+          yan quota show --provider openai-codex     只看某个供应商（也可写 anthropic、opencode 等）
+          派大量子代理或长任务前用它估算还能用多少，额度快满时据此安排续派时间。
+          不会使用重置卡；用不用重置卡由用户决定。
 
 `,
   file: `yan file <动作> [选项]
@@ -728,6 +740,10 @@ const GROUP_SPECS = {
   },
   file: {
     actions: ['trash'],
+    required: {}
+  },
+  quota: {
+    actions: ['show'],
     required: {}
   },
   session: {

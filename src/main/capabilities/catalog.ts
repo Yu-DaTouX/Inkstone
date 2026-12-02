@@ -93,6 +93,13 @@ export const BUILTIN_CAPABILITIES: readonly Capability[] = [
     'yan model ask --request-file req.json'
   ),
   builtin(
+    'quota.show',
+    '查询额度',
+    '实时查询已登录账号各额度窗口的已用百分比、重置时间与剩余重置卡（与界面「额度」页同源，只读）。',
+    'read',
+    'yan quota show [--provider <供应商>]'
+  ),
+  builtin(
     'browser',
     '内置浏览器自动化',
     '在内置浏览器里导航 / 观察页面 / 点击 / 输入 / 截图等（含标签页、下载与接入本机 Chrome）；\n' +
