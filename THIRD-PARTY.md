@@ -14,7 +14,8 @@
 
 ## 图标
 
-- 桌面端界面图标使用 [Phosphor Icons](https://phosphoricons.com)（MIT，npm 包 `@phosphor-icons/react`），经 `src/renderer/src/ui/icons.tsx` 统一引用。
+- 桌面端界面图标是本仓库自绘的「石刻」，随砚以 MIT 发布，不含第三方几何。几何写在 [`scripts/design/icons/stone/icons.mjs`](scripts/design/icons/stone/icons.mjs)，由同目录的 `build.mjs` 生成 `src/renderer/src/ui/icon-paths.ts`，经 `src/renderer/src/ui/icons.tsx` 统一引用；生成器依赖 [paper](https://github.com/paperjs/paper.js)（MIT）与 [paperjs-offset](https://github.com/glenzli/paperjs-offset)（MIT），只在生成时使用，不随应用分发。
+- 更早的桌面端版本使用过 [Phosphor Icons](https://phosphoricons.com)（MIT，`@phosphor-icons/react`）。分发这些旧版本时，其许可声明仍随对应版本保留。
 - Android 应用的图标是本仓库自绘的「砚线」，随砚以 MIT 发布，不含第三方几何。几何写在 [`scripts/design/icons/inkline.json`](scripts/design/icons/inkline.json)，语义写在 [`catalog.json`](scripts/design/icons/catalog.json)，由 `npm run icons` 生成 `src/renderer/src/icons/sprite.ts`，由 `mobile/src/icons.tsx` 引用。
 - 更早的版本使用过 [Lucide](https://lucide.dev)（ISC，`lucide-react`、`lucide-static`）与 [reicon](https://reicon.dev)。分发这些旧版本时，其许可声明仍随对应版本保留。
 - 文件类型图标在 [`src/renderer/src/assets/file-icons/`](src/renderer/src/assets/file-icons/)。语言、工具与品牌类的标志取自 [Simple Icons](https://simpleicons.org) 16.35.0（项目整体 CC0-1.0，未作为依赖安装），只缩放到 16 网格并按深浅主题调整品牌色；文档类（文本、PDF、Word、幻灯片、表格、字体、图片、音视频、压缩包、数据库、锁文件等）以及 Vue、VS Code、PostCSS、Java、C#、PowerShell、Sass 为本仓库自绘，随砚以 MIT 发布。以下标志在 Simple Icons 中另有单独许可，对应 SVG 文件继续适用该许可：

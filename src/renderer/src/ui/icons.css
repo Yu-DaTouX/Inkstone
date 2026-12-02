@@ -3,37 +3,167 @@
 @layer primitives {
   .ui-icon {
     flex: none;
-    transition: rotate var(--dur-quick) var(--ease-spring), translate var(--dur-quick) var(--ease), scale var(--dur-quick) var(--ease-spring);
+    overflow: visible;
+
+    & g {
+      transform-box: view-box;
+      transition: transform var(--dur-quick) var(--ease-spring);
+    }
+
+    & .yi-trace {
+      opacity: 0;
+    }
   }
 
   @media (hover: hover) and (prefers-reduced-motion: no-preference) {
     :root:not([data-reduce-motion='true']) :is(button, a, [role='button'], [role='menuitem'], [role='option'], [role='tab'], [role='link']):is(:hover, [data-hovered]):not(:disabled, [data-disabled], [aria-disabled='true']) .ui-icon {
-      &:is([data-icon='Settings'], [data-icon='Settings2']) { rotate: 60deg; }
-      &:is([data-icon='RefreshCw'], [data-icon='RotateCw']) { rotate: 180deg; }
-      &[data-icon='RotateCcw'] { rotate: -180deg; }
-      &:is([data-icon='Plus'], [data-icon='X'], [data-icon='XIcon']) { rotate: 90deg; }
-      &:is([data-icon='ArrowUp'], [data-icon='ArrowUpIcon'], [data-icon='Upload'], [data-icon='CloudUpload']) { translate: 0 -1.5px; }
-      &:is([data-icon='Download'], [data-icon='CloudDownload'], [data-icon='ImageDown'], [data-icon='ArrowDown']) { translate: 0 1.5px; }
-      &[data-icon='ArrowRight'] { translate: 1.5px 0; }
-      &:is([data-icon='ArrowLeft'], [data-icon='Undo2'], [data-icon='Undo2Icon']) { translate: -1.5px 0; }
-      &[data-icon='Redo2'] { translate: 1.5px 0; }
-      &:is([data-icon='ExternalLink'], [data-icon='ArrowUpRight'], [data-icon='SendHorizontal']) { translate: 1.5px -1.5px; }
-      &:is([data-icon='Copy'], [data-icon='Search'], [data-icon='SearchIcon'], [data-icon='Star'], [data-icon='StarIcon'], [data-icon='Maximize2'], [data-icon='Maximize'], [data-icon='ZoomIn']) { scale: 1.12; }
-      &:is([data-icon='Minimize2'], [data-icon='Minimize2Icon'], [data-icon='ZoomOut']) { scale: .88; }
-      &:is([data-icon='Trash2'], [data-icon='SquarePen'], [data-icon='SquarePenIcon'], [data-icon='Pencil'], [data-icon='PencilLine'], [data-icon='PenLine']) { rotate: -10deg; }
-      &:is([data-icon='Pin'], [data-icon='PaperclipIcon']) { rotate: -15deg; }
-      &:is([data-icon='Sparkles'], [data-icon='SparklesIcon']) { rotate: 15deg; scale: 1.1; }
-      &[data-icon='Bell'] { animation: ui-icon-ring var(--dur-slow) var(--ease) 1; }
+      & .yi-nu { transform: translateY(-1.2px); }
+      & .yi-nd { transform: translateY(1.2px); }
+      & .yi-nl { transform: translateX(-1.2px); }
+      & .yi-nr { transform: translateX(1.2px); }
+      & .yi-nur { transform: translate(1px, -1px); }
+      & .yi-nul { transform: translate(-1px, -1px); }
+      & .yi-ndl { transform: translate(-1px, 1px); }
+      & .yi-ndr { transform: translate(1px, 1px); }
+      & .yi-r45 { transform: rotate(45deg); }
+      & .yi-r60 { transform: rotate(60deg); }
+      & .yi-r72 { transform: rotate(72deg); }
+      & .yi-r90 { transform: rotate(90deg); }
+      & .yi-r180 { transform: rotate(180deg); }
+      & .yi-rn180 { transform: rotate(-180deg); }
+      & .yi-pop { transform: scale(1.12); }
+      & .yi-grow { transform: scale(1.08); }
+      & .yi-shrink { transform: scale(.82); }
+      & .yi-tilt { transform: rotate(-12deg); }
+      & .yi-tilt-r { transform: rotate(12deg); }
+      & .yi-lid { transform: skewX(-10deg) scaleY(.8); }
+
+      & :is(.yi-ring, .yi-swing, .yi-write, .yi-blink, .yi-shake, .yi-pulse, .yi-bounce, .yi-spin, .yi-flash, .yi-flip, .yi-needle, .yi-squeeze, .yi-clap, .yi-trace, .yi-flap, .yi-turn, .yi-wave, .yi-search, .yi-rise) {
+        animation-duration: var(--dur-slow);
+        animation-timing-function: var(--ease);
+        animation-delay: var(--yd, 0ms);
+        animation-fill-mode: both;
+      }
+      & .yi-ring { animation-name: yi-ring; }
+      & .yi-swing { animation-name: yi-swing; }
+      & .yi-write { animation-name: yi-write; animation-duration: 700ms; }
+      & .yi-blink { animation-name: yi-blink; }
+      & .yi-shake { animation-name: yi-shake; }
+      & .yi-pulse { animation-name: yi-pulse; }
+      & .yi-bounce { animation-name: yi-bounce; }
+      & .yi-spin { animation-name: yi-spin; animation-duration: 700ms; animation-timing-function: var(--ease-inout, ease-in-out); }
+      & .yi-flash { animation-name: yi-flash; animation-duration: 600ms; }
+      & .yi-flip { animation-name: yi-flip; animation-duration: 600ms; }
+      & .yi-needle { animation-name: yi-needle; animation-duration: 700ms; }
+      & .yi-squeeze { animation-name: yi-squeeze; }
+      & .yi-clap { animation-name: yi-clap; }
+      & .yi-trace { animation-name: yi-trace; animation-duration: 700ms; animation-timing-function: linear; }
+      & .yi-flap { animation-name: yi-flap; animation-duration: 600ms; }
+      & .yi-turn { animation-name: yi-turn; animation-duration: 600ms; }
+      & .yi-wave { animation-name: yi-wave; animation-duration: 700ms; }
+      & .yi-search { animation-name: yi-search; animation-duration: 600ms; }
+      & .yi-rise { animation-name: yi-rise; }
+      & .yi-draw > path[pathLength] { animation: yi-draw var(--dur-slow) var(--ease) var(--yd, 0ms) both; }
+      & .yi-trace > path[pathLength] { animation: yi-draw 700ms linear both; }
     }
   }
 
-  @keyframes ui-icon-ring {
-    25% { rotate: 14deg; }
-    50% { rotate: -10deg; }
-    75% { rotate: 6deg; }
+  @keyframes yi-ring {
+    20% { transform: rotate(14deg); }
+    45% { transform: rotate(-10deg); }
+    70% { transform: rotate(6deg); }
   }
 
-  :root[data-reduce-motion='true'] .ui-icon {
+  @keyframes yi-swing {
+    30% { transform: rotate(10deg); }
+    65% { transform: rotate(-6deg); }
+  }
+
+  @keyframes yi-write {
+    15% { transform: translate(-.4px, .4px) rotate(-6deg); }
+    35% { transform: translate(.5px, -.1px) rotate(3deg); }
+    55% { transform: translate(1.2px, .2px) rotate(-4deg); }
+  }
+
+  @keyframes yi-blink {
+    40% { transform: scaleY(.12); }
+  }
+
+  @keyframes yi-shake {
+    20%, 60% { transform: translateX(-.8px); }
+    40%, 80% { transform: translateX(.8px); }
+  }
+
+  @keyframes yi-pulse {
+    40% { transform: scale(1.2); }
+  }
+
+  @keyframes yi-bounce {
+    40% { transform: translateY(-1.4px); }
+    70% { transform: translateY(.3px); }
+  }
+
+  @keyframes yi-spin {
+    to { transform: rotate(360deg); }
+  }
+
+  @keyframes yi-flash {
+    25%, 75% { opacity: .25; }
+    50% { opacity: 1; }
+  }
+
+  @keyframes yi-flip {
+    50% { transform: scaleX(-1); }
+  }
+
+  @keyframes yi-needle {
+    35% { transform: rotate(-70deg); }
+    75% { transform: rotate(12deg); }
+  }
+
+  @keyframes yi-squeeze {
+    45% { transform: scaleX(.55); }
+  }
+
+  @keyframes yi-clap {
+    35% { transform: rotate(-18deg); }
+    60% { transform: rotate(2deg); }
+  }
+
+  @keyframes yi-trace {
+    0%, 15% { opacity: 0; }
+    35%, 75% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+
+  @keyframes yi-flap {
+    45%, 70% { transform: scaleY(-.5); }
+  }
+
+  @keyframes yi-turn {
+    40% { transform: rotate(-28deg); }
+    75% { transform: rotate(6deg); }
+  }
+
+  @keyframes yi-wave {
+    20%, 60% { transform: rotate(-12deg); }
+    40%, 80% { transform: rotate(10deg); }
+  }
+
+  @keyframes yi-search {
+    35%, 65% { transform: translate(-.6px, -.6px) scale(1.08); }
+  }
+
+  @keyframes yi-rise {
+    45% { transform: translateY(-1.6px); }
+  }
+
+  @keyframes yi-draw {
+    from { stroke-dasharray: 1 1; stroke-dashoffset: 1; }
+    to { stroke-dasharray: 1 1; stroke-dashoffset: 0; }
+  }
+
+  :root[data-reduce-motion='true'] .ui-icon :is(g, path) {
     transition: none;
     animation: none;
   }

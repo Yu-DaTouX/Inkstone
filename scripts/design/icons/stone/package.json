@@ -1,0 +1,12 @@
+{
+  "name": "inkstone-stone-icons",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "paper": "0.17.0",
+    "paperjs-offset": "2.2.2"
+  }
+}
