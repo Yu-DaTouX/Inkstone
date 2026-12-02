@@ -968,6 +968,10 @@
     overflow: hidden;
   }
 
+  .v3-artifact-card--html {
+    width: min(100%, 440px);
+  }
+
   .v3-artifact-card-head {
     display: flex;
     align-items: center;
@@ -1028,11 +1032,20 @@
   .v3-artifact-thumb {
     position: relative;
     overflow: hidden;
-    min-height: 120px;
+    min-height: 100px;
     margin: 0 var(--s-8) var(--s-8);
     border-radius: var(--r-sm);
     background: var(--surface-0);
     cursor: zoom-in;
+  }
+
+  .v3-artifact-thumb[data-clipped='1']::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0 0;
+    height: var(--s-28, 28px);
+    background: linear-gradient(to bottom, transparent, var(--surface-0));
+    pointer-events: none;
   }
 
   .v3-artifact-thumb:focus-visible {
@@ -1053,6 +1066,7 @@
     position: absolute;
     right: var(--s-8);
     bottom: var(--s-8);
+    z-index: 1;
     opacity: 0;
     transition: opacity var(--dur-fast) var(--ease);
   }

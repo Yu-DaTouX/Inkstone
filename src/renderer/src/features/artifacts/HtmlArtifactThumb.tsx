@@ -5,8 +5,8 @@ import { HTML_ARTIFACT_SANDBOX, HTML_PREVIEW_CHANNEL, readProbeReply } from '../
 
 const VIEW_WIDTH = 1280
 const VIEW_HEIGHT = 800
-const MAX_HEIGHT = 360
-const MIN_HEIGHT = 120
+const DEFAULT_MAX_HEIGHT = 360
+const MIN_HEIGHT = 100
 const REMEMBERED_LIMIT = 200
 const rememberedDocHeights = new Map<string, number>()
 const rememberedThumbHeights = new Map<string, number>()
@@ -21,7 +21,7 @@ export function rememberedThumbHeight(key: string): number | undefined {
   return rememberedThumbHeights.get(key)
 }
 
-export function HtmlArtifactThumb({ url, title, openLabel, onOpen, cacheKey }: { url: string; title: string; openLabel: string; onOpen: () => void; cacheKey?: string }): ReactElement {
+export function HtmlArtifactThumb({ url, title, openLabel, onOpen, cacheKey, maxHeight = DEFAULT_MAX_HEIGHT }: { url: string; title: string; openLabel: string; onOpen: () => void; cacheKey?: string; maxHeight?: number }): ReactElement {
   const boxRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const frameRef = useRef<HTMLIFrameElement>(null)
@@ -57,7 +57,9 @@ export function HtmlArtifactThumb({ url, title, openLabel, onOpen, cacheKey }: {
 
   const scale = width > 0 ? width / VIEW_WIDTH : 0
   const contentHeight = docHeight > 0 ? Math.round(docHeight * scale) : 0
-  const height = scale ? Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, contentHeight || Math.round(VIEW_HEIGHT * scale))) : 0
+  const naturalHeight = contentHeight || Math.round(VIEW_HEIGHT * scale)
+  const height = scale ? Math.min(maxHeight, Math.max(MIN_HEIGHT, naturalHeight)) : 0
+  const clipped = scale > 0 && naturalHeight > maxHeight + 4
 
   useEffect(() => {
     if (cacheKey && height > 0) remember(rememberedThumbHeights, cacheKey, height)
@@ -83,6 +85,7 @@ export function HtmlArtifactThumb({ url, title, openLabel, onOpen, cacheKey }: {
       aria-label={`${openLabel} · ${title}`}
       title={openLabel}
       data-testid="v3-artifact-thumb"
+      data-clipped={clipped ? '1' : undefined}
       style={{ height: height || undefined }}
       onClick={onOpen}
       onKeyDown={onKeyDown}

@@ -293,7 +293,7 @@ function ArtifactCardView({
   return (
     <section
       ref={nearRef}
-      className="v3-artifact-card"
+      className={isHtml && !showSource ? 'v3-artifact-card v3-artifact-card--html' : 'v3-artifact-card'}
       role="group"
       aria-label={artifact.filename}
       data-artifact-id={artifact.id}
@@ -364,7 +364,7 @@ function ArtifactCardView({
         showSource ? (
           codeView(readError ? t('artifact.htmlRead') : shownCode ?? t('artifact.reading'))
         ) : snapshot.url ? (
-          <HtmlArtifactThumb url={snapshot.url} title={artifact.filename} openLabel={t('artifact.previewHint')} onOpen={() => void previewFile(artifact.path)} cacheKey={identityKey} />
+          <HtmlArtifactThumb url={snapshot.url} title={artifact.filename} openLabel={t('artifact.previewHint')} onOpen={() => void previewFile(artifact.path)} cacheKey={identityKey} maxHeight={220} />
         ) : snapshot.status === 'paused' ? (
           <Notice
             compact
