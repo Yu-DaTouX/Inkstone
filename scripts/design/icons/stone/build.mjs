@@ -12,7 +12,7 @@ const sheetAt = process.argv.indexOf('--sheet')
 const SHEET = sheetAt > 0 ? process.argv[sheetAt + 1] : null
 
 const STROKE = 1.2
-const DEPTH = 0.9
+const DEPTH = 0.8
 const SCALE = 10.6 / 11.2
 const SHIFT = 1.2 - 1.4 * SCALE
 const MOTIONS = new Set([
@@ -36,31 +36,47 @@ function area(it, k) {
   return parts.reduce((a, b) => a.unite(b, { insert: false }))
 }
 
+function filled(it, k, a) {
+  if (k === 'solid') return a
+  const kids = it.children?.length ? it.children : [it]
+  let out = a
+  for (const c of kids) if (c.closed) out = out.unite(new paper.Path({ segments: c.segments, closed: true, insert: false }), { insert: false })
+  return out
+}
+
 function build(key, def) {
   let parts = def, mirror = null
   if (def.mirror) { parts = icons[def.mirror]; mirror = flip }
   if (!Array.isArray(parts) || !parts.length) { problems.push(`${key}: 没有部件`); return [] }
   if (!parts.some((p) => p.m)) problems.push(`${key}: 没有动画部件`)
-  return parts.map((p) => {
+  const prepared = parts.map((p) => {
     const m = mirror ? (MIRROR[p.m] ?? p.m) : p.m
     if (m && !MOTIONS.has(m)) problems.push(`${key}: 未知动画 ${m}`)
     const o = new paper.Point(p.o[0], p.o[1])
     let op = mirror ? o.transform(mirror) : o
     op = op.transform(place)
-    let ink = null
+    let ink = null, fill = null
     const shapes = p.shapes.map((s) => {
       const it = shape(s.d, mirror)
       const a = area(it, s.k)
+      const f = filled(it, s.k, a)
       ink = ink ? ink.unite(a, { insert: false }) : a
+      fill = fill ? fill.unite(f, { insert: false }) : f
       return [s.k === 'body' ? 0 : s.k === 'line' ? 1 : 2, round(it.pathData)]
     })
     const b = ink.bounds
     if (b.left < 0.3 || b.top < 0.3 || b.right > 12.75 || b.bottom > 12.75) problems.push(`${key}: 超出画布 ${n(b.left)},${n(b.top)} – ${n(b.right)},${n(b.bottom)}`)
+    const closed = p.shapes.some((s) => s.k !== 'line' || (() => { const it = new paper.CompoundPath(s.d); return (it.children?.length ? it.children : [it]).some((c) => c.closed) })())
+    return { m, op, p, shapes, fill, closed }
+  })
+  const flat = !prepared.some((q) => q.closed)
+  const whole = prepared.filter((q) => q.m !== 'trace').map((q) => q.fill).reduce((a, b) => a.unite(b, { insert: false }))
+  return prepared.map(({ m, op, p, shapes, fill }) => {
     let depth = ''
-    if (m !== 'trace') {
-      const moved = ink.clone({ insert: false })
+    if (m !== 'trace' && !flat) {
+      const moved = fill.clone({ insert: false })
       moved.translate(new paper.Point(DEPTH, DEPTH))
-      depth = round(moved.subtract(ink, { insert: false }).pathData)
+      depth = round(moved.subtract(whole, { insert: false }).pathData)
     }
     return [m, n(op.x), n(op.y), p.delay, depth, shapes]
   })
