@@ -41,7 +41,7 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
         if (!glide || before === undefined) continue
         const dx = before + shift - now
         if (Math.abs(dx) < MIN_SHIFT) continue
-        if (el.classList.contains('v3-sessionbar') && dx <= 0) {
+        if (el.classList.contains('v3-sessionbar') && el.hasAttribute('data-closing')) {
           running.get(el)?.cancel()
           continue
         }

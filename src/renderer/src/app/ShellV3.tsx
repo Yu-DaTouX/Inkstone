@@ -310,6 +310,17 @@ export default function ShellV3(): ReactElement {
   sessionBarFitsRef.current = sessionBarFits
   const sessionBarWanted = route.name === 'chat' && (hasMessages || !singlePane) && sessionBarOn
   const sessionBarShown = sessionBarWanted && sessionBarFits
+  const prevSessionBarRef = useRef({ shown: sessionBarShown, fits: sessionBarFits })
+  const sessionBarSkipEnterRef = useRef(false)
+  if (sessionBarShown !== prevSessionBarRef.current.shown || sessionBarFits !== prevSessionBarRef.current.fits) {
+    if (sessionBarShown && !prevSessionBarRef.current.shown) {
+      sessionBarSkipEnterRef.current = !prevSessionBarRef.current.fits && sessionBarFits
+    } else if (!sessionBarShown) {
+      sessionBarSkipEnterRef.current = false
+    }
+    prevSessionBarRef.current = { shown: sessionBarShown, fits: sessionBarFits }
+  }
+  const sessionBarSkipEnter = sessionBarSkipEnterRef.current
   const panelMotionMs = useStore((s) => sanitizePanelMotion(s.settings?.panelMotionMs) ?? PANEL_MOTION_DEFAULT)
   const sessionBarPresence = usePresence(sessionBarShown, { animate: panelMotionMs > 0 && sessionBarFits, exit: panelMotionMs })
   const tilesRoom = tilesWidthRoom(chatWidth, LANE_GAP, laneMinWidth)
@@ -640,7 +651,7 @@ export default function ShellV3(): ReactElement {
                 <ConnBanner />
                 <SideBySide split={split} narrow={splitParked} maxColumns={splitFit} />
                 {sessionBarPresence.present ? (
-                  <aside className="v3-sessionbar" data-closing={sessionBarPresence.closing ? '' : undefined} aria-label={lang === 'en-US' ? 'Session bar' : '会话栏'} data-testid="v3-sessionbar">
+                  <aside className="v3-sessionbar" data-no-enter={sessionBarSkipEnter ? '' : undefined} data-closing={sessionBarPresence.closing ? '' : undefined} aria-label={lang === 'en-US' ? 'Session bar' : '会话栏'} data-testid="v3-sessionbar">
                     <OverviewPane owner={owner} onOpenView={openOverviewView} />
                     <Splitter className="v3-tiles-resizer ui-splitter--gutter" title={railText(lang).resizeTiles} orientation="vertical" value={tilesAxis - shownTilesWidth} min={tilesAxis - tilesMaxShown} max={tilesAxis - TILES_WIDTH_MIN} step={TILES_WIDTH_STEP} aria-label={railText(lang).resizeTiles} data-testid="v3-tiles-resizer" onChange={(left) => resizeTiles(tilesAxis - left)} onReset={() => resizeTiles(TILES_WIDTH_DEFAULT)} />
                   </aside>

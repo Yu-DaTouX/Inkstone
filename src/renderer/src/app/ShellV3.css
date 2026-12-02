@@ -112,11 +112,14 @@
     min-height: 0;
     border-radius: var(--r-lg);
     background: var(--sessionbar-bg);
-    animation: v3-sessionbar-open var(--panel-dur, var(--dur-sheet)) ease-in-out;
+    animation: v3-sessionbar-open var(--panel-dur, var(--dur-sheet)) var(--ease-inout);
+  }
+  .v3-sessionbar[data-no-enter] {
+    animation: none;
   }
   .v3-sessionbar[data-closing] {
     pointer-events: none;
-    animation: v3-sessionbar-close var(--panel-dur, var(--dur-sheet)) ease-in-out forwards;
+    animation: v3-sessionbar-close var(--panel-dur, var(--dur-sheet)) var(--ease-inout) forwards;
   }
   @keyframes v3-sessionbar-close {
     to {
@@ -311,7 +314,8 @@
     -webkit-app-region: no-drag;
   }
 
-  .v3-head-rail-toggle[aria-expanded='true']:not(:hover, [data-pressed], [data-focus-visible]) {
+  .v3-head-rail-toggle[aria-expanded='true']:not(:hover, [data-pressed], [data-focus-visible]),
+  .v3-head-panel-toggle[aria-pressed='true']:not(:hover, [data-pressed], [data-focus-visible]) {
     background: transparent;
   }
 
