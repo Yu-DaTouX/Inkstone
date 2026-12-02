@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const { hostMessageKind, isHostAutomatedMessage, isHostContinuation } = await import('../resources/pi-extensions/host-message.js')
-const { createTurnModelSwitch } = await import('../resources/pi-extensions/turn-model-switch.js')
 const { requestSlice } = await import('../resources/pi-extensions/ultracode.js')
 const { visibleTurns } = await import('../resources/pi-extensions/prompt-suggestion.js')
 const { subagentCapabilityGuide, default: subagentGuideExtension } = await import('../resources/pi-extensions/subagent-guide.js')
@@ -40,33 +39,6 @@ ok(!isHostAutomatedMessage('请解释 <subagent-notification> 这个标签的含
 ok(isHostContinuation('[额度换号 · 自动继续 1/1]\n…') && !isHostContinuation('[砚宿主通知：会话已移动]'), '区分续跑句与宿主通知')
 
 {
-  const root = await mkdtemp(join(tmpdir(), 'yan-host-message-'))
-  try {
-    await mkdir(join(root, 'pending-model-switch'), { recursive: true })
-    const target = join(root, 'pending-model-switch', 's1.json')
-    const applied = []
-    const pi = { setModel: async (model) => { applied.push(`model:${model.id}`) }, setThinkingLevel: (level) => applied.push(`thinking:${level}`) }
-    const ext = createTurnModelSwitch(pi, root)
-    const ctx = { sessionManager: { getSessionId: () => 's1' }, modelRegistry: { find: (provider, id) => ({ provider, id }) } }
-    const message = (text) => ({ message: { role: 'user', content: [{ type: 'text', text }] } })
-    for (const [text] of HOST_MESSAGES) {
-      await writeFile(target, JSON.stringify({ provider: 'fixture', id: 'b', thinkingLevel: 'high' }))
-      await ext.onMessageStart(message(text), ctx)
-      ok(applied.length === 0, `宿主消息不触发待切换模型（${hostMessageKind(text)}）`, JSON.stringify(applied))
-    }
-    await writeFile(target, JSON.stringify({ provider: 'fixture', id: 'b', thinkingLevel: 'high' }))
-    await ext.onMessageStart(message('继续'), ctx)
-    ok(applied.join(',') === 'model:b,thinking:high', '真实用户消息开始时应用待切换模型', JSON.stringify(applied))
-    applied.length = 0
-    await writeFile(target, JSON.stringify({ thinkingLevel: 'low' }))
-    await ext.onAgentSettled({}, { ...ctx, hasPendingMessages: () => false })
-    ok(applied.join(',') === 'thinking:low', '彻底空闲时应用待切换模型', JSON.stringify(applied))
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
-}
-
-{
   const branch = [
     { type: 'message', message: { role: 'user', content: [{ type: 'text', text: '第一轮真实问题' }] } },
     { type: 'message', message: { role: 'assistant', content: [{ type: 'text', text: '回答' }] } },
@@ -85,8 +57,6 @@ ok(isHostContinuation('[额度换号 · 自动继续 1/1]\n…') && !isHostConti
   ]
   const forkTurns = visibleTurns(forkBranch)
   ok(forkTurns.length === 1 && !forkTurns[0].includes('子任务独立结果'), '非续跑的 fork 指令后，子任务回答不拼到父会话上一真人回合', JSON.stringify(forkTurns))
-  const { isPrimarySwitchRunner } = await import('../resources/pi-extensions/turn-model-switch.js')
-  ok(isPrimarySwitchRunner({}) && !isPrimarySwitchRunner({ YAN_RUNNER_KIND: 'fork' }) && !isPrimarySwitchRunner({ YAN_RUNNER_KIND: 'subagent' }) && !isPrimarySwitchRunner({ YAN_SIDE_QUESTION: '1' }), 'fork/子代理/旁路快问不消费父会话的待切换模型')
 }
 
 {

@@ -33,6 +33,8 @@ await build({
           export const app = { getLocale: () => 'zh-CN', getPath: () => process.env.YAN_DATA_DIR, getVersion: () => '0.0.0', isPackaged: false }
           export const nativeImage = { createFromBuffer: () => ({ isEmpty: () => true, resize: () => ({}) }) }
           export const safeStorage = { isEncryptionAvailable: () => false }
+          export const net = { fetch: globalThis.fetch }
+          export const shell = { openExternal: async () => {} }
         `
       }))
     }

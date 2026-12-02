@@ -34,11 +34,11 @@ try {
   const outfile = join(compiledDir, 'agent.mjs')
   await build({ entryPoints:['src/main/agent.ts'], outfile, bundle:true, packages:'external', platform:'node', format:'esm', logLevel:'silent', plugins:[{ name:'unused-electron', setup(b) {
     b.onResolve({filter:/^electron$/},()=>({path:'electron',namespace:'fixture'}))
-    b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:`export const app={getLocale:()=> 'zh-CN',getPath:()=> ${JSON.stringify(root)}};export class BrowserWindow{};export const session={};`,loader:'js'}))
+    b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:`export const app={getLocale:()=> 'zh-CN',getPath:()=> ${JSON.stringify(root)}};export class BrowserWindow{};export const session={};export const net={fetch:globalThis.fetch};export const shell={openExternal:async()=>{}};export const safeStorage={isEncryptionAvailable:()=>false};`,loader:'js'}))
   }}] })
   const { AgentController } = await import(pathToFileURL(outfile).href)
   const { exportSessionJsonl, importSessionJsonl } = await import('../out/test/native-session-io.mjs')
-  const create = () => new AgentController({ cwd:root, piBin:join(selectedPiRuntime(resolve('resources/pi-runtime')),'dist/bundle/cli.js'), nativeSessionExtension:resolve('resources/pi-extensions/native-session-bridge.js'), push:()=>{} })
+  const create = () => new AgentController({ cwd:root, piBin:join(selectedPiRuntime(resolve('resources/pi-runtime')),'dist/bundle/cli.js'), push:()=>{} })
   agent = create()
   check((await agent.start()).ok, 'real bundled pi starts with thin bridge')
   check(!(await agent.runtimePackagePaths()).includes(join(packages[0], 'hooks.mjs')), 'untrusted project hook package is not active')

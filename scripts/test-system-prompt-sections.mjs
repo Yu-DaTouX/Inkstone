@@ -54,7 +54,7 @@ try {
   const outfile = join(compiled, 'agent.mjs')
   await build({ entryPoints: ['src/main/agent.ts'], outfile, bundle: true, packages: 'external', platform: 'node', format: 'esm', logLevel: 'silent', plugins: [{ name: 'unused-electron', setup(b) {
     b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'fixture' }))
-    b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: `export const app={getLocale:()=> 'zh-CN',getPath:()=> ${JSON.stringify(root)}};export class BrowserWindow{};export const session={};`, loader: 'js' }))
+    b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: `export const app={getLocale:()=> 'zh-CN',getPath:()=> ${JSON.stringify(root)}};export class BrowserWindow{};export const session={};export const net={fetch:globalThis.fetch};export const shell={openExternal:async()=>{}};export const safeStorage={isEncryptionAvailable:()=>false};`, loader: 'js' }))
   } }] })
   const { AgentController } = await import(pathToFileURL(outfile).href)
   agent = new AgentController({
@@ -67,8 +67,6 @@ try {
     preambleExtension: ext('preamble.js'),
     languageExtension: ext('language.js'),
     capabilityGuideExtension: ext('capability-guide.js'),
-    autoCompactExtension: ext('auto-compact.js'),
-    nativeSessionExtension: ext('native-session-bridge.js'),
     repeatGuardExtension: ext('repeat-guard.js'),
     dangerGuardExtension: ext('danger-guard.js')
   })

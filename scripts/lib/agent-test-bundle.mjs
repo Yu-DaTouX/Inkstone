@@ -14,6 +14,9 @@ export const agentTestBuildOptions = {
             return root + '/' + (name || 'documents')
           }
         }
+        export const net = { fetch: globalThis.fetch }
+        export const shell = { openExternal: async () => {} }
+        export const safeStorage = { isEncryptionAvailable: () => false }
       ` }))
     }
   }]

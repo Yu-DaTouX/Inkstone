@@ -22,7 +22,6 @@ await build({
       export * as move from './src/main/session-move'
       export { RunnerRegistry } from './src/main/runners'
       export { addTerminalJob, resetTerminalJobs, updateTerminalJob } from './src/main/terminal-jobs'
-      export { writePendingModelSwitch, readPendingModelSwitch } from './src/main/pending-model-switch'
       export { saveQueue } from './src/main/queue-persistence'
     `,
     resolveDir: process.cwd(),
@@ -46,7 +45,8 @@ await build({
             export const app = { getLocale: () => 'zh-CN', getPath: () => process.env.YAN_DATA_DIR, getVersion: () => '0.0.0', isPackaged: false }
             export const nativeImage = { createFromBuffer: () => ({ isEmpty: () => true, resize: () => ({}) }) }
             export const safeStorage = { isEncryptionAvailable: () => false }
-            export const shell = { openPath: async () => '' }
+            export const shell = { openPath: async () => '', openExternal: async () => {} }
+            export const net = { fetch: globalThis.fetch }
           `
         }))
       }
@@ -55,7 +55,7 @@ await build({
   logLevel: 'silent'
 })
 
-const { AgentController, submitQuickAsk, move, RunnerRegistry, addTerminalJob, resetTerminalJobs, writePendingModelSwitch, readPendingModelSwitch, saveQueue } = await import(pathToFileURL(outfile).href)
+const { AgentController, submitQuickAsk, move, RunnerRegistry, addTerminalJob, resetTerminalJobs, saveQueue } = await import(pathToFileURL(outfile).href)
 
 let passed = 0
 let failed = 0
@@ -381,12 +381,11 @@ console.log('--- 延后模型切换失败时不发出消息 ---')
     if (type === 'get_state') return { success: true, data: { sessionId, sessionFile, model: { provider: 'old', id: 'old', name: 'Old' }, thinkingLevel: 'off' } }
     return { success: true, data: {} }
   })
-  writePendingModelSwitch(sessionId, { provider: 'p', id: 'm' })
   ctl.deferredModelSwitch = { sessionId, model, previousModel: undefined, previousThinkingLevel: 'off' }
   const failed = await ctl.send('帮我改一下')
   ok(failed.ok === false && /p\/m/.test(failed.error ?? ''), '切换失败时返回带模型名的失败', failed.error)
   ok(!calls.includes('prompt'), '切换失败不再发送消息', calls.join(','))
-  ok(readPendingModelSwitch(sessionId) === null, '失败的待切换记录已清掉')
+  ok(calls.includes('set_runtime_config'), '失败的待切换记录已通过 set_runtime_config 清掉', calls.join(','))
 
   calls.length = 0
   const okCtl = controller({ sessionId, sessionFile, cwd: root, isStreaming: false, isCompacting: false }, (type) => {
@@ -395,7 +394,6 @@ console.log('--- 延后模型切换失败时不发出消息 ---')
     if (type === 'get_state') return { success: true, data: { sessionId, sessionFile, model: { provider: 'p', id: 'm', name: 'M' }, thinkingLevel: 'off' } }
     return { success: true, data: {} }
   })
-  writePendingModelSwitch(sessionId, { provider: 'p', id: 'm' })
   okCtl.ctl.deferredModelSwitch = { sessionId, model, previousModel: undefined, previousThinkingLevel: 'off' }
   const sentOk = await okCtl.ctl.send('帮我改一下')
   ok(sentOk.ok === true, '切换成功后才发送消息', sentOk.error)
@@ -420,7 +418,6 @@ console.log('--- set_model 抛错时返回失败、不发消息 ---')
 
   calls.length = 0
   const deferring = controller({ sessionId, sessionFile, cwd: root, isStreaming: false, isCompacting: false }, throwing)
-  writePendingModelSwitch(sessionId, { provider: 'p', id: 'm' })
   deferring.ctl.deferredModelSwitch = { sessionId, model, previousModel: undefined, previousThinkingLevel: 'off' }
   const failed = await deferring.ctl.send('帮我改一下')
   ok(failed.ok === false && /ipc timeout/.test(failed.error ?? ''), '延后切换遇到 set_model 抛错时返回失败', failed.error)

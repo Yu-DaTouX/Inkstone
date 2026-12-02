@@ -1606,109 +1606,70 @@ await runSuite(import.meta.url, async (ok, compile) => {
   }
 
   {
-    const bridgeMod = await import(new URL('../resources/pi-extensions/native-session-bridge.js', import.meta.url))
     const { NativeSessionRuntime } = await compile('src/main/native-session-runtime.ts')
-    const { YAN_DIR } = await compile('src/main/paths.ts')
-    const prevYanDir = process.env.YAN_DATA_DIR
-    process.env.YAN_DATA_DIR = YAN_DIR
-    let handler
-    let leaf = null
-    const appended = []
-    const emitted = []
-    const piStub = {
-      on() {},
-      registerCommand(_name, spec) { handler = spec.handler },
-      setLabel() {}
-    }
-    const prevBridgeEnv = process.env.YAN_NATIVE_BRIDGE
-    process.env.YAN_NATIVE_BRIDGE = '1'
-    bridgeMod.default(piStub)
+    const calls = []
     const runtime = new NativeSessionRuntime({
-      async command(_type, payload) {
-        const argText = String(payload?.message ?? '').replace(/^\/__inkstone_native\s+/, '')
-        const ctx = {
-          isIdle: () => true,
-          ui: { notify: (msg) => { emitted.push(msg); runtime.handleNotify(msg) } },
-          sessionManager: {
-            getSessionId: () => 'sess-big-1',
-            getLeafId: () => leaf,
-            resetLeaf: () => { leaf = null },
-            branch: (id) => { leaf = id },
-            appendMessage: (msg) => {
-              const id = `entry-${appended.length + 1}`
-              appended.push({ id, msg })
-              leaf = id
-              return id
+      async command(type, payload) {
+        calls.push({ type, payload })
+        if (type === 'append_external_turn') {
+          const cont = payload.continuation === true && payload.user === undefined
+          return {
+            success: true,
+            data: {
+              ...(cont ? {} : { userId: `u-${calls.length}` }),
+              assistantId: `a-${calls.length}`,
+              assistantIds: [`a-${calls.length}`]
             }
-          },
-          navigateTree: async (targetId) => { leaf = targetId; return { cancelled: false } }
+          }
         }
-        void handler(argText, ctx)
-        return { success: true, data: { disposition: 'handled' } }
+        return { success: false, error: `unexpected ${type}` }
       }
     }, 5_000)
-    try {
-      runtime.handleNotify(bridgeMod.buildReceipt({ id: 'hello-1', op: 'hello', ok: true, result: { capabilities: ['append_antigravity_turn'] } }))
-      const hugeTools = Array.from({ length: 150 }, (_, i) => ({
-        id: `tool-${i}`,
-        name: `read_file_${i}`,
-        status: 'ok',
-        args: { path: `src/file-${i}.ts` },
-        output: 'A'.repeat(2200)
-      }))
-      const saved = await runtime.appendAntigravityTurn({
-        sessionId: 'sess-big-1',
-        user: '超大回合测试',
-        userImages: [{ data: 'iVBORw0KGgo=', mimeType: 'image/png' }],
-        steps: [{ text: '完成了 150 次工具调用', tools: hugeTools, genTiming: { startEvent: 'turn_start', ttftMs: 100, decodeMs: 600, outputDecodeMs: 400, durationMs: 700 }, timestamp: 2000 }],
-        model: 'gemini-4-neon',
-        startedAt: 1000,
-        endedAt: 2000,
-        status: 'stop'
-      })
-      const userEntry = appended.find((e) => e.id === saved.userId)?.msg
-      const assistantEntry = appended.find((e) => e.id === saved.assistantId)?.msg
-      ok(
-        appended.length === 2 &&
-        Array.isArray(userEntry?.content) && userEntry.content.some((c) => c.type === 'image') &&
-        assistantEntry?.yanAntigravityTools?.length === 150 &&
-        assistantEntry?.yanAntigravityGenTiming?.outputDecodeMs === 400,
-        '超大回合（> 256 KB、150 次工具调用）经临时文件成功落盘并保存图片与速度计时',
-        JSON.stringify({ saved, count: appended.length })
-      )
+    const hugeTools = Array.from({ length: 150 }, (_, i) => ({
+      id: `tool-${i}`,
+      name: `read_file_${i}`,
+      status: 'ok',
+      args: { path: `src/file-${i}.ts` },
+      output: 'A'.repeat(2200)
+    }))
+    const saved = await runtime.appendAntigravityTurn({
+      sessionId: 'sess-big-1',
+      user: '超大回合测试',
+      userImages: [{ data: 'iVBORw0KGgo=', mimeType: 'image/png' }],
+      steps: [{ text: '完成了 150 次工具调用', tools: hugeTools, genTiming: { startEvent: 'turn_start', ttftMs: 100, decodeMs: 600, outputDecodeMs: 400, durationMs: 700 }, timestamp: 2000 }],
+      model: 'gemini-4-neon',
+      startedAt: 1000,
+      endedAt: 2000,
+      status: 'stop'
+    })
+    ok(
+      calls[0]?.type === 'append_external_turn' &&
+      saved.userId === 'u-1' &&
+      saved.assistantId === 'a-1' &&
+      calls[0].payload.userImages?.[0]?.mimeType === 'image/png' &&
+      calls[0].payload.steps?.[0]?.tools?.length === 150 &&
+      calls[0].payload.steps?.[0]?.genTiming?.outputDecodeMs === 400,
+      '超大回合（> 256 KB、150 次工具调用）直接经原生 append_external_turn RPC 发送，不再走临时文件',
+      JSON.stringify({ saved, count: calls.length })
+    )
 
-      const contSaved = await runtime.appendAntigravityTurn({
-        sessionId: 'sess-big-1',
-        continuation: true,
-        steps: [{ text: '后台续跑完成', timestamp: 2500 }],
-        model: 'gemini-4-neon',
-        startedAt: 2100,
-        endedAt: 2500,
-        status: 'stop'
-      })
-      ok(
-        appended.length === 3 &&
-        contSaved.userId === undefined &&
-        appended[2].msg.role === 'assistant' &&
-        appended[2].msg.content?.[0]?.text === '后台续跑完成',
-        'append_antigravity_turn 支持无伪造用户消息的助手续跑落盘',
-        JSON.stringify(contSaved)
-      )
-
-      let errWithId
-      try {
-        const oversized = Buffer.from(JSON.stringify({ v: 1, host: 'inkstone', id: 'req-oversized-1', op: 'noop', args: { pad: 'x'.repeat(300_000) } }), 'utf8').toString('base64url')
-        bridgeMod.parseEnvelope(oversized)
-      } catch (err) {
-        errWithId = err
-      }
-      ok(errWithId?.requestId === 'req-oversized-1', 'parseEnvelope 超限时仍能提取原请求 ID，避免丢回执假超时', String(errWithId?.requestId))
-    } finally {
-      if (prevBridgeEnv === undefined) delete process.env.YAN_NATIVE_BRIDGE
-      else process.env.YAN_NATIVE_BRIDGE = prevBridgeEnv
-      if (prevYanDir === undefined) delete process.env.YAN_DATA_DIR
-      else process.env.YAN_DATA_DIR = prevYanDir
-    }
+    const contSaved = await runtime.appendAntigravityTurn({
+      sessionId: 'sess-big-1',
+      continuation: true,
+      steps: [{ text: '后台续跑完成', timestamp: 2500 }],
+      model: 'gemini-4-neon',
+      startedAt: 2100,
+      endedAt: 2500,
+      status: 'stop'
+    })
+    ok(
+      calls[1]?.type === 'append_external_turn' &&
+      contSaved.userId === undefined &&
+      contSaved.assistantId === 'a-2' &&
+      calls[1].payload.continuation === true,
+      'append_external_turn 支持无伪造用户消息的助手续跑落盘',
+      JSON.stringify(contSaved)
+    )
   }
 
   {
@@ -1807,52 +1768,32 @@ await runSuite(import.meta.url, async (ok, compile) => {
       rmSync(tmpSessionDir, { recursive: true, force: true })
     }
 
-    const bridgeMod = await import(new URL('../resources/pi-extensions/native-session-bridge.js', import.meta.url))
     const { NativeSessionRuntime } = await compile('src/main/native-session-runtime.ts')
-    let handler
-    let leaf = 'a1'
-    const compactions = []
-    const prevBridgeEnv = process.env.YAN_NATIVE_BRIDGE
-    process.env.YAN_NATIVE_BRIDGE = '1'
-    bridgeMod.default({ on() {}, registerCommand(_name, spec) { handler = spec.handler }, setLabel() {} })
+    const compCalls = []
     const runtime = new NativeSessionRuntime({
-      async command(_type, payload) {
-        const argText = String(payload?.message ?? '').replace(/^\/__inkstone_native\s+/, '')
-        const ctx = {
-          isIdle: () => true,
-          ui: { notify: (msg) => runtime.handleNotify(msg) },
-          sessionManager: {
-            getSessionId: () => 'sess-c2',
-            getLeafId: () => leaf,
-            resetLeaf: () => { leaf = null },
-            branch: (id) => { leaf = id },
-            appendCompaction: (summary, firstKeptEntryId, tokensBefore, details, fromHook) => {
-              const id = `comp-${compactions.length + 1}`
-              compactions.push({ id, summary, firstKeptEntryId, tokensBefore, details, fromHook })
-              leaf = id
-              return id
-            }
-          },
-          navigateTree: async (targetId) => { leaf = targetId; return { cancelled: false } }
+      async command(type, payload) {
+        compCalls.push({ type, payload })
+        if (type === 'append_external_compaction') {
+          return { success: true, data: { entryId: `comp-${compCalls.length}` } }
         }
-        void handler(argText, ctx)
-        return { success: true, data: { disposition: 'handled' } }
+        return { success: false, error: `unexpected ${type}` }
       }
     }, 5_000)
-    try {
-      runtime.handleNotify(bridgeMod.buildReceipt({ id: 'hello-c', op: 'hello', ok: true, result: { capabilities: ['append_antigravity_compaction'] } }))
-      const saved = await runtime.appendAntigravityCompaction({
-        sessionId: 'sess-c2',
-        summary: '## Goal\n压缩摘要',
-        firstKeptEntryId: 'u2',
-        tokensBefore: 410_000,
-        details: { antigravity: true, reason: 'manual' }
-      })
-      ok(saved.entryId === 'comp-1' && compactions.length === 1 && compactions[0].tokensBefore === 410_000 && compactions[0].fromHook === true, 'append_antigravity_compaction 写入 Pi 原生压缩条目并同步分支', JSON.stringify(saved))
-    } finally {
-      if (prevBridgeEnv === undefined) delete process.env.YAN_NATIVE_BRIDGE
-      else process.env.YAN_NATIVE_BRIDGE = prevBridgeEnv
-    }
+    const saved = await runtime.appendAntigravityCompaction({
+      sessionId: 'sess-c2',
+      summary: '## Goal\n压缩摘要',
+      firstKeptEntryId: 'u2',
+      tokensBefore: 410_000,
+      details: { antigravity: true, reason: 'manual' }
+    })
+    ok(
+      saved.entryId === 'comp-1' &&
+      compCalls.length === 1 &&
+      compCalls[0].type === 'append_external_compaction' &&
+      compCalls[0].payload.tokensBefore === 410_000,
+      'append_external_compaction 直接经原生 RPC 写入压缩条目',
+      JSON.stringify(saved)
+    )
   }
 
   {

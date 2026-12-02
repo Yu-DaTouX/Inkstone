@@ -104,16 +104,11 @@ export const THIN_EXTENSION_FILES = [
   'preamble.js',
   'language.js',
   'ultracode.js',
-  'turn-model-switch.js',
   'capability-guide.js',
-  'auto-compact.js',
   'image-labels.js',
   'repeat-guard.js',
   'danger-guard.js',
-  'commandcode.js',
-  'provider-diagnostics.js',
-  'anthropic-progress-updates.js',
-  'parallel-tool-calls.js'
+  'commandcode.js'
 ]
 
 export function thinExtensionArgs() {

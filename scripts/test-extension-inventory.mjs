@@ -99,9 +99,6 @@ export async function runExtensionInventoryTests(ok, { readUserExtensions, exten
   }
 
   {
-    const HOST_ONLY_COMMAND_FILE = 'native-session-bridge.js'
-    const HOST_ONLY_COMMAND_NAME = '__inkstone_native'
-
     function scanThinLayerSources(sources) {
       const offenders = []
       for (const [file, source] of sources) {
@@ -123,28 +120,7 @@ export async function runExtensionInventoryTests(ok, { readUserExtensions, exten
         if (toolCalls && !bashOverride && !hostTool && !phoneTools && !readOnlyTools) offenders.push(`${file}:registerTool`)
 
         const commandCalls = source.match(/\.registerCommand\s*\(/g)?.length ?? 0
-        if (commandCalls === 0) continue
-        if (file !== HOST_ONLY_COMMAND_FILE) {
-          offenders.push(`${file}:registerCommand`)
-          continue
-        }
-        if (commandCalls !== 1) {
-          offenders.push(`${file}:registerCommand×${commandCalls}`)
-          continue
-        }
-        const declared = /export const NATIVE_COMMAND = '([^']+)'/.exec(source)
-        if (!declared || declared[1] !== HOST_ONLY_COMMAND_NAME) {
-          offenders.push(`${file}:registerCommand-name`)
-          continue
-        }
-        if (!/\.registerCommand\(\s*NATIVE_COMMAND\s*,/.test(source)) {
-          offenders.push(`${file}:registerCommand-arg`)
-          continue
-        }
-        const hostGate = /if\s*\(\s*process\.env\.YAN_NATIVE_BRIDGE\s*!==\s*'1'\s*\)\s*return\b/.exec(source)
-        if (!hostGate || hostGate.index > source.indexOf('.registerCommand')) {
-          offenders.push(`${file}:registerCommand-ungated`)
-        }
+        if (commandCalls > 0) offenders.push(`${file}:registerCommand`)
       }
       return offenders
     }
@@ -157,91 +133,18 @@ export async function runExtensionInventoryTests(ok, { readUserExtensions, exten
     const offenders = scanThinLayerSources(sources)
     ok(
       offenders.length === 0,
-      `薄层只注册经批准的模型工具（shell-fallback / phone-tools / computer-tools / question / todos / 只读子代理工具），pi 命令只放行宿主专用那一个（扫了 ${files.length} 个文件）`,
+      `薄层只注册经批准的模型工具（shell-fallback / phone-tools / computer-tools / question / todos / 只读子代理工具），不注册任何 pi 命令（扫了 ${files.length} 个文件）`,
       offenders.join('、')
     )
-
-    const bridgeSource = sources.find(([file]) => file === HOST_ONLY_COMMAND_FILE)?.[1] ?? ''
-    ok(bridgeSource.includes(`export const NATIVE_COMMAND = '${HOST_ONLY_COMMAND_NAME}'`), '宿主命令名精确为 __inkstone_native')
-    ok((bridgeSource.match(/\.registerCommand\s*\(/g)?.length ?? 0) === 1, '宿主桥只注册一个命令')
-    ok(!/\.registerTool\s*\(/.test(bridgeSource), '宿主桥不注册任何模型工具')
-    ok(/YAN_NATIVE_BRIDGE\s*!==\s*'1'/.test(bridgeSource), '宿主桥由 YAN_NATIVE_BRIDGE 环境闸门限制')
+    ok(!files.includes('native-session-bridge.js'), 'native-session-bridge.js 已退役，改由 pi 原生 RPC 承载')
 
     const negative = [
       ['任意文件 registerCommand', [['evil.js', "pi.registerCommand('help', { handler: () => {} })"]]],
-      ['任意文件 registerTool', [['evil.js', "pi.registerTool({ name: 'bash', execute: () => {} })"]]],
-      [
-        '宿主桥多注册一个命令',
-        [
-          [
-            HOST_ONLY_COMMAND_FILE,
-            `export const NATIVE_COMMAND = '${HOST_ONLY_COMMAND_NAME}'\n` +
-              `if (process.env.YAN_NATIVE_BRIDGE !== '1') return\n` +
-              `pi.registerCommand(NATIVE_COMMAND, { handler: () => {} })\n` +
-              `pi.registerCommand('sneaky', { handler: () => {} })\n`
-          ]
-        ]
-      ],
-      [
-        '宿主桥改名',
-        [
-          [
-            HOST_ONLY_COMMAND_FILE,
-            `export const NATIVE_COMMAND = '__inkstone_native2'\n` +
-              `if (process.env.YAN_NATIVE_BRIDGE !== '1') return\n` +
-              `pi.registerCommand(NATIVE_COMMAND, { handler: () => {} })\n`
-          ]
-        ]
-      ],
-      [
-        '宿主桥不引用导出的常量',
-        [
-          [
-            HOST_ONLY_COMMAND_FILE,
-            `export const NATIVE_COMMAND = '${HOST_ONLY_COMMAND_NAME}'\n` +
-              `if (process.env.YAN_NATIVE_BRIDGE !== '1') return\n` +
-              `pi.registerCommand('${HOST_ONLY_COMMAND_NAME}', { handler: () => {} })\n`
-          ]
-        ]
-      ],
-      [
-        '宿主桥缺少环境闸门',
-        [
-          [
-            HOST_ONLY_COMMAND_FILE,
-            `export const NATIVE_COMMAND = '${HOST_ONLY_COMMAND_NAME}'\n` +
-              `pi.registerCommand(NATIVE_COMMAND, { handler: () => {} })\n`
-          ]
-        ]
-      ],
-      [
-        '宿主桥闸门方向反转',
-        [[HOST_ONLY_COMMAND_FILE, bridgeSource.replace("YAN_NATIVE_BRIDGE !== '1'", "YAN_NATIVE_BRIDGE === '1'")]]
-      ],
-      [
-        '宿主桥注册后才检查环境',
-        [[HOST_ONLY_COMMAND_FILE, bridgeSource.replace("if (process.env.YAN_NATIVE_BRIDGE !== '1') return", '') + "\nif (process.env.YAN_NATIVE_BRIDGE !== '1') return\n"]]
-      ],
-      [
-        '宿主桥同时注册模型工具',
-        [
-          [
-            HOST_ONLY_COMMAND_FILE,
-            `export const NATIVE_COMMAND = '${HOST_ONLY_COMMAND_NAME}'\n` +
-              `if (process.env.YAN_NATIVE_BRIDGE !== '1') return\n` +
-              `pi.registerCommand(NATIVE_COMMAND, { handler: () => {} })\n` +
-              `pi.registerTool({ name: 'x', execute: () => {} })\n`
-          ]
-        ]
-      ]
+      ['任意文件 registerTool', [['evil.js', "pi.registerTool({ name: 'bash', execute: () => {} })"]]]
     ]
     for (const [label, synthetic] of negative) {
       ok(scanThinLayerSources(synthetic).length > 0, `负对照被抓：${label}`)
     }
-    ok(
-      scanThinLayerSources([[HOST_ONLY_COMMAND_FILE, bridgeSource]]).length === 0,
-      '正对照：真实宿主桥单独扫描无缺陷'
-    )
   }
 }
 

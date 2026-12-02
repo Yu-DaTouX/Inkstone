@@ -28,6 +28,9 @@ const electronStub = {
         getLocale: () => 'zh-CN',
         getPath: (name) => (process.env.YAN_TEST_APP_DIR || process.env.YAN_DATA_DIR) + '/' + (name || 'documents')
       }
+      export const net = { fetch: globalThis.fetch }
+      export const shell = { openExternal: async () => {} }
+      export const safeStorage = { isEncryptionAvailable: () => false }
     ` }))
   }
 }
@@ -57,7 +60,7 @@ try {
   const { normalizeMessage } = await bundle('src/main/normalize.ts', 'pi-native-normalize.mjs', 'node')
   const { projectHistory } = await bundle('src/main/session-items/projector.ts', 'pi-native-projector.mjs', 'node')
   const { groupIntoTurns, createTurnProjector } = await bundle('src/shared/turns.ts', 'pi-native-turns.mjs', 'neutral')
-  const { NativeSessionRuntime, parseReceipt } = await bundle('src/main/native-session-runtime.ts', 'pi-native-runtime.mjs', 'node')
+  const { NativeSessionRuntime } = await bundle('src/main/native-session-runtime.ts', 'pi-native-runtime.mjs', 'node')
   const { AgentController } = await bundle('src/main/agent.ts', 'pi-native-agent.mjs', 'node', [electronStub])
 
   console.log('custom / branchSummary 消息归一化')
@@ -116,59 +119,37 @@ try {
     ok(JSON.stringify(project(rows)) === JSON.stringify(turns), '缓存投影与完整分组同口径')
   }
 
-  console.log('原生桥 model_select 收据')
+  console.log('原生 model_select 事件刷新状态')
   {
-    const signals = []
-    const runtime = new NativeSessionRuntime({ command: async () => ({ success: true }) }, undefined, (receipt) => signals.push(receipt))
-    const ext = await import(`${pathToFileURL(join(process.cwd(), 'resources', 'pi-extensions', 'native-session-bridge.js')).href}?t=${Date.now()}`)
-    const handlers = {}
-    const notes = []
-    const prev = process.env.YAN_NATIVE_BRIDGE
-    process.env.YAN_NATIVE_BRIDGE = '1'
-    ext.default({ on: (name, fn) => { handlers[name] = fn }, registerCommand: () => undefined })
-    process.env.YAN_NATIVE_BRIDGE = prev
-    ok(typeof handlers.model_select === 'function', '桥扩展监听 model_select')
-    handlers.model_select({ model: { provider: 'p', id: 'm2' }, source: 'set' }, { ui: { notify: (message) => notes.push(message) } })
-    const receipt = parseReceipt(notes[0])
-    ok(receipt?.op === 'model_select' && receipt.result?.id === 'm2', '桥扩展经收据转发换模型', notes[0])
-    ok(runtime.handleUi({ method: 'notify', message: notes[0] }) === true, '收据被原生运行时吞掉，不进通知')
-    ok(signals.length === 1 && signals[0].op === 'model_select', '未登记的收据交给信号回调')
+    const ctl = new AgentController({ push: () => {}, cwd: process.cwd() })
+    let refreshed = 0
+    ctl.refreshStateWithThinkingLevels = async () => { refreshed += 1 }
+    ctl.handleEvent({ type: 'model_select', model: { provider: 'p', id: 'm2' }, source: 'set' })
+    ok(refreshed === 1, '收到原生 model_select 事件时刷新状态与思考档位', refreshed)
   }
 
-  console.log('原生桥分支摘要与书签')
+  console.log('原生 RPC 分支摘要与书签')
   {
-    const ext = await import(`${pathToFileURL(join(process.cwd(), 'resources', 'pi-extensions', 'native-session-bridge.js')).href}?t=${Date.now()}-tree`)
-    const handlers = {}
-    const commands = {}
     const labels = []
     const navigations = []
-    const prev = process.env.YAN_NATIVE_BRIDGE
-    process.env.YAN_NATIVE_BRIDGE = '1'
-    ext.default({
-      on: (name, fn) => { handlers[name] = fn },
-      registerCommand: (name, def) => { commands[name] = def },
-      setLabel: (id, label) => labels.push([id, label])
-    })
-    process.env.YAN_NATIVE_BRIDGE = prev
     const timeouts = []
-    let runtime
-    const ctx = {
-      ui: { notify: (message) => runtime.handleUi({ method: 'notify', message }) },
-      isIdle: () => true,
-      navigateTree: async (id, options) => { navigations.push([id, options]); return { cancelled: false } },
-      sessionManager: { getLeafId: () => 'leaf', getBranch: () => [{ id: 'leaf' }], getSessionFile: () => 'f.jsonl' }
-    }
     const transport = {
-      command: async (_type, { message }, opts) => {
+      command: async (type, payload, opts) => {
         timeouts.push(opts?.timeoutMs)
-        const [name, ...rest] = message.slice(1).split(' ')
-        await commands[name].handler(rest.join(' '), ctx)
-        return { success: true, data: { disposition: 'handled' } }
+        if (type === 'navigate_tree') {
+          navigations.push([payload.targetId, { summarize: payload.summarize === true }])
+          return { success: true, data: { cancelled: false, requestedTargetId: payload.targetId, leafId: 'leaf', branchIds: ['leaf'], sessionFile: 'f.jsonl' } }
+        }
+        if (type === 'set_label') {
+          const normalized = String(payload.label ?? '').trim()
+          labels.push([payload.targetId, normalized || undefined])
+          return { success: true, data: { targetId: payload.targetId, label: normalized || null } }
+        }
+        return { success: false, error: `unexpected ${type}` }
       }
     }
-    runtime = new NativeSessionRuntime(transport)
-    handlers.session_start({ reason: 'startup' }, ctx)
-    ok(runtime.bridgeCapabilities.includes('set_label') && runtime.bridgeCapabilities.includes('navigate_tree_summary'), '桥报到含 set_label 能力')
+    const runtime = new NativeSessionRuntime(transport)
+    ok(runtime.bridgeCapabilities.includes('set_label') && runtime.bridgeCapabilities.includes('navigate_tree_summary'), '原生运行时暴露 set_label 与 navigate_tree_summary 能力')
     await runtime.navigateTree('e1')
     await runtime.navigateTree('e2', { summarize: true })
     ok(navigations[0][1].summarize === false && navigations[1][1].summarize === true, 'navigate_tree 按请求决定是否摘要', navigations)

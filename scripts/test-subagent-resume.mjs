@@ -8,7 +8,7 @@ import { build } from 'esbuild'
 const DAY = 24 * 60 * 60 * 1000
 
 export async function runSubagentResumeTests(ok, mods) {
-  const { resume, prune, cache, notice } = mods
+  const { resume, prune, notice } = mods
 
   const base = { appendSystemPrompt: 'sys', extensions: ['/ext/a.js', '/ext/b.js'], readOnlyExtension: '/ext/ro.js' }
   const digest = resume.launchDigest(base)
@@ -95,44 +95,6 @@ export async function runSubagentResumeTests(ok, mods) {
     await rm(dir, { recursive: true, force: true })
   }
 
-  const anthropic = { provider: 'anthropic', api: 'anthropic-messages' }
-  ok(cache.wantsLongCache(anthropic, { anthropic: { type: 'oauth' } }), '缓存保留：Anthropic 订阅登录用长缓存')
-  ok(!cache.wantsLongCache(anthropic, { anthropic: { type: 'api_key', key: 'k' } }), '缓存保留：Anthropic API Key 保持默认')
-  ok(!cache.wantsLongCache(anthropic, {}), '缓存保留：没有凭据记录保持默认')
-  ok(!cache.wantsLongCache({ provider: 'openai', api: 'openai-responses' }, { anthropic: { type: 'oauth' }, openai: { type: 'oauth' } }), '缓存保留：其他提供商不改')
-  ok(!cache.wantsLongCache({ provider: 'claude-bridge', api: 'anthropic-messages' }, { anthropic: { type: 'oauth' } }), '缓存保留：非 anthropic 提供商不改')
-
-  const authDir = await mkdtemp(join(tmpdir(), 'inkstone-cache-auth-'))
-  const savedEnv = { dir: process.env.PI_CODING_AGENT_DIR, ret: process.env.PI_CACHE_RETENTION }
-  try {
-    process.env.PI_CODING_AGENT_DIR = authDir
-    const handlers = {}
-    const fakePi = { on: (name, fn) => { handlers[name] = fn } }
-    const load = () => { delete globalThis[Symbol.for('yan.cacheRetention')]; for (const key of Object.keys(handlers)) delete handlers[key]; cache.default(fakePi) }
-    await writeFile(join(authDir, 'auth.json'), JSON.stringify({ anthropic: { type: 'oauth', access: 'a', refresh: 'r', expires: 1 } }))
-    delete process.env.PI_CACHE_RETENTION
-    load()
-    handlers.turn_start({}, { model: anthropic })
-    ok(process.env.PI_CACHE_RETENTION === 'long', '缓存保留：订阅登录的 Anthropic 回合设为 long')
-    handlers.turn_start({}, { model: { provider: 'openai', api: 'openai-responses' } })
-    ok(process.env.PI_CACHE_RETENTION === undefined, '缓存保留：切到其他提供商回合立即取消')
-    handlers.turn_start({}, { model: anthropic })
-    await writeFile(join(authDir, 'auth.json'), JSON.stringify({ anthropic: { type: 'api_key', key: 'k' } }))
-    handlers.turn_start({}, { model: anthropic })
-    ok(process.env.PI_CACHE_RETENTION === undefined, '缓存保留：切换到 API Key 后下一回合回到默认')
-    handlers.turn_start({}, undefined)
-    ok(process.env.PI_CACHE_RETENTION === undefined, '缓存保留：回合没有模型信息时沿用上一次的判断')
-    process.env.PI_CACHE_RETENTION = 'short'
-    load()
-    ok(Object.keys(handlers).length === 0, '缓存保留：用户显式设置了环境变量时不接管')
-    delete process.env.PI_CACHE_RETENTION
-  } finally {
-    if (savedEnv.dir === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = savedEnv.dir
-    if (savedEnv.ret === undefined) delete process.env.PI_CACHE_RETENTION; else process.env.PI_CACHE_RETENTION = savedEnv.ret
-    delete globalThis[Symbol.for('yan.cacheRetention')]
-    await rm(authDir, { recursive: true, force: true })
-  }
-
   const run = { id: 'sub-aaaaaaaa', task: 't', status: 'done', isolation: 'shared-cwd', review: 'none' }
   const withHint = notice.buildSubagentNotice({ ...run, resumable: { ok: true } })
   ok(withHint.includes('yan subagent send --id sub-aaaaaaaa') && withHint.includes('可续派'), '完成通知：附可续派提示')
@@ -162,7 +124,6 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     }, {
       resume: await compile('src/main/subagent-resume.ts', 'resume'),
       prune: await compile('src/main/subagent-prune.ts', 'prune'),
-      cache: await compile('resources/pi-extensions/cache-retention.js', 'cache'),
       notice: await compile('src/shared/subagent-notice.ts', 'notice')
     })
   } finally {

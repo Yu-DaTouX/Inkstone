@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const meta = {
-  description: '自动压缩：可控 usage 触发砚的压缩线（auto-compact 调 native compact），核对 context-compact 摘要、历史快照与显式 compact'
+  description: '自动压缩：可控 usage 触发内置 pi 原生压缩线与 fast 压缩引擎，核对快速路径摘要、历史快照与显式 compact'
 }
 
 const readJson = (path) => {
@@ -15,15 +15,7 @@ const readJson = (path) => {
 
 export default async function run({ cdp, fake, box, check, report, log, state, until, waitFor, newSession, turn, sleep, shot }) {
   const settingsPath = join(box.piDir, 'settings.json')
-  const linesPath = join(box.dataDir, 'compaction-lines.json')
   const reserve = () => readJson(settingsPath)?.compaction?.modelOverrides?.['fake/fake-model']?.reserveTokens
-  const waitReserve = async (value) => {
-    for (let attempt = 0; attempt < 200; attempt += 1) {
-      if (reserve() === value) return true
-      await sleep(100)
-    }
-    return false
-  }
   const contextUi = () => cdp.evaluate(`(() => {
     const meter = document.querySelector('[data-testid="composer-context-meter"]')
     const rail = document.querySelector('[data-testid="wb-rail-context"] .wb-tile-summary')
@@ -64,16 +56,14 @@ export default async function run({ cdp, fake, box, check, report, log, state, u
   await waitFor('!!s.session?.sessionFile')
   check('会话已建立并拿到会话文件', !!(await state('s.session?.sessionFile')))
   await cdp.evaluate(`window.__yanStore.getState().patchSettings({ theme: 'light', lang: 'zh-CN', rightPanelOpen: true })`)
-
-  const defaultReserve = await waitReserve(40_000)
+  await sleep(400)
   report.data.defaultReserve = reserve()
-  report.data.compactionLines = readJson(linesPath)
-  check('砚按默认 400k 上限写入 pi 的压缩线（400k − min(400k, 0.9×400k) = 40k reserve）', defaultReserve, reserve())
+  check('原生压缩上限不污染用户 pi 的 settings.json modelOverrides', reserve() === undefined, reserve())
 
   await cdp.evaluate(`window.__yanStore.getState().patchSettings({ autoCompactTokens: 100000 })`)
-  const patched = await waitReserve(300_000)
+  await sleep(400)
   report.data.patchedReserve = reserve()
-  check('把自动压缩上限改成 100k 后压缩线随之变成 300k reserve（阈值 100k）', patched, reserve())
+  check('调整自动压缩上限到 100k 通过运行时 RPC 生效，不写 settings.json', reserve() === undefined, reserve())
   check('pi 原生自动压缩是开着的', (await state('s.session?.autoCompactionEnabled')) === true)
 
   await turn('第一轮：先打个招呼。', { timeout: 60000 })

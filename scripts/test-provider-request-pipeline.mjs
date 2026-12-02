@@ -17,7 +17,7 @@ const option = (name) => { const at = argv.indexOf(name); return at >= 0 ? argv[
 const REF = option('--ref')
 const UPDATE = argv.includes('--update')
 const ONLY = option('--only')
-const LOAD_ORDER = ['commandcode.js', 'provider-diagnostics.js', 'anthropic-progress-updates.js', 'cache-retention.js', 'parallel-tool-calls.js', 'native-web-search.js', 'fast-mode.js', 'prompt-suggestion.js', 'context-compact.js', 'context-usage.js']
+const LOAD_ORDER = ['commandcode.js', 'prompt-suggestion.js', 'context-usage.js']
 const CLI = join(selectedPiRuntime(join(REPO, 'resources', 'pi-runtime')), 'dist', 'bundle', 'cli.js')
 const FAR_FUTURE = 4102444800000
 
@@ -64,8 +64,8 @@ const SCENARIOS = [
   { name: 'codex-fast-search', providers: codex, defaultModel: ['openai-codex', 'gpt-6-sol'], thinking: 'medium', desktop: { fastMode: true, nativeWebSearch: true }, steps: ['ONE', 'TWO', 'compact'] },
   { name: 'anthropic-oauth-search-updates', providers: anthropic, defaultModel: ['anthropic', 'claude-opus-5-5'], thinking: 'high', desktop: { nativeWebSearch: true, thinkingDisplay: 'updates', fastMode: true }, auth: { anthropic: { type: 'oauth', access: 'fixture-access', refresh: 'fixture-refresh', expires: FAR_FUTURE } }, steps: ['ONE', 'TWO', 'compact'] },
   { name: 'codex-plain', providers: codex, defaultModel: ['openai-codex', 'gpt-6-sol'], thinking: 'medium', desktop: { fastMode: false, nativeWebSearch: false }, steps: ['ONE'] },
-  { name: 'subagent-load-set', providers: completions, defaultModel: ['fixture', 'model'], thinking: 'off', desktop: {}, load: LOAD_ORDER.filter((name) => name !== 'prompt-suggestion.js' && name !== 'context-usage.js'), steps: ['ONE', 'TWO', 'compact'] },
-  { name: 'title-load-set', providers: codex, defaultModel: ['openai-codex', 'gpt-6-sol'], thinking: 'medium', desktop: { fastMode: true, nativeWebSearch: true }, load: LOAD_ORDER.slice(0, 7), steps: ['ONE'] },
+  { name: 'subagent-load-set', providers: completions, defaultModel: ['fixture', 'model'], thinking: 'off', desktop: {}, load: ['commandcode.js'], steps: ['ONE', 'TWO', 'compact'] },
+  { name: 'title-load-set', providers: codex, defaultModel: ['openai-codex', 'gpt-6-sol'], thinking: 'medium', desktop: { fastMode: true, nativeWebSearch: true }, load: ['commandcode.js'], steps: ['ONE'] },
   { name: 'diagnostics-http-error', providers: completions, defaultModel: ['fixture', 'model'], thinking: 'off', desktop: { promptSuggestions: false }, steps: ['ONE', 'TWO'],
     reject: () => rejectOnce(() => true, 500, { error: { message: 'fixture upstream failure', type: 'server_error' } }) }
 ].filter((scenario) => !ONLY || ONLY.split(',').includes(scenario.name))
@@ -189,7 +189,13 @@ async function runScenario(scenario, root, extDir, server) {
     SystemRoot: systemRoot, windir: process.env.windir || systemRoot, COMSPEC: process.env.COMSPEC || join(systemRoot, 'System32', 'cmd.exe'),
     PATHEXT: process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD', PATH: process.env.PATH ?? '',
     TEMP: dirs.tmp, TMP: dirs.tmp, HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.home, LOCALAPPDATA: dirs.home,
-    PI_CODING_AGENT_DIR: dirs.agent, YAN_DATA_DIR: dirs.data, NO_COLOR: '1', PI_OFFLINE: '1',
+    PI_CODING_AGENT_DIR: dirs.agent, YAN_DATA_DIR: dirs.data, NO_COLOR: '1', PI_OFFLINE: '1', PI_COMPACTION_STRATEGY: 'fast',
+    PI_PROVIDER_DIAGNOSTICS: '1',
+    PI_PROVIDER_PARALLEL_TOOL_CALLS: '1',
+    PI_PROVIDER_CACHE_POLICY: 'auto',
+    PI_PROVIDER_FAST_MODE: scenario.desktop?.fastMode === true ? '1' : '0',
+    PI_PROVIDER_THINKING_DISPLAY: scenario.desktop?.thinkingDisplay === 'updates' ? 'updates' : 'summarized',
+    PI_PROVIDER_NATIVE_WEB_SEARCH: scenario.desktop?.nativeWebSearch === true ? '1' : '0',
     NODE_USE_ENV_PROXY: '1', HTTP_PROXY: 'http://127.0.0.1:9', HTTPS_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost'
   }
   const args = [CLI, '--mode', 'rpc', '--no-extensions', ...(scenario.load ?? LOAD_ORDER).flatMap((name) => ['--extension', join(extDir, name)]), '--extension', join(dirs.user, 'fixture-user.js'), '--session-dir', dirs.sessions]

@@ -6,7 +6,6 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { runSuite } from './lib/test-suite.mjs'
-import { exposeThinkingSignature } from '../resources/pi-extensions/anthropic-progress-updates.js'
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/thinking-narration.json', import.meta.url), 'utf8')).messages
 const bySource = (line) => fixture.find((message) => message.source === line)
@@ -186,19 +185,6 @@ await runSuite(import.meta.url, async (ok, compile) => {
   }
 
   {
-    const event = { type: 'message_update', message: { api: 'anthropic-messages', content: [clean(narrationTurn).content[0], clean(narrationTurn).content[1]] }, assistantMessageEvent: { type: 'thinking_end', contentIndex: 1, content: narration.thinking } }
-    exposeThinkingSignature(event)
-    ok(event.assistantMessageEvent.thinkingSignature === narration.thinkingSignature, '扩展在思考块结束事件上带出签名，供宿主改判')
-    const other = { message: { api: 'openai-responses', content: [{ type: 'thinking', thinking: 'x', thinkingSignature: '{"id":"rs"}' }] }, assistantMessageEvent: { type: 'thinking_end', contentIndex: 0 } }
-    exposeThinkingSignature(other)
-    ok(other.assistantMessageEvent.thinkingSignature === undefined, '其他接口的思考签名不外带')
-    const delta = { message: event.message, assistantMessageEvent: { type: 'thinking_delta', contentIndex: 1, delta: 'x' } }
-    exposeThinkingSignature(delta)
-    ok(delta.assistantMessageEvent.thinkingSignature === undefined, '只在块结束时带签名')
-    ok(event.message.content[1].thinkingSignature === narration.thinkingSignature && event.message.content[1].type === 'thinking', '扩展不改消息内容')
-  }
-
-  {
     const jsonl = fixture.map((message) => JSON.stringify({ type: 'message', message: clean(message) })).join('\n')
     const text = m.extractSearchText(jsonl)
     ok(text.includes(narration.thinking.trim().replace(/\s+/g, ' ').slice(0, 30)), '会话搜索能搜到旁白')
@@ -225,7 +211,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
           builder.onLoad({ filter: /.*/, namespace: 'narration-electron' }, () => ({ contents: [
             "export class BrowserWindow { constructor() { throw new Error('no electron') } }",
             "export const session = { fromPartition() { throw new Error('no electron') } }",
-            'export const app = { getLocale: () => "zh-CN", getPath: (name) => process.env.YAN_TEST_APP_DIR + "/" + name }'
+            'export const app = { getLocale: () => "zh-CN", getPath: (name) => process.env.YAN_TEST_APP_DIR + "/" + name }',
+            'export const net = { fetch: globalThis.fetch }',
+            'export const shell = { openExternal: async () => {} }',
+            'export const safeStorage = { isEncryptionAvailable: () => false }'
           ].join('\n') }))
         } }]
       })

@@ -118,7 +118,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       })
       ok(resources.providerExtensionPaths().includes(pluginExtension), 'providerExtensionPaths 包含插件扩展')
       ok(MODEL_CALL_PROVIDER_FILES.length === 1 && MODEL_CALL_PROVIDER_FILES[0] === 'commandcode.js', '模型调用只注册 commandcode.js')
-      ok(PROVIDER_EXTENSION_FILES.includes('provider-diagnostics.js'), '共享 provider 清单含 provider-diagnostics.js')
+      ok(PROVIDER_EXTENSION_FILES.length === 1 && PROVIDER_EXTENSION_FILES[0] === 'commandcode.js', '共享 provider 清单仅剩 commandcode.js（协议改造已内建进 pi）')
       const filtered = resources.yanThinExtensionPaths()
       ok(filtered.includes(thin) && !filtered.some((path) => path.endsWith('danger-guard.js')),
         'yanThinExtensionPaths 按 isAgentContextExtension 过滤')

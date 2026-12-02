@@ -9,7 +9,6 @@ import { build } from 'esbuild'
 import { comparePiVersions, requirePiUpgrade } from './lib/pi-upgrade-policy.mjs'
 import { bundledPiRuntimeForTest } from './lib/pi-runtime-location.mjs'
 import { catalogKey } from '../resources/pi-extensions/generated/model-capabilities.mjs'
-import { fastModeSupported as extensionFastModeSupported } from '../resources/pi-extensions/fast-mode.js'
 
 let checks = 0
 const check = (condition, message) => { assert(condition, message); checks++ }
@@ -168,8 +167,9 @@ async function runBundledRuntimeTests() {
     const id = `extensions-${index}`
     const child = spawnSync(process.execPath, [cli, '--mode', 'rpc', '--no-session', '--no-extensions', '--no-skills', '--no-prompt-templates',
       ...group.flatMap((file) => ['--extension', resolve(extensionDir, file)])], {
-      input: JSON.stringify({ id, type: 'get_state' }) + '\n', cwd: root, encoding: 'utf8', timeout: 30_000, windowsHide: true,
-      env: { ...env, PI_CODING_AGENT_DIR: piDir, YAN_DATA_DIR: yanDir, YAN_NATIVE_BRIDGE: '1', OPENAI_API_KEY: 'SYNTHETIC_COMPAT_FIXTURE', ...(index === 4 ? { YAN_SHELL: 'powershell' } : {}) }
+      input: JSON.stringify({ id, type: 'get_state' }) + '\n' + (index === 0 ? JSON.stringify({ id: 'pkg-0', type: 'get_package_resources' }) + '\n' : ''),
+      cwd: root, encoding: 'utf8', timeout: 30_000, windowsHide: true,
+      env: { ...env, PI_CODING_AGENT_DIR: piDir, YAN_DATA_DIR: yanDir, OPENAI_API_KEY: 'SYNTHETIC_COMPAT_FIXTURE', ...(index === 4 ? { YAN_SHELL: 'powershell' } : {}) }
     })
     const label = index === 0 ? `${ordered.length} desktop extensions` : group.join(', ')
     check(child.status === 0, `${label}: RPC startup exits normally: ${child.error ?? child.stderr}`)
@@ -178,7 +178,8 @@ async function runBundledRuntimeTests() {
     check(response?.success && !child.stderr.trim() && !frames.some((frame) => frame.type === 'extension_error'), `${label}: RPC startup has no extension diagnostics: ${child.stderr} ${JSON.stringify(frames.filter((frame) => frame.type === 'extension_error'))}`)
     if (index === 0) {
       if (version === '1.6.0') check(response.data.model?.id === 'gpt-6.2-sol' && response.data.thinkingLevel === 'medium', 'OpenAI uses the native pi 1.6 default model and thinking level')
-      check(frames.some((frame) => frame.type === 'extension_ui_request' && frame.method === 'notify' && frame.message?.includes('"op":"hello"')), 'native bridge emits its hello receipt on pi 1.6 RPC')
+      const pkgResp = frames.find((frame) => frame.id === 'pkg-0' && frame.type === 'response')
+      check(pkgResp?.success === true && Array.isArray(pkgResp.data?.paths) && pkgResp.data.paths.length >= ordered.length, 'native get_package_resources RPC reports loaded extensions')
     }
   }
   if (version !== '1.6.0') return
@@ -205,7 +206,7 @@ async function runBundledRuntimeTests() {
     check(catalog[catalogKey(label)]?.reasoning === true, `${label}: model capabilities are in the compact catalog`)
     check(modules.brand.modelBrand(normalized) === brand, `${label}: correct model brand`)
     const fast = provider === 'openai-codex'
-    check(modules.fast.fastModeSupported(normalized) === fast && extensionFastModeSupported(raw) === fast, `${label}: UI and extension agree on Codex fast mode`)
+    check(modules.fast.fastModeSupported(normalized) === fast, `${label}: UI recognizes Codex fast mode`)
     check(modules.subagent.defaultSubagentThinking(label) === (brand === 'deepseek' ? 'high' : undefined), `${label}: preserves the DeepSeek high override and defers other defaults to pi`)
   }
 }
