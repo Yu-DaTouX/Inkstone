@@ -35,7 +35,9 @@ function bundledVersion() {
 
 function findSourceRoot() {
   const candidates = []
-  if (process.env.YAN_PI_SRC) candidates.push(process.env.YAN_PI_SRC)
+  if (process.env.YAN_PI_SRC) {
+    candidates.push(process.env.YAN_PI_SRC, join(process.env.YAN_PI_SRC, 'packages', 'coding-agent'))
+  }
   if (process.env.APPDATA) candidates.push(join(process.env.APPDATA, 'npm', 'node_modules', PKG))
   candidates.push(join(homedir(), '.npm-global', 'lib', 'node_modules', PKG))
   candidates.push('/usr/local/lib/node_modules', '/usr/lib/node_modules')

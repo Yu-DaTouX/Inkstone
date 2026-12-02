@@ -48,7 +48,7 @@ function findPiRoot() {
   }
 
   if (process.env.YAN_PI_SRC) {
-    const hit = push(process.env.YAN_PI_SRC)
+    const hit = push(process.env.YAN_PI_SRC) ?? push(join(process.env.YAN_PI_SRC, 'packages', 'coding-agent'))
     if (hit) return { root: hit, tried }
     throw new Error(`YAN_PI_SRC 指向的目录里没有 dist/bundle/cli.js：${process.env.YAN_PI_SRC}`)
   }
@@ -87,8 +87,20 @@ function depClosure(piRoot, seeds) {
   const missing = []
   const queue = [...seeds]
 
+  const nodeModuleBases = []
+  let cursor = piRoot
+  for (;;) {
+    const candidate = join(cursor, 'node_modules')
+    if (!nodeModuleBases.includes(candidate)) nodeModuleBases.push(candidate)
+    const parent = dirname(cursor)
+    if (parent === cursor) break
+    cursor = parent
+  }
+  const appNodeModules = join(root, 'node_modules')
+  if (!nodeModuleBases.includes(appNodeModules)) nodeModuleBases.push(appNodeModules)
+
   const locate = (name) => {
-    for (const base of [join(piRoot, 'node_modules'), join(root, 'node_modules')]) {
+    for (const base of nodeModuleBases) {
       const p = join(base, name)
       if (existsSync(join(p, 'package.json'))) return p
     }
