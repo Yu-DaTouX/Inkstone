@@ -1,10 +1,13 @@
+import type { BigIntStats } from 'node:fs'
 import { open, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
+import { isTaskPlanCustomType } from '../shared/task-plan'
 
 export type LiteEntry = Record<string, unknown>
 
 interface IndexState {
   file: string
+  version: BigIntStats
   offset: number
   headerHash: string
   head: Buffer
@@ -37,6 +40,14 @@ function finishLine(state: IndexState): void {
   state.rest = null
 }
 
+function sameFile(a: BigIntStats, b: BigIntStats): boolean {
+  return a.dev === b.dev && a.ino === b.ino
+}
+
+function sameVersion(a: BigIntStats, b: BigIntStats): boolean {
+  return sameFile(a, b) && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs
+}
+
 export class SessionEntriesLite {
   private state: IndexState | null = null
   private chain: Promise<unknown> = Promise.resolve()
@@ -49,36 +60,26 @@ export class SessionEntriesLite {
   }
 
   private async update(file: string): Promise<LiteEntry[] | null> {
-    let size: number
-    try {
-      size = (await stat(file)).size
-    } catch {
-      return null
-    }
-    let headerHash: string
-    try {
-      const fh = await open(file, 'r')
-      try {
-        const head = Buffer.alloc(Math.min(size, 4096))
-        const { bytesRead } = await fh.read(head, 0, head.length, 0)
-        headerHash = createHash('sha256').update(head.subarray(0, bytesRead)).digest('hex')
-      } finally { await fh.close() }
-    } catch { this.state = null; return null }
-    let s = this.state
-    if (!s || s.file !== file || size < s.offset || s.headerHash !== headerHash) {
-      s = { file, offset: 0, headerHash, head: Buffer.allocUnsafe(HEAD_BYTES), headUsed: 0, rest: null, entries: [] }
-      this.state = s
-    }
-    if (size === s.offset) return s.entries
-
     let fh
     try {
+      const version = await stat(file, { bigint: true })
+      const size = Number(version.size)
+      if (!version.isFile() || !Number.isSafeInteger(size)) return null
+      let s = this.state?.file === file ? this.state : null
+      if (s && sameVersion(s.version, version)) return s.entries
+
       fh = await open(file, 'r')
-      const buf = Buffer.alloc(Math.min(size - s.offset, READ_CHUNK_BYTES))
+      const head = Buffer.alloc(Math.min(size, 4096))
+      const { bytesRead } = await fh.read(head, 0, head.length, 0)
+      const headerHash = createHash('sha256').update(head.subarray(0, bytesRead)).digest('hex')
+      if (!s || !sameFile(s.version, version) || size <= s.offset || s.headerHash !== headerHash) {
+        s = { file, version, offset: 0, headerHash, head: Buffer.allocUnsafe(HEAD_BYTES), headUsed: 0, rest: null, entries: [] }
+      }
+      const buf = Buffer.allocUnsafe(Math.min(size - s.offset, READ_CHUNK_BYTES))
       while (s.offset < size) {
         const want = Math.min(buf.length, size - s.offset)
         const r = await fh.read(buf, 0, want, s.offset)
-        if (r.bytesRead <= 0) break
+        if (r.bytesRead <= 0) throw new Error('Session changed')
         const bytes = buf.subarray(0, r.bytesRead)
         s.offset += r.bytesRead
         let start = 0
@@ -89,6 +90,13 @@ export class SessionEntriesLite {
         }
         scanPiece(s, bytes.subarray(start))
       }
+      const after = await fh.stat({ bigint: true })
+      if (!sameFile(version, after) || after.size < version.size || (after.size === version.size && !sameVersion(version, after))) {
+        this.state = null
+        return null
+      }
+      s.version = version
+      this.state = s
       return s.entries
     } catch {
       this.state = null
@@ -109,7 +117,11 @@ function entryFromHead(head: string, type = entryType(head)): LiteEntry | null |
     const id = /^\{"type":"message","id":"([^"]+)"/.exec(head)?.[1]
     return role ? { type, ...(id ? { id } : {}), message: { role } } : undefined
   }
-  if (type === 'custom' || type === 'compaction' || type === 'branch_summary' || type === 'usage') return undefined
+  if (type === 'custom') {
+    const customType = /^\{"type":"custom",(?:"id":"[^"\\]*",)?"customType":"([^"\\]+)"/.exec(head)?.[1]
+    return customType && !isTaskPlanCustomType(customType) ? null : undefined
+  }
+  if (type === 'compaction' || type === 'branch_summary' || type === 'usage') return undefined
   return null
 }
 
@@ -122,7 +134,8 @@ export function liteEntryOf(rawLine: string): LiteEntry | null {
   if (fromHead !== undefined) return fromHead
   if (type === 'custom') {
     try {
-      return JSON.parse(line) as LiteEntry
+      const entry = JSON.parse(line) as LiteEntry
+      return isTaskPlanCustomType(entry?.customType) ? entry : null
     } catch {
       return null
     }
