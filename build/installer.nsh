@@ -90,6 +90,71 @@ FunctionEnd
 
 !endif
 
+!ifdef BUILD_UNINSTALLER
+
+Var YanPurgeTitle
+Var YanPurgeBody
+Var YanPurgeBoxLabel
+Var YanPurgeHint
+Var YanPurgeAsk
+Var YanPurgeFail
+Var YanPurgeBox
+Var YanPurgeConfirm
+
+!macro customUnWelcomePage
+  UninstPage custom un.yanUnWelcomeCreate un.yanUnWelcomeLeave
+!macroend
+
+Function un.yanUnWelcomeCreate
+  StrCpy $YanPurgeConfirm 0
+  ${If} $LANGUAGE == 1033
+    StrCpy $YanPurgeTitle "Uninstall Inkstone"
+    StrCpy $YanPurgeBody "Inkstone will be removed from this computer: the program folder, shortcuts and the inkstone:// link."
+    StrCpy $YanPurgeBoxLabel "Also delete local data (chats, attachments, sign-ins)"
+    StrCpy $YanPurgeHint "Deletes $APPDATA\yan-desktop, $LOCALAPPDATA\yan-desktop-updater and $PROFILE\.pi\agent. The last one holds chats, attachments, checkpoints, skills, plugins, browser sign-ins and model logins; the pi command line uses it too. Data moved to another drive is deleted there. This cannot be undone."
+    StrCpy $YanPurgeAsk "Delete all local Inkstone data?$\r$\n$\r$\nChats, attachments, checkpoints and sign-ins will be erased permanently, and the pi command line will need to sign in again.$\r$\n$\r$\nYes deletes the data. No keeps it and only removes the program."
+    StrCpy $YanPurgeFail "Some local data could not be deleted. You can remove it by hand. Details:"
+  ${Else}
+    StrCpy $YanPurgeTitle "卸载 砚 · Inkstone"
+    StrCpy $YanPurgeBody "即将从这台电脑卸载砚：程序目录、快捷方式和 inkstone:// 链接会被删除。"
+    StrCpy $YanPurgeBoxLabel "同时删除本机数据（会话、附件、登录信息）"
+    StrCpy $YanPurgeHint "会删除 $APPDATA\yan-desktop、$LOCALAPPDATA\yan-desktop-updater 和 $PROFILE\.pi\agent。后者保存会话记录、附件、检查点、技能与插件、浏览器登录态和模型登录，pi 命令行也共用它。迁移过数据位置的，会删除迁移后的目录。删除后无法恢复。"
+    StrCpy $YanPurgeAsk "确定要删除本机数据吗？$\r$\n$\r$\n会话记录、附件、检查点和登录信息都会被永久删除，无法恢复；pi 命令行也需要重新登录。$\r$\n$\r$\n选择「是」删除数据，选择「否」保留数据，只卸载程序。"
+    StrCpy $YanPurgeFail "部分本机数据未能删除，可以手动清理。详情："
+  ${EndIf}
+
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+
+  ${NSD_CreateLabel} 0 0 100% 12u "$YanPurgeTitle"
+  Pop $0
+  ${NSD_CreateLabel} 0 18u 100% 24u "$YanPurgeBody"
+  Pop $0
+  ${NSD_CreateCheckbox} 0 48u 100% 12u "$YanPurgeBoxLabel"
+  Pop $YanPurgeBox
+  ${NSD_CreateLabel} 0 64u 100% 74u "$YanPurgeHint"
+  Pop $0
+
+  nsDialogs::Show
+FunctionEnd
+
+Function un.yanUnWelcomeLeave
+  ${NSD_GetState} $YanPurgeBox $0
+  ${If} $0 == ${BST_CHECKED}
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "$YanPurgeAsk" IDYES yanPurgeYes
+    StrCpy $YanPurgeConfirm 0
+    Goto yanPurgeDone
+    yanPurgeYes:
+    StrCpy $YanPurgeConfirm 1
+    yanPurgeDone:
+  ${EndIf}
+FunctionEnd
+
+!endif
+
 !macro customUnInstall
   ${ifNot} ${isUpdated}
     ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}"
@@ -101,5 +166,17 @@ FunctionEnd
     DeleteRegKey HKCU "Software\Google\Chrome\NativeMessagingHosts\app.inkstone.browser_bridge"
     DeleteRegKey HKCU "Software\Microsoft\Edge\NativeMessagingHosts\app.inkstone.browser_bridge"
     DeleteRegKey HKCU "Software\Mozilla\NativeMessagingHosts\app.inkstone.browser_bridge"
+    DeleteRegKey HKCU "Software\Classes\inkstone"
+!ifdef BUILD_UNINSTALLER
+    ${if} $YanPurgeConfirm == 1
+      DetailPrint "Deleting local data..."
+      System::Call 'kernel32::SetEnvironmentVariableW(w "ELECTRON_RUN_AS_NODE", w "1")'
+      ExecWait '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "$INSTDIR\resources\purge-data.mjs" "--log=$TEMP\inkstone-uninstall-data.log"' $0
+      System::Call 'kernel32::SetEnvironmentVariableW(w "ELECTRON_RUN_AS_NODE", i 0)'
+      ${if} $0 != 0
+        MessageBox MB_OK|MB_ICONEXCLAMATION "$YanPurgeFail$\r$\n$TEMP\inkstone-uninstall-data.log"
+      ${endIf}
+    ${endIf}
+!endif
   ${endIf}
 !macroend

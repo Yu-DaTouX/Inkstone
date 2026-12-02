@@ -69,6 +69,8 @@ extraResources:
   - from: resources/yan-cli
     to: yan-cli
     filter: ['**/*']
+  - from: resources/purge-data.mjs
+    to: purge-data.mjs
   - from: resources/search-tools
     to: search-tools
     filter: ['rg.exe', 'fd.exe', 'rg', 'fd']
