@@ -186,6 +186,7 @@ function cutSegmentAtNotes(segment: TurnSegment): SegmentPiece[] {
       thinkingMs: thinkingMs || undefined,
       thinkingLive: !!liveThought && own.includes(liveThought),
       thinkingParts: own.map((part) => ({ ...part, at: part.at - from })),
+      artifacts: to === total ? segment.artifacts : undefined,
       texts: [],
       commentary: []
     }
@@ -208,7 +209,7 @@ function segmentPieces(segment: TurnSegment): SegmentPiece[] {
 }
 
 function quietThinkingGroup(item: SpreadItem): boolean {
-  return item.kind === 'group' && item.segments.every((segment) => !segment.tools.length && !segment.thinkingLive)
+  return item.kind === 'group' && item.segments.every((segment) => !segment.tools.length && !segment.thinkingLive && !segment.artifacts?.length)
 }
 
 export function extractGeminiProgressHeadings(text: string): string[] {
@@ -328,6 +329,33 @@ export function spreadProcess(process: readonly TurnSegment[], options: { foldTh
 
 export function spreadEndsInGroup(process: readonly TurnSegment[]): boolean {
   return spreadProcess(process).at(-1)?.kind === 'group'
+}
+
+export function processGroupArtifacts(segments: readonly TurnSegment[]): NonNullable<TurnSegment['artifacts']> {
+  const seen = new Set<string>()
+  const out: NonNullable<TurnSegment['artifacts']> = []
+  for (const segment of segments) {
+    for (const artifact of segment.artifacts ?? []) {
+      if (seen.has(artifact.id)) continue
+      seen.add(artifact.id)
+      out.push(artifact)
+    }
+  }
+  return out
+}
+
+export function inlineProcessArtifactIds(
+  process: readonly TurnSegment[],
+  options: { foldThinking?: boolean; hasTail?: boolean } = {}
+): Set<string> {
+  const items = spreadProcess(process, { foldThinking: options.foldThinking })
+  const ids = new Set<string>()
+  items.forEach((item, index) => {
+    if (item.kind !== 'group') return
+    if (index >= items.length - 1 && !options.hasTail) return
+    for (const artifact of processGroupArtifacts(item.segments)) ids.add(artifact.id)
+  })
+  return ids
 }
 
 export function conciseSegment(segment: TurnSegment): TurnSegment {

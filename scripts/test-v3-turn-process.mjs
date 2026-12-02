@@ -47,7 +47,7 @@ async function loadModule() {
 const text = (id, body, hasTools = true) => ({ id, text: body, hasTools })
 const tool = (id, name, status = 'ok', extra = {}) => ({ id, name, status, args: {}, ...extra })
 
-function seg(id, { commentary = [], tools = [], response = null, thinking = '', thinkingMs, thinkingLive = false } = {}) {
+function seg(id, { commentary = [], tools = [], artifacts, response = null, thinking = '', thinkingMs, thinkingLive = false } = {}) {
   return {
     id,
     sourceMessageId: `m-${id}`,
@@ -56,6 +56,7 @@ function seg(id, { commentary = [], tools = [], response = null, thinking = '', 
     ...(thinkingMs ? { thinkingMs } : {}),
     thinkingLive,
     tools,
+    ...(artifacts ? { artifacts } : {}),
     texts: [...commentary, ...(response ? [response] : [])],
     response,
     commentary
@@ -63,7 +64,7 @@ function seg(id, { commentary = [], tools = [], response = null, thinking = '', 
 }
 
 const mod = await loadModule()
-const { splitTurnProcess, spreadProcess, spreadEndsInGroup, mergeQuietSegments, pickLiveSegments, segmentSteps, processSummary, processFailuresAlert, lineDelta, estimateCallLines } = mod
+const { splitTurnProcess, spreadProcess, spreadEndsInGroup, processGroupArtifacts, inlineProcessArtifactIds, mergeQuietSegments, pickLiveSegments, segmentSteps, processSummary, processFailuresAlert, lineDelta, estimateCallLines } = mod
 
 group('只有回复：没有过程行，行为与原来一致')
 {
@@ -297,6 +298,31 @@ group('汇报摊开：过程按汇报切成「汇报 / 工具组」交替')
   ok(shape(spreadProcess(onlyThought, { foldThinking: true })) === 'g(T)', '整轮只有思考时仍留一组', shape(spreadProcess(onlyThought, { foldThinking: true })))
   ok(shape(spreadProcess([seg('q', { commentary: [text('only', '只有汇报')] })])) === 'n(only)', '只有汇报的段不产生空组')
   ok(spreadEndsInGroup(process) === true && spreadEndsInGroup([seg('e', { commentary: [{ ...text('tail', '收尾说明'), at: 1 }], tools: [tool('w', 'bash')] })]) === false, '末尾是工具组还是汇报可以分辨')
+}
+
+group('中间阶段成果卡片就地留在对应过程组，重做时不挂到最下方')
+{
+  const art = (id, filename) => ({ id, filename, path: `C:/tmp/${filename}`, bytes: 1024, kind: 'html', previewable: true })
+  const a1 = art('a1', 'preview.html')
+  const a2 = art('a2', 'preview2.html')
+  const redo = [
+    seg('s1', { tools: [tool('t1', 'bash')], artifacts: [a1] }),
+    seg('s2', { commentary: [text('n2', '重做一版更有质感的')], tools: [tool('t2', 'bash', 'running')] })
+  ]
+  const inlineRedo = inlineProcessArtifactIds(redo)
+  ok(inlineRedo.has('a1'), '后面开始重做时，第一版成果归入前一组就地展示', [...inlineRedo])
+
+  const finished = [
+    seg('s1', { tools: [tool('t1', 'bash')], artifacts: [a1] }),
+    seg('s2', { commentary: [text('n2', '重做一版更有质感的')], tools: [tool('t2', 'bash')], artifacts: [a2] })
+  ]
+  const inlineFinished = inlineProcessArtifactIds(finished)
+  ok(inlineFinished.has('a1') && !inlineFinished.has('a2'), '两版都完成时，第一版留在原过程组，最新版留在底部', [...inlineFinished])
+
+  const single = [seg('s1', { tools: [tool('t1', 'bash')], artifacts: [a1] })]
+  ok(inlineProcessArtifactIds(single).size === 0, '单次产出且无后续步骤时，成果留在回复底部')
+  ok(inlineProcessArtifactIds(single, { hasTail: true }).has('a1'), '后面有尾部段时，前段成果归入原过程组')
+  ok(processGroupArtifacts([seg('x', { artifacts: [a1, a1, a2] })]).map((item) => item.id).join(',') === 'a1,a2', '同组内按 id 去重')
 }
 
 group('过程摘要：按工具类型归类并带改动行数')

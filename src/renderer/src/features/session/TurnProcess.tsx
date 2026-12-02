@@ -9,7 +9,7 @@ import { AnimatedHeight, Button, Collapsible, CollapsibleHeader, DiffStat, Expan
 import { CirclePause } from '../../ui/icons'
 import { formatDuration } from '../../../../shared/duration'
 import { useSessionText } from './text'
-import { conciseSegment, hasSegmentContent, mergeQuietSegments, splitAtCompaction, type CompactionCut, pickLiveSegments, processSummary, segmentSteps, spreadProcess, stageSegmentCount, withoutThinking, type ProcessFileChange, type ProcessSummary } from './turn-process'
+import { conciseSegment, hasSegmentContent, mergeQuietSegments, processGroupArtifacts, splitAtCompaction, type CompactionCut, pickLiveSegments, processSummary, segmentSteps, spreadProcess, stageSegmentCount, withoutThinking, type ProcessFileChange, type ProcessSummary } from './turn-process'
 import type { StripPart } from './process-strip'
 import { ToolExpansionScope, ToolLocateScope, useToolExpansion } from './use-tool-run'
 import { toolExpansion } from './tool-expansion'
@@ -22,6 +22,7 @@ import { TurnApprovalLine } from './ApprovalReceipt'
 import { isWebTool } from './tool-run-model'
 import { ToolImagePreviews, ToolImagePreviewScope } from './ToolImagePreviews'
 import { sameProcessGroupProps } from './process-group-props'
+import { TurnArtifacts } from './MessageParts'
 
 const NO_APPROVALS: ReadonlySet<string> = new Set()
 const NO_RECEIPTS: readonly ApprovalReceipt[] = []
@@ -180,7 +181,7 @@ function useSkipArmed(live: boolean, spreadRef: RefObject<HTMLElement | null>): 
   return armed
 }
 
-export function TurnProcess({ process, live, openByDefault = false, alertFailures, showFailures = true, view, sessionId, turnId, approvalIds = NO_APPROVALS, glowId, compactionAfter = null }: {
+export function TurnProcess({ process, live, openByDefault = false, alertFailures, showFailures = true, view, sessionId, turnId, approvalIds = NO_APPROVALS, glowId, compactionAfter = null, hasTail = false }: {
   process: TurnSegment[]
   live: boolean
   openByDefault?: boolean
@@ -192,6 +193,7 @@ export function TurnProcess({ process, live, openByDefault = false, alertFailure
   approvalIds?: ReadonlySet<string>
   glowId?: string | null
   compactionAfter?: CompactionCut | null
+  hasTail?: boolean
 }): JSX.Element {
   const t = useT()
   const tt = useSessionText()
@@ -225,21 +227,26 @@ export function TurnProcess({ process, live, openByDefault = false, alertFailure
                 ))}
               </div>
             )
-          : (
-              <MemoProcessGroup
-                key={item.key}
-                groupKey={item.key}
-                segments={item.segments}
-                live={live && index === items.length - 1}
-                openByDefault={openByDefault && index === lastGroup}
-                alertFailures={alertFailures}
-                showFailures={showFailures}
-                view={view}
-                approvalIds={approvalIds}
-                glowId={glowId}
-                compactionAfter={index === cutAt ? compactionAfter : null}
-              />
-            )
+          : (() => {
+              const groupArtifacts = index < items.length - 1 || hasTail ? processGroupArtifacts(item.segments) : []
+              return (
+                <Fragment key={item.key}>
+                  <MemoProcessGroup
+                    groupKey={item.key}
+                    segments={item.segments}
+                    live={live && index === items.length - 1}
+                    openByDefault={openByDefault && index === lastGroup}
+                    alertFailures={alertFailures}
+                    showFailures={showFailures}
+                    view={view}
+                    approvalIds={approvalIds}
+                    glowId={glowId}
+                    compactionAfter={index === cutAt ? compactionAfter : null}
+                  />
+                  {groupArtifacts.length ? <TurnArtifacts artifacts={groupArtifacts} sessionId={sessionId} messageId={turnId ?? null} /> : null}
+                </Fragment>
+              )
+            })()
       })}
       {compactionAfter && cutAt < 0 ? <CompactionMarker /> : null}
     </div>

@@ -10,6 +10,7 @@ export interface TurnSegment {
   thinkingLive: boolean
   thinkingParts?: TurnThinking[]
   tools: NonNullable<UIMessage['toolCalls']>
+  artifacts?: NonNullable<UIMessage['artifacts']>
   texts: TurnText[]
   response: TurnText | null
   responseParts?: TurnText[]
@@ -147,6 +148,7 @@ interface SegmentAccumulator {
   thinkingLive: boolean
   thinkingParts: TurnThinking[]
   tools: NonNullable<UIMessage['toolCalls']>
+  artifacts: NonNullable<UIMessage['artifacts']>
   texts: TurnText[]
   closed: boolean
 }
@@ -237,7 +239,7 @@ export function groupIntoTurns(messages: UIMessage[], streamingId?: string): Tur
     }
 
     const segments: TurnSegment[] = cur.segments
-      .filter((raw) => raw.thinking.length || raw.tools.length || raw.texts.length)
+      .filter((raw) => raw.thinking.length || raw.tools.length || raw.texts.length || raw.artifacts.length)
       .map((raw) => {
         const afterWork = raw.texts.filter((x) => !x.hasTools)
         const beforeWork = raw.texts.filter((x) => x.hasTools)
@@ -259,6 +261,7 @@ export function groupIntoTurns(messages: UIMessage[], streamingId?: string): Tur
           thinkingLive: raw.thinkingLive,
           ...(raw.thinkingParts.length ? { thinkingParts: raw.thinkingParts } : {}),
           tools: raw.tools,
+          ...(raw.artifacts.length ? { artifacts: raw.artifacts } : {}),
           texts: raw.texts,
           response,
           ...(afterWork.length > 1 && !haveSameSourceCwd(afterWork) ? { responseParts: afterWork } : {}),
@@ -368,6 +371,7 @@ export function groupIntoTurns(messages: UIMessage[], streamingId?: string): Tur
         thinkingLive: false,
         thinkingParts: [] as TurnThinking[],
         tools: [] as NonNullable<UIMessage['toolCalls']>,
+        artifacts: [] as NonNullable<UIMessage['artifacts']>,
         texts: [] as TurnText[],
         closed: false
       }
@@ -393,7 +397,10 @@ export function groupIntoTurns(messages: UIMessage[], streamingId?: string): Tur
       cur.tools.push(...m.toolCalls)
       seg().tools.push(...m.toolCalls)
     }
-    if (m.artifacts?.length) cur.artifacts.push(...m.artifacts)
+    if (m.artifacts?.length) {
+      cur.artifacts.push(...m.artifacts)
+      seg().artifacts.push(...m.artifacts)
+    }
     if (m.imageProgress?.length) {
       for (const progress of m.imageProgress) {
         const index = cur.imageProgress.findIndex((item) => item.id === progress.id)

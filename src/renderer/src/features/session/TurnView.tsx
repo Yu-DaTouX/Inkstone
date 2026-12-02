@@ -10,7 +10,7 @@ import { SuggestedTaskCards } from './SuggestedTaskCard'
 import { ThinkingAside, ThinkingLine } from './Thinking'
 import { ToolSteps } from './ToolSteps'
 import { ProcessStrip, TurnProcess } from './TurnProcess'
-import { conciseSegment, processFailuresAlert, processSummary, splitAtCompaction, splitTurnProcess, spreadEndsInGroup, withGeminiProgressNotes, withoutThinking } from './turn-process'
+import { conciseSegment, inlineProcessArtifactIds, processFailuresAlert, processSummary, splitAtCompaction, splitTurnProcess, spreadEndsInGroup, withGeminiProgressNotes, withoutThinking } from './turn-process'
 import { processStripParts } from './process-strip'
 import { liveToolGlowId } from './tool-run-model'
 import { showsThinkingAside, showsThinkingInline } from './transcript-view-model'
@@ -333,6 +333,8 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
   const decision = !streaming && answer !== undefined && split?.reply && !split.tail.length &&
     !sourceTurn.model?.startsWith('antigravity/') ? splitDecision(split.reply.response?.text ?? '') : null
   const tailSegments = split ? split.tail.map(strip) : []
+  const inlineArtifactIds = processSegs.length ? inlineProcessArtifactIds(processSegs, { foldThinking: view !== 'thinking', hasTail: tailSegments.length > 0 }) : null
+  const remainingArtifacts = inlineArtifactIds?.size ? turn.artifacts.filter((artifact) => !inlineArtifactIds.has(artifact.id)) : turn.artifacts
   const thinkingNote = tail && !streaming && (inline || aside) && !sourceTurn.thinking && (!!turn.response || turn.tools.length > 0)
   const thinkingBySegment = processSegs.length > 0
   const glowId = liveToolGlowId(turn.tools)
@@ -372,6 +374,7 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
                   approvalIds={approvalIds}
                   glowId={glowId}
                   compactionAfter={compactionInProcess}
+                  hasTail={tailSegments.length > 0}
                 />
               ) : null}
               {split.earlierReplies.filter((segment) => replyReady(segment.id)).map((segment) => (
@@ -439,7 +442,7 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
           )}
   
           {runEnded ? <ReplySources /> : null}
-          {turn.artifacts.length || hasImageProgress ? <TurnArtifacts artifacts={turn.artifacts} imageProgress={turn.imageProgress} sessionId={sessionId} messageId={turn.id} /> : null}
+          {remainingArtifacts.length || hasImageProgress ? <TurnArtifacts artifacts={remainingArtifacts} imageProgress={turn.imageProgress} sessionId={sessionId} messageId={turn.id} /> : null}
   
           <WorkflowCards turn={turn} scope={subagentScope} />
           <SubagentLine turn={turn} scope={subagentScope} />
