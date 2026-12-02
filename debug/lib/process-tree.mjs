@@ -17,7 +17,7 @@ function kindOf(process, root) {
 export function sampleProcessTree(marker) {
   let all
   try {
-    all = JSON.parse(execFileSync('powershell', ['-NoProfile', '-Command', QUERY], { encoding: 'utf8', maxBuffer: 128 * 1024 * 1024, windowsHide: true }))
+    all = JSON.parse(execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', QUERY], { encoding: 'utf8', maxBuffer: 128 * 1024 * 1024, windowsHide: true }))
   } catch (error) {
     return { at: Date.now(), error: String(error?.message ?? error).slice(0, 200), processes: [] }
   }
