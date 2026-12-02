@@ -693,6 +693,8 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
               renderRow={renderRow}
               onDropPlan={onDropPlan}
               onMoveOutside={({ x, y }, threadKey) => {
+                const edge = sidebarEdge()
+                const outside = edge > 0 && x > edge
                 const next = quoteTargetUnder(x, y)
                 if (quoteTargetRef.current !== next) {
                   quoteTargetRef.current?.removeAttribute('data-quote-over')
@@ -704,17 +706,21 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
                   split?.clear()
                   return true
                 }
-                return split?.move(x, y, sidebarEdge()) === true
+                split?.move(x, y, edge)
+                return outside
               }}
               onDropOutside={({ x, y }, threadKey) => {
+                const edge = sidebarEdge()
+                const outside = edge > 0 && x > edge
                 const target = quoteTargetUnder(x, y)
                 const view = viewByKey.get(threadKey)
-                if (!view) return false
+                if (!view) return outside
                 if (target) {
                   target.dispatchEvent(new CustomEvent(SESSION_QUOTE_DROP_EVENT, { detail: { id: view.id, path: view.path, title: view.title } }))
                   return true
                 }
-                return splitDragFor(threadKey)?.drop(x, y, sidebarEdge()) === true
+                const dropped = splitDragFor(threadKey)?.drop(x, y, edge) === true
+                return dropped || outside
               }}
               onDragFinish={clearQuoteTarget}
               className="v3-swap-fade t3-sidebar-shell__threads"

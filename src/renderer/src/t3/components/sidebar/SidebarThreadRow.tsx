@@ -613,7 +613,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       <TooltipTrigger isDisabled={isDragging}>
         <Focusable excludeFromTabOrder>
             <div
-              ref={sortable?.setNodeRef}
               role="treeitem"
               tabIndex={-1}
               data-sidebar-row={view.threadKey}

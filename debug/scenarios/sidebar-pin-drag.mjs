@@ -45,14 +45,56 @@ export default async function run({ cdp, sleep, waitFor, newSession, turn, check
   await waitFor(`s.attachments.length > ${beforeQuote}`, 5000)
   check('项目会话仍可拖到输入框作为引用', true)
 
+  await newSession(box.project)
   await sleep(350)
-  await press()
-  const start = { x: point.x, y: point.y - 24 }
-  await glideTo(start)
+  const resting = await ev(`(() => { const r = (${row}).getBoundingClientRect(); const chat = document.querySelector('.v3-chat').getBoundingClientRect(); return { row: { x: r.left + r.width / 2, y: r.top + r.height / 2, top: r.top }, chat: { left: chat.left, top: chat.top, width: chat.width, height: chat.height } }; })()`)
+  const dragFrom = { x: resting.row.x, y: resting.row.y }
+  await cdp.call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...dragFrom })
+  await cdp.call('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, ...dragFrom })
+  const outsidePoints = [
+    { name: 'left-split', x: resting.chat.left + Math.max(24, resting.chat.width * 0.2), y: resting.chat.top + resting.chat.height * 0.25 },
+    { name: 'middle-hint', x: resting.chat.left + resting.chat.width * 0.42, y: resting.chat.top + resting.chat.height * 0.25 },
+    { name: 'right-split', x: resting.chat.left + resting.chat.width * 0.75, y: resting.chat.top + resting.chat.height * 0.25 },
+    { name: 'top-bar', x: resting.chat.left + resting.chat.width * 0.5, y: Math.max(8, resting.chat.top - 12) },
+    { name: 'middle-hint-again', x: resting.chat.left + resting.chat.width * 0.42, y: resting.chat.top + resting.chat.height * 0.25 }
+  ]
+  const samples = []
+  let prevPt = dragFrom
+  for (const pt of outsidePoints) {
+    await glideTo(pt, prevPt)
+    await sleep(60)
+    prevPt = pt
+    const state = await ev(`(() => { const el = ${row}; const r = el.getBoundingClientRect(); const badge = document.querySelector('[data-testid="v3-split-drop-badge"]'); return { top: Math.round(r.top), boundary: !!document.querySelector('[data-testid="sidebar-pinned-header"] .sidebar-drag-boundary-label'), hint: badge ? badge.hasAttribute('data-hint') : null }; })()`)
+    samples.push({ name: pt.name, ...state })
+    if (pt.name === 'middle-hint') await shot('sidebar-outside-drag-hint')
+  }
+  await release(prevPt)
+  await sleep(200)
+  const settledAfterDeadZone = await ev(`window.__yanStore.getState().sessions.find(item => item.id === window.__sidebarCaseId)`)
+  check(
+    '拖出左栏经过分屏提示区与空白区时，左栏会话行不跳动且不弹出置顶边界',
+    samples.every((item) => !item.boundary && Math.abs(item.top - Math.round(resting.row.top)) <= 1),
+    { restingTop: Math.round(resting.row.top), samples }
+  )
+  check(
+    '在分屏空白区松手不会误触发置顶或归档',
+    settledAfterDeadZone && !settledAfterDeadZone.pinned && !settledAfterDeadZone.archivedAt,
+    settledAfterDeadZone
+  )
+
+  const pinPoint = await pointOf(row)
+  const pressRow = async () => {
+    await cdp.call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...pinPoint })
+    await cdp.call('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, ...pinPoint })
+  }
+  await sleep(350)
+  await pressRow()
+  const start = { x: pinPoint.x, y: pinPoint.y - 24 }
+  await glideTo(start, pinPoint)
   await waitFor(`!!document.querySelector('[data-testid="sidebar-pinned-header"] .sidebar-drag-boundary-label')`, 3000)
   const beforeDrag = await pointOf(row)
   const label = await pointOf(`document.querySelector('[data-testid="sidebar-pinned-header"] .sidebar-drag-boundary-label')`)
-  const target = { x: point.x, y: label.y }
+  const target = { x: pinPoint.x, y: label.y }
   await glideTo(target, start)
   await sleep(150)
   const moved = await pointOf(row)

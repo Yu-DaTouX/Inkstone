@@ -487,7 +487,7 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
                   ? `shelf:${item.section}`
                   : undefined,
               dropVerb:
-                dragState?.activeKey === item.key
+                !dragOutside && dragState?.activeKey === item.key
                   ? resolveSidebarDropVerb(dragState.activeSection, dragTargetSection)
                   : null,
               sortable
@@ -506,7 +506,7 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
             marker="pinned-header"
             label={labels.pinned}
             visible={from !== null && !dragOutside}
-            isDropTarget={dragTargetSection === 'pinned'}
+            isDropTarget={!dragOutside && dragTargetSection === 'pinned'}
             resting={sections.pinned.length > 0}
           />
         )
@@ -518,7 +518,7 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
             marker="pinned-divider"
             label={labels.active}
             visible={from !== null && !dragOutside}
-            isDropTarget={dragTargetSection === 'active'}
+            isDropTarget={!dragOutside && dragTargetSection === 'active'}
             resting={sections.pinned.length > 0}
           />
         )
@@ -557,7 +557,7 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
                     threadKey,
                     variant: rowVariant('active', true),
                     navigationParent: parent,
-                    dropVerb: dragState?.activeKey === threadKey ? resolveSidebarDropVerb('active', dragTargetSection) : null,
+                    dropVerb: !dragOutside && dragState?.activeKey === threadKey ? resolveSidebarDropVerb('active', dragTargetSection) : null,
                     sortable
                   })
                 }
@@ -615,8 +615,8 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
             className={shelfFirst === 'settled' ? 't3-sidebar__shelf-header--last' : undefined}
             label={labels.settled}
             count={props.settledCount ?? sections.settled.length}
-            dragging={from !== null}
-            isDropTarget={dragTargetSection === 'settled'}
+            dragging={from !== null && !dragOutside}
+            isDropTarget={!dragOutside && dragTargetSection === 'settled'}
             undoNotice={shelfFirst === 'settled' ? props.undoNotice : undefined}
             toggle={{
               expanded: props.settledExpanded ?? shelves.settled,
@@ -633,13 +633,14 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
             label={labels.settled}
             showHint={
               from !== null &&
+              !dragOutside &&
               (sections.settled.length === 0 ||
                 (from === 'settled' &&
                   sections.settled.length === 1 &&
                   dragTargetSection !== null &&
                   dragTargetSection !== 'settled'))
             }
-            isDropTarget={dragTargetSection === 'settled'}
+            isDropTarget={!dragOutside && dragTargetSection === 'settled'}
           />
         )
         break
