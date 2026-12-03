@@ -1,8 +1,8 @@
+import { runSuite } from './lib/test-suite.mjs'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { runSuite } from './lib/test-suite.mjs'
 import { selectedPiRuntime } from './lib/pi-runtime-location.mjs'
 
 function startRpc(cli, cwd, env) {

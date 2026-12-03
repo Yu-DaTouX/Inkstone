@@ -87,6 +87,7 @@ function installGlobals() {
     activeElement: null,
     querySelector: () => null,
     querySelectorAll: () => [],
+    getSelection: () => null,
     createElement: () => ({ style: {}, setAttribute: () => {}, appendChild: () => {} })
   }
 }
@@ -591,7 +592,10 @@ async function main() {
 
   const renderTurn = (turn, props = {}) => {
     turnStore.setState({ session: SESSION_A, messages: [], subagents: [], models: [] })
-    const el = TurnView({ turn, ...props })
+    let el = TurnView({ turn, ...props })
+    while (el && typeof el.type === 'function' && el.type.name === 'Provider') {
+      el = el.props?.children
+    }
     rt.seq = 0
     return rt.render(el.type, el.props)
   }
@@ -620,7 +624,8 @@ async function main() {
     const expanded = groupOf()
     ok(expanded ? collect(expanded, isToggle)[0]?.props['aria-expanded'] === true : false, '点开摘要后展开，阅读状态存在展开存储里')
     ok(expanded ? byTypeName(expanded, 'ProcessSegment').length > 0 : false, '展开后铺开这一组的步骤')
-    const spreadKinds = spread ? [].concat(spread.props.children).flat(Infinity).filter((child) => child && typeof child === 'object').map((child) => child.type?.name ?? child.props?.className) : []
+    const unwrap = (node) => [node].flat(Infinity).flatMap((child) => (child && typeof child === 'object' && child.type === Symbol.for('v3.fragment') ? unwrap(child.props?.children) : child ? [child] : []))
+    const spreadKinds = spread ? unwrap(spread.props.children).filter((child) => child && typeof child === 'object').map((child) => child.type?.name ?? child.props?.className) : []
     ok(spreadKinds.join() === 'v3-process-notes,ProcessGroup', '解说直接排在正文里，后面跟它那一组工具', spreadKinds)
     const mds = [...byStub(tree, 'markdown'), ...(spread ? byStub(spread, 'markdown') : [])]
     const commentary = mds.find((el) => el.props.messageId === turn.commentary[0].id)

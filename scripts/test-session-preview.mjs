@@ -1,7 +1,7 @@
+import { runSuite } from './lib/test-suite.mjs'
 import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { ArtifactStore, SessionChainStore, createSessionPreview, historyPreviewVersion, takeSyncBaseline } = await compile(null, {

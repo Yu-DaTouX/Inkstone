@@ -2137,10 +2137,11 @@ await runSuite(import.meta.url, async (ok, compile) => {
         hasContext: true
       }
       ctl.acp.select = async () => {
-        selects++
+        const fingerprint = await ctl.acp.currentMcpFingerprint()
+        ctl.acp.connection.mcpFingerprint = fingerprint
         ctl.acp.connection.mcpStale = false
         ctl.acp.connection.mcpToolsStale = false
-        ctl.acp.connection.mcpFingerprint = await ctl.acp.currentMcpFingerprint()
+        selects++
         return { ok: true }
       }
       try {

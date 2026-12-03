@@ -1,3 +1,4 @@
+import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'
@@ -168,7 +169,7 @@ try {
   const historyBody = readFileSync(historyPath, 'utf8')
   assert.ok(historyBody.includes('=== compaction 1 '), '原文归档带压缩序号头')
   assert.ok(historyBody.includes('sk-[REDACTED]') && !historyBody.includes('sk-1234567890abcdefghij'), '原文归档已脱敏密钥')
-  assert.ok(requests.some((req) => req.tool_choice === 'none'), '快速路径请求以 tool_choice=none 禁掉工具调用')
+  assert.ok(requests.every((req) => req.tool_choice !== 'none'), '快速路径前缀请求不再改动 tool_choice')
 } finally {
   child.kill()
   server.close()
