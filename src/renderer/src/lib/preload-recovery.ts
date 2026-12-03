@@ -1,10 +1,4 @@
-/** 动态导入失败时的自动恢复。
- *
- * 开发版从 out/ 加载构建产物，重新构建会换掉带哈希的 chunk 文件；已经打开的窗口
- * 在第一次点开懒加载页面（设置、用量、终端等）时会请求到已不存在的旧文件，
- * 动态导入因此抛错。Vite 在 window 上派发 `vite:preloadError`，这里自动重载一次，
- * 让窗口换上新的产物；短时间内重复失配则不再自动重载，交给界面提示。
- */
+// 重新构建会替换 out/ 中带哈希的 chunk，已打开的旧窗口懒加载时会触发 vite:preloadError，此处自动重载一次。
 
 const STALE_CHUNK_PATTERNS = [
   'failed to fetch dynamically imported module',
@@ -15,17 +9,16 @@ const STALE_CHUNK_PATTERNS = [
 
 export const PRELOAD_RELOAD_KEY = 'yan:preload-reload-at'
 
-/** 两次自动重载的最小间隔：避免产物本身坏掉时反复刷新。 */
+// 避免产物本身损坏时死循环刷新
 export const PRELOAD_RELOAD_MIN_INTERVAL_MS = 60_000
 
-/** 判断一个错误是否是「chunk 已经不在了」这类可自动恢复的加载失败。 */
 export function isStaleChunkError(message: string): boolean {
   const text = message.toLowerCase()
   return STALE_CHUNK_PATTERNS.some((pattern) => text.includes(pattern))
 }
 
 export interface PreloadRecoveryDeps {
-  /** 注册 `vite:preloadError` 的处理器，由调用方负责 preventDefault。 */
+  // 调用方须先 preventDefault
   onPreloadError: (handler: () => void) => void
   reload: () => void
   now: () => number

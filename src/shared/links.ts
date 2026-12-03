@@ -1,8 +1,6 @@
 /*
- * The local-destination parser below is adapted from DeepSeek Harness
- * packages/client/ui-primitives/src/markdown/file-link.ts at commit
- * ddefc45fbc. DeepSeek Harness is MIT-licensed; see LICENSE and the
- * implementation plan for the source/attribution boundary.
+ * Adapted from DeepSeek Harness packages/client/ui-primitives/src/markdown/file-link.ts
+ * at commit ddefc45fbc (MIT; see THIRD-PARTY.md).
  */
 
 import { isNetworkPath } from './network-path'
