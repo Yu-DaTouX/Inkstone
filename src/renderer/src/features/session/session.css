@@ -258,6 +258,7 @@
   .v3-step-cmd-prompt { color: var(--fg3); }
   .v3-step-pre.args, .v3-step-patch { max-height: 400px; }
   .v3-step-pre.out { max-height: 60vh; overflow: auto; }
+  .v3-step-pre.out[data-scroll-y] { overscroll-behavior-y: contain; }
   .v3-step-patch.v3-step-file { max-height: 60vh; }
   .v3-step-code { margin: 0; padding: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 400px; overflow: auto; }
   .v3-step-fail { display: inline-flex; flex: none; }

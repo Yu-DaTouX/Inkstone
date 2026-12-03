@@ -465,6 +465,10 @@ function YanSummaryList({ summaries }: { summaries: readonly YanSummary[] }): JS
   )
 }
 
+function syncOutputScroll(pre: HTMLPreElement): void {
+  pre.toggleAttribute('data-scroll-y', pre.clientHeight > 0 && pre.scrollHeight > pre.clientHeight)
+}
+
 function StepOutput({ text, error = false, tail = false, lang = null }: { text: string; error?: boolean; tail?: boolean; lang?: string | null }): JSX.Element {
   const tt = useSessionText()
   const [expanded, setExpanded] = useState(false)
@@ -478,6 +482,17 @@ function StepOutput({ text, error = false, tail = false, lang = null }: { text: 
   const preview = previewOutput(text, { tail, maxLines: OUTPUT_PREVIEW_LINES, maxChars: OUTPUT_PREVIEW_CHARS })
   const truncated = preview.text !== text
   const shown = truncated && !expanded ? preview.text : text
+  useLayoutEffect(() => {
+    const pre = preRef.current
+    if (pre) syncOutputScroll(pre)
+  }, [shown, lang])
+  useLayoutEffect(() => {
+    const pre = preRef.current
+    if (!pre) return
+    const observer = new ResizeObserver(() => syncOutputScroll(pre))
+    observer.observe(pre)
+    return () => observer.disconnect()
+  }, [])
   const leadShown = error && (!truncated || expanded || !tail)
   const cut = shown.indexOf('\n')
   return (
