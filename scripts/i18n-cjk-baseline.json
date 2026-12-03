@@ -38,7 +38,7 @@
   "src/main/browser/script-worker.ts": 2,
   "src/main/bundled-plugins.ts": 6,
   "src/main/capabilities/acquired-skills.ts": 19,
-  "src/main/capabilities/acquisition-commands.ts": 39,
+  "src/main/capabilities/acquisition-commands.ts": 40,
   "src/main/capabilities/acquisition-service.ts": 52,
   "src/main/capabilities/catalog.ts": 66,
   "src/main/capabilities/discovery/discover.ts": 34,

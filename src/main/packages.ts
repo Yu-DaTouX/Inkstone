@@ -232,6 +232,7 @@ export interface PackageContext {
   hasRunningTask?: (cwd: string) => boolean
   hasAnyRunningTask?: () => boolean
   smoke?: (packageDir: string) => Promise<PackageSmokeOutcome>
+  review?: (packageDir: string, name: string) => Promise<{ keep: boolean; note?: string }>
   isProjectTrusted?: (cwd: string) => boolean | Promise<boolean>
   isKnownProject?: (cwd: string) => boolean
   bin?: () => string | null
@@ -527,11 +528,23 @@ async function verifyInstalled(input: {
       notChecked.push(entry.name)
       continue
     }
+    let gate: { keep: boolean; note?: string } = { keep: true }
+    if (ctx.review) {
+      try {
+        gate = await ctx.review(dir, entry.name)
+      } catch (error) {
+        warnings.push(pick(`${entry.name} 的内容审查没能完成：${error instanceof Error ? error.message : String(error)}`, `The content review for ${entry.name} could not finish: ${error instanceof Error ? error.message : String(error)}`))
+      }
+    }
     let outcome: PackageSmokeOutcome
-    try {
-      outcome = await smoke(dir)
-    } catch (error) {
-      outcome = { ok: false, kind: 'inconclusive', problems: [error instanceof Error ? error.message : String(error)] }
+    if (!gate.keep) {
+      outcome = { ok: false, kind: 'load-error', problems: gate.note ? [gate.note] : [] }
+    } else {
+      try {
+        outcome = await smoke(dir)
+      } catch (error) {
+        outcome = { ok: false, kind: 'inconclusive', problems: [error instanceof Error ? error.message : String(error)] }
+      }
     }
     if (outcome.skipped) {
       notChecked.push(entry.name)
@@ -550,6 +563,14 @@ async function verifyInstalled(input: {
     const verb = request.kind === 'install' ? pick('安装', 'Install') : pick('更新', 'Update')
     const after = listPackages(cwd)
     const sourceNote = rollback.hadPrevious && rollback.restored ? sourceChangeNote(after, source, request.kind, local, previous) : ''
+    if (!gate.keep) {
+      return {
+        ok: false,
+        error: pick(`已按你的选择撤销${verb}，${rollback.restored ? (rollback.hadPrevious ? '已恢复旧版本' : '已卸载') : '自动回滚未完成'}`, `${verb} undone as you chose; ${rollback.restored ? (rollback.hadPrevious ? 'the previous version was restored' : 'it was uninstalled') : 'automatic rollback did not finish'}`),
+        detail: [gate.note, rollback.note, sourceNote].filter(Boolean).join('\n\n'),
+        listing: after
+      }
+    }
     return {
       ok: false,
       error: pick(`${verb}后的加载试跑未通过，${rollback.restored ? (rollback.hadPrevious ? '已恢复旧版本' : '已自动卸载') : '自动回滚未完成'}`, `Load check failed after ${verb.toLowerCase()}; ${rollback.restored ? (rollback.hadPrevious ? 'the previous version was restored' : 'it was uninstalled automatically') : 'automatic rollback did not finish'}`),

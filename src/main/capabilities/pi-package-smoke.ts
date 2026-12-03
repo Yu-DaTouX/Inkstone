@@ -2,7 +2,7 @@ import { glob, lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'n
 import { tmpdir } from 'node:os'
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { PiRpc, resolvePi } from '../protocol'
-import { formatSkillSecurityReview, reviewSkillFiles, type SkillSecurityReview } from '../../shared/skill-security'
+import { reviewSkillFiles, type SkillSecurityReview } from '../../shared/skill-security'
 import { stagingDirOf } from './acquisition-service'
 import type { PiPackageCheck } from './pi-package-scheduler'
 import { pick } from '../../shared/ui-lang'
@@ -146,9 +146,7 @@ export async function reviewPiPackageSkills(packageRoot: string, manifest: unkno
   }
   const entries = await expandPackagePaths(packageRoot, rawSkills)
   const files = await collectSkillFiles(packageRoot, entries)
-  const review = reviewSkillFiles(files)
-  if (!review.ok) throw new Error(formatSkillSecurityReview(review))
-  return review
+  return reviewSkillFiles(files)
 }
 
 async function rejectSymlinkPath(root: string, path: string): Promise<void> {
@@ -245,7 +243,6 @@ export async function resolvePiPackageSmokeResources(
     const info = await lstat(skill)
     if (!info.isFile() && !info.isDirectory()) throw new Error(pick('Skill 资源必须是普通文件或目录', 'Skill resource must be a regular file or folder'))
   }
-  if (skills.length > 0) await reviewPiPackageSkills(packageRoot, manifest)
   return { extensions, skills }
 }
 

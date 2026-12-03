@@ -30,6 +30,7 @@ import {
 } from './acquired-skills'
 import { skillWarningText, type SkillSecurityFinding } from '../../shared/skill-security'
 import { formatSkillModelReview, reviewSkillWithModel, type SkillModelCall, type SkillModelReview } from './skill-model-review'
+import { packageReviewFlagged, packageReviewInput, runPackageReviewDialog, type PackageReviewDecision } from './package-review'
 import { callModel } from '../model-call'
 import { appModelRuntime } from '../plugin-completion'
 import { UI_TIMEOUT_APPROVAL } from '../../shared/ui-timeout'
@@ -56,6 +57,8 @@ export interface CapabilityAcquisitionHost {
   installMcp(request: McpAddRequest): Promise<{ data: unknown; summary: Record<string, unknown> }>
   callModel?: SkillModelCall
 }
+
+class PackageReviewDeclined extends Error {}
 
 const modelReviewData = (review: SkillModelReview | undefined) => review
   ? { modelReview: review.ok ? { model: review.model, verdict: review.verdict, summary: review.summary } : { error: review.error } }
@@ -386,6 +389,7 @@ export class CapabilityAcquisition {
 
     let npmStaged = false
     let npmFailure: string | undefined
+    let packageDecision: PackageReviewDecision | undefined
     const localPackage = candidate.localPackage
     const canStageNpmPackage =
       candidate.installKind === 'pi-package' &&
@@ -407,6 +411,8 @@ export class CapabilityAcquisition {
           integrity: candidate.integrity!,
           ...(localPackage.fileSha256 ? { expectedSha256: localPackage.fileSha256 } : {})
         })
+        packageDecision = await this.reviewStagedPackage(staged.packageSourceDir, candidate.title)
+        if (!packageDecision.approved) throw new PackageReviewDeclined()
         tx = await service.get(tx.operationId) ?? tx
         if (tx.state === 'verifying') {
           const verified = await service.verifyStaged(tx.operationId)
@@ -418,7 +424,10 @@ export class CapabilityAcquisition {
         }
         npmStaged = tx.state === 'pending-boundary'
       } catch (error) {
-        npmFailure = error instanceof Error ? error.message : String(error)
+        npmFailure = error instanceof PackageReviewDeclined
+          ? pick('用户看过内容审查后没有批准安装', 'The user did not approve the install after the content review')
+          : error instanceof Error ? error.message : String(error)
+        if (error instanceof PackageReviewDeclined) await service.rollback(tx.operationId).catch(() => undefined)
         const latest = await service.get(tx.operationId)
         if (latest && latest.state !== 'failed' && latest.state !== 'cancelled' && latest.state !== 'resumed') {
           tx = await service.fail(tx.operationId, npmFailure)
@@ -460,6 +469,25 @@ export class CapabilityAcquisition {
           packageName: localPackage.identifier,
           packageVersion: localPackage.version ?? candidate.version!
         })
+      }
+    }
+
+    if (packageDecision && !packageDecision.approved) {
+      return {
+        data: {
+          plan,
+          candidate,
+          operationId,
+          executable: false,
+          state: 'skipped',
+          reason: packageDecision.reply ? 'user-reply' : 'declined',
+          ...(packageDecision.reply ? { userReply: packageDecision.reply } : {}),
+          ...modelReviewData(packageDecision.modelReview),
+          notice: packageDecision.reply
+            ? '用户看过内容审查后没有批准安装，而是回复了上面的 userReply；已删掉下载的文件。按用户的话调整做法，不要再次请求这个插件。'
+            : '用户看过内容审查后选择不装，已删掉下载的文件。不要再次请求这个插件；改用不装插件的办法继续，并在回复里说明缺了什么。'
+        },
+        summary: { kind: 'capabilities', action: 'acquire', planId: plan.planId, operationId, state: 'skipped', executed: false }
       }
     }
 
@@ -516,6 +544,21 @@ export class CapabilityAcquisition {
           return { path: source.path, content: await readFile(source.absolute) }
         }))
     return skillFilesLayout(listed)
+  }
+
+  private async reviewStagedPackage(packageRoot: string, fallbackName: string): Promise<PackageReviewDecision> {
+    const input = await packageReviewInput(packageRoot, fallbackName)
+    if (!packageReviewFlagged(input)) return { approved: true }
+    try {
+      return await runPackageReviewDialog({
+        review: input,
+        ask: (request) => this.host.requestApproval({ ...request, placeholder: pick('或告诉 Agent 换个做法（不安装）', 'Or tell the Agent to do it another way (no install)'), timeout: UI_TIMEOUT_APPROVAL }),
+        modelReview: () => this.modelReviewWithStatus(input.name, input.description, input.files)
+      })
+    } catch (error) {
+      if (error instanceof CapabilityCommandError && error.code === 'question_timeout') return { approved: false }
+      throw error
+    }
   }
 
   private async modelReviewWithStatus(name: string, description: string, files: { path: string; content: Uint8Array }[]): Promise<SkillModelReview> {

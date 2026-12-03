@@ -10,7 +10,13 @@ import { loadPluginCatalog } from '../plugin-catalog'
 import { compareMinecraftVersions, installMinecraftPlugin, latestMinecraftPlugin, minecraftReleaseKey, minecraftPluginStatus, refreshMinecraftPlugin, removeMinecraftPlugin, setMinecraftDevEnabled, type FetchLike, type MinecraftPluginPaths } from '../minecraft-plugin'
 import { ensureNodeLauncher, nodeLauncherPath } from '../yan-cli'
 import type { MinecraftPluginResult, MinecraftPluginStatus } from '../../shared/plugin-market'
-import { app, dialog, net } from 'electron'
+import { app, BrowserWindow, dialog, net } from 'electron'
+import { packageReviewFlagged, packageReviewInput, PACKAGE_REVIEW_OPTIONS, runPackageReviewDialog } from '../capabilities/package-review'
+import { formatSkillModelReview, reviewSkillWithModel } from '../capabilities/skill-model-review'
+import { callModel } from '../model-call'
+import { appModelRuntime } from '../plugin-completion'
+import { readPiModelCatalog } from '../pi-model-catalog'
+import { catalogKey } from '../../shared/custom-provider'
 import { join, resolve } from 'node:path'
 import { access } from 'node:fs/promises'
 import { pick } from '../../shared/ui-lang'
@@ -63,6 +69,34 @@ export function refreshMinecraftPluginOnStartup(): void {
   }).catch((error) => console.warn('[minecraft-plugin] \u542f\u52a8\u68c0\u67e5\u5931\u8d25', error))
 }
 
+async function askNative(request: { title: string; message: string; options: string[] }): Promise<{ value?: string; cancelled?: boolean }> {
+  const win = BrowserWindow.getFocusedWindow()
+  const cancelId = request.options.indexOf(PACKAGE_REVIEW_OPTIONS.cancel)
+  const options = { type: 'warning' as const, title: request.title, message: request.title, detail: request.message, buttons: request.options, defaultId: cancelId, cancelId, noLink: true }
+  const answer = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)
+  return { value: request.options[answer.response] }
+}
+
+async function reviewInstalledPackage(packageDir: string, name: string): Promise<{ keep: boolean; note?: string }> {
+  const input = await packageReviewInput(packageDir, name)
+  if (!packageReviewFlagged(input)) return { keep: true }
+  const model = (await getSettings()).lastMainModel
+  const contextWindow = model ? (await readPiModelCatalog())[catalogKey(model.id)]?.contextWindow : undefined
+  const decision = await runPackageReviewDialog({
+    review: input,
+    ask: askNative,
+    modelReview: () => reviewSkillWithModel({
+      model: model ? `${model.provider}/${model.id}` : undefined,
+      contextWindow,
+      name: input.name,
+      description: input.description,
+      files: input.files,
+      call: async (request) => callModel(request, await appModelRuntime())
+    })
+  })
+  return { keep: decision.approved, ...(decision.modelReview ? { note: formatSkillModelReview(decision.modelReview) } : {}) }
+}
+
 export async function runPiPackageAction(request: PackageActionRequest, deps: PackagesIpcDeps): Promise<PackageActionResult> {
   const { hasBusyCwd, hasAnyBusy, isKnownProject } = deps
   const st = await getSettings()
@@ -73,6 +107,7 @@ export async function runPiPackageAction(request: PackageActionRequest, deps: Pa
     hasRunningTask: hasBusyCwd,
     ...(hasAnyBusy ? { hasAnyRunningTask: hasAnyBusy } : {}),
     smoke: (packageDir) => smokeInstalledPiPackage({ packageRoot: packageDir, ...(piBin ? { piBin } : {}) }),
+    review: reviewInstalledPackage,
     isKnownProject,
     isProjectTrusted: async (projectCwd) => (await trustStatus(projectCwd)).trusted
   })

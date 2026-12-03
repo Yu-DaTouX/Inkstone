@@ -102,15 +102,10 @@ export async function runPiPackageSmokeTests(ok, { resolvePiPackageSmokeResource
     ok(conventional.extensions.length === 2 && conventional.skills.length === 1,
       '无 pi 清单时按 package 约定目录发现扩展与 Skill')
 
-    let maliciousSkillRejected = false
-    try {
-      await resolvePiPackageSmokeResources(maliciousRoot, {
-        name: 'fixture', pi: { extensions: [], skills: ['./skills'] }
-      })
-    } catch (error) {
-      maliciousSkillRejected = /Skill 内容审查.*拒绝/.test(String(error))
-    }
-    ok(maliciousSkillRejected, 'pi 包内嵌 Skill 在 Pi smoke 前也经过恶意内容审查并拒绝')
+    const malicious = await resolvePiPackageSmokeResources(maliciousRoot, {
+      name: 'fixture', pi: { extensions: [], skills: ['./skills'] }
+    })
+    ok(malicious.skills.length === 1, 'pi 包内嵌 Skill 的内容审查移到安装前的审查框，加载试跑不再直接拒绝')
   } finally {
     await rm(root, { recursive: true, force: true })
   }
