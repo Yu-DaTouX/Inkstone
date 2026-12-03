@@ -172,6 +172,18 @@ try {
 
   console.log('事件处理')
   {
+    const ctl = new AgentController({ push: () => {}, cwd: process.cwd() })
+    ctl.state = { sessionId: 'tool-refs' }
+    const tool = { toolCallId: 'blob', toolName: 'fixture' }
+    const text = '砚'.repeat(4096)
+    ctl.handleEvent({ type: 'tool_execution_start', ...tool, args: {} })
+    ctl.handleEvent({ type: 'tool_execution_end', ...tool, isError: false, result: { content: [{ type: 'text', text }] } })
+    const message = { role: 'toolResult', ...tool, isError: false, timestamp: 1, contentFrom: 'tool_execution_end' }
+    ctl.handleEvent({ type: 'message_start', message })
+    ctl.handleEvent({ type: 'message_end', message })
+    ok(ctl.items.call('blob')?.output === text, '工具消息引用先前的结果时，主会话保留完整正文')
+  }
+  {
     const pushes = []
     const ctl = new AgentController({ push: (m) => pushes.push(m), cwd: process.cwd() })
     ctl.state = { sessionId: 's-1' }

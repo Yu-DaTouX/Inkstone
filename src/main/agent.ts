@@ -1105,6 +1105,7 @@ export class AgentController extends EventEmitter {
         YAN_DATA_DIR: YAN_DIR,
         PI_CODING_AGENT_DIR: PI_AGENT_DIR,
         PI_RPC_COMPACT_EVENTS: '1',
+        PI_RPC_TOOL_RESULT_REFS: '1',
         PI_COMPACTION_STRATEGY: 'fast',
         PI_COMPACTION_MAX_TOKENS: String(autoCompactTokens),
         PI_COMPACTION_WINDOW_RATIO: String(AUTO_COMPACT_WINDOW_RATIO),
