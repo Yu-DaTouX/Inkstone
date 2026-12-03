@@ -1265,7 +1265,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       ok(!cgDefault.isError && confirmCalls.length === 1, 'default 档下同步 MCP 工具仍触发宿主审批')
       mode = 'auto'
       const cgAuto = await callMcp(cgEnv.INKSTONE_PI_MCP_URL, cgEnv.INKSTONE_PI_MCP_AUTH, 'tools/call', { name: 'codegraph_explore', arguments: { query: 'q2' } })
-      ok(!cgAuto.isError && cgAuto.content?.[0]?.text === 'codegraph_explore:q2' && confirmCalls.length === 1, 'Auto 档下同步 MCP 工具关闭宿主审批，直接执行返回结果', JSON.stringify({ cgAuto, confirmCalls: confirmCalls.length }))
+      ok(!cgAuto.isError && cgAuto.content?.[0]?.text === '<external-content source="mcp:codegraph/codegraph_explore">\ncodegraph_explore:q2\n</external-content>' && confirmCalls.length === 1, 'Auto 档下同步 MCP 工具关闭宿主审批，直接执行返回结果', JSON.stringify({ cgAuto, confirmCalls: confirmCalls.length }))
       const cgImage = await callMcp(cgEnv.INKSTONE_PI_MCP_URL, cgEnv.INKSTONE_PI_MCP_AUTH, 'tools/call', { name: 'codegraph_explore', arguments: { query: 'img' } })
       const relayed = cgImage.content?.find((part) => part.type === 'image')
       ok(!cgImage.isError && relayed?.mimeType === 'image/png' && relayed.data === Buffer.from([137, 80, 78, 71]).toString('base64'), '同步 MCP 工具返回的图片原样交给 agy（如 windows-mcp 截图）', JSON.stringify(cgImage).slice(0, 400))
