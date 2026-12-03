@@ -8,6 +8,7 @@ import { argsRowDueAt } from './tool-summary'
 export const ToolExpansionScope = createContext('')
 export type ToolLocateTarget = { callId: string }
 export const ToolLocateScope = createContext<ToolLocateTarget | null>(null)
+export const ToolJumpScope = createContext<((messageId: string, callId: string) => Promise<boolean>) | null>(null)
 
 export const TranscriptViewScope = createContext<TranscriptView>(DEFAULT_TRANSCRIPT_VIEW)
 

@@ -9,9 +9,9 @@ import { TurnArtifacts } from './MessageParts'
 import { SuggestedTaskCards } from './SuggestedTaskCard'
 import { ThinkingAside, ThinkingLine } from './Thinking'
 import { ToolSteps } from './ToolSteps'
-import { ProcessStrip, TurnProcess } from './TurnProcess'
+import { TurnProcess } from './TurnProcess'
+import { TurnOperationFailure, TurnOperationTimeline } from './TurnOperations'
 import { conciseSegment, inlineProcessArtifactIds, processFailuresAlert, processSummary, splitAtCompaction, splitTurnProcess, spreadEndsInGroup, withGeminiProgressNotes, withoutThinking } from './turn-process'
-import { processStripParts } from './process-strip'
 import { liveToolGlowId } from './tool-run-model'
 import { showsThinkingAside, showsThinkingInline } from './transcript-view-model'
 import { TranscriptViewScope, useAsideFit } from './use-tool-run'
@@ -516,16 +516,12 @@ function useCopyState(): [CopyState, (next: CopyState) => void] {
   return [copyState, setCopyState]
 }
 
-const FOOT_STRIP_PARTS = 32
-
 function TurnMeta({ turn, readOnly, segments, waitMs, elapsedMs, alertFailures }: { turn: AssistantTurn; readOnly: boolean; segments: readonly TurnSegment[]; waitMs?: number; elapsedMs?: number; alertFailures: boolean }): JSX.Element | null {
   const t = useT()
-  const tt = useSessionText()
   const models = useStore((s) => s.models)
   const [copyState, setCopyState] = useCopyState()
   const reply = replyText(turn)
   const summary = useMemo(() => processSummary(segments), [segments])
-  const strip = useMemo(() => (summary.actions ? processStripParts(segments, FOOT_STRIP_PARTS) : []), [segments, summary.actions])
   const worked = summary.actions > 0
   const spentMs = elapsedMs ?? turn.elapsedMs
   const elapsed = spentMs && spentMs > 0 ? formatDuration(spentMs) : null
@@ -535,10 +531,9 @@ function TurnMeta({ turn, readOnly, segments, waitMs, elapsedMs, alertFailures }
   const elapsedTip = elapsed ? `${elapsed} \u00b7 ${waitMs ? t('tok.elapsedWaitTip', { n: formatDuration(waitMs) }) : t('tok.elapsedTip')}` : undefined
   return (
     <div className="v3-msg-meta v3-turn-meta" data-testid="v3-turn-meta">
-      {worked && strip.length ? <ProcessStrip parts={strip} /> : null}
-      {worked ? <span className="v3-turn-sum" data-sum="" data-testid="v3-turn-actions">{summary.actions === 1 ? tt('processActions1') : tt('processActions', { n: summary.actions })}</span> : null}
+      {worked ? <TurnOperationTimeline actions={summary.actions} segments={segments} messageId={readOnly ? undefined : turn.sourceIds[0] ?? turn.id} /> : null}
       {stopLabel || elapsed ? <span className={stopLabel ? 'v3-msg-meta-stop v3-turn-receipt' : 'v3-turn-receipt'} data-sum={worked ? '' : undefined} title={elapsedTip} data-testid="v3-turn-receipt">{stopLabel ? <Icon name="stop" size={12} /> : turn.terminalReason === 'completed' && !turn.error && !turn.tools.some((call) => call.cancelled) ? <Icon name="check" size={12} /> : null}{stopLabel ?? elapsed}</span> : null}
-      {worked && summary.failed ? <span className="v3-turn-sum" data-sum="" data-alert={alertFailures || undefined} data-testid="v3-turn-failed">{t('tool.wsFailed', { n: summary.failed })}</span> : null}
+      {worked && summary.failed ? <TurnOperationFailure segments={segments} failed={summary.failed} alert={alertFailures} /> : null}
       {worked ? <i className="v3-turn-meta-gap" aria-hidden="true" /> : null}
       {turn.timestamp ? <span className="v3-msg-meta-part" title={elapsedTip}><TurnClock timestamp={turn.timestamp} /></span> : null}
       {modelDisplay ? <span className="v3-act-model" title={elapsedTip ? `${modelDisplay.identity}\n${elapsedTip}` : modelDisplay.identity}>{modelDisplay.label}</span> : null}

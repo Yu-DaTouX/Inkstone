@@ -4,6 +4,7 @@ import {
   Files,
   Gauge,
   GitBranch,
+  ListTree,
   ScrollText,
   Smartphone,
   SquareStack,
@@ -41,6 +42,7 @@ const KIND_ICONS: Record<
   context: SquareStack,
   branch: GitBranch,
   logs: ScrollText,
+  trace: ListTree,
   quota: Gauge,
   subagent: Bot,
   watch: Users

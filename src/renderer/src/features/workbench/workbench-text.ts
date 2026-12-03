@@ -77,7 +77,8 @@ const ZH: WorkbenchText = {
     logs: '日志',
     quota: '额度',
     device: '设备',
-    pullRequests: 'PR'
+    pullRequests: 'PR',
+    trace: '轨迹'
   },
   overview: {
     openFull: '打开',
@@ -142,7 +143,8 @@ const EN: WorkbenchText = {
     logs: 'Logs',
     quota: 'Quota',
     device: 'Device',
-    pullRequests: 'Pull requests'
+    pullRequests: 'Pull requests',
+    trace: 'Trace'
   },
   overview: {
     openFull: 'Open',

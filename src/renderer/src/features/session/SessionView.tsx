@@ -8,7 +8,7 @@ import { createTurnProjector, type Turn } from '../../../../shared/turns'
 import { mergeQuestionLog } from '../../../../shared/question-log'
 import { TurnView } from './TurnView'
 import { withoutWrapUpMessages } from './wrap-up'
-import { AsideFitScope, ToolExpansionScope, type ToolLocateTarget } from './use-tool-run'
+import { AsideFitScope, ToolExpansionScope, ToolJumpScope, type ToolLocateTarget } from './use-tool-run'
 import { toolExpansionScopeOf } from './tool-expansion'
 import { PendingRunNotice } from './RunNotice'
 import { OutlineRail, userTurnRenderIndex } from './OutlineRail'
@@ -18,7 +18,7 @@ import { Button } from '../../ui'
 import { motionAllowed } from '../../ui/motion-hooks'
 import { cancelClockFrame, requestClockFrame } from '../../lib/frame-clock'
 import { ChevronDown } from '../../ui/icons'
-import { sessionViewIdentity, viewMatchesProjectedSession } from './view-state'
+import { sameViewPath, sessionViewIdentity, viewMatchesProjectedSession } from './view-state'
 import { useSessionViewSource, type SessionPaneBinding, type SessionViewSource } from './session-view-source'
 import { TurnScopeContext } from './turn-scope'
 import { V3EmptyState } from './V3EmptyState'
@@ -132,7 +132,7 @@ function virtualAnchor(handle: VListHandle, items: ReadonlyArray<RenderItem>): R
 const SKELETON_DELAY_MS = 180
 
 function forwardMessageLocator(ref: { current: MessageLocator }): MessageLocator {
-  return (messageId, toolCallId) => ref.current(messageId, toolCallId)
+  return (messageId, toolCallId, scope) => ref.current(messageId, toolCallId, scope)
 }
 
 function useSessionMessageLocator(identity: string, readOnly: boolean, locate: MessageLocator): void {
@@ -1135,8 +1135,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     flyToRow(target, turn.id, 'start')
   }, [setStickNow, flyToRow])
 
-  useSessionMessageLocator(identity, readOnly, async (messageId, toolCallId) => {
-    if (toolCallId && !viewActive) return false
+  const locateInStream = useCallback(async (messageId: string, toolCallId?: string, focus = false): Promise<boolean> => {
     const items = renderTurnsRef.current
     const index = items.findIndex((item) => !isPending(item) && (item.id === messageId || (item.kind === 'assistant' && item.sourceIds.includes(messageId))))
     const turn = items[index]
@@ -1147,7 +1146,9 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     const selector = toolCallId
       ? `[data-tool-call-id="${cssQuoted(toolCallId)}"]`
       : `[data-msg-id="${cssQuoted(messageId)}"], .v3-msg[data-turn-id="${cssQuoted(turn.id)}"]`
-    const target = () => hostRef.current?.querySelector(selector) ?? null
+    const target = () => toolCallId
+      ? turnNode(turn.id)?.querySelector(selector) ?? null
+      : hostRef.current?.querySelector(selector) ?? null
     setStickNow(false)
     const arrived = await new Promise<boolean>((resolve) => flyToRow(index, turn.id, 'center', {
       instant: !!toolCallId,
@@ -1159,12 +1160,21 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
       const el = target()
       if (el) {
         highlightMessageElement(el, !!toolCallId)
+        if (focus && el instanceof HTMLElement) el.focus({ preventScroll: true })
         return true
       }
       await nextFrame()
     }
     return false
+  }, [identity, turnNode, setStickNow, flyToRow])
+  useSessionMessageLocator(identity, readOnly, (messageId, toolCallId, scope) => {
+    if (scope) {
+      const matches = scope.sessionId ? scope.sessionId === view.sessionId : sameViewPath(scope.sessionFile, view.sessionFile)
+      if (!matches || switchLoading) return Promise.resolve(false)
+    } else if (toolCallId && !viewActive) return Promise.resolve(false)
+    return locateInStream(messageId, toolCallId)
   })
+  const jumpToTool = useCallback((messageId: string, callId: string) => locateInStream(messageId, callId, true), [locateInStream])
 
   const findScope = useCallback((): HTMLElement | null => hostRef.current?.querySelector<HTMLElement>('.v3-stream') ?? null, [])
 
@@ -1237,6 +1247,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     <div className="v3-session" data-view-key={view.key} data-view-active={viewActive ? '1' : '0'} data-empty={empty && !readOnly ? '' : undefined}>
       <HomeBackdrop active={!readOnly && turns.length === 0 && !switchLoading} asciiEnabled={asciiBackgroundEnabled(settings)} lift={!pane} />
       <ToolExpansionScope.Provider value={expansionScope}>
+      <ToolJumpScope.Provider value={jumpToTool}>
       <TurnScopeContext.Provider value={source.turnScope}>
       <AsideFitScope.Provider value={asideFits}>
       <div className="v3-stream-host" ref={hostRef} data-arrive={arriveFlip > 0 ? (arriveFlip % 2 ? 'a' : 'b') : undefined} data-jump={showJump && !stick ? '' : undefined}>
@@ -1287,6 +1298,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
       </div>
       </AsideFitScope.Provider>
       </TurnScopeContext.Provider>
+      </ToolJumpScope.Provider>
       </ToolExpansionScope.Provider>
 
       {readOnly ? null : <RewindDialogV3 ownerKey={view.key} active={viewActive} />}

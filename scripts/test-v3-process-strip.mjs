@@ -64,7 +64,8 @@ function seg(id, { tools = [], thinking = '', thinkingMs, thinkingParts } = {}) 
 
 const shape = (parts) => parts.map((part) => `${part.kind}:${part.ms}`).join(' ')
 
-const { processStripParts, compactStrip, STRIP_MAX_PARTS } = await loadModule()
+const { processStrip, stripEntryAt, compactStrip, STRIP_MAX_PARTS, processOperations, lastProcessFailure } = await loadModule()
+const processStripParts = (segments) => processStrip(segments).parts
 
 group('时间条：按步骤种类和耗时分段')
 {
@@ -104,6 +105,36 @@ group('时间条：相邻同类合并，过长时按时间分箱')
   ok(binned.some((part) => part.kind === 'fail'), '分箱后失败仍然可见', shape(binned))
   const total = binned.reduce((sum, part) => sum + part.ms, 0)
   ok(Math.abs(total - 400000) < 1, '分箱前后总时长不变', total)
+}
+
+group('单步悬停：同色段按实际占位区分，混合段与颜色一致')
+{
+  const failed = tool('failed', 'bash', { status: 'error', startedAt: 1000, endedAt: 3000 })
+  const missing = tool('missing', 'read', { status: 'error' })
+  const success = tool('success', 'read', { startedAt: 4000, endedAt: 4330 })
+  const strip = processStrip([seg('steps', { tools: [failed, missing, success] })])
+  ok(strip.parts.length === 2 && stripEntryAt(strip, 0, 0.25)?.call === failed && stripEntryAt(strip, 0, 0.9)?.call === missing, '同一红色段内可以预览两条失败')
+  ok(stripEntryAt(strip, 0, 0.9)?.recordedMs === null && stripEntryAt(strip, 1, 0.5)?.recordedMs === 330, '提示不把最小图示宽度当成真实耗时')
+  const compacted = processStrip([seg('mixed', { tools: [success, failed] })], 1)
+  ok(compacted.parts[0].kind === 'fail' && stripEntryAt(compacted, 0, 0.1)?.call === failed, '压缩的红段提示该段中的失败，颜色与详情一致')
+  const thinking = processStrip([seg('thinking', { tools: [success, failed], thinkingParts: [{ text: 'plan', at: 1, ms: 1500 }] })])
+  ok(shape(thinking.parts) === 'tool:1000 think:1500 fail:2000', '思考保留在原工具调用间的位置', shape(thinking.parts))
+}
+
+group('操作时间线：保留原消息归属与实测耗时')
+{
+  const first = tool('first-failure', 'bash', { status: 'error', startedAt: 1000, endedAt: 1340 })
+  const denied = tool('denied', 'bash', { status: 'error', denied: true })
+  const cancelled = tool('cancelled', 'bash', { status: 'error', cancelled: true })
+  const retried = tool('retried', 'read', { status: 'error', args: { path: 'file.txt' } })
+  const success = tool('success', 'read', { args: { path: 'file.txt' } })
+  const rows = processOperations([
+    seg('start', { tools: [first, tool('outer', 'bash'), tool('inner', 'ls', { parentToolCallId: 'outer' }), retried] }),
+    seg('end', { tools: [denied, cancelled, success, tool('todo', 'todos')] })
+  ])
+  ok(rows.map(({ call }) => call.id).join(' ') === 'first-failure inner retried denied cancelled success', '与操作数口径一致，保留嵌套操作及原顺序')
+  ok(rows[0]?.messageId === 'm-start' && rows[0]?.ms === 340 && rows.at(-1)?.messageId === 'm-end' && rows.at(-1)?.ms === null, '按各自原消息定位；耗时不以图示的 1 秒下限代替')
+  ok(lastProcessFailure(rows)?.call.id === first.id, '最新失败定位跳过拒绝、取消和已成功重试的同文件操作')
 }
 
 process.stdout.write(`\n结果：${pass} 通过，${fail} 失败\n`)

@@ -149,6 +149,7 @@ export function useWorkspaceProbes(cwd: string | null, enabled: boolean): Worksp
 export function panelAvailability(kind: PanelToolKind, owner: WorkspaceOwner | null, probes: WorkspaceProbes): PanelAvailability {
   if (kind === 'context' || kind === 'logs' || kind === 'quota') return AVAILABLE
   if (!owner) return unavailable('no-session')
+  if (kind === 'trace') return owner.sessionId || owner.sessionFile ? AVAILABLE : unavailable('no-session')
   if (kind === 'terminal' || kind === 'browser') return owner.active ? AVAILABLE : unavailable('inactive')
   if (kind === 'branch') {
     if (!owner.sessionId) return unavailable('no-session')
@@ -181,7 +182,8 @@ export function availabilityMap(owner: WorkspaceOwner | null, probes: WorkspaceP
     logs: panelAvailability('logs', owner, probes),
     quota: panelAvailability('quota', owner, probes),
     device: panelAvailability('device', owner, probes),
-    pullRequests: panelAvailability('pullRequests', owner, probes)
+    pullRequests: panelAvailability('pullRequests', owner, probes),
+    trace: panelAvailability('trace', owner, probes)
   }
 }
 

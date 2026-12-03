@@ -221,6 +221,13 @@ export type SessionTextKey =
   | 'processThinking'
   | 'processActions1'
   | 'processActions'
+  | 'operationTimeline'
+  | 'timelineThinking'
+  | 'timelineSubagents'
+  | 'timelineWait'
+  | 'timelineNoDuration'
+  | 'timelineRunning'
+  | 'timelineJumpFailure'
   | 'processCommands1'
   | 'processCommands'
   | 'processReads1'
@@ -535,6 +542,13 @@ const ZH: Record<SessionTextKey, string> = {
   processThinking: '{n} 段思考',
   processActions1: '1 次操作',
   processActions: '{n} 次操作',
+  operationTimeline: '在右栏打开会话轨迹',
+  timelineThinking: '思考',
+  timelineSubagents: '子代理',
+  timelineWait: '等待',
+  timelineNoDuration: '未记录耗时',
+  timelineRunning: '进行中',
+  timelineJumpFailure: '定位最近一次失败',
   processCommands1: '运行 1 条命令',
   processCommands: '运行 {n} 条命令',
   processReads1: '读取 1 个文件',
@@ -850,6 +864,13 @@ const EN: Record<SessionTextKey, string> = {
   processThinking: '{n} thoughts',
   processActions1: '1 action',
   processActions: '{n} actions',
+  operationTimeline: 'Open session trace in right panel',
+  timelineThinking: 'Thinking',
+  timelineSubagents: 'Subagents',
+  timelineWait: 'Waiting',
+  timelineNoDuration: 'Duration not recorded',
+  timelineRunning: 'In progress',
+  timelineJumpFailure: 'Jump to the latest failure',
   processCommands1: 'Ran 1 command',
   processCommands: 'Ran {n} commands',
   processReads1: 'Read 1 file',

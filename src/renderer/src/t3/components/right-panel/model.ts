@@ -14,6 +14,7 @@ export type T3SurfaceKind =
   | "context"
   | "branch"
   | "logs"
+  | "trace"
   | "quota"
   | "subagent"
   | "terminalTab"

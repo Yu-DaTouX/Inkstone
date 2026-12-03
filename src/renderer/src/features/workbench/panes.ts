@@ -6,6 +6,7 @@ import { ChangesPane } from '../changes/ChangesPane'
 import { ContextPane } from './ContextPane'
 import { BranchPane } from './BranchPane'
 import { LogsPane } from './LogsPane'
+import { TracePane } from './TracePane'
 import { QuotaPane } from './QuotaPane'
 import { DevicePane } from '../device/DevicePane'
 import { PullRequestsPane } from '../github/PullRequestsPane'
@@ -38,5 +39,6 @@ export const WORKBENCH_PANES: WorkbenchPaneComponents = {
   logs: LogsPane,
   quota: QuotaPane,
   device: DevicePane,
-  pullRequests: PullRequestsPane
+  pullRequests: PullRequestsPane,
+  trace: TracePane
 }

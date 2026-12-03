@@ -66,7 +66,8 @@ async function main() {
   group('页签注册：上下文进入固定页签与恢复白名单（W0）')
   {
     ok(WORKBENCH_TABS.includes('context'), '上下文在固定页签里', WORKBENCH_TABS)
-    ok(WORKBENCH_TABS.slice(-5).join('>') === 'branch>logs>quota>device>pullRequests', '分支页之后依次是日志、额度、设备（新页签追加在末尾）', WORKBENCH_TABS)
+    ok(WORKBENCH_TABS.slice(-6).join('>') === 'branch>logs>quota>device>pullRequests>trace', '轨迹追加在末尾，保留旧标签位置', WORKBENCH_TABS)
+    ok(!WORKBENCH_ACTIVE_TABS.has('trace'), '轨迹为只读页签，不激活运行实例')
     ok(!WORKBENCH_ACTIVE_TABS.has('context'), '上下文是只读页签，不需要会话激活')
   }
 

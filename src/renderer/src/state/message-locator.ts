@@ -1,5 +1,10 @@
 import { prefersReducedMotion } from '../lib/reduced-motion'
-export type MessageLocator = (messageId: string, toolCallId?: string) => Promise<boolean>
+export interface MessageLocateScope {
+  sessionId: string | null
+  sessionFile?: string
+}
+
+export type MessageLocator = (messageId: string, toolCallId?: string, scope?: MessageLocateScope) => Promise<boolean>
 
 const HIGHLIGHT_MS = 1800
 const REGISTER_WAIT_FRAMES = 12
@@ -35,7 +40,7 @@ export function highlightMessageElement(el: Element, instant = false): void {
   }, HIGHLIGHT_MS)
 }
 
-export async function locateMessageInView(messageId: string, toolCallId?: string): Promise<boolean> {
+export async function locateMessageInView(messageId: string, toolCallId?: string, scope?: MessageLocateScope): Promise<boolean> {
   for (let frame = 0; !activeLocator && frame < REGISTER_WAIT_FRAMES; frame++) await nextFrame()
-  return activeLocator ? activeLocator(messageId, toolCallId) : false
+  return activeLocator ? activeLocator(messageId, toolCallId, scope) : false
 }

@@ -10,7 +10,6 @@ import { CirclePause } from '../../ui/icons'
 import { formatDuration } from '../../../../shared/duration'
 import { useSessionText } from './text'
 import { conciseSegment, hasSegmentContent, mergeQuietSegments, processGroupArtifacts, splitAtCompaction, type CompactionCut, pickLiveSegments, processSummary, segmentSteps, spreadProcess, stageSegmentCount, withoutThinking, type ProcessFileChange, type ProcessSummary } from './turn-process'
-import type { StripPart } from './process-strip'
 import { ToolExpansionScope, ToolLocateScope, useToolExpansion } from './use-tool-run'
 import { toolExpansion } from './tool-expansion'
 import { useRunProgress, useWorkingLine } from './run-status'
@@ -197,9 +196,12 @@ export function TurnProcess({ process, live, openByDefault = false, alertFailure
 }): JSX.Element {
   const t = useT()
   const tt = useSessionText()
-  const [showAll, setShowAll] = useToolExpansion(`spread:${turnId ?? process[0]?.id ?? ''}`)
   const items = spreadProcess(process, { foldThinking: view !== 'thinking' })
   const overflow = live ? 0 : Math.max(0, items.length - SPREAD_HISTORY_ITEMS)
+  const target = useContext(ToolLocateScope)
+  const reveal = target && overflow && items.slice(0, overflow).some((item) => item.kind === 'group' &&
+    item.segments.some((segment) => segment.tools.some((call) => call.id === target.callId))) ? target : null
+  const [showAll, setShowAll] = useToolExpansion(`spread:${turnId ?? process[0]?.id ?? ''}`, reveal)
   const skipped = overflow && showAll !== true ? overflow : 0
   const lastGroup = items.findLastIndex((item) => item.kind === 'group')
   const lastNotes = live ? items.findLastIndex((item) => item.kind === 'notes') : -1
@@ -386,14 +388,6 @@ function LiveElapsed(): JSX.Element | null {
 
 function joinActivities(phrases: readonly string[], join: string): string {
   return phrases.map((phrase, index) => index && /^[A-Z][a-z]/.test(phrase) ? phrase.charAt(0).toLowerCase() + phrase.slice(1) : phrase).join(join)
-}
-
-export function ProcessStrip({ parts }: { parts: readonly StripPart[] }): JSX.Element {
-  return (
-    <span className="v3-process-strip" aria-hidden="true" data-testid="v3-process-strip">
-      {parts.map((part, index) => <i key={index} data-kind={part.kind} style={{ flexGrow: part.ms }} />)}
-    </span>
-  )
 }
 
 function activityCounts(summary: ProcessSummary): [number, TextKey, TextKey][] {

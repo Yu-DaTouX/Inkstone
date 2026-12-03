@@ -186,7 +186,7 @@ function memberKey(call: UIToolCall, category: ToolCategory): string {
   return path ? `${category}:${normalizeToolPath(path)}` : `id:${call.id}`
 }
 
-function latestFailures(calls: readonly UIToolCall[]): Set<string> {
+export function latestFailures(calls: readonly UIToolCall[]): Set<string> {
   const latest = new Map<string, UIToolCall>()
   for (const call of calls) latest.set(memberKey(call, toolCategory(call)), call)
   const failed = new Set<string>()

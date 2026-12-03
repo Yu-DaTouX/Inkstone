@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { FileDiff, FolderOpen, Gauge, GitBranch, GitPullRequest, Globe, ScrollText, Smartphone, SquareStack, Terminal, type LucideIcon } from '../../ui/icons'
+import { FileDiff, FolderOpen, Gauge, GitBranch, GitPullRequest, Globe, ListTree, ScrollText, Smartphone, SquareStack, Terminal, type LucideIcon } from '../../ui/icons'
 import { useI18n } from '../../i18n'
 import type { PanelToolKind } from '../../state/right-panel'
 import { rightPanelText, type RightPanelText } from './right-panel-text'
@@ -20,7 +20,8 @@ export const LAUNCHER: readonly LauncherEntry[] = [
   { kind: 'context', shortcut: 'C' },
   { kind: 'branch', shortcut: 'G' },
   { kind: 'logs', shortcut: 'L' },
-  { kind: 'quota', shortcut: 'Q' }
+  { kind: 'quota', shortcut: 'Q' },
+  { kind: 'trace', shortcut: 'R' }
 ]
 
 export const PANEL_TOOL_ICONS: Record<PanelToolKind, LucideIcon> = {
@@ -33,7 +34,8 @@ export const PANEL_TOOL_ICONS: Record<PanelToolKind, LucideIcon> = {
   logs: ScrollText,
   quota: Gauge,
   device: Smartphone,
-  pullRequests: GitPullRequest
+  pullRequests: GitPullRequest,
+  trace: ListTree
 }
 
 export function panelToolLabel(kind: PanelToolKind, text: WorkbenchText): string {
