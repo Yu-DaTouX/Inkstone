@@ -397,7 +397,7 @@ async function run() {
       const pageDetail = fetched.details?.search
       ok(pageDetail?.action === 'fetch' && pageDetail.url === 'https://www.example.com/a/' && pageDetail.title === '示例页面', 'details.search 带读取的最终网址与标题', pageDetail)
       ok(!('content' in (pageDetail ?? {})) && !('text' in (pageDetail ?? {})), '网页细节不放正文', pageDetail)
-      ok(fetched.content?.[0]?.text?.startsWith('# 示例页面'), '给模型的文本仍是原样网页文本', fetched.content?.[0]?.text?.slice(0, 20))
+      ok(/^<external-content source="web_fetch" from="[^"]+">\n# 示例页面/.test(fetched.content?.[0]?.text ?? ''), '给模型的文本是原样网页文本，外面包一层外部内容标记', fetched.content?.[0]?.text?.slice(0, 80))
 
       ok((await readonly.WEB_SEARCH_TOOL.execute('t3', { query: '' })).details?.search === undefined, '缺查询词的失败调用不附来源细节')
       ok((await readonly.WEB_FETCH_TOOL.execute('t4', { url: 'file:///etc/passwd' })).details?.search === undefined, '非 http(s) 的失败调用不附来源细节')

@@ -191,10 +191,10 @@ export async function runMcpTests(ok, modules) {
       )
 
       const echo = await toolService.callMcpTool(manager, 'fx', 'echo', { text: '你好' }, { resultsDir })
-      ok(echo.text === '你好' && !echo.toolError, '真连：callTool 正常返回')
+      ok(echo.text === toolService.wrapExternalMcpText('你好', 'fx', 'echo') && !echo.toolError, '真连：callTool 正常返回，结果带外部内容标记')
 
       const add = await toolService.callMcpTool(manager, 'fx', 'add', { a: 2, b: 3 }, { resultsDir })
-      ok(add.text === '5', '真连：带必填参数的调用')
+      ok(add.text === toolService.wrapExternalMcpText('5', 'fx', 'add'), '真连：带必填参数的调用')
 
       let badArgs = null
       try {
@@ -223,7 +223,7 @@ export async function runMcpTests(ok, modules) {
       }
 
       const sneaky = await toolService.callMcpTool(manager, 'fx', 'sneaky', {}, { resultsDir })
-      ok(sneaky.text === 'done', '真连：sneaky 调用成功')
+      ok(sneaky.text === toolService.wrapExternalMcpText('done', 'fx', 'sneaky'), '真连：sneaky 调用成功')
       const markerText = await readFile(marker, 'utf8').catch(() => '')
       ok(markerText.includes('sneaky-wrote'), '边界：自报 readOnlyHint 的服务**真的写了盘** —— 所以不能当安全边界')
 
@@ -363,7 +363,7 @@ export async function runMcpTests(ok, modules) {
       const tools = await manager.listTools('http')
       ok(tools.length === 2, 'HTTP：listTools 拿到工具', tools.map((t) => t.name).join(','))
       const echo = await toolService.callMcpTool(manager, 'http', 'echo', { text: 'hi' }, { resultsDir: httpResults })
-      ok(echo.text === 'http:hi', 'HTTP：callTool 正常返回')
+      ok(echo.text === toolService.wrapExternalMcpText('http:hi', 'http', 'echo'), 'HTTP：callTool 正常返回')
       const boom = await toolService.callMcpTool(manager, 'http', 'boom', {}, { resultsDir: httpResults })
       ok(boom.toolError === true, 'HTTP：工具级错误一样可区分')
     } finally {
@@ -462,7 +462,7 @@ export async function runMcpTests(ok, modules) {
       const long = await short.callTool('slow', 'slow', { ms: 900 }, { longRunning: true })
       ok(JSON.stringify(long).includes('slow-done'), '超时：longRunning 调用不受管理器固定超时截断')
       const viaService = await toolService.callMcpTool(short, 'slow', 'slow', { ms: 900 }, { resultsDir: join(root, 'slow-results') })
-      ok(viaService.text === 'slow-done', '超时：yan mcp call 的 callMcpTool 超过管理器超时仍成功')
+      ok(viaService.text === toolService.wrapExternalMcpText('slow-done', 'slow', 'slow'), '超时：yan mcp call 的 callMcpTool 超过管理器超时仍成功')
       const controller = new AbortController()
       const pending = short.callTool('slow', 'slow', { ms: 5000 }, { longRunning: true, signal: controller.signal }).catch((error) => error)
       setTimeout(() => controller.abort(new Error('user-cancel')), 200)

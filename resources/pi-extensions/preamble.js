@@ -1,4 +1,5 @@
 import { reserveInkstoneSections } from './prompt-sections.js'
+import { externalToolResult } from './external-content.js'
 
 export const NATIVE_PREAMBLE =
   'You are a coding assistant running inside pi, a coding agent harness. Help users inspect files, run commands, and modify code.'
@@ -105,6 +106,7 @@ function withInkstonePreamble(messages, identity) {
 
 export default function preambleExtension(pi) {
   const prompt = runnerPrompt()
+  pi.on('tool_result', externalToolResult)
   pi.on('context_with_system', (event) => {
     const messages = withInkstonePreamble(event?.messages, prompt.identity)
     return messages ? { messages } : undefined

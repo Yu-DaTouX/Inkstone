@@ -1,4 +1,5 @@
 import { callHostTool, toolText } from './host-tool-call.js'
+import { wrapExternal } from './external-content.js'
 
 const take = (value, limit) => typeof value === 'string' ? value.slice(0, limit) : ''
 const snippet = (value) => typeof value === 'string' ? value.length > 240 ? `${value.slice(0, 239)}…` : value : ''
@@ -22,7 +23,7 @@ export function searchText(data) {
     if (query.truncated) lines.push('Result list truncated by the requested limits.')
     return lines.join('\n')
   }).join('\n\n')
-  return output.length > 60000 ? `${output.slice(0, 60000)}\n[Search output truncated; narrow the query or fetch relevant source pages.]` : output
+  return wrapExternal(output.length > 60000 ? `${output.slice(0, 60000)}\n[Search output truncated; narrow the query or fetch relevant source pages.]` : output, 'web_search')
 }
 
 export function pageText(data) {
@@ -40,8 +41,8 @@ export function pageText(data) {
     if (page.pages) lines.push(`PDF page offsets: ${JSON.stringify(page.pages)}`)
     lines.push('', take(page.text ?? page.content, 40000))
   }
-  if (page.nextOffset !== undefined) lines.push(`\nContinue with pageRef=${page.pageRef}, offset=${page.nextOffset}, action=${page.action ?? 'read'}.`)
-  return lines.join('\n')
+  const body = wrapExternal(lines.join('\n'), 'web_fetch', page.finalUrl ?? page.url)
+  return page.nextOffset !== undefined ? `${body}\n\nContinue with pageRef=${page.pageRef}, offset=${page.nextOffset}, action=${page.action ?? 'read'}.` : body
 }
 
 function searchDetails(data) {
@@ -114,7 +115,7 @@ export function createWebTools(call = callHostTool) {
       async execute(id, params, signal, _update, ctx) {
         return execute('web_docs', 'search.docs', params ?? {}, id, signal, ctx, (data) => {
           const docs = rootOf(data)
-          return `Library: ${JSON.stringify(docs.library)}\nAlternatives: ${JSON.stringify(docs.alternatives ?? [])}\nTruncated: ${docs.truncated === true}; total characters: ${docs.totalChars ?? '?'}\n\n${take(docs.text, 40000)}`
+          return `Library: ${JSON.stringify(docs.library)}\nAlternatives: ${JSON.stringify(docs.alternatives ?? [])}\nTruncated: ${docs.truncated === true}; total characters: ${docs.totalChars ?? '?'}\n\n${wrapExternal(take(docs.text, 40000), 'web_docs')}`
         }, () => ({}))
       }
     }

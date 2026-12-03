@@ -97,7 +97,7 @@ try {
   ok(many.images?.length === 2 && new Set(many.images).size === 2 && many.images[1].endsWith('.jpg'), '多张图片各自一个文件')
 
   const text = await toolService.callMcpTool(fakeManager({ content: [{ type: 'text', text: 'plain' }] }), 'windows-mcp', 'Snapshot', {}, { resultsDir })
-  ok(text.text === 'plain' && text.images === undefined, '没有图片时不带 images 字段')
+  ok(text.text === toolService.wrapExternalMcpText('plain', 'windows-mcp', 'Snapshot') && text.images === undefined, '没有图片时不带 images 字段')
 
   console.log('大文字结果仍落 .txt，图片不计入')
   const big = await toolService.callMcpTool(
@@ -122,7 +122,7 @@ try {
     { resultsDir: join(blocker, 'sub') }
   )
   ok(failedOutcome.images === undefined, '失败时没有 images')
-  ok(failedOutcome.text.startsWith('ok\n[Image image/png could not be saved: ') && !failedOutcome.toolError, '失败时退回占位并附原因，不抛错')
+  ok(failedOutcome.text.startsWith('<external-content source="mcp:windows-mcp/Screenshot">\nok\n[Image image/png could not be saved: ') && !failedOutcome.toolError, '失败时退回占位并附原因，不抛错')
   const emptyData = await toolService.callMcpTool(
     fakeManager({ content: [{ type: 'image', mimeType: 'image/png', data: '' }] }),
     'windows-mcp',

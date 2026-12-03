@@ -14,6 +14,14 @@ import { WINDOWS_MCP_SERVER_ID } from '../../shared/mcp-native'
 import { pruneWindowsSnapshot } from './windows-mcp-tree'
 import { COMPUTER_USE_SERVER_ID } from '../computer-use'
 
+const externalAttr = (value: string): string => value.replace(/[\s"<>&]+/g, ' ').trim().slice(0, 300)
+
+export function wrapExternalMcpText(text: string, serverId: string, toolName: string): string {
+  if (!text.trim()) return text
+  const body = text.replace(/<(\/?)external-content/gi, '&lt;$1external-content')
+  return `<external-content source="${externalAttr(`mcp:${serverId}/${toolName}`)}">\n${body}\n</external-content>`
+}
+
 export class McpToolError extends Error {
   constructor(
     readonly code: string,
@@ -204,7 +212,7 @@ export async function callMcpTool(
   const saved = await saveResultImages(raw, serverId, toolName, options.resultsDir, snapshotAdvice)
   const classified = classifyMcpResult(raw, saved.options)
   const toolError = classified.toolError
-  const text = serverId === WINDOWS_MCP_SERVER_ID && toolName === 'Snapshot' && !toolError ? pruneWindowsSnapshot(classified.text) : classified.text
+  const text = wrapExternalMcpText(serverId === WINDOWS_MCP_SERVER_ID && toolName === 'Snapshot' && !toolError ? pruneWindowsSnapshot(classified.text) : classified.text, serverId, toolName)
   const bytes = Buffer.byteLength(text, 'utf8')
   const images = saved.files.length > 0 ? { images: saved.files } : {}
 
