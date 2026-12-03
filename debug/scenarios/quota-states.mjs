@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs'
 const EVIDENCE = evidenceDir('2026-10-31-quota-t3')
 const PREFIX = 'v2-'
 
-export const meta = { demo: true, description: '右栏用量页：多账号 / 接近上限 / 已用尽 / 过期 / 错误 / 无数据 的浅深主题截图' }
+export const meta = { description: '右栏额度页：首次加载、刷新、多账号、接近上限、已用尽、过期、错误与无数据' }
 
 const HOUR = 3600_000
 const DAY = 24 * HOUR
@@ -42,13 +42,14 @@ const scenarios = () => {
   }
 }
 
-export default async function run({ cdp, check, sleep }) {
+export default async function run({ cdp, check, sleep, newSession, shot = (name) => cdp.shot(name, EVIDENCE) }) {
   mkdirSync(EVIDENCE, { recursive: true })
+  await newSession?.()
   const data = scenarios()
   await cdp.evaluate(`window.__yanRightPanel.getState().setOpen(true)`)
   await cdp.evaluate(`window.__yanRightPanel.getState().open({ id: 'quota', kind: 'quota' })`)
   await sleep(600)
-  const inject = (name) => cdp.evaluate(`(() => {
+  const inject = (name, loading) => cdp.evaluate(`(() => {
     const root = document.querySelector('[data-testid="v3-wb-quota"]')
     if (!root) return 'no-root'
     const key = Object.keys(root).find((k) => k.startsWith('__reactFiber'))
@@ -60,15 +61,35 @@ export default async function run({ cdp, check, sleep }) {
     if (setters.length < 4) return 'few-setters:' + setters.length
     const data = ${JSON.stringify(data)}
     const name = ${JSON.stringify(name)}
-    setters[0](name === 'error' ? data.multi : data[name])
+    setters[0](name === 'initial' ? null : name === 'error' ? data.multi : data[name])
+    setters[1](${loading})
     setters[2](name === 'error' ? '无法连接额度服务' : '')
     return 'ok'
   })()`)
-  const load = async (name) => {
-    const result = await inject(name)
+  const load = async (name, loading = false) => {
+    const result = await inject(name, loading)
     if (result !== 'ok') throw new Error('注入失败：' + result)
     await sleep(500)
   }
+  const loadingState = () => cdp.evaluate(`(() => {
+    const root = document.querySelector('[data-testid="v3-wb-quota"]')
+    const refresh = root.querySelector('[data-testid="v3-wb-quota-refresh"]')
+    return {
+      spinners: root.querySelectorAll('.ui-spinner').length,
+      body: !!root.querySelector('[data-testid="v3-wb-quota-loading"] .ui-spinner'),
+      cards: root.querySelectorAll('.wb-quota-card').length,
+      pending: refresh.hasAttribute('data-pending'),
+      disabled: refresh.disabled
+    }
+  })()`)
+  await cdp.evaluate(`window.__yanStore.getState().patchSettings({ theme: 'dark', lang: 'zh-CN' })`)
+  await load('initial', true)
+  const initial = await loadingState()
+  check('首次加载只有正文圆环，刷新按钮不显示第二个圆环', initial.spinners === 1 && initial.body && initial.disabled && !initial.pending, initial)
+  await shot('quota-initial-loading')
+  await load('multi', true)
+  const refresh = await loadingState()
+  check('刷新保留额度卡，只显示刷新按钮的加载状态', refresh.pending && !refresh.body && refresh.spinners === 0 && refresh.cards === 3, refresh)
   for (const theme of ['light', 'dark']) {
     await cdp.evaluate(`window.__yanStore.getState().patchSettings({ theme: ${JSON.stringify(theme)}, lang: 'zh-CN' })`)
     await sleep(500)

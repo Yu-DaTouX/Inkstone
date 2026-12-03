@@ -145,6 +145,7 @@ export function QuotaPane({ visible = true }: QuotaPaneProps): ReactElement {
     : ''
   const now = Date.now()
   const busyLoading = loading || (showAntigravity && antigravity.loading)
+  const showInitialLoading = !report && !showAntigravity && loading && !error
   const antigravitySection = showAntigravity ? (
     <AntigravityQuotaPaneSection
       snapshot={antigravity.snapshot}
@@ -159,7 +160,7 @@ export function QuotaPane({ visible = true }: QuotaPaneProps): ReactElement {
   return (
     <div className="wb-quota" data-testid="v3-wb-quota">
       <div className="wb-quota-head">
-        <span className="wb-quota-checked">{time ? t('quota.checkedAt', { time }) : busyLoading ? <Spinner label={t('quota.refresh')} size="sm" /> : null}</span>
+        <span className="wb-quota-checked">{time ? t('quota.checkedAt', { time }) : null}</span>
         <span className="wb-quota-actions">
           <IconButton
             size="sm"
@@ -167,8 +168,8 @@ export function QuotaPane({ visible = true }: QuotaPaneProps): ReactElement {
             aria-label={t('quota.refresh')}
             tooltip={t('quota.refresh')}
             onPress={() => void load(true)}
-            isDisabled={busyLoading && !report && !antigravity.snapshot}
-            isPending={busyLoading && (!!report || !!antigravity.snapshot)}
+            isDisabled={showInitialLoading}
+            isPending={busyLoading && !showInitialLoading}
             data-testid="v3-wb-quota-refresh"
           >
             <RefreshCw size={14} />
@@ -225,7 +226,7 @@ export function QuotaPane({ visible = true }: QuotaPaneProps): ReactElement {
         )
       })}
       {!isAntigravity ? antigravitySection : null}
-      {!report && !showAntigravity && loading && !error ? (
+      {showInitialLoading ? (
         <EmptyState size="sm" role="status" icon={<Spinner size="sm" />} title={t('quota.loading')} className="wb-note-block" data-testid="v3-wb-quota-loading" />
       ) : null}
       {report && cards.length === 0 && !showAntigravity ? (
