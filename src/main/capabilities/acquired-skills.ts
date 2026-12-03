@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { cp, lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { reviewSkillFiles, type SkillSecurityFinding, type SkillSecurityReview } from '../../shared/skill-security'
+import { reviewSkillFiles, skillSecurityWarnings, type SkillSecurityFinding, type SkillSecurityReview } from '../../shared/skill-security'
 import { USER_SKILL_NAME_PATTERN } from '../../shared/user-skill'
 import { userSkillsDir } from '../user-skills'
 import { atomicWriteFile } from '../atomic-write'
@@ -96,16 +96,13 @@ export function safeSkillRelativePath(path: string): string {
 
 export function reviewAcquiredSkill(files: readonly AcquiredSkillFile[]): {
   review: SkillSecurityReview
-  blocked: SkillSecurityFinding[]
   warnings: SkillSecurityFinding[]
 } {
   const texts = files
     .filter((file) => /\.(?:md|markdown|txt)$/i.test(file.path))
     .map((file) => ({ path: file.path, content: file.content }))
   const review = reviewSkillFiles(texts)
-  const blocked = review.findings.filter((finding) => finding.code === 'prompt-injection')
-  const warnings = review.findings.filter((finding) => finding.severity === 'high' && finding.code !== 'prompt-injection')
-  return { review, blocked, warnings }
+  return { review, warnings: skillSecurityWarnings(review) }
 }
 
 export function normalizeSkillFilePath(path: string): string {

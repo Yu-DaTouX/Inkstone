@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { YAN_DIR } from './paths'
 import { atomicWriteFile } from './atomic-write'
-import { reviewSkillFiles, formatSkillSecurityReview } from '../shared/skill-security'
+import { reviewSkillFiles, formatSkillSecurityReview, skillSecurityWarnings, type SkillSecurityFinding } from '../shared/skill-security'
 import { legacyPlaybookToSkill, userSkillMarkdown, validateUserSkill, type UserSkillInput } from '../shared/user-skill'
 import { isWindowsDeviceName } from './win-file-names'
 
@@ -62,7 +62,7 @@ export type SaveUserSkillResult =
   | { ok: true; name: string; path: string; replaced: boolean }
   | { ok: false; code: string; error: string }
 
-export type SaveUserSkillConfirm = (request: UserSkillInput & { replaced: boolean }) => Promise<{ ok: true } | { ok: false; reply?: string; timedOut?: boolean }>
+export type SaveUserSkillConfirm = (request: UserSkillInput & { replaced: boolean; warnings: SkillSecurityFinding[] }) => Promise<{ ok: true } | { ok: false; reply?: string; timedOut?: boolean }>
 
 export async function saveUserSkill(
   raw: Partial<UserSkillInput> & { replace?: boolean },
@@ -79,7 +79,7 @@ export async function saveUserSkill(
   }
   const content = userSkillMarkdown(checked.value)
   const review = reviewSkillFiles([{ path: `skills/${name}/SKILL.md`, content }])
-  if (!review.ok) return { ok: false, code: 'security-review', error: formatSkillSecurityReview(review) }
+  if (!review.ok && !opts.confirm) return { ok: false, code: 'security-review', error: formatSkillSecurityReview(review) }
 
   const dir = join(userSkillsDir(opts.root), name)
   const file = join(dir, 'SKILL.md')
@@ -88,7 +88,7 @@ export async function saveUserSkill(
     return { ok: false, code: 'exists', error: pick(`技能「${name}」已存在；确认要覆盖时传 replace: true`, `Skill "${name}" already exists. Pass replace: true to overwrite`) }
   }
   if (opts.confirm) {
-    const decision = await opts.confirm({ ...checked.value, replaced: exists })
+    const decision = await opts.confirm({ ...checked.value, replaced: exists, warnings: skillSecurityWarnings(review) })
     if (!decision.ok) {
       const error = decision.reply
         ? pick(`用户没有同意保存，并回复：${decision.reply}。按用户的话调整，不要再次请求保存这个技能。`, `The user did not approve saving and replied: ${decision.reply}. Follow the reply; do not ask to save this skill again.`)

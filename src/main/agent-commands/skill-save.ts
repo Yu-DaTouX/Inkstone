@@ -1,5 +1,6 @@
 import { basename, dirname } from 'node:path'
 import { pick } from '../../shared/ui-lang'
+import { skillWarningText } from '../../shared/skill-security'
 import { UI_TIMEOUT_APPROVAL } from '../../shared/ui-timeout'
 import { CapabilityCommandError } from '../capability-server'
 import { saveUserSkill } from '../user-skills'
@@ -21,12 +22,16 @@ export async function runSkillSave(host: SkillSaveHost, params: Record<string, u
     },
     {
       reservedNames,
-      confirm: async ({ name, description, body, replaced }) => {
+      confirm: async ({ name, description, body, replaced, warnings }) => {
         const option = replaced ? pick('覆盖', 'Overwrite') : pick('保存到我的技能', 'Save to My skills')
         try {
           const answer = await host.requestApproval({
             title: replaced ? pick(`覆盖技能「${name}」`, `Overwrite skill "${name}"`) : pick(`保存技能「${name}」`, `Save skill "${name}"`),
-            message: [description, body.length > 4000 ? `${body.slice(0, 4000)}\n…` : body].join('\n\n'),
+            message: [
+              ...(warnings.length > 0 ? [`${pick(`内容审查发现 ${warnings.length} 类需要留意的写法：`, `Review found ${warnings.length} kinds of content to check:`)}\n${skillWarningText(warnings)}`] : []),
+              description,
+              body.length > 4000 ? `${body.slice(0, 4000)}\n…` : body
+            ].join('\n\n'),
             options: [option],
             placeholder: pick('或告诉 Agent 换个做法（不保存）', 'Or tell the Agent to do it another way (no save)'),
             timeout: UI_TIMEOUT_APPROVAL

@@ -260,7 +260,7 @@
   "src/shared/quota-forecast.ts": 3,
   "src/shared/redact-diagnostic.ts": 1,
   "src/shared/search.ts": 4,
-  "src/shared/skill-security.ts": 7,
+  "src/shared/skill-security.ts": 14,
   "src/shared/subagent-brief.ts": 14,
   "src/shared/subagent-notice.ts": 39,
   "src/shared/subagent-pi-launch.ts": 1,
