@@ -90,7 +90,7 @@ jobs:
           git -C "$pi_dir" fetch --depth 1 origin "$PI_FORK_REF"
           git -C "$pi_dir" checkout --detach FETCH_HEAD
           npm --prefix "$pi_dir" ci
-          (cd "$pi_dir" && npm run build:offline)
+          (cd "$pi_dir" && npm run build)
           YAN_PI_SRC="$pi_dir" npm run vendor:pi
 
       - run: npm run vendor:search-tools
