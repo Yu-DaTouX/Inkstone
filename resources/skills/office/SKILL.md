@@ -1,6 +1,6 @@
 ---
 name: office
-description: 读取、修改或生成 Word、Excel、PowerPoint 或 PDF 文件时使用。
+description: Reading, editing, or creating Word, Excel, PowerPoint, or PDF files.
 ---
 
 # 办公文件

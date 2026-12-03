@@ -1,6 +1,6 @@
 ---
 name: capabilities
-description: 任务需要当前没有的能力（连数据库、转写音频、对外发消息等），用户问砚能不能做某事、要装什么，或要在对话里安装、卸载、启停技能、MCP 服务和插件时使用。
+description: When a task needs a missing capability (database, audio transcription, messaging, etc.), the user asks what Inkstone can do or install, or to install/remove/toggle skills, MCP servers, or plugins in chat.
 ---
 
 # 缺能力时怎么办

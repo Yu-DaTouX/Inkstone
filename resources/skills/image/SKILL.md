@@ -1,6 +1,6 @@
 ---
 name: image
-description: 用户要生成或编辑图片（画图、海报底图、插画、封面、头像、改图、去背景等）时使用；写提示词和选尺寸前先读。
+description: Generating or editing images (illustrations, posters, covers, avatars, background removal); read before writing prompts or choosing sizes.
 ---
 
 # 生图

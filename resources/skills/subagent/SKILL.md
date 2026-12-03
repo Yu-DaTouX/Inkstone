@@ -1,6 +1,6 @@
 ---
 name: subagent
-description: 用户指定另一个模型完成任务，或需要独立上下文、并行分工时使用。
+description: When the user requests another model, isolated context, or parallel delegation.
 ---
 
 # 指定模型的子 Agent

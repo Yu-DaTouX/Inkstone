@@ -1,6 +1,6 @@
 ---
 name: playbook
-description: 用户想把做过的事存成可复用的办事模板，或按已有模板再做一次时使用。
+description: Saving a completed workflow as a reusable playbook or running an existing one.
 ---
 
 # 办事模板

@@ -1,6 +1,6 @@
 ---
 name: artifact
-description: 用户要可打开查看或操作的单页成果（表格页、仪表盘、报告、网页、小工具、小游戏、可视化讲解、海报、邀请函、名片等）、用 HTML 合成的动画短片、片头或 3D 视频，或修改这类成果时使用；说法随意、需求模糊也先读本技能。
+description: Single-page deliverables (tables, dashboards, reports, web apps, tools, games, explainers, posters, cards) or HTML-rendered animated/3D videos; read first even for casual or vague requests.
 ---
 
 # 成果页（Artifact）

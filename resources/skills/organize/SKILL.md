@@ -1,6 +1,6 @@
 ---
 name: organize
-description: 用户要归类、重命名、去重或整理文件夹与资料时使用。
+description: Sorting, renaming, deduplicating, or organizing folders and files.
 ---
 
 # 整理

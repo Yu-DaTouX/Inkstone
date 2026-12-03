@@ -9,46 +9,47 @@ import { reserveInkstoneSections } from './prompt-sections.js'
 import { codemodeWanted } from './codemode-policy.js'
 import { computerUseEnabled } from './computer-tools.js'
 
-const PLAN_WITH_CLI = '- Work with 3+ distinct steps, subagents or a plan the user asked for: list the steps with `yan tasks apply` before the first change and tick them off as they finish; chain each update into a command you are running anyway, never a step of its own.'
-const PLAN_WITH_TOOL = '- Work with 3+ distinct steps, subagents or a plan the user asked for: list the steps with the `todos` tool before the first change and tick them off as they finish; send each update alongside other tool calls in the same response, never in a response of its own.'
-const CODEMODE_WRITES = '- When direct tools are available, use `write`/`edit` directly for large file content: inside a codemode script string it needs escaping and is easy to get wrong.'
-const PHONE_GROUP = '- phone: read and operate the user\'s Android phone over adb'
-const PHONE_TOOL_GROUP = '- phone: Android phone; `tool_search` "phone" first'
+const PLAN_WITH_CLI = '- For 3+ distinct steps, subagents, or a requested plan: track steps with `yan tasks apply`, chained into another command rather than a separate turn.'
+const PLAN_WITH_TOOL = '- For 3+ distinct steps, subagents, or a requested plan: track steps with `todos`, sent alongside other tool calls rather than in a separate turn.'
+const CODEMODE_WRITES = '- When direct tools are available, use `write`/`edit` directly for large file content to avoid escaping issues in codemode scripts.'
+const PHONE_GROUP = '- phone: Android phone over adb'
+const PHONE_TOOL_GROUP = '- phone: Android phone (`tool_search` "phone")'
 const SEARCH_GROUP = '- search: web search, page text, library docs'
 const SEARCH_DOCS_GROUP = '- search: library docs (`yan search docs --library <name> --query-text "..."`)'
 const CLI_ONLY_GROUPS = [
   '- question: ask the user one focused question',
-  '- tasks: the user\'s to-do panel (see above); skip it for one- or two-step work'
+  '- tasks: user to-do panel (skip for 1-2 steps)'
 ]
 const CLI_ONLY_WEB_TOOLS = ['web_docs']
-const BROWSER_GROUP = '- browser: open or operate pages in the built-in browser; `browser run --code -` runs a multi-step script in one call; `browser connect-user` switches to the user\'s own Chrome, Edge or Firefox (after the user approves) when they name it or the task needs their real sign-in'
-const BROWSER_TEXT_ONLY_GROUP = '- browser: open or operate pages in the built-in browser; `browser run --code -` runs a multi-step script in one call; `browser connect-user` switches to the user\'s own Chrome, Edge or Firefox (after the user approves) when they name it or the task needs their real sign-in; this model cannot view images, so read pages with `observe` and `text`, not `screenshot`'
+const BROWSER_BASE = '- browser: built-in browser (`browser run --code -` for multi-step scripts; `browser connect-user` for the user\'s Chrome/Edge/Firefox after approval)'
+const BROWSER_GROUP = BROWSER_BASE
+const BROWSER_TEXT_ONLY_GROUP = `${BROWSER_BASE}; this model cannot view images, so use \`observe\` and \`text\`, not \`screenshot\``
 
 export function modelSeesImages(model) {
   return !(Array.isArray(model?.input) && !model.input.includes('image'))
 }
 
 const GUIDE_LINES = [
-  'Capabilities beyond your tools come through the `yan` CLI (on PATH): run `yan <group> --help` before first use. Results give a summary and a `resultFile` path; read only what you need. Use `yan` (not custom scripts) for Inkstone pages, artifacts and state, and let Inkstone attach artifacts rather than pasting paths.',
+  'Capabilities beyond your tools come through the `yan` CLI (on PATH); run `yan <group> --help` first. Results give a summary and `resultFile` (read only what you need). Use `yan` for Inkstone pages, artifacts, and state; attach artifacts instead of pasting paths.',
   PLAN_WITH_CLI,
   CODEMODE_WRITES,
   '',
-  'Command groups:',
+  'Groups:',
   BROWSER_GROUP,
-  '- terminal: the session terminal the user sees; read it, run commands the user should watch, long-running servers or interactive programs',
+  '- terminal: user-visible terminal for watched, long-running, or interactive commands',
   PHONE_GROUP,
   SEARCH_GROUP,
-  '- subagent: delegate work to other agents; read skill subagent first',
-  '- workflow: orchestrate many subagents or batch model() calls in a background script (read workflow.md in skill subagent)',
-  '- model: one direct model call without tools (translate or rewrite given text, second opinion); batches use `model()` in `yan workflow`',
-  '- office: read Word, Excel, PowerPoint and PDF text (read skill office before editing)',
-  '- image: generate images; artifact: attach an existing file to this reply',
-  '- file: recoverable delete; session: move this session to another folder, or suggest a task unrelated to the current one for the user to start in a new session; operations: look up an operation\'s result',
-  '- capabilities: find installed commands, skills and MCP tools when unsure a capability exists; install or remove skills, MCP services and plugins right in the chat (read skill capabilities first)',
+  '- subagent: delegate to other agents (read skill subagent)',
+  '- workflow: batch subagents or `model()` calls in a script (see workflow.md in skill subagent)',
+  '- model: one tool-less model call (translate, rewrite, second opinion)',
+  '- office: Word, Excel, PowerPoint, PDF (read skill office before editing)',
+  '- image / artifact: generate images; attach a file to this reply',
+  '- file / session / operations: recoverable delete; move session or suggest a new session for unrelated tasks; look up operation results',
+  '- capabilities: discover or install/remove skills, MCP servers, and plugins (read skill capabilities)',
   ...CLI_ONLY_GROUPS,
-  '- Everything else: `yan --help`',
+  '- More: `yan --help`',
   '',
-  'Prefer, in order: existing local tools or scripts → a fitting skill → the publisher\'s CLI or API → MCP only when needed.'
+  'Prefer: local tools/scripts → skill → publisher CLI/API → MCP.'
 ]
 
 export function capabilityGuide(tools = false, { codemode = true, phoneTools = false, model } = {}) {
@@ -63,10 +64,10 @@ export function capabilityGuide(tools = false, { codemode = true, phoneTools = f
 export const CAPABILITY_GUIDE = capabilityGuide(false)
 
 export const VISUAL_ANSWER_GUIDE = [
-  'When a picture explains better than words (a trend, options compared side by side, a mechanism or process), show it as an Inkstone block: a fenced code block whose language is yan-chart, yan-stats, yan-cards, yan-record, yan-flow, yan-steps, yan-widget or mermaid (```yan-chart, not an XML-style tag), even unasked, placed where it belongs in the reply, and do not restate what it shows. Read skill visual-answer for their fields first. Change lists and test results stay as text.',
-  'Charts and stat blocks must cite their data source and use only numbers from sources or the user; at most one or two blocks per answer.'
+  'When a visual explains better than prose (trends, comparisons, flows), embed a fenced block (`yan-chart`, `yan-stats`, `yan-cards`, `yan-record`, `yan-flow`, `yan-steps`, `yan-widget`, or `mermaid`; not XML) even unasked, and do not restate it. Read skill visual-answer first; keep change lists and test results as text.',
+  'Charts and stat blocks must cite their source and use only sourced numbers; at most 1–2 blocks per reply.'
 ].join('\n')
-export const VISUAL_ANSWER_DISABLED_GUIDE = 'Visual answer blocks (yan-chart, yan-stats, yan-cards, yan-record, yan-flow, yan-steps, yan-widget and mermaid) are turned off in settings: do not use them proactively unless the user explicitly asks.'
+export const VISUAL_ANSWER_DISABLED_GUIDE = 'Visual blocks (`yan-*`, `mermaid`) are turned off in settings; use only if explicitly asked.'
 const VISUAL_SECTION = 'inkstone_visual_answer'
 
 function desktopSetting(key) {
@@ -104,13 +105,13 @@ export function sessionSkillsBlock(sessionId) {
 }
 const SESSION_SKILLS_SECTION = 'inkstone_session_skills'
 
-const COMPUTER_USE_BASE = 'Computer use (Windows UI) is enabled. Inkstone connects the windows-mcp server itself, so its tools are not in your tool list: run `yan mcp list` to see them, `yan mcp describe --server windows-mcp --tool <name>` for arguments, then `yan mcp call --request-file call.json`.'
-const COMPUTER_USE_TOOLS_BASE = 'Computer use (Windows UI) is enabled through the computer_* tools.'
+const COMPUTER_USE_BASE = 'Computer use (Windows UI) via `yan mcp list` / `yan mcp describe --server windows-mcp --tool <name>` / `yan mcp call --request-file call.json`.'
+const COMPUTER_USE_TOOLS_BASE = 'Computer use (Windows UI) via `computer_*` tools.'
 const MCP_NAMES = { snapshot: 'Snapshot', screenshot: 'Screenshot', control: 'ControlStatus' }
 const TOOL_NAMES = { snapshot: 'computer_snapshot', screenshot: 'computer_screenshot', control: 'computer_control' }
-const computerUseVision = (n) => `Before clicking or typing, observe with ${n.snapshot} (use_vision=false) and read the UI tree; call ${n.screenshot} (with region when you know the area) only when you need to see the picture. Never repeat an input whose result is uncertain, check the screen first. Images in a result are saved as files and the result text gives the path: open it with the read tool to look at it, and do not write your own python screenshot code.`
-const computerUseTextOnly = (n) => `The current model cannot read images, so never call ${n.screenshot} and never use use_vision=true. Observe with ${n.snapshot} and use_vision=false before clicking or typing, and read the UI tree it returns; never repeat an input whose result is uncertain, check the screen first. If the task can only be done by looking at the picture, tell the user to switch to a model that supports image input.`
-const computerUseRelease = (n) => `Inkstone hands the desktop back to the user when your turn ends, before any approval or question, and after 15 s without input actions; ${n.control} with release=true does it sooner.`
+const computerUseVision = (n) => `Observe with ${n.snapshot} (use_vision=false) first; call ${n.screenshot} (with region if known) only when you need to see the picture, then open the saved image with the read tool (do not write screenshot scripts).`
+const computerUseTextOnly = (n) => `This model cannot view images: never call ${n.screenshot} or use_vision=true; observe with ${n.snapshot} (use_vision=false) and ask the user to switch models if vision is required.`
+const computerUseRelease = (n) => `This is the user's real desktop: check the screen before repeating uncertain input, and ask before sending, paying, deleting, or changing system settings. Control returns on turn end, approval/question, 15 s idle, or ${n.control} with release=true.`
 
 export function computerUseGuide(model, tools = false) {
   const textOnly = !modelSeesImages(model)
@@ -131,13 +132,13 @@ export function environmentGuide(now = new Date(), platform = process.platform, 
   const shellLine = platform !== 'win32'
     ? `OS: ${os}.`
     : shell === 'powershell'
-      ? 'OS: Windows; system commands run in PowerShell. Edit files with the edit/write tools; Python text-mode writes on Windows turn \\n into \\r\\n.'
-      : 'OS: Windows; the bash tool runs Git Bash, so write bash syntax, not PowerShell cmdlets. Windows programs such as node and python do not understand Git Bash paths like /tmp/... or /c/...: pass them C:/... paths (convert with `cygpath -m`). Edit files with the edit/write tools; Python text-mode writes on Windows turn \\n into \\r\\n.' +
-        (pwsh ? ' For PowerShell run `pwsh` (PowerShell 7); `powershell` 5.1 is blocked.' : '')
+      ? 'OS: Windows (PowerShell). Edit files with edit/write (Python text writes turn \\n into \\r\\n).'
+      : 'OS: Windows (Git Bash, not PowerShell). Pass C:/... paths (via `cygpath -m`) to Windows programs like node/python. Edit files with edit/write (Python text writes turn \\n into \\r\\n).' +
+        (pwsh ? ' Use `pwsh` for PowerShell 7 (`powershell` 5.1 is blocked).' : '')
   return [
     `Today: ${day} (local date).`,
-    shellLine + (platform === 'win32' && !pwsh ? ' Windows PowerShell 5.1 reads BOM-less .ps1 files using the system code page; for scripts with non-ASCII text, use UTF-8 with BOM or pass the code inline with -Command.' : ''),
-    'Every command starts in the <cwd> folder and `cd` does not carry over between calls: use paths relative to it and do not prefix commands with a cd into it.'
+    shellLine + (platform === 'win32' && !pwsh ? ' PowerShell 5.1 reads BOM-less .ps1 with the system code page; for non-ASCII use UTF-8 with BOM or inline -Command.' : ''),
+    'Commands start in <cwd> and `cd` does not persist; use relative paths and do not prefix commands with a cd into it.'
   ].join('\n')
 }
 const ENVIRONMENT_SECTION = 'inkstone_environment'
@@ -149,7 +150,7 @@ const TODO_EXAMPLE = 'Example (replaces the list): {"items":[{"text":"A"}]}'
 const TODOS_TOOL = {
   name: 'todos',
   label: 'To-dos',
-  description: `Update the user's to-do panel. action "set" (the default when items are given) replaces the list; "add" appends; "complete"/"uncomplete"/"remove" take a 1-based index; "clear" empties it. Item status: pending, running (the step in progress), done or blocked; done: true is the same as status "done". Each text is a short title of at most ${TODO_TITLE_LIMIT} characters.`,
+  description: `Update the user's to-do panel. action: "set" (default with items) replaces, "add" appends, "complete"/"uncomplete"/"remove" take 1-based index, "clear" empties. status: pending/running/done/blocked (done: true = "done"). text: <= ${TODO_TITLE_LIMIT} characters.`,
   parameters: {
     type: 'object',
     properties: {

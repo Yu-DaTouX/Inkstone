@@ -68,15 +68,15 @@ export function createWebTools(call = callHostTool) {
   return [
     {
       name: 'web_search', label: 'Web search',
-      description: 'Search public web pages. Returns candidate links, snippets, dates and source states; use web_fetch for original text. Configured paid sources may charge.',
+      description: 'Search public web pages (links, snippets, dates; use web_fetch for full text). Paid sources may charge.',
       parameters: {
         type: 'object',
         properties: {
           query: { type: 'string', maxLength: 200 },
-          queries: { type: 'array', items: { type: 'string', maxLength: 200 }, maxItems: 5, description: 'Batch alternative queries instead of query.' },
+          queries: { type: 'array', items: { type: 'string', maxLength: 200 }, maxItems: 5, description: 'Batch queries instead of query.' },
           recent: { type: 'string', enum: ['day', 'week', 'month', 'year'] },
-          site: { type: 'string', description: 'Required domains, comma-separated, at most 5.' },
-          language: { type: 'string', description: 'Search language code, e.g. en or zh; best effort.' },
+          site: { type: 'string', description: 'Comma-separated domains (<=5).' },
+          language: { type: 'string', description: 'Language code (e.g. en, zh).' },
           limit: { type: 'integer', minimum: 1, maximum: 20 }
         }
       },
@@ -87,7 +87,7 @@ export function createWebTools(call = callHostTool) {
     },
     {
       name: 'web_fetch', label: 'Web fetch',
-      description: 'Read public page or PDF text, find literal text, or list links. Use pageRef and offset to continue the same snapshot without refetching. Snapshots expire after 30 minutes. No browser login state; private addresses and URL credentials are rejected. Configured paid fallback may charge.',
+      description: 'Read public page/PDF text, find literal text, or list links. Pass pageRef+offset to paginate (30 min TTL). No login state; private IPs/URL creds rejected; paid fallback may charge.',
       parameters: {
         type: 'object',
         properties: {

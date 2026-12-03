@@ -17,29 +17,28 @@ export function computerUseEnabled(env = process.env) {
   }
 }
 
-const POINT = { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: '[x, y] in virtual-desktop pixels' }
-const LABEL = { type: 'integer', description: 'element label from the latest computer_snapshot' }
+const POINT = { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: '[x, y] desktop px' }
+const LABEL = { type: 'integer', description: 'snapshot label' }
 const TARGET = { loc: POINT, label: LABEL }
 const AREA = {
-  display: { type: 'array', items: { type: 'integer' }, description: 'zero-based display indices; omit for the whole desktop' },
-  region: { type: 'array', items: { type: 'integer' }, minItems: 4, maxItems: 4, description: '[left, top, right, bottom] in virtual-desktop pixels; overrides display' }
+  display: { type: 'array', items: { type: 'integer' }, description: '0-based display indices (omit for all)' },
+  region: { type: 'array', items: { type: 'integer' }, minItems: 4, maxItems: 4, description: '[l, t, r, b] desktop px (overrides display)' }
 }
 const GRID = {
-  width_reference_line: { type: 'integer', description: 'draw vertical grid lines on the image' },
-  height_reference_line: { type: 'integer', description: 'draw horizontal grid lines on the image' }
+  width_reference_line: { type: 'integer', description: 'vertical grid lines' },
+  height_reference_line: { type: 'integer', description: 'horizontal grid lines' }
 }
-const DESTRUCTIVE_NOTE = ' This is the user\'s real desktop: ask before sending, paying, deleting or changing system settings.'
 
 const COMPUTER_TOOLS = [
   {
     action: 'snapshot',
     tool: 'Snapshot',
-    description: 'Read the Windows desktop as text: focused and open windows, interactive elements with labels and (x,y) coordinates, scrollable areas. use_vision=true also attaches an annotated screenshot; use_dom=true reads web page content in a browser window instead of its browser UI.',
+    description: 'Read Windows desktop UI tree (windows, labeled elements with (x,y), scroll areas). use_vision=true attaches annotated screenshot; use_dom=true reads browser page DOM.',
     properties: {
       use_vision: { type: 'boolean' },
       use_dom: { type: 'boolean' },
-      use_annotation: { type: 'boolean', description: 'draw element boxes on the screenshot (default true)' },
-      use_ui_tree: { type: 'boolean', description: 'false skips element extraction' },
+      use_annotation: { type: 'boolean', description: 'draw element boxes (default true)' },
+      use_ui_tree: { type: 'boolean', description: 'false skips elements' },
       ...AREA,
       ...GRID
     }
@@ -47,25 +46,25 @@ const COMPUTER_TOOLS = [
   {
     action: 'screenshot',
     tool: 'Screenshot',
-    description: 'Screenshot the desktop, a display or a region without the UI tree. The image is saved to a file whose path is returned. It may be downscaled: multiply image coordinates by original/displayed size before clicking.',
+    description: 'Save desktop/display/region screenshot without UI tree and return path. Scale coordinates by original/displayed size if downscaled.',
     properties: { ...AREA, use_annotation: { type: 'boolean' }, ...GRID }
   },
   {
     action: 'displays',
     tool: 'DisplayInventory',
-    description: 'List the displays: index, bounds, work area, resolution, primary flag, DPI and scale.',
+    description: 'List displays (index, bounds, work area, resolution, primary, DPI, scale).',
     properties: {}
   },
   {
     action: 'click',
     tool: 'Click',
-    description: `Click at loc or a snapshot label. clicks: 0 hovers, 1 single, 2 double.${DESTRUCTIVE_NOTE}`,
+    description: 'Click loc or label (clicks: 0 hover, 1 single, 2 double).',
     properties: { ...TARGET, button: { type: 'string', enum: ['left', 'right', 'middle'] }, clicks: { type: 'integer', minimum: 0 } }
   },
   {
     action: 'type',
     tool: 'Type',
-    description: `Click a field (loc or label) and type text. clear=true empties it first; caret_position start/end, or idle (where the click put the caret); press_enter submits.${DESTRUCTIVE_NOTE}`,
+    description: 'Click loc or label and type text (clear, caret_position, press_enter).',
     properties: {
       text: { type: 'string' },
       ...TARGET,
@@ -78,7 +77,7 @@ const COMPUTER_TOOLS = [
   {
     action: 'scroll',
     tool: 'Scroll',
-    description: 'Scroll at loc, a snapshot label, or the current mouse position. One wheel step is about 3-5 lines.',
+    description: 'Scroll at loc, label, or cursor (1 wheel step ~3-5 lines).',
     properties: {
       ...TARGET,
       type: { type: 'string', enum: ['vertical', 'horizontal'] },
@@ -89,27 +88,27 @@ const COMPUTER_TOOLS = [
   {
     action: 'move',
     tool: 'Move',
-    description: `Move the mouse to loc or a snapshot label (hover). drag=true drags from the current position; from_loc makes the drag start explicit. duration in seconds.${DESTRUCTIVE_NOTE}`,
+    description: 'Move mouse to loc or label (drag=true drags from cursor or from_loc; duration in s).',
     properties: { ...TARGET, drag: { type: 'boolean' }, from_loc: POINT, duration: { type: 'number', minimum: 0 } }
   },
   {
     action: 'shortcut',
     tool: 'Shortcut',
-    description: `Press a key or key combination joined by +, e.g. "enter", "ctrl+c", "alt+tab", "win+r".${DESTRUCTIVE_NOTE}`,
+    description: 'Press key or combo joined by + (e.g. "enter", "ctrl+c", "alt+tab").',
     properties: { shortcut: { type: 'string' } },
     required: ['shortcut']
   },
   {
     action: 'wait',
     tool: 'Wait',
-    description: 'Wait a number of seconds for an app to load or an animation to finish.',
+    description: 'Wait duration seconds.',
     properties: { duration: { type: 'integer', minimum: 1 } },
     required: ['duration']
   },
   {
     action: 'wait_for',
     tool: 'WaitFor',
-    description: 'Wait until a UI condition holds, polling inside the tool instead of repeated snapshots. Give text and/or window_name as the condition needs.',
+    description: 'Poll internally until a UI condition holds (pass text and/or window_name as needed).',
     properties: {
       condition: { type: 'string', enum: ['text_exists', 'active_window', 'element_exists', 'element_enabled', 'focused_element'] },
       text: { type: 'string' },
@@ -123,7 +122,7 @@ const COMPUTER_TOOLS = [
   {
     action: 'app',
     tool: 'App',
-    description: `Manage applications. mode launch opens an app by Start menu name; launch_executable runs one executable path with args and cwd; resize sets window_loc/window_size of a named or the active window; switch focuses a window by name.${DESTRUCTIVE_NOTE}`,
+    description: 'Manage apps: launch (Start menu name), launch_executable (executable/args/cwd), resize (window_loc/window_size), or switch (name).',
     properties: {
       mode: { type: 'string', enum: ['launch', 'launch_executable', 'resize', 'switch'] },
       name: { type: 'string' },
@@ -131,13 +130,13 @@ const COMPUTER_TOOLS = [
       args: { type: 'array', items: { type: 'string' } },
       cwd: { type: 'string' },
       window_loc: POINT,
-      window_size: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: '[width, height] in pixels' }
+      window_size: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: '[w, h] px' }
     }
   },
   {
     action: 'multi_select',
     tool: 'MultiSelect',
-    description: 'Select several items (files, rows, checkboxes) by locs or labels; press_ctrl=false clicks them one by one without Ctrl.',
+    description: 'Select multiple items by locs or labels (press_ctrl=false clicks sequentially).',
     properties: {
       locs: { type: 'array', items: POINT },
       labels: { type: 'array', items: { type: 'integer' } },
@@ -147,7 +146,7 @@ const COMPUTER_TOOLS = [
   {
     action: 'multi_edit',
     tool: 'MultiEdit',
-    description: `Fill several fields at once: locs=[[x, y, text], ...] or labels=[[label, text], ...].${DESTRUCTIVE_NOTE}`,
+    description: 'Fill multiple fields: locs=[[x, y, text], ...] or labels=[[label, text], ...].',
     properties: {
       locs: { type: 'array', items: { type: 'array', minItems: 3, maxItems: 3 } },
       labels: { type: 'array', items: { type: 'array', minItems: 2, maxItems: 2 } }
@@ -156,7 +155,7 @@ const COMPUTER_TOOLS = [
   {
     action: 'control',
     tool: 'ControlStatus',
-    description: 'Show who controls the desktop (ai, user or ready). release=true hands the keyboard and mouse back to the user now; Inkstone also does this at turn end, before approvals or questions, and after 15 s without input actions.',
+    description: 'Show desktop control (ai/user/ready); release=true hands control back now.',
     properties: { release: { type: 'boolean' } }
   }
 ]
