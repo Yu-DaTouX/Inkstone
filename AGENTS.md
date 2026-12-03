@@ -43,7 +43,7 @@
 - 借鉴其他客户端只借结构、数值和交互，不复制其代码、文案、schema、提示词或素材。
 - 新测试写成可直接执行的 `scripts/test-*.mjs`，自动发现；纯逻辑套件复用 `scripts/lib/test-suite.mjs`。真实模型、打包等需单独环境的入口在 `scripts/lib/test-catalog.mjs` 显式排除。
 - 渲染端通过 preload 和 `src/shared/ipc.ts` 调用宿主能力，不直接导入 pi 内部模块。
-- 上下文、恢复、技能、MCP、压缩与会话记录交给 pi 原生管理。压缩摘要与自动压缩上限、请求协议阶段（诊断、并行工具调用、思考展示、原生搜索、fast 模式、缓存保留）在砚的 pi fork（`Yu-DaTouX/pi` 的 `lab/inkstone-core` 分支）核心实现，砚经子进程环境变量 `PI_COMPACTION_*` / `PI_PROVIDER_*`（`src/main/agent.ts`、`src/main/subagents.ts`）和 RPC `set_runtime_config` 配置。
+- 上下文、恢复、技能、MCP、压缩与会话记录交给 pi 原生管理。压缩摘要与自动压缩上限、请求协议阶段（诊断、并行工具调用、思考展示、原生搜索、fast 模式、缓存保留）在砚的 pi fork（`Yu-DaTouX/pi` 的 `main` 分支）核心实现，砚经子进程环境变量 `PI_COMPACTION_*` / `PI_PROVIDER_*`（`src/main/agent.ts`、`src/main/subagents.ts`）和 RPC `set_runtime_config` 配置。
 - 不裁剪或删改发给模型的历史消息；不恢复旧的预算、召回与目标自动续跑，现有续跑范围以 `DECISIONS.md`「续跑」为准。上游 pi 新增且与砚重复的能力优先采用原生；砚需要的模型循环能力可直接在 pi fork 核心实现，现有和新增功能都不要求做成薄扩展或薄适配层。
 - 放松对模型的限制，默认对齐 pi 原生。模型行为不对时，先找并去掉砚自己造成它的原因，不靠加规则、请求末尾提醒或催办。
 - 会话历史以持久化记录为准；后台事件必须核对会话归属，不能覆盖当前会话状态。WebContentsView 属于原生层，浮层、焦点、窗口位置与缩放要与主进程协调。
