@@ -30,6 +30,13 @@ export default async function run({ cdp, newSession, waitFor, sleep, check, shot
     const changed = action==='reverse' ? stats.reopened && stats.widths===1 : Math.abs(stats.start.w-stats.end.w)>30
     check(`${action}：目标列宽、节点与贴底位置正确`,stats.open===open && stats.same && changed && stats.widths<=2 && stats.heights<=2 && Math.abs(stats.end.gap)<=2,stats)
     if(action!=='open') check(`${action}：会话栏退场期间正文不扩宽、不占用栏位`,stats.closingFrames>0 && stats.earlyExpansion===0 && stats.maxOverlap<=1,stats)
-    if(action==='open') await shot('opened-light')
+    if (action === 'open') {
+      const topGap = await ev(`(() => {
+        const firstTile = document.querySelector('.v3-sessionbar .wb-rail-list > .wb-tile')
+        return firstTile ? firstTile.getBoundingClientRect().top - document.querySelector('.v3-head').getBoundingClientRect().bottom : null
+      })()`)
+      check('会话栏首张卡片贴齐顶栏下缘', topGap !== null && Math.abs(topGap) <= 1, { topGap })
+      await shot('opened-light')
+    }
   }
 }

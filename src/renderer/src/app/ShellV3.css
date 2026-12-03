@@ -140,7 +140,7 @@
   }
   .v3-sessionbar > .wb-overview {
     gap: var(--s-8);
-    padding: var(--s-16) 0;
+    padding: 0 0 var(--s-16);
     scrollbar-width: none;
   }
   .v3-sessionbar .wb-tile {
