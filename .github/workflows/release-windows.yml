@@ -31,6 +31,8 @@ jobs:
       tag: ${{ steps.meta.outputs.tag }}
     env:
       PI_VERSION: '1.7.0'
+      PI_FORK_REPO: 'Yu-DaTouX/pi'
+      PI_FORK_REF: 'ff84d0bc802fc896e983da4d13418799e3a076fa'
     defaults:
       run:
         shell: bash
@@ -78,9 +80,18 @@ jobs:
         run: npm ci --prefix mobile --no-audit --no-fund
 
       - name: Bundle pi runtime
+        env:
+          HUSKY: '0'
         run: |
-          npm install -g "@earendil-works/pi-coding-agent@$PI_VERSION"
-          YAN_PI_SRC="$(npm root -g)/@earendil-works/pi-coding-agent" npm run vendor:pi
+          pi_dir="$RUNNER_TEMP/pi-src"
+          rm -rf "$pi_dir"
+          git init "$pi_dir"
+          git -C "$pi_dir" remote add origin "https://github.com/${PI_FORK_REPO}.git"
+          git -C "$pi_dir" fetch --depth 1 origin "$PI_FORK_REF"
+          git -C "$pi_dir" checkout --detach FETCH_HEAD
+          npm --prefix "$pi_dir" ci
+          (cd "$pi_dir" && npm run build:offline)
+          YAN_PI_SRC="$pi_dir" npm run vendor:pi
 
       - run: npm run vendor:search-tools
 

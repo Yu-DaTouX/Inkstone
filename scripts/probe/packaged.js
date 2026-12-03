@@ -126,7 +126,7 @@
     ok(Array.isArray(capabilitySnapshot?.skills), '解包态能力快照可读（skills 数组）')
     ok(Array.isArray(capabilitySnapshot?.servers), '解包态能力快照可读（MCP servers 数组）')
     ok(Array.isArray(builtin) && builtin.length > 0, '解包态内置能力列表可读')
-    ok(!/(command|args|env|authRef)/i.test(serialized), '解包态能力快照不含命令 / 参数 / 环境 / 凭证引用字段')
+    ok(!/"(command|args|env|authRef)"\s*:/i.test(serialized), '解包态能力快照不含命令 / 参数 / 环境 / 凭证引用字段')
 
     await openSettings('capabilities')
     ok(!!(await waitElement('[data-testid="caps-settings"]').catch(() => null)), '解包态能力设置页已打开')
