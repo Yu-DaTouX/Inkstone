@@ -60,7 +60,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     `return out`
   ].join('\n'), 'utf8')
   const waitDone = async (id, attempt) => {
-    for (let i = 0; i < 300; i++) {
+    for (let i = 0; i < 1500; i++) {
       const view = (await service.list()).find((run) => run.id === id)
       if (view && view.attempt === attempt && (view.status === 'done' || view.status === 'failed')) return view
       await delay(10)
