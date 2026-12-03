@@ -24,21 +24,21 @@ const limits = await load(limitsCode)
 const {
   DEFAULT_AUTO_COMPACT_TOKENS,
   AUTO_COMPACT_STEPS,
-  pickTokenStep,
+  normalizeAutoCompactTokens,
   autoCompactAt
 } = limits
 
 ok(DEFAULT_AUTO_COMPACT_TOKENS === 400_000, 'shared 自动压缩缺省为 400k', String(DEFAULT_AUTO_COMPACT_TOKENS))
 ok(
   JSON.stringify([...AUTO_COMPACT_STEPS]) === JSON.stringify([100_000, 250_000, 300_000, 400_000, 600_000, 800_000]),
-  '自动压缩档位未变'
+  '首次设置向导快捷选项未变'
 )
 ok(
-  pickTokenStep(DEFAULT_AUTO_COMPACT_TOKENS, AUTO_COMPACT_STEPS, DEFAULT_AUTO_COMPACT_TOKENS) === undefined,
+  normalizeAutoCompactTokens(DEFAULT_AUTO_COMPACT_TOKENS) === undefined,
   '等于缺省值的档位不写入设置（UI 依赖 shared 缺省自动跟随）'
 )
 ok(
-  pickTokenStep(250_000, AUTO_COMPACT_STEPS, DEFAULT_AUTO_COMPACT_TOKENS) === 250_000,
+  normalizeAutoCompactTokens(250_000) === 250_000,
   '显式 250k 不再被当成缺省抹掉'
 )
 

@@ -22,7 +22,7 @@ import { projectIdForCwd } from './project-id'
 import { DEFAULT_PERMISSION_MODE, isLegacyPermissionMode, normalizePermissionMode } from '../shared/approval'
 import { setThinkingDisplayMode } from '../shared/thinking-display'
 import { isTranslateTarget } from '../shared/translate'
-import { AUTO_COMPACT_STEPS, DEFAULT_AUTO_COMPACT_TOKENS, pickTokenStep } from '../shared/context-limits'
+import { normalizeAutoCompactTokens } from '../shared/context-limits'
 import { normalizeAutoArchiveDays } from '../shared/session-archive'
 import { normalizeUsageCurrency } from '../shared/currency'
 import { FONT_UI_DEFAULT, FONT_UI_MAX, FONT_UI_MIN, sanitizeFontCodePreset, sanitizeFontList, sanitizeFontName, sanitizeFontSize, sanitizeFontUiPreset, sanitizeComposerHeight, sanitizeStreamWidth, sanitizeGlassOpacity, sanitizeSessionBarOpacity, sanitizeWindowGlass, sanitizeWindowGlassOpacity, sanitizeWindowGradient, sanitizeContrast, sanitizePanelMotion, sanitizeDarkStyle } from '../shared/appearance'
@@ -297,7 +297,7 @@ function sanitizeSettings(parsed: Partial<AppSettings>): AppSettings {
   settings.promptSuggestionsLocal = settings.promptSuggestionsLocal === true ? true : undefined
   delete (settings as { wrapUpCard?: unknown }).wrapUpCard
   settings.asciiBackground = settings.asciiBackground === false ? false : undefined
-  settings.autoCompactTokens = pickTokenStep(settings.autoCompactTokens, AUTO_COMPACT_STEPS, DEFAULT_AUTO_COMPACT_TOKENS)
+  settings.autoCompactTokens = normalizeAutoCompactTokens(settings.autoCompactTokens)
   settings.fontUi = sanitizeFontUiPreset(settings.fontUi)
   settings.fontUiCustom = sanitizeFontList(settings.fontUiCustom)
   settings.fontCode = sanitizeFontCodePreset(settings.fontCode)
@@ -521,7 +521,7 @@ async function applyPatch(patch: Partial<AppSettings>): Promise<AppSettings> {
   if ('visualAnswers' in patch) next.visualAnswers = next.visualAnswers === false ? false : undefined
   if ('promptSuggestions' in patch) next.promptSuggestions = next.promptSuggestions === false ? false : undefined
   if ('promptSuggestionsLocal' in patch) next.promptSuggestionsLocal = next.promptSuggestionsLocal === true ? true : undefined
-  if ('autoCompactTokens' in patch) next.autoCompactTokens = pickTokenStep(next.autoCompactTokens, AUTO_COMPACT_STEPS, DEFAULT_AUTO_COMPACT_TOKENS)
+  if ('autoCompactTokens' in patch) next.autoCompactTokens = normalizeAutoCompactTokens(next.autoCompactTokens)
   if ('fontUi' in patch) next.fontUi = sanitizeFontUiPreset(next.fontUi)
   if ('fontUiCustom' in patch) next.fontUiCustom = sanitizeFontList(next.fontUiCustom)
   if ('fontCode' in patch) next.fontCode = sanitizeFontCodePreset(next.fontCode)

@@ -262,9 +262,19 @@ export function runCompactionStatusTests(ok, mod, view) {
     view.compactionElapsedText(t, { status: 'running', startedAt: 1_000 }, 1_400) === null,
     '耗时：不足 1 秒不显示，避免一闪而过的 0 秒'
   )
+  const completedRun = { status: 'completed', startedAt: 1_000, endedAt: 13_400 }
   ok(
-    view.compactionElapsedText(t, { status: 'completed', startedAt: 1_000 }, 42_900) === null,
-    '耗时：已结束不再显示（结束时改看回收结果）'
+    view.compactionElapsedText(t, completedRun, 42_900) === 'ctx.compactedElapsed(12)',
+    '耗时：已完成用结束减开始，不随当前时间继续增加'
+  )
+  ok(
+    view.compactionElapsedText(t, { ...completedRun, endedAt: 1_400 }) === 'ctx.compactedUnderSecond',
+    '耗时：已完成且不足 1 秒时不写成 0 秒'
+  )
+  ok(
+    [{ startedAt: undefined }, { endedAt: undefined }, { endedAt: 999 }, { endedAt: Infinity }, { status: 'failed' }]
+      .every((overrides) => view.compactionElapsedText(t, { ...completedRun, ...overrides }, 42_900) === null),
+    '耗时：缺少起止、时间无效或未成功完成时不显示'
   )
   ok(
     view.compactionElapsedText(t, { status: 'running' }, 42_900) === null,

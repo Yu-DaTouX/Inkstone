@@ -18,14 +18,20 @@ async function loadTs(rel) {
 }
 
 const limits = await loadTs('../src/shared/context-limits.ts')
-const { AUTO_COMPACT_STEPS, DEFAULT_AUTO_COMPACT_TOKENS, autoCompactAt, pickTokenStep } = limits
+const { autoCompactAt, normalizeAutoCompactTokens } = limits
 assert.ok(!('CONTEXT_TRIM_STEPS' in limits) && !('contextTrimAt' in limits), '裁剪已删除，shared 不再导出裁剪档位')
-assert.deepEqual([...AUTO_COMPACT_STEPS], [100_000, 250_000, 300_000, 400_000, 600_000, 800_000], '压缩档位与随包扩展一致')
-assert.equal(autoCompactAt(400_000, 1_000_000), 400_000, '窗口足够时不提前')
-assert.equal(autoCompactAt(400_000, 300_000), 270_000, '窗口小按 90% 提前')
-assert.equal(autoCompactAt(400_000, 0), 400_000, '窗口未知时用设置值')
-assert.equal(pickTokenStep(250_000, AUTO_COMPACT_STEPS, DEFAULT_AUTO_COMPACT_TOKENS), 250_000, '档位内的非缺省值保留')
-assert.equal(pickTokenStep(400_000, AUTO_COMPACT_STEPS, DEFAULT_AUTO_COMPACT_TOKENS), undefined, '等于缺省值不写入设置')
+assert.equal(autoCompactAt(375_000, 1_000_000), 375_000, '窗口足够时按自定义值')
+assert.equal(autoCompactAt(375_000, 300_000), 270_000, '窗口小按 90% 提前')
+assert.equal(autoCompactAt(375_000, 0), 375_000, '窗口未知时用设置值')
+assert.equal(normalizeAutoCompactTokens(375_000), 375_000, '自定义上限不被旧档位过滤')
+for (const invalid of [99_000, 800_001, 250_500, '250000', Infinity, NaN]) {
+  assert.equal(normalizeAutoCompactTokens(invalid), undefined, '非法存储值退回默认')
+}
+
+const { COMPACTION_LIMIT_STOPS, parseCompactionLimit, snapCompactionLimit } = await loadTs('../src/renderer/src/features/settings/context/compaction-limit-control.ts')
+assert.deepEqual([...COMPACTION_LIMIT_STOPS], [250_000, 400_000, 600_000, 800_000])
+assert.deepEqual([242_000, 407_000, 589_000, 789_000, 375_000].map(snapCompactionLimit), [250_000, 400_000, 600_000, 800_000, 375_000])
+assert.deepEqual(['375k', '375000', '375', ' 250 K ', '901k', '250.5k', '2e5', ''].map(parseCompactionLimit), [375_000, 375_000, 375_000, 250_000, null, null, null, null])
 
 const usage = await loadTs('../src/renderer/src/features/settings/usage/usage-model.ts')
 const { DAILY_MAX_DAYS, usageBars, dailyEntries } = usage

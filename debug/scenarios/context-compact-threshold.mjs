@@ -60,10 +60,10 @@ export default async function run({ cdp, fake, box, check, report, log, state, u
   report.data.defaultReserve = reserve()
   check('原生压缩上限不污染用户 pi 的 settings.json modelOverrides', reserve() === undefined, reserve())
 
-  await cdp.evaluate(`window.__yanStore.getState().patchSettings({ autoCompactTokens: 100000 })`)
+  await cdp.evaluate(`window.__yanStore.getState().patchSettings({ autoCompactTokens: 101000 })`)
   await sleep(400)
   report.data.patchedReserve = reserve()
-  check('调整自动压缩上限到 100k 通过运行时 RPC 生效，不写 settings.json', reserve() === undefined, reserve())
+  check('保留自定义自动压缩上限 101k，不写 pi 的 settings.json', (await state('s.settings.autoCompactTokens')) === 101000 && reserve() === undefined, reserve())
   check('pi 原生自动压缩是开着的', (await state('s.session?.autoCompactionEnabled')) === true)
 
   await turn('第一轮：先打个招呼。', { timeout: 60000 })
@@ -72,13 +72,13 @@ export default async function run({ cdp, fake, box, check, report, log, state, u
 
   const padding = '填充上下文，无关内容。'.repeat(16000)
   const beforeSecond = fake.requests.length
-  await turn(`USAGEIN=120000 ${padding}\n收到后只回一句话。`, { timeout: 240000 })
+  await turn(`USAGEIN=101000 ${padding}\n收到后只回一句话。`, { timeout: 240000 })
   const secondRequests = fake.requests.slice(beforeSecond)
   report.data.secondTurn = {
     requests: secondRequests.map((item) => ({ text: item.text, usage: item.usage })),
     stats: await state('s.stats?.contextUsage ?? null')
   }
-  check('假模型按标记回报 input tokens=120000', secondRequests[0]?.usage?.input === 120000, secondRequests[0]?.usage)
+  check('假模型按标记回报 input tokens=101000', secondRequests[0]?.usage?.input === 101000, secondRequests[0]?.usage)
 
   const compacted = await until('!!s.session?.lastCompaction && !s.session?.isCompacting', 90000)
   const last = await state('s.session?.lastCompaction ?? null')
@@ -93,7 +93,7 @@ export default async function run({ cdp, fake, box, check, report, log, state, u
     history: history === null ? null : history.slice(0, 400),
     summaryRequests: summaries.map((item) => ({ text: item.text, instructions: (item.instructions ?? '').slice(0, 200) }))
   }
-  check('达到砚的自动压缩上限后自动执行了原生 compact', compacted && last?.status === 'completed', last)
+  check('达到自定义 101k 上限后自动执行原生 compact', compacted && last?.status === 'completed', last)
   check('压缩前的真实 token 估算高于保留窗口（说明确实有可压缩的原文）', (last?.beforeTokens ?? 0) > 20_000, last?.beforeTokens)
   check('压缩后 token 数明显变小', typeof last?.afterTokens === 'number' && last.afterTokens < (last?.beforeTokens ?? 0), [last?.beforeTokens, last?.afterTokens])
   check('压缩时发出了砚的摘要请求（context-compact，而不是 pi 默认摘要）', summaries.length >= 1, report.data.autoCompaction.summaryRequests)
@@ -148,6 +148,13 @@ export default async function run({ cdp, fake, box, check, report, log, state, u
   report.data.manualUi = manualUi
   check('手动压缩后输入框与侧栏同样保留上下文估算', manualUi.meterVisible && manualUi.meterLabel.includes('≈') && manualUi.railText.includes('≈'), manualUi)
   await cdp.evaluate(`window.__yanStore.getState().patchSettings({ theme: 'dark' })`)
+  const marker = '[data-testid="v3-compaction-marker"][data-running="0"]'
+  await waitFor(`!!document.querySelector('${marker}')`)
+  const elapsed = await cdp.evaluate(`document.querySelector('${marker} [data-testid="v3-compaction-elapsed"]')?.textContent`)
+  const ms = afterExplicit?.endedAt - afterExplicit?.startedAt
+  const expected = ms < 1000 ? '用时不到 1 秒' : `用时 ${Math.floor(ms / 1000)} 秒`
+  check('聊天标记显示手动压缩起止时间之差', Number.isFinite(ms) && ms >= 0 && elapsed === expected, { ms, elapsed })
+  await cdp.evaluate(`document.querySelector('${marker}').scrollIntoView({ block: 'center' })`)
   await sleep(500)
   await shot('manual-compacted-estimate-dark')
 }

@@ -4,19 +4,14 @@ import { useI18n } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { Button, Switch } from '../../../ui'
 import { contextUsageSummary, shortTokens } from '../../workbench/context-pane-view'
-import { AUTO_COMPACT_STEPS, autoCompactAt, DEFAULT_AUTO_COMPACT_TOKENS } from '../../../../../shared/context-limits'
+import { autoCompactAt, DEFAULT_AUTO_COMPACT_TOKENS } from '../../../../../shared/context-limits'
 import { settingsText } from '../settings-text'
-import { Segmented, SettingsGroup, SettingsReveal, SettingsRow } from '../root/controls'
+import { SettingsGroup, SettingsReveal, SettingsRow } from '../root/controls'
+import { CompactionLimitControl } from './CompactionLimitControl'
 import { useTweenedNumber } from '../root/use-tweened-number'
 import type { PiNativeSettingsState } from '../general/PiNativeSettings'
 
 const kTokens = (n: number): string => `${Math.round(n / 1000)}k`
-
-const COMPACT_OPTIONS = AUTO_COMPACT_STEPS.map((value) => ({
-  value: String(value),
-  label: kTokens(value),
-  testId: `v3-ctx-compact-${value}`
-}))
 
 const percentOf = (value: number, total: number): number => Math.max(0, Math.min(100, (value / total) * 100))
 
@@ -125,12 +120,8 @@ export function ContextSettings({ piNative, lede }: { piNative: PiNativeSettings
 
   const windowText = contextWindow > 0 ? `${usage.windowAssumed ? '~' : ''}${kTokens(contextWindow)}` : text.contextUnknown
 
-  const compactOptions = COMPACT_OPTIONS.map((option) =>
-    contextWindow > 0 && Number(option.value) > contextWindow ? { ...option, disabled: true } : option
-  )
-
   const markers: UsageMarker[] = []
-  if (autoEnabled) markers.push({ key: 'compact', at: effective, label: text.contextCompactAt })
+  if (autoEnabled) markers.push({ key: 'compact', at: actualAt, label: text.contextCompactAt })
 
   return (
     <SettingsGroup title={text.groupSessionContext} description={lede} testId="v3-context-settings" className="settings-context">
@@ -143,7 +134,7 @@ export function ContextSettings({ piNative, lede }: { piNative: PiNativeSettings
           usedLabel={text.contextUsed}
           unknownText={text.contextUnknown}
           markers={markers}
-          warnAt={autoEnabled ? effective : null}
+          warnAt={autoEnabled ? actualAt : null}
           action={
             <Button
               variant="secondary"
@@ -167,12 +158,11 @@ export function ContextSettings({ piNative, lede }: { piNative: PiNativeSettings
         />
       </SettingsRow>
       <SettingsReveal open={autoEnabled}>
-        <SettingsRow nested settingId="session-compact-at" label={text.contextCompactAt} description={compactAtDescription}>
-          <Segmented
+        <SettingsRow block nested settingId="session-compact-at" label={text.contextCompactAt} description={compactAtDescription}>
+          <CompactionLimitControl
             label={text.contextCompactAt}
-            value={String(compactAtValue)}
-            options={compactOptions}
-            onChange={(value) => void patchSettings({ autoCompactTokens: Number(value) })}
+            value={compactAtValue}
+            onSave={(value) => patchSettings({ autoCompactTokens: value })}
           />
         </SettingsRow>
       </SettingsReveal>

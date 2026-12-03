@@ -26,7 +26,7 @@ export function CompactionMarker(): JSX.Element | null {
   }, [live])
   if (!model) return null
   const tokens = compactionTokensText(model.run)
-  const elapsed = model.running ? compactionElapsedText(t, model.run, now) : null
+  const elapsed = compactionElapsedText(t, model.run, now)
   const failed = !model.running && model.run.status === 'failed'
   const text = model.running
     ? compactionRunningText(t, model.run)
@@ -45,17 +45,17 @@ export function CompactionMarker(): JSX.Element | null {
       <Icon name="layers" size={13} />
       {model.running ? null : <span className="v3-compaction-title">{tt(failed ? 'compactionFailedTitle' : 'compactionTitle')}</span>}
       {text ? <span className="v3-compaction-text">{text}</span> : null}
-      {elapsed ? (
-        <>
-          {text ? <span className="v3-compaction-sep" aria-hidden="true">·</span> : null}
-          <span className="v3-compaction-elapsed" data-testid="v3-compaction-elapsed">{elapsed}</span>
-        </>
-      ) : null}
       {tokens ? (
-        <>
-          {text || elapsed ? <span className="v3-compaction-sep" aria-hidden="true">·</span> : null}
+        <span className="v3-compaction-detail">
+          {text ? <span className="v3-compaction-sep" aria-hidden="true">·</span> : null}
           <span className="v3-compaction-tokens">{tokens}</span>
-        </>
+        </span>
+      ) : null}
+      {elapsed ? (
+        <span className="v3-compaction-detail">
+          {text || tokens ? <span className="v3-compaction-sep" aria-hidden="true">·</span> : null}
+          <span className="v3-compaction-elapsed" data-testid="v3-compaction-elapsed">{elapsed}</span>
+        </span>
       ) : null}
     </div>
   )

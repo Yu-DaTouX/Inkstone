@@ -88,10 +88,14 @@ export function compactionRunningText(t: TFunc, run: CompactionRun | undefined):
 }
 
 export function compactionElapsedText(t: TFunc, run: CompactionRun | undefined, now = Date.now()): string | null {
-  if (!run || run.status !== 'running' || typeof run.startedAt !== 'number') return null
-  const seconds = Math.floor((now - run.startedAt) / 1000)
-  if (!Number.isFinite(seconds) || seconds < 1) return null
-  return t('ctx.compactingElapsed', { seconds: String(seconds) })
+  if (!run || (run.status !== 'running' && run.status !== 'completed')) return null
+  const { startedAt, endedAt } = run
+  const end = run.status === 'running' ? now : endedAt
+  if (typeof startedAt !== 'number' || typeof end !== 'number') return null
+  const ms = end - startedAt
+  if (!Number.isFinite(ms) || ms < 0) return null
+  if (ms < 1000) return run.status === 'completed' ? t('ctx.compactedUnderSecond') : null
+  return t(run.status === 'completed' ? 'ctx.compactedElapsed' : 'ctx.compactingElapsed', { seconds: String(Math.floor(ms / 1000)) })
 }
 
 export function formatTokens(n: number): string {
