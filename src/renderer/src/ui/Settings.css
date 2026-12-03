@@ -100,6 +100,7 @@
   }
 
   .ui-settings__title {
+    user-select: none;
     flex: 1;
     min-width: 0;
     margin: 0;
@@ -120,6 +121,7 @@
     border-color: var(--line);
     border-right: 1px solid var(--line);
     background: var(--side);
+    user-select: none;
   }
 
   .ui-settings-nav__search {
@@ -264,6 +266,7 @@
     color: var(--fg);
     font: inherit;
     outline: none;
+    user-select: text;
   }
 
   .ui-settings-search__input::placeholder {
@@ -478,6 +481,7 @@
     padding-inline: 1px;
     overflow-x: auto;
     scrollbar-width: none;
+    user-select: none;
     --tabs-fade-start: 0px;
     --tabs-fade-end: 0px;
     mask-image: linear-gradient(
@@ -570,6 +574,10 @@
     font-size: var(--t-heading);
     line-height: var(--t-heading-lh);
     font-weight: 580;
+  }
+
+  .ui-settings :is(.ui-setting-section__title, .ui-setting-row__label) {
+    user-select: none;
   }
 
   .ui-setting-section__desc {
