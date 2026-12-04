@@ -39,6 +39,7 @@ jobs:
       - name: Fast unit tests
         run: |
           for name in queue-coordinator queue-items queue-persistence queue-draft-images queue-reclaim-store agents-doc \
+            arch-boundaries bundled-skills-contract test-isolation \
             danger-block danger-critical danger-guard danger-guard-quoted danger-guard-r04 danger-guard-vault \
             approval-feedback approval-ledger approval-log-corrupt approval-receipts approval-targets approval-terminal-grant approval-timed \
             guard-roots turns turn-model turn-outcome-title-text turn-timing session-items ipc-contract ipc-error \

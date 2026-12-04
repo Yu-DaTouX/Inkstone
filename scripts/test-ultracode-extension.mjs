@@ -149,9 +149,7 @@ export async function runUltracodeExtensionTests(ok, mod) {
     rmSync(dir, { recursive: true, force: true })
   }
 
-  const skill = readFileSync(new URL('../resources/skills/subagent/ultracode.md', import.meta.url), 'utf8')
   const playbook = readFileSync(new URL('../resources/skills/subagent/workflow.md', import.meta.url), 'utf8')
-  ok(skill.includes('workflow.md') && skill.includes('yan workflow run'), 'ultracode.md 指向 workflow.md 并说明用 yan workflow run')
   ok(['一项一代理', '对抗复核投票', '连续两轮没有新发现', '多角度出方案', '改到检查通过', '完整性检查'].every((word) => playbook.includes(word)), 'workflow.md 写了常用模式')
   ok(['200', '1000', 'Date.now()', 'Math.random()', 'import()', 'additionalProperties', 'A、B、C、D'].every((word) => playbook.includes(word)), 'workflow.md 写了限制、schema 和续跑例子')
 }

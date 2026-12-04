@@ -1,7 +1,11 @@
 module.exports = async function beforePack(context) {
   const { selectedPiRuntime } = await import('./lib/pi-runtime-location.mjs')
   const { join } = require('node:path')
-  const { existsSync } = require('node:fs')
+  const { existsSync, lstatSync } = require('node:fs')
+  const nodeModules = join(context.packager.projectDir, 'node_modules')
+  if (existsSync(nodeModules) && lstatSync(nodeModules).isSymbolicLink()) {
+    throw new Error('node_modules must be a real directory, not a symlink or junction (native dependencies would be dropped in packaged builds)')
+  }
   const { assertMainRuntimeImports } = await import('./lib/main-runtime-imports.mjs')
   const filePatterns = (context.packager.config.files ?? []).flatMap(entry => typeof entry === 'string' ? [entry] : entry.filter ?? [])
   await assertMainRuntimeImports(context.packager.projectDir, filePatterns)
