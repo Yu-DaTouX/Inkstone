@@ -204,7 +204,6 @@
   }
 
   .ui-settings-nav__item[data-active='1'] .ui-settings-nav__icon {
-    background: var(--sel);
     color: var(--fg);
   }
 
