@@ -207,7 +207,7 @@
     background: var(--alpha-1);
   }
   .ui-toggle-group--segmented .ui-toggle {
-    border-radius: var(--r-xs);
+    border-radius: calc(var(--r-sm) - var(--s-2));
   }
   .ui-toggle-group--segmented .ui-toggle[data-selected] {
     background: var(--surface-3);

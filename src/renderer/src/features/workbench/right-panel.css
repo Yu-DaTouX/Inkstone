@@ -299,6 +299,9 @@
     border-radius: var(--r-md);
     color: var(--fg3);
   }
+  .rp-dock > .rp-tile > .rp-tile-head .rp-tabbar-actions .ui-icon-btn {
+    border-radius: calc(var(--r-xl) - var(--s-8));
+  }
   .rp-tabbar-actions .ui-icon-btn svg {
     width: 14px;
     height: 14px;

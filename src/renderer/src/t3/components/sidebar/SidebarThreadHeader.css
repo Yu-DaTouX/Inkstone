@@ -48,7 +48,7 @@
     min-width: 0;
     height: 2rem;
     padding-inline: 0.5rem;
-    border-radius: var(--r-sm);
+    border-radius: var(--r-md);
     color: var(--root-fg2);
     font-size: 0.875rem;
     line-height: 1.429;

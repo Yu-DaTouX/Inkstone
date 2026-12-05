@@ -11,7 +11,7 @@
   }
   .t3-provider-icon__img {
     flex-shrink: 0;
-    border-radius: 3px;
+    border-radius: var(--r-xs);
     object-fit: contain;
   }
   .t3-provider-icon__badge {

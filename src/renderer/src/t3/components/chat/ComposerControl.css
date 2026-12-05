@@ -6,7 +6,7 @@
     justify-content: center;
     flex-shrink: 0;
     border: 1px solid transparent;
-    border-radius: var(--r-md);
+    border-radius: calc(var(--r-2xl) - var(--s-8));
     white-space: nowrap;
     cursor: pointer;
     outline: none;

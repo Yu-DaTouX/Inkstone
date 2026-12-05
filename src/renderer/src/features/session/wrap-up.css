@@ -33,7 +33,7 @@
   .v3-wrapup-code {
     padding: 0.0625em 0.25em;
     border: var(--hair, 1px) solid var(--line);
-    border-radius: 0.4em;
+    border-radius: var(--r-xs);
     background: var(--alpha-1);
     font-family: var(--font-mono);
     font-size: var(--t-code);

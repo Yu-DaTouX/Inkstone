@@ -21,7 +21,7 @@
     margin: 0;
     padding: 0.0625em 0.25em;
     border: var(--hair, 1px) solid var(--line);
-    border-radius: 0.4em;
+    border-radius: var(--r-xs);
     background: var(--alpha-1);
     color: var(--fail-t);
     font-family: var(--font-mono);

@@ -128,7 +128,7 @@
     justify-content: center;
     width: var(--s-24);
     height: var(--s-24);
-    border-radius: var(--r-sm, 4px);
+    border-radius: var(--r-sm);
     color: var(--fg2);
     cursor: pointer;
   }

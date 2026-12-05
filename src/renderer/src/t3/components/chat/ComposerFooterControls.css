@@ -73,7 +73,7 @@
     align-items: center;
     justify-content: center;
     height: 1.5rem;
-    border-radius: var(--r-sm);
+    border-radius: calc(var(--r-md) - 0.125rem);
     color: var(--root-fg2);
     cursor: pointer;
     outline: none;

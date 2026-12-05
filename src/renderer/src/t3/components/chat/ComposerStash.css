@@ -89,7 +89,7 @@
     width: 1rem;
     height: 1rem;
     border: 1px solid color-mix(in oklab, var(--line) 70%, transparent);
-    border-radius: 0.25rem;
+    border-radius: var(--r-xs);
     object-fit: cover;
   }
   .t3-stash-menu__files {

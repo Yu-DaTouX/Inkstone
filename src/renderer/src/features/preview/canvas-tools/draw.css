@@ -90,7 +90,7 @@
     display: block;
     width: 14px;
     height: 14px;
-    border-radius: 50%;
+    border-radius: var(--r-full);
     corner-shape: round;
     box-shadow: var(--ring-line2);
   }

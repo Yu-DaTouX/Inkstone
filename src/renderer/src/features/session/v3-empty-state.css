@@ -103,7 +103,7 @@
 
   .v3-home-folder-btn {
     flex: none;
-    border-radius: calc(var(--r-sm) - 1px);
+    border-radius: var(--r-md);
     background: var(--sunken);
     box-shadow: var(--ring-line);
     color: var(--fg2);
@@ -122,7 +122,7 @@
     height: calc(var(--size-btn) - 2px);
     padding: 0 var(--s-10);
     gap: var(--s-6);
-    border-radius: calc(var(--r-sm) - 1px);
+    border-radius: var(--r-md);
     background: var(--sunken);
     box-shadow: var(--ring-line);
     color: var(--fg2);

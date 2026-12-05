@@ -52,7 +52,6 @@
     }
   }
   .ui-ptab[data-active='1'] {
-    border-radius: var(--r-md);
     background: var(--sel);
     color: var(--fg);
   }

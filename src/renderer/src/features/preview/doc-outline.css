@@ -25,7 +25,7 @@
     flex: none;
     width: var(--w);
     height: 2px;
-    border-radius: 1px;
+    border-radius: var(--r-full);
     background: color-mix(in oklab, var(--fg) 26%, transparent);
     cursor: pointer;
     transition:

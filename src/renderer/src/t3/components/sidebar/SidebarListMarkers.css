@@ -36,7 +36,7 @@
     justify-content: center;
     height: 2.25rem;
     border: 1px dashed color-mix(in oklab, var(--fg) 25%, transparent);
-    border-radius: var(--r-sm);
+    border-radius: var(--r-md);
     color: color-mix(in oklab, var(--fg) 80%, transparent);
     font-size: 0.75rem;
     line-height: 1.333;
@@ -94,7 +94,7 @@
     width: 100%;
     height: 2rem;
     padding-inline: 0.5rem;
-    border-radius: var(--r-sm);
+    border-radius: var(--r-md);
     color: var(--root-fg2);
     font-size: 0.75rem;
     line-height: 1.333;
@@ -129,7 +129,7 @@
     width: 100%;
     height: 2.25rem;
     padding-inline: 0.625rem;
-    border-radius: var(--r-sm);
+    border-radius: var(--r-md);
     color: var(--root-fg2);
     font-size: 0.875rem;
     line-height: 1.429;

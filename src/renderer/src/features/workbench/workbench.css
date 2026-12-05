@@ -246,7 +246,7 @@
   .wb-ctxw-cell {
     display: block;
     aspect-ratio: 1;
-    border-radius: 2px;
+    border-radius: var(--r-2xs);
     transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
   }
 
@@ -325,7 +325,7 @@
   .wb-ctxw-swatch {
     width: 8px;
     height: 8px;
-    border-radius: 2px;
+    border-radius: var(--r-2xs);
   }
 
   .wb-ctxw-part-name {

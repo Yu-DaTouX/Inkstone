@@ -121,7 +121,6 @@
     }
   }
   .ui-row:is([aria-current='true'], [aria-current='page'], [data-selected]):not([data-signal='ask']) {
-    border-radius: var(--r-md);
     background: var(--sel);
     color: var(--fg);
   }
