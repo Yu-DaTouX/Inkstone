@@ -662,7 +662,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               )}
             >
               <div className="t3-thread-row__head">
-                {draftIndicator}
                 <ProjectFavicon project={view.project} className="t3-icon--md" />
                 {view.projectDisplayName !== null ? (
                   <span className="t3-thread-row__project">
@@ -716,6 +715,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <div className="t3-thread-row__title-row">
                 {title}
                 {pinIndicator}
+                {draftIndicator}
               </div>
               {metaLine}
             </div>
@@ -739,9 +739,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     <ProjectFavicon project={view.project} className="t3-icon--md" />
                   </span>
                 )}
-                {draftIndicator}
                 {title}
                 {pinIndicator}
+                {draftIndicator}
                 {variant === "folder-multiline" ? null : (
                   <ThreadWorktreeIndicator worktreePath={view.worktreePath} branch={view.branch} />
                 )}

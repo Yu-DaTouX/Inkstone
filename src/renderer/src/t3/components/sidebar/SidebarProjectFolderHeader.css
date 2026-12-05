@@ -72,7 +72,7 @@
   .t3-folder__actions {
     position: absolute;
     inset-block: 0;
-    right: 1.5rem;
+    right: var(--sidebar-row-content-inset);
     display: flex;
     align-items: center;
     opacity: 0;
