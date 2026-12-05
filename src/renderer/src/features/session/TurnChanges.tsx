@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type JSX } from 'react'
+import { defineLabels } from '../../i18n/define-labels'
 import { useShallow } from 'zustand/react/shallow'
 import { Undo2 } from '../../ui/icons'
 import { Button, DiffStat } from '../../ui'
@@ -17,38 +18,29 @@ const ROW_LIMIT = 6
 
 type ChangesText = typeof ZH
 
-const ZH = {
-  title: '本轮改动',
-  summary: (c: Record<TurnFileStatus, number>): string => [
-    c.created ? `新建 ${c.created} 个文件` : '',
-    c.modified ? `编辑 ${c.modified} 个文件` : '',
-    c.deleted ? `删除 ${c.deleted} 个文件` : ''
-  ].filter(Boolean).join(' · '),
-  deliverables: (n: number): string => `${n} 个交付文件`,
-  more: (n: number): string => `展开其余 ${n} 个文件`,
-  less: '收起文件列表',
-  view: '查看更改',
-  undo: '撤销',
-  ignoredAll: 'Git 已忽略',
-  ignoredAllHint: '这些文件被 Git 忽略，改动面板不列出；点文件名可预览',
-  ignoredSome: (n: number): string => `${n} 个文件被 Git 忽略，改动面板不列出`
-}
-const EN: ChangesText = {
-  title: 'Changes this turn',
-  summary: (c) => [
-    c.created ? `Created ${c.created} ${c.created === 1 ? 'file' : 'files'}` : '',
-    c.modified ? `Edited ${c.modified} ${c.modified === 1 ? 'file' : 'files'}` : '',
-    c.deleted ? `Deleted ${c.deleted} ${c.deleted === 1 ? 'file' : 'files'}` : ''
-  ].filter(Boolean).join(' · '),
-  deliverables: (n) => `${n} ${n === 1 ? 'deliverable' : 'deliverables'}`,
-  more: (n) => `Show ${n} more ${n === 1 ? 'file' : 'files'}`,
-  less: 'Show fewer files',
-  view: 'View changes',
-  undo: 'Undo',
-  ignoredAll: 'Ignored by Git',
-  ignoredAllHint: 'Git ignores these files, so the Changes panel does not list them. Click a file name to preview it.',
-  ignoredSome: (n) => `${n} ${n === 1 ? 'file is' : 'files are'} ignored by Git and not listed in the Changes panel`
-}
+const [ZH, EN] = defineLabels({
+  title: ['本轮改动', 'Changes this turn'],
+  summary: [
+    (c: Record<TurnFileStatus, number>): string => [
+      c.created ? `新建 ${c.created} 个文件` : '',
+      c.modified ? `编辑 ${c.modified} 个文件` : '',
+      c.deleted ? `删除 ${c.deleted} 个文件` : ''
+    ].filter(Boolean).join(' · '),
+    (c: Record<TurnFileStatus, number>) => [
+      c.created ? `Created ${c.created} ${c.created === 1 ? 'file' : 'files'}` : '',
+      c.modified ? `Edited ${c.modified} ${c.modified === 1 ? 'file' : 'files'}` : '',
+      c.deleted ? `Deleted ${c.deleted} ${c.deleted === 1 ? 'file' : 'files'}` : ''
+    ].filter(Boolean).join(' · '),
+  ],
+  deliverables: [(n: number): string => `${n} 个交付文件`, (n: number) => `${n} ${n === 1 ? 'deliverable' : 'deliverables'}`],
+  more: [(n: number): string => `展开其余 ${n} 个文件`, (n: number) => `Show ${n} more ${n === 1 ? 'file' : 'files'}`],
+  less: ['收起文件列表', 'Show fewer files'],
+  view: ['查看更改', 'View changes'],
+  undo: ['撤销', 'Undo'],
+  ignoredAll: ['Git 已忽略', 'Ignored by Git'],
+  ignoredAllHint: ['这些文件被 Git 忽略，改动面板不列出；点文件名可预览', 'Git ignores these files, so the Changes panel does not list them. Click a file name to preview it.'],
+  ignoredSome: [(n: number): string => `${n} 个文件被 Git 忽略，改动面板不列出`, (n: number) => `${n} ${n === 1 ? 'file is' : 'files are'} ignored by Git and not listed in the Changes panel`]
+})
 
 function changesText(lang: Lang): ChangesText {
   return lang === 'en-US' ? EN : ZH

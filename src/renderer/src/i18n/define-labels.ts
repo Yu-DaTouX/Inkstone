@@ -1,7 +1,18 @@
-export function defineLabels<Key extends string>(
-  entries: Record<Key, readonly [zh: string, en: string]>
-): [Record<Key, string>, Record<Key, string>] {
-  const keys = Object.keys(entries) as Key[]
-  const at = (index: 0 | 1) => Object.fromEntries(keys.map(key => [key, entries[key][index]])) as Record<Key, string>
-  return [at(0), at(1)]
+type Pair<Value> = readonly [zh: Value, en: Value]
+
+type NestedPairs<Text> = {
+  [Key in keyof Text]: Text[Key] extends (...args: never[]) => unknown
+    ? Pair<Text[Key]>
+    : Text[Key] extends object ? NestedPairs<Text[Key]> : Pair<Text[Key]>
+}
+
+export function defineLabels<Text extends object>(
+  entries: { [Key in keyof Text]: Pair<Text[Key]> }
+): [Text, Text]
+export function defineLabels<Text extends object>(entries: NestedPairs<Text>): [Text, Text]
+export function defineLabels(entries: object): [object, object] {
+  const at = (table: object, lang: 0 | 1): object => Object.fromEntries(
+    Object.entries(table).map(([key, value]) => [key, Array.isArray(value) ? value[lang] : at(value, lang)])
+  )
+  return [at(entries, 0), at(entries, 1)]
 }

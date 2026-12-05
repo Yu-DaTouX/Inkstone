@@ -1,4 +1,5 @@
 import { useMemo, type JSX, type KeyboardEvent } from 'react'
+import { defineLabels } from '../../i18n/define-labels'
 import type { Lang } from '../../i18n'
 import { useI18n } from '../../i18n'
 import { IconButton } from '../../ui'
@@ -8,21 +9,13 @@ import './branch-pager.css'
 
 type BranchPagerText = typeof ZH
 
-const ZH = {
-  group: '同一分叉点的兄弟分支',
-  prev: '上一个分支',
-  next: '下一个分支',
-  position: (index: number, count: number): string => `第 ${index} / ${count} 个分支`,
-  pending: '切换中…'
-}
-
-const EN: BranchPagerText = {
-  group: 'Sibling branches at the same fork point',
-  prev: 'Previous branch',
-  next: 'Next branch',
-  position: (index, count) => `Branch ${index} of ${count}`,
-  pending: 'Switching…'
-}
+const [ZH, EN] = defineLabels({
+  group: ['同一分叉点的兄弟分支', 'Sibling branches at the same fork point'],
+  prev: ['上一个分支', 'Previous branch'],
+  next: ['下一个分支', 'Next branch'],
+  position: [(index: number, count: number): string => `第 ${index} / ${count} 个分支`, (index: number, count: number) => `Branch ${index} of ${count}`],
+  pending: ['切换中…', 'Switching…']
+})
 
 export function branchPagerText(lang: Lang): BranchPagerText {
   return lang === 'en-US' ? EN : ZH
