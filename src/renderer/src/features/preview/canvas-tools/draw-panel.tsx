@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactElement } 
 import { ArrowUpRight, Circle, Pencil, Redo2, SendHorizontal, Square, Trash2, Type, Undo2 } from '../../../ui/icons'
 import { Button, IconButton, Notice, Separator } from '../../../ui'
 import { DockToggle } from './dock'
+import { canvasDeviceName } from '../preview-text'
 import { DRAW_PALETTE, DRAW_PENS, type DrawPen } from './draw-model'
 import {
   clearDrawFrame,
@@ -31,14 +32,6 @@ const PEN_ICONS: Record<DrawPen, typeof Pencil> = {
   ellipse: Circle,
   arrow: ArrowUpRight,
   text: Type
-}
-
-function deviceName(labels: CanvasToolPanelProps['context']['labels'], id: string): string {
-  if (id === 'desktop') return labels.canvasDeviceDesktop
-  if (id === 'laptop') return labels.canvasDeviceLaptop
-  if (id === 'tablet') return labels.canvasDeviceTablet
-  if (id === 'phone') return labels.canvasDevicePhone
-  return labels.canvasDeviceCustom
 }
 
 export function DrawPanel({ context }: CanvasToolPanelProps): ReactElement {
@@ -381,7 +374,7 @@ export function DrawPanel({ context }: CanvasToolPanelProps): ReactElement {
                   data-testid={`v3-canvas-draw-frame-${frame.viewport.id}`}
                   onPress={() => setDrawActive(abs, frame.viewport.id)}
                 >
-                  {deviceName(context.labels, frame.viewport.id)} · {count}
+                  {canvasDeviceName(context.labels, frame.viewport.id)} · {count}
                 </Button>
               )
             })}

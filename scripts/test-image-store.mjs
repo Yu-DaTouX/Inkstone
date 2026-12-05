@@ -2,7 +2,7 @@ import './lib/test-isolate.mjs'
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok) => {
@@ -12,12 +12,9 @@ await runSuite(import.meta.url, async (ok) => {
 export async function runImageStoreTests(ok) {
   console.log('\n--- 附件本地化：只落盘可渲染的图片类型 ---')
   const out = join('out', 'test', 'image-store.mjs')
-  await build({
+  await bundleTest({
     entryPoints: ['src/main/image-store.ts'],
     outfile: out,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     logLevel: 'silent'
   })
   const { imageFile, localizeImage } = await import('../out/test/image-store.mjs')

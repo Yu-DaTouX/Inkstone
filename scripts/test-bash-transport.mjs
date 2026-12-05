@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises'
@@ -128,8 +129,7 @@ const deadPid = await new Promise((resolvePid, rejectPid) => {
   child.on('error', rejectPid)
   child.on('exit', () => resolvePid(pid))
 })
-const sweepDir = await mkdtemp(join(tmpdir(), 'yan-bash-transport-sweep-'))
-try {
+await withTestDir('yan-bash-transport-sweep-', async (sweepDir) => {
   const stale = join(sweepDir, `yan-bash-${deadPid}-deadbeefdeadbeef.sh`)
   await writeFile(stale, 'echo leaked')
   const old = new Date(Date.now() - 2 * 60 * 60 * 1000)
@@ -149,13 +149,10 @@ try {
   assert.equal(await ops.exec('echo ok', tmpdir()), 'ok')
   assert.ok(used && new RegExp(`^yan-bash-${process.pid}-[0-9a-f]+\\.sh$`).test(used), '临时命令文件名里带 pid（清理时判断归属）')
   assert.deepEqual((await readdir(sweepDir)).sort(), ['notes.txt', freshName].sort(), '启动时只删超过一小时且进程已退出的命令文件')
-} finally {
-  await rm(sweepDir, { recursive: true, force: true })
-}
+})
 
 {
-  const throttleDir = await mkdtemp(join(tmpdir(), 'yan-bash-transport-throttle-'))
-  try {
+  await withTestDir('yan-bash-transport-throttle-', async (throttleDir) => {
     let sweeps = 0
     let clock = 1_000_000
     const options = { dir: throttleDir, sweep: () => { sweeps += 1 }, now: () => clock }
@@ -177,8 +174,7 @@ try {
     assert.equal(sweeps, 2)
     assert.deepEqual(await readdir(throttleDir), [], '临时文件已删除')
 
-    const otherDir = await mkdtemp(join(tmpdir(), 'yan-bash-transport-throttle-b-'))
-    try {
+    await withTestDir('yan-bash-transport-throttle-b-', async (otherDir) => {
       const swept = []
       const multi = { sweep: (dir) => swept.push(dir), now: () => clock }
       const a = fileTransportOperations(base, { ...multi, dir: throttleDir })
@@ -191,12 +187,8 @@ try {
       await a.exec('echo a2', tmpdir())
       await b.exec('echo b3', tmpdir())
       assert.deepEqual(swept, [otherDir], '时钟回退时不会反复扫描')
-    } finally {
-      await rm(otherDir, { recursive: true, force: true })
-    }
-  } finally {
-    await rm(throttleDir, { recursive: true, force: true })
-  }
+    })
+  })
 }
 
 if (process.platform !== 'win32') {

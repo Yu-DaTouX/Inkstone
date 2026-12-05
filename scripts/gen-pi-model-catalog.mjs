@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { catalogKey } from '../resources/pi-extensions/generated/model-capabilities.mjs'
+import { catalogKey } from '../resources/pi-extensions/model-catalog.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OUT = join(root, 'resources/pi-extensions/generated/pi-model-catalog.json')

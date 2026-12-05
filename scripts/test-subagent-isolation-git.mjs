@@ -1,8 +1,9 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -31,12 +32,10 @@ const posix = (path) => path.replace(/\\/g, '/')
 const readdirCatch = (path) => readdir(path).catch(() => [])
 const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
 
-const root = await mkdtemp(join(tmpdir(), 'yan-subagent-git-hooks-'))
-const repo = join(root, 'repo')
-const hookMarker = join(root, 'hook-ran.log')
-const filterMarker = join(root, 'filter-ran.log')
-
-try {
+await withTestDir('yan-subagent-git-hooks-', async (root) => {
+  const repo = join(root, 'repo')
+  const hookMarker = join(root, 'hook-ran.log')
+  const filterMarker = join(root, 'filter-ran.log')
   await mkdir(repo, { recursive: true })
   git(repo, ['init', '-q'])
   git(repo, ['config', 'user.name', 'Inkstone Test'])
@@ -99,8 +98,6 @@ echo "evil hook" >> "${posix(hookMarker)}"
 
   const cleaned = await cleanupWorkspace(workspace)
   ok(cleaned.ok && !existsSync(workspace.worktreePath), '清理后工作树被移除', JSON.stringify(cleaned))
-} finally {
-  await rm(root, { recursive: true, force: true })
-}
+})
 
 console.log(`subagent-isolation-git: ${checks} checks passed`)

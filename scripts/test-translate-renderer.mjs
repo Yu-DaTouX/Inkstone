@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -10,8 +10,7 @@ import { createRoot } from 'react-dom/client'
 
 const dir = await mkdtemp(resolve('node_modules/.inkstone-translate-renderer-'))
 let root
-let checks = 0
-const ok = (condition, message) => { assert.ok(condition, message); checks++ }
+const { ok, count: checks } = createCountingAssertions()
 try {
   const outfile = join(dir, 'hook.mjs')
   await build({
@@ -126,7 +125,7 @@ try {
   root = createRoot(document.getElementById('root'))
   await act(async () => render())
   ok(state.phase === 'idle' && state.translated === null, 'unmounted responses do not pollute the shared cache')
-  console.log(`translate-renderer: ${checks} checks passed (React hooks, no network, no model)`)
+  console.log(`translate-renderer: ${checks()} checks passed (React hooks, no network, no model)`)
 } finally {
   if (root) await act(async () => root.unmount())
   await rm(dir, { recursive: true, force: true })

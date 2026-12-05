@@ -1,7 +1,8 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 
 const endings = await import(new URL('../resources/pi-extensions/write-line-endings.js', import.meta.url))
@@ -12,8 +13,7 @@ assert.equal(endings.detectLineEnding('one line'), undefined, '没有换行时�
 assert.equal(endings.withLineEnding('a\nb\r\nc', '\r\n'), 'a\r\nb\r\nc', '混合换行统一成 CRLF，不出现 \\r\\r\\n')
 assert.equal(endings.withLineEnding('a\r\nb\n', '\n'), 'a\nb\n', '统一成 LF')
 
-const root = await mkdtemp(join(tmpdir(), 'inkstone-write-endings-'))
-try {
+await withTestDir('inkstone-write-endings-', async (root) => {
   await writeFile(join(root, 'crlf.js'), 'const a = 1\r\nconst b = 2\r\n')
   await writeFile(join(root, 'lf.js'), 'const a = 1\nconst b = 2\n')
   await writeFile(join(root, 'single.txt'), 'no newline')
@@ -39,8 +39,6 @@ try {
   assert.equal(call({ path: 'crlf.js', content: 'xy' }), 'xy', '新内容没有换行时不改')
   assert.equal(call({ path: 'crlf.js', content: 'x\ny' }, 'edit'), 'x\ny', '只处理 write')
   assert.equal(call({ path: root, content: 'x\ny' }), 'x\ny', '目录路径不改')
-} finally {
-  await rm(root, { recursive: true, force: true })
-}
+})
 
 console.log('write line endings tests passed')

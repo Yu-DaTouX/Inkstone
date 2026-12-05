@@ -1,39 +1,20 @@
 import './lib/test-isolate.mjs'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { withTestDir } from './lib/test-env.mjs'
+import { writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { runSuite } from './lib/test-suite.mjs'
-
-const electronStub = {
-  name: 'electron-stub',
-  setup(b) {
-    b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'fixture' }))
-    b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
-      loader: 'js',
-      contents: [
-        'export const shell = { openPath: async () => "" }',
-        'export const app = { getPath: () => process.env.YAN_DATA_DIR, getLocale: () => "zh-CN", isPackaged: false, getVersion: () => "0.0.0" }',
-        'export const dialog = { showMessageBox: async () => ({ response: 1 }) }',
-        'export const ipcMain = { handle: () => undefined }',
-        'export const BrowserWindow = class {}',
-        'export const safeStorage = { isEncryptionAvailable: () => false, encryptString: (value) => Buffer.from(String(value)), decryptString: (value) => Buffer.from(value).toString() }',
-        'export const nativeImage = { createFromBuffer: () => ({ isEmpty: () => true, resize: () => ({}) }) }',
-        'export const session = { defaultSession: {}, fromPartition: () => ({ setPermissionRequestHandler: () => undefined, setPermissionCheckHandler: () => undefined }) }'
-      ].join('\n')
-    }))
-  }
-}
+import { agentElectronStub } from './lib/electron-test-fixtures.mjs'
 
 await runSuite(import.meta.url, async (ok) => {
-  const root = await mkdtemp(join(tmpdir(), 'yan-notice-steer-'))
-  try {
+  await withTestDir('yan-notice-steer-', async (root) => {
     const entry = join(root, 'entry.ts')
     const outfile = join(process.cwd(), 'out', 'test', 'subagent-notice-steer.mjs')
     const source = fileURLToPath(new URL('../src/main/agent.ts', import.meta.url)).replace(/\\/g, '/')
     await writeFile(entry, `export { AgentController } from '${source}'\nexport { StreamLoopGuard } from '${source.replace(/agent\.ts$/, 'stream-loop-guard.ts')}'`)
-    await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'], plugins: [electronStub] })
+    await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'], plugins: [agentElectronStub] })
     const { AgentController, StreamLoopGuard } = await import(pathToFileURL(outfile).href)
 
     const make = ({ running = true, fromUser = true, beforeCommit } = {}) => {
@@ -105,7 +86,5 @@ await runSuite(import.meta.url, async (ok) => {
     ok(!untimed.agent.noticeSeen(notice, 1_000), '同一子代理上一次中断的旧通知（没带时间戳，排在本次中断之前的消息前面）：不算本次已送达')
     untimed.agent.items = { uiMessages: () => [{ id: 'm1', role: 'user', text: notice }, { id: 'm2', role: 'assistant', text: 'ok', timestamp: 500 }, { id: 'm3', role: 'user', text: notice }] }
     ok(untimed.agent.noticeSeen(notice, 1_000), '排在中断之后的同文通知（没带时间戳）：已送达')
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 })

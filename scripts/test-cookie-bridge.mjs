@@ -1,8 +1,9 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
-import { tmpdir } from 'node:os'
+
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { runInNewContext } from 'node:vm'
@@ -194,8 +195,7 @@ assert.deepEqual(JSON.parse(connectRequests.at(-1).options.body), { reason: 'rea
 nodes.retry.click()
 assert.equal(nodes.bridge.hidden, true, '重试仍不显示尚未连接的 iframe')
 
-const ffRoot = await mkdtemp(join(tmpdir(), 'inkstone-ff-test-'))
-try {
+await withTestDir('inkstone-ff-test-', async (ffRoot) => {
   const defaultDir = join(ffRoot, 'Profiles', 'abc123.default-release')
   const workDir = join(ffRoot, 'Profiles', 'def456.work')
   const emptyDir = join(ffRoot, 'Profiles', 'ghi789.empty')
@@ -336,8 +336,6 @@ try {
   await new Promise(setImmediate)
   assert.equal(ffConnectReqs.at(-1).path, '/v1/import-firefox')
   assert.match(ffNodes.status.textContent, /已导入 4 条 Cookie/)
-} finally {
-  await rm(ffRoot, { recursive: true, force: true })
-}
+})
 
 console.log('test-cookie-bridge: 认证、字段映射、一次性导入、取消、过期、扩展触发、首次连接提示与 Firefox 直导全部通过')

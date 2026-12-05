@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { pollFor } from './lib/subagent-test-fixtures.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -28,14 +29,7 @@ const ok = (condition, label, detail) => {
 const fakePrepare = async (rootCwd, id, isolation) => ({ isolation, rootCwd, cwd: rootCwd })
 const USAGE_LIMIT = "You've hit your usage limit. Your limit resets at 5pm."
 
-async function waitFor(predicate, timeoutMs = 15000) {
-  const started = Date.now()
-  while (Date.now() - started < timeoutMs) {
-    if (predicate()) return true
-    await new Promise((r) => setTimeout(r, 20))
-  }
-  return predicate()
-}
+const waitFor = (predicate, timeoutMs = 15000) => pollFor(predicate, timeoutMs)
 
 function makeBusyRpcFactory() {
   const created = []

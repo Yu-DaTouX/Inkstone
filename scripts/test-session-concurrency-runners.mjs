@@ -1,94 +1,43 @@
 import './lib/test-isolate.mjs'
-import { build } from 'esbuild'
+import { makeRunnerAgent } from './lib/runner-test-fixture.mjs'
+import { bundleTest } from './lib/test-bundle.mjs'
 import { fileURLToPath } from 'node:url'
 import { runSuite } from './lib/test-suite.mjs'
 
 const compile = async (entry) => {
-  const compiled = await build({
+  const compiled = await bundleTest({
     entryPoints: [fileURLToPath(new URL(entry, import.meta.url))],
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     write: false
   })
   return import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
 }
 
+function makeRegistry(RunnerRegistry, makeAgent, options) {
+  const agents = []
+  const created = []
+  const reg = new RunnerRegistry({
+    limit: 3,
+    createAgent: (id, cwd, generation) => {
+      const agent = makeAgent()
+      agent.id = id
+      agent.state = { ...agent.state, cwd }
+      if (generation !== undefined) agent.capabilityGeneration = generation
+      agents.push(agent)
+      created.push({ id, cwd })
+      return agent
+    },
+    ...options
+  })
+  return { reg, agents, created }
+}
+
 export async function runSessionConcurrencyConflictTests(ok) {
   const { RunnerRegistry } = await compile('../src/main/runners.ts')
 
-  const mkAgent = () => {
-    const calls = { start: 0, stop: 0, switchSession: [], newSession: 0 }
-    return {
-      calls,
-      state: { sessionId: 's', sessionFile: undefined, isAgentRunning: false, isStreaming: false, isCompacting: false, cwd: 'C:/p' },
-      pending: 0,
-      bashRunning: false,
-      wrote: false,
-      queue: { steering: [], followUp: [] },
-      hasWrittenThisRun() {
-        return this.wrote
-      },
-      getState() {
-        return this.state
-      },
-      getPendingUiCount() {
-        return this.pending
-      },
-      hasRunningBash() {
-        return this.bashRunning
-      },
-      getConn() {
-        return { state: 'ready', detail: '' }
-      },
-      setRunnerGeneration(generation) {
-        this.capabilityGeneration = generation
-      },
-      async start() {
-        calls.start++
-        return { ok: true }
-      },
-      async stop() {
-        calls.stop++
-      },
-      async switchSession(p) {
-        calls.switchSession.push(p)
-        this.state = { ...this.state, sessionFile: p }
-        return { ok: true }
-      },
-      async newSession() {
-        calls.newSession++
-        this.state = { ...this.state, sessionFile: undefined }
-        return { ok: true }
-      },
-      queueSnapshot() {
-        return structuredClone(this.queue)
-      },
-      async restoreQueueSnapshot(snapshot) {
-        this.queue = structuredClone(snapshot)
-        return { ok: true }
-      }
-    }
-  }
-
-  const make = (options = {}) => {
-    const agents = []
-    const created = []
-    const reg = new RunnerRegistry({
-      limit: 3,
-      createAgent: (id, cwd, generation) => {
-        const agent = mkAgent()
-        agent.id = id
-        agent.state = { ...agent.state, cwd }
-        if (generation !== undefined) agent.capabilityGeneration = generation
-        agents.push(agent)
-        created.push({ id, cwd })
-        return agent
-      },
-      ...options
-    })
-    return { reg, agents, created }
-  }
+  const make = (options) => makeRegistry(RunnerRegistry, () => makeRunnerAgent({
+    wrote: false,
+    hasWrittenThisRun() { return this.wrote }
+  }), options)
 
   const cwdKey = (value) =>
     String(value ?? '')
@@ -182,74 +131,7 @@ export async function runSessionConcurrencySendGuardTests(ok) {
   const { RunnerRegistry } = await compile('../src/main/runners.ts')
   const { guardSameCwdExecute, SAME_CWD_BUSY_ERROR } = await compile('../src/main/session-send-guard.ts')
 
-  const mkAgent = () => {
-    const calls = { start: 0, stop: 0, switchSession: [], newSession: 0 }
-    return {
-      calls,
-      state: { sessionId: 's', sessionFile: undefined, isAgentRunning: false, isStreaming: false, isCompacting: false, cwd: 'C:/p' },
-      pending: 0,
-      bashRunning: false,
-      queue: { steering: [], followUp: [] },
-      getState() {
-        return this.state
-      },
-      getPendingUiCount() {
-        return this.pending
-      },
-      hasRunningBash() {
-        return this.bashRunning
-      },
-      getConn() {
-        return { state: 'ready', detail: '' }
-      },
-      setRunnerGeneration(generation) {
-        this.capabilityGeneration = generation
-      },
-      async start() {
-        calls.start++
-        return { ok: true }
-      },
-      async stop() {
-        calls.stop++
-      },
-      async switchSession(p) {
-        calls.switchSession.push(p)
-        this.state = { ...this.state, sessionFile: p }
-        return { ok: true }
-      },
-      async newSession() {
-        calls.newSession++
-        this.state = { ...this.state, sessionFile: undefined }
-        return { ok: true }
-      },
-      queueSnapshot() {
-        return structuredClone(this.queue)
-      },
-      async restoreQueueSnapshot(snapshot) {
-        this.queue = structuredClone(snapshot)
-        return { ok: true }
-      }
-    }
-  }
-
-  const make = (options = {}) => {
-    const agents = []
-    const created = []
-    const reg = new RunnerRegistry({
-      limit: 3,
-      createAgent: (id, cwd, generation) => {
-        const agent = mkAgent()
-        agent.id = id
-        agent.state = { ...agent.state, cwd }
-        if (generation !== undefined) agent.capabilityGeneration = generation
-        agents.push(agent)
-        created.push({ id, cwd })
-        return agent
-      },
-      ...options
-    })
-    return { reg, agents, created }
-  }
+  const make = (options) => makeRegistry(RunnerRegistry, makeRunnerAgent, options)
 
   const twoIdleSameCwd = async (reg, a = 'C:/proj', b = 'C:/proj') => {
     const first = await reg.select({ cwd: a, sessionFile: 'C:/proj/a.jsonl' })

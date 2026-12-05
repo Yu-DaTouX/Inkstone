@@ -1,6 +1,7 @@
 import './lib/test-isolate.mjs'
-import { mkdtemp, mkdir, readdir, readFile, writeFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { withTestDir } from './lib/test-env.mjs'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 
 import { runSuite } from './lib/test-suite.mjs'
@@ -67,8 +68,7 @@ export async function runSessionChainTests(ok, shared, service) {
   )
   ok(shared.sanitizeSessionChains('nonsense').length === 0, '整体脏 → 空列表')
 
-  const root = await mkdtemp(join(tmpdir(), 'yan-chain-'))
-  try {
+  await withTestDir('yan-chain-', async (root) => {
     const store = new service.SessionChainStore({ root, now: () => 7000 })
     await store.load()
     ok(store.chains().length === 0, '初始没有链')
@@ -147,8 +147,7 @@ export async function runSessionChainTests(ok, shared, service) {
       ok(forgot !== '' && (await readFile(file, 'utf8')) === text, `${label}：forget 同样拒绝覆盖`)
     }
 
-    const rootBad = await mkdtemp(join(tmpdir(), 'yan-chain-bad-'))
-    try {
+    await withTestDir('yan-chain-bad-', async (rootBad) => {
       const badStore = new service.SessionChainStore({ root: rootBad })
       await badStore.load()
       await mkdir(service.sessionChainDocumentPath(rootBad), { recursive: true })
@@ -161,10 +160,6 @@ export async function runSessionChainTests(ok, shared, service) {
       ok(threw, '落盘失败时抛错（不许「内存有链、磁盘没有」）')
       ok(badStore.chainOf(A) === null, '失败后内存态回退')
       ok((await readdir(rootBad)).every((name) => !name.endsWith('.tmp')), '落盘失败后不留 .tmp 临时文件')
-    } finally {
-      await rm(rootBad, { recursive: true, force: true })
-    }
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+    })
+  })
 }

@@ -1,202 +1,9 @@
 import type { Lang } from '../../i18n'
 
-export interface PreviewText {
-  lang: Lang
-  title: string
-  empty: string
-  emptyHint: string
-  loading: string
-  failed: string
-  binary: string
-  binaryHint: string
-  imageNote: string
-  officeNote: string
-  savedNote: string
-  truncated: string
-  tooManyLines: string
-  open: string
-  reveal: string
-  copyPath: string
-  exportPng: string
-  exportPngFailed: string
-  copyPathDone: string
-  retry: string
-  lineRange: string
-  artifacts: string
-  notOwner: string
-  tabsLabel: string
-  closeTab: string
-  closeAllTabs: string
-  crumbsLabel: string
-  readingMode: string
-  sourceMode: string
-  edit: string
-  viewMode: string
-  save: string
-  saving: string
-  saved: string
-  dirty: string
-  conflict: string
-  saveFailed: string
-  saveFailedDetail: (detail: string) => string
-  saveDenied: string
-  savePermission: string
-  saveFirst: string
-  reload: string
-  discard: string
-  closeEditor: string
-  noSelection: string
-  missing: string
-  missingHint: string
-  missingCreatable: string
-  directory: string
-  unreadable: string
-  invalidPath: string
-  notFile: string
-  outsideRoot: string
-  encodingNote: string
-  mediaHint: string
-  mediaLoadFailed: string
-  imageLoadFailedHint: string
-  mediaLoadFailedHint: string
-  frameFailed: string
-  pdfToolbar: string
-  pdfPrevPage: string
-  pdfNextPage: string
-  pdfFitWidth: string
-  pdfZoomIn: string
-  pdfZoomOut: string
-  pdfZoomReset: string
-  pdfFailed: string
-  pdfFailedHint: string
-  pdfPassword: string
-  pdfPasswordHint: string
-  pdfTooLarge: string
-  pdfTooLargeHint: string
-  htmlLoading: string
-  liveGenerating: string
-  canvasMode: string
-  singleMode: string
-  canvasHint: string
-  canvasZoomIn: string
-  canvasZoomOut: string
-  canvasZoomReset: string
-  canvasFit: string
-  canvasOpen: string
-  canvasRun: string
-  canvasStop: string
-  canvasDesktop: string
-  canvasPhone: string
-  canvasAgentEditing: string
-  canvasTools: string
-  canvasToolHand: string
-  canvasToolInteract: string
-  canvasToolInspect: string
-  canvasDevices: string
-  canvasDeviceDesktop: string
-  canvasDeviceLaptop: string
-  canvasDeviceTablet: string
-  canvasDevicePhone: string
-  canvasDeviceCustom: string
-  canvasCustomWidth: string
-  canvasCustomHeight: string
-  canvasReload: string
-  canvasFocusFrame: string
-  canvasInspectTitle: string
-  canvasInspectPanel: string
-  canvasInspectEmpty: string
-  canvasInspectCopySelector: string
-  canvasInspectCopied: string
-  canvasInspectSize: string
-  canvasInspectFrameSize: string
-  canvasInspectBox: string
-  canvasInspectColors: string
-  canvasInspectColor: string
-  canvasInspectBackground: string
-  canvasInspectTypography: string
-  canvasInspectFont: string
-  canvasInspectFontSize: string
-  canvasInspectLineHeight: string
-  canvasInspectWeight: string
-  canvasInspectLetterSpacing: string
-  canvasInspectAlign: string
-  canvasInspectSpacing: string
-  canvasInspectPadding: string
-  canvasInspectMargin: string
-  canvasInspectRadius: string
-  canvasInspectLayout: string
-  canvasInspectDisplay: string
-  canvasInspectSource: string
-  canvasInspectOffset: string
-  canvasDockExpand: string
-  canvasDockCollapse: string
-  canvasDockPickElement: string
-  csvEmpty: string
-  csvFailed: string
-  csvFailedHint: string
-  csvFilterRows: string
-  csvRowCount: string
-  csvShownRows: string
-  csvSortBy: string
-  csvTableLabel: string
-  csvShowingRows: string
-  csvShowingColumns: string
-  csvShowingBoth: string
-  csvLongCells: string
-  csvMissingEnd: string
-  revealInTree: string
-  keepTab: string
-  closeOtherTabs: string
-  closeTabsRight: string
-  copy: string
-  copyAbsolute: string
-  copyRelative: string
-  copyName: string
-  previewTabHint: string
-  moreTabs: string
-  codeLabel: string
-  plainNote: string
-  fold: string
-  unfold: string
-  folded: string
-  viewOptions: string
-  wordWrap: string
-  indentGuides: string
-  showWhitespace: string
-  scrollPastEnd: string
-  tabSize: string
-  previewTabs: string
-  find: string
-  findPlaceholder: string
-  findMatchCase: string
-  findWholeWord: string
-  findRegexp: string
-  findPrev: string
-  findNext: string
-  findClose: string
-  findNoResults: string
-  findInvalid: string
-  findStatus: string
-  goToLine: string
-  goToPlaceholder: string
-  goToInvalid: string
-  goToInvalidRange: string
-  goToClose: string
-  commentOnLine: string
-  commentOnLines: string
-  commentPlaceholder: string
-  commentSave: string
-  commentCancel: string
-  remoteImagesBlocked: string
-  remoteImagesLoadAll: string
-  remoteImagesLoading: string
-  remoteImagesFailed: string
-  remoteImagesRetry: string
-  docOutline: string
-}
+export type PreviewText = typeof ZH
 
-const ZH: PreviewText = {
-  lang: 'zh-CN',
+const ZH = {
+  lang: 'zh-CN' as Lang,
   title: '预览',
   empty: '没有打开的预览',
   emptyHint: '在文件面板点一个文件，或从成果卡片打开。',
@@ -233,7 +40,7 @@ const ZH: PreviewText = {
   dirty: '已修改，未保存',
   conflict: '文件已被外部改动，未覆盖',
   saveFailed: '保存失败',
-  saveFailedDetail: (detail) => `保存失败：${detail}`,
+  saveFailedDetail: (detail: string): string => `保存失败：${detail}`,
   saveDenied: '保存失败：这个位置不允许从这里写入',
   savePermission: '保存失败：没有写入权限，文件可能是只读的',
   saveFirst: '先保存或放弃改动，再回到预览',
@@ -587,4 +394,12 @@ const EN: PreviewText = {
 
 export function previewText(lang: Lang): PreviewText {
   return lang === 'en-US' ? EN : ZH
+}
+
+export function canvasDeviceName(labels: PreviewText, id: string): string {
+  if (id === 'desktop') return labels.canvasDeviceDesktop
+  if (id === 'laptop') return labels.canvasDeviceLaptop
+  if (id === 'tablet') return labels.canvasDeviceTablet
+  if (id === 'phone') return labels.canvasDevicePhone
+  return labels.canvasDeviceCustom
 }

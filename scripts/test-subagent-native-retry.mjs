@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { pollFor, countedRpcFactory } from './lib/subagent-test-fixtures.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -27,59 +28,14 @@ const ok = (condition, label, detail) => {
 
 const fakePrepare = async (rootCwd, id, isolation) => ({ isolation, rootCwd, cwd: rootCwd })
 
-function makeRpcFactory() {
-  const created = []
-  const createRpc = () => {
-    const handlers = new Map()
-    const rpc = {
-      running: false,
-      closed: false,
-      closeCount: 0,
-      commands: [],
-      on(event, listener) {
-        const list = handlers.get(event) ?? []
-        list.push(listener)
-        handlers.set(event, list)
-        return rpc
-      },
-      spawn() {
-        rpc.running = true
-      },
-      async command(type) {
-        rpc.commands.push(type)
-        if (type === 'get_state') return { success: true, data: {} }
-        return { success: true }
-      },
-      async close() {
-        rpc.running = false
-        rpc.closed = true
-        rpc.closeCount += 1
-      },
-      emit(event, ...payload) {
-        for (const listener of handlers.get(event) ?? []) listener(...payload)
-      }
-    }
-    created.push(rpc)
-    return rpc
-  }
-  return { created, createRpc }
-}
-
 const assistant = (text, extra = {}) => ({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }], ...extra } })
 const promptCount = (rpc) => rpc.commands.filter((c) => c === 'prompt').length
 
-async function waitFor(predicate, timeoutMs = 8000) {
-  const started = Date.now()
-  while (Date.now() - started < timeoutMs) {
-    if (predicate()) return true
-    await new Promise((r) => setTimeout(r, 20))
-  }
-  return predicate()
-}
+const waitFor = (predicate, timeoutMs = 8000) => pollFor(predicate, timeoutMs)
 
 {
   const archive = await mkdtemp(join(tmpdir(), 'inkstone-subagent-native-retry-'))
-  const factory = makeRpcFactory()
+  const factory = countedRpcFactory()
   let finished = 0
   const ctrl = new SubagentController({
     cwd: archive, archiveDir: archive, prepare: fakePrepare, createRpc: factory.createRpc,
@@ -123,7 +79,7 @@ async function waitFor(predicate, timeoutMs = 8000) {
 
 {
   const archive = await mkdtemp(join(tmpdir(), 'inkstone-subagent-native-retry-'))
-  const factory = makeRpcFactory()
+  const factory = countedRpcFactory()
   let finished = 0
   const ctrl = new SubagentController({
     cwd: archive, archiveDir: archive, prepare: fakePrepare, createRpc: factory.createRpc,
@@ -153,7 +109,7 @@ async function waitFor(predicate, timeoutMs = 8000) {
 
 {
   const archive = await mkdtemp(join(tmpdir(), 'inkstone-subagent-native-retry-'))
-  const factory = makeRpcFactory()
+  const factory = countedRpcFactory()
   let finished = 0
   const ctrl = new SubagentController({
     cwd: archive, archiveDir: archive, prepare: fakePrepare, createRpc: factory.createRpc,
@@ -183,7 +139,7 @@ async function waitFor(predicate, timeoutMs = 8000) {
 
 {
   const archive = await mkdtemp(join(tmpdir(), 'inkstone-subagent-native-retry-'))
-  const factory = makeRpcFactory()
+  const factory = countedRpcFactory()
   let finished = 0
   const ctrl = new SubagentController({
     cwd: archive, archiveDir: archive, prepare: fakePrepare, createRpc: factory.createRpc,
@@ -232,7 +188,7 @@ async function waitFor(predicate, timeoutMs = 8000) {
 
 {
   const archive = await mkdtemp(join(tmpdir(), 'inkstone-subagent-native-retry-'))
-  const factory = makeRpcFactory()
+  const factory = countedRpcFactory()
   let finished = 0
   const ctrl = new SubagentController({
     cwd: archive, archiveDir: archive, prepare: fakePrepare, createRpc: factory.createRpc,
@@ -271,7 +227,7 @@ async function waitFor(predicate, timeoutMs = 8000) {
 
 {
   const archive = await mkdtemp(join(tmpdir(), 'inkstone-subagent-native-retry-'))
-  const factory = makeRpcFactory()
+  const factory = countedRpcFactory()
   let finished = 0
   const ctrl = new SubagentController({
     cwd: archive, archiveDir: archive, prepare: fakePrepare, createRpc: factory.createRpc,
@@ -325,7 +281,7 @@ async function waitFor(predicate, timeoutMs = 8000) {
 
 async function withController(task, body) {
   const archive = await mkdtemp(join(tmpdir(), 'inkstone-subagent-native-retry-'))
-  const factory = makeRpcFactory()
+  const factory = countedRpcFactory()
   const state = { finished: 0 }
   const ctrl = new SubagentController({
     cwd: archive, archiveDir: archive, prepare: fakePrepare, createRpc: factory.createRpc,
@@ -405,7 +361,7 @@ await withController('续跑中人工停止', async ({ ctrl, id, rpc, state }) =
 
 async function withQuotaController(answers, body, switchAccount) {
   const archive = await mkdtemp(join(tmpdir(), 'inkstone-subagent-quota-'))
-  const factory = makeRpcFactory()
+  const factory = countedRpcFactory()
   const state = { finished: 0, waiting: [], checks: 0 }
   const ctrl = new SubagentController({
     cwd: archive, archiveDir: archive, prepare: fakePrepare, createRpc: factory.createRpc,

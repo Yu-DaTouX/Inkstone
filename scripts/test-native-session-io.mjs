@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdtemp, mkdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { build } from '../node_modules/esbuild/lib/main.js'
+import { bundleTest } from './lib/test-bundle.mjs'
 
 let failed = 0
 const ok = (cond, label) => {
@@ -18,12 +18,9 @@ const eq = (actual, expected, label) => {
   ok(pass, pass ? label : `${label}（实得 ${JSON.stringify(actual)}，期望 ${JSON.stringify(expected)}）`)
 }
 
-await build({
+await bundleTest({
   entryPoints: ['src/main/native-session-io.ts'],
   outfile: 'out/test/native-session-io.mjs',
-  bundle: true,
-  format: 'esm',
-  platform: 'node',
   logLevel: 'silent'
 })
 const io = await import('../out/test/native-session-io.mjs')

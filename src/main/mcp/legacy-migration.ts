@@ -1,4 +1,6 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { asRecord as object } from '../../shared/json-object'
+import { defaultNativeConfigReader as readText } from './app-native-witness'
+import { writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { atomicWrite, nativeMcpTextFingerprint } from './config-write'
@@ -28,14 +30,6 @@ interface NativeDoc {
   text: string | null
   root: ObjectValue
   servers: ObjectValue
-}
-
-const object = (value: unknown): ObjectValue | null =>
-  value && typeof value === 'object' && !Array.isArray(value) ? value as ObjectValue : null
-
-async function readText(path: string): Promise<string | null> {
-  try { return await readFile(path, 'utf8') }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error }
 }
 
 function stamp(date: Date): string {

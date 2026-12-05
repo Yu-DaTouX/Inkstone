@@ -4,17 +4,14 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 import { parseHTML } from 'linkedom'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const dir = await mkdtemp(join(ROOT, 'node_modules', '.test-run-clock-'))
 const outfile = join(dir, 'run-clock.mjs')
-await build({
+await bundleTest({
   entryPoints: [join(ROOT, 'src/renderer/src/features/session/run-clock.ts')],
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   outfile,
   logLevel: 'error',
   external: ['react']

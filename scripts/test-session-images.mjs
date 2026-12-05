@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTestInMemory } from './lib/test-bundle.mjs'
 import { runSuite } from './lib/test-suite.mjs'
 
 const filler = (ch, bytes) => ch.repeat(bytes)
@@ -18,17 +18,12 @@ async function loadImageActions() {
     [abs('src/renderer/src/features/session/message-menu.ts'), 'export function openMessageMenu(){}'],
     [abs('src/renderer/src/features/composer/image-viewer.tsx'), 'export function ImageViewer(){ return null }']
   ])
-  const result = await build({
+  const result = await bundleTestInMemory({
     stdin: {
       contents: `export { imageFileSrc, imageMimeFromPath, imageDataMime, imageTransferDataUrl } from ${JSON.stringify(abs('src/renderer/src/features/session/Image.tsx'))}`,
       resolveDir: ROOT,
       loader: 'ts'
     },
-    bundle: true,
-    write: false,
-    platform: 'node',
-    format: 'esm',
-    logLevel: 'silent',
     plugins: [{
       name: 'stub-image-deps',
       setup(pluginBuild) {

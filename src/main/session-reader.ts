@@ -1,6 +1,7 @@
 import { pick } from '../shared/ui-lang'
 import { open, realpath, stat } from 'node:fs/promises'
 import type { BigIntStats } from 'node:fs'
+import { sameFile, sameVersion } from './session-file-version'
 import { StringDecoder } from 'node:string_decoder'
 import { deserialize, serialize } from 'node:v8'
 import { entryMessage } from './normalize'
@@ -256,12 +257,6 @@ function keepSnapshot(key: string, path: string, localizer: number, result: Read
   snapshotBytes += result.bytes
 }
 
-function sameFile(a: BigIntStats, b: BigIntStats): boolean {
-  return a.dev === b.dev && a.ino === b.ino
-}
-function sameVersion(a: BigIntStats, b: BigIntStats): boolean {
-  return sameFile(a, b) && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs
-}
 function freezeSnapshot<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
     for (const child of Object.values(value)) freezeSnapshot(child)

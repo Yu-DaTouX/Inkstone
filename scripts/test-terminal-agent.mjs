@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 await mkdir(join(process.cwd(), 'out'), { recursive: true })
 const dir = await mkdtemp(join(process.cwd(), 'out', 'test-terminal-agent-'))
@@ -752,16 +753,14 @@ try {
   })
 
   await check('F-04：@xterm/headless 加载失败时 renderTerminalText 退回去控制序列的原文，只记一次日志', async () => {
-    const plugin = {
-      name: 'broken-require',
-      setup(builder) {
-        builder.onResolve({ filter: /^node:module$/ }, () => ({ path: 'broken-require', namespace: 'fixture' }))
-        builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
+    const plugin = testModulePlugin('broken-require', {
+      namespace: "fixture",
+      imports: [[/^node:module$/, 'broken-require']],
+      load: () => ({
           contents: "export const createRequire = () => () => { throw new Error(\"Cannot find module '@xterm/headless'\") }",
           loader: 'js'
-        }))
-      }
-    }
+        })
+    })
     const brokenEntry = join(dir, 'broken-entry.ts')
     await writeFile(brokenEntry, `export { renderTerminalText } from ${src('src/main/terminal-agent.ts')}\n`)
     const broken = await bundle(brokenEntry, 'terminal-agent-broken.mjs', [plugin])

@@ -4,8 +4,8 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+
+import { importTestOutput } from './lib/test-bundle.mjs'
 
 const ROOT = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
 const dir = await mkdtemp(join(tmpdir(), 'yan-route-back-'))
@@ -24,15 +24,11 @@ globalThis.window = {
 }
 
 const outfile = join(dir, 'ui-v3.mjs')
-await build({
+const { useUiV3 } = await importTestOutput({
   entryPoints: [join(ROOT, 'src/renderer/src/state/ui-v3.ts')],
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   outfile,
   logLevel: 'error'
 })
-const { useUiV3 } = await import(pathToFileURL(outfile).href)
 
 let failed = 0
 const ok = (cond, label, extra) => {

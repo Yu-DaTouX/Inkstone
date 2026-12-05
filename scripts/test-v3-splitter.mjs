@@ -3,20 +3,15 @@ import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTestInMemory } from './lib/test-bundle.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const source = resolve(ROOT, 'src/renderer/src/ui/Splitter.tsx')
 
-const result = await build({
+const result = await bundleTestInMemory({
   entryPoints: [source],
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm',
   jsx: 'automatic',
-  loader: { '.css': 'empty' },
-  logLevel: 'silent'
+  loader: { '.css': 'empty' }
 })
 const mod = await import(
   `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`

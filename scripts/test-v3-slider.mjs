@@ -1,4 +1,6 @@
 import './lib/test-isolate.mjs'
+import { installSsrGlobals as installGlobals } from './lib/v3-test-renderer.mjs'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -6,46 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { build } from 'esbuild'
 
-let checks = 0
-const ok = (condition, label) => {
-  assert.ok(condition, label)
-  checks++
-  console.log(`✓ ${label}`)
-}
-
-function installGlobals() {
-  const storage = new Map()
-  globalThis.localStorage = {
-    getItem: (k) => (storage.has(String(k)) ? storage.get(String(k)) : null),
-    setItem: (k, v) => storage.set(String(k), String(v)),
-    removeItem: (k) => storage.delete(String(k)),
-    clear: () => storage.clear()
-  }
-  function ElementShim() {}
-  ElementShim.prototype = { focus() {}, blur() {}, addEventListener() {}, removeEventListener() {} }
-  globalThis.HTMLElement = ElementShim
-  globalThis.Element = ElementShim
-  globalThis.Node = ElementShim
-  globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' })
-  globalThis.window = {
-    yan: new Proxy({}, { get: () => async () => undefined }),
-    HTMLElement: ElementShim,
-    Element: ElementShim,
-    Node: ElementShim,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    getComputedStyle: globalThis.getComputedStyle,
-    screen: { orientation: { angle: 0 } },
-    location: { href: 'http://localhost/' }
-  }
-  globalThis.document = {
-    readyState: 'loading',
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    documentElement: {},
-    visibilityState: 'visible'
-  }
-}
+const { ok, count: checks } = createCountingAssertions("✓ ")
 
 async function buildBundle(outdir) {
   const here = process.cwd()
@@ -148,7 +111,7 @@ async function main() {
   ok(attr(root(vertical), 'data-orientation') === 'vertical' && attr(inputs(vertical)[0], 'aria-orientation') === 'vertical', '竖向方向透传根与 input')
 
   await rm(outdir, { recursive: true, force: true })
-  console.log(`\nv3 Slider：${checks} 项 SSR 检查通过（未做真实键鼠与视觉验证）`)
+  console.log(`\nv3 Slider：${checks()} 项 SSR 检查通过（未做真实键鼠与视觉验证）`)
 }
 
 await main()

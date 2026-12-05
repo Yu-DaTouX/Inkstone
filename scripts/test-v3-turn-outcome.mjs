@@ -1,33 +1,21 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createTestReport } from './lib/test-report.mjs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, normalize } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { bundleNeutralTest } from './lib/test-bundle.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const posix = (p) => p.replace(/\\/g, '/')
 
-let pass = 0
-let fail = 0
-function ok(cond, label, detail) {
-  if (cond) {
-    pass += 1
-    process.stdout.write(`  ✓ ${label}\n`)
-  } else {
-    fail += 1
-    process.stdout.write(`  ✗ ${label}  ← 实际: ${detail === undefined ? '' : JSON.stringify(detail)}\n`)
-  }
-}
+const { report: reportCounts, ok } = createTestReport()
 
 const outdir = await mkdtemp(join(tmpdir(), 'v3-turn-outcome-'))
 const outfile = join(outdir, 'turn-outcome.mjs')
-await build({
+await bundleNeutralTest({
   entryPoints: [normalize(resolve(ROOT, 'src/renderer/src/features/session/turn-outcome.ts'))],
-  bundle: true,
-  format: 'esm',
-  platform: 'neutral',
   write: true,
   outfile,
   logLevel: 'silent'
@@ -140,5 +128,5 @@ process.stdout.write('\n▌决策卡结局：取下一轮结论首句或状态\n
   for (const q of ['保持白名单还是删掉检查？', '你想怎么处理？', '要用哪个模型吗？', 'Push now or later?', 'What should I name it?', '这样可以。']) ok(!isYesNoQuestion(q), `选择或开放问句不给快捷回复：${q}`)
 }
 
-process.stdout.write(`\n结果：${pass} 通过，${fail} 失败\n`)
-process.exit(fail ? 1 : 0)
+process.stdout.write(`\n结果：${reportCounts.pass} 通过，${reportCounts.fail} 失败\n`)
+process.exit(reportCounts.fail ? 1 : 0)

@@ -16,6 +16,7 @@ directories:
 
 files:
   - out/main/**
+  - '!out/main/artifact-libs/**'
   - out/preload/**
   - out/renderer/**
   - build/icon.png
@@ -62,10 +63,13 @@ extraResources:
     to: pi-runtime/package.json
   - from: resources/pi-extensions
     to: yan-thin
-    filter: ['**/*']
+    filter: ['**/*', '!model-catalog.d.mts']
   - from: resources/skills
     to: yan-skills
-    filter: ['**/*']
+    filter: ['**/*', '!artifact/vendor/helvetiker_bold.typeface.json']
+  - from: out/main/artifact-libs
+    to: yan-skills/artifact/vendor
+    filter: ['three.min.js']
   - from: resources/yan-cli
     to: yan-cli
     filter: ['**/*']

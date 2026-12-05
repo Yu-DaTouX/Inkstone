@@ -1,8 +1,9 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, rm, utimes, writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
 
@@ -13,8 +14,7 @@ const imageLine = (data) => JSON.stringify({ type: 'message', message: { role: '
 await runSuite(import.meta.url, async (ok, compile) => {
   const { autoPruneAttachments } = await compile('src/main/attachment-auto-prune.ts')
   const now = Date.now() + 31 * DAY
-  const root = await mkdtemp(join(tmpdir(), 'inkstone-attach-auto-'))
-  try {
+  await withTestDir('inkstone-attach-auto-', async (root) => {
     const attachments = join(root, 'attachments')
     const sessions = join(root, 'sessions')
     const subSessions = join(root, 'subagents', 'sessions')
@@ -154,7 +154,5 @@ await runSuite(import.meta.url, async (ok, compile) => {
 
     const empty = await autoPruneAttachments({ ...base, attachmentsDir: join(root, 'missing'), isBusy: () => false, trash: fakeTrash })
     ok(empty.status === 'empty', '附件目录不存在时空转')
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 })

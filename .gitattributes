@@ -16,6 +16,3 @@
 
 # 锁文件由工具生成，不参与 diff（避免合并冲突时刷屏）
 package-lock.json  -diff linguist-generated
-
-# 生成的图标 sprite 也是产物，折叠在 diff 里
-src/renderer/src/icons/sprite.ts  linguist-generated

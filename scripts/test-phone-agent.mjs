@@ -1,10 +1,9 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 
 const work = await mkdtemp(join(tmpdir(), 'inkstone-phone-agent-'))
 let checks = 0
@@ -27,8 +26,7 @@ const DUMP = `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy
 
 try {
   const out = join(work, 'phone.mjs')
-  await build({ entryPoints: ['src/main/phone-agent.ts'], outfile: out, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', external: ['electron'] })
-  const m = await import(pathToFileURL(out).href)
+  const m = await importTestOutput({ entryPoints: ['src/main/phone-agent.ts'], outfile: out, logLevel: 'silent', external: ['electron'] })
 
   const elements = m.parseUiDump(DUMP)
   eq(elements.map((el) => el.ref), ['e1', 'e2', 'e3', 'e4'], '只保留有文字或可交互的元素，零面积与空白容器被丢弃')

@@ -1,12 +1,12 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 import ts from 'typescript'
-import { build, transform } from 'esbuild'
+import { transform } from 'esbuild'
 
 const source = await readFile('src/main/index.ts', 'utf8')
 const ast = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true)
@@ -38,8 +38,7 @@ class FakeNotification {
 }
 const noticeDir = await mkdtemp(join(tmpdir(), 'yan-taskbar-notice-'))
 const noticeFile = join(noticeDir, 'attention-notice.mjs')
-await build({ entryPoints: ['src/main/attention-notice.ts'], outfile: noticeFile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-const { terminalNoticeText } = await import(pathToFileURL(noticeFile).href)
+const { terminalNoticeText } = await importTestOutput({ entryPoints: ['src/main/attention-notice.ts'], outfile: noticeFile, logLevel: 'silent' })
 await rm(noticeDir, { recursive: true, force: true })
 const context = vm.createContext({
   terminalNoticeText,
@@ -58,8 +57,7 @@ assert.ok(/hostBusy: () =>s*runners?.hasBusy() === true || (subagentService.curr
 assert.ok(/hostWaiting: () => approvals.list().length > 0 || hasBlockedTerminal()/.test(source), '入口的等待来源仍是待批准与终端 blocked')
 const outDir = await mkdtemp(join(tmpdir(), 'yan-taskbar-'))
 const attentionFile = join(outDir, 'attention.mjs')
-await build({ entryPoints: ['src/main/attention/index.ts'], outfile: attentionFile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-const { createAttentionService } = await import(pathToFileURL(attentionFile).href)
+const { createAttentionService } = await importTestOutput({ entryPoints: ['src/main/attention/index.ts'], outfile: attentionFile, logLevel: 'silent' })
 await rm(outDir, { recursive: true, force: true })
 const deps = {
   platform: 'win32',

@@ -1,14 +1,11 @@
 import './lib/test-isolate.mjs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from '../node_modules/esbuild/lib/main.js'
+import { bundleNeutralTest } from './lib/test-bundle.mjs'
 
-await build({
+await bundleNeutralTest({
   entryPoints: ['src/shared/native-session.ts'],
   outfile: 'out/test/native-session.mjs',
-  bundle: true,
-  format: 'esm',
-  platform: 'neutral',
   logLevel: 'silent'
 })
 const native = await import(pathToFileURL(resolve('out/test/native-session.mjs')).href)

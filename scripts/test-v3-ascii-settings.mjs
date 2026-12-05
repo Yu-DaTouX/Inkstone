@@ -3,7 +3,8 @@ import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const ELECTRON_STUB = `
 export const app = {
@@ -25,21 +26,16 @@ process.env.YAN_TEST_DOCS_PATH = join(temp, 'documents')
 await mkdir(process.env.YAN_TEST_DOCS_PATH, { recursive: true })
 
 const outfile = join(temp, 'settings.mjs')
-await build({
+await bundleTest({
   entryPoints: ['src/main/settings.ts'],
   outfile,
-  bundle: true,
-  format: 'esm',
-  platform: 'node',
   logLevel: 'silent',
   plugins: [
-    {
-      name: 'v3-ascii-settings-electron-stub',
-      setup(b) {
-        b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'v3-ascii-stub' }))
-        b.onLoad({ filter: /.*/, namespace: 'v3-ascii-stub' }, () => ({ contents: ELECTRON_STUB, loader: 'js' }))
-      }
-    }
+    testModulePlugin('v3-ascii-settings-electron-stub', {
+      namespace: "v3-ascii-stub",
+      imports: [[/^electron$/, 'electron']],
+      load: () => ({ contents: ELECTRON_STUB, loader: 'js' })
+    })
   ]
 })
 

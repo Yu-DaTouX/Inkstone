@@ -1,9 +1,8 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { build } from '../node_modules/esbuild/lib/main.js'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
-const result = await build({ entryPoints: ['src/main/ui-requests.ts'], bundle: true, write: false, platform: 'node', format: 'esm', logLevel: 'silent' })
-const { UiRequests } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
+const { UiRequests } = await importTestBundle({ entryPoints: ['src/main/ui-requests.ts'] })
 
 let pass = 0
 function ok(condition, label, detail) {

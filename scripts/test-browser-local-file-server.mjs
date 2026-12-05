@@ -1,11 +1,13 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
-import { tmpdir } from 'node:os'
+
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 let checks = 0
 const ok = (condition, label, detail) => {
@@ -18,8 +20,7 @@ const wait = async (predicate, ms = 3000) => {
   return predicate()
 }
 
-const dir = await mkdtemp(join(tmpdir(), 'inkstone-local-file-server-'))
-try {
+await withTestDir('inkstone-local-file-server-', async (dir) => {
   const fsStub = `
     import * as real from 'fs'
     export * from 'fs'
@@ -29,13 +30,11 @@ try {
       return stream
     }
   `
-  const plugin = {
-    name: 'fs-spy',
-    setup(api) {
-      api.onResolve({ filter: /^node:fs$/ }, () => ({ path: 'fs-spy', namespace: 'fixture' }))
-      api.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: fsStub, loader: 'js', resolveDir: process.cwd() }))
-    }
-  }
+  const plugin = testModulePlugin('fs-spy', {
+    namespace: "fixture",
+    imports: [[/^node:fs$/, 'fs-spy']],
+    load: () => ({ contents: fsStub, loader: 'js', resolveDir: process.cwd() })
+  })
   const outfile = join(dir, 'local-file-server.mjs')
   await build({ entryPoints: ['src/main/browser/local-file-server.ts'], outfile, bundle: true, platform: 'node', format: 'esm', plugins: [plugin], logLevel: 'silent' })
   const { serveLocalFile, closeAllLocalFileServers } = await import(pathToFileURL(outfile).href)
@@ -81,7 +80,5 @@ try {
   await closeAllLocalFileServers()
   await closeAllLocalFileServers()
   ok(true, '重复关闭不抛错')
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+})
 console.log(`browser local-file-server: ${checks} checks passed`)

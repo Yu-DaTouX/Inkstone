@@ -4,8 +4,8 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { fileURLToPath } from 'node:url'
+import { importTestOutput } from './lib/test-bundle.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const root = await mkdtemp(join(tmpdir(), 'yan-list-parallel-'))
@@ -77,16 +77,12 @@ const stubPlugin = {
 
 async function bundle(name, plugins) {
   const outfile = join(TMP_OUT, `${name}.mjs`)
-  await build({
+  return importTestOutput({
     entryPoints: [join(ROOT, 'src/main/sessions.ts')],
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     outfile,
     plugins,
     logLevel: 'error'
   })
-  return import(pathToFileURL(outfile).href)
 }
 
 const plain = await bundle('sessions-plain', [])

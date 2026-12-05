@@ -1,10 +1,9 @@
 import { pick } from '../shared/ui-lang'
-import { spawn } from 'node:child_process'
 import { lstat, open, readFile, realpath, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve } from 'node:path'
-import { gitRun, killProcessTree, resolveRepo } from './git-service'
+import { gitReadLimited, gitRun, resolveRepo } from './git-service'
 import { isWithin } from './file-path-gate'
-import { AUTO_READ_GIT_ENV, GIT_READ_CONFIG, SUBMODULE_DIFF_FLAGS, SUBMODULE_STATUS_FLAGS, createGitDeadline, sanitizedGitEnv } from './git-run-policy'
+import { AUTO_READ_GIT_ENV, GIT_READ_CONFIG, SUBMODULE_DIFF_FLAGS, SUBMODULE_STATUS_FLAGS, createGitDeadline } from './git-run-policy'
 import type { GitDeadline } from './git-run-policy'
 import {
   EMPTY_TREE,
@@ -672,39 +671,9 @@ async function readRangeDiff(target: DiffTarget, range: ResolvedRange): Promise<
   }
 }
 
-function gitBinary(root: string, args: string[], maxBytes: number, deadline: GitDeadline): Promise<Buffer | null> {
-  const timeout = Math.min(DIFF_TIMEOUT_MS, deadline.remaining())
-  if (timeout <= 0) return Promise.resolve(null)
-  return new Promise((resolveBuffer) => {
-    const child = spawn('git', ['-c', 'core.quotepath=false', ...READ_GLOBALS, ...args], {
-      cwd: root,
-      windowsHide: true,
-      env: sanitizedGitEnv(process.env, READ_ENV)
-    })
-    const chunks: Buffer[] = []
-    let bytes = 0
-    let failed = false
-    const timer = setTimeout(() => {
-      failed = true
-      killProcessTree(child)
-    }, timeout)
-    child.stdout.on('data', (chunk: Buffer) => {
-      bytes += chunk.length
-      if (bytes > maxBytes) {
-        failed = true
-        killProcessTree(child)
-        return
-      }
-      chunks.push(chunk)
-    })
-    child.on('error', () => {
-      clearTimeout(timer)
-      resolveBuffer(null)
-    })
-    child.on('close', (code) => {
-      clearTimeout(timer)
-      resolveBuffer(code === 0 && !failed ? Buffer.concat(chunks) : null)
-    })
+function readBlobBytes(root: string, spec: string, maxBytes: number, deadline: GitDeadline): Promise<Buffer | null> {
+  return gitReadLimited(root, [...READ_GLOBALS, 'cat-file', 'blob', spec], {
+    maxBytes, timeout: Math.min(DIFF_TIMEOUT_MS, deadline.remaining()), env: READ_ENV
   })
 }
 
@@ -719,7 +688,7 @@ async function readBlobSide(root: string, rev: string | null, rootRel: string, m
   const size = sized.ok ? Number(sized.stdout.trim()) : NaN
   if (!Number.isFinite(size)) return { size: 0, missing: true }
   if (size > IMAGE_SIDE_BYTES) return { size, mime, tooLarge: true }
-  const bytes = await gitBinary(root, ['cat-file', 'blob', spec], IMAGE_SIDE_BYTES, deadline)
+  const bytes = await readBlobBytes(root, spec, IMAGE_SIDE_BYTES, deadline)
   return bytes ? dataUrlSide(bytes, mime) : { size, missing: true }
 }
 
@@ -761,7 +730,7 @@ function textOf(bytes: Buffer): string | null {
 }
 
 async function readBlobText(root: string, rev: string, rootRel: string, deadline: GitDeadline): Promise<string | null> {
-  const bytes = await gitBinary(root, ['cat-file', 'blob', `${rev}:${rootRel}`], MAX_CONTENT_BYTES, deadline)
+  const bytes = await readBlobBytes(root, `${rev}:${rootRel}`, MAX_CONTENT_BYTES, deadline)
   return bytes ? textOf(bytes) : null
 }
 

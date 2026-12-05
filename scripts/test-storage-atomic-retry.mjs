@@ -1,23 +1,14 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createTestReport } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, readdir, rm, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { build } from 'esbuild'
+import { bundleTestInMemory } from './lib/test-bundle.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
-const report = { pass: 0, fail: 0 }
-async function check(message, fn) {
-  try {
-    await fn()
-    report.pass += 1
-    process.stdout.write(`  ✓ ${message}\n`)
-  } catch (error) {
-    report.fail += 1
-    process.stdout.write(`  ✗ ${message}\n    ${error instanceof Error ? error.message : String(error)}\n`)
-  }
-}
-
+const { report, check } = createTestReport()
 const stub = `
 const real = process.getBuiltinModule('fs/promises')
 export const lstat = (...a) => real.lstat(...a)
@@ -41,21 +32,14 @@ export async function rename(from, to) {
 }
 `
 
-const buildResult = await build({
+const buildResult = await bundleTestInMemory({
   entryPoints: ['src/main/atomic-write.ts'],
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm',
-  logLevel: 'silent',
   plugins: [
-    {
-      name: 'fs-failure-stub',
-      setup(builder) {
-        builder.onResolve({ filter: /^node:fs\/promises$/ }, () => ({ path: 'fs-promises-stub', namespace: 'stub' }))
-        builder.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: stub, loader: 'js' }))
-      }
-    }
+    testModulePlugin('fs-failure-stub', {
+      namespace: "stub",
+      imports: [[/^node:fs\/promises$/, 'fs-promises-stub']],
+      load: () => ({ contents: stub, loader: 'js' })
+    })
   ]
 })
 const code = buildResult.outputFiles[0].text

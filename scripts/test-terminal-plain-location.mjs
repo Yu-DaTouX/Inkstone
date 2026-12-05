@@ -1,32 +1,16 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createTestReport } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
+import { bundleTestInMemory } from './lib/test-bundle.mjs'
 
-const report = { pass: 0, fail: 0 }
-async function check(message, fn) {
-  try {
-    await fn()
-    report.pass += 1
-    process.stdout.write(`  ✓ ${message}\n`)
-  } catch (error) {
-    report.fail += 1
-    process.stdout.write(`  ✗ ${message}\n    ${error instanceof Error ? error.message : String(error)}\n`)
-  }
-}
-
-const built = await build({
-  entryPoints: ['src/main/terminal-agent.ts'],
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm',
-  logLevel: 'silent'
-})
+const { report, check } = createTestReport()
+const built = await bundleTestInMemory({ entryPoints: ['src/main/terminal-agent.ts'] })
 const bundleDir = await mkdtemp(join(tmpdir(), 'yan-terminal-plain-'))
 const bundleFile = join(bundleDir, 'terminal-agent.mjs')
 await writeFile(bundleFile, built.outputFiles[0].text)

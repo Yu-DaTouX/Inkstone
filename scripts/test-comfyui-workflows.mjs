@@ -3,40 +3,11 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { comfyImage, loadSources, sniffFormat } from '../integrations/comfyui/generation.mjs'
+import { NO_PROVIDERS, PNG, credentials, withFetch } from './lib/artifact-test-fixtures.mjs'
 let workflowChecks = 0
 function assert(condition, message) {
   workflowChecks++
   if (!condition) throw new Error(`artifact test failed: ${message}`)
-}
-
-const NO_PROVIDERS = { codex: false, openai: false, compatible: false, google: false, doubao: false, local: null }
-const SD_SERVER = { kind: 'sdwebui', purpose: 'image', name: 'Stable Diffusion WebUI', baseUrl: 'http://127.0.0.1:7860', models: ['sdxl-base'], running: true }
-const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('test-png-body')])
-const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('test-jpeg-body')])
-
-function credentials(secrets = {}, codex = null) {
-  return {
-    hasCodex: async () => !!codex,
-    codex: async () => codex,
-    secret: async (provider) => secrets[provider]
-  }
-}
-
-async function withFetch(routes, fn) {
-  const calls = []
-  const original = globalThis.fetch
-  globalThis.fetch = async (url, init = {}) => {
-    const href = String(url)
-    calls.push({ url: href, init, body: typeof init.body === 'string' ? JSON.parse(init.body) : init.body })
-    const route = routes.find(([part]) => href.includes(part))
-    if (!route) throw new Error(`unexpected request ${href}`)
-    return route[1](href, init)
-  }
-  try {
-    return { calls, result: await fn() }
-  } finally {
-    globalThis.fetch = original
-  }
 }
 
 async function expectCode(fn, code, message) {

@@ -1,13 +1,11 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
-const temp = await mkdtemp(join(tmpdir(), 'inkstone-model-bot-'))
-try {
+await withTestDir('inkstone-model-bot-', async (temp) => {
   await build({
     entryPoints: {
       brand: 'src/shared/model-brand.ts',
@@ -147,6 +145,4 @@ try {
   count += 8
 
   console.log(`model-bot: ${count} 项通过`)
-} finally {
-  await rm(temp, { recursive: true, force: true })
-}
+})

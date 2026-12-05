@@ -1,17 +1,16 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { pathToFileURL, fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const dir = await mkdtemp(join(tmpdir(), 'yan-browser-script-'))
 const outfile = join(dir, 'script-runner.mjs')
-await build({ entryPoints: [join(ROOT, 'src/main/browser/script-runner.ts')], bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'error' })
-const { runBrowserScript, SCRIPT_GUIDE, disposeScriptRuntimes, scriptRuntimeCount, isLocalPageUrl, localEvaluateExpression } = await import(pathToFileURL(outfile).href)
+const { runBrowserScript, SCRIPT_GUIDE, disposeScriptRuntimes, scriptRuntimeCount, isLocalPageUrl, localEvaluateExpression } = await importTestOutput({ entryPoints: [join(ROOT, 'src/main/browser/script-runner.ts')], outfile, logLevel: 'error' })
 const vm = await import('node:vm')
 await rm(dir, { recursive: true, force: true })
 

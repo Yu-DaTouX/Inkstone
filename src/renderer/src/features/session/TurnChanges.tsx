@@ -15,34 +15,23 @@ import './turn-changes.css'
 
 const ROW_LIMIT = 6
 
-interface ChangesText {
-  title: string
-  summary: (counts: Record<TurnFileStatus, number>) => string
-  deliverables: (n: number) => string
-  more: (n: number) => string
-  less: string
-  view: string
-  undo: string
-  ignoredAll: string
-  ignoredAllHint: string
-  ignoredSome: (n: number) => string
-}
+type ChangesText = typeof ZH
 
-const ZH: ChangesText = {
+const ZH = {
   title: '本轮改动',
-  summary: (c) => [
+  summary: (c: Record<TurnFileStatus, number>): string => [
     c.created ? `新建 ${c.created} 个文件` : '',
     c.modified ? `编辑 ${c.modified} 个文件` : '',
     c.deleted ? `删除 ${c.deleted} 个文件` : ''
   ].filter(Boolean).join(' · '),
-  deliverables: (n) => `${n} 个交付文件`,
-  more: (n) => `展开其余 ${n} 个文件`,
+  deliverables: (n: number): string => `${n} 个交付文件`,
+  more: (n: number): string => `展开其余 ${n} 个文件`,
   less: '收起文件列表',
   view: '查看更改',
   undo: '撤销',
   ignoredAll: 'Git 已忽略',
   ignoredAllHint: '这些文件被 Git 忽略，改动面板不列出；点文件名可预览',
-  ignoredSome: (n) => `${n} 个文件被 Git 忽略，改动面板不列出`
+  ignoredSome: (n: number): string => `${n} 个文件被 Git 忽略，改动面板不列出`
 }
 const EN: ChangesText = {
   title: 'Changes this turn',

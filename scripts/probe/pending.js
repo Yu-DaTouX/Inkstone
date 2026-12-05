@@ -1,11 +1,11 @@
 ;(async () => {
   const out = []
+  const { wait: sleep, query: q } = window.__yanProbe
   const ok = (c, s, extra = '') => {
     out.push((c ? '  ✓ ' : '  ✗ ') + s + (extra ? '  ' + extra : ''))
     return !!c
   }
   const note = (s) => out.push('  · ' + s)
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   const until = async (fn, timeout = 4000) => {
     const end = Date.now() + timeout
     while (Date.now() < end) {
@@ -16,7 +16,6 @@
     }
     return false
   }
-  const q = (s) => document.querySelector(s)
   const qa = (s) => [...document.querySelectorAll(s)]
   const store = window.__yanStore
   const composer = window.__yanComposer

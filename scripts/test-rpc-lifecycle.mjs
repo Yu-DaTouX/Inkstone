@@ -1,26 +1,16 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 
 const buildDir = join('.tmp', 'full-audit-1022', 'F6')
 await mkdir(buildDir, { recursive: true })
 const dir = await mkdtemp(join(buildDir, 'rpc-lifecycle-'))
 try {
   const bundle = join(dir, 'protocol.mjs')
-  await build({
-    entryPoints: ['src/main/protocol.ts'],
-    outfile: bundle,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
-    external: ['electron'],
-    logLevel: 'silent'
-  })
-  const { PiRpc } = await import(pathToFileURL(bundle).href)
+  const { PiRpc } = await importTestOutput({ entryPoints: ['src/main/protocol.ts'], outfile: bundle, external: ['electron'], logLevel: 'silent' })
 
   const rpc = new PiRpc({ cwd: process.cwd(), piBin: process.execPath })
   const child = new EventEmitter()

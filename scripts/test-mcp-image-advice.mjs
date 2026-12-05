@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
 let checks = 0
 const ok = (condition, message, detail) => {
@@ -11,17 +11,11 @@ const ok = (condition, message, detail) => {
   checks++
 }
 
-const built = await build({
+const toolService = await importTestBundle({
   entryPoints: ['src/main/mcp/tool-service.ts'],
-  bundle: true,
-  write: false,
-  format: 'esm',
-  platform: 'node',
   packages: 'external',
-  external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
-  logLevel: 'silent'
+  external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*']
 })
-const toolService = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`)
 
 const root = await mkdtemp(join(tmpdir(), 'yan-mcp-image-advice-'))
 try {

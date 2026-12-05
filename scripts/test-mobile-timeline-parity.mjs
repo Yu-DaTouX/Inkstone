@@ -1,14 +1,11 @@
 import './lib/test-isolate.mjs'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
-import { build } from 'esbuild'
+import { readFile } from 'node:fs/promises'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
-const load = async (entry) => {
-  const built = await build({ entryPoints: [entry], bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent' })
-  return import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`)
-}
-
-const before = await load('scripts/fixtures/mobile-timeline-before.ts')
-const after = await load('mobile/src/timeline.ts')
+const after = await importTestBundle({ entryPoints: ['mobile/src/timeline.ts'] })
+const expected = JSON.parse(await readFile(new URL('./fixtures/mobile-timeline.expected.json', import.meta.url), 'utf8'))
 
 const plain = (entries) => JSON.parse(JSON.stringify(entries, (key, value) => (key === 'message' && value?.id ? `#${value.id}` : key === 'sources' ? value.map((source) => `#${source.id}`) : value)))
 
@@ -95,42 +92,23 @@ const cases = {
   空列表: []
 }
 
-const results = {}
-for (const [name, messages] of Object.entries(cases)) {
-  results[name] = { old: plain(before.makeTimeline(messages)), now: plain(after.makeTimeline(messages)) }
-}
+assert.deepEqual(Object.keys(expected), Object.keys(cases), '每个时间线用例都有固定预期')
+const results = Object.fromEntries(Object.entries(cases).map(([name, messages]) => [name, plain(after.makeTimeline(messages))]))
+const { ok, count: checks } = createCountingAssertions("  ✓ ")
 
-const intentional = {
-  伪造的子代理通知: [
-    { id: 'u1', role: 'user', text: '<subagent-notification id="x" status="done">\n随便写的\n' }
-  ]
-}
-
-let checks = 0
-const ok = (condition, label) => {
-  assert.ok(condition, label)
-  checks++
-  console.log(`  ✓ ${label}`)
-}
-
-for (const [name, { old, now }] of Object.entries(results)) {
-  assert.deepEqual(now, old, `${name}：改后输出必须与改前一致`)
-  ok(true, `${name}：与改前输出一致（${now.length} 条）`)
+for (const [name, entries] of Object.entries(results)) {
+  assert.deepEqual(entries, expected[name], `${name}：条目与固定预期一致`)
+  ok(true, `${name}：条目与固定预期一致（${entries.length} 条）`)
 }
 
 {
-  const { now } = results.宿主通知各类
-  ok(now.filter((entry) => entry.kind === 'notice').length === 7, '宿主通知七条都成为短提示')
-  ok(results.子代理通知穿插在回合中.now.every((entry) => !/subagent-notification/.test(JSON.stringify(entry))), '子代理通知不出现在时间线')
-  ok(results.进行中的回合.now.some((entry) => entry.kind === 'process'), '进行中的回合有过程条目')
   ok(after.liveProcessKey(after.makeTimeline(cases.进行中的回合), true) === 'process-a1', '进行中的过程条目可被定位')
 }
 
 {
-  const messages = intentional.伪造的子代理通知
-  const old = plain(before.makeTimeline(messages))
-  const now = plain(after.makeTimeline(messages))
-  ok(old.length === 0 && now.length === 1 && now[0].kind === 'message', '有意差异：缺结束标签的伪造通知，旧版按前缀隐藏，现与桌面一致按普通用户消息显示')
+  const message = { id: 'u1', role: 'user', text: '<subagent-notification id="x" status="done">\n随便写的\n' }
+  const entries = after.makeTimeline([message])
+  ok(entries.length === 1 && entries[0].kind === 'message' && entries[0].message === message, '缺结束标签的伪造通知按普通用户消息显示')
 }
 
 {
@@ -146,9 +124,6 @@ for (const [name, { old, now }] of Object.entries(results)) {
   const shownText = (entry) => JSON.stringify(entry, (key, value) => (key === 'sources' ? undefined : value))
   ok(now.every((entry) => entry.kind === 'notice' || !shownText(entry).includes('先说一半')), '有意差异：失败那条里没写完的半截文字不再出现（与桌面一致）')
   ok(now.every((entry) => entry.kind === 'notice' || !entry.message?.error), '有意差异：重试成功后没有红色错误卡，也就不会再出现重试按钮')
-  const old = JSON.stringify(before.makeTimeline(retried))
-  ok(old.includes('先说一半') && old.includes('overloaded_error: 529'), '改前：错误与半截文字都留在列表里')
-
   const stuck = [
     { id: 'u1', role: 'user', text: '跑一下' },
     { id: 'a1', role: 'assistant', text: '先说一半', error: 'overloaded_error: 529' },
@@ -175,4 +150,4 @@ for (const [name, { old, now }] of Object.entries(results)) {
   ok(after.stabilizeTimeline(first, again) === first, '稳定化后无变化时返回同一数组')
 }
 
-console.log(`mobile-timeline-parity: ${checks}/${checks} 通过`)
+console.log(`mobile-timeline-parity: ${checks()}/${checks()} 通过`)

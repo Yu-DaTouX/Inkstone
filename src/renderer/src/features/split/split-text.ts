@@ -1,26 +1,8 @@
 import type { Lang } from '../../i18n'
 
-export interface SplitText {
-  openHere: string
-  swap: string
-  moveHere: string
-  splitLeft: string
-  splitRight: string
-  openWith: string
-  openInSplit: string
-  openBelow: string
-  resizeColumns: string
-  resizeRows: string
-  grip: string
-  prevPane: string
-  nextPane: string
-  activate: (title: string) => string
-  runnerLimit: (limit: number) => string
-  sameCwdRunning: string
-  noRoom: string
-}
+export type SplitText = typeof zh
 
-const zh: SplitText = {
+const zh = {
   openHere: '在此打开',
   swap: '交换',
   moveHere: '移到这里',
@@ -34,8 +16,8 @@ const zh: SplitText = {
   grip: '拖动换位，方向键左右移动',
   prevPane: '上一个会话',
   nextPane: '下一个会话',
-  activate: (title) => `切换到「${title}」`,
-  runnerLimit: (limit) => `最多 ${limit} 个会话能同时运行。其余分屏块先显示记录，点进去时会接管空闲的运行实例。`,
+  activate: (title: string): string => `切换到「${title}」`,
+  runnerLimit: (limit: number): string => `最多 ${limit} 个会话能同时运行。其余分屏块先显示记录，点进去时会接管空闲的运行实例。`,
   sameCwdRunning: '同一目录有会话在运行，切过来先只读打开',
   noRoom: '分屏已满，先关掉一块再打开'
 }

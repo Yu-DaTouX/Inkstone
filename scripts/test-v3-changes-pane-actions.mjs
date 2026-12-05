@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
+import { bundleRendererTestEntry, rendererStubPlugin, writeRendererShims } from './lib/renderer-test-bundle.mjs'
+import { REACT_SHIM_CORE, makeHookRuntime, treeQueries, flushRenders } from './lib/v3-test-renderer.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+
 import { readdirSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve, normalize } from 'node:path'
+
+import { join, resolve } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
-import { fillMissingExports } from './lib/stub-exports.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const posix = (p) => p.replace(/\\/g, '/')
@@ -29,31 +30,15 @@ function importedNames(fromPattern) {
   return [...names]
 }
 
-const REACT_SHIM = `const rt = () => globalThis.__V3_HOOKS
-export const Fragment = Symbol.for('v3.fragment')
-export function useState(init) { return rt().useState(init) }
-export function useEffect(fn, deps) { return rt().useEffect(fn, deps) }
-export function useLayoutEffect(fn, deps) { return rt().useEffect(fn, deps) }
-export function useInsertionEffect() {}
-export function useRef(init) { return rt().useRef(init) }
+const REACT_SHIM = `${REACT_SHIM_CORE}export function useInsertionEffect() {}
 export function useMemo(fn, deps) { return rt().useMemo(fn, deps) }
 export function useCallback(fn, deps) { return rt().useCallback(fn, deps) }
-export function useId() { return rt().useId() }
 export function useContext(ctx) { return ctx && '__value' in ctx ? ctx.__value : null }
 export function createContext(value) { return { __isContext: true, __value: value, Provider: (p) => (p ? p.children : null) } }
 export function createElement(type, props, ...children) { const out = props ? { ...props } : {}; if (children.length) out.children = children.length === 1 ? children[0] : children; return { type, props: out, key: out.key === undefined ? null : out.key } }
 export function useSyncExternalStore(_sub, getSnapshot) { return getSnapshot() }
-export function forwardRef(fn) { return fn }
-export function memo(fn) { return fn }
 export function isValidElement(el) { return !!el && typeof el === 'object' && 'type' in el && 'props' in el }
 export default { Fragment, useSyncExternalStore, useState, useEffect, useLayoutEffect, useInsertionEffect, useRef, useMemo, useCallback, useId, useContext, createContext, createElement, forwardRef, memo, isValidElement }
-`
-
-const JSX_SHIM = `import { createElement, Fragment } from './react-shim.mjs'
-export { Fragment }
-export function jsx(type, props, key) { const el = createElement(type, props); if (key !== undefined) el.key = key; return el }
-export const jsxs = jsx
-export const jsxDEV = jsx
 `
 
 const UI_STUB = [...importedNames(/['"](?:\.\.\/)+ui['"]/), 'TextField']
@@ -83,55 +68,23 @@ const LUCIDE_STUB = importedNames(/['"]lucide-react['"]/)
   .map((name) => `export function ${name}() { return null }`)
   .join('\n')
 
-function makeStubMap() {
-  return new Map(
-    Object.entries({
-      'src/renderer/src/ui/index.ts': UI_STUB,
-      'src/renderer/src/ui/FileTypeIcon.tsx': ICON_STUB,
-      'src/renderer/src/i18n/index.tsx': I18N_STUB,
-      'src/renderer/src/i18n/ui-text.ts': UI_TEXT_STUB,
-      'src/renderer/src/features/workbench/pane-chrome.tsx': CHROME_STUB,
-      'src/renderer/src/features/changes/ChangesFileDiff.tsx': DIFF_STUB,
-      'src/renderer/src/features/changes/BranchPicker.tsx': PICKER_STUB,
-      'src/renderer/src/features/github/CreatePullRequest.tsx': 'export function CreatePullRequestButton(){ return null }'
-    }).map(([rel, src]) => [normalize(resolve(ROOT, rel)), src])
-  )
-}
-
-function stubPlugin(stubMap, reactShimPath, jsxShimPath) {
-  return {
-    name: 'v3-changes-pane-stubs',
-    setup(b) {
-      b.onResolve({ filter: /.*/ }, (args) => {
-        if (args.path === 'react') return { path: reactShimPath }
-        if (args.path === 'react/jsx-runtime') return { path: jsxShimPath }
-        if (args.path === 'react/jsx-dev-runtime') return { path: jsxShimPath }
-        if (args.path === 'lucide-react') return { path: 'v3stub:lucide', namespace: 'v3stub' }
-        if (!args.importer || !args.resolveDir) return undefined
-        const base = resolve(args.resolveDir, args.path)
-        for (const e of ['', '.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.tsx', '/index.js']) {
-          const key = normalize(base + e)
-          if (stubMap.has(key)) return { path: `v3stub:${key}`, namespace: 'v3stub' }
-        }
-        return undefined
-      })
-      b.onLoad({ filter: /.*/, namespace: 'v3stub' }, (args) => {
-        if (args.path === 'v3stub:lucide') return { contents: LUCIDE_STUB, loader: 'js' }
-        const key = args.path.slice('v3stub:'.length)
-        return { contents: fillMissingExports(key, stubMap.get(key) ?? 'export {}'), loader: 'js' }
-      })
-    }
-  }
+const STUB_PATHS = {
+  'src/renderer/src/ui/index.ts': UI_STUB,
+  'src/renderer/src/ui/FileTypeIcon.tsx': ICON_STUB,
+  'src/renderer/src/i18n/index.tsx': I18N_STUB,
+  'src/renderer/src/i18n/ui-text.ts': UI_TEXT_STUB,
+  'src/renderer/src/features/workbench/pane-chrome.tsx': CHROME_STUB,
+  'src/renderer/src/features/changes/ChangesFileDiff.tsx': DIFF_STUB,
+  'src/renderer/src/features/changes/BranchPicker.tsx': PICKER_STUB,
+  'src/renderer/src/features/github/CreatePullRequest.tsx': 'export function CreatePullRequestButton(){ return null }'
 }
 
 async function buildBundle(outdir) {
-  const reactShim = join(outdir, 'react-shim.mjs')
-  const jsxShim = join(outdir, 'jsx-shim.mjs')
-  await writeFile(reactShim, REACT_SHIM)
-  await writeFile(jsxShim, JSX_SHIM)
-  const entry = join(outdir, 'changes-pane-entry.ts')
-  await writeFile(
-    entry,
+  const shims = await writeRendererShims(outdir, REACT_SHIM)
+  const plugin = rendererStubPlugin({
+    name: 'v3-changes-pane-stubs', root: ROOT, paths: STUB_PATHS, packages: { 'lucide-react': LUCIDE_STUB }, shims
+  })
+  return bundleRendererTestEntry(join(outdir, 'changes-pane-entry.ts'),
     `export { ChangesPane } from '${posix(resolve(ROOT, 'src/renderer/src/features/changes/ChangesPane.tsx'))}'
 export { Button } from '${posix(resolve(ROOT, 'src/renderer/src/ui/index.ts'))}'
 export { ChangesFileDiff } from '${posix(resolve(ROOT, 'src/renderer/src/features/changes/ChangesFileDiff.tsx'))}'
@@ -139,147 +92,13 @@ export { ChangesBinaryGroup } from '${posix(resolve(ROOT, 'src/renderer/src/feat
 export { CommitPanel } from '${posix(resolve(ROOT, 'src/renderer/src/features/changes/CommitPanel.tsx'))}'
 export { GitFailureNotice } from '${posix(resolve(ROOT, 'src/renderer/src/features/changes/GitFailureNotice.tsx'))}'
 export { patchLineCounts } from '${posix(resolve(ROOT, 'src/renderer/src/features/changes/patch-line-counts.ts'))}'
-`
-  )
-  const outfile = join(outdir, 'changes-pane-bundle.mjs')
-  await build({
-    entryPoints: [entry],
-    outfile,
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
-    logLevel: 'silent',
-    jsx: 'automatic',
-    resolveExtensions: ['.tsx', '.ts', '.jsx', '.js', '.mjs', '.json'],
-    loader: { '.css': 'empty' },
-    plugins: [stubPlugin(makeStubMap(), reactShim, jsxShim)]
-  })
-  return outfile
+`,
+    join(outdir, 'changes-pane-bundle.mjs'), plugin)
 }
 
-function sameDeps(prev, next) {
-  if (!prev || !next || prev.length !== next.length) return false
-  return prev.every((value, index) => Object.is(value, next[index]))
-}
+const flush = (rt, Component, props, rounds = 8) => flushRenders(rt, Component, props, rounds)
+const { findAllByType } = treeQueries()
 
-function makeHookRuntime() {
-  const rt = {
-    cells: [],
-    idx: 0,
-    effects: [],
-    dirty: false,
-    seq: 0,
-    slot(kind) {
-      const i = rt.idx++
-      let c = rt.cells[i]
-      if (!c || c.kind !== kind) c = rt.cells[i] = { kind, has: false, value: undefined, deps: undefined }
-      return c
-    },
-    useState(init) {
-      const c = rt.slot('state')
-      if (!c.has) {
-        c.value = typeof init === 'function' ? init() : init
-        c.has = true
-      }
-      const set = (v) => {
-        const next = typeof v === 'function' ? v(c.value) : v
-        if (!Object.is(next, c.value)) {
-          c.value = next
-          rt.dirty = true
-        }
-      }
-      return [c.value, set]
-    },
-    useRef(init) {
-      const c = rt.slot('ref')
-      if (!c.has) {
-        c.value = { current: init }
-        c.has = true
-      }
-      return c.value
-    },
-    useMemo(fn, deps) {
-      const c = rt.slot('memo')
-      if (!c.has || deps === undefined || !sameDeps(c.deps, deps)) {
-        c.value = fn()
-        c.deps = deps ? [...deps] : undefined
-        c.has = true
-      }
-      return c.value
-    },
-    useCallback(fn, deps) {
-      const c = rt.slot('callback')
-      if (!c.has || deps === undefined || !sameDeps(c.deps, deps)) {
-        c.value = fn
-        c.deps = deps ? [...deps] : undefined
-        c.has = true
-      }
-      return c.value
-    },
-    useEffect(fn, deps) {
-      const c = rt.slot('effect')
-      const changed = !c.has || deps === undefined || !sameDeps(c.deps, deps)
-      if (changed) {
-        c.deps = deps ? [...deps] : undefined
-        c.has = true
-        rt.effects.push(fn)
-      }
-    },
-    useId() {
-      return `v3id-${rt.seq++}`
-    },
-    render(Component, props) {
-      let tree
-      let guard = 0
-      do {
-        rt.dirty = false
-        rt.idx = 0
-        rt.effects = []
-        tree = Component(props || {})
-        for (const fn of rt.effects) fn()
-      } while (rt.dirty && ++guard < 100)
-      if (guard >= 100) throw new Error('浅渲染未收敛（疑似 effect 里无限 setState）')
-      return tree
-    }
-  }
-  return rt
-}
-
-async function flush(rt, Component, props, rounds = 8) {
-  let tree = null
-  for (let i = 0; i < rounds; i += 1) {
-    await Promise.resolve()
-    await Promise.resolve()
-    tree = rt.render(Component, props)
-  }
-  return tree
-}
-
-function childrenArray(kids) {
-  if (kids === undefined || kids === null || kids === false || kids === true) return []
-  if (Array.isArray(kids)) return kids.flatMap(childrenArray)
-  return [kids]
-}
-
-function walk(node, visit) {
-  if (!node || typeof node !== 'object') return
-  visit(node)
-  for (const kid of childrenArray(node.props?.children)) walk(kid, visit)
-}
-
-function findAllByType(node, type) {
-  const hits = []
-  walk(node, (el) => {
-    if (el?.type === type) hits.push(el)
-  })
-  return hits
-}
-
-function textOf(node) {
-  return childrenArray(node?.props?.children)
-    .map((kid) => (typeof kid === 'string' ? kid : textOf(kid)))
-    .join('')
-}
 
 const HEAD = 'a'.repeat(40)
 const STALE_MESSAGE = '仓库状态在你操作前发生了变化，已为你刷新'
@@ -363,27 +182,25 @@ function expandedDiffs(tree, ChangesFileDiff) {
 }
 
 async function run() {
-  const outdir = await mkdtemp(join(tmpdir(), 'yan-v3-changes-pane-'))
-  const storage = new Map()
-  globalThis.localStorage = {
-    getItem: (key) => (storage.has(String(key)) ? storage.get(String(key)) : null),
-    setItem: (key, value) => storage.set(String(key), String(value)),
-    removeItem: (key) => storage.delete(String(key)),
-    clear: () => storage.clear(),
-    key: () => null,
-    length: 0
-  }
-  globalThis.requestAnimationFrame = (fn) => {
-    try {
-      fn(0)
-    } catch {
+  await withTestDir('yan-v3-changes-pane-', async (outdir) => {
+    const storage = new Map()
+    globalThis.localStorage = {
+      getItem: (key) => (storage.has(String(key)) ? storage.get(String(key)) : null),
+      setItem: (key, value) => storage.set(String(key), String(value)),
+      removeItem: (key) => storage.delete(String(key)),
+      clear: () => storage.clear(),
+      key: () => null,
+      length: 0
     }
-    return 0
-  }
-  globalThis.cancelAnimationFrame = () => {}
-  globalThis.__V3_HOOKS = makeHookRuntime()
-
-  try {
+    globalThis.requestAnimationFrame = (fn) => {
+      try {
+        fn(0)
+      } catch {
+      }
+      return 0
+    }
+    globalThis.cancelAnimationFrame = () => {}
+    globalThis.__V3_HOOKS = makeHookRuntime()
     const mod = await import(pathToFileURL(await buildBundle(outdir)).href)
     const { ChangesPane, CommitPanel, GitFailureNotice } = mod
     const owner = { key: 'sess-a', cwd: 'C:/proj/demo', active: true }
@@ -506,9 +323,7 @@ async function run() {
     }
 
     console.log('test-v3-changes-pane-actions: 全部通过')
-  } finally {
-    await rm(outdir, { recursive: true, force: true })
-  }
+  })
 }
 
 run().catch((error) => {

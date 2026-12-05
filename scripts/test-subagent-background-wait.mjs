@@ -1,17 +1,11 @@
 import './lib/test-isolate.mjs'
+import { pollFor } from './lib/subagent-test-fixtures.mjs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
 
-async function waitFor(predicate, timeoutMs = 5000) {
-  const started = Date.now()
-  while (Date.now() - started < timeoutMs) {
-    if (predicate()) return true
-    await new Promise((done) => setTimeout(done, 20))
-  }
-  return predicate()
-}
+const waitFor = (predicate, timeoutMs = 5000) => pollFor(predicate, timeoutMs)
 
 function makeRpc() {
   const handlers = new Map()

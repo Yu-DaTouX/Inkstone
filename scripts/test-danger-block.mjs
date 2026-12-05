@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { withTestDir } from './lib/test-env.mjs'
+import { createTestReport } from './lib/test-report.mjs'
+import { readFile, writeFile } from 'node:fs/promises'
+
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -9,21 +11,10 @@ import { build } from 'esbuild'
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const posix = (p) => p.replace(/\\/g, '/')
 
-let pass = 0
-let fail = 0
-function ok(cond, label, detail) {
-  if (cond) {
-    pass += 1
-    process.stdout.write(`  ✓ ${label}\n`)
-  } else {
-    fail += 1
-    process.stdout.write(`  ✗ ${label}  ← 实际: ${detail === undefined ? '' : JSON.stringify(detail)}\n`)
-  }
-}
+const { report, ok } = createTestReport()
 
 async function run() {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-danger-block-'))
-  try {
+  await withTestDir('inkstone-danger-block-', async (dir) => {
     const entry = join(dir, 'entry.ts')
     const shared = posix(join(ROOT, 'src/shared'))
     await writeFile(entry, `export * from '${shared}/danger-block.ts'`)
@@ -66,11 +57,9 @@ async function run() {
     ok(Number.isFinite(guardTimeout), '能读出扩展自己的确认超时', declared?.[1])
     ok(guardTimeout > broker.APPROVAL_TIMEOUT_MS, `扩展确认超时 ${guardTimeout}ms 长于宿主审批超时 ${broker.APPROVAL_TIMEOUT_MS}ms：先拿到 no-answer → 显示「未答复」而不是宿主故障`, [guardTimeout, broker.APPROVAL_TIMEOUT_MS])
 
-    process.stdout.write(`\n结果：${pass} 通过，${fail} 失败\n`)
-    if (fail > 0 || pass === 0) process.exitCode = 1
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+    process.stdout.write(`\n结果：${report.pass} 通过，${report.fail} 失败\n`)
+    if (report.fail > 0 || report.pass === 0) process.exitCode = 1
+  })
 }
 
 run().catch((err) => {

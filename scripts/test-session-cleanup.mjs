@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createTestReport } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
+import { sessionElectronStub } from './lib/electron-test-fixtures.mjs'
 
 const DAY = 86_400_000
 const root = await mkdtemp(join(tmpdir(), 'yan-session-cleanup-'))
@@ -19,37 +21,7 @@ process.env.YAN_PI_DIR = piDir
 for (const dir of [dataDir, sessionsDir, piDir]) await mkdir(dir, { recursive: true })
 await writeFile(join(dataDir, 'desktop.json'), JSON.stringify({ projects: [] }))
 
-const report = { pass: 0, fail: 0 }
-async function check(message, fn) {
-  try {
-    await fn()
-    report.pass += 1
-    process.stdout.write(`  ✓ ${message}\n`)
-  } catch (error) {
-    report.fail += 1
-    process.stdout.write(`  ✗ ${message}\n    ${error instanceof Error ? error.message : String(error)}\n`)
-  }
-}
-
-const electronStub = {
-  name: 'electron-stub',
-  setup(b) {
-    b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'fixture' }))
-    b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
-      loader: 'js',
-      contents: [
-        'export const shell = { openPath: async () => "" }',
-        'export const app = { getPath: () => process.env.YAN_DATA_DIR, getLocale: () => "zh-CN", isPackaged: false, getVersion: () => "0.0.0" }',
-        'export const dialog = { showMessageBox: async () => ({ response: 1 }) }',
-        'export const ipcMain = { handle: () => undefined }',
-        'export const BrowserWindow = class {}',
-        'export const safeStorage = { isEncryptionAvailable: () => false, encryptString: (value) => Buffer.from(String(value)), decryptString: (value) => Buffer.from(value).toString() }',
-        'export const nativeImage = { createFromBuffer: () => ({ isEmpty: () => true, resize: () => ({}) }) }'
-      ].join('\n')
-    }))
-  }
-}
-
+const { report, check } = createTestReport()
 const outfile = join(root, 'sessions.mjs')
 const entry = join(root, 'entry.ts')
 const sourceOf = (relative) => fileURLToPath(new URL(relative, import.meta.url)).replace(/\\/g, '/')
@@ -57,14 +29,11 @@ await writeFile(
   entry,
   `export { deleteSession, isSessionFileInSessionsDir, sessionsToDelete, restoreSession, onSessionPurged, runSessionPurgeQueue, startSessionPurgeSweep } from '${sourceOf('../src/main/sessions.ts')}'`
 )
-await build({
+await bundleTest({
   entryPoints: [entry],
   outfile,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   logLevel: 'warning',
-  plugins: [electronStub]
+  plugins: [sessionElectronStub]
 })
 
 const sessionSkillsDir = (id) => join(dataDir, 'capabilities', 'session-skills', id)

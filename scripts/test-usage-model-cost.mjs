@@ -1,11 +1,10 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
 const entry = fileURLToPath(new URL('../src/renderer/src/features/settings/usage/usage-model.ts', import.meta.url))
-const result = await build({ entryPoints: [entry], bundle: true, write: false, platform: 'node', format: 'esm', logLevel: 'silent' })
-const { usageModelFree } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
+const { usageModelFree } = await importTestBundle({ entryPoints: [entry] })
 
 const models = [
   { provider: 'openrouter', id: 'qwen/qwen3-coder:free', cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },

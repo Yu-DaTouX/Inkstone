@@ -1,16 +1,16 @@
 import { runSuite } from './lib/test-suite.mjs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { withTestDir } from './lib/test-env.mjs'
+import { mkdir, writeFile } from 'node:fs/promises'
+
 import { join, resolve } from 'node:path'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { validateCwd } = await compile('src/main/cwd-validation.ts')
-  const root = await mkdtemp(join(tmpdir(), 'inkstone-cwd-validation-'))
-  const dir = join(root, 'project')
-  const file = join(root, 'file.txt')
-  await mkdir(dir)
-  await writeFile(file, 'x')
-  try {
+  await withTestDir('inkstone-cwd-validation-', async (root) => {
+    const dir = join(root, 'project')
+    const file = join(root, 'file.txt')
+    await mkdir(dir)
+    await writeFile(file, 'x')
     {
       const empty = await validateCwd('')
       ok(empty.ok === false && empty.error === '工作目录不能为空', '空字符串 → 明确文案')
@@ -49,7 +49,5 @@ await runSuite(import.meta.url, async (ok, compile) => {
       const failed = await validateCwd('')
       ok(!('cwd' in failed), '失败结果不带 cwd 字段')
     }
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 })

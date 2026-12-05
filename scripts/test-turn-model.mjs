@@ -1,15 +1,15 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
 import ts from 'typescript'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+
+import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build, transform } from 'esbuild'
 
-const temp = await mkdtemp(join(tmpdir(), 'inkstone-turn-model-'))
-try {
+await withTestDir('inkstone-turn-model-', async (temp) => {
   await build({
     entryPoints: { turns: 'src/shared/turns.ts', normalize: 'src/main/normalize.ts' },
     bundle: true, platform: 'node', format: 'esm', outdir: temp, outExtension: { '.js': '.mjs' }, logLevel: 'silent'
@@ -81,6 +81,4 @@ try {
   state.stats.contextUsage = { tokens: null, contextWindow: 32000, modelKey: 'vmfix/auto' }
   check(!context.useContextUsage().known && context.useContextUsage().percent === null, '压缩后用量未知不伪造比例')
   console.log(`turn-model: ${count} 项历史/回合与上下文展示检查通过`)
-} finally {
-  await rm(temp, { recursive: true, force: true })
-}
+})

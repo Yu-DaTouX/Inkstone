@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { installSsrGlobals as installGlobals } from './lib/v3-test-renderer.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -20,40 +21,6 @@ const ok = (condition, label, detail) => {
 
 function abs(rel) {
   return normalize(resolve(ROOT, rel))
-}
-
-function installGlobals() {
-  const storage = new Map()
-  globalThis.localStorage = {
-    getItem: (k) => (storage.has(String(k)) ? storage.get(String(k)) : null),
-    setItem: (k, v) => storage.set(String(k), String(v)),
-    removeItem: (k) => storage.delete(String(k)),
-    clear: () => storage.clear()
-  }
-  function ElementShim() {}
-  ElementShim.prototype = { focus() {}, blur() {}, addEventListener() {}, removeEventListener() {} }
-  globalThis.HTMLElement = ElementShim
-  globalThis.Element = ElementShim
-  globalThis.Node = ElementShim
-  globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' })
-  globalThis.window = {
-    yan: new Proxy({}, { get: () => async () => undefined }),
-    HTMLElement: ElementShim,
-    Element: ElementShim,
-    Node: ElementShim,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    getComputedStyle: globalThis.getComputedStyle,
-    screen: { orientation: { angle: 0 } },
-    location: { href: 'http://localhost/' }
-  }
-  globalThis.document = {
-    readyState: 'loading',
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    documentElement: {},
-    visibilityState: 'visible'
-  }
 }
 
 async function buildBundle(outdir) {

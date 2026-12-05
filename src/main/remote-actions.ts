@@ -11,7 +11,6 @@ import {
 } from '../shared/remote-protocol'
 import type { RemoteOperationResult, RemoteServerHandlers } from './remote-server'
 
-export const ACTION_MAX_BODY_BYTES = 64 * 1024
 export const VOICE_MAX_BODY_BYTES = 6 * 1024 * 1024
 export const MAX_MESSAGE_CHARS = 20_000
 const MAX_NAME_CHARS = 200

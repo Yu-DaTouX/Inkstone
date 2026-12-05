@@ -1,6 +1,6 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
 let checks = 0
 const ok = (condition, message, detail) => {
@@ -8,16 +8,10 @@ const ok = (condition, message, detail) => {
   checks++
 }
 
-const built = await build({
+const mod = await importTestBundle({
   entryPoints: ['src/main/browser/permission-boundary.ts'],
-  bundle: true,
-  write: false,
-  format: 'esm',
-  platform: 'node',
-  packages: 'external',
-  logLevel: 'silent'
+  packages: 'external'
 })
-const mod = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`)
 const { installSessionPermissionBoundary, trustedFrameTrust, mainFrameOnly, permissionOriginKey } = mod
 
 const session = () => {

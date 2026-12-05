@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { mkdtemp, mkdir, readdir, readFile, rm, rmdir, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -83,8 +84,7 @@ async function runCodexAuthIpcTests(ok, build) {
     await handlers.get('yan:codexAccountRemove')('current')
     ok(called('restartAgent').length === 1, 'IPC：删除当前账号后刷新凭证')
 
-    const backupDir = await mkdtemp(join(tmpdir(), 'yan-ipc-backups-'))
-    try {
+    await withTestDir('yan-ipc-backups-', async (backupDir) => {
       const plain = join(backupDir, 'api-keys.json.plaintext-20260101T000000Z-aaaaaa.bak')
       await writeFile(plain, '{"k":"sk-plain"}', 'utf8')
       reset({ removeCredentialBackups: async (remove) => { await remove(plain); return { removed: [plain], failed: [], skipped: [] } } })
@@ -93,9 +93,7 @@ async function runCodexAuthIpcTests(ok, build) {
       reset({ credentialBackupProgress: { count: 2, startsLeft: 3, daysLeft: 4 } })
       const progress = await handlers.get('yan:credentialBackups')()
       ok(progress.count === 2 && progress.startsLeft === 3 && progress.daysLeft === 4, 'IPC：备份数量与自动删除进度原样交给设置页')
-    } finally {
-      await rm(backupDir, { recursive: true, force: true })
-    }
+    })
 
     reset({ captureActiveCodexAccount: () => { throw new Error('store broken') } })
     r = await handlers.get('yan:codexLogin')()

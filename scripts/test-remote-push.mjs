@@ -1,11 +1,11 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { readFileSync } from 'node:fs'
-import { build } from 'esbuild'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'inkstone-remote-push-'))
 const sessionsDir = join(root, 'sessions')
@@ -23,11 +23,10 @@ process.env.YAN_PI_DIR = join(root, 'pi')
 process.env.YAN_SESSIONS_DIR = sessionsDir
 process.env.YAN_USER_DATA = join(root, 'electron')
 
-const electronStub = {
-  name: 'electron-stub',
-  setup(build) {
-    build.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'electron-stub' }))
-    build.onLoad({ filter: /.*/, namespace: 'electron-stub' }, () => ({
+const electronStub = testModulePlugin('electron-stub', {
+  namespace: "electron-stub",
+  imports: [[/^electron$/, 'electron']],
+  load: () => ({
       contents: [
         'export const app = { getPath: () => process.env.YAN_USER_DATA, getName: () => "stub", getVersion: () => "0.0.0", whenReady: async () => undefined, on() {}, once() {}, quit() {}, isPackaged: false }',
         'export const nativeImage = { createFromBuffer: () => ({ isEmpty: () => true }), createFromPath: () => ({ isEmpty: () => true }) }',
@@ -45,14 +44,12 @@ const electronStub = {
         'export default {}'
       ].join('\n'),
       loader: 'js'
-    }))
-  }
-}
+    })
+})
 
 try {
   const outfile = join(root, 'remote-host.mjs')
-  await build({ entryPoints: ['src/main/remote-host.ts'], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', plugins: [electronStub] })
-  const host = await import(pathToFileURL(outfile).href)
+  const host = await importTestOutput({ entryPoints: ['src/main/remote-host.ts'], outfile, logLevel: 'silent', plugins: [electronStub] })
 
   const runner = { id: 'run-1', runId: 'r1', sessionId: 's-branch', projectId: 'p1', generation: 1, cwd: 'C:\\Users\\someone\\private-project', running: true, waiting: false, failed: false, conn: 'connected', createdAt: 1, lastActiveAt: 2, isActive: true, sessionFile: 'C:\\Users\\someone\\sessions\\s-branch.jsonl' }
   const state = { sessionId: 's-branch', cwd: 'C:\\Users\\someone\\private-project', sessionFile: 'C:\\Users\\someone\\sessions\\s-branch.jsonl', thinkingLevel: 'off', availableThinkingLevels: ['off'], isStreaming: false, isCompacting: false, messageCount: 2, pendingMessageCount: 0 }

@@ -1,62 +1,20 @@
 import './lib/test-isolate.mjs'
+import { makeRunnerAgent } from './lib/runner-test-fixture.mjs'
+
 export function runRunnerTests(ok, RunnerRegistry) {
-  const mkAgent = () => {
-    const calls = { start: 0, stop: 0, switchSession: [], newSession: 0, restoredQueues: [] }
-    return {
-      calls,
-      state: { sessionId: 's', sessionFile: undefined, isAgentRunning: false, isStreaming: false, isCompacting: false, cwd: 'C:/p' },
-      pending: 0,
-      queue: { steering: [], followUp: [] },
-      capabilityGeneration: 1,
-      restoreResult: { ok: true },
-      bashRunning: false,
-      wrote: true,
-      hasWrittenThisRun() {
-        return this.wrote
-      },
-      getState() {
-        return this.state
-      },
-      getPendingUiCount() {
-        return this.pending
-      },
-      hasRunningBash() {
-        return this.bashRunning
-      },
-      getConn() {
-        return { state: 'ready', detail: '' }
-      },
-      setRunnerGeneration(generation) {
-        this.capabilityGeneration = generation
-      },
-      async start() {
-        calls.start++
-        return { ok: true }
-      },
-      async stop() {
-        calls.stop++
-      },
-      async switchSession(p) {
-        calls.switchSession.push(p)
-        this.state = { ...this.state, sessionFile: p }
-        return { ok: true }
-      },
-      async newSession() {
-        calls.newSession++
-        this.state = { ...this.state, sessionFile: undefined }
-        return { ok: true }
-      },
-      queueSnapshot() {
-        return structuredClone(this.queue)
-      },
-      async restoreQueueSnapshot(snapshot) {
-        calls.restoredQueues.push(structuredClone(snapshot))
-        if (!this.restoreResult.ok) return this.restoreResult
-        this.queue = structuredClone(snapshot)
-        return { ok: true }
-      }
+  const mkAgent = () => makeRunnerAgent({
+    calls: { restoredQueues: [] },
+    capabilityGeneration: 1,
+    restoreResult: { ok: true },
+    wrote: true,
+    hasWrittenThisRun() { return this.wrote },
+    async restoreQueueSnapshot(snapshot) {
+      this.calls.restoredQueues.push(structuredClone(snapshot))
+      if (!this.restoreResult.ok) return this.restoreResult
+      this.queue = structuredClone(snapshot)
+      return { ok: true }
     }
-  }
+  })
 
   const made = []
   const make = () => {

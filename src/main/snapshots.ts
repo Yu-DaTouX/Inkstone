@@ -3,10 +3,9 @@ import { readFileSync, statSync } from 'node:fs'
 import { readFile, readdir, realpath, stat } from 'node:fs/promises'
 import { join, relative, resolve as resolvePath, sep } from 'node:path'
 import { createHash } from 'node:crypto'
-import { spawn } from 'node:child_process'
 import type { FileDiff, FileSnapshotSide, WorkspaceChangeFile, WorkspaceChanges } from '../shared/ipc'
-import { gitRun, killProcessTree, repoFilterGuard, resolveRepo } from './git-service'
-import { AUTO_READ_GIT_ENV, sanitizedGitEnv } from './git-run-policy'
+import { gitReadLimited, gitRun, repoFilterGuard, resolveRepo } from './git-service'
+import { AUTO_READ_GIT_ENV } from './git-run-policy'
 import { parseStatusV2 } from '../shared/git'
 import type { GitStatusEntry, GitStatusParse } from '../shared/git'
 
@@ -599,40 +598,6 @@ function compareDirtyEntries(b: TreeEntry, a: TreeEntry): { status: WorkspaceCha
   return null
 }
 
-function gitBlobBuffer(root: string, spec: string, maxBytes: number): Promise<Buffer | null> {
-  return new Promise((settle) => {
-    const child = spawn('git', ['-c', 'core.quotepath=false', 'cat-file', 'blob', spec], {
-      cwd: root,
-      windowsHide: true,
-      env: sanitizedGitEnv(process.env, GIT_ENV_OVERRIDE)
-    })
-    const chunks: Buffer[] = []
-    let bytes = 0
-    let failed = false
-    const timer = setTimeout(() => {
-      failed = true
-      killProcessTree(child)
-    }, GIT_CALL_TIMEOUT)
-    child.stdout.on('data', (chunk: Buffer) => {
-      bytes += chunk.length
-      if (bytes > maxBytes) {
-        failed = true
-        killProcessTree(child)
-        return
-      }
-      chunks.push(chunk)
-    })
-    child.on('error', () => {
-      clearTimeout(timer)
-      settle(null)
-    })
-    child.on('close', (code) => {
-      clearTimeout(timer)
-      settle(code === 0 && !failed ? Buffer.concat(chunks) : null)
-    })
-  })
-}
-
 async function fetchBlob(
   gitRoot: string,
   rev: string,
@@ -645,7 +610,9 @@ async function fetchBlob(
   const size = Number(sized.stdout.trim())
   if (!Number.isFinite(size)) return { exists: false, size: -1 }
   if (size > TREE_CONTENT_MAX_BYTES || size > budgetRef.value) return { exists: true, size }
-  const buf = await gitBlobBuffer(gitRoot, spec, TREE_CONTENT_MAX_BYTES)
+  const buf = await gitReadLimited(gitRoot, ['cat-file', 'blob', spec], {
+    maxBytes: TREE_CONTENT_MAX_BYTES, timeout: GIT_CALL_TIMEOUT, env: GIT_ENV_OVERRIDE
+  })
   if (!buf) return { exists: true, size }
   budgetRef.value -= buf.byteLength
   const text = buf.toString('utf8')

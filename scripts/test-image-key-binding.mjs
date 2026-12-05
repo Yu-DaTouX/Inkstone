@@ -1,31 +1,13 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'yan-image-key-binding-'))
 const originalEnv = { ...process.env }
-let checks = 0
-const ok = (condition, message) => {
-  assert.ok(condition, message)
-  checks++
-}
-
-const built = await build({
-  stdin: {
-    contents: "export * from './src/main/image-config.ts'; export * from './src/main/image-credentials.ts';",
-    resolveDir: process.cwd(),
-    sourcefile: 'image-key-binding-fixture.ts'
-  },
-  bundle: true,
-  write: false,
-  format: 'esm',
-  platform: 'node',
-  packages: 'external',
-  logLevel: 'silent'
-})
+const { ok, count: checks } = createCountingAssertions()
 
 try {
   for (const name of Object.keys(process.env)) {
@@ -33,7 +15,14 @@ try {
   }
   process.env.YAN_DATA_DIR = root
   process.env.YAN_PI_DIR = join(root, 'pi')
-  const mod = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`)
+  const mod = await importTestBundle({
+  stdin: {
+    contents: "export * from './src/main/image-config.ts'; export * from './src/main/image-credentials.ts';",
+    resolveDir: process.cwd(),
+    sourcefile: 'image-key-binding-fixture.ts'
+  },
+  packages: 'external'
+})
   const { updateImageConfig, setImageKey, clearImageKey, imageFileKey, normalizeImageEndpoint, refreshImageConfig, hostImageCredentials } = mod
   const configFile = join(root, 'image-config.json')
   const keyInFile = async (service) => {
@@ -110,7 +99,7 @@ try {
   await refreshImageConfig()
   ok(JSON.parse(await readFile(configFile, 'utf8')).baseUrl === 'https://settings-two.example/v1', '被拒绝的地址不会写进配置')
 
-  console.log(`image-key-binding: ${checks} checks passed (synthetic config only, no network)`)
+  console.log(`image-key-binding: ${checks()} checks passed (synthetic config only, no network)`)
 } finally {
   for (const name of Object.keys(process.env)) if (!(name in originalEnv)) delete process.env[name]
   Object.assign(process.env, originalEnv)

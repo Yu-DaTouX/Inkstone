@@ -1,11 +1,10 @@
 ;(async () => {
   const out = []
+  const { wait: sleep, query: q } = window.__yanProbe
   const ok = (c, s, detail) => {
     out.push((c ? '  ✓ ' : '  ✗ ') + s + (detail !== undefined && !c ? '  ' + JSON.stringify(detail) : ''))
     return !!c
   }
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-  const q = (sel) => document.querySelector(sel)
   const store = window.__yanStore
   const st = () => store.getState()
 

@@ -195,10 +195,6 @@ async function runCapabilityTests(ok, mod) {
   ok(catalogKey('Qwen/Qwen3.8-Max') === 'qwen3-8-max' && catalogKey('x:free') === 'x', '键去掉厂商前缀、:free 与点号差异')
   ok(catalogKey(' deepseek/deepseek-v4-pro ') === catalogKey('deepseek-v4-pro'), '带不带厂商前缀查到同一个键')
 
-  const { spawnSync } = await import('node:child_process')
-  const fresh = spawnSync(process.execPath, ['scripts/build-model-capabilities.mjs', '--check'], { encoding: 'utf8' })
-  ok(fresh.status === 0, 'resources/pi-extensions/generated/model-capabilities.mjs 与 TS 源一致', (fresh.stderr || fresh.stdout).trim())
-
   const catalog = {
     'claude-sonnet-5-5': { provider: 'anthropic', api: 'anthropic-messages', reasoning: true, input: ['text', 'image'], contextWindow: 1000000, maxTokens: 128000, thinkingLevelMap: { off: null, max: 'max' } },
     'gpt-6-astra': { provider: 'openai', api: 'openai-responses', reasoning: true, maxTokens: 128000, thinkingLevelMap: { off: null, xhigh: 'xhigh' } },

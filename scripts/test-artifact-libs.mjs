@@ -1,37 +1,29 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { createCountingAssertions } from './lib/test-report.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { join, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { fileURLToPath } from 'node:url'
+import { runInNewContext } from 'node:vm'
+import { importTestOutput } from './lib/test-bundle.mjs'
+import { withArtifactLibraryFixture } from './lib/artifact-test-fixtures.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '..')
-const dir = await mkdtemp(join(tmpdir(), 'yan-artifact-libs-'))
-let checks = 0
-const ok = (condition, label) => {
-  assert.ok(condition, label)
-  checks++
-}
-
-try {
+await withTestDir('yan-artifact-libs-', async (dir) => {
+  const { ok, count: checks } = createCountingAssertions()
   const outfile = join(dir, 'libs.mjs')
-  await build({
+  const { inlineArtifactLibs, usesArtifactLibs, withPreviewRuntime, withBundledLibs } = await importTestOutput({
     stdin: {
       contents: [
         "export { inlineArtifactLibs, usesArtifactLibs } from './src/shared/html-artifact-libs'",
-        "export { withPreviewRuntime } from './src/shared/html-artifact-preview'"
+        "export { withPreviewRuntime } from './src/shared/html-artifact-preview'",
+        "export { withBundledLibs } from './src/main/artifact-libs'"
       ].join('\n'),
       resolveDir: ROOT,
       loader: 'ts'
     },
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     outfile,
     logLevel: 'silent'
   })
-  const { inlineArtifactLibs, usesArtifactLibs, withPreviewRuntime } = await import(pathToFileURL(outfile).href)
   const lib = 'var THREE={a:"$&$1",b:"</script>"}'
   const read = (name) => (name === 'three' ? lib : null)
 
@@ -55,10 +47,15 @@ try {
   const bodyOffset = html.indexOf('<body>')
   ok(new RegExp(`<body[^>]*="${bodyOffset}"`).test(served), 'source offsets after the library refer to the original file')
 
-  const real = await readFile(join(ROOT, 'resources', 'skills', 'artifact', 'vendor', 'three.min.js'), 'utf8')
-  ok(!/<\/script/i.test(real) && /three\.js 0\.\d+\.\d+ \(MIT\)/.test(real.slice(0, 200)), 'bundled three.min.js is safe to inline and carries its license banner')
+  await withArtifactLibraryFixture(dir, (real) => {
+    ok(!/<\/script/i.test(real) && /three\.js 0\.\d+\.\d+ \(MIT\)/.test(real.slice(0, 200)), 'bundled three.min.js is safe to inline and carries its license banner')
+    const bundledHtml = withBundledLibs(html)
+    ok(bundledHtml === inlineArtifactLibs(html, () => real), 'reads the offline bundle from the packaged skill resource path')
+    const THREE = runInNewContext(`${real}\nTHREE`)
+    const font = new THREE.FontLoader().parse(THREE.fonts.helvetikerBold)
+    const geometry = new THREE.TextGeometry('Inkstone', { font, size: 1, depth: 0.2 })
+    ok(geometry.getAttribute('position').count > 0 && new THREE.RoomEnvironment().children.length > 0, 'exports the font, geometry and environment without remote resources')
+  })
 
-  console.log(`artifact-libs: ${checks} checks passed`)
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+  console.log(`artifact-libs: ${checks()} checks passed`)
+})

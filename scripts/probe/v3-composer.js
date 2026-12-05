@@ -1,45 +1,15 @@
 ;(async () => {
   const out = []
-  const check = (condition, label) => {
-    out.push(`  ${condition ? '✓' : '✗'} ${label}`)
-    return !!condition
-  }
+  const probe = window.__yanProbe
+  const { wait, byTestId: q } = probe
+  const check = probe.checkLines(out)
   const note = (label) => out.push(`  · ${label}`)
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-  const until = async (predicate, timeout = 5000) => {
-    const end = Date.now() + timeout
-    while (Date.now() < end) {
-      try {
-        if (predicate()) return true
-      } catch {
-      }
-      await wait(50)
-    }
-    return false
-  }
-  const q = (testId) => document.querySelector(`[data-testid="${testId}"]`)
+  const until = (predicate, timeout = 5000) => probe.until(predicate, timeout)
   const store = window.__yanStore
   const LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
   const composer = window.__yanComposer
   const setValue = (el, text) => composer.set(text, el)
-  const pointer = (type, target, x, y) =>
-    target.dispatchEvent(
-      new PointerEvent(type, {
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-        pointerId: 7,
-        pointerType: 'mouse',
-        isPrimary: true,
-        button: 0,
-        buttons: type === 'pointerup' ? 0 : 1,
-        clientX: x,
-        clientY: y,
-        pageX: x,
-        pageY: y
-      })
-    )
 
   try {
     out.push('=== v3 输入框底栏（隔离探针）===')

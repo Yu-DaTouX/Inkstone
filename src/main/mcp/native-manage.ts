@@ -1,3 +1,4 @@
+import { asRecord } from '../../shared/json-object'
 import { readFile } from 'node:fs/promises'
 import type { NativeMcpServerListView } from '../../shared/mcp-native'
 import type { NativeMcpManageAction, NativeMcpManageResult } from '../../shared/ipc'
@@ -7,10 +8,6 @@ import { pick } from '../../shared/ui-lang'
 const MANAGE_ACTIONS = new Set<NativeMcpManageAction>(['enable', 'disable', 'remove'])
 
 type ServerMap = Record<string, unknown>
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
-}
 
 function isOverrideEntry(entry: Record<string, unknown>): boolean {
   return entry.command === undefined && entry.url === undefined && entry.type === undefined

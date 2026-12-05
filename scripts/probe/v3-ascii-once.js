@@ -1,8 +1,9 @@
 ;(async () => {
   const out = []
+  const probe = window.__yanProbe
+  const { wait, byTestId: query } = probe
   const check = (condition, label) => out.push(`  ${condition ? '✓' : '✗'} ${label}`)
   const note = (label) => out.push(`  • ${label}`)
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   const until = async (predicate, timeout = 4000) => {
     const end = Date.now() + timeout
     while (Date.now() < end) {
@@ -11,18 +12,7 @@
     }
     return false
   }
-  const untilAsync = async (predicate, timeout = 4000) => {
-    const end = Date.now() + timeout
-    while (Date.now() < end) {
-      try {
-        if (await predicate()) return true
-      } catch {
-      }
-      await wait(100)
-    }
-    return false
-  }
-  const query = (testId) => document.querySelector(`[data-testid="${testId}"]`)
+  const untilAsync = (predicate, timeout = 4000) => probe.untilAsync(predicate, timeout)
   const store = window.__yanStore
   let spaceListener
   try {

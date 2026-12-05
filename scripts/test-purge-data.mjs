@@ -1,7 +1,8 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { existsSync, symlinkSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, writeFile } from 'node:fs/promises'
+
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { runSuite } from './lib/test-suite.mjs'
@@ -9,8 +10,7 @@ import { runSuite } from './lib/test-suite.mjs'
 await runSuite(import.meta.url, async (ok) => {
   console.log('\n--- 卸载时清理本机数据 ---')
   const { purge, purgeTargets } = await import(pathToFileURL(resolve('resources/purge-data.mjs')).href)
-  const root = await mkdtemp(join(tmpdir(), 'yan-purge-'))
-  try {
+  await withTestDir('yan-purge-', async (root) => {
     const home = join(root, 'home')
     const env = { USERPROFILE: home, APPDATA: join(root, 'roaming'), LOCALAPPDATA: join(root, 'local') }
 
@@ -84,7 +84,5 @@ await runSuite(import.meta.url, async (ok) => {
     const absent = purge({ USERPROFILE: join(root, 'home5'), APPDATA: join(root, 'roaming5'), LOCALAPPDATA: join(root, 'local5') })
     ok(absent.failed.length === 0, '目录不存在不算失败')
     ok(absent.skipped.every((item) => item.reason === 'missing'), '目录不存在记为 missing')
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 })

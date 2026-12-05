@@ -1,4 +1,4 @@
-import { v3Dark, v3Light } from './theme.v3.generated'
+import tokens from '../../src/renderer/src/design/tokens.json'
 import type { Palette } from './theme'
 
 export const THEME_V3_ENABLED = true
@@ -9,49 +9,52 @@ export interface PaletteV3 extends Palette {
   onInk: string
 }
 
-function mapPalette(c: typeof v3Light | typeof v3Dark): PaletteV3 {
+function mapPalette(index: 0 | 1): PaletteV3 {
+  const color = (name: keyof typeof tokens.color) => tokens.color[name][index]
   return {
-    bg0: c.bg,
-    bg1: c.side,
-    bg2: c.surface,
-    bg3: c.hover,
-    bubble: c.bubble,
-    field: c.field,
-    surface: c.surface,
-    surface3: c['surface-3'],
-    sunken: c.sunken,
-    border: c.line2,
-    borderSoft: c.line,
-    borderStr: c.line2,
-    fg: c.fg,
-    fgDim: c.fg2,
-    fgMute: c.fg3,
-    accent: c.accentT,
-    accentSoft: c.sel,
-    accentLine: c.accent,
-    onAccent: c.onInk,
-    ok: c.runT,
-    online: c.ok,
-    warn: c.askT,
-    warnSoft: c.askBg,
-    err: c.failT,
-    errSoft: c.failBg,
-    fail: c.fail,
-    onFill: c.onFill,
-    add: c.add,
-    del: c.del,
-    press: c.press,
-    codeInline: c.codeInlineBg,
-    btnPrimary: c.btnPrimary,
-    onBtnPrimary: c.onBtnPrimary,
-    ink: c.ink,
-    inkHover: c.inkHover,
-    onInk: c.onInk
+    bg0: color('bg'),
+    bg1: color('side'),
+    bg2: color('surface'),
+    bg3: color('hover'),
+    bubble: color('bubble'),
+    field: color('field'),
+    surface: color('surface'),
+    surface3: color('surface-3'),
+    sunken: color('sunken'),
+    border: color('line2'),
+    borderSoft: color('line'),
+    borderStr: color('line2'),
+    fg: color('fg'),
+    fgDim: color('fg2'),
+    fgMute: color('fg3'),
+    accent: color('accent-t'),
+    accentSoft: color('sel'),
+    accentLine: color('accent'),
+    onAccent: color('on-ink'),
+    ok: color('run-t'),
+    online: color('ok'),
+    warn: color('ask-t'),
+    warnSoft: color('ask-bg'),
+    err: color('fail-t'),
+    errSoft: color('fail-bg'),
+    fail: color('fail'),
+    onFill: color('on-fill'),
+    add: color('add'),
+    del: color('del'),
+    press: color('press'),
+    codeInline: color('code-inline-bg'),
+    btnPrimary: color('btn-primary'),
+    onBtnPrimary: color('on-btn-primary'),
+    ink: color('ink'),
+    inkHover: color('ink-hover'),
+    onInk: color('on-ink')
   }
 }
 
-export const v3PaletteLight: PaletteV3 = mapPalette(v3Light)
-export const v3PaletteDark: PaletteV3 = mapPalette(v3Dark)
+export const v3PaletteLight: PaletteV3 = mapPalette(0)
+export const v3PaletteDark: PaletteV3 = mapPalette(1)
+
+export const v3Data = { light: tokens.data.map(([light]) => light), dark: tokens.data.map(([, dark]) => dark) }
 
 export function v3Palette(mode: 'light' | 'dark'): PaletteV3 {
   return mode === 'light' ? v3PaletteLight : v3PaletteDark

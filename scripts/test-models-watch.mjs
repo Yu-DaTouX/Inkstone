@@ -1,8 +1,10 @@
 import './lib/test-isolate.mjs'
-import { mkdir, mkdtemp, readFile, rm, writeFile, rename } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { withTestDir } from './lib/test-env.mjs'
+import { mkdir, readFile, writeFile, rename } from 'node:fs/promises'
+
 import { dirname, join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -102,8 +104,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   }
 
   {
-    const dir = await mkdtemp(join(tmpdir(), 'inkstone-models-watch-'))
-    try {
+    await withTestDir('inkstone-models-watch-', async (dir) => {
       const file = join(dir, 'models.json')
       await writeFile(file, '{"providers":{}}')
       let changes = 0
@@ -117,9 +118,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       await sleep(600)
       ok(changes === 2, '真实文件系统：原地写入被监听到', String(changes))
       watcher.close()
-    } finally {
-      await rm(dir, { recursive: true, force: true })
-    }
+    })
   }
 
   {
@@ -162,16 +161,14 @@ await runSuite(import.meta.url, async (ok, compile) => {
   {
     const { MODELS_FILE, saveCustomProvider, watchModelsFile: watchShared } = await compile(null, {
       stdin: { contents: "export { MODELS_FILE, saveCustomProvider } from './src/main/custom-providers'\nexport { watchModelsFile } from './src/main/models-watch'", resolveDir: process.cwd(), loader: 'ts' },
-      plugins: [{
-        name: 'atomic-write-stub',
-        setup(b) {
-          b.onResolve({ filter: /^\.\/atomic-write$/ }, () => ({ path: 'atomic', namespace: 'atomic-stub' }))
-          b.onLoad({ filter: /.*/, namespace: 'atomic-stub' }, () => ({
+      plugins: [testModulePlugin('atomic-write-stub', {
+        namespace: "atomic-stub",
+        imports: [[/^\.\/atomic-write$/, 'atomic']],
+        load: () => ({
             loader: 'js',
             contents: "import { writeFile } from 'node:fs/promises'\nexport const atomicWriteFile = async (file, text) => { if (globalThis.__failModelsWrite) throw new Error('disk full'); await writeFile(file, text) }"
-          }))
-        }
-      }]
+          })
+      })]
     })
     await mkdir(dirname(MODELS_FILE), { recursive: true })
     const original = JSON.stringify({ providers: {} }, null, 2) + '\n'

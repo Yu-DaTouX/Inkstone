@@ -1,16 +1,14 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 
 const root = mkdtempSync(join(tmpdir(), 'yan-git-untrusted-'))
 const outfile = join(root, 'git-service.mjs')
-await build({ entryPoints: ['src/main/git-service.ts'], bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'error' })
-const { readStatus, gitRun } = await import(pathToFileURL(outfile).href)
+const { readStatus, gitRun } = await importTestOutput({ entryPoints: ['src/main/git-service.ts'], outfile, logLevel: 'error' })
 
 const slash = (path) => path.replace(/\\/g, '/')
 const hook = (name, marker) => {

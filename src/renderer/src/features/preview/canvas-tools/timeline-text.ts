@@ -1,34 +1,8 @@
 import type { Lang } from '../../../i18n'
 
-export interface CanvasTimelineText {
-  tool: string
-  panelTitle: string
-  play: string
-  pause: string
-  prevFrame: string
-  nextFrame: string
-  start: string
-  end: string
-  scrub: string
-  trackLabel: (index: number) => string
-  clipHint: (label: string, start: string, end: string) => string
-  clipCount: (count: number) => string
-  fallback: string
-  frameName: (width: number, height: number) => string
-  keys: string
-  exportVideo: string
-  exportHint: string
-  exporting: (frame: number, total: number) => string
-  exportReady: (name: string) => string
-  exportCancel: string
-  exportOpen: string
-  exportReveal: string
-  exportDismiss: string
-  exportFailed: (detail: string) => string
-  exportFfmpegMissing: string
-}
+export type CanvasTimelineText = typeof ZH
 
-const ZH: CanvasTimelineText = {
+const ZH = {
   tool: '时间轴',
   panelTitle: '视频时间轴',
   play: '播放（空格）',
@@ -38,21 +12,21 @@ const ZH: CanvasTimelineText = {
   start: '回到开头（Home）',
   end: '跳到结尾（End）',
   scrub: '播放进度',
-  trackLabel: (index) => `轨道 ${index}`,
-  clipHint: (label, start, end) => `${label}\n${start} → ${end}（点击跳到片段开头）`,
-  clipCount: (count) => `${count} 个片段`,
+  trackLabel: (index: number): string => `轨道 ${index}`,
+  clipHint: (label: string, start: string, end: string): string => `${label}\n${start} → ${end}（点击跳到片段开头）`,
+  clipCount: (count: number): string => `${count} 个片段`,
   fallback: '页面没有 __timelines 控制器，改用页面动画的播放与定位。',
-  frameName: (width, height) => `视频 ${width}×${height}`,
+  frameName: (width: number, height: number): string => `视频 ${width}×${height}`,
   keys: '空格 播放/暂停 · ←/→ 逐帧 · Shift+←/→ 1 秒 · Home/End 首尾',
   exportVideo: '导出 MP4',
   exportHint: '逐帧录成 MP4，只录画面、不混音（合成里的 <audio>/<video> 不参与）',
-  exporting: (frame, total) => `导出中 ${frame}/${total} 帧`,
-  exportReady: (name) => `已导出 ${name}`,
+  exporting: (frame: number, total: number): string => `导出中 ${frame}/${total} 帧`,
+  exportReady: (name: string): string => `已导出 ${name}`,
   exportCancel: '取消导出',
   exportOpen: '打开文件',
   exportReveal: '在文件夹中显示',
   exportDismiss: '关闭',
-  exportFailed: (detail) => `导出失败：${detail}`,
+  exportFailed: (detail: string): string => `导出失败：${detail}`,
   exportFfmpegMissing: '没有找到 FFmpeg，先装好再试：winget install Gyan.FFmpeg'
 }
 

@@ -1,13 +1,10 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 
-const result = await build({
+const result = await bundleTest({
   entryPoints: ['src/renderer/src/t3/adapters/sidebar/sections.ts'],
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm'
+  write: false
 })
 const { buildSidebarSections } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
 const now = Date.now()

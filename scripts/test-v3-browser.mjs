@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { testGroup as group } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
 
@@ -14,17 +15,14 @@ const entry = [
   "export * from './src/renderer/src/state/browser-visibility.ts'"
 ].join('\n')
 
-const built = await build({
+const built = await bundleTest({
   stdin: {
     contents: entry,
     resolveDir: ROOT,
     sourcefile: 'v3-browser-test-entry.ts',
     loader: 'ts'
   },
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm'
+  write: false
 })
 const mod = await import(
   `data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`
@@ -51,10 +49,6 @@ function ok(cond, label, detail) {
     process.stdout.write(`  ✗ ${label}${detail === undefined ? '' : `  ← 实际: ${JSON.stringify(detail)}`}\n`)
   }
 }
-function group(name) {
-  process.stdout.write(`\n▌${name}\n`)
-}
-
 const rect = { left: 10, top: 20, right: 210, bottom: 120, width: 200, height: 100 }
 const owner = (over = {}) => ({ key: 'k1', sessionId: 's1', cwd: '/work', active: true, ...over })
 

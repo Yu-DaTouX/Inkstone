@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const stubSource = [
   "export const nativeImage = {}",
@@ -15,13 +16,11 @@ const stubSource = [
   "export const app = { getPath: () => process.env.TEMP || '.', getAppPath: () => '.', isPackaged: false, on() {} }",
   "export default {}"
 ].join("\n")
-const electronStub = {
-  name: 'electron-stub',
-  setup(b) {
-    b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'electron-stub' }))
-    b.onLoad({ filter: /.*/, namespace: 'electron-stub' }, () => ({ contents: stubSource, loader: 'js' }))
-  }
-}
+const electronStub = testModulePlugin('electron-stub', {
+  namespace: "electron-stub",
+  imports: [[/^electron$/, 'electron']],
+  load: () => ({ contents: stubSource, loader: 'js' })
+})
 const root = await mkdtemp(join(tmpdir(), 'inkstone-remote-lifecycle-'))
 await build({
   stdin: { contents: `export { RemoteAccess } from './src/main/remote-access'; export { RemoteServer } from './src/main/remote-server'`, resolveDir: process.cwd(), loader: 'ts' },

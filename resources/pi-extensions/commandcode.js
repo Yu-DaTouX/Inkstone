@@ -2,7 +2,7 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'nod
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { catalogKey, cleanModelCost, describeDiscoveredModels, parseModelEntries } from './generated/model-capabilities.mjs'
+import { catalogKey, cleanModelCost, describeDiscoveredModels, parseModelEntries } from './model-catalog.mjs'
 
 export const PROVIDER = 'commandcode'
 export const BASE_URL = 'https://api.commandcode.ai/provider/v1'

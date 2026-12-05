@@ -1,6 +1,7 @@
 import './lib/test-isolate.mjs'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { withTestDir } from './lib/test-env.mjs'
+import { readFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
 
@@ -47,8 +48,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(a >= 0.55 && a <= 1, '呼吸透明度范围')
   }
 
-  const dir = await mkdtemp(join(tmpdir(), 'yan-model-grid-'))
-  try {
+  await withTestDir('yan-model-grid-', async (dir) => {
     let clock = 1_000
     const replies = new Map()
     let release
@@ -111,12 +111,9 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(failLine && failLine.status === 'failed' && [...failLine.error].length <= WORKFLOW_LIMITS.modelErrorChars + 1 && !failLine.error.includes('abcdefghijklmnop'), 'journal 里的错误截断并脱敏')
     const json = JSON.stringify(stats)
     ok(!json.includes('长'.repeat(130)), '视图里没有整段输出', String(json.length))
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 
-  const dir2 = await mkdtemp(join(tmpdir(), 'yan-model-grid-'))
-  try {
+  await withTestDir('yan-model-grid-', async (dir2) => {
     const abort = new AbortController()
     const many = 5000
     const lane = new WorkflowModelLane({
@@ -144,7 +141,5 @@ await runSuite(import.meta.url, async (ok, compile) => {
     await lane.stop()
     const after = lane.stats()
     ok(!after.cells.includes('q') && !after.cells.includes('r') && modelCellCounts(after.cells).stopped === many, '停止后排队与在跑都变成已停止')
-  } finally {
-    await rm(dir2, { recursive: true, force: true })
-  }
+  })
 })

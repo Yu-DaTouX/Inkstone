@@ -1,17 +1,16 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { pathToFileURL, fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const dir = await mkdtemp(join(ROOT, 'node_modules', '.test-data-root-lock-'))
 try {
   const outfile = join(dir, 'data-root-lock.mjs')
-  await build({ entryPoints: [join(ROOT, 'src/core/data-root-lock.ts')], bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'error' })
-  const { lockDataRoot } = await import(pathToFileURL(outfile).href)
+  const { lockDataRoot } = await importTestOutput({ entryPoints: [join(ROOT, 'src/core/data-root-lock.ts')], outfile, logLevel: 'error' })
 
   async function seed(root, owner) {
     await mkdir(join(root, '.runtime-writer'), { recursive: true })

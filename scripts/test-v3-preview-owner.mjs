@@ -1,20 +1,18 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
-import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { deferredSignal as defer } from './lib/test-deferred.mjs'
+import { testGroup as group } from './lib/test-report.mjs'
+import { bundleRendererTestEntry, rendererStubPlugin, writeRendererShims, RENDERER_TEST_DEFINES } from './lib/renderer-test-bundle.mjs'
+import { REACT_SHIM_CORE, makeHookRuntime, collect } from './lib/v3-test-renderer.mjs'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, normalize } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
-import { fillMissingExports } from './lib/stub-exports.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const posix = (p) => p.replace(/\\/g, '/')
 
 const report = { pass: 0, fail: 0 }
-
-function group(name) {
-  process.stdout.write(`\n▌${name}\n`)
-}
 
 function ok(cond, label, detail) {
   const pass = !!cond
@@ -48,14 +46,6 @@ function installGlobals() {
     querySelector: () => null,
     createElement: () => ({ style: {}, setAttribute: () => {}, appendChild: () => {} })
   }
-}
-
-function defer() {
-  let resolveFn
-  const promise = new Promise((r) => {
-    resolveFn = r
-  })
-  return { promise, resolve: resolveFn }
 }
 
 const baseName = (p) => String(p).split(/[\\/]/).pop()
@@ -131,35 +121,18 @@ function installWindow(yan) {
   }
 }
 
-const REACT_SHIM = `/* v3 预览归属回归的 React 浅渲染替身：状态放在 globalThis.__V3_HOOKS。 */
-const rt = () => globalThis.__V3_HOOKS
-export const Fragment = Symbol.for('v3.fragment')
-export function useState(init) { return rt().useState(init) }
-export function useEffect(fn, deps) { return rt().useEffect(fn, deps) }
-export function useLayoutEffect(fn, deps) { return rt().useEffect(fn, deps) }
-export function useInsertionEffect() {}
-export function useRef(init) { return rt().useRef(init) }
+const REACT_SHIM = `${REACT_SHIM_CORE}export function useInsertionEffect() {}
 export function useMemo(fn) { return fn() }
 export function useCallback(fn) { return fn }
 export function useSyncExternalStore(_sub, getSnapshot) { return getSnapshot() }
 export function useDebugValue() {}
-export function useId() { return rt().useId() }
 export function useContext(ctx) { return ctx && '__value' in ctx ? ctx.__value : null }
 export function createContext(value) { return { __isContext: true, __value: value, Provider: (p) => (p ? p.children : null), Consumer: (p) => (p && typeof p.children === 'function' ? p.children(value) : null) } }
 export function createElement(type, props, ...children) { const out = props ? { ...props } : {}; if (children.length) out.children = children.length === 1 ? children[0] : children; return { type, props: out, key: out.key === undefined ? null : out.key } }
-export function forwardRef(fn) { return fn }
-export function memo(fn) { return fn }
 export function useReducer(reducer, init) { const u = rt().useState(init); return [u[0], (a) => u[1](reducer(u[0], a))] }
 export function useImperativeHandle() {}
 export function isValidElement(el) { return !!el && typeof el === 'object' && 'type' in el && 'props' in el }
 export default { Fragment, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useSyncExternalStore, useDebugValue, useId, useContext, createContext, createElement, forwardRef, memo, isValidElement }
-`
-
-const JSX_SHIM = `import { createElement, Fragment } from './react-shim.mjs'
-export { Fragment }
-export function jsx(type, props, key) { const el = createElement(type, props); if (key !== undefined) el.key = key; return el }
-export const jsxs = jsx
-export const jsxDEV = jsx
 `
 
 const REACT_DOM_STUB = `export function createPortal(){ return null }
@@ -226,159 +199,34 @@ const STORE_STUB = `export function useStore(selector){ return selector(globalTh
 export function getState(){ return globalThis.__V3_PREVIEW_STORE }
 `
 
-function makeStubMap() {
-  return new Map(
-    Object.entries({
-      'src/renderer/src/ui/index.ts': UI_STUB,
-      'src/renderer/src/i18n/index.tsx': I18N_STUB,
-      'src/renderer/src/state/store.ts': STORE_STUB,
-      'src/renderer/src/features/session/Markdown.tsx': 'export function Markdown(p){ return { type: "div", props: { children: p.text } } }',
-      'src/renderer/src/features/session/RemoteImage.tsx': 'const summary = { blocked: 0, loading: 0, failed: 0, hosts: [] }\nexport function RemoteImageGroupScope(p){ return p.children }\nexport function useRemoteImageGroup(){ return { summary: () => summary } }\nexport function useRemoteImageGroupSummary(){ return summary }',
-      'src/renderer/src/features/editor/LazyCodeEditor.tsx': 'export function CodeEditor(){ return null }',
-      'src/renderer/src/features/preview/LazyPdfView.tsx': 'export function PdfView(){ return null }',
-      'src/renderer/src/features/preview/HtmlCanvas.tsx': 'export function HtmlCanvas(){ return null }',
-      'src/renderer/src/features/preview/DocOutline.tsx': 'export function DocOutline(){ return null }',
-      'src/renderer/src/ui/FileTypeIcon.tsx': 'export function FileTypeIcon(){ return null }'
-    }).map(([rel, src]) => [normalize(resolve(ROOT, rel)), src])
-  )
+const STUB_PATHS = {
+  'src/renderer/src/ui/index.ts': UI_STUB,
+  'src/renderer/src/i18n/index.tsx': I18N_STUB,
+  'src/renderer/src/state/store.ts': STORE_STUB,
+  'src/renderer/src/features/session/Markdown.tsx': 'export function Markdown(p){ return { type: "div", props: { children: p.text } } }',
+  'src/renderer/src/features/session/RemoteImage.tsx': 'const summary = { blocked: 0, loading: 0, failed: 0, hosts: [] }\nexport function RemoteImageGroupScope(p){ return p.children }\nexport function useRemoteImageGroup(){ return { summary: () => summary } }\nexport function useRemoteImageGroupSummary(){ return summary }',
+  'src/renderer/src/features/editor/LazyCodeEditor.tsx': 'export function CodeEditor(){ return null }',
+  'src/renderer/src/features/preview/LazyPdfView.tsx': 'export function PdfView(){ return null }',
+  'src/renderer/src/features/preview/HtmlCanvas.tsx': 'export function HtmlCanvas(){ return null }',
+  'src/renderer/src/features/preview/DocOutline.tsx': 'export function DocOutline(){ return null }',
+  'src/renderer/src/ui/FileTypeIcon.tsx': 'export function FileTypeIcon(){ return null }'
 }
 
 async function buildBundle(outdir) {
-  const reactShim = join(outdir, 'react-shim.mjs')
-  const jsxShim = join(outdir, 'jsx-shim.mjs')
-  await writeFile(reactShim, REACT_SHIM)
-  await writeFile(jsxShim, JSX_SHIM)
-
-  const entry = join(outdir, 'preview-entry.ts')
-  await writeFile(
-    entry,
-    `export { PreviewPane } from '${posix(resolve(ROOT, 'src/renderer/src/features/preview/PreviewPane'))}'
+  const shims = await writeRendererShims(outdir, REACT_SHIM)
+  const plugin = rendererStubPlugin({
+    name: 'v3-preview-stubs', root: ROOT, paths: STUB_PATHS, shims,
+    packages: { 'react-dom': REACT_DOM_STUB, pdfjs: PDFJS_STUB, 'pdfjs-worker': "export default 'file:///pdf.worker.mjs'" },
+    packageAliases: [[/^pdfjs-dist.*\?url/, 'pdfjs-worker'], [/^pdfjs-dist(?:\/|$)/, 'pdfjs']]
+  })
+  const entrySource = `export { PreviewPane } from '${posix(resolve(ROOT, 'src/renderer/src/features/preview/PreviewPane'))}'
 export * as sel from '${posix(resolve(ROOT, 'src/renderer/src/features/preview/preview-selection'))}'
 export * as tiles from '${posix(resolve(ROOT, 'src/renderer/src/features/workbench/preview-bindings'))}'
 `
-  )
-
-  const stubMap = makeStubMap()
-  const define = {
-    'import.meta.env.DEV': 'false',
-    'import.meta.env.PROD': 'true',
-    'process.env.NODE_ENV': '"production"'
-  }
-  const stubPlugin = {
-    name: 'v3-preview-stubs',
-    setup(b) {
-      b.onResolve({ filter: /.*/ }, (args) => {
-        if (args.path === 'react') return { path: reactShim }
-        if (args.path === 'react/jsx-runtime') return { path: jsxShim }
-        if (args.path === 'react/jsx-dev-runtime') return { path: jsxShim }
-        if (args.path === 'react-dom') return { path: 'v3stub:react-dom', namespace: 'v3stub' }
-        if (args.path.startsWith('pdfjs-dist') && args.path.includes('?url'))
-          return { path: 'v3stub:pdfjs-worker', namespace: 'v3stub' }
-        if (args.path === 'pdfjs-dist' || args.path.startsWith('pdfjs-dist/')) return { path: 'v3stub:pdfjs', namespace: 'v3stub' }
-        if (!args.importer || !args.resolveDir) return undefined
-        const base = resolve(args.resolveDir, args.path)
-        for (const e of ['', '.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.tsx', '/index.js']) {
-          const key = normalize(base + e)
-          if (stubMap.has(key)) return { path: `v3stub:${key}`, namespace: 'v3stub' }
-        }
-        return undefined
-      })
-      b.onLoad({ filter: /.*/, namespace: 'v3stub' }, (args) => {
-        if (args.path === 'v3stub:react-dom') return { contents: REACT_DOM_STUB, loader: 'js' }
-        if (args.path === 'v3stub:pdfjs') return { contents: PDFJS_STUB, loader: 'js' }
-        if (args.path === 'v3stub:pdfjs-worker') return { contents: "export default 'file:///pdf.worker.mjs'", loader: 'js' }
-        const key = args.path.slice('v3stub:'.length)
-        return { contents: fillMissingExports(key, stubMap.get(key) ?? 'export {}'), loader: 'js' }
-      })
-    }
-  }
-
-  const out = join(outdir, 'preview-bundle.mjs')
-  await build({
-    entryPoints: [entry],
-    outfile: out,
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
-    logLevel: 'silent',
-    jsx: 'automatic',
-    resolveExtensions: ['.tsx', '.ts', '.jsx', '.js', '.mjs', '.json'],
-    mainFields: ['module', 'main'],
-    loader: { '.css': 'empty' },
-    define: {
-      ...define,
-      requestAnimationFrame: 'globalThis.requestAnimationFrame',
-      cancelAnimationFrame: 'globalThis.cancelAnimationFrame'
-    },
-    plugins: [stubPlugin]
+  return bundleRendererTestEntry(join(outdir, 'preview-entry.ts'), entrySource, join(outdir, 'preview-bundle.mjs'), plugin, {
+    define: RENDERER_TEST_DEFINES,
+    mainFields: ['module', 'main']
   })
-  return out
-}
-
-function makeHookRuntime() {
-  const rt = {
-    cells: [],
-    idx: 0,
-    effects: [],
-    dirty: false,
-    seq: 0,
-    slot(kind) {
-      const i = rt.idx++
-      let c = rt.cells[i]
-      if (!c || c.kind !== kind) c = rt.cells[i] = { kind, has: false, value: undefined, deps: undefined }
-      return c
-    },
-    useState(init) {
-      const c = rt.slot('state')
-      if (!c.has) {
-        c.value = typeof init === 'function' ? init() : init
-        c.has = true
-      }
-      const set = (v) => {
-        const next = typeof v === 'function' ? v(c.value) : v
-        if (!Object.is(next, c.value)) {
-          c.value = next
-          rt.dirty = true
-        }
-      }
-      return [c.value, set]
-    },
-    useRef(init) {
-      const c = rt.slot('ref')
-      if (!c.has) {
-        c.value = { current: init }
-        c.has = true
-      }
-      return c.value
-    },
-    useEffect(fn, deps) {
-      const c = rt.slot('effect')
-      const prev = c.deps
-      const changed = !c.has || deps === undefined || deps.length !== prev.length || deps.some((d, i) => !Object.is(d, prev[i]))
-      if (changed) {
-        c.deps = deps ? [...deps] : undefined
-        c.has = true
-        rt.effects.push(fn)
-      }
-    },
-    useId() {
-      return `v3id-${rt.seq++}`
-    },
-    render(Component, props) {
-      let tree
-      let guard = 0
-      do {
-        rt.dirty = false
-        rt.idx = 0
-        rt.effects = []
-        tree = Component(props || {})
-        for (const fn of rt.effects) fn()
-      } while (rt.dirty && ++guard < 100)
-      if (guard >= 100) throw new Error('浅渲染未收敛（疑似 render 里无限 setState）')
-      return tree
-    }
-  }
-  return rt
 }
 
 function expand(node) {
@@ -390,17 +238,6 @@ function expand(node) {
   return node
 }
 
-function collect(node, pred, out = []) {
-  if (!node || typeof node !== 'object') return out
-  if (Array.isArray(node)) {
-    for (const n of node) collect(n, pred, out)
-    return out
-  }
-  if (pred(node)) out.push(node)
-  const kids = node.props && node.props.children
-  if (kids !== undefined) collect(kids, pred, out)
-  return out
-}
 
 const treeText = (tree) => JSON.stringify(tree)
 const firstButton = (tree) => collect(tree, (n) => n.type === 'button' && typeof n.props.onClick === 'function')[0]

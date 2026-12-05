@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { mkdtemp, mkdir, readdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -60,8 +61,7 @@ export async function runSubagentResumeTests(ok, mods) {
   ok(resume.planSubagentPrune(items, { now: 100 * DAY, maxAgeMs: 60 * DAY, keep: 1000 }).length === 0, '淘汰：条数内的旧记录也保留（满足其一即保留）')
   ok(resume.planSubagentPrune(items, { now: 100 * DAY, maxAgeMs: 1000 * DAY, keep: 1 }).length === 0, '淘汰：天数内的记录即使超出条数也保留')
 
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-subagent-prune-'))
-  try {
+  await withTestDir('inkstone-subagent-prune-', async (dir) => {
     const now = Date.now()
     const write = async (id, record, ageDays) => {
       await writeFile(join(dir, `${id}.json`), JSON.stringify(record))
@@ -91,9 +91,7 @@ export async function runSubagentResumeTests(ok, mods) {
     ok(['02', '05', '06', '07', '08'].every((n) => left.includes(`sub-000000${n}.json`)), '淘汰执行：待审阅、结束不满 30 天的未处理失败、较新的、已归档补丁（未超总量）、正在使用的都保留', left.join(','))
     const counted = await prune.pruneSubagentArchive(dir, { now, keepDays: 60, keepCount: 1000, log: () => {} })
     ok(counted.length === 0, '淘汰执行：条数内的记录全部保留', JSON.stringify(counted))
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 
   const run = { id: 'sub-aaaaaaaa', task: 't', status: 'done', isolation: 'shared-cwd', review: 'none' }
   const withHint = notice.buildSubagentNotice({ ...run, resumable: { ok: true } })

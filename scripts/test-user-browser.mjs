@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import { runSuite } from './lib/test-suite.mjs'
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { withTestDir } from './lib/test-env.mjs'
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+
 import { join, resolve } from 'node:path'
 import WebSocket from 'ws'
 
@@ -67,8 +68,7 @@ function pageHandlers(state) {
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const mod = await compile(null, { stdin: { contents: ENTRY, resolveDir: resolve('.'), loader: 'ts' } })
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-user-browser-'))
-  try {
+  await withTestDir('inkstone-user-browser-', async (dir) => {
     ok(mod.shouldRegisterBridge({}, 'win32', 'C:\\Users\\u\\.pi\\agent\\yan', 'c:/users/u/.pi/agent/yan') === true, '默认数据目录在 Windows 上注册')
     ok(mod.shouldRegisterBridge({}, 'win32', 'D:/iso', 'C:\\Users\\u\\.pi\\agent\\yan') === false, '隔离数据目录不注册，避免覆盖用户的注册表项')
     ok(mod.shouldRegisterBridge({ YAN_BROWSER_BRIDGE_REGISTER: '1' }, 'win32', 'D:/iso', 'C:\\Users\\u\\.pi\\agent\\yan') === true, '显式开关可在隔离目录注册')
@@ -254,7 +254,5 @@ await runSuite(import.meta.url, async (ok, compile) => {
 
     await server.stop()
     ok(!existsSync(join(bridgeDir, 'discovery.json')), '停止时删除本进程写的端口文件')
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 })

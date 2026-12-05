@@ -1,59 +1,17 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
-import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { createTestReport, testGroup as group } from './lib/test-report.mjs'
+import { bundleRendererTestEntry, rendererStubPlugin, writeRendererShims, RENDERER_TEST_DEFINES } from './lib/renderer-test-bundle.mjs'
+import { REACT_SHIM_CORE, makeHookRuntime, collect, installSsrGlobalsWithTimers as installGlobals } from './lib/v3-test-renderer.mjs'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, normalize } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
-import { fillMissingExports } from './lib/stub-exports.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const posix = (p) => p.replace(/\\/g, '/')
 
-const report = { pass: 0, fail: 0 }
-
-function group(name) {
-  process.stdout.write(`\n▌${name}\n`)
-}
-
-function ok(cond, label, detail) {
-  const pass = !!cond
-  if (pass) report.pass += 1
-  else report.fail += 1
-  const mark = pass ? '  ✓' : '  ✗'
-  const extra = pass ? '' : `  ← 实际: ${detail === undefined ? '' : JSON.stringify(detail)}`
-  process.stdout.write(`${mark} ${label}${extra}\n`)
-  return pass
-}
-
-function installGlobals() {
-  const storage = new Map()
-  globalThis.localStorage = {
-    getItem: (k) => (storage.has(String(k)) ? storage.get(String(k)) : null),
-    setItem: (k, v) => storage.set(String(k), String(v)),
-    removeItem: (k) => storage.delete(String(k)),
-    clear: () => storage.clear(),
-    key: () => null,
-    length: 0
-  }
-  globalThis.requestAnimationFrame = (fn) => {
-    try {
-      fn(0)
-    } catch {
-    }
-    return 0
-  }
-  globalThis.cancelAnimationFrame = () => {}
-  globalThis.document = {
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    visibilityState: 'visible',
-    activeElement: null,
-    querySelector: () => null,
-    querySelectorAll: () => [],
-    createElement: () => ({ style: {}, setAttribute: () => {}, appendChild: () => {} })
-  }
-}
+const { report, ok } = createTestReport()
 
 function installWindow() {
   const intervalIds = new Map()
@@ -73,188 +31,44 @@ function installWindow() {
   return intervalIds
 }
 
-const REACT_SHIM = `/* v3 会话轨回归的 React 浅渲染替身：状态放在 globalThis.__V3_HOOKS。 */
-const rt = () => globalThis.__V3_HOOKS
-export const Fragment = Symbol.for('v3.fragment')
-export function useState(init) { return rt().useState(init) }
-export function useEffect(fn, deps) { return rt().useEffect(fn, deps) }
-export function useLayoutEffect(fn, deps) { return rt().useEffect(fn, deps) }
-export function useInsertionEffect() {}
-export function useRef(init) { return rt().useRef(init) }
+const REACT_SHIM = `${REACT_SHIM_CORE}export function useInsertionEffect() {}
 export function useMemo(fn) { return fn() }
 export function useCallback(fn) { return fn }
 export function useSyncExternalStore(_sub, getSnapshot) { return getSnapshot() }
 export function useDebugValue() {}
-export function useId() { return rt().useId() }
 export function useContext(ctx) { return ctx && '__value' in ctx ? ctx.__value : null }
 export function createContext(value) { return { __isContext: true, __value: value, Provider: (p) => (p ? p.children : null), Consumer: (p) => (p && typeof p.children === 'function' ? p.children(value) : null) } }
 export function createElement(type, props, ...children) { const out = props ? { ...props } : {}; if (children.length) out.children = children.length === 1 ? children[0] : children; return { type, props: out, key: out.key === undefined ? null : out.key } }
-export function forwardRef(fn) { return fn }
-export function memo(fn) { return fn }
 export function isValidElement(el) { return !!el && typeof el === 'object' && 'type' in el && 'props' in el }
 export default { Fragment, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useSyncExternalStore, useDebugValue, useId, useContext, createContext, createElement, forwardRef, memo, isValidElement }
-`
-
-const JSX_SHIM = `import { createElement, Fragment } from './react-shim.mjs'
-export { Fragment }
-export function jsx(type, props, key) { const el = createElement(type, props); if (key !== undefined) el.key = key; return el }
-export const jsxs = jsx
-export const jsxDEV = jsx
 `
 
 function abs(rel) {
   return normalize(resolve(ROOT, rel))
 }
 
-function makeStubPlugin(rawMap) {
-  const stubMap = new Map(Object.entries(rawMap).map(([rel, src]) => [abs(rel), src]))
-  return {
-    name: 'v3-session-rail-stubs',
-    setup(b) {
-      b.onResolve({ filter: /.*/ }, (args) => {
-        if (!args.importer || !args.resolveDir) return undefined
-        const base = resolve(args.resolveDir, args.path)
-        for (const e of ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '/index.ts', '/index.tsx', '/index.js']) {
-          const key = normalize(base + e)
-          if (stubMap.has(key)) return { path: `v3stub:${key}`, namespace: 'v3stub' }
-        }
-        return undefined
-      })
-      b.onLoad({ filter: /.*/, namespace: 'v3stub' }, (args) => {
-        const key = args.path.slice('v3stub:'.length)
-        return { contents: fillMissingExports(key, stubMap.get(key) ?? 'export {}'), loader: 'js' }
-      })
-    }
-  }
-}
-
-const DEFINE = {
-  'import.meta.env.DEV': 'false',
-  'import.meta.env.PROD': 'true',
-  'process.env.NODE_ENV': '"production"',
-  requestAnimationFrame: 'globalThis.requestAnimationFrame',
-  cancelAnimationFrame: 'globalThis.cancelAnimationFrame'
-}
-
 async function buildRail(outdir) {
-  const reactShim = join(outdir, 'react-shim.mjs')
-  const jsxShim = join(outdir, 'jsx-shim.mjs')
-  await writeFile(reactShim, REACT_SHIM)
-  await writeFile(jsxShim, JSX_SHIM)
-
-  const entry = join(outdir, 'rail-entry.ts')
-  await writeFile(
-    entry,
-    `export { OutlineRail, userTurnRenderIndex } from '${posix(abs('src/renderer/src/features/session/OutlineRail.tsx'))}'
+  const shims = await writeRendererShims(outdir, REACT_SHIM)
+  const paths = {
+    'src/renderer/src/i18n/index.tsx': `export function useT(){ return (k, vars)=> vars && vars.n !== undefined ? String(k) + ' ' + vars.n : String(k) }
+export function useI18n(){ return { lang: 'zh-CN', t: (k)=>String(k), setLang(){}, toggleLang(){} } }
+export function translate(_l,k){ return String(k) }`,
+    'src/renderer/src/ui/index.ts': `export function Button(){ return null }
+Button.__stub = 'button'`,
+    'src/renderer/src/features/session/Icon.tsx': `export function Icon(){ return null }
+Icon.__stub = 'icon'`
+  }
+  const plugin = rendererStubPlugin({ name: 'v3-session-rail-stubs', root: ROOT, paths })
+  const entrySource = `export { OutlineRail, userTurnRenderIndex } from '${posix(abs('src/renderer/src/features/session/OutlineRail.tsx'))}'
 export { minimapIndexAt, minimapTopPercent, plainPreview, firstLine, turnPreview } from '${posix(abs('src/renderer/src/features/session/outline-minimap.ts'))}'
 export { sessionViewIdentity, sameViewPath } from '${posix(abs('src/renderer/src/features/session/view-state.ts'))}'
 `
-  )
-  const out = join(outdir, 'rail-bundle.mjs')
-  await build({
-    entryPoints: [entry],
-    outfile: out,
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
-    logLevel: 'silent',
-    jsx: 'automatic',
-    resolveExtensions: ['.tsx', '.ts', '.jsx', '.js', '.mjs', '.json'],
-    loader: { '.css': 'empty' },
-    define: DEFINE,
-    alias: { react: reactShim, 'react/jsx-runtime': jsxShim, 'react/jsx-dev-runtime': jsxShim },
-    plugins: [
-      makeStubPlugin({
-        'src/renderer/src/i18n/index.tsx': `export function useT(){ return (k, vars)=> vars && vars.n !== undefined ? String(k) + ' ' + vars.n : String(k) }
-export function useI18n(){ return { lang: 'zh-CN', t: (k)=>String(k), setLang(){}, toggleLang(){} } }
-export function translate(_l,k){ return String(k) }`,
-        'src/renderer/src/ui/index.ts': `export function Button(){ return null }
-Button.__stub = 'button'`,
-        'src/renderer/src/features/session/Icon.tsx': `export function Icon(){ return null }
-Icon.__stub = 'icon'`
-      })
-    ]
+  return bundleRendererTestEntry(join(outdir, 'rail-entry.ts'), entrySource, join(outdir, 'rail-bundle.mjs'), plugin, {
+    define: RENDERER_TEST_DEFINES,
+    alias: { react: shims.react, 'react/jsx-runtime': shims.jsx, 'react/jsx-dev-runtime': shims.jsx }
   })
-  return out
 }
 
-function makeHookRuntime() {
-  const rt = {
-    cells: [],
-    idx: 0,
-    effects: [],
-    dirty: false,
-    seq: 0,
-    slot(kind) {
-      const i = rt.idx++
-      let c = rt.cells[i]
-      if (!c || c.kind !== kind) c = rt.cells[i] = { kind, has: false, value: undefined, deps: undefined }
-      return c
-    },
-    useState(init) {
-      const c = rt.slot('state')
-      if (!c.has) {
-        c.value = typeof init === 'function' ? init() : init
-        c.has = true
-      }
-      const set = (v) => {
-        const next = typeof v === 'function' ? v(c.value) : v
-        if (!Object.is(next, c.value)) {
-          c.value = next
-          rt.dirty = true
-        }
-      }
-      return [c.value, set]
-    },
-    useRef(init) {
-      const c = rt.slot('ref')
-      if (!c.has) {
-        c.value = { current: init }
-        c.has = true
-      }
-      return c.value
-    },
-    useEffect(fn, deps) {
-      const c = rt.slot('effect')
-      const prev = c.deps
-      const changed = !c.has || deps === undefined || deps.length !== prev.length || deps.some((d, i) => !Object.is(d, prev[i]))
-      if (changed) {
-        c.deps = deps ? [...deps] : undefined
-        c.has = true
-        rt.effects.push(fn)
-      }
-    },
-    useId() {
-      return `v3id-${rt.seq++}`
-    },
-    render(Component, props) {
-      let tree
-      let guard = 0
-      do {
-        rt.dirty = false
-        rt.idx = 0
-        rt.effects = []
-        tree = Component(props || {})
-        for (const fn of rt.effects) fn()
-      } while (rt.dirty && ++guard < 100)
-      if (guard >= 100) throw new Error('浅渲染未收敛（疑似 effect 里无限 setState）')
-      return tree
-    }
-  }
-  return rt
-}
-
-function collect(node, pred, out = []) {
-  if (Array.isArray(node)) {
-    for (const n of node) collect(n, pred, out)
-    return out
-  }
-  if (!node || typeof node !== 'object') return out
-  if (pred(node)) out.push(node)
-  const kids = node.props?.children
-  if (kids !== undefined) collect(kids, pred, out)
-  return out
-}
 
 const byTestId = (tree, id) => collect(tree, (el) => el.props?.['data-testid'] === id)
 const byStub = (tree, name) => collect(tree, (el) => el.type && el.type.__stub === name)

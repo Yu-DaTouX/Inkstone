@@ -1,12 +1,9 @@
 ;(async () => {
   const out = []
-  const ok = (c, s) => {
-    out.push((c ? '  ✓ ' : '  ✗ ') + s)
-    return !!c
-  }
+  const probe = window.__yanProbe
+  const { wait: sleep, query: q } = probe
+  const ok = probe.checkIndented(out)
   const log = (s) => out.push(s)
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-  const q = (s) => document.querySelector(s)
   const composer = window.__yanComposer
   const setVal = (el, v) => composer.set(v, el)
   const click = (el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))

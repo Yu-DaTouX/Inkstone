@@ -1,29 +1,9 @@
 import { runSuite } from './lib/test-suite.mjs'
 import { remoteCall } from './lib/remote-call.mjs'
-
-const electronStub = {
-  name: 'electron-stub',
-  setup(b) {
-    b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'fixture' }))
-    b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
-      loader: 'js',
-      contents: [
-        'export const app = { getPath: () => process.env.YAN_DATA_DIR, getLocale: () => "zh-CN", isPackaged: false, getVersion: () => "0.0.0" }',
-        'export const nativeImage = { createFromBuffer: () => ({ isEmpty: () => true, resize: () => ({}) }) }',
-        'export const shell = { openPath: async () => "" }',
-        'export const safeStorage = { isEncryptionAvailable: () => false, encryptString: (value) => Buffer.from(String(value)), decryptString: (value) => Buffer.from(value).toString() }',
-        'export const BrowserWindow = class {}',
-        'export const ipcMain = { handle: () => undefined }',
-        'export const dialog = { showMessageBox: async () => ({ response: 1 }) }',
-        'export const session = { defaultSession: {}, fromPartition: () => ({}) }',
-        'export default {}'
-      ].join('\n')
-    }))
-  }
-}
+import { remoteElectronStub } from './lib/electron-test-fixtures.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
-  const host = await compile('src/main/remote-host.ts', { plugins: [electronStub], external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'] })
+  const host = await compile('src/main/remote-host.ts', { plugins: [remoteElectronStub], external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'] })
   const { RemoteServer } = await compile('src/main/remote-server.ts')
   const { parseRemoteQueueOp } = await compile('src/main/remote-actions.ts')
 

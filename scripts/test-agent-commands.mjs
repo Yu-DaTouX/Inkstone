@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'inkstone-agent-commands-'))
 process.env.YAN_DATA_DIR = join(root, 'data')
@@ -20,19 +21,17 @@ await writeFile(entry, [
   `export * from '${source('src/main/agent-commands/skill-save.ts')}'`,
   `export { CapabilityCommandError } from '${source('src/main/capability-server.ts')}'`
 ].join('\n'))
-const electronStub = {
-  name: 'electron-stub',
-  setup(build) {
-    build.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
-    build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
+const electronStub = testModulePlugin('electron-stub', {
+  namespace: "stub",
+  imports: [[/^electron$/, 'electron']],
+  load: () => ({
       loader: 'js',
       contents: [
         'export const app = { getPath: () => process.env.YAN_DATA_DIR, getLocale: () => "zh-CN", isPackaged: false, getVersion: () => "0.0.0" }',
         'export const safeStorage = { isEncryptionAvailable: () => false, encryptString: value => Buffer.from(String(value)), decryptString: value => Buffer.from(value).toString() }'
       ].join('\n')
-    }))
-  }
-}
+    })
+})
 
 const rejects = async (work) => {
   try {

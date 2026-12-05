@@ -4,8 +4,9 @@ import assert from 'node:assert/strict'
 import { link, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+
+import { importTestOutput } from './lib/test-bundle.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'yan-session-core-audit-'))
 process.env.YAN_DATA_DIR = join(root, 'data')
@@ -14,7 +15,7 @@ process.env.YAN_ATTACHMENTS_DIR = join(root, 'attachments')
 
 const outfile = join(process.cwd(), '.tmp', 'session-core-audit-20261110', 'bundle', 'session-core.mjs')
 await mkdir(dirname(outfile), { recursive: true })
-await build({
+const { AgentController, submitQuickAsk, move, RunnerRegistry, addTerminalJob, resetTerminalJobs, saveQueue } = await importTestOutput({
   stdin: {
     contents: `
       export { AgentController } from './src/main/agent'
@@ -28,16 +29,12 @@ await build({
     loader: 'ts'
   },
   outfile,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
   plugins: [
-    {
-      name: 'session-core-electron-boundary',
-      setup(builder) {
-        builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'session-core-electron' }))
-        builder.onLoad({ filter: /.*/, namespace: 'session-core-electron' }, () => ({
+    testModulePlugin('session-core-electron-boundary', {
+      namespace: "session-core-electron",
+      imports: [[/^electron$/, 'electron']],
+      load: () => ({
           loader: 'js',
           contents: `
             export class BrowserWindow {}
@@ -48,14 +45,11 @@ await build({
             export const shell = { openPath: async () => '', openExternal: async () => {} }
             export const net = { fetch: globalThis.fetch }
           `
-        }))
-      }
-    }
+        })
+    })
   ],
   logLevel: 'silent'
 })
-
-const { AgentController, submitQuickAsk, move, RunnerRegistry, addTerminalJob, resetTerminalJobs, saveQueue } = await import(pathToFileURL(outfile).href)
 
 let passed = 0
 let failed = 0

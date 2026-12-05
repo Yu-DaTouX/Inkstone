@@ -1,10 +1,11 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
 const CRC_TABLE = Array.from({ length: 256 }, (_, index) => {
   let value = index
@@ -67,19 +68,12 @@ const pinFor = (body, version = '0.1.5') => {
   return { version, sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length }
 }
 
-const built = await build({
+const mc = await importTestBundle({
   entryPoints: ['src/main/minecraft-plugin.ts'],
-  bundle: true,
-  write: false,
-  format: 'esm',
-  platform: 'node',
-  packages: 'external',
-  logLevel: 'silent'
+  packages: 'external'
 })
-const mc = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`)
 
-const root = await mkdtemp(join(tmpdir(), 'yan-mc-pin-'))
-try {
+await withTestDir('yan-mc-pin-', async (root) => {
   const agentDir = join(root, 'agent')
   await mkdir(agentDir, { recursive: true })
   const paths = {
@@ -189,6 +183,4 @@ try {
   }
 
   console.log(`minecraft-pinning: ${checks} assertions passed (synthetic archives, no network)`)
-} finally {
-  await rm(root, { recursive: true, force: true })
-}
+})

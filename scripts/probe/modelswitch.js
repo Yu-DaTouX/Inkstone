@@ -1,10 +1,8 @@
 ;(async () => {
   const out = []
-  const ok = (c, s) => {
-    out.push((c ? '  ✓ ' : '  ✗ ') + s)
-    return !!c
-  }
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  const probe = window.__yanProbe
+  const { wait: sleep } = probe
+  const ok = probe.checkIndented(out)
   const store = window.__yanStore
   const until = async (fn, ms = 15000) => {
     const t0 = Date.now()

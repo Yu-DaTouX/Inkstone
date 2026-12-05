@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { existsSync, readFileSync } from 'node:fs'
 
 const GUIDE = 'resources/skills/artifact/guides/video.md'
@@ -7,11 +7,7 @@ const SAMPLE = '.tmp/canvas-w3-视频成果指南/sample/index.html'
 const CLOCK_TOKENS = ['setTimeout', 'setInterval', 'requestAnimationFrame', 'Math.random', 'Date.now']
 const CONTROLLER_METHODS = ['duration', 'seek', 'play', 'pause', 'paused']
 
-let checks = 0
-const ok = (value, label) => {
-  assert.ok(value, label)
-  checks++
-}
+const { ok, count: checks } = createCountingAssertions()
 
 function readAttrs(source) {
   const out = {}
@@ -151,4 +147,4 @@ if (existsSync(SAMPLE)) {
   console.log(`video composition: 样例不在本机（${SAMPLE}），只检查指南模板`)
 }
 
-console.log(`video composition: ${checks} checks passed`)
+console.log(`video composition: ${checks()} checks passed`)

@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
 let pass = 0
 let fail = 0
@@ -24,13 +25,8 @@ const data = await mkdtemp(join(tmpdir(), 'yan-cp-refs-data-'))
 process.env.YAN_DATA_DIR = data
 const SMALL = 5
 
-const built = await build({
+const cp = await importTestBundle({
   entryPoints: ['src/main/checkpoints.ts'],
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm',
-  logLevel: 'silent',
   plugins: [{
     name: 'small-max-records',
     setup(b) {
@@ -42,7 +38,6 @@ const built = await build({
     }
   }]
 })
-const cp = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`)
 
 const git = (args) => execFileSync('git', args, { encoding: 'utf8' })
 const refsOf = (repo) => git(['--git-dir', repo, 'for-each-ref', '--format=%(refname)', 'refs/cp/']).split('\n').filter(Boolean)
@@ -88,8 +83,7 @@ try {
   })
 
   await check('内容没变时多条记录共用同一个 sha，丢弃旧记录不会删掉仍在使用的 ref', async () => {
-    const shared = await mkdtemp(join(tmpdir(), 'yan-cp-refs-shared-'))
-    try {
+    await withTestDir('yan-cp-refs-shared-', async (shared) => {
       await writeFile(join(shared, 'a.txt'), 'same\n')
       for (let i = 0; i < SMALL + 3; i += 1) assert.ok(await cp.captureCheckpoint(shared, 's-shared', `same-${i}`))
       const dir = await projectDirOf(shared)
@@ -98,9 +92,7 @@ try {
       assert.equal(shas.size, 1)
       const refs = refsOf(join(dir, 'repo.git'))
       assert.deepEqual(refs, [`refs/cp/${[...shas][0]}`])
-    } finally {
-      await rm(shared, { recursive: true, force: true })
-    }
+    })
   })
 
   console.log('\n▌索引损坏重置时不删 ref')

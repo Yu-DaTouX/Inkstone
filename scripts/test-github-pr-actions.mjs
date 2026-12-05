@@ -1,21 +1,20 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 import { EventEmitter } from 'node:events'
 import { fileURLToPath } from 'node:url'
 
 const root = new URL('../', import.meta.url)
 const gitStub = 'export const pushCurrentBranchForPr = async () => ({ok:true}); export const checkoutPrHead = async () => ({ok:true});'
 async function load(path, replacements = {}) {
-  const result = await build({
-    entryPoints: [fileURLToPath(new URL(path, root))], bundle: true, write: false,
-    platform: 'node', format: 'esm', logLevel: 'silent',
+  return importTestBundle({
+    entryPoints: [fileURLToPath(new URL(path, root))],
     plugins: [{ name: 'fixtures', setup(b) {
       b.onResolve({ filter: /.*/ }, args => args.path in replacements ? { path: args.path, namespace: 'fixture' } : undefined)
       b.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ contents: replacements[args.path], loader: 'js' }))
     } }]
   })
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
 }
 
 const { createGithubPrBackend } = await load('src/main/github/actions.ts', { '../git-actions': gitStub })

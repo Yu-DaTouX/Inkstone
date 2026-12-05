@@ -1,10 +1,12 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { spawnSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, readFile, readdir, stat, utimes, writeFile } from 'node:fs/promises'
+
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { runSuite } from './lib/test-suite.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -39,8 +41,7 @@ async function rejection(work) {
 }
 
 await runSuite(import.meta.url, async (ok, compile) => {
-  const root = await mkdtemp(join(tmpdir(), 'inkstone-data-writes-'))
-  try {
+  await withTestDir('inkstone-data-writes-', async (root) => {
     console.log('\n--- compaction-lines.json：损坏先备份，拒绝覆盖 ---')
     const lines = await compile('src/main/native-compaction-line.ts')
     const piDir = process.env.YAN_PI_DIR
@@ -124,11 +125,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
     }
     ok(threw && (await readdir(join(root, 'sync'))).every((name) => !name.endsWith('.tmp')), '同步原子写：rename 失败时抛错并删掉自己的临时文件')
 
-    const renameShim = {
-      name: 'rename-shim',
-      setup(b) {
-        b.onResolve({ filter: /^node:fs$/ }, () => ({ path: 'fs', namespace: 'rename-shim' }))
-        b.onLoad({ filter: /.*/, namespace: 'rename-shim' }, () => ({
+    const renameShim = testModulePlugin('rename-shim', {
+      namespace: "rename-shim",
+      imports: [[/^node:fs$/, 'fs']],
+      load: () => ({
           loader: 'js',
           contents: `
 import { createRequire } from 'node:module'
@@ -146,9 +146,8 @@ export const renameSync = (from, to) => {
   return real.renameSync(from, to)
 }
 `
-        }))
-      }
-    }
+        })
+    })
     const flaky = await compile('src/main/atomic-write.ts', { plugins: [renameShim] })
     const flakyTarget = join(root, 'sync-retry', 'links.json')
     for (const code of ['EBUSY', 'EPERM', 'EACCES']) {
@@ -182,14 +181,11 @@ export const renameSync = (from, to) => {
     const chainCall = globalThis.__atomicCalls.find((call) => call.file.endsWith('session-chains.json'))
     ok(chainCall?.options?.durable === true, 'session-chains 落盘带 durable: true', JSON.stringify(chainCall))
     delete globalThis.__atomicCalls
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 })
 
 await runSuite(import.meta.url, async (ok, compile) => {
-  const root = await mkdtemp(join(tmpdir(), 'inkstone-stale-temp-'))
-  try {
+  await withTestDir('inkstone-stale-temp-', async (root) => {
     console.log('\n--- 启动清扫残留临时文件 ---')
     const sweep = await compile('src/main/stale-temp-sweep.ts')
     ok(sweep.tempOwnerPid('handoffs.json.8100.c1b97144.tmp') === 8100, '识别 <名>.<pid>.<8位hex>.tmp')
@@ -248,7 +244,5 @@ await runSuite(import.meta.url, async (ok, compile) => {
     await mkdir(blocked)
     commandcode.writeCache(blocked, [{ id: 'm' }])
     ok((await readdir(cacheDir)).every((name) => !name.includes('.tmp-')) && (await stat(blocked)).isDirectory(), 'rename 失败（目标是目录）：不抛错，也不留 .tmp-<pid>')
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 })

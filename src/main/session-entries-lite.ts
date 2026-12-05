@@ -1,4 +1,5 @@
 import type { BigIntStats } from 'node:fs'
+import { sameFile, sameVersion } from './session-file-version'
 import { open, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { isTaskPlanCustomType } from '../shared/task-plan'
@@ -38,14 +39,6 @@ function finishLine(state: IndexState): void {
   if (entry) state.entries.push(entry)
   state.headUsed = 0
   state.rest = null
-}
-
-function sameFile(a: BigIntStats, b: BigIntStats): boolean {
-  return a.dev === b.dev && a.ino === b.ino
-}
-
-function sameVersion(a: BigIntStats, b: BigIntStats): boolean {
-  return sameFile(a, b) && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs
 }
 
 export class SessionEntriesLite {

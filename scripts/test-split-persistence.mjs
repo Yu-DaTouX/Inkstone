@@ -3,24 +3,22 @@ import './lib/test-isolate.mjs'
 import { resolve } from 'node:path'
 import { parseHTML } from 'linkedom'
 import { runSuite } from './lib/test-suite.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const storeStub = `import { create } from 'zustand'
 export const useStore = create(() => ({ sessions: [], session: null, peekedSessionId: null, peekedPath: null }))`
 const actionsStub = `export const focused = []
 export function focusSplitSession(ref) { focused.push(ref) }`
 
-const stubs = {
-  name: 'split-persistence-stubs',
-  setup(build) {
-    build.onResolve({ filter: /state\/store$/ }, () => ({ path: 'store-stub', namespace: 'stub' }))
-    build.onResolve({ filter: /split-actions$/ }, () => ({ path: 'actions-stub', namespace: 'stub' }))
-    build.onLoad({ filter: /.*/, namespace: 'stub' }, (args) => ({
+const stubs = testModulePlugin('split-persistence-stubs', {
+  namespace: "stub",
+  imports: [[/state\/store$/, 'store-stub'], [/split-actions$/, 'actions-stub']],
+  load: (args) => ({
       contents: args.path === 'store-stub' ? storeStub : actionsStub,
       loader: 'js',
       resolveDir: resolve('.')
-    }))
-  }
-}
+    })
+})
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { window } = parseHTML('<!doctype html><html><body><div id="root"></div></body></html>')

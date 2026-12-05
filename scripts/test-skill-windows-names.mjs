@@ -1,26 +1,15 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createTestReport } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
-const report = { pass: 0, fail: 0 }
-async function check(message, fn) {
-  try {
-    await fn()
-    report.pass += 1
-    process.stdout.write(`  ✓ ${message}\n`)
-  } catch (error) {
-    report.fail += 1
-    process.stdout.write(`  ✗ ${message}\n    ${error instanceof Error ? error.message : String(error)}\n`)
-  }
-}
-
+const { report, check } = createTestReport()
 async function bundle(entry) {
-  const built = await build({ entryPoints: [entry], bundle: true, write: false, platform: 'node', format: 'esm', logLevel: 'silent' })
-  return import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`)
+  return importTestBundle({ entryPoints: [entry] })
 }
 
 const names = await bundle('src/main/win-file-names.ts')

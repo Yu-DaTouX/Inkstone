@@ -154,17 +154,3 @@ export async function verifyNativeStartupWitness(
   }
   return { ok: true }
 }
-
-function canonicalCwd(value: string): string {
-  return value.replace(/[\\/]+/g, '/').replace(/\/+$/, '').toLowerCase()
-}
-
-export function nativeWitnessIdentityMatches(
-  witness: McpNativeBootWitness | null | undefined,
-  identity: { generation: number; cwd: string }
-): boolean {
-  if (!witness || typeof witness.bootId !== 'string' || witness.bootId.length === 0) return false
-  if (!Number.isSafeInteger(witness.generation) || witness.generation !== identity.generation) return false
-  if (typeof witness.cwd !== 'string' || !witness.cwd.trim()) return false
-  return canonicalCwd(witness.cwd) === canonicalCwd(identity.cwd)
-}

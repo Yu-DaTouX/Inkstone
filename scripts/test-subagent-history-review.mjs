@@ -1,10 +1,11 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { build } from 'esbuild'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 let checks = 0
 const ok = (condition, label, detail) => {
@@ -17,18 +18,14 @@ const worktreePath = join(root, 'worktree')
 try {
   await mkdir(worktreePath, { recursive: true })
   const controllerFile = join(root, 'controller.mjs')
-  await build({
+  const { SubagentController } = await importTestOutput({
     entryPoints: ['src/main/subagents.ts'],
     outfile: controllerFile,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     logLevel: 'silent',
-    plugins: [{
-      name: 'review-fixture',
-      setup(b) {
-        b.onResolve({ filter: /^\.\/subagent-isolation$/ }, () => ({ path: 'isolation', namespace: 'fixture' }))
-        b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: `
+    plugins: [testModulePlugin('review-fixture', {
+      namespace: "fixture",
+      imports: [[/^\.\/subagent-isolation$/, 'isolation']],
+      load: () => ({ contents: `
           export const cleanupWorkspace = async () => {
             globalThis.cleanupCalls++
             const next = globalThis.cleanupQueue.shift()
@@ -42,11 +39,9 @@ try {
           export const outputBytesText = (bytes) => bytes + ' B'
           export const recoverWorktree = async () => null
           export const verifyKeptWorktree = async () => null
-        ` }))
-      }
-    }]
+        ` })
+    })]
   })
-  const { SubagentController } = await import(pathToFileURL(controllerFile).href)
   globalThis.applyCalls = 0
   globalThis.cleanupCalls = 0
   globalThis.cleanupQueue = []

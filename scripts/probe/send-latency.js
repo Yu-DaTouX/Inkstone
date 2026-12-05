@@ -1,7 +1,6 @@
 ;(async () => {
   const out = []
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-  const q = (s) => document.querySelector(s)
+  const { wait: sleep, query: q } = window.__yanProbe
   const qa = (s) => [...document.querySelectorAll(s)]
   const store = window.__yanStore
   const composer = window.__yanComposer

@@ -1,6 +1,7 @@
 import './lib/test-isolate.mjs'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { withTestDir } from './lib/test-env.mjs'
+import { readFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -43,9 +44,8 @@ function shuffled(list, random) {
 
 export async function runStreamLoopDetectorTests(ok) {
   const { build } = await import('esbuild')
-  const dir = await mkdtemp(join(tmpdir(), 'yan-loop-detector-'))
-  const outfile = join(dir, 'stream-loop-detector.mjs')
-  try {
+  await withTestDir('yan-loop-detector-', async (dir) => {
+    const outfile = join(dir, 'stream-loop-detector.mjs')
     await build({
       entryPoints: ['src/shared/stream-loop-detector.ts'],
       outfile,
@@ -251,9 +251,7 @@ export async function runStreamLoopDetectorTests(ok) {
         if (r3.hit) console.log(`  原始 CRLF 命中：emittedChars=${r3.hit.emittedChars} repeatedChars=${r3.hit.repeatedChars}`)
       }
     }
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
 export default runStreamLoopDetectorTests

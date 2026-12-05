@@ -6,8 +6,10 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import lockfile from 'proper-lockfile'
 import { isolatedChildEnv } from './lib/test-env.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 let checks = 0
 const ok = (condition, label, detail = '') => {
@@ -19,16 +21,12 @@ const ok = (condition, label, detail = '') => {
 const root = await mkdtemp(join(tmpdir(), 'inkstone-pi-settings-lock-'))
 try {
   const mainBundle = join(root, 'main.mjs')
-  await build({
+  const { modifyPiSettings } = await importTestOutput({
     entryPoints: ['src/main/native-compaction-line.ts'],
     outfile: mainBundle,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     logLevel: 'silent',
     banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" }
   })
-  const { modifyPiSettings } = await import(pathToFileURL(mainBundle).href)
 
   const mainChild = join(root, 'main-child.mjs')
   await writeFile(mainChild, `
@@ -115,11 +113,10 @@ console.log(JSON.stringify({ locked }))
   await modifyPiSettings(stale, (settings) => ({ next: { ...settings, mine: 1 }, result: null }))
   ok(JSON.parse(await readFile(stale, 'utf8')).mine === 1, '主进程：超过 10 秒没更新的锁按过期处理')
 
-  const lockStub = {
-    name: 'lockfile-stub',
-    setup(b) {
-      b.onResolve({ filter: /^proper-lockfile$/ }, () => ({ path: 'lockfile', namespace: 'lock-stub' }))
-      b.onLoad({ filter: /.*/, namespace: 'lock-stub' }, () => ({
+  const lockStub = testModulePlugin('lockfile-stub', {
+    namespace: "lock-stub",
+    imports: [[/^proper-lockfile$/, 'lockfile']],
+    load: () => ({
         loader: 'js',
         contents: `export default { lock: async () => {
   const plan = globalThis.__lockPlan
@@ -127,9 +124,8 @@ console.log(JSON.stringify({ locked }))
   if (plan.failures.length) throw Object.assign(new Error(plan.failures[0]), { code: plan.failures.shift() })
   return async () => { plan.released++ }
 } }`
-      }))
-    }
-  }
+      })
+  })
   const stubbedBundle = join(root, 'lock-stubbed.mjs')
   await build({ entryPoints: [resolve('src/main/pi-settings-file-lock.ts')], outfile: stubbedBundle, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', plugins: [lockStub] })
   const stubbed = await import(pathToFileURL(stubbedBundle).href)

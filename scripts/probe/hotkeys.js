@@ -1,11 +1,9 @@
 ;(async () => {
   const out = []
-  const ok = (c, s) => {
-    out.push((c ? '  ✓ ' : '  ✗ ') + s)
-    return !!c
-  }
+  const probe = window.__yanProbe
+  const { wait: sleep } = probe
+  const ok = probe.checkIndented(out)
   const skip = (s) => out.push('  ⤺ 跳过：' + s)
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   const store = window.__yanStore
 
   out.push('=== 0. 主进程 → 渲染端的快捷键通道 ===')

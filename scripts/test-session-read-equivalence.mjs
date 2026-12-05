@@ -1,7 +1,8 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { stat, writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -55,8 +56,7 @@ export const FIXTURES = {
 
 export async function runSessionReadEquivalenceTests(ok = (value, label) => assert.ok(value, label)) {
   console.log('\n--- 会话读取：等价与边界（固定夹具） ---')
-  const root = await mkdtemp(join(tmpdir(), 'yan-reader-equiv-'))
-  try {
+  await withTestDir('yan-reader-equiv-', async (root) => {
     const moduleFile = join(root, 'reader.mjs')
     await build({ entryPoints: ['src/main/session-reader.ts'], bundle: true, platform: 'node', format: 'esm', outfile: moduleFile })
     const { readSessionMessages } = await import(pathToFileURL(moduleFile))
@@ -127,9 +127,7 @@ export async function runSessionReadEquivalenceTests(ok = (value, label) => asse
 
     ok((await readSessionMessages(join(root, 'missing.jsonl'))) === null, '文件不存在时返回 null（调用方回退）')
     ok((await stat(files.mixed)).isFile(), '夹具写在临时目录，不触碰仓库与用户数据')
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 }
 
 await runSuite(import.meta.url, async (ok) => {

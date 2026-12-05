@@ -1,6 +1,7 @@
 import { runSuite } from './lib/test-suite.mjs'
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { withTestDir } from './lib/test-env.mjs'
+import { appendFile, mkdir, rm, writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 
 await runSuite(import.meta.url, async (ok, compile) => {
@@ -13,8 +14,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       resolveDir: process.cwd()
     }
   })
-  const root = await mkdtemp(join(tmpdir(), 'yan-preview-'))
-  try {
+  await withTestDir('yan-preview-', async (root) => {
     const path = join(root, 'head.jsonl')
     const previous = join(root, 'previous.jsonl')
     const timing = join(root, 'timing.jsonl')
@@ -73,7 +73,5 @@ await runSuite(import.meta.url, async (ok, compile) => {
       return legacy
     }, revision)
     ok(!(await racing(path, { ifVersion: null })).version, '读取过程中输入变动时不给该结果签发版本')
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 })

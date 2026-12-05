@@ -1,24 +1,21 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+
 import { spawnSync } from 'node:child_process'
-import { build } from 'esbuild'
+import { bundleTest, importTestOutput } from './lib/test-bundle.mjs'
 
 const root = process.cwd()
 const workDir = join(root, '.tmp', 'w4-export', 'unit')
 await rm(workDir, { recursive: true, force: true })
 await mkdir(workDir, { recursive: true })
 
-let checks = 0
-const ok = (condition, label) => {
-  assert.ok(condition, label)
-  checks++
-}
+const { ok, count: checks } = createCountingAssertions()
 
 const electronStub = join(workDir, 'electron-stub.mjs')
 writeFileSync(
@@ -40,16 +37,12 @@ const stubElectron = {
 }
 
 const outfile = join(workDir, 'video-export.mjs')
-await build({
+const mod = await importTestOutput({
   entryPoints: ['src/main/video-export.ts'],
   outfile,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   logLevel: 'silent',
   plugins: [stubElectron]
 })
-const mod = await import(pathToFileURL(outfile).href)
 
 assert.equal(mod.VIDEO_EXPORT_DEFAULT_FPS, 30, '默认 30fps')
 assert.equal(mod.VIDEO_EXPORT_MAX_FRAMES, 18000, '帧数上限 30*600')
@@ -136,7 +129,7 @@ assert.equal(mod.defaultVideoPath(join(pageDir, 'demo.htm'), (p) => p === join(p
 assert.equal(mod.defaultVideoPath(join(pageDir, 'a.b.html'), () => false), join(pageDir, 'a.b.mp4'), '只去掉最后的扩展名')
 ok(true, '输出路径去重')
 
-console.log(`video export: ${checks} checks passed`)
+console.log(`video export: ${checks()} checks passed`)
 
 if (process.env.YAN_VIDEO_EXPORT_SMOKE !== '1') {
   console.log('video export: 冒烟导出未运行（设 YAN_VIDEO_EXPORT_SMOKE=1 开启，需要一个可用的 FFmpeg）')
@@ -180,12 +173,9 @@ async function runSmoke() {
       ''
     ].join('\n')
   )
-  await build({
+  await bundleTest({
     entryPoints: [join(smokeDir, 'entry.ts')],
     outfile: join(smokeDir, 'bundle.mjs'),
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     logLevel: 'silent',
     external: ['electron']
   })

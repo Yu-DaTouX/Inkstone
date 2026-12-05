@@ -1,3 +1,4 @@
+import { readBoundedResponse } from '../../net/response-body'
 import { createHash } from 'node:crypto'
 import {
   buildAcquisitionPlan,
@@ -198,31 +199,9 @@ export function skillDirectoryCandidateOf(raw: unknown, directoryUrl: string, di
 }
 
 async function readBoundedBytes(response: Response, limit: number, label: string): Promise<Uint8Array> {
-  const length = response.headers?.get('content-length')
-  if (length && Number.isFinite(Number(length)) && Number(length) > limit) {
-    await response.body?.cancel().catch(() => undefined)
-    throw new Error(`${label}超过 ${limit} 字节`)
-  }
-  const reader = response.body?.getReader()
-  if (!reader) return new Uint8Array()
-  const chunks: Uint8Array[] = []
-  let size = 0
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      size += value.byteLength
-      if (size > limit) {
-        await reader.cancel()
-        throw new Error(`${label}超过 ${limit} 字节`)
-      }
-      chunks.push(value)
-    }
-  } finally { reader.releaseLock() }
-  const result = new Uint8Array(size)
-  let offset = 0
-  for (const chunk of chunks) { result.set(chunk, offset); offset += chunk.byteLength }
-  return result
+  const bytes = await readBoundedResponse(response, limit)
+  if (!bytes) throw new Error(`${label}超过 ${limit} 字节`)
+  return bytes
 }
 
 async function readBoundedJson(response: Response, limit: number): Promise<unknown> {

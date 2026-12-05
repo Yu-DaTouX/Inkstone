@@ -1,5 +1,5 @@
 import { pick } from '../../shared/ui-lang'
-import { createHash } from 'node:crypto'
+import { hashPrompt } from './prompt-hash'
 import { THINKING_LEVELS } from '../../shared/thinking-levels'
 import { WORKFLOW_LIMITS } from '../../shared/workflows'
 import { schemaProblem, type JsonSchema } from './schema'
@@ -61,20 +61,10 @@ export function normalizeModelCall(prompt: unknown, raw: unknown): { prompt: str
   return { prompt: prompt.trim(), options }
 }
 
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical)
-  if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {}
-    for (const key of Object.keys(value as Record<string, unknown>).sort()) out[key] = canonical((value as Record<string, unknown>)[key])
-    return out
-  }
-  return value
-}
-
 export function modelPromptHash(prompt: string, options: WorkflowModelOptions): string {
   const keyed: Record<string, unknown> = { ...options }
   delete keyed.label
   delete keyed.timeoutMinutes
   delete keyed.retries
-  return createHash('sha256').update(JSON.stringify(canonical({ kind: 'model', prompt, ...keyed }))).digest('hex').slice(0, 16)
+  return hashPrompt({ kind: 'model', prompt, ...keyed })
 }

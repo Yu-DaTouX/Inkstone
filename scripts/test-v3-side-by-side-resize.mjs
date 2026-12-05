@@ -3,7 +3,7 @@ import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTestInMemory } from './lib/test-bundle.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -16,14 +16,7 @@ const ok = (condition, label) => {
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps
 
 const modelSrc = resolve(ROOT, 'src/renderer/src/app/split-resizer-model.ts')
-const modelBundle = await build({
-  entryPoints: [modelSrc],
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm',
-  logLevel: 'silent'
-})
+const modelBundle = await bundleTestInMemory({ entryPoints: [modelSrc] })
 const model = await import(
   `data:text/javascript;base64,${Buffer.from(modelBundle.outputFiles[0].text).toString('base64')}`
 )

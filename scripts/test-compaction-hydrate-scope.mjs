@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+
+import { importTestOutput } from './lib/test-bundle.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'yan-hydrate-scope-'))
 process.env.YAN_DATA_DIR = join(root, 'data')
@@ -14,18 +15,14 @@ process.env.YAN_ATTACHMENTS_DIR = join(root, 'attachments')
 
 const outfile = join(process.cwd(), 'out', 'test', 'compaction-hydrate-scope.mjs')
 await mkdir(dirname(outfile), { recursive: true })
-await build({
+const { AgentController } = await importTestOutput({
   stdin: { contents: "export { AgentController } from './src/main/agent'", resolveDir: process.cwd(), loader: 'ts' },
   outfile,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
-  plugins: [{
-    name: 'hydrate-scope-electron-boundary',
-    setup(builder) {
-      builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'hydrate-electron' }))
-      builder.onLoad({ filter: /.*/, namespace: 'hydrate-electron' }, () => ({
+  plugins: [testModulePlugin('hydrate-scope-electron-boundary', {
+    namespace: "hydrate-electron",
+    imports: [[/^electron$/, 'electron']],
+    load: () => ({
         loader: 'js',
         contents: `
           export class BrowserWindow {}
@@ -36,12 +33,10 @@ await build({
           export const net = { fetch: globalThis.fetch }
           export const shell = { openExternal: async () => {} }
         `
-      }))
-    }
-  }],
+      })
+  })],
   logLevel: 'silent'
 })
-const { AgentController } = await import(pathToFileURL(outfile).href)
 
 const history = (text) => ({ messages: [{ id: 'history:1', role: 'user', text, createdAt: 1 }], contextFrom: undefined })
 
@@ -67,12 +62,7 @@ function controller({ pushed, reportedSession, onRead }) {
 }
 
 const syncs = (pushed) => pushed.filter((event) => event.ch === 'sync' || event.ch === 'sync-delta')
-let checks = 0
-const check = (condition, message) => {
-  assert.ok(condition, message)
-  checks += 1
-  console.log(`✓ ${message}`)
-}
+const { ok: check, count: checks } = createCountingAssertions("✓ ")
 
 {
   const pushed = []
@@ -106,4 +96,4 @@ const check = (condition, message) => {
 }
 
 await rm(root, { recursive: true, force: true })
-console.log(`\n压缩后回填归属：${checks} 项通过`)
+console.log(`\n压缩后回填归属：${checks()} 项通过`)

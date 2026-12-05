@@ -3,7 +3,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import vm from 'node:vm'
 import ts from 'typescript'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 import { fileURLToPath } from 'node:url'
 import { runSuite } from './lib/test-suite.mjs'
 
@@ -24,37 +24,28 @@ export async function runSnapshotIdentityTests(ok) {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
   }).outputText
 
-  const runnersBundle = await build({
+  const runnersBundle = await bundleTest({
     entryPoints: [fileURLToPath(new URL('../src/main/runners.ts', import.meta.url))],
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     write: false
   })
   const { RunnerRegistry } = await import(
     `data:text/javascript;base64,${Buffer.from(runnersBundle.outputFiles[0].text).toString('base64')}`
   )
-  const runState = await build({
+  const runState = await bundleTest({
     entryPoints: [fileURLToPath(new URL('../src/shared/runs.ts', import.meta.url))],
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     write: false
   })
   const { RuntimeRef } = await import(
     `data:text/javascript;base64,${Buffer.from(runState.outputFiles[0].text).toString('base64')}`
   )
 
-  const syncDeps = await build({
+  const syncDeps = await bundleTest({
     stdin: {
       contents: "export { planSessionSyncAgainst } from './src/main/session-sync-plan'\nexport { takeSyncBaseline } from './src/main/sync-baseline'\nexport { messageSyncSignature } from './src/shared/session-sync'",
       resolveDir: fileURLToPath(new URL('..', import.meta.url)),
       sourcefile: 'snapshot-sync-deps.ts',
       loader: 'ts'
     },
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     write: false
   })
   const { planSessionSyncAgainst, takeSyncBaseline, messageSyncSignature } = await import(

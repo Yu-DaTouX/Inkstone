@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 
 let checks = 0
 const ok = (condition, label) => {
@@ -26,7 +26,7 @@ const outdir = join('.tmp', 'changes-review')
 await rm(outdir, { recursive: true, force: true })
 await mkdir(outdir, { recursive: true })
 try {
-  await build({
+  await bundleTest({
     entryPoints: [
       'src/renderer/src/features/changes/test-files.ts',
       'src/renderer/src/features/changes/viewed-files.ts',
@@ -34,9 +34,6 @@ try {
       'src/renderer/src/features/diff/annotation-keys.ts'
     ],
     outdir,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     external: ['@pierre/diffs'],
     logLevel: 'silent'
   })

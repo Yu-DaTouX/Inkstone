@@ -1,16 +1,13 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
-import { build } from '../node_modules/esbuild/lib/main.js'
+import { bundleTest } from './lib/test-bundle.mjs'
 
 const OUT_DIR = '.tmp/browser-screenshot-timeout'
 mkdirSync(OUT_DIR, { recursive: true })
-await build({
+await bundleTest({
   entryPoints: ['src/main/browser/CDPBridge.ts'],
   outfile: `${OUT_DIR}/bridge.mjs`,
-  bundle: true,
-  format: 'esm',
-  platform: 'node',
   logLevel: 'silent'
 })
 

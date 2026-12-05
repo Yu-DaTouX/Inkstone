@@ -1,13 +1,11 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
-const dir = await mkdtemp(join(tmpdir(), 'yan-turn-outcome-'))
-try {
+await withTestDir('yan-turn-outcome-', async (dir) => {
   const load = async (entry, name) => {
     const outfile = join(dir, `${name}.mjs`)
     await build({ entryPoints: [entry], outfile, bundle: true, platform: 'neutral', format: 'esm', logLevel: 'silent' })
@@ -37,6 +35,4 @@ try {
   assert.equal(plainTitleText(''), '')
 
   console.log('turn-outcome / title-text: 16 项通过')
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+})

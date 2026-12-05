@@ -1,11 +1,10 @@
 ;(async () => {
   const out = []
+  const { wait: sleep, query: q } = window.__yanProbe
   const ok = (condition, text) => {
     out.push((condition ? '  ✓ ' : '  ✗ ') + text)
     return !!condition
   }
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-  const q = (selector) => document.querySelector(selector)
   const qa = (selector) => [...document.querySelectorAll(selector)]
   const store = window.__yanStore
 

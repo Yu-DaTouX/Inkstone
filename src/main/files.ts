@@ -2,12 +2,11 @@ import { readdir, readlink, realpath, stat } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
 import { join, resolve, basename, sep } from 'node:path'
 import { homedir } from 'node:os'
-import { isWithin, lexicalJoin, pathKey } from './file-path-gate'
+import { isWithin, lexicalJoin, pathKey, statusForError } from './file-path-gate'
 import type {
   DirEntry,
   DirEntryLink,
   DirListing,
-  FileListingStatus,
   FileRequestContext,
   FileSearchEntry,
   FileSearchRequest,
@@ -25,14 +24,7 @@ const MAX_ENTRIES = 500
 const MAX_SEARCH_RESULTS = 200
 const MAX_SEARCH_DIRS = 2000
 
-export { isWithin, pathKey }
-
-export function statusForError(error: unknown): FileListingStatus {
-  const code = (error as NodeJS.ErrnoException | undefined)?.code
-  if (code === 'EACCES' || code === 'EPERM') return 'permission'
-  if (code === 'ENOENT' || code === 'ENOTDIR') return 'missing'
-  return 'error'
-}
+export { isWithin, pathKey, statusForError }
 
 function nameSort(a: { name: string }, b: { name: string }): number {
   return a.name.localeCompare(b.name, 'zh-CN', { numeric: true, sensitivity: 'base' })

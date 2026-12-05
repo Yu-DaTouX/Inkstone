@@ -1,3 +1,4 @@
+import { asRecord } from '../../shared/json-object'
 import { mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { SEARCH_OPS_READ_CHANNEL, SEARCH_SITE_ICON_CHANNEL } from '../../shared/ipc'
@@ -14,10 +15,6 @@ const MAX_TITLE = 200
 const MAX_SOURCE_NAME = 40
 const SNAPSHOT_COMMANDS = new Set(['search.query', 'search.fetch'])
 export const SEARCH_SNAPSHOT_MAX_FILES = 10_000
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
-}
 
 function hostOf(url: string): string {
   try {

@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
+import { matrixParameters } from './story-matrix'
 import {
   Checkbox,
   CheckboxGroup,
@@ -25,17 +26,9 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-const STATES = (...names: string[]) => names
-
 export const TextFieldStates: Story = {
   name: 'TextField · 默认 / 禁用 / 必填 / 只读 / 错误',
-  parameters: {
-    stateMatrix: {
-      components: ['TextField'],
-      states: STATES('default', 'hover', 'focus', 'disabled', 'invalid', 'required', 'readonly'),
-      declared: STATES('hover', 'focus')
-    }
-  },
+  parameters: matrixParameters(['TextField'], ['default', 'hover', 'focus', 'disabled', 'invalid', 'required', 'readonly'], ['hover', 'focus']),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)', maxWidth: 360 }}>
       <TextField label="会话标题" placeholder="未命名会话" description="改名只影响本地记录。" />
@@ -48,13 +41,7 @@ export const TextFieldStates: Story = {
 
 export const TextAreaStates: Story = {
   name: 'TextArea · 默认 / 禁用 / 只读 / 错误',
-  parameters: {
-    stateMatrix: {
-      components: ['TextArea'],
-      states: STATES('default', 'focus', 'disabled', 'invalid', 'readonly'),
-      declared: STATES('focus')
-    }
-  },
+  parameters: matrixParameters(['TextArea'], ['default', 'focus', 'disabled', 'invalid', 'readonly'], ['focus']),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)', maxWidth: 360 }}>
       <TextArea label="补充说明" placeholder="随内容增高" rows={3} />
@@ -67,13 +54,7 @@ export const TextAreaStates: Story = {
 
 export const SearchFieldStates: Story = {
   name: 'SearchField · 默认 / 空值 / 禁用 / 错误',
-  parameters: {
-    stateMatrix: {
-      components: ['SearchField'],
-      states: STATES('default', 'focus', 'disabled', 'invalid', 'empty'),
-      declared: STATES('focus')
-    }
-  },
+  parameters: matrixParameters(['SearchField'], ['default', 'focus', 'disabled', 'invalid', 'empty'], ['focus']),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)', maxWidth: 360 }}>
       <SearchField label="搜索会话" placeholder="输入标题或路径" />
@@ -86,13 +67,11 @@ export const SearchFieldStates: Story = {
 
 export const CheckboxStates: Story = {
   name: 'Checkbox / CheckboxGroup · 选中 / 半选 / 错误',
-  parameters: {
-    stateMatrix: {
-      components: ['Checkbox', 'CheckboxGroup'],
-      states: STATES('default', 'selected', 'indeterminate', 'focus', 'disabled', 'invalid'),
-      declared: STATES('focus')
-    }
-  },
+  parameters: matrixParameters(
+    ['Checkbox', 'CheckboxGroup'],
+    ['default', 'selected', 'indeterminate', 'focus', 'disabled', 'invalid'],
+    ['focus']
+  ),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)', maxWidth: 360 }}>
       <div style={{ display: 'grid', gap: 'var(--s-8)' }}>
@@ -118,13 +97,7 @@ export const CheckboxStates: Story = {
 
 export const SwitchStates: Story = {
   name: 'Switch · 开 / 关 / 禁用',
-  parameters: {
-    stateMatrix: {
-      components: ['Switch'],
-      states: STATES('default', 'selected', 'focus', 'disabled'),
-      declared: STATES('focus')
-    }
-  },
+  parameters: matrixParameters(['Switch'], ['default', 'selected', 'focus', 'disabled'], ['focus']),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-8)', maxWidth: 360 }}>
       <Switch>前台运行</Switch>
@@ -139,13 +112,7 @@ export const SwitchStates: Story = {
 
 export const SegmentedControlStates: Story = {
   name: 'SegmentedControl · 分段切换',
-  parameters: {
-    stateMatrix: {
-      components: ['SegmentedControl'],
-      states: STATES('default', 'selected', 'disabled'),
-      declared: []
-    }
-  },
+  parameters: matrixParameters(['SegmentedControl'], ['default', 'selected', 'disabled'], []),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-12)', justifyItems: 'start' }}>
       <SegmentedControl label="范围" value="7d" options={[{ value: '24h', label: '24 小时' }, { value: '7d', label: '7 天' }, { value: '30d', label: '30 天' }]} onChange={() => undefined} />
@@ -156,13 +123,7 @@ export const SegmentedControlStates: Story = {
 
 export const RadioStates: Story = {
   name: 'Radio / RadioGroup · 选中 / 错误 / 禁用',
-  parameters: {
-    stateMatrix: {
-      components: ['Radio', 'RadioGroup'],
-      states: STATES('default', 'selected', 'focus', 'disabled', 'invalid'),
-      declared: STATES('focus')
-    }
-  },
+  parameters: matrixParameters(['Radio', 'RadioGroup'], ['default', 'selected', 'focus', 'disabled', 'invalid'], ['focus']),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)', maxWidth: 360 }}>
       <RadioGroup label="思考档" defaultValue="balanced">
@@ -186,13 +147,7 @@ export const RadioStates: Story = {
 
 export const SelectStates: Story = {
   name: 'Select · 默认 / 占位 / 禁用 / 必填 / 错误',
-  parameters: {
-    stateMatrix: {
-      components: ['Select'],
-      states: STATES('default', 'open', 'focus', 'disabled', 'invalid', 'required'),
-      declared: STATES('open', 'focus')
-    }
-  },
+  parameters: matrixParameters(['Select'], ['default', 'open', 'focus', 'disabled', 'invalid', 'required'], ['open', 'focus']),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)', maxWidth: 360 }}>
       <Select label="思考档" placeholder="请选择" defaultSelectedKey="balanced">
@@ -217,13 +172,11 @@ export const SelectStates: Story = {
 
 export const CustomFieldComposition: Story = {
   name: '自定义组合 · Label / Input / Text / FieldError',
-  parameters: {
-    stateMatrix: {
-      components: ['TextField', 'Label', 'Input', 'Text', 'FieldError'],
-      states: STATES('default', 'focus', 'disabled', 'invalid', 'visible'),
-      declared: STATES('focus')
-    }
-  },
+  parameters: matrixParameters(
+    ['TextField', 'Label', 'Input', 'Text', 'FieldError'],
+    ['default', 'focus', 'disabled', 'invalid', 'visible'],
+    ['focus']
+  ),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)', maxWidth: 360 }}>
       <TextField name="custom-title">

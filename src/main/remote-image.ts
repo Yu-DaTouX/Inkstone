@@ -1,3 +1,4 @@
+import { readBoundedStream, responseExceedsLimit } from './net/response-body'
 import { pick } from '../shared/ui-lang'
 import { isLinkLocalHost, isPrivateHost } from './browser/network-boundary'
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns'
@@ -79,23 +80,8 @@ async function blockedHost(url: URL, isPrivate: (hostname: string) => Promise<bo
 }
 
 async function readCapped(response: Response, max: number): Promise<Buffer | null> {
-  const declared = Number(response.headers.get('content-length') ?? '')
-  if (Number.isFinite(declared) && declared > max) return null
-  const reader = response.body?.getReader()
-  if (!reader) return Buffer.alloc(0)
-  const chunks: Uint8Array[] = []
-  let total = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    total += value.byteLength
-    if (total > max) {
-      await reader.cancel().catch(() => undefined)
-      return null
-    }
-    chunks.push(value)
-  }
-  return Buffer.concat(chunks)
+  if (responseExceedsLimit(response, max)) return null
+  return response.body ? readBoundedStream(response.body, max, { ignoreCancelError: true }) : Buffer.alloc(0)
 }
 
 export async function fetchRemoteImage(deps: RemoteImageDeps, sessionId: string, rawUrl: unknown, prompt: boolean): Promise<RemoteImageResult> {

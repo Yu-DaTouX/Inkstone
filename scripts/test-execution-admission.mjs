@@ -1,30 +1,16 @@
 import './lib/test-isolate.mjs'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 import { fileURLToPath } from 'node:url'
 import { runSuite } from './lib/test-suite.mjs'
 
 export async function runExecutionAdmissionTests(ok) {
-  const compiled = await build({
+  const compiled = await bundleTest({
     entryPoints: [fileURLToPath(new URL('../src/main/runners.ts', import.meta.url))],
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     write: false
   })
   const { RunnerRegistry } = await import(
     `data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`
   )
-  const guard = await build({
-    entryPoints: [fileURLToPath(new URL('../src/main/session-send-guard.ts', import.meta.url))],
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    write: false
-  })
-  const { SAME_CWD_ADMISSION_ERROR, SAME_CWD_BUSY_ERROR } = await import(
-    `data:text/javascript;base64,${Buffer.from(guard.outputFiles[0].text).toString('base64')}`
-  )
-
   const mkAgent = () => {
     const calls = { start: 0, stop: 0, switchSession: [], newSession: 0 }
     return {

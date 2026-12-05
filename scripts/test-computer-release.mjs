@@ -6,29 +6,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
+import { agentElectronStub } from './lib/electron-test-fixtures.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'yan-computer-release-'))
 for (const [key, value] of Object.entries({ YAN_DATA_DIR: join(root, 'data'), YAN_PI_DIR: join(root, 'pi'), YAN_SESSIONS_DIR: join(root, 'sessions') })) process.env[key] = value
-
-const electronStub = {
-  name: 'electron-stub',
-  setup(b) {
-    b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'fixture' }))
-    b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
-      loader: 'js',
-      contents: [
-        'export const shell = { openPath: async () => "" }',
-        'export const app = { getPath: () => process.env.YAN_DATA_DIR, getLocale: () => "zh-CN", isPackaged: false, getVersion: () => "0.0.0" }',
-        'export const dialog = { showMessageBox: async () => ({ response: 1 }) }',
-        'export const ipcMain = { handle: () => undefined }',
-        'export const BrowserWindow = class {}',
-        'export const safeStorage = { isEncryptionAvailable: () => false, encryptString: (value) => Buffer.from(String(value)), decryptString: (value) => Buffer.from(value).toString() }',
-        'export const nativeImage = { createFromBuffer: () => ({ isEmpty: () => true, resize: () => ({}) }) }',
-        'export const session = { defaultSession: {}, fromPartition: () => ({ setPermissionRequestHandler: () => undefined, setPermissionCheckHandler: () => undefined }) }'
-      ].join('\n')
-    }))
-  }
-}
 
 const sourceOf = (relative) => fileURLToPath(new URL(relative, import.meta.url)).replace(/\\/g, '/')
 const entry = join(root, 'entry.ts')
@@ -38,7 +19,7 @@ export { AgentController } from '${sourceOf('../src/main/agent.ts')}'
 export { StreamLoopGuard, AutoContinueBudget } from '${sourceOf('../src/main/stream-loop-guard.ts')}'
 export { runMcpCommand, COMPUTER_TOOL_TARGETS } from '${sourceOf('../src/main/agent-commands/mcp-command.ts')}'`)
 const outfile = fileURLToPath(new URL('../out/test/computer-release.mjs', import.meta.url))
-await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'warning', packages: 'external', plugins: [electronStub] })
+await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'warning', packages: 'external', plugins: [agentElectronStub] })
 const { McpConnectionManager, sharedResources, INTERACTIVE_RESOURCE, AgentController, StreamLoopGuard, AutoContinueBudget, runMcpCommand, COMPUTER_TOOL_TARGETS } = await import(pathToFileURL(outfile).href)
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 

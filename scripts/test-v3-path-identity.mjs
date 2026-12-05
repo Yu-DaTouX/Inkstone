@@ -1,29 +1,22 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { deferredSignal as defer } from './lib/test-deferred.mjs'
+import { createTestReport } from './lib/test-report.mjs'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, normalize } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTest, bundleNeutralTest } from './lib/test-bundle.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const posix = (p) => p.replace(/\\/g, '/')
 
-const report = { pass: 0, fail: 0 }
+const { report, ok } = createTestReport()
 let currentGroup = null
 
 function group(name) {
   currentGroup = name
   process.stdout.write(`\n▌${name}\n`)
-}
-
-function ok(cond, label, detail) {
-  const pass = !!cond
-  if (pass) report.pass += 1
-  else report.fail += 1
-  const extra = pass ? '' : `  ← 实际: ${detail === undefined ? '' : JSON.stringify(detail)}`
-  process.stdout.write(`${pass ? '  ✓' : '  ✗'} ${label}${extra}\n`)
-  return pass
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -61,14 +54,6 @@ function installGlobals() {
   }
 }
 
-function defer() {
-  let resolveFn
-  const promise = new Promise((r) => {
-    resolveFn = r
-  })
-  return { promise, resolve: resolveFn }
-}
-
 const A = 'C:/data/a.jsonl'
 const B = 'C:/data/b.jsonl'
 
@@ -83,12 +68,9 @@ export { workspaceKeyFor } from '${posix(resolve(ROOT, 'src/renderer/src/state/w
 `
   )
   const out = join(outdir, 'pure-bundle.mjs')
-  await build({
+  await bundleTest({
     entryPoints: [entry],
     outfile: out,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     logLevel: 'silent'
   })
   return out
@@ -146,12 +128,9 @@ export { viewingSubmitSessionId } from '${posix(resolve(ROOT, 'src/renderer/src/
 `
   )
   const out = join(outdir, 'store-bundle.mjs')
-  await build({
+  await bundleNeutralTest({
     entryPoints: [entry],
     outfile: out,
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
     logLevel: 'silent',
     define: {
       'import.meta.env.DEV': 'false',

@@ -4,6 +4,7 @@ import { resolve, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import { runSuite } from './lib/test-suite.mjs'
 
 const OUT = resolve('.tmp/fix-validation-20261015/account-quota-pane')
@@ -60,12 +61,9 @@ export const switchCodexAccount = async () => ({ ok: false, error: 'test: not st
 
 async function loadAccountQuotaMain() {
   const outfile = join(OUT, 'account-quota-main.mjs')
-  await build({
+  return importTestOutput({
     entryPoints: ['src/main/account-quota.ts'],
     outfile,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     logLevel: 'silent',
     plugins: [{
       name: 'account-quota-main-stubs',
@@ -79,7 +77,6 @@ async function loadAccountQuotaMain() {
       }
     }]
   })
-  return import(pathToFileURL(outfile).href)
 }
 
 async function runMainReportScenarios(check, main, piDir) {

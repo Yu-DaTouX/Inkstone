@@ -1,6 +1,7 @@
 import './lib/test-isolate.mjs'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import ts from 'typescript'
 import { runSuite } from './lib/test-suite.mjs'
 
 const knownDrift = {
@@ -101,9 +102,18 @@ function scan() {
 }
 
 function channelMapKeys() {
-  const text = read('src/shared/ipc-channels.ts')
-  const body = text.match(/export interface IpcChannelMap \{\n([\s\S]*?)\n\}/)?.[1] ?? ''
-  return new Set([...body.matchAll(/^  '([^']+)':/gm)].map((match) => match[1]))
+  const file = 'src/shared/ipc-channels.ts'
+  const program = ts.createProgram([file], {
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    module: ts.ModuleKind.ESNext,
+    target: ts.ScriptTarget.ESNext,
+    types: [],
+    skipLibCheck: true
+  })
+  const checker = program.getTypeChecker()
+  const source = program.getSourceFile(file)
+  const declaration = source.statements.find((node) => node.name?.text === 'IpcChannelMap')
+  return new Set(checker.getPropertiesOfType(checker.getTypeAtLocation(declaration)).map((channel) => channel.getName()))
 }
 
 const difference = (left, right) => [...left].filter((value) => !right.has(value)).sort()

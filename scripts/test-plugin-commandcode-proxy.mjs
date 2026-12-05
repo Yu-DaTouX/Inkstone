@@ -1,15 +1,15 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
-let checks = 0
-const ok = (value, message) => { assert.ok(value, message); checks++; console.log(`  ✓ ${message}`) }
+const { ok, count: checks } = createCountingAssertions("  ✓ ")
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -20,19 +20,23 @@ function freePort() {
 
 const root = await mkdtemp(join(tmpdir(), 'inkstone-ccproxy-'))
 const seen = []
+const answer = 'hello from fixture 测试'
 const upstream = createServer((req, res) => {
   const chunks = []
   req.on('data', chunk => chunks.push(chunk))
-  req.on('end', () => {
+  req.on('end', async () => {
     seen.push({ url: req.url, headers: req.headers, body: Buffer.concat(chunks).toString('utf8') })
     if (req.url !== '/alpha/generate') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}'); return }
     res.writeHead(200, { 'content-type': 'text/event-stream' })
-    for (const line of [
-      { type: 'text-start' }, { type: 'text-delta', text: 'hello from fixture' }, { type: 'text-end' },
+    const bytes = Buffer.from([
+      { type: 'text-start' }, { type: 'text-delta', text: answer }, { type: 'text-end' },
       { type: 'finish-step', finishReason: 'stop', usage: { inputTokens: 9, outputTokens: 3 } },
       { type: 'finish', finishReason: 'stop', totalUsage: { inputTokens: 9, outputTokens: 3, cachedInputTokens: 0 } }
-    ]) res.write(`${JSON.stringify(line)}\n`)
-    res.end()
+    ].map(line => JSON.stringify(line) + '\n').join(''))
+    const cut = bytes.indexOf(Buffer.from('测')) + 1
+    res.write(bytes.subarray(0, cut))
+    await setTimeout(25)
+    res.end(bytes.subarray(cut))
   })
 })
 let plugins, busyPlugins, blocker
@@ -41,12 +45,16 @@ try {
   const port = await freePort()
   const sources = join(root, 'sources')
   await cp('integrations/commandcode-proxy', join(sources, 'commandcode-proxy'), { recursive: true })
+  const upstreamUrl = `http://127.0.0.1:${upstream.address().port}`
+  const proxyPath = join(sources, 'commandcode-proxy', 'proxy.mjs')
+  const proxySource = await readFile(proxyPath, 'utf8')
+  await writeFile(proxyPath, proxySource.replace('https://registry.npmjs.org/command-code/latest', upstreamUrl + '/registry/command-code/latest'))
   const manifestPath = join(sources, 'commandcode-proxy', 'inkstone-plugin.json')
   const shipped = JSON.parse(await readFile(manifestPath, 'utf8'))
   ok(shipped.id === 'commandcode-proxy' && shipped.process === 'plugin.mjs' && !shipped.extension, '清单只声明独立进程，不向 pi 注入扩展')
   ok(!shipped.environment.some(name => /KEY|TOKEN|SECRET/i.test(name)), '清单不转发任何密钥类环境变量')
   await writeFile(manifestPath, JSON.stringify({ ...shipped, environment: [...shipped.environment, 'CC_API_BASE', 'CC_USE_PROVIDER_MODELS'] }))
-  Object.assign(process.env, { YAN_COMMANDCODE_PROXY_PORT: String(port), CC_API_BASE: `http://127.0.0.1:${upstream.address().port}`, CC_USE_PROVIDER_MODELS: 'false' })
+  Object.assign(process.env, { YAN_COMMANDCODE_PROXY_PORT: String(port), CC_API_BASE: upstreamUrl, CC_USE_PROVIDER_MODELS: 'false' })
 
   const bundle = join(root, 'host.mjs')
   await build({ entryPoints: ['src/main/bundled-plugins.ts'], outfile: bundle, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
@@ -65,14 +73,29 @@ try {
   ok((await fetch(`${base}/health`)).ok, '健康检查可访问')
   const unauth = await fetch(`${base}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'deepseek/deepseek-v4-flash', messages: [{ role: 'user', content: 'hi' }] }) })
   ok(unauth.status === 401 || unauth.status === 400, `缺少密钥时拒绝请求（${unauth.status}）`)
-  const chat = await fetch(`${base}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer user_fixturekey' }, body: JSON.stringify({ model: 'deepseek/deepseek-v4-flash', messages: [{ role: 'user', content: 'hi' }] }) })
-  const chatBody = await chat.json()
-  ok(chat.ok && chatBody.choices?.[0]?.message?.content === 'hello from fixture', 'OpenAI Chat Completions 经代理返回上游内容')
+  const messages = [{ role: 'user', content: 'hi' }]
+  const protocols = [
+    ['chat/completions', { messages }, body => body.choices?.[0]?.message?.content, '[DONE]'],
+    ['messages', { messages, max_tokens: 100 }, body => body.content?.[0]?.text, 'message_stop'],
+    ['responses', { input: 'hi' }, body => body.output_text, 'response.completed'],
+  ]
+  for (const [route, input, readText, endEvent] of protocols) {
+    for (const stream of [false, true]) {
+      const response = await fetch(`${base}/v1/${route}`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(route === 'messages' ? { 'x-api-key': 'user_fixturekey' } : { authorization: 'Bearer user_fixturekey' }),
+        },
+        body: JSON.stringify({ ...input, stream }),
+      })
+      const content = stream ? await response.text() : readText(await response.json())
+      ok(response.ok && (stream ? content.includes(answer) && content.includes(endEvent) : content === answer),
+        `${route} ${stream ? '流式' : '非流式'}响应保留跨块 UTF-8 文本并完整结束`)
+    }
+  }
   const generate = seen.filter(item => item.url === '/alpha/generate').pop()
   ok(generate && JSON.stringify(generate.headers).includes('user_fixturekey'), '请求头里的密钥被转发到上游 /alpha/generate')
-  const stream = await fetch(`${base}/v1/messages`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': 'user_fixturekey' }, body: JSON.stringify({ model: 'deepseek/deepseek-v4-flash', max_tokens: 100, stream: true, messages: [{ role: 'user', content: 'hi' }] }) })
-  const events = await stream.text()
-  ok(stream.ok && events.includes('message_stop') && events.includes('hello from fixture'), 'Anthropic Messages 流式响应完整')
   const status = await plugins.action('commandcode-proxy', 'status')
   ok(status.ok && status.status?.running === true, '安装后再次查询状态仍在运行')
 
@@ -133,7 +156,7 @@ try {
   await new Promise(resolve => blocker.close(resolve))
   blocker = undefined
   ok(true, '端口可被重新占用')
-  console.log(`plugin-commandcode-proxy: ${checks}/${checks} 通过（假上游，未连接 Command Code）`)
+  console.log(`plugin-commandcode-proxy: ${checks()}/${checks()} 通过（假上游，未连接 Command Code）`)
 } finally {
   await plugins?.close().catch(() => undefined)
   await busyPlugins?.close().catch(() => undefined)

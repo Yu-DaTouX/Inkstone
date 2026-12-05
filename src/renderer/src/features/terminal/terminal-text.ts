@@ -1,61 +1,9 @@
 import type { Lang } from '../../i18n'
 import { singularizeOne } from '../../../../shared/ui-lang'
 
-export interface TerminalText {
-  activateFirst: string
-  starting: string
-  connecting: string
-  startFailed: string
-  attachFailed: string
-  bufferOverflow: string
-  tabTitle: string
-  tabNumber: (n: number) => string
-  tabs: string
-  newTab: string
-  moreTabs: (n: number) => string
-  closeTab: string
-  closeOthers: string
-  tabMenu: string
-  terminalMenu: string
-  viewMenu: string
-  fontSize: string
-  lineHeight: string
-  cursorStyle: string
-  cursorBlink: string
-  scrollback: string
-  cursorBlock: string
-  cursorBar: string
-  cursorUnderline: string
-  lines: (n: number) => string
-  copy: string
-  paste: string
-  selectAll: string
-  clear: string
-  find: string
-  findPlaceholder: string
-  findPrev: string
-  findNext: string
-  findClose: string
-  noResults: string
-  reload: string
-  listFailed: string
-  linkHint: (mac: boolean) => string
-  addToChat: string
-  selectionSource: (label: string, cwd: string) => string
-  closeConfirmTitle: string
-  closeConfirmList: string
-  closeConfirmUnknown: string
-  closeConfirmMore: (n: number) => string
-  closeConfirmJobs: string
-  closeConfirmAction: string
-  cancel: string
-  agentActive: string
-  agentTab: string
-  backgroundRunning: (n: number) => string
-  needsConfirm: string
-}
+export type TerminalText = typeof ZH
 
-const ZH: TerminalText = {
+const ZH = {
   activateFirst: '先激活这条会话，终端才会运行。',
   starting: '正在启动终端…',
   connecting: '正在连接终端…',
@@ -63,10 +11,10 @@ const ZH: TerminalText = {
   attachFailed: '终端连接失败，可重试',
   bufferOverflow: '终端连接缓冲超限，请重新连接',
   tabTitle: '终端',
-  tabNumber: (n) => `终端 ${n}`,
+  tabNumber: (n: number): string => `终端 ${n}`,
   tabs: '终端标签',
   newTab: '新建终端',
-  moreTabs: (n) => `另外 ${n} 个终端`,
+  moreTabs: (n: number): string => `另外 ${n} 个终端`,
   closeTab: '关闭终端',
   closeOthers: '关闭其他终端',
   tabMenu: '终端标签菜单',
@@ -80,7 +28,7 @@ const ZH: TerminalText = {
   cursorBlock: '方块',
   cursorBar: '竖线',
   cursorUnderline: '下划线',
-  lines: (n) => `${n.toLocaleString()} 行`,
+  lines: (n: number): string => `${n.toLocaleString()} 行`,
   copy: '复制',
   paste: '粘贴',
   selectAll: '全选',
@@ -93,19 +41,19 @@ const ZH: TerminalText = {
   noResults: '无结果',
   reload: '重新加载',
   listFailed: '终端列表读取失败，可重试',
-  linkHint: (mac) => (mac ? '按住 Cmd 点击打开' : '按住 Ctrl 点击打开'),
+  linkHint: (mac: boolean): string => (mac ? '按住 Cmd 点击打开' : '按住 Ctrl 点击打开'),
   addToChat: '加入输入框',
-  selectionSource: (label, cwd) => (cwd ? `终端「${label}」输出（${cwd}）：` : `终端「${label}」输出：`),
+  selectionSource: (label: string, cwd: string): string => (cwd ? `终端「${label}」输出（${cwd}）：` : `终端「${label}」输出：`),
   closeConfirmTitle: '结束运行中的进程？',
   closeConfirmList: '关闭后，下列进程会被结束：',
   closeConfirmUnknown: '终端里还有命令在运行，关闭会结束它。',
-  closeConfirmMore: (n) => `另有 ${n} 个`,
+  closeConfirmMore: (n: number): string => `另有 ${n} 个`,
   closeConfirmJobs: '关闭后，Agent 的后台命令会被结束：',
   closeConfirmAction: '关闭并结束',
   cancel: '取消',
   agentActive: 'Agent 正在操作',
   agentTab: 'Agent 用过的终端',
-  backgroundRunning: (n) => (n > 1 ? `后台运行中 ${n}` : '后台运行中'),
+  backgroundRunning: (n: number): string => (n > 1 ? `后台运行中 ${n}` : '后台运行中'),
   needsConfirm: '等你确认'
 }
 

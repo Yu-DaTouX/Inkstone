@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { testGroup as group } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
 
@@ -17,17 +18,14 @@ const entry = [
   "export { releaseResource, claimResource, resourceOwner } from './src/renderer/src/state/resource-owners.ts'"
 ].join('\n')
 
-const built = await build({
+const built = await bundleTest({
   stdin: {
     contents: entry,
     resolveDir: ROOT,
     sourcefile: 'v3-browser-open-test-entry.ts',
     loader: 'ts'
   },
-  bundle: true,
   write: false,
-  platform: 'node',
-  format: 'esm',
   define: { 'import.meta.env.DEV': 'false', 'import.meta.env.PROD': 'true' }
 })
 globalThis.document = { documentElement: { lang: 'zh-CN' }, querySelector: () => null }
@@ -48,18 +46,8 @@ function ok(cond, label, detail) {
     process.stdout.write(`  ✗ ${label}${detail === undefined ? '' : `  ← 实际: ${JSON.stringify(detail)}`}\n`)
   }
 }
-function group(name) {
-  process.stdout.write(`\n▌${name}\n`)
-}
-
 function deferred() {
-  let resolve
-  let reject
-  const promise = new Promise((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
+  return Promise.withResolvers()
 }
 
 const browserState = (over = {}) => ({

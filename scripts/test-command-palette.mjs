@@ -1,32 +1,21 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { bundleNeutralTest } from './lib/test-bundle.mjs'
 
 const SUBMIT_ENTRY = 'src/renderer/src/lib/composer-submit.ts'
 
-let checks = 0
-const ok = (condition, message) => {
-  assert.ok(condition, message)
-  checks += 1
-}
-const eq = (actual, expected, message) => {
-  assert.deepEqual(actual, expected, message)
-  checks += 1
-}
+const { ok, deepEqual: eq, count: checks } = createCountingAssertions()
 
 async function load(entry, name) {
   const dir = await mkdtemp(join(tmpdir(), `inkstone-${name}-`))
   const outfile = join(dir, `${name}.mjs`)
-  const result = await build({
+  const result = await bundleNeutralTest({
     entryPoints: [entry],
     outfile,
-    bundle: true,
-    platform: 'neutral',
-    format: 'esm',
     metafile: true,
     logLevel: 'silent'
   })
@@ -204,7 +193,7 @@ async function main() {
     await S.submitComposerInput(r.port)
     eq(r.calls.find(c => c[0] === 'restoreAttachments')?.[1], [attachment], '发送失败保留附件名称、尺寸与预览')
 
-    console.log(`command-palette 检查通过：${checks} 项`)
+    console.log(`command-palette 检查通过：${checks()} 项`)
   } finally {
     await rm(submit.dir, { recursive: true, force: true })
   }

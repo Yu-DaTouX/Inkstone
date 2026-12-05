@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { installStoreGlobals, rendererStoreBundle, sessionSnapshot, storeWindow, sessionImage as image } from './lib/session-test-fixtures.mjs'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from '../node_modules/esbuild/lib/main.js'
 
 const report = { pass: 0, fail: 0 }
 function ok(cond, label, detail) {
@@ -17,77 +16,18 @@ function ok(cond, label, detail) {
   }
 }
 
-const storage = new Map()
-globalThis.localStorage = {
-  getItem: (key) => (storage.has(String(key)) ? storage.get(String(key)) : null),
-  setItem: (key, value) => storage.set(String(key), String(value)),
-  removeItem: (key) => storage.delete(String(key)),
-  clear: () => storage.clear(),
-  key: () => null,
-  length: 0
-}
-globalThis.requestAnimationFrame = (fn) => {
-  fn(0)
-  return 0
-}
-globalThis.cancelAnimationFrame = () => {}
-globalThis.document = {
-  addEventListener: () => {},
-  removeEventListener: () => {},
-  visibilityState: 'visible',
-  hasFocus: () => true,
-  documentElement: { lang: 'zh-CN' },
-  querySelector: () => null,
-  createElement: () => ({ style: {}, setAttribute: () => {}, appendChild: () => {} })
-}
-if (!('navigator' in globalThis)) globalThis.navigator = { userAgent: 'node' }
-globalThis.window = {
-  yan: new Proxy({}, { get: () => async () => undefined }),
-  addEventListener: () => {},
-  removeEventListener: () => {},
-  location: { href: 'http://localhost/' }
-}
+installStoreGlobals()
+globalThis.window = storeWindow()
 
 const temp = await mkdtemp(join(tmpdir(), 'yan-queue-reclaim-'))
-const outfile = join(temp, 'store.mjs')
-await build({
-  entryPoints: ['src/renderer/src/state/store.ts'],
-  outfile,
-  bundle: true,
-  format: 'esm',
-  platform: 'neutral',
-  logLevel: 'silent',
-  define: {
-    'import.meta.env.DEV': 'false',
-    'import.meta.env.PROD': 'true',
-    requestAnimationFrame: 'globalThis.requestAnimationFrame',
-    cancelAnimationFrame: 'globalThis.cancelAnimationFrame'
-  }
-})
-const { useStore } = await import(pathToFileURL(outfile).href)
+const { useStore } = await rendererStoreBundle(temp)('src/renderer/src/state/store.ts', 'store.mjs')
 
-const runtimeSnapshot = (sessionId, runId, generation, draft, sessionFile, draftAttachments = []) => ({
-  runtime: { sessionId, runId, generation },
-  session: { sessionId, sessionFile, cwd: 'C:/p' },
-  messages: [],
-  stats: null,
-  queue: { steering: [{ id: 'q1', text: '旧队列' }], followUp: [] },
-  todos: [],
-  todoHistory: [],
-  uiRequests: [],
-  statuses: {},
-  widgets: {},
-  widgetPlacements: {},
-  draft,
-  draftAttachments,
-  goal: null,
-  models: [],
-  thinkingLevels: [],
-  commands: [],
-  touchedAt: 1
-})
-
-const image = (id) => ({ id, kind: 'image', name: `${id}.png`, mimeType: 'image/png', size: 4, data: 'AAAA', preview: 'data:image/png;base64,AAAA' })
+const runtimeSnapshot = (sessionId, runId, generation, draft, sessionFile, draftAttachments = []) =>
+  sessionSnapshot(sessionId, {
+    runId, generation, draft, draftAttachments,
+    session: { sessionId, sessionFile, cwd: 'C:/p' },
+    queue: { steering: [{ id: 'q1', text: '旧队列' }], followUp: [] }
+  })
 
 const coldStart = () =>
   useStore.setState({

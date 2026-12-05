@@ -1,11 +1,10 @@
 ;(async () => {
   const out = []
+  const { wait: sleep, query: q } = window.__yanProbe
   const ok = (condition, label, detail = '') => {
     out.push(`  ${condition ? '✓' : '✗'} ${label}${detail ? `  ${detail}` : ''}`)
     return Boolean(condition)
   }
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-  const q = (selector) => document.querySelector(selector)
   const store = window.__yanStore
   const working = () => q('[data-testid="v3-turn-activity"][data-kind="run"]:not([data-quiet])')
   const quiet = () => q('[data-testid="v3-turn-activity"][data-quiet]')

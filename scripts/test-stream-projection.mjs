@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createHash } from 'node:crypto'
 import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'yan-stream-projection-'))
 process.env.YAN_DATA_DIR = join(root, 'data')
@@ -46,12 +47,9 @@ const electronStub = {
 
 async function bundle(name, contents, resolveDir) {
   const outfile = join(outDir, `${name}.mjs`)
-  await build({
+  await bundleTest({
     stdin: { contents, resolveDir, loader: 'ts', sourcefile: `${name}.ts` },
     outfile,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
     plugins: [electronStub],
     logLevel: 'silent'
@@ -488,16 +486,13 @@ async function record(AgentController, name, run, tag) {
 console.log('\n--- 模块直测：不起 pi、不起 Electron ---')
 {
   const outfile = join(outDir, 'module.mjs')
-  const result = await build({
+  const result = await bundleTest({
     stdin: {
       contents: `export * from './src/main/stream-projection'\nexport { SessionItemProjector } from './src/main/session-items/projector'`,
       resolveDir: process.cwd(),
       loader: 'ts'
     },
     outfile,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     metafile: true,
     logLevel: 'silent'
   })

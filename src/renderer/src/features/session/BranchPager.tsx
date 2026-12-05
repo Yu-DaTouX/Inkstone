@@ -6,19 +6,13 @@ import { Icon } from './Icon'
 import type { BranchPagerModel } from './branch-pager-model'
 import './branch-pager.css'
 
-interface BranchPagerText {
-  group: string
-  prev: string
-  next: string
-  position: (index: number, count: number) => string
-  pending: string
-}
+type BranchPagerText = typeof ZH
 
-const ZH: BranchPagerText = {
+const ZH = {
   group: '同一分叉点的兄弟分支',
   prev: '上一个分支',
   next: '下一个分支',
-  position: (index, count) => `第 ${index} / ${count} 个分支`,
+  position: (index: number, count: number): string => `第 ${index} / ${count} 个分支`,
   pending: '切换中…'
 }
 

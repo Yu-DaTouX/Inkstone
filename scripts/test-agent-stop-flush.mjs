@@ -7,7 +7,8 @@ import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { importTestOutput } from './lib/test-bundle.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'yan-agent-stop-'))
 process.env.YAN_DATA_DIR = join(root, 'data')
@@ -24,7 +25,7 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const outfile = join(process.cwd(), 'out', 'test', 'agent-stop-flush.mjs')
 await mkdir(dirname(outfile), { recursive: true })
-await build({
+const { AgentController, buildSubagentNotice, QUEUE_RECOVERY_DIR } = await importTestOutput({
   stdin: {
     contents: `
       export { AgentController } from './src/main/agent'
@@ -35,16 +36,12 @@ await build({
     loader: 'ts'
   },
   outfile,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
   plugins: [
-    {
-      name: 'agent-stop-electron-boundary',
-      setup(builder) {
-        builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stop-electron' }))
-        builder.onLoad({ filter: /.*/, namespace: 'stop-electron' }, () => ({
+    testModulePlugin('agent-stop-electron-boundary', {
+      namespace: "stop-electron",
+      imports: [[/^electron$/, 'electron']],
+      load: () => ({
           contents: `
             export class BrowserWindow { constructor() { throw new Error('Native browser requires an Electron integration test') } }
             export const session = { fromPartition() { throw new Error('Native session requires an Electron integration test') } }
@@ -53,14 +50,11 @@ await build({
             export const safeStorage = { isEncryptionAvailable: () => false }
           `,
           loader: 'js'
-        }))
-      }
-    }
+        })
+    })
   ],
   logLevel: 'silent'
 })
-
-const { AgentController, buildSubagentNotice, QUEUE_RECOVERY_DIR } = await import(pathToFileURL(outfile).href)
 
 function controller() {
   const pushes = []

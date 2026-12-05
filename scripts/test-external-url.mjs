@@ -1,12 +1,9 @@
 import './lib/test-isolate.mjs'
-import { build } from '../node_modules/esbuild/lib/main.js'
+import { bundleTest } from './lib/test-bundle.mjs'
 
-await build({
+await bundleTest({
   entryPoints: ['src/main/external-url.ts'],
   outfile: 'out/test/external-url.mjs',
-  bundle: true,
-  format: 'esm',
-  platform: 'node',
   logLevel: 'silent'
 })
 const { openableExternalUrl, openableAuthUrl } = await import('../out/test/external-url.mjs')

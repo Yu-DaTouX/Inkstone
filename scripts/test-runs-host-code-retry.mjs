@@ -1,15 +1,13 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { mock } from 'node:test'
-import { build } from 'esbuild'
 
-let checks = 0
-const check = (condition, message) => { assert.ok(condition, message); checks += 1; console.log(`✓ ${message}`) }
+const { ok: check, count: checks } = createCountingAssertions("✓ ")
 const tick = () => new Promise((resolve) => setImmediate(resolve))
 const until = async (predicate) => {
   const deadline = Date.now() + 5000
@@ -22,8 +20,7 @@ const until = async (predicate) => {
 const dir = await mkdtemp(join(tmpdir(), 'inkstone-runs-code-retry-'))
 try {
   const out = join(dir, 'host.mjs')
-  await build({ entryPoints: ['src/main/runs-host.ts'], outfile: out, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  const { createRunsHost } = await import(pathToFileURL(out).href)
+  const { createRunsHost } = await importTestOutput({ entryPoints: ['src/main/runs-host.ts'], outfile: out, logLevel: 'silent' })
   mock.timers.enable({ apis: ['setTimeout'] })
 
   async function exhaust(label, pushes, host, now) {
@@ -75,7 +72,7 @@ try {
     await host.dispose()
   }
   mock.timers.reset()
-  console.log(`runs-host-code-retry: ${checks} 项通过`)
+  console.log(`runs-host-code-retry: ${checks()} 项通过`)
 } finally {
   mock.timers.reset()
   await rm(dir, { recursive: true, force: true })

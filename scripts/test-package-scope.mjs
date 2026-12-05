@@ -1,10 +1,9 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 import { selectedPiRuntime } from './lib/pi-runtime-location.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'inkstone-package-scope-'))
@@ -22,8 +21,7 @@ write(userSettings, { packages: [source], fixture: 'user' })
 write(projectSettings, { packages: [source], fixture: 'project' })
 write(join(agent, 'trust.json'), { [realpathSync(cwd)]: true })
 const outfile = join(dir, 'packages.mjs')
-await build({ entryPoints: ['src/main/packages.ts'], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-const { configurePackageContext, listPackages, runPackageAction } = await import(pathToFileURL(outfile).href)
+const { configurePackageContext, listPackages, runPackageAction } = await importTestOutput({ entryPoints: ['src/main/packages.ts'], outfile, logLevel: 'silent' })
 configurePackageContext({
   bin: () => join(selectedPiRuntime(resolve('resources/pi-runtime')), 'dist', 'bundle', 'cli.js'),
   agentDir: () => agent,

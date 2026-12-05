@@ -1,8 +1,9 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, readdir, rm, writeFile, mkdir, symlink } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readFile, readdir, rm, writeFile, mkdir, symlink } from 'node:fs/promises'
+
 import { join } from 'node:path'
 import * as tar from 'tar'
 import { runSuite } from './lib/test-suite.mjs'
@@ -167,8 +168,7 @@ export async function runAcquisitionTests(ok, modules) {
     ok(c('some weird thing happened') === 'unknown', '失败分类：认不出来就如实说 unknown（不许猜成网络问题）')
   }
 
-  const root = await mkdtemp(join(tmpdir(), 'yan-acq-'))
-  try {
+  await withTestDir('yan-acq-', async (root) => {
     const svc = new service.AcquisitionService({ root })
     const begin = (digest = 'digest-1', planId = 'plan-1') =>
       svc.begin({ planId, candidateId: 'npm:demo@1.0.0', digest, projectId: 'proj-1', at })
@@ -353,16 +353,13 @@ export async function runAcquisitionTests(ok, modules) {
       badId = true
     }
     ok(badId, '真文件：operationId 形状不合法时直接报错（不拼出受管目录之外的路径）')
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 
   await runNpmArtifactTests(ok, npmArtifact, npmAcquisition, service)
   await runPackageAuthorizationTests(ok, packageAuthorizationShared, packageAuthorizationService)
 
   {
-    const concurrentRoot = await mkdtemp(join(tmpdir(), 'yan-acq-shared-'))
-    try {
+    await withTestDir('yan-acq-shared-', async (concurrentRoot) => {
       const first = service.acquisitionServiceFor(concurrentRoot)
       const second = service.acquisitionServiceFor(join(concurrentRoot, '.'))
       ok(first === second, '真文件：同一数据目录复用同一接入事务服务（跨调用串行写日志）')
@@ -385,15 +382,12 @@ export async function runAcquisitionTests(ok, modules) {
       }
       ok(!!parsed?.transactions, '真文件：并发写后日志仍是合法 JSON')
       ok((await first.list()).length === 3, '真文件：遗留临时文件不影响下一次写入')
-    } finally {
-      await rm(concurrentRoot, { recursive: true, force: true })
-    }
+    })
   }
 }
 
 async function runPackageAuthorizationTests(ok, shared, serviceModule) {
-  const root = await mkdtemp(join(tmpdir(), 'yan-package-auth-'))
-  try {
+  await withTestDir('yan-package-auth-', async (root) => {
     const grantStore = new serviceModule.PackageAuthorizationService(root)
     const input = { candidateId: 'npm:fixture@1.2.3', digest: 'a'.repeat(16), projectId: 'project-a' }
     const grant = await grantStore.grant({ ...input, allowLifecycleScripts: false, at: '2026-09-20T10:00:00.000Z' })
@@ -421,21 +415,18 @@ async function runPackageAuthorizationTests(ok, shared, serviceModule) {
     }
     ok(corruptRejected, '包授权：坏文件时拒绝把授权默默降级为空后覆盖')
     ok((await readFile(storePath, 'utf8')) === '{broken', '包授权：损坏文件字节原样保留，便于恢复审查')
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 }
 
 async function runNpmArtifactTests(ok, npmArtifact, npmAcquisition, acquisitionServiceModule) {
-  const root = await mkdtemp(join(tmpdir(), 'yan-npm-artifact-'))
-  const packRoot = join(root, 'fixture')
-  const sourcePackage = join(packRoot, 'package')
-  const archivePath = join(root, 'fixture.tgz')
-  const name = '@fixture/safe-skill'
-  const version = '1.2.3'
-  const packageJson = { name, version, description: 'isolated test fixture' }
-  const expectedReadme = '# local fixture\n'
-  try {
+  await withTestDir('yan-npm-artifact-', async (root) => {
+    const packRoot = join(root, 'fixture')
+    const sourcePackage = join(packRoot, 'package')
+    const archivePath = join(root, 'fixture.tgz')
+    const name = '@fixture/safe-skill'
+    const version = '1.2.3'
+    const packageJson = { name, version, description: 'isolated test fixture' }
+    const expectedReadme = '# local fixture\n'
     await mkdir(sourcePackage, { recursive: true })
     await writeFile(join(sourcePackage, 'package.json'), JSON.stringify(packageJson))
     await writeFile(join(sourcePackage, 'README.md'), expectedReadme)
@@ -495,8 +486,7 @@ async function runNpmArtifactTests(ok, npmArtifact, npmAcquisition, acquisitionS
     ok((await readFile(join(artifact.packageDir, 'README.md'), 'utf8')) === expectedReadme, 'npm 制品：通过校验后才解包到 operationId 专属目录')
     ok(existsSync(artifact.tarballPath), 'npm 制品：保留固定归档供后续安装阶段复核')
 
-    const acquisitionRoot = await mkdtemp(join(tmpdir(), 'yan-npm-acquire-'))
-    try {
+    await withTestDir('yan-npm-acquire-', async (acquisitionRoot) => {
       const txStore = new acquisitionServiceModule.AcquisitionService({ root: acquisitionRoot })
       const tx = await txStore.begin({
         planId: 'plan-fixture',
@@ -537,9 +527,7 @@ async function runNpmArtifactTests(ok, npmArtifact, npmAcquisition, acquisitionS
         mismatchRejected = error?.code === 'transaction-mismatch'
       }
       ok(mismatchRejected, 'npm acquire：事务指纹变化时拒绝复用或再次下载')
-    } finally {
-      await rm(acquisitionRoot, { recursive: true, force: true })
-    }
+    })
 
     const archiveSha256 = createHash('sha256').update(archive).digest('hex')
     const sha256Artifact = await npmArtifact.fetchNpmArtifact({
@@ -757,7 +745,5 @@ async function runNpmArtifactTests(ok, npmArtifact, npmAcquisition, acquisitionS
       }
       ok(downloadsRootRejected && (await readdir(redirectedTarget)).length === 0, 'npm 制品：downloads 根 junction 拒绝且不向目标目录写入')
     }
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 }

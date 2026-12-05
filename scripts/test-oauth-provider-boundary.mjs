@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'yan-oauth-boundary-'))
 const piDir = join(root, 'pi')
@@ -30,32 +31,23 @@ const ok = (condition, message, detail) => {
   checks++
 }
 
-const built = await build({
-  entryPoints: ['src/main/oauth-providers.ts'],
-  bundle: true,
-  write: false,
-  format: 'esm',
-  platform: 'node',
-  packages: 'external',
-  logLevel: 'silent',
-  plugins: [
-    {
-      name: 'oauth-stubs',
-      setup(b) {
-        b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'oauth-stub' }))
-        b.onLoad({ filter: /.*/, namespace: 'oauth-stub' }, () => ({
-          contents: `export const shell = { openExternal: async (url) => { globalThis.__oauthOpenedUrl = url } }`,
-          loader: 'js'
-        }))
-      }
-    }
-  ]
-})
-
 try {
   process.env.YAN_PI_DIR = piDir
   process.env.YAN_DATA_DIR = join(root, 'yan')
-  const mod = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`)
+  const mod = await importTestBundle({
+  entryPoints: ['src/main/oauth-providers.ts'],
+  packages: 'external',
+  plugins: [
+    testModulePlugin('oauth-stubs', {
+      namespace: "oauth-stub",
+      imports: [[/^electron$/, 'electron']],
+      load: () => ({
+          contents: `export const shell = { openExternal: async (url) => { globalThis.__oauthOpenedUrl = url } }`,
+          loader: 'js'
+        })
+    })
+  ]
+})
   const { startOAuthLogin, answerOAuthPrompt, cancelOAuthLogin } = mod
   const piEntry = join(root, 'runtime', 'cli.js')
 

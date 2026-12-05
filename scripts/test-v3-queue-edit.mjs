@@ -1,7 +1,7 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
 const report = { pass: 0, fail: 0 }
 const failures = []
@@ -19,15 +19,7 @@ function ok(cond, label) {
 
 async function load(relative) {
   const source = fileURLToPath(new URL(relative, import.meta.url))
-  const result = await build({
-    entryPoints: [source],
-    bundle: true,
-    write: false,
-    platform: 'node',
-    format: 'esm',
-    logLevel: 'silent'
-  })
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
+  return importTestBundle({ entryPoints: [source] })
 }
 
 const item = (id, text, images) => ({ id, text, ...(images ? { images } : {}) })

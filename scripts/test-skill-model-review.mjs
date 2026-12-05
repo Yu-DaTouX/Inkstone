@@ -1,6 +1,7 @@
 import { runSuite } from './lib/test-suite.mjs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { withTestDir } from './lib/test-env.mjs'
+import { mkdir, writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 
 await runSuite(import.meta.url, async (ok, compile) => {
@@ -29,8 +30,7 @@ function setup(build) {
 }
 
 async function runAcquireDialogTests(ok, mod) {
-  const project = await mkdtemp(join(tmpdir(), 'yan-skill-review-'))
-  try {
+  await withTestDir('yan-skill-review-', async (project) => {
     const write = async (name, body) => {
       await mkdir(join(project, 'skills', name), { recursive: true })
       await writeFile(join(project, 'skills', name, 'SKILL.md'), `---\nname: ${name}\ndescription: demo\n---\n${body}\n`)
@@ -93,9 +93,7 @@ async function runAcquireDialogTests(ok, mod) {
 
     const direct = await run('plain-skill', () => ({ cancelled: true }), '')
     ok(direct.calls.length === 0 && direct.asked.length === 1, '不点模型审查就不调用模型')
-  } finally {
-    await rm(project, { recursive: true, force: true })
-  }
+  })
 }
 
 export async function runSkillModelReviewTests(ok, mod) {

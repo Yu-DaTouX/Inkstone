@@ -79,6 +79,44 @@ export function gitReadBytes(cwd: string, args: string[], timeout = DEFAULT_TIME
   })
 }
 
+export function gitReadLimited(cwd: string, args: readonly string[], options: {
+  maxBytes: number
+  timeout: number
+  env: Record<string, string>
+}): Promise<Buffer | null> {
+  const { maxBytes, timeout, env } = options
+  if (timeout <= 0) return Promise.resolve(null)
+  return new Promise((resolve) => {
+    const child = spawn('git', ['-c', 'core.quotepath=false', ...args], {
+      cwd, windowsHide: true, env: sanitizedGitEnv(process.env, env)
+    })
+    const chunks: Buffer[] = []
+    let bytes = 0
+    let failed = false
+    const stop = () => {
+      failed = true
+      killProcessTree(child)
+    }
+    const timer = setTimeout(stop, timeout)
+    child.stdout.on('data', (chunk: Buffer) => {
+      bytes += chunk.length
+      if (bytes > maxBytes) {
+        stop()
+        return
+      }
+      chunks.push(chunk)
+    })
+    child.on('error', () => {
+      clearTimeout(timer)
+      resolve(null)
+    })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      resolve(code === 0 && !failed ? Buffer.concat(chunks) : null)
+    })
+  })
+}
+
 export async function gitRun(cwd: string, args: string[], opts: GitRunOptions = {}): Promise<GitRunResult> {
   const full = [...GIT_BASE_ARGS, ...args]
   const env = sanitizedGitEnv(process.env, { ...readOnlyGitEnv(args), ...(opts.env ?? {}) })

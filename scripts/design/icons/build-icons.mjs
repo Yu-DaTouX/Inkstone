@@ -1,16 +1,16 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { iconSymbol } from '../../../src/renderer/src/icons/inkline-format.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(HERE, '..', '..', '..')
 const ICON_DIR = HERE
-const TS_OUT = join(ROOT, 'src/renderer/src/icons/sprite.ts')
 const PROTO = join(ROOT, 'scripts/design/prototype.html')
 const CHECK = process.argv.includes('--check')
 
 const catalog = JSON.parse(readFileSync(join(ICON_DIR, 'catalog.json'), 'utf8'))
-const { grid, strokeWidth, linecap, linejoin, icons } = catalog
+const { grid, strokeWidth, icons } = catalog
 const source = catalog.libraries.inkline.source
 const inkline = JSON.parse(readFileSync(join(ICON_DIR, source), 'utf8'))
 
@@ -44,34 +44,22 @@ function geometry(semantic, name) {
     const v = Number(n)
     if (v < -grid || v > grid) problems.push(`${semantic}: 坐标 ${n} 超出 ${grid} 网格`)
   }
-  return `<path d="${d}" vector-effect="non-scaling-stroke"/>`
+  return d
 }
-
-const attrs =
-  `viewBox="0 0 ${grid} ${grid}" fill="none" stroke="currentColor" ` +
-  `stroke-width="${strokeWidth}" stroke-linecap="${linecap}" stroke-linejoin="${linejoin}"`
 
 const symbols = Object.entries(icons)
   .sort(([a], [b]) => a.localeCompare(b))
-  .map(([semantic, def]) => `<symbol id="i-${semantic}" ${attrs}>${geometry(semantic, def.name)}</symbol>`)
+  .map(([semantic, def]) => iconSymbol(semantic, geometry(semantic, def.name), catalog))
 
 const sprite = `<svg xmlns="http://www.w3.org/2000/svg" style="display:none">${symbols.join('')}</svg>\n`
 
 const names = Object.keys(icons).sort()
-const ts = `/* 由 scripts/design/icons/build-icons.mjs 生成，不要手改。 */
-export const ICON_SPRITE = ${JSON.stringify(sprite.replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s*$/, ''))}
-
-export const ICON_NAMES = ${JSON.stringify(names, null, 2)} as const
-
-export type IconName = (typeof ICON_NAMES)[number]
-`
 
 const preview = previewHtml()
 const protoNext = syncPrototype()
 
 const outputs = [
   [join(ICON_DIR, 'sprite.svg'), sprite],
-  [TS_OUT, ts],
   [join(ICON_DIR, 'preview.html'), preview],
   [PROTO, protoNext]
 ].filter(([, v]) => typeof v === 'string')
@@ -174,8 +162,6 @@ function syncPrototype() {
 
   const bare = html.slice(0, i) + html.slice(j + END.length)
   const used = new Set([...bare.matchAll(/#(i-[a-z0-9-]+)/g)].map((m) => m[1]))
-  if (!used.has('i-sun') && !used.has('i-moon')) {
-  }
   for (const id of ['i-sun', 'i-moon', 'i-folder', 'i-folder-open']) used.add(id)
   const missing = [...used].filter((id) => !names.includes(id.slice(2)))
   if (missing.length) {

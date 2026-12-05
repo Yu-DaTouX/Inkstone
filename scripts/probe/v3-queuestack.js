@@ -1,11 +1,11 @@
 ;(async () => {
   const out = []
+  const { wait, byTestId: q } = window.__yanProbe
   const check = (condition, label, extra = '') => {
     out.push(`  ${condition ? '✓' : '✗'} ${label}${extra ? `  ${extra}` : ''}`)
     return !!condition
   }
   const note = (label) => out.push(`  · ${label}`)
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   const until = async (predicate, timeout = 5000) => {
     const end = Date.now() + timeout
     while (Date.now() < end) {
@@ -16,7 +16,6 @@
     }
     return false
   }
-  const q = (testId) => document.querySelector(`[data-testid="${testId}"]`)
   const qa = (testId) => [...document.querySelectorAll(`[data-testid="${testId}"]`)]
   const store = window.__yanStore
 

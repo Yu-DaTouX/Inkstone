@@ -3,26 +3,20 @@ import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 
 const outDir = '.tmp/canvas-w2-涂画标注'
 await mkdir(outDir, { recursive: true })
 const modelOut = join(outDir, 'draw-model.mjs')
 const textOut = join(outDir, 'draw-text.mjs')
-await build({
+await bundleTest({
   entryPoints: ['src/renderer/src/features/preview/canvas-tools/draw-model.ts'],
   outfile: modelOut,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   logLevel: 'silent'
 })
-await build({
+await bundleTest({
   entryPoints: ['src/renderer/src/features/preview/canvas-tools/draw-text.ts'],
   outfile: textOut,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   logLevel: 'silent'
 })
 const m = await import(pathToFileURL(modelOut).href)

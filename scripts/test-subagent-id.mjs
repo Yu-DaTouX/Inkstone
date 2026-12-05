@@ -1,16 +1,12 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 
-const dir = await mkdtemp(join(tmpdir(), 'yan-subagent-id-'))
-try {
+await withTestDir('yan-subagent-id-', async (dir) => {
   const outfile = join(dir, 'id.mjs')
-  await build({ entryPoints: ['src/shared/subagent-id.ts'], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  const { normalizeSubagentId } = await import(pathToFileURL(outfile).href)
+  const { normalizeSubagentId } = await importTestOutput({ entryPoints: ['src/shared/subagent-id.ts'], outfile, logLevel: 'silent' })
 
   assert.equal(normalizeSubagentId('sub-a1b2c3d4'), 'sub-a1b2c3d4')
   assert.equal(normalizeSubagentId('  sub-a1  '), 'sub-a1', '两侧空白去掉')
@@ -24,6 +20,4 @@ try {
   assert.equal(normalizeSubagentId(42), null)
 
   console.log('test-subagent-id: 通过')
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+})

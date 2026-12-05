@@ -1,20 +1,12 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 import { fileURLToPath } from 'node:url'
 
 const here = (rel) => fileURLToPath(new URL(rel, import.meta.url))
 
 async function loadTs(rel) {
-  const result = await build({
-    entryPoints: [here(rel)],
-    bundle: true,
-    write: false,
-    platform: 'node',
-    format: 'esm',
-    logLevel: 'silent'
-  })
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
+  return importTestBundle({ entryPoints: [here(rel)] })
 }
 
 const shortcuts = await loadTs('../src/renderer/src/app/shortcuts.ts')

@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'yan-git-read-host-')))
 const slash = (path) => path.replace(/\\/g, '/')
@@ -47,20 +49,15 @@ writeFileSync(hostEntry, [
 ].join('\n'))
 
 await build({ entryPoints: [workerEntry], outfile: join(root, 'git-read-worker.js'), bundle: true, platform: 'node', format: 'cjs', logLevel: 'error' })
-await build({
+await bundleTest({
   entryPoints: [hostEntry],
   outfile: join(root, 'host.mjs'),
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   logLevel: 'error',
-  plugins: [{
-    name: 'electron-stub',
-    setup(b) {
-      b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
-      b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ loader: 'js', contents: 'export const utilityProcess = { fork: (...args) => globalThis.__fork(...args) }' }))
-    }
-  }]
+  plugins: [testModulePlugin('electron-stub', {
+    namespace: "stub",
+    imports: [[/^electron$/, 'electron']],
+    load: () => ({ loader: 'js', contents: 'export const utilityProcess = { fork: (...args) => globalThis.__fork(...args) }' })
+  })]
 })
 
 class Proc extends EventEmitter {

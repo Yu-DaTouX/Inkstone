@@ -7,6 +7,7 @@ import vm from 'node:vm'
 import ts from 'typescript'
 import { build } from 'esbuild'
 import { applyTestEnv } from './lib/test-env.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 applyTestEnv()
 await mkdir(join(process.cwd(), '.tmp'), { recursive: true })
@@ -24,19 +25,16 @@ await build({
   },
   outfile: bundle, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent',
   external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
-  plugins: [{
-    name: 'execution-fixtures',
-    setup(builder) {
-      builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'fixture' }))
-      builder.onResolve({ filter: /^\.\.\/checkpoints$/ }, () => ({ path: 'checkpoints', namespace: 'fixture' }))
-      builder.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({
+  plugins: [testModulePlugin('execution-fixtures', {
+    namespace: "fixture",
+    imports: [[/^electron$/, 'electron'], [/^\.\.\/checkpoints$/, 'checkpoints']],
+    load: ({ path }) => ({
         contents: path === 'electron'
           ? `export const app = { getLocale: () => 'zh-CN', getPath: () => process.env.YAN_DATA_DIR, getVersion: () => '0', isPackaged: false }; export const nativeImage = {}; export const safeStorage = { isEncryptionAvailable: () => false }; export class BrowserWindow {}; export const session = {};`
           : `export const assessCheckpointFit = async () => null; export const listCheckpoints = async () => []; export const previewCheckpoint = async () => null; export const restoreCheckpoint = (...args) => globalThis.__executionRestore(...args);`,
         loader: 'js'
-      }))
-    }
-  }]
+      })
+  })]
 })
 const { AgentController, RunnerRegistry, registerCheckpointIpc, reserveWorkspaceMutation, workspaceMutationInProgress } = await import(pathToFileURL(bundle).href)
 globalThis.__executionRestore = async () => {

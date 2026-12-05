@@ -1,3 +1,4 @@
+import { readBoundedStream, responseExceedsLimit } from '../net/response-body'
 import { createHash } from 'node:crypto'
 import { lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -101,33 +102,12 @@ function jsonFromBoundedBody<T>(bytes: Uint8Array): T {
 }
 
 async function readBoundedBody(response: Response, limit: number): Promise<Buffer> {
-  const rawLength = response.headers?.get('content-length')
-  if (rawLength && Number.isFinite(Number(rawLength)) && Number(rawLength) > limit) {
-    throw new NpmArtifactError('archive-too-large', `压缩包超过 ${limit} 字节上限`)
-  }
-  if (response.body?.getReader) {
-    const reader = response.body.getReader()
-    const chunks: Buffer[] = []
-    let total = 0
-    try {
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        const chunk = Buffer.from(value)
-        total += chunk.byteLength
-        if (total > limit) {
-          await reader.cancel().catch(() => undefined)
-          throw new NpmArtifactError('archive-too-large', `压缩包超过 ${limit} 字节上限`)
-        }
-        chunks.push(chunk)
-      }
-    } finally {
-      reader.releaseLock()
-    }
-    return Buffer.concat(chunks, total)
-  }
-  const bytes = Buffer.from(await response.arrayBuffer())
-  if (bytes.byteLength > limit) throw new NpmArtifactError('archive-too-large', `压缩包超过 ${limit} 字节上限`)
+  const tooLarge = () => new NpmArtifactError('archive-too-large', `压缩包超过 ${limit} 字节上限`)
+  if (responseExceedsLimit(response, limit)) throw tooLarge()
+  const bytes = response.body?.getReader
+    ? await readBoundedStream(response.body, limit, { ignoreCancelError: true, copyChunks: true })
+    : Buffer.from(await response.arrayBuffer())
+  if (!bytes || bytes.byteLength > limit) throw tooLarge()
   return bytes
 }
 

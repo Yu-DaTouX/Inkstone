@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'yan-computer-use-'))
 const originalEnv = { ...process.env }
@@ -13,22 +13,15 @@ const ok = (condition, message, detail) => {
   checks++
 }
 
-const built = await build({
-  entryPoints: ['src/main/computer-use.ts'],
-  bundle: true,
-  write: false,
-  format: 'esm',
-  platform: 'node',
-  packages: 'external',
-  logLevel: 'silent'
-})
-
 try {
   const file = join(root, 'mcp-servers.json')
   process.env.YAN_MCP_SERVERS_FILE = file
   process.env.YAN_DATA_DIR = join(root, 'data')
   process.env.YAN_PI_DIR = join(root, 'pi')
-  const mod = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`)
+  const mod = await importTestBundle({
+  entryPoints: ['src/main/computer-use.ts'],
+  packages: 'external'
+})
   const { computerUseModeTightens, computerUseStopSync, refreshComputerUseEntry, disableComputerUse, computerUseStatus, windowsMcpConfigPath, COMPUTER_USE_SERVER_ID, COMPUTER_USE_TOOLS } = mod
   const configArg = (args) => args[args.indexOf('--config') + 1]
   const read = async () => JSON.parse(await readFile(file, 'utf8'))

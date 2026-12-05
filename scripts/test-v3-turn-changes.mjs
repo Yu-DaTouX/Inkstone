@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { fileURLToPath } from 'node:url'
+import { importTestFile } from './lib/test-bundle.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 let checks = 0
@@ -15,18 +14,9 @@ const ok = (condition, label, detail) => {
   console.log(`✓ ${label}`)
 }
 
-const dir = await mkdtemp(join(tmpdir(), 'v3-turn-changes-'))
-try {
+await withTestDir('v3-turn-changes-', async (dir) => {
   const out = join(dir, 'turn-changes.mjs')
-  await build({
-    entryPoints: [join(ROOT, 'src/renderer/src/features/session/turn-changes.ts')],
-    outfile: out,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
-    logLevel: 'silent'
-  })
-  const { collectTurnChanges, splitChangePath, isInsideCwd, changeRows } = await import(pathToFileURL(out).href)
+  const { collectTurnChanges, splitChangePath, isInsideCwd, changeRows } = await importTestFile(join(ROOT, 'src/renderer/src/features/session/turn-changes.ts'), out)
 
   const diff = (path, added, removed, status = 'modified') => ({
     fileDiff: { path, added, removed, status, patch: '', before: { text: '' }, after: { text: '' } }
@@ -92,6 +82,4 @@ try {
   ok(rows[2].dir === '' && rows[2].base === 'README.md', '根目录文件没有目录前缀', rows[2])
 
   console.log(`\nv3-turn-changes: ${checks} checks passed`)
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+})

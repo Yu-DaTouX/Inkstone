@@ -1,18 +1,13 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { build } from '../node_modules/esbuild/lib/main.js'
+import { bundleTestInMemory } from './lib/test-bundle.mjs'
 
-const result = await build({
+const result = await bundleTestInMemory({
   stdin: {
     contents: `export { runShutdownSteps } from './src/main/shutdown.ts'\nexport { createQuitAfterShutdown, prepareUpdateAfterWriters, UPDATE_WRITER_STEPS } from './src/main/shutdown-update.ts'`,
     resolveDir: process.cwd(),
     loader: 'ts'
-  },
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm',
-  logLevel: 'silent'
+  }
 })
 const { runShutdownSteps, createQuitAfterShutdown, prepareUpdateAfterWriters, UPDATE_WRITER_STEPS } = await import(
   `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`

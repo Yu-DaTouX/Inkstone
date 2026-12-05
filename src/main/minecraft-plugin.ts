@@ -1,3 +1,4 @@
+import { readBoundedStream } from './net/response-body'
 import { pick } from '../shared/ui-lang'
 import { createHash, randomBytes } from 'node:crypto'
 import { spawn } from 'node:child_process'
@@ -42,20 +43,9 @@ export async function latestMinecraftPlugin(request: FetchLike): Promise<Minecra
   const url = `https://api.github.com/repos/${MINECRAFT_PLUGIN_REPO}/releases/latest`
   const response = await request(url, { redirect: 'error', signal: AbortSignal.timeout(10_000), headers: { Accept: 'application/vnd.github+json' } })
   if (!response.ok || !response.body) throw new Error(pick(`检查 Minecraft 插件更新失败：HTTP ${response.status}`, `Minecraft plugin update check failed: HTTP ${response.status}`))
-  const reader = response.body.getReader()
-  const chunks: Uint8Array[] = []
-  let length = 0
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    length += value.byteLength
-    if (length > 1024 * 1024) {
-      await reader.cancel()
-      throw new Error(pick('插件发布信息过大', 'Plugin release metadata is too large'))
-    }
-    chunks.push(value)
-  }
-  const release = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  const bytes = await readBoundedStream(response.body, 1024 * 1024)
+  if (!bytes) throw new Error(pick('插件发布信息过大', 'Plugin release metadata is too large'))
+  const release = JSON.parse(bytes.toString('utf8'))
   const version = typeof release?.tag_name === 'string' && release.tag_name.startsWith('v') ? release.tag_name.slice(1) : ''
   const assets = Array.isArray(release?.assets) ? release.assets.filter((asset: { name?: string } | null) => asset?.name === 'inkstone-minecraft-plugin.zip') : []
   const asset = assets[0]

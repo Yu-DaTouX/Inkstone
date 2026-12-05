@@ -12,6 +12,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { runSuite } from './lib/test-suite.mjs'
 import { agentTestBuildOptions } from './lib/agent-test-bundle.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { ANTIGRAVITY_DEFAULT_MODE, ANTIGRAVITY_QUOTA_REFRESH_MS, ANTIGRAVITY_QUOTA_STALE_MS } = await compile('src/shared/antigravity.ts')
@@ -2171,18 +2172,16 @@ await runSuite(import.meta.url, async (ok, compile) => {
 
         const { registerCapabilitiesIpc } = await compile('src/main/ipc/capabilities-ipc.ts', {
           external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
-          plugins: [{
-            name: 'caps-ipc-electron',
-            setup(builder) {
-              builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'caps-electron' }))
-              builder.onLoad({ filter: /.*/, namespace: 'caps-electron' }, () => ({
+          plugins: [testModulePlugin('caps-ipc-electron', {
+            namespace: "caps-electron",
+            imports: [[/^electron$/, 'electron']],
+            load: () => ({
                 contents: `
                   export const shell = { openPath: async () => '', showItemInFolder() {}, trashItem: async () => {} }
                   export const app = { getLocale: () => 'zh-CN', getPath: () => ${JSON.stringify(join(root, 'yan-data'))} }
                 `
-              }))
-            }
-          }]
+              })
+          })]
         })
         const ipcHandlers = new Map()
         let ipcReloadCalls = 0

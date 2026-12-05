@@ -1,12 +1,11 @@
 ;(async () => {
   const out = []
+  const { wait: sleep, query: q } = window.__yanProbe
   const log = (s) => out.push(s)
   const ok = (c, s, extra = '') => {
     out.push((c ? '  ✓ ' : '  ✗ ') + s + (extra ? '  ' + extra : ''))
     return !!c
   }
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-  const q = (s) => document.querySelector(s)
   const store = window.__yanStore
   const until = async (fn, ms = 60000) => {
     const t0 = Date.now()

@@ -3,18 +3,15 @@ import assert from 'node:assert/strict'
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 
 const outdir = join('.tmp', 'canvas-w1')
 await rm(outdir, { recursive: true, force: true })
 await mkdir(outdir, { recursive: true })
 try {
-  await build({
+  await bundleTest({
     entryPoints: ['src/shared/html-canvas-bridge.ts', 'src/shared/html-artifact-preview.ts'],
     outdir,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     logLevel: 'silent'
   })
   const bridge = await import(pathToFileURL(join(outdir, 'html-canvas-bridge.js')).href)
@@ -175,19 +172,25 @@ try {
   assert.ok(scopedScript.includes('resolve-reply'), '注入脚本含评论定位片段')
   assert.doesNotThrow(() => new Function(scopedScript), '带闭包 nonce 的脚本语法有效')
 
-  const html = '<!doctype html><html><body><p>hi</p></body></html>'
+  const html = '<!DOCTYPE html>\n<html><body>x</body></html>'
   const injected = preview.withPreviewRuntime(html)
-  assert.ok(injected.startsWith('<!doctype html>'), 'doctype 保持在最前')
-  assert.ok(injected.includes('<script data-yan-preview>'), '预览运行时先注入')
-  assert.ok(injected.includes(open), '画布桥接运行时也注入')
-  assert.ok(injected.indexOf('<script data-yan-preview>') < injected.indexOf(open), '预览运行时在画布桥接之前')
-  assert.match(injected, /<p data-yan-src="\d+">hi<\/p><\/body><\/html>$/, '原文档内容留在后面并带源码标记')
-  assert.equal(injected.split('</script>').length - 1, 2, '两个运行时各一个 script')
+  assert.ok(injected.startsWith('<!DOCTYPE html><style data-yan-preview>'), '运行时接在 doctype 后，保留标准模式')
+  const markedBody = '\n<html data-yan-src="16"><body data-yan-src="22">x</body></html>'
+  assert.ok(injected.endsWith(markedBody), '原文保留在运行时之后，元素带源码偏移')
+  assert.equal(preview.withPreviewRuntime('\uFEFF' + html), injected, '带 BOM 的源码偏移与编辑视图一致')
+  const scripts = [...injected.slice(0, -markedBody.length).matchAll(/(<script [^>]*>)([\s\S]*?)<\/script>/g)]
+  assert.deepEqual(scripts.map(([, tag]) => tag), ['<script data-yan-preview>', open], '预览与画布脚本按顺序注入')
+  assert.match(scripts[0][2], /^\(function\(\)\{\nvar parent=window\.parent;/, '位置探针固定宿主窗口')
+  for (const [, , body] of scripts) assert.doesNotThrow(() => new Function(body), '注入脚本语法有效')
   assert.ok(preview.withPreviewRuntime(html, nonce).includes(`{nonce:"${nonce}"}`), '快照 nonce 随页面注入')
-
   const bare = preview.withPreviewRuntime('<p>hi</p>')
   assert.ok(bare.startsWith('<style data-yan-preview>'), '没有 doctype 时运行时注入到最前')
   assert.ok(bare.includes(open))
+
+  const rect = { x: 1, y: 2, w: 3, h: 4 }
+  assert.deepEqual(preview.readProbeReply({ 'yan-preview': 'probe', id: 3, rect, docHeight: 900 }), { id: 3, rect, docHeight: 900 })
+  assert.equal(preview.readProbeReply({ 'yan-preview': 'probe', id: 3, rect: { x: 'a' } }).rect, null, '拒绝无效坐标')
+  assert.equal(preview.readProbeReply({ id: 3 }), null)
   console.log('html canvas bridge: script / protocol / element info / runtime injection passed')
 } finally {
   await rm(outdir, { recursive: true, force: true })

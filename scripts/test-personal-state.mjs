@@ -1,14 +1,14 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
+import { mkdir, writeFile, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
-const root = await mkdtemp(join(tmpdir(), 'inkstone-personal-state-'))
-let checks = 0
-try {
+await withTestDir('inkstone-personal-state-', async (root) => {
+  let checks = 0
   await build({ entryPoints: ['src/main/data-backup.ts'], outfile: join(root, 'backup.mjs'), bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
   const { createDataBackup, verifyDataBackup } = await import(pathToFileURL(join(root, 'backup.mjs')).href)
   const yan = join(root, 'yan')
@@ -38,6 +38,4 @@ try {
   await writeFile(manifestPath, JSON.stringify(manifest))
   await assert.rejects(verifyDataBackup(backup.path)); checks++
   console.log(`personal-state: ${checks} focused checks passed`)
-} finally {
-  await rm(root, { recursive: true, force: true })
-}
+})

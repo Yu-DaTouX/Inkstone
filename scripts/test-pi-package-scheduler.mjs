@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -22,8 +23,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   current = { ...snapshot }
   ok((await ports.restartRunner(target, snapshot)).ok && restarted.join() === snapshot.id, '原 ID 与代次均一致时允许定向重载')
 
-  const dir = await mkdtemp(join(tmpdir(), 'yan-package-active-path-'))
-  try {
+  await withTestDir('yan-package-active-path-', async (dir) => {
     const packageDir = join(dir, 'package')
     await mkdir(packageDir)
     await writeFile(join(packageDir, 'package.json'), '{"name":"hooks-only","version":"1.0.0"}')
@@ -48,9 +48,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     paths = [hookPath]
     changesGeneration = true
     ok(!(await host.verifyActive(tx)).ok, '核对资源期间 runner 换代不使用旧结果')
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 })
 
 export async function runPiPackageSchedulerTests(ok, { AcquisitionService, PiPackageActivationScheduler }) {

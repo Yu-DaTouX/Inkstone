@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,8 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
 const root = await mkdtemp(join(tmpdir(), 'inkstone-backup-ipc-'))
-let count = 0
-const check = (value, message) => { assert.ok(value, message); count++; console.log(`✓ ${message}`) }
+const { ok: check, count } = createCountingAssertions("✓ ")
 try {
   const pi = join(root, 'pi-agent')
   const sessions = join(pi, 'sessions')
@@ -97,7 +96,7 @@ try {
   await running
   mock.hold = null
   check((await handler('verify')).cancelled, '取消后恢复操作锁会释放')
-  console.log(`\n${count} passed`)
+  console.log(`\n${count()} passed`)
 } finally {
   delete globalThis.__backupIpcFixture
   await rm(root, { recursive: true, force: true })

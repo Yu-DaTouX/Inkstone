@@ -1,31 +1,24 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 
-let checks = 0
-const ok = (condition, label) => {
-  assert.ok(condition, label)
-  checks++
-  console.log(`✓ ${label}`)
-}
+const { ok, count: checks } = createCountingAssertions("✓ ")
 
 const outdir = join('.tmp', 'canvas-w2-评论钉')
 await rm(outdir, { recursive: true, force: true })
 await mkdir(outdir, { recursive: true })
 try {
-  await build({
+  await bundleTest({
     entryPoints: [
       'src/renderer/src/features/preview/canvas-tools/comment-store.ts',
       'src/renderer/src/features/preview/canvas-tools/comment-text.ts'
     ],
     outdir,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     logLevel: 'silent'
   })
   const store = await import(pathToFileURL(join(outdir, 'comment-store.js')).href)
@@ -308,4 +301,4 @@ try {
   await rm(outdir, { recursive: true, force: true })
 }
 
-console.log(`\ntest-canvas-comments: ${checks} checks passed`)
+console.log(`\ntest-canvas-comments: ${checks()} checks passed`)

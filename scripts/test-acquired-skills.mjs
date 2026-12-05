@@ -1,7 +1,8 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { existsSync } from 'node:fs'
-import { mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 import { build } from '../node_modules/esbuild/lib/main.js'
 
@@ -139,8 +140,7 @@ console.log('候选文件布局')
 }
 
 console.log('落盘：本次会话 / 我的技能')
-const root = await mkdtemp(join(tmpdir(), 'yan-acquired-'))
-try {
+await withTestDir('yan-acquired-', async (root) => {
   const source = { candidateId: pdf.candidateId, url: pdf.sourceUrls[0], commit }
   const sessionId = 'sess-1'
   const session = await acq.installAcquiredSkill({ root, scope: 'session', sessionId, name: 'pdf', description: 'PDF', files: downloaded, source })
@@ -232,9 +232,7 @@ try {
   ok((await readFile(join(target, 'SKILL.md'), 'utf8')) === 'v4' && (await readdir(replaceRoot)).join(',') === 'demo', '成功覆盖后新内容生效且旧目录已删除')
   await acq.writeSkillDir(join(replaceRoot, 'fresh'), skillFiles('n'), { v: 0 })
   ok(existsSync(join(replaceRoot, 'fresh', 'SKILL.md')), '目标不存在时直接创建')
-} finally {
-  await rm(root, { recursive: true, force: true })
-}
+})
 
 if (failed > 0) {
   console.log(`\n✗ ${failed} 项失败`)

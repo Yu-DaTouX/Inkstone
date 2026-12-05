@@ -1,10 +1,10 @@
 import './lib/test-isolate.mjs'
-import { build } from 'esbuild'
+import { importTestFile } from './lib/test-bundle.mjs'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 
 const root = await mkdtemp(join(tmpdir(), 'provider-probe-'))
@@ -39,15 +39,7 @@ await writeFile(
 )
 
 const outfile = join(root, 'custom-providers.mjs')
-await build({
-  entryPoints: [fileURLToPath(new URL('../src/main/custom-providers.ts', import.meta.url))],
-  outfile,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
-  logLevel: 'silent'
-})
-const providers = await import(pathToFileURL(outfile).href)
+const providers = await importTestFile(fileURLToPath(new URL('../src/main/custom-providers.ts', import.meta.url)), outfile)
 
 const calls = []
 let handler = () => jsonResponse({ data: [{ id: 'model-a' }] })

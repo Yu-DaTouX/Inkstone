@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 function runCli(args, env) {
   return new Promise((resolve, reject) => {
@@ -89,20 +90,18 @@ await runSuite(import.meta.url, async (ok, compile) => {
   process.env.YAN_ATTACHMENTS_DIR = join(work, 'attachments')
   const { AgentController } = await compile('src/main/agent.ts', {
     external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
-    plugins: [{
-      name: 'electron-stub',
-      setup(builder) {
-        builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'electron-stub' }))
-        builder.onLoad({ filter: /.*/, namespace: 'electron-stub' }, () => ({
+    plugins: [testModulePlugin('electron-stub', {
+      namespace: "electron-stub",
+      imports: [[/^electron$/, 'electron']],
+      load: () => ({
           loader: 'js',
           contents: `export class BrowserWindow {}
             export const session = { fromPartition() {} }
             export const app = { getLocale: () => 'zh-CN', getPath: () => process.env.YAN_DATA_DIR, getVersion: () => '0.0.0', isPackaged: false }
             export const nativeImage = { createFromBuffer: () => ({ isEmpty: () => true, resize: () => ({}) }) }
             export const safeStorage = { isEncryptionAvailable: () => false }`
-        }))
-      }
-    }]
+        })
+    })]
   })
   const ctl = new AgentController({ push: () => {}, cwd: work })
   ctl.rpc = { running: true, launchOptions: { cwd: work, piBin: 'pi', args: ['--extension', 'x.js'], env: { YAN_CLI_TOKEN: 'cli', YAN_TOOL_TOKEN: 'tool-secret', YAN_SESSION_ID: 's' } } }

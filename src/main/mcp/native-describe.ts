@@ -1,3 +1,4 @@
+import { asRecord } from '../../shared/json-object'
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
@@ -18,10 +19,6 @@ export type InstructionsProbe = (config: StdioProbeConfig) => Promise<string | u
 
 const INDIRECT_EXPOSURES = new Set(['codemode', 'deferred'])
 const PROBE_TIMEOUT_MS = 15_000
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
-}
 
 function literal(value: unknown): value is string {
   return typeof value === 'string' && !value.startsWith('!') && !value.includes('$')

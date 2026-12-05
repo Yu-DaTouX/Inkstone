@@ -1,15 +1,12 @@
 import './lib/test-isolate.mjs'
+import { importTestFile as compile } from './lib/test-bundle.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
-
-async function compile(entry, outfile) {
-  await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  return import(pathToFileURL(outfile).href)
-}
 
 async function waitFor(predicate, timeoutMs = 5_000) {
   const deadline = Date.now() + timeoutMs
@@ -21,8 +18,7 @@ async function waitFor(predicate, timeoutMs = 5_000) {
 }
 
 async function runV3RunsHostTests() {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-v3-runs-host-'))
-  try {
+  await withTestDir('inkstone-v3-runs-host-', async (dir) => {
     const hostMod = await compile('src/main/runs-host.ts', join(dir, 'host.mjs'))
     const pushes = []
     let seq = 0
@@ -142,9 +138,7 @@ async function runV3RunsHostTests() {
       assert.equal(retryPushes.filter((msg) => msg.ch === 'notify').length, 0, '单次失败只重试，不打扰用户')
       await retryHost.dispose()
     }
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
 function messageEvent(kind) {
@@ -369,10 +363,9 @@ function runSnapshot(runId, phase, overrides = {}) {
 }
 
 export async function runV3RunsIpcTests() {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-v3-runs-ipc-'))
-  const dataRoot = join(dir, 'data')
-  const outfile = join(dir, 'runs-ipc.mjs')
-  try {
+  await withTestDir('inkstone-v3-runs-ipc-', async (dir) => {
+    const dataRoot = join(dir, 'data')
+    const outfile = join(dir, 'runs-ipc.mjs')
     await compileOnly('src/main/ipc/runs-ipc.ts', outfile)
     process.env.YAN_DATA_DIR = dataRoot
     const mod = await import(pathToFileURL(outfile).href)
@@ -380,9 +373,7 @@ export async function runV3RunsIpcTests() {
     await runHistoryTests(mod, dataRoot)
     await runStopTests(mod)
     await runRegistrarTests(mod)
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
 async function runHistoryTests(mod, dataRoot) {

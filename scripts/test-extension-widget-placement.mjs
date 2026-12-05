@@ -1,36 +1,21 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { createCountingAssertions } from './lib/test-report.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
+import { bundleTest, importTestOutput } from './lib/test-bundle.mjs'
 
-let checks = 0
-const ok = (condition, label) => {
-  assert.ok(condition, label)
-  checks++
-  console.log(`  ok  ${label}`)
-}
-const eq = (actual, expected, label) => {
-  assert.deepEqual(actual, expected, label)
-  checks++
-  console.log(`  ok  ${label}`)
-}
+const { ok, deepEqual: eq, count: checks } = createCountingAssertions("  ok  ")
 
-const dir = await mkdtemp(join(tmpdir(), 'inkstone-ext-widget-'))
-try {
+await withTestDir('inkstone-ext-widget-', async (dir) => {
   const uiFile = join(dir, 'ui-requests.mjs')
-  await build({
+  const { UiRequests } = await importTestOutput({
     entryPoints: ['src/main/ui-requests.ts'],
     outfile: uiFile,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     packages: 'external',
     logLevel: 'silent'
   })
-  const { UiRequests } = await import(pathToFileURL(uiFile).href)
   const pushes = []
   const ui = new UiRequests({ push: (message) => pushes.push(message), respondToPi: () => {} })
   const widgetPush = (payload) => {
@@ -81,12 +66,9 @@ try {
   )
 
   const storeFile = join(dir, 'store.mjs')
-  await build({
+  await bundleTest({
     entryPoints: ['src/renderer/src/state/store.ts'],
     outfile: storeFile,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     logLevel: 'silent'
   })
   globalThis.window = { yan: {} }
@@ -112,7 +94,5 @@ try {
   eq(map.sa.widgets,{},'清空真实组件内容')
   eq(map.sa.widgetPlacements,{},'清空真实组件位置缓存')
 
-  console.log(`extension-widget-placement: ${checks} focused checks passed`)
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+  console.log(`extension-widget-placement: ${checks()} focused checks passed`)
+})

@@ -1,20 +1,12 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 import { fileURLToPath } from 'node:url'
 
 const root = new URL('../src/renderer/src/', import.meta.url)
 
 async function load(rel) {
-  const result = await build({
-    entryPoints: [fileURLToPath(new URL(rel, root))],
-    bundle: true,
-    write: false,
-    platform: 'node',
-    format: 'esm',
-    logLevel: 'silent'
-  })
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
+  return importTestBundle({ entryPoints: [fileURLToPath(new URL(rel, root))] })
 }
 
 const view = await load('features/preview/pdf-view.ts')

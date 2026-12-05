@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createTestReport, testGroup as group } from './lib/test-report.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, writeFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { writeFile, rm } from 'node:fs/promises'
+
 import { join, resolve } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
@@ -30,24 +32,9 @@ async function load(dir) {
 let seq = 0
 const call = (name, args = {}, status = 'ok', extra = {}) => ({ id: `call-${++seq}`, name, args, status, ...extra })
 
-let pass = 0
-let fail = 0
-function ok(cond, label, detail) {
-  if (cond) {
-    pass += 1
-    process.stdout.write(`  ✓ ${label}\n`)
-  } else {
-    fail += 1
-    process.stdout.write(`  ✗ ${label}  ← 实际: ${detail === undefined ? '' : JSON.stringify(detail)}\n`)
-  }
-}
-function group(name) {
-  process.stdout.write(`\n▌${name}\n`)
-}
-
+const { report: reportCounts, ok } = createTestReport()
 async function run() {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-tool-title-'))
-  try {
+  await withTestDir('inkstone-tool-title-', async (dir) => {
     const m = await load(dir)
     const zh = (key, vars) => m.sessionText('zh-CN', key, vars)
     const en = (key, vars) => m.sessionText('en-US', key, vars)
@@ -219,11 +206,9 @@ async function run() {
       ok(mixed.state === 'denied', '组状态以最后一个成员为准，已拒绝有独立状态', mixed.state)
     }
 
-    process.stdout.write(`\n结果：${pass} 通过，${fail} 失败\n`)
-    if (fail > 0 || pass === 0) process.exitCode = 1
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+    process.stdout.write(`\n结果：${reportCounts.pass} 通过，${reportCounts.fail} 失败\n`)
+    if (reportCounts.fail > 0 || reportCounts.pass === 0) process.exitCode = 1
+  })
 }
 
 run().catch((err) => {

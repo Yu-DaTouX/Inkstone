@@ -27,7 +27,7 @@ export interface RelayFrameCodec {
 const LABEL = 'reef-v1'
 const INFO = 'reef-v1 keys'
 
-function concat(...parts: Uint8Array[]): Uint8Array {
+export function concatRelayBytes(...parts: Uint8Array[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
   let off = 0
   for (const p of parts) {
@@ -43,8 +43,8 @@ export function checkRelayPublicKey(raw: Uint8Array): Uint8Array {
 }
 
 function schedule(p: RelayPrimitives, dh: Uint8Array[], hostRaw: Uint8Array, clientRaw: Uint8Array, clientEphRaw: Uint8Array, hostEphRaw: Uint8Array): { c2s: Uint8Array; s2c: Uint8Array } {
-  const salt = p.sha256(concat(p.utf8(LABEL), hostRaw, clientRaw, clientEphRaw, hostEphRaw))
-  const okm = p.hkdf(concat(...dh), salt, p.utf8(INFO), 64)
+  const salt = p.sha256(concatRelayBytes(p.utf8(LABEL), hostRaw, clientRaw, clientEphRaw, hostEphRaw))
+  const okm = p.hkdf(concatRelayBytes(...dh), salt, p.utf8(INFO), 64)
   return { c2s: okm.slice(0, 32), s2c: okm.slice(32, 64) }
 }
 
@@ -80,7 +80,7 @@ export function relayFrameCodec(p: RelayPrimitives): RelayFrameCodec {
   return {
     seal(key, counter, text) {
       const ctr = counterBytes(counter)
-      return `x.${p.toB64u(concat(ctr, p.encrypt(key, concat(new Uint8Array(4), ctr), p.utf8(text))))}`
+      return `x.${p.toB64u(concatRelayBytes(ctr, p.encrypt(key, concatRelayBytes(new Uint8Array(4), ctr), p.utf8(text))))}`
     },
     open(key, frame, expected) {
       if (typeof frame !== 'string' || !frame.startsWith('x.')) throw new Error(pick('不是加密帧', 'Not an encrypted frame'))
@@ -88,7 +88,7 @@ export function relayFrameCodec(p: RelayPrimitives): RelayFrameCodec {
       if (bytes.length < 8 + 16) throw new Error(pick('加密帧太短', 'Encrypted frame too short'))
       const ctr = bytes.slice(0, 8)
       if (Number(new DataView(ctr.buffer).getBigUint64(0)) !== expected) throw new Error(pick('加密帧计数不对（重放或乱序）', 'Encrypted frame count mismatch (replayed or out of order)'))
-      return p.text(p.decrypt(key, concat(new Uint8Array(4), ctr), bytes.slice(8)))
+      return p.text(p.decrypt(key, concatRelayBytes(new Uint8Array(4), ctr), bytes.slice(8)))
     }
   }
 }

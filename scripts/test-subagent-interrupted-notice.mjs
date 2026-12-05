@@ -1,17 +1,13 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { existsSync, readFileSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
-  const work = await mkdtemp(join(tmpdir(), 'yan-interrupted-notice-'))
-  try {
+  await withTestDir('yan-interrupted-notice-', async (work) => {
     await suite(ok, compile, work)
-  } finally {
-    await rm(work, { recursive: true, force: true })
-  }
+  })
 })
 
 async function suite(ok, compile, work) {

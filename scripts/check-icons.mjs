@@ -2,6 +2,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(HERE, '..')
@@ -10,7 +11,7 @@ const TS = join(SRC, 'icons/sprite.ts')
 
 const problems = []
 const catalog = JSON.parse(readFileSync(join(HERE, 'design/icons/catalog.json'), 'utf8'))
-const ts = readFileSync(TS, 'utf8')
+const { ICON_NAMES: names, ICON_SPRITE: body } = await importTestBundle({ entryPoints: [TS] })
 
 const semanticToLib = new Map()
 for (const [semantic, def] of Object.entries(catalog.icons)) {
@@ -22,17 +23,11 @@ for (const [semantic, def] of Object.entries(catalog.icons)) {
   if (!def.use) problems.push(`编目缺用途说明：${semantic}`)
 }
 
-const namesBlock = ts.match(/export const ICON_NAMES = (\[[\s\S]*?\]) as const/)
-if (!namesBlock) {
-  problems.push('sprite.ts 里找不到 ICON_NAMES')
-} else {
-  const names = JSON.parse(namesBlock[1])
-  const want = Object.keys(catalog.icons).sort()
-  const missing = want.filter((n) => !names.includes(n))
-  const extra = names.filter((n) => !want.includes(n))
-  if (missing.length) problems.push(`ICON_NAMES 缺少：${missing.join(', ')}`)
-  if (extra.length) problems.push(`ICON_NAMES 多出：${extra.join(', ')}`)
-}
+const want = Object.keys(catalog.icons).sort()
+const missing = want.filter((n) => !names.includes(n))
+const extra = names.filter((n) => !want.includes(n))
+if (missing.length) problems.push(`ICON_NAMES ???${missing.join(', ')}`)
+if (extra.length) problems.push(`ICON_NAMES ???${extra.join(', ')}`)
 
 try {
   execFileSync(process.execPath, [join(HERE, 'design/icons/build-icons.mjs'), '--check'], { stdio: 'pipe' })
@@ -41,27 +36,23 @@ try {
   problems.push('生成物与 catalog 不一致，请跑 npm run icons：\n     ' + out.trim().split('\n').join('\n     '))
 }
 
-const sprite = ts.match(/export const ICON_SPRITE = "((?:[^"\\]|\\.)*)"/)
-if (!sprite) {
-  problems.push('sprite.ts 里找不到 ICON_SPRITE')
-} else {
-  const body = JSON.parse('"' + sprite[1] + '"')
-  const symbols = [...body.matchAll(/<symbol\b[^>]*>/g)].map((m) => m[0])
-  const count = (body.match(/<symbol/g) || []).length
-  if (symbols.length !== count) problems.push('symbol 标签解析异常')
-  const { grid, strokeWidth } = catalog
-  for (const tag of symbols) {
-    const id = (tag.match(/id="([^"]+)"/) || [])[1] ?? '?'
-    if (!tag.includes(`viewBox="0 0 ${grid} ${grid}"`)) problems.push(`${id}: viewBox 不是 0 0 ${grid} ${grid}`)
-    for (const must of [`fill="none"`, `stroke="currentColor"`, `stroke-width="${strokeWidth}"`]) {
-      if (!tag.includes(must)) problems.push(`${id}: symbol 缺少 ${must}`)
-    }
+const generated = readFileSync(join(HERE, 'design/icons/sprite.svg'), 'utf8')
+if (body !== generated.replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '')) problems.push('?????? SVG sprite ???')
+const symbols = [...body.matchAll(/<symbol\b[^>]*>/g)].map((m) => m[0])
+const count = (body.match(/<symbol/g) || []).length
+if (symbols.length !== count) problems.push('symbol 标签解析异常')
+const { grid, strokeWidth } = catalog
+for (const tag of symbols) {
+  const id = (tag.match(/id="([^"]+)"/) || [])[1] ?? '?'
+  if (!tag.includes(`viewBox="0 0 ${grid} ${grid}"`)) problems.push(`${id}: viewBox 不是 0 0 ${grid} ${grid}`)
+  for (const must of [`fill="none"`, `stroke="currentColor"`, `stroke-width="${strokeWidth}"`]) {
+    if (!tag.includes(must)) problems.push(`${id}: symbol 缺少 ${must}`)
   }
-  for (const m of body.matchAll(/<(\w+)\b[^>]*\bfill="(?!none)([^"]*)"[^>]*>/g)) {
-    const r = Number((m[0].match(/\br="([\d.]+)"/) || [])[1] ?? NaN)
-    if (!(m[1] === 'circle' && Number.isFinite(r) && r <= 0.6)) {
-      problems.push(`sprite 出现实心填充：${m[0].slice(0, 70)}`)
-    }
+}
+for (const m of body.matchAll(/<(\w+)\b[^>]*\bfill="(?!none)([^"]*)"[^>]*>/g)) {
+  const r = Number((m[0].match(/\br="([\d.]+)"/) || [])[1] ?? NaN)
+  if (!(m[1] === 'circle' && Number.isFinite(r) && r <= 0.6)) {
+    problems.push(`sprite 出现实心填充：${m[0].slice(0, 70)}`)
   }
 }
 

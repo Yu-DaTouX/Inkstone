@@ -1,25 +1,16 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { build } from 'esbuild'
-import { pathToFileURL, fileURLToPath } from 'node:url'
+import { importTestFile } from './lib/test-bundle.mjs'
+import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+
+
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
-const dir = await mkdtemp(join(tmpdir(), 'yan-push-coalesce-'))
-
-try {
+await withTestDir('yan-push-coalesce-', async (dir) => {
   const outfile = join(dir, 'push-coalesce.mjs')
-  await build({
-    entryPoints: [join(ROOT, 'src/renderer/src/state/push-coalesce.ts')],
-    outfile,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    logLevel: 'silent'
-  })
-  const { mergeMessagePatch, MessagePatchBatch, createFrameFlush } = await import(pathToFileURL(outfile).href)
+  const { mergeMessagePatch, MessagePatchBatch, createFrameFlush } = await importTestFile(join(ROOT, 'src/renderer/src/state/push-coalesce.ts'), outfile)
 
   assert.deepEqual(
     mergeMessagePatch(undefined, { textDelta: '甲' }),
@@ -186,6 +177,4 @@ try {
   }
 
   console.log('test-push-coalesce: 全部通过')
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+})

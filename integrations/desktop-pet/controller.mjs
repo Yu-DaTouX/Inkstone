@@ -17,7 +17,6 @@ const LOG_LIMIT = 200;
 const START_TIMEOUT_MS = 30_000;
 const STOP_TIMEOUT_MS = 6_000;
 const INSTALL_TIMEOUT_MS = 5 * 60_000;
-const REPLY_TIMEOUT_MS = 60_000;
 let deps = null;
 let runner = null;
 let installing = false;

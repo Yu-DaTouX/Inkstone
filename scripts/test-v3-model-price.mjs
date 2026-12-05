@@ -1,8 +1,8 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { build } from 'esbuild'
+import { bundleTestInMemory } from './lib/test-bundle.mjs'
 
-const result = await build({
+const result = await bundleTestInMemory({
   stdin: {
     contents: [
       "export { modelPriceOf, attachModelPrice } from './src/main/models/price'",
@@ -10,12 +10,7 @@ const result = await build({
     ].join('\n'),
     resolveDir: process.cwd(),
     loader: 'ts'
-  },
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm',
-  logLevel: 'silent'
+  }
 })
 const { modelPriceOf, attachModelPrice, modelCostOf, priceLabel } = await import(
   `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`

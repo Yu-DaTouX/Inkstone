@@ -1,32 +1,25 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 
-let checks = 0
-const ok = (condition, label) => {
-  assert.ok(condition, label)
-  checks++
-  console.log(`✓ ${label}`)
-}
+const { ok, count: checks } = createCountingAssertions("✓ ")
 
 const outdir = join('.tmp', 'canvas-w3-时间轴')
 await rm(outdir, { recursive: true, force: true })
 await mkdir(outdir, { recursive: true })
 try {
-  await build({
+  await bundleTest({
     entryPoints: [
       'src/shared/html-canvas-bridge.ts',
       'src/renderer/src/features/preview/html-canvas-model.ts',
       'src/renderer/src/features/preview/canvas-tools/timeline-model.ts'
     ],
     outdir,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     logLevel: 'silent'
   })
   const bridge = await import(pathToFileURL(join(outdir, 'shared', 'html-canvas-bridge.js')).href)
@@ -286,7 +279,7 @@ try {
   messageListener({ source: parentWindow, data: { 'yan-canvas': 'timeline', action: 'play' } })
   assert.deepEqual(plays, ['play'], 'play 调到控制器')
 
-  console.log(`canvas timeline: ${checks} checks passed`)
+  console.log(`canvas timeline: ${checks()} checks passed`)
 } finally {
   await rm(outdir, { recursive: true, force: true })
 }

@@ -1,10 +1,9 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+
+import { importTestOutput } from './lib/test-bundle.mjs'
 
 const stubs = {
   './sessions': `
@@ -32,23 +31,18 @@ const ok = (condition, label, detail) => {
   checks++
 }
 
-const dir = await mkdtemp(join(tmpdir(), 'inkstone-session-delete-browser-'))
-try {
+await withTestDir('inkstone-session-delete-browser-', async (dir) => {
   const outfile = join(dir, 'session-delete.mjs')
-  await build({
+  const { deleteSessionChain, setSessionBrowserCloser } = await importTestOutput({
     stdin: {
       contents: "export { deleteSessionChain } from './src/main/session-delete'; export { setSessionBrowserCloser } from './src/main/session-browser-cleanup'",
       resolveDir: process.cwd(),
       loader: 'ts'
     },
     outfile,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     plugins: [plugin],
     logLevel: 'silent'
   })
-  const { deleteSessionChain, setSessionBrowserCloser } = await import(pathToFileURL(outfile).href)
 
   const closed = []
   setSessionBrowserCloser(async (id) => { closed.push(id) })
@@ -106,7 +100,5 @@ try {
   reset({ [a]: 'sess-a' })
   result = await deleteSessionChain(makeHost(), 'C:/s/a.jsonl')
   ok(result.ok === true, '浏览器关闭失败不影响删除结果')
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+})
 console.log(`session-delete browser: ${checks} checks passed`)

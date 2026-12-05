@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from '../node_modules/esbuild/lib/main.js'
+import { bundleNeutralTest } from './lib/test-bundle.mjs'
 
 const output = resolve('.tmp/pending-sends-keep')
 await mkdir(output, { recursive: true })
@@ -14,12 +14,9 @@ globalThis.document = { documentElement: { lang: 'zh-CN' }, addEventListener() {
 globalThis.requestAnimationFrame = () => 1
 globalThis.cancelAnimationFrame = () => {}
 globalThis.window = { addEventListener() {}, removeEventListener() {}, location: { href: 'http://localhost/' }, yan: {} }
-await build({
+await bundleNeutralTest({
   entryPoints: ['src/renderer/src/state/store.ts'],
   outfile: resolve(output, 'store.mjs'),
-  bundle: true,
-  format: 'esm',
-  platform: 'neutral',
   logLevel: 'silent',
   define: { 'import.meta.env.DEV': 'false', 'import.meta.env.PROD': 'true' }
 })

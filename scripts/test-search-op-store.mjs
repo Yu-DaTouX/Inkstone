@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { importTestOutput } from './lib/test-bundle.mjs'
 
 const outDir = '.tmp/search-op-store/out'
 await mkdir(outDir, { recursive: true })
@@ -70,12 +70,9 @@ export function flush() {
 
 const reactFile = resolve(outDir, 'fake-react.mjs')
 await writeFile(reactFile, fakeReact)
-await build({
+const m = await importTestOutput({
   entryPoints: ['src/renderer/src/features/session/web-search/op-store.ts'],
   outfile,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   logLevel: 'silent',
   plugins: [
     {
@@ -86,7 +83,6 @@ await build({
     }
   ]
 })
-const m = await import(pathToFileURL(outfile).href)
 const { mount, unmount, flush } = await import(pathToFileURL(reactFile).href)
 
 const reads = new Map()

@@ -1,13 +1,6 @@
-export interface WorkbenchPaneText {
-  logFilter: string
-  logNoMatch: string
-  clearFilter: string
-  copyLogs: string
-  copied: string
-  copyFailed: string
-}
+export type WorkbenchPaneText = typeof zh
 
-const zh: WorkbenchPaneText = {
+const zh = {
   logFilter: '过滤日志',
   logNoMatch: '没有匹配的日志行。',
   clearFilter: '清除过滤',

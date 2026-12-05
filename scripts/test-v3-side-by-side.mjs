@@ -1,24 +1,20 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { testGroup as group } from './lib/test-report.mjs'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTestInMemory } from './lib/test-bundle.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const splitSrc = resolve(ROOT, 'src/renderer/src/state/split-view.ts')
 const layoutSrc = resolve(ROOT, 'src/renderer/src/app/SideBySideLayout.ts')
 
-const result = await build({
+const result = await bundleTestInMemory({
   stdin: {
     contents: `export * from ${JSON.stringify(splitSrc)}\nexport * from ${JSON.stringify(layoutSrc)}\n`,
     resolveDir: ROOT,
     loader: 'ts'
-  },
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm',
-  logLevel: 'silent'
+  }
 })
 const mod = await import(
   `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`
@@ -37,9 +33,6 @@ const {
 } = mod
 
 const report = { pass: 0, fail: 0 }
-function group(name) {
-  process.stdout.write(`\n▌${name}\n`)
-}
 function ok(cond, label, detail) {
   const pass = !!cond
   if (pass) report.pass += 1

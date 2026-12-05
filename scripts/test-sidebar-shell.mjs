@@ -1,19 +1,11 @@
 import './lib/test-isolate.mjs'
+import { importTestFile as compile } from './lib/test-bundle.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
-
-async function compile(entry, outfile) {
-  await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  return import(pathToFileURL(outfile).href)
-}
 
 async function run() {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-sidebar-shell-'))
-  try {
+  await withTestDir('inkstone-sidebar-shell-', async (dir) => {
     const layout = await compile('src/renderer/src/features/sidebar/sidebar-layout.ts', join(dir, 'layout.mjs'))
     const model = await compile('src/renderer/src/features/sidebar/sidebar-model.ts', join(dir, 'model.mjs'))
     const terminal = await compile('src/renderer/src/features/terminal/terminal-running.ts', join(dir, 'terminal.mjs'))
@@ -76,9 +68,7 @@ async function run() {
     assert.equal(terminal.isTerminalCommandRunning({ id: 'x', alive: true }), false, '没有状态上报不算在跑')
 
     console.log('sidebar-shell: 通过')
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
 await run()

@@ -1,22 +1,14 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
+import { importTestFile as compile } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
-
-async function compile(entry, outfile) {
-  await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  return import(pathToFileURL(outfile).href)
-}
 
 const request = (over = {}) => ({ sessionId: 's1', runId: 'r1', toolCallId: 'call-1', kind: 'danger', tool: 'bash', title: 'Agent 想执行一个难以撤销的操作', detail: 'git push --force', reasons: ['强制推送'], cwd: '/w', canRemember: false, ...over })
 
 async function run() {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-approval-receipts-'))
-  try {
+  await withTestDir('inkstone-approval-receipts-', async (dir) => {
     const broker = await compile('src/main/approval-broker.ts', join(dir, 'broker.mjs'))
     const log = await compile('src/main/approval-log.ts', join(dir, 'log.mjs'))
     const merge = await compile('src/shared/approval-log.ts', join(dir, 'merge.mjs'))
@@ -146,9 +138,7 @@ async function run() {
     assert.equal(merge.mergeApprovalLog(messages, [later, receipt])[0].toolCalls[0].approval, later, '同一调用有多条时取最晚的决定')
 
     console.log('approval receipts: ok')
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
 await run()

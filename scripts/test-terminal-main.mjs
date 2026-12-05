@@ -1,4 +1,6 @@
 import './lib/test-isolate.mjs'
+import { importTestFile as compile, bundleNeutralTest } from './lib/test-bundle.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -6,6 +8,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { createRequire } from 'node:module'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const ENTRY = 'src/main/terminal-status.ts'
 const tempDirs = []
@@ -14,12 +17,9 @@ async function loadModule() {
   const dir = await mkdtemp(join(tmpdir(), 'inkstone-terminal-status-'))
   tempDirs.push(dir)
   const outfile = join(dir, 'terminal-status.mjs')
-  const result = await build({
+  const result = await bundleNeutralTest({
     entryPoints: [ENTRY],
     outfile,
-    bundle: true,
-    platform: 'neutral',
-    format: 'esm',
     metafile: true,
     logLevel: 'silent'
   })
@@ -297,14 +297,8 @@ async function runTerminalStatusTests() {
   }
 }
 
-async function compile(entry, outfile) {
-  await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  return import(pathToFileURL(outfile).href)
-}
-
 async function runTerminalRegistry() {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-terminal-registry-'))
-  try {
+  await withTestDir('inkstone-terminal-registry-', async (dir) => {
     const reg = await compile('src/main/terminal-registry.ts', join(dir, 'registry.mjs'))
 
     assert.equal(reg.MAX_TERMINALS_PER_OWNER, 12)
@@ -373,9 +367,7 @@ async function runTerminalRegistry() {
     assert.equal(reg.safeTerminalCut('abcdef\nrest', 2), 7)
 
     console.log('test-terminal-registry: 全部通过')
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
 async function runTerminalSessions() {
@@ -459,16 +451,14 @@ async function runTerminalSessions() {
       platform: 'node',
       logLevel: 'silent',
       plugins: [
-        {
-          name: 'fake-pty-loader',
-          setup(builder) {
-            builder.onResolve({ filter: /^node:module$/ }, () => ({ path: 'fake-pty-loader', namespace: 'fixture' }))
-            builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
+        testModulePlugin('fake-pty-loader', {
+          namespace: "fixture",
+          imports: [[/^node:module$/, 'fake-pty-loader']],
+          load: () => ({
               contents: 'export const createRequire = () => () => globalThis.__terminalFakePty',
               loader: 'js'
-            }))
-          }
-        }
+            })
+        })
       ]
     })
     const mod = createRequire(import.meta.url)(outfile)

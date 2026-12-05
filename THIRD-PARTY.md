@@ -16,7 +16,7 @@
 ## 图标
 
 - 桌面端界面图标是本仓库自绘的「石刻」（MIT，源码在 [`scripts/design/icons/stone/icons.mjs`](scripts/design/icons/stone/icons.mjs)，生成 `src/renderer/src/ui/icon-paths.ts`）；离线生成脚本使用 [paper](https://github.com/paperjs/paper.js)（MIT）与 [paperjs-offset](https://github.com/glenzli/paperjs-offset)（MIT），不随应用分发。
-- Android 图标是本仓库自绘的「砚线」（MIT，[`scripts/design/icons/inkline.json`](scripts/design/icons/inkline.json) 与 [`catalog.json`](scripts/design/icons/catalog.json)，生成 `src/renderer/src/icons/sprite.ts`）。
+- Android 图标是本仓库自绘的「砚线」（MIT，`src/renderer/src/icons/sprite.ts` 读取 [`inkline.json`](scripts/design/icons/inkline.json) 与 [`catalog.json`](scripts/design/icons/catalog.json)）。
 - 文件类型图标在 [`src/renderer/src/assets/file-icons/`](src/renderer/src/assets/file-icons/)。语言、工具与品牌标志取自 [Simple Icons](https://simpleicons.org) 16.35.0（整体 CC0-1.0，仅缩放至 16 网格并调色；文档类与 Vue/VS Code/PostCSS/Java/C#/PowerShell/Sass 为自绘 MIT），其中个别标志适用原项目单独许可：
   - CC0-1.0：TypeScript、React、Python、Go、HTML5、CSS、Swift、Svelte、Astro、GraphQL、WebAssembly、Terraform、Docker、npm、Bun、Vite、ESLint、Prettier、Biome、Oxc、Babel、stylelint、Tailwind CSS、SVGO、Model Context Protocol、Claude、C、C++、Kotlin、Lua、Dart、TOML、YAML、pnpm、Node.js、Gradle、CMake、.ENV、GitHub Actions、NGINX、Prisma、Jest、Vitest、Elixir、Erlang、Haskell、Scala、Perl、Julia、Jupyter、Electron、Next.js、Turborepo、Vercel、Netlify、Cypress、esbuild、Nx、Markdown
   - MIT：JavaScript（logo.js）、Bootstrap、Deno、Storybook

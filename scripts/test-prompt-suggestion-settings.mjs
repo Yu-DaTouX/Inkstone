@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -8,8 +8,7 @@ import { build } from 'esbuild'
 
 const compiled = await mkdtemp(resolve('node_modules/.inkstone-suggestion-settings-'))
 const env = { ...process.env }
-let checks = 0
-const check = (condition, label) => { assert.ok(condition, label); checks++ }
+const { ok: check, count: checks } = createCountingAssertions()
 
 async function loadSettings(root, tag) {
   process.env.YAN_DATA_DIR = root
@@ -56,7 +55,7 @@ try {
     const off = await patchSettings({ promptSuggestionsLocal: false })
     check(off.promptSuggestionsLocal === undefined && !('promptSuggestionsLocal' in JSON.parse(await readFile(join(root, 'desktop.json'), 'utf8'))), '关掉时回到默认关闭')
   }
-  console.log(`prompt-suggestion-settings: ${checks} checks passed`)
+  console.log(`prompt-suggestion-settings: ${checks()} checks passed`)
 } finally {
   await rm(compiled, { recursive: true, force: true })
   for (const root of roots) await rm(root, { recursive: true, force: true })

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from '../node_modules/esbuild/lib/main.js'
+
+import { bundleNeutralTest, importTestOutput } from './lib/test-bundle.mjs'
 
 const calls = { approvals: [], respond: [], abortRetry: 0, quota: 0 }
 const host = {
@@ -78,12 +78,9 @@ globalThis.document = {
 
 const temp = await mkdtemp(join(tmpdir(), 'yan-answer-delivery-'))
 const outfile = join(temp, 'store.mjs')
-await build({
+const { useStore } = await importTestOutput({
   entryPoints: ['src/renderer/src/state/store.ts'],
   outfile,
-  bundle: true,
-  format: 'esm',
-  platform: 'neutral',
   logLevel: 'silent',
   define: {
     'import.meta.env.DEV': 'false',
@@ -91,8 +88,7 @@ await build({
     requestAnimationFrame: 'globalThis.requestAnimationFrame',
     cancelAnimationFrame: 'globalThis.cancelAnimationFrame'
   }
-})
-const { useStore } = await import(pathToFileURL(outfile).href)
+}, bundleNeutralTest)
 
 let pass = 0
 function ok(condition, label, detail) {

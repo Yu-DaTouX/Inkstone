@@ -8,59 +8,7 @@ function viewportLabel(viewport: BrowserViewport, responsive: string, names: Rec
   return preset ? `${names[preset.group]} ${preset.width}×${preset.height}` : responsive
 }
 
-export interface BrowserText {
-  inactive: string
-  foreignOwner: string
-  notOpen: string
-  open: string
-  opening: string
-  tabLabel: string
-  viewportLabel: string
-  siteAskTitle: string
-  siteAskLead(origin: string): string
-  siteAskDetail: string
-  siteAskDeny: string
-  siteAskAllow: string
-  sitesTitle: string
-  sitesDescription: string
-  sitesAddLabel: string
-  sitesAddPlaceholder: string
-  sitesAdd: string
-  sitesEmpty: string
-  sitesRemove(label: string): string
-  sitesClear: string
-  sitesDone: string
-  sitesError(result: BrowserSiteAddResult): string
-  sitesLoadError: string
-  importLogin: string
-  importMenuLabel: string
-  importFromChrome: string
-  importFromFirefox(profileName?: string): string
-  shotToChat: string
-  shotFailed: string
-  shotNoComposer: string
-  importing: string
-  importHint: string
-  importWaiting: string
-  importCancel: string
-  importDismiss: string
-  importDone(copied: number, failed: number, skipped: number): string
-  importFailed: string
-  importError(reason: BrowserLoginImportStatus['error']): string
-  startAddress: string
-  viewport: string
-  viewportName(viewport: BrowserViewport): string
-  viewMenu: string
-  viewMenuValue(name: string): string
-  loadFailureReason(failure: BrowserLoadFailure): string | null
-  localServersOther: (n: number) => string
-  searchEngine: string
-  searchEngineCustom: string
-  searchEngineCustomLabel: string
-  searchEngineInvalid: string
-  save: string
-  cancel: string
-}
+export type BrowserText = typeof ZH
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0'])
 
@@ -74,7 +22,7 @@ function failureTarget(failure: BrowserLoadFailure): { host: string; port: strin
   }
 }
 
-const ZH: BrowserText = {
+const ZH = {
   inactive: '先激活这条会话，才能使用内置浏览器。',
   foreignOwner: '内置浏览器当前归另一条会话；切回去或在这条会话里重新打开。',
   notOpen: '内置浏览器还没有打开。',
@@ -83,7 +31,7 @@ const ZH: BrowserText = {
   tabLabel: '内置浏览器标签页',
   viewportLabel: '网页显示区域',
   siteAskTitle: '允许加载远程图片',
-  siteAskLead: (origin) => `这张图片来自 ${origin}。`,
+  siteAskLead: (origin: string): string => `这张图片来自 ${origin}。`,
   siteAskDetail: '允许后记住这个站点，可在「设置 › 权限」里管理；不允许只取消本次加载。',
   siteAskDeny: '本次不加载',
   siteAskAllow: '允许并记住',
@@ -93,10 +41,10 @@ const ZH: BrowserText = {
   sitesAddPlaceholder: 'example.com',
   sitesAdd: '添加',
   sitesEmpty: '还没有允许的站点。',
-  sitesRemove: (label) => `移除 ${label}`,
+  sitesRemove: (label: string): string => `移除 ${label}`,
   sitesClear: '全部清除',
   sitesDone: '完成',
-  sitesError: (result) =>
+  sitesError: (result: BrowserSiteAddResult): string =>
     result === 'invalid'
       ? '请输入有效的网址。'
       : result === 'exists'
@@ -108,7 +56,7 @@ const ZH: BrowserText = {
   importLogin: '一键导入登录态',
   importMenuLabel: '选择导入来源浏览器',
   importFromChrome: 'Chrome / Edge（通过扩展）',
-  importFromFirefox: (profileName) => (profileName ? `Firefox（${profileName}）` : 'Firefox（直接读取）'),
+  importFromFirefox: (profileName?: string): string => (profileName ? `Firefox（${profileName}）` : 'Firefox（直接读取）'),
   shotToChat: '截图发到对话',
   shotFailed: '截图失败，请等页面加载完再试。',
   shotNoComposer: '当前没有可用的输入框。',
@@ -117,9 +65,9 @@ const ZH: BrowserText = {
   importWaiting: '等待来源浏览器连接；首次请按来源页面提示安装扩展。再次点击可取消。',
   importCancel: '取消导入',
   importDismiss: '关闭提示',
-  importDone: (copied, failed, skipped) => `已导入 ${copied} 条 Cookie，失败 ${failed} 条，跳过 ${skipped} 条。刷新网页后检查登录状态；部分网站仍需重新登录。`,
+  importDone: (copied: number, failed: number, skipped: number): string => `已导入 ${copied} 条 Cookie，失败 ${failed} 条，跳过 ${skipped} 条。刷新网页后检查登录状态；部分网站仍需重新登录。`,
   importFailed: '登录态导入未完成，请检查来源浏览器的扩展并重试。',
-  importError: (reason) => ({
+  importError: (reason: BrowserLoginImportStatus['error']): string => ({
     connection_failed: '与来源浏览器的连接中断或未收到结果，请重新发起导入。',
     pairing_expired: '本次配对已结束，请重新发起导入。',
     read_failed: '来源浏览器读取 Cookie 失败，请确认扩展已获得全部网站访问权限。',
@@ -128,17 +76,17 @@ const ZH: BrowserText = {
   })[reason ?? 'import_failed'],
   startAddress: '搜索或输入网址',
   viewport: '视口尺寸',
-  viewportName: viewport => viewportLabel(viewport, '自适应面板', { mobile: '手机', tablet: '平板', desktop: '桌面' }),
+  viewportName: (viewport: BrowserViewport): string => viewportLabel(viewport, '自适应面板', { mobile: '手机', tablet: '平板', desktop: '桌面' }),
   viewMenu: '视图',
-  viewMenuValue: (name) => `视图：${name}`,
-  loadFailureReason: (failure) => {
+  viewMenuValue: (name: string): string => `视图：${name}`,
+  loadFailureReason: (failure: BrowserLoadFailure): string | null => {
     const target = failureTarget(failure)
     if (!failure.proxyReason || !target) return null
     if (failure.proxyReason === 'connect-failed') return target.local ? `本机 ${target.port} 端口没有服务在监听` : `连不上 ${target.host}`
     if (failure.proxyReason === 'connect-timeout' || failure.proxyReason === 'upstream-timeout') return `连接 ${target.host} 超时`
     return `连接失败（${failure.proxyReason}）`
   },
-  localServersOther: (n) => `其他 ${n}`,
+  localServersOther: (n: number): string => `其他 ${n}`,
   searchEngine: '搜索引擎',
   searchEngineCustom: '自定义…',
   searchEngineCustomLabel: '搜索网址（%s 代表关键词）',

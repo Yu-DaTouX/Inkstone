@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -47,12 +48,7 @@ await build({
   } }]
 })
 const mod = await import(pathToFileURL(outfile).href)
-let passed = 0
-function ok(value, label) {
-  assert.ok(value, label)
-  passed++
-  console.log(`✓ ${label}`)
-}
+const { ok, count: passed } = createCountingAssertions("✓ ")
 async function test(label, run) {
   await run()
   ok(true, label)
@@ -295,4 +291,4 @@ await test('技能索引写失败明确保留恢复路径，失败后队列仍�
   assert.equal((await mod.listSessionSkills(skillRoot, 'broken')).length, 1)
 })
 
-console.log(`backend capability boundaries: ${passed} assertions/groups passed (local fixtures only)`)
+console.log(`backend capability boundaries: ${passed()} assertions/groups passed (local fixtures only)`)

@@ -2,8 +2,9 @@ import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+
+import { importTestOutput } from './lib/test-bundle.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const ELECTRON_STUB = `
 export const app = {
@@ -120,28 +121,22 @@ let shutdownPinnedNetworkGuard = async () => {}
 
 try {
   const outfile = join(dir, 'browser.mjs')
-  await build({
+  const { BrowserController, shutdownPinnedNetworkGuard: shutdown } = await importTestOutput({
     stdin: {
       contents: "export { BrowserController } from './src/main/browser'\nexport { shutdownPinnedNetworkGuard } from './src/main/net/pinned-network'",
       resolveDir: process.cwd(),
       loader: 'ts'
     },
     outfile,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     logLevel: 'silent',
     plugins: [
-      {
-        name: 'electron-stub',
-        setup(builder) {
-          builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'electron-stub' }))
-          builder.onLoad({ filter: /.*/, namespace: 'electron-stub' }, () => ({ contents: ELECTRON_STUB, loader: 'js' }))
-        }
-      }
+      testModulePlugin('electron-stub', {
+        namespace: "electron-stub",
+        imports: [[/^electron$/, 'electron']],
+        load: () => ({ contents: ELECTRON_STUB, loader: 'js' })
+      })
     ]
   })
-  const { BrowserController, shutdownPinnedNetworkGuard: shutdown } = await import(pathToFileURL(outfile).href)
   shutdownPinnedNetworkGuard = shutdown
 
   const gateCalls = []

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createTestReport } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -9,18 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
 const KEY = 'NoDefaultCurrentDirectoryInExePath'
-const report = { pass: 0, fail: 0 }
-async function check(message, fn) {
-  try {
-    await fn()
-    report.pass += 1
-    process.stdout.write(`  ✓ ${message}\n`)
-  } catch (error) {
-    report.fail += 1
-    process.stdout.write(`  ✗ ${message}\n    ${error instanceof Error ? error.message : String(error)}\n`)
-  }
-}
-
+const { report, check } = createTestReport()
 const root = mkdtempSync(join(tmpdir(), 'yan-exe-search-guard-'))
 const source = fileURLToPath(new URL('../src/main/exe-search-guard.ts', import.meta.url))
 const guard = join(root, 'guard.mjs')

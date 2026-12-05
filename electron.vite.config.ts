@@ -4,6 +4,10 @@ import { readFileSync } from 'node:fs'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import { normalizeRepositoryUrl } from './src/shared/build-info'
+import { buildArtifactThree } from './scripts/vendor-three.mjs'
+import { ensureTokensCss } from './scripts/design/build-tokens.mjs'
+
+ensureTokensCss()
 
 const pkg = JSON.parse(readFileSync(resolve('package.json'), 'utf8')) as {
   version?: string
@@ -59,6 +63,12 @@ export default defineConfig({
   main: {
     define,
     plugins: [
+      {
+        name: 'artifact-three',
+        async generateBundle() {
+          this.emitFile({ type: 'asset', fileName: 'artifact-libs/three.min.js', source: await buildArtifactThree() })
+        }
+      },
       externalizeDepsPlugin({
         exclude: [
           '@modelcontextprotocol/sdk',

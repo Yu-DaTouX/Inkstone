@@ -1,14 +1,11 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { withTestDir } from './lib/test-env.mjs'
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
 
-const dataDir = await mkdtemp(join(tmpdir(), 'inkstone-mcp-runner-connections-'))
-process.env.YAN_DATA_DIR = dataDir
-
-try {
+await withTestDir('inkstone-mcp-runner-connections-', async (dataDir) => {
+  process.env.YAN_DATA_DIR = dataDir
   await runSuite(import.meta.url, async (ok, compile) => {
     const { RunnerMcpConnections } = await compile('src/main/mcp/runner-connections.ts', { packages: 'external' })
 
@@ -231,6 +228,4 @@ try {
       ok((await connections.syncChanged()) === 'deferred' && fourth.idleWaiters.length === 1, '替换管理器后延后状态按新管理器重新计')
     }
   })
-} finally {
-  await rm(dataDir, { recursive: true, force: true })
-}
+})

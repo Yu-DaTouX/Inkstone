@@ -1,5 +1,6 @@
 import { useState, type CSSProperties } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
+import { matrixParameters } from './story-matrix'
 import { Slider } from './index'
 
 const meta = {
@@ -7,11 +8,7 @@ const meta = {
   component: Slider,
   parameters: {
     layout: 'padded',
-    stateMatrix: {
-      components: ['Slider'],
-      states: ['default', 'disabled', 'invalid', 'orientation-horizontal', 'orientation-vertical'],
-      declared: []
-    }
+    ...matrixParameters(['Slider'], ['default', 'disabled', 'invalid', 'orientation-horizontal', 'orientation-vertical'], [])
   }
 } satisfies Meta<typeof Slider>
 

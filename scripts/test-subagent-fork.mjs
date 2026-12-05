@@ -1,4 +1,6 @@
 import './lib/test-isolate.mjs'
+import { promptRpcFactory } from './lib/subagent-test-fixtures.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -23,31 +25,8 @@ function parentSession(cwd) {
   ])
 }
 
-function fakeRpcFactory() {
-  const created = []
-  const createRpc = ({ cwd, args }) => {
-    const handlers = new Map()
-    const rpc = {
-      cwd, args, prompts: [], running: false,
-      on(event, listener) { handlers.set(event, [...(handlers.get(event) ?? []), listener]); return rpc },
-      spawn() { rpc.running = true },
-      async command(type, payload) {
-        if (type === 'get_state') return { success: true, data: { model: { provider: 'commandcode', id: 'deepseek/deepseek-v4.1-flash' }, thinkingLevel: 'high' } }
-        if (type === 'prompt') rpc.prompts.push(payload?.message)
-        return { success: true }
-      },
-      async close() { rpc.running = false },
-      emit(event, ...payload) { for (const listener of handlers.get(event) ?? []) listener(...payload) }
-    }
-    created.push(rpc)
-    return rpc
-  }
-  return { created, createRpc }
-}
-
 export async function runSubagentForkTests(ok, fork, SubagentController) {
-  const scratch = await mkdtemp(join(tmpdir(), 'inkstone-subagent-fork-'))
-  try {
+  await withTestDir('inkstone-subagent-fork-', async (scratch) => {
     const args = fork.forkPiArgs(
       ['--no-extensions', '--extension', 'x.js', '--model', 'old/model', '--session-dir', 'D', '--thinking', 'low', '--continue', '--skill', 's'],
       { sessionDir: 'child-dir', sessionFile: 'child.jsonl', model: 'commandcode/deepseek/deepseek-v4.1-flash', thinkingLevel: 'high' }
@@ -81,7 +60,7 @@ export async function runSubagentForkTests(ok, fork, SubagentController) {
     try { await fork.writeForkSession(join(scratch, 'broken.jsonl'), join(scratch, 'three')) } catch (error) { rejected = error.message }
     ok(/会话头/.test(rejected), 'fork 会话：缺会话头时拒绝', rejected)
 
-    const factory = fakeRpcFactory()
+    const factory = promptRpcFactory('commandcode', 'deepseek/deepseek-v4.1-flash')
     const archive = join(scratch, 'archive')
     const ctrl = new SubagentController({ cwd: scratch, archiveDir: archive, parentSessionId: 'parent-session-1', createRpc: factory.createRpc,
       prepare: async (rootCwd, _id, isolation) => ({ isolation, rootCwd, cwd: rootCwd }), onChange: () => {} })
@@ -119,9 +98,7 @@ export async function runSubagentForkTests(ok, fork, SubagentController) {
     const atAgain = (flag) => again.args[again.args.indexOf(flag) + 1]
     ok(atAgain('--model') === forkSource.model && again.args.includes('guide.js') && atAgain('--session').startsWith(childDir), 'fork 控制器：续接沿用来源参数与自己的会话文件', again.args.join(' '))
     await reopened.stopAll?.()
-  } finally {
-    await rm(scratch, { recursive: true, force: true })
-  }
+  })
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

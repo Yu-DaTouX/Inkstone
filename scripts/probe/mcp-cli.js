@@ -1,11 +1,9 @@
 ;(async () => {
   const out = []
-  const ok = (cond, label, extra = '') => {
-    out.push(`  ${cond ? '✓' : '✗'} ${label}${extra ? `  ${extra}` : ''}`)
-    return Boolean(cond)
-  }
+  const probe = window.__yanProbe
+  const { wait: sleep, lastJson } = probe
+  const ok = probe.checkLines(out, true)
   const log = (s) => out.push(String(s))
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   const store = window.__yanStore
   const early = (msg) => {
     out.push(msg)
@@ -13,51 +11,10 @@
   }
   if (!store) return early('  ⤺ 跳过：没有 window.__yanStore（探针没被注入）')
 
-  const runCli = async (command, waitMs = 30000) => {
-    const raced = await Promise.race([
-      window.yan
-        .runBash(command)
-        .then((v) => ({ done: 'ok', v }))
-        .catch((e) => ({ done: 'err', v: String((e && e.message) || e) })),
-      sleep(waitMs).then(() => ({ done: 'timeout' }))
-    ])
-    if (raced.done !== 'ok') {
-      return { ok: false, exitCode: null, output: '', error: `命令未在 ${waitMs}ms 内结束（${raced.done}）` }
-    }
-    const deadline = Date.now() + waitMs
-    while (Date.now() < deadline) {
-      await sleep(120)
-      const msgs = store.getState().messages.filter((m) => m.role === 'bash')
-      const last = msgs[msgs.length - 1]
-      const call = last && last.toolCalls && last.toolCalls[0]
-      if (last && call && call.status !== 'running' && call.status !== 'pending') {
-        return { ok: true, exitCode: last.bash ? last.bash.exitCode : null, output: call.output ?? '' }
-      }
-    }
-    return { ok: false, exitCode: null, output: '', error: '等工具行完成超时' }
-  }
+  const runCli = probe.cliRunner(store, 30000)
 
-  const lastJson = (text) => {
-    const lines = String(text)
-      .split(/\r?\n/)
-      .filter((l) => l.trim().startsWith('{'))
-    for (let i = lines.length - 1; i >= 0; i--) {
-      try {
-        return JSON.parse(lines[i])
-      } catch {
-      }
-    }
-    return null
-  }
   const looksLikeStack = (text) => /\n\s+at\s+\S/.test(text) || /\bat\s+\S+\s+\(\S+:\d+:\d+\)/.test(text)
-  const readJsonFile = async (path) => {
-    const res = await runCli(`node -e "process.stdout.write(require('fs').readFileSync(process.argv[1],'utf8'))" "${path}"`)
-    try {
-      return JSON.parse(res.output)
-    } catch {
-      return null
-    }
-  }
+  const readJsonFile = (path) => probe.readJsonFile(runCli, path)
   const writeJson = async (name, value) => {
     const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(value))))
     const res = await runCli(

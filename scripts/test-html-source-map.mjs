@@ -4,18 +4,15 @@ import { createHash } from 'node:crypto'
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTest, importTestOutput } from './lib/test-bundle.mjs'
 
 const outdir = join('.tmp', 'canvas-w2-直接微调', 'source-map')
 await rm(outdir, { recursive: true, force: true })
 await mkdir(outdir, { recursive: true })
 try {
-  await build({
+  await bundleTest({
     entryPoints: ['src/shared/html-source-map.ts', 'src/shared/html-edit-patch.ts'],
     outdir,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     logLevel: 'silent'
   })
   const map = await import(pathToFileURL(join(outdir, 'html-source-map.js')).href)
@@ -187,12 +184,9 @@ try {
       b.onLoad({ filter: /.*/, namespace: 'stub' }, (args) => ({ contents: contents[args.path] ?? '', loader: 'js' }))
     }
   })
-  await build({
+  const edit = await importTestOutput({
     entryPoints: ['src/main/ipc/html-edit-ipc.ts'],
     outfile: editOut,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     logLevel: 'silent',
     plugins: [
       stub('html-edit-stubs', {
@@ -219,7 +213,6 @@ try {
       })
     ]
   })
-  const edit = await import(pathToFileURL(editOut).href)
   assert.equal(edit.frameHashProblem('', 'abc'), 'draft', '草稿画框没有磁盘哈希，拒绝写回')
   assert.equal(edit.frameHashProblem('abc', 'abc'), null, '帧哈希与磁盘一致时放行')
   assert.equal(edit.frameHashProblem('abc', 'def'), 'conflict', '帧哈希与磁盘不一致时报冲突')

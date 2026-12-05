@@ -1,35 +1,21 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createTestReport } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, open, readFile, readdir, rm, stat, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { fileURLToPath } from 'node:url'
+import { importTestOutput } from './lib/test-bundle.mjs'
 
 const outfile = join(tmpdir(), `yan-sync-atomic-${process.pid}.mjs`)
-await build({
+const { atomicWriteFile } = await importTestOutput({
   entryPoints: [fileURLToPath(new URL('../src/main/atomic-write.ts', import.meta.url))],
   outfile,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   logLevel: 'warning'
 })
-const { atomicWriteFile } = await import(pathToFileURL(outfile).href)
 
-const report = { pass: 0, fail: 0 }
-async function check(message, fn) {
-  try {
-    await fn()
-    report.pass += 1
-    process.stdout.write(`  ✓ ${message}\n`)
-  } catch (error) {
-    report.fail += 1
-    process.stdout.write(`  ✗ ${message}\n    ${error instanceof Error ? error.message : String(error)}\n`)
-  }
-}
-
+const { report, check } = createTestReport()
 const leftovers = (names) => names.filter((name) => name.endsWith('.tmp') || name.endsWith('.bak') || /\.\d+$/.test(name))
 const root = await mkdtemp(join(tmpdir(), 'yan-sync-atomic-'))
 

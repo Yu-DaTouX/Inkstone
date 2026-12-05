@@ -1,15 +1,15 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
-import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, writeFile } from 'node:fs/promises'
+
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const scratch = await mkdtemp(join(tmpdir(), 'inkstone-outline-perf-'))
-let checks = 0
-const ok = (value, label) => { assert.ok(value, label); checks++ }
-try {
+await withTestDir('inkstone-outline-perf-', async (scratch) => {
+  let checks = 0
+  const ok = (value, label) => { assert.ok(value, label); checks++ }
   const compile = async (entry, name) => {
     const outfile = join(scratch, `${name}.mjs`)
     await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
@@ -90,4 +90,4 @@ try {
     await mkdir(resolve(path, '..'), { recursive: true })
     await writeFile(path, JSON.stringify({ checks, scope: '导航轨投影算法，合成2002条消息；非整体帧率或真实模型耗时', runs }, null, 2))
   }
-} finally { await rm(scratch, { recursive: true, force: true }) }
+})

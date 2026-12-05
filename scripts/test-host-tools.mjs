@@ -1,7 +1,8 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 
 const hostTools = await import(new URL('../resources/pi-extensions/host-tool-call.js', import.meta.url))
@@ -14,8 +15,7 @@ assert.equal(hostTools.hostToolsAvailable(env), true)
 assert.equal(hostTools.hostToolsAvailable({ ...env, YAN_RUNNER_ID: '' }), false, '子代理没有 YAN_RUNNER_ID，不注册宿主工具')
 assert.equal(hostTools.hostToolsAvailable({}), false)
 
-const dir = await mkdtemp(join(tmpdir(), 'inkstone-host-tools-'))
-try {
+await withTestDir('inkstone-host-tools-', async (dir) => {
   const resultFile = join(dir, 'result.json')
   await writeFile(resultFile, JSON.stringify({ question: 'Q?', options: ['A', 'B'], answer: 'A', cancelled: false }))
   const seen = []
@@ -264,6 +264,4 @@ try {
   const sizes = registered.map((definition) => JSON.stringify({ name: definition.name, description: definition.description, parameters: definition.parameters }).length)
   const removed = guide.CAPABILITY_GUIDE.length - withTools.length + (question.CLI_GUIDANCE.length - question.TOOL_GUIDANCE.length)
   console.log(`host tools ok (tool definitions ${sizes.join(' + ')} chars ≈ ${Math.round(sizes.reduce((a, b) => a + b, 0) / 4)} tokens; guide text change ${-removed} chars)`)
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+})

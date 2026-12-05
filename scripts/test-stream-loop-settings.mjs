@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -8,8 +8,7 @@ import { build } from 'esbuild'
 const root = await mkdtemp(join(tmpdir(), 'inkstone-loop-settings-'))
 const compiled = await mkdtemp(resolve('node_modules/.inkstone-loop-settings-'))
 const env = { ...process.env }
-let checks = 0
-const check = (condition, label) => { assert.ok(condition, label); checks++ }
+const { ok: check, count: checks } = createCountingAssertions()
 try {
   process.env.YAN_DATA_DIR = root
   process.env.YAN_PI_DIR = join(root, 'pi')
@@ -36,7 +35,7 @@ try {
   const diskOn = JSON.parse(await readFile(join(root, 'desktop.json'), 'utf8'))
   check(diskOn.streamLoopAutoContinue !== false, 'enabled preference persisted or uses enabled default')
   check(diskOn.autoArchiveDays === 7, 'toggle did not overwrite existing archive preference')
-  console.log(`stream-loop-settings: ${checks} checks passed`)
+  console.log(`stream-loop-settings: ${checks()} checks passed`)
 } finally {
   await rm(compiled, { recursive: true, force: true })
   await rm(root, { recursive: true, force: true })

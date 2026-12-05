@@ -5,17 +5,12 @@ import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTestInMemory } from './lib/test-bundle.mjs'
 
 const dir = await mkdtemp(join(tmpdir(), 'usage-host-'))
 const source = process.env.USAGE_HOST_SOURCE ?? 'src/main/usage-stats-host.ts'
-const result = await build({
+const result = await bundleTestInMemory({
   entryPoints: [source],
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm',
-  logLevel: 'silent',
   plugins: [{
     name: 'stub',
     setup(b) {

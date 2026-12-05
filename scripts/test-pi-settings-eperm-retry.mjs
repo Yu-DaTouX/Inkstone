@@ -1,9 +1,10 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
 import fsPromises, { mkdtemp, open, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
@@ -21,8 +22,7 @@ fsPromises.rename = async (...args) => {
 }
 syncBuiltinESMExports()
 
-const root = await mkdtemp(join(tmpdir(), 'inkstone-pi-settings-eperm-'))
-try {
+await withTestDir('inkstone-pi-settings-eperm-', async (root) => {
   const outfile = join(root, 'helper.mjs')
   await build({ entryPoints: ['src/main/native-compaction-line.ts'], outfile, bundle: true, platform: 'node', format: 'esm', banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" } })
   const { writeAtomic, modifyPiSettings } = await import(pathToFileURL(outfile).href)
@@ -93,6 +93,4 @@ try {
   } else {
     console.log('pi-settings-eperm-retry: 非 Windows 平台，跳过占用文件冲突场景')
   }
-} finally {
-  await rm(root, { recursive: true, force: true })
-}
+})

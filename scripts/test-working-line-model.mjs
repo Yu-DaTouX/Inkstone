@@ -1,19 +1,11 @@
 import './lib/test-isolate.mjs'
+import { importTestFile as compile } from './lib/test-bundle.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
-
-async function compile(entry, outfile) {
-  await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  return import(pathToFileURL(outfile).href)
-}
 
 async function run() {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-working-line-'))
-  try {
+  await withTestDir('inkstone-working-line-', async (dir) => {
     const m = await compile('src/renderer/src/features/session/working-line-model.ts', join(dir, 'working-line.mjs'))
     const stop = await compile('src/renderer/src/features/session/stop-intent.ts', join(dir, 'stop-intent.mjs'))
     const base = { running: true, elapsedMs: 5400, now: 100_000 }
@@ -110,9 +102,7 @@ async function run() {
     assert.equal(stop.stopIntent().sessionId, 's1', '没有会话时不记')
 
     console.log('working-line-model：全部通过')
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
 await run()

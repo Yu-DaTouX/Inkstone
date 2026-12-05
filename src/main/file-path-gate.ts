@@ -2,6 +2,13 @@ import { realpath, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { isNetworkPath } from '../shared/network-path'
 
+export function statusForError(error: unknown): 'permission' | 'missing' | 'error' {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code
+  if (code === 'EACCES' || code === 'EPERM') return 'permission'
+  if (code === 'ENOENT' || code === 'ENOTDIR') return 'missing'
+  return 'error'
+}
+
 export function foreignNetworkPath(target: string, root?: string | null): boolean {
   const network = isNetworkPath(target) || (isAbsolute(target) && isNetworkPath(resolve(target)))
   if (!network) return false

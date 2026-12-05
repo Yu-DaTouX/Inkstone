@@ -1,19 +1,14 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 
-const temp = await mkdtemp(join(tmpdir(), 'inkstone-readonly-model-'))
-try {
+await withTestDir('inkstone-readonly-model-', async (temp) => {
   const path = join(temp, 'check.mjs')
-  await build({ entryPoints: ['src/main/subagents/registered-model.ts'], outfile: path, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  const { confirmRegisteredModel: confirmReadOnlyRegisteredModel } = await import(pathToFileURL(path).href)
+  const { confirmRegisteredModel: confirmReadOnlyRegisteredModel } = await importTestOutput({ entryPoints: ['src/main/subagents/registered-model.ts'], outfile: path, logLevel: 'silent' })
   const normalizePath = join(temp, 'normalize.mjs')
-  await build({ entryPoints: ['src/shared/model-capabilities.ts'], outfile: normalizePath, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  const { normalizeModelInfo } = await import(pathToFileURL(normalizePath).href)
+  const { normalizeModelInfo } = await importTestOutput({ entryPoints: ['src/shared/model-capabilities.ts'], outfile: normalizePath, logLevel: 'silent' })
   let checks = 0, calls = []
   const check = (condition, text) => { assert.ok(condition, text); checks += 1 }
   const rpc = { command: async (...args) => { calls.push(args); return { success: true } } }
@@ -46,4 +41,4 @@ try {
   check(typeof await confirmReadOnlyRegisteredModel(rpc, 'unqualified') === 'string' && calls.length === before, '缺 provider 不猜身份、不发送选择')
   check(typeof await confirmReadOnlyRegisteredModel(rpc, 'provider/') === 'string', '空模型 id 不查询')
   console.log(`readonly-model-registration: ${checks} 项核对边界检查通过`)
-} finally { await rm(temp, { recursive: true, force: true }) }
+})

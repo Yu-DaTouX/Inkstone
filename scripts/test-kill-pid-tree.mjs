@@ -1,14 +1,12 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
-const work = await mkdtemp(join(tmpdir(), 'yan-kill-tree-'))
-try {
+await withTestDir('yan-kill-tree-', async (work) => {
   const outfile = join(work, 'git-service.mjs')
   await build({
     entryPoints: ['src/main/git-service.ts'], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent',
@@ -34,6 +32,4 @@ try {
   assert.equal(alive(child.pid), false, 'Promise 返回时进程树已经结束，不是刚发出 taskkill')
   assert.equal(await killPidTree(undefined, () => {}), undefined, '没有 pid 时走兜底并正常返回')
   console.log('kill-pid-tree: ok')
-} finally {
-  await rm(work, { recursive: true, force: true })
-}
+})

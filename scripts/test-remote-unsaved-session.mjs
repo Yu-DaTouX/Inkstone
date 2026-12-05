@@ -1,10 +1,10 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'inkstone-remote-unsaved-'))
 const sessionsDir = join(root, 'sessions')
@@ -15,11 +15,10 @@ process.env.YAN_PI_DIR = join(root, 'pi')
 process.env.YAN_SESSIONS_DIR = sessionsDir
 process.env.YAN_USER_DATA = join(root, 'electron')
 
-const electronStub = {
-  name: 'electron-stub',
-  setup(build) {
-    build.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'electron-stub' }))
-    build.onLoad({ filter: /.*/, namespace: 'electron-stub' }, () => ({
+const electronStub = testModulePlugin('electron-stub', {
+  namespace: "electron-stub",
+  imports: [[/^electron$/, 'electron']],
+  load: () => ({
       contents: [
         'export const app = { getPath: () => process.env.YAN_USER_DATA, getName: () => "stub", getVersion: () => "0.0.0", whenReady: async () => undefined, on() {}, once() {}, quit() {}, isPackaged: false }',
         'export const nativeImage = { createFromBuffer: () => ({ isEmpty: () => false }), createFromPath: () => ({ isEmpty: () => true }) }',
@@ -37,14 +36,12 @@ const electronStub = {
         'export default {}'
       ].join('\n'),
       loader: 'js'
-    }))
-  }
-}
+    })
+})
 
 try {
   const outfile = join(root, 'remote-host.mjs')
-  await build({ entryPoints: ['src/main/remote-host.ts'], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', plugins: [electronStub] })
-  const host = await import(pathToFileURL(outfile).href)
+  const host = await importTestOutput({ entryPoints: ['src/main/remote-host.ts'], outfile, logLevel: 'silent', plugins: [electronStub] })
 
   const sent = []
   const selections = []

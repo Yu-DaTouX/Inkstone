@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
+import { matrixParameters } from './story-matrix'
 import { SiteIcon, SourceCard } from './index'
 
 const meta = {
@@ -6,11 +7,11 @@ const meta = {
   component: SourceCard,
   parameters: {
     layout: 'padded',
-    stateMatrix: {
-      components: ['SourceCard', 'SiteIcon'],
-      states: ['default', 'hover', 'press', 'focus', 'loading', 'tone-ok', 'tone-ask', 'theme-light', 'theme-dark'],
-      declared: ['hover', 'press', 'focus']
-    }
+    ...matrixParameters(
+      ['SourceCard', 'SiteIcon'],
+      ['default', 'hover', 'press', 'focus', 'loading', 'tone-ok', 'tone-ask', 'theme-light', 'theme-dark'],
+      ['hover', 'press', 'focus']
+    )
   },
   args: {
     title: '官方文档：网页内容与来源核对',

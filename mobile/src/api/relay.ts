@@ -3,7 +3,7 @@ import { p256 } from '@noble/curves/nist.js'
 import { gcm } from '@noble/ciphers/aes.js'
 import { hkdf } from '@noble/hashes/hkdf.js'
 import { sha256 } from '@noble/hashes/sha2.js'
-import { RELAY_PROTOCOL_VERSION, RelayChannel, relayClientKeys, relayFrameCodec, type RelayFrameCodec, type RelayPrimitives } from '../../../src/shared/relay-crypto'
+import { RELAY_PROTOCOL_VERSION, RelayChannel, concatRelayBytes, relayClientKeys, relayFrameCodec, type RelayFrameCodec, type RelayPrimitives } from '../../../src/shared/relay-crypto'
 
 const PROTOCOL_VERSION = RELAY_PROTOCOL_VERSION
 const TEXT_PROTOCOL = 2
@@ -191,16 +191,6 @@ export function toB64u(bytes: Uint8Array): string {
 export function fromB64u(text: string): Uint8Array {
   if (text.indexOf('=') >= 0) throw new Error(pick('不是 base64url', 'Not base64url'))
   return decodeB64(text, B64_URL, pick('不是 base64url', 'Not base64url'))
-}
-
-function concat(...parts: Uint8Array[]): Uint8Array {
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
-  let off = 0
-  for (const p of parts) {
-    out.set(p, off)
-    off += p.length
-  }
-  return out
 }
 
 export interface RelayPairing {
@@ -541,7 +531,7 @@ export class RelayTunnel {
     } else if (msg.t === 'end') {
       this.pending.delete(id)
       if (typeof msg.error === 'string') p.reject(new RelayError(msg.error))
-      else p.resolve(new TunnelResponse(p.status ?? 502, p.headers ?? {}, p.texts.length && !p.chunks.length ? { text: p.texts.join('') } : { bytes: concat(...p.chunks) }))
+      else p.resolve(new TunnelResponse(p.status ?? 502, p.headers ?? {}, p.texts.length && !p.chunks.length ? { text: p.texts.join('') } : { bytes: concatRelayBytes(...p.chunks) }))
     }
     } catch (error) {
       this.pending.delete(id)
@@ -601,7 +591,7 @@ export class RelayTunnel {
         if (text) handlers.onChunk(text)
       },
       onChunk: (bytes) => {
-        const all = carry.length ? concat(carry, bytes) : bytes
+        const all = carry.length ? concatRelayBytes(carry, bytes) : bytes
         const { text, rest } = decodeUtf8(all)
         carry = rest ? all.slice(all.length - rest) : new Uint8Array(0)
         if (text) handlers.onChunk(text)

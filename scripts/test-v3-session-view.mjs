@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { JSX_SHIM, REACT_SHIM_CORE, makeHookRuntimeWithCollapsibles as makeHookRuntime, collect } from './lib/v3-test-renderer.mjs'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, normalize } from 'node:path'
@@ -10,37 +11,6 @@ import { fillMissingExports } from './lib/stub-exports.mjs'
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const __EXTRA = {'Collapsible': 'export function Collapsible(p){ return p.children ?? null }', 'CollapsibleHeader': 'export function CollapsibleHeader(p){ return p.children ?? null }', 'CollapsiblePanel': 'export function CollapsiblePanel(p){ return p.children ?? null }', 'DiffStat': 'export function DiffStat(){ return null }', 'DialogFooter': 'export function DialogFooter(p){ return p.children ?? null }', 'FindBar': 'export function FindBar(){ return null }', 'ListRow': 'export function ListRow(p){ return p.children ?? null }', 'Spinner': 'export function Spinner(){ return null }', 'CollapsibleChevron': 'export function CollapsibleChevron(){ return null }', 'TermSpinner': 'export function TermSpinner(){ return null }', 'AsciiRule': 'export function AsciiRule(){ return null }', 'AsciiSpark': 'export function AsciiSpark(){ return null }', 'Skeleton': 'export function Skeleton(){ return null }'}
 function __patch(key, src){ if (!/[\\/]ui[\\/]index\.ts$/.test(key)) return src; let out = src; for (const [n, code] of Object.entries(__EXTRA)) { if (!new RegExp('export (function|const|class) '+n+'\\b').test(out) && !new RegExp('export \\{[^}]*\\b'+n+'\\b').test(out)) out += '\n' + code } return out }
-function __findHeader(node) {
-  if (Array.isArray(node)) {
-    for (const item of node) {
-      const hit = __findHeader(item)
-      if (hit) return hit
-    }
-    return null
-  }
-  if (!node || typeof node !== 'object') return null
-  if (typeof node.type === 'function' && /^CollapsibleHeader\d*$/.test(node.type.name)) return node
-  if (node.props && 'isExpanded' in node.props) return null
-  return node.props?.children !== undefined ? __findHeader(node.props.children) : null
-}
-function __wireCollapsibles(node) {
-  if (Array.isArray(node)) {
-    for (const item of node) __wireCollapsibles(item)
-    return node
-  }
-  if (!node || typeof node !== 'object') return node
-  const props = node.props
-  if (props && 'isExpanded' in props && typeof props.onExpandedChange === 'function') {
-    const head = __findHeader(props.children)
-    if (head) {
-      head.type = 'button'
-      head.props = { ...head.props, 'aria-expanded': !!props.isExpanded, onClick: () => props.onExpandedChange(!props.isExpanded) }
-    }
-  }
-  if (props?.children !== undefined) __wireCollapsibles(props.children)
-  return node
-}
-
 const posix = (p) => p.replace(/\\/g, '/')
 
 const report = { pass: 0, fail: 0 }
@@ -103,33 +73,16 @@ function installWindow() {
   }
 }
 
-const REACT_SHIM = `/* v3 会话视图回归的 React 浅渲染替身：状态放在 globalThis.__V3_HOOKS。 */
-const rt = () => globalThis.__V3_HOOKS
-export const Fragment = Symbol.for('v3.fragment')
-export function useState(init) { return rt().useState(init) }
-export function useEffect(fn, deps) { return rt().useEffect(fn, deps) }
-export function useLayoutEffect(fn, deps) { return rt().useEffect(fn, deps) }
-export function useInsertionEffect() {}
-export function useRef(init) { return rt().useRef(init) }
+const REACT_SHIM = `${REACT_SHIM_CORE}export function useInsertionEffect() {}
 export function useMemo(fn) { return fn() }
 export function useCallback(fn) { return fn }
 export function useSyncExternalStore(_sub, getSnapshot) { return getSnapshot() }
 export function useDebugValue() {}
-export function useId() { return rt().useId() }
 export function useContext(ctx) { return ctx && '__value' in ctx ? ctx.__value : null }
 export function createContext(value) { return { __isContext: true, __value: value, Provider: (p) => (p ? p.children : null), Consumer: (p) => (p && typeof p.children === 'function' ? p.children(value) : null) } }
 export function createElement(type, props, ...children) { const out = props ? { ...props } : {}; if (children.length) out.children = children.length === 1 ? children[0] : children; return { type, props: out, key: out.key === undefined ? null : out.key } }
-export function forwardRef(fn) { return fn }
-export function memo(fn) { return fn }
 export function isValidElement(el) { return !!el && typeof el === 'object' && 'type' in el && 'props' in el }
 export default { Fragment, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useSyncExternalStore, useDebugValue, useId, useContext, createContext, createElement, forwardRef, memo, isValidElement }
-`
-
-const JSX_SHIM = `import { createElement, Fragment } from './react-shim.mjs'
-export { Fragment }
-export function jsx(type, props, key) { const el = createElement(type, props); if (key !== undefined) el.key = key; return el }
-export const jsxs = jsx
-export const jsxDEV = jsx
 `
 
 const VIRTUA_STUB = `export function VList(){ return null }
@@ -272,83 +225,6 @@ export { useStore } from '${posix(abs('src/renderer/src/state/store.ts'))}'
   return { logicOut, viewstateOut, sessionOut, turnOut }
 }
 
-function makeHookRuntime() {
-  const rt = {
-    cells: [],
-    idx: 0,
-    effects: [],
-    dirty: false,
-    seq: 0,
-    slot(kind) {
-      const i = rt.idx++
-      let c = rt.cells[i]
-      if (!c || c.kind !== kind) c = rt.cells[i] = { kind, has: false, value: undefined, deps: undefined }
-      return c
-    },
-    useState(init) {
-      const c = rt.slot('state')
-      if (!c.has) {
-        c.value = typeof init === 'function' ? init() : init
-        c.has = true
-      }
-      const set = (v) => {
-        const next = typeof v === 'function' ? v(c.value) : v
-        if (!Object.is(next, c.value)) {
-          c.value = next
-          rt.dirty = true
-        }
-      }
-      return [c.value, set]
-    },
-    useRef(init) {
-      const c = rt.slot('ref')
-      if (!c.has) {
-        c.value = { current: init }
-        c.has = true
-      }
-      return c.value
-    },
-    useEffect(fn, deps) {
-      const c = rt.slot('effect')
-      const prev = c.deps
-      const changed = !c.has || deps === undefined || prev === undefined || deps.length !== prev.length || deps.some((d, i) => !Object.is(d, prev[i]))
-      if (changed) {
-        c.deps = deps ? [...deps] : undefined
-        c.has = true
-        rt.effects.push(fn)
-      }
-    },
-    useId() {
-      return `v3id-${rt.seq++}`
-    },
-    render(Component, props) {
-      let tree
-      let guard = 0
-      do {
-        rt.dirty = false
-        rt.idx = 0
-        rt.effects = []
-        tree = Component(props || {})
-        for (const fn of rt.effects) fn()
-      } while (rt.dirty && ++guard < 100)
-      if (guard >= 100) throw new Error('浅渲染未收敛（疑似 effect 里无限 setState）')
-      return __wireCollapsibles(tree)
-    }
-  }
-  return rt
-}
-
-function collect(node, pred, out = []) {
-  if (Array.isArray(node)) {
-    for (const n of node) collect(n, pred, out)
-    return out
-  }
-  if (!node || typeof node !== 'object') return out
-  if (pred(node)) out.push(node)
-  const kids = node.props?.children
-  if (kids !== undefined) collect(kids, pred, out)
-  return out
-}
 
 const byStub = (tree, name) => collect(tree, (el) => el.type && el.type.__stub === name)
 const byTypeName = (tree, name) => collect(tree, (el) => typeof el.type === 'function' && el.type.name === name)

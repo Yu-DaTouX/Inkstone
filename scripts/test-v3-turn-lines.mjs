@@ -1,57 +1,28 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createTestReport, testGroup as group } from './lib/test-report.mjs'
+import { bundleRendererTestEntry, rendererStubPlugin, writeRendererShims, RENDERER_TEST_DEFINES } from './lib/renderer-test-bundle.mjs'
+import { REACT_SHIM_CORE, makeHookRuntime, collect } from './lib/v3-test-renderer.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, normalize } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
-import { fillMissingExports } from './lib/stub-exports.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const posix = (p) => p.replace(/\\/g, '/')
 const abs = (rel) => normalize(resolve(ROOT, rel))
 
-let pass = 0
-let fail = 0
-function ok(cond, label, detail) {
-  if (cond) {
-    pass += 1
-    process.stdout.write(`  ✓ ${label}\n`)
-  } else {
-    fail += 1
-    process.stdout.write(`  ✗ ${label}  ← 实际: ${detail === undefined ? '' : JSON.stringify(detail)}\n`)
-  }
-}
-function group(name) {
-  process.stdout.write(`\n▌${name}\n`)
-}
-
-const REACT_SHIM = `const rt = () => globalThis.__V3_HOOKS
-export const Fragment = Symbol.for('v3.fragment')
-export function useState(init) { return rt().useState(init) }
-export function useEffect(fn, deps) { return rt().useEffect(fn, deps) }
-export function useLayoutEffect(fn, deps) { return rt().useEffect(fn, deps) }
-export function useRef(init) { return rt().useRef(init) }
-export function useMemo(fn) { return fn() }
+const { report: reportCounts, ok } = createTestReport()
+const REACT_SHIM = `${REACT_SHIM_CORE}export function useMemo(fn) { return fn() }
 export function useCallback(fn) { return fn }
 export function useSyncExternalStore(_sub, getSnapshot) { return getSnapshot() }
 export function useDebugValue() {}
 export function createContext(value) { return { __value: value, Provider: () => null } }
 export function useContext(context) { return context.__value }
-export function useId() { return rt().useId() }
 export function createElement(type, props, ...children) { const out = props ? { ...props } : {}; if (children.length) out.children = children.length === 1 ? children[0] : children; return { type, props: out } }
-export function forwardRef(fn) { return fn }
-export function memo(fn) { return fn }
 export function isValidElement(el) { return !!el && typeof el === 'object' && 'type' in el && 'props' in el }
 export default { Fragment, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useSyncExternalStore, useDebugValue, createContext, useContext, useId, createElement, forwardRef, memo, isValidElement }
-`
-
-const JSX_SHIM = `import { createElement, Fragment } from './react-shim.mjs'
-export { Fragment }
-export function jsx(type, props, key) { const el = createElement(type, props); if (key !== undefined) el.key = key; return el }
-export const jsxs = jsx
-export const jsxDEV = jsx
 `
 
 function installGlobals() {
@@ -66,60 +37,6 @@ function installGlobals() {
   globalThis.cancelAnimationFrame = () => {}
 }
 
-function makeHookRuntime() {
-  const rt = {
-    cells: [], idx: 0, effects: [], dirty: false, seq: 0,
-    slot(kind) {
-      const i = rt.idx++
-      let c = rt.cells[i]
-      if (!c || c.kind !== kind) c = rt.cells[i] = { kind, has: false, value: undefined, deps: undefined }
-      return c
-    },
-    useState(init) {
-      const c = rt.slot('state')
-      if (!c.has) { c.value = typeof init === 'function' ? init() : init; c.has = true }
-      const set = (v) => {
-        const next = typeof v === 'function' ? v(c.value) : v
-        if (!Object.is(next, c.value)) { c.value = next; rt.dirty = true }
-      }
-      return [c.value, set]
-    },
-    useRef(init) {
-      const c = rt.slot('ref')
-      if (!c.has) { c.value = { current: init }; c.has = true }
-      return c.value
-    },
-    useEffect(fn, deps) {
-      const c = rt.slot('effect')
-      const prev = c.deps
-      const changed = !c.has || deps === undefined || deps.length !== prev.length || deps.some((d, i) => !Object.is(d, prev[i]))
-      if (changed) { c.deps = deps ? [...deps] : undefined; c.has = true; rt.effects.push(fn) }
-    },
-    useId() { return `v3id-${rt.seq++}` },
-    render(Component, props) {
-      let tree
-      let guard = 0
-      do {
-        rt.dirty = false
-        rt.idx = 0
-        rt.effects = []
-        tree = Component(props || {})
-        for (const fn of rt.effects) fn()
-      } while (rt.dirty && ++guard < 100)
-      if (guard >= 100) throw new Error('浅渲染未收敛')
-      return tree
-    }
-  }
-  return rt
-}
-
-function collect(node, pred, out = []) {
-  if (Array.isArray(node)) { for (const n of node) collect(n, pred, out); return out }
-  if (!node || typeof node !== 'object') return out
-  if (pred(node)) out.push(node)
-  if (node.props?.children !== undefined) collect(node.props.children, pred, out)
-  return out
-}
 const byTestId = (tree, id) => collect(tree, (el) => el.props && el.props['data-testid'] === id)
 const textOf = (el) => (typeof el.props?.children === 'string' ? el.props.children : '')
 const flattenText = (node) => {
@@ -128,14 +45,6 @@ const flattenText = (node) => {
   if (Array.isArray(node)) return node.map(flattenText).join('')
   if (node && typeof node === 'object' && node.props) return flattenText(node.props.children)
   return ''
-}
-
-const DEFINE = {
-  'import.meta.env.DEV': 'false',
-  'import.meta.env.PROD': 'true',
-  'process.env.NODE_ENV': '"production"',
-  requestAnimationFrame: 'globalThis.requestAnimationFrame',
-  cancelAnimationFrame: 'globalThis.cancelAnimationFrame'
 }
 
 const STORE_STUB = `export const useStore = (selector) => selector(globalThis.__V3_STORE)
@@ -171,35 +80,19 @@ const TEXT_STUB = `export function useSessionText(){ return (k, vars) => { let s
 export function sessionText(_l,k, vars){ let s = String(k); if (vars) for (const [n,v] of Object.entries(vars)) s = s.split('{'+n+'}').join(String(v)); return s }
 `
 
-function makeStubPlugin(rawMap) {
-  const stubMap = new Map(Object.entries(rawMap).map(([rel, src]) => [abs(rel), src]))
-  return {
-    name: 'v3-turn-lines-stubs',
-    setup(b) {
-      b.onResolve({ filter: /.*/ }, (args) => {
-        if (!args.importer || !args.resolveDir) return undefined
-        const base = resolve(args.resolveDir, args.path)
-        for (const e of ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '/index.ts', '/index.tsx', '/index.js']) {
-          const key = normalize(base + e)
-          if (stubMap.has(key)) return { path: `v3stub:${key}`, namespace: 'v3stub' }
-        }
-        return undefined
-      })
-      b.onLoad({ filter: /.*/, namespace: 'v3stub' }, (args) => {
-        const key = args.path.slice('v3stub:'.length)
-        return { contents: fillMissingExports(key, stubMap.get(key) ?? 'export {}'), loader: 'js' }
-      })
-    }
-  }
-}
-
 async function buildBundle(outdir) {
-  const reactShim = join(outdir, 'react-shim.mjs')
-  const jsxShim = join(outdir, 'jsx-shim.mjs')
-  await writeFile(reactShim, REACT_SHIM)
-  await writeFile(jsxShim, JSX_SHIM)
-  const entry = join(outdir, 'entry.ts')
-  await writeFile(entry, [
+  const shims = await writeRendererShims(outdir, REACT_SHIM)
+  const paths = {
+    'src/renderer/src/state/store.ts': STORE_STUB,
+    'src/renderer/src/ui/index.ts': UI_STUB,
+    'src/renderer/src/features/session/Icon.tsx': ICON_STUB,
+    'src/renderer/src/features/session/SubagentComposer.tsx': `export function SubagentComposer(){ return null } SubagentComposer.__stub='sa-composer'\n`,
+    'src/renderer/src/i18n/index.tsx': I18N_STUB,
+    'src/renderer/src/features/session/text.ts': TEXT_STUB,
+    'src/renderer/src/features/diff/index.ts': DIFF_STUB
+  }
+  const plugin = rendererStubPlugin({ name: 'v3-turn-lines-stubs', root: ROOT, paths })
+  const entrySource = [
     `export * from '${posix(abs('src/renderer/src/features/session/turn-lines.ts'))}'`,
     `export { SubagentLine, subagentTitle } from '${posix(abs('src/renderer/src/features/session/SubagentLine.tsx'))}'`,
     `export { orderSubagentRuns, subagentListRank, subagentListSlice, subagentNeighbor, subagentRowFocusTarget, subagentSessionPeers, useSubagentGroups } from '${posix(abs('src/renderer/src/features/session/subagent-list.ts'))}'`,
@@ -213,31 +106,11 @@ async function buildBundle(outdir) {
     `export { useRunsV3 } from '${posix(abs('src/renderer/src/state/runs-v3.ts'))}'`,
     `export { useUiV3 } from '${posix(abs('src/renderer/src/state/ui-v3.ts'))}'`,
     `export { useRightPanel } from '${posix(abs('src/renderer/src/state/right-panel.ts'))}'`
-  ].join('\n'))
-  const out = join(outdir, 'bundle.mjs')
-  await build({
-    entryPoints: [entry],
-    outfile: out,
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
-    logLevel: 'silent',
-    jsx: 'automatic',
-    resolveExtensions: ['.tsx', '.ts', '.jsx', '.js', '.mjs', '.json'],
-    loader: { '.css': 'empty' },
-    define: DEFINE,
-    alias: { react: reactShim, 'react/jsx-runtime': jsxShim, 'react/jsx-dev-runtime': jsxShim },
-    plugins: [makeStubPlugin({
-      'src/renderer/src/state/store.ts': STORE_STUB,
-      'src/renderer/src/ui/index.ts': UI_STUB,
-      'src/renderer/src/features/session/Icon.tsx': ICON_STUB,
-      'src/renderer/src/features/session/SubagentComposer.tsx': `export function SubagentComposer(){ return null } SubagentComposer.__stub='sa-composer'\n`,
-      'src/renderer/src/i18n/index.tsx': I18N_STUB,
-      'src/renderer/src/features/session/text.ts': TEXT_STUB,
-      'src/renderer/src/features/diff/index.ts': DIFF_STUB
-    })]
+  ].join('\n')
+  return bundleRendererTestEntry(join(outdir, 'entry.ts'), entrySource, join(outdir, 'bundle.mjs'), plugin, {
+    define: RENDERER_TEST_DEFINES,
+    alias: { react: shims.react, 'react/jsx-runtime': shims.jsx, 'react/jsx-dev-runtime': shims.jsx }
   })
-  return out
 }
 
 const notice = (raw) => lib.modelErrorNotice(raw)
@@ -825,9 +698,9 @@ async function main() {
     ok(rt.render(bundle.BranchSummary, {}) === null, '根会话没有来源就不显示')
   }
 
-  process.stdout.write(`\n${fail === 0 ? '全部通过' : '有失败项'}：${pass} 通过 / ${fail} 失败\n`)
+  process.stdout.write(`\n${reportCounts.fail === 0 ? '全部通过' : '有失败项'}：${reportCounts.pass} 通过 / ${reportCounts.fail} 失败\n`)
   await rm(outdir, { recursive: true, force: true })
-  process.exit(fail === 0 ? 0 : 1)
+  process.exit(reportCounts.fail === 0 ? 0 : 1)
 }
 
 main().catch((err) => {

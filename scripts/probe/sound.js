@@ -1,11 +1,9 @@
 ;(async () => {
   const out = []
+  const probe = window.__yanProbe
+  const { wait: sleep } = probe
   const log = (s) => out.push(s)
-  const ok = (c, s) => {
-    out.push((c ? '  ✓ ' : '  ✗ ') + s)
-    return !!c
-  }
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  const ok = probe.checkIndented(out)
   const store = window.__yanStore
 
   let starts = 0

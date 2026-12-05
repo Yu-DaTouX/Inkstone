@@ -1,4 +1,5 @@
 import { runSuite } from './lib/test-suite.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const ELECTRON_STUB = `
 export const app = {
@@ -28,13 +29,11 @@ export async function runSettingsStoreTests(ok) {
     platform: 'node',
     logLevel: 'silent',
     plugins: [
-      {
-        name: 'settings-electron-stub',
-        setup(b) {
-          b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'settings-stub' }))
-          b.onLoad({ filter: /.*/, namespace: 'settings-stub' }, () => ({ contents: ELECTRON_STUB, loader: 'js' }))
-        }
-      }
+      testModulePlugin('settings-electron-stub', {
+        namespace: "settings-stub",
+        imports: [[/^electron$/, 'electron']],
+        load: () => ({ contents: ELECTRON_STUB, loader: 'js' })
+      })
     ]
   })
   const { getSettings, patchSettings, validateRendererSettingsPatch, updateSettings } = await import(pathToFileURL(outfile).href)

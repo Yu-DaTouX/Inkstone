@@ -4,8 +4,9 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+
+import { importTestOutput } from './lib/test-bundle.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'yan-compact-admission-'))
 process.env.YAN_DATA_DIR = join(root, 'data')
@@ -14,18 +15,14 @@ process.env.YAN_ATTACHMENTS_DIR = join(root, 'attachments')
 
 const outfile = join(process.cwd(), 'out', 'test', 'agent-compact-admission.mjs')
 await mkdir(dirname(outfile), { recursive: true })
-await build({
+const { AgentController } = await importTestOutput({
   stdin: { contents: "export { AgentController } from './src/main/agent'", resolveDir: process.cwd(), loader: 'ts' },
   outfile,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
-  plugins: [{
-    name: 'compact-admission-electron-boundary',
-    setup(builder) {
-      builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'compact-electron' }))
-      builder.onLoad({ filter: /.*/, namespace: 'compact-electron' }, () => ({
+  plugins: [testModulePlugin('compact-admission-electron-boundary', {
+    namespace: "compact-electron",
+    imports: [[/^electron$/, 'electron']],
+    load: () => ({
         loader: 'js',
         contents: `
           export class BrowserWindow {}
@@ -34,12 +31,10 @@ await build({
           export const nativeImage = { createFromBuffer: () => ({ isEmpty: () => true, resize: () => ({}) }) }
           export const safeStorage = { isEncryptionAvailable: () => false }
         `
-      }))
-    }
-  }],
+      })
+  })],
   logLevel: 'silent'
 })
-const { AgentController } = await import(pathToFileURL(outfile).href)
 
 let checks = 0
 const check = (condition, message, extra) => {

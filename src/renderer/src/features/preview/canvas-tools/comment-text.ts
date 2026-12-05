@@ -1,42 +1,9 @@
 import type { Lang } from '../../../i18n'
 import { singularizeOne } from '../../../../../shared/ui-lang'
 
-export interface CanvasCommentText {
-  tool: string
-  panelTitle: string
-  panelEmpty: string
-  panelHint: string
-  composerTitle: string
-  contentLabel: string
-  contentPlaceholder: string
-  save: string
-  cancel: string
-  saveHint: string
-  selectAll: string
-  selectRow: (index: number, summary: string) => string
-  send: string
-  clearSent: string
-  sent: string
-  invalid: string
-  invalidHint: string
-  locate: string
-  edit: string
-  remove: string
-  editSave: string
-  editCancel: string
-  sending: string
-  sendEmpty: string
-  sendFailed: string
-  sendDone: (count: number) => string
-  sendPartial: (count: number, images: number) => string
-  countLabel: (count: number, selected: number) => string
-  promptHeader: (file: string) => string
-  promptComment: string
-  stamp: (time: string) => string
-  promptTime: (seconds: string) => string
-}
+export type CanvasCommentText = typeof ZH
 
-const ZH: CanvasCommentText = {
+const ZH = {
   tool: '评论',
   panelTitle: '画布评论',
   panelEmpty: '还没有评论',
@@ -48,7 +15,7 @@ const ZH: CanvasCommentText = {
   cancel: '取消',
   saveHint: 'Ctrl/⌘ + Enter 保存',
   selectAll: '全选',
-  selectRow: (index, summary) => `选择评论 ${index}：${summary}`,
+  selectRow: (index: number, summary: string): string => `选择评论 ${index}：${summary}`,
   send: '发送选中到聊天',
   clearSent: '清空已发送',
   sent: '已发送',
@@ -62,14 +29,14 @@ const ZH: CanvasCommentText = {
   sending: '正在截图并发送…',
   sendEmpty: '先勾选要发送的评论',
   sendFailed: '没能插入到聊天输入框，请打开聊天面板后重试',
-  sendDone: (count) => `已把 ${count} 条评论插入聊天输入框`,
-  sendPartial: (count, images) =>
+  sendDone: (count: number): string => `已把 ${count} 条评论插入聊天输入框`,
+  sendPartial: (count: number, images: number): string =>
     images < count ? `已插入 ${count} 条评论，其中 ${images} 张元素截图（其余截图失败，只发了文字）` : `已插入 ${count} 条评论`,
-  countLabel: (count, selected) => (count ? `${count} 条 · 已选 ${selected}` : '0 条'),
-  promptHeader: (file) => `请按下面的画布评论修改 ${file}：`,
+  countLabel: (count: number, selected: number): string => (count ? `${count} 条 · 已选 ${selected}` : '0 条'),
+  promptHeader: (file: string): string => `请按下面的画布评论修改 ${file}：`,
   promptComment: '评论：',
-  stamp: (time) => `@ ${time}`,
-  promptTime: (seconds) => `时间点：${seconds} 秒`
+  stamp: (time: string): string => `@ ${time}`,
+  promptTime: (seconds: string): string => `时间点：${seconds} 秒`
 }
 
 const EN: CanvasCommentText = {

@@ -1,24 +1,13 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 
-const root = await mkdtemp(join(tmpdir(), 'inkstone-remote-coalesce-'))
+import { importTestFile } from './lib/test-bundle.mjs'
 
-try {
+await withTestDir('inkstone-remote-coalesce-', async (root) => {
   const outfile = join(root, 'remote-push-coalesce.mjs')
-  await build({
-    entryPoints: ['src/main/remote-push-coalesce.ts'],
-    outfile,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    logLevel: 'silent'
-  })
-  const { RemotePushCoalescer, REMOTE_COALESCE_CHANNELS, REMOTE_COALESCE_INTERVAL_MS } = await import(pathToFileURL(outfile).href)
+  const { RemotePushCoalescer, REMOTE_COALESCE_CHANNELS, REMOTE_COALESCE_INTERVAL_MS } = await importTestFile('src/main/remote-push-coalesce.ts', outfile)
 
   const sent = []
   const timers = []
@@ -85,6 +74,4 @@ try {
   immediate.dispose()
 
   console.log(JSON.stringify({ passed: 12, failed: 0 }))
-} finally {
-  await rm(root, { recursive: true, force: true })
-}
+})

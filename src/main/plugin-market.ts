@@ -1,3 +1,4 @@
+import { readBoundedStream } from './net/response-body'
 import type { CodegraphStatus, MarketSearchResult, PluginExportResult } from '../shared/plugin-market'
 import { buildNativeMcpDocument } from '../shared/mcp-native'
 import { execFile, spawn } from 'node:child_process'
@@ -126,18 +127,10 @@ export async function searchPiPackages(query: string, offset = 0, request: typeo
     url.searchParams.set('from', String(from))
     const response = await request(url, { signal: AbortSignal.timeout(12000), redirect: 'error' })
     if (!response.ok) throw new Error(`npm HTTP ${response.status}`)
-    const reader = response.body?.getReader()
-    if (!reader) throw new Error('Empty catalog response')
-    const chunks: Uint8Array[] = []
-    let size = 0
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      size += value.length
-      if (size > 1024 * 1024) { await reader.cancel(); throw new Error('Catalog response too large') }
-      chunks.push(value)
-    }
-    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    if (!response.body) throw new Error('Empty catalog response')
+    const bytes = await readBoundedStream(response.body, 1024 * 1024)
+    if (!bytes) throw new Error('Catalog response too large')
+    const body = JSON.parse(bytes.toString('utf8'))
     if (!Array.isArray(body.objects) || !Number.isFinite(body.total)) throw new Error('Invalid catalog response')
     const entries = body.objects.slice(0, 24).flatMap((item: { package?: Record<string, unknown> }) => {
       const pkg = item?.package

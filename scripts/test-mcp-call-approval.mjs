@@ -1,66 +1,32 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createTestReport } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { fileURLToPath } from 'node:url'
+import { importTestOutput } from './lib/test-bundle.mjs'
+import { agentElectronStub } from './lib/electron-test-fixtures.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'yan-mcp-call-approval-'))
 for (const [key, value] of Object.entries({ YAN_DATA_DIR: join(root, 'data'), YAN_PI_DIR: join(root, 'pi'), YAN_SESSIONS_DIR: join(root, 'sessions') })) {
   process.env[key] = value
 }
 
-const report = { pass: 0, fail: 0 }
-async function check(message, fn) {
-  try {
-    await fn()
-    report.pass += 1
-    process.stdout.write(`  ✓ ${message}\n`)
-  } catch (error) {
-    report.fail += 1
-    process.stdout.write(`  ✗ ${message}\n    ${error instanceof Error ? error.message : String(error)}\n`)
-  }
-}
-
-const electronStub = {
-  name: 'electron-stub',
-  setup(b) {
-    b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'fixture' }))
-    b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
-      loader: 'js',
-      contents: [
-        'export const shell = { openPath: async () => "" }',
-        'export const app = { getPath: () => process.env.YAN_DATA_DIR, getLocale: () => "zh-CN", isPackaged: false, getVersion: () => "0.0.0" }',
-        'export const dialog = { showMessageBox: async () => ({ response: 1 }) }',
-        'export const ipcMain = { handle: () => undefined }',
-        'export const BrowserWindow = class {}',
-        'export const safeStorage = { isEncryptionAvailable: () => false, encryptString: (value) => Buffer.from(String(value)), decryptString: (value) => Buffer.from(value).toString() }',
-        'export const nativeImage = { createFromBuffer: () => ({ isEmpty: () => true, resize: () => ({}) }) }',
-        'export const session = { defaultSession: {}, fromPartition: () => ({ setPermissionRequestHandler: () => undefined, setPermissionCheckHandler: () => undefined }) }'
-      ].join('\n')
-    }))
-  }
-}
-
+const { report, check } = createTestReport()
 const outfile = fileURLToPath(new URL('../out/test/mcp-call-approval.mjs', import.meta.url))
 const entry = join(root, 'entry.ts')
 const sourceOf = (relative) => fileURLToPath(new URL(relative, import.meta.url)).replace(/\\/g, '/')
 await writeFile(entry, `export { AgentController } from '${sourceOf('../src/main/agent.ts')}'
 export { confirmMcpCall, runMcpCommand } from '${sourceOf('../src/main/agent-commands/mcp-command.ts')}'`)
-await build({
+const { AgentController, confirmMcpCall, runMcpCommand } = await importTestOutput({
   entryPoints: [entry],
   outfile,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   logLevel: 'warning',
   external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
-  plugins: [electronStub]
+  plugins: [agentElectronStub]
 })
-
-const { AgentController, confirmMcpCall, runMcpCommand } = await import(pathToFileURL(outfile).href)
 
 function fakeManager(tool) {
   return {

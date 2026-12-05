@@ -1,9 +1,10 @@
 import './lib/test-isolate.mjs'
+import { installStoreGlobals, rendererStoreBundle, sessionSnapshot, sessionStoreState, storeWindow, sessionStatePayload as statePayload, RENDERER_DEFINES } from './lib/session-test-fixtures.mjs'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 import { runSuite } from './lib/test-suite.mjs'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -19,38 +20,7 @@ const flushPatches = async () => {
 export async function runSessionConcurrencyFrontendTests(ok) {
   const section = (name) => console.log(`\n## ${name}`)
 
-  const savedGlobals = {
-    window: globalThis.window,
-    document: globalThis.document,
-    localStorage: globalThis.localStorage,
-    requestAnimationFrame: globalThis.requestAnimationFrame,
-    cancelAnimationFrame: globalThis.cancelAnimationFrame
-  }
-  const hadNavigator = typeof globalThis.navigator !== 'undefined'
-
-  const storage = new Map()
-  globalThis.localStorage = {
-    getItem: (key) => (storage.has(String(key)) ? storage.get(String(key)) : null),
-    setItem: (key, value) => storage.set(String(key), String(value)),
-    removeItem: (key) => storage.delete(String(key)),
-    clear: () => storage.clear(),
-    key: () => null,
-    length: 0
-  }
-  globalThis.requestAnimationFrame = (fn) => {
-    fn(0)
-    return 0
-  }
-  globalThis.cancelAnimationFrame = () => {}
-  globalThis.document = {
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    visibilityState: 'visible',
-    hasFocus: () => true,
-    querySelector: () => null,
-    createElement: () => ({ style: {}, setAttribute: () => {}, appendChild: () => {} })
-  }
-  if (!hadNavigator) globalThis.navigator = { userAgent: 'node' }
+  const restoreGlobals = installStoreGlobals({ documentElement: null })
 
   const calls = []
   const host = {
@@ -112,36 +82,14 @@ export async function runSessionConcurrencyFrontendTests(ok) {
       }
     }
   )
-  globalThis.window = {
-    yan,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    location: { href: 'http://localhost/' }
-  }
+  globalThis.window = storeWindow(yan)
 
   const temp = await mkdtemp(join(tmpdir(), 'yan-session-concurrency-'))
-  async function bundle(entry, name, define) {
-    const outfile = join(temp, name)
-    await build({
-      entryPoints: [entry],
-      outfile,
-      bundle: true,
-      format: 'esm',
-      platform: 'neutral',
-      logLevel: 'silent',
-      define
-    })
-    return import(pathToFileURL(outfile).href)
-  }
+  const bundle = rendererStoreBundle(temp, {})
 
   try {
     const routing = await bundle('src/renderer/src/state/push-routing.ts', 'push-routing.mjs')
-    const { useStore, mergePeekedHistory } = await bundle('src/renderer/src/state/store.ts', 'store.mjs', {
-      'import.meta.env.DEV': 'false',
-      'import.meta.env.PROD': 'true',
-      requestAnimationFrame: 'globalThis.requestAnimationFrame',
-      cancelAnimationFrame: 'globalThis.cancelAnimationFrame'
-    })
+    const { useStore, mergePeekedHistory } = await bundle('src/renderer/src/state/store.ts', 'store.mjs', RENDERER_DEFINES)
 
     section('push-routing：谁的帧能改当前视图')
     {
@@ -204,34 +152,7 @@ export async function runSessionConcurrencyFrontendTests(ok) {
 
     const EMPTY_QUEUE = { steering: [], followUp: [] }
     const msg = (id, text = id) => ({ id, role: 'assistant', text, timestamp: 1 })
-    const statePayload = (sessionId, running, file) => ({
-      sessionId,
-      sessionFile: file,
-      cwd: 'C:/proj',
-      isAgentRunning: running,
-      isStreaming: running,
-      isCompacting: false,
-      availableThinkingLevels: []
-    })
-    const snapshot = (sessionId, { runId = `run-${sessionId}`, generation = 1, session = null, messages = [], queue = EMPTY_QUEUE } = {}) => ({
-      runtime: { sessionId, runId, generation },
-      session,
-      messages,
-      stats: null,
-      queue,
-      todos: [],
-      todoHistory: [],
-      uiRequests: [],
-      statuses: {},
-      widgets: {},
-      widgetPlacements: {},
-      draft: '',
-      goal: null,
-      models: [],
-      thinkingLevels: [],
-      commands: [],
-      touchedAt: 1
-    })
+    const snapshot = (sessionId, options) => sessionSnapshot(sessionId, { queue: EMPTY_QUEUE, ...options })
 
     const sessionA = { path: 'A', id: 'sess-a', cwd: 'C:/proj', scope: 'global', title: 'A' }
     const sessionB = { path: 'B', id: 'sess-b', cwd: 'C:/proj', scope: 'global', title: 'B' }
@@ -245,31 +166,7 @@ export async function runSessionConcurrencyFrontendTests(ok) {
       host.newSessionDelay = 0
       host.runnerStatuses = []
       calls.length = 0
-      useStore.setState({
-        sessions: [sessionA, sessionB],
-        settings: { cwd: 'C:/proj', projects: [] },
-        session: null,
-        messages: [],
-        activeRunnerId: null,
-        runners: [],
-        sessionRuntimes: {},
-        peekedPath: null,
-        peekedSessionId: null,
-        peekNote: null,
-        pendingActivation: null,
-        queue: EMPTY_QUEUE,
-        todos: [],
-        todoHistory: [],
-        uiRequests: [],
-        statuses: {},
-        widgets: {},
-        widgetPlacements: {},
-        goal: null,
-        handoff: null,
-        stats: null,
-        notices: [],
-        ...overrides
-      })
+      useStore.setState(sessionStoreState([sessionA, sessionB], EMPTY_QUEUE, overrides))
     }
 
     section('运行 A → 新建 B：旧身份/旧状态必须一起清掉')
@@ -828,11 +725,7 @@ export async function runSessionConcurrencyFrontendTests(ok) {
       ok(made.ok === true && made.runId === 'r-late', '新建结果仍按实返回给调用方（工作树登记等副作用需要）')
     }
   } finally {
-    for (const [key, value] of Object.entries(savedGlobals)) {
-      if (value === undefined) delete globalThis[key]
-      else globalThis[key] = value
-    }
-    if (!hadNavigator) delete globalThis.navigator
+    restoreGlobals()
   }
 }
 
@@ -842,12 +735,9 @@ export async function runSessionConcurrencyFinalEdgesTests(ok) {
 
   const bundleToFile = async (entry, name, plugins) => {
     const outfile = join(temp, name)
-    await build({
+    await bundleTest({
       entryPoints: [fileURLToPath(new URL(entry, import.meta.url))],
       outfile,
-      bundle: true,
-      format: 'esm',
-      platform: 'node',
       logLevel: 'silent',
       ...(plugins ? { plugins } : {})
     })

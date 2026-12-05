@@ -1,16 +1,13 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 
-const built = await build({
+const built = await bundleTest({
   stdin: {
     contents: `export { normalizeBaseUrl } from './src/api/base-url'; export { HistoryCache, mergeRecentHistory } from './src/historyCache'`,
     resolveDir: 'mobile',
     loader: 'ts'
   },
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   write: false
 })
 const M = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`)

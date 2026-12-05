@@ -1,5 +1,5 @@
 import type { Decorator, Preview } from '@storybook/react-vite'
-import '../src/renderer/src/design/tokens.css'
+import '../src/renderer/src/design/tokens.generated.css'
 
 type ThemeName = 'system' | 'light' | 'dark'
 type DensityName = 'compact' | 'standard' | 'comfortable'

@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
+import { withTestDir } from './lib/test-env.mjs'
+import { mkdir, rm } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok) => {
   for (const name of ['PI_CODING_AGENT_DIR', 'YAN_DATA_DIR', 'TMPDIR', 'DIR', 'D', 'X', 'name']) delete process.env[name]
-  const root = await mkdtemp(join(tmpdir(), 'inkstone-danger-critical-'))
-  const project = join(root, 'project')
-  await mkdir(project, { recursive: true })
-  try {
+  await withTestDir('inkstone-danger-critical-', async (root) => {
+    const project = join(root, 'project')
+    await mkdir(project, { recursive: true })
     const guard = await import(pathToFileURL(join(process.cwd(), 'resources/pi-extensions/danger-guard.js')).href)
     const check = (tool, command) => guard.criticalDanger(tool, { command }, project)
     const encode = (text) => Buffer.from(text, 'utf16le').toString('base64')
@@ -104,7 +104,5 @@ await runSuite(import.meta.url, async (ok) => {
     ok(/credentials/.test(secretText) && !/deletes a critical location/.test(secretText) && /Do not retry/.test(secretText), '凭据拦截说明不套用删除的措辞')
     const text = guard.criticalBlockReason(['删除关键位置（盘根或文件系统根）：/'], 'The user did not answer within 1 minute')
     ok(text.includes('盘根') && text.includes('1 minute') && /Do not retry/.test(text), '拦截说明带原因和不许重试')
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 })

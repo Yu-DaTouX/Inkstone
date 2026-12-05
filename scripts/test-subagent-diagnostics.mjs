@@ -1,5 +1,6 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { readFileSync } from 'node:fs'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -69,11 +70,7 @@ function makeRpcFactory(options = {}) {
   return { created, createRpc }
 }
 
-let checks = 0
-const ok = (condition, label) => {
-  assert.ok(condition, label)
-  checks += 1
-}
+const { ok, count: checks } = createCountingAssertions()
 
 {
   const archive = await mkdtemp(join(tmpdir(), 'inkstone-subagent-diag-'))
@@ -179,10 +176,9 @@ const ok = (condition, label) => {
 }
 
 {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-protocol-diag-'))
-  const childPath = join(dir, 'fake-pi.mjs')
-  await writeFile(childPath, "process.stderr.write('warn: sk-rawSecretValue123\\n')\nprocess.stderr.write('tail-without-newline')\nprocess.exit(7)\n", 'utf8')
-  try {
+  await withTestDir('inkstone-protocol-diag-', async (dir) => {
+    const childPath = join(dir, 'fake-pi.mjs')
+    await writeFile(childPath, "process.stderr.write('warn: sk-rawSecretValue123\\n')\nprocess.stderr.write('tail-without-newline')\nprocess.exit(7)\n", 'utf8')
     const rpc = new PiRpc({ cwd: dir, runtime: { kind: 'node', executable: process.execPath, cli: childPath } })
     const events = []
     rpc.on('stderr', (line) => events.push(`stderr:${line}`))
@@ -193,14 +189,11 @@ const ok = (condition, label) => {
     ok(events.includes('stderr:tail-without-newline'), '没有末尾换行的 stderr 尾行不丢', JSON.stringify(events))
     ok(events[events.length - 1] === 'exit:7', '收口在 stderr 之后且带真实退出码', JSON.stringify(events))
     ok(events.filter((e) => e.startsWith('exit:')).length === 1, 'exit 只发一次', JSON.stringify(events))
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
 {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-protocol-diag-'))
-  try {
+  await withTestDir('inkstone-protocol-diag-', async (dir) => {
     const rpc = new PiRpc({ cwd: dir, runtime: { kind: 'node', executable: join(dir, 'no-such-pi-bin.exe'), cli: 'unused' } })
     const events = []
     rpc.on('spawn-error', (err) => events.push(`spawn-error:${err.message}`))
@@ -215,9 +208,7 @@ const ok = (condition, label) => {
     ok(events.filter((e) => e === 'exit').length === 1, 'spawn 失败的 close 也完成收尾并只发一次 exit', JSON.stringify(events))
     ok(/ENOENT/.test(events[0] ?? ''), 'spawn-error 带 ENOENT 原因', JSON.stringify(events))
     ok(events.indexOf(events.find((e) => e.startsWith('spawn-error'))) < events.indexOf('exit'), 'spawn-error 先于 exit', JSON.stringify(events))
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
 {
@@ -278,10 +269,9 @@ const ok = (condition, label) => {
 }
 
 {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-protocol-long-'))
-  const childPath = join(dir, 'fake-long-stderr.mjs')
-  await writeFile(childPath, "process.stderr.write('L'.repeat(200000))\nsetTimeout(() => process.exit(0), 20)\n", 'utf8')
-  try {
+  await withTestDir('inkstone-protocol-long-', async (dir) => {
+    const childPath = join(dir, 'fake-long-stderr.mjs')
+    await writeFile(childPath, "process.stderr.write('L'.repeat(200000))\nsetTimeout(() => process.exit(0), 20)\n", 'utf8')
     const rpc = new PiRpc({ cwd: dir, runtime: { kind: 'node', executable: process.execPath, cli: childPath } })
     const events = []
     rpc.on('stderr', (line) => events.push(line))
@@ -295,9 +285,7 @@ const ok = (condition, label) => {
     ok(maxLen <= 16 * 1024 + 80, '单条诊断有界', String(maxLen))
     ok(lines.some((e) => e.includes('已截断')), '截断有明确标注', JSON.stringify(lines.map((e) => e.slice(0, 20))))
     ok(events[events.length - 1] === '__exit__', '超长 stderr 后仍单次收口', JSON.stringify(events.slice(-2)))
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
 {
@@ -360,10 +348,9 @@ const ok = (condition, label) => {
 }
 
 {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-protocol-delayed-'))
-  const childPath = join(dir, 'fake-delayed-stderr.mjs')
-  await writeFile(childPath, "process.stderr.write('partial-')\nsetTimeout(() => { process.stderr.write('tail\\n'); process.exit(4) }, 100)\n", 'utf8')
-  try {
+  await withTestDir('inkstone-protocol-delayed-', async (dir) => {
+    const childPath = join(dir, 'fake-delayed-stderr.mjs')
+    await writeFile(childPath, "process.stderr.write('partial-')\nsetTimeout(() => { process.stderr.write('tail\\n'); process.exit(4) }, 100)\n", 'utf8')
     const rpc = new PiRpc({ cwd: dir, runtime: { kind: 'node', executable: process.execPath, cli: childPath } })
     const events = []
     rpc.on('stderr', (line) => events.push(`stderr:${line}`))
@@ -374,9 +361,7 @@ const ok = (condition, label) => {
     ok(events.includes('stderr:partial-tail'), '延迟多段 stderr 拼成一行', JSON.stringify(events))
     ok(events[events.length - 1] === 'exit:4', '尾行之后才收口并带退出码', JSON.stringify(events))
     ok(events.filter((e) => e.startsWith('exit:')).length === 1, 'exit 只发一次', JSON.stringify(events))
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
-console.log(`subagent-diagnostics: ${checks} assertions passed（本机假进程，未调用真实模型）`)
+console.log(`subagent-diagnostics: ${checks()} assertions passed（本机假进程，未调用真实模型）`)

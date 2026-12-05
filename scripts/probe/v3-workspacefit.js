@@ -1,23 +1,10 @@
 ;(async () => {
   const out = []
-  const check = (condition, label) => {
-    out.push(`  ${condition ? '✓' : '✗'} ${label}`)
-    return !!condition
-  }
+  const probe = window.__yanProbe
+  const { wait, byTestId: q } = probe
+  const check = probe.checkLines(out)
   const note = (label) => out.push(`  · ${label}`)
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-  const until = async (predicate, timeout = 4000) => {
-    const end = Date.now() + timeout
-    while (Date.now() < end) {
-      try {
-        if (predicate()) return true
-      } catch {
-      }
-      await wait(50)
-    }
-    return false
-  }
-  const q = (testId) => document.querySelector(`[data-testid="${testId}"]`)
+  const until = (predicate, timeout = 4000) => probe.until(predicate, timeout)
   const store = window.__yanStore
   const PROJECT_ID = 'probe-workspacefit'
   const menuItem = (text) => [...document.querySelectorAll('[data-testid="v3-project-menu"] [role="menuitem"]')].find((el) => el.textContent?.includes(text))

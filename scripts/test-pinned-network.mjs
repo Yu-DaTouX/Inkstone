@@ -12,12 +12,6 @@ const delayedSocket = (port, delay) => {
   return socket
 }
 
-function once(emitter, event) {
-  return new Promise((resolve, reject) => {
-    emitter.once(event, (...args) => resolve(args))
-    emitter.once('error', reject)
-  })
-}
 
 function readUntil(socket, marker) {
   return new Promise((resolve, reject) => {

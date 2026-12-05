@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { deferredSignal as deferred } from './lib/test-deferred.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -7,11 +8,6 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
 const root = await mkdtemp(join(tmpdir(), 'inkstone-title-lifecycle-'))
-function deferred() {
-  let resolve
-  const promise = new Promise(r => { resolve = r })
-  return { promise, resolve }
-}
 try {
   const outfile = join(root, 'agent.mjs')
   await build({

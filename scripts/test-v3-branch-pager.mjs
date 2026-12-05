@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createTestReport, testGroup as group } from './lib/test-report.mjs'
+import { bundleRendererTestEntry, rendererStubPlugin, writeRendererShims } from './lib/renderer-test-bundle.mjs'
+import { REACT_SHIM_CORE, makeHookRuntime, treeQueries, flushRenders } from './lib/v3-test-renderer.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { join, resolve, normalize } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
-import { fillMissingExports } from './lib/stub-exports.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const __EXTRA = {'Collapsible': 'export function Collapsible(p){ return p.children ?? null }', 'CollapsibleHeader': 'export function CollapsibleHeader(p){ return p.children ?? null }', 'CollapsiblePanel': 'export function CollapsiblePanel(p){ return p.children ?? null }', 'DiffStat': 'export function DiffStat(){ return null }', 'DialogFooter': 'export function DialogFooter(p){ return p.children ?? null }', 'FindBar': 'export function FindBar(){ return null }', 'ListRow': 'export function ListRow(p){ return p.children ?? null }', 'Spinner': 'export function Spinner(){ return null }', 'CollapsibleChevron': 'export function CollapsibleChevron(){ return null }', 'TermSpinner': 'export function TermSpinner(){ return null }', 'AsciiRule': 'export function AsciiRule(){ return null }'}
@@ -15,123 +17,16 @@ function __patch(key, src){ if (!/[\\/]ui[\\/]index\.ts$/.test(key)) return src;
 const posix = (p) => p.replace(/\\/g, '/')
 const abs = (rel) => normalize(resolve(ROOT, rel))
 
-const report = { pass: 0, fail: 0 }
-function group(name) {
-  process.stdout.write(`\n▌${name}\n`)
-}
-function ok(cond, label, detail) {
-  const pass = !!cond
-  if (pass) report.pass += 1
-  else report.fail += 1
-  const extra = pass ? '' : `  ← 实际: ${detail === undefined ? '' : JSON.stringify(detail)}`
-  process.stdout.write(`${pass ? '  ✓' : '  ✗'} ${label}${extra}\n`)
-  return pass
-}
-
-function makeHookRuntime() {
-  const rt = {
-    cells: [],
-    idx: 0,
-    effects: [],
-    pendingCleanups: [],
-    dirty: false,
-    seq: 0,
-    slot(kind) {
-      const i = rt.idx++
-      let c = rt.cells[i]
-      if (!c || c.kind !== kind) c = rt.cells[i] = { kind, has: false, value: undefined, deps: undefined, fn: undefined, cleanup: undefined }
-      return c
-    },
-    useState(init) {
-      const c = rt.slot('state')
-      if (!c.has) {
-        c.value = typeof init === 'function' ? init() : init
-        c.has = true
-      }
-      const set = (v) => {
-        const next = typeof v === 'function' ? v(c.value) : v
-        if (!Object.is(next, c.value)) {
-          c.value = next
-          rt.dirty = true
-        }
-      }
-      return [c.value, set]
-    },
-    useRef(init) {
-      const c = rt.slot('ref')
-      if (!c.has) {
-        c.value = { current: init }
-        c.has = true
-      }
-      return c.value
-    },
-    useEffect(fn, deps) {
-      const c = rt.slot('effect')
-      const prev = c.deps
-      const changed = !c.has || deps === undefined || deps.length !== prev.length || deps.some((d, i) => !Object.is(d, prev[i]))
-      if (changed) {
-        if (typeof c.cleanup === 'function') rt.pendingCleanups.push(c.cleanup)
-        c.deps = deps ? [...deps] : undefined
-        c.fn = fn
-        c.has = true
-        rt.effects.push(c)
-      }
-    },
-    useId() {
-      return `v3id-${rt.seq++}`
-    },
-    unmount() {
-      for (const c of rt.cells) {
-        if (c && c.kind === 'effect' && typeof c.cleanup === 'function') c.cleanup()
-        if (c) c.cleanup = undefined
-      }
-    },
-    render(Component, props) {
-      let tree
-      let guard = 0
-      do {
-        rt.dirty = false
-        rt.idx = 0
-        rt.effects = []
-        rt.pendingCleanups = []
-        tree = Component(props || {})
-        for (const cleanup of rt.pendingCleanups) cleanup()
-        for (const c of rt.effects) {
-          const out = c.fn()
-          c.cleanup = typeof out === 'function' ? out : undefined
-        }
-      } while (rt.dirty && ++guard < 100)
-      if (guard >= 100) throw new Error('浅渲染未收敛（疑似 effect 里无限 setState）')
-      return tree
-    }
-  }
-  return rt
-}
-
-const REACT_SHIM = `const rt = () => globalThis.__V3_HOOKS
-export const Fragment = Symbol.for('v3.fragment')
-export function useState(init) { return rt().useState(init) }
-export function useEffect(fn, deps) { return rt().useEffect(fn, deps) }
-export function useLayoutEffect(fn, deps) { return rt().useEffect(fn, deps) }
-export function useInsertionEffect() {}
-export function useRef(init) { return rt().useRef(init) }
+const { report, ok } = createTestReport()
+const REACT_SHIM = `${REACT_SHIM_CORE}export function useInsertionEffect() {}
 export function useMemo(fn) { return fn() }
 export function useCallback(fn) { return fn }
-export function useId() { return rt().useId() }
 export function useContext(ctx) { return ctx && '__value' in ctx ? ctx.__value : null }
 export function useSyncExternalStore(_subscribe, getSnapshot) { return getSnapshot() }
 export function useDebugValue() {}
 export function createContext(value) { return { __isContext: true, __value: value, Provider: (p) => (p ? p.children : null) } }
 export function createElement(type, props, ...children) { const out = props ? { ...props } : {}; if (children.length) out.children = children.length === 1 ? children[0] : children; return { type, props: out, key: out.key === undefined ? null : out.key } }
-export function forwardRef(fn) { return fn }
-export function memo(fn) { return fn }
 export default { Fragment, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useId, useContext, useSyncExternalStore, useDebugValue, createContext, createElement, forwardRef, memo }
-`
-
-const JSX_SHIM = `import { createElement, Fragment } from './react-shim.mjs'
-export { Fragment }
-export function jsx(type, props, key) { const el = createElement(type, props); if (key !== undefined) el.key = key; return el }
-export const jsxs = jsx
 `
 
 const UI_STUB = `export function Button() { return null }
@@ -148,89 +43,21 @@ export function currentLang() { return 'zh-CN' }`
 
 const ICON_STUB = `export function Icon() { return null }`
 
-async function bundle(outdir, name, entrySource, stubMap, shims) {
-  const entry = join(outdir, `${name}-entry.ts`)
-  await writeFile(entry, entrySource)
-  const out = join(outdir, `${name}-bundle.mjs`)
-  const map = new Map(Object.entries(stubMap).map(([rel, src]) => [abs(rel), src]))
-  await build({
-    entryPoints: [entry],
-    outfile: out,
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
-    logLevel: 'silent',
-    jsx: 'automatic',
-    resolveExtensions: ['.tsx', '.ts', '.jsx', '.js', '.mjs', '.json'],
-    loader: { '.css': 'empty' },
-    external: ['@phosphor-icons/react'],
-    plugins: [
-      {
-        name: `v3-pager-stubs-${name}`,
-        setup(b) {
-          b.onResolve({ filter: /.*/ }, (args) => {
-            if (args.path === 'react') return { path: shims.react }
-            if (args.path === 'react/jsx-runtime') return { path: shims.jsx }
-            if (args.path === 'react/jsx-dev-runtime') return { path: shims.jsx }
-            if (args.path === 'virtua') return { path: 'v3stub:virtua', namespace: 'v3stub' }
-            if (!args.importer || !args.resolveDir) return undefined
-            const base = resolve(args.resolveDir, args.path)
-            for (const e of ['', '.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.tsx', '/index.js']) {
-              const key = normalize(base + e)
-              if (map.has(key)) return { path: `v3stub:${key}`, namespace: 'v3stub' }
-            }
-            return undefined
-          })
-          b.onLoad({ filter: /.*/, namespace: 'v3stub' }, (args) => {
-            if (args.path === 'v3stub:virtua') return { contents: 'export function VList(){ return null }\nexport const Virtualizer = VList', loader: 'js' }
-            const key = args.path.slice('v3stub:'.length)
-            return { contents: fillMissingExports(key, __patch(key, map.get(key) ?? 'export {}')), loader: 'js' }
-          })
-        }
-      }
-    ]
+async function bundle(outdir, name, entrySource, paths, shims) {
+  const plugin = rendererStubPlugin({
+    name: 'v3-pager-stubs-' + name, root: ROOT, paths, shims, patch: __patch,
+    packages: { virtua: 'export function VList(){ return null }\nexport const Virtualizer = VList' }
   })
-  return out
-}
-
-async function makeShims(outdir) {
-  const react = join(outdir, 'react-shim.mjs')
-  const jsx = join(outdir, 'jsx-shim.mjs')
-  await writeFile(react, REACT_SHIM)
-  await writeFile(jsx, JSX_SHIM)
-  return { react, jsx }
-}
-
-async function flush(rt, Component, props, rounds = 8) {
-  let tree = null
-  for (let i = 0; i < rounds; i += 1) {
-    await Promise.resolve()
-    await Promise.resolve()
-    tree = rt.render(Component, props)
-  }
-  return tree
-}
-
-function childrenArray(kids) {
-  if (kids === undefined || kids === null || kids === false || kids === true) return []
-  if (Array.isArray(kids)) return kids.flatMap(childrenArray)
-  return [kids]
-}
-function walk(node, visit) {
-  if (!node || typeof node !== 'object') return
-  visit(node)
-  for (const k of childrenArray(node.props?.children)) walk(k, visit)
-}
-function findAll(node, predicate) {
-  const hits = []
-  walk(node, (el) => {
-    if (el && predicate(el)) hits.push(el)
+  return bundleRendererTestEntry(join(outdir, name + '-entry.ts'), entrySource, join(outdir, name + '-bundle.mjs'), plugin, {
+    external: ['@phosphor-icons/react']
   })
-  return hits
 }
-function findByTestId(node, id) {
-  return findAll(node, (el) => el.props?.['data-testid'] === id)[0] ?? null
-}
+
+const makeShims = (outdir) => writeRendererShims(outdir, REACT_SHIM)
+
+const flush = (rt, Component, props, rounds = 8) => flushRenders(rt, Component, props, rounds)
+const { findAll, findByTestId } = treeQueries()
+
 function findByStub(node, stub) {
   return findAll(node, (el) => el.type && el.type.__stub === stub)
 }
@@ -398,7 +225,7 @@ async function main() {
 
   group('BranchPager：序号 / 前后切换 / 禁用 / 错误 / 行内方向键')
   {
-    const rt = makeHookRuntime()
+    const rt = makeHookRuntime(undefined, { trackCleanups: true })
     globalThis.__V3_HOOKS = rt
     const target = { entryId: 'u2', forkId: 'a1', index: 2, count: 3, prevTargetId: 'p1', nextTargetId: 'n1', onActivePath: true }
     const seen = []
@@ -476,27 +303,7 @@ async function main() {
         jsx: 'automatic',
         logLevel: 'silent',
         loader: { '.css': 'empty' },
-        plugins: [
-          {
-            name: 'v3-pager-turn-ssr',
-            setup(b) {
-              const map = new Map(Object.entries(turnStubs).map(([rel, src]) => [abs(rel), src]))
-              b.onResolve({ filter: /.*/ }, (args) => {
-                if (!args.importer || !args.resolveDir) return undefined
-                const base = resolve(args.resolveDir, args.path)
-                for (const e of ['', '.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.tsx', '/index.js']) {
-                  const key = normalize(base + e)
-                  if (map.has(key)) return { path: `v3turn:${key}`, namespace: 'v3turn' }
-                }
-                return undefined
-              })
-              b.onLoad({ filter: /.*/, namespace: 'v3turn' }, (args) => {
-                const key = args.path.slice('v3turn:'.length)
-                return { contents: fillMissingExports(key, __patch(key, map.get(key) ?? 'export {}')), loader: 'js' }
-              })
-            }
-          }
-        ]
+        plugins: [rendererStubPlugin({ name: 'v3-pager-turn-ssr', root: ROOT, paths: turnStubs, patch: __patch })]
       })
 
       function ElementShim() {}
@@ -629,7 +436,7 @@ async function main() {
     }
 
     installTimers()
-    const rt = makeHookRuntime()
+    const rt = makeHookRuntime(undefined, { trackCleanups: true })
     globalThis.__V3_HOOKS = rt
     const SessionView = sessionMod.SessionView
 
@@ -652,7 +459,7 @@ async function main() {
     globalThis.window.yan.nativeSession = tBusy.fn
     const busyState = storeState({ session: { sessionId: 'sess-a', sessionFile: 'A', isStreaming: true } })
     globalThis.__STORE = busyState
-    const rtBusy = makeHookRuntime()
+    const rtBusy = makeHookRuntime(undefined, { trackCleanups: true })
     globalThis.__V3_HOOKS = rtBusy
     rtBusy.render(SessionView, {})
     runTimers()
@@ -666,7 +473,7 @@ async function main() {
     globalThis.window.yan.nativeSession = tOwner.fn
     const ownerState = storeState()
     globalThis.__STORE = ownerState
-    const rtOwner = makeHookRuntime()
+    const rtOwner = makeHookRuntime(undefined, { trackCleanups: true })
     globalThis.__V3_HOOKS = rtOwner
     rtOwner.render(SessionView, {})
     runTimers()
@@ -689,7 +496,7 @@ async function main() {
     globalThis.window.yan.nativeSession = tNav.fn
     const navState = storeState()
     globalThis.__STORE = navState
-    const rtNav = makeHookRuntime()
+    const rtNav = makeHookRuntime(undefined, { trackCleanups: true })
     globalThis.__V3_HOOKS = rtNav
     rtNav.render(SessionView, {})
     runTimers()
@@ -721,7 +528,7 @@ async function main() {
     globalThis.window.yan.nativeSession = tFail.fn
     const failState = storeState()
     globalThis.__STORE = failState
-    const rtFail = makeHookRuntime()
+    const rtFail = makeHookRuntime(undefined, { trackCleanups: true })
     globalThis.__V3_HOOKS = rtFail
     rtFail.render(SessionView, {})
     runTimers()
@@ -739,7 +546,7 @@ async function main() {
     globalThis.window.yan.nativeSession = tRecheck.fn
     const recheckState = storeState()
     globalThis.__STORE = recheckState
-    const rtRecheck = makeHookRuntime()
+    const rtRecheck = makeHookRuntime(undefined, { trackCleanups: true })
     globalThis.__V3_HOOKS = rtRecheck
     rtRecheck.render(SessionView, {})
     runTimers()
@@ -756,7 +563,7 @@ async function main() {
     recheckBinding.onNavigate('a3')
     ok(tRecheck.calls.filter((c) => c.action === 'navigate').length === 0, '会话已切走：本次点击作废')
 
-    const rtNoBridge = makeHookRuntime()
+    const rtNoBridge = makeHookRuntime(undefined, { trackCleanups: true })
     globalThis.__V3_HOOKS = rtNoBridge
     globalThis.window.yan = {}
     globalThis.__STORE = storeState()

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 
 const root = process.cwd()
 const workDir = join(root, '.tmp', 'local-servers', 'unit')
@@ -12,26 +12,15 @@ await rm(workDir, { recursive: true, force: true })
 await mkdir(workDir, { recursive: true })
 
 const outDir = join(workDir, 'out')
-await build({
+await bundleTest({
   entryPoints: ['src/main/browser/local-servers.ts'],
   outdir: outDir,
   outbase: 'src',
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   logLevel: 'silent'
 })
 const mod = await import(pathToFileURL(join(outDir, 'main', 'browser', 'local-servers.js')).href)
 
-let checks = 0
-const ok = (condition, label) => {
-  assert.ok(condition, label)
-  checks++
-}
-const eq = (actual, expected, label) => {
-  assert.deepEqual(actual, expected, label)
-  checks++
-}
+const { ok, deepEqual: eq, count: checks } = createCountingAssertions()
 
 const NETSTAT = `
 活动连接
@@ -147,4 +136,4 @@ const ranked = mod.rankLocalServers([
 ])
 eq(ranked.map((s) => s.port), [5173, 8000, 4310], '排序：开发运行时优先，剔除 Electron 与远程调试页')
 
-console.log(`✓ local-servers 纯函数测试通过（${checks} 项）`)
+console.log(`✓ local-servers 纯函数测试通过（${checks()} 项）`)

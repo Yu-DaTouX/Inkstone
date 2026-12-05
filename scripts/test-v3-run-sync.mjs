@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 
 function snapshot(runId, phase, extra = {}) {
   return {
@@ -71,12 +71,9 @@ async function main() {
   let mod
   try {
     const outfile = join(dir, 'runs-v3.mjs')
-    await build({
+    await bundleTest({
       entryPoints: ['src/renderer/src/state/runs-v3.ts'],
       outfile,
-      bundle: true,
-      platform: 'node',
-      format: 'esm',
       logLevel: 'silent'
     })
     mod = await import(pathToFileURL(outfile).href)

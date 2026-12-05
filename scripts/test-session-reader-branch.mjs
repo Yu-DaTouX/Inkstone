@@ -1,18 +1,17 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, writeFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
-const dir = await mkdtemp(join(tmpdir(), 'yan-reader-branch-'))
-const line = (x) => JSON.stringify(x) + '\n'
-const head = line({ type: 'session', version: 3, id: 'branch-session', cwd: 'C:/synthetic' })
-const msg = (id, parentId, role, text) => line({ type: 'message', id, parentId, message: { role, content: [{ type: 'text', text }] } })
-const texts = (result) => result.messages.map((m) => m.text)
-
-try {
+await withTestDir('yan-reader-branch-', async (dir) => {
+  const line = (x) => JSON.stringify(x) + '\n'
+  const head = line({ type: 'session', version: 3, id: 'branch-session', cwd: 'C:/synthetic' })
+  const msg = (id, parentId, role, text) => line({ type: 'message', id, parentId, message: { role, content: [{ type: 'text', text }] } })
+  const texts = (result) => result.messages.map((m) => m.text)
   const moduleFile = join(dir, 'reader.mjs')
   await build({ stdin: { contents: "export { readSessionMessages, leafBranch } from './src/main/session-reader'", resolveDir: process.cwd(), sourcefile: 'reader-branch.ts', loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', outfile: moduleFile })
   const { readSessionMessages, leafBranch } = await import(pathToFileURL(moduleFile))
@@ -61,6 +60,4 @@ try {
   assert.deepEqual(leafBranch([{ id: 'a', parentId: null, value: 1 }, { id: 'b', parentId: 'a', value: 2 }, { id: 'c', parentId: 'a' }]).map((e) => e.id), ['a'], '叶子是非消息条目时沿它的父链走')
   assert.deepEqual(leafBranch([{ id: 'a', parentId: 'b', value: 1 }, { id: 'b', parentId: 'a', value: 2 }]).map((e) => e.id), ['a', 'b'], '父链成环时不死循环')
   console.log('test-session-reader-branch 通过')
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+})

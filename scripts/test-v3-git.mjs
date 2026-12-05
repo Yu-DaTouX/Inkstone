@@ -1,22 +1,18 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { fileURLToPath } from 'node:url'
 
 const ipcBundle = join(tmpdir(), `yan-v3-git-ipc-${process.pid}.mjs`)
-await build({
+const { registerGitIpc } = await importTestOutput({
   entryPoints: [fileURLToPath(new URL('../src/main/ipc/git-ipc.ts', import.meta.url))],
   outfile: ipcBundle,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   logLevel: 'warning'
 })
-const { registerGitIpc } = await import(pathToFileURL(ipcBundle).href)
 
 const GIT_ENV = {
   ...process.env,
@@ -104,15 +100,11 @@ function check(name, fn) {
 
 async function runGitInspect() {
   const inspectBundle = join(tmpdir(), `yan-v3-git-inspect-lib-${process.pid}.mjs`)
-  await build({
+  const { normalizeRelPath } = await importTestOutput({
     entryPoints: [fileURLToPath(new URL('../src/main/git-inspect.ts', import.meta.url))],
     outfile: inspectBundle,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     logLevel: 'warning'
   })
-  const { normalizeRelPath } = await import(pathToFileURL(inspectBundle).href)
 
   const PROCESS_ENV_PREV = {}
   for (const key of ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT', 'GIT_TERMINAL_PROMPT']) {

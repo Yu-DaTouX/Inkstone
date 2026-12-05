@@ -3,8 +3,9 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+
+import { importTestOutput } from './lib/test-bundle.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 await mkdir('.tmp/prompt-directories', { recursive: true })
 const root = await mkdtemp(resolve('.tmp/prompt-directories/run-'))
@@ -14,24 +15,20 @@ for (const [index, key] of keys.entries()) process.env[key] = join(root, ['data'
 
 try {
   const outfile = join(root, 'fixture.mjs')
-  await build({
+  const { registerCapabilitiesIpc, shell } = await importTestOutput({
     stdin: {
       contents: `export { registerCapabilitiesIpc } from ${JSON.stringify(resolve('src/main/ipc/capabilities-ipc.ts'))}; export { shell } from 'electron'`,
       resolveDir: process.cwd(),
       sourcefile: 'prompt-directories-fixture.ts'
     },
     outfile,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     logLevel: 'silent',
     external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
     banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
-    plugins: [{
-      name: 'electron-fixture',
-      setup(builder) {
-        builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'fixture' }))
-        builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
+    plugins: [testModulePlugin('electron-fixture', {
+      namespace: "fixture",
+      imports: [[/^electron$/, 'electron']],
+      load: () => ({
           loader: 'js',
           contents: [
             'export const shell = { opened: [], error: "", failure: null, async openPath(path) { this.opened.push(path); if (this.failure) throw this.failure; return this.error }, showItemInFolder() {}, async trashItem() {} }',
@@ -42,11 +39,9 @@ try {
             'export const safeStorage = { isEncryptionAvailable: () => false, encryptString: value => Buffer.from(String(value)), decryptString: value => Buffer.from(value).toString() }',
             'export const nativeImage = { createFromBuffer: () => ({ isEmpty: () => true, resize: () => ({}) }) }'
           ].join('\n')
-        }))
-      }
-    }]
+        })
+    })]
   })
-  const { registerCapabilitiesIpc, shell } = await import(pathToFileURL(outfile).href)
   const handlers = new Map()
   let runner
   let agent

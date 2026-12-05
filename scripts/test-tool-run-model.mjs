@@ -1,7 +1,8 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { rm, writeFile } from 'node:fs/promises'
+
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -28,8 +29,7 @@ const call = (id, name, args = {}, extra = {}) => ({ id, name, args, status: 'ok
 const diff = (path, added, removed, status = 'modified') => ({ fileDiff: { path, before: {}, after: {}, added, removed, patch: '', status } })
 
 async function run() {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-tool-run-'))
-  try {
+  await withTestDir('inkstone-tool-run-', async (dir) => {
     const m = await load(dir)
     assert.equal(m.liveToolGlowId([call('container', 'codemode', {}, { status: 'running' }), call('write', 'write', {}, { status: 'pending', parentToolCallId: 'container' })]), 'write', '容器与正在生成参数的子工具只突出子工具')
     assert.equal(m.liveToolGlowId([call('older', 'read', {}, { status: 'running' }), call('newer', 'write', {}, { status: 'pending' })]), 'newer', '跨段多个活动工具只突出最新一项')
@@ -368,9 +368,7 @@ async function run() {
     assert.equal(m.RUN_LABEL_HOLD_MS, 650)
 
     console.log('tool-run-model：全部通过')
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
 await run()

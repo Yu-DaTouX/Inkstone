@@ -1,64 +1,20 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
-import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { createTestReport, testGroup as group } from './lib/test-report.mjs'
+import { bundleRendererTestEntry, rendererStubPlugin, writeRendererShims, RENDERER_TEST_DEFINES } from './lib/renderer-test-bundle.mjs'
+import { REACT_SHIM_CORE, makeHookRuntimeWithCollapsibles as makeHookRuntime, collect } from './lib/v3-test-renderer.mjs'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, normalize } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
-import { build } from 'esbuild'
-import { fillMissingExports } from './lib/stub-exports.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const __EXTRA = {'Collapsible': 'export function Collapsible(p){ return p.children ?? null }', 'CollapsibleHeader': 'export function CollapsibleHeader(p){ return p.children ?? null }', 'CollapsiblePanel': 'export function CollapsiblePanel(p){ return p.children ?? null }', 'DiffStat': 'export function DiffStat(){ return null }', 'DialogFooter': 'export function DialogFooter(p){ return p.children ?? null }', 'FindBar': 'export function FindBar(){ return null }', 'ListRow': 'export function ListRow(p){ return p.children ?? null }', 'Spinner': 'export function Spinner(){ return null }'}
 function __patch(key, src){ if (!/[\\/]ui[\\/]index\.ts$/.test(key)) return src; let out = src; for (const [n, code] of Object.entries(__EXTRA)) { if (!new RegExp('export (function|const|class) '+n+'\\b').test(out) && !new RegExp('export \\{[^}]*\\b'+n+'\\b').test(out)) out += '\n' + code } return out }
-function __findHeader(node) {
-  if (Array.isArray(node)) {
-    for (const item of node) {
-      const hit = __findHeader(item)
-      if (hit) return hit
-    }
-    return null
-  }
-  if (!node || typeof node !== 'object') return null
-  if (typeof node.type === 'function' && /^CollapsibleHeader\d*$/.test(node.type.name)) return node
-  if (node.props && 'isExpanded' in node.props) return null
-  return node.props?.children !== undefined ? __findHeader(node.props.children) : null
-}
-function __wireCollapsibles(node) {
-  if (Array.isArray(node)) {
-    for (const item of node) __wireCollapsibles(item)
-    return node
-  }
-  if (!node || typeof node !== 'object') return node
-  const props = node.props
-  if (props && 'isExpanded' in props && typeof props.onExpandedChange === 'function') {
-    const head = __findHeader(props.children)
-    if (head) {
-      head.type = 'button'
-      head.props = { ...head.props, 'aria-expanded': !!props.isExpanded, onClick: () => props.onExpandedChange(!props.isExpanded) }
-    }
-  }
-  if (props?.children !== undefined) __wireCollapsibles(props.children)
-  return node
-}
-
 const posix = (p) => p.replace(/\\/g, '/')
 
-const report = { pass: 0, fail: 0 }
-
-function group(name) {
-  process.stdout.write(`\n▌${name}\n`)
-}
-
-function ok(cond, label, detail) {
-  const pass = !!cond
-  if (pass) report.pass += 1
-  else report.fail += 1
-  const mark = pass ? '  ✓' : '  ✗'
-  const extra = pass ? '' : `  ← 实际: ${detail === undefined ? '' : JSON.stringify(detail)}`
-  process.stdout.write(`${mark} ${label}${extra}\n`)
-  return pass
-}
+const { report, ok } = createTestReport()
 
 function installGlobals() {
   globalThis.localStorage = {
@@ -82,103 +38,37 @@ function installGlobals() {
 }
 
 const reactVersion = createRequire(import.meta.url)('react').version
-const REACT_SHIM = `/* v3 步骤回归的 React 浅渲染替身：状态放在 globalThis.__V3_HOOKS。 */
-const rt = () => globalThis.__V3_HOOKS
-export const version = ${JSON.stringify(reactVersion)}
-export const Fragment = Symbol.for('v3.fragment')
-export function useState(init) { return rt().useState(init) }
+const REACT_SHIM = `${REACT_SHIM_CORE}export const version = ${JSON.stringify(reactVersion)}
 export function useReducer(reducer, initial, init) { const [state, setState] = useState(() => init ? init(initial) : initial); return [state, action => setState(current => reducer(current, action))] }
-export function useEffect(fn, deps) { return rt().useEffect(fn, deps) }
 export function useEffectEvent(fn) { const ref = useRef(fn); ref.current = fn; return (...args) => ref.current(...args) }
-export function useLayoutEffect(fn, deps) { return rt().useEffect(fn, deps) }
 export function useInsertionEffect() {}
 export function useImperativeHandle() {}
-export function useRef(init) { return rt().useRef(init) }
 export function useMemo(fn) { return fn() }
 export function useCallback(fn) { return fn }
 export function useSyncExternalStore(_sub, getSnapshot) { return getSnapshot() }
 export function useDebugValue() {}
-export function useId() { return rt().useId() }
 export function useContext(ctx) { return ctx && '__value' in ctx ? ctx.__value : null }
 export function createContext(value) { return { __isContext: true, __value: value, Provider: (p) => (p ? p.children : null), Consumer: (p) => (p && typeof p.children === 'function' ? p.children(value) : null) } }
 export function createElement(type, props, ...children) { const out = props ? { ...props } : {}; if (children.length) out.children = children.length === 1 ? children[0] : children; return { type, props: out, key: out.key === undefined ? null : out.key } }
 export function cloneElement(el, props, ...children) { return createElement(el.type, { ...el.props, key: el.key, ...props }, ...children) }
-export function forwardRef(fn) { return fn }
-export function memo(fn) { return fn }
 export function lazy() { return () => null }
 export function Suspense(p) { return p ? p.children : null }
 export function isValidElement(el) { return !!el && typeof el === 'object' && 'type' in el && 'props' in el }
 export default { version, Fragment, useState, useReducer, useEffect, useEffectEvent, useLayoutEffect, useImperativeHandle, useRef, useMemo, useCallback, useSyncExternalStore, useDebugValue, useId, useContext, createContext, createElement, cloneElement, forwardRef, memo, lazy, Suspense, isValidElement }
 `
 
-const JSX_SHIM = `import { createElement, Fragment } from './react-shim.mjs'
-export { Fragment }
-export function jsx(type, props, key) { const el = createElement(type, props); if (key !== undefined) el.key = key; return el }
-export const jsxs = jsx
-export const jsxDEV = jsx
-`
-
 function abs(rel) {
   return normalize(resolve(ROOT, rel))
 }
 
-function makeStubPlugin(rawMap) {
-  const stubMap = new Map(Object.entries(rawMap).map(([rel, src]) => [abs(rel), src]))
-  return {
-    name: 'v3-steps-stubs',
-    setup(b) {
-      b.onResolve({ filter: /.*/ }, (args) => {
-        if (!args.importer || !args.resolveDir) return undefined
-        const base = resolve(args.resolveDir, args.path)
-        for (const e of ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '/index.ts', '/index.tsx', '/index.js']) {
-          const key = normalize(base + e)
-          if (stubMap.has(key)) return { path: `v3stub:${key}`, namespace: 'v3stub' }
-        }
-        return undefined
-      })
-      b.onLoad({ filter: /.*/, namespace: 'v3stub' }, (args) => {
-        const key = args.path.slice('v3stub:'.length)
-        return { contents: fillMissingExports(key, __patch(key, stubMap.get(key) ?? 'export {}')), loader: 'js' }
-      })
-    }
-  }
-}
-
-const DEFINE = {
-  'import.meta.env.DEV': 'false',
-  'import.meta.env.PROD': 'true',
-  'process.env.NODE_ENV': '"production"',
-  requestAnimationFrame: 'globalThis.requestAnimationFrame',
-  cancelAnimationFrame: 'globalThis.cancelAnimationFrame'
-}
-
 async function buildSteps(outdir) {
-  const reactShim = join(outdir, 'react-shim.mjs')
-  const jsxShim = join(outdir, 'jsx-shim.mjs')
-  await writeFile(reactShim, REACT_SHIM)
-  await writeFile(jsxShim, JSX_SHIM)
-  const entry = join(outdir, 'steps-entry.ts')
-  await writeFile(entry, `export { ToolSteps, ToolTallyScope, detailKind, visibleNestedNodes, collapsedNest, stepIconName, groupIconName } from '${posix(abs('src/renderer/src/features/session/ToolSteps.tsx'))}'\nexport { toolExpansion } from '${posix(abs('src/renderer/src/features/session/tool-expansion.ts'))}'\nexport { useStore } from '${posix(abs('src/renderer/src/state/store.ts'))}'\n`)
-  const out = join(outdir, 'steps-bundle.mjs')
-  await build({
-    entryPoints: [entry],
-    outfile: out,
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
-    logLevel: 'silent',
-    jsx: 'automatic',
-    resolveExtensions: ['.tsx', '.ts', '.jsx', '.js', '.mjs', '.json'],
-    loader: { '.css': 'empty' },
-    define: DEFINE,
-    alias: { react: reactShim, 'react/jsx-runtime': jsxShim, 'react/jsx-dev-runtime': jsxShim },
-    plugins: [
-      makeStubPlugin({
-        'src/renderer/src/features/session/Icon.tsx': `export function Icon(props){ return { type: Icon, props, key: null } }`,
-        'src/renderer/src/features/session/ApprovalCard.tsx': `export function ApprovalCard(){ return null }`,
-        'src/renderer/src/patterns/HighlightedCode.tsx': `export function HighlightedCode(props){ return null }`,
-        'src/renderer/src/features/session/web-search/SearchStep.tsx': 'export function SearchStepView(p){ return p.children }',
-        'src/renderer/src/ui/index.ts': `export function Button(props){ return null }\nButton.__stub='ui-button'\nexport function IconButton(props){ return null }\nIconButton.__stub='ui-iconbutton'\nexport function ShimmerText(props){ return [props.lead ?? null, props.children] }\nexport function CompletionSweep(){ return null }
+  const shims = await writeRendererShims(outdir, REACT_SHIM)
+  const paths = {
+    'src/renderer/src/features/session/Icon.tsx': `export function Icon(props){ return { type: Icon, props, key: null } }`,
+    'src/renderer/src/features/session/ApprovalCard.tsx': `export function ApprovalCard(){ return null }`,
+    'src/renderer/src/patterns/HighlightedCode.tsx': `export function HighlightedCode(props){ return null }`,
+    'src/renderer/src/features/session/web-search/SearchStep.tsx': 'export function SearchStepView(p){ return p.children }',
+    'src/renderer/src/ui/index.ts': `export function Button(props){ return null }\nButton.__stub='ui-button'\nexport function IconButton(props){ return null }\nIconButton.__stub='ui-iconbutton'\nexport function ShimmerText(props){ return [props.lead ?? null, props.children] }\nexport function CompletionSweep(){ return null }
 export function Kbd(){ return null }
 export function Badge(props){ return null }
 Badge.__stub='ui-badge'
@@ -188,79 +78,16 @@ export function TextField(props){ return null }
 export function TextArea(props){ return null }
 export function Input(props){ return null }
 export function Slider(props){ return null }`,
-        'src/renderer/src/i18n/index.tsx': `export function useI18n(){ return { lang: globalThis.__V3_LANG || 'zh-CN' } }
+    'src/renderer/src/i18n/index.tsx': `export function useI18n(){ return { lang: globalThis.__V3_LANG || 'zh-CN' } }
 export function useT(){ return (k, vars) => { let s = (globalThis.__V3_LANG === 'en-US' ? 'EN:' : 'ZH:') + String(k); if (vars) for (const [n, v] of Object.entries(vars)) s += '|' + n + '=' + v; return s } }
 export function translate(_l, k){ return String(k) }`
-      })
-    ]
-  })
-  return out
-}
-
-function makeHookRuntime() {
-  const rt = {
-    cells: [],
-    idx: 0,
-    effects: [],
-    dirty: false,
-    seq: 0,
-    slot(kind) {
-      const i = rt.idx++
-      let c = rt.cells[i]
-      if (!c || c.kind !== kind) c = rt.cells[i] = { kind, has: false, value: undefined, deps: undefined }
-      return c
-    },
-    useState(init) {
-      const c = rt.slot('state')
-      if (!c.has) {
-        c.value = typeof init === 'function' ? init() : init
-        c.has = true
-      }
-      const set = (v) => {
-        const next = typeof v === 'function' ? v(c.value) : v
-        if (!Object.is(next, c.value)) {
-          c.value = next
-          rt.dirty = true
-        }
-      }
-      return [c.value, set]
-    },
-    useRef(init) {
-      const c = rt.slot('ref')
-      if (!c.has) {
-        c.value = { current: init }
-        c.has = true
-      }
-      return c.value
-    },
-    useEffect(fn, deps) {
-      const c = rt.slot('effect')
-      const prev = c.deps
-      const changed = !c.has || deps === undefined || deps.length !== prev.length || deps.some((d, i) => !Object.is(d, prev[i]))
-      if (changed) {
-        c.deps = deps ? [...deps] : undefined
-        c.has = true
-        rt.effects.push(fn)
-      }
-    },
-    useId() {
-      return `v3id-${rt.seq++}`
-    },
-    render(Component, props) {
-      let tree
-      let guard = 0
-      do {
-        rt.dirty = false
-        rt.idx = 0
-        rt.effects = []
-        tree = Component(props || {})
-        for (const fn of rt.effects) fn()
-      } while (rt.dirty && ++guard < 100)
-      if (guard >= 100) throw new Error('浅渲染未收敛（疑似 effect 里无限 setState）')
-      return __wireCollapsibles(tree)
-    }
   }
-  return rt
+  const plugin = rendererStubPlugin({ name: 'v3-steps-stubs', root: ROOT, paths, patch: __patch })
+  const entrySource = `export { ToolSteps, ToolTallyScope, detailKind, visibleNestedNodes, collapsedNest, stepIconName, groupIconName } from '${posix(abs('src/renderer/src/features/session/ToolSteps.tsx'))}'\nexport { toolExpansion } from '${posix(abs('src/renderer/src/features/session/tool-expansion.ts'))}'\nexport { useStore } from '${posix(abs('src/renderer/src/state/store.ts'))}'\n`
+  return bundleRendererTestEntry(join(outdir, 'steps-entry.ts'), entrySource, join(outdir, 'steps-bundle.mjs'), plugin, {
+    define: RENDERER_TEST_DEFINES,
+    alias: { react: shims.react, 'react/jsx-runtime': shims.jsx, 'react/jsx-dev-runtime': shims.jsx }
+  })
 }
 
 function renderComponent(rt, type, props) {
@@ -268,17 +95,6 @@ function renderComponent(rt, type, props) {
   return rt.render(type, props)
 }
 
-function collect(node, pred, out = []) {
-  if (Array.isArray(node)) {
-    for (const n of node) collect(n, pred, out)
-    return out
-  }
-  if (!node || typeof node !== 'object') return out
-  if (pred(node)) out.push(node)
-  const kids = node.props?.children
-  if (kids !== undefined) collect(kids, pred, out)
-  return out
-}
 
 const byTypeName = (tree, name) => collect(tree, (el) => typeof el.type === 'function' && el.type.name === name)
 const byTestId = (tree, id) => collect(tree, (el) => el.props && el.props['data-testid'] === id)[0] ?? null

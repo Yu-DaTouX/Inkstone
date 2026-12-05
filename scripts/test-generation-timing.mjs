@@ -3,8 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+
+import { importTestOutput } from './lib/test-bundle.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const temp = await mkdtemp(join(tmpdir(), 'yan-generation-timing-'))
 const dataDir = join(temp, 'data')
@@ -22,7 +23,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
 try {
   const outfile = join(process.cwd(), 'out', 'test', 'generation-timing.mjs')
-  await build({
+  const mod = await importTestOutput({
     stdin: {
       contents: `
         export { generationTiming } from './src/shared/turn-timing'
@@ -36,30 +37,23 @@ try {
       loader: 'ts'
     },
     outfile,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
     plugins: [
-      {
-        name: 'generation-timing-electron-boundary',
-        setup(builder) {
-          builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'gt-electron' }))
-          builder.onLoad({ filter: /.*/, namespace: 'gt-electron' }, () => ({
+      testModulePlugin('generation-timing-electron-boundary', {
+        namespace: "gt-electron",
+        imports: [[/^electron$/, 'electron']],
+        load: () => ({
             contents: `
               export class BrowserWindow { constructor() { throw new Error('Native browser requires an Electron integration test') } }
               export const session = { fromPartition() { throw new Error('Native session requires an Electron integration test') } }
               export const app = { getLocale: () => 'zh-CN', getPath: () => process.cwd() }
             `,
             loader: 'js'
-          }))
-        }
-      }
+          })
+      })
     ],
     logLevel: 'silent'
   })
-
-  const mod = await import(pathToFileURL(outfile).href)
   const { generationTiming, store, TurnTimingTracker, AgentController, toolWaitSpans, waitSpansMs, buildSubagentNotice, isSubagentNotice } = mod
   const noticeText = buildSubagentNotice({
     id: 'sub-1',

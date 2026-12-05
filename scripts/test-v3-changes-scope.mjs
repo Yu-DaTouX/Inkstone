@@ -1,17 +1,10 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { build } from 'esbuild'
+import { bundleTestInMemory } from './lib/test-bundle.mjs'
 import { fileURLToPath } from 'node:url'
 
 const source = fileURLToPath(new URL('../src/renderer/src/features/changes/changes-scope.ts', import.meta.url))
-const result = await build({
-  entryPoints: [source],
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm',
-  logLevel: 'silent'
-})
+const result = await bundleTestInMemory({ entryPoints: [source] })
 const mod = await import(
   `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`
 )

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 import { createPetEventTranslator } from '../integrations/desktop-pet/events.mjs'
 import { startDesktopPetEdgeFix, desktopPetEdgeStatus, cancelDesktopPetEdgeFix } from '../integrations/desktop-pet/edges.mjs'
 
@@ -24,12 +24,9 @@ try {
       'export default { app }'
     ].join('\n')
   )
-  await build({
+  await bundleTest({
     entryPoints: ['integrations/desktop-pet/controller.mjs'],
     outfile: bundle,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     alias: { electron: resolve(electronStub) },
     logLevel: 'silent'
   })

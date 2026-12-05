@@ -1,76 +1,8 @@
 import type { Lang } from '../../i18n'
 
-export interface FilesText {
-  title: string
-  treeLabel: string
-  loading: string
-  listing: string
-  refreshing: string
-  empty: string
-  error: string
-  retry: string
-  permission: string
-  missing: string
-  invalid: string
-  noCwd: string
-  partial: string
-  refresh: string
-  collapseAll: string
-  showTree: string
-  hideTree: string
-  showHidden: string
-  showHiddenDesc: string
-  resizeTree: string
-  goToFile: string
-  searchLabel: string
-  searchPlaceholder: string
-  searchIn: (root: string) => string
-  searchClear: string
-  searching: string
-  searchEmpty: string
-  searchFailed: string
-  contentFailed: string
-  contentHint: string
-  searchTruncated: string
-  contentEmpty: string
-  contentPattern: string
-  contentPermission: string
-  contentMissing: string
-  contentInvalid: string
-  contentMore: string
-  contentShown: string
-  contentScanLimit: string
-  searchInContents: string
-  searchOptions: string
-  matchCase: string
-  wholeWord: string
-  useRegexp: string
-  attach: string
-  copy: string
-  copyAbsolute: string
-  copyRelative: string
-  copyName: string
-  copyAbsolutePlural: string
-  copyRelativePlural: string
-  copyNamePlural: string
-  openIn: string
-  openDefault: string
-  openPreview: string
-  reveal: string
-  openTerminal: string
-  selectedCount: string
-  linkTo: string
-  linkDangling: string
-  linkCycle: string
-  linkExternal: string
-  breadcrumbMore: string
-  browseFolders: string
-  subfoldersEmpty: string
-  subfoldersFailed: string
-  backToParent: string
-}
+export type FilesText = typeof ZH
 
-const ZH: FilesText = {
+const ZH = {
   title: '文件',
   treeLabel: '项目文件',
   loading: '加载中…',
@@ -94,7 +26,7 @@ const ZH: FilesText = {
   goToFile: '转到文件或搜索',
   searchLabel: '筛选文件',
   searchPlaceholder: '筛选文件',
-  searchIn: (root) => `筛选 ${root}`,
+  searchIn: (root: string): string => `筛选 ${root}`,
   searchClear: '清除筛选',
   searching: '正在搜索文件…',
   searchEmpty: '没有匹配的文件',

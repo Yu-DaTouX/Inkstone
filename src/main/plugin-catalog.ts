@@ -1,3 +1,4 @@
+import { readBoundedStream } from './net/response-body'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { net } from 'electron'
@@ -50,21 +51,10 @@ async function fetchRemote(request: typeof fetch): Promise<{ body: unknown; view
     cache: 'no-store'
   })
   if (!response.ok) throw new Error(`HTTP ${response.status}`)
-  const reader = response.body?.getReader()
-  if (!reader) throw new Error('empty response')
-  const chunks: Uint8Array[] = []
-  let size = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    size += value.length
-    if (size > MAX_BYTES) {
-      await reader.cancel()
-      throw new Error('catalog too large')
-    }
-    chunks.push(value)
-  }
-  const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown
+  if (!response.body) throw new Error('empty response')
+  const bytes = await readBoundedStream(response.body, MAX_BYTES)
+  if (!bytes) throw new Error('catalog too large')
+  const body = JSON.parse(bytes.toString('utf8')) as unknown
   const catalog = normalizePluginCatalog(body)
   if (!catalog) throw new Error('unsupported catalog schema')
   const fetchedAt = Date.now()

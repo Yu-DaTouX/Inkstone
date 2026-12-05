@@ -1,9 +1,8 @@
 ;(async () => {
   const out = []
+  const { wait: sleep, query: q } = window.__yanProbe
   const log = (s) => out.push(s)
   const ok = (c, s) => { out.push((c ? '  ✓ ' : '  ✗ ') + s); return !!c }
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-  const q = (s) => document.querySelector(s)
   const store = window.__yanStore
 
   log('=== 连接状态（竞态回归）===')

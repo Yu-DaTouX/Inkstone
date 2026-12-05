@@ -1,13 +1,11 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
-const dir = await mkdtemp(join(tmpdir(), 'yan-subagent-model-label-'))
-try {
+await withTestDir('yan-subagent-model-label-', async (dir) => {
   const load = async (entry, name) => {
     const outfile = join(dir, `${name}.mjs`)
     await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
@@ -63,6 +61,4 @@ try {
   assert.deepEqual(pick('gemini-4-hydrogen', withAgy, parent), { ok: true, label: 'antigravity/gemini-4-hydrogen' }, 'agy 模型按裸 id 匹配')
 
   console.log('test-subagent-model-label: 27 项通过')
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+})

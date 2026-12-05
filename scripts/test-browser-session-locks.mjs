@@ -1,10 +1,10 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 import ts from 'typescript'
 
-const built = await build({
+const mod = await importTestBundle({
   stdin: {
     contents: [
       "export { BrowserCommands } from './src/main/browser-commands'",
@@ -17,14 +17,8 @@ const built = await build({
     resolveDir: process.cwd(),
     loader: 'ts'
   },
-  bundle: true,
-  write: false,
-  format: 'esm',
-  platform: 'node',
-  packages: 'external',
-  logLevel: 'silent'
+  packages: 'external'
 })
-const mod = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`)
 const { BrowserCommands, BrowserSessionControl, browserResource, BrowserLocks, browserLocks, TabNotFoundError, pick, sharedResources, INTERACTIVE_RESOURCE, ResourceCoordinator, ResourceBusyError } = mod
 
 let checks = 0

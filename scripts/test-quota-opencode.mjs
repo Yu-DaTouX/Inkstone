@@ -1,6 +1,7 @@
 import { runSuite } from './lib/test-suite.mjs'
-import { mkdtemp, writeFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { withTestDir } from './lib/test-env.mjs'
+import { writeFile, rm } from 'node:fs/promises'
+
 import { join } from 'node:path'
 
 const RESET = '2026-11-18T04:29:48.000Z'
@@ -24,8 +25,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   }
 
   const credentials = await compile('src/main/quota-credentials.ts')
-  const directory = await mkdtemp(join(tmpdir(), 'opencode-quota-'))
-  try {
+  await withTestDir('opencode-quota-', async (directory) => {
     const readAuth = async (provider) => ({ type: 'api_key', key: provider === 'opencode' ? 'zen-fixture' : 'go-fixture' })
     const options = { agentDir: directory, env: { OPENCODE_API_KEY: 'env-fixture' }, readAuth }
     for (const provider of ['opencode', 'opencode-go']) {
@@ -38,9 +38,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       ok(!blocked.secret && !!blocked.error && !blocked.error.includes('must-not-send'), `${provider} 不向官方转发代理服务的凭证，错误不泄露 Key`)
       await rm(join(directory, 'models.json'))
     }
-  } finally {
-    await rm(directory, { recursive: true, force: true })
-  }
+  })
 
   const stubs = {
     electron: 'export const net = { fetch: (...args) => globalThis.__opencodeQuotaFetch(...args) }',

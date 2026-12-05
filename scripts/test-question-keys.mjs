@@ -1,17 +1,14 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const source = fileURLToPath(new URL('../src/renderer/src/features/session/question-keys.ts', import.meta.url))
 
-const bundled = await build({
+const bundled = await bundleTest({
   stdin: { contents: `export * from ${JSON.stringify(source.replace(/\\/g, '/'))}\n`, resolveDir: root, loader: 'ts' },
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm'
+  write: false
 })
 const { claimDigitKeys, digitChoiceIndex } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`)
 

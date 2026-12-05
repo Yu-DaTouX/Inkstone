@@ -1,36 +1,18 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createTestReport } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
-const report = { pass: 0, fail: 0 }
-async function check(message, fn) {
-  try {
-    await fn()
-    report.pass += 1
-    process.stdout.write(`  ✓ ${message}\n`)
-  } catch (error) {
-    report.fail += 1
-    process.stdout.write(`  ✗ ${message}\n    ${error instanceof Error ? error.message : String(error)}\n`)
-  }
-}
-
+const { report, check } = createTestReport()
 const work = await mkdtemp(join(process.cwd(), '.tmp', 'update-backup-'))
 const wait = (ms) => new Promise((done) => setTimeout(done, ms))
 
 process.stdout.write('\n▌更新前自动备份的保留策略（I4）\n')
-const backupBuild = await build({
-  entryPoints: ['src/main/data-backup.ts'],
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm',
-  logLevel: 'silent'
-})
-const backup = await import(`data:text/javascript;base64,${Buffer.from(backupBuild.outputFiles[0].text).toString('base64')}`)
+const backup = await importTestBundle({ entryPoints: ['src/main/data-backup.ts'] })
 
 try {
   const sessions = join(work, 'pi', 'sessions')
@@ -146,13 +128,8 @@ try {
 process.stdout.write('\n▌安装更新前的备份与忙状态（I4）\n')
 const model = { directory: await mkdtemp(join(tmpdir(), 'yan-update-')), packaged: true, installs: 0, dialogThrows: false, answer: 1, busy: false, release: { tag_name: 'v0.4.0', assets: [{ name: 'latest.yml' }], html_url: 'https://example.invalid' } }
 globalThis.__yanUpdateModel = model
-const updateBuild = await build({
+const { registerAppUpdate } = await importTestBundle({
   entryPoints: ['src/main/app-update.ts'],
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm',
-  logLevel: 'silent',
   plugins: [
     {
       name: 'update-stubs',
@@ -200,7 +177,6 @@ globalThis.__yanUpdater = autoUpdater
     }
   ]
 })
-const { registerAppUpdate } = await import(`data:text/javascript;base64,${Buffer.from(updateBuild.outputFiles[0].text).toString('base64')}`)
 const handlers = new Map()
 const factory = { mode: 'ok', delayMs: 0, onRun: null }
 const backupFactory = async (interactive) => {

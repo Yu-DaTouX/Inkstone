@@ -1,19 +1,12 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 import { fileURLToPath } from 'node:url'
 
 async function load(rel) {
   const source = fileURLToPath(new URL(`../src/renderer/src/${rel}`, import.meta.url))
-  const result = await build({
-    entryPoints: [source],
-    bundle: true,
-    write: false,
-    platform: 'node',
-    format: 'esm',
-    logLevel: 'silent'
-  })
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
+  return importTestBundle({ entryPoints: [source] })
 }
 
 const search = await load('features/files/files-search.ts')

@@ -3,8 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+
+import { importTestOutput } from './lib/test-bundle.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'yan-agent-request-account-'))
 process.env.YAN_DATA_DIR = join(root, 'data')
@@ -20,18 +21,14 @@ const check = (condition, message, extra) => {
 
 const outfile = join(process.cwd(), 'out', 'test', 'agent-request-account.mjs')
 await mkdir(dirname(outfile), { recursive: true })
-await build({
+const { AgentController } = await importTestOutput({
   stdin: { contents: "export { AgentController } from './src/main/agent'", resolveDir: process.cwd(), loader: 'ts' },
   outfile,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
-  plugins: [{
-    name: 'electron-boundary',
-    setup(builder) {
-      builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub-electron' }))
-      builder.onLoad({ filter: /.*/, namespace: 'stub-electron' }, () => ({
+  plugins: [testModulePlugin('electron-boundary', {
+    namespace: "stub-electron",
+    imports: [[/^electron$/, 'electron']],
+    load: () => ({
         contents: `
           export class BrowserWindow { constructor() { throw new Error('requires Electron') } }
           export const session = { fromPartition() { throw new Error('requires Electron') } }
@@ -40,12 +37,10 @@ await build({
           export const safeStorage = { isEncryptionAvailable: () => false }
         `,
         loader: 'js'
-      }))
-    }
-  }],
+      })
+  })],
   logLevel: 'silent'
 })
-const { AgentController } = await import(pathToFileURL(outfile).href)
 
 const REFRESH_FAILED = 'OAuth refresh failed for anthropic: invalid_grant'
 

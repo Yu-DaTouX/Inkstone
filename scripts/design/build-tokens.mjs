@@ -1,7 +1,7 @@
-#!/usr/bin/env node
-import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const source = join(root, 'src/renderer/src/design/tokens.json')
@@ -115,39 +115,38 @@ function buildCss() {
   return lines.join('\n') + '\n'
 }
 
-function buildMobile() {
-  const light = {}
-  const dark = {}
-  for (const [name, [l, d]] of Object.entries(tokens.color)) {
-    const key = name.replace(/-([a-z])/g, (_, ch) => ch.toUpperCase())
-    light[key] = l
-    dark[key] = d
+const file = join(root, 'src/renderer/src/design/tokens.generated.css')
+
+function readGenerated() {
+  try { return readFileSync(file, 'utf8').replaceAll('\r\n', '\n') } catch (error) {
+    if (error.code === 'ENOENT') return null
+    throw error
   }
-  const data = { light: tokens.data.map(([l]) => l), dark: tokens.data.map(([, d]) => d) }
-  return `/* ${HEADER} */\nexport const v3Light = ${JSON.stringify(light, null, 2)} as const\n\nexport const v3Dark = ${JSON.stringify(dark, null, 2)} as const\n\nexport const v3Radius = ${JSON.stringify(tokens.radius)} as const\n\nexport const v3Data = ${JSON.stringify(data)} as const\n`
 }
 
-const outputs = [
-  [join(root, 'src/renderer/src/design/tokens.css'), buildCss()],
-  [join(root, 'mobile/src/theme.v3.generated.ts'), buildMobile()]
-]
+export function ensureTokensCss() {
+  const content = buildCss()
+  if (readGenerated() === content) return
+  const temporary = `${file}.${randomUUID()}.tmp`
+  try {
+    writeFileSync(temporary, content)
+    renameSync(temporary, file)
+  } finally {
+    rmSync(temporary, { force: true })
+  }
+}
 
-const check = process.argv.includes('--check')
-let stale = 0
-for (const [file, content] of outputs) {
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const rel = relative(root, file).replaceAll('\\', '/')
-  if (check) {
-    const current = existsSync(file) ? readFileSync(file, 'utf8').replaceAll('\r\n', '\n') : null
-    if (current !== content) {
-      stale += 1
-      console.error(`生成物过期：${rel}（运行 node scripts/design/build-tokens.mjs）`)
-    }
+  if (process.argv.includes('--check')) {
+    const expected = buildCss()
+    const current = readGenerated()
+    if (current !== null && current !== expected) {
+      console.error("生成物过期，运行 node scripts/design/build-tokens.mjs")
+      process.exitCode = 1
+    } else console.log('令牌来源通过校验')
   } else {
-    writeFileSync(file, content)
-    console.log(`已生成 ${rel}`)
+    ensureTokensCss()
+    console.log('已生成 ' + rel)
   }
-}
-if (check) {
-  if (stale) process.exit(1)
-  console.log('令牌生成物与来源一致')
 }

@@ -56,11 +56,6 @@ export interface WatchView {
   state: WatchSessionState | null
 }
 
-export interface WatchSnapshot {
-  view: WatchView
-  messages: UIMessage[]
-}
-
 export type WatchJoinResult = { ok: true; watch: WatchView } | { ok: false; error: string }
 
 export type WatchEventChannel = 'msg-add' | 'msg-update' | 'tool' | 'state' | 'turn-settled' | 'session-title' | 'pending' | 'resync'

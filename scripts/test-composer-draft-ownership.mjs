@@ -1,121 +1,27 @@
 import './lib/test-isolate.mjs'
+import { installStoreGlobals, rendererStoreBundle, sessionSnapshot, storeWindow, sessionImage as img } from './lib/session-test-fixtures.mjs'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from '../node_modules/esbuild/lib/main.js'
 
 export async function runComposerDraftOwnershipTests(ok) {
   const section = (name) => console.log(`\n## ${name}`)
 
-  const had = {
-    window: 'window' in globalThis,
-    document: 'document' in globalThis,
-    localStorage: 'localStorage' in globalThis,
-    requestAnimationFrame: 'requestAnimationFrame' in globalThis,
-    cancelAnimationFrame: 'cancelAnimationFrame' in globalThis
-  }
-  const saved = {
-    window: globalThis.window,
-    document: globalThis.document,
-    localStorage: globalThis.localStorage,
-    requestAnimationFrame: globalThis.requestAnimationFrame,
-    cancelAnimationFrame: globalThis.cancelAnimationFrame
-  }
-
-  const storage = new Map()
-  globalThis.localStorage = {
-    getItem: (key) => (storage.has(String(key)) ? storage.get(String(key)) : null),
-    setItem: (key, value) => storage.set(String(key), String(value)),
-    removeItem: (key) => storage.delete(String(key)),
-    clear: () => storage.clear(),
-    key: () => null,
-    length: 0
-  }
-  globalThis.requestAnimationFrame = (fn) => {
-    fn(0)
-    return 0
-  }
-  globalThis.cancelAnimationFrame = () => {}
-  globalThis.document = {
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    visibilityState: 'visible',
-    hasFocus: () => true,
-    documentElement: { lang: 'zh-CN' },
-    querySelector: () => null,
-    createElement: () => ({ style: {}, setAttribute: () => {}, appendChild: () => {} })
-  }
-  const hadNavigator = 'navigator' in globalThis
-  if (!hadNavigator) globalThis.navigator = { userAgent: 'node' }
-
-  globalThis.window = {
-    yan: new Proxy(
-      {},
-      {
-        get: () => async () => undefined
-      }
-    ),
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    location: { href: 'http://localhost/' }
-  }
+  const restoreGlobals = installStoreGlobals()
+  globalThis.window = storeWindow()
 
   const temp = await mkdtemp(join(tmpdir(), 'yan-composer-ownership-'))
-  const bundle = async (entry, name) => {
-    const outfile = join(temp, name)
-    await build({
-      entryPoints: [entry],
-      outfile,
-      bundle: true,
-      format: 'esm',
-      platform: 'neutral',
-      logLevel: 'silent',
-      define: {
-        'import.meta.env.DEV': 'false',
-        'import.meta.env.PROD': 'true',
-        requestAnimationFrame: 'globalThis.requestAnimationFrame',
-        cancelAnimationFrame: 'globalThis.cancelAnimationFrame'
-      }
-    })
-    return import(pathToFileURL(outfile).href)
-  }
+  const bundle = rendererStoreBundle(temp)
 
   try {
     const { useStore } = await bundle('src/renderer/src/state/store.ts', 'store.mjs')
     const { composerSubmitIdentity, composerDraftForView } = await bundle('src/renderer/src/state/composer-recovery.ts', 'composer-recovery.mjs')
     const { submitComposerInput } = await bundle('src/renderer/src/lib/composer-submit.ts', 'composer-submit.mjs')
 
-    const runtimeSnapshot = (sessionId, runId, generation, draft, sessionFile, draftAttachments = []) => ({
-      runtime: { sessionId, runId, generation },
-      session: { sessionId, sessionFile, cwd: 'C:/p' },
-      messages: [],
-      stats: null,
-      queue: { steering: [], followUp: [] },
-      todos: [],
-      todoHistory: [],
-      uiRequests: [],
-      statuses: {},
-      widgets: {},
-      widgetPlacements: {},
-      draft,
-      draftAttachments,
-      goal: null,
-      models: [],
-      thinkingLevels: [],
-      commands: [],
-      touchedAt: 1
-    })
+    const runtimeSnapshot = (sessionId, runId, generation, draft, sessionFile, draftAttachments = []) =>
+      sessionSnapshot(sessionId, { runId, generation, draft, draftAttachments, session: { sessionId, sessionFile, cwd: 'C:/p' } })
 
-    const img = (id) => ({
-      id,
-      kind: 'image',
-      name: `${id}.png`,
-      mimeType: 'image/png',
-      size: 4,
-      data: 'AAAA',
-      preview: 'data:image/png;base64,AAAA'
-    })
     const fileRef = (id, path) => ({
       id,
       kind: 'file',
@@ -587,10 +493,7 @@ export async function runComposerDraftOwnershipTests(ok) {
       ok(after.queueRestore === '!boom', '抛异常时文字回到输入框', JSON.stringify(after.queueRestore))
     }
   } finally {
-    for (const [key, value] of Object.entries(saved)) {
-      if (had[key]) globalThis[key] = value
-      else delete globalThis[key]
-    }
+    restoreGlobals()
   }
 }
 

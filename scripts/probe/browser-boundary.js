@@ -5,6 +5,7 @@
 
   const frameNetworkOnly = window.__yanBrowserFrameNetworkOnly === true
   const out = []
+  const { wait: sleep, query: q } = window.__yanProbe
   let failures = 0
   const ok = (cond, label, extra = '') => {
     const pass = Boolean(cond)
@@ -13,8 +14,6 @@
     return pass
   }
   const skip = (label, why) => out.push(`  ⤺ 跳过：${label}（${why}）`)
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-  const q = (s) => document.querySelector(s)
   const store = window.__yanStore
   const st = () => store.getState().browserState
   const browserAction = async (command) => {

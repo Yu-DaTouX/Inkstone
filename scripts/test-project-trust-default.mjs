@@ -1,10 +1,9 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 
 const root = mkdtempSync(join(tmpdir(), 'yan-project-trust-'))
 const agentDir = join(root, 'agent')
@@ -12,8 +11,7 @@ mkdirSync(agentDir)
 process.env.YAN_PI_DIR = agentDir
 
 const outfile = join(root, 'project-trust.mjs')
-await build({ entryPoints: ['src/main/project-trust.ts'], bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'error', external: ['electron'] })
-const mod = await import(pathToFileURL(outfile).href)
+const mod = await importTestOutput({ entryPoints: ['src/main/project-trust.ts'], outfile, logLevel: 'error', external: ['electron'] })
 
 const dir = agentDir
 const project = join(root, 'project')

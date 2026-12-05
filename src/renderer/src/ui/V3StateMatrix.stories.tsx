@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
+import { matrixParameters } from './story-matrix'
 import {
   Avatar,
   avatarInitial,
@@ -120,17 +121,13 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-const STATES = (...names: string[]) => names
-
 export const ButtonStates: Story = {
   name: 'Button / IconButton · 全套交互状态',
-  parameters: {
-    stateMatrix: {
-      components: ['Button', 'IconButton'],
-      states: STATES('default', 'hover', 'press', 'focus', 'disabled', 'loading', 'selected'),
-      declared: STATES('hover', 'press', 'focus')
-    }
-  },
+  parameters: matrixParameters(
+    ['Button', 'IconButton'],
+    ['default', 'hover', 'press', 'focus', 'disabled', 'loading', 'selected'],
+    ['hover', 'press', 'focus']
+  ),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)' }}>
       <Row label="变体">
@@ -221,22 +218,15 @@ export const ButtonStates: Story = {
 
 export const BadgeKbdStates: Story = {
   name: 'Badge / Kbd · 状态词与键位',
-  parameters: {
-    stateMatrix: {
-      components: ['Badge', 'Kbd'],
-      states: STATES(
-        'default',
-        'tone-neutral',
-        'tone-accent',
-        'tone-ok',
-        'tone-run',
-        'tone-ask',
-        'tone-stall',
-        'tone-fail'
-      ),
-      declared: []
-    }
-  },
+  parameters: matrixParameters(['Badge', 'Kbd'], [
+    'default',
+    'tone-neutral',
+    'tone-accent',
+    'tone-ok',
+    'tone-run',
+    'tone-ask',
+    'tone-stall',
+    'tone-fail'], []),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)' }}>
       <Row label="色调">
@@ -260,13 +250,11 @@ export const BadgeKbdStates: Story = {
 
 export const NoticeEmptyStates: Story = {
   name: 'Notice / EmptyState · 提示与空态',
-  parameters: {
-    stateMatrix: {
-      components: ['Notice', 'EmptyState'],
-      states: STATES('default', 'tone-info', 'tone-ok', 'tone-ask', 'tone-stall', 'tone-fail', 'empty'),
-      declared: []
-    }
-  },
+  parameters: matrixParameters(
+    ['Notice', 'EmptyState'],
+    ['default', 'tone-info', 'tone-ok', 'tone-ask', 'tone-stall', 'tone-fail', 'empty'],
+    []
+  ),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-12)', maxWidth: 520 }}>
       <Notice>默认提示：用于中性说明。</Notice>
@@ -283,13 +271,7 @@ export const NoticeEmptyStates: Story = {
 
 export const HeaderCardStates: Story = {
   name: 'PageHeader / PaneHeader / Card · 结构',
-  parameters: {
-    stateMatrix: {
-      components: ['PageHeader', 'PaneHeader', 'Card'],
-      states: STATES('default', 'hover'),
-      declared: ['hover']
-    }
-  },
+  parameters: matrixParameters(['PageHeader', 'PaneHeader', 'Card'], ['default', 'hover'], ['hover']),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)', maxWidth: 560 }}>
       <PageHeader title="运行" description="页面标题默认是 h2，顶栏保留唯一 h1。" actions={<Button size="sm">刷新</Button>} />
@@ -365,32 +347,23 @@ function CardGrammarDemo(): ReactNode {
 
 export const CardGrammarStates: Story = {
   name: 'Card · 头部语法与回执',
-  parameters: {
-    stateMatrix: {
-      components: ['Card', 'CardHead', 'CardSummary', 'CardStatus', 'CardTitle', 'CardMeta', 'CardControl', 'CardBody', 'CardCode', 'CardActions', 'CardChevron', 'CardTime'],
-      states: STATES('default', 'open', 'tone-accent', 'tone-run', 'tone-ask', 'tone-ok', 'tone-fail')
-    }
-  },
+  parameters: matrixParameters(
+    ['Card', 'CardHead', 'CardSummary', 'CardStatus', 'CardTitle', 'CardMeta', 'CardControl', 'CardBody', 'CardCode', 'CardActions', 'CardChevron', 'CardTime'],
+    ['default', 'open', 'tone-accent', 'tone-run', 'tone-ask', 'tone-ok', 'tone-fail']
+  ),
   render: () => <CardGrammarDemo />
 }
 
 export const ProgressSkeletonStates: Story = {
   name: 'Progress / Meter / Spinner / Skeleton · 加载状态',
-  parameters: {
-    stateMatrix: {
-      components: ['ProgressBar', 'Meter', 'Spinner', 'Skeleton'],
-      states: STATES(
-        'default',
-        'value-known',
-        'value-unknown',
-        'loading',
-        'shape-text',
-        'shape-rect',
-        'shape-circle'
-      ),
-      declared: []
-    }
-  },
+  parameters: matrixParameters(['ProgressBar', 'Meter', 'Spinner', 'Skeleton'], [
+    'default',
+    'value-known',
+    'value-unknown',
+    'loading',
+    'shape-text',
+    'shape-rect',
+    'shape-circle'], []),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)', maxWidth: 420 }}>
       <ProgressBar label="已用上下文" value={62} showValue />
@@ -415,13 +388,7 @@ export const ProgressSkeletonStates: Story = {
 
 export const StatStates: Story = {
   name: 'Stat / StatGrid / MeterRing / MiniBars · 指标格',
-  parameters: {
-    stateMatrix: {
-      components: ['Stat', 'StatGrid', 'MeterRing', 'MiniBars', 'SegmentBar', 'Swatch'],
-      states: STATES('default', 'value-known'),
-      declared: []
-    }
-  },
+  parameters: matrixParameters(['Stat', 'StatGrid', 'MeterRing', 'MiniBars', 'SegmentBar', 'Swatch'], ['default', 'value-known'], []),
   render: () => (
     <div style={{ maxWidth: 280 }}>
       <StatGrid>
@@ -452,13 +419,11 @@ export const StatStates: Story = {
 
 export const RailStates: Story = {
   name: 'RailValue / RailRow · 会话栏磁贴',
-  parameters: {
-    stateMatrix: {
-      components: ['RailValue', 'RailRow'],
-      states: STATES('default', 'value-known', 'value-unknown', 'tone-ok', 'tone-ask', 'tone-fail', 'disabled'),
-      declared: []
-    }
-  },
+  parameters: matrixParameters(
+    ['RailValue', 'RailRow'],
+    ['default', 'value-known', 'value-unknown', 'tone-ok', 'tone-ask', 'tone-fail', 'disabled'],
+    []
+  ),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-12)', maxWidth: 280 }}>
       <Row label="收起摘要">
@@ -490,13 +455,7 @@ export const RailStates: Story = {
 
 export const ShimmerStates: Story = {
   name: 'ShimmerText / CompletionSweep · 运行与收尾',
-  parameters: {
-    stateMatrix: {
-      components: ['ShimmerText', 'CompletionSweep'],
-      states: STATES('default', 'loading', 'tone-success'),
-      declared: []
-    }
-  },
+  parameters: matrixParameters(['ShimmerText', 'CompletionSweep'], ['default', 'loading', 'tone-success'], []),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)', maxWidth: 420 }}>
       <Row label="流光">
@@ -516,13 +475,7 @@ export const ShimmerStates: Story = {
 
 export const SeparatorStates: Story = {
   name: 'Separator · 水平与垂直',
-  parameters: {
-    stateMatrix: {
-      components: ['Separator'],
-      states: STATES('default', 'orientation-horizontal', 'orientation-vertical'),
-      declared: []
-    }
-  },
+  parameters: matrixParameters(['Separator'], ['default', 'orientation-horizontal', 'orientation-vertical'], []),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)' }}>
       <Separator />
@@ -537,13 +490,7 @@ export const SeparatorStates: Story = {
 
 export const ListBoxStates: Story = {
   name: 'ListBox · 选中 / 焦点 / 禁用',
-  parameters: {
-    stateMatrix: {
-      components: ['ListBox', 'ListBoxItem', 'ListBoxSection', 'Header'],
-      states: STATES('default', 'selected', 'focus', 'disabled'),
-      declared: STATES('focus')
-    }
-  },
+  parameters: matrixParameters(['ListBox', 'ListBoxItem', 'ListBoxSection', 'Header'], ['default', 'selected', 'focus', 'disabled'], ['focus']),
   render: () => (
     <ListBox
       aria-label="模型"
@@ -575,13 +522,11 @@ export const ListBoxStates: Story = {
 
 export const MenuStates: Story = {
   name: 'Menu · 默认 / 禁用 / 子菜单 / 触发器',
-  parameters: {
-    stateMatrix: {
-      components: ['Menu', 'MenuItem', 'MenuSection', 'MenuTrigger', 'SubmenuTrigger'],
-      states: STATES('default', 'focus', 'disabled', 'open'),
-      declared: STATES('focus', 'open')
-    }
-  },
+  parameters: matrixParameters(
+    ['Menu', 'MenuItem', 'MenuSection', 'MenuTrigger', 'SubmenuTrigger'],
+    ['default', 'focus', 'disabled', 'open'],
+    ['focus', 'open']
+  ),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)' }}>
       <Menu aria-label="会话操作" onAction={() => undefined} style={{ maxWidth: 240 }}>
@@ -619,13 +564,11 @@ export const MenuStates: Story = {
 
 export const TabsStates: Story = {
   name: 'Tabs · 选中 / 焦点 / 禁用 / 可关闭',
-  parameters: {
-    stateMatrix: {
-      components: ['Tabs', 'Tab', 'TabList', 'TabPanel', 'TabPanels'],
-      states: STATES('default', 'selected', 'focus', 'disabled', 'closable'),
-      declared: STATES('focus')
-    }
-  },
+  parameters: matrixParameters(
+    ['Tabs', 'Tab', 'TabList', 'TabPanel', 'TabPanels'],
+    ['default', 'selected', 'focus', 'disabled', 'closable'],
+    ['focus']
+  ),
   render: () => (
     <Tabs aria-label="视图" defaultSelectedKey="chat">
       <TabList>
@@ -650,13 +593,7 @@ export const TabsStates: Story = {
 
 export const DialogStates: Story = {
   name: 'Dialog / Modal · 表面与触发器',
-  parameters: {
-    stateMatrix: {
-      components: ['Dialog', 'DialogTrigger', 'Modal', 'ModalOverlay'],
-      states: STATES('default', 'open', 'focus'),
-      declared: STATES('open', 'focus')
-    }
-  },
+  parameters: matrixParameters(['Dialog', 'DialogTrigger', 'Modal', 'ModalOverlay'], ['default', 'open', 'focus'], ['open', 'focus']),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)', maxWidth: 420 }}>
       <Dialog title="删除这个会话？" aria-label="删除会话">
@@ -691,13 +628,7 @@ export const DialogStates: Story = {
 
 export const PopoverTooltipStates: Story = {
   name: 'Popover / Tooltip · 展开与延迟',
-  parameters: {
-    stateMatrix: {
-      components: ['Popover', 'Tooltip', 'TooltipHint', 'TooltipTrigger', 'Focusable'],
-      states: STATES('default', 'open'),
-      declared: STATES('open')
-    }
-  },
+  parameters: matrixParameters(['Popover', 'Tooltip', 'TooltipHint', 'TooltipTrigger', 'Focusable'], ['default', 'open'], ['open']),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)' }}>
       <TooltipTrigger delay={0} defaultOpen>
@@ -741,13 +672,11 @@ export const PopoverTooltipStates: Story = {
 
 export const ToastStates: Story = {
   name: 'Toast · 队列与色调',
-  parameters: {
-    stateMatrix: {
-      components: ['ToastRegion', 'showToast', 'toastQueue'],
-      states: STATES('default', 'tone-info', 'tone-success', 'tone-warning', 'tone-danger'),
-      declared: []
-    }
-  },
+  parameters: matrixParameters(
+    ['ToastRegion', 'showToast', 'toastQueue'],
+    ['default', 'tone-info', 'tone-success', 'tone-warning', 'tone-danger'],
+    []
+  ),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-12)' }}>
       <Row label="推送">
@@ -775,13 +704,7 @@ export const ToastStates: Story = {
 
 export const FileCardStates: Story = {
   name: 'FileCard · 文件与目录卡片',
-  parameters: {
-    stateMatrix: {
-      components: ['FileCard'],
-      states: STATES('default', 'disabled', 'density-compact', 'density-comfortable'),
-      declared: []
-    }
-  },
+  parameters: matrixParameters(['FileCard'], ['default', 'disabled', 'density-compact', 'density-comfortable'], []),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)' }}>
       <Row label="标准">
@@ -800,13 +723,7 @@ export const FileCardStates: Story = {
 
 export const StatusAvatarStates: Story = {
   name: 'StatusDot / StatusSlot / Avatar · 状态点与头像',
-  parameters: {
-    stateMatrix: {
-      components: ['StatusDot', 'StatusSlot', 'Avatar', 'avatarInitial'],
-      states: STATES('default', 'tone-neutral', 'tone-fail'),
-      declared: []
-    }
-  },
+  parameters: matrixParameters(['StatusDot', 'StatusSlot', 'Avatar', 'avatarInitial'], ['default', 'tone-neutral', 'tone-fail'], []),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)' }}>
       <Row label="状态点">
@@ -841,25 +758,19 @@ export const StatusAvatarStates: Story = {
 
 export const SettingsStates: Story = {
   name: 'SettingsDialog / SettingRow · 设置对话框与行',
-  parameters: {
-    stateMatrix: {
-      components: [
-        'SettingRow',
-        'SettingRows',
-        'SettingSection',
-        'SettingsDialog',
-        'SettingsNav',
-        'SettingsNavGroup',
-        'SettingsNavItem',
-        'SettingsSearch',
-        'SettingsSearchMatch',
-        'SettingsTab',
-        'SettingsTabBar'
-      ],
-      states: STATES('default', 'hover', 'focus', 'open', 'selected', 'empty', 'disabled'),
-      declared: STATES('open', 'hover', 'focus')
-    }
-  },
+  parameters: matrixParameters([
+    'SettingRow',
+    'SettingRows',
+    'SettingSection',
+    'SettingsDialog',
+    'SettingsNav',
+    'SettingsNavGroup',
+    'SettingsNavItem',
+    'SettingsSearch',
+    'SettingsSearchMatch',
+    'SettingsTab',
+    'SettingsTabBar'
+  ], ['default', 'hover', 'focus', 'open', 'selected', 'empty', 'disabled'], ['open', 'hover', 'focus']),
   render: function SettingsStatesStory() {
     const [open, setOpen] = useState(false)
     const [current, setCurrent] = useState('general')
@@ -966,19 +877,12 @@ const DENSITIES = ['compact', 'comfortable'] as const
 
 export const ThemeDensityMatrix: Story = {
   name: '主题 × 密度 · 代表控件',
-  parameters: {
-    stateMatrix: {
-      components: ['Heading'],
-      states: STATES(
-        'default',
-        'theme-light',
-        'theme-dark',
-        'density-compact',
-        'density-comfortable'
-      ),
-      declared: []
-    }
-  },
+  parameters: matrixParameters(['Heading'], [
+    'default',
+    'theme-light',
+    'theme-dark',
+    'density-compact',
+    'density-comfortable'], []),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)' }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 'var(--s-16)' }}>
@@ -1139,13 +1043,11 @@ function FindBarDemo({ initial = '', count = 12, disabled = false }: { initial?:
 
 export const InputGroupFindBarStates: Story = {
   name: 'InputGroup / FindBar · 前缀、附加、计数与匹配选项',
-  parameters: {
-    stateMatrix: {
-      components: ['InputGroup', 'InputGroupAddon', 'InputGroupInput', 'InputGroupText', 'FindBar'],
-      states: STATES('default', 'focus', 'disabled', 'invalid', 'empty', 'selected'),
-      declared: STATES('focus')
-    }
-  },
+  parameters: matrixParameters(
+    ['InputGroup', 'InputGroupAddon', 'InputGroupInput', 'InputGroupText', 'FindBar'],
+    ['default', 'focus', 'disabled', 'invalid', 'empty', 'selected'],
+    ['focus']
+  ),
   render: () => (
     <ThemePair>
       {() => (
@@ -1214,13 +1116,7 @@ function ConfirmDemo({ tone, label }: { tone: 'default' | 'danger'; label: strin
 
 export const DialogFooterConfirmStates: Story = {
   name: 'DialogFooter / ConfirmDialog · 按钮区与危险确认',
-  parameters: {
-    stateMatrix: {
-      components: ['DialogFooter', 'ConfirmDialog'],
-      states: STATES('default', 'open', 'loading', 'tone-danger'),
-      declared: STATES('open', 'loading')
-    }
-  },
+  parameters: matrixParameters(['DialogFooter', 'ConfirmDialog'], ['default', 'open', 'loading', 'tone-danger'], ['open', 'loading']),
   render: () => (
     <ThemePair>
       {() => (
@@ -1260,13 +1156,7 @@ export const DialogFooterConfirmStates: Story = {
 
 export const ConfirmDialogOpen: Story = {
   name: 'ConfirmDialog · 展开（危险）',
-  parameters: {
-    stateMatrix: {
-      components: ['ConfirmDialog'],
-      states: STATES('open', 'tone-danger'),
-      declared: []
-    }
-  },
+  parameters: matrixParameters(['ConfirmDialog'], ['open', 'tone-danger'], []),
   render: () => <ConfirmOpenDemo />
 }
 
@@ -1294,13 +1184,7 @@ function ConfirmOpenDemo() {
 
 export const MenuSlotStates: Story = {
   name: 'Menu · 图标 / 说明 / 勾选 / 快捷键 / 分隔线',
-  parameters: {
-    stateMatrix: {
-      components: ['Menu', 'MenuItem', 'MenuSeparator'],
-      states: STATES('default', 'selected', 'disabled', 'tone-danger'),
-      declared: []
-    }
-  },
+  parameters: matrixParameters(['Menu', 'MenuItem', 'MenuSeparator'], ['default', 'selected', 'disabled', 'tone-danger'], []),
   render: () => (
     <ThemePair>
       {() => (
@@ -1335,13 +1219,7 @@ export const MenuSlotStates: Story = {
 
 export const ToggleStates: Story = {
   name: 'Toggle / ToggleGroup · 图标开关与分组',
-  parameters: {
-    stateMatrix: {
-      components: ['Toggle', 'ToggleGroup'],
-      states: STATES('default', 'selected', 'disabled', 'focus', 'hover'),
-      declared: STATES('focus', 'hover')
-    }
-  },
+  parameters: matrixParameters(['Toggle', 'ToggleGroup'], ['default', 'selected', 'disabled', 'focus', 'hover'], ['focus', 'hover']),
   render: () => (
     <ThemePair>
       {() => (
@@ -1391,13 +1269,7 @@ export const ToggleStates: Story = {
 
 export const CollapsibleStates: Story = {
   name: 'Collapsible / CollapsibleHeader · 统一箭头',
-  parameters: {
-    stateMatrix: {
-      components: ['Collapsible', 'CollapsibleHeader', 'CollapsiblePanel', 'CollapsibleChevron'],
-      states: STATES('default', 'open'),
-      declared: []
-    }
-  },
+  parameters: matrixParameters(['Collapsible', 'CollapsibleHeader', 'CollapsiblePanel', 'CollapsibleChevron'], ['default', 'open'], []),
   render: () => (
     <ThemePair>
       {() => (
@@ -1470,13 +1342,7 @@ function RenameDemo({ initial }: { initial: string }) {
 
 export const TextUtilityStates: Story = {
   name: 'MiddleTruncate / DiffStat / InlineRename / QrCode',
-  parameters: {
-    stateMatrix: {
-      components: ['MiddleTruncate', 'DiffStat', 'InlineRename', 'QrCode'],
-      states: STATES('default', 'empty', 'focus'),
-      declared: STATES('focus')
-    }
-  },
+  parameters: matrixParameters(['MiddleTruncate', 'DiffStat', 'InlineRename', 'QrCode'], ['default', 'empty', 'focus'], ['focus']),
   render: () => (
     <ThemePair>
       {() => (
@@ -1501,13 +1367,7 @@ export const TextUtilityStates: Story = {
 
 export const RowComponentStates: Story = {
   name: 'ListRow / TreeRow · 行组件与缩进令牌',
-  parameters: {
-    stateMatrix: {
-      components: ['ListRow', 'TreeRow'],
-      states: STATES('default', 'selected', 'disabled', 'hover'),
-      declared: STATES('hover')
-    }
-  },
+  parameters: matrixParameters(['ListRow', 'TreeRow'], ['default', 'selected', 'disabled', 'hover'], ['hover']),
   render: () => (
     <ThemePair>
       {() => (
@@ -1551,13 +1411,11 @@ export const RowComponentStates: Story = {
 
 export const CompactControlStates: Story = {
   name: 'Button xs/micro · IconButton tooltip · CloseButton · Kbd · Spinner 档位',
-  parameters: {
-    stateMatrix: {
-      components: ['Button', 'IconButton', 'CloseButton', 'Kbd', 'KbdGroup', 'Spinner', 'Badge'],
-      states: STATES('default', 'disabled', 'loading', 'open', 'tone-danger'),
-      declared: STATES('open')
-    }
-  },
+  parameters: matrixParameters(
+    ['Button', 'IconButton', 'CloseButton', 'Kbd', 'KbdGroup', 'Spinner', 'Badge'],
+    ['default', 'disabled', 'loading', 'open', 'tone-danger'],
+    ['open']
+  ),
   render: () => (
     <ThemePair>
       {() => (
@@ -1632,13 +1490,7 @@ export const CompactControlStates: Story = {
 
 export const EmptyNoticeVariantStates: Story = {
   name: 'EmptyState 图标媒体 / Notice 行内提示',
-  parameters: {
-    stateMatrix: {
-      components: ['EmptyState', 'Notice'],
-      states: STATES('default', 'empty', 'tone-info', 'tone-fail', 'loading'),
-      declared: []
-    }
-  },
+  parameters: matrixParameters(['EmptyState', 'Notice'], ['default', 'empty', 'tone-info', 'tone-fail', 'loading'], []),
   render: () => (
     <ThemePair>
       {() => (
@@ -1721,13 +1573,11 @@ function CommandBody() {
 
 export const CommandSurfaceStates: Story = {
   name: 'CommandSurface · 命令浮层壳',
-  parameters: {
-    stateMatrix: {
-      components: ['CommandSurface', 'CommandSurfacePanel', 'CommandSurfaceHeader', 'CommandSurfaceBody', 'CommandSurfaceFooter'],
-      states: STATES('default', 'open'),
-      declared: STATES('open')
-    }
-  },
+  parameters: matrixParameters(
+    ['CommandSurface', 'CommandSurfacePanel', 'CommandSurfaceHeader', 'CommandSurfaceBody', 'CommandSurfaceFooter'],
+    ['default', 'open'],
+    ['open']
+  ),
   render: () => (
     <ThemePair>
       {() => (
@@ -1792,25 +1642,19 @@ function ImeProbe() {
 
 export const GapFillStates: Story = {
   name: '补缺 · 紧凑折叠、行变体、数据色徽标、提示文本、加载提示与菜单当前值',
-  parameters: {
-    stateMatrix: {
-      components: [
-        'CollapsibleHeader',
-        'ListRow',
-        'ListRowStatic',
-        'Badge',
-        'TooltipText',
-        'Notice',
-        'FindBar',
-        'Button',
-        'MenuItem',
-        'isImeComposing',
-        'CONTROL_ICON_SIZE'
-      ],
-      states: STATES('default', 'hover', 'selected', 'loading', 'empty', 'open', 'value-unknown'),
-      declared: STATES('hover', 'open')
-    }
-  },
+  parameters: matrixParameters([
+    'CollapsibleHeader',
+    'ListRow',
+    'ListRowStatic',
+    'Badge',
+    'TooltipText',
+    'Notice',
+    'FindBar',
+    'Button',
+    'MenuItem',
+    'isImeComposing',
+    'CONTROL_ICON_SIZE'
+  ], ['default', 'hover', 'selected', 'loading', 'empty', 'open', 'value-unknown'], ['hover', 'open']),
   render: () => (
     <ThemePair>
       {() => (

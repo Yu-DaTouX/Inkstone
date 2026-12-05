@@ -1,30 +1,21 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createTestReport } from './lib/test-report.mjs'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { bundleNeutralTest } from './lib/test-bundle.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const posix = (p) => p.replace(/\\/g, '/')
 
-const report = { pass: 0, fail: 0 }
+const { report, ok } = createTestReport()
 let groupName = ''
 
 function group(name) {
   groupName = name
   process.stdout.write(`\n▌${name}\n`)
-}
-
-function ok(cond, label, detail) {
-  const pass = !!cond
-  if (pass) report.pass += 1
-  else report.fail += 1
-  const mark = pass ? '  ✓' : '  ✗'
-  const extra = pass ? '' : `  ← 实际: ${detail === undefined ? '' : JSON.stringify(detail)}`
-  process.stdout.write(`${mark} ${label}${extra}\n`)
-  return pass
 }
 
 function installGlobals() {
@@ -87,12 +78,9 @@ export { resolveLegacyView } from '${posix(resolve(ROOT, 'src/renderer/src/featu
 `
   )
   const out = join(outdir, 'settings-link-bundle.mjs')
-  await build({
+  await bundleNeutralTest({
     entryPoints: [entry],
     outfile: out,
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
     logLevel: 'silent',
     alias: { react: reactShim },
     define: {

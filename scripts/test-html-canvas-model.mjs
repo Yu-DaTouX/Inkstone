@@ -1,13 +1,11 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
-const dir = await mkdtemp(join(tmpdir(), 'yan-html-canvas-'))
-try {
+await withTestDir('yan-html-canvas-', async (dir) => {
   const outfile = join(dir, 'model.mjs')
   await build({ entryPoints: ['src/renderer/src/features/preview/html-canvas-model.ts'], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
   const m = await import(pathToFileURL(outfile).href)
@@ -111,6 +109,4 @@ try {
   const stage = m.stageRect(second, { x: 10, y: 20, zoom: 0.5 }, { x: 40, y: 30, w: 200, h: 100 })
   assert.deepEqual(stage, { left: 10 + (second.left + 40) * 0.5, top: 20 + (second.top + 30) * 0.5, width: 100, height: 50 }, '元素外框随画布缩放换算到画布坐标')
   console.log('html canvas model: devices / frames / fit / focus / zoom-at-point / pan / steps passed')
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+})

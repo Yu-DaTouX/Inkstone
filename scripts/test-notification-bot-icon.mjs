@@ -1,16 +1,12 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 
-const temp = await mkdtemp(join(tmpdir(), 'yan-bot-icon-'))
-try {
+await withTestDir('yan-bot-icon-', async (temp) => {
   const outfile = join(temp, 'bot-icon.mjs')
-  await build({ entryPoints: ['src/main/bot-icon.ts'], bundle: true, format: 'esm', platform: 'node', outfile, logLevel: 'silent' })
-  const { botIconDirs, botIconFile, notificationBotMood } = await import(pathToFileURL(outfile).href)
+  const { botIconDirs, botIconFile, notificationBotMood } = await importTestOutput({ entryPoints: ['src/main/bot-icon.ts'], outfile, logLevel: 'silent' })
 
   assert.equal(notificationBotMood('done'), 'done')
   assert.equal(notificationBotMood('error'), 'fail')
@@ -42,6 +38,4 @@ try {
   assert.equal(botIconDirs(undefined, 'C:/app/out/main', 'C:/work').length, 2)
 
   console.log(`✓ 通知 Bot 图标：状态映射、品牌选择、深浅主题回退`)
-} finally {
-  await rm(temp, { recursive: true, force: true })
-}
+})

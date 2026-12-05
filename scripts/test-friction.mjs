@@ -1,23 +1,23 @@
 import './lib/test-isolate.mjs'
-import { mkdtemp, mkdir, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { withTestDir } from './lib/test-env.mjs'
+import { mkdir, readFile, readdir, stat, utimes, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { tmpdir } from 'node:os'
+
 import { pathToFileURL } from 'node:url'
 import { runSuite } from './lib/test-suite.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const repo = resolve('.')
 
-const electronStub = (root) => ({
-  name: 'electron-stub',
-  setup(b) {
-    b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
-    b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
+const electronStub = (root) => (testModulePlugin('electron-stub', {
+  namespace: "stub",
+  imports: [[/^electron$/, 'electron']],
+  load: () => ({
       contents: `export const app={isPackaged:false,getVersion:()=>'9.9.9',getAppPath:()=>${JSON.stringify(repo)},getLocale:()=>'zh-CN',getPath:()=>${JSON.stringify(root)}};export const shell={openPath:async()=>''}`,
       loader: 'js'
-    }))
-  }
-})
+    })
+}))
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const f = await compile('src/shared/friction.ts')
@@ -126,8 +126,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const long = f.describeLongFrame({ duration: 500, scripts: Array.from({ length: 3 }, () => ({ sourceURL: 'x'.repeat(500) + '.js', sourceFunctionName: 'f'.repeat(500), duration: 100 })) })
   ok(long.length <= 400, '长帧说明有长度上限', String(long.length))
 
-  const root = await mkdtemp(join(tmpdir(), 'inkstone-friction-'))
-  try {
+  await withTestDir('inkstone-friction-', async (root) => {
     process.env.YAN_DATA_DIR = join(root, 'yan')
     process.env.YAN_PI_DIR = join(root, 'pi')
     const main = await compile('src/main/friction.ts', { packages: 'external', plugins: [electronStub(root)] })
@@ -193,7 +192,5 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(pruned.includes('20200101-000000-error') && !existsSync(stale), '超过 7 天的记录被清理')
     ok(existsSync(saved.dir) && existsSync(join(store, '_player')), '新记录与播放器不被清理')
     ok((await stat(join(store, '_player'))).isDirectory(), '播放器目录保留')
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 })

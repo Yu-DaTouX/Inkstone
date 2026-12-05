@@ -1,15 +1,13 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
-const dir = await mkdtemp(join(tmpdir(), 'inkstone-virtual-cache-'))
-let passed = 0
-const check = (name, fn) => { fn(); passed++; console.log(`  ✓ ${name}`) }
-try {
+await withTestDir('inkstone-virtual-cache-', async (dir) => {
+  let passed = 0
+  const check = (name, fn) => { fn(); passed++; console.log(`  ✓ ${name}`) }
   const outfile = join(dir, 'cache.mjs')
   await build({ entryPoints: [resolve('src/renderer/src/features/session/virtual-cache.ts')], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'error' })
   const { readVirtualCache, saveVirtualCache, virtualizeSession } = await import(pathToFileURL(outfile).href)
@@ -49,6 +47,4 @@ try {
     assert.equal(virtualizeSession(true, 64, 160), false)
   })
   console.log(`virtual-cache: ${passed} 项通过`)
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+})

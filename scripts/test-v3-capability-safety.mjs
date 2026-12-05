@@ -1,30 +1,17 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTestInMemory } from './lib/test-bundle.mjs'
 
 async function loadTs(relativePath) {
   const entryPoints = [fileURLToPath(new URL(relativePath, import.meta.url))]
-  const result = await build({
-    entryPoints,
-    bundle: true,
-    write: false,
-    platform: 'node',
-    format: 'esm',
-    logLevel: 'silent'
-  })
+  const result = await bundleTestInMemory({ entryPoints })
   const code = result.outputFiles[0].text
   return import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)
 }
 
 function deferred() {
-  let resolve
-  let reject
-  const promise = new Promise((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
+  return Promise.withResolvers()
 }
 
 const { createOperationTracker, runGuardedOperation, runConfirmedOperation } = await loadTs(

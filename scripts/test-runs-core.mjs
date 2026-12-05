@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -32,8 +33,7 @@ function fakeTimers() {
 }
 
 export async function runV3RunsTests() {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-v3-runs-'))
-  try {
+  await withTestDir('inkstone-v3-runs-', async (dir) => {
     const shared = await compile('src/shared/runs.ts', join(dir, 'shared.mjs'), 'neutral')
     const main = await compile('src/main/runs/index.ts', join(dir, 'main.mjs'), 'node')
 
@@ -43,9 +43,7 @@ export async function runV3RunsTests() {
     runPublisherTests(main, shared)
     await runSessionCodeTests(main, dir)
     await runHistoryTests(main, dir)
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
 function baseState(shared, now = 1000) {
@@ -644,8 +642,7 @@ function tick() {
 }
 
 export async function runRunsRegistryTests() {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-runs-registry-'))
-  try {
+  await withTestDir('inkstone-runs-registry-', async (dir) => {
     const { RunRegistry, DurableRunHistory, MemoryRunHistory } = await compile('src/main/runs/index.ts', join(dir, 'runs.mjs'))
 
     {
@@ -1001,9 +998,7 @@ export async function runRunsRegistryTests() {
       assert.equal(registry.open({ sessionId: 's1', runId: 'x2' }), null)
       assert.equal(registry.observe({ sessionId: 's1' }, { type: 'agent-start' }), null)
     }
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

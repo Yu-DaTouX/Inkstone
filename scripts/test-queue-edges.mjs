@@ -4,8 +4,8 @@ import { createServer } from 'node:http'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+
+import { importTestOutput } from './lib/test-bundle.mjs'
 import { selectedPiRuntime } from './lib/pi-runtime-location.mjs'
 import { pngImage } from './lib/test-png.mjs'
 
@@ -116,13 +116,10 @@ try {
   }))
 
   const outfile = join(compiledDir, 'agent.mjs')
-  await build({
+  const { AgentController } = await importTestOutput({
     entryPoints: ['src/main/agent.ts'],
     outfile,
-    bundle: true,
     packages: 'external',
-    platform: 'node',
-    format: 'esm',
     logLevel: 'silent',
     plugins: [{
       name: 'unused-electron',
@@ -135,7 +132,6 @@ try {
       }
     }]
   })
-  const { AgentController } = await import(pathToFileURL(outfile).href)
   const newHost = (push = () => {}) => new AgentController({ cwd: root, push })
 
   console.log('1) 同文本队列身份与图片匹配（宿主侧，离线）')

@@ -1,18 +1,10 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 import { fileURLToPath } from 'node:url'
 
 const source = fileURLToPath(new URL('../src/renderer/src/features/workbench/ownership.ts', import.meta.url))
-const result = await build({
-  entryPoints: [source],
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm',
-  logLevel: 'silent'
-})
-const mod = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
+const mod = await importTestBundle({ entryPoints: [source] })
 const { deriveWorkspaceOwner, viewIdentity } = mod
 
 const session = { sessionId: 's1', sessionFile: 'C:/data/s1.jsonl', cwd: 'C:/proj/one' }

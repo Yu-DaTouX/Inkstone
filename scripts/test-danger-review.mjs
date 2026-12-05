@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { createServer } from 'node:http'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { rm, writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { runSuite } from './lib/test-suite.mjs'
@@ -29,8 +30,7 @@ const reply = (text) => ({ role: 'assistant', content: [{ type: 'text', text }],
 
 await runSuite(import.meta.url, async (ok) => {
   const review = await import(extensionUrl('danger-review.js'))
-  const root = await mkdtemp(join(tmpdir(), 'inkstone-danger-review-'))
-  try {
+  await withTestDir('inkstone-danger-review-', async (root) => {
     const entries = [
       message('u0', 'user', '很早的话，已被压缩'),
       { type: 'compaction', id: 'c1', firstKeptEntryId: 'u1', summary: '前情\n<user-messages>\n[#1] 帮我清理 build 目录\n</user-messages>\n其余摘要' },
@@ -353,7 +353,5 @@ await runSuite(import.meta.url, async (ok) => {
       Object.assign(process.env, saved)
       await new Promise((resolve) => server.close(resolve))
     }
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 })

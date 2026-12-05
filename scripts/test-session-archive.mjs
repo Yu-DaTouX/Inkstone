@@ -1,7 +1,6 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { build } from 'esbuild'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -27,8 +26,7 @@ export async function runSessionArchiveTests(ok) {
   ok(pick(60) === '', '60 天：都不够久')
   ok(selectAutoArchive(items, { days: 7, now, busyFiles: [] }).includes('active') === false, '最近有活动（lastActivityAt）的不选，哪怕 updatedAt 很旧')
 
-  const sweepDir = await mkdtemp(join(tmpdir(), 'yan-auto-archive-sweep-'))
-  try {
+  await withTestDir('yan-auto-archive-sweep-', async (sweepDir) => {
     await build({ entryPoints: ['src/main/session-auto-archive.ts'], outfile: join(sweepDir, 'sweep.mjs'), bundle: true, format: 'esm', platform: 'node', logLevel: 'silent' })
     const { runAutoArchiveSweep, AUTO_ARCHIVE_SWEEP_INTERVAL_MS } = await import(pathToFileURL(join(sweepDir, 'sweep.mjs')).href)
     const archived = []
@@ -43,9 +41,7 @@ export async function runSessionArchiveTests(ok) {
     ok(archived.length === 1 && archived[0].join() === 'old', '归档结果通过回调落盘一次')
     archived.length = 0
     ok((await run({ archive: async () => { throw new Error('disk full') } })).length === 0, '归档失败只放弃，不把错误抛给调用方')
-  } finally {
-    await rm(sweepDir, { recursive: true, force: true })
-  }
+  })
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {

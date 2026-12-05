@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -14,8 +14,7 @@ try {
     outfile: file, bundle: true, platform: 'node', format: 'esm', packages: 'external', logLevel: 'silent'
   })
   const { UiRequests, consumeQuestionPush, reduceSessionRuntime } = await import(pathToFileURL(file).href)
-  let checks = 0
-  const check = (condition, message) => { assert.ok(condition, message); checks += 1; console.log(`✓ ${message}`) }
+  const { ok: check, count: checks } = createCountingAssertions("✓ ")
 
   const events = []
   const ui = new UiRequests({ push: (event) => events.push(event), respondToPi: () => true })
@@ -54,7 +53,7 @@ try {
   check(cache.A.uiRequests.length === 0, '会话缓存里也没有幽灵提问')
   const agentSource = await readFile('src/main/agent.ts', 'utf8')
   check(!agentSource.includes('ui.pending.clear()') && agentSource.split('this.ui.discardPending()').length === 3, 'agent 退出与停止路径都经 discardPending 撤销提问')
-  console.log(`ui-request-reject: ${checks} 项通过`)
+  console.log(`ui-request-reject: ${checks()} 项通过`)
 } finally {
   await rm(dir, { recursive: true, force: true })
 }

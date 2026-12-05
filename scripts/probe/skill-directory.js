@@ -1,10 +1,8 @@
 ;(async () => {
   const out = []
-  const ok = (cond, label, extra = '') => {
-    out.push(`  ${cond ? '✓' : '✗'} ${label}${extra ? `  ${extra}` : ''}`)
-    return Boolean(cond)
-  }
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const probe = window.__yanProbe
+  const { wait: sleep } = probe
+  const ok = probe.checkLines(out, true)
   const store = window.__yanStore
   if (!store || !window.yan?.runBash) {
     out.push('✗ 没有 window.__yanStore / runBash（探针没被注入）')

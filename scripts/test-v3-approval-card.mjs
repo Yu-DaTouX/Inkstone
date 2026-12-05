@@ -2,8 +2,9 @@
 import './lib/test-isolate.mjs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { pathToFileURL, fileURLToPath } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
@@ -62,18 +63,14 @@ try {
       `export { I18nProvider } from ${JSON.stringify(posix(resolve(ROOT, 'src/renderer/src/i18n/index.tsx')))}\n`
   )
   const file = join(dir, 'bundle.mjs')
-  await build({
+  const mod = await importTestOutput({
     entryPoints: [entry],
     outfile: file,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     logLevel: 'silent',
     jsx: 'automatic',
     loader: { '.json': 'json', '.css': 'empty' },
     external: ['react', 'react-dom', 'react-dom/server', 'react-aria-components', 'react-aria', 'react-stately', '@react-aria/*', '@react-stately/*', '@react-types/*', '@phosphor-icons/react']
   })
-  const mod = await import(pathToFileURL(file).href)
 
   const request = (over = {}) => ({
     id: 'a1',

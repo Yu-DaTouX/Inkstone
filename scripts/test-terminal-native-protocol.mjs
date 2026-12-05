@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
@@ -6,9 +7,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createContext, Script } from 'node:vm'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { build, transform } from 'esbuild'
+import { transform } from 'esbuild'
 import ts from 'typescript'
 import { bundledPiRuntimeForTest } from './lib/pi-runtime-location.mjs'
+import { bundleNeutralTest } from './lib/test-bundle.mjs'
 
 const RUNTIME_ROOT = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'resources/pi-runtime')
 const ENTRY = 'src/main/terminal-status.ts'
@@ -17,15 +19,7 @@ const WANTED_FUNCS = ['isProgramStatusReply', 'truncateUtf8', 'formatProgramStat
 const WANTED_VARS = ['PROGRAM_STATUS_QUERY', 'APP_PATTERN', 'CONTROL_CHARACTERS', 'MAX_MESSAGE_BYTES']
 const WANTED = [...WANTED_FUNCS, ...WANTED_VARS]
 
-let checks = 0
-const ok = (condition, message) => {
-  assert.ok(condition, message)
-  checks += 1
-}
-const eq = (actual, expected, message) => {
-  assert.deepEqual(actual, expected, message)
-  checks += 1
-}
+const { ok, deepEqual: eq, count: checks } = createCountingAssertions()
 
 async function findPiChunk(runtimeDir) {
   const chunksDir = join(runtimeDir, 'dist/bundle/chunks')
@@ -69,12 +63,9 @@ function loadPi(script) {
 async function loadModule() {
   const dir = await mkdtemp(join(tmpdir(), 'inkstone-terminal-native-'))
   const outfile = join(dir, 'terminal-status.mjs')
-  const result = await build({
+  const result = await bundleNeutralTest({
     entryPoints: [ENTRY],
     outfile,
-    bundle: true,
-    platform: 'neutral',
-    format: 'esm',
     metafile: true,
     logLevel: 'silent'
   })
@@ -115,7 +106,7 @@ export async function runNativeProtocolTests() {
 
     const runtimeDir = bundledPiRuntimeForTest('terminal-native-protocol 真实 pi 源兼容检查', RUNTIME_ROOT)
     if (!runtimeDir) {
-      console.log(`terminal-native-protocol: ${checks} 项环境适配检查通过；未做 pi 源兼容检查`)
+      console.log(`terminal-native-protocol: ${checks()} 项环境适配检查通过；未做 pi 源兼容检查`)
       return
     }
     const { path: chunkPath, text } = await findPiChunk(runtimeDir)
@@ -207,7 +198,7 @@ export async function runNativeProtocolTests() {
     ok(!pi.formatProgramStatus({ state: 'working', message: 'x' }).includes('progress'), 'pi 1.2 formatter 不产出 progress')
     eq(parseTerminalStatusReport('7501;state=working:progress=42'), { state: 'working', progress: 42 }, 'progress 是本模块额外接受的扩展，不代表从 pi 收到百分比')
 
-    console.log(`terminal-native-protocol: ${checks} 项真实 pi 源兼容检查通过 (chunk: ${chunkPath.replace(/\\/g, '/')})`)
+    console.log(`terminal-native-protocol: ${checks()} 项真实 pi 源兼容检查通过 (chunk: ${chunkPath.replace(/\\/g, '/')})`)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -357,7 +348,7 @@ async function runPtyProbe() {
 
     eq(httpRequests, 0, '无任何模型 / 网络请求')
     ok(/\x1b\]7501;/.test(a.state.raw), 'PTY 原始输出里出现 7501 帧')
-    console.log(`terminal-native-pty: ${checks} 项本机 PTY 检查通过；HTTP 请求=${httpRequests}；幕A回复次数=${a.state.replies}；幕B idle=${JSON.stringify(b.state.statuses)}；幕B clear=${/7501;state=clear/.test(b.state.raw)}`)
+    console.log(`terminal-native-pty: ${checks()} 项本机 PTY 检查通过；HTTP 请求=${httpRequests}；幕A回复次数=${a.state.replies}；幕B idle=${JSON.stringify(b.state.statuses)}；幕B clear=${/7501;state=clear/.test(b.state.raw)}`)
   } finally {
     for (const lifetime of terms) {
       try {

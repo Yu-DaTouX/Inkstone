@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createTestReport } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { fileURLToPath } from 'node:url'
+import { importTestFile } from './lib/test-bundle.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'yan-queue-persistence-'))
 const dataDir = join(root, 'data')
@@ -14,29 +15,10 @@ process.env.YAN_DATA_DIR = dataDir
 process.env.YAN_PI_DIR = join(root, 'pi')
 await mkdir(dataDir, { recursive: true })
 
-const report = { pass: 0, fail: 0 }
-async function check(message, fn) {
-  try {
-    await fn()
-    report.pass += 1
-    process.stdout.write(`  ✓ ${message}\n`)
-  } catch (error) {
-    report.fail += 1
-    process.stdout.write(`  ✗ ${message}\n    ${error instanceof Error ? error.message : String(error)}\n`)
-  }
-}
-
+const { report, check } = createTestReport()
 const sourceOf = (relative) => fileURLToPath(new URL(relative, import.meta.url)).replace(/\\/g, '/')
 const outfile = join(root, 'queue-persistence.mjs')
-await build({
-  entryPoints: [sourceOf('../src/main/queue-persistence.ts')],
-  outfile,
-  bundle: true,
-  format: 'esm',
-  platform: 'node',
-  logLevel: 'silent'
-})
-const queue = await import(pathToFileURL(outfile).href)
+const queue = await importTestFile(sourceOf('../src/main/queue-persistence.ts'), outfile)
 const { QUEUE_RECOVERY_DIR, saveQueue, loadQueue, clearQueueFile, pruneReclaimedQueues, RECLAIMED_QUEUE_MAX_AGE_MS } = queue
 const fileOf = (sessionId) => join(QUEUE_RECOVERY_DIR, `${sessionId}.json`)
 

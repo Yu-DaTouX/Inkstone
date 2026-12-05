@@ -1,7 +1,8 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { build } from 'esbuild'
+import { bundleTestInMemory } from './lib/test-bundle.mjs'
+import { pinnedNetworkElectronStub } from './lib/electron-test-fixtures.mjs'
 
 let pass = 0
 function ok(condition, label, detail) {
@@ -10,24 +11,10 @@ function ok(condition, label, detail) {
   console.log(`  ✓ ${label}`)
 }
 
-const result = await build({
+const result = await bundleTestInMemory({
   entryPoints: ['src/main/net/pinned-network.ts'],
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm',
-  logLevel: 'silent',
   plugins: [
-    {
-      name: 'electron-stub',
-      setup(builder) {
-        builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
-        builder.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
-          loader: 'js',
-          contents: `export const session = { fromPartition: () => ({ setProxy: async () => {}, resolveProxy: async () => 'DIRECT' }) }`
-        }))
-      }
-    }
+    pinnedNetworkElectronStub
   ]
 })
 const { pinnedGuardStatus, pinnedRoutingStatus } = await import(

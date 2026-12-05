@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -9,8 +9,7 @@ import { build } from 'esbuild'
 const dataDir = await mkdtemp(join(tmpdir(), 'yan-translate-'))
 const compiled = await mkdtemp(resolve('node_modules/.inkstone-translate-'))
 process.env.YAN_DATA_DIR = dataDir
-let checks = 0
-const ok = (condition, message) => { assert.ok(condition, message); checks++ }
+const { ok, count: checks } = createCountingAssertions()
 try {
   const outfile = join(compiled, 'translate.mjs')
   await build({
@@ -79,7 +78,7 @@ try {
   ok(m.resolveTranslateTarget(undefined, 'zh-CN') === 'zh-Hans' && m.resolveTranslateTarget(undefined, 'en-US') === 'en' && m.resolveTranslateTarget('ja', 'en-US') === 'ja', 'auto target follows the app language')
 
   await m.flushCache()
-  console.log(`translate: ${checks} checks passed (no network, no model)`)
+  console.log(`translate: ${checks()} checks passed (no network, no model)`)
 } finally {
   await rm(dataDir, { recursive: true, force: true })
   await rm(compiled, { recursive: true, force: true })

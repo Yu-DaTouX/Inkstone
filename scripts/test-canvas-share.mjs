@@ -1,18 +1,14 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createCountingAssertions } from './lib/test-report.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 
-let checks = 0
-const ok = (cond, label) => {
-  assert.ok(cond, label)
-  checks++
-  console.log(`✓ ${label}`)
-}
+import { importTestOutput, importTestFile } from './lib/test-bundle.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
+
+const { ok, count: checks } = createCountingAssertions("✓ ")
 
 const captureCalls = []
 const scopeCalls = []
@@ -44,38 +40,29 @@ globalThis.__canvasShareStore = {
   })
 }
 
-const storeStub = {
-  name: 'canvas-share-store-stub',
-  setup(b) {
-    b.onResolve({ filter: /state\/store$/ }, () => ({ path: 'store-stub', namespace: 'stub' }))
-    b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
+const storeStub = testModulePlugin('canvas-share-store-stub', {
+  namespace: "stub",
+  imports: [[/state\/store$/, 'store-stub']],
+  load: () => ({
       contents: 'export const useStore = globalThis.__canvasShareStore',
       loader: 'js'
-    }))
-  }
-}
+    })
+})
 
-const electronStub = {
-  name: 'canvas-capture-electron-stub',
-  setup(b) {
-    b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron-stub', namespace: 'stub' }))
-    b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export const BrowserWindow = {}', loader: 'js' }))
-  }
-}
+const electronStub = testModulePlugin('canvas-capture-electron-stub', {
+  namespace: "stub",
+  imports: [[/^electron$/, 'electron-stub']],
+  load: () => ({ contents: 'export const BrowserWindow = {}', loader: 'js' })
+})
 
-const dir = await mkdtemp(join(tmpdir(), 'inkstone-canvas-share-'))
-try {
+await withTestDir('inkstone-canvas-share-', async (dir) => {
   const captureFile = join(dir, 'canvas-capture-ipc.mjs')
-  await build({
+  const capture = await importTestOutput({
     entryPoints: ['src/main/ipc/canvas-capture-ipc.ts'],
     outfile: captureFile,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     logLevel: 'silent',
     plugins: [electronStub]
   })
-  const capture = await import(pathToFileURL(captureFile).href)
 
   const viewport = { width: 1200, height: 800 }
   assert.deepEqual(capture.clipCanvasRect({ x: 10, y: 20, width: 100, height: 50 }, viewport), { x: 10, y: 20, width: 100, height: 50 }, '窗口内矩形原样保留')
@@ -118,27 +105,15 @@ try {
   ok(true, '缩放与 devicePixelRatio 换算')
 
   const shareFile = join(dir, 'canvas-share.mjs')
-  await build({
+  const share = await importTestOutput({
     entryPoints: ['src/renderer/src/features/preview/canvas-share.ts'],
     outfile: shareFile,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     logLevel: 'silent',
     plugins: [storeStub]
   })
-  const share = await import(pathToFileURL(shareFile).href)
 
   const regionFile = join(dir, 'canvas-region.mjs')
-  await build({
-    entryPoints: ['src/renderer/src/features/preview/canvas-region.ts'],
-    outfile: regionFile,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
-    logLevel: 'silent'
-  })
-  const region = await import(pathToFileURL(regionFile).href)
+  const region = await importTestFile('src/renderer/src/features/preview/canvas-region.ts', regionFile)
 
   const frameSize = { width: 1000, height: 800 }
   const stage = { x: 100, y: 50, w: 700, h: 600 }
@@ -249,7 +224,5 @@ try {
   assert.equal(focused.length, 1, '只有图片时把焦点交给输入框')
   ok(true, '发送到聊天')
 
-  console.log(`\n${checks} 项检查通过`)
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+  console.log(`\n${checks()} 项检查通过`)
+})

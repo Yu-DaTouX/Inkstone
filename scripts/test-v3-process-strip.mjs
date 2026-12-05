@@ -1,47 +1,29 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { createTestReport, testGroup as group } from './lib/test-report.mjs'
+import { withTestDir } from './lib/test-env.mjs'
+import { rm } from 'node:fs/promises'
+
 import { join, resolve, normalize } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { bundleNeutralTest } from './lib/test-bundle.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const posix = (p) => p.replace(/\\/g, '/')
 const abs = (rel) => normalize(resolve(ROOT, rel))
 
-let pass = 0
-let fail = 0
-function ok(cond, label, detail) {
-  if (cond) {
-    pass += 1
-    process.stdout.write(`  ✓ ${label}\n`)
-  } else {
-    fail += 1
-    process.stdout.write(`  ✗ ${label}  ← 实际: ${detail === undefined ? '' : JSON.stringify(detail)}\n`)
-  }
-}
-function group(name) {
-  process.stdout.write(`\n▌${name}\n`)
-}
-
+const { report: reportCounts, ok } = createTestReport()
 async function loadModule() {
-  const outdir = await mkdtemp(join(tmpdir(), 'v3-process-strip-'))
-  const outfile = join(outdir, 'process-strip.mjs')
-  try {
-    await build({
+  return withTestDir('v3-process-strip-', async (outdir) => {
+    const outfile = join(outdir, 'process-strip.mjs')
+    await bundleNeutralTest({
       entryPoints: [abs('src/renderer/src/features/session/process-strip.ts')],
-      bundle: true,
-      format: 'esm',
-      platform: 'neutral',
       write: true,
       outfile,
       logLevel: 'silent'
     })
     return await import(pathToFileURL(posix(outfile)).href)
-  } finally {
-    await rm(outdir, { recursive: true, force: true })
-  }
+  })
 }
 
 const tool = (id, name, extra = {}) => ({ id, name, status: 'ok', args: {}, ...extra })
@@ -137,5 +119,5 @@ group('操作时间线：保留原消息归属与实测耗时')
   ok(lastProcessFailure(rows)?.call.id === first.id, '最新失败定位跳过拒绝、取消和已成功重试的同文件操作')
 }
 
-process.stdout.write(`\n结果：${pass} 通过，${fail} 失败\n`)
-if (fail > 0 || pass === 0) process.exitCode = 1
+process.stdout.write(`\n结果：${reportCounts.pass} 通过，${reportCounts.fail} 失败\n`)
+if (reportCounts.fail > 0 || reportCounts.pass === 0) process.exitCode = 1

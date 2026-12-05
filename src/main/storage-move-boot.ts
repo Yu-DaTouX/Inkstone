@@ -3,26 +3,17 @@ import { escapeHtml } from '../shared/escape'
 import { ELECTRON_USER_DATA_DIR } from './paths'
 import { assertStorageStartupSafe, hasPendingStorageMove, runPendingStorageMove, type StorageMoveProgress, type StorageMoveResult } from './storage-move'
 
-interface MoveText {
-  title: string
-  hint: string
-  scan: string
-  copy: (files: string, totalFiles: string, bytes: string, totalBytes: string) => string
-  verify: string
-  cleanup: string
-  failed: string
-  leftover: (path: string) => string
-}
+type MoveText = typeof ZH
 
-const ZH: MoveText = {
+const ZH = {
   title: '正在迁移数据',
   hint: '正在把数据复制到新位置，完成后会自动打开砚。请不要关机或结束进程。',
   scan: '正在统计文件…',
-  copy: (files, totalFiles, bytes, totalBytes) => `已复制 ${files} / ${totalFiles} 个文件 · ${bytes} / ${totalBytes}`,
+  copy: (files: string, totalFiles: string, bytes: string, totalBytes: string): string => `已复制 ${files} / ${totalFiles} 个文件 · ${bytes} / ${totalBytes}`,
   verify: '正在核对复制结果…',
   cleanup: '正在完成切换（保留旧数据）…',
   failed: '数据迁移没有完成',
-  leftover: (path) => `数据完整保存在：${path}`
+  leftover: (path: string): string => `数据完整保存在：${path}`
 }
 
 const EN: MoveText = {

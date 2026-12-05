@@ -2,7 +2,8 @@
 import './lib/test-isolate.mjs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTestInMemory } from './lib/test-bundle.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 
@@ -38,21 +39,14 @@ export const ipcRenderer = globalThis.__YAN_IPC
 export const webUtils = { getPathForFile: () => '' }
 `
 
-const built = await build({
+const built = await bundleTestInMemory({
   entryPoints: [resolve(ROOT, 'src/preload/index.ts')],
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm',
-  logLevel: 'silent',
   plugins: [
-    {
-      name: 'preload-electron-stub',
-      setup(b) {
-        b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron-stub', namespace: 'electron-stub' }))
-        b.onLoad({ filter: /.*/, namespace: 'electron-stub' }, () => ({ contents: ELECTRON_STUB, loader: 'js' }))
-      }
-    }
+    testModulePlugin('preload-electron-stub', {
+      namespace: "electron-stub",
+      imports: [[/^electron$/, 'electron-stub']],
+      load: () => ({ contents: ELECTRON_STUB, loader: 'js' })
+    })
   ]
 })
 

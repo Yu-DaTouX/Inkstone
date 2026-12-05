@@ -1,5 +1,5 @@
 import type { Attachment } from '../../../../../shared/ipc'
-import type { PreviewText } from '../preview-text'
+import { canvasDeviceName } from '../preview-text'
 import { captureElementRegion, composeAnnotatedImage, sendToChat } from '../canvas-share'
 import {
   DRAW_FOCUS_PADDING,
@@ -23,14 +23,6 @@ export interface DrawSendOutcome {
   ok: boolean
   images: number
   reason: DrawSendReason
-}
-
-function deviceName(labels: PreviewText, id: string): string {
-  if (id === 'desktop') return labels.canvasDeviceDesktop
-  if (id === 'laptop') return labels.canvasDeviceLaptop
-  if (id === 'tablet') return labels.canvasDeviceTablet
-  if (id === 'phone') return labels.canvasDevicePhone
-  return labels.canvasDeviceCustom
 }
 
 function nextPaint(): Promise<void> {
@@ -88,7 +80,7 @@ export async function sendDrawings(
       images.push(composed)
       prompts.push({
         name: context.name,
-        frame: deviceName(context.labels, frame.viewport.id),
+        frame: canvasDeviceName(context.labels, frame.viewport.id),
         width: Math.round(frameSize.width),
         height: Math.round(frameSize.height),
         texts: shapeTextLabels(shapes),

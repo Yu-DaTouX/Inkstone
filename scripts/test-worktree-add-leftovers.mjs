@@ -5,7 +5,8 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 let pass = 0
 let fail = 0
@@ -38,22 +39,14 @@ export const gitRun = async (cwd, args, opts) => {
   return real.gitRun(cwd, args, opts)
 }
 `
-const built = await build({
+const wt = await importTestBundle({
   entryPoints: ['src/main/git-worktree.ts'],
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm',
-  logLevel: 'silent',
-  plugins: [{
-    name: 'wrap-git-service',
-    setup(b) {
-      b.onResolve({ filter: /^\.\/git-service$/ }, () => ({ path: 'git-service-wrapper', namespace: 'wrap' }))
-      b.onLoad({ filter: /.*/, namespace: 'wrap' }, () => ({ contents: wrapper, loader: 'js', resolveDir: process.cwd() }))
-    }
-  }]
+  plugins: [testModulePlugin('wrap-git-service', {
+    namespace: "wrap",
+    imports: [[/^\.\/git-service$/, 'git-service-wrapper']],
+    load: () => ({ contents: wrapper, loader: 'js', resolveDir: process.cwd() })
+  })]
 })
-const wt = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`)
 
 const root = mkdtempSync(join(tmpdir(), 'yan-wt-leftover-'))
 const repo = join(root, 'repo')

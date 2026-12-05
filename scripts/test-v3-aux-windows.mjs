@@ -1,10 +1,8 @@
 import './lib/test-isolate.mjs'
+import { importTestFile as compile } from './lib/test-bundle.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 
 let passed = 0
 function check(name, fn) {
@@ -13,13 +11,7 @@ function check(name, fn) {
   console.log(`  ✓ ${name}`)
 }
 
-async function compile(entry, outfile) {
-  await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  return import(pathToFileURL(outfile).href)
-}
-
-const dir = await mkdtemp(join(tmpdir(), 'v3-aux-windows-'))
-try {
+await withTestDir('v3-aux-windows-', async (dir) => {
   const geometry = await compile('src/main/windows/geometry.ts', join(dir, 'geometry.mjs'))
   const state = await compile('src/main/windows/aux-state.ts', join(dir, 'state.mjs'))
   const submit = await compile('src/main/windows/quick-ask-submit.ts', join(dir, 'submit.mjs'))
@@ -164,6 +156,4 @@ try {
   })
 
   console.log(`\nv3 辅助小窗：${passed} 项断言通过`)
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+})

@@ -1,6 +1,7 @@
 import './lib/test-isolate.mjs'
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { withTestDir } from './lib/test-env.mjs'
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
 
@@ -22,8 +23,7 @@ export async function lstat(path) {
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { moveLegacyState, LEGACY_STATE_NAMES } = await compile('src/main/legacy-state.ts', { plugins: [fsStub] })
-  const root = await mkdtemp(join(tmpdir(), 'inkstone-legacy-'))
-  try {
+  await withTestDir('inkstone-legacy-', async (root) => {
     const yan = join(root, 'yan')
     await mkdir(join(yan, 'context-budget-v1'), { recursive: true })
     await writeFile(join(yan, 'context-budget-v1', 'historical-record.json'), '{"history":"keep"}')
@@ -68,7 +68,5 @@ await runSuite(import.meta.url, async (ok, compile) => {
     for (const name of ['memory.json', 'goals.json', 'spaces.json', 'agent-profiles.json', 'work-modes.json', 'artifact-docs.json', 'desktop.json', 'session-layout.json', 'sessions', 'subagents', 'attachments', 'repeat-guard', 'voice']) {
       ok(!LEGACY_STATE_NAMES.includes(name), `清单不含仍被引用的 ${name}`)
     }
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 })

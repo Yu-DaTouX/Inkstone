@@ -1,6 +1,6 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { join } from 'node:path'
 import ts from 'typescript'
@@ -50,3 +50,34 @@ vm.runInContext(seed.getText(ast), context)
 assert.equal(vm.runInContext("seedSessions('temporary-sessions')", context), 6)
 assert.equal(writes, 6)
 console.log('live-synthetic-isolation: selection, credentials/environment stripping and synthetic-only session seed passed')
+
+const probeDirectory = new URL('./probe/', import.meta.url)
+const helper = readFileSync(new URL('workspace-helper.js', probeDirectory), 'utf8')
+for (const name of readdirSync(probeDirectory).filter(name => name.endsWith('.js'))) {
+  const probe = readFileSync(new URL(name, probeDirectory), 'utf8')
+  new vm.Script(name === 'workspace-helper.js' ? probe : `${helper}\n${probe}`, { filename: name })
+}
+
+const probeWindow = { __yanComposer: {} }
+const probeContext = vm.createContext({ window: probeWindow, document: { querySelector: selector => selector }, setTimeout })
+vm.runInContext(helper, probeContext)
+const { byTestId, checkLines, checkIndented, until, untilAsync, lastJson, cliRunner, readJsonFile } = probeWindow.__yanProbe
+assert.equal(byTestId('composer-input'), '[data-testid="composer-input"]')
+const lines = []
+checkLines(lines)(true, '成功', '旧探针忽略第三个参数')
+checkLines(lines, true)(false, '失败', '错误')
+checkIndented(lines)(true, '完成')
+assert.deepEqual(lines, ['  ✓ 成功', '  ✗ 失败  错误', '  ✓ 完成'])
+assert.equal(await until(() => true, 100), true)
+assert.equal(await untilAsync(async () => true, 100), true)
+assert.equal(await until(() => { throw new Error('not yet') }, 0), false)
+assert.equal(lastJson('log\n{"ok":true}\n{invalid}').ok, true)
+
+let command
+probeWindow.yan = { async runBash(value) { command = value } }
+const runner = cliRunner({ getState: () => ({ messages: [
+  { role: 'bash', bash: { exitCode: 0 }, toolCalls: [{ status: 'done', output: '{"ok":true}' }] }
+] }) }, 200)
+assert.equal((await readJsonFile(runner, 'receipt.json')).ok, true)
+assert.match(command, /receipt\.json/)
+console.log('live probe helpers: syntax, selectors, status output, polling and CLI receipts passed')

@@ -1,6 +1,6 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
 let checks = 0
 const ok = (condition, label, detail) => {
@@ -8,8 +8,7 @@ const ok = (condition, label, detail) => {
   checks++
 }
 
-const compiled = await build({ entryPoints: ['src/main/runners.ts'], bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent' })
-const { RunnerRegistry } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
+const { RunnerRegistry } = await importTestBundle({ entryPoints: ['src/main/runners.ts'] })
 
 const states = new Map()
 let subagents = new Set()

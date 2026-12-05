@@ -1,13 +1,10 @@
 import './lib/test-isolate.mjs'
 import { createHash } from 'node:crypto'
-import { build } from '../node_modules/esbuild/lib/main.js'
+import { bundleTest } from './lib/test-bundle.mjs'
 
-await build({
+await bundleTest({
   entryPoints: ['src/main/capabilities/skill-source.ts'],
   outfile: 'out/test/skill-source.mjs',
-  bundle: true,
-  format: 'esm',
-  platform: 'node',
   logLevel: 'silent'
 })
 

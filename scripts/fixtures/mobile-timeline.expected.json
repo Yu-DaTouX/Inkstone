@@ -1,0 +1,72 @@
+{
+  "简单问答": [
+    {"kind":"message","key":"u1","message":"#u1","sources":["#u1"]},
+    {"kind":"message","key":"a1","message":"#a1","sources":["#a1"]}
+  ],
+  "工具调用与思考": [
+    {"kind":"message","key":"u1","message":"#u1","sources":["#u1"]},
+    {"kind":"process","key":"process-a1","sources":["#a1","#a2","#a3"],"steps":[{"kind":"thinking","key":"thinking-a1","text":"先列目录","ms":800},{"kind":"tool","key":"tool-t1","tool":{"id":"t1","name":"bash","failed":false,"denied":false,"running":false,"awaiting":false,"summary":"ls","output":"out","nested":false,"images":[]}},{"kind":"text","key":"text-a2","message":"#a2"},{"kind":"tool","key":"tool-t2","tool":{"id":"t2","name":"read","failed":false,"denied":false,"running":false,"awaiting":false,"summary":"a.ts","output":"out","nested":false,"images":[{"messageId":"a2","index":0}]}}],"actions":2,"thinking":1,"failed":0,"images":1,"ms":800},
+    {"kind":"message","key":"a3","message":"#a3","sources":["#a3"]}
+  ],
+  "工具失败拒绝与待办": [
+    {"kind":"message","key":"u1","message":"#u1","sources":["#u1"]},
+    {"kind":"process","key":"process-a1","sources":["#a1","#a2"],"steps":[{"kind":"tool","key":"tool-t1","tool":{"id":"t1","name":"edit","failed":true,"denied":false,"running":false,"awaiting":false,"summary":"ls","output":"boom","nested":false,"images":[]}},{"kind":"tool","key":"tool-t2","tool":{"id":"t2","name":"bash","failed":false,"denied":true,"running":false,"awaiting":false,"summary":"ls","output":"out","nested":false,"images":[]}},{"kind":"tool","key":"tool-t3","tool":{"id":"t3","name":"todo_write","failed":false,"denied":false,"running":false,"awaiting":false,"summary":"{\"todos\":[]}","output":"out","nested":false,"images":[]}}],"actions":2,"thinking":0,"failed":1,"images":0},
+    {"kind":"message","key":"a2","message":"#a2","sources":["#a2"]}
+  ],
+  "嵌套工具与同ID更新": [
+    {"kind":"message","key":"u1","message":"#u1","sources":["#u1"]},
+    {"kind":"process","key":"process-a1","sources":["#a1","#a2","#a3"],"steps":[{"kind":"tool","key":"tool-t1","tool":{"id":"t1","name":"subagent","failed":false,"denied":false,"running":false,"awaiting":false,"summary":"查","output":"完成","nested":false,"images":[]}},{"kind":"tool","key":"tool-t1c","tool":{"id":"t1c","name":"read","failed":false,"denied":false,"running":false,"awaiting":false,"summary":"ls","output":"out","nested":true,"images":[]}},{"kind":"tool","key":"tool-a2:1","tool":{"id":"a2:1","name":"工具","failed":false,"denied":false,"running":true,"awaiting":true,"summary":"","output":"","nested":false,"images":[]}}],"actions":2,"thinking":0,"failed":0,"images":0},
+    {"kind":"message","key":"a3","message":"#a3","sources":["#a3"]}
+  ],
+  "进行中的回合": [
+    {"kind":"message","key":"u1","message":"#u1","sources":["#u1"]},
+    {"kind":"process","key":"process-a1","sources":["#a1"],"steps":[{"kind":"thinking","key":"thinking-a1","text":"准备"},{"kind":"tool","key":"tool-t1","tool":{"id":"t1","name":"bash","failed":false,"denied":false,"running":true,"awaiting":true,"summary":"ls","output":"","nested":false,"images":[]}}],"actions":1,"thinking":1,"failed":0,"images":0}
+  ],
+  "只有思考没有回复": [
+    {"kind":"message","key":"u1","message":"#u1","sources":["#u1"]},
+    {"kind":"process","key":"process-a1","sources":["#a1"],"steps":[{"kind":"thinking","key":"thinking-a1","text":"嗯……"}],"actions":0,"thinking":1,"failed":0,"images":0}
+  ],
+  "无工具多段文字": [
+    {"kind":"message","key":"u1","message":"#u1","sources":["#u1"]},
+    {"kind":"message","key":"a1","message":"#a1","sources":["#a1"]},
+    {"kind":"message","key":"a2","message":"#a2","sources":["#a2"]}
+  ],
+  "产物与错误回复": [
+    {"kind":"message","key":"u1","message":"#u1","sources":["#u1"]},
+    {"kind":"process","key":"process-a1","sources":["#a1","#a2"],"steps":[{"kind":"text","key":"text-a1","message":"#a1"},{"kind":"tool","key":"tool-t1","tool":{"id":"t1","name":"image","failed":false,"denied":false,"running":false,"awaiting":false,"summary":"ls","output":"out","nested":false,"images":[]}}],"actions":1,"thinking":0,"failed":0,"images":0},
+    {"kind":"message","key":"a2","message":"#a2","sources":["#a2"]}
+  ],
+  "子代理通知穿插在回合中": [
+    {"kind":"message","key":"u1","message":"#u1","sources":["#u1"]},
+    {"kind":"process","key":"process-a1","sources":["#a1"],"steps":[{"kind":"tool","key":"tool-t1","tool":{"id":"t1","name":"subagent","failed":false,"denied":false,"running":false,"awaiting":false,"summary":"ls","output":"out","nested":false,"images":[]}}],"actions":1,"thinking":0,"failed":0,"images":0},
+    {"kind":"message","key":"a2","message":"#a2","sources":["#a2"]}
+  ],
+  "宿主通知各类": [
+    {"kind":"message","key":"u1","message":"#u1","sources":["#u1"]},
+    {"kind":"message","key":"a1","message":"#a1","sources":["#a1"]},
+    {"kind":"notice","key":"h1","message":"#h1","sources":["#h1"],"label":"会话已移到 C:\\work\\new，自动继续","icon":"folder"},
+    {"kind":"message","key":"a2","message":"#a2","sources":["#a2"]},
+    {"kind":"notice","key":"h2","message":"#h2","sources":["#h2"],"label":"输出重复已中止，自动继续","icon":"refresh"},
+    {"kind":"notice","key":"h3","message":"#h3","sources":["#h3"],"label":"额度已恢复，继续任务","icon":"refresh"},
+    {"kind":"notice","key":"h4","message":"#h4","sources":["#h4"],"label":"额度用完，已换号继续","icon":"refresh"},
+    {"kind":"notice","key":"h5","message":"#h5","sources":["#h5"],"label":"后台命令已结束：npm run dev","icon":"terminal"},
+    {"kind":"notice","key":"h6","message":"#h6","sources":["#h6"],"label":"已要求收尾","icon":"refresh"},
+    {"kind":"notice","key":"h7","message":"#h7","sources":["#h7"],"label":"以后新增的通知","icon":"refresh"},
+    {"kind":"message","key":"u2","message":"#u2","sources":["#u2"]}
+  ],
+  "压缩标记与分支摘要": [
+    {"kind":"message","key":"u1","message":"#u1","sources":["#u1"]},
+    {"kind":"message","key":"a1","message":"#a1","sources":["#a1"]},
+    {"kind":"notice","key":"n1","message":"#n1","sources":["#n1"],"icon":"message-dots","label":"扩展消息 · compaction","body":"之前的对话已压缩"},
+    {"kind":"notice","key":"n2","message":"#n2","sources":["#n2"],"icon":"branch","label":"分支摘要","body":"切换前讨论了方案"},
+    {"kind":"notice","key":"n3","message":"#n3","sources":["#n3"],"icon":"message-dots","label":"扩展消息"},
+    {"kind":"process","key":"process-a2","sources":["#a2","#a3"],"steps":[{"kind":"tool","key":"tool-t1","tool":{"id":"t1","name":"bash","failed":false,"denied":false,"running":false,"awaiting":false,"summary":"ls","output":"out","nested":false,"images":[]}}],"actions":1,"thinking":0,"failed":0,"images":0},
+    {"kind":"message","key":"a3","message":"#a3","sources":["#a3"]}
+  ],
+  "bash消息与开头无用户": [
+    {"kind":"message","key":"a0","message":"#a0","sources":["#a0"]},
+    {"kind":"message","key":"b1","message":"#b1","sources":["#b1"]},
+    {"kind":"process","key":"process-a1","sources":["#a1"],"steps":[{"kind":"thinking","key":"thinking-a1","text":"看输出"},{"kind":"tool","key":"tool-t1","tool":{"id":"t1","name":"bash","failed":false,"denied":false,"running":false,"awaiting":false,"summary":"ls","output":"out","nested":false,"images":[]}}],"actions":1,"thinking":1,"failed":0,"images":0}
+  ],
+  "空列表": []
+}

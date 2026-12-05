@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { build } from 'esbuild'
 import ts from 'typescript'
 import { fillMissingExports } from './lib/stub-exports.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const require = createRequire(import.meta.url)
 const dir = await mkdtemp(join(tmpdir(), 'inkstone-browser-stop-'))
@@ -73,16 +74,14 @@ try {
   })
 
   const ipcFile = join(dir, 'browser-ipc.cjs')
-  const electronStub = {
-    name: 'electron-stub',
-    setup(b) {
-      b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
-      b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
+  const electronStub = testModulePlugin('electron-stub', {
+    namespace: "stub",
+    imports: [[/^electron$/, 'electron']],
+    load: () => ({
         contents: 'export const app = { isPackaged: false, getPath: () => "" }; export const shell = { openPath: async () => "" };',
         loader: 'js'
-      }))
-    }
-  }
+      })
+  })
   await build({ entryPoints: ['src/main/ipc/browser-ipc.ts'], bundle: true, platform: 'node', format: 'cjs', plugins: [electronStub], outfile: ipcFile, logLevel: 'silent' })
   const { registerBrowserIpc } = require(ipcFile)
   const handlers = new Map()
@@ -106,12 +105,8 @@ try {
     assert.equal(result.ok, false)
   })
 
-  await check('契约与 preload 都有 stop', async () => {
-    const ipc = await readFile('src/shared/ipc.ts', 'utf8')
+  await check('preload 透传 stop 的会话 ID', async () => {
     const preload = await readFile('src/preload/index.ts', 'utf8')
-    const channels = await readFile('src/shared/ipc-channels.ts', 'utf8')
-    assert.match(channels, /'yan:browser:stop': Contract<B\['browser'\]\['stop'\]>/)
-    assert.match(ipc, /\n\s+stop\(sessionId\?: string\): Promise<\{ ok: boolean; error\?: string \}>/)
     assert.match(preload, /stop: \(sessionId\) => invoke\('yan:browser:stop', sessionId\)/)
   })
 

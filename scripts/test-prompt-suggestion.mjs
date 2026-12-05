@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -21,8 +21,7 @@ import {
   visibleTurns
 } from '../resources/pi-extensions/prompt-suggestion.js'
 
-let checks = 0
-const ok = (condition, label) => { assert.ok(condition, label); checks++ }
+const { ok, count: checks } = createCountingAssertions()
 const settle = () => new Promise((done) => setTimeout(done, 0))
 
 ok(cleanSuggestion('  "\u7ee7\u7eed\u5427"  \nsecond line') === '\u7ee7\u7eed\u5427', '\u53ea\u53d6\u7b2c\u4e00\u884c\u5e76\u53bb\u6389\u5f15\u53f7')
@@ -349,4 +348,4 @@ try {
   await rm(dir, { recursive: true, force: true })
 }
 
-console.log(`prompt-suggestion: ${checks} checks passed (offline, no model calls)`)
+console.log(`prompt-suggestion: ${checks()} checks passed (offline, no model calls)`)

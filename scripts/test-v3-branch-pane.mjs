@@ -1,5 +1,8 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createTestReport, testGroup as group } from './lib/test-report.mjs'
+import { bundleRendererTestEntry, rendererStubPlugin, writeRendererShims } from './lib/renderer-test-bundle.mjs'
+import { JSX_SHIM, REACT_SHIM_CORE, makeHookRuntime, installSsrGlobals, flushRenders as flush, controlledTransport, treeQueries } from './lib/v3-test-renderer.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -8,44 +11,18 @@ import { join, resolve, normalize } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { fillMissingExports } from './lib/stub-exports.mjs'
+import { bundleRendererTest } from './lib/test-bundle.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const posix = (p) => p.replace(/\\/g, '/')
 
-const report = { pass: 0, fail: 0 }
-function group(name) {
-  process.stdout.write(`\n▌${name}\n`)
-}
-function ok(cond, label, detail) {
-  const pass = !!cond
-  if (pass) report.pass += 1
-  else report.fail += 1
-  const extra = pass ? '' : `  ← 实际: ${detail === undefined ? '' : JSON.stringify(detail)}`
-  process.stdout.write(`${pass ? '  ✓' : '  ✗'} ${label}${extra}\n`)
-  return pass
-}
-
-const REACT_SHIM = `const rt = () => globalThis.__V3_HOOKS
-export const Fragment = Symbol.for('v3.fragment')
-export function useState(init) { return rt().useState(init) }
-export function useEffect(fn, deps) { return rt().useEffect(fn, deps) }
-export function useLayoutEffect(fn, deps) { return rt().useEffect(fn, deps) }
-export function useRef(init) { return rt().useRef(init) }
-export function useMemo(fn) { return fn() }
+const { report, ok } = createTestReport()
+const REACT_SHIM = `${REACT_SHIM_CORE}export function useMemo(fn) { return fn() }
 export function useCallback(fn) { return fn }
-export function useId() { return rt().useId() }
 export function useContext(ctx) { return ctx && '__value' in ctx ? ctx.__value : null }
 export function createContext(value) { return { __isContext: true, __value: value, Provider: (p) => (p ? p.children : null) } }
 export function createElement(type, props, ...children) { const out = props ? { ...props } : {}; if (children.length) out.children = children.length === 1 ? children[0] : children; return { type, props: out, key: out.key === undefined ? null : out.key } }
-export function forwardRef(fn) { return fn }
-export function memo(fn) { return fn }
 export default { Fragment, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useId, useContext, createContext, createElement, forwardRef, memo }
-`
-
-const JSX_SHIM = `import { createElement, Fragment } from './react-shim.mjs'
-export { Fragment }
-export function jsx(type, props, key) { const el = createElement(type, props); if (key !== undefined) el.key = key; return el }
-export const jsxs = jsx
 `
 
 const UI_STUB = `export function Button() { return null }
@@ -82,69 +59,23 @@ const UI_TREE_PATH = normalize(resolve(ROOT, 'src/renderer/src/ui/Tree.tsx'))
 const UI_LISTBOX_PATH = normalize(resolve(ROOT, 'src/renderer/src/ui/ListBox.tsx'))
 const I18N_PATH = normalize(resolve(ROOT, 'src/renderer/src/i18n/index.tsx'))
 
-function makeStubMap() {
-  return new Map(
-    Object.entries({
-      'src/renderer/src/ui/index.ts': UI_STUB,
-      'src/renderer/src/ui/Tree.tsx': TREE_STUB,
-      'src/renderer/src/i18n/index.tsx': I18N_STUB
-    }).map(([rel, src]) => [normalize(resolve(ROOT, rel)), src])
-  )
-}
-
-function stubPlugin(stubMap, reactShimPath, jsxShimPath) {
-  return {
-    name: 'v3-branch-stubs',
-    setup(b) {
-      b.onResolve({ filter: /.*/ }, (args) => {
-        if (args.path === 'react') return { path: reactShimPath }
-        if (args.path === 'react/jsx-runtime') return { path: jsxShimPath }
-        if (args.path === 'react/jsx-dev-runtime') return { path: jsxShimPath }
-        if (args.path === 'lucide-react') return { path: 'v3stub:lucide', namespace: 'v3stub' }
-        if (!args.importer || !args.resolveDir) return undefined
-        const base = resolve(args.resolveDir, args.path)
-        for (const e of ['', '.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.tsx', '/index.js']) {
-          const key = normalize(base + e)
-          if (stubMap.has(key)) return { path: `v3stub:${key}`, namespace: 'v3stub' }
-        }
-        return undefined
-      })
-      b.onLoad({ filter: /.*/, namespace: 'v3stub' }, (args) => {
-        if (args.path === 'v3stub:lucide') return { contents: LUCIDE_STUB, loader: 'js' }
-        const key = args.path.slice('v3stub:'.length)
-        return { contents: fillMissingExports(key, stubMap.get(key) ?? 'export {}'), loader: 'js' }
-      })
-    }
-  }
+const STUB_PATHS = {
+  'src/renderer/src/ui/index.ts': UI_STUB,
+  'src/renderer/src/ui/Tree.tsx': TREE_STUB,
+  'src/renderer/src/i18n/index.tsx': I18N_STUB
 }
 
 async function buildBehaviorBundle(outdir) {
-  const reactShim = join(outdir, 'react-shim.mjs')
-  const jsxShim = join(outdir, 'jsx-shim.mjs')
-  await writeFile(reactShim, REACT_SHIM)
-  await writeFile(jsxShim, JSX_SHIM)
-  const entryFile = join(outdir, 'branch-entry.ts')
-  await writeFile(
-    entryFile,
+  const shims = await writeRendererShims(outdir, REACT_SHIM)
+  const plugin = rendererStubPlugin({
+    name: 'v3-branch-stubs', root: ROOT, paths: STUB_PATHS, packages: { 'lucide-react': LUCIDE_STUB }, shims
+  })
+  return bundleRendererTestEntry(join(outdir, 'branch-entry.ts'),
     `export { parseTreePayload } from '${posix(resolve(ROOT, 'src/shared/native-session'))}'
 export { BranchTree, BranchGraph, loadBranchTree, navigateBranch, branchText } from '${posix(resolve(ROOT, 'src/renderer/src/features/session/BranchTree'))}'
 export { Badge, Button, IconButton, Spinner } from '${posix(UI_INDEX_PATH)}'
-`
-  )
-  const outfile = join(outdir, 'branch-bundle.mjs')
-  await build({
-    entryPoints: [entryFile],
-    outfile,
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
-    logLevel: 'silent',
-    jsx: 'automatic',
-    resolveExtensions: ['.tsx', '.ts', '.jsx', '.js', '.mjs', '.json'],
-    loader: { '.css': 'empty' },
-    plugins: [stubPlugin(makeStubMap(), reactShim, jsxShim)]
-  })
-  return outfile
+`,
+    join(outdir, 'branch-bundle.mjs'), plugin)
 }
 
 async function buildRacBundle(outdir) {
@@ -192,138 +123,10 @@ async function buildRacBundle(outdir) {
   return outfile
 }
 
-function makeHookRuntime() {
-  const rt = {
-    cells: [],
-    idx: 0,
-    effects: [],
-    dirty: false,
-    seq: 0,
-    slot(kind) {
-      const i = rt.idx++
-      let c = rt.cells[i]
-      if (!c || c.kind !== kind) c = rt.cells[i] = { kind, has: false, value: undefined, deps: undefined }
-      return c
-    },
-    useState(init) {
-      const c = rt.slot('state')
-      if (!c.has) {
-        c.value = typeof init === 'function' ? init() : init
-        c.has = true
-      }
-      const set = (v) => {
-        const next = typeof v === 'function' ? v(c.value) : v
-        if (!Object.is(next, c.value)) {
-          c.value = next
-          rt.dirty = true
-        }
-      }
-      return [c.value, set]
-    },
-    useRef(init) {
-      const c = rt.slot('ref')
-      if (!c.has) {
-        c.value = { current: init }
-        c.has = true
-      }
-      return c.value
-    },
-    useEffect(fn, deps) {
-      const c = rt.slot('effect')
-      const prev = c.deps
-      const changed = !c.has || deps === undefined || deps.length !== prev.length || deps.some((d, i) => !Object.is(d, prev[i]))
-      if (changed) {
-        c.deps = deps ? [...deps] : undefined
-        c.has = true
-        rt.effects.push(fn)
-      }
-    },
-    useId() {
-      return `v3id-${rt.seq++}`
-    },
-    render(Component, props) {
-      let tree
-      let guard = 0
-      do {
-        rt.dirty = false
-        rt.idx = 0
-        rt.effects = []
-        tree = Component(props || {})
-        for (const fn of rt.effects) fn()
-      } while (rt.dirty && ++guard < 100)
-      if (guard >= 100) throw new Error('浅渲染未收敛（疑似 effect 里无限 setState）')
-      return tree
-    }
-  }
-  return rt
-}
-
-async function flush(rt, Component, props, rounds = 6) {
-  let tree = null
-  for (let i = 0; i < rounds; i += 1) {
-    await Promise.resolve()
-    await Promise.resolve()
-    tree = rt.render(Component, props)
-  }
-  return tree
-}
-
-function childrenArray(kids) {
-  if (kids === undefined || kids === null || kids === false || kids === true) return []
-  if (Array.isArray(kids)) return kids.flatMap(childrenArray)
-  return [kids]
-}
-function walk(node, visit) {
-  if (!node || typeof node !== 'object') return
-  visit(node)
-  for (const k of childrenArray(node.props?.children)) walk(k, visit)
-  for (const slot of ['action', 'title']) if (node.props?.[slot] && typeof node.props[slot] === 'object') walk(node.props[slot], visit)
-}
-function findByTestId(node, id) {
-  let hit = null
-  walk(node, (el) => {
-    if (!hit && el?.props?.['data-testid'] === id) hit = el
-  })
-  return hit
-}
-function findAllByTestId(node, id) {
-  const hits = []
-  walk(node, (el) => {
-    if (el?.props?.['data-testid'] === id) hits.push(el)
-  })
-  return hits
-}
-function findByType(node, type) {
-  let hit = null
-  walk(node, (el) => {
-    if (!hit && el?.type === type) hit = el
-  })
-  return hit
-}
-function findAllByType(node, type) {
-  const hits = []
-  walk(node, (el) => {
-    if (el?.type === type) hits.push(el)
-  })
-  return hits
-}
+const { findByTestId, findAllByTestId, findByType, findAllByType } = treeQueries(node => [node.props?.action, node.props?.title])
 
 const ownerA = { key: 'sess-a', sessionId: 'sess-a', sessionFile: 'C:/data/a.jsonl', cwd: 'C:/proj/a', active: true }
 const ownerB = { key: 'sess-b', sessionId: 'sess-b', sessionFile: 'C:/data/b.jsonl', cwd: 'C:/proj/b', active: true }
-
-function controlledTransport() {
-  const pending = []
-  return {
-    calls: [],
-    pending,
-    request(request) {
-      return new Promise((res) => {
-        this.calls.push(request)
-        pending.push({ request, resolve: res })
-      })
-    }
-  }
-}
 
 function treeFixture() {
   return {
@@ -343,40 +146,6 @@ function treeFixture() {
       }
     ],
     leafId: 'a2'
-  }
-}
-
-function installSsrGlobals() {
-  const storage = new Map()
-  globalThis.localStorage = {
-    getItem: (k) => (storage.has(String(k)) ? storage.get(String(k)) : null),
-    setItem: (k, v) => storage.set(String(k), String(v)),
-    removeItem: (k) => storage.delete(String(k)),
-    clear: () => storage.clear()
-  }
-  function ElementShim() {}
-  ElementShim.prototype = { focus() {}, blur() {}, addEventListener() {}, removeEventListener() {} }
-  globalThis.HTMLElement = ElementShim
-  globalThis.Element = ElementShim
-  globalThis.Node = ElementShim
-  globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' })
-  globalThis.window = {
-    yan: new Proxy({}, { get: () => async () => undefined }),
-    HTMLElement: ElementShim,
-    Element: ElementShim,
-    Node: ElementShim,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    getComputedStyle: globalThis.getComputedStyle,
-    screen: { orientation: { angle: 0 } },
-    location: { href: 'http://localhost/' }
-  }
-  globalThis.document = {
-    readyState: 'loading',
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    documentElement: {},
-    visibilityState: 'visible'
   }
 }
 
@@ -597,7 +366,7 @@ async function main() {
     }
     globalThis.__STORE_STATE = storeState
 
-    const stub = makeStubMap()
+    const stub = new Map(Object.entries(STUB_PATHS).map(([rel, source]) => [normalize(resolve(ROOT, rel)), source]))
     const outdir2 = await mkdtemp(join(tmpdir(), 'yan-v3-branch-pane-'))
     const reactShim = join(outdir2, 'react-shim.mjs')
     const jsxShim = join(outdir2, 'jsx-shim.mjs')
@@ -609,16 +378,10 @@ async function main() {
       `export { BranchPane } from '${posix(resolve(ROOT, 'src/renderer/src/features/workbench/BranchPane'))}'\nexport { BranchTree } from '${posix(resolve(ROOT, 'src/renderer/src/features/session/BranchTree'))}'`
     )
     const storePath = normalize(resolve(ROOT, 'src/renderer/src/state/store.ts'))
-    await build({
+    await bundleRendererTest({
       entryPoints: [paneEntry],
       outfile: join(outdir2, 'pane.mjs'),
-      bundle: true,
-      format: 'esm',
-      platform: 'neutral',
-      logLevel: 'silent',
-      jsx: 'automatic',
       resolveExtensions: ['.tsx', '.ts', '.jsx', '.js', '.mjs', '.json'],
-      loader: { '.css': 'empty' },
       plugins: [
         {
           name: 'pane-stubs',

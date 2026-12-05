@@ -5,15 +5,12 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 
 const root = mkdtempSync(join(tmpdir(), 'yan-git-submodule-'))
 const outdir = join(root, 'out')
-await build({
+await bundleTest({
   entryPoints: { 'git-service': 'src/main/git-service.ts', 'git-inspect': 'src/main/git-inspect.ts', snapshots: 'src/main/snapshots.ts' },
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   outdir,
   outExtension: { '.js': '.mjs' },
   external: ['electron'],

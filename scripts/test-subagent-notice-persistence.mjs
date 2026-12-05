@@ -1,25 +1,20 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+
+import { importTestOutput } from './lib/test-bundle.mjs'
 
 const work = await mkdtemp(join(tmpdir(), 'yan-notice-store-'))
 process.env.YAN_DATA_DIR = join(work, 'data')
 process.env.YAN_PI_DIR = join(work, 'pi')
-let checks = 0
-const check = (condition, message) => {
-  assert.ok(condition, message)
-  checks += 1
-  console.log(`✓ ${message}`)
-}
+const { ok: check, count: checks } = createCountingAssertions("✓ ")
 
 try {
   const outfile = join(work, 'notify.mjs')
-  await build({
+  const { createSubagentNotifier, markSubagentResultRead, NOTICE_COALESCE_WINDOW_MS, createSubagentNoticeStore } = await importTestOutput({
     stdin: {
       contents: `
         export { createSubagentNotifier, markSubagentResultRead, NOTICE_COALESCE_WINDOW_MS } from './src/main/subagent-notify'
@@ -29,12 +24,8 @@ try {
       loader: 'ts'
     },
     outfile,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     logLevel: 'silent'
   })
-  const { createSubagentNotifier, markSubagentResultRead, NOTICE_COALESCE_WINDOW_MS, createSubagentNoticeStore } = await import(pathToFileURL(outfile).href)
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   const file = join(work, 'subagent-notices.json')
   const finished = (id, over = {}) => ({
@@ -152,7 +143,7 @@ try {
   const mentions = staleSent.filter((text) => text.includes('sub-gggg0002')).length
   check(mentions === 1, `retry 的旧快照不会让同一条通知重复投递（实际 ${mentions} 次）`)
 
-  console.log(`Subagent notice persistence: ${checks} passed`)
+  console.log(`Subagent notice persistence: ${checks()} passed`)
 } finally {
   await rm(work, { recursive: true, force: true })
 }

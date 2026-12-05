@@ -1,16 +1,15 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { build } from 'esbuild'
+import { bundleTestInMemory } from './lib/test-bundle.mjs'
 import ts from 'typescript'
 import { runNetworkPolicyTests } from './test-network-policy.mjs'
 import { runNetworkBoundaryTests } from './test-network-boundary.mjs'
 
 let checks = 0
 const ok = (condition, message) => { assert.ok(condition, message); checks++ }
-const bundle = await build({
+const bundle = await bundleTestInMemory({
   stdin: { contents: "export * from './src/main/browser/network-policy'; export * from './src/main/browser/network-boundary'", resolveDir: process.cwd(), loader: 'ts' },
-  bundle: true, format: 'esm', platform: 'node', write: false, logLevel: 'silent',
   plugins: [{ name: 'dns-fixture', setup(b) {
     b.onResolve({ filter: /^node:dns\/promises$/ }, () => ({ path: 'dns', namespace: 'fixture' }))
     b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: 'export const lookup = (...args) => globalThis.__dnsFixture(...args)' }))

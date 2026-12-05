@@ -4,7 +4,6 @@ import { homedir } from 'node:os';
 import { join, relative } from 'node:path';
 import { classifyWorkflow, isApiPrompt } from './workflow.mjs';
 const PROBE_TIMEOUT_MS = 1500;
-const IMAGE_CACHE_MS = 30000;
 export function localServiceBase(raw, port) {
     const value = raw?.trim();
     if (!value)

@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { build } from 'esbuild'
 import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
@@ -110,8 +111,7 @@ export async function runPluginMarketTests(ok) {
   ok(!(await searchPiPackages('', 0, async () => new Response('', { status: 503 }))).ok, '目录失败明确返回错误')
   ok(!(await searchPiPackages('', 0, async () => Response.json({ objects: 'bad', total: 1 }))).ok, '拒绝无效目录格式')
   ok(!(await searchPiPackages('', 0, async () => new Response('x'.repeat(1024 * 1024 + 1)))).ok, '目录响应限制大小')
-  const temp = await mkdtemp(join(tmpdir(), 'inkstone-market-'))
-  try {
+  await withTestDir('inkstone-market-', async (temp) => {
     const source = join(temp, 'source'), destination = join(temp, 'download')
     await mkdir(source); await mkdir(destination)
     for (const name of HERMES_PLUGIN_FILES) await writeFile(join(source, name), 'fixture:' + name)
@@ -120,7 +120,7 @@ export async function runPluginMarketTests(ok) {
     let rejected = false
     try { await exportHermesPlugin(source, destination) } catch { rejected = true }
     ok(rejected && (await readFile(join(target, 'plugin.yaml'), 'utf8')) === 'fixture:plugin.yaml', '已有插件目录拒绝覆盖且保留文件')
-  } finally { await rm(temp, { recursive: true, force: true }) }
+  })
   const { addCodegraphMcp } = await import(pathToFileURL('out/test/plugin-market.mjs').href)
   const agentDir = await mkdtemp(join(tmpdir(), 'inkstone-codegraph-'))
   try {
@@ -140,8 +140,7 @@ export async function runPluginMarketTests(ok) {
   } finally { await rm(agentDir, { recursive: true, force: true }) }
   await build({ entryPoints: ['src/main/minecraft-plugin.ts'], outfile: 'out/test/minecraft-plugin.mjs', bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
   const mc = await import(pathToFileURL('out/test/minecraft-plugin.mjs').href)
-  const mcRoot = await mkdtemp(join(tmpdir(), 'inkstone-mc-plugin-'))
-  try {
+  await withTestDir('inkstone-mc-plugin-', async (mcRoot) => {
     const agentDir = join(mcRoot, 'agent')
     const paths = { pluginDir: join(mcRoot, 'yan', 'plugins', 'inkstone-minecraft'), skillsDir: join(mcRoot, 'yan', 'skills'), agentDir, runtime: 'C:/Inkstone/Inkstone.exe', tempDir: join(mcRoot, 'yan', 'tmp') }
     const archive = zipArchive(Object.entries(pluginFiles()))
@@ -229,7 +228,7 @@ export async function runPluginMarketTests(ok) {
     await writeFile(join(skillTarget, 'SKILL.md'), 'someone else')
     const foreignSkill = await install(archive)
     ok(!foreignSkill.ok && /不是砚装的/.test(foreignSkill.error) && (await readFile(join(skillTarget, 'SKILL.md'), 'utf8')) === 'someone else', 'Minecraft 插件：同名技能不是砚装的时拒绝覆盖')
-  } finally { await rm(mcRoot, { recursive: true, force: true }) }
+  })
   await build({ entryPoints: ['src/shared/plugin-catalog.ts'], outfile: 'out/test/plugin-catalog-shared.mjs', bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
   const catalog = await import(pathToFileURL('out/test/plugin-catalog-shared.mjs').href)
   ok(catalog.BUILTIN_PLUGIN_CATALOG.plugins.some((entry) => entry.id === 'inkstone-minecraft' && entry.kind === 'mcp'), '内置插件目录包含 Minecraft 插件')

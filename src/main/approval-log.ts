@@ -1,30 +1,17 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { approvalHeadline, isApprovalChoice, normalizeApprovalFeedback, type ApprovalAnswer, type ApprovalKind, type ApprovalReceipt, type ApprovalRequest } from '../shared/approval'
 import { isSafeSessionId } from './session-id'
 import { YAN_DIR } from './paths'
 import { noticeNewerVersionFile } from './persisted-notice'
 import { pick } from '../shared/ui-lang'
+import { SessionLogStore, unknownFields, type SessionLogDocument } from './session-log-store'
 
 const PER_SESSION_LIMIT = 200
 const TEXT_LIMIT = 200
-const QUARANTINE_LIMIT = 32
 const REASONS_LIMIT = 8
 const KINDS: readonly ApprovalKind[] = ['permission', 'delete', 'danger', 'outside', 'consent', 'move']
 const ENTRY_KEYS = new Set(['id', 'toolCallId', 'subagentId', 'kind', 'tool', 'title', 'reasons', 'choice', 'feedback', 'reviewer', 'askedAt', 'at'])
-const DOCUMENT_KEYS = new Set(['version', 'sessions'])
-
-class UnsupportedVersionError extends Error {}
-
-function unknownFields(source: object, known: ReadonlySet<string>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(source).filter(([key]) => !known.has(key)))
-}
-
-interface ApprovalLogDocument {
-  version: 1
-  sessions: Record<string, ApprovalReceipt[]>
-}
 
 export interface ModelReviewReceiptInput {
   toolCallId: string
@@ -40,14 +27,6 @@ export interface ModelReviewReceiptInput {
 export interface ApprovalLogUpdate {
   sessionId: string
   entries: ApprovalReceipt[]
-}
-
-interface CacheEntry {
-  file: string
-  mtimeMs: number
-  size: number
-  doc: ApprovalLogDocument
-  unsupported: boolean
 }
 
 export function approvalLogPath(): string {
@@ -97,20 +76,6 @@ function sanitizeEntry(raw: unknown): ApprovalReceipt | null {
   }
 }
 
-function sanitizeDocument(raw: unknown): ApprovalLogDocument {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('审批记录文档结构无效')
-  const doc = raw as Record<string, unknown>
-  if (typeof doc.version === 'number' && Number.isInteger(doc.version) && doc.version > 1) throw new UnsupportedVersionError('Unsupported approval log version')
-  if (doc.version !== 1 || !doc.sessions || typeof doc.sessions !== 'object' || Array.isArray(doc.sessions)) throw new Error('审批记录文档结构无效')
-  const out: ApprovalLogDocument = { ...unknownFields(doc, DOCUMENT_KEYS), version: 1, sessions: {} }
-  for (const [sessionId, list] of Object.entries(doc.sessions as Record<string, unknown>)) {
-    if (!isSafeSessionId(sessionId) || !Array.isArray(list)) throw new Error('审批记录会话数据无效')
-    const entries = list.map(sanitizeEntry).filter((item): item is ApprovalReceipt => item !== null)
-    if (entries.length) out.sessions[sessionId] = entries.slice(-PER_SESSION_LIMIT)
-  }
-  return out
-}
-
 export function approvalReceiptOf(request: ApprovalRequest, answer: ApprovalAnswer, at = Date.now()): ApprovalReceipt | null {
   if (!request.toolCallId || !isApprovalChoice(answer.choice)) return null
   return sanitizeEntry({
@@ -128,30 +93,12 @@ export function approvalReceiptOf(request: ApprovalRequest, answer: ApprovalAnsw
   })
 }
 
-export class ApprovalLogStore {
-  private cache: CacheEntry | null = null
-  private readonly quarantined = new Set<string>()
-
-  constructor(private readonly file: () => string = approvalLogPath) {}
-
-  list(sessionId: string | undefined | null): ApprovalReceipt[] {
-    if (!isSafeSessionId(sessionId)) return []
-    return this.read().sessions[sessionId] ?? []
-  }
-
-  forget(sessionId: string | undefined | null): boolean {
-    if (!isSafeSessionId(sessionId)) return false
-    let doc: ApprovalLogDocument
-    try {
-      doc = this.read()
-    } catch {
-      return false
-    }
-    if (this.cache?.unsupported || !(sessionId in doc.sessions)) return false
-    const sessions = { ...doc.sessions }
-    delete sessions[sessionId]
-    this.write({ ...doc, sessions })
-    return true
+export class ApprovalLogStore extends SessionLogStore<ApprovalReceipt> {
+  constructor(file: () => string = approvalLogPath) {
+    super(file, PER_SESSION_LIMIT, sanitizeEntry, {
+      backup: '[approval-log] failed to back up the corrupt file: ',
+      write: '[approval-log] write failed; this receipt was not saved: '
+    })
   }
 
   record(request: ApprovalRequest, answer: ApprovalAnswer, at = Date.now()): ApprovalLogUpdate | null {
@@ -180,7 +127,7 @@ export class ApprovalLogStore {
   private append(sessionId: string | undefined, entry: ApprovalReceipt): ApprovalLogUpdate | null {
     if (!isSafeSessionId(sessionId)) return null
     const doc = this.read()
-    if (this.cache?.unsupported) {
+    if (this.unsupported) {
       console.warn('[approval-log] the file was written by a newer version; this receipt was not saved to avoid overwriting it')
       noticeNewerVersionFile('approval-log', pick('审批记录由更新版本的砚写入，当前版本不再写入新的审批记录，以免覆盖。请升级到最新版本。', 'The approval log was written by a newer version of Inkstone. This version stops adding approval records so it does not overwrite it. Please update.'))
       return null
@@ -192,75 +139,8 @@ export class ApprovalLogStore {
     return { sessionId, entries }
   }
 
-  private read(): ApprovalLogDocument {
-    const file = this.file()
-    let stamp: { mtimeMs: number; size: number }
-    try {
-      const info = statSync(file)
-      stamp = { mtimeMs: info.mtimeMs, size: info.size }
-    } catch (error) {
-      this.cache = null
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { version: 1, sessions: {} }
-      throw error
-    }
-    const cached = this.cache
-    if (cached && cached.file === file && cached.mtimeMs === stamp.mtimeMs && cached.size === stamp.size) return cached.doc
-    let raw: string
-    try {
-      raw = readFileSync(file, 'utf8')
-    } catch (error) {
-      this.cache = null
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { version: 1, sessions: {} }
-      throw error
-    }
-    let doc: ApprovalLogDocument
-    let unsupported = false
-    try {
-      doc = sanitizeDocument(JSON.parse(raw))
-    } catch (error) {
-      unsupported = error instanceof UnsupportedVersionError
-      if (!unsupported) this.quarantine(file, stamp)
-      doc = { version: 1, sessions: {} }
-    }
-    this.cache = { file, ...stamp, doc, unsupported }
-    return doc
-  }
-
-  private quarantine(file: string, stamp: { mtimeMs: number; size: number }): void {
-    const signature = `${file}|${stamp.mtimeMs}|${stamp.size}`
-    if (this.quarantined.has(signature)) return
-    this.quarantined.add(signature)
-    if (this.quarantined.size > QUARANTINE_LIMIT) {
-      const oldest = this.quarantined.values().next().value
-      if (typeof oldest === 'string') this.quarantined.delete(oldest)
-    }
-    const target = `${file}.corrupt-${Math.round(stamp.mtimeMs)}-${stamp.size}`
-    if (existsSync(target)) return
-    try {
-      copyFileSync(file, target)
-    } catch (error) {
-      console.warn('[approval-log] failed to back up the corrupt file: ', error instanceof Error ? error.message : error)
-    }
-  }
-
-  private write(doc: ApprovalLogDocument): void {
-    const file = this.file()
-    try {
-      mkdirSync(dirname(file), { recursive: true })
-      const temp = `${file}.${process.pid}.${randomUUID()}.tmp`
-      try {
-        writeFileSync(temp, JSON.stringify(doc), { encoding: 'utf8', flag: 'wx' })
-        renameSync(temp, file)
-      } catch (error) {
-        rmSync(temp, { force: true })
-        throw error
-      }
-      const info = statSync(file)
-      this.cache = { file, mtimeMs: info.mtimeMs, size: info.size, doc, unsupported: false }
-    } catch (error) {
-      this.cache = null
-      console.warn('[approval-log] write failed; this receipt was not saved: ', error instanceof Error ? error.message : error)
-    }
+  protected override write(doc: SessionLogDocument<ApprovalReceipt>): void {
+    super.write(doc, this.file())
   }
 }
 

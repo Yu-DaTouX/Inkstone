@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { bundleNeutralTest } from './lib/test-bundle.mjs'
 
 const output = resolve('.tmp/session-command-target/renderer')
 await mkdir(output, { recursive: true })
@@ -16,12 +16,9 @@ globalThis.window = { addEventListener() {}, removeEventListener() {}, location:
 const copied = []
 Object.defineProperty(globalThis, 'navigator', { value: { clipboard: { writeText: async (text) => { copied.push(text) } } }, configurable: true })
 
-await build({
+await bundleNeutralTest({
   entryPoints: ['src/renderer/src/state/store.ts'],
   outfile: resolve(output, 'store.mjs'),
-  bundle: true,
-  format: 'esm',
-  platform: 'neutral',
   logLevel: 'silent',
   define: { 'import.meta.env.DEV': 'false', 'import.meta.env.PROD': 'true' }
 })

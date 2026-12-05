@@ -5,6 +5,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from 'node:os'
 import { deflateSync as zlibDeflate } from 'node:zlib'
 import { shotKit } from '../lib/ui-shots.mjs'
+import { sleep as delay } from '../lib/env.mjs'
 import { buildFakeAdb } from '../lib/fake-adb.mjs'
 import { listFrictionShots, measureUi, openFrictionSession } from '../lib/user-ui.mjs'
 
@@ -39,6 +40,23 @@ function pageServer(title, bg, fg) {
 }
 
 const listen = (server) => new Promise((done) => server.listen(0, '127.0.0.1', () => done(server.address().port)))
+
+async function captureInLight(S, capture, before = 0, after = 0) {
+  await S.theme('light')
+  if (before) await delay(before)
+  await capture()
+  await S.theme('dark')
+  if (after) await delay(after)
+}
+
+function panelVariants(S, panel, { unhover = false, wait = false, fullByDefault = true } = {}) {
+  return async (name, { light = true, full = fullByDefault, target = panel } = {}) => {
+    if (unhover) await S.unhover()
+    if (full) await S.shot(`${name}-dark`)
+    await S.clip(`${name}-panel`, target, 0)
+    if (light) await captureInLight(S, () => S.clip(`${name}-light`, target, 0), wait ? 400 : 0, wait ? 300 : 0)
+  }
+}
 
 async function browserTarget({ kit, ev, until, sleep, log, check, report }) {
   const servers = []
@@ -118,9 +136,7 @@ async function browserTarget({ kit, ev, until, sleep, log, check, report }) {
     await sleep(300)
     await S.shot('browser-03-loading-dark')
     await S.clip('browser-03-loading-toolbar', '.v3-browser__toolbar')
-    await S.theme('light')
-    await S.shot('browser-03-loading-light')
-    await S.theme('dark')
+    await captureInLight(S, () => S.shot('browser-03-loading-light'))
     report.stop = { button: await ev(`(() => { const el = document.querySelector('[data-testid="browser-pane-stop"]'); return el ? el.getAttribute('aria-label') : null })()`) }
     check('浏览器：加载中刷新按钮换成停止', report.stop.button === '停止' || report.stop.button === 'Stop', report.stop)
     report.hover.push(['browser-03-loading-hover-stop', await S.hover('[data-testid="browser-pane-stop"]', 1500)])
@@ -171,9 +187,7 @@ async function browserTarget({ kit, ev, until, sleep, log, check, report }) {
     }
     await sleep(1500)
     await S.shot('browser-05-tabs-dark')
-    await S.theme('light')
-    await S.shot('browser-05-tabs-light')
-    await S.theme('dark')
+    await captureInLight(S, () => S.shot('browser-05-tabs-light'))
     await S.narrow()
     await sleep(800)
     await S.shot('browser-05-tabs-narrow')
@@ -461,9 +475,7 @@ async function filesTarget({ kit: S, ev, sleep, until, check, log, report, newSe
   await S.key('ArrowDown')
   report.focus.push(['files-02-focus-row', await ev(`document.activeElement?.getAttribute('data-tree-path') ?? null`)])
   await S.clip('files-02-focus-row', '[data-testid="v3-files-tree"]', 0)
-  await S.theme('light')
-  await S.clip('files-02-focus-row-light', '[data-testid="v3-files-tree"]', 0)
-  await S.theme('dark')
+  await captureInLight(S, () => S.clip('files-02-focus-row-light', '[data-testid="v3-files-tree"]', 0))
   await modClick(row('src/renderer/src/features/files/files-model.ts'), 2)
   await modClick(row('src/renderer/src/features/files/files-search.ts'), 2)
   await modClick(row('src/renderer/src/features/files/files-text.ts'), 2)
@@ -483,10 +495,7 @@ async function filesTarget({ kit: S, ev, sleep, until, check, log, report, newSe
   await S.clip('files-03-menu-zoom', '[data-testid="v3-files-menu"]', 8)
   await S.hover('[data-testid="v3-files-menu"] [role="menuitem"]', 900, 1)
   await S.shot('files-03-menu-copy-sub-dark')
-  await S.theme('light')
-  await sleep(300)
-  await S.shot('files-03-menu-copy-sub-light')
-  await S.theme('dark')
+  await captureInLight(S, () => S.shot('files-03-menu-copy-sub-light'), 300)
   await S.key('Escape')
   await S.key('Escape')
   await sleep(400)
@@ -609,9 +618,7 @@ async function filesTarget({ kit: S, ev, sleep, until, check, log, report, newSe
   await sleep(800)
   report.files.partialRow = await ev(`!!document.querySelector('[data-testid="v3-files-state-root"], .v3-files-staterow')`)
   await S.clip('files-08-many-bottom', panel, 0)
-  await S.theme('light')
-  await S.clip('files-08-many-bottom-light', panel, 0)
-  await S.theme('dark')
+  await captureInLight(S, () => S.clip('files-08-many-bottom-light', panel, 0))
 
   const denied = spawnSync('icacls', [fx.gone, '/deny', `${process.env.USERNAME}:(RD)`], { encoding: 'utf8' })
   report.files.denied = denied.status
@@ -651,9 +658,7 @@ async function filesTarget({ kit: S, ev, sleep, until, check, log, report, newSe
     await S.unhover()
     await sleep(500)
     await S.clip('files-10-subdir-error-panel', panel, 0)
-    await S.theme('light')
-    await S.clip('files-10-subdir-error-light', panel, 0)
-    await S.theme('dark')
+    await captureInLight(S, () => S.clip('files-10-subdir-error-light', panel, 0))
   } catch (error) {
     log('子目录读失败', String(error))
   }
@@ -665,9 +670,7 @@ async function filesTarget({ kit: S, ev, sleep, until, check, log, report, newSe
   await sleep(500)
   if (report.files.none) {
     await S.clip('files-11-no-cwd-panel', panel, 0)
-    await S.theme('light')
-    await S.clip('files-11-no-cwd-light', panel, 0)
-    await S.theme('dark')
+    await captureInLight(S, () => S.clip('files-11-no-cwd-light', panel, 0))
   }
   await ev(`(window.__yanStore.setState({ peekedSessionId: null, peekedPath: null }), true)`)
   check('文件：无工作目录状态出现', report.files.none)
@@ -746,11 +749,7 @@ async function previewTarget({ kit: S, ev, sleep, until, check, log, report, new
     await sleep(wait)
     return ok
   }
-  const variants = async (name, { light = true, full = true } = {}) => {
-    if (full) await S.shot(`${name}-dark`)
-    await S.clip(`${name}-panel`, panel, 0)
-    if (light) { await S.theme('light'); await S.clip(`${name}-light`, panel, 0); await S.theme('dark') }
-  }
+  const variants = panelVariants(S, panel)
   const visible = (testid) => ev(`!!document.querySelector('[data-testid="${testid}"]')`)
   const states = async () => ev(`[...document.querySelectorAll('[data-testid^="v3-preview-"], [data-testid^="v3-code-"], [data-testid^="v3-pdf-"], [data-testid^="v3-html-"], [data-testid^="v3-canvas-"]')].filter((n) => n.getBoundingClientRect().width > 0).map((n) => n.getAttribute('data-testid')).filter((v, i, a) => a.indexOf(v) === i).slice(0, 30)`)
   const width = await ev(`window.__yanRightPanel.getState().width`)
@@ -931,9 +930,7 @@ async function browserFinalTarget({ kit: S, ev, until, sleep, log, check, report
     check('收尾：错误条标题只写「打不开该页面」，原因另起一行', /端口没有服务在监听|nothing is listening/.test(R.deadPort.reason ?? '') && !/监听|listening/.test(R.deadPort.title ?? ''), R.deadPort)
     await S.shot('bf-04-dead-port-dark')
     await S.clip('bf-04-dead-port-status', '[data-testid="browser-pane-status"]', 0)
-    await S.theme('light')
-    await S.clip('bf-04-dead-port-status-light', '[data-testid="browser-pane-status"]', 0)
-    await S.theme('dark')
+    await captureInLight(S, () => S.clip('bf-04-dead-port-status-light', '[data-testid="browser-pane-status"]', 0))
 
     await ev(`window.yan.browser.navigate(${JSON.stringify(urls[0])})`)
     await until('!s.browserState.loading && !s.browserState.loadError', 15000)
@@ -1075,7 +1072,7 @@ async function branchesTarget({ kit: S, ev, sleep, until, check, log, report, ne
   await openPicker()
   R.many = await pickerInfo()
   await shotPicker('branches-02-many')
-  await S.theme('light'); await sleep(400); await S.clip('branches-02-many-pop-light', picker, 16); await S.theme('dark'); await sleep(300)
+  await captureInLight(S, () => S.clip('branches-02-many-pop-light', picker, 16), 400, 300)
   report.hover.push(['branches-02-busy-hover', await S.hover(`${picker} [role^="menuitem"][aria-disabled="true"]`, 1200, 0)])
   await S.clip('branches-02-busy-hover', picker, 16)
   await S.unhover()
@@ -1113,7 +1110,7 @@ async function branchesTarget({ kit: S, ev, sleep, until, check, log, report, ne
   await sleep(600)
   R.switchFailure = await pickerInfo()
   await shotPicker('branches-06-switch-failed')
-  await S.theme('light'); await sleep(400); await S.clip('branches-06-switch-failed-pop-light', picker, 16); await S.theme('dark'); await sleep(300)
+  await captureInLight(S, () => S.clip('branches-06-switch-failed-pop-light', picker, 16), 400, 300)
   check('分支：切换失败拍到', R.switchFailed, R.switchFailure?.text?.slice(0, 200))
   R.showFilesButton = await ev(`!!document.querySelector('${picker} [data-testid="git-failure-show-files"]')`)
   if (R.showFilesButton) {
@@ -1294,11 +1291,7 @@ async function changesTarget({ kit: S, ev, sleep, until, check, log, report, new
     await sleep(ms)
     await S.unhover()
   }
-  const variants = async (name, { light = true, full = true } = {}) => {
-    if (full) await S.shot(`${name}-dark`)
-    await S.clip(`${name}-panel`, panel, 0)
-    if (light) { await S.theme('light'); await S.clip(`${name}-light`, panel, 0); await S.theme('dark') }
-  }
+  const variants = panelVariants(S, panel)
   const visibleText = () => ev(`(() => { const el = document.querySelector('.changes-pane'); return el ? el.innerText.slice(0, 400) : null })()`)
   const testids = () => ev(`[...document.querySelectorAll('.changes-pane [data-testid]')].filter((n) => n.getBoundingClientRect().width > 0).map((n) => n.getAttribute('data-testid')).filter((v, i, a) => a.indexOf(v) === i).slice(0, 40)`)
   const scrollPane = (to) => ev(`(() => { const els = [...document.querySelectorAll('.changes-pane *')].filter((n) => n.scrollHeight > n.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(n).overflowY)); const el = els.sort((a, b) => b.clientHeight - a.clientHeight)[0]; if (!el) return null; el.scrollTop = ${to === 'end' ? 'el.scrollHeight' : to}; return { cls: el.className.slice(0, 60), top: Math.round(el.scrollTop), height: el.scrollHeight } })()`)
@@ -1359,7 +1352,7 @@ async function changesTarget({ kit: S, ev, sleep, until, check, log, report, new
   await sleep(500)
   R.commitPrimary = await ev(`({ text: document.querySelector('[data-testid="git-primary"]')?.innerText ?? null, reason: document.querySelector('[data-testid="git-primary-reason"]')?.textContent ?? null })`)
   await S.clip('changes-10-commit-typed-panel', panel, 0)
-  await S.theme('light'); await S.clip('changes-10-commit-typed-light', panel, 0); await S.theme('dark')
+  await captureInLight(S, () => S.clip('changes-10-commit-typed-light', panel, 0))
   report.hover.push(['changes-10-commit-primary-hover', await S.hover('[data-testid="git-primary"]', 900, 0)])
   await S.clip('changes-10-commit-primary-hover', panel, 0)
   await S.unhover()
@@ -1377,7 +1370,7 @@ async function changesTarget({ kit: S, ev, sleep, until, check, log, report, new
   await S.unhover()
   R.groupsOpen = await ev(`(() => { const p = document.querySelector('[data-testid="git-commit-panel"]'); if (!p) return null; const r = p.getBoundingClientRect(); const rows = [...p.querySelectorAll('.gitflow-commit__row')].map((n) => { const b = n.getBoundingClientRect(); return { text: n.innerText.replace(/\\s+/g, ' ').slice(0, 60), w: Math.round(b.width), clipped: n.scrollWidth > n.clientWidth + 1 } }); return { h: Math.round(r.height), top: Math.round(r.top), rows } })()`)
   await S.clip('changes-12-groups-open-panel', panel, 0)
-  await S.theme('light'); await S.clip('changes-12-groups-open-light', panel, 0); await S.theme('dark')
+  await captureInLight(S, () => S.clip('changes-12-groups-open-light', panel, 0))
   report.hover.push(['changes-12-hover-stage-row', await S.hover('.gitflow-commit__row', 800, 1)])
   await S.clip('changes-12-hover-stage-row', panel, 0)
   await S.unhover()
@@ -1417,7 +1410,7 @@ async function changesTarget({ kit: S, ev, sleep, until, check, log, report, new
   await sleep(1200)
   await S.unhover()
   await S.clip(`changes-03-mixed-w${altWidth}`, panel, 0)
-  await S.theme('light'); await S.clip(`changes-03-mixed-w${altWidth}-light`, panel, 0); await S.theme('dark')
+  await captureInLight(S, () => S.clip(`changes-03-mixed-w${altWidth}-light`, panel, 0))
   R.scopeNarrow = await ev(`(() => { const b = document.querySelector('.changes-pane__scope'); if (!b) return null; const icon = b.querySelector(':scope > .ui-btn__icon'); return { icon: !!icon && getComputedStyle(icon).display !== 'none', label: b.getAttribute('aria-label') } })()`)
   await ev(`(window.__yanRightPanel.getState().setWidth(${width}), true)`)
   await sleep(1000)
@@ -1535,11 +1528,7 @@ async function terminalTarget({ kit: S, ev, sleep, until, check, log, report, ne
     await sleep(ms)
     await S.unhover()
   }
-  const variants = async (name, { light = true, full = true, target = panel } = {}) => {
-    if (full) await S.shot(`${name}-dark`)
-    await S.clip(`${name}-panel`, target, 0)
-    if (light) { await S.theme('light'); await sleep(400); await S.clip(`${name}-light`, target, 0); await S.theme('dark'); await sleep(300) }
-  }
+  const variants = panelVariants(S, panel, { wait: true })
   const paneInfo = () => ev(`(() => { const p = document.querySelector('[data-testid="terminal-pane"]'); if (!p) return null; const tabs = [...p.querySelectorAll('[data-testid^="terminal-tab-"]')].map((t) => ({ label: t.innerText.replace(/\\s+/g, ' ').trim().slice(0, 60), agent: t.getAttribute('data-agent') === '1', title: (t.getAttribute('title') || t.querySelector('[title]')?.getAttribute('title') || '').slice(0, 120) })); const ids = [...p.querySelectorAll('[data-testid]')].filter((n) => n.getBoundingClientRect().width > 0).map((n) => n.getAttribute('data-testid')).filter((v, i, a) => a.indexOf(v) === i && !v.startsWith('terminal-tab-') && !v.startsWith('terminal-host-')); const head = p.closest('[data-testid="rp-column-0"]')?.querySelector('.rp-sub-title, .term-pane-bar'); return { tabs, ids, head: head ? head.innerText.replace(/\\s+/g, ' ').trim().slice(0, 200) : null, notes: [...p.querySelectorAll('.term-pane-note, .term-pane-exited, .term-pane-badge')].map((n) => n.innerText.trim()) } })()`)
   const focusTerm = () => ev(`(() => { const host = document.querySelector('[data-testid^="terminal-host-"][data-active="1"]'); const ta = host?.querySelector('textarea'); ta?.focus(); return document.activeElement === ta })()`)
   const typeLine = async (line, waitMs = 1500) => {
@@ -1623,7 +1612,7 @@ async function terminalTarget({ kit: S, ev, sleep, until, check, log, report, ne
     await S.key('ArrowRight', { waitMs: 800 })
     R.viewSubmenu = await ev(`[...document.querySelectorAll('[role="menu"]')].filter((n) => n.getBoundingClientRect().width > 0).map((m) => { const r = m.getBoundingClientRect(); return { label: m.getAttribute('aria-label'), left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) } })`)
     await S.shot('terminal-09-view-submenu-dark')
-    await S.theme('light'); await S.shot('terminal-09-view-submenu-light'); await S.theme('dark')
+    await captureInLight(S, () => S.shot('terminal-09-view-submenu-light'))
     await S.key('Escape', { waitMs: 300 })
     await S.key('Escape', { waitMs: 500 })
   }
@@ -1696,7 +1685,7 @@ async function terminalTarget({ kit: S, ev, sleep, until, check, log, report, ne
   if (await S.click('[data-testid="terminal-tab-overflow"]', 900)) {
     R.overflowMenu = await ev(`(() => { const m = document.querySelector('[data-testid="terminal-tab-overflow-menu"]'); if (!m) return null; const r = m.getBoundingClientRect(); return { items: [...m.querySelectorAll('[role^="menuitem"]')].map((i) => i.innerText.replace(/\\s+/g, ' ').trim()), left: Math.round(r.left), right: Math.round(r.right), vw: innerWidth } })()`)
     await S.shot('terminal-04-overflow-menu-dark')
-    await S.theme('light'); await S.shot('terminal-04-overflow-menu-light'); await S.theme('dark')
+    await captureInLight(S, () => S.shot('terminal-04-overflow-menu-light'))
     await S.key('Escape', { waitMs: 500 })
     report.focus.push(['terminal-04-overflow-focus', await ev(`document.activeElement?.getAttribute('data-testid') ?? null`)])
     await S.clip('terminal-04-overflow-focus', panel, 0)
@@ -1709,7 +1698,7 @@ async function terminalTarget({ kit: S, ev, sleep, until, check, log, report, ne
   R.narrow = await paneInfo()
   R.activeVisibleNarrow = await ev(`(() => { const list = document.querySelector('[data-testid="terminal-tabs"]'); const a = list?.querySelector('.ui-ptab[data-active="1"]'); if (!list || !a) return null; const l = list.getBoundingClientRect(); const r = a.getBoundingClientRect(); return { listLeft: Math.round(l.left), listRight: Math.round(l.right), tabLeft: Math.round(r.left), tabRight: Math.round(r.right) } })()`)
   await S.clip(`terminal-04-w${altWidth}`, panel, 0)
-  await S.theme('light'); await S.clip(`terminal-04-w${altWidth}-light`, panel, 0); await S.theme('dark')
+  await captureInLight(S, () => S.clip(`terminal-04-w${altWidth}-light`, panel, 0))
   const tabsState = () => ev(`(() => { const list = document.querySelector('[data-testid="terminal-tabs"]'); const a = list?.querySelector('.ui-ptab[data-active="1"]'); if (!list || !a) return null; const l = list.getBoundingClientRect(); const r = a.getBoundingClientRect(); return { scrollLeft: Math.round(list.scrollLeft), max: list.scrollWidth - list.clientWidth, activeInView: r.left >= l.left - 1 && r.right <= l.right + 1, listWidth: Math.round(l.width), tabWidth: Math.round(r.width), label: a.innerText.trim().slice(0, 80) } })()`)
   const userTabs = await ev(`[...document.querySelectorAll('[data-testid="terminal-tabs"] [data-testid^="terminal-tab-"]:not([data-agent="1"])')].map((n) => n.getAttribute('data-testid'))`)
   for (const id of userTabs ?? []) {
@@ -1879,12 +1868,7 @@ async function logsTarget({ kit: S, ev, sleep, until, check, report, newSession 
   const panel = '[data-testid="rp-column-0"]'
   const width = await ev('window.__yanRightPanel.getState().width')
   R.panelWidth = width
-  const variants = async (name, { light = true, full = true } = {}) => {
-    await S.unhover()
-    if (full) await S.shot(`${name}-dark`)
-    await S.clip(`${name}-panel`, panel, 0)
-    if (light) { await S.theme('light'); await sleep(400); await S.clip(`${name}-light`, panel, 0); await S.theme('dark'); await sleep(300) }
-  }
+  const variants = panelVariants(S, panel, { unhover: true, wait: true })
   const info = () => ev(`(() => { const root = document.querySelector('[data-testid="v3-wb-logs"], [data-testid="v3-wb-logs-empty"]'); if (!root) return null; const r = root.getBoundingClientRect(); const body = root.querySelector('[data-testid="v3-wb-logs-body"]'); const bar = root.querySelector('.wb-logs-bar'); const kids = bar ? [...bar.children].map((n) => { const b = n.getBoundingClientRect(); return { cls: n.className.split(' ')[0], w: Math.round(b.width), h: Math.round(b.height), text: n.innerText?.trim().slice(0, 40) } }) : []; return { testid: root.getAttribute('data-testid'), text: root.innerText.replace(/\\s+/g, ' ').slice(0, 300), top: Math.round(r.top), height: Math.round(r.height), body: body ? { h: body.clientHeight, sh: body.scrollHeight, top: body.scrollTop, w: body.clientWidth, sw: body.scrollWidth } : null, bar: kids } })()`)
   const setLogs = (logs, statuses) => ev(`(window.__yanStore.setState({ logs: ${JSON.stringify(logs)}, statuses: ${JSON.stringify(statuses)} }), true)`)
   const openLogs = async () => {
@@ -2018,12 +2002,7 @@ async function deviceTarget({ kit: S, ev, sleep, until, check, log, report, box 
   const panel = '[data-testid="rp-column-0"]'
   const width = await ev('window.__yanRightPanel.getState().width')
   R.panelWidth = width
-  const variants = async (name, { light = true, full = true } = {}) => {
-    await S.unhover()
-    if (full) await S.shot(`${name}-dark`)
-    await S.clip(`${name}-panel`, panel, 0)
-    if (light) { await S.theme('light'); await sleep(400); await S.clip(`${name}-light`, panel, 0); await S.theme('dark'); await sleep(300) }
-  }
+  const variants = panelVariants(S, panel, { unhover: true, wait: true })
   const info = () => ev(`(() => { const root = document.querySelector('[data-testid="device-pane"]'); if (!root) return null; const canvas = root.querySelector('canvas'); const box = (n) => { if (!n) return null; const r = n.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] }; return { text: root.innerText.replace(/\\s+/g, ' ').slice(0, 300), ids: [...root.querySelectorAll('[data-testid]')].map((n) => n.getAttribute('data-testid')), canvas: canvas && !canvas.hidden ? { w: canvas.width, h: canvas.height, box: box(canvas) } : null, screen: box(root.querySelector('.device-pane__screen')), bars: [...root.querySelectorAll('.device-pane__bar')].map(box), error: root.querySelector('.device-pane__error')?.innerText ?? null, buttons: [...root.querySelectorAll('button')].filter((b) => b.getBoundingClientRect().width > 0).map((b) => b.getAttribute('aria-label') || b.innerText.trim()).slice(0, 20), head: document.querySelector(${JSON.stringify(panel)})?.querySelector('.rp-sub-title, [data-pane-title]')?.innerText ?? null } })()`)
   const setDevices = (lines) => writeFileSync(join(tools, 'devices.txt'), lines.map((line) => `${line}\r\n`).join(''))
   const waitText = (needle, ms = 9000) => until(`(document.querySelector('[data-testid="device-pane"]')?.innerText ?? '').includes(${JSON.stringify(needle)})`, ms, 150)
@@ -2217,11 +2196,7 @@ async function quotaTarget({ kit: S, ev, sleep, until, check, log, report, newSe
     await sleep(700)
     await S.unhover()
   }
-  const variants = async (name, { light = true, full = true, target = panel } = {}) => {
-    if (full) await S.shot(`${name}-dark`)
-    await S.clip(`${name}-panel`, target, 0)
-    if (light) { await S.theme('light'); await sleep(400); await S.clip(`${name}-light`, target, 0); await S.theme('dark'); await sleep(300) }
-  }
+  const variants = panelVariants(S, panel, { wait: true })
   const barClip = async (name) => {
     await ev(`(window.__yanRightPanel.getState().setOpen(false), true)`)
     await sleep(1200)
@@ -2319,9 +2294,7 @@ async function quotaTarget({ kit: S, ev, sleep, until, check, log, report, newSe
   await S.shot('quota-09-resume-dark')
   if (R.resumeShown) {
     await S.clip('quota-09-resume', '[data-testid="quota-resume-bar"]', 24)
-    await S.theme('light'); await sleep(400)
-    await S.clip('quota-09-resume-light', '[data-testid="quota-resume-bar"]', 24)
-    await S.theme('dark'); await sleep(300)
+    await captureInLight(S, () => S.clip('quota-09-resume-light', '[data-testid="quota-resume-bar"]', 24), 400, 300)
   }
   R.resumeBar = await barClip('quota-09-resume-bar')
   await ev(`(() => { window.__yanStore.getState().cancelQuotaResume?.(); return true })()`)
@@ -2355,12 +2328,7 @@ async function contextTarget({ kit: S, ev, sleep, until, check, log, report, new
     await ev(`(() => { const rp = window.__yanRightPanel.getState(); rp.open({ id: 'context', kind: 'context' }); rp.setOpen(true); return true })()`)
     return until(`!!document.querySelector('[data-testid="v3-wb-context"]')`, 15000, 100)
   }
-  const variants = async (name, { light = true, full = true, target = panel } = {}) => {
-    await S.unhover()
-    if (full) await S.shot(`${name}-dark`)
-    await S.clip(`${name}-panel`, target, 0)
-    if (light) { await S.theme('light'); await sleep(400); await S.clip(`${name}-light`, target, 0); await S.theme('dark'); await sleep(300) }
-  }
+  const variants = panelVariants(S, panel, { unhover: true, wait: true })
   const paneText = () => ev(`(() => { const el = document.querySelector('[data-testid="v3-wb-context"]'); if (!el) return null; return { tokens: el.querySelector('[data-testid="v3-wb-ctx-tokens"]')?.textContent ?? null, distance: el.querySelector('[data-testid="v3-wb-ctx-distance"]')?.textContent ?? null, tone: el.querySelector('.wb-ctxw')?.getAttribute('data-tone') ?? null, compaction: el.querySelector('[data-testid="v3-wb-ctx-compaction"]')?.textContent ?? null, history: el.querySelector('[data-testid="v3-wb-ctx-history"]')?.innerText ?? null, sources: [...el.querySelectorAll('[data-testid^="v3-wb-ctx-source-"]')].map((n) => n.getAttribute('data-testid').slice(18) + ':' + (n.querySelector('.wb-ctx-source-count')?.textContent ?? '')), compactDisabled: el.querySelector('[data-testid="v3-wb-ctx-compact"]')?.hasAttribute('disabled') || el.querySelector('[data-testid="v3-wb-ctx-compact"]')?.hasAttribute('data-disabled'), limitNote: el.querySelector('[data-testid="v3-wb-ctx-limit-note"]')?.textContent ?? null, figure: el.querySelector('.wb-ctxw-figure')?.innerText?.replace(/\\s+/g, ' ') ?? null } })()`)
   const scrollPane = (selector) => ev(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.scrollIntoView({ block: 'start' }); return true })()`)
   const barClip = async (name) => {
@@ -2409,7 +2377,7 @@ async function contextTarget({ kit: S, ev, sleep, until, check, log, report, new
   await sleep(1200)
   await S.unhover()
   await S.clip(`context-04-w${altWidth}`, panel, 0)
-  await S.theme('light'); await sleep(400); await S.clip(`context-04-w${altWidth}-light`, panel, 0); await S.theme('dark'); await sleep(300)
+  await captureInLight(S, () => S.clip(`context-04-w${altWidth}-light`, panel, 0), 400, 300)
   await ev(`(window.__yanRightPanel.getState().setWidth(${width}), true)`)
   await sleep(900)
   await barClip('context-04-sessionbar')
@@ -2451,9 +2419,7 @@ async function contextTarget({ kit: S, ev, sleep, until, check, log, report, new
     await sleep(500)
     await S.unhover()
     await S.clip('context-07-failed-history', panel, 0)
-    await S.theme('light'); await sleep(400)
-    await S.clip('context-07-failed-history-light', panel, 0)
-    await S.theme('dark'); await sleep(300)
+    await captureInLight(S, () => S.clip('context-07-failed-history-light', panel, 0), 400, 300)
   }
   report.hover.push(['context-07-failed-tip', await S.hover('[data-testid="v3-wb-ctx-compaction"]', 1500, 0)])
   await S.clip('context-07-failed-tip', panel, 0)
@@ -2469,7 +2435,7 @@ async function contextTarget({ kit: S, ev, sleep, until, check, log, report, new
     await sleep(500)
     await S.unhover()
     await S.clip('context-09-history-many', panel, 0)
-    await S.theme('light'); await sleep(400); await S.clip('context-09-history-many-light', panel, 0); await S.theme('dark'); await sleep(300)
+    await captureInLight(S, () => S.clip('context-09-history-many-light', panel, 0), 400, 300)
   }
   R.historyToggle = await ev(`(() => { const t = document.querySelector('[data-testid="v3-wb-ctx-history-more"]'); if (!t) return null; t.click(); return t.getAttribute('aria-expanded') })()`)
   await sleep(800)
@@ -2522,12 +2488,7 @@ async function prsTarget({ kit: S, ev, sleep, until, check, log, report, box }) 
   const panel = '[data-testid="rp-column-0"]'
   const width = await ev('window.__yanRightPanel.getState().width')
   R.panelWidth = width
-  const variants = async (name, { light = true, full = true } = {}) => {
-    await S.unhover()
-    if (full) await S.shot(`${name}-dark`)
-    await S.clip(`${name}-panel`, panel, 0)
-    if (light) { await S.theme('light'); await sleep(400); await S.clip(`${name}-light`, panel, 0); await S.theme('dark'); await sleep(300) }
-  }
+  const variants = panelVariants(S, panel, { unhover: true, wait: true })
   const info = (selector = '[data-testid="v3-wb-pulls"]') => ev(`(() => { const root = document.querySelector(${JSON.stringify(selector)}); if (!root) return null; const r = root.getBoundingClientRect(); const over = [...root.querySelectorAll('*')].filter((n) => { const b = n.getBoundingClientRect(); return b.width > 0 && (b.right > r.right + 1 || b.left < r.left - 1) }).map((n) => (n.getAttribute('data-testid') || n.className || n.tagName).toString().slice(0, 50)).slice(0, 8); return { text: root.innerText.replace(/\\s+/g, ' ').slice(0, 400), rows: root.querySelectorAll('.gh-pr-row').length, width: Math.round(r.width), overflow: over, ids: [...root.querySelectorAll('[data-testid]')].map((n) => n.getAttribute('data-testid')).filter((id) => !/row-|conflict-|file-/.test(id)).slice(0, 40) } })()`)
   const refresh = async () => { await S.click('[data-testid="gh-pr-refresh"], [data-testid="gh-pr-hint-refresh"]', 300) }
   const kbd = async (selector, name, { shift = true } = {}) => {
@@ -2576,7 +2537,7 @@ async function prsTarget({ kit: S, ev, sleep, until, check, log, report, box }) 
   if (await S.click('[data-testid="gh-pr-filter-open"]', 1200)) {
     R.filterPanel = await info('[data-testid="gh-pr-filter-panel"]')
     await S.shot('prs-02-filter-dark')
-    await S.theme('light'); await sleep(400); await S.shot('prs-02-filter-light'); await S.theme('dark'); await sleep(300)
+    await captureInLight(S, () => S.shot('prs-02-filter-light'), 400, 300)
     await S.key('Escape', { waitMs: 400 })
   }
   if (await S.click('[data-testid="gh-pr-sort"] button', 700)) {
@@ -2678,7 +2639,7 @@ async function prsTarget({ kit: S, ev, sleep, until, check, log, report, box }) 
     R.checkStates = await ev(`[...document.querySelectorAll('.gh-pr-check__state')].map((n) => n.textContent + '|' + (n.getAttribute('title') ?? ''))`)
     check('PR：检查浮层显示中文状态，原词在 title', Array.isArray(R.checkStates) && R.checkStates.length > 0 && R.checkStates.every((s) => !/^[A-Z_]+\|/.test(s)), R.checkStates)
     await S.shot('prs-11-checks-pop-dark')
-    await S.theme('light'); await sleep(400); await S.shot('prs-11-checks-pop-light'); await S.theme('dark'); await sleep(300)
+    await captureInLight(S, () => S.shot('prs-11-checks-pop-light'), 400, 300)
     await S.key('Escape', { waitMs: 400 })
   }
   if (await S.click('[data-testid="gh-pr-agent"]', 900)) { await S.shot('prs-11-agent-menu-dark'); await S.key('Escape', { waitMs: 400 }) }
@@ -2754,7 +2715,7 @@ async function prsTarget({ kit: S, ev, sleep, until, check, log, report, box }) 
   if (await S.click('[data-testid="gh-pr-create-open"]', 1500)) {
     R.create = await info('[data-testid="gh-pr-create"]')
     await S.shot('prs-20-create-dark')
-    await S.theme('light'); await sleep(400); await S.shot('prs-20-create-light'); await S.theme('dark'); await sleep(300)
+    await captureInLight(S, () => S.shot('prs-20-create-light'), 400, 300)
     await S.key('Escape', { waitMs: 500 })
   }
 
@@ -2791,12 +2752,7 @@ async function subagentsTarget({ kit: S, ev, sleep, until, check, log, report, n
   const width = await ev('window.__yanRightPanel.getState().width')
   R.panelWidth = width
   const originalMode = await ev('window.__yanStore.getState().settings?.permissionMode ?? null')
-  const variants = async (name, { light = true, full = true } = {}) => {
-    await S.unhover()
-    if (full) await S.shot(`${name}-dark`)
-    await S.clip(`${name}-panel`, panel, 0)
-    if (light) { await S.theme('light'); await sleep(400); await S.clip(`${name}-light`, panel, 0); await S.theme('dark'); await sleep(300) }
-  }
+  const variants = panelVariants(S, panel, { unhover: true, wait: true })
   const info = () => ev(`(() => { const root = document.querySelector('[data-testid="v3-subagent-pane"], [data-testid="v3-subagent-pane-missing"]'); if (!root) return null; const col = document.querySelector(${JSON.stringify(panel)}); const r = (col || root).getBoundingClientRect(); const over = [...(col || root).querySelectorAll('*')].filter((n) => { const b = n.getBoundingClientRect(); return b.width > 0 && b.right > r.right + 1 }).map((n) => (n.getAttribute('data-testid') || String(n.className) || n.tagName).slice(0, 50)).slice(0, 8); const head = col?.querySelector('[data-testid="v3-subagent-pane-head"]'); const clipped = head ? [...head.querySelectorAll('span')].filter((n) => n.scrollWidth > n.clientWidth + 1).map((n) => n.className) : []; const scroll = root.querySelector('.sa-pane-scroll'); return { state: root.getAttribute('data-state'), head: head?.innerText?.replace(/\\s+/g, ' ') ?? null, clipped, text: root.innerText.replace(/\\s+/g, ' ').slice(0, 300), overflow: over, scroll: scroll ? { h: scroll.clientHeight, sh: scroll.scrollHeight, top: Math.round(scroll.scrollTop) } : null, foot: root.querySelector('[data-testid="v3-subagent-pane-foot"]')?.innerText?.replace(/\\s+/g, ' ').slice(0, 160) ?? null, tools: [...(col?.querySelectorAll('button') ?? [])].filter((b) => b.closest('[data-testid="v3-subagent-pane"]') === null && b.getBoundingClientRect().width > 0).map((b) => b.getAttribute('aria-label') || b.innerText.trim()).slice(0, 12) } })()`)
   const openPane = async (id) => {
     await ev(`(() => { const rp = window.__yanRightPanel.getState(); rp.open({ id: 'subagent:${id}', kind: 'subagent', runId: '${id}' }); rp.setOpen(true); return true })()`)
@@ -2910,12 +2866,7 @@ async function shellTarget({ kit: S, ev, sleep, until, check, log, report, newSe
   const rp = '[data-testid="rp"]'
   const width = await ev('window.__yanRightPanel.getState().width')
   R.panelWidth = width
-  const variants = async (name, { light = true, full = true, target = rp } = {}) => {
-    await S.unhover()
-    if (full) await S.shot(`${name}-dark`)
-    await S.clip(`${name}-panel`, target, 0)
-    if (light) { await S.theme('light'); await sleep(400); await S.clip(`${name}-light`, target, 0); await S.theme('dark'); await sleep(300) }
-  }
+  const variants = panelVariants(S, rp, { unhover: true, wait: true })
   const info = () => ev(`(() => { const root = document.querySelector('[data-testid="rp"]'); if (!root) return null; const r = root.getBoundingClientRect(); const tabs = [...root.querySelectorAll('[role="tab"]')].map((t) => { const b = t.getBoundingClientRect(); return { text: t.innerText.trim().slice(0, 30), w: Math.round(b.width), visible: b.right <= r.right + 1 && b.left >= r.left - 1 && b.width > 0, selected: t.getAttribute('aria-selected') === 'true' } }); const over = [...root.querySelectorAll('*')].filter((n) => { const b = n.getBoundingClientRect(); return b.width > 0 && b.right > r.right + 1 && !n.closest('.t3-tab-strip__scroll') }).map((n) => (n.getAttribute('data-testid') || String(n.className) || n.tagName).slice(0, 50)).slice(0, 8); return { box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)], columns: root.querySelectorAll('[data-rp-column]').length, tabs, overflow: over, all: !!root.querySelector('[data-testid="rp-all-tabs"]'), text: root.innerText.replace(/\\s+/g, ' ').slice(0, 240) } })()`)
   const api = (call) => ev(`(() => { const rp = window.__yanRightPanel.getState(); ${call}; return true })()`)
   const kbd = async (selector, name, target = rp) => {
@@ -2981,7 +2932,7 @@ async function shellTarget({ kit: S, ev, sleep, until, check, log, report, newSe
   }
   if (await S.click('[data-testid="rp-new-tab"]', 900)) {
     await S.shot('shell-03-add-menu-dark')
-    await S.theme('light'); await sleep(400); await S.shot('shell-03-add-menu-light'); await S.theme('dark'); await sleep(300)
+    await captureInLight(S, () => S.shot('shell-03-add-menu-light'), 400, 300)
     await S.key('Escape', { waitMs: 400 })
   }
   R.contextMenu = await ev(`(() => { const a = document.querySelector('[data-testid="rp"] [role="tab"][aria-selected="true"]'); if (!a) return false; const b = a.getBoundingClientRect(); a.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 8, clientY: b.top + 8, button: 2 })); return true })()`)
@@ -3029,7 +2980,7 @@ async function shellTarget({ kit: S, ev, sleep, until, check, log, report, newSe
   await sleep(1200)
   R.drawer = await info()
   await S.shot('shell-10-narrow-drawer-dark')
-  await S.theme('light'); await sleep(400); await S.shot('shell-10-narrow-drawer-light'); await S.theme('dark'); await sleep(300)
+  await captureInLight(S, () => S.shot('shell-10-narrow-drawer-light'), 400, 300)
   await api('rp.closeAll()')
   await sleep(800)
   R.drawerEmpty = await info()
@@ -3438,12 +3389,7 @@ async function treeTarget({ kit: S, ev, sleep, until, check, log, report, newSes
   writeFileSync(join(dir, 'README.md'), '# tree fixture\n')
   const api = (call) => ev(`(() => { const rp = window.__yanRightPanel.getState(); ${call}; return true })()`)
   const info = () => ev(`(() => { const p = document.querySelector(${JSON.stringify(pane)}); if (!p) return { present: false }; const r = p.getBoundingClientRect(); const over = [...p.querySelectorAll('*')].filter((n) => { const b = n.getBoundingClientRect(); return b.width > 0 && b.right > r.right + 1 && !n.closest('svg') }).map((n) => (n.getAttribute('data-testid') || String(n.className) || n.tagName).slice(0, 50)).slice(0, 8); const clipped = [...p.querySelectorAll('.branch-graph__text, .branch-foot__hint, .branch-note, .branch-label')].filter((n) => n.getBoundingClientRect().width > 0 && n.scrollWidth > n.clientWidth + 1).map((n) => n.textContent.trim().slice(0, 40)).slice(0, 8); const graph = p.querySelector('.branch-graph__lines'); return { present: true, box: [Math.round(r.left), Math.round(r.width), Math.round(r.height)], state: p.querySelector('[data-testid^="branch-tree"]')?.getAttribute('data-testid'), rows: p.querySelectorAll('[data-entry-id]').length, lanes: graph ? Math.round(graph.getBoundingClientRect().width) : 0, overflow: over, clipped, text: p.innerText.replace(/\\s+/g, ' ').slice(0, 300) } })()`)
-  const variants = async (name, { light = true, full = true } = {}) => {
-    await S.unhover()
-    if (full) await S.shot(`${name}-dark`)
-    await S.clip(`${name}-panel`, rp, 0)
-    if (light) { await S.theme('light'); await sleep(400); await S.clip(`${name}-light`, rp, 0); await S.theme('dark'); await sleep(300) }
-  }
+  const variants = panelVariants(S, rp, { unhover: true, wait: true })
   const openPane = async () => {
     await api("rp.setOpen(true); rp.open({ id: 'branch', kind: 'branch' }); rp.activate('branch')")
     await until(`!!document.querySelector(${JSON.stringify(pane)})`, 8000, 100)
@@ -3964,9 +3910,7 @@ async function settingsBatch3({ S, ev, sleep, until, check, report, go, into, sc
     await ev(`document.activeElement?.scrollIntoView?.({ block: 'center' })`)
     await sleep(300)
     await S.clip(`${name}-dark`, modal, 0)
-    await S.theme('light')
-    await S.clip(`${name}-light`, modal, 0)
-    await S.theme('dark')
+    await captureInLight(S, () => S.clip(`${name}-light`, modal, 0))
     await ev(`document.activeElement?.blur?.()`)
     await S.unhover()
   }
@@ -4377,9 +4321,7 @@ async function settingsTarget({ kit: S, ev, cdp, sleep, until, check, report, ne
   }
   const both = async (name) => {
     await S.clip(`${name}-dark`, modal, 0)
-    await S.theme('light')
-    await S.clip(`${name}-light`, modal, 0)
-    await S.theme('dark')
+    await captureInLight(S, () => S.clip(`${name}-light`, modal, 0))
   }
   const open = async () => {
     await ev(`(window.__yanStore.getState().openSettings(), true)`)
@@ -4422,9 +4364,7 @@ async function settingsTarget({ kit: S, ev, cdp, sleep, until, check, report, ne
     await sleep(1200)
     await S.unhover()
     await S.shot('settings-00-shell-rightpanel-dark')
-    await S.theme('light')
-    await S.shot('settings-00-shell-rightpanel-light')
-    await S.theme('dark')
+    await captureInLight(S, () => S.shot('settings-00-shell-rightpanel-light'))
     if (wasOpen === false) await ev(`(window.__yanRightPanel.getState().setOpen(false), true)`)
     await sleep(600)
   }
@@ -4470,17 +4410,13 @@ async function settingsTarget({ kit: S, ev, cdp, sleep, until, check, report, ne
   await S.key('ArrowDown')
   report.focus.push(['settings-nav-arrow', await ev(`document.activeElement?.getAttribute('data-testid') ?? null`)])
   await S.clip('settings-21-nav-focus-dark', modal, 0)
-  await S.theme('light')
-  await S.clip('settings-21-nav-focus-light', modal, 0)
-  await S.theme('dark')
+  await captureInLight(S, () => S.clip('settings-21-nav-focus-light', modal, 0))
   await ev(`(() => { const c = document.querySelector('.ui-settings__content'); const f = c?.querySelector('button, [role="radio"], input, [role="switch"], [tabindex="0"]'); f?.focus(); return !!f })()`)
   await S.key('Tab')
   await S.key('Tab')
   report.focus.push(['settings-content-focus', await ev(`(document.activeElement?.getAttribute('data-testid') || document.activeElement?.getAttribute('aria-label') || document.activeElement?.tagName || '').slice(0, 60)`)])
   await S.clip('settings-22-content-focus-dark', modal, 0)
-  await S.theme('light')
-  await S.clip('settings-22-content-focus-light', modal, 0)
-  await S.theme('dark')
+  await captureInLight(S, () => S.clip('settings-22-content-focus-light', modal, 0))
   await ev(`document.activeElement?.blur?.()`)
 
   const search = async (text, name) => {
@@ -4489,9 +4425,7 @@ async function settingsTarget({ kit: S, ev, cdp, sleep, until, check, report, ne
     await S.typeText(text, 600)
     R[name] = await ev(`[...document.querySelectorAll('.ui-settings-search__result')].map((n) => n.getAttribute('data-kind') + ':' + n.innerText.replace(/\\s+/g, ' ').trim()).slice(0, 30)`)
     await S.clip(`${name}-dark`, modal, 0)
-    await S.theme('light')
-    await S.clip(`${name}-light`, modal, 0)
-    await S.theme('dark')
+    await captureInLight(S, () => S.clip(`${name}-light`, modal, 0))
   }
   await search('字体', 'settings-30-search-font')
   await search('模型', 'settings-31-search-many')
@@ -4516,9 +4450,7 @@ async function settingsTarget({ kit: S, ev, cdp, sleep, until, check, report, ne
   await ev(`document.querySelector('[data-setting-id="appearance-font-read"]')?.scrollIntoView({ block: 'center' })`)
   await sleep(300)
   await S.clip('settings-40-appearance-font-invalid-dark', modal, 0)
-  await S.theme('light')
-  await S.clip('settings-40-appearance-font-invalid-light', modal, 0)
-  await S.theme('dark')
+  await captureInLight(S, () => S.clip('settings-40-appearance-font-invalid-light', modal, 0))
   await ev(`document.activeElement?.blur?.()`)
   await ev(`window.__yanStore.getState().patchSettings({ fontUi: 'sans', fontUiCustom: '' })`)
   await sleep(500)
@@ -4528,9 +4460,7 @@ async function settingsTarget({ kit: S, ev, cdp, sleep, until, check, report, ne
   await ev(`(() => { const s = window.__yanStore.getState(); return s.patchSettings({ sound: { ...(s.settings?.sound ?? {}), enabled: false } }).then(() => true) })()`)
   await sleep(700)
   await S.clip('settings-41-notifications-off-dark', modal, 0)
-  await S.theme('light')
-  await S.clip('settings-41-notifications-off-light', modal, 0)
-  await S.theme('dark')
+  await captureInLight(S, () => S.clip('settings-41-notifications-off-light', modal, 0))
   await ev(`window.__yanStore.getState().patchSettings({ sound: ${sound} ?? undefined })`)
   await sleep(500)
 
@@ -4592,9 +4522,7 @@ async function settingsTarget({ kit: S, ev, cdp, sleep, until, check, report, ne
         R.sr1[`${page}-${label}`] = await ev(`(() => { const row = document.querySelector('[data-setting-id="${sid}"]'); const c = document.querySelector('.ui-settings__content'); if (!row || !c) return null; const r = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)] }; return { content: Math.round(c.clientWidth - parseFloat(getComputedStyle(c).paddingLeft) - parseFloat(getComputedStyle(c).paddingRight)), row: r(row), label: r(row.querySelector('.ui-setting-row__label')), slider: r(row.querySelector('.settings-range__slider')), value: r(row.querySelector('.settings-range__value')), reset: r(row.querySelector('.settings-range__reset')) } })()`)
         if (label === 'wide') continue
         await S.shot(`settings-70-${label}-${page}-slider-dark`)
-        await S.theme('light')
-        await S.shot(`settings-70-${label}-${page}-slider-light`)
-        await S.theme('dark')
+        await captureInLight(S, () => S.shot(`settings-70-${label}-${page}-slider-light`))
       }
       if (label !== 'wide') await S.wide()
     }
@@ -4608,14 +4536,10 @@ async function settingsTarget({ kit: S, ev, cdp, sleep, until, check, report, ne
       R.audit[`${name}-${label}`] = await S.audit('.ui-settings__content')
       await S.shot(`settings-5${label === 'w880' ? 0 : 1}-${label}-${name}-dark`)
       if (process.env.UI_POLISH_SETTINGS_NARROW_LIGHT === '1') {
-        await S.theme('light')
-        await S.shot(`settings-5${label === 'w880' ? 0 : 1}-${label}-${name}-light`)
-        await S.theme('dark')
+        await captureInLight(S, () => S.shot(`settings-5${label === 'w880' ? 0 : 1}-${label}-${name}-light`))
       }
     }
-    await S.theme('light')
-    await S.shot(`settings-5${label === 'w880' ? 0 : 1}-${label}-${SETTINGS_PAGES.filter(([page]) => narrowPages.includes(page)).at(-1)?.[0] ?? 'devices'}-light`)
-    await S.theme('dark')
+    await captureInLight(S, () => S.shot(`settings-5${label === 'w880' ? 0 : 1}-${label}-${SETTINGS_PAGES.filter(([page]) => narrowPages.includes(page)).at(-1)?.[0] ?? 'devices'}-light`))
     await S.wide()
   }
   await ev(`(window.__yanStore.getState().closeSettings(), true)`)
@@ -4655,11 +4579,7 @@ async function editorTarget({ kit: S, ev, sleep, until, check, log, report, newS
     await sleep(wait)
     return ok
   }
-  const variants = async (name, { light = true, full = false } = {}) => {
-    if (full) await S.shot(`${name}-dark`)
-    await S.clip(`${name}-panel`, panel, 0)
-    if (light) { await S.theme('light'); await S.clip(`${name}-light`, panel, 0); await S.theme('dark') }
-  }
+  const variants = panelVariants(S, panel, { fullByDefault: false })
   const bar = () => ev(`(() => { const b = __vis('[data-testid="v3-preview-editbar"]'); if (!b) return null; const s = b.querySelector('.v3-preview-editstate'); const r = b.getBoundingClientRect(); return { text: b.innerText.replace(/\\s+/g, ' ').trim(), state: s ? { text: s.textContent, clipped: s.scrollWidth > s.clientWidth + 1, w: Math.round(s.clientWidth) } : null, h: Math.round(r.height), buttons: [...b.querySelectorAll('button')].map((n) => ({ text: n.innerText.trim(), disabled: n.disabled, title: n.title, w: Math.round(n.getBoundingClientRect().width) })) } })()`)
   const editorInfo = () => ev(`(() => { const e = __vis('[data-testid="v3-editor"]'); if (!e) return null; const sc = e.querySelector('.cm-scroller'); const g = e.querySelector('.cm-gutters'); const content = e.querySelector('.cm-content'); return { h: Math.round(e.getBoundingClientRect().height), scrollW: sc?.scrollWidth ?? null, clientW: sc?.clientWidth ?? null, gutterW: g ? Math.round(g.getBoundingClientRect().width) : null, font: content ? getComputedStyle(content).fontFamily.slice(0, 60) : null, fontSize: content ? getComputedStyle(content).fontSize : null, focused: !!e.querySelector('.cm-focused'), editable: content?.getAttribute('contenteditable') ?? null } })()`)
   const toggle = '[data-testid="v3-preview-edit-toggle"]'
@@ -4724,7 +4644,7 @@ async function editorTarget({ kit: S, ev, sleep, until, check, log, report, newS
   await S.unhover()
   R.dirtyAlt = await bar()
   await S.clip(`editor-03-dirty-w${altWidth}`, panel, 0)
-  await S.theme('light'); await S.clip(`editor-03-dirty-w${altWidth}-light`, panel, 0); await S.theme('dark')
+  await captureInLight(S, () => S.clip(`editor-03-dirty-w${altWidth}-light`, panel, 0))
   await ev(`(window.__yanRightPanel.getState().setWidth(${width}), true)`)
   await sleep(1000)
   await typeInEditor('')
@@ -4808,7 +4728,7 @@ async function o3TermTarget({ kit: S, ev, sleep, until, check, log, report, newS
   const both = async (name, selector, pad = 0) => {
     await S.theme('dark'); await sleep(300)
     await S.clip(`${name}-dark`, selector, pad)
-    await S.theme('light'); await sleep(300); await S.clip(`${name}-light`, selector, pad); await S.theme('dark'); await sleep(300)
+    await captureInLight(S, () => S.clip(`${name}-light`, selector, pad), 300, 300)
   }
 
   await newSession(dir)
@@ -4841,7 +4761,7 @@ async function o3TermTarget({ kit: S, ev, sleep, until, check, log, report, newS
     R.menu = await ev(`(() => { const m = document.querySelector('[data-testid="terminal-tab-overflow-menu"]'); if (!m) return null; return [...m.querySelectorAll('[role^="menuitem"]')].map((i) => ({ text: i.innerText.replace(/\\s+/g, ' ').trim(), label: i.getAttribute('aria-label'), attention: i.hasAttribute('data-attention'), exited: i.hasAttribute('data-exited'), dot: i.querySelector('.ui-status__dot')?.getAttribute('data-kind') ?? null })) })()`)
     check('终端 o3：菜单项带响铃与退出状态点', !!R.menu?.some((item) => item.dot === 'awaiting') && !!R.menu?.some((item) => item.dot === 'idle'), R.menu)
     await S.shot('o3p3-ta-overflow-menu-dark')
-    await S.theme('light'); await S.shot('o3p3-ta-overflow-menu-light'); await S.theme('dark')
+    await captureInLight(S, () => S.shot('o3p3-ta-overflow-menu-light'))
     await S.key('Escape', { waitMs: 500 })
   }
   await S.unhover()

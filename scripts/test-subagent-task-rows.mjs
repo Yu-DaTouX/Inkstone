@@ -1,16 +1,12 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 
-const dir = await mkdtemp(join(tmpdir(), 'yan-subagent-task-rows-'))
-try {
+await withTestDir('yan-subagent-task-rows-', async (dir) => {
   const outfile = join(dir, 'rows.mjs')
-  await build({ entryPoints: ['src/shared/subagent-task-rows.ts'], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  const rows = await import(pathToFileURL(outfile).href)
+  const rows = await importTestOutput({ entryPoints: ['src/shared/subagent-task-rows.ts'], outfile, logLevel: 'silent' })
 
   const base = {
     id: 'sub-a1', task: '调查登录流程的并发问题\n细节', cwd: '/w', isolation: 'shared-cwd', status: 'running',
@@ -103,6 +99,4 @@ try {
   assert.equal(rows.subagentRowLabel('running', 'Investigate login flow', 'en-US'), 'Investigating login flow')
 
   console.log('test-subagent-task-rows: 通过')
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+})

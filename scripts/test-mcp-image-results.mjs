@@ -1,9 +1,11 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readFile, writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 import { build } from '../node_modules/esbuild/lib/main.js'
+import { bundleTest } from './lib/test-bundle.mjs'
 
 let failed = 0
 const ok = (cond, label) => {
@@ -14,14 +16,10 @@ const ok = (cond, label) => {
   }
 }
 
-const root = await mkdtemp(join(tmpdir(), 'yan-mcp-image-'))
-try {
-  await build({
+await withTestDir('yan-mcp-image-', async (root) => {
+  await bundleTest({
     entryPoints: ['src/main/mcp/tool-service.ts'],
     outfile: 'out/test/mcp-image-tool.mjs',
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
     logLevel: 'silent'
   })
@@ -33,12 +31,9 @@ try {
     platform: 'neutral',
     logLevel: 'silent'
   })
-  await build({
+  await bundleTest({
     entryPoints: ['resources/pi-extensions/capability-guide.js'],
     outfile: 'out/test/mcp-image-guide.mjs',
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     logLevel: 'silent'
   })
   const toolService = await import('../out/test/mcp-image-tool.mjs')
@@ -157,9 +152,7 @@ try {
   ok(sectionsVision.inkstone_computer_use === visionGuide && resultVision === undefined, '支持图片的模型：分区用截图文件引导')
   const flat = hook({ systemPrompt: 'BASE' }, { model: { input: ['text'] } })
   ok(flat?.systemPrompt.startsWith('BASE') && flat.systemPrompt.includes(textGuide), '没有分区时退回拼接系统提示')
-} finally {
-  await rm(root, { recursive: true, force: true })
-}
+})
 
 if (failed > 0) {
   console.log(`\n✗ ${failed} 项失败`)

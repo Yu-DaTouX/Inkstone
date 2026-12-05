@@ -1,17 +1,12 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 
-const root = await mkdtemp(join(tmpdir(), 'inkstone-attention-notice-'))
-
-try {
+await withTestDir('inkstone-attention-notice-', async (root) => {
   const outfile = join(root, 'attention-notice.mjs')
-  await build({ entryPoints: ['src/main/attention-notice.ts'], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  const notices = await import(pathToFileURL(outfile).href)
+  const notices = await importTestOutput({ entryPoints: ['src/main/attention-notice.ts'], outfile, logLevel: 'silent' })
 
   const made = []
   const opened = []
@@ -66,6 +61,4 @@ try {
   assert.equal(notices.terminalNoticeText('zh', undefined, 'npm login').title, '终端在等你')
   assert.equal(notices.terminalNoticeText('zh', 'auth', 'npm login').body, 'npm login')
   console.log('attention-notice: 同会话替换、静音、点击直达与中英文案通过')
-} finally {
-  await rm(root, { recursive: true, force: true })
-}
+})

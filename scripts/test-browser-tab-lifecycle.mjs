@@ -1,9 +1,8 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 import ts from 'typescript'
 
 let checks = 0
@@ -16,12 +15,10 @@ const base = resolve('.tmp/browser-tab-lifecycle')
 await mkdir(base, { recursive: true })
 const dir = await mkdtemp(join(base, 'run-'))
 const cleanupFile = join(dir, 'cleanup.mjs')
-await build({ entryPoints: ['src/main/session-browser-cleanup.ts'], outfile: cleanupFile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-const { closeBrowserForSessions, setSessionBrowserCloser } = await import(pathToFileURL(cleanupFile).href)
+const { closeBrowserForSessions, setSessionBrowserCloser } = await importTestOutput({ entryPoints: ['src/main/session-browser-cleanup.ts'], outfile: cleanupFile, logLevel: 'silent' })
 
 const quotaFile = join(dir, 'quota.mjs')
-await build({ entryPoints: ['src/main/browser/tab-quota.ts'], outfile: quotaFile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-const quota = await import(pathToFileURL(quotaFile).href)
+const quota = await importTestOutput({ entryPoints: ['src/main/browser/tab-quota.ts'], outfile: quotaFile, logLevel: 'silent' })
 
 const source = await readFile('src/main/browser.ts', 'utf8')
 const ast = ts.createSourceFile('browser.ts', source, ts.ScriptTarget.Latest, true)

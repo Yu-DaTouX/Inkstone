@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { comparePiVersions, requirePiUpgrade } from './lib/pi-upgrade-policy.mjs'
 import { bundledPiRuntimeForTest } from './lib/pi-runtime-location.mjs'
-import { catalogKey } from '../resources/pi-extensions/generated/model-capabilities.mjs'
+import { catalogKey } from '../resources/pi-extensions/model-catalog.mjs'
 
 let checks = 0
 const check = (condition, message) => { assert(condition, message); checks++ }

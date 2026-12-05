@@ -1,4 +1,5 @@
 import { runSuite } from './lib/test-suite.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { execFileSync } = await import('node:child_process')
@@ -11,11 +12,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const isolation = await compile('src/main/session-isolation.ts', { external: ['electron'] })
   const stubbedIsolation = await compile('src/main/session-isolation.ts', {
     external: ['electron'],
-    plugins: [{
-      name: 'git-service-stub',
-      setup(build) {
-        build.onResolve({ filter: /[\\/]git-service$|^\.\/git-service$/ }, () => ({ path: 'git-service', namespace: 'stub' }))
-        build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
+    plugins: [testModulePlugin('git-service-stub', {
+      namespace: "stub",
+      imports: [[/[\\/]git-service$|^\.\/git-service$/, 'git-service']],
+      load: () => ({
           loader: 'js',
           contents: [
             '',
@@ -25,9 +25,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
             'export async function refExists() { return false }',
             'export async function resolveRepo() { return null }'
           ].join('\n')
-        }))
-      }
-    }]
+        })
+    })]
   })
 
   const root = mkdtempSync(join(tmpdir(), 'yan-git-hardening-'))

@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const jwt = (claims) => `header.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.signature`
 const fingerprint = (key) => createHash('sha256').update(key).digest('hex').slice(0, 16)
@@ -31,15 +32,13 @@ function fakeSafeStorage() {
   return { state, safeStorage }
 }
 
-const electronStub = {
-  name: 'fake-electron',
-  setup(b) {
-    b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'fake-electron' }))
-    b.onLoad({ filter: /.*/, namespace: 'fake-electron' }, () => ({
+const electronStub = testModulePlugin('fake-electron', {
+  namespace: "fake-electron",
+  imports: [[/^electron$/, 'electron']],
+  load: () => ({
       contents: 'const e = globalThis.__fakeElectron; export const app = e.app; export const safeStorage = e.safeStorage; export const net = e.net; export const shell = e.shell; export default e;'
-    }))
-  }
-}
+    })
+})
 
 async function exists(path) {
   try {

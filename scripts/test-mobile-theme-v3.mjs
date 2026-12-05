@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 
 const themeV3Path = fileURLToPath(new URL('../mobile/src/theme-v3.ts', import.meta.url))
-const generatedPath = fileURLToPath(new URL('../mobile/src/theme.v3.generated.ts', import.meta.url))
+const tokensPath = new URL('../src/renderer/src/design/tokens.json', import.meta.url)
 const themeTsPath = fileURLToPath(new URL('../mobile/src/theme.ts', import.meta.url))
 
 async function loadTs(entry) {
@@ -14,7 +14,10 @@ async function loadTs(entry) {
 }
 
 const v3 = await loadTs(themeV3Path)
-const gen = await loadTs(generatedPath)
+const tokens = JSON.parse(readFileSync(tokensPath, 'utf8'))
+const colors = (index) => Object.fromEntries(Object.entries(tokens.color).map(([key, pair]) => [
+  key.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()), pair[index]
+]))
 
 assert.equal(v3.THEME_V3_ENABLED, true, '手机端使用与电脑端同源的 v3 色板')
 assert.equal(v3.v3Palette('light'), v3.v3PaletteLight, "v3Palette('light') 应返回浅色 v3 色板")
@@ -76,17 +79,19 @@ const mapping = (c) => ({
   onInk: c.onInk
 })
 
-for (const [name, palette, tokens] of [
-  ['v3PaletteLight', v3.v3PaletteLight, gen.v3Light],
-  ['v3PaletteDark', v3.v3PaletteDark, gen.v3Dark]
+for (const [name, palette, expected] of [
+  ['v3PaletteLight', v3.v3PaletteLight, colors(0)],
+  ['v3PaletteDark', v3.v3PaletteDark, colors(1)]
 ]) {
-  const want = mapping(tokens)
+  const want = mapping(expected)
   for (const [key, value] of Object.entries(want)) {
-    assert.equal(palette[key], value, `${name}.${key} 应等于生成令牌，实际 ${palette[key]}，期望 ${value}`)
+    assert.equal(palette[key], value, `${name}.${key} 应等于设计令牌，实际 ${palette[key]}，期望 ${value}`)
   }
   const extra = Object.keys(palette).filter((k) => !(k in want))
   assert.deepEqual(extra, [], `${name} 出现映射表以外的键：${extra.join(', ')}`)
 }
+assert.deepEqual(v3.v3Data.light, tokens.data.map((row) => row[0]), '项目浅色保持设计令牌的顺序')
+assert.deepEqual(v3.v3Data.dark, tokens.data.map((row) => row[1]), '项目深色保持设计令牌的顺序')
 
 function parseColor(input) {
   const s = String(input).trim()

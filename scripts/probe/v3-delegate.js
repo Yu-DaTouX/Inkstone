@@ -1,22 +1,9 @@
 ;(async () => {
   const out = []
-  const check = (condition, label) => {
-    out.push(`  ${condition ? '✓' : '✗'} ${label}`)
-    return !!condition
-  }
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-  const until = async (predicate, timeout = 4000) => {
-    const end = Date.now() + timeout
-    while (Date.now() < end) {
-      try {
-        if (predicate()) return true
-      } catch {
-      }
-      await wait(50)
-    }
-    return false
-  }
-  const q = (testId) => document.querySelector(`[data-testid="${testId}"]`)
+  const probe = window.__yanProbe
+  const { wait, byTestId: q } = probe
+  const check = probe.checkLines(out)
+  const until = (predicate, timeout = 4000) => probe.until(predicate, timeout)
   const store = window.__yanStore
   const setNativeValue = (el, text) => {
     const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set

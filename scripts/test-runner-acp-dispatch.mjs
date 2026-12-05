@@ -1,30 +1,12 @@
 import './lib/test-isolate.mjs'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { withTestDir } from './lib/test-env.mjs'
+import { writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { runSuite } from './lib/test-suite.mjs'
-
-const electronStub = {
-  name: 'electron-stub',
-  setup(b) {
-    b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'fixture' }))
-    b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
-      loader: 'js',
-      contents: [
-        'export const shell = { openPath: async () => "" }',
-        'export const app = { getPath: () => process.env.YAN_DATA_DIR, getLocale: () => "zh-CN", isPackaged: false, getVersion: () => "0.0.0" }',
-        'export const dialog = { showMessageBox: async () => ({ response: 1 }) }',
-        'export const ipcMain = { handle: () => undefined }',
-        'export const BrowserWindow = class {}',
-        'export const safeStorage = { isEncryptionAvailable: () => false, encryptString: (value) => Buffer.from(String(value)), decryptString: (value) => Buffer.from(value).toString() }',
-        'export const nativeImage = { createFromBuffer: () => ({ isEmpty: () => true, resize: () => ({}) }) }',
-        'export const session = { defaultSession: {}, fromPartition: () => ({ setPermissionRequestHandler: () => undefined, setPermissionCheckHandler: () => undefined }) }'
-      ].join('\n')
-    }))
-  }
-}
+import { agentElectronStub } from './lib/electron-test-fixtures.mjs'
 
 const deferred = () => {
   let resolve
@@ -33,8 +15,7 @@ const deferred = () => {
 }
 
 await runSuite(import.meta.url, async (ok) => {
-  const root = await mkdtemp(join(tmpdir(), 'yan-acp-dispatch-'))
-  try {
+  await withTestDir('yan-acp-dispatch-', async (root) => {
     const entry = join(root, 'entry.ts')
     const outfile = join(process.cwd(), 'out', 'test', 'runner-acp-dispatch.mjs')
     const main = (name) => fileURLToPath(new URL(`../src/main/${name}`, import.meta.url)).replace(/\\/g, '/')
@@ -43,7 +24,7 @@ await runSuite(import.meta.url, async (ok) => {
       `export { AntigravityBackend } from '${main('antigravity-backend.ts')}'`,
       `export { StreamLoopGuard, AutoContinueBudget } from '${main('stream-loop-guard.ts')}'`
     ].join('\n'))
-    await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'], plugins: [electronStub] })
+    await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'], plugins: [agentElectronStub] })
     const { AgentController, AntigravityBackend, StreamLoopGuard, AutoContinueBudget } = await import(pathToFileURL(outfile).href)
 
     {
@@ -177,7 +158,5 @@ await runSuite(import.meta.url, async (ok) => {
       budget.restart()
       ok(!budget.spent && budget.version === 2, 'restart 开新任务：版本前进并恢复额度')
     }
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 })

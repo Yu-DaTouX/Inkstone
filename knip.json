@@ -16,6 +16,6 @@
     "src/renderer/auxwin/quick-ask.tsx!"
   ],
   "project": ["src/**/*.{ts,tsx}!"],
-  "ignore": ["src/**/*.stories.tsx", "src/**/*.d.ts", "src/renderer/src/icons/sprite.ts"],
+  "ignore": ["src/**/*.stories.tsx", "src/**/*.d.ts", "src/renderer/src/ui/story-matrix.ts", "src/renderer/src/icons/sprite.ts"],
   "paths": { "@/*": ["./src/renderer/src/*"] }
 }

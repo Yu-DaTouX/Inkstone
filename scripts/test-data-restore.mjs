@@ -1,19 +1,19 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
-const dir = await mkdtemp(join(tmpdir(), 'inkstone-restore-test-'))
-let count = 0
-const digest = (value) => createHash('sha256').update(value).digest('hex')
-const check = (value, message) => { assert.ok(value, message); count++; console.log(`✓ ${message}`) }
-const rejects = async (operation, message) => { await assert.rejects(operation); count++; console.log(`✓ ${message}`) }
-const put = async (path, value) => { await mkdir(dirname(path), { recursive: true }); await writeFile(path, typeof value === 'string' ? value : JSON.stringify(value)) }
-try {
+await withTestDir('inkstone-restore-test-', async (dir) => {
+  let count = 0
+  const digest = (value) => createHash('sha256').update(value).digest('hex')
+  const check = (value, message) => { assert.ok(value, message); count++; console.log(`✓ ${message}`) }
+  const rejects = async (operation, message) => { await assert.rejects(operation); count++; console.log(`✓ ${message}`) }
+  const put = async (path, value) => { await mkdir(dirname(path), { recursive: true }); await writeFile(path, typeof value === 'string' ? value : JSON.stringify(value)) }
   const bundle = join(dir, 'restore.mjs')
   await build({
     stdin: { contents: "export * from './src/main/data-backup.ts'; export * from './src/main/data-restore.ts'; export * from './src/main/data-restore-launch.ts'; export { ArtifactStore } from './src/main/artifacts.ts'", resolveDir: process.cwd() },
@@ -144,6 +144,4 @@ try {
   await put(join(legacy.path, 'manifest.json'), legacyManifest)
   check((await restoreDataBackup(legacy.path, destination)).files === legacyManifest.files.length, '兼容恢复 v1 备份，忽略未定义的来源字段，不伪造缺失的附件和成果')
   console.log(`\n${count} passed`)
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+})

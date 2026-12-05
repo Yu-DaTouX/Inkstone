@@ -1,6 +1,6 @@
 import './lib/test-isolate.mjs'
 import { join } from 'node:path'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 import { runSuite } from './lib/test-suite.mjs'
 import imageLabelsExtension from '../resources/pi-extensions/image-labels.js'
 
@@ -15,12 +15,9 @@ const AVIF_COMPAT_BYTES = Buffer.concat([Buffer.from([0x00, 0x00, 0x00, 0x1c]), 
 
 await runSuite(import.meta.url, async (ok) => {
   const out = join('out', 'test', 'image-mime.mjs')
-  await build({
+  await bundleTest({
     entryPoints: ['src/shared/image-mime.ts'],
     outfile: out,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     logLevel: 'silent'
   })
   const { detectImageMimeFromBytes, detectImageMimeFromBase64, normalizeImageMime, resolveImageMime } = await import('../out/test/image-mime.mjs')

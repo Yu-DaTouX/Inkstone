@@ -1,28 +1,15 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
 const here = (rel) => fileURLToPath(new URL(rel, import.meta.url))
 
 async function loadTs(rel) {
-  const result = await build({
-    entryPoints: [here(rel)],
-    bundle: true,
-    write: false,
-    platform: 'node',
-    format: 'esm',
-    logLevel: 'silent'
-  })
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
+  return importTestBundle({ entryPoints: [here(rel)] })
 }
 
-let checks = 0
-const ok = (condition, label) => {
-  assert.ok(condition, label)
-  checks++
-  console.log(`✓ ${label}`)
-}
+const { ok, count: checks } = createCountingAssertions("✓ ")
 
 const search = await loadTs('../src/renderer/src/features/settings/search/search-model.ts')
 const entries = await loadTs('../src/renderer/src/features/settings/search/entries.ts')
@@ -83,4 +70,4 @@ unsubscribe()
 search.requestSettingReveal({ section: 'appearance', id: 'appearance-theme' })
 ok(fired === countBeforeUnsubscribe, '退订后不再收到通知')
 
-console.log(`v3 设置搜索：命中排序 / 选择器安全 / 定位订阅 ${checks} 项检查通过`)
+console.log(`v3 设置搜索：命中排序 / 选择器安全 / 定位订阅 ${checks()} 项检查通过`)

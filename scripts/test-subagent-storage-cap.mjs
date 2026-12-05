@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -165,8 +166,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     await rm(cacheRoot.dir, { recursive: true, force: true })
   }
 
-  const archivedRoot = await mkdtemp(join(tmpdir(), 'inkstone-subagent-archived-'))
-  try {
+  await withTestDir('inkstone-subagent-archived-', async (archivedRoot) => {
     const dir = archivedRoot
     await mkdir(join(dir, 'sessions'), { recursive: true })
     const write = async (id, ageDays) => {
@@ -187,7 +187,5 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const over = await prune.pruneSubagentArchive(dir, { now, keepDays: 30, keepCount: 0, maxBytes: 2500, archivedKeepCount: 2, settledKeepCount: 0, log: () => {} })
     ok(JSON.stringify(over) === JSON.stringify(['sub-000000a1', 'sub-000000a2', 'sub-000000a3']), '已存档补丁：超上限时从最旧删，不删最近 2 条与不满 60 天的', JSON.stringify(over))
     ok(!existsSync(join(dir, 'sub-000000a1.patch')) && existsSync(join(dir, 'sub-000000a4.patch')) && existsSync(join(dir, 'sub-000000a5.patch')), '已存档补丁：补丁随记录删除，保留的补丁还在')
-  } finally {
-    await rm(archivedRoot, { recursive: true, force: true })
-  }
+  })
 })

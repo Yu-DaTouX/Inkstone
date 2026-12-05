@@ -1,5 +1,7 @@
+import { asRecord as object } from '../../shared/json-object'
+import { defaultNativeConfigReader as readText } from './app-native-witness'
 import { pick } from '../../shared/ui-lang'
-import { readFile, unlink } from 'node:fs/promises'
+import { unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { McpSettingsMutation, McpSettingsResult, McpSettingsService, McpSettingsSnapshot } from '../../shared/mcp-settings'
 import { atomicWrite, nativeMcpTextFingerprint } from './config-write'
@@ -23,15 +25,6 @@ export interface McpSettingsHost {
   isBusy?(): boolean
   nativeConfigChanged: boolean | null
   assertContext?(): void
-}
-
-function object(value: unknown): ObjectValue | null {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as ObjectValue : null
-}
-
-async function readText(path: string): Promise<string | null> {
-  try { return await readFile(path, 'utf8') }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error }
 }
 
 async function readNative(path: string): Promise<Document> {

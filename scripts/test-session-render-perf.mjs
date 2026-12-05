@@ -1,7 +1,8 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { writeFile } from 'node:fs/promises'
+
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -30,8 +31,7 @@ const user = (id, parentId, kids = []) => ({ entry: { id, parentId, type: 'messa
 const assistant = (id, parentId, kids = []) => ({ entry: { id, parentId, type: 'message', message: { role: 'assistant', content: id } }, children: kids })
 
 async function run() {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-render-perf-'))
-  try {
+  await withTestDir('inkstone-render-perf-', async (dir) => {
     const m = await load(dir)
 
     const reads = [call('r1', 'read', { path: 'a.ts' }), call('r2', 'read', { path: 'b.ts' }), call('r3', 'read', { path: 'c.ts' })]
@@ -111,9 +111,7 @@ async function run() {
     assert.equal(m.withoutWrapUpMessages(plainList), plainList)
 
     process.stdout.write('session-render-perf：全部通过\n')
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
 run().catch((error) => {

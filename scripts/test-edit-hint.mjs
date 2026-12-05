@@ -1,12 +1,12 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 import { closestRegion, editMismatchHint, resolveEditPath } from '../resources/pi-extensions/edit-hint.js'
 
-const root = await mkdtemp(join(tmpdir(), 'yan-edit-hint-'))
-try {
+await withTestDir('yan-edit-hint-', async (root) => {
   const file = join(root, 'config.js')
   const lines = ['module.exports = {', '\tretry: 3,', '\ttimeout: 5000,', '\tname: "demo",', '}']
   for (let i = 0; i < 40; i++) lines.push(`// filler ${i}`)
@@ -50,6 +50,4 @@ try {
   const longHint = editMismatchHint({ toolName: 'edit', isError: true, input: { path: 'big.txt', oldText: longOld, newText: '' }, content: notFound() }, root)
   assert.ok(longHint.content.at(-1).text.length < 4300, '长片段截断，不撑爆上下文')
   console.log('edit-hint: ok')
-} finally {
-  await rm(root, { recursive: true, force: true })
-}
+})

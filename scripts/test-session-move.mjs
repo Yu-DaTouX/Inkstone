@@ -1,7 +1,8 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { build } from 'esbuild'
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readFile, readdir, writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { runSuite } from './lib/test-suite.mjs'
@@ -30,8 +31,7 @@ export async function runSessionMoveTests(ok) {
   try { withSessionHeaderCwd('not json\n', 'x') } catch { threw = true }
   ok(threw, '首行不是 JSON 就拒绝')
 
-  const dir = await mkdtemp(join(tmpdir(), 'yan-session-move-'))
-  try {
+  await withTestDir('yan-session-move-', async (dir) => {
     const file = join(dir, 'session.jsonl')
     await writeFile(file, lf, 'utf8')
     const result = await rewriteSessionCwd(file, 'D:\\new\\proj')
@@ -43,9 +43,7 @@ export async function runSessionMoveTests(ok) {
     let failed = false
     try { await rewriteSessionCwd(bad, 'x') } catch { failed = true }
     ok(failed && (await readFile(bad, 'utf8')) === '{"type":"message"}\n' && (await readdir(dir)).length === 2, '改写失败时原文件不动、不留临时文件')
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
 await runSuite(import.meta.url, async (ok) => {

@@ -1,17 +1,16 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { pathToFileURL, fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const dir = await mkdtemp(join(tmpdir(), 'yan-session-list-'))
 const outfile = join(dir, 'session-list.mjs')
-await build({ entryPoints: [join(ROOT, 'src/renderer/src/state/session-list.ts')], bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'error' })
-const { reuseSessionSummaries } = await import(pathToFileURL(outfile).href)
+const { reuseSessionSummaries } = await importTestOutput({ entryPoints: [join(ROOT, 'src/renderer/src/state/session-list.ts')], outfile, logLevel: 'error' })
 await rm(dir, { recursive: true, force: true })
 
 let pass = 0

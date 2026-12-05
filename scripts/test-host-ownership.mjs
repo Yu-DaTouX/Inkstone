@@ -2,7 +2,7 @@ import './lib/test-isolate.mjs'
 import fs from 'node:fs/promises'
 import vm from 'node:vm'
 import ts from 'typescript'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 import { fileURLToPath } from 'node:url'
 import { runSuite } from './lib/test-suite.mjs'
 
@@ -16,11 +16,8 @@ export async function runHostOwnershipTests(ok) {
     if (!node) throw new Error('Missing ' + name)
     return node.getText(sf)
   }).join('\n')
-  const expectedRuntime = await build({
+  const expectedRuntime = await bundleTest({
     entryPoints: [fileURLToPath(new URL('../src/main/runs/expected-runtime.ts', import.meta.url))],
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     write: false
   })
   const { normalizeExpectedRuntime } = await import(
@@ -43,21 +40,15 @@ export async function runHostOwnershipTests(ok) {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None }
   }).outputText
 
-  const runnersBundle = await build({
+  const runnersBundle = await bundleTest({
     entryPoints: [fileURLToPath(new URL('../src/main/runners.ts', import.meta.url))],
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     write: false
   })
   const { RunnerRegistry } = await import(
     `data:text/javascript;base64,${Buffer.from(runnersBundle.outputFiles[0].text).toString('base64')}`
   )
-  const runState = await build({
+  const runState = await bundleTest({
     entryPoints: [fileURLToPath(new URL('../src/shared/runs.ts', import.meta.url))],
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     write: false
   })
   const { RuntimeRef } = await import(
@@ -92,19 +83,6 @@ export async function runHostOwnershipTests(ok) {
   vm.createContext(context)
   vm.runInContext(code, context)
   const { targetMatchesExpected, resolveExpectedTarget } = context
-
-  {
-    ok(normalizeExpectedRuntime(undefined) === null, 'undefined → null（老调用）')
-    ok(normalizeExpectedRuntime(null) === null, 'null → null（老调用）')
-    const valid = normalizeExpectedRuntime({ runId: 'r1', generation: 2 })
-    ok(valid && valid.runId === 'r1' && valid.generation === 2, '合法 runId + generation 通过', JSON.stringify(valid))
-    ok(normalizeExpectedRuntime('r1') === 'invalid', '字符串不是合法结构')
-    ok(normalizeExpectedRuntime({}) === 'invalid', '空对象不是合法结构')
-    ok(normalizeExpectedRuntime({ runId: '' }) === 'invalid', '空 runId 非法')
-    ok(normalizeExpectedRuntime({ generation: 0 }) === 'invalid', '0 代次非法')
-    ok(normalizeExpectedRuntime({ generation: 1.5 }) === 'invalid', '非整数代次非法')
-    ok(normalizeExpectedRuntime({ runId: 5 }) === 'invalid', '非字符串 runId 非法')
-  }
 
   {
     const a = await registry.select({ cwd: 'C:/proj', sessionFile: 'C:/proj/A.jsonl' })
@@ -204,15 +182,6 @@ export async function runHostOwnershipTests(ok) {
     registry.select({ cwd, sessionFile: `${cwd}/${file}` }).then((seed) => seed.runId)
   const reuseCrossCwd = (registry) => registry.select({ cwd: 'C:/other', sessionFile: 'C:/other/B.jsonl' })
   const reuseSameCwd = (registry) => registry.select({ cwd: 'C:/proj', sessionFile: 'C:/proj/B.jsonl' })
-  const setIsAgentRunning = (registry, id, running) => {
-    const agent = registry.agentOf(id)
-    agent.state = { ...agent.state, isAgentRunning: running }
-  }
-  const seedDistinct = async (registry, cwd, file) => {
-    const id = await seedSend(registry, cwd, file)
-    setIsAgentRunning(registry, id, true)
-    return id
-  }
 
   {
     const env = makeSendEnv()

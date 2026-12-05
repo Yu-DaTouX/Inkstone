@@ -1,5 +1,6 @@
 ;(async () => {
   const out = []
+  const { wait: sleep, query: q } = window.__yanProbe
   const log = (s) => out.push(s)
   const fail = (s) => {
     out.push('✗ ' + s)
@@ -9,8 +10,6 @@
     out.push((cond ? '  ✓ ' : '  ✗ ') + s)
     return !!cond
   }
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-  const q = (s) => document.querySelector(s)
   const qa = (s) => [...document.querySelectorAll(s)]
   const composer = window.__yanComposer
   const setVal = (el, v) => composer.set(v, el)

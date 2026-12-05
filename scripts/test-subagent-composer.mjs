@@ -1,13 +1,11 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
-const dir = await mkdtemp(join(tmpdir(), 'yan-subagent-composer-'))
-try {
+await withTestDir('yan-subagent-composer-', async (dir) => {
   const outfile = join(dir, 'composer.mjs')
   await build({ entryPoints: ['src/renderer/src/features/session/subagent-composer.ts'], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
   const { subagentComposerMode, forwardedText } = await import(pathToFileURL(outfile).href)
@@ -27,6 +25,4 @@ try {
   assert.deepEqual(forwardedText('【主会话追加】这是补充\n\n第一行\n\n第二行'), { text: '第一行\n\n第二行', forwarded: true })
   assert.deepEqual(forwardedText('普通消息'), { text: '普通消息', forwarded: false })
   console.log('subagent-composer: 全部通过')
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+})

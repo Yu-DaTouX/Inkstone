@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+
+import { importTestOutput } from './lib/test-bundle.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'yan-async-owner-'))
 process.env.YAN_DATA_DIR = join(root, 'data')
@@ -14,22 +15,18 @@ process.env.YAN_ATTACHMENTS_DIR = join(root, 'attachments')
 
 const outfile = join(process.cwd(), 'out', 'test', 'agent-async-owner.mjs')
 await mkdir(dirname(outfile), { recursive: true })
-await build({
+const { AgentController, createRunsHost } = await importTestOutput({
   stdin: {
     contents: "export { AgentController } from './src/main/agent'; export { createRunsHost } from './src/main/runs-host'",
     resolveDir: process.cwd(),
     loader: 'ts'
   },
   outfile,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
-  plugins: [{
-    name: 'async-owner-electron-boundary',
-    setup(builder) {
-      builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'owner-electron' }))
-      builder.onLoad({ filter: /.*/, namespace: 'owner-electron' }, () => ({
+  plugins: [testModulePlugin('async-owner-electron-boundary', {
+    namespace: "owner-electron",
+    imports: [[/^electron$/, 'electron']],
+    load: () => ({
         loader: 'js',
         contents: `
           export class BrowserWindow {}
@@ -38,19 +35,12 @@ await build({
           export const nativeImage = { createFromBuffer: () => ({ isEmpty: () => true, resize: () => ({}) }) }
           export const safeStorage = { isEncryptionAvailable: () => false }
         `
-      }))
-    }
-  }],
+      })
+  })],
   logLevel: 'silent'
 })
-const { AgentController, createRunsHost } = await import(pathToFileURL(outfile).href)
 
-let checks = 0
-const check = (condition, message) => {
-  assert.ok(condition, message)
-  checks += 1
-  console.log(`✓ ${message}`)
-}
+const { ok: check, count: checks } = createCountingAssertions("✓ ")
 const deferred = () => {
   let release
   const promise = new Promise((resolve) => { release = resolve })
@@ -290,4 +280,4 @@ console.log('--- stop：经运行观察器补发 host 终态 ---')
 }
 
 await rm(root, { recursive: true, force: true })
-console.log(`\n异步归属与停止终态：${checks} 项通过`)
+console.log(`\n异步归属与停止终态：${checks()} 项通过`)

@@ -1,19 +1,12 @@
 import './lib/test-isolate.mjs'
+import { importTestFile as compile } from './lib/test-bundle.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
-
-async function compile(entry, outfile) {
-  await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  return import(pathToFileURL(outfile).href)
-}
 
 async function run() {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-quit-guard-'))
-  try {
+  await withTestDir('inkstone-quit-guard-', async (dir) => {
     const guard = await compile('src/main/quit-guard.ts', join(dir, 'quit-guard.mjs'))
     const { runShutdownSteps } = await compile('src/main/shutdown.ts', join(dir, 'shutdown.mjs'))
     const shutdown = await import(pathToFileURL(join(dir, 'shutdown.mjs')).href)
@@ -109,9 +102,7 @@ async function run() {
     assert.deepEqual((await runShutdownSteps([{ name: 'fresh', run: () => 'ok' }])).map((o) => o.ok), [true])
 
     console.log('test-quit-guard: 全部通过')
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
 await run()

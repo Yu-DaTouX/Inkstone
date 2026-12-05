@@ -190,14 +190,6 @@ export default async function run({ cdp, check, waitFor, sleep, out, newSession,
     await screencast('13-split-add3', NEW_RIGHT, 900)
     await sleep(800)
     await both('14-split3')
-    const clickTitle = async (key) => {
-      const p = await ev(`(() => { const el = document.querySelector('[data-tile-key="${key}"] .v3-split-title'); if (!el) return null; const r = el.getBoundingClientRect(); return { x: Math.round(r.left + Math.min(40, r.width / 2)), y: Math.round(r.top + r.height / 2) } })()`)
-      if (!p) return false
-      await cdp.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y })
-      await cdp.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: p.x, y: p.y, button: 'left', clickCount: 1 })
-      await cdp.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: p.x, y: p.y, button: 'left', clickCount: 1 })
-      return true
-    }
     await screencast('15-split-focus', NEXT, 900)
     await sleep(500)
     await snap('16-split-focused', dir)

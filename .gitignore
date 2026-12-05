@@ -8,6 +8,8 @@ node_modules/
 # ---- 构建产物 ----
 dist/
 out/
+/src/renderer/src/design/tokens.generated.css
+/src/renderer/src/design/tokens.generated.css.*.tmp
 build/*
 !build/icon.ico
 !build/icon.png

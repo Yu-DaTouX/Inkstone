@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 
 const root = process.cwd()
 const workDir = join(root, '.tmp', 'artifact-lint', 'unit')
@@ -12,13 +12,10 @@ await rm(workDir, { recursive: true, force: true })
 await mkdir(workDir, { recursive: true })
 
 const outDir = join(workDir, 'out')
-await build({
+await bundleTest({
   entryPoints: ['src/main/artifact-lint.ts', 'src/main/artifact-preview-command.ts'],
   outdir: outDir,
   outbase: 'src',
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   logLevel: 'silent'
 })
 const { lintArtifactHtml, formatArtifactLint } = await import(pathToFileURL(join(outDir, 'main', 'artifact-lint.js')).href)

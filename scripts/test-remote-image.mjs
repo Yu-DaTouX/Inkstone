@@ -1,17 +1,13 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 import { createServer } from 'node:http'
 
-const dir = await mkdtemp(join(tmpdir(), 'inkstone-remote-image-'))
-try {
+await withTestDir('inkstone-remote-image-', async (dir) => {
   const outfile = join(dir, 'remote-image.mjs')
-  await build({ entryPoints: ['src/main/remote-image.ts'], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  const { fetchRemoteImage, createPinnedFetch, REMOTE_IMAGE_MAX_BYTES } = await import(pathToFileURL(outfile).href)
+  const { fetchRemoteImage, createPinnedFetch, REMOTE_IMAGE_MAX_BYTES } = await importTestOutput({ entryPoints: ['src/main/remote-image.ts'], outfile, logLevel: 'silent' })
 
   const png = Buffer.from('89504e470d0a1a0a', 'hex')
   const respond = (status, headers, body = Buffer.alloc(0)) => new Response(status >= 300 && status < 400 ? null : body, { status, headers })
@@ -99,6 +95,4 @@ try {
   }
 
   console.log('remote-image: gate / private host / redirect / type / size checks passed')
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+})

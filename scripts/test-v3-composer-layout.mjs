@@ -1,26 +1,13 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
-import { build } from 'esbuild'
+import { createCountingAssertions } from './lib/test-report.mjs'
+import { importTestBundle } from './lib/test-bundle.mjs'
 import { fileURLToPath } from 'node:url'
 
-let checks = 0
-const ok = (cond, label) => {
-  assert.ok(cond, label)
-  checks++
-  console.log(`✓ ${label}`)
-}
+const { ok, count: checks } = createCountingAssertions("✓ ")
 
 async function loadLayout() {
-  const result = await build({
-    entryPoints: [fileURLToPath(new URL('../src/renderer/src/features/composer/composer-layout.ts', import.meta.url))],
-    bundle: true,
-    write: false,
-    platform: 'node',
-    format: 'esm',
-    logLevel: 'silent'
-  })
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
+  return importTestBundle({ entryPoints: [fileURLToPath(new URL('../src/renderer/src/features/composer/composer-layout.ts', import.meta.url))] })
 }
 
 const layout = await loadLayout()
@@ -46,4 +33,4 @@ ok(layout.composerPlaceholderKey({ bash: false, session: true, firstRun: false }
 ok(layout.composerPlaceholderKey({ bash: false, session: false, firstRun: true }) === 'composer.phFirst', '占位符：首次使用')
 ok(layout.composerPlaceholderKey({ bash: false, session: false, firstRun: false }) === 'composer.phDraft', '占位符：普通草稿')
 
-console.log(`\n结果：${checks} 项通过`)
+console.log(`\n结果：${checks()} 项通过`)

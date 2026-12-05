@@ -1,36 +1,18 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createTestReport } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { fileURLToPath } from 'node:url'
+import { importTestFile } from './lib/test-bundle.mjs'
 
-const report = { pass: 0, fail: 0 }
-async function check(message, fn) {
-  try {
-    await fn()
-    report.pass += 1
-    process.stdout.write(`  ✓ ${message}\n`)
-  } catch (error) {
-    report.fail += 1
-    process.stdout.write(`  ✗ ${message}\n    ${error instanceof Error ? error.message : String(error)}\n`)
-  }
-}
-
+const { report, check } = createTestReport()
 const root = await mkdtemp(join(tmpdir(), 'yan-preview-drafts-'))
 const sourceOf = (relative) => fileURLToPath(new URL(relative, import.meta.url)).replaceAll('\\', '/')
 const outfile = join(root, 'preview-drafts.mjs')
-await build({
-  entryPoints: [sourceOf('../src/renderer/src/features/preview/preview-drafts.ts')],
-  outfile,
-  bundle: true,
-  format: 'esm',
-  platform: 'node',
-  logLevel: 'silent'
-})
-const d = await import(pathToFileURL(outfile).href)
+const d = await importTestFile(sourceOf('../src/renderer/src/features/preview/preview-drafts.ts'), outfile)
 
 const A = 'C:/p/a.md'
 const B = 'C:/p/b.md'

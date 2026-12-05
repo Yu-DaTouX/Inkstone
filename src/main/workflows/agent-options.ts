@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { hashPrompt } from './prompt-hash'
 import { THINKING_LEVELS } from '../../shared/thinking-levels'
 import { schemaInstruction, schemaProblem, type JsonSchema } from './schema'
 
@@ -79,21 +79,11 @@ export function normalizeAgentCall(prompt: unknown, raw: unknown): { prompt: str
   return { prompt: prompt.trim(), options }
 }
 
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical)
-  if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {}
-    for (const key of Object.keys(value as Record<string, unknown>).sort()) out[key] = canonical((value as Record<string, unknown>)[key])
-    return out
-  }
-  return value
-}
-
 export function promptHash(prompt: string, options: WorkflowAgentOptions): string {
   const keyed: Record<string, unknown> = { ...options }
   delete keyed.label
   delete keyed.timeoutMinutes
-  return createHash('sha256').update(JSON.stringify(canonical({ prompt, ...keyed }))).digest('hex').slice(0, 16)
+  return hashPrompt({ prompt, ...keyed })
 }
 
 export function subagentStartParams(prompt: string, options: WorkflowAgentOptions): Record<string, unknown> {

@@ -1,17 +1,13 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 
-let checks = 0
-const ok = (value, label) => {
-  assert.ok(value, label)
-  checks++
-}
+import { importTestOutput } from './lib/test-bundle.mjs'
+
+const { ok, count: checks } = createCountingAssertions()
 
 for (const [key, value] of Object.entries({
   GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
@@ -25,20 +21,16 @@ const gitc = (cwd, args) => git(cwd, ['-c', 'user.name=yan-test', '-c', 'user.em
 const root = mkdtempSync(join(tmpdir(), 'yan-iso-cleanup-'))
 try {
   const outfile = join(root, 'bundle.mjs')
-  await build({
+  const mod = await importTestOutput({
     stdin: {
       contents: "export * from './src/main/isolation-cleanup.ts'\nexport { discardUnusedIsolation, isolateCwdForConflict } from './src/main/session-isolation.ts'\n",
       resolveDir: resolve('.'),
       loader: 'ts'
     },
     outfile,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     external: ['electron'],
     logLevel: 'silent'
   })
-  const mod = await import(pathToFileURL(outfile).href)
 
   const record = (name, extra = {}) => ({ worktree: join(root, name), repoRoot: root, mainCwd: root, branch: `yan/auto-${name}`, baseBranch: 'main', sessionId: '', createdAt: 0, ...extra })
   const run = async (records, runners, saved = new Set(), now = 10 * 60_000) => {
@@ -114,7 +106,7 @@ try {
   ok(!(await mod.discardUnusedIsolation(committed)), '有新提交：不删')
   ok(existsSync(committed.worktree) && branches().includes(committed.branch), '有提交的工作树与分支都保留')
 
-  console.log(`isolation-cleanup: ${checks} checks passed`)
+  console.log(`isolation-cleanup: ${checks()} checks passed`)
 } finally {
   rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }

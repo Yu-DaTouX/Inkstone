@@ -1,24 +1,24 @@
 import './lib/test-isolate.mjs'
+import { pollFor } from './lib/subagent-test-fixtures.mjs'
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
-const electronFixture = {
-  name: 'electron-fixture',
-  setup(builder) {
-    builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'fixture' }))
-    builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ loader: 'js', contents: [
+const electronFixture = testModulePlugin('electron-fixture', {
+  namespace: "fixture",
+  imports: [[/^electron$/, 'electron']],
+  load: () => ({ loader: 'js', contents: [
       'export const app = { getPath: () => process.env.YAN_DATA_DIR, getLocale: () => "zh-CN", isPackaged: false, getVersion: () => "0.0.0" }',
       'export const BrowserWindow = class {}',
       'export const safeStorage = { isEncryptionAvailable: () => false }',
       'export const nativeImage = { createFromBuffer: () => ({ isEmpty: () => true, resize: () => ({}) }) }',
       'export const session = { defaultSession: {}, fromPartition: () => ({}) }'
-    ].join('\n') }))
-  }
-}
+    ].join('\n') })
+})
 
 const makeRpc = () => {
   const handlers = new Map()
@@ -41,14 +41,7 @@ const makeRpc = () => {
   return rpc
 }
 
-async function waitFor(predicate, timeoutMs = 10000) {
-  const started = Date.now()
-  while (Date.now() - started < timeoutMs) {
-    if (predicate()) return true
-    await new Promise((done) => setTimeout(done, 20))
-  }
-  return predicate()
-}
+const waitFor = (predicate, timeoutMs = 10000) => pollFor(predicate, timeoutMs)
 
 function initRepo(dir) {
   const git = (args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })

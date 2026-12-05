@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { runSuite } from './lib/test-suite.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const FS_STUB = `
 const real = process.getBuiltinModule('fs')
@@ -17,6 +18,7 @@ const guard = () => {
   }
 }
 export const existsSync = (...a) => real.existsSync(...a)
+export const lstatSync = (...a) => real.lstatSync(...a)
 export const mkdirSync = (...a) => real.mkdirSync(...a)
 export const renameSync = (...a) => real.renameSync(...a)
 export const writeFileSync = (...a) => real.writeFileSync(...a)
@@ -29,13 +31,11 @@ export const copyFileSync = (...a) => { counters.copy++; return real.copyFileSyn
 await runSuite(import.meta.url, async (ok, compile) => {
   const { QuestionLogStore } = await compile('src/main/question-log.ts', {
     external: ['electron'],
-    plugins: [{
-      name: 'fs-stub',
-      setup(b) {
-        b.onResolve({ filter: /^node:fs$/ }, () => ({ path: 'fs', namespace: 'fs-stub' }))
-        b.onLoad({ filter: /.*/, namespace: 'fs-stub' }, () => ({ contents: FS_STUB, loader: 'js' }))
-      }
-    }]
+    plugins: [testModulePlugin('fs-stub', {
+      namespace: "fs-stub",
+      imports: [[/^node:fs$/, 'fs']],
+      load: () => ({ contents: FS_STUB, loader: 'js' })
+    })]
   })
   const counters = (globalThis.__qlogFs ??= { stat: 0, read: 0, copy: 0, failCode: null })
   const dir = mkdtempSync(join(tmpdir(), 'yan-qlog-iso-'))

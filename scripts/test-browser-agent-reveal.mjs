@@ -3,8 +3,8 @@ import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+
+import { importTestOutput } from './lib/test-bundle.mjs'
 
 const dir = await mkdtemp(resolve('node_modules/.inkstone-browser-reveal-'))
 let pass = 0
@@ -16,16 +16,12 @@ async function check(label, fn) {
 
 try {
   const file = join(dir, 'push.mjs')
-  await build({
+  const { consumeShellPush } = await importTestOutput({
     stdin: { contents: "export { consumeShellPush } from './src/renderer/src/state/push-consumers'", resolveDir: process.cwd() },
     outfile: file,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     packages: 'external',
     logLevel: 'silent'
   })
-  const { consumeShellPush } = await import(pathToFileURL(file).href)
 
   const makeCtx = () => {
     const calls = { reveal: 0 }

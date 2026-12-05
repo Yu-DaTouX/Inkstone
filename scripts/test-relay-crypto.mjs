@@ -2,12 +2,11 @@ import './lib/test-isolate.mjs'
 import { webcrypto } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 import { runSuite } from './lib/test-suite.mjs'
 
 const load = async (contents, resolveDir) => {
-  const result = await build({ stdin: { contents, resolveDir, loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent' })
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
+  return importTestBundle({ stdin: { contents, resolveDir, loader: 'ts' } })
 }
 
 const VECTOR = {

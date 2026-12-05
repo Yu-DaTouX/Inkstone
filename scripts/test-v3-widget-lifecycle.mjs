@@ -1,19 +1,11 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
 async function loadTs(relativePath) {
   const source = fileURLToPath(new URL(relativePath, import.meta.url))
-  const result = await build({
-    entryPoints: [source],
-    bundle: true,
-    write: false,
-    platform: 'node',
-    format: 'esm',
-    logLevel: 'silent'
-  })
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
+  return importTestBundle({ entryPoints: [source] })
 }
 
 const lifecycle = await loadTs('../src/renderer/src/features/artifacts/widget-lifecycle.ts')

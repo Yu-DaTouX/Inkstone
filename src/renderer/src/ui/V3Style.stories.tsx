@@ -1,5 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
+import { matrixParameters } from './story-matrix'
 import {
   AnimatedHeight,
   AnimatedWidth,
@@ -35,8 +36,6 @@ const meta = {
 
 export default meta
 type Story = StoryObj<typeof meta>
-
-const STATES = (...names: string[]) => names
 
 const SURFACES = [
   ['surface-0', '最底层：窗口外沿与凹陷区'],
@@ -85,12 +84,7 @@ const MOTION_TIERS = [
 
 export const Tokens: Story = {
   name: '令牌 · 表面层级、墨色、信号色',
-  parameters: {
-    stateMatrix: {
-      components: ['Swatch', 'Separator'],
-      states: STATES('default', 'theme-light', 'theme-dark', 'orientation-horizontal')
-    }
-  },
+  parameters: matrixParameters(['Swatch', 'Separator'], ['default', 'theme-light', 'theme-dark', 'orientation-horizontal']),
   render: () => (
     <ThemePair>
       <Section title="表面层级（由深到浅，浮层最亮）">
@@ -129,12 +123,7 @@ export const Tokens: Story = {
 
 export const Typography: Story = {
   name: '字体 · 字号阶梯与双字族',
-  parameters: {
-    stateMatrix: {
-      components: ['Heading', 'Text', 'DiffStat', 'RailValue'],
-      states: STATES('default', 'theme-light', 'theme-dark', 'value-known')
-    }
-  },
+  parameters: matrixParameters(['Heading', 'Text', 'DiffStat', 'RailValue'], ['default', 'theme-light', 'theme-dark', 'value-known']),
   render: () => (
     <ThemePair>
       <Section title="字号阶梯：7 级，相邻级至少差 1px">
@@ -181,12 +170,10 @@ export const Typography: Story = {
 
 export const TerminalElements: Story = {
   name: 'ASCII / 终端元素 · 结构而非纹理',
-  parameters: {
-    stateMatrix: {
-      components: ['AsciiRule', 'AsciiSpark', 'TermSpinner', 'Kbd', 'KbdGroup', 'Badge'],
-      states: STATES('default', 'loading', 'tone-accent', 'theme-light', 'theme-dark')
-    }
-  },
+  parameters: matrixParameters(
+    ['AsciiRule', 'AsciiSpark', 'TermSpinner', 'Kbd', 'KbdGroup', 'Badge'],
+    ['default', 'loading', 'tone-accent', 'theme-light', 'theme-dark']
+  ),
   render: () => (
     <ThemePair>
       <Section title="字符分隔线：回合边界、列表分组">
@@ -229,35 +216,22 @@ export const TerminalElements: Story = {
 
 export const TitlebarToggles: Story = {
   name: '标题栏 · 纯图标开关（位置固定，按下 = 浅底 + 下划线）',
-  parameters: {
-    stateMatrix: {
-      components: ['IconButton'],
-      states: STATES('default', 'selected', 'theme-light', 'theme-dark')
-    }
-  },
+  parameters: matrixParameters(['IconButton'], ['default', 'selected', 'theme-light', 'theme-dark']),
   render: () => <TitlebarDemo />
 }
 
 export const Motion: Story = {
   name: '动效 · 反馈 / 过渡 / 表演三档',
-  parameters: {
-    stateMatrix: {
-      components: ['Button', 'ShimmerText', 'CompletionSweep', 'AsciiSpark'],
-      states: STATES('default', 'loading', 'press'),
-      declared: STATES('press')
-    }
-  },
+  parameters: matrixParameters(['Button', 'ShimmerText', 'CompletionSweep', 'AsciiSpark'], ['default', 'loading', 'press'], ['press']),
   render: () => <MotionDemo />
 }
 
 export const MotionPrimitives: Story = {
   name: '动效基元 · 高度 / 宽度 / 展开 / 收缩头部 / 图标形变 / 列表进出',
-  parameters: {
-    stateMatrix: {
-      components: ['AnimatedHeight', 'AnimatedWidth', 'Expand', 'CondensingHeader', 'MorphIcon', 'MotionList'],
-      states: STATES('default', 'open', 'theme-light', 'theme-dark')
-    }
-  },
+  parameters: matrixParameters(
+    ['AnimatedHeight', 'AnimatedWidth', 'Expand', 'CondensingHeader', 'MorphIcon', 'MotionList'],
+    ['default', 'open', 'theme-light', 'theme-dark']
+  ),
   render: () => <MotionPrimitivesDemo />
 }
 

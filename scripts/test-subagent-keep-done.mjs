@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import { execFileSync } from 'node:child_process'
+import { pollFor, createKeepRepo, recordingRpcFactory as rpcFactory } from './lib/subagent-test-fixtures.mjs'
 import { existsSync, readdirSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, stat, truncate, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -9,63 +9,9 @@ import { runSuite } from './lib/test-suite.mjs'
 const DAY = 24 * 60 * 60 * 1000
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-async function waitFor(predicate, timeoutMs = 8000) {
-  const started = Date.now()
-  while (Date.now() - started < timeoutMs) {
-    if (predicate()) return true
-    await sleep(20)
-  }
-  return predicate()
-}
+const waitFor = (predicate, timeoutMs = 8000) => pollFor(predicate, timeoutMs)
 
-function rpcFactory() {
-  const created = []
-  const createRpc = ({ cwd, args }) => {
-    const handlers = new Map()
-    const rpc = {
-      cwd,
-      args,
-      commands: [],
-      running: false,
-      closed: false,
-      on(event, listener) {
-        handlers.set(event, [...(handlers.get(event) ?? []), listener])
-        return rpc
-      },
-      spawn() { rpc.running = true },
-      async command(type, payload) {
-        rpc.commands.push({ type, payload })
-        return { success: true, data: type === 'get_state' ? {} : undefined }
-      },
-      async close() {
-        rpc.running = false
-        rpc.closed = true
-      },
-      emit(event, ...payload) {
-        for (const listener of handlers.get(event) ?? []) listener(...payload)
-      }
-    }
-    created.push(rpc)
-    return rpc
-  }
-  return { created, createRpc }
-}
-
-const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-
-async function newRepo(base, name) {
-  const repo = join(base, name)
-  await mkdir(repo, { recursive: true })
-  git(repo, 'init', '-q')
-  git(repo, 'config', 'user.email', 'keep@example.invalid')
-  git(repo, 'config', 'user.name', 'keep')
-  git(repo, 'config', 'core.autocrlf', 'false')
-  await writeFile(join(repo, '.gitignore'), 'reports/\n.tmp/\n')
-  await writeFile(join(repo, 'a.txt'), 'base\n')
-  git(repo, 'add', '.')
-  git(repo, 'commit', '-qm', 'base')
-  return repo
-}
+const newRepo = (base, name) => createKeepRepo(base, name, 'reports/\n.tmp/\n')
 
 async function bigOutput(tree) {
   await mkdir(join(tree, '.tmp', 'shots'), { recursive: true })

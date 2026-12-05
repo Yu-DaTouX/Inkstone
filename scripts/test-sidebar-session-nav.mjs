@@ -1,18 +1,15 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const file = (relative) => fileURLToPath(new URL(`../src/renderer/src/${relative}`, import.meta.url)).replace(/\\/g, '/')
 
 async function load(relative) {
-  const bundled = await build({
+  const bundled = await bundleTest({
     stdin: { contents: `export * from ${JSON.stringify(file(relative))}\n`, resolveDir: root, loader: 'ts' },
-    bundle: true,
-    write: false,
-    platform: 'node',
-    format: 'esm'
+    write: false
   })
   return import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`)
 }

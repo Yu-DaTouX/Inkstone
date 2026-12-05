@@ -642,7 +642,7 @@ function getDateStr() {
  * @returns {CcRequestBody}
  */
 function buildCcRequest(openaiReq) {
-  const { model, messages, max_tokens, temperature, tools, stream, reasoning_effort, tool_choice, parallel_tool_calls, prompt_cache_key } = openaiReq;
+  const { model, messages, max_tokens, temperature, tools, reasoning_effort, tool_choice, parallel_tool_calls, prompt_cache_key } = openaiReq;
 
   // 提取系统提示：OpenAI 的 system / developer 都映射为系统提示。
   // 形态对齐 CLI 的 toWireSystem —— **块数组**，非最后一块补 \n，cache_control 逐块保留。
@@ -881,7 +881,6 @@ function createSseTranslator(model, completionId, created) {
   // 是否见过终态 finish 事件。CLI 用同一个标志判定「流是不是被截断了」。
   let sawFinish = false;
   let chunkIndex = 0;
-  let sentRole = false;
   let finishReason = null;
   let unsupportedFinishReason = null;
   // 只承载「上游连接失败族」的 finishReason（见 toOpenAIFinishReason 的说明）：
@@ -920,7 +919,6 @@ function createSseTranslator(model, completionId, created) {
           if (!text) break;
           const delta = chunkIndex === 0 ? { role: 'assistant', content: text } : { content: text };
           chunkIndex++;
-          sentRole = true;
           out.push(makeChunk(completionId, created, model, delta, null, null));
           break;
         }
@@ -1313,6 +1311,98 @@ function createIdleWatchdog(timeoutMs) {
   };
 }
 
+function createLineDecoder() {
+  const decoder = new TextDecoder();
+  let pending = '';
+  return {
+    append(bytes) {
+      const chunk = decoder.decode(bytes, { stream: true });
+      pending += chunk;
+      // 大工具参数可能跨多个 chunk，无换行时无需反复拆分累积的文本。
+      if (!chunk.includes('\n')) return [];
+      const lines = pending.split('\n');
+      pending = lines.pop() || '';
+      return lines;
+    },
+    get pending() { return pending; },
+  };
+}
+
+async function collectCcResponse(reader, mode, onBytes, onEvent) {
+  const decoder = createLineDecoder();
+  const result = {
+    fullText: '', thinkingText: '', toolCalls: [], finishReason: 'stop', sawFinish: false, usage: null, upstreamError: null,
+  };
+  const idle = createIdleWatchdog(NONSTREAM_IDLE_TIMEOUT_MS);
+  try {
+    while (true) {
+      const { done, value } = await Promise.race([reader.read(), idle.arm()]);
+      if (done) return result;
+      onBytes(value.length);
+      for (const line of decoder.append(value)) {
+        const text = line.trim();
+        if (!text || text === '[DONE]' || (mode !== 'messages' && text.startsWith(':'))) continue;
+        let event;
+        try { event = JSON.parse(text); } catch { continue; }
+        try {
+          switch (event.type) {
+            case 'text-delta':
+              result.fullText += event.text || '';
+              break;
+            case 'reasoning-delta':
+              result.thinkingText += event.text || '';
+              break;
+            case 'tool-call':
+              result.toolCalls.push({
+                id: event.toolCallId || ('call_' + randomUUID().slice(0, 8)),
+                type: 'function',
+                function: {
+                  name: event.toolName || '',
+                  arguments: typeof event.input === 'string' ? event.input : JSON.stringify(event.input || {}),
+                },
+              });
+              break;
+            case 'finish-step':
+            case 'finish': {
+              result.sawFinish = true;
+              result.finishReason = mapFinishReason(event.finishReason || 'stop');
+              const usage = event.totalUsage || (mode === 'chat' ? null : event.usage);
+              if (usage) result.usage = usage;
+              break;
+            }
+            case 'error': {
+              const error = mapCcEventError(event);
+              result.upstreamError = error;
+              log('warn', mode === 'messages' ? 'CC error (Anthropic non-stream)' : 'CC stream error (non-stream)', {
+                message: mode === 'responses' && event.error ? event.error.message : event.error?.message || event.message,
+                upstreamStatus: error.reportedStatus,
+                upstreamRetryable: event.error?.isRetryable,
+                code: error.code,
+                mappedTo: error.status,
+              });
+              break;
+            }
+            case 'text-start': case 'text-end': case 'start': case 'start-step':
+            case 'reasoning-start': case 'reasoning-end':
+            case 'provider-metadata': case 'tool-input-start': case 'tool-input-delta': case 'tool-input-end':
+            case 'tool-error':
+              continue;
+            default:
+              log('warn', 'Unknown CC event type', { type: event.type });
+              continue;
+          }
+        } catch (error) {
+          if (mode === 'responses') throw error;
+          if (!event) continue;
+        }
+        onEvent(event.type, result);
+      }
+    }
+  } finally {
+    idle.dispose();
+  }
+}
+
 function sendJSON(res, status, data) {
   const headers = { 'Content-Type': 'application/json' };
   if (data && data.retry_after !== undefined) {
@@ -1661,9 +1751,8 @@ async function handleChatCompletions(req, res) {
     if (stream) {
       // ── 流式响应 ──
       translator = createSseTranslator(model, completionId, created);
-      let buffer = '';
       let started = false; // 延迟写 200 header，超时/output=0 时返回 JSON 429/502 让 SDK 自动重试
-      const decoder = new TextDecoder();
+      const decoder = createLineDecoder();
       reader = ccResponse.body.getReader();
 
       const idle = createIdleWatchdog(STREAM_IDLE_TIMEOUT_MS);
@@ -1675,15 +1764,7 @@ async function handleChatCompletions(req, res) {
           if (aborted) break;
           bytesReceived += value.length;
 
-          const chunkText = decoder.decode(value, { stream: true });
-          buffer += chunkText;
-          // 仅在新到数据含换行时才切分：buffer 中永不残留 '\n'，故无换行即无完整行。
-          // 避免对增长中的超长单行（大 tool-call / tool_result）反复做全量 split —— O(n²) → O(n)。
-          let lines = [];
-          if (chunkText.indexOf('\n') !== -1) {
-            lines = buffer.split('\n');
-            buffer = lines.pop() || '';
-          }
+          const lines = decoder.append(value);
 
           let hadOutput = false;
           for (const line of lines) {
@@ -1715,8 +1796,8 @@ async function handleChatCompletions(req, res) {
           // 成功完成一次请求，重置连续超时计数
           consecutiveTimeouts = 0;
           // 处理剩余 buffer
-          if (buffer.trim()) {
-            const events = translator.parseLine(buffer);
+          if (decoder.pending.trim()) {
+            const events = translator.parseLine(decoder.pending);
             if (events) {
               if (!started) started = true;
               for (const evt of events) res.write(evt);
@@ -1839,94 +1920,10 @@ async function handleChatCompletions(req, res) {
 
       if (!res.writableEnded) res.end();
     } else {
-      // ── 非流式响应（缓冲完整 NDJSON）──
-      let reasoningContent = '';
-      let finishReason = 'stop';
-      let sawFinish = false;
-      let usage = null;
-      let toolCalls = null;
-
       reader = ccResponse.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = '';
-
-      const processLines = () => {
-        const lines = buf.split('\n');
-        buf = lines.pop() || '';
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed || trimmed === '[DONE]' || trimmed.startsWith(':')) continue;
-          try {
-            const event = JSON.parse(trimmed);
-            switch (event.type) {
-              case 'text-delta': lastCcEvent = event.type; fullText += event.text || ''; break;
-              case 'reasoning-delta': lastCcEvent = event.type; reasoningContent += event.text || ''; break;
-              case 'tool-call':
-                lastCcEvent = event.type;
-                toolCalls = toolCalls || [];
-                toolCalls.push({
-                  id: event.toolCallId || ('call_' + randomUUID().slice(0, 8)),
-                  type: 'function',
-                  function: {
-                    name: event.toolName || '',
-                    arguments: typeof event.input === 'string' ? event.input : JSON.stringify(event.input || {}),
-                  },
-                });
-                break;
-              case 'finish-step':
-              case 'finish':
-                lastCcEvent = event.type;
-                sawFinish = true;
-                finishReason = mapFinishReason(event.finishReason || 'stop');
-                if (event.totalUsage) usage = event.totalUsage;
-                break;
-              case 'error':
-                lastCcEvent = event.type;
-                upstreamError = mapCcEventError(event);
-                log('warn', 'CC stream error (non-stream)', {
-                  message: event.error?.message || event.message,
-                  upstreamStatus: upstreamError.reportedStatus,
-                  upstreamRetryable: event.error?.isRetryable,
-                  code: upstreamError.code,
-                  mappedTo: upstreamError.status,
-                });
-                break;
-              // 无内容的事件：与流式翻译器的静默列表保持一致。
-              // text-start / start / start-step / reasoning-start 原先只在流式路径被识别，
-              // 非流式路径会掉进 default 打成 'Unknown CC event type' —— 上游每个响应都会发，
-              // 于是线上刷屏。它们本身不携带内容（内容在 text-delta），纯粹是噪音。
-              case 'text-start': case 'text-end': case 'start': case 'start-step':
-              case 'reasoning-start': case 'reasoning-end':
-              case 'provider-metadata': case 'tool-input-start': case 'tool-input-delta': case 'tool-input-end':
-              case 'tool-error':
-                // Silent - no user-visible content
-                break;
-              default:
-                log('warn', 'Unknown CC event type', { type: event.type });
-                break;
-            }
-          } catch {}
-        }
-      };
-
-      const idle = createIdleWatchdog(NONSTREAM_IDLE_TIMEOUT_MS);
-      // 读循环抛错（闪断）时也必须释放看门狗：否则每次失败尝试都会留下一个 armed 的定时器，
-      // 重试期间累积（流式路径的 finally 已覆盖同一件事）
-      try {
-        while (true) {
-          const result = await Promise.race([reader.read(), idle.arm()]);
-          const { done, value } = result;
-          if (done) break;
-          bytesReceived += value.length;
-          const chunkText = decoder.decode(value, { stream: true });
-          buf += chunkText;
-          // 无换行则不可能产生完整行，跳过全量 split（见 handleChatCompletions 流式段同处说明）
-          if (chunkText.indexOf('\n') !== -1) processLines();
-        }
-      } finally {
-        idle.dispose();
-      }
-      processLines();
+      const { thinkingText: reasoningContent, finishReason, sawFinish, usage, toolCalls } = await collectCcResponse(reader, 'chat',
+        (length) => { bytesReceived += length; },
+        (type, collected) => { lastCcEvent = type; fullText = collected.fullText; upstreamError = collected.upstreamError; });
 
       if (upstreamError) {
         sendJSON(res, upstreamError.status, upstreamError.body);
@@ -1965,13 +1962,12 @@ async function handleChatCompletions(req, res) {
           index: 0,
           message: Object.assign(
             { role: 'assistant', content: fullText || null },
-            toolCalls ? { tool_calls: toolCalls } : {},
+            toolCalls.length ? { tool_calls: toolCalls } : {},
             reasoningContent ? { reasoning_content: reasoningContent } : {},
           ),
           finish_reason: toOpenAIFinishReason(finishReason),
         }],
     usage: (() => {
-      if (!usage) usage = {};
       normalizeUsage(usage);
       return {
         prompt_tokens: usage.inputTokens ?? 0,
@@ -2390,8 +2386,7 @@ async function* createAnthropicSseTranslator(response, model, messageId, ctx) {
   })}\n\n`;
 
   const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
+  const decoder = createLineDecoder();
   const idle = createIdleWatchdog(STREAM_IDLE_TIMEOUT_MS);
 
   try {
@@ -2400,16 +2395,8 @@ async function* createAnthropicSseTranslator(response, model, messageId, ctx) {
       const { done, value } = result;
       if (done) break;
       ctx.bytesReceived += value.length;
-      const chunkText = decoder.decode(value, { stream: true });
-      buffer += chunkText;
-      // 同 handleChatCompletions：无换行即无完整行，跳过全量 split
-      let lines = [];
-      if (chunkText.indexOf('\n') !== -1) {
-        lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-      }
+      const lines = decoder.append(value);
 
-      let hadOutput = false;
       for (const line of lines) {
         const trimmed = line.trim();
         if (!trimmed || trimmed === '[DONE]') continue;
@@ -2430,7 +2417,6 @@ async function* createAnthropicSseTranslator(response, model, messageId, ctx) {
             const startBlock = startThinkingBlock();
             currentThinkingText += text;
             yield startBlock + `event: content_block_delta\ndata: ${JSON.stringify({ type: 'content_block_delta', index: currentBlockIndex, delta: { type: 'thinking_delta', thinking: text } })}\n\n`;
-            hadOutput = true;
             break;
           }
 
@@ -2439,7 +2425,6 @@ async function* createAnthropicSseTranslator(response, model, messageId, ctx) {
             const startBlock = startTextBlock();
             yield startBlock + `event: content_block_delta\ndata: ${JSON.stringify({ type: 'content_block_delta', index: currentBlockIndex, delta: { type: 'text_delta', text } })}\n\n`;
             outputTokens += 1;
-            hadOutput = true;
             break;
           }
 
@@ -2773,90 +2758,10 @@ async function handleMessages(req, res) {
 
       if (!res.writableEnded) res.end();
     } else {
-      // ── 非流式 Anthropic JSON ──
-      const messageId = 'msg_' + randomUUID().slice(0, 12);
-      let finishReason = 'stop';
-      let sawFinish = false;
-      let usage = null;
-      let toolCalls = null;
-      let thinkingText = ''; // CC reasoning → Anthropic thinking block
-      let upstreamError = null;
-
       reader = ccResponse.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = '';
-
-      const processLines = () => {
-        const lines = buf.split('\n');
-        buf = lines.pop() || '';
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed || trimmed === '[DONE]') continue;
-          try {
-            const event = JSON.parse(trimmed);
-            switch (event.type) {
-              case 'text-delta': lastCcEvent = event.type; fullText += event.text || ''; break;
-              case 'reasoning-delta': lastCcEvent = event.type; thinkingText += event.text || ''; break;
-              case 'tool-call':
-                lastCcEvent = event.type;
-                (toolCalls = toolCalls || []).push({
-                  id: event.toolCallId || ('call_' + randomUUID().slice(0, 8)),
-                  type: 'function',
-                  function: {
-                    name: event.toolName || '',
-                    arguments: typeof event.input === 'string' ? event.input : JSON.stringify(event.input || {}),
-                  },
-                });
-                break;
-              case 'finish-step':
-              case 'finish':
-                lastCcEvent = event.type;
-                sawFinish = true;
-                finishReason = mapFinishReason(event.finishReason || 'stop');
-                if (event.totalUsage || event.usage) usage = event.totalUsage || event.usage;
-                break;
-              case 'error':
-                lastCcEvent = event.type;
-                upstreamError = mapCcEventError(event);
-                log('warn', 'CC error (Anthropic non-stream)', {
-                  message: event.error?.message || event.message,
-                  upstreamStatus: upstreamError.reportedStatus,
-                  upstreamRetryable: event.error?.isRetryable,
-                  code: upstreamError.code,
-                  mappedTo: upstreamError.status,
-                });
-                break;
-              // 无内容的事件：与流式翻译器的静默列表保持一致。
-              // text-start / start / start-step / reasoning-start 原先只在流式路径被识别，
-              // 非流式路径会掉进 default 打成 'Unknown CC event type' —— 上游每个响应都会发，
-              // 于是线上刷屏。它们本身不携带内容（内容在 text-delta），纯粹是噪音。
-              case 'text-start': case 'text-end': case 'start': case 'start-step':
-              case 'reasoning-start': case 'reasoning-end':
-              case 'provider-metadata': case 'tool-input-start': case 'tool-input-delta': case 'tool-input-end':
-              case 'tool-error':
-                // Silent - no user-visible content
-                break;
-              default:
-                log('warn', 'Unknown CC event type', { type: event.type });
-                break;
-            }
-          } catch {}
-        }
-      };
-
-      const idle = createIdleWatchdog(NONSTREAM_IDLE_TIMEOUT_MS);
-      while (true) {
-        const result = await Promise.race([reader.read(), idle.arm()]);
-        const { done, value } = result;
-        if (done) break;
-        bytesReceived += value.length;
-        const chunkText = decoder.decode(value, { stream: true });
-        buf += chunkText;
-        // 无换行则不可能产生完整行，跳过全量 split
-        if (chunkText.indexOf('\n') !== -1) processLines();
-      }
-      idle.dispose();
-      processLines();
+      const { thinkingText, toolCalls, finishReason, sawFinish, usage, upstreamError } = await collectCcResponse(reader, 'messages',
+        (length) => { bytesReceived += length; },
+        (type, collected) => { lastCcEvent = type; fullText = collected.fullText; });
 
       if (upstreamError) {
         sendAnthropicError(res, upstreamError.status, upstreamError.body.error.type, upstreamError.body.error.message);
@@ -2877,7 +2782,7 @@ async function handleMessages(req, res) {
 
       // 零输出判定改为按实际内容：上游偶发不回 totalUsage 时，旧逻辑（usage?.outputTokens ?? 0 === 0）
       // 会把有完整文本的响应误杀成 429
-      if (!fullText && !thinkingText && !toolCalls) {
+      if (!fullText && !thinkingText && !toolCalls.length) {
         try { if (!abortController.signal.aborted) abortController.abort(); } catch {}
         sendAnthropicError(res, 429, 'rate_limit_error', 'Empty response from upstream (zero output tokens)', 10);
         return;
@@ -3640,9 +3545,8 @@ async function handleResponses(req, res) {
 
     if (stream) {
       translator = createResponsesSseTranslator(model, responseId, created);
-      let buffer = '';
       let started = false;
-      const decoder = new TextDecoder();
+      const decoder = createLineDecoder();
       reader = ccResponse.body.getReader();
       const idle = createIdleWatchdog(STREAM_IDLE_TIMEOUT_MS);
       const SSE_HEADERS = {
@@ -3684,13 +3588,7 @@ async function handleResponses(req, res) {
           if (aborted || res.destroyed) break;
           bytesReceived += value.length;
 
-          const chunkText = decoder.decode(value, { stream: true });
-          buffer += chunkText;
-          let lines = [];
-          if (chunkText.indexOf('\n') !== -1) {
-            lines = buffer.split('\n');
-            buffer = lines.pop() || '';
-          }
+          const lines = decoder.append(value);
 
           for (const line of lines) {
             const evts = translator.parseLine(line);
@@ -3700,8 +3598,8 @@ async function handleResponses(req, res) {
         }
 
         if (!aborted) {
-          if (buffer.trim()) {
-            const evts = translator.parseLine(buffer);
+          if (decoder.pending.trim()) {
+            const evts = translator.parseLine(decoder.pending);
             if (evts) await writeEvents(evts);
           }
           if (translator.upstreamError) {
@@ -3771,90 +3669,10 @@ async function handleResponses(req, res) {
 
       if (!res.writableEnded) res.end();
     } else {
-      // ── 非流式：缓冲完整 NDJSON 后一次性构造 Responses 对象 ──
-      let fullText = '';
-      let thinkingText = '';
-      let usage = null;
-      let finishReason = 'stop';
-      let sawFinish = false;
-      let upstreamError = null;
-      const toolCalls = [];
       reader = ccResponse.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = '';
-
-      const processLines = () => {
-        const lines = buf.split('\n');
-        buf = lines.pop() || '';
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed || trimmed === '[DONE]' || trimmed.startsWith(':')) continue;
-          let event;
-          try { event = JSON.parse(trimmed); } catch (e2) { continue; }
-          switch (event.type) {
-            case 'text-delta': lastCcEvent = event.type; fullText += event.text || ''; break;
-            case 'reasoning-delta': lastCcEvent = event.type; thinkingText += event.text || ''; break;
-            case 'tool-call': {
-              lastCcEvent = event.type;
-              toolCalls.push({
-                id: event.toolCallId || ('call_' + randomUUID().slice(0, 8)),
-                type: 'function',
-                function: {
-                  name: event.toolName || '',
-                  arguments: typeof event.input === 'string' ? event.input : JSON.stringify(event.input || {}),
-                },
-              });
-              break;
-            }
-            case 'finish-step':
-            case 'finish':
-              lastCcEvent = event.type;
-              sawFinish = true;
-              finishReason = mapFinishReason(event.finishReason || 'stop');
-              if (event.totalUsage || event.usage) usage = event.totalUsage || event.usage;
-              break;
-            case 'error':
-              lastCcEvent = event.type;
-              upstreamError = mapCcEventError(event);
-              log('warn', 'CC stream error (non-stream)', {
-                message: event.error ? event.error.message : event.message,
-                upstreamStatus: upstreamError.reportedStatus,
-                upstreamRetryable: event.error?.isRetryable,
-                code: upstreamError.code,
-                mappedTo: upstreamError.status,
-              });
-              break;
-            // 无内容的事件：与流式翻译器以及另两条非流式路径保持一致。
-            // 这条路径原先**没有静默列表**，于是上游每个响应都会发的一串无内容事件
-            //（text-start / text-end / start / start-step / reasoning-start / reasoning-end /
-            //  provider-metadata / tool-input-* / tool-error）全部掉进 default 打成
-            // 'Unknown CC event type'，线上刷屏、把真正的错误淹掉。
-            case 'text-start': case 'text-end': case 'start': case 'start-step':
-            case 'reasoning-start': case 'reasoning-end':
-            case 'provider-metadata': case 'tool-input-start': case 'tool-input-delta': case 'tool-input-end':
-            case 'tool-error':
-              // Silent - no user-visible content
-              break;
-            default:
-              log('warn', 'Unknown CC event type', { type: event.type });
-              break;
-          }
-        }
-      };
-
-      const idle = createIdleWatchdog(NONSTREAM_IDLE_TIMEOUT_MS);
-      while (true) {
-        const result = await Promise.race([reader.read(), idle.arm()]);
-        const done = result.done;
-        const value = result.value;
-        if (done) break;
-        bytesReceived += value.length;
-        const chunkText = decoder.decode(value, { stream: true });
-        buf += chunkText;
-        if (chunkText.indexOf('\n') !== -1) processLines();
-      }
-      idle.dispose();
-      processLines();
+      const { fullText, thinkingText, toolCalls, finishReason, sawFinish, usage, upstreamError } = await collectCcResponse(reader, 'responses',
+        (length) => { bytesReceived += length; },
+        (type) => { lastCcEvent = type; });
 
       if (upstreamError) {
         sendResponsesError(res, upstreamError.status, upstreamError.body.error.type,

@@ -1,10 +1,10 @@
 import './lib/test-isolate.mjs'
-import { build } from 'esbuild'
 import { runSuite } from './lib/test-suite.mjs'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+
+import { bundleNeutralTest, importTestOutput } from './lib/test-bundle.mjs'
 
 const OLD_STATS = {
   tokens: { input: 1000, output: 2000, cacheRead: 0, cacheWrite: 0, total: 999999 },
@@ -96,12 +96,9 @@ export async function runSessionStatsIsolationTests(ok) {
 
   const temp = await mkdtemp(join(tmpdir(), 'yan-session-stats-'))
   const outfile = join(temp, 'store.mjs')
-  await build({
+  const { useStore } = await importTestOutput({
     entryPoints: ['src/renderer/src/state/store.ts'],
     outfile,
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
     logLevel: 'silent',
     define: {
       'import.meta.env.DEV': 'false',
@@ -109,8 +106,7 @@ export async function runSessionStatsIsolationTests(ok) {
       requestAnimationFrame: 'globalThis.requestAnimationFrame',
       cancelAnimationFrame: 'globalThis.cancelAnimationFrame'
     }
-  })
-  const { useStore } = await import(pathToFileURL(outfile).href)
+  }, bundleNeutralTest)
 
   const sessions = [
     { path: 'A', id: 'sess-a', cwd: 'C:/proj', scope: 'global', title: 'A' },

@@ -1,14 +1,9 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { readFileSync } from 'node:fs'
 
 const read = (path) => readFileSync(new URL(`../src/renderer/src/${path}`, import.meta.url), 'utf8')
-let checks = 0
-const ok = (condition, label) => {
-  assert.ok(condition, label)
-  checks++
-  console.log(`  ✓ ${label}`)
-}
+const { ok, count: checks } = createCountingAssertions("  ✓ ")
 
 const parts = read('features/settings/capabilities/parts.tsx')
 ok(/<article[^>]*aria-labelledby=\{nameId\}/.test(parts) && /className="caps-name"\s+id=\{nameId\}/.test(parts), '设置里的 Entry 行用名称标出整行，行内「检查/详情/移除」按钮能分辨对象')
@@ -35,4 +30,4 @@ for (const testid of ['v3-subagent-row', 'v3-subagent-tile']) {
 
 const keys = [...read('i18n/zh-CN.json').matchAll(/"cap\.operation\.errorDetail"/g)].length + [...read('i18n/en-US.json').matchAll(/"cap\.operation\.errorDetail"/g)].length
 ok(keys === 2, '错误详情文案中英文各一条')
-console.log(`${checks}/${checks} 通过`)
+console.log(`${checks()}/${checks()} 通过`)

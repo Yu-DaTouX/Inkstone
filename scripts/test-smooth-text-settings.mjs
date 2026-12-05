@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -9,8 +9,7 @@ import { build } from 'esbuild'
 const root = await mkdtemp(join(tmpdir(), 'inkstone-smooth-text-'))
 const compiled = await mkdtemp(resolve('node_modules/.inkstone-smooth-text-'))
 const env = { ...process.env }
-let checks = 0
-const check = (condition, label) => { assert.ok(condition, label); checks++ }
+const { ok: check, count: checks } = createCountingAssertions()
 const electronStub = { name: 'electron-stub', setup(b) {
   b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
   b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: `export const app={getLocale:()=> 'zh-CN',getPath:()=> ${JSON.stringify(root)}}`, loader: 'js' }))
@@ -48,7 +47,7 @@ try {
   check(off.smoothText !== true, 'disabled state returned to renderer')
   check(JSON.parse(await readFile(join(root, 'desktop.json'), 'utf8')).smoothText === undefined, 'disabled preference falls back to default')
   for (const raw of ['true', 1, {}, null]) check((await patchSettings({ smoothText: raw })).smoothText !== true, 'invalid value normalizes to off')
-  console.log(`smooth-text-settings: ${checks} checks passed`)
+  console.log(`smooth-text-settings: ${checks()} checks passed`)
 } finally {
   await rm(compiled, { recursive: true, force: true })
   await rm(root, { recursive: true, force: true })

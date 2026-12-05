@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -30,11 +31,9 @@ const functionTexts = (source, names) => {
 const transpile = source => ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 try {
   const output = join(work, 'move.mjs')
-  await build({ entryPoints: ['src/main/session-move.ts'], outfile: output, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  const { captureMoveContinuation, movedSessionContinuationPrompt, rewriteSessionCwd } = await import(pathToFileURL(output).href)
+  const { captureMoveContinuation, movedSessionContinuationPrompt, rewriteSessionCwd } = await importTestOutput({ entryPoints: ['src/main/session-move.ts'], outfile: output, logLevel: 'silent' })
   const approvalOutput = join(work, 'approval.mjs')
-  await build({ entryPoints: ['src/shared/approval.ts'], outfile: approvalOutput, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  const { withDenyFeedback } = await import(pathToFileURL(approvalOutput).href)
+  const { withDenyFeedback } = await importTestOutput({ entryPoints: ['src/shared/approval.ts'], outfile: approvalOutput, logLevel: 'silent' })
   const agentSource = await readFile('src/main/agent.ts', 'utf8')
   const agentAst = ts.createSourceFile('agent.ts', agentSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   const methods = []

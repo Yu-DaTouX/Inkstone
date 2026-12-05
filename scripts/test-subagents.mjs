@@ -1,4 +1,6 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
+import { pollFor } from './lib/subagent-test-fixtures.mjs'
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdtemp, rm, writeFile, readFile, mkdir } from 'node:fs/promises'
@@ -49,14 +51,7 @@ function makeRpcFactory() {
 
 const fakePrepare = async (rootCwd, id, isolation) => ({ isolation, rootCwd, cwd: rootCwd })
 
-async function waitFor(predicate, timeoutMs = 5000) {
-  const started = Date.now()
-  while (Date.now() - started < timeoutMs) {
-    if (predicate()) return true
-    await new Promise((r) => setTimeout(r, 20))
-  }
-  return predicate()
-}
+const waitFor = (predicate, timeoutMs = 5000) => pollFor(predicate, timeoutMs)
 
 export async function runSubagentControllerTests(ok, SubagentController) {
   {
@@ -272,8 +267,7 @@ export async function runSubagentControllerTests(ok, SubagentController) {
   }
 
   {
-    const archive = await mkdtemp(join(tmpdir(), 'inkstone-subagent-history-'))
-    try {
+    await withTestDir('inkstone-subagent-history-', async (archive) => {
       const factory = makeRpcFactory()
       let finished = 0, restoredNotifications = 0, restoredRpc = 0
       const ctrl = new SubagentController({ cwd: 'C:/history-project', parentSessionId: 'history-parent', parentRunId: 'r-old',
@@ -357,11 +351,10 @@ export async function runSubagentControllerTests(ok, SubagentController) {
       ok(interrupted.get('sub-interrupted')?.status === 'cancelled' && interrupted.get('sub-interrupted')?.endReason === 'interrupted', '异常退出的旧运行如实显示中断，不误报正在执行')
       ok((await interrupted.getFull('sub-interrupted'))?.transcript[0].toolCalls[0].output === 'legacy result' && interrupted.get('sub-interrupted')?.toolCalls === 1, '中断时空快照也从原生会话恢复，不继承过期调用计数')
       ok(interrupted.runningCount === 0 && restoredRpc === 0 && restoredNotifications === 0, '旧记录和中断记录均不重新执行或通知')
-    } finally { await rm(archive, { recursive: true, force: true }) }
+    })
   }
   {
-    const archive = await mkdtemp(join(tmpdir(), 'inkstone-subagent-start-save-'))
-    try {
+    await withTestDir('inkstone-subagent-start-save-', async (archive) => {
       for (const blockWrite of [1, 2]) {
         const factory = makeRpcFactory()
         let release, blocked = false, spawns = 0, prompts = 0
@@ -391,7 +384,7 @@ export async function runSubagentControllerTests(ok, SubagentController) {
         await restored.loadHistory()
         ok(restored.get(id)?.status === 'cancelled', '停止快照不会被迟到的起始写入盖回运行状态')
       }
-    } finally { await rm(archive, { recursive: true, force: true }) }
+    })
   }
 
   {
@@ -1072,11 +1065,10 @@ export async function runSubagentControllerTests(ok, SubagentController) {
   }
 
   {
-    const root = await mkdtemp(join(tmpdir(), 'yan-subagent-ctrl-'))
-    const archive = join(root, 'archives')
-    await mkdir(archive, { recursive: true })
-    const git = (args) => execFileAsync('git', args, { cwd: root, windowsHide: true, encoding: 'utf8' })
-    try {
+    await withTestDir('yan-subagent-ctrl-', async (root) => {
+      const archive = join(root, 'archives')
+      await mkdir(archive, { recursive: true })
+      const git = (args) => execFileAsync('git', args, { cwd: root, windowsHide: true, encoding: 'utf8' })
       await git(['init', '-q'])
       await git(['config', 'user.email', 'yan-tests@example.invalid'])
       await git(['config', 'user.name', 'Yan tests'])
@@ -1151,20 +1143,17 @@ export async function runSubagentControllerTests(ok, SubagentController) {
       ok(dropped.ok && drop.get(dropRun.id)?.review === 'discarded' && !existsSync(join(root, 'drop.txt')) && !existsSync(dropRun.cwd), '退出后保留的也能放弃，放弃时才删工作树且不动项目', JSON.stringify(dropped))
       const mergedDiscard = await history.discard(run.id)
       ok(mergedDiscard.ok && !!mergedDiscard.warning && existsSync(join(root, 'new.txt')) && history.get(run.id)?.review === 'merged', '已合并的历史记录再放弃：只带提示、状态仍是已合并，不删原项目文件')
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
+    })
   }
 
   {
-    const archive = await mkdtemp(join(tmpdir(), 'inkstone-subagent-emit-'))
-    const factory = makeRpcFactory()
-    let throwing = true
-    const ctrl = new SubagentController({
-      cwd: archive, archiveDir: archive, prepare: fakePrepare, createRpc: factory.createRpc,
-      onChange: () => { if (throwing) throw new Error('推送处理器崩了') }
-    })
-    try {
+    await withTestDir('inkstone-subagent-emit-', async (archive) => {
+      const factory = makeRpcFactory()
+      let throwing = true
+      const ctrl = new SubagentController({
+        cwd: archive, archiveDir: archive, prepare: fakePrepare, createRpc: factory.createRpc,
+        onChange: () => { if (throwing) throw new Error('推送处理器崩了') }
+      })
       const started = await ctrl.start('推送失败不影响运行', undefined, 'controlled-cwd')
       ok(started.ok, '推送回调抛错不打断启动', started.error)
       throwing = false
@@ -1202,9 +1191,7 @@ export async function runSubagentControllerTests(ok, SubagentController) {
       const loaded = reloaded.get('sub-1234abcd')
       ok(!!loaded && loaded.status === 'done', '历史记录可读回')
       ok(!('limits' in loaded) && !('patchPath' in loaded) && !('schemaVersion' in loaded), '读回的历史不带写入专用字段', Object.keys(loaded).join(','))
-    } finally {
-      await rm(archive, { recursive: true, force: true })
-    }
+    })
   }
 
   {

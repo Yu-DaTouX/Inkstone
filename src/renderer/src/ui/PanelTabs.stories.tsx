@@ -1,16 +1,17 @@
 import { useState, type ReactElement } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
+import { matrixParameters } from './story-matrix'
 import { Button, PanelTab, PanelTabCloseButton, PanelTabList, Sheet } from './index'
 
 const meta = {
   title: 'v3/原语/PanelTabs',
   parameters: {
     layout: 'padded',
-    stateMatrix: {
-      components: ['PanelTab', 'PanelTabCloseButton', 'PanelTabList', 'Sheet'],
-      states: ['default', 'selected', 'closable', 'focus', 'open', 'disabled', 'tone-ask'],
-      declared: []
-    }
+    ...matrixParameters(
+      ['PanelTab', 'PanelTabCloseButton', 'PanelTabList', 'Sheet'],
+      ['default', 'selected', 'closable', 'focus', 'open', 'disabled', 'tone-ask'],
+      []
+    )
   }
 } satisfies Meta
 

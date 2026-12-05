@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 let passed = 0
 let failed = 0
@@ -17,11 +18,10 @@ function ok(condition, label, detail) {
   }
 }
 
-const electronStub = {
-  name: 'test-electron-boundary',
-  setup(builder) {
-    builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'test-electron' }))
-    builder.onLoad({ filter: /.*/, namespace: 'test-electron' }, () => ({ contents: `
+const electronStub = testModulePlugin('test-electron-boundary', {
+  namespace: "test-electron",
+  imports: [[/^electron$/, 'electron']],
+  load: () => ({ contents: `
       export class BrowserWindow { constructor() { throw new Error('no electron in test') } }
       export const session = { fromPartition() { throw new Error('no electron in test') } }
       export const app = {
@@ -31,9 +31,8 @@ const electronStub = {
       export const net = { fetch: globalThis.fetch }
       export const shell = { openExternal: async () => {} }
       export const safeStorage = { isEncryptionAvailable: () => false }
-    ` }))
-  }
-}
+    ` })
+})
 
 async function bundle(entry, outName, platform, plugins = []) {
   const outfile = join('out', 'test', outName)

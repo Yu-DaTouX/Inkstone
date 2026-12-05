@@ -2,15 +2,15 @@ import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+
+import { importTestOutput } from './lib/test-bundle.mjs'
 
 const buildDir = join('.tmp', 'full-audit-1022', 'F6')
 await mkdir(buildDir, { recursive: true })
 const dir = await mkdtemp(join(buildDir, 'browser-guards-'))
 try {
   const outfile = join(dir, 'guards.mjs')
-  await build({
+  const { ownedViewVisible, createStateFlush, decideExternalRequest } = await importTestOutput({
     stdin: {
       contents: [
         "export { ownedViewVisible, createStateFlush } from './src/main/browser/host-state'",
@@ -20,12 +20,8 @@ try {
       loader: 'ts'
     },
     outfile,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     logLevel: 'silent'
   })
-  const { ownedViewVisible, createStateFlush, decideExternalRequest } = await import(pathToFileURL(outfile).href)
 
   assert.equal(ownedViewVisible('tab-a', 'tab-a', true), true, '渲染端要求可见时只显示当前页签')
   assert.equal(ownedViewVisible('tab-a', 'tab-b', true), false, '非当前页签不显示')

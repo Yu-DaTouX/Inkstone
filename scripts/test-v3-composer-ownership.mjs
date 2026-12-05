@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { deferredSignal as defer } from './lib/test-deferred.mjs'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { bundleNeutralTest } from './lib/test-bundle.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const posix = (p) => p.replace(/\\/g, '/')
@@ -70,14 +71,6 @@ function installGlobals() {
     querySelector: () => null,
     createElement: () => ({ style: {}, setAttribute: () => {}, appendChild: () => {} })
   }
-}
-
-function defer() {
-  let resolveFn
-  const promise = new Promise((r) => {
-    resolveFn = r
-  })
-  return { promise, resolve: resolveFn }
 }
 
 const SESSIONS = [
@@ -158,12 +151,9 @@ export { submitComposerInput } from '${posix(resolve(ROOT, 'src/renderer/src/lib
     'process.env.NODE_ENV': '"production"'
   }
   const storeOut = join(outdir, 'store-bundle.mjs')
-  await build({
+  await bundleNeutralTest({
     entryPoints: [storeEntry],
     outfile: storeOut,
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
     logLevel: 'silent',
     define: {
       ...define,

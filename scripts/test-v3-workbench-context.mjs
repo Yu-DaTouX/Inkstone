@@ -1,26 +1,14 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createTestReport, testGroup as group } from './lib/test-report.mjs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTestInMemory } from './lib/test-bundle.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const posix = (p) => p.replace(/\\/g, '/')
 
-const report = { pass: 0, fail: 0 }
-
-function group(name) {
-  process.stdout.write(`\n▌${name}\n`)
-}
-
-function ok(cond, label, detail) {
-  const pass = !!cond
-  if (pass) report.pass += 1
-  else report.fail += 1
-  const extra = pass ? '' : `  ← 实际: ${detail === undefined ? '' : JSON.stringify(detail)}`
-  process.stdout.write(`${pass ? '  ✓' : '  ✗'} ${label}${extra}\n`)
-  return pass
-}
+const { report, ok } = createTestReport()
 
 const entry = `
 export { WORKBENCH_TABS, WORKBENCH_ACTIVE_TABS } from '${posix(resolve(ROOT, 'src/renderer/src/features/workbench/types'))}'
@@ -31,14 +19,7 @@ export { contextBreakdown, contextFromOf, inContextMessages } from '${posix(reso
 `
 
 async function load() {
-  const result = await build({
-    stdin: { contents: entry, resolveDir: ROOT, loader: 'ts', sourcefile: 'v3-workbench-context-entry.ts' },
-    bundle: true,
-    write: false,
-    platform: 'node',
-    format: 'esm',
-    logLevel: 'silent'
-  })
+  const result = await bundleTestInMemory({ stdin: { contents: entry, resolveDir: ROOT, loader: 'ts', sourcefile: 'v3-workbench-context-entry.ts' } })
   const code = result.outputFiles[0].text
   return import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)
 }

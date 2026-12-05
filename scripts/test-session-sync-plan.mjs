@@ -1,7 +1,7 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { build } from 'esbuild'
-import { pathToFileURL, fileURLToPath } from 'node:url'
+import { importTestFile } from './lib/test-bundle.mjs'
+import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -11,15 +11,7 @@ const dir = await mkdtemp(join(tmpdir(), 'yan-session-sync-'))
 
 const bundle = async (entry, name) => {
   const outfile = join(dir, `${name}.mjs`)
-  await build({
-    entryPoints: [join(ROOT, entry)],
-    outfile,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
-    logLevel: 'silent'
-  })
-  return import(pathToFileURL(outfile).href)
+  return importTestFile(join(ROOT, entry), outfile)
 }
 
 const user = (id, text = '问题') => ({ id, role: 'user', text })

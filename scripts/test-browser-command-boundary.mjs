@@ -1,24 +1,14 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
-import { build } from 'esbuild'
+import { createCountingAssertions } from './lib/test-report.mjs'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
-const built = await build({
+const mod = await importTestBundle({
   entryPoints: ['src/main/browser-commands.ts'],
-  bundle: true,
-  write: false,
-  format: 'esm',
-  platform: 'node',
-  packages: 'external',
-  logLevel: 'silent'
+  packages: 'external'
 })
-const mod = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`)
 const { BrowserCommands } = mod
 
-let checks = 0
-const ok = (condition, message) => {
-  assert.ok(condition, message)
-  checks++
-}
+const { ok, count: checks } = createCountingAssertions()
 const failure = async (work) => {
   try {
     await work
@@ -199,4 +189,4 @@ const makeHost = (overrides = {}) => {
   ok(big && big.code === 'script_too_large', '内联代码同样有 1 MiB 上限')
 }
 
-console.log(`browser-command-boundary: ${checks} assertions passed (fake host, no Electron)`)
+console.log(`browser-command-boundary: ${checks()} assertions passed (fake host, no Electron)`)

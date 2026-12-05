@@ -6,7 +6,8 @@ import { access, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'yan-session-reopen-'))
 const dataDir = join(root, 'data')
@@ -39,11 +40,10 @@ function check(message, fn) {
     })
 }
 
-const electronStub = {
-  name: 'electron-stub',
-  setup(b) {
-    b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'fixture' }))
-    b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
+const electronStub = testModulePlugin('electron-stub', {
+  namespace: "fixture",
+  imports: [[/^electron$/, 'electron']],
+  load: () => ({
       loader: 'js',
       contents: [
         'export const shell = { openPath: async () => "" }',
@@ -54,9 +54,8 @@ const electronStub = {
         'export const safeStorage = { isEncryptionAvailable: () => false, encryptString: (value) => Buffer.from(String(value)), decryptString: (value) => Buffer.from(value).toString() }',
         'export const nativeImage = { createFromBuffer: () => ({ isEmpty: () => true, resize: () => ({}) }) }'
       ].join('\n')
-    }))
-  }
-}
+    })
+})
 
 const outfile = join(root, 'session-ipc.mjs')
 const entry = join(root, 'entry.ts')
@@ -69,12 +68,9 @@ await writeFile(
     `export { resolveSessionOpenTarget } from '${sourceOf('../src/main/session-open-target.ts')}'`
   ].join('\n')
 )
-await build({
+await bundleTest({
   entryPoints: [entry],
   outfile,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   logLevel: 'warning',
   plugins: [electronStub]
 })

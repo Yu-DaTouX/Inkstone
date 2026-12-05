@@ -1,17 +1,14 @@
 import './lib/test-isolate.mjs'
+import { createCountingAssertions } from './lib/test-report.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+
 import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
+
 import { join } from 'node:path'
 import { build } from 'esbuild'
 
-let checks = 0
-const ok = (condition, label) => {
-  assert.ok(condition, label)
-  checks++
-  console.log(`✓ ${label}`)
-}
+const { ok, count: checks } = createCountingAssertions("✓ ")
 
 function installGlobals() {
   const storage = new Map()
@@ -77,10 +74,8 @@ async function buildBundle(outdir) {
 
 async function main() {
   installGlobals()
-  const outdir = await mkdtemp(join(tmpdir(), 'inkstone-v3-settings-general-'))
-  const require = createRequire(import.meta.url)
-
-  try {
+  await withTestDir('inkstone-v3-settings-general-', async (outdir) => {
+    const require = createRequire(import.meta.url)
     const bundle = require(await buildBundle(outdir))
     const { React, renderToStaticMarkup, General, Model, i18n } = bundle
     const { createElement } = React
@@ -168,10 +163,8 @@ async function main() {
     )
     ok(factsReal.includes('data-testid="v3-data-location"') && factsReal.includes('12 MB'), '数据位置显示真实路径与体积')
 
-    console.log(`\nv3-settings-general: ${checks} checks passed`)
-  } finally {
-    await rm(outdir, { recursive: true, force: true })
-  }
+    console.log(`\nv3-settings-general: ${checks()} checks passed`)
+  })
 }
 
 await main()

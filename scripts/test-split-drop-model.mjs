@@ -1,24 +1,14 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createTestReport } from './lib/test-report.mjs'
 import { fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
-let pass = 0
-let fail = 0
-function ok(cond, label, detail) {
-  if (cond) {
-    pass += 1
-    process.stdout.write(`  ✓ ${label}\n`)
-  } else {
-    fail += 1
-    process.stdout.write(`  ✗ ${label}  ← 实际: ${detail === undefined ? '' : JSON.stringify(detail)}\n`)
-  }
-}
+const { report: reportCounts, ok } = createTestReport()
 
 async function loadTs(relativePath) {
   const source = fileURLToPath(new URL(relativePath, import.meta.url))
-  const result = await build({ entryPoints: [source], bundle: true, write: false, platform: 'node', format: 'esm', logLevel: 'silent' })
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
+  return importTestBundle({ entryPoints: [source] })
 }
 
 const view = await loadTs('../src/renderer/src/state/split-view.ts')
@@ -236,5 +226,5 @@ console.log('持久化')
   ok(persist.readSavedSplit(fake) === null, '关闭分屏后清除')
 }
 
-console.log(`\n${fail === 0 ? '全部通过' : '有失败'}：${pass} 通过 / ${fail} 失败`)
-if (fail > 0 || pass === 0) throw new Error("分屏落点检查未通过")
+console.log(`\n${reportCounts.fail === 0 ? '全部通过' : '有失败'}：${reportCounts.pass} 通过 / ${reportCounts.fail} 失败`)
+if (reportCounts.fail > 0 || reportCounts.pass === 0) throw new Error("分屏落点检查未通过")

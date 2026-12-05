@@ -3,7 +3,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTestInMemory } from './lib/test-bundle.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 
@@ -207,14 +207,9 @@ globalThis.__rh = {
 const outDir = await mkdtemp(join(tmpdir(), 'yan-remote-chain-'))
 let mod
 try {
-  const built = await build({
+  const built = await bundleTestInMemory({
     entryPoints: [join(ROOT, 'src/main/remote-host.ts')],
-    bundle: true,
-    write: false,
-    platform: 'node',
-    format: 'esm',
     target: 'node20',
-    logLevel: 'silent',
     plugins: [stubPlugin]
   })
   const bundlePath = join(outDir, 'remote-host.bundle.mjs')

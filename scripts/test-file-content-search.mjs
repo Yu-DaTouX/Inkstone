@@ -1,6 +1,7 @@
 import { runSuite } from './lib/test-suite.mjs'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { withTestDir } from './lib/test-env.mjs'
+import { mkdir, writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 
 function escapeRegExp(value) {
@@ -25,8 +26,7 @@ function fakeGrep(corpus) {
 }
 
 export async function runFileContentSearchTests(ok, { searchFileContents, compileContentMatcher }) {
-  const root = await mkdtemp(join(tmpdir(), 'yan-content-search-'))
-  try {
+  await withTestDir('yan-content-search-', async (root) => {
     await mkdir(join(root, 'src'), { recursive: true })
     const optsText = 'const Foo = foo_bar + foobar\nfoo(Foo)\n' + ' '.repeat(300) + 'deepfoo tail\n'
     const corpus = [
@@ -140,9 +140,7 @@ export async function runFileContentSearchTests(ok, { searchFileContents, compil
 
     const matcher = compileContentMatcher('ab', { wholeWord: true })
     ok(JSON.stringify(matcher.match('ab abc xab')) === JSON.stringify([[0, 2]]), '共享的行匹配器仍然可用')
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 }
 
 await runSuite(import.meta.url, async (ok, compile) => {

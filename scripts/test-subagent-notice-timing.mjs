@@ -5,10 +5,10 @@ import { readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+
 import vm from 'node:vm'
 import ts from 'typescript'
-import { build } from 'esbuild'
+import { importTestOutput } from './lib/test-bundle.mjs'
 
 const temp = await mkdtemp(join(tmpdir(), 'yan-subagent-notice-'))
 const dataDir = join(temp, 'data')
@@ -31,7 +31,7 @@ try {
   const outDir = join(process.cwd(), '.tmp', 'subagent-notice-timing')
   await mkdir(outDir, { recursive: true })
   const outfile = join(outDir, 'subagent-notice-timing.mjs')
-  await build({
+  const mod = await importTestOutput({
     stdin: {
       contents: `
         export { groupIntoTurns, createTurnProjector, waitSpansMs, toolWaitSpans } from './src/shared/turns'
@@ -46,13 +46,8 @@ try {
       loader: 'ts'
     },
     outfile,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     logLevel: 'silent'
   })
-
-  const mod = await import(pathToFileURL(outfile).href)
   const {
     groupIntoTurns,
     createTurnProjector,
@@ -351,19 +346,15 @@ try {
         .replaceAll("from './host-notice'", "from '../../src/shared/host-notice'")
       await writeFile(join(dir, 'old-turns.ts'), patched, 'utf8')
       const oldOut = join(dir, 'old-turns.mjs')
-      await build({
+      const oldMod = await importTestOutput({
         stdin: {
           contents: `export { groupIntoTurns } from './.tmp/subagent-notice-timing/old-turns.ts'`,
           resolveDir: process.cwd(),
           loader: 'ts'
         },
         outfile: oldOut,
-        bundle: true,
-        platform: 'node',
-        format: 'esm',
         logLevel: 'silent'
       })
-      const oldMod = await import(pathToFileURL(oldOut).href)
       const oldTurns = oldMod.groupIntoTurns(core)
       const oldAssistants = oldTurns.filter((t) => t.kind === 'assistant')
       check(oldAssistants.length === 1, '修复前：通知前后被并成一个助手段（复现）', `实际 ${oldAssistants.length}`)

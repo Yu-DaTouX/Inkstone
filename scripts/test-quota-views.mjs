@@ -1,10 +1,12 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, mkdir, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+
 import { join, resolve } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import { viteGlobShim } from './lib/vite-glob-shim.mjs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -14,8 +16,7 @@ async function runQuotaForecastTests() {
   const HOUR = 60 * MIN
   const DAY = 24 * HOUR
 
-  const temp = await mkdtemp(join(tmpdir(), 'inkstone-quota-forecast-'))
-  try {
+  await withTestDir('inkstone-quota-forecast-', async (temp) => {
     const bundle = async (entry, name, platform) => {
       await build({ entryPoints: [entry], bundle: true, platform, format: 'esm', outfile: join(temp, name), logLevel: 'silent' })
       return import(pathToFileURL(resolve(temp, name)).href)
@@ -208,9 +209,7 @@ async function runQuotaForecastTests() {
     }
 
     console.log(`quota forecast: ${checks} checks passed`)
-  } finally {
-    await rm(temp, { recursive: true, force: true })
-  }
+  })
 }
 
 async function runQuotaCardTests() {
@@ -245,19 +244,15 @@ async function runQuotaCardTests() {
         `export { I18nProvider } from ${JSON.stringify(posix(resolve(ROOT, 'src/renderer/src/i18n/index.tsx')))}\n`
     )
     const out = join(dir, 'bundle.mjs')
-    await build({
+    const mod = await importTestOutput({
       entryPoints: [entry],
       outfile: out,
-      bundle: true,
-      platform: 'node',
-      format: 'esm',
       logLevel: 'silent',
       jsx: 'automatic',
       loader: { '.json': 'json', '.css': 'empty' },
       plugins: [viteGlobShim()],
       external: ['react', 'react-dom', 'react-dom/server', 'react-aria-components', 'react-aria', 'react-stately', '@react-aria/*', '@react-stately/*', '@react-types/*', '@phosphor-icons/react']
     })
-    const mod = await import(pathToFileURL(out).href)
     const now = Date.now()
     const t = (key, vars) => `${key}:${JSON.stringify(vars ?? {})}`
     ok(mod.quotaResetLine(t, { id: 'five_hour', label: 'x', used: 0, total: 1 }, now).text === '', '没有重置时间不显示')

@@ -3,7 +3,7 @@
     "图标编目 —— 这里只写「语义」，几何在 inkline.json。",
     "语义名（本文件的 key）就是 <Icon name=\"...\" /> 里用的名字，也是 sprite 里的 i-<名字>。",
     "每个语义名必须唯一对应一个图标（同一几何被两个语义引用 = 编目出错，由 npm run check:icons 拦住）。",
-    "新增图标：先在这里登记语义与用途，再在 inkline.json 画几何，然后跑 npm run icons。不要手改 sprite.ts。"
+    "新增图标：先在这里登记语义与用途，再在 inkline.json 画几何，然后跑 npm run icons 更新预览。移动端读取同一份编目。"
   ],
   "grid": 16,
   "strokeWidth": 1.25,

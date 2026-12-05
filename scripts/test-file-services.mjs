@@ -1,15 +1,10 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
+import { importTestFile as compile } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { mkdir, symlink, writeFile } from 'node:fs/promises'
 
-async function compile(entry, outfile) {
-  await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  return import(pathToFileURL(outfile).href)
-}
+import { join } from 'node:path'
 
 async function tryLink(target, path, type) {
   try {
@@ -21,8 +16,7 @@ async function tryLink(target, path, type) {
 }
 
 async function run() {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-file-services-'))
-  try {
+  await withTestDir('inkstone-file-services-', async (dir) => {
     const gate = await compile('src/main/file-path-gate.ts', join(dir, 'gate.mjs'))
     const classify = await compile('src/main/file-preview-classify.ts', join(dir, 'classify.mjs'))
     const refs = await compile('src/main/file-refs.ts', join(dir, 'refs.mjs'))
@@ -170,9 +164,7 @@ async function run() {
     }
 
     console.log(`test-file-services: 全部通过${linked && externalLinked && loopLinked ? '' : '（部分符号链接用例因系统限制跳过）'}`)
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
 run().catch((error) => {

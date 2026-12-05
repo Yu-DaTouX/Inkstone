@@ -1,18 +1,14 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { createCountingAssertions } from './lib/test-report.mjs'
+import { withTestDir } from './lib/test-env.mjs'
+
 import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
+
 import { join } from 'node:path'
 import { build } from 'esbuild'
 import { parseHTML } from 'linkedom'
 
-let checks = 0
-const ok = (condition, label) => {
-  assert.ok(condition, label)
-  checks++
-  console.log(`✓ ${label}`)
-}
+const { ok, count: checks } = createCountingAssertions("✓ ")
 
 const here = process.cwd()
 const p = (rel) => join(here, rel).replace(/\\/g, '/')
@@ -55,8 +51,7 @@ if (!window.visualViewport) window.visualViewport = Object.assign(new EventTarge
 window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })
 if (!globalThis.navigator) globalThis.navigator = window.navigator ?? { userAgent: 'node' }
 
-const outdir = await mkdtemp(join(tmpdir(), 'inkstone-rail-stats-isolation-'))
-try {
+await withTestDir('inkstone-rail-stats-isolation-', async (outdir) => {
   const entry = [
     "import * as React from 'react'",
     "import { createRoot } from 'react-dom/client'",
@@ -163,8 +158,6 @@ try {
   ok(childValue(latest()) === '+1.2K', '只读视图只计入被查看会话的子代理用量')
 
   await act(async () => root.unmount())
-  console.log(`\n${checks} 项通过`)
-} finally {
-  await rm(outdir, { recursive: true, force: true })
-}
+  console.log(`\n${checks()} 项通过`)
+})
 process.exit(0)

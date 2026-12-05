@@ -5,19 +5,12 @@ import type { FileHandle } from 'node:fs/promises'
 import type { Stats } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import type { EditableFileError, EditableFileView, EditableFileWriteResult } from '../shared/ipc'
-import { isStrictlyWithin, isWithin, networkPathBlocked, pathKey, realRoot } from './file-path-gate'
+import { isStrictlyWithin, isWithin, networkPathBlocked, pathKey, realRoot, statusForError } from './file-path-gate'
 
 const MAX_BYTES = 1024 * 1024
 const HASH_PATTERN = /^[0-9a-f]{64}$/
 const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf])
 const writeChains = new Map<string, Promise<void>>()
-
-function statusForError(error: unknown): EditableFileError {
-  const code = (error as NodeJS.ErrnoException | undefined)?.code
-  if (code === 'EACCES' || code === 'EPERM') return 'permission'
-  if (code === 'ENOENT' || code === 'ENOTDIR') return 'missing'
-  return 'error'
-}
 
 function sha256(bytes: Buffer): string {
   return createHash('sha256').update(bytes).digest('hex')

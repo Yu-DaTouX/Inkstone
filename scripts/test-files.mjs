@@ -1,11 +1,11 @@
 import { runSuite } from './lib/test-suite.mjs'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { withTestDir } from './lib/test-env.mjs'
+import { mkdir, writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 
 export async function runFileListingTests(ok, { listDir, searchFiles }) {
-  const root = await mkdtemp(join(tmpdir(), 'yan-files-'))
-  try {
+  await withTestDir('yan-files-', async (root) => {
     await mkdir(join(root, 'src', 'main'), { recursive: true })
     await mkdir(join(root, 'docs'), { recursive: true })
     await mkdir(join(root, 'node_modules', 'ignored-package'), { recursive: true })
@@ -56,9 +56,7 @@ export async function runFileListingTests(ok, { listDir, searchFiles }) {
     controller.abort()
     const cancelled = await searchFiles({ ...context, requestId: 'search-4', query: 'agent', limit: 20 }, controller.signal)
     ok(cancelled.status === 'cancelled', '项目搜索响应 AbortSignal 取消')
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 }
 
 await runSuite(import.meta.url, async (ok, compile) => {

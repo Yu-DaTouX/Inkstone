@@ -5,23 +5,18 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+
+import { bundleNeutralTest, importTestOutput } from './lib/test-bundle.mjs'
 
 const ROOT = new URL('..', import.meta.url)
 const dir = await mkdtemp(join(tmpdir(), 'yan-preload-recovery-'))
 const outfile = join(dir, 'preload-recovery.mjs')
 
-await build({
+const mod = await importTestOutput({
   entryPoints: [new URL('src/renderer/src/lib/preload-recovery.ts', ROOT).pathname.replace(/^\/([A-Za-z]:)/, '$1')],
-  bundle: true,
-  platform: 'neutral',
-  format: 'esm',
   outfile,
   logLevel: 'error'
-})
-
-const mod = await import(pathToFileURL(outfile).href)
+}, bundleNeutralTest)
 
 let pass = 0
 let fail = 0

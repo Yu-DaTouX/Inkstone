@@ -1,15 +1,14 @@
 import { runSuite } from './lib/test-suite.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
-  const electronStub = {
-    name: 'install-cmd-electron',
-    setup(builder) {
-      builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'install-cmd-electron' }))
-      builder.onLoad({ filter: /.*/, namespace: 'install-cmd-electron' }, () => ({
+  const electronStub = testModulePlugin('install-cmd-electron', {
+    namespace: "install-cmd-electron",
+    imports: [[/^electron$/, 'electron']],
+    load: () => ({
         contents: `export const app = { getPath: () => process.cwd(), getLocale: () => 'zh-CN', isPackaged: false }; export const safeStorage = { isEncryptionAvailable: () => false }`
-      }))
-    }
-  }
+      })
+  })
   const mod = await compile('src/main/agent-commands/install-command.ts', { plugins: [electronStub] })
   const acq = await compile('src/main/capabilities/acquisition-commands.ts', { plugins: [electronStub] })
 

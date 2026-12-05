@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, symlinkSync, mkdtempSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const root = mkdtempSync(join(tmpdir(), 'inkstone-old-copy-'))
@@ -21,13 +22,11 @@ await runSuite(import.meta.url, async (ok, compile) => {
     process.env.USERPROFILE = home
     process.env.HOME = home
 
-    const pathsStub = {
-      name: 'paths-stub',
-      setup(build) {
-        build.onResolve({ filter: /^\.\/paths$/ }, () => ({ path: 'paths', namespace: 'stub' }))
-        build.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ loader: 'js', contents: `export const PI_AGENT_DIR = ${JSON.stringify(from)}` }))
-      }
-    }
+    const pathsStub = testModulePlugin('paths-stub', {
+      namespace: "stub",
+      imports: [[/^\.\/paths$/, 'paths']],
+      load: () => ({ loader: 'js', contents: `export const PI_AGENT_DIR = ${JSON.stringify(from)}` })
+    })
     const move = await compile('src/main/storage-move.ts', { plugins: [pathsStub] })
 
     ok(move.storageInfo().oldCopy === undefined, '迁移前没有旧数据副本可提示')

@@ -2,8 +2,9 @@ import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+
 import { build } from 'esbuild'
+import { importTestOutput } from './lib/test-bundle.mjs'
 
 const MAX = 16 * 1024
 const MARK = '[yan] stderr 单行过长，已截断（整行省略，丢弃到下一个换行）'
@@ -12,16 +13,12 @@ const BUILD_DIR = join('.tmp', 'v3-ui', 'ER10-port', 'build')
 await mkdir(BUILD_DIR, { recursive: true })
 const tmp = await mkdtemp(join(BUILD_DIR, 'stderr-boundary-'))
 const bundle = join(tmp, 'protocol.mjs')
-await build({
+const { PiRpc } = await importTestOutput({
   entryPoints: ['src/main/protocol.ts'],
   outfile: bundle,
-  bundle: true,
-  format: 'esm',
-  platform: 'node',
   external: ['electron'],
   logLevel: 'silent'
 })
-const { PiRpc } = await import(pathToFileURL(bundle).href)
 
 const failures = []
 function ok(cond, msg) {

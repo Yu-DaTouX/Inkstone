@@ -7,10 +7,6 @@ import { applyRequest, toApiPrompt, usesApiNodes, usesDirector, workflowNodeType
 function stringParam(value, fallback) {
     return typeof value === 'string' && value.trim() ? value.trim() : fallback;
 }
-function formatOf(value) {
-    const v = String(value ?? 'png').toLowerCase();
-    return v === 'jpeg' || v === 'jpg' ? 'jpeg' : v === 'webp' ? 'webp' : 'png';
-}
 function sniffFormat(bytes) {
     if (bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])))
         return 'png';
@@ -59,14 +55,6 @@ class ImageProviderError extends Error {
         this.reason = reason;
     }
 }
-async function responseJson(response, prefix) {
-    try {
-        return await response.json();
-    }
-    catch {
-        throw new ImageProviderError(`${prefix}_invalid_response`, `HTTP ${response.status}：响应不是有效 JSON`);
-    }
-}
 async function httpError(prefix, response) {
     const reason = await errorReason(response);
     if (response.status === 401 || response.status === 403)
@@ -75,7 +63,6 @@ async function httpError(prefix, response) {
         return new ImageProviderError(`${prefix}_rate_limited`, reason);
     return new ImageProviderError(`${prefix}_http_${response.status}`, reason);
 }
-const REQUEST_TIMEOUT_MS = 6 * 60_000;
 function imageSignal(timeoutMs, signal) {
     const timeout = AbortSignal.timeout(timeoutMs);
     return signal ? AbortSignal.any([signal, timeout]) : timeout;

@@ -1,16 +1,14 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 
 const root = mkdtempSync(join(tmpdir(), 'yan-carry-bytes-'))
 const outfile = join(root, 'git-worktree.mjs')
-await build({ entryPoints: ['src/main/git-worktree.ts'], bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'error' })
-const { createWorktree } = await import(pathToFileURL(outfile).href)
+const { createWorktree } = await importTestOutput({ entryPoints: ['src/main/git-worktree.ts'], outfile, logLevel: 'error' })
 
 const gbk = (...bytes) => Buffer.from(bytes)
 const LINE_A = gbk(0xd6, 0xd0, 0xce, 0xc4, 0x0a)

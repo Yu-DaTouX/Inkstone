@@ -1,13 +1,10 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { build } from '../node_modules/esbuild/lib/main.js'
+import { bundleNeutralTest } from './lib/test-bundle.mjs'
 
-await build({
+await bundleNeutralTest({
   entryPoints: ['src/main/browser/cookie-transfer.ts'],
   outfile: 'out/test/cookie-transfer.mjs',
-  bundle: true,
-  format: 'esm',
-  platform: 'neutral',
   logLevel: 'silent'
 })
 

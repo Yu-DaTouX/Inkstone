@@ -1,10 +1,11 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { EventEmitter } from 'node:events'
-import { tmpdir } from 'node:os'
+
 import { join } from 'node:path'
 
 async function load(path) {
@@ -69,8 +70,7 @@ for (const url of ['file:///etc/passwd', '/tmp/repo', 'C:\\repo', './repo', '--u
   assert.equal(repos.validateCloneUrl(url).ok, false, String(url))
 }
 
-const dir = await mkdtemp(join(tmpdir(), 'yan-repos-'))
-try {
+await withTestDir('yan-repos-', async (dir) => {
   assert.equal((await repos.resolveCloneTarget(dir, 'fresh')).created, true)
   await mkdir(join(dir, 'empty'))
   assert.equal((await repos.resolveCloneTarget(dir, 'empty')).created, false)
@@ -188,9 +188,7 @@ try {
   assert.equal(created.cwd, join(dir, '我的 项目'))
   assert.equal((await repos.createLocalProject('../x', dir, { addProject: async () => ({}) })).ok, false)
   assert.equal((await repos.createLocalProject('我的 项目', dir, { addProject: async () => ({}) })).ok, false)
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+})
 
 assert.match(repos.defaultCloneDir().replace(/\\/g, '/'), /\/Inkstone\/projects$/)
 

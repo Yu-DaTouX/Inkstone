@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { build } from 'esbuild'
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -19,8 +19,7 @@ const host = { agentDir, hostFile, context: 'runner-A', project: { id: 'A', name
 await writeFile(globalPath, JSON.stringify({ keepRoot: 1, mcpServers: { codegraph: { command: 'node', args: ['fixture'], env: { PRIVATE: 'preserved' }, extra: 'untouched' }, moved: { command: 'node' }, shadow: { command: 'global' } } }))
 await writeFile(projectPath, JSON.stringify({ keepProject: 1, mcpServers: { codegraph: { exposure: 'deferred' }, local: { command: 'local-fixture' }, shadow: { command: 'project' } } }))
 await writeFile(hostFile, JSON.stringify({ custom: 1, servers: [{ id: 'minecraft', title: 'Minecraft mod 开发', transport: 'stdio', command: 'node', env: { KEEP: 'value' }, extra: 12 }, { id: 'codegraph', transport: 'stdio', command: 'node', enabled: false, migratedToNative: { at: 'now', targetPath: globalPath, nativeName: 'codegraph' }, appHost: { at: 'old', natives: [{ path: globalPath, name: 'codegraph', entry: {}, fingerprint: 'x' }] } }] }))
-let checks = 0
-const ok = (value, label) => { assert.ok(value, label); checks++ }
+const { ok, count: checks } = createCountingAssertions()
 const invoke = async (input, customHost = host) => {
   const snapshot = await list(customHost)
   return change(customHost, { context: snapshot.context, revision: snapshot.revision, scope: 'project', ...input })
@@ -98,4 +97,4 @@ ok(!(await list(host)).global.some((s) => s.name === 'moved') && (await list(hos
 ok((await invoke({ action: 'move', scope: 'global', key: 'native:project:moved' })).ok, 'project to global scope move succeeds')
 ok((await invoke({ scope: 'project', action: 'remove', key: 'native:project:added' })).ok, 'project removal scoped to project')
 ok(JSON.parse(await readFile(globalPath, 'utf8')).keepRoot === 1 && JSON.parse(await readFile(projectPath, 'utf8')).keepProject === 1, 'root metadata preserved across writes')
-console.log(`MCP settings: ${checks} checks passed; fixture ${dir}`)
+console.log(`MCP settings: ${checks()} checks passed; fixture ${dir}`)

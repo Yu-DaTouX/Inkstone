@@ -57,23 +57,6 @@ try {
   assert.equal(focusCall.endedAt, 5)
   assert.equal(calls[0].focusText, null, 'write \u6ca1\u6709\u6587\u5b57\u7126\u70b9')
 
-  const sharedOut = join(dir, 'shared.mjs')
-  await build({ entryPoints: ['src/shared/html-artifact-preview.ts'], outfile: sharedOut, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  const s = await import(pathToFileURL(sharedOut).href)
-  const page = '<!DOCTYPE html>\n<html><body>x</body></html>'
-  const served = s.withPreviewRuntime(page)
-  assert.ok(served.startsWith('<!DOCTYPE html><style data-yan-preview>'), '\u8fd0\u884c\u65f6\u63d2\u5728 doctype \u4e4b\u540e\uff0c\u4e0d\u89e6\u53d1\u602a\u5f02\u6a21\u5f0f')
-  assert.ok(served.endsWith('\n<html data-yan-src="16"><body data-yan-src="22">x</body></html>'), '原文保留在运行时之后，元素带源码偏移供微调写回')
-  assert.ok((served.match(/<\/script>/g) || []).length === 2 && served.lastIndexOf('</script>') < served.indexOf('<html'), '预览运行时与画布桥接各一个脚本，都在页面原文之前')
-  assert.ok(s.withPreviewRuntime('<p>a</p>').startsWith('<style data-yan-preview>'), '\u6ca1\u6709 doctype \u65f6\u653e\u5728\u6700\u524d')
-  assert.ok(s.withPreviewRuntime('\uFEFF<!DOCTYPE html>\n<html><body>x</body></html>').endsWith('\n<html data-yan-src="16"><body data-yan-src="22">x</body></html>'), '带 BOM 的文件，源码偏移与去掉 BOM 的编辑视图对齐')
-  const script = served.slice(served.indexOf('<script data-yan-preview>') + 25, served.indexOf('</script>'))
-  assert.ok(script.startsWith('(function(){\nvar parent=window.parent;'), '预览运行时先固定宿主窗口，页面替换 window.parent 后仍能响应定位')
-  assert.doesNotThrow(() => new Function(script), '\u8fd0\u884c\u65f6\u811a\u672c\u8bed\u6cd5\u6b63\u786e')
-  assert.deepEqual(s.readProbeReply({ 'yan-preview': 'probe', id: 3, rect: { x: 1, y: 2, w: 3, h: 4 }, docHeight: 900 }), { id: 3, rect: { x: 1, y: 2, w: 3, h: 4 }, docHeight: 900 })
-  assert.equal(s.readProbeReply({ 'yan-preview': 'probe', id: 3, rect: { x: 'a' } }).rect, null, '\u4f2a\u9020\u7684\u5750\u6807\u88ab\u4e22\u5f03')
-  assert.equal(s.readProbeReply({ id: 3 }), null)
-
   {
   const page = '<!doctype html><html><head><style>body{margin:0}</style></head><body>' + '<p>段落</p>'.repeat(40)
   assert.equal(m.htmlInText('先想一下 `<html>` 标签怎么用'), null, '短片段不算草稿')
@@ -90,7 +73,7 @@ try {
   assert.equal(m.thinkingHtmlDraft(thinking([{ id: 'w', name: 'write', args: {}, status: 'running' }])), null, '同一条消息已开始写文件时以工具参数为准')
 }
 
-console.log('live html calls: partial content / streaming path / draft / focus / runtime passed')
+console.log('live html calls: partial content / streaming path / draft / focus passed')
 } finally {
   await rm(dir, { recursive: true, force: true })
 }

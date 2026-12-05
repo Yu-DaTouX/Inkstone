@@ -1,16 +1,13 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
+import { matrixParameters } from './story-matrix'
 import { Splitter, type SplitterOrientation } from './index'
 
 const meta = {
   title: 'v3/原语/Splitter',
   parameters: {
     layout: 'padded',
-    stateMatrix: {
-      components: ['Splitter'],
-      states: ['default', 'disabled', 'orientation-horizontal', 'orientation-vertical'],
-      declared: []
-    }
+    ...matrixParameters(['Splitter'], ['default', 'disabled', 'orientation-horizontal', 'orientation-vertical'], [])
   }
 } satisfies Meta
 

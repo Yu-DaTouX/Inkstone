@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { readFile } from 'node:fs/promises'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
-let checks = 0
-const check = (condition, message) => { assert.ok(condition, message); checks += 1; console.log(`✓ ${message}`) }
+const { ok: check, count: checks } = createCountingAssertions("✓ ")
 
-const compiled = await build({ entryPoints: ['src/main/runners.ts'], bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent' })
-const { RunnerRegistry } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`)
+const { RunnerRegistry } = await importTestBundle({ entryPoints: ['src/main/runners.ts'] })
 
 const controls = new Map()
 const agents = []
@@ -96,4 +94,4 @@ check(start > 0 && end > start, '定位 restartAgent')
 check(body.includes('refreshInstances()') && !body.includes('hasBusy()') && !body.includes('setTimeout'), 'restartAgent 按实例刷新，不再整体等待')
 check(/registry\.size === 0\)\s*\{\s*await registry\.stopAll\(\)/.test(body) && body.split('stopAll()').length === 2, '只有没有运行实例时才走整体重建')
 check(body.includes('配置已保存') && body.includes('Settings saved'), '延后时给出中英文提示')
-console.log(`restart-agent-pending: ${checks} 项通过`)
+console.log(`restart-agent-pending: ${checks()} 项通过`)

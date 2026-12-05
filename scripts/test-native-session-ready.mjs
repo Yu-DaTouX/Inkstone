@@ -1,13 +1,10 @@
 import './lib/test-isolate.mjs'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 import { fileURLToPath } from 'node:url'
 
 export async function runNativeSessionReadyTests(ok) {
-  const compiled = await build({
+  const compiled = await bundleTest({
     entryPoints: [fileURLToPath(new URL('../src/main/native-session-runtime.ts', import.meta.url))],
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     write: false
   })
   const runtime = await import(

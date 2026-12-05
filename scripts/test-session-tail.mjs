@@ -3,8 +3,8 @@ import './lib/test-isolate.mjs'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from '../node_modules/esbuild/lib/main.js'
+
+import { importTestFile } from './lib/test-bundle.mjs'
 
 const report = { pass: 0, fail: 0 }
 function ok(cond, label, detail) {
@@ -19,15 +19,7 @@ function ok(cond, label, detail) {
 
 const temp = await mkdtemp(join(tmpdir(), 'yan-session-tail-'))
 const outfile = join(temp, 'session-tail.mjs')
-await build({
-  entryPoints: ['src/main/session-tail.ts'],
-  outfile,
-  bundle: true,
-  format: 'esm',
-  platform: 'node',
-  logLevel: 'silent'
-})
-const { sessionTailState, readSessionTail, tailTurnInterrupted } = await import(pathToFileURL(outfile).href)
+const { sessionTailState, readSessionTail, tailTurnInterrupted } = await importTestFile('src/main/session-tail.ts', outfile)
 
 const header = JSON.stringify({ type: 'session', version: 3, id: 'sess-1', timestamp: '2026-10-22T04:00:00.000Z', cwd: 'C:/w' })
 const user = (at, text = '写个脚本') =>

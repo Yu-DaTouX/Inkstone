@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'yan-package-action-'))
 const originalEnv = { ...process.env }
@@ -12,16 +12,6 @@ const ok = (condition, message, detail) => {
   assert.ok(condition, `${message}${detail === undefined ? '' : `: ${detail}`}`)
   checks++
 }
-
-const built = await build({
-  entryPoints: ['src/main/packages.ts'],
-  bundle: true,
-  write: false,
-  format: 'esm',
-  platform: 'node',
-  packages: 'external',
-  logLevel: 'silent'
-})
 
 try {
   process.env.YAN_DATA_DIR = join(root, 'data')
@@ -38,7 +28,10 @@ try {
     'utf8'
   )
   process.env.FAKE_PI_LOG = log
-  const mod = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`)
+  const mod = await importTestBundle({
+  entryPoints: ['src/main/packages.ts'],
+  packages: 'external'
+})
   const { configurePackageContext, installManagedPiPackage, runPackageAction } = mod
   const context = {
     bin: () => fakePi,

@@ -1,13 +1,13 @@
 import './lib/test-isolate.mjs'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { withTestDir } from './lib/test-env.mjs'
+import { mkdir, writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { createTrayResources, createTaskbarThrottle } = await compile('src/main/attention/index.ts')
-  const root = await mkdtemp(join(tmpdir(), 'yan-tray-resources-'))
-  try {
+  await withTestDir('yan-tray-resources-', async (root) => {
     const appDir = join(root, 'app')
     const moduleDir = join(root, 'out', 'main', 'chunk')
     const fallbackBuild = join(root, 'out', 'build')
@@ -88,7 +88,5 @@ await runSuite(import.meta.url, async (ok, compile) => {
     await wait(10)
     refresh()
     ok(calls.length === 5, '过了间隔再刷新立即执行')
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 })

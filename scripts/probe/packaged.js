@@ -1,12 +1,9 @@
 ;(async () => {
   const out = []
+  const probe = window.__yanProbe
+  const { wait: sleep, query: q } = probe
   const log = (s) => out.push(s)
-  const ok = (c, s) => {
-    out.push((c ? '  ✓ ' : '  ✗ ') + s)
-    return !!c
-  }
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-  const q = (s) => document.querySelector(s)
+  const ok = probe.checkIndented(out)
   const runtimeLogs = []
   const offLogs = window.yan.onPush((msg) => {
     if (msg.ch === 'log') runtimeLogs.push(String(msg.payload.text ?? ''))

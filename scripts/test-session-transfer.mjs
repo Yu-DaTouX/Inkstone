@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'yan-session-transfer-'))
 const report = { pass: 0, fail: 0 }
@@ -26,13 +27,11 @@ const put = async (file, content) => {
   await writeFile(file, content)
 }
 
-const electronStub = {
-  name: 'electron-stub',
-  setup(b) {
-    b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
-    b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ loader: 'js', contents: 'export const ipcMain = { handle() {} }' }))
-  }
-}
+const electronStub = testModulePlugin('electron-stub', {
+  namespace: "stub",
+  imports: [[/^electron$/, 'electron']],
+  load: () => ({ loader: 'js', contents: 'export const ipcMain = { handle() {} }' })
+})
 async function bundle(entry, name, extra = {}) {
   const outfile = join(root, `${name}.mjs`)
   await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', plugins: [electronStub], ...extra })

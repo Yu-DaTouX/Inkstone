@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,15 +9,7 @@ import { build } from 'esbuild'
 const REGISTRY_ENTRY = 'src/main/command-registry.ts'
 const SUBMIT_ENTRY = 'src/renderer/src/lib/composer-submit.ts'
 
-let checks = 0
-const ok = (condition, message) => {
-  assert.ok(condition, message)
-  checks += 1
-}
-const eq = (actual, expected, message) => {
-  assert.deepEqual(actual, expected, message)
-  checks += 1
-}
+const { ok, deepEqual: eq, count: checks } = createCountingAssertions()
 
 async function load(entry, name) {
   const dir = await mkdtemp(join(tmpdir(), `inkstone-${name}-`))
@@ -251,7 +243,7 @@ async function main() {
     r = recordingPort({ text: '/nope', commands })
     eq(await S.submitComposerInput(r.port), 'sent', '未知命令落回普通发送（既有行为）')
 
-    console.log(`native-session-commands 检查通过：${checks} 项`)
+    console.log(`native-session-commands 检查通过：${checks()} 项`)
   } finally {
     await rm(registry.dir, { recursive: true, force: true })
     await rm(submit.dir, { recursive: true, force: true })

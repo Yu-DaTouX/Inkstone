@@ -1,8 +1,9 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+
 import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
+
 import { join, resolve } from 'node:path'
 import { build } from 'esbuild'
 import { fillMissingExports } from './lib/stub-exports.mjs'
@@ -61,8 +62,7 @@ export function PaneTitle({ children }) { globalThis.__browserTitle = children; 
   'src/renderer/src/features/browser/use-browser-surface.ts': 'export const useBrowserBoundsSync = () => true; export const useBrowserSurfaceActive = () => {}; export const useBrowserOverlayBlocker = () => {}',
 }).map(([path, contents]) => [resolve(process.cwd(), path), contents]))
 
-const dir = await mkdtemp(join(tmpdir(), 'inkstone-browser-header-'))
-try {
+await withTestDir('inkstone-browser-header-', async (dir) => {
   const outfile = join(dir, 'browser-header.cjs')
   await build({
     stdin: {
@@ -168,6 +168,4 @@ try {
   globalThis.__browserTabItems['tab-b']?.onSelect()
   assert.equal(calls.length, before, '非活动会话里点标签不切换')
   console.log('test-v3-browser-header: 全部通过')
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+})

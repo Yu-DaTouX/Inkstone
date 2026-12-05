@@ -1,7 +1,6 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -112,10 +111,9 @@ function harness(overrides = {}) {
 }
 
 export async function runV3AttentionTests() {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-v3-attention-'))
-  const outfile = join(dir, 'attention.mjs')
-  const summaryFile = join(dir, 'attention-summary.mjs')
-  try {
+  await withTestDir('inkstone-v3-attention-', async (dir) => {
+    const outfile = join(dir, 'attention.mjs')
+    const summaryFile = join(dir, 'attention-summary.mjs')
     await compile('src/main/attention/index.ts', outfile)
     await compile('src/main/attention/summary.ts', summaryFile)
     const summaryMod = await import(pathToFileURL(summaryFile).href)
@@ -123,9 +121,7 @@ export async function runV3AttentionTests() {
     runSummaryTests(mod)
     runTaskbarTests(mod)
     runTrayTests(mod)
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
 function runSummaryTests(mod) {

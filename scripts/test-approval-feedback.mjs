@@ -1,19 +1,12 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
+import { importTestFile as compile } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
-async function compile(entry, outfile) {
-  await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  return import(pathToFileURL(outfile).href)
-}
-
 async function run() {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-approval-feedback-'))
-  try {
+  await withTestDir('inkstone-approval-feedback-', async (dir) => {
     const approval = await compile('src/shared/approval.ts', join(dir, 'approval.mjs'))
     const consent = await compile('src/shared/tool-consent.ts', join(dir, 'tool-consent.mjs'))
     const move = await compile('src/main/session-move.ts', join(dir, 'session-move.mjs'))
@@ -60,9 +53,7 @@ async function run() {
     assert.equal(typeof move.movedSessionContinuationPrompt, 'function')
 
     console.log('approval feedback ok')
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
 await run()

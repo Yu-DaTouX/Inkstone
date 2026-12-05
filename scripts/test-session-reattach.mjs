@@ -4,19 +4,16 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { pathToFileURL, fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { fileURLToPath } from 'node:url'
+import { bundleNeutralTest, importTestOutput } from './lib/test-bundle.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const temp = await mkdtemp(join(tmpdir(), 'yan-session-reattach-'))
 const bundle = async (entry, name) => {
   const outfile = join(temp, name)
-  await build({
+  return importTestOutput({
     entryPoints: [join(ROOT, entry)],
     outfile,
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
     logLevel: 'error',
     define: {
       'import.meta.env.DEV': 'false',
@@ -24,8 +21,7 @@ const bundle = async (entry, name) => {
       requestAnimationFrame: 'globalThis.requestAnimationFrame',
       cancelAnimationFrame: 'globalThis.cancelAnimationFrame'
     }
-  })
-  return import(pathToFileURL(outfile).href)
+  }, bundleNeutralTest)
 }
 
 const storage = new Map()

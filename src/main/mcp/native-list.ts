@@ -1,13 +1,10 @@
+import { asRecord } from '../../shared/json-object'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { NativeMcpServerListView, NativeMcpServerView } from '../../shared/mcp-native'
 import { pick } from '../../shared/ui-lang'
 
 const OVERRIDE_KEYS = new Set(['enabled', 'exposure', 'toolExposure'])
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
-}
 
 async function readNativeDocument(path: string): Promise<{ servers: Record<string, unknown> } | { error: string } | null> {
   let text: string

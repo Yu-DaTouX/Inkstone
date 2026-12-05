@@ -1,25 +1,16 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import fs from 'node:fs/promises'
 import vm from 'node:vm'
 import ts from 'typescript'
-import { build } from 'esbuild'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { bundleTest, importTestFile } from './lib/test-bundle.mjs'
 import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { runSuite } from './lib/test-suite.mjs'
 
 async function loadBundle(entry, dir, name) {
   const outfile = join(dir, `${name}.mjs`)
-  await build({
-    entryPoints: [entry],
-    outfile,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
-    logLevel: 'silent'
-  })
-  return import(pathToFileURL(outfile).href)
+  return importTestFile(entry, outfile)
 }
 
 function mkAgent(sessionId, sessionFile) {
@@ -46,8 +37,7 @@ const setSession = (registry, id, sessionId) => {
 
 export async function runSubagentParentOwnershipTests(ok) {
   const check = typeof ok === 'function' ? ok : (condition, label) => { if (!condition) throw new Error(`✗ ${label}`) }
-  const dir = await mkdtemp(join(tmpdir(), 'yan-subagent-parent-'))
-  try {
+  await withTestDir('yan-subagent-parent-', async (dir) => {
     {
       const { subagentScopeForView } = await loadBundle(
         fileURLToPath(new URL('../src/renderer/src/state/subagent-view.ts', import.meta.url)),
@@ -121,11 +111,8 @@ export async function runSubagentParentOwnershipTests(ok) {
         compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
       }).outputText
 
-      const runnersBundle = await build({
+      const runnersBundle = await bundleTest({
         entryPoints: [fileURLToPath(new URL('../src/main/runners.ts', import.meta.url))],
-        bundle: true,
-        platform: 'node',
-        format: 'esm',
         write: false
       })
       const { RunnerRegistry } = await import(`data:text/javascript;base64,${Buffer.from(runnersBundle.outputFiles[0].text).toString('base64')}`)
@@ -435,9 +422,7 @@ export async function runSubagentParentOwnershipTests(ok) {
         check(nullRes.ok === false && starts.length === 2, '显式 null owner 在 IPC 层判无效、零 spawn')
       }
     }
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
 await runSuite(import.meta.url, async (ok) => {

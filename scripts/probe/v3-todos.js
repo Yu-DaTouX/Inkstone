@@ -1,23 +1,10 @@
 ;(async () => {
   const out = []
-  const check = (condition, label) => {
-    out.push(`  ${condition ? '✓' : '✗'} ${label}`)
-    return !!condition
-  }
+  const probe = window.__yanProbe
+  const { wait, byTestId: q } = probe
+  const check = probe.checkLines(out)
   const note = (label) => out.push(`  · ${label}`)
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-  const until = async (predicate, timeout = 5000) => {
-    const end = Date.now() + timeout
-    while (Date.now() < end) {
-      try {
-        if (predicate()) return true
-      } catch {
-      }
-      await wait(50)
-    }
-    return false
-  }
-  const q = (testId) => document.querySelector(`[data-testid="${testId}"]`)
+  const until = (predicate, timeout = 5000) => probe.until(predicate, timeout)
   const qa = (testId) => [...document.querySelectorAll(`[data-testid="${testId}"]`)]
   const planCard = () => q('plan-card')
   const planTitle = () => planCard()?.querySelector('.plan-card-title')

@@ -3,22 +3,19 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { resolve, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { bundleNeutralTest, importTestOutput } from './lib/test-bundle.mjs'
 import { runSuite } from './lib/test-suite.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const OUT = resolve('.tmp/commandcode-quota-display')
 
 async function loadPure(entry, name) {
   const outfile = resolve(OUT, `${name}.mjs`)
-  await build({
+  return importTestOutput({
     entryPoints: [entry],
     outfile,
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
     logLevel: 'silent'
-  })
-  return import(pathToFileURL(outfile).href)
+  }, bundleNeutralTest)
 }
 
 const SNAPSHOT = {
@@ -32,25 +29,19 @@ const SNAPSHOT = {
 
 async function loadQuotaCredentials() {
   const outfile = resolve(OUT, 'quota-credentials.mjs')
-  await build({
+  return importTestOutput({
     entryPoints: ['src/main/quota-credentials.ts'],
     outfile,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     logLevel: 'silent',
-    plugins: [{
-      name: 'quota-credentials-stub',
-      setup(b) {
-        b.onResolve({ filter: /^\.\/credentials$/ }, () => ({ path: 'credentials', namespace: 'quota-cred-stub' }))
-        b.onLoad({ filter: /.*/, namespace: 'quota-cred-stub' }, () => ({
+    plugins: [testModulePlugin('quota-credentials-stub', {
+      namespace: "quota-cred-stub",
+      imports: [[/^\.\/credentials$/, 'credentials']],
+      load: () => ({
           contents: `export const readAuthEntry = async (p) => globalThis.__quotaCred?.authEntry?.[p]`,
           loader: 'js'
-        }))
-      }
-    }]
+        })
+    })]
   })
-  return import(pathToFileURL(outfile).href)
 }
 
 const jsonResponse = (body) => ({ ok: true, status: 200, json: async () => body })
@@ -166,12 +157,9 @@ export const resolveCodexAccountId = async () => undefined
 
 async function loadQuotaMain() {
   const outfile = resolve(OUT, 'quota-main.mjs')
-  await build({
+  return importTestOutput({
     entryPoints: ['src/main/quota.ts'],
     outfile,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     logLevel: 'silent',
     plugins: [{
       name: 'quota-main-stubs',
@@ -183,7 +171,6 @@ async function loadQuotaMain() {
       }
     }]
   })
-  return import(pathToFileURL(outfile).href)
 }
 
 async function runStatusBarModelsKeyTest(check) {

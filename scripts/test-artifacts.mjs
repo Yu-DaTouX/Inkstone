@@ -1,8 +1,10 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { agentTestBuildOptions } from './lib/agent-test-bundle.mjs'
+import { withArtifactLibraryFixture, NO_PROVIDERS, PNG, credentials, withFetch } from './lib/artifact-test-fixtures.mjs'
 import { runSuite } from './lib/test-suite.mjs'
 
 let recordCheck = () => {}
@@ -12,35 +14,8 @@ function assert(condition, message) {
   recordCheck(message)
 }
 
-const NO_PROVIDERS = { codex: false, openai: false, compatible: false, google: false, doubao: false, local: null }
 const SD_SERVER = { kind: 'sdwebui', purpose: 'image', name: 'Stable Diffusion WebUI', baseUrl: 'http://127.0.0.1:7860', models: ['sdxl-base'], running: true }
-const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('test-png-body')])
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('test-jpeg-body')])
-
-function credentials(secrets = {}, codex = null) {
-  return {
-    hasCodex: async () => !!codex,
-    codex: async () => codex,
-    secret: async (provider) => secrets[provider]
-  }
-}
-
-async function withFetch(routes, fn) {
-  const calls = []
-  const original = globalThis.fetch
-  globalThis.fetch = async (url, init = {}) => {
-    const href = String(url)
-    calls.push({ url: href, init, body: typeof init.body === 'string' ? JSON.parse(init.body) : init.body })
-    const route = routes.find(([part]) => href.includes(part))
-    if (!route) throw new Error(`unexpected request ${href}`)
-    return route[1](href, init)
-  }
-  try {
-    return { calls, result: await fn() }
-  } finally {
-    globalThis.fetch = original
-  }
-}
 
 async function expectCode(fn, code, message) {
   try {
@@ -180,8 +155,7 @@ async function runImageAdapterTests({ generateImage, root, project, sessionFile 
 
 async function runVersionAndPortabilityTests(ArtifactStore, project) {
   const { mkdir, readdir, rename } = await import('node:fs/promises')
-  const base = await mkdtemp(join(tmpdir(), 'yan-artifact-versions-'))
-  try {
+  await withTestDir('yan-artifact-versions-', async (base) => {
     const root = join(base, 'artifacts')
     const session = join(base, 'sessions', 'a.jsonl')
     await mkdir(join(base, 'sessions'), { recursive: true })
@@ -209,9 +183,11 @@ async function runVersionAndPortabilityTests(ArtifactStore, project) {
     assert((await store.list(session)).filter((item) => item.messageId === 'm3').length === 1, 'repeating an unchanged attach should not add a manifest record')
 
     await writeFile(join(project, 'scene.html'), '<!doctype html><script data-yan-lib="three"></script><script>new THREE.Scene()</script>')
-    const scene = await store.attach({ sessionFile: session, messageId: 'm-3d', cwd: project, sourcePath: 'scene.html' })
-    const stored = await readFile(scene.path, 'utf8')
-    assert(!stored.includes('data-yan-lib="three"') && stored.includes('data-yan-lib-inline="three"') && stored.includes('WebGLRenderer'), 'attaching HTML with a bundled-library tag should inline the library into the stored copy')
+    await withArtifactLibraryFixture(base, async () => {
+      const scene = await store.attach({ sessionFile: session, messageId: 'm-3d', cwd: project, sourcePath: 'scene.html' })
+      const stored = await readFile(scene.path, 'utf8')
+      assert(!stored.includes('data-yan-lib="three"') && stored.includes('data-yan-lib-inline="three"') && stored.includes('WebGLRenderer'), 'attaching HTML with a bundled-library tag should inline the library into the stored copy')
+    })
     assert((await readFile(join(project, 'scene.html'), 'utf8')).includes('data-yan-lib="three"'), 'the project source keeps its library tag')
 
     const many = await Promise.all(Array.from({ length: 205 }, (_, i) => store.save({ sessionFile: session, messageId: `many-${i}`, filename: `n-${i}.txt`, bytes: Buffer.from(`n${i}`) })))
@@ -224,9 +200,7 @@ async function runVersionAndPortabilityTests(ArtifactStore, project) {
     const restored = relocated[0].artifacts?.find((item) => item.id === v2.id)
     assert(restored && !restored.unavailable && restored.path.startsWith(moved), 'artifacts should survive moving the data directory')
     console.log('artifact: session-id keying, legacy adoption, path versions, content dedupe, no manifest cap, relocation passed')
-  } finally {
-    await rm(base, { recursive: true, force: true })
-  }
+  })
 }
 
 export async function runArtifactTests(modules, ok) {

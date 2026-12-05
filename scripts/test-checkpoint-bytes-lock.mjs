@@ -1,38 +1,20 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createTestReport } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
-const report = { pass: 0, fail: 0 }
-async function check(message, fn) {
-  try {
-    await fn()
-    report.pass += 1
-    process.stdout.write(`  ✓ ${message}\n`)
-  } catch (error) {
-    report.fail += 1
-    process.stdout.write(`  ✗ ${message}\n    ${error instanceof Error ? error.message : String(error)}\n`)
-  }
-}
-
+const { report, check } = createTestReport()
 const data = await mkdtemp(join(tmpdir(), 'yan-cp-bytes-data-'))
 const proj = await mkdtemp(join(tmpdir(), 'yan-cp-bytes-proj-'))
 process.env.YAN_DATA_DIR = data
 
-const built = await build({
-  entryPoints: ['src/main/checkpoints.ts'],
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm',
-  logLevel: 'silent'
-})
-const cp = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`)
+const cp = await importTestBundle({ entryPoints: ['src/main/checkpoints.ts'] })
 
 const git = (args) => execFileSync('git', args, { encoding: 'utf8' })
 async function checkpointDirs() {

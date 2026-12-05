@@ -57,8 +57,6 @@ export function parseContextSources(text: string | undefined): ContextSources | 
   return result
 }
 
-export type SourceListId = 'builtin' | 'mcp' | 'skills' | 'mcpInfo' | 'memory' | 'deferredMcp' | 'deferredBuiltin'
-
 export function sourceItems(sources: ContextSources | null | undefined, id: string): ContextSourceItem[] {
   if (!sources) return []
   switch (id) {

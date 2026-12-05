@@ -1,7 +1,6 @@
 ;(async () => {
   const out = []
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-  const q = (s) => document.querySelector(s)
+  const { wait: sleep, query: q } = window.__yanProbe
   const store = window.__yanStore
   for (let i = 0; i < 60; i++) {
     if (q('.rail') && store.getState().settings) break

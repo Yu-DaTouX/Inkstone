@@ -2,21 +2,13 @@ import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+
+import { importTestFile } from './lib/test-bundle.mjs'
 
 const outDir = '.tmp/canvas-narrow-dock/out'
 await mkdir(outDir, { recursive: true })
 const outfile = join(outDir, 'dock-model.mjs')
-await build({
-  entryPoints: ['src/renderer/src/features/preview/canvas-tools/dock-model.ts'],
-  outfile,
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
-  logLevel: 'silent'
-})
-const m = await import(pathToFileURL(outfile).href)
+const m = await importTestFile('src/renderer/src/features/preview/canvas-tools/dock-model.ts', outfile)
 
 assert.equal(m.DOCK_GAP, 12, '停靠栏与画框之间留 12px')
 assert.equal(m.DOCK_EDGE, 8, '气泡离画布边缘至少 8px')

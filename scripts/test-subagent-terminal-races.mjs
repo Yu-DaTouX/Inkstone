@@ -1,5 +1,7 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
+import { withTestDir } from './lib/test-env.mjs'
+import { pollFor } from './lib/subagent-test-fixtures.mjs'
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -7,27 +9,15 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 
 const execFileAsync = promisify(execFile)
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-async function waitFor(predicate, timeoutMs = 8000) {
-  const started = Date.now()
-  while (Date.now() - started < timeoutMs) {
-    if (predicate()) return true
-    await sleep(20)
-  }
-  return predicate()
-}
+const waitFor = (predicate, timeoutMs = 8000) => pollFor(predicate, timeoutMs)
 
-let checks = 0
-function ok(condition, message) {
-  assert.ok(condition, message)
-  checks += 1
-  console.log(`  ✓ ${message}`)
-}
+const { ok, count: checks } = createCountingAssertions("  ✓ ")
 
 function makeRpcFactory() {
   const created = []
@@ -73,12 +63,9 @@ const fakePrepare = async (rootCwd, id, isolation) => ({ isolation, rootCwd, cwd
 async function compileController() {
   const outDir = await mkdtemp(join(tmpdir(), 'inkstone-subagent-races-'))
   const outfile = join(outDir, 'subagents.mjs')
-  await build({
+  await bundleTest({
     entryPoints: [join(repoRoot, 'src/main/subagents.ts')],
     outfile,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     logLevel: 'silent'
   })
   process.env.YAN_PI_DIR = join(outDir, 'pi-agent')
@@ -90,11 +77,10 @@ async function compileController() {
 
 async function testF05(SubagentController) {
   console.log('F05 清除已结束 × 差异结算')
-  const root = await mkdtemp(join(tmpdir(), 'inkstone-f05-repo-'))
-  const archive = join(root, 'archives')
-  await mkdir(archive, { recursive: true })
-  const git = (args) => execFileAsync('git', args, { cwd: root, windowsHide: true, encoding: 'utf8' })
-  try {
+  await withTestDir('inkstone-f05-repo-', async (root) => {
+    const archive = join(root, 'archives')
+    await mkdir(archive, { recursive: true })
+    const git = (args) => execFileAsync('git', args, { cwd: root, windowsHide: true, encoding: 'utf8' })
     await git(['init', '-q'])
     await git(['config', 'user.email', 'inkstone-tests@example.invalid'])
     await git(['config', 'user.name', 'Inkstone tests'])
@@ -180,9 +166,7 @@ async function testF05(SubagentController) {
     ok(pushes2.length === beforeLate, '已清除运行不再产生迟到 upsert')
     ok(removed2.length === 1, '清除回调只触发一次')
     await ctrl2.stopAll()
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 }
 
 async function testF06(SubagentController) {
@@ -507,7 +491,7 @@ try {
   await testF07(SubagentController)
   await testF08(SubagentController)
   await testF09(awaitApprovalAnswer)
-  console.log(`subagent-terminal-races: ${checks} assertions passed（现场编译、假 RPC、临时目录真 Git、不调用模型）`)
+  console.log(`subagent-terminal-races: ${checks()} assertions passed（现场编译、假 RPC、临时目录真 Git、不调用模型）`)
 } finally {
   await rm(outDir, { recursive: true, force: true })
 }

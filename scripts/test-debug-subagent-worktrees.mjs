@@ -1,8 +1,9 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, symlinkSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
+
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { runSuite } from './lib/test-suite.mjs'
@@ -28,8 +29,7 @@ async function record(archiveDir, id, workspace) {
 
 await runSuite(import.meta.url, async (ok) => {
   const lib = await import(pathToFileURL(resolve('debug/lib/subagent-worktrees.mjs')).href)
-  const base = await mkdtemp(join(tmpdir(), 'inkstone-debug-wt-'))
-  try {
+  await withTestDir('inkstone-debug-wt-', async (base) => {
     const temp = join(base, 'temp')
     await mkdir(temp, { recursive: true })
     const runDir = join(base, 'debug', 'runs', '20261116-000000-swarm')
@@ -84,7 +84,5 @@ await runSuite(import.meta.url, async (ok) => {
     ok(lib.removeSubagentWorktree({ id: 'sub-00000007', ...gone }).ok && !existsSync(gone.containerPath), '仓库已不存在的孤儿可删')
     ok(lib.checkSubagentWorktree({ id: 'sub-00000003', ...foreign }, { repoWithin: runDir, tempRoot: temp }) !== null, '核对会拒绝运行目录外的仓库')
     ok(snapshot(target) === before, '全部用例后联接目标完好')
-  } finally {
-    await rm(base, { recursive: true, force: true })
-  }
+  })
 })

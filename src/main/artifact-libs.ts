@@ -6,21 +6,23 @@ import { inlineArtifactLibs, type ArtifactLibName } from '../shared/html-artifac
 const LIB_FILES: Record<ArtifactLibName, string> = { three: 'three.min.js' }
 const loaded = new Map<ArtifactLibName, string | null>()
 
-function vendorDir(): string | undefined {
+function libraryPath(name: ArtifactLibName): string | undefined {
   const here = fileURLToPath(new URL('.', import.meta.url))
+  const file = LIB_FILES[name]
   return [
-    process.resourcesPath ? join(process.resourcesPath, 'yan-skills', 'artifact', 'vendor') : '',
-    join(here, '..', '..', 'resources', 'skills', 'artifact', 'vendor'),
-    join(process.cwd(), 'resources', 'skills', 'artifact', 'vendor')
-  ].find((dir) => dir && existsSync(dir))
+    process.resourcesPath ? join(process.resourcesPath, 'yan-skills', 'artifact', 'vendor', file) : '',
+    join(here, 'artifact-libs', file),
+    join(here, '..', 'artifact-libs', file),
+    join(process.cwd(), 'out', 'main', 'artifact-libs', file)
+  ].find((path) => path && existsSync(path))
 }
 
 function readArtifactLib(name: ArtifactLibName): string | null {
   if (!loaded.has(name)) {
-    const dir = vendorDir()
+    const path = libraryPath(name)
     let code: string | null = null
     try {
-      code = dir ? readFileSync(join(dir, LIB_FILES[name]), 'utf8') : null
+      code = path ? readFileSync(path, 'utf8') : null
     } catch {
       code = null
     }

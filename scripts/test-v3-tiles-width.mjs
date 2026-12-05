@@ -3,18 +3,10 @@ import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const result = await build({
-  entryPoints: [resolve(ROOT, 'src/renderer/src/app/tiles-width.ts')],
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm',
-  logLevel: 'silent'
-})
-const mod = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
+const mod = await importTestBundle({ entryPoints: [resolve(ROOT, 'src/renderer/src/app/tiles-width.ts')] })
 const {
   TILES_WIDTH_DEFAULT,
   TILES_WIDTH_MIN,

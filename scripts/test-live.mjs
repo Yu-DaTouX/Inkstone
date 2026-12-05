@@ -33,8 +33,6 @@ const TEST_MODEL = process.env.YAN_TEST_MODEL || (SYNTHETIC_ONLY ? 'openai/gpt-4
 
 const electronBin = createRequire(import.meta.url)('electron')
 
-const TEST_VISION_MODEL =
-  process.env.YAN_TEST_VISION_MODEL || 'commandcode/deepseek/deepseek-v4.1-flash'
 
 const FOLLOWUP_DEBUG_PORT = process.env.YAN_PROBE_DEBUG_PORT || '9397'
 
@@ -290,9 +288,6 @@ function allowDirRead(dir, user = process.env.USERNAME) {
   }
 }
 
-function gitOut(cwd, args) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-}
 
 function makePng(size, rgb) {
   const crcTable = []
@@ -587,34 +582,34 @@ function writeV3UsageFixture(sandboxRoot) {
   return { usageSessions, mainTokens: 3000, subTokens: 5000, mainMessages: 4 }
 }
 
+function fixtureModel(timestamp, provider = 'commandcode', modelId = 'deepseek/deepseek-v4.1-flash') {
+  return { type: 'model_change', id: 'mc0', parentId: null, timestamp, provider, modelId }
+}
+
+function fixtureMessage(id, parentId, timestamp, role, text, tokens = 5) {
+  const message = { role, content: [{ type: 'text', text }] }
+  if (role === 'assistant') {
+    message.usage = { input: tokens, output: tokens, cacheRead: 0, cacheWrite: 0, totalTokens: tokens * 2,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }
+    message.stopReason = 'stop'
+  }
+  return { type: 'message', id, parentId, timestamp, message }
+}
+
+function writeFixtureJsonl(file, lines) {
+  writeFileSync(file, lines.map(line => JSON.stringify(line)).join('\n') + '\n', 'utf8')
+}
+
 function writeRemoteRouteSession(root, cwd) {
   const id = 'yan-remote-route-target'
   const timestamp = new Date().toISOString()
   const file = join(root, `2026-09-20T00-00-00-000Z_${id}.jsonl`)
-  const lines = [
+  writeFixtureJsonl(file, [
     { type: 'session', version: 3, id, timestamp, cwd },
-    { type: 'model_change', id: 'mc0', parentId: null, timestamp, provider: 'yanrouteprobe', modelId: 'route-probe' },
-    {
-      type: 'message',
-      id: 'u0',
-      parentId: 'mc0',
-      timestamp,
-      message: { role: 'user', content: [{ type: 'text', text: 'Isolated remote route fixture' }] }
-    },
-    {
-      type: 'message',
-      id: 'a0',
-      parentId: 'u0',
-      timestamp,
-      message: {
-        role: 'assistant',
-        content: [{ type: 'text', text: 'Ready for a local route check.' }],
-        usage: { input: 5, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-        stopReason: 'stop'
-      }
-    }
-  ]
-  writeFileSync(file, lines.map((line) => JSON.stringify(line)).join('\n') + '\n', 'utf8')
+    fixtureModel(timestamp, 'yanrouteprobe', 'route-probe'),
+    fixtureMessage('u0', 'mc0', timestamp, 'user', 'Isolated remote route fixture'),
+    fixtureMessage('a0', 'u0', timestamp, 'assistant', 'Ready for a local route check.')
+  ])
   return { id, file }
 }
 
@@ -622,36 +617,11 @@ function writeTodoSession(dir, idBase) {
   const id = `${idBase}-${Date.now().toString(36)}`
   const file = join(dir, `2026-01-01T00-00-00-000Z_${id}.jsonl`)
   const cwd = homedir()
-  const m = (role, text, i, extra = {}) => ({
-    type: 'message',
-    id: 'm' + i,
-    parentId: i === 0 ? null : 'm' + (i - 1),
-    timestamp: TS(100 - i),
-    message: {
-      role,
-      content: [{ type: 'text', text }],
-      ...(role === 'assistant'
-        ? {
-            usage: { input: 5, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-            stopReason: 'stop'
-          }
-        : {}),
-      ...extra
-    }
-  })
-
-  const lines = [
+  writeFixtureJsonl(file, [
     { type: 'session', version: 3, id, timestamp: TS(200), cwd },
-    {
-      type: 'model_change',
-      id: 'mc0',
-      parentId: null,
-      timestamp: TS(200),
-      provider: 'commandcode',
-      modelId: 'deepseek/deepseek-v4.1-flash'
-    },
-    m('user', 'YAN-TODO fixture：用来验证任务清单渲染', 0),
-    m('assistant', '好，我把计划列出来。', 1),
+    fixtureModel(TS(200)),
+    fixtureMessage('m0', null, TS(100), 'user', 'YAN-TODO fixture：用来验证任务清单渲染'),
+    fixtureMessage('m1', 'm0', TS(99), 'assistant', '好，我把计划列出来。'),
     {
       type: 'custom',
       id: 'task0',
@@ -667,9 +637,7 @@ function writeTodoSession(dir, idBase) {
         ]
       }
     }
-  ]
-
-  writeFileSync(file, lines.map((o) => JSON.stringify(o)).join('\n') + '\n', 'utf8')
+  ])
 }
 
 function writeBranchFamily(dir, idBase) {
@@ -677,70 +645,26 @@ function writeBranchFamily(dir, idBase) {
   const cwd = homedir()
   const T0 = Date.now() - 60_000
   const iso = (ms) => new Date(ms).toISOString()
-  const msg = (id, parentId, role, text, ts) => ({
-    type: 'message',
-    id,
-    parentId,
-    timestamp: iso(ts),
-    message: {
-      role,
-      content: [{ type: 'text', text }],
-      ...(role === 'assistant'
-        ? {
-            usage: { input: 5, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-            stopReason: 'stop'
-          }
-        : {})
-    }
-  })
-  const modelLine = {
-    type: 'model_change',
-    id: 'mc0',
-    parentId: null,
-    timestamp: iso(T0),
-    provider: 'commandcode',
-    modelId: 'deepseek/deepseek-v4.1-flash'
-  }
-  const ORIGIN = 'YAN-FAMILY 源问题：这段对话要怎么分帧？'
+  const start = [
+    fixtureModel(iso(T0)),
+    fixtureMessage('fu0', 'mc0', iso(T0 + 1), 'user', 'YAN-FAMILY 源问题：这段对话要怎么分帧？'),
+    fixtureMessage('fa0', 'fu0', iso(T0 + 2), 'assistant', '按行切就行。')
+  ]
 
-  const parentFile = join(dir, `2026-01-05T00-00-00-000Z_${idBase}-parent-${stamp}.jsonl`)
-  writeFileSync(
-    parentFile,
-    [
-      { type: 'session', version: 3, id: `${idBase}-parent-${stamp}`, timestamp: iso(T0), cwd },
-      modelLine,
-      msg('fu0', 'mc0', 'user', ORIGIN, T0 + 1),
-      msg('fa0', 'fu0', 'assistant', '按行切就行。', T0 + 2)
-    ]
-      .map((o) => JSON.stringify(o))
-      .join('\n') + '\n',
-    'utf8'
-  )
+  const parentId = `${idBase}-parent-${stamp}`
+  const parentFile = join(dir, `2026-01-05T00-00-00-000Z_${parentId}.jsonl`)
+  writeFixtureJsonl(parentFile, [{ type: 'session', version: 3, id: parentId, timestamp: iso(T0), cwd }, ...start])
 
   for (let i = 1; i <= 2; i++) {
     const forkTs = T0 + i * 1000
-    const file = join(dir, `2026-01-05T00-00-0${i}-000Z_${idBase}-child${i}-${stamp}.jsonl`)
-    writeFileSync(
-      file,
-      [
-        {
-          type: 'session',
-          version: 3,
-          id: `${idBase}-child${i}-${stamp}`,
-          timestamp: iso(forkTs),
-          cwd,
-          parentSession: parentFile
-        },
-        modelLine,
-        msg('fu0', 'mc0', 'user', ORIGIN, T0 + 1),
-        msg('fa0', 'fu0', 'assistant', '按行切就行。', T0 + 2),
-        msg(`c${i}u`, 'fa0', 'user', `YAN-FAMILY 分支${i}：改用方案 ${i}`, forkTs + 1),
-        msg(`c${i}a`, `c${i}u`, 'assistant', `好，用方案 ${i}。`, forkTs + 2)
-      ]
-        .map((o) => JSON.stringify(o))
-        .join('\n') + '\n',
-      'utf8'
-    )
+    const id = `${idBase}-child${i}-${stamp}`
+    const file = join(dir, `2026-01-05T00-00-0${i}-000Z_${id}.jsonl`)
+    writeFixtureJsonl(file, [
+      { type: 'session', version: 3, id, timestamp: iso(forkTs), cwd, parentSession: parentFile },
+      ...start,
+      fixtureMessage(`c${i}u`, 'fa0', iso(forkTs + 1), 'user', `YAN-FAMILY 分支${i}：改用方案 ${i}`),
+      fixtureMessage(`c${i}a`, `c${i}u`, iso(forkTs + 2), 'assistant', `好，用方案 ${i}。`)
+    ])
   }
 }
 
@@ -750,34 +674,13 @@ function writePlainSession(dir, idBase, count) {
   const cwd = homedir()
   const lines = [
     { type: 'session', version: 3, id, timestamp: TS(500), cwd },
-    {
-      type: 'model_change',
-      id: 'mc0',
-      parentId: null,
-      timestamp: TS(500),
-      provider: 'commandcode',
-      modelId: 'deepseek/deepseek-v4.1-flash'
-    }
+    fixtureModel(TS(500))
   ]
   for (let i = 0; i < count; i++) {
-    lines.push({
-      type: 'message',
-      id: 'p' + i,
-      parentId: i === 0 ? 'mc0' : 'p' + (i - 1),
-      timestamp: TS(400 - i),
-      message: {
-        role: i % 2 === 0 ? 'user' : 'assistant',
-        content: [{ type: 'text', text: `YAN-PLAIN fixture 第 ${i} 条消息` }],
-        ...(i % 2 === 1
-          ? {
-              usage: { input: 5, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-              stopReason: 'stop'
-            }
-          : {})
-      }
-    })
+    lines.push(fixtureMessage('p' + i, i === 0 ? 'mc0' : 'p' + (i - 1), TS(400 - i),
+      i % 2 === 0 ? 'user' : 'assistant', `YAN-PLAIN fixture 第 ${i} 条消息`))
   }
-  writeFileSync(file, lines.map((o) => JSON.stringify(o)).join('\n') + '\n', 'utf8')
+  writeFixtureJsonl(file, lines)
 }
 
 function writeContextGuardSession(dir) {
@@ -785,154 +688,53 @@ function writeContextGuardSession(dir) {
   const file = join(dir, `2026-01-06T00-00-00-000Z_${id}.jsonl`)
   const text = 'context guard fixture '.repeat(320)
   const timestamp = new Date(Date.now() - 120_000).toISOString()
-  const lines = [
+  writeFixtureJsonl(file, [
     { type: 'session', version: 3, id, timestamp, cwd: homedir() },
-    {
-      type: 'model_change',
-      id: 'mc0',
-      parentId: null,
-      timestamp,
-      provider: 'commandcode',
-      modelId: 'deepseek/deepseek-v4.1-flash'
-    },
-    {
-      type: 'message',
-      id: 'u0',
-      parentId: 'mc0',
-      timestamp,
-      message: { role: 'user', content: [{ type: 'text', text: 'YAN-CONTEXT-GUARD fixture' }] }
-    },
-    {
-      type: 'message',
-      id: 'a0',
-      parentId: 'u0',
-      timestamp,
-      message: {
-        role: 'assistant',
-        content: [{ type: 'text', text }],
-        usage: {
-          input: 1024,
-          output: 1024,
-          cacheRead: 0,
-          cacheWrite: 0,
-          totalTokens: 2048,
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }
-        },
-        stopReason: 'stop'
-      }
-    }
-  ]
-  writeFileSync(file, lines.map((o) => JSON.stringify(o)).join('\n') + '\n', 'utf8')
+    fixtureModel(timestamp),
+    fixtureMessage('u0', 'mc0', timestamp, 'user', 'YAN-CONTEXT-GUARD fixture'),
+    fixtureMessage('a0', 'u0', timestamp, 'assistant', text, 1024)
+  ])
   return file
 }
 
 function writeAbSessions(root, cwdA, cwdB) {
   const stamp = Date.now().toString(36)
-  const made = []
-  const one = (tag, cwd) => {
+  return [['a', cwdA], ['b', cwdB], ['c', cwdA]].map(([tag, cwd]) => {
     const id = `yan-ab-${tag}-${stamp}`
     const file = join(root, `2026-01-03T00-00-00-000Z_${id}.jsonl`)
-    const lines = [
+    const label = `YAN-AB-${tag.toUpperCase()}`
+    writeFixtureJsonl(file, [
       { type: 'session', version: 3, id, timestamp: TS(600), cwd },
-      {
-        type: 'model_change',
-        id: 'mc0',
-        parentId: null,
-        timestamp: TS(600),
-        provider: 'commandcode',
-        modelId: 'deepseek/deepseek-v4.1-flash'
-      },
-      {
-        type: 'message',
-        id: 'a0',
-        parentId: 'mc0',
-        timestamp: TS(590),
-        message: { role: 'user', content: [{ type: 'text', text: `YAN-AB-${tag.toUpperCase()} fixture 会话` }] }
-      },
-      {
-        type: 'message',
-        id: 'a1',
-        parentId: 'a0',
-        timestamp: TS(580),
-        message: {
-          role: 'assistant',
-          content: [{ type: 'text', text: `YAN-AB-${tag.toUpperCase()}-REPLY` }],
-          usage: { input: 5, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-          stopReason: 'stop'
-        }
-      }
-    ]
-    writeFileSync(file, lines.map((o) => JSON.stringify(o)).join('\n') + '\n', 'utf8')
-    made.push({ tag, id, file, cwd })
-  }
-  one('a', cwdA)
-  one('b', cwdB)
-  one('c', cwdA)
-  return made
+      fixtureModel(TS(600)),
+      fixtureMessage('a0', 'mc0', TS(590), 'user', `${label} fixture 会话`),
+      fixtureMessage('a1', 'a0', TS(580), 'assistant', `${label}-REPLY`)
+    ])
+    return { tag, id, file, cwd }
+  })
 }
 
 function writeProjectSwitchSessions(root, cwdA, cwdB, opts = {}) {
   const stamp = Date.now().toString(36)
-  const made = []
-  const one = (tag, cwd, skew = 0) => {
+  const specs = [['a', cwdA], ['b', cwdB]]
+  if (opts.peers && opts.peerCwd) specs.push(['d', opts.peerCwd], ['e', opts.peerCwd, 100])
+  if (opts.opened) specs.push(['hot', cwdA, 300], ['opened', cwdA, 50])
+  return specs.map(([tag, cwd, skew = 0]) => {
     const id = `yan-n05-${tag}-${stamp}`
     const file = join(root, `2026-01-04T00-00-00-000Z_${id}.jsonl`)
-    const lines = [
+    const label = `YAN-N05-${tag.toUpperCase()}`
+    writeFixtureJsonl(file, [
       { type: 'session', version: 3, id, timestamp: TS(700 - skew), cwd },
-      {
-        type: 'model_change',
-        id: 'mc0',
-        parentId: null,
-        timestamp: TS(700 - skew),
-        provider: 'commandcode',
-        modelId: 'deepseek/deepseek-v4.1-flash'
-      },
-      {
-        type: 'message',
-        id: 'u0',
-        parentId: 'mc0',
-        timestamp: TS(690 - skew),
-        message: { role: 'user', content: [{ type: 'text', text: `YAN-N05-${tag.toUpperCase()} fixture 会话` }] }
-      },
-      {
-        type: 'message',
-        id: 'a0',
-        parentId: 'u0',
-        timestamp: TS(680 - skew),
-        message: {
-          role: 'assistant',
-          content: [{ type: 'text', text: `YAN-N05-${tag.toUpperCase()}-REPLY` }],
-          usage: {
-            input: 5,
-            output: 5,
-            cacheRead: 0,
-            cacheWrite: 0,
-            totalTokens: 10,
-            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }
-          },
-          stopReason: 'stop'
-        }
-      }
-    ]
-    writeFileSync(file, lines.map((o) => JSON.stringify(o)).join('\n') + '\n', 'utf8')
+      fixtureModel(TS(700 - skew)),
+      fixtureMessage('u0', 'mc0', TS(690 - skew), 'user', `${label} fixture 会话`),
+      fixtureMessage('a0', 'u0', TS(680 - skew), 'assistant', `${label}-REPLY`)
+    ])
     const t = (Date.now() - (900 + skew) * 1000) / 1000
     try {
       utimesSync(file, t, t)
     } catch {
     }
-    made.push({ tag, cwd, file })
-  }
-  one('a', cwdA)
-  one('b', cwdB)
-  if (opts.peers && opts.peerCwd) {
-    one('d', opts.peerCwd, 0)
-    one('e', opts.peerCwd, 100)
-  }
-  if (opts.opened) {
-    one('hot', cwdA, 300)
-    one('opened', cwdA, 50)
-  }
-  return made
+    return { tag, cwd, file }
+  })
 }
 
 function checkProbeSyntax(probe) {
@@ -2382,21 +2184,6 @@ async function checkRemoteRoutes(_sandboxRoot, _tempBefore, probeText) {
   return { ok, lines }
 }
 
-async function driveFilePreviewMutation({ caseCwd, delay }) {
-  const file = join(caseCwd, 'README.md')
-  await new Promise((resolve) => setTimeout(resolve, Math.max(0, delay) + 5000))
-
-  const original = readFileSync(file, 'utf8')
-  const updated = `${original.trimEnd()}\nEXTERNAL_PROCESS_CHANGE_H4\n`
-  writeFileSync(file, updated, 'utf8')
-  const changedAt = new Date(Date.now() + 3000)
-  utimesSync(file, changedAt, changedAt)
-
-  return {
-    ok: true,
-    text: `✓ 独立 Node 测试进程改写 fixture README.md 并推进 mtime（${file}）`
-  }
-}
 
 async function connectProbePage(port, timeoutMs) {
   const deadline = Date.now() + timeoutMs
@@ -3515,7 +3302,9 @@ async function main() {
     if (c.probePrefix) {
       if (!sandboxRoot) throw new Error('Prefixed probes require an isolated data directory')
       const wrapped = join(sandboxRoot, `probe-${name}.js`)
-      writeFileSync(wrapped, c.probePrefix + readFileSync(join(root, c.probe), 'utf8'))
+      const original = join(root, c.probe)
+      const helper = join(dirname(original), 'workspace-helper.js')
+      writeFileSync(wrapped, [existsSync(helper) ? readFileSync(helper, 'utf8') : '', c.probePrefix, readFileSync(original, 'utf8')].join('\n'))
       c.probe = relative(root, wrapped)
     }
     const syntaxErr = checkProbeSyntax(c.probe)

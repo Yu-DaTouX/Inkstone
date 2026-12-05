@@ -1,11 +1,10 @@
 ;(async () => {
   const out = []
+  const { wait: sleep, query: q } = window.__yanProbe
   const ok = (c, s, extra = '') => {
     out.push((c ? '  ✓ ' : '  ✗ ') + s + (extra ? '  ' + extra : ''))
     return !!c
   }
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-  const q = (s) => document.querySelector(s)
   const store = window.__yanStore
   if (!store) return '  ⤺ 跳过：没有 window.__yanStore（探针没被注入）'
 

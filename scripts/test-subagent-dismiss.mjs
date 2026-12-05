@@ -1,11 +1,10 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 
 const work = await mkdtemp(join(tmpdir(), 'inkstone-dismiss-'))
 process.env.YAN_PI_DIR = join(work, 'pi')
@@ -16,8 +15,7 @@ const ok = (value, label) => { assert.ok(value, label); checks++ }
 const controllers = []
 try {
   const output = join(work, 'controller.mjs')
-  await build({ entryPoints: ['src/main/subagents.ts'], outfile: output, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  const { SubagentController } = await import(pathToFileURL(output).href)
+  const { SubagentController } = await importTestOutput({ entryPoints: ['src/main/subagents.ts'], outfile: output, logLevel: 'silent' })
   const rpcs = []
   const changes = []
   let notifications = 0

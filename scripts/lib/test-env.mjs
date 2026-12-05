@@ -1,9 +1,19 @@
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 export const SANDBOX_PREFIX = 'inkstone-test-'
 const HOST_ENV = /^(YAN|PI)_|_API_KEY$|_TOKEN$|^ELECTRON_RUN_AS_NODE$|^ELECTRON_RENDERER_URL$/
+
+export async function withTestDir(prefix, run) {
+  const directory = await mkdtemp(join(tmpdir(), prefix))
+  try {
+    return await run(directory)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}
 
 function longTempEnv() {
   if (process.platform !== 'win32') return {}

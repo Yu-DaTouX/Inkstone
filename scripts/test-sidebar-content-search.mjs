@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { withTestDir } from './lib/test-env.mjs'
 import { join, resolve } from 'node:path'
-import { pathToFileURL, fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { fileURLToPath } from 'node:url'
+import { importTestFile } from './lib/test-bundle.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const report = { pass: 0, fail: 0 }
@@ -15,18 +14,9 @@ function ok(cond, label, detail) {
   process.stdout.write(`${cond ? '  ✓' : '  ✗'} ${label}${cond ? '' : `  ← 实际: ${JSON.stringify(detail)}`}\n`)
 }
 
-const outdir = await mkdtemp(join(tmpdir(), 'yan-content-search-'))
-try {
+await withTestDir('yan-content-search-', async (outdir) => {
   const outfile = join(outdir, 'content-search.mjs')
-  await build({
-    entryPoints: [join(ROOT, 'src/renderer/src/features/sidebar/content-search.ts')],
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
-    outfile,
-    logLevel: 'silent'
-  })
-  const m = await import(pathToFileURL(outfile).href)
+  const m = await importTestFile(join(ROOT, 'src/renderer/src/features/sidebar/content-search.ts'), outfile)
 
   ok(!m.shouldSearchContent('a') && !m.shouldSearchContent('  a '), '少于 2 个字不查全文')
   ok(m.shouldSearchContent('中继') && m.shouldSearchContent('ab'), '满 2 个字才查全文')
@@ -82,9 +72,7 @@ try {
   ok(focused.startsWith('…') && focused.indexOf('命中词') === 13, '关键字靠后时裁掉前文，保留少量前导', focused)
   ok(m.focusSnippet('短 命中', '命中') === '短 命中', '关键字靠前时不裁')
   ok(m.focusSnippet('没有', '命中') === '没有', '没有命中时原样返回')
-} finally {
-  await rm(outdir, { recursive: true, force: true })
-}
+})
 
 process.stdout.write(`\n${report.pass} 通过，${report.fail} 失败\n`)
 if (report.fail || report.pass === 0) process.exit(1)

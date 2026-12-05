@@ -1,10 +1,8 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 
 const stubs = {
   './sessions': `
@@ -29,11 +27,9 @@ const plugin = {
   }
 }
 
-const dir = await mkdtemp(join(tmpdir(), 'inkstone-session-delete-'))
-try {
+await withTestDir('inkstone-session-delete-', async (dir) => {
   const outfile = join(dir, 'session-delete.mjs')
-  await build({ entryPoints: ['src/main/session-delete.ts'], outfile, bundle: true, platform: 'node', format: 'esm', plugins: [plugin], logLevel: 'silent' })
-  const { deleteSessionChain } = await import(pathToFileURL(outfile).href)
+  const { deleteSessionChain } = await importTestOutput({ entryPoints: ['src/main/session-delete.ts'], outfile, plugins: [plugin], logLevel: 'silent' })
 
   const makeHost = ({ chain = null, current = null } = {}) => {
     const events = []
@@ -107,6 +103,4 @@ try {
   assert.equal(result.undoToken.toLowerCase(), 'token:c:/s/one.jsonl', '只保留没恢复成功的令牌供重试')
 
   console.log('session-delete: 当前会话保护、链整体删除、失败回滚、撤销令牌通过')
-} finally {
-  await rm(dir, { recursive: true, force: true })
-}
+})

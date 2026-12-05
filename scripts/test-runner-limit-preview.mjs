@@ -1,15 +1,13 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 
 const outfile = join(process.cwd(), 'out', 'test', 'runner-limit-preview.mjs')
 await mkdir(dirname(outfile), { recursive: true })
-await build({ entryPoints: ['src/main/runners.ts'], outfile, bundle: true, packages: 'external', platform: 'node', format: 'esm', logLevel: 'silent' })
-const { RunnerRegistry } = await import(pathToFileURL(outfile).href)
+const { RunnerRegistry } = await importTestOutput({ entryPoints: ['src/main/runners.ts'], outfile, packages: 'external', logLevel: 'silent' })
 
 let checks = 0
 const check = (condition, message, extra) => {

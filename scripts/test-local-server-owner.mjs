@@ -1,35 +1,24 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 
 const root = process.cwd()
 const workDir = join(root, '.tmp', 'local-server-owner', 'unit')
 await rm(workDir, { recursive: true, force: true })
 await mkdir(workDir, { recursive: true })
-await build({
+await bundleTest({
   entryPoints: ['src/main/browser/local-server-owner.ts'],
   outdir: join(workDir, 'out'),
   outbase: 'src',
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   logLevel: 'silent'
 })
 const mod = await import(pathToFileURL(join(workDir, 'out', 'main', 'browser', 'local-server-owner.js')).href)
 
-let checks = 0
-const ok = (condition, label) => {
-  assert.ok(condition, label)
-  checks++
-}
-const eq = (actual, expected, label) => {
-  assert.deepEqual(actual, expected, label)
-  checks++
-}
+const { ok, deepEqual: eq, count: checks } = createCountingAssertions()
 
 const rows = [
   { pid: 1, ppid: 0, name: 'System' },
@@ -88,4 +77,4 @@ const before = reads
 marked = await idle.mark([server(220, 5173)])
 ok(reads === before && marked[0].agentStarted === undefined, '没有任何 agent 进程时不读进程表、不标记')
 
-console.log(`✓ local-server-owner 测试通过（${checks} 项）`)
+console.log(`✓ local-server-owner 测试通过（${checks()} 项）`)

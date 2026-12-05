@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -7,27 +8,20 @@ import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 
 const root = process.cwd()
 const workDir = join(root, '.tmp', 'artifact-preview-video', 'unit')
 await rm(workDir, { recursive: true, force: true })
 await mkdir(workDir, { recursive: true })
 
-let checks = 0
-const ok = (condition, label) => {
-  assert.ok(condition, label)
-  checks++
-}
+const { ok, count: checks } = createCountingAssertions()
 
 const outDir = join(workDir, 'out')
-await build({
+await bundleTest({
   entryPoints: ['src/main/video-composition.ts', 'src/main/artifact-preview-command.ts'],
   outdir: outDir,
   outbase: 'src',
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   logLevel: 'silent'
 })
 const sampling = await import(pathToFileURL(join(outDir, 'main', 'video-composition.js')).href)
@@ -185,7 +179,7 @@ ok(!('composition' in staticSummary.summary), '非合成页面不带视频合成
 ok(/浅色|整页/.test(String(staticSummary.summary.note)), '非合成页面说明保持原样')
 ok(true, '预览命令摘要')
 
-console.log(`artifact preview video: ${checks} checks passed`)
+console.log(`artifact preview video: ${checks()} checks passed`)
 
 if (process.env.YAN_ARTIFACT_PREVIEW_VIDEO_SMOKE !== '1') {
   console.log('artifact preview video: Electron 冒烟未运行（设 YAN_ARTIFACT_PREVIEW_VIDEO_SMOKE=1 开启）')
@@ -219,12 +213,9 @@ async function runSmoke() {
       ''
     ].join('\n')
   )
-  await build({
+  await bundleTest({
     entryPoints: [join(smokeDir, 'entry.ts')],
     outfile: join(smokeDir, 'bundle.mjs'),
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     logLevel: 'silent',
     external: ['electron']
   })

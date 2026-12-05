@@ -2,8 +2,8 @@ import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+
+import { importTestOutput } from './lib/test-bundle.mjs'
 
 await mkdir('.tmp/prompt-template-form', { recursive: true })
 const root = await mkdtemp(resolve('.tmp/prompt-template-form/run-'))
@@ -37,16 +37,13 @@ const stubs = {
 
 try {
   const outfile = join(root, 'fixture.mjs')
-  await build({
+  const { PromptTemplateForm, beginRender, reset, dispose, state } = await importTestOutput({
     stdin: {
       contents: `export { PromptTemplateForm } from ${JSON.stringify(resolve('src/renderer/src/features/settings/capabilities/PromptTemplateForm.tsx'))}; export { beginRender, reset, dispose } from 'react'; export { state } from '../../../state/store'`,
       sourcefile: 'prompt-template-form-fixture.ts',
       resolveDir: process.cwd()
     },
     outfile,
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
     jsx: 'automatic',
     logLevel: 'silent',
     plugins: [{
@@ -57,7 +54,6 @@ try {
       }
     }]
   })
-  const { PromptTemplateForm, beginRender, reset, dispose, state } = await import(pathToFileURL(outfile).href)
   const find = (node, id) => {
     if (!node || typeof node !== 'object') return undefined
     if (node.props?.['data-testid'] === id) return node

@@ -1,72 +1,14 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import type { CSSProperties } from 'react'
 import { SliderThumb, SliderTrack } from 'react-aria-components'
-import { APPEARANCE_EVENT } from '../lib/appearance'
 import { Slider } from './Slider'
 import { FlipText } from './FlipText'
-import { PulseField, resolveColor } from './pulse-field'
+import { useEffortSlider, type EffortSliderProps } from './useEffortSlider'
 import './FluidEffortSlider.css'
 
-export function FluidEffortSlider(props: {
-  label: string
-  title?: string
-  levels: readonly string[]
-  value: string
-  labelOf: (level: string) => string
-  describe?: (level: string) => string
-  onChange: (level: string) => void
-  disabled?: boolean
-}) {
-  const { levels, value, disabled } = props
-  const [preview, setPreview] = useState<string | null>(null)
-  const [hovered, setHovered] = useState<string | null>(null)
-  const current = preview ?? value
-  const shown = hovered ?? current
-  const index = Math.max(0, levels.indexOf(current))
+export function FluidEffortSlider(props: EffortSliderProps) {
+  const { levels, disabled } = props
+  const { current, shown, hovered, index, last, description, trackRef, canvasRef, probeRef, inputRef, setHovered, previewIndex, commitIndex, chooseLevel } = useEffortSlider(props)
   const shownIndex = Math.max(0, levels.indexOf(shown))
-  const trackRef = useRef<HTMLDivElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-  const probeRef = useRef<HTMLSpanElement>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
-  const fieldRef = useRef<PulseField | null>(null)
-  const palette = levels.join('|')
-  const last = Math.max(1, levels.length - 1)
-  const description = props.describe?.(shown) ?? ''
-
-  useEffect(() => {
-    const canvas = canvasRef.current
-    const host = trackRef.current
-    const probe = probeRef.current
-    if (!canvas || !host || !probe) return
-    const engine = new PulseField(canvas, host)
-    fieldRef.current = engine
-    const paint = () => {
-      const foreground = resolveColor(probe, 'var(--fg3)')
-      const surface = resolveColor(probe, 'var(--surface)')
-      engine.setColors({
-        levels: palette.split('|').map((level) => resolveColor(probe, `var(--think-${level}, var(--fg3))`)),
-        off: foreground.map((channel, i) => channel + (surface[i] - channel) * 0.5) as [number, number, number],
-        dark: document.documentElement.dataset.theme === 'dark'
-      })
-    }
-    paint()
-    const themes = new MutationObserver(paint)
-    themes.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-dark', 'class'] })
-    window.addEventListener(APPEARANCE_EVENT, paint)
-    return () => {
-      themes.disconnect()
-      window.removeEventListener(APPEARANCE_EVENT, paint)
-      engine.dispose()
-      fieldRef.current = null
-    }
-  }, [palette])
-
-  useEffect(() => {
-    fieldRef.current?.setLevel(index, levels.length, !!disabled)
-  }, [index, palette, levels.length, disabled])
-
-  useEffect(() => {
-    inputRef.current?.setAttribute('aria-valuetext', props.labelOf(current))
-  }, [current, props.labelOf])
 
   return (
     <div
@@ -87,12 +29,8 @@ export function FluidEffortSlider(props: {
         step={1}
         value={index}
         isDisabled={disabled}
-        onChange={(next) => setPreview(levels[next as number] ?? null)}
-        onChangeEnd={(next) => {
-          setPreview(null)
-          const level = levels[next as number]
-          if (level && level !== value) props.onChange(level)
-        }}
+        onChange={previewIndex}
+        onChangeEnd={commitIndex}
       >
         <div className="ui-slider__row">
           <span ref={probeRef} className="ui-fluid-effort__probe" aria-hidden="true" />
@@ -120,10 +58,7 @@ export function FluidEffortSlider(props: {
             aria-label={props.labelOf(level)}
             style={{ left: `${(i / last) * 100}%`, '--stop-tone': `var(--think-${level}, var(--fg3))` } as CSSProperties}
             onPointerEnter={() => setHovered(level)}
-            onClick={() => {
-              setHovered(null)
-              if (level !== value) props.onChange(level)
-            }}
+            onClick={() => chooseLevel(level)}
           />
         ))}
       </div>

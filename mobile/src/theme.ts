@@ -1,7 +1,6 @@
 import { useMemo } from 'react'
 import { useColorScheme } from 'react-native'
-import { v3Palette } from './theme-v3'
-import { v3Data } from './theme.v3.generated'
+import { v3Data, v3Palette } from './theme-v3'
 import { AUTO_PROJECT_COLOR_COUNT, hashedProjectTone, projectMonogram } from '../../src/shared/project-monogram'
 
 export interface Palette {

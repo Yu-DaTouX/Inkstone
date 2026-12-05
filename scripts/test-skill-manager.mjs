@@ -1,7 +1,8 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -19,8 +20,7 @@ async function writeSkill(dir, content) {
 }
 
 async function run() {
-  const root = await mkdtemp(join(tmpdir(), 'inkstone-skill-manager-'))
-  try {
+  await withTestDir('inkstone-skill-manager-', async (root) => {
     const mod = await compile('src/main/skill-manager.ts', join(root, 'skill-manager.mjs'))
     const {
       piSkillPattern,
@@ -183,9 +183,7 @@ async function run() {
     assert.equal(result.ok, true)
     assert.equal(trashed.at(-1), join(yanRoot, 'skills', unicodeName))
     assert.deepEqual(managedSkillOf(join(agentDir, 'skills', 'caf\u00e9', 'SKILL.md'), paths), { scope: 'pi', dirName: 'caf\u00e9' })
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

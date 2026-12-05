@@ -3,8 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+
+import { importTestOutput } from './lib/test-bundle.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 let checks = 0
 const check = (condition, message, extra) => {
@@ -26,23 +27,19 @@ await writeFile(join(temp, 'cwd', 'seed.txt'), 'seed\n')
 
 const outfile = join(process.cwd(), 'out', 'test', 'agent-native-rpc-options.mjs')
 try {
-  await build({
+  const { AgentController } = await importTestOutput({
     stdin: {
       contents: `export { AgentController } from './src/main/agent'`,
       resolveDir: process.cwd(),
       loader: 'ts'
     },
     outfile,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
     plugins: [
-      {
-        name: 'rpc-options-electron-boundary',
-        setup(builder) {
-          builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'rpc-electron' }))
-          builder.onLoad({ filter: /.*/, namespace: 'rpc-electron' }, () => ({
+      testModulePlugin('rpc-options-electron-boundary', {
+        namespace: "rpc-electron",
+        imports: [[/^electron$/, 'electron']],
+        load: () => ({
             contents: `
               export class BrowserWindow { constructor() { throw new Error('Native browser requires an Electron integration test') } }
               export const session = { fromPartition() { throw new Error('Native session requires an Electron integration test') } }
@@ -55,14 +52,11 @@ try {
               }
             `,
             loader: 'js'
-          }))
-        }
-      }
+          })
+      })
     ],
     logLevel: 'silent'
   })
-
-  const { AgentController } = await import(pathToFileURL(outfile).href)
 
   const fakeRpc = (script = {}) => {
     const calls = []

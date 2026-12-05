@@ -2,18 +2,15 @@ import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 
 if (!existsSync(join('mobile', 'node_modules', '@noble', 'curves'))) {
   console.log('- test-mobile-event-stream（跳过：worktree 未安装 mobile 依赖）')
   process.exit(0)
 }
 
-const built = await build({
+const built = await bundleTest({
   stdin: { contents: `export { RemoteEventStream, EVENT_IDLE_MS, EVENT_WAKE_STALE_MS } from './src/api/client'; export { RelayTunnel } from './src/api/relay'`, resolveDir: 'mobile', loader: 'ts' },
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   write: false
 })
 

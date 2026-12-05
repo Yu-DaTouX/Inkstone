@@ -1,7 +1,8 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { runSuite } from './lib/test-suite.mjs'
@@ -9,8 +10,7 @@ import { runSuite } from './lib/test-suite.mjs'
 await runSuite(import.meta.url, async (ok, compile) => {
   const mc = await compile('src/main/minecraft-plugin.ts')
   const cli = await compile('src/main/yan-cli.ts')
-  const root = await mkdtemp(join(tmpdir(), 'yan-mc-entry-'))
-  try {
+  await withTestDir('yan-mc-entry-', async (root) => {
     const binDir = join(root, 'yan', 'bin')
     const agentDir = join(root, 'agent')
     const pluginDir = join(root, 'yan', 'plugins', 'inkstone-minecraft')
@@ -93,7 +93,5 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const ran = spawnSync(entryPath, ['--no-warnings', probe, 'a b'], { encoding: 'utf8' })
     ok(ran.status === 0 && ran.stdout === JSON.stringify(['a b']), '入口能被 MCP 客户端按「命令加参数」直接启动，参数含空格也原样传到', `${ran.status} ${ran.stdout} ${ran.stderr}`)
 
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
+  })
 })

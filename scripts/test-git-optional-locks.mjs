@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 let pass = 0
 let fail = 0
@@ -20,8 +21,7 @@ async function check(name, fn) {
 }
 
 const bundle = async (entry) => {
-  const built = await build({ entryPoints: [entry], bundle: true, write: false, platform: 'node', format: 'esm', logLevel: 'silent' })
-  return import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`)
+  return importTestBundle({ entryPoints: [entry] })
 }
 
 const policy = await bundle('src/main/git-run-policy.ts')
@@ -107,22 +107,14 @@ export const spawn = (file, args, opts) => {
 }
 `
 globalThis.__gitCalls = calls
-const serviceBuild = await build({
+const service = await importTestBundle({
   entryPoints: ['src/main/git-service.ts'],
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm',
-  logLevel: 'silent',
-  plugins: [{
-    name: 'fake-child-process',
-    setup(b) {
-      b.onResolve({ filter: /^node:child_process$/ }, () => ({ path: 'child_process', namespace: 'fake' }))
-      b.onLoad({ filter: /.*/, namespace: 'fake' }, () => ({ contents: fakeChild, loader: 'js' }))
-    }
-  }]
+  plugins: [testModulePlugin('fake-child-process', {
+    namespace: "fake",
+    imports: [[/^node:child_process$/, 'child_process']],
+    load: () => ({ contents: fakeChild, loader: 'js' })
+  })]
 })
-const service = await import(`data:text/javascript;base64,${Buffer.from(serviceBuild.outputFiles[0].text).toString('base64')}`)
 const cwd = mkdtempSync(join(tmpdir(), 'yan-git-optlocks-'))
 
 try {

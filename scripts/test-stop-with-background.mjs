@@ -1,6 +1,7 @@
 import './lib/test-isolate.mjs'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { withTestDir } from './lib/test-env.mjs'
+import { writeFile } from 'node:fs/promises'
+
 import { join, resolve } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
 
@@ -87,8 +88,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(seen.length >= 5, '订阅者在每次变化时被通知')
   unsubscribe()
 
-  const dir = await mkdtemp(join(tmpdir(), 'stop-bg-test-'))
-  try {
+  await withTestDir('stop-bg-test-', async (dir) => {
     const entry = join(dir, 'entry.ts')
     const source = (file) => resolve(file).replace(/\\/g, '/')
     await writeFile(entry, `export * from '${source('src/main/background-bash.ts')}'\nexport * from '${source('src/main/terminal-jobs.ts')}'\n`)
@@ -171,7 +171,5 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(host.stopBackgroundBash('term-job-none') === false, '不存在的任务编号停止失败')
     early.dispose()
     bash.dispose()
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 })

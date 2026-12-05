@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { pollFor, countedRpcFactory } from './lib/subagent-test-fixtures.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -51,45 +52,11 @@ const assistant = (text, extra = {}) => ({ type: 'message_end', message: { role:
 const promptCount = (rpc) => rpc.commands.filter((c) => c === 'prompt').length
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-async function waitFor(predicate, timeoutMs = 8000) {
-  const started = Date.now()
-  while (Date.now() - started < timeoutMs) {
-    if (predicate()) return true
-    await sleep(20)
-  }
-  return predicate()
-}
-
-function makeRpcFactory() {
-  const created = []
-  const createRpc = () => {
-    const handlers = new Map()
-    const rpc = {
-      running: false, closed: false, closeCount: 0, commands: [],
-      on(event, listener) {
-        const list = handlers.get(event) ?? []
-        list.push(listener)
-        handlers.set(event, list)
-        return rpc
-      },
-      spawn() { rpc.running = true },
-      async command(type) {
-        rpc.commands.push(type)
-        if (type === 'get_state') return { success: true, data: {} }
-        return { success: true }
-      },
-      async close() { rpc.running = false; rpc.closed = true; rpc.closeCount += 1 },
-      emit(event, ...payload) { for (const listener of handlers.get(event) ?? []) listener(...payload) }
-    }
-    created.push(rpc)
-    return rpc
-  }
-  return { created, createRpc }
-}
+const waitFor = (predicate, timeoutMs = 8000) => pollFor(predicate, timeoutMs)
 
 async function withController(model, body, delayMs = 150) {
   const archive = await mkdtemp(join(tmpdir(), 'inkstone-subagent-auth-blip-'))
-  const factory = makeRpcFactory()
+  const factory = countedRpcFactory()
   const state = { finished: 0 }
   const ctrl = new SubagentController({
     cwd: archive, archiveDir: archive, prepare: fakePrepare, createRpc: factory.createRpc, authBlipDelayMs: delayMs,

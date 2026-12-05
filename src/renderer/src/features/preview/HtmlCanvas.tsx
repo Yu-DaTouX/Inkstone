@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react'
 import { ExternalLink, Maximize, Monitor, MousePointer2, Play, RotateCw, Square, ZoomIn, ZoomOut } from '../../ui/icons'
 import { Badge, Button, IconButton, Menu, MenuItem, MenuTrigger, Popover, Separator, TextField, Toggle, ToggleGroup } from '../../ui'
-import type { PreviewText } from './preview-text'
+import { canvasDeviceName, type PreviewText } from './preview-text'
 import { HtmlPreviewFrame, type PreviewFocus } from './HtmlPreviewFrame'
 import type { HtmlPreviewRect } from '../../../../shared/html-artifact-preview'
 import { CANVAS_RESOLVE_TIMEOUT_MS, canvasResolveMessage, canvasTimelineMessage, readCanvasBridgeEvent, type CanvasComposition, type CanvasElementRect, type CanvasResolveTarget } from '../../../../shared/html-canvas-bridge'
@@ -460,13 +460,7 @@ export function HtmlCanvas({
     return running === id ? 'native' : 'none'
   }
 
-  const deviceName = (id: CanvasDeviceId): string => {
-    if (id === 'desktop') return labels.canvasDeviceDesktop
-    if (id === 'laptop') return labels.canvasDeviceLaptop
-    if (id === 'tablet') return labels.canvasDeviceTablet
-    if (id === 'phone') return labels.canvasDevicePhone
-    return labels.canvasDeviceCustom
-  }
+  const deviceName = (id: CanvasDeviceId) => canvasDeviceName(labels, id)
 
   const frameName = (viewport: CanvasViewport): string =>
     viewport.id === CANVAS_COMPOSITION_DEVICE

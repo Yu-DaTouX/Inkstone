@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { pollFor } from './lib/subagent-test-fixtures.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -38,14 +39,7 @@ const ok = (condition, label, detail) => {
   checks += 1
 }
 
-async function waitFor(predicate, timeoutMs = 10000) {
-  const started = Date.now()
-  while (Date.now() - started < timeoutMs) {
-    if (predicate()) return true
-    await new Promise((r) => setTimeout(r, 20))
-  }
-  return predicate()
-}
+const waitFor = (predicate, timeoutMs = 10000) => pollFor(predicate, timeoutMs)
 
 const makeRpc = () => {
   const handlers = new Map()

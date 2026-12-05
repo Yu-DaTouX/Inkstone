@@ -1,61 +1,18 @@
 import type { Lang } from '../../../i18n'
 
-export interface PiNativeText {
-  effectNote: string
-  loadFailed: string
-  saveFailed: string
-  retryCount: string
-  retryCountDesc: string
-  retryTimes: (n: number) => string
-  retryDelay: string
-  retryDelayDesc: string
-  seconds: (n: number) => string
-  minutes: (n: number) => string
-  requests: string
-  idleTimeout: string
-  idleTimeoutDesc: string
-  idleOff: string
-  cacheWarming: string
-  cacheWarmingDesc: string
-  cacheOff: string
-  cacheStreaming: string
-  cacheIdle: string
-  images: string
-  imagesAutoResize: string
-  imagesAutoResizeDesc: string
-  imagesBlock: string
-  imagesBlockDesc: string
-  thinking: string
-  thinkingDesc: string
-  thinkingEmpty: string
-  thinkingModel: string
-  thinkingLevel: string
-  thinkingAdd: string
-  thinkingRemove: string
-  thinkingNoModels: string
-  trust: string
-  trustDesc: string
-  trustAsk: string
-  trustAlways: string
-  trustNever: string
-  share: string
-  shareDesc: string
-  shareAuto: string
-  shareGist: string
-  shareRadius: string
-}
+export type PiNativeText = typeof ZH
 
-const ZH: PiNativeText = {
+const ZH = {
   effectNote: '新会话生效。',
   loadFailed: '读取 pi 设置失败。',
   saveFailed: '保存 pi 设置失败。',
   retryCount: '最多重试',
   retryCountDesc: '请求出错后最多自动重试几次。',
-  retryTimes: (n) => `${n} 次`,
+  retryTimes: (n: number): string => `${n} 次`,
   retryDelay: '首次重试等待',
   retryDelayDesc: '之后每次等待时间加倍。',
-  seconds: (n) => `${n} 秒`,
-  minutes: (n) => `${n} 分钟`,
+  seconds: (n: number): string => `${n} 秒`,
+  minutes: (n: number): string => `${n} 分钟`,
   requests: '模型请求',
   idleTimeout: '连接空闲超时',
   idleTimeoutDesc: '等待响应的最长间隔；本地模型可调长。',

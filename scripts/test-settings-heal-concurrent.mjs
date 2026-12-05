@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { runSuite } from './lib/test-suite.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const ELECTRON_STUB = `
 export const app = {
@@ -22,13 +23,11 @@ await runSuite(import.meta.url, async (ok, compile) => {
   await mkdir(process.env.YAN_TEST_DOCS_PATH, { recursive: true })
   await mkdir(process.env.YAN_DATA_DIR, { recursive: true })
   const { getSettings, patchSettings } = await compile('src/main/settings.ts', {
-    plugins: [{
-      name: 'settings-electron-stub',
-      setup(b) {
-        b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'settings-stub' }))
-        b.onLoad({ filter: /.*/, namespace: 'settings-stub' }, () => ({ contents: ELECTRON_STUB, loader: 'js' }))
-      }
-    }]
+    plugins: [testModulePlugin('settings-electron-stub', {
+      namespace: "settings-stub",
+      imports: [[/^electron$/, 'electron']],
+      load: () => ({ contents: ELECTRON_STUB, loader: 'js' })
+    })]
   })
   const file = join(process.env.YAN_DATA_DIR, 'desktop.json')
   const realRead = fsPromises.readFile

@@ -1,9 +1,8 @@
 import './lib/test-isolate.mjs'
+import { installStoreGlobals, rendererStoreBundle, sessionSnapshot, sessionStoreState, storeWindow, sessionStatePayload as statePayload, sessionImage as img } from './lib/session-test-fixtures.mjs'
 import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from '../node_modules/esbuild/lib/main.js'
 import { runSuite } from './lib/test-suite.mjs'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -14,39 +13,7 @@ const settle = async () => {
 export async function runSessionSyncRaceTests(ok) {
   const section = (name) => console.log(`\n## ${name}`)
 
-  const savedGlobals = {
-    window: globalThis.window,
-    document: globalThis.document,
-    localStorage: globalThis.localStorage,
-    requestAnimationFrame: globalThis.requestAnimationFrame,
-    cancelAnimationFrame: globalThis.cancelAnimationFrame
-  }
-  const hadNavigator = typeof globalThis.navigator !== 'undefined'
-
-  const storage = new Map()
-  globalThis.localStorage = {
-    getItem: (key) => (storage.has(String(key)) ? storage.get(String(key)) : null),
-    setItem: (key, value) => storage.set(String(key), String(value)),
-    removeItem: (key) => storage.delete(String(key)),
-    clear: () => storage.clear(),
-    key: () => null,
-    length: 0
-  }
-  globalThis.requestAnimationFrame = (fn) => {
-    fn(0)
-    return 0
-  }
-  globalThis.cancelAnimationFrame = () => {}
-  globalThis.document = {
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    visibilityState: 'visible',
-    hasFocus: () => true,
-    documentElement: { lang: 'zh-CN' },
-    querySelector: () => null,
-    createElement: () => ({ style: {}, setAttribute: () => {}, appendChild: () => {} })
-  }
-  if (!hadNavigator) globalThis.navigator = { userAgent: 'node' }
+  const restoreGlobals = installStoreGlobals()
 
   const calls = []
   const host = {
@@ -139,32 +106,10 @@ export async function runSessionSyncRaceTests(ok) {
       }
     }
   )
-  globalThis.window = {
-    yan,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    location: { href: 'http://localhost/' }
-  }
+  globalThis.window = storeWindow(yan)
 
   const temp = await mkdtemp(join(tmpdir(), 'yan-sync-race-'))
-  const bundle = async (entry, name) => {
-    const outfile = join(temp, name)
-    await build({
-      entryPoints: [entry],
-      outfile,
-      bundle: true,
-      format: 'esm',
-      platform: 'neutral',
-      logLevel: 'silent',
-      define: {
-        'import.meta.env.DEV': 'false',
-        'import.meta.env.PROD': 'true',
-        requestAnimationFrame: 'globalThis.requestAnimationFrame',
-        cancelAnimationFrame: 'globalThis.cancelAnimationFrame'
-      }
-    })
-    return import(pathToFileURL(outfile).href)
-  }
+  const bundle = rendererStoreBundle(temp)
 
   try {
     const merge = await bundle('src/renderer/src/state/session-message-merge.ts', 'merge.mjs')
@@ -173,47 +118,7 @@ export async function runSessionSyncRaceTests(ok) {
 
     const msg = (id, text = id, extra = {}) => ({ id, role: 'assistant', text, timestamp: 1, ...extra })
     const user = (id, text = id) => ({ id, role: 'user', text, timestamp: 1 })
-    const statePayload = (sessionId, running, file) => ({
-      sessionId,
-      sessionFile: file,
-      cwd: 'C:/proj',
-      isAgentRunning: running,
-      isStreaming: running,
-      isCompacting: false,
-      availableThinkingLevels: []
-    })
-    const snapshot = (
-      sessionId,
-      { runId = `run-${sessionId}`, generation = 1, session = null, messages = [], draft = '', draftAttachments = [] } = {}
-    ) => ({
-      runtime: { sessionId, runId, generation },
-      session,
-      messages,
-      stats: null,
-      queue: { steering: [], followUp: [] },
-      todos: [],
-      todoHistory: [],
-      uiRequests: [],
-      statuses: {},
-      widgets: {},
-      widgetPlacements: {},
-      draft,
-      draftAttachments,
-      goal: null,
-      models: [],
-      thinkingLevels: [],
-      commands: [],
-      touchedAt: 1
-    })
-    const img = (id) => ({
-      id,
-      kind: 'image',
-      name: `${id}.png`,
-      mimeType: 'image/png',
-      size: 4,
-      data: 'AAAA',
-      preview: 'data:image/png;base64,AAAA'
-    })
+    const snapshot = (sessionId, options) => sessionSnapshot(sessionId, { draftAttachments: [], ...options })
 
     const sessionA = { path: 'A', id: 'sess-a', cwd: 'C:/proj', scope: 'global', title: 'A' }
     const sessionB = { path: 'B', id: 'sess-b', cwd: 'C:/proj', scope: 'global', title: 'B' }
@@ -229,33 +134,7 @@ export async function runSessionSyncRaceTests(ok) {
       host.steerArgs.length = 0
       host.runnerStatuses = []
       calls.length = 0
-      useStore.setState({
-        sessions: [sessionA, sessionB],
-        settings: { cwd: 'C:/proj', projects: [] },
-        session: null,
-        messages: [],
-        activeRunnerId: null,
-        runners: [],
-        sessionRuntimes: {},
-        peekedPath: null,
-        peekedSessionId: null,
-        peekNote: null,
-        pendingActivation: null,
-        queue: EMPTY_QUEUE,
-        todos: [],
-        todoHistory: [],
-        uiRequests: [],
-        statuses: {},
-        widgets: {},
-        widgetPlacements: {},
-        goal: null,
-        handoff: null,
-        stats: null,
-        notices: [],
-        attachments: [],
-        queueRestore: null,
-        ...overrides
-      })
+      useStore.setState(sessionStoreState([sessionA, sessionB], EMPTY_QUEUE, { attachments: [], queueRestore: null, ...overrides }))
     }
 
     section('mergeSyncHistory：只保护流式尾部，内容更完整者胜出')
@@ -707,11 +586,7 @@ export async function runSessionSyncRaceTests(ok) {
       ok(draftKeys.length <= 16, '冷会话草稿最多保留 16 份，不无限增长', `kept=${draftKeys.length}`)
     }
   } finally {
-    for (const [key, value] of Object.entries(savedGlobals)) {
-      if (value === undefined) delete globalThis[key]
-      else globalThis[key] = value
-    }
-    if (!hadNavigator) delete globalThis.navigator
+    restoreGlobals()
   }
 }
 

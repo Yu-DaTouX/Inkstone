@@ -1,7 +1,6 @@
 import './lib/test-isolate.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -489,17 +488,14 @@ function runAssetStoreTests(mod) {
 }
 
 export async function runV3TrayAnimationTests() {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-v3-tray-anim-'))
-  const outfile = join(dir, 'attention.mjs')
-  try {
+  await withTestDir('inkstone-v3-tray-anim-', async (dir) => {
+    const outfile = join(dir, 'attention.mjs')
     await compile('src/main/attention/index.ts', outfile)
     const mod = await import(pathToFileURL(outfile).href)
     runPlayerTests(mod)
     runAttentioIntegrationTests(mod)
     runAssetStoreTests(mod)
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  })
 }
 
 runV3TrayAnimationTests()

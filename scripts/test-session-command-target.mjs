@@ -1,15 +1,8 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { build } from '../node_modules/esbuild/lib/main.js'
+import { bundleTestInMemory } from './lib/test-bundle.mjs'
 
-const result = await build({
-  entryPoints: ['src/main/ipc/session-command-target.ts'],
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm',
-  logLevel: 'silent'
-})
+const result = await bundleTestInMemory({ entryPoints: ['src/main/ipc/session-command-target.ts'] })
 const { abortBashFor, lastAssistantTextFor } = await import(
   `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`
 )

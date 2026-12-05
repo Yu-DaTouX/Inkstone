@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const OUT = resolve(ROOT, '.tmp/websearch')
@@ -20,12 +20,9 @@ async function load() {
     `export * from '${mainIpc}/search-ops-ipc.ts'`
   ].join('\n'))
   const outfile = resolve(OUT, 'bundle.mjs')
-  await build({
+  await bundleTest({
     entryPoints: [entry],
     outfile,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     logLevel: 'silent',
     external: ['electron']
   })
@@ -44,12 +41,9 @@ async function loadView() {
     `export { I18nProvider } from '${i18n}'`
   ].join('\n'))
   const outfile = resolve(OUT, 'bundle-view.mjs')
-  await build({
+  await bundleTest({
     entryPoints: [entry],
     outfile,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     logLevel: 'silent',
     jsx: 'automatic',
     loader: { '.json': 'json', '.css': 'empty', '.woff': 'empty', '.woff2': 'empty', '.ttf': 'empty' },

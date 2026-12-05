@@ -1,18 +1,17 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 
 const root = mkdtempSync(join(tmpdir(), 'yan-relay-store-'))
 const outfile = join(root, 'relay.mjs')
-await build({
+const { RelayBridge, RelayBridgeStore } = await importTestOutput({
   stdin: { contents: "export * from './src/main/relay-bridge/index'; export * from './src/main/relay-bridge/store'", resolveDir: process.cwd(), loader: 'ts' },
-  outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'error'
+  outfile,
+  logLevel: 'error'
 })
-const { RelayBridge, RelayBridgeStore } = await import(pathToFileURL(outfile).href)
 
 try {
   const dir = join(root, 'data')

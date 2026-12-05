@@ -1,10 +1,9 @@
 import './lib/test-isolate.mjs'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { withTestDir } from './lib/test-env.mjs'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+
 import { runSuite } from './lib/test-suite.mjs'
+import { bundleNeutralTest, importTestOutput } from './lib/test-bundle.mjs'
 
 export async function runSubagentActiveVisibilityTests(ok) {
   const check = typeof ok === 'function'
@@ -23,18 +22,13 @@ export async function runSubagentActiveVisibilityTests(ok) {
     ...extra
   })
 
-  const selectorDir = await mkdtemp(join(tmpdir(), 'yan-active-subagents-'))
-  try {
+  await withTestDir('yan-active-subagents-', async (selectorDir) => {
     const selectorOut = join(selectorDir, 'subagent-view.mjs')
-    await build({
+    const { selectSubagentRuns, subagentScopeForView } = await importTestOutput({
       entryPoints: ['src/renderer/src/state/subagent-view.ts'],
       outfile: selectorOut,
-      bundle: true,
-      format: 'esm',
-      platform: 'neutral',
       logLevel: 'silent'
-    })
-    const { selectSubagentRuns, subagentScopeForView } = await import(pathToFileURL(selectorOut).href)
+    }, bundleNeutralTest)
 
     const sessionWins = selectSubagentRuns(
       [run('contradict', { parentSessionId: 'OTHER', parentRunId: 'R1' })],
@@ -80,9 +74,7 @@ export async function runSubagentActiveVisibilityTests(ok) {
 
     const scopePending = subagentScopeForView({ peekedSessionId: null, peekedPath: 'C:/PROJ/B.jsonl', session: null, runners: runnersAB })
     check(scopePending.sessionIds.length === 0 && scopePending.runIds?.[0] === 'rB', '按路径预览（pending）时仍按路径找到视图实例')
-  } finally {
-    await rm(selectorDir, { recursive: true, force: true })
-  }
+  })
 }
 
 await runSuite(import.meta.url, async (ok) => {

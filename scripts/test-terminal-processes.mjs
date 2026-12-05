@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { build } from 'esbuild'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 
 const dir = await mkdtemp(join(tmpdir(), 'inkstone-terminal-processes-'))
 let pass = 0
@@ -27,11 +28,10 @@ try {
     platform: 'node',
     logLevel: 'silent',
     plugins: [
-      {
-        name: 'fake-exec',
-        setup(builder) {
-          builder.onResolve({ filter: /^node:child_process$/ }, () => ({ path: 'fake-exec', namespace: 'fixture' }))
-          builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
+      testModulePlugin('fake-exec', {
+        namespace: "fixture",
+        imports: [[/^node:child_process$/, 'fake-exec']],
+        load: () => ({
             contents: `export const execFile = (file, args, options, done) => {
               const s = globalThis.__processFake
               s.calls += 1
@@ -44,9 +44,8 @@ try {
               })
             }`,
             loader: 'js'
-          }))
-        }
-      }
+          })
+      })
     ]
   })
   const mod = createRequire(import.meta.url)(outfile)

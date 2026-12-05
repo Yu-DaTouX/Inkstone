@@ -6,6 +6,7 @@ import { resolve, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 import { build } from 'esbuild'
+import { bundleTestInMemory, importTestBundle } from './lib/test-bundle.mjs'
 import ts from 'typescript'
 
 const source = await readFile('src/main/index.ts', 'utf8')
@@ -23,11 +24,9 @@ try {
     assert(node, `Missing production helper: ${name}`)
     return node.getText(sourceTree)
   }).join('\n')
-  const expectedRuntimeBundle = await build({ entryPoints: [resolve('src/main/runs/expected-runtime.ts')], bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent' })
-  const { normalizeExpectedRuntime } = await import(`data:text/javascript;base64,${Buffer.from(expectedRuntimeBundle.outputFiles[0].text).toString('base64')}`)
+  const { normalizeExpectedRuntime } = await importTestBundle({ entryPoints: [resolve('src/main/runs/expected-runtime.ts')] })
   assert(normalizeExpectedRuntime, 'Missing production helper: normalizeExpectedRuntime')
-  const runsBundle = await build({ entryPoints: [resolve('src/shared/runs.ts')], bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent' })
-  const { RuntimeRef } = await import(`data:text/javascript;base64,${Buffer.from(runsBundle.outputFiles[0].text).toString('base64')}`)
+  const { RuntimeRef } = await importTestBundle({ entryPoints: [resolve('src/shared/runs.ts')] })
   assert(RuntimeRef?.matches, 'Missing production helper: RuntimeRef.matches')
   const ownershipDeps = `const normalizeExpectedRuntime = globalThis.normalizeExpectedRuntime;\n` + ownershipHelpers
   const compileHandler = async (name, end, ports, prelude = '') => {
@@ -41,10 +40,7 @@ try {
     return callback
   }
 
-  const guardCompiled = await build({
-    entryPoints: [resolve('src/main/session-send-guard.ts')],
-    bundle: true, platform: 'node', format: 'esm', write: false, logLevel: 'silent'
-  })
+  const guardCompiled = await bundleTestInMemory({ entryPoints: [resolve('src/main/session-send-guard.ts')] })
   const { guardSameCwdExecute } = await import(
     `data:text/javascript;base64,${Buffer.from(guardCompiled.outputFiles[0].text).toString('base64')}`
   )

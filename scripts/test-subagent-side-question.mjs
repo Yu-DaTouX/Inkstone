@@ -1,35 +1,15 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { promptRpcFactory } from './lib/subagent-test-fixtures.mjs'
+import { withTestDir } from './lib/test-env.mjs'
+import { readFile, writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { runSuite } from './lib/test-suite.mjs'
 
 const lines = (entries) => entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n'
 const message = (id, parentId, msg) => ({ type: 'message', id, parentId, timestamp: '2026-11-12T00:00:00.000Z', message: msg })
-
-function fakeRpcFactory() {
-  const created = []
-  const createRpc = ({ cwd, args }) => {
-    const handlers = new Map()
-    const rpc = {
-      cwd, args, prompts: [], running: false,
-      on(event, listener) { handlers.set(event, [...(handlers.get(event) ?? []), listener]); return rpc },
-      spawn() { rpc.running = true },
-      async command(type, payload) {
-        if (type === 'get_state') return { success: true, data: { model: { provider: 'anthropic', id: 'claude-opus-5-5' }, thinkingLevel: 'high' } }
-        if (type === 'prompt') rpc.prompts.push(payload?.message)
-        return { success: true }
-      },
-      async close() { rpc.running = false },
-      emit(event, ...payload) { for (const listener of handlers.get(event) ?? []) listener(...payload) }
-    }
-    created.push(rpc)
-    return rpc
-  }
-  return { created, createRpc }
-}
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const extension = await import(pathToFileURL(join(process.cwd(), 'resources/pi-extensions/side-question.js')).href)
@@ -63,15 +43,14 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(saved.sideQuestion === true && saved.args[1] === 'side-question.js' && saved.env.YAN_SIDE_QUESTION === '1', '历史记录保存旁路标记，续接时仍不执行工具')
 
   const { SubagentController } = await compile('src/main/subagents.ts')
-  const scratch = await mkdtemp(join(tmpdir(), 'inkstone-side-question-'))
-  try {
+  await withTestDir('inkstone-side-question-', async (scratch) => {
     const parent = join(scratch, 'parent.jsonl')
     await writeFile(parent, lines([
       { type: 'session', version: 3, id: 'parent-1', timestamp: '2026-11-12T00:00:00.000Z', cwd: scratch },
       message('u1', null, { role: 'user', content: [{ type: 'text', text: '重构队列' }] }),
       message('a1', 'u1', { role: 'assistant', content: [{ type: 'toolCall', id: 'call-1', name: 'bash', arguments: { command: 'npm test' } }] })
     ]))
-    const factory = fakeRpcFactory()
+    const factory = promptRpcFactory('anthropic', 'claude-opus-5-5')
     const archive = join(scratch, 'archive')
     const changes = []
     const ctrl = new SubagentController({ cwd: scratch, archiveDir: archive, parentSessionId: 'parent-1', createRpc: factory.createRpc,
@@ -87,9 +66,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const record = JSON.parse(await readFile(join(archive, `${started.run.id}.json`), 'utf8'))
     ok(record.sideQuestion === true && record.resume?.forkLaunch?.sideQuestion === true, '历史记录里的运行与启动参数都带旁路标记')
     await ctrl.stopAll?.()
-  } finally {
-    await rm(scratch, { recursive: true, force: true })
-  }
+  })
 
   const { submitComposerInput } = await compile('src/renderer/src/lib/composer-submit.ts')
   const submit = async (text, overrides = {}) => {

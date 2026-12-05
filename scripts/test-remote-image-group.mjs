@@ -1,6 +1,6 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { build } from 'esbuild'
+import { bundleTestInMemory } from './lib/test-bundle.mjs'
 import { fileURLToPath } from 'node:url'
 
 const source = fileURLToPath(new URL('../src/renderer/src/features/session/RemoteImage.tsx', import.meta.url))
@@ -11,14 +11,9 @@ const stubs = {
   '../../ui': 'export const Button = () => null',
   './Image': 'export const MessageImage = () => null'
 }
-const result = await build({
+const result = await bundleTestInMemory({
   entryPoints: [source],
-  bundle: true,
-  write: false,
-  platform: 'node',
-  format: 'esm',
   jsx: 'automatic',
-  logLevel: 'silent',
   external: ['react', 'react/jsx-runtime'],
   plugins: [{
     name: 'stubs',

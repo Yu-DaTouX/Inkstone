@@ -1,10 +1,9 @@
 import './lib/test-isolate.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
 import { readFile, mkdir } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import ts from 'typescript'
-import { build } from 'esbuild'
 
 const watchdog = setTimeout(() => { console.error('Session audit regression timed out'); process.exit(1) }, 30_000)
 const output = resolve('.tmp/full-audit-fixes/session')
@@ -106,8 +105,7 @@ await check('successful chain deletion retains all undo tokens', async () => {
 })
 
 const runnerFile = join(output, 'runners.mjs')
-await build({ entryPoints: ['src/main/runners.ts'], outfile: runnerFile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-const { RunnerRegistry } = await import(pathToFileURL(runnerFile).href)
+const { RunnerRegistry } = await importTestOutput({ entryPoints: ['src/main/runners.ts'], outfile: runnerFile, logLevel: 'silent' })
 for (const stop of ['stopOne', 'stopAll', 'none']) {
   for (const stage of ['start', 'switchSession', 'prepare']) {
     await check(`replacement ${stage}, stop=${stop}, registry ownership verified`, async () => {

@@ -1,20 +1,18 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
+import { importTestOutput } from './lib/test-bundle.mjs'
 import { execFileSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 
 const work = await mkdtemp(join(tmpdir(), 'inkstone-crash-'))
 process.env.YAN_PI_DIR = join(work, 'pi')
 process.env.YAN_DATA_DIR = join(work, 'yan')
 process.env.YAN_USER_DATA = join(work, 'electron')
-let checks = 0
-const ok = (value, label) => { assert.ok(value, label); checks++ }
+const { ok, count: checks } = createCountingAssertions()
 const controllers = []
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim()
@@ -33,8 +31,7 @@ async function newRepo(name) {
 
 try {
   const output = join(work, 'controller.mjs')
-  await build({ entryPoints: ['src/main/subagents.ts'], outfile: output, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  const { SubagentController } = await import(pathToFileURL(output).href)
+  const { SubagentController } = await importTestOutput({ entryPoints: ['src/main/subagents.ts'], outfile: output, logLevel: 'silent' })
   const archive = join(work, 'archives')
   const recovered = []
   const make = (repo) => {
@@ -253,7 +250,7 @@ try {
     ok((await ctrl.discard(id)).ok && ctrl.get(id).review === 'discarded', '互斥：释放后可以正常放弃')
   }
 
-  console.log(`Subagent crash recovery: ${checks} passed`)
+  console.log(`Subagent crash recovery: ${checks()} passed`)
 } finally {
   for (const controller of controllers) await controller.stopAll().catch(() => {})
   await rm(work, { recursive: true, force: true }).catch(() => {})

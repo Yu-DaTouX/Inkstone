@@ -1,17 +1,16 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import fs from 'node:fs'
-import { mkdtemp, mkdir, rm } from 'node:fs/promises'
+import { mkdir } from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
-import { tmpdir } from 'node:os'
+
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
-const work = await mkdtemp(join(tmpdir(), 'inkstone-export-alias-'))
-let checks = 0
-const verify = (value, label) => { assert.ok(value, label); checks++ }
-try {
+await withTestDir('inkstone-export-alias-', async (work) => {
+  const { ok: verify, count: checks } = createCountingAssertions()
   const output = join(work, 'io.mjs')
   await build({ entryPoints: ['src/main/native-session-io.ts'], outfile: output, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', plugins: [{ name: 'isolated-paths', setup(b) { b.onResolve({ filter: /^\.\/paths$/ }, () => ({ path: 'paths', namespace: 'fixture' })); b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: `export const PI_AGENT_DIR = ${JSON.stringify(work)}`, loader: 'js' })) } }] })
   const { exportSessionJsonl, importSessionJsonl } = await import(pathToFileURL(output).href)
@@ -109,7 +108,5 @@ try {
   verify(racedImport.ok, 'import retries when the target name is taken between check and write')
   verify(racedImport.destinationPath !== occupant, 'import does not overwrite the raced file')
   verify(fs.readFileSync(occupant, 'utf8') === 'occupied\n', 'raced file keeps its contents')
-  console.log(`Session export aliases: ${checks} passed`)
-} finally {
-  await rm(work, { recursive: true, force: true })
-}
+  console.log(`Session export aliases: ${checks()} passed`)
+})

@@ -1,35 +1,24 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
+import { createCountingAssertions } from './lib/test-report.mjs'
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { bundleTest } from './lib/test-bundle.mjs'
 
 const root = process.cwd()
 const workDir = join(root, '.tmp', 'browser-session-scope', 'unit')
 await rm(workDir, { recursive: true, force: true })
 await mkdir(workDir, { recursive: true })
-await build({
+await bundleTest({
   entryPoints: ['src/main/browser/session-scope.ts'],
   outdir: join(workDir, 'out'),
   outbase: 'src',
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
   logLevel: 'silent'
 })
 const { SessionScope } = await import(pathToFileURL(join(workDir, 'out', 'main', 'browser', 'session-scope.js')).href)
 
-let checks = 0
-const ok = (condition, label) => {
-  assert.ok(condition, label)
-  checks++
-}
-const eq = (actual, expected, label) => {
-  assert.deepEqual(actual, expected, label)
-  checks++
-}
+const { ok, deepEqual: eq, count: checks } = createCountingAssertions()
 const tick = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 class FakeBrowser {
@@ -78,4 +67,4 @@ eq(many.map((session, i) => session === (i % 2 ? 'A' : 'B')), many.map(() => tru
 const bound = scope.bind({ n: 1, f() { return this.n } }, 'Z')
 ok(bound.n === 1 && bound.f() === 1, '绑定后非函数属性照常读取，方法的 this 仍是原对象')
 
-console.log(`✓ browser session-scope 测试通过（${checks} 项）`)
+console.log(`✓ browser session-scope 测试通过（${checks()} 项）`)

@@ -1,18 +1,13 @@
 import './lib/test-isolate.mjs'
-import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { createCountingAssertions } from './lib/test-report.mjs'
+import { withTestDir } from './lib/test-env.mjs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+import { bundleNeutralTest } from './lib/test-bundle.mjs'
 
-const temp = await mkdtemp(join(tmpdir(), 'inkstone-session-metrics-'))
-try {
-  await build({
+await withTestDir('inkstone-session-metrics-', async (temp) => {
+  await bundleNeutralTest({
     entryPoints: ['src/shared/session-metrics.ts'],
-    bundle: true,
-    platform: 'neutral',
-    format: 'esm',
     outfile: join(temp, 'session-metrics.mjs'),
     logLevel: 'silent'
   })
@@ -28,15 +23,7 @@ try {
     windowSpeed
   } = await import(pathToFileURL(resolve(temp, 'session-metrics.mjs')).href)
 
-  let checks = 0
-  const check = (condition, message) => {
-    assert.ok(condition, message)
-    checks += 1
-  }
-  const eq = (actual, expected, message) => {
-    assert.deepEqual(actual, expected, message)
-    checks += 1
-  }
+  const { ok: check, deepEqual: eq, count: checks } = createCountingAssertions()
 
   const usage = (o) => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: 0, ...o })
   const tool = (o) => ({ id: 't', name: 'bash', args: {}, status: 'ok', ...o })
@@ -705,7 +692,5 @@ try {
     eq(projectSessionMetrics(msgs, null).elapsedMs, null, '只有分项的历史不推断总用时')
   }
 
-  console.log(`session-metrics: ${checks} checks passed`)
-} finally {
-  await rm(temp, { recursive: true, force: true })
-}
+  console.log(`session-metrics: ${checks()} checks passed`)
+})

@@ -3,8 +3,8 @@ import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
+
+import { importTestOutput } from './lib/test-bundle.mjs'
 
 await mkdir(join(process.cwd(), 'out'), { recursive: true })
 const dir = await mkdtemp(join(process.cwd(), 'out', 'test-terminal-reveal-'))
@@ -17,19 +17,15 @@ async function check(label, fn) {
 
 try {
   const file = join(dir, 'push.mjs')
-  await build({
+  const { consumeShellPush } = await importTestOutput({
     stdin: {
       contents: "export { consumeShellPush } from './src/renderer/src/state/push-consumers'\nexport { noteTerminalAgent } from './src/renderer/src/features/terminal/terminal-agent-activity'",
       resolveDir: process.cwd()
     },
     outfile: file,
-    bundle: true,
-    platform: 'node',
-    format: 'esm',
     packages: 'external',
     logLevel: 'silent'
   })
-  const { consumeShellPush } = await import(pathToFileURL(file).href)
 
   let state
   const makeCtx = () => {
