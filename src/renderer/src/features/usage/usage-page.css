@@ -184,6 +184,13 @@
   .usage-page-footnote { margin: var(--s-12) 0 0; }
 
   .usage-page-currency-control { width: 12rem; max-width: 100%; }
+  .usage-page-custom-rate { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: var(--s-6) var(--s-8); max-width: 100%; }
+  .usage-page-custom-eq { max-width: 10rem; overflow: hidden; color: var(--fg2); font-size: var(--t-body); line-height: 32px; text-overflow: ellipsis; white-space: nowrap; }
+  .usage-page-custom-value { width: 6.5rem; }
+  .usage-page-custom-base { width: 8.5rem; }
+  .usage-page-custom-preview { font-variant-numeric: tabular-nums; }
+  .usage-page-custom-preview[data-state='ok'] { color: var(--fg2); }
+  .usage-page-custom-preview[data-state='error'] { color: var(--fail-t); }
 
   /* Motion */
   .profile-rise { animation: profile-rise var(--dur-slow) var(--ease-glide) calc(var(--i, 0) * 60ms) both; }
