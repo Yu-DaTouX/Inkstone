@@ -10,6 +10,10 @@
       transition: transform var(--dur-quick) var(--ease-spring);
     }
 
+    & :is(.yi-r45, .yi-r60, .yi-r72, .yi-r90, .yi-r180, .yi-rn180) {
+      transition-duration: var(--dur-slow);
+    }
+
     & .yi-trace {
       opacity: 0;
     }
