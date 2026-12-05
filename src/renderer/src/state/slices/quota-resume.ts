@@ -1,5 +1,5 @@
 import type { QuotaWindow } from '../../../../shared/ipc'
-import { blockedQuotaWindows, decideQuotaResume, QUOTA_RESUME_POLL_MS, QUOTA_RESUME_PROMPT } from '../../../../shared/quota-resume'
+import { blockedQuotaWindows, decideQuotaResume, QUOTA_RESUME_MAX_ATTEMPTS, QUOTA_RESUME_POLL_MS, QUOTA_RESUME_PROMPT, quotaHoldUntil } from '../../../../shared/quota-resume'
 import { uiText } from '../../i18n/ui-text'
 import { useStore, type Store } from '../store'
 import { pushNotice, type SliceContext } from './shared'
@@ -7,6 +7,27 @@ import { pushNotice, type SliceContext } from './shared'
 let quotaResumeGen = 0
 
 let quotaResumeTimer: ReturnType<typeof setTimeout> | undefined
+
+// 用户取消后，到下一条用户消息出现前不再自动续跑；resumed 记录自动续跑后连续再失败的次数
+let suppressed: { sessionId: string; userMsgId: string | undefined } | null = null
+let resumed: { sessionId: string; at: number; failures: number } | null = null
+
+const RESUME_FAILURE_WINDOW_MS = 30 * 60_000
+
+function latestUserMessageId(): string | undefined {
+  return useStore.getState().messages.findLast((m) => m.role === 'user')?.id
+}
+
+export function quotaAutoBlocked(sessionId: string | undefined): boolean {
+  if (!sessionId) return true
+  if (suppressed?.sessionId === sessionId && suppressed.userMsgId === latestUserMessageId()) return true
+  return resumed?.sessionId === sessionId && Date.now() - resumed.at < RESUME_FAILURE_WINDOW_MS && resumed.failures >= QUOTA_RESUME_MAX_ATTEMPTS
+}
+
+export function resetQuotaResumeGuards(): void {
+  suppressed = null
+  resumed = null
+}
 
 export async function stopRetryWhenQuotaWindowFull(): Promise<void> {
   const state = useStore.getState()
@@ -43,7 +64,7 @@ async function runQuotaResumeCheck(gen: number, known?: QuotaWindow[]): Promise<
     quotaResumeTimer = setTimeout(() => void runQuotaResumeCheck(gen), QUOTA_RESUME_POLL_MS)
     return
   }
-  const decision = decideQuotaResume(windows, Date.now())
+  const decision = decideQuotaResume(windows, Date.now(), wait.holdUntil)
   if (!decision.ready) {
     useStore.setState({ quotaResume: { ...wait, resetAt: decision.resetAt } })
     quotaResumeTimer = setTimeout(() => void runQuotaResumeCheck(gen), Math.max(1000, decision.nextCheckAt - Date.now()))
@@ -57,6 +78,7 @@ async function runQuotaResumeCheck(gen: number, known?: QuotaWindow[]): Promise<
     if (useStore.getState().session?.sessionId !== wait.sessionId) return
   }
   if (useStore.getState().session?.isAgentRunning || useStore.getState().session?.isStreaming) return
+  resumed = { sessionId: wait.sessionId, at: Date.now(), failures: resumed?.sessionId === wait.sessionId ? resumed.failures : 0 }
   await useStore.getState().send(QUOTA_RESUME_PROMPT)
 }
 
@@ -89,19 +111,28 @@ export function createQuotaResumeSlice({ set, get }: SliceContext): QuotaResumeS
       return false
     }
     const gen = ++quotaResumeGen
+    const now = Date.now()
+    if (suppressed?.sessionId === session.sessionId) suppressed = null
+    const again = resumed?.sessionId === session.sessionId && now - resumed.at < RESUME_FAILURE_WINDOW_MS
+    if (again && resumed) resumed = { ...resumed, failures: resumed.failures + 1 }
+    else resumed = null
+    const holdUntil = quotaHoldUntil(snapshot.windows, now, resumed?.failures ?? 0)
     set({
       quotaResume: {
         sessionId: session.sessionId,
         sessionFile: session.sessionFile,
         provider,
-        armedAt: Date.now(),
-        resetAt: decideQuotaResume(snapshot.windows, Date.now()).resetAt
+        armedAt: now,
+        holdUntil,
+        resetAt: decideQuotaResume(snapshot.windows, now, holdUntil).resetAt
       }
     })
     void runQuotaResumeCheck(gen, snapshot.windows)
     return true
   },
   cancelQuotaResume: () => {
+    const wait = get().quotaResume
+    if (wait) suppressed = { sessionId: wait.sessionId, userMsgId: latestUserMessageId() }
     quotaResumeGen++
     clearTimeout(quotaResumeTimer)
     set({ quotaResume: null })

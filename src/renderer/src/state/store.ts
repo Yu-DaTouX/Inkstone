@@ -345,6 +345,7 @@ export type QuotaResumeWait = {
   provider: string
   armedAt: number
   resetAt?: number
+  holdUntil?: number
 }
 
 export function currentThinkingLevels(state: Pick<Store, 'session' | 'thinkingLevels'>): string[] {

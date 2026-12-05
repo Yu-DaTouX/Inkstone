@@ -185,7 +185,7 @@ export function createTurnProjector(): typeof groupIntoTurns {
       } else group.push(message)
     }
     flush()
-    return turns
+    return collapseRepeatedQuotaErrors(turns)
   }
 }
 
@@ -448,7 +448,27 @@ export function groupIntoTurns(messages: UIMessage[], streamingId?: string): Tur
   }
 
   flush()
-  return turns
+  return collapseRepeatedQuotaErrors(turns)
+}
+
+function bareErrorTurn(turn: Turn | undefined): turn is AssistantTurn {
+  return turn?.kind === 'assistant' && !!turn.error && !turn.errorRecovered && !turn.response && !turn.tools.length && !turn.commentary.length && !turn.streaming
+}
+
+// 额度续跑后立刻又失败时只显示最后一张错误卡；仅影响展示，不改历史消息
+function collapseRepeatedQuotaErrors(turns: Turn[]): Turn[] {
+  const out: Turn[] = []
+  for (const turn of turns) {
+    const host = out.at(-1)
+    const prev = out.at(-2)
+    if (host?.kind === 'host' && host.notice.kind === 'quota-resume' && bareErrorTurn(prev) && bareErrorTurn(turn) && prev.error === turn.error) {
+      const before = out.at(-3)
+      const dividerKept = before?.kind === 'host' && before.notice.kind === 'quota-resume'
+      out.splice(-2, dividerKept ? 2 : 1)
+    }
+    out.push(turn)
+  }
+  return out
 }
 
 export interface WaitSpan {
