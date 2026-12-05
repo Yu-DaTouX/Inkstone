@@ -984,6 +984,19 @@
 
   .v3-artifact-card-head .ui-icon-btn { flex: none; }
 
+  .v3-artifact-card[data-inline] .v3-artifact-card-head {
+    flex-wrap: wrap;
+    row-gap: var(--s-2);
+  }
+
+  .v3-artifact-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--s-2);
+    margin-inline-start: auto;
+  }
+
   .v3-artifact-code-foot {
     display: flex;
     align-items: center;

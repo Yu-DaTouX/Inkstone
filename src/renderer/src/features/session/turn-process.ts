@@ -336,7 +336,7 @@ export function processGroupArtifacts(segments: readonly TurnSegment[]): NonNull
   const out: NonNullable<TurnSegment['artifacts']> = []
   for (const segment of segments) {
     for (const artifact of segment.artifacts ?? []) {
-      if (seen.has(artifact.id)) continue
+      if (artifact.inline || seen.has(artifact.id)) continue
       seen.add(artifact.id)
       out.push(artifact)
     }

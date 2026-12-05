@@ -141,6 +141,7 @@ export interface AssistantArtifact {
   filename: string
   path: string
   sourcePath?: string
+  inline?: true
   mediaType: string
   kind: 'image' | 'svg' | 'code' | 'document' | 'binary'
   bytes: number

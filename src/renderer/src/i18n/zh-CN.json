@@ -1236,6 +1236,8 @@
   "artifact.noPreview": "原始文件不可用，无法预览。",
   "artifact.reading": "正在读取文件…",
   "artifact.htmlPage": "网页",
+  "artifact.openInSidebar": "在侧栏打开",
+  "artifact.openLatest": "查看最新版",
   "artifact.htmlSource": "源码",
   "artifact.htmlOutside": "只能预览砚受控目录内的 HTML 成果。",
   "artifact.htmlType": "此文件不是可预览的 HTML 成果。",

@@ -6,7 +6,7 @@ import { useStore } from '../../state/store'
 import { Badge, Button, CloseButton, EmptyState, IconButton, ListRow, Notice, PaneHeader, SegmentedControl, Skeleton, Spinner, StatusDot } from '../../ui'
 import { CondensingHeader, useCondensingHeader } from '../../ui/Motion'
 import type { OfficeDocumentView } from '../../../../shared/office'
-import type { FilePreview } from '../../../../shared/ipc'
+import type { AssistantArtifact, FilePreview } from '../../../../shared/ipc'
 import { managedArtifactName, ownerOwnsSession, ownerScopedRead, previewKindOf } from '../artifacts/model'
 import { CodeEditor } from '../editor/LazyCodeEditor'
 import { preloadPdfView } from './LazyPdfView'
@@ -14,7 +14,7 @@ import { Markdown } from '../session/Markdown'
 import { RemoteImageGroupScope, useRemoteImageGroup, useRemoteImageGroupSummary, type RemoteImageGroup } from '../session/RemoteImage'
 import { PaneTitle, PaneTools, usePaneChrome, usePaneMenu, type PaneMenuItem } from '../workbench/pane-chrome'
 import { editorIsEditableKind } from '../editor/editable-kind'
-import { showPreview, usePreviewBindings, usePreviewTabs } from '../workbench/preview-bindings'
+import { showPreview, takeAttachedPreviewState, usePreviewBindings, usePreviewTabs } from '../workbench/preview-bindings'
 import type { PreviewPaneProps } from '../workbench/types'
 import { previewText, type PreviewText } from './preview-text'
 import { filesText } from '../files/files-text'
@@ -128,6 +128,13 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
     setSelections((prev) => dropPreviewSelection(prev, scopeKey))
   }
   const activePath = resolved.path
+  const attachedPreview = usePreviewBindings((state) => {
+    const request = state.attachedPreview
+    return request && request.ownerKey === owner.key && activePath && samePreviewPath(request.artifact.path, activePath) ? request : null
+  })
+  const attachedNonce = attachedPreview?.nonce
+  const restoreAttachedState = useCallback((hash: string) =>
+    attachedNonce === undefined ? null : takeAttachedPreviewState(attachedNonce, hash), [attachedNonce])
   const viewKey = previewViewKey(scopeKey, activePath, reload)
   const ownerKeyRef = useRef(owner.key)
   ownerKeyRef.current = owner.key
@@ -274,9 +281,9 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
   const activeAbs = 'abs' in view ? view.abs : view.kind === 'problem' ? activePath ?? '' : ''
   const reloadLabel = view.kind === 'problem' || view.kind === 'error' ? text.retry : text.reload
   const artifactName = managedArtifactName(activeAbs || activePath || '')
-  const name = artifactName ?? ('name' in view ? view.name : '')
-  const draft = activeAbs ? drafts.get(activeAbs) ?? null : null
-  const editable = view.kind === 'text' && editorIsEditableKind(name)
+  const name = attachedPreview ? `${attachedPreview.artifact.filename} · v${attachedPreview.artifact.version ?? 1}` : artifactName ?? ('name' in view ? view.name : '')
+  const draft = activeAbs && !attachedPreview ? drafts.get(activeAbs) ?? null : null
+  const editable = !attachedPreview && view.kind === 'text' && editorIsEditableKind(name)
   const dirty = draftIsDirty(draft)
   const editorId = useId()
   const reportedPaths = useRef<ReadonlySet<string>>(new Set())
@@ -299,7 +306,7 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
   const codeTarget: CodeViewTarget | null =
     tabTarget && activePath && samePreviewPath(tabTarget.path, activePath) ? { line: tabTarget.line, lineEnd: tabTarget.lineEnd, nonce: tabTarget.nonce } : null
   const liveRender = (liveMatch || prefersRenderedHtml(activeAbs || activePath)) && view.kind === 'text' && view.format === 'html'
-  const sourceMode = sourceChoice ?? (!liveRender && !!codeTarget)
+  const sourceMode = sourceChoice ?? (!attachedPreview && !liveRender && !!codeTarget)
   const renderedFormat = view.kind === 'text' && (view.format === 'markdown' || view.format === 'csv' || view.format === 'html' || view.format === 'svg')
   const rawMode = textPreview && (!renderedFormat || sourceMode)
   const editing = !!draft && rawMode
@@ -310,7 +317,7 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
   const liveDraft =
     liveMatch && liveTarget?.draft != null && (liveTarget.drafting || !fileHtml) && !editing && sourceChoice !== true ? liveTarget.draft : null
   const htmlReading = (reading && fileHtml) || liveDraft !== null
-  const canvas = htmlReading && (canvasChoice ?? (liveMatch || prefersRenderedHtml(activeAbs || activePath)))
+  const canvas = !attachedPreview && htmlReading && (canvasChoice ?? (liveMatch || prefersRenderedHtml(activeAbs || activePath)))
   const chooseCanvas = (next: boolean): void => {
     setCanvasChoice(next)
     writeCanvasChoice(next)
@@ -321,7 +328,7 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
       ? { abs: diskStat.abs, cwd: owner.cwd, mtimeMs: diskStat.mtimeMs, size: diskStat.size }
       : null
   usePreviewFreshness(visible && ownsCurrent, freshnessTarget, () => setReload((value) => value + 1), liveGenerating ? 1000 : undefined)
-  useEffect(() => setSourceChoice(null), [activePath])
+  useEffect(() => setSourceChoice(null), [activePath, attachedNonce])
 
   const openArtifact = useCallback(
     (artifactPath: string): void => {
@@ -516,7 +523,7 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
           ]}
         />
       ) : null}
-      {htmlReading ? (
+      {htmlReading && !attachedPreview ? (
         <IconButton
           size="sm"
           aria-label={canvas ? text.singleMode : text.canvasMode}
@@ -755,6 +762,8 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
           generating={liveGenerating}
           draft={liveDraft}
           draftAbs={activeAbs || activePath || ''}
+          attachedArtifact={attachedPreview?.artifact}
+          restoreRequest={attachedPreview ? restoreAttachedState : undefined}
           focus={liveGenerating ? liveTarget?.focus ?? null : null}
           onOpenArtifact={openArtifact}
           onComment={addComment}
@@ -810,6 +819,8 @@ function PreviewBody({
   generating,
   draft,
   draftAbs,
+  attachedArtifact,
+  restoreRequest,
   focus,
   onOpenArtifact,
   onComment,
@@ -834,6 +845,8 @@ function PreviewBody({
   generating: boolean
   draft: string | null
   draftAbs: string
+  attachedArtifact?: AssistantArtifact
+  restoreRequest?: (hash: string) => string | null
   focus: PreviewFocus | null
   onOpenArtifact: (path: string) => void
   onComment: (comment: CodeComment) => void
@@ -847,7 +860,7 @@ function PreviewBody({
     canvas ? (
       <HtmlCanvas abs={abs} name={name} cwd={cwd} labels={text} revision={revision} generating={generating} draft={draft} focus={focus} onOpen={onOpen} onViewSource={onViewSource} />
     ) : (
-      <HtmlPreviewFrame abs={abs} name={name} cwd={cwd} labels={text} revision={revision} draft={draft} focus={focus} follow onViewSource={onViewSource} />
+      <HtmlPreviewFrame key={attachedArtifact?.id} abs={abs} name={attachedArtifact ? `${attachedArtifact.filename} · v${attachedArtifact.version ?? 1}` : name} cwd={cwd} labels={text} revision={revision} draft={draft} focus={focus} follow restoreRequest={restoreRequest} onViewSource={onViewSource} />
     )
   if (draft !== null) {
     return (

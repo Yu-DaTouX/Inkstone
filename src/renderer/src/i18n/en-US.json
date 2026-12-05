@@ -1236,6 +1236,8 @@
   "artifact.noPreview": "The original file is unavailable and cannot be previewed.",
   "artifact.reading": "Reading file…",
   "artifact.htmlPage": "Page",
+  "artifact.openInSidebar": "Open in sidebar",
+  "artifact.openLatest": "View latest",
   "artifact.htmlSource": "Source",
   "artifact.htmlOutside": "Only managed HTML artifacts can be previewed.",
   "artifact.htmlType": "This file is not a previewable HTML artifact.",

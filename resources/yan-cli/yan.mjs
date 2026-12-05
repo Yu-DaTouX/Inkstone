@@ -27,7 +27,7 @@ const USAGE = `yan — 砚宿主能力 CLI
   yan plugin install --id <砚插件ID>               装砚插件；yan plugin list 看有哪些
   yan package install --source npm:<包>@<版本>|git:<仓库>   装 pi 插件
   yan tasks apply --request-file task-update.json     兼容入口：会话里有 todos 工具时优先用工具
-  yan artifact attach --path <项目内文件> [--description <说明>]
+  yan artifact attach --path <项目内文件> [--description <说明>] [--inline]
   yan artifact preview --path <项目内 HTML> [--at 1.5,4]   截图自查（视频合成逐时间点截总览图）
   yan artifact export-video --path <项目内 HTML> [--fps 30] [--out <文件.mp4>]   导出 MP4（需要系统 FFmpeg）
   yan artifact export-image --path <项目内 HTML> [--selector <CSS>] [--scale 2] [--out <文件.png>]   导出 PNG（海报、长图）
@@ -260,7 +260,8 @@ task-update.json：
 
 动作：
   attach  将当前项目内已经生成的文件复制进受控 artifact 目录并挂到本轮消息，
-          用法：yan artifact attach --path <文件> --description "可选说明"
+          用法：yan artifact attach --path <文件> [--description "可选说明"] [--inline]
+          --inline 让紧凑的 HTML 工具直接在聊天里可交互，也可在侧栏打开同一版本。
           同一文件改完再 attach 就是这份成果的新版本（v2、v3…），用户能切换对比；
           修改已有成果时改原文件，不要另起文件名。内容没变的重复 attach 不会新增版本。
   preview 把项目内的 HTML 按砚的沙箱渲染成截图，返回截图路径、控制台错误、溢出和 lint；不挂到消息。

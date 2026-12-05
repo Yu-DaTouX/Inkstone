@@ -1,5 +1,5 @@
 import { formatBytes } from '../diff/limits'
-import { useEffect, useMemo, useState, type JSX } from 'react'
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { useT, type MessageKey } from '../../i18n'
 import { useShallow } from 'zustand/react/shallow'
 import { useStore } from '../../state/store'
@@ -7,11 +7,15 @@ import { Badge, Button, IconButton, Notice } from '../../ui'
 import { GridReveal } from '../../ui/GridReveal'
 import { isHtmlArtifact, type HtmlArtifactPreviewError } from '../../../../shared/html-artifact-preview'
 import { filePreviewUrl } from '../../lib/file-preview-url'
+import { AttachedArtifactFrame } from '../artifacts/AttachedArtifactFrame'
+import { showAttachedPreview } from '../workbench/preview-bindings'
+import { currentWorkspaceOwner } from '../workbench/use-owner'
 import { HtmlArtifactThumb, rememberedThumbHeight } from '../artifacts/HtmlArtifactThumb'
 import { deriveArtifactIdentityKey, useNearViewport, usePreviewSnapshot } from '../artifacts/widget-lifecycle'
 import { artifactVersions } from '../artifacts/model'
 import type { AssistantArtifact, ImageGenerationProgress, UIMessage } from '../../../../shared/ipc'
 import { Icon } from './Icon'
+import { useTurnScope } from './turn-scope'
 import { ImageViewer, type ViewerImage } from '../composer/image-viewer'
 import { previewFormatOf } from '../preview/preview-format'
 
@@ -160,12 +164,16 @@ function ArtifactCard({
   gallery?: readonly ViewerImage[]
 }): JSX.Element {
   const t = useT()
-  const siblings = useStore(useShallow((s): AssistantArtifact[] => artifactsFromSource(s.messages, artifact.sourceId)))
+  const scope = useTurnScope()
+  const siblings = useStore(useShallow((s): AssistantArtifact[] => artifactsFromSource(scope?.messages ?? s.messages, artifact.sourceId)))
   const versions = useMemo(() => artifactVersions(siblings, artifact), [siblings, artifact])
   const [pickedId, setPickedId] = useState(artifact.id)
   const index = Math.max(0, versions.findIndex((item) => item.id === pickedId))
-  const shown = versions[index] ?? artifact
-  const versionBar = versions.length > 1 ? (
+  const inline = artifact.inline === true && isHtmlArtifact(artifact)
+  const shown = inline ? artifact : versions[index] ?? artifact
+  const newest = versions[versions.length - 1]
+  const latest = inline && (newest.version ?? 1) > (artifact.version ?? 1) && !newest.unavailable ? newest : undefined
+  const versionBar = !inline && versions.length > 1 ? (
     <span className="v3-artifact-versions" role="group" aria-label={t('artifact.versions')} data-testid="v3-artifact-versions">
       <IconButton size="sm" aria-label={t('artifact.prevVersion')} isDisabled={index === 0} onPress={() => setPickedId(versions[index - 1].id)}>
         <Icon name="chevron-left" size={12} />
@@ -177,8 +185,8 @@ function ArtifactCard({
         <Icon name="chevron-right" size={12} />
       </IconButton>
     </span>
-  ) : (shown.version ?? 1) > 1 ? (
-    <span className="v3-artifact-card-meta">v{shown.version}</span>
+  ) : inline || (shown.version ?? 1) > 1 ? (
+    <span className="v3-artifact-card-meta">v{shown.version ?? 1}</span>
   ) : null
   const previous = versions[index - 1]
   const before = previous && !previous.unavailable && isImageArtifact(previous) ? filePreviewUrl(previous.path) : undefined
@@ -186,7 +194,7 @@ function ArtifactCard({
   const shownGallery = gallery?.some((item) => item.src === shownUrl)
     ? gallery.map((item) => item.src === shownUrl ? { ...item, before } : item)
     : undefined
-  return <ArtifactCardView key={shown.id} artifact={shown} sessionId={sessionId} messageId={messageId} versionBar={versionBar} before={before} gallery={shownGallery} />
+  return <ArtifactCardView key={shown.id} artifact={shown} sessionId={sessionId} messageId={messageId} versionBar={versionBar} before={before} gallery={shownGallery} inline={inline} latest={latest} />
 }
 
 function ArtifactCardView({
@@ -195,7 +203,9 @@ function ArtifactCardView({
   messageId,
   versionBar,
   before,
-  gallery
+  gallery,
+  inline,
+  latest
 }: {
   artifact: AssistantArtifact
   sessionId: string | null
@@ -203,6 +213,8 @@ function ArtifactCardView({
   versionBar: JSX.Element | null
   before?: string
   gallery?: readonly ViewerImage[]
+  inline: boolean
+  latest?: AssistantArtifact
 }): JSX.Element {
   const t = useT()
   const previewFile = useStore((s) => s.previewFile)
@@ -212,6 +224,15 @@ function ArtifactCardView({
   const [text, setText] = useState<string | null>(() => artifact.unavailable || artifact.bytes <= 0 ? null : textCache.get(textKey) ?? null)
   const [readError, setReadError] = useState(false)
   const [codeOpen, setCodeOpen] = useState(false)
+  const inlineState = useRef<string | null>(null)
+  const openInline = (target: AssistantArtifact): void => {
+    const owner = currentWorkspaceOwner()
+    if (owner.sessionId !== sessionId) {
+      void previewFile(target.path)
+      return
+    }
+    showAttachedPreview(owner.key, target, target.id === artifact.id ? inlineState.current : null)
+  }
 
   const isHtml = useMemo(() => isHtmlArtifact(artifact), [artifact])
   const isImage = isImageArtifact(artifact)
@@ -290,6 +311,12 @@ function ArtifactCardView({
     </>
   )
 
+  const sourceToggle = isHtml && !unavailable ? (
+    <Button size="sm" variant="ghost" onPress={() => setShowSource((value) => !value)}>
+      {showSource ? t('artifact.htmlPage') : t('artifact.htmlSource')}
+    </Button>
+  ) : null
+
   return (
     <section
       ref={nearRef}
@@ -297,6 +324,7 @@ function ArtifactCardView({
       role="group"
       aria-label={artifact.filename}
       data-artifact-id={artifact.id}
+      data-inline={inline || undefined}
       data-testid={`v3-artifact-card`}
     >
       <header className="v3-artifact-card-head">
@@ -304,7 +332,7 @@ function ArtifactCardView({
         <strong className="v3-artifact-card-name" title={artifact.description}>
           {artifact.filename}
         </strong>
-        <span className="v3-artifact-card-meta">{formatBytes(artifact.bytes)}</span>
+        {!inline ? <span className="v3-artifact-card-meta">{formatBytes(artifact.bytes)}</span> : null}
         {versionBar}
         {artifact.provider ? (
           <Badge tone="neutral">
@@ -312,13 +340,14 @@ function ArtifactCardView({
             {artifact.model ? ` · ${artifact.model}` : ''}
           </Badge>
         ) : null}
-        <span className="v3-artifact-card-sp" />
-        {isHtml && !unavailable ? (
-          <Button size="sm" variant="ghost" onPress={() => setShowSource((value) => !value)}>
-            {showSource ? t('artifact.htmlPage') : t('artifact.htmlSource')}
-          </Button>
-        ) : null}
-        {!unavailable ? (
+        {inline ? (
+          <div className="v3-artifact-card-actions">
+            {sourceToggle}
+            {latest ? <Button size="sm" variant="ghost" data-testid="v3-artifact-open-latest" onPress={() => openInline(latest)}>{t('artifact.openLatest')}</Button> : null}
+            {!unavailable ? <Button size="sm" variant="ghost" data-testid="v3-artifact-open-sidebar" onPress={() => openInline(artifact)}>{t('artifact.openInSidebar')}</Button> : null}
+          </div>
+        ) : <><span className="v3-artifact-card-sp" />{sourceToggle}</>}
+        {!unavailable && !inline ? (
           <>
             <IconButton aria-label={t('artifact.previewHint')} tooltip={t('artifact.previewHint')} onPress={() => void previewFile(artifact.path)}>
               <Icon name="file" size={14} />
@@ -364,7 +393,11 @@ function ArtifactCardView({
         showSource ? (
           codeView(readError ? t('artifact.htmlRead') : shownCode ?? t('artifact.reading'))
         ) : snapshot.url ? (
-          <HtmlArtifactThumb url={snapshot.url} title={artifact.filename} openLabel={t('artifact.previewHint')} onOpen={() => void previewFile(artifact.path)} cacheKey={identityKey} maxHeight={220} />
+          inline ? (
+            <AttachedArtifactFrame url={snapshot.url} title={artifact.filename} sessionId={sessionId} identityKey={identityKey} near={near} stateRef={inlineState} openLabel={t('artifact.openInSidebar')} onOpen={() => openInline(artifact)} />
+          ) : (
+            <HtmlArtifactThumb url={snapshot.url} title={artifact.filename} openLabel={t('artifact.previewHint')} onOpen={() => void previewFile(artifact.path)} cacheKey={identityKey} maxHeight={220} />
+          )
         ) : snapshot.status === 'paused' ? (
           <Notice
             compact

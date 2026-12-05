@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { Button, EmptyState, Spinner } from '../../ui'
-import { HTML_ARTIFACT_SANDBOX, HTML_PREVIEW_CHANNEL, readProbeReply, type HtmlPreviewRect } from '../../../../shared/html-artifact-preview'
+import { HTML_ARTIFACT_INTERACTION } from '../../../../shared/html-artifact-interaction'
+import { HTML_ARTIFACT_SANDBOX, HTML_PREVIEW_CHANNEL, htmlArtifactToken, readProbeReply, type HtmlPreviewRect } from '../../../../shared/html-artifact-preview'
 import { canvasToolMessage } from '../../../../shared/html-canvas-bridge'
 import type { PreviewText } from './preview-text'
 
@@ -43,6 +44,7 @@ export function HtmlPreviewFrame({
   onFrameElement,
   onFrameMeta,
   onFocusRect,
+  restoreRequest,
   onViewSource
 }: {
   abs: string
@@ -59,6 +61,7 @@ export function HtmlPreviewFrame({
   onFrameElement?: (element: HTMLIFrameElement | null) => void
   onFrameMeta?: (meta: HtmlFrameMeta | null) => void
   onFocusRect?: (rect: HtmlPreviewRect | null) => void
+  restoreRequest?: (hash: string) => string | null
   onViewSource: () => void
 }): ReactElement {
   const [attempt, setAttempt] = useState(0)
@@ -88,6 +91,16 @@ export function HtmlPreviewFrame({
     onFrameMetaRef.current?.(meta)
     return () => onFrameMetaRef.current?.(null)
   }, [state.shown])
+
+  useEffect(() => {
+    if (!state.shown || !restoreRequest) return
+    const frame = framesRef.current.get(state.shown)
+    const meta = metaRef.current.get(state.shown)
+    const token = htmlArtifactToken(state.shown)
+    if (!frame?.contentWindow || !meta || !token) return
+    const json = restoreRequest(meta.hash)
+    if (json !== null) frame.contentWindow.postMessage({ [HTML_ARTIFACT_INTERACTION]: token, action: 'restore', state: json }, '*')
+  }, [restoreRequest, state.shown])
 
   useEffect(() => {
     if (!state.shown) return

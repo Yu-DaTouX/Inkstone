@@ -1,4 +1,5 @@
 import { canvasBridgeRuntime } from './html-canvas-bridge'
+import { artifactInteractionRuntime } from './html-artifact-interaction'
 import { markHtmlSourceOffsets } from './html-source-map'
 
 export const HTML_ARTIFACT_SCHEME = 'inkstone-html'
@@ -70,7 +71,7 @@ function measure(d){restore();var r=d.text?find(d.text,!!d.follow):tail(!!d.foll
 addEventListener('message',function(e){if(e.source!==parent)return;var d=e.data;if(!d||typeof d!=='object')return;if(d[K]==='chrome'){document.documentElement.setAttribute('data-yan-chrome',d.bare?'bare':'');return}if(d[K]==='restore'){restore();return}if(d[K]!=='probe')return;var r=null;try{r=measure(d)}catch(_){}var reply={id:d.id,rect:r?{x:r.left,y:r.top,w:r.width,h:r.height}:null,docHeight:document.documentElement?document.documentElement.scrollHeight:0};reply[K]='probe';parent.postMessage(reply,'*')});
 })();`
 
-const PREVIEW_RUNTIME = `<style data-yan-preview>${PREVIEW_RUNTIME_STYLE}</style><script data-yan-preview>${PREVIEW_RUNTIME_SCRIPT}</script>`
+const PREVIEW_RUNTIME = `<style data-yan-preview>${PREVIEW_RUNTIME_STYLE}</style><script data-yan-preview>${PREVIEW_RUNTIME_SCRIPT}</script><script data-yan-preview>${artifactInteractionRuntime()}</script>`
 
 export function withPreviewRuntime(html: string, nonce?: string): string {
   const marked = markHtmlSourceOffsets(html.replace(/^\uFEFF/, ''))

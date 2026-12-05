@@ -105,6 +105,7 @@ export interface ArtifactFrameProps {
   onClose?: () => void
   initialHeight?: number
   onHeightChange?: (height: number) => void
+  overflowAction?: { label: string; run: () => void }
 }
 
 const ERROR_KEYS: Record<BridgeError, MessageKey> = {
@@ -140,7 +141,8 @@ export function ArtifactFrame({
   onFrameReady,
   onClose,
   initialHeight,
-  onHeightChange
+  onHeightChange,
+  overflowAction
 }: ArtifactFrameProps): JSX.Element {
   const t = useT()
   const at = useArtifactText()
@@ -481,8 +483,8 @@ export function ArtifactFrame({
         ) : null}
         {inlineOverflow ? (
           <div className="v3-artifact-frame-fade" data-testid="v3-artifact-frame-fade">
-            <Button size="sm" variant="primary" data-testid="v3-artifact-frame-expand-cta" onPress={() => requestForm('fullscreen')}>
-              {at('fullscreen')}
+            <Button size="sm" variant="primary" data-testid="v3-artifact-frame-expand-cta" onPress={overflowAction?.run ?? (() => requestForm('fullscreen'))}>
+              {overflowAction?.label ?? at('fullscreen')}
             </Button>
           </div>
         ) : null}
@@ -507,31 +509,33 @@ export function ArtifactFrame({
           </div>
         ) : null}
       </div>
-      <div className="v3-artifact-frame-bar" data-testid="v3-artifact-frame-tools">
-        {tools}
-        {form === 'inline' ? (
-          <>
-            <IconButton
-              size="sm"
-              aria-label={at('fullscreen')}
-              tooltip={at('fullscreen')}
-              data-testid="v3-artifact-frame-expand"
-              onPress={() => requestForm('fullscreen')}
-            >
-              <Maximize2 size={14} />
-            </IconButton>
-            <IconButton
-              size="sm"
-              aria-label={at('pip')}
-              tooltip={at('pip')}
-              data-testid="v3-artifact-frame-pip"
-              onPress={() => requestForm('pip')}
-            >
-              <PictureInPicture2 size={14} />
-            </IconButton>
-          </>
-        ) : null}
-      </div>
+      {tools || (form === 'inline' && onDisplayModeRequest) ? (
+        <div className="v3-artifact-frame-bar" data-testid="v3-artifact-frame-tools">
+          {tools}
+          {form === 'inline' && onDisplayModeRequest ? (
+            <>
+              <IconButton
+                size="sm"
+                aria-label={at('fullscreen')}
+                tooltip={at('fullscreen')}
+                data-testid="v3-artifact-frame-expand"
+                onPress={() => requestForm('fullscreen')}
+              >
+                <Maximize2 size={14} />
+              </IconButton>
+              <IconButton
+                size="sm"
+                aria-label={at('pip')}
+                tooltip={at('pip')}
+                data-testid="v3-artifact-frame-pip"
+                onPress={() => requestForm('pip')}
+              >
+                <PictureInPicture2 size={14} />
+              </IconButton>
+            </>
+          ) : null}
+        </div>
+      ) : null}
     </>
   )
 }

@@ -1723,8 +1723,11 @@ export class AgentController extends EventEmitter {
     if (sessionFile && this.state?.sessionFile !== sessionFile) return
     const message = this.messages.find((item) => item.id === messageId)
     if (!message || !messageId) return
-    if (message.artifacts?.some((item) => item.id === artifact.id)) return
-    message.artifacts = [...(message.artifacts ?? []), artifact]
+    const existing = message.artifacts?.find((item) => item.id === artifact.id)
+    if (existing && (existing.inline || !artifact.inline)) return
+    message.artifacts = existing
+      ? message.artifacts?.map((item) => item.id === artifact.id ? artifact : item)
+      : [...(message.artifacts ?? []), artifact]
     this.push({ ch: 'artifact', payload: { messageId, artifact } })
   }
 
@@ -1755,7 +1758,8 @@ export class AgentController extends EventEmitter {
       messageId,
       cwd: this.cwd,
       sourcePath,
-      description: typeof params.description === 'string' ? params.description : undefined
+      description: typeof params.description === 'string' ? params.description : undefined,
+      inline: params.inline === true
     })
     await this.attachArtifact(artifact, messageId, sessionFile)
     return {

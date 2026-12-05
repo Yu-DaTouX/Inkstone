@@ -179,8 +179,9 @@ try {
   assert.ok(injected.endsWith(markedBody), '原文保留在运行时之后，元素带源码偏移')
   assert.equal(preview.withPreviewRuntime('\uFEFF' + html), injected, '带 BOM 的源码偏移与编辑视图一致')
   const scripts = [...injected.slice(0, -markedBody.length).matchAll(/(<script [^>]*>)([\s\S]*?)<\/script>/g)]
-  assert.deepEqual(scripts.map(([, tag]) => tag), ['<script data-yan-preview>', open], '预览与画布脚本按顺序注入')
+  assert.deepEqual(scripts.map(([, tag]) => tag), ['<script data-yan-preview>', '<script data-yan-preview>', open], '预览、互动、画布脚本按顺序注入')
   assert.match(scripts[0][2], /^\(function\(\)\{\nvar parent=window\.parent;/, '位置探针固定宿主窗口')
+  assert.match(scripts[1][2], /yan-artifact-interaction/, '互动处理脚本先于画布注入')
   for (const [, , body] of scripts) assert.doesNotThrow(() => new Function(body), '注入脚本语法有效')
   assert.ok(preview.withPreviewRuntime(html, nonce).includes(`{nonce:"${nonce}"}`), '快照 nonce 随页面注入')
   const bare = preview.withPreviewRuntime('<p>hi</p>')

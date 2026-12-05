@@ -182,8 +182,12 @@ export function patchArtifact(list: UIMessage[], messageId: string, artifact: No
   const index = list.findLastIndex((message) => message.id === messageId)
   if (index < 0) return list
   const current = list[index]
-  if (current.artifacts?.some((item) => item.id === artifact.id)) return list
-  return replaceIndexedMessage(list, index, { ...current, artifacts: [...(current.artifacts ?? []), artifact] })
+  const existing = current.artifacts?.find((item) => item.id === artifact.id)
+  if (existing && (existing.inline || !artifact.inline)) return list
+  const artifacts = existing
+    ? current.artifacts?.map((item) => item.id === artifact.id ? artifact : item)
+    : [...(current.artifacts ?? []), artifact]
+  return replaceIndexedMessage(list, index, { ...current, artifacts })
 }
 
 function patchTool(list: UIMessage[], msgId: string, call: UIToolCall, outputDelta?: string, sameArgs?: boolean): UIMessage[] {

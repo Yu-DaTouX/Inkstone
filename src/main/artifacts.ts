@@ -5,6 +5,7 @@ import { extname, join, relative, resolve, sep } from 'node:path'
 import type { AssistantArtifact, UIMessage } from '../shared/ipc'
 import { withBundledLibs } from './artifact-libs'
 import { usesArtifactLibs } from '../shared/html-artifact-libs'
+import { HTML_ARTIFACT_MAX_BYTES } from '../shared/html-artifact-preview'
 
 const MAX_ARTIFACT_BYTES = 50 * 1024 * 1024
 const SESSION_HEADER_BYTES = 8192
@@ -238,6 +239,7 @@ export interface ArtifactSaveInput {
   provider?: string
   model?: string
   description?: string
+  inline?: boolean
 }
 
 export interface ArtifactAttachInput {
@@ -246,6 +248,7 @@ export interface ArtifactAttachInput {
   cwd: string
   sourcePath: string
   description?: string
+  inline?: boolean
 }
 
 export class ArtifactStore {
@@ -271,6 +274,8 @@ export class ArtifactStore {
     const sha256 = createHash('sha256').update(bytes).digest('hex')
     const mediaType = mediaTypeOf(filename)
     const kind = kindOf(mediaType)
+    if (input.inline && mediaType !== 'text/html') throw new Error('artifact_inline_requires_html')
+    if (input.inline && bytes.length > HTML_ARTIFACT_MAX_BYTES) throw new Error('artifact_inline_too_large')
     const id = `art-${randomUUID()}`
     const sourceId = input.sourceId ?? id
     const dir = await this.sessionDir(input.sessionFile)
@@ -281,10 +286,16 @@ export class ArtifactStore {
       const repeat = items.find(
         (item) => item.messageId === input.messageId && item.artifact.sourceId === sourceId && item.artifact.sha256 === sha256
       )
-      if (repeat && (await isUsableFile(repeat.artifact.path))) return repeat.artifact
+      if (repeat && (await isUsableFile(repeat.artifact.path))) {
+        if (input.inline && !repeat.artifact.inline) {
+          repeat.artifact = { ...repeat.artifact, inline: true }
+          await writeManifestFile(root, items)
+        }
+        return repeat.artifact
+      }
       let path: string | null = null
       for (const item of items) {
-        if (item.artifact.sha256 === sha256 && (await isUsableFile(item.artifact.path))) {
+        if (item.artifact.sha256 === sha256 && (mediaType !== 'text/html' || item.artifact.filename === filename) && (await isUsableFile(item.artifact.path))) {
           path = item.artifact.path
           break
         }
@@ -312,6 +323,7 @@ export class ArtifactStore {
         createdAt: Date.now(),
         previewable: isPreviewable(kind, mediaType),
         ...(input.sourcePath ? { sourcePath: input.sourcePath } : {}),
+        ...(input.inline ? { inline: true as const } : {}),
         ...(input.provider ? { provider: input.provider } : {}),
         ...(input.model ? { model: input.model } : {}),
         ...(input.description ? { description: input.description } : {})
@@ -359,7 +371,8 @@ export class ArtifactStore {
       bytes,
       sourceId: fileSourceId(pluginRoot ?? projectRoot, source),
       sourcePath: source,
-      description: input.description
+      description: input.description,
+      inline: input.inline
     })
   }
 
