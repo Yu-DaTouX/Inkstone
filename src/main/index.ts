@@ -2589,7 +2589,7 @@ function resolveWindowMaterial(): 'acrylic' | 'mica' | 'none' {
   return windowsBuildNumber() >= WIN11_MATERIAL_MIN_BUILD ? 'acrylic' : 'none'
 }
 
-const WINDOW_BACKGROUND = { dark: '#0f0f0f', oled: '#000000', light: '#faf9f5' } as const
+const WINDOW_BACKGROUND = { dark: '#0f0f0f', oled: '#000000', light: '#fafafa' } as const
 
 function syncNativeThemeSource(theme: 'light' | 'dark', darkStyle?: 'gray' | 'oled'): void {
   if (windowMaterialActive) nativeTheme.themeSource = theme
