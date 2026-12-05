@@ -109,3 +109,30 @@ assert.deepEqual(wideTrail.hidden, [], '中文层级同样按宽度判定')
 assert.equal(crumbs.foldBreadcrumbsToWidth([{ path: '', label: 'p' }], 10).visible.length, 1, '只有根时不折叠')
 
 console.log('✓ breadcrumb-model：路径切分、折叠、上级与子目录全部通过')
+
+const menuItems = crumbs.breadcrumbMenuEntries(
+  [
+    { name: 'b.txt', dir: false },
+    { name: 'zeta', dir: true },
+    { name: 'a10.md', dir: false },
+    { name: 'a2.md', dir: false },
+    { name: 'Alpha', dir: true },
+    { name: 'gone', dir: true, link: { state: 'dangling' } }
+  ],
+  'src/x'
+)
+assert.deepEqual(
+  menuItems.map((item) => item.label),
+  ['Alpha', 'gone', 'zeta', 'a2.md', 'a10.md', 'b.txt'],
+  '菜单条目文件夹在前、文件在后，各按名称（数字感知）排序'
+)
+assert.equal(menuItems[0].path, 'src/x/Alpha', '条目路径带上所在目录')
+assert.equal(menuItems[1].blocked, true, '失效链接标记为不可选')
+assert.equal(crumbs.breadcrumbMenuEntries([{ name: 'f', dir: false }], '')[0].path, 'f', '根目录下条目路径不带前缀')
+assert.deepEqual(crumbs.breadcrumbMenuEntries(null, ''), [], '读取失败时没有条目')
+
+const menuTrail = crumbs.breadcrumbCrumbs('proj', 'src/main')
+assert.deepEqual(crumbs.breadcrumbMenuTarget(menuTrail, 0, 'src/main/a.ts'), { dir: '', current: 'src' }, '根段列根目录，高亮路径下一级')
+assert.deepEqual(crumbs.breadcrumbMenuTarget(crumbs.breadcrumbCrumbs('proj', ''), 0, 'README.md'), { dir: '', current: 'README.md' }, '文件在根目录时高亮文件')
+assert.deepEqual(crumbs.breadcrumbMenuTarget(menuTrail, 1, null), { dir: '', current: 'src' }, '一级目录列根目录并高亮自身')
+assert.deepEqual(crumbs.breadcrumbMenuTarget(menuTrail, 2, null), { dir: 'src', current: 'src/main' }, '深层目录列其父目录')

@@ -583,8 +583,11 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
         label={text.crumbsLabel}
         tail={mergedHead && !singleTab ? undefined : name}
         className="v3-preview-breadcrumbs"
-        onNavigate={onRevealInTree ? (dir) => onRevealInTree(toAbsolutePath(owner.cwd, dir), { directory: true }) : undefined}
-        onNavigateTail={onRevealInTree && activeAbs ? () => onRevealInTree(activeAbs) : undefined}
+        siblings={{
+          cwd: owner.cwd,
+          generation: owner.generation ?? 0,
+          onOpenFile: (rel) => showPreview(owner.key, toAbsolutePath(owner.cwd, rel), { preview: false })
+        }}
       />
     ) : null
   const chromePathLabel = ((): { dir: string; name: string } => {

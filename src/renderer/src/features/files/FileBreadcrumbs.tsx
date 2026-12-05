@@ -13,14 +13,18 @@ import {
 import { ArrowLeft, ChevronDown, ChevronRight, Folder } from '../../ui/icons'
 import { IconButton, Menu, MenuItem, Popover, Separator } from '../../ui'
 import type { DirEntry } from '../../../../shared/ipc'
+import { CrumbSiblingsMenu } from './CrumbSiblingsMenu'
 import {
   breadcrumbChildDirs,
+  breadcrumbMenuTarget,
+  breadcrumbParts,
   breadcrumbCrumbs,
   breadcrumbParent,
   estimateCrumbWidth,
   foldBreadcrumbs,
   foldBreadcrumbsToWidth,
-  type BreadcrumbCrumb
+  type BreadcrumbCrumb,
+  type BreadcrumbMenuTarget
 } from './breadcrumb-model'
 import type { FilesText } from './files-text'
 import './file-breadcrumbs.css'
@@ -36,6 +40,7 @@ export interface FileBreadcrumbsProps {
   onBrowse?: (path: string) => void
   onNavigate?: (path: string) => void
   onNavigateTail?: () => void
+  siblings?: { cwd: string; generation: number; onOpenFile: (path: string) => void }
   className?: string
 }
 
@@ -56,6 +61,7 @@ export function FileBreadcrumbs({
   onBrowse,
   onNavigate,
   onNavigateTail,
+  siblings,
   className
 }: FileBreadcrumbsProps): ReactElement {
   const trail = useMemo(() => breadcrumbCrumbs(rootLabel, path), [rootLabel, path])
@@ -67,6 +73,8 @@ export function FileBreadcrumbs({
     [trail, available, reserve]
   )
   const [menu, setMenu] = useState<OpenMenu | null>(null)
+  const [siblingMenu, setSiblingMenu] = useState<BreadcrumbMenuTarget | null>(null)
+  const tailPath = tail ? [...breadcrumbParts(path), tail].join('/') : null
   const anchorRef = useRef<HTMLElement | null>(null)
   const listRef = useRef<HTMLOListElement | null>(null)
   const browseRef = useRef<HTMLButtonElement | null>(null)
@@ -119,6 +127,12 @@ export function FileBreadcrumbs({
     [onBrowse]
   )
 
+  const openSiblings = useCallback((target: BreadcrumbMenuTarget, anchor: HTMLElement): void => {
+    anchorRef.current = anchor
+    setMenu(null)
+    setSiblingMenu(target)
+  }, [])
+
   const openFold = useCallback((anchor: HTMLElement): void => {
     anchorRef.current = anchor
     setMenu({ kind: 'fold' })
@@ -140,7 +154,8 @@ export function FileBreadcrumbs({
     }
   }
 
-  const crumbButton = (crumb: BreadcrumbCrumb, last: boolean): ReactElement => !onNavigate ? (
+  const interactive = !!onNavigate || !!siblings
+  const crumbButton = (crumb: BreadcrumbCrumb, last: boolean): ReactElement => !interactive ? (
     <span
       className="v3-files-crumb"
       title={crumb.path || rootLabel}
@@ -158,7 +173,12 @@ export function FileBreadcrumbs({
       aria-current={last && !tail ? 'page' : undefined}
       data-crumb-path={crumb.path}
       data-testid={`v3-files-crumb-${crumb.path || 'root'}`}
-      onClick={() => navigate(crumb.path)}
+      aria-haspopup={siblings ? 'menu' : undefined}
+      onClick={(event: MouseEvent<HTMLButtonElement>) =>
+        siblings
+          ? openSiblings(breadcrumbMenuTarget(trail, trail.findIndex((item) => item.path === crumb.path), tailPath), event.currentTarget)
+          : navigate(crumb.path)
+      }
     >
       <span className="v3-files-crumb-label">{crumb.label}</span>
     </button>
@@ -177,7 +197,7 @@ export function FileBreadcrumbs({
   }
 
   folded.visible.forEach((crumb, index) => {
-    if (index === 1 && folded.hidden.length && !onNavigate) {
+    if (index === 1 && folded.hidden.length && !interactive) {
       pushItem(
         'fold',
         <span className="v3-files-crumb v3-files-crumb--fold" title={folded.hidden.map((item) => item.label).join(' / ')} data-testid="v3-files-crumb-fold">
@@ -206,14 +226,20 @@ export function FileBreadcrumbs({
   if (tail) {
     pushItem(
       'tail',
-      onNavigateTail ? (
+      onNavigateTail || siblings ? (
         <button
           type="button"
           className="v3-files-crumb v3-files-crumb--tail"
           aria-current="page"
           title={tail}
           data-testid="v3-files-crumb-tail"
-          onClick={onNavigateTail}
+          data-crumb-path={tailPath ?? undefined}
+          aria-haspopup={siblings ? 'menu' : undefined}
+          onClick={(event: MouseEvent<HTMLButtonElement>) =>
+            siblings && tailPath
+              ? openSiblings({ dir: breadcrumbParts(path).join('/'), current: tailPath }, event.currentTarget)
+              : onNavigateTail?.()
+          }
         >
           <span className="v3-files-crumb-label">{tail}</span>
         </button>
@@ -231,6 +257,11 @@ export function FileBreadcrumbs({
   const runMenuAction = (key: Key): void => {
     const id = String(key)
     closeMenu(false)
+    if (siblings && id.startsWith(CRUMB_PREFIX)) {
+      const index = trail.findIndex((item) => item.path === id.slice(CRUMB_PREFIX.length))
+      if (index >= 0 && anchorRef.current) openSiblings(breadcrumbMenuTarget(trail, index, tailPath), anchorRef.current)
+      return
+    }
     if (id === PARENT_KEY) {
       const parent = menu?.kind === 'children' ? breadcrumbParent(menu.path) : null
       if (parent !== null) navigate(parent)
@@ -264,6 +295,22 @@ export function FileBreadcrumbs({
         >
           <ChevronDown size={12} />
         </IconButton>
+      ) : null}
+      {siblings && siblingMenu ? (
+        <CrumbSiblingsMenu
+          anchorRef={anchorRef}
+          target={siblingMenu}
+          cwd={siblings.cwd}
+          generation={siblings.generation}
+          text={text}
+          label={label}
+          onOpenFile={siblings.onOpenFile}
+          onClose={() => {
+            const anchor = anchorRef.current
+            setSiblingMenu(null)
+            requestAnimationFrame(() => anchor?.focus())
+          }}
+        />
       ) : null}
       {menu ? (
         <Popover

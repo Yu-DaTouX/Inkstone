@@ -59,6 +59,39 @@ export function breadcrumbChildDirs(
   return out
 }
 
+export interface BreadcrumbMenuEntry {
+  path: string
+  label: string
+  dir: boolean
+  blocked: boolean
+}
+
+export interface BreadcrumbMenuTarget {
+  dir: string
+  current: string
+}
+
+const nameCollator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
+
+export function breadcrumbMenuEntries(entries: readonly DirEntry[] | null | undefined, dir: string): BreadcrumbMenuEntry[] {
+  if (!entries) return []
+  const base = breadcrumbParts(dir).join('/')
+  const out = entries.map((entry): BreadcrumbMenuEntry => ({
+    path: base ? `${base}/${entry.name}` : entry.name,
+    label: entry.name,
+    dir: entry.dir,
+    blocked: !!entry.link && entry.link.state !== 'ok'
+  }))
+  return out.sort((a, b) => Number(b.dir) - Number(a.dir) || nameCollator.compare(a.label, b.label))
+}
+
+/** 点根段列根目录，当前项是路径的下一段；点其他段列其父目录，当前项是该段自身。 */
+export function breadcrumbMenuTarget(trail: readonly BreadcrumbCrumb[], index: number, tailPath: string | null): BreadcrumbMenuTarget {
+  const crumb = trail[index]
+  if (!crumb || crumb.path === '') return { dir: '', current: trail[index + 1]?.path ?? tailPath ?? '' }
+  return { dir: breadcrumbParent(crumb.path) ?? '', current: crumb.path }
+}
+
 export interface CrumbWidthOptions {
   maxCrumbWidth?: number
   asciiWidth?: number
