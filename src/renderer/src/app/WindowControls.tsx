@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from 'react'
 import { Focusable } from 'react-aria-components'
-import { Copy, Minus, PanelRight, Square, X } from '../ui/icons'
+import { Copy, Minus, Square, X } from '../ui/icons'
+import { PanelToggleIcon } from '../ui/PanelToggleIcon'
 import { useI18n, useT } from '../i18n'
 import { useStore } from '../state/store'
 import { IconButton, Tooltip, TooltipTrigger } from '../ui'
@@ -32,7 +33,7 @@ export function WindowControls({ panelOpen, onTogglePanel }: { panelOpen: boolea
       {onTogglePanel ? (
         <div className="v3-win-actions">
           <IconButton className="v3-head-panel-toggle" tooltip={panelLabel} aria-label={panelLabel} aria-pressed={panelOpen} onPress={onTogglePanel} data-testid="v3-head-panel-toggle" data-right-panel-toggle>
-            <PanelRight size={16} weight={panelOpen ? 'fill' : 'regular'} />
+            <PanelToggleIcon side="right" open={panelOpen} />
           </IconButton>
         </div>
       ) : null}

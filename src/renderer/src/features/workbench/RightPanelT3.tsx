@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent as ReactKeyboardEvent, type KeyboardEventHandler, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { EllipsisVertical, Eye, Minimize2, PanelRight, PanelRightClose, SquareX, X } from '../../ui/icons'
+import { PanelToggleIcon } from '../../ui/PanelToggleIcon'
+import { EllipsisVertical, Eye, Minimize2, PanelRight, SquareX, X } from '../../ui/icons'
 import { SurfaceIcon } from '../../t3/components/right-panel/TabChip'
 import { create } from 'zustand'
 import { Button, EmptyState, IconButton, Menu, MenuItem, MenuSeparator, MenuTrigger, Popover, Spinner, Splitter, SubmenuTrigger, motionAllowed, useReducedMotion } from '../../ui'
@@ -288,7 +289,7 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
         ) : null}
         {mode === 'inline' ? null : (
           <IconButton data-t3-btn size="sm" aria-label={panel.hidePanel} tooltip={panel.hidePanel} data-testid="rp-hide" onPress={adapter.onHide}>
-            <PanelRightClose size={14} />
+            <PanelToggleIcon side="right" open size={14} />
           </IconButton>
         )}
       </span>

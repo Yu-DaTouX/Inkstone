@@ -1,4 +1,5 @@
-import { MoreHorizontal, PanelLeft, Unplug } from "../../../ui/icons";
+import { MoreHorizontal, Unplug } from "../../../ui/icons";
+import { PanelToggleIcon } from "../../../ui/PanelToggleIcon";
 import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { useT } from "../../../i18n";
@@ -35,7 +36,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
       {onToggleSidebar ? (
         <div className="t3-sidebar-chrome__toggle">
           <IconButton data-t3-btn variant="ghost" size="md" onPress={onToggleSidebar} aria-label={toggleLabel}>
-            <PanelLeft />
+            <PanelToggleIcon side="left" open />
           </IconButton>
         </div>
       ) : null}

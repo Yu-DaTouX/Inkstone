@@ -1,5 +1,6 @@
 import { memo, useMemo, type ReactElement } from 'react'
-import { ArrowLeft, Columns3, PanelLeft, Pin, SquarePen } from '../ui/icons'
+import { ArrowLeft, Columns3, Pin, SquarePen } from '../ui/icons'
+import { PanelToggleIcon } from '../ui/PanelToggleIcon'
 import { useI18n, useT } from '../i18n'
 import { useStore } from '../state/store'
 import { shortcutKeysText, shortcutOverridesFromSettings } from './shortcuts'
@@ -35,7 +36,7 @@ export const RailToggle = memo(function RailToggle({ open, onToggle }: { open: b
   const label = v3Text(lang).toggleSidebar
   return (
     <IconButton className="v3-head-rail-toggle" tooltip={label} aria-label={label} aria-expanded={open} onPress={onToggle} data-testid="v3-rail-toggle">
-      <PanelLeft size={16} weight={open ? 'fill' : 'regular'} />
+      <PanelToggleIcon side="left" open={open} />
     </IconButton>
   )
 })
@@ -79,7 +80,7 @@ export const Header = memo(function Header({ sidebarOverlay = false, sidebarOpen
         {route === 'chat' ? (
           sidebarOverlay ? (
             <IconButton tooltip={text.toggleSidebar} aria-label={text.toggleSidebar} onPress={onToggleSidebar} data-testid="v3-rail-toggle">
-              <PanelLeft size={16} weight={sidebarOpen ? 'fill' : 'regular'} />
+              <PanelToggleIcon side="left" open={sidebarOpen} />
             </IconButton>
           ) : !sidebarOpen ? (
             <span className="v3-head-rail-slot" aria-hidden />
