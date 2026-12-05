@@ -160,6 +160,19 @@ export function SessionSettings(): ReactElement {
           />
         </SettingsRow>
 
+        <SettingsRow
+          settingId="session-quota-auto-resume"
+          label={text.sessionQuotaAutoResume}
+          description={text.sessionQuotaAutoResumeDesc}
+        >
+          <Switch
+            aria-label={text.sessionQuotaAutoResume}
+            isSelected={quotaAutoResume}
+            onChange={(on) => void patchSettings({ quotaAutoResume: on })}
+            data-testid="v3-session-quota-auto-resume"
+          />
+        </SettingsRow>
+
         <SettingsRow settingId="session-auto-archive" label={text.sessionAutoArchive} description={text.sessionAutoArchiveDesc}>
           <Segmented
             label={text.sessionAutoArchive}
@@ -302,18 +315,6 @@ export function SessionSettings(): ReactElement {
               isSelected={loopAutoContinue}
               onChange={(on) => void patchSettings({ streamLoopAutoContinue: on })}
               data-testid="v3-session-loop-auto-continue"
-            />
-          </SettingsRow>
-          <SettingsRow
-            settingId="session-quota-auto-resume"
-            label={text.sessionQuotaAutoResume}
-            description={text.sessionQuotaAutoResumeDesc}
-          >
-            <Switch
-              aria-label={text.sessionQuotaAutoResume}
-              isSelected={quotaAutoResume}
-              onChange={(on) => void patchSettings({ quotaAutoResume: on })}
-              data-testid="v3-session-quota-auto-resume"
             />
           </SettingsRow>
         </SettingsGroup>
