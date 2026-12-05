@@ -5,7 +5,7 @@ const TRAIL_MAX = 24
 const TRAIL_STEP_PX = 18
 const TRAIL_SIGMA = 0.045
 const BG_SCALE = 0.5
-const DPR_CAP = 1.5
+const DPR_CAP = 1
 
 const VERT = `#version 300 es
 layout(location = 0) in vec2 a_pos;
@@ -310,6 +310,10 @@ export function createGradientRenderer(canvas: HTMLCanvasElement): GradientRende
       gl.deleteVertexArray(vao)
       gl.deleteProgram(bgProgram)
       gl.deleteProgram(showProgram)
+      // 显式通知驱动释放 WebGL 上下文与画布缓冲，避免隐藏或卸载后长期占用 GPU 进程显存
+      gl.getExtension('WEBGL_lose_context')?.loseContext()
+      canvas.width = 0
+      canvas.height = 0
     }
   }
 }

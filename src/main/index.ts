@@ -2653,6 +2653,29 @@ function createWindow(): void {
     win?.hide()
   })
 
+  // 窗口隐藏到托盘或最小化超过 15 秒后释放缓存并触发空闲 runner 扫描，降低后台常驻内存
+  let hiddenTrimTimer: ReturnType<typeof setTimeout> | null = null
+  const clearHiddenTrim = (): void => {
+    if (!hiddenTrimTimer) return
+    clearTimeout(hiddenTrimTimer)
+    hiddenTrimTimer = null
+  }
+  const scheduleHiddenTrim = (): void => {
+    clearHiddenTrim()
+    hiddenTrimTimer = setTimeout(() => {
+      hiddenTrimTimer = null
+      if (!win || win.isDestroyed() || (win.isVisible() && !win.isMinimized())) return
+      void win.webContents.session.clearCache().catch(() => undefined)
+      void runners?.reclaimIdle().catch(() => undefined)
+    }, 15_000)
+    hiddenTrimTimer.unref?.()
+  }
+  win.on('hide', scheduleHiddenTrim)
+  win.on('minimize', scheduleHiddenTrim)
+  win.on('show', clearHiddenTrim)
+  win.on('restore', clearHiddenTrim)
+  win.once('closed', clearHiddenTrim)
+
   void getSettings().then((s) => {
     if (!win) return
     syncNativeThemeSource(s.theme, s.darkStyle)

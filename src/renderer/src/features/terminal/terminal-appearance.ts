@@ -17,17 +17,25 @@ function trimCanvasFontAssignments(): void {
   })
 }
 
-export function installTerminalRenderer(term: Terminal, host: HTMLElement): void {
+export function installTerminalRenderer(term: Terminal, host: HTMLElement): () => void {
   trimCanvasFontAssignments()
   const addon = new WebglAddon()
+  let disposed = false
+  const release = (): void => {
+    if (disposed) return
+    disposed = true
+    try { addon.dispose() } catch { }
+    host.dataset.terminalRenderer = 'dom'
+  }
   host.dataset.terminalRenderer = 'dom'
   try {
-    addon.onContextLoss(() => { addon.dispose(); host.dataset.terminalRenderer = 'dom' })
+    addon.onContextLoss(release)
     term.loadAddon(addon)
     host.dataset.terminalRenderer = 'webgl'
   } catch {
-    try { addon.dispose() } catch { }
+    release()
   }
+  return release
 }
 
 export async function terminalFontReady(options: ITerminalOptions): Promise<void> {

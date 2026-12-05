@@ -102,6 +102,7 @@ export const TerminalTabView = forwardRef<TerminalTabHandle, TerminalTabViewProp
   const hostRef = useRef<HTMLDivElement | null>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
+  const rendererDisposeRef = useRef<(() => void) | null>(null)
   const sessionRef = useRef<TerminalSession | null>(null)
   const fitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const findCursor = useRef<TerminalFindMatch | null>(null)
@@ -233,7 +234,11 @@ export const TerminalTabView = forwardRef<TerminalTabHandle, TerminalTabViewProp
       const fit = new FitAddon()
       term.loadAddon(fit)
       term.open(host)
-      installTerminalRenderer(term, host)
+      if (latest.current.visible && latest.current.active) {
+        rendererDisposeRef.current = installTerminalRenderer(term, host)
+      } else {
+        host.dataset.terminalRenderer = 'dom'
+      }
       const imeOff = installImeFallback(term)
       const links = term.registerLinkProvider(
         createTerminalLinkProvider(term, {
@@ -353,6 +358,8 @@ export const TerminalTabView = forwardRef<TerminalTabHandle, TerminalTabViewProp
         controller.setSink(null)
         controller.dispose()
         sessionRef.current = null
+        rendererDisposeRef.current?.()
+        rendererDisposeRef.current = null
         requestAnimationFrame(() => {
           try {
             term.dispose()
@@ -380,10 +387,18 @@ export const TerminalTabView = forwardRef<TerminalTabHandle, TerminalTabViewProp
   }, [owner.key, owner.generation, owner.active, owner.cwd, visible, scheduleFit])
 
   useEffect(() => {
-    if (!active || !visible) return
-    scheduleFit(0)
     const term = termRef.current
     const host = hostRef.current
+    if (!active || !visible) {
+      // 隐藏或非当前激活终端标签释放 WebGL 纹理图集，避免多终端常驻消耗 GPU 显存
+      rendererDisposeRef.current?.()
+      rendererDisposeRef.current = null
+      return
+    }
+    if (term && host && !rendererDisposeRef.current) {
+      rendererDisposeRef.current = installTerminalRenderer(term, host)
+    }
+    scheduleFit(0)
     const focused = typeof document === 'undefined' ? null : document.activeElement
     if (!term || !host || !focused) return
     const owner = focused.closest?.('.term-pane-host') ?? null

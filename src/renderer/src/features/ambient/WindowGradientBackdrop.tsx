@@ -7,6 +7,7 @@ import { createGradientRenderer, type GradientRenderer } from './window-gradient
 import './window-gradient.css'
 
 const IDLE_FRAME_MS = 100
+const HIDDEN_RELEASE_MS = 10_000
 
 export default function WindowGradientBackdrop(): JSX.Element {
   const params = useWindowGradient()
@@ -15,11 +16,30 @@ export default function WindowGradientBackdrop(): JSX.Element {
   const rendererRef = useRef<GradientRenderer | null>(null)
   const redrawRef = useRef<() => void>(() => undefined)
   const [failed, setFailed] = useState(false)
+  const [suspended, setSuspended] = useState(() => typeof document !== 'undefined' && document.visibilityState === 'hidden')
   const { from, to, spread, brightness, floor, trail, trailSize, trailStrength, trailLife } = params
 
   useEffect(() => {
+    let timer = 0
+    const sync = (): void => {
+      window.clearTimeout(timer)
+      if (document.visibilityState === 'hidden') {
+        timer = window.setTimeout(() => setSuspended(true), HIDDEN_RELEASE_MS)
+      } else {
+        setSuspended(false)
+      }
+    }
+    sync()
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', sync)
+    }
+  }, [])
+
+  useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas || failed) return undefined
+    if (!canvas || failed || suspended) return undefined
     let renderer: GradientRenderer | null = null
     try {
       renderer = createGradientRenderer(canvas)
@@ -53,7 +73,7 @@ export default function WindowGradientBackdrop(): JSX.Element {
       renderer?.dispose()
       rendererRef.current = null
     }
-  }, [failed])
+  }, [failed, suspended])
 
   useEffect(() => {
     const renderer = rendererRef.current
@@ -103,11 +123,11 @@ export default function WindowGradientBackdrop(): JSX.Element {
       document.removeEventListener('visibilitychange', apply)
       window.removeEventListener('pointermove', move)
     }
-  }, [from, to, spread, brightness, floor, trail, trailSize, trailStrength, trailLife, motion, failed])
+  }, [from, to, spread, brightness, floor, trail, trailSize, trailStrength, trailLife, motion, failed, suspended])
 
   return createPortal(
     <div className="v3-window-gradient" aria-hidden data-fallback={failed ? '' : undefined} style={{ '--grad-a': from, '--grad-b': to } as CSSProperties} data-testid="v3-window-gradient">
-      {failed ? null : <canvas ref={canvasRef} className="v3-window-gradient__canvas" />}
+      {failed || suspended ? null : <canvas ref={canvasRef} className="v3-window-gradient__canvas" />}
     </div>,
     document.body
   )
