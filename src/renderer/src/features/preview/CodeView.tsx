@@ -11,9 +11,9 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode
 } from 'react'
-import { Check, ChevronDown, ChevronRight, Hash, Plus } from '../../ui/icons'
+import { ChevronDown, ChevronRight, Hash, Plus } from '../../ui/icons'
 import { VList, type VListHandle } from 'virtua'
-import { CloseButton, FindBar, IconButton, InputGroup, InputGroupAddon, InputGroupInput, InputGroupText, TextArea, TextField } from '../../ui'
+import { CloseButton, FindBar, InputGroup, InputGroupAddon, InputGroupInput, InputGroupText, TextField } from '../../ui'
 import { exceedsHighlightLimits, FILE_HIGHLIGHT_LIMITS, highlightLanguage, highlightTree } from '../../lib/code-highlight'
 import {
   capCodeText,
@@ -52,6 +52,7 @@ import {
 } from './code-find'
 import { parseLineLocation, goToLineShortcut, validateLineLocation, type LineLocation } from './code-go-to-line'
 import { findOptionEntries, isFindOptionKey } from './find-options'
+import { LineCommentCard } from './LineCommentCard'
 import { commentQuoteLines, commentRange, type LineCommentRange } from './code-line-comment'
 import type { FileViewSettings } from './file-view-settings'
 import { pickLanguage } from './preview-language'
@@ -89,8 +90,10 @@ export interface CodeViewText {
   commentOnLine: string
   commentOnLines: string
   commentPlaceholder: string
+  commentHint: string
   commentSave: string
   commentCancel: string
+  commentCancelText: string
   tooManyLines: string
 }
 
@@ -278,84 +281,20 @@ const CodeLineRow = memo(function CodeLineRow({
         {'\n'}
       </code>
       {comment ? (
-        <LineCommentCard
-          draft={comment}
-          label={commentLabelOf(labels, { start: comment.start, end: comment.end })}
-          labels={labels}
-          onChange={onCommentChange}
-          onSave={onCommentSave}
-          onCancel={onCommentCancel}
-        />
+        <div className="v3-code-comment-slot">
+          <LineCommentCard
+            range={{ start: comment.start, end: comment.end }}
+            body={comment.body}
+            labels={labels}
+            onChange={(body) => onCommentChange(comment.key, body)}
+            onSave={() => onCommentSave(comment.key)}
+            onCancel={() => onCommentCancel(comment.key)}
+          />
+        </div>
       ) : null}
     </div>
   )
 })
-
-function commentLabelOf(labels: CodeViewText, range: LineCommentRange): string {
-  return range.start === range.end
-    ? labels.commentOnLine.replace('{line}', String(range.start))
-    : labels.commentOnLines.replace('{start}', String(range.start)).replace('{end}', String(range.end))
-}
-
-function LineCommentCard({
-  draft,
-  label,
-  labels,
-  onChange,
-  onSave,
-  onCancel
-}: {
-  draft: CommentDraft
-  label: string
-  labels: CodeViewText
-  onChange: (key: string, body: string) => void
-  onSave: (key: string) => void
-  onCancel: (key: string) => void
-}): ReactNode {
-  return (
-    <div className="v3-code-comment-card" data-testid="v3-code-comment" onMouseDown={(event) => event.stopPropagation()}>
-      <span className="v3-code-comment-label">{label}</span>
-      <TextArea
-        className="v3-code-comment-field"
-        textAreaClassName="v3-code-comment-input"
-        size="sm"
-        aria-label={label}
-        placeholder={labels.commentPlaceholder}
-        value={draft.body}
-        rows={1}
-        autoFocus
-        onChange={(value) => onChange(draft.key, value)}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return
-          if (event.key === 'Escape') {
-            event.preventDefault()
-            event.stopPropagation()
-            onCancel(draft.key)
-            return
-          }
-          if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
-            event.preventDefault()
-            event.stopPropagation()
-            onSave(draft.key)
-          }
-        }}
-      />
-      <span className="v3-code-comment-actions">
-        <IconButton
-          size="sm"
-          aria-label={labels.commentSave}
-          tooltip={labels.commentSave}
-          tooltipShortcut="Enter"
-          isDisabled={!draft.body.trim()}
-          onPress={() => onSave(draft.key)}
-        >
-          <Check size={14} />
-        </IconButton>
-        <CloseButton size="sm" aria-label={labels.commentCancel} tooltip={labels.commentCancel} tooltipShortcut="Esc" onPress={() => onCancel(draft.key)} />
-      </span>
-    </div>
-  )
-}
 
 const EMPTY_FIND_RESULT: FindResult = { matches: [], invalid: false, capped: false }
 

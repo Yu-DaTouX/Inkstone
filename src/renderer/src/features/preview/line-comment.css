@@ -1,0 +1,47 @@
+@layer features {
+  .v3-line-comment {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-4);
+    min-width: 0;
+    padding: var(--s-6) var(--s-8);
+    border-left: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+    background: color-mix(in srgb, var(--accent) 5%, var(--bg));
+    color: var(--fg);
+    font-family: var(--font-ui);
+    font-size: var(--t-footnote);
+    line-height: var(--t-footnote-lh);
+    white-space: normal;
+    user-select: text;
+  }
+
+  .v3-line-comment-head {
+    display: flex;
+    align-items: center;
+    gap: var(--s-4);
+    color: var(--fg3);
+  }
+
+  .v3-line-comment-field {
+    min-width: 0;
+  }
+
+  .v3-line-comment-input {
+    min-height: 0;
+  }
+
+  .v3-line-comment-foot {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+  }
+
+  .v3-line-comment-hint {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--fg3);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

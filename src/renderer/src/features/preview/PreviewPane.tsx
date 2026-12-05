@@ -1,9 +1,9 @@
 import { formatBytes } from '../diff/limits'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react'
-import { BookOpen, Code2, Copy, Download, File as FileIcon, FileArchive, FileText, Folder, FolderOpen, ImageOff, ExternalLink, LayoutGrid, ListTree, Pencil, RefreshCw, X } from '../../ui/icons'
+import { Copy, Download, File as FileIcon, FileArchive, FileText, Folder, FolderOpen, ImageOff, ExternalLink, LayoutGrid, ListTree, RefreshCw, X } from '../../ui/icons'
 import { useI18n } from '../../i18n'
 import { useStore } from '../../state/store'
-import { Badge, Button, CloseButton, EmptyState, IconButton, ListRow, Notice, PaneHeader, Skeleton, Spinner, StatusDot } from '../../ui'
+import { Badge, Button, CloseButton, EmptyState, IconButton, ListRow, Notice, PaneHeader, SegmentedControl, Skeleton, Spinner, StatusDot } from '../../ui'
 import { CondensingHeader, useCondensingHeader } from '../../ui/Motion'
 import type { OfficeDocumentView } from '../../../../shared/office'
 import type { FilePreview } from '../../../../shared/ipc'
@@ -52,7 +52,6 @@ import {
   draftSaveFailure,
   dropCleanDrafts,
   dropDraft,
-  failedDraft,
   loadedDraft,
   patchDraft,
   putDraft,
@@ -117,6 +116,7 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
   const previewTabs = usePreviewTabs(owner.key)
   const [drafts, setDrafts] = useState<PreviewDrafts>(EMPTY_PREVIEW_DRAFTS)
   const [sourceChoice, setSourceChoice] = useState<boolean | null>(null)
+  const [editBlocked, setEditBlocked] = useState<ReadonlySet<string>>(() => new Set())
   const [viewSettings, setViewSetting] = useFileViewSettings()
   const chrome = usePaneChrome()
   const remoteImages = useRemoteImageGroup()
@@ -276,7 +276,6 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
   const artifactName = managedArtifactName(activeAbs || activePath || '')
   const name = artifactName ?? ('name' in view ? view.name : '')
   const draft = activeAbs ? drafts.get(activeAbs) ?? null : null
-  const editing = !!draft
   const editable = view.kind === 'text' && editorIsEditableKind(name)
   const dirty = draftIsDirty(draft)
   const editorId = useId()
@@ -301,7 +300,11 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
     tabTarget && activePath && samePreviewPath(tabTarget.path, activePath) ? { line: tabTarget.line, lineEnd: tabTarget.lineEnd, nonce: tabTarget.nonce } : null
   const liveRender = (liveMatch || prefersRenderedHtml(activeAbs || activePath)) && view.kind === 'text' && view.format === 'html'
   const sourceMode = sourceChoice ?? (!liveRender && !!codeTarget)
+  const renderedFormat = view.kind === 'text' && (view.format === 'markdown' || view.format === 'csv' || view.format === 'html' || view.format === 'svg')
+  const rawMode = textPreview && (!renderedFormat || sourceMode)
+  const editing = !!draft && rawMode
   const reading = textPreview && !sourceMode && !editing
+  const wantEditor = editable && rawMode && view.kind === 'text' && !view.truncated && !editBlocked.has(activeAbs)
   const [canvasChoice, setCanvasChoice] = useState<boolean | null>(readCanvasChoice)
   const fileHtml = view.kind === 'text' && view.format === 'html'
   const liveDraft =
@@ -354,17 +357,31 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
     return rel.split('/').filter(Boolean)
   }, [activeAbs, artifactName, owner.cwd])
 
-  const beginEdit = useCallback(async (): Promise<void> => {
-    if (!activeAbs) return
+  useEffect(() => {
+    if (!wantEditor || !activeAbs) return undefined
     const abs = activeAbs
-    if (activePath) usePreviewBindings.getState().keep(owner.key, activePath)
-    try {
-      const result = await window.yan.readEditableFile(abs, owner.cwd)
-      setDrafts((prev) => (prev.has(abs) ? prev : putDraft(prev, result.ok ? loadedDraft(abs, result.text, result.hash) : failedDraft(abs))))
-    } catch {
-      setDrafts((prev) => (prev.has(abs) ? prev : putDraft(prev, failedDraft(abs))))
+    let live = true
+    void window.yan.readEditableFile(abs, owner.cwd).then(
+      (result) => {
+        if (!live) return
+        if (!result.ok) {
+          setEditBlocked((prev) => new Set(prev).add(abs))
+          return
+        }
+        setDrafts((prev) => {
+          const current = prev.get(abs)
+          if (!current) return putDraft(prev, loadedDraft(abs, result.text, result.hash))
+          return !draftIsDirty(current) && !current.saving && current.hash !== result.hash ? putDraft(prev, loadedDraft(abs, result.text, result.hash)) : prev
+        })
+      },
+      () => {
+        if (live) setEditBlocked((prev) => new Set(prev).add(abs))
+      }
+    )
+    return () => {
+      live = false
     }
-  }, [activeAbs, activePath, owner.key, owner.cwd])
+  }, [wantEditor, activeAbs, owner.cwd, reload, drafts.has(activeAbs)])
 
   const saveDraft = useCallback(async (): Promise<void> => {
     if (!draft) return
@@ -446,6 +463,19 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
     [activeAbs, owner.cwd, lang]
   )
 
+  const commentLabels = useMemo(
+    () => ({
+      commentOnLine: text.commentOnLine,
+      commentOnLines: text.commentOnLines,
+      commentPlaceholder: text.commentPlaceholder,
+      commentHint: text.commentHint,
+      commentSave: text.commentSave,
+      commentCancel: text.commentCancel,
+      commentCancelText: text.commentCancelText
+    }),
+    [text]
+  )
+
   const tabList = previewTabs && previewTabs.tabs.length > 0 ? previewTabs.tabs : activePath ? [activePath] : []
   const activeTab = previewTabs?.active ?? activePath ?? ''
   const tabListKey = tabList.join('\n')
@@ -475,16 +505,16 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
 
   const toolButtons = (
     <>
-      {textPreview && !editing ? (
-        <IconButton
-          size="sm"
-          aria-label={sourceMode ? text.readingMode : text.sourceMode}
-          tooltip={sourceMode ? text.readingMode : text.sourceMode}
-          data-testid="v3-preview-reading-toggle"
-          onPress={() => setSourceChoice(!sourceMode)}
-        >
-          {sourceMode ? <BookOpen size={14} /> : <Code2 size={14} />}
-        </IconButton>
+      {renderedFormat ? (
+        <SegmentedControl
+          label={text.displayMode}
+          value={rawMode ? 'raw' : 'preview'}
+          onChange={(next) => setSourceChoice(next === 'raw')}
+          options={[
+            { value: 'preview', label: text.previewTab, title: editing && dirty ? text.saveFirst : undefined, testId: 'v3-preview-mode-preview', disabled: editing && dirty },
+            { value: 'raw', label: text.rawTab, testId: 'v3-preview-mode-raw' }
+          ]}
+        />
       ) : null}
       {htmlReading ? (
         <IconButton
@@ -496,22 +526,6 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
           onPress={() => chooseCanvas(!canvas)}
         >
           <LayoutGrid size={14} />
-        </IconButton>
-      ) : null}
-      {editable ? (
-        <IconButton
-          size="sm"
-          aria-label={editing ? text.viewMode : text.edit}
-          tooltip={editing ? (dirty ? text.saveFirst : text.viewMode) : text.edit}
-          aria-pressed={editing}
-          isDisabled={editing && dirty}
-          data-testid="v3-preview-edit-toggle"
-          onPress={() => {
-            if (editing && activeAbs) setDrafts((prev) => dropDraft(prev, activeAbs))
-            else void beginEdit()
-          }}
-        >
-          {editing ? <FileText size={14} /> : <Pencil size={14} />}
         </IconButton>
       ) : null}
     </>
@@ -679,7 +693,7 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
           />
         </>
       )}
-      {editing && draft ? (
+      {editing && draft && (dirty || draft.saving || draft.conflict || draft.failed) ? (
         <div className="v3-preview-editbar" data-testid="v3-preview-editbar">
           <span className="v3-preview-editstate" data-testid="v3-preview-editstate" data-tone={!draft.saving && (draft.conflict || draft.failed) ? 'fail' : undefined} title={!draft.saving && !draft.conflict && draft.failed ? draft.failure?.detail : undefined}>
             {draft.conflict || draft.failed ? <StatusDot kind="fail" /> : dirty && !draft.saving ? <StatusDot kind="awaiting" /> : null}
@@ -703,8 +717,8 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
           <Button size="sm" variant={dirty ? 'primary' : 'ghost'} isDisabled={draft.saving || !dirty} onPress={() => void saveDraft()}>
             {text.save}
           </Button>
-          <Button size="sm" variant="ghost" onPress={() => setDrafts((prev) => dropDraft(prev, draft.abs))}>
-            {dirty ? text.discard : text.closeEditor}
+          <Button size="sm" variant="ghost" isDisabled={draft.saving} onPress={() => setDrafts((prev) => dropDraft(prev, draft.abs))}>
+            {text.discard}
           </Button>
         </div>
       ) : null}
@@ -719,6 +733,9 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
             setDrafts((prev) => patchDraft(prev, draft.abs, (current) => ({ ...current, text: value, failed: false, failure: undefined })))
           }
           onSave={() => void saveDraft()}
+          target={codeTarget}
+          commentLabels={commentLabels}
+          onComment={addComment}
         />
       ) : (
         <PreviewBody
@@ -985,6 +1002,8 @@ function TextView({
       commentOnLine: text.commentOnLine,
       commentOnLines: text.commentOnLines,
       commentPlaceholder: text.commentPlaceholder,
+      commentHint: text.commentHint,
+      commentCancelText: text.commentCancelText,
       commentSave: text.commentSave,
       commentCancel: text.commentCancel,
       tooManyLines: text.tooManyLines

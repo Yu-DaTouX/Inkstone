@@ -275,45 +275,9 @@
     color: var(--fg);
   }
 
-  .v3-code-comment-card {
+  .v3-code-comment-slot {
     grid-column: 1 / -1;
-    display: flex;
-    align-items: flex-start;
-    gap: var(--s-6);
     min-width: 0;
-    margin: var(--s-2) var(--s-8) var(--s-6) calc(var(--code-number-width, 3ch) + 4ch);
-    padding: var(--s-6) var(--s-8);
-    border: var(--hair, 1px) solid var(--line);
-    border-radius: var(--r-sm);
-    background: var(--surface);
-    color: var(--fg);
-    font-family: var(--font-ui);
-    font-size: var(--t-footnote);
-    line-height: var(--t-footnote-lh);
-    white-space: normal;
-    user-select: text;
-  }
-
-  .v3-code-comment-label {
-    flex: none;
-    padding-top: var(--s-4);
-    color: var(--fg3);
-    white-space: nowrap;
-  }
-
-  .v3-code-comment-field {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .v3-code-comment-input {
-    min-height: 0;
-  }
-
-  .v3-code-comment-actions {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: var(--s-2);
+    margin: var(--s-2) 0 var(--s-4);
   }
 }

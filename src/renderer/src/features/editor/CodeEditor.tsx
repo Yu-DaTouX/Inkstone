@@ -1,26 +1,110 @@
-import { useEffect, useRef, type ReactElement } from 'react'
+import { useEffect, useRef, useState, type ReactElement } from 'react'
+import { createPortal } from 'react-dom'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { bracketMatching, foldGutter, foldKeymap, foldService, HighlightStyle, indentOnInput, syntaxHighlighting } from '@codemirror/language'
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
-import { Compartment, EditorState, type Extension } from '@codemirror/state'
+import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state'
 import {
   crosshairCursor,
+  Decoration,
   drawSelection,
   dropCursor,
   EditorView,
+  GutterMarker,
+  gutter,
   highlightActiveLine,
   highlightActiveLineGutter,
   highlightWhitespace,
   keymap,
   lineNumbers,
   rectangularSelection,
-  scrollPastEnd
+  scrollPastEnd,
+  WidgetType
 } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 import { editorLanguage } from './editor-language'
 import { DEFAULT_FILE_VIEW_SETTINGS, type FileViewSettings } from '../preview/file-view-settings'
 import { leadingColumns } from '../preview/code-lines'
+import { commentQuoteLines } from '../preview/code-line-comment'
+import { LineCommentCard, type LineCommentLabels } from '../preview/LineCommentCard'
 import './editor.css'
+
+export interface EditorComment {
+  start: number
+  end: number
+  code: string
+  text: string
+}
+
+export interface EditorTarget {
+  line: number
+  lineEnd?: number
+  nonce?: number
+}
+
+interface CommentSpan {
+  from: number
+  to: number
+}
+
+const setCommentSpan = StateEffect.define<CommentSpan | null>()
+
+class CommentHost extends WidgetType {
+  constructor(private readonly attach: (host: HTMLElement | null) => void) {
+    super()
+  }
+  eq(): boolean {
+    return true
+  }
+  toDOM(): HTMLElement {
+    const host = document.createElement('div')
+    host.className = 'v3-editor-comment-host'
+    host.contentEditable = 'false'
+    this.attach(host)
+    return host
+  }
+  destroy(): void {
+    this.attach(null)
+  }
+  ignoreEvent(): boolean {
+    return true
+  }
+}
+
+function commentField(attach: (host: HTMLElement | null) => void): Extension {
+  const field = StateField.define<CommentSpan | null>({
+    create: () => null,
+    update(value, tr) {
+      for (const effect of tr.effects) if (effect.is(setCommentSpan)) value = effect.value
+      if (value && tr.docChanged) value = { from: tr.changes.mapPos(value.from, -1), to: tr.changes.mapPos(value.to, 1) }
+      return value
+    },
+    provide: (self) =>
+      EditorView.decorations.compute([self], (state) => {
+        const span = state.field(self)
+        const builder = new RangeSetBuilder<Decoration>()
+        if (!span) return builder.finish()
+        const first = state.doc.lineAt(span.from)
+        const last = state.doc.lineAt(Math.min(span.to, state.doc.length))
+        for (let n = first.number; n <= last.number; n += 1) {
+          builder.add(state.doc.line(n).from, state.doc.line(n).from, Decoration.line({ class: 'v3-editor-comment-line' }))
+        }
+        builder.add(last.to, last.to, Decoration.widget({ widget: new CommentHost(attach), block: true, side: 1 }))
+        return builder.finish()
+      })
+  })
+  return field
+}
+
+class PlusMarker extends GutterMarker {
+  toDOM(): HTMLElement {
+    const el = document.createElement('span')
+    el.className = 'v3-editor-comment-plus'
+    el.textContent = '+'
+    return el
+  }
+}
+const PLUS = new PlusMarker()
 
 const HIGHLIGHT = HighlightStyle.define([
   { tag: [tags.keyword, tags.modifier, tags.controlKeyword, tags.definitionKeyword, tags.moduleKeyword], color: 'var(--syn-keyword)' },
@@ -108,9 +192,12 @@ export interface CodeEditorProps {
   settings?: FileViewSettings
   onChange: (value: string) => void
   onSave: () => void
+  target?: EditorTarget | null
+  commentLabels?: LineCommentLabels
+  onComment?: (comment: EditorComment) => void
 }
 
-export function CodeEditor({ value, name, readOnly, settings = DEFAULT_FILE_VIEW_SETTINGS, onChange, onSave }: CodeEditorProps): ReactElement {
+export function CodeEditor({ value, name, readOnly, settings = DEFAULT_FILE_VIEW_SETTINGS, onChange, onSave, target, commentLabels, onComment }: CodeEditorProps): ReactElement {
   const hostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
   const languageRef = useRef(new Compartment())
@@ -125,11 +212,64 @@ export function CodeEditor({ value, name, readOnly, settings = DEFAULT_FILE_VIEW
   const onSaveRef = useRef(onSave)
   onChangeRef.current = onChange
   onSaveRef.current = onSave
+  const [commentHost, setCommentHost] = useState<HTMLElement | null>(null)
+  const [comment, setComment] = useState<{ start: number; end: number; body: string } | null>(null)
+  const commentsEnabled = !!onComment && !!commentLabels
+  const commentsEnabledRef = useRef(commentsEnabled)
+  const onCommentRef = useRef(onComment)
+  onCommentRef.current = onComment
+
+  const closeComment = (): void => {
+    setComment(null)
+    const view = viewRef.current
+    view?.dispatch({ effects: setCommentSpan.of(null) })
+    view?.focus()
+  }
+  const saveComment = (): void => {
+    const view = viewRef.current
+    if (!comment || !view || !onCommentRef.current) return
+    const body = comment.body.trim()
+    if (!body) return
+    const lines = view.state.doc.sliceString(view.state.doc.line(comment.start).from, view.state.doc.line(comment.end).to).split('\n')
+    const code = commentQuoteLines(lines, comment.start, { start: comment.start, end: comment.end }).join('\n')
+    onCommentRef.current({ start: comment.start, end: comment.end, code, text: body })
+    closeComment()
+  }
 
   useEffect(() => {
     const host = hostRef.current
     if (!host) return undefined
+    const openComment = (view: EditorView, lineFrom: number): boolean => {
+      const doc = view.state.doc
+      const clicked = doc.lineAt(lineFrom)
+      const main = view.state.selection.main
+      let first = clicked
+      let last = clicked
+      if (!main.empty) {
+        const a = doc.lineAt(main.from)
+        const b = doc.lineAt(main.to)
+        if (clicked.number >= a.number && clicked.number <= b.number) {
+          first = a
+          last = main.to === b.from && b.number > a.number ? doc.line(b.number - 1) : b
+        }
+      }
+      setComment({ start: first.number, end: last.number, body: '' })
+      view.dispatch({ effects: setCommentSpan.of({ from: first.from, to: last.to }) })
+      return true
+    }
+    const commentExtensions: Extension[] = commentsEnabledRef.current
+      ? [
+          commentField(setCommentHost),
+          gutter({
+            class: 'v3-editor-comment-gutter',
+            lineMarker: () => PLUS,
+            initialSpacer: () => PLUS,
+            domEventHandlers: { mousedown: (view, line, event) => (event.preventDefault(), openComment(view, line.from)) }
+          })
+        ]
+      : []
     const extensions: Extension[] = [
+      ...commentExtensions,
       lineNumbers(),
       foldGutter({ openText: '⌄', closedText: '›' }),
       indentFolding,
@@ -192,9 +332,35 @@ export function CodeEditor({ value, name, readOnly, settings = DEFAULT_FILE_VIEW
   }, [settings, readOnly])
 
   useEffect(() => {
+    const view = viewRef.current
+    if (!view || !target || !(target.line >= 1)) return
+    const doc = view.state.doc
+    const first = doc.line(Math.min(target.line, doc.lines))
+    const last = doc.line(Math.min(Math.max(target.lineEnd ?? target.line, target.line), doc.lines))
+    view.dispatch({ selection: { anchor: first.from, head: last.to }, effects: EditorView.scrollIntoView(first.from, { y: 'center' }) })
+  }, [target?.line, target?.lineEnd, target?.nonce])
+
+  useEffect(() => {
     if (readOnly) return
     viewRef.current?.focus()
   }, [readOnly])
 
-  return <div className="v3-editor" ref={hostRef} data-testid="v3-editor" />
+  return (
+    <>
+      <div className="v3-editor" ref={hostRef} data-testid="v3-editor" />
+      {comment && commentHost && commentLabels
+        ? createPortal(
+            <LineCommentCard
+              range={{ start: comment.start, end: comment.end }}
+              body={comment.body}
+              labels={commentLabels}
+              onChange={(body) => setComment((prev) => (prev ? { ...prev, body } : prev))}
+              onSave={saveComment}
+              onCancel={closeComment}
+            />,
+            commentHost
+          )
+        : null}
+    </>
+  )
 }

@@ -1,5 +1,6 @@
 @layer features {
   .v3-editor {
+    container-type: inline-size;
     flex: 1;
     min-height: 0;
     min-width: 0;
@@ -12,5 +13,43 @@
 
   .v3-editor .cm-editor.cm-focused {
     outline: none;
+  }
+
+  .v3-editor .v3-editor-comment-gutter {
+    width: var(--size-btn-micro);
+    margin-left: var(--s-2);
+  }
+
+  .v3-editor .v3-editor-comment-plus {
+    display: grid;
+    place-items: center;
+    width: var(--size-btn-micro);
+    height: calc(var(--t-code-lh));
+    border-radius: var(--r-xs);
+    color: var(--on-accent);
+    background: var(--accent);
+    background-clip: content-box;
+    padding: calc((var(--t-code-lh) - var(--size-btn-micro)) / 2) 0;
+    box-sizing: border-box;
+    font-family: var(--font-ui);
+    line-height: 1;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .v3-editor .cm-gutterElement:hover > .v3-editor-comment-plus {
+    opacity: 1;
+  }
+
+  .v3-editor .v3-editor-comment-line {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+
+  .v3-editor .v3-editor-comment-host {
+    position: sticky;
+    left: 0;
+    box-sizing: border-box;
+    width: calc(100cqw - var(--editor-gutter-w, 5.5rem));
+    padding: var(--s-2) var(--s-8) var(--s-4) 0;
   }
 }
