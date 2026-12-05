@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { useMemo, useRef, type ReactElement } from 'react'
 import { MiniBars, SegmentBar, Swatch } from '../../ui'
 import { useT } from '../../i18n'
 import { useStore, type Store } from '../../state/store'
@@ -14,7 +14,7 @@ import {
   windowSpeed
 } from '../../../../shared/session-metrics'
 import type { UIMessage } from '../../../../shared/ipc'
-import { buildRailStats, railTimeText, retainRailSpeed, type RailFact, type RailSpeedHold, type RailSegment, type RailStatsModel } from './rail-stats'
+import { buildRailStats, retainRailSpeed, type RailFact, type RailSpeedHold, type RailSegment, type RailStatsModel } from './rail-stats'
 import { railOperationCounts, useToolStructureMessages } from './rail-data'
 import { sessionViewIdentity } from '../session/view-state'
 import './rail-stats.css'
@@ -73,13 +73,12 @@ export function useRailStats(enabled: boolean, timeline?: UIMessage[]): RailStat
       counts: antigravity ? { turns: messages.filter((m) => m.role === 'user').length, steps: messages.reduce((n, m) => n + (m.toolCalls?.length ?? 0), 0) } : counts ?? railOperationCounts(messages),
       speeds: stepSpeeds(settled, live ? SPEED_BARS - 1 : SPEED_BARS),
       heldReading,
-      running,
-      liveSince: startedAt !== null && settled.some((m) => m.turnTiming?.startedAt === startedAt) ? null : startedAt
+      running
     }
   }, [enabled, source, streaming, running, startedAt, messages, stats, historyPartial, view, counts, antigravity])
   return useMemo(() => {
     if (!history) return null
-    const { metrics, counts, speeds, heldReading, running, liveSince } = history
+    const { metrics, counts, speeds, heldReading, running } = history
     return buildRailStats({
       metrics,
       counts,
@@ -91,22 +90,10 @@ export function useRailStats(enabled: boolean, timeline?: UIMessage[]): RailStat
       latestSpeedEstimated: heldReading?.estimated ?? false,
       liveSpeed: running ? (heldReading?.speed ?? null) : undefined,
       liveSpeedEstimated: heldReading?.estimated ?? false,
-      liveSince,
       money,
       t
     })
   }, [history, historyPartial, childTokens, childCost, money, t, antigravity])
-}
-
-function useLiveClock(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!active) return undefined
-    setNow(Date.now())
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [active])
-  return now
 }
 
 function noteParts(text: string): ReactElement[] {
@@ -128,21 +115,18 @@ interface LegendRow {
 }
 
 interface StatCell {
-  key: 'total' | 'cost' | 'hit' | 'time' | 'speed'
+  key: 'total' | 'cost' | 'hit'
   label: string
   value: string
   unit?: string
   extra?: string
   extraTitle?: string
+  extraTestId?: string
   title?: string
 }
 
 export function RailStatsBody({ model, running = false }: { model: RailStatsModel | null; running?: boolean }): ReactElement {
   const t = useT()
-  const liveSince = model?.liveSince ?? null
-  const live = liveSince !== null
-  const now = useLiveClock(live)
-  const liveMs = liveSince !== null ? Math.max(0, now - liveSince) : 0
   const tokens = model?.tokens ?? null
   const time = model?.time ?? null
   const speed = model?.speed ?? null
@@ -151,33 +135,26 @@ export function RailStatsBody({ model, running = false }: { model: RailStatsMode
   const hit = fact('hit')
   const cost = fact('cost')
   const subagents = fact('subagents')
-  const timed = running || live || time !== null || speed !== null
+  const subagentsExtra = subagents ? t('sm.subagentsExtra', { n: subagents.value }) : undefined
   const lead: StatCell = cost
-    ? { key: 'cost', label: cost.label, value: cost.value, extra: subagents?.value, extraTitle: subagents?.title ?? undefined, title: cost.title ?? undefined }
+    ? { key: 'cost', label: cost.label, value: cost.value, extra: subagentsExtra, extraTitle: subagents?.title ?? undefined, extraTestId: 'wb-rail-stats-subagents', title: cost.title ?? undefined }
     : {
         key: 'total',
         label: total?.label ?? t('sm.total'),
         value: total?.value ?? '—',
         unit: total?.unit,
-        extra: subagents?.value,
+        extra: subagentsExtra,
         extraTitle: subagents?.title ?? undefined,
+        extraTestId: 'wb-rail-stats-subagents',
         title: [total?.title, subagents?.title].filter(Boolean).join('\n') || undefined
       }
   const tokenTitle = tokens ? [tokens.title, ...tokens.segments.map((seg) => seg.title), subagents?.title].filter(Boolean).join('\n') : undefined
   const allCells: StatCell[] = [
     lead,
-    { key: 'hit', label: hit?.label ?? t('sm.hitRate'), value: hit?.value ?? '—', title: hit?.title ?? undefined },
-    {
-      key: 'time',
-      label: time?.label ?? t('sm.elapsed'),
-      value: time?.baseMs != null || live ? railTimeText({ baseMs: time?.baseMs ?? 0 }, liveMs) : '—',
-      title: time?.elapsedTitle ?? undefined
-    },
-    { key: 'speed', label: speed?.label ?? t('sm.tps'), value: speed?.value ?? '—', unit: speed ? speed.unit : undefined, title: speed?.title ?? undefined }
+    { key: 'hit', label: hit?.label ?? t('sm.hitRate'), value: hit?.value ?? '—', extra: hit?.extra, extraTestId: 'wb-rail-stats-hit-latest', title: hit?.title ?? undefined }
   ]
-  const shown = timed ? allCells : allCells.filter((cell) => cell.key === 'total' || cell.key === 'cost' || cell.key === 'hit')
-  const settled = running || live ? shown : shown.filter((cell) => cell.value !== '—')
-  const cells = settled.length ? settled : shown
+  const settled = running ? allCells : allCells.filter((cell) => cell.value !== '—')
+  const cells = settled.length ? settled : allCells
   const breakdown: ReactElement[] = []
   if (tokens && tokens.segments.length) {
     const fresh = tokens.segments.filter((seg) => seg.key !== 'cacheRead')
@@ -245,7 +222,7 @@ export function RailStatsBody({ model, running = false }: { model: RailStatsMode
     )
   }
   return (
-    <div className="wb-rail-stats" data-testid="wb-rail-stats" data-live={live ? '1' : undefined}>
+    <div className="wb-rail-stats" data-testid="wb-rail-stats">
       <ul className="wb-rs-grid">
         {cells.map((cell) => (
           <li key={cell.key} className="wb-rs-cell" data-row={cell.key} data-empty={cell.value === '—' ? '1' : undefined} title={cell.title} data-testid={`wb-rail-stats-${cell.key}`}>
@@ -254,7 +231,7 @@ export function RailStatsBody({ model, running = false }: { model: RailStatsMode
               {cell.value}
               {cell.unit ? <> <span className="wb-rs-unit">{cell.unit}</span></> : null}
             </span>
-            {cell.extra ? <span className="wb-rs-num wb-rs-extra" title={cell.extraTitle} data-testid="wb-rail-stats-subagents">{t('sm.subagentsExtra', { n: cell.extra })}</span> : null}
+            {cell.extra ? <span className="wb-rs-num wb-rs-extra" title={cell.extraTitle} data-testid={cell.extraTestId}>{cell.extra}</span> : null}
           </li>
         ))}
       </ul>

@@ -26,9 +26,6 @@ export interface RailTokens {
 }
 
 export interface RailTime {
-  label: string
-  baseMs: number | null
-  elapsedTitle: string | null
   partial: boolean
   ariaLabel: string
   segments: RailSegment[]
@@ -68,6 +65,7 @@ export interface RailFact {
   label: string
   value: string
   unit?: string
+  extra?: string
   title: string | null
 }
 
@@ -81,7 +79,6 @@ export interface RailStatsModel {
   facts: RailFact[]
   time: RailTime | null
   speed: RailSpeed | null
-  liveSince: number | null
   summary: { turns: number; total: string | null }
 }
 
@@ -96,7 +93,6 @@ export interface RailStatsInput {
   latestSpeedEstimated?: boolean
   liveSpeed?: number | null
   liveSpeedEstimated?: boolean
-  liveSince?: number | null
   money?: (usd: number) => string
   t: (key: MessageKey, vars?: Record<string, string | number>) => string
 }
@@ -208,10 +204,6 @@ export function timingPartial(metrics: SessionMetrics): boolean {
   )
 }
 
-export function railTimeText(time: Pick<RailTime, 'baseMs'>, liveMs = 0): string {
-  return time.baseMs === null ? '—' : clockText(time.baseMs + Math.max(0, liveMs))
-}
-
 function defaultMoney(usd: number): string {
   return `$${usd.toFixed(2)}`
 }
@@ -277,9 +269,6 @@ function buildTime(metrics: SessionMetrics, input: RailStatsInput): RailTime | n
     ...(ttft ? [`${ttft.label} ${ttft.text}`] : [])
   ].join(' · ')
   return {
-    label: t('sm.elapsed'),
-    baseMs: metrics.elapsedMs,
-    elapsedTitle: joinNotes([t('sm.elapsedTip'), ...(metrics.elapsedPartial ? [t('sm.timingPartialTip')] : [])]),
     partial,
     ariaLabel: t('sm.timeSplit'),
     segments: [...(metrics.modelMs === null ? [] : [model]), ...(toolMs > 0 ? [tool] : [])],
@@ -393,9 +382,10 @@ export function buildRailStats(input: RailStatsInput): RailStatsModel | null {
   const headline = t('sm.headline', { turns: countText(counts.turns), steps: countText(counts.steps) })
   const tokens = buildTokens(metrics, input, tokenNotes)
   const hit = hitText(metrics.hitRate)
+  const latestHit = hitText(metrics.latestHitRate)
   const facts: RailFact[] = [
     ...(tokens ? [{ key: 'total' as const, label: t('sm.total'), value: tokens.total, unit: tokens.unit, title: tokens.title }] : []),
-    ...(tokens && hit !== null ? [{ key: 'hit' as const, label: t('sm.hitRate'), value: hit, title: tokens.hitTitle }] : []),
+    ...(tokens && hit !== null ? [{ key: 'hit' as const, label: t('sm.hitRate'), value: hit, ...(latestHit === null ? {} : { extra: t('sm.hitLatestExtra', { pct: latestHit }) }), title: tokens.hitTitle }] : []),
     ...(subagentTokens > 0 && metrics.total !== null
       ? [{ key: 'subagents' as const, label: t('sm.withSubagents'), value: `+${steadyCount(subagentTokens)}`, title: `${t('sm.withSubagents')} ${tokenText(metrics.total + subagentTokens, unit)}` }]
       : []),
@@ -413,7 +403,6 @@ export function buildRailStats(input: RailStatsInput): RailStatsModel | null {
     facts,
     time: buildTime(metrics, input),
     speed: buildSpeed(metrics, input),
-    liveSince: input.liveSince ?? null,
     summary: { turns: counts.turns, total: metrics.total === null ? null : abbrevToken(metrics.total, unit) }
   }
 }

@@ -18,7 +18,6 @@ const {
   GLANCE_BARS,
   hasRailStats,
   hitText,
-  railTimeText,
   retainRailSpeed,
   spanText,
   steadyCount,
@@ -112,11 +111,6 @@ assert.equal(new Set(full.tokens.segments.map((s) => s.tone)).size, 4, '构成�
 assert.equal(full.tokens.title.split('\n')[0], `sm.total ${(12_345).toLocaleString()} tok.unit`)
 assert.equal(full.extras, null, '无子 Agent、无费用时省略小字行')
 
-assert.equal(full.time.baseMs, 240_000, '累计用时用实测运行时长，不相加模型与工具')
-assert.equal(railTimeText(full.time), '4m 00s')
-assert.equal(railTimeText(full.time, 3000), '4m 03s', '运行中按秒累加')
-assert.equal(railTimeText(build1({ elapsedMs: null }).time), '—', '旧记录只有分项时不把分项冒充总用时')
-assert.equal(build1({ elapsedPartial: true }).time.elapsedTitle, 'sm.elapsedTip\nsm.timingPartialTip')
 assert.equal(full.time.partial, false)
 assert.deepEqual(full.time.segments.map((s) => [s.key, s.value]), [['model', 192_000], ['tool', 65_000]])
 assert.equal(full.time.detail, 'sm.modelShort 3m 12s · sm.toolShort 1m 05s · sm.ttftShort 1.2s')
@@ -155,6 +149,8 @@ assert.equal(build1({ cost: 0.42 }).extras, 'sm.costLine(cost=$0.42)')
 assert.equal(build1({ cost: 0, costZero: true }, { subagentTokens: 5 }).extras, 'sm.withSubagents +5')
 assert.deepEqual(full.facts.map((f) => [f.label, f.value]), [['sm.total', '12.3K'], ['sm.hitRate', '90%']], '统计行统一成标签与数值两列')
 assert.deepEqual(extras.facts.map((f) => f.key), ['total', 'hit', 'subagents', 'cost'])
+assert.equal(full.facts.find((f) => f.key === 'hit').extra, 'sm.hitLatestExtra(pct=95%)', '命中率副行显示最近一步')
+assert.equal(build1({ latestHitRate: null }).facts.find((f) => f.key === 'hit').extra, undefined, '没有最近命中率时不带副行')
 assert.equal(extras.facts[3].label, 'usage.cost')
 assert.equal(extras.facts[3].value, '≈$0.42')
 assert.equal(extras.facts[3].title, 'sm.costEstimatedTip')
@@ -178,15 +174,13 @@ assert.equal(partial.headlineTitle, 'sm.historyPartialTip')
 assert.equal(partial.tokens.total, '12.3K', '≥ 去掉后总量不再带符号，语义已在 tokens.title 的提示行里')
 assert.deepEqual(partial.tokens.title.split('\n').slice(1), ['sm.historyPartialTip', 'sm.partialTip'])
 assert.equal(partial.time.partial, true)
-assert.equal(railTimeText(partial.time), '4m 00s', '≥ 去掉后用时不再带符号，语义已在 time.title 的提示里')
 assert.equal(partial.time.detail, 'sm.modelShort 3m 12s · sm.toolShort 1m 05s · sm.ttftShort 1.2s')
 assert.equal(partial.time.title, 'sm.timingOverlapTip\nsm.timingPartialTip')
 assert.equal(build1({ toolMs: null }).time.partial, true, '有工具但无计时也算缺数据')
 
-const counted = build1({}, { counts: { turns: 4, steps: 8 }, liveSince: 1000 })
+const counted = build1({}, { counts: { turns: 4, steps: 8 } })
 assert.equal(counted.headline, 'sm.headline(turns=4,steps=8)', '头部轮数与步数含进行中的一步')
 assert.equal(counted.summary.turns, 4)
-assert.equal(counted.liveSince, 1000)
 
 assert.equal(full.glance.hit, 90.7, '收起行圆环用累计命中率')
 assert.equal(full.glance.hitText, '90%')
