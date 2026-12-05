@@ -2,5 +2,7 @@
   "id": "voice-input",
   "version": "1.0.0",
   "process": "plugin.mjs",
+  "startup": "lazy",
+  "idleTimeoutMs": 180000,
   "capabilities": ["system.proxy"]
 }

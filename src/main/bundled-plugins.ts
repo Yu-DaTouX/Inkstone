@@ -13,6 +13,8 @@ interface PluginManifest {
   extension?: string
   setup?: string
   beforeRemove?: string
+  startup?: 'eager' | 'lazy'
+  idleTimeoutMs?: number
   capabilities?: string[]
   commands?: Record<string, string>
   environment?: string[]
@@ -39,6 +41,8 @@ interface Connection {
   ready: Promise<void>
   pending: Map<number, { resolve(value: unknown): void; reject(error: Error): void; timer: NodeJS.Timeout }>
   completions: Map<number, AbortController>
+  idleTimeoutMs?: number
+  idleTimer?: NodeJS.Timeout
   stderr: string
 }
 const STDERR_TAIL_CHARS = 4000
@@ -49,6 +53,8 @@ const SAFE_FILE = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/
 function parseManifest(id: string, raw: string): PluginManifest {
   const manifest = JSON.parse(raw) as PluginManifest
   if (!manifest || manifest.id !== id || (manifest.skills !== undefined && !Array.isArray(manifest.skills)) ||
+    (manifest.startup !== undefined && manifest.startup !== 'eager' && manifest.startup !== 'lazy') ||
+    (manifest.idleTimeoutMs !== undefined && (typeof manifest.idleTimeoutMs !== 'number' || !Number.isFinite(manifest.idleTimeoutMs) || manifest.idleTimeoutMs < 1000)) ||
     [manifest.process, manifest.extension, ...(manifest.skills ?? [])].some(file => file !== undefined && (typeof file !== 'string' || !SAFE_FILE.test(file)))) {
     throw new Error(pick('无效插件清单', 'Invalid plugin manifest'))
   }
@@ -213,7 +219,8 @@ export class BundledPlugins {
         if (!entry.isDirectory() || !existsSync(join(this.root(entry.name), MARKER))) continue
         try {
           const { manifest } = await this.manifest(entry.name)
-          if (manifest.process) await this.connect(manifest)
+          // 声明为按需启动的插件在开机阶段不预拉独立 Node 进程，首次调用时自动连接
+          if (manifest.process && manifest.startup !== 'lazy') await this.connect(manifest)
         } catch (error) { console.warn('[plugins]', entry.name, error) }
       }
     }
@@ -369,12 +376,14 @@ export class BundledPlugins {
     const { manifest } = await this.manifest(id)
     if (!existsSync(join(this.root(id), MARKER))) throw new Error(pick('插件尚未安装', 'Plugin is not installed'))
     const connection = await this.connect(manifest)
+    this.clearIdleTimer(connection)
     const requestId = ++this.sequence
     return new Promise((resolve, reject) => {
       const cleanup = (): void => {
         clearTimeout(timer)
         signal?.removeEventListener('abort', cancel)
         connection.pending.delete(requestId)
+        this.scheduleIdleDisconnect(manifest.id, connection)
       }
       const stop = (error: Error): void => {
         cleanup()
@@ -420,14 +429,14 @@ export class BundledPlugins {
     const proxy = manifest.capabilities?.includes('system.proxy') ? await this.options.proxyEnvironment?.().catch(() => ({})) : undefined
     if (this.closed) throw new Error(pick('插件宿主已关闭', 'Plugin host is closed'))
     const child = fork(join(root, installed.process), [], {
-      execPath: this.options.runtime, execArgv: [], cwd: this.options.dataDir,
+      execPath: this.options.runtime, execArgv: ['--optimize-for-size'], cwd: this.options.dataDir,
       env: { ...pluginEnvironment(process.env), ...pluginConfiguredEnvironment(manifest.environment, process.env), ...proxy, ELECTRON_RUN_AS_NODE: '1', INKSTONE_DATA_ROOT: this.options.dataDir, INKSTONE_PLUGIN_DATA: join(this.options.dataDir, 'plugins', manifest.id) },
       stdio: ['ignore', 'ignore', 'pipe', 'ipc']
     })
     let readyResolve!: () => void
     let readyReject!: (error: Error) => void
     const ready = new Promise<void>((resolve, reject) => { readyResolve = resolve; readyReject = reject })
-    const connection: Connection = { child, capabilities: new Set(manifest.capabilities), ready, pending: new Map(), completions: new Map(), stderr: '' }
+    const connection: Connection = { child, capabilities: new Set(manifest.capabilities), ready, pending: new Map(), completions: new Map(), idleTimeoutMs: manifest.idleTimeoutMs, stderr: '' }
     const timer = setTimeout(() => { readyReject(new Error(withStderrTail(pick('插件启动超时', 'Plugin start timed out'), connection.stderr))); void this.disconnect(manifest.id) }, 60_000)
     this.connections.set(manifest.id, connection)
     child.stderr?.on('data', (chunk: Buffer) => { connection.stderr = (connection.stderr + chunk.toString('utf8')).slice(-STDERR_TAIL_CHARS) })
@@ -443,6 +452,7 @@ export class BundledPlugins {
     })
     const finish = (): void => {
       clearTimeout(timer)
+      this.clearIdleTimer(connection)
       const exited = (): Error => new Error(withStderrTail(pick('插件进程已退出', 'Plugin process exited'), connection.stderr))
       readyReject(exited())
       for (const item of connection.pending.values()) { clearTimeout(item.timer); item.reject(exited()) }
@@ -490,9 +500,29 @@ export class BundledPlugins {
     }
   }
 
+  private clearIdleTimer(connection: Connection): void {
+    if (!connection.idleTimer) return
+    clearTimeout(connection.idleTimer)
+    connection.idleTimer = undefined
+  }
+
+  private scheduleIdleDisconnect(id: string, connection: Connection): void {
+    if (!connection.idleTimeoutMs || this.closed) return
+    if (connection.pending.size > 0 || connection.completions.size > 0) return
+    this.clearIdleTimer(connection)
+    connection.idleTimer = setTimeout(() => {
+      connection.idleTimer = undefined
+      if (this.connections.get(id) !== connection) return
+      if (connection.pending.size > 0 || connection.completions.size > 0) return
+      void this.disconnect(id).catch(() => undefined)
+    }, connection.idleTimeoutMs)
+    connection.idleTimer.unref?.()
+  }
+
   private async disconnect(id: string): Promise<void> {
     const connection = this.connections.get(id)
     if (!connection) return
+    this.clearIdleTimer(connection)
     for (const controller of connection.completions.values()) controller.abort()
     const child = connection.child
     const tracked = await this.trackDescendants(child)

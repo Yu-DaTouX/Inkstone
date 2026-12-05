@@ -401,6 +401,36 @@ process.send({ type: 'ready' })
     await new Promise(resolve => setTimeout(resolve, 300))
     ok(!alive(spawned.pid) && !alive(spawned.grandchild), 'IPC 已断开的插件被关闭时在 win32 上结束整棵进程树')
   }
+  {
+    const lazyPlugin = join(sources, 'lazy-idle')
+    await mkdir(lazyPlugin)
+    await writeFile(join(lazyPlugin, 'inkstone-plugin.json'), JSON.stringify({ id: 'lazy-idle', version: '1', process: 'plugin.mjs', startup: 'lazy', idleTimeoutMs: 1000 }))
+    await writeFile(join(lazyPlugin, 'plugin.mjs'), `
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+writeFileSync(join(process.env.INKSTONE_PLUGIN_DATA, 'booted.txt'), String(process.pid), 'utf8')
+process.on('message', message => {
+  if (message.type === 'request') process.send({ type: 'response', id: message.id, value: { pid: process.pid } })
+})
+process.on('disconnect', () => process.exit(0))
+process.send({ type: 'ready' })
+`)
+    const lazyHost = new BundledPlugins({ sources: [sources], dataDir, runtime: process.execPath, complete: async () => '', showWindow: () => undefined, listProcesses: noScan })
+    ok((await lazyHost.action('lazy-idle', 'install')).ok, '按需插件安装成功')
+    await lazyHost.close()
+    await rm(join(dataDir, 'plugins', 'lazy-idle', 'booted.txt'), { force: true })
+    const restarted = new BundledPlugins({ sources: [sources], dataDir, runtime: process.execPath, complete: async () => '', showWindow: () => undefined, listProcesses: noScan })
+    try {
+      await restarted.startInstalled()
+      ok(!existsSync(join(dataDir, 'plugins', 'lazy-idle', 'booted.txt')), 'startup=lazy 插件在 startInstalled 阶段不预启动进程')
+      const reply = await restarted.invoke('lazy-idle', 'status')
+      ok(typeof reply.pid === 'number' && existsSync(join(dataDir, 'plugins', 'lazy-idle', 'booted.txt')), 'startup=lazy 插件在首次 invoke 时按需启动')
+      await new Promise(resolve => setTimeout(resolve, 1400))
+      ok(!alive(reply.pid), '配置 idleTimeoutMs 的插件在空闲超时后自动退出释放内存')
+    } finally {
+      await restarted.close()
+    }
+  }
   await upgradeHost.close()
   console.log(`bundled-plugins: ${checks} checks passed (isolated subprocess, no network/model)`)
 } finally {
