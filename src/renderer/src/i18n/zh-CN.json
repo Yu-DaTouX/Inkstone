@@ -168,7 +168,7 @@
   "chat.hostTerminal.timeout": "后台命令超时仍在运行：{command}",
   "chat.hostTerminal.stopped": "后台命令已被停止：{command}",
   "chat.stopRetry": "停止重试",
-  "usage.title": "本机用量",
+  "usage.title": "个人主页",
   "usage.models": "模型",
   "usage.range": "统计范围",
   "usage.all": "全部",

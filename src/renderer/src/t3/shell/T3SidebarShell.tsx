@@ -546,6 +546,7 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
   const menuProject = projectMenu ? projectRecord(projectMenu.id) : undefined
   const menuDraftId = draftMenuId !== null && draftIds.has(draftMenuId) ? draftMenuId : null
   const connBannerShown = useUiV3((s) => s.route.name === 'chat')
+  const profileShown = useUiV3((s) => s.route.name === 'usage')
 
   const connLabel = conn === 'ready' ? t('conn.ready') : conn === 'starting' ? t('conn.starting') : t('conn.down')
   const userName = profileName?.trim() || githubAccount?.login || own.localUser
@@ -739,6 +740,9 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
           undo={undoNotice}
           userName={userName}
           userAvatarUrl={githubAccount?.avatarUrl}
+          userLabel={t('usage.title')}
+          userActive={profileShown}
+          onUserSelect={() => useUiV3.getState().navigate({ name: 'usage' })}
           connection={{ state: conn, label: connLabel, detail: connDetail }}
           utilities={utilities}
           retrying={retrying}

@@ -168,7 +168,7 @@
   "chat.hostTerminal.timeout": "Background command timed out and is still running: {command}",
   "chat.hostTerminal.stopped": "Background command was stopped: {command}",
   "chat.stopRetry": "Stop retrying",
-  "usage.title": "Local usage",
+  "usage.title": "Profile",
   "usage.models": "Models",
   "usage.range": "Range",
   "usage.all": "All",

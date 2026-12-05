@@ -5,7 +5,7 @@ import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useT } from "../../../i18n";
 import { cx } from "../../../ui/cx";
 import { BrandMark } from "../../../features/sidebar/BrandMark";
-import { Avatar, Button, Focusable, IconButton, Menu, MenuItem, Popover, StatusDot, Tooltip, TooltipHint, TooltipTrigger, type StatusDotKind } from "../../../ui";
+import { Avatar, BareButton, Button, Focusable, IconButton, Menu, MenuItem, Popover, StatusDot, Tooltip, TooltipHint, TooltipTrigger, type StatusDotKind } from "../../../ui";
 import { SidebarThreadUndoNotice, type SidebarUndoNotice } from "./SidebarThreadUndoNotice";
 import "./SidebarChrome.css";
 
@@ -111,6 +111,9 @@ export interface SidebarChromeFooterProps {
   undo?: SidebarUndoNotice | null | undefined;
   userName: string;
   userAvatarUrl?: string | undefined;
+  userLabel?: string | undefined;
+  userActive?: boolean | undefined;
+  onUserSelect?: (() => void) | undefined;
   connection?: SidebarConnectionView | undefined;
   utilities?: readonly SidebarUtilityEntry[] | undefined;
   retrying?: boolean | undefined;
@@ -133,6 +136,9 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
   undo,
   userName,
   userAvatarUrl,
+  userLabel,
+  userActive = false,
+  onUserSelect,
   connection,
   utilities = [],
   retrying = false,
@@ -182,16 +188,35 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
         className="t3-sidebar-footer__menu"
       >
         <li className="t3-sidebar-footer__item t3-sidebar-footer__item--user" data-footer-fixed>
-          <span
-            title={userName}
-            className="t3-sidebar-user"
-            data-testid="t3-sidebar-user"
-          >
-            <span className="t3-sidebar-user__avatar">
-              <Avatar name={userName} src={userAvatarUrl} />
+          {onUserSelect ? (
+            <TooltipTrigger>
+            <BareButton
+              aria-label={userLabel ? `${userName} · ${userLabel}` : userName}
+              aria-current={userActive ? "page" : undefined}
+              data-active={userActive ? "true" : undefined}
+              className="t3-sidebar-user t3-sidebar-user--button"
+              onPress={onUserSelect}
+              data-testid="t3-sidebar-user"
+            >
+              <span className="t3-sidebar-user__avatar">
+                <Avatar name={userName} src={userAvatarUrl} />
+              </span>
+              <span className="t3-sidebar-user__name">{userName}</span>
+            </BareButton>
+            <Tooltip><TooltipHint label={userLabel ? `${userName} · ${userLabel}` : userName} /></Tooltip>
+            </TooltipTrigger>
+          ) : (
+            <span
+              title={userName}
+              className="t3-sidebar-user"
+              data-testid="t3-sidebar-user"
+            >
+              <span className="t3-sidebar-user__avatar">
+                <Avatar name={userName} src={userAvatarUrl} />
+              </span>
+              <span className="t3-sidebar-user__name">{userName}</span>
             </span>
-            <span className="t3-sidebar-user__name">{userName}</span>
-          </span>
+          )}
         </li>
         <li aria-hidden className="t3-sidebar-footer__spacer" />
         {connectionBroken && onRetryConnection ? (

@@ -90,7 +90,7 @@ const [ZH, EN] = defineLabels<CommandText>({
   workspaceBrowser: ['工作区 · 浏览器', 'Workspace · Browser'],
   workspacePreview: ['工作区 · 预览', 'Workspace · Preview'],
   settingsPrefix: ['设置', 'Settings'],
-  settingsUsage: ['本机用量', 'Usage'],
+  settingsUsage: ['个人主页', 'Profile'],
   roleUser: ['你', 'You'],
   roleAssistant: ['助手', 'Assistant'],
   roleBash: ['命令', 'Command'],

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import {
-  BarChart3,
   CircleHelp,
   Columns2,
   Eye,
@@ -21,6 +20,7 @@ import {
   SquareTerminal,
   Sun,
   TextSearch,
+  UserRound,
   Users,
   X,
   type LucideIcon
@@ -119,7 +119,7 @@ const ACTION_ICONS: Record<string, LucideIcon> = {
   [COMMAND_ACTION_IDS.workspaceFiles]: Folder,
   [COMMAND_ACTION_IDS.workspaceBrowser]: Globe,
   [COMMAND_ACTION_IDS.workspacePreview]: Eye,
-  [COMMAND_ACTION_IDS.settingsUsage]: BarChart3,
+  [COMMAND_ACTION_IDS.settingsUsage]: UserRound,
   [COMMAND_ACTION_IDS.stopSession]: Square,
   [COMMAND_ACTION_IDS.shareSession]: Users,
   [COMMAND_ACTION_IDS.joinWatch]: Users
@@ -286,7 +286,7 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
         id: COMMAND_ACTION_IDS.settingsUsage,
         group: 'action',
         label: text.settingsUsage,
-        keywords: 'usage tokens cost 用量 费用'
+        keywords: 'profile usage tokens cost 个人主页 主页 用量 费用'
       },
       {
         id: COMMAND_ACTION_IDS.shareSession,

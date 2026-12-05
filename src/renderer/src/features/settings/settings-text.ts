@@ -20,7 +20,7 @@ const [ZH, EN] = defineLabels({
   sectionSecurity: ['权限', 'Permissions'],
   sectionDevices: ['手机与远程', 'Phone & remote'],
   sectionData: ['数据', 'Data'],
-  sectionUsage: ['用量', 'Usage'],
+  sectionUsage: ['个人主页', 'Profile'],
   sectionShortcuts: ['快捷键', 'Shortcuts'],
   sectionAbout: ['关于', 'About'],
   sectionCode: ['源代码管理', 'Source control'],

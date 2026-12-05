@@ -128,6 +128,27 @@
     line-height: 1.333;
     font-weight: 500;
   }
+  .t3-sidebar-user--button {
+    max-width: 100%;
+    border-radius: var(--r-md);
+    cursor: default;
+    outline: none;
+    transition: background-color var(--dur-quick) var(--ease), color var(--dur-quick) var(--ease);
+  }
+  .t3-sidebar-user--button[data-hovered] {
+    background: var(--hover);
+    color: var(--fg);
+  }
+  .t3-sidebar-user--button[data-pressed] {
+    background: var(--press);
+  }
+  .t3-sidebar-user--button[data-active="true"] {
+    background: var(--side-sel);
+    color: var(--fg);
+  }
+  .t3-sidebar-user--button[data-focus-visible] {
+    box-shadow: var(--ring-focus-inset);
+  }
   .t3-sidebar-user__avatar {
     display: flex;
     align-items: center;

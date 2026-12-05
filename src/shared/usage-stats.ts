@@ -37,8 +37,9 @@ export interface UsageStatsView {
   costBreakdown: UsageTokenBreakdown
   activeDays: number
   peakHour: number | null
+  hours?: number[]
   models: UsageModelShare[]
-  heat: Array<{ date: string; tokens: number }>
+  heat: Array<{ date: string; tokens: number; cost?: number }>
   at: number
 }
 
@@ -74,6 +75,7 @@ export function aggregateUsageSources(
   const hours = new Array<number>(24).fill(0)
   const models = new Map<string, UsageModelShare>()
   const perDay = new Map<string, number>()
+  const perDayCost = new Map<string, number>()
   const modelEntry = (source: string): UsageModelShare => {
     const key = usageModelId(source)
     const hit = models.get(key) ?? { key, tokens: 0, cost: 0, sources: [] }
@@ -87,6 +89,7 @@ export function aggregateUsageSources(
       let touched = false
       for (const [day, u] of Object.entries(file)) {
         perDay.set(day, (perDay.get(day) ?? 0) + u.t)
+        if (u.c) perDayCost.set(day, (perDayCost.get(day) ?? 0) + u.c)
         if (!inRange(day)) continue
         if (isMain) {
           if (u.m > 0 || u.t > 0) {
@@ -122,7 +125,7 @@ export function aggregateUsageSources(
   start.setDate(start.getDate() - ((start.getDay() + 6) % 7) - (HEAT_WEEKS - 1) * 7)
   for (const d = new Date(start); d.getTime() <= today.getTime(); d.setDate(d.getDate() + 1)) {
     const date = localDay(d.getTime())
-    heat.push({ date, tokens: perDay.get(date) ?? 0 })
+    heat.push({ date, tokens: perDay.get(date) ?? 0, cost: perDayCost.get(date) ?? 0 })
   }
 
   return {
@@ -135,6 +138,7 @@ export function aggregateUsageSources(
     costBreakdown: { main: costMain, subagents: costSubagents },
     activeDays: days.size,
     peakHour: peak > 0 ? hours.indexOf(peak) : null,
+    hours,
     models: [...models.values()].sort((a, b) => b.tokens - a.tokens).slice(0, 8).map((model) => ({ ...model, sources: model.sources.sort() })),
     heat,
     at: now

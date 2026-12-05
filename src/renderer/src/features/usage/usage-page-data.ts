@@ -5,10 +5,13 @@ import { dailyEntries, usageBars, usageModelFree, usageModelName } from '../sett
 const MIN_CHART_DAYS = 30
 const shortDate = (date: string): string => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`
 
-export function usageChartData(heat: UsageStatsView['heat'], range: UsageRange) {
+// Cost points are in cents: AreaChart keeps a y-axis floor of 4, which would flatten sub-dollar days.
+export function usageChartData(heat: UsageStatsView['heat'], range: UsageRange, cost?: (usd: number) => string) {
   const firstActive = heat.findIndex((day) => day.tokens > 0)
   const wanted = range === '7d' ? 7 : range === '30d' ? 30 : firstActive < 0 ? MIN_CHART_DAYS : Math.max(MIN_CHART_DAYS, heat.length - firstActive)
-  const points = heat.slice(Math.max(0, heat.length - wanted)).map((day) => ({ key: day.date, value: day.tokens, title: `${day.date} · ${day.tokens.toLocaleString()} Token` }))
+  const points = heat.slice(Math.max(0, heat.length - wanted)).map((day) => cost
+    ? { key: day.date, value: (day.cost ?? 0) * 100, title: `${day.date} · ${cost(day.cost ?? 0)}` }
+    : { key: day.date, value: day.tokens, title: `${day.date} · ${day.tokens.toLocaleString()} Token` })
   const axisLabels = points.length > 1
     ? [points[0].key, points[Math.floor((points.length - 1) / 2)].key, points[points.length - 1].key].map(shortDate)
     : []
