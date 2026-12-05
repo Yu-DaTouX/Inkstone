@@ -17,26 +17,7 @@ export function rememberRepo(cwd: string, repo: GitRepoState | null): void {
   }
 }
 
-export function prefetchRepos(cwds: readonly string[]): () => void {
-  let cancelled = false
-  let handle = 0
-  const queue = [...new Set(cwds.filter((cwd) => cwd && !memory.has(cwd)))]
-  const step = (): void => {
-    const cwd = queue.shift()
-    if (cancelled || cwd === undefined) return
-    handle = window.requestIdleCallback(() => {
-      const git = window.yan?.git
-      if (!git || cancelled) return
-      void git
-        .state(cwd)
-        .then((state) => rememberRepo(cwd, state.repo ?? null))
-        .catch(() => undefined)
-        .finally(step)
-    }, { timeout: 5000 })
-  }
-  step()
-  return () => {
-    cancelled = true
-    window.cancelIdleCallback(handle)
-  }
+// 不再在启动期批量预扫最近 8 个工作区的完整 git 状态，避免开机反复拉起 git-read-worker（~60 MB）
+export function prefetchRepos(_cwds: readonly string[]): () => void {
+  return () => {}
 }

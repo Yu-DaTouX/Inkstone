@@ -32,12 +32,20 @@ const LINE_TOKENS = ['line', 'line2'] as const
 const TEXT_TOKENS = ['fg2', 'fg3'] as const
 
 let mapleRequested: Promise<unknown> | null = null
+let serifRequested: Promise<unknown> | null = null
 
 function loadMaple(): Promise<unknown> {
   mapleRequested ??= import('@mogeko/maple-mono-cn/dist/font/result.css').catch(() => {
     mapleRequested = null
   })
   return mapleRequested
+}
+
+function loadSerif(): Promise<unknown> {
+  serifRequested ??= import('../design/fonts-serif').catch(() => {
+    serifRequested = null
+  })
+  return serifRequested
 }
 
 export function codeFontChoice(preset: string | undefined): CodeFontChoice {
@@ -159,6 +167,7 @@ export function applyAppearanceV3(root: HTMLElement, s: AppearanceV3Settings): v
   }
   appliedOverrides = next
   if (s.fontUi === 'maple' || codeFontChoice(s.fontCode) === 'maple') void loadMaple()
+  if (s.fontUi === 'serif') void loadSerif()
   const key = JSON.stringify([density, glass, dark, next])
   if (key === appliedKey) return
   appliedKey = key

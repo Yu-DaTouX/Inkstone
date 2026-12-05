@@ -1,5 +1,37 @@
-import { all, createLowlight } from 'lowlight'
+import { common, createLowlight } from 'lowlight'
 import type { LanguageFn } from 'highlight.js'
+import awk from 'highlight.js/lib/languages/awk'
+import clojure from 'highlight.js/lib/languages/clojure'
+import cmake from 'highlight.js/lib/languages/cmake'
+import dart from 'highlight.js/lib/languages/dart'
+import dockerfile from 'highlight.js/lib/languages/dockerfile'
+import dos from 'highlight.js/lib/languages/dos'
+import elixir from 'highlight.js/lib/languages/elixir'
+import erlang from 'highlight.js/lib/languages/erlang'
+import fortran from 'highlight.js/lib/languages/fortran'
+import fsharp from 'highlight.js/lib/languages/fsharp'
+import glsl from 'highlight.js/lib/languages/glsl'
+import gradle from 'highlight.js/lib/languages/gradle'
+import groovy from 'highlight.js/lib/languages/groovy'
+import haskell from 'highlight.js/lib/languages/haskell'
+import http from 'highlight.js/lib/languages/http'
+import julia from 'highlight.js/lib/languages/julia'
+import latex from 'highlight.js/lib/languages/latex'
+import lisp from 'highlight.js/lib/languages/lisp'
+import matlab from 'highlight.js/lib/languages/matlab'
+import nginx from 'highlight.js/lib/languages/nginx'
+import nix from 'highlight.js/lib/languages/nix'
+import ocaml from 'highlight.js/lib/languages/ocaml'
+import powershell from 'highlight.js/lib/languages/powershell'
+import properties from 'highlight.js/lib/languages/properties'
+import protobuf from 'highlight.js/lib/languages/protobuf'
+import scala from 'highlight.js/lib/languages/scala'
+import scheme from 'highlight.js/lib/languages/scheme'
+import tcl from 'highlight.js/lib/languages/tcl'
+import vbscript from 'highlight.js/lib/languages/vbscript'
+import verilog from 'highlight.js/lib/languages/verilog'
+import vhdl from 'highlight.js/lib/languages/vhdl'
+import vim from 'highlight.js/lib/languages/vim'
 import rehypeHighlight from 'rehype-highlight'
 import { visit } from 'unist-util-visit'
 import type { Element, ElementContent, Root, Text } from 'hast'
@@ -32,10 +64,47 @@ const LANGUAGE_ALIASES: Record<string, string[]> = {
   go: ['golang'],
   kotlin: ['kt', 'kts'],
   ruby: ['rb'],
+  vbscript: ['vbs'],
   plaintext: ['text', 'txt', 'plain', 'log']
 }
 
-const HIGHLIGHT_LANGUAGES: Readonly<Record<string, LanguageFn>> = all
+// 仅打包常用与高实用度语言，避免把 highlight.js 全部 192 种语言打进首屏主包和 V8 堆
+const EXTRA_LANGUAGES: Readonly<Record<string, LanguageFn>> = {
+  awk,
+  clojure,
+  cmake,
+  dart,
+  dockerfile,
+  dos,
+  elixir,
+  erlang,
+  fortran,
+  fsharp,
+  glsl,
+  gradle,
+  groovy,
+  haskell,
+  http,
+  julia,
+  latex,
+  lisp,
+  matlab,
+  nginx,
+  nix,
+  ocaml,
+  powershell,
+  properties,
+  protobuf,
+  scala,
+  scheme,
+  tcl,
+  vbscript,
+  verilog,
+  vhdl,
+  vim
+}
+
+const HIGHLIGHT_LANGUAGES: Readonly<Record<string, LanguageFn>> = { ...common, ...EXTRA_LANGUAGES }
 const engine = createLowlight(HIGHLIGHT_LANGUAGES)
 engine.registerAlias(LANGUAGE_ALIASES)
 

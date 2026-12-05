@@ -24,6 +24,7 @@ export function SettingsPanelV3({ onShowOnboarding }: SettingsPanelV3Props = {})
   const presence = usePresence(open)
 
   useEffect(() => {
+    if (!open) return undefined
     let cancelled = false
     const idle = window.requestIdleCallback(() => {
       void loadSettings().then(() => {
@@ -34,7 +35,7 @@ export function SettingsPanelV3({ onShowOnboarding }: SettingsPanelV3Props = {})
       cancelled = true
       window.cancelIdleCallback(idle)
     }
-  }, [])
+  }, [open])
 
   useEffect(() => {
     consumeSettingsHash()

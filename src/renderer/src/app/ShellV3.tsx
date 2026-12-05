@@ -1,7 +1,7 @@
 import '../design/fonts'
 import '../design/index.css'
 import { PANEL_MOTION_DEFAULT, sanitizePanelMotion } from '../../../shared/appearance'
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type CSSProperties } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type CSSProperties } from 'react'
 import { FocusScope } from 'react-aria'
 import { flushSync } from 'react-dom'
 import { LiveAnnouncer, showToast, Splitter, useScrollbarReveal, usePresence } from '../ui'
@@ -29,8 +29,6 @@ import { SIDEBAR_DRAG_COLLAPSE, SIDEBAR_WIDTH_KEY, SIDEBAR_WIDTH_MIN, SIDEBAR_WI
 import { useSidebarWidthDraft } from '../features/sidebar/useSidebarWidthDraft'
 import { SideBySide } from './SideBySide'
 import { collapsedPanes, sessionTiles, splitColumnsThatFit } from './SideBySideLayout'
-import { CommandPalette } from '../features/commands/CommandPalette'
-import { ShortcutSheet } from '../features/commands/ShortcutSheet'
 import { SessionSwitcher, useSessionSwitcher } from '../features/commands/SessionSwitcher'
 import { resolveV3Shortcut, shortcutOverridesFromSettings } from './shortcuts'
 import { NoticeBridge } from './NoticeBridge'
@@ -47,18 +45,16 @@ import { WindowControls } from './WindowControls'
 import { applyAppearanceV3 } from '../lib/appearance-v3'
 import { ConnBanner } from './ConnBanner'
 import { WindowGradientLayer } from '../features/ambient/WindowGradientLayer'
-import { OnboardingWizard, markOnboarded, shouldAutoWizard } from '../features/onboarding'
+import { markOnboarded, shouldAutoWizard } from '../features/onboarding/onboarding-state'
 import { NativeSessionSurfaces } from '../features/session/native'
 import { V3ErrorBoundary } from './ErrorBoundary'
 import { RightPanelT3, requestNewPanelMenu } from '../features/workbench/RightPanelT3'
-import { OverviewPane } from '../features/workbench/OverviewPane'
 import { WORKBENCH_PANES } from '../features/workbench/panes'
 import { filesClaimsQuickOpen } from '../features/files/FilesPane'
 import { useWorkspaceOwner } from '../features/workbench/use-owner'
 import { useChatFilePreview } from '../features/preview/use-chat-file-preview'
 import { useLiveHtmlFollow } from '../features/preview/live-html'
 import { prefetchRepos } from '../features/workbench/repo-memory'
-import { prefetchChanges } from '../features/changes/ChangesPane'
 import { useWorkspaceHasChanges } from '../features/workbench/use-workspace-branch'
 import { activateWorkspaceOwner, captureActivationTarget } from '../features/workbench/activation'
 import { WORKBENCH_ACTIVE_TABS, WORKBENCH_TABS, type WorkbenchTabId } from '../features/workbench/types'
@@ -77,6 +73,11 @@ import { startBoot } from '../state/boot'
 const CHAT_MIN_WIDTH_PX = 420
 const SHEET_BELOW_PX = CHAT_MIN_WIDTH_PX + PANEL_WIDTH_MIN
 const PANEL_OVERLAY_GUTTER_PX = 120
+
+const CommandPalette = lazy(() => import('../features/commands/CommandPalette').then((m) => ({ default: m.CommandPalette })))
+const ShortcutSheet = lazy(() => import('../features/commands/ShortcutSheet').then((m) => ({ default: m.ShortcutSheet })))
+const OnboardingWizard = lazy(() => import('../features/onboarding').then((m) => ({ default: m.OnboardingWizard })))
+const OverviewPane = lazy(() => import('../features/workbench/OverviewPane').then((m) => ({ default: m.OverviewPane })))
 
 function CurrentRunsSeen(): null {
   useCurrentRunsSeen()
@@ -362,12 +363,6 @@ export default function ShellV3(): ReactElement {
   const activePaneKind = panelOpen ? panelEntry.surfaces.find((item) => item.id === panelEntry.active)?.kind ?? null : null
   const activePane = activePaneKind === 'file' ? 'files' : activePaneKind
   const changesDirty = useWorkspaceHasChanges(owner.cwd || null, route.name === 'chat')
-  useEffect(() => {
-    const cwd = owner.cwd
-    if (!changesDirty || !cwd || route.name !== 'chat') return undefined
-    const idle = window.requestIdleCallback(() => prefetchChanges(cwd), { timeout: 2500 })
-    return () => window.cancelIdleCallback(idle)
-  }, [changesDirty, owner.cwd, route.name])
   const terminalRunning = useTerminalRunning(owner.key || null, route.name === 'chat')
 
   const openWorkspaceTab = useCallback((tab: WorkbenchTabId | PanelToolKind): Promise<boolean> => {
@@ -652,7 +647,9 @@ export default function ShellV3(): ReactElement {
                 <SideBySide split={split} narrow={splitParked} maxColumns={splitFit} />
                 {sessionBarPresence.present ? (
                   <aside className="v3-sessionbar" data-no-enter={sessionBarSkipEnter ? '' : undefined} data-closing={sessionBarPresence.closing ? '' : undefined} aria-label={lang === 'en-US' ? 'Session bar' : '会话栏'} data-testid="v3-sessionbar">
-                    <OverviewPane owner={owner} onOpenView={openOverviewView} />
+                    <Suspense fallback={null}>
+                      <OverviewPane owner={owner} onOpenView={openOverviewView} />
+                    </Suspense>
                     <Splitter className="v3-tiles-resizer ui-splitter--gutter" title={railText(lang).resizeTiles} orientation="vertical" value={tilesAxis - shownTilesWidth} min={tilesAxis - tilesMaxShown} max={tilesAxis - TILES_WIDTH_MIN} step={TILES_WIDTH_STEP} aria-label={railText(lang).resizeTiles} data-testid="v3-tiles-resizer" onChange={(left) => resizeTiles(tilesAxis - left)} onReset={() => resizeTiles(TILES_WIDTH_DEFAULT)} />
                   </aside>
                 ) : null}
@@ -681,23 +678,33 @@ export default function ShellV3(): ReactElement {
           <WindowControls panelOpen={panelOpen} onTogglePanel={route.name === 'chat' ? toggleWorkspace : undefined} />
         </div>
       </div>
-      <CommandPalette
-        isOpen={paletteOpen}
-        onOpenChange={setPaletteOpen}
-        onNavigate={(name) => useUiV3.getState().navigate({ name })}
-      />
-      <ShortcutSheet isOpen={shortcutSheetOpen} onOpenChange={setShortcutSheetOpen} />
+      {paletteOpen ? (
+        <Suspense fallback={null}>
+          <CommandPalette
+            isOpen={paletteOpen}
+            onOpenChange={setPaletteOpen}
+            onNavigate={(name) => useUiV3.getState().navigate({ name })}
+          />
+        </Suspense>
+      ) : null}
+      {shortcutSheetOpen ? (
+        <Suspense fallback={null}>
+          <ShortcutSheet isOpen={shortcutSheetOpen} onOpenChange={setShortcutSheetOpen} />
+        </Suspense>
+      ) : null}
       <SessionSwitcher control={sessionSwitcher} />
       <LiveAnnouncer />
       <WhatsNewDialog />
       <SettingsPanelV3 onShowOnboarding={() => setOnboardingOpen(true)} />
       {onboardingOpen ? (
-        <OnboardingWizard
-          onClose={() => {
-            markOnboarded()
-            setOnboardingOpen(false)
-          }}
-        />
+        <Suspense fallback={null}>
+          <OnboardingWizard
+            onClose={() => {
+              markOnboarded()
+              setOnboardingOpen(false)
+            }}
+          />
+        </Suspense>
       ) : null}
       <NativeSessionSurfaces />
       <SessionDragLayer />

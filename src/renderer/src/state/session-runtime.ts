@@ -379,6 +379,9 @@ export function migratePathDraft(
   return out
 }
 
+const COLD_SESSION_LIMIT = 4
+const COLD_HISTORY_BYTES_LIMIT = 8 * 1024 * 1024
+
 export function pruneSessionRuntimes(map: SessionRuntimeMap, protectedKeys: ReadonlySet<string>): SessionRuntimeMap {
   const cold = Object.entries(map).filter(([key, value]) => !protectedKeys.has(key) &&
     !value.session?.isAgentRunning && !value.session?.isStreaming && !value.session?.isCompacting &&
@@ -390,7 +393,7 @@ export function pruneSessionRuntimes(map: SessionRuntimeMap, protectedKeys: Read
   let out = map
   for (const [key, value] of cold) {
     const size = historyBytes(value.messages)
-    if (!(value.draft && value.messages.length === 0) && count < 16 && bytes + size <= 32 * 1024 * 1024) { count += 1; bytes += size; continue }
+    if (!(value.draft && value.messages.length === 0) && count < COLD_SESSION_LIMIT && bytes + size <= COLD_HISTORY_BYTES_LIMIT) { count += 1; bytes += size; continue }
     if (out === map) out = { ...map }
     if (value.draft && draftCount < 16) {
       draftCount += 1

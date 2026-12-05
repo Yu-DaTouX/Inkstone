@@ -1,0 +1,21 @@
+@font-face {
+  font-family: 'OpenSI Serif';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/opensi-serif/OpenSISerif-Regular.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'OpenSI Serif';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/opensi-serif/OpenSISerif-Italic.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'OpenSI Serif';
+  font-style: normal;
+  font-weight: 600 700;
+  font-display: swap;
+  src: url('../assets/fonts/opensi-serif/OpenSISerif-Semibold.ttf') format('truetype');
+}
