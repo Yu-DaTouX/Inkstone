@@ -44,6 +44,7 @@ export interface SubagentRun {
   parentGeneration?: number
   parentMessageId?: string
   parentMessageIds?: string[]
+  anchoredAt?: number
   projectId?: string
   isolation: 'worktree' | 'controlled-cwd' | 'shared-cwd'
   fork?: boolean

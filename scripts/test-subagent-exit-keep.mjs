@@ -171,8 +171,12 @@ await runSuite(import.meta.url, async (ok, compile) => {
       const restored = reopened.get(quota.id)
       ok(restored.worktreeNeedsReview && restored.resumable?.ok && restored.review === 'pending' && existsSync(quota.cwd), '额度中断标记和原工作树重启后仍可续派')
       const newModel = 'anthropic/claude-test'
+      reopened.setContext({ cwd: repo, parentSessionId: 'parent-unfinished', parentMessageId: 'msg-now' })
+      const resumeAt = Date.now()
       const resumed = await reopened.send(quota.id, '检查已做的部分后继续', 'steer', { ...parent, model: newModel })
       ok(resumed.ok && resumed.delivery === 'resumed' && resumed.run.model === newModel, '主会话能为做了一半的普通子代理指定另一个模型续派', resumed.error)
+      const moved = reopened.get(quota.id)
+      ok(moved.parentMessageId === 'msg-now' && moved.anchoredAt >= resumeAt, '续派时归属消息移到发出 send 的当前消息，并记下续派时间')
       const rpc = next.created[0]
       const arg = (name) => rpc.args[rpc.args.indexOf(name) + 1]
       ok(rpc.cwd === quota.cwd && arg('--session') === runs.get('quota-session') && arg('--model') === newModel, '换模型时沿用原会话文件和工作树')

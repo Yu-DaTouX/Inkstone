@@ -12,7 +12,7 @@ interface AnchorMessage {
   timestamp?: number
 }
 
-export function subagentAnchorIds(messages: readonly AnchorMessage[], runs: readonly Pick<SubagentRun, 'id' | 'parentMessageId' | 'startedAt'>[]): Map<string, string> {
+export function subagentAnchorIds(messages: readonly AnchorMessage[], runs: readonly Pick<SubagentRun, 'id' | 'parentMessageId' | 'startedAt' | 'anchoredAt'>[]): Map<string, string> {
   const index = new Map<string, number>()
   messages.forEach((message, at) => index.set(message.id, at))
   const anchors = new Map<string, string>()
@@ -22,7 +22,7 @@ export function subagentAnchorIds(messages: readonly AnchorMessage[], runs: read
     let fallback = -1
     for (let at = messages.length - 1; at >= 0; at -= 1) {
       const time = messages[at].timestamp
-      if (messages[at].role === 'assistant' && typeof time === 'number' && time <= run.startedAt + ANCHOR_SLACK_MS) {
+      if (messages[at].role === 'assistant' && typeof time === 'number' && time <= (run.anchoredAt ?? run.startedAt) + ANCHOR_SLACK_MS) {
         fallback = at
         break
       }
@@ -41,7 +41,7 @@ let anchorCache: { messages: readonly AnchorMessage[]; runs: readonly SubagentRu
 
 function anchorKey(runs: readonly SubagentRun[]): string {
   let key = ''
-  for (const run of runs) key += `${run.id}\t${run.parentMessageId ?? ''}\t${run.startedAt}\n`
+  for (const run of runs) key += `${run.id}\t${run.parentMessageId ?? ''}\t${run.anchoredAt ?? ''}\t${run.startedAt}\n`
   return key
 }
 

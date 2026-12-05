@@ -665,6 +665,7 @@ export class SubagentController {
       parentGeneration: run.parentGeneration,
       parentMessageId: run.parentMessageId,
       ...(run.parentMessageIds?.length ? { parentMessageIds: run.parentMessageIds } : {}),
+      ...(run.anchoredAt ? { anchoredAt: run.anchoredAt } : {}),
       projectId: run.projectId,
       isolation: run.isolation,
       ...(run.fork ? { fork: true } : {}),
@@ -697,7 +698,7 @@ export class SubagentController {
       result: this.resultFor(run),
       resumable: subagentResumability({
         status: run.status, isolation: run.isolation, review: run.review, fork: run.fork, launchFailed: run.launchFailed,
-        model: run.model, live: true, worktreeAlive: worktreeAlive(run), forkLaunchSaved: !!run.forkSource, antigravitySessionSaved: !!antigravitySessionOf(run)
+        model: run.model, live: true, worktreeAlive: worktreeAlive(run), mergedCleanupPending: run.review === 'merged' && !run.worktreeDone && !!run.workspace.worktreePath && existsSync(run.workspace.worktreePath), forkLaunchSaved: !!run.forkSource, antigravitySessionSaved: !!antigravitySessionOf(run)
       })
     }
   }
@@ -873,7 +874,7 @@ export class SubagentController {
       ...run,
       resumable: subagentResumability({
         status: run.status, isolation: run.isolation, review: run.review, fork: run.fork, launchFailed: run.launchFailed,
-        model: run.model, live: false, worktreeAlive: (run.review === 'pending' || run.review === 'conflict') && !!keptWorktreeOf(record), forkLaunchSaved: !!record.resume?.forkLaunch, antigravitySessionSaved: !!record.resume?.antigravitySessionId
+        model: run.model, live: false, worktreeAlive: (run.review === 'pending' || run.review === 'conflict') && !!keptWorktreeOf(record), mergedCleanupPending: run.review === 'merged' && !!keptWorktreeOf(record), forkLaunchSaved: !!record.resume?.forkLaunch, antigravitySessionSaved: !!record.resume?.antigravitySessionId
       })
     }
   }
@@ -1540,7 +1541,16 @@ export class SubagentController {
         if (abandoned()) return abandonedError()
         if (untrusted) return { ok: false, error: pick(`保留的工作树没通过核对，不续接：${untrusted}`, `The kept worktree failed verification; not resuming: ${untrusted}`) }
       }
-      if (snapshot.isolation === 'worktree' && !keptWorkspace && !(previous && worktreeAlive(previous) && existsSync(previous.workspace.cwd))) {
+      const aliveWorktree = !!keptWorkspace || !!(previous && worktreeAlive(previous) && existsSync(previous.workspace.cwd))
+      // 已合并的 worktree 已清理，续接时从主目录当前状态（HEAD + 未提交改动快照）新建工作树
+      const rebased = snapshot.isolation === 'worktree' && !aliveWorktree && snapshot.review === 'merged'
+      if (rebased) {
+        const stale = previous ? previous.workspace : keptWorktreeOf(record)
+        if (stale?.worktreePath && existsSync(stale.worktreePath)) {
+          return { ok: false, error: pick('上次合并后工作树没能清理干净；先 merge 一次重试清理，再续接', 'The worktree was not fully cleaned up after the last merge; run merge once to retry the cleanup, then resume') }
+        }
+      }
+      if (snapshot.isolation === 'worktree' && !aliveWorktree && !rebased) {
         return { ok: false, error: pick('worktree 子 Agent的工作树已合并、放弃或归档清理，不能在原工作树续改；需要继续时重新派一个，并在任务里附上它的结论', 'This worktree subagent\'s worktree was merged, discarded or archived and cannot be resumed; start a new one and include its findings') }
       }
       if (snapshot.launchFailed) return { ok: false, error: pick('这个子 Agent没有成功启动过，不能续接，请重新派一个', 'This subagent never started successfully and cannot be resumed; start a new one') }
@@ -1561,9 +1571,9 @@ export class SubagentController {
       const rootCwd = previous?.workspace.rootCwd ?? record?.rootCwd ?? snapshot.cwd
       let workspace: PreparedWorkspace = previous?.workspace ?? keptWorkspace ?? { isolation: snapshot.isolation, rootCwd, cwd: snapshot.cwd }
       const switched = !!overrides.isolation && snapshot.isolation === 'controlled-cwd'
-      if (switched && overrides.isolation) {
+      if ((switched && overrides.isolation) || rebased) {
         try {
-          workspace = await (this.opts.prepare ?? prepareWorkspace)(rootCwd, id, overrides.isolation)
+          workspace = await (this.opts.prepare ?? prepareWorkspace)(rootCwd, id, rebased ? 'worktree' : overrides.isolation!, rebased ? { fromWorkingTree: true } : undefined)
         } catch (error) {
           return { ok: false, error: error instanceof Error ? error.message : String(error) }
         }
@@ -1588,12 +1598,12 @@ export class SubagentController {
         brief = previous?.brief ?? resumeBrief(snapshot)
         rpc = await this.createRpc(ctx, workspace.cwd, nextModel, workspace.isolation, id, sessionFile, forkSource, antigravitySessionId)
       } catch (error) {
-        if (switched) await cleanupWorkspace(workspace)
+        if (switched || rebased) await cleanupWorkspace(workspace)
         return { ok: false, error: error instanceof Error ? error.message : String(error) }
       }
       if (abandoned()) {
         await rpc.close().catch(() => undefined)
-        if (switched) await cleanupWorkspace(workspace)
+        if (switched || rebased) await cleanupWorkspace(workspace)
         return abandonedError()
       }
 
@@ -1627,8 +1637,9 @@ export class SubagentController {
       const resumedIn = from === 'parent' && this.opts.parentMessageId && this.opts.parentSessionId === run.parentSessionId ? this.opts.parentMessageId : undefined
       const earlier = [...(run.parentMessageIds ?? []), ...(run.parentMessageId ? [run.parentMessageId] : [])]
       Object.assign(run, {
-        ...(resumedIn && resumedIn !== run.parentMessageId ? { parentMessageId: resumedIn, parentMessageIds: [...new Set(earlier)].slice(-20) } : {}),
-        ...(switched ? { isolation: workspace.isolation, cwd: workspace.cwd, workspace } : {}),
+        ...(resumedIn && resumedIn !== run.parentMessageId ? { parentMessageId: resumedIn, parentMessageIds: [...new Set(earlier)].slice(-20), anchoredAt: now } : {}),
+        ...(switched || rebased ? { isolation: workspace.isolation, cwd: workspace.cwd, workspace } : {}),
+        ...(rebased ? { review: 'pending', savedOutputsPath: undefined, outputsOverflow: undefined, pendingOutputs: undefined } : {}),
         model: nextModel, thinkingLevel: nextThinking, mcp: ctx.mcp && !snapshot.fork ? true : undefined,
         rpc, activation, status: 'starting', settled: false, resumed: true, activeSince: now, lastProgressAt: now, followUp: text, quotaWait: undefined, queued: undefined,
         latestActivity: pick('正在续接…', 'Resuming…'), stderrTail: [], runningTools: new Set<string>(),
@@ -1684,9 +1695,10 @@ export class SubagentController {
         if (!current('running')) return stoppedError()
         this.emit(run)
         this.noteQuotaAccount(run)
-        const writableNote = !switched ? '' : workspace.isolation === 'worktree'
+        const rebasedNote = rebased ? toModelText(pick(`宿主说明：你原来的工作树在上次合并后已清理；新的工作目录是 ${workspace.cwd}，内容是主项目目录当前的最新状态（已包含你上次合并的改动，以及之后别人做的改动）。之前被 .gitignore 忽略的产物（构建输出、依赖、报告等）不在新目录里，需要的话请重新生成。\n\n`, `Host note: your previous worktree was cleaned up after the last merge. Your new working directory is ${workspace.cwd}; it holds the latest state of the main project folder (including the changes you merged earlier and anything others changed since). Files ignored by .gitignore (build output, dependencies, reports) from before are not there; regenerate them if needed.\n\n`)) : ''
+        const writableNote = rebasedNote || (!switched ? '' : workspace.isolation === 'worktree'
           ? toModelText(pick(`宿主已把你从只读切换为可写，工作目录换成独立的 worktree：${workspace.cwd}（从 HEAD 开始，不含未提交的改动）；现在可以修改文件，修改范围以下面的消息为准。\n\n`, `The host switched you from read-only to writable in a separate worktree: ${workspace.cwd} (starts from HEAD, without uncommitted changes). You can now modify files; the message below sets the scope.\n\n`))
-          : toModelText(pick(`宿主已把你从只读切换为可写，工作目录不变：${workspace.cwd}；现在可以修改文件，修改范围以下面的消息为准。\n\n`, `The host switched you from read-only to writable in the same folder: ${workspace.cwd}. You can now modify files; the message below sets the scope.\n\n`))
+          : toModelText(pick(`宿主已把你从只读切换为可写，工作目录不变：${workspace.cwd}；现在可以修改文件，修改范围以下面的消息为准。\n\n`, `The host switched you from read-only to writable in the same folder: ${workspace.cwd}. You can now modify files; the message below sets the scope.\n\n`)))
         const res = await rpc.command('prompt', { message: forwardedMessage(writableNote + text, snapshot.endReason === 'interrupted' ? 'interrupted' : subagentEndedAbnormally(snapshot) ? 'incomplete' : 'resume', from) }, { timeoutMs: 10_000 })
         if (!current('running')) return stoppedError()
         if (!res.success) {

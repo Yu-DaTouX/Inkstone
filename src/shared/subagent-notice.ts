@@ -92,7 +92,7 @@ export function buildSubagentNotice(
   const outputsLine = ignoredOutputsLine(run)
   if (outputsLine) lines.push(outputsLine)
   if (outcome.partial || status === 'error') lines.push(`完整过程：yan subagent get --id ${run.id}`)
-  if (run.resumable?.ok) lines.push(`可续派：yan subagent send --id ${run.id} --message <追加任务>（保留它之前的全部上下文，比重新派更省）`)
+  if (run.resumable?.ok) lines.push(`可续派：yan subagent send --id ${run.id} --message <追加任务>（保留它之前的全部上下文，比重新派更省${run.review === 'merged' ? '；已合并的会从项目当前状态新建工作树' : ''}）`)
   else if (run.resumable?.reason) lines.push(`不可续派：${clip(toModelText(run.resumable.reason), 120)}`)
   lines.push(NOT_AUTHORIZATION)
   lines.push('这是宿主自动发出的通知，不是用户的新消息：请据此继续原任务或汇总结果，不要复述本通知。')

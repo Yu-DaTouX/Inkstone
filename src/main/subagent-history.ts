@@ -26,6 +26,7 @@ const RUN_FIELDS: readonly (keyof SubagentRun)[] = [
   'parentGeneration',
   'parentMessageId',
   'parentMessageIds',
+  'anchoredAt',
   'projectId',
   'fork',
   'modelPinned',

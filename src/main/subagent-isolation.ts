@@ -120,10 +120,10 @@ async function runGitBytes(cwd: string, args: string[], timeout = 30_000): Promi
   }
 }
 
-async function runGit(cwd: string, args: string[], timeout = 30_000, input?: string): Promise<GitOutput> {
+async function runGit(cwd: string, args: string[], timeout = 30_000, input?: string, extraEnv?: NodeJS.ProcessEnv): Promise<GitOutput> {
   const argv = [...gitHardening(), ...args]
   try {
-    const options = { cwd, windowsHide: true, timeout, maxBuffer: GIT_MAX_BUFFER, encoding: 'utf8' as const, env: gitEnv() }
+    const options = { cwd, windowsHide: true, timeout, maxBuffer: GIT_MAX_BUFFER, encoding: 'utf8' as const, env: extraEnv ? { ...gitEnv(), ...extraEnv } : gitEnv() }
     if (input !== undefined) {
       const result = await new Promise<GitOutput>((resolvePromise, rejectPromise) => {
         const child = execFile('git', argv, options, (error, stdout, stderr) => {
@@ -196,10 +196,26 @@ function worktreeCwd(worktreePath: string, prefix: string): string {
   return existsSync(cwd) ? cwd : worktreePath
 }
 
+// 临时 index + commit-tree 生成快照提交：只写 .git/objects 里的悬空对象，不碰主目录的工作区、真实 index、stash 与分支。
+export async function snapshotWorkingTree(repoRoot: string, scratchDir: string): Promise<string> {
+  const env: NodeJS.ProcessEnv = {
+    GIT_INDEX_FILE: join(scratchDir, 'snapshot-index'),
+    GIT_OPTIONAL_LOCKS: '0',
+    GIT_AUTHOR_NAME: 'Inkstone', GIT_AUTHOR_EMAIL: 'inkstone@localhost',
+    GIT_COMMITTER_NAME: 'Inkstone', GIT_COMMITTER_EMAIL: 'inkstone@localhost'
+  }
+  const run = (args: string[], timeout = 120_000): Promise<GitOutput> => runGit(repoRoot, args, timeout, undefined, env)
+  await run(['read-tree', 'HEAD'], 60_000)
+  await run(['add', '-A', '--', '.'])
+  const tree = (await run(['write-tree'], 60_000)).stdout.trim()
+  return (await run(['-c', 'commit.gpgsign=false', 'commit-tree', tree, '-p', 'HEAD', '-m', 'Inkstone resume snapshot'], 60_000)).stdout.trim()
+}
+
 export async function prepareWorkspace(
   rootCwd: string,
   id: string,
-  isolation: SubagentIsolation
+  isolation: SubagentIsolation,
+  options: { fromWorkingTree?: boolean } = {}
 ): Promise<PreparedWorkspace> {
   const root = resolve(rootCwd)
   if (isolation === 'controlled-cwd' || isolation === 'shared-cwd') {
@@ -215,7 +231,9 @@ export async function prepareWorkspace(
   const containerPath = await mkdtemp(join(tmpdir(), `yan-subagent-${id}-`))
   const worktreePath = join(containerPath, 'worktree')
   try {
-    const baselineCommit = (await git(repoRoot, ['rev-parse', 'HEAD'], 10_000)).stdout.trim()
+    const baselineCommit = options.fromWorkingTree
+      ? await snapshotWorkingTree(repoRoot, containerPath)
+      : (await git(repoRoot, ['rev-parse', 'HEAD'], 10_000)).stdout.trim()
     try {
       await git(repoRoot, ['worktree', 'add', '--detach', worktreePath, baselineCommit], 60_000)
     } catch (error) {

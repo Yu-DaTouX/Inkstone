@@ -1130,6 +1130,47 @@ export async function runSubagentControllerTests(ok, SubagentController) {
       ok(live.get(liveRun.id)?.review === 'pending' && existsSync(liveRun.cwd), '「全部停止」后仍待处置且工作树保留')
       const liveMerged = await live.merge(liveRun.id)
       ok(liveMerged.ok && existsSync(join(root, 'live.txt')) && live.get(liveRun.id)?.review === 'merged' && !existsSync(liveRun.cwd), '不重启也能合并，合并后工作树已删', JSON.stringify(liveMerged))
+      {
+        const spy = makeRpcFactory(), prompts = []
+        const wrapped = (opts) => {
+          const rpc = spy.createRpc(opts)
+          const command = rpc.command
+          rpc.command = async (type, payload) => { if (type === 'prompt') prompts.push(payload.message); return command(type, payload) }
+          return rpc
+        }
+        const again = new SubagentController({ cwd: root, archiveDir: archive, createRpc: wrapped, onChange: () => {} })
+        await again.loadHistory()
+        ok(again.get(liveRun.id)?.review === 'merged' && again.get(liveRun.id)?.resumable?.ok === true, '已合并的 worktree 子代理标明可续接', JSON.stringify(again.get(liveRun.id)?.resumable))
+        await writeFile(join(root, 'base.txt'), 'base\nlocal edit\n', 'utf8')
+        await mkdir(join(archive, 'sessions', liveRun.id), { recursive: true })
+        await writeFile(join(archive, 'sessions', liveRun.id, 'a.jsonl'), '{}\n')
+        const snap = async () => ({
+          status: (await git(['status', '--porcelain=v1', '-uall'])).stdout,
+          index: await readFile(join(root, '.git', 'index')),
+          stash: (await git(['stash', 'list'])).stdout,
+          head: (await git(['rev-parse', 'HEAD'])).stdout,
+          branches: (await git(['branch', '--list'])).stdout,
+          base: await readFile(join(root, 'base.txt'), 'utf8')
+        })
+        const before = await snap()
+        const sent = await again.send(liveRun.id, '再微调一下', 'steer', { from: 'user' })
+        ok(sent.ok && sent.delivery === 'resumed', '已合并的 worktree 子代理可续接', JSON.stringify(sent))
+        const after = await snap()
+        ok(before.status === after.status && before.index.equals(after.index) && before.stash === after.stash && before.head === after.head && before.branches === after.branches && before.base === after.base, '续接建快照不改主目录的状态、index、stash、分支', JSON.stringify({ before: before.status, after: after.status }))
+        const cur = again.get(liveRun.id)
+        ok(cur.review === 'pending' && cur.cwd !== liveRun.cwd && existsSync(cur.cwd) && !existsSync(liveRun.cwd), '续接后在新工作树里，review 回到 pending', JSON.stringify({ cwd: cur.cwd, review: cur.review }))
+        ok((await readFile(join(cur.cwd, 'base.txt'), 'utf8')).replace(/\r\n/g, '\n') === 'base\nlocal edit\n' && existsSync(join(cur.cwd, 'live.txt')), '新工作树含主目录未提交修改与未跟踪的新文件')
+        ok(spy.created.at(-1).cwd === cur.cwd && prompts.at(-1)?.includes(cur.cwd) && /合并后已清理|cleaned up/.test(prompts.at(-1)), '续接提示说明了新的工作目录与原工作树已清理', prompts.at(-1))
+        await writeFile(join(cur.cwd, 'followup.txt'), 'more\n', 'utf8')
+        spy.created.at(-1).emit('event', { type: 'agent_settled' })
+        ok(await waitFor(() => again.get(liveRun.id)?.status === 'done' && again.get(liveRun.id)?.review === 'pending' && again.get(liveRun.id)?.diff?.files === 1), '续接结束后待审阅', JSON.stringify(again.get(liveRun.id)?.diff))
+        ok(JSON.stringify(again.get(liveRun.id).diff.paths) === JSON.stringify(['followup.txt']), '续接后的 diff 只含这次新增的改动', JSON.stringify(again.get(liveRun.id).diff.paths))
+        const again2 = await again.merge(liveRun.id)
+        ok(again2.ok && existsSync(join(root, 'followup.txt')) && await readFile(join(root, 'base.txt'), 'utf8') === 'base\nlocal edit\n' && !existsSync(cur.cwd), '再次合并只应用新增改动，主目录本地修改保留，工作树清理', JSON.stringify(again2))
+        await again.stopAll()
+        await rm(join(root, 'followup.txt'), { force: true })
+        await git(['checkout', '--', 'base.txt'])
+      }
       await rm(join(root, 'live.txt'), { force: true })
 
       const dropFactory = makeRpcFactory()
