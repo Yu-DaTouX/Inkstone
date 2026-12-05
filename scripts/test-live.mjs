@@ -85,7 +85,11 @@ const CASES = {
     afterExit: 'atrefsendArchive'
   },
   modelswitch: { probe: 'scripts/probe/modelswitch.js', delay: 12000, cost: 0 },
-  bootspeed: { probe: 'scripts/probe/bootspeed.js', delay: 1500, cost: 0, visible: true },
+  bootspeed: {
+    probe: 'scripts/probe/bootspeed.js', delay: 1500, cost: 0, visible: true,
+    // 第二次启动复用同一份 localStorage，验证就绪时间学到之后片头是否对齐
+    restart: { probe: 'scripts/probe/bootspeed.js', delay: 1500, cost: 0, visible: true }
+  },
   hold: { probe: 'scripts/probe/hold.js', delay: 500, cost: 0, visible: true, budget: 150000 },
   deltas: { probe: 'scripts/probe/deltas.js', delay: 12000, cost: 0 },
   pending: { probe: 'scripts/probe/pending.js', delay: 9000, cost: 0 },

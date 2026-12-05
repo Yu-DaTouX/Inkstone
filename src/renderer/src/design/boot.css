@@ -1,0 +1,96 @@
+/* 启动片头：随入口样式表一起加载，赶在 ShellV3 大块样式之前生效，点开就动。
+   颜色与时长取设计令牌，令牌迟到时回退到同一组值（与 tokens.json 一致）。 */
+
+.boot {
+  --boot-ms: calc(var(--dur-base, 200ms) * 2);
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-skip, 10000);
+  display: grid;
+  place-items: center;
+  background: var(--bg, light-dark(#faf9f5, #0f0f0f));
+  color-scheme: light dark;
+}
+
+:root[data-theme='light'] .boot {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] .boot {
+  color-scheme: dark;
+}
+
+:root[data-theme='dark'][data-dark='oled'] .boot {
+  background: var(--bg, #000);
+}
+
+.boot-mark {
+  width: 56px;
+  height: 56px;
+  overflow: visible;
+}
+
+.boot-frame {
+  stroke: var(--fg, light-dark(#1f1e1c, #f5f5f5));
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: v3-boot-draw var(--boot-ms) var(--ease, cubic-bezier(.165, .84, .44, 1)) forwards;
+}
+
+.boot-prompt,
+.boot-cursor {
+  stroke: var(--accent, light-dark(#2462a8, #5e9fe8));
+  opacity: 0;
+}
+
+.boot-prompt {
+  animation: v3-boot-show var(--dur-snap, 120ms) var(--ease, cubic-bezier(.165, .84, .44, 1)) calc(var(--boot-ms) * .75) forwards;
+}
+
+.boot-cursor {
+  animation:
+    v3-boot-show var(--dur-snap, 120ms) var(--ease, cubic-bezier(.165, .84, .44, 1)) var(--boot-ms) forwards,
+    v3-boot-breathe calc(var(--dur-breathe, 2.4s) / 2) var(--ease, cubic-bezier(.165, .84, .44, 1)) calc(var(--boot-ms) + var(--dur-snap, 120ms)) infinite;
+}
+
+.boot.out {
+  pointer-events: none;
+  animation: v3-boot-out 240ms var(--ease, cubic-bezier(.165, .84, .44, 1)) forwards;
+}
+
+@keyframes v3-boot-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes v3-boot-show {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes v3-boot-breathe {
+  50% {
+    opacity: .35;
+  }
+}
+
+@keyframes v3-boot-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boot-frame {
+    stroke-dashoffset: 0;
+    animation: none;
+  }
+
+  .boot-prompt,
+  .boot-cursor {
+    opacity: 1;
+    animation: none;
+  }
+}

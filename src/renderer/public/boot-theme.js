@@ -9,3 +9,7 @@ try {
   if (m) document.documentElement.dataset.material = m
 } catch (e) {
 }
+try {
+  requestAnimationFrame(function () { performance.mark('yan:first-frame') })
+} catch (e) {
+}
