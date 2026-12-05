@@ -373,6 +373,7 @@ const SubagentRow = memo(function SubagentRow({ run, snapshot, index = 0 }: { ru
         {live && !awaiting ? <ShimmerText className="v3-sa-shimmer">{label}</ShimmerText> : label}
         {activity && activity !== label ? <span className="v3-sa-activity" data-testid="v3-subagent-activity">{activity}</span> : null}
       </span>
+      {awaitingReview || reviews ? <span className="v3-sa-badges">
       {awaitingReview ? (
         <Badge
           tone={run.review === 'conflict' ? 'stall' : 'ask'}
@@ -395,6 +396,7 @@ const SubagentRow = memo(function SubagentRow({ run, snapshot, index = 0 }: { ru
           {tt(reviews.denied ? 'subagentReviewDenied' : 'subagentReviewAllowed')}{reviews.allowed + reviews.denied > 1 ? ` ×${reviews.allowed + reviews.denied}` : ''}
         </Badge>
       ) : null}
+      </span> : null}
       {modelName || modelTail ? (
         <span className="v3-sa-model" data-testid="v3-subagent-model" title={run.model}>
           {modelName ? <span className="v3-sa-model-name">{modelName}</span> : null}
