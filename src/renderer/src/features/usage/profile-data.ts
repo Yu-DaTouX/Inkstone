@@ -60,6 +60,10 @@ export function contributionGrid(heat: Heat): ContributionGrid {
   for (let i = 0; i < heat.length; i += 7) {
     weeks.push(heat.slice(i, i + 7).map((day) => ({ date: day.date, tokens: day.tokens, level: levelOf(day.tokens) })))
   }
+  return { weeks, months: monthLabels(weeks) }
+}
+
+function monthLabels(weeks: readonly HeatCell[][]): ContributionGrid['months'] {
   const months: ContributionGrid['months'] = []
   let previous = -1
   weeks.forEach((week, col) => {
@@ -68,7 +72,21 @@ export function contributionGrid(heat: Heat): ContributionGrid {
     previous = month
   })
   if (months.length > 1 && months[1].col - months[0].col < 3) months.shift()
-  return { weeks, months }
+  return months
+}
+
+// How many week columns fit a width without cells shrinking below minCell.
+export function weeksThatFit(width: number, minCell: number, gap: number): number {
+  if (!(width > 0)) return 0
+  return Math.max(1, Math.floor((width + gap) / (minCell + gap)))
+}
+
+// Keeps the newest weeks so today stays at the right edge when the grid has to drop columns.
+export function recentWeeks(grid: ContributionGrid, count: number): ContributionGrid {
+  const start = Math.max(0, grid.weeks.length - Math.max(1, Math.floor(count)))
+  if (start === 0) return grid
+  const weeks = grid.weeks.slice(start)
+  return { weeks, months: monthLabels(weeks) }
 }
 
 export interface HourBar {

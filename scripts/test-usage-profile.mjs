@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
-  const { usageStreaks, contributionGrid, hourProfile } = await compile('src/renderer/src/features/usage/profile-data.ts')
-  const { usageChartData } = await compile('src/renderer/src/features/usage/usage-page-data.ts')
+  const { usageStreaks, contributionGrid, hourProfile, weeksThatFit, recentWeeks } = await compile('src/renderer/src/features/usage/profile-data.ts')
+  const { usageChartData, tokenMillions } = await compile('src/renderer/src/features/usage/usage-page-data.ts')
   const s = await compile('src/shared/usage-stats.ts')
 
   const day = (i) => {
@@ -31,6 +31,13 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(grid.months.every((item, i) => i === 0 || item.col - grid.months[i - 1].col >= 3), '月份标签不挤在相邻两列')
   ok(grid.months.length >= 12 && grid.months.every((item) => item.month === Number(grid.weeks[item.col][0].date.slice(5, 7)) - 1), '每个月份标签对齐到该月第一周')
 
+  ok(weeksThatFit(0, 9, 3) === 0 && weeksThatFit(633, 9, 3) === 53 && weeksThatFit(632, 9, 3) === 52 && weeksThatFit(5, 9, 3) === 1, '按可用宽度算能放下的周数，至少一列')
+  ok(recentWeeks(grid, 60) === grid && recentWeeks(grid, 53) === grid, '放得下时原样返回')
+  const tail = recentWeeks(grid, 20)
+  ok(tail.weeks.length === 20 && tail.weeks.at(-1) === grid.weeks.at(-1) && tail.weeks[0] === grid.weeks[33], '放不下时只留最近若干周，最新一周仍在最右')
+  ok(tail.months.every((item) => item.col >= 0 && item.col < 20 && item.month === Number(tail.weeks[item.col][0].date.slice(5, 7)) - 1), '裁剪后月份标签按新列号重新对齐')
+  ok(tail.months.every((item, i) => i === 0 || item.col - tail.months[i - 1].col >= 3), '裁剪后月份标签仍不挤在相邻列')
+
   ok(hourProfile(undefined) === null && hourProfile(new Array(24).fill(0)) === null && hourProfile([1, 2]) === null, '没有小时数据、全为 0 或长度不对时不画时段图')
   const hours = new Array(24).fill(0)
   hours[21] = 6
@@ -44,10 +51,17 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const costChart = usageChartData(costHeat, '7d', (usd) => `$${usd.toFixed(2)}`)
   ok(costChart.points.at(-2).value === 25 && costChart.points.at(-1).value === 0 && costChart.points.at(-2).title === '2026-11-01 · $0.25', '费用趋势以分为单位绘制，提示保留原币值')
   ok(usageChartData(costHeat, '7d').points.at(-2).value === 10, '默认仍是 Token 趋势')
+  assert.deepEqual([1_250_000_000, 3_017_200_000, 125_000_000, 2_500_000, 80_000, 1_000, 0].map(tokenMillions), ['1,250M', '3,017.2M', '125M', '2.5M', '0.08M', '<0.01M', '0M'])
+  ok(true, '趋势刻度与提示统一用百万单位 M，不出现 B 或原始整数')
+  const tokenTitle = usageChartData([{ date: '2026-11-01', tokens: 3_017_200_000 }], '7d').points.at(-1).title
+  ok(tokenTitle === '2026-11-01 · 3,017.2M Token', 'Token 趋势的悬浮提示用 M', tokenTitle)
 
   const now = new Date(2026, 10, 20, 12).getTime()
   const today = s.localDay(now)
   const view = s.aggregateUsageSources({ main: [{ [today]: { m: 3, t: 100, c: 0.5, h: { 9: 1, 21: 2 }, models: {} } }], subagents: [{ [today]: { m: 0, t: 50, c: 0.25, h: {}, models: {} } }] }, 'all', now)
   ok(view.hours.length === 24 && view.hours[21] === 2 && view.hours[9] === 1, '统计结果带 24 小时消息分布')
   ok(view.heat.at(-1).tokens === 150 && view.heat.at(-1).cost === 0.75 && view.heat.at(-2).cost === 0, '热力日数据带当日费用（含子代理）')
+  ok(view.heat.at(-1).messages === 3 && view.heat.at(-2).messages === 0, '热力日数据带当日主会话消息数，供格子悬浮详情')
+  const ranged = s.aggregateUsageSources({ main: [{ [s.localDay(now - 20 * 86400000)]: { m: 4, t: 10, h: {}, models: {} } }], subagents: [] }, '7d', now)
+  ok(ranged.heat.find((d) => d.date === s.localDay(now - 20 * 86400000))?.messages === 4, '格子消息数和 Token 一样不受统计范围限制')
 })

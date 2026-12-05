@@ -60,7 +60,8 @@ export function AreaChart({ points, formatValue, axisLabels, className, ...props
     ? ({
         '--chart-x': `${(shape.x(active) / WIDTH) * 100}%`,
         '--chart-y': `${(shape.y(current.value) / HEIGHT) * 100}%`,
-        '--chart-shift': active === 0 ? '0%' : active === last ? '-100%' : '-50%'
+        // Sliding from left- to right-anchored keeps points near either end from pushing the readout past the plot.
+        '--chart-shift': `${last > 0 ? (-100 * active) / last : 0}%`
       } as CSSProperties)
     : undefined
   return (
