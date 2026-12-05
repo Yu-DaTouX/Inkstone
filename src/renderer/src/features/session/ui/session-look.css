@@ -53,6 +53,12 @@
   .v3-md-code-link { cursor: pointer; }
   .v3-md-image { max-width: 100%; border-radius: var(--r-sm); border: var(--hair, 1px) solid var(--line); vertical-align: middle; }
   .v3-md-image-alt { color: var(--fg3); }
+  .v3-md-link-favicon { width: 13px; height: 13px; border-radius: var(--r-2xs); object-fit: contain; }
+  .v3-md-sized { display: inline-block; max-width: 100%; vertical-align: middle; }
+  .v3-md-sized :is(.v3-md-image, .v3-md-image[data-sized], .v3-md-image[data-pending], img) { width: 100%; height: auto; }
+  .v3-prose :is(p, div, h1, h2, h3, h4, h5, h6)[align='center'] { text-align: center; }
+  .v3-prose :is(p, div, h1, h2, h3, h4, h5, h6)[align='right'] { text-align: right; }
+  .v3-prose :is(p, div, h1, h2, h3, h4, h5, h6)[align='left'] { text-align: left; }
   .v3-img-open { cursor: zoom-in; }
   .v3-md-table-wrap { overflow-x: auto; max-width: 100%; scrollbar-width: thin; scrollbar-color: var(--alpha-3) transparent; }
   .v3-md-table-wrap table[data-cols] { table-layout: fixed; }

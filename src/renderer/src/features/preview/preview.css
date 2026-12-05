@@ -86,10 +86,6 @@
     flex: none;
   }
 
-  .v3-preview-md .v3-md-link[data-github] > .v3-md-link-icon {
-    display: none;
-  }
-
   .v3-preview-remote__action {
     height: auto;
     margin-inline-start: calc(var(--s-6) * -1);

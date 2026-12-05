@@ -142,15 +142,37 @@ type AnchorProps = ClassAttributes<HTMLAnchorElement> & AnchorHTMLAttributes<HTM
 
 const GITHUB_URL = /^https?:\/\/(?:www\.)?github\.com\/[^/\s]+\/[^/\s]+(\/(pull|issues|commit)\/)?/i
 
+const SITE_ICON_ORIGIN = /^https?:\/\/[^/\s]+/i
+const GITHUB_MARK = 'M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12'
+
+function SiteLinkIcon({ url }: { url: string }): JSX.Element {
+  const origin = SITE_ICON_ORIGIN.exec(url)?.[0].toLowerCase() ?? ''
+  const github = /^https?:\/\/(?:www\.)?github\.com$/.test(origin)
+  const [icon, setIcon] = useState<{ origin: string; src: string } | null>(null)
+  const [failed, setFailed] = useState('')
+  useEffect(() => {
+    let current = true
+    if (origin && !github) void window.yan?.searchOps?.siteIcon(`${origin}/`).then((src) => {
+      if (current && src) setIcon({ origin, src })
+    }).catch(() => undefined)
+    return () => { current = false }
+  }, [origin, github])
+  if (github) return <svg viewBox="0 0 24 24" width={13} height={13} fill="currentColor" className="v3-md-link-icon" aria-hidden><path d={GITHUB_MARK} /></svg>
+  const src = icon?.origin === origin && failed !== icon.src ? icon.src : null
+  if (!src) return <Globe size={13} strokeWidth={1.75} className="v3-md-link-icon" aria-hidden />
+  return <img src={src} alt="" width={13} height={13} draggable={false} className="v3-md-link-icon v3-md-link-favicon" onError={() => setFailed(src)} />
+}
+
 function UrlLinkIcon({ url }: { url: string }): JSX.Element {
   const match = GITHUB_URL.exec(url)
   const Glyph = !match ? Globe : match[2] === 'pull' ? GitPullRequest : match[2] === 'issues' ? CircleDot : match[2] === 'commit' ? GitCommitHorizontal : FolderGit2
   return <Glyph size={13} strokeWidth={1.75} className="v3-md-link-icon" aria-hidden />
 }
 
-function LinkKindIcon({ target, folder }: { target: ReturnType<typeof classifyLink>; folder?: boolean }): JSX.Element | null {
+function LinkKindIcon({ target, folder, site }: { target: ReturnType<typeof classifyLink>; folder?: boolean; site?: boolean }): JSX.Element | null {
   if (folder) return <><Folder size={13} strokeWidth={1.75} className="v3-md-link-icon" aria-hidden />{'\u2060'}</>
   if (target.kind === 'file') return <><FileLinkIcon path={target.path} />{'\u2060'}</>
+  if (target.kind === 'url' && site && /^https?:/i.test(target.url)) return <><SiteLinkIcon url={target.url} />{'\u2060'}</>
   if (target.kind === 'url') return <><UrlLinkIcon url={target.url} />{'\u2060'}</>
   return null
 }
@@ -218,6 +240,7 @@ function LinkAnchor({ href, children, ...rest }: AnchorProps): JSX.Element {
   const citation = useCitation(href)
   const ariaLabel = typeof rest['aria-label'] === 'string' ? rest['aria-label'] : undefined
   const sourceCwd = useContext(MessageSourceCwd)
+  const siteIcons = useContext(MarkdownHtml)
   const target = classifyLink(href)
   const onContextMenu = useLinkMenu(target, sourceCwd)
   if (citation) return <CitationLink citation={citation} />
@@ -281,7 +304,7 @@ function LinkAnchor({ href, children, ...rest }: AnchorProps): JSX.Element {
       onAuxClick={(e) => e.preventDefault()}
       onContextMenu={onContextMenu}
     >
-      {imageLink ? null : <LinkKindIcon target={target} />}
+      {imageLink || (siteIcons && wrapsOnlyImages(rest.node as HastNode | undefined)) ? null : <LinkKindIcon target={target} site={siteIcons} />}
       {pathLabel && plain ? pathPieces(label) : children}
     </a>
   )
@@ -296,7 +319,18 @@ function textOf(node: ReactNode): string {
   return ''
 }
 
-function MarkdownImage({ src, alt }: { src?: string; alt?: string }): JSX.Element | null {
+function sizeAttr(value: unknown): string | undefined {
+  const match = typeof value === 'string' || typeof value === 'number' ? /^\s*(\d{1,5}(?:\.\d+)?)(%|px)?\s*$/.exec(String(value)) : null
+  return match ? `${match[1]}${match[2] ?? 'px'}` : undefined
+}
+
+function MarkdownImage(props: { src?: string; alt?: string; width?: unknown }): JSX.Element | null {
+  const width = useContext(MarkdownHtml) ? sizeAttr(props.width) : undefined
+  const image = <MarkdownImageBody src={props.src} alt={props.alt} />
+  return width && image ? <span className="v3-md-sized" style={{ width }}>{image}</span> : image
+}
+
+function MarkdownImageBody({ src, alt }: { src?: string; alt?: string }): JSX.Element | null {
   const sourceCwd = useContext(MessageSourceCwd)
   const target = classifyLink(src)
   if (target.kind === 'invalid') return alt ? <span className="v3-md-image-alt">{alt}</span> : null
@@ -494,8 +528,9 @@ function isLeadParagraph(node?: HastNode): boolean {
 
 const LEAD_MAX_CHARS = 32
 
-function MarkdownParagraph({ node, children }: { node?: HastNode; children?: ReactNode }): JSX.Element {
-  return <p data-lead={isLeadParagraph(node) ? '' : undefined}>{children}</p>
+function MarkdownParagraph({ node, children, align }: { node?: HastNode; children?: ReactNode; align?: string }): JSX.Element {
+  const textAlign = align === 'center' || align === 'right' || align === 'left' ? align : undefined
+  return <p style={textAlign ? { textAlign } : undefined} data-lead={isLeadParagraph(node) ? '' : undefined}>{children}</p>
 }
 
 const MD_COMPONENTS: Options['components'] = {
@@ -696,7 +731,9 @@ export const Markdown = memo(function Markdown({
   return (
     <WidgetIdentityContext.Provider value={identity}>
       <MessageSourceCwd.Provider value={sourceCwd}>
-        <MarkdownLive.Provider value={running}>{element}</MarkdownLive.Provider>
+        <MarkdownLive.Provider value={running}>
+          <MarkdownHtml.Provider value={allowHtml}>{element}</MarkdownHtml.Provider>
+        </MarkdownLive.Provider>
       </MessageSourceCwd.Provider>
     </WidgetIdentityContext.Provider>
   )
