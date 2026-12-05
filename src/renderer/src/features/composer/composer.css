@@ -193,19 +193,27 @@
   .composer-width-handle::after {
     content: '';
     position: absolute;
-    inset-block: 0;
+    top: 50%;
     left: 6px;
-    width: 3px;
-    border-radius: 2px;
-    background: var(--accent-t);
+    width: 4px;
+    height: 36px;
+    border-radius: var(--r-full);
+    background: var(--fg3);
     opacity: 0;
-    transition: opacity var(--dur-quick, 120ms) ease;
+    transform: translateY(-50%) scaleY(0.6);
+    transition: opacity var(--dur-quick, 120ms) ease, transform var(--dur-quick, 120ms) ease, background-color var(--dur-quick, 120ms) ease;
   }
 
   .composer-width-handle:hover::after,
-  .composer-width-handle:focus-visible::after,
+  .composer-width-handle:focus-visible::after {
+    opacity: 0.7;
+    transform: translateY(-50%);
+  }
+
   .composer-width-handle[data-dragging]::after {
     opacity: 1;
+    background: var(--accent-t);
+    transform: translateY(-50%);
   }
 
   .composer-height-handle {
@@ -223,19 +231,27 @@
   .composer-height-handle::after {
     content: '';
     position: absolute;
-    inset-inline: 0;
+    left: 50%;
     top: 6px;
-    height: 3px;
-    border-radius: 2px;
-    background: var(--accent-t);
+    width: 36px;
+    height: 4px;
+    border-radius: var(--r-full);
+    background: var(--fg3);
     opacity: 0;
-    transition: opacity var(--dur-quick, 120ms) ease;
+    transform: translateX(-50%) scaleX(0.6);
+    transition: opacity var(--dur-quick, 120ms) ease, transform var(--dur-quick, 120ms) ease, background-color var(--dur-quick, 120ms) ease;
   }
 
   .composer-height-handle:hover::after,
-  .composer-height-handle:focus-visible::after,
+  .composer-height-handle:focus-visible::after {
+    opacity: 0.7;
+    transform: translateX(-50%);
+  }
+
   .composer-height-handle[data-dragging]::after {
     opacity: 1;
+    background: var(--accent-t);
+    transform: translateX(-50%);
   }
 
   @media (prefers-reduced-motion: reduce) {

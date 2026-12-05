@@ -13,13 +13,18 @@
     width: 100%;
     min-height: 0;
   }
-  .t3-cmd__surface {
+  .t3-cmd .t3-cmd__surface {
+    --chat-composer-attachment-overlap: 0px;
     display: flex;
     flex-direction: column;
     width: 100%;
     min-height: 0;
-    padding-bottom: var(--chat-composer-attachment-overlap);
     overflow: hidden;
+  }
+  .t3-cmd .t3-cmd__surface::before {
+    border-bottom-width: 0;
+    background: color-mix(in oklab, var(--chat-composer-attached-surface) var(--glass-opacity), transparent);
+    mask-image: none;
   }
   .t3-cmd__error {
     display: flex;

@@ -106,4 +106,18 @@
     overflow-x: clip;
     color: var(--root-fg2);
   }
+
+  .t3-composer-shell:has([data-command-menu]),
+  .t3-composer-shell:has([data-command-menu])::before,
+  .t3-composer-shell:has([data-command-menu]) .t3-composer-host,
+  .t3-composer-shell:has([data-command-menu]) .t3-composer-host::before,
+  .t3-composer-shell:has([data-command-menu]) .t3-composer-host::after,
+  .t3-composer-shell:has([data-command-menu]) .t3-composer-main,
+  .t3-composer-shell:has([data-command-menu]) .t3-composer-main::after {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+  .t3-composer-shell:has([data-command-menu]) .composer-height-handle::after {
+    opacity: 0;
+  }
 }
