@@ -2,7 +2,7 @@
 import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
-  const { traceRounds } = await compile('src/renderer/src/features/workbench/trace-model.ts')
+  const { traceRounds, traceRoundStats } = await compile('src/renderer/src/features/workbench/trace-model.ts')
   const call = (id, extra = {}) => ({ id, name: 'bash', status: 'ok', args: {}, ...extra })
   const rounds = traceRounds([
     { id: 'ctx', role: 'note', text: 'Context' },
@@ -17,6 +17,9 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(nested?.depth === 1 && nested.failed && nested.ms === 330 && nested.messageId === 'b', '保留跨消息子调用、失败和原始定位')
   ok(rounds[1].events.find((event) => event.call?.id === 'outer')?.ms === null, '不补造未记录的工具耗时')
   ok(rounds[2].events[0].kind === 'user', '纯附件输入仍然保留轮次')
+
+  const stats = traceRoundStats(rounds[1])
+  ok(stats.steps === 1 && stats.failed === 1 && stats.ms === null && stats.question === 'First request', '轮摘要：顶层步数、失败数、提问；子调用耗时不重复累计')
 
   const [timed] = traceRounds([
     { id: 'measured', role: 'assistant', text: '', thinking: 'plan', thinkingMs: 3200, elapsedMs: 783000 },

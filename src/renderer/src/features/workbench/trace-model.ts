@@ -59,3 +59,27 @@ export function traceRounds(messages: readonly UIMessage[]): TraceRound[] {
   }
   return groups.filter((group) => group.events.length > 0)
 }
+
+export interface TraceRoundStats {
+  steps: number
+  ms: number | null
+  failed: number
+  question: string
+}
+
+export function traceRoundStats(round: TraceRound): TraceRoundStats {
+  let ms = 0
+  let timed = false
+  let steps = 0
+  let failed = 0
+  for (const event of round.events) {
+    if (event.kind === 'tool' && !event.depth) steps++
+    if (event.failed) failed++
+    if (event.ms !== null && !event.depth) {
+      ms += event.ms
+      timed = true
+    }
+  }
+  const question = round.events.find((event) => event.kind === 'user')?.text.replace(/\s+/g, ' ').trim() ?? ''
+  return { steps, ms: timed ? ms : null, failed, question }
+}

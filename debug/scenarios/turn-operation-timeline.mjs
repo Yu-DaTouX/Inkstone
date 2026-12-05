@@ -59,7 +59,7 @@ export default async function run({ cdp, newSession, waitFor, check, shot }) {
   await click(cdp, count)
   const selected = `${rail} [data-testid="trace-round"][data-selected="true"]`
   await waitFor(hittable(selected), 5000)
-  check('点操作数在右栏打开轨迹并定位第 43 轮', await ev(`${textOf(selected)} === '第 43 轮' && document.querySelector('#rp-tab-trace')?.getAttribute('aria-selected') === 'true'`))
+  check('点操作数在右栏打开轨迹并定位第 43 轮', await ev(`${textOf(selected)}?.startsWith('第 43 轮') && document.querySelector('#rp-tab-trace')?.getAttribute('aria-selected') === 'true'`))
   const thinkingRow = `${rail} ${row}[data-kind="thinking"]`
   await waitFor(`document.querySelectorAll(${JSON.stringify(thinkingRow)}).length === 2`, 3000)
   const times = await ev(`[...document.querySelectorAll(${JSON.stringify(thinkingRow)})].map(el => el.querySelector('.rp-trace-duration').textContent)`)
