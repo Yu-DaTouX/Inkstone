@@ -674,7 +674,7 @@
   "quota.resume.leftM": "{m} 分钟",
   "quota.resume.cancelAuto": "取消自动续跑",
   "quota.resume.kicker": "自动续跑",
-  "quota.resume.now": "重试",
+  "quota.resume.now": "立即重试",
   "quota.stale": "读取失败：{msg} · 下面是上次的数据",
   "quota.credentialsUnreadable": "账号凭据读取失败，部分账号未显示，见「设置 › 模型」",
   "quota.usedInline": "已用 {pct}%",

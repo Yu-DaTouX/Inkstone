@@ -674,7 +674,7 @@
   "quota.resume.leftM": "{m} min",
   "quota.resume.cancelAuto": "Cancel auto-resume",
   "quota.resume.kicker": "Auto-resume",
-  "quota.resume.now": "Retry",
+  "quota.resume.now": "Retry now",
   "quota.stale": "Read failed: {msg} · showing last data",
   "quota.credentialsUnreadable": "Saved account credentials could not be read; some accounts are hidden. See Settings › Models",
   "quota.usedInline": "{pct}% used",

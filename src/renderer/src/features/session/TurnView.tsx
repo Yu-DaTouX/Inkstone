@@ -461,7 +461,7 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
           </AnimatedHeight>
           {decision && split?.reply && answer !== undefined ? <DecisionBlock arrive={arrived} question={decision.question} sourceCwd={split.reply.response?.sourceCwd} sessionId={sessionId} messageId={split.reply.response?.id ?? split.reply.id} answer={answer} outcome={outcome} readOnly={readOnly} /> : null}
           {streaming ? null : errorCard}
-          {tail && !streaming && !readOnly ? <QuotaResumeNotice sessionId={sessionId} /> : null}
+          {tail && !streaming && !readOnly && !turn.error ? <QuotaResumeNotice sessionId={sessionId} /> : null}
           {runEnded ? <TurnMeta turn={sourceTurn} readOnly={readOnly} segments={runTurn.segments} waitMs={runTurn.waitMs} elapsedMs={turnElapsedMs} alertFailures={failuresAlert} /> : null}
           {compactionSpot !== null ? <CompactCommandEcho /> : null}
           {showCompaction ? <CompactionMarker /> : null}

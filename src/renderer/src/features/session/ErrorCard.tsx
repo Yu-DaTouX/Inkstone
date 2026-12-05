@@ -2,6 +2,8 @@ import { createContext, useContext, useEffect, useRef, useState, type JSX } from
 import { useI18n } from '../../i18n'
 import { pushNotice, useStore } from '../../state/store'
 import { refreshLiveQuota, useLiveQuota } from '../../state/live-quota'
+import { quotaAutoBlocked } from '../../state/slices/quota-resume'
+import { QuotaResumeNotice } from './QuotaResumeNotice'
 import { blockedQuotaWindows, isQuotaWaitError } from '../../../../shared/quota-resume'
 import { EMPTY_MODEL_ERROR_NOTICE, modelErrorCause, modelErrorResetTime, TRUNCATED_OUTPUT_NOTICE, type ModelErrorCause } from '../../../../shared/model-errors'
 import { viewMatchesProjectedSession, sessionViewIdentity } from './view-state'
@@ -134,10 +136,13 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
 
   const view = sessionViewIdentity({ peekedSessionId, peekedPath, session })
   const active = viewMatchesProjectedSession(view, session)
+  const waitable = parsed.kind === 'quota' && isQuotaWaitError(model.body) && active && latest && !readOnly && !recovered
+  if (waitable && quotaResume && quotaResume.sessionId === session?.sessionId) return <QuotaResumeNotice sessionId={session?.sessionId} />
+  const withWait: ErrorCardAction[] = waitable && model.quotaScope === 'usage' && !model.actions.includes('wait') ? [...model.actions, 'wait'] : model.actions
   const actions = active && latest && !readOnly && !recovered
-    ? model.actions.filter((action) => (action !== 'retry' || hasPrompt) && (action !== 'wait' || !quotaResume))
+    ? withWait.filter((action) => action !== 'retry' || hasPrompt)
     : []
-  const autoResume = parsed.kind === 'quota' && isQuotaWaitError(model.body) && active && latest && !readOnly && !recovered && !quotaResume
+  const autoResume = waitable && !quotaResume && !quotaAutoBlocked(session?.sessionId)
 
   const run = (action: ErrorCardAction): void => {
     if (action === 'retry') {
@@ -158,7 +163,9 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
       return
     }
     if (action === 'wait') {
-      void armQuotaResume(windowFull)
+      if (arming) return
+      setArming(true)
+      void armQuotaResume(windowFull).finally(() => setArming(false))
       return
     }
     void compact()
@@ -228,21 +235,6 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
   const ordered = [...actions.filter((action) => !PRIMARY_ACTIONS.has(action)), ...actions.filter((action) => PRIMARY_ACTIONS.has(action))]
   const tools = (
     <div className="v3-errorcard-tools">
-      {autoResume ? (
-        <Button
-          size="sm"
-          variant="secondary"
-          className="v3-errorcard-tool"
-          isDisabled={arming}
-          data-testid="v3-error-auto-resume"
-          onPress={() => {
-            setArming(true)
-            void armQuotaResume(windowFull).finally(() => setArming(false))
-          }}
-        >
-          {tt('errorWaitQuota')}
-        </Button>
-      ) : null}
       {bodyParts.raw ? (
         <Button
           size="sm"
@@ -276,6 +268,7 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
             key={action}
             variant={PRIMARY_ACTIONS.has(action) ? 'primary' : 'ghost'}
             data-testid={`v3-error-${action}`}
+            isDisabled={action === 'wait' && arming}
             onPress={() => run(action)}
           >
             {LABEL[action]}

@@ -8,7 +8,7 @@ export default async function run({ cdp, box, newSession, turn, check, waitFor, 
   const lastCard = `[...document.querySelectorAll('[data-testid="v3-error-card"]')].at(-1)`
   const bar = `document.querySelector('[data-testid="quota-resume-bar"]')`
   await newSession(box.project)
-  await ev(`window.__yanStore.getState().patchSettings({ lang: 'zh-CN', theme: 'dark' })`)
+  await ev(`window.__yanStore.getState().patchSettings({ lang: 'zh-CN', theme: 'light' })`)
   await writeFile(box.quotaFixture, JSON.stringify([{
     key: 'debug:fake', source: 'yan', provider: 'fake', name: 'Fake', email: 'demo@example.com', plan: 'max', active: true, status: 'ok', checkedAt: Date.now(),
     windows: [{ id: 'weekly', label: '本周', used: 100, total: 100, durationMs: 7 * 24 * 3600_000, resetAt: Date.now() + 2 * 3600_000 }]
@@ -17,21 +17,20 @@ export default async function run({ cdp, box, newSession, turn, check, waitFor, 
   check('自动续跑默认关闭', (await ev(`window.__yanStore.getState().settings?.quotaAutoResume`)) === undefined)
   await turn('FAILUSAGE 额度测试')
   await waitFor(`(${lastCard})?.dataset.kind === 'quota'`)
-  const button = await ev(`(() => {
-    const button = (${lastCard})?.querySelector('[data-testid="v3-error-auto-resume"]')
-    const card = (${lastCard})?.getBoundingClientRect()
-    const rect = button?.getBoundingClientRect()
-    return button && card && rect ? { label: button.textContent, left: rect.left, center: card.left + card.width / 2 } : null
+  const buttons = await ev(`(() => {
+    const card = ${lastCard}
+    return { wait: card?.querySelectorAll('[data-testid="v3-error-wait"]').length, label: card?.querySelector('[data-testid="v3-error-wait"]')?.textContent }
   })()`)
-  check('额度用完卡片左下角有自动续跑按钮', !!button && button.left < button.center, button)
+  check('额度用完卡片只有一个自动续跑按钮', buttons.wait === 1, buttons)
   await shot('quota-auto-resume-button')
-  await ev(`(${lastCard})?.querySelector('[data-testid="v3-error-auto-resume"]')?.click()`)
+  const cardsBefore = await ev(`document.querySelectorAll('[data-testid="v3-error-card"]').length`)
+  await ev(`(${lastCard})?.querySelector('[data-testid="v3-error-wait"]')?.click()`)
   await waitFor(`!!s.quotaResume && !!${bar}`)
-  check('点击后进入等待，显示自动续跑卡片', true)
+  check('点击后同一张卡原地进入等待（不另起一张）', await ev(`document.querySelectorAll('[data-testid="v3-error-card"]').length === ${cardsBefore} - 1 && document.querySelectorAll('[data-testid="quota-resume-bar"]').length === 1`))
   await shot('quota-auto-resume')
   await ev(`document.querySelector('[data-testid="quota-resume-cancel"]')?.click()`)
   await waitFor(`!s.quotaResume && !${bar}`)
-  check('取消后回到原来的错误卡按钮', await ev(`!!(${lastCard})?.querySelector('[data-testid="v3-error-auto-resume"]')`))
+  check('取消后回到原来的错误卡按钮', await ev(`!!(${lastCard})?.querySelector('[data-testid="v3-error-wait"]')`))
 
   await ev(`window.__yanStore.getState().openSettings()`)
   await sleep(900)
@@ -64,12 +63,13 @@ export default async function run({ cdp, box, newSession, turn, check, waitFor, 
   await waitFor(`!s.quotaResume && !${bar}`)
   await sleep(600)
   check('取消后不会立即重新自动等待', await ev(`!window.__yanStore.getState().quotaResume && !${bar}`))
+  check('取消后错误卡恢复手动按钮', await ev(`!!(${lastCard})?.querySelector('[data-testid="v3-error-wait"]')`))
 
   await turn('FAILQUOTA 余额不足')
   await sleep(800)
   const balance = await ev(`(() => {
     const card = ${lastCard}
-    return { kind: card?.dataset.kind, text: card?.textContent ?? '', button: !!card?.querySelector('[data-testid="v3-error-auto-resume"]'), bar: !!${bar} }
+    return { kind: card?.dataset.kind, text: card?.textContent ?? '', button: !!card?.querySelector('[data-testid="v3-error-wait"]'), bar: !!${bar} }
   })()`)
   check('余额不足不自动等待也不显示按钮', balance.kind === 'quota' && balance.text.includes('余额') && !balance.button && !balance.bar, balance)
 }
