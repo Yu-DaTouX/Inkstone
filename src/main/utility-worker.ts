@@ -39,10 +39,12 @@ export function createUtilityWorker<Message>(options: {
   path: () => string
   serviceName: string
   exitedMessage: () => string
+  idleMs?: number
   hasPending?: () => boolean
   onMessage: (proc: UtilityProcess, message: Message) => void
   onExit: (proc: UtilityProcess) => void
 }) {
+  const idleMs = options.idleMs ?? 10_000
   let child: UtilityProcess | null = null
   let starting: Promise<UtilityProcess> | null = null
   let generation = 0
@@ -71,7 +73,11 @@ export function createUtilityWorker<Message>(options: {
     const launch = (async () => {
       const { utilityProcess } = await import('electron')
       if (born !== generation) throw new Error(options.exitedMessage())
-      const spawned = utilityProcess.fork(options.path(), [], { serviceName: options.serviceName, stdio: 'ignore' })
+      const spawned = utilityProcess.fork(options.path(), [], {
+        serviceName: options.serviceName,
+        execArgv: ['--optimize-for-size'],
+        stdio: 'ignore'
+      })
       spawned.on('message', (message: Message) => options.onMessage(spawned, message))
       spawned.once('exit', () => {
         if (child === spawned) child = null
@@ -93,7 +99,7 @@ export function createUtilityWorker<Message>(options: {
     cancelIdle,
     armIdle() {
       cancelIdle()
-      if (options.hasPending?.() === false) idleTimer = setTimeout(stop, 30_000)
+      if (options.hasPending?.() === false) idleTimer = setTimeout(stop, idleMs)
     },
     isCurrent: (proc: UtilityProcess) => child === proc,
     stopIfCurrent(proc: UtilityProcess) {

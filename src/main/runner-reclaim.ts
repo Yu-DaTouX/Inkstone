@@ -1,9 +1,9 @@
 import type { SessionState, VisibleRunnerSession } from '../shared/ipc'
 
-export const IDLE_RECLAIM_AFTER_MS = 10 * 60_000
-export const IDLE_RECLAIM_SCAN_MS = 60_000
-export const IDLE_RECLAIM_PRESSURE_MS = 60_000
-export const MEMORY_PRESSURE_FREE_BYTES = 2 * 1024 * 1024 * 1024
+export const IDLE_RECLAIM_AFTER_MS = 3 * 60_000
+export const IDLE_RECLAIM_SCAN_MS = 30_000
+export const IDLE_RECLAIM_PRESSURE_MS = 30_000
+export const MEMORY_PRESSURE_FREE_BYTES = 4 * 1024 * 1024 * 1024
 
 export function idleReclaimAfterMs(freeBytes: number | undefined): number {
   return freeBytes !== undefined && Number.isFinite(freeBytes) && freeBytes < MEMORY_PRESSURE_FREE_BYTES ? IDLE_RECLAIM_PRESSURE_MS : IDLE_RECLAIM_AFTER_MS

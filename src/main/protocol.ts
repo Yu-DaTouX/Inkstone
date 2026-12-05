@@ -285,7 +285,12 @@ export class PiRpc extends EventEmitter {
       this.exitDrainTimer = null
     }
 
-    const rpcArgs = [...this.probe.args, '--mode', 'rpc', ...(this.opts.args ?? [])]
+    const optimizeForSize =
+      !ignoresElectronRunAsNode(this.opts.runtime) &&
+      this.probe.cmd === process.execPath &&
+      this.probe.args.length > 0 &&
+      !this.probe.args.includes('--optimize-for-size')
+    const rpcArgs = [...(optimizeForSize ? ['--optimize-for-size'] : []), ...this.probe.args, '--mode', 'rpc', ...(this.opts.args ?? [])]
 
     const env: NodeJS.ProcessEnv = {
       ...(this.opts.inheritEnv === false ? {} : process.env),

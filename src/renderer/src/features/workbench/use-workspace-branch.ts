@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-export const BRANCH_REFRESH_MS = 10_000
+export const BRANCH_REFRESH_MS = 30_000
 
 export interface WorkspaceGitSnapshot {
   branch: string | null

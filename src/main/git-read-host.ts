@@ -72,6 +72,7 @@ const worker = createUtilityWorker({
   path: workerPath,
   serviceName: 'Inkstone git',
   exitedMessage,
+  idleMs: 8_000,
   hasPending: pending.hasPending,
   onMessage,
   onExit: (proc) => pending.fail(proc, () => new WorkerExitError(exitedMessage()))

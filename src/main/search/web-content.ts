@@ -40,7 +40,11 @@ export async function parseWebContent(job: WebContentJob, signal: AbortSignal): 
 async function startParser(job: WebContentJob, signal: AbortSignal): Promise<WebContentResult> {
   const { utilityProcess } = await import('electron')
   signal.throwIfAborted()
-  const child = utilityProcess.fork(join(dirname(fileURLToPath(import.meta.url)), 'web-content-worker.js'), [], { serviceName: 'Inkstone web reader', stdio: 'ignore' })
+  const child = utilityProcess.fork(join(dirname(fileURLToPath(import.meta.url)), 'web-content-worker.js'), [], {
+    serviceName: 'Inkstone web reader',
+    execArgv: ['--optimize-for-size'],
+    stdio: 'ignore'
+  })
   return new Promise((resolve, reject) => {
     let settled = false
     const finish = (error?: Error, value?: WebContentResult): void => {

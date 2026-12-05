@@ -28,6 +28,7 @@ const worker = createUtilityWorker({
   path: workerPath,
   serviceName: 'Inkstone usage stats',
   exitedMessage,
+  idleMs: 5_000,
   hasPending: pending.hasPending,
   onMessage(_proc, message: { id?: unknown; value?: unknown; error?: unknown } | null) {
     if (!message) return
