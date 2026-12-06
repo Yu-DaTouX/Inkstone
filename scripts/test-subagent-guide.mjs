@@ -17,7 +17,7 @@ assert.doesNotMatch(searchOnly, /artifact/, '没开放预览就不提预览')
 assert.equal(subagentCapabilityGuide(['danger.confirm', 'danger.prefs']), '', '只有审批通道时不注入命令指南')
 
 const day = new Date(2026, 10, 4)
-assert.match(environmentGuide(day, 'win32', undefined, true), /run `pwsh`/, '装了 pwsh 时提示用 pwsh')
+assert.match(environmentGuide(day, 'win32', undefined, true), /`pwsh` for PowerShell 7/, '装了 pwsh 时提示用 pwsh')
 assert.doesNotMatch(environmentGuide(day, 'win32', undefined, false), /pwsh/, '没装 pwsh 时不提')
 assert.doesNotMatch(environmentGuide(day, 'win32', 'powershell', true), /pwsh/, 'PowerShell 回退模式不追加 bash 下的 pwsh 提示')
 assert.doesNotMatch(environmentGuide(day, 'darwin', undefined, true), /pwsh/, '非 Windows 不提')

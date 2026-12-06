@@ -132,9 +132,9 @@ await withTestDir('yan-mcp-image-', async (root) => {
   const visionGuide = guide.computerUseGuide({ input: ['text', 'image'] })
   const unknownGuide = guide.computerUseGuide(undefined)
   ok(textGuide !== visionGuide, '纯文字模型与支持图片的模型文本不同')
-  ok(/never call Screenshot/.test(textGuide) && /use_vision=false/.test(textGuide) && /switch to a model/.test(textGuide), '纯文字模型：只用 Snapshot，建议换模型')
+  ok(/never call Screenshot/.test(textGuide) && /use_vision=false/.test(textGuide) && /switch models/.test(textGuide), '纯文字模型：只用 Snapshot，建议换模型')
   ok(!/read tool/.test(textGuide), '纯文字模型：不提 read 打开图片')
-  ok(/read tool/.test(visionGuide) && /python/.test(visionGuide) && /saved as files/.test(visionGuide), '支持图片：用 read 打开保存的文件')
+  ok(/read tool/.test(visionGuide) && /do not write screenshot scripts/.test(visionGuide) && /open the saved image/.test(visionGuide), '支持图片：用 read 打开保存的文件')
   ok(unknownGuide === visionGuide && guide.COMPUTER_USE_GUIDE === visionGuide, '拿不到 model 时按支持图片处理，常量保持兼容')
   ok(guide.computerUseGuide({ input: [] }) === textGuide, 'input 为空数组视为纯文字')
 

@@ -97,13 +97,13 @@ export class SessionLogStore<Entry> {
   }
 
   private sanitizeDocument(raw: unknown): SessionLogDocument<Entry> {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('会话日志文档结构无效')
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid session log document')
     const doc = raw as Record<string, unknown>
     if (typeof doc.version === 'number' && Number.isInteger(doc.version) && doc.version > 1) throw new UnsupportedVersionError()
-    if (doc.version !== 1 || !doc.sessions || typeof doc.sessions !== 'object' || Array.isArray(doc.sessions)) throw new Error('会话日志文档结构无效')
+    if (doc.version !== 1 || !doc.sessions || typeof doc.sessions !== 'object' || Array.isArray(doc.sessions)) throw new Error('Invalid session log document')
     const out = { ...unknownFields(doc, DOCUMENT_KEYS), ...emptyDocument<Entry>() }
     for (const [sessionId, list] of Object.entries(doc.sessions)) {
-      if (!isSafeSessionId(sessionId) || !Array.isArray(list)) throw new Error('会话日志会话结构无效')
+      if (!isSafeSessionId(sessionId) || !Array.isArray(list)) throw new Error('Invalid session log entries')
       const entries = list.map((item, index) => this.sanitizeEntry(item, sessionId, index)).filter((item): item is Entry => item !== null)
       if (entries.length) out.sessions[sessionId] = entries.slice(-this.perSessionLimit)
     }
