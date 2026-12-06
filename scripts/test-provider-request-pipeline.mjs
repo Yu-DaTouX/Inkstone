@@ -18,7 +18,7 @@ const REF = option('--ref')
 const UPDATE = argv.includes('--update')
 const ONLY = option('--only')
 const LOAD_ORDER = ['commandcode.js', 'prompt-suggestion.js', 'context-usage.js']
-const CLI = join(selectedPiRuntime(join(REPO, 'resources', 'pi-runtime')), 'dist', 'bundle', 'cli.js')
+const CLI = join(selectedPiRuntime(option('--runtime') ?? join(REPO, 'resources', 'pi-runtime')), 'dist', 'bundle', 'cli.js')
 const FAR_FUTURE = 4102444800000
 
 const USER_EXTENSION = `export default function fixtureUser(pi) {
