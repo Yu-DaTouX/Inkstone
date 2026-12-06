@@ -602,8 +602,11 @@ async function main() {
     const lineParts = partsLine ? [].concat(partsLine.props.children).flat().filter((child) => child && typeof child === 'object') : []
     ok(lineParts[0]?.props?.className === 'v3-process-count' && !lineParts.some((part) => part.type?.name === 'ProcessStrip'), '分组摘要行先是做了什么，不带时间条', lineParts.map((part) => part.type?.name ?? part.props?.className))
     const metaParts = done.meta ? [done.meta.props.children].flat(Infinity).filter((child) => child && typeof child === 'object') : []
-    ok(metaParts[0]?.type?.name === 'ProcessStrip' && metaParts[1]?.props?.['data-testid'] === 'v3-turn-actions', '时间条与操作数排在轮尾元信息行最前', metaParts.map((part) => part.type?.name ?? part.props?.['data-testid'] ?? part.props?.className))
-    const metaFailed = (meta) => (meta ? [meta.props.children].flat(Infinity).find((child) => child?.props?.['data-testid'] === 'v3-turn-failed') : null)
+    ok(metaParts[0]?.type?.name === 'TurnOperationTimeline' && metaParts[0].props.actions > 0, '时间条与操作数排在轮尾元信息行最前', metaParts.map((part) => part.type?.name ?? part.props?.['data-testid'] ?? part.props?.className))
+    const metaFailed = (meta) => {
+      const failure = meta && [meta.props.children].flat(Infinity).find((child) => child?.type?.name === 'TurnOperationFailure')
+      return failure && failure.type(failure.props)
+    }
     ok(!!metaFailed(done.meta) && metaFailed(done.meta).props['data-alert'] === undefined, '轮尾失败数：正常收尾不标红', metaFailed(done.meta)?.props)
     ok(metaFailed(processOf({ ...base, terminalReason: 'failed' }).meta)?.props['data-alert'] === true, '轮尾失败数：以失败结束时标红')
     ok(done.el?.props.alertFailures === false && !!done.failed && !String(done.failed.props.className).includes('err'), '正常收尾：失败计数用次级文字色，不标红', done.failed?.props.className)

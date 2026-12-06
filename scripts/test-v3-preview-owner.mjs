@@ -146,6 +146,7 @@ export default {}
 `
 
 const UI_STUB = `export function IconButton(props){ return { type: 'button', props: { ...props, 'data-testid': 'icon:' + String(props['aria-label']) } } }
+export function SegmentedControl(props){ return { type: 'div', props: { children: props.options.map(o => ({ type: 'button', props: { 'data-testid': o.testId, 'aria-pressed': props.value === o.value, onClick: () => props.onChange(o.value) } })) } } }
 export function Skeleton(){ return null }
 export function Badge(){ return null }
 export function Button(){ return null }
@@ -205,6 +206,7 @@ const STUB_PATHS = {
   'src/renderer/src/state/store.ts': STORE_STUB,
   'src/renderer/src/features/session/Markdown.tsx': 'export function Markdown(p){ return { type: "div", props: { children: p.text } } }',
   'src/renderer/src/features/session/RemoteImage.tsx': 'const summary = { blocked: 0, loading: 0, failed: 0, hosts: [] }\nexport function RemoteImageGroupScope(p){ return p.children }\nexport function useRemoteImageGroup(){ return { summary: () => summary } }\nexport function useRemoteImageGroupSummary(){ return summary }',
+  'src/renderer/src/features/preview/CodeView.tsx': 'export function CodeView(p){ return { type: "pre", props: { children: p.text } } }',
   'src/renderer/src/features/editor/LazyCodeEditor.tsx': 'export function CodeEditor(){ return null }',
   'src/renderer/src/features/preview/LazyPdfView.tsx': 'export function PdfView(){ return null }',
   'src/renderer/src/features/preview/HtmlCanvas.tsx': 'export function HtmlCanvas(){ return null }',
@@ -534,35 +536,33 @@ async function main() {
     ok(!!listed && listed.tabs.length === 2 && listed.active === 'C:/proj/a/b.md', '标签条与绑定一致（不是单个无绑定标签）', listed)
   }
 
-  group('编辑器：读文件被拒绝时给出失败提示，不停在空编辑态')
+  group('编辑器：可编辑副本读取失败时保留只读内容')
   {
     newRuntime()
     setStore({ sessionId: 'sess-a', messages: [] })
     calls.readEditable.length = 0
-    let tree = await settle({ owner: OWNER_A, path: 'C:/proj/a/note.txt' })
-    const find = (label) => collect(tree, (n) => n.props && n.props['data-testid'] === `icon:${label}`)[0]
-    const toggle = find('编辑')
-    ok(!!toggle && typeof toggle.props.onPress === 'function', '可编辑文件出现编辑按钮', treeText(tree).slice(0, 200))
-    editReject.add('C:/abs/note.txt')
-    toggle.props.onPress()
-    tree = await settle({ owner: OWNER_A, path: 'C:/proj/a/note.txt' })
-    ok(calls.readEditable.length === 1 && calls.readEditable[0].abs === 'C:/abs/note.txt', '点编辑按绝对路径读取一次', calls.readEditable)
-    ok(treeText(tree).includes('保存失败'), '读取被拒绝时编辑栏显示保存失败')
-    editReject.delete('C:/abs/note.txt')
+    editReject.add('C:/abs/note.md')
+    const props = { owner: OWNER_A, path: 'C:/proj/a/note.md' }
+    let tree = await settle(props)
+    collect(tree, (n) => n.props?.['data-testid'] === 'v3-preview-mode-raw')[0].props.onClick()
+    tree = await settle(props)
+    ok(calls.readEditable.length === 1 && calls.readEditable[0].abs === 'C:/abs/note.md', '源码模式按绝对路径读取一次', calls.readEditable)
+    ok(treeText(tree).includes('content:C:/proj/a/note.md'), '可编辑副本被拒绝时仍可阅读文件')
+    editReject.delete('C:/abs/note.md')
   }
 
-  group('切换文件时复位「查看源码」选择')
+  group('切换文件时复位源码模式')
   {
     newRuntime()
     setStore({ sessionId: 'sess-a', messages: [] })
-    const labels = (tree) => collect(tree, (n) => n.props && typeof n.props['aria-label'] === 'string' && n.props['data-testid'] === `icon:${n.props['aria-label']}`).map((n) => n.props['aria-label'])
+    const raw = (tree) => collect(tree, (n) => n.props?.['data-testid'] === 'v3-preview-mode-raw')[0]
     let tree = await settle({ owner: OWNER_A, path: 'C:/proj/a/note.md' })
-    ok(labels(tree).includes('查看源码'), '文档默认按阅读模式显示', labels(tree))
-    collect(tree, (n) => n.props && n.props['data-testid'] === 'icon:查看源码')[0].props.onPress()
+    ok(raw(tree)?.props['aria-pressed'] === false, '文档默认按阅读模式显示')
+    raw(tree).props.onClick()
     tree = await settle({ owner: OWNER_A, path: 'C:/proj/a/note.md' })
-    ok(labels(tree).includes('阅读模式') && !labels(tree).includes('查看源码'), '手动切到源码模式', labels(tree))
+    ok(raw(tree)?.props['aria-pressed'] === true, '手动切到源码模式')
     tree = await settle({ owner: OWNER_A, path: 'C:/proj/a/other.md' })
-    ok(labels(tree).includes('查看源码') && !labels(tree).includes('阅读模式'), '换一个文件后回到阅读模式', labels(tree))
+    ok(raw(tree)?.props['aria-pressed'] === false, '换一个文件后回到阅读模式')
   }
 
   await rm(outdir, { recursive: true, force: true })
