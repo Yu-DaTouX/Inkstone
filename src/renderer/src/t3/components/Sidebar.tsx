@@ -158,7 +158,7 @@ export interface SidebarThreadListProps {
   settledExpanded?: boolean
   settledRouteThreadKey?: string | null
   showMore?: { label: string; disabled: boolean; onShowMore: () => void }
-  projectFolders: readonly SidebarProjectFolderView[]
+  projectFolders: readonly SidebarProjectFolderView[] | null
   folderRowsMultiline?: boolean
   onToggleFolder?: (projectKey: string) => void
   onShowMoreInFolder?: (projectKey: string) => void
@@ -205,7 +205,8 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
       over === null ? t('sidebar.t3.dnd.cancelled', { name: dragLabel(active.id) }) : t('sidebar.t3.dnd.dropped', { name: dragLabel(active.id), target: dropName(over.id) }),
     onDragCancel: ({ active }: { active: { id: string | number } }) => t('sidebar.t3.dnd.cancelled', { name: dragLabel(active.id) })
   }
-  const hasProjectFolders = props.projectFolders.length > 0
+  const flatLayout = props.projectFolders === null
+  const hasProjectFolders = props.projectFolders !== null && props.projectFolders.length > 0
   const shelves = props.shelves ?? { working: true, snoozed: true, settled: true }
   const routeThreadKey = props.settledRouteThreadKey ?? null
   const hasAnyRow =
@@ -301,7 +302,7 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
     }
   }, [])
 
-  const folderKey = props.projectFolders.map((folder) => `${folder.projectKey}:${folder.threadKeys.join(',')}`).join('|')
+  const folderKey = props.projectFolders?.map((folder) => `${folder.projectKey}:${folder.threadKeys.join(',')}`).join('|')
   const completedKey = sections.completed.join('\n')
 
   useLayoutEffect(() => {
@@ -451,7 +452,7 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
       ? props.folderRowsMultiline
         ? 'folder-multiline'
         : 'folder'
-      : section === 'pinned' || section === 'working'
+      : section === 'pinned' || section === 'working' || (flatLayout && section === 'active')
         ? 'card'
         : 'slim'
 
@@ -468,7 +469,7 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
   }
   for (const item of items) {
     if (item.kind === 'thread') {
-      if (item.section === 'active') continue
+      if (item.section === 'active' && !flatLayout) continue
       nodes.push(
         <SortableRowSlot
           key={item.key}
@@ -524,6 +525,26 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
         )
         break
       case 'active-placeholder':
+        if (props.projectFolders === null) {
+          nodes.push(
+            <SidebarSectionPlaceholder
+              key="active-placeholder"
+              marker="active-placeholder"
+              label={labels.active}
+              showHint={
+                from !== null &&
+                !dragOutside &&
+                (sections.active.length === 0 ||
+                  (from === 'active' &&
+                    sections.active.length === 1 &&
+                    dragTargetSection !== null &&
+                    dragTargetSection !== 'active'))
+              }
+              isDropTarget={!dragOutside && dragTargetSection === 'active'}
+            />
+          )
+          break
+        }
         for (const folder of props.projectFolders) {
           nodes.push(
             <SidebarProjectFolderHeader

@@ -234,6 +234,7 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
     }
   }, [])
   const shortcutOverrides = useStore((s) => s.settings?.shortcutOverrides)
+  const flatLayout = useStore((s) => s.settings?.sidebarLayout === 'flat')
   const conn = useStore((s) => s.conn)
   const connDetail = useStore((s) => s.connDetail)
   const currentSessionFile = useStore((s) => s.session?.sessionFile)
@@ -356,7 +357,8 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
   useSessionJump(asideRef, jumpToPath)
   useSessionFileDrop(asideRef, t)
 
-  const projectFolders = useMemo<SidebarProjectFolderView[]>(() => {
+  const projectFolders = useMemo<SidebarProjectFolderView[] | null>(() => {
+    if (flatLayout) return null
     const grouped = new Map<string, SidebarThreadView[]>()
     for (const view of sections.active) {
       const list = grouped.get(view.projectId)
@@ -391,7 +393,7 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
         manageable: project !== undefined
       }
     })
-  }, [activeKey, collapsedFolders, folderVisible, now, own.attention, own.showMore, projectFilter, projects, sections.active, statusFilter, text.groupUngrouped])
+  }, [activeKey, collapsedFolders, flatLayout, folderVisible, now, own.attention, own.showMore, projectFilter, projects, sections.active, statusFilter, text.groupUngrouped])
 
   const showMoreInFolder = useCallback((projectKey: string): void => {
     setFolderVisible((previous) => ({ ...previous, [projectKey]: (previous[projectKey] ?? FOLDER_PAGE_SIZE) + FOLDER_PAGE_SIZE }))
@@ -537,8 +539,8 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
   }, [sections.settled, settledVisible, activeKey])
   const listSectionKeys = useMemo(() => {
     const keys = (views: SidebarThreadView[]) => views.map((view) => scopedKeyOf(view.id))
-    return { completed: keys(sections.completed), pinned: keys(sections.pinned), active: projectFolders.flatMap((folder) => folder.threadKeys), working: keys(sections.working), snoozed: keys(sections.snoozed), settled: keys(settledShown) }
-  }, [projectFolders, sections.completed, sections.pinned, sections.working, sections.snoozed, settledShown])
+    return { completed: keys(sections.completed), pinned: keys(sections.pinned), active: projectFolders?.flatMap((folder) => folder.threadKeys) ?? keys(sections.active), working: keys(sections.working), snoozed: keys(sections.snoozed), settled: keys(settledShown) }
+  }, [projectFolders, sections.active, sections.completed, sections.pinned, sections.working, sections.snoozed, settledShown])
   const settledRemaining = Math.max(0, sections.settled.length - settledShown.length)
   const undoNotice = undo.text === null ? null : { text: undo.text, label: undo.label, undo: undo.undo }
   const menuView = sessionMenu === null ? null : viewByKey.get(sessionMenu.key)
