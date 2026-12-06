@@ -1,22 +1,17 @@
-export const ONBOARDING_STEP_IDS = ['welcome', 'theme', 'sound', 'auth', 'context', 'done'] as const
+export const ONBOARDING_STEP_IDS = ['welcome', 'auth', 'alerts', 'start'] as const
 
 export type OnboardingStepId = (typeof ONBOARDING_STEP_IDS)[number]
 
-export type OnboardingStepKind = 'intro' | 'setting' | 'auth' | 'outro'
-
 export interface OnboardingStepDef {
   readonly id: OnboardingStepId
-  readonly kind: OnboardingStepKind
   readonly skippable: boolean
 }
 
 export const ONBOARDING_STEPS: readonly OnboardingStepDef[] = [
-  { id: 'welcome', kind: 'intro', skippable: false },
-  { id: 'theme', kind: 'setting', skippable: true },
-  { id: 'sound', kind: 'setting', skippable: true },
-  { id: 'auth', kind: 'auth', skippable: false },
-  { id: 'context', kind: 'setting', skippable: true },
-  { id: 'done', kind: 'outro', skippable: false }
+  { id: 'welcome', skippable: false },
+  { id: 'auth', skippable: true },
+  { id: 'alerts', skippable: true },
+  { id: 'start', skippable: false }
 ]
 
 export const ONBOARDING_STEP_COUNT = ONBOARDING_STEPS.length
@@ -59,4 +54,27 @@ export function isSkippableStep(index: number): boolean {
 
 export function stepProgress(index: number): { n: number; total: number } {
   return { n: clampStepIndex(index) + 1, total: ONBOARDING_STEP_COUNT }
+}
+
+export type OnboardingTheme = 'light' | 'dark' | 'oled'
+
+export function themeChoiceOf(settings: { theme?: string; darkStyle?: string } | null | undefined): OnboardingTheme {
+  if (settings?.theme === 'light') return 'light'
+  return settings?.darkStyle === 'oled' ? 'oled' : 'dark'
+}
+
+export function themePatch(choice: OnboardingTheme): { theme: 'light' } | { theme: 'dark'; darkStyle: 'gray' | 'oled' } {
+  return choice === 'light' ? { theme: 'light' } : { theme: 'dark', darkStyle: choice === 'oled' ? 'oled' : 'gray' }
+}
+
+export const FEATURED_KEY_PROVIDERS: Record<'zh-CN' | 'en-US', readonly string[]> = {
+  'zh-CN': ['deepseek', 'moonshotai-cn', 'zai-coding-cn', 'volcengine-ark', 'minimax-cn', 'openai', 'google'],
+  'en-US': ['openai', 'google', 'deepseek', 'openrouter-key', 'xai-api', 'mistral', 'moonshotai']
+}
+
+export function orderKeyProviders<T extends { id: string }>(providers: readonly T[], featured: readonly string[]): { featured: T[]; rest: T[] } {
+  const byId = new Map(providers.map((p) => [p.id, p]))
+  const top = featured.map((id) => byId.get(id)).filter((p): p is T => p !== undefined)
+  const picked = new Set(top.map((p) => p.id))
+  return { featured: top, rest: providers.filter((p) => !picked.has(p.id)) }
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, type ReactElement } from 'react'
 import { AUTO_COMPACT_STEPS } from '../../../../shared/context-limits'
 import { contextMarkerY, startIllustration, type IllustrationEngine, type IllustrationState } from './illustration-engine'
-import { stepIndexOf, type OnboardingStepId } from './onboarding-model'
+import type { OnboardingStepId } from './onboarding-model'
 import type { OnboardingText } from './onboarding-text'
 
 export interface OnboardingIllustrationProps {
@@ -11,18 +11,23 @@ export interface OnboardingIllustrationProps {
   soundOn: boolean
   volume: number
   authed: boolean
-  limit: number
 }
+
+type ArtScene = 'welcome' | 'theme' | 'sound' | 'auth' | 'context' | 'done'
+
+// The engine addresses scenes by their DOM order below, so this list must match the <g data-scene> order.
+const ART_SCENES: readonly ArtScene[] = ['welcome', 'theme', 'sound', 'auth', 'context', 'done']
+
+const SCENE_OF: Record<OnboardingStepId, ArtScene> = {
+  welcome: 'theme',
+  auth: 'auth',
+  alerts: 'sound',
+  start: 'done'
+}
+
+const CONTEXT_LIMIT_INDEX = 0
 
 const kTokens = (n: number): string => `${Math.round(n / 1000)}k`
-
-function nearestLimitIndex(limit: number): number {
-  let best = 0
-  AUTO_COMPACT_STEPS.forEach((value, i) => {
-    if (Math.abs(value - limit) < Math.abs(AUTO_COMPACT_STEPS[best] - limit)) best = i
-  })
-  return best
-}
 
 function waveLevel(soundOn: boolean, volume: number): number {
   if (!soundOn || volume <= 0) return 0
@@ -35,28 +40,24 @@ function artLabel(text: OnboardingText, step: OnboardingStepId): string {
   switch (step) {
     case 'welcome':
       return text.artWelcome
-    case 'theme':
-      return text.artTheme
-    case 'sound':
-      return text.artSound
     case 'auth':
       return text.artAuth
-    case 'context':
-      return text.artContext
-    case 'done':
-      return text.artDone
+    case 'alerts':
+      return text.artAlerts
+    case 'start':
+      return text.artStart
   }
 }
 
 const sameState = (a: IllustrationState, b: IllustrationState): boolean =>
   a.scene === b.scene && a.light === b.light && a.soundOn === b.soundOn && a.authed === b.authed && a.limitIndex === b.limitIndex
 
-export function OnboardingIllustration({ step, text, light, soundOn, volume, authed, limit }: OnboardingIllustrationProps): ReactElement {
+export function OnboardingIllustration({ step, text, light, soundOn, volume, authed }: OnboardingIllustrationProps): ReactElement {
   const boxRef = useRef<HTMLDivElement>(null)
   const svgRef = useRef<SVGSVGElement>(null)
   const engineRef = useRef<IllustrationEngine | null>(null)
-  const limitIndex = nearestLimitIndex(limit)
-  const scene = stepIndexOf(step)
+  const limitIndex = CONTEXT_LIMIT_INDEX
+  const scene = ART_SCENES.indexOf(SCENE_OF[step])
   const state = useMemo<IllustrationState>(
     () => ({ scene, light, soundOn, authed, limitIndex }),
     [scene, light, soundOn, authed, limitIndex]
@@ -82,7 +83,7 @@ export function OnboardingIllustration({ step, text, light, soundOn, volume, aut
   }, [state])
 
   const waves = waveLevel(soundOn, volume)
-  const on = (id: OnboardingStepId): '1' | '0' => (step === id ? '1' : '0')
+  const on = (id: ArtScene): '1' | '0' => (SCENE_OF[step] === id ? '1' : '0')
 
   return (
     <div className="v3-ob-art" ref={boxRef} data-testid="v3-ob-art">
