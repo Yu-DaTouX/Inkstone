@@ -212,6 +212,7 @@ export function AppearanceSettings(): ReactElement {
   const reduceMotion = settings?.reduceMotion === true
   const sendKey: SendKeyChoice = settings?.sendKey === 'ctrlEnter' ? 'ctrlEnter' : 'enter'
   const tiles = settings?.workspaceTiles !== false
+  const streamPlan = settings?.streamPlanCard !== false
   const smoothText = settings?.smoothText === true
   const files = filesText(lang)
   const hiddenStore = filesHiddenStore()
@@ -265,6 +266,15 @@ export function AppearanceSettings(): ReactElement {
           isSelected={tiles}
           onChange={(next) => void patchSettings({ workspaceTiles: next }).catch(() => undefined)}
           testId="v3-workspace-tiles-toggle"
+        />
+
+        <SwitchRow
+          settingId="appearance-stream-plan"
+          label={text.streamPlanCard}
+          description={text.streamPlanCardDesc}
+          isSelected={streamPlan}
+          onChange={(next) => void patchSettings({ streamPlanCard: next }).catch(reportSaveFailure)}
+          testId="v3-stream-plan-toggle"
         />
       </SettingsGroup>
 

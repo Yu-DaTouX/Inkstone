@@ -7,6 +7,7 @@ import { Markdown } from './Markdown'
 import { useAppearDelay } from './reply-appear'
 import { TurnArtifacts } from './MessageParts'
 import { SuggestedTaskCards } from './SuggestedTaskCard'
+import { StreamPlanCard } from './StreamPlanCard'
 import { ThinkingAside, ThinkingLine } from './Thinking'
 import { ToolSteps } from './ToolSteps'
 import { TurnProcess } from './TurnProcess'
@@ -447,6 +448,7 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
           <WorkflowCards turn={turn} scope={subagentScope} />
           <SubagentLine turn={turn} scope={subagentScope} />
           <SuggestedTaskCards tools={turn.tools} sessionId={sessionId} cwd={sessionCwd ?? undefined} readOnly={!!readOnly} />
+          {tail && !readOnly ? <StreamPlanCard sessionId={sessionId} /> : null}
   
           {streaming ? errorCard : null}
           {streaming ? (

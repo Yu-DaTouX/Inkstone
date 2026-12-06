@@ -719,6 +719,7 @@ export interface AppSettings {
   promptSuggestions?: boolean
   promptSuggestionsLocal?: boolean
   workspaceTiles?: boolean
+  streamPlanCard?: boolean
   smoothText?: boolean
   frictionRecorder?: boolean
   usageCurrency?: import('./currency').UsageCurrencySettings

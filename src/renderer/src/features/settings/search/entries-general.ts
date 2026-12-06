@@ -6,6 +6,7 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'appearance-language', section: 'appearance', zh: '语言', en: 'Language', keywords: ['中文', 'English', '英文', 'lang', 'locale'] },
   { id: 'appearance-density', section: 'appearance', zh: '字号与密度', en: 'Text size & density', keywords: ['界面字号', '字体大小', '文字大小', '界面密度', '紧凑', '舒适', '宽松', '行距', 'font size', 'compact', 'comfortable'] },
   { id: 'appearance-workspace-tiles', section: 'appearance', zh: '工具磁贴', en: 'Tool tiles', keywords: ['磁贴', '状态磁贴', 'tiles', 'workspace'] },
+  { id: 'appearance-stream-plan', section: 'appearance', zh: '消息流中的计划', en: 'Plan in transcript', keywords: ['计划', '待办', 'todo', 'plan', '消息流', 'transcript'] },
   { id: 'appearance-send-key', section: 'appearance', zh: '发送键', en: 'Send key', keywords: ['回车', 'Enter', 'Ctrl+Enter', '换行', '快捷发送', 'submit'] },
   { id: 'appearance-font-read', section: 'appearance', zh: '阅读字体', en: 'Reading font', keywords: ['字体', '衬线', '无衬线', 'Maple', 'font', 'serif'], more: true },
   { id: 'appearance-font-read-custom', section: 'appearance', zh: '阅读字体 · 自定义', en: 'Reading font · Custom', keywords: ['自定义字体', 'custom font'], more: true },

@@ -96,6 +96,25 @@
     }
 
     out.push('')
+    out.push('--- 0. 消息流计划卡（设置开关）---')
+    const streamPlan = () => q('v3-stream-plan')
+    const savedStreamPlan = store.getState().settings?.streamPlanCard
+    const withReply = [
+      { id: 'probe-u1', role: 'user', text: '探针消息', timestamp: Date.now() },
+      { id: 'probe-a1', role: 'assistant', text: '探针回复', timestamp: Date.now() }
+    ]
+    setPlan(FIXTURE_TODOS, { running: true, messages: withReply })
+    check(await until(() => !!streamPlan()), '最新回复下方出现消息流计划卡')
+    check(!!streamPlan()?.closest('article.v3-msg') && !streamPlan()?.closest('.composer'), '消息流计划卡在消息流内、不在输入框内')
+    check(streamPlan()?.classList.contains('ui-card') === true, '复用消息流 Card 卡片结构')
+    check((streamPlan()?.querySelectorAll('[data-testid="v3-todo-row"]').length ?? 0) === 4, '消息流计划卡全量展示 4 行')
+    check(!!planCard(), '输入框计划行同时保留')
+    await store.getState().patchSettings({ streamPlanCard: false })
+    check(await until(() => !streamPlan()), '关闭设置后消息流计划卡消失')
+    await store.getState().patchSettings({ streamPlanCard: savedStreamPlan })
+    setPlan(FIXTURE_TODOS, { running: true })
+
+    out.push('')
     out.push('--- 1. 计划行与输入框连成一体 / 默认一行 / 四态图标 ---')
     setPlan(FIXTURE_TODOS, { running: true })
     check(await until(() => !!planCard()), '有待办时输入框顶部出现计划行（plan-card）')

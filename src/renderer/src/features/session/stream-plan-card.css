@@ -1,0 +1,17 @@
+@layer features {
+  .v3-stream-plan {
+    width: 100%;
+    margin-top: var(--s-6);
+    padding: var(--s-6) var(--s-4);
+  }
+
+  .v3-stream-plan .v3-todo-row {
+    padding-block: var(--s-4);
+    font-size: var(--t-body);
+    line-height: var(--t-body-lh);
+  }
+
+  .v3-stream-plan .v3-todo-row[data-kind='done'] .v3-todo-text {
+    color: var(--fg2);
+  }
+}

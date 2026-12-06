@@ -102,6 +102,8 @@ const [ZH, EN] = defineLabels({
   asciiBackgroundDesc: ['新会话空态显示缓慢流动的字符。', 'Slow drifting characters on the empty state.'],
   workspaceTiles: ['工具磁贴', 'Tool tiles'],
   workspaceTilesDesc: ['在消息旁显示状态磁贴。', 'Show status tiles beside messages.'],
+  streamPlanCard: ['消息流中的计划', 'Plan in transcript'],
+  streamPlanCardDesc: ['在最新回复下方同步显示输入框上方的计划列表。', 'Mirror the composer plan list below the latest reply.'],
   smoothText: ['柔和字体渲染', 'Smooth text rendering'],
   smoothTextDesc: ['灰度抗锯齿，去掉彩色边缘；重启生效。', 'Grayscale antialiasing; restart to apply.'],
   language: ['语言', 'Language'],
