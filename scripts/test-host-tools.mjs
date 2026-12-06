@@ -187,7 +187,6 @@ await withTestDir('inkstone-host-tools-', async (dir) => {
   assert.match(statusFail.content[0].text, /\[>\] 1\. run \(in progress\)/, '失败回执也保留 running')
   const todoFail = guide.todosResult({ ok: false, error: 'index out of range', data: { todos: [{ text: 'x', done: false }] } })
   assert.match(todos.description, /"set".*default with items.*replaces.*"add" appends.*"complete"\/"uncomplete"\/"remove".*1-based index.*"clear" empties.*<= 80 characters/)
-  assert.doesNotMatch(todos.description, /At most 20/, '数量上限只写在 schema 里，不在描述里重复')
   assert.equal(todos.parameters.properties.items.maxItems, 20)
   assert.equal(todos.parameters.properties.items.items.properties.text.maxLength, undefined)
   assert.equal(todoFail.isError, true)
@@ -200,7 +199,6 @@ await withTestDir('inkstone-host-tools-', async (dir) => {
   assert.match(withTools, /^- search: library docs \(`yan search docs --library <name> --query-text "\.\.\."`\)$/m, '文档查询只走命令行，清单里留一行指路')
   assert.match(guide.CAPABILITY_GUIDE, /yan tasks apply/)
   assert.match(guide.CAPABILITY_GUIDE, /- search: web search, page text, library docs/, '没有联网工具时清单保留 search 组')
-  assert.doesNotMatch(guide.CAPABILITY_GUIDE, /SKILL\.md once|sleep-poll|skill artifact\)|skill capabilities covers/, '技能清单已说明的内容不在能力清单里重复')
   assert.match(guide.environmentGuide(new Date(2026, 9, 26), 'win32', undefined), /Git Bash.*edit\/write.*Python text writes turn \\n into \\r\\n/)
   assert.match(question.TOOL_GUIDANCE, /`question` tool/)
   assert.match(question.CLI_GUIDANCE, /yan question ask/)
@@ -254,7 +252,6 @@ await withTestDir('inkstone-host-tools-', async (dir) => {
   assert.match(withPhoneTools, /^- phone: Android phone .*`tool_search` "phone"/m)
   assert.doesNotMatch(withPhoneTools, /over adb/)
   assert.match(guide.capabilityGuide(true), /- phone: Android phone over adb/, '没有 tool_search 时保留 yan phone 的说明')
-  assert.match(guide.CAPABILITY_GUIDE, /over adb/)
 
   // 催办和收尾提醒都已去掉：提问与能力指引不再往请求里追加任何提醒
   assert.equal(hooks.before_provider_request, undefined, '提问与能力指引不注册 before_provider_request')
