@@ -144,6 +144,7 @@ function sanitizeProjects(v: unknown, names: Record<string, string>, recent: str
     if (Number.isInteger(o.iconColor) && Number(o.iconColor) >= 1 && Number(o.iconColor) <= PROJECT_ICON_COLORS) record.iconColor = Number(o.iconColor)
     const iconText = typeof o.iconText === 'string' ? [...o.iconText.trim()].slice(0, 2).join('') : ''
     if (iconText) record.iconText = iconText
+    if (o.pinned === true) record.pinned = true
     out.push(record)
   }
   const usedIds = new Set(out.map((p) => p.id))

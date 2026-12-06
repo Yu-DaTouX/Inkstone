@@ -229,16 +229,18 @@
     gap: var(--s-8);
     height: var(--size-btn);
     padding: 0 var(--s-8);
-    border: 1px solid var(--line2);
     border-radius: var(--r-md);
-    background: var(--surface);
     color: var(--fg3);
     cursor: text;
     transition: background-color var(--dur-fast) var(--ease);
   }
 
-  .ui-settings-search:has(.ui-settings-search__input:focus-visible) {
-    box-shadow: var(--ring-focus);
+  .ui-settings-search:hover {
+    background: var(--hover);
+  }
+
+  .ui-settings-search:focus-within {
+    background: var(--press);
   }
 
   .ui-settings-search[data-disabled='1'] {

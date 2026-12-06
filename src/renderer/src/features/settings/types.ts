@@ -11,6 +11,7 @@ export type SettingsSectionId =
   | 'data'
   | 'usage'
   | 'code'
+  | 'projects'
   | 'shortcuts'
   | 'about'
 
@@ -37,6 +38,7 @@ export type SettingsIconId =
   | 'wrench'
   | 'puzzle'
   | 'git-branch'
+  | 'folder'
 
 export interface SettingsSectionDef {
   readonly id: SettingsSectionId
@@ -52,6 +54,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
   { id: 'shortcuts', icon: 'keyboard', group: 'general' },
   { id: 'models', icon: 'key', group: 'agents' },
   { id: 'capabilities', icon: 'sparkles', group: 'agents' },
+  { id: 'projects', icon: 'folder', group: 'code' },
   { id: 'code', icon: 'git-branch', group: 'code' },
   { id: 'devices', icon: 'smartphone', group: 'connections' },
   { id: 'data', icon: 'hard-drive', group: 'connections' },
@@ -109,6 +112,7 @@ export function isSettingsSectionId(value: unknown): value is SettingsSectionId 
     value === 'data' ||
     value === 'usage' ||
     value === 'code' ||
+    value === 'projects' ||
     value === 'shortcuts' ||
     value === 'about'
   )

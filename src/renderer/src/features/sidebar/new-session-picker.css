@@ -112,11 +112,9 @@
 
   .nsp__option[role='option'][aria-selected='true'] {
     background: var(--press);
-    box-shadow: inset 2px 0 0 var(--accent);
   }
 
   .nsp__option.nsp__action[aria-selected='true'] {
-    box-shadow: none;
     color: var(--fg);
   }
 }
@@ -138,8 +136,34 @@
     color: var(--fg);
   }
 
-  .nsp__option:not([aria-selected='true']):not(:hover) .nsp__more {
+  .nsp__option:not([aria-selected='true']):not(:hover) .nsp__more:not([data-pinned='true']) {
     opacity: 0;
+  }
+
+  .nsp__more[data-pinned='true'] {
+    color: var(--fg);
+  }
+
+  .nsp__icon {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .nsp__icon-badge {
+    position: absolute;
+    right: calc(var(--s-4) * -1);
+    bottom: calc(var(--s-4) * -1);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--s-12);
+    height: var(--s-12);
+    border: var(--hair, 1px) solid var(--surface);
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--on-accent, var(--surface));
   }
 
   .nsp__count {

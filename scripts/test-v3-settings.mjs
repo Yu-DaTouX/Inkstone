@@ -15,7 +15,7 @@ const { SETTINGS_SECTIONS, DEFAULT_SETTINGS_SECTION, isSettingsSectionId, resolv
 
 assert.deepEqual(
   [...SETTINGS_SECTIONS.map((section) => section.id)].sort(),
-  ['about', 'appearance', 'capabilities', 'code', 'data', 'devices', 'models', 'notifications', 'security', 'session', 'shortcuts'],
+  ['about', 'appearance', 'capabilities', 'code', 'data', 'devices', 'models', 'notifications', 'projects', 'security', 'session', 'shortcuts'],
   '分区清单完整，上下文并入会话分区、用量不再单列'
 )
 assert.ok(

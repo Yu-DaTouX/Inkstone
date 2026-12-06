@@ -1,0 +1,48 @@
+@layer features {
+  .proj-scope {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-8);
+    margin-bottom: var(--s-12);
+    color: var(--fg2);
+    font: var(--t-body) / var(--t-body-lh) var(--font-ui);
+  }
+
+  .proj-scope__select {
+    min-width: 12rem;
+  }
+
+  .proj-input {
+    width: min(16rem, 100%);
+  }
+
+  .proj-icon {
+    display: flex;
+    align-items: center;
+    gap: var(--s-8);
+  }
+
+  .proj-icon__color {
+    min-width: 8rem;
+  }
+
+  .proj-icon__text {
+    width: 4rem;
+    text-align: center;
+  }
+
+  .proj-swatch-row {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-8);
+  }
+
+  .proj-swatch {
+    display: inline-block;
+    flex: none;
+    width: var(--s-12);
+    height: var(--s-12);
+    border-radius: var(--r-sm);
+  }
+}

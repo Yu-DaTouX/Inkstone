@@ -137,7 +137,6 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
   const menuAnchorRef = useRef<HTMLElement | null>(null)
   const projectMenuAnchorRef = useRef<HTMLElement | null>(null)
   const draftMenuAnchorRef = useRef<HTMLElement | null>(null)
-  const newPickerAnchorRef = useRef<HTMLElement | null>(null)
   const [newPickerOpen, setNewPickerOpen] = useState(false)
   const quoteTargetRef = useRef<HTMLElement | null>(null)
   const splitDragRef = useRef<{ key: string; drag: SessionSplitDrag } | null>(null)
@@ -302,7 +301,6 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
         newThreadInProject(currentProjectId)
         return
       }
-      newPickerAnchorRef.current = event.target as HTMLElement
       setNewPickerOpen(true)
     },
     [currentProjectId, newThreadInProject]
@@ -578,7 +576,7 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
             searchFieldRef={searchFieldRef}
             hasProjects={projects.list.length > 0}
             statusFilter={<StatusFilter value={statusFilter} onChange={setStatusFilter} />}
-            folderManager={<FolderManager value={projectFilter} projects={projects.list} onChange={setProjectFilter} onManage={(projectId, anchor) => openProjectMenu(projectId, anchor)} onAdd={openAddProjectPalette} counts={folderCounts} />}
+            folderManager={<FolderManager value={projectFilter} projects={projects.list} onChange={setProjectFilter} onAdd={() => openAddProjectPalette()} counts={folderCounts} />}
             onNewThread={newThread}
             newThreadDisabled={false}
             newThreadShortcutLabel={newThreadShortcut}
@@ -764,11 +762,10 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
 
       {menuProject ? <ProjectMenu key={menuProject.id} project={menuProject} anchor={projectMenuAnchorRef} open={projectMenu?.open === true} onOpenChange={(open) => setProjectMenu((previous) => previous ? { ...previous, open } : previous)} onNew={() => newThreadInProject(menuProject.id)} onNewWorktree={() => newThreadInProject(menuProject.id, true)} /> : null}
       <NewSessionPicker
-        anchor={newPickerAnchorRef}
         open={newPickerOpen}
         onOpenChange={setNewPickerOpen}
         onProject={(record) => newThreadInProject(record.id)}
-        onStarted={() => useUiV3.getState().navigate({ name: 'chat' })}
+        onNoProject={createGlobal}
       />
       <Popover triggerRef={draftMenuAnchorRef} isOpen={menuDraftId !== null} onOpenChange={(open) => { if (!open) setDraftMenuId(null) }} placement="bottom end" offset={4}>
         <Menu aria-label={t('sidebar.t3.unsentDraft')} autoFocus="first" onClose={() => setDraftMenuId(null)} onAction={() => { if (menuDraftId !== null) discardSidebarDraft(menuDraftId); setDraftMenuId(null) }} data-testid="sidebar-draft-menu">

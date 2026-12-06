@@ -644,6 +644,8 @@ export interface ProjectRecord {
   updatedAt: number
   iconColor?: number
   iconText?: string
+  /** Sorts first in project pickers; sidebar grouping order ignores it. */
+  pinned?: boolean
 }
 
 export interface ProjectDirectoryChange {

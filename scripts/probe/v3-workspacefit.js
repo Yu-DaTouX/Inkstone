@@ -22,12 +22,17 @@
   const changeDirectory = async (target) => {
     q('v3-project-more')?.click()
     if (!(await until(() => !!q('v3-project-menu'), 3000))) return false
-    menuItem('改项目文件夹')?.click()
+    menuItem('项目设置')?.click()
+    if (!(await until(() => !!q('v3-projects-folder-change'), 4000))) return false
+    q('v3-projects-folder-change')?.click()
     if (!(await until(() => !!q('v3-project-directory'), 3000))) return false
     setNativeValue(q('v3-project-directory-input'), target)
     await wait(100)
     q('v3-project-directory-save')?.click()
-    return until(() => !q('v3-project-directory'), 6000)
+    const closed = await until(() => !q('v3-project-directory'), 6000)
+    store.getState().closeSettings()
+    await until(() => !q('v3-projects-settings'), 3000)
+    return closed
   }
 
   try {

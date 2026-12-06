@@ -24,6 +24,7 @@ const [ZH, EN] = defineLabels({
   sectionShortcuts: ['快捷键', 'Shortcuts'],
   sectionAbout: ['关于', 'About'],
   sectionCode: ['源代码管理', 'Source control'],
+  sectionProjects: ['项目', 'Projects'],
   advanced: ['高级', 'Advanced'],
   groupGeneral: ['通用', 'General'],
   groupAgents: ['智能体', 'Agents'],

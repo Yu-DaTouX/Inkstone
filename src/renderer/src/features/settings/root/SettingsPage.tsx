@@ -15,6 +15,7 @@ import {
   BarChart3,
   Bell,
   Clock,
+  Folder,
   GitBranch,
   HardDrive,
   Info,
@@ -48,6 +49,7 @@ import {
 } from '../../../ui'
 import { AppearanceSettings } from '../appearance/AppearanceSettings'
 import { ShortcutsSettings } from '../shortcuts/ShortcutsSettings'
+import { ProjectsSettings } from '../projects/ProjectsSettings'
 import { AboutSettings, DataSettings, DevicesSettings, NotificationsSettings, SecuritySettings, SessionSettings } from '../general'
 import { useUiV3 } from '../../../state/ui-v3'
 import { settingsText, type SettingsText } from '../settings-text'
@@ -105,7 +107,8 @@ const SECTION_ICON: Record<SettingsIconId, ReactElement> = {
   plug: <Plug size={ICON_SIZE} aria-hidden />,
   wrench: <Wrench size={ICON_SIZE} aria-hidden />,
   puzzle: <Puzzle size={ICON_SIZE} aria-hidden />,
-  'git-branch': <GitBranch size={ICON_SIZE} aria-hidden />
+  'git-branch': <GitBranch size={ICON_SIZE} aria-hidden />,
+  folder: <Folder size={ICON_SIZE} aria-hidden />
 }
 
 const GROUP_LABEL: Partial<Record<SettingsNavGroupId, keyof SettingsText>> = {
@@ -255,6 +258,7 @@ const SettingsSectionContent = memo(function SettingsSectionContent({ section, c
     case 'models': return <SubmoduleHost component={ModelsSettings} props={{}} />
     case 'capabilities': return <SubmoduleHost component={CapabilitiesSettings} props={{ tab: capsTab, onTabChange: setCapsTab }} />
     case 'code': return <SubmoduleHost component={CodeSettings} props={{}} />
+    case 'projects': return <ProjectsSettings />
     case 'shortcuts': return <ShortcutsSettings />
     case 'security': return <SecuritySettings />
     case 'devices': return <DevicesSettings />

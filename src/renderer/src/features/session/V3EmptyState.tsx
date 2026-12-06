@@ -16,6 +16,7 @@ import { importSessionBundles } from '../sidebar/session-import'
 import { isSessionBundleDrag } from '../composer/session-bundle-drag'
 import { WorktreeToggle } from '../composer/WorktreeToggle'
 import { shortProject } from '../sidebar/sidebar-model'
+import { pickerOrder } from '../projects/project-order'
 import { asciiBackgroundEnabled } from '../ambient/ascii-field-model'
 import { homeBackgroundMode, useHomeBackground } from '../ambient/home-background'
 import { useTweenedNumber } from '../settings/root/use-tweened-number'
@@ -103,10 +104,9 @@ function ProjectRow({ text, fresh }: { text: HomeText; fresh: boolean }): JSX.El
   const [pickerOpen, setPickerOpen] = useState(false)
   const [fade, setFade] = useState('')
   const scrollRef = useRef<HTMLDivElement | null>(null)
-  const moreRef = useRef<HTMLButtonElement | null>(null)
 
   const { listed, current, shown } = useMemo(() => {
-    const all = (projects ?? []).filter((project) => !project.archived).sort((a, b) => b.updatedAt - a.updatedAt)
+    const all = (projects ?? []).filter((project) => !project.archived).sort(pickerOrder)
     const here = cwd ? all.find((project) => normPath(project.cwd) === normPath(cwd)) ?? null : null
     const limit = here || !cwd ? PROJECTS_SHOWN : PROJECTS_SHOWN - 1
     const head = all.slice(0, limit)
@@ -189,7 +189,6 @@ function ProjectRow({ text, fresh }: { text: HomeText; fresh: boolean }): JSX.El
         <SegmentedControl variant="plain" label={text.project} value={selected} options={options} onChange={choose} />
       </div>
       <Button
-        ref={moreRef}
         variant="ghost"
         size="sm"
         className="v3-home-folder-btn"
@@ -203,7 +202,7 @@ function ProjectRow({ text, fresh }: { text: HomeText; fresh: boolean }): JSX.El
         {hidden > 0 ? `+${hidden}` : null}
       </Button>
       <WorktreeToggle />
-      <NewSessionPicker placement="top end" anchor={moreRef} open={pickerOpen} onOpenChange={setPickerOpen} onProject={(project) => void start(project)} onStarted={() => void useStore.getState().refreshSessions()} />
+      <NewSessionPicker open={pickerOpen} onOpenChange={setPickerOpen} onProject={(project) => void start(project)} />
     </div>
   )
 }

@@ -4,6 +4,7 @@ import type { GithubAccountStatus, GithubCloneProgress, GithubCloneRequest, Gith
 import { useI18n, type MessageKey } from '../../i18n'
 import { newSessionInPickedFolder } from '../../lib/new-session-in-folder'
 import { useStore } from '../../state/store'
+import { useUiV3 } from '../../state/ui-v3'
 import {
   Badge,
   Button,
@@ -202,6 +203,7 @@ function AddProjectBody({ isOpen }: { isOpen: boolean }): ReactElement {
     setOpen(false)
     store.notify('info', t('project.add.done', { name: project?.name || cwd.split(/[\\/]/).pop() || cwd }))
     if (trusted === false) store.notify('info', t('project.add.untrusted'))
+    useUiV3.getState().navigate({ name: 'chat' })
     await store.newSession({ cwd, projectId: project?.id, scope: 'project' })
   }
 
@@ -264,7 +266,7 @@ function AddProjectBody({ isOpen }: { isOpen: boolean }): ReactElement {
   const pickSource = (id: AddProjectSource): void => {
     if (id === 'local') {
       setOpen(false)
-      void newSessionInPickedFolder(t)
+      void newSessionInPickedFolder(t).then((created) => { if (created) useUiV3.getState().navigate({ name: 'chat' }) })
       return
     }
     if (id === 'github') {

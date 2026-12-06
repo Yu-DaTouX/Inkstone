@@ -27,6 +27,10 @@
   .ui-input-group--sm {
     font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
   }
+  .ui-input-group--bare {
+    border-color: transparent;
+    background: transparent;
+  }
   .ui-input-group[data-invalid] {
     border-color: var(--fail);
   }
@@ -537,6 +541,8 @@
     border-bottom: var(--hair, 1px) solid var(--line);
   }
   .ui-command__head .ui-input-group {
+    border-color: transparent;
+    background: transparent;
     height: auto;
     font: var(--t-prose) / var(--t-prose-lh) var(--font-ui);
   }
@@ -552,7 +558,6 @@
   }
   .ui-command__body .ui-row[role='option'][aria-selected='true'] {
     background: var(--press);
-    box-shadow: inset 2px 0 0 var(--accent);
   }
   .ui-command__foot {
     display: flex;

@@ -71,6 +71,11 @@ export async function runSettingsStoreTests(ok) {
   ok((await getSettings()).quotaAutoResume === undefined && !('quotaAutoResume' in JSON.parse(await readFile(FILE, 'utf8'))), '关闭自动续跑恢复默认值')
   ok(validateRendererSettingsPatch({ quotaAutoResume: true }).quotaAutoResume === true, '渲染补丁允许自动续跑开关')
 
+  const project = (extra) => ({ id: 'pin-probe', cwd: temp, name: 'Pin', archived: false, createdAt: 1, updatedAt: 1, ...extra })
+  const pinnedOf = async (extra) => (await patchSettings({ projects: [project(extra)] })).projects.find((p) => p.id === 'pin-probe')
+  ok((await pinnedOf({ pinned: true })).pinned === true, '项目置顶会保存')
+  ok(!('pinned' in (await pinnedOf({ pinned: 'yes' }))) && !('pinned' in (await pinnedOf({ pinned: false }))), '项目置顶只认 true，其他值不写入')
+
   await rename(FILE, `${FILE}.backup`)
   await mkdir(FILE, { recursive: true })
   let failed = false

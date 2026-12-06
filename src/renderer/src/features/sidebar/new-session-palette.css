@@ -1,0 +1,61 @@
+@layer features {
+  .nsc-surface .ui-command__body {
+    padding-bottom: var(--s-8);
+  }
+
+  .nsc-list {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .nsc-group {
+    padding: var(--s-8) var(--s-12) var(--s-4);
+    color: var(--fg3);
+    font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
+  }
+
+  .nsc-split {
+    margin: var(--s-4) var(--s-8);
+    border-top: var(--hair, 1px) solid var(--line);
+  }
+
+  .nsc-empty {
+    padding: var(--s-4) var(--s-12) var(--s-8);
+    color: var(--fg3);
+    font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
+  }
+
+  .nsc-option {
+    gap: var(--s-10);
+    min-height: calc(var(--s-32) + var(--s-12));
+    padding-inline: var(--s-12) var(--s-12);
+    color: var(--fg);
+    cursor: pointer;
+  }
+
+  .nsc-option > .ui-row__lead {
+    color: var(--fg2);
+  }
+
+  .nsc-option .ui-kbd-group {
+    flex: none;
+  }
+
+  .nsc-option[aria-selected='true'] {
+    background: var(--press);
+  }
+
+  .nsc-foot {
+    column-gap: var(--s-16);
+    padding-inline: var(--s-16);
+  }
+
+  .nsc-foot__item {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-6);
+    color: var(--fg3);
+    font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
+  }
+}

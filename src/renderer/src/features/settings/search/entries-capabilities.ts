@@ -126,6 +126,12 @@ export const CAPABILITIES_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     en: 'Android development',
     keywords: ['android', 'adb', '安卓', '模拟器', 'emulator', 'SDK', 'JDK', 'Gradle', '真机', '手机调试']
   },
+  { id: 'projects-name', section: 'projects', zh: '项目名称', en: 'Project name', keywords: ['项目', '命名', '重命名', 'rename', 'project'] },
+  { id: 'projects-icon', section: 'projects', zh: '项目图标', en: 'Project icon', keywords: ['图标颜色', '图标文字', 'icon', 'color', 'monogram'] },
+  { id: 'projects-folder', section: 'projects', zh: '项目文件夹', en: 'Project folder', keywords: ['修改项目文件夹', '目录', '路径', 'folder', 'directory', 'path'] },
+  { id: 'projects-pin', section: 'projects', zh: '置顶项目', en: 'Pin project', keywords: ['置顶', '固定', 'pin'] },
+  { id: 'projects-archive', section: 'projects', zh: '归档项目', en: 'Archive project', keywords: ['归档', '移除项目', '隐藏', 'archive', 'hide'] },
+  { id: 'projects-remove', section: 'projects', zh: '删除项目', en: 'Remove project', keywords: ['删除', '删除文件夹', 'remove', 'delete'] },
   {
     id: 'code-git-runtime',
     section: 'code',

@@ -25,6 +25,7 @@ export interface SidebarProjectView {
   readonly displayName: string
   readonly workspaceRoot: string
   readonly archived: boolean
+  readonly pinned: boolean
   readonly updatedAt: number
 }
 
@@ -241,6 +242,7 @@ export function toProjectView(record: ProjectRecord, projectNames: Record<string
     displayName,
     workspaceRoot: record.cwd,
     archived: record.archived,
+    pinned: record.pinned === true,
     updatedAt: record.updatedAt
   }
 }
