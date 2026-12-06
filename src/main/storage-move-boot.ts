@@ -126,6 +126,11 @@ async function moveWithProgressWindow(): Promise<void> {
     app.off('second-instance', focus)
   }
   if (result && !result.ok && !window.isDestroyed()) {
+    // A relaunched process may not own the foreground, so the failure box would open behind other apps while startup waits on it.
+    window.setAlwaysOnTop(true)
+    window.show()
+    window.focus()
+    window.flashFrame(true)
     await dialog.showMessageBox(window, {
       type: 'warning',
       title: text.failed,
@@ -133,6 +138,10 @@ async function moveWithProgressWindow(): Promise<void> {
       detail: [result.error, result.leftover ? text.leftover(result.leftover) : ''].filter(Boolean).join('\n\n'),
       noLink: true
     }).catch(() => {})
+    if (!window.isDestroyed()) {
+      window.flashFrame(false)
+      window.setAlwaysOnTop(false)
+    }
   }
   closeWhenAppWindowShows(window)
 }

@@ -15,6 +15,7 @@ import {
 } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { cp, lstat, readlink, readdir, stat, statfs } from 'node:fs/promises'
+import { setTimeout as delay } from 'node:timers/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { PI_AGENT_DIR } from './paths'
@@ -206,6 +207,23 @@ function inside(root: string, path: string): boolean {
 
 function overlaps(a: string, b: string): boolean {
   return inside(a, b) || inside(b, a)
+}
+
+const LOCKED_CODES = new Set(['EPERM', 'EBUSY', 'EACCES'])
+// Antivirus and search indexers hold short-lived handles; a real background process keeps failing after these retries.
+const RENAME_RETRIES = 5
+const RENAME_RETRY_MS = 400
+
+function lockedSource(error: unknown, from: string): error is NodeJS.ErrnoException {
+  const e = error as NodeJS.ErrnoException | undefined
+  return !!e && LOCKED_CODES.has(e.code ?? '') && typeof e.path === 'string' && inside(from, resolve(e.path))
+}
+
+function lockedMessage(from: string, error: NodeJS.ErrnoException): string {
+  return pick(
+    `原数据目录正被其他程序占用（${error.code}），迁移已取消，数据仍在原位置：${from}\n请关闭仍在使用这个目录的程序（例如另一个 pi 或砚、打开着该目录的终端或编辑器），然后重试。`,
+    `The original data folder is in use by another program (${error.code}). The move was canceled and your data is still at: ${from}\nClose any program still using this folder (for example another pi or Inkstone, or a terminal or editor opened there), then try again.`
+  )
 }
 
 const backupPrefix = (from: string): string => `${basename(from)}.迁移前备份-`
@@ -426,8 +444,16 @@ async function copyAndSwitch(from: string, to: string, onProgress?: (progress: S
     const move: StorageSwitch = { version: 1, from, parent, to, backup, sourceId, targetId, digest: contentDigest(after.content) }
     publishSwitch(move)
     try {
-      if (entry(backup) || directoryId(from) !== sourceId || parent !== realpathSync.native(dirname(from))) throw new Error(badLocation)
-      renameSync(from, backup)
+      for (let attempt = 0; ; attempt++) {
+        if (entry(backup) || directoryId(from) !== sourceId || parent !== realpathSync.native(dirname(from))) throw new Error(badLocation)
+        try {
+          renameSync(from, backup)
+          break
+        } catch (error) {
+          if (attempt >= RENAME_RETRIES || !lockedSource(error, from)) throw error
+        }
+        await delay(RENAME_RETRY_MS)
+      }
     } catch (error) {
       if (!entry(backup) && directoryId(from) === sourceId) rmSync(SWITCH_FILE())
       throw error
@@ -441,6 +467,7 @@ async function copyAndSwitch(from: string, to: string, onProgress?: (progress: S
     return result
   } catch (error) {
     if (entry(SWITCH_FILE())) throw switchBlocked(from, `${SWITCH_FILE()}\n${to}\n${error instanceof Error ? error.message : String(error)}`)
+    if (lockedSource(error, from)) return write({ ok: false, error: lockedMessage(from, error) })
     return write({ ok: false, error: error instanceof Error ? error.message : String(error) })
   }
 }

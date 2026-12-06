@@ -22,11 +22,15 @@ export const app=Object.assign(new EventEmitter(),{
 export class BrowserWindow extends EventEmitter {
   constructor(){super();m.closeProgress=()=>{const next=new EventEmitter();app.emit('browser-window-created',{},next);next.emit('show')}}
   loadURL(){return Promise.resolve()}
+  setAlwaysOnTop(on){m.calls.push(['top',on])}
+  show(){m.calls.push(['show'])}
+  focus(){m.calls.push(['focus'])}
+  flashFrame(on){m.calls.push(['flash',on])}
   isDestroyed(){return false}
   destroy(){}
   webContents={isLoading:()=>true};
 }
-export const dialog={showMessageBox:()=>Promise.resolve()};export const nativeTheme={shouldUseDarkColors:false}`
+export const dialog={showMessageBox:(_w,o)=>{m.calls.push(['dialog',o.detail]);return Promise.resolve({response:0})}};export const nativeTheme={shouldUseDarkColors:false}`
     }))
   }
 }
@@ -41,7 +45,12 @@ const disk = {
         ? `export const homedir=()=>globalThis.__storageMoveBoot.home`
         : `import { createRequire } from 'node:module';
 const fs=createRequire(import.meta.url)('node:fs');
-export const {createReadStream,existsSync,linkSync,lstatSync,mkdirSync,readFileSync,readdirSync,realpathSync,renameSync,rmSync,writeFileSync}=fs;
+export const {createReadStream,existsSync,linkSync,lstatSync,mkdirSync,readFileSync,readdirSync,realpathSync,rmSync,writeFileSync}=fs;
+export function renameSync(from,to){
+  const m=globalThis.__storageMoveBoot;
+  if(m.renameLocks>0){m.renameLocks--;throw Object.assign(Error('EPERM: operation not permitted, rename'),{code:'EPERM',syscall:'rename',path:from,dest:to})}
+  fs.renameSync(from,to);
+}
 export function symlinkSync(...args){
   const stop=globalThis.__storageMoveBoot.stop;
   if(stop==='before-junction')throw Error(stop);
@@ -207,6 +216,44 @@ await runSuite(import.meta.url, async (ok, compile) => {
         delete process.env.YAN_PI_DIR
       }
     })
+
+    const locked = async (name, renameLocks) => {
+      const folder = join(root, name)
+      const home = join(folder, 'home')
+      const from = join(home, '.pi', 'agent')
+      const to = join(folder, 'target')
+      process.env.APPDATA = join(folder, 'appdata')
+      const control = join(process.env.APPDATA, 'yan-desktop')
+      const state = globalThis.__storageMoveBoot = { defaultUserData: join(folder, 'userdata'), home, calls: [], renameLocks }
+      await mkdir(control, { recursive: true })
+      await mkdir(from, { recursive: true })
+      await writeFile(join(from, 'sample.txt'), 'original fixture')
+      await writeFile(join(control, 'storage-move.json'), JSON.stringify({ target: to }))
+      try {
+        await (await compile('src/main/storage-move-boot.ts', { plugins: [host, disk] })).storageMoveReady
+      } finally {
+        state.closeProgress?.()
+      }
+      const result = JSON.parse(await readFile(join(control, 'storage-move-result.json'), 'utf8'))
+      return { from, to, control, state, result }
+    }
+    {
+      const { from, to, state, result } = await locked('rename-lock-brief', 2)
+      ok(result.ok && state.renameLocks === 0, '原目录短暂被占用时重试改名，迁移成功', JSON.stringify(result))
+      ok((await lstat(from)).isSymbolicLink() && await realpath(from) === await realpath(to), '重试后原位置指向目标')
+      ok(!state.calls.some((call) => call[0] === 'dialog'), '重试成功不弹失败框')
+    }
+    {
+      const { from, control, state, result } = await locked('rename-lock-held', 99)
+      ok(!result.ok && result.error.includes('正被其他程序占用') && result.error.includes(from) && !result.error.startsWith('EPERM'), '一直被占用时记录可读的占用说明而非原始报错', result.error)
+      ok(!(await lstat(from)).isSymbolicLink() && await readFile(join(from, 'sample.txt'), 'utf8') === 'original fixture', '占用时原目录保持原样')
+      ok(await absent(join(control, 'storage-move-switch.json')) && await absent(join(control, 'storage-move.json')), '占用失败后清理切换标记与待迁移请求，下次正常启动')
+      const kinds = state.calls.map((call) => call[0])
+      const dialogAt = kinds.indexOf('dialog')
+      ok(dialogAt > 0 && state.calls[dialogAt][1].includes('正被其他程序占用'), '弹出失败框并带占用说明')
+      ok(['top', 'show', 'focus', 'flash'].every((kind) => kinds.indexOf(kind) >= 0 && kinds.indexOf(kind) < dialogAt), '失败框弹出前把窗口置顶、显示、抢焦点并闪烁', JSON.stringify(kinds))
+      ok(state.calls.slice(dialogAt).some((call) => call[0] === 'top' && call[1] === false), '关闭失败框后取消置顶')
+    }
   } finally {
     restore()
     delete globalThis.__storageMoveBoot
