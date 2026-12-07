@@ -170,6 +170,10 @@ export function McpServices() {
   const antigravitySession = useStore((s) => s.session?.model?.provider === ANTIGRAVITY_PROVIDER)
   const previewing = !!useStore.getState().peekedPath || !!useStore.getState().peekedSessionId
   const sessionToolsDisabled = busy || loading || runtimeBusy || (!runtime?.nativeMcpAvailable && !antigravitySession) || !session?.sessionId || previewing
+  // pi 原生服务的加载状态是整个会话共用的一个事实，只在列表上方说一次。
+  const nativeNote = snapshot && services.some((service) => service.backend === 'native' && !service.special && !service.conflict && !(service.scope === 'project' && !snapshot.projectTrusted))
+    ? snapshot.nativeConfigChanged === true ? text.configChanged : snapshot.nativeConfigChanged === false ? text.configRead : text.configUnknown
+    : null
   return <Panel label={text.title}>
     <Group title={text.title} settingId="caps-mcp-servers" actions={<>
       <Button variant="primary" isDisabled={!snapshot || busy || loading} onPress={() => setAdding((value) => !value)} data-testid="mcp-add">{text.add}</Button>
@@ -189,6 +193,7 @@ export function McpServices() {
       {notice ? <Meta>{notice}</Meta> : null}
       {warning ? <McpWarning text={warning} /> : null}
       {snapshot?.errors.map((problem) => <Warn key={problem}>{problem}</Warn>)}
+      {nativeNote ? <Meta>{nativeNote}</Meta> : null}
       {adding && snapshot ? <McpServiceForm snapshot={snapshot} initialScope={scope} onSave={change} onCancel={() => setAdding(false)} busy={busy} /> : null}
       {loading && !snapshot ? <ListSkeleton rows={3} /> : <div className="caps-list" data-testid="mcp-services">
         {services.map((service) => <McpServiceRow key={`${scope}:${service.key}`} service={service} snapshot={snapshot!} scope={scope} runtime={runtime} busy={busy || loading} onMutate={mutate} onCheck={check} />)}
@@ -219,11 +224,11 @@ function McpServiceRow({ service, snapshot, scope, runtime, busy, onMutate, onCh
   const sessionBusy = useStore((s) => !!s.session?.isAgentRunning || !!s.session?.isStreaming || !!s.session?.isCompacting)
   const actual = runtime?.servers.find((item) => item.id === service.name)
   const status = service.backend === 'native'
-    ? service.scope === 'project' && !snapshot.projectTrusted ? text.untrusted : snapshot.nativeConfigChanged === true ? text.configChanged : snapshot.nativeConfigChanged === false ? text.configRead : text.configUnknown
+    ? service.scope === 'project' && !snapshot.projectTrusted ? text.untrusted : null
     : actual ? summarizeMcpStatus(actual).detail : text.configUnknown
   const locked = busy || !!service.conflict || scope === 'project' && !snapshot.projectTrusted || service.backend === 'host' && snapshot.busy
   const checkDisabled = locked || !service.enabled || sessionBusy
-  return <Entry testId="mcp-service" name={service.special ? text.computer : service.title} badge={<Badge>{service.scope === 'project' ? text.projectOnly : service.inherited ? text.inherited : text.allSessions}</Badge>}
+  return <Entry testId="mcp-service" name={service.special ? text.computer : service.title} badge={scope === 'global' ? undefined : <Badge>{service.scope === 'project' ? text.projectOnly : service.inherited ? text.inherited : text.allSessions}</Badge>}
     control={service.special ? undefined : <Switch aria-label={`${service.title} · ${scope === 'global' ? text.allSessions : text.projectOnly}`} isSelected={service.enabled} isDisabled={locked} onChange={(value) => void onMutate(service, value ? 'enable' : 'disable')} data-testid="mcp-service-toggle" />}
     meta={[service.owner === 'pi' ? text.piNote : text.hostNote, service.enabled ? text.enabled : text.disabled, service.overridden ? service.enabled ? text.projectOn : text.projectOff : null]}
     actions={service.special ? <Button onPress={() => useStore.getState().openSettings('tools')}>{text.openTools}</Button> : <>
@@ -231,7 +236,7 @@ function McpServiceRow({ service, snapshot, scope, runtime, busy, onMutate, onCh
       {scope === 'project' && service.inherited && service.overridden ? <Button isDisabled={locked} onPress={() => void onMutate(service, 'inherit')}>{text.inherit}</Button> : null}
       <Button variant="ghost" aria-expanded={details} onPress={() => setDetails((value) => !value)}>{text.details}</Button>
     </>}>
-    <Meta>{service.special ? text.computerHint : service.conflict ? text.conflict : status}</Meta>
+    {service.special ? <Meta>{text.computerHint}</Meta> : service.conflict ? <Meta>{text.conflict}</Meta> : status ? <Meta>{status}</Meta> : null}
     {service.backend === 'host' && snapshot.busy && !service.special ? <Meta>{text.busy}</Meta> : null}
     {service.name === 'codegraph' ? <CodegraphDetails revision={snapshot.revision} /> : null}
     {details ? <div className="mcp-service-details">

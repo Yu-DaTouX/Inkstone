@@ -172,9 +172,9 @@
   }
   .ui-btn--primary[data-disabled]:not([data-pending]) {
     opacity: 1;
-    background: var(--btn-primary-off);
-    border-color: var(--btn-primary-off-edge);
-    color: var(--on-btn-primary-off);
+    background: color-mix(in srgb, var(--fg) 8%, transparent);
+    border-color: transparent;
+    color: var(--fg3);
   }
   .ui-btn--primary.ui-btn--round[data-disabled]:not([data-pending]) {
     opacity: 0.5;
@@ -458,9 +458,9 @@
     box-sizing: border-box;
     width: 28px;
     height: 16px;
-    border: 1px solid var(--line2);
+    border: 1px solid transparent;
     border-radius: var(--r-full);
-    background: var(--muted);
+    background: color-mix(in srgb, var(--fg) 18%, transparent);
     corner-shape: round;
     transition:
       background-color var(--dur-snap) var(--ease),
@@ -473,7 +473,7 @@
     width: 10px;
     height: 10px;
     border-radius: var(--r-full);
-    background: var(--line-ctl);
+    background: var(--fg2);
     box-shadow: var(--shadow-sm);
     corner-shape: round;
     transition:
@@ -1328,11 +1328,11 @@
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
   }
+  /* 透明边框保留 1px，徽标高度不变，避免行内对齐跳动。 */
   .ui-badge--neutral:not(.ui-badge--overlay) {
-    border: 1px solid var(--line);
-    background: var(--muted);
-    color: var(--fg);
-    box-shadow: var(--ring-line);
+    border: 1px solid transparent;
+    background: color-mix(in srgb, var(--fg) 8%, transparent);
+    color: var(--fg2);
   }
   .ui-badge--accent {
     background: var(--sel);
