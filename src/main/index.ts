@@ -264,7 +264,9 @@ process.on('exit', (code) => {
       shuttingDown,
       quitting: isQuitting,
       windows: BrowserWindow.getAllWindows().length,
-      uptime: Math.round(process.uptime())
+      uptime: Math.round(process.uptime()),
+      version: app.getVersion(),
+      exe: process.execPath
     })
     writeFileSync(join(crashLogDir(), 'last-exit.json'), record, 'utf8')
     appendFileSync(join(crashLogDir(), 'exit-history.jsonl'), `${record}\n`, 'utf8')

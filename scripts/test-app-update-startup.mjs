@@ -30,6 +30,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(!shared.startupInstallDue({ ...probe, automatic: false }), '关了自动更新不安装')
   ok(!shared.startupInstallDue({ ...probe, busy: true }), '启动时已有任务在跑不安装')
   ok(!shared.startupInstallDue({ ...probe, sinceLaunchMs: shared.STARTUP_INSTALL_WINDOW_MS + 1 }), '启动很久后才就绪的不算启动安装')
+  const tried = { version: '0.3.3', from: '0.3.2', count: 1 }
+  ok(shared.installRestartRecord(tried, '0.3.3', '0.3.2')?.count === 1, '同一待装版本、同一起始版本的重启安装记录有效')
+  ok(!shared.installRestartRecord(tried, '0.3.4', '0.3.2') && !shared.installRestartRecord(tried, '0.3.3', '0.3.1') && !shared.installRestartRecord({ ...tried, count: 'x' }, '0.3.3', '0.3.2'), '待装版本或当前版本变了、记录损坏时作废')
+  ok(!shared.installRestartsExhausted(tried) && shared.installRestartsExhausted({ ...tried, count: shared.MAX_INSTALL_RESTARTS }), '重启安装达到上限才停')
 
   const directory = await mkdtemp(join(tmpdir(), 'inkstone-startup-update-'))
   const prefsFile = join(directory, 'update-preferences.json')
@@ -88,11 +92,30 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(preparedStartup.install && backups === backupCount, '启动续装预检复用成功备份，不重复备份')
     ok(resumed.control.installAfterShutdown() && !resumed.control.installAfterShutdown() && JSON.stringify(model.installs) === '[[true,true]]', '启动续装完成清理后显式安装一次并重新打开')
 
+    ok((await prefsWhen((prefs) => prefs.installTried?.count === 1)).installTried?.count === 1, '请求重启安装前记下第一次尝试')
+
+    exits.length = 0
+    model.installs = []
+    const retried = await launch()
+    ok(exits.join(',') === 'startup', '重启后版本没变，再尝试一次启动安装')
+    retried.control.cancelInstallPreparation()
+    const second = await prefsWhen((prefs) => prefs.installTried?.count === 2)
+    ok(second.installTried?.count === 2 && second.installTried?.from === '0.3.2', '第二次尝试计数', JSON.stringify(second))
+
+    exits.length = 0
+    const stalled = await launch()
+    ok(exits.length === 0 && model.installs.length === 0, '重启安装两次版本仍没变时停止启动自动安装，不再循环重启')
+    ok((await prefsWhen((prefs) => prefs.installTried?.notified === true)).installTried?.notified === true, '停止后只提示一次')
+    const quitPrepared = await stalled.control.prepareInstallOnQuit()
+    ok(!quitPrepared.install, '停止后普通退出也不再自动运行安装器')
+    ok((await stalled.call('status')).phase === 'downloaded', '停止后仍可在设置里手动点安装')
+
+    exits.splice(0, exits.length, 'startup')
     model.installs = []
     model.current = '0.3.3'
     await launch()
-    const cleared = await prefsWhen((prefs) => prefs.pending === undefined)
-    ok(model.installs.length === 0 && cleared.pending === undefined, '装好后启动清掉待装记录，不重复安装', `installs=${model.installs.length} prefs=${JSON.stringify(cleared)}`)
+    const cleared = await prefsWhen((prefs) => prefs.pending === undefined && prefs.installTried === undefined)
+    ok(model.installs.length === 0 && cleared.pending === undefined && cleared.installTried === undefined, '装好后启动清掉待装与重启尝试记录，不重复安装', `installs=${model.installs.length} prefs=${JSON.stringify(cleared)}`)
 
     await writeFile(prefsFile, JSON.stringify({ automatic: true, pending: '0.3.4' }))
     model.release = { ...model.release, tag_name: 'v0.3.4' }

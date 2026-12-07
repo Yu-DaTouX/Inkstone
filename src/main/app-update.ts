@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, net } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { startupInstallDue, type AppUpdateInstallStage, type AppUpdateStatus, type AppUpdateWhatsNew } from '../shared/app-update'
+import { installRestartRecord, installRestartsExhausted, startupInstallDue, type AppUpdateInstallStage, type InstallRestartRecord, type AppUpdateStatus, type AppUpdateWhatsNew } from '../shared/app-update'
 import type { BackupSummary } from '../shared/data-backup'
 import type { IpcRegistrar } from './ipc/registrar'
 import { createUpdateAutoBackup } from './data-backup'
@@ -24,6 +24,7 @@ interface UpdatePreferences {
   seenVersion?: string
   notes?: { version: string; text: string }
   pending?: string
+  installTried?: InstallRestartRecord
 }
 
 export interface AutomaticInstallPreparation {
@@ -92,9 +93,18 @@ export function registerAppUpdate(
   let prepareAbort: AbortController | null = null
   let intent: { source: InstallExitSource; backup?: BackupSummary } | null = null
   let approval: { restart: boolean; requiresAutomatic: boolean } | null = null
+  let installStalled = false
+  const logUpdate = (text: string): void => logMainEvent(pick('更新', 'Update'), text)
   const requestRestart = async (source: InstallExitSource, backup?: BackupSummary): Promise<boolean> => {
     const next = { source, backup }
     intent = next
+    const target = prefs.pending
+    const earlier = installRestartRecord(prefs.installTried, target, state.current)
+    if (target) {
+      prefs.installTried = { version: target, from: state.current, count: (earlier?.count ?? 0) + 1 }
+      await savePrefs()
+    }
+    logUpdate(`install-restart source=${source} from=${state.current} to=${target ?? state.latest ?? '?'} attempt=${prefs.installTried?.count ?? '?'} exe=${process.execPath}`)
     let accepted = false
     try {
       accepted = await requestInstallExit(source)
@@ -103,8 +113,33 @@ export function registerAppUpdate(
       state.error = error instanceof Error ? error.message : String(error)
       return false
     } finally {
-      if (!accepted && intent === next) intent = null
+      if (!accepted) {
+        if (intent === next) intent = null
+        if (target && prefs.pending === target) {
+          if (earlier) prefs.installTried = earlier
+          else delete prefs.installTried
+          void savePrefs()
+        }
+        logUpdate(`install-restart-declined source=${source}`)
+      }
     }
+  }
+  const notifyInstallStalled = (record: InstallRestartRecord): void => {
+    setTimeout(() => {
+      const options = {
+        type: 'warning' as const,
+        title: pick('更新没有生效', 'The update did not take effect'),
+        message: pick(`已经重启安装 ${record.version} ${record.count} 次，但打开的仍是 ${record.from}，已停止自动安装。`, `Restarted to install ${record.version} ${record.count} times, but version ${record.from} still opens. Automatic install is paused.`),
+        detail: pick(
+          `常见原因是电脑上装了不止一份砚，安装器更新的不是现在打开的这一份。\n\n当前程序：${process.execPath}\n\n请保留一份、卸载其余的，再从 ${RELEASES} 下载安装包手动安装。也可以在设置 → 关于里再次点安装。`,
+          `A common cause is more than one copy of Inkstone on this computer, so the installer updates a different copy than the one that opens.\n\nCurrent program: ${process.execPath}\n\nKeep one copy, uninstall the others, then install manually from ${RELEASES}. You can also click Install again in Settings → About.`
+        ),
+        buttons: [pick('知道了', 'OK')],
+        noLink: true
+      }
+      const win = messageWindow()
+      void (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)).catch(() => undefined)
+    }, 3000).unref?.()
   }
   const askWithoutBackup = async (reason: string): Promise<boolean> => {
     const options = {
@@ -142,6 +177,7 @@ export function registerAppUpdate(
       if (aborted()) return { install: false, reason: 'aborted' }
       if (state.phase !== 'downloaded') return { install: false, reason: 'no-update' }
       if (!app.isPackaged || (requiresAutomatic && !state.automatic)) return { install: false, reason: 'disabled' }
+      if (!requested && installStalled) return { install: false, reason: 'disabled' }
       if (requested) return requested.backup
         ? { install: true, reason: 'backed-up', backup: requested.backup }
         : { install: true, reason: 'accepted-without-backup' }
@@ -367,11 +403,24 @@ export function registerAppUpdate(
   prefsLoaded = readPrefs().then(() => {
     if (prefs.pending === state.current) {
       delete prefs.pending
+      delete prefs.installTried
       void savePrefs()
     }
-    launchPending = prefs.pending
+    const tried = installRestartRecord(prefs.installTried, prefs.pending, state.current)
+    if (!tried && prefs.installTried) {
+      delete prefs.installTried
+      void savePrefs()
+    }
+    installStalled = installRestartsExhausted(tried)
+    launchPending = installStalled ? undefined : prefs.pending
     state.automatic = prefs.automatic !== false
     if (!app.isPackaged) return
+    if (prefs.pending) logUpdate(`launch current=${state.current} pending=${prefs.pending} restarts=${tried?.count ?? 0} stalled=${installStalled ? 'yes' : 'no'} exe=${process.execPath}`)
+    if (installStalled && tried && !tried.notified) {
+      prefs.installTried = { ...tried, notified: true }
+      void savePrefs()
+      notifyInstallStalled(tried)
+    }
     if (state.automatic) void check()
     setInterval(() => { if (state.automatic) void check() }, BACKGROUND_CHECK_MS).unref()
   })
