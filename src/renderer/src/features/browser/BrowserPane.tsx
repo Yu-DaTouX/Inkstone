@@ -30,12 +30,12 @@ import {
 import { imageAttachmentFromDataUrl, sendToChat } from '../preview/canvas-share'
 import { claimResource, releaseResource, resourceOwner } from '../../state/resource-owners'
 import { addressShown, addressTarget, isBlankAddress, nextAddressInput, nextAddressMemory, type AddressMemory } from '../../../../shared/browser-navigation'
-import type { BrowserLoginImportProfile } from '../../../../shared/ipc'
 import type { BrowserPaneProps } from '../workbench/types'
 import { BROWSER_VIEWPORT_PRESETS, browserViewportPreset, isBrowserViewport, type BrowserViewport } from '../../../../shared/browser-viewport'
 import { browserText } from './browser-text'
 import { browserControlAllowed } from './ownership'
 import { BrowserStartPage } from './BrowserStartPage'
+import { useLoginImport } from './use-login-import'
 import { LocalServerList } from './LocalServerList'
 import { useBrowserBoundsSync, useBrowserOverlayBlocker, useBrowserSurfaceActive } from './use-browser-surface'
 import './browser.css'
@@ -164,92 +164,11 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
   const addressUrl = addressShown(shownUrl, addressMemory, activeTabId)
   const [error, setError] = useState('')
   const [opening, setOpening] = useState(false)
-  const [importStarting, setImportStarting] = useState(false)
-  const [importId, setImportId] = useState<string | null>(null)
-  const [importPhase, setImportPhase] = useState<'waiting' | 'importing'>('waiting')
-  const [importNote, setImportNote] = useState<{ tone: 'ok' | 'fail'; text: string } | null>(null)
-  const [firefoxProfiles, setFirefoxProfiles] = useState<BrowserLoginImportProfile[]>([])
+  const { firefoxProfiles, importId, importPhase, importNote, busy: importBusy, dismissNote, importLogin, importFirefox } = useLoginImport(text, visible)
   const navSeq = useRef(0)
 
-  useEffect(() => {
-    if (!visible) return
-    let alive = true
-    void window.yan.browser.loginImportSources?.().then((sources) => {
-      if (alive) setFirefoxProfiles(sources?.firefox ?? [])
-    }).catch(() => undefined)
-    return () => { alive = false }
-  }, [visible])
-
-  useEffect(() => {
-    if (!importNote) return
-    const timer = setTimeout(() => setImportNote(null), importNote.tone === 'ok' ? 5000 : 10000)
-    return () => clearTimeout(timer)
-  }, [importNote])
-
-  useEffect(() => {
-    if (!importId) return
-    let active = true
-    let timer: ReturnType<typeof setTimeout>
-    const poll = async (): Promise<void> => {
-      try {
-        const status = await window.yan.browser.loginImportStatus(importId)
-        if (!active) return
-        if (status.phase === 'waiting' || status.phase === 'importing') {
-          setImportPhase(status.phase)
-          timer = setTimeout(() => void poll(), 500)
-          return
-        }
-        setImportId(null)
-        if (status.phase === 'done' && status.result) {
-          const { copied, failed, skipped } = status.result
-          setImportNote({ tone: failed ? 'fail' : 'ok', text: text.importDone(copied, failed, skipped) })
-        } else if (status.phase === 'failed') setImportNote({ tone: 'fail', text: text.importError(status.error) })
-      } catch {
-        if (active) { setImportId(null); setImportNote({ tone: 'fail', text: text.importFailed }) }
-      }
-    }
-    void poll()
-    return () => { active = false; clearTimeout(timer) }
-  }, [importId, text])
-
-  const importLogin = async (): Promise<void> => {
-    if (importStarting || (importId && importPhase === 'importing')) return
-    setImportStarting(true)
-    setImportNote(null)
-    try {
-      if (importId) {
-        const status = await window.yan.browser.cancelLoginImport(importId)
-        if (status.phase === 'cancelled') setImportId(null)
-        else if (status.phase === 'importing') setImportPhase('importing')
-      } else {
-        const { id } = await window.yan.browser.startLoginImport()
-        setImportPhase('waiting')
-        setImportId(id)
-      }
-    } catch { setImportNote({ tone: 'fail', text: text.importFailed }) }
-    finally { setImportStarting(false) }
-  }
-  const importFirefox = async (profileId?: string): Promise<void> => {
-    if (importStarting || (importId && importPhase === 'importing')) return
-    setImportStarting(true)
-    setImportNote(null)
-    try {
-      const status = await window.yan.browser.importFirefoxLogin(profileId)
-      setImportId(null)
-      if (status.phase === 'done' && status.result) {
-        const { copied, failed, skipped } = status.result
-        setImportNote({ tone: failed ? 'fail' : 'ok', text: text.importDone(copied, failed, skipped) })
-      } else if (status.phase === 'failed') {
-        setImportNote({ tone: 'fail', text: text.importError(status.error) })
-      }
-    } catch {
-      setImportNote({ tone: 'fail', text: text.importFailed })
-    } finally {
-      setImportStarting(false)
-    }
-  }
   const importTriggerButton = (onPress?: () => void): ReactElement => (
-    <Button variant="ghost" size="sm" className="v3-browser__import" aria-label={importId ? text.importCancel : text.importLogin} icon={<LogIn size={14} aria-hidden="true" />} tooltip={importId ? text.importCancel : text.importLogin} data-testid="browser-pane-import" isPending={importStarting || (!!importId && importPhase === 'importing')} onPress={onPress}>
+    <Button variant="ghost" size="sm" className="v3-browser__import" aria-label={importId ? text.importCancel : text.importLogin} icon={<LogIn size={14} aria-hidden="true" />} tooltip={importId ? text.importCancel : text.importLogin} data-testid="browser-pane-import" isPending={importBusy} onPress={onPress}>
       <span className="v3-browser__import-label">{importId ? text.importCancel : text.importLogin}</span>
     </Button>
   )
@@ -288,7 +207,7 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
       className="v3-browser__import-note"
       data-testid="browser-pane-import-note"
       action={!importId && importNote ? (
-        <CloseButton aria-label={text.importDismiss} tooltip={text.importDismiss} data-testid="browser-pane-import-dismiss" onPress={() => setImportNote(null)} />
+        <CloseButton aria-label={text.importDismiss} tooltip={text.importDismiss} data-testid="browser-pane-import-dismiss" onPress={dismissNote} />
       ) : undefined}
     >
       {importId ? (
@@ -316,7 +235,7 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
   useEffect(() => {
     setDirty(false)
     setError('')
-    setImportNote(null)
+    dismissNote()
   }, [owner.key])
 
   const ownerSessionId = owner.sessionId ?? 'workspace'
