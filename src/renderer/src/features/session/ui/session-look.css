@@ -73,7 +73,7 @@
   .v3-code {
     position: relative;
     width: 100%;
-    border-radius: var(--r-lg);
+    border-radius: var(--r-md);
     background: var(--sunken);
     box-shadow: var(--ring-line);
     overflow: hidden;
@@ -219,7 +219,10 @@
     overflow-wrap: anywhere;
   }
   .v3-think-translate { display: inline-flex; align-items: center; gap: var(--s-6); min-width: 0; margin-inline-start: var(--s-4); }
-  .v3-think-translate-btn { color: var(--fg3); font-size: var(--t-footnote); }
+  /* 「译」常驻但放低：平时半透明细字，悬停或聚焦到这条思考时才提亮。 */
+  .v3-think-translate-btn { color: color-mix(in srgb, var(--fg3) 55%, transparent); font-size: var(--t-caption); font-weight: var(--w-regular); }
+  :is(.v3-think, .v3-think-aside):is(:hover, :focus-within) .v3-think-translate-btn { color: var(--fg3); }
+  .v3-think-translate-btn:is(:hover, [data-focus-visible]) { color: var(--fg); }
   .v3-think-translate[data-showing] .v3-think-translate-btn { color: var(--accent); }
   .v3-think-translate-error { min-width: 0; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--err); font-size: var(--t-footnote); }
   .v3-think-aside-head .v3-think-translate { margin-inline-start: auto; }

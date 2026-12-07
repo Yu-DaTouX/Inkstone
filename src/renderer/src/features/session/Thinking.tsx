@@ -8,37 +8,7 @@ import { useSessionText } from './text'
 import { showsThinkingInline } from './transcript-view-model'
 import { useToolExpansion, useTranscriptViewScope } from './use-tool-run'
 import { TranslateButton, useThinkingTranslation } from './thinking-translate'
-
-function stripHeadingStars(line: string): string {
-  const match = /^\*\*([^\s*][^*]*?)\*\*[:：]?$/.exec(line)
-  return match ? match[1].trim() : line
-}
-
-function livePeekText(text: string): string {
-  const lines = text.trim().split(/\r?\n/)
-  let heading = ''
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const trimmed = lines[i].trim()
-    const match = /^\*\*([^\s*][^*]*?)\*\*[:：]?$/.exec(trimmed)
-    if (match) {
-      heading = match[1].trim()
-      break
-    }
-  }
-  if (heading) return heading.length > 160 ? heading.slice(0, 160) : heading
-  const paragraphs = text.trim().split(/\n\s*\n/)
-  const line = stripHeadingStars((paragraphs.at(-1) ?? '').split('\n').find((item) => item.trim())?.trim() ?? '')
-  return line.length > 160 ? line.slice(0, 160) : line
-}
-
-function peekText(text: string): string {
-  const lines = text.trimEnd().split('\n')
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = stripHeadingStars(lines[i].trim())
-    if (line) return line.length > 160 ? line.slice(-160) : line
-  }
-  return ''
-}
+import { livePeekText, peekText } from './thinking-peek'
 
 export function ThinkingAside({ text, ms, live, stacked = false }: { text: string; ms?: number; live?: boolean; stacked?: boolean }): JSX.Element | null {
   const t = useT()
@@ -147,8 +117,8 @@ export function ThinkingLine({ text, ms, live, startedAt, defaultOpen = false, s
           {elapsed !== null ? <span className="v3-step-time v3-think-time" data-testid="v3-thinking-elapsed">{formatDuration(elapsed)}</span> : null}
           <CollapsibleChevron expanded={open} />
           {peek ? (
-            <span className={asStep ? 'v3-step-target v3-think-peek' : 'v3-think-peek'} dir={live ? undefined : 'rtl'} data-testid="v3-thinking-peek">
-              <span dir="ltr">{peek}</span>
+            <span className={asStep ? 'v3-step-target v3-think-peek' : 'v3-think-peek'} data-testid="v3-thinking-peek">
+              {peek}
             </span>
           ) : null}
         </span>
