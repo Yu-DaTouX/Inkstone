@@ -194,7 +194,11 @@ export function TabStrip(props: TabStripProps) {
       const canScrollRight =
         hasOverflow &&
         viewport.scrollLeft + viewport.clientWidth < viewport.scrollWidth - TAB_SCROLL_EDGE_TOLERANCE
-      const room = `${Math.max(0, Math.floor(viewport.clientWidth - 2 * fadeSizeOf(viewport)))}px`
+      // 首尾标签滚到尽头时那一侧没有渐隐，少扣一份；窄右栏里当前标签否则会被压成一两个字。
+      const chips = [...viewport.querySelectorAll<HTMLElement>('[data-tab-id]')]
+      const activeIndex = chips.findIndex((chip) => chip.dataset.activeTab === 'true')
+      const fadedSides = activeIndex < 0 ? 2 : (activeIndex === 0 ? 0 : 1) + (activeIndex === chips.length - 1 ? 0 : 1)
+      const room = `${Math.max(0, Math.floor(viewport.clientWidth - fadedSides * fadeSizeOf(viewport)))}px`
       if (hasOverflow) strip?.style.setProperty('--t3-tab-room', room)
       else strip?.style.removeProperty('--t3-tab-room')
       setScroll((current) =>

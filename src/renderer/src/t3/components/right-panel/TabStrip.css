@@ -12,6 +12,10 @@
     width: auto;
     min-width: 0;
   }
+  /* 右栏窄时标签区只有约 100px，默认 24px 渐隐会吃掉当前标签一半宽度。 */
+  .t3-tab-strip__scroll > .ui-scroll-area__viewport {
+    --fade-size: var(--s-12);
+  }
   .t3-tab-strip__track {
     display: flex;
     align-items: center;
