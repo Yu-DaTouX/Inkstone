@@ -3,6 +3,7 @@ import { useT } from '../../i18n'
 import { QUESTION_PLAIN_KEY, type QuestionField } from '../../../../shared/question-form'
 import { Button, Input, Slider, TextArea, TextField } from '../../ui'
 import { CardActions } from '../../ui/Card'
+import { CheckIcon } from '../../ui/icons'
 import { clearComposerText, readComposerText, setComposerFormAnswer } from './question-composer'
 
 type Value = string | string[]
@@ -89,6 +90,7 @@ export function QuestionForm({ fields, question, busy, submitLabel, onSubmit, on
                         key={o.label}
                         type="button"
                         className={`v3-qoption${on ? ' on' : ''}`}
+                        data-kind={f.kind}
                         aria-pressed={on}
                         disabled={busy}
                         onClick={() => {
@@ -99,9 +101,9 @@ export function QuestionForm({ fields, question, busy, submitLabel, onSubmit, on
                           }
                         }}
                       >
+                        <span className="v3-qcheck" aria-hidden>{on && f.kind === 'multi' ? <CheckIcon size={10} /> : null}</span>
                         <span className="v3-qoption-label">{o.label}</span>
                         {o.description ? <span className="v3-qoption-desc">{o.description}</span> : null}
-                        <span className="v3-qcheck" aria-hidden />
                       </button>
                     )
                   })}

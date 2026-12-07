@@ -131,7 +131,6 @@ export function AskDock(): JSX.Element | null {
   }
   return (
     <ComposerBanner.Root className="ask-dock" data-ask-dock="true" data-testid="v3-ask-dock">
-      <span className="ask-dock-edge" aria-hidden="true" />
       <div className="ask-dock-list">
         {showApproval ? <ApprovalCard /> : null}
         {showReview && review ? <ApprovalReviewCard request={review} /> : null}

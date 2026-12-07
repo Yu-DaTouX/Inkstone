@@ -322,13 +322,15 @@
 
   .ask-dock { position: relative; }
   .ask-dock-leave { flex: none; overflow: hidden; transition: height var(--dur-base) var(--ease); }
-  .ask-dock-edge { position: absolute; top: 0; left: var(--s-20); right: var(--s-20); height: 2px; border-radius: var(--r-full); background: var(--ask); }
   .ask-dock-list { display: flex; flex-direction: column; gap: var(--s-8); max-height: min(45vh, 28rem); overflow-y: auto; padding: var(--s-2) var(--s-2) var(--s-8); scrollbar-width: thin; scrollbar-color: var(--line2) transparent; scroll-padding-block-end: var(--s-8); font-size: var(--t-body); line-height: var(--t-body-lh); }
   .ask-dock-list > * { flex-shrink: 0; }
   .ask-dock-list > .ui-card { border-color: transparent; background: transparent; box-shadow: none; }
   .ask-dock-list .ui-card__head { flex-wrap: wrap; row-gap: var(--s-4); }
   .ask-dock-list .ui-card__title { flex: 1 1 8em; min-width: 8em; }
   .ask-dock-list .v3-qhead { padding-top: var(--s-8); }
+  /* 问题常常是一整句话：状态、计时、收起放第一行，问题独占一行，免得被挤在中间折成窄列。 */
+  .ask-dock-list .v3-qhead > .ui-card__status { margin-inline-end: auto; }
+  .ask-dock-list .v3-qhead > .v3-qtitle { flex: 1 1 100%; order: 1; font-weight: var(--w-medium); }
   .ask-dock-list .v3-qcard > .v3-qbody { padding-top: var(--s-4); padding-bottom: 0; }
   .ask-dock-list .v3-qoptions-list:last-child { margin-bottom: 0; border-bottom: 0; }
   .v3-ask-pill { align-self: flex-start; max-width: 100%; margin: var(--s-2) 0 var(--s-6); gap: var(--s-6); }
