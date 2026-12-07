@@ -69,10 +69,16 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'security-permission-mode', section: 'security', zh: '权限档', en: 'Permission tier', keywords: ['权限', '自动批准', '不受限制', '审批', 'permission', 'approve', 'unrestricted'] },
   { id: 'security-outside-writes', section: 'security', zh: '写入项目之外时确认', en: 'Confirm writes outside the project', keywords: ['项目外', '写入', '确认', 'outside', 'guard'] },
   { id: 'security-allow-roots', section: 'security', zh: '已记住的允许目录', en: 'Remembered allowed folders', keywords: ['允许目录', '白名单', 'allow', 'folders'], more: true },
-  { id: 'security-remote-images', section: 'security', zh: '远程图片白名单', en: 'Remote image allowlist', keywords: ['远程图片', '图片', '放行站点', '允许的站点', 'remote image', 'allowed sites'], more: true },
   { id: 'security-project-trust', section: 'security', zh: '项目默认信任', en: 'Default project trust', keywords: ['信任', '新项目', 'trust'], more: true },
 
   { id: 'browser-search-engine', section: 'browser', zh: '搜索引擎', en: 'Search engine', keywords: ['浏览器', '地址栏', '百度', '必应', 'Bing', 'Google', 'DuckDuckGo', 'Kagi', 'search', 'browser', 'address bar'] },
+  { id: 'browser-link-target', section: 'browser', zh: '链接打开方式', en: 'Open links in', keywords: ['链接', '外部浏览器', '系统浏览器', '内置浏览器', '默认浏览器', 'link', 'external browser', 'system browser'] },
+  { id: 'browser-zoom', section: 'browser', zh: '默认页面缩放', en: 'Default page zoom', keywords: ['缩放', '放大', '字号', '网页大小', 'zoom', 'scale'] },
+  { id: 'browser-remote-images', section: 'browser', zh: '远程图片白名单', en: 'Remote image allowlist', keywords: ['远程图片', '图片', '放行站点', '允许的站点', 'remote image', 'allowed sites'], more: true },
+  { id: 'browser-login-import', section: 'browser', zh: '导入登录状态', en: 'Import sign-ins', keywords: ['登录态', 'Cookie', '导入', 'Chrome', 'Edge', 'Firefox', 'sign in', 'cookies'] },
+  { id: 'browser-clear-data', section: 'browser', zh: '清除浏览数据', en: 'Clear browsing data', keywords: ['清除', '缓存', 'Cookie', '退出登录', '隐私', 'clear', 'cache', 'cookies'], more: true },
+  { id: 'browser-user-status', section: 'browser', zh: '你的浏览器连接状态', en: 'Your browser status', keywords: ['扩展', '接管', '连接浏览器', 'Chrome', 'Edge', 'Firefox', 'extension', 'connect'], more: true },
+  { id: 'browser-user-install', section: 'browser', zh: '安装浏览器扩展', en: 'Install the browser extension', keywords: ['扩展', '插件', '加载已解压', 'extension', 'xpi'], more: true },
   { id: 'shortcuts-keys', section: 'shortcuts', zh: '快捷键', en: 'Keyboard shortcuts', keywords: ['键位', '改键', '热键', 'keybinding', 'hotkey', 'shortcut'] },
   { id: 'shortcuts-reset-all', section: 'shortcuts', zh: '全部快捷键恢复默认', en: 'Reset all shortcuts', keywords: ['恢复默认键位', '重置快捷键', 'reset shortcuts'] },
 

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { useI18n, useT } from '../../../i18n'
 import { PERMISSION_MODES, normalizePermissionMode, type PermissionMode } from '../../../../../shared/approval'
-import type { PinnedNetworkStatus, UserBrowserStatusView } from '../../../../../shared/ipc'
+import type { PinnedNetworkStatus } from '../../../../../shared/ipc'
 import { useStore } from '../../../state/store'
 import { Button, ConfirmDialog, EmptyState, Switch } from '../../../ui'
 import { generalText } from './general-text'
@@ -9,7 +9,6 @@ import { permissionNeedsConfirm } from './general-model'
 import { SettingsGroup, SettingsRow, Segmented } from '../root/controls'
 import { settingsText } from '../settings-text'
 import { PiProjectTrustGroup } from './PiNativeSettings'
-import { AllowedSitesDialog } from '../../browser/AllowedSitesDialog'
 
 export interface AllowRootsListProps {
   roots: readonly string[]
@@ -50,9 +49,7 @@ export function SecuritySettings(): ReactElement {
   const outside = settings?.guardOutsideWrites === true
   const roots = settings?.guardAllowRoots ?? []
   const [confirmAll, setConfirmAll] = useState(false)
-  const [sitesOpen, setSitesOpen] = useState(false)
   const [network, setNetwork] = useState<PinnedNetworkStatus | null>(null)
-  const [userBrowser, setUserBrowser] = useState<UserBrowserStatusView | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -62,12 +59,6 @@ export function SecuritySettings(): ReactElement {
         .status()
         .then((value) => {
           if (alive) setNetwork(value)
-        })
-        .catch(() => undefined)
-      void window.yan.browser
-        .userBrowserStatus()
-        .then((value) => {
-          if (alive) setUserBrowser(value)
         })
         .catch(() => undefined)
     }
@@ -147,16 +138,6 @@ export function SecuritySettings(): ReactElement {
             onRemove={(path) => void removeGuardAllowRoot(path)}
           />
         </SettingsRow>
-
-        <SettingsRow
-          settingId="security-remote-images"
-          label={text.securityRemoteImages}
-          description={text.securityRemoteImagesDesc}
-        >
-          <Button variant="secondary" onPress={() => setSitesOpen(true)} data-testid="v3-security-remote-images">
-            {text.securityRemoteImagesManage}
-          </Button>
-        </SettingsRow>
       </SettingsGroup>
       <SettingsGroup title={t('security.networkGroup')} settingId="security-network">
         <SettingsRow
@@ -190,23 +171,6 @@ export function SecuritySettings(): ReactElement {
           </SettingsRow>
         ) : null}
       </SettingsGroup>
-      <SettingsGroup title={text.userBrowserGroup} settingId="security-user-browser">
-        <SettingsRow settingId="security-user-browser-status" label={text.userBrowserStatus} description={text.userBrowserStatusDesc}>
-          <span data-testid="v3-security-user-browser" data-count={userBrowser?.connections.length ?? 0}>
-            {userBrowser?.connections.length
-              ? userBrowser.connections
-                  .map((item) => `${item.browser === 'firefox' ? 'Firefox' : item.browser === 'edge' ? 'Edge' : 'Chrome'} ${item.browserVersion.split('.')[0]}${item.trustedInput ? ` · ${text.userBrowserTrusted}` : ''}${item.stale ? ` · ${text.userBrowserStale}` : ''}`)
-                  .join('、')
-              : text.userBrowserNone}
-          </span>
-        </SettingsRow>
-        <SettingsRow settingId="security-user-browser-install" label={text.userBrowserInstall} description={text.userBrowserInstallDesc}>
-          <Button variant="secondary" onPress={() => void window.yan.browser.showUserBrowserExtension().catch(() => undefined)} data-testid="v3-security-user-browser-folder">
-            {text.userBrowserOpenFolder}
-          </Button>
-        </SettingsRow>
-      </SettingsGroup>
-      <AllowedSitesDialog isOpen={sitesOpen} onClose={() => setSitesOpen(false)} />
 
       <PiProjectTrustGroup title={labels.groupSecurityProjects} />
 
