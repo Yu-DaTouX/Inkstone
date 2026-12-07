@@ -123,8 +123,12 @@ export function createBrowserSlice({ set, get }: SliceContext): BrowserSlice {
       : conversationKeyOf(view.session))
     await browserOpener.open({ owner, url, guard: true, takeover: target?.takeover ?? target === undefined })
   },
-  openLink: async (url) => {
+  openLink: async (url, options) => {
     const view = get()
+    if (options?.target !== 'builtin' && view.settings?.linkOpenTarget === 'external') {
+      await window.yan.browser.openExternal(url).catch(() => undefined)
+      return
+    }
     const sessionId = view.session?.sessionId ?? view.session?.conversationId ?? ''
     const owner = currentViewOwnerKey(view)
     let decision: string

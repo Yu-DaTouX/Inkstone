@@ -70,6 +70,10 @@ function useMathFor(text: string): { needed: boolean; plugins: MathPlugins | nul
   return { needed, plugins: needed && state === 'ready' ? mathPlugins() : null }
 }
 
+function linksOpenExternally(): boolean {
+  return useStore.getState().settings?.linkOpenTarget === 'external'
+}
+
 function copyText(text: string): void {
   void navigator.clipboard.writeText(text).catch(() => undefined)
 }
@@ -126,7 +130,7 @@ function useLinkMenu(target: LinkTarget, sourceCwd?: string, folder?: string): (
         ]
       : target.kind === 'url'
       ? [
-          { id: 'open', label: tt('menuOpenLink'), run: () => void openLink(target.url) },
+          { id: 'open', label: tt('menuOpenLink'), run: () => void openLink(target.url, { target: 'builtin' }) },
           { id: 'external', label: tt('menuOpenExternal'), run: () => void window.yan.browser.openExternal(target.url) },
           { id: 'copy', label: tt('menuCopyLink'), run: () => copyText(target.url) }
         ]
@@ -265,14 +269,14 @@ function LinkAnchor({ href, children, ...rest }: AnchorProps): JSX.Element {
   const onClick = (e: React.MouseEvent): void => {
     e.preventDefault()
     e.stopPropagation()
-    if (target.kind === 'url') void openLink(target.url)
+    if (target.kind === 'url') { if (e.detail <= 1) void openLink(target.url) }
     else if (target.kind === 'file' && isFolderPath(target.path)) { if (e.detail <= 1) void window.yan.openPath(resolveAgainstCwd(target.path, sourceCwd)) }
     else if (target.kind === 'file') void previewFile(target.path, target.line, sourceCwd, target.lineEnd)
   }
   const onDoubleClick = (e: React.MouseEvent): void => {
     e.preventDefault()
     e.stopPropagation()
-    if (target.kind === 'url') void window.yan.browser.openExternal(target.url)
+    if (target.kind === 'url') { if (!linksOpenExternally()) void window.yan.browser.openExternal(target.url) }
     else if (target.kind === 'file' && !isFolderPath(target.path)) void window.yan.revealPath(resolveAgainstCwd(target.path, sourceCwd))
   }
 
@@ -367,7 +371,7 @@ function InlineCodeLink({ className, children }: { className?: string; children?
   const open = (e: React.MouseEvent): void => {
     e.preventDefault()
     e.stopPropagation()
-    if (folder && e.detail > 1) return
+    if ((folder || candidate.kind === 'url') && e.detail > 1) return
     activate()
   }
   const openExternally = (e: React.MouseEvent): void => {
@@ -375,7 +379,7 @@ function InlineCodeLink({ className, children }: { className?: string; children?
     e.stopPropagation()
     window.getSelection()?.removeAllRanges()
     if (folder) return
-    if (candidate.kind === 'url') void window.yan.browser.openExternal(candidate.url)
+    if (candidate.kind === 'url') { if (!linksOpenExternally()) void window.yan.browser.openExternal(candidate.url) }
     else void window.yan.revealPath(resolveAgainstCwd(candidate.path, sourceCwd))
   }
   const hint = folder ? t('link.folderHint') : t('link.codeDblclickHint')

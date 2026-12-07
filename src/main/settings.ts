@@ -262,6 +262,7 @@ function sanitizeSettings(parsed: Partial<AppSettings>): AppSettings {
   settings.browserAllowedSites = allowedSiteList(settings.browserAllowedSites)
   settings.browserSearchEngine = normalizeSearchEngine(settings.browserSearchEngine)
   settings.browserZoom = normalizeBrowserZoom(settings.browserZoom)
+  settings.linkOpenTarget = settings.linkOpenTarget === 'external' ? 'external' : undefined
   settings.nativeWebSearch = settings.nativeWebSearch === true ? true : undefined
   settings.fastMode = settings.fastMode === true ? true : undefined
   settings.compressArchivedSessions = settings.compressArchivedSessions === false ? false : undefined
@@ -460,7 +461,7 @@ function cleanAllowRoots(value: unknown): string[] {
   return [...new Set(roots)].slice(0, 30)
 }
 
-const RENDERER_SETTINGS_KEYS = new Set<string>(['apiKeyFailover','accountFailover','lastMainModel','modelFavorites','modelHidden','modelProviderOrder','cwd','theme','themeFollowSystem','darkStyle','timeFormat','renderMath','diffIgnoreWhitespace','titleInstructions','lang','recentCwds','projectNames','projects','providerBudgets','rightPanelOpen','alwaysOnTop','uiScale','profile','codemode','asciiBackground','guardOutsideWrites','permissionMode','checkpointsEnabled','userAddressEnabled','sendKey','responseDetail','density','sound','subagentNotify','streamLoopAutoContinue','quotaAutoResume','subagentHistoryPrune','promptSuggestions','promptSuggestionsLocal','workspaceTiles','streamPlanCard','smoothText','frictionRecorder','usageCurrency','remoteAccess','keepAwakeWhileWorking','keepAwakeOnBattery','visualAnswers','autoCompactTokens','fontUi','fontUiCustom','fontCode','fontCodeCustom','fontSizeUi','streamWidth','composerHeight','reduceMotion','glassOpacity','sessionBarOpacity','windowGlass','windowGlassOpacity','windowGradient','contrast','codeWrap','panelMotionMs','sidebarLayout','cloneDir','autoArchiveDays','voiceInput','shortcutOverrides','browserSearchEngine','browserZoom','nativeWebSearch','fastMode','compressArchivedSessions','thinkingDisplay','translateService','translateTarget','translateModel'])
+const RENDERER_SETTINGS_KEYS = new Set<string>(['apiKeyFailover','accountFailover','lastMainModel','modelFavorites','modelHidden','modelProviderOrder','cwd','theme','themeFollowSystem','darkStyle','timeFormat','renderMath','diffIgnoreWhitespace','titleInstructions','lang','recentCwds','projectNames','projects','providerBudgets','rightPanelOpen','alwaysOnTop','uiScale','profile','codemode','asciiBackground','guardOutsideWrites','permissionMode','checkpointsEnabled','userAddressEnabled','sendKey','responseDetail','density','sound','subagentNotify','streamLoopAutoContinue','quotaAutoResume','subagentHistoryPrune','promptSuggestions','promptSuggestionsLocal','workspaceTiles','streamPlanCard','smoothText','frictionRecorder','usageCurrency','remoteAccess','keepAwakeWhileWorking','keepAwakeOnBattery','visualAnswers','autoCompactTokens','fontUi','fontUiCustom','fontCode','fontCodeCustom','fontSizeUi','streamWidth','composerHeight','reduceMotion','glassOpacity','sessionBarOpacity','windowGlass','windowGlassOpacity','windowGradient','contrast','codeWrap','panelMotionMs','sidebarLayout','cloneDir','autoArchiveDays','voiceInput','shortcutOverrides','browserSearchEngine','browserZoom','linkOpenTarget','nativeWebSearch','fastMode','compressArchivedSessions','thinkingDisplay','translateService','translateTarget','translateModel'])
 export function validateRendererSettingsPatch(value: unknown): Partial<AppSettings> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(pick('设置补丁必须是对象', 'The settings patch must be an object'))
   for (const key of Object.keys(value)) if (!RENDERER_SETTINGS_KEYS.has(key) || ['__proto__','constructor','prototype'].includes(key)) throw new Error(pick(`不允许修改设置项：${key}`, `Changing this setting is not allowed: ${key}`))
@@ -497,6 +498,7 @@ async function applyPatch(patch: Partial<AppSettings>): Promise<AppSettings> {
   next.browserAllowedSites = allowedSiteList(next.browserAllowedSites)
   next.browserSearchEngine = normalizeSearchEngine(next.browserSearchEngine)
   next.browserZoom = normalizeBrowserZoom(next.browserZoom)
+  next.linkOpenTarget = next.linkOpenTarget === 'external' ? 'external' : undefined
   next.nativeWebSearch = next.nativeWebSearch === true ? true : undefined
   next.fastMode = next.fastMode === true ? true : undefined
   next.quotaAutoResume = next.quotaAutoResume === true ? true : undefined

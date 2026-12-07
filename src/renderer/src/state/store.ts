@@ -286,7 +286,7 @@ export interface Store {
   copyLastReply: () => Promise<void>
   setUiScale: (v: number) => Promise<void>
   openBrowser: (url?: string, target?: BrowserOpenTarget) => Promise<void>
-  openLink: (url: string) => Promise<void>
+  openLink: (url: string, options?: { target?: 'builtin' }) => Promise<void>
   previewFile: (path: string, line?: number, cwd?: string, lineEnd?: number) => Promise<void>
   loadSubagents: () => Promise<void>
   startSubagent: (task: string, model?: string, isolation?: 'worktree' | 'controlled-cwd' | 'shared-cwd') => Promise<void>

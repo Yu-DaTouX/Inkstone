@@ -190,7 +190,7 @@ const [ZH, EN] = defineLabels({
   menuLink: ['链接', 'Link'],
   menuCopyCode: ['复制代码', 'Copy code'],
   menuInsertCode: ['插入到输入框', 'Insert into composer'],
-  menuOpenLink: ['打开链接', 'Open link'],
+  menuOpenLink: ['在内置浏览器打开', 'Open in built-in browser'],
   menuOpenExternal: ['在系统浏览器打开', 'Open in system browser'],
   menuCopyLink: ['复制链接', 'Copy link'],
   menuPreviewFile: ['预览文件', 'Preview file'],

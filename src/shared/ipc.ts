@@ -704,6 +704,7 @@ export interface AppSettings {
   browserAllowedSites?: string[]
   browserSearchEngine?: string
   browserZoom?: number
+  linkOpenTarget?: 'builtin' | 'external'
   nativeWebSearch?: boolean
   fastMode?: boolean
   compressArchivedSessions?: boolean
