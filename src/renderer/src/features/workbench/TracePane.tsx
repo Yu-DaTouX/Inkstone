@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { VList, type VListHandle } from 'virtua'
+import { LegendList, type LegendListRef } from '@legendapp/list/react'
 import type { UIMessage } from '../../../../shared/ipc'
 import { useI18n } from '../../i18n'
 import { locateMessageInView } from '../../state/message-locator'
@@ -64,7 +64,7 @@ function VisibleTrace({ owner }: { owner: WorkspaceOwner }) {
   const query = controls.anchor === anchor ? controls.query : ''
   const mode = controls.anchor === anchor ? controls.mode : 'all'
   const needle = useDeferredValue(query.trim().toLowerCase())
-  const list = useRef<VListHandle>(null)
+  const list = useRef<LegendListRef>(null)
   const [toggled, setToggled] = useState<ReadonlySet<string>>(() => new Set())
   const targetRound = anchor ? all.find((round) => round.messageIds.includes(anchor.messageId)) : undefined
   const lastId = all.at(-1)?.id
@@ -84,7 +84,7 @@ function VisibleTrace({ owner }: { owner: WorkspaceOwner }) {
   const targetIndex = targetRound ? lines.findIndex((line) => line.round.id === targetRound.id) : -1
   useEffect(() => {
     if (targetIndex < 0) return undefined
-    const frame = requestAnimationFrame(() => list.current?.scrollToIndex(targetIndex, { align: 'start' }))
+    const frame = requestAnimationFrame(() => void list.current?.scrollToIndex({ index: targetIndex, viewPosition: 0, animated: false }))
     return () => cancelAnimationFrame(frame)
   }, [anchor, targetIndex])
 
@@ -104,12 +104,20 @@ function VisibleTrace({ owner }: { owner: WorkspaceOwner }) {
       </div>
       {all.length > 0 ? <TraceOverview rounds={all} target={targetRound} text={text} choose={(round) => useTraceAnchor.setState({ anchor: { ownerKey: owner.key, messageId: round.id } })} /> : null}
       {lines.length ? (
-        <VList ref={list} className="rp-trace-list" data={lines} itemSize={32}>
-          {(line) => line.event ? <TraceRow key={line.id} event={line.event} text={text} onReveal={reveal} /> : (
-            <RoundHeader key={line.id} round={line.round} text={text} open={line.open} locked={filtering} selected={line.round.id === targetRound?.id}
+        <LegendList<TraceLine>
+          ref={list}
+          className="rp-trace-list"
+          data={lines}
+          keyExtractor={(line) => line.id}
+          getItemType={(line) => (line.event ? 'event' : 'round')}
+          estimatedItemSize={32}
+          drawDistance={320}
+          extraData={`${targetRound?.id ?? ''}|${filtering ? 1 : 0}`}
+          renderItem={({ item: line }) => line.event ? <TraceRow event={line.event} text={text} onReveal={reveal} /> : (
+            <RoundHeader round={line.round} text={text} open={line.open} locked={filtering} selected={line.round.id === targetRound?.id}
               onToggle={() => setToggled((prev) => { const next = new Set(prev); if (!next.delete(line.round.id)) next.add(line.round.id); return next })} />
           )}
-        </VList>
+        />
       ) : <EmptyState size="sm" className="rp-trace-empty" title={all.length ? text.noMatches : text.empty} />}
     </section>
   )
