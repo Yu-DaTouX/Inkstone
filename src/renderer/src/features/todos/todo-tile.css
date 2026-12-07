@@ -38,14 +38,6 @@
     color: var(--fg2);
   }
 
-  .v3-todo-row[data-kind='done'] .v3-todo-mark circle {
-    fill: currentColor;
-  }
-
-  .v3-todo-row[data-kind='done'] .v3-todo-mark path {
-    stroke: var(--surface-3);
-  }
-
   .v3-todo-row[data-kind='running'] .v3-todo-mark {
     color: var(--run);
   }
