@@ -615,6 +615,10 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
     setTick((n) => n + 1)
   }, [clearRunner])
 
+  useEffect(() => useStore.subscribe((state, prev) => {
+    if ((state.settings?.diffIgnoreWhitespace === true) !== (prev.settings?.diffIgnoreWhitespace === true)) setTick((n) => n + 1)
+  }), [])
+
   const autoRefreshState = useRef({ busy: false, failed: false })
   autoRefreshState.current = { busy: runner.busy !== null, failed: runner.failure !== null }
   const autoRefresh = useCallback((): void => {

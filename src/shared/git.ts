@@ -174,6 +174,7 @@ export type GitChangesScope =
 export interface GitChangesOptions {
   scope?: GitChangesScope
   patches?: boolean
+  ignoreWhitespace?: boolean
 }
 
 export interface GitPathScreen {

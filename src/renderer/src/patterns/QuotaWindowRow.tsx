@@ -1,3 +1,4 @@
+import { hourCycleOption } from '../lib/time-format'
 import type { ReactElement } from 'react'
 import { Badge, Meter, type ProgressTone } from '../ui'
 import { currentLang, useT, type MessageKey, type TFunc } from '../i18n'
@@ -27,7 +28,7 @@ export function quotaCountdown(t: TFunc, ms: number): string {
   return t('quota.durM', { m: Math.max(1, m) })
 }
 
-const clock = (at: number): string => new Date(at).toLocaleString(currentLang(), { hour12: false })
+const clock = (at: number): string => new Date(at).toLocaleString(currentLang(), { ...hourCycleOption('h23') })
 
 export function quotaReadAgo(t: TFunc, checkedAt: number, now: number, failed = false): string {
   if (now - checkedAt < READ_NOW_MS) return failed ? t('quota.lastDataNow') : t('quota.readNow')

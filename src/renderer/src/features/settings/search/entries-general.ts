@@ -1,14 +1,16 @@
 import type { SettingsSearchEntry } from './search-model'
 
 export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
-  { id: 'appearance-theme', section: 'appearance', zh: '主题', en: 'Theme', keywords: ['深色', '浅色', '暗色', 'dark', 'light', '夜间'] },
+  { id: 'appearance-theme', section: 'appearance', zh: '主题', en: 'Theme', keywords: ['深色', '浅色', '暗色', 'dark', 'light', '夜间', '跟随系统', '自动', 'system', 'auto'] },
   { id: 'appearance-stream-width', section: 'appearance', zh: '消息流宽度', en: 'Message width', keywords: ['正文宽度', '会话宽度', '阅读宽度', '输入框宽度', 'message width', 'stream width', 'chat width'] },
   { id: 'appearance-sidebar-layout', section: 'appearance', zh: '左栏布局', en: 'Sidebar layout', keywords: ['侧栏', '平铺', '按项目', '分组', '经典', 'sidebar', 'flat', 'group by project'] },
   { id: 'appearance-language', section: 'appearance', zh: '语言', en: 'Language', keywords: ['中文', 'English', '英文', 'lang', 'locale'] },
   { id: 'appearance-density', section: 'appearance', zh: '字号与密度', en: 'Text size & density', keywords: ['界面字号', '字体大小', '文字大小', '界面密度', '紧凑', '舒适', '宽松', '行距', 'font size', 'compact', 'comfortable'] },
   { id: 'appearance-workspace-tiles', section: 'appearance', zh: '工具磁贴', en: 'Tool tiles', keywords: ['磁贴', '状态磁贴', 'tiles', 'workspace'] },
   { id: 'appearance-stream-plan', section: 'appearance', zh: '消息流中的计划', en: 'Plan in transcript', keywords: ['计划', '待办', 'todo', 'plan', '消息流', 'transcript'] },
+  { id: 'appearance-render-math', section: 'appearance', zh: '渲染数学公式', en: 'Render math', keywords: ['公式', '数学', 'LaTeX', 'KaTeX', 'TeX', 'math', 'equation', 'formula'] },
   { id: 'appearance-send-key', section: 'appearance', zh: '发送键', en: 'Send key', keywords: ['回车', 'Enter', 'Ctrl+Enter', '换行', '快捷发送', 'submit'] },
+  { id: 'appearance-time-format', section: 'appearance', zh: '时间格式', en: 'Time format', keywords: ['12 小时', '24 小时', '时钟', '上午', '下午', 'clock', '12-hour', '24-hour', 'AM', 'PM'] },
   { id: 'appearance-font-read', section: 'appearance', zh: '阅读字体', en: 'Reading font', keywords: ['字体', '衬线', '无衬线', 'Maple', 'font', 'serif'], more: true },
   { id: 'appearance-font-read-custom', section: 'appearance', zh: '阅读字体 · 自定义', en: 'Reading font · Custom', keywords: ['自定义字体', 'custom font'], more: true },
   { id: 'appearance-font-code', section: 'appearance', zh: '代码字体', en: 'Code font', keywords: ['等宽', '字体', 'monospace', 'Maple', 'font'], more: true },
@@ -20,6 +22,7 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'appearance-glass-opacity', section: 'appearance', zh: '毛玻璃不透明度', en: 'Glass opacity', keywords: ['透明', '毛玻璃', '模糊', '输入框', '菜单', 'transparent', 'glass', 'blur'] },
   { id: 'appearance-contrast', section: 'appearance', zh: '对比度', en: 'Contrast', keywords: ['边框', '次要文字', '颜色', 'border', 'colors'] },
   { id: 'appearance-code-wrap', section: 'appearance', zh: '代码自动换行', en: 'Word wrap', keywords: ['换行', '长行', '代码块', 'diff', '文件预览', 'wrap', 'long lines'] },
+  { id: 'appearance-diff-whitespace', section: 'appearance', zh: 'diff 忽略空白变更', en: 'Hide whitespace changes', keywords: ['空白', '空格', '缩进', '变更', 'whitespace', 'indent', 'diff', 'ignore'] },
   { id: 'appearance-panel-motion', section: 'appearance', zh: '面板动画时长', en: 'Panel animations', keywords: ['动画', '速度', '侧栏', '右栏', '开合', 'animation', 'speed', 'sidebar'] },
   { id: 'appearance-ascii-background', section: 'appearance', zh: '背景', en: 'Background', keywords: ['动态背景', '字符背景', 'ASCII', '动画', '图片', '壁纸', '背景图', '网点', '抖动', '虚化', '模糊', '遮罩', 'blur', 'mask', 'background', 'image', 'wallpaper', 'dither', 'halftone'] },
   { id: 'appearance-transcript-view', section: 'appearance', zh: '对话显示方式', en: 'Conversation display', keywords: ['简洁', '侧边推理', '思考模式', '推理', '折叠', 'concise', 'side', 'thinking', 'reasoning'] },
@@ -30,6 +33,7 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'session-compact-at', section: 'session', zh: '自动压缩上限', en: 'Auto-compaction limit', keywords: ['阈值', '上限', '压缩点', 'threshold', 'limit'] },
   { id: 'session-checkpoints', section: 'session', zh: '发送前存检查点', en: 'Save checkpoints before sending', keywords: ['检查点', '快照', '回退', 'checkpoint', 'rewind', 'snapshot'] },
   { id: 'session-user-address', section: 'session', zh: '你的称呼', en: 'Your name', keywords: ['称呼', '姓名', '名字', '昵称', '档案', 'name', 'nickname', 'profile', 'address', 'personalization'] },
+  { id: 'session-title-instructions', section: 'session', zh: '会话标题要求', en: 'Session title instructions', keywords: ['标题', '命名', '自动标题', '起名', 'title', 'naming', 'rename'] },
   { id: 'session-user-address-enabled', section: 'session', zh: '让助手使用称呼', en: 'Let the assistant use your name', keywords: ['模型称呼', '称呼开关', 'address', 'personalization'] },
   { id: 'login-startup', section: 'session', zh: '开机自启', en: 'Launch at login', keywords: ['开机', '启动', '自动启动', '登录', 'startup', 'autostart', 'sign in'] },
   { id: 'session-keep-awake', section: 'session', zh: '运行时保持唤醒', en: 'Keep awake while running', keywords: ['保持唤醒', '睡眠', '休眠', 'sleep', 'awake'] },

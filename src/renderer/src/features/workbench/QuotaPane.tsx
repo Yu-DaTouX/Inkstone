@@ -1,3 +1,4 @@
+import { hourCycleOption } from '../../lib/time-format'
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { RefreshCw, Settings, Ticket } from '../../ui/icons'
 import { currentLang, useT, type MessageKey, type TFunc } from '../../i18n'
@@ -141,7 +142,7 @@ export function QuotaPane({ visible = true }: QuotaPaneProps): ReactElement {
   const latestCheckedAt = Math.max(report?.checkedAt ?? 0, showAntigravity ? (antigravity.snapshot?.checkedAt ?? 0) : 0)
   const lang = currentLang()
   const time = latestCheckedAt
-    ? new Date(latestCheckedAt).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', hour12: false })
+    ? new Date(latestCheckedAt).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', ...hourCycleOption('h23') })
     : ''
   const now = Date.now()
   const busyLoading = loading || (showAntigravity && antigravity.loading)

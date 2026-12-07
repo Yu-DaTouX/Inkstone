@@ -2463,6 +2463,7 @@ function registerIpc(): void {
   })
 
   registerGitIpc(ipc, {
+    diffIgnoreWhitespace: async () => (await getSettings()).diffIgnoreWhitespace === true,
     authorizeReadCwd: async (cwd: string) => {
       const st = await getSettings()
       const resolved = await resolveFileContext(st, st.cwd, { cwd })
@@ -2591,8 +2592,9 @@ function resolveWindowMaterial(): 'acrylic' | 'mica' | 'none' {
 
 const WINDOW_BACKGROUND = { dark: '#0f0f0f', oled: '#000000', light: '#fafafa' } as const
 
-function syncNativeThemeSource(theme: 'light' | 'dark', darkStyle?: 'gray' | 'oled'): void {
-  if (windowMaterialActive) nativeTheme.themeSource = theme
+function syncNativeThemeSource(theme: 'light' | 'dark', darkStyle?: 'gray' | 'oled', followSystem?: boolean): void {
+  // Following the system needs themeSource 'system', otherwise prefers-color-scheme in the renderer echoes our own choice.
+  if (windowMaterialActive) nativeTheme.themeSource = followSystem ? 'system' : theme
   else if (win && !win.isDestroyed()) win.setBackgroundColor(WINDOW_BACKGROUND[theme === 'dark' && darkStyle === 'oled' ? 'oled' : theme])
 }
 
@@ -2678,7 +2680,7 @@ function createWindow(): void {
 
   void getSettings().then((s) => {
     if (!win) return
-    syncNativeThemeSource(s.theme, s.darkStyle)
+    syncNativeThemeSource(s.theme, s.darkStyle, s.themeFollowSystem)
     if (s.alwaysOnTop) {
       win.setAlwaysOnTop(true)
       pushWinState()

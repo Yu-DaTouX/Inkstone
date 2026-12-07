@@ -1,3 +1,4 @@
+import { hourCycleOption } from '../../lib/time-format'
 import { useEffect, useState, type JSX } from 'react'
 import { QUOTA_RESUME_PROMPT } from '../../../../shared/quota-resume'
 import { currentLang, useT } from '../../i18n'
@@ -10,7 +11,7 @@ import './wrap-up.css'
 const MINUTE_MS = 60_000
 
 function clockTime(at: number): string {
-  return new Date(at).toLocaleTimeString(currentLang(), { hour: '2-digit', minute: '2-digit' })
+  return new Date(at).toLocaleTimeString(currentLang(), { hour: '2-digit', minute: '2-digit', ...hourCycleOption() })
 }
 
 function useMinuteClock(active: boolean): number {

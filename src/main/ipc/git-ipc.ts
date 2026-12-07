@@ -10,6 +10,7 @@ import type { GitChangesScope } from '../../shared/git'
 
 export interface GitIpcDeps {
   authorizeReadCwd: AuthorizeReadCwd
+  diffIgnoreWhitespace?(): Promise<boolean>
 }
 
 export function registerGitIpc(ipc: IpcRegistrar, deps: GitIpcDeps): void {
@@ -49,7 +50,8 @@ export function registerGitIpc(ipc: IpcRegistrar, deps: GitIpcDeps): void {
           cwd: String(cwd ?? ''),
           options: {
             ...(options.scope !== undefined ? { scope: options.scope as GitChangesScope } : {}),
-            patches: options.patches === true
+            patches: options.patches === true,
+            ...((await deps.diffIgnoreWhitespace?.().catch(() => false)) === true ? { ignoreWhitespace: true } : {})
           }
         },
         authorizeReadCwd
@@ -74,7 +76,8 @@ export function registerGitIpc(ipc: IpcRegistrar, deps: GitIpcDeps): void {
     const cwd = String(raw.cwd ?? '')
     const path = String(raw.path ?? '')
     try {
-      return await runGitRead({ op: 'diff', cwd, path, options: { scope: raw.scope, images: raw.images === true, contents: raw.contents === true } }, authorizeReadCwd)
+      const ignoreWhitespace = (await deps.diffIgnoreWhitespace?.().catch(() => false)) === true
+      return await runGitRead({ op: 'diff', cwd, path, options: { scope: raw.scope, images: raw.images === true, contents: raw.contents === true, ignoreWhitespace } }, authorizeReadCwd)
     } catch (error) {
       return {
         ok: false,

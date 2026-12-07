@@ -1,3 +1,4 @@
+import { hourCycleOption } from '../../../lib/time-format'
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { useI18n } from '../../../i18n'
 import {
@@ -93,7 +94,8 @@ function catalogDate(timestamp: number | null, lang: string): string {
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
-    minute: '2-digit'
+    minute: '2-digit',
+    ...hourCycleOption()
   })
 }
 

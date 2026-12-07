@@ -207,7 +207,9 @@ export function AppearanceSettings(): ReactElement {
   const general = generalText(lang)
   const settings = useStore((s) => s.settings)
   const patchSettings = useStore((s) => s.patchSettings)
-  const theme = settings?.theme === 'light' ? 'light' : settings?.darkStyle === 'oled' ? 'oled' : 'dark'
+  const theme = settings?.themeFollowSystem ? 'system' : settings?.theme === 'light' ? 'light' : settings?.darkStyle === 'oled' ? 'oled' : 'dark'
+  const timeFormat = settings?.timeFormat ?? 'auto'
+  const renderMath = settings?.renderMath !== false
   const density = resolveUiDensity(settings?.density, settings?.fontSizeUi)
   const reduceMotion = settings?.reduceMotion === true
   const sendKey: SendKeyChoice = settings?.sendKey === 'ctrlEnter' ? 'ctrlEnter' : 'enter'
@@ -223,16 +225,21 @@ export function AppearanceSettings(): ReactElement {
   return (
     <section className="settings-section" aria-label={text.sectionAppearance}>
       <SettingsGroup title={text.groupAppearanceLook}>
-        <SettingsRow settingId="appearance-theme" label={text.theme}>
+        <SettingsRow settingId="appearance-theme" label={text.theme} description={theme === 'system' ? text.themeDesc : undefined}>
           <Segmented
             label={text.theme}
             value={theme}
             options={[
+              { value: 'system', label: text.themeSystem, testId: 'v3-theme-system' },
               { value: 'light', label: text.themeLight, testId: 'v3-theme-light' },
               { value: 'dark', label: text.themeDark, testId: 'v3-theme-dark' },
               { value: 'oled', label: text.themeOled, testId: 'v3-theme-oled' }
             ]}
-            onChange={(value) => void patchSettings(value === 'light' ? { theme: 'light' } : { theme: 'dark', darkStyle: value === 'oled' ? 'oled' : 'gray' }).catch(reportSaveFailure)}
+            onChange={(value) => void patchSettings(
+              value === 'system' ? { themeFollowSystem: true }
+                : value === 'light' ? { theme: 'light', themeFollowSystem: false }
+                  : { theme: 'dark', darkStyle: value === 'oled' ? 'oled' : 'gray', themeFollowSystem: false }
+            ).catch(reportSaveFailure)}
           />
         </SettingsRow>
 
@@ -288,6 +295,15 @@ export function AppearanceSettings(): ReactElement {
           onChange={(next) => void patchSettings({ streamPlanCard: next }).catch(reportSaveFailure)}
           testId="v3-stream-plan-toggle"
         />
+
+        <SwitchRow
+          settingId="appearance-render-math"
+          label={text.renderMath}
+          description={text.renderMathDesc}
+          isSelected={renderMath}
+          onChange={(next) => void patchSettings({ renderMath: next }).catch(reportSaveFailure)}
+          testId="v3-render-math-toggle"
+        />
       </SettingsGroup>
 
       <SettingsGroup title={text.groupAppearanceFonts}>
@@ -328,6 +344,19 @@ export function AppearanceSettings(): ReactElement {
               { value: 'ctrlEnter', label: general.appearanceSendKeyCtrl, testId: 'v3-send-key-ctrl' }
             ]}
             onChange={(value) => void patchSettings({ sendKey: value }).catch(reportSaveFailure)}
+          />
+        </SettingsRow>
+
+        <SettingsRow settingId="appearance-time-format" label={text.timeFormat} description={text.timeFormatDesc}>
+          <Segmented
+            label={text.timeFormat}
+            value={timeFormat}
+            options={[
+              { value: 'auto', label: text.timeFormatAuto, testId: 'v3-time-format-auto' },
+              { value: 'h12', label: text.timeFormat12, testId: 'v3-time-format-12' },
+              { value: 'h23', label: text.timeFormat24, testId: 'v3-time-format-24' }
+            ]}
+            onChange={(value) => void patchSettings({ timeFormat: value === 'auto' ? undefined : value }).catch(reportSaveFailure)}
           />
         </SettingsRow>
       </SettingsGroup>

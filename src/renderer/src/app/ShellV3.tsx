@@ -37,6 +37,7 @@ import { BrowserSiteAskDialog } from '../features/browser/SiteAskDialog'
 import { SessionWatchDialogs } from '../features/watch/SessionWatchDialogs'
 import { StopBackgroundDialog } from '../features/session/StopBackgroundDialog'
 import { SettingsPanelV3 } from './SettingsPanelV3'
+import { useSystemPreferenceSync } from '../lib/system-preferences'
 import { openSettingsDialog } from '../features/settings/root/deep-link'
 import { RunAttentionToasts } from '../patterns/RunAttentionToasts'
 import { Header, RailToggle } from './Header'
@@ -222,6 +223,8 @@ export default function ShellV3(): ReactElement {
     return seen.join('|')
   })
   useEffect(() => (recentCwds ? prefetchRepos(recentCwds.split('|')) : undefined), [recentCwds])
+
+  useSystemPreferenceSync()
 
   useEffect(() => {
     if (!settings) return

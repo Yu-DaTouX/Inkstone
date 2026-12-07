@@ -107,7 +107,7 @@ export async function cachedTitles(): Promise<TitleMap> {
   return loadTitles()
 }
 
-function buildPrompt(samples: string[]): string {
+function buildPrompt(samples: string[], instructions?: string): string {
   const body = samples
     .map((s, i) => `${i === 0 ? '开头' : i === samples.length - 1 ? '现在' : `第 ${i + 1} 句`}：${s}`)
     .join('\n')
@@ -119,6 +119,7 @@ function buildPrompt(samples: string[]): string {
     '2. 只输出标题本身 —— 不要引号、句号、冒号，不要解释',
     '3. 具体优于抽象：“重构标题生成” 比 “代码相关讨论” 好',
     '4. 使用与对话主要语言一致的语言（中文对话用中文，英文对话用英文，其他语言跟随对话语言）',
+    ...(instructions ? [`5. 用户对标题的额外要求（与上面冲突时以此为准，但仍只输出标题本身）：${instructions}`] : []),
     '',
     body,
     '',
@@ -178,6 +179,7 @@ export async function generateTitle(opts: {
   force?: boolean
   allowManual?: boolean
   persist?: boolean
+  instructions?: string
 }): Promise<TitleResult | null> {
   const { sessionId, cwd, piBin } = opts
   const timeout = opts.timeoutMs ?? 60_000
@@ -194,6 +196,7 @@ export async function generateTitle(opts: {
   }
 
   const model = opts.model && !opts.model.startsWith(`${ANTIGRAVITY_PROVIDER}/`) ? opts.model : undefined
+  const instructions = opts.instructions?.trim() || undefined
   const rpc = new PiRpc({
     cwd,
     piBin,
@@ -267,7 +270,7 @@ export async function generateTitle(opts: {
       try {
         await rpc.command('set_thinking_level', { level: 'off' })
         await rpc.command('prompt', {
-          message: buildPrompt(samples),
+          message: buildPrompt(samples, instructions),
           ...(opts.images?.length
             ? { images: opts.images.map((i) => ({ type: 'image', data: i.data, mimeType: resolveImageMime(i.mimeType, i.data) })) }
             : {})

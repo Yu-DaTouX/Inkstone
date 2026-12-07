@@ -1,3 +1,4 @@
+import { hourCycleOption, timeFormatPreference } from '../../lib/time-format'
 import { memo, useEffect, useMemo, useState, type JSX } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { currentLang, useI18n, useT } from '../../i18n'
@@ -555,15 +556,17 @@ function TurnMeta({ turn, readOnly, segments, waitMs, elapsedMs, alertFailures }
   )
 }
 
-let clockFormats: { lang: string; clock: Intl.DateTimeFormat; full: Intl.DateTimeFormat } | null = null
+let clockFormats: { lang: string; cycle?: string; clock: Intl.DateTimeFormat; full: Intl.DateTimeFormat } | null = null
 
 function turnClockFormats(): { clock: Intl.DateTimeFormat; full: Intl.DateTimeFormat } {
   const lang = currentLang()
-  if (clockFormats?.lang !== lang) clockFormats = {
+  const cycle = timeFormatPreference()
+  if (clockFormats?.lang !== lang || clockFormats.cycle !== cycle) clockFormats = {
     lang,
-    clock: new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit' }),
+    cycle,
+    clock: new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit', ...hourCycleOption() }),
     full: new Intl.DateTimeFormat(lang, {
-      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short'
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short', ...hourCycleOption()
     })
   }
   return clockFormats!

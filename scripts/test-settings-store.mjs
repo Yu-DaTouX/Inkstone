@@ -71,6 +71,15 @@ export async function runSettingsStoreTests(ok) {
   ok((await getSettings()).quotaAutoResume === undefined && !('quotaAutoResume' in JSON.parse(await readFile(FILE, 'utf8'))), '关闭自动续跑恢复默认值')
   ok(validateRendererSettingsPatch({ quotaAutoResume: true }).quotaAutoResume === true, '渲染补丁允许自动续跑开关')
 
+  const prefs = { themeFollowSystem: true, timeFormat: 'h12', renderMath: false, diffIgnoreWhitespace: true, titleInstructions: '  用英文\u0007  ' }
+  ok(Object.keys(validateRendererSettingsPatch(prefs)).length === 5, '渲染补丁允许跟随系统、时间格式、公式、空白与标题要求')
+  const savedPrefs = await patchSettings(prefs)
+  ok(savedPrefs.themeFollowSystem === true && savedPrefs.timeFormat === 'h12' && savedPrefs.renderMath === false && savedPrefs.diffIgnoreWhitespace === true, '新偏好项保存后读回一致')
+  ok(savedPrefs.titleInstructions === '用英文', '标题要求去掉首尾空白与控制字符')
+  ok((await patchSettings({ titleInstructions: 'x'.repeat(400) })).titleInstructions.length === 300, '标题要求截在 300 字')
+  const resetPrefs = await patchSettings({ themeFollowSystem: false, timeFormat: 'bogus', renderMath: true, diffIgnoreWhitespace: false, titleInstructions: '   ' })
+  ok(['themeFollowSystem', 'timeFormat', 'renderMath', 'diffIgnoreWhitespace', 'titleInstructions'].every((key) => resetPrefs[key] === undefined), '偏好项关闭或无效值回到默认（不落盘）')
+
   const project = (extra) => ({ id: 'pin-probe', cwd: temp, name: 'Pin', archived: false, createdAt: 1, updatedAt: 1, ...extra })
   const pinnedOf = async (extra) => (await patchSettings({ projects: [project(extra)] })).projects.find((p) => p.id === 'pin-probe')
   ok((await pinnedOf({ pinned: true })).pinned === true, '项目置顶会保存')

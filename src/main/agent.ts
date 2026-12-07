@@ -4455,7 +4455,8 @@ export class AgentController extends EventEmitter {
         extensions: this.providerExtensions,
         force: opts.force,
         allowManual: opts.candidate,
-        persist: !opts.candidate
+        persist: !opts.candidate,
+        instructions: (await getSettings().catch(() => null))?.titleInstructions
       })
       const res = generated ?? (opts.prompt && !this.stopping ? await fallbackTitle(sessionId, samples[0]) : null)
       if (!res?.title || this.stopping || this.rpc !== rpc || this.titleLifecycle !== titleLifecycle) return null

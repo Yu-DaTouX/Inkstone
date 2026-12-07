@@ -11,6 +11,7 @@ import { ContextSettings } from '../context/ContextSettings'
 import { PiRetryDetailRows, PiSessionGroups, usePiNativeSettings } from './PiNativeSettings'
 import { piNativeText } from './pi-native-text'
 import { UserAddressSetting } from './UserAddressSetting'
+import { TitleInstructionsSetting } from './TitleInstructionsSetting'
 import { LoginStartupSetting } from './LoginStartupSetting'
 
 const ARCHIVE_OPTIONS = [0, 3, 7, 14, 30] as const
@@ -88,6 +89,7 @@ export function SessionSettings(): ReactElement {
 
       <SettingsGroup title={labels.groupSessionGeneral}>
         <UserAddressSetting />
+        <TitleInstructionsSetting />
         <SettingsRow settingId="session-checkpoints" label={text.sessionCheckpoints} description={text.sessionCheckpointsDesc}>
           <Switch
             aria-label={text.sessionCheckpoints}

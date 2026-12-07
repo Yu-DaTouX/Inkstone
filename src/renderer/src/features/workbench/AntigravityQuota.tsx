@@ -1,3 +1,4 @@
+import { hourCycleOption } from '../../lib/time-format'
 import { useCallback, useEffect, type ReactElement } from 'react'
 import {
   antigravityWindowResetAt,
@@ -115,7 +116,7 @@ function shortReset(resetAt: number | undefined, lang: string, now: number): str
   const sameDay = date.toDateString() === new Date(now).toDateString()
   return new Intl.DateTimeFormat(lang, {
     ...(sameDay ? {} : { month: 'numeric', day: 'numeric' }),
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    hour: '2-digit', minute: '2-digit', ...hourCycleOption('h23')
   }).format(date)
 }
 

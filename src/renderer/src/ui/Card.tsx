@@ -1,3 +1,4 @@
+import { hourCycleOption, timeFormatPreference } from '../lib/time-format'
 import { currentLang } from '../i18n/lang'
 import { forwardRef, type HTMLAttributes, type ReactNode } from 'react'
 import { cx } from './cx'
@@ -110,15 +111,17 @@ export function CardChevron() {
   )
 }
 
-let timeFormats: { lang: string; clock: Intl.DateTimeFormat; day: Intl.DateTimeFormat; full: Intl.DateTimeFormat } | null = null
+let timeFormats: { lang: string; cycle?: string; clock: Intl.DateTimeFormat; day: Intl.DateTimeFormat; full: Intl.DateTimeFormat } | null = null
 
 function cardTimeFormats(): NonNullable<typeof timeFormats> {
   const lang = currentLang()
-  if (timeFormats?.lang !== lang) timeFormats = {
+  const cycle = timeFormatPreference()
+  if (timeFormats?.lang !== lang || timeFormats.cycle !== cycle) timeFormats = {
     lang,
-    clock: new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit' }),
-    day: new Intl.DateTimeFormat(lang, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }),
-    full: new Intl.DateTimeFormat(lang, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    cycle,
+    clock: new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit', ...hourCycleOption() }),
+    day: new Intl.DateTimeFormat(lang, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', ...hourCycleOption() }),
+    full: new Intl.DateTimeFormat(lang, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', ...hourCycleOption() })
   }
   return timeFormats!
 }

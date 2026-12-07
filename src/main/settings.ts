@@ -323,6 +323,11 @@ function sanitizeSettings(parsed: Partial<AppSettings>): AppSettings {
   settings.voiceInput = sanitizeVoiceInput(settings.voiceInput)
   settings.theme = settings.theme === 'light' ? 'light' : 'dark'
   settings.darkStyle = sanitizeDarkStyle(settings.darkStyle)
+  settings.themeFollowSystem = settings.themeFollowSystem === true ? true : undefined
+  settings.timeFormat = settings.timeFormat === 'h12' || settings.timeFormat === 'h23' ? settings.timeFormat : undefined
+  settings.renderMath = settings.renderMath === false ? false : undefined
+  settings.diffIgnoreWhitespace = settings.diffIgnoreWhitespace === true ? true : undefined
+  settings.titleInstructions = cleanTitleInstructions(settings.titleInstructions)
   settings.lang = LANGS.includes(parsed.lang as (typeof LANGS)[number]) ? parsed.lang! : detectLang()
   settings.recentCwds = settings.recentCwds.filter((cwd): cwd is string => typeof cwd === 'string' && !!cwd.trim()).filter((cwd, index, all) => all.indexOf(cwd) === index).slice(0, 8)
   settings.projectNames = Object.fromEntries(Object.entries(settings.projectNames)
@@ -426,6 +431,14 @@ function sanitizeVoiceInput(value: unknown): AppSettings['voiceInput'] {
   return Object.keys(out).length ? out : undefined
 }
 
+export const TITLE_INSTRUCTIONS_MAX = 300
+
+function cleanTitleInstructions(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const text = value.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim()
+  return text ? Array.from(text).slice(0, TITLE_INSTRUCTIONS_MAX).join('') : undefined
+}
+
 function cleanCloneDir(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const text = value.trim()
@@ -446,7 +459,7 @@ function cleanAllowRoots(value: unknown): string[] {
   return [...new Set(roots)].slice(0, 30)
 }
 
-const RENDERER_SETTINGS_KEYS = new Set<string>(['apiKeyFailover','accountFailover','lastMainModel','modelFavorites','modelHidden','modelProviderOrder','cwd','theme','darkStyle','lang','recentCwds','projectNames','projects','providerBudgets','rightPanelOpen','alwaysOnTop','uiScale','profile','codemode','asciiBackground','guardOutsideWrites','permissionMode','checkpointsEnabled','userAddressEnabled','sendKey','responseDetail','density','sound','subagentNotify','streamLoopAutoContinue','quotaAutoResume','subagentHistoryPrune','promptSuggestions','promptSuggestionsLocal','workspaceTiles','streamPlanCard','smoothText','frictionRecorder','usageCurrency','remoteAccess','keepAwakeWhileWorking','keepAwakeOnBattery','visualAnswers','autoCompactTokens','fontUi','fontUiCustom','fontCode','fontCodeCustom','fontSizeUi','streamWidth','composerHeight','reduceMotion','glassOpacity','sessionBarOpacity','windowGlass','windowGlassOpacity','windowGradient','contrast','codeWrap','panelMotionMs','sidebarLayout','cloneDir','autoArchiveDays','voiceInput','shortcutOverrides','browserSearchEngine','nativeWebSearch','fastMode','compressArchivedSessions','thinkingDisplay','translateService','translateTarget','translateModel'])
+const RENDERER_SETTINGS_KEYS = new Set<string>(['apiKeyFailover','accountFailover','lastMainModel','modelFavorites','modelHidden','modelProviderOrder','cwd','theme','themeFollowSystem','darkStyle','timeFormat','renderMath','diffIgnoreWhitespace','titleInstructions','lang','recentCwds','projectNames','projects','providerBudgets','rightPanelOpen','alwaysOnTop','uiScale','profile','codemode','asciiBackground','guardOutsideWrites','permissionMode','checkpointsEnabled','userAddressEnabled','sendKey','responseDetail','density','sound','subagentNotify','streamLoopAutoContinue','quotaAutoResume','subagentHistoryPrune','promptSuggestions','promptSuggestionsLocal','workspaceTiles','streamPlanCard','smoothText','frictionRecorder','usageCurrency','remoteAccess','keepAwakeWhileWorking','keepAwakeOnBattery','visualAnswers','autoCompactTokens','fontUi','fontUiCustom','fontCode','fontCodeCustom','fontSizeUi','streamWidth','composerHeight','reduceMotion','glassOpacity','sessionBarOpacity','windowGlass','windowGlassOpacity','windowGradient','contrast','codeWrap','panelMotionMs','sidebarLayout','cloneDir','autoArchiveDays','voiceInput','shortcutOverrides','browserSearchEngine','nativeWebSearch','fastMode','compressArchivedSessions','thinkingDisplay','translateService','translateTarget','translateModel'])
 export function validateRendererSettingsPatch(value: unknown): Partial<AppSettings> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(pick('设置补丁必须是对象', 'The settings patch must be an object'))
   for (const key of Object.keys(value)) if (!RENDERER_SETTINGS_KEYS.has(key) || ['__proto__','constructor','prototype'].includes(key)) throw new Error(pick(`不允许修改设置项：${key}`, `Changing this setting is not allowed: ${key}`))

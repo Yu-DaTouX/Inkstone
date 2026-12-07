@@ -45,6 +45,8 @@ interface TuningText {
   contrastDesc: string
   wrap: string
   wrapDesc: string
+  whitespace: string
+  whitespaceDesc: string
   panel: string
   panelDesc: string
   instant: string
@@ -70,6 +72,8 @@ const TEXT: Record<'zh-CN' | 'en-US', TuningText> = {
     contrastDesc: '整体调强或调弱次要文字和边框的颜色。',
     wrap: '代码自动换行',
     wrapDesc: '代码块、diff 和预览默认折行，每块可单独切换。',
+    whitespace: 'diff 忽略空白变更',
+    whitespaceDesc: '变更面板不显示只改了缩进或空格的行。',
     panel: '面板动画时长',
     panelDesc: '侧栏和会话栏开合速度，0 为立即。',
     instant: '立即',
@@ -93,6 +97,8 @@ const TEXT: Record<'zh-CN' | 'en-US', TuningText> = {
     contrastDesc: 'Strength of secondary text and borders.',
     wrap: 'Word wrap',
     wrapDesc: 'Wrap long lines in code, diffs and previews; toggle per block.',
+    whitespace: 'Hide whitespace changes',
+    whitespaceDesc: 'The changes panel skips lines that only changed indentation or spaces.',
     panel: 'Panel animations',
     panelDesc: 'Sidebar and session bar speed; 0 is instant.',
     instant: 'Instant',
@@ -163,6 +169,7 @@ export function InterfaceTuningSettings(): ReactElement {
   const { lang } = useI18n()
   const text = TEXT[lang === 'en-US' ? 'en-US' : 'zh-CN']
   const codeWrap = useStore((s) => s.settings?.codeWrap !== false)
+  const ignoreWhitespace = useStore((s) => s.settings?.diffIgnoreWhitespace === true)
   const patchSettings = useStore((s) => s.patchSettings)
   const windowGlass: WindowGlass = useStore((s) => s.settings?.windowGlass ?? WINDOW_GLASS_DEFAULT)
   const light = useStore((s) => s.settings?.theme === 'light')
@@ -238,6 +245,14 @@ export function InterfaceTuningSettings(): ReactElement {
       />
       <SettingsRow settingId="appearance-code-wrap" label={text.wrap} description={text.wrapDesc}>
         <Switch aria-label={text.wrap} isSelected={codeWrap} onChange={setWrap} data-testid="v3-code-wrap-toggle" />
+      </SettingsRow>
+      <SettingsRow settingId="appearance-diff-whitespace" label={text.whitespace} description={text.whitespaceDesc}>
+        <Switch
+          aria-label={text.whitespace}
+          isSelected={ignoreWhitespace}
+          onChange={(next) => void patchSettings({ diffIgnoreWhitespace: next }).catch(reportSaveFailure)}
+          data-testid="v3-diff-whitespace-toggle"
+        />
       </SettingsRow>
       <SliderRow
         settingKey="panelMotionMs"

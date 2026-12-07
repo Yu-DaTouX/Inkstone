@@ -313,7 +313,8 @@ async function prefillPatches(
   safety: string[],
   files: GitChangeEntry[],
   baseArgs: string[],
-  deadline: GitDeadline
+  deadline: GitDeadline,
+  ignoreWhitespace = false
 ): Promise<Pick<GitChangesResult, 'patches' | 'patchBudget'>> {
   const byHeader = new Map<string, string>()
   const rootRels: string[] = []
@@ -335,7 +336,7 @@ async function prefillPatches(
   }
   const available = new Map<string, string>()
   if (rootRels.length > 0) {
-    const res = await gitRun(scope.root, [...READ_GLOBALS, ...safety, ...DIFF_FLAGS, ...baseArgs, '--', ...rootRels], readOpts(deadline))
+    const res = await gitRun(scope.root, [...READ_GLOBALS, ...safety, ...DIFF_FLAGS, ...(ignoreWhitespace ? ['-w'] : []), ...baseArgs, '--', ...rootRels], readOpts(deadline))
     if (res.ok) {
       for (const chunk of splitPatch(res.stdout)) {
         const path = byHeader.get(chunk.slice(0, chunk.indexOf('\n')))
@@ -392,7 +393,7 @@ export async function readChanges(cwd: string, authorize: AuthorizeReadCwd, opti
       const { files, truncated } = mapEntries(status.entries, scope)
       const baseArgs = status.unborn ? ['--cached'] : ['HEAD']
       const totals = await readLineTotals(scope, safety, files, baseArgs, deadline).catch(() => null)
-      const patches = options.patches ? await prefillPatches(scope, safety, files, baseArgs, deadline).catch(() => ({})) : {}
+      const patches = options.patches ? await prefillPatches(scope, safety, files, baseArgs, deadline, options.ignoreWhitespace === true).catch(() => ({})) : {}
       return { ...(totals ?? {}), ...header, files, truncated, ...patches }
     }
     const range = await resolveRange(scope.root, requestedScope, deadline)
@@ -401,7 +402,7 @@ export async function readChanges(cwd: string, authorize: AuthorizeReadCwd, opti
     const { files, truncated } = mapEntries(entries, scope)
     const baseArgs = rangeArgs(range)
     const totals = await readLineTotals(scope, safety, files, baseArgs, deadline).catch(() => null)
-    const patches = options.patches ? await prefillPatches(scope, safety, files, baseArgs, deadline).catch(() => ({})) : {}
+    const patches = options.patches ? await prefillPatches(scope, safety, files, baseArgs, deadline, options.ignoreWhitespace === true).catch(() => ({})) : {}
     return {
       ...(totals ?? {}),
       ...header,
@@ -610,6 +611,11 @@ interface DiffTarget {
   abs: string
   safety: string[]
   deadline: GitDeadline
+  ignoreWhitespace?: boolean
+}
+
+function fileDiffFlags(target: DiffTarget): string[] {
+  return target.ignoreWhitespace ? [...DIFF_FLAGS, '-w'] : DIFF_FLAGS
 }
 
 async function readWorkingDiff(target: DiffTarget): Promise<GitDiffResult> {
@@ -624,8 +630,8 @@ async function readWorkingDiff(target: DiffTarget): Promise<GitDiffResult> {
   }
 
   const [staged, unstaged] = await Promise.all([
-    gitRun(scope.root, [...READ_GLOBALS, ...safety, ...DIFF_FLAGS, '--cached', '--', rootRel], readOpts(deadline)),
-    gitRun(scope.root, [...READ_GLOBALS, ...safety, ...DIFF_FLAGS, '--', rootRel], readOpts(deadline))
+    gitRun(scope.root, [...READ_GLOBALS, ...safety, ...fileDiffFlags(target), '--cached', '--', rootRel], readOpts(deadline)),
+    gitRun(scope.root, [...READ_GLOBALS, ...safety, ...fileDiffFlags(target), '--', rootRel], readOpts(deadline))
   ])
   if (staged.timedOut || unstaged.timedOut) return failDiff(rel, pick('diff 读取超时，文件可能过大', 'Diff read timed out; the file may be too large'))
   if (!staged.ok && !staged.stdout && staged.error) return failDiff(rel, staged.error)
@@ -654,7 +660,7 @@ async function readRangeDiff(target: DiffTarget, range: ResolvedRange): Promise<
     if (!content.ok) return failDiff(rel, content.error)
     return untrackedDiff(rel, rootRel, content)
   }
-  const res = await gitRun(scope.root, [...READ_GLOBALS, ...safety, ...DIFF_FLAGS, ...rangeArgs(range), '--', rootRel], readOpts(deadline))
+  const res = await gitRun(scope.root, [...READ_GLOBALS, ...safety, ...fileDiffFlags(target), ...rangeArgs(range), '--', rootRel], readOpts(deadline))
   if (res.timedOut) return failDiff(rel, pick('diff 读取超时，文件可能过大', 'Diff read timed out; the file may be too large'))
   if (!res.ok && !res.stdout && res.error) return failDiff(rel, res.error)
   const capped = capBytes(res.stdout, PATCH_SINGLE_FILE_BYTES)
@@ -778,6 +784,7 @@ export interface FileDiffOptions {
   scope?: unknown
   images?: boolean
   contents?: boolean
+  ignoreWhitespace?: boolean
 }
 
 export async function readFileDiff(
@@ -812,7 +819,7 @@ export async function readFileDiff(
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return failDiff(rawPath, pick('无法读取文件', 'Could not read the file'))
   }
 
-  const target: DiffTarget = { scope, rel, rootRel, abs, safety, deadline }
+  const target: DiffTarget = { scope, rel, rootRel, abs, safety, deadline, ignoreWhitespace: options.ignoreWhitespace === true }
   let range: ResolvedRange | null = null
   if (requestedScope.kind !== 'working') {
     const resolved = await resolveRange(scope.root, requestedScope, deadline)

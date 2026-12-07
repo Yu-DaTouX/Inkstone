@@ -329,7 +329,8 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
       piBin: settings.piBin,
       force: true,
       allowManual: !!manual,
-      persist: !manual
+      persist: !manual,
+      instructions: settings.titleInstructions
     })
     if (!result?.title) return { ok: false, error: pick('标题生成失败，已保留原标题', 'Title generation failed; kept the original title') }
     if (!manual) host.push({ ch: 'session-title', payload: { sessionId: sid, title: result.title } })

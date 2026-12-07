@@ -477,7 +477,7 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
         return toggleWorkspace()
       case COMMAND_ACTION_IDS.toggleTheme: {
         const next = (store.settings?.theme ?? 'dark') === 'dark' ? 'light' : 'dark'
-        await store.patchSettings({ theme: next })
+        await store.patchSettings({ theme: next, ...(store.settings?.themeFollowSystem ? { themeFollowSystem: false } : {}) })
         return { ok: true }
       }
       case COMMAND_ACTION_IDS.openSettings:

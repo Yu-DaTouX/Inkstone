@@ -663,7 +663,12 @@ export interface AppSettings {
   modelProviderOrder?: string[]
   cwd: string
   theme: 'dark' | 'light'
+  themeFollowSystem?: boolean
   darkStyle?: 'gray' | 'oled'
+  timeFormat?: 'h12' | 'h23'
+  renderMath?: boolean
+  diffIgnoreWhitespace?: boolean
+  titleInstructions?: string
   lang: 'zh-CN' | 'en-US'
   piBin?: string
   codemode?: 'auto' | 'on' | 'off'

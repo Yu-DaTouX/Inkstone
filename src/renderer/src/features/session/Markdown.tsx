@@ -61,7 +61,8 @@ function pluginsFor(highlight: boolean, math: MathPlugins | null, html = false):
 }
 
 function useMathFor(text: string): { needed: boolean; plugins: MathPlugins | null } {
-  const needed = useMemo(() => needsMath(text), [text])
+  const enabled = useStore((st) => st.settings?.renderMath !== false)
+  const needed = useMemo(() => enabled && needsMath(text), [enabled, text])
   const state = useSyncExternalStore(subscribeMath, mathLoadState, mathLoadState)
   useEffect(() => {
     if (needed) requestMath()

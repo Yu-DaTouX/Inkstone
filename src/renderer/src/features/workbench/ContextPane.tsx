@@ -1,3 +1,4 @@
+import { hourCycleOption } from '../../lib/time-format'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react'
 import { useI18n, useT, type Lang } from '../../i18n'
 import { useStore } from '../../state/store'
@@ -42,8 +43,8 @@ function compactionTime(at: number | undefined, lang: Lang): string {
   const date = new Date(at)
   const sameDay = date.toDateString() === new Date().toDateString()
   return new Intl.DateTimeFormat(lang, sameDay
-    ? { hour: '2-digit', minute: '2-digit' }
-    : { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(date)
+    ? { hour: '2-digit', minute: '2-digit', ...hourCycleOption() }
+    : { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', ...hourCycleOption() }).format(date)
 }
 
 function historyDetail(item: CompactionHistoryItem, text: ContextPaneText): string {
