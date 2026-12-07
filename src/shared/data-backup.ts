@@ -63,4 +63,13 @@ export interface AutoBackupEntry {
   hasCredentials?: boolean
 }
 
+export interface BackupProgress {
+  action: BackupAction
+  phase: 'scan' | 'verify' | 'copy' | 'rebase' | 'credentials'
+  done: number
+  total: number
+  bytesDone?: number
+  bytesTotal?: number
+}
+
 export type BackupResult = { ok: true; summary: BackupSummary } | { ok: false; cancelled?: boolean; error?: string; path?: string }

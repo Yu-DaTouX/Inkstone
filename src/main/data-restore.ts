@@ -6,8 +6,8 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { fileUrl } from '../shared/file-url'
 import { DEFAULT_PERMISSION_MODE } from '../shared/approval'
-import type { BackupSummary, DamagedSessionRecords } from '../shared/data-backup'
-import { hashBackupFile, inside, readDataBackup } from './data-backup'
+import type { BackupProgress, BackupSummary, DamagedSessionRecords } from '../shared/data-backup'
+import { hashBackupFile, inside, readDataBackup, type BackupProgressCallback } from './data-backup'
 import { CREDENTIAL_BUNDLE_FILE, decryptCredentialBundle, importCredentialBundle } from './backup-credentials'
 import { rebaseDataRoot } from './data-rebase'
 import { clearIncompleteMarker, writeIncompleteMarker } from './restore-incomplete'
@@ -96,11 +96,12 @@ export interface RestoreHooks {
   mode?: 'preview' | 'apply'
   passphrase?: string
   writeVault?: (file: string, content: string) => Promise<void>
+  onProgress?: BackupProgressCallback
 }
 
 export async function restoreDataBackup(backup: string, parent: string, protectedRoots: string[] = [], hooks: RestoreHooks = {}): Promise<BackupSummary> {
   const mode = hooks.mode ?? 'preview'
-  const { summary, manifest } = await readDataBackup(backup)
+  const { summary, manifest } = await readDataBackup(backup, hooks.onProgress)
   const sources = manifest.version >= 2 ? manifest.sources : undefined
   const target = await realpath(parent)
   for (const root of [summary.path, ...protectedRoots]) {
@@ -166,8 +167,20 @@ export async function restoreDataBackup(backup: string, parent: string, protecte
   try {
     await writeIncompleteMarker(path, { source: summary.path, startedAt })
     await runHook('started')
-    for (const entry of manifest.files) {
-      if (entry.path === CREDENTIAL_BUNDLE_FILE) continue
+    const copyEntries = manifest.files.filter((entry) => entry.path !== CREDENTIAL_BUNDLE_FILE)
+    const totalBytes = copyEntries.reduce((sum, entry) => sum + entry.size, 0)
+    let copiedBytes = 0
+    let lastReport = 0
+    const emitRestore = (phase: BackupProgress['phase'], done: number, total: number, bytesDone?: number, bytesTotal?: number, force = false): void => {
+      if (!hooks.onProgress) return
+      const now = Date.now()
+      if (!force && now - lastReport < 120) return
+      lastReport = now
+      hooks.onProgress({ phase, done, total, ...(bytesDone !== undefined ? { bytesDone } : {}), ...(bytesTotal !== undefined ? { bytesTotal } : {}) })
+    }
+    emitRestore('copy', 0, copyEntries.length, 0, totalBytes, true)
+    for (let i = 0; i < copyEntries.length; i++) {
+      const entry = copyEntries[i]
       const source = join(summary.path, ...entry.path.split('/'))
       let current = summary.path
       for (const part of entry.path.split('/')) {
@@ -178,9 +191,13 @@ export async function restoreDataBackup(backup: string, parent: string, protecte
       await mkdir(dirname(dest), { recursive: true, mode: 0o700 })
       await copyFile(source, dest, 1)
       if ((await stat(dest)).size !== entry.size || await hashBackupFile(dest) !== entry.sha256) throw new Error(`Backup changed during restore: ${entry.path}`)
+      copiedBytes += entry.size
+      emitRestore('copy', i + 1, copyEntries.length, copiedBytes, totalBytes, i + 1 === copyEntries.length)
     }
-    for (const entry of manifest.files) {
-      if (entry.path === CREDENTIAL_BUNDLE_FILE) continue
+    emitRestore('rebase', 0, copyEntries.length, undefined, undefined, true)
+    for (let i = 0; i < copyEntries.length; i++) {
+      const entry = copyEntries[i]
+      emitRestore('rebase', i + 1, copyEntries.length, undefined, undefined, i + 1 === copyEntries.length)
       const dest = destForEntry(entry.path)
       if (entry.path.startsWith('sessions/')) {
         const damaged = sources ? await rewriteSession(dest, paths) : []

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, statfsSync } from 'node:fs'
 import { copyFile, lstat, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import type { AutoBackupEntry, BackupChange, BackupPartId, BackupPartUsage, BackupSummary, BackupTooLarge } from '../shared/data-backup'
+import type { AutoBackupEntry, BackupChange, BackupPartId, BackupPartUsage, BackupProgress, BackupSummary, BackupTooLarge } from '../shared/data-backup'
 import { CREDENTIAL_BUNDLE_FILE, encryptCredentialBundle, exportCurrentCredentials } from './backup-credentials'
 
 interface Entry {
@@ -35,6 +35,8 @@ export interface BackupLimits {
   maxBytes: number
 }
 
+export type BackupProgressCallback = (progress: Omit<BackupProgress, 'action'>) => void
+
 export interface BackupOptions {
   piAgent?: string
   credentialPassphrase?: string
@@ -43,6 +45,7 @@ export interface BackupOptions {
   autoSkipLarge?: boolean
   limits?: Partial<BackupLimits>
   signal?: AbortSignal
+  onProgress?: BackupProgressCallback
 }
 
 export class BackupTooLargeError extends Error {
@@ -278,8 +281,19 @@ export async function createDataBackup(parent: string, sessions: string, yan: st
   await mkdir(path, { recursive: false, mode: 0o700 })
   const files: Entry[] = []
   const changed: BackupChange[] = []
+  let lastReport = 0
+  let copiedBytes = 0
+  const emitProgress = (phase: BackupProgress['phase'], done: number, total: number, bytesDone?: number, bytesTotal?: number, force = false): void => {
+    if (!options.onProgress) return
+    const now = Date.now()
+    if (!force && now - lastReport < 120) return
+    lastReport = now
+    options.onProgress({ phase, done, total, ...(bytesDone !== undefined ? { bytesDone } : {}), ...(bytesTotal !== undefined ? { bytesTotal } : {}) })
+  }
+  emitProgress('copy', 0, planned.length, 0, plannedBytes, true)
   try {
-    for (const entry of planned) {
+    for (let i = 0; i < planned.length; i++) {
+      const entry = planned[i]
       checkAborted(options.signal)
       const dest = join(path, ...entry.path.split('/'))
       await mkdir(dirname(dest), { recursive: true })
@@ -291,6 +305,8 @@ export async function createDataBackup(parent: string, sessions: string, yan: st
       }
       if (copied.changed) changed.push({ path: entry.path, kind: 'modified' })
       files.push({ path: entry.path, size: copied.size, sha256: copied.sha256 })
+      copiedBytes += copied.size
+      emitProgress('copy', i + 1, planned.length, copiedBytes, plannedBytes, i + 1 === planned.length)
     }
 
     let hasCredentials = false
@@ -328,7 +344,7 @@ export async function createDataBackup(parent: string, sessions: string, yan: st
       ...(changed.length ? { changed: changed.slice(0, CHANGED_LISTED), changedTotal: changed.length } : {})
     }
     await writeFile(join(path, MANIFEST), JSON.stringify(manifest, null, 2), { flag: 'wx', mode: 0o600 })
-    return await verifyDataBackup(path)
+    return await verifyDataBackup(path, options.onProgress)
   } catch (e) {
     const removed = await rm(path, { recursive: true, force: true }).then(() => true, () => false)
     if (e instanceof BackupAbortedError) throw e
@@ -336,7 +352,7 @@ export async function createDataBackup(parent: string, sessions: string, yan: st
   }
 }
 
-export async function readDataBackup(root: string): Promise<{ summary: BackupSummary; manifest: BackupManifest }> {
+export async function readDataBackup(root: string, onProgress?: BackupProgressCallback): Promise<{ summary: BackupSummary; manifest: BackupManifest }> {
   const path = await realpath(root)
   const manifestPath = join(path, MANIFEST)
   const info = await lstat(manifestPath)
@@ -344,9 +360,21 @@ export async function readDataBackup(root: string): Promise<{ summary: BackupSum
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as BackupManifest
   if (!manifest || manifest.format !== 'inkstone-backup' || ![1, 2, 3].includes(manifest.version) || typeof manifest.createdAt !== 'string' || !Number.isFinite(Date.parse(manifest.createdAt)) || !Array.isArray(manifest.files) || !manifest.files.length || manifest.files.length > MAX_FILES) throw new Error('Invalid backup manifest')
   if (manifest.version >= 2 && (!manifest.sources || ![manifest.sources.sessions, manifest.sources.yan].every((source) => typeof source === 'string' && source.length > 0 && source.length <= 32768 && !/[\x00-\x1f]/.test(source)))) throw new Error('Invalid backup source paths')
+  const totalFiles = manifest.files.length
+  const totalBytes = manifest.files.reduce((sum, item) => sum + (typeof item?.size === 'number' && Number.isSafeInteger(item.size) && item.size >= 0 ? item.size : 0), 0)
+  let lastReport = 0
+  const emitVerify = (done: number, bytesDone: number, force = false): void => {
+    if (!onProgress) return
+    const now = Date.now()
+    if (!force && now - lastReport < 120) return
+    lastReport = now
+    onProgress({ phase: 'verify', done, total: totalFiles, bytesDone, bytesTotal: totalBytes })
+  }
+  emitVerify(0, 0, true)
   let bytes = 0
   const seen = new Set<string>()
-  for (const entry of manifest.files) {
+  for (let i = 0; i < manifest.files.length; i++) {
+    const entry = manifest.files[i]
     if (!entry || typeof entry.path !== 'string' || !allowed(entry.path, manifest.version) || !Number.isSafeInteger(entry.size) || entry.size < 0 || typeof entry.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(entry.sha256) || seen.has(entry.path.toLowerCase())) throw new Error('Invalid backup entry')
     if (metadataFile(entry.path) && entry.size > MAX_METADATA_BYTES) throw new Error(`Backup metadata is too large: ${entry.path}`)
     seen.add(entry.path.toLowerCase())
@@ -359,6 +387,7 @@ export async function readDataBackup(root: string): Promise<{ summary: BackupSum
     }
     const fileInfo = await stat(file)
     if (!fileInfo.isFile() || fileInfo.size !== entry.size || await hashBackupFile(file) !== entry.sha256) throw new Error(`Backup checksum mismatch: ${entry.path}`)
+    emitVerify(i + 1, bytes, i + 1 === totalFiles)
   }
   const skipped = (Array.isArray(manifest.skipped) ? manifest.skipped : []).filter((item): item is BackupPartUsage => !!item && PART_IDS.includes(item.part) && Number.isSafeInteger(item.files) && Number.isSafeInteger(item.bytes))
   const changed = (Array.isArray(manifest.changed) ? manifest.changed : []).filter((item): item is BackupChange => !!item && typeof item.path === 'string' && (item.kind === 'modified' || item.kind === 'removed' || item.kind === 'added')).slice(0, CHANGED_LISTED)
@@ -378,8 +407,8 @@ export async function readDataBackup(root: string): Promise<{ summary: BackupSum
   }
 }
 
-export async function verifyDataBackup(root: string): Promise<BackupSummary> {
-  return (await readDataBackup(root)).summary
+export async function verifyDataBackup(root: string, onProgress?: BackupProgressCallback): Promise<BackupSummary> {
+  return (await readDataBackup(root, onProgress)).summary
 }
 
 export function autoBackupRoot(baseDir: string): string {

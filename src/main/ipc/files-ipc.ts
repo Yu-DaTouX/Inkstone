@@ -318,7 +318,7 @@ export function registerFilesIpc(ipc: IpcRegistrar, deps: FilesIpcDeps): void {
       return JSON.stringify(rows)
     }
     const initial = await fingerprint()
-    const referenced = await referencedAttachmentNames(listFiles())
+    const referenced = await referencedAttachmentNames(listFiles(), { skipHarmlessCorruptLines: true })
     if (deps.isSessionBusy() || initial !== (await fingerprint())) throw new Error(pick('会话在扫描期间发生变化，已停止附件清理，请稍后重试', 'The session changed during the scan; attachment cleanup stopped. Try again shortly'))
     const result = await pruneAttachments(join(YAN_DIR, 'attachments'), referenced, { before })
     clearSessionReadCache()

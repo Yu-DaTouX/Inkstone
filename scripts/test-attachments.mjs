@@ -65,6 +65,9 @@ export async function runAttachmentTests(ok, { attachmentStem, attachmentsUsage,
     ok(rejected, '历史文件读取失败时停止扫描')
     writeFileSync(invalid, '{ "message": { "content": [{ "type" : "image", "data" : "SPACED" }] } }')
     ok((await referencedAttachmentNames([invalid])).has(sha1('SPACED')), '合法 JSON 的空白不影响图片引用识别')
+    const unicodeSep = join(root, 'unicode-sep.jsonl')
+    writeFileSync(unicodeSep, JSON.stringify({ message: { content: [{ type: 'text', text: 'line\u2028break\u2029here' }, { type: 'image', data: 'UNI_IMG' }] } }) + '\n', 'utf8')
+    ok((await referencedAttachmentNames([unicodeSep])).has(sha1('UNI_IMG')), '包含未转义 U+2028/U+2029 的合法 JSONL 行不会被误拆成损坏行')
     const concurrent = pruneAttachments(dir, referenced, { before: 0 })
     ok(concurrent.removed === 0 && readdirSync(dir).length === 2, '扫描后新增或改动的附件不能被清理')
 

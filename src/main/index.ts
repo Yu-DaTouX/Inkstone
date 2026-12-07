@@ -2462,7 +2462,9 @@ function registerIpc(): void {
     setUiScale
   })
 
-  registerWorkspaceDataIpc(ipc, () => win, () => requestExit({ relaunch: true, source: 'backup-apply-relaunch' }))
+  registerWorkspaceDataIpc(ipc, () => win, () => requestExit({ relaunch: true, source: 'backup-apply-relaunch' }), (progress) => {
+    push({ ch: 'backup-progress', payload: progress })
+  })
 
   registerWorkspaceIpc(ipc)
 

@@ -1,15 +1,14 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { useI18n } from '../../../i18n'
 import type { AttachmentUsage, IncompleteRestoreView, StorageInfoView, SubagentStorageUsage } from '../../../../../shared/ipc'
-import { BACKUP_PART_LABELS, type AutoBackupEntry, type BackupAction, type BackupActionOptions, type BackupSummary } from '../../../../../shared/data-backup'
+import { BACKUP_PART_LABELS, type AutoBackupEntry, type BackupAction, type BackupActionOptions, type BackupProgress, type BackupSummary } from '../../../../../shared/data-backup'
 import { useStore } from '../../../state/store'
-import { Button, ConfirmDialog, Notice, Switch, TextField } from '../../../ui'
+import { Button, ConfirmDialog, Notice, ProgressBar, Switch, TextField } from '../../../ui'
 import { generalText, type GeneralText } from './general-text'
 import { devicesDataText } from './devices-data-text'
 import { bytesText, joinDescription } from './general-model'
 import { SettingsAdvanced, SettingsGroup, SettingsRow } from '../root/controls'
 import { settingsText } from '../settings-text'
-import { PiShareDestinationGroup } from './PiNativeSettings'
 import './devices-data.css'
 
 export interface StorageFactsProps {
@@ -129,7 +128,10 @@ function AttachmentsRow(): ReactElement {
       setUsage(await window.yan.attachments.usage())
       setNote({ tone: 'info', text: result.removed ? t('pkg.attachDone', { n: result.removed, size: bytesText(result.bytes) }) : t('pkg.attachNone') })
     } catch (cause) {
-      setNote({ tone: 'fail', text: `${ipcReason(cause)} ${t('pkg.attachRetry')}` })
+      const reason = ipcReason(cause)
+      const retryHint = t('pkg.attachRetry')
+      const alreadyMentionsRetry = /请稍后重试|try again/i.test(reason)
+      setNote({ tone: 'fail', text: alreadyMentionsRetry ? reason : `${reason} ${retryHint}` })
     }
   }
 
@@ -341,6 +343,63 @@ function AutoBackupsRows({
   )
 }
 
+function ArchivedCompressionRow(): ReactElement {
+  const { lang } = useI18n()
+  const text = generalText(lang)
+  const settings = useStore((s) => s.settings)
+  const patchSettings = useStore((s) => s.patchSettings)
+  const [compression, setCompression] = useState<{ supported: boolean; files: number; savedBytes: number } | null>(null)
+  const [compressing, setCompressing] = useState(false)
+  const compressEnabled = settings?.compressArchivedSessions !== false
+
+  const runCompression = (run: boolean): void => {
+    setCompressing(run)
+    void window.yan.archivedCompression(run).then(setCompression).catch(() => undefined).finally(() => setCompressing(false))
+  }
+
+  useEffect(() => {
+    let alive = true
+    if (compressEnabled) runCompression(true)
+    else void window.yan.archivedCompression(false).then((next) => { if (alive) setCompression(next) }).catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  return (
+    <SettingsRow
+      settingId="session-compress-archived"
+      label={text.sessionCompress}
+      description={
+        compression && !compression.supported
+          ? text.sessionCompressUnsupported
+          : [
+              text.sessionCompressDesc,
+              compressing
+                ? text.sessionCompressRunning
+                : compression && compression.files > 0
+                  ? text.sessionCompressSaved.replace('{n}', String(compression.files)).replace('{size}', `${Math.round(compression.savedBytes / 1_048_576)} MB`)
+                  : compressEnabled && compression
+                    ? text.sessionCompressNone
+                    : ''
+            ]
+              .filter(Boolean)
+              .join(lang === 'en-US' ? ' ' : '')
+      }
+    >
+      <Switch
+        aria-label={text.sessionCompress}
+        isSelected={compressEnabled}
+        isDisabled={!compression?.supported}
+        onChange={(on) => {
+          void patchSettings({ compressArchivedSessions: on }).then(() => { if (on) runCompression(true) }).catch(() => undefined)
+        }}
+        data-testid="v3-session-compress-archived"
+      />
+    </SettingsRow>
+  )
+}
+
 export function DataSettings(): ReactElement {
   const { lang, t } = useI18n()
   const pruneHistory = useStore((s) => s.settings?.subagentHistoryPrune !== false)
@@ -359,6 +418,16 @@ export function DataSettings(): ReactElement {
   const [createPassphrase, setCreatePassphrase] = useState('')
   const [pendingApplyPath, setPendingApplyPath] = useState<string | null>(null)
   const [applyPassphrase, setApplyPassphrase] = useState('')
+  const [progress, setProgress] = useState<BackupProgress | null>(null)
+
+  useEffect(() => {
+    const off = window.yan.onPush?.((msg) => {
+      if (msg.ch === 'backup-progress') setProgress(msg.payload)
+    })
+    return () => {
+      off?.()
+    }
+  }, [])
 
   useEffect(() => {
     void window.yan.storage
@@ -529,9 +598,49 @@ export function DataSettings(): ReactElement {
   }
   const canMove = Boolean(info?.movable && !info.pendingTarget)
 
+  const backupBusy = busy === 'backup' || busy === 'verify' || busy === 'restore' || busy === 'apply'
+  const progressPhaseText = (phase: BackupProgress['phase']): string => {
+    switch (phase) {
+      case 'scan':
+        return local.backupProgressScan
+      case 'verify':
+        return local.backupProgressVerify
+      case 'copy':
+        return local.backupProgressCopy
+      case 'rebase':
+        return local.backupProgressRebase
+      case 'credentials':
+        return local.backupProgressCredentials
+    }
+  }
+  const progressPercent = progress && progress.total > 0
+    ? Math.min(100, Math.max(0, Math.round((progress.bytesTotal && progress.bytesTotal > 0 ? (progress.bytesDone ?? 0) / progress.bytesTotal : progress.done / progress.total) * 100)))
+    : null
+  const progressDetail = progress
+    ? [
+        progressPhaseText(progress.phase),
+        progress.total > 0 ? `${progress.done} / ${progress.total}` : '',
+        progress.bytesTotal && progress.bytesTotal > 0 ? `${bytesText(progress.bytesDone ?? 0)} / ${bytesText(progress.bytesTotal)}` : ''
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : local.backupProgressWorking
+
   return (
     <section className="settings-section" data-testid="v3-data-settings">
       <SettingsGroup title={labels.groupDataBackup}>
+        {backupBusy || progress ? (
+          <div className="dd-message" data-testid="v3-data-backup-progress" role="status">
+            <span className="settings-row__desc">{progressDetail}</span>
+            <ProgressBar
+              aria-label={progressDetail}
+              value={progressPercent ?? undefined}
+              isIndeterminate={progressPercent === null}
+              tone="run"
+              className="about-update-progress"
+            />
+          </div>
+        ) : null}
         <SettingsRow
           settingId="data-backup-create"
           label={text.dataBackupCreate}
@@ -715,6 +824,7 @@ export function DataSettings(): ReactElement {
               data-testid="v3-data-subagent-prune"
             />
           </SettingsRow>
+          <ArchivedCompressionRow />
           <AttachmentsRow />
         </SettingsGroup>
 
@@ -736,8 +846,6 @@ export function DataSettings(): ReactElement {
           </SettingsRow>
           <DataMessageLine message={message} scope="session" />
         </SettingsGroup>
-
-        <PiShareDestinationGroup title={labels.groupDataShare} />
       </SettingsAdvanced>
     </section>
   )

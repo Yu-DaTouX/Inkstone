@@ -13,16 +13,19 @@ import { SESSIONS_DIR } from '../sessions'
 import { AUTO_BACKUPS_DIR, INKSTONE_ROOT, PI_AGENT_DIR, YAN_DIR } from '../paths'
 import { isRestoredReadonly, restoredReadonlyMessage } from '../restored-readonly'
 import { readCredentialFile, writeCredentialFile } from '../credential-vault'
-import type { BackupAction, BackupActionOptions, BackupResult, BackupSummary } from '../../shared/data-backup'
+import type { BackupAction, BackupActionOptions, BackupProgress, BackupResult, BackupSummary } from '../../shared/data-backup'
+import { pick } from '../../shared/ui-lang'
 
 async function createWithSkipPrompt(
   win: BrowserWindow,
   parent: string,
-  passphrase?: string
+  passphrase?: string,
+  onProgress?: (progress: Omit<BackupProgress, 'action'>) => void
 ): Promise<BackupSummary | null> {
   const base = {
     piAgent: PI_AGENT_DIR,
-    ...(passphrase ? { credentialPassphrase: passphrase, readVault: readCredentialFile } : {})
+    ...(passphrase ? { credentialPassphrase: passphrase, readVault: readCredentialFile } : {}),
+    ...(onProgress ? { onProgress } : {})
   }
   try {
     return await createDataBackup(parent, SESSIONS_DIR, YAN_DIR, base)
@@ -36,7 +39,8 @@ async function createWithSkipPrompt(
 export function registerWorkspaceDataIpc(
   ipc: IpcRegistrar,
   window: () => BrowserWindow | null,
-  requestRelaunch?: () => Promise<{ action: string }>
+  requestRelaunch?: () => Promise<{ action: string }>,
+  onProgress?: (progress: BackupProgress | null) => void
 ): void {
   let busy = false
   let restored: BackupSummary | null = null
@@ -76,10 +80,13 @@ export function registerWorkspaceDataIpc(
   })
 
   ipc.handle('yan:backup', async (action: BackupAction, options: BackupActionOptions = {}): Promise<BackupResult> => {
-    if (busy) return { ok: false, error: 'Backup operation already running' }
+    if (busy) return { ok: false, error: pick('已有备份或恢复任务正在进行中，请等待当前任务完成', 'A backup or restore operation is already running') }
     const win = window()
     if (!win || !['create', 'verify', 'restore', 'open-restored', 'apply'].includes(action)) return { ok: false, cancelled: true }
     busy = true
+    const report = (progress: Omit<BackupProgress, 'action'>): void => {
+      onProgress?.({ action, ...progress })
+    }
     try {
       if (action === 'open-restored') {
         if (!restored) return { ok: false, error: 'Restore a backup before opening its data' }
@@ -104,7 +111,8 @@ export function registerWorkspaceDataIpc(
       }
 
       if (action === 'restore') {
-        const checked = await verifyDataBackup(pickedSource)
+        const checked = await verifyDataBackup(pickedSource, report)
+        onProgress?.(null)
         const confirmation = await dialog.showMessageBox(win, {
           type: 'question',
           title: en ? 'Preview backup in a read-only folder' : '恢复到只读预览目录',
@@ -125,6 +133,7 @@ export function registerWorkspaceDataIpc(
         if (target.canceled || !target.filePaths[0]) return { ok: false, cancelled: true }
         restored = await restoreDataBackup(checked.path, target.filePaths[0], [INKSTONE_ROOT, PI_AGENT_DIR, SESSIONS_DIR, YAN_DIR], {
           mode: 'preview',
+          onProgress: report,
           started: (path) => registerIncompleteRestore(incompleteRegistry, path),
           finished: (path) => forgetIncompleteRestore(incompleteRegistry, path),
           warn: (message) => logMainEvent('restore', message)
@@ -149,7 +158,8 @@ export function registerWorkspaceDataIpc(
       }
 
       if (action === 'apply') {
-        const checked = await verifyDataBackup(pickedSource)
+        const checked = await verifyDataBackup(pickedSource, report)
+        onProgress?.(null)
         if (checked.hasCredentials && !options?.passphrase && !options?.skipCredentials) {
           return { ok: false, error: 'NEED_PASSPHRASE', path: checked.path }
         }
@@ -161,6 +171,7 @@ export function registerWorkspaceDataIpc(
           if (target.canceled || !target.filePaths[0]) return { ok: false, cancelled: true }
           const applied = await restoreDataBackup(checked.path, target.filePaths[0], [INKSTONE_ROOT, PI_AGENT_DIR, SESSIONS_DIR, YAN_DIR], {
             mode: 'apply',
+            onProgress: report,
             ...(options?.passphrase ? { passphrase: options.passphrase, writeVault: (file, content) => writeCredentialFile(file, content) } : {}),
             started: (path) => registerIncompleteRestore(incompleteRegistry, path),
             finished: (path) => forgetIncompleteRestore(incompleteRegistry, path),
@@ -184,6 +195,7 @@ export function registerWorkspaceDataIpc(
         const applyParent = dirname(resolve(INKSTONE_ROOT))
         const applied = await restoreDataBackup(checked.path, applyParent, [INKSTONE_ROOT, PI_AGENT_DIR, SESSIONS_DIR, YAN_DIR], {
           mode: 'apply',
+          onProgress: report,
           ...(options?.passphrase ? { passphrase: options.passphrase, writeVault: (file, content) => writeCredentialFile(file, content) } : {}),
           started: (path) => registerIncompleteRestore(incompleteRegistry, path),
           finished: (path) => forgetIncompleteRestore(incompleteRegistry, path),
@@ -202,12 +214,15 @@ export function registerWorkspaceDataIpc(
       }
 
       if (action === 'create') {
-        const created = await createWithSkipPrompt(win, pickedSource, options?.passphrase)
+        const created = await createWithSkipPrompt(win, pickedSource, options?.passphrase, report)
         return created ? { ok: true, summary: created } : { ok: false, cancelled: true }
       }
-      return { ok: true, summary: await verifyDataBackup(pickedSource) }
+      return { ok: true, summary: await verifyDataBackup(pickedSource, report) }
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }
-    } finally { busy = false }
+    } finally {
+      onProgress?.(null)
+      busy = false
+    }
   })
 }

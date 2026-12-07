@@ -9,6 +9,7 @@ import { generalText, type GeneralText } from './general-text'
 import { piSourceLabel, updatePercent, updateStatusDetail } from './general-model'
 import { SettingsGroup, SettingsRow } from '../root/controls'
 import { FrictionSetting } from '../../friction/FrictionSetting'
+import { LoginStartupSetting } from './LoginStartupSetting'
 
 const PHASE_TEXT: Record<AppUpdateStatus['phase'], keyof GeneralText> = {
   idle: 'aboutPhaseIdle',
@@ -224,6 +225,7 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
             data-testid="v3-about-update-auto"
           />
         </SettingsRow>
+        <LoginStartupSetting />
       </SettingsGroup>
 
       <SettingsGroup title={settingsCopy.groupAboutMore}>

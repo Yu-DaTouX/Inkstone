@@ -8,11 +8,10 @@ import { generalText } from './general-text'
 import { SettingsAdvanced, SettingsGroup, SettingsRow, Segmented } from '../root/controls'
 import { settingsText } from '../settings-text'
 import { ContextSettings } from '../context/ContextSettings'
-import { PiRetryDetailRows, PiSessionGroups, usePiNativeSettings } from './PiNativeSettings'
+import { PiRetryDetailRows, PiSessionGroups, PiShareDestinationGroup, usePiNativeSettings } from './PiNativeSettings'
 import { piNativeText } from './pi-native-text'
 import { UserAddressSetting } from './UserAddressSetting'
 import { TitleInstructionsSetting } from './TitleInstructionsSetting'
-import { LoginStartupSetting } from './LoginStartupSetting'
 
 const ARCHIVE_OPTIONS = [0, 3, 7, 14, 30] as const
 const RESPONSE_DETAILS = ['brief', 'standard', 'detailed'] as const
@@ -31,7 +30,6 @@ export function SessionSettings(): ReactElement {
   const keepAwake = settings?.keepAwakeWhileWorking !== false
   const keepAwakeBattery = settings?.keepAwakeOnBattery !== false
   const checkpoints = settings?.checkpointsEnabled !== false
-  const subagentNotify = settings?.subagentNotify !== false
   const loopAutoContinue = settings?.streamLoopAutoContinue !== false
   const quotaAutoResume = settings?.quotaAutoResume === true
   const promptSuggestions = settings?.promptSuggestions !== false
@@ -49,21 +47,12 @@ export function SessionSettings(): ReactElement {
   const setSteeringMode = useStore((s) => s.setSteeringMode)
   const setFollowUpMode = useStore((s) => s.setFollowUpMode)
   const [prefs, setPrefs] = useState<PiRuntimePrefs | null>(null)
-  const [compression, setCompression] = useState<{ supported: boolean; files: number; savedBytes: number } | null>(null)
-  const [compressing, setCompressing] = useState(false)
-  const compressEnabled = settings?.compressArchivedSessions !== false
   const translateService = settings?.translateService ?? 'bing'
-  const runCompression = (run: boolean): void => {
-    setCompressing(run)
-    void window.yan.archivedCompression(run).then(setCompression).catch(() => undefined).finally(() => setCompressing(false))
-  }
   const piText = piNativeText(lang)
   const piNative = usePiNativeSettings(piText)
 
   useEffect(() => {
     let alive = true
-    if (compressEnabled) runCompression(true)
-    else void window.yan.archivedCompression(false).then((next) => { if (alive) setCompression(next) }).catch(() => undefined)
     void window.yan.piRuntimePrefs().then((next) => {
       if (!alive) return
       setPrefs(next)
@@ -138,7 +127,6 @@ export function SessionSettings(): ReactElement {
       </SettingsGroup>
 
       <SettingsGroup title={labels.groupSessionRun}>
-        <LoginStartupSetting />
         <SettingsRow settingId="session-keep-awake" label={text.sessionKeepAwake} description={text.sessionKeepAwakeDesc}>
           <Switch
             aria-label={text.sessionKeepAwake}
@@ -185,21 +173,6 @@ export function SessionSettings(): ReactElement {
               testId: `v3-session-archive-${value}`
             }))}
             onChange={(value) => void patchSettings({ autoArchiveDays: Number(value) })}
-          />
-        </SettingsRow>
-        <SettingsRow
-          settingId="session-compress-archived"
-          label={text.sessionCompress}
-          description={compression && !compression.supported ? text.sessionCompressUnsupported : [text.sessionCompressDesc, compressing ? text.sessionCompressRunning : compression && compression.files > 0 ? text.sessionCompressSaved.replace('{n}', String(compression.files)).replace('{size}', `${Math.round(compression.savedBytes / 1_048_576)} MB`) : compressEnabled && compression ? text.sessionCompressNone : ''].filter(Boolean).join(lang === 'en-US' ? ' ' : '')}
-        >
-          <Switch
-            aria-label={text.sessionCompress}
-            isSelected={compressEnabled}
-            isDisabled={!compression?.supported}
-            onChange={(on) => {
-              void patchSettings({ compressArchivedSessions: on }).then(() => { if (on) runCompression(true) }).catch(() => undefined)
-            }}
-            data-testid="v3-session-compress-archived"
           />
         </SettingsRow>
       </SettingsGroup>
@@ -282,21 +255,6 @@ export function SessionSettings(): ReactElement {
           </SettingsRow>
         </SettingsGroup>
 
-        <SettingsGroup title={labels.groupSessionSubagents}>
-          <SettingsRow
-            settingId="session-subagent-notify"
-            label={text.sessionSubagentNotify}
-            description={text.sessionSubagentNotifyDesc}
-          >
-            <Switch
-              aria-label={text.sessionSubagentNotify}
-              isSelected={subagentNotify}
-              onChange={(on) => void patchSettings({ subagentNotify: on })}
-              data-testid="v3-session-subagent-notify"
-            />
-          </SettingsRow>
-        </SettingsGroup>
-
         <SettingsGroup title={labels.groupSessionRetry}>
           <SettingsRow settingId="session-auto-retry" label={text.sessionAutoRetry} description={text.sessionAutoRetryDesc}>
             <Switch
@@ -322,6 +280,7 @@ export function SessionSettings(): ReactElement {
         </SettingsGroup>
 
         <PiSessionGroups state={piNative} text={piText} />
+        <PiShareDestinationGroup title={labels.groupDataShare} />
       </SettingsAdvanced>
     </section>
   )

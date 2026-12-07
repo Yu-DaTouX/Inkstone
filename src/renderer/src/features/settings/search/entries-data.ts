@@ -33,8 +33,9 @@ export const DATA_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     more: true
   },
   { id: 'devices-relay-url', section: 'devices', zh: '中继地址', en: 'Relay URL', keywords: ['relay url', '中继服务器'], more: true },
-  { id: 'data-backup-create', section: 'data', zh: '创建备份', en: 'Create backup', keywords: ['备份', 'backup'] },
-  { id: 'data-backup-restore', section: 'data', zh: '恢复备份', en: 'Restore backup', keywords: ['恢复', '还原', 'restore', 'recovery'] },
+  { id: 'data-backup-create', section: 'data', zh: '创建备份', en: 'Create backup', keywords: ['备份', 'backup', '换机'] },
+  { id: 'data-backup-apply', section: 'data', zh: '换机导入 / 应用备份', en: 'Migrate / apply backup', keywords: ['换机', '导入', '回滚', '应用备份', 'migrate', 'apply'] },
+  { id: 'data-backup-restore', section: 'data', zh: '只读恢复预览', en: 'Read-only preview restore', keywords: ['恢复', '还原', '只读', 'restore', 'recovery', 'preview'] },
   {
     id: 'data-location',
     section: 'data',
@@ -77,7 +78,7 @@ export const DATA_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     id: 'data-share-destination',
-    section: 'data',
+    section: 'session',
     zh: '会话分享',
     en: 'Session sharing',
     keywords: ['分享目的地', 'gist', 'radius', 'share'],

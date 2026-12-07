@@ -60,7 +60,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
   { id: 'projects', icon: 'folder', group: 'code' },
   { id: 'code', icon: 'git-branch', group: 'code' },
   { id: 'devices', icon: 'smartphone', group: 'connections' },
-  { id: 'data', icon: 'hard-drive', group: 'connections' },
+  { id: 'data', icon: 'hard-drive', group: 'maintenance' },
   { id: 'about', icon: 'info', group: 'maintenance' }
 ]
 

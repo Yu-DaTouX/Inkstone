@@ -1178,6 +1178,7 @@ export type MainPushBody =
   | { ch: 'runs'; payload: { revision: number; upsert: import('./runs').RunSnapshot[]; remove: string[] } }
   | { ch: 'tray-new-session'; payload: null }
   | { ch: 'github-clone'; payload: import('./github').GithubCloneProgress }
+  | { ch: 'backup-progress'; payload: import('./data-backup').BackupProgress | null }
   | { ch: 'session-moved'; payload: { sessionId: string; sessionFile: string; cwd: string; ok: boolean; error?: string; continued?: boolean; continuationError?: string } }
   | {
       ch: 'tray-select-session'

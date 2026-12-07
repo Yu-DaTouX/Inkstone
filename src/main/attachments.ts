@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, statSync, unlinkSync } from 'node:fs'
-import { open, readdir, readFile, stat } from 'node:fs/promises'
+import { createReadStream, existsSync, readdirSync, statSync, unlinkSync } from 'node:fs'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AttachmentPruneResult, AttachmentUsage } from '../shared/ipc'
 
@@ -51,24 +51,45 @@ export function corruptLineMayHoldImage(line: string): boolean {
   return IMAGE_HINT.test(line)
 }
 
+// Split strictly on LF/CRLF rather than Node's readline (`handle.readLines`), which also splits on
+// Unicode U+2028/U+2029 line/paragraph separators that are legal unescaped characters inside JSON strings.
+async function* readJsonlLines(file: string): AsyncGenerator<string> {
+  const stream = createReadStream(file, { encoding: 'utf8', highWaterMark: 256 * 1024 })
+  let carry = ''
+  try {
+    for await (const chunk of stream) {
+      const text = carry + (chunk as string)
+      let start = 0
+      for (;;) {
+        const nl = text.indexOf('\n', start)
+        if (nl < 0) break
+        const end = nl > start && text.charCodeAt(nl - 1) === 13 ? nl - 1 : nl
+        yield text.slice(start, end)
+        start = nl + 1
+      }
+      carry = text.slice(start)
+    }
+    if (carry.length > 0) {
+      yield carry.endsWith('\r') ? carry.slice(0, -1) : carry
+    }
+  } finally {
+    stream.destroy()
+  }
+}
+
 export async function referencedAttachmentNames(sessionFiles: string[], options: { skipHarmlessCorruptLines?: boolean } = {}): Promise<Set<string>> {
   const out = new Set<string>()
   for (const file of sessionFiles) {
-    const handle = await open(file, 'r')
-    try {
-      for await (const line of handle.readLines({ encoding: 'utf8' })) {
-        if (!line.trim()) continue
-        let row: unknown
-        try {
-          row = JSON.parse(line)
-        } catch {
-          if (options.skipHarmlessCorruptLines && !corruptLineMayHoldImage(line)) continue
-          throw new Error('会话历史不完整，已停止附件清理，请稍后重试')
-        }
-        collectImageHashes(row, out)
+    for await (const line of readJsonlLines(file)) {
+      if (!line.trim()) continue
+      let row: unknown
+      try {
+        row = JSON.parse(line)
+      } catch {
+        if (options.skipHarmlessCorruptLines && !corruptLineMayHoldImage(line)) continue
+        throw new Error('会话历史不完整，已停止附件清理，请稍后重试')
       }
-    } finally {
-      await handle.close().catch(() => undefined)
+      collectImageHashes(row, out)
     }
     await new Promise<void>((resolve) => setImmediate(resolve))
   }
