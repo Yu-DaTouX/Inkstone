@@ -3,11 +3,11 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { readLocalStorage } from './leveldb.mjs'
 import { sleep } from './env.mjs'
-import { REAL_PI } from './user-data.mjs'
+import { REAL_DATA, REAL_PI } from './user-data.mjs'
 
 const APPDATA = process.env.APPDATA || join(homedir(), 'AppData', 'Roaming')
 export const USER_LOCAL_STORAGE = process.env.YAN_DEBUG_USER_LOCAL_STORAGE || join(APPDATA, 'yan-desktop', 'Local Storage', 'leveldb')
-export const USER_FRICTION_DIR = process.env.YAN_DEBUG_USER_FRICTION || join(process.env.YAN_DEBUG_USER_PI || join(homedir(), '.pi', 'agent'), 'yan', 'friction')
+export const USER_FRICTION_DIR = process.env.YAN_DEBUG_USER_FRICTION || join(REAL_DATA, 'friction')
 const APP_ORIGIN = 'file://'
 const KEEP = /^(yan[:.]|inkstone[.:])/
 const SKIP = /^(yan\.composerDrafts|yan\.promptStash|yan\.scroll-snapshots|yan\.boot|yan:boot|yan:bootstrap|yan:switch|yan:splash|yan:shell-import|yan:preload-reload|yan:prompt-stash|yan:reduced-motion)/
@@ -19,7 +19,7 @@ function escapeRegExp(text) {
 
 function pathRemapper(box) {
   if (!box) return (value) => value
-  const pairs = [[join(REAL_PI, 'sessions'), box.sessionsDir], [join(REAL_PI, 'yan'), box.dataDir], [REAL_PI, box.piDir]]
+  const pairs = [[join(REAL_PI, 'sessions'), box.sessionsDir], [REAL_DATA, box.dataDir], [REAL_PI, box.piDir]]
   const rules = []
   for (const [from, to] of pairs) {
     const forms = [[from, to], [from.replaceAll('\\', '\\\\'), to.replaceAll('\\', '\\\\')], [encodeURIComponent(from), encodeURIComponent(to)], [from.replaceAll('\\', '/'), to.replaceAll('\\', '/')]]

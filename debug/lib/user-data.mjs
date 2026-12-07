@@ -4,7 +4,10 @@ import { join } from 'node:path'
 import { userSnapshotDir } from './env.mjs'
 import { linkOrCopy, mirrorFile, pruneFiles } from './shared-files.mjs'
 
-export const REAL_PI = process.env.YAN_DEBUG_USER_PI || join(homedir(), '.pi', 'agent')
+// 数据迁到 ~/.inkstone 后 pi 目录与砚数据目录分开放；旧布局下砚数据在 pi 目录的 yan 子目录。
+const INKSTONE_PI = join(homedir(), '.inkstone', 'pi-agent')
+export const REAL_PI = process.env.YAN_DEBUG_USER_PI || (existsSync(INKSTONE_PI) ? INKSTONE_PI : join(homedir(), '.pi', 'agent'))
+export const REAL_DATA = process.env.YAN_DEBUG_USER_DATA || (REAL_PI === INKSTONE_PI ? join(homedir(), '.inkstone', 'yan') : join(REAL_PI, 'yan'))
 const DATA_FILES = [
   'titles.json',
   'manual-titles.json',
@@ -22,6 +25,7 @@ const DATA_FILES = [
   'approval-log.json'
 ]
 const PI_FILES = ['left-panel.json']
+const PI_DIRS = ['skills', 'prompts']
 const SNAPSHOT_KEEP_DAYS = 30
 const SECRET_KEYS = /^(apiKey|apiKeys|headers|token|accessToken|refreshToken|secret|password|authorization)$/i
 
@@ -65,7 +69,7 @@ function recentSessions(root, days, budgetBytes, include = []) {
 }
 
 export function importUserData(box, { days = 7, budgetMb = 400, include = [] } = {}) {
-  const realData = join(REAL_PI, 'yan')
+  const realData = REAL_DATA
   const sessions = recentSessions(join(REAL_PI, 'sessions'), days, budgetMb * 1048576, include)
   const snapshot = join(userSnapshotDir, 'sessions')
   const kept = new Set()
@@ -84,6 +88,18 @@ export function importUserData(box, { days = 7, budgetMb = 400, include = [] } =
   }
   for (const name of PI_FILES) {
     if (existsSync(join(REAL_PI, name))) cpSync(join(REAL_PI, name), join(box.piDir, name))
+  }
+  for (const name of PI_DIRS) {
+    if (existsSync(join(REAL_PI, name))) cpSync(join(REAL_PI, name), join(box.piDir, name), { recursive: true })
+  }
+  // MCP 只为让设置页列出服务：全部关闭、去掉环境变量与请求头，实例里不会启动任何服务进程。
+  const mcp = readJson(join(REAL_PI, 'mcp.json'))
+  if (mcp?.mcpServers) {
+    const servers = Object.fromEntries(Object.entries(mcp.mcpServers).map(([name, server]) => {
+      const { env: _env, headers: _headers, ...rest } = stripSecrets(server)
+      return [name, { ...rest, enabled: false }]
+    }))
+    writeFileSync(join(box.piDir, 'mcp.json'), JSON.stringify({ mcpServers: servers }))
   }
   const desktop = readJson(join(realData, 'desktop.json'))
   if (desktop) {
