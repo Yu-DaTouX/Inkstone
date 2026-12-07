@@ -17,6 +17,7 @@ import { transcriptViewText } from '../../session/transcript-view-text'
 import { StreamWidthSetting } from './StreamWidthSetting'
 import { HomeBackgroundSettings } from './HomeBackgroundSettings'
 import { InterfaceTuningSettings } from './InterfaceTuningSettings'
+import { FontPreview } from './FontPreview'
 
 type FontChoice = 'sans' | 'serif' | 'maple' | 'mono' | 'custom'
 type SendKeyChoice = 'enter' | 'ctrlEnter'
@@ -308,7 +309,9 @@ export function AppearanceSettings(): ReactElement {
 
       <SettingsGroup title={text.groupAppearanceFonts}>
         <FontRow kind="ui" />
+        <FontPreview kind="ui" />
         <FontRow kind="code" />
+        <FontPreview kind="code" />
       </SettingsGroup>
 
       <InterfaceTuningSettings />

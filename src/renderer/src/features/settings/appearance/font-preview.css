@@ -1,0 +1,113 @@
+@layer features {
+  .settings-font-preview {
+    margin: 0 var(--s-16) var(--s-12);
+    border-radius: var(--r-md);
+    box-shadow: var(--ring-line);
+    background: var(--surface-0);
+    color: var(--fg);
+    overflow: hidden;
+  }
+
+  .settings-font-preview--ui {
+    padding: var(--s-12) var(--s-16);
+    font-family: var(--font-ui);
+    font-size: var(--t-prose);
+    line-height: 1.65;
+  }
+
+  .settings-font-preview--ui p {
+    margin: 0;
+  }
+
+  .settings-font-preview--ui p + p {
+    margin-top: var(--s-4);
+  }
+
+  .settings-font-preview--ui code {
+    padding: 0 var(--s-4);
+    border-radius: var(--r-xs);
+    background: var(--surface-3);
+    box-shadow: var(--ring-line);
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+  }
+
+  .settings-font-preview__muted {
+    color: var(--fg3);
+  }
+
+  .settings-font-preview--code {
+    font-family: var(--font-mono);
+    font-size: var(--t-code);
+    line-height: 1.6;
+  }
+
+  .settings-font-preview__file {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--s-8);
+    padding: var(--s-6) var(--s-12);
+    border-bottom: 1px solid var(--line);
+    color: var(--fg2);
+  }
+
+  .settings-font-preview__add { color: var(--add); }
+  .settings-font-preview__del { color: var(--del); }
+  .settings-font-preview__ok { color: var(--ok-t); }
+  .settings-font-preview__err { color: var(--fail-t); }
+  .settings-font-preview__warn { color: var(--stall-t); }
+
+  .settings-font-preview__diff,
+  .settings-font-preview__term {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    font: inherit;
+    white-space: pre;
+    overflow-x: auto;
+  }
+
+  .settings-font-preview[data-wrap='1'] .settings-font-preview__diff,
+  .settings-font-preview[data-wrap='1'] .settings-font-preview__term {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .settings-font-preview__diff {
+    padding: var(--s-6) 0;
+  }
+
+  .settings-font-preview__line {
+    padding: 0 var(--s-12) 0 0;
+  }
+
+  .settings-font-preview__line i {
+    display: inline-block;
+    width: 3ch;
+    margin-right: var(--s-8);
+    color: var(--fg3);
+    font-style: normal;
+    text-align: right;
+    user-select: none;
+  }
+
+  .settings-font-preview__line[data-kind='add'] {
+    background: var(--add-bg);
+    box-shadow: inset 2px 0 var(--add);
+  }
+
+  .settings-font-preview__line[data-kind='del'] {
+    background: var(--del-bg);
+    box-shadow: inset 2px 0 var(--del);
+  }
+
+  .settings-font-preview__term {
+    padding: var(--s-8) var(--s-12);
+    border-top: 1px solid var(--line);
+  }
+
+  .settings-font-preview__term b {
+    color: var(--fg2);
+    font-weight: 400;
+  }
+}
