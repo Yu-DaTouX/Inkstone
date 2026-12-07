@@ -14,6 +14,8 @@ import { classifyLink, type LinkTarget } from '../../../../shared/links'
 import { fileUrl as toFileUrl } from '../../../../shared/file-url'
 import { isVisualBlockLang } from '../../../../shared/visual-blocks'
 import { rehypeMessageHighlight, rehypeMarkOversizedCode } from '../../lib/code-highlight'
+import { useShikiTree } from '../../lib/shiki-highlight'
+import { ShikiCode } from '../../patterns/HighlightedCode'
 import { MessageImage } from './Image'
 import { RemoteImage, useInRemoteImageGroup } from './RemoteImage'
 import { Icon } from './Icon'
@@ -420,6 +422,7 @@ function CodeBlock({ lang, source, children }: { lang?: string; source: string; 
   const wrap = wrapChoice ?? wrapByDefault
   const [copied, setCopied] = useState(false)
   const [failed, setFailed] = useState(false)
+  const shiki = useShikiTree(source, lang, live)
   const copy = (): void => {
     void navigator.clipboard.writeText(source).then(
       () => { setFailed(false); setCopied(true); window.setTimeout(() => setCopied(false), 1600) },
@@ -493,7 +496,7 @@ function CodeBlock({ lang, source, children }: { lang?: string; source: string; 
         <div className="v3-code-reading">
           <Markdown text={source} sourceCwd={sourceCwd} live={live} sessionId={identity?.sessionId} messageId={identity?.messageId} />
         </div>
-      ) : <pre className={wrap ? 'wrap' : undefined}>{children}</pre>}
+      ) : <pre className={wrap ? 'wrap' : undefined}>{shiki ? <ShikiCode tree={shiki} className={lang ? `language-${lang}` : undefined} /> : children}</pre>}
     </div>
   )
 }

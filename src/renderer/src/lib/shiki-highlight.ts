@@ -1,0 +1,218 @@
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import type { DiffsHighlighter, ThemedToken } from '@pierre/diffs'
+import type { ElementContent, Root } from 'hast'
+import { exceedsHighlightLimits, MESSAGE_HIGHLIGHT_LIMITS } from './code-highlight'
+
+type DiffsModule = typeof import('@pierre/diffs')
+
+// 主线程只用 shiki-js：WASM 后端要 CSP 放开 wasm-unsafe-eval；diff 视图在 worker 里各自持有高亮器，互不冲突。
+const HIGHLIGHTER = 'shiki-js' as const
+const THEME = 'yan-syntax'
+
+const syn = (name: string): string => `var(--syn-${name})`
+
+// 颜色只引用语法令牌，三套主题切换不用重新分词；作用域按 highlight.js 旧配色的归类对齐，避免回退与正式结果换色。
+export const YAN_SYNTAX_THEME = {
+  name: THEME,
+  type: 'dark',
+  fg: 'var(--fg)',
+  bg: 'transparent',
+  colors: { 'editor.foreground': 'var(--fg)', 'editor.background': 'transparent' },
+  tokenColors: [
+    { settings: { foreground: 'var(--fg)' } },
+    { scope: ['comment', 'punctuation.definition.comment', 'string.comment'], settings: { foreground: syn('comment'), fontStyle: 'italic' } },
+    { scope: ['keyword', 'storage', 'storage.type', 'storage.modifier', 'keyword.control', 'keyword.operator.new', 'keyword.operator.expression', 'keyword.operator.logical.python', 'variable.language.this', 'variable.language.self', 'variable.language.super'], settings: { foreground: syn('keyword') } },
+    { scope: ['keyword.operator', 'punctuation', 'meta.brace', 'punctuation.separator', 'punctuation.terminator', 'punctuation.accessor'], settings: { foreground: syn('punct') } },
+    { scope: ['string', 'string.template', 'punctuation.definition.string', 'string.regexp', 'constant.character.escape', 'markup.inline.raw', 'markup.raw'], settings: { foreground: syn('string') } },
+    { scope: ['punctuation.definition.template-expression', 'punctuation.section.embedded'], settings: { foreground: syn('keyword') } },
+    { scope: ['constant.numeric', 'constant.language', 'constant.other', 'support.constant', 'constant.character', 'markup.list.numbered', 'punctuation.definition.list'], settings: { foreground: syn('number') } },
+    { scope: ['entity.name.function', 'support.function', 'meta.function-call entity.name.function', 'entity.name.section', 'markup.heading', 'entity.name.command'], settings: { foreground: syn('function') } },
+    { scope: ['entity.name.type', 'entity.name.class', 'entity.name.namespace', 'entity.other.inherited-class', 'support.type', 'support.class', 'storage.type.primitive', 'storage.type.built-in', 'entity.name.type.module'], settings: { foreground: syn('type') } },
+    { scope: ['entity.name.tag', 'variable.other.constant', 'variable.other.enummember', 'support.variable', 'variable.language', 'variable.other.env', 'variable.other.normal.shell', 'punctuation.definition.variable'], settings: { foreground: syn('variable') } },
+    { scope: ['entity.other.attribute-name', 'support.type.property-name', 'meta.object-literal.key', 'variable.parameter', 'meta.mapping.key string', 'entity.name.tag.yaml', 'support.type.property-name.json', 'keyword.other.definition.ini', 'entity.name.label'], settings: { foreground: syn('attr') } },
+    { scope: ['meta.decorator', 'entity.name.function.decorator', 'punctuation.decorator', 'meta.preprocessor', 'keyword.control.directive', 'meta.attribute', 'entity.name.function.preprocessor', 'meta.embedded.expression punctuation'], settings: { foreground: syn('meta') } },
+    { scope: ['markup.inserted', 'punctuation.definition.inserted', 'meta.diff.header.to-file'], settings: { foreground: 'var(--add)' } },
+    { scope: ['markup.deleted', 'punctuation.definition.deleted', 'meta.diff.header.from-file'], settings: { foreground: 'var(--del)' } },
+    { scope: ['meta.diff.range', 'meta.diff.header'], settings: { foreground: syn('meta') } },
+    { scope: ['markup.bold'], settings: { fontStyle: 'bold' } },
+    { scope: ['markup.italic'], settings: { fontStyle: 'italic' } },
+    { scope: ['markup.underline.link', 'string.other.link'], settings: { foreground: 'var(--accent-t)' } }
+  ]
+}
+
+const PLAIN = new Set(['', 'text', 'txt', 'plain', 'plaintext', 'log', 'output'])
+
+// 常用语言在空闲时先载入，首屏历史消息大多能直接出 Shiki 结果，不经过 highlight.js 回退。
+const PRELOAD = ['typescript', 'tsx', 'javascript', 'json', 'bash', 'python', 'powershell', 'css', 'html', 'markdown', 'yaml', 'diff', 'rust', 'go']
+
+let modulePromise: Promise<DiffsModule> | null = null
+let resolvedModule: DiffsModule | null = null
+let highlighter: DiffsHighlighter | null = null
+const loaded = new Set<string>()
+const failed = new Set<string>()
+const loading = new Map<string, Promise<void>>()
+const listeners = new Set<() => void>()
+
+function loadModule(): Promise<DiffsModule> {
+  modulePromise ??= import('@pierre/diffs').then((mod) => {
+    mod.registerCustomTheme(THEME, () => Promise.resolve(YAN_SYNTAX_THEME as never), 'textmate')
+    resolvedModule = mod
+    return mod
+  })
+  return modulePromise
+}
+
+export function shikiLanguage(lang: string | null | undefined): string | null {
+  const name = (lang ?? '').trim().toLowerCase()
+  return PLAIN.has(name) ? null : name
+}
+
+export function loadShikiLanguage(lang: string): Promise<void> {
+  if (loaded.has(lang) || failed.has(lang)) return Promise.resolve()
+  const existing = loading.get(lang)
+  if (existing) return existing
+  const task = loadModule()
+    .then((mod) => mod.getSharedHighlighter({ themes: [THEME], langs: [lang as never], preferredHighlighter: HIGHLIGHTER }))
+    .then(
+      (instance) => {
+        highlighter = instance
+        loaded.add(lang)
+      },
+      () => {
+        failed.add(lang)
+      }
+    )
+    .finally(() => {
+      loading.delete(lang)
+      for (const listener of listeners) listener()
+    })
+  loading.set(lang, task)
+  return task
+}
+
+export function preloadShiki(): void {
+  void PRELOAD.reduce<Promise<void>>((chain, lang) => chain.then(() => loadShikiLanguage(lang)), Promise.resolve())
+}
+
+if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+  window.requestIdleCallback(preloadShiki, { timeout: 5000 })
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+function readyHighlighter(lang: string | null): DiffsHighlighter | null {
+  return lang && highlighter && !highlighter.isDisposed && loaded.has(lang) ? highlighter : null
+}
+
+type Line = ElementContent
+
+function documentOf(lines: Line[]): Root {
+  return { type: 'root', children: lines.flatMap((line, i) => (i === 0 ? [line] : [{ type: 'text' as const, value: '\n' }, line])) }
+}
+
+const CACHE_MAX_ENTRIES = 400
+const CACHE_MAX_CHARS = 4_000_000
+const cache = new Map<string, Root>()
+let cachedChars = 0
+
+function cacheGet(key: string): Root | undefined {
+  const hit = cache.get(key)
+  if (!hit) return undefined
+  cache.delete(key)
+  cache.set(key, hit)
+  return hit
+}
+
+function cacheSet(key: string, value: Root): void {
+  if (cache.has(key)) return
+  cache.set(key, value)
+  cachedChars += key.length
+  while (cache.size > CACHE_MAX_ENTRIES || cachedChars > CACHE_MAX_CHARS) {
+    const oldest = cache.keys().next().value
+    if (oldest === undefined) break
+    cache.delete(oldest)
+    cachedChars -= oldest.length
+  }
+}
+
+export function fullDocument(mod: DiffsModule, instance: DiffsHighlighter, code: string, lang: string): Root {
+  const result = instance.codeToTokens(code, { lang, theme: THEME })
+  return documentOf(mod.renderTokenLines(result.tokens, {}))
+}
+
+export interface IncrementalDocument {
+  (code: string): Root
+  dispose(): void
+}
+
+// 流式代码块只给新增部分分词：已完成的行保持节点身份，只有最后一行随增量替换。
+export function createIncrementalDocument(mod: DiffsModule, instance: DiffsHighlighter, lang: string): IncrementalDocument {
+  const options = { lang, theme: THEME }
+  let tokenizer: ReturnType<DiffsHighlighter['createStreamTokenizer']> | undefined
+  let previous = ''
+  let line: ThemedToken[] = []
+  const completed: Line[] = []
+  const dispose = (): void => {
+    tokenizer?.dispose()
+    tokenizer = undefined
+    previous = ''
+    line = []
+    completed.length = 0
+  }
+  const run = (code: string): Root => {
+    if (code.includes('\r')) {
+      dispose()
+      return fullDocument(mod, instance, code, lang)
+    }
+    if (!code.startsWith(previous)) dispose()
+    tokenizer ??= instance.createStreamTokenizer(options)
+    const update = tokenizer.enqueue(code.slice(previous.length))
+    if (update instanceof Promise) {
+      dispose()
+      void update.catch(() => {})
+      return fullDocument(mod, instance, code, lang)
+    }
+    previous = code
+    for (const token of update.stable) {
+      if (token.content === '\n') {
+        completed.push(...mod.renderTokenLines([line], {}))
+        line = []
+      } else line.push(token)
+    }
+    return documentOf([...completed, ...mod.renderTokenLines([[...line, ...update.unstable]], {})])
+  }
+  return Object.assign(run, { dispose })
+}
+
+/** Shiki 结果；语言未就绪、超出限制或分词失败时返回 null，调用方显示 highlight.js 回退。 */
+export function useShikiTree(source: string, lang: string | null | undefined, streaming = false): Root | null {
+  // 末尾换行会多出一个空行节点；去掉后流式增量仍满足前缀关系。
+  const code = source.endsWith('\n') ? source.slice(0, -1) : source
+  const name = shikiLanguage(lang)
+  const instance = useSyncExternalStore(subscribe, () => readyHighlighter(name), () => null)
+  useEffect(() => {
+    if (name && !instance) void loadShikiLanguage(name)
+  }, [name, instance])
+  const incremental = useMemo(
+    () => (streaming && instance && name && resolvedModule ? createIncrementalDocument(resolvedModule, instance, name) : null),
+    [streaming, instance, name]
+  )
+  useEffect(() => () => incremental?.dispose(), [incremental])
+  return useMemo(() => {
+    if (!instance || !name || !resolvedModule || exceedsHighlightLimits(code, MESSAGE_HIGHLIGHT_LIMITS)) return null
+    try {
+      if (incremental) return incremental(code)
+      const key = `${name}\u0000${code}`
+      const hit = cacheGet(key)
+      if (hit) return hit
+      const tree = fullDocument(resolvedModule, instance, code, name)
+      cacheSet(key, tree)
+      return tree
+    } catch {
+      return null
+    }
+  }, [code, name, instance, incremental])
+}
