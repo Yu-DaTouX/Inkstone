@@ -104,7 +104,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(found.length === 1 && JSON.stringify(found[0]) === JSON.stringify(['llama.cpp', 'codemode', 'tool-search', 'mcp']), '随包 pi 恰好取到 4 个内置扩展名', JSON.stringify(found))
   ok(skip.parsePiBuiltinNames('x') === null, '找不到内置扩展清单时按失败处理')
   ok(skip.parsePiBuiltinNames('var builtInExtensions=[];') === null, '内置扩展清单为空时按失败处理')
-  ok(skip.parsePiBuiltinNames('var builtInExtensions=[{name:"mcp",factory:a,builtin:!0},{name:"surprise",factory:b,builtin:!0}];') === null, '出现意料外的内置扩展名时按失败处理')
+  ok(JSON.stringify(skip.parsePiBuiltinNames('var builtInExtensions=[{name:"mcp",factory:a,builtin:!0},{name:"future-tool",factory:b,builtin:!0}];')) === '["mcp","future-tool"]', '未来 pi 新增合法内置扩展名时照常识别，不退化')
+  ok(skip.parsePiBuiltinNames('var builtInExtensions=[{name:"mcp",factory:a,builtin:!0},{name:"../bad name",factory:b,builtin:!0}];') === null, '出现非法格式的内置扩展名时按失败处理')
   ok(skip.parsePiBuiltinNames('var builtInExtensions=[{name:"mcp",factory:a,opts:{name:"inner"}}];') === null, '多取到嵌套的 name 时按失败处理')
   ok(JSON.stringify(skip.parsePiBuiltinNames('var builtInExtensions=[{name:"mcp",factory:a,builtin:!0}];')) === '["mcp"]', '格式正常时取出名字')
   const conflictSkip = skip.piExtensionSkipArgs({ args: yanArgs, hostPaths: host, plan: conflictUserLater, resolved }).skip

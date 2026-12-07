@@ -5,7 +5,7 @@ import { join } from 'node:path'
 const MODES = ['auto', 'on', 'off']
 
 export function codemodeMode() {
-  const dir = process.env.YAN_DATA_DIR?.trim() || join(homedir(), '.pi', 'agent', 'yan')
+  const dir = process.env.YAN_DATA_DIR?.trim() || join(homedir(), '.inkstone', 'yan')
   try {
     const settings = JSON.parse(readFileSync(join(dir, 'desktop.json'), 'utf8'))
     return MODES.includes(settings.codemode) ? settings.codemode : 'auto'
@@ -24,7 +24,7 @@ function readMcpServers(file) {
 }
 
 export function configuredIndirectMcp(cwd, env = process.env) {
-  const agentDir = env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), '.pi', 'agent')
+  const agentDir = env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), '.inkstone', 'pi-agent')
   const global = readMcpServers(join(agentDir, 'mcp.json'))
   const project = typeof cwd === 'string' && cwd ? readMcpServers(join(cwd, '.pi', 'mcp.json')) : {}
   for (const name of new Set([...Object.keys(global), ...Object.keys(project)])) {

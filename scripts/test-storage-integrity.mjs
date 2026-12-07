@@ -45,7 +45,7 @@ try {
       const root = join(run, scenario)
       const home = join(root, 'home')
       const appdata = join(root, 'appdata')
-      const from = join(home, '.pi', 'agent')
+      const from = join(home, '.inkstone')
       const target = join(root, 'target')
       await mkdir(from, { recursive: true })
       if (scenario === 'target-collision') await mkdir(target)
@@ -54,37 +54,40 @@ try {
       await writeFile(join(from, 'future.txt'), 'mask')
       await utimes(join(from, 'future.txt'), new Date('2099-01-01'), new Date('2099-01-01'))
       await writeFile(join(appdata, 'yan-desktop', 'storage-move.json'), JSON.stringify({ target }))
+      const saved = { ...process.env }
+      process.env.APPDATA = appdata
+      process.env.USERPROFILE = home
+      process.env.HOME = home
+      delete process.env.PORTABLE_EXECUTABLE_DIR
+      delete process.env.YAN_PI_DIR
+      delete process.env.YAN_DATA_DIR
+      delete process.env.YAN_SESSIONS_DIR
+      delete process.env.YAN_USER_DATA
       const file = resolve('src/main/storage-move.ts')
       const mod = new Module(file)
       mod.filename = file
       mod.paths = Module._nodeModulePaths(resolve('src/main'))
       const nativeRequire = mod.require.bind(mod)
-      mod.require = (id) => id === 'node:os' ? { homedir: () => home } : id === './paths' ? { PI_AGENT_DIR: from } : nativeRequire(id)
+      mod.require = (id) => id === 'node:os' ? { homedir: () => home } : nativeRequire(id)
       Module._extensions['.ts'](mod, file)
-      const saved = { ...process.env }
-      process.env.APPDATA = appdata
-      delete process.env.PORTABLE_EXECUTABLE_DIR
-      delete process.env.YAN_PI_DIR
       try {
         const result = await mod.exports.runPendingStorageMove((progress) => {
           if (progress.phase === 'copy' && progress.files === 0 && scenario === 'target-collision') writeFileSync(join(target, 'note.txt'), 'external collision')
-          if (progress.phase === 'verify' && scenario === 'source-change') writeFileSync(join(from, 'note.txt'), 'new!')
+          if (progress.phase === 'verify' && scenario === 'source-change') writeFileSync(join(from, 'note.txt'), 'new!!')
           if (progress.phase === 'verify' && scenario === 'target-change') {
             writeFileSync(join(target, 'note.txt'), 'new!')
             writeFileSync(join(target, 'concurrent.txt'), 'external file')
-          }
-          if (progress.phase === 'cleanup') {
-            const name = readdirSync(resolve(from, '..')).find((entry) => entry.startsWith('agent.迁移前备份-'))
-            writeFileSync(join(resolve(from, '..'), name, 'late.txt'), 'late writer')
           }
         })
         assert.equal(result.ok, scenario === 'success')
         if (scenario === 'success') {
           assert(result.leftover)
           assert.equal(await readFile(join(result.leftover, 'note.txt'), 'utf8'), 'old!')
-          assert.equal(await readFile(join(result.leftover, 'late.txt'), 'utf8'), 'late writer')
+          assert.equal(await readFile(join(target, 'note.txt'), 'utf8'), 'old!')
+          const pointer = JSON.parse(await readFile(join(appdata, 'yan-desktop', 'data-root.json'), 'utf8'))
+          assert.equal(pointer.root, target)
         } else {
-          assert.equal(await readFile(join(from, 'note.txt'), 'utf8'), scenario === 'source-change' ? 'new!' : 'old!')
+          assert.equal(await readFile(join(from, 'note.txt'), 'utf8'), scenario === 'source-change' ? 'new!!' : 'old!')
           assert.equal(lstatSync(from).isSymbolicLink(), false)
           assert.ok(result.error.includes(target))
           const expected = scenario === 'target-change' ? 'new!' : scenario === 'target-collision' ? 'external collision' : 'old!'

@@ -40,7 +40,7 @@ function findSourceRoot() {
   }
   if (process.env.APPDATA) candidates.push(join(process.env.APPDATA, 'npm', 'node_modules', PKG))
   candidates.push(join(homedir(), '.npm-global', 'lib', 'node_modules', PKG))
-  candidates.push('/usr/local/lib/node_modules', '/usr/lib/node_modules')
+  candidates.push(join('/usr/local/lib/node_modules', PKG), join('/usr/lib/node_modules', PKG))
   candidates.push(join(root, 'node_modules', PKG))
   for (const dir of (process.env.PATH || '').split(delimiter).filter(Boolean)) {
     candidates.push(join(dir, 'node_modules', PKG))

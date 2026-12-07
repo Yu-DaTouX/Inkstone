@@ -1,5 +1,6 @@
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 
 function argValue(name: string): string | undefined {
   const prefix = `--${name}=`
@@ -15,14 +16,123 @@ function envOrArg(envName: string, argName: string): string | undefined {
   return fallback
 }
 
-const PORTABLE_EXECUTABLE_DIR = process.env.PORTABLE_EXECUTABLE_DIR?.trim()
+export const PORTABLE_DATA_DIR_NAME = 'inkstone-data'
+export const LEGACY_PORTABLE_DATA_DIR_NAME = '砚数据'
+export const DATA_ROOT_POINTER_NAME = 'data-root.json'
+export const LEGACY_MIGRATION_MARKER = '.inkstone-migrated.json'
+
+export function resolvePortableDataDir(portableDir: string, exists: (path: string) => boolean = existsSync): string {
+  const legacy = join(portableDir, LEGACY_PORTABLE_DATA_DIR_NAME)
+  if (exists(legacy)) return legacy
+  return join(portableDir, PORTABLE_DATA_DIR_NAME)
+}
+
+export function defaultInkstoneRoot(home = homedir()): string {
+  return join(home, '.inkstone')
+}
+
+export function legacyPiAgentDir(home = homedir()): string {
+  return join(home, '.pi', 'agent')
+}
+
+export function inkstoneControlDir(env: NodeJS.ProcessEnv = process.env): string {
+  const base = env.APPDATA?.trim() || join(homedir(), 'AppData', 'Roaming')
+  return join(base, 'yan-desktop')
+}
+
+export function dataRootPointerFile(controlDir = inkstoneControlDir()): string {
+  return join(controlDir, DATA_ROOT_POINTER_NAME)
+}
+
+export function readDataRootPointer(controlDir = inkstoneControlDir()): string | undefined {
+  try {
+    const parsed = JSON.parse(readFileSync(dataRootPointerFile(controlDir), 'utf8')) as { root?: unknown }
+    if (typeof parsed?.root === 'string' && parsed.root.trim() && isAbsolute(parsed.root.trim())) {
+      return resolve(parsed.root.trim())
+    }
+  } catch {
+  }
+  return undefined
+}
+
+export function writeDataRootPointer(root: string, controlDir = inkstoneControlDir()): void {
+  const target = resolve(root)
+  mkdirSync(controlDir, { recursive: true })
+  const file = dataRootPointerFile(controlDir)
+  writeFileSync(file, `${JSON.stringify({ version: 1, root: target, updatedAt: Date.now() }, null, 2)}\n`, 'utf8')
+}
+
+export function clearDataRootPointer(controlDir = inkstoneControlDir()): void {
+  rmSync(dataRootPointerFile(controlDir), { force: true })
+}
+
+export interface LegacyMigrationPlan {
+  mode: 'default' | 'relocated'
+  legacySource: string
+  targetRoot: string
+}
+
+export function resolveLegacyMigrationTarget(
+  legacyAgent = legacyPiAgentDir(),
+  defaultRoot = defaultInkstoneRoot()
+): LegacyMigrationPlan | null {
+  try {
+    const info = lstatSync(legacyAgent)
+    if (info.isSymbolicLink()) {
+      const realTarget = realpathSync.native(legacyAgent)
+      if (!existsSync(join(realTarget, 'yan'))) return null
+      const parent = dirname(realTarget)
+      const name = basename(realTarget)
+      const targetRoot = parent === realTarget ? defaultRoot : join(parent, `${name}-inkstone`)
+      return { mode: 'relocated', legacySource: realTarget, targetRoot }
+    }
+    if (!info.isDirectory() || !existsSync(join(legacyAgent, 'yan'))) return null
+    return { mode: 'default', legacySource: legacyAgent, targetRoot: defaultRoot }
+  } catch {
+    return null
+  }
+}
+
+export const PORTABLE_EXECUTABLE_DIR = process.env.PORTABLE_EXECUTABLE_DIR?.trim() || undefined
+export const PORTABLE_EXECUTABLE_FILE = process.env.PORTABLE_EXECUTABLE_FILE?.trim() || undefined
+export const IS_PORTABLE = !!PORTABLE_EXECUTABLE_DIR || !!PORTABLE_EXECUTABLE_FILE
+
 export const PORTABLE_DATA_DIR = PORTABLE_EXECUTABLE_DIR
-  ? join(PORTABLE_EXECUTABLE_DIR, '砚数据')
+  ? resolvePortableDataDir(PORTABLE_EXECUTABLE_DIR)
   : undefined
 
+const PI_AGENT_OVERRIDE = envOrArg('YAN_PI_DIR', 'yan-pi-dir')
+const YAN_DATA_OVERRIDE = envOrArg('YAN_DATA_DIR', 'yan-data-dir')
+const SESSIONS_OVERRIDE = envOrArg('YAN_SESSIONS_DIR', 'yan-sessions-dir')
+
+export function hasExplicitDataDirOverride(env: NodeJS.ProcessEnv = process.env, argv: readonly string[] = process.argv): boolean {
+  return !!(
+    env.YAN_PI_DIR?.trim() ||
+    env.YAN_DATA_DIR?.trim() ||
+    env.YAN_SESSIONS_DIR?.trim() ||
+    argv.some((arg) => arg.startsWith('--yan-pi-dir=') || arg.startsWith('--yan-data-dir=') || arg.startsWith('--yan-sessions-dir='))
+  )
+}
+
+export const DEFAULT_INKSTONE_ROOT = defaultInkstoneRoot()
+export const LEGACY_PI_AGENT_DIR = legacyPiAgentDir()
+
+function resolveInkstoneRoot(): string {
+  if (PORTABLE_DATA_DIR) return PORTABLE_DATA_DIR
+  if (PI_AGENT_OVERRIDE || YAN_DATA_OVERRIDE || SESSIONS_OVERRIDE) return DEFAULT_INKSTONE_ROOT
+  const pointed = readDataRootPointer()
+  if (pointed) return pointed
+  if (!existsSync(join(DEFAULT_INKSTONE_ROOT, LEGACY_MIGRATION_MARKER)) && !existsSync(join(DEFAULT_INKSTONE_ROOT, 'yan', 'desktop.json'))) {
+    const legacyPlan = resolveLegacyMigrationTarget(LEGACY_PI_AGENT_DIR, DEFAULT_INKSTONE_ROOT)
+    if (legacyPlan?.mode === 'relocated') return legacyPlan.targetRoot
+  }
+  return DEFAULT_INKSTONE_ROOT
+}
+
+export const INKSTONE_ROOT = resolveInkstoneRoot()
+
 export const PI_AGENT_DIR =
-  envOrArg('YAN_PI_DIR', 'yan-pi-dir') ||
-  (PORTABLE_DATA_DIR ? join(PORTABLE_DATA_DIR, 'pi-agent') : join(homedir(), '.pi', 'agent'))
+  PI_AGENT_OVERRIDE || join(INKSTONE_ROOT, 'pi-agent')
 
 export const ELECTRON_USER_DATA_DIR =
   envOrArg('YAN_USER_DATA', 'yan-user-data') ||
@@ -34,8 +144,13 @@ export const ELECTRON_CRASH_DUMPS_DIR = PORTABLE_DATA_DIR
 
 export const DOWNLOADS_DIR = envOrArg('YAN_DOWNLOADS_DIR', 'yan-downloads-dir') || undefined
 
-export const DEFAULT_YAN_DIR = PORTABLE_DATA_DIR ? join(PORTABLE_DATA_DIR, 'yan') : join(homedir(), '.pi', 'agent', 'yan')
+export const DEFAULT_YAN_DIR = join(INKSTONE_ROOT, 'yan')
 
 export const YAN_DIR =
-  envOrArg('YAN_DATA_DIR', 'yan-data-dir') ||
-  (PORTABLE_DATA_DIR ? join(PORTABLE_DATA_DIR, 'yan') : join(PI_AGENT_DIR, 'yan'))
+  YAN_DATA_OVERRIDE ||
+  (!PI_AGENT_OVERRIDE ? join(INKSTONE_ROOT, 'yan') : join(PI_AGENT_DIR, 'yan'))
+
+export const AUTO_BACKUPS_DIR = join(
+  YAN_DATA_OVERRIDE ? dirname(YAN_DIR) : PI_AGENT_OVERRIDE ? dirname(PI_AGENT_DIR) : INKSTONE_ROOT,
+  'auto-backups'
+)

@@ -50,6 +50,7 @@ function parseGuardFields(value: unknown): GuardFields | null {
 }
 
 export async function electronGuardSealStore(): Promise<GuardSealStore | null> {
+  if (process.env.PORTABLE_EXECUTABLE_DIR?.trim() || process.env.PORTABLE_EXECUTABLE_FILE?.trim()) return null
   const { app, safeStorage } = electron as Partial<typeof electron>
   if (!app || !safeStorage || typeof app.whenReady !== 'function' || typeof safeStorage.encryptString !== 'function') return null
   await app.whenReady()

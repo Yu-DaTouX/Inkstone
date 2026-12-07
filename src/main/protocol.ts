@@ -25,11 +25,23 @@ const STDERR_LINE_TOO_LONG = `[yan] stderr 单行过长，已截断（整行省�
 const EXIT_DRAIN_MS = 300
 
 function bundledRoots(): string[] {
+  const candidates: string[] = []
+  if (process.resourcesPath) candidates.push(join(process.resourcesPath, 'pi-runtime'))
+  candidates.push(join(__dirname_, '..', '..', 'resources', 'pi-runtime'))
+  candidates.push(join(process.cwd(), 'resources', 'pi-runtime'))
   const out: string[] = []
-  if (process.resourcesPath) out.push(join(process.resourcesPath, 'pi-runtime'))
-  out.push(join(__dirname_, '..', '..', 'resources', 'pi-runtime'))
-  out.push(join(process.cwd(), 'resources', 'pi-runtime'))
-  return out.map(selectedPiRuntime)
+  for (const candidate of candidates) {
+    try {
+      out.push(selectedPiRuntime(candidate))
+    } catch {
+      out.push(candidate)
+    }
+  }
+  return out
+}
+
+function isPackagedRuntime(): boolean {
+  return Boolean(process.resourcesPath && !process.defaultApp)
 }
 
 export function bundledAvailable(): boolean {
@@ -88,7 +100,7 @@ function pathCandidates(): string[] {
   return out
 }
 
-export function resolvePi(opts: { override?: string } = {}): PiProbe {
+export function resolvePi(opts: { override?: string; bundledOnly?: boolean } = {}): PiProbe {
   const tried: string[] = []
 
   if (opts.override) {
@@ -110,6 +122,20 @@ export function resolvePi(opts: { override?: string } = {}): PiProbe {
     const cli = join(root, CLI_REL)
     tried.push(`内置运行时: ${cli}`)
     if (existsSync(cli)) return hit('bundled', [cli], tried)
+  }
+
+  if (opts.bundledOnly ?? isPackagedRuntime()) {
+    return {
+      ok: false,
+      source: 'bundled',
+      cmd: '',
+      args: [],
+      tried,
+      error: pick(
+        '内置 pi 运行时缺失或已损坏，已阻止回退到本机全局 pi；请重新安装砚或检查杀毒软件是否拦截了 resources/pi-runtime。',
+        'The bundled pi runtime is missing or damaged; fallback to a global pi install is disabled. Reinstall Inkstone or check whether antivirus quarantined resources/pi-runtime.'
+      )
+    }
   }
 
   for (const root of packageRoots()) {

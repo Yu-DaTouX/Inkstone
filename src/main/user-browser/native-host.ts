@@ -54,6 +54,7 @@ export function shouldRegisterBridge(
   if (platform !== 'win32') return false
   if (env.YAN_BROWSER_BRIDGE_REGISTER === '0') return false
   if (env.YAN_BROWSER_BRIDGE_REGISTER === '1') return true
+  if (env.PORTABLE_EXECUTABLE_DIR?.trim() || env.PORTABLE_EXECUTABLE_FILE?.trim()) return false
   const actual = dataDir.trim()
   const expected = defaultDir.trim()
   return !!actual && !!expected && resolve(actual).toLowerCase() === resolve(expected).toLowerCase()

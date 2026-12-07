@@ -45,7 +45,7 @@ The user asked for Ultracode on this request only (/ultracode). Write a workflow
 </yan-reminder>`
 
 export function dataDir(env = process.env) {
-  return env.YAN_DATA_DIR?.trim() || join(homedir(), '.pi', 'agent', 'yan')
+  return env.YAN_DATA_DIR?.trim() || join(homedir(), '.inkstone', 'yan')
 }
 
 export function readEnabled(file, sessionId) {

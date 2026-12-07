@@ -21,6 +21,8 @@ interface AdaptedChannels {
   'yan:pinnedNetworkStatus': Contract<B['pinnedNetwork']['status']>
   'yan:backup:incomplete': Contract<B['incompleteRestores']['list']>
   'yan:backup:incompleteTrash': Contract<B['incompleteRestores']['trash']>
+  'yan:backup:autoList': Contract<B['autoBackups']['list']>
+  'yan:backup:autoTrash': Contract<B['autoBackups']['trash']>
 
   'yan:files:watch': Contract<B['watchDirs']>
   'yan:files:unsaved': Contract<B['reportUnsavedFiles']>

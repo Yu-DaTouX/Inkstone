@@ -19,7 +19,7 @@ function readJson(path) {
 }
 
 export function agentDir(env = process.env) {
-  return env.PI_CODING_AGENT_DIR || join(homedir(), '.pi', 'agent')
+  return env.PI_CODING_AGENT_DIR || join(homedir(), '.inkstone', 'pi-agent')
 }
 
 export function hasCredential(dir, env = process.env) {

@@ -33,7 +33,7 @@ export function editEscapeHint(event) {
 }
 
 function dataDir() {
-  return process.env.YAN_DATA_DIR?.trim() || join(homedir(), '.pi', 'agent', 'yan')
+  return process.env.YAN_DATA_DIR?.trim() || join(homedir(), '.inkstone', 'yan')
 }
 
 function safeKey() {

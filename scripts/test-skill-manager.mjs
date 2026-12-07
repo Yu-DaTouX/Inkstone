@@ -39,6 +39,7 @@ async function run() {
     const paths = { yanRoot, agentDir, home }
 
     assert.deepEqual(piSkillRoots(paths), [join(agentDir, 'skills'), join(home, '.agents', 'skills')])
+    assert.deepEqual(piSkillRoots({ ...paths, includeGlobalAgents: false }), [join(agentDir, 'skills')])
     assert.equal(piSkillPattern(join(agentDir, 'skills', 'foo'), agentDir), 'skills/foo')
     assert.equal(piSkillPattern(join(agentDir, 'skills', 'nested', 'foo'), agentDir), 'skills/nested/foo')
     const outside = join(home, '.agents', 'skills', 'bar')

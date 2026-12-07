@@ -145,7 +145,7 @@ function branchOf(ctx) {
 
 function desktopSettings() {
   try {
-    const dir = process.env.YAN_DATA_DIR?.trim() || join(homedir(), '.pi', 'agent', 'yan')
+    const dir = process.env.YAN_DATA_DIR?.trim() || join(homedir(), '.inkstone', 'yan')
     return JSON.parse(readFileSync(join(dir, 'desktop.json'), 'utf8')) ?? {}
   } catch {
     return {}

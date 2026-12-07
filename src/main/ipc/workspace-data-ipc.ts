@@ -1,32 +1,55 @@
 import { app, dialog, shell, type BrowserWindow } from 'electron'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import type { IpcRegistrar } from './registrar'
-import { BackupTooLargeError, createDataBackup, verifyDataBackup } from '../data-backup'
+import { BackupTooLargeError, autoBackupRoot, createDataBackup, inside, listAutoBackups, verifyDataBackup } from '../data-backup'
 import { restoreDataBackup } from '../data-restore'
 import { forgetIncompleteRestore, listIncompleteRestores, registerIncompleteRestore, trashIncompleteRestore } from '../restore-incomplete'
-import { storageSize } from '../storage-move'
+import { cancelStorageMove, scheduleStorageMove, storageMovable, storageSize } from '../storage-move'
 import { launchRestoredData } from '../data-restore-launch'
 import { getSettings } from '../settings'
 import { askSkipLargeParts } from '../backup-skip-prompt'
 import { logMainEvent } from '../main-log'
 import { SESSIONS_DIR } from '../sessions'
-import { PI_AGENT_DIR, YAN_DIR } from '../paths'
-import type { BackupAction, BackupResult, BackupSummary } from '../../shared/data-backup'
+import { AUTO_BACKUPS_DIR, INKSTONE_ROOT, PI_AGENT_DIR, YAN_DIR } from '../paths'
+import { isRestoredReadonly, restoredReadonlyMessage } from '../restored-readonly'
+import { readCredentialFile, writeCredentialFile } from '../credential-vault'
+import type { BackupAction, BackupActionOptions, BackupResult, BackupSummary } from '../../shared/data-backup'
 
-async function createWithSkipPrompt(win: BrowserWindow, parent: string): Promise<BackupSummary | null> {
+async function createWithSkipPrompt(
+  win: BrowserWindow,
+  parent: string,
+  passphrase?: string
+): Promise<BackupSummary | null> {
+  const base = {
+    piAgent: PI_AGENT_DIR,
+    ...(passphrase ? { credentialPassphrase: passphrase, readVault: readCredentialFile } : {})
+  }
   try {
-    return await createDataBackup(parent, SESSIONS_DIR, YAN_DIR)
+    return await createDataBackup(parent, SESSIONS_DIR, YAN_DIR, base)
   } catch (error) {
     if (!(error instanceof BackupTooLargeError)) throw error
     const skip = await askSkipLargeParts(win, error.info, 'backup')
-    return skip ? await createDataBackup(parent, SESSIONS_DIR, YAN_DIR, { skipParts: skip }) : null
+    return skip ? await createDataBackup(parent, SESSIONS_DIR, YAN_DIR, { ...base, skipParts: skip }) : null
   }
 }
 
-export function registerWorkspaceDataIpc(ipc: IpcRegistrar, window: () => BrowserWindow | null): void {
+export function registerWorkspaceDataIpc(
+  ipc: IpcRegistrar,
+  window: () => BrowserWindow | null,
+  requestRelaunch?: () => Promise<{ action: string }>
+): void {
   let busy = false
   let restored: BackupSummary | null = null
   const incompleteRegistry = join(YAN_DIR, 'incomplete-restores.json')
+  const autoBackupRoots = (): string[] => {
+    const roots = [AUTO_BACKUPS_DIR]
+    try {
+      roots.push(autoBackupRoot(app.getPath('userData')))
+    } catch {
+    }
+    return roots
+  }
+
   ipc.handle('yan:backup:incomplete', async () => {
     const entries = await listIncompleteRestores(incompleteRegistry)
     return Promise.all(entries.map(async (item) => ({ ...item, bytes: await storageSize(item.path) })))
@@ -39,44 +62,69 @@ export function registerWorkspaceDataIpc(ipc: IpcRegistrar, window: () => Browse
       return { ok: false, error: e instanceof Error ? e.message : String(e) }
     }
   })
-  ipc.handle('yan:backup', async (action: BackupAction): Promise<BackupResult> => {
+  ipc.handle('yan:backup:autoList', async () => listAutoBackups(autoBackupRoots()))
+  ipc.handle('yan:backup:autoTrash', async (path: string) => {
+    try {
+      const target = resolve(String(path ?? ''))
+      const allowed = autoBackupRoots().some((root) => inside(resolve(root), target) && resolve(root).toLowerCase() !== target.toLowerCase())
+      if (!allowed) return { ok: false, error: 'Not a recorded auto-backup folder' }
+      await shell.trashItem(target)
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+
+  ipc.handle('yan:backup', async (action: BackupAction, options: BackupActionOptions = {}): Promise<BackupResult> => {
     if (busy) return { ok: false, error: 'Backup operation already running' }
     const win = window()
-    if (!win || !['create', 'verify', 'restore', 'open-restored'].includes(action)) return { ok: false, cancelled: true }
+    if (!win || !['create', 'verify', 'restore', 'open-restored', 'apply'].includes(action)) return { ok: false, cancelled: true }
     busy = true
     try {
       if (action === 'open-restored') {
         if (!restored) return { ok: false, error: 'Restore a backup before opening its data' }
-        await launchRestoredData(restored.path, process.execPath, app.isPackaged ? undefined : app.getAppPath())
+        const executable = process.env.PORTABLE_EXECUTABLE_FILE?.trim() || process.execPath
+        await launchRestoredData(restored.path, executable, app.isPackaged ? undefined : app.getAppPath())
         return { ok: true, summary: restored }
       }
+
       const en = (await getSettings()).lang === 'en-US'
-      const selected = await dialog.showOpenDialog(win, {
-        title: action === 'create' ? (en ? 'Choose where to save the backup' : '选择备份保存位置') : (en ? 'Choose a backup folder' : '选择备份文件夹'),
-        properties: action === 'create' ? ['openDirectory', 'createDirectory'] : ['openDirectory']
-      })
-      if (selected.canceled || !selected.filePaths[0]) return { ok: false, cancelled: true }
+      if (action === 'apply' && isRestoredReadonly()) {
+        return { ok: false, error: restoredReadonlyMessage() }
+      }
+
+      let pickedSource = typeof options?.sourcePath === 'string' && options.sourcePath.trim() ? resolve(options.sourcePath.trim()) : undefined
+      if (!pickedSource) {
+        const selected = await dialog.showOpenDialog(win, {
+          title: action === 'create' ? (en ? 'Choose where to save the backup' : '选择备份保存位置') : (en ? 'Choose a backup folder' : '选择备份文件夹'),
+          properties: action === 'create' ? ['openDirectory', 'createDirectory'] : ['openDirectory']
+        })
+        if (selected.canceled || !selected.filePaths[0]) return { ok: false, cancelled: true }
+        pickedSource = selected.filePaths[0]
+      }
+
       if (action === 'restore') {
-        const checked = await verifyDataBackup(selected.filePaths[0])
+        const checked = await verifyDataBackup(pickedSource)
         const confirmation = await dialog.showMessageBox(win, {
           type: 'question',
-          title: en ? 'Restore to an independent folder' : '恢复到独立目录',
-          message: en ? 'Restore this backup without changing your current data?' : '恢复这份备份，保留当前数据不变？',
+          title: en ? 'Preview backup in a read-only folder' : '恢复到只读预览目录',
+          message: en ? 'Restore this backup to a separate read-only folder?' : '将这份备份恢复到独立目录以只读查看？',
           detail: en
-            ? `${checked.files} files. Choose a parent folder next. Inkstone creates a new directory and does not overwrite anything. Credentials and project files are not included. You can open the restored data in a separate window afterward; it uses no inherited service credentials, starts with remote access off and the default permission mode, and requires signing in again.`
-            : `${checked.files} 个文件。接下来选择存放位置，砚会新建独立目录，不覆盖现有数据。备份不含凭证及项目文件。完成后可另开窗口查看恢复数据；新窗口不继承服务凭证，远程访问默认关闭，权限恢复为默认档位，需要重新登录模型服务。`,
-          buttons: en ? ['Restore', 'Cancel'] : ['恢复', '取消'],
+            ? `${checked.files} files. Choose a parent folder next. Inkstone creates a separate copy without changing your active data. The preview window is strictly read-only (you cannot send messages or sign in). To switch or migrate to this backup, use "Apply / Migrate" instead.`
+            : `${checked.files} 个文件。接下来选择存放位置，砚会新建独立副本，不改动当前数据。打开后的预览窗口为严格只读（不能发消息或登录）。如需换机导入或回滚切换，请改用「换机导入 / 应用备份」。`,
+          buttons: en ? ['Restore preview', 'Cancel'] : ['恢复只读副本', '取消'],
           defaultId: 1,
           cancelId: 1,
           noLink: true
         })
         if (confirmation.response !== 0) return { ok: false, cancelled: true }
         const target = await dialog.showOpenDialog(win, {
-          title: en ? 'Choose where to create the restored data folder' : '选择恢复数据的存放位置',
+          title: en ? 'Choose where to create the restored preview folder' : '选择只读副本的存放位置',
           properties: ['openDirectory', 'createDirectory']
         })
         if (target.canceled || !target.filePaths[0]) return { ok: false, cancelled: true }
-        restored = await restoreDataBackup(checked.path, target.filePaths[0], [PI_AGENT_DIR, SESSIONS_DIR, YAN_DIR], {
+        restored = await restoreDataBackup(checked.path, target.filePaths[0], [INKSTONE_ROOT, PI_AGENT_DIR, SESSIONS_DIR, YAN_DIR], {
+          mode: 'preview',
           started: (path) => registerIncompleteRestore(incompleteRegistry, path),
           finished: (path) => forgetIncompleteRestore(incompleteRegistry, path),
           warn: (message) => logMainEvent('restore', message)
@@ -99,11 +147,65 @@ export function registerWorkspaceDataIpc(ipc: IpcRegistrar, window: () => Browse
         }
         return { ok: true, summary: restored }
       }
+
+      if (action === 'apply') {
+        const checked = await verifyDataBackup(pickedSource)
+        if (checked.hasCredentials && !options?.passphrase && !options?.skipCredentials) {
+          return { ok: false, error: 'NEED_PASSPHRASE', path: checked.path }
+        }
+        if (!storageMovable()) {
+          const target = await dialog.showOpenDialog(win, {
+            title: en ? 'Choose where to write the migrated data folder' : '选择导出的换机数据存放位置',
+            properties: ['openDirectory', 'createDirectory']
+          })
+          if (target.canceled || !target.filePaths[0]) return { ok: false, cancelled: true }
+          const applied = await restoreDataBackup(checked.path, target.filePaths[0], [INKSTONE_ROOT, PI_AGENT_DIR, SESSIONS_DIR, YAN_DIR], {
+            mode: 'apply',
+            ...(options?.passphrase ? { passphrase: options.passphrase, writeVault: (file, content) => writeCredentialFile(file, content) } : {}),
+            started: (path) => registerIncompleteRestore(incompleteRegistry, path),
+            finished: (path) => forgetIncompleteRestore(incompleteRegistry, path),
+            warn: (message) => logMainEvent('apply-backup', message)
+          })
+          return { ok: true, summary: applied }
+        }
+        const confirmation = await dialog.showMessageBox(win, {
+          type: 'question',
+          title: en ? 'Apply backup and restart' : '应用此备份并重启',
+          message: en ? 'Switch Inkstone to this backup?' : '将砚切换到这份备份的数据？',
+          detail: en
+            ? `${checked.files} files${checked.hasCredentials && options?.passphrase ? ' (including decrypted credentials)' : ''}. Your current active data folder stays intact on disk as a fallback. Inkstone will prepare the new data folder and restart.`
+            : `${checked.files} 个文件${checked.hasCredentials && options?.passphrase ? '（含口令解密的登录凭据）' : ''}。你当前的活跃数据目录会原样保留在磁盘上作为退路。砚将还原到同盘独立目录并重启切换生效。`,
+          buttons: en ? ['Apply & Restart', 'Cancel'] : ['应用并重启', '取消'],
+          defaultId: 1,
+          cancelId: 1,
+          noLink: true
+        })
+        if (confirmation.response !== 0) return { ok: false, cancelled: true }
+        const applyParent = dirname(resolve(INKSTONE_ROOT))
+        const applied = await restoreDataBackup(checked.path, applyParent, [INKSTONE_ROOT, PI_AGENT_DIR, SESSIONS_DIR, YAN_DIR], {
+          mode: 'apply',
+          ...(options?.passphrase ? { passphrase: options.passphrase, writeVault: (file, content) => writeCredentialFile(file, content) } : {}),
+          started: (path) => registerIncompleteRestore(incompleteRegistry, path),
+          finished: (path) => forgetIncompleteRestore(incompleteRegistry, path),
+          warn: (message) => logMainEvent('apply-backup', message)
+        })
+        const scheduled = await scheduleStorageMove(applied.path, { mode: 'attach' })
+        if (!scheduled.ok) return { ok: false, error: scheduled.error }
+        if (requestRelaunch) {
+          const exit = await requestRelaunch()
+          if (exit.action === 'cancelled') {
+            cancelStorageMove()
+            return { ok: false, error: en ? 'Tasks are still running; switching was canceled' : '仍有会话在运行，已取消重启切换' }
+          }
+        }
+        return { ok: true, summary: applied }
+      }
+
       if (action === 'create') {
-        const created = await createWithSkipPrompt(win, selected.filePaths[0])
+        const created = await createWithSkipPrompt(win, pickedSource, options?.passphrase)
         return created ? { ok: true, summary: created } : { ok: false, cancelled: true }
       }
-      return { ok: true, summary: await verifyDataBackup(selected.filePaths[0]) }
+      return { ok: true, summary: await verifyDataBackup(pickedSource) }
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }
     } finally { busy = false }

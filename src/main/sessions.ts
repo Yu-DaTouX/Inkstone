@@ -17,10 +17,16 @@ import { visibleTextOfBlock } from '../shared/thinking-narration'
 import { pick } from '../shared/ui-lang'
 import { isRestoredReadonly } from './restored-readonly'
 
-export const SESSIONS_DIR =
-  process.env.YAN_SESSIONS_DIR?.trim() || join(PI_AGENT_DIR, 'sessions')
+function sessionsDirArg(): string | undefined {
+  const hit = process.argv.find((arg) => arg.startsWith('--yan-sessions-dir='))
+  return hit ? hit.slice('--yan-sessions-dir='.length).trim() || undefined : undefined
+}
 
-export const SESSIONS_DIR_IS_OVERRIDE = !!process.env.YAN_SESSIONS_DIR?.trim()
+const SESSIONS_OVERRIDE = process.env.YAN_SESSIONS_DIR?.trim() || sessionsDirArg()
+
+export const SESSIONS_DIR = SESSIONS_OVERRIDE || join(PI_AGENT_DIR, 'sessions')
+
+export const SESSIONS_DIR_IS_OVERRIDE = !!SESSIONS_OVERRIDE
 
 const HEAD_BYTES = 96 * 1024
 

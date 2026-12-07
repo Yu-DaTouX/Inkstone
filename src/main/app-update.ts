@@ -1,8 +1,8 @@
 import { app, BrowserWindow, dialog, net } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { installRestartRecord, installRestartsExhausted, startupInstallDue, type AppUpdateInstallStage, type InstallRestartRecord, type AppUpdateStatus, type AppUpdateWhatsNew } from '../shared/app-update'
+import { dirname, join } from 'node:path'
+import { compareAppVersions, installRestartRecord, installRestartsExhausted, normalizeInstallExe, startupInstallDue, type AppUpdateInstallStage, type InstallRestartRecord, type AppUpdateStatus, type AppUpdateWhatsNew } from '../shared/app-update'
 import type { BackupSummary } from '../shared/data-backup'
 import type { IpcRegistrar } from './ipc/registrar'
 import { createUpdateAutoBackup } from './data-backup'
@@ -10,7 +10,7 @@ import { askSkipLargeParts } from './backup-skip-prompt'
 import { logMainEvent } from './main-log'
 import { BACKUP_PART_LABELS } from '../shared/data-backup'
 import { SESSIONS_DIR } from './sessions'
-import { YAN_DIR } from './paths'
+import { AUTO_BACKUPS_DIR, IS_PORTABLE, PI_AGENT_DIR, YAN_DIR } from './paths'
 import { atomicWriteFile } from './atomic-write'
 import { pick } from '../shared/ui-lang'
 
@@ -24,7 +24,9 @@ interface UpdatePreferences {
   seenVersion?: string
   notes?: { version: string; text: string }
   pending?: string
+  pendingExe?: string
   installTried?: InstallRestartRecord
+  installTriedByExe?: Record<string, InstallRestartRecord>
 }
 
 export interface AutomaticInstallPreparation {
@@ -47,30 +49,81 @@ export interface AppUpdateControl {
 
 function messageWindow(): BrowserWindow | null {
   const windows = BrowserWindow.getAllWindows()
-  return windows.find((win) => !win.isDestroyed()) ?? null
+  return windows.find((win) => !win.isDestroyed() && (typeof win.isVisible !== 'function' || win.isVisible())) ?? null
+}
+
+function updateFetch(url: string, init?: RequestInit): Promise<Response> {
+  // Reuse electron-updater's dedicated session (system proxy / SOCKS5 capable) for hardcoded GitHub release checks
+  // so defaultSession's PinnedProxy does not block update checks behind SOCKS5 system proxies.
+  try {
+    const updaterSession = (autoUpdater as unknown as { netSession?: { fetch?: typeof net.fetch } }).netSession
+    if (typeof updaterSession?.fetch === 'function') return updaterSession.fetch(url, init)
+  } catch {
+  }
+  return net.fetch(url, init)
+}
+
+export function registerReadonlyAppUpdate(ipc: IpcRegistrar): void {
+  const status = (): AppUpdateStatus => ({
+    phase: 'idle',
+    current: app.getVersion(),
+    automatic: false,
+    packaged: app.isPackaged,
+    ...(IS_PORTABLE ? { portable: true } : {}),
+    releaseUrl: RELEASES
+  })
+  ipc.handle('yan:update:status', async () => status())
+  ipc.handle('yan:update:check', async () => status())
+  ipc.handle('yan:update:automatic', async () => status())
+  ipc.handle('yan:update:whatsNew', async () => null)
+  ipc.handle('yan:update:whatsNewSeen', async () => undefined)
+  ipc.handle('yan:update:download', async () => status())
+  ipc.handle('yan:update:install', async () => ({
+    ok: false,
+    error: pick('只读恢复窗口不支持安装更新', 'Updates cannot be installed in a read-only restored window')
+  }))
 }
 
 export function registerAppUpdate(
   ipc: IpcRegistrar,
   busy: () => boolean,
   requestInstallExit: (source: InstallExitSource) => Promise<boolean>,
-  backup?: (interactive?: boolean) => Promise<BackupSummary>
+  backup?: (interactive?: boolean, signal?: AbortSignal) => Promise<BackupSummary>
 ): AppUpdateControl {
-  const runBackup = backup ?? (async (interactive?: boolean) => {
-    const input = { userData: app.getPath('userData'), sessions: SESSIONS_DIR, yan: YAN_DIR }
-    const summary = await createUpdateAutoBackup(input, interactive ? { confirmSkip: (info) => askSkipLargeParts(messageWindow(), info, 'update') } : {})
+  const runBackup = backup ?? (async (interactive?: boolean, signal?: AbortSignal) => {
+    const input = { userData: app.getPath('userData'), root: AUTO_BACKUPS_DIR, sessions: SESSIONS_DIR, yan: YAN_DIR, piAgent: PI_AGENT_DIR }
+    const summary = await createUpdateAutoBackup(input, {
+      ...(interactive ? { confirmSkip: (info) => askSkipLargeParts(messageWindow(), info, 'update') } : {}),
+      ...(signal ? { signal } : {})
+    })
     if (summary.skipped?.length) {
       const parts = summary.skipped.map((item) => `${pick(BACKUP_PART_LABELS[item.part].zh, BACKUP_PART_LABELS[item.part].en)}(${item.files})`).join(', ')
       logMainEvent(pick('更新前备份', 'Pre-update backup'), pick(`备份超出上限，已跳过：${parts}；上一份完整的自动备份已保留`, `The backup exceeded the limit and skipped: ${parts}; the previous complete automatic backup was kept`))
     }
     return summary
   })
-  const state: AppUpdateStatus = { phase: 'idle', current: app.getVersion(), automatic: true, packaged: app.isPackaged, releaseUrl: RELEASES }
+  const currentExe = normalizeInstallExe(process.execPath)
+  const state: AppUpdateStatus = { phase: 'idle', current: app.getVersion(), automatic: !IS_PORTABLE, packaged: app.isPackaged, ...(IS_PORTABLE ? { portable: true } : {}), releaseUrl: RELEASES }
   const preferences = join(app.getPath('userData'), 'update-preferences.json')
   autoUpdater.autoDownload = false
   autoUpdater.autoInstallOnAppQuit = false
+  if (app.isPackaged && !IS_PORTABLE && process.platform === 'win32' && process.execPath) {
+    // NSIS /D= requires an unquoted last argument, whereas Node's spawn quotes arguments containing whitespace;
+    // pass installDirectory only when the path has no spaces so custom drive installs update in place safely.
+    const installDir = dirname(process.execPath)
+    if (installDir && !/\s/.test(installDir)) {
+      ;(autoUpdater as unknown as { installDirectory?: string }).installDirectory = installDir
+    }
+  }
   autoUpdater.setFeedURL({ provider: 'github', owner: 'Yu-DaTouX', repo: 'Inkstone' })
-  autoUpdater.on('error', (error) => { state.phase = 'error'; state.error = error.message })
+  const logUpdate = (text: string): void => logMainEvent(pick('更新', 'Update'), text)
+  autoUpdater.on('error', (error) => {
+    const message = error instanceof Error ? error.message : String(error)
+    logUpdate(`updater-error phase=${state.phase} message=${message}`)
+    state.failedStage = state.phase === 'downloading' ? 'download' : state.phase === 'downloaded' ? 'install' : 'check'
+    state.phase = 'error'
+    state.error = message
+  })
   autoUpdater.on('download-progress', (progress) => { state.phase = 'downloading'; state.percent = progress.percent })
   let prefs: UpdatePreferences = {}
   let installing = false
@@ -89,22 +142,42 @@ export function registerAppUpdate(
     return next
   }
   const savePrefs = (): Promise<void> => writePrefs().catch(() => undefined)
+  const readTried = (target: string | undefined): InstallRestartRecord | undefined => {
+    const perExe = currentExe ? prefs.installTriedByExe?.[currentExe] : undefined
+    return installRestartRecord(perExe ?? prefs.installTried, target, state.current, currentExe)
+  }
+  const writeTried = (record: InstallRestartRecord | undefined): void => {
+    if (record) {
+      const stored: InstallRestartRecord = { ...record, ...(currentExe ? { exe: currentExe } : {}) }
+      if (currentExe) {
+        prefs.installTriedByExe = { ...(prefs.installTriedByExe ?? {}), [currentExe]: stored }
+      }
+      prefs.installTried = stored
+      return
+    }
+    if (currentExe && prefs.installTriedByExe) {
+      delete prefs.installTriedByExe[currentExe]
+      if (Object.keys(prefs.installTriedByExe).length === 0) delete prefs.installTriedByExe
+    }
+    if (prefs.installTried && (!currentExe || !prefs.installTried.exe || normalizeInstallExe(prefs.installTried.exe) === currentExe)) {
+      delete prefs.installTried
+    }
+  }
   let preparing: Promise<AutomaticInstallPreparation> | null = null
   let prepareAbort: AbortController | null = null
-  let intent: { source: InstallExitSource; backup?: BackupSummary } | null = null
-  let approval: { restart: boolean; requiresAutomatic: boolean } | null = null
+  let intent: { source: InstallExitSource; backup?: BackupSummary; target?: string; earlier?: InstallRestartRecord } | null = null
+  let approval: { restart: boolean; requiresAutomatic: boolean; counted: boolean; target?: string; earlier?: InstallRestartRecord } | null = null
   let installStalled = false
-  const logUpdate = (text: string): void => logMainEvent(pick('更新', 'Update'), text)
   const requestRestart = async (source: InstallExitSource, backup?: BackupSummary): Promise<boolean> => {
-    const next = { source, backup }
-    intent = next
     const target = prefs.pending
-    const earlier = installRestartRecord(prefs.installTried, target, state.current)
+    const earlier = readTried(target)
+    const next = { source, backup, target, earlier }
+    intent = next
     if (target) {
-      prefs.installTried = { version: target, from: state.current, count: (earlier?.count ?? 0) + 1 }
+      writeTried({ version: target, from: state.current, count: (earlier?.count ?? 0) + 1 })
       await savePrefs()
     }
-    logUpdate(`install-restart source=${source} from=${state.current} to=${target ?? state.latest ?? '?'} attempt=${prefs.installTried?.count ?? '?'} exe=${process.execPath}`)
+    logUpdate(`install-restart source=${source} from=${state.current} to=${target ?? state.latest ?? '?'} attempt=${readTried(target)?.count ?? '?'} exe=${process.execPath}`)
     let accepted = false
     try {
       accepted = await requestInstallExit(source)
@@ -116,8 +189,7 @@ export function registerAppUpdate(
       if (!accepted) {
         if (intent === next) intent = null
         if (target && prefs.pending === target) {
-          if (earlier) prefs.installTried = earlier
-          else delete prefs.installTried
+          writeTried(earlier)
           void savePrefs()
         }
         logUpdate(`install-restart-declined source=${source}`)
@@ -182,7 +254,7 @@ export function registerAppUpdate(
         ? { install: true, reason: 'backed-up', backup: requested.backup }
         : { install: true, reason: 'accepted-without-backup' }
       try {
-        const summary = await runBackup()
+        const summary = await runBackup(false, controller.signal)
         if (aborted()) return { install: false, reason: 'aborted' }
         if (!state.automatic) return { install: false, reason: 'disabled' }
         state.error = undefined
@@ -201,7 +273,15 @@ export function registerAppUpdate(
     })()
       .then((result): AutomaticInstallPreparation => {
         if (aborted() || intent !== requested) return { install: false, reason: 'aborted' }
-        if (result.install) approval = { restart: requested !== null, requiresAutomatic }
+        if (result.install) {
+          approval = {
+            restart: requested !== null,
+            requiresAutomatic,
+            counted: requested !== null,
+            target: requested?.target ?? prefs.pending,
+            earlier: requested?.earlier
+          }
+        }
         return result
       })
       .catch((error) => {
@@ -223,13 +303,29 @@ export function registerAppUpdate(
     const prepared = approval
     cancelInstallPreparation()
     if (!prepared || state.phase !== 'downloaded' || (prepared.requiresAutomatic && !state.automatic)) return false
+    const target = prepared.target ?? prefs.pending
+    const earlier = prepared.counted ? prepared.earlier : readTried(target)
+    if (!prepared.counted && target) {
+      writeTried({ version: target, from: state.current, count: (earlier?.count ?? 0) + 1 })
+      void savePrefs()
+      logUpdate(`install-on-quit from=${state.current} to=${target} attempt=${readTried(target)?.count ?? '?'} exe=${process.execPath}`)
+    }
     let failed = false
     const onError = (): void => { failed = true }
     autoUpdater.once('error', onError)
     try {
       autoUpdater.quitAndInstall(true, prepared.restart)
+      if (failed && target && prefs.pending === target) {
+        writeTried(earlier)
+        void savePrefs()
+      }
       return !failed
     } catch (error) {
+      if (target && prefs.pending === target) {
+        writeTried(earlier)
+        void savePrefs()
+      }
+      logUpdate(`install-launch-failed message=${error instanceof Error ? error.message : String(error)}`)
       console.warn('[update] could not launch installer', error)
       return false
     } finally {
@@ -241,60 +337,79 @@ export function registerAppUpdate(
   autoUpdater.on('update-downloaded', (info?: { version?: string }) => {
     state.phase = 'downloaded'
     state.percent = 100
+    state.error = undefined
+    state.failedStage = undefined
     cancelInstallPreparation()
     const version = info?.version ?? state.latest
     if (latestNotes) prefs.notes = latestNotes
-    if (version) prefs.pending = version
+    if (version) {
+      prefs.pending = version
+      if (currentExe) prefs.pendingExe = currentExe
+    }
     void savePrefs()
     if (startupInstallDue({ pending: launchPending, downloaded: version, current: state.current, automatic: state.automatic, busy: busy() || installing, sinceLaunchMs: Date.now() - launchedAt })) void startupInstall()
   })
   const startDownload = (): void => {
     state.phase = 'downloading'
     state.percent = 0
-    void autoUpdater.downloadUpdate().catch((error) => { state.phase = 'error'; state.error = String(error) })
+    state.error = undefined
+    state.failedStage = undefined
+    void autoUpdater.downloadUpdate().catch((error) => {
+      const message = error instanceof Error ? error.message : String(error)
+      logUpdate(`download-failed message=${message}`)
+      state.phase = 'error'
+      state.failedStage = 'download'
+      state.error = message
+    })
   }
   type LatestRelease = { tag_name: string; html_url: string; assets?: { name: string }[]; body?: string }
   const latestRelease = async (): Promise<LatestRelease> => {
-    const response = await net.fetch(`${RELEASES_API}/latest`, { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(20_000) })
+    const response = await updateFetch(`${RELEASES_API}/latest`, { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(20_000) })
     if (response.ok) return await response.json() as LatestRelease
     if (response.status !== 403 && response.status !== 429) throw new Error(`GitHub HTTP ${response.status}`)
-    const page = await net.fetch(`${RELEASES}/latest`, { method: 'HEAD', signal: AbortSignal.timeout(20_000) })
+    const page = await updateFetch(`${RELEASES}/latest`, { method: 'HEAD', signal: AbortSignal.timeout(20_000) })
     const tag = /\/releases\/tag\/([^/?#]+)$/.exec(page.url)?.[1]
     if (!page.ok || !tag) throw new Error(`GitHub HTTP ${response.status}`)
     return { tag_name: decodeURIComponent(tag), html_url: page.url }
   }
+  let prefsLoaded: Promise<void> = Promise.resolve()
   let checking: Promise<AppUpdateStatus> | null = null
   const check = (): Promise<AppUpdateStatus> => {
     if (checking) return checking
     if (state.phase === 'downloading' || state.phase === 'downloaded') return Promise.resolve({ ...state })
     checking = (async () => {
-      state.phase = 'checking'; state.error = undefined
+      await prefsLoaded
+      if (state.phase === 'downloading' || state.phase === 'downloaded') return { ...state }
+      state.phase = 'checking'; state.error = undefined; state.failedStage = undefined
       try {
         const release = await latestRelease()
-        state.latest = release.tag_name.replace(/^v/, ''); state.releaseUrl = release.html_url || RELEASES
+        state.latest = release.tag_name.replace(/^v/i, ''); state.releaseUrl = release.html_url || RELEASES
         latestNotes = release.body?.trim() ? { version: state.latest, text: release.body.trim().slice(0, NOTES_MAX_CHARS) } : undefined
-        const parts = (value: string): number[] => value.split('.').map((part) => Number.parseInt(part, 10) || 0)
-        const latest = parts(state.latest), current = parts(state.current)
-        let newer = false
-        for (let i = 0; i < Math.max(latest.length, current.length); i++) { if ((latest[i] ?? 0) !== (current[i] ?? 0)) { newer = (latest[i] ?? 0) > (current[i] ?? 0); break } }
+        const newer = compareAppVersions(state.latest, state.current) > 0
         if (!newer) state.phase = 'current'
-        else if (!app.isPackaged || !!process.env.PORTABLE_EXECUTABLE_FILE || !!process.env.PORTABLE_EXECUTABLE_DIR || (release.assets && !release.assets.some((asset) => asset.name === 'latest.yml'))) state.phase = 'manual'
+        else if (!app.isPackaged || IS_PORTABLE || !!process.env.PORTABLE_EXECUTABLE_FILE || !!process.env.PORTABLE_EXECUTABLE_DIR || (release.assets && !release.assets.some((asset) => asset.name === 'latest.yml'))) state.phase = 'manual'
         else {
           let feedMissing = false
           const result = await autoUpdater.checkForUpdates().catch((error: unknown) => { if (release.assets) throw error; feedMissing = true; return null })
-          state.phase = feedMissing ? 'manual' : result?.updateInfo && result.updateInfo.version !== state.current ? 'available' : 'current'
+          const feedAvailable = result?.isUpdateAvailable !== false && !!result?.updateInfo && compareAppVersions(result.updateInfo.version, state.current) > 0
+          state.phase = feedMissing ? 'manual' : feedAvailable ? 'available' : 'current'
         }
-      } catch (error) { state.phase = 'error'; state.error = error instanceof Error ? error.message : String(error) }
+      } catch (error) {
+        state.phase = 'error'
+        state.failedStage = 'check'
+        state.error = error instanceof Error ? error.message : String(error)
+        logUpdate(`check-failed message=${state.error}`)
+      }
       if (state.phase === 'available' && state.automatic) startDownload()
       return { ...state }
     })().finally(() => { checking = null })
     return checking
   }
-  let prefsLoaded: Promise<void> = Promise.resolve()
   ipc.handle('yan:update:status', async () => { await prefsLoaded; return { ...state } })
   ipc.handle('yan:update:check', check)
   ipc.handle('yan:update:automatic', async (enabled: boolean) => {
-    state.automatic = enabled === true
+    await prefsLoaded
+    state.automatic = IS_PORTABLE ? false : enabled === true
     prefs.automatic = state.automatic
     await writePrefs()
     if (state.phase === 'available' && state.automatic) startDownload()
@@ -312,7 +427,7 @@ export function registerAppUpdate(
     }
     let notes = prefs.notes?.version === version ? prefs.notes.text : ''
     if (!notes) {
-      const response = await net.fetch(`${RELEASES_API}/tags/v${version}`, { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(15_000) }).catch(() => null)
+      const response = await updateFetch(`${RELEASES_API}/tags/v${version}`, { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(15_000) }).catch(() => null)
       if (!response || response.status === 403 || response.status === 429) return null
       const release = response.ok ? await response.json().catch(() => null) as { body?: string } | null : null
       notes = release?.body?.trim().slice(0, NOTES_MAX_CHARS) ?? ''
@@ -323,17 +438,21 @@ export function registerAppUpdate(
     return null
   })
   ipc.handle('yan:update:whatsNewSeen', async (version: unknown) => {
+    await prefsLoaded
     if (version !== state.current) return
     prefs.seenVersion = state.current
     delete prefs.notes
     await savePrefs()
   })
   ipc.handle('yan:update:download', async () => {
-    if (state.phase !== 'available') return { ...state }
+    await prefsLoaded
+    const retryableDownload = state.phase === 'error' && state.failedStage === 'download' && !!state.latest
+    if (state.phase !== 'available' && !retryableDownload) return { ...state }
     startDownload()
     return { ...state }
   })
   ipc.handle('yan:update:install', async () => {
+    await prefsLoaded
     if (state.phase !== 'downloaded') return { ok: false, error: pick('更新尚未下载完成', 'The update has not finished downloading') }
     if (busy()) return { ok: false, error: pick('请等任务结束并保存文件后再重启安装', 'Finish running tasks and save your files, then restart to install') }
     if (installing) return { ok: true }
@@ -346,8 +465,8 @@ export function registerAppUpdate(
         state.error = undefined
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
-        const answer = await dialog.showMessageBox({
-          type: 'warning',
+        const options = {
+          type: 'warning' as const,
           title: pick('安装前备份失败', 'Pre-install backup failed'),
           message: pick('这次更新前的自动备份没有完成，还要现在安装吗？', 'The automatic backup before this update did not finish. Install anyway?'),
           detail: pick(`原因：${reason}\n\n没有备份就安装，更新后出问题时无法用本次备份恢复。`, `Reason: ${reason}\n\nWithout a backup, a problem after updating cannot be recovered from this backup.`),
@@ -355,7 +474,9 @@ export function registerAppUpdate(
           defaultId: 1,
           cancelId: 1,
           noLink: true
-        })
+        }
+        const win = messageWindow()
+        const answer = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options)
         if (answer.response !== 0) {
           state.error = pick('安装前自动备份失败，已取消安装', 'The pre-install backup failed; installation was canceled')
           return { ok: false, error: state.error }
@@ -401,23 +522,33 @@ export function registerAppUpdate(
   }
 
   prefsLoaded = readPrefs().then(() => {
-    if (prefs.pending === state.current) {
-      delete prefs.pending
-      delete prefs.installTried
-      void savePrefs()
+    const pendingExe = normalizeInstallExe(prefs.pendingExe)
+    const samePendingExe = !pendingExe || !currentExe || pendingExe === currentExe
+    let dirty = false
+    if (prefs.pending && compareAppVersions(state.current, prefs.pending) >= 0) {
+      if (samePendingExe) {
+        delete prefs.pending
+        delete prefs.pendingExe
+        writeTried(undefined)
+        dirty = true
+      } else if (currentExe && prefs.installTriedByExe?.[currentExe]) {
+        writeTried(undefined)
+        dirty = true
+      }
     }
-    const tried = installRestartRecord(prefs.installTried, prefs.pending, state.current)
-    if (!tried && prefs.installTried) {
-      delete prefs.installTried
-      void savePrefs()
+    const tried = readTried(prefs.pending)
+    if (!tried && ((currentExe && prefs.installTriedByExe?.[currentExe]) || (prefs.installTried && (!currentExe || !prefs.installTried.exe || normalizeInstallExe(prefs.installTried.exe) === currentExe)))) {
+      writeTried(undefined)
+      dirty = true
     }
+    if (dirty) void savePrefs()
     installStalled = installRestartsExhausted(tried)
-    launchPending = installStalled ? undefined : prefs.pending
-    state.automatic = prefs.automatic !== false
+    launchPending = installStalled || !samePendingExe ? undefined : prefs.pending
+    state.automatic = IS_PORTABLE ? false : prefs.automatic !== false
     if (!app.isPackaged) return
     if (prefs.pending) logUpdate(`launch current=${state.current} pending=${prefs.pending} restarts=${tried?.count ?? 0} stalled=${installStalled ? 'yes' : 'no'} exe=${process.execPath}`)
     if (installStalled && tried && !tried.notified) {
-      prefs.installTried = { ...tried, notified: true }
+      writeTried({ ...tried, notified: true })
       void savePrefs()
       notifyInstallStalled(tried)
     }

@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { useI18n } from '../../../i18n'
 import type { AttachmentUsage, IncompleteRestoreView, StorageInfoView, SubagentStorageUsage } from '../../../../../shared/ipc'
-import { BACKUP_PART_LABELS, type BackupAction, type BackupSummary } from '../../../../../shared/data-backup'
+import { BACKUP_PART_LABELS, type AutoBackupEntry, type BackupAction, type BackupActionOptions, type BackupSummary } from '../../../../../shared/data-backup'
 import { useStore } from '../../../state/store'
-import { Button, ConfirmDialog, Notice, Switch } from '../../../ui'
+import { Button, ConfirmDialog, Notice, Switch, TextField } from '../../../ui'
 import { generalText, type GeneralText } from './general-text'
 import { devicesDataText } from './devices-data-text'
 import { bytesText, joinDescription } from './general-model'
@@ -53,7 +53,7 @@ export function StorageFacts({ info, text }: StorageFactsProps): ReactElement {
   )
 }
 
-type DataScope = 'storage' | 'backup' | 'verify' | 'restore' | 'session'
+type DataScope = 'storage' | 'backup' | 'verify' | 'restore' | 'apply' | 'session'
 
 interface DataMessage {
   scope: DataScope
@@ -265,6 +265,82 @@ function OldCopyRow({ info, onChanged }: { info: StorageInfoView | null; onChang
   )
 }
 
+function AutoBackupsRows({
+  busy,
+  onPreview,
+  onApply
+}: {
+  busy: boolean
+  onPreview: (path: string) => void
+  onApply: (path: string) => void
+}): ReactElement | null {
+  const { lang } = useI18n()
+  const local = devicesDataText(lang)
+  const text = generalText(lang)
+  const [items, setItems] = useState<AutoBackupEntry[]>([])
+  const [note, setNote] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    void window.yan.autoBackups
+      ?.list()
+      .then((list) => {
+        if (alive) setItems(list)
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  if (!items.length) return null
+
+  const trash = async (path: string): Promise<void> => {
+    setNote('')
+    try {
+      const res = await window.yan.autoBackups.trash(path)
+      if (!res.ok) setNote(local.restoreIncompleteFailed.replace('{error}', res.error || local.transferFailed))
+      setItems(await window.yan.autoBackups.list())
+    } catch (cause) {
+      setNote(local.restoreIncompleteFailed.replace('{error}', describe(cause)))
+    }
+  }
+
+  return (
+    <>
+      {items.map((item) => {
+        const when = new Date(item.createdAt).toLocaleString()
+        const desc = local.dataAutoBackupsDesc
+          .replace('{date}', when)
+          .replace('{files}', String(item.files))
+          .replace('{size}', bytesText(item.bytes))
+          .replace('{partial}', item.partial ? local.dataAutoBackupPartial : '')
+        return (
+          <SettingsRow
+            key={item.path}
+            label={local.dataAutoBackupsTitle}
+            description={desc}
+          >
+            <Button variant="secondary" isDisabled={busy} onPress={() => void window.yan.revealPath(item.path)}>
+              {text.dataOpen}
+            </Button>
+            <Button variant="secondary" isDisabled={busy} onPress={() => onPreview(item.path)}>
+              {local.dataAutoBackupPreview}
+            </Button>
+            <Button variant="secondary" isDisabled={busy} onPress={() => onApply(item.path)}>
+              {local.dataAutoBackupApply}
+            </Button>
+            <Button variant="secondary" isDisabled={busy} onPress={() => void trash(item.path)}>
+              {local.restoreIncompleteTrash}
+            </Button>
+          </SettingsRow>
+        )
+      })}
+      {note ? <Notice tone="fail" compact className="dd-message">{note}</Notice> : null}
+    </>
+  )
+}
+
 export function DataSettings(): ReactElement {
   const { lang, t } = useI18n()
   const pruneHistory = useStore((s) => s.settings?.subagentHistoryPrune !== false)
@@ -276,9 +352,13 @@ export function DataSettings(): ReactElement {
   const [info, setInfo] = useState<StorageInfoView | null>(null)
   const [target, setTarget] = useState<string | null>(null)
   const [busy, setBusy] = useState<DataScope | 'import' | null>(null)
-  const [summary, setSummary] = useState<{ action: 'create' | 'verify' | 'restore'; value: BackupSummary } | null>(null)
+  const [summary, setSummary] = useState<{ action: 'create' | 'verify' | 'restore' | 'apply'; value: BackupSummary } | null>(null)
   const [message, setMessage] = useState<DataMessage | null>(null)
   const [incompleteTick, setIncompleteTick] = useState(0)
+  const [includeCreds, setIncludeCreds] = useState(false)
+  const [createPassphrase, setCreatePassphrase] = useState('')
+  const [pendingApplyPath, setPendingApplyPath] = useState<string | null>(null)
+  const [applyPassphrase, setApplyPassphrase] = useState('')
 
   useEffect(() => {
     void window.yan.storage
@@ -325,21 +405,38 @@ export function DataSettings(): ReactElement {
     }
   }
 
-  const backup = async (action: BackupAction): Promise<void> => {
+  const backup = async (action: BackupAction, options?: BackupActionOptions): Promise<void> => {
     const summaryAction = action === 'open-restored' ? 'restore' : action
     const scope: DataScope = summaryAction === 'create' ? 'backup' : summaryAction
     setBusy(scope)
     setMessage(null)
     if (action !== 'open-restored') setSummary(null)
     try {
-      const result = await window.yan.backup(action)
-      if (result.ok) setSummary({ action: summaryAction, value: result.summary })
-      else if (!result.cancelled) setMessage({ scope, tone: 'fail', text: result.error ?? text.dataBackup })
+      const effectiveOptions: BackupActionOptions =
+        action === 'create' && includeCreds
+          ? { ...options, passphrase: createPassphrase }
+          : { ...options }
+      const result = await window.yan.backup(action, effectiveOptions)
+      if (result.ok) {
+        setSummary({ action: summaryAction, value: result.summary })
+        if (action === 'create') {
+          setCreatePassphrase('')
+        }
+        if (action === 'apply') {
+          setPendingApplyPath(null)
+          setApplyPassphrase('')
+        }
+      } else if (action === 'apply' && result.error === 'NEED_PASSPHRASE') {
+        setPendingApplyPath(result.path ?? options?.sourcePath ?? '')
+        setMessage({ scope: 'apply', tone: 'info', text: local.dataBackupApplyCredHint })
+      } else if (!result.cancelled) {
+        setMessage({ scope, tone: 'fail', text: result.error ?? text.dataBackup })
+      }
     } catch (cause) {
       setMessage({ scope, tone: 'fail', text: describe(cause) })
     } finally {
       setBusy(null)
-      if (action === 'restore') setIncompleteTick((value) => value + 1)
+      if (action === 'restore' || action === 'apply') setIncompleteTick((value) => value + 1)
     }
   }
 
@@ -374,12 +471,12 @@ export function DataSettings(): ReactElement {
     }
   }
 
-  const summaryLine = (action: 'create' | 'verify' | 'restore'): ReactElement | null =>
+  const summaryLine = (action: 'create' | 'verify' | 'restore' | 'apply'): ReactElement | null =>
     summary?.action === action ? (
       <>
         <br />
         <span data-testid="v3-data-backup-summary" role="status">
-          {(action === 'restore' ? local.dataBackupRestored : text.dataBackupChecked).replace('{files}', String(summary.value.files)).replace('{size}', bytesText(summary.value.bytes))}
+          {(action === 'restore' ? local.dataBackupRestored : action === 'apply' ? local.dataBackupApplied : text.dataBackupChecked).replace('{files}', String(summary.value.files)).replace('{size}', bytesText(summary.value.bytes))}
           {' · '}
           <span className="settings-path" title={summary.value.path}>
             {summary.value.path}
@@ -388,7 +485,7 @@ export function DataSettings(): ReactElement {
       </>
     ) : null
 
-  const summaryNotes = (action: 'create' | 'verify' | 'restore'): ReactElement | null => {
+  const summaryNotes = (action: 'create' | 'verify' | 'restore' | 'apply'): ReactElement | null => {
     if (summary?.action !== action) return null
     const { skipped, changed, changedTotal } = summary.value
     if (!skipped?.length && !changed?.length) return null
@@ -411,7 +508,7 @@ export function DataSettings(): ReactElement {
     )
   }
 
-  const openSummary = (action: 'create' | 'verify' | 'restore'): ReactElement | null =>
+  const openSummary = (action: 'create' | 'verify' | 'restore' | 'apply'): ReactElement | null =>
     summary?.action === action ? (
       <Button variant="secondary" onPress={() => void window.yan.revealPath(summary.value.path)}>
         {text.dataOpen}
@@ -430,7 +527,7 @@ export function DataSettings(): ReactElement {
       setBusy(null)
     }
   }
-  const canMove = Boolean(info?.movable && !info.relocated && !info.pendingTarget)
+  const canMove = Boolean(info?.movable && !info.pendingTarget)
 
   return (
     <section className="settings-section" data-testid="v3-data-settings">
@@ -446,12 +543,76 @@ export function DataSettings(): ReactElement {
           }
         >
           {openSummary('create')}
-          <Button variant="secondary" isDisabled={busy !== null} data-testid="v3-data-backup-create" onPress={() => void backup('create')}>
+          <Button
+            variant="secondary"
+            isDisabled={busy !== null || (includeCreds && createPassphrase.length < 4)}
+            data-testid="v3-data-backup-create"
+            onPress={() => void backup('create')}
+          >
             {busy === 'backup' ? text.dataBackupWorking : text.dataBackupCreateAction}
           </Button>
         </SettingsRow>
+        <SettingsRow nested settingId="data-backup-creds" label={local.dataBackupIncludeCreds}>
+          {includeCreds ? (
+            <TextField
+              aria-label={local.dataBackupPassphrasePlaceholder}
+              placeholder={local.dataBackupPassphrasePlaceholder}
+              type="password"
+              value={createPassphrase}
+              onChange={setCreatePassphrase}
+              data-testid="v3-data-backup-passphrase"
+            />
+          ) : null}
+          <Switch
+            aria-label={local.dataBackupIncludeCreds}
+            isSelected={includeCreds}
+            onChange={(on) => {
+              setIncludeCreds(on)
+              if (!on) setCreatePassphrase('')
+            }}
+            data-testid="v3-data-backup-creds-toggle"
+          />
+        </SettingsRow>
         <DataMessageLine message={message} scope="backup" />
         {summaryNotes('create')}
+        <SettingsRow
+          settingId="data-backup-apply"
+          label={local.dataBackupApply}
+          description={<>{local.dataBackupApplyDesc}{summaryLine('apply')}</>}
+        >
+          {openSummary('apply')}
+          {pendingApplyPath !== null ? (
+            <>
+              <TextField
+                aria-label={local.dataBackupDecryptPlaceholder}
+                placeholder={local.dataBackupDecryptPlaceholder}
+                type="password"
+                value={applyPassphrase}
+                onChange={setApplyPassphrase}
+                data-testid="v3-data-backup-apply-passphrase"
+              />
+              <Button
+                variant="primary"
+                isDisabled={busy !== null || !applyPassphrase}
+                onPress={() => void backup('apply', { ...(pendingApplyPath ? { sourcePath: pendingApplyPath } : {}), passphrase: applyPassphrase })}
+              >
+                {local.dataBackupApplyAction}
+              </Button>
+              <Button
+                variant="secondary"
+                isDisabled={busy !== null}
+                onPress={() => void backup('apply', { ...(pendingApplyPath ? { sourcePath: pendingApplyPath } : {}), skipCredentials: true })}
+              >
+                {local.dataBackupApplySkipCreds}
+              </Button>
+            </>
+          ) : (
+            <Button variant="secondary" isDisabled={busy !== null} data-testid="v3-data-backup-apply" onPress={() => void backup('apply')}>
+              {busy === 'apply' ? text.dataBackupWorking : local.dataBackupApplyAction}
+            </Button>
+          )}
+        </SettingsRow>
+        <DataMessageLine message={message} scope="apply" />
         <SettingsRow
           settingId="data-backup-verify"
           label={text.dataBackupVerify}
@@ -485,6 +646,11 @@ export function DataSettings(): ReactElement {
           </Button>
         </SettingsRow>
         <DataMessageLine message={message} scope="restore" />
+        <AutoBackupsRows
+          busy={busy !== null}
+          onPreview={(path) => void backup('restore', { sourcePath: path })}
+          onApply={(path) => void backup('apply', { sourcePath: path })}
+        />
         <IncompleteRestoresRows reload={incompleteTick} />
       </SettingsGroup>
 

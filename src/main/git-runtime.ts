@@ -4,7 +4,7 @@ import { createWriteStream, existsSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { delimiter, join } from 'node:path'
-import { YAN_DIR, PI_AGENT_DIR } from './paths'
+import { YAN_DIR, PI_AGENT_DIR, PORTABLE_EXECUTABLE_DIR } from './paths'
 import { GIT_RUNTIME_PIN, type GitInstallProgress, type GitRuntimeStatus } from '../shared/git-runtime'
 
 export function hasNonAscii(path: string): boolean {
@@ -12,12 +12,18 @@ export function hasNonAscii(path: string): boolean {
   return false
 }
 
-export function managedGitRootFor(yanDir: string, programData = process.env.ProgramData || 'C:\\ProgramData'): string {
+export function managedGitRootFor(
+  yanDir: string,
+  programData = process.env.ProgramData || 'C:\\ProgramData',
+  portableDir?: string
+): string {
   const preferred = join(yanDir, 'tools', 'git')
-  return hasNonAscii(preferred) ? join(programData, 'Inkstone', 'tools', 'git') : preferred
+  if (!hasNonAscii(preferred)) return preferred
+  if (portableDir?.trim()) return join(portableDir.trim(), '.inkstone-tools', 'git')
+  return join(programData, 'Inkstone', 'tools', 'git')
 }
 
-export const MANAGED_GIT_ROOT = managedGitRootFor(YAN_DIR)
+export const MANAGED_GIT_ROOT = managedGitRootFor(YAN_DIR, undefined, PORTABLE_EXECUTABLE_DIR)
 
 export interface ManagedGitPaths {
   root: string
@@ -261,6 +267,16 @@ export async function installManagedGit(options: InstallOptions = {}): Promise<{
   installing = controller
   const pin = options.pin ?? GIT_RUNTIME_PIN
   const root = options.root ?? MANAGED_GIT_ROOT
+  if (PORTABLE_EXECUTABLE_DIR && !options.root && hasNonAscii(root)) {
+    installing = null
+    return {
+      ok: false,
+      error: pick(
+        '便携版所在路径包含非 ASCII 字符，无法把 Git / Bash 装在便携目录内。请将便携程序移到纯英文路径（例如 U 盘根目录）后再安装。',
+        'The portable folder path contains non-ASCII characters, so Git / Bash cannot be installed inside it. Move the portable app to an ASCII-only path (such as the USB drive root) and retry.'
+      )
+    }
+  }
   const report = (progress: GitInstallProgress): void => options.onProgress?.(progress)
   const toolsDir = join(root, '..')
   const file = join(toolsDir, `${pin.version}.download.exe`)

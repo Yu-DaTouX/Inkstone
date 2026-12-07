@@ -22,6 +22,7 @@ export interface SkillManagerPaths {
   yanRoot: string
   agentDir: string
   home: string
+  includeGlobalAgents?: boolean
 }
 
 const SKILL_NAME_FORBIDDEN = /[\\/:*?"<>|[\]{}!\u0000-\u001f\u007f-\u009f\u2028\u2029]/
@@ -33,14 +34,16 @@ export function isManagedSkillDirName(name: string): boolean {
   return !isWindowsDeviceName(name)
 }
 
-const defaultPaths = (): SkillManagerPaths => ({ yanRoot: YAN_DIR, agentDir: PI_AGENT_DIR, home: homedir() })
+const defaultPaths = (): SkillManagerPaths => ({ yanRoot: YAN_DIR, agentDir: PI_AGENT_DIR, home: homedir(), includeGlobalAgents: false })
 
 const toPosix = (path: string): string => path.replace(/\\/g, '/')
 
 const samePath = (a: string, b: string): boolean => resolve(a).toLowerCase() === resolve(b).toLowerCase()
 
 export function piSkillRoots(paths: SkillManagerPaths = defaultPaths()): string[] {
-  return [join(paths.agentDir, 'skills'), join(paths.home, '.agents', 'skills')]
+  const roots = [join(paths.agentDir, 'skills')]
+  if (paths.includeGlobalAgents !== false) roots.push(join(paths.home, '.agents', 'skills'))
+  return roots
 }
 
 export function piSkillPattern(skillDir: string, agentDir: string): string {

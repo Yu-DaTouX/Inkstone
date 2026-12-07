@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { join, resolve, isAbsolute } from 'node:path'
 import { PI_AGENT_DIR } from './paths'
 import { projectTrustedFrom } from './compaction'
+import { withPiSettingsFileLock } from './pi-settings-file-lock'
 
 export const TRUST_FILE_NAME = 'trust.json'
 
@@ -59,16 +60,19 @@ function setTrust(cwd: string, trusted: boolean): Promise<{ ok: boolean; entry: 
       if (typeof cwd !== 'string' || !isAbsolute(cwd)) throw new Error(pick('必须提供绝对目录', 'An absolute folder path is required'))
       const abs = await realpath(cwd)
       if (!(await stat(abs)).isDirectory()) throw new Error(pick('不是目录', 'Not a folder'))
-      const table = await readTable()
-      const key = Object.keys(table).find((name) => norm(name) === norm(abs)) ?? abs
-      table[key] = trusted
       await mkdir(PI_AGENT_DIR, { recursive: true })
       const file = join(PI_AGENT_DIR, TRUST_FILE_NAME)
-      temp = `${file}.${randomUUID()}.tmp`
-      const handle = await open(temp, 'wx', 0o600)
-      try { await handle.writeFile(JSON.stringify(table, null, 2), 'utf8'); await handle.sync() } finally { await handle.close() }
-      await rename(temp, file)
-      return { ok: true, entry: key }
+      return await withPiSettingsFileLock(file, async () => {
+        const table = await readTable()
+        const key = Object.keys(table).find((name) => norm(name) === norm(abs)) ?? abs
+        table[key] = trusted
+        temp = `${file}.${randomUUID()}.tmp`
+        const handle = await open(temp, 'wx', 0o600)
+        try { await handle.writeFile(JSON.stringify(table, null, 2), 'utf8'); await handle.sync() } finally { await handle.close() }
+        await rename(temp, file)
+        temp = undefined
+        return { ok: true, entry: key }
+      })
     } catch (error) {
       if (temp) await unlink(temp).catch(() => undefined)
       return { ok: false, entry: '', error: error instanceof Error ? error.message : String(error) }

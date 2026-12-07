@@ -665,9 +665,9 @@ function criticalKind(abs, cwd, restricted, shallow) {
   if (forms.some((p) => homes.some((home) => ancestorOrEqual(p, home)))) return '用户目录'
   const cwds = cwd ? comparable(cwd) : []
   if (forms.some((p) => cwds.some((dir) => ancestorOrEqual(p, dir)))) return '工作目录或其上级'
-  const agentDir = process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), '.pi', 'agent')
-  const dataDir = process.env.YAN_DATA_DIR?.trim() || join(agentDir, 'yan')
-  const data = [agentDir, dataDir].flatMap(comparable)
+  const agentDir = process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), '.inkstone', 'pi-agent')
+  const dataDir = process.env.YAN_DATA_DIR?.trim() || join(homedir(), '.inkstone', 'yan')
+  const data = [join(homedir(), '.inkstone'), join(homedir(), '.pi', 'agent'), agentDir, dataDir].flatMap(comparable)
   if (forms.some((p) => data.some((dir) => ancestorOrEqual(p, dir)))) return '砚与 pi 的数据目录'
   return null
 }
@@ -740,20 +740,24 @@ const CREDENTIAL_REASON = '访问 pi 与砚保存的模型凭据：'
 
 export function credentialAccess(toolName, input, cwd) {
   const name = String(toolName ?? '')
-  const agentDir = process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), '.pi', 'agent')
-  const dir = canonicalRoot(agentDir)
-  const file = canonicalRoot(join(agentDir, 'auth.json'))
+  const agentDir = process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), '.inkstone', 'pi-agent')
+  const legacyAgentDir = join(homedir(), '.pi', 'agent')
+  const dirs = [...new Set([agentDir, legacyAgentDir].map(canonicalRoot))]
+  const files = [...new Set([join(agentDir, 'auth.json'), join(legacyAgentDir, 'auth.json')].map(canonicalRoot))]
+  const dir = dirs[0]
+  const file = files[0]
   if (name === 'bash' || name === 'powershell') {
     const command = String(input?.command ?? '')
     if (hostScansTerminalInput(command)) return []
     const text = command.replace(/\\+/g, '/').replace(/\/{2,}/g, '/').toLowerCase()
     if (!/(?:^|[^\w.-])auth\.json(?![\w.-])/.test(text)) return []
-    const near = text.includes('.pi/agent') || text.includes(dir) || isInside(canonicalRoot(cwd || process.cwd()), [dir])
+    const near = text.includes('.pi/agent') || text.includes('.inkstone') || dirs.some((d) => text.includes(d)) || isInside(canonicalRoot(cwd || process.cwd()), dirs)
     return near ? [`${CREDENTIAL_REASON}${file}`] : []
   }
   if (name !== 'read') return []
   const raw = fileToolPath(input?.path ?? input?.file_path ?? input?.filePath)
-  return typeof raw === 'string' && raw.trim() && windowsAliases(resolveTarget(raw, cwd)).includes(file) ? [`${CREDENTIAL_REASON}${file}`] : []
+  const hit = typeof raw === 'string' && raw.trim() ? windowsAliases(resolveTarget(raw, cwd)).find((p) => files.includes(p)) : undefined
+  return hit ? [`${CREDENTIAL_REASON}${hit}`] : []
 }
 
 const VAULT_REASON = '读取砚保存的账号与 Key（或它们的明文备份）：'
@@ -763,16 +767,18 @@ const VAULT_IN_COMMAND = new RegExp(`(?:^|[^\\w.-])(${VAULT_NAMES})(?:\\.plainte
 
 export function vaultCredentialAccess(toolName, input, cwd) {
   const name = String(toolName ?? '')
-  const agentDir = process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), '.pi', 'agent')
-  const dataDir = process.env.YAN_DATA_DIR?.trim() || join(agentDir, 'yan')
-  const dir = canonicalRoot(dataDir)
+  const agentDir = process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), '.inkstone', 'pi-agent')
+  const dataDir = process.env.YAN_DATA_DIR?.trim() || join(homedir(), '.inkstone', 'yan')
+  const legacyDataDir = join(homedir(), '.pi', 'agent', 'yan')
+  const dirs = [...new Set([dataDir, legacyDataDir].map(canonicalRoot))]
+  const dir = dirs[0]
   if (name === 'bash' || name === 'powershell') {
     const command = String(input?.command ?? '')
     if (hostScansTerminalInput(command)) return []
     const text = command.replace(/\\+/g, '/').replace(/\/{2,}/g, '/').toLowerCase()
     const hit = VAULT_IN_COMMAND.exec(text)
     if (!hit) return []
-    const near = text.includes('.pi/agent') || text.includes(dir) || text.includes('yan_data_dir') || isInside(canonicalRoot(cwd || process.cwd()), [dir, canonicalRoot(agentDir)])
+    const near = text.includes('.pi/agent') || text.includes('.inkstone') || dirs.some((d) => text.includes(d)) || text.includes('yan_data_dir') || isInside(canonicalRoot(cwd || process.cwd()), [...dirs, canonicalRoot(agentDir)])
     return near ? [`${VAULT_REASON}${dir}/${hit[1]}`] : []
   }
   if (name !== 'read') return []
@@ -780,7 +786,7 @@ export function vaultCredentialAccess(toolName, input, cwd) {
   if (typeof raw !== 'string' || !raw.trim()) return []
   const target = windowsAliases(resolveTarget(raw, cwd)).find((p) => {
     const slash = p.lastIndexOf('/')
-    return slash > 0 && p.slice(0, slash) === dir && VAULT_FILE.test(p.slice(slash + 1))
+    return slash > 0 && dirs.includes(p.slice(0, slash)) && VAULT_FILE.test(p.slice(slash + 1))
   })
   return target ? [`${VAULT_REASON}${target}`] : []
 }
@@ -1211,10 +1217,10 @@ function canonicalRoot(p) {
 }
 
 function hostConfigAreas() {
-  const agentDir = process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), '.pi', 'agent')
-  const dataDir = process.env.YAN_DATA_DIR?.trim() || join(agentDir, 'yan')
+  const agentDir = process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), '.inkstone', 'pi-agent')
+  const dataDir = process.env.YAN_DATA_DIR?.trim() || join(homedir(), '.inkstone', 'yan')
   return {
-    roots: [join(homedir(), '.pi'), agentDir, dataDir].map(canonicalRoot),
+    roots: [join(homedir(), '.pi'), join(homedir(), '.inkstone'), agentDir, dataDir].map(canonicalRoot),
     outputs: [join(dataDir, 'tmp'), join(dataDir, 'artifacts')].map(canonicalRoot)
   }
 }
@@ -1667,7 +1673,7 @@ function claudeDelegationDanger(toolName, input, cwd) {
   const readConfig = (path) => {
     try { return JSON.parse(readFileSync(path, 'utf8'))?.askClaude ?? {} } catch { return {} }
   }
-  const agentDir = process.env.PI_CODING_AGENT_DIR || process.env.YAN_PI_DIR || join(homedir(), '.pi', 'agent')
+  const agentDir = process.env.PI_CODING_AGENT_DIR || process.env.YAN_PI_DIR || join(homedir(), '.inkstone', 'pi-agent')
   const config = { ...readConfig(join(agentDir, 'claude-bridge.json')), ...readConfig(join(cwd || process.cwd(), '.pi', 'claude-bridge.json')) }
   if (toolName !== (config.name || 'AskClaude')) return []
   return ['Claude Code 原生工具委派：砚无法逐条检查内部操作；允许将授权本次完整任务。需要逐条危险审批时，请使用指定 claude-bridge 模型的砚子 Agent']

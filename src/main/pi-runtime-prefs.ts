@@ -173,6 +173,28 @@ export async function readPiNativeSettings(file = settingsFile()): Promise<PiNat
   return { ok: true, settings: piNativeSettingsOf(settings) }
 }
 
+export function writePiRuntimePref(
+  patch: { autoCompaction?: boolean; autoRetry?: boolean; steeringMode?: QueueMode; followUpMode?: QueueMode },
+  file = settingsFile()
+): Promise<{ ok: boolean; error?: string }> {
+  return withPiSettingsLock(() =>
+    modifyPiSettings<{ ok: boolean; error?: string }>(file, (settings) => {
+      if (!settings) return { result: { ok: false, error: pick('pi 的 settings.json 无法解析，未写入', 'pi\'s settings.json cannot be parsed. Not written') } }
+      const next: Json = { ...settings }
+      const nested = (key: string): Json => {
+        const value: Json = isObj(next[key]) ? { ...(next[key] as Json) } : {}
+        next[key] = value
+        return value
+      }
+      if (patch.autoCompaction !== undefined) nested('compaction').enabled = patch.autoCompaction
+      if (patch.autoRetry !== undefined) nested('retry').enabled = patch.autoRetry
+      if (patch.steeringMode !== undefined) next.steeringMode = queueMode(patch.steeringMode)
+      if (patch.followUpMode !== undefined) next.followUpMode = queueMode(patch.followUpMode)
+      return { next, result: { ok: true } }
+    })
+  )
+}
+
 export function writePiNativeSettings(input: unknown, file = settingsFile()): Promise<PiNativeSettingsResult> {
   const checked = validatePiNativePatch(input)
   if (!checked.ok) return Promise.resolve({ ok: false, error: checked.error })

@@ -69,7 +69,6 @@
     "control": "node scripts/yan-control.mjs --server",
     "dist:dir": "npm run build && electron-builder --dir --publish never",
     "dist": "npm run build && electron-builder --win --publish never",
-    "dist:portable-fast": "npm run build && electron-builder --win zip --publish never",
     "test:packaged": "node scripts/test-packaged.mjs",
     "test:upgrade": "node scripts/test-upgrade-read.mjs",
     "dist:check": "npm run dist:dir && npm run test:packaged",

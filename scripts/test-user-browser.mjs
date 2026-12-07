@@ -75,6 +75,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(mod.shouldRegisterBridge({ YAN_BROWSER_BRIDGE_REGISTER: '0' }, 'win32', 'C:\\Users\\u\\.pi\\agent\\yan', 'C:\\Users\\u\\.pi\\agent\\yan') === false, '显式关闭开关时不注册')
     ok(mod.shouldRegisterBridge({}, 'linux', '/u/.pi/agent/yan', '/u/.pi/agent/yan') === false, '非 Windows 不注册')
     ok(mod.shouldRegisterBridge({}, 'win32', '', 'C:\\Users\\u\\.pi\\agent\\yan') === false, '缺少数据目录时不注册')
+    ok(mod.shouldRegisterBridge({ PORTABLE_EXECUTABLE_DIR: 'E:\\' }, 'win32', 'E:\\inkstone-data\\yan', 'E:\\inkstone-data\\yan') === false, '便携版不写入宿主机浏览器注册表')
+    ok(mod.shouldRegisterBridge({ PORTABLE_EXECUTABLE_FILE: 'E:\\Inkstone.exe' }, 'win32', 'E:\\inkstone-data\\yan', 'E:\\inkstone-data\\yan') === false, '仅设 PORTABLE_EXECUTABLE_FILE 时也不写入注册表')
     ok(mod.approvalSessionGrantable({ kind: 'consent', tool: 'browser', sessionGrant: false }) === false, 'sessionGrant:false 禁止本会话批量放行')
 
     const chromium = mod.hostManifest('chromium', 'C:/x/host.cmd')

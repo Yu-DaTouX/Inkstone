@@ -26,7 +26,7 @@ try {
       builder.onResolve({ filter: /^(electron|\.\.\/(paths|sessions|settings|data-restore-launch|data-backup))$/ }, (args) => ({ path: args.path, namespace: 'fixture' }))
       builder.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({ contents:
         path === 'electron' ? `const fixture=globalThis.__backupIpcFixture; export const app={isPackaged:true,getAppPath:()=>'/fixture'}; export const shell={async trashItem(path){fixture.trashed.push(path)}}; export const dialog={async showOpenDialog(_win,options){fixture.dialogs.push(options);if(fixture.hold)await fixture.hold;return fixture.selections.shift()??{canceled:true,filePaths:[]}},async showMessageBox(_win,options){fixture.confirmations.push(options);return {response:fixture.answer??1}}};`
-        : path === '../paths' ? `export const PI_AGENT_DIR=${JSON.stringify(pi)}; export const YAN_DIR=${JSON.stringify(yan)};`
+        : path === '../paths' ? `export const INKSTONE_ROOT=${JSON.stringify(pi)}; export const AUTO_BACKUPS_DIR=${JSON.stringify(join(root, 'auto-backups'))}; export const PI_AGENT_DIR=${JSON.stringify(pi)}; export const YAN_DIR=${JSON.stringify(yan)};`
         : path === '../sessions' ? `export const SESSIONS_DIR=${JSON.stringify(sessions)};`
         : path === '../data-backup' ? `import { createDataBackup as real } from ${JSON.stringify(resolve('src/main/data-backup.ts'))}; export * from ${JSON.stringify(resolve('src/main/data-backup.ts'))}; export const createDataBackup=(parent,sessions,yan,options={})=>real(parent,sessions,yan,{...options,limits:globalThis.__backupIpcFixture.limits});`
         : path === '../settings' ? "export const getSettings=async()=>({lang:'zh-CN'});"

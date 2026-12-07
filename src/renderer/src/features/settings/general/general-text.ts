@@ -40,7 +40,7 @@ const [ZH, EN] = defineLabels({
   archiveDays: ['{n} 天', '{n} days'],
   loginStartup: ['开机自启', 'Launch at login'],
   loginStartupDesc: ['登录 Windows 后自动打开砚。', 'Open Inkstone automatically when you sign in to Windows.'],
-  loginStartupUnsupported: ['仅在 Windows 正式版中可用。', 'Available only in Windows release builds.'],
+  loginStartupUnsupported: ['仅在 Windows 安装版中可用（便携版与开发版不写入系统启动项）。', 'Available only in the installed Windows app (portable and dev builds do not register startup items).'],
   loginStartupReadFailed: ['无法读取 Windows 启动项。', 'Could not read Windows startup apps.'],
   loginStartupSaveFailed: ['未能更改开机自启，请在 Windows 启动应用设置中检查。', 'Could not change launch at login. Check Startup apps in Windows Settings.'],
   sessionKeepAwake: ['运行时保持唤醒', 'Keep awake while running'],
@@ -164,7 +164,7 @@ const [ZH, EN] = defineLabels({
   dataStranded: ['原位置丢失，迁移前备份在：{path}', 'Old location is gone; pre-move backup: {path}'],
   dataLastFailed: ['上次迁移失败：{error}', 'Last move failed: {error}'],
   dataBackup: ['备份与恢复', 'Backup and restore'],
-  dataBackupDesc: ['含会话、设置、书签、附件与成果；不含凭证和项目文件。', 'Sessions, settings, bookmarks, attachments and artifacts; no credentials or project files.'],
+  dataBackupDesc: ['含会话、设置、技能、插件、工作流、附件与成果；不含项目文件，凭据可选加密打包。', 'Sessions, settings, skills, plugins, workflows, attachments and artifacts; no project files, credentials optional.'],
   dataBackupCreate: ['创建备份', 'Create backup'],
   dataBackupVerify: ['校验备份', 'Verify backup'],
   dataBackupWorking: ['处理中', 'Working'],
@@ -186,8 +186,10 @@ const [ZH, EN] = defineLabels({
   aboutUpdates: ['应用更新', 'App updates'],
   aboutUpdateAuto: ['自动更新', 'Automatic updates'],
   aboutUpdateAutoDesc: ['后台检查并下载，退出时安装。', 'Check and download in the background; install on quit.'],
+  aboutUpdateAutoPortableDesc: ['便携版不支持自动更新，请从发布页下载新版替换程序文件（数据目录保留不变）。', 'Automatic updates are unavailable in portable mode. Download the new portable executable from Releases to replace the old one (your data folder stays intact).'],
   aboutUpdateCheck: ['检查更新', 'Check'],
   aboutUpdateDownload: ['下载', 'Download'],
+  aboutUpdateRetryDownload: ['重试下载', 'Retry download'],
   aboutUpdateInstall: ['安装并重启', 'Install and restart'],
   aboutUpdateReleases: ['打开发布页', 'Open releases'],
   aboutUpdateInstallConfirm: ['现在安装并重启？', 'Install and restart now?'],
@@ -198,6 +200,8 @@ const [ZH, EN] = defineLabels({
   aboutPhaseDownloading: ['下载中', 'Downloading'],
   aboutPhaseDownloaded: ['已下载，待安装', 'Downloaded, ready to install'],
   aboutPhaseError: ['检查失败', 'Check failed'],
+  aboutPhaseDownloadError: ['下载失败', 'Download failed'],
+  aboutPhaseInstallError: ['安装失败', 'Install failed'],
   aboutPhaseManual: ['请到发布页手动更新', 'Update manually from the releases page']
 })
 

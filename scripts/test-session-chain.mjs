@@ -62,6 +62,32 @@ export async function runSessionChainTests(ok, shared, service) {
     { chainId: C, segments: [seg(C), seg(B)] }
   ])
   ok(twoChains.length === 1, '两条链共享同一个段 → 后来的丢掉（不合并，合并是猜测）')
+  {
+    const relocated = shared.reconcileSessionChains(
+      [
+        {
+          chainId: 'E:/inkstone-data/pi-agent/sessions/--proj--/a.jsonl',
+          segments: [
+            { sessionFile: 'E:/inkstone-data/pi-agent/sessions/--proj--/a.jsonl', sessionId: 'id-a', startedAt: 1, handoffId: null },
+            { sessionFile: 'E:/inkstone-data/pi-agent/sessions/--proj--/b.jsonl', startedAt: 2, handoffId: 'h-1' }
+          ],
+          updatedAt: 2
+        }
+      ],
+      [
+        { id: 'id-a', path: 'F:\\inkstone-data\\pi-agent\\sessions\\--renamed--\\a-new.jsonl' },
+        { id: 'id-b', path: 'F:\\inkstone-data\\pi-agent\\sessions\\--proj--\\b.jsonl' }
+      ]
+    )
+    ok(relocated.changed === true, '换盘符/换目录时会话链可自动重定位')
+    ok(
+      relocated.chains[0].chainId === 'F:/inkstone-data/pi-agent/sessions/--renamed--/a-new.jsonl' &&
+        relocated.chains[0].segments[0].sessionFile === 'F:/inkstone-data/pi-agent/sessions/--renamed--/a-new.jsonl' &&
+        relocated.chains[0].segments[1].sessionFile === 'F:/inkstone-data/pi-agent/sessions/--proj--/b.jsonl' &&
+        relocated.chains[0].segments[1].sessionId === 'id-b',
+      '首段按 sessionId 重定位、旧段按尾路径重定位并补齐 sessionId'
+    )
+  }
   ok(
     shared.sanitizeSessionChains({ chains: [{ chainId: A, segments: [seg(A)] }] }).length === 1,
     '也接受 { chains: [...] } 形状'

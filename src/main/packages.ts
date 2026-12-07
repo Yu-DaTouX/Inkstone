@@ -38,11 +38,13 @@ function gitPackageRepo(source: string): ReturnType<typeof parseRemoteUrl> {
   return remote
 }
 
+const LOCAL_PATH_SOURCE = /^(?:\.{1,2}[\\/]|[a-zA-Z]:[\\/]|\/)/
+
 export function packageNameOf(source: string): string {
   const raw = String(source ?? '').trim()
   if (!raw) return ''
   const body = raw.replace(/^(npm|git|https?|ssh):/, '')
-  if (/^\.{1,2}[\\/]/.test(body) || /^[a-zA-Z]:[\\/]/.test(body)) {
+  if (LOCAL_PATH_SOURCE.test(body)) {
     return body.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? body
   }
   if (raw.startsWith('git:') || /^https?:|^ssh:/.test(raw)) {
@@ -84,7 +86,7 @@ export function readPackageSources(settingsPath: string, includeObjects = true):
       ? valid.test(source.slice(4))
       : /^(?:git:|https?:|ssh:)/.test(source)
         ? !source.slice(source.indexOf(':') + 1).startsWith('-')
-        : /^(?:\.{1,2}[\\/]|[a-zA-Z]:[\\/])/.test(source)
+        : LOCAL_PATH_SOURCE.test(source)
     if (!safe) throw new Error(pick(`packages 中有无效来源「${source}」：${settingsPath}`, `Invalid source "${source}" in packages: ${settingsPath}`))
     return [source]
   })
@@ -92,7 +94,7 @@ export function readPackageSources(settingsPath: string, includeObjects = true):
 
 export function packageDirOf(agentDir: string, source: string, settingsDir = agentDir): string | null {
   const raw = String(source ?? '').trim()
-  if (/^\.{1,2}[\\/]/.test(raw) || /^[a-zA-Z]:[\\/]/.test(raw)) return resolve(settingsDir, raw)
+  if (LOCAL_PATH_SOURCE.test(raw)) return resolve(settingsDir, raw)
   if (raw.startsWith('npm:') && NPM_SOURCE_BODY.test(raw.slice(4))) {
     return join(settingsDir, 'npm', 'node_modules', packageNameOf(raw))
   }
@@ -348,7 +350,21 @@ export async function installManagedPiPackage(request: {
       npm_config_ignore_scripts: request.allowLifecycleScripts ? 'false' : 'true'
     }
     if (ctx.hasRunningTask?.(cwd)) return managedPackageBusy()
-    const installed = await runPi(['install', realSource, '-l'], cwd, env)
+    const safeSlug = `${request.name}@${request.version}`.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 120)
+    const stableStore = join(YAN_DIR, 'managed-packages')
+    mkdirSync(stableStore, { recursive: true })
+    const stableTarget = join(stableStore, safeSlug)
+    const stagingTemp = await mkdtemp(join(stableStore, '.install-'))
+    try {
+      await cp(realSource, stagingTemp, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true })
+      await rm(stableTarget, { recursive: true, force: true })
+      await rename(stagingTemp, stableTarget)
+    } catch (error) {
+      await rm(stagingTemp, { recursive: true, force: true }).catch(() => undefined)
+      throw error
+    }
+    const installSource = realpathSync(stableTarget)
+    const installed = await runPi(['install', installSource, '-l'], cwd, env)
     if (!installed.ok) return { ok: false, error: pick('pi 项目级包安装失败', 'pi project-level package install failed'), detail: installed.output }
     const listing = listPackages(cwd)
     const match = listing.entries.find(

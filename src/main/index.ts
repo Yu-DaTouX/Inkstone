@@ -3,7 +3,7 @@ import { setUserHandoffRelease } from './browser/user-handoff'
 import { isAgentContextExtension, nativePiToolsSupported } from '../shared/agent-context'
 import { storageMoveReady } from './storage-move-boot'
 import { pick } from '../shared/ui-lang'
-import { app, shell, BrowserWindow, crashReporter, dialog, screen, Menu, Notification, Tray, nativeImage, nativeTheme, session } from 'electron'
+import { app, shell, BrowserWindow, crashReporter, dialog, screen, Menu, Notification, Tray, nativeImage, nativeTheme, powerMonitor, session } from 'electron'
 import { unsavedFiles } from './unsaved-files'
 import { disposeFileNameSearch } from './file-name-search'
 import { disposeUsageStatsWorker, readUsageStatsOffThread } from './usage-stats-host'
@@ -147,7 +147,7 @@ import { APPROVAL_DETAIL_MAX, DANGER_CONFIRM_TIMEOUT_MS, withDenyFeedback, type 
 import { configureRemoteHost, remoteSnapshot, remoteHistory, remoteModels, remoteSubagents, remoteInsight, remoteStopSubagent, remoteReviewSubagent, remoteSendSubagent, remoteQueueEdit, remoteSessionKeys, remoteSetSessionFlag, remoteDeleteSession, remoteCompact, remoteBranches, remoteSwitchBranch, remoteSearch, executeRemoteCommand, remoteQuestions, remoteAnswer, remoteHumanApproval, remoteArtifact, remoteMessageImage } from './remote-host'
 import { registerVoiceIpc, voiceTranscriber } from './ipc/voice-ipc'
 import { registerAndroidIpc } from './ipc/android-ipc'
-import { registerAppUpdate } from './app-update'
+import { registerAppUpdate, registerReadonlyAppUpdate } from './app-update'
 import { createQuitAfterShutdown, prepareUpdateAfterWriters } from './shutdown-update'
 import type { ConsentAnswer } from '../shared/tool-consent'
 import { RemoteAccess } from './remote-access'
@@ -159,7 +159,8 @@ import { QUEUE_RECOVERY_DIR, pruneReclaimedQueues } from './queue-persistence'
 import { installStdioGuard } from './stdio-guard'
 import { createControlExecutor, decodeControlCommand, writeControlResponse, type ControlCommand } from './control-protocol'
 import { smoothTextEnabledSync } from './early-switches'
-import { DEFAULT_YAN_DIR, DOWNLOADS_DIR, ELECTRON_CRASH_DUMPS_DIR, PI_AGENT_DIR, YAN_DIR } from './paths'
+import { DEFAULT_YAN_DIR, DOWNLOADS_DIR, ELECTRON_CRASH_DUMPS_DIR, IS_PORTABLE, PI_AGENT_DIR, YAN_DIR } from './paths'
+import { refreshComputerUseEntry } from './computer-use'
 import { fillNativeMcpDescriptions } from './mcp/native-describe'
 import { migrateLegacyMcpServers } from './mcp/legacy-migration'
 import { mcpServersFile } from './mcp/config'
@@ -365,6 +366,7 @@ let isQuitting = false
 let exitRequestInFlight: Promise<{
   action: 'cancelled' | 'save-and-exit' | 'interrupt-exit' | 'already-exiting'
 }> | null = null
+let exitRequestRelaunch = false
 let runners: RunnerRegistry | null = null
 let disposeAntigravityProbes: (() => Promise<void>) | null = null
 
@@ -565,11 +567,9 @@ async function applyToAllAgents(
   if (!active) return { ok: false, error: piDown() }
   const result = await apply(active)
   if (!result.ok) return result
-  await Promise.all(
-    (runners?.agents() ?? [])
-      .filter((agent) => agent !== active)
-      .map((agent) => apply(agent).catch(() => undefined))
-  )
+  for (const agent of (runners?.agents() ?? []).filter((candidate) => candidate !== active)) {
+    await apply(agent).catch(() => undefined)
+  }
   return result
 }
 
@@ -1138,6 +1138,7 @@ let releaseDesktopDataRoot: (() => Promise<void>) | undefined
 let shutdownTask: Promise<void> | null = null
 let installPrepared = false
 let relaunching = false
+let osSessionEnding = false
 function shutdown(): Promise<void> {
   shutdownTask ??= runShutdown().catch((error) => {
     updateControl?.cancelInstallPreparation()
@@ -1184,12 +1185,15 @@ async function runShutdown(): Promise<void> {
   let prepared = false
   try {
     const control = updateControl
-    if (control && !relaunching) {
+    const skipUpdateInstall = relaunching || osSessionEnding || exitReason === 'uncaughtException'
+    if (control && !skipUpdateInstall) {
       const result = await prepareUpdateAfterWriters(outcomes, {
         prepare: (options) => control.prepareInstallOnQuit(options),
         cancel: () => control.cancelInstallPreparation()
       })
       prepared = result.install
+    } else if (control && skipUpdateInstall) {
+      control.cancelInstallPreparation()
     }
   } finally {
     try {
@@ -1341,12 +1345,17 @@ async function dispatchControlCommand(command: ControlCommand): Promise<void> {
 
 function requestExit(options: { relaunch?: boolean; source?: string; installUpdate?: boolean } = {}): Promise<ExitResult> {
   if (isQuitting) return Promise.resolve({ action: 'already-exiting' })
-  if (exitRequestInFlight) return exitRequestInFlight
+  if (exitRequestInFlight) {
+    if (options.relaunch && !exitRequestRelaunch) return Promise.resolve({ action: 'cancelled' })
+    return exitRequestInFlight
+  }
   exitSource = options.source ?? 'unknown'
+  exitRequestRelaunch = options.relaunch === true
 
   const task: Promise<ExitResult> = (async (): Promise<ExitResult> => {
     const activity = quitActivity()
     const reasons = quitReasons(activity)
+    if (options.installUpdate && reasons.length > 0) return { action: 'cancelled' }
     let choice = probeExitChoice()
     if (!choice && reasons.length > 0 && win && !win.isDestroyed()) {
       const prompt = quitPrompt(activity, reasons)
@@ -1395,10 +1404,16 @@ function requestExit(options: { relaunch?: boolean; source?: string; installUpda
   exitRequestInFlight = task
   void task.then(
     () => {
-      if (exitRequestInFlight === task) exitRequestInFlight = null
+      if (exitRequestInFlight === task) {
+        exitRequestInFlight = null
+        exitRequestRelaunch = false
+      }
     },
     () => {
-      if (exitRequestInFlight === task) exitRequestInFlight = null
+      if (exitRequestInFlight === task) {
+        exitRequestInFlight = null
+        exitRequestRelaunch = false
+      }
     }
   )
   return task
@@ -2447,7 +2462,7 @@ function registerIpc(): void {
     setUiScale
   })
 
-  registerWorkspaceDataIpc(ipc, () => win)
+  registerWorkspaceDataIpc(ipc, () => win, () => requestExit({ relaunch: true, source: 'backup-apply-relaunch' }))
 
   registerWorkspaceIpc(ipc)
 
@@ -2536,11 +2551,16 @@ function registerIpc(): void {
     return resolved.context.cwd
   })
 
-  updateControl = registerAppUpdate(ipc, () => quitReasons(quitActivity()).length > 0, async (source) => {
-    if (isQuitting || shuttingDown || exitRequestInFlight) return false
-    const exit = await requestExit({ source: `update-${source}`, installUpdate: true })
-    return exit.action === 'save-and-exit' || exit.action === 'interrupt-exit'
-  })
+  if (isRestoredReadonly()) {
+    registerReadonlyAppUpdate(ipc)
+    updateControl = null
+  } else {
+    updateControl = registerAppUpdate(ipc, () => quitReasons(quitActivity()).length > 0, async (source) => {
+      if (isQuitting || shuttingDown || exitRequestInFlight) return false
+      const exit = await requestExit({ source: `update-${source}`, installUpdate: true })
+      return exit.action === 'save-and-exit' || exit.action === 'interrupt-exit'
+    })
+  }
   registerVoiceIpc(ipc, {
     plugins: bundledPlugins,
     window: () => win,
@@ -2649,6 +2669,10 @@ function createWindow(): void {
       appId: APP_ID,
       appIconPath: app.isPackaged ? process.execPath : join(app.getAppPath(), 'build', 'icon.ico'),
       appIconIndex: 0
+    })
+    win.on('session-end', () => {
+      osSessionEnding = true
+      updateControl?.cancelInstallPreparation()
     })
   }
 
@@ -2913,10 +2937,14 @@ function isKnownPackageProject(cwd: string): boolean {
 }
 
 app.whenReady().then(async () => {
+  powerMonitor.on('shutdown', () => {
+    osSessionEnding = true
+    updateControl?.cancelInstallPreparation()
+  })
   await storageMoveReady
   try { releaseDesktopDataRoot = await lockDataRoot(YAN_DIR); ownsDataRoot = true } catch (error) { exitReason = 'data-root-lock'; reportMainError('data-root-writer', error); dialog.showErrorBox(pick('砚无法启动', 'Inkstone failed to start'), error instanceof Error ? error.message : String(error)); app.exit(1); return }
   refreshPackageProjectRoots(await getSettings())
-  registerDeepLinkProtocol(app, { isPackaged: app.isPackaged, execPath: process.execPath, appPath: process.argv[1] })
+  if (!IS_PORTABLE) registerDeepLinkProtocol(app, { isPackaged: app.isPackaged, execPath: process.execPath, appPath: process.argv[1] })
   registerHtmlArtifactProtocol()
   const restoreReady = Promise.all([
     migrateLegacyPlaybooks().catch((error) => console.error('[yan] 办事模板导出失败：', error)),
@@ -2980,6 +3008,7 @@ app.whenReady().then(async () => {
   installDefaultSessionPermissions()
   void primeCachedTitles().catch(() => undefined)
   if (!isRestoredReadonly()) {
+    void getSettings().then((settings) => refreshComputerUseEntry(settings.permissionMode)).catch(() => undefined)
     void sweepCredentialFiles().catch((error) => reportMainError('credential-vault', error))
     stopMaintenance.push(startDailyCredentialSweep((error) => reportMainError('credential-vault', error)))
     void sweepStaleTemps({ dirs: [YAN_DIR, PI_AGENT_DIR] }).catch((error) => reportMainError('stale-temp-sweep', error))

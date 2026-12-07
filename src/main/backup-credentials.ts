@@ -1,0 +1,167 @@
+import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'node:crypto'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { basename, join } from 'node:path'
+import { pick } from '../shared/ui-lang'
+
+export const CREDENTIAL_BUNDLE_FILE = 'credentials.enc.json'
+
+const VAULT_CREDENTIAL_NAMES = [
+  'api-keys.json',
+  'codex-accounts.json',
+  'image-config.json',
+  'oauth-accounts.json',
+  'relay-bridge.json',
+  'search-config.json'
+] as const
+
+export interface CredentialBundlePayload {
+  version: 1
+  exportedAt: string
+  authJson?: string
+  vaultFiles: Record<string, string>
+}
+
+interface EncryptedEnvelope {
+  format: 'inkstone-credentials'
+  version: 1
+  kdf: 'scrypt'
+  n: number
+  r: number
+  p: number
+  salt: string
+  iv: string
+  tag: string
+  ciphertext: string
+}
+
+const SCRYPT_N = 32768
+const SCRYPT_R = 8
+const SCRYPT_P = 1
+const KEY_LEN = 32
+
+function deriveKey(passphrase: string, salt: Buffer, n = SCRYPT_N, r = SCRYPT_R, p = SCRYPT_P): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scrypt(passphrase, salt, KEY_LEN, { N: n, r, p, maxmem: 128 * 1024 * 1024 }, (error, key) => {
+      if (error) reject(error)
+      else resolve(key)
+    })
+  })
+}
+
+export async function encryptCredentialBundle(payload: CredentialBundlePayload, passphrase: string): Promise<string> {
+  if (!passphrase || passphrase.length < 4) {
+    throw new Error(pick('加密凭据的口令至少需要 4 个字符', 'Credential encryption passphrase must be at least 4 characters'))
+  }
+  const salt = randomBytes(16)
+  const iv = randomBytes(12)
+  const key = await deriveKey(passphrase, salt)
+  const cipher = createCipheriv('aes-256-gcm', key, iv)
+  const plaintext = Buffer.from(JSON.stringify(payload), 'utf8')
+  const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()])
+  const tag = cipher.getAuthTag()
+  const envelope: EncryptedEnvelope = {
+    format: 'inkstone-credentials',
+    version: 1,
+    kdf: 'scrypt',
+    n: SCRYPT_N,
+    r: SCRYPT_R,
+    p: SCRYPT_P,
+    salt: salt.toString('base64'),
+    iv: iv.toString('base64'),
+    tag: tag.toString('base64'),
+    ciphertext: encrypted.toString('base64')
+  }
+  return `${JSON.stringify(envelope, null, 2)}\n`
+}
+
+export async function decryptCredentialBundle(text: string, passphrase: string): Promise<CredentialBundlePayload> {
+  if (!passphrase) {
+    throw new Error(pick('需要输入口令才能解密备份中的登录凭据', 'A passphrase is required to decrypt credentials in this backup'))
+  }
+  let envelope: Partial<EncryptedEnvelope>
+  try {
+    envelope = JSON.parse(text) as Partial<EncryptedEnvelope>
+  } catch {
+    throw new Error(pick('凭据备份文件格式无效', 'Invalid encrypted credentials file'))
+  }
+  if (
+    envelope.format !== 'inkstone-credentials' ||
+    envelope.version !== 1 ||
+    envelope.kdf !== 'scrypt' ||
+    typeof envelope.salt !== 'string' ||
+    typeof envelope.iv !== 'string' ||
+    typeof envelope.tag !== 'string' ||
+    typeof envelope.ciphertext !== 'string'
+  ) {
+    throw new Error(pick('凭据备份文件格式不受支持', 'Unsupported encrypted credentials format'))
+  }
+  const n = typeof envelope.n === 'number' && envelope.n >= 16384 && envelope.n <= 262144 ? envelope.n : SCRYPT_N
+  const r = typeof envelope.r === 'number' && envelope.r >= 1 && envelope.r <= 32 ? envelope.r : SCRYPT_R
+  const p = typeof envelope.p === 'number' && envelope.p >= 1 && envelope.p <= 8 ? envelope.p : SCRYPT_P
+  try {
+    const key = await deriveKey(passphrase, Buffer.from(envelope.salt, 'base64'), n, r, p)
+    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(envelope.iv, 'base64'))
+    decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'))
+    const decrypted = Buffer.concat([decipher.update(Buffer.from(envelope.ciphertext, 'base64')), decipher.final()])
+    const payload = JSON.parse(decrypted.toString('utf8')) as Partial<CredentialBundlePayload>
+    if (payload.version !== 1 || !payload.vaultFiles || typeof payload.vaultFiles !== 'object' || Array.isArray(payload.vaultFiles)) {
+      throw new Error('Invalid payload')
+    }
+    const vaultFiles: Record<string, string> = {}
+    for (const [name, content] of Object.entries(payload.vaultFiles)) {
+      if (typeof content === 'string') vaultFiles[basename(name)] = content
+    }
+    return {
+      version: 1,
+      exportedAt: typeof payload.exportedAt === 'string' ? payload.exportedAt : new Date().toISOString(),
+      ...(typeof payload.authJson === 'string' ? { authJson: payload.authJson } : {}),
+      vaultFiles
+    }
+  } catch {
+    throw new Error(pick('口令不正确或加密凭据文件已损坏', 'Incorrect passphrase or damaged encrypted credentials file'))
+  }
+}
+
+export async function exportCurrentCredentials(
+  piAgentDir: string,
+  yanDir: string,
+  readVault: (file: string) => Promise<string | null> = (file) => readFile(file, 'utf8').catch(() => null)
+): Promise<CredentialBundlePayload> {
+  const vaultFiles: Record<string, string> = {}
+  for (const name of VAULT_CREDENTIAL_NAMES) {
+    const file = join(yanDir, name)
+    const content = await readVault(file).catch(() => null)
+    if (typeof content === 'string' && content.trim()) {
+      vaultFiles[name] = content
+    }
+  }
+  const authJson = await readFile(join(piAgentDir, 'auth.json'), 'utf8').catch(() => undefined)
+  return {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    ...(typeof authJson === 'string' && authJson.trim() ? { authJson } : {}),
+    vaultFiles
+  }
+}
+
+export async function importCredentialBundle(
+  payload: CredentialBundlePayload,
+  targetPiAgentDir: string,
+  targetYanDir: string,
+  writeVault: (file: string, content: string) => Promise<void> = (file, content) => writeFile(file, content, { encoding: 'utf8', mode: 0o600 })
+): Promise<{ importedCount: number }> {
+  let importedCount = 0
+  await mkdir(targetPiAgentDir, { recursive: true, mode: 0o700 })
+  await mkdir(targetYanDir, { recursive: true, mode: 0o700 })
+  if (typeof payload.authJson === 'string' && payload.authJson.trim()) {
+    await writeFile(join(targetPiAgentDir, 'auth.json'), payload.authJson, { encoding: 'utf8', mode: 0o600 })
+    importedCount++
+  }
+  const allowedNames = new Set<string>(VAULT_CREDENTIAL_NAMES)
+  for (const [name, content] of Object.entries(payload.vaultFiles)) {
+    if (!allowedNames.has(name) || typeof content !== 'string') continue
+    await writeVault(join(targetYanDir, name), content)
+    importedCount++
+  }
+  return { importedCount }
+}

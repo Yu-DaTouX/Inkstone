@@ -1,59 +1,123 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { createReadStream } from 'node:fs'
+import { createReadStream, statfsSync } from 'node:fs'
 import { copyFile, lstat, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import type { BackupChange, BackupPartId, BackupPartUsage, BackupSummary, BackupTooLarge } from '../shared/data-backup'
+import type { AutoBackupEntry, BackupChange, BackupPartId, BackupPartUsage, BackupSummary, BackupTooLarge } from '../shared/data-backup'
+import { CREDENTIAL_BUNDLE_FILE, encryptCredentialBundle, exportCurrentCredentials } from './backup-credentials'
 
-type Entry = { path: string; size: number; sha256: string }
-export type BackupManifest = {
+interface Entry {
+  path: string
+  size: number
+  sha256: string
+}
+
+interface Source {
+  path: string
+  source: string
+  size: number
+  mtime: number
+}
+
+export interface BackupManifest {
   format: 'inkstone-backup'
-  version: 1 | 2
+  version: 1 | 2 | 3
   createdAt: string
   files: Entry[]
-  sources?: { sessions: string; yan: string }
+  sources?: { sessions: string; yan: string; piAgent?: string }
+  hasCredentials?: boolean
   skipped?: BackupPartUsage[]
   changed?: BackupChange[]
   changedTotal?: number
 }
-type Source = { path: string; source: string; size: number; mtime: number }
-const MAX_FILES = 50000
-const MAX_METADATA_BYTES = 16 * 1024 * 1024
-const MAX_BYTES = 10 * 1024 ** 3
-const COPY_ATTEMPTS = 3
-const CHANGED_LISTED = 200
-const PART_IDS: readonly BackupPartId[] = ['sessions', 'attachments', 'artifacts', 'session-quotes']
 
-export class BackupTooLargeError extends Error {
-  constructor(readonly info: BackupTooLarge) {
-    super('Backup limit exceeded (50,000 files / 10 GiB)')
-    this.name = 'BackupTooLargeError'
-  }
-}
-
-interface BackupLimits {
+export interface BackupLimits {
   maxFiles: number
   maxBytes: number
 }
 
 export interface BackupOptions {
+  piAgent?: string
+  credentialPassphrase?: string
+  readVault?: (file: string) => Promise<string | null>
   skipParts?: readonly BackupPartId[]
   autoSkipLarge?: boolean
   limits?: Partial<BackupLimits>
+  signal?: AbortSignal
 }
+
+export class BackupTooLargeError extends Error {
+  readonly info: BackupTooLarge
+  constructor(info: BackupTooLarge) {
+    super('Backup exceeds limit')
+    this.name = 'BackupTooLargeError'
+    this.info = info
+  }
+}
+
+export class BackupAbortedError extends Error {
+  constructor() {
+    super('Backup aborted')
+    this.name = 'BackupAbortedError'
+  }
+}
+
+const MAX_FILES = 50_000
+const MAX_BYTES = 10 * 1024 ** 3
+const MAX_METADATA_BYTES = 16 * 1024 * 1024
+const COPY_ATTEMPTS = 3
+const CHANGED_LISTED = 20
+const PART_IDS: readonly BackupPartId[] = ['sessions', 'attachments', 'artifacts', 'session-quotes', 'checkpoints', 'subagents']
+const AUTO_BACKUP_DEFAULT_MAX_FILES = 15_000
+const AUTO_BACKUP_DEFAULT_MAX_BYTES = 1.5 * 1024 ** 3
+const BACKUP_FREE_SPACE_MARGIN_BYTES = 256 * 1024 ** 2
+
+function freeSpaceBytes(dir: string): number | null {
+  try {
+    const info = statfsSync(dir)
+    const avail = Number(info.bavail) * Number(info.bsize)
+    return Number.isFinite(avail) && avail >= 0 ? avail : null
+  } catch {
+    return null
+  }
+}
+
+const YAN_V2_ROOT_FILES = ['session-chains.json', 'session-layout.json', 'manual-titles.json', 'titles.json']
+const YAN_V3_ROOT_FILES = ['mcp-servers.json', 'local-models.json', 'usage-stats.json']
+const YAN_V3_DIRS = ['skills', 'plugins', 'checkpoints', 'subagents', 'workflows', 'task-plans', 'sources', 'managed-packages']
+const PI_V3_ROOT_FILES = ['settings.json', 'models.json', 'mcp.json', 'trust.json']
+const PI_V3_DIRS = ['prompts', 'extensions', 'skills']
 
 function partOf(path: string): BackupPartId | null {
   if (path.startsWith('sessions/')) return 'sessions'
-  const match = /^yan\/(attachments|artifacts|session-quotes)\//.exec(path)
+  const match = /^yan\/(attachments|artifacts|session-quotes|checkpoints|subagents)\//.exec(path)
   return match ? (match[1] as BackupPartId) : null
 }
+
 const MANIFEST = 'manifest.json'
 export const AUTO_BACKUP_DIRNAME = 'auto-backups'
 export const AUTO_BACKUP_MARKER = 'auto-backup.json'
 
-function allowed(path: string, version: 1 | 2): boolean {
-  if (!path || path.includes('\\') || path.split('/').some((p) => !p || p === '.' || p === '..' || /[<>:"|?*\x00-\x1f]/.test(p) || /[. ]$/.test(p) || /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(p))) return false
+function validSegments(path: string): boolean {
+  if (!path || path.includes('\\')) return false
+  return !path.split('/').some((p) => !p || p === '.' || p === '..' || /[<>:"|?*\x00-\x1f]/.test(p) || /[. ]$/.test(p) || /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(p))
+}
+
+function allowed(path: string, version: 1 | 2 | 3): boolean {
+  if (!validSegments(path) || path.endsWith('.tmp')) return false
   if (path === 'yan/desktop.json' || /^sessions\/.+\.jsonl$/.test(path) || /^yan\/interaction-state\/[a-f0-9]{64}\.json$/.test(path)) return true
-  return version === 2 && (['yan/session-chains.json', 'yan/session-layout.json', 'yan/manual-titles.json', 'yan/titles.json'].includes(path) || /^yan\/antigravity-sessions\/[^/]+\.json$/.test(path) || /^yan\/(attachments|artifacts|session-quotes)\/.+/.test(path) && !path.endsWith('.tmp'))
+  if (version >= 2) {
+    if (YAN_V2_ROOT_FILES.some((name) => path === `yan/${name}`)) return true
+    if (/^yan\/antigravity-sessions\/[^/]+\.json$/.test(path)) return true
+    if (/^yan\/(attachments|artifacts|session-quotes)\/.+/.test(path)) return true
+  }
+  if (version >= 3) {
+    if (path === CREDENTIAL_BUNDLE_FILE) return true
+    if (YAN_V3_ROOT_FILES.some((name) => path === `yan/${name}`)) return true
+    if (/^yan\/(skills|plugins|checkpoints|subagents|workflows|task-plans|sources|managed-packages)\/.+/.test(path)) return true
+    if (PI_V3_ROOT_FILES.some((name) => path === `pi-agent/${name}`)) return true
+    if (/^pi-agent\/(prompts|extensions|skills)\/.+/.test(path)) return true
+  }
+  return false
 }
 
 export async function hashBackupFile(file: string): Promise<string> {
@@ -63,19 +127,32 @@ export async function hashBackupFile(file: string): Promise<string> {
 }
 
 function metadataFile(path: string): boolean {
-  return /^yan\/(desktop\.json|(?:manual-)?titles\.json|session-(?:chains|layout)\.json|interaction-state\/[a-f0-9]{64}\.json|antigravity-sessions\/[^/]+\.json|artifacts\/[^/]+\/manifest\.json)$/.test(path)
+  return (
+    /^yan\/(desktop\.json|(?:manual-)?titles\.json|session-(?:chains|layout)\.json|mcp-servers\.json|local-models\.json|usage-stats\.json|interaction-state\/[a-f0-9]{64}\.json|antigravity-sessions\/[^/]+\.json|artifacts\/[^/]+\/manifest\.json)$/.test(path) ||
+    /^pi-agent\/(settings|models|mcp|trust)\.json$/.test(path) ||
+    path === CREDENTIAL_BUNDLE_FILE
+  )
 }
 
-async function scan(sessions: string, yan: string): Promise<Source[]> {
+function checkAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new BackupAbortedError()
+}
+
+async function scan(sessions: string, yan: string, piAgent?: string, signal?: AbortSignal): Promise<Source[]> {
+  const version: 2 | 3 = piAgent ? 3 : 2
   const files: Source[] = []
   const visit = async (source: string, path: string, depth: number): Promise<void> => {
+    checkAborted(signal)
     if (depth > 20) throw new Error('Backup directory is too deep')
     let info
     try { info = await lstat(source) } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return; throw e }
     if (info.isSymbolicLink()) throw new Error(`Backup does not follow links: ${path}`)
     if (info.isDirectory()) {
-      for (const name of (await readdir(source)).sort()) await visit(join(source, name), `${path}/${name}`, depth + 1)
-    } else if (info.isFile() && allowed(path, 2)) {
+      for (const name of (await readdir(source)).sort()) {
+        if (name === 'node_modules' || name === '.git') continue
+        await visit(join(source, name), `${path}/${name}`, depth + 1)
+      }
+    } else if (info.isFile() && allowed(path, version)) {
       if (metadataFile(path) && info.size > MAX_METADATA_BYTES) throw new Error(`Backup metadata is too large: ${path}`)
       files.push({ path, source, size: info.size, mtime: info.mtimeMs })
     }
@@ -83,7 +160,17 @@ async function scan(sessions: string, yan: string): Promise<Source[]> {
   await visit(sessions, 'sessions', 0)
   await visit(join(yan, 'desktop.json'), 'yan/desktop.json', 0)
   await visit(join(yan, 'interaction-state'), 'yan/interaction-state', 0)
-  for (const name of ['session-chains.json', 'session-layout.json', 'manual-titles.json', 'titles.json', 'antigravity-sessions', 'attachments', 'artifacts', 'session-quotes']) await visit(join(yan, name), `yan/${name}`, 0)
+  for (const name of [...YAN_V2_ROOT_FILES, 'antigravity-sessions', 'attachments', 'artifacts', 'session-quotes']) {
+    await visit(join(yan, name), `yan/${name}`, 0)
+  }
+  if (piAgent) {
+    for (const name of [...YAN_V3_ROOT_FILES, ...YAN_V3_DIRS]) {
+      await visit(join(yan, name), `yan/${name}`, 0)
+    }
+    for (const name of [...PI_V3_ROOT_FILES, ...PI_V3_DIRS]) {
+      await visit(join(piAgent, name), `pi-agent/${name}`, 0)
+    }
+  }
   return files
 }
 
@@ -130,8 +217,9 @@ function suggestSkips(parts: readonly BackupPartUsage[], core: { files: number; 
   return skipped.map((item) => item.part)
 }
 
-async function copyStable(entry: Source, dest: string): Promise<{ sha256: string; size: number; changed: boolean } | null> {
+async function copyStable(entry: Source, dest: string, signal?: AbortSignal): Promise<{ sha256: string; size: number; changed: boolean } | null> {
   for (let attempt = 1; ; attempt++) {
+    checkAborted(signal)
     await rm(dest, { force: true })
     try {
       await copyFile(entry.source, dest, 1)
@@ -139,6 +227,7 @@ async function copyStable(entry: Source, dest: string): Promise<{ sha256: string
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
       throw error
     }
+    checkAborted(signal)
     const sha256 = await hashBackupFile(dest)
     const original = await hashBackupFile(entry.source).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return null
@@ -151,13 +240,15 @@ async function copyStable(entry: Source, dest: string): Promise<{ sha256: string
 }
 
 export async function createDataBackup(parent: string, sessions: string, yan: string, options: BackupOptions = {}): Promise<BackupSummary> {
+  checkAborted(options.signal)
   const target = await realpath(parent)
-  for (const source of [sessions, yan]) {
+  const roots = [sessions, yan, ...(options.piAgent ? [options.piAgent] : [])]
+  for (const source of roots) {
     const actual = await realpath(source).catch(() => resolve(source))
     if (inside(actual, target)) throw new Error('Choose a folder outside the source data')
   }
   const limits: BackupLimits = { maxFiles: options.limits?.maxFiles ?? MAX_FILES, maxBytes: options.limits?.maxBytes ?? MAX_BYTES }
-  const found = await scan(sessions, yan)
+  const found = await scan(sessions, yan, options.piAgent, options.signal)
   const usage = usageOf(found)
   let skipParts = new Set<BackupPartId>(options.skipParts ?? [])
   const plan = (): Source[] => found.filter((entry) => {
@@ -172,7 +263,15 @@ export async function createDataBackup(parent: string, sessions: string, yan: st
     skipParts = new Set([...skipParts, ...extra])
     planned = plan()
   }
-  if (!planned.length) throw new Error('No data to back up')
+  const wantCredentials = typeof options.credentialPassphrase === 'string' && options.credentialPassphrase.length > 0
+  if (!planned.length && !wantCredentials) throw new Error('No data to back up')
+  const plannedBytes = planned.reduce((sum, item) => sum + item.size, 0)
+  const freeBytes = freeSpaceBytes(target)
+  if (freeBytes !== null && plannedBytes + BACKUP_FREE_SPACE_MARGIN_BYTES > freeBytes) {
+    const needGb = ((plannedBytes + BACKUP_FREE_SPACE_MARGIN_BYTES) / 1024 ** 3).toFixed(2)
+    const availGb = (freeBytes / 1024 ** 3).toFixed(2)
+    throw new Error(`Not enough free disk space for backup (need ~${needGb} GB, available ${availGb} GB)`)
+  }
   const skipped = usage.parts.filter((item) => skipParts.has(item.part))
   const createdAt = new Date().toISOString()
   const path = join(target, `Inkstone-backup-${createdAt.replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}`)
@@ -181,9 +280,10 @@ export async function createDataBackup(parent: string, sessions: string, yan: st
   const changed: BackupChange[] = []
   try {
     for (const entry of planned) {
+      checkAborted(options.signal)
       const dest = join(path, ...entry.path.split('/'))
       await mkdir(dirname(dest), { recursive: true })
-      const copied = await copyStable(entry, dest)
+      const copied = await copyStable(entry, dest, options.signal)
       if (!copied) {
         await rm(dest, { force: true })
         changed.push({ path: entry.path, kind: 'removed' })
@@ -192,16 +292,38 @@ export async function createDataBackup(parent: string, sessions: string, yan: st
       if (copied.changed) changed.push({ path: entry.path, kind: 'modified' })
       files.push({ path: entry.path, size: copied.size, sha256: copied.sha256 })
     }
+
+    let hasCredentials = false
+    if (wantCredentials) {
+      checkAborted(options.signal)
+      const piDir = options.piAgent ?? dirname(sessions)
+      const payload = await exportCurrentCredentials(piDir, yan, options.readVault)
+      const encrypted = await encryptCredentialBundle(payload, options.credentialPassphrase!)
+      const credDest = join(path, CREDENTIAL_BUNDLE_FILE)
+      await writeFile(credDest, encrypted, { encoding: 'utf8', mode: 0o600 })
+      const credSize = (await stat(credDest)).size
+      const credSha = await hashBackupFile(credDest)
+      files.push({ path: CREDENTIAL_BUNDLE_FILE, size: credSize, sha256: credSha })
+      hasCredentials = true
+    }
+
     if (!files.length) throw new Error('No data to back up')
+    checkAborted(options.signal)
     const copiedPaths = new Set(planned.map((entry) => entry.path))
-    const added = await scan(sessions, yan).then((now) => now.filter((entry) => !copiedPaths.has(entry.path) && !skipParts.has(partOf(entry.path) as BackupPartId)), () => [])
+    const added = await scan(sessions, yan, options.piAgent, options.signal).then((now) => now.filter((entry) => !copiedPaths.has(entry.path) && !skipParts.has(partOf(entry.path) as BackupPartId)), () => [])
     for (const entry of added) changed.push({ path: entry.path, kind: 'added' })
+    const version: 2 | 3 = options.piAgent || hasCredentials ? 3 : 2
     const manifest: BackupManifest = {
       format: 'inkstone-backup',
-      version: 2,
+      version,
       createdAt,
       files,
-      sources: { sessions: resolve(sessions), yan: resolve(yan) },
+      sources: {
+        sessions: resolve(sessions),
+        yan: resolve(yan),
+        ...(options.piAgent ? { piAgent: resolve(options.piAgent) } : {})
+      },
+      ...(hasCredentials ? { hasCredentials: true } : {}),
       ...(skipped.length ? { skipped } : {}),
       ...(changed.length ? { changed: changed.slice(0, CHANGED_LISTED), changedTotal: changed.length } : {})
     }
@@ -209,6 +331,7 @@ export async function createDataBackup(parent: string, sessions: string, yan: st
     return await verifyDataBackup(path)
   } catch (e) {
     const removed = await rm(path, { recursive: true, force: true }).then(() => true, () => false)
+    if (e instanceof BackupAbortedError) throw e
     throw new Error(`${e instanceof Error ? e.message : String(e)}${removed ? '' : `\nIncomplete backup retained: ${path}`}`)
   }
 }
@@ -219,8 +342,8 @@ export async function readDataBackup(root: string): Promise<{ summary: BackupSum
   const info = await lstat(manifestPath)
   if (!info.isFile() || info.isSymbolicLink() || info.size > 16 * 1024 * 1024) throw new Error('Invalid backup manifest')
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as BackupManifest
-  if (!manifest || manifest.format !== 'inkstone-backup' || ![1, 2].includes(manifest.version) || typeof manifest.createdAt !== 'string' || !Number.isFinite(Date.parse(manifest.createdAt)) || !Array.isArray(manifest.files) || !manifest.files.length || manifest.files.length > MAX_FILES) throw new Error('Invalid backup manifest')
-  if (manifest.version === 2 && (!manifest.sources || ![manifest.sources.sessions, manifest.sources.yan].every((source) => typeof source === 'string' && source.length > 0 && source.length <= 32768 && !/[\x00-\x1f]/.test(source)))) throw new Error('Invalid backup source paths')
+  if (!manifest || manifest.format !== 'inkstone-backup' || ![1, 2, 3].includes(manifest.version) || typeof manifest.createdAt !== 'string' || !Number.isFinite(Date.parse(manifest.createdAt)) || !Array.isArray(manifest.files) || !manifest.files.length || manifest.files.length > MAX_FILES) throw new Error('Invalid backup manifest')
+  if (manifest.version >= 2 && (!manifest.sources || ![manifest.sources.sessions, manifest.sources.yan].every((source) => typeof source === 'string' && source.length > 0 && source.length <= 32768 && !/[\x00-\x1f]/.test(source)))) throw new Error('Invalid backup source paths')
   let bytes = 0
   const seen = new Set<string>()
   for (const entry of manifest.files) {
@@ -240,12 +363,14 @@ export async function readDataBackup(root: string): Promise<{ summary: BackupSum
   const skipped = (Array.isArray(manifest.skipped) ? manifest.skipped : []).filter((item): item is BackupPartUsage => !!item && PART_IDS.includes(item.part) && Number.isSafeInteger(item.files) && Number.isSafeInteger(item.bytes))
   const changed = (Array.isArray(manifest.changed) ? manifest.changed : []).filter((item): item is BackupChange => !!item && typeof item.path === 'string' && (item.kind === 'modified' || item.kind === 'removed' || item.kind === 'added')).slice(0, CHANGED_LISTED)
   const changedTotal = Number.isSafeInteger(manifest.changedTotal) ? Math.max(manifest.changedTotal as number, changed.length) : changed.length
+  const hasCredentials = manifest.hasCredentials === true || seen.has(CREDENTIAL_BUNDLE_FILE)
   return {
     summary: {
       path,
       createdAt: manifest.createdAt,
       files: manifest.files.length,
       bytes,
+      ...(hasCredentials ? { hasCredentials: true } : {}),
       ...(skipped.length ? { skipped } : {}),
       ...(changed.length ? { changed, changedTotal } : {})
     },
@@ -257,8 +382,48 @@ export async function verifyDataBackup(root: string): Promise<BackupSummary> {
   return (await readDataBackup(root)).summary
 }
 
-export function autoBackupRoot(userData: string): string {
-  return join(userData, AUTO_BACKUP_DIRNAME)
+export function autoBackupRoot(baseDir: string): string {
+  return join(baseDir, AUTO_BACKUP_DIRNAME)
+}
+
+export async function listAutoBackups(roots: readonly string[]): Promise<AutoBackupEntry[]> {
+  const seen = new Set<string>()
+  const out: AutoBackupEntry[] = []
+  for (const rawRoot of roots) {
+    const dir = resolve(rawRoot)
+    const key = dir.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    let entries
+    try {
+      entries = await readdir(dir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue
+      const path = join(dir, entry.name)
+      const manifestRaw = await readFile(join(path, MANIFEST), 'utf8').catch(() => null)
+      if (!manifestRaw) continue
+      try {
+        const manifest = JSON.parse(manifestRaw) as Partial<BackupManifest>
+        if (manifest.format !== 'inkstone-backup' || !Array.isArray(manifest.files) || typeof manifest.createdAt !== 'string') continue
+        const markerRaw = await readFile(join(path, AUTO_BACKUP_MARKER), 'utf8').catch(() => null)
+        const marker = markerRaw ? JSON.parse(markerRaw) as { partial?: unknown } : null
+        const bytes = manifest.files.reduce((sum, item) => sum + (typeof item?.size === 'number' ? item.size : 0), 0)
+        out.push({
+          path,
+          createdAt: manifest.createdAt,
+          files: manifest.files.length,
+          bytes,
+          ...(marker?.partial === true || (Array.isArray(manifest.skipped) && manifest.skipped.length > 0) ? { partial: true } : {}),
+          ...(manifest.hasCredentials ? { hasCredentials: true } : {})
+        })
+      } catch {
+      }
+    }
+  }
+  return out.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
 }
 
 async function pruneUpdateAutoBackups(root: string, keep: string, keepComplete: boolean): Promise<void> {
@@ -268,11 +433,12 @@ async function pruneUpdateAutoBackups(root: string, keep: string, keepComplete: 
   } catch {
     return
   }
-  const keepPath = resolve(keep)
+  const norm = (value: string): string => (process.platform === 'win32' ? resolve(value).toLowerCase() : resolve(value))
+  const keepPath = norm(keep)
   for (const entry of entries) {
     if (!entry.isDirectory()) continue
     const path = join(root, entry.name)
-    if (resolve(path) === keepPath) continue
+    if (norm(path) === keepPath) continue
     const marker = await readFile(join(path, AUTO_BACKUP_MARKER), 'utf8').catch(() => null)
     if (marker === null) continue
     let ours = false
@@ -293,23 +459,40 @@ async function pruneUpdateAutoBackups(root: string, keep: string, keepComplete: 
 export interface UpdateAutoBackupOptions {
   confirmSkip?: (info: BackupTooLarge) => Promise<BackupPartId[] | null>
   limits?: BackupOptions['limits']
+  signal?: AbortSignal
 }
 
-export async function createUpdateAutoBackup(input: { userData: string; sessions: string; yan: string }, options: UpdateAutoBackupOptions = {}): Promise<BackupSummary> {
-  const root = autoBackupRoot(input.userData)
+export async function createUpdateAutoBackup(
+  input: { userData: string; sessions: string; yan: string; piAgent?: string; root?: string },
+  options: UpdateAutoBackupOptions = {}
+): Promise<BackupSummary> {
+  const root = input.root ? resolve(input.root) : autoBackupRoot(input.userData)
   await mkdir(root, { recursive: true, mode: 0o700 })
+  const freeBytes = freeSpaceBytes(root)
+  const autoMaxBytes = freeBytes !== null
+    ? Math.min(AUTO_BACKUP_DEFAULT_MAX_BYTES, Math.max(BACKUP_FREE_SPACE_MARGIN_BYTES, Math.floor(freeBytes * 0.25)))
+    : AUTO_BACKUP_DEFAULT_MAX_BYTES
+  const effectiveLimits: BackupOptions['limits'] = {
+    maxFiles: options.limits?.maxFiles ?? AUTO_BACKUP_DEFAULT_MAX_FILES,
+    maxBytes: options.limits?.maxBytes ?? autoMaxBytes
+  }
+  const baseOpts: BackupOptions = {
+    ...(input.piAgent ? { piAgent: input.piAgent } : {}),
+    limits: effectiveLimits,
+    signal: options.signal
+  }
   let summary: BackupSummary
   if (options.confirmSkip) {
     try {
-      summary = await createDataBackup(root, input.sessions, input.yan, { limits: options.limits })
+      summary = await createDataBackup(root, input.sessions, input.yan, baseOpts)
     } catch (error) {
       if (!(error instanceof BackupTooLargeError)) throw error
       const skip = await options.confirmSkip(error.info)
       if (!skip) throw error
-      summary = await createDataBackup(root, input.sessions, input.yan, { skipParts: skip, limits: options.limits })
+      summary = await createDataBackup(root, input.sessions, input.yan, { ...baseOpts, skipParts: skip })
     }
   } else {
-    summary = await createDataBackup(root, input.sessions, input.yan, { autoSkipLarge: true, limits: options.limits })
+    summary = await createDataBackup(root, input.sessions, input.yan, { ...baseOpts, autoSkipLarge: true })
   }
   const partial = Boolean(summary.skipped?.length)
   try {

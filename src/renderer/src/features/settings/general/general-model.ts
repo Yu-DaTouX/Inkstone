@@ -78,7 +78,7 @@ export function updateStatusDetail(status: AppUpdateStatus | null): string {
   if (status.latest && ['available', 'downloading', 'downloaded', 'manual'].includes(status.phase)) parts.push(status.latest)
   const percent = updatePercent(status)
   if (percent !== null) parts.push(`${percent}%`)
-  if (status.phase === 'error' && status.error) parts.push(status.error)
+  if (status.error && (status.phase === 'error' || status.phase === 'downloaded')) parts.push(status.error)
   return parts.join(' · ')
 }
 

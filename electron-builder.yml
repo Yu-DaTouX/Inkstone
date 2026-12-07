@@ -113,13 +113,10 @@ asarUnpack:
   - node_modules/@yuuang/**
 
 win:
-  artifactName: ${productName}-${version}-portable-fast.${ext}
   target:
     - target: nsis
       arch: [x64]
     - target: portable
-      arch: [x64]
-    - target: zip
       arch: [x64]
 
 nsis:

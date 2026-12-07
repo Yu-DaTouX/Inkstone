@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { readFile, rm } from 'node:fs/promises'
+import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { RunnerStatus } from '../shared/ipc'
 import { pick } from '../shared/ui-lang'
@@ -7,7 +7,8 @@ import { YAN_DIR } from './paths'
 import { atomicWriteFile } from './atomic-write'
 import { effectiveTerminalReason, readTurnTimings, timingKey } from './turn-timing-store'
 import { readSessionTail, tailTurnInterrupted } from './session-tail'
-import { isSessionFileInSessionsDir } from './sessions'
+import { SESSIONS_DIR, isSessionFileInSessionsDir } from './sessions'
+import { readSessionId } from './artifacts'
 import { getSessionLayout } from './session-layout'
 
 export const EXIT_SNAPSHOT_FILE = join(YAN_DIR, 'exit-snapshot.json')
@@ -148,18 +149,53 @@ async function turnsWereInterrupted(sessionFile: string): Promise<boolean> {
   return tailTurnInterrupted(tail, last?.endedAt)
 }
 
-async function usableSessionFile(sessionFile: string | undefined): Promise<string | undefined> {
-  if (!sessionFile) return undefined
-  if (!existsSync(sessionFile)) return undefined
-  if (!(await isSessionFileInSessionsDir(sessionFile).catch(() => false))) return undefined
-  return sessionFile
+async function locateRelocatedSessionFile(sessionFile: string | undefined, sessionId: string | undefined): Promise<string | undefined> {
+  if (sessionFile) {
+    const parts = sessionFile.trim().replace(/\\/g, '/').split('/').filter(Boolean)
+    if (parts.length >= 2) {
+      const candidate = join(SESSIONS_DIR, parts[parts.length - 2], parts[parts.length - 1])
+      if (existsSync(candidate) && (await isSessionFileInSessionsDir(candidate).catch(() => false))) return candidate
+    }
+  }
+  if (!sessionId?.trim()) return undefined
+  const targetId = sessionId.trim()
+  let buckets
+  try {
+    buckets = await readdir(SESSIONS_DIR, { withFileTypes: true })
+  } catch {
+    return undefined
+  }
+  for (const bucket of buckets) {
+    if (!bucket.isDirectory()) continue
+    const dir = join(SESSIONS_DIR, bucket.name)
+    let files
+    try {
+      files = await readdir(dir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const file of files) {
+      if (!file.isFile() || !file.name.endsWith('.jsonl')) continue
+      const candidate = join(dir, file.name)
+      const id = await readSessionId(candidate).catch(() => null)
+      if (id === targetId && (await isSessionFileInSessionsDir(candidate).catch(() => false))) return candidate
+    }
+  }
+  return undefined
+}
+
+async function usableSessionFile(sessionFile: string | undefined, sessionId?: string): Promise<string | undefined> {
+  if (sessionFile && existsSync(sessionFile)) {
+    return (await isSessionFileInSessionsDir(sessionFile).catch(() => false)) ? sessionFile : undefined
+  }
+  return locateRelocatedSessionFile(sessionFile, sessionId)
 }
 
 async function restoreFromExitSnapshot(): Promise<SessionRestore | undefined> {
   const snapshot = await readExitSnapshot().catch(() => null)
   if (!snapshot) return undefined
   for (const runner of restoreCandidates(snapshot)) {
-    const sessionFile = await usableSessionFile(runner.sessionFile)
+    const sessionFile = await usableSessionFile(runner.sessionFile, runner.sessionId)
     if (!sessionFile) continue
     await clearExitSnapshot().catch(() => undefined)
     return { sessionFile, interrupted: runner.running || (await turnsWereInterrupted(sessionFile)) }
@@ -173,7 +209,7 @@ async function restoreLastSession(): Promise<SessionRestore | undefined> {
   const candidates = (layout?.entries ?? []).filter((entry) => !!entry.sessionFile && !entry.archivedAt)
   candidates.sort((a, b) => (b.lastOpenedAt ?? b.updatedAt) - (a.lastOpenedAt ?? a.updatedAt))
   for (const entry of candidates) {
-    const sessionFile = await usableSessionFile(entry.sessionFile)
+    const sessionFile = await usableSessionFile(entry.sessionFile, entry.sessionId)
     if (sessionFile) return { sessionFile, interrupted: await turnsWereInterrupted(sessionFile) }
   }
   return undefined

@@ -108,7 +108,19 @@ console.log('▌没有更新控制：直接跳过')
   const outcomes = await runShutdownSteps([{ name: 'runners', run: () => {} }])
   const result = await prepareUpdateAfterWriters(outcomes, null)
   ok(result.install === false && result.skipped === 'no-control', '没有控制器时不安装', result)
-  ok(UPDATE_WRITER_STEPS.join(',') === 'runners,subagents,terminals', '写入者步骤名单固定')
+  ok(UPDATE_WRITER_STEPS.join(',') === 'runners,subagents,terminals,pi-process-trees', '写入者步骤名单包含 pi-process-trees')
+
+  const treeOutcomes = await runShutdownSteps([
+    { name: 'runners', run: () => {} },
+    { name: 'pi-process-trees', run: () => new Promise(() => {}), timeoutMs: 20 }
+  ])
+  let treePrepared = 0
+  const treeResult = await prepareUpdateAfterWriters(
+    treeOutcomes,
+    { prepare: async () => { treePrepared += 1; return { install: true, reason: 'backed-up' } }, cancel: () => {} },
+    { warn: () => {} }
+  )
+  ok(treePrepared === 0 && treeResult.install === false && treeResult.skipped === 'writers-unconfirmed' && treeResult.writers.includes('pi-process-trees(timeout)'), 'pi 进程树清理超时时同样阻止更新备份与安装', treeResult)
 }
 
 console.log('▌退出收尾：清理完成后显式安装一次，无法退出时兜底')

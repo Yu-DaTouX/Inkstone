@@ -21,7 +21,7 @@ export interface ResolvedPiExtension {
 const EXTENSION_HINT = /Start without extensions/
 const BUILTIN_PREFIX = 'builtin:'
 const BUILTIN_LIST_START = 'builtInExtensions=['
-const KNOWN_BUILTINS = new Set(['llama.cpp', 'codemode', 'tool-search', 'mcp'])
+const BUILTIN_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/i
 
 export function parsePiBuiltinNames(text: string): string[] | null {
   const start = text.indexOf(BUILTIN_LIST_START)
@@ -32,7 +32,7 @@ export function parsePiBuiltinNames(text: string): string[] | null {
   const names = [...body.matchAll(/\{name:"([^"]+)",factory:/g)].map((match) => match[1])
   const mentions = body.split('name:').length - 1
   if (names.length === 0 || names.length !== mentions || new Set(names).size !== names.length) return null
-  return names.every((name) => KNOWN_BUILTINS.has(name)) ? names : null
+  return names.every((name) => BUILTIN_NAME.test(name)) ? names : null
 }
 
 function norm(path: string): string {

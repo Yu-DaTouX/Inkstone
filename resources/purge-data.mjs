@@ -1,16 +1,18 @@
-import { existsSync, lstatSync, readdirSync, realpathSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 
 const APP_DIR = 'yan-desktop'
-const PORTABLE_DIR = '砚数据'
+const PORTABLE_DIRS = ['inkstone-data', '砚数据']
 
 const MARKERS = {
+  'inkstone-root': ['pi-agent', 'yan', 'auto-backups', '.inkstone-migrated.json', 'sessions', 'settings.json'],
   'pi-agent': ['sessions', 'yan', 'settings.json', 'models.json', 'auth.json', 'trust.json', 'bin'],
-  'yan-data': ['agent-profiles.json', 'artifacts', 'attachments', 'checkpoints', 'logs', 'sessions', 'skills'],
-  'user-data': ['Preferences', 'Local State', 'Local Storage', 'Partitions', 'Cache'],
+  'yan-data': ['agent-profiles.json', 'artifacts', 'attachments', 'checkpoints', 'desktop.json', 'logs', 'sessions', 'skills'],
+  'user-data': ['Preferences', 'Local State', 'Local Storage', 'Partitions', 'Cache', 'data-root.json'],
   'updater-cache': [],
+  'managed-git': ['cmd', 'bin', 'install.json'],
   'portable-data': []
 }
 
@@ -21,20 +23,84 @@ function inside(root, path) {
   return !!rel && !rel.startsWith('..') && !isAbsolute(rel)
 }
 
+function readPointerRoot(appData) {
+  try {
+    const file = join(appData, APP_DIR, 'data-root.json')
+    const parsed = JSON.parse(readFileSync(file, 'utf8'))
+    if (typeof parsed?.root === 'string' && parsed.root.trim() && isAbsolute(parsed.root.trim())) {
+      return resolve(parsed.root.trim())
+    }
+  } catch {
+  }
+  return undefined
+}
+
+function migrationBackupsFor(rootPath) {
+  const parent = dirname(resolve(rootPath))
+  const prefix = `${basename(resolve(rootPath))}.迁移前备份-`.toLowerCase()
+  try {
+    return readdirSync(parent)
+      .filter((name) => name.toLowerCase().startsWith(prefix))
+      .map((name) => join(parent, name))
+      .filter((full) => {
+        try {
+          const info = lstatSync(full)
+          return info.isDirectory() && !info.isSymbolicLink()
+        } catch {
+          return false
+        }
+      })
+  } catch {
+    return []
+  }
+}
+
 export function purgeTargets(env = process.env) {
   const home = env.USERPROFILE?.trim() || homedir()
   const portable = env.PORTABLE_EXECUTABLE_DIR?.trim()
-  if (portable) return [{ kind: 'portable-data', path: join(portable, PORTABLE_DIR) }]
+  if (portable) {
+    const existing = PORTABLE_DIRS.map((name) => join(portable, name)).filter((dir) => existsSync(dir))
+    const dirs = existing.length ? existing : [join(portable, PORTABLE_DIRS[0])]
+    return dirs.map((path) => ({ kind: 'portable-data', path }))
+  }
   const appData = env.APPDATA?.trim() || join(home, 'AppData', 'Roaming')
   const localAppData = env.LOCALAPPDATA?.trim() || join(home, 'AppData', 'Local')
-  const piDir = env.YAN_PI_DIR?.trim() || join(home, '.pi', 'agent')
-  const yanDir = env.YAN_DATA_DIR?.trim() || join(piDir, 'yan')
-  const targets = [
-    { kind: 'pi-agent', path: piDir },
-    { kind: 'user-data', path: env.YAN_USER_DATA?.trim() || join(appData, APP_DIR) },
-    { kind: 'updater-cache', path: join(localAppData, `${APP_DIR}-updater`) }
-  ]
-  if (norm(yanDir) !== norm(piDir) && !inside(piDir, yanDir)) targets.push({ kind: 'yan-data', path: yanDir })
+  const programData = env.ProgramData?.trim()
+  const explicitPi = env.YAN_PI_DIR?.trim()
+  const explicitYan = env.YAN_DATA_DIR?.trim()
+
+  const targets = []
+  const seen = new Set()
+  const add = (kind, path) => {
+    const key = norm(path)
+    if (seen.has(key)) return
+    seen.add(key)
+    targets.push({ kind, path })
+  }
+
+  if (explicitPi || explicitYan) {
+    if (explicitPi) add('pi-agent', explicitPi)
+    if (explicitYan && (!explicitPi || (norm(explicitYan) !== norm(explicitPi) && !inside(explicitPi, explicitYan)))) {
+      add('yan-data', explicitYan)
+    }
+  } else {
+    const defaultRoot = join(home, '.inkstone')
+    const pointedRoot = readPointerRoot(appData)
+    add('inkstone-root', defaultRoot)
+    if (pointedRoot && norm(pointedRoot) !== norm(defaultRoot)) {
+      add('inkstone-root', pointedRoot)
+    }
+    for (const rootPath of [defaultRoot, ...(pointedRoot ? [pointedRoot] : [])]) {
+      for (const backup of migrationBackupsFor(rootPath)) add('inkstone-root', backup)
+    }
+  }
+
+  add('user-data', env.YAN_USER_DATA?.trim() || join(appData, APP_DIR))
+  add('updater-cache', join(localAppData, `${APP_DIR}-updater`))
+  if (programData) {
+    const managedGit = join(programData, 'Inkstone', 'tools', 'git')
+    if (existsSync(managedGit)) add('managed-git', managedGit)
+  }
   return targets
 }
 
@@ -89,9 +155,19 @@ function removeLink(path) {
 
 function removeOne(target, env, dryRun) {
   const path = resolve(target.path)
-  if (!existsSync(path)) return { kind: target.kind, path, state: 'skipped', reason: 'missing' }
+  let info
   try {
-    const link = lstatSync(path).isSymbolicLink()
+    info = lstatSync(path)
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return { kind: target.kind, path, state: 'skipped', reason: 'missing' }
+    return { kind: target.kind, path, state: 'failed', error: error instanceof Error ? error.message : String(error) }
+  }
+  try {
+    const link = info.isSymbolicLink()
+    if (link && !existsSync(path)) {
+      if (!dryRun) removeLink(path)
+      return { kind: target.kind, path, state: 'removed', reason: 'dangling-link' }
+    }
     const real = link ? realpathSync.native(path) : path
     const reason = unsafeReason(real, env)
     if (reason) return { kind: target.kind, path, real, state: 'skipped', reason }
@@ -117,14 +193,6 @@ export function purge(env = process.env, options = {}) {
     if (result.state === 'removed') removed.push(result)
     else if (result.state === 'failed') failed.push(result)
     else skipped.push(result)
-  }
-  const home = env.USERPROFILE?.trim() || homedir()
-  const pi = targets.find((target) => target.kind === 'pi-agent')
-  if (!dryRun && pi && removed.some((item) => item.kind === 'pi-agent') && norm(pi.path) === norm(join(home, '.pi', 'agent'))) {
-    try {
-      rmdirSync(join(home, '.pi'))
-    } catch {
-    }
   }
   return { removed, skipped, failed }
 }

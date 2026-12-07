@@ -105,7 +105,15 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
     }
   }
 
-  const phase = status ? text[PHASE_TEXT[status.phase]] : text.aboutPhaseIdle
+  const phase = !status
+    ? text.aboutPhaseIdle
+    : status.phase === 'error' && status.failedStage === 'download'
+      ? text.aboutPhaseDownloadError
+      : status.phase === 'error' && status.failedStage === 'install'
+        ? text.aboutPhaseInstallError
+        : text[PHASE_TEXT[status.phase]]
+  const hasStatusError = !installStage && (status?.phase === 'error' || (status?.phase === 'downloaded' && !!status.error))
+  const retryableDownload = status?.phase === 'error' && status.failedStage === 'download' && !!status.latest
   const detail = updateStatusDetail(status)
   const percent = updatePercent(status)
   const installText = installStage === 'restart' ? t('settings.about.installRestart') : t('settings.about.installBackup')
@@ -137,7 +145,7 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
           label={text.aboutUpdates}
           description={
             <>
-              <span data-testid="v3-about-update-state" className={status?.phase === 'error' && !installStage ? 'settings-row__desc--error' : undefined}>
+              <span data-testid="v3-about-update-state" className={hasStatusError ? 'settings-row__desc--error' : undefined}>
                 {installStage
                   ? `${installText} · ${t('settings.about.installStep', { n: installStep })}`
                   : detail
@@ -169,9 +177,9 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
               {text.aboutUpdateReleases}
             </Button>
           ) : null}
-          {status?.phase === 'available' ? (
+          {status?.phase === 'available' || retryableDownload ? (
             <Button variant="secondary" onPress={() => act('download')}>
-              {text.aboutUpdateDownload}
+              {retryableDownload ? text.aboutUpdateRetryDownload : text.aboutUpdateDownload}
             </Button>
           ) : null}
           {status?.phase === 'downloaded' || installStage ? (
@@ -194,11 +202,15 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
           </Button>
         </SettingsRow>
 
-        <SettingsRow settingId="about-update-auto" label={text.aboutUpdateAuto} description={text.aboutUpdateAutoDesc}>
+        <SettingsRow
+          settingId="about-update-auto"
+          label={text.aboutUpdateAuto}
+          description={status?.portable ? text.aboutUpdateAutoPortableDesc : text.aboutUpdateAutoDesc}
+        >
           <Switch
             aria-label={text.aboutUpdateAuto}
-            isSelected={status?.automatic ?? true}
-            isDisabled={!status}
+            isSelected={status?.portable ? false : (status?.automatic ?? true)}
+            isDisabled={!status || status.portable === true}
             onChange={(on) => {
               void window.yan.appUpdate
                 .automatic(on)

@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 function preferredName() {
-  const dir = process.env.YAN_DATA_DIR?.trim() || join(homedir(), '.pi', 'agent', 'yan')
+  const dir = process.env.YAN_DATA_DIR?.trim() || join(homedir(), '.inkstone', 'yan')
   try {
     const settings = JSON.parse(readFileSync(join(dir, 'desktop.json'), 'utf8'))
     if (settings?.userAddressEnabled === false) return ''

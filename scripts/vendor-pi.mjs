@@ -142,8 +142,10 @@ function scanExternals(bundleDir) {
     const consider = (spec) => {
       if (!spec || spec.startsWith('.') || spec.startsWith('/') || spec.startsWith('node:')) return
       if (builtin.has(spec)) return
-      if (!/^(@[a-z0-9-]+\/)?[a-z0-9._-]+$/i.test(spec)) return
-      found.add(spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0])
+      if (!/^(@[a-z0-9-]+\/)?[a-z0-9._-]+(\/[a-z0-9._-]+)*$/i.test(spec)) return
+      const rootPkg = spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0]
+      if (builtin.has(rootPkg)) return
+      found.add(rootPkg)
     }
     for (const m of s.matchAll(/import\s*(?:\{[^}]*\}|\*\s*as\s*\w+|\w+)?\s*from\s*["']([^"']+)["']/g))
       consider(m[1])
@@ -206,69 +208,76 @@ function verify(label) {
   const testDir = mkdtempSync(join(tmpdir(), 'inkstone-runtime-check-'))
   const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', PI_CODING_AGENT_DIR: testDir, PI_OFFLINE: '1' }
 
-  let version
   try {
-    version = execFileSync(process.execPath, [cli, '--version'], {
-      encoding: 'utf8',
-      timeout: 60000,
-      env,
-      windowsHide: true
-    }).trim()
-    ok(`${label} cli.js --version → ${version}`)
-  } catch (e) {
-    bad(`${label} cli.js --version 失败：${e.message}`)
-    return false
-  }
+    let version
+    try {
+      version = execFileSync(process.execPath, [cli, '--version'], {
+        encoding: 'utf8',
+        timeout: 60000,
+        env,
+        windowsHide: true
+      }).trim()
+      ok(`${label} cli.js --version → ${version}`)
+    } catch (e) {
+      bad(`${label} cli.js --version 失败：${e.message}`)
+      return false
+    }
 
-  if (comparePiVersions(version, '0.99.0') >= 0 && !existsSync(join(DEST, 'node_modules', 'quickjs-wasi', 'quickjs.wasm'))) {
-    bad(`${label} codemode WASM 缺失：quickjs-wasi/quickjs.wasm`)
-    return false
-  }
-  if (comparePiVersions(version, '0.99.0') >= 0 && !existsSync(join(DEST, 'dist', 'bundle', 'chunks', 'codemode-worker.js'))) {
-    bad(`${label} codemode 脚本 worker 缺失`)
-    return false
-  }
+    if (comparePiVersions(version, '0.99.0') >= 0 && !existsSync(join(DEST, 'node_modules', 'quickjs-wasi', 'quickjs.wasm'))) {
+      bad(`${label} codemode WASM 缺失：quickjs-wasi/quickjs.wasm`)
+      return false
+    }
+    if (comparePiVersions(version, '0.99.0') >= 0 && !existsSync(join(DEST, 'dist', 'bundle', 'chunks', 'codemode-worker.js'))) {
+      bad(`${label} codemode 脚本 worker 缺失`)
+      return false
+    }
 
-  try {
-    const out = execFileSync(process.execPath, [cli, '--mode', 'rpc', '--no-session', '--no-extensions', '--no-skills', '--no-prompt-templates'], {
-      input: '{"id":1,"type":"get_state"}\n',
-      encoding: 'utf8',
-      timeout: 60000,
-      env,
-      cwd: testDir,
-      windowsHide: true,
-      maxBuffer: 8 * 1024 * 1024
-    })
-    const line = out.split('\n').find((l) => l.includes('"type":"response"'))
-    if (!line) throw new Error('没有收到 response 帧')
-    const frame = JSON.parse(line)
-    if (!frame.success) throw new Error('get_state 返回 success:false')
-    ok(`${label} RPC 握手 → model=${frame.data?.model?.id ?? '?'}`)
-  } catch (e) {
-    bad(`${label} RPC 握手失败：${e.message}`)
-    return false
-  }
+    try {
+      const out = execFileSync(process.execPath, [cli, '--mode', 'rpc', '--no-session', '--no-extensions', '--no-skills', '--no-prompt-templates'], {
+        input: '{"id":1,"type":"get_state"}\n',
+        encoding: 'utf8',
+        timeout: 60000,
+        env,
+        cwd: testDir,
+        windowsHide: true,
+        maxBuffer: 8 * 1024 * 1024
+      })
+      const line = out.split('\n').find((l) => l.includes('"type":"response"'))
+      if (!line) throw new Error('没有收到 response 帧')
+      const frame = JSON.parse(line)
+      if (!frame.success) throw new Error('get_state 返回 success:false')
+      ok(`${label} RPC 握手 → model=${frame.data?.model?.id ?? '?'}`)
+    } catch (e) {
+      bad(`${label} RPC 握手失败：${e.message}`)
+      return false
+    }
 
-  try {
-    const session = join(testDir, 'export-check.jsonl')
-    const html = join(testDir, 'export-check.html')
-    const header = { type: 'session', version: 3, id: randomUUID(), timestamp: new Date().toISOString(), cwd: testDir }
-    const message = { type: 'message', id: 'export01', parentId: null, timestamp: new Date().toISOString(), message: { role: 'user', content: 'export check', timestamp: Date.now() } }
-    writeFileSync(session, `${JSON.stringify(header)}\n${JSON.stringify(message)}\n`)
-    execFileSync(process.execPath, [cli, '--export', session, html], {
-      encoding: 'utf8',
-      timeout: 60000,
-      env,
-      cwd: testDir,
-      windowsHide: true
-    })
-    if (!existsSync(html) || !statSync(html).size) throw new Error('没有生成 HTML')
-    ok(`${label} HTML 导出 → ${mb(statSync(html).size)}`)
-  } catch (e) {
-    bad(`${label} HTML 导出失败（dist/core/export-html 等按需资源可能缺失）：${e.message}`)
-    return false
+    try {
+      const session = join(testDir, 'export-check.jsonl')
+      const html = join(testDir, 'export-check.html')
+      const header = { type: 'session', version: 3, id: randomUUID(), timestamp: new Date().toISOString(), cwd: testDir }
+      const message = { type: 'message', id: 'export01', parentId: null, timestamp: new Date().toISOString(), message: { role: 'user', content: 'export check', timestamp: Date.now() } }
+      writeFileSync(session, `${JSON.stringify(header)}\n${JSON.stringify(message)}\n`)
+      execFileSync(process.execPath, [cli, '--export', session, html], {
+        encoding: 'utf8',
+        timeout: 60000,
+        env,
+        cwd: testDir,
+        windowsHide: true
+      })
+      if (!existsSync(html) || !statSync(html).size) throw new Error('没有生成 HTML')
+      ok(`${label} HTML 导出 → ${mb(statSync(html).size)}`)
+    } catch (e) {
+      bad(`${label} HTML 导出失败（dist/core/export-html 等按需资源可能缺失）：${e.message}`)
+      return false
+    }
+    return true
+  } finally {
+    try {
+      rmSync(testDir, { recursive: true, force: true })
+    } catch {
+    }
   }
-  return true
 }
 
 const checkOnly = process.argv.includes('--check')
@@ -378,4 +387,19 @@ if (!verify('内置 pi：')) {
 const nextManifest = join(runtimeRoot, `current-${randomUUID()}.json`)
 writeFileSync(nextManifest, JSON.stringify({ generation, version: piVersion }, null, 2) + '\n')
 renameSync(nextManifest, join(runtimeRoot, 'current.json'))
-log('\n完成。新进程使用已验证的运行时；旧运行时保留给正在运行的进程。')
+try {
+  const versionsDir = join(runtimeRoot, 'versions')
+  const currentLeaf = generation.replace(/^versions\//, '')
+  const entries = readdirSync(versionsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => ({ name: entry.name, mtimeMs: statSync(join(versionsDir, entry.name)).mtimeMs }))
+    .sort((a, b) => b.mtimeMs - a.mtimeMs)
+  const keep = new Set([currentLeaf, ...entries.slice(0, 2).map((item) => item.name)])
+  for (const item of entries) {
+    if (!keep.has(item.name)) {
+      try { rmSync(join(versionsDir, item.name), { recursive: true, force: true }) } catch {}
+    }
+  }
+} catch {
+}
+log('\n完成。新进程使用已验证的运行时；最近 2 代旧运行时保留给正在运行的进程，其余已清理。')

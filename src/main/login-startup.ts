@@ -10,8 +10,9 @@ type LoginStartupApp = Pick<App, 'isPackaged' | 'getLoginItemSettings' | 'setLog
 export function loginStartup(app: LoginStartupApp, open?: unknown, runtime: Pick<NodeJS.Process, 'platform' | 'execPath' | 'env'> = process): boolean | null {
   if (open !== undefined && typeof open !== 'boolean') throw new Error('Invalid login startup setting')
   if (runtime.platform !== 'win32' || !app.isPackaged || isRestoredReadonly(runtime.env)) return null
+  if (runtime.env.PORTABLE_EXECUTABLE_DIR?.trim() || runtime.env.PORTABLE_EXECUTABLE_FILE?.trim()) return null
 
-  const path = runtime.env.PORTABLE_EXECUTABLE_FILE || (runtime.env.PORTABLE_EXECUTABLE_DIR ? '' : runtime.execPath)
+  const path = runtime.execPath
   if (!win32.isAbsolute(path)) return null
 
   const read = () => app.getLoginItemSettings({ path }).launchItems.find((entry) => entry.name === ENTRY_NAME && entry.scope === 'user')

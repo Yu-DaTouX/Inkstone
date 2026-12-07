@@ -34,6 +34,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(shared.installRestartRecord(tried, '0.3.3', '0.3.2')?.count === 1, '同一待装版本、同一起始版本的重启安装记录有效')
   ok(!shared.installRestartRecord(tried, '0.3.4', '0.3.2') && !shared.installRestartRecord(tried, '0.3.3', '0.3.1') && !shared.installRestartRecord({ ...tried, count: 'x' }, '0.3.3', '0.3.2'), '待装版本或当前版本变了、记录损坏时作废')
   ok(!shared.installRestartsExhausted(tried) && shared.installRestartsExhausted({ ...tried, count: shared.MAX_INSTALL_RESTARTS }), '重启安装达到上限才停')
+  ok(shared.compareAppVersions('0.19.3-rc.1', '0.19.3') < 0 && shared.compareAppVersions('0.19.3-rc.2', '0.19.3-rc.1') > 0 && shared.compareAppVersions('0.19.10', '0.19.9') > 0 && shared.compareAppVersions('v0.19.3', '0.19.3') === 0, 'compareAppVersions 正确比较 semver 与 prerelease')
+  const exeTried = { version: '0.3.3', from: '0.3.2', count: 2, exe: 'C:\\CopyA\\Inkstone.exe' }
+  ok(shared.installRestartRecord(exeTried, '0.3.3', '0.3.2', 'c:/copya/inkstone.exe')?.count === 2, '同一程序路径（大小写/斜杠规范化后）命中熔断记录')
+  ok(!shared.installRestartRecord(exeTried, '0.3.3', '0.3.2', 'D:\\CopyB\\Inkstone.exe'), '另一份程序路径不误命中其他安装副本的记录')
 
   const directory = await mkdtemp(join(tmpdir(), 'inkstone-startup-update-'))
   const prefsFile = join(directory, 'update-preferences.json')
@@ -155,6 +159,19 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const { call } = await launch()
     await call('download')
     ok(model.installs.length === 0, '关了自动更新时启动不安装')
+
+    // Dual-copy isolation: another copy (copy-a) stalled on 0.3.2 -> 0.3.4, while current exe launches at 0.3.4
+    const otherExe = 'c:/other-copy/inkstone.exe'
+    await writeFile(prefsFile, JSON.stringify({
+      automatic: false,
+      pending: '0.3.4',
+      pendingExe: otherExe,
+      installTriedByExe: { [otherExe]: { version: '0.3.4', from: '0.3.2', count: 2, exe: otherExe, notified: true } }
+    }))
+    model.current = '0.3.4'
+    await launch()
+    const afterOther = JSON.parse(await readFile(prefsFile, 'utf8'))
+    ok(afterOther.installTriedByExe?.[otherExe]?.count === 2 && afterOther.pendingExe === otherExe, '新版副本启动不会清掉另一份旧副本的重启熔断记录', JSON.stringify(afterOther))
   } finally {
     delete globalThis.__startupUpdate
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })

@@ -1,6 +1,6 @@
 import type { ShutdownOutcome } from './shutdown'
 
-export const UPDATE_WRITER_STEPS = ['runners', 'subagents', 'terminals'] as const
+export const UPDATE_WRITER_STEPS = ['runners', 'subagents', 'terminals', 'pi-process-trees'] as const
 
 export interface UpdatePreflightControl {
   prepare(options?: { signal?: AbortSignal }): Promise<{ install: boolean; reason: string }>

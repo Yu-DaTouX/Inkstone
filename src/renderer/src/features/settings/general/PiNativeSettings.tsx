@@ -20,7 +20,7 @@ const IDLE_TIMEOUTS = [30_000, 60_000, 120_000, 300_000, 0]
 export interface PiNativeSettingsState {
   settings: PiNativeSettings | null
   error: string
-  patch: (patch: Partial<PiNativeSettings>) => Promise<void>
+  patch: (patch: Partial<PiNativeSettings>) => Promise<boolean>
 }
 
 export function usePiNativeSettings(text: PiNativeText): PiNativeSettingsState {
@@ -46,18 +46,20 @@ export function usePiNativeSettings(text: PiNativeText): PiNativeSettingsState {
   }, [text.loadFailed])
 
   const patch = useCallback(
-    async (next: Partial<PiNativeSettings>): Promise<void> => {
+    async (next: Partial<PiNativeSettings>): Promise<boolean> => {
       try {
         const result = await window.yan.setPiNativeSettings(next)
-        if (!alive.current) return
+        if (!alive.current) return false
         if (result.ok) {
           setSettings(result.settings)
           setError('')
-        } else {
-          setError(result.error || text.saveFailed)
+          return true
         }
+        setError(result.error || text.saveFailed)
+        return false
       } catch {
         if (alive.current) setError(text.saveFailed)
+        return false
       }
     },
     [text.saveFailed]
@@ -101,7 +103,7 @@ export function PiRetryDetailRows({
   if (!settings) return null
   return (
     <>
-      <SettingsRow nested settingId="session-retry-count" label={text.retryCount} description={text.retryCountDesc}>
+      <SettingsRow nested settingId="session-retry-count" label={text.retryCount} description={`${text.retryCountDesc} ${text.effectNote}`}>
         <Segmented
           label={text.retryCount}
           value={String(settings.retryMaxRetries)}
@@ -110,7 +112,7 @@ export function PiRetryDetailRows({
           onChange={(value) => void state.patch({ retryMaxRetries: Number(value) })}
         />
       </SettingsRow>
-      <SettingsRow nested settingId="session-retry-delay" label={text.retryDelay} description={text.retryDelayDesc}>
+      <SettingsRow nested settingId="session-retry-delay" label={text.retryDelay} description={`${text.retryDelayDesc} ${text.effectNote}`}>
         <Segmented
           label={text.retryDelay}
           value={String(settings.retryBaseDelayMs)}
@@ -128,6 +130,8 @@ function ModelThinkingLevels({ state, text }: { state: PiNativeSettingsState; te
   const { lang } = useI18n()
   const models = useStore((s) => s.models)
   const levels = useMemo(() => state.settings?.modelThinkingLevels ?? {}, [state.settings])
+  const levelsRef = useRef(levels)
+  levelsRef.current = levels
   const [model, setModel] = useState('')
   const [level, setLevel] = useState('high')
   const nameOf = (key: string): string => {
@@ -135,13 +139,17 @@ function ModelThinkingLevels({ state, text }: { state: PiNativeSettingsState; te
     return hit?.name || key
   }
   const choices = models.filter((m) => !levels[`${m.provider}/${m.id}`])
-  const write = (next: Record<string, string>): Promise<void> => state.patch({ modelThinkingLevels: next })
+  const write = (mutate: (current: Record<string, string>) => Record<string, string>): Promise<boolean> => {
+    const next = mutate(levelsRef.current)
+    levelsRef.current = next
+    return state.patch({ modelThinkingLevels: next })
+  }
   const entries = Object.entries(levels).sort(([a], [b]) => a.localeCompare(b))
 
   return (
     <SettingsGroup
       title={text.thinking}
-      description={entries.length ? text.thinkingDesc : `${text.thinkingDesc}${lang === 'en-US' ? ' ' : ''}${text.thinkingEmpty}`}
+      description={`${entries.length ? text.thinkingDesc : `${text.thinkingDesc}${lang === 'en-US' ? ' ' : ''}${text.thinkingEmpty}`}${lang === 'en-US' ? ' ' : ''}${text.effectNote}`}
       settingId="models-thinking-levels"
     >
       {entries.map(([key, value]) => (
@@ -150,7 +158,7 @@ function ModelThinkingLevels({ state, text }: { state: PiNativeSettingsState; te
             <Select
               aria-label={`${text.thinkingLevel} · ${nameOf(key)}`}
               selectedKey={value}
-              onSelectionChange={(next) => void write({ ...levels, [key]: String(next) })}
+              onSelectionChange={(next) => void write((cur) => ({ ...cur, [key]: String(next) }))}
               data-testid="v3-pi-thinking-level"
             >
               {THINKING_LEVELS.map((item) => (
@@ -162,9 +170,11 @@ function ModelThinkingLevels({ state, text }: { state: PiNativeSettingsState; te
             <Button
               variant="danger"
               onPress={() => {
-                const next = { ...levels }
-                delete next[key]
-                void write(next)
+                void write((cur) => {
+                  const next = { ...cur }
+                  delete next[key]
+                  return next
+                })
               }}
               data-testid="v3-pi-thinking-remove"
             >
@@ -205,7 +215,10 @@ function ModelThinkingLevels({ state, text }: { state: PiNativeSettingsState; te
             variant="secondary"
             isDisabled={!model}
             onPress={() => {
-              void write({ ...levels, [model]: level }).then(() => setModel(''))
+              const picked = model
+              void write((cur) => ({ ...cur, [picked]: level })).then((saved) => {
+                if (saved) setModel('')
+              })
             }}
             data-testid="v3-pi-thinking-add"
           >
@@ -227,7 +240,7 @@ export function PiSessionGroups({ state, text }: { state: PiNativeSettingsState;
   ]
   return (
     <>
-      <SettingsGroup title={text.requests}>
+      <SettingsGroup title={text.requests} description={text.effectNote}>
         <SettingsRow settingId="session-idle-timeout" label={text.idleTimeout} description={text.idleTimeoutDesc}>
           <Segmented
             label={text.idleTimeout}
@@ -246,7 +259,7 @@ export function PiSessionGroups({ state, text }: { state: PiNativeSettingsState;
         </SettingsRow>
       </SettingsGroup>
 
-      <SettingsGroup title={text.images}>
+      <SettingsGroup title={text.images} description={text.effectNote}>
         <SettingsRow settingId="session-images-resize" label={text.imagesAutoResize} description={text.imagesAutoResizeDesc}>
           <Switch
             aria-label={text.imagesAutoResize}

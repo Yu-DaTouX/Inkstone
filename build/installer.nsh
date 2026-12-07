@@ -111,15 +111,15 @@ Function un.yanUnWelcomeCreate
     StrCpy $YanPurgeTitle "Uninstall Inkstone"
     StrCpy $YanPurgeBody "Inkstone will be removed from this computer: the program folder, shortcuts and the inkstone:// link."
     StrCpy $YanPurgeBoxLabel "Also delete local data (chats, attachments, sign-ins)"
-    StrCpy $YanPurgeHint "Deletes $APPDATA\yan-desktop, $LOCALAPPDATA\yan-desktop-updater and $PROFILE\.pi\agent. The last one holds chats, attachments, checkpoints, skills, plugins, browser sign-ins and model logins; the pi command line uses it too. Data moved to another drive is deleted there. This cannot be undone."
-    StrCpy $YanPurgeAsk "Delete all local Inkstone data?$\r$\n$\r$\nChats, attachments, checkpoints and sign-ins will be erased permanently, and the pi command line will need to sign in again.$\r$\n$\r$\nYes deletes the data. No keeps it and only removes the program."
+    StrCpy $YanPurgeHint "Deletes $APPDATA\yan-desktop (window state and built-in browser sign-ins), $LOCALAPPDATA\yan-desktop-updater and $PROFILE\.inkstone (chats, attachments, checkpoints, skills, plugins and model logins). Data moved to another drive is deleted there. Standalone pi CLI data in $PROFILE\.pi\agent is NOT touched. This cannot be undone."
+    StrCpy $YanPurgeAsk "Delete all local Inkstone data?$\r$\n$\r$\nChats, attachments, checkpoints and sign-ins will be erased permanently (standalone pi CLI data in .pi\agent is kept).$\r$\n$\r$\nYes deletes the data. No keeps it and only removes the program."
     StrCpy $YanPurgeFail "Some local data could not be deleted. You can remove it by hand. Details:"
   ${Else}
     StrCpy $YanPurgeTitle "卸载 砚 · Inkstone"
     StrCpy $YanPurgeBody "即将从这台电脑卸载砚：程序目录、快捷方式和 inkstone:// 链接会被删除。"
     StrCpy $YanPurgeBoxLabel "同时删除本机数据（会话、附件、登录信息）"
-    StrCpy $YanPurgeHint "会删除 $APPDATA\yan-desktop、$LOCALAPPDATA\yan-desktop-updater 和 $PROFILE\.pi\agent。后者保存会话记录、附件、检查点、技能与插件、浏览器登录态和模型登录，pi 命令行也共用它。迁移过数据位置的，会删除迁移后的目录。删除后无法恢复。"
-    StrCpy $YanPurgeAsk "确定要删除本机数据吗？$\r$\n$\r$\n会话记录、附件、检查点和登录信息都会被永久删除，无法恢复；pi 命令行也需要重新登录。$\r$\n$\r$\n选择「是」删除数据，选择「否」保留数据，只卸载程序。"
+    StrCpy $YanPurgeHint "会删除 $APPDATA\yan-desktop（窗口状态与内置浏览器登录态）、$LOCALAPPDATA\yan-desktop-updater 和 $PROFILE\.inkstone（会话记录、附件、检查点、技能、插件与模型登录）。迁移过数据位置的，会删除迁移后的目录。不会影响独立的 pi 命令行数据（$PROFILE\.pi\agent）。删除后无法恢复。"
+    StrCpy $YanPurgeAsk "确定要删除本机数据吗？$\r$\n$\r$\n会话记录、附件、检查点和登录信息都会被永久删除，无法恢复（独立的 pi 命令行数据会保留）。$\r$\n$\r$\n选择「是」删除数据，选择「否」保留数据，只卸载程序。"
     StrCpy $YanPurgeFail "部分本机数据未能删除，可以手动清理。详情："
   ${EndIf}
 
@@ -163,10 +163,14 @@ FunctionEnd
       DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}"
       DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${APP_ID}"
     ${endIf}
-    DeleteRegKey HKCU "Software\Google\Chrome\NativeMessagingHosts\app.inkstone.browser_bridge"
-    DeleteRegKey HKCU "Software\Microsoft\Edge\NativeMessagingHosts\app.inkstone.browser_bridge"
-    DeleteRegKey HKCU "Software\Mozilla\NativeMessagingHosts\app.inkstone.browser_bridge"
-    DeleteRegKey HKCU "Software\Classes\inkstone"
+    ReadRegStr $1 HKCU "Software\Classes\inkstone\shell\open\command" ""
+    ${if} $1 == '$\"$INSTDIR\${APP_EXECUTABLE_FILENAME}$\" $\"%1$\"'
+    ${orIf} $1 == "$INSTDIR\${APP_EXECUTABLE_FILENAME} $\"%1$\""
+      DeleteRegKey HKCU "Software\Classes\inkstone"
+      DeleteRegKey HKCU "Software\Google\Chrome\NativeMessagingHosts\app.inkstone.browser_bridge"
+      DeleteRegKey HKCU "Software\Microsoft\Edge\NativeMessagingHosts\app.inkstone.browser_bridge"
+      DeleteRegKey HKCU "Software\Mozilla\NativeMessagingHosts\app.inkstone.browser_bridge"
+    ${endIf}
 !ifdef BUILD_UNINSTALLER
     ${if} $YanPurgeConfirm == 1
       DetailPrint "Deleting local data..."

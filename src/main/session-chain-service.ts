@@ -1,6 +1,8 @@
 import { pick } from '../shared/ui-lang'
 import { join } from 'node:path'
 import { YAN_DIR } from './paths'
+import { readSessionId } from './artifacts'
+import { isRestoredReadonly } from './restored-readonly'
 import { atomicWriteFile } from './atomic-write'
 import { readPersistedJson, validatePersistedDocument } from './persisted-document'
 import {
@@ -11,6 +13,7 @@ import {
   createChain,
   isRepresentative,
   normalizeChainKey,
+  reconcileSessionChains,
   sanitizeSessionChains,
   type SessionChain
 } from '../shared/session-chain'
@@ -79,17 +82,21 @@ export class SessionChainStore {
       const current = chainForFile(this.doc.chains, from)
       if (existingTo && existingTo !== current) return existingTo
 
+      const [fromId, toId] = await Promise.all([
+        readSessionId(fromFile).catch(() => null),
+        readSessionId(toFile).catch(() => null)
+      ])
       const at = this.now()
       let next: SessionChain
       if (current) {
-        const appended = appendSegment(current, { sessionFile: to, startedAt: at, handoffId })
+        const appended = appendSegment(current, { sessionFile: to, ...(toId ? { sessionId: toId } : {}), startedAt: at, handoffId })
         if (appended === current) return current
         next = { ...appended, updatedAt: at }
         this.doc.chains = this.doc.chains.map((chain) => (chain === current ? next : chain))
       } else {
-        const base = createChain({ sessionFile: from, startedAt: at, handoffId: null })
+        const base = createChain({ sessionFile: from, ...(fromId ? { sessionId: fromId } : {}), startedAt: at, handoffId: null })
         if (!base) return null
-        const appended = appendSegment(base, { sessionFile: to, startedAt: at, handoffId })
+        const appended = appendSegment(base, { sessionFile: to, ...(toId ? { sessionId: toId } : {}), startedAt: at, handoffId })
         next = { ...appended, updatedAt: at }
         this.doc.chains = [...this.doc.chains, next]
       }
@@ -103,6 +110,22 @@ export class SessionChainStore {
   representativeOf(sessionFile: string): string | null {
     const chain = this.chainOf(sessionFile)
     return chain ? (chainRepresentative(chain)?.sessionFile ?? null) : normalizeChainKey(sessionFile)
+  }
+
+  async reconcileSessions(sessions: ReadonlyArray<{ id: string; path: string }>): Promise<boolean> {
+    if (!sessions.length) return false
+    return this.enqueue(async () => {
+      await this.load()
+      if (this.loadError || !this.doc.chains.length) return false
+      const { chains, changed } = reconcileSessionChains(this.doc.chains, sessions)
+      if (!changed) return false
+      this.doc.chains = chains
+      this.doc.updatedAt = this.now()
+      if (!isRestoredReadonly()) {
+        await this.persist().catch(() => undefined)
+      }
+      return true
+    })
   }
 
   async forget(sessionFile: string): Promise<boolean> {

@@ -1781,7 +1781,14 @@ export interface YanBridge {
   copyImage(dataUrl: string): Promise<{ ok: boolean; error?: string }>
   stashImages(images: Array<{ data: string; mimeType: string }>): Promise<string[]>
   saveImage(dataUrl: string, suggestedName?: string): Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }>
-  backup(action: import('./data-backup').BackupAction): Promise<import('./data-backup').BackupResult>
+  backup(
+    action: import('./data-backup').BackupAction,
+    options?: import('./data-backup').BackupActionOptions
+  ): Promise<import('./data-backup').BackupResult>
+  autoBackups: {
+    list(): Promise<import('./data-backup').AutoBackupEntry[]>
+    trash(path: string): Promise<{ ok: boolean; error?: string }>
+  }
   storage: {
     info(): Promise<StorageInfoView>
     pick(): Promise<string | null>

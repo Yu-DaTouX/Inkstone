@@ -674,19 +674,35 @@ export const useStore = create<Store>((rawSet, get) => {
       approvalChanges.clear()
       approvalsBootstrapped = true
     }).catch(() => undefined)
+    const pushUpdateNotice = (status: { phase: string; latest?: string }): void => {
+      if (status.phase !== 'available' && status.phase !== 'manual' && status.phase !== 'downloaded') return
+      set({
+        notices: [
+          ...get().notices.filter((n) => n.id !== 'app-update'),
+          { id: 'app-update', type: 'info', text: status.latest ?? '', at: Date.now(), action: 'app-update' }
+        ]
+      })
+    }
+    const watchDownloadingUpdate = (attempts = 0): void => {
+      if (attempts >= 60) return
+      window.setTimeout(() => {
+        void window.yan.appUpdate
+          .status()
+          .then((next) => {
+            if (next.phase === 'downloading') watchDownloadingUpdate(attempts + 1)
+            else pushUpdateNotice(next)
+          })
+          .catch(() => undefined)
+      }, 5000)
+    }
     void window.yan.appUpdate
       .status()
       .then((status) => status.automatic && status.packaged && (status.phase === 'checking' || status.phase === 'idle')
         ? window.yan.appUpdate.check()
         : status)
       .then((status) => {
-        if (status.phase !== 'available' && status.phase !== 'manual') return
-        set({
-          notices: [
-            ...get().notices.filter((n) => n.id !== 'app-update'),
-            { id: 'app-update', type: 'info', text: status.latest ?? '', at: Date.now(), action: 'app-update' }
-          ]
-        })
+        if (status.phase === 'downloading') watchDownloadingUpdate()
+        else pushUpdateNotice(status)
       })
       .catch(() => undefined)
     void get().loadZoom()

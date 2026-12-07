@@ -4,7 +4,8 @@ import type { RunnerRegistry } from '../runners'
 import type { RunnerVisibility } from '../runner-reclaim'
 import type { ApprovalBroker } from '../approval-broker'
 import type { LineModel } from '../native-compaction-line'
-import type { ExpectedRuntimeOwner, MainPush, YanBridge, QueueEditOp, QueueSnapshot, QueueState } from '../../shared/ipc'
+import type { ExpectedRuntimeOwner, MainPush, YanBridge, QueueEditOp, QueueMode, QueueSnapshot, QueueState } from '../../shared/ipc'
+import { writePiRuntimePref } from '../pi-runtime-prefs'
 import type { RuntimeRef } from '../../shared/runs'
 import type { IpcChannel } from '../../shared/ipc-channels'
 import { pick } from '../../shared/ui-lang'
@@ -225,19 +226,19 @@ export function registerAgentIpc(ipc: IpcRegistrar, deps: AgentIpcDeps): void {
 
   handle(
     'yan:setAutoCompaction',
-    async (enabled: boolean) => applyToAllAgents((agent) => agent.setAutoCompaction(enabled))
+    async (enabled: boolean) => ac() ? applyToAllAgents((agent) => agent.setAutoCompaction(enabled)) : writePiRuntimePref({ autoCompaction: !!enabled })
   )
   handle(
     'yan:setAutoRetry',
-    async (enabled: boolean) => applyToAllAgents((agent) => agent.setAutoRetry(enabled))
+    async (enabled: boolean) => ac() ? applyToAllAgents((agent) => agent.setAutoRetry(enabled)) : writePiRuntimePref({ autoRetry: !!enabled })
   )
   handle(
     'yan:setSteeringMode',
-    async (mode: string) => applyToAllAgents((agent) => agent.setSteeringMode(mode))
+    async (mode: string) => ac() ? applyToAllAgents((agent) => agent.setSteeringMode(mode)) : writePiRuntimePref({ steeringMode: (mode === 'all' ? 'all' : 'one-at-a-time') as QueueMode })
   )
   handle(
     'yan:setFollowUpMode',
-    async (mode: string) => applyToAllAgents((agent) => agent.setFollowUpMode(mode))
+    async (mode: string) => ac() ? applyToAllAgents((agent) => agent.setFollowUpMode(mode)) : writePiRuntimePref({ followUpMode: (mode === 'all' ? 'all' : 'one-at-a-time') as QueueMode })
   )
   handle(
     'yan:abortRetry',

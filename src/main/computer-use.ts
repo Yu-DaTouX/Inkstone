@@ -232,13 +232,34 @@ export async function enableComputerUse(permissionMode: unknown = DEFAULT_PERMIS
 export async function refreshComputerUseEntry(permissionMode: unknown = DEFAULT_PERMISSION_MODE): Promise<boolean> {
   if (process.platform !== 'win32') return false
   const args = serverArgs(permissionMode)
+  const detectedUvx = findUvx()
+  const resolvedCommand = (existing: unknown): string | undefined => {
+    const text = typeof existing === 'string' ? existing.trim() : ''
+    if (!text) return detectedUvx ?? undefined
+    if (/[\\/]/.test(text) && !existsSync(text) && detectedUvx) return detectedUvx
+    return text
+  }
   return serializeServerWrite(async () => {
     const { shape, list, raw } = await readRawServers()
     if (!list.some(isOurs)) return false
     await ensureWindowsMcpConfigs()
-    const stale = list.some((item) => isOurs(item) && JSON.stringify((item as { args?: unknown }).args) !== JSON.stringify(args))
+    const stale = list.some((item) => {
+      if (!isOurs(item)) return false
+      const entry = item as { args?: unknown; command?: unknown }
+      const nextCommand = resolvedCommand(entry.command)
+      return JSON.stringify(entry.args) !== JSON.stringify(args) || (nextCommand !== undefined && nextCommand !== entry.command)
+    })
     if (!stale) return false
-    await writeServers(shape, raw, list.map((item) => (isOurs(item) ? { ...(item as object), args } : item)))
+    await writeServers(
+      shape,
+      raw,
+      list.map((item) => {
+        if (!isOurs(item)) return item
+        const entry = item as { command?: unknown }
+        const nextCommand = resolvedCommand(entry.command)
+        return { ...(item as object), ...(nextCommand !== undefined ? { command: nextCommand } : {}), args }
+      })
+    )
     return true
   })
 }

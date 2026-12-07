@@ -20,6 +20,7 @@ import { accountQuotaReport, consumeResetCredit, invalidateAccountQuotaReport } 
 import { captureActiveCodexAccount, clearCodexAccounts, listCodexAccounts, removeCodexAccount, switchCodexAccount } from '../codex-accounts'
 import { captureActiveOAuthAccount, clearOAuthAccounts, listOAuthAccounts, removeOAuthAccount, renameOAuthAccount, switchOAuthAccount } from '../oauth-accounts'
 import { supportsOAuthAccounts } from '../../shared/oauth-accounts'
+import { isRestoredReadonly, restoredReadonlyMessage } from '../restored-readonly'
 
 export interface AuthIpcDeps {
   restartAgent(reason: string): Promise<void>
@@ -35,6 +36,7 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
     return listAuthProviders({ cmd: probe.cmd, args: probe.args }, !!deep)
   })
   const saveKey = async (provider: string, key: string, label?: string): Promise<{ ok: boolean; error?: string }> => {
+    if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
     const saved = await captureActiveOAuthAccount(provider)
     const r = await addApiKey(provider, key, label, saved?.credential)
     if (r.ok) {
@@ -45,6 +47,7 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
   }
   handle('yan:setApiKey', saveKey)
   handle('yan:clearAuth', async (provider: string) => {
+    if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
     const r = provider === 'openai-codex' ? await clearCodexAccounts()
       : supportsOAuthAccounts(provider) ? await clearOAuthAccounts(provider) : await clearAuth(provider)
     if (r.ok) {
@@ -60,6 +63,7 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
     saveKey(String(provider ?? ''), String(key ?? ''), typeof label === 'string' ? label : undefined)
   )
   handle('yan:switchApiKey', async (provider: unknown, id: unknown) => {
+    if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
     const saved = await captureActiveOAuthAccount(String(provider ?? ''))
     const r = await switchApiKey(String(provider ?? ''), String(id ?? ''), saved?.credential)
     if (r.ok) {
@@ -68,8 +72,11 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
     }
     return r
   })
-  handle('yan:renameApiKey', async (provider: unknown, id: unknown, label: unknown) => renameApiKey(String(provider ?? ''), String(id ?? ''), String(label ?? '')))
+  handle('yan:renameApiKey', async (provider: unknown, id: unknown, label: unknown) =>
+    isRestoredReadonly() ? { ok: false, error: restoredReadonlyMessage() } : renameApiKey(String(provider ?? ''), String(id ?? ''), String(label ?? ''))
+  )
   handle('yan:removeApiKey', async (provider: unknown, id: unknown) => {
+    if (isRestoredReadonly()) return { ok: false, wasActive: false, error: restoredReadonlyMessage() }
     const r = await removeApiKey(String(provider ?? ''), String(id ?? ''))
     if (r.ok) {
       invalidateAccountQuotaReport()
@@ -165,6 +172,7 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
   })
 
   handle('yan:codexLogin', async () => {
+    if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
     try {
       await captureActiveCodexAccount()
     } catch (error) {
@@ -187,6 +195,7 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
   })
 
   handle('yan:oauthLogin', async (provider: string) => {
+    if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
     if (!supportsOAuthAccounts(provider)) return { ok: false, error: pick('这个服务不支持应用内登录', 'This service does not support in-app sign-in') }
     try {
       const savedKey = await captureActiveApiKey(provider)
@@ -218,6 +227,7 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
 
   handle('yan:oauthAccounts', async () => listOAuthAccounts())
   handle('yan:oauthAccountSwitch', async (provider: string, key: string) => {
+    if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
     if (!supportsOAuthAccounts(provider)) return { ok: false, error: pick('这个服务不支持订阅账号管理', 'This service does not support subscription account management') }
     const saved = await captureActiveApiKey(provider)
     if (!saved.ok) return saved
@@ -242,6 +252,7 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
   handle('yan:accountResetCredit', async (provider: unknown, key: unknown, creditId: unknown) => consumeResetCredit(String(provider ?? ''), String(key ?? ''), String(creditId ?? '')))
   handle('yan:codexAccounts', async () => listCodexAccounts())
   handle('yan:codexAccountSwitch', async (key: unknown) => {
+    if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
     const r = await switchCodexAccount(String(key ?? ''))
     if (r.ok) {
       invalidateAccountQuotaReport()

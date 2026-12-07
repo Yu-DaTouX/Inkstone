@@ -18,16 +18,26 @@ export async function runAppUpdateTests(ok) {
       builder.onResolve({ filter: /^(electron|electron-updater)$/ }, ({ path }) => ({ path, namespace: 'update-host' }))
       builder.onLoad({ filter: /.*/, namespace: 'update-host' }, ({ path }) => ({ contents: path === 'electron' ? `const m=globalThis.__inkstoneUpdateTest;export const app={getVersion:()=> '0.3.2',getPath:()=>m.directory,get isPackaged(){return m.packaged}};export const net={fetch:async(url,init)=>{m.calls++;await new Promise(r=>setTimeout(r,10));if(m.fetch)return m.fetch(String(url),init);return {ok:true,json:async()=>m.release}}};export class BrowserWindow{static getAllWindows(){return []}};export const dialog={showMessageBox:async()=>({response:m.dialogResponse}),showErrorBox(){}}` : `import {EventEmitter} from 'node:events';const m=globalThis.__inkstoneUpdateTest;export const autoUpdater=new EventEmitter();autoUpdater.setFeedURL=()=>{};autoUpdater.checkForUpdates=async()=>{if(m.feedFails)throw new Error('no latest.yml');return {updateInfo:{version:m.release.tag_name.slice(1)}}};autoUpdater.downloadUpdate=async()=>{autoUpdater.emit('download-progress',{percent:50});autoUpdater.emit('update-downloaded')};autoUpdater.quitAndInstall=(...args)=>{m.installs.push(args);if(m.installFails)autoUpdater.emit('error',new Error('installer unavailable'))};globalThis.__inkstoneTestUpdater=autoUpdater;` }))
     } }] })
-    const { registerAppUpdate } = await import('../out/test/app-update.mjs')
+    const { registerAppUpdate, registerReadonlyAppUpdate } = await import('../out/test/app-update.mjs')
+    const readonlyHandlers = new Map()
+    const callsBeforeReadonly = model.calls
+    registerReadonlyAppUpdate({ handle: (channel, fn) => readonlyHandlers.set(channel, fn) })
+    const readonlyStatus = await readonlyHandlers.get('yan:update:status')()
+    const readonlyCheck = await readonlyHandlers.get('yan:update:check')()
+    const readonlyInstall = await readonlyHandlers.get('yan:update:install')()
+    ok(readonlyStatus.automatic === false && readonlyCheck.phase === 'idle' && readonlyInstall.ok === false && model.calls === callsBeforeReadonly, '只读恢复窗口禁用更新检查与安装且不发起网络请求')
+
     const handlers = new Map(); let busy = false
     const exits = []
     const backups = []
+    const signals = []
     let backupFails = false
     const control = registerAppUpdate({ handle: (channel, fn) => handlers.set(channel, fn) }, () => busy, async (source) => {
       exits.push(source)
       return true
-    }, async (interactive) => {
+    }, async (interactive, signal) => {
       backups.push(interactive)
+      signals.push(signal)
       if (backupFails) throw new Error('disk full')
       return { path: 'fixture-backup' }
     })
@@ -96,7 +106,7 @@ export async function runAppUpdateTests(ok) {
     ok(!control.installAfterShutdown() && model.installs.length === 0, '取消已准备的安装不会启动安装器')
     backupFails = false
     const ordinary = await control.prepareInstallOnQuit()
-    ok(ordinary.install && updater.autoInstallOnAppQuit === false && model.installs.length === 0, '普通退出预检只授权，不开启自动退出安装，也不提前启动安装器')
+    ok(ordinary.install && updater.autoInstallOnAppQuit === false && model.installs.length === 0 && signals.at(-1) instanceof AbortSignal, '普通退出预检只授权，不开启自动退出安装，也不提前启动安装器，并透传 AbortSignal')
     ok(control.installAfterShutdown() && !control.installAfterShutdown() && JSON.stringify(model.installs) === '[[true,false]]', '普通退出显式静默安装一次，不自动重启')
 
     await run('automatic', false)
@@ -116,6 +126,36 @@ export async function runAppUpdateTests(ok) {
     ok((await control.prepareInstallOnQuit()).install && backups.length === backupCount, '手动安装即使关闭自动更新也可获授权，复用刚完成的备份')
     model.installFails = true
     ok(!control.installAfterShutdown() && !control.installAfterShutdown() && JSON.stringify(model.installs) === '[[true,false],[true,true]]', '手动安装要求重启；同步启动失败时只尝试一次，并允许正常退出')
+
+    // Download failure sets failedStage='download', prefers autoUpdater.netSession.fetch, and allows retry
+    model.installFails = false
+    model.packaged = true
+    model.release = { tag_name: 'v0.3.4', assets: [{ name: 'latest.yml' }], html_url: 'https://github.com/Yu-DaTouX/Inkstone/releases/tag/v0.3.4' }
+    updater.removeAllListeners()
+    const origDownload = updater.downloadUpdate
+    const retryHandlers = new Map()
+    registerAppUpdate({ handle: (channel, fn) => retryHandlers.set(channel, fn) }, () => false, async () => false, async () => ({ path: 'fixture-backup' }))
+    await retryHandlers.get('yan:update:automatic')(false)
+    let sessionFetched = 0
+    updater.netSession = {
+      fetch: async () => {
+        sessionFetched += 1
+        return { ok: true, json: async () => model.release }
+      }
+    }
+    const checkedViaSession = await retryHandlers.get('yan:update:check')()
+    ok(checkedViaSession.phase === 'available' && sessionFetched === 1, '优先复用 electron-updater 独立会话发起更新检查以兼容系统代理', JSON.stringify({ checkedViaSession, sessionFetched }))
+    delete updater.netSession
+    updater.downloadUpdate = async () => { throw new Error('network reset') }
+    await retryHandlers.get('yan:update:download')()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    const dlErr = await retryHandlers.get('yan:update:status')()
+    ok(dlErr.phase === 'error' && dlErr.failedStage === 'download' && dlErr.error.includes('network reset'), '下载失败标记 failedStage=download', JSON.stringify(dlErr))
+    updater.downloadUpdate = origDownload
+    await retryHandlers.get('yan:update:download')()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    const dlRetry = await retryHandlers.get('yan:update:status')()
+    ok(dlRetry.phase === 'downloaded' && dlRetry.failedStage === undefined, '下载失败后可直接点重试下载并恢复为 downloaded', JSON.stringify(dlRetry))
   } finally {
     delete globalThis.__inkstoneUpdateTest; delete globalThis.__inkstoneTestUpdater
     await rm(directory, { recursive: true, force: true })

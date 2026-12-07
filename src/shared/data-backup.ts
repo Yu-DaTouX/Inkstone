@@ -1,12 +1,20 @@
-export type BackupAction = 'create' | 'verify' | 'restore' | 'open-restored'
+export type BackupAction = 'create' | 'verify' | 'restore' | 'open-restored' | 'apply'
 
-export type BackupPartId = 'sessions' | 'attachments' | 'artifacts' | 'session-quotes'
+export interface BackupActionOptions {
+  passphrase?: string
+  sourcePath?: string
+  skipCredentials?: boolean
+}
+
+export type BackupPartId = 'sessions' | 'attachments' | 'artifacts' | 'session-quotes' | 'checkpoints' | 'subagents'
 
 export const BACKUP_PART_LABELS: Record<BackupPartId, { zh: string; en: string }> = {
   sessions: { zh: '会话记录', en: 'Session records' },
   attachments: { zh: '附件', en: 'Attachments' },
   artifacts: { zh: '成果文件', en: 'Artifacts' },
-  'session-quotes': { zh: '引用片段', en: 'Quoted snippets' }
+  'session-quotes': { zh: '引用片段', en: 'Quoted snippets' },
+  checkpoints: { zh: '回退检查点', en: 'Checkpoints' },
+  subagents: { zh: '子智能体记录', en: 'Subagent records' }
 }
 
 export interface BackupPartUsage {
@@ -38,9 +46,21 @@ export interface BackupSummary {
   createdAt: string
   files: number
   bytes: number
+  hasCredentials?: boolean
+  applied?: boolean
   damagedRecords?: DamagedSessionRecords[]
   skipped?: BackupPartUsage[]
   changed?: BackupChange[]
   changedTotal?: number
 }
-export type BackupResult = { ok: true; summary: BackupSummary } | { ok: false; cancelled?: boolean; error?: string }
+
+export interface AutoBackupEntry {
+  path: string
+  createdAt: string
+  files: number
+  bytes: number
+  partial?: boolean
+  hasCredentials?: boolean
+}
+
+export type BackupResult = { ok: true; summary: BackupSummary } | { ok: false; cancelled?: boolean; error?: string; path?: string }

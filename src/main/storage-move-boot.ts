@@ -1,7 +1,9 @@
 import { app, BrowserWindow, dialog, nativeTheme } from 'electron'
 import { escapeHtml } from '../shared/escape'
-import { ELECTRON_USER_DATA_DIR } from './paths'
-import { assertStorageStartupSafe, hasPendingStorageMove, runPendingStorageMove, type StorageMoveProgress, type StorageMoveResult } from './storage-move'
+import { resolve } from 'node:path'
+import { ELECTRON_USER_DATA_DIR, INKSTONE_ROOT } from './paths'
+import { pendingLegacyPiMigration, runLegacyPiMigration } from './legacy-pi-migration'
+import { assertStorageStartupSafe, hasPendingStorageMove, runPendingStorageMove, type StorageMoveProgress } from './storage-move'
 
 type MoveText = typeof ZH
 
@@ -76,7 +78,9 @@ function closeWhenAppWindowShows(window: BrowserWindow): void {
   app.on('browser-window-created', watch)
 }
 
-async function moveWithProgressWindow(): Promise<void> {
+async function runBootTaskWithProgressWindow(
+  task: (onProgress: (progress: StorageMoveProgress) => void) => Promise<{ ok: boolean; error?: string; leftover?: string } | undefined>
+): Promise<void> {
   const text = app.getLocale().toLowerCase().startsWith('zh') ? ZH : EN
   const dark = nativeTheme.shouldUseDarkColors
   let finished = false
@@ -118,12 +122,19 @@ async function moveWithProgressWindow(): Promise<void> {
     void window.webContents.executeJavaScript(`window.update&&window.update(${JSON.stringify(progressView(text, progress))})`).catch(() => {})
   }
 
-  let result: StorageMoveResult | undefined
+  let result: { ok: boolean; error?: string; leftover?: string; to?: string } | undefined
   try {
-    result = await runPendingStorageMove(onProgress)
+    result = await task(onProgress)
   } finally {
     finished = true
     app.off('second-instance', focus)
+  }
+  if (result?.ok && result.to && resolve(result.to).toLowerCase() !== resolve(INKSTONE_ROOT).toLowerCase()) {
+    if (typeof app.relaunch === 'function' && typeof app.exit === 'function') {
+      app.relaunch()
+      app.exit(0)
+      return
+    }
   }
   if (result && !result.ok && !window.isDestroyed()) {
     // A relaunched process may not own the foreground, so the failure box would open behind other apps while startup waits on it.
@@ -151,7 +162,14 @@ if (ELECTRON_USER_DATA_DIR) app.setPath('userData', ELECTRON_USER_DATA_DIR)
 export const storageMoveReady: Promise<void> =
   app.requestSingleInstanceLock()
     ? app.whenReady().then(async () => {
-      if (hasPendingStorageMove()) await moveWithProgressWindow()
+      if (hasPendingStorageMove()) {
+        await runBootTaskWithProgressWindow((onProgress) => runPendingStorageMove(onProgress))
+      } else {
+        const legacyPlan = pendingLegacyPiMigration()
+        if (legacyPlan) {
+          await runBootTaskWithProgressWindow((onProgress) => runLegacyPiMigration(legacyPlan, onProgress))
+        }
+      }
       assertStorageStartupSafe()
     })
     : Promise.resolve()

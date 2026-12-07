@@ -60,4 +60,13 @@ await runSuite(import.meta.url, async (ok, compile) => {
   await mod.rememberSession({ sessionId: 'layout-2', sessionFile: missing, cwd: 'C:/work', opened: true })
   const fromLayout = await mod.restorePreviousSession()
   ok(fromLayout?.sessionFile === done && fromLayout.interrupted === false, '没有快照时按最近打开的会话恢复')
+
+  const moved = sessionFile('moved', [JSON.stringify({ type: 'session', id: 'sid-moved-1' }), line('user'), line('assistant', { stopReason: 'stop' })])
+  await mod.writeExitSnapshot('save', [{ ...status('E:\\inkstone-data\\pi-agent\\sessions\\--C--work--\\moved.jsonl', false), sessionId: 'sid-moved-1' }])
+  const relocatedByTail = await mod.restorePreviousSession()
+  ok(relocatedByTail?.sessionFile === moved && relocatedByTail.interrupted === false, '便携换盘符后按尾路径自动恢复退出快照会话')
+
+  await mod.writeExitSnapshot('save', [{ ...status('E:\\old\\--other--\\renamed.jsonl', false), sessionId: 'sid-moved-1' }])
+  const relocatedById = await mod.restorePreviousSession()
+  ok(relocatedById?.sessionFile === moved && relocatedById.interrupted === false, '旧路径改名后按 sessionId 自动恢复退出快照会话')
 })

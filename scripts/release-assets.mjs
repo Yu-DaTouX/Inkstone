@@ -11,8 +11,7 @@ mkdirSync(out, { recursive: true })
 const pairs = [
   [`砚-${version}-setup.exe`, `Inkstone-${version}-win-1-setup.exe`],
   [`砚-${version}-setup.exe.blockmap`, `Inkstone-${version}-win-1-setup.exe.blockmap`],
-  [`砚-${version}-portable.exe`, `Inkstone-${version}-win-2-portable.exe`],
-  [`砚-${version}-portable-fast.zip`, `Inkstone-${version}-win-3-portable-fast.zip`]
+  [`砚-${version}-portable.exe`, `Inkstone-${version}-win-2-portable.exe`]
 ]
 for (const [from, to] of pairs) {
   if (!existsSync(join(source, from))) throw new Error(`缺少打包产物：${join(source, from)}`)

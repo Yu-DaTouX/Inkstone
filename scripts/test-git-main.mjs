@@ -91,6 +91,8 @@ async function runGitRuntime() {
     const slashes = (value) => value.split(String.fromCharCode(92)).join('/')
     assert.equal(slashes(runtime.managedGitRootFor('C:/Users/zhang/.pi/agent/yan', 'D:/PD')), 'C:/Users/zhang/.pi/agent/yan/tools/git')
     assert.equal(slashes(runtime.managedGitRootFor('C:/Users/张三/.pi/agent/yan', 'D:/PD')), 'D:/PD/Inkstone/tools/git')
+    assert.equal(slashes(runtime.managedGitRootFor('E:/inkstone-data/yan', 'D:/PD', 'E:/')), 'E:/inkstone-data/yan/tools/git')
+    assert.equal(slashes(runtime.managedGitRootFor('E:/砚数据/yan', 'D:/PD', 'E:/')), 'E:/.inkstone-tools/git')
 
     console.log('git-runtime: ok')
   } finally {

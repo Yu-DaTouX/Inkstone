@@ -361,6 +361,7 @@ export async function remoteSnapshot(): Promise<Record<string, unknown>> {
 
 export async function filterChainRepresentatives(list: SessionSummary[]): Promise<SessionSummary[]> {
   await host.sessionChains.load()
+  await host.sessionChains.reconcileSessions(list).catch(() => false)
   const chains = host.sessionChains.chains()
   if (!chains.length) return list
   const out: SessionSummary[] = []

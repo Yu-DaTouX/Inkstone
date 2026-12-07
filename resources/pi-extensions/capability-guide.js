@@ -72,7 +72,7 @@ const VISUAL_SECTION = 'inkstone_visual_answer'
 
 function desktopSetting(key) {
   try {
-    const dir = process.env.YAN_DATA_DIR?.trim() || join(homedir(), '.pi', 'agent', 'yan')
+    const dir = process.env.YAN_DATA_DIR?.trim() || join(homedir(), '.inkstone', 'yan')
     return JSON.parse(readFileSync(join(dir, 'desktop.json'), 'utf8'))?.[key]
   } catch {
     return undefined
@@ -83,7 +83,7 @@ const visualAnswersEnabled = () => desktopSetting('visualAnswers') !== false
 
 export function sessionSkillsBlock(sessionId) {
   if (typeof sessionId !== 'string' || !/^[A-Za-z0-9._-]{1,200}$/.test(sessionId) || sessionId === '.' || sessionId === '..') return ''
-  const dir = process.env.YAN_DATA_DIR?.trim() || join(homedir(), '.pi', 'agent', 'yan')
+  const dir = process.env.YAN_DATA_DIR?.trim() || join(homedir(), '.inkstone', 'yan')
   const base = join(dir, 'capabilities', 'session-skills', sessionId)
   let skills
   try {

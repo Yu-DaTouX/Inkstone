@@ -121,6 +121,17 @@ try {
     assert.equal(noPrompt.skipped, undefined, '没超限时不弹窗')
     assert.equal((await backupNames()).length, 1, '完整备份成功后清掉所有旧备份')
   })
+
+  if (process.platform === 'win32') {
+    await check('Windows 盘符大小写不同时 pruneUpdateAutoBackups 不误删刚创建的备份', async () => {
+      const lowerRoot = autoRoot.replace(/^[A-Z]:/, (m) => m.toLowerCase())
+      await wait(20)
+      const created = await backup.createUpdateAutoBackup({ userData, root: lowerRoot, sessions, yan })
+      const names = await backupNames()
+      assert.equal(names.length, 1, JSON.stringify(names))
+      assert.equal(names[0], created.path.split(/[\\/]/).pop())
+    })
+  }
 } finally {
   await rm(work, { recursive: true, force: true }).catch(() => undefined)
 }
@@ -171,7 +182,7 @@ globalThis.__yanUpdater = autoUpdater
           }
           if (path === './data-backup') return { contents: 'export const createUpdateAutoBackup = async () => { throw new Error("测试不应走默认备份") }' }
           if (path === './sessions') return { contents: "export const SESSIONS_DIR = '/nonexistent-sessions'" }
-          return { contents: "export const YAN_DIR = '/nonexistent-yan'" }
+          return { contents: "export const YAN_DIR = '/nonexistent-yan'; export const PI_AGENT_DIR = '/nonexistent-pi'; export const AUTO_BACKUPS_DIR = '/nonexistent-auto'; export const IS_PORTABLE = false" }
         })
       }
     }

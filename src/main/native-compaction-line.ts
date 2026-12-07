@@ -70,7 +70,7 @@ export function applyLines(
 
 export async function readJson(path: string): Promise<Json | undefined> {
   try {
-    const parsed = JSON.parse(await readFile(path, 'utf8')) as unknown
+    const parsed = JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, '')) as unknown
     return isObj(parsed) ? parsed : undefined
   } catch (e) {
     return (e as NodeJS.ErrnoException)?.code === 'ENOENT' ? {} : undefined

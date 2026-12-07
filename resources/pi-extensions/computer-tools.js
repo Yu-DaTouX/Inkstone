@@ -7,7 +7,7 @@ export const COMPUTER_USE_SERVER = 'windows-mcp'
 
 export function computerUseEnabled(env = process.env) {
   try {
-    const dir = env.YAN_DATA_DIR?.trim() || join(homedir(), '.pi', 'agent', 'yan')
+    const dir = env.YAN_DATA_DIR?.trim() || join(homedir(), '.inkstone', 'yan')
     const file = env.YAN_MCP_SERVERS_FILE?.trim() || join(dir, 'mcp-servers.json')
     const raw = JSON.parse(readFileSync(file, 'utf8'))
     const list = Array.isArray(raw) ? raw : Array.isArray(raw?.servers) ? raw.servers : []
