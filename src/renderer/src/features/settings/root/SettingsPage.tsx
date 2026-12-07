@@ -128,6 +128,8 @@ const FLASH_MS = 1950
 const SEARCH_CHILDREN = 2
 
 let lastCapabilitiesTab: CapabilitiesTabId = 'skills'
+// Module-level so a remount after close/reopen does not replay the last reveal.
+let handledRevealRevision = 0
 
 function navTestId(entry: SettingsNavEntry): string {
   return entry.tab ? `caps-tab-${entry.tab}` : `v3-settings-nav-${entry.section}`
@@ -155,7 +157,7 @@ function revealAnchor(node: HTMLElement): { anchor: HTMLElement; folded: boolean
 function useRevealScroll(foldedHint: string): void {
   const target = useSyncExternalStore(subscribeSettingReveal, getSettingReveal, getSettingReveal)
   useEffect(() => {
-    if (!target) return
+    if (!target || target.revision <= handledRevealRevision) return
     let frame = 0
     let tries = 0
     let settle: ReturnType<typeof setTimeout> | undefined
@@ -167,6 +169,7 @@ function useRevealScroll(foldedHint: string): void {
         return
       }
       settle = setTimeout(() => {
+        handledRevealRevision = Math.max(handledRevealRevision, target.revision)
         const { anchor, folded } = revealAnchor(node)
         anchor.scrollIntoView({ block: 'center' })
         if (anchor.tabIndex < 0) anchor.tabIndex = -1
