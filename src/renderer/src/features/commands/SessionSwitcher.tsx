@@ -120,6 +120,7 @@ export function SessionSwitcher({ control }: { control: SessionSwitcherControl }
 }
 
 function SessionSwitcherBody({ state, pick }: { state: SwitcherState; pick: SessionSwitcherControl['pick'] }): ReactElement {
+  'use no memo' // 相对时间与当前路径在渲染期读取
   const { lang } = useI18n()
   const titles = useStore((s) => s.titles)
   const manualTitles = useStore((s) => s.manualTitles)

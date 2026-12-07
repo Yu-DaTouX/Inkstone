@@ -46,6 +46,7 @@ function groupByProvider(cards: AccountQuotaCard[]): { provider: string; cards: 
 }
 
 export function QuotaPane({ visible = true }: QuotaPaneProps): ReactElement {
+  'use no memo' // 渲染期读当前时间与语言
   const t = useT()
   const model = useStore((s) => s.session?.model)
   const provider = model?.provider ?? ''
@@ -261,6 +262,7 @@ export function QuotaCard({
   onSwitch: () => void
   onRedeem: (creditId: string) => Promise<void>
 }): ReactElement {
+  'use no memo' // 渲染期读当前时间
   const t = useT()
   const [confirming, setConfirming] = useState<ResetCreditGroup | null>(null)
   const now = Date.now()

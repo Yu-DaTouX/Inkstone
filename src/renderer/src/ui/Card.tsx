@@ -127,6 +127,7 @@ function cardTimeFormats(): NonNullable<typeof timeFormats> {
 }
 
 export function CardTime({ at, className }: { at: number; className?: string }) {
+  'use no memo' // 渲染期读当前日期与语言
   const date = new Date(at)
   if (!Number.isFinite(date.getTime())) return null
   const formats = cardTimeFormats()

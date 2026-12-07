@@ -102,6 +102,7 @@ async function restoreImages(images: { data: string; mimeType: string; url?: str
 }
 
 export function ErrorCard({ sourceIds, error, readOnly = false, recovered = false }: { sourceIds: readonly string[]; error: string; readOnly?: boolean; recovered?: boolean }): JSX.Element | null {
+  'use no memo' // 额度自动等待状态按当前时间判断
   const tt = useSessionText()
   const zh = useI18n().lang !== 'en-US'
   const send = useStore((s) => s.send)

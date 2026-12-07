@@ -26,6 +26,7 @@ function useMinuteClock(active: boolean): number {
 }
 
 export function QuotaResumeNotice({ sessionId }: { sessionId: string | null | undefined }): JSX.Element | null {
+  'use no memo' // 时间文案读当前语言
   const t = useT()
   const wait = useStore((s) => s.quotaResume)
   const cancel = useStore((s) => s.cancelQuotaResume)

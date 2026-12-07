@@ -126,6 +126,7 @@ export function AntigravityQuotaDetails({ quota, lang, model, now = Date.now() }
   model?: AntigravityModel
   now?: number
 }): ReactElement {
+  'use no memo' // now 默认取渲染时的当前时间
   const { snapshot, loading, refresh } = quota
   const locale = lang === 'en-US' ? 'en-US' : 'zh-CN'
   const groups = snapshot?.groups ?? []

@@ -45,6 +45,7 @@ export function useHeldRunLabel(key: string | null, label: string): HeldRunLabel
 }
 
 export function useSettledToolRows(tools: UIToolCall[]): UIToolCall[] {
+  'use no memo' // 渲染期读当前时间，编译器缓存后行不会按时收起
   const now = Date.now()
   let dueAt: number | null = null
   const visible = tools.filter((call) => {

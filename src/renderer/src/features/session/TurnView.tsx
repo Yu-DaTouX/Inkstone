@@ -573,6 +573,7 @@ function turnClockFormats(): { clock: Intl.DateTimeFormat; full: Intl.DateTimeFo
 }
 
 function TurnClock({ timestamp }: { timestamp: number }): JSX.Element | null {
+  'use no memo' // 时间格式读当前语言
   const date = new Date(timestamp)
   if (!Number.isFinite(date.getTime())) return null
   const formats = turnClockFormats()

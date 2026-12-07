@@ -293,6 +293,7 @@ function readDismissed(sessionKey: string): string[] {
 }
 
 export function useDismissedOutputs(sessionKey: string): [string[], (path: string) => void] {
+  'use no memo' // 切换会话的首帧直接读 localStorage
   const [state, setState] = useState(() => ({ key: sessionKey, list: readDismissed(sessionKey) }))
   const current = state.key === sessionKey ? state.list : readDismissed(sessionKey)
   useEffect(() => {

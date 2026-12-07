@@ -128,6 +128,7 @@ export function QuotaWindowRow({
   compact?: boolean
   detail?: boolean
 }): ReactElement {
+  'use no memo' // 时间文案读当前语言
   const t = useT()
   const awaiting = windowAwaitingReset(window, now)
   const greyed = stale || awaiting

@@ -124,6 +124,6 @@ export default defineConfig({
       }
     },
     optimizeDeps: { exclude: ['virtua'] },
-    plugins: [react(), deferVirtuaMeasurements]
+    plugins: [react({ compiler: true }), deferVirtuaMeasurements]
   }
 })

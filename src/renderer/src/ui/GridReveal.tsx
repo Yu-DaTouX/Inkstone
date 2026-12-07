@@ -303,6 +303,7 @@ export function GridReveal({
   className,
   ...props
 }: GridRevealProps): JSX.Element {
+  'use no memo' // 渲染期读减少动效设置
   const reduce = reducedMotion()
   const ratio = Number.isFinite(aspect) && aspect > 0 ? aspect : 1
   const frameRef = useRef<HTMLDivElement>(null)

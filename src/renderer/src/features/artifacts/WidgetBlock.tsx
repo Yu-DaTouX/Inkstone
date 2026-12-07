@@ -205,6 +205,7 @@ function reserveHeight(known?: number): string {
 }
 
 export function WidgetPending(): JSX.Element {
+  'use no memo' // 预留高度按渲染时的窗口高度计算
   const t = useT()
   return (
     <figure className="v3-visual v3-visual-widget">

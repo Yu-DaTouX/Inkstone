@@ -35,6 +35,7 @@ const PEN_ICONS: Record<DrawPen, typeof Pencil> = {
 }
 
 export function DrawPanel({ context }: CanvasToolPanelProps): ReactElement {
+  'use no memo' // 画笔颜色随当前主题读取
   const state = useSyncExternalStore(subscribeDraw, drawSnapshot)
   const text = drawText(context.labels.lang)
   const colors = drawColors()
