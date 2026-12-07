@@ -195,7 +195,11 @@ function decodeEntities(value: string): string {
 }
 
 export function parseHtmlTitle(html: string): string | undefined {
-  const match = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)
+  // 内联脚本和注释里可能写着 <title>（如 t3code 首页）；截断的正文里未闭合的也一并去掉。
+  const markup = html
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+    .replace(/<(script|style)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
+  const match = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(markup)
   if (!match) return undefined
   const title = decodeEntities(match[1].replace(/<[^>]*>/g, ' '))
     .replace(/\s+/g, ' ')

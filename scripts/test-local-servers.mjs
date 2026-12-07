@@ -125,6 +125,8 @@ ok(mod.parseHtmlTitle('<title>\n  My   App \n</title>') === 'My App', '标题：
 ok(mod.parseHtmlTitle('<title></title>') === undefined, '标题：空标题当作没有')
 ok(mod.parseHtmlTitle('<html><body>no title</body></html>') === undefined, '标题：没有 title 标签')
 ok(mod.parseHtmlTitle('<TITLE data-x="1">中文站点</TITLE>') === '中文站点', '标题：带属性与大写')
+ok(mod.parseHtmlTitle('<head><script>// titling before the <title> below\nconst x = "</title>"</script><!-- stamps this <title> --><title>T3 Code (Beta)</title></head>') === 'T3 Code (Beta)', '标题：跳过脚本与注释里写到的 title')
+ok(mod.parseHtmlTitle('<head><script>const t = "<title>假的</title>"') === undefined, '标题：截断在未闭合脚本里时不取脚本内容')
 ok((mod.parseHtmlTitle(`<title>${'长'.repeat(400)}</title>`) ?? '').length === 160, '标题：截断到 160 字符')
 
 const ranked = mod.rankLocalServers([
