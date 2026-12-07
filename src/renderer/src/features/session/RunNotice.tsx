@@ -31,7 +31,8 @@ export function LiveRunNotice({ hasProcess = false, preReply }: { hasProcess?: b
   const abortRetry = useStore((s) => s.abortRetry)
   if (!line) return null
   if (line.kind === 'compacting' && compaction?.status === 'running') return null
-  if (line.kind === 'working' && hasProcess) return null
+  // 等你处理时过程组已换成暂停图标、步骤行标「等你回答」，底部另有问答/审批卡，这里不再重复。
+  if ((line.kind === 'working' || line.kind === 'waiting') && hasProcess) return null
   const scramble = line.kind === 'working' && preReply
   const text = scramble ? tt(scramble === 'thinking' ? 'workThinking' : 'workAwaitReply')
     : line.textKey ? tt(line.textKey, line.vars) : compactionRunningText(t, compaction)
