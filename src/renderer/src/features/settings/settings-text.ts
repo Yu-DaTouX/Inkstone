@@ -22,6 +22,7 @@ const [ZH, EN] = defineLabels({
   sectionData: ['数据', 'Data'],
   sectionUsage: ['个人主页', 'Profile'],
   sectionShortcuts: ['快捷键', 'Shortcuts'],
+  sectionBrowser: ['浏览器', 'Browser'],
   sectionAbout: ['关于', 'About'],
   sectionCode: ['源代码管理', 'Source control'],
   sectionProjects: ['项目', 'Projects'],

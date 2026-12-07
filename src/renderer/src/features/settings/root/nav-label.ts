@@ -14,6 +14,7 @@ export const SECTION_LABEL: Record<SettingsSectionId, keyof SettingsText> = {
   code: 'sectionCode',
   projects: 'sectionProjects',
   shortcuts: 'sectionShortcuts',
+  browser: 'sectionBrowser',
   about: 'sectionAbout'
 }
 

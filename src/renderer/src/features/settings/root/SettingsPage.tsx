@@ -17,6 +17,7 @@ import {
   Clock,
   Folder,
   GitBranch,
+  Globe,
   HardDrive,
   Info,
   KeyRound,
@@ -49,6 +50,7 @@ import {
 } from '../../../ui'
 import { AppearanceSettings } from '../appearance/AppearanceSettings'
 import { ShortcutsSettings } from '../shortcuts/ShortcutsSettings'
+import { BrowserSettings } from '../browser/BrowserSettings'
 import { ProjectsSettings } from '../projects/ProjectsSettings'
 import { AboutSettings, DataSettings, DevicesSettings, NotificationsSettings, SecuritySettings, SessionSettings } from '../general'
 import { useUiV3 } from '../../../state/ui-v3'
@@ -108,7 +110,8 @@ const SECTION_ICON: Record<SettingsIconId, ReactElement> = {
   wrench: <Wrench size={ICON_SIZE} aria-hidden />,
   puzzle: <Puzzle size={ICON_SIZE} aria-hidden />,
   'git-branch': <GitBranch size={ICON_SIZE} aria-hidden />,
-  folder: <Folder size={ICON_SIZE} aria-hidden />
+  folder: <Folder size={ICON_SIZE} aria-hidden />,
+  globe: <Globe size={ICON_SIZE} aria-hidden />
 }
 
 const GROUP_LABEL: Partial<Record<SettingsNavGroupId, keyof SettingsText>> = {
@@ -263,6 +266,7 @@ const SettingsSectionContent = memo(function SettingsSectionContent({ section, c
     case 'code': return <SubmoduleHost component={CodeSettings} props={{}} />
     case 'projects': return <ProjectsSettings />
     case 'shortcuts': return <ShortcutsSettings />
+    case 'browser': return <BrowserSettings />
     case 'security': return <SecuritySettings />
     case 'devices': return <DevicesSettings />
     case 'data': return <DataSettings />

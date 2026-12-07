@@ -72,6 +72,7 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'security-remote-images', section: 'security', zh: '远程图片白名单', en: 'Remote image allowlist', keywords: ['远程图片', '图片', '放行站点', '允许的站点', 'remote image', 'allowed sites'], more: true },
   { id: 'security-project-trust', section: 'security', zh: '项目默认信任', en: 'Default project trust', keywords: ['信任', '新项目', 'trust'], more: true },
 
+  { id: 'browser-search-engine', section: 'browser', zh: '搜索引擎', en: 'Search engine', keywords: ['浏览器', '地址栏', '百度', '必应', 'Bing', 'Google', 'DuckDuckGo', 'Kagi', 'search', 'browser', 'address bar'] },
   { id: 'shortcuts-keys', section: 'shortcuts', zh: '快捷键', en: 'Keyboard shortcuts', keywords: ['键位', '改键', '热键', 'keybinding', 'hotkey', 'shortcut'] },
   { id: 'shortcuts-reset-all', section: 'shortcuts', zh: '全部快捷键恢复默认', en: 'Reset all shortcuts', keywords: ['恢复默认键位', '重置快捷键', 'reset shortcuts'] },
 

@@ -15,8 +15,8 @@ const { SETTINGS_SECTIONS, DEFAULT_SETTINGS_SECTION, isSettingsSectionId, resolv
 
 assert.deepEqual(
   [...SETTINGS_SECTIONS.map((section) => section.id)].sort(),
-  ['about', 'appearance', 'capabilities', 'code', 'data', 'devices', 'models', 'notifications', 'projects', 'security', 'session', 'shortcuts'],
-  '分区清单完整，上下文并入会话分区、用量不再单列'
+  ['about', 'appearance', 'browser', 'capabilities', 'code', 'data', 'devices', 'models', 'notifications', 'projects', 'security', 'session', 'shortcuts'],
+  '分区清单完整，上下文并入会话分区、用量不再单列，浏览器单独成页'
 )
 assert.ok(
   SETTINGS_SECTIONS.every((section) => typeof section.icon === 'string' && section.icon),
