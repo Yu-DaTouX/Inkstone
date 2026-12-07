@@ -258,6 +258,22 @@ export class BrowserController {
     private readonly approveLargeDownload: (download: LargeDownload) => Promise<boolean> = async () => false
   ) {}
 
+  private defaultZoom = 1
+
+  setDefaultZoom(factor: number): void {
+    this.defaultZoom = factor
+    for (const tab of this.tabs.values()) {
+      if (!tab.view.webContents.isDestroyed()) tab.view.webContents.setZoomFactor(factor)
+    }
+  }
+
+  async clearData(): Promise<void> {
+    const browserSession = session.fromPartition('persist:yan-browser')
+    await browserSession.clearStorageData()
+    await browserSession.clearCache()
+    await browserSession.clearAuthCache()
+  }
+
   private networkGuard: Promise<void> | null = null
 
   private ensureNetworkGuard(): Promise<void> {
@@ -486,7 +502,7 @@ export class BrowserController {
     })
     view.setBackgroundColor('#ffffff')
     view.webContents.setZoomMode('isolated')
-    view.webContents.setZoomFactor(1)
+    view.webContents.setZoomFactor(this.defaultZoom)
     const id = `tab-${randomBytes(5).toString('hex')}`
     const cdp = new CDPBridge(view.webContents)
     const registry = new ElementRegistry()
@@ -517,6 +533,10 @@ export class BrowserController {
     cdp.on('Page.javascriptDialogOpening', (params) => this.answerDialog(tab, params))
     view.webContents.on('dom-ready', () => {
       void view.webContents.executeJavaScript(PROMPT_SHIM, true).catch(() => undefined)
+    })
+    // 加载前设的 isolated 缩放会在首次导航后丢失，只能导航后再补
+    view.webContents.on('did-navigate', () => {
+      if (view.webContents.getZoomFactor() !== this.defaultZoom) view.webContents.setZoomFactor(this.defaultZoom)
     })
     view.webContents.on('console-message', (details) => {
       const message = String((details as unknown as { message?: unknown }).message ?? '')

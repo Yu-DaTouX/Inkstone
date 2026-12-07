@@ -34,6 +34,7 @@ export interface SettingsIpcDeps {
   syncCompactionLines(models: LineModel[]): Promise<void>
   syncProviderConfig?(): Promise<void>
   syncKeepAwake(working: boolean): Promise<void>
+  setBrowserZoom?(factor: number): void
   requestExit(options: { relaunch?: boolean; source?: string }): Promise<{ action: 'cancelled' | 'save-and-exit' | 'interrupt-exit' | 'already-exiting' }>
 }
 
@@ -133,6 +134,7 @@ export function registerSettingsIpc(ipc: IpcRegistrar, deps: SettingsIpcDeps): v
     if (patch.responseDetail !== undefined) deps.setResponseDetail(next.responseDetail)
     if ('autoCompactTokens' in patch) void syncCompactionLines([])
     if ('fastMode' in patch || 'thinkingDisplay' in patch || 'nativeWebSearch' in patch) void deps.syncProviderConfig?.()
+    if ('browserZoom' in patch) deps.setBrowserZoom?.(next.browserZoom ?? 1)
     if ('keepAwakeWhileWorking' in patch || 'keepAwakeOnBattery' in patch) void syncKeepAwake((deps.runners()?.statuses() ?? []).some((r) => r.running))
     return next
   })

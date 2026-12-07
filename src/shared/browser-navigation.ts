@@ -60,6 +60,12 @@ export function normalizeSearchEngine(value: unknown): string | undefined {
   return isSearchTemplate(trimmed) ? trimmed : undefined
 }
 
+export const BROWSER_ZOOM_LEVELS: readonly number[] = [0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5]
+
+export function normalizeBrowserZoom(value: unknown): number | undefined {
+  return typeof value === 'number' && value !== 1 && BROWSER_ZOOM_LEVELS.includes(value) ? value : undefined
+}
+
 export function searchEnginePreset(setting: string | undefined): SearchEnginePreset | undefined {
   const id = setting || DEFAULT_SEARCH_ENGINE
   return SEARCH_ENGINE_PRESETS.find((preset) => preset.id === id)

@@ -471,6 +471,7 @@ const api: YanBridge = {
     closeExternalChrome: () => invoke('yan:browser:closeExternalChrome'),
     syncLocalProfile: () => invoke('yan:browser:syncLocalProfile'),
     syncPageStorage: () => invoke('yan:browser:syncPageStorage'),
+    clearData: () => invoke('yan:browser:clearData'),
     loginImportSources: () => invoke('yan:browser:loginImportSources'),
     importFirefoxLogin: (profileId) => invoke('yan:browser:importFirefoxLogin', profileId),
     startLoginImport: () => invoke('yan:browser:startLoginImport'),

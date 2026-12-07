@@ -703,6 +703,7 @@ export interface AppSettings {
   guardAllowRoots?: string[]
   browserAllowedSites?: string[]
   browserSearchEngine?: string
+  browserZoom?: number
   nativeWebSearch?: boolean
   fastMode?: boolean
   compressArchivedSessions?: boolean
@@ -1915,6 +1916,7 @@ export interface YanBridge {
     closeExternalChrome(): Promise<BrowserState | undefined>
     syncLocalProfile(): Promise<ChromeSyncReport>
     syncPageStorage(): Promise<ChromeSyncReport>
+    clearData(): Promise<void>
     loginImportSources(): Promise<BrowserLoginImportSources>
     importFirefoxLogin(profileId?: string): Promise<BrowserLoginImportStatus>
     startLoginImport(): Promise<{ id: string }>

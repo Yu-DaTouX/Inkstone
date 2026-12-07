@@ -2418,6 +2418,7 @@ function registerIpc(): void {
     syncCompactionLines,
     syncProviderConfig,
     syncKeepAwake,
+    setBrowserZoom: (factor) => browser?.setDefaultZoom(factor),
     requestExit
   })
 
@@ -2933,6 +2934,7 @@ app.whenReady().then(async () => {
   void loadModelPricing()
   watchPowerSource()
   browser = new BrowserController(() => win, push, askProfileSyncApproval, askLargeDownloadApproval)
+  void getSettings().then((settings) => browser?.setDefaultZoom(settings.browserZoom ?? 1)).catch(() => undefined)
   const resourcesRoot = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources')
   void userBrowser.start({
     dataDir: YAN_DIR,

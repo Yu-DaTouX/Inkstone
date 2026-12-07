@@ -98,6 +98,7 @@ export function registerBrowserIpc(
   rawHandle('yan:browser:syncLocalProfile', () =>
     browserOf()?.syncLocalProfile() ?? { found: false, copied: [], failed: [], chromeRunning: false, cookiesSynced: false }
   )
+  rawHandle('yan:browser:clearData', () => browserOf()?.clearData() ?? Promise.reject(new Error(notReady().error)))
   rawHandle('yan:browser:loginImportSources', () => browserOf()?.loginImportSources() ?? { firefox: [] })
   rawHandle('yan:browser:importFirefoxLogin', (_event, profileId?: unknown) =>
     browserOf()?.importFirefoxLogin(typeof profileId === 'string' ? profileId : undefined) ?? Promise.reject(new Error(notReady().error))
