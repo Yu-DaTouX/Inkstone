@@ -1,5 +1,5 @@
 import { hourCycleOption, timeFormatPreference } from '../../lib/time-format'
-import { memo, useEffect, useMemo, useState, type JSX } from 'react'
+import { memo, useContext, useEffect, useMemo, useState, useSyncExternalStore, type JSX } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { currentLang, useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
@@ -11,12 +11,13 @@ import { SuggestedTaskCards } from './SuggestedTaskCard'
 import { StreamPlanCard } from './StreamPlanCard'
 import { ThinkingAside, ThinkingLine } from './Thinking'
 import { ToolSteps } from './ToolSteps'
-import { TurnProcess } from './TurnProcess'
+import { TurnFold, TurnProcess, hasFoldableWork } from './TurnProcess'
 import { TurnOperationFailure, TurnOperationTimeline } from './TurnOperations'
 import { conciseSegment, inlineProcessArtifactIds, processFailuresAlert, processSummary, splitAtCompaction, splitTurnProcess, spreadEndsInGroup, withGeminiProgressNotes, withoutThinking } from './turn-process'
 import { liveToolGlowId } from './tool-run-model'
 import { showsThinkingAside, showsThinkingInline } from './transcript-view-model'
-import { TranscriptViewScope, useAsideFit } from './use-tool-run'
+import { ToolExpansionScope, TranscriptViewScope, useAsideFit, useToolExpansion } from './use-tool-run'
+import { toolExpansion } from './tool-expansion'
 import { useTranscriptView } from '../../state/transcript-view'
 import { approvalCallIds } from './tool-run-model'
 import { MessageImage } from './Image'
@@ -49,7 +50,7 @@ import type { AssistantTurn, BashTurn, HostTurn, NoteTurn, Turn, TurnSegment, Us
 import { withoutWrapUp } from './wrap-up'
 import { stripImageNotice } from './effective-messages'
 import { DecisionBlock, TurnResult } from './TurnOutcome'
-import { runMessagesFrom, turnChangeSet, turnRunPlace, turnSpanMs } from './turn-process'
+import { joinedRunSettled, runMessagesFrom, turnChangeSet, turnRunPlace, turnSpanMs } from './turn-process'
 import { groupIntoTurns } from '../../../../shared/turns'
 import type { UIMessage } from '../../../../shared/ipc'
 import { splitDecision, type DecisionOutcome } from './turn-outcome'
@@ -299,6 +300,14 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
     return merged ? withoutWrapUp(merged) : sourceTurn
   }, [runMessages, sourceTurn])
   const runEnded = !streaming && !runPlace.continues
+  // 运行中用户已打开某条工具详情时，结束后不再收起，免得正在看的内容被收走、过程树重挂。
+  const expansionScope = useContext(ToolExpansionScope)
+  const [keepUnfolded, setKeepUnfolded] = useToolExpansion(`unfold:${turn.id}`)
+  const openedLive = useSyncExternalStore(toolExpansion.subscribe, () => !!streaming && turn.tools.some((call) => toolExpansion.get(expansionScope, `step:${call.id}`) === true))
+  useEffect(() => {
+    if (openedLive && !keepUnfolded) setKeepUnfolded(true)
+  }, [openedLive, keepUnfolded, setKeepUnfolded])
+  const runSettled = useStore((s) => !streaming && runPlace.continues && joinedRunSettled(scopedMessages ?? s.messages, sourceTurn.sourceIds))
   const changes = useMemo(() => (runEnded ? turnChangeSet(runTurn, changeCwd) : null), [runEnded, runTurn, changeCwd])
   const edge = useStore(useShallow((s) => viewEdge(turn.sourceIds, scopedMessages ?? s.messages, !!streaming)))
   const spanMs = useStore((s) => {
@@ -331,11 +340,14 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
   const compactionInProcess = compactionCut && splitAtCompaction(processSegs, compactionCut) ? compactionCut : null
   const showCompaction = compactionSpot !== null && !compactionInProcess
   const failuresAlert = processFailuresAlert(sourceTurn, !!streaming)
+  // 结束且顺利的回合把进度说明、工具组与思考收成一行；出错、停止或没有最终回复时保持展开，方便看清经过。
+  // 被后台通知切开的前几段没有自己的最终回复，等整段 run 结束后也各自收起。
+  const folded = (runEnded ? !!split?.reply : runSettled) && !keepUnfolded && !inline && !split?.tail.length && !failuresAlert && hasFoldableWork(processSegs)
   const turnElapsedMs = sourceTurn.elapsedMs ?? spanMs
   const decision = !streaming && answer !== undefined && split?.reply && !split.tail.length &&
     !sourceTurn.model?.startsWith('antigravity/') ? splitDecision(split.reply.response?.text ?? '') : null
   const tailSegments = split ? split.tail.map(strip) : []
-  const inlineArtifactIds = processSegs.length ? inlineProcessArtifactIds(processSegs, { foldThinking: view !== 'thinking', hasTail: tailSegments.length > 0 }) : null
+  const inlineArtifactIds = processSegs.length && !folded ? inlineProcessArtifactIds(processSegs, { foldThinking: view !== 'thinking', hasTail: tailSegments.length > 0 }) : null
   const remainingArtifacts = inlineArtifactIds?.size ? turn.artifacts.filter((artifact) => !inlineArtifactIds.has(artifact.id)) : turn.artifacts
   const thinkingNote = tail && !streaming && (inline || aside) && !sourceTurn.thinking && (!!turn.response || turn.tools.length > 0)
   const thinkingBySegment = processSegs.length > 0
@@ -363,22 +375,25 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
                   </div>
                 </div>
               ))}
-              {processSegs.length ? (
-                <TurnProcess
-                  process={processSegs}
-                  live={!!streaming}
-                  openByDefault={!split.reply && !split.tail.length && !!tail}
-                  alertFailures={failuresAlert}
-                  showFailures={!runPlace.continues}
-                  view={view}
-                  sessionId={sessionId}
-                  turnId={turn.id}
-                  approvalIds={approvalIds}
-                  glowId={glowId}
-                  compactionAfter={compactionInProcess}
-                  hasTail={tailSegments.length > 0}
-                />
-              ) : null}
+              {processSegs.length ? (() => {
+                const process = (
+                  <TurnProcess
+                    process={processSegs}
+                    live={!!streaming}
+                    openByDefault={!split.reply && !split.tail.length && !!tail}
+                    alertFailures={failuresAlert}
+                    showFailures={!runPlace.continues}
+                    view={view}
+                    sessionId={sessionId}
+                    turnId={turn.id}
+                    approvalIds={approvalIds}
+                    glowId={glowId}
+                    compactionAfter={compactionInProcess}
+                    hasTail={tailSegments.length > 0}
+                  />
+                )
+                return folded ? <TurnFold turnId={turn.id} segments={processSegs} elapsedMs={runEnded ? turnElapsedMs : undefined}>{process}</TurnFold> : process
+              })() : null}
               {split.earlierReplies.filter((segment) => replyReady(segment.id)).map((segment) => (
                 <div key={segment.id} className="v3-seg" data-testid="v3-seg">
                   <div className="v3-para" data-citation-reply>
@@ -467,7 +482,7 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
           {tail && !streaming && !readOnly && !turn.error ? <QuotaResumeNotice sessionId={sessionId} /> : null}
           {runEnded ? <TurnMeta turn={sourceTurn} readOnly={readOnly} segments={runTurn.segments} waitMs={runTurn.waitMs} elapsedMs={turnElapsedMs} alertFailures={failuresAlert} /> : null}
           {compactionSpot !== null ? <CompactCommandEcho /> : null}
-          {showCompaction ? <CompactionMarker /> : null}
+          {showCompaction || (folded && compactionInProcess) ? <CompactionMarker /> : null}
         </div>
         </WebSearchTurnProvider>
       </article>

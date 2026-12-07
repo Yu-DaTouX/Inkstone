@@ -718,6 +718,19 @@ function computeTurnRunPlace(messages: readonly RunMessage[], sourceIds: readonl
   return continues || startedAt !== null || runFirstId !== null ? { continues, startedAt, runFirstId } : OWN_RUN
 }
 
+// 被后台通知切开的同一次 run：沿并入的用户消息往后走，遇到真正的新用户消息或末段已有 turnTiming 才算整段结束。
+export function joinedRunSettled(messages: readonly RunMessage[], sourceIds: readonly string[]): boolean {
+  const lastId = sourceIds[sourceIds.length - 1]
+  let i = lastId ? messageIndex(messages).pos.get(lastId) ?? -1 : -1
+  if (i < 0) return false
+  let lastAssistant = i
+  for (i += 1; i < messages.length; i += 1) {
+    if (messages[i].role === 'assistant') lastAssistant = i
+    else if (messages[i].role === 'user' && joinedRunAt(messages, i) === null) return true
+  }
+  return !!messages[lastAssistant]?.turnTiming
+}
+
 export function runMessagesFrom(messages: readonly UIMessage[], runFirstId: string | null, sourceIds: readonly string[]): UIMessage[] | null {
   if (!runFirstId) return null
   const index = messageIndex(messages)

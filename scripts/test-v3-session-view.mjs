@@ -568,6 +568,12 @@ async function main() {
     ok(!!proc && !proc.props.process.some((segment) => segment.commentary.some((part) => part.text.includes('还有一处残留'))), '结束后：回复段不进过程摘要', proc?.props.process.map((segment) => segment.id))
     const running = renderTurn({ ...turn, streaming: true }, { sessionId: 'sess-a', streaming: true, tail: true })
     ok(shownTexts(running).includes('远端已更新。还有一处残留。'), '运行中：叙述照常露出', shownTexts(running))
+    const fold = byTypeName(done, 'TurnFold')[0]
+    ok(!!fold && byTypeName(fold, 'TurnProcess').length === 1, '结束后：进度说明与工具组收进一行「已处理」', fold?.props)
+    ok(!!fold && byTypeName(fold, 'Markdown').every((el) => !String(el.props.text).includes('远端已更新')), '结束后：回复段留在折叠外')
+    ok(byTypeName(running, 'TurnFold').length === 0, '运行中：不折叠')
+    const failed = renderTurn({ ...turn, terminalReason: 'failed' }, { sessionId: 'sess-a', streaming: false, tail: true })
+    ok(byTypeName(failed, 'TurnFold').length === 0 && byTypeName(failed, 'TurnProcess').length === 1, '回合失败或停止：保持展开方便看经过')
   }
 
   group('过程行：不写「过程」前缀，失败计数按回合最终状态着色')

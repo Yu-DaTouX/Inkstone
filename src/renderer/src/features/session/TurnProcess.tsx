@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX, type RefCallback, type RefObject } from 'react'
+import { Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX, type ReactNode, type RefCallback, type RefObject } from 'react'
 import { CompactionMarker } from './CompactionMarker'
 import { useT } from '../../i18n'
 import type { TurnSegment } from '../../../../shared/turns'
@@ -352,6 +352,53 @@ function ProcessGroup({ segments, groupKey, live, openByDefault, alertFailures, 
 }
 
 const MemoProcessGroup = memo(ProcessGroup, sameProcessGroupProps)
+
+export function hasFoldableWork(process: readonly TurnSegment[]): boolean {
+  return process.some((segment) => segment.tools.length > 0 || segment.commentary.length > 0)
+}
+
+export function TurnFold({ turnId, segments, elapsedMs, children }: {
+  turnId: string
+  segments: readonly TurnSegment[]
+  elapsedMs?: number
+  children: ReactNode
+}): JSX.Element {
+  const t = useT()
+  const tt = useSessionText()
+  const panelId = useId()
+  const target = useContext(ToolLocateScope)
+  const reveal = target && segments.some((segment) => segment.tools.some((call) => call.id === target.callId)) ? target : null
+  const [manual, setManual] = useToolExpansion(`fold:${turnId}`, reveal)
+  const open = manual === true
+  const summary = useMemo(() => processSummary(segments as TurnSegment[]), [segments])
+  const lines = totalLines([...summary.edits, ...summary.creates])
+  const worked = elapsedMs && elapsedMs >= 1000 ? tt('turnWorked', { time: formatDuration(elapsedMs) }) : tt('turnWorkedPlain')
+  const foldedQuestions = open ? [] : segments.flatMap((segment) => segment.tools).filter((call) => !call.parentToolCallId && isHistoryQuestionCall(call) && call.status !== 'running' && call.status !== 'pending')
+  const approvals = open ? NO_RECEIPTS : segments.flatMap((segment) => segment.tools.flatMap((call) => (call.approval ? [call.approval] : [])))
+  return (
+    <>
+      <Collapsible className="v3-process v3-fold" data-open={open || undefined} data-testid="v3-turn-fold" isExpanded={open} onExpandedChange={() => setManual(!open)}>
+        <CollapsibleHeader className="v3-process-head" size="compact" chevron="end" aria-controls={panelId} data-testid="v3-turn-fold-toggle">
+          <span className="v3-process-line">
+            <span className="v3-process-count" data-kind="elapsed">{worked}</span>
+            <span className="v3-process-count" data-kind={summary.actions ? 'actions' : 'thinking'}>{groupLabel(summary, tt)}</span>
+            {lines ? <DiffStat className="v3-process-diff" added={lines.added} removed={lines.removed} /> : null}
+            {summary.failed ? <span className="v3-steps-stats" data-kind="failed">{t('tool.wsFailed', { n: summary.failed })}</span> : null}
+          </span>
+        </CollapsibleHeader>
+        <Expand id={panelId} className="v3-step-panel" open={open} exit="sheet" role="group" aria-label={t('proc.title')} aria-hidden={!open || undefined}>
+          {open ? <AnimatedHeight><div className="v3-fold-body" data-testid="v3-turn-fold-body">{children}</div></AnimatedHeight> : null}
+        </Expand>
+      </Collapsible>
+      {foldedQuestions.length ? (
+        <div className="v3-qhistory-list" data-testid="v3-question-history-list">
+          {foldedQuestions.map((call) => <QuestionHistory key={call.id} call={call} />)}
+        </div>
+      ) : null}
+      {approvals.length ? <TurnApprovalLine approvals={approvals} /> : null}
+    </>
+  )
+}
 
 type SessionText = ReturnType<typeof useSessionText>
 type TextKey = Parameters<SessionText>[0]

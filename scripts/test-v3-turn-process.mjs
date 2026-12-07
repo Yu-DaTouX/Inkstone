@@ -387,6 +387,10 @@ group('插话与排队：同一次运行内的分段')
     { id: 'a2', role: 'assistant', text: '汇总', timestamp: 9500 }
   ]
   ok(turnRunPlace(notice, ['a1']).continues === false, '子代理回传续跑保持现状，不当作插话', turnRunPlace(notice, ['a1']))
+  const { joinedRunSettled } = mod
+  ok(joinedRunSettled(steered, ['a1']) === true, '插话前的段：整段运行已带结束计时，算已结束')
+  ok(joinedRunSettled(steered.slice(0, 4).map((m) => m.id === 'a2' ? { ...m, turnTiming: undefined } : m), ['a1']) === false, '插话后的段还在跑：前段不算结束')
+  ok(joinedRunSettled(steered.slice(0, 3), ['a1']) === false, '插话后还没有回复：前段不算结束')
 }
 
 process.stdout.write(`\n结果：${reportCounts.pass} 通过，${reportCounts.fail} 失败\n`)
