@@ -51,8 +51,8 @@ export function ProjectFavicon({
         className,
       )}
       style={{
-        color: `color-mix(in srgb, var(--data-${tone}) 62%, var(--fg))`,
-        backgroundColor: `color-mix(in srgb, var(--data-${tone}) 16%, transparent)`,
+        color: `color-mix(in srgb, var(--data-${tone}) 35%, var(--fg2))`,
+        backgroundColor: `color-mix(in srgb, var(--data-${tone}) 10%, var(--alpha-2))`,
       }}
     >
       {look.text}

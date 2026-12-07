@@ -38,11 +38,11 @@
   }
   .t3-thread-row__surface--active {
     background: var(--surface);
-    box-shadow: inset 0 0 0 var(--hair, 1px) var(--line), var(--shadow-sm);
+    box-shadow: inset 0 0 0 var(--hair, 1px) color-mix(in srgb, var(--line) 70%, transparent);
   }
   [data-theme="dark"] .t3-thread-row__surface--active {
-    background: var(--surface-3);
-    box-shadow: inset 0 var(--hair, 1px) 0 var(--side-rim-hi), inset 0 0 0 var(--hair, 1px) var(--line);
+    background: color-mix(in srgb, var(--fg) 11%, transparent);
+    box-shadow: none;
   }
   .t3-thread-row__surface--draft {
     background: color-mix(in oklab, var(--ask) 4%, transparent);
