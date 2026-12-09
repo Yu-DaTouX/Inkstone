@@ -25,4 +25,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(overlay.blocksSurface([sheet, menu], viewport) === true, '浮层上的菜单仍算遮挡')
   ok(overlay.blocksSurface([sheet], null) === true, '没有视口时按遮挡处理')
   ok(overlay.blocksSurface([], viewport) === false, '没有浮层不遮挡')
+  const far = { name: 'composer-menu', contains: (other) => other === far }
+  const overlaps = (o) => o === menu
+  ok(overlay.blocksSurface([far], viewport, overlaps) === false, '不压到网页视口的浮层不冻结浏览器')
+  ok(overlay.blocksSurface([far, menu], viewport, overlaps) === true, '压到网页视口的浮层仍算遮挡')
 })

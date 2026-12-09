@@ -14,9 +14,14 @@ export interface OverlayCandidate {
   contains(other: OverlayCandidate | null): boolean
 }
 
-export function blocksSurface<T extends OverlayCandidate>(overlays: Iterable<T>, surface: T | null): boolean {
+export function blocksSurface<T extends OverlayCandidate>(
+  overlays: Iterable<T>,
+  surface: T | null,
+  overlaps?: (overlay: T, surface: T) => boolean
+): boolean {
   for (const overlay of overlays) {
     if (surface && overlay.contains(surface)) continue
+    if (surface && overlaps && !overlaps(overlay, surface)) continue
     return true
   }
   return false

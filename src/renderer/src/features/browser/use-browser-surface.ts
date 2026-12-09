@@ -5,6 +5,7 @@ import { BrowserSurfaceClaim } from './ownership'
 import { rectOf, findClipElement } from './layout'
 import { BLOCKING_OVERLAY_SELECTOR, blocksSurface } from './overlay'
 import { createOverlayBlockerLifecycle } from './overlay-lifecycle'
+import { boxesOverlap } from '../../ui/toast-layout'
 
 const OVERLAY_TOKEN = 'browser-overlay'
 const BOUNDS_SETTLE_MS = 80
@@ -101,7 +102,7 @@ export function useBrowserOverlayBlocker(enabled: boolean, surfaceRef?: RefObjec
     if (!enabled) return
 
     const lifecycle = createOverlayBlockerLifecycle({
-      hasOverlay: () => blocksSurface<Element>(shownOverlays(), surfaceRef?.current ?? null),
+      hasOverlay: () => blocksSurface<Element>(shownOverlays(), surfaceRef?.current ?? null, (overlay, surface) => boxesOverlap(overlay.getBoundingClientRect(), surface.getBoundingClientRect())),
       acquire: () => useStore.getState().acquireOverlayBlocker(OVERLAY_TOKEN)
     })
 
@@ -134,9 +135,11 @@ export function useBrowserOverlayBlocker(enabled: boolean, surfaceRef?: RefObjec
       attributes: true,
       attributeFilter: ['class', 'data-open', 'data-entering', 'data-exiting', 'role', 'aria-modal', 'aria-hidden', 'hidden']
     })
+    window.addEventListener('resize', lifecycle.schedule)
     lifecycle.evaluate()
 
     return () => {
+      window.removeEventListener('resize', lifecycle.schedule)
       observer.disconnect()
       lifecycle.dispose()
     }
