@@ -56,6 +56,7 @@ export function CustomEndpointSettings(): ReactElement {
   const [pendingShrink, setPendingShrink] = useState<ModelsShrink[] | null>(null)
   const [testId, setTestId] = useState<string | null>(null)
   const [testing, setTesting] = useState('')
+  const [syncing, setSyncing] = useState('')
   const [testResult, setTestResult] = useState<{ id: string; result: CustomProviderTestResult } | null>(null)
   const [modelsOpen, setModelsOpen] = useState(false)
   const reveal = useSyncExternalStore(subscribeSettingReveal, getSettingReveal, getSettingReveal)
@@ -248,6 +249,29 @@ export function CustomEndpointSettings(): ReactElement {
     }
   }
 
+  const syncModels = async (item: CustomProviderView): Promise<void> => {
+    setSyncing(item.id)
+    setMsg(null)
+    try {
+      const result = await window.yan.syncCustomProviderModels(item.id)
+      if (!alive.current) return
+      setMsg({
+        kind: result.ok ? 'ok' : 'fail',
+        text: result.ok
+          ? result.added.length ? t('customApi.syncAdded', { id: item.id, n: result.added.length }) : t('customApi.syncNone', { id: item.id })
+          : result.message
+      })
+      if (result.ok && result.added.length) {
+        await reload()
+        refreshModelsAfterRestart()
+      }
+    } catch (error) {
+      if (alive.current) setMsg({ kind: 'fail', text: errorText(error) })
+    } finally {
+      if (alive.current) setSyncing('')
+    }
+  }
+
   const runTest = async (item: CustomProviderView, mode: 'endpoint' | 'billable'): Promise<void> => {
     setTesting(`${item.id}:${mode}`)
     setTestResult(null)
@@ -299,6 +323,15 @@ export function CustomEndpointSettings(): ReactElement {
                   onPress={() => editProvider(item)}
                 >
                   {t('customApi.edit')}
+                </Button>
+                <Button
+                  variant="secondary"
+                  isDisabled={busy || !!syncing || !item.baseUrl}
+                  icon={<RefreshCw size={13} aria-hidden />}
+                  data-testid={`ms-custom-sync-${item.id}`}
+                  onPress={() => void syncModels(item)}
+                >
+                  {syncing === item.id ? t('customApi.syncing') : t('customApi.sync')}
                 </Button>
                 <Button
                   variant="secondary"
