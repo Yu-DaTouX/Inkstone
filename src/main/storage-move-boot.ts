@@ -46,6 +46,7 @@ const isZh = (): boolean => app.getLocale().toLowerCase().startsWith('zh')
 
 function formatBytes(bytes: number): string {
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`
+  if (bytes < 1024 ** 2) return `${Math.ceil(bytes / 1024)} KB`
   return `${(bytes / 1024 ** 2).toFixed(1)} MB`
 }
 
@@ -178,7 +179,22 @@ async function askLegacyMigrationChoice(plan: LegacyMigrationPlan): Promise<Lega
   const size = formatBytes(estimate ? estimate.piBytes + estimate.yanBytes : 0)
   const extra = formatBytes(estimate?.copyExtraBytes ?? 0)
   const zh = isZh()
-  const { response } = await dialog.showMessageBox({
+  // 安装或更新后拉起的进程常常拿不到前台，无主窗口的对话框会压在别的程序后面；挂到一个置顶的锚点窗口上弹出
+  const anchor = new BrowserWindow({
+    width: 1,
+    height: 1,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    show: false,
+    title: zh ? '砚' : 'Inkstone',
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
+  })
+  anchor.setAlwaysOnTop(true)
+  anchor.show()
+  anchor.focus()
+  anchor.flashFrame(true)
+  const { response } = await dialog.showMessageBox(anchor, {
     type: 'question',
     title: zh ? '迁移旧数据' : 'Move legacy data',
     message: zh ? '砚现在使用独立的数据目录，需要把旧数据搬过去' : 'Inkstone now uses its own data folder. Your existing data needs to move there.',
@@ -205,6 +221,7 @@ async function askLegacyMigrationChoice(plan: LegacyMigrationPlan): Promise<Lega
     cancelId: 1,
     noLink: true
   }).catch(() => ({ response: 1 }))
+  if (!anchor.isDestroyed()) anchor.destroy()
   return response === 0 ? 'move' : 'copy'
 }
 
