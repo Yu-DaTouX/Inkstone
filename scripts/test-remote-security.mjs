@@ -23,6 +23,8 @@ try {
   assert.equal(scrubRemoteError('\\\\nas\\share\\a.txt 失败'), '…')
   assert.equal(scrubRemoteError('找不到这个本地分支'), '找不到这个本地分支')
   assert.equal(scrubRemoteError('分支 feature/x 已存在'), '分支 feature/x 已存在')
+  assert.equal(scrubRemoteError('请求 https://example.com/a 失败'), '请求 https://example.com/a 失败', '网址里的 s:/ 不是盘符')
+  assert.equal(scrubRemoteError('模型 gpt-5:/x 不可用'), '模型 gpt-5:/x 不可用', '单字母之外的 xx:/ 不是盘符')
 
   const calls = []
   const logs = []

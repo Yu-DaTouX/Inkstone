@@ -1,11 +1,11 @@
-import './lib/test-isolate.mjs'
+import '../../lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createComfyService } from '../integrations/comfyui/service.mjs'
-import { validatePrompt } from '../integrations/comfyui/validate.mjs'
-import { resetInfoCache } from '../integrations/comfyui/raw.mjs'
+import { createComfyService } from '../../../integrations/comfyui/service.mjs'
+import { validatePrompt } from '../../../integrations/comfyui/validate.mjs'
+import { resetInfoCache } from '../../../integrations/comfyui/raw.mjs'
 
 const PNG = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.from('raw-image')])
 
@@ -174,8 +174,4 @@ export async function runComfyRawTests() {
     await rm(root, { recursive: true, force: true })
   }
   return checks
-}
-
-if (import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}` || process.argv[1]?.endsWith('test-comfyui-raw.mjs')) {
-  console.log(`comfyui raw: ${await runComfyRawTests()} checks passed`)
 }

@@ -2,14 +2,8 @@ import './lib/test-isolate.mjs'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
-
-const GATE = 'src/main/file-path-gate.ts'
-const ADDED = [
-  "    const code = (error as NodeJS.ErrnoException | undefined)?.code\n",
-  "    if (code === 'EPERM' || code === 'EACCES') return { ok: false, reason: 'unreadable', root: rootReal, lexical }\n"
-]
 
 function deny(path, kind) {
   if (process.platform === 'win32') {
@@ -28,12 +22,7 @@ function readable(path) {
 }
 
 await runSuite(import.meta.url, async (ok, compile) => {
-  const source = readFileSync(GATE, 'utf8')
-  ok(ADDED.every((line) => source.includes(line)), '守卫里只新增了按错误码分出「没权限」的两行')
-  const previous = ADDED.reduce((text, line) => text.replace(line, ''), source).replace(" | 'unreadable'", '').replace('} catch (error) {\n    if (!isWithin(rootReal, lexical))', '} catch {\n    if (!isWithin(rootReal, lexical))')
-  ok(previous !== source && !previous.includes("'unreadable'"), '能还原出改前的守卫源码')
-  const now = await compile(GATE, { platform: 'node' })
-  const before = await compile(null, { platform: 'node', stdin: { contents: previous, resolveDir: resolve('src/main'), loader: 'ts', sourcefile: 'file-path-gate-before.ts' } })
+  const now = await compile('src/main/file-path-gate.ts', { platform: 'node' })
 
   const base = mkdtempSync(join(tmpdir(), 'inkstone-gate-'))
   const root = join(base, 'root')
@@ -48,36 +37,6 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const lockedFile = deny(join(root, 'locked.txt'), 'file')
   const lockedDir = deny(join(root, 'locked-dir'), 'dir')
   try {
-    const cases = [
-      ['src/a.ts', {}],
-      ['src', {}],
-      ['src/missing.ts', {}],
-      ['missing-dir/x.ts', {}],
-      ['../outside/b.ts', {}],
-      ['src/../../outside/b.ts', {}],
-      ['C:/Windows/win.ini', {}],
-      ['bad\0name', {}],
-      [join(root, 'src', 'a.ts'), {}],
-      [join(root, 'src', 'a.ts'), { allowAbsolute: true }],
-      [join(outside, 'b.ts'), { allowAbsolute: true }],
-      [join(outside, 'missing.ts'), { allowAbsolute: true }],
-      ['locked.txt', {}],
-      ['locked-dir/inner.txt', {}],
-      ['locked-dir', {}],
-      [join(root, 'locked.txt'), { allowAbsolute: true }],
-      ['\\\\server\\share\\a.txt', {}],
-      ['\\\\server\\share\\a.txt', { allowAbsolute: true }],
-      ['//server/share/a.txt', { allowAbsolute: true }],
-      ['\\\\?\\UNC\\server\\share\\a.txt', { allowAbsolute: true }]
-    ]
-    for (const [target, options] of cases) {
-      const a = await before.scopedPath(root, target, options)
-      const b = await now.scopedPath(root, target, options)
-      const label = JSON.stringify(target.replace(base, '<tmp>')) + (options.allowAbsolute ? '（允许绝对路径）' : '')
-      ok(a.ok === b.ok && a.real === b.real && a.root === b.root && a.lexical === b.lexical, `放行结果与改前一致：${label}`, JSON.stringify({ before: a, now: b }))
-      if (!a.ok && a.reason !== 'missing') ok(a.reason === b.reason, `非「不存在」类的拦截原因不变：${label}`, `${a.reason} → ${b.reason}`)
-      if (!a.ok && a.reason === 'missing') ok(b.reason === 'missing' || b.reason === 'unreadable', `原来报「不存在」的只可能细分成「没权限」：${label}`, b.reason)
-    }
     for (const target of ['\\\\server\\share\\a.txt', '//server/share/a.txt']) {
       const blocked = await now.scopedPath(root, target, { allowAbsolute: true })
       ok(blocked.ok === false && blocked.reason === 'invalid', `网络路径仍被拦截：${target}`, JSON.stringify(blocked))

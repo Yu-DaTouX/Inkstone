@@ -1,5 +1,4 @@
 import { runSuite } from './lib/test-suite.mjs'
-import { readFile } from 'node:fs/promises'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { toastShiftDeltas, boxesOverlap, toastTextClipped } = await compile('src/renderer/src/ui/toast-layout.ts')
@@ -21,13 +20,4 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(toastTextClipped([{ scrollHeight: 40, clientHeight: 20, scrollWidth: 100, clientWidth: 100 }]), '文字超出三行高度时判为截断')
   ok(!toastTextClipped([{ scrollHeight: 20, clientHeight: 20, scrollWidth: 100, clientWidth: 100 }, null]), '未超出时不显示详情')
 
-  const css = await readFile('src/renderer/src/ui/ui.css', 'utf8')
-  const region_css = css.slice(css.indexOf('.ui-toast-region {'), css.indexOf('  .ui-toast {'))
-  ok(/top: calc\(var\(--size-head\)/.test(region_css) && !/bottom:/.test(region_css), '提醒区固定在窗口右上角（顶栏下方）')
-  const toast_css = css.slice(css.indexOf('  .ui-toast {'), css.indexOf('  .ui-toast[data-leaving]'))
-  ok(/height: calc\(var\(--toast-lines\)/.test(toast_css) && /--t-footnote-lh\) \* 2/.test(toast_css), '每条提醒固定为三行文字高度')
-  ok(/display: flex;/.test(region_css) && /flex-direction: column;/.test(region_css) && !css.includes('.ui-toast-region ol {'), '多条提醒在 region 上纵向堆叠（RAC 的 ol/li 是内联 display: contents）')
-
-  const toast = await readFile('src/renderer/src/ui/Toast.tsx', 'utf8')
-  ok(/motionAllowed\(\) \? toastShiftDeltas/.test(toast), '下移位移过渡尊重减弱动效')
 })

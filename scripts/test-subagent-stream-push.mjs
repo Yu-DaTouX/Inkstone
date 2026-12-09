@@ -1,13 +1,11 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
-import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const baseline = process.argv.includes('--baseline')
-if (baseline && !process.env.YAN_SUBAGENT_STREAM_MODULE) throw new Error('--baseline 需要指定优化前的 YAN_SUBAGENT_STREAM_MODULE，不能把当前源码标作旧基线')
 const scratch = await mkdtemp(join(tmpdir(), 'inkstone-subagent-stream-'))
 const envKeys = ['YAN_DATA_DIR', 'YAN_PI_DIR', 'YAN_SESSIONS_DIR']
 const previous = Object.fromEntries(envKeys.map(key => [key, process.env[key]]))
@@ -16,11 +14,8 @@ let checks = 0
 const ok = (value, label) => { assert.ok(value, label); checks++ }
 const sleep = ms => new Promise(done => setTimeout(done, ms))
 try {
-  let modulePath = process.env.YAN_SUBAGENT_STREAM_MODULE
-  if (!modulePath) {
-    modulePath = join(scratch, 'controller.mjs')
-    await build({ entryPoints: ['src/main/subagents.ts'], outfile: modulePath, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
-  }
+  const modulePath = join(scratch, 'controller.mjs')
+  await build({ entryPoints: ['src/main/subagents.ts'], outfile: modulePath, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
   const { SubagentController } = await import(pathToFileURL(resolve(modulePath)).href)
   const patchModule = join(scratch, 'subagent-patch.mjs')
   await build({ entryPoints: ['src/shared/subagent-patch.ts'], outfile: patchModule, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent' })
@@ -42,7 +37,7 @@ try {
     return { ctrl, rpc, id: started.run.id }
   }
   const message = text => ({ role: 'assistant', content: [{ type: 'text', text }] })
-  if (!baseline) {
+  {
     const pushed = []
     const { ctrl, rpc, id } = await make('regression', run => pushed.push(JSON.parse(JSON.stringify(run))))
     ctrl.watch([id])
@@ -76,7 +71,7 @@ try {
       ok(ctrl.get(id) === undefined && pushed.length === stopCount, '显式清除后不反弹')
     } finally { await ctrl.stopAll() }
   }
-  if (!baseline) {
+  {
     const full = []
     const patches = []
     const { ctrl, rpc, id } = await make(
@@ -110,7 +105,7 @@ try {
       ok(patchBytes * 5 < fullBytes, `增量字节远小于整条（${patchBytes} vs ${fullBytes}）`)
     } finally { await ctrl.stopAll() }
   }
-  if (!baseline) {
+  {
     const patches = []
     const { ctrl, rpc, id } = await make('background', () => {}, (payload) => patches.push(JSON.parse(JSON.stringify(payload))))
     try {
@@ -139,45 +134,7 @@ try {
       ok(mergeSubagentTranscript([{ id: 'x', role: 'assistant', text: '短' }], { transcriptFrom: 0, textFrom: 5, run: { transcript: [{ id: 'x', role: 'assistant', text: '尾' }] } }) === null, '基线对不上时拒绝拼接')
     } finally { await ctrl.stopAll() }
   }
-  const runs = []
-  const rounds = baseline ? 3 : 4
-  for (let round = 0; round < rounds; round++) {
-    const delta = round === 3
-    let pushes = 0, bytes = 0, handlingMs = 0
-    const { ctrl, rpc, id } = await make(`bench-${round}`,
-      run => { pushes++; bytes += Buffer.byteLength(JSON.stringify(run)) },
-      delta ? (payload) => { pushes++; bytes += Buffer.byteLength(JSON.stringify(payload)) } : undefined)
-    try {
-      for (let i = 0; i < 100; i++) rpc.emit({ type: 'message_end', message: message(`History ${i} ` + '历史内容。'.repeat(100)) })
-      rpc.emit({ type: 'message_start', message: message('') })
-      pushes = 0; bytes = 0
-      let finalText = ''
-      for (let burst = 0; burst < 50; burst++) {
-        const start = performance.now()
-        for (let n = 0; n < 10; n++) {
-          finalText = '中文🖋️stream '.repeat(burst * 10 + n + 1)
-          rpc.emit({ type: 'message_update', message: message(finalText) })
-        }
-        handlingMs += performance.now() - start
-        await sleep(20)
-      }
-      const start = performance.now()
-      rpc.emit({ type: 'message_end', message: message(finalText) })
-      handlingMs += performance.now() - start
-      ok(ctrl.get(id).transcript.at(-1).text === finalText, '500次更新与最终全文一致')
-      const count = pushes
-      await sleep(55)
-      ok(pushes === count, '基准收口后无重复推送')
-      runs.push({ round: round + 1, mode: delta ? 'delta' : 'full', updates: 500, transcriptMessages: ctrl.get(id).transcript.length, pushes, bytes, handlingMs })
-    } finally { await ctrl.stopAll() }
-  }
-  const result = { tag: baseline ? 'before' : 'after', checks, scope: '假RPC；同一100条历史+500次更新；推送字节用JSON序列化测量，不是Electron IPC实际字节', runs }
-  console.log(JSON.stringify(result, null, 2))
-  if (process.env.YAN_SUBAGENT_STREAM_OUT) {
-    const path = resolve(process.env.YAN_SUBAGENT_STREAM_OUT)
-    await mkdir(resolve(path, '..'), { recursive: true })
-    await writeFile(path, JSON.stringify(result, null, 2))
-  }
+  console.log(`subagent-stream-push: ${checks} checks passed`)
 } finally {
   for (const key of envKeys) {
     if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key]

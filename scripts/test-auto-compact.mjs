@@ -45,6 +45,8 @@ function startRpc(cli, cwd, env) {
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const limits = await compile('src/shared/context-limits.ts')
+  ok(JSON.stringify([...limits.AUTO_COMPACT_STEPS]) === JSON.stringify([100_000, 250_000, 300_000, 400_000, 600_000, 800_000]), '首次设置向导快捷选项未变')
+  ok(limits.normalizeAutoCompactTokens(limits.DEFAULT_AUTO_COMPACT_TOKENS) === undefined && limits.normalizeAutoCompactTokens(250_000) === 250_000, '缺省值不写入设置，显式 250k 保留')
   const nativeLine = await compile('src/main/native-compaction-line.ts')
 
   ok(limits.autoCompactAt(200_000, 272_000) === 200_000, '阈值：272K 窗口按设置值压缩（200K）')

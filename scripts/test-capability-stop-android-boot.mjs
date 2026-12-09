@@ -1,15 +1,15 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { readFileSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { readFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import vm from 'node:vm'
 import { EventEmitter } from 'node:events'
 import ts from 'typescript'
 
 const require = createRequire(import.meta.url)
-const output = resolve('.tmp/full-audit-fixes/tools')
-mkdirSync(output, { recursive: true })
+const output = mkdtempSync(join(tmpdir(), 'yan-capability-boot-'))
 const results = []
 function load(path, mocks = {}) {
   const source = readFileSync(path, 'utf8').replaceAll('import.meta.url', JSON.stringify(import.meta.url))
@@ -86,8 +86,7 @@ for (const code of ['ENOENT', 'EACCES', 'success']) await test(`android boot wai
   assert.equal(unrefs, code === 'success' ? 1 : 0)
   child.emit('error', new Error('late'))
 })
+rmSync(output, { recursive: true, force: true })
 const failed = results.filter((result) => !result.ok)
-const report = JSON.stringify({ results, passed: results.length - failed.length, failed: failed.length }, null, 2)
-writeFileSync(resolve(output, process.argv.includes('--baseline') ? 'baseline.json' : 'regression.json'), report)
-console.log(report)
+for (const result of results) console.log(`${result.ok ? '✓' : '✗'} ${result.name}${result.ok ? '' : '\n' + result.error}`)
 process.exitCode = failed.length ? 1 : 0
