@@ -60,6 +60,9 @@ export interface SubagentRun {
   status: 'starting' | 'running' | 'done' | 'error' | 'cancelled'
   startedAt: number
   endedAt?: number
+  // 本轮起算点（额度等待会顺延）；activeMs 是之前各轮累计的运行时长，续派间隔不计入
+  activeSince?: number
+  activeMs?: number
   latestActivity?: string
   progressWarning?: string
   transcript: UIMessage[]
@@ -78,6 +81,11 @@ export interface SubagentRun {
   brief?: SubagentBrief
   result?: SubagentResult
   resumable?: { ok: boolean; reason?: string }
+}
+
+export function subagentActiveMs(run: Pick<SubagentRun, 'startedAt' | 'endedAt' | 'activeSince' | 'activeMs' | 'quotaWait'>, now: number): number {
+  const end = run.endedAt ?? run.quotaWait?.since ?? now
+  return (run.activeMs ?? 0) + Math.max(0, end - (run.activeSince ?? run.startedAt))
 }
 
 export interface SubagentQuotaWait {

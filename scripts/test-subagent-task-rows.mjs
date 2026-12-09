@@ -31,6 +31,10 @@ await withTestDir('yan-subagent-task-rows-', async (dir) => {
   assert.equal(done.canStop, false)
   assert.equal(done.latestActivity, null)
   assert.equal(done.durationMs, 10_000)
+  const resumed = rows.buildSubagentTaskRow({ ...base, startedAt: 1_000, activeMs: 10_000, activeSince: 25_000 }, { now: NOW })
+  assert.equal(resumed.durationMs, 16_000, '续派后时长 = 之前各轮累计 + 本轮，不计中间停着的时间')
+  const waiting = rows.buildSubagentTaskRow({ ...base, activeSince: 1_000, quotaWait: { since: 21_000, accounts: 1 } }, { now: NOW })
+  assert.equal(waiting.durationMs, 20_000, '等额度期间时长不再增长')
 
   const failed = rows.buildSubagentTaskRow({ ...base, status: 'error', endedAt: 5_000 }, { now: NOW })
   assert.equal(failed.state, 'failed')

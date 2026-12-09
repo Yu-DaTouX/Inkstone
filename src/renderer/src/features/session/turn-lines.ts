@@ -1,6 +1,7 @@
 import type { CompactionRun, SessionSummary, SubagentRun, UIMessage } from '../../../../shared/ipc'
 import type { RunSnapshot } from '../../../../shared/runs'
 import { isTerminalPhase } from '../../../../shared/runs'
+import { subagentActiveMs } from '../../../../shared/subagent-run'
 import { subagentOutcome, type SubagentOutcomeKey, type SubagentTone } from '../../../../shared/subagent-outcome'
 import { classifyModelError, EMPTY_MODEL_ERROR_NOTICE, type ModelErrorKind, type ModelErrorQuotaScope } from '../../../../shared/model-errors'
 import { sameSessionFile } from '../../state/view-identity'
@@ -207,7 +208,7 @@ export function subagentLineModel(run: SubagentRun, snapshot: RunSnapshot | unde
   const terminal = phase ? isTerminalPhase(phase) : !outcome.live
   const terminalAt = phase && (phase.kind === 'done' || phase.kind === 'failed' || phase.kind === 'stopped') ? phase.at : undefined
   const endedAt = run.endedAt ?? terminalAt
-  const elapsedMs = Math.max(0, (endedAt ?? now) - run.startedAt)
+  const elapsedMs = subagentActiveMs({ ...run, endedAt }, now)
   const model = snapshot?.model
     ? [snapshot.model.label || snapshot.model.id, snapshot.model.thinking].filter(Boolean).join(' · ')
     : run.model ?? null

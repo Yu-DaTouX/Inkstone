@@ -1,5 +1,6 @@
 import { formatDuration } from './duration'
 import type { SubagentRun } from './ipc'
+import { subagentActiveMs } from './subagent-run'
 
 export type SubagentRowState = 'starting' | 'running' | 'stopping' | 'done' | 'failed' | 'stopped' | 'interrupted' | 'unknown'
 export type SubagentRowTense = 'active' | 'done' | 'failed'
@@ -171,7 +172,7 @@ export function buildSubagentTaskRow(
   const tokens = subagentRunTokens(run)
   const toolCalls = Math.max(0, Math.floor(run.toolCalls ?? 0))
   const endedAt = !live && typeof run.endedAt === 'number' ? run.endedAt : null
-  const durationMs = state === 'unknown' ? null : Math.max(0, (endedAt ?? options.now) - run.startedAt)
+  const durationMs = state === 'unknown' ? null : subagentActiveMs({ ...run, endedAt: endedAt ?? undefined }, options.now)
   return {
     id: run.id,
     state,

@@ -272,8 +272,8 @@
   .v3-step-head { position: relative; width: 100%; max-width: 100%; border-radius: var(--r-xs); }
   :is(.v3-step-head, .v3-process-head) .ui-collapsible__trigger { cursor: pointer; }
   .v3-process-wait { color: var(--ask-t); }
-  .v3-sa-title:has(.v3-sa-activity) { display: flex; flex-direction: column; gap: var(--s-2); }
-  .v3-sa-row:has(.v3-sa-activity) { padding-block: var(--s-4); }
+  .v3-sa-title:has(.v3-sa-sub) { display: flex; flex-direction: column; gap: var(--s-2); }
+  .v3-sa-row:has(.v3-sa-sub) { padding-block: var(--s-4); }
   .v3-sa-activity { min-width: 0; overflow: hidden; color: var(--fg3); font-size: var(--t-footnote); line-height: var(--t-footnote-lh); text-overflow: ellipsis; white-space: nowrap; }
   .v3-step-live-output { padding-inline-start: calc(var(--s-16) + var(--s-6)); overflow: hidden; color: var(--fg3); font-family: var(--font-mono); font-size: var(--t-footnote); text-overflow: ellipsis; white-space: nowrap; }
   .v3-web-group .v3-step-nest { margin: 0 0 var(--s-4) var(--s-8); }

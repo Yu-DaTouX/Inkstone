@@ -14,7 +14,7 @@ import { checkSubagentMemory, subagentMemoryEstimate, subagentMemoryRoom, SUBAGE
 import { reserveWorkspaceMutation, workspaceMutationInProgress } from './workspace-mutation'
 import type { QuotaWindow, SubagentEndReason, SubagentPatch, SubagentRecovery, SubagentRun, SubagentStopResult, UIMessage } from '../shared/ipc'
 import { decideQuotaResume, isQuotaWaitError, QUOTA_RESUME_POLL_MS } from '../shared/quota-resume'
-import { subagentQuotaProvider } from '../shared/subagent-run'
+import { subagentActiveMs, subagentQuotaProvider } from '../shared/subagent-run'
 import { continuationPrompt, SUBAGENT_QUOTA_RESUME_PROMPT } from '../shared/continuation-prompt'
 import { normalizeMessage, toUsage, type PiMessage } from './normalize'
 import { SessionItemProjector } from './session-items/projector'
@@ -208,7 +208,7 @@ interface Run extends SubagentRun {
   launch?: ResumeLaunch
   exitInfo?: { code: number | null; signal: string | null; spawnError?: string }
   awaitingBackground?: boolean
-  resumeRollback?: Pick<Run, 'isolation' | 'cwd' | 'workspace' | 'review' | 'resultPath' | 'diff' | 'worktreeNeedsReview' | 'worktreeDone' | 'savedOutputsPath' | 'outputsOverflow' | 'pendingOutputs' | 'status' | 'endReason' | 'endedAt' | 'stopReason'>
+  resumeRollback?: Pick<Run, 'isolation' | 'cwd' | 'workspace' | 'review' | 'resultPath' | 'diff' | 'worktreeNeedsReview' | 'worktreeDone' | 'savedOutputsPath' | 'outputsOverflow' | 'pendingOutputs' | 'status' | 'endReason' | 'endedAt' | 'stopReason' | 'activeMs' | 'activeSince'>
 }
 
 export interface SubagentApprovalOrigin { sessionId?: string; runId?: string; subagentId?: string }
@@ -682,6 +682,8 @@ export class SubagentController {
       status: run.status,
       startedAt: run.startedAt,
       endedAt: run.endedAt,
+      activeSince: run.activeSince,
+      ...(run.activeMs ? { activeMs: run.activeMs } : {}),
       endReason: run.endReason,
       ...(run.launchFailed ? { launchFailed: true } : {}),
       dismissedAt: run.dismissedAt,
@@ -1642,15 +1644,16 @@ export class SubagentController {
       const earlier = [...(run.parentMessageIds ?? []), ...(run.parentMessageId ? [run.parentMessageId] : [])]
       // 新工作树里还没发过消息，启动阶段失败就删掉它并退回原记录，原记录可再次续接
       const resumeRollback: Run['resumeRollback'] = switched || rebased
-        ? { isolation: run.isolation, cwd: run.cwd, workspace: originalWorkspace, review: run.review, resultPath: run.resultPath, diff: run.diff, worktreeNeedsReview: run.worktreeNeedsReview, worktreeDone: run.worktreeDone, savedOutputsPath: run.savedOutputsPath, outputsOverflow: run.outputsOverflow, pendingOutputs: run.pendingOutputs, status: run.status, endReason: run.endReason, endedAt: run.endedAt, stopReason: run.stopReason }
+        ? { isolation: run.isolation, cwd: run.cwd, workspace: originalWorkspace, review: run.review, resultPath: run.resultPath, diff: run.diff, worktreeNeedsReview: run.worktreeNeedsReview, worktreeDone: run.worktreeDone, savedOutputsPath: run.savedOutputsPath, outputsOverflow: run.outputsOverflow, pendingOutputs: run.pendingOutputs, status: run.status, endReason: run.endReason, endedAt: run.endedAt, stopReason: run.stopReason, activeMs: snapshot.activeMs, activeSince: snapshot.activeSince ?? snapshot.startedAt }
         : undefined
+      const priorActiveMs = subagentActiveMs(snapshot, now)
       Object.assign(run, {
         resumeRollback,
         ...(resumedIn && resumedIn !== run.parentMessageId ? { parentMessageId: resumedIn, parentMessageIds: [...new Set(earlier)].slice(-20), anchoredAt: now } : {}),
         ...(switched || rebased ? { isolation: workspace.isolation, cwd: workspace.cwd, workspace } : {}),
         ...(rebased ? { review: 'pending', savedOutputsPath: undefined, outputsOverflow: undefined, pendingOutputs: undefined } : {}),
         model: nextModel, thinkingLevel: nextThinking, mcp: ctx.mcp && !snapshot.fork ? true : undefined,
-        rpc, activation, status: 'starting', settled: false, resumed: true, activeSince: now, lastProgressAt: now, followUp: text, quotaWait: undefined, queued: undefined,
+        rpc, activation, status: 'starting', settled: false, resumed: true, activeSince: now, activeMs: priorActiveMs, lastProgressAt: now, followUp: text, quotaWait: undefined, queued: undefined,
         latestActivity: pick('正在续接…', 'Resuming…'), stderrTail: [], runningTools: new Set<string>(),
         contextRevision: (run.contextRevision ?? 0) + 1, diff: undefined, resultPath: undefined,
         ...(workspace.isolation === 'worktree' && (snapshot.worktreeNeedsReview || subagentEndedAbnormally(snapshot)) ? { worktreeNeedsReview: true, review: 'none' } : {}),

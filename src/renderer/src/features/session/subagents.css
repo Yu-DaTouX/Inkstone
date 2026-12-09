@@ -8,34 +8,39 @@
   .v3-sa-card.ui-card--receipt > .v3-sa-list:not(:first-child) { margin: var(--s-2) 0 var(--s-4) var(--s-4); padding-left: var(--s-6); border-top: 0; border-left: var(--hair, 1px) solid var(--line); }
   .v3-sa-card.ui-card--receipt .v3-sa-row { padding-inline-start: 0; }
   .v3-sa-list {
-    --sa-cols: [bot] var(--size-avatar) [state] var(--size-status) [title] minmax(35%, 1fr) [badge] auto [model] minmax(0, auto) [usage] minmax(0, auto) [time] auto [chev] 13px [end];
+    --sa-cols: [bot] var(--size-avatar) [state] var(--size-status) [title] minmax(35%, 1fr) [model] minmax(0, auto) [usage] minmax(0, auto) [time] auto [chev] 13px [end];
     display: grid;
     grid-template-columns: var(--sa-cols);
     gap: 0 var(--s-6);
     min-width: 0;
   }
   .v3-sa-row { height: auto; display: grid; grid-column: bot / end; grid-template-columns: subgrid; align-items: center; gap: 0 var(--s-6); width: auto; min-height: var(--d-row); padding: var(--s-2) var(--s-6) var(--s-2) var(--s-4); }
+  .v3-sa-card:not(.ui-card--receipt) .v3-sa-row { min-height: calc(var(--t-body-lh) + var(--s-2) + var(--t-footnote-lh) + var(--s-4) * 2); }
   .v3-sa-bot { grid-column: bot; display: grid; place-items: center; width: var(--size-avatar); height: var(--size-avatar); }
   .v3-sa-bot .v3-subagent-bot { display: block; }
   .v3-sa-state { grid-column: state; display: grid; place-items: center; }
   .v3-sa-title { grid-column: title; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .v3-sa-shimmer { vertical-align: top; }
-  .v3-sa-badges { grid-column: badge; display: inline-flex; gap: var(--s-4); }
+  .v3-sa-sub { display: flex; align-items: center; gap: var(--s-6); min-width: 0; height: var(--t-footnote-lh); }
+  .v3-sa-badges { display: inline-flex; flex: none; gap: var(--s-4); }
+  .v3-sa-sub .ui-badge { padding-block: 0; line-height: calc(var(--t-footnote-lh) - 2px); }
   .v3-sa-model, .v3-sa-usage { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .v3-sa-model { grid-column: model; display: inline-flex; max-width: 18em; }
   .v3-sa-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .v3-sa-model-tail { flex: none; }
   .v3-sa-usage { grid-column: usage; max-width: 13em; }
-  .v3-sa-time { grid-column: time; justify-self: end; white-space: nowrap; }
+  /* subgrid 的 auto 列取各行最宽值，一位变两位会整列变宽挤动左侧，固定最小宽度 */
+  .v3-sa-time { grid-column: time; justify-self: end; min-width: 7.5ch; text-align: end; white-space: nowrap; }
+  .v3-sa-usage .ctx-gauge-text { display: inline-block; min-width: 4.5ch; text-align: end; font-variant-numeric: tabular-nums; }
   .v3-sa-row .v3-chev { grid-column: chev; }
   .v3-sa-more { grid-column: title / end; justify-self: start; }
   .v3-sa-totals { grid-column: title / end; min-width: 0; margin: 0; padding: var(--s-4) 0 var(--s-2); overflow-wrap: anywhere; font-size: var(--t-footnote); line-height: var(--t-footnote-lh); font-variant-numeric: tabular-nums; }
   @container v3-subagents (max-width: 460px) {
-    .v3-sa-list { --sa-cols: [bot] var(--size-avatar) [state] var(--size-status) [title] minmax(35%, 1fr) [badge] auto [usage] minmax(0, auto) [time] auto [chev] 13px [end]; }
+    .v3-sa-list { --sa-cols: [bot] var(--size-avatar) [state] var(--size-status) [title] minmax(35%, 1fr) [usage] minmax(0, auto) [time] auto [chev] 13px [end]; }
     .v3-sa-model { display: none; }
   }
   @container v3-subagents (max-width: 340px) {
-    .v3-sa-list { --sa-cols: [bot] var(--size-avatar) [state] var(--size-status) [title] minmax(0, 1fr) [badge] auto [time] auto [chev] 13px [end]; }
+    .v3-sa-list { --sa-cols: [bot] var(--size-avatar) [state] var(--size-status) [title] minmax(0, 1fr) [time] auto [chev] 13px [end]; }
     .v3-sa-usage { display: none; }
   }
   .v3-sa-list[data-layout='grid'] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 196px), 1fr)); gap: var(--s-2); }
