@@ -4,7 +4,7 @@ import { AUTO_COMPACT_RANGE } from '../../../../../shared/context-limits'
 import { useT } from '../../../i18n'
 import { Button, Slider, TextField } from '../../../ui'
 import { Pencil } from '../../../ui/icons'
-import { COMPACTION_LIMIT_STOPS, formatCompactionLimit, parseCompactionLimit, snapCompactionLimit } from './compaction-limit-control'
+import { COMPACTION_LIMIT_MINOR_STOPS, COMPACTION_LIMIT_STOPS, formatCompactionLimit, parseCompactionLimit, snapCompactionLimit } from './compaction-limit-control'
 
 const { min, max, step } = AUTO_COMPACT_RANGE
 
@@ -51,7 +51,7 @@ export function CompactionLimitControl({ label, value, onSave }: {
   }
 
   return (
-    <div className="settings-compact-limit">
+    <div className="settings-compact-limit" data-no-peek>
       <div onKeyDownCapture={() => { pressTrack.current = false }}>
         <Slider
           minValue={min}
@@ -82,6 +82,15 @@ export function CompactionLimitControl({ label, value, onSave }: {
           >
             <SliderTrack className="ui-slider__track settings-compact-limit__track" data-testid="v3-ctx-compact-track">
               <SliderFill className="ui-slider__fill" />
+              {COMPACTION_LIMIT_MINOR_STOPS.map((stop) => (
+                <span
+                  key={stop}
+                  className="settings-compact-limit__tick"
+                  aria-hidden="true"
+                  data-stop={stop}
+                  style={{ '--at': `${((stop - min) / (max - min)) * 100}%` } as CSSProperties}
+                />
+              ))}
               {COMPACTION_LIMIT_STOPS.map((stop) => (
                 <span
                   key={stop}

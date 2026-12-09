@@ -23,6 +23,7 @@ for (const invalid of [99_000, 800_001, 250_500, '250000', Infinity, NaN]) {
 const { COMPACTION_LIMIT_STOPS, parseCompactionLimit, snapCompactionLimit } = await loadTs('../src/renderer/src/features/settings/context/compaction-limit-control.ts')
 assert.deepEqual([...COMPACTION_LIMIT_STOPS], [250_000, 400_000, 600_000, 800_000])
 assert.deepEqual([242_000, 407_000, 589_000, 789_000, 375_000].map(snapCompactionLimit), [250_000, 400_000, 600_000, 800_000, 375_000])
+assert.deepEqual([146_000, 504_000, 693_000, 520_000, 100_000].map(snapCompactionLimit), [150_000, 500_000, 700_000, 520_000, 100_000], '每 50k 小格就近吸附，离格较远时保留原值')
 assert.deepEqual(['375k', '375000', '375', ' 250 K ', '901k', '250.5k', '2e5', ''].map(parseCompactionLimit), [375_000, 375_000, 375_000, 250_000, null, null, null, null])
 
 const usage = await loadTs('../src/renderer/src/features/settings/usage/usage-model.ts')

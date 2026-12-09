@@ -80,6 +80,7 @@ export function NotificationsSettings(): ReactElement {
         </SettingsRow>
 
         <SettingsRow nested settingId="notifications-volume" label={text.notifVolume} description={description('volume')}>
+          <div data-no-peek style={{ display: 'contents' }}>
           <SettingsRange
             label={text.notifVolume}
             min={0}
@@ -93,6 +94,7 @@ export function NotificationsSettings(): ReactElement {
             onChange={setDraft}
             onChangeEnd={commitVolume}
           />
+          </div>
         </SettingsRow>
 
         <SettingsRow

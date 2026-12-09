@@ -72,7 +72,8 @@ export function SettingsDialog({
   const [peek, setPeek] = useState(false)
   const startPeek = (event: PointerEvent<HTMLDivElement>): void => {
     const target = event.target as HTMLElement
-    if (event.button !== 0 || !target.closest('.ui-slider__track')) return
+    // 透视只为外观类滑块看实时效果；与界面外观无关的滑块用 data-no-peek 退出
+    if (event.button !== 0 || !target.closest('.ui-slider__track') || target.closest('[data-no-peek]')) return
     const row = target.closest<HTMLElement>('.ui-setting-row')
     if (!row) return
     row.dataset.peek = ''

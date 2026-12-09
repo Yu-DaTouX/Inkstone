@@ -294,6 +294,17 @@
     background: var(--fg3);
   }
 
+  .settings-compact-limit__tick {
+    position: absolute;
+    top: 0;
+    left: var(--at);
+    width: var(--hair, 1px);
+    height: var(--s-2);
+    background: var(--fg3);
+    opacity: 0.6;
+    pointer-events: none;
+  }
+
   .settings-compact-limit__mark[data-end] { transform: translateX(-100%); }
   .settings-compact-limit__mark[data-end]::before { left: 100%; }
   .settings-compact-limit__mark[data-current] { color: var(--fg); }
