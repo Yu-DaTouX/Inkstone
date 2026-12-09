@@ -15,21 +15,17 @@ import { basename, isAbsolute, join } from 'node:path'
 import { shell } from 'electron'
 import { getSettings } from '../settings'
 import { setManagedSkillEnabled, trashManagedSkill } from '../skill-manager'
-import { builtinCapabilities } from '../extensions-inventory'
 import type { AppSettings, PromptTemplateDirectories } from '../../shared/ipc'
 import type { AgentController } from '../agent'
 import type { RunnerRegistry } from '../runners'
 import { PI_AGENT_DIR } from '../paths'
 import { mergeCommandDescriptors } from '../command-registry'
-import { listNativeMcpServers } from '../mcp/native-list'
-import { manageNativeMcpServer } from '../mcp/native-manage'
 import { changeMcpServiceSettings, listMcpServiceSettings, type McpSettingsHost } from '../mcp/service-settings'
 import { createMcpSettingsHost, mcpContextOf, type McpSettingsTarget } from '../mcp/settings-host'
 import { McpCheckHistory, mcpConfigFingerprint, withConnectionFacts, type McpCheckScope } from '../mcp/connection-facts'
 import { loadMcpServers } from '../mcp/config'
 import { validateNativeSessionRequest } from '../native-session-guard'
 import type { McpSettingsMutation } from '../../shared/mcp-settings'
-import type { NativeMcpServerListView } from '../../shared/mcp-native'
 
 type CapabilityVerification = {
   operationId: string
@@ -56,15 +52,13 @@ function pruneCapabilityVerifications(): void {
 export interface CapabilitiesIpcDeps {
   currentAgent(): AgentController | undefined
   registry(): RunnerRegistry | null
-  thinExtensionPaths(): string[]
   settings(): Promise<AppSettings>
   isProjectTrusted(cwd: string): Promise<boolean>
 }
 
 export function registerCapabilitiesIpc(ipc: IpcRegistrar, deps: CapabilitiesIpcDeps): void {
   const { handle } = ipc
-  const { currentAgent, registry, thinExtensionPaths, settings, isProjectTrusted } = deps
-  handle('yan:capabilities:builtin', async () => builtinCapabilities(thinExtensionPaths()))
+  const { currentAgent, registry, settings, isProjectTrusted } = deps
 
   handle('yan:search:doctor', async () => searchDoctor())
   handle('yan:search:apiConfig', async () => searchApiConfig())
@@ -116,12 +110,6 @@ export function registerCapabilitiesIpc(ipc: IpcRegistrar, deps: CapabilitiesIpc
     }
   })
 
-  const currentNativeMcpList = async (): Promise<NativeMcpServerListView> => {
-    const projectCwd = registry()?.activeRunner()?.cwd
-    const projectTrusted = projectCwd ? await isProjectTrusted(projectCwd).catch(() => false) : false
-    return listNativeMcpServers({ agentDir: PI_AGENT_DIR, ...(projectCwd ? { projectCwd, projectTrusted } : {}) })
-  }
-  handle('yan:capabilities:nativeMcpServers', currentNativeMcpList)
   const activeTarget = (): McpSettingsTarget => ({ agent: currentAgent(), runner: registry()?.activeRunner() ?? null })
   const mcpContext = (): string => mcpContextOf(registry(), activeTarget())
   const mcpSettingsHost = (): Promise<McpSettingsHost> => createMcpSettingsHost({ registry, settings, isProjectTrusted }, activeTarget)
@@ -157,11 +145,6 @@ export function registerCapabilitiesIpc(ipc: IpcRegistrar, deps: CapabilitiesIpc
       return { ok: true }
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
     finally { mcpApplications.delete(agent) }
-  })
-  handle('yan:capabilities:manageNativeMcpServer', async (value: unknown) => {
-    const result = await manageNativeMcpServer(await currentNativeMcpList(), value)
-    if (result.ok) void registry()?.reloadMcpServers().catch(() => undefined)
-    return result
   })
 
   const mcpChecks = new McpCheckHistory()

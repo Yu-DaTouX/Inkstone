@@ -2206,7 +2206,6 @@ await runSuite(import.meta.url, async (ok, compile) => {
             agents: () => [fakeIpcAgent],
             reloadMcpServers: async () => { ipcReloadCalls++ }
           }),
-          thinExtensionPaths: () => [],
           settings: async () => ({ projects: [] }),
           isProjectTrusted: async () => false
         })

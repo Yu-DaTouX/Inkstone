@@ -13,7 +13,6 @@ import {
   type RunSnapshot,
   type RunState
 } from '../../shared/runs'
-import { DurableRunHistory, type RunHistoryRecord, type RunHistorySegment, type RunHistoryWriter } from './history'
 import { runSignalFromDangerConfirmation, runSignalFromPiExit, runSignalFromUiRequest, runSignalFromUiResolved, signalsFromPiEvent } from './pi-events'
 import type { SessionCodeStore } from './session-codes'
 
@@ -39,7 +38,7 @@ export interface RunChange {
 }
 
 export interface RunError {
-  code: 'code-unavailable' | 'history-write-failed' | string
+  code: 'code-unavailable' | string
   message: string
   sessionId?: string
   runId?: string
@@ -49,27 +48,20 @@ export interface RunRegistryOptions {
   now?: () => number
   newRunId?: () => string
   codes?: SessionCodeStore
-  history?: RunHistoryWriter
   onChange?: (change: RunChange) => void
   onError?: (error: RunError) => void
   finishedKeepMs?: number
   finishedKeepMax?: number
-  unsavedKeepMax?: number
 }
 
 interface RunEntry {
   state: RunState
   generation?: number
-  phaseFrom: number
-  segments: RunHistorySegment[]
-  historyWritten: boolean
   endedAt?: number
-  persisted?: boolean
 }
 
 const FINISHED_KEEP_MS = 10 * 60_000
 const FINISHED_KEEP_MAX = 200
-const UNSAVED_KEEP_MAX = 1000
 
 let globalRunSeq = 0
 
@@ -80,10 +72,6 @@ function openingPhase(signal: RunSignal, now: number): RunPhase {
 
 function isOpeningSignal(signal: RunSignal): boolean {
   return signal.type === 'agent-start' || signal.type === 'queued'
-}
-
-function phaseChanged(before: RunPhase, after: RunPhase): boolean {
-  return before.kind !== after.kind
 }
 
 export class RunRegistry {
@@ -150,7 +138,7 @@ export class RunRegistry {
       },
       now
     )
-    const entry: RunEntry = { state, ...(ctx.generation !== undefined ? { generation: ctx.generation } : {}), phaseFrom: now, segments: [], historyWritten: false }
+    const entry: RunEntry = { state, ...(ctx.generation !== undefined ? { generation: ctx.generation } : {}) }
     this.runs.set(runId, entry)
     if (!isTerminalPhase(state.phase)) this.active.set(ctx.sessionId, runId)
     return entry
@@ -178,7 +166,7 @@ export class RunRegistry {
     if (sameRun && !isTerminalPhase(sameRun.state.phase)) {
       const metaChanged = this.applyMeta(sameRun, ctx, now)
       if (phase) {
-        this.setPhase(sameRun, phase, now)
+        this.setPhase(sameRun, phase)
         return snapshotOf(sameRun.state)
       }
       if (metaChanged) {
@@ -324,11 +312,6 @@ export class RunRegistry {
     }
   }
 
-  async whenIdle(): Promise<void> {
-    const history = this.options.history
-    if (history instanceof DurableRunHistory) await history.whenIdle()
-  }
-
   dispose(): void {
     this.disposed = true
     this.listeners.clear()
@@ -352,11 +335,7 @@ export class RunRegistry {
     return changed
   }
 
-  private setPhase(entry: RunEntry, phase: RunPhase, now: number): void {
-    if (phaseChanged(entry.state.phase, phase)) {
-      entry.segments.push({ phase: entry.state.phase.kind, from: entry.phaseFrom, to: now })
-      entry.phaseFrom = now
-    }
+  private setPhase(entry: RunEntry, phase: RunPhase): void {
     entry.state = { ...entry.state, phase, revision: entry.state.revision + 1 }
     this.emit([snapshotOf(entry.state)], isImmediatePhase(phase))
   }
@@ -365,10 +344,6 @@ export class RunRegistry {
     const before = entry.state
     const next = reduceRun(before, signal, now)
     if (next === before) return null
-    if (phaseChanged(before.phase, next.phase)) {
-      entry.segments.push({ phase: before.phase.kind, from: entry.phaseFrom, to: now })
-      entry.phaseFrom = now
-    }
     entry.state = next
     const immediate = isImmediatePhase(next.phase)
     const becameTerminal = isTerminalPhase(next.phase) && !isTerminalPhase(before.phase)
@@ -381,16 +356,13 @@ export class RunRegistry {
   private pruneFinished(now: number): void {
     const keepMs = this.options.finishedKeepMs ?? FINISHED_KEEP_MS
     const keepMax = this.options.finishedKeepMax ?? FINISHED_KEEP_MAX
-    const unsavedMax = this.options.unsavedKeepMax ?? UNSAVED_KEEP_MAX
     const finished = [...this.runs.values()]
       .filter((entry) => entry.endedAt !== undefined)
       .sort((a, b) => (a.endedAt ?? 0) - (b.endedAt ?? 0))
     const removed: string[] = []
     for (const entry of finished) {
       const kept = finished.length - removed.length
-      const evictable = entry.persisted
-        ? now - (entry.endedAt ?? now) >= keepMs || kept > keepMax
-        : kept > unsavedMax
+      const evictable = now - (entry.endedAt ?? now) >= keepMs || kept > keepMax
       if (!evictable) continue
       this.runs.delete(entry.state.runId)
       removed.push(entry.state.runId)
@@ -399,46 +371,9 @@ export class RunRegistry {
   }
 
   private finish(entry: RunEntry, now: number): void {
-    if (entry.historyWritten) return
-    entry.historyWritten = true
+    if (entry.endedAt !== undefined) return
     entry.endedAt = now
     this.active.delete(entry.state.sessionId)
-    const phase = entry.state.phase
-    const terminal = phase.kind === 'failed' || phase.kind === 'stopped' || phase.kind === 'done' ? phase.kind : 'done'
-    const record: RunHistoryRecord = {
-      runId: entry.state.runId,
-      code: entry.state.code,
-      kind: entry.state.kind,
-      sessionId: entry.state.sessionId,
-      ...(entry.state.sessionPath ? { sessionPath: entry.state.sessionPath } : {}),
-      ...(entry.state.projectId ? { projectId: entry.state.projectId } : {}),
-      ...(entry.state.parentRunId ? { parentRunId: entry.state.parentRunId } : {}),
-      title: entry.state.title,
-      ...(entry.state.model ? { model: entry.state.model } : {}),
-      startedAt: entry.state.startedAt,
-      endedAt: now,
-      terminal,
-      ...(phase.kind === 'failed' ? { cause: phase.cause, ...(phase.errorKind ? { errorKind: phase.errorKind } : {}), message: phase.message } : {}),
-      ...(phase.kind === 'stopped' ? { cause: phase.reason ?? phase.by } : {}),
-      segments: [...entry.segments],
-      ...(entry.state.costUsd !== undefined ? { costUsd: entry.state.costUsd } : {}),
-      counts: entry.state.counts
-    }
-    const writer = this.options.history
-    if (!writer) {
-      entry.persisted = true
-      return
-    }
-    void writer.append(record).then(() => {
-      entry.persisted = true
-    }, (error: unknown) => {
-      this.reportError({
-        code: 'history-write-failed',
-        message: `运行历史写入失败：${error instanceof Error ? error.message : String(error)}`,
-        runId: record.runId,
-        sessionId: record.sessionId
-      })
-    })
   }
 
   private emit(snapshots: RunSnapshot[], immediate: boolean, removed: string[] = []): void {

@@ -98,7 +98,6 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
   handle('yan:usageStats', async (range: 'all' | '30d' | '7d') => readUsageStatsOffThread(range))
   handle('yan:fork', async (entryId: string, expected: ExpectedRuntimeOwner) => requiredSessionActionAgent(host, expected)?.fork(entryId) ?? { ok: false, error: sessionActionChanged() })
   handle('yan:clone', async (expected: ExpectedRuntimeOwner) => requiredSessionActionAgent(host, expected)?.clone() ?? { ok: false, error: sessionActionChanged() })
-  handle('yan:forkPoints', async () => host.ac()?.forkPoints() ?? [])
   handle('yan:exportHtml', async (outputPath: string | undefined, expected: ExpectedRuntimeOwner) => {
     if (outputPath !== undefined && (typeof outputPath !== 'string' || !outputPath.trim())) return { ok: false, error: pick('导出路径无效', 'Invalid export path') }
     const agent = requiredSessionActionAgent(host, expected)

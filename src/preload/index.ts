@@ -23,7 +23,6 @@ import type {
   VideoExportProgress
 } from '../shared/ipc'
 import type { DeepLinkIntent } from '../shared/ipc'
-import type { DesktopPetResult, DesktopPetStatus } from '../shared/desktop-pet'
 import type { AndroidFrame } from '../shared/android-sdk'
 import type { AuxPush, QuickAskSubmit } from '../main/windows/aux-types'
 import type { IpcArgs, IpcChannel, IpcResult } from '../shared/ipc-channels'
@@ -88,9 +87,7 @@ const api: YanBridge = {
   stopRunner: (id) => invoke('yan:stopRunner', id),
   runs: {
     snapshot: () => invoke('yan:runs:snapshot'),
-    markSeen: (runId) => invoke('yan:runs:markSeen', runId),
-    history: (query) => invoke('yan:runs:history', query),
-    stop: (runId) => invoke('yan:runs:stop', runId)
+    markSeen: (runId) => invoke('yan:runs:markSeen', runId)
   },
   sessionTransfer: {
     exportSession: (sessionPath, options) => invoke('yan:sessionTransfer:export', sessionPath, options),
@@ -102,7 +99,6 @@ const api: YanBridge = {
   renameSession: (name, expected) => invoke('yan:renameSession', name, expected),
   fork: (entryId, expected) => invoke('yan:fork', entryId, expected),
   clone: (expected) => invoke('yan:clone', expected),
-  forkPoints: () => invoke('yan:forkPoints'),
   exportHtml: (outputPath, expected) => invoke('yan:exportHtml', outputPath, expected),
   deleteSession: (path) => invoke('yan:deleteSession', path),
   restoreSession: (undoToken) => invoke('yan:restoreSession', undoToken),
@@ -201,18 +197,6 @@ const api: YanBridge = {
   plugins: {
     action: (id, action) => invoke('yan:plugins:action', id, action),
     invoke: (id, action, params) => invoke('yan:plugins:invoke', id, action, params)
-  },
-  desktopPet: {
-    status: async () => {
-      const result = await invoke('yan:plugins:action', 'desktop-pet', 'status')
-      return (result.status as DesktopPetStatus | undefined) ?? { installed: false, running: false, version: '', autoStart: false, model: null, installDir: '', edges: { state: 'idle', done: 0, total: 0 }, log: [] }
-    },
-    install: () => invoke('yan:plugins:action', 'desktop-pet', 'install') as Promise<DesktopPetResult>,
-    start: () => invoke('yan:plugins:invoke', 'desktop-pet', 'start') as Promise<DesktopPetResult>,
-    stop: () => invoke('yan:plugins:invoke', 'desktop-pet', 'stop') as Promise<DesktopPetResult>,
-    uninstall: () => invoke('yan:plugins:action', 'desktop-pet', 'remove') as Promise<DesktopPetResult>,
-    autoStart: (enabled) => invoke('yan:plugins:invoke', 'desktop-pet', 'autoStart', enabled) as Promise<DesktopPetResult>,
-    setModel: (model) => invoke('yan:plugins:invoke', 'desktop-pet', 'setModel', model) as Promise<DesktopPetResult>
   },
   saveCustomProvider: (input) => invoke('yan:saveCustomProvider', input),
   discoverCustomModels: (input) => invoke('yan:discoverCustomModels', input),
@@ -318,9 +302,6 @@ const api: YanBridge = {
     list: (cwd) => invoke('yan:packages:list', cwd),
     action: (req) => invoke('yan:packages:action', req)
   },
-  builtinCapabilities: {
-    list: () => invoke('yan:capabilities:builtin')
-  },
   image: {
     config: () => invoke('yan:image:config'),
     update: (patch) => invoke('yan:image:update', patch),
@@ -352,11 +333,9 @@ const api: YanBridge = {
     verify: (serverId: string) => invoke('yan:capabilities:verify', serverId),
     verification: (operationId: string) => invoke('yan:capabilities:verification', operationId),
     cancelVerification: (operationId: string) => invoke('yan:capabilities:cancelVerification', operationId),
-    nativeServers: () => invoke('yan:capabilities:nativeMcpServers'),
     mcpServices: () => invoke('yan:capabilities:mcpServices'),
     changeMcpService: (input) => invoke('yan:capabilities:changeMcpService', input),
-    applyMcpServices: (input) => invoke('yan:capabilities:applyMcpServices', input),
-    manageNativeServer: (action: 'enable' | 'disable' | 'remove', name: string) => invoke('yan:capabilities:manageNativeMcpServer', { action, name })
+    applyMcpServices: (input) => invoke('yan:capabilities:applyMcpServices', input)
   },
   git: {
     state: (cwd, options) => invoke('yan:git:state', cwd, options),
@@ -447,7 +426,6 @@ const api: YanBridge = {
 
   browser: {
     activateSession: (sessionId) => invoke('yan:browser:activateSession', sessionId),
-    install: () => invoke('yan:browser:install'),
     getState: (sessionId) => invoke('yan:browser:getState', sessionId),
     open: (url, sessionId) => invoke('yan:browser:open', url, sessionId),
     observe: () => invoke('yan:browser:observe'),
@@ -527,7 +505,6 @@ const api: YanBridge = {
   remote: {
     status: () => invoke('yan:remote:status'),
     configure: (settings) => invoke('yan:remote:configure', settings),
-    pair: () => invoke('yan:remote:pair'),
     cancelPairing: () => invoke('yan:remote:cancelPairing'),
     revoke: (deviceId) => invoke('yan:remote:revoke', deviceId),
     forget: (deviceId) => invoke('yan:remote:forget', deviceId),

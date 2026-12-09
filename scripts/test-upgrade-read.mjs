@@ -63,8 +63,7 @@ try {
     cwd: desktop.cwd ?? null,
     lang: desktop.lang ?? null,
     theme: desktop.theme ?? null,
-    projects: Array.isArray(desktop.projects) ? desktop.projects.length : null,
-    signedIn: desktop.profile?.signedIn === true
+    projects: Array.isArray(desktop.projects) ? desktop.projects.length : null
   }
   console.log(`  副本 desktop.json：${JSON.stringify(expected)}`)
 } catch (error) {
@@ -139,7 +138,6 @@ say(
   '项目清单条数一致（升级后项目没丢）',
   `${got.settings?.projects} / ${expected.projects}`
 )
-say(got.settings?.profile?.signedIn === false, '登录态如实为未登录（**不伪造**）', String(got.settings?.profile?.signedIn))
 say(got.auth?.exists === true && got.auth?.count >= 1, '凭证文件存在且能读（auth count ≥ 1）', JSON.stringify(got.auth))
 say(!!got.local?.theme, 'localStorage 里的主题还在（界面状态没被清空）', String(got.local?.theme))
 say(got.local?.onboarded === '1', 'localStorage 里的引导标记还在', String(got.local?.onboarded))

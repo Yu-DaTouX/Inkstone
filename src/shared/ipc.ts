@@ -6,7 +6,6 @@ import type { HtmlArtifactPreviewResult } from './html-artifact-preview'
 import type { HtmlEditPatch } from './html-edit-patch'
 import type { ViewResyncRequest } from './view-resync'
 import type { ArtifactLibraryResult, SaveInlineArtifactInput, SaveInlineArtifactResult } from './artifact-library'
-import type { NativeMcpServerListView } from './mcp-native'
 import type { McpSettingsMutation, McpSettingsResult, McpSettingsSnapshot } from './mcp-settings'
 
 export type {
@@ -199,11 +198,6 @@ export interface RunnerStatus {
   isolation?: 'waiting' | 'ready'
   isolationBranch?: string
   extensionSkip?: PiExtensionSkip
-}
-
-export interface ForkPoint {
-  entryId: string
-  text: string
 }
 
 export type CommandSource = 'pi' | 'extension' | 'skill' | 'prompt' | 'yan' | 'compatibility'
@@ -828,10 +822,6 @@ export interface ContextFrom {
 
 export interface UserProfile {
   name: string
-  avatarKind: 'letter' | 'icon'
-  avatarValue: string
-  avatarHue: number
-  signedIn: boolean
 }
 
 export interface PiProbe {
@@ -1280,15 +1270,6 @@ export interface PackagesBridge {
   action(req: PackageActionView): Promise<PackageActionResultView>
 }
 
-export interface BuiltinCapabilityView {
-  id: string
-  file?: string
-}
-
-export interface BuiltinCapabilitiesBridge {
-  list(): Promise<BuiltinCapabilityView[]>
-}
-
 export interface CapabilitySkillSettingView {
   id: string
   title: string
@@ -1384,18 +1365,9 @@ export interface CapabilitiesBridge {
   verify(serverId: string): Promise<{ ok: boolean; operationId?: string; error?: string }>
   verification(operationId: string): Promise<CapabilityVerificationStatus | null>
   cancelVerification(operationId: string): Promise<{ ok: boolean; error?: string }>
-  nativeServers(): Promise<NativeMcpServerListView>
   mcpServices(): Promise<McpSettingsSnapshot>
   changeMcpService(input: McpSettingsMutation): Promise<McpSettingsResult>
   applyMcpServices(input: { context: string; expectedSessionId: string }): Promise<McpSettingsResult>
-  manageNativeServer(action: NativeMcpManageAction, name: string): Promise<NativeMcpManageResult>
-}
-
-export type NativeMcpManageAction = 'enable' | 'disable' | 'remove'
-
-export interface NativeMcpManageResult {
-  ok: boolean
-  error?: string
 }
 
 export type SourceKindView = 'image' | 'file' | 'web'
@@ -1491,64 +1463,6 @@ export interface VisibleRunnerSession {
   sessionFile?: string
 }
 
-export interface RunsHistorySegment {
-  phase: string
-  from: number
-  to: number
-}
-
-export interface RunsHistoryRecord {
-  runId: string
-  code: string
-  kind: import('./runs').RunKind
-  sessionId: string
-  sessionPath?: string
-  projectId?: string
-  parentRunId?: string
-  title: string
-  model?: import('./runs').RunModel
-  startedAt: number
-  endedAt: number
-  terminal: 'done' | 'stopped' | 'failed'
-  cause?: string
-  errorKind?: string
-  message?: string
-  segments: RunsHistorySegment[]
-  costUsd?: number
-  counts: import('./runs').RunCounts
-}
-
-export interface RunsHistoryQuery {
-  date?: string
-  range?: { from: string; to?: string }
-  filters?: {
-    terminal?: RunsHistoryRecord['terminal'][]
-    kind?: import('./runs').RunKind[]
-    projectId?: string
-    sessionId?: string
-    model?: string
-    query?: string
-  }
-  limit?: number
-}
-
-export interface RunsHistoryResult {
-  ok: boolean
-  error?: string
-  records: RunsHistoryRecord[]
-  days: string[]
-  truncated: boolean
-  failures?: { day: string; error: string }[]
-}
-
-export interface RunsStopResult {
-  ok: boolean
-  error?: string
-  runId?: string
-  kind?: import('./runs').RunKind
-  recovered?: { steering: string[]; followUp: string[] }
-}
-
 export type DeepLinkIntent =
   | { action: 'session'; sessionId: string; entryId?: string }
   | { action: 'new-session'; text?: string }
@@ -1600,8 +1514,6 @@ export interface YanBridge {
   runs: {
     snapshot(): Promise<{ revision: number; runs: import('./runs').RunSnapshot[] }>
     markSeen(runId: string): Promise<{ ok: boolean }>
-    history(query: RunsHistoryQuery): Promise<RunsHistoryResult>
-    stop(runId: string): Promise<RunsStopResult>
   }
   sessionTransfer: import('./session-transfer').SessionTransferBridge
   start(): Promise<{ ok: boolean; error?: string; state?: SessionState }>
@@ -1641,7 +1553,6 @@ export interface YanBridge {
 
   fork(entryId: string, expected: ExpectedRuntimeOwner): Promise<{ ok: boolean; error?: string; text?: string }>
   clone(expected: ExpectedRuntimeOwner): Promise<{ ok: boolean; error?: string; path?: string }>
-  forkPoints(): Promise<ForkPoint[]>
   exportHtml(outputPath: string | undefined, expected: ExpectedRuntimeOwner): Promise<{ ok: boolean; path?: string; error?: string }>
   deleteSession(path: string): Promise<{ ok: boolean; undoToken?: string; error?: string }>
   restoreSession(undoToken: string): Promise<{ ok: boolean; error?: string }>
@@ -1736,7 +1647,6 @@ export interface YanBridge {
   gitRuntimeCancel(): Promise<void>
   gitRuntimeRemove(): Promise<void>
   customProviders(): Promise<CustomProviderView[]>
-  desktopPet: import('./desktop-pet').DesktopPetBridge
   plugins: import('./bundled-plugins').BundledPluginsBridge
   saveCustomProvider(input: CustomProviderInput): Promise<CustomProviderResult>
   removeCustomProvider(id: string): Promise<CustomProviderResult>
@@ -1870,7 +1780,6 @@ export interface YanBridge {
   sources: SourcesBridge
   searchOps: SearchOpsBridge
   packages: PackagesBridge
-  builtinCapabilities: BuiltinCapabilitiesBridge
   image: {
     config(): Promise<ImageConfigView>
     update(patch: ImageConfigPatch): Promise<{ ok: boolean; error?: string }>
@@ -1896,7 +1805,6 @@ export interface YanBridge {
 
   browser: {
     activateSession(sessionId: string): Promise<BrowserState>
-    install(): Promise<void>
     getState(sessionId?: string): Promise<BrowserState>
     open(url?: string, sessionId?: string): Promise<BrowserState>
     observe(): Promise<BrowserObservation>
@@ -1970,7 +1878,6 @@ export interface YanBridge {
   remote: {
     status(): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     configure(settings: import('./remote-protocol').RemoteAccessSettings): Promise<import('./remote-protocol').RemoteAccessStatus | null>
-    pair(): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     cancelPairing(): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     revoke(deviceId: string): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     forget(deviceId: string): Promise<import('./remote-protocol').RemoteAccessStatus | null>

@@ -24,11 +24,6 @@ export function quotaAutoBlocked(sessionId: string | undefined): boolean {
   return resumed?.sessionId === sessionId && Date.now() - resumed.at < RESUME_FAILURE_WINDOW_MS && resumed.failures >= QUOTA_RESUME_MAX_ATTEMPTS
 }
 
-export function resetQuotaResumeGuards(): void {
-  suppressed = null
-  resumed = null
-}
-
 export async function stopRetryWhenQuotaWindowFull(): Promise<void> {
   const state = useStore.getState()
   const provider = state.session?.model?.provider

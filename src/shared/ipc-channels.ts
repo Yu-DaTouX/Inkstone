@@ -28,12 +28,9 @@ interface AdaptedChannels {
   'yan:files:unsaved': Contract<B['reportUnsavedFiles']>
   'yan:files:searchNames': Contract<B['searchFileNames']>
 
-  'yan:capabilities:builtin': Contract<B['builtinCapabilities']['list']>
   'yan:capabilities:settings': Contract<B['capabilities']['snapshot']>
-  'yan:capabilities:nativeMcpServers': Contract<B['capabilities']['nativeServers']>
   'yan:capabilities:sessionSkill': Packed<B['capabilities']['sessionSkill'], { action: Arg<B['capabilities']['sessionSkill'], 0>; name: string }>
   'yan:capabilities:manageSkill': Packed<B['capabilities']['manageSkill'], { action: Arg<B['capabilities']['manageSkill'], 0>; scope: Arg<B['capabilities']['manageSkill'], 1>; dir: string }>
-  'yan:capabilities:manageNativeMcpServer': Packed<B['capabilities']['manageNativeServer'], { action: Arg<B['capabilities']['manageNativeServer'], 0>; name: string }>
 
   'yan:project:changeDirectory': Contract<B['changeProjectDirectory']>
   'yan:approvalAnswer': Contract<B['answerApproval']>
@@ -80,7 +77,7 @@ export type IpcChannelMap = AdaptedChannels
   & BridgeChannels<B['image'], 'yan:image'>
   & BridgeChannels<B['search'], 'yan:search'>
   & BridgeChannels<B['computerUse'], 'yan:computerUse'>
-  & BridgeChannels<B['capabilities'], 'yan:capabilities', 'snapshot' | 'sessionSkill' | 'manageSkill' | 'nativeServers' | 'manageNativeServer'>
+  & BridgeChannels<B['capabilities'], 'yan:capabilities', 'snapshot' | 'sessionSkill' | 'manageSkill'>
   & BridgeChannels<B['plugins'], 'yan:plugins'>
   & BridgeChannels<B['canvas'], 'yan:canvas'>
   & BridgeChannels<B['friction'], 'yan:friction'>

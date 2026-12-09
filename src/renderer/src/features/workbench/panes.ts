@@ -17,9 +17,6 @@ const previewPane = preloadable<PreviewPaneProps>(() => import('../preview/Previ
 const LazyTerminalPane = terminalPane.Component
 const LazyPreviewPane = previewPane.Component
 
-export const preloadTerminalPane = terminalPane.preload
-export const preloadPreviewPane = previewPane.preload
-
 function TerminalPane(props: TerminalPaneProps): JSX.Element {
   return createElement(Suspense, { fallback: null }, createElement(LazyTerminalPane, props))
 }

@@ -1,7 +1,7 @@
 import { asRecord } from '../../shared/json-object'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { NativeMcpServerListView, NativeMcpServerView } from '../../shared/mcp-native'
+import type { NativeMcpServerView } from '../../shared/mcp-native'
 import { pick } from '../../shared/ui-lang'
 
 const OVERRIDE_KEYS = new Set(['enabled', 'exposure', 'toolExposure'])
@@ -110,9 +110,4 @@ export async function resolveNativeMcpServers(input: {
     ...(projectSkipped ? { projectUntrusted: true } : {}),
     ...(errors.length ? { errors } : {})
   }
-}
-
-export async function listNativeMcpServers(input: Parameters<typeof resolveNativeMcpServers>[0]): Promise<NativeMcpServerListView> {
-  const { entries: _, ...view } = await resolveNativeMcpServers(input)
-  return view
 }

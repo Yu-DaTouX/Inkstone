@@ -101,11 +101,7 @@ function sanitizeSound(v: unknown): SoundSettings {
 
 function defaultProfile(): UserProfile {
   return {
-    name: '',
-    avatarKind: 'letter',
-    avatarValue: '',
-    avatarHue: -1,
-    signedIn: false
+    name: ''
   }
 }
 
@@ -113,14 +109,8 @@ function sanitizeProfile(v: unknown): UserProfile {
   const d = defaultProfile()
   if (!v || typeof v !== 'object') return d
   const o = v as Partial<UserProfile> & Record<string, unknown>
-  const kind = o.avatarKind === 'icon' ? 'icon' : 'letter'
-  const hueRaw = typeof o.avatarHue === 'number' ? o.avatarHue : -1
   return {
-    name: typeof o.name === 'string' ? o.name.slice(0, 32) : d.name,
-    avatarKind: kind,
-    avatarValue: typeof o.avatarValue === 'string' ? o.avatarValue.slice(0, 32) : '',
-    avatarHue: Number.isFinite(hueRaw) ? Math.min(360, Math.max(-1, hueRaw)) : -1,
-    signedIn: false
+    name: typeof o.name === 'string' ? o.name.slice(0, 32) : d.name
   }
 }
 

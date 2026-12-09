@@ -1,4 +1,3 @@
-import { DurableRunHistory, type RunHistoryWriter } from './history'
 import { RunPublisher, type RunUpdatePayload } from './publisher'
 import { RunRegistry, type RunError, type RunRegistryOptions } from './registry'
 import { SessionCodeStore } from './session-codes'
@@ -6,7 +5,6 @@ import { SessionCodeStore } from './session-codes'
 export interface RunPipelineOptions {
   root?: string
   codes?: SessionCodeStore
-  history?: RunHistoryWriter
   publish?: (payload: RunUpdatePayload) => void
   onError?: (error: RunError) => void
   now?: () => number
@@ -19,7 +17,6 @@ export interface RunPipelineOptions {
 export interface RunPipeline {
   registry: RunRegistry
   codes: SessionCodeStore
-  history: RunHistoryWriter
   publisher: RunPublisher | null
   dispose(): Promise<void>
 }
@@ -28,7 +25,6 @@ export async function createRunPipeline(options: RunPipelineOptions = {}): Promi
   const root = options.root
   const codes = options.codes ?? new SessionCodeStore(root ? { root } : {})
   await codes.load()
-  const history = options.history ?? (root ? new DurableRunHistory(root) : new DurableRunHistory())
 
   const publisher = options.publish
     ? new RunPublisher({
@@ -41,7 +37,6 @@ export async function createRunPipeline(options: RunPipelineOptions = {}): Promi
 
   const registryOptions: RunRegistryOptions = {
     codes,
-    history,
     ...(options.now ? { now: options.now } : {}),
     ...(options.newRunId ? { newRunId: options.newRunId } : {}),
     ...(options.onError ? { onError: options.onError } : {}),
@@ -52,13 +47,11 @@ export async function createRunPipeline(options: RunPipelineOptions = {}): Promi
   return {
     registry,
     codes,
-    history,
     publisher,
     async dispose() {
       publisher?.dispose()
       registry.dispose()
       await codes.whenIdle()
-      await registry.whenIdle()
     }
   }
 }
@@ -67,8 +60,6 @@ export { RunRegistry } from './registry'
 export type { RunChange, RunContext, RunError, RunRegistryOptions } from './registry'
 export { RunPublisher } from './publisher'
 export type { RunPublisherOptions, RunUpdatePayload } from './publisher'
-export { DurableRunHistory, MemoryRunHistory, runHistoryPath } from './history'
-export type { RunHistoryRecord, RunHistorySegment, RunHistoryWriter } from './history'
 export { SessionCodeStore, formatRunCode, sessionCodesPath } from './session-codes'
 export type { CodeKind, SessionCodeEntry } from './session-codes'
 export { signalsFromPiEvent, runSignalFromUiRequest, runSignalFromUiResolved, runSignalFromDangerConfirmation, runSignalFromPiExit } from './pi-events'

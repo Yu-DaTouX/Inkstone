@@ -146,7 +146,6 @@ import type {
   BrowserNetworkSnapshot,
   BrowserState,
   ExtensionUiRequest,
-  ForkPoint,
   MainPush,
   AssistantArtifact,
   ImageGenerationProgress,
@@ -3792,12 +3791,6 @@ export class AgentController extends EventEmitter {
     }))
   }
 
-  async forkPoints(): Promise<ForkPoint[]> {
-    if (!this.rpc) return []
-    const res = await this.rpc.command<{ messages?: ForkPoint[] }>('get_fork_messages')
-    return res.success ? (res.data?.messages ?? []) : []
-  }
-
   async sessionEntries(since?: string, view?: 'preview' | 'compaction' | 'leaf'): Promise<{
     ok: boolean
     entries?: Record<string, unknown>[]
@@ -4656,4 +4649,4 @@ export class AgentController extends EventEmitter {
   }
 }
 
-export type { ForkPoint, SlashCommand }
+export type { SlashCommand }

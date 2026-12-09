@@ -15,14 +15,6 @@ export interface NativeMcpServerView {
   overriddenBy?: string
 }
 
-export interface NativeMcpServerListView {
-  servers: NativeMcpServerView[]
-  globalPath: string
-  projectPath?: string
-  projectUntrusted?: boolean
-  errors?: string[]
-}
-
 const NATIVE_SERVER_NAME = /^[A-Za-z0-9_-]+$/
 
 export function nativeMcpServerName(id: string): { ok: true; name: string } | { ok: false; reason: string } {

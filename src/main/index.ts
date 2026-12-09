@@ -2344,19 +2344,7 @@ function registerIpc(): void {
 
   registerRunsIpc(ipc, {
     snapshot: () => runsHost?.snapshot() ?? { revision: 0, runs: [] },
-    markSeen: (runId) => runsHost?.markSeen(runId) ?? { ok: false },
-    stopSessionRun: async ({ sessionId }) => {
-      const agent = runners?.agentForSession(sessionId) ?? null
-      if (!agent) return { ok: false, error: pick('找不到这次运行对应的会话实例', 'No session runtime found for this run') }
-      const { error, ...cleared } = await agent.abort()
-      return error ? { ok: false, error } : { ok: true, recovered: cleared }
-    },
-    stopSubagentRun: async (runId) => {
-      const service = subagentService.current()
-      if (!service) return { ok: false, error: pick('子 Agent 宿主未就绪', 'Subagent host is not ready') }
-      const result = await service.stop(runId)
-      return result.ok ? { ok: true } : { ok: false, ...(result.error ? { error: result.error } : {}) }
-    }
+    markSeen: (runId) => runsHost?.markSeen(runId) ?? { ok: false }
   })
 
   registerSessionTransferIpc(ipc, {
@@ -2524,7 +2512,6 @@ function registerIpc(): void {
   registerCapabilitiesIpc(ipc, {
     currentAgent: () => ac() ?? undefined,
     registry: () => runners,
-    thinExtensionPaths: yanThinExtensionPaths,
     settings: () => getSettings(),
     isProjectTrusted: async (cwd) => (await trustStatus(cwd)).trusted
   })

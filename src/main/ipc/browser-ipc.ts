@@ -24,7 +24,6 @@ export function registerBrowserIpc(
   rawHandle('yan:browser:activateSession', (_e, sessionId?: string) =>
     browserOf()?.activateSession(typeof sessionId === 'string' && sessionId ? sessionId : 'workspace') ?? CLOSED_STATE
   )
-  rawHandle('yan:browser:install', () => undefined)
   rawHandle('yan:browser:userBrowserStatus', () => {
     const status = userBrowser.status()
     return {

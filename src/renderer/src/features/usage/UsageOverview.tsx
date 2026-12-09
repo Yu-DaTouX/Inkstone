@@ -30,10 +30,6 @@ function loadUsageStats(range: UsageRange): Promise<UsageStatsResult> {
   return next
 }
 
-export function prefetchUsageStats(): void {
-  void loadUsageStats('all').catch(() => undefined)
-}
-
 export interface UsageStatsState {
   stats: UsageStatsResult | null
   failed: boolean

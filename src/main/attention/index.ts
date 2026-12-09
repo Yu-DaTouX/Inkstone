@@ -16,8 +16,7 @@ export { createTrayAnimationPlayer } from './tray-animation'
 export type {
   TrayAnimationClock,
   TrayAnimationPlayer,
-  TrayAnimationPorts,
-  TrayFrameSet as TrayAnimationFrameSet
+  TrayAnimationPorts
 } from './tray-animation'
 export { createTrayAssetStore, validateManifest } from './tray-assets'
 export { createTrayResources } from './tray-resources'

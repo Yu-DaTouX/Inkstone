@@ -210,7 +210,6 @@ interface ChangesSnapshotEntry {
 }
 
 const SNAPSHOT_CACHE_MAX = 12
-const PREFETCH_FRESH_MS = 30_000
 const snapshotCache = new Map<string, ChangesSnapshotEntry>()
 
 function snapshotCacheKey(cwd: string, kind: string): string {
@@ -265,21 +264,6 @@ async function fetchSnapshot(source: ChangesGitSource, cwd: string, request: Git
     listPromise
   ])
   return { stateRes, listRes }
-}
-
-const prefetching = new Set<string>()
-
-export function prefetchChanges(cwd: string): void {
-  if (!cwd || !bridge()) return
-  const key = snapshotCacheKey(cwd, 'working')
-  if (prefetching.has(key)) return
-  const known = snapshotCache.get(key)
-  if (known?.at && Date.now() - known.at < PREFETCH_FRESH_MS) return
-  prefetching.add(key)
-  void fetchSnapshot(defaultGitSource(), cwd, { kind: 'working' })
-    .then((entry) => rememberSnapshot(key, entry))
-    .catch(() => undefined)
-    .finally(() => prefetching.delete(key))
 }
 
 function firstTextDiffPath(items: readonly ChangeItem[], patches: Record<string, GitChangePatch>, hideTests: boolean): string | null {

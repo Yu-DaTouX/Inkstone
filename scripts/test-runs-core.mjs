@@ -1,8 +1,7 @@
 import './lib/test-isolate.mjs'
 import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -42,7 +41,6 @@ export async function runV3RunsTests() {
     await runRegistryTests(main, shared, dir)
     runPublisherTests(main, shared)
     await runSessionCodeTests(main, dir)
-    await runHistoryTests(main, dir)
   })
 }
 
@@ -296,7 +294,7 @@ function runSignalMappingTests(main) {
 }
 
 async function runRegistryTests(main, shared, dir) {
-  const { RunRegistry, SessionCodeStore, MemoryRunHistory } = main
+  const { RunRegistry, SessionCodeStore } = main
 
   {
     const errors = []
@@ -312,9 +310,8 @@ async function runRegistryTests(main, shared, dir) {
   assert.equal(await store.assign('s1', 'session'), 'S1')
   assert.equal(await store.assign('s2', 'session'), 'S2')
 
-  const history = new MemoryRunHistory()
   let clock = 1000
-  const registry = new RunRegistry({ codes: store, history, now: () => clock })
+  const registry = new RunRegistry({ codes: store, now: () => clock })
 
   const ctx = { sessionId: 's1', title: '会话一', model: { provider: 'p', id: 'm', label: 'M' } }
 
@@ -336,11 +333,6 @@ async function runRegistryTests(main, shared, dir) {
   assert.equal(registry.get(runId1).phase.kind, 'done')
   assert.equal(registry.get(runId1).counts.tools, 1)
   assert.equal(registry.get(runId1).counts.edits, 1)
-  await registry.whenIdle()
-  assert.equal(history.records.length, 1)
-  assert.equal(history.records[0].terminal, 'done')
-  assert.equal(history.records[0].code, 'S1')
-  assert.ok(history.records[0].segments.some((s) => s.phase === 'running'))
 
   clock = 1500
   assert.equal(registry.observe(ctx, { type: 'tool-end' }), null)
@@ -406,7 +398,7 @@ async function runRegistryTests(main, shared, dir) {
   await pruneStore.assign('prune-s', 'session')
   let pruneNow = 10_000
   const pruneChanges = []
-  const pruning = new RunRegistry({ codes: pruneStore, history: new MemoryRunHistory(), now: () => pruneNow, finishedKeepMs: 60_000, finishedKeepMax: 3, onChange: (change) => pruneChanges.push(change) })
+  const pruning = new RunRegistry({ codes: pruneStore, now: () => pruneNow, finishedKeepMs: 60_000, finishedKeepMax: 3, onChange: (change) => pruneChanges.push(change) })
   const finishRun = async (registryUnderTest, runId) => {
     registryUnderTest.open({ sessionId: 'prune-s', runId })
     registryUnderTest.stop({ sessionId: 'prune-s', runId })
@@ -414,7 +406,7 @@ async function runRegistryTests(main, shared, dir) {
     pruneNow += 1000
   }
   for (let i = 0; i < 5; i++) await finishRun(pruning, `pr${i}`)
-  assert.equal(pruning.get('pr0'), undefined, '已写入历史的结束运行超过上限后从内存回收')
+  assert.equal(pruning.get('pr0'), undefined, '结束运行超过上限后从内存回收')
   assert.equal(pruning.get('pr1'), undefined)
   assert.ok(pruning.get('pr2') && pruning.get('pr4'), '最近结束的运行仍保留')
   assert.deepEqual(pruneChanges.flatMap((change) => change.removed ?? []), ['pr0', 'pr1'], '回收时发出删除通知')
@@ -422,10 +414,6 @@ async function runRegistryTests(main, shared, dir) {
   await finishRun(pruning, 'pr5')
   assert.deepEqual(pruning.list().map((run) => run.runId), ['pr5'], '超过保留时间的结束运行全部回收，刚结束的保留')
   assert.equal(pruning.observe({ sessionId: 'prune-s', runId: 'pr0' }, { type: 'activity', activity: 'streaming' }), null, '已回收运行的迟到事件被忽略')
-
-  const failing = new RunRegistry({ codes: pruneStore, history: { append: () => Promise.reject(new Error('disk full')) }, now: () => pruneNow, finishedKeepMs: 1, finishedKeepMax: 1, unsavedKeepMax: 2, onError: () => {} })
-  for (let i = 0; i < 4; i++) await finishRun(failing, `pf${i}`)
-  assert.deepEqual(failing.list().map((run) => run.runId).sort(), ['pf2', 'pf3'], '历史写入失败的只在超过硬上限时才回收')
 
   const removalBatches = []
   const removalPublisher = new main.RunPublisher({ emit: (payload) => removalBatches.push(payload), setTimeout: () => null, clearTimeout: () => {} })
@@ -517,133 +505,14 @@ async function runSessionCodeTests(main, dir) {
   await assert.rejects(() => readFile(sessionCodesPath(failRoot), 'utf8'))
 }
 
-async function runHistoryTests(main, dir) {
-  const { DurableRunHistory, runHistoryPath } = main
-  const written = []
-  const root = join(dir, 'hist')
-  const history = new DurableRunHistory(root, { write: async (path, text, mode) => { written.push({ path, text, mode }) } })
-  const at = new Date(2026, 0, 2, 12, 0, 0).getTime()
-  await history.append({
-    runId: 'r1', code: 'S1', kind: 'session', sessionId: 's1', title: 't', startedAt: at, endedAt: at,
-    terminal: 'done', segments: [{ phase: 'running', from: at, to: at }], counts: { tools: 0, edits: 0, errors: 0 }
-  })
-  assert.equal(written.length, 1)
-  assert.equal(written[0].path, runHistoryPath(at, root))
-  assert.match(written[0].path, /2026-01-02\.jsonl$/)
-  assert.equal(written[0].mode, 'append')
-  assert.equal(JSON.parse(written[0].text).runId, 'r1')
-}
-
-function record(at, runId = 'r1') {
-  return {
-    runId,
-    code: 'S1',
-    kind: 'session',
-    sessionId: 's1',
-    title: '标题',
-    startedAt: at,
-    endedAt: at,
-    terminal: 'done',
-    segments: [{ phase: 'running', from: at, to: at }],
-    counts: { tools: 0, edits: 0, errors: 0 }
-  }
-}
-
-export async function runRunsHistoryTests() {
-  const dir = await mkdtemp(join(tmpdir(), 'inkstone-runs-history-'))
-  process.env.YAN_DATA_DIR = join(dir, 'default-data')
-  try {
-    const { DurableRunHistory, MemoryRunHistory, runHistoryPath } = await compile('src/main/runs/history.ts', join(dir, 'history.mjs'))
-
-    const day = new Date(2026, 0, 2, 12, 0, 0).getTime()
-    assert.equal(runHistoryPath(day, '/root'), join('/root', 'runs', '2026-01-02.jsonl'))
-    const padded = new Date(2026, 10, 3, 8, 0, 0).getTime()
-    assert.equal(runHistoryPath(padded, '/root'), join('/root', 'runs', '2026-11-03.jsonl'), '月日补零')
-    assert.equal(runHistoryPath(day), join(process.env.YAN_DATA_DIR, 'runs', '2026-01-02.jsonl'), '默认根目录取 YAN_DIR')
-
-    {
-      const written = []
-      const history = new DurableRunHistory('/root', { write: async (path, text, mode) => { written.push({ path, text, mode }) } })
-      await history.append(record(day, 'r1'))
-      await history.append(record(day, 'r2'))
-      assert.equal(written.length, 2)
-      assert.deepEqual(written.map((item) => item.path), [runHistoryPath(day, '/root'), runHistoryPath(day, '/root')])
-      assert.equal(written[0].mode, 'append')
-      assert.ok(written[0].text.endsWith('\n'))
-      assert.equal(JSON.parse(written[0].text).runId, 'r1')
-      assert.equal(JSON.parse(written[1].text).runId, 'r2')
-      await history.whenIdle()
-    }
-
-    {
-      const written = []
-      let release
-      const gate = new Promise((resolve) => { release = resolve })
-      const history = new DurableRunHistory('/root', {
-        write: async (path, text) => {
-          if (written.length === 0) await gate
-          written.push(path)
-        }
-      })
-      const first = history.append(record(day, 'slow'))
-      const second = history.append(record(day, 'fast'))
-      await new Promise((resolve) => setTimeout(resolve, 5))
-      assert.deepEqual(written, [], '先到的写盘未完成前不并发写')
-      release()
-      await Promise.all([first, second])
-      assert.equal(written.length, 2)
-      await history.whenIdle()
-    }
-
-    {
-      const history = new DurableRunHistory('/root', {
-        write: async (_path, text) => {
-          if (text.includes('boom')) throw new Error('disk full')
-        }
-      })
-      await assert.rejects(() => history.append(record(day, 'boom')), /disk full/)
-      await history.append(record(day, 'ok'))
-      await history.whenIdle()
-    }
-
-    {
-      const root = join(dir, 'real')
-      const history = new DurableRunHistory(root)
-      const at = new Date(2026, 4, 6, 9, 30, 0).getTime()
-      await history.append(record(at, 'a1'))
-      await history.append(record(at, 'a2'))
-      await history.whenIdle()
-      const text = await readFile(join(root, 'runs', '2026-05-06.jsonl'), 'utf8')
-      const lines = text.trim().split('\n')
-      assert.equal(lines.length, 2)
-      assert.equal(JSON.parse(lines[0]).runId, 'a1')
-      assert.equal(JSON.parse(lines[1]).runId, 'a2')
-    }
-
-    {
-      const memory = new MemoryRunHistory()
-      await memory.append(record(day, 'm1'))
-      await memory.append(record(day, 'm2'))
-      assert.deepEqual(memory.records.map((item) => item.runId), ['m1', 'm2'])
-    }
-  } finally {
-    delete process.env.YAN_DATA_DIR
-    await rm(dir, { recursive: true, force: true })
-  }
-}
-
 function codes(seed = {}) {
   const map = new Map(Object.entries(seed))
   return { codeFor: (id) => map.get(id), set: (id, code) => map.set(id, code) }
 }
 
-function tick() {
-  return new Promise((resolve) => setTimeout(resolve, 5))
-}
-
 export async function runRunsRegistryTests() {
   await withTestDir('inkstone-runs-registry-', async (dir) => {
-    const { RunRegistry, DurableRunHistory, MemoryRunHistory } = await compile('src/main/runs/index.ts', join(dir, 'runs.mjs'))
+    const { RunRegistry } = await compile('src/main/runs/index.ts', join(dir, 'runs.mjs'))
 
     {
       const errors = []
@@ -831,10 +700,8 @@ export async function runRunsRegistryTests() {
     }
 
     {
-      const records = []
-      const history = { append: async (record) => { records.push(record) } }
       let clock = 1000
-      const registry = new RunRegistry({ codes: codes({ s1: 'S1' }), history, now: () => clock })
+      const registry = new RunRegistry({ codes: codes({ s1: 'S1' }), now: () => clock })
       registry.open({ sessionId: 's1', runId: 'h1', title: '带历史', sessionPath: '/tmp/h', projectId: 'proj' })
       clock = 1100
       registry.observe({ sessionId: 's1' }, { type: 'needs-you', request: { id: 'q1', type: 'confirm', summary: '确认' } })
@@ -847,58 +714,31 @@ export async function runRunsRegistryTests() {
       registry.observePi({ sessionId: 's1' }, { type: 'tool_execution_end', toolCallId: 'c1', toolName: 'edit', isError: false })
       clock = 1500
       registry.observePi({ sessionId: 's1' }, { type: 'agent_settled', aborted: false })
-      await registry.whenIdle()
-      assert.equal(records.length, 1)
-      const record = records[0]
-      assert.equal(record.runId, 'h1')
-      assert.equal(record.code, 'S1')
-      assert.equal(record.terminal, 'done')
-      assert.equal(record.startedAt, 1000)
-      assert.equal(record.endedAt, 1500)
-      assert.equal(record.sessionPath, '/tmp/h')
-      assert.equal(record.projectId, 'proj')
-      assert.equal(record.costUsd, 0.25)
-      assert.deepEqual(record.counts, { tools: 1, edits: 1, errors: 0 })
-      assert.deepEqual(record.segments, [
-        { phase: 'running', from: 1000, to: 1100 },
-        { phase: 'needs-you', from: 1100, to: 1200 },
-        { phase: 'running', from: 1200, to: 1500 }
-      ])
+      const done = registry.get('h1')
+      assert.equal(done.code, 'S1')
+      assert.equal(done.phase.kind, 'done')
+      assert.equal(done.startedAt, 1000)
+      assert.equal(done.costUsd, 0.25)
+      assert.deepEqual(done.counts, { tools: 1, edits: 1, errors: 0 })
+      assert.equal(registry.activeRunIdFor('s1'), undefined, '终态后不再是活动运行')
       assert.equal(registry.observe({ sessionId: 's1' }, { type: 'activity', activity: 'thinking' }), null)
-      assert.equal(records.length, 1, '终态只写一条历史')
     }
 
     {
-      const records = []
-      const history = { append: async (record) => { records.push(record) } }
       let clock = 1000
-      const registry = new RunRegistry({ codes: codes({ s1: 'S1', s2: 'S2' }), history, now: () => clock })
+      const registry = new RunRegistry({ codes: codes({ s1: 'S1', s2: 'S2' }), now: () => clock })
       registry.open({ sessionId: 's1', runId: 'f1' })
       clock = 1100
       registry.observePiExit({ sessionId: 's1' }, null, 'SIGKILL')
-      assert.equal(records[0].terminal, 'failed')
-      assert.equal(records[0].cause, 'pi-exit')
-      assert.match(records[0].message, /code=null/)
+      assert.equal(registry.get('f1').phase.kind, 'failed')
+      assert.equal(registry.get('f1').phase.cause, 'pi-exit')
+      assert.match(registry.get('f1').phase.message, /code=null/)
 
       registry.open({ sessionId: 's2', runId: 'f2' })
       clock = 1200
       registry.stop({ sessionId: 's2' }, 'host')
-      assert.equal(records[1].terminal, 'stopped')
-      assert.equal(records[1].cause, 'host')
-    }
-
-    {
-      const errors = []
-      const history = { append: async () => { throw new Error('disk full') } }
-      let clock = 1000
-      const registry = new RunRegistry({ codes: codes({ s1: 'S1' }), history, now: () => clock, onError: (error) => errors.push(error) })
-      registry.open({ sessionId: 's1', runId: 'e1' })
-      registry.observe({ sessionId: 's1' }, { type: 'agent-settled', aborted: false })
-      await tick()
-      assert.equal(errors.length, 1)
-      assert.equal(errors[0].code, 'history-write-failed')
-      assert.equal(errors[0].runId, 'e1')
-      assert.match(errors[0].message, /disk full/)
+      assert.equal(registry.get('f2').phase.kind, 'stopped')
+      assert.equal(registry.get('f2').phase.by, 'host')
     }
 
     {
@@ -938,24 +778,6 @@ export async function runRunsRegistryTests() {
       clock = 3000
       registry.observe({ sessionId: 'first' }, { type: 'activity', activity: 'thinking' })
       assert.equal(events.length, 2, '退订后不再收到变化')
-    }
-
-    {
-      let clock = 1000
-      const waiting = []
-      const history = new DurableRunHistory(join(dir, 'idle'), {
-        write: async (path, text) => {
-          await new Promise((resolve) => setTimeout(resolve, 10))
-          waiting.push(path)
-        }
-      })
-      const registry = new RunRegistry({ codes: codes({ s1: 'S1' }), history, now: () => clock })
-      registry.open({ sessionId: 's1', runId: 'i1' })
-      registry.observe({ sessionId: 's1' }, { type: 'agent-settled', aborted: false })
-      assert.equal(waiting.length, 0, '写盘是异步的')
-      await registry.whenIdle()
-      assert.equal(waiting.length, 1)
-      assert.match(waiting[0], /runs/)
     }
 
     {
@@ -1002,8 +824,6 @@ export async function runRunsRegistryTests() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  await runRunsHistoryTests()
-  console.log('runs-history: 全部通过')
   await runRunsRegistryTests()
   console.log('runs-registry: 全部通过')
   await runV3RunsTests()

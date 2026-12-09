@@ -219,12 +219,7 @@ export {
   Input,
   Label,
   Text,
-  type FieldErrorProps,
-  type HeaderProps,
-  type HeadingProps,
-  type InputProps,
-  type LabelProps,
-  type TextProps
+  type InputProps
 } from 'react-aria-components'
 export { Notice, type NoticeProps, type NoticeTone } from './Notice'
 export { EmptyState, type EmptyStateProps } from './EmptyState'

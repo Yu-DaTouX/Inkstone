@@ -26,16 +26,6 @@ export function registerRemoteIpc(ipc: IpcRegistrar, deps: RemoteIpcDeps): void 
     return status()
   })
 
-  handle('yan:remote:pair', async () => {
-    if (!deps.access()) await deps.ensureStarted()
-    const access = deps.access()
-    if (!access) return null
-    const current = await access.status()
-    if (!current.running) return current
-    access.startPairing()
-    return access.status()
-  })
-
   handle('yan:remote:cancelPairing', async () => {
     deps.access()?.cancelPairing()
     return status()

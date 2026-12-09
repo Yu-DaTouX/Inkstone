@@ -23,7 +23,7 @@
           theme: settings.theme ?? null,
           projects: Array.isArray(settings.projects) ? settings.projects.length : null,
           profile: settings.profile
-            ? { name: settings.profile.name ?? null, signedIn: settings.profile.signedIn === true, avatarValue: settings.profile.avatarValue ?? null }
+            ? { name: settings.profile.name ?? null }
             : null
         }
       : null

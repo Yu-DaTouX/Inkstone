@@ -48,7 +48,6 @@ try {
   registerCapabilitiesIpc({ handle: (name, handler) => handlers.set(name, handler) }, {
     currentAgent: () => agent,
     registry: () => ({ activeRunner: () => runner }),
-    thinExtensionPaths: () => [],
     settings: async () => ({ projects: [] }),
     isProjectTrusted: async () => false
   })

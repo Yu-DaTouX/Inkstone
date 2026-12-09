@@ -33,10 +33,6 @@ export function loadedDraft(abs: string, text: string, hash: string): PreviewDra
   return { abs, text, original: text, hash, saving: false, conflict: false, failed: false }
 }
 
-export function failedDraft(abs: string): PreviewDraft {
-  return { abs, text: '', original: '', hash: '', saving: false, conflict: false, failed: true }
-}
-
 export function putDraft(drafts: PreviewDrafts, draft: PreviewDraft): PreviewDrafts {
   const next = new Map(drafts)
   next.set(draft.abs, draft)

@@ -33,39 +33,6 @@ export async function ensureProjectForCwd(cwd: string): Promise<ProjectRecord | 
   return find()
 }
 
-export function ArchiveConfirm({ name, onCancel, onConfirm }: { name: string; onCancel: () => void; onConfirm: () => Promise<boolean> }): JSX.Element {
-  const t = useT()
-  const { lang } = useI18n()
-  const text = v3Text(lang)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  return (
-    <div className="v3-confirm">
-      <p className="v3-confirm-body">{t('rail.removeProjectExplain', { name })}</p>
-      {error ? <Notice tone="fail" compact>{error}</Notice> : null}
-      <DialogFooter>
-        <Button variant="secondary" onPress={onCancel} isDisabled={busy}>{text.cancel}</Button>
-        <Button
-          variant="danger"
-          isDisabled={busy}
-          onPress={async () => {
-            setBusy(true)
-            setError('')
-            const ok = await onConfirm()
-            if (!ok) {
-              setError(t('rail.removeProjectFailed'))
-              setBusy(false)
-            }
-          }}
-          data-testid="v3-project-archive-confirm"
-        >
-          {busy ? t('rail.removingProject') : t('rail.removeProjectAction')}
-        </Button>
-      </DialogFooter>
-    </div>
-  )
-}
-
 export function ProjectDirectoryDialog({ project, onClose }: { project: ProjectRecord; onClose: () => void }): JSX.Element {
   const t = useT()
   const { lang } = useI18n()
