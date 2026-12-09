@@ -179,7 +179,7 @@ async function askLegacyMigrationChoice(plan: LegacyMigrationPlan): Promise<Lega
   const size = formatBytes(estimate ? estimate.piBytes + estimate.yanBytes : 0)
   const extra = formatBytes(estimate?.copyExtraBytes ?? 0)
   const zh = isZh()
-  // 安装或更新后拉起的进程常常拿不到前台，无主窗口的对话框会压在别的程序后面；挂到一个置顶的锚点窗口上弹出
+  // A process launched by the installer or updater often lacks the foreground, so a parentless box opens behind other apps; anchor it to a topmost window.
   const anchor = new BrowserWindow({
     width: 1,
     height: 1,
@@ -187,7 +187,7 @@ async function askLegacyMigrationChoice(plan: LegacyMigrationPlan): Promise<Lega
     transparent: true,
     resizable: false,
     show: false,
-    title: zh ? '砚' : 'Inkstone',
+    title: app.getName(),
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
   })
   anchor.setAlwaysOnTop(true)
