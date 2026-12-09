@@ -58,7 +58,7 @@ try {
     await utimes(file, now, now)
   }))
 
-  const sessionChains = { load: async () => undefined, chains: () => [], chainOf: () => null, representativeOf: () => undefined, forget: async () => true }
+  const sessionChains = { load: async () => undefined, chains: () => [], chainOf: () => null, representativeOf: () => undefined, forget: async () => true, reconcileSessions: async () => false }
   const host = {
     runners: () => null,
     ac: () => null,
