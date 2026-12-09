@@ -43,6 +43,7 @@ export interface RailSpeed {
   liveLabel: string | undefined
   live: number | null | undefined
   estimated: boolean
+  latest: { label: string; text: string } | null
   caption: string
   title: string | null
 }
@@ -287,8 +288,6 @@ function buildSpeed(metrics: SessionMetrics, input: RailStatsInput): RailSpeed |
   const perSec = t('tok.perSec')
   const estimated = live !== undefined ? live !== null && input.liveSpeedEstimated === true : latest !== null && input.latestSpeedEstimated === true
   const caption = [
-    ...(bars.length > 0 ? [t('sm.recentSteps', { n: bars.length })] : []),
-    ...(latest === null ? [] : [t('sm.latestSpeed', { speed: tpsText(latest, perSec) })]),
     ...(live === undefined ? [] : [t('sm.liveStep')])
   ].join(' · ')
   return {
@@ -303,6 +302,7 @@ function buildSpeed(metrics: SessionMetrics, input: RailStatsInput): RailSpeed |
     liveLabel: live === undefined ? undefined : `${t('sm.liveStep')} · ${estimated ? '≈' : ''}${tpsText(live, perSec)}`,
     live,
     estimated,
+    latest: latest === null ? null : { label: t('sm.latestSpeed'), text: tpsText(latest, perSec) },
     caption,
     title: joinNotes([
       ...(metrics.tpsPartial ? [t('sm.timingPartialTip')] : []),
@@ -382,10 +382,9 @@ export function buildRailStats(input: RailStatsInput): RailStatsModel | null {
   const headline = t('sm.headline', { turns: countText(counts.turns), steps: countText(counts.steps) })
   const tokens = buildTokens(metrics, input, tokenNotes)
   const hit = hitText(metrics.hitRate)
-  const latestHit = hitText(metrics.latestHitRate)
   const facts: RailFact[] = [
     ...(tokens ? [{ key: 'total' as const, label: t('sm.total'), value: tokens.total, unit: tokens.unit, title: tokens.title }] : []),
-    ...(tokens && hit !== null ? [{ key: 'hit' as const, label: t('sm.hitRate'), value: hit, ...(latestHit === null ? {} : { extra: t('sm.hitLatestExtra', { pct: latestHit }) }), title: tokens.hitTitle }] : []),
+    ...(tokens && hit !== null ? [{ key: 'hit' as const, label: t('sm.hitRate'), value: hit, title: tokens.hitTitle }] : []),
     ...(subagentTokens > 0 && metrics.total !== null
       ? [{ key: 'subagents' as const, label: t('sm.withSubagents'), value: `+${steadyCount(subagentTokens)}`, title: `${t('sm.withSubagents')} ${tokenText(metrics.total + subagentTokens, unit)}` }]
       : []),

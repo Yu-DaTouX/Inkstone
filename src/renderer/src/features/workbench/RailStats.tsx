@@ -137,7 +137,7 @@ export function RailStatsBody({ model, running = false }: { model: RailStatsMode
   const subagents = fact('subagents')
   const subagentsExtra = subagents ? t('sm.subagentsExtra', { n: subagents.value }) : undefined
   const lead: StatCell = cost
-    ? { key: 'cost', label: cost.label, value: cost.value, extra: subagentsExtra, extraTitle: subagents?.title ?? undefined, extraTestId: 'wb-rail-stats-subagents', title: cost.title ?? undefined }
+    ? { key: 'cost', label: cost.label, value: cost.value, title: [cost.title, subagents?.title].filter(Boolean).join('\n') || undefined }
     : {
         key: 'total',
         label: total?.label ?? t('sm.total'),
@@ -151,7 +151,7 @@ export function RailStatsBody({ model, running = false }: { model: RailStatsMode
   const tokenTitle = tokens ? [tokens.title, ...tokens.segments.map((seg) => seg.title), subagents?.title].filter(Boolean).join('\n') : undefined
   const allCells: StatCell[] = [
     lead,
-    { key: 'hit', label: hit?.label ?? t('sm.hitRate'), value: hit?.value ?? '—', extra: hit?.extra, extraTestId: 'wb-rail-stats-hit-latest', title: hit?.title ?? undefined }
+    { key: 'hit', label: hit?.label ?? t('sm.hitRate'), value: hit?.value ?? '—', title: hit?.title ?? undefined }
   ]
   const settled = running ? allCells : allCells.filter((cell) => cell.value !== '—')
   const cells = settled.length ? settled : allCells
@@ -215,7 +215,14 @@ export function RailStatsBody({ model, running = false }: { model: RailStatsMode
   if (speed) {
     breakdown.push(
       <section key="speed" className="wb-rs-block" data-block="speed">
-        <span className="wb-rs-label">{speed.label}</span>
+        <div className="wb-rs-head">
+          <span className="wb-rs-label">{speed.label}</span>
+          {speed.latest ? (
+            <span className="wb-rs-aside" data-seg="latest-speed">
+              {speed.latest.label} <span className="wb-rs-num wb-rs-val">{speed.latest.text}</span>
+            </span>
+          ) : null}
+        </div>
         <MiniBars values={speed.bars} labels={speed.barLabels} pending={speed.live} pendingLabel={speed.liveLabel} slots={SPEED_BARS} stretch />
         {speed.caption ? <p className="wb-rs-note wb-rs-num">{noteParts(speed.caption)}</p> : null}
       </section>
