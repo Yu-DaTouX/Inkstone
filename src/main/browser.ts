@@ -135,8 +135,19 @@ interface BrowserTab {
 
 const UA_RELOAD_DELAY_MS = 600
 
+// Chrome ships reduced UA strings (major.0.0.0); matching that avoids exposing the exact Electron build.
+function chromeVersion(): string {
+  return `${(process.versions.chrome || '140').split('.')[0]}.0.0.0`
+}
+
 function mobileUserAgent(): string {
-  return `Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome || '140.0.0.0'} Mobile Safari/537.36`
+  return `Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion()} Mobile Safari/537.36`
+}
+
+// Electron's default UA carries `<AppName>/<ver> Electron/<ver>`, which marks the built-in browser as non-Chrome.
+export function desktopUserAgent(platform: NodeJS.Platform = process.platform): string {
+  const os = platform === 'darwin' ? 'Macintosh; Intel Mac OS X 10_15_7' : platform === 'win32' ? 'Windows NT 10.0; Win64; x64' : 'X11; Linux x86_64'
+  return `Mozilla/5.0 (${os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeVersion()} Safari/537.36`
 }
 
 interface ExternalTarget {
@@ -501,6 +512,8 @@ export class BrowserController {
       }
     })
     view.setBackgroundColor('#ffffff')
+    view.webContents.session.setUserAgent(desktopUserAgent())
+    view.webContents.setUserAgent(desktopUserAgent())
     view.webContents.setZoomMode('isolated')
     view.webContents.setZoomFactor(this.defaultZoom)
     const id = `tab-${randomBytes(5).toString('hex')}`
@@ -1483,7 +1496,7 @@ export class BrowserController {
 
   private async applyViewport(tab: BrowserTab, fitted: ReturnType<typeof viewportRect>, mobileUa: boolean): Promise<void> {
     const preset = fitted.emulated
-    const userAgent = mobileUa ? mobileUserAgent() : tab.view.webContents.session.getUserAgent()
+    const userAgent = mobileUa ? mobileUserAgent() : desktopUserAgent()
     tab.view.webContents.setUserAgent(userAgent)
     await tab.cdp.send('Emulation.setUserAgentOverride', mobileUa ? { userAgent, platform: 'Android' } : { userAgent }).catch(() => undefined)
     if (!preset) {
