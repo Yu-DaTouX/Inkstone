@@ -33,7 +33,7 @@ function thinkLabelOf(level: string): string {
   return key ? uiText(key) : level
 }
 
-export type ModelSlice = Pick<Store, 'models' | 'thinkingLevels' | 'commands' | 'commandsAt' | 'authProviders' | 'commandUse' | 'autoRetryEnabled' | 'loadAuthProviders' | 'reloadModels' | 'reloadCommands' | 'markCommandUsed' | 'setModel' | 'setThinking' | 'setUltracode' | 'setAutoCompaction' | 'setAutoRetry' | 'setSteeringMode' | 'setFollowUpMode' | 'abortRetry' | 'cycleModel' | 'cycleModelBack' | 'cycleThinking'>
+export type ModelSlice = Pick<Store, 'models' | 'thinkingLevels' | 'commands' | 'commandsAt' | 'authProviders' | 'commandUse' | 'autoRetryEnabled' | 'loadAuthProviders' | 'reloadModels' | 'reloadCommands' | 'markCommandUsed' | 'setModel' | 'setThinking' | 'setAutoCompaction' | 'setAutoRetry' | 'setSteeringMode' | 'setFollowUpMode' | 'abortRetry' | 'cycleModel' | 'cycleModelBack' | 'cycleThinking'>
 
 export function createModelSlice({ set, get }: SliceContext): ModelSlice {
   return {
@@ -170,14 +170,6 @@ export function createModelSlice({ set, get }: SliceContext): ModelSlice {
       set({ notices: pushNotice(get().notices, 'error', uiText('state.error.cannotSwitchThinking')) })
     }
   })()),
-  setUltracode: async (on) => {
-    const target = await sessionActionTarget(get)
-    if (!target) return
-    const res = await piCall(() => window.yan.setUltracode(on, target.expected))
-    if (!res.ok) {
-      set({ notices: pushNotice(get().notices, 'error', res.error ?? uiText('state.error.settingFailed')) })
-    }
-  },
   setAutoCompaction: async (on) => {
     const res = await piCall(() => window.yan.setAutoCompaction(on))
     if (!res.ok) {

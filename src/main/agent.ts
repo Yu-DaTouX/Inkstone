@@ -167,7 +167,6 @@ import type {
 } from '../shared/ipc'
 import { hasUsageNumbers } from '../shared/turns'
 import type { SubagentForkSource } from './subagent-fork'
-import { isUltracodeOn, setUltracodeOn } from './ultracode-sessions'
 import { captureMoveContinuation, type SessionMoveAnswer, type SessionMovePrompt } from './session-move'
 import { ensureLocalModelReady } from './local-model-launch'
 
@@ -2058,7 +2057,6 @@ export class AgentController extends EventEmitter {
       ...(deferred
         ? { pendingModelChange: { previousModel: model ?? undefined, previousThinkingLevel: actualThinkingLevel } }
         : {}),
-      ultracode: !acp && isUltracodeOn(sessionId),
       availableThinkingLevels,
       thinkingLevelsStatus,
       capabilities: capabilitySnapshot(model, availableThinkingLevels, thinkingLevelsStatus),
@@ -4138,22 +4136,6 @@ export class AgentController extends EventEmitter {
 
   reloadAntigravityMcp(): Promise<{ ok: boolean; error?: string }> {
     return this.acp.reloadMcp()
-  }
-
-  async setUltracode(on: boolean): Promise<{ ok: boolean; error?: string }> {
-    if (this.acp.connection) return { ok: false, error: pick('Antigravity 使用 CLI 提供的思考档。', 'Antigravity uses effort levels supplied by the CLI.') }
-    const sessionId = this.state?.sessionId
-    if (!sessionId) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
-    try {
-      await setUltracodeOn(sessionId, on)
-    } catch (error) {
-      return { ok: false, error: String(error) }
-    }
-    if (this.state?.sessionId === sessionId) {
-      this.state = { ...this.state, ultracode: on }
-      this.push({ ch: 'state', payload: this.state })
-    }
-    return { ok: true }
   }
 
   async listThinkingLevels(): Promise<string[]> {

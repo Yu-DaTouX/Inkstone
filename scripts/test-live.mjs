@@ -799,7 +799,7 @@ function checkUltracodeOutcome(sandboxRoot, _tempBefore, probeText, { review = f
   const entries = readFileSync(files[0], 'utf8').split('\n').filter(Boolean).map((line) => { try { return JSON.parse(line) } catch { return null } }).filter(Boolean)
   const reminders = entries.filter((e) => e.type === 'custom_message' && e.customType === 'yan-ultracode').map((e) => e.details?.mode)
   const gates = entries.filter((e) => e.type === 'custom_message' && e.customType === 'yan-ultracode-gate').length
-  say(reminders.includes('on'), `注入了深度模式提醒（${reminders.join(',') || '无'}）`)
+  say(reminders.includes('keyword'), `注入了 /ultracode 提醒（${reminders.join(',') || '无'}）`)
   lines.push(`  复核闸门触发 ${gates} 次`)
   const calls = entries.filter((e) => e.type === 'message' && e.message?.role === 'assistant').flatMap((e) => (e.message.content ?? []).filter((c) => c.type === 'toolCall'))
   const tally = {}

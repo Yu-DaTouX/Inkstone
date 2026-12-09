@@ -8,7 +8,8 @@ const userEntry = () => ({ type: 'message', message: { role: 'user', content: 'h
 const marker = (mode) => ({ type: 'custom_message', customType: 'yan-ultracode', details: { mode } })
 
 export async function runUltracodeExtensionTests(ok, mod) {
-  const { needsReviewGate, GATE_LIMIT, chooseReminder, lastAnnouncement, hasKeyword, isPrimaryRunner, readEnabled, SPARSE_EVERY, ULTRACODE_STATE_FILE, default: extension } = mod
+  const { needsReviewGate, GATE_LIMIT, chooseReminder, lastAnnouncement, hasKeyword, isPrimaryRunner, default: extension } = mod
+  ok(!('readEnabled' in mod) && !('ULTRACODE_STATE_FILE' in mod) && !('SPARSE_EVERY' in mod), '常驻模式已删除：不再读会话开关、不再定期复读')
 
   ok(hasKeyword('/ultracode 审计全部接口'), '消息开头的 /ultracode 触发')
   ok(hasKeyword('  /ULTRACODE\n修一下'), '前导空白与大小写不影响')
@@ -29,25 +30,21 @@ export async function runUltracodeExtensionTests(ok, mod) {
   ok(lastAnnouncement([userEntry(), marker('on'), userEntry(), marker('keyword')]).mode === 'on', '单轮关键词记录不改变开关状态')
   ok(lastAnnouncement([marker('on'), { type: 'compaction' }, userEntry()]).mode === 'off', '压缩后视为需要重新发完整提醒')
 
-  const pick = (enabled, keyword, last) => chooseReminder({ enabled, keyword, last })?.mode
-  ok(pick(true, false, { mode: 'off', turnsSince: 0 }) === 'on', '刚开启发完整提醒')
-  ok(pick(true, false, { mode: 'on', turnsSince: 1 }) === undefined, '开启后的普通轮次不重复提醒')
-  ok(pick(true, false, { mode: 'sparse', turnsSince: SPARSE_EVERY }) === 'sparse', `每 ${SPARSE_EVERY} 轮补一次简短提醒`)
-  ok(pick(false, false, { mode: 'on', turnsSince: 3 }) === 'off', '关闭时发一次退出提醒')
-  ok(pick(false, false, { mode: 'off', turnsSince: 3 }) === undefined, '一直关闭时不提醒')
-  ok(pick(false, true, { mode: 'off', turnsSince: 0 }) === 'keyword', '关闭时关键词只对这一轮生效')
-  ok(pick(true, true, { mode: 'on', turnsSince: 1 }) === undefined, '已开启时关键词不额外提醒')
-  const exitWithKeyword = chooseReminder({ enabled: false, keyword: true, last: { mode: 'on', turnsSince: 1 } })
-  ok(exitWithKeyword?.mode === 'off' && /ultracode/.test(exitWithKeyword.text), '关闭当轮带关键词时同时说明本轮仍按深度处理')
-  const full = chooseReminder({ enabled: true, keyword: false, last: { mode: 'off', turnsSince: 0 } })?.text ?? ''
-  const sparse = chooseReminder({ enabled: true, keyword: false, last: { mode: 'sparse', turnsSince: SPARSE_EVERY } })?.text ?? ''
-  const keywordOnly = chooseReminder({ enabled: false, keyword: true, last: { mode: 'off', turnsSince: 0 } })?.text ?? ''
-  ok([full, sparse, keywordOnly].every((text) => text.includes('workflow.md') && text.includes('yan workflow run')), '完整、简短与单轮提醒都引导写工作流并用 yan workflow run 运行')
-  ok(!/ultracode\.md/.test(full + sparse + keywordOnly), '提醒不再把 ultracode.md 当作做法入口')
-  ok(/\/ultracode/.test(keywordOnly), '单轮提醒仍说明来自 /ultracode')
-  ok(/do not sleep or poll/.test(full), '完整提醒说明不要轮询工作流')
-  const exitText = chooseReminder({ enabled: false, keyword: false, last: { mode: 'on', turnsSince: 3 } })?.text ?? ''
-  ok(/off/.test(exitText) && !/yan workflow run/.test(exitText), '退出提醒不再引导写工作流')
+  const pick = (keyword, last) => chooseReminder({ keyword, last })?.mode
+  ok(pick(false, { mode: 'off', turnsSince: 0 }) === undefined, '没有关键词时不提醒')
+  ok(pick(true, { mode: 'off', turnsSince: 0 }) === 'keyword', '/ultracode 只对这一轮生效')
+  ok(pick(false, { mode: 'on', turnsSince: 3 }) === 'off' && pick(false, { mode: 'sparse', turnsSince: 1 }) === 'off', '旧版常驻提醒还在历史里时补发一次关闭说明')
+  ok(pick(false, { mode: 'off', turnsSince: 3 }) === undefined, '已补发关闭后不再提醒')
+  const exitWithKeyword = chooseReminder({ keyword: true, last: { mode: 'on', turnsSince: 1 } })
+  ok(exitWithKeyword?.mode === 'off' && /\/ultracode/.test(exitWithKeyword.text), '补发关闭的当轮带关键词时同时给出单轮提醒')
+  const keywordOnly = chooseReminder({ keyword: true, last: { mode: 'off', turnsSince: 0 } })?.text ?? ''
+  ok(keywordOnly.includes('workflow.md') && keywordOnly.includes('yan workflow run'), '单轮提醒引导写工作流并用 yan workflow run 运行')
+  ok(!/ultracode\.md/.test(keywordOnly), '提醒不再把 ultracode.md 当作做法入口')
+  ok(/\/ultracode/.test(keywordOnly) && /do not sleep or poll/.test(keywordOnly), '单轮提醒说明来自 /ultracode 且不要轮询工作流')
+  ok(!/not limited|not a concern|cost is not|never cut/i.test(keywordOnly), '单轮提醒不再写「token 不限、成本不是问题」')
+  ok(!/adversarial|two rounds|two in a row/i.test(keywordOnly), '质量配方留在 workflow.md，提醒里不写死')
+  const exitText = chooseReminder({ keyword: false, last: { mode: 'on', turnsSince: 3 } })?.text ?? ''
+  ok(/off/.test(exitText) && !/yan workflow run/.test(exitText), '关闭说明不引导写工作流')
 
   const user = (text) => ({ type: 'message', message: { role: 'user', content: [{ type: 'text', text }] } })
   const call = (name, args) => ({ type: 'message', message: { role: 'assistant', content: [{ type: 'toolCall', name, arguments: args }] } })
@@ -90,11 +87,7 @@ export async function runUltracodeExtensionTests(ok, mod) {
   const prevRunner = process.env.YAN_RUNNER_ID
   const prevSession = process.env.YAN_SESSION_ID
   try {
-    const file = join(dir, ULTRACODE_STATE_FILE)
-    writeFileSync(file, JSON.stringify({ s1: true }), 'utf8')
-    ok(readEnabled(file, 's1') && !readEnabled(file, 's2') && !readEnabled(file, undefined), '按会话读取开关')
-    ok(!readEnabled(join(dir, 'missing.json'), 's1'), '状态文件不存在时视为关闭')
-
+    writeFileSync(join(dir, 'ultracode-sessions.json'), JSON.stringify({ s1: true }), 'utf8')
     process.env.YAN_DATA_DIR = dir
     process.env.YAN_RUNNER_ID = 'primary'
     delete process.env.YAN_SESSION_ID
@@ -103,28 +96,25 @@ export async function runUltracodeExtensionTests(ok, mod) {
     extension({ on: (name, fn) => (handlers[name] = fn), sendMessage: (message, options) => sent.push({ message, options }) })
     ok(typeof handlers.before_agent_start === 'function', '扩展注册了 before_agent_start')
     const ctx = (sessionId, branch) => ({ sessionManager: { getSessionId: () => sessionId, getBranch: () => branch } })
-    const first = handlers.before_agent_start({ messageType: 'user', prompt: '改一下' }, ctx('s1', []))
-    ok(first?.message?.customType === 'yan-ultracode' && first.message.display === false && first.message.details?.mode === 'on', '开启的会话注入隐藏的完整提醒', JSON.stringify(first))
-    ok(handlers.before_agent_start({ messageType: 'user', prompt: '改一下' }, ctx('s2', [])) === undefined, '未开启的会话不注入')
+    ok(handlers.before_agent_start({ messageType: 'user', prompt: '改一下' }, ctx('s1', [])) === undefined, '旧版开关文件里标记开启的会话也不再注入')
+    const keyword = handlers.before_agent_start({ messageType: 'user', prompt: '/ultracode 改一下' }, ctx('s2', []))
+    ok(keyword?.message?.customType === 'yan-ultracode' && keyword.message.display === false && keyword.message.details?.mode === 'keyword', '/ultracode 注入隐藏的单轮提醒', JSON.stringify(keyword))
+    const legacy = handlers.before_agent_start({ messageType: 'user', prompt: '改一下' }, ctx('s1', [userEntry(), marker('on'), userEntry()]))
+    ok(legacy?.message?.details?.mode === 'off', '历史里还有旧版常驻提醒时补发关闭说明', JSON.stringify(legacy))
     ok(handlers.before_agent_start({ messageType: 'custom', message: {} }, ctx('s1', [])) === undefined, '自定义消息触发的轮次不注入')
     handlers.agent_before_settle({ outcome: 'completed' }, ctx('s1', [user('改'), edit]))
-    ok(sent.length === 1 && sent[0].message.customType === 'yan-ultracode-gate' && sent[0].message.display === false && sent[0].options?.deliverAs === 'followUp', '开启时收尾前追加隐藏的复核提醒', JSON.stringify(sent))
-    handlers.agent_before_settle({ outcome: 'completed' }, ctx('s2', [user('改'), edit]))
-    ok(sent.length === 1, '未开启的会话不拦')
+    ok(sent.length === 0, '没有 /ultracode 的请求不拦（即使旧开关文件标记开启）')
     handlers.agent_before_settle({ outcome: 'completed' }, ctx('s2', [user('/ultracode 改'), edit]))
-    ok(sent.length === 2, '单次 /ultracode 的请求也拦')
-    handlers.agent_before_settle({ outcome: 'aborted' }, ctx('s1', [user('改'), edit]))
-    ok(sent.length === 2, '中止或出错时不拦')
+    ok(sent.length === 1 && sent[0].message.customType === 'yan-ultracode-gate' && sent[0].message.display === false && sent[0].options?.deliverAs === 'followUp', '/ultracode 请求收尾前追加隐藏的复核提醒', JSON.stringify(sent))
+    handlers.agent_before_settle({ outcome: 'aborted' }, ctx('s2', [user('/ultracode 改'), edit]))
+    ok(sent.length === 1, '中止或出错时不拦')
 
     let scans = 0
     const watched = { type: 'message', message: { role: 'assistant', get content() { scans += 1; return [{ type: 'toolCall', name: 'edit', arguments: { path: 'a.ts' } }] } } }
     handlers.agent_before_settle({ outcome: 'completed' }, ctx('s2', [user('改'), watched]))
-    ok(scans === 0 && sent.length === 2, '未开启且无关键词时不计算复核闸门')
+    ok(scans === 0 && sent.length === 1, '无关键词时不计算复核闸门')
     handlers.agent_before_settle({ outcome: 'completed' }, ctx('s2', [user('/ultracode 改'), watched]))
-    ok(scans > 0 && sent.length === 3, '仅凭关键词也会计算并触发闸门')
-    scans = 0
-    handlers.agent_before_settle({ outcome: 'completed' }, ctx('s1', [user('改'), watched]))
-    ok(scans > 0 && sent.length === 4, '开关开启时会计算并触发闸门')
+    ok(scans > 0 && sent.length === 2, '关键词请求会计算并触发闸门')
 
     process.env.YAN_RUNNER_ID = 'sub-1'
     process.env.YAN_SESSION_ID = 's1'

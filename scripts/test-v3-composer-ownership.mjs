@@ -439,7 +439,7 @@ async function main() {
     scoped.listModels = async () => []
     scoped.listCommands = async () => []
     scoped.selectSession = async () => ({ ok: true, ...b })
-    for (const name of ['setModel', 'setThinking', 'setUltracode', 'exportHtml', 'cycleModel', 'cycleModelBack', 'cycleThinking']) scoped[name] = async (...args) => { writes.push({ name, args }); return { ok: true, path: 'B.html' } }
+    for (const name of ['setModel', 'setThinking', 'exportHtml', 'cycleModel', 'cycleModelBack', 'cycleThinking']) scoped[name] = async (...args) => { writes.push({ name, args }); return { ok: true, path: 'B.html' } }
     let preferences = 0
     resetStore(useStore, activation, {
       session: { sessionId: 'sess-a', cwd: 'C:/proj' }, peekedPath: 'B', peekedSessionId: 'sess-b', activeRunnerId: 'run-a',
@@ -449,20 +449,19 @@ async function main() {
     })
     const firstModel = await useStore.getState().setModel('fixture', 'model-b')
     await useStore.getState().setThinking('high')
-    await useStore.getState().setUltracode(true)
     await useStore.getState().exportHtml('B.html')
     await useStore.getState().cycleModel()
     await useStore.getState().cycleModelBack()
     await useStore.getState().cycleThinking()
-    ok(writes.length === 7, '模型、思考、深度模式、导出和快捷键正路径都执行', { writes, firstModel, identity: useStore.getState().peekedSessionId, pending: useStore.getState().pendingActivation })
+    ok(writes.length === 6, '模型、思考、导出和快捷键正路径都执行', { writes, firstModel, identity: useStore.getState().peekedSessionId, pending: useStore.getState().pendingActivation })
     ok(writes.every(item => { const owner = item.args.at(-1); return owner.sessionId === 'sess-b' && owner.runId === 'run-b' && owner.generation === 5 }), '所有 IPC 携带 B 的运行身份与代次', writes)
     ok(preferences === 1, '成功的模型选择保存偏好一次', preferences)
 
-    for (const name of ['setModel', 'setThinking', 'setUltracode', 'exportHtml', 'cycleModel', 'cycleModelBack', 'cycleThinking']) {
+    for (const name of ['setModel', 'setThinking', 'exportHtml', 'cycleModel', 'cycleModelBack', 'cycleThinking']) {
       writes.length = 0
       useStore.setState({ peekedSessionId: 'sess-b', peekedPath: 'B', pendingActivation: { sessionFile: 'B', sessionId: 'sess-b', cwd: 'C:/proj' } })
       scoped.selectSession = async () => ({ ok: true, deferred: true, sessionId: 'sess-b' })
-      const args = name === 'setModel' ? ['fixture', 'model-b'] : name === 'setThinking' ? ['high'] : name === 'setUltracode' ? [true] : name === 'exportHtml' ? ['B.html'] : []
+      const args = name === 'setModel' ? ['fixture', 'model-b'] : name === 'setThinking' ? ['high'] : name === 'exportHtml' ? ['B.html'] : []
       await useStore.getState()[name](...args)
       ok(writes.length === 0, `${name} 激活未完成时不会写 A`)
     }

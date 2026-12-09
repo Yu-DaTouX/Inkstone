@@ -8,7 +8,6 @@ import { sessionActionTarget } from '../../../state/slices/runtime'
 import { trackSessionSetting } from '../../../state/session-setting-changes'
 import { ListBoxItem, Select } from '../../../ui'
 import { fastModeSupported } from '../../../../../shared/fast-mode'
-import { UltracodeConfirmDialog } from '../../../patterns/UltracodeConfirmDialog'
 import { cx } from '../../../ui/cx'
 import { ComposerControl } from './ComposerControl'
 import { ComposerFooterModeControls } from './ComposerFooterControls'
@@ -242,13 +241,6 @@ export function ComposerControlsBar(props: {
           </div>
         </>
       )}
-      {traits ? (
-        <UltracodeConfirmDialog
-          isOpen={traits.ultracodeConfirmOpen}
-          onCancel={traits.cancelUltracode}
-          onConfirm={traits.confirmUltracode}
-        />
-      ) : null}
     </>
   )
 }

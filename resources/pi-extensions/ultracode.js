@@ -1,11 +1,6 @@
-import { readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
 import { isHostAutomatedMessage } from './host-message.js'
 
 export const ULTRACODE_TYPE = 'yan-ultracode'
-export const ULTRACODE_STATE_FILE = 'ultracode-sessions.json'
-export const SPARSE_EVERY = 10
 export const ULTRACODE_GATE_TYPE = 'yan-ultracode-gate'
 export const GATE_LIMIT = 2
 
@@ -18,44 +13,14 @@ const QUOTED = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g
 
 const KEYWORD = /^\s*\/ultracode(?=$|\s)/i
 
-const FULL = `<yan-reminder>
-Ultracode is on for this conversation. This is a standing request: the user wants the most complete and correct result and accepts the extra time and tokens. Token usage is not limited and cost is not a concern: never cut agents, review rounds or coverage to save tokens. Before the first substantive task, read \`workflow.md\` in the subagent skill's directory (next to its SKILL.md); it documents the workflow script API, its limits and the quality patterns.
-
-For every substantive task:
-- Scout the scope yourself first (list the files, the call sites, the diff) so the script works from a concrete list.
-- Write a workflow script and start it with \`yan workflow run --file <script.js>\`. It runs in the background and the host sends you its final answer; do not sleep or poll. A task can take several workflows in a row (understand, change, verify): read each result before you write the next.
-- Build the quality pattern into the script: one agent per item, adversarial reviewers that try to refute each finding (a claim that is not clearly confirmed counts as refuted), search rounds until two in a row find nothing new, several angles compared before committing to a plan, fix and recheck until the checks pass.
-- The script does not merge worktree agents: when the run ends, review their patches and merge or discard them.
-- End with a completeness check: dropped requirements, unread sources, unverified claims. If you cap coverage anywhere, say what was left out.
-- Size the run to the user's wording: a quick check needs a few agents, "thorough" or "audit" needs dozens and several reviewers per claim.
-
-Casual questions and trivial edits: do them yourself, without a workflow. In the report, say which parts were verified and which were not.
-</yan-reminder>`
-
-const SPARSE = `<yan-reminder>
-Ultracode is still on: scout, then write a workflow script (\`workflow.md\` next to the subagent skill) and run it with \`yan workflow run\`; build adversarial review and two-rounds-with-nothing-new into the script, and finish with a completeness check. Token usage is not limited; do not trade coverage for cost.
-</yan-reminder>`
-
+// 旧版常驻模式留在会话历史里的提醒没有撤销语，常驻模式删除后由 chooseReminder 补发一次
 const EXIT = `<yan-reminder>
 Ultracode is now off. Go back to normal behaviour: do the work yourself and use subagents or workflows only when the task or the user calls for them.
 </yan-reminder>`
 
 const KEYWORD_ONLY = `<yan-reminder>
-The user asked for Ultracode on this request only (/ultracode). Write a workflow for this request: read \`workflow.md\` in the subagent skill's directory, scout the scope, write the script with adversarial review built in, and start it with \`yan workflow run --file <script.js>\`; the host sends you the final answer when it ends. Finish with a completeness check. Token usage is not limited and cost is not a concern for this request.
+The user asked for Ultracode on this request (/ultracode): handle it with a workflow script rather than turn by turn. Read \`workflow.md\` in the subagent skill's directory (next to its SKILL.md) for the script API, its limits and the quality patterns. Scout the scope yourself first so the script works from a concrete list, then start it with \`yan workflow run --file <script.js>\`; the host sends you the final answer when it ends, so do not sleep or poll. A request can take several workflows in a row (understand, change, verify). Size the run to the task and use the patterns that fit it. Worktree agents are not merged automatically: review their patches, then merge or discard them. If the request turns out to be trivial, do it directly and say so. In the report, say what was covered and verified and what was not.
 </yan-reminder>`
-
-export function dataDir(env = process.env) {
-  return env.YAN_DATA_DIR?.trim() || join(homedir(), '.inkstone', 'yan')
-}
-
-export function readEnabled(file, sessionId) {
-  if (!sessionId) return false
-  try {
-    return JSON.parse(readFileSync(file, 'utf8'))?.[sessionId] === true
-  } catch {
-    return false
-  }
-}
 
 export function isPrimaryRunner(env = process.env) {
   if (env.YAN_RUNNER_KIND === 'fork') return false
@@ -81,12 +46,9 @@ export function lastAnnouncement(branch) {
   return { mode: 'off', turnsSince: 0 }
 }
 
-export function chooseReminder({ enabled, keyword, last }) {
-  const active = last.mode === 'on' || last.mode === 'sparse'
-  if (enabled && !active) return { mode: 'on', text: FULL }
-  if (enabled && last.turnsSince >= SPARSE_EVERY) return { mode: 'sparse', text: SPARSE }
-  if (enabled) return undefined
-  if (active) return { mode: 'off', text: keyword ? `${EXIT}\n\n${KEYWORD_ONLY}` : EXIT }
+export function chooseReminder({ keyword, last }) {
+  const legacyStanding = last.mode === 'on' || last.mode === 'sparse'
+  if (legacyStanding) return { mode: 'off', text: keyword ? `${EXIT}\n\n${KEYWORD_ONLY}` : EXIT }
   if (keyword) return { mode: 'keyword', text: KEYWORD_ONLY }
   return undefined
 }
@@ -186,12 +148,9 @@ function commandAt(args, pattern) {
 
 export default function ultracodeExtension(pi) {
   if (!isPrimaryRunner()) return
-  const file = join(dataDir(), ULTRACODE_STATE_FILE)
   pi.on('before_agent_start', (event, ctx) => {
     if (event?.messageType === 'custom') return
-    const sessionId = ctx?.sessionManager?.getSessionId?.()
     const reminder = chooseReminder({
-      enabled: readEnabled(file, sessionId),
       keyword: hasKeyword(event?.prompt),
       last: lastAnnouncement(ctx?.sessionManager?.getBranch?.())
     })
@@ -201,7 +160,7 @@ export default function ultracodeExtension(pi) {
   pi.on('agent_before_settle', (event, ctx) => {
     if (event?.outcome && event.outcome !== 'completed') return
     const slice = requestSlice(ctx?.sessionManager?.getBranch?.())
-    if (!hasKeyword(slice.prompt) && !readEnabled(file, ctx?.sessionManager?.getSessionId?.())) return
+    if (!hasKeyword(slice.prompt)) return
     if (!needsReviewGate(undefined, slice).needed) return
     pi.sendMessage({ customType: ULTRACODE_GATE_TYPE, content: GATE, display: false }, { deliverAs: 'followUp' })
   })

@@ -274,7 +274,6 @@ export interface Store {
 
   setModel: (provider: string, id: string, quiet?: boolean) => Promise<{ ok: boolean; error?: string }>
   setThinking: (level: string) => Promise<void>
-  setUltracode: (on: boolean) => Promise<void>
   setAutoCompaction: (on: boolean) => Promise<void>
   setAutoRetry: (on: boolean) => Promise<void>
   setSteeringMode: (mode: QueueMode) => Promise<void>

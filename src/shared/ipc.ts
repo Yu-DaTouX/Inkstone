@@ -140,7 +140,6 @@ export interface SessionState {
     previousModel?: ModelInfo
     previousThinkingLevel: string
   }
-  ultracode?: boolean
   availableThinkingLevels: string[]
   thinkingLevelsStatus?: CapabilityStatus
   capabilities?: ModelCapabilitySnapshot
@@ -1655,7 +1654,6 @@ export interface YanBridge {
   listModels(): Promise<ModelInfo[]>
   setModel(provider: string, modelId: string, expected: ExpectedRuntimeOwner): Promise<{ ok: boolean; error?: string }>
   setThinking(level: string, expected: ExpectedRuntimeOwner): Promise<{ ok: boolean; error?: string }>
-  setUltracode(on: boolean, expected: ExpectedRuntimeOwner): Promise<{ ok: boolean; error?: string }>
   listThinkingLevels(): Promise<string[]>
 
   setAutoCompaction(enabled: boolean): Promise<{ ok: boolean; error?: string }>

@@ -115,7 +115,6 @@ const api: YanBridge = {
   listModels: () => invoke('yan:listModels'),
   setModel: (provider, modelId, expected) => invoke('yan:setModel', provider, modelId, expected),
   setThinking: (level, expected) => invoke('yan:setThinking', level, expected),
-  setUltracode: (on, expected) => invoke('yan:setUltracode', on, expected),
   listThinkingLevels: () => invoke('yan:listThinkingLevels'),
   listCommands: () => invoke('yan:listCommands'),
 

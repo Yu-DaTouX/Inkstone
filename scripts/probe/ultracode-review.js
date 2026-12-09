@@ -42,11 +42,8 @@
       await sleep(250)
     }
     out.push('=== 深度模式审查砚的代码（真实模型）===')
-    await store.getState().setUltracode(true)
-    await sleep(500)
-    ok(store.getState().session?.ultracode === true, '会话已开启深度模式')
     const started = Date.now()
-    await send('审查 yan-snapshot/ 里砚的子代理子系统：src/main/subagents.ts、subagent-service.ts、subagent-fork.ts、subagent-isolation.ts、subagent-notify.ts、subagent-history.ts、src/main/runs/subagent.ts，以及它们直接调用的代码。重点找真实的 bug：并发与竞态、超时和取消、进程与资源泄漏、续接和 fork 的状态一致性、错误被吞掉。只读审查，不要修改任何文件。最后给我一份按严重程度排序的问题清单，每条写明文件:行、触发条件、后果，并标明是否已经核实。')
+    await send('/ultracode 审查 yan-snapshot/ 里砚的子代理子系统：src/main/subagents.ts、subagent-service.ts、subagent-fork.ts、subagent-isolation.ts、subagent-notify.ts、subagent-history.ts、src/main/runs/subagent.ts，以及它们直接调用的代码。重点找真实的 bug：并发与竞态、超时和取消、进程与资源泄漏、续接和 fork 的状态一致性、错误被吞掉。只读审查，不要修改任何文件。最后给我一份按严重程度排序的问题清单，每条写明文件:行、触发条件、后果，并标明是否已经核实。')
     ok(await settle(60 * 60_000), '任务与全部子 Agent 在 60 分钟内结束')
     out.push(`  总耗时：${Math.round((Date.now() - started) / 1000)} 秒`)
 

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
+import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useT } from '../../i18n'
 import { currentThinkingLevels, useStore } from '../../state/store'
@@ -6,12 +6,10 @@ import {
   buildLockedReasoningDescriptor,
   buildReasoningDescriptor,
   buildTraitsTriggerDisplay,
-  isUltracodeSelection,
   type SelectDescriptor,
   type TraitsTriggerDisplay
 } from './model-traits'
 
-const ULTRACODE_LABEL = 'Ultracode'
 const LOCKED_LEVELS = ['off'] as const
 
 const EFFORT_LABELS: Record<string, string> = {
@@ -99,13 +97,7 @@ export type ComposerTraitsAdapter = {
   unsupportedReason: string | null
   unsupportedShortLabel: string | null
   busy: boolean
-  ultracode: boolean
-  canUltracode: boolean
-  ultracodeConfirmOpen: boolean
   select: (value: string) => void
-  requestUltracode: () => void
-  confirmUltracode: () => void
-  cancelUltracode: () => void
 }
 
 export function selectComposerThinking({ session }: Pick<ReturnType<typeof useStore.getState>, 'session'>) {
@@ -113,7 +105,6 @@ export function selectComposerThinking({ session }: Pick<ReturnType<typeof useSt
   return {
     antigravity,
     busy: !!session?.isStreaming || !!session?.isCompacting || (antigravity && !!session?.isAgentRunning),
-    ultracode: !!session?.ultracode,
     sessionId: session?.sessionId ?? '',
     storedLevel: session?.thinkingLevel || 'off',
     options: antigravity ? session?.antigravity?.thinking?.options : undefined
@@ -122,12 +113,10 @@ export function selectComposerThinking({ session }: Pick<ReturnType<typeof useSt
 
 export function useComposerTraits(): ComposerTraitsAdapter | null {
   const t = useT()
-  const { antigravity, busy, ultracode, sessionId, storedLevel, options } = useStore(useShallow(selectComposerThinking))
+  const { antigravity, busy, sessionId, storedLevel, options } = useStore(useShallow(selectComposerThinking))
   const owner = useStore(thinkingOwner)
   const levels = useStore(useShallow(currentThinkingLevels))
   const pending = useSyncExternalStore(subscribePendingThinking, pendingThinkingSnapshot)
-  const setUltracode = useStore((s) => s.setUltracode)
-  const [confirmOpen, setConfirmOpen] = useState(false)
 
   const level = pending?.owner === owner && (!antigravity || levels.includes(pending.level)) ? pending.level : storedLevel
   const unsupportedReason =
@@ -148,41 +137,20 @@ export function useComposerTraits(): ComposerTraitsAdapter | null {
     return buildReasoningDescriptor({
       levels,
       current: level,
-      ultracode,
-      ultracodeLabel: antigravity ? '' : ULTRACODE_LABEL,
-      ultracodeDescription: t('picker.deepDesc'),
       sectionLabel: t('picker.think'),
       levelLabel: labelOf
     }) ?? buildLockedReasoningDescriptor({
       sectionLabel: t('picker.think'),
       levelLabel: () => antigravity && levels.length === 1 ? labelOf(level) : labelOf('off')
     })
-  }, [antigravity, level, levels, options, t, ultracode])
-  const canUltracode = !antigravity && levels.length > 1 && !!sessionId && !ultracode && !busy
-
-  const requestUltracode = useCallback(() => {
-    if (!canUltracode) return
-    setConfirmOpen(true)
-  }, [canUltracode])
-
-  const confirmUltracode = useCallback(() => {
-    setConfirmOpen(false)
-    void setUltracode(true)
-  }, [setUltracode])
-
-  const cancelUltracode = useCallback(() => setConfirmOpen(false), [])
+  }, [antigravity, level, levels, options, t])
 
   const select = useCallback(
     (value: string) => {
       if (antigravity && busy) return
-      if (isUltracodeSelection(value)) {
-        requestUltracode()
-        return
-      }
-      if (ultracode) void setUltracode(false)
       if (value !== level && sessionId) requestThinkingLevel(sessionId, value)
     },
-    [antigravity, busy, level, requestUltracode, sessionId, setUltracode, ultracode]
+    [antigravity, busy, level, sessionId]
   )
 
   return useMemo(() => descriptor ? {
@@ -192,12 +160,6 @@ export function useComposerTraits(): ComposerTraitsAdapter | null {
     unsupportedReason,
     unsupportedShortLabel,
     busy,
-    ultracode,
-    canUltracode,
-    ultracodeConfirmOpen: confirmOpen,
-    select,
-    requestUltracode,
-    confirmUltracode,
-    cancelUltracode
-  } : null, [descriptor, levels, unsupportedReason, unsupportedShortLabel, busy, ultracode, canUltracode, confirmOpen, select, requestUltracode, confirmUltracode, cancelUltracode])
+    select
+  } : null, [descriptor, levels, unsupportedReason, unsupportedShortLabel, busy, select])
 }

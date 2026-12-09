@@ -6,9 +6,8 @@ export type InheritStep =
   | { kind: 'model'; provider: string; modelId: string }
   | { kind: 'mode'; mode: string }
   | { kind: 'thinking'; level: string }
-  | { kind: 'ultracode'; on: true }
 
-export function inheritSteps(source: Pick<SessionState, 'model' | 'thinkingLevel' | 'ultracode' | 'antigravity'> | null | undefined): InheritStep[] {
+export function inheritSteps(source: Pick<SessionState, 'model' | 'thinkingLevel' | 'antigravity'> | null | undefined): InheritStep[] {
   const model = source?.model
   if (!source || !model?.provider || !model.id) return []
   const steps: InheritStep[] = [{ kind: 'model', provider: model.provider, modelId: model.id }]
@@ -20,7 +19,6 @@ export function inheritSteps(source: Pick<SessionState, 'model' | 'thinkingLevel
     return steps
   }
   if (source.thinkingLevel) steps.push({ kind: 'thinking', level: source.thinkingLevel })
-  if (source.ultracode) steps.push({ kind: 'ultracode', on: true })
   return steps
 }
 

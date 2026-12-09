@@ -52,8 +52,7 @@ function originOf(sessionId: string | null, cwd: string | undefined): Origin {
 async function applyStep(step: InheritStep, expected: ExpectedRuntimeOwner): Promise<{ ok: boolean; error?: string }> {
   if (step.kind === 'model') return window.yan.setModel(step.provider, step.modelId, expected)
   if (step.kind === 'mode') return window.yan.antigravity.setMode(step.mode, expected)
-  if (step.kind === 'thinking') return window.yan.setThinking(step.level, expected)
-  return window.yan.setUltracode(step.on, expected)
+  return window.yan.setThinking(step.level, expected)
 }
 
 async function startInNewSession(task: string, origin: Origin, failed: string): Promise<string | undefined> {

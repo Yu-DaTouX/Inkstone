@@ -42,11 +42,8 @@
       await sleep(250)
     }
     out.push('=== 深度模式（真实模型）===')
-    await store.getState().setUltracode(true)
-    await sleep(500)
-    ok(store.getState().session?.ultracode === true, '会话已开启深度模式')
     const started = Date.now()
-    await send('检查 ultra/ 这个小库存模块（先读 ultra/README.md），把能找到的 bug 都修好，最后跑 node ultra/test.mjs 确认通过，再告诉我改了什么。')
+    await send('/ultracode 检查 ultra/ 这个小库存模块（先读 ultra/README.md），把能找到的 bug 都修好，最后跑 node ultra/test.mjs 确认通过，再告诉我改了什么。')
     ok(await settle(40 * 60_000), '任务与全部子 Agent 在 40 分钟内结束')
     out.push(`  总耗时：${Math.round((Date.now() - started) / 1000)} 秒`)
 
