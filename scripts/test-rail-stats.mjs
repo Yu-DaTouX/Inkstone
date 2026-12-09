@@ -129,7 +129,7 @@ assert.equal(build1({ tps: 42.3 }, { speeds: [], latestSpeed: null }).speed.late
 const liveSpeed = build1({}, { speeds: [10, 20], liveSpeed: 48 })
 assert.equal(liveSpeed.speed.live, 48)
 assert.equal(liveSpeed.speed.value, '48.0', '当前一步有可靠速度时显示当前值')
-assert.equal(liveSpeed.speed.caption, 'sm.liveStep', '进行中柱旁标进行中')
+assert.equal(liveSpeed.speed.caption, '', '进行中靠柱子动画表示，不另起文字行')
 const liveUnknown = build1({}, { speeds: [10, 20], liveSpeed: null })
 assert.equal(liveUnknown.speed.live, null, '进行中但还算不出速度时仍保留虚线柱')
 const liveEstimated = build1({}, { speeds: [10, 20], liveSpeed: 48, liveSpeedEstimated: true })

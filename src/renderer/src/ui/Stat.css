@@ -216,5 +216,26 @@
     border: 1px dashed var(--fg3);
     border-bottom: 0;
     background: transparent;
+    animation: ui-minibars-live 1.6s var(--ease) infinite;
+  }
+
+  @keyframes ui-minibars-live {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.35;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ui-minibars__bar[data-pending='1'] {
+      animation: none;
+    }
+  }
+
+  :root[data-reduce-motion='true'] .ui-minibars__bar[data-pending='1'] {
+    animation: none;
   }
 }

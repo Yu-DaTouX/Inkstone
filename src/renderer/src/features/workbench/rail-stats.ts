@@ -287,9 +287,6 @@ function buildSpeed(metrics: SessionMetrics, input: RailStatsInput): RailSpeed |
   const { t } = input
   const perSec = t('tok.perSec')
   const estimated = live !== undefined ? live !== null && input.liveSpeedEstimated === true : latest !== null && input.latestSpeedEstimated === true
-  const caption = [
-    ...(live === undefined ? [] : [t('sm.liveStep')])
-  ].join(' · ')
   return {
     label: t('sm.tps'),
     value:
@@ -303,7 +300,7 @@ function buildSpeed(metrics: SessionMetrics, input: RailStatsInput): RailSpeed |
     live,
     estimated,
     latest: latest === null ? null : { label: t('sm.latestSpeed'), text: tpsText(latest, perSec) },
-    caption,
+    caption: '',
     title: joinNotes([
       ...(metrics.tpsPartial ? [t('sm.timingPartialTip')] : []),
       t('sm.outputSpeedTip'),
