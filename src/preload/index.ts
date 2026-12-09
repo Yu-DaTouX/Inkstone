@@ -200,6 +200,7 @@ const api: YanBridge = {
   },
   saveCustomProvider: (input) => invoke('yan:saveCustomProvider', input),
   discoverCustomModels: (input) => invoke('yan:discoverCustomModels', input),
+  syncCustomProviderModels: (id) => invoke('yan:syncCustomProviderModels', id),
   detectLocalModels: () => invoke('yan:detectLocalModels'),
   localLaunchers: () => invoke('yan:localLaunchers'),
   saveLocalLauncher: (provider, input) => invoke('yan:saveLocalLauncher', provider, input),

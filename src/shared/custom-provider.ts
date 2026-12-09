@@ -403,3 +403,22 @@ export interface CustomProviderDiscoverResult {
   entries?: CustomProviderModel[]
   message: string
 }
+
+export interface CustomProviderSyncResult {
+  ok: boolean
+  added: string[]
+  message: string
+}
+
+// 自动/一键同步只追加端点新出现的模型：中转站的列表常时多时少，删除或覆盖会丢掉用户手填和调过的条目。
+export function newDiscoveredModels(current: readonly CustomProviderModel[], discovered: readonly CustomProviderModel[]): CustomProviderModel[] {
+  const seen = new Set(current.map((model) => model.id.trim()))
+  const out: CustomProviderModel[] = []
+  for (const model of discovered) {
+    const id = typeof model?.id === 'string' ? model.id.trim() : ''
+    if (!id || seen.has(id) || hasExecutablePrefix(id)) continue
+    seen.add(id)
+    out.push({ ...model, id })
+  }
+  return out
+}

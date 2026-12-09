@@ -11,6 +11,7 @@ import { authFileInfo, clearAuth, listAuthProviders } from '../credentials'
 import { credentialBackupProgress, removeCredentialBackups } from '../credential-vault'
 import { addApiKey, captureActiveApiKey, clearApiKeys, listApiKeyPools, removeApiKey, renameApiKey, switchApiKey } from '../api-key-pool'
 import { detectToolchain } from '../toolchain'
+import { syncCustomProviderModelsNow } from '../provider-model-sync-host'
 import { detectLocalModelServers } from '../local-models'
 import { addLocalModel, detectLocalLauncher, listLocalLaunchers, removeLocalModel, renameLocalModel, saveLocalLauncher } from '../local-model-launch'
 import { cancelCodexLogin, startCodexLogin } from '../oauth'
@@ -102,6 +103,12 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
     return r
   })
   handle('yan:discoverCustomModels', async (input: Partial<CustomProviderInput>) => discoverCustomProviderModels(input))
+  handle('yan:syncCustomProviderModels', async (id: unknown) => {
+    if (isRestoredReadonly()) return { ok: false, added: [], message: restoredReadonlyMessage() }
+    const r = await syncCustomProviderModelsNow(String(id ?? ''))
+    if (r.ok && r.added.length) void restartAgent('自定义服务模型已同步').catch((error) => console.error('[auth] 同步模型后刷新失败', error))
+    return r
+  })
   handle('yan:detectLocalModels', async () => detectLocalModelServers())
   handle('yan:localLaunchers', async () => listLocalLaunchers())
   handle('yan:saveLocalLauncher', async (provider: string, input: LocalLauncherInput) => {

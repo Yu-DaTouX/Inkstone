@@ -9,9 +9,11 @@ import {
   hasExecutablePrefix,
   mergeCustomProviders,
   modelsWriteRisk,
+  newDiscoveredModels,
   parseModelEntries,
   validateBaseUrl,
   type CustomProviderDiscoverResult,
+  type CustomProviderSyncResult,
   type DiscoveredModel,
   readCustomProviders,
   validateCustomProvider,
@@ -144,6 +146,29 @@ export async function saveCustomProvider(input: CustomProviderInput): Promise<Cu
       await writeAtomic(merged.next, raw.text)
     }
     return { ok: true, providers: readCustomProviders(merged.next) }
+  })
+}
+
+export async function syncCustomProviderModels(id: string): Promise<CustomProviderSyncResult> {
+  const current = (await listCustomProviders()).find((item) => item.id === id)
+  if (!current) return { ok: false, added: [], message: pick(`没有自定义服务 ${id}`, `No custom service ${id}`) }
+  const found = await discoverCustomProviderModels({ id, api: current.api, baseUrl: current.baseUrl })
+  if (!found.ok) return { ok: false, added: [], message: found.message }
+  const discovered = found.entries ?? found.models.map((model) => ({ id: model }))
+  return serializeModels(async () => {
+    const raw = await readRaw()
+    if (!raw.ok) return { ok: false, added: [], message: raw.error }
+    const latest = readCustomProviders(raw.json).find((item) => item.id === id)
+    if (!latest) return { ok: false, added: [], message: pick(`没有自定义服务 ${id}`, `No custom service ${id}`) }
+    const added = newDiscoveredModels(latest.models, discovered)
+    if (!added.length) return { ok: true, added: [], message: pick('模型列表已是最新', 'Model list is up to date') }
+    const checked = validateCustomProvider({ id, api: latest.api, baseUrl: latest.baseUrl, models: [...latest.models, ...added] })
+    if (!checked.ok || !checked.value) return { ok: false, added: [], message: checked.errors.join('；') }
+    const merged = mergeCustomProviders(raw.json, [checked.value], [])
+    const risk = modelsWriteRisk(raw.json, merged.next)
+    if (risk.dropped.length || risk.shrink.length) return { ok: false, added: [], message: pick('同步会减少已有配置，已取消', 'Sync would shrink existing config; cancelled') }
+    await writeAtomic(merged.next, raw.text)
+    return { ok: true, added: added.map((model) => model.id), message: pick(`新增 ${added.length} 个模型`, `Added ${added.length} models`) }
   })
 }
 

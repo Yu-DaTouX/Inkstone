@@ -184,6 +184,7 @@ import { setPersistedNoticeSink } from './persisted-notice'
 import { isRestoredReadonly } from './restored-readonly'
 import { MODELS_FILE } from './custom-providers'
 import { watchModelsFile, type ModelsWatcher } from './models-watch'
+import { scheduleProviderModelAutoSync } from './provider-model-sync-host'
 import { planSessionSyncAgainst } from './session-sync-plan'
 import { takeSyncBaseline } from './sync-baseline'
 import { createViewResync } from './view-resync'
@@ -3063,6 +3064,7 @@ app.whenReady().then(async () => {
       modelsChangedWhileStarting = false
       void restartAgent('models.json changed').catch((error) => reportMainError('models-watch-refresh', error))
     }
+    scheduleProviderModelAutoSync({ restartAgent, push })
   })()
   agentBoot.catch(() => undefined)
   trayLanguage = (await getSettings()).lang

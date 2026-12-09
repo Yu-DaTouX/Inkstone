@@ -14,8 +14,18 @@ export async function runCustomProviderTests(ok, mod) {
     validateBaseUrl,
     hasExecutablePrefix,
     CUSTOM_API_CHOICES,
-    PI_API_IDS
+    PI_API_IDS,
+    newDiscoveredModels
   } = mod
+
+  {
+    const current = [{ id: 'a', name: '手填 A' }, { id: 'b' }]
+    const added = newDiscoveredModels(current, [{ id: 'a', name: '端点 A' }, { id: ' c ' }, { id: 'c' }, { id: '!rm' }, { id: '' }, { id: 'd', reasoning: true }])
+    ok(JSON.stringify(added.map((m) => m.id)) === '["c","d"]', '同步只追加新模型，去重并跳过空 ID 与 ! 开头', JSON.stringify(added))
+    ok(added[1].reasoning === true, '新模型保留端点推断的能力')
+    ok(current[0].name === '手填 A' && current.length === 2, '已有模型不被改动')
+    ok(newDiscoveredModels(current, [{ id: 'b' }]).length === 0, '无新增时返回空')
+  }
 
   ok(
     CUSTOM_API_CHOICES.every((choice) => PI_API_IDS.includes(choice.id)),

@@ -10,6 +10,7 @@ import type { McpSettingsMutation, McpSettingsResult, McpSettingsSnapshot } from
 
 export type {
   CustomProviderDiscoverResult,
+  CustomProviderSyncResult,
   CustomProviderInput,
   CustomProviderTestResult,
   CustomProviderView,
@@ -24,6 +25,7 @@ export type {
 } from './custom-provider'
 import type {
   CustomProviderDiscoverResult,
+  CustomProviderSyncResult,
   CustomProviderInput,
   CustomProviderTestResult,
   CustomProviderView,
@@ -1651,6 +1653,7 @@ export interface YanBridge {
   saveCustomProvider(input: CustomProviderInput): Promise<CustomProviderResult>
   removeCustomProvider(id: string): Promise<CustomProviderResult>
   discoverCustomModels(input: Partial<CustomProviderInput>): Promise<CustomProviderDiscoverResult>
+  syncCustomProviderModels(id: string): Promise<CustomProviderSyncResult>
   detectLocalModels(): Promise<LocalModelServer[]>
   localLaunchers(): Promise<LocalLauncherView[]>
   saveLocalLauncher(provider: string, input: LocalLauncherInput): Promise<LocalLauncherSaveResult>
