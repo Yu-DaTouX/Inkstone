@@ -1,3 +1,9 @@
+@property --t3-sidebar-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
 @layer features {
   .t3-sidebar-shell {
     display: flex;
@@ -25,6 +31,87 @@
     overflow-x: hidden;
     overflow-y: auto;
     scrollbar-width: none;
+  }
+  @supports (animation-timeline: scroll()) {
+    .t3-sidebar-shell__scroll,
+    .t3-sidebar-archive__list {
+      -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--t3-sidebar-fade));
+      mask-image: linear-gradient(to bottom, transparent, black var(--t3-sidebar-fade));
+      animation: t3-sidebar-top-fade linear both;
+      animation-timeline: scroll(self);
+      animation-range: 0 var(--s-32);
+    }
+  }
+  @keyframes t3-sidebar-top-fade {
+    to {
+      --t3-sidebar-fade: var(--s-24);
+    }
+  }
+  .t3-sidebar-archive {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    max-height: 55%;
+    min-height: 0;
+    margin: 0 var(--sidebar-content-inset);
+    border: 1px solid var(--side-rim-lo);
+    border-radius: var(--r-md);
+    background: var(--side-glass);
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.18);
+    animation: t3-sidebar-archive-in var(--dur-base) var(--ease) both;
+  }
+  .t3-sidebar-archive__head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0.25rem 0.25rem 0.75rem;
+    color: var(--side-fg2);
+    font-size: 0.75rem;
+    line-height: 1.333;
+  }
+  .t3-sidebar-archive__title {
+    flex: 1;
+    font-weight: 500;
+  }
+  .t3-sidebar-archive__count {
+    color: var(--root-fg2);
+    font-variant-numeric: tabular-nums;
+  }
+  .t3-sidebar-archive__list {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    margin: 0;
+    padding: 0 0.25rem 0.25rem;
+    overflow-x: hidden;
+    overflow-y: auto;
+    list-style: none;
+    scrollbar-width: none;
+  }
+  .t3-sidebar-archive__more {
+    display: flex;
+    justify-content: center;
+    padding: 0.25rem 0;
+  }
+  @keyframes t3-sidebar-archive-in {
+    from {
+      opacity: 0;
+      transform: translateY(0.75rem);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .t3-sidebar-archive {
+      animation: none;
+    }
+  }
+  :root[data-reduce-motion='true'] .t3-sidebar-archive {
+    animation: none;
+  }
+  .t3-sidebar-icon-btn[data-drop-over='1'] {
+    background: color-mix(in oklab, var(--accent) 22%, transparent);
+    color: var(--fg);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 60%, transparent);
   }
   .t3-sidebar-shell__empty {
     padding: 1.5rem 0.5rem;

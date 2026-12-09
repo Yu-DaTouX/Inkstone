@@ -10,6 +10,7 @@ export const NO_PROJECT_ID = '__none'
 
 export interface SidebarThreadView extends EnvironmentThreadShell {
   readonly path: string
+  readonly cwd: string
   readonly projectDisplayName: string | null
   readonly modelLabel: string | null
   readonly markedUnread: boolean
@@ -224,6 +225,7 @@ export function toThreadView(item: SessionSummary, ctx: ThreadViewContext): Side
     deletedAt: null,
     source: null,
     path: item.path,
+    cwd: item.cwd,
     projectDisplayName: ctx.project?.label ?? null,
     modelLabel: model?.label ?? item.model ?? null,
     markedUnread: item.markedUnread === true,

@@ -137,6 +137,7 @@ const CASES = {
   working: { probe: 'scripts/probe/working.js', delay: 9000, cost: 0 },
   conn: { probe: 'scripts/probe/conn.js', delay: 9000, cost: 1 },
   sessionlayout: { probe: 'scripts/probe/sessionlayout.js', delay: 9000, cost: 0 },
+  sidebararchive: { probe: 'scripts/probe/sidebar-archive.js', delay: 9000, cost: 0 },
   tray: { probe: 'scripts/probe/tray.js', delay: 9000, cost: 0, visible: true, env: { YAN_EXIT_CHOICE: 'cancel' } },
   exitsave: { probe: 'scripts/probe/exit-save.js', delay: 9000, cost: 0, afterExit: 'exitSnapshot', env: { YAN_EXIT_CHOICE: 'save' } },
   exitinterrupt: { probe: 'scripts/probe/exit-interrupt.js', delay: 9000, cost: 0, afterExit: 'exitSnapshot', env: { YAN_EXIT_CHOICE: 'interrupt' } },

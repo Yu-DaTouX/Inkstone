@@ -471,4 +471,13 @@
   .t3-thread-row__dim {
     color: color-mix(in oklab, var(--fg) 75%, transparent);
   }
+  .t3-thread-row__hover-path {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+  }
+  .t3-thread-row__hover-facts {
+    font-variant-numeric: tabular-nums;
+  }
 }

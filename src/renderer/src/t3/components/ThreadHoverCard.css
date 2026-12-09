@@ -13,14 +13,16 @@
     padding: 0.5rem 0.25rem;
   }
   .t3-hover-card__title {
+    display: -webkit-box;
     min-width: 0;
     overflow: hidden;
     color: var(--fg);
     font-size: 0.75rem;
     line-height: 1.333;
     font-weight: 500;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
   }
   .t3-hover-card__body {
     display: grid;

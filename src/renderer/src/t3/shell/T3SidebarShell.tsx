@@ -1,4 +1,4 @@
-import { Layers, Settings } from '../../ui/icons'
+import { Archive, Layers, Settings, X } from '../../ui/icons'
 import type { GithubAccountStatus } from '../../../../shared/github'
 import {
   memo,
@@ -29,10 +29,11 @@ import { matchesStatusFilter, StatusFilter, type SessionStatusFilter } from '../
 import { openAddProjectPalette } from '../../features/projects'
 import { quoteTargetUnder, SESSION_QUOTE_DROP_EVENT, sidebarEdge } from '../../features/sidebar/session-drag'
 import { createSessionSplitDrag, setSplitBadge, type SessionSplitDrag } from '../../features/split/split-drag'
-import { Menu, MenuItem, Popover } from '../../ui'
+import { Button, IconButton, Menu, MenuItem, Popover } from '../../ui'
 import { compactAgo } from '../../features/sidebar/sidebar-model'
 import { modelDisplayName } from '../../patterns/model-display-name'
 import { sidebarText } from '../../features/sidebar/sidebar-text'
+import { threadHoverDetail } from '../../features/sidebar/thread-hover'
 import { useSessionFileDrop } from '../../features/sidebar/use-session-file-drop'
 import { useSessionJump } from '../../features/sidebar/use-session-jump'
 import {
@@ -166,6 +167,8 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
   useEffect(() => writeStored(COLLAPSED_FOLDERS_KEY, [...collapsedFolders]), [collapsedFolders])
   useEffect(() => writeStored(SHELVES_KEY, shelves), [shelves])
   const [settledVisible, setSettledVisible] = useState(SHELF_PAGE_SIZE)
+  const [archiveOpen, setArchiveOpen] = useState(false)
+  const archiveDropRef = useRef<HTMLElement | null>(null)
   const [folderVisible, setFolderVisible] = useState<Record<string, number>>({})
   const [retrying, setRetrying] = useState(false)
   const [announcement, setAnnouncement] = useState('')
@@ -450,10 +453,11 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
         hasUnsentDraft: draftIds.has(view.id),
         jumpLabel: jumpIndex === undefined ? null : String(jumpIndex),
         modelLabel: view.modelLabel ? modelDisplayName(view.modelLabel, modelCatalog ?? []) : null,
-        diff: null
+        diff: null,
+        hover: threadHoverDetail(view, now, lang === 'en-US' ? 'en-US' : 'zh-CN', own)
       }
     }
-  ), [activeKey, draftIds, jump, lang, modelCatalog, now, wakeLabel])
+  ), [activeKey, draftIds, jump, lang, modelCatalog, now, own, wakeLabel])
 
   const renderRow = useCallback(
     (rowProps: SidebarRowRenderProps) => {
@@ -507,13 +511,39 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
     [viewByKey]
   )
 
+  const archiveDropUnder = useCallback((x: number, y: number): HTMLElement | null => {
+    const el = asideRef.current?.querySelector<HTMLElement>('[data-testid="t3-sidebar-utility-archived"]')
+    if (!el) return null
+    const r = el.getBoundingClientRect()
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom ? el : null
+  }, [])
+
+  const markArchiveDrop = useCallback((next: HTMLElement | null): void => {
+    if (archiveDropRef.current === next) return
+    archiveDropRef.current?.removeAttribute('data-drop-over')
+    next?.setAttribute('data-drop-over', '1')
+    archiveDropRef.current = next
+  }, [])
+
+  const archiveByKey = useCallback((threadKey: string): boolean => {
+    const view = viewByKey.get(threadKey)
+    if (!view || view.archivedAt !== null) return false
+    const ref = refOf(view)
+    void (async () => {
+      if (view.snoozedUntil !== null && !await sidebarActions.unsnooze(ref)) return
+      await sidebarActions.archive(ref)
+    })()
+    return true
+  }, [viewByKey])
+
   const clearQuoteTarget = useCallback((): void => {
+    markArchiveDrop(null)
     quoteTargetRef.current?.removeAttribute('data-quote-over')
     quoteTargetRef.current = null
     splitDragRef.current?.drag.end()
     splitDragRef.current = null
     setSplitBadge(null)
-  }, [])
+  }, [markArchiveDrop])
 
   const splitDragFor = useCallback(
     (threadKey: string): SessionSplitDrag | null => {
@@ -554,6 +584,13 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
 
   const utilities: SidebarUtilityEntry[] = []
   if (onSettings) utilities.push({ key: 'settings', label: text.settingsEntryHint, icon: <Settings />, onSelect: onSettings })
+  utilities.push({
+    key: 'archived',
+    label: own.archiveOpen.replace('{n}', sections.settled.length.toLocaleString()),
+    icon: <Archive />,
+    pressed: archiveOpen,
+    onSelect: () => setArchiveOpen((open) => !open)
+  })
   if (onArtifacts) utilities.push({ key: 'artifacts', label: t('artifactLibrary.title'), icon: <Layers />, onSelect: onArtifacts })
 
   const closeLabel = text.toggleSidebar
@@ -630,18 +667,7 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
               }}
               shelves={shelves}
               onToggleShelf={(shelf) => setShelves((current) => ({ ...current, [shelf]: !current[shelf] }))}
-              settledCount={sections.settled.length}
-              settledExpanded={shelves.settled}
-              settledRouteThreadKey={activeKey}
-              showMore={
-                settledRemaining === 0
-                  ? undefined
-                  : {
-                      label: own.showMore.replace('{n}', String(Math.min(settledRemaining, SHELF_PAGE_SIZE))),
-                      disabled: false,
-                      onShowMore: () => setSettledVisible((count) => count + SHELF_PAGE_SIZE)
-                    }
-              }
+              showSettledShelf={false}
               projectFolders={projectFolders}
               onToggleFolder={toggleFolder}
               onShowMoreInFolder={showMoreInFolder}
@@ -694,6 +720,12 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
               renderRow={renderRow}
               onDropPlan={onDropPlan}
               onMoveOutside={({ x, y }, threadKey) => {
+                const archiveTarget = archiveDropUnder(x, y)
+                markArchiveDrop(archiveTarget)
+                if (archiveTarget) {
+                  splitDragFor(threadKey)?.clear()
+                  return true
+                }
                 const edge = sidebarEdge()
                 const outside = edge > 0 && x > edge
                 const next = quoteTargetUnder(x, y)
@@ -711,6 +743,7 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
                 return outside
               }}
               onDropOutside={({ x, y }, threadKey) => {
+                if (archiveDropUnder(x, y)) return archiveByKey(threadKey)
                 const edge = sidebarEdge()
                 const outside = edge > 0 && x > edge
                 const target = quoteTargetUnder(x, y)
@@ -734,6 +767,42 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
             {fileDropPath ? t('sidebar.fileDrop.status', { name: viewByPath.get(fileDropPath)?.title ?? '' }) : ''}
           </span>
         </div>
+
+        {archiveOpen ? (
+          <section
+            className="t3-sidebar-archive"
+            aria-label={own.archiveShelf}
+            data-testid="t3-sidebar-archive"
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape' || event.defaultPrevented) return
+              event.preventDefault()
+              setArchiveOpen(false)
+              asideRef.current?.querySelector<HTMLElement>('[data-testid="t3-sidebar-utility-archived"]')?.focus()
+            }}
+          >
+            <header className="t3-sidebar-archive__head">
+              <span className="t3-sidebar-archive__title">{own.archiveShelf}</span>
+              <span className="t3-sidebar-archive__count">{sections.settled.length.toLocaleString()}</span>
+              <IconButton data-t3-btn variant="ghost" size="sm" aria-label={own.archiveClose} onPress={() => setArchiveOpen(false)} data-testid="t3-sidebar-archive-close">
+                <X />
+              </IconButton>
+            </header>
+            {sections.settled.length === 0 ? (
+              <p className="t3-sidebar-shell__empty">{own.archiveEmpty}</p>
+            ) : (
+              <ul className="t3-sidebar-archive__list" aria-label={own.archiveShelf}>
+                {settledShown.map((view) => renderRow({ threadKey: scopedKeyOf(view.id), variant: 'slim', dropVerb: null }))}
+                {settledRemaining > 0 ? (
+                  <li className="t3-sidebar-archive__more">
+                    <Button variant="ghost" size="sm" onPress={() => setSettledVisible((count) => count + SHELF_PAGE_SIZE * 3)} data-testid="t3-sidebar-archive-more">
+                      {own.showMore.replace('{n}', String(Math.min(settledRemaining, SHELF_PAGE_SIZE * 3)))}
+                    </Button>
+                  </li>
+                ) : null}
+              </ul>
+            )}
+          </section>
+        ) : null}
 
         <SidebarChromeFooter
           showUndoNotice={searching || allViews.length === 0}

@@ -69,6 +69,7 @@ export interface SidebarThreadRowView {
   jumpLabel: string | null;
   modelLabel: string | null;
   diff: ThreadDiff | null;
+  hover?: { facts: readonly string[]; cwd: string | null };
 }
 
 export interface SidebarSortableBag {
@@ -575,6 +576,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         ) : null}
         {statusLabel !== null ? (
           <div className={cx("t3-thread-row__hover-line", topStatus?.className)}>{statusLabel}</div>
+        ) : null}
+        {view.hover?.cwd ? (
+          <div className="t3-thread-row__hover-path t3-thread-row__dim">{view.hover.cwd}</div>
+        ) : null}
+        {view.hover && view.hover.facts.length > 0 ? (
+          <div className="t3-thread-row__hover-facts t3-thread-row__dim">{view.hover.facts.join(" · ")}</div>
         ) : null}
       </ThreadHoverCard>
     </ThreadHoverCardPopup>
