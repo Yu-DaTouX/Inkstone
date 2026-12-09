@@ -106,7 +106,7 @@ import { runModelAsk } from './model-ask'
 import { decideQuotaResume } from '../shared/quota-resume'
 import { configurePluginCommands } from './plugin-commands'
 import { registerSubagentsIpc, type SubagentParentContext } from './ipc/subagents-ipc'
-import { onSessionPurged, SESSIONS_DIR, startSessionPurgeSweep } from './sessions'
+import { onSessionPurged, SESSIONS_DIR, setSessionSystemTrash, startSessionPurgeSweep } from './sessions'
 import { encodeSessionDirName } from './native-session-io'
 import { registerSessionIpc } from './ipc/session-ipc'
 import { registerNativeSessionIpc } from './ipc/native-session-ipc'
@@ -874,6 +874,8 @@ function notifyBlockedTerminal(id: string, status?: TerminalProgramStatus): void
 const sessionChains = new SessionChainStore()
 
 const artifactStore = new ArtifactStore(join(YAN_DIR, 'artifacts'))
+
+setSessionSystemTrash((path) => shell.trashItem(path))
 
 onSessionPurged(async (sessionId, fileName) => {
   const dir = sessionArtifactDir(join(YAN_DIR, 'artifacts'), sessionId)
@@ -2414,7 +2416,7 @@ function registerIpc(): void {
     preferMirror: async () => (await getSettings()).lang === 'zh-CN'
   })
 
-  registerFilesIpc(ipc, { resolveFileContext, isSessionBusy: () => !runners || runners.statuses().some((runner) => runner.running || runner.waiting) })
+  registerFilesIpc(ipc, { resolveFileContext, trash: (path) => shell.trashItem(path), isSessionBusy: () => !runners || runners.statuses().some((runner) => runner.running || runner.waiting) })
 
   registerSettingsIpc(ipc, {
     win: () => win,

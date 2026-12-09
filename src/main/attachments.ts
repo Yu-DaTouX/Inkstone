@@ -224,11 +224,11 @@ export async function trashStaleAttachments(dir: string, referenced: Set<string>
   return { removed, bytes, kept, failed, stopped }
 }
 
-export function pruneAttachments(
+export async function pruneAttachments(
   dir: string,
   referenced: Set<string>,
-  opts?: { dryRun?: boolean; before?: number }
-): AttachmentPruneResult {
+  opts?: { dryRun?: boolean; before?: number; trash?: (file: string) => Promise<void> }
+): Promise<AttachmentPruneResult> {
   if (!existsSync(dir)) return { removed: 0, bytes: 0, kept: 0 }
   let removed = 0
   let bytes = 0
@@ -250,7 +250,8 @@ export function pruneAttachments(
     }
     if (!opts?.dryRun) {
       try {
-        unlinkSync(file)
+        if (opts?.trash) await opts.trash(file)
+        else unlinkSync(file)
       } catch {
         continue
       }

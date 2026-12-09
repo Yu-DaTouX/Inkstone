@@ -3,7 +3,7 @@ import './lib/test-isolate.mjs'
 import { createTestReport } from './lib/test-report.mjs'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -27,7 +27,7 @@ const entry = join(root, 'entry.ts')
 const sourceOf = (relative) => fileURLToPath(new URL(relative, import.meta.url)).replace(/\\/g, '/')
 await writeFile(
   entry,
-  `export { deleteSession, isSessionFileInSessionsDir, sessionsToDelete, restoreSession, onSessionPurged, runSessionPurgeQueue, startSessionPurgeSweep } from '${sourceOf('../src/main/sessions.ts')}'`
+  `export { deleteSession, isSessionFileInSessionsDir, sessionsToDelete, restoreSession, onSessionPurged, runSessionPurgeQueue, startSessionPurgeSweep, setSessionSystemTrash } from '${sourceOf('../src/main/sessions.ts')}'`
 )
 await bundleTest({
   entryPoints: [entry],
@@ -52,7 +52,7 @@ async function writeSession(id, extra = {}) {
   return file
 }
 
-const { deleteSession, isSessionFileInSessionsDir, sessionsToDelete, restoreSession, onSessionPurged, runSessionPurgeQueue, startSessionPurgeSweep } = await import(pathToFileURL(outfile).href)
+const { deleteSession, isSessionFileInSessionsDir, sessionsToDelete, restoreSession, onSessionPurged, runSessionPurgeQueue, startSessionPurgeSweep, setSessionSystemTrash } = await import(pathToFileURL(outfile).href)
 
 await check('退出可取消尚未运行的首次与周期清扫', async () => {
   const original = { setTimeout, setInterval, clearTimeout, clearInterval }
@@ -183,16 +183,17 @@ await check('删除后会话文件进回收站、技能目录消失，来源副�
   assert.ok(token, '应返回撤销令牌')
   assert.equal(existsSync(parent), false, '父会话文件应已移走')
   assert.equal(existsSync(child), true, '分支会话文件保留')
-  assert.equal(existsSync(sessionSkillsDir('parent-1')), false, '会话技能目录应被删掉')
+  assert.equal(existsSync(sessionSkillsDir('parent-1')), false, '会话技能目录应已移走')
   assert.equal(existsSync(sessionSkillsDir('child-1')), true, '分支会话技能目录保留')
   assert.equal(existsSync(sourcesDir('parent-1')), true, '来源副本在会话仍可撤销期间保留')
   assert.equal(existsSync(sourcesDir('child-1')), true, '分支会话来源副本保留')
   const trashed = await readdir(trashDir)
   assert.ok(trashed.some((name) => name.endsWith('-parent-1.jsonl')), '父会话文件应在回收站里')
   assert.ok(!trashed.some((name) => name.endsWith('-child-1.jsonl')), '分支会话文件不进回收站')
+  assert.ok(trashed.some((name) => name.endsWith('-skills-parent-1')), '会话技能目录随会话进回收站')
 })
 
-await check('撤销恢复会话文件，来源副本一直在，技能目录不恢复', async () => {
+await check('撤销恢复会话文件与技能目录', async () => {
   const file = await writeSession('undo-1')
   await mkdir(sessionSkillsDir('undo-1'), { recursive: true })
   await writeFile(join(sessionSkillsDir('undo-1'), 'SKILL.md'), 'x')
@@ -200,7 +201,35 @@ await check('撤销恢复会话文件，来源副本一直在，技能目录不�
   assert.equal(existsSync(file), false, '删除后会话文件应已在回收站')
   await restoreSession(token)
   assert.equal(existsSync(file), true, '会话文件应被恢复')
-  assert.equal(existsSync(sessionSkillsDir('undo-1')), false, '技能目录不恢复（有意的不对称）')
+  assert.equal(existsSync(join(sessionSkillsDir('undo-1'), 'SKILL.md')), true, '技能目录随会话一起恢复')
+})
+
+await check('过期条目交给系统回收站，技能目录也按删除时间清理', async () => {
+  const originalNow = Date.now
+  let now = originalNow() + 40 * DAY
+  Date.now = () => now
+  const sent = []
+  setSessionSystemTrash(async (path) => { sent.push(path); await rm(path, { recursive: true, force: true }) })
+  try {
+    const file = await writeSession('sys-trash-1')
+    await mkdir(sessionSkillsDir('sys-trash-1'), { recursive: true })
+    await writeFile(join(sessionSkillsDir('sys-trash-1'), 'SKILL.md'), 'x')
+    await deleteSession(file)
+    now += 7 * DAY + 61 * 60_000
+    await deleteSession(await writeSession('sys-trash-prune'))
+    assert.ok(sent.some((p) => p.endsWith('-sys-trash-1.jsonl')), '过期会话文件交给系统回收站')
+    assert.ok(sent.some((p) => p.endsWith('-skills-sys-trash-1')), '过期技能目录交给系统回收站')
+    sent.length = 0
+    setSessionSystemTrash(async () => { throw new Error('busy') })
+    const kept = await writeSession('sys-trash-2')
+    await deleteSession(kept)
+    now += 7 * DAY + 61 * 60_000
+    await deleteSession(await writeSession('sys-trash-prune-2'))
+    assert.ok((await readdir(trashDir)).some((name) => name.endsWith('-sys-trash-2.jsonl')), '系统回收站失败时保留在应用回收站，不退回直接删除')
+  } finally {
+    Date.now = originalNow
+    setSessionSystemTrash(null)
+  }
 })
 
 process.stdout.write('\n▌只能读会话目录里的 .jsonl\n')

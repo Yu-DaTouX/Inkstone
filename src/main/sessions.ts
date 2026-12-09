@@ -462,10 +462,17 @@ const TRASH_DIR = join(YAN_DIR, 'trash', 'sessions')
 export const ATTACHMENT_SESSION_DIRS = [SESSIONS_DIR, join(YAN_DIR, 'subagents', 'sessions'), TRASH_DIR]
 const TRASH_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 const TRASH_PRUNE_INTERVAL_MS = 60 * 60 * 1000
+const SKILLS_TRASH_NAME = /^(\d+)-[a-z0-9]+-\d+-skills-.+$/
 const DELETED_MAX_TOKENS = 50
 const deleted = new Map<string, Array<{ from: string; to: string }>>()
 let trashPrunedAt = 0
 let sessionPurged: ((sessionId: string, fileName?: string) => Promise<void>) | null = null
+let systemTrash: ((path: string) => Promise<void>) | null = null
+
+// 过期的已删会话交给系统回收站；未注入时（单测）直接删除
+export function setSessionSystemTrash(trash: ((path: string) => Promise<void>) | null): void {
+  systemTrash = trash
+}
 
 export function onSessionPurged(handler: (sessionId: string, fileName?: string) => Promise<void>): void {
   sessionPurged = handler
@@ -594,12 +601,15 @@ async function pruneTrash(): Promise<void> {
   for (const entry of entries) {
     const target = join(TRASH_DIR, entry.name)
     try {
-      const deletion = /^(\d+)-[a-z0-9]+-\d+-.+\.jsonl(\.history\.txt)?$/.exec(entry.name)
-      if (!entry.isFile() || !deletion) continue
+      const deletion = entry.isFile()
+        ? /^(\d+)-[a-z0-9]+-\d+-.+\.jsonl(\.history\.txt)?$/.exec(entry.name)
+        : entry.isDirectory() ? SKILLS_TRASH_NAME.exec(entry.name) : null
+      if (!deletion) continue
       const deletedAt = Number(deletion[1])
       if (!Number.isSafeInteger(deletedAt) || deletedAt <= 0 || now - deletedAt <= TRASH_MAX_AGE_MS) continue
-      const sessionId = entry.name.endsWith('.jsonl') ? await readSessionId(target) : null
-      await rm(target, { recursive: true, force: true })
+      const sessionId = entry.isFile() && entry.name.endsWith('.jsonl') ? await readSessionId(target) : null
+      if (systemTrash) await systemTrash(target)
+      else await rm(target, { recursive: true, force: true })
       if (sessionId) await enqueuePurge({ sessionId, fileName: /^\d+-[a-z0-9]+-\d+-(.+\.jsonl)$/.exec(entry.name)?.[1] }).catch(() => undefined)
     } catch {
     }
@@ -639,9 +649,19 @@ export async function deleteSession(path: string, protectedPath?: string): Promi
   const artifacts = new ArtifactStore(join(YAN_DIR, 'artifacts'))
   for (const source of paths) await artifacts.sessionDir(source).catch(() => undefined)
   const moving = [...paths, ...paths.map(historySnapshotPath).filter((file) => existsSync(file))]
+  const skillDirs = targets
+    .map((target) => {
+      try {
+        return target.sessionId ? sessionSkillsDir(YAN_DIR, target.sessionId) : ''
+      } catch {
+        return ''
+      }
+    })
+    .filter((dir) => dir && existsSync(dir))
   try {
-    for (const [index, source] of moving.entries()) {
-      const destination = join(TRASH_DIR, `${token}-${index}-${source.split(/[\\/]/).pop()}`)
+    for (const [index, source] of [...moving, ...skillDirs].entries()) {
+      const name = index < moving.length ? source.split(/[\\/]/).pop() : `skills-${source.split(/[\\/]/).pop()}`
+      const destination = join(TRASH_DIR, `${token}-${index}-${name}`)
       await rename(source, destination)
       if (cache.delete(source)) markSummaryCacheDirty()
       entries.push({ from: source, to: destination })
@@ -659,13 +679,6 @@ export async function deleteSession(path: string, protectedPath?: string): Promi
       throw new Error(pick(`删除失败，回滚未完成：${failed.join(', ')}`, `Delete failed and rollback is incomplete: ${failed.join(', ')}`), { cause: error })
     }
     throw error
-  }
-  for (const target of targets) {
-    if (!target.sessionId) continue
-    try {
-      await rm(sessionSkillsDir(YAN_DIR, target.sessionId), { recursive: true, force: true })
-    } catch {
-    }
   }
   deleted.set(token, entries)
   if (deleted.size > DELETED_MAX_TOKENS) {

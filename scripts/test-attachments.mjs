@@ -68,24 +68,32 @@ export async function runAttachmentTests(ok, { attachmentStem, attachmentsUsage,
     const unicodeSep = join(root, 'unicode-sep.jsonl')
     writeFileSync(unicodeSep, JSON.stringify({ message: { content: [{ type: 'text', text: 'line\u2028break\u2029here' }, { type: 'image', data: 'UNI_IMG' }] } }) + '\n', 'utf8')
     ok((await referencedAttachmentNames([unicodeSep])).has(sha1('UNI_IMG')), '包含未转义 U+2028/U+2029 的合法 JSONL 行不会被误拆成损坏行')
-    const concurrent = pruneAttachments(dir, referenced, { before: 0 })
+    const concurrent = await pruneAttachments(dir, referenced, { before: 0 })
     ok(concurrent.removed === 0 && readdirSync(dir).length === 2, '扫描后新增或改动的附件不能被清理')
 
-    const dry = pruneAttachments(dir, referenced, { dryRun: true })
+    const dry = await pruneAttachments(dir, referenced, { dryRun: true })
     ok(dry.removed === 1 && dry.kept === 1, 'dryRun 报告会删几个、留几个')
     ok(existsSync(join(dir, `${stale}.png`)), 'dryRun 不真的删')
 
-    const res = pruneAttachments(dir, referenced)
+    const res = await pruneAttachments(dir, referenced)
     ok(res.removed === 1 && res.bytes === Buffer.from('STALEDATA').length, '删掉未被引用的附件并报告释放量')
     ok(!existsSync(join(dir, `${stale}.png`)), '未被引用的文件真的消失')
     ok(existsSync(join(dir, `${used}.png`)), '仍被会话引用的附件留着')
     ok(readdirSync(dir).length === 1, '清理后目录只剩被引用的那份')
 
     utimesSync(join(dir, `${used}.png`), new Date(2000, 0, 1), new Date(2000, 0, 1))
-    const again = pruneAttachments(dir, referenced)
+    const again = await pruneAttachments(dir, referenced)
     ok(again.removed === 0 && existsSync(join(dir, `${used}.png`)), '很旧的附件只要还被引用就不删')
 
-    const missing = pruneAttachments(join(root, 'nope'), referenced)
+    writeFileSync(join(dir, 'trashme.png'), 'X')
+    const trashed = []
+    const viaTrash = await pruneAttachments(dir, referenced, { trash: async (file) => { trashed.push(file) } })
+    ok(viaTrash.removed === 1 && trashed.length === 1 && trashed[0].endsWith('trashme.png') && existsSync(join(dir, 'trashme.png')), '注入回收站时不直接删除，交给回收站处理')
+    const failing = await pruneAttachments(dir, referenced, { trash: async () => { throw new Error('busy') } })
+    ok(failing.removed === 0, '回收站失败时不计入已清理，也不退回直接删除')
+    rmSync(join(dir, 'trashme.png'))
+
+    const missing = await pruneAttachments(join(root, 'nope'), referenced)
     ok(missing.removed === 0 && missing.kept === 0, '目录不存在时清理空转')
   } finally {
     rmSync(root, { recursive: true, force: true })

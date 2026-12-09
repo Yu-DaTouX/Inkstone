@@ -100,6 +100,7 @@ function watchIdsFor(sender: Electron.WebContents): Set<string> {
 
 export interface FilesIpcDeps {
   isSessionBusy(): boolean
+  trash(path: string): Promise<void>
   resolveFileContext(settings: Awaited<ReturnType<typeof getSettings>>, fallbackCwd: string, rawContext: unknown): Promise<FileContextResult>
 }
 
@@ -320,7 +321,7 @@ export function registerFilesIpc(ipc: IpcRegistrar, deps: FilesIpcDeps): void {
     const initial = await fingerprint()
     const referenced = await referencedAttachmentNames(listFiles(), { skipHarmlessCorruptLines: true })
     if (deps.isSessionBusy() || initial !== (await fingerprint())) throw new Error(pick('会话在扫描期间发生变化，已停止附件清理，请稍后重试', 'The session changed during the scan; attachment cleanup stopped. Try again shortly'))
-    const result = await pruneAttachments(join(YAN_DIR, 'attachments'), referenced, { before })
+    const result = await pruneAttachments(join(YAN_DIR, 'attachments'), referenced, { before, trash: deps.trash })
     clearSessionReadCache()
     return result
   })
