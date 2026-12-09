@@ -1,7 +1,8 @@
 const SUBAGENT_NOTICE = /^\s*<subagent-notification\b/
 const CONTINUATION = /^\s*\[(?:循环恢复|模型错误恢复|额度换号) · 自动继续|^\s*\[Auto-continue 1\/1\]/
 const QUOTA_RESUME = /^\s*额度已恢复，请从上一轮中断的地方继续完成任务。\s*$/
-const HOST_NOTICE = /^\s*\[砚宿主通知：/
+// pi 压缩代码 core/compaction/host-messages.ts 有同一份规则；后三个开头来自旧版宿主，旧会话里仍有。
+const HOST_NOTICE = /^\s*\[(?:砚宿主通知：|Inkstone host notice:|系统通知：|System notice:)/
 const WRAP_UP = /^\s*【宿主提示】[\s\S]*不要再调用任何工具，立刻用已有的资料交出结论/
 const PARENT_FOLLOWUP = /^\s*【主会话追加】/
 const FORK_DIRECTIVE = /^\s*<fork-directive>\r?\n[\s\S]*\r?\n<\/fork-directive>\s*$/

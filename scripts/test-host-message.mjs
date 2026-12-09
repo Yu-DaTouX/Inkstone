@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { piCompactionRules } from './lib/pi-compaction-rules.mjs'
 
 const { hostMessageKind, isHostAutomatedMessage, isHostContinuation } = await import('../resources/pi-extensions/host-message.js')
 const { requestSlice } = await import('../resources/pi-extensions/ultracode.js')
@@ -25,6 +26,9 @@ const HOST_MESSAGES = [
   ['[Auto-continue 1/1] The previous model request failed with a temporary error.', 'continuation'],
   ['额度已恢复，请从上一轮中断的地方继续完成任务。', 'quota-resume'],
   ['[砚宿主通知：后台终端命令]\n终端：bash', 'host-notice'],
+  ['[Inkstone host notice: session moved]', 'host-notice'],
+  ['[系统通知：会话已移动]', 'host-notice'],
+  ['[System notice: session moved]', 'host-notice'],
   ['【宿主提示】已到时间上限。不要再调用任何工具，立刻用已有的资料交出结论：先说已确认的结论，再说明哪些部分没来得及核实。', 'host-notice'],
   ['【主会话追加】请在继续之前先考虑这条信息；仍在原任务范围内工作。\n\n继续排查', 'parent-followup'],
   ['<fork-directive>\nYou are a forked worker.\n\n改 b.ts\n</fork-directive>', 'fork-directive'],
@@ -37,6 +41,29 @@ for (const [text, kind] of HOST_MESSAGES) {
 ok(hostMessageKind('请帮我看看这个函数') === null, '普通用户消息不是宿主消息')
 ok(!isHostAutomatedMessage('请解释 <subagent-notification> 这个标签的含义'), '正文里提到标签但开头不是通知时不误判')
 ok(isHostContinuation('[额度换号 · 自动继续 1/1]\n…') && !isHostContinuation('[砚宿主通知：会话已移动]'), '区分续跑句与宿主通知')
+
+{
+  // 与 pi 压缩侧（core/compaction/host-messages.ts）对照，防止两份规则漂移
+  const rules = await piCompactionRules('宿主消息规则与 pi 压缩侧对照')
+  if (rules) {
+    const extra = ['请帮我看看这个函数', '请解释 <subagent-notification> 这个标签的含义', '【用户追加】这是用户转达的话']
+    for (const text of [...HOST_MESSAGES.map(([sample]) => sample), ...extra]) {
+      ok(rules.classifyHostMessage(text) === hostMessageKind(text), 'pi 压缩侧与 host-message.js 判定一致', `${text.slice(0, 30)} → ${rules.classifyHostMessage(text)} / ${hostMessageKind(text)}`)
+    }
+    const OTHER = new Set(['subagent-notice', 'parent-followup', 'fork-directive'])
+    for (const [text, kind] of HOST_MESSAGES) {
+      const block = rules.formatUserMessagesBlock(undefined, [
+        { role: 'user', content: '真实用户请求', timestamp: 1 },
+        { role: 'user', content: text, timestamp: 2 }
+      ], 1, 20000)
+      const userPart = block.match(/<user-messages>[\s\S]*?<\/user-messages>/)?.[0] ?? ''
+      const otherPart = block.match(/<other-session-messages>[\s\S]*?<\/other-session-messages>/)?.[0] ?? ''
+      const head = text.split('\n')[0]
+      ok(userPart.includes('真实用户请求') && !userPart.includes(head), `压缩时 ${kind} 不进 <user-messages>`, block)
+      ok(OTHER.has(kind) ? otherPart.includes(head) : otherPart === '', `压缩时 ${kind} ${OTHER.has(kind) ? '单独标成其他会话' : '直接排除'}`, block)
+    }
+  }
+}
 
 {
   const branch = [
