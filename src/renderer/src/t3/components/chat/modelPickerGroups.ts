@@ -53,7 +53,8 @@ function vendorLabel(key: string): string {
 export function modelVendor(slug: string): ModelVendor | null {
   const segments = slug.toLowerCase().split("/").filter(Boolean);
   if (segments.length > 1) {
-    const raw = segments[0]!;
+    // OpenRouter 的「始终最新版」别名形如 ~anthropic/claude-opus-latest
+    const raw = segments[0]!.replace(/^~/u, "");
     const key = VENDOR_ALIASES.find(([pattern]) => pattern.test(raw))?.[1] ?? raw;
     return { key, label: vendorLabel(key) };
   }

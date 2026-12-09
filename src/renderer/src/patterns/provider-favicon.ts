@@ -23,7 +23,8 @@ const ALIASES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^cloudflare/, 'cloudflare'],
   [/^(github-copilot|copilot)$/, 'github-copilot'],
   [/^opencode/, 'opencode'],
-  [/^(command-?code)$/, 'commandcode']
+  [/(^|[-_])command-?code([-_]|$)/, 'commandcode'],
+  [/(^|[-_])openrouter([-_]|$)/, 'openrouter']
 ]
 
 export function providerFavicon(provider: string, local = false): string | null {

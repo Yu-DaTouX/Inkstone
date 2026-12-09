@@ -34,7 +34,19 @@ export function providerInstanceEntries(input: {
   order: ReadonlyArray<string>;
   setupMessage: (kind: "signIn" | "apiKey") => string;
 }): ReadonlyArray<ProviderInstanceEntry> {
-  const byId = new Map(input.providers.map((info) => [info.id, info]));
+  // 「OpenRouter（API key）」等凭据项的 id 不是 pi 供应商 id，按 authKey 归并，否则会多出一个没有模型的空供应商
+  const byId = new Map<string, AuthProviderInfo>();
+  for (const info of input.providers) {
+    const provider = info.authKey || info.id;
+    const current = byId.get(provider);
+    if (!current) {
+      byId.set(provider, info);
+      continue;
+    }
+    const ready = current.status === "ready" || info.status === "ready";
+    const named = info.id === provider ? info : current;
+    byId.set(provider, ready && named.status !== "ready" ? { ...named, status: "ready" } : named);
+  }
   const seen = new Set<string>();
   const ids: string[] = [];
   for (const provider of input.order) {
@@ -51,10 +63,10 @@ export function providerInstanceEntries(input: {
       ids.push(model.provider);
     }
   }
-  for (const info of input.providers) {
-    if (!seen.has(info.id)) {
-      seen.add(info.id);
-      ids.push(info.id);
+  for (const provider of byId.keys()) {
+    if (!seen.has(provider)) {
+      seen.add(provider);
+      ids.push(provider);
     }
   }
   if (ids.length === 0) return EMPTY_ENTRIES;

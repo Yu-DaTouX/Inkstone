@@ -6,7 +6,7 @@ import { legacyModelSlugs, modelVendor } from "./modelPickerGroups";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
 import { modelPickerModelKey, parseModelPickerModelKey } from "./modelPickerKeys";
 import { rankModelPickerSearch } from "./modelPickerSearch";
-import { Button, Combobox, ComboboxEmpty, ComboboxItem, ComboboxList, ComboboxSearchInput } from "../../../ui";
+import { Button, Combobox, ComboboxEmpty, ComboboxItem, ComboboxList, ComboboxSearchInput, Toggle } from "../../../ui";
 import type { ModelEsque } from "./providerIconUtils";
 import { cx } from "../../../ui/cx";
 import {
@@ -180,6 +180,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     onOpenProviderSetup,
   } = props;
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchAll, setSearchAll] = useState(false);
   const narrow = useNarrowModelMenu();
   const pickerContentRef = useRef<HTMLDivElement>(null);
   const highlightedModelKeyRef = useRef<string | null>(null);
@@ -213,6 +214,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
 
   const handleSelectInstance = (instanceId: ProviderInstanceId | "favorites") => {
     setSelectedInstanceId(instanceId);
+    setSearchAll(false);
     window.requestAnimationFrame(() => {
       focusSearchInput();
     });
@@ -270,7 +272,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   })();
 
   const isSearching = searchQuery.trim().length > 0;
-  const rowsMixProviders = isSearching || selectedInstanceId === "favorites";
+  const rowsMixProviders = (isSearching && searchAll) || selectedInstanceId === "favorites";
   const isFavoriteModel = (model: ModelPickerItem) =>
     favoritesSet.has(providerModelKey(model.instanceId, model.slug));
   const isActiveModel = (model: ModelPickerItem) =>
@@ -309,11 +311,16 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     return tallest;
   })();
   const sidebarInstanceEntries = instanceEntries.filter(isProviderInstancePickerVisible);
-  const showSidebar = !isSearching && sidebarInstanceEntries.length > 0;
+  const showSidebar = !(isSearching && searchAll) && sidebarInstanceEntries.length > 0;
 
   const filteredModels = (() => {
     if (isSearching) {
-      return rankModelPickerSearch(flatModels, searchQuery, (model) => ({
+      const pool = searchAll
+        ? flatModels
+        : selectedInstanceId === "favorites"
+          ? flatModels.filter(isFavoriteModel)
+          : flatModels.filter((model) => model.instanceId === selectedInstanceId);
+      return rankModelPickerSearch(pool, searchQuery, (model) => ({
         name: model.name,
         ...(model.shortName ? { shortName: model.shortName } : {}),
         ...(model.subProvider ? { subProvider: model.subProvider } : {}),
@@ -442,6 +449,22 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               aria-label={t("picker.searchModel")}
               placeholder={t("picker.searchModel")}
               value={searchQuery}
+              trailing={
+                <Toggle
+                  size="xs"
+                  isSelected={searchAll}
+                  onChange={(next) => {
+                    if (isSearching) setSearchHeight(pickerContentRef.current?.offsetHeight ?? 0);
+                    setSearchAll(next);
+                    window.requestAnimationFrame(focusSearchInput);
+                  }}
+                  aria-label={t("composer.t3.picker.searchAllHint")}
+                  className="t3-model-picker__search-all"
+                  data-testid="model-picker-search-all"
+                >
+                  {t("composer.t3.picker.searchAll")}
+                </Toggle>
+              }
               onChange={(e) => {
                 if (!isSearching) setSearchHeight(pickerContentRef.current?.offsetHeight ?? 0);
                 setSearchQuery(e.target.value);

@@ -41,6 +41,8 @@ export async function runCredentialsTests(ok) {
         commandcode: { type: 'api_key', key: 'user_x' },
         deepseek: { type: 'api_key', key: 'sk-x' },
         'my-custom-provider': { type: 'api_key', key: 'k' },
+        openrouter: { type: 'api_key', key: 'sk-or-x' },
+        xai: { type: 'oauth', access: 'a', refresh: 'r', expires: Date.now() + 3.6e6 },
         'string-key-provider': 'sk-literal'
       },
       null,
@@ -89,6 +91,9 @@ export async function runCredentialsTests(ok) {
   let calls = asked()
   ok(calls.length === 0, '浅查不起 pi 进程（0 次调用）', `实际 ${calls.length} 次`)
   ok(sh('string-key-provider')?.status === 'ready' && sh('string-key-provider')?.source === 'auth.json', '浅查：auth.json 里直接写字符串的条目也算已配置')
+  ok(sh('openrouter')?.status === 'missing' && sh('openrouter')?.inAppLogin === true, '浅查：只存了 OpenRouter key 时订阅行仍是未登录，保留 OAuth 登录入口')
+  ok(sh('openrouter-key')?.status === 'ready', '浅查：OpenRouter key 行显示已配置')
+  ok(sh('xai')?.status === 'ready' && sh('xai-api')?.status !== 'ready', '浅查：xAI 登录的是 OAuth 时只算订阅行已配置，key 行不跟着亮')
 
   const deep = await listAuthProviders(pi, true)
   const dp = (id) => deep.find((x) => x.id === id)
@@ -114,7 +119,10 @@ export async function runCredentialsTests(ok) {
   calls = asked()
   const hostOnly = deep.filter((x) => x.id === 'volcengine-ark')
   ok(hostOnly.length === 1 && !calls.includes('volcengine-ark'), '深查：只供宿主用的火山方舟不问 pi')
-  ok(calls.length === deep.length - hostOnly.length, `深查给其余每一项都问了 pi（${deep.length - hostOnly.length} 项）`, `实际 ${calls.length} 次`)
+  const shared = deep.filter((x) => ['openrouter', 'openrouter-key', 'xai', 'xai-api'].includes(x.id))
+  ok(shared.length === 4 && !calls.includes('openrouter') && !calls.includes('xai'), '深查：订阅与 key 共用键的项不问 pi（pi 只按供应商名回答，分不出是哪一种）')
+  ok(dp('openrouter')?.status === 'missing' && dp('openrouter-key')?.status === 'ready', '深查：共用键项保留浅查的分开判定')
+  ok(calls.length === deep.length - hostOnly.length - shared.length, `深查给其余每一项都问了 pi（${deep.length - hostOnly.length - shared.length} 项）`, `实际 ${calls.length} 次`)
   ok(
     calls.every((x) => x.length > 0),
     '深查：每次探测都带了非空 provider 名（空名会让 pi 直接报错）'

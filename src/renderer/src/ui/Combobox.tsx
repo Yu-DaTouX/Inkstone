@@ -97,10 +97,11 @@ export function Combobox({ keys, onValueChange, onHighlightChange, autoHighlight
 export interface ComboboxSearchInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange'> {
   onChange?: (event: ChangeEvent<HTMLInputElement>) => void
   'aria-label'?: string
+  trailing?: ReactNode
 }
 
 export const ComboboxSearchInput = forwardRef<HTMLInputElement, ComboboxSearchInputProps>(function ComboboxSearchInput(
-  { className, onKeyDown, ...props },
+  { className, onKeyDown, trailing, ...props },
   ref
 ) {
   const state = useCombobox()
@@ -125,7 +126,7 @@ export const ComboboxSearchInput = forwardRef<HTMLInputElement, ComboboxSearchIn
   }
   const activeIndex = state.highlighted === null ? -1 : state.indexOf(state.highlighted)
   return (
-    <div className="ui-combobox__search">
+    <div className="ui-combobox__search" data-trailing={trailing ? '1' : undefined}>
       <Search aria-hidden="true" className="ui-combobox__search-icon" size={15} />
       <input
         {...props}
@@ -141,6 +142,7 @@ export const ComboboxSearchInput = forwardRef<HTMLInputElement, ComboboxSearchIn
         className={cx('ui-combobox__input', className)}
         onKeyDown={handleKeyDown}
       />
+      {trailing ? <span className="ui-combobox__search-trailing">{trailing}</span> : null}
     </div>
   )
 })

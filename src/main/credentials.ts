@@ -259,14 +259,23 @@ export function authEntryHasSecret(entry: unknown): boolean {
   return !!value && (!!value.key || value.type === 'oauth')
 }
 
+// OpenRouter、xAI 的订阅登录与 API key 共用同一个 auth.json 键；不分开判定的话，存了 key 会让订阅行显示已配置、丢掉登录入口
+function splitAuthKind(provider: Pick<AuthProviderInfo, 'id' | 'kind' | 'authKey'>): AuthProviderInfo['kind'] | null {
+  if (!provider.authKey) return null
+  const sibling = CATALOG.some((other) => other.id !== provider.id && other.authKey === provider.authKey && other.kind !== provider.kind)
+  return sibling ? provider.kind : null
+}
+
 export async function listAuthProviders(
   pi: { cmd: string; args: string[] },
   deep = false
 ): Promise<AuthProviderInfo[]> {
   const auth = await readAuth()
   const configured = new Set<string>()
+  const oauthConfigured = new Set<string>()
   for (const [k, v] of Object.entries(auth)) {
     if (authEntryHasSecret(v)) configured.add(k)
+    if ((v as { type?: unknown } | null)?.type === 'oauth') oauthConfigured.add(k)
   }
 
   const fromEnv = (name: string): boolean => {
@@ -276,8 +285,16 @@ export async function listAuthProviders(
   }
 
   const base: AuthProviderInfo[] = CATALOG.map(({ legacyEnvVar, ...provider }) => {
+    const split = splitAuthKind(provider)
+    if (split === 'subscription') {
+      const own = { ...provider, envVar: '' }
+      return oauthConfigured.has(provider.authKey) ? { ...own, status: 'ready', source: 'auth.json' } : { ...own, status: 'missing' }
+    }
     const activeEnvVar = [provider.envVar, legacyEnvVar].find((name) => name && fromEnv(name))
-    if ((provider.authKey && configured.has(provider.authKey)) || configured.has(provider.id)) {
+    const stored = split === 'api_key'
+      ? configured.has(provider.authKey) && !oauthConfigured.has(provider.authKey)
+      : (provider.authKey && configured.has(provider.authKey)) || configured.has(provider.id)
+    if (stored) {
       return { ...provider, status: 'ready', source: 'auth.json', ...(activeEnvVar ? { envShadowed: true } : {}) }
     }
     if (activeEnvVar) {
@@ -313,7 +330,7 @@ export async function listAuthProviders(
       const index = cursor++
       const c = base[index]
       results[index] = await (async () => {
-      if (HOST_ONLY_PROVIDERS.has(c.id)) return c
+      if (HOST_ONLY_PROVIDERS.has(c.id) || splitAuthKind(c) !== null) return c
       const probeId = c.kind === 'subscription' || c.name === c.id ? c.id : c.authKey || c.id
       const r = await checkViaPi(pi.cmd, pi.args, probeId)
       if (r.status === 'ready') return { ...c, status: 'ready' as const }

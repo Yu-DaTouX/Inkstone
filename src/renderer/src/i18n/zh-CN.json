@@ -225,6 +225,8 @@
   "composer.t3.stashAria": "已暂存 {n} 条提示词，打开暂存",
   "composer.heightHandle": "输入框高度（拖动或方向键调整，双击恢复默认）",
   "composer.t3.picker.favorites": "收藏",
+  "composer.t3.picker.searchAll": "全部",
+  "composer.t3.picker.searchAllHint": "在全部供应商中搜索",
   "composer.t3.picker.otherVendors": "其他",
   "composer.t3.picker.legacyModels": "旧版本 · {count} 个模型",
   "composer.t3.picker.contextWindow": "上下文窗口 {size}",

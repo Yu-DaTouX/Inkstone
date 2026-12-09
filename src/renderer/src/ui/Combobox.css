@@ -31,6 +31,16 @@
     font: var(--t-body) / var(--t-body-lh) var(--font-ui);
     outline: none;
   }
+  .ui-combobox__search[data-trailing] .ui-combobox__input {
+    padding-right: var(--s-48);
+  }
+  .ui-combobox__search-trailing {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    display: flex;
+    translate: 0 -50%;
+  }
   .ui-combobox__input::placeholder {
     color: var(--fg3);
   }

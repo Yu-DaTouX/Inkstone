@@ -225,6 +225,8 @@
   "composer.t3.stashAria": "{n} stashed prompts. Open stash.",
   "composer.heightHandle": "Composer height (drag or use arrow keys, double-click to reset)",
   "composer.t3.picker.favorites": "Favorites",
+  "composer.t3.picker.searchAll": "All",
+  "composer.t3.picker.searchAllHint": "Search all providers",
   "composer.t3.picker.otherVendors": "Others",
   "composer.t3.picker.legacyModels": "Legacy models · {count} models",
   "composer.t3.picker.contextWindow": "Context window {size}",
