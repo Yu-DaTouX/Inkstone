@@ -75,7 +75,7 @@ import { SESSIONS_DIR, SESSIONS_DIR_IS_OVERRIDE } from './sessions'
 import { snapshotQueue } from './queue-items'
 import type { QueueRewriteResult } from './queue-edit'
 import { contextWindowAssumed } from './custom-providers'
-import { attributeCompaction, clearStaleRunning, contextFromEntry, contextFromRun, EMPTY_COMPACTION_ORIGIN, EMPTY_COMPACTION_STATE, measuredAfterCompaction, reduceCompaction, type CompactionOrigin, type CompactionState } from './compaction'
+import { attributeCompaction, clearStaleRunning, contextFromEntry, contextFromRun, EMPTY_COMPACTION_ORIGIN, EMPTY_COMPACTION_STATE, compactedContextEstimate, measuredAfterCompaction, needsCompactedEstimate, reduceCompaction, type CompactionOrigin, type CompactionState } from './compaction'
 import { AUTO_COMPACT_WINDOW_RATIO, DEFAULT_AUTO_COMPACT_TOKENS } from '../shared/context-limits'
 import { PI_AGENT_DIR, YAN_DIR } from './paths'
 import { androidAgentEnv } from './android/android-paths'
@@ -678,6 +678,7 @@ export class AgentController extends EventEmitter {
       get rpc() { return agent.rpc },
       get agentRunning() { return agent.agentRunning },
       get messages() { return agent.messages },
+      get compactedSummary() { return agent.compactedSummary },
       get nativeRuntime() { return agent.nativeRuntime },
       get nativeBranchView() { return agent.nativeBranchView },
       get antigravityMcpScript() { return agent.antigravityMcpScript },
@@ -738,6 +739,8 @@ export class AgentController extends EventEmitter {
   private compactionOrigin: CompactionOrigin = EMPTY_COMPACTION_ORIGIN
   private retryRun: RetryRun | null = null
   private contextFrom: ContextFrom | undefined
+  private compactedSummary: string | undefined
+  private compactedEstimateCache: { key: string; value: number | undefined } | undefined
   private timingContinues = false
   private readonly assumedWindows = new Map<string, boolean>()
 
@@ -1348,6 +1351,7 @@ export class AgentController extends EventEmitter {
     let presentationReady = false
     let nextMessages: UIMessage[] = this.messages
     let nextContext: { value: ContextFrom | undefined } | null = null
+    let nextSummary: string | undefined
     if (outsideExpected() || supersededByLive()) return superseded()
     if (this.nativeBranchView && !fromFile) {
       const snapshot = await this.sessionEntries()
@@ -1360,6 +1364,8 @@ export class AgentController extends EventEmitter {
       })
       const compactionEntry = path.findLast(entry => entry.type === 'compaction')
       nextContext = { value: compactionEntry ? contextFromEntry(compactionEntry) : undefined }
+      const summary = (compactionEntry as { summary?: unknown } | undefined)?.summary
+      nextSummary = typeof summary === 'string' ? summary : undefined
       const recent = sessionFile ? await this.readHistoryOf(sessionFile) : null
       if (outsideExpected() || !stillOwned() || supersededByLive()) return superseded()
       const previousSegments = recent?.messages.filter(message => message.id.startsWith('history:')) ?? []
@@ -1369,6 +1375,7 @@ export class AgentController extends EventEmitter {
     } else if (fromFile && (selected || fromFile.messages.length)) {
       nextMessages = fromFile.messages
       nextContext = { value: fromFile.contextFrom ?? (selected ? undefined : contextFromRun(this.compactionState.last)) }
+      nextSummary = fromFile.compaction?.summary
       presentationReady = this.readHistory !== undefined
     } else {
       const msgs = await rpc.command('get_messages').catch(() => null)
@@ -1392,7 +1399,10 @@ export class AgentController extends EventEmitter {
     }
 
     if (outsideExpected() || !stillOwned() || supersededByLive()) return superseded()
-    if (nextContext) this.setContextFrom(nextContext.value)
+    if (nextContext) {
+      this.setContextFrom(nextContext.value)
+      this.compactedSummary = nextSummary
+    }
     this.messages = nextMessages
     this.stream.forgetPushed()
 
@@ -1402,7 +1412,7 @@ export class AgentController extends EventEmitter {
     const stats = this.acp.connection ? null : await rpc.command('get_session_stats').catch(() => null)
     if (this.acp.connection && stillOwned()) this.push({ ch: 'stats', payload: this.acp.stats() })
     if (stats?.success && stillOwned()) {
-      const counted = this.statsForCurrentModel(stats.data as SessionStats)
+      const counted = await this.withCompactedEstimate(this.statsForCurrentModel(stats.data as SessionStats))
       const withOverhead = await this.withOverheadUsage(counted)
       if (stillOwned()) this.push({ ch: 'stats', payload: withOverhead })
     }
@@ -3636,6 +3646,8 @@ export class AgentController extends EventEmitter {
     this.operations.reset()
     this.compactionState = EMPTY_COMPACTION_STATE
     this.contextFrom = undefined
+    this.compactedSummary = undefined
+    this.compactedEstimateCache = undefined
     this.nativeBranchView = false
   }
 
@@ -4381,7 +4393,7 @@ export class AgentController extends EventEmitter {
       const res = await this.rpc?.command<SessionStats>('get_session_stats')
       if (res?.success && res.data) {
         if (!current() || this.acp.connection) return null
-        const stats = await this.withOverheadUsage(this.statsForCurrentModel(res.data))
+        const stats = await this.withOverheadUsage(await this.withCompactedEstimate(this.statsForCurrentModel(res.data)))
         if (!current() || this.acp.connection) return null
         this.push({ ch: 'stats', payload: stats })
         return stats
@@ -4561,6 +4573,20 @@ export class AgentController extends EventEmitter {
       }
     }
     return found ? { ...stats, overheadUsage: sum } : stats
+  }
+
+  private async withCompactedEstimate(stats: SessionStats): Promise<SessionStats> {
+    const usage = stats.contextUsage
+    if (!usage || !needsCompactedEstimate(usage.tokens, this.compactionState.last)) return stats
+    // 没压缩过但最后一条回复中止/出错的长会话同样是 null；消息不变时复用结果，避免每次刷新统计都拉全量 get_messages
+    const key = `${this.state?.sessionId ?? ''}:${this.messages.length}:${this.compactedSummary?.length ?? -1}`
+    let compactedEstimate = this.compactedEstimateCache?.key === key ? this.compactedEstimateCache.value : undefined
+    if (this.compactedEstimateCache?.key !== key) {
+      const res = await this.rpc?.command('get_messages').catch(() => null)
+      compactedEstimate = compactedContextEstimate((res?.data as { messages?: unknown } | undefined)?.messages)
+      if (res) this.compactedEstimateCache = { key, value: compactedEstimate }
+    }
+    return compactedEstimate === undefined ? stats : { ...stats, contextUsage: { ...usage, compactedEstimate } }
   }
 
   private statsForCurrentModel(stats: SessionStats): SessionStats {

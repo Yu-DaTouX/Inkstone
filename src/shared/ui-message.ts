@@ -10,6 +10,8 @@ export interface SessionContextUsage {
   modelKey?: string
   availability?: CapabilityStatus
   estimated?: boolean
+  // Display-only: estimated context after the latest compaction while tokens is null and no live compaction run carries one (e.g. after reopening).
+  compactedEstimate?: number
 }
 
 export interface Usage {

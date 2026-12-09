@@ -173,6 +173,58 @@ export function measuredAfterCompaction(run: CompactionRun | null, messages: rea
   return null
 }
 
+// pi only reports estimatedTokensAfter on compaction_end and does not persist it; reopening a
+// compacted session before the next reply leaves getContextUsage at null. Recompute the same
+// chars/4 estimate pi uses over its current context messages, for display only.
+const PI_IMAGE_CHARS = 4800
+
+function contentChars(content: unknown): number {
+  if (typeof content === 'string') return content.length
+  if (!Array.isArray(content)) return 0
+  let chars = 0
+  for (const block of content as { type?: unknown; text?: unknown }[]) {
+    if (block?.type === 'text' && typeof block.text === 'string') chars += block.text.length
+    else if (block?.type === 'image') chars += PI_IMAGE_CHARS
+  }
+  return chars
+}
+
+function piMessageChars(message: Record<string, unknown>): number {
+  const len = (v: unknown): number => (typeof v === 'string' ? v.length : 0)
+  switch (message.role) {
+    case 'user':
+    case 'custom':
+    case 'toolResult':
+      return contentChars(message.content)
+    case 'assistant': {
+      let chars = 0
+      for (const block of Array.isArray(message.content) ? message.content as Record<string, unknown>[] : []) {
+        if (block?.type === 'text') chars += len(block.text)
+        else if (block?.type === 'thinking') chars += len(block.thinking)
+        else if (block?.type === 'toolCall') chars += len(block.name) + (JSON.stringify(block.arguments ?? null)?.length ?? 0)
+      }
+      return chars
+    }
+    case 'bashExecution':
+      return message.excludeFromContext ? 0 : len(message.command) + len(message.output)
+    case 'branchSummary':
+    case 'compactionSummary':
+      return len(message.summary)
+  }
+  return 0
+}
+
+export function compactedContextEstimate(messages: unknown): number | undefined {
+  if (!Array.isArray(messages)) return undefined
+  const list = messages.filter((m): m is Record<string, unknown> => !!m && typeof m === 'object')
+  if (!list.some((m) => m.role === 'compactionSummary')) return undefined
+  return list.reduce((sum, m) => sum + Math.ceil(piMessageChars(m) / 4), 0)
+}
+
+export function needsCompactedEstimate(tokens: number | null | undefined, last: CompactionRun | null | undefined): boolean {
+  return tokens === null && !(last?.status === 'completed' && typeof last.afterTokens === 'number')
+}
+
 export function compactionStatusOf(evt: Record<string, unknown>): CompactionStatus {
   const s = typeof evt.status === 'string' ? evt.status : ''
   if (s === 'completed' || s === 'declined' || s === 'failed' || s === 'cancelled') return s

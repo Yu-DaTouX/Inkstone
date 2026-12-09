@@ -95,5 +95,46 @@ const { ok: check, count: checks } = createCountingAssertions("✓ ")
   check(syncs(pushed).length === 0, '读历史期间切会话：不推送旧会话的同步')
 }
 
+{
+  const piContext = [
+    { role: 'compactionSummary', summary: 'x'.repeat(400), tokensBefore: 90_000 },
+    { role: 'user', content: [{ type: 'text', text: 'y'.repeat(80) }, { type: 'image' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'z'.repeat(40) }, { type: 'toolCall', name: 'read', arguments: { path: 'a' } }] }
+  ]
+  const expected = 100 + Math.ceil((80 + 4800) / 4) + Math.ceil((40 + 4 + JSON.stringify({ path: 'a' }).length) / 4)
+  const reopened = ({ tokens, last } = {}) => {
+    const pushed = []
+    const calls = []
+    const ctl = controller({ pushed, reportedSession: 'a' })
+    if (last) ctl.compactionState = { running: null, last }
+    const base = ctl.rpc.command
+    ctl.rpc.command = async (type) => {
+      calls.push(type)
+      if (type === 'get_session_stats') return { success: true, data: { toolCalls: 0, userMessages: 1, assistantMessages: 1, contextUsage: { tokens: tokens === undefined ? null : tokens, contextWindow: 200_000, percent: null } } }
+      if (type === 'get_messages') return { success: true, data: { messages: piContext } }
+      return base(type)
+    }
+    return { ctl, pushed, calls }
+  }
+  const statsOf = (pushed) => pushed.filter((event) => event.ch === 'stats').at(-1)?.payload?.contextUsage
+
+  const fresh = reopened()
+  await fresh.ctl.hydrate({ sessionId: 'a', sessionFile: join(root, 'a.jsonl') })
+  const usage = statsOf(fresh.pushed)
+  check(usage?.tokens === null && usage.compactedEstimate === expected, `重新打开已压缩会话：hydrate 推送的统计带压缩后估算 ${expected}，tokens 仍为 null`)
+  check(fresh.ctl.state.lastCompaction === undefined, '重新打开时不伪造 lastCompaction（压缩标记/提示不受影响）')
+  fresh.pushed.length = 0
+  await fresh.ctl.refreshStats()
+  check(statsOf(fresh.pushed)?.compactedEstimate === expected, 'refreshStats 同样带压缩后估算')
+
+  const live = reopened({ last: { status: 'completed', endedAt: 1, afterTokens: 5_000 } })
+  await live.ctl.refreshStats()
+  check(!live.calls.includes('get_messages') && statsOf(live.pushed)?.compactedEstimate === undefined, '本进程内刚压缩（有 afterTokens）时不额外取消息，沿用 lastCompaction')
+
+  const measured = reopened({ tokens: 12_345 })
+  await measured.ctl.refreshStats()
+  check(!measured.calls.includes('get_messages') && statsOf(measured.pushed)?.compactedEstimate === undefined, 'pi 已报实际用量时不追加估算')
+}
+
 await rm(root, { recursive: true, force: true })
 console.log(`\n压缩后回填归属：${checks()} 项通过`)

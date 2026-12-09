@@ -10,6 +10,7 @@ import {
   buildLiveCompactPrompt,
   detectCompactLanguage,
   estimateAntigravityMessageTokens,
+  estimateCompactedAntigravityContext,
   planAntigravityCompaction,
   serializeCompactChunks,
   sliceInContextMessages,
@@ -43,7 +44,7 @@ import type { SessionItemProjector } from './session-items/projector'
 import type { TerminalNoticeDelivery } from './terminal-notice-delivery'
 import type { BrowserCommands } from './browser-commands'
 import type { UiRequests } from './ui-requests'
-import type { CompactionState } from './compaction'
+import { needsCompactedEstimate, type CompactionState } from './compaction'
 import type { PiRpc } from './protocol'
 import type { RunSignal } from '../shared/runs'
 import type { TitleSampleMessage } from '../shared/title-samples'
@@ -103,6 +104,7 @@ export interface AntigravityHost<Ctx extends AntigravityRunContext = Antigravity
   readonly rpc: PiRpc | null
   readonly agentRunning: boolean
   readonly messages: UIMessage[]
+  readonly compactedSummary: string | undefined
   readonly nativeRuntime: NativeSessionRuntime | null
   readonly nativeBranchView: boolean
   readonly antigravityMcpScript: string | undefined
@@ -1717,12 +1719,17 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
     const latestStale = compactedAt !== undefined && (latest?.timestamp ?? 0) <= compactedAt
     const context = liveContext ?? (latest?.model === modelKey ? latest?.antigravity?.context : undefined)
     const messages = this.turn ? [...this.host.messages, ...this.turn.messages] : this.host.messages
+    const unknownNow = !liveContext && latestStale
+    const compactedEstimate = unknownNow && needsCompactedEstimate(null, this.host.compactionState.last)
+      ? estimateCompactedAntigravityContext(this.host.compactedSummary, this.host.messages, this.host.contextFrom)
+      : undefined
     return {
       toolCalls: messages.reduce((n, message) => n + (message.toolCalls?.length ?? 0), 0),
       userMessages: messages.filter((message) => message.role === 'user').length,
       assistantMessages: messages.filter((message) => message.role === 'assistant').length,
       ...(context ? { contextUsage: { modelKey, tokens: !liveContext && latestStale ? null : context.used, contextWindow: context.size,
-        percent: !liveContext && latestStale ? null : context.used / context.size * 100, availability: 'known' } } : {})
+        percent: !liveContext && latestStale ? null : context.used / context.size * 100, availability: 'known',
+        ...(compactedEstimate !== undefined ? { compactedEstimate } : {}) } } : {})
     }
   }
 }

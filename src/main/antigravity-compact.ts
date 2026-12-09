@@ -72,6 +72,16 @@ export function estimateAntigravityMessageTokens(m: UIMessage): number {
   return tokens
 }
 
+export function estimateCompactedAntigravityContext(
+  summary: string | undefined,
+  messages: readonly UIMessage[],
+  from: { firstKeptEntryId?: string; compactedAt?: number } | undefined
+): number | undefined {
+  if (!summary || !from) return undefined
+  const inContext = sliceInContextMessages(messages, { entryId: '', ...from })
+  return estimateTextTokens(summary) + inContext.reduce((sum, message) => sum + estimateAntigravityMessageTokens(message), 0)
+}
+
 export function estimateAntigravitySerializedBytes(m: UIMessage): number {
   let bytes = 64
   if (m.text) bytes += Buffer.byteLength(m.text, 'utf8')

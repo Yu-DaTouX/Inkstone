@@ -78,6 +78,28 @@ export function contextUsageSummary(
   stats: Pick<SessionStats, 'contextUsage'> | null,
   autoCompactLimit?: number
 ): ContextUsageSummary {
+  return measuredOrCompactedSummary(withCompactedEstimate(session, stats), stats, autoCompactLimit)
+}
+
+// After reopening a compacted session the live compaction run is gone; the host's
+// compactedEstimate stands in as the same "≈" fallback without touching lastCompaction itself.
+function withCompactedEstimate(
+  session: Pick<SessionState, 'model' | 'lastCompaction'> | null,
+  stats: Pick<SessionStats, 'contextUsage'> | null
+): Pick<SessionState, 'model' | 'lastCompaction'> | null {
+  const usage = stats?.contextUsage
+  const restored = usage?.tokens === null ? usage.compactedEstimate : undefined
+  if (!session || typeof restored !== 'number' || !Number.isFinite(restored) || restored < 0) return session
+  const last = session.lastCompaction
+  if (last?.status === 'completed' && typeof last.afterTokens === 'number') return session
+  return { ...session, lastCompaction: { status: 'completed', afterTokens: restored } }
+}
+
+function measuredOrCompactedSummary(
+  session: Pick<SessionState, 'model' | 'lastCompaction'> | null,
+  stats: Pick<SessionStats, 'contextUsage'> | null,
+  autoCompactLimit?: number
+): ContextUsageSummary {
   const usage = stats?.contextUsage
   const modelKey = session?.model ? `${session.model.provider}/${session.model.id}` : undefined
   const external = session?.model?.provider === 'antigravity'
@@ -92,7 +114,8 @@ export function contextUsageSummary(
   const windowSize = cappedByLimit ? compactAt : modelWindow
   const measuredTokens = matchesModel && typeof usage?.tokens === 'number' ? usage.tokens : undefined
   const last = session?.lastCompaction
-  const afterTokens = matchesModel && usage?.tokens === null && last?.status === 'completed' && !last.afterMeasured
+  // pi reports null until a non-aborted reply lands after the compaction; an aborted reply can already set afterMeasured, so it must not gate this fallback.
+  const afterTokens = matchesModel && usage?.tokens === null && last?.status === 'completed'
     ? last.afterTokens
     : undefined
   const estimate = typeof afterTokens === 'number' && Number.isFinite(afterTokens) && afterTokens >= 0 ? afterTokens : undefined
