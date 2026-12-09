@@ -224,7 +224,6 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
                   className={`v3-qtimer ${remaining <= 30_000 ? 'low' : ''}`}
                   data-testid="v3-question-timer"
                   data-remaining={Math.ceil(remaining / 1000)}
-                  title={t('q.extendHint')}
                   aria-label={t('q.timeLeft', { time: formatCountdown(remaining) })}
                   onClick={extend}
                 >

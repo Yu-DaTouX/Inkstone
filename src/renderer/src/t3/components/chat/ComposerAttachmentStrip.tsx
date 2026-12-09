@@ -9,7 +9,7 @@ import type {
   ComposerFileAttachment,
   ComposerImageAttachment,
 } from "../../adapters/composer-attachments";
-import { IconButton, TooltipTrigger, Tooltip, TooltipHint } from "../../../ui";
+import { IconButton } from "../../../ui";
 import "./ComposerAttachmentStrip.css";
 
 export function ComposerAttachmentMediaRow({
@@ -126,12 +126,9 @@ export function ComposerAttachButton({
           if (files.length > 0) onFiles(files);
         }}
       />
-      <TooltipTrigger>
-        <IconButton data-t3-btn variant="ghost" size="md" preventFocusOnPress onPress={() => inputRef.current?.click()} className={cx("t3-attach-btn", className)} aria-label={label}>
-          <PaperclipIcon className="t3-attach-icon" />
-        </IconButton>
-        <Tooltip><TooltipHint label={label} /></Tooltip>
-      </TooltipTrigger>
+      <IconButton data-t3-btn variant="ghost" size="md" preventFocusOnPress onPress={() => inputRef.current?.click()} className={cx("t3-attach-btn", className)} aria-label={label}>
+        <PaperclipIcon className="t3-attach-icon" />
+      </IconButton>
     </>
   );
 }

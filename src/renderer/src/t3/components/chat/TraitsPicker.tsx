@@ -3,7 +3,7 @@ import { GaugeIcon } from '../../../ui/icons'
 import type { ComposerTraitsAdapter } from '../../adapters/composer-thinking'
 import { cx } from '../../../ui/cx'
 import { Dialog, DialogTrigger } from 'react-aria-components'
-import { ListBox, ListBoxItem, Popover, Separator, Tooltip, TooltipHint, TooltipTrigger } from '../../../ui'
+import { ListBox, ListBoxItem, Popover, Separator } from '../../../ui'
 import { ComposerControl, ComposerControlIcon, type ComposerControlSize } from './ComposerControl'
 import { EffortSlider } from './EffortSlider'
 import { ComposerMenuCloseProvider, useComposerMenuClose } from './composerMenuClose'
@@ -96,18 +96,15 @@ export const TraitsPicker = memo(function TraitsPicker({
         setIsMenuOpen(open && !disabled && !traits.busy)
       }}
     >
-      <TooltipTrigger>
-        <ComposerControl
-          isDisabled={disabled || traits.busy}
-          aria-label={triggerLabel}
-          size={size}
-          className={cx('t3-traits__trigger', triggerClassName)}
-        >
-          <ComposerControlIcon icon={GaugeIcon} size={size} />
-          <span data-composer-control-label>{triggerLabel}</span>
-        </ComposerControl>
-        <Tooltip><TooltipHint label={triggerLabel} /></Tooltip>
-      </TooltipTrigger>
+      <ComposerControl
+        isDisabled={disabled || traits.busy}
+        aria-label={triggerLabel}
+        size={size}
+        className={cx('t3-traits__trigger', triggerClassName)}
+      >
+        <ComposerControlIcon icon={GaugeIcon} size={size} />
+        <span data-composer-control-label>{triggerLabel}</span>
+      </ComposerControl>
       <Popover placement="top start">
         <Dialog aria-label={triggerLabel} className="t3-traits__dialog">
           <ComposerMenuCloseProvider value={() => setIsMenuOpen(false)}>

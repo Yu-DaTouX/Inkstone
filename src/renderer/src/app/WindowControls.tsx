@@ -1,22 +1,16 @@
 import type { ReactElement, ReactNode } from 'react'
-import { Focusable } from 'react-aria-components'
 import { Copy, Minus, Square, X } from '../ui/icons'
 import { PanelToggleIcon } from '../ui/PanelToggleIcon'
 import { useI18n, useT } from '../i18n'
 import { useStore } from '../state/store'
-import { IconButton, Tooltip, TooltipTrigger } from '../ui'
+import { IconButton } from '../ui'
 import { rightPanelText } from '../features/workbench/right-panel-text'
 
 function WinButton({ label, className, testId, onPress, children }: { label: string; className: string; testId: string; onPress: () => void; children: ReactNode }): ReactElement {
   return (
-    <TooltipTrigger>
-      <Focusable>
-        <button type="button" className={className} aria-label={label} onClick={onPress} data-testid={testId}>
-          {children}
-        </button>
-      </Focusable>
-      <Tooltip>{label}</Tooltip>
-    </TooltipTrigger>
+    <button type="button" className={className} aria-label={label} onClick={onPress} data-testid={testId}>
+      {children}
+    </button>
   )
 }
 

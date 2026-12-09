@@ -110,9 +110,9 @@ export function SidebarThreadHeader({
                     : ""}
                 </span>
               </span>
-            ) : (
+            ) : newThreadShortcutLabel ? (
               newThreadLabel
-            )
+            ) : undefined
           }
           isDisabled={newThreadDisabled}
           onPress={onNewThread}
@@ -126,7 +126,7 @@ export function SidebarThreadHeader({
 
 export function SidebarHeaderIconButton({
   label,
-  tooltip = label,
+  tooltip,
   className,
   ...rest
 }: {

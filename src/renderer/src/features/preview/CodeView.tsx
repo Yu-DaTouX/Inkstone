@@ -250,7 +250,6 @@ const CodeLineRow = memo(function CodeLineRow({
               data-folded={folded ? '' : undefined}
               aria-expanded={!folded}
               aria-label={`${folded ? labels.unfold : labels.fold} ${number}`}
-              title={folded ? labels.unfold : labels.fold}
               onMouseDown={(event) => event.stopPropagation()}
               onClick={() => onToggleFold(index)}
             >

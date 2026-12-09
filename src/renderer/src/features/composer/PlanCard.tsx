@@ -78,7 +78,6 @@ export function PlanCard(): ReactElement | null {
   const complete = model.total > 0 && model.done >= model.total
   const headline = complete ? `${model.done}/${model.total}` : t('plan.title', { done: model.done, total: model.total })
   const nowText = !expanded && !stale && activeRow ? activeRow.text : ''
-  const hint = expanded ? t('plan.collapse') : nowText ? t('plan.workingOn', { text: nowText }) : t('plan.expand')
 
   return (
     <ComposerBanner.Root className="plan-card__root">
@@ -89,7 +88,6 @@ export function PlanCard(): ReactElement | null {
           className="plan-card-toggle"
           aria-expanded={expanded}
           aria-controls={expanded ? listId : undefined}
-          title={hint}
           data-testid="plan-card-toggle"
           onClick={toggle}
         >

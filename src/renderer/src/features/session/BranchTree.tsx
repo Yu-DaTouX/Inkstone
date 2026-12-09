@@ -220,7 +220,6 @@ function BranchBookmark({ row, text, blocked, onLabel }: { row: BranchLaneRow; t
         size="sm"
         className="branch-bookmark"
         aria-label={`${text.bookmarkEdit} · ${rowTitle(row, text)}`}
-        tooltip={text.bookmarkEdit}
         isDisabled={blocked}
         data-testid="branch-bookmark"
       >
@@ -652,7 +651,7 @@ export function BranchTree({
             {notice}
           </p>
         ) : null}
-        <span className="branch-foot__hint" title={summarize ? text.hintSummarize : text.hint}>{pending && summarize ? text.summarizing : summarize ? text.footHintSummarize : text.footHint}</span>
+        <span className="branch-foot__hint">{pending && summarize ? text.summarizing : summarize ? text.footHintSummarize : text.footHint}</span>
         <span className="branch-foot__spacer" />
         {selectedRow && selectedRow.kind !== 'label' ? <BranchBookmark row={selectedRow} text={text} blocked={blocked} onLabel={setLabel} /> : null}
         {rows.length ? <Button

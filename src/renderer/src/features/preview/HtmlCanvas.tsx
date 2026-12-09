@@ -634,7 +634,6 @@ export function HtmlCanvas({
               data-canvas-interactive
               style={{ left: view.x + frame.left * view.zoom, top: view.y + frame.top * view.zoom - HEAD_HEIGHT, width }}
               onDoubleClick={() => focusFrame(frame)}
-              title={labels.canvasFocusFrame}
             >
               <span className="v3-canvas-head-title">
                 {width >= COMPACT_HEAD ? frameTitle(frame.viewport) : frameName(frame.viewport)}

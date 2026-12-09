@@ -175,7 +175,6 @@ function ProjectDetail({ project, label, text }: { project: ProjectRecord; label
             <input
               className="ui-input proj-icon__text"
               aria-label={text.iconText}
-              title={text.iconTextDesc}
               placeholder={autoLook.text}
               value={iconText}
               onChange={(event) => setIconText(normalizeIconText(event.target.value))}

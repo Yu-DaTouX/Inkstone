@@ -120,7 +120,7 @@ function UserTurnView({ turn, readOnly, rewindOwner, branchPager }: { turn: User
             {imageItems.map((image, i) => (
               <div key={i} className="v3-user-image">
                 {image ? <MessageImage {...image} gallery={imageGallery} className="v3-img-thumb" /> :
-                  <div className="v3-img-missing" title={t('chat.imageMissing')}><Icon name="image" size={12} /><span>{t('chat.imageMissing')}</span></div>}
+                  <div className="v3-img-missing"><Icon name="image" size={12} /><span>{t('chat.imageMissing')}</span></div>}
                 {showImageRefs ? <Badge tone="accent" className="v3-user-image-ref">{imageRefLabel(refPrefix, i + 1)}</Badge> : null}
               </div>
             ))}

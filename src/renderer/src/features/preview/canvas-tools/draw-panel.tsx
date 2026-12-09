@@ -394,7 +394,7 @@ export function DrawPanel({ context }: CanvasToolPanelProps): ReactElement {
           </Notice>
         ) : null}
         {total === 0 ? (
-          <p className="v3-canvas-draw-hint" title={text.hint}>
+          <p className="v3-canvas-draw-hint">
             {text.empty}
           </p>
         ) : null}

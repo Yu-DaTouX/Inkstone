@@ -4,7 +4,7 @@ import { encodeWav16k, VOICE_MAX_SECONDS } from '../../../../../shared/voice-inp
 import { useT } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { useVoicePluginInstalled } from '../../../state/installed-plugins'
-import { IconButton, TooltipTrigger, Tooltip, TooltipHint } from '../../../ui'
+import { IconButton } from '../../../ui'
 
 type Phase =
   | { kind: 'idle' }
@@ -208,12 +208,9 @@ export function ComposerVoiceButton({ onText, disabled, scope }: { onText: (text
   const busy = disabled || phase.kind === 'preparing' || phase.kind === 'transcribing'
   return (
     <span className="composer-voice" data-state={phase.kind}>
-      <TooltipTrigger>
-        <IconButton data-t3-btn variant="ghost" size="md" isDisabled={busy} preventFocusOnPress onPress={() => void start()} aria-label={t('voice.start')} data-testid="voice-start">
-          <Mic aria-hidden />
-        </IconButton>
-        <Tooltip><TooltipHint label={t('voice.start')} /></Tooltip>
-      </TooltipTrigger>
+      <IconButton data-t3-btn variant="ghost" size="md" isDisabled={busy} preventFocusOnPress onPress={() => void start()} aria-label={t('voice.start')} data-testid="voice-start">
+        <Mic aria-hidden />
+      </IconButton>
       {phase.kind === 'preparing' ? <span className="composer-voice-state">{t('voice.preparing')}</span> : null}
       {phase.kind === 'transcribing' ? <span className="composer-voice-state">{t('voice.transcribing')}</span> : null}
       {phase.kind === 'error' ? (

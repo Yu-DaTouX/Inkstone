@@ -2,7 +2,6 @@ import { SquarePenIcon, XIcon } from '../../../ui/icons'
 import { memo, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { cx } from '../../../ui/cx'
 import { resolveSidebarRowAccessibility } from '../Sidebar.logic'
-import { Focusable, TooltipTrigger, Tooltip, TooltipHint } from '../../../ui'
 import './SidebarThreadRow.css'
 import './SidebarDraftBlock.css'
 
@@ -77,12 +76,9 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
               {draft.projectDisplayName ?? props.unsentLabel}
             </span>
             <span className="t3-draft-row__discard-slot">
-              <TooltipTrigger>
-                <Focusable><button type="button" aria-label={props.discardLabel} onClick={handleDiscard} className="t3-thread-row__action t3-draft-row__discard">
-                      <XIcon className="t3-icon--xs" />
-                    </button></Focusable>
-                <Tooltip><TooltipHint label={props.discardLabel} /></Tooltip>
-              </TooltipTrigger>
+              <button type="button" aria-label={props.discardLabel} onClick={handleDiscard} className="t3-thread-row__action t3-draft-row__discard">
+                <XIcon className="t3-icon--xs" />
+              </button>
             </span>
           </div>
           <div aria-hidden className="t3-draft-row__preview">

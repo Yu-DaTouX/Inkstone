@@ -137,7 +137,6 @@ export function ShortcutsSettings(): ReactElement {
           {def.rebindable && modified ? (
             <IconButton
               variant="ghost"
-              tooltip={text.restoreDefault}
               aria-label={`${text.restoreDefault} · ${purpose}`}
               data-testid={`v3-shortcut-reset-${def.id}`}
               onPress={() => persist(clearShortcutOverrides(overrides, def.id))}

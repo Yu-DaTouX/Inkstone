@@ -423,8 +423,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const pinIndicator = !view.pinned ? null : renaming ? (
     <Pin aria-label={t("sidebar.t3.pinned")} role="img" className="t3-icon--xs t3-thread-row__pinned" />
   ) : (
-    <TooltipTrigger>
-      <Focusable><button type="button" aria-label={t("sidebar.t3.unpin")} onClick={(event) => {
+    <button type="button" aria-label={t("sidebar.t3.unpin")} onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
               onUnpin?.();
@@ -437,38 +436,30 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           aria-hidden
           className="t3-icon--xs t3-thread-row__unpin-icon"
         />
-      </button></Focusable>
-      <Tooltip><TooltipHint label={t("sidebar.t3.unpin")} /></Tooltip>
-    </TooltipTrigger>
+    </button>
   );
 
   const wokeButton = (
-    <TooltipTrigger>
-      <Focusable><button type="button" aria-label={t("sidebar.t3.dismissWoke")} onClick={(event) => {
+    <button type="button" aria-label={t("sidebar.t3.dismissWoke")} onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
               onAcknowledgeWoke?.();
             }} className="t3-thread-row__woke">
         <AlarmClock aria-hidden className="t3-icon--md" />
         <span role="status">{t("sidebar.t3.status.woke")}</span>
-      </button></Focusable>
-      <Tooltip><TooltipHint label={t("sidebar.t3.dismissWoke")} /></Tooltip>
-    </TooltipTrigger>
+    </button>
   );
 
   const snoozeMenu =
     snoozePresets.length > 0 && onSnooze ? (
       <MenuTrigger>
-        <TooltipTrigger>
-          <BareButton
-            aria-label={t("sidebar.t3.snooze")}
-            onDoubleClick={(event) => event.stopPropagation()}
-            className="t3-thread-row__action"
-          >
-            <Clock className="t3-icon--xs" />
-          </BareButton>
-          <Tooltip><TooltipHint label={t("sidebar.t3.snooze")} /></Tooltip>
-        </TooltipTrigger>
+        <BareButton
+          aria-label={t("sidebar.t3.snooze")}
+          onDoubleClick={(event) => event.stopPropagation()}
+          className="t3-thread-row__action"
+        >
+          <Clock className="t3-icon--xs" />
+        </BareButton>
         <Popover placement="bottom end" className="t3-thread-row__snooze-menu">
           <Menu
             aria-label={t("sidebar.t3.snooze")}
@@ -514,30 +505,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   ) : null;
 
   const unsnoozeButton = onUnsnooze ? (
-    <TooltipTrigger>
-      <Focusable><button type="button" aria-label={t("sidebar.t3.wake")} onClick={(event) => {
+    <button type="button" aria-label={t("sidebar.t3.wake")} onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
               onUnsnooze();
             }} onPointerDown={(event) => event.stopPropagation()} className="t3-thread-row__action t3-thread-row__action--flush t3-thread-row__action--reveal">
         <AlarmClockOff className="t3-icon--xs" />
-      </button></Focusable>
-      <Tooltip><TooltipHint label={t("sidebar.t3.wake")} /></Tooltip>
-    </TooltipTrigger>
+    </button>
   ) : null;
 
   const discardDraftButton =
     view.hasUnsentDraft && onDiscardDraft ? (
-      <TooltipTrigger>
-        <Focusable><button type="button" aria-label={t("sidebar.t3.discardDraft")} onClick={(event) => {
+      <button type="button" aria-label={t("sidebar.t3.discardDraft")} onClick={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
                 onDiscardDraft();
               }} onPointerDown={(event) => event.stopPropagation()} className="t3-thread-row__action">
           <X className="t3-icon--sm" />
-        </button></Focusable>
-        <Tooltip><TooltipHint label={t("sidebar.t3.discardDraft")} /></Tooltip>
-      </TooltipTrigger>
+      </button>
     ) : null;
 
   const clockTime =

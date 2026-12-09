@@ -25,9 +25,6 @@ import {
   Spinner,
   StatusDot,
   TextField,
-  Tooltip,
-  TooltipHint,
-  TooltipTrigger,
   isImeComposing
 } from '../../ui'
 import { FileTypeIcon } from '../../ui/FileTypeIcon'
@@ -97,16 +94,6 @@ export function checksDot(checks: PrChecks): 'ok' | 'pending' | 'fail' | 'idle' 
   return 'idle'
 }
 
-function Tip({ label, children }: { label: string; children: ReactElement }): ReactElement {
-  return (
-    <TooltipTrigger>
-      {children}
-      <Tooltip>
-        <TooltipHint label={label} />
-      </Tooltip>
-    </TooltipTrigger>
-  )
-}
 
 export function CopyCommand({ value, label, copiedLabel, testId = 'gh-pr-checkout' }: { value: string; label: string; copiedLabel: string; testId?: string }): ReactElement {
   const [copied, setCopied] = useState(false)
@@ -116,7 +103,6 @@ export function CopyCommand({ value, label, copiedLabel, testId = 'gh-pr-checkou
     return () => window.clearTimeout(timer)
   }, [copied])
   return (
-    <Tip label={label}>
       <Button
         size="xs"
         variant="ghost"
@@ -128,7 +114,6 @@ export function CopyCommand({ value, label, copiedLabel, testId = 'gh-pr-checkou
       >
         <code>{copied ? copiedLabel : value}</code>
       </Button>
-    </Tip>
   )
 }
 
@@ -517,7 +502,7 @@ export function PullRequestDetail({ cwd, number, seedTitle, tab, onTabChange, on
             </span>
           ) : null}
         </h3>
-        <div className="gh-pr-act__target" data-testid="gh-pr-comment-target" title={actText.review.targetHint}>
+        <div className="gh-pr-act__target" data-testid="gh-pr-comment-target">
           <SegmentedControl<CommentTarget>
             label={actText.review.target}
             value={target}
@@ -625,14 +610,11 @@ export function PullRequestDetail({ cwd, number, seedTitle, tab, onTabChange, on
       <header className="gh-prd__head">
         <div className="gh-prd__crumbs">
           {repo ? (
-            <Tip label={text.repoLink(repo.name)}>
               <Button size="sm" variant="plain" className="gh-prd__crumb" onPress={() => openExternal(repo.url)} data-testid="gh-pr-repo-link">
                 {repo.name}
               </Button>
-            </Tip>
           ) : null}
           {repo ? <span className="gh-prd__sep" aria-hidden>/</span> : null}
-          <Tip label={text.prLink(number)}>
             <Button
               size="sm"
               variant="plain"
@@ -644,7 +626,6 @@ export function PullRequestDetail({ cwd, number, seedTitle, tab, onTabChange, on
             >
               #{number}
             </Button>
-          </Tip>
           <span className="gh-prd__spacer" />
           {detail ? (
             <Badge tone={stateTone(detail.state)} className="gh-prd__state" data-testid="gh-pr-state">
@@ -715,7 +696,6 @@ export function PullRequestDetail({ cwd, number, seedTitle, tab, onTabChange, on
                       size="xs"
                       variant="ghost"
                       aria-label={`${actText.edit.edit} ${actText.edit.title}`}
-                      tooltip={actText.edit.edit}
                       isDisabled={action.busy}
                       onPress={() => {
                         action.reset()

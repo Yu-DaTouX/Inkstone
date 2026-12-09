@@ -123,7 +123,7 @@ export function CreatePullRequestDialog({ cwd, isOpen, onOpenChange, lang }: Cre
             {blocked && !loading ? null : (
             <>
             <TextField
-              label={<span title={defaults?.titleSource === 'commit' ? text.create.titleHint : text.create.titleHintBranch}>{text.create.titleField}</span>}
+              label={<span>{text.create.titleField}</span>}
               placeholder={text.create.titlePlaceholder}
               value={draft.title}
               onChange={(value) => set({ title: value })}
@@ -135,7 +135,7 @@ export function CreatePullRequestDialog({ cwd, isOpen, onOpenChange, lang }: Cre
             />
             <div className="gh-pr-act__branches">
               <TextField
-                label={<span title={defaults ? text.create.baseHint[defaults.baseSource] : undefined}>{text.create.base}</span>}
+                label={<span>{text.create.base}</span>}
                 value={draft.base}
                 onChange={(value) => set({ base: value })}
                 description={defaults?.baseSource === 'fallback' ? text.create.baseHint.fallback : undefined}

@@ -441,7 +441,7 @@ function AddProjectBody({ isOpen }: { isOpen: boolean }): ReactElement {
                       description={repo.description || undefined}
                       trailing={
                         <>
-                          {repo.stars !== undefined ? <span className="apm-stars" title={t('project.add.stars')}>{'\u2605'} {formatStars(repo.stars)}</span> : null}
+                          {repo.stars !== undefined ? <span className="apm-stars">{'\u2605'} {formatStars(repo.stars)}</span> : null}
                           {repo.isPrivate ? <Badge>{t('project.add.private')}</Badge> : null}
                         </>
                       }

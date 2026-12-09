@@ -105,14 +105,11 @@ export function QueuedRunsControl({ className }: { className?: string }) {
           </span></Focusable>
           <Tooltip><TooltipHint label={t('queue.restoreTip')} /></Tooltip>
         </TooltipTrigger>
-        <TooltipTrigger>
-          <Focusable excludeFromTabOrder><span className="t3-queue__action">
-            <IconButton data-t3-btn variant="ghost" size="md" onPress={() => queue.discard(row)} data-testid="pending-discard" aria-label={t('queue.delete')}>
-              <XIcon />
-            </IconButton>
-          </span></Focusable>
-          <Tooltip><TooltipHint label={t('queue.deleteTip')} /></Tooltip>
-        </TooltipTrigger>
+        <span className="t3-queue__action">
+          <IconButton data-t3-btn variant="ghost" size="md" onPress={() => queue.discard(row)} data-testid="pending-discard" aria-label={t('queue.delete')}>
+            <XIcon />
+          </IconButton>
+        </span>
       </>
     ) : (
       <>
@@ -127,14 +124,11 @@ export function QueuedRunsControl({ className }: { className?: string }) {
             <Tooltip><TooltipHint label={t('queue.steerTip')} /></Tooltip>
           </TooltipTrigger>
         ) : null}
-        <TooltipTrigger>
-          <Focusable excludeFromTabOrder><span className="t3-queue__action">
-            <IconButton data-t3-btn variant="ghost" size="md" onPress={() => startEdit(row)} data-testid="queue-edit-start" aria-label={t('queue.edit')}>
-              <PencilIcon />
-            </IconButton>
-          </span></Focusable>
-          <Tooltip><TooltipHint label={t('queue.editTip')} /></Tooltip>
-        </TooltipTrigger>
+        <span className="t3-queue__action">
+          <IconButton data-t3-btn variant="ghost" size="md" onPress={() => startEdit(row)} data-testid="queue-edit-start" aria-label={t('queue.edit')}>
+            <PencilIcon />
+          </IconButton>
+        </span>
         <MenuTrigger>
           <IconButton data-t3-btn variant="ghost" size="md" data-testid="queue-actions" aria-label={t('queue.actions')}>
             <EllipsisVerticalIcon />

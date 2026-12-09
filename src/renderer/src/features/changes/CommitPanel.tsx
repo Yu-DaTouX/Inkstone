@@ -112,7 +112,6 @@ export function CommitPanel(props: CommitPanelProps): ReactElement {
           <IconButton
             size="sm"
             aria-label={staged ? t('gitflow.unstage', { path: item.path }) : t('gitflow.stage', { path: item.path })}
-            tooltip={staged ? t('gitflow.unstageOne') : t('gitflow.stageOne')}
             isDisabled={locked}
             onPress={() => (staged ? props.onUnstage(item) : props.onStage(item))}
             data-testid={staged ? 'git-unstage-file' : 'git-stage-file'}

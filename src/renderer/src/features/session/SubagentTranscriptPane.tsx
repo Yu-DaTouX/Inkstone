@@ -267,7 +267,7 @@ function PaneBody({ run }: { run: SubagentRun }): JSX.Element {
             <SubagentStateIcon state={row.state} />
             <span className="sa-pane-state-label">{statusWord}</span>
             {row.durationMs !== null ? (
-              <span className="sa-pane-time" title={tt('subagentElapsed')} data-testid="v3-subagent-pane-time">
+              <span className="sa-pane-time" data-testid="v3-subagent-pane-time">
                 {formatDuration(row.durationMs, { minSeconds: 1 })}
               </span>
             ) : null}

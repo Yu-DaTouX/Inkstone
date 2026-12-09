@@ -189,7 +189,6 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
       >
         <li className="t3-sidebar-footer__item t3-sidebar-footer__item--user" data-footer-fixed>
           {onUserSelect ? (
-            <TooltipTrigger>
             <BareButton
               aria-label={userLabel ? `${userName} · ${userLabel}` : userName}
               aria-current={userActive ? "page" : undefined}
@@ -203,8 +202,6 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
               </span>
               <span className="t3-sidebar-user__name">{userName}</span>
             </BareButton>
-            <Tooltip><TooltipHint label={userLabel ? `${userName} · ${userLabel}` : userName} /></Tooltip>
-            </TooltipTrigger>
           ) : (
             <span
               title={userName}

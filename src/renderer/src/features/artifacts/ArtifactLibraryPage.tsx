@@ -240,7 +240,7 @@ export function ArtifactLibraryPage(): JSX.Element {
       <PageHeader
         className="artifact-library-head"
         title={
-          <span className="artifact-library-title" title={t('artifactLibrary.subtitle')}>
+          <span className="artifact-library-title">
             <Layers size={18} aria-hidden /> {t('artifactLibrary.title')}
           </span>
         }

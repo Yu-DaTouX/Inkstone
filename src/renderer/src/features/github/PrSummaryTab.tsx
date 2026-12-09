@@ -286,7 +286,6 @@ export function PrSummaryTab({ cwd, detail, dText, text, action, when, reviewBad
                 size="xs"
                 variant="ghost"
                 aria-label={`${text.edit.edit} ${dText.description}`}
-                tooltip={text.edit.edit}
                 isDisabled={busy}
                 onPress={() => {
                   action.reset()

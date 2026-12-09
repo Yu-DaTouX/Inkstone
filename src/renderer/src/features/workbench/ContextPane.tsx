@@ -390,7 +390,7 @@ export function ContextPane({ visible = true }: ContextPaneProps): ReactElement 
                 </li>
               ))}
               {reserveRows.map((r) => (
-                <li key={r.id} className="wb-ctxw-part" data-rest="1" title={r.id === 'free' && usage.compactAt !== null ? t('ctx.hint.free') : undefined}>
+                <li key={r.id} className="wb-ctxw-part" data-rest="1">
                   <i className={`wb-ctxw-swatch c-${r.id}`} aria-hidden />
                   <span className="wb-ctxw-part-name">{t(contextPartLabel(r.id, compacted))}</span>
                   <span className="wb-ctxw-part-num">{shortTokens(r.tokens)}</span>
@@ -445,7 +445,7 @@ export function ContextPane({ visible = true }: ContextPaneProps): ReactElement 
           {deferredRows.length ? (
             <ul className="wb-ctx-table" data-testid="v3-wb-ctx-deferred">
               {deferredRows.map((row) => (
-                <li key={row.id} title={t('ctx.hint.deferred')}>
+                <li key={row.id}>
                   <span className="wb-ctx-table-name">{row.label}</span>
                   <span className="wb-ctx-table-num">{shortTokens(row.tokens)}</span>
                 </li>
@@ -457,7 +457,7 @@ export function ContextPane({ visible = true }: ContextPaneProps): ReactElement 
 
       {toolCalls.length ? (
         <div className="wb-ctx-block">
-          <h4 className="wb-ctx-subtitle" title={text.estimateNote}>{text.topTools}</h4>
+          <h4 className="wb-ctx-subtitle">{text.topTools}</h4>
           <ToolCallRows rows={toolCalls} text={text} />
         </div>
       ) : null}

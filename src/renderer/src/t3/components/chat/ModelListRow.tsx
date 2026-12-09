@@ -104,7 +104,6 @@ export const ModelListRow = memo(function ModelListRow(props: {
             {formatContextWindow(props.contextWindow)}
           </Badge>
         ) : null}
-        <TooltipTrigger>
           <IconButton data-t3-btn variant="ghost" size="md" excludeFromTabOrder onPress={() => {
                   props.onToggleFavorite(props.instanceId, props.slug);
                 }} isDisabled={Boolean(props.disabledReason)} className="t3-model-row__favorite" onKeyDown={(event) => {
@@ -121,8 +120,6 @@ export const ModelListRow = memo(function ModelListRow(props: {
                   )}
                 />
               </IconButton>
-          <Tooltip><TooltipHint label={props.isFavorite ? t("composer.t3.picker.favoriteRemove") : t("composer.t3.picker.favoriteAdd")} /></Tooltip>
-        </TooltipTrigger>
         <CheckIcon
           className={cx("t3-icon--sm", !props.isSelected && "t3-model-row__check--hidden")}
           aria-hidden="true"
