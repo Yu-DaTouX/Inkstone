@@ -13,10 +13,6 @@ export function bundleNeutralTest(options) {
   return bundleTest({ platform: 'neutral', ...options })
 }
 
-export function bundleRendererTest(options) {
-  return bundleNeutralTest({ logLevel: 'silent', jsx: 'automatic', loader: { '.css': 'empty' }, ...options })
-}
-
 export async function importTestBundle(options) {
   const result = await bundleTestInMemory(options)
   const encoded = Buffer.from(result.outputFiles[0].text).toString('base64')
