@@ -108,6 +108,13 @@ function startSummary(run: SubagentRun, note?: string): { data: SubagentRun; sum
   }
 }
 
+export interface SubagentModelChoice {
+  label: string
+  name?: string
+  reasoning?: boolean
+  contextWindow?: number
+}
+
 export interface SubagentServiceDeps {
   codemodeExtension?(): string | undefined
   preambleExtension?(): string | undefined
@@ -122,6 +129,7 @@ export interface SubagentServiceDeps {
   approveAntigravity?: SubagentOptions['approveAntigravity']
   resolveModelApi?(label: string, origin: { sessionId?: string; runId?: string }): Promise<string | undefined>
   resolveModelLabel?(requested: string, context: SubagentCommandContext): Promise<ModelLabelResolution>
+  listModels?(context: SubagentCommandContext): Promise<SubagentModelChoice[]>
   confirmDanger?(
     params: Record<string, unknown>,
     cwd: string,
@@ -229,6 +237,32 @@ export class SubagentService {
     return this.controller
   }
 
+  // 只读：派之前查可用模型与 --model 会命中哪个，用的是和 start 同一套匹配
+  private async models(params: Record<string, unknown>, context: SubagentCommandContext): Promise<{ data?: unknown; summary: Record<string, unknown> }> {
+    const models = await this.deps.listModels?.(context).catch(() => []) ?? []
+    const query = typeof params.query === 'string' ? params.query.trim().slice(0, 200) : ''
+    const resolved = query && this.deps.resolveModelLabel ? await this.deps.resolveModelLabel(query, context) : undefined
+    const needle = query.toLowerCase()
+    const shown = needle ? models.filter((model) => `${model.label} ${model.name ?? ''}`.toLowerCase().includes(needle) || (resolved?.ok && resolved.label === model.label)) : models
+    const line = (model: SubagentModelChoice): string => [model.label, model.name && model.name !== model.label.split('/').pop() ? model.name : '', model.reasoning === false ? pick('不支持思考档', 'no thinking levels') : ''].filter(Boolean).join(' · ')
+    return {
+      data: { query: query || undefined, resolved, sessionModel: context.model, models: shown },
+      summary: {
+        kind: 'subagent',
+        action: 'models',
+        count: shown.length,
+        total: models.length,
+        sessionModel: context.model,
+        ...(query ? { query, match: resolved?.ok ? resolved.label || null : null, ...(resolved && !resolved.ok ? { error: resolved.error } : {}) } : {}),
+        models: shown.slice(0, 60).map(line),
+        note: pick(
+          '只读查询，没有派出子代理。start --model 照抄 match 或列表里的完整名称；不传 --model 时跟随当前会话模型。不传 --thinking 时 DeepSeek V4.1 Flash 用 high，其余用 pi 的 defaultThinkingLevel。',
+          'Read-only lookup; no subagent was started. Copy match or a full name from the list into start --model; without --model the session model is used. Without --thinking, DeepSeek V4.1 Flash uses high and others use pi defaultThinkingLevel.'
+        )
+      }
+    }
+  }
+
   private async startFork(
     ctrl: SubagentController,
     task: string,
@@ -275,6 +309,7 @@ export class SubagentService {
   }
 
   private async run(...[command, params, context, signal]: Parameters<SubagentCommandHost['run']>): ReturnType<SubagentCommandHost['run']> {
+    if (command === 'subagent.models') return this.models(params, context)
     const ctrl = await this.get()
     ctrl.setContext(context)
 

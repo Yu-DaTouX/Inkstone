@@ -359,6 +359,9 @@ models.generateImages() 生成，image() 在结果里展示；生图可能要几
                   "sources":["src/main/agent.ts","src/main/index.ts"],
                   "boundary":"只读，不要改代码",
                   "timeoutMinutes":10}}
+  models [--query <模型名>]       只读：列出可派的已登录模型（完整名称 · 是否支持思考档）与当前会话模型；
+                               --query 用与 start 相同的规则预先核对会命中哪个完整名称（match）或有歧义（error），不派出子代理；
+                               不确定 --model 写法时先查这个，再照抄完整名称 start
   list   [--transcript]          stdout 每个子代理一行 id / 状态 / 最新活动；结果文件默认不含转录
   get    --id <子代理ID> [--final] [--transcript]
                                查看状态、最终结论、改动过的文件与审阅状态；stdout 摘要里的结论只取前 400 字，
@@ -696,7 +699,7 @@ const GROUP_SPECS = {
   },
 
   subagent: {
-    actions: ['start', 'list', 'get', 'status', 'send', 'merge', 'discard', 'stop'],
+    actions: ['start', 'models', 'list', 'get', 'status', 'send', 'merge', 'discard', 'stop'],
     required: {
       start: ['task'],
       get: ['id'],

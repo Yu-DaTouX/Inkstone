@@ -37,6 +37,13 @@ export const BUILTIN_CAPABILITIES: readonly Capability[] = [
     'yan subagent start --task <text> --model <provider/model> [--thinking low|medium|high]'
   ),
   builtin(
+    'subagent.models',
+    '子代理可选模型',
+    '只读：列出可派给子代理的已登录模型；--query 预先核对 start --model 会命中哪个完整名称或是否有歧义，不会派出子代理。选模型时先用它，不要靠反复 start 试错。',
+    'read',
+    'yan subagent models [--query <模型名>]'
+  ),
+  builtin(
     'subagent.list',
     '子代理列表',
     '列出本会话派出的子代理及其状态与耗时（不含其他会话派出的）。',

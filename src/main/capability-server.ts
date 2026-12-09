@@ -118,6 +118,7 @@ export const KNOWN_COMMANDS = new Set([
   'quota.show',
   'subagent.start',
   'subagent.list',
+  'subagent.models',
   'subagent.get',
   'subagent.send',
   'subagent.merge',

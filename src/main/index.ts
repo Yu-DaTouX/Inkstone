@@ -465,6 +465,15 @@ const subagentService: SubagentService = new SubagentService({
     const discovered = await discoverAntigravityModels(context.cwd)
     return discovered.length ? resolveSubagentModelPick(requested, withAntigravity(discovered), context.model) : first
   },
+  listModels: async (context) => {
+    const parent = (context.parentRunId ? runners?.agentOf(context.parentRunId) : null) ??
+      (context.parentSessionId ? runners?.agentForSession(context.parentSessionId) : null) ?? null
+    const models = parent ? await parent.listModels().catch(() => []) : []
+    const pi = models.map((model) => ({ label: `${model.provider}/${model.id}`, name: model.name, reasoning: model.reasoning, contextWindow: model.contextWindow }))
+    if (context.fromAntigravity) return pi.filter((model) => !model.label.startsWith(`${ANTIGRAVITY_PROVIDER}/`))
+    const agy = knownAntigravityModels().map(({ id, name }) => ({ label: `${ANTIGRAVITY_PROVIDER}/${id}`, name }))
+    return [...pi, ...agy.filter((model) => !pi.some((item) => item.label === model.label))]
+  },
   approveAntigravity: async (request, cwd, origin, signal) => {
     const answer = await approvals.askTimed({ ...origin, kind: 'consent', tool: 'Antigravity', title: `Antigravity · ${request.title}`, detail: request.detail, cwd, reasons: [], canRemember: false, onTimeout: 'deny' }, DANGER_CONFIRM_TIMEOUT_MS, signal)
     return answer !== 'timeout' && answer?.choice === 'once'
