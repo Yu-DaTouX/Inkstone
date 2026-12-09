@@ -47,7 +47,7 @@ interface HomeBackgroundText {
 
 const TEXT: Record<'zh-CN' | 'en-US', HomeBackgroundText> = {
   'zh-CN': {
-    group: '首页背景',
+    group: '背景设置',
     mode: '背景',
     modeDesc: '图片只留在这台电脑上，会话里会再淡一些。',
     ascii: '动态字符',
@@ -82,7 +82,7 @@ const TEXT: Record<'zh-CN' | 'en-US', HomeBackgroundText> = {
     failed: '图片读取失败'
   },
   'en-US': {
-    group: 'Home background',
+    group: 'Background settings',
     mode: 'Background',
     modeDesc: 'Stored locally; fainter in sessions.',
     ascii: 'Drifting characters',
