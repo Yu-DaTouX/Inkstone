@@ -97,6 +97,7 @@ export type ComposerTraitsAdapter = {
   unsupportedReason: string | null
   unsupportedShortLabel: string | null
   busy: boolean
+  busyReason: string | null
   select: (value: string) => void
 }
 
@@ -104,7 +105,8 @@ export function selectComposerThinking({ session }: Pick<ReturnType<typeof useSt
   const antigravity = session?.model?.provider === 'antigravity'
   return {
     antigravity,
-    busy: !!session?.isStreaming || !!session?.isCompacting || (antigravity && !!session?.isAgentRunning),
+    // 原生 pi 运行中改档由主进程直接交给 pi，从下一次模型请求生效，不需要在这里锁；只有 Antigravity 后端会在回合进行中拒绝。
+    busy: antigravity && (!!session?.isStreaming || !!session?.isCompacting || !!session?.isAgentRunning),
     sessionId: session?.sessionId ?? '',
     storedLevel: session?.thinkingLevel || 'off',
     options: antigravity ? session?.antigravity?.thinking?.options : undefined
@@ -147,11 +149,12 @@ export function useComposerTraits(): ComposerTraitsAdapter | null {
 
   const select = useCallback(
     (value: string) => {
-      if (antigravity && busy) return
+      if (busy) return
       if (value !== level && sessionId) requestThinkingLevel(sessionId, value)
     },
-    [antigravity, busy, level, sessionId]
+    [busy, level, sessionId]
   )
+  const busyReason = busy ? t('picker.thinkBusyAntigravity') : null
 
   return useMemo(() => descriptor ? {
     descriptor,
@@ -160,6 +163,7 @@ export function useComposerTraits(): ComposerTraitsAdapter | null {
     unsupportedReason,
     unsupportedShortLabel,
     busy,
+    busyReason,
     select
-  } : null, [descriptor, levels, unsupportedReason, unsupportedShortLabel, busy, select])
+  } : null, [descriptor, levels, unsupportedReason, unsupportedShortLabel, busy, busyReason, select])
 }

@@ -95,8 +95,13 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const thinking = { session: { sessionId: 'a', model: { provider: 'local' }, thinkingLevel: 'low' }, thinkingLevels: ['off', 'low'] }
   const thinkingSnapshot = selectComposerThinking(thinking)
   ok(shallow(thinkingSnapshot, selectComposerThinking({ session: { ...thinking.session, messageCount: 100, compaction: { id: 'queued' } } })), '消息计数与无关工具状态不影响思考控件投影')
-  ok(!shallow(thinkingSnapshot, selectComposerThinking({ session: { ...thinking.session, isStreaming: true } })), '流式开始保留忙碌边界')
+  for (const [label, patch] of [['流式输出', { isStreaming: true }], ['工具运行', { isAgentRunning: true }], ['压缩', { isCompacting: true, isStreaming: true }]]) {
+    const running = selectComposerThinking({ session: { ...thinking.session, ...patch } })
+    ok(!running.busy && shallow(thinkingSnapshot, running), `原生 pi ${label}中思考档仍可切换（从下一次模型请求生效）`)
+  }
   ok(!shallow(thinkingSnapshot, selectComposerThinking({ session: { ...thinking.session, thinkingLevel: 'high' } })), '思考档变化仍更新控件')
   const acp = { session: { ...thinking.session, model: { provider: 'antigravity' }, isAgentRunning: true } }
   ok(selectComposerThinking(acp).busy && shallow(currentThinkingLevels(acp), currentThinkingLevels(acp)), 'Antigravity 工具运行仍禁用切换，未知档位按内容相等')
+  ok(selectComposerThinking({ session: { ...acp.session, isAgentRunning: false, isStreaming: true } }).busy, 'Antigravity 流式输出中仍禁用切换')
+  ok(!selectComposerThinking({ session: { ...acp.session, isAgentRunning: false } }).busy, 'Antigravity 空闲时可切换')
 })

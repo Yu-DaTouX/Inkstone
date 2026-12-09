@@ -94,7 +94,7 @@ export function ComposerReasoningPanel({ traits }: { traits: ComposerTraitsAdapt
       data-orientation={narrow ? 'horizontal' : 'vertical'}
     >
       {narrow ? <FluidEffortSlider {...sliderProps} /> : <VerticalEffortSlider {...sliderProps} />}
-      {traits.unsupportedReason ? <p className="composer-model-menu__note">{traits.unsupportedReason}</p> : null}
+      {traits.unsupportedReason ?? traits.busyReason ? <p className="composer-model-menu__note">{traits.unsupportedReason ?? traits.busyReason}</p> : null}
     </div>
   )
 }

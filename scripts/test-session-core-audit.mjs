@@ -363,43 +363,11 @@ console.log('--- A3 重启保护用的完整忙状态 ---')
   await registry.stopAll()
 }
 
-console.log('--- 延后模型切换失败时不发出消息 ---')
-{
-  const sessionId = 'sess-deferred'
-  const sessionFile = join(root, 'deferred.jsonl')
-  const calls = []
-  const model = { provider: 'p', id: 'm', name: 'M' }
-  const { ctl } = controller({ sessionId, sessionFile, cwd: root, isStreaming: false, isCompacting: false }, (type) => {
-    calls.push(type)
-    if (type === 'set_model') return { success: false, error: '模型不可用' }
-    if (type === 'get_state') return { success: true, data: { sessionId, sessionFile, model: { provider: 'old', id: 'old', name: 'Old' }, thinkingLevel: 'off' } }
-    return { success: true, data: {} }
-  })
-  ctl.deferredModelSwitch = { sessionId, model, previousModel: undefined, previousThinkingLevel: 'off' }
-  const failed = await ctl.send('帮我改一下')
-  ok(failed.ok === false && /p\/m/.test(failed.error ?? ''), '切换失败时返回带模型名的失败', failed.error)
-  ok(!calls.includes('prompt'), '切换失败不再发送消息', calls.join(','))
-  ok(calls.includes('set_runtime_config'), '失败的待切换记录已通过 set_runtime_config 清掉', calls.join(','))
-
-  calls.length = 0
-  const okCtl = controller({ sessionId, sessionFile, cwd: root, isStreaming: false, isCompacting: false }, (type) => {
-    calls.push(type)
-    if (type === 'set_model') return { success: true, data: {} }
-    if (type === 'get_state') return { success: true, data: { sessionId, sessionFile, model: { provider: 'p', id: 'm', name: 'M' }, thinkingLevel: 'off' } }
-    return { success: true, data: {} }
-  })
-  okCtl.ctl.deferredModelSwitch = { sessionId, model, previousModel: undefined, previousThinkingLevel: 'off' }
-  const sentOk = await okCtl.ctl.send('帮我改一下')
-  ok(sentOk.ok === true, '切换成功后才发送消息', sentOk.error)
-  ok(calls.includes('set_model') && calls.indexOf('set_model') < calls.indexOf('prompt'), '先切模型再发 prompt', calls.join(','))
-}
-
-console.log('--- set_model 抛错时返回失败、不发消息 ---')
+console.log('--- set_model 抛错时返回失败 ---')
 {
   const sessionId = 'sess-throw'
   const sessionFile = join(root, 'throw.jsonl')
   const calls = []
-  const model = { provider: 'p', id: 'm', name: 'M' }
   const throwing = (type) => {
     calls.push(type)
     if (type === 'set_model') throw new Error('ipc timeout')
@@ -409,13 +377,6 @@ console.log('--- set_model 抛错时返回失败、不发消息 ---')
   const direct = controller({ sessionId, sessionFile, cwd: root, isStreaming: false, isCompacting: false }, throwing)
   const directRes = await direct.ctl.setModel('p', 'm')
   ok(directRes.ok === false && /ipc timeout/.test(directRes.error ?? ''), '直连 setModel 遇到 set_model 抛错时返回失败而不是抛异常', directRes)
-
-  calls.length = 0
-  const deferring = controller({ sessionId, sessionFile, cwd: root, isStreaming: false, isCompacting: false }, throwing)
-  deferring.ctl.deferredModelSwitch = { sessionId, model, previousModel: undefined, previousThinkingLevel: 'off' }
-  const failed = await deferring.ctl.send('帮我改一下')
-  ok(failed.ok === false && /ipc timeout/.test(failed.error ?? ''), '延后切换遇到 set_model 抛错时返回失败', failed.error)
-  ok(!calls.includes('prompt'), '抛错时不发 prompt', calls.join(','))
 }
 
 console.log('--- 换会话后回填保存的排队消息 ---')

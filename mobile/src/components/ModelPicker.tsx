@@ -72,7 +72,7 @@ export function ModelPicker({ sessionId, visible, running = false, onClose, onCh
       <SafeAreaView edges={['bottom', 'left', 'right']} style={{ width: '100%', maxWidth: 640, height: height * 0.78, backgroundColor: p.bg1, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', padding: space[3] }}>
           <Text accessibilityRole="header" style={{ flex: 1, fontFamily: mono, fontSize: font.base, color: p.fgMute }}>{pick('模型', 'Model')}</Text>
-          {pending || running ? <Text style={{ fontSize: font.xs, color: pending ? p.accent : p.fgMute, marginRight: space[2] }}>{pending ? pick('下一条消息生效', 'Applies to next message') : pick('运行中，下一条消息生效', 'Running; applies to next message')}</Text> : null}
+          {pending || running ? <Text style={{ fontSize: font.xs, color: pending ? p.accent : p.fgMute, marginRight: space[2] }}>{pending ? pick('下一次请求生效', 'Applies to next request') : pick('运行中，下一次请求生效', 'Running; applies to next request')}</Text> : null}
           {busy ? <RunDot label={pick('正在切换', 'Switching')} /> : <IconButton name="close" label={pick('关闭模型选择', 'Close model picker')} onPress={onClose} />}
         </View>
         {canThinking ? <View style={{ paddingHorizontal: space[4], flexDirection: 'row', alignItems: 'center' }}>

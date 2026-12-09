@@ -450,13 +450,6 @@ export class AgentController extends EventEmitter {
   private languageExtension?: string
   private userAddressExtension?: string
   private ultracodeExtension?: string
-  private deferredModelSwitch?: {
-    sessionId: string
-    model?: ModelInfo
-    thinkingLevel?: string
-    previousModel?: ModelInfo
-    previousThinkingLevel: string
-  }
   private capabilityGuideExtension?: string
   private phoneToolsExtension?: string
   private computerToolsExtension?: string
@@ -2046,26 +2039,16 @@ export class AgentController extends EventEmitter {
     const availableThinkingLevels = acp ? acp.thinking?.options.map(({ id }) => id) ?? [] : levels.values
     const actualThinkingLevel = acp ? acp.thinking?.current ?? '' : String(data.thinkingLevel ?? 'off')
     const thinkingLevelsStatus = acp ? acp.thinking ? 'known' : 'unknown' : levels.status
-    let deferred = this.deferredModelSwitch?.sessionId === String(data.sessionId ?? '') ? this.deferredModelSwitch : undefined
-    if (deferred && (!deferred.model || modelKeyOf(deferred.model) === modelKeyOf(model)) &&
-      (deferred.thinkingLevel === undefined || deferred.thinkingLevel === actualThinkingLevel)) {
-      this.deferredModelSwitch = undefined
-      deferred = undefined
-    }
-    if (deferred) {
-      deferred.previousModel = model ?? undefined
-      deferred.previousThinkingLevel = actualThinkingLevel
-    }
+    const kept = previous?.sessionId === String(data.sessionId ?? '') ? previous.pendingModelChange : undefined
+    const pendingModelChange = kept && (modelKeyOf(kept.previousModel) !== modelKeyOf(model) || kept.previousThinkingLevel !== actualThinkingLevel) ? kept : undefined
     this.state = {
       sessionId: String(data.sessionId ?? ''),
       sessionFile: data.sessionFile ? String(data.sessionFile) : undefined,
       sessionName: data.sessionName ? String(data.sessionName) : undefined,
-      model: deferred?.model ?? model ?? undefined,
+      model: model ?? undefined,
       ...this.acp.stateFields(),
-      thinkingLevel: deferred?.thinkingLevel ?? actualThinkingLevel,
-      ...(deferred
-        ? { pendingModelChange: { previousModel: model ?? undefined, previousThinkingLevel: actualThinkingLevel } }
-        : {}),
+      thinkingLevel: actualThinkingLevel,
+      ...(pendingModelChange ? { pendingModelChange } : {}),
       availableThinkingLevels,
       thinkingLevelsStatus,
       capabilities: capabilitySnapshot(model, availableThinkingLevels, thinkingLevelsStatus),
@@ -2313,6 +2296,7 @@ export class AgentController extends EventEmitter {
       }
 
       case 'turn_start':
+        this.clearPendingModelChange()
         this.pendingRequestMono = performance.now()
         this.noteRequestAccount()
         break
@@ -2419,6 +2403,7 @@ export class AgentController extends EventEmitter {
         this.pendingRequestMono = undefined
         if (evt.willRetry === true) this.timingContinues = true
         if (evt.willRetry !== true) {
+          this.clearPendingModelChange()
           this.loopGuard.detector = null
           const terminal = this.turn.terminal
           if (terminal === 'stopped' && this.turn.startedMono !== undefined) {
@@ -2500,20 +2485,6 @@ export class AgentController extends EventEmitter {
       case 'model_select':
         void this.refreshStateWithThinkingLevels()
         break
-
-      case 'pending_model_switch_applied': {
-        const deferred = this.deferredModelSwitch
-        this.deferredModelSwitch = undefined
-        void this.refreshStateWithThinkingLevels().then(() => {
-          const state = this.state
-          if (deferred?.model && state?.sessionId === deferred.sessionId && (evt.applied !== true || modelKeyOf(state.model) !== modelKeyOf(deferred.model))) {
-            const label = `${deferred.model.provider}/${deferred.model.id}`
-            this.push({ ch: 'notify', payload: { id: `model-switch-unapplied-${Date.now()}`, method: 'notify', notifyType: 'warning', message: pick(`没能切换到 ${label}，仍在使用原来的模型。`, `Could not switch to ${label}; still using the previous model.`) } })
-          }
-          return this.refreshStats()
-        })
-        break
-      }
 
       case 'session_info_changed': {
         const name = typeof evt.name === 'string' ? evt.name.trim() : ''
@@ -3093,7 +3064,7 @@ export class AgentController extends EventEmitter {
     const normalizedImages = images?.map((i) => ({ data: i.data, mimeType: resolveImageMime(i.mimeType, i.data) }))
     const sendToPi = (): Promise<{ ok: boolean; error?: string }> => {
       const sessionId = this.state?.sessionId
-      return this.withOperation('send', expectGeneration, () => this.withReadyLocalModel(sessionId, autoContinue,
+      return this.withOperation('send', expectGeneration, () => this.withReadyLocalModel(sessionId,
         () => this.withExecutionAdmission(() => this.sendAdmitted(text, normalizedImages, mode, autoContinue))))
     }
     if (this.acp.connection) {
@@ -3105,11 +3076,9 @@ export class AgentController extends EventEmitter {
 
   private async withReadyLocalModel(
     sessionId: string | undefined,
-    autoContinue: AutoContinueScope | undefined,
     send: () => Promise<{ ok: boolean; error?: string }>
   ): Promise<{ ok: boolean; error?: string }> {
-    const currentModel = (): ModelInfo | undefined =>
-      (!autoContinue && !this.executionActive() ? this.deferredModelSwitch?.model : undefined) ?? this.state?.model
+    const currentModel = (): ModelInfo | undefined => this.state?.model
     const model = currentModel()
     const onReady = () => {
       if (isRestoredReadonly()) return Promise.resolve({ ok: false, error: restoredReadonlyMessage() })
@@ -3170,16 +3139,6 @@ export class AgentController extends EventEmitter {
       if (workspaceMutationInProgress(this.cwd)) return { ok: false, error: pick('项目正在回退代码，请稍后发送', 'The project is reverting code. Try sending again shortly') }
       payload.streamingBehavior = mode ?? 'followUp'
       if (autoContinue || isSubagentNotice(text) || isHostTextNotice(text)) payload.automated = true
-      if (!autoContinue && this.deferredModelSwitch && !this.executionActive()) {
-        const wanted = this.deferredModelSwitch
-        const label = wanted.model ? `${wanted.model.provider}/${wanted.model.id}` : wanted.thinkingLevel ? pick(`思考档 ${wanted.thinkingLevel}`, `thinking level ${wanted.thinkingLevel}`) : ''
-        const switched = await this.enqueueCapabilityChange(() => this.applyDeferredModelSwitch())
-          .catch((error: unknown) => ({ ok: false as const, error: error instanceof Error ? error.message : String(error) }))
-        if (!switched.ok) {
-          const detail = switched.error ? `：${switched.error}` : ''
-          return { ok: false, error: pick(`没能切换到 ${label}，消息未发送，草稿已保留${detail}`, `Could not switch to ${label}; message not sent, draft kept${switched.error ? `: ${switched.error}` : ''}`) }
-        }
-      }
       const rpc = this.rpc
       const sessionId = this.state?.sessionId
       const generation = this.capabilityOpts?.runnerGeneration
@@ -4043,79 +4002,60 @@ export class AgentController extends EventEmitter {
     this.autoContinue.invalidate()
     return this.enqueueCapabilityChange(async () => {
       if (provider === ANTIGRAVITY_PROVIDER || this.acp.connection) {
-        if (this.shouldDeferModelSwitch() || this.state?.pendingMessageCount) return { ok: false, error: pick('等当前回复和队列结束后再切换运行后端。', 'Wait for the current reply and queue to finish before switching backends.') }
+        if (this.executionActive() || this.state?.pendingMessageCount) return { ok: false, error: pick('等当前回复和队列结束后再切换运行后端。', 'Wait for the current reply and queue to finish before switching backends.') }
         if (provider === ANTIGRAVITY_PROVIDER) return this.withOperation('reload', undefined, () => this.acp.select(modelId))
         return this.withOperation('reload', undefined, () => this.acp.leaveFor(() => this.applyModel(provider, modelId)))
       }
-      if (this.shouldDeferModelSwitch()) return this.deferModelSwitch({ provider, modelId })
+      if (this.executionActive()) return this.applyWhileRunning({ provider, modelId })
       return this.applyModel(provider, modelId)
     })
   }
 
-  private shouldDeferModelSwitch(): boolean {
-    return this.executionActive() || (!!this.deferredModelSwitch && this.deferredModelSwitch.sessionId === this.state?.sessionId)
-  }
-
-  private async deferModelSwitch(change: { provider?: string; modelId?: string; thinkingLevel?: string }): Promise<{ ok: boolean; error?: string }> {
-    const state = this.state
-    if (!this.rpc || !state?.sessionId) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
-    const sessionId = state.sessionId
-    const current = this.deferredModelSwitch?.sessionId === sessionId ? this.deferredModelSwitch : undefined
-    const previousModel = current ? current.previousModel : state.model
-    const previousThinkingLevel = current ? current.previousThinkingLevel : state.thinkingLevel
-    let model = current?.model
-    if (change.provider && change.modelId) {
-      const found = (await this.listModels()).find((item) => item.provider === change.provider && item.id === change.modelId)
-      if (!found) return { ok: false, error: pick(`模型不可用：${change.provider}/${change.modelId}`, `Model unavailable: ${change.provider}/${change.modelId}`) }
-      model = modelKeyOf(found) === modelKeyOf(previousModel) ? undefined : this.withAssumedWindow(found) ?? found
-    }
-    const requestedLevel = change.thinkingLevel ?? current?.thinkingLevel
-    const thinkingLevel = requestedLevel === previousThinkingLevel ? undefined : requestedLevel
-    if (this.state?.sessionId !== sessionId) return { ok: false, error: pick('会话已切换，设置已取消', 'Session changed; settings change cancelled') }
-    const pending = !!model || thinkingLevel !== undefined
-    this.deferredModelSwitch = pending ? { sessionId, model, thinkingLevel, previousModel, previousThinkingLevel } : undefined
-    const pendingTarget = pending
-      ? {
-          ...(model ? { model: { provider: model.provider, modelId: model.id } } : {}),
-          ...(thinkingLevel ? { thinkingLevel } : {})
+  // pi 每次模型请求前读取 agent.state 的模型与档位，运行中直接设置即从下一次请求起生效（含工具结果之后那次）；正在流式的请求不受影响。
+  private async applyWhileRunning(change: { provider?: string; modelId?: string; thinkingLevel?: string }): Promise<{ ok: boolean; error?: string }> {
+    const rpc = this.rpc
+    const before = this.state
+    if (!rpc || !before?.sessionId) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
+    const sessionId = before.sessionId
+    const previous = before.pendingModelChange ?? { previousModel: before.model, previousThinkingLevel: before.thinkingLevel }
+    const apply = async (): Promise<{ ok: boolean; error?: string }> => {
+      if (this.rpc !== rpc || this.state?.sessionId !== sessionId) return { ok: false, error: pick('会话已切换，设置已取消', 'Session changed; settings change cancelled') }
+      try {
+        if (change.provider && change.modelId) {
+          const res = await rpc.command('set_model', { provider: change.provider, modelId: change.modelId })
+          if (!res.success) return { ok: false, error: res.error }
         }
-      : null
-    await this.rpc.command('set_runtime_config', { pendingModelSwitch: pendingTarget }).catch(() => undefined)
-    const { pendingModelChange: _, ...rest } = this.state
-    this.state = {
-      ...rest,
-      model: model ?? previousModel,
-      thinkingLevel: thinkingLevel ?? previousThinkingLevel,
-      ...(pending ? { pendingModelChange: { previousModel, previousThinkingLevel } } : {})
+        if (change.thinkingLevel) {
+          const res = await rpc.command('set_thinking_level', { level: change.thinkingLevel })
+          if (!res.success) return { ok: false, error: res.error }
+        }
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      }
+      // 只有模型循环在跑时才会有 turn_start / agent_end 来清提示；单独的 ! 命令或手动压缩不标记。
+      if (this.agentRunning && this.state?.sessionId === sessionId) {
+        this.state = { ...this.state, pendingModelChange: previous }
+        this.push({ ch: 'state', payload: this.state })
+      }
+      return { ok: true }
     }
-    this.push({ ch: 'state', payload: this.state })
+    // 本地模型要先起好服务再切，否则下一次请求会打到未启动的端点。
+    const result = change.provider && change.modelId
+      ? await ensureLocalModelReady(change.provider, change.modelId, {
+          onReady: apply,
+          onStarting: (name) => this.push({ ch: 'notify', payload: { id: `local-model-start-${Date.now()}`, method: 'notify', notifyType: 'info',
+            message: pick(`正在启动本地模型「${name}」，就绪后切换…`, `Starting local model "${name}"; switching once it is ready…`) } }),
+          onSwitching: (name) => this.push({ ch: 'notify', payload: { id: `local-model-switch-${Date.now()}`, method: 'notify', notifyType: 'info',
+            message: pick(`正在切换本地模型到「${name}」，就绪后切换…`, `Switching local model to "${name}"; switching once it is ready…`) } })
+        }).catch((error: unknown) => ({ ok: false, error: error instanceof Error ? error.message : String(error) }))
+      : await apply()
+    if (!result.ok) return { ok: false, error: result.error }
+    await this.refreshStateWithThinkingLevels()
+    void this.refreshStats()
     return { ok: true }
   }
 
-  private async applyDeferredModelSwitch(): Promise<{ ok: boolean; error?: string }> {
-    const deferred = this.deferredModelSwitch
-    const rpc = this.rpc
-    if (!deferred || !rpc || deferred.sessionId !== this.state?.sessionId) return { ok: true }
-    this.deferredModelSwitch = undefined
-    await rpc.command('set_runtime_config', { pendingModelSwitch: null }).catch(() => undefined)
-    let error: string | undefined
-    if (deferred.model) {
-      const res = await rpc.command('set_model', { provider: deferred.model.provider, modelId: deferred.model.id })
-      if (!res.success) error = res.error
-    }
-    if (deferred.thinkingLevel) {
-      const res = await rpc.command('set_thinking_level', { level: deferred.thinkingLevel })
-      if (!res.success) error ??= res.error
-    }
-    await this.refreshStateWithThinkingLevels()
-    void this.refreshStats()
-    return error ? { ok: false, error } : { ok: true }
-  }
-
   private clearPendingModelChange(): void {
-    const deferred = this.deferredModelSwitch
-    this.deferredModelSwitch = undefined
-    if (deferred && this.rpc) void this.rpc.command('set_runtime_config', { pendingModelSwitch: null }).catch(() => undefined)
     if (!this.state?.pendingModelChange) return
     const { pendingModelChange: _, ...current } = this.state
     this.state = current
@@ -4128,7 +4068,7 @@ export class AgentController extends EventEmitter {
       if (!this.rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
       if (antigravity !== this.acp.connection) return { ok: false, error: GENERATION_MISMATCH_ERROR }
       if (this.acp.connection) return this.withOperation('reload', undefined, () => this.acp.updateConfig('thinking', level))
-      if (this.shouldDeferModelSwitch()) return this.deferModelSwitch({ thinkingLevel: level })
+      if (this.executionActive()) return this.applyWhileRunning({ thinkingLevel: level })
       const res = await this.rpc.command('set_thinking_level', { level })
       if (res.success) await this.refreshState()
       return res.success ? { ok: true } : { ok: false, error: res.error }
@@ -4248,7 +4188,7 @@ export class AgentController extends EventEmitter {
 
   private async cycleModelNow(dir: 1 | -1): Promise<{ ok: boolean; error?: string; to?: string }> {
     if (!this.rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
-    if (this.shouldDeferModelSwitch()) return this.deferCycleModel(dir)
+    if (this.executionActive()) return this.cycleModelWhileRunning(dir)
     const steps = dir === 1 ? 1 : (await this.nativeCycleLength()) - 1
     if (steps < 1) return { ok: false, error: pick('只有一个可用模型', 'Only one model is available') }
     this.autoContinue.invalidate()
@@ -4264,7 +4204,7 @@ export class AgentController extends EventEmitter {
     return { ok: true, to: landed?.name || landed?.id }
   }
 
-  private async deferCycleModel(dir: 1 | -1): Promise<{ ok: boolean; error?: string; to?: string }> {
+  private async cycleModelWhileRunning(dir: 1 | -1): Promise<{ ok: boolean; error?: string; to?: string }> {
     const models = await this.listModels()
     const scoped = this.nativeRuntime ? (await this.nativeRuntime.getScopedModels()).scopedModels : []
     const available = new Map(models.map(model => [`${model.provider}/${model.id}`, model]))
@@ -4278,24 +4218,24 @@ export class AgentController extends EventEmitter {
     if (!cycle.length || (index !== -1 && cycle.length === 1)) return { ok: false, error: pick('只有一个可用模型', 'Only one model is available') }
     const next = cycle[index === -1 ? (dir === 1 ? 0 : cycle.length - 1) : (index + dir + cycle.length) % cycle.length]!
     this.autoContinue.invalidate()
-    const res = await this.deferModelSwitch({ provider: next.model.provider, modelId: next.model.id, ...(next.thinkingLevel ? { thinkingLevel: next.thinkingLevel } : {}) })
+    const res = await this.applyWhileRunning({ provider: next.model.provider, modelId: next.model.id, ...(next.thinkingLevel ? { thinkingLevel: next.thinkingLevel } : {}) })
     return res.ok ? { ok: true, to: next.model.name || next.model.id } : res
   }
 
-  private async deferCycleThinking(): Promise<{ ok: boolean; error?: string; to?: string }> {
+  private async cycleThinkingWhileRunning(): Promise<{ ok: boolean; error?: string; to?: string }> {
     const state = this.state
     const levels = state?.availableThinkingLevels ?? []
     if (!state?.model?.reasoning || !levels.length) return { ok: false, error: pick('当前模型不支持思考', 'The current model does not support thinking') }
     const next = levels[(levels.indexOf(state.thinkingLevel) + 1) % levels.length]!
     this.autoContinue.invalidate()
-    const res = await this.deferModelSwitch({ thinkingLevel: next })
+    const res = await this.applyWhileRunning({ thinkingLevel: next })
     return res.ok ? { ok: true, to: next } : res
   }
 
   async cycleThinking(): Promise<{ ok: boolean; error?: string; to?: string }> {
     return this.enqueueCapabilityChange(async () => {
       if (!this.rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
-      if (this.shouldDeferModelSwitch()) return this.deferCycleThinking()
+      if (this.executionActive()) return this.cycleThinkingWhileRunning()
       const res = await this.rpc.command<{ level?: string } | null>('cycle_thinking_level')
       if (!res.success) return { ok: false, error: res.error }
       const level = res.data?.level
