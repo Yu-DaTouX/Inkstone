@@ -57,7 +57,13 @@ await runSuite(import.meta.url, async (ok) => {
       ['bash', 'format C:', 'format'],
       ['bash', 'diskpart /s wipe.txt', 'diskpart'],
       ['powershell', 'Format-Volume -DriveLetter D', 'Format-Volume'],
-      ['powershell', 'Clear-Disk -Number 1 -RemoveData', 'Clear-Disk']
+      ['powershell', 'Clear-Disk -Number 1 -RemoveData', 'Clear-Disk'],
+      ['bash', `cmd //c "rd /s /q ${home}"`, 'Git Bash 写法 cmd //c 里的递归删除'],
+      ['bash', 'find ~ -exec rm -rf {} +', 'find -exec rm 用户目录'],
+      ['bash', 'find . -delete', 'find -delete 清空当前目录'],
+      ['bash', 'rm -rf $(cat dirs.txt)', '不加引号的命令替换'],
+      ['bash', 'rm -rf `cat dirs.txt`', '反引号命令替换'],
+      ['powershell', `Get-ChildItem "${home}" -Recurse | Remove-Item -Force`, '上游 -Recurse 的管道删除']
     ]
     for (const [tool, command, label] of hits) {
       const reasons = check(tool, command)
@@ -81,7 +87,11 @@ await runSuite(import.meta.url, async (ok) => {
       ['bash', 'grep -r "rm -rf /" .', '搜索文本'],
       ['bash', 'D=$(mktemp -d); rm -rf "$D"', '变量取自 mktemp'],
       ['bash', 'X=build; rm -rf "$X"/*', '已赋值变量加通配'],
-      ['bash', 'yan terminal run --command "rm -rf /"', '交给宿主检查的终端输入']
+      ['bash', 'yan terminal run --command "rm -rf /"', '交给宿主检查的终端输入'],
+      ['bash', 'cmd //c "rd /s /q build"', 'cmd //c 删项目内目录'],
+      ['bash', 'find . -name "*.tmp" -delete', '带名称过滤的 find -delete'],
+      ['bash', 'find src -type f | wc -l', '不删除的 find'],
+      ['powershell', 'Get-ChildItem dist -Recurse | Remove-Item -Force', '项目内上游 -Recurse 的管道删除']
     ]
     for (const [tool, command, label] of misses) {
       const reasons = check(tool, command)

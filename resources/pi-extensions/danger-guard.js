@@ -246,8 +246,26 @@ function riskyDeleteTarget(targets, cwd, base, filtered = false) {
 }
 
 function recursiveDeleteTarget(cmd, cwd, base = cwd) {
+  const found = findDeleteRoots(cmd)
+  if (found) return riskyDeleteTarget(found.roots.map(driveRootTarget), cwd, base, found.filtered)
   if (!isRecursiveDelete(cmd)) return null
   return riskyDeleteTarget(recursiveDeleteArgs(cmd), cwd, base)
+}
+
+const FIND_EXEC = new Set(['-exec', '-execdir', '-ok', '-okdir'])
+const FIND_FILTERS = new Set(['-name', '-iname', '-path', '-ipath', '-wholename', '-iwholename', '-regex', '-iregex', '-newer', '-mtime', '-mmin', '-atime', '-amin', '-ctime', '-cmin', '-size', '-empty'])
+
+// find -delete / find -exec rm 会删掉起始目录下的整棵树，按递归删除起始目录处理
+function findDeleteRoots(cmd) {
+  if (cmd.head !== 'find') return null
+  const args = cmd.args.map(unquote)
+  const deletes = args.some((arg, i) => arg === '-delete' || (FIND_EXEC.has(arg) && bareName(args[i + 1]) === 'rm'))
+  if (!deletes) return null
+  let i = 0
+  while (i < args.length && /^-[HLP]$/.test(args[i])) i++
+  const roots = []
+  for (; i < args.length && !/^[-(!]/.test(args[i]); i++) roots.push(cmd.args[i])
+  return { roots: roots.length ? roots : ['.'], filtered: args.some((arg) => FIND_FILTERS.has(arg)) }
 }
 
 const LISTING_CHILDREN = new Set(['get-childitem', 'gci', 'ls', 'dir'])
@@ -269,8 +287,10 @@ function listingTargets(text) {
   if (!children && !LISTING_SELF.has(head)) return null
   const targets = []
   let filtered = false
+  let recursive = false
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]
+    if (PS_RECURSE.test(arg)) { recursive = true; continue }
     const colon = /^(-[a-z]+):(.*)$/i.exec(arg)
     const name = (colon ? colon[1] : arg).toLowerCase()
     if (LISTING_FILTERS.has(name)) { filtered = true; if (!colon) i += 1; continue }
@@ -284,12 +304,14 @@ function listingTargets(text) {
     targets.push(...arg.split(',').filter(Boolean))
   }
   const list = targets.length ? targets : ['.']
-  return { targets: list, children, filtered: filtered || list.some((target) => /[*?]/.test(target)) }
+  return { targets: list, children, recursive, filtered: filtered || list.some((target) => /[*?]/.test(target)) }
 }
 
 function pipedDeleteReason(cmd, upstream, cwd, base) {
-  if (upstream === null || cmd.stdinArgs || !DELETE_HEADS.has(cmd.head) || !isRecursiveDelete(cmd) || recursiveDeleteArgs(cmd).length) return null
+  if (upstream === null || cmd.stdinArgs || !DELETE_HEADS.has(cmd.head) || recursiveDeleteArgs(cmd).length) return null
   const listing = listingTargets(upstream)
+  // 上游已 -Recurse 列出整棵树时，下游不带 -Recurse 也等于递归删除
+  if (!isRecursiveDelete(cmd) && !listing?.recursive) return null
   if (!listing) return '递归删除的目标来自管道输入，砚无法判断范围'
   const hit = riskyDeleteTarget(listing.targets.map(driveRootTarget), cwd, base, listing.filtered)
   if (!hit) return null
@@ -304,7 +326,8 @@ const PS_VALUED_FLAGS = ['executionpolicy', 'ep', 'windowstyle', 'inputformat', 
 
 function cmdBody(rest, text) {
   for (const token of rest) {
-    const flag = /^(?:\/[a-z](?::\w+)?)*?\/[ck]/i.exec(token[0])
+    // Git Bash 里 /c 会被 MSYS 转成 C:/，标准写法是 //c
+    const flag = /^(?:\/{1,2}[a-z](?::\w+)?)*?\/{1,2}[ck]/i.exec(token[0])
     if (flag) return text.slice(token.index + flag[0].length)
     if (!token[0].startsWith('/')) return ''
   }
@@ -504,6 +527,14 @@ function shellWords(segment) {
       continue
     }
     if (ch === "'" || ch === '"') { quote = ch; word += ch; has = true; continue }
+    // $(...) 与反引号里的空格不分词，否则「目标只来自命令替换」的判定会被拆散
+    if ((ch === '$' && segment[i + 1] === '(') || ch === '`') {
+      const end = substitutionEnd(segment, i)
+      word += segment.slice(i, end)
+      has = true
+      i = end - 1
+      continue
+    }
     if (/\s/.test(ch)) {
       if (has) words.push(word)
       word = ''
@@ -515,6 +546,19 @@ function shellWords(segment) {
   }
   if (has) words.push(word)
   return words
+}
+
+function substitutionEnd(text, start) {
+  if (text[start] === '`') {
+    const close = text.indexOf('`', start + 1)
+    return close < 0 ? text.length : close + 1
+  }
+  let depth = 0
+  for (let i = start + 1; i < text.length; i++) {
+    if (text[i] === '(') depth++
+    else if (text[i] === ')' && --depth === 0) return i + 1
+  }
+  return text.length
 }
 
 function deleteCommand(segment) {
@@ -698,9 +742,9 @@ function criticalTarget(raw, { base, cwd, vars, recursive, head }) {
 }
 
 function pipedCriticalTargets(cmd, targets, upstream, recursive) {
-  if (upstream === null || cmd.stdinArgs || !recursive || targets.length) return []
+  if (upstream === null || cmd.stdinArgs || targets.length) return []
   const listing = listingTargets(upstream)
-  if (!listing || listing.filtered) return []
+  if (!listing || listing.filtered || (!recursive && !listing.recursive)) return []
   return listing.targets.map((target) => (listing.children ? `${target.replace(/[\\/]+$/, '')}/*` : target))
 }
 
@@ -712,6 +756,11 @@ function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix') {
   let base = start
   for (const { text: segment, upstream } of pipedSegments(command)) {
     const cmd = deleteCommand(segment)
+    const found = findDeleteRoots(cmd)
+    for (const raw of found && !found.filtered ? found.roots : []) {
+      const hit = criticalTarget(raw, { base, cwd, vars, recursive: true, head: 'rm' })
+      if (hit) reasons.push(hit)
+    }
     if (DELETE_HEADS.has(cmd.head)) {
       const recursive = isRecursiveDelete(cmd)
       const targets = deleteTargets(cmd)
