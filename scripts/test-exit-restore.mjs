@@ -56,6 +56,8 @@ await check('写入后能读回，并按白名单收敛字段', async () => {
   assert.equal(snapshot.runners[0].conn, 'ready')
   assert.equal('isActive' in snapshot.runners[0], false)
   assert.equal('text' in snapshot.runners[0], false)
+  await writeExitSnapshot('save', [status({ running: true })])
+  assert.equal((await readExitSnapshot()).runners[0].running, true)
 })
 
 await check('坏 JSON 视为没有快照', async () => {

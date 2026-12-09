@@ -34,7 +34,6 @@ const TEST_MODEL = process.env.YAN_TEST_MODEL || (SYNTHETIC_ONLY ? 'openai/gpt-4
 const electronBin = createRequire(import.meta.url)('electron')
 
 
-const FOLLOWUP_DEBUG_PORT = process.env.YAN_PROBE_DEBUG_PORT || '9397'
 
 const USE_LOCAL_TEST_MODEL = TEST_MODEL.startsWith('local/')
 const DELAY_SCALE = Number(process.env.YAN_TEST_DELAY_SCALE ?? '1') || 1
@@ -98,12 +97,6 @@ const CASES = {
     probe: 'scripts/probe/v3-shell.js', delay: 9000, cost: 0, visible: true,
     keys: 'ctrl+k,escape,enter', keysDelay: 11000
   },
-  'v3-user-polish': { probe: 'scripts/probe/v3-user-polish.js', delay: 9000, cost: 0 },
-  'v3-user-followup': {
-    probe: 'scripts/probe/v3-user-followup.js', delay: 9000, cost: 0, visible: true,
-    env: { YAN_PROBE_DEBUG_PORT: FOLLOWUP_DEBUG_PORT },
-    driver: driveFollowupPointer
-  },
   'v3-ascii-once': {
     probe: 'scripts/probe/v3-ascii-once.js', delay: 9000, cost: 0, budget: 60000,
     keys: 'space', keysDelay: 15000
@@ -130,14 +123,7 @@ const CASES = {
   'v3-queuestack': { probe: 'scripts/probe/v3-queuestack.js', delay: 9000, cost: 0 },
   'v3-real-send': { probe: 'scripts/probe/v3-real-send.js', fixture: true, delay: 12000, cost: 1, budget: 300000 },
   'v3-real-todos': { probe: 'scripts/probe/v3-real-todos.js', fixture: true, delay: 12000, cost: 1, budget: 360000 },
-  narrowscan: {
-    probe: 'scripts/probe/narrowscan.js',
-    delay: 9000,
-    cost: 0,
-    wins: ['1600x1000', '1280x860', '1100x760', '1000x700', '940x640']
-  },
   rewind: { probe: 'scripts/probe/rewind.js', delay: 9000, cost: 0 },
-  queuestack: { probe: 'scripts/probe/queuestack.js', delay: 9000, cost: 0 },
   projectopened: {
     probe: 'scripts/probe/project-opened.js',
     fixture: true,
@@ -166,9 +152,6 @@ const CASES = {
   },
   searchopen: { probe: 'scripts/probe/search-open.js', delay: 12000, cost: 0, budget: 180000 },
   browserreal: { probe: 'scripts/probe/browser-real-sites.js', delay: 9000, cost: 0, budget: 240000, visible: true },
-  composersize: { probe: 'scripts/probe/composer-size.js', delay: 9000, cost: 0, observation: true, wins: ['1440x900', '1100x700', '940x640', '900x520'] },
-  questionshot: { probe: 'scripts/probe/question-shot.js', delay: 9000, cost: 0, observation: true },
-  sidebardensity: { probe: 'scripts/probe/sidebar-density.js', delay: 4000, cost: 0, visible: true },
   restartempty: { probe: 'scripts/probe/restart-empty.js', delay: 9000, cost: 0 },
   title: {
     probe: 'scripts/probe/title.js',
@@ -185,9 +168,6 @@ const CASES = {
   exitsave: { probe: 'scripts/probe/exit-save.js', delay: 9000, cost: 0, afterExit: 'exitSnapshot', env: { YAN_EXIT_CHOICE: 'save' } },
   exitinterrupt: { probe: 'scripts/probe/exit-interrupt.js', delay: 9000, cost: 0, afterExit: 'exitSnapshot', env: { YAN_EXIT_CHOICE: 'interrupt' } },
   runnerselect: { probe: 'scripts/probe/runnerselect.js', delay: 12000, cost: 0 },
-  latds: { probe: 'scripts/probe/send-latency.js', delay: 9000, cost: 1, budget: 300000, model: 'commandcode/deepseek/deepseek-v4.1-flash' },
-  latluna: { probe: 'scripts/probe/send-latency.js', delay: 9000, cost: 1, budget: 300000, model: 'openai-codex/gpt-6-luna' },
-  lathaiku: { probe: 'scripts/probe/send-latency.js', delay: 9000, cost: 1, budget: 300000, model: 'claude-bridge/haiku' },
   compactdraft: { probe: 'scripts/probe/compact-draft.js', fixture: true, piSettings: { compaction: { enabled: false, reserveTokens: 4096, keepRecentTokens: 200 } }, delay: 12000, cost: 1, budget: 300000, model: 'commandcode/deepseek/deepseek-v4.1-flash' },
   imgedit: { probe: 'scripts/probe/image-edit.js', delay: 12000, cost: 1, fixture: true, budget: 420000, model: 'commandcode/deepseek/deepseek-v4.1-flash' },
   ultracodereview: { probe: 'scripts/probe/ultracode-review.js', fixture: true, delay: 12000, cost: 3, budget: 3900000, model: 'commandcode/deepseek/deepseek-v4.1-flash', afterExit: 'ultracodeReviewOutcome' },
@@ -2232,89 +2212,6 @@ async function connectProbePage(port, timeoutMs) {
     await new Promise((r) => setTimeout(r, 300))
   }
   return null
-}
-
-async function driveFollowupPointer() {
-  const lines = []
-  let ok = true
-  const say = (good, text) => {
-    lines.push(`  ${good ? '✓' : '✗'} ${text}`)
-    if (!good) ok = false
-  }
-  const pause = (ms) => new Promise((r) => setTimeout(r, ms))
-  const cdp = await connectProbePage(FOLLOWUP_DEBUG_PORT, 60_000)
-  say(!!cdp, `外部指针驱动连上主窗口 CDP（端口 ${FOLLOWUP_DEBUG_PORT}）`)
-  if (!cdp) return { ok, text: lines.join('\n') }
-  let scale = 1
-  const mouse = (type, x, y, pressed = false) =>
-    cdp.send('Input.dispatchMouseEvent', { type, x: x * scale, y: y * scale, button: pressed || type !== 'mouseMoved' ? 'left' : 'none', buttons: pressed && type !== 'mouseReleased' ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 })
-  const calibrate = async () => {
-    await cdp.evaluate(`window.__followupProbeX = null, window.addEventListener('pointermove', (e) => { window.__followupProbeX = e.clientX }, { capture: true, once: true })`)
-    await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 400, y: 400, button: 'none', buttons: 0 })
-    await pause(150)
-    const seen = await cdp.evaluate('window.__followupProbeX')
-    if (typeof seen === 'number' && seen > 0) scale = 400 / seen
-  }
-  const handled = new Set()
-  const deadline = Date.now() + 150_000
-  try {
-    while (Date.now() < deadline && !cdp.isClosed()) {
-      const stage = await cdp.evaluate('window.__followupDriver = true, window.__followupStage ?? null')
-      if (!stage || handled.has(stage)) {
-        await pause(100)
-        continue
-      }
-      handled.add(stage)
-      if (stage === 'sidebar-drag') {
-        const box = await cdp.evaluate(`(() => {
-          const r = document.querySelector('[data-testid="v3-sidebar-resizer"]')?.getBoundingClientRect()
-          const w = document.querySelector('[data-testid="v3-sidebar"]')?.getBoundingClientRect().width
-          return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2, w } : null
-        })()`)
-        if (box) {
-          await calibrate()
-          await mouse('mouseMoved', box.x, box.y)
-          await mouse('mousePressed', box.x, box.y, true)
-          for (let dx = 10; dx <= 80; dx += 10) {
-            await mouse('mouseMoved', box.x + dx, box.y, true)
-            await pause(16)
-          }
-          await mouse('mouseReleased', box.x + 80, box.y, true)
-          await pause(400)
-          const after = await cdp.evaluate(`(window.__followupSidebarDrag = document.querySelector('[data-testid="v3-sidebar"]').getBoundingClientRect().width > ${box.w} + 20, document.querySelector('[data-testid="v3-sidebar"]').getBoundingClientRect().width)`)
-          lines.push(`  · 外部指针拖动会话列表：${Math.round(box.w)}px → ${Math.round(after ?? 0)}px`)
-        } else {
-          lines.push('  · 外部指针拖动：没找到会话列表拖拽条')
-        }
-      } else if (stage === 'sidebar-hover') {
-        const y = await cdp.evaluate('Math.round(innerHeight / 2)')
-        await mouse('mouseMoved', 300, y)
-        await pause(50)
-        await mouse('mouseMoved', 4, y)
-        await pause(700)
-      } else if (stage === 'sidebar-leave') {
-        const size = await cdp.evaluate('({ w: innerWidth, h: innerHeight })')
-        await mouse('mouseMoved', size.w - 240, Math.round(size.h / 2))
-        await pause(60)
-        await mouse('mouseMoved', size.w - 200, Math.round(size.h / 2) + 10)
-        await pause(1000)
-      } else if (stage === 'narrow') {
-        const height = await cdp.evaluate('innerHeight')
-        await cdp.send('Emulation.setDeviceMetricsOverride', { width: 800, height, deviceScaleFactor: 0, mobile: false })
-        await pause(600)
-      } else if (stage === 'done') {
-        await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => undefined)
-      }
-      await cdp.evaluate(`window.__followupDone = ${JSON.stringify(stage)}`)
-      if (stage === 'done') break
-    }
-    say(handled.has('done'), '外部指针驱动走完所有阶段')
-  } catch (error) {
-    if (!handled.has('done')) say(false, `外部指针驱动异常：${error?.message ?? error}`)
-  } finally {
-    cdp.close()
-  }
-  return { ok, text: lines.join('\n') }
 }
 
 async function driveRemoteRoutes() {

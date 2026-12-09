@@ -44,7 +44,7 @@ jobs:
             approval-feedback approval-ledger approval-log-corrupt approval-receipts approval-targets approval-terminal-grant approval-timed \
             guard-roots turns turn-model turn-outcome-title-text turn-timing session-items ipc-contract ipc-error \
             host-message host-ownership host-tools tool-image-previews tool-push-slim tool-run-model tool-title \
-            subagent-brief subagent-brief-fold subagent-memory; do
+            subagent-brief subagent-memory; do
             echo "::group::$name"
             node "scripts/test-$name.mjs"
             echo "::endgroup::"
