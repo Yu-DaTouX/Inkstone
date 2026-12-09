@@ -1,11 +1,11 @@
-import './lib/test-isolate.mjs'
+import '../../lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { applyRequest, classifyWorkflow, toApiPrompt } from '../integrations/comfyui/workflow.mjs'
-import { comfyGenerate, loadVideoSource } from '../integrations/comfyui/generation.mjs'
-import { createComfyService } from '../integrations/comfyui/service.mjs'
+import { applyRequest, classifyWorkflow, toApiPrompt } from '../../../integrations/comfyui/workflow.mjs'
+import { comfyGenerate, loadVideoSource } from '../../../integrations/comfyui/generation.mjs'
+import { createComfyService } from '../../../integrations/comfyui/service.mjs'
 
 const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom'), Buffer.alloc(16)])
 const V2V = 'v2v — 视频转视频(Video to Video)'

@@ -1,5 +1,5 @@
-import { readFile } from 'node:fs/promises'
 import { runSuite } from './lib/test-suite.mjs'
+import { readFile } from 'node:fs/promises'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { toastShiftDeltas, boxesOverlap, toastTextClipped } = await compile('src/renderer/src/ui/toast-layout.ts')

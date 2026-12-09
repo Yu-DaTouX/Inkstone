@@ -44,11 +44,11 @@ const context = vm.createContext({
   SYNTHETIC_ONLY: true, join, homedir: () => 'personal-home', mkdirSync() {},
   existsSync: fail, copyFileSync: fail, readdirSync: fail, statSync: fail,
   process: { env: { YAN_TEST_EXTRA_SESSIONS: 'personal.jsonl' } }, console,
-  writeTodoSession: count, writeBranchFamily: () => { writes += 3 }, writePlainSession: count
+  writeBranchFamily: () => { writes += 3 }, writePlainSession: count
 })
 vm.runInContext(seed.getText(ast), context)
-assert.equal(vm.runInContext("seedSessions('temporary-sessions')", context), 6)
-assert.equal(writes, 6)
+assert.equal(vm.runInContext("seedSessions('temporary-sessions')", context), 5)
+assert.equal(writes, 5)
 console.log('live-synthetic-isolation: selection, credentials/environment stripping and synthetic-only session seed passed')
 
 const probeDirectory = new URL('./probe/', import.meta.url)

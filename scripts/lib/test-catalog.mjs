@@ -18,9 +18,6 @@ export const excludedScripts = {
   'test-browser-frame-network': 'on-demand-npm-run-test-ondemand',
   'test-browser-popup-live': 'needs-direct-chromium-connection-without-pinned-guard',
   'test-userbrowser-live': 'needs-real-browsers-and-hkcu-native-messaging-registry',
-  'test-comfyui-video': 'helper-module-of-test-comfyui-plugin',
-  'test-comfyui-workflows': 'helper-module-of-test-comfyui-plugin',
-  'test-comfyui-idle': 'helper-module-of-test-comfyui-plugin',
   'test-fake-model-workflow-e2e': 'spawns-pi-runtime-against-local-fake-model'
 }
 

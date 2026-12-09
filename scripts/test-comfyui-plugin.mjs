@@ -8,10 +8,10 @@ import { comfyImage, comfyAbortRequests, loadSources } from '../integrations/com
 import { comfyLaunchCommand, findLaunchableComfy, comfyStatus, comfyQueueBusy } from '../integrations/comfyui/launcher.mjs'
 import { createServer } from 'node:http'
 import extension from '../integrations/comfyui/extension.mjs'
-import { runComfyWorkflowTests } from './test-comfyui-workflows.mjs'
-import { runComfyVideoTests, directorWorkflow } from './test-comfyui-video.mjs'
+import { runComfyWorkflowTests } from './helpers/comfyui/workflows.mjs'
+import { runComfyVideoTests, directorWorkflow } from './helpers/comfyui/video.mjs'
 import { runComfyRawTests } from './test-comfyui-raw.mjs'
-import { runComfyIdleTests } from './test-comfyui-idle.mjs'
+import { runComfyIdleTests } from './helpers/comfyui/idle.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'inkstone-comfy-plugin-'))
 const oldEnv = { ...process.env }, originalFetch = globalThis.fetch

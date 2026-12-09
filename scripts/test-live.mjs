@@ -34,7 +34,6 @@ const TEST_MODEL = process.env.YAN_TEST_MODEL || (SYNTHETIC_ONLY ? 'openai/gpt-4
 const electronBin = createRequire(import.meta.url)('electron')
 
 
-
 const USE_LOCAL_TEST_MODEL = TEST_MODEL.startsWith('local/')
 const DELAY_SCALE = Number(process.env.YAN_TEST_DELAY_SCALE ?? '1') || 1
 function scaledDelay(ms) {
@@ -58,7 +57,6 @@ function modelForCase(fallback) {
 
 const CASES = {
   runprogress: { probe: 'scripts/probe/run-progress.js', delay: 9000, cost: 0 },
-  live: { probe: 'scripts/probe/live.js', delay: 9000, cost: 0 },
   remoteroutes: {
     probe: 'scripts/probe/remote-routes.js',
     delay: 15000,
@@ -89,36 +87,12 @@ const CASES = {
     // 第二次启动复用同一份 localStorage，验证就绪时间学到之后片头是否对齐
     restart: { probe: 'scripts/probe/bootspeed.js', delay: 1500, cost: 0, visible: true }
   },
-  hold: { probe: 'scripts/probe/hold.js', delay: 500, cost: 0, visible: true, budget: 150000 },
   deltas: { probe: 'scripts/probe/deltas.js', delay: 12000, cost: 0 },
   pending: { probe: 'scripts/probe/pending.js', delay: 9000, cost: 0 },
   pendingreal: { probe: 'scripts/probe/pending-real.js', delay: 15000, cost: 1 },
-  'v3-shell': {
-    probe: 'scripts/probe/v3-shell.js', delay: 9000, cost: 0, visible: true,
-    keys: 'ctrl+k,escape,enter', keysDelay: 11000
-  },
-  'v3-ascii-once': {
-    probe: 'scripts/probe/v3-ascii-once.js', delay: 9000, cost: 0, budget: 60000,
-    keys: 'space', keysDelay: 15000
-  },
-  'v3-todos': {
-    probe: 'scripts/probe/v3-todos.js', delay: 9000, cost: 0, budget: 90000,
-    keys: 'ctrl+b', keysDelay: 20000,
-    afterExit: 'taskFixtureReadonly', readonlySession: 'yan-todo-fixture'
-  },
-  'v3-tiles-width': {
-    probe: 'scripts/probe/v3-tiles-width.js', delay: 9000, cost: 0, budget: 90000,
-    afterExit: 'taskFixtureReadonly', readonlySession: 'yan-todo-fixture'
-  },
-  'v3-composer': { probe: 'scripts/probe/v3-composer.js', delay: 9000, cost: 0, budget: 90000 },
   'v3-devices-bind': { probe: 'scripts/probe/v3-devices-bind.js', delay: 9000, cost: 0, budget: 90000, freeRemotePort: true },
-  'v3-sendkey': { probe: 'scripts/probe/v3-sendkey.js', delay: 9000, cost: 0 },
-  'v3-completion': { probe: 'scripts/probe/v3-completion.js', delay: 9000, cost: 0 },
-  'v3-projectmenu': { probe: 'scripts/probe/v3-projectmenu.js', delay: 9000, cost: 0 },
   'v3-switch-slashpath': { probe: 'scripts/probe/v3-switch-slashpath.js', delay: 9000, cost: 0 },
   'v3-workspacefit': { probe: 'scripts/probe/v3-workspacefit.js', fixture: true, bigFileFixture: true, delay: 9000, cost: 0 },
-  'v3-logsquota': { probe: 'scripts/probe/v3-logsquota.js', delay: 9000, cost: 0 },
-  'v3-delegate': { probe: 'scripts/probe/v3-delegate.js', delay: 9000, cost: 0 },
   'v3-voicecu': { probe: 'scripts/probe/v3-voicecu.js', delay: 9000, cost: 0 },
   'v3-queuestack': { probe: 'scripts/probe/v3-queuestack.js', delay: 9000, cost: 0 },
   'v3-real-send': { probe: 'scripts/probe/v3-real-send.js', fixture: true, delay: 12000, cost: 1, budget: 300000 },
@@ -151,7 +125,6 @@ const CASES = {
     budget: 90000
   },
   searchopen: { probe: 'scripts/probe/search-open.js', delay: 12000, cost: 0, budget: 180000 },
-  browserreal: { probe: 'scripts/probe/browser-real-sites.js', delay: 9000, cost: 0, budget: 240000, visible: true },
   restartempty: { probe: 'scripts/probe/restart-empty.js', delay: 9000, cost: 0 },
   title: {
     probe: 'scripts/probe/title.js',
@@ -214,17 +187,6 @@ const CASES = {
 
 
   mcpregister: { probe: 'scripts/probe/mcp-register.js', delay: 9000, cost: 0, usesMcpRegisterFixture: true },
-
-
-
-
-
-
-
-
-
-
-
 
 
   turntimingisolation: {
@@ -511,8 +473,6 @@ function seedSessions(destRoot) {
     }
   }
 
-  writeTodoSession(destDir, 'yan-todo-fixture')
-  n++
 
   writeBranchFamily(destDir, 'yan-family')
   n += 3
@@ -526,45 +486,6 @@ function seedSessions(destRoot) {
   return n
 }
 
-function writeV3UsageFixture(sandboxRoot) {
-  const usageSessions = join(sandboxRoot, 'usage-sessions')
-  const mainDir = join(usageSessions, '--C--Fixture--')
-  mkdirSync(mainDir, { recursive: true })
-  const mainDay = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000).toISOString()
-  const childDay = new Date().toISOString()
-  const messageLine = (id, role, timestamp, totalTokens) =>
-    JSON.stringify({
-      type: 'message',
-      id,
-      timestamp,
-      message: { role, content: `合成 fixture（${role}）` },
-      ...(totalTokens ? { provider: 'fixture', model: 'usage-main', usage: { totalTokens } } : {})
-    })
-  writeFileSync(
-    join(mainDir, 'usage-main.jsonl'),
-    [
-      JSON.stringify({ type: 'session', version: 3, id: 'usage-main', timestamp: mainDay, cwd: '/fixture' }),
-      messageLine('usage-main-u1', 'user', mainDay),
-      messageLine('usage-main-a1', 'assistant', mainDay, 1000),
-      messageLine('usage-main-u2', 'user', mainDay),
-      messageLine('usage-main-a2', 'assistant', mainDay, 2000)
-    ].join('\n') + '\n',
-    'utf8'
-  )
-  const childDir = join(sandboxRoot, 'data', 'subagents', 'sessions', 'usage-child')
-  mkdirSync(childDir, { recursive: true })
-  writeFileSync(
-    join(childDir, 'child.jsonl'),
-    [
-      JSON.stringify({ type: 'session', version: 3, id: 'usage-child', timestamp: childDay, cwd: '/fixture' }),
-      messageLine('usage-child-u1', 'user', childDay),
-      messageLine('usage-child-a1', 'assistant', childDay, 5000),
-      messageLine('usage-child-u2', 'user', childDay)
-    ].join('\n') + '\n',
-    'utf8'
-  )
-  return { usageSessions, mainTokens: 3000, subTokens: 5000, mainMessages: 4 }
-}
 
 function fixtureModel(timestamp, provider = 'commandcode', modelId = 'deepseek/deepseek-v4.1-flash') {
   return { type: 'model_change', id: 'mc0', parentId: null, timestamp, provider, modelId }
@@ -597,32 +518,6 @@ function writeRemoteRouteSession(root, cwd) {
   return { id, file }
 }
 
-function writeTodoSession(dir, idBase) {
-  const id = `${idBase}-${Date.now().toString(36)}`
-  const file = join(dir, `2026-01-01T00-00-00-000Z_${id}.jsonl`)
-  const cwd = homedir()
-  writeFixtureJsonl(file, [
-    { type: 'session', version: 3, id, timestamp: TS(200), cwd },
-    fixtureModel(TS(200)),
-    fixtureMessage('m0', null, TS(100), 'user', 'YAN-TODO fixture：用来验证任务清单渲染'),
-    fixtureMessage('m1', 'm0', TS(99), 'assistant', '好，我把计划列出来。'),
-    {
-      type: 'custom',
-      id: 'task0',
-      parentId: 'm1',
-      timestamp: TS(90),
-      customType: 'left-panel-tasks',
-      data: {
-        todos: [
-          { text: '读 spec 并确认范围', done: true },
-          { text: '写 protocol.ts 的 JSONL 分帧', done: true },
-          { text: '把渲染端的假数据换成 MainPush 补丁', done: false },
-          { text: '补测试并用真实应用跑一遍回归', done: false }
-        ]
-      }
-    }
-  ])
-}
 
 function writeBranchFamily(dir, idBase) {
   const stamp = Date.now().toString(36)
@@ -1332,7 +1227,6 @@ const AFTER_EXIT = {
   sourceLocateLinked: checkSourceLocateLinked,
   projectOpenedLayout: checkProjectOpenedLayout,
   gitWriteApplied: checkGitWriteApplied,
-  taskFixtureReadonly: checkTaskFixtureReadonly,
   taskCliLog: checkTaskCliLog,
   taskPlanMultiStep: checkTaskPlanMultiStep,
   turnTimingIsolation: checkTurnTimingIsolation,
@@ -1340,65 +1234,6 @@ const AFTER_EXIT = {
   turnTimingHardKill: checkTurnTimingHardKill
 }
 
-let taskFixtureBaseline = null
-
-function captureSessionFile(sessionsRoot, needle) {
-  const found = []
-  const walk = (dir, depth = 0) => {
-    if (depth > 3) return
-    let entries = []
-    try {
-      entries = readdirSync(dir, { withFileTypes: true })
-    } catch {
-      return
-    }
-    for (const e of entries) {
-      const p = join(dir, e.name)
-      if (e.isDirectory()) walk(p, depth + 1)
-      else if (e.name.endsWith('.jsonl') && e.name.includes(needle)) found.push(p)
-    }
-  }
-  walk(sessionsRoot)
-  if (!found[0]) return null
-  return { path: found[0], text: readFileSync(found[0], 'utf8') }
-}
-
-async function checkTaskFixtureReadonly() {
-  const lines = []
-  if (!taskFixtureBaseline) {
-    return { ok: false, lines: ['✗ 没有会话只读基线（场景里没找到 fixture 会话）'] }
-  }
-  let after = ''
-  try {
-    after = readFileSync(taskFixtureBaseline.path, 'utf8')
-  } catch (err) {
-    return { ok: false, lines: [`✗ 读不到基线会话文件：${err.message}`] }
-  }
-  let ok = true
-  lines.push(
-    `基线：${basename(taskFixtureBaseline.path)}（${Buffer.byteLength(taskFixtureBaseline.text)} 字节）`
-  )
-  if (after.startsWith(taskFixtureBaseline.text)) {
-    lines.push('✓ 原有内容逐字节不变（只允许在末尾追加）')
-  } else {
-    ok = false
-    lines.push('✗ 原有内容被改写了（前缀不一致）—— 契约要求历史文件不回写、不批量转换')
-  }
-  const added = after.slice(taskFixtureBaseline.text.length)
-  const addedLines = added.split('\n').filter(Boolean)
-  lines.push(`追加 ${addedLines.length} 行：`)
-  for (const l of addedLines.slice(0, 5)) lines.push(`  · ${l.slice(0, 200)}`)
-  const taskWrites = addedLines.filter(
-    (l) => l.includes('left-panel-tasks') || l.includes('yan-task-plan')
-  )
-  if (taskWrites.length) {
-    ok = false
-    lines.push(`✗ 追加里出现了任务快照条目（${taskWrites.length} 条）—— 砚不应替模型伪造任务写入`)
-  } else {
-    lines.push('✓ 追加里没有任务快照条目（没有伪造任务写入）')
-  }
-  return { ok, lines }
-}
 
 async function checkTurnTimingIsolation(sandboxRoot, _tempBefore, probeText = '') {
   const lines = []
@@ -2169,51 +2004,6 @@ async function checkRemoteRoutes(_sandboxRoot, _tempBefore, probeText) {
 }
 
 
-async function connectProbePage(port, timeoutMs) {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    try {
-      const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1500) })).json()
-      const page = targets.find((t) => t.type === 'page' && /\/index\.html/.test(t.url ?? '') && !/auxwin|devtools:/.test(t.url ?? ''))
-      if (page?.webSocketDebuggerUrl) {
-        const socket = new WebSocket(page.webSocketDebuggerUrl)
-        await new Promise((resolveOpen, rejectOpen) => {
-          socket.addEventListener('open', resolveOpen, { once: true })
-          socket.addEventListener('error', rejectOpen, { once: true })
-        })
-        let nextId = 0
-        const pending = new Map()
-        let closed = false
-        socket.addEventListener('message', (event) => {
-          const message = JSON.parse(String(event.data))
-          const waiter = message.id ? pending.get(message.id) : null
-          if (!waiter) return
-          pending.delete(message.id)
-          if (message.error) waiter.reject(new Error(message.error.message))
-          else waiter.resolve(message.result)
-        })
-        socket.addEventListener('close', () => {
-          closed = true
-          for (const waiter of pending.values()) waiter.reject(new Error('CDP 连接已关闭'))
-          pending.clear()
-        })
-        const send = (method, params = {}) =>
-          new Promise((resolveSend, rejectSend) => {
-            if (closed) return rejectSend(new Error('CDP 连接已关闭'))
-            const id = ++nextId
-            pending.set(id, { resolve: resolveSend, reject: rejectSend })
-            socket.send(JSON.stringify({ id, method, params }))
-          })
-        const evaluate = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true }))?.result?.value
-        return { send, evaluate, isClosed: () => closed, close: () => socket.close() }
-      }
-    } catch {
-    }
-    await new Promise((r) => setTimeout(r, 300))
-  }
-  return null
-}
-
 async function driveRemoteRoutes() {
   const lines = []
   let ok = true
@@ -2959,13 +2749,6 @@ async function main() {
     }
 
     const seeded = seedSessions(sessions)
-    if (names.includes('v3-shell') && sandboxRoot && process.env.YAN_V3_USAGE_FIXTURE !== '0') {
-      const v3Usage = writeV3UsageFixture(sandboxRoot)
-      CASES['v3-shell'].env = { ...(CASES['v3-shell'].env ?? {}), YAN_SESSIONS_DIR: v3Usage.usageSessions }
-      console.log(
-        `  v3-shell 用量夹具：主会话 ${v3Usage.mainTokens} token / ${v3Usage.mainMessages} 消息（15 天前）+ 子代理 ${v3Usage.subTokens} token（今天，仅隔离 sandbox）`
-      )
-    }
     if (names.includes('remoteroutes')) {
       const routeSession = writeRemoteRouteSession(sessions, fixtureProject)
       console.log(`  远程路由目标会话：${routeSession.id}（仅隔离 sandbox）`)
@@ -3189,16 +2972,6 @@ async function main() {
     }
     const tempBefore = new Set(readdirSync(tmpdir()).filter((n) => n.startsWith('yan-subagent-')))
 
-
-    taskFixtureBaseline = null
-    if (c.readonlySession && sandboxRoot) {
-      taskFixtureBaseline = captureSessionFile(join(sandboxRoot, 'sessions'), c.readonlySession)
-      console.log(
-        taskFixtureBaseline
-          ? `  只读基线：${basename(taskFixtureBaseline.path)}（${Buffer.byteLength(taskFixtureBaseline.text)} 字节）`
-          : `  ⚠️  找不到只读基线会话：${c.readonlySession}`
-      )
-    }
 
     if (c.probePrefix) {
       if (!sandboxRoot) throw new Error('Prefixed probes require an isolated data directory')

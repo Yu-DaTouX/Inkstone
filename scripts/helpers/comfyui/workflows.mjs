@@ -1,9 +1,9 @@
-import './lib/test-isolate.mjs'
+import '../../lib/test-isolate.mjs'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { comfyImage, loadSources, sniffFormat } from '../integrations/comfyui/generation.mjs'
-import { NO_PROVIDERS, PNG, credentials, withFetch } from './lib/artifact-test-fixtures.mjs'
+import { comfyImage, loadSources, sniffFormat } from '../../../integrations/comfyui/generation.mjs'
+import { NO_PROVIDERS, PNG, credentials, withFetch } from '../../lib/artifact-test-fixtures.mjs'
 let workflowChecks = 0
 function assert(condition, message) {
   workflowChecks++

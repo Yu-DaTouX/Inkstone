@@ -1,9 +1,9 @@
-import './lib/test-isolate.mjs'
+import '../../lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { comfyStatus, ensureComfyRunning, holdManagedComfy, stopManagedComfy } from '../integrations/comfyui/launcher.mjs'
+import { comfyStatus, ensureComfyRunning, holdManagedComfy, stopManagedComfy } from '../../../integrations/comfyui/launcher.mjs'
 
 const FAKE_SERVER = `
 const { createServer } = require('node:http')
