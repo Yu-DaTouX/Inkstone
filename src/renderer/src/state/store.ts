@@ -111,6 +111,7 @@ export interface Notice {
   action?: 'search-api-hint' | 'git-install' | 'pwsh-install' | 'app-update' | 'copy-share-link'
   actionValue?: string
   sessionScoped?: boolean
+  sessionId?: string
 }
 
 export interface Store {

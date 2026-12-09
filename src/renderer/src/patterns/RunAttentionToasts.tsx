@@ -10,7 +10,7 @@ import { sessionText } from '../features/session/text'
 import { focusAskDockFor } from '../features/session/AskDock'
 
 const DETAIL_MAX = 140
-const TITLE_MAX = 36
+const TITLE_MAX = 48
 const toasted = new Set<string>()
 
 function phaseSignature(run: RunSnapshot): string {
@@ -38,10 +38,6 @@ function toastDetail(lang: Parameters<typeof phaseDetail>[0], phase: RunPhase): 
 
 const approvalRequest = (type: RunRequestType): boolean => type === 'danger' || type === 'confirm'
 
-function askTitle(lang: Parameters<typeof phaseDetail>[0], name: string, type: RunRequestType): string {
-  if (lang === 'en-US') return `${approvalRequest(type) ? 'Needs approval' : 'Needs answer'} · ${name}`
-  return `${approvalRequest(type) ? '等你确认' : '等你回答'} · ${name}`
-}
 
 function clip(text: string | null | undefined, max = DETAIL_MAX): string | undefined {
   const flat = text?.replace(/\s+/g, ' ').trim()
@@ -81,16 +77,15 @@ export function RunAttentionToasts({ onOpen }: { onOpen: (run: RunSnapshot) => v
       toasted.add(signature)
       const asking = run.phase.kind === 'needs-you' ? run.phase : null
       const name = clip(run.title, TITLE_MAX) || text.untitled
-      const key = showToast(asking ? askTitle(lang, name, asking.request.type) : `${phaseWord(lang, run.phase)} · ${run.code} ${name}`, {
+      const openSource = (): void => {
+        onOpenRef.current(run)
+        if (asking && run.sessionId) focusAskDockFor(run.sessionId)
+      }
+      const key = showToast(asking ? t(approvalRequest(asking.request.type) ? 'split.waitingApproval' : 'split.waiting') : phaseWord(lang, run.phase), {
         tone: toneOf(run.phase),
         description: clip(asking ? asking.request.summary : toastDetail(lang, run.phase)),
-        detail: {
-          label: t('ui.toastDetails'),
-          onOpen: () => {
-            onOpenRef.current(run)
-            if (asking && run.sessionId) focusAskDockFor(run.sessionId)
-          }
-        },
+        source: { label: `${run.code} ${name}`.trim(), openLabel: t('ui.toastOpenSource'), onOpen: openSource },
+        detail: { label: t('ui.toastDetails'), onOpen: openSource },
         timeout: run.phase.kind === 'needs-you' ? 0 : 10000,
         onClose: () => open.current.delete(signature)
       })

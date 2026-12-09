@@ -44,6 +44,8 @@ const rendererModules = {
       return () => { globalThis.quotaFixture.render = undefined }
     }
   `,
+  '../state/ui-v3': `export const useUiV3 = { getState: () => ({ navigate() {} }) }`,
+  '../ui/toast-layout': `export const boxesOverlap = () => false`,
   '../ui': `
     export const toastQueue = {
       close: (key) => globalThis.quotaFixture.closed.push(key),
@@ -129,6 +131,9 @@ try {
   const { NoticeBridge } = await compile('renderer', `export { NoticeBridge } from './src/renderer/src/app/NoticeBridge.tsx'`, rendererModules, (path) => path.endsWith('NoticeBridge.tsx'), { jsx: 'automatic' })
   globalThis.document = { documentElement: { style: { setProperty() {}, removeProperty() {} } } }
   globalThis.window = { addEventListener() {}, removeEventListener() {} }
+  globalThis.MutationObserver = class { observe() {} disconnect() {} }
+  globalThis.requestAnimationFrame = () => 0
+  globalThis.cancelAnimationFrame = () => {}
   NoticeBridge()
   cleanup = fixture.effects.map((effect) => effect())
   const { SubagentController, createRunsHost, createSubagentQuotaWatch, activeAccountKey, switchToSpareAccount } = await compile('host', `

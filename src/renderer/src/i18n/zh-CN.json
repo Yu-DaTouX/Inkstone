@@ -915,6 +915,7 @@
   "ui.toastDetailsTitle": "通知详情",
   "ui.toastCopy": "复制内容",
   "ui.toastCopied": "已复制",
+  "ui.toastOpenSource": "跳到来源",
   "ui.confirm": "确认",
   "ui.no": "否",
   "ui.yes": "是",

@@ -12,7 +12,7 @@ export interface PushContext {
   get(): Store
   set(patch: Partial<Store>): void
   alertAttention(settings: AppSettings | null, event: SoundEvent, body?: string, title?: string, source?: null, sessionId?: string, requestId?: string): void
-  pushNotice(list: Notice[], type: Notice['type'], text: string, id?: string, sessionScoped?: boolean): Notice[]
+  pushNotice(list: Notice[], type: Notice['type'], text: string, id?: string, sessionScoped?: boolean | string): Notice[]
   applyBrowserVisibility(): void
   revealBrowser(): void
   revealTerminal(owner: string, terminalId: string): void
@@ -237,7 +237,7 @@ export function consumeQuestionPush(m: MainPush, s: Store, ctx: PushContext): bo
           m.payload.notifyType ?? 'info',
           text,
           m.payload.id,
-          true
+          m.runtime?.sessionId || true
         )
       })
       if ((m.payload.notifyType ?? 'info') === 'error') ctx.alertAttention(s.settings, 'error', text)

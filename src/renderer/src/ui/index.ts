@@ -146,7 +146,7 @@ export {
   type TooltipProps,
   type TooltipTriggerComponentProps
 } from './Tooltip'
-export { ToastRegion, showToast, showToastDetails, toastQueue, type ShowToastOptions, type ToastContent, type ToastDetails, type ToastTone } from './Toast'
+export { ToastRegion, showToast, showToastDetails, toastQueue, type ShowToastOptions, type ToastContent, type ToastDetails, type ToastSource, type ToastTone } from './Toast'
 export { Badge, Kbd, KbdGroup, type BadgeDataTone, type BadgeProps, type BadgeTone, type KbdGroupProps, type KbdProps } from './Badge'
 export { StatusDot, StatusSlot, type StatusDotKind, type StatusDotProps, type StatusSlotProps, type StatusSlotTone } from './StatusDot'
 export { Avatar, avatarInitial, type AvatarProps } from './Avatar'

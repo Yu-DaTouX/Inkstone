@@ -915,6 +915,7 @@
   "ui.toastDetailsTitle": "Notification details",
   "ui.toastCopy": "Copy message",
   "ui.toastCopied": "Copied",
+  "ui.toastOpenSource": "Go to source",
   "ui.confirm": "Confirm",
   "ui.no": "No",
   "ui.yes": "Yes",

@@ -4,43 +4,79 @@ import { toastHeadline } from '../../../shared/toast-text'
 import { pick } from '../../../shared/ui-lang'
 import { useT, type TFunc } from '../i18n'
 import { useStore, type Notice } from '../state/store'
-import { showToast, showToastDetails, toastQueue, ToastRegion, type ToastContent } from '../ui'
+import { showToast, showToastDetails, toastQueue, ToastRegion, type ToastContent, type ToastSource } from '../ui'
+import { boxesOverlap } from '../ui/toast-layout'
+import { useUiV3 } from '../state/ui-v3'
 
-const TOAST_REGION_WIDTH = 360
-const TOAST_EDGE = 16
+const NATIVE_GUARD_TOKEN = 'toast-region'
 
-function composerClearance(): number {
-  const root = document.documentElement
-  const viewWidth = root.clientWidth
-  const viewHeight = root.clientHeight
-  const insetRight = Number.parseFloat(getComputedStyle(root).getPropertyValue('--toast-inset-right')) || 0
-  const right = viewWidth - insetRight - TOAST_EDGE
-  const left = right - Math.min(TOAST_REGION_WIDTH, viewWidth - TOAST_EDGE * 2)
-  let clearance = 0
-  for (const composer of document.querySelectorAll<HTMLElement>('.v3-composer')) {
-    const rect = (composer.firstElementChild ?? composer).getBoundingClientRect()
-    if (rect.width <= 0 || rect.height <= 0 || rect.right <= left || rect.left >= right || rect.bottom <= 0) continue
-    clearance = Math.max(clearance, viewHeight - rect.top)
+function visibleBox(selector: string): DOMRect | null {
+  for (const element of document.querySelectorAll<HTMLElement>(selector)) {
+    const rect = element.getBoundingClientRect()
+    if (rect.width > 0 && rect.height > 0) return rect
   }
-  return Math.max(0, Math.round(clearance))
+  return null
 }
 
-function useToastClearance(): void {
+// 内置浏览器是主进程的原生视图，永远盖在网页层之上；提醒与它重叠时（面板最大化、窄窗抽屉）
+// 走与弹窗相同的遮挡登记，让浏览器换成静态截图，其余情况提醒已由 --toast-inset-right 让开。
+function useToastNativeViewGuard(): void {
   useEffect(() => {
-    const root = document.documentElement
+    let release: (() => void) | null = null
+    let frame = 0
     const apply = (): void => {
-      const value = toastQueue.visibleToasts.length > 0 ? composerClearance() : 0
-      root.style.setProperty('--toast-clearance', `${value}px`)
+      frame = 0
+      const overlap = toastQueue.visibleToasts.length > 0 && boxesOverlap(visibleBox('.ui-toast-region'), visibleBox('.v3-browser__viewport'))
+      if (overlap && !release) release = useStore.getState().acquireOverlayBlocker(NATIVE_GUARD_TOKEN)
+      else if (!overlap && release) {
+        release()
+        release = null
+      }
     }
-    const unsubscribe = toastQueue.subscribe(apply)
-    window.addEventListener('resize', apply)
-    apply()
+    const schedule = (): void => {
+      if (!frame) frame = requestAnimationFrame(apply)
+    }
+    const unsubscribe = toastQueue.subscribe(schedule)
+    const unsubscribeBrowser = useStore.subscribe((state, previous) => {
+      if (state.browserNativeVisible !== previous.browserNativeVisible) schedule()
+    })
+    const observer = new MutationObserver(schedule)
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
+    window.addEventListener('resize', schedule)
+    schedule()
     return () => {
       unsubscribe()
-      window.removeEventListener('resize', apply)
-      root.style.removeProperty('--toast-clearance')
+      unsubscribeBrowser()
+      observer.disconnect()
+      window.removeEventListener('resize', schedule)
+      if (frame) cancelAnimationFrame(frame)
+      release?.()
     }
   }, [])
+}
+
+function openNoticeSession(sessionId: string): boolean {
+  const state = useStore.getState()
+  if (state.session?.sessionId === sessionId) return true
+  const path = state.sessions.find((session) => session.id === sessionId)?.path
+  if (!path) return false
+  useUiV3.getState().navigate({ name: 'chat' })
+  void state.switchSession(path)
+  return true
+}
+
+function noticeSource(notice: Notice, t: TFunc): ToastSource | undefined {
+  if (!notice.sessionId) return undefined
+  const sessionId = notice.sessionId
+  const summary = useStore.getState().sessions.find((session) => session.id === sessionId)
+  return {
+    label: summary?.title.trim() || t('split.untitled'),
+    openLabel: t('ui.toastOpenSource'),
+    onOpen: summary ? () => {
+      if (useStore.getState().session?.sessionId === sessionId) revealLastError()
+      else openNoticeSession(sessionId)
+    } : undefined
+  }
 }
 
 function noticeTitle(notice: Notice, t: TFunc): string {
@@ -79,7 +115,8 @@ function noticeDetail(notice: Notice, t: TFunc): ToastContent['detail'] {
     return {
       label: t('ui.toastDetails'),
       onOpen: () => {
-        if (notice.sessionScoped && revealLastError()) return
+        const owned = !notice.sessionId || useStore.getState().session?.sessionId === notice.sessionId
+        if (notice.sessionScoped && owned && revealLastError()) return
         showToastDetails({ title: t('ui.toastDetailsTitle'), text: notice.text })
       }
     }
@@ -130,7 +167,7 @@ export function NoticeBridge() {
   const t = useT()
   const notices = useStore((state) => state.notices)
   const forwarded = useRef(new Set<string>())
-  useToastClearance()
+  useToastNativeViewGuard()
   useSubagentQuotaToasts()
   useEffect(() => {
     for (const notice of notices) {
@@ -142,6 +179,7 @@ export function NoticeBridge() {
         description: notice.action === 'pwsh-install' ? t('notice.pwshRecommendation') : undefined,
         action: noticeAction(notice, t),
         detail: noticeDetail(notice, t),
+        source: noticeSource(notice, t),
         timeout: notice.action ? undefined : notice.type === 'error' || notice.type === 'warning' ? 10000 : undefined
       })
       useStore.getState().dismissNotice(notice.id)

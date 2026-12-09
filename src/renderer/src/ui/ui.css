@@ -1190,39 +1190,33 @@
 
   .ui-toast-region {
     position: fixed;
+    top: calc(var(--size-head) + var(--s-8));
     right: calc(var(--toast-inset-right, 0px) + var(--s-16));
-    bottom: calc(var(--toast-clearance, 0px) + var(--s-16));
     z-index: var(--z-toast);
     width: 360px;
     max-width: calc(100vw - var(--s-32));
     outline: none;
     pointer-events: none;
-  }
-  .ui-toast-region ol > li:nth-child(1) .ui-toast {
-    --toast-index: 0;
-  }
-  .ui-toast-region ol > li:nth-child(2) .ui-toast {
-    --toast-index: 1;
-  }
-  .ui-toast-region ol > li:nth-child(3) .ui-toast {
-    --toast-index: 2;
+    /* RAC 给 ToastList 的 ol 和 li 写了内联 display: contents，堆叠布局只能放在 region 上 */
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-8);
   }
   .ui-toast {
-    position: absolute;
-    right: 0;
-    bottom: 0;
+    --toast-lines: calc(var(--t-body-lh) + 2px + var(--t-footnote-lh) * 2);
+    position: relative;
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: var(--s-8);
+    box-sizing: border-box;
     width: 100%;
+    height: calc(var(--toast-lines) + var(--s-8) * 2);
     padding: var(--s-8) var(--s-12);
+    overflow: hidden;
     border-radius: var(--r-lg);
     background: var(--surface-3);
     color: var(--fg);
     box-shadow: 0 0 0 1px var(--line), var(--shadow-md);
-    z-index: calc(3 - var(--toast-index, 0));
-    transform-origin: bottom;
-    transform: translateY(calc(var(--toast-index, 0) * -14px)) scale(calc(1 - var(--toast-index, 0) * 0.04));
     transition:
       transform var(--dur-slow) var(--ease-glide),
       opacity var(--dur-slow) var(--ease-glide);
@@ -1231,25 +1225,15 @@
   .ui-toast[data-leaving] {
     opacity: 0;
     pointer-events: none;
-    transform: translateY(calc(var(--toast-index, 0) * -14px + var(--s-12))) scale(calc(0.96 - var(--toast-index, 0) * 0.04));
+    transform: translateX(var(--s-16));
     transition:
       transform var(--dur-quick) var(--ease-exit),
       opacity var(--dur-quick) var(--ease-exit);
   }
-  .ui-toast-region:is(:hover, :focus-within) {
-    display: flex;
-    flex-direction: column-reverse;
-    gap: var(--s-8);
-    pointer-events: auto;
-  }
-  .ui-toast-region:is(:hover, :focus-within) .ui-toast {
-    position: relative;
-    transform: none;
-  }
   @starting-style {
     .ui-toast {
       opacity: 0;
-      transform: translateY(calc(100% + var(--s-16))) scale(calc(1 - var(--toast-index, 0) * 0.04));
+      transform: translateY(calc(-1 * var(--s-12)));
     }
   }
   .ui-toast__content {
@@ -1279,14 +1263,45 @@
     gap: 2px;
     min-width: 0;
   }
-  .ui-toast__title {
+  .ui-toast__source {
     display: block;
-    font: var(--t-body) / var(--t-body-lh) var(--font-ui);
-    font-weight: var(--w-medium);
-    color: var(--fg);
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fg3);
+    font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
+    text-align: start;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  button.ui-toast__source {
+    cursor: pointer;
+  }
+  button.ui-toast__source:hover {
+    color: var(--accent-t);
+    text-decoration: underline;
+  }
+  button.ui-toast__source:focus-visible {
+    outline: none;
+    box-shadow: var(--ring-focus);
+    border-radius: var(--r-xs);
+  }
+  .ui-toast__title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font: var(--t-body) / var(--t-body-lh) var(--font-ui);
+    font-weight: var(--w-medium);
+    color: var(--fg);
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .ui-toast[data-has-desc] .ui-toast__title,
+  .ui-toast__source + .ui-toast__title {
+    -webkit-line-clamp: 1;
   }
   .ui-toast__desc {
     font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
@@ -1296,6 +1311,9 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     overflow: hidden;
+  }
+  .ui-toast__source ~ .ui-toast__desc {
+    -webkit-line-clamp: 1;
   }
   .ui-toast-detail__text {
     max-height: min(50vh, 420px);
