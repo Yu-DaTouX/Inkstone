@@ -7,6 +7,7 @@ import { fileTransportOperations } from './shell-transport.js'
 import { autoBackgroundOperations, backgroundSeconds, createHostChannel } from './shell-background.js'
 import { createPythonEnvFixer } from './windows-python.js'
 import { registerEditHint } from './edit-hint.js'
+import { findMsysSwitchConversion, msysSwitchReason } from './windows-msys.js'
 import { findLegacyPowerShell, findPowerShellInBash, hasPwsh, legacyPowerShellReason, findPowerShellQuotingConflict, powerShellConflictReason, powerShellInBashReason } from './windows-powershell.js'
 
 const UTF8_CONSOLE ='chcp.com 65001 >/dev/null 2>&1'
@@ -318,6 +319,8 @@ export default async function shellFallback(pi) {
     if (token) return { block: true, reason: powerShellConflictReason(token) }
     const cmdlet = findPowerShellInBash(command)
     if (cmdlet) return { block: true, reason: powerShellInBashReason(cmdlet, hasPwsh() ? 'pwsh' : 'powershell') }
+    const converted = findMsysSwitchConversion(command)
+    if (converted) return { block: true, reason: msysSwitchReason(converted) }
     return findLegacyPowerShell(command) && hasPwsh() && hasPwsh(process.env, { fresh: true }) ? { block: true, reason: legacyPowerShellReason() } : undefined
   })
 }
