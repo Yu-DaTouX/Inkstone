@@ -85,10 +85,10 @@ export function DiffAnnotationEditor({
         <span className="diff-annotation__hint" id={hintId}>
           {hint ?? labels.hint}
         </span>
-        <IconButton size="xs" aria-label={labels.submit} tooltip={labels.submit} isDisabled={!canSubmit} onPress={onSubmit}>
+        <IconButton size="xs" aria-label={labels.submit} isDisabled={!canSubmit} onPress={onSubmit}>
           <Check size={12} aria-hidden="true" />
         </IconButton>
-        <IconButton size="xs" aria-label={labels.cancel} tooltip={labels.cancel} onPress={onCancel}>
+        <IconButton size="xs" aria-label={labels.cancel} onPress={onCancel}>
           <X size={12} aria-hidden="true" />
         </IconButton>
       </span>

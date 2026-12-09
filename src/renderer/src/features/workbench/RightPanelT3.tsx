@@ -166,12 +166,12 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
         />
         <span className="rp-tabbar-actions">
           {rightCount > 1 ? (
-            <IconButton data-t3-btn size="sm" className="rp-close-column" aria-label={panel.closeColumn} tooltip={panel.closeColumn} data-testid={`rp-close-column-${index}`} onPress={() => useRightPanel.getState().closeGroup(index)}>
+            <IconButton data-t3-btn size="sm" className="rp-close-column" aria-label={panel.closeColumn} data-testid={`rp-close-column-${index}`} onPress={() => useRightPanel.getState().closeGroup(index)}>
               <SquareX size={14} />
             </IconButton>
           ) : null}
           {last && adapter.maximized ? (
-            <IconButton data-t3-btn size="sm" aria-label={panel.restore} tooltip={panel.restore} aria-pressed data-testid="rp-maximize" onPress={adapter.onToggleMaximized}>
+            <IconButton data-t3-btn size="sm" aria-label={panel.restore} aria-pressed data-testid="rp-maximize" onPress={adapter.onToggleMaximized}>
               <Minimize2 size={14} />
             </IconButton>
           ) : null}
@@ -202,10 +202,10 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
         </span>
         <span className="rp-tile-title">{tab.label}</span>
         <span className="rp-tabbar-actions">
-          <IconButton data-t3-btn size="sm" aria-label={panel.toRightPanel} tooltip={panel.toRightPanel} data-testid={`rp-tile-back-${group.side}`} onPress={() => useRightPanel.getState().moveToRight(surface.id)}>
+          <IconButton data-t3-btn size="sm" aria-label={panel.toRightPanel} data-testid={`rp-tile-back-${group.side}`} onPress={() => useRightPanel.getState().moveToRight(surface.id)}>
             <PanelRight size={14} />
           </IconButton>
-          <IconButton data-t3-btn size="sm" aria-label={closeTipOf(surface)} tooltip={closeTipOf(surface)} data-testid={`rp-tile-close-${group.side}`} onPress={() => adapter.onClose(surface.id)}>
+          <IconButton data-t3-btn size="sm" aria-label={closeTipOf(surface)} data-testid={`rp-tile-close-${group.side}`} onPress={() => adapter.onClose(surface.id)}>
             <X size={14} />
           </IconButton>
         </span>
@@ -283,12 +283,12 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
       />
       <span className="rp-tabbar-actions">
         {mode === 'inline' && adapter.maximized ? (
-          <IconButton data-t3-btn size="sm" aria-label={panel.restore} tooltip={panel.restore} aria-pressed data-testid="rp-maximize" onPress={adapter.onToggleMaximized}>
+          <IconButton data-t3-btn size="sm" aria-label={panel.restore} aria-pressed data-testid="rp-maximize" onPress={adapter.onToggleMaximized}>
             <Minimize2 size={14} />
           </IconButton>
         ) : null}
         {mode === 'inline' ? null : (
-          <IconButton data-t3-btn size="sm" aria-label={panel.hidePanel} tooltip={panel.hidePanel} data-testid="rp-hide" onPress={adapter.onHide}>
+          <IconButton data-t3-btn size="sm" aria-label={panel.hidePanel} data-testid="rp-hide" onPress={adapter.onHide}>
             <PanelToggleIcon side="right" open size={14} />
           </IconButton>
         )}
@@ -687,7 +687,7 @@ function SurfaceView({ surface, panelKey, shown, live, owner, panes, text, panel
           <span className="rp-sub-tools" ref={setToolsEl} />
           {allItems.length ? (
             <MenuTrigger>
-              <IconButton data-t3-btn variant="ghost" size="md" className="rp-sub-menu" aria-label={text.paneMenu(name || panel.file)} tooltip={text.paneMenu(name || panel.file)} data-testid={`rp-menu-${surface.id}`}>
+              <IconButton data-t3-btn variant="ghost" size="md" className="rp-sub-menu" aria-label={text.paneMenu(name || panel.file)} data-testid={`rp-menu-${surface.id}`}>
                 <EllipsisVertical />
               </IconButton>
               <Popover placement="bottom end" offset={6}>

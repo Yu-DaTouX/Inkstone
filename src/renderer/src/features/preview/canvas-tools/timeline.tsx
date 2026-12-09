@@ -174,13 +174,12 @@ export function TimelinePanel({ context }: CanvasToolPanelProps): ReactElement |
     >
       <div className="v3-canvas-timeline-bar">
         <div className="v3-canvas-timeline-buttons">
-          <IconButton size="sm" aria-label={text.start} tooltip={text.start} data-testid="v3-canvas-timeline-start" onPress={() => seek(0)}>
+          <IconButton size="sm" aria-label={text.start} data-testid="v3-canvas-timeline-start" onPress={() => seek(0)}>
             <SkipBack size={14} />
           </IconButton>
           <IconButton
             size="sm"
             aria-label={text.prevFrame}
-            tooltip={text.prevFrame}
             data-testid="v3-canvas-timeline-prev"
             onPress={() => seek(stepFrames(time, -1, total))}
           >
@@ -190,7 +189,6 @@ export function TimelinePanel({ context }: CanvasToolPanelProps): ReactElement |
             size="sm"
             variant="secondary"
             aria-label={playing ? text.pause : text.play}
-            tooltip={playing ? text.pause : text.play}
             aria-pressed={playing}
             data-testid="v3-canvas-timeline-play"
             onPress={toggle}
@@ -200,13 +198,12 @@ export function TimelinePanel({ context }: CanvasToolPanelProps): ReactElement |
           <IconButton
             size="sm"
             aria-label={text.nextFrame}
-            tooltip={text.nextFrame}
             data-testid="v3-canvas-timeline-next"
             onPress={() => seek(stepFrames(time, 1, total))}
           >
             <ChevronRight size={14} />
           </IconButton>
-          <IconButton size="sm" aria-label={text.end} tooltip={text.end} data-testid="v3-canvas-timeline-end" onPress={() => seek(total)}>
+          <IconButton size="sm" aria-label={text.end} data-testid="v3-canvas-timeline-end" onPress={() => seek(total)}>
             <SkipForward size={14} />
           </IconButton>
         </div>
@@ -268,7 +265,6 @@ export function TimelinePanel({ context }: CanvasToolPanelProps): ReactElement |
                       data-timeline-clip={clip.id || undefined}
                       data-testid="v3-canvas-timeline-clip"
                       style={{ left: `${span.left * 100}%`, width: `${span.width * 100}%` }}
-                      title={text.clipHint(label, formatTimecode(span.start), formatTimecode(span.end))}
                       aria-label={text.clipHint(label, formatTimecode(span.start), formatTimecode(span.end))}
                       onClick={(event) => {
                         event.stopPropagation()
@@ -310,7 +306,6 @@ export function TimelinePanel({ context }: CanvasToolPanelProps): ReactElement |
               <CloseButton
                 size="sm"
                 aria-label={text.exportCancel}
-                tooltip={text.exportCancel}
                 data-testid="v3-canvas-timeline-export-cancel"
                 onPress={exporter.cancel}
               />
@@ -327,7 +322,7 @@ export function TimelinePanel({ context }: CanvasToolPanelProps): ReactElement |
               <Button size="sm" variant="ghost" onPress={() => void window.yan.revealPath(exportedPath)}>
                 {text.exportReveal}
               </Button>
-              <CloseButton size="sm" aria-label={text.exportDismiss} tooltip={text.exportDismiss} onPress={exporter.reset} />
+              <CloseButton size="sm" aria-label={text.exportDismiss} onPress={exporter.reset} />
             </>
           ) : null}
           {exporter.phase.kind === 'failed' ? (
@@ -342,7 +337,7 @@ export function TimelinePanel({ context }: CanvasToolPanelProps): ReactElement |
                   exporter.phase.error === 'ffmpeg-missing' ? text.exportFfmpegMissing : exporter.phase.detail ?? exporter.phase.error
                 )}
               </span>
-              <CloseButton size="sm" aria-label={text.exportDismiss} tooltip={text.exportDismiss} onPress={exporter.reset} />
+              <CloseButton size="sm" aria-label={text.exportDismiss} onPress={exporter.reset} />
             </>
           ) : null}
         </div>

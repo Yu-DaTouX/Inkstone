@@ -138,7 +138,6 @@ export function AntigravityQuotaDetails({ quota, lang, model, now = Date.now() }
       size="sm"
       variant="ghost"
       aria-label={refreshLabel}
-      tooltip={refreshLabel}
       data-testid="antigravity-quota-refresh"
       isDisabled={loading}
       isPending={loading}

@@ -550,7 +550,7 @@ function DiffBar({
       </ToggleGroup>
       {hunkCount > 0 ? (
         <div className="diff-view__nav">
-          <IconButton size="xs" aria-label={text.prevHunk} tooltip={text.prevHunk} isDisabled={hunkCursor <= 0} onPress={() => onHunk(-1)}>
+          <IconButton size="xs" aria-label={text.prevHunk} isDisabled={hunkCursor <= 0} onPress={() => onHunk(-1)}>
             <ChevronUp size={12} aria-hidden="true" />
           </IconButton>
           <span className="diff-view__nav-label" aria-live="polite">
@@ -559,7 +559,6 @@ function DiffBar({
           <IconButton
             size="xs"
             aria-label={text.nextHunk}
-            tooltip={text.nextHunk}
             isDisabled={hunkCursor >= hunkCount - 1}
             onPress={() => onHunk(1)}
           >

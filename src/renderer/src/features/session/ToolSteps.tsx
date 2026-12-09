@@ -360,7 +360,7 @@ function StepDetail({ call }: { call: UIToolCall }): JSX.Element {
   return (
     <div className="v3-step-detail" data-kind={kind}>
       <div className="v3-step-detail-bar">
-        <IconButton size="sm" aria-label={t('tool.copyDetail')} tooltip={t('tool.copyDetail')} onPress={copy}><Icon name={copied ? 'check' : 'copy'} size={14} /></IconButton>
+        <IconButton size="sm" aria-label={t('tool.copyDetail')} onPress={copy}><Icon name={copied ? 'check' : 'copy'} size={14} /></IconButton>
       </div>
       {call.historySummary ? <div className="v3-step-note">{t('tool2.historySummary')}</div> : null}
       {call.nestedCallsIncomplete ? <div className="v3-step-note">{t('tool2.nestedIncomplete')}</div> : null}

@@ -187,7 +187,6 @@ export function ComposerVoiceButton({ onText, disabled, scope }: { onText: (text
           size="sm"
           className="composer-voice-action"
           aria-label={t('voice.stop')}
-          tooltip={t('voice.stop')}
           data-testid="voice-stop"
           onPress={stop}
         >
@@ -197,7 +196,6 @@ export function ComposerVoiceButton({ onText, disabled, scope }: { onText: (text
           size="sm"
           className="composer-voice-action"
           aria-label={t('voice.cancel')}
-          tooltip={t('voice.cancel')}
           data-testid="voice-cancel"
           onPress={cancel}
         >

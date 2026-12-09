@@ -207,7 +207,6 @@ export function SettingsRange({
           size="sm"
           className="settings-range__reset"
           aria-label={reset.label}
-          tooltip={reset.label}
           isDisabled={reset.disabled}
           onPress={reset.onPress}
           data-testid={reset.testId}

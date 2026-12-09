@@ -32,7 +32,7 @@ export function WindowControls({ panelOpen, onTogglePanel }: { panelOpen: boolea
     <div className="v3-win">
       {onTogglePanel ? (
         <div className="v3-win-actions">
-          <IconButton className="v3-head-panel-toggle" tooltip={panelLabel} aria-label={panelLabel} aria-pressed={panelOpen} onPress={onTogglePanel} data-testid="v3-head-panel-toggle" data-right-panel-toggle>
+          <IconButton className="v3-head-panel-toggle" aria-label={panelLabel} aria-pressed={panelOpen} onPress={onTogglePanel} data-testid="v3-head-panel-toggle" data-right-panel-toggle>
             <PanelToggleIcon side="right" open={panelOpen} />
           </IconButton>
         </div>

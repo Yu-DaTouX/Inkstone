@@ -27,7 +27,7 @@ export function ChangeStatusMark({ item, lang, text }: { item: ChangeItem; lang?
   const label =
     status === 'renamed' && item.origPath ? `${fileStatusLabel(status, lang)} · ${text.fileRenamed(item.origPath)}` : fileStatusLabel(status, lang)
   return (
-    <span className="changes-status ui-num" data-status={status} role="img" aria-label={label} title={label}>
+    <span className="changes-status ui-num" data-status={status} role="img" aria-label={label}>
       {STATUS_LETTER[status]}
     </span>
   )

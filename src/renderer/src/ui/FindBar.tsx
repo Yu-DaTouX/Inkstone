@@ -143,7 +143,6 @@ export const FindBar = forwardRef<HTMLDivElement, FindBarProps>(function FindBar
                   size="micro"
                   icon
                   aria-label={option.label}
-                  tooltip={option.label}
                   isSelected={option.selected}
                   data-testid={option.testId}
                   onChange={(selected) => onOptionChange?.(option.id, selected)}

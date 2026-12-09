@@ -186,8 +186,8 @@ function ProjectDetail({ project, label, text }: { project: ProjectRecord; label
           </div>
         </SettingsRow>
         <SettingsRow label={text.folder} description={<span className="settings-path" title={project.cwd}>{project.cwd}</span>} settingId="projects-folder">
-          <Button variant="secondary" size="sm" icon={<FolderOpen size={14} />} aria-label={text.reveal} tooltip={text.reveal} onPress={() => void window.yan.revealPath(project.cwd).catch((cause) => notify('error', String(cause)))} />
-          <Button variant="secondary" size="sm" icon={<Copy size={14} />} aria-label={text.copyPath} tooltip={text.copyPath} onPress={() => void navigator.clipboard.writeText(project.cwd).then(() => notify('info', text.copied), (cause) => notify('error', String(cause)))} />
+          <Button variant="secondary" size="sm" icon={<FolderOpen size={14} />} aria-label={text.reveal} onPress={() => void window.yan.revealPath(project.cwd).catch((cause) => notify('error', String(cause)))} />
+          <Button variant="secondary" size="sm" icon={<Copy size={14} />} aria-label={text.copyPath} onPress={() => void navigator.clipboard.writeText(project.cwd).then(() => notify('info', text.copied), (cause) => notify('error', String(cause)))} />
           <Button variant="secondary" size="sm" onPress={() => setDialog('directory')} data-testid="v3-projects-folder-change">{text.folderChange}</Button>
         </SettingsRow>
         <SettingsRow label={text.pin} description={text.pinDesc} settingId="projects-pin">

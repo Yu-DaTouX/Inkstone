@@ -752,7 +752,7 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
   ) : null
 
   const refreshButton = (
-    <IconButton size="sm" aria-label={text.refresh} tooltip={text.refresh} isDisabled={loading} onPress={refresh}>
+    <IconButton size="sm" aria-label={text.refresh} isDisabled={loading} onPress={refresh}>
       <RefreshCw size={14} aria-hidden="true" />
     </IconButton>
   )
@@ -794,7 +794,7 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
       ? t('gitflow.aheadBehind', { ahead: repo.ahead, behind: repo.behind })
       : ''
   const syncMark = syncLabel ? (
-    <span className="changes-pane__sync ui-meta-num" role="img" aria-label={syncLabel} title={syncLabel} data-testid="changes-sync">
+    <span className="changes-pane__sync ui-meta-num" role="img" aria-label={syncLabel} data-testid="changes-sync">
       {`\u2191${repo?.ahead ?? 0} \u2193${repo?.behind ?? 0}`}
     </span>
   ) : null
@@ -838,7 +838,6 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
     <Toggle
       icon
       aria-label={fileList.shown ? text.hideFileList : text.showFileList}
-      tooltip={fileList.shown ? text.hideFileList : text.showFileList}
       isSelected={fileList.shown}
       onChange={fileList.toggle}
     >
@@ -1129,7 +1128,6 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
                         icon
                         size="xs"
                         aria-label={hideTests ? t('changes.showTests') : t('changes.hideTests')}
-                        tooltip={hideTests ? t('changes.showTests') : t('changes.hideTests')}
                         isSelected={hideTests}
                         data-testid="changes-hide-tests"
                         onChange={toggleHideTests}
@@ -1189,7 +1187,6 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
                             icon
                             size="xs"
                             aria-label={seen ? t('changes.markUnviewed', { path: row.path }) : t('changes.markViewed', { path: row.path })}
-                            tooltip={seen ? t('changes.markUnviewed', { path: row.path }) : t('changes.markViewed', { path: row.path })}
                             isSelected={seen}
                             onChange={(next) => toggleViewed(row.path, next)}
                           >

@@ -376,7 +376,6 @@ export function PdfView({
         <IconButton
           size="sm"
           aria-label={labels.pdfPrevPage}
-          tooltip={labels.pdfPrevPage}
           isDisabled={page <= 1}
           onPress={() => jumpPage(-1)}
         >
@@ -388,14 +387,13 @@ export function PdfView({
         <IconButton
           size="sm"
           aria-label={labels.pdfNextPage}
-          tooltip={labels.pdfNextPage}
           isDisabled={page >= count}
           onPress={() => jumpPage(1)}
         >
           <ChevronRight size={14} />
         </IconButton>
         <Separator orientation="vertical" className="v3-toolbar-sep" />
-        <IconButton size="sm" aria-label={labels.pdfZoomOut} tooltip={labels.pdfZoomOut} onPress={() => zoomBy(-1)}>
+        <IconButton size="sm" aria-label={labels.pdfZoomOut} onPress={() => zoomBy(-1)}>
           <Minus size={14} />
         </IconButton>
         <Button
@@ -403,7 +401,6 @@ export function PdfView({
           variant="ghost"
           className="v3-pdf-percent"
           aria-label={labels.pdfZoomReset}
-          tooltip={labels.pdfZoomReset}
           onPress={() => {
             setFitWidth(false)
             setZoom(1)
@@ -411,7 +408,7 @@ export function PdfView({
         >
           {percent}
         </Button>
-        <IconButton size="sm" aria-label={labels.pdfZoomIn} tooltip={labels.pdfZoomIn} onPress={() => zoomBy(1)}>
+        <IconButton size="sm" aria-label={labels.pdfZoomIn} onPress={() => zoomBy(1)}>
           <Plus size={14} />
         </IconButton>
         <Toggle size="sm" isSelected={fitWidth} data-testid="v3-pdf-fit-width" onChange={() => setFitWidth(true)}>

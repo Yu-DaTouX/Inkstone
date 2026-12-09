@@ -361,7 +361,6 @@ export function PreviewTabs({
             ref={overflowRef}
             size="sm"
             aria-label={text.moreTabs}
-            tooltip={text.moreTabs}
             aria-haspopup="menu"
             data-testid="v3-preview-tab-overflow"
             onPress={() => setOverflowOpen(true)}

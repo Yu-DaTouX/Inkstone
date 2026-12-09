@@ -21,7 +21,7 @@ function UserCode({ code, lang }: { code: string; lang: string }): JSX.Element {
     <div className="v3-user-code" data-lang={lang || 'text'}>
       <div className="v3-user-code-head">
         <span className="v3-user-code-lang">{lang || 'text'}</span>
-        <IconButton size="sm" className="v3-user-code-act" aria-label={label} tooltip={label} onPress={copy}>
+        <IconButton size="sm" className="v3-user-code-act" aria-label={label} onPress={copy}>
           <Icon name={state === 'copied' ? 'check' : 'copy'} size={14} />
         </IconButton>
       </div>

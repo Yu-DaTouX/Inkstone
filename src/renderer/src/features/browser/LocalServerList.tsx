@@ -107,7 +107,6 @@ export function LocalServerList({ active, compact, onOpen }: LocalServerListProp
         server.agentStarted ? (
           <StopButton
             aria-label={t('browser.localServerStop')}
-            tooltip={t('browser.localServerStop')}
             isPending={stopping === server.port}
             data-testid="browser-local-server-stop"
             onPress={() => void stop(server.port)}
@@ -126,7 +125,6 @@ export function LocalServerList({ active, compact, onOpen }: LocalServerListProp
         <span className="v3-local-servers__title">{t('browser.localServers')}</span>
         <IconButton
           aria-label={t('browser.localServersRefresh')}
-          tooltip={t('browser.localServersRefresh')}
           size="sm"
           isPending={refreshing}
           data-testid="browser-local-servers-refresh"

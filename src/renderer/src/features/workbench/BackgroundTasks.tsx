@@ -187,12 +187,12 @@ function TaskRowView({ entry, text, onGone }: TaskRowProps): ReactElement {
           <span className="wb-bg-label">{label}</span>
         </ListRow>
         {output ? (
-          <IconButton size="sm" aria-label={open ? text.hideOutput : text.showOutput} tooltip={open ? text.hideOutput : text.showOutput} aria-expanded={open} onPress={() => setOpen((value) => !value)} data-testid="wb-bg-output-toggle">
+          <IconButton size="sm" aria-label={open ? text.hideOutput : text.showOutput} aria-expanded={open} onPress={() => setOpen((value) => !value)} data-testid="wb-bg-output-toggle">
             <CollapsibleChevron expanded={open} />
           </IconButton>
         ) : null}
         {row.canStop || row.state === 'stopping' ? (
-          <StopButton aria-label={text.stopTask} tooltip={text.stopTask} isDisabled={row.state === 'stopping'} onPress={() => void stop()} data-testid="wb-bg-stop" />
+          <StopButton aria-label={text.stopTask} isDisabled={row.state === 'stopping'} onPress={() => void stop()} data-testid="wb-bg-stop" />
         ) : null}
       </div>
       {detail ? <p className="wb-bg-detail" title={detail}>{detail}</p> : null}
@@ -238,7 +238,7 @@ function JobRow({ job, now, text, onGone }: { job: TerminalJob; now: number; tex
           <MiddleTruncate className="wb-bg-label" value={job.command} showTitle={false} />
         </ListRow>
         {live ? (
-          <StopButton aria-label={text.stopTask} tooltip={text.stopTask} isDisabled={!terminalJobStoppable(job)} onPress={() => void stop()} data-testid="wb-bg-stop" />
+          <StopButton aria-label={text.stopTask} isDisabled={!terminalJobStoppable(job)} onPress={() => void stop()} data-testid="wb-bg-stop" />
         ) : null}
       </div>
       {detail ? <p className="wb-bg-detail" data-tone={job.state === 'timeout' ? 'ask' : undefined} title={detail}>{detail}</p> : null}

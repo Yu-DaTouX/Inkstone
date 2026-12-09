@@ -237,8 +237,8 @@ export function DevicePane({ visible = true }: DevicePaneProps): ReactElement {
 
   const deviceActions = (
     <>
-      <IconButton size="sm" aria-label={t('android.pane.refresh')} tooltip={t('android.pane.refresh')} onPress={() => void refresh()}><RefreshCw size={14} aria-hidden /></IconButton>
-      <IconButton size="sm" aria-label={t('android.pane.wake')} tooltip={t('android.pane.wake')} isDisabled={!serial} onPress={() => void send({ kind: 'key', key: 'wake' })}><Power size={14} aria-hidden /></IconButton>
+      <IconButton size="sm" aria-label={t('android.pane.refresh')} onPress={() => void refresh()}><RefreshCw size={14} aria-hidden /></IconButton>
+      <IconButton size="sm" aria-label={t('android.pane.wake')} isDisabled={!serial} onPress={() => void send({ kind: 'key', key: 'wake' })}><Power size={14} aria-hidden /></IconButton>
     </>
   )
 
@@ -292,9 +292,9 @@ export function DevicePane({ visible = true }: DevicePaneProps): ReactElement {
             )}
           </div>
           <div className="device-pane__bar device-pane__bar--bottom">
-            <IconButton size="sm" aria-label={t('android.pane.back')} tooltip={t('android.pane.back')} onPress={() => void send({ kind: 'key', key: 'back' })}><ArrowLeft size={14} aria-hidden /></IconButton>
-            <IconButton size="sm" aria-label={t('android.pane.home')} tooltip={t('android.pane.home')} onPress={() => void send({ kind: 'key', key: 'home' })}><Circle size={14} aria-hidden /></IconButton>
-            <IconButton size="sm" aria-label={t('android.pane.recents')} tooltip={t('android.pane.recents')} onPress={() => void send({ kind: 'key', key: 'recents' })}><Square size={14} aria-hidden /></IconButton>
+            <IconButton size="sm" aria-label={t('android.pane.back')} onPress={() => void send({ kind: 'key', key: 'back' })}><ArrowLeft size={14} aria-hidden /></IconButton>
+            <IconButton size="sm" aria-label={t('android.pane.home')} onPress={() => void send({ kind: 'key', key: 'home' })}><Circle size={14} aria-hidden /></IconButton>
+            <IconButton size="sm" aria-label={t('android.pane.recents')} onPress={() => void send({ kind: 'key', key: 'recents' })}><Square size={14} aria-hidden /></IconButton>
             <form
               className="device-pane__type"
               onSubmit={(event) => {

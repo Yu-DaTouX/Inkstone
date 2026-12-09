@@ -131,7 +131,6 @@ export function AllowedSitesDialog({ isOpen, onClose }: { isOpen: boolean; onClo
                     <IconButton
                       size="sm"
                       aria-label={text.sitesRemove(label)}
-                      tooltip={text.sitesRemove(label)}
                       variant="ghost"
                       isDisabled={busy}
                       onPress={() => void remove(origin)}

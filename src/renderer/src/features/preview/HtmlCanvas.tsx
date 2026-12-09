@@ -643,7 +643,6 @@ export function HtmlCanvas({
                 size="sm"
                 variant={isRunning ? 'secondary' : 'ghost'}
                 aria-label={isRunning ? labels.canvasStop : labels.canvasRun}
-                tooltip={isRunning ? labels.canvasStop : labels.canvasRun}
                 aria-pressed={isRunning}
                 data-testid={`v3-canvas-run-${frame.viewport.id}`}
                 onPress={() => setRunning(isRunning ? null : frame.viewport.id)}
@@ -653,7 +652,6 @@ export function HtmlCanvas({
               <IconButton
                 size="sm"
                 aria-label={labels.canvasReload}
-                tooltip={labels.canvasReload}
                 data-testid={`v3-canvas-reload-${frame.viewport.id}`}
                 onPress={reloadFrames}
               >
@@ -697,21 +695,21 @@ export function HtmlCanvas({
         </ToggleGroup>
         <Separator orientation="vertical" className="v3-toolbar-sep" />
         <div className="v3-canvas-tb-group">
-        <IconButton size="sm" aria-label={labels.canvasZoomOut} tooltip={labels.canvasZoomOut} onPress={() => zoomCenter(zoomStep(view.zoom, -1))}>
+        <IconButton size="sm" aria-label={labels.canvasZoomOut} onPress={() => zoomCenter(zoomStep(view.zoom, -1))}>
           <ZoomOut size={14} />
         </IconButton>
-        <Button size="sm" variant="ghost" aria-label={labels.canvasZoomReset} tooltip={labels.canvasZoomReset} data-testid="v3-canvas-zoom" onPress={() => zoomCenter(1)}>
+        <Button size="sm" variant="ghost" aria-label={labels.canvasZoomReset} data-testid="v3-canvas-zoom" onPress={() => zoomCenter(1)}>
           {percent}
         </Button>
-        <IconButton size="sm" aria-label={labels.canvasZoomIn} tooltip={labels.canvasZoomIn} onPress={() => zoomCenter(zoomStep(view.zoom, 1))}>
+        <IconButton size="sm" aria-label={labels.canvasZoomIn} onPress={() => zoomCenter(zoomStep(view.zoom, 1))}>
           <ZoomIn size={14} />
         </IconButton>
-        <IconButton size="sm" aria-label={labels.canvasFit} tooltip={labels.canvasFit} data-testid="v3-canvas-fit" onPress={refit}>
+        <IconButton size="sm" aria-label={labels.canvasFit} data-testid="v3-canvas-fit" onPress={refit}>
           <Maximize size={14} />
         </IconButton>
         <Separator orientation="vertical" className="v3-toolbar-sep" />
         <MenuTrigger>
-          <IconButton size="sm" aria-label={labels.canvasDevices} tooltip={labels.canvasDevices} data-testid="v3-canvas-devices">
+          <IconButton size="sm" aria-label={labels.canvasDevices} data-testid="v3-canvas-devices">
             <Monitor size={14} />
           </IconButton>
           <Popover placement="bottom end" offset={6}>
@@ -781,7 +779,7 @@ export function HtmlCanvas({
             </div>
           </Popover>
         </MenuTrigger>
-        <IconButton size="sm" aria-label={labels.canvasOpen} tooltip={labels.canvasOpen} onPress={onOpen}>
+        <IconButton size="sm" aria-label={labels.canvasOpen} onPress={onOpen}>
           <ExternalLink size={14} />
         </IconButton>
         </div>

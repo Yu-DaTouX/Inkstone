@@ -194,17 +194,17 @@ export function ArtifactLibraryPage(): JSX.Element {
     const isPinned = pinned.has(libraryEntryKey(entry))
     return (
       <div className="artifact-library-actions">
-        <IconButton size="sm" aria-label={isPinned ? t('artifactLibrary.unpin') : t('artifactLibrary.pin')} tooltip={isPinned ? t('artifactLibrary.unpin') : t('artifactLibrary.pin')} onPress={() => togglePin(entry)}>
+        <IconButton size="sm" aria-label={isPinned ? t('artifactLibrary.unpin') : t('artifactLibrary.pin')} onPress={() => togglePin(entry)}>
           {isPinned ? <PinOff size={14} /> : <Pin size={14} />}
         </IconButton>
         <span className="artifact-library-secondary-actions">
-          <IconButton size="sm" aria-label={t('artifactLibrary.openSession')} tooltip={t('artifactLibrary.openSession')} isDisabled={!entry.sessionPath} onPress={() => openSession(entry)}>
+          <IconButton size="sm" aria-label={t('artifactLibrary.openSession')} isDisabled={!entry.sessionPath} onPress={() => openSession(entry)}>
             <MessageSquare size={14} />
           </IconButton>
-          <IconButton size="sm" aria-label={t('artifact.reveal')} tooltip={t('artifact.reveal')} isDisabled={unavailable} onPress={() => void window.yan.revealPath(artifact.path)}>
+          <IconButton size="sm" aria-label={t('artifact.reveal')} isDisabled={unavailable} onPress={() => void window.yan.revealPath(artifact.path)}>
             <FolderOpen size={14} />
           </IconButton>
-          <IconButton size="sm" aria-label={t('artifactLibrary.openFile')} tooltip={t('artifactLibrary.openFile')} isDisabled={unavailable} onPress={() => void window.yan.openPath(artifact.path)}>
+          <IconButton size="sm" aria-label={t('artifactLibrary.openFile')} isDisabled={unavailable} onPress={() => void window.yan.openPath(artifact.path)}>
             <ExternalLink size={14} />
           </IconButton>
         </span>

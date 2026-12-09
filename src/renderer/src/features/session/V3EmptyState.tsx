@@ -195,7 +195,6 @@ function ProjectRow({ text, fresh }: { text: HomeText; fresh: boolean }): JSX.El
         icon={<FolderOpen size={14} aria-hidden />}
         isDisabled={busy}
         aria-label={text.allProjects}
-        tooltip={text.allProjects}
         onPress={() => setPickerOpen(true)}
         data-testid="v3-home-pick-folder"
       >

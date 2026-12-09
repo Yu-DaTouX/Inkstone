@@ -293,7 +293,6 @@ function RowAction({ label, pressed, className, testId, onPress, children }: { l
       tabIndex={-1}
       className={className ? `nsp__more ${className}` : 'nsp__more'}
       aria-label={label}
-      title={label}
       aria-pressed={pressed}
       data-pinned={pressed ? 'true' : undefined}
       data-testid={testId}

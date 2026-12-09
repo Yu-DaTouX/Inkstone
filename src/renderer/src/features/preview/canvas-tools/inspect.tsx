@@ -109,7 +109,6 @@ function InspectPanel({ context }: CanvasToolPanelProps): ReactElement {
           <IconButton
             size="sm"
             aria-label={copied === selector ? labels.canvasInspectCopied : labels.canvasInspectCopySelector}
-            tooltip={copied === selector ? labels.canvasInspectCopied : labels.canvasInspectCopySelector}
             data-testid="v3-canvas-inspect-copy"
             onPress={copy}
           >

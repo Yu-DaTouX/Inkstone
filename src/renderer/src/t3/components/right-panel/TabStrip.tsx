@@ -442,7 +442,6 @@ export function TabStrip(props: TabStripProps) {
             variant="ghost"
             size="sm"
             aria-label={t('panel.t3.allTabs', { count: props.tabs.length })}
-            tooltip={t('panel.t3.allTabs', { count: props.tabs.length })}
             trailingIcon={<ChevronDown className="t3-icon--xs" />}
             className="t3-tab-strip__all"
             data-testid="rp-all-tabs"

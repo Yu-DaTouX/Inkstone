@@ -428,7 +428,6 @@ export function PullRequestsPane({ owner }: PullRequestsPaneProps): ReactElement
               size="sm"
               variant="ghost"
               aria-label={t('github.pr.refresh')}
-              tooltip={t('github.pr.refresh')}
               onPress={reload}
               data-testid="gh-pr-refresh"
             >
@@ -489,7 +488,6 @@ export function PullRequestsPane({ owner }: PullRequestsPaneProps): ReactElement
               size="sm"
               variant="ghost"
               aria-label={filters.direction === 'desc' ? actText.descending : actText.ascending}
-              tooltip={filters.direction === 'desc' ? actText.descending : actText.ascending}
               onPress={() => changeFilters({ ...filters, direction: filters.direction === 'desc' ? 'asc' : 'desc' })}
               data-testid="gh-pr-direction"
             >
@@ -561,7 +559,7 @@ export function PullRequestsPane({ owner }: PullRequestsPaneProps): ReactElement
                         <MiddleTruncate className="gh-pr-row__branch" value={row.head} showTitle={false} />
                       </span>
                       {row.checks.total ? (
-                        <span className="gh-pr-row__check" data-state={checkDot(row.checks)} title={checkText(row.checks)} aria-label={checkText(row.checks)}>
+                        <span className="gh-pr-row__check" data-state={checkDot(row.checks)} aria-label={checkText(row.checks)}>
                           <CheckGlyph state={checkDot(row.checks)} />
                           <span className="ui-num">{row.checks.passed}/{row.checks.total}</span>
                         </span>

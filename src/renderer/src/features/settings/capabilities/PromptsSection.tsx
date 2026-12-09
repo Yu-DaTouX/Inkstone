@@ -97,7 +97,6 @@ export function PromptsSection(): ReactElement {
                     <IconButton
                       size="sm"
                       aria-label={text('promptOpenDirectory')}
-                      tooltip={text('promptOpenDirectory')}
                       isPending={opening === path}
                       isDisabled={!!opening}
                       onPress={() => void openDirectory(path)}

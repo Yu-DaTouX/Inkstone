@@ -455,7 +455,6 @@ export function FilesPane({ owner, visible: paneVisible = true, onPreview, path:
                 <IconButton
                   size="xs"
                   aria-label={text.searchInContents}
-                  tooltip={text.searchInContents}
                   data-testid="v3-files-search-mode"
                   onPress={() => {
                     setQuery(contentQueryFrom(query))
@@ -489,7 +488,6 @@ export function FilesPane({ owner, visible: paneVisible = true, onPreview, path:
                       icon
                       className="v3-files-filter-option"
                       aria-label={label}
-                      tooltip={label}
                       data-option={key}
                       data-testid={`v3-files-search-${key}`}
                       onPress={(event) => {
@@ -505,7 +503,6 @@ export function FilesPane({ owner, visible: paneVisible = true, onPreview, path:
                 <IconButton
                   size="xs"
                   aria-label={text.searchClear}
-                  tooltip={text.searchClear}
                   data-testid="v3-files-search-clear"
                   onPress={() => {
                     setQuery('')

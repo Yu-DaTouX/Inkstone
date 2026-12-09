@@ -343,7 +343,6 @@ function CommentOverlay({ frame, view, context }: CanvasToolOverlayProps): React
               data-sent={comment.sentAt ? '1' : undefined}
               data-active={snapshot.activeId === comment.id || undefined}
               style={{ left: box.left, top: box.top }}
-              title={commentPinTitle(text, index, comment)}
               aria-label={commentPinTitle(text, index, comment)}
               onPointerDown={(event) => event.stopPropagation()}
               onClick={() => locateComment(context, store, comment)}
@@ -653,7 +652,6 @@ function CommentPanel({ context }: CanvasToolPanelProps): ReactElement {
                   <IconButton
                     size="sm"
                     aria-label={text.locate}
-                    tooltip={text.locate}
                     onPress={() => locateComment(context, store, comment)}
                   >
                     <Crosshair size={14} />
@@ -661,7 +659,6 @@ function CommentPanel({ context }: CanvasToolPanelProps): ReactElement {
                   <IconButton
                     size="sm"
                     aria-label={text.edit}
-                    tooltip={text.edit}
                     onPress={() => setEditing({ id: comment.id, value: comment.content })}
                   >
                     <Pencil size={14} />
@@ -670,7 +667,6 @@ function CommentPanel({ context }: CanvasToolPanelProps): ReactElement {
                     size="sm"
                     variant="danger"
                     aria-label={text.remove}
-                    tooltip={text.remove}
                     onPress={() => {
                       if (editing?.id === comment.id) setEditing(null)
                       store.remove(comment.id)

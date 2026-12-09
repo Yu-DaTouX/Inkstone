@@ -168,7 +168,6 @@ export function QuotaPane({ visible = true }: QuotaPaneProps): ReactElement {
             size="sm"
             variant="ghost"
             aria-label={t('quota.refresh')}
-            tooltip={t('quota.refresh')}
             onPress={() => void load(true)}
             isDisabled={showInitialLoading}
             isPending={busyLoading && !showInitialLoading}
@@ -180,7 +179,6 @@ export function QuotaPane({ visible = true }: QuotaPaneProps): ReactElement {
             size="sm"
             variant="ghost"
             aria-label={t('quota.settings')}
-            tooltip={t('quota.settings')}
             onPress={() => useStore.getState().openSettings('models')}
             data-testid="v3-wb-quota-settings"
           >

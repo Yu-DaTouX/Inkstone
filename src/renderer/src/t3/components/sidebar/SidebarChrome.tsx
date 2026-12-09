@@ -233,7 +233,6 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
               variant="ghost"
               size="md"
               aria-label={connectionSettingsLabel ?? t("set.devices")}
-              tooltip={connectionSettingsLabel ?? t("set.devices")}
               onPress={() => onConnectionSettings()}
               className="t3-sidebar-icon-btn"
               data-testid="t3-sidebar-conn-settings"
@@ -268,7 +267,6 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
               variant="ghost"
               size="md"
               aria-label={entry.label}
-              tooltip={entry.label}
               aria-current={entry.active ? "page" : undefined}
               data-active={entry.active ? "true" : undefined}
               onPress={() => entry.onSelect()}

@@ -198,7 +198,6 @@ export function DrawPanel({ context }: CanvasToolPanelProps): ReactElement {
                   size="sm"
                   variant={active ? 'secondary' : 'ghost'}
                   aria-label={text.pens[pen]}
-                  tooltip={text.pens[pen]}
                   aria-pressed={active}
                   data-testid={`v3-canvas-draw-pen-${pen}`}
                   onPress={() => setDrawPen(pen)}
@@ -219,7 +218,6 @@ export function DrawPanel({ context }: CanvasToolPanelProps): ReactElement {
                   variant={active ? 'secondary' : 'ghost'}
                   className="v3-canvas-draw-swatch"
                   aria-label={text.colors[spec.key] ?? spec.key}
-                  tooltip={text.colors[spec.key] ?? spec.key}
                   aria-pressed={active}
                   data-testid={`v3-canvas-draw-color-${spec.key}`}
                   onPress={() => setDrawColor(spec.key)}
@@ -289,7 +287,6 @@ export function DrawPanel({ context }: CanvasToolPanelProps): ReactElement {
                   size="sm"
                   variant={active ? 'secondary' : 'ghost'}
                   aria-label={text.pens[pen]}
-                  tooltip={text.pens[pen]}
                   aria-pressed={active}
                   data-testid={`v3-canvas-draw-pen-${pen}`}
                   onPress={() => setDrawPen(pen)}
@@ -312,7 +309,6 @@ export function DrawPanel({ context }: CanvasToolPanelProps): ReactElement {
                   variant={active ? 'secondary' : 'ghost'}
                   className="v3-canvas-draw-swatch"
                   aria-label={text.colors[spec.key] ?? spec.key}
-                  tooltip={text.colors[spec.key] ?? spec.key}
                   aria-pressed={active}
                   data-testid={`v3-canvas-draw-color-${spec.key}`}
                   onPress={() => setDrawColor(spec.key)}
@@ -353,7 +349,6 @@ export function DrawPanel({ context }: CanvasToolPanelProps): ReactElement {
           <IconButton
             size="sm"
             aria-label={text.clear}
-            tooltip={text.clear}
             isDisabled={!activeCount}
             data-testid="v3-canvas-draw-clear"
             onPress={() => clearDrawFrame(abs, activeId)}

@@ -81,7 +81,6 @@ export function RailCard({
             variant="plain"
             size="sm"
             aria-label={grip.label}
-            tooltip={grip.label}
             aria-pressed={grip.picked}
             onPress={grip.onPress}
             onKeyDown={grip.onKeyDown}
@@ -97,7 +96,7 @@ export function RailCard({
             {badge}
           </Button>
           {onOpenView ? (
-            <IconButton variant="plain" size="sm" aria-label={openLabel ?? title} tooltip={openLabel ?? title} className="wb-tile-open" onPress={onOpenView}>
+            <IconButton variant="plain" size="sm" aria-label={openLabel ?? title} className="wb-tile-open" onPress={onOpenView}>
               <ArrowUpRight size={12} aria-hidden />
             </IconButton>
           ) : null}

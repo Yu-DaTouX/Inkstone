@@ -63,7 +63,6 @@ export function Tab({ onClose, closeLabel, className, children, ...props }: TabP
               type="button"
               tabIndex={-1}
               aria-label={closeLabel ?? t('ui.close')}
-              title={closeLabel ?? t('ui.close')}
               className="ui-tab__close"
               onPointerDown={(event) => {
                 event.stopPropagation()

@@ -527,7 +527,6 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
         <IconButton
           size="sm"
           aria-label={canvas ? text.singleMode : text.canvasMode}
-          tooltip={canvas ? text.singleMode : text.canvasMode}
           aria-pressed={canvas}
           data-testid="v3-preview-canvas-toggle"
           onPress={() => chooseCanvas(!canvas)}
@@ -673,7 +672,7 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
           {previewTabs && previewTabs.tabs.length > 1 ? (
             <div className="v3-preview-tabs">
               {tabStrip}
-              <CloseButton size="sm" aria-label={text.closeAllTabs} tooltip={text.closeAllTabs} onPress={closeAllTabs} />
+              <CloseButton size="sm" aria-label={text.closeAllTabs} onPress={closeAllTabs} />
             </div>
           ) : null}
           <PaneHeader
@@ -683,19 +682,19 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
               <>
                 {activeAbs ? (
                   <>
-                    <IconButton size="sm" aria-label={text.open} tooltip={text.open} onPress={open}>
+                    <IconButton size="sm" aria-label={text.open} onPress={open}>
                       <ExternalLink size={14} />
                     </IconButton>
-                    <IconButton size="sm" aria-label={text.reveal} tooltip={text.reveal} onPress={reveal}>
+                    <IconButton size="sm" aria-label={text.reveal} onPress={reveal}>
                       <FolderOpen size={14} />
                     </IconButton>
-                    <IconButton size="sm" aria-label={text.copyPath} tooltip={text.copyPath} onPress={copy}>
+                    <IconButton size="sm" aria-label={text.copyPath} onPress={copy}>
                       <Copy size={14} />
                     </IconButton>
                     {toolButtons}
                   </>
                 ) : null}
-                <IconButton size="sm" aria-label={reloadLabel} tooltip={reloadLabel} onPress={() => setReload((value) => value + 1)}>
+                <IconButton size="sm" aria-label={reloadLabel} onPress={() => setReload((value) => value + 1)}>
                   <RefreshCw size={14} />
                 </IconButton>
               </>
@@ -791,7 +790,7 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
           className="v3-preview-export-error"
           data-testid="v3-preview-export-error"
           action={
-            <CloseButton size="sm" aria-label={text.closeTab} tooltip={text.closeTab} onPress={() => setExportError(null)} />
+            <CloseButton size="sm" aria-label={text.closeTab} onPress={() => setExportError(null)} />
           }
         >
           {text.exportPngFailed.replace('{error}', exportError)}

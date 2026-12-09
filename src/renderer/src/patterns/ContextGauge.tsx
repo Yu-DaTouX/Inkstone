@@ -48,7 +48,6 @@ export function ContextGauge({
       data-tone={usage.tone}
       role="img"
       aria-label={label}
-      title={label}
       data-testid={testId}
     >
       <ContextRingGlyph percent={usage.percent} tone={usage.tone} />

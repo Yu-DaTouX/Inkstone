@@ -656,7 +656,7 @@ export function PullRequestDetail({ cwd, number, seedTitle, tab, onTabChange, on
               {actText.list.conflicting}
             </Badge>
           ) : null}
-          <IconButton size="sm" variant="ghost" aria-label={text.refresh} tooltip={text.refresh} onPress={() => setReload((value) => value + 1)} data-testid="gh-pr-detail-refresh">
+          <IconButton size="sm" variant="ghost" aria-label={text.refresh} onPress={() => setReload((value) => value + 1)} data-testid="gh-pr-detail-refresh">
             {loading ? <Spinner size="xs" /> : <RefreshCw size={14} aria-hidden />}
           </IconButton>
         </div>

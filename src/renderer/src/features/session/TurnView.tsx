@@ -594,5 +594,5 @@ function TurnClock({ timestamp }: { timestamp: number }): JSX.Element | null {
   const formats = turnClockFormats()
   const clock = formats.clock.format(date)
   const full = formats.full.format(date)
-  return <time className="v3-time ui-num" dateTime={date.toISOString()} title={full} aria-label={full}>{clock}</time>
+  return <time className="v3-time ui-num" dateTime={date.toISOString()} aria-label={full}>{clock}</time>
 }

@@ -197,7 +197,7 @@ export function CreatePullRequestButton({ cwd, lang, variant = 'icon' }: CreateP
   return (
     <>
       {variant === 'icon' ? (
-        <IconButton size="sm" aria-label={text.create.open} tooltip={text.create.open} onPress={() => setOpen(true)} data-testid="gh-pr-create-open">
+        <IconButton size="sm" aria-label={text.create.open} onPress={() => setOpen(true)} data-testid="gh-pr-create-open">
           <GitPullRequestCreate size={14} aria-hidden />
         </IconButton>
       ) : (

@@ -462,7 +462,6 @@ function CodeBlock({ lang, source, children }: { lang?: string; source: string; 
           className="v3-code-act"
           aria-pressed={wrap}
           aria-label={t('code.wrap')}
-          tooltip={t('code.wrap')}
           isDisabled={reading}
           onPress={() => setWrap(!wrap)}
         >
@@ -486,7 +485,6 @@ function CodeBlock({ lang, source, children }: { lang?: string; source: string; 
           size="sm"
           className="v3-code-act"
           aria-label={copied ? t('code.copied') : failed ? t('code.copyFailed') : t('code.copy')}
-          tooltip={copied ? t('code.copied') : failed ? t('code.copyFailed') : t('code.copy')}
           onPress={copy}
         >
           <Icon name={copied ? 'check' : 'copy'} size={14} />

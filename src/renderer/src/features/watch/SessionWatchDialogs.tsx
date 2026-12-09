@@ -89,7 +89,7 @@ function ShareBody({ sessionId, title, onClose }: { sessionId: string; title: st
               {share.viewers.map((viewer) => (
                 <li key={viewer.id} className="watch-dialog-viewer">
                   <span title={viewer.name}>{viewer.name}</span>
-                  <IconButton size="sm" variant="ghost" aria-label={text.removeViewer(viewer.name)} tooltip={text.removeViewer(viewer.name)} onPress={() => void remove(viewer.id)}>
+                  <IconButton size="sm" variant="ghost" aria-label={text.removeViewer(viewer.name)} onPress={() => void remove(viewer.id)}>
                     <X size={14} aria-hidden />
                   </IconButton>
                 </li>

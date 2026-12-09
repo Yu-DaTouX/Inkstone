@@ -69,7 +69,7 @@ export function ThreadCard({ thread, showPath, ctx }: { thread: PrThread; showPa
                       <span className="gh-pr-event__author">{comment.author}</span>
                       <span className="gh-pr-event__time">{ctx.when(comment.at)}</span>
                       {comment.url ? (
-                        <IconButton size="xs" variant="ghost" aria-label={text.threads.open} tooltip={text.threads.open} onPress={() => ctx.onOpen(comment.url)}>
+                        <IconButton size="xs" variant="ghost" aria-label={text.threads.open} onPress={() => ctx.onOpen(comment.url)}>
                           <ExternalLink size={12} aria-hidden />
                         </IconButton>
                       ) : null}
@@ -197,7 +197,6 @@ export function FileNotes({ path, threads, pending, onRemovePending, ...ctx }: F
                 size="xs"
                 variant="ghost"
                 aria-label={text.threads.deletePending}
-                tooltip={text.threads.deletePending}
                 isDisabled={ctx.action.busy}
                 onPress={() => onRemovePending(item.id)}
               >

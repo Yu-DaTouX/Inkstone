@@ -207,7 +207,6 @@ export function TerminalTabStrip({
           size="sm"
           className="term-tab-more"
           aria-label={overflowLabel}
-          tooltip={overflowLabel}
           aria-haspopup="menu"
           onPress={() => setOverflowOpen(true)}
           data-testid="terminal-tab-overflow"
@@ -270,7 +269,6 @@ export function TerminalTabStrip({
           size="sm"
           className="term-tab-new"
           aria-label={text.newTab}
-          tooltip={text.newTab}
           isDisabled={!canAdd}
           onPress={onNew}
           data-testid="terminal-new"

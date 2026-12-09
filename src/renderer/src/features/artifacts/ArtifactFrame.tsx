@@ -417,7 +417,6 @@ export function ArtifactFrame({
               {form !== 'fullscreen' ? (
                 <IconButton
                   aria-label={at('fullscreen')}
-                  tooltip={at('fullscreen')}
                   data-testid="v3-artifact-frame-fullscreen"
                   onPress={() => requestForm('fullscreen')}
                 >
@@ -427,7 +426,6 @@ export function ArtifactFrame({
               {form !== 'pip' ? (
                 <IconButton
                   aria-label={at('pip')}
-                  tooltip={at('pip')}
                   data-testid="v3-artifact-frame-pip"
                   onPress={() => requestForm('pip')}
                 >
@@ -436,7 +434,6 @@ export function ArtifactFrame({
               ) : null}
               <IconButton
                 aria-label={t('artifact.htmlReload')}
-                tooltip={t('artifact.htmlReload')}
                 data-testid="v3-artifact-frame-reload"
                 onPress={() => setReload((value) => value + 1)}
               >
@@ -444,7 +441,6 @@ export function ArtifactFrame({
               </IconButton>
               <IconButton
                 aria-label={form === 'pip' ? at('exitPip') : at('exitFullscreen')}
-                tooltip={form === 'pip' ? at('exitPip') : at('exitFullscreen')}
                 data-testid="v3-artifact-frame-close"
                 onPress={exitToInline}
               >
@@ -498,7 +494,6 @@ export function ArtifactFrame({
             aria-valuenow={pipRect ? pipRect.width : undefined}
             aria-valuemin={PIP_SIZE.min.width}
             aria-valuemax={PIP_SIZE.max.width}
-            title={at('resizeHint')}
             onKeyDown={onHandleKeyDown}
             onPointerDown={beginInteraction('resize')}
             onPointerMove={onInteractionMove}
@@ -517,7 +512,6 @@ export function ArtifactFrame({
               <IconButton
                 size="sm"
                 aria-label={at('fullscreen')}
-                tooltip={at('fullscreen')}
                 data-testid="v3-artifact-frame-expand"
                 onPress={() => requestForm('fullscreen')}
               >
@@ -526,7 +520,6 @@ export function ArtifactFrame({
               <IconButton
                 size="sm"
                 aria-label={at('pip')}
-                tooltip={at('pip')}
                 data-testid="v3-artifact-frame-pip"
                 onPress={() => requestForm('pip')}
               >

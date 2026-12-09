@@ -144,7 +144,7 @@ export function PrActionBar({ cwd, detail, text, action, pending, onPendingChang
         </Popover>
       </MenuTrigger>
       <MenuTrigger>
-        <IconButton size="sm" variant="ghost" aria-label={text.status.more} tooltip={text.status.more} isDisabled={busy} data-testid="gh-pr-more">
+        <IconButton size="sm" variant="ghost" aria-label={text.status.more} isDisabled={busy} data-testid="gh-pr-more">
           <MoreHorizontal size={14} aria-hidden />
         </IconButton>
         <Popover placement="bottom end">
@@ -346,7 +346,6 @@ export function PrReviewDialog({ cwd, detail, text, action, pending, onPendingCh
                           size="xs"
                           variant="ghost"
                           aria-label={text.review.pendingEdit}
-                          tooltip={text.review.pendingEdit}
                           isDisabled={busy}
                           onPress={() => setEditing({ id: item.id, body: item.body })}
                         >
@@ -356,7 +355,6 @@ export function PrReviewDialog({ cwd, detail, text, action, pending, onPendingCh
                           size="xs"
                           variant="ghost"
                           aria-label={text.review.pendingDelete}
-                          tooltip={text.review.pendingDelete}
                           isDisabled={busy}
                           onPress={() => onPendingChange(removePendingComment(pending, item.id))}
                           data-testid="gh-pr-pending-delete"

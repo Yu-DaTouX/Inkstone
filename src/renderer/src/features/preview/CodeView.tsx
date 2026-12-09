@@ -232,7 +232,6 @@ const CodeLineRow = memo(function CodeLineRow({
           tabIndex={active ? 0 : -1}
           className="v3-code-comment"
           aria-label={commentLabel}
-          title={commentLabel}
           onMouseDown={(event) => event.stopPropagation()}
           onPointerDown={(event) => onCommentStart(event, number)}
           onClick={(event) => {

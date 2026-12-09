@@ -231,7 +231,7 @@ export function CommitPanel(props: CommitPanelProps): ReactElement {
             {t(PRIMARY_LABEL[primary.kind], { behind: repo.behind })}
           </Button>
           <MenuTrigger>
-            <IconButton size="sm" aria-label={t('gitflow.action.more')} tooltip={t('gitflow.action.more')} isDisabled={locked} data-testid="git-primary-more">
+            <IconButton size="sm" aria-label={t('gitflow.action.more')} isDisabled={locked} data-testid="git-primary-more">
               <ChevronDown size={14} aria-hidden />
             </IconButton>
             <Popover placement="top end">

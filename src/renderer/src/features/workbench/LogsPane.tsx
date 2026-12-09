@@ -169,7 +169,6 @@ export function LogsPane({ visible: shownPane = true }: LogsPaneProps): ReactEle
               size="sm"
               variant="ghost"
               aria-label={copied ? text.copied : text.copyLogs}
-              tooltip={copied ? text.copied : text.copyLogs}
               onPress={() => void copy()}
               isDisabled={visible.length === 0}
               data-testid="v3-wb-logs-copy"

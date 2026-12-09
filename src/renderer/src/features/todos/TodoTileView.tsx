@@ -47,7 +47,7 @@ export function TodoTileRows({
           data-testid="v3-todo-row"
           title={row.text}
         >
-          <span className="v3-todo-mark" title={text[row.kind]} aria-label={text[row.kind]}>
+          <span className="v3-todo-mark" aria-label={text[row.kind]}>
             <RowMark kind={row.kind} />
           </span>
           <span className="v3-todo-text">{row.text}</span>

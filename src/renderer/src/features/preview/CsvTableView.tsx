@@ -121,7 +121,7 @@ export function CsvTableView({
                     >
                       <span className="v3-preview-csv-head">
                         <span className="v3-preview-csv-head-label">{label}</span>
-                        <IconButton size="sm" aria-label={sortLabel} tooltip={sortLabel} onPress={() => toggle(column, label)}>
+                        <IconButton size="sm" aria-label={sortLabel} onPress={() => toggle(column, label)}>
                           {direction === 'asc' ? (
                             <ChevronUp size={14} />
                           ) : direction === 'desc' ? (

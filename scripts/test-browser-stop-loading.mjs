@@ -169,7 +169,7 @@ export function TextField(props) { return <div>{props.children}</div> }
     assert.doesNotMatch(html, /data-testid="browser-pane-reload"/)
     const button = globalThis.__buttons['browser-pane-stop']
     assert.equal(button['aria-label'], 'browser.stop')
-    assert.equal(button.tooltip, 'browser.stop')
+    assert.equal(button.tooltip, undefined, '图标按钮不再用悬浮提示复述名称')
     button.onPress()
     assert.deepEqual(calls, ['stop'])
   })

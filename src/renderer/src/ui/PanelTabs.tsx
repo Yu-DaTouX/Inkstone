@@ -31,7 +31,6 @@ export function PanelTabCloseButton({ label, onClose, children }: PanelTabCloseB
       tabIndex={-1}
       className="ui-ptab__close"
       aria-label={label}
-      title={label}
       data-panel-tab-close
       onClick={(event) => {
         event.stopPropagation()

@@ -25,7 +25,7 @@ export function TerminalViewMenu({ view, text, onChange }: TerminalViewMenuProps
   const lineHeightLabel = (value: number): string => String(value)
   return (
     <MenuTrigger>
-      <IconButton size="sm" aria-label={text.viewMenu} tooltip={text.viewMenu} data-testid="terminal-view-menu">
+      <IconButton size="sm" aria-label={text.viewMenu} data-testid="terminal-view-menu">
         <SlidersHorizontal size={14} aria-hidden />
       </IconButton>
       <Popover placement="bottom end" offset={4}>

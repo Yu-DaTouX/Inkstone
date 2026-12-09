@@ -91,7 +91,7 @@ export function ComputerUseSection(): ReactElement | null {
       <SettingsGroup label={t('cu.title')}>
         <SettingsRow label={t('cu.title')} description={t('cu.desc')}>
           <MenuTrigger>
-            <IconButton size="sm" aria-label={t('cu.more')} tooltip={t('cu.more')} data-testid="cap-computer-use-more">
+            <IconButton size="sm" aria-label={t('cu.more')} data-testid="cap-computer-use-more">
               <MoreHorizontal size={14} aria-hidden />
             </IconButton>
             <Popover placement="bottom end">

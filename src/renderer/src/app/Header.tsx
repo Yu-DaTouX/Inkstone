@@ -35,7 +35,7 @@ export const RailToggle = memo(function RailToggle({ open, onToggle }: { open: b
   const { lang } = useI18n()
   const label = v3Text(lang).toggleSidebar
   return (
-    <IconButton className="v3-head-rail-toggle" tooltip={label} aria-label={label} aria-expanded={open} onPress={onToggle} data-testid="v3-rail-toggle">
+    <IconButton className="v3-head-rail-toggle" aria-label={label} aria-expanded={open} onPress={onToggle} data-testid="v3-rail-toggle">
       <PanelToggleIcon side="left" open={open} />
     </IconButton>
   )
@@ -79,20 +79,19 @@ export const Header = memo(function Header({ sidebarOverlay = false, sidebarOpen
       <div className="v3-head-left">
         {route === 'chat' ? (
           sidebarOverlay ? (
-            <IconButton tooltip={text.toggleSidebar} aria-label={text.toggleSidebar} onPress={onToggleSidebar} data-testid="v3-rail-toggle">
+            <IconButton aria-label={text.toggleSidebar} onPress={onToggleSidebar} data-testid="v3-rail-toggle">
               <PanelToggleIcon side="left" open={sidebarOpen} />
             </IconButton>
           ) : !sidebarOpen ? (
             <span className="v3-head-rail-slot" aria-hidden />
           ) : null
         ) : (
-          <IconButton tooltip={text.back} aria-label={text.back} onPress={onBack} data-testid="v3-back">
+          <IconButton aria-label={text.back} onPress={onBack} data-testid="v3-back">
             <ArrowLeft size={16} />
           </IconButton>
         )}
         {route === 'chat' && !sidebarOpen ? (
           <IconButton
-            tooltip={newChatLabel}
             aria-label={newChatLabel}
             onPress={() => void useStore.getState().newSession({ scope: 'global' })}
             data-testid="v3-head-new-chat"
@@ -121,7 +120,6 @@ export const Header = memo(function Header({ sidebarOverlay = false, sidebarOpen
 
       <div className="v3-head-actions">
         <IconButton
-          tooltip={text.keepOnTop}
           aria-label={text.keepOnTop}
           aria-pressed={alwaysOnTop}
           onPress={() => void useStore.getState().toggleAlwaysOnTop()}
@@ -131,7 +129,6 @@ export const Header = memo(function Header({ sidebarOverlay = false, sidebarOpen
         </IconButton>
         {route === 'chat' ? (
           <IconButton
-            tooltip={sessionBarLabel}
             aria-label={sessionBarLabel}
             aria-pressed={sessionBarOpen && !sessionBarHidden}
             onPress={onToggleSessionBar}

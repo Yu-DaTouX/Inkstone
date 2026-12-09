@@ -220,7 +220,6 @@ export function PrSummaryTab({ cwd, detail, dText, text, action, when, reviewBad
                     size="xs"
                     variant="ghost"
                     aria-label={text.edit.remove(reviewer.name)}
-                    tooltip={text.edit.remove(reviewer.name)}
                     isDisabled={busy}
                     onPress={() => void action.run({ kind: 'edit', number, removeReviewers: [reviewer.name] })}
                   >
@@ -253,7 +252,6 @@ export function PrSummaryTab({ cwd, detail, dText, text, action, when, reviewBad
                   size="micro"
                   variant="ghost"
                   aria-label={text.edit.remove(label)}
-                  tooltip={text.edit.remove(label)}
                   isDisabled={busy}
                   onPress={() => void action.run({ kind: 'edit', number, removeLabels: [label] })}
                 >

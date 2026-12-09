@@ -168,7 +168,7 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
   const navSeq = useRef(0)
 
   const importTriggerButton = (onPress?: () => void): ReactElement => (
-    <Button variant="ghost" size="sm" className="v3-browser__import" aria-label={importId ? text.importCancel : text.importLogin} icon={<LogIn size={14} aria-hidden="true" />} tooltip={importId ? text.importCancel : text.importLogin} data-testid="browser-pane-import" isPending={importBusy} onPress={onPress}>
+    <Button variant="ghost" size="sm" className="v3-browser__import" aria-label={importId ? text.importCancel : text.importLogin} icon={<LogIn size={14} aria-hidden="true" />} data-testid="browser-pane-import" isPending={importBusy} onPress={onPress}>
       <span className="v3-browser__import-label">{importId ? text.importCancel : text.importLogin}</span>
     </Button>
   )
@@ -207,7 +207,7 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
       className="v3-browser__import-note"
       data-testid="browser-pane-import-note"
       action={!importId && importNote ? (
-        <CloseButton aria-label={text.importDismiss} tooltip={text.importDismiss} data-testid="browser-pane-import-dismiss" onPress={dismissNote} />
+        <CloseButton aria-label={text.importDismiss} data-testid="browser-pane-import-dismiss" onPress={dismissNote} />
       ) : undefined}
     >
       {importId ? (
@@ -334,7 +334,6 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
   const newTabButton = (
     <IconButton
       aria-label={t('browser.newTab')}
-      tooltip={t('browser.newTab')}
       size="sm"
       data-testid="browser-pane-new-tab"
       onPress={() => {
@@ -382,7 +381,7 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
       </PanelTabList>
       {newTabButton}
       <DialogTrigger>
-        <IconButton aria-label={t('browser.localServers')} tooltip={t('browser.localServers')} size="sm" data-testid="browser-pane-servers-menu">
+        <IconButton aria-label={t('browser.localServers')} size="sm" data-testid="browser-pane-servers-menu">
           <Server size={14} aria-hidden="true" />
         </IconButton>
         <Popover variant="panel" surface="solid" placement="bottom end" className="v3-browser__servers-pop">
@@ -417,7 +416,6 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
         <IconButton
           size="sm"
           aria-label={t('browser.back')}
-          tooltip={t('browser.back')}
           data-testid="browser-pane-back"
           isDisabled={!state.canGoBack}
           onPress={() => {
@@ -429,7 +427,6 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
         <IconButton
           size="sm"
           aria-label={t('browser.forward')}
-          tooltip={t('browser.forward')}
           data-testid="browser-pane-forward"
           isDisabled={!state.canGoForward}
           onPress={() => {
@@ -441,8 +438,6 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
         <IconButton
           size="sm"
           aria-label={state.loading ? t('browser.stop') : t('browser.reload')}
-          tooltip={state.loading ? t('browser.stop') : t('browser.reload')}
-          tooltipPlacement="left"
           data-testid={state.loading ? 'browser-pane-stop' : 'browser-pane-reload'}
           onPress={() => {
             if (!controlRef.current) return
@@ -487,7 +482,6 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
         <IconButton
           size="sm"
           aria-label={t('browser.openExternal')}
-          tooltip={t('browser.openExternal')}
           data-testid="browser-pane-open-external"
           isDisabled={!shownUrl}
           onPress={() => {
@@ -499,7 +493,6 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
         <IconButton
           size="sm"
           aria-label={text.shotToChat}
-          tooltip={text.shotToChat}
           data-testid="browser-pane-shot"
           isDisabled={!shownUrl || shooting}
           onPress={() => void shotToChat()}
@@ -507,7 +500,7 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
           <Camera size={14} aria-hidden="true" />
         </IconButton>
         <MenuTrigger>
-          <IconButton size="sm" aria-label={text.viewMenuValue(text.viewportName(viewport))} tooltip={text.viewMenuValue(text.viewportName(viewport))} tooltipPlacement="left" aria-pressed={viewport !== 'responsive'} data-testid="browser-pane-viewport-menu">
+          <IconButton size="sm" aria-label={text.viewMenuValue(text.viewportName(viewport))} aria-pressed={viewport !== 'responsive'} data-testid="browser-pane-viewport-menu">
             <ViewportIcon size={14} aria-hidden="true" />
           </IconButton>
           <Popover placement="bottom end" surface="solid">

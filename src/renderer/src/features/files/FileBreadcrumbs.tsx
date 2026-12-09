@@ -287,7 +287,6 @@ export function FileBreadcrumbs({
           size="sm"
           className="v3-files-crumb-browse"
           aria-label={text.browseFolders}
-          tooltip={text.browseFolders}
           aria-haspopup="menu"
           aria-expanded={menu?.kind === 'children'}
           data-testid="v3-files-crumb-browse"

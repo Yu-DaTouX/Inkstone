@@ -142,7 +142,7 @@ function CandidateList({ cwd, kind, label, exclude, onPick, text, close }: Omit<
 export function CandidatePicker({ isDisabled, testId, ...props }: CandidatePickerProps): ReactElement {
   return (
     <DialogTrigger>
-      <IconButton size="xs" variant="ghost" aria-label={props.label} tooltip={props.label} isDisabled={isDisabled} data-testid={testId}>
+      <IconButton size="xs" variant="ghost" aria-label={props.label} isDisabled={isDisabled} data-testid={testId}>
         <Plus size={12} aria-hidden />
       </IconButton>
       <Popover variant="panel" placement="bottom end" className="gh-pr-cand-pop">

@@ -121,7 +121,6 @@ function PaneSteps({ run }: { run: SubagentRun }): JSX.Element | null {
       <IconButton
         size="sm"
         aria-label={tt('subagentPrev')}
-        tooltip={tt('subagentPrev')}
         isDisabled={!prev}
         onPress={() => go(prev, 'prev')}
         data-subagent-step="prev"
@@ -134,7 +133,6 @@ function PaneSteps({ run }: { run: SubagentRun }): JSX.Element | null {
       <IconButton
         size="sm"
         aria-label={tt('subagentNext')}
-        tooltip={tt('subagentNext')}
         isDisabled={!next}
         onPress={() => go(next, 'next')}
         data-subagent-step="next"
@@ -265,7 +263,7 @@ function PaneBody({ run }: { run: SubagentRun }): JSX.Element {
           <span className="sa-pane-name" title={model.task}>{subagentPaneName(run)}</span>
           {role ? <span className="sa-pane-role">{`· ${role}`}</span> : null}
           {modelName ? <span className="sa-pane-model" title={run.model}>{modelName}</span> : null}
-          <span className="sa-pane-state" aria-label={statusWord} title={statusWord} data-testid="v3-subagent-pane-status">
+          <span className="sa-pane-state" aria-label={statusWord} data-testid="v3-subagent-pane-status">
             <SubagentStateIcon state={row.state} />
             <span className="sa-pane-state-label">{statusWord}</span>
             {row.durationMs !== null ? (
