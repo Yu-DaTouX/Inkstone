@@ -3,9 +3,9 @@ import { buildSubagentInterruptedNotice, buildSubagentNotice } from '../shared/s
 import { slimNoticeRun, type SubagentNoticeStore } from './subagent-notice-store'
 
 export const NOTICE_COALESCE_WINDOW_MS = 3_000
-export const NOTICE_BATCH_MIN_WAIT_MS = 60_000
-export const NOTICE_BATCH_MAX_WAIT_MS = 10 * 60_000
-export const NOTICE_SIBLINGS_POLL_MS = 15_000
+export const NOTICE_BATCH_MIN_WAIT_MS = 15_000
+export const NOTICE_BATCH_MAX_WAIT_MS = 60_000
+export const NOTICE_SIBLINGS_POLL_MS = 5_000
 export const NOTICE_BUSY_POLL_MS = 3_000
 const MAX_DELIVERY_ATTEMPTS = 5
 export const NOTICE_MAX_UNDELIVERED_RUNS = 20

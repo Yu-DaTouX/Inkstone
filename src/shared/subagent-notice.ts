@@ -50,13 +50,15 @@ function headlineWord(key: SubagentOutcomeKey, status: string): string {
 
 export function buildSubagentNotice(
   run: Pick<SubagentRun, 'id' | 'task' | 'status' | 'isolation' | 'model' | 'diff' | 'review' | 'error' | 'result'> &
-    Partial<Pick<SubagentRun, 'endReason' | 'resultPath' | 'resumable' | 'followUp' | 'savedOutputsPath' | 'pendingOutputs' | 'worktreeNeedsReview'>>
+    Partial<Pick<SubagentRun, 'brief' | 'endReason' | 'resultPath' | 'resumable' | 'followUp' | 'savedOutputsPath' | 'pendingOutputs' | 'worktreeNeedsReview'>>
 ): string {
   const status = run.status === 'done' || run.status === 'error' || run.status === 'cancelled' ? run.status : 'done'
   const mode = run.isolation === 'controlled-cwd' ? '只读' : '可修改'
   const outcome = subagentOutcome({ status, review: 'none', endReason: run.endReason })
   const reviewPending = run.review === 'pending' || run.review === 'conflict'
-  const lines = [`子代理 ${run.id}（${mode}）${headlineWord(outcome.key, status)}：${clip(run.followUp || run.task, HEADLINE_TASK_MAX)}`]
+  const title = run.brief?.title
+  const lines = [`子代理 ${run.id}（${mode}）${headlineWord(outcome.key, status)}：${clip(title || run.followUp || run.task, HEADLINE_TASK_MAX)}`]
+  if (title) lines.push(`任务：${clip(run.followUp || run.task, HEADLINE_TASK_MAX)}`)
   if (run.followUp) lines.push(`原任务：${clip(run.task, HEADLINE_TASK_MAX)}`)
   if (run.model) lines.push(`模型：${run.model}`)
   const error = run.error ? toModelText(run.error) : run.error

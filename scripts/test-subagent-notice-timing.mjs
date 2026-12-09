@@ -462,6 +462,8 @@ try {
         const parsed = sent.length === 1 ? parseSubagentNotice(sent[0].text) : null
         check(parsed?.id === 'sub-dup' && parsed?.status === 'done', '同一子代理先失败后完成：合批只留最新一次，id 不重复', sent.map((item) => item.text.split('\n')[0]).join(' | '))
         check(/已完成：接着做 USB/.test(parsed?.headline ?? '') && /原任务：/.test(parsed?.body ?? ''), '续派后的通知标题用最新追加的任务，并注明原任务', parsed?.headline)
+        const titled = parseSubagentNotice(buildSubagentNotice(finish('sub-titled', 'sess-titled', { startedAt: 0, endedAt: 2_000, task: '读 brief 审查第 3 组', followUp: '额度已恢复，继续', brief: { title: '单测审查 3/5' } })))
+        check(/已完成：单测审查 3\/5$/.test(titled?.headline ?? '') && /任务：额度已恢复/.test(titled?.body ?? '') && /原任务：读 brief/.test(titled?.body ?? ''), '有派发标题时通知标题用它，任务与原任务写在正文', titled?.headline)
       }
 
       {
@@ -482,19 +484,19 @@ try {
 
       {
         const half = scenario({ siblings: { 'sess-half': 1 } })
-        half.notify(finish('sub-half', 'sess-half', { startedAt: 0, endedAt: 600_000 }))
+        half.notify(finish('sub-half', 'sess-half', { startedAt: 0, endedAt: 80_000 }))
         await settle()
-        check(deadlines().length === 1 && deadlines()[0].ms === 300_000, '有兄弟：等待 0.5 × 时长 = 5 分钟', JSON.stringify(clock.pending().map((t) => t.ms)))
+        check(deadlines().length === 1 && deadlines()[0].ms === 40_000, '有兄弟：等待 0.5 × 时长 = 40 秒', JSON.stringify(clock.pending().map((t) => t.ms)))
 
         const low = scenario({ siblings: { 'sess-low': 1 } })
-        low.notify(finish('sub-low', 'sess-low', { startedAt: 0, endedAt: 100_000 }))
+        low.notify(finish('sub-low', 'sess-low', { startedAt: 0, endedAt: 20_000 }))
         await settle()
-        check(deadlines().length === 1 && deadlines()[0].ms === NOTICE_BATCH_MIN_WAIT_MS, '有兄弟：短任务抬到 1 分钟下限', JSON.stringify(clock.pending().map((t) => t.ms)))
+        check(deadlines().length === 1 && deadlines()[0].ms === NOTICE_BATCH_MIN_WAIT_MS, '有兄弟：短任务抬到 15 秒下限', JSON.stringify(clock.pending().map((t) => t.ms)))
 
         const high = scenario({ siblings: { 'sess-high': 1 } })
         high.notify(finish('sub-high', 'sess-high', { startedAt: 0, endedAt: 2_000_000 }))
         await settle()
-        check(deadlines().length === 1 && deadlines()[0].ms === NOTICE_BATCH_MAX_WAIT_MS, '有兄弟：长任务压到 10 分钟上限', JSON.stringify(clock.pending().map((t) => t.ms)))
+        check(deadlines().length === 1 && deadlines()[0].ms === NOTICE_BATCH_MAX_WAIT_MS, '有兄弟：长任务压到 1 分钟上限', JSON.stringify(clock.pending().map((t) => t.ms)))
       }
 
       {
@@ -502,12 +504,12 @@ try {
         notify(finish('sub-j1', 'sess-join', { startedAt: 0, endedAt: 600_000 }))
         await settle()
         const deadline = deadlines()[0]
-        check(deadline && deadline.at === 300_000, '等待批：截止 = 300000')
+        check(deadline && deadline.at === NOTICE_BATCH_MAX_WAIT_MS, '等待批：截止压到上限')
         await clock.advance(50_000)
         notify(finish('sub-j2', 'sess-join'))
         await settle()
         const after = deadlines()
-        check(after.length === 1 && after[0] === deadline && after[0].at === 300_000, '等待期并入：截止不延后', JSON.stringify(after.map((t) => t.at)))
+        check(after.length === 1 && after[0] === deadline && after[0].at === NOTICE_BATCH_MAX_WAIT_MS, '等待期并入：截止不延后', JSON.stringify(after.map((t) => t.at)))
         check(sent.length === 0, '等待期并入：尚未投递')
         await clock.advance(250_000)
         check(sent.length === 1, '等待期并入：到截止只投一条', String(sent.length))
@@ -518,7 +520,7 @@ try {
         const { notify, sent } = scenario({ siblings: { 'sess-err': 1 } })
         notify(finish('sub-e1', 'sess-err', { startedAt: 0, endedAt: 600_000 }))
         await settle()
-        check(deadlines().some((t) => t.at === 300_000), '出错前：等待批截止 300000')
+        check(deadlines().some((t) => t.at === NOTICE_BATCH_MAX_WAIT_MS), '出错前：等待批截止在上限')
         await clock.advance(10_000)
         notify(finish('sub-e2', 'sess-err', { status: 'error', error: '模型报错' }))
         await settle()
@@ -561,7 +563,7 @@ try {
         const armed = clock.pending().filter((t) => t.ms === NOTICE_COALESCE_WINDOW_MS)
         check(armed.length === 1 && armed[0].at === 20_000 + NOTICE_COALESCE_WINDOW_MS, '兄弟清空：改为短窗口投递', JSON.stringify(clock.pending().map((t) => t.at)))
         await clock.advance(20_000)
-        check(sent.length === 1 && sent[0].text.includes('sub-f1') && sent[0].text.includes('sub-f2'), '兄弟清空：两条合并投递，不等到 300000')
+        check(sent.length === 1 && sent[0].text.includes('sub-f1') && sent[0].text.includes('sub-f2'), '兄弟清空：两条合并投递，不等到截止')
       }
 
       {
@@ -583,9 +585,9 @@ try {
         const { notify, sent, state } = scenario({ siblings: { 'sess-poll': 1 } })
         notify(finish('sub-p1', 'sess-poll', { startedAt: 0, endedAt: 600_000 }))
         await settle()
-        await clock.advance(10_000)
+        await clock.advance(2_000)
         state.siblings['sess-poll'] = 0
-        await clock.advance(NOTICE_SIBLINGS_POLL_MS - 10_000)
+        await clock.advance(NOTICE_SIBLINGS_POLL_MS - 2_000)
         const armed = clock.pending().filter((t) => t.ms === NOTICE_COALESCE_WINDOW_MS)
         check(armed.length === 1 && armed[0].at === NOTICE_SIBLINGS_POLL_MS + NOTICE_COALESCE_WINDOW_MS, '轮询兜底：轮询发现兄弟结束后改为短窗口投递', JSON.stringify(clock.pending().map((t) => t.at)))
         await clock.advance(20_000)
