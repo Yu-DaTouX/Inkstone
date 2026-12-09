@@ -28,7 +28,7 @@ async function runCodexAuthIpcTests(ok, build) {
     'captureActiveCodexAccount', 'clearCodexAccounts', 'listCodexAccounts', 'removeCodexAccount', 'switchCodexAccount',
     'captureActiveApiKey', 'captureActiveOAuthAccount', 'clearOAuthAccounts', 'listOAuthAccounts', 'removeOAuthAccount',
     'renameOAuthAccount', 'switchOAuthAccount', 'consumeResetCredit', 'detectLocalLauncher', 'listLocalLaunchers',
-    'renameLocalModel', 'saveLocalLauncher', 'addLocalModel', 'removeLocalModel', 'credentialBackupProgress', 'removeCredentialBackups'
+    'renameLocalModel', 'saveLocalLauncher', 'addLocalModel', 'removeLocalModel', 'credentialBackupProgress', 'removeCredentialBackups', 'syncCustomProviderModelsNow'
   ]
   await build({
     entryPoints: ['src/main/ipc/auth-ipc.ts'], outfile: 'out/test/codex-auth-ipc.mjs', bundle: true, platform: 'node', format: 'esm', logLevel: 'silent',
@@ -41,7 +41,7 @@ async function runCodexAuthIpcTests(ok, build) {
         state.calls.push([${JSON.stringify(name)}, ...args]);
         const result = state.results[${JSON.stringify(name)}];
         return typeof result === 'function' ? result(...args) : result ?? { ok: true };
-      };`).join('\n') }))
+      };`).join('\n') + '\nexport const isRestoredReadonly = () => false\nexport const restoredReadonlyMessage = () => \'\'' }))
     } }]
   })
   const { registerAuthIpc } = await import(pathToFileURL(join(process.cwd(), 'out/test/codex-auth-ipc.mjs')).href + `?t=${Date.now()}`)
