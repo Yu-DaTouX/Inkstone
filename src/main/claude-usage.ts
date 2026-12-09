@@ -2,7 +2,11 @@ import { net } from 'electron'
 import { CLAUDE_OAUTH_HEADERS } from '../shared/account-quota'
 import { pick } from '../shared/ui-lang'
 
+// 闲着时 5 分钟一查避开 oauth/usage 的 429；Claude 模型刚有运行时用量确实在变，放宽到 1 分钟一查
 const CLAUDE_MIN_GAP_MS = 5 * 60_000
+const CLAUDE_ACTIVE_GAP_MS = 60_000
+const CLAUDE_PROVIDERS = new Set(['anthropic', 'claude-bridge'])
+let claudeActivityAt = 0
 const CLAUDE_BACKOFF_MS = 5 * 60_000
 const claudeUsageCache = new Map<string, { at: number; usage: unknown }>()
 const claudeCooldown = new Map<string, number>()
@@ -19,9 +23,17 @@ export function forgetClaudeUsage(): void {
   claudeUsageCache.clear()
 }
 
+export function noteClaudeRuns(runs: readonly { model?: { provider: string } }[]): void {
+  if (runs.some((run) => run.model && CLAUDE_PROVIDERS.has(run.model.provider))) claudeActivityAt = Date.now()
+}
+
+function cacheGap(cachedAt: number): number {
+  return claudeActivityAt >= cachedAt ? CLAUDE_ACTIVE_GAP_MS : CLAUDE_MIN_GAP_MS
+}
+
 export function claudeUsage(accessToken: string, revoked = pick('登录已失效', 'Sign-in expired')): Promise<unknown> {
   const cached = claudeUsageCache.get(accessToken)
-  if (cached && Date.now() - cached.at < CLAUDE_MIN_GAP_MS) return Promise.resolve(cached.usage)
+  if (cached && Date.now() - cached.at < cacheGap(cached.at)) return Promise.resolve(cached.usage)
   const pending = claudeInflight.get(accessToken)
   if (pending) return pending
   const request = fetchClaudeUsage(accessToken, revoked).finally(() => {

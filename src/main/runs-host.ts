@@ -31,6 +31,7 @@ export interface RunsHostOptions {
   push: (msg: MainPush) => void
   now?: () => number
   newRunId?: () => string
+  onUpsert?: (runs: RunSnapshot[]) => void
 }
 
 const MAX_PENDING_SIGNALS = 2_000
@@ -63,6 +64,7 @@ export async function createRunsHost(options: RunsHostOptions): Promise<RunsHost
         ch: 'runs',
         payload: { revision, upsert: payload.upsert, remove: payload.remove }
       })
+      if (payload.upsert.length) options.onUpsert?.(payload.upsert)
     },
     onError: (error: RunError) => log(`${error.code}：${error.message}`)
   })

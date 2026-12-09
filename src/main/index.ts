@@ -8,6 +8,7 @@ import { unsavedFiles } from './unsaved-files'
 import { disposeFileNameSearch } from './file-name-search'
 import { disposeUsageStatsWorker, readUsageStatsOffThread } from './usage-stats-host'
 import { accountQuotaReport } from './account-quota'
+import { noteClaudeRuns } from './claude-usage'
 import { providerQuotaWithFallback } from './quota'
 import { createQuotaCache, readTextHead, remoteJobsFor, remoteQuotaOf, remoteStopJob, remoteSubagentPatch, remoteUsageOf, remoteWorkflowControl, remoteWorkflowsFor } from './remote-activity'
 import { stopTerminalJob } from './terminal-job-stop'
@@ -3018,7 +3019,7 @@ app.whenReady().then(async () => {
   void fillNativeMcpDescriptions(join(PI_AGENT_DIR, 'mcp.json'), undefined, { cachePath: join(YAN_DIR, 'native-mcp-describe-cache.json') }).catch((error) => reportMainError('mcp-describe', error))
   const agentBoot = (async () => {
     try {
-      runsHost = await createRunsHost({ push })
+      runsHost = await createRunsHost({ push, onUpsert: noteClaudeRuns })
     } catch (error) {
       runsHost = null
       reportMainError('runs-host', error)
