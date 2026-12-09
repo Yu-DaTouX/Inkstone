@@ -27,10 +27,25 @@ export interface LegacyMigrationProgress {
 export interface LegacyMigrationResult {
   ok: boolean
   mode: LegacyMigrationPlan['mode']
+  choice: LegacyMigrationChoice
   from: string
   to: string
   yanMovedInPlace?: boolean
   error?: string
+}
+
+// move：原位置不再保留数据（适合不单独使用 pi CLI 的用户）；copy：pi 的文件复制一份，原位置继续给 pi CLI 用
+export type LegacyMigrationChoice = 'move' | 'copy'
+
+export interface LegacyMigrationEstimate {
+  piBytes: number
+  piFiles: number
+  yanBytes: number
+  yanFiles: number
+  sameVolume: boolean
+  freeBytes: number | null
+  // 选「复制」时比「迁移」多占的空间
+  copyExtraBytes: number
 }
 
 const SKIP_TOP_LEVEL = new Set(['.runtime-writer', '.runtime-writer-guard'])
@@ -151,15 +166,42 @@ async function copyTreeSafe(
   }
 }
 
+function hasRealYan(legacyYan: string): boolean {
+  return existsSync(legacyYan) && !lstatSync(legacyYan).isSymbolicLink()
+}
+
+export async function estimateLegacyPiMigration(plan: LegacyMigrationPlan): Promise<LegacyMigrationEstimate> {
+  const from = resolve(plan.legacySource)
+  const to = resolve(plan.targetRoot)
+  const legacyYan = join(from, 'yan')
+  const pi = await countFiles(from, PI_AGENT_MIGRATE_ENTRIES)
+  const yan = hasRealYan(legacyYan) ? await countFiles(legacyYan) : { files: 0, bytes: 0 }
+  const freeBytes = availableSpaceBytes(to)
+  const same = sameVolume(from, to)
+  const yanInPlace = yan.files > 0 && same && freeBytes !== null && freeBytes < pi.bytes + yan.bytes + COPY_YAN_HEADROOM_BYTES
+  return {
+    piBytes: pi.bytes,
+    piFiles: pi.files,
+    yanBytes: yan.bytes,
+    yanFiles: yan.files,
+    sameVolume: same,
+    freeBytes,
+    copyExtraBytes: pi.bytes + (yanInPlace ? 0 : yan.bytes)
+  }
+}
+
 export async function runLegacyPiMigration(
   plan: LegacyMigrationPlan,
-  onProgress?: (progress: LegacyMigrationProgress) => void
+  onProgress?: (progress: LegacyMigrationProgress) => void,
+  choice: LegacyMigrationChoice = 'copy'
 ): Promise<LegacyMigrationResult> {
   const from = resolve(plan.legacySource)
   const to = resolve(plan.targetRoot)
   const targetYan = join(to, 'yan')
   const targetPi = join(to, 'pi-agent')
   const legacyYan = join(from, 'yan')
+  const move = choice === 'move'
+  const renamed: Array<[string, string]> = []
   const progress: LegacyMigrationProgress = { phase: 'scan', files: 0, bytes: 0, totalFiles: 0, totalBytes: 0 }
   const report = (patch: Partial<LegacyMigrationProgress>): void => {
     Object.assign(progress, patch)
@@ -169,29 +211,30 @@ export async function runLegacyPiMigration(
   let yanMovedInPlace = false
   try {
     if (!existsSync(from) || !lstatSync(from).isDirectory()) {
-      return { ok: false, mode: plan.mode, from, to, error: pick('旧数据目录不存在', 'Legacy data folder does not exist') }
+      return { ok: false, mode: plan.mode, choice, from, to, error: pick('旧数据目录不存在', 'Legacy data folder does not exist') }
     }
     report({})
     const piTotals = await countFiles(from, PI_AGENT_MIGRATE_ENTRIES)
-    const hasLegacyYan = existsSync(legacyYan) && !lstatSync(legacyYan).isSymbolicLink()
+    const hasLegacyYan = hasRealYan(legacyYan)
     const yanTotals = hasLegacyYan ? await countFiles(legacyYan) : { files: 0, bytes: 0 }
 
     const freeBytes = availableSpaceBytes(to)
-    // When disk space is tight on the same drive, move Inkstone-exclusive yan/ in-place (0 extra bytes, instant)
-    // while still copying pi-agent/ so standalone global pi CLI stays untouched.
+    // yan/ is Inkstone-only, so it is renamed in place on the same drive when the user chose move or space is tight;
+    // in copy mode pi-agent/ is still copied so the standalone pi CLI keeps working.
     const preferMoveYan =
       hasLegacyYan &&
       sameVolume(legacyYan, to) &&
-      freeBytes !== null &&
-      freeBytes < piTotals.bytes + yanTotals.bytes + COPY_YAN_HEADROOM_BYTES
+      (move || (freeBytes !== null && freeBytes < piTotals.bytes + yanTotals.bytes + COPY_YAN_HEADROOM_BYTES))
+    const renamePi = move && sameVolume(from, to)
 
-    const requiredCopyBytes = piTotals.bytes + (preferMoveYan ? 0 : yanTotals.bytes)
+    const requiredCopyBytes = (renamePi ? 0 : piTotals.bytes) + (preferMoveYan ? 0 : yanTotals.bytes)
     if (freeBytes !== null && requiredCopyBytes + MIN_FREE_MARGIN_BYTES > freeBytes) {
       const needGb = ((requiredCopyBytes + MIN_FREE_MARGIN_BYTES) / 1024 ** 3).toFixed(2)
       const availGb = (freeBytes / 1024 ** 3).toFixed(2)
       return {
         ok: false,
         mode: plan.mode,
+        choice,
         from,
         to,
         error: pick(
@@ -203,7 +246,7 @@ export async function runLegacyPiMigration(
 
     report({
       phase: 'copy',
-      totalFiles: piTotals.files + (preferMoveYan ? 0 : yanTotals.files),
+      totalFiles: (renamePi ? 0 : piTotals.files) + (preferMoveYan ? 0 : yanTotals.files),
       totalBytes: requiredCopyBytes
     })
 
@@ -214,7 +257,29 @@ export async function runLegacyPiMigration(
       report({ files: progress.files + 1, bytes: progress.bytes + size })
     }
 
-    await copyTreeSafe(from, targetPi, onFile, { allowNames: PI_AGENT_MIGRATE_ENTRIES, skipNames: SKIP_TOP_LEVEL })
+    if (move) {
+      for (const name of PI_AGENT_MIGRATE_ENTRIES) {
+        const src = join(from, name)
+        const dst = join(targetPi, name)
+        let info
+        try {
+          info = lstatSync(src)
+        } catch {
+          continue
+        }
+        if (info.isSymbolicLink()) continue
+        if (renamePi && !existsSync(dst)) {
+          renameSync(src, dst)
+          renamed.push([src, dst])
+          continue
+        }
+        await cp(src, dst, { recursive: true, preserveTimestamps: true, force: true })
+        if (info.isFile()) onFile(info.size)
+        rmSync(src, { recursive: true, force: true })
+      }
+    } else {
+      await copyTreeSafe(from, targetPi, onFile, { allowNames: PI_AGENT_MIGRATE_ENTRIES, skipNames: SKIP_TOP_LEVEL })
+    }
 
     if (hasLegacyYan) {
       if (preferMoveYan) {
@@ -227,6 +292,7 @@ export async function runLegacyPiMigration(
       } else {
         mkdirSync(targetYan, { recursive: true })
         await copyTreeSafe(legacyYan, targetYan, onFile, { skipNames: SKIP_TOP_LEVEL })
+        if (move) rmSync(legacyYan, { recursive: true, force: true })
       }
     } else {
       mkdirSync(targetYan, { recursive: true })
@@ -256,13 +322,13 @@ export async function runLegacyPiMigration(
     report({ phase: 'cleanup' })
     writeFileSync(
       join(to, LEGACY_MIGRATION_MARKER),
-      `${JSON.stringify({ version: 1, mode: plan.mode, yanMovedInPlace, migratedFrom: from, legacyAgentDir: LEGACY_PI_AGENT_DIR, at: Date.now() }, null, 2)}\n`,
+      `${JSON.stringify({ version: 1, mode: plan.mode, choice, yanMovedInPlace, migratedFrom: from, legacyAgentDir: LEGACY_PI_AGENT_DIR, at: Date.now() }, null, 2)}\n`,
       'utf8'
     )
     if (plan.mode === 'relocated') {
       writeDataRootPointer(to)
     }
-    return { ok: true, mode: plan.mode, from, to, yanMovedInPlace }
+    return { ok: true, mode: plan.mode, choice, from, to, yanMovedInPlace }
   } catch (error) {
     if (yanMovedInPlace && existsSync(targetYan) && !existsSync(legacyYan)) {
       try {
@@ -270,9 +336,16 @@ export async function runLegacyPiMigration(
       } catch {
       }
     }
+    for (const [src, dst] of renamed.reverse()) {
+      try {
+        if (existsSync(dst) && !existsSync(src)) renameSync(dst, src)
+      } catch {
+      }
+    }
     return {
       ok: false,
       mode: plan.mode,
+      choice,
       from,
       to,
       error: error instanceof Error ? error.message : String(error)

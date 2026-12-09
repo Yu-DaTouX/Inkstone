@@ -2,7 +2,8 @@ import { app, BrowserWindow, dialog, nativeTheme } from 'electron'
 import { escapeHtml } from '../shared/escape'
 import { resolve } from 'node:path'
 import { ELECTRON_USER_DATA_DIR, INKSTONE_ROOT } from './paths'
-import { pendingLegacyPiMigration, runLegacyPiMigration } from './legacy-pi-migration'
+import { estimateLegacyPiMigration, pendingLegacyPiMigration, runLegacyPiMigration, type LegacyMigrationChoice } from './legacy-pi-migration'
+import type { LegacyMigrationPlan } from './paths'
 import { assertStorageStartupSafe, hasPendingStorageMove, runPendingStorageMove, type StorageMoveProgress } from './storage-move'
 
 type MoveText = typeof ZH
@@ -28,6 +29,20 @@ const EN: MoveText = {
   failed: 'Data move did not complete',
   leftover: (path) => `Your data is intact at: ${path}`
 }
+
+const ZH_MOVE: MoveText = {
+  ...ZH,
+  hint: '正在把数据移到新位置，完成后会自动打开砚。请不要关机或结束进程。',
+  cleanup: '正在完成切换…'
+}
+
+const EN_MOVE: MoveText = {
+  ...EN,
+  hint: 'Moving your data to the new location. Inkstone opens automatically when done. Do not shut down or end the process.',
+  cleanup: 'Finishing the switch…'
+}
+
+const isZh = (): boolean => app.getLocale().toLowerCase().startsWith('zh')
 
 function formatBytes(bytes: number): string {
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`
@@ -79,9 +94,10 @@ function closeWhenAppWindowShows(window: BrowserWindow): void {
 }
 
 async function runBootTaskWithProgressWindow(
-  task: (onProgress: (progress: StorageMoveProgress) => void) => Promise<{ ok: boolean; error?: string; leftover?: string } | undefined>
+  task: (onProgress: (progress: StorageMoveProgress) => void) => Promise<{ ok: boolean; error?: string; leftover?: string } | undefined>,
+  moving = false
 ): Promise<void> {
-  const text = app.getLocale().toLowerCase().startsWith('zh') ? ZH : EN
+  const text = isZh() ? (moving ? ZH_MOVE : ZH) : moving ? EN_MOVE : EN
   const dark = nativeTheme.shouldUseDarkColors
   let finished = false
   const window = new BrowserWindow({
@@ -157,6 +173,41 @@ async function runBootTaskWithProgressWindow(
   closeWhenAppWindowShows(window)
 }
 
+async function askLegacyMigrationChoice(plan: LegacyMigrationPlan): Promise<LegacyMigrationChoice> {
+  const estimate = await estimateLegacyPiMigration(plan).catch(() => null)
+  const size = formatBytes(estimate ? estimate.piBytes + estimate.yanBytes : 0)
+  const extra = formatBytes(estimate?.copyExtraBytes ?? 0)
+  const zh = isZh()
+  const { response } = await dialog.showMessageBox({
+    type: 'question',
+    title: zh ? '迁移旧数据' : 'Move legacy data',
+    message: zh ? '砚现在使用独立的数据目录，需要把旧数据搬过去' : 'Inkstone now uses its own data folder. Your existing data needs to move there.',
+    detail: zh
+      ? [
+        `旧位置：${plan.legacySource}`,
+        `新位置：${plan.targetRoot}`,
+        estimate ? `数据大小：约 ${size}` : '',
+        '',
+        '迁移：把数据移到新位置，不额外占用空间。如果你不单独使用 pi 命令行，选这个即可。',
+        `复制一份：旧位置的配置和会话原样保留，供 pi 命令行继续使用，但会多占约 ${extra}。之后两边各自独立，不再同步。`
+      ].filter((line, i) => line || i === 3).join('\n')
+      : [
+        `From: ${plan.legacySource}`,
+        `To: ${plan.targetRoot}`,
+        estimate ? `Size: about ${size}` : '',
+        '',
+        'Move: relocate the data without using extra space. Choose this if you do not use the pi CLI on its own.',
+        `Copy: keep the original config and sessions for the pi CLI, using about ${extra} more space. The two copies stay independent afterwards.`
+      ].filter((line, i) => line || i === 3).join('\n'),
+    buttons: zh ? ['迁移（推荐）', '复制一份'] : ['Move (recommended)', 'Copy'],
+    defaultId: 0,
+    // 直接关掉对话框时走不删原数据的复制
+    cancelId: 1,
+    noLink: true
+  }).catch(() => ({ response: 1 }))
+  return response === 0 ? 'move' : 'copy'
+}
+
 if (ELECTRON_USER_DATA_DIR) app.setPath('userData', ELECTRON_USER_DATA_DIR)
 
 export const storageMoveReady: Promise<void> =
@@ -167,7 +218,8 @@ export const storageMoveReady: Promise<void> =
       } else {
         const legacyPlan = pendingLegacyPiMigration()
         if (legacyPlan) {
-          await runBootTaskWithProgressWindow((onProgress) => runLegacyPiMigration(legacyPlan, onProgress))
+          const choice = await askLegacyMigrationChoice(legacyPlan)
+          await runBootTaskWithProgressWindow((onProgress) => runLegacyPiMigration(legacyPlan, onProgress, choice), choice === 'move')
         }
       }
       assertStorageStartupSafe()
