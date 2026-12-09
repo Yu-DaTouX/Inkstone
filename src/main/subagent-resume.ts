@@ -1,6 +1,8 @@
 import { pick } from '../shared/ui-lang'
 import { ANTIGRAVITY_PROVIDER } from '../shared/antigravity'
 import { createHash } from 'node:crypto'
+import { closeSync, openSync, readSync } from 'node:fs'
+import { resolve } from 'node:path'
 import type { SubagentForkSource } from './subagent-fork'
 import type { PreparedWorkspace } from './subagent-isolation'
 
@@ -111,6 +113,30 @@ export function persistableForkLaunch(source: SubagentForkSource): PersistedFork
 
 export function restoreForkSource(saved: PersistedForkLaunch, sessionFile: string): SubagentForkSource {
   return { ...saved, sessionFile }
+}
+
+export function sessionHeaderCwd(sessionFile: string): string | undefined {
+  let fd: number | undefined
+  try {
+    fd = openSync(sessionFile, 'r')
+    const buf = Buffer.alloc(64 * 1024)
+    const n = readSync(fd, buf, 0, buf.length, 0)
+    const header = JSON.parse(buf.subarray(0, n).toString('utf8').split('\n', 1)[0]) as { type?: unknown; cwd?: unknown }
+    return header?.type === 'session' && typeof header.cwd === 'string' && header.cwd ? header.cwd : undefined
+  } catch {
+    return undefined
+  } finally {
+    if (fd !== undefined) closeSync(fd)
+  }
+}
+
+// pi 用 --session 打开会话时以会话头的 cwd 作运行目录（1.8.0 起该目录不存在就直接退出）；
+// 续接换了工作目录（合并后新建工作树、只读切 worktree）时须改用 --fork 把会话复制到新目录，原会话文件不动。
+export function sessionNeedsRelocation(sessionFile: string, cwd: string): boolean {
+  const stored = sessionHeaderCwd(sessionFile)
+  if (!stored) return false
+  const a = resolve(stored), b = resolve(cwd)
+  return process.platform === 'win32' ? a.toLowerCase() !== b.toLowerCase() : a !== b
 }
 
 export interface PruneItem {

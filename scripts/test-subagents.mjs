@@ -186,11 +186,11 @@ export async function runSubagentControllerTests(ok, SubagentController) {
       ok(!busy.ok && busy.error.includes('运行中') && ctrl.get(id).isolation === 'controlled-cwd', '可写续接：运行中的只读子代理不能切换', busy.error)
       ok(await finish(id), '可写续接：只读子代理结束')
       await mkdir(join(archive, 'sessions', id), { recursive: true })
-      await writeFile(join(archive, 'sessions', id, 'a.jsonl'), '{}\n')
+      await writeFile(join(archive, 'sessions', id, 'a.jsonl'), JSON.stringify({ type: 'session', id: 's1', cwd: archive }) + '\n')
       const shared = await ctrl.send(id, '按结论修改', 'steer', { ...own, isolation: 'shared-cwd' })
       const relaunched = factory.created.at(-1)
       ok(shared.ok && shared.delivery === 'resumed' && ctrl.get(id).isolation === 'shared-cwd', '可写续接：结束后切换成同目录可写', JSON.stringify(shared))
-      ok(!relaunched.args.includes('--tools') && relaunched.args.includes('--session'), '可写续接：用原会话以完整工具重新拉起 pi', JSON.stringify(relaunched.args))
+      ok(!relaunched.args.includes('--tools') && relaunched.args.includes('--session') && !relaunched.args.includes('--fork'), '可写续接：用原会话以完整工具重新拉起 pi（目录不变不复制会话）', JSON.stringify(relaunched.args))
       ok(prompts.at(-1).payload.message.includes('切换为可写') && prompts.at(-1).payload.message.endsWith('按结论修改'), '可写续接：续接消息告知已可修改', prompts.at(-1).payload.message)
       ok(await finish(id), '可写续接：切换后正常结束')
       const again = await ctrl.send(id, '再切一次', 'steer', { ...own, isolation: 'worktree' })
@@ -199,10 +199,12 @@ export async function runSubagentControllerTests(ok, SubagentController) {
       const second = await ctrl.start('另一个只读', undefined, 'controlled-cwd')
       ok(await finish(second.run.id), '可写续接：第二个只读子代理结束')
       await mkdir(join(archive, 'sessions', second.run.id), { recursive: true })
-      await writeFile(join(archive, 'sessions', second.run.id, 'a.jsonl'), '{}\n')
+      await writeFile(join(archive, 'sessions', second.run.id, 'a.jsonl'), JSON.stringify({ type: 'session', id: 's2', cwd: archive }) + '\n')
       const tree = await ctrl.send(second.run.id, '在工作树里改', 'steer', { ...own, isolation: 'worktree' })
       ok(tree.ok && ctrl.get(second.run.id).isolation === 'worktree' && ctrl.get(second.run.id).cwd === join(archive, 'wt') && prepared.at(-1) === 'worktree', '可写续接：可切换到新建的 worktree', JSON.stringify(tree))
       ok(prompts.at(-1).payload.message.includes('worktree') && factory.created.at(-1).cwd === join(archive, 'wt'), '可写续接：pi 在 worktree 里启动并告知从 HEAD 开始', prompts.at(-1).payload.message)
+      const treeArgs = factory.created.at(-1).args
+      ok(treeArgs[treeArgs.indexOf('--fork') + 1] === join(archive, 'sessions', second.run.id, 'a.jsonl') && !treeArgs.includes('--session'), '可写续接：换到 worktree 时用 --fork 把会话复制到新目录（pi 按会话头 cwd 运行）', JSON.stringify(treeArgs))
     } finally {
       await ctrl.stopAll()
       await rm(archive, { recursive: true, force: true })
@@ -1132,8 +1134,13 @@ export async function runSubagentControllerTests(ok, SubagentController) {
       ok(liveMerged.ok && existsSync(join(root, 'live.txt')) && live.get(liveRun.id)?.review === 'merged' && !existsSync(liveRun.cwd), '不重启也能合并，合并后工作树已删', JSON.stringify(liveMerged))
       {
         const spy = makeRpcFactory(), prompts = []
+        let failNext = false
         const wrapped = (opts) => {
           const rpc = spy.createRpc(opts)
+          if (failNext) {
+            failNext = false
+            rpc.spawn = () => { rpc.emit('stderr', 'Stored session working directory does not exist'); rpc.emit('exit', 1, null) }
+          }
           const command = rpc.command
           rpc.command = async (type, payload) => { if (type === 'prompt') prompts.push(payload.message); return command(type, payload) }
           return rpc
@@ -1143,7 +1150,7 @@ export async function runSubagentControllerTests(ok, SubagentController) {
         ok(again.get(liveRun.id)?.review === 'merged' && again.get(liveRun.id)?.resumable?.ok === true, '已合并的 worktree 子代理标明可续接', JSON.stringify(again.get(liveRun.id)?.resumable))
         await writeFile(join(root, 'base.txt'), 'base\nlocal edit\n', 'utf8')
         await mkdir(join(archive, 'sessions', liveRun.id), { recursive: true })
-        await writeFile(join(archive, 'sessions', liveRun.id, 'a.jsonl'), '{}\n')
+        await writeFile(join(archive, 'sessions', liveRun.id, 'a.jsonl'), JSON.stringify({ type: 'session', id: 's-live', cwd: liveRun.cwd }) + '\n')
         const snap = async () => ({
           status: (await git(['status', '--porcelain=v1', '-uall'])).stdout,
           index: await readFile(join(root, '.git', 'index')),
@@ -1153,6 +1160,14 @@ export async function runSubagentControllerTests(ok, SubagentController) {
           base: await readFile(join(root, 'base.txt'), 'utf8')
         })
         const before = await snap()
+        failNext = true
+        const failed = await again.send(liveRun.id, '先失败一次', 'steer', { from: 'user' })
+        const failedCwd = spy.created.at(-1).cwd
+        ok(!failed.ok && failedCwd !== liveRun.cwd, '续接时 pi 提前退出则续接失败', JSON.stringify(failed))
+        ok(await waitFor(() => !existsSync(failedCwd) && again.get(liveRun.id)?.review === 'merged' && again.get(liveRun.id)?.resumable?.ok === true), '续接启动失败后删掉新工作树，记录退回已合并且仍可续接', JSON.stringify({ exists: existsSync(failedCwd), review: again.get(liveRun.id)?.review, resumable: again.get(liveRun.id)?.resumable }))
+        ok(again.get(liveRun.id)?.isolation === 'worktree' && again.get(liveRun.id)?.cwd === liveRun.cwd, '续接启动失败后工作目录记录不变', again.get(liveRun.id)?.cwd)
+        ok(again.get(liveRun.id)?.status === 'done' && !!again.get(liveRun.id)?.error && !again.get(liveRun.id)?.launchFailed, '续接启动失败后结束状态退回原记录，失败原因留在 error 里', JSON.stringify({ status: again.get(liveRun.id)?.status, error: again.get(liveRun.id)?.error }))
+        ok(!(await git(['worktree', 'list', '--porcelain'])).stdout.toLowerCase().includes(failedCwd.replace(/\\/g, '/').toLowerCase()), '续接启动失败后 git 不再登记新工作树')
         const sent = await again.send(liveRun.id, '再微调一下', 'steer', { from: 'user' })
         ok(sent.ok && sent.delivery === 'resumed', '已合并的 worktree 子代理可续接', JSON.stringify(sent))
         const after = await snap()
@@ -1160,6 +1175,8 @@ export async function runSubagentControllerTests(ok, SubagentController) {
         const cur = again.get(liveRun.id)
         ok(cur.review === 'pending' && cur.cwd !== liveRun.cwd && existsSync(cur.cwd) && !existsSync(liveRun.cwd), '续接后在新工作树里，review 回到 pending', JSON.stringify({ cwd: cur.cwd, review: cur.review }))
         ok((await readFile(join(cur.cwd, 'base.txt'), 'utf8')).replace(/\r\n/g, '\n') === 'base\nlocal edit\n' && existsSync(join(cur.cwd, 'live.txt')), '新工作树含主目录未提交修改与未跟踪的新文件')
+        const resumeArgs = spy.created.at(-1).args
+        ok(resumeArgs[resumeArgs.indexOf('--fork') + 1] === join(archive, 'sessions', liveRun.id, 'a.jsonl') && !resumeArgs.includes('--session'), '已合并续接用 --fork 把会话复制到新工作树，不用 --session 打开记着旧目录的会话', JSON.stringify(resumeArgs))
         ok(spy.created.at(-1).cwd === cur.cwd && prompts.at(-1)?.includes(cur.cwd) && /合并后已清理|cleaned up/.test(prompts.at(-1)), '续接提示说明了新的工作目录与原工作树已清理', prompts.at(-1))
         await writeFile(join(cur.cwd, 'followup.txt'), 'more\n', 'utf8')
         spy.created.at(-1).emit('event', { type: 'agent_settled' })

@@ -51,6 +51,19 @@ export async function runSubagentResumeTests(ok, mods) {
   const restoredFork = resume.restoreForkSource(forkLaunch, '/child.jsonl')
   ok(restoredFork.sessionFile === '/child.jsonl' && restoredFork.parentSessionFile === '/s.jsonl', 'fork 恢复：运行记录换成子文件，同时保持父会话授权来源不变', JSON.stringify(restoredFork))
 
+  await withTestDir('inkstone-subagent-relocate-', async (dir) => {
+    const file = join(dir, 's.jsonl')
+    const old = join(dir, 'gone', 'worktree')
+    await writeFile(file, JSON.stringify({ type: 'session', version: 3, id: 'x', cwd: old }) + '\n' + JSON.stringify({ type: 'message', id: 'm1' }) + '\n')
+    ok(resume.sessionHeaderCwd(file) === old, '会话头：读出记录的 cwd')
+    ok(resume.sessionNeedsRelocation(file, join(dir, 'fresh', 'worktree')), '会话头：工作目录换了就要 --fork 迁到新目录')
+    ok(!resume.sessionNeedsRelocation(file, old), '会话头：工作目录没变就照常 --session 打开')
+    ok(process.platform !== 'win32' || !resume.sessionNeedsRelocation(file, old.toUpperCase()), '会话头：Windows 上路径比较不分大小写')
+    await writeFile(file, '{}\n')
+    ok(!resume.sessionNeedsRelocation(file, dir) && resume.sessionHeaderCwd(file) === undefined, '会话头：没有会话头时不迁移')
+    ok(!resume.sessionNeedsRelocation(join(dir, 'missing.jsonl'), dir), '会话头：文件不存在时不迁移')
+  })
+
   const items = [
     { id: 'a', lastActiveAt: 100 * DAY, rank: 0, terminal: true, reviewed: true, live: false },
     { id: 'b', lastActiveAt: 10 * DAY, rank: 1, terminal: true, reviewed: true, live: false },

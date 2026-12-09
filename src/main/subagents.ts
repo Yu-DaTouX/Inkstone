@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { readFile, readdir, rm, stat } from 'node:fs/promises'
 import { SubagentHistory, type SubagentHistoryRecord } from './subagent-history'
-import { launchDigest, persistableForkLaunch, resolveResumeLaunch, restoreForkSource, subagentResumability, type ResumeLaunch, type ResumeMeta } from './subagent-resume'
+import { launchDigest, persistableForkLaunch, resolveResumeLaunch, restoreForkSource, sessionNeedsRelocation, subagentResumability, type ResumeLaunch, type ResumeMeta } from './subagent-resume'
 import { pruneSubagentArchive, pruneSubagentOutputs } from './subagent-prune'
 import { delimiter, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -208,6 +208,7 @@ interface Run extends SubagentRun {
   launch?: ResumeLaunch
   exitInfo?: { code: number | null; signal: string | null; spawnError?: string }
   awaitingBackground?: boolean
+  resumeRollback?: Pick<Run, 'isolation' | 'cwd' | 'workspace' | 'review' | 'resultPath' | 'diff' | 'worktreeNeedsReview' | 'worktreeDone' | 'savedOutputsPath' | 'outputsOverflow' | 'pendingOutputs' | 'status' | 'endReason' | 'endedAt' | 'stopReason'>
 }
 
 export interface SubagentApprovalOrigin { sessionId?: string; runId?: string; subagentId?: string }
@@ -1196,7 +1197,8 @@ export class SubagentController {
     id: string,
     sessionFile?: string,
     fork?: SubagentForkSource,
-    antigravitySessionId?: string
+    antigravitySessionId?: string,
+    relocateSession?: boolean
   ): Promise<SubagentRpc> {
     if (model?.startsWith(`${ANTIGRAVITY_PROVIDER}/`)) {
       if (fork || sessionFile) throw new Error(pick('Antigravity 子代理不支持 fork，也不能续接 Pi 会话。', 'Antigravity subagents do not support forks or resuming a Pi session.'))
@@ -1210,7 +1212,7 @@ export class SubagentController {
     if (fork) return this.createForkRpc(ctx, id, fork, sessionFile)
     let version: string | undefined
     try { const probe = resolvePi({ override: ctx.piBin }); if (probe.home) version = JSON.parse(readFileSync(join(probe.home, 'package.json'), 'utf8')).version } catch { }
-    const baseArgs = subagentPiArgs({ sessionDir: join(ctx.archiveDir ?? join(YAN_DIR, 'subagents'), 'sessions', id), sessionFile, native: nativePiToolsSupported(version), readOnly: isolation === 'controlled-cwd', model: model ?? process.env.YAN_TEST_MODEL, systemPrompt: ctx.appendSystemPrompt, extensions: ctx.extensions, readOnlyExtension: ctx.readOnlyExtension, thinkingLevel: ctx.thinkingLevel, mcp: ctx.mcp })
+    const baseArgs = subagentPiArgs({ sessionDir: join(ctx.archiveDir ?? join(YAN_DIR, 'subagents'), 'sessions', id), sessionFile, relocateSession, native: nativePiToolsSupported(version), readOnly: isolation === 'controlled-cwd', model: model ?? process.env.YAN_TEST_MODEL, systemPrompt: ctx.appendSystemPrompt, extensions: ctx.extensions, readOnlyExtension: ctx.readOnlyExtension, thinkingLevel: ctx.thinkingLevel, mcp: ctx.mcp })
     const skip = ctx.extensionSkip
     const args = skip && !baseArgs.includes('--no-extensions')
       ? reapplyPiExtensionSkip({ args: baseArgs, skip: skip.skip, resolved: await (ctx.resolveExtensions ?? resolvePiExtensions)({ cwd, piBin: ctx.piBin }), sourceCwd: skip.cwd, targetCwd: cwd })
@@ -1571,6 +1573,7 @@ export class SubagentController {
       const rootCwd = previous?.workspace.rootCwd ?? record?.rootCwd ?? snapshot.cwd
       let workspace: PreparedWorkspace = previous?.workspace ?? keptWorkspace ?? { isolation: snapshot.isolation, rootCwd, cwd: snapshot.cwd }
       const switched = !!overrides.isolation && snapshot.isolation === 'controlled-cwd'
+      const originalWorkspace = workspace
       if ((switched && overrides.isolation) || rebased) {
         try {
           workspace = await (this.opts.prepare ?? prepareWorkspace)(rootCwd, id, rebased ? 'worktree' : overrides.isolation!, rebased ? { fromWorkingTree: true } : undefined)
@@ -1596,7 +1599,8 @@ export class SubagentController {
       let rpc: SubagentRpc
       try {
         brief = previous?.brief ?? resumeBrief(snapshot)
-        rpc = await this.createRpc(ctx, workspace.cwd, nextModel, workspace.isolation, id, sessionFile, forkSource, antigravitySessionId)
+        const relocate = !!sessionFile && !forkSource && sessionNeedsRelocation(sessionFile, workspace.cwd)
+        rpc = await this.createRpc(ctx, workspace.cwd, nextModel, workspace.isolation, id, sessionFile, forkSource, antigravitySessionId, relocate)
       } catch (error) {
         if (switched || rebased) await cleanupWorkspace(workspace)
         return { ok: false, error: error instanceof Error ? error.message : String(error) }
@@ -1636,7 +1640,12 @@ export class SubagentController {
       clearTimeout(run.timer)
       const resumedIn = from === 'parent' && this.opts.parentMessageId && this.opts.parentSessionId === run.parentSessionId ? this.opts.parentMessageId : undefined
       const earlier = [...(run.parentMessageIds ?? []), ...(run.parentMessageId ? [run.parentMessageId] : [])]
+      // 新工作树里还没发过消息，启动阶段失败就删掉它并退回原记录，原记录可再次续接
+      const resumeRollback: Run['resumeRollback'] = switched || rebased
+        ? { isolation: run.isolation, cwd: run.cwd, workspace: originalWorkspace, review: run.review, resultPath: run.resultPath, diff: run.diff, worktreeNeedsReview: run.worktreeNeedsReview, worktreeDone: run.worktreeDone, savedOutputsPath: run.savedOutputsPath, outputsOverflow: run.outputsOverflow, pendingOutputs: run.pendingOutputs, status: run.status, endReason: run.endReason, endedAt: run.endedAt, stopReason: run.stopReason }
+        : undefined
       Object.assign(run, {
+        resumeRollback,
         ...(resumedIn && resumedIn !== run.parentMessageId ? { parentMessageId: resumedIn, parentMessageIds: [...new Set(earlier)].slice(-20), anchoredAt: now } : {}),
         ...(switched || rebased ? { isolation: workspace.isolation, cwd: workspace.cwd, workspace } : {}),
         ...(rebased ? { review: 'pending', savedOutputsPath: undefined, outputsOverflow: undefined, pendingOutputs: undefined } : {}),
@@ -1690,6 +1699,7 @@ export class SubagentController {
         if (ready.thinkingLevel) run.thinkingLevel = ready.thinkingLevel
         run.status = 'running'
         run.resumed = false
+        run.resumeRollback = undefined
         run.latestActivity = resolvedLaunch.prefixChanged ? pick('已续接（系统提示或扩展已变，首轮缓存需要重建）', 'Resumed (system prompt or extensions changed; first-turn cache will rebuild)') : pick('已续接', 'Resumed')
         await this.writeMetadata(run)
         if (!current('running')) return stoppedError()
@@ -1870,6 +1880,35 @@ export class SubagentController {
   }
 
   private async finalizeOnce(run: Run, cleanupReview: boolean): Promise<void> {
+    const rollback = run.resumeRollback
+    run.resumeRollback = undefined
+    if (rollback) await this.rollbackResume(run, rollback)
+    else await this.collectReview(run, cleanupReview)
+    run.reviewDecided = true
+    this.emit(run)
+    if (!run.notified) {
+      run.notified = true
+      try {
+        this.opts.onFinished?.(this.snapshot(run))
+      } catch {
+      }
+    }
+    this.trimFinished()
+  }
+
+  private async rollbackResume(run: Run, rollback: NonNullable<Run['resumeRollback']>): Promise<void> {
+    const fresh = run.workspace
+    if (fresh.worktreePath && fresh !== rollback.workspace) {
+      const cleaned = await cleanupWorkspace(fresh).catch((error) => ({ ok: false, errors: [error instanceof Error ? error.message : String(error)] }))
+      if (!cleaned.ok) console.warn('[subagent] 续接失败后清理新工作树失败', fresh.worktreePath, cleaned.errors)
+    }
+    // 保留本次失败的 error 供界面与续接调用方查看；结束状态退回原记录，续接方已直接拿到错误，不再发完成通知
+    Object.assign(run, rollback)
+    run.notified = true
+    await this.writeMetadata(run)
+  }
+
+  private async collectReview(run: Run, cleanupReview: boolean): Promise<void> {
     if (run.workspace.worktreePath && subagentEndedAbnormally(run)) run.worktreeNeedsReview = true
     try {
       const archiveDir = this.opts.archiveDir ?? join(YAN_DIR, 'subagents')
@@ -1911,16 +1950,6 @@ export class SubagentController {
       run.resultPath = run.workspace.worktreePath
       await this.writeMetadata(run)
     }
-    run.reviewDecided = true
-    this.emit(run)
-    if (!run.notified) {
-      run.notified = true
-      try {
-        this.opts.onFinished?.(this.snapshot(run))
-      } catch {
-      }
-    }
-    this.trimFinished()
   }
 
   private trimFinished(): void {
