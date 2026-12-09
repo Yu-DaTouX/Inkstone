@@ -84,6 +84,10 @@ export function runSubagentBriefTests(ok, mod) {
     ok(!/预算|最多.*次工具调用/.test(briefPrompt({ ...minimal.brief, maxToolCalls: 5 }, 'x')), '旧历史brief也不会生成调用预算指令')
     const explicitDeadline = parseSubagentBrief({ timeoutMinutes: 10 }, '有明确截止时间')
     ok(explicitDeadline.ok && explicitDeadline.brief.timeoutMinutes === 10, '显式总期限仍可选择')
+    ok(/时间预算：约 10 分钟/.test(briefPrompt(explicitDeadline.brief, 'x')), '设了总期限时任务书写明时间预算')
+    ok(!/时间预算|Time budget/.test(briefPrompt(minimal.brief, 'x')), '没设总期限时不写时间预算')
+    const enDeadline = parseSubagentBrief({ goal: 'Audit the config loader', timeoutMinutes: 15 }, 'Audit the config loader')
+    ok(enDeadline.ok && /Time budget: about 15 minutes/.test(briefPrompt(enDeadline.brief, 'Audit the config loader')), '英文任务用英文写时间预算')
   }
 
   {

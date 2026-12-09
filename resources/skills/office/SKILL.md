@@ -5,8 +5,6 @@ description: Reading, editing, or creating Word, Excel, PowerPoint, or PDF files
 
 # 办公文件
 
-不要用口头「已修改」代替真实写入磁盘；改完必须重读核对。
-
 ## 1. 读取与环境检查
 
 - 读取文字内容先用 `yan office read --path <文件>`（Word 段落、Excel 单元格含公式、PPT 含备注、PDF 正文；不含版式/图片/样式）。
@@ -24,6 +22,6 @@ description: Reading, editing, or creating Word, Excel, PowerPoint, or PDF files
 - **PDF**：只读与提取（`yan office read` 或 pypdf）。不要尝试修改已有 PDF 的版式；需新 PDF 时先生成 docx 再用 `soffice --headless --convert-to pdf` 转换。
 - 复杂排版、修订批注、宏、透视表与扫描件 OCR 不保证支持，遇到如实说明。
 
-## 3. 改完核对
+## 3. 完成标准
 
-再次运行 `yan office read --path <文件>` 核实写入结果，汇报具体改动位置与前后值，并提示用户在右栏预览或用原应用核对版式。
+改动已真实写入磁盘：用 `yan office read --path <文件>` 读回确认（脚本报错或保存到别处时只有读回能发现），汇报具体改动位置与前后值，并提示用户在右栏预览或用原应用核对版式。

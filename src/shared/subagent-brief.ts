@@ -102,6 +102,11 @@ export function briefPrompt(brief: SubagentBrief, task: string): string {
     for (const item of brief.sources) lines.push(`- ${item}`)
   }
   if (brief.boundary) lines.push('', `${zh ? '边界：' : 'Boundary: '}${brief.boundary}`)
+  if (brief.timeoutMinutes) {
+    lines.push('', zh
+      ? `时间预算：约 ${brief.timeoutMinutes} 分钟。到点后会告知主会话，宿主不会因此中止你；按这个节奏安排，留出写报告的时间。`
+      : `Time budget: about ${brief.timeoutMinutes} minutes. When it runs out the main agent is told; the host does not stop you for it. Pace the work to fit and leave time for the report.`)
+  }
   return lines.join('\n')
 }
 

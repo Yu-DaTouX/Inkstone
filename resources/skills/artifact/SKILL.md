@@ -67,6 +67,7 @@ description: Single-page deliverables (tables, dashboards, reports, web apps, to
 - **中文排版与对比度覆盖**：CJK 标题（包括封面、hero 大标题）行高用 `1.3`–`1.4`、字距用 `0`，覆盖原文或风格牌里的低行高、负字距建议，避免从西文父元素继承。WCAG 文字对比度默认至少 `4.5:1`；只有普通字重 ≥24px（18pt）或粗体 ≥18.67px（14pt）的大文字才适用 `3:1`，不是 18px 普通文字。
 - **Vercel 规范里用不上的条目跳过**：URL 同步状态与深链、离开前提示未保存、hydration、密码管理器、网络请求、`localStorage` 等依赖浏览器环境或服务端的条目，在单文件沙箱里不适用。
 - **OpenAI 段落里的「avoid default stacks (… system)」**：砚只能用系统字体，字体按风格牌来，不算违反。
+- **强调语气不加码**：canvas-design 等原文里的 CRITICAL、IMPORTANT、「masterpiece」「countless hours」只是在说要细致，不要因此加图形、加轮次或反复自查；质量按风格牌与第 4 步的硬伤标准判断。
 - **自检按本文**：原文的「截图自查」「Take a second pass」「FINAL STEP」都用本文第 4 步的 `yan artifact preview` 完成，总共最多三次，不另开浏览器。
 
 ## 步骤
