@@ -1,4 +1,4 @@
-import { Archive, Layers, Settings, X } from '../../ui/icons'
+import { Archive, ChevronDownIcon, Layers, Settings, X } from '../../ui/icons'
 import type { GithubAccountStatus } from '../../../../shared/github'
 import {
   memo,
@@ -512,7 +512,7 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
   )
 
   const archiveDropUnder = useCallback((x: number, y: number): HTMLElement | null => {
-    const el = asideRef.current?.querySelector<HTMLElement>('[data-testid="t3-sidebar-utility-archived"]')
+    const el = asideRef.current?.querySelector<HTMLElement>('[data-testid="t3-sidebar-archive-bar"]')
     if (!el) return null
     const r = el.getBoundingClientRect()
     return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom ? el : null
@@ -584,14 +584,9 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
 
   const utilities: SidebarUtilityEntry[] = []
   if (onSettings) utilities.push({ key: 'settings', label: text.settingsEntryHint, icon: <Settings />, onSelect: onSettings })
-  utilities.push({
-    key: 'archived',
-    label: own.archiveOpen.replace('{n}', sections.settled.length.toLocaleString()),
-    icon: <Archive />,
-    pressed: archiveOpen,
-    onSelect: () => setArchiveOpen((open) => !open)
-  })
   if (onArtifacts) utilities.push({ key: 'artifacts', label: t('artifactLibrary.title'), icon: <Layers />, onSelect: onArtifacts })
+  const archivedCount = sections.settled.length
+  const archiveBarLabel = own.archiveOpen.replace('{n}', archivedCount.toLocaleString())
 
   const closeLabel = text.toggleSidebar
 
@@ -777,7 +772,7 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
               if (event.key !== 'Escape' || event.defaultPrevented) return
               event.preventDefault()
               setArchiveOpen(false)
-              asideRef.current?.querySelector<HTMLElement>('[data-testid="t3-sidebar-utility-archived"]')?.focus()
+              asideRef.current?.querySelector<HTMLElement>('[data-testid="t3-sidebar-archive-bar"]')?.focus()
             }}
           >
             <header className="t3-sidebar-archive__head">
@@ -803,6 +798,20 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
             )}
           </section>
         ) : null}
+
+        <button
+          type="button"
+          className="t3-sidebar-archive-bar"
+          aria-expanded={archiveOpen}
+          aria-label={archiveBarLabel}
+          data-testid="t3-sidebar-archive-bar"
+          onClick={() => setArchiveOpen((open) => !open)}
+        >
+          <Archive aria-hidden className="t3-icon--xs" />
+          <span className="t3-sidebar-archive-bar__label">{own.archiveShelf}</span>
+          <span className="t3-sidebar-archive-bar__count">{archivedCount.toLocaleString()}</span>
+          <ChevronDownIcon aria-hidden className={archiveOpen ? 't3-icon--xs t3-chevron' : 't3-icon--xs t3-chevron t3-chevron--collapsed'} />
+        </button>
 
         <SidebarChromeFooter
           showUndoNotice={searching || allViews.length === 0}

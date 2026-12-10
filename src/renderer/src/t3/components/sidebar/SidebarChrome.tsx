@@ -102,7 +102,6 @@ export interface SidebarUtilityEntry {
   label: string;
   icon: ReactNode;
   active?: boolean | undefined;
-  pressed?: boolean | undefined;
   attention?: "running" | "awaiting" | null | undefined;
   onSelect: () => void;
 }
@@ -266,8 +265,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
               size="md"
               aria-label={entry.label}
               aria-current={entry.active ? "page" : undefined}
-              aria-pressed={entry.pressed}
-              data-active={entry.active || entry.pressed ? "true" : undefined}
+              data-active={entry.active ? "true" : undefined}
               onPress={() => entry.onSelect()}
               className="t3-sidebar-icon-btn"
               data-testid={`t3-sidebar-utility-${entry.key}`}

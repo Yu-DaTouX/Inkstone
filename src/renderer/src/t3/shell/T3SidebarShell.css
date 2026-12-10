@@ -108,10 +108,48 @@
   :root[data-reduce-motion='true'] .t3-sidebar-archive {
     animation: none;
   }
-  .t3-sidebar-icon-btn[data-drop-over='1'] {
+  .t3-sidebar-archive-bar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.5rem;
+    height: 1.5rem;
+    margin: 0 var(--sidebar-content-inset) 0.25rem;
+    padding-inline: 0.5rem;
+    border-radius: var(--r-md);
+    color: var(--root-fg2);
+    font-size: 0.75rem;
+    line-height: 1.333;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--dur-quick) var(--ease), color var(--dur-quick) var(--ease);
+  }
+  .t3-sidebar-archive-bar:hover,
+  .t3-sidebar-archive-bar[aria-expanded='true'] {
+    background: var(--hover);
+    color: var(--fg);
+  }
+  .t3-sidebar-archive-bar:focus-visible {
+    box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--accent) 70%, transparent);
+    outline: none;
+  }
+  .t3-sidebar-archive-bar[data-drop-over='1'] {
     background: color-mix(in oklab, var(--accent) 22%, transparent);
     color: var(--fg);
     box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 60%, transparent);
+  }
+  .t3-sidebar-archive-bar__label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .t3-sidebar-archive-bar__count {
+    flex-shrink: 0;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
   }
   .t3-sidebar-shell__empty {
     padding: 1.5rem 0.5rem;

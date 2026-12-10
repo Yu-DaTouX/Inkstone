@@ -29,19 +29,19 @@
     const sessions = [...Array.from({ length: 24 }, (_, i) => make(i, false)), ...Array.from({ length: 37 }, (_, i) => make(i, true))]
     store.setState({ sessions })
 
-    const archiveBtn = () => q('t3-sidebar-utility-archived')
-    const openArchive = async () => {
-      if (archiveBtn()) { archiveBtn().click(); return }
-      q('t3-sidebar-utility-more')?.click()
-      await until(() => !!q('t3-sidebar-utility-menu'), 2000)
-      const item = [...(q('t3-sidebar-utility-menu')?.querySelectorAll('[role="menuitem"]') ?? [])].find((el) => el.textContent?.includes('已归档'))
-      item?.click()
-    }
+    const archiveBar = () => q('t3-sidebar-archive-bar')
+    const openArchive = async () => { archiveBar()?.click() }
     check(await until(() => !!q('t3-sidebar-utility-settings')), '底栏就绪')
-    const inline = !!archiveBtn()
-    out.push(`  · 侧栏宽 ${Math.round(document.querySelector('.t3-sidebar-footer')?.getBoundingClientRect().width ?? 0)}px，归档图标${inline ? '直接显示' : '收在「…」菜单里'}`)
+    check(!q('t3-sidebar-utility-archived'), '底栏不再有归档图标')
     check(!q('sidebar-settled-header'), '会话列表里不再有「已归档」分区')
-    if (inline) check(archiveBtn().getAttribute('aria-label')?.includes('37') === true, '归档图标的名称带数量', archiveBtn().getAttribute('aria-label'))
+    check(!!archiveBar(), '归档入口是页脚上方的细长条')
+    if (archiveBar()) {
+      const r = archiveBar().getBoundingClientRect()
+      const menu = document.querySelector('.t3-sidebar-footer__menu')?.getBoundingClientRect()
+      check(r.height <= 24 && r.width > r.height * 4, '细长条：矮而横贯整栏', JSON.stringify({ w: Math.round(r.width), h: Math.round(r.height) }))
+      check(!!menu && r.bottom <= menu.top + 1, '细长条位于底栏图标行上方', JSON.stringify({ bar: Math.round(r.bottom), menu: Math.round(menu?.top ?? -1) }))
+      check(archiveBar().getAttribute('aria-label')?.includes('37') === true, '细长条名称带数量', archiveBar().getAttribute('aria-label'))
+    }
     check(!!q('t3-sidebar-utility-settings'), '设置图标仍在底栏')
 
     out.push('--- 悬浮卡片 ---')
@@ -66,7 +66,7 @@
     const menu = document.querySelector('.t3-sidebar-footer__menu')
     check(!!menu && panel.getBoundingClientRect().bottom <= menu.getBoundingClientRect().top + 1, '面板固定在底栏上方', JSON.stringify({ panel: Math.round(panel.getBoundingClientRect().bottom), menu: Math.round(menu?.getBoundingClientRect().top ?? -1) }))
     check(panel.querySelectorAll('[data-sidebar-row]').length >= 10, '面板内渲染归档会话', String(panel.querySelectorAll('[data-sidebar-row]').length))
-    if (inline) check(archiveBtn().getAttribute('aria-pressed') === 'true', '图标处于按下状态')
+    if (archiveBar()) check(archiveBar().getAttribute('aria-expanded') === 'true', '细长条展开时 aria-expanded 为 true')
 
     q('t3-sidebar-archive-more')?.click()
     check(await until(() => panel.querySelectorAll('[data-sidebar-row]').length > 10), '「显示更多」在面板内追加', String(panel.querySelectorAll('[data-sidebar-row]').length))
