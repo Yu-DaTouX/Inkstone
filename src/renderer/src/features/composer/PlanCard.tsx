@@ -36,6 +36,7 @@ export function PlanCard(): ReactElement | null {
   const rowText = useMemo(() => todoTileText(lang), [lang])
   const listId = useId()
 
+  const inStream = useStore((s) => s.settings?.streamPlanCard !== false)
   const todos = useStore((s) => s.todos)
   const todoHistory = useStore((s) => s.todoHistory)
   const agentRunning = useStore((s) => s.session?.isAgentRunning === true || s.session?.isStreaming === true)
@@ -67,6 +68,7 @@ export function PlanCard(): ReactElement | null {
     setOverflowing(hidesRowsBelow(el))
   }, [anchorIndex, model.rows.length, expanded, todos])
 
+  if (inStream) return null
   if (!planCardVisible({ hasTodos: hasTodoTileContent(todos), total: model.total, done: model.done, stale, dismissed: dismissed === planKey })) return null
 
   const toggle = (): void => {

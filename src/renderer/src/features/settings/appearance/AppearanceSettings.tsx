@@ -288,14 +288,17 @@ export function AppearanceSettings(): ReactElement {
           testId="v3-workspace-tiles-toggle"
         />
 
-        <SwitchRow
-          settingId="appearance-stream-plan"
-          label={text.streamPlanCard}
-          description={text.streamPlanCardDesc}
-          isSelected={streamPlan}
-          onChange={(next) => void patchSettings({ streamPlanCard: next }).catch(reportSaveFailure)}
-          testId="v3-stream-plan-toggle"
-        />
+        <SettingsRow settingId="appearance-stream-plan" label={text.streamPlanCard} description={text.streamPlanCardDesc}>
+          <Segmented
+            label={text.streamPlanCard}
+            value={streamPlan ? 'stream' : 'composer'}
+            options={[
+              { value: 'stream', label: text.streamPlanCardStream, testId: 'v3-stream-plan-stream' },
+              { value: 'composer', label: text.streamPlanCardComposer, testId: 'v3-stream-plan-composer' }
+            ]}
+            onChange={(value) => void patchSettings({ streamPlanCard: value === 'stream' }).catch(reportSaveFailure)}
+          />
+        </SettingsRow>
 
         <SwitchRow
           settingId="appearance-render-math"

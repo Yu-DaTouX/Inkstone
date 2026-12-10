@@ -7,7 +7,7 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'appearance-language', section: 'appearance', zh: '语言', en: 'Language', keywords: ['中文', 'English', '英文', 'lang', 'locale'] },
   { id: 'appearance-density', section: 'appearance', zh: '字号与密度', en: 'Text size & density', keywords: ['界面字号', '字体大小', '文字大小', '界面密度', '紧凑', '舒适', '宽松', '行距', 'font size', 'compact', 'comfortable'] },
   { id: 'appearance-workspace-tiles', section: 'appearance', zh: '工具磁贴', en: 'Tool tiles', keywords: ['磁贴', '状态磁贴', 'tiles', 'workspace'] },
-  { id: 'appearance-stream-plan', section: 'appearance', zh: '消息流中的计划', en: 'Plan in transcript', keywords: ['计划', '待办', 'todo', 'plan', '消息流', 'transcript'] },
+  { id: 'appearance-stream-plan', section: 'appearance', zh: '计划列表位置', en: 'Plan list position', keywords: ['计划', '待办', 'todo', 'plan', '消息流', 'transcript', '输入框', 'composer'] },
   { id: 'appearance-render-math', section: 'appearance', zh: '渲染数学公式', en: 'Render math', keywords: ['公式', '数学', 'LaTeX', 'KaTeX', 'TeX', 'math', 'equation', 'formula'] },
   { id: 'appearance-send-key', section: 'appearance', zh: '发送键', en: 'Send key', keywords: ['回车', 'Enter', 'Ctrl+Enter', '换行', '快捷发送', 'submit'] },
   { id: 'appearance-time-format', section: 'appearance', zh: '时间格式', en: 'Time format', keywords: ['12 小时', '24 小时', '时钟', '上午', '下午', 'clock', '12-hour', '24-hour', 'AM', 'PM'] },
