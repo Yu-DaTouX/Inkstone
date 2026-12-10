@@ -6,7 +6,6 @@ import { pathToFileURL } from 'node:url'
 import { fileTransportOperations } from './shell-transport.js'
 import { autoBackgroundOperations, backgroundSeconds, createHostChannel } from './shell-background.js'
 import { createPythonEnvFixer } from './windows-python.js'
-import { registerEditHint } from './edit-hint.js'
 import { findMsysSwitchConversion, msysSwitchReason } from './windows-msys.js'
 import { findLegacyPowerShell, findPowerShellInBash, hasPwsh, legacyPowerShellReason, findPowerShellQuotingConflict, powerShellConflictReason, powerShellInBashReason } from './windows-powershell.js'
 
@@ -287,7 +286,6 @@ async function loadPiCore() {
 }
 
 export default async function shellFallback(pi) {
-  registerEditHint(pi)
   if (process.env.YAN_SHELL === 'powershell') {
     pi.on('before_agent_start', () => {
       try {

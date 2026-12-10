@@ -19,7 +19,7 @@ export async function runRepeatGuardTests(ok) {
   const counterFile = join(root, 'repeat-guard', 'r1.json')
   const logFile = process.env.YAN_REPEAT_EXT_LOG
 
-  const { editEscapeHint, resultFingerprint, isSubagentPollLoop } = await import('../resources/pi-extensions/repeat-guard.js')
+  const { resultFingerprint, isSubagentPollLoop } = await import('../resources/pi-extensions/repeat-guard.js')
   const poll = (command, tool = 'bash') => isSubagentPollLoop(tool, { command })
   ok(poll('while true; do yan subagent get --id sa-1; sleep 10; done'), '循环里 sleep 10 轮询 subagent get：拦')
   ok(poll('until yan subagent get --id sa-1 | grep -q done; do sleep 30; done'), '循环条件查 get、循环体 sleep：拦')
@@ -41,13 +41,6 @@ export async function runRepeatGuardTests(ok) {
   ok(!poll('while true; do curl -s localhost:3000/health && break; sleep 10; done'), '反例：等服务就绪的循环：不拦')
   ok(!poll('yan subagent get --id sa-1; sleep 30'), '反例：查询后跟尾部 sleep（没有再查询）：不拦')
   ok(!poll('sleep 60; yan subagent get --id sa-1', 'read'), '反例：非 bash 工具不拦')
-  const editError = [{ type: 'text', text: 'Could not find edits[0] in a.ts.' }]
-  const escapeHint = editEscapeHint({ toolName: 'edit', isError: true, input: { path: 'a.ts', edits: [{ oldText: '"\\u4e2d\\u6587"', newText: 'x' }] }, content: editError })
-  ok(escapeHint?.content.length === 2 && escapeHint.content[0] === editError[0] && escapeHint.content[1].text.includes('\\uXXXX'), 'edit 失败且 oldText 含字面 \\u 转义：在原错误后追加提示')
-  ok(editEscapeHint({ toolName: 'edit', isError: true, input: { path: 'a.ts', oldText: '\\u4e2d', newText: 'x' }, content: editError })?.content.length === 2, '旧版单个 oldText 也识别转义')
-  ok(editEscapeHint({ toolName: 'edit', isError: true, input: { edits: [{ oldText: '中文', newText: 'x' }] }, content: editError }) === undefined, '写原字符的失败不追加提示')
-  ok(editEscapeHint({ toolName: 'edit', isError: false, input: { edits: [{ oldText: '\\u4e2d', newText: 'x' }] }, content: editError }) === undefined, 'edit 成功不追加提示')
-  ok(editEscapeHint({ toolName: 'write', isError: true, input: { oldText: '\\u4e2d' }, content: editError }) === undefined, '其他工具不追加提示')
 
   const bigText = 'x'.repeat(2_000_000)
   const bigEvent = { content: [{ type: 'text', text: bigText }], details: { n: 1 }, isError: false }
