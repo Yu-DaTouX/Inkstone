@@ -28,6 +28,7 @@ function Lifted({ target, children }: { target: HTMLElement | null; children: Re
 export const HomeBackdrop = memo(function HomeBackdrop({ active, asciiEnabled, lift = false }: { active: boolean; asciiEnabled: boolean; lift?: boolean }): JSX.Element {
   const background = useHomeBackground()
   const mode = homeBackgroundMode(background, asciiEnabled)
+  const flowStyle = !active && background.flowStyle === 'texture' ? 'dither' : background.flowStyle
   const shaded = mode === 'image' && background.image && background.effect !== 'none'
   const target = useMainLayer(lift && (mode === 'dither' || (mode === 'image' && !!background.image)))
   return (
@@ -44,7 +45,7 @@ export const HomeBackdrop = memo(function HomeBackdrop({ active, asciiEnabled, l
           data-testid="v3-home-dither"
         >
           <Suspense fallback={null}>
-            <ShaderBackdrop kind="dither" image={background.flowImage && background.image ? homeImageSource(background.image) : null} flowStyle={background.flowStyle} params={active ? background.params : { ...background.params, speed: background.params.sessionSpeed }} animate />
+            <ShaderBackdrop kind="dither" image={background.flowImage && background.image ? homeImageSource(background.image) : null} flowStyle={flowStyle} params={active ? background.params : { ...background.params, speed: background.params.sessionSpeed }} animate />
           </Suspense>
         </div>
       ) : null}

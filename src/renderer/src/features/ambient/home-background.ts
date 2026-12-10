@@ -92,7 +92,7 @@ export interface HomeBackground {
   params: HomeEffectParams
 }
 
-export type HomeFlowStyle = 'dither' | 'halftone'
+export type HomeFlowStyle = 'dither' | 'texture' | 'halftone'
 
 export const BUILTIN_PAINTING = 'builtin:twilight'
 export const BUILTIN_BLOSSOM = 'builtin:blossom'
@@ -123,7 +123,7 @@ function read(): HomeBackground {
       tone: raw?.tone === 'dark' || raw?.tone === 'light' ? raw.tone : 'page',
       effect: raw?.effect === 'dither' || raw?.effect === 'halftone' ? raw.effect : 'none',
       flowImage: raw?.flowImage === true,
-      flowStyle: raw?.flowStyle === 'halftone' ? 'halftone' : 'dither',
+      flowStyle: pickOne(raw.flowStyle, ['dither', 'texture', 'halftone'], EMPTY.flowStyle),
       params: sanitizeHomeParams(raw?.params)
     }
   } catch {

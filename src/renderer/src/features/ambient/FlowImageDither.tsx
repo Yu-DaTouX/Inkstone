@@ -1,6 +1,8 @@
-import { memo, type CSSProperties, type JSX } from 'react'
+import { memo, useEffect, useState, type CSSProperties, type JSX } from 'react'
 import { ShaderMount } from '@paper-design/shaders-react'
 import { DitheringTypes, HalftoneDotsGrids, HalftoneDotsTypes, ShaderFitOptions, defaultObjectSizing, getShaderColorFromString, halftoneDotsFragmentShader, imageDitheringFragmentShader } from '@paper-design/shaders'
+
+import { loadHomeTextureField } from './home-texture-flow'
 
 function patch(source: string, anchor: string, replacement: string): string {
   if (!source.includes(anchor)) throw new Error(`paper shader changed: ${anchor}`)
@@ -24,6 +26,31 @@ export const flowImageDitherShader = patch(
   patch(patch(imageDitheringFragmentShader, 'uniform float u_colorSteps;', 'uniform float u_colorSteps;\nuniform float u_time;'), 'vec2 imageUV = getImageUV(normalizedUV);', FLOW_UV),
   'lum = u_inverted ? (1. - lum) : lum;',
   FLOW_LUM
+)
+
+const TEXTURE_UV = `vec2 imageUV = getImageUV(normalizedUV);
+  vec2 aspect = vec2(u_imageAspectRatio, 1.);
+  vec2 p = imageUV * aspect;
+  vec2 axis = (texture(u_textureField, imageUV).rg * 255. - 128.) / 127.;
+  float confidence = length(axis);
+  float t = .95 * u_time;
+  vec2 wind = vec2(sin(t - dot(p, vec2(4., 2.))), cos(t - dot(p, vec2(1., 5.))));
+  wind += .25 * vec2(sin(2. * t + 8. * p.y), cos(2. * t - 7. * p.x));
+  // Project the shared wind onto the local tangent without choosing its sign.
+  vec2 glide = .5 * (confidence * wind + mat2(axis.x, axis.y, axis.y, -axis.x) * wind);
+  float silhouette = texture(u_image, imageUV).a;
+  vec2 flowUV = imageUV + .010 * smoothstep(.25, .95, silhouette) * glide / aspect;`
+
+const textureFlowShader = patch(
+  patch(
+    patch(imageDitheringFragmentShader, 'uniform float u_colorSteps;', `uniform float u_colorSteps;
+uniform float u_time;
+uniform sampler2D u_textureField;`),
+    'vec2 imageUV = getImageUV(normalizedUV);',
+    TEXTURE_UV
+  ),
+  'vec4 image = texture(u_image, imageUV);',
+  'vec4 image = vec4(texture(u_image, flowUV).rgb, silhouette);'
 )
 
 const HALFTONE_FLOW = `float lum = getLumAtPx(samplingUV, contrast);
@@ -111,6 +138,7 @@ export const FlowHalftone = memo(function FlowHalftone({ image, shape, twinkle, 
 
 interface FlowImageDitherProps extends Placement {
   image: string
+  textureFlow?: boolean
   pixel: number
   colorSteps: number
   originalColors: boolean
@@ -123,13 +151,26 @@ interface FlowImageDitherProps extends Placement {
   maxPixelCount?: number
 }
 
-export const FlowImageDither = memo(function FlowImageDither({ image, pixel, colorSteps, originalColors, colorFront, colorBack, colorHighlight, scale, offsetX, offsetY, ...props }: FlowImageDitherProps): JSX.Element {
+export const FlowImageDither = memo(function FlowImageDither({ image, textureFlow, pixel, colorSteps, originalColors, colorFront, colorBack, colorHighlight, scale, offsetX, offsetY, ...props }: FlowImageDitherProps): JSX.Element {
+  const [field, setField] = useState<{ image: string; url: string } | null>(null)
+  useEffect(() => {
+    if (!textureFlow) return undefined
+    let current = true
+    void loadHomeTextureField(image).then((url) => {
+      if (current && url) setField({ image, url })
+    })
+    return () => { current = false }
+  }, [image, textureFlow])
+  const texture = textureFlow && field?.image === image ? field.url : undefined
   return (
     <ShaderMount
       {...props}
-      fragmentShader={flowImageDitherShader}
+      key={texture ? 'texture' : 'wave'}
+      data-home-image-motion={texture ? 'texture' : 'wave'}
+      fragmentShader={texture ? textureFlowShader : flowImageDitherShader}
       uniforms={{
         u_image: image,
+        ...(texture ? { u_textureField: texture } : {}),
         u_colorFront: getShaderColorFromString(colorFront),
         u_colorBack: getShaderColorFromString(colorBack),
         u_colorHighlight: getShaderColorFromString(colorHighlight),

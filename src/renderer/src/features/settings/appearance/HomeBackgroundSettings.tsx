@@ -24,6 +24,7 @@ interface HomeBackgroundText {
   blossom: string
   flowStyle: string
   flowStyleDesc: string
+  flowTexture: string
   choose: string
   replace: string
   remove: string
@@ -60,7 +61,8 @@ const TEXT: Record<'zh-CN' | 'en-US', HomeBackgroundText> = {
     flowPictureDesc: '网点按图片明暗排布并缓缓流动；不选则用图案。',
     blossom: '用花簇',
     flowStyle: '风格',
-    flowStyleDesc: '抖动保留色彩与细节，网点是黑白圆点。',
+    flowStyleDesc: '抖动保留细节，网点是圆点。顺纹沿图片纹理轻摆，会话里仍用抖动。',
+    flowTexture: '顺纹',
     choose: '选择图片',
     replace: '更换图片',
     remove: '移除',
@@ -95,7 +97,8 @@ const TEXT: Record<'zh-CN' | 'en-US', HomeBackgroundText> = {
     flowPictureDesc: 'Dots follow the image and drift slowly; without one, a pattern is used.',
     blossom: 'Use blossoms',
     flowStyle: 'Style',
-    flowStyleDesc: 'Dither keeps color and detail; halftone uses round monochrome dots.',
+    flowStyleDesc: 'Dither keeps detail; halftone uses round dots. Texture Flow follows image texture on the home screen and uses Dither in sessions.',
+    flowTexture: 'Texture Flow',
     choose: 'Choose image',
     replace: 'Replace image',
     remove: 'Remove',
@@ -161,7 +164,7 @@ export function HomeBackgroundSettings(): ReactElement {
   }
 
   const useBlossom = (): void => {
-    updateHomeBackground({ mode: 'dither', image: BUILTIN_BLOSSOM, flowImage: true, flowStyle: 'halftone' })
+    updateHomeBackground({ mode: 'dither', image: BUILTIN_BLOSSOM, flowImage: true, flowStyle: background.flowStyle === 'texture' ? 'texture' : 'halftone' })
     updateHomeParams(BLOSSOM_PARAMS)
     setPicked(null)
     if (asciiOn) void patchSettings(asciiBackgroundPatch(false)).catch(() => undefined)
@@ -219,6 +222,7 @@ export function HomeBackgroundSettings(): ReactElement {
             value={background.flowStyle}
             options={[
               { value: 'dither', label: text.effectDither, testId: 'v3-home-flow-dither' },
+              { value: 'texture', label: text.flowTexture, testId: 'v3-home-flow-texture' },
               { value: 'halftone', label: text.effectHalftone, testId: 'v3-home-flow-halftone' }
             ]}
             onChange={(flowStyle) => updateHomeBackground({ flowStyle })}

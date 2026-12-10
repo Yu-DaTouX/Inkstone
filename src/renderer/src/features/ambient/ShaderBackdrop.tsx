@@ -118,10 +118,11 @@ export default function ShaderBackdrop({ kind, image, effect, flowStyle = 'dithe
     if (flowStyle === 'halftone') {
       return <FlowHalftone className="v3-home-shader" data-shader-clock={clock} style={FILL} {...PIXEL_BUDGET} image={image} shape={params.dotShape} twinkle={params.twinkle} breath={params.breath} dotSize={params.dotSize} contrast={colors.light ? params.contrast * LIGHT_CONTRAST : params.contrast} grid={params.grid} {...place} colorFront={inkColor(params.ink, colors)} />
     }
+    const textureFlow = flowStyle === 'texture'
     if (colors.light) {
-      return <FlowImageDither className="v3-home-shader" data-shader-clock={clock} style={FILL} {...PIXEL_BUDGET} image={image} pixel={params.pixel} colorSteps={params.colorSteps} {...place} originalColors={false} colorBack="rgba(0, 0, 0, 0)" colorFront={colors.ink} colorHighlight={colors.glow} />
+      return <FlowImageDither className="v3-home-shader" data-shader-clock={clock} style={FILL} {...PIXEL_BUDGET} image={image} pixel={params.pixel} colorSteps={params.colorSteps} {...place} textureFlow={textureFlow} originalColors={false} colorBack="rgba(0, 0, 0, 0)" colorFront={colors.ink} colorHighlight={colors.glow} />
     }
-    return <FlowImageDither className="v3-home-shader" data-shader-clock={clock} style={FILL} {...PIXEL_BUDGET} image={image} pixel={params.pixel} colorSteps={params.colorSteps} {...place} originalColors colorBack="rgba(0, 0, 0, 0)" colorFront={colors.ink} colorHighlight={colors.glow} />
+    return <FlowImageDither className="v3-home-shader" data-shader-clock={clock} style={FILL} {...PIXEL_BUDGET} image={image} pixel={params.pixel} colorSteps={params.colorSteps} {...place} textureFlow={textureFlow} originalColors colorBack="rgba(0, 0, 0, 0)" colorFront={colors.ink} colorHighlight={colors.glow} />
   }
   if (kind === 'dither') {
     return (
