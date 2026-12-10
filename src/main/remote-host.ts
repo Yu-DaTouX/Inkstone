@@ -10,6 +10,8 @@ import type { ApprovalBroker } from './approval-broker'
 import { localizeImage } from './image-store'
 import { cachedTitles, manualTitles, setManualTitle } from './title'
 import { getSettings } from './settings'
+import { autoCompactAt, DEFAULT_AUTO_COMPACT_TOKENS } from '../shared/context-limits'
+import { modelKey } from '../shared/model-selection'
 import { listSessions } from './sessions'
 import { scrubRemoteError, type RemoteArtifactFile, type RemoteCommand, type RemoteOperationResult } from './remote-server'
 import { subagentReviewGate } from '../shared/subagent-review-gate'
@@ -138,6 +140,7 @@ export function remoteRunnerStatus(status: RunnerStatus): Record<string, unknown
     ...(state?.isCompacting ? { compacting: true } : {}),
     ...(state?.retry ? { retry: { attempt: state.retry.attempt, maxAttempts: state.retry.maxAttempts } } : {}),
     ...(model ? { model: { id: model.id, provider: model.provider, name: model.name, input: model.input } } : {}),
+    ...(state?.thinkingLevel && (state.availableThinkingLevels?.length ?? 0) > 1 ? { thinkingLevel: state.thinkingLevel } : {}),
     failed: status.failed,
     conn: status.conn,
     createdAt: status.createdAt,
@@ -214,18 +217,28 @@ export function remoteSubagents(sessionId: string, runs: readonly SubagentRun[])
   return { ok: true, data: { runs: own.map(remoteSubagentRun) } }
 }
 
-export function remoteSessionStats(stats: SessionStats | null | undefined): RemoteSessionStats | null {
+// Push projection is synchronous, so it reads the last known limit; remoteInsight refreshes it before projecting.
+let autoCompactLimit = DEFAULT_AUTO_COMPACT_TOKENS
+function refreshAutoCompactLimit(): Promise<void> {
+  return getSettings().then((settings) => { autoCompactLimit = settings.autoCompactTokens ?? DEFAULT_AUTO_COMPACT_TOKENS }, () => undefined)
+}
+
+/** Mirrors the desktop context pane: when auto-compact fires before the model window, that threshold is the shown limit. */
+export function remoteSessionStats(stats: SessionStats | null | undefined, limit = autoCompactLimit): RemoteSessionStats | null {
   if (!stats) return null
   const usage = stats.contextUsage
   const finite = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
+  const modelWindow = finite(usage?.contextWindow)
+  const capped = modelWindow > 0 && limit > 0 && limit < modelWindow
+  const window = capped ? autoCompactAt(limit, modelWindow) : modelWindow
+  const tokens = typeof usage?.tokens === 'number' && Number.isFinite(usage.tokens) ? usage.tokens : null
+  const percent = tokens !== null ? (tokens / window) * 100 : !capped && typeof usage?.percent === 'number' && Number.isFinite(usage.percent) ? usage.percent : null
   return {
     tokens: finite(stats.tokens?.total),
     cost: finite(stats.cost),
     toolCalls: finite(stats.toolCalls),
     messages: finite(stats.userMessages) + finite(stats.assistantMessages),
-    ...(usage && finite(usage.contextWindow) > 0
-      ? { context: { percent: typeof usage.percent === 'number' && Number.isFinite(usage.percent) ? usage.percent : null, tokens: typeof usage.tokens === 'number' ? usage.tokens : null, window: usage.contextWindow } }
-      : {})
+    ...(window > 0 ? { context: { percent, tokens, window } } : {})
   }
 }
 
@@ -260,8 +273,9 @@ export async function remoteInsight(sessionId: string): Promise<RemoteOperationR
   const summary = resolved.summary
   const status = host.runners()?.statuses().find((item) => item.sessionId === summary.id)
   const agent = status ? host.runners()?.agentOf(status.runId) : null
-  const [stats, changes] = await Promise.all([
+  const [stats, , changes] = await Promise.all([
     agent ? agent.refreshStats().catch(() => null) : Promise.resolve(null),
+    refreshAutoCompactLimit(),
     readChanges(summary.cwd, async (cwd) => ({ ok: true, cwd }), { scope: { kind: 'working' } }).catch(() => null)
   ])
   const data: RemoteInsight = { stats: remoteSessionStats(stats), changes: changes ? remoteSessionChanges(changes) : null }
@@ -315,7 +329,10 @@ export async function remoteSendSubagent(
 }
 
 export function remotePushPayload(channel: string, payload: unknown): unknown {
-  if (channel === 'stats') return remoteSessionStats(payload as SessionStats | null) ?? {}
+  if (channel === 'stats') {
+    void refreshAutoCompactLimit()
+    return remoteSessionStats(payload as SessionStats | null) ?? {}
+  }
   if (channel === 'subagent') {
     const parent = asRecord(payload).parentSessionId
     return typeof parent === 'string' ? { sessionId: parent } : {}
@@ -687,12 +704,17 @@ export async function remoteModels(sessionId: string): Promise<RemoteOperationRe
   const status = host.runners()?.statuses().find((item) => item.sessionId === summary.id)
   const agent = status ? host.runners()?.agentOf(status.runId) : host.ac()
   if (!agent) return { ok: false, status: 503, error: pick('请先在电脑启动模型连接', 'Start the model connection on the computer first') }
-  const models = await agent.listModels()
+  const [all, settings] = await Promise.all([agent.listModels(), getSettings()])
   const levels = status ? await agent.listThinkingLevels().catch(() => []) : []
   const thinking = status && levels.length > 1 ? { level: agent.getState()?.thinkingLevel ?? 'off', levels } : null
-  const current = status ? agent.getState()?.model : models.find((model) => summary.model === model.id || summary.model === `${model.provider}/${model.id}` || summary.model === `${model.provider}:${model.id}`)
+  const current = status ? agent.getState()?.model : all.find((model) => summary.model === model.id || summary.model === `${model.provider}/${model.id}` || summary.model === `${model.provider}:${model.id}`)
   const pending = status ? !!agent.getState()?.pendingModelChange : false
-  return { ok: true, data: { pending, models: models.map(({ id, provider, name, input }) => ({ id, provider, name, input })), current: current ? { id: current.id, provider: current.provider, name: current.name, input: current.input } : null, thinking } }
+  // Same list the desktop picker shows: hidden models drop out unless in use; favorites only for models still offered.
+  const hidden = new Set((settings.modelHidden ?? []).map(modelKey))
+  const models = all.filter((model) => !hidden.has(modelKey(model)) || (current && modelKey(current) === modelKey(model)))
+  const offered = new Set(models.map(modelKey))
+  const favorites = (settings.modelFavorites ?? []).filter((choice) => offered.has(modelKey(choice))).map(({ provider, id }) => ({ provider, id }))
+  return { ok: true, data: { pending, favorites, models: models.map(({ id, provider, name, input }) => ({ id, provider, name, input })), current: current ? { id: current.id, provider: current.provider, name: current.name, input: current.input } : null, thinking } }
 }
 
 function sessionBusy(sessionId: string): boolean {

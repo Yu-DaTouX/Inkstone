@@ -80,6 +80,10 @@ try {
   const stats = host.remotePushPayload('stats', { tokens: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, total: 3 }, cost: 0.5, toolCalls: 4, userMessages: 2, assistantMessages: 3, contextUsage: { tokens: 1000, contextWindow: 8000, percent: 12.5, modelKey: 'secret/model' }, overheadUsage: { input: 9 }, countedUntil: 5 })
   assert.deepEqual(stats, { tokens: 3, cost: 0.5, toolCalls: 4, messages: 5, context: { percent: 12.5, tokens: 1000, window: 8000 } }, 'stats 事件只推手机需要的统计与上下文占用')
   assert.deepEqual(host.remotePushPayload('stats', null), {}, '空统计不带内容')
+  const big = { tokens: { total: 1 }, cost: 0, toolCalls: 0, userMessages: 0, assistantMessages: 0, contextUsage: { tokens: 321_000, contextWindow: 1_000_000, percent: 32.1 } }
+  assert.deepEqual(host.remoteSessionStats(big, 400_000).context, { percent: 80.25, tokens: 321_000, window: 400_000 }, '自动压缩阈值低于模型窗口时，按阈值算上限，与电脑端一致')
+  assert.deepEqual(host.remoteSessionStats({ ...big, contextUsage: { tokens: 100_000, contextWindow: 200_000, percent: 50 } }, 400_000).context, { percent: 50, tokens: 100_000, window: 200_000 }, '阈值高于模型窗口时用模型窗口')
+  assert.deepEqual(host.remoteSessionStats({ ...big, contextUsage: { tokens: null, contextWindow: 1_000_000, percent: null } }, 400_000).context, { percent: null, tokens: null, window: 400_000 }, '压缩后未测量时只给上限')
   const changes = host.remoteSessionChanges({ ok: true, branch: 'main', added: 7, removed: 2, truncated: false, files: [{ x: '.', y: 'M', path: 'a.ts', untracked: false, ignored: false, unmerged: false, added: 5, removed: 2, staged: false, unstaged: true }, { x: '?', y: '?', path: 'b.ts', untracked: true, ignored: false, unmerged: false, staged: false, unstaged: true }, { x: 'D', y: '.', path: 'c.ts', untracked: false, ignored: false, unmerged: false, staged: true, unstaged: false }] })
   assert.deepEqual(changes.files.map((file) => file.status), ['M', '?', 'D'], '更改文件只留状态字母')
   assert.equal(changes.total, 3, '更改总数')

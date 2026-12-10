@@ -1,7 +1,7 @@
 import './lib/test-isolate.mjs'
 import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { remoteHostElectronStub } from './lib/electron-test-fixtures.mjs'
@@ -14,6 +14,11 @@ process.env.YAN_DATA_DIR = join(root, 'yan')
 process.env.YAN_PI_DIR = join(root, 'pi')
 process.env.YAN_SESSIONS_DIR = sessionsDir
 process.env.YAN_USER_DATA = join(root, 'electron')
+await mkdir(join(root, 'yan'), { recursive: true })
+await writeFile(join(root, 'yan', 'desktop.json'), JSON.stringify({
+  modelFavorites: [{ provider: 'p', id: 'f', name: 'F' }, { provider: 'p', id: 'gone' }, { provider: 'p', id: 'h' }],
+  modelHidden: [{ provider: 'p', id: 'h' }, { provider: 'p', id: 'm' }]
+}), 'utf8')
 
 try {
   const outfile = join(root, 'remote-host.mjs')
@@ -27,7 +32,7 @@ try {
       sent.push(text)
       return { ok: true }
     },
-    listModels: async () => [{ id: 'm', provider: 'p', name: 'M', input: ['text'] }],
+    listModels: async () => [{ id: 'm', provider: 'p', name: 'M', input: ['text'] }, { id: 'h', provider: 'p', name: 'H' }, { id: 'f', provider: 'p', name: 'F' }],
     listThinkingLevels: async () => ['off'],
     live: null,
     getMessages: async (opts = {}) => (opts.includeStreaming && agent.live ? [agent.live] : [])
@@ -95,6 +100,8 @@ try {
   const models = await host.remoteModels('pending-2')
   assert.equal(models.ok, true, '未落盘会话也能读到该实例的模型列表')
   assert.equal(models.data.models[0].id, 'm', '模型列表来自该会话的运行实例')
+  assert.deepEqual(models.data.models.map((model) => model.id), ['m', 'f'], '电脑端隐藏的模型不发给手机，正在用的除外')
+  assert.deepEqual(models.data.favorites, [{ provider: 'p', id: 'f' }], '收藏随模型列表同步，只留仍可选的模型')
 
   const history = await host.remoteHistory('pending-2', 10)
   assert.equal(history.ok, true, '未落盘的新会话历史返回空页，手机端可直接打开')
