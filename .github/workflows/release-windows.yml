@@ -1,10 +1,12 @@
 name: Windows release
 
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
+      cloud_package:
+        description: 备用云端打包（默认只运行发布验证，不打包）
+        type: boolean
+        default: false
       tag:
         description: 草稿 Release 的 tag（留空则用 v<版本>-ci.<运行号>，不会和正式版冲突）
         required: false
@@ -50,23 +52,14 @@ jobs:
             mobile/package-lock.json
 
       - name: Resolve version and tag
+        if: inputs.cloud_package
         id: meta
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref_name }}
           INPUT_TAG: ${{ inputs.tag }}
         run: |
           version=$(node -p "require('./package.json').version")
-          if [ "$EVENT_NAME" = "push" ]; then
-            tag="$REF_NAME"
-            if [ "$tag" != "v$version" ]; then
-              echo "tag $tag 与 package.json 版本 $version 不一致" >&2
-              exit 1
-            fi
-          else
-            tag="$INPUT_TAG"
-            [ -n "$tag" ] || tag="v$version-ci.$GITHUB_RUN_NUMBER"
-          fi
+          tag="$INPUT_TAG"
+          [ -n "$tag" ] || tag="v$version-ci.$GITHUB_RUN_NUMBER"
           if ! printf '%s' "$tag" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$'; then
             echo "tag 只能含字母、数字、点、下划线和连字符：$tag" >&2
             exit 1
@@ -104,22 +97,26 @@ jobs:
         run: npm run test:unit
 
       - name: Package
+        if: inputs.cloud_package
         run: npx electron-builder --win --publish never
 
       - name: Packaged acceptance
-        if: github.event_name == 'push' || inputs.packaged_test
+        if: inputs.cloud_package && inputs.packaged_test
         run: node scripts/test-packaged.mjs
 
       - name: Assemble release assets
+        if: inputs.cloud_package
         run: node scripts/release-assets.mjs release/public
 
       - uses: actions/upload-artifact@v4
+        if: inputs.cloud_package
         with:
           name: inkstone-${{ steps.meta.outputs.version }}-windows
           path: release/public
           retention-days: 7
 
       - name: Create draft release
+        if: inputs.cloud_package
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -134,6 +131,7 @@ jobs:
             --notes "$notes"
 
   android:
+    if: inputs.cloud_package
     needs: windows
     runs-on: ubuntu-latest
     timeout-minutes: 60
