@@ -196,7 +196,7 @@ deferred = []
     assert(blocked && blocked.reason === TOOL_SEARCH_IN_SCRIPT_REASON, `a script calling tools.tool_search is stopped before it runs: ${code}`)
     assert.equal(scriptCallsToolSearch({ code }), true)
   }
-  assert(/searchTools/.test(TOOL_SEARCH_IN_SCRIPT_REASON) && /outside codemode/.test(TOOL_SEARCH_IN_SCRIPT_REASON), 'the reason names the in-script alternative and the outer call')
+  assert(/api\(\{ query \}\)/.test(TOOL_SEARCH_IN_SCRIPT_REASON) && /outside codemode/.test(TOOL_SEARCH_IN_SCRIPT_REASON), 'the reason names the in-script alternative and the outer call')
   for (const code of [
     'return await searchTools("mcp", { limit: 3 })',
     'const r = await tools.read({ path: "a.txt" }); return r',

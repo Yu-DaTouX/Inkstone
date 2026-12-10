@@ -69,6 +69,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(a.mcpServers.map(([n]) => n).sort().join(',') === 'figma,github', 'MCP 服务说明按服务逐行拆开', JSON.stringify(a.mcpServers))
   const servers = ext.mcpServersOf('MCP servers whose tools are not declared to you. Call codemode tools from scripts.\n- mcp__codegraph (codemode): # Codegraph\n  details line\n- docs: library docs')
   ok(servers.map(([n]) => n).join(',') === 'mcp__codegraph,docs' && servers[0][1] > servers[1][1], '原生服务行去掉括号与冒号，续行算入同一服务', JSON.stringify(servers))
+  const codemodeHead = 'Tools scripts can call: web_fetch\n'
+  const codemodeList = 'Namespaces of tools scripts can call; a namespace is not a tool, api("<namespace>") shows its tools:\n- github: code hosting\n- docs: library docs\n</codemode>'
+  const cm = ext.contextUsageReport({ payload: { system: `${preamble}\n\n<codemode>\n${codemodeHead}${codemodeList}` }, tools: [] })
+  ok(cm.mcpServers.map(([n]) => n).sort().join(',') === 'docs,github' && cm.mcpInfo === est(codemodeList) && cm.prompt > est(preamble), 'pi 1.9 codemode 段：命名空间清单计入 MCP 服务说明，其余仍算系统提示', JSON.stringify(cm))
 
   const responses = {
     instructions: systemText,

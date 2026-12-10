@@ -3,6 +3,8 @@ export const CONTEXT_USAGE_STATUS_KEY = 'inkstone_context_usage'
 const MEMORY_SECTIONS = new Set(['project_context'])
 const SKILL_SECTIONS = new Set(['skills', 'inkstone_session_skills'])
 const MCP_INFO_SECTIONS = new Set(['mcp_servers'])
+// pi 1.9 moves connected MCP servers out of `mcp_servers` into the `codemode` section's namespace list.
+const CODEMODE_NAMESPACES = /(^|\n)Namespaces of tools scripts can call[^\n]*\n/
 const SYSTEM_ROLES = new Set(['system', 'developer'])
 const PLACEHOLDER_TOOLS = new Set(['__pi_deferred_placeholder__'])
 
@@ -160,6 +162,14 @@ export function contextUsageReport({ payload, systemPrompt = '', tools = [] }) {
     } else if (MCP_INFO_SECTIONS.has(section.name)) {
       report.mcpInfo += tokens
       report.mcpServers.push(...mcpServersOf(section.text))
+    } else if (section.name === 'codemode' && CODEMODE_NAMESPACES.test(section.text)) {
+      const split = CODEMODE_NAMESPACES.exec(section.text)
+      const at = split.index + split[1].length
+      const list = section.text.slice(at)
+      const info = estimateTextTokens(list)
+      report.prompt += Math.max(0, tokens - info)
+      report.mcpInfo += info
+      report.mcpServers.push(...mcpServersOf(list))
     } else report.prompt += tokens
   }
   const registered = new Map()
