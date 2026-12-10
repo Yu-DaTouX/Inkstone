@@ -570,6 +570,7 @@ const workflowService: WorkflowService = new WorkflowService({
   subagentCommand: (command, params, context) => subagentService.capabilityHost.run(command, params, context),
   getSubagent: async (id) => (await subagentService.get()).getFull(id),
   runningSubagents: () => subagentService.current()?.runningCount ?? 0,
+  memoryRoom: () => subagentService.current()?.memoryRoom().room ?? 0,
   modelHost: {
     call: async (req) => callModel(req, await appModelRuntime()),
     quota: async (model) => {

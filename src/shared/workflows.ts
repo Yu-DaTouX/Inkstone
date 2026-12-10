@@ -108,8 +108,8 @@ export interface WorkflowPhaseStat {
 
 export const WORKFLOW_LIMITS = {
   defaultConcurrency: 8,
-  maxConcurrency: 24,
-  globalSlots: 24,
+  maxConcurrency: 200,
+  slotFloor: 24,
   maxAgents: 200,
   maxItems: 1000,
   schemaRetries: 3,

@@ -55,7 +55,7 @@ return claims.filter((c, i) => (verdicts[i] ?? []).filter((v) => v && v.refuted 
 ## Schema、限额与续跑
 
 - **Schema 白名单**：仅支持 `type`（object/array/string/number/integer/boolean/null）、`required`、`properties`、`items`、`enum`、`additionalProperties`、`description`、`title`。禁用 `minItems`/`pattern`/`oneOf` 等，违规会直接报错不启动。`agent()` 校验失败最多自动续接 3 次，`model()` 不续接。
-- **限额与并发**：单次最多 200 个 `agent()`、5000 个 `model()`、1000 项 `parallel`/`pipeline`；默认并发 8（`--concurrency` ≤ 24，`--model-concurrency` ≤ 32；超出 `yan subagent list` 的 `memory.room` 须先问用户再加 `--confirm-memory`）。运行中不能向用户提问；worktree 不在脚本内合并，结束后由主会话 `yan subagent merge` / `discard`。
+- **限额与并发**：单次最多 200 个 `agent()`、5000 个 `model()`、1000 项 `parallel`/`pipeline`；默认并发 8（`--concurrency` ≤ 200，不占手动子代理的 24 个名额，实际按可用内存放行；`--model-concurrency` ≤ 32；超出 `yan subagent list` 的 `memory.room` 须先问用户再加 `--confirm-memory`）。运行中不能向用户提问；worktree 不在脚本内合并，结束后由主会话 `yan subagent merge` / `discard`。
 - **续跑（`yan workflow resume --id <ID>`）**：`agent()` 按序号+提示词哈希重放——如依次派了 A、B、C、D，B 失败或变动，则 A 直接复现缓存，B、C、D 全部重跑；`model()` 无副作用，按各自提示词哈希独立复用已完成结果。
 
 ## 常用模式与汇报

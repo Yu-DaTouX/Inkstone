@@ -117,7 +117,7 @@ return { a, rest }
     await writeFile(join(project, 'bad.js'), `const x = 1`)
     ok(await fails(service.run('workflow.run', { file: 'bad.js' }, ctx), /首条语句/), 'meta 不合法时不启动')
     ok(await fails(service.run('workflow.run', { file: 'wf.js', args: '{bad' }, ctx), /--args/), 'args 不是 JSON 时报错')
-    ok(await fails(service.run('workflow.run', { file: 'wf.js', concurrency: 25 }, ctx), /concurrency/), 'concurrency 超过 24 报错')
+    ok(await fails(service.run('workflow.run', { file: 'wf.js', concurrency: 201 }, ctx), /concurrency/), 'concurrency 超过 200 报错')
 
     const started = await service.run('workflow.run', { file: 'wf.js' }, ctx)
     const id = started.summary.id

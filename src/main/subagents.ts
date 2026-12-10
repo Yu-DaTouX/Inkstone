@@ -64,6 +64,7 @@ export type SubagentReviewResult = { ok: boolean; error?: string; warning?: stri
 export interface SubagentDiscardOptions { dropOutputs?: boolean }
 const MOVE_OVERFLOW = { moveOverflow: true }
 
+// 只管手动派的子代理；工作流子代理不计入，由工作流名额闸按内存余量节流
 const MAX_CONCURRENT = 24
 const STALL_TIMEOUT_MS = 10 * 60 * 1000
 const BACKGROUND_NOTICE_GRACE_MS = 15_000
@@ -413,6 +414,7 @@ export class SubagentController {
   private pushedTranscript = new Map<string, { length: number; firstId: string; lastId: string; lastText: string; lastThinking: string }>()
   private watched = new Set<string>()
   private preparing = new Map<symbol, number>()
+  private workflowPreparing = new Set<symbol>()
   private launchGeneration = 0
   private pendingLaunches = new Set<Promise<void>>()
   private resuming = new Map<string, { cancelled: boolean }>()
@@ -912,6 +914,11 @@ export class SubagentController {
     return live + this.preparing.size
   }
 
+  private get manualRunningCount(): number {
+    const live = [...this.runs.values()].filter((r) => (r.status === 'running' || r.status === 'starting') && workflowIdOfAnchor(r.parentMessageId) === null).length
+    return live + [...this.preparing.keys()].filter((key) => !this.workflowPreparing.has(key)).length
+  }
+
   private get unallocated(): number[] {
     const estimates = [...this.preparing.values()]
     for (const run of this.runs.values()) {
@@ -920,10 +927,14 @@ export class SubagentController {
     return estimates
   }
 
-  private reservePreparing(mcp: boolean): () => void {
+  private reservePreparing(mcp: boolean, workflow = false): () => void {
     const key = Symbol()
     this.preparing.set(key, subagentMemoryEstimate(mcp))
-    return () => { this.preparing.delete(key) }
+    if (workflow) this.workflowPreparing.add(key)
+    return () => {
+      this.preparing.delete(key)
+      this.workflowPreparing.delete(key)
+    }
   }
 
   private memoryError(confirmed: boolean | undefined, mcp: boolean): string | null {
@@ -1009,8 +1020,9 @@ export class SubagentController {
     if (!text) return { ok: false, error: pick('任务描述为空', 'Task is empty') }
     const modelError = subagentModelError(model ?? process.env.YAN_TEST_MODEL, isolation === 'controlled-cwd')
     if (modelError) return { ok: false, error: modelError }
-    if (this.runningCount >= MAX_CONCURRENT) {
-      return { ok: false, error: pick(`同时最多运行 ${MAX_CONCURRENT} 个子 Agent（当前 ${this.runningCount} 个），先等一个结束或停掉它`, `At most ${MAX_CONCURRENT} subagents can run at once (${this.runningCount} running); wait for one to finish or stop it`) }
+    const fromWorkflow = workflowIdOfAnchor(context?.parentMessageId) !== null
+    if (!fromWorkflow && this.manualRunningCount >= MAX_CONCURRENT) {
+      return { ok: false, error: pick(`同时最多运行 ${MAX_CONCURRENT} 个子 Agent（当前 ${this.manualRunningCount} 个），先等一个结束或停掉它`, `At most ${MAX_CONCURRENT} subagents can run at once (${this.manualRunningCount} running); wait for one to finish or stop it`) }
     }
     const ctx: SubagentOptions = context ? { ...this.opts, ...context } : this.opts
     const mcp = !!(fork || ctx.mcp)
@@ -1020,7 +1032,7 @@ export class SubagentController {
     if (!parsed.ok) return { ok: false, error: parsed.error }
 
     const generation = this.launchGeneration
-    const releasePreparing = this.reservePreparing(mcp)
+    const releasePreparing = this.reservePreparing(mcp, fromWorkflow)
     let settleLaunch: () => void = () => {}
     const pendingLaunch = new Promise<void>((resolve) => { settleLaunch = () => resolve() })
     this.pendingLaunches.add(pendingLaunch)
@@ -1510,15 +1522,16 @@ export class SubagentController {
     if (this.retiring.has(id)) return { ok: false, error: retiringError() }
     if (this.reviewing.has(id)) return { ok: false, error: pick('这个子 Agent的改动正在合并或放弃，不能同时续接；处理完再发', 'This subagent\'s changes are being merged or discarded; send again afterwards') }
     if (this.stoppingAll) return { ok: false, error: pick('子 Agent正在停止清理，请稍后重试', 'Subagents are being stopped; try again shortly') }
-    if (this.runningCount >= MAX_CONCURRENT) return { ok: false, error: pick(`同时最多运行 ${MAX_CONCURRENT} 个子 Agent（当前 ${this.runningCount} 个），先等一个结束或停掉它`, `At most ${MAX_CONCURRENT} subagents can run at once (${this.runningCount} running); wait for one to finish or stop it`) }
     const resumed = this.runs.get(id) ?? this.history.get(id)?.run
+    const fromWorkflow = workflowIdOfAnchor(resumed?.parentMessageId) !== null
+    if (!fromWorkflow && this.manualRunningCount >= MAX_CONCURRENT) return { ok: false, error: pick(`同时最多运行 ${MAX_CONCURRENT} 个子 Agent（当前 ${this.manualRunningCount} 个），先等一个结束或停掉它`, `At most ${MAX_CONCURRENT} subagents can run at once (${this.manualRunningCount} running); wait for one to finish or stop it`) }
     const mcp = !!(overrides.mcp || resumed?.mcp || resumed?.fork)
     const memoryError = this.memoryError(overrides.memoryConfirmed, mcp)
     if (memoryError) return { ok: false, error: memoryError, code: SUBAGENT_MEMORY_ERROR_CODE }
     const ticket = { cancelled: false }
     const generation = this.launchGeneration
     this.resuming.set(id, ticket)
-    const release = this.reservePreparing(mcp)
+    const release = this.reservePreparing(mcp, fromWorkflow)
     let settleLaunch: () => void = () => {}
     const pendingLaunch = new Promise<void>((resolve) => { settleLaunch = () => resolve() })
     this.pendingLaunches.add(pendingLaunch)

@@ -6,7 +6,7 @@ interface Waiter {
 }
 
 export interface SlotGateOptions {
-  capacity: number
+  capacity: number | (() => number)
   running(): number
   pollMs?: number
 }
@@ -27,13 +27,15 @@ export class SlotGate {
   }
 
   available(): number {
+    let capacity = 0
     let running = 0
     try {
+      capacity = typeof this.opts.capacity === 'function' ? this.opts.capacity() : this.opts.capacity
       running = this.opts.running()
     } catch {
-      running = this.opts.capacity
+      running = capacity
     }
-    return this.opts.capacity - running - this.reserved
+    return capacity - running - this.reserved
   }
 
   acquire(signal?: AbortSignal): Promise<SlotRelease | null> {

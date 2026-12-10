@@ -45,6 +45,7 @@ export interface WorkflowServiceDeps {
   subagentCommand(command: string, params: Record<string, unknown>, context: WorkflowContext): Promise<{ data?: unknown; summary: Record<string, unknown> }>
   getSubagent(id: string): Promise<SubagentRun | undefined>
   runningSubagents(): number
+  memoryRoom?(): number
   modelHost?: WorkflowModelHost
   findTarget(run: WorkflowRunView): NoticeTarget | null
   push(view: WorkflowRunView): void
@@ -143,7 +144,12 @@ export class WorkflowService {
 
   constructor(private readonly deps: WorkflowServiceDeps) {
     this.now = deps.now ?? Date.now
-    this.slots = new SlotGate({ capacity: WORKFLOW_LIMITS.globalSlots, running: () => deps.runningSubagents(), pollMs: deps.slotPollMs })
+    // 工作流子代理按内存余量放行；保底名额让内存已紧但用户 --confirm-memory 的运行仍能推进
+    this.slots = new SlotGate({
+      capacity: () => Math.max(WORKFLOW_LIMITS.slotFloor, deps.runningSubagents() + (deps.memoryRoom?.() ?? 0)),
+      running: () => deps.runningSubagents(),
+      pollMs: deps.slotPollMs
+    })
     this.notifier = createWorkflowNotifier<WorkflowRecord>({
       keyOf: (record) => record.view.id,
       find: (record) => deps.findTarget(this.viewOf(record)),
