@@ -1,7 +1,7 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, lstat, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, lstat, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
@@ -151,6 +151,36 @@ await runSuite(import.meta.url, async (ok, compile) => {
     globalThis.__storageMoveBoot.closeProgress?.()
     ok(existsSync(join(victimHome, '.inkstone', '.inkstone-migrated.json')) && existsSync(join(victimHome, '.inkstone', 'pi-agent', 'sessions', '--p--', 'old.jsonl')), '没有迁移标记就重新迁移，不再因为新目录有 desktop.json 而跳过')
     ok(JSON.parse(await readFile(join(victimHome, '.inkstone', 'yan', 'desktop.json'), 'utf8')).real === true, '受影响用户重新启动后看到的是旧数据')
+
+    // 上次在原地改名后、提交前退出：旧联接位置不再有 yan，重启要按原选择继续而非启动默认空目录。
+    const interrupted = join(root, 'interrupted-relocated')
+    const interruptedHome = join(interrupted, 'home')
+    const legacyLink = join(interruptedHome, '.pi', 'agent')
+    const source = join(interrupted, 'previous-data')
+    const destination = `${source}-inkstone`
+    const aside = join(destination, 'before-migration-fixture')
+    process.env.APPDATA = join(interrupted, 'appdata')
+    await mkdir(source, { recursive: true })
+    await mkdir(join(interruptedHome, '.pi'), { recursive: true })
+    await symlink(source, legacyLink, 'junction')
+    await mkdir(join(destination, 'yan'), { recursive: true })
+    await mkdir(join(destination, 'pi-agent', 'sessions'), { recursive: true })
+    await mkdir(join(aside, 'pi-agent', 'sessions'), { recursive: true })
+    await writeFile(join(destination, 'yan', 'desktop.json'), JSON.stringify({ cwd: join(source, 'yan') }))
+    await writeFile(join(destination, 'pi-agent', 'sessions', 'old.jsonl'), '{}\n')
+    await writeFile(join(aside, 'pi-agent', 'sessions', 'new.jsonl'), '{}\n')
+    await writeFile(join(destination, '.inkstone-migrating.json'), JSON.stringify({ version: 2, from: source, choice: 'move', entries: ['sessions', 'yan'], asideDir: aside }))
+    const interruptedHost = globalThis.__storageMoveBoot = { defaultUserData: join(interrupted, 'userdata'), home: interruptedHome, calls: [] }
+    try {
+      ok(await settles((await compile('src/main/storage-move-boot.ts', { plugins: [host, disk] })).storageMoveReady), '中断后重启能完成迁移并继续启动')
+    } finally {
+      interruptedHost.closeProgress?.()
+    }
+    const resumedPointer = JSON.parse(await readFile(join(process.env.APPDATA, 'yan-desktop', 'data-root.json'), 'utf8'))
+    const resumedMarker = JSON.parse(await readFile(join(destination, '.inkstone-migrated.json'), 'utf8'))
+    ok(resumedPointer.root === destination && resumedMarker.choice === 'move' && resumedMarker.yanMovedInPlace && !interruptedHost.calls.some(([call]) => call === 'dialog'), '从记录恢复原选择并切换到同盘新位置，无需再询问迁移方式', JSON.stringify(resumedMarker))
+    ok(await absent(join(interruptedHome, '.inkstone')) && await absent(join(destination, '.inkstone-migrating.json')), '不创建默认数据目录，迁移完成后清除进行中记录')
+    ok(JSON.parse(await readFile(join(destination, 'yan', 'desktop.json'), 'utf8')).cwd === join(destination, 'yan') && existsSync(join(destination, 'pi-agent', 'sessions', 'new.jsonl')), '续迁仍改写旧路径并恢复此前隔离的新会话')
 
     // 迁移失败：不进入主窗口，可选「暂时从旧位置打开」
     const broken = join(root, 'broken')

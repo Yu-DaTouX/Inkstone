@@ -20,6 +20,7 @@ export const PORTABLE_DATA_DIR_NAME = 'inkstone-data'
 export const LEGACY_PORTABLE_DATA_DIR_NAME = '砚数据'
 export const DATA_ROOT_POINTER_NAME = 'data-root.json'
 export const LEGACY_MIGRATION_MARKER = '.inkstone-migrated.json'
+export const LEGACY_MIGRATION_PROGRESS = '.inkstone-migrating.json'
 
 export function resolvePortableDataDir(portableDir: string, exists: (path: string) => boolean = existsSync): string {
   const legacy = join(portableDir, LEGACY_PORTABLE_DATA_DIR_NAME)
@@ -80,13 +81,14 @@ export function resolveLegacyMigrationTarget(
     const info = lstatSync(legacyAgent)
     if (info.isSymbolicLink()) {
       const realTarget = realpathSync.native(legacyAgent)
-      if (!existsSync(join(realTarget, 'yan'))) return null
       const parent = dirname(realTarget)
       const name = basename(realTarget)
       const targetRoot = parent === realTarget ? defaultRoot : join(parent, `${name}-inkstone`)
+      // After an interrupted rename, yan/ may exist only in the destination.
+      if (!existsSync(join(realTarget, 'yan')) && !existsSync(join(targetRoot, LEGACY_MIGRATION_PROGRESS))) return null
       return { mode: 'relocated', legacySource: realTarget, targetRoot }
     }
-    if (!info.isDirectory() || !existsSync(join(legacyAgent, 'yan'))) return null
+    if (!info.isDirectory() || (!existsSync(join(legacyAgent, 'yan')) && !existsSync(join(defaultRoot, LEGACY_MIGRATION_PROGRESS)))) return null
     return { mode: 'default', legacySource: legacyAgent, targetRoot: defaultRoot }
   } catch {
     return null

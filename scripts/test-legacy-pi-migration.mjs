@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { withTestDir } from './lib/test-env.mjs'
@@ -199,6 +199,48 @@ await runSuite(import.meta.url, async (ok, compile) => {
       const linked = await migMod.runLegacyPiMigration(plan5, undefined, 'move')
       ok(linked.ok === true && existsSync(join(plan5.targetRoot, 'pi-agent', 'sessions', '--p--', 'linked.jsonl')), '联接的会话目录按内容迁入，不再被跳过', JSON.stringify(linked))
       ok(existsSync(join(realSessions, '--p--', 'linked.jsonl')), '联接指向的原目录不删')
+
+      const home6 = join(root, 'home6')
+      const legacy6 = join(home6, '.pi', 'agent')
+      const target6 = join(home6, '.inkstone')
+      const journal6 = join(target6, pathsMod.LEGACY_MIGRATION_PROGRESS)
+      const marker6 = join(target6, pathsMod.LEGACY_MIGRATION_MARKER)
+      await mkdir(join(legacy6, 'yan'), { recursive: true })
+      await mkdir(join(legacy6, 'sessions'), { recursive: true })
+      await writeFile(join(legacy6, 'yan', 'desktop.json'), '{}')
+      await writeFile(join(legacy6, 'sessions', 'keep.jsonl'), '{}\n')
+      const plan6 = pathsMod.resolveLegacyMigrationTarget(legacy6, target6)
+      const committed = await migMod.runLegacyPiMigration(plan6, ({ phase }) => {
+        if (phase === 'cleanup') {
+          rmSync(journal6)
+          mkdirSync(journal6)
+        }
+      }, 'move')
+      ok(committed.ok && migMod.legacyMigrationDone([target6]) && existsSync(journal6), '清理进行中记录失败时，仍承认已提交的迁移', JSON.stringify(committed))
+      ok(existsSync(join(target6, 'pi-agent', 'sessions', 'keep.jsonl')) && !existsSync(join(legacy6, 'sessions')), '提交后清理失败不会把会话移回旧位置')
+      await writeFile(marker6, JSON.stringify({ version: 1 }))
+      ok(!migMod.legacyMigrationDone([target6]), '旧格式标记和进行中记录并存时，不误判为已完成')
+
+      const home7 = join(root, 'home7')
+      const legacy7 = join(home7, '.pi', 'agent')
+      const target7 = join(home7, '.inkstone')
+      const externalSkill = join(root, 'external-skill')
+      await mkdir(join(legacy7, 'yan'), { recursive: true })
+      await writeFile(join(legacy7, 'yan', 'desktop.json'), '{}')
+      await mkdir(join(legacy7, 'skills', 'regular'), { recursive: true })
+      await writeFile(join(legacy7, 'skills', 'regular', 'SKILL.md'), 'internal')
+      await mkdir(externalSkill, { recursive: true })
+      await writeFile(join(externalSkill, 'SKILL.md'), 'external')
+      await symlink(externalSkill, join(legacy7, 'skills', 'external'), 'junction')
+      await symlink(join(legacy7, 'skills', 'regular'), join(legacy7, 'skills', 'internal'), 'junction')
+      // A retry can already have the destination directory and thus take the copy path instead of renaming.
+      await mkdir(join(target7, 'pi-agent', 'skills'), { recursive: true })
+      await writeFile(join(target7, pathsMod.LEGACY_MIGRATION_PROGRESS), JSON.stringify({ version: 2, from: legacy7, choice: 'move', entries: ['yan', 'skills'] }))
+      const plan7 = pathsMod.resolveLegacyMigrationTarget(legacy7, target7)
+      const copied = await migMod.runLegacyPiMigration(plan7)
+      ok(copied.ok && copied.choice === 'move' && !existsSync(join(legacy7, 'skills')), '续迁沿用原选择，在复制核对后才删除源技能目录', JSON.stringify(copied))
+      ok(await readFile(join(target7, 'pi-agent', 'skills', 'external', 'SKILL.md'), 'utf8') === 'external' && existsSync(join(externalSkill, 'SKILL.md')), '复制回退保留指向外部的嵌套联接及其目标')
+      ok(await readFile(join(target7, 'pi-agent', 'skills', 'internal', 'SKILL.md'), 'utf8') === 'internal', '指向被搬动目录的嵌套联接改指新位置')
     })
   } finally {
     restoreEnv()

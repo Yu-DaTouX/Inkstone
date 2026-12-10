@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { DEFAULT_INKSTONE_ROOT, ELECTRON_USER_DATA_DIR, INKSTONE_ROOT, clearDataRootPointer, readDataRootPointer } from './paths'
-import { estimateLegacyPiMigration, pendingLegacyPiMigration, runLegacyPiMigration, type LegacyMigrationChoice, type LegacyMigrationResult } from './legacy-pi-migration'
+import { estimateLegacyPiMigration, legacyMigrationResumeChoice, pendingLegacyPiMigration, runLegacyPiMigration, type LegacyMigrationChoice, type LegacyMigrationResult } from './legacy-pi-migration'
 import type { LegacyMigrationPlan } from './paths'
 import { assertStorageStartupSafe, hasPendingStorageMove, runPendingStorageMove, storageMovable, type StorageMoveProgress } from './storage-move'
 import { appLog, appLogDir, appLogNote, errorDetail } from './app-log'
@@ -262,7 +262,7 @@ function relaunchFromLegacy(result: LegacyMigrationResult): Promise<never> {
 }
 
 async function migrateLegacyOrStop(plan: LegacyMigrationPlan): Promise<void> {
-  const choice = await askLegacyMigrationChoice(plan)
+  const choice = legacyMigrationResumeChoice(plan) ?? await askLegacyMigrationChoice(plan)
   const zh = isZh()
   for (let attempt = 1; ; attempt++) {
     const result = await runBootTaskWithProgressWindow((onProgress) => runLegacyPiMigration(plan, onProgress, choice), choice === 'move', false)

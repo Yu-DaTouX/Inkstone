@@ -29,6 +29,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const secret = read().split('\n').at(-2)
   ok(!/abcdef1234567890|abcdefghijkl|SECRET123/.test(secret) && secret.includes('ERROR [test]'), '密钥、Bearer、URL 参数被遮掉', secret)
 
+  log.appLog('error', 'test', `YAN_REMOTE_TOKEN=fixtureToken123 {"OPENAI_API_KEY":"fixture key 123"} AWS_SECRET_ACCESS_KEY='fixtureSecret123' RETRY_LIMIT=3`)
+  const prefixed = read().split('\n').at(-2)
+  ok(!/fixture/i.test(prefixed) && prefixed.endsWith('YAN_REMOTE_TOKEN=[redacted] {"OPENAI_API_KEY":[redacted]} AWS_SECRET_ACCESS_KEY=[redacted] RETRY_LIMIT=3'), '带前缀的环境变量和结构化凭据不落盘，普通配置仍保留', prefixed)
+
   log.appLog('error', 'test', 'first\nsecond\r\nthird')
   ok(read().includes('[test] first\n    second\n    third\n'), '多行内容续行缩进，每条仍以时间戳开头')
 
