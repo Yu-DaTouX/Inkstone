@@ -119,8 +119,6 @@ const [ZH, EN] = defineLabels({
   workspaceTilesDesc: ['在消息旁显示状态磁贴。', 'Show status tiles beside messages.'],
   streamPlanCard: ['计划列表位置', 'Plan list position'],
   streamPlanCardDesc: ['计划列表显示在最新回复下方，或输入框上方。', 'Show the plan list below the latest reply or above the composer.'],
-  streamPlanCardStream: ['消息流', 'Transcript'],
-  streamPlanCardComposer: ['输入框上方', 'Above composer'],
   smoothText: ['柔和字体渲染', 'Smooth text rendering'],
   smoothTextDesc: ['灰度抗锯齿，去掉彩色边缘；重启生效。', 'Grayscale antialiasing; restart to apply.'],
   language: ['语言', 'Language'],

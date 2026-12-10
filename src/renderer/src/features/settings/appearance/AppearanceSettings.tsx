@@ -203,7 +203,7 @@ function SwitchRow({
 }
 
 export function AppearanceSettings(): ReactElement {
-  const { lang, setLang } = useI18n()
+  const { lang, setLang, t } = useI18n()
   const text = settingsText(lang)
   const general = generalText(lang)
   const settings = useStore((s) => s.settings)
@@ -293,8 +293,8 @@ export function AppearanceSettings(): ReactElement {
             label={text.streamPlanCard}
             value={streamPlan ? 'stream' : 'composer'}
             options={[
-              { value: 'stream', label: text.streamPlanCardStream, testId: 'v3-stream-plan-stream' },
-              { value: 'composer', label: text.streamPlanCardComposer, testId: 'v3-stream-plan-composer' }
+              { value: 'stream', label: t('settings.appearance.planPosition.stream'), testId: 'v3-stream-plan-stream' },
+              { value: 'composer', label: t('settings.appearance.planPosition.composer'), testId: 'v3-stream-plan-composer' }
             ]}
             onChange={(value) => void patchSettings({ streamPlanCard: value === 'stream' }).catch(reportSaveFailure)}
           />
