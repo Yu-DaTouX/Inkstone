@@ -3153,6 +3153,7 @@ function convertResponsesToChat(respReq) {
   if (respReq.parallel_tool_calls !== undefined) out.parallel_tool_calls = respReq.parallel_tool_calls;
   const eff = respReq.reasoning && typeof respReq.reasoning === 'object' ? respReq.reasoning.effort : undefined;
   if (eff) out.reasoning_effort = eff;
+  if (typeof respReq.prompt_cache_key === 'string' && respReq.prompt_cache_key) out.prompt_cache_key = respReq.prompt_cache_key;
   return out;
 }
 

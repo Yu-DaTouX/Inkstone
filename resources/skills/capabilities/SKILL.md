@@ -1,11 +1,11 @@
 ---
 name: capabilities
-description: When a task needs a missing capability (database, audio transcription, messaging, etc.), the user asks what Inkstone can do or install, or to install/remove/toggle skills, MCP servers, or plugins in chat.
+description: When a task needs a missing capability (database, audio transcription, messaging, etc.), the user asks what Inkstone can do or install, or to install skills or add/remove/toggle MCP servers, plugins, or pi packages in chat.
 ---
 
 # 缺能力时怎么办
 
-所有装、删、改均在对话内经 `yan` 命令完成（不让用户自己去设置页）；每次增删改宿主都会弹出限时批准面板，你不可替用户批准，也不必先在对话里口头征求同意。命令参数见各组 `--help`。
+装技能，以及 MCP、插件、pi 包的增删改，均在对话内经 `yan` 命令完成（不让用户自己去设置页）；删除或停用已装技能没有 `yan` 命令，如实告诉用户在「设置 → 能力」的技能列表里操作；每次增删改宿主都会弹出限时批准面板，你不可替用户批准，也不必先在对话里口头征求同意。命令参数见各组 `--help`。
 
 ## 1. 查找与接入顺序
 

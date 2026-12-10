@@ -450,6 +450,9 @@ export class CapabilityAcquisition {
       )
     }
 
+    // 再次调用时事务已在 pending-boundary（上次会话未保存没绑上目标），补绑安装目标，否则调度器永远不会安装
+    if (!npmStaged && !npmFailure && canStageNpmPackage && tx.state === 'pending-boundary' && !tx.piPackageTarget) npmStaged = true
+
     if (npmStaged && localPackage?.identifier && (localPackage.version ?? candidate.version)) {
       const sessionFile = this.host.getState()?.sessionFile
       const runnerId = this.host.capabilityOpts()?.sessionId

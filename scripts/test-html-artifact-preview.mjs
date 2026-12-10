@@ -33,6 +33,8 @@ export async function runHtmlArtifactPreviewTests() {
     ok(first.ok && store.readNonce(first.url) === first.nonce, 'protocol handler can read the nonce for injection')
     ok(first.ok && shared.withPreviewRuntime('<p>x</p>', first.nonce).includes(`{nonce:"${first.nonce}"}`), 'nonce is injected into the closed bridge scope')
     ok(!shared.withPreviewRuntime('<p>x</p>', first.ok ? first.nonce : '').includes('window.__yanCanvasBridge'), 'page scripts get no bridge object on window')
+    const crlf = shared.withPreviewRuntime('<html>\r\n<body>\r\n<p>x</p>\r\n</body></html>')
+    ok(/<p\b[^>]*data-yan-src="14"/.test(crlf), 'CRLF HTML source offsets follow LF-normalized editor text')
     ok(first.ok && store.read(first.url + '#focus') !== null, 'document fragment retains snapshot identity')
     ok(first.ok && store.read(first.url + '?path=other') === null, 'query cannot redirect the snapshot')
     ok(shared.htmlArtifactToken('inkstone-html://bad/index.html') === null, 'invalid token is rejected')

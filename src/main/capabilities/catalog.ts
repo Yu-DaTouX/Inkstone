@@ -34,7 +34,7 @@ export const BUILTIN_CAPABILITIES: readonly Capability[] = [
     '委派子代理',
     '指定模型执行独立子任务并返回结果；默认当前文件夹，同目录已有写入型子代理时新的写入型自动进 worktree，代码任务也可显式选择 worktree 隔离。按需调用：任务确实可独立并行或需要隔离上下文时才派，能续派已有子代理时优先续派。',
     'external-action',
-    'yan subagent start --task <text> --model <provider/model> [--thinking low|medium|high]'
+    'yan subagent start --task <text> --model <provider/model> [--thinking off|minimal|low|medium|high|xhigh|max]'
   ),
   builtin(
     'subagent.models',

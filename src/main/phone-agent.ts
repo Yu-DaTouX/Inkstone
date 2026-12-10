@@ -285,7 +285,7 @@ export class PhoneAgentCommands {
     const out = (await this.shell(serial, 'pm list packages', signal)).toString('utf8')
     const q = query.trim().toLowerCase()
     const packages = out.split(/\r?\n/).map((line) => line.replace(/^package:/, '').trim()).filter((name) => name && (!q || name.toLowerCase().includes(q))).sort()
-    return { summary: { kind: 'phone', action: 'apps', device: serial, count: packages.length, packages: packages.slice(0, 200).join('\n') }, data: { packages } }
+    return { summary: { kind: 'phone', action: 'apps', device: serial, count: packages.length, packages: packages.slice(0, 200).join('\n'), ...(packages.length > 200 ? { truncated: `only the first 200 of ${packages.length} are listed; narrow with --query (all are in resultFile)` } : {}) }, data: { packages } }
   }
 
   private async settle(serial: string, action: string, params: Record<string, unknown>, extra: Record<string, unknown>, signal?: AbortSignal): Promise<CapabilityCommandResult> {

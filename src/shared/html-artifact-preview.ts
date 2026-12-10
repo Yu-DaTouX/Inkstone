@@ -73,8 +73,13 @@ addEventListener('message',function(e){if(e.source!==parent)return;var d=e.data;
 
 const PREVIEW_RUNTIME = `<style data-yan-preview>${PREVIEW_RUNTIME_STYLE}</style><script data-yan-preview>${PREVIEW_RUNTIME_SCRIPT}</script><script data-yan-preview>${artifactInteractionRuntime()}</script>`
 
+// 与 main/file-editor.ts 的 readEditableFile 同一规则归一换行：画框里的源码偏移要和编辑写回时读到的文本对得上
+function editorLineEndings(text: string): string {
+  return text.includes('\r\n') && !/(^|[^\r])\n/.test(text) ? text.replace(/\r\n/g, '\n') : text
+}
+
 export function withPreviewRuntime(html: string, nonce?: string): string {
-  const marked = markHtmlSourceOffsets(html.replace(/^\uFEFF/, ''))
+  const marked = markHtmlSourceOffsets(editorLineEndings(html.replace(/^\uFEFF/, '')))
   const doctype = /^\uFEFF?\s*<!doctype[^>]*>/i.exec(marked)
   const at = doctype ? doctype[0].length : 0
   return marked.slice(0, at) + PREVIEW_RUNTIME + canvasBridgeRuntime(nonce) + marked.slice(at)

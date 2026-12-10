@@ -192,9 +192,9 @@ export default function repeatGuard(pi) {
       return {
         block: true,
         reason:
-          'Do not poll subagents with sleep. The host notifies this session when a subagent finishes, ' +
-          'so waiting here only wastes time. Either keep working on something ' +
-          'that does not depend on it, or end this turn and tell the user the subagent is running and you will be notified.'
+          'Do not poll subagents with sleep; waiting here only wastes time. The host normally notifies this session when a subagent finishes ' +
+          '(if notifications are off, check once later with `yan subagent get --id <ID>` without sleep). Either keep working on something ' +
+          'that does not depend on it, or end this turn and tell the user the subagent is running.'
       }
     }
     const key = fingerprint(toolName, event?.input)

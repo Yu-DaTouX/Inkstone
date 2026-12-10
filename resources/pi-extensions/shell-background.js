@@ -20,7 +20,7 @@ export function backgroundSeconds(env = process.env) {
 }
 
 export function backgroundNote(seconds, logFile) {
-  return `\n[砚：命令在前台运行超过 ${seconds} 秒，已转入后台继续运行，本次工具调用到此返回。命令结束时宿主会在你空闲时发来「后台终端命令」通知，期间可以做别的事，不要轮询或 sleep 等待。输出同时写入 ${logFile}]\n`
+  return `\n[砚：命令在前台运行超过 ${seconds} 秒，已转入后台继续运行，本次工具调用到此返回。命令结束时宿主会发来「后台终端命令」通知（你仍在工作时也会在下一步前插入），期间可以做别的事，不要轮询或 sleep 等待。输出同时写入 ${logFile}]\n`
 }
 
 export function backgroundFinishedNotice({ command, seconds, exitCode, error, tail, logFile, stopped = false }) {

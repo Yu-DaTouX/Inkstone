@@ -7,7 +7,7 @@ export interface WorkflowAgentOptions {
   model?: string
   thinking?: string
   readOnly?: boolean
-  isolation?: 'worktree'
+  isolation?: 'worktree' | 'none'
   mcp?: boolean
   timeoutMinutes?: number
   goal?: string
@@ -52,8 +52,9 @@ export function normalizeAgentCall(prompt: unknown, raw: unknown): { prompt: str
   }
   for (const key of ['readOnly', 'mcp'] as const) if (box[key] !== undefined && typeof box[key] !== 'boolean') throw new TypeError(`agent() 选项 ${key} 必须是 true 或 false`)
   if (box.readOnly === true) options.readOnly = true
-  if (box.isolation !== undefined && box.isolation !== null && box.isolation !== 'none') {
-    if (box.isolation !== 'worktree') throw new RangeError("agent() 选项 isolation 只能是 'worktree'")
+  if (box.isolation === 'none') options.isolation = 'none'
+  else if (box.isolation !== undefined && box.isolation !== null) {
+    if (box.isolation !== 'worktree') throw new RangeError("agent() 选项 isolation 只能是 'worktree' 或 'none'")
     if (options.readOnly) throw new RangeError('agent() 的 readOnly 和 isolation: \'worktree\' 不能同时用：只读代理不改文件，不需要隔离')
     options.isolation = 'worktree'
   }

@@ -32,7 +32,7 @@ const PHONE_TOOLS = [
   {
     action: 'launch',
     description: `Launch an app by package name.${SETTLE_NOTE}`,
-    properties: { device: DEVICE, package: { type: 'string' }, ...SETTLE },
+    properties: { device: DEVICE, package: { type: 'string' }, ...SETTLE, wait: { ...SETTLE.wait, description: 'ms to wait before re-reading the screen (default 1500)' } },
     required: ['package']
   },
   {

@@ -29,7 +29,7 @@ const BROWSER_TOOLS = [
   {
     name: 'browser_run',
     description: `Run a JavaScript snippet in Inkstone's built-in browser, the panel the user sees beside this chat (with the user's signed-in sites). Use it for any web page task: open pages, read them, fill forms, click. Do several steps in one call and return what you need to check. The user can take over the browser; then calls fail with USER_CONTROL_ACTIVE and you should wait. API (中文):\n\n${SCRIPT_GUIDE}`,
-    inputSchema: { type: 'object' as const, properties: { code: { type: 'string', description: 'Async function body; may use await and return a JSON-serializable value.' } }, required: ['code'], additionalProperties: false }
+    inputSchema: { type: 'object' as const, properties: { code: { type: 'string', description: 'Async function body; may use await and return a JSON-serializable value. The returned value is cut at 30000 characters (serialized) and console logs keep only the last 50 lines, so return only what you need.' } }, required: ['code'], additionalProperties: false }
   },
   {
     name: 'browser_screenshot',

@@ -379,8 +379,8 @@ const [ZH, EN] = defineLabels<PrActionText>({
     checkout: ['在本地检出', 'Check out locally'],
     checkoutTitle: [(n) => `在本地检出 #${n}？`, (n) => `Check out #${n} locally?`],
     checkoutBody: [
-      '会在当前项目里切到 PR 的最新提交（detached HEAD，不建本地分支）。有会话正在运行，或未提交的改动与 PR 改动冲突时会拒绝并说明原因。',
-      'The project switches to the PR head commit as a detached HEAD (no local branch). It is refused when a session is running or uncommitted changes overlap the PR.',
+      '会在当前项目里新建或切到这个 PR 的本地分支并更新到最新提交，并把上游设为 PR 来源分支。有会话正在运行，或未提交的改动与 PR 改动冲突时会拒绝并说明原因。',
+      'The project creates or switches to a local branch for this PR at its latest commit, with the PR source branch as upstream. It is refused when a session is running or uncommitted changes overlap the PR.',
     ],
     checkoutConfirm: ['检出', 'Check out'],
   },

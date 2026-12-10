@@ -65,7 +65,9 @@ export function validateAction(value: unknown): GhPrFailure | null {
     case 'reply': return Number.isSafeInteger(value.commentId) && Number(value.commentId) > 0 && text(value.body, 65_536, false) ? null : invalid()
     case 'merge': return typeof value.method === 'string' && ['merge', 'squash', 'rebase'].includes(value.method) && (value.autoMerge === undefined || typeof value.autoMerge === 'boolean') && (value.deleteBranch === undefined || typeof value.deleteBranch === 'boolean') ? null : invalid()
     case 'review':
-      if (typeof value.event !== 'string' || !['COMMENT', 'APPROVE', 'REQUEST_CHANGES'].includes(value.event) || !text(value.body, 65_536, false)) return invalid()
+      if (typeof value.event !== 'string' || !['COMMENT', 'APPROVE', 'REQUEST_CHANGES'].includes(value.event) || !text(value.body, 65_536)) return invalid()
+      // 与评审对话框一致：通过可不写总评；评论/要求修改须有总评或至少一条行内评论
+      if (value.event !== 'APPROVE' && !value.body.trim() && !(Array.isArray(value.comments) && value.comments.length > 0)) return invalid()
       if (value.comments !== undefined && (!Array.isArray(value.comments) || value.comments.length > 100 || !value.comments.every(c => record(c) && text(c.path, 1024, false) && !c.path.startsWith('/') && !c.path.includes('\\') && !c.path.split('/').some(part => part === '..' || part === '.') && !/^[a-z]:/i.test(c.path) && Number.isSafeInteger(c.line) && Number(c.line) > 0 && typeof c.side === 'string' && ['LEFT', 'RIGHT'].includes(c.side) && inlineRange(c) && text(c.body, 65_536, false)))) return invalid()
       return null
     case 'ready': case 'draft': case 'close': case 'reopen': case 'checkout': case 'delete-branch': return null

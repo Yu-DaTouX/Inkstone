@@ -113,8 +113,8 @@ const ERROR_KEYS: Record<BridgeError, MessageKey> = {
   generation: 'artifact.htmlRead',
   shape: 'artifact.htmlRead',
   size: 'artifact.htmlSize',
-  limit: 'artifact.htmlSize',
-  unsupported: 'artifact.htmlBusy',
+  limit: 'artifact.htmlBridgeLimit',
+  unsupported: 'artifact.htmlBridgeUnsupported',
   url: 'artifact.htmlOutside'
 }
 

@@ -313,8 +313,8 @@ task-update.json：
      "background":"auto|transparent|opaque","format":"png"}
   编辑已有图片：加 "mode":"edit","sourcePaths":["项目内的图片.png"]（最多 4 张，
   只能是当前项目或砚产物目录里的 PNG/JPEG/WebP）。
-  model 一般不填，由所选通道决定默认值（codex / openai 默认 gpt-image-2.5-flare，
-  要细节更好、能多等一会时填 gpt-image-2.5-sunburst）。provider=local 用本机或设置里添加的
+  model 一般不填，由所选通道决定默认值（codex 默认 gpt-image-2-codex，openai 默认
+  gpt-image-2.6-flare，compatible 默认 gpt-image-2）。provider=local 用本机或设置里添加的
   SD WebUI 系服务。google / doubao 不填 model 时自动用服务商列表里最新的一档。
 
 ComfyUI 出图与服务管理由插件市场的插件提供，使用插件注册的工具。
@@ -395,19 +395,19 @@ models.generateImages() 生成，image() 在结果里展示；生图可能要几
   · --model 写完整名称「供应商/模型」（例：commandcode/deepseek/deepseek-v4.1-flash）；只写模型名时按已登录模型匹配，优先当前会话的供应商，仍有歧义会列出候选；
   · --thinking（请求文件 "thinkingLevel"）取 off / minimal / low / medium / high / xhigh / max；不传时由宿主按模型选默认档（DeepSeek V4.1 Flash 为 high，其余用 pi 设置里的 defaultThinkingLevel），各模型实际支持的档位以启动结果为准；fork 沿用当前会话的档位、不能再传；
   · start 默认在当前目录执行；同目录已有写入型子代理在跑时，新的写入型子代理自动进 worktree（从 HEAD 开始，看不见未提交改动，结束时由你合并），启动结果的 note 会说明；
-    要用同一目录时传 --isolation none；只读任务不隔离；未指定 --model 时优先使用设置中的默认子 Agent 模型，否则跟随当前会话；启用强制模型时由宿主按该设置选模；
+    要用同一目录时传 --isolation none；只读任务不隔离；未指定 --model 时跟随当前会话的模型；
     readOnly=true 开放 read/grep/find/ls/git_inspect/web_search/web_fetch/web_docs；只读不代表离线，联网搜索可能使用已配置的付费来源；代码修改要隔离时传 --isolation worktree（要求 Git）；
   · --fork（请求文件 "fork":true）让子代理继承当前会话的全部历史，沿用当前会话的模型与推理档位，首个请求复用当前会话的提示缓存；
     任务依赖对话里已有的讨论或读过的文件时用 fork，能几句话讲清时用普通子代理；fork 只在当前目录运行，
     不能与 --read-only、--isolation worktree 或其他 --model 同用，当前上下文已用超过 60% 时会被拒绝；
   · 任务要窄（一个文件或一个问题，结论几行说完）；
   · 任务输入里的 goal 决定它做什么，deliverables / sources / boundary 决定它交回什么与不碰什么；
-    工具调用次数由执行模型自主决定，宿主只统计次数；全应用最多同时24个子代理。
+    工具调用次数由执行模型自主决定，宿主只统计次数；手动派的子代理全应用最多同时 24 个（工作流里的不计入）。
     普通子代理默认不启动 MCP 服务，任务要用 MCP 工具时加 --mcp（请求文件 "mcp": true）；续接沿用上次设置，send 带 --mcp 可在续接时打开；fork 沿用当前会话。
     每个子代理按约 150 MB（带 MCP 约 300 MB）估算；可用内存不够时 start 和续接用的 send 报 subagent_memory_low，先用提问工具问用户，
     用户同意后才带 --confirm-memory（请求文件 "memoryConfirmed": true）重试；一次要开多个时先看 list 摘要里的 memory.room（还能容纳几个，带 MCP 看 roomWithMcp），
     打算开的数量超过它就先问用户；
-    默认连续10分钟没有模型输出或工具事件才超时；timeoutMinutes（1–60）可选，到点时宿主只通知你、不会停止子代理，不设置则不提醒，写在 task 正文中不会设置宿主提醒。
+    默认连续10分钟没有模型输出或工具事件才超时（有工具或后台命令在跑时放宽到 60 分钟）；timeoutMinutes（1–60）可选，到点时宿主只通知你、不会停止子代理，不设置则不提醒，写在 task 正文中不会设置宿主提醒。
     超时先让它收尾交结论，75秒宽限内仍不结束才停止；
   · 派出后不要 sleep 轮询：结束时宿主会通知你（用户关掉通知时才需要自己 list / get）；
     继续做不依赖它的事，或结束本轮并告诉用户「子代理在跑，结束会通知」；
@@ -424,7 +424,7 @@ model() 不派子代理、直接调一次模型（批量翻译、改写），rea
 脚本写法、限制和常用模式见 subagent 技能目录里的 workflow.md。
 
 动作（结果都落成 JSON 文件；stdout 只回一段摘要）：
-  run    --file <脚本.js> [--args <JSON>] [--concurrency <1–24>] [--model-concurrency <1–32>] [--confirm-memory]
+  run    --file <脚本.js> [--args <JSON>] [--concurrency <1–200>] [--model-concurrency <1–32>] [--confirm-memory]
          可用内存不够时 agent() 先排队等待，等不到就失败；用户同意内存紧张也要跑时才加 --confirm-memory
          校验 meta 和语法后在后台启动，立刻返回运行 ID；也可 --request-file run.json
          run.json：{"file":"audit.js","args":{"dir":"src/routes"},"concurrency":8}
@@ -433,7 +433,7 @@ model() 不派子代理、直接调一次模型（批量翻译、改写），rea
   get    --id <运行ID> [--final] 状态、各阶段进度、最新 log 与错误；摘要里的结果只取前 400 字，
                                --final 直接把最终结果全文打到 stdout
   pause  --id <运行ID>           不再派新的子代理，已在跑的照常跑完
-  resume --id <运行ID> [--file <新脚本>] [--args <JSON>] [--concurrency <1–24>] [--model-concurrency <1–32>]
+  resume --id <运行ID> [--file <新脚本>] [--args <JSON>] [--concurrency <1–200>] [--model-concurrency <1–32>]
                                暂停的：继续派；在跑或暂停的只带 --concurrency / --model-concurrency 时当场改并发（不重放）；停止、失败、中断（应用重启）或已完成的：按运行记录重放续跑——
                                agent()：序号和提示词都没变的已完成调用直接返回保存的结果，从第一个变化、失败或被停的调用起全部重跑；
                                model()：逐个比对，提示词与选项没变的已完成调用直接返回，只重调失败或被停的
@@ -442,7 +442,7 @@ model() 不派子代理、直接调一次模型（批量翻译、改写），rea
 说明：
   · 运行记录在 <数据目录>/workflows/runs/<会话ID>/<运行ID>/：script.js、journal.jsonl（每次 agent() 的序号、提示词哈希、
     子代理 ID、状态、结果）、result.json；可以改 script.js 后 resume，或用 --file 换成新脚本；
-  · 单次运行默认同时 8 个子代理（--concurrency 最多 24），和其他子代理共用全应用 24 个名额，满了自动排队；
+  · 单次运行默认同时 8 个子代理（--concurrency 最多 200），不占手动子代理的 24 个名额；实际同时运行数按可用内存放行（至少 24 个），不够时自动排队；
     单次运行最多 200 个 agent() 调用，单次 parallel() / pipeline() 最多 1000 项，超限报错、不悄悄截断；
   · model() 不占子代理名额，单独限并发（默认 8，--model-concurrency 最多 32），单次运行最多 5000 个；
     额度用尽且 30 分钟内重置时暂停该模型的调用等额度，否则失败并带原始报错；
@@ -1089,6 +1089,10 @@ if (payload?.ok && command === 'subagent.get' && flags.final === true && typeof 
     const { readFileSync } = await import('node:fs')
     const final = JSON.parse(readFileSync(payload.resultFile, 'utf8'))?.finalMessage
     if (typeof final === 'string') {
+      const status = payload.summary?.status
+      if (status === 'running' || status === 'starting') {
+        process.stdout.write(`[子代理仍在运行（${status}），以下只是目前最后一条消息，不是最终结论]\n`)
+      }
       process.stdout.write(final.endsWith('\n') ? final : `${final}\n`)
       process.exit(EXIT.ok)
     }

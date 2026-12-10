@@ -342,7 +342,7 @@ export async function installManagedPiPackage(request: {
     if (!(await ctx.isProjectTrusted?.(cwd))) {
       return {
         ok: false,
-        error: pick('当前项目尚未获 Pi 项目信任；请先在环境菜单中由你显式信任该目录，再重试安装', 'The project is not trusted by Pi. Trust the folder in the environment menu, then retry'),
+        error: pick('当前项目尚未获 Pi 项目信任；请先在会话里用 /trust 或会话面板的「信任此项目」显式信任该目录，再重试安装', 'The project is not trusted by Pi. Trust the folder with /trust or "Trust this project" in the session panel, then retry'),
         detail: pick('拒绝用 --approve 临时扩大本次命令的信任范围。Pi 安装命令只允许在 trust.json 已明确包含该项目时修改项目级包配置。', 'Refusing to widen trust with --approve. Pi install may change project package config only when trust.json explicitly includes the project.')
       }
     }

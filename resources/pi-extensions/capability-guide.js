@@ -44,7 +44,7 @@ const GUIDE_LINES = [
   '- office: Word, Excel, PowerPoint, PDF (read skill office before editing)',
   '- image / artifact: generate images; attach a file to this reply',
   '- file / session / operations: recoverable delete; move session or suggest a new session for unrelated tasks; look up operation results',
-  '- capabilities: discover or install/remove skills, MCP servers, and plugins (read skill capabilities)',
+  '- capabilities: discover and install skills; add/remove MCP servers, plugins, and pi packages (read skill capabilities)',
   ...CLI_ONLY_GROUPS,
   '- More: `yan --help`',
   '',

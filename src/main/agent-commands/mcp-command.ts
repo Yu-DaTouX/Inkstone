@@ -157,7 +157,7 @@ export async function runMcpCommand(host: McpCommandHost, action: string, params
       'mcp_server_required',
       configError
         ? `需要 --server <服务ID>；另外 MCP 配置有问题：${configError}`
-        : '需要 --server <服务ID>（服务在 YAN_DIR/mcp-servers.json 里登记）'
+        : '需要 --server <服务ID>（先用 yan mcp services 查看已登记的服务）'
     )
   }
   if (!toolName) {

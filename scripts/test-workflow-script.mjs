@@ -74,7 +74,7 @@ return r
   ok(throws(() => normalizeAgentCall('x', { schema: { type: 'object', minProperties: 1 } }), /minProperties 不支持/), 'schema 不支持的关键字报错')
   const longWithSchema = normalizeAgentCall(longPrompt, { schema: { type: 'object' } })
   ok(longWithSchema.prompt === longPrompt && subagentStartParams(longWithSchema.prompt, longWithSchema.options).task.startsWith(longPrompt), '很长的 prompt 加 schema 说明也能作为子代理任务')
-  ok(normalizeAgentCall('x', { isolation: 'none' }).options.isolation === undefined, "isolation: 'none' 等于不隔离")
+  ok(normalizeAgentCall('x', { isolation: 'none' }).options.isolation === 'none' && subagentStartParams('x', { isolation: 'none' }).isolation === 'none', "isolation: 'none' 原样传给子代理：同目录运行，不自动进 worktree")
 
   const params = subagentStartParams('看一下', { label: 'L', model: 'm', thinking: 'low', isolation: 'worktree', timeoutMinutes: 9, goal: 'g', sources: ['s'], deliverables: ['d'], boundary: 'b' })
   ok(params.task === '看一下' && params.title === 'L' && params.model === 'm' && params.thinking === 'low' && params.isolation === 'worktree' && params.readOnly === undefined, '选项映射到子代理启动参数', JSON.stringify(params))

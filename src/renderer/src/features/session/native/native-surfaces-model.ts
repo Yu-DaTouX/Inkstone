@@ -307,7 +307,7 @@ const [ZH, EN] = defineLabels<NativeSurfaceText>({
   close: ['关闭', 'Close'],
   actionFailed: ['操作失败。', 'The action failed.'],
   cancelled: ['已取消。', 'Cancelled.'],
-  requiresReload: ['已保存；运行实例已重建，界面将按新设置刷新。', 'Saved; the runtime was rebuilt and the UI will refresh with the new settings.'],
+  requiresReload: ['已保存；当前会话没能立即重建运行实例，重新打开会话后生效。', 'Saved; the current session could not rebuild its runtime right away, so the change applies after you reopen the session.'],
   viewEntries: ['查看原始条目（只读）', 'View raw entries (read-only)'],
   back: ['返回', 'Back'],
   unknownTitle: ['无法打开的原生面板', 'Unrecognized native panel'],

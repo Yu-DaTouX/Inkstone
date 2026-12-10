@@ -214,7 +214,7 @@ export function githubSkillCandidate(index: RepoIndex, skill: RepoSkill, discove
     requirements: [
       `固定到提交 ${commit.slice(0, 12)}：${skill.files.length} 个文件，共 ${formatBytes(total)}；接入时逐文件核对 Git 哈希`,
       ...(scripts.length > 0 ? [`含 ${scripts.length} 个脚本（${exts}），按技能做事时模型可能运行它们`] : []),
-      ...(oversized ? ['超过单个技能的接入上限（200 个文件 / 16 MB）'] : [])
+      ...(oversized ? ['超过单个技能的接入上限（200 个文件 / 共 16 MB / 单文件 8 MB）'] : [])
     ],
     auth: 'none',
     installKind: oversized ? 'unknown' : 'skill-files',
