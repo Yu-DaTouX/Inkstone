@@ -160,6 +160,9 @@ export async function syncCustomProviderModels(id: string): Promise<CustomProvid
     if (!raw.ok) return { ok: false, added: [], message: raw.error }
     const latest = readCustomProviders(raw.json).find((item) => item.id === id)
     if (!latest) return { ok: false, added: [], message: pick(`没有自定义服务 ${id}`, `No custom service ${id}`) }
+    if (latest.baseUrl !== current.baseUrl || latest.api !== current.api) {
+      return { ok: false, added: [], message: pick('刷新期间服务地址或协议已更改，请重新刷新', 'The service address or protocol changed during refresh. Refresh again.') }
+    }
     const added = newDiscoveredModels(latest.models, discovered)
     if (!added.length) return { ok: true, added: [], message: pick('模型列表已是最新', 'Model list is up to date') }
     const checked = validateCustomProvider({ id, api: latest.api, baseUrl: latest.baseUrl, models: [...latest.models, ...added] })
