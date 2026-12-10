@@ -30,7 +30,7 @@ import { useSessionDrag } from "../../../features/sidebar/session-drag";
 import { cx } from "../../../ui/cx";
 import { BareButton, Badge, Focusable, Kbd, Menu, MenuItem, MenuTrigger, Popover, TooltipTrigger, Tooltip, TooltipHint } from "../../../ui";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
-import { ThreadHoverCard, ThreadHoverCardPopup } from "../ThreadHoverCard";
+import { THREAD_HOVER_OPEN_DELAY_MS, ThreadHoverCard, ThreadHoverCardPopup } from "../ThreadHoverCard";
 import {
   ThreadDiffCount,
   ThreadWorktreeIndicator,
@@ -605,7 +605,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         isDragging && "t3-thread-row--dragging",
       )}
     >
-      <TooltipTrigger isDisabled={isDragging || rowDragging}>
+      <TooltipTrigger isDisabled={isDragging || rowDragging} delay={THREAD_HOVER_OPEN_DELAY_MS}>
         <Focusable excludeFromTabOrder>
             <div
               role="treeitem"
