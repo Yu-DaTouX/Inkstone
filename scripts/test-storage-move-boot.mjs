@@ -1,5 +1,6 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, lstat, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,7 +18,9 @@ export const app=Object.assign(new EventEmitter(),{
   setPath(name,value){m.calls.push(['setPath',name,value]);paths[name]=value},
   getPath(name){return paths[name]},
   requestSingleInstanceLock(){m.calls.push(['lock',paths.userData]);return true},
-  whenReady:()=>Promise.resolve(),getLocale:()=>'en'
+  whenReady:()=>Promise.resolve(),getLocale:()=>'en',getName:()=>'Inkstone',
+  relaunch(options){m.calls.push(['relaunch',options?.args??null])},
+  exit(code){m.calls.push(['exit',code])}
 });
 export class BrowserWindow extends EventEmitter {
   constructor(){super();m.closeProgress=()=>{const next=new EventEmitter();app.emit('browser-window-created',{},next);next.emit('show')}}
@@ -30,7 +33,7 @@ export class BrowserWindow extends EventEmitter {
   destroy(){}
   webContents={isLoading:()=>true};
 }
-export const dialog={showMessageBox:(_w,o)=>{m.calls.push(['dialog',o.detail]);return Promise.resolve({response:0})}};export const nativeTheme={shouldUseDarkColors:false}`
+export const dialog={showMessageBox:(_w,o)=>{m.calls.push(['dialog',o.detail,o.buttons]);return Promise.resolve({response:m.responses?.length?m.responses.shift():0})}};export const nativeTheme={shouldUseDarkColors:false}`
     }))
   }
 }
@@ -129,6 +132,53 @@ await runSuite(import.meta.url, async (ok, compile) => {
     process.env.YAN_PI_DIR = join(root, 'isolated-agent')
     await (await compile('src/main/storage-move-boot.ts', { plugins: [host, disk] })).storageMoveReady
     ok(true, '显式使用独立 YAN_PI_DIR 时不碰默认位置或迁移标记')
+    delete process.env.YAN_PI_DIR
+
+    const settles = (promise, ms = 1500) => Promise.race([promise.then(() => true), new Promise((resolve) => setTimeout(() => resolve(false), ms))])
+
+    // 已受影响的用户：新目录里已有空启动写下的 desktop.json，但没有迁移标记，启动时仍要迁移
+    const victim = join(root, 'victim')
+    const victimHome = join(victim, 'home')
+    process.env.APPDATA = join(victim, 'appdata')
+    await mkdir(join(victimHome, '.pi', 'agent', 'yan'), { recursive: true })
+    await mkdir(join(victimHome, '.pi', 'agent', 'sessions', '--p--'), { recursive: true })
+    await writeFile(join(victimHome, '.pi', 'agent', 'yan', 'desktop.json'), '{"real":true}')
+    await writeFile(join(victimHome, '.pi', 'agent', 'sessions', '--p--', 'old.jsonl'), '{}\n')
+    await mkdir(join(victimHome, '.inkstone', 'yan'), { recursive: true })
+    await writeFile(join(victimHome, '.inkstone', 'yan', 'desktop.json'), '{"empty":true}')
+    globalThis.__storageMoveBoot = { defaultUserData: join(victim, 'userdata'), home: victimHome, calls: [], responses: [0] }
+    ok(await settles((await compile('src/main/storage-move-boot.ts', { plugins: [host, disk] })).storageMoveReady), '迁移成功后照常继续启动')
+    globalThis.__storageMoveBoot.closeProgress?.()
+    ok(existsSync(join(victimHome, '.inkstone', '.inkstone-migrated.json')) && existsSync(join(victimHome, '.inkstone', 'pi-agent', 'sessions', '--p--', 'old.jsonl')), '没有迁移标记就重新迁移，不再因为新目录有 desktop.json 而跳过')
+    ok(JSON.parse(await readFile(join(victimHome, '.inkstone', 'yan', 'desktop.json'), 'utf8')).real === true, '受影响用户重新启动后看到的是旧数据')
+
+    // 迁移失败：不进入主窗口，可选「暂时从旧位置打开」
+    const broken = join(root, 'broken')
+    const brokenHome = join(broken, 'home')
+    const brokenLegacy = join(brokenHome, '.pi', 'agent')
+    process.env.APPDATA = join(broken, 'appdata')
+    await mkdir(join(brokenLegacy, 'yan'), { recursive: true })
+    await writeFile(join(brokenLegacy, 'yan', 'desktop.json'), '{}')
+    await writeFile(join(brokenHome, '.inkstone'), 'not a folder')
+    globalThis.__storageMoveBoot = { defaultUserData: join(broken, 'userdata'), home: brokenHome, calls: [], responses: [0, 1] }
+    const brokenReady = (await compile('src/main/storage-move-boot.ts', { plugins: [host, disk] })).storageMoveReady
+    ok(!(await settles(brokenReady)), '迁移失败时启动停住，不打开空目录')
+    const brokenCalls = globalThis.__storageMoveBoot.calls
+    const failureBox = brokenCalls.filter((call) => call[0] === 'dialog').at(-1)
+    ok(failureBox?.[2]?.length === 3 && /Retry/.test(failureBox[2][0]) && /old location/.test(failureBox[2][1]) && failureBox[1].includes(brokenLegacy), '失败弹窗给出重试 / 暂用旧位置 / 退出，并写明旧数据位置', JSON.stringify(failureBox))
+    const relaunch = brokenCalls.find((call) => call[0] === 'relaunch')
+    ok(!!relaunch && relaunch[1].includes(`--yan-pi-dir=${brokenLegacy}`) && relaunch[1].includes(`--yan-data-dir=${join(brokenLegacy, 'yan')}`) && brokenCalls.some((call) => call[0] === 'exit'), '选暂用旧位置时带旧目录参数重启', JSON.stringify(relaunch))
+
+    // 数据目录指针指向不存在的位置：拦住启动，不在那里新建空数据
+    const lost = join(root, 'lost-pointer')
+    process.env.APPDATA = join(lost, 'appdata')
+    await mkdir(join(process.env.APPDATA, 'yan-desktop'), { recursive: true })
+    await writeFile(join(process.env.APPDATA, 'yan-desktop', 'data-root.json'), JSON.stringify({ version: 1, root: join(lost, 'unplugged-drive', 'inkstone') }))
+    globalThis.__storageMoveBoot = { defaultUserData: join(lost, 'userdata'), home: join(lost, 'home'), calls: [], responses: [2] }
+    const lostReady = (await compile('src/main/storage-move-boot.ts', { plugins: [host, disk] })).storageMoveReady
+    ok(!(await settles(lostReady)), '指针目录不存在时启动停住')
+    const lostCalls = globalThis.__storageMoveBoot.calls
+    ok(lostCalls.some((call) => call[0] === 'dialog' && call[2]?.includes('Use default location')) && lostCalls.some((call) => call[0] === 'exit') && !existsSync(join(lost, 'unplugged-drive')), '弹窗提示重试 / 改用默认位置 / 退出，选退出就退出且不建空目录', JSON.stringify(lostCalls))
   } finally {
     restore()
     delete globalThis.__storageMoveBoot

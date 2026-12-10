@@ -23,6 +23,7 @@ import { htmlArtifactPreviews } from '../html-artifact-preview'
 import { imageFile, localizeImage } from '../image-store'
 import { peekUiScale, zoomState } from '../zoom'
 import { YAN_DIR } from '../paths'
+import { ensureAppLogDir } from '../app-log'
 
 const IMAGE_DATA_URL = /^data:image\/([a-z0-9.+-]+);base64,/i
 const PICK_IMAGES_TOTAL_BYTES = 24 * 1024 * 1024
@@ -146,6 +147,8 @@ export function registerShellIpc(ipc: IpcRegistrar, deps: ShellIpcDeps): void {
     const err = await shell.openPath(p)
     return err ? { ok: false, error: err } : { ok: true }
   })
+
+  handle('yan:logsDir', async () => ensureAppLogDir())
 
   handle('yan:revealPath', async (p: string) => {
     if (typeof p !== 'string' || !p.trim() || isNetworkPath(p) || !existsSync(p)) return { ok: false }

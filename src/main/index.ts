@@ -18,6 +18,7 @@ import { join, dirname, isAbsolute, resolve } from 'node:path'
 import { release as osRelease } from 'node:os'
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
 import { logMainEvent, mainLogDir as crashLogDir } from './main-log'
+import { appLog, appLogDir, appLogNote, captureConsoleToAppLog, consoleOnly, errorDetail, logAppStartup } from './app-log'
 import { readdir, readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
@@ -160,7 +161,7 @@ import { QUEUE_RECOVERY_DIR, pruneReclaimedQueues } from './queue-persistence'
 import { installStdioGuard } from './stdio-guard'
 import { createControlExecutor, decodeControlCommand, writeControlResponse, type ControlCommand } from './control-protocol'
 import { smoothTextEnabledSync } from './early-switches'
-import { DEFAULT_YAN_DIR, DOWNLOADS_DIR, ELECTRON_CRASH_DUMPS_DIR, IS_PORTABLE, PI_AGENT_DIR, YAN_DIR } from './paths'
+import { DEFAULT_YAN_DIR, DOWNLOADS_DIR, ELECTRON_CRASH_DUMPS_DIR, INKSTONE_ROOT, IS_PORTABLE, LEGACY_PI_AGENT_DIR, PI_AGENT_DIR, YAN_DIR } from './paths'
 import { refreshComputerUseEntry } from './computer-use'
 import { fillNativeMcpDescriptions } from './mcp/native-describe'
 import { migrateLegacyMcpServers } from './mcp/legacy-migration'
@@ -213,22 +214,16 @@ installStdioGuard(
 )
 
 function reportMainError(kind: string, error: unknown): void {
-  const detail =
-    error instanceof Error
-      ? `${error.message}${error.stack ? `\n${error.stack}` : ''}`
-      : String(error)
-  const text = `[主进程/${kind}] ${detail}`
+  const detail = errorDetail(error)
+  const source = `主进程/${kind}`
+  const text = `[${source}] ${detail}`
   try {
     push({ ch: 'log', payload: { text, level: 'error' } })
   } catch {
+    appLog('error', source, detail)
   }
   try {
-    console.error(text)
-  } catch {
-  }
-  try {
-    const stamp = new Date().toISOString()
-    appendFileSync(join(crashLogDir(), `main-${stamp.slice(0, 10)}.log`), `${stamp} ${text}\n`, 'utf8')
+    consoleOnly('error', text)
   } catch {
   }
 }
@@ -271,6 +266,7 @@ process.on('exit', (code) => {
       version: app.getVersion(),
       exe: process.execPath
     })
+    appLog(code === 0 ? 'info' : 'error', 'exit', record)
     writeFileSync(join(crashLogDir(), 'last-exit.json'), record, 'utf8')
     appendFileSync(join(crashLogDir(), 'exit-history.jsonl'), `${record}\n`, 'utf8')
   } catch {
@@ -288,6 +284,23 @@ process.on('uncaughtException', (error) => {
   setImmediate(() => { void shutdown().finally(exit) })
 })
 process.on('unhandledRejection', (reason) => reportMainError('unhandledRejection', reason))
+
+captureConsoleToAppLog()
+logAppStartup({
+  version: app.getVersion(),
+  packaged: app.isPackaged,
+  portable: IS_PORTABLE,
+  exe: process.execPath,
+  args: process.argv.slice(1).join(' '),
+  os: `${process.platform} ${osRelease()} ${process.arch}`,
+  electron: process.versions.electron,
+  tzOffsetMin: -new Date().getTimezoneOffset(),
+  root: INKSTONE_ROOT,
+  piAgent: PI_AGENT_DIR,
+  yan: YAN_DIR,
+  legacyPiAgent: existsSync(LEGACY_PI_AGENT_DIR) ? LEGACY_PI_AGENT_DIR : undefined,
+  logs: appLogDir()
+})
 
 if (ELECTRON_CRASH_DUMPS_DIR) {
   app.setPath('crashDumps', ELECTRON_CRASH_DUMPS_DIR)
@@ -635,6 +648,11 @@ async function runBundledPluginAction(id: string, action: string): Promise<Await
 setModelCallProviderExtensions(() => MODEL_CALL_PROVIDER_FILES.map(yanThinResourcePath).filter((p): p is string => !!p))
 
 function push(msg: MainPush): void {
+  // Info-level log pushes carry notification bodies and similar chat text, so only errors are persisted.
+  if (msg.ch === 'log' && msg.payload.level === 'error') {
+    const tagged = /^\[([^\]\n]{1,60})\] ([\s\S]*)$/.exec(msg.payload.text)
+    appLog('error', tagged?.[1] ?? 'ui-log', tagged?.[2] ?? msg.payload.text)
+  }
   remoteAccess?.publish(msg)
   if (msg.ch === 'runs') bundledPlugins.publishRuns(msg.payload)
   if (msg.ch === 'runs') refreshTaskbar()
@@ -2840,9 +2858,19 @@ function createWindow(): void {
 
   win.webContents.on('console-message', (...args: unknown[]) => {
     const detail = args.find((x) => x && typeof x === 'object' && 'message' in x) as { level?: string; message?: string; sourceId?: string; lineNumber?: number } | undefined
-    if (detail?.level === 'error') console.error('[renderer console]', detail.message, detail.sourceId, detail.lineNumber)
-    else if (typeof args[2] === 'string' && Number(args[1]) >= 2) console.error('[renderer console]', args[2], args[4], args[3])
+    const entry = detail?.level === 'error'
+      ? [detail.message, detail.sourceId, detail.lineNumber]
+      : typeof args[2] === 'string' && Number(args[1]) >= 2 ? [args[2], args[4], args[3]] : undefined
+    if (!entry) return
+    appLog('error', 'renderer', `${String(entry[0])} (${String(entry[1] ?? '')}:${String(entry[2] ?? '')})`)
+    consoleOnly('error', '[renderer console]', ...entry)
   })
+  win.webContents.on('preload-error', (_e, preloadPath, error) => appLog('error', 'renderer', `preload-error ${preloadPath}\n${errorDetail(error)}`))
+  win.webContents.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
+    if (isMainFrame) appLog('error', 'renderer', `did-fail-load code=${code} ${description} url=${url.slice(0, 200)}`)
+  })
+  win.on('unresponsive', () => appLog('warn', 'renderer', 'window unresponsive'))
+  win.on('responsive', () => appLog('info', 'renderer', 'window responsive again'))
   win.webContents.on('render-process-gone', (_e, details) => {
     runnerVisibility.reset()
     trayMotionAllowed = false
@@ -2944,7 +2972,7 @@ app.whenReady().then(async () => {
     updateControl?.cancelInstallPreparation()
   })
   await storageMoveReady
-  try { releaseDesktopDataRoot = await lockDataRoot(YAN_DIR); ownsDataRoot = true } catch (error) { exitReason = 'data-root-lock'; reportMainError('data-root-writer', error); dialog.showErrorBox(pick('砚无法启动', 'Inkstone failed to start'), error instanceof Error ? error.message : String(error)); app.exit(1); return }
+  try { releaseDesktopDataRoot = await lockDataRoot(YAN_DIR); ownsDataRoot = true } catch (error) { exitReason = 'data-root-lock'; reportMainError('data-root-writer', error); dialog.showErrorBox(pick('砚无法启动', 'Inkstone failed to start'), `${error instanceof Error ? error.message : String(error)}\n\n${appLogNote()}`); app.exit(1); return }
   refreshPackageProjectRoots(await getSettings())
   if (!IS_PORTABLE) registerDeepLinkProtocol(app, { isPackaged: app.isPackaged, execPath: process.execPath, appPath: process.argv[1] })
   registerHtmlArtifactProtocol()
@@ -3188,7 +3216,7 @@ app.whenReady().then(async () => {
 }).catch((error) => {
   reportMainError('whenReady', error)
   exitReason = 'whenReady'
-  dialog.showErrorBox(pick('砚无法启动', 'Inkstone failed to start'), error instanceof Error ? error.message : String(error))
+  dialog.showErrorBox(pick('砚无法启动', 'Inkstone failed to start'), `${error instanceof Error ? error.message : String(error)}\n\n${appLogNote()}`)
   app.exit(1)
 })
 

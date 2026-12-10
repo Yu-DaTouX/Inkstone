@@ -8,6 +8,7 @@ import type { IpcRegistrar } from './ipc/registrar'
 import { createUpdateAutoBackup } from './data-backup'
 import { askSkipLargeParts } from './backup-skip-prompt'
 import { logMainEvent } from './main-log'
+import { appLogNote, errorDetail } from './app-log'
 import { BACKUP_PART_LABELS } from '../shared/data-backup'
 import { SESSIONS_DIR } from './sessions'
 import { AUTO_BACKUPS_DIR, IS_PORTABLE, PI_AGENT_DIR, YAN_DIR } from './paths'
@@ -119,7 +120,7 @@ export function registerAppUpdate(
   const logUpdate = (text: string): void => logMainEvent(pick('更新', 'Update'), text)
   autoUpdater.on('error', (error) => {
     const message = error instanceof Error ? error.message : String(error)
-    logUpdate(`updater-error phase=${state.phase} message=${message}`)
+    logUpdate(`updater-error phase=${state.phase} ${errorDetail(error)}`)
     state.failedStage = state.phase === 'downloading' ? 'download' : state.phase === 'downloaded' ? 'install' : 'check'
     state.phase = 'error'
     state.error = message
@@ -205,7 +206,7 @@ export function registerAppUpdate(
         detail: pick(
           `常见原因是电脑上装了不止一份砚，安装器更新的不是现在打开的这一份。\n\n当前程序：${process.execPath}\n\n请保留一份、卸载其余的，再从 ${RELEASES} 下载安装包手动安装。也可以在设置 → 关于里再次点安装。`,
           `A common cause is more than one copy of Inkstone on this computer, so the installer updates a different copy than the one that opens.\n\nCurrent program: ${process.execPath}\n\nKeep one copy, uninstall the others, then install manually from ${RELEASES}. You can also click Install again in Settings → About.`
-        ),
+        ) + `\n\n${appLogNote()}`,
         buttons: [pick('知道了', 'OK')],
         noLink: true
       }
@@ -214,11 +215,12 @@ export function registerAppUpdate(
     }, 3000).unref?.()
   }
   const askWithoutBackup = async (reason: string): Promise<boolean> => {
+    logUpdate(`quit-backup-failed reason=${reason}`)
     const options = {
       type: 'warning' as const,
       title: pick('安装前备份失败', 'Pre-install backup failed'),
       message: pick('退出前没能备份当前数据，还要在这次退出时安装更新吗？', 'The data could not be backed up before quitting. Still install the update when the app exits?'),
-      detail: pick(`原因：${reason}\n\n不带备份安装，更新后出问题时无法用本次备份恢复。选「取消安装」只退出，不安装这次更新。`, `Reason: ${reason}\n\nWithout a backup, a problem after updating cannot be recovered from this backup. Choosing "Cancel install" only quits; the update stays downloaded.`),
+      detail: pick(`原因：${reason}\n\n不带备份安装，更新后出问题时无法用本次备份恢复。选「取消安装」只退出，不安装这次更新。`, `Reason: ${reason}\n\nWithout a backup, a problem after updating cannot be recovered from this backup. Choosing "Cancel install" only quits; the update stays downloaded.`) + `\n\n${appLogNote()}`,
       buttons: [pick('继续安装', 'Install anyway'), pick('取消安装', 'Cancel install')],
       defaultId: 1,
       cancelId: 1,
@@ -465,11 +467,12 @@ export function registerAppUpdate(
         state.error = undefined
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
+        logUpdate(`pre-install-backup-failed ${errorDetail(error)}`)
         const options = {
           type: 'warning' as const,
           title: pick('安装前备份失败', 'Pre-install backup failed'),
           message: pick('这次更新前的自动备份没有完成，还要现在安装吗？', 'The automatic backup before this update did not finish. Install anyway?'),
-          detail: pick(`原因：${reason}\n\n没有备份就安装，更新后出问题时无法用本次备份恢复。`, `Reason: ${reason}\n\nWithout a backup, a problem after updating cannot be recovered from this backup.`),
+          detail: pick(`原因：${reason}\n\n没有备份就安装，更新后出问题时无法用本次备份恢复。`, `Reason: ${reason}\n\nWithout a backup, a problem after updating cannot be recovered from this backup.`) + `\n\n${appLogNote()}`,
           buttons: [pick('继续安装', 'Install anyway'), pick('取消', 'Cancel')],
           defaultId: 1,
           cancelId: 1,

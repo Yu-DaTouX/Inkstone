@@ -39,6 +39,7 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
   const [confirmInstall, setConfirmInstall] = useState(false)
   const [error, setError] = useState('')
   const [installRequested, setInstallRequested] = useState(false)
+  const [logsDir, setLogsDir] = useState('')
   const installStage = status?.installing ?? (installRequested ? 'backup' : undefined)
   const downloading = status?.phase === 'downloading'
   const fastPoll = downloading || installStage !== undefined
@@ -64,6 +65,24 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
       window.clearInterval(id)
     }
   }, [fastPoll])
+
+  useEffect(() => {
+    void window.yan.logsDir().then((dir) => {
+      if (alive.current) setLogsDir(dir)
+    }).catch(() => undefined)
+  }, [])
+
+  const openLogs = (): void => {
+    setError('')
+    void window.yan.logsDir()
+      .then((dir) => window.yan.openPath(dir))
+      .then((result) => {
+        if (!result.ok && alive.current) setError(result.error ?? '')
+      })
+      .catch((cause) => {
+        if (alive.current) setError(cause instanceof Error ? cause.message : String(cause))
+      })
+  }
 
   const act = (action: 'check' | 'download'): void => {
     setError('')
@@ -258,6 +277,21 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
             }}
           >
             {text.aboutOpen}
+          </Button>
+        </SettingsRow>
+
+        <SettingsRow
+          settingId="about-logs"
+          label={text.aboutLogs}
+          description={
+            <>
+              {text.aboutLogsDesc}
+              {logsDir ? <span className="settings-row__line settings-path" data-testid="v3-about-logs-dir">{logsDir}</span> : null}
+            </>
+          }
+        >
+          <Button variant="secondary" data-testid="v3-about-logs-open" onPress={openLogs}>
+            {text.aboutLogsOpen}
           </Button>
         </SettingsRow>
 

@@ -1,6 +1,5 @@
-import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
-import { cp, lstat, readdir } from 'node:fs/promises'
-import { dirname, join, parse, resolve } from 'node:path'
+import { basename, dirname, join, parse, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { pick } from '../shared/ui-lang'
 import {
   DEFAULT_INKSTONE_ROOT,
@@ -15,6 +14,14 @@ import {
   type LegacyMigrationPlan
 } from './paths'
 import { rebaseDataRoot } from './data-rebase'
+import { appLog, errorDetail } from './app-log'
+import { rawFs, rawFsp } from './raw-fs'
+import { lockDataRoot } from '../core/data-root-lock'
+
+const { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statfsSync, writeFileSync } = rawFs
+const { cp, lstat, readdir } = rawFsp
+
+const log = (text: string, level: 'info' | 'warn' | 'error' = 'info'): void => appLog(level, 'migration', text)
 
 export interface LegacyMigrationProgress {
   phase: 'scan' | 'copy' | 'verify' | 'cleanup'
@@ -32,6 +39,12 @@ export interface LegacyMigrationResult {
   to: string
   yanMovedInPlace?: boolean
   error?: string
+  // Every legacy entry is still at the old location, so the app can safely run from there for now.
+  legacyIntact?: boolean
+  // Data that already sat in the new location before migrating; moved here instead of being overwritten.
+  asideDir?: string
+  // Sources that were copied but could not be removed afterwards (move mode); the copy in the new location is complete.
+  leftovers?: string[]
 }
 
 // move：原位置不再保留数据（适合不单独使用 pi CLI 的用户）；copy：pi 的文件复制一份，原位置继续给 pi CLI 用
@@ -48,6 +61,7 @@ export interface LegacyMigrationEstimate {
   copyExtraBytes: number
 }
 
+export const LEGACY_MIGRATION_PROGRESS = '.inkstone-migrating.json'
 const SKIP_TOP_LEVEL = new Set(['.runtime-writer', '.runtime-writer-guard'])
 // Only copy real pi-agent files/dirs so unrelated third-party folders sitting in ~/.pi/agent are never duplicated.
 const PI_AGENT_MIGRATE_ENTRIES = new Set([
@@ -65,11 +79,18 @@ const PI_AGENT_MIGRATE_ENTRIES = new Set([
 ])
 const MIN_FREE_MARGIN_BYTES = 512 * 1024 ** 2
 const COPY_YAN_HEADROOM_BYTES = 1024 ** 3
+const LOCKED_CODES = new Set(['EPERM', 'EBUSY', 'EACCES'])
+const RENAME_ATTEMPTS = 6
+const LEGACY_LOCK_ATTEMPTS = 10
 
 function sameVolume(a: string, b: string): boolean {
   const ra = parse(resolve(a)).root.toLowerCase()
   const rb = parse(resolve(b)).root.toLowerCase()
   return !!ra && ra === rb
+}
+
+function samePath(a: string, b: string): boolean {
+  return resolve(a).toLowerCase() === resolve(b).toLowerCase()
 }
 
 function availableSpaceBytes(targetPath: string): number | null {
@@ -88,15 +109,32 @@ function availableSpaceBytes(targetPath: string): number | null {
   }
 }
 
-export function pendingLegacyPiMigration(): LegacyMigrationPlan | null {
-  if (IS_PORTABLE || hasExplicitDataDirOverride()) return null
-  if (readDataRootPointer()) return null
-  if (existsSync(join(INKSTONE_ROOT, LEGACY_MIGRATION_MARKER))) return null
-  if (existsSync(join(INKSTONE_ROOT, 'yan', 'desktop.json'))) return null
-  return resolveLegacyMigrationTarget(LEGACY_PI_AGENT_DIR, DEFAULT_INKSTONE_ROOT)
+function isLocked(error: unknown): boolean {
+  return LOCKED_CODES.has((error as NodeJS.ErrnoException | undefined)?.code ?? '')
 }
 
-async function countFiles(dir: string, allowTopLevel?: ReadonlySet<string>): Promise<{ files: number; bytes: number }> {
+export function legacyMigrationDone(roots: readonly string[]): boolean {
+  return roots.some((root) => existsSync(join(root, LEGACY_MIGRATION_MARKER)))
+}
+
+export function pendingLegacyPiMigration(): LegacyMigrationPlan | null {
+  if (IS_PORTABLE || hasExplicitDataDirOverride()) return null
+  const plan = resolveLegacyMigrationTarget(LEGACY_PI_AGENT_DIR, DEFAULT_INKSTONE_ROOT)
+  if (!plan) return null
+  // Only the marker proves a verified migration: a failed move used to open the empty new folder,
+  // which wrote yan/desktop.json there and hid the old data on every later start.
+  if (legacyMigrationDone([INKSTONE_ROOT, plan.targetRoot])) return null
+  const pointer = readDataRootPointer()
+  if (pointer && !samePath(pointer, plan.targetRoot)) return null
+  return plan
+}
+
+interface Totals {
+  files: number
+  bytes: number
+}
+
+async function countFiles(path: string, skipTopLevel?: ReadonlySet<string>): Promise<Totals> {
   let files = 0
   let bytes = 0
   const walk = async (current: string, depth: number): Promise<void> => {
@@ -107,10 +145,7 @@ async function countFiles(dir: string, allowTopLevel?: ReadonlySet<string>): Pro
       return
     }
     for (const entry of entries) {
-      if (depth === 0) {
-        if (SKIP_TOP_LEVEL.has(entry.name)) continue
-        if (allowTopLevel && !allowTopLevel.has(entry.name)) continue
-      }
+      if (depth === 0 && skipTopLevel?.has(entry.name)) continue
       const full = join(current, entry.name)
       try {
         const info = await lstat(full)
@@ -124,61 +159,199 @@ async function countFiles(dir: string, allowTopLevel?: ReadonlySet<string>): Pro
       }
     }
   }
-  await walk(dir, 0)
+  try {
+    const info = await lstat(path)
+    if (info.isFile()) return { files: 1, bytes: info.size }
+    if (!info.isDirectory()) return { files: 0, bytes: 0 }
+  } catch {
+    return { files: 0, bytes: 0 }
+  }
+  await walk(path, 0)
   return { files, bytes }
 }
 
-async function copyTreeSafe(
-  from: string,
-  to: string,
-  onFile: (size: number) => void,
-  options: { skipNames?: ReadonlySet<string>; allowNames?: ReadonlySet<string> } = {}
-): Promise<void> {
-  mkdirSync(to, { recursive: true })
-  const entries = await readdir(from, { withFileTypes: true }).catch(() => [])
-  for (const entry of entries) {
-    if (options.skipNames?.has(entry.name)) continue
-    if (options.allowNames && !options.allowNames.has(entry.name)) continue
-    const src = join(from, entry.name)
-    const dst = join(to, entry.name)
-    let info
+interface Source extends Totals {
+  name: string
+  path: string
+  // Real location to read from; differs from path when the entry is a junction/symlink.
+  src: string
+  linked: boolean
+}
+
+async function sourceOf(path: string, skipTopLevel?: ReadonlySet<string>): Promise<Source | null> {
+  let info
+  try {
+    info = lstatSync(path)
+  } catch {
+    return null
+  }
+  let src = path
+  const linked = info.isSymbolicLink()
+  if (linked) {
     try {
-      info = await lstat(src)
-    } catch {
-      continue
+      src = realpathSync.native(path)
+    } catch (error) {
+      log(`legacy skip dangling link ${path}\n${errorDetail(error)}`, 'warn')
+      return null
     }
-    if (info.isSymbolicLink()) continue
-    await cp(src, dst, {
-      recursive: true,
-      preserveTimestamps: true,
-      force: true,
-      filter: async (item) => {
-        try {
-          const itemInfo = await lstat(item)
-          if (itemInfo.isSymbolicLink()) return false
-          if (itemInfo.isFile()) onFile(itemInfo.size)
-          return true
-        } catch {
-          return false
-        }
-      }
-    })
+  }
+  return { name: basename(path), path, src, linked, ...(await countFiles(src, skipTopLevel)) }
+}
+
+async function piSourcesOf(from: string): Promise<Source[]> {
+  const out: Source[] = []
+  for (const name of PI_AGENT_MIGRATE_ENTRIES) {
+    const source = await sourceOf(join(from, name))
+    if (source) out.push(source)
+  }
+  return out
+}
+
+async function copyEntry(src: string, dst: string, onFile: (size: number) => void, skipTopLevel?: ReadonlySet<string>): Promise<void> {
+  const info = await lstat(src)
+  mkdirSync(dirname(dst), { recursive: true })
+  if (info.isFile()) {
+    await cp(src, dst, { force: true, preserveTimestamps: true })
+    onFile(info.size)
+    return
+  }
+  await cp(src, dst, {
+    recursive: true,
+    preserveTimestamps: true,
+    force: true,
+    filter: async (item) => {
+      if (skipTopLevel?.has(basename(item)) && samePath(dirname(item), src)) return false
+      const itemInfo = await lstat(item).catch(() => null)
+      if (!itemInfo || itemInfo.isSymbolicLink()) return false
+      if (itemInfo.isFile()) onFile(itemInfo.size)
+      return true
+    }
+  })
+}
+
+// Antivirus scanners, indexers and an old instance that is still exiting hold folders briefly; give them a few seconds.
+async function renameWithRetry(src: string, dst: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      renameSync(src, dst)
+      return
+    } catch (error) {
+      if (!isLocked(error) || attempt >= RENAME_ATTEMPTS) throw error
+      log(`legacy rename busy attempt=${attempt} ${src}\n${errorDetail(error)}`, 'warn')
+      await delay(500 * attempt)
+    }
   }
 }
 
-function hasRealYan(legacyYan: string): boolean {
-  return existsSync(legacyYan) && !lstatSync(legacyYan).isSymbolicLink()
+async function lockLegacyYan(dir: string): Promise<() => Promise<void>> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await lockDataRoot(dir)
+    } catch (error) {
+      if (attempt >= LEGACY_LOCK_ATTEMPTS) {
+        const reason = error instanceof Error ? error.message : String(error)
+        throw new Error(pick(`旧版砚可能仍在运行，旧数据目录正被占用：${dir}\n请在任务管理器中结束所有「砚」进程后重试。\n（${reason}）`, `An older Inkstone may still be running and holding the old data folder: ${dir}\nEnd every Inkstone process in Task Manager, then retry.\n(${reason})`))
+      }
+      log(`legacy yan lock busy attempt=${attempt}\n${errorDetail(error)}`, 'warn')
+      await delay(1500)
+    }
+  }
+}
+
+function hasContent(path: string): boolean {
+  try {
+    const info = lstatSync(path)
+    if (!info.isDirectory()) return true
+    return readdirSync(path).some((name) => !SKIP_TOP_LEVEL.has(name))
+  } catch {
+    return false
+  }
+}
+
+// Earlier data in the new location (for example from a start that opened the empty folder after a failed move)
+// is moved aside, never deleted or overwritten.
+async function setAsidePreexisting(to: string): Promise<string | undefined> {
+  const names = ['pi-agent', 'yan'].filter((name) => hasContent(join(to, name)))
+  if (!names.length) return undefined
+  const aside = join(to, `before-migration-${new Date().toISOString().replace(/[:.]/g, '-')}`)
+  mkdirSync(aside, { recursive: true })
+  for (const name of names) {
+    await renameWithRetry(join(to, name), join(aside, name))
+    log(`legacy moved existing ${name} aside to ${aside}`, 'warn')
+  }
+  return aside
+}
+
+function previousAside(progressFile: string): string | undefined {
+  try {
+    const record = JSON.parse(rawFs.readFileSync(progressFile, 'utf8')) as { asideDir?: unknown }
+    return typeof record.asideDir === 'string' && existsSync(record.asideDir) ? record.asideDir : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// Legacy data wins; anything the new location had that the legacy copy lacks comes back (an entry renamed over by an
+// earlier attempt whose rollback failed, or sessions created while the empty folder was open). The rest stays aside.
+async function restoreFromAside(aside: string, targetPi: string, targetYan: string): Promise<string[]> {
+  const restored: string[] = []
+  const asidePi = join(aside, 'pi-agent')
+  let names: string[] = []
+  try {
+    names = lstatSync(asidePi).isDirectory() ? readdirSync(asidePi) : []
+  } catch {
+  }
+  for (const name of names) {
+    const src = join(asidePi, name)
+    const dst = join(targetPi, name)
+    if (name === 'sessions' && existsSync(dst)) {
+      const count = await mergeAsideSessions(src, dst)
+      if (count) restored.push(`pi-agent/sessions (${count} files)`)
+    } else if (!existsSync(dst)) {
+      await renameWithRetry(src, dst)
+      restored.push(`pi-agent/${name}`)
+    }
+  }
+  const asideYan = join(aside, 'yan')
+  if (existsSync(asideYan) && !hasContent(targetYan)) {
+    rmSync(targetYan, { recursive: true, force: true })
+    await renameWithRetry(asideYan, targetYan)
+    restored.push('yan')
+  }
+  return restored
+}
+
+async function mergeAsideSessions(asideSessions: string, targetSessions: string): Promise<number> {
+  if (!existsSync(asideSessions)) return 0
+  let restored = 0
+  await cp(asideSessions, targetSessions, {
+    recursive: true,
+    preserveTimestamps: true,
+    force: false,
+    errorOnExist: false,
+    filter: async (item) => {
+      const info = await lstat(item).catch(() => null)
+      if (!info || info.isSymbolicLink()) return false
+      if (info.isFile()) {
+        const dest = join(targetSessions, item.slice(asideSessions.length))
+        if (existsSync(dest)) return false
+        restored++
+      }
+      return true
+    }
+  })
+  return restored
 }
 
 export async function estimateLegacyPiMigration(plan: LegacyMigrationPlan): Promise<LegacyMigrationEstimate> {
   const from = resolve(plan.legacySource)
   const to = resolve(plan.targetRoot)
-  const legacyYan = join(from, 'yan')
-  const pi = await countFiles(from, PI_AGENT_MIGRATE_ENTRIES)
-  const yan = hasRealYan(legacyYan) ? await countFiles(legacyYan) : { files: 0, bytes: 0 }
+  const pi = (await piSourcesOf(from)).reduce((sum, source) => ({ files: sum.files + source.files, bytes: sum.bytes + source.bytes }), { files: 0, bytes: 0 })
+  const yanSource = await sourceOf(join(from, 'yan'), SKIP_TOP_LEVEL)
+  const yan = yanSource ?? { files: 0, bytes: 0, linked: false }
   const freeBytes = availableSpaceBytes(to)
   const same = sameVolume(from, to)
-  const yanInPlace = yan.files > 0 && same && freeBytes !== null && freeBytes < pi.bytes + yan.bytes + COPY_YAN_HEADROOM_BYTES
+  const yanInPlace = yan.files > 0 && !yan.linked && same && freeBytes !== null && freeBytes < pi.bytes + yan.bytes + COPY_YAN_HEADROOM_BYTES
   return {
     piBytes: pi.bytes,
     piFiles: pi.files,
@@ -200,6 +373,7 @@ export async function runLegacyPiMigration(
   const targetYan = join(to, 'yan')
   const targetPi = join(to, 'pi-agent')
   const legacyYan = join(from, 'yan')
+  const progressFile = join(to, LEGACY_MIGRATION_PROGRESS)
   const move = choice === 'move'
   const renamed: Array<[string, string]> = []
   const progress: LegacyMigrationProgress = { phase: 'scan', files: 0, bytes: 0, totalFiles: 0, totalBytes: 0 }
@@ -207,36 +381,53 @@ export async function runLegacyPiMigration(
     Object.assign(progress, patch)
     onProgress?.({ ...progress })
   }
+  const onFile = (size: number): void => {
+    report({ files: progress.files + 1, bytes: progress.bytes + size })
+  }
 
+  let piSources: Source[] = []
+  let yanSource: Source | null = null
   let yanMovedInPlace = false
+  let asideDir: string | undefined
+  let releaseLegacyLock: (() => Promise<void>) | undefined
+  let step = 'check-source'
+  const legacyIntact = (): boolean =>
+    piSources.every((source) => existsSync(source.path)) && (!yanSource || existsSync(yanSource.path))
+  const base = { mode: plan.mode, choice, from, to }
+  log(`legacy start mode=${plan.mode} choice=${choice} from=${from} to=${to}`)
+
   try {
     if (!existsSync(from) || !lstatSync(from).isDirectory()) {
-      return { ok: false, mode: plan.mode, choice, from, to, error: pick('旧数据目录不存在', 'Legacy data folder does not exist') }
+      log(`legacy abort: source missing ${from}`, 'error')
+      return { ...base, ok: false, legacyIntact: false, error: pick('旧数据目录不存在', 'Legacy data folder does not exist') }
     }
+    step = 'scan'
     report({})
-    const piTotals = await countFiles(from, PI_AGENT_MIGRATE_ENTRIES)
-    const hasLegacyYan = hasRealYan(legacyYan)
-    const yanTotals = hasLegacyYan ? await countFiles(legacyYan) : { files: 0, bytes: 0 }
+    piSources = await piSourcesOf(from)
+    yanSource = await sourceOf(legacyYan, SKIP_TOP_LEVEL)
+    const piTotals = piSources.reduce((sum, source) => ({ files: sum.files + source.files, bytes: sum.bytes + source.bytes }), { files: 0, bytes: 0 })
+    const yanTotals = yanSource ?? { files: 0, bytes: 0 }
 
     const freeBytes = availableSpaceBytes(to)
     // yan/ is Inkstone-only, so it is renamed in place on the same drive when the user chose move or space is tight;
     // in copy mode pi-agent/ is still copied so the standalone pi CLI keeps working.
     const preferMoveYan =
-      hasLegacyYan &&
+      !!yanSource && !yanSource.linked &&
       sameVolume(legacyYan, to) &&
       (move || (freeBytes !== null && freeBytes < piTotals.bytes + yanTotals.bytes + COPY_YAN_HEADROOM_BYTES))
     const renamePi = move && sameVolume(from, to)
+    const renamedPiBytes = renamePi ? piSources.filter((source) => !source.linked).reduce((sum, source) => sum + source.bytes, 0) : 0
+    const requiredCopyBytes = piTotals.bytes - renamedPiBytes + (preferMoveYan ? 0 : yanTotals.bytes)
+    log(`legacy plan pi=${piTotals.files}f/${piTotals.bytes}B linked=${piSources.filter((s) => s.linked).map((s) => s.name).join(',') || '-'} yan=${yanSource ? `${yanTotals.files}f/${yanTotals.bytes}B${yanSource.linked ? ' linked' : ''}` : 'none'} free=${freeBytes ?? '?'} sameVolume=${sameVolume(from, to)} renamePi=${renamePi} moveYan=${preferMoveYan}`)
 
-    const requiredCopyBytes = (renamePi ? 0 : piTotals.bytes) + (preferMoveYan ? 0 : yanTotals.bytes)
     if (freeBytes !== null && requiredCopyBytes + MIN_FREE_MARGIN_BYTES > freeBytes) {
       const needGb = ((requiredCopyBytes + MIN_FREE_MARGIN_BYTES) / 1024 ** 3).toFixed(2)
       const availGb = (freeBytes / 1024 ** 3).toFixed(2)
+      log(`legacy abort: not enough space need=${needGb}GB free=${availGb}GB`, 'error')
       return {
+        ...base,
         ok: false,
-        mode: plan.mode,
-        choice,
-        from,
-        to,
+        legacyIntact: true,
         error: pick(
           `磁盘剩余空间不足，无法迁移旧数据（至少需要约 ${needGb} GB，当前可用 ${availGb} GB）。请清理空间后重试。`,
           `Not enough free disk space to migrate legacy data (need ~${needGb} GB, available ${availGb} GB). Free up disk space and retry.`
@@ -244,111 +435,147 @@ export async function runLegacyPiMigration(
       }
     }
 
-    report({
-      phase: 'copy',
-      totalFiles: (renamePi ? 0 : piTotals.files) + (preferMoveYan ? 0 : yanTotals.files),
-      totalBytes: requiredCopyBytes
-    })
+    if (yanSource) {
+      step = 'lock legacy yan'
+      releaseLegacyLock = await lockLegacyYan(yanSource.src)
+    }
 
+    step = 'prepare-target'
     mkdirSync(to, { recursive: true })
+    // A retry continues into the partial copy of the earlier attempt; only data that predates any attempt is set aside.
+    if (existsSync(progressFile)) asideDir = previousAside(progressFile)
+    else asideDir = await setAsidePreexisting(to)
+    writeFileSync(progressFile, `${JSON.stringify({ version: 1, from, choice, startedAt: Date.now(), ...(asideDir ? { asideDir } : {}) }, null, 2)}\n`, 'utf8')
     mkdirSync(targetPi, { recursive: true })
 
-    const onFile = (size: number): void => {
-      report({ files: progress.files + 1, bytes: progress.bytes + size })
-    }
+    report({ phase: 'copy', totalFiles: piTotals.files + yanTotals.files, totalBytes: piTotals.bytes + yanTotals.bytes })
+    const copied: Array<{ source: Source; dst: string; skip?: ReadonlySet<string> }> = []
+    const toRemove: string[] = []
 
-    if (move) {
-      for (const name of PI_AGENT_MIGRATE_ENTRIES) {
-        const src = join(from, name)
-        const dst = join(targetPi, name)
-        let info
+    for (const source of piSources) {
+      const dst = join(targetPi, source.name)
+      if (renamePi && !source.linked && !existsSync(dst)) {
+        step = `rename pi/${source.name}`
         try {
-          info = lstatSync(src)
-        } catch {
+          await renameWithRetry(source.path, dst)
+          renamed.push([source.path, dst])
+          report({ files: progress.files + source.files, bytes: progress.bytes + source.bytes })
+          log(`legacy renamed pi/${source.name}`)
           continue
+        } catch (error) {
+          if (!isLocked(error)) throw error
+          log(`legacy rename pi/${source.name} still locked, copying instead\n${errorDetail(error)}`, 'warn')
         }
-        if (info.isSymbolicLink()) continue
-        if (renamePi && !existsSync(dst)) {
-          renameSync(src, dst)
-          renamed.push([src, dst])
-          continue
-        }
-        await cp(src, dst, { recursive: true, preserveTimestamps: true, force: true })
-        if (info.isFile()) onFile(info.size)
-        rmSync(src, { recursive: true, force: true })
       }
-    } else {
-      await copyTreeSafe(from, targetPi, onFile, { allowNames: PI_AGENT_MIGRATE_ENTRIES, skipNames: SKIP_TOP_LEVEL })
+      step = `copy pi/${source.name}`
+      await copyEntry(source.src, dst, onFile)
+      copied.push({ source, dst })
+      if (move && !source.linked) toRemove.push(source.path)
+      log(`legacy copied pi/${source.name}${source.linked ? ` from link target ${source.src}` : ''}`)
     }
 
-    if (hasLegacyYan) {
-      if (preferMoveYan) {
-        if (existsSync(targetYan)) rmSync(targetYan, { recursive: true, force: true })
-        renameSync(legacyYan, targetYan)
-        yanMovedInPlace = true
-        for (const lockName of SKIP_TOP_LEVEL) {
-          rmSync(join(targetYan, lockName), { recursive: true, force: true })
+    if (yanSource) {
+      let yanCopied = false
+      if (preferMoveYan && !existsSync(targetYan)) {
+        step = 'rename yan'
+        try {
+          await renameWithRetry(yanSource.path, targetYan)
+          yanMovedInPlace = true
+          renamed.push([yanSource.path, targetYan])
+          for (const lockName of SKIP_TOP_LEVEL) rmSync(join(targetYan, lockName), { recursive: true, force: true })
+          report({ files: progress.files + yanSource.files, bytes: progress.bytes + yanSource.bytes })
+          log('legacy renamed yan')
+        } catch (error) {
+          const free = availableSpaceBytes(to)
+          if (!isLocked(error) || (free !== null && free < yanTotals.bytes + MIN_FREE_MARGIN_BYTES)) throw error
+          log(`legacy rename yan still locked, copying instead\n${errorDetail(error)}`, 'warn')
         }
-      } else {
-        mkdirSync(targetYan, { recursive: true })
-        await copyTreeSafe(legacyYan, targetYan, onFile, { skipNames: SKIP_TOP_LEVEL })
-        if (move) rmSync(legacyYan, { recursive: true, force: true })
       }
+      if (!yanMovedInPlace) {
+        step = 'copy yan'
+        await copyEntry(yanSource.src, targetYan, onFile, SKIP_TOP_LEVEL)
+        yanCopied = true
+        copied.push({ source: yanSource, dst: targetYan, skip: SKIP_TOP_LEVEL })
+        if (move && !yanSource.linked) toRemove.push(yanSource.path)
+        log(`legacy copied yan${yanSource.linked ? ` from link target ${yanSource.src}` : ''}`)
+      }
+      if (!yanMovedInPlace && !yanCopied) throw new Error('yan was neither moved nor copied')
     } else {
       mkdirSync(targetYan, { recursive: true })
     }
 
     report({ phase: 'verify' })
+    step = 'verify'
+    for (const { source, dst, skip } of copied) {
+      const got = await countFiles(dst, skip)
+      if (got.files < source.files) {
+        throw new Error(pick(`复制核对不一致：${source.name} 应有 ${source.files} 个文件，新位置只有 ${got.files} 个`, `Copy check failed: ${source.name} should have ${source.files} files but the new location has ${got.files}`))
+      }
+    }
+
+    if (asideDir) {
+      step = 'restore from aside'
+      const restored = await restoreFromAside(asideDir, targetPi, targetYan)
+      log(`legacy restored from aside: ${restored.join(', ') || 'nothing'}`)
+    }
+
+    step = 'rebase'
     const oldAgents = new Set<string>([LEGACY_PI_AGENT_DIR, from])
     try {
       if (existsSync(LEGACY_PI_AGENT_DIR)) oldAgents.add(realpathSync.native(LEGACY_PI_AGENT_DIR))
     } catch {
     }
     const oldYans = [...oldAgents].map((dir) => join(dir, 'yan'))
+    if (yanSource?.linked) oldYans.push(yanSource.src)
     const oldSessions = [...oldAgents].map((dir) => join(dir, 'sessions'))
+    const linkedSessions = piSources.find((source) => source.name === 'sessions' && source.linked)
+    if (linkedSessions) oldSessions.push(linkedSessions.src)
     await rebaseDataRoot({
-      oldRoots: {
-        sessions: oldSessions,
-        yan: oldYans,
-        piAgent: [...oldAgents]
-      },
-      newRoots: {
-        sessions: join(targetPi, 'sessions'),
-        yan: targetYan,
-        piAgent: targetPi
-      }
+      oldRoots: { sessions: oldSessions, yan: oldYans, piAgent: [...oldAgents] },
+      newRoots: { sessions: join(targetPi, 'sessions'), yan: targetYan, piAgent: targetPi }
     })
 
     report({ phase: 'cleanup' })
-    writeFileSync(
-      join(to, LEGACY_MIGRATION_MARKER),
-      `${JSON.stringify({ version: 1, mode: plan.mode, choice, yanMovedInPlace, migratedFrom: from, legacyAgentDir: LEGACY_PI_AGENT_DIR, at: Date.now() }, null, 2)}\n`,
-      'utf8'
-    )
     if (plan.mode === 'relocated') {
+      step = 'write data-root pointer'
       writeDataRootPointer(to)
     }
-    return { ok: true, mode: plan.mode, choice, from, to, yanMovedInPlace }
-  } catch (error) {
-    if (yanMovedInPlace && existsSync(targetYan) && !existsSync(legacyYan)) {
+    // Written last: its presence is what tells later starts that the data is complete in the new location.
+    step = 'write marker'
+    writeFileSync(
+      join(to, LEGACY_MIGRATION_MARKER),
+      `${JSON.stringify({ version: 1, mode: plan.mode, choice, yanMovedInPlace, migratedFrom: from, legacyAgentDir: LEGACY_PI_AGENT_DIR, ...(asideDir ? { asideDir } : {}), at: Date.now() }, null, 2)}\n`,
+      'utf8'
+    )
+    rmSync(progressFile, { force: true })
+
+    if (releaseLegacyLock && !yanMovedInPlace) await releaseLegacyLock().catch((error) => log(`legacy yan lock release failed\n${errorDetail(error)}`, 'warn'))
+    releaseLegacyLock = undefined
+
+    const leftovers: string[] = []
+    for (const path of toRemove) {
       try {
-        renameSync(targetYan, legacyYan)
-      } catch {
+        rmSync(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 300 })
+      } catch (error) {
+        leftovers.push(path)
+        log(`legacy could not remove copied source ${path}; the copy is complete\n${errorDetail(error)}`, 'warn')
       }
     }
+    log(`legacy done yanMovedInPlace=${yanMovedInPlace} files=${progress.files}${asideDir ? ` aside=${asideDir}` : ''}${leftovers.length ? ` leftovers=${leftovers.length}` : ''}`)
+    return { ...base, ok: true, yanMovedInPlace, ...(asideDir ? { asideDir } : {}), ...(leftovers.length ? { leftovers } : {}) }
+  } catch (error) {
+    log(`legacy failed step=${step}\n${errorDetail(error)}`, 'error')
     for (const [src, dst] of renamed.reverse()) {
       try {
-        if (existsSync(dst) && !existsSync(src)) renameSync(dst, src)
-      } catch {
+        if (existsSync(dst) && !existsSync(src)) await renameWithRetry(dst, src)
+        log(`legacy rollback ${dst} -> ${src} ok`)
+      } catch (rollbackError) {
+        log(`legacy rollback ${dst} -> ${src} failed\n${errorDetail(rollbackError)}`, 'error')
       }
     }
-    return {
-      ok: false,
-      mode: plan.mode,
-      choice,
-      from,
-      to,
-      error: error instanceof Error ? error.message : String(error)
-    }
+    if (releaseLegacyLock) await releaseLegacyLock().catch(() => undefined)
+    const intact = legacyIntact()
+    log(`legacy state after failure legacyIntact=${intact} legacyYan=${existsSync(legacyYan)} targetYan=${existsSync(targetYan)} legacySessions=${existsSync(join(from, 'sessions'))} targetSessions=${existsSync(join(targetPi, 'sessions'))}`, 'error')
+    return { ...base, ok: false, legacyIntact: intact, ...(asideDir ? { asideDir } : {}), error: error instanceof Error ? error.message : String(error) }
   }
 }

@@ -384,6 +384,7 @@ const api: YanBridge = {
   notifyAttention: (n: AttentionNotify) => invoke('yan:notifyAttention', n),
 
   openPath: (p) => invoke('yan:openPath', p),
+  logsDir: () => invoke('yan:logsDir'),
   backup: (action, options) => invoke('yan:backup', action, options),
   autoBackups: {
     list: () => invoke('yan:backup:autoList'),

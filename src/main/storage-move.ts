@@ -1,20 +1,7 @@
 import { pick } from '../shared/ui-lang'
-import {
-  createReadStream,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync
-} from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { cp, lstat, readlink, readdir, stat, statfs } from 'node:fs/promises'
+import { rawFs, rawFsp } from './raw-fs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -27,6 +14,22 @@ import {
   writeDataRootPointer
 } from './paths'
 import { rebaseDataRoot } from './data-rebase'
+import { appLog, errorDetail } from './app-log'
+
+const {
+  createReadStream,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} = rawFs
+const { cp, lstat, readlink, readdir, stat, statfs } = rawFsp
 
 function controlDir(): string {
   const base = process.env.APPDATA?.trim() || join(homedir(), 'AppData', 'Roaming')
@@ -466,6 +469,7 @@ export function hasPendingStorageMove(): boolean {
 
 function saveMoveResult(from: string, to: string, result: Omit<StorageMoveResult, 'at' | 'from' | 'to'>): StorageMoveResult {
   const value: StorageMoveResult = { ...result, at: Date.now(), from, to }
+  appLog(value.ok ? 'info' : 'error', 'storage-move', `result ${JSON.stringify(value)}`)
   try {
     mkdirSync(controlDir(), { recursive: true })
     writeFileSync(RESULT_FILE(), JSON.stringify(value, null, 2))
@@ -487,6 +491,7 @@ export async function runPendingStorageMove(onProgress?: (progress: StorageMoveP
     if (typeof pending?.target !== 'string' || !isAbsolute(pending.target)) return undefined
     const from = activeDataRoot()
     const to = resolve(pending.target)
+    appLog('info', 'storage-move', `start mode=${pending.mode === 'attach' ? 'attach' : 'move'} from=${from} to=${to}`)
     if (pending.mode === 'attach') return await attachExistingRoot(from, to)
     return await copyAndSwitch(from, to, onProgress)
   } finally {
@@ -585,7 +590,7 @@ async function copyAndSwitch(from: string, to: string, onProgress?: (progress: S
           yan: join(to, 'yan'),
           piAgent: join(to, 'pi-agent')
         }
-      }).catch(() => undefined)
+      }).catch((error) => appLog('warn', 'storage-move', `rebase failed\n${errorDetail(error)}`))
     }
 
     const defaultRoot = defaultDataRoot()
@@ -605,6 +610,7 @@ async function copyAndSwitch(from: string, to: string, onProgress?: (progress: S
           leftover = backup
           break
         } catch (error) {
+          appLog('warn', 'storage-move', `rename old folder to backup failed attempt=${attempt}\n${errorDetail(error)}`)
           if (!lockedSource(error, from) || attempt >= 2) break
           await delay(300)
         }
@@ -613,6 +619,7 @@ async function copyAndSwitch(from: string, to: string, onProgress?: (progress: S
     }
     return write({ ok: true, leftover })
   } catch (error) {
+    appLog('error', 'storage-move', `copy-and-switch failed\n${errorDetail(error)}`)
     if (lockedSource(error, from)) return write({ ok: false, error: lockedMessage(from, error) })
     return write({ ok: false, error: error instanceof Error ? error.message : String(error) })
   }

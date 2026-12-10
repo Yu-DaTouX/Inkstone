@@ -1700,6 +1700,7 @@ export interface YanBridge {
   notifyAttention(n: AttentionNotify): Promise<{ shown: boolean; simulated?: boolean; error?: string }>
 
   openPath(p: string): Promise<{ ok: boolean; error?: string }>
+  logsDir(): Promise<string>
   revealPath(p: string): Promise<{ ok: boolean }>
   exportHtmlImage(p: string): Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }>
   copyImage(dataUrl: string): Promise<{ ok: boolean; error?: string }>

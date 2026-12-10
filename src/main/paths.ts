@@ -122,7 +122,8 @@ function resolveInkstoneRoot(): string {
   if (PI_AGENT_OVERRIDE || YAN_DATA_OVERRIDE || SESSIONS_OVERRIDE) return DEFAULT_INKSTONE_ROOT
   const pointed = readDataRootPointer()
   if (pointed) return pointed
-  if (!existsSync(join(DEFAULT_INKSTONE_ROOT, LEGACY_MIGRATION_MARKER)) && !existsSync(join(DEFAULT_INKSTONE_ROOT, 'yan', 'desktop.json'))) {
+  // Only the migration marker counts: desktop.json can come from a start that opened an empty folder after a failed move.
+  if (!existsSync(join(DEFAULT_INKSTONE_ROOT, LEGACY_MIGRATION_MARKER))) {
     const legacyPlan = resolveLegacyMigrationTarget(LEGACY_PI_AGENT_DIR, DEFAULT_INKSTONE_ROOT)
     if (legacyPlan?.mode === 'relocated') return legacyPlan.targetRoot
   }

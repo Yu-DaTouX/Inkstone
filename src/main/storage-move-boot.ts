@@ -1,10 +1,13 @@
 import { app, BrowserWindow, dialog, nativeTheme } from 'electron'
 import { escapeHtml } from '../shared/escape'
 import { resolve } from 'node:path'
-import { ELECTRON_USER_DATA_DIR, INKSTONE_ROOT } from './paths'
-import { estimateLegacyPiMigration, pendingLegacyPiMigration, runLegacyPiMigration, type LegacyMigrationChoice } from './legacy-pi-migration'
+import { existsSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { DEFAULT_INKSTONE_ROOT, ELECTRON_USER_DATA_DIR, INKSTONE_ROOT, clearDataRootPointer, readDataRootPointer } from './paths'
+import { estimateLegacyPiMigration, pendingLegacyPiMigration, runLegacyPiMigration, type LegacyMigrationChoice, type LegacyMigrationResult } from './legacy-pi-migration'
 import type { LegacyMigrationPlan } from './paths'
-import { assertStorageStartupSafe, hasPendingStorageMove, runPendingStorageMove, type StorageMoveProgress } from './storage-move'
+import { assertStorageStartupSafe, hasPendingStorageMove, runPendingStorageMove, storageMovable, type StorageMoveProgress } from './storage-move'
+import { appLog, appLogDir, appLogNote, errorDetail } from './app-log'
 
 type MoveText = typeof ZH
 
@@ -94,10 +97,13 @@ function closeWhenAppWindowShows(window: BrowserWindow): void {
   app.on('browser-window-created', watch)
 }
 
-async function runBootTaskWithProgressWindow(
-  task: (onProgress: (progress: StorageMoveProgress) => void) => Promise<{ ok: boolean; error?: string; leftover?: string } | undefined>,
-  moving = false
-): Promise<void> {
+type BootTaskResult = { ok: boolean; error?: string; leftover?: string; to?: string }
+
+async function runBootTaskWithProgressWindow<T extends BootTaskResult>(
+  task: (onProgress: (progress: StorageMoveProgress) => void) => Promise<T | undefined>,
+  moving = false,
+  reportFailure = true
+): Promise<T | undefined> {
   const text = isZh() ? (moving ? ZH_MOVE : ZH) : moving ? EN_MOVE : EN
   const dark = nativeTheme.shouldUseDarkColors
   let finished = false
@@ -139,9 +145,12 @@ async function runBootTaskWithProgressWindow(
     void window.webContents.executeJavaScript(`window.update&&window.update(${JSON.stringify(progressView(text, progress))})`).catch(() => {})
   }
 
-  let result: { ok: boolean; error?: string; leftover?: string; to?: string } | undefined
+  let result: T | undefined
   try {
     result = await task(onProgress)
+  } catch (error) {
+    appLog('error', 'migration', `boot task threw\n${errorDetail(error)}`)
+    throw error
   } finally {
     finished = true
     app.off('second-instance', focus)
@@ -150,8 +159,12 @@ async function runBootTaskWithProgressWindow(
     if (typeof app.relaunch === 'function' && typeof app.exit === 'function') {
       app.relaunch()
       app.exit(0)
-      return
+      return result
     }
+  }
+  if (result && !result.ok && !reportFailure) {
+    if (!window.isDestroyed()) window.destroy()
+    return result
   }
   if (result && !result.ok && !window.isDestroyed()) {
     // A relaunched process may not own the foreground, so the failure box would open behind other apps while startup waits on it.
@@ -163,7 +176,7 @@ async function runBootTaskWithProgressWindow(
       type: 'warning',
       title: text.failed,
       message: text.failed,
-      detail: [result.error, result.leftover ? text.leftover(result.leftover) : ''].filter(Boolean).join('\n\n'),
+      detail: [result.error, result.leftover ? text.leftover(result.leftover) : '', appLogNote()].filter(Boolean).join('\n\n'),
       noLink: true
     }).catch(() => {})
     if (!window.isDestroyed()) {
@@ -172,6 +185,7 @@ async function runBootTaskWithProgressWindow(
     }
   }
   closeWhenAppWindowShows(window)
+  return result
 }
 
 async function askLegacyMigrationChoice(plan: LegacyMigrationPlan): Promise<LegacyMigrationChoice> {
@@ -179,22 +193,7 @@ async function askLegacyMigrationChoice(plan: LegacyMigrationPlan): Promise<Lega
   const size = formatBytes(estimate ? estimate.piBytes + estimate.yanBytes : 0)
   const extra = formatBytes(estimate?.copyExtraBytes ?? 0)
   const zh = isZh()
-  // A process launched by the installer or updater often lacks the foreground, so a parentless box opens behind other apps; anchor it to a topmost window.
-  const anchor = new BrowserWindow({
-    width: 1,
-    height: 1,
-    frame: false,
-    transparent: true,
-    resizable: false,
-    show: false,
-    title: app.getName(),
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
-  })
-  anchor.setAlwaysOnTop(true)
-  anchor.show()
-  anchor.focus()
-  anchor.flashFrame(true)
-  const { response } = await dialog.showMessageBox(anchor, {
+  const response = await askOnTop({
     type: 'question',
     title: zh ? '迁移旧数据' : 'Move legacy data',
     message: zh ? '砚现在使用独立的数据目录，需要把旧数据搬过去' : 'Inkstone now uses its own data folder. Your existing data needs to move there.',
@@ -218,11 +217,132 @@ async function askLegacyMigrationChoice(plan: LegacyMigrationPlan): Promise<Lega
     buttons: zh ? ['迁移（推荐）', '复制一份'] : ['Move (recommended)', 'Copy'],
     defaultId: 0,
     // 直接关掉对话框时走不删原数据的复制
-    cancelId: 1,
-    noLink: true
-  }).catch(() => ({ response: 1 }))
-  if (!anchor.isDestroyed()) anchor.destroy()
+    cancelId: 1
+  })
+  appLog('info', 'migration', `legacy choice=${response === 0 ? 'move' : 'copy'} estimate=${estimate ? JSON.stringify(estimate) : 'unavailable'}`)
   return response === 0 ? 'move' : 'copy'
+}
+
+async function askOnTop(options: Electron.MessageBoxOptions): Promise<number> {
+  // A process launched by the installer or updater often lacks the foreground, so a parentless box opens behind other apps; anchor it to a topmost window.
+  const anchor = new BrowserWindow({
+    width: 1,
+    height: 1,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    show: false,
+    title: app.getName(),
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
+  })
+  anchor.setAlwaysOnTop(true)
+  anchor.show()
+  anchor.focus()
+  anchor.flashFrame(true)
+  const { response } = await dialog.showMessageBox(anchor, { noLink: true, ...options }).catch(() => ({ response: options.cancelId ?? -1 }))
+  if (!anchor.isDestroyed()) anchor.destroy()
+  return response
+}
+
+const NEVER = new Promise<never>(() => {})
+
+function quitBeforeStartup(reason: string): Promise<never> {
+  appLog('info', 'migration', `quit before startup: ${reason}`)
+  if (typeof app.exit === 'function') app.exit(0)
+  return NEVER
+}
+
+function relaunchFromLegacy(result: LegacyMigrationResult): Promise<never> {
+  const legacyYan = join(result.from, 'yan')
+  // Explicit data dirs switch off migration for this run only; the next normal start retries it. Logs stay in the control dir.
+  const args = [...process.argv.slice(1).filter((arg) => !/^--yan-(pi|data|log)-dir=/.test(arg)), `--yan-pi-dir=${result.from}`, `--yan-data-dir=${legacyYan}`, `--yan-log-dir=${appLogDir()}`]
+  appLog('warn', 'migration', `relaunch from legacy location ${result.from}`)
+  if (typeof app.relaunch === 'function') app.relaunch({ args })
+  return quitBeforeStartup('relaunch from legacy location')
+}
+
+async function migrateLegacyOrStop(plan: LegacyMigrationPlan): Promise<void> {
+  const choice = await askLegacyMigrationChoice(plan)
+  const zh = isZh()
+  for (let attempt = 1; ; attempt++) {
+    const result = await runBootTaskWithProgressWindow((onProgress) => runLegacyPiMigration(plan, onProgress, choice), choice === 'move', false)
+    if (!result || result.ok) return
+    const intact = result.legacyIntact === true
+    const buttons = intact
+      ? (zh ? ['重试', '暂时从旧位置打开', '退出'] : ['Retry', 'Open from old location for now', 'Quit'])
+      : (zh ? ['重试', '退出'] : ['Retry', 'Quit'])
+    const lines = zh
+      ? [
+        result.error ?? '',
+        intact
+          ? `旧数据没有丢失，仍在：${result.from}\n「暂时从旧位置打开」会直接使用旧数据，下次启动再自动重试迁移。`
+          : `部分数据已在新位置，旧位置不完整。请不要删除、合并任何一边，重试会接着完成。\n旧位置：${result.from}\n新位置：${result.to}`,
+        result.asideDir ? `新位置原有的数据已移到：${result.asideDir}` : '',
+        appLogNote()
+      ]
+      : [
+        result.error ?? '',
+        intact
+          ? `Your old data is intact at: ${result.from}\n"Open from old location for now" uses it directly; the move is retried on the next start.`
+          : `Part of the data is already in the new location and the old location is incomplete. Do not delete or merge either side; Retry finishes the move.\nOld location: ${result.from}\nNew location: ${result.to}`,
+        result.asideDir ? `Data that was already in the new location was moved to: ${result.asideDir}` : '',
+        appLogNote()
+      ]
+    const response = await askOnTop({
+      type: 'warning',
+      title: zh ? '数据迁移没有完成' : 'Data move did not complete',
+      message: zh ? '数据迁移没有完成，程序不会用空目录启动' : 'The data move did not complete. Inkstone will not start with an empty folder',
+      detail: lines.filter(Boolean).join('\n\n'),
+      buttons,
+      defaultId: 0,
+      cancelId: buttons.length - 1
+    })
+    appLog('info', 'migration', `failure choice attempt=${attempt} response=${buttons[response] ?? response}`)
+    if (response === 0) continue
+    if (intact && response === 1) return relaunchFromLegacy(result)
+    return quitBeforeStartup('migration failed')
+  }
+}
+
+function dataRootUsable(root: string): boolean {
+  try {
+    return statSync(root).isDirectory() && (existsSync(join(root, 'yan')) || existsSync(join(root, 'pi-agent')))
+  } catch {
+    return false
+  }
+}
+
+// A pointer to a missing folder (unplugged drive, renamed folder) would otherwise start a fresh empty data root there.
+async function requireReachableDataRoot(): Promise<void> {
+  if (!storageMovable()) return
+  const pointer = readDataRootPointer()
+  if (!pointer || dataRootUsable(pointer)) return
+  const zh = isZh()
+  for (;;) {
+    appLog('error', 'storage-move', `data root unavailable ${pointer}`)
+    const response = await askOnTop({
+      type: 'warning',
+      title: zh ? '找不到数据目录' : 'Data folder not found',
+      message: zh ? `数据目录不可用：${pointer}` : `The data folder is not available: ${pointer}`,
+      detail: zh
+        ? `可能是移动硬盘或网络盘没有连接，或目录被移动、改名。连接后点「重试」。\n\n「改用默认位置」会在 ${DEFAULT_INKSTONE_ROOT} 打开，里面没有该目录的数据；之后可在设置里重新选择数据目录。\n\n${appLogNote()}`
+        : `The drive may be disconnected, or the folder was moved or renamed. Reconnect it, then click Retry.\n\n"Use default location" opens ${DEFAULT_INKSTONE_ROOT} without this folder's data; you can pick the data folder again in Settings.\n\n${appLogNote()}`,
+      buttons: zh ? ['重试', '改用默认位置', '退出'] : ['Retry', 'Use default location', 'Quit'],
+      defaultId: 0,
+      cancelId: 2
+    })
+    if (response === 0) {
+      if (dataRootUsable(pointer)) return
+      continue
+    }
+    if (response === 1) {
+      clearDataRootPointer()
+      appLog('warn', 'storage-move', `pointer cleared by user; relaunching with default root`)
+      if (typeof app.relaunch === 'function') app.relaunch()
+      return quitBeforeStartup('data root pointer cleared')
+    }
+    return quitBeforeStartup('data root unavailable')
+  }
 }
 
 if (ELECTRON_USER_DATA_DIR) app.setPath('userData', ELECTRON_USER_DATA_DIR)
@@ -234,11 +354,9 @@ export const storageMoveReady: Promise<void> =
         await runBootTaskWithProgressWindow((onProgress) => runPendingStorageMove(onProgress))
       } else {
         const legacyPlan = pendingLegacyPiMigration()
-        if (legacyPlan) {
-          const choice = await askLegacyMigrationChoice(legacyPlan)
-          await runBootTaskWithProgressWindow((onProgress) => runLegacyPiMigration(legacyPlan, onProgress, choice), choice === 'move')
-        }
+        if (legacyPlan) await migrateLegacyOrStop(legacyPlan)
       }
+      await requireReachableDataRoot()
       assertStorageStartupSafe()
     })
     : Promise.resolve()

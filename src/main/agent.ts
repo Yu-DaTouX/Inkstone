@@ -1152,12 +1152,14 @@ export class AgentController extends EventEmitter {
       if (this.rpc !== rpc) return
       const raw = err instanceof Error ? err.message : String(err)
       this.spawnFailure = raw.slice(0, 300) || pick('未知启动错误', 'Unknown start error')
+      logMainEvent('pi', `spawn-error cwd=${this.cwd} ${raw}`, 'error')
     })
 
     let exited = false
     rpc.on('exit', (code) => {
       exited = true
       if (this.rpc !== rpc) return
+      logMainEvent('pi', `exit code=${code ?? 'null'} stopping=${this.stopping} ready=${this.startupReady} session=${this.state?.sessionId ?? '-'}`, code === 0 || this.stopping ? 'info' : 'error')
       this.operations.reset()
       this.stream.flushNow()
       const interrupted = this.streaming
@@ -1236,6 +1238,7 @@ export class AgentController extends EventEmitter {
       }
       const failure = piStartFailureText({ spawnFailure: this.spawnFailure, running: rpc.running, stderr: this.startupStderr })
       const msg = skipLaunch ? piExtensionSkipRetryFailure(skipLaunch.skip, failure) : failure
+      logMainEvent('pi', `start-failed cwd=${this.cwd} ${msg}\n${this.startupStderr.slice(-20).join('\n')}`, 'error')
       this.setConn('error', msg)
       return { ok: false, error: msg }
     }

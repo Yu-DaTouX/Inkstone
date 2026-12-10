@@ -25,7 +25,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(/^error /.test(log.modelLogLine('error', { cause: 'x' })), '事件名在行首')
   log.logModelEvent('retry-end', { success: true, provider: 'anthropic', model: 'claude-x', session: 'S9' })
   const dir = join(process.env.YAN_DATA_DIR, 'logs')
-  const file = readdirSync(dir).find((name) => /^main-\d{4}-\d{2}-\d{2}\.log$/.test(name))
+  const file = readdirSync(dir).find((name) => /^inkstone-\d{4}-\d{2}-\d{2}\.log$/.test(name))
   const text = file ? readFileSync(join(dir, file), 'utf8') : ''
-  ok(/\[主进程\/模型\] retry-end success=yes provider=anthropic model=claude-x session=S9\n$/.test(text), '写进 yan/logs 的主进程日志，沿用原格式', text)
+  ok(/ INFO  \[主进程\/模型\] retry-end success=yes provider=anthropic model=claude-x session=S9\n$/.test(text), '写进全局日志（隔离运行时在 YAN_DATA_DIR/logs）', text)
 }, { isolate: true })

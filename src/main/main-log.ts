@@ -1,24 +1,13 @@
 import { createHash } from 'node:crypto'
-import { appendFileSync, mkdirSync } from 'node:fs'
-import { join } from 'node:path'
 import { modelErrorCause, modelErrorText } from '../shared/model-errors'
-import { YAN_DIR } from './paths'
+import { appLog, ensureAppLogDir, type AppLogLevel } from './app-log'
 
 export function mainLogDir(): string {
-  const dir = join(YAN_DIR, 'logs')
-  try {
-    mkdirSync(dir, { recursive: true })
-  } catch {
-  }
-  return dir
+  return ensureAppLogDir()
 }
 
-export function logMainEvent(kind: string, text: string): void {
-  try {
-    const stamp = new Date().toISOString()
-    appendFileSync(join(mainLogDir(), `main-${stamp.slice(0, 10)}.log`), `${stamp} [主进程/${kind}] ${text}\n`, 'utf8')
-  } catch {
-  }
+export function logMainEvent(kind: string, text: string, level: AppLogLevel = 'info'): void {
+  appLog(level, `主进程/${kind}`, text)
 }
 
 export type ModelLogValue = string | number | boolean | null | undefined
