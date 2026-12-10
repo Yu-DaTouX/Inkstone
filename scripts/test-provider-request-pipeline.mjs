@@ -17,7 +17,7 @@ const option = (name) => { const at = argv.indexOf(name); return at >= 0 ? argv[
 const REF = option('--ref')
 const UPDATE = argv.includes('--update')
 const ONLY = option('--only')
-const LOAD_ORDER = ['commandcode.js', 'prompt-suggestion.js', 'context-usage.js']
+const LOAD_ORDER = ['commandcode.js', 'prompt-suggestion.js']
 const CLI = join(selectedPiRuntime(option('--runtime') ?? join(REPO, 'resources', 'pi-runtime')), 'dist', 'bundle', 'cli.js')
 const FAR_FUTURE = 4102444800000
 

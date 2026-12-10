@@ -6,7 +6,7 @@ import { FileTypeIcon } from '../../ui/FileTypeIcon'
 import { useI18n, useT, type MessageKey, type TFunc } from '../../i18n'
 import { useStore } from '../../state/store'
 import { useStreamingThrottledStore, useThrottledValue } from '../../state/streaming-throttle'
-import { CONTEXT_USAGE_STATUS_KEY, parseContextSources, scaledSourceItems, sourceItemLabel, type ContextSourceItem } from '../../state/context-sources'
+import { contextSourcesFromStats, scaledSourceItems, sourceItemLabel, type ContextSourceItem } from '../../state/context-sources'
 import { contextPartHint, contextPartLabel, type ContextRowId } from './context-parts'
 import { LIVE_QUOTA_MIN_GAP_MS, LIVE_QUOTA_POLL_MS, liveQuotaSupported, publishAccountQuotaReport, refreshLiveQuota, useLiveQuota } from '../../state/live-quota'
 import { viewSubagentMetrics } from '../../state/subagent-view'
@@ -868,10 +868,10 @@ export const OverviewPane = memo(function OverviewPane({ owner, onOpenView }: Ov
   const { model, lastCompaction } = session
   const contextFrom = useStore((s) => contextOpen ? s.session?.contextFrom : undefined)
   const contextSession = useMemo(() => ({ model, lastCompaction, contextFrom, isStreaming: agentRunning }), [model, lastCompaction, contextFrom, agentRunning])
-  const sourcesText = useStore((s) => (contextOpen ? s.statuses[CONTEXT_USAGE_STATUS_KEY] : undefined))
+  const rawSources = useStore((s) => (contextOpen ? s.stats?.contextSources : undefined))
   const contextData = useMemo(
-    () => (!contextOpen ? null : contextPaneData({ session: contextSession, stats, messages, autoCompactLimit, sources: parseContextSources(sourcesText) })),
-    [contextOpen, contextSession, stats, messages, autoCompactLimit, sourcesText]
+    () => (!contextOpen ? null : contextPaneData({ session: contextSession, stats, messages, autoCompactLimit, sources: contextSourcesFromStats(rawSources) })),
+    [contextOpen, contextSession, stats, messages, autoCompactLimit, rawSources]
   )
   const usage = useMemo(() => contextData?.usage ?? contextUsageSummary({ model, lastCompaction }, stats, autoCompactLimit), [contextData, model, lastCompaction, stats, autoCompactLimit])
   const contextKnown = usage.known && usage.percent !== null

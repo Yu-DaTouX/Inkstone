@@ -1,4 +1,4 @@
-export const CONTEXT_USAGE_STATUS_KEY = 'inkstone_context_usage'
+import type { PiContextSources } from '../../../shared/ipc'
 
 export const SYSTEM_PART_IDS = ['prompt', 'builtin', 'mcp', 'skills', 'mcpInfo', 'memory'] as const
 export type SystemPartId = (typeof SYSTEM_PART_IDS)[number]
@@ -15,45 +15,89 @@ export interface ContextSources {
   mcpServers: ContextSourceItem[]
 }
 
-const parsed = new Map<string, ContextSources | null>()
+// Which pi prompt sections fall in which part; the rest is the prompt. `inkstone_session_skills` is Inkstone's own.
+const SECTION_PARTS: Record<string, SystemPartId> = {
+  project_context: 'memory',
+  skills: 'skills',
+  inkstone_session_skills: 'skills',
+  mcp_servers: 'mcpInfo'
+}
+
+const converted = new WeakMap<PiContextSources, ContextSources | null>()
 
 function count(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : 0
 }
 
-function items(value: unknown): ContextSourceItem[] {
+function entries(value: unknown): Array<{ name: string; tokens: number }> {
   if (!Array.isArray(value)) return []
-  const out: ContextSourceItem[] = []
-  for (const row of value) {
-    if (!Array.isArray(row) || typeof row[0] !== 'string' || !row[0]) continue
-    out.push(row[2] ? { name: row[0], tokens: count(row[1]), deferred: true } : { name: row[0], tokens: count(row[1]) })
-  }
-  return out
+  return value.flatMap((row) => (row && typeof row.name === 'string' && row.name ? [{ ...row, name: row.name, tokens: count(row.tokens) }] : []))
 }
 
-export function parseContextSources(text: string | undefined): ContextSources | null {
-  if (!text) return null
-  if (parsed.has(text)) return parsed.get(text) ?? null
+function merged(rows: ContextSourceItem[]): ContextSourceItem[] {
+  const byName = new Map<string, ContextSourceItem>()
+  for (const row of rows) {
+    const hit = byName.get(row.name)
+    if (!hit) byName.set(row.name, { ...row })
+    else hit.tokens += row.tokens
+  }
+  return [...byName.values()]
+}
+
+const byDeclaredThenSize = (a: ContextSourceItem, b: ContextSourceItem) => Number(!!a.deferred) - Number(!!b.deferred) || b.tokens - a.tokens
+const bySize = (a: ContextSourceItem, b: ContextSourceItem) => b.tokens - a.tokens
+
+function convert(raw: PiContextSources): ContextSources {
+  const parts = Object.fromEntries(SYSTEM_PART_IDS.map((id) => [id, 0])) as Record<SystemPartId, number>
+  const servers = entries(raw.mcpServers) as Array<{ name: string; tokens: number; section?: unknown }>
+  for (const section of entries(raw.sections)) {
+    const part = SECTION_PARTS[section.name]
+    if (part) {
+      parts[part] += section.tokens
+      continue
+    }
+    // A section that lists MCP servers among other things (pi's `codemode`) counts the listings as server info.
+    const listed = servers.filter((server) => server.section === section.name).reduce((n, server) => n + server.tokens, 0)
+    const info = Math.min(listed, section.tokens)
+    parts.mcpInfo += info
+    parts.prompt += section.tokens - info
+  }
+  const deferred = { builtin: 0, mcp: 0 }
+  const mcpTools: ContextSourceItem[] = []
+  const builtinTools: ContextSourceItem[] = []
+  for (const tool of entries(raw.tools) as Array<{ name: string; tokens: number; mcp?: unknown; declared?: unknown }>) {
+    const kind = tool.mcp === true ? 'mcp' : 'builtin'
+    const list = kind === 'mcp' ? mcpTools : builtinTools
+    if (tool.declared === true) {
+      parts[kind] += tool.tokens
+      list.push({ name: tool.name, tokens: tool.tokens })
+    } else {
+      deferred[kind] += tool.tokens
+      list.push({ name: tool.name, tokens: tool.tokens, deferred: true })
+    }
+  }
+  return {
+    parts,
+    deferred,
+    mcpTools: merged(mcpTools).sort(byDeclaredThenSize),
+    memoryFiles: merged(entries(raw.contextFiles)).sort(bySize),
+    skills: merged(entries(raw.skills)).sort(bySize),
+    builtinTools: merged(builtinTools).sort(byDeclaredThenSize),
+    mcpServers: merged(servers.map(({ name, tokens }) => ({ name, tokens }))).sort(bySize)
+  }
+}
+
+/** The breakdown of pi's `contextSources` from session stats, or null before pi reports one. */
+export function contextSourcesFromStats(raw: PiContextSources | null | undefined): ContextSources | null {
+  if (!raw || typeof raw !== 'object') return null
+  if (converted.has(raw)) return converted.get(raw) ?? null
   let result: ContextSources | null = null
   try {
-    const raw = JSON.parse(text) as Record<string, unknown>
-    if (raw && raw.v === 1) {
-      const deferred = (raw.deferred ?? {}) as Record<string, unknown>
-      result = {
-        parts: Object.fromEntries(SYSTEM_PART_IDS.map((id) => [id, count(raw[id])])) as Record<SystemPartId, number>,
-        deferred: { builtin: count(deferred.builtin), mcp: count(deferred.mcp) },
-        mcpTools: items(raw.mcpTools),
-        memoryFiles: items(raw.memoryFiles),
-        skills: items(raw.skillList),
-        builtinTools: items(raw.builtinTools),
-        mcpServers: items(raw.mcpServers)
-      }
-    }
+    result = convert(raw)
   } catch {
     result = null
   }
-  if (parsed.size > 16) parsed.clear()
-  parsed.set(text, result)
+  converted.set(raw, result)
   return result
 }
 

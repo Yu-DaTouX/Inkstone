@@ -454,7 +454,6 @@ export class AgentController extends EventEmitter {
   private phoneToolsExtension?: string
   private computerToolsExtension?: string
   private nativeConfigReader?: McpNativeConfigReader
-  private contextUsageExtension?: string
   private imageLabelsExtension?: string
   private repeatGuardExtension?: string
   private bundledSkills: string[] = []
@@ -805,7 +804,6 @@ export class AgentController extends EventEmitter {
     phoneToolsExtension?: string
     computerToolsExtension?: string
     nativeConfigReader?: McpNativeConfigReader
-    contextUsageExtension?: string
     imageLabelsExtension?: string
     antigravityMcpScript?: string
     hostToolTokenExtension?: string
@@ -888,7 +886,6 @@ export class AgentController extends EventEmitter {
     this.phoneToolsExtension = opts.phoneToolsExtension
     this.computerToolsExtension = opts.computerToolsExtension
     this.nativeConfigReader = opts.nativeConfigReader
-    this.contextUsageExtension = opts.contextUsageExtension
     this.imageLabelsExtension = opts.imageLabelsExtension
     this.antigravityMcpScript = opts.antigravityMcpScript
     this.hostToolTokenExtension = opts.hostToolTokenExtension
@@ -1085,7 +1082,6 @@ export class AgentController extends EventEmitter {
         ...(this.dangerGuardExtension ? ['--extension', this.dangerGuardExtension] : []),
         ...this.providerExtensions.flatMap((path) => ['--extension', path]),
         ...(this.promptSuggestionExtension ? ['--extension', this.promptSuggestionExtension] : []),
-        ...(this.contextUsageExtension ? ['--extension', this.contextUsageExtension] : []),
         ...this.bundledSkills.flatMap((skill) => ['--skill', skill]),
         ...userSkillArgs.flatMap((skill) => ['--skill', skill]),
         ...projectPackageArgs,

@@ -14,7 +14,6 @@ export const YAN_THIN_EXTENSION_FILES = {
   capabilityGuideExtension: 'capability-guide.js',
   phoneToolsExtension: 'phone-tools.js',
   computerToolsExtension: 'computer-tools.js',
-  contextUsageExtension: 'context-usage.js',
   imageLabelsExtension: 'image-labels.js',
   hostToolTokenExtension: 'host-tool-token.js',
   repeatGuardExtension: 'repeat-guard.js',

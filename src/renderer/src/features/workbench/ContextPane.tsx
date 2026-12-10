@@ -6,7 +6,7 @@ import { locateMessageInView } from '../../state/message-locator'
 import { useShallow } from 'zustand/react/shallow'
 import { selectContextSession } from './rail-selectors'
 import type { SessionStats, UIMessage } from '../../../../shared/ipc'
-import { CONTEXT_USAGE_STATUS_KEY, parseContextSources, sourceItemLabel, type ContextSourceItem, type SystemPartId } from '../../state/context-sources'
+import { contextSourcesFromStats, sourceItemLabel, type ContextSourceItem, type SystemPartId } from '../../state/context-sources'
 import { contextPartHint, contextPartLabel, type ContextRowId } from './context-parts'
 import {
   compactionErrorText,
@@ -206,18 +206,18 @@ export function ContextPane({ visible = true }: ContextPaneProps): ReactElement 
     contextUsage?: SessionStats['contextUsage']
     messages: UIMessage[]
     autoCompactLimit?: number
-    sourcesText?: string
+    rawSources?: SessionStats['contextSources']
   }>({ session: null, messages: NO_MESSAGES })
   const session = useStore(useShallow((s) => visible ? selectContextSession(s) : lastShown.current.session))
   const contextUsage = useStore((s) => visible ? s.stats?.contextUsage : lastShown.current.contextUsage)
   const stats = useMemo(() => contextUsage ? { contextUsage } : null, [contextUsage])
   const messages = useStore((s) => visible ? s.messages : lastShown.current.messages)
   const autoCompactLimit = useStore((s) => visible ? autoCompactLimitOf(s.session, s.settings) : lastShown.current.autoCompactLimit)
-  const sourcesText = useStore((s) => visible ? s.statuses[CONTEXT_USAGE_STATUS_KEY] : lastShown.current.sourcesText)
+  const rawSources = useStore((s) => visible ? s.stats?.contextSources : lastShown.current.rawSources)
   useLayoutEffect(() => {
-    if (visible) lastShown.current = { session, contextUsage, messages, autoCompactLimit, sourcesText }
-  }, [visible, session, contextUsage, messages, autoCompactLimit, sourcesText])
-  const sources = useMemo(() => parseContextSources(sourcesText), [sourcesText])
+    if (visible) lastShown.current = { session, contextUsage, messages, autoCompactLimit, rawSources }
+  }, [visible, session, contextUsage, messages, autoCompactLimit, rawSources])
+  const sources = useMemo(() => contextSourcesFromStats(rawSources), [rawSources])
 
   const sessionId = session?.sessionId ?? null
   const last = session?.lastCompaction

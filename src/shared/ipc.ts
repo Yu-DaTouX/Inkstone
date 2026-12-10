@@ -382,6 +382,17 @@ export interface TokenCounts {
   cacheWrite: number
 }
 
+export interface PiContextSourceEntry { name: string; tokens: number }
+
+/** pi `get_session_stats` `contextSources`: estimated tokens of the system part of the next request. */
+export interface PiContextSources {
+  sections: PiContextSourceEntry[]
+  contextFiles: PiContextSourceEntry[]
+  skills: PiContextSourceEntry[]
+  mcpServers: Array<PiContextSourceEntry & { section: string }>
+  tools: Array<PiContextSourceEntry & { mcp: boolean; declared: boolean }>
+}
+
 export interface SessionStats {
   tokens?: {
     input: number
@@ -395,6 +406,7 @@ export interface SessionStats {
   overheadUsage?: TokenCounts
   countedUntil?: number | null
   contextUsage?: SessionContextUsage
+  contextSources?: PiContextSources
   toolCalls: number
   userMessages: number
   assistantMessages: number

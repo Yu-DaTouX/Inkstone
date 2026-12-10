@@ -1,6 +1,5 @@
 import type { Store } from '../../state/store'
 import { viewIdentityOf } from '../../state/view-identity'
-import { CONTEXT_USAGE_STATUS_KEY } from '../../state/context-sources'
 import { PROMPT_SUGGESTION_STATUS_KEY } from '../composer/prompt-suggestion'
 import { sessionViewIdentity } from '../session/view-state'
 
@@ -46,7 +45,7 @@ export function createLogStatusSelector() {
   return ({ statuses }: Pick<Store, 'statuses'>): [string, string][] => {
     if (statuses === previous) return entries
     previous = statuses
-    const next = Object.entries(statuses).filter(([key]) => key !== PROMPT_SUGGESTION_STATUS_KEY && key !== CONTEXT_USAGE_STATUS_KEY)
+    const next = Object.entries(statuses).filter(([key]) => key !== PROMPT_SUGGESTION_STATUS_KEY)
     if (next.length !== entries.length || next.some(([key, value], index) => {
       const entry = entries[index]
       return entry[0] !== key || entry[1] !== value
