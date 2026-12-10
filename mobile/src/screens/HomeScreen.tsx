@@ -1,14 +1,14 @@
 import { pick } from '../../../src/shared/ui-lang'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, FlatList, Modal, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
+import { Alert, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { idempotencyKey, RemoteHttpError, type SessionListItem } from '../api/client'
 import { approvalInfo, QuestionCard } from '../components/QuestionCard'
 import { Icon, BrandMark } from '../icons'
 import { GlyphSpinner } from '../motion'
 import { useRemote } from '../state'
 import { useBottomInset } from '../insets'
-import { font, icon, mono, radius, space, touch, usePalette, useProjectLook, weight } from '../theme'
-import { ActivityLine, IconButton, Meta, SectionTitle, STATUS_TEXT, StatusDot } from '../ui'
+import { icon, radius, space, type, usePalette, useProjectLook } from '../theme'
+import { ActivityLine, Card, Chip, Divider, Fab, IconButton, Meta, ripple, SectionTitle, Sheet, STATUS_TEXT, StatusDot, Switch } from '../ui'
 
 const UNGROUPED = 'folder:未分类'
 const ARCHIVED = 'archived'
@@ -148,7 +148,7 @@ export function HomeScreen({ onOpen, onSettings, alertsEnabled, onEnableAlerts, 
   const sessionStatus = (session: SessionListItem) => {
     const runner = runners.find((r) => r.sessionId === session.id)
     if (runner?.waiting || asking.has(session.id)) return { text: STATUS_TEXT.wait, color: p.warn }
-    if (runner?.running) return { text: STATUS_TEXT.run, color: p.accent }
+    if (runner?.running) return { text: STATUS_TEXT.run, color: p.primary }
     return null
   }
 
@@ -160,126 +160,138 @@ export function HomeScreen({ onOpen, onSettings, alertsEnabled, onEnableAlerts, 
       if (!q.sessionId) return <View style={styles.cardWrap}><QuestionCard question={q} onAnswer={(answer, key) => client.answer(q.id, answer, key).finally(() => refresh())} /></View>
       const session = sessions.find((s) => s.id === q.sessionId)
       const headline = (approvalInfo(q) ? q.title : q.message || q.title) || pick('砚需要你回答', 'Inkstone needs your answer')
-      return <Pressable accessibilityRole="button" accessibilityLabel={`${STATUS_TEXT.wait}${pick('：', ': ')}${headline}${pick('，', ', ')}${titleOf(q.sessionId)}`} onPress={() => onOpen(q.sessionId!, titleOf(q.sessionId))} style={({ pressed }) => [styles.card, { backgroundColor: p.warnSoft, opacity: pressed ? 0.75 : 1 }]}>
-        <View style={styles.cardTop}><Text numberOfLines={1} style={[styles.cardProject, { color: p.fgMute }]}>{session ? projectName(session) : ''}</Text><Text style={{ color: p.warn, fontSize: font.xs }}>◆ {approvalInfo(q) ? pick('等待批准', 'Awaiting approval') : q.sensitive ? pick('需在电脑确认', 'Confirm on desktop') : STATUS_TEXT.wait}</Text></View>
-        <Text numberOfLines={3} style={[styles.cardTitle, { color: p.fg }]}>{headline}</Text>
-        <Text numberOfLines={1} style={{ color: p.fgDim, fontSize: font.sm }}>{titleOf(q.sessionId)}</Text>
-      </Pressable>
+      return <Card accessibilityLabel={`${STATUS_TEXT.wait}${pick('：', ': ')}${headline}${pick('，', ', ')}${titleOf(q.sessionId)}`} onPress={() => onOpen(q.sessionId!, titleOf(q.sessionId))} style={[styles.card, { backgroundColor: p.tertiaryContainer }]}>
+        <View style={styles.cardTop}>
+          <Icon name={approvalInfo(q) ? 'alert-circle' : 'bell'} size={icon.sm} color={p.onTertiaryContainer} />
+          <Text style={[type.labelMedium, { color: p.onTertiaryContainer }]}>{approvalInfo(q) ? pick('等待批准', 'Awaiting approval') : q.sensitive ? pick('需在电脑确认', 'Confirm on desktop') : STATUS_TEXT.wait}</Text>
+          <Text numberOfLines={1} style={[type.labelMedium, styles.cardProject, { color: p.onTertiaryContainer }]}>{session ? projectName(session) : ''}</Text>
+        </View>
+        <Text numberOfLines={3} style={[type.titleMedium, { color: p.onTertiaryContainer }]}>{headline}</Text>
+        <Text numberOfLines={1} style={[type.bodyMedium, { color: p.onTertiaryContainer, opacity: 0.8 }]}>{titleOf(q.sessionId)}</Text>
+      </Card>
     }
     if (item.kind === 'run') {
       const selected = item.session.id === selectedSessionId
-      return <Pressable accessibilityRole="button" accessibilityLabel={`${item.session.title}${pick('，', ', ')}${STATUS_TEXT.run}`} onPress={() => onOpen(item.session.id, item.session.title)} style={({ pressed }) => [styles.card, { backgroundColor: selected ? p.press : p.bg3, borderColor: p.borderSoft, borderWidth: StyleSheet.hairlineWidth, opacity: pressed ? 0.75 : 1 }]}>
-        <View style={styles.cardTop}><Text numberOfLines={1} style={[styles.cardProject, { color: p.fgMute }]}>{projectName(item.session)}</Text><View style={styles.runState}><GlyphSpinner /><Text style={{ color: p.accent, fontSize: font.xs, fontFamily: mono }}>{STATUS_TEXT.run}</Text></View></View>
-        <Text numberOfLines={1} style={[styles.cardTitle, { color: p.fg }]}>{item.session.title || pick('未命名会话', 'Untitled session')}</Text>
-      </Pressable>
+      return <Card selected={selected} accessibilityLabel={`${item.session.title}${pick('，', ', ')}${STATUS_TEXT.run}`} onPress={() => onOpen(item.session.id, item.session.title)} style={[styles.card, { backgroundColor: selected ? p.secondaryContainer : p.surfaceContainerHigh }]}>
+        <View style={styles.cardTop}>
+          <GlyphSpinner size={14} />
+          <Text style={[type.labelMedium, { color: p.primary }]}>{STATUS_TEXT.run}</Text>
+          <Text numberOfLines={1} style={[type.labelMedium, styles.cardProject, { color: p.onSurfaceVariant }]}>{projectName(item.session)}</Text>
+        </View>
+        <Text numberOfLines={1} style={[type.titleMedium, { color: selected ? p.onSecondaryContainer : p.onSurface }]}>{item.session.title || pick('未命名会话', 'Untitled session')}</Text>
+      </Card>
     }
     if (item.kind === 'group') {
       const { color, text } = lookOf(item.group.id, item.group.name)
-      return <Pressable accessibilityRole="button" accessibilityState={{ expanded: item.open }} accessibilityLabel={pick(`${item.group.name}，${item.group.sessions.length} 个会话${item.group.cwd ? `，${item.group.cwd}` : ''}`, `${item.group.name}, ${item.group.sessions.length} sessions${item.group.cwd ? `, ${item.group.cwd}` : ''}`)} onPress={() => setToggled((current) => ({ ...current, [item.group.id]: !item.open }))} style={({ pressed }) => [styles.group, { opacity: pressed ? 0.6 : 1 }]}>
-        <View style={[styles.badge, { backgroundColor: `${color}2E` }]}><Text style={[styles.badgeText, { color }]}>{text}</Text></View>
-        <Text numberOfLines={1} style={[styles.groupName, { color: p.fg }]}>{item.group.name}</Text>
-        <View style={{ transform: [{ rotate: item.open ? '90deg' : '0deg' }] }}><Icon name="chevron-right" color={p.fgMute} size={icon.sm} /></View>
+      return <Pressable accessibilityRole="button" accessibilityState={{ expanded: item.open }} accessibilityLabel={pick(`${item.group.name}，${item.group.sessions.length} 个会话${item.group.cwd ? `，${item.group.cwd}` : ''}`, `${item.group.name}, ${item.group.sessions.length} sessions${item.group.cwd ? `, ${item.group.cwd}` : ''}`)} onPress={() => setToggled((current) => ({ ...current, [item.group.id]: !item.open }))} android_ripple={ripple(p.onSurface)} style={styles.group}>
+        <View style={[styles.badge, { backgroundColor: `${color}33` }]}><Text style={[styles.badgeText, { color }]}>{text}</Text></View>
+        <Text numberOfLines={1} style={[type.titleSmall, styles.groupName, { color: p.onSurface }]}>{item.group.name}</Text>
+        <Text style={[type.labelMedium, { color: p.onSurfaceVariant }]}>{item.group.sessions.length}</Text>
+        <View style={{ transform: [{ rotate: item.open ? '-90deg' : '90deg' }] }}><Icon name="chevron-right" color={p.onSurfaceVariant} size={icon.sm} /></View>
       </Pressable>
     }
-    if (item.kind === 'more') return <Pressable accessibilityRole="button" onPress={() => setShowAll((current) => ({ ...current, [item.groupId]: true }))} style={[styles.session, styles.indent]}><Text style={{ color: p.fgMute, fontSize: font.sm }}>{pick(`更多（${item.hidden}）`, `More (${item.hidden})`)}</Text></Pressable>
+    if (item.kind === 'more') return <Pressable accessibilityRole="button" onPress={() => setShowAll((current) => ({ ...current, [item.groupId]: true }))} android_ripple={ripple(p.primary)} style={[styles.session, styles.indent]}><Text style={[type.labelLarge, { color: p.primary }]}>{pick(`更多（${item.hidden}）`, `More (${item.hidden})`)}</Text></Pressable>
     const session = item.session
     const selected = session.id === selectedSessionId
     const status = sessionStatus(session)
     const isUnread = unread.has(session.id)
-    return <Pressable accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={`${session.title}${status ? `${pick('，', ', ')}${status.text}` : isUnread ? pick('，未读回复', ', unread reply') : ''}`} onPress={() => onOpen(session.id, session.title)} style={({ pressed }) => [styles.session, item.meta === undefined && styles.indent, { backgroundColor: selected ? p.press : pressed ? p.bg3 : 'transparent' }]}>
-      {isUnread && !status ? <View style={[styles.unread, { backgroundColor: p.accent }]} /> : null}
+    const fg = selected ? p.onSecondaryContainer : p.onSurface
+    return <Pressable accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={`${session.title}${status ? `${pick('，', ', ')}${status.text}` : isUnread ? pick('，未读回复', ', unread reply') : ''}`} onPress={() => onOpen(session.id, session.title)} android_ripple={ripple(fg)} style={[styles.session, item.meta === undefined && styles.indent, item.meta ? styles.sessionTwoLine : null, { backgroundColor: selected ? p.secondaryContainer : 'transparent' }]}>
       <View style={styles.rowMain}>
-        <Text numberOfLines={1} style={{ color: p.fg, fontSize: font.base, fontWeight: selected ? weight.strong : weight.regular }}>{session.title || pick('未命名会话', 'Untitled session')}</Text>
-        {item.meta ? <Meta numberOfLines={1}>{item.meta}</Meta> : null}
+        <View style={styles.titleLine}>
+          {isUnread && !status ? <View style={[styles.unread, { backgroundColor: p.primary }]} /> : null}
+          <Text numberOfLines={1} style={[selected || isUnread ? type.labelLarge : type.bodyMedium, { flexShrink: 1, color: fg }]}>{session.title || pick('未命名会话', 'Untitled session')}</Text>
+        </View>
+        {item.meta ? <Text numberOfLines={1} style={[type.bodySmall, { color: selected ? p.onSecondaryContainer : p.onSurfaceVariant }]}>{item.meta}</Text> : null}
       </View>
-      {status ? <Text style={{ color: status.color, fontSize: font.xs }}>{status.text}</Text> : <Text style={[styles.time, { color: p.fgMute }]}>{timeAgo(activityAt(session))}</Text>}
+      {status ? <Text style={[type.labelMedium, { color: status.color }]}>{status.text}</Text> : <Text style={[type.labelMedium, styles.time, { color: selected ? p.onSecondaryContainer : p.fgMute }]}>{timeAgo(activityAt(session))}</Text>}
     </Pressable>
   }
 
-  const liveCount = runners.filter((r) => r.running).length
-  return <View style={[styles.root, { backgroundColor: p.bg1 }]}>
+  const computer = info?.computer?.name || client.connection.computerName || client.connection.baseUrl.replace(/^https?:\/\//, '').replace(/:\d+$/, '')
+  const pullRefresh = () => { setRefreshing(true); void refresh().finally(() => setRefreshing(false)) }
+  return <View style={[styles.root, { backgroundColor: p.surface }]}>
     <View style={styles.head}>
-      <BrandMark size={20} />
-      <Text style={[styles.brand, { color: p.fg }]}>Inkstone</Text>
-      {liveCount ? <View accessibilityLabel={pick(`${liveCount} 个会话运行中`, `${liveCount} sessions running`)} style={styles.runState}><GlyphSpinner /><Text style={{ color: p.accent, fontSize: font.xs, fontFamily: mono }}>{liveCount}</Text></View> : null}
-      {questions.length ? <Text accessibilityLabel={pick(`${questions.length} 个待回答`, `${questions.length} awaiting answer`)} style={{ color: p.warn, fontSize: font.xs, fontFamily: mono }}>◆ {questions.length}</Text> : null}
-    </View>
-    <View style={styles.searchRow}>
-      <Icon name="search" size={icon.sm} color={p.fgMute} />
-      <TextInput disableFullscreenUI value={query} onChangeText={setQuery} placeholder={pick('搜索', 'Search')} placeholderTextColor={p.fgMute} accessibilityLabel={pick('搜索会话', 'Search sessions')} style={[styles.search, { color: p.fg }]} />
-      <IconButton name="pencil" label={pick('新建会话', 'New session')} busy={creating} disabled={stream !== 'open'} onPress={() => setPicker(true)} />
-    </View>
-    {(refreshing || creating || stream === 'connecting' || stream === 'reconnecting') ? <View style={styles.activity}><ActivityLine state="run" text={creating ? pick('正在新建会话', 'Creating session') : refreshing ? pick('正在刷新会话', 'Refreshing sessions') : STATUS_TEXT[stream]} /></View> : null}
-    {error ? <Text accessibilityRole="alert" style={[styles.error, { color: p.err, backgroundColor: p.errSoft }]}>{/连接超时|Timed out/.test(error) ? pick('连接超时，请检查电脑和 Tailscale。', 'Timed out. Check the desktop and Tailscale.') : error}</Text> : null}
-    <FlatList data={rows} keyExtractor={(row) => row.key} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list} renderItem={renderRow}
-      ListFooterComponent={rows.length && !query && !sessions.length ? <Meta style={styles.empty}>{stream === 'open' ? pick('还没有会话', 'No sessions yet') : pick('正在等待电脑的会话…', 'Waiting for desktop sessions…')}</Meta> : query.trim() && !rows.some((row) => row.kind === 'session') ? <Meta style={styles.empty}>{pick('没有匹配的会话', 'No matching sessions')}</Meta> : null} />
-    {!alertsEnabled ? <Pressable accessibilityRole="button" onPress={onEnableAlerts} style={styles.alertPrompt}><Icon name="bell" color={p.accent} size={icon.sm} /><Text style={{ color: p.accent, fontSize: font.sm }}>{pick('开启待回答提醒', 'Enable question alerts')}</Text></Pressable> : null}
-    <View style={[styles.foot, { borderTopColor: p.borderSoft, paddingBottom: Math.max(0, bottomInset - space[2]) }]}>
-      <StatusDot color={stream === 'open' ? p.online : p.warn} label={STATUS_TEXT[stream]} />
-      <Text accessibilityLabel={`${client.connection.baseUrl}${pick('，', ', ')}${STATUS_TEXT[stream]}`} numberOfLines={1} style={[styles.computer, { color: p.fgDim }]}>{info?.computer?.name || client.connection.computerName || client.connection.baseUrl.replace(/^https?:\/\//, '').replace(/:\d+$/, '')}</Text>
-      <IconButton name="refresh" label={pick('刷新会话', 'Refresh sessions')} busy={refreshing} onPress={() => { setRefreshing(true); void refresh().finally(() => setRefreshing(false)) }} />
+      <BrandMark size={24} />
+      <View style={styles.brand}>
+        <View accessible accessibilityLabel={`${computer}${pick('，', ', ')}${STATUS_TEXT[stream]}`}><StatusDot color={stream === 'open' ? p.online : p.warn} /></View>
+        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[type.titleLarge, styles.brandName, { color: p.onSurface }]}>Inkstone</Text>
+      </View>
+      <IconButton name="refresh" label={pick('刷新会话', 'Refresh sessions')} busy={refreshing} onPress={pullRefresh} />
       <IconButton name="settings" label={pick('打开手机设置', 'Open phone settings')} onPress={onSettings} />
     </View>
-    <Modal visible={picker} transparent animationType="fade" onRequestClose={() => setPicker(false)}>
-      <Pressable accessibilityLabel={pick('关闭', 'Close')} onPress={() => setPicker(false)} style={styles.scrim}>
-        <Pressable style={[styles.sheet, { backgroundColor: p.surface3, borderColor: p.borderSoft }]}>
-          <Text style={[styles.sheetTitle, { color: p.fg }]}>{pick('在哪个项目新建会话？', 'New session in which project?')}</Text>
-          <Pressable accessibilityRole="switch" accessibilityState={{ checked: inWorktree }} accessibilityLabel={pick('在新的 Git 工作树里开始', 'Start in a new Git worktree')} onPress={() => setInWorktree((value) => !value)} style={styles.group}>
-            <Icon name="branch" color={p.fgDim} size={icon.md} />
-            <View style={styles.rowMain}><Text style={{ color: p.fg, fontSize: font.base }}>{pick('在新工作树里', 'In a new worktree')}</Text><Meta numberOfLines={2}>{pick('电脑为这个会话新建一个 Git 工作树，改动不影响主目录', 'The desktop creates a Git worktree so changes stay out of the main folder')}</Meta></View>
-            <Switch value={inWorktree} onValueChange={setInWorktree} importantForAccessibility="no-hide-descendants" trackColor={{ true: p.accent, false: p.borderSoft }} />
-          </Pressable>
-          <FlatList
-            data={projects}
-            keyExtractor={(item) => item.id}
-            style={{ maxHeight: 360 }}
-            renderItem={({ item }) => {
-              const { color, text } = lookOf(item.id, item.name)
-              return <Pressable accessibilityRole="button" onPress={() => void create(item.id)} style={({ pressed }) => [styles.group, { opacity: pressed ? 0.6 : 1 }]}>
-                <View style={[styles.badge, { backgroundColor: `${color}2E` }]}><Text style={[styles.badgeText, { color }]}>{text}</Text></View>
-                <View style={styles.rowMain}><Text numberOfLines={1} style={{ color: p.fg, fontSize: font.base, fontWeight: weight.medium }}>{item.name}</Text><Meta numberOfLines={1}>{item.cwd}</Meta></View>
-              </Pressable>
-            }}
-            ListFooterComponent={<Pressable accessibilityRole="button" onPress={() => void create()} style={({ pressed }) => [styles.group, { opacity: pressed ? 0.6 : 1 }]}>
-              <Icon name="folder" color={p.fgDim} size={icon.md} />
-              <View style={styles.rowMain}><Text style={{ color: p.fg, fontSize: font.base }}>{pick('电脑当前目录', 'Desktop current folder')}</Text><Meta>{pick('不选项目，用电脑上正在用的目录', 'No project; use the folder the desktop is using')}</Meta></View>
-            </Pressable>}
-          />
-        </Pressable>
+    <View style={[styles.searchBar, { backgroundColor: p.surfaceContainerHigh }]}>
+      <Icon name="search" size={icon.md} color={p.onSurfaceVariant} />
+      <TextInput disableFullscreenUI value={query} onChangeText={setQuery} placeholder={pick('搜索会话', 'Search sessions')} placeholderTextColor={p.onSurfaceVariant} cursorColor={p.primary} accessibilityLabel={pick('搜索会话', 'Search sessions')} style={[type.bodyLarge, styles.search, { color: p.onSurface }]} />
+      {query ? <IconButton name="close" label={pick('清除搜索', 'Clear search')} onPress={() => setQuery('')} /> : null}
+    </View>
+    {questions.length || !alertsEnabled ? <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.chipScroll} contentContainerStyle={styles.chips}>
+      {questions.length ? <View accessible accessibilityLabel={pick(`${questions.length} 个待回答`, `${questions.length} awaiting answer`)} style={[styles.statusChip, { borderColor: 'transparent', backgroundColor: p.tertiaryContainer }]}><Icon name="bell" size={icon.sm} color={p.onTertiaryContainer} /><Text style={[type.labelLarge, { color: p.onTertiaryContainer }]}>{questions.length}</Text></View> : null}
+      {!alertsEnabled ? <Chip icon="bell" tone={p.primary} label={pick('开启待回答提醒', 'Enable question alerts')} onPress={onEnableAlerts} /> : null}
+    </ScrollView> : <View style={styles.chipGap} />}
+    {(creating || stream === 'connecting' || stream === 'reconnecting') ? <View style={styles.activity}><ActivityLine state="run" text={creating ? pick('正在新建会话', 'Creating session') : STATUS_TEXT[stream]} /></View> : null}
+    {error ? <Text accessibilityRole="alert" style={[type.bodyMedium, styles.error, { color: p.onErrorContainer, backgroundColor: p.errorContainer }]}>{/连接超时|Timed out/.test(error) ? pick('连接超时，请检查电脑和 Tailscale。', 'Timed out. Check the desktop and Tailscale.') : error}</Text> : null}
+    <FlatList data={rows} keyExtractor={(row) => row.key} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.list, { paddingBottom: 96 + bottomInset }]} renderItem={renderRow}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={pullRefresh} colors={[p.primary]} progressBackgroundColor={p.surfaceContainerHigh} />}
+      ListFooterComponent={rows.length && !query && !sessions.length ? <Meta style={styles.empty}>{stream === 'open' ? pick('还没有会话', 'No sessions yet') : pick('正在等待电脑的会话…', 'Waiting for desktop sessions…')}</Meta> : query.trim() && !rows.some((row) => row.kind === 'session') ? <Meta style={styles.empty}>{pick('没有匹配的会话', 'No matching sessions')}</Meta> : null} />
+    <Fab icon="pencil" label={pick('新建会话', 'New session')} busy={creating} disabled={stream !== 'open'} onPress={() => setPicker(true)} style={[styles.fab, { bottom: space[4] + bottomInset }]} />
+    <Sheet visible={picker} onClose={() => setPicker(false)} title={pick('在哪个项目新建会话？', 'New session in which project?')} maxHeight={560}>
+      <Pressable accessibilityRole="switch" accessibilityState={{ checked: inWorktree }} accessibilityLabel={pick('在新的 Git 工作树里开始', 'Start in a new Git worktree')} onPress={() => setInWorktree((value) => !value)} android_ripple={ripple(p.onSurface)} style={styles.sheetItem}>
+        <Icon name="branch" color={p.onSurfaceVariant} size={icon.md} />
+        <View style={styles.rowMain}><Text style={[type.bodyLarge, { color: p.onSurface }]}>{pick('在新工作树里', 'In a new worktree')}</Text><Text numberOfLines={2} style={[type.bodyMedium, { color: p.onSurfaceVariant }]}>{pick('电脑为这个会话新建一个 Git 工作树，改动不影响主目录', 'The desktop creates a Git worktree so changes stay out of the main folder')}</Text></View>
+        <View importantForAccessibility="no-hide-descendants"><Switch value={inWorktree} onValueChange={setInWorktree} /></View>
       </Pressable>
-    </Modal>
+      <Divider inset={space[4]} />
+      <FlatList
+        data={projects}
+        keyExtractor={(entry) => entry.id}
+        style={{ flexGrow: 0 }}
+        renderItem={({ item }) => {
+          const { color, text } = lookOf(item.id, item.name)
+          return <Pressable accessibilityRole="button" onPress={() => void create(item.id)} android_ripple={ripple(p.onSurface)} style={styles.sheetItem}>
+            <View style={[styles.badge, { backgroundColor: `${color}33` }]}><Text style={[styles.badgeText, { color }]}>{text}</Text></View>
+            <View style={styles.rowMain}><Text numberOfLines={1} style={[type.bodyLarge, { color: p.onSurface }]}>{item.name}</Text><Text numberOfLines={1} style={[type.bodyMedium, { color: p.onSurfaceVariant }]}>{item.cwd}</Text></View>
+          </Pressable>
+        }}
+        ListFooterComponent={<Pressable accessibilityRole="button" onPress={() => void create()} android_ripple={ripple(p.onSurface)} style={styles.sheetItem}>
+          <Icon name="folder" color={p.onSurfaceVariant} size={icon.md} />
+          <View style={styles.rowMain}><Text style={[type.bodyLarge, { color: p.onSurface }]}>{pick('电脑当前目录', 'Desktop current folder')}</Text><Text style={[type.bodyMedium, { color: p.onSurfaceVariant }]}>{pick('不选项目，用电脑上正在用的目录', 'No project; use the folder the desktop is using')}</Text></View>
+        </Pressable>}
+      />
+    </Sheet>
   </View>
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  head: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: space[2], paddingHorizontal: space[4] },
-  brand: { fontSize: font.lg, fontWeight: weight.strong },
-  runState: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  searchRow: { flexDirection: 'row', alignItems: 'center', gap: space[2], paddingLeft: space[4], paddingRight: space[1] },
-  search: { flex: 1, minWidth: 0, minHeight: 40, paddingVertical: 6, fontSize: font.base },
-  list: { paddingHorizontal: space[2], paddingBottom: space[4] },
+  head: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: space[2], paddingLeft: space[4], paddingRight: 0 },
+  brand: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  brandName: { flexShrink: 1 },
+  searchBar: { minHeight: 56, marginHorizontal: space[4], borderRadius: radius.xl, flexDirection: 'row', alignItems: 'center', gap: space[3], paddingLeft: space[4], paddingRight: space[1] },
+  search: { flex: 1, minWidth: 0, minHeight: 48, paddingVertical: 0 },
+  chipScroll: { flexGrow: 0, marginTop: space[1] },
+  chipGap: { height: space[2] },
+  chips: { flexDirection: 'row', alignItems: 'center', gap: space[2], paddingHorizontal: space[4] },
+  statusChip: { height: 32, flexDirection: 'row', alignItems: 'center', gap: space[2], paddingHorizontal: space[3], borderRadius: radius.sm, borderWidth: 1 },
+  list: { paddingHorizontal: space[3] },
   rowMain: { flex: 1, gap: 2, minWidth: 0 },
-  card: { marginHorizontal: space[1], marginBottom: space[2], paddingHorizontal: space[3], paddingVertical: space[2] + 2, borderRadius: radius.bubble, gap: 3 },
+  titleLine: { flexDirection: 'row', alignItems: 'center', gap: space[2], minWidth: 0 },
+  card: { marginHorizontal: space[1], marginBottom: space[2], paddingHorizontal: space[4], paddingVertical: space[3], gap: space[1] },
   cardWrap: { marginHorizontal: space[1], marginBottom: space[2] },
-  cardTop: { flexDirection: 'row', alignItems: 'center', gap: space[2], justifyContent: 'space-between' },
-  cardProject: { flexShrink: 1, fontSize: font.xs },
-  cardTitle: { fontSize: font.body, fontWeight: weight.strong, lineHeight: 22 },
-  group: { minHeight: touch.min, flexDirection: 'row', alignItems: 'center', gap: space[3], paddingLeft: space[2], paddingRight: space[3], borderRadius: radius.md },
-  groupName: { flex: 1, minWidth: 0, fontSize: font.body, fontWeight: weight.strong },
-  badge: { width: 20, height: 20, borderRadius: radius.xs, alignItems: 'center', justifyContent: 'center' },
-  badgeText: { fontSize: 9, fontWeight: weight.strong },
-  session: { minHeight: touch.min, flexDirection: 'row', alignItems: 'center', gap: space[2], paddingLeft: space[3], paddingRight: space[3], borderRadius: radius.md },
-  indent: { paddingLeft: 40 },
-  unread: { position: 'absolute', left: 26, width: 6, height: 6, borderRadius: 3 },
-  time: { fontSize: font.xs, fontFamily: mono, fontVariant: ['tabular-nums'] },
-  error: { fontSize: font.sm, paddingHorizontal: space[4], paddingVertical: space[2] },
+  cardTop: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
+  cardProject: { flex: 1, minWidth: 0, textAlign: 'right' },
+  group: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: space[3], paddingLeft: space[3], paddingRight: space[4], borderRadius: radius.full, overflow: 'hidden' },
+  groupName: { flex: 1, minWidth: 0 },
+  badge: { width: 32, height: 32, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
+  badgeText: { fontSize: 11, fontWeight: '700' },
+  session: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: space[3], paddingLeft: space[4], paddingRight: space[4], borderRadius: radius.full, overflow: 'hidden' },
+  sessionTwoLine: { minHeight: 56, paddingVertical: space[1] },
+  indent: { marginLeft: 44 - space[3] },
+  unread: { width: 8, height: 8, borderRadius: 4 },
+  time: { fontVariant: ['tabular-nums'] },
+  error: { marginHorizontal: space[4], marginTop: space[2], paddingHorizontal: space[4], paddingVertical: space[3], borderRadius: radius.md, overflow: 'hidden' },
   activity: { paddingHorizontal: space[4] },
   empty: { textAlign: 'center', paddingVertical: space[4] },
-  alertPrompt: { minHeight: touch.min, paddingHorizontal: space[4], flexDirection: 'row', alignItems: 'center', gap: space[2] },
-  foot: { flexDirection: 'row', alignItems: 'center', gap: space[2], paddingLeft: space[4], paddingRight: space[1], borderTopWidth: StyleSheet.hairlineWidth },
-  computer: { flex: 1, minWidth: 0, fontSize: font.sm },
-  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' },
-  sheet: { borderTopLeftRadius: radius.composer, borderTopRightRadius: radius.composer, borderWidth: StyleSheet.hairlineWidth, padding: space[4], paddingBottom: space[6] },
-  sheetTitle: { fontSize: font.body, fontWeight: weight.strong, paddingHorizontal: space[2], paddingBottom: space[2] }
+  fab: { position: 'absolute', right: space[4] },
+  sheetItem: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: space[4], paddingHorizontal: space[5], paddingVertical: space[2] }
 })

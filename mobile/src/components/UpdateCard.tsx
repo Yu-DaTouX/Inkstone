@@ -44,8 +44,8 @@ export function UpdateCard({ initial }: { initial?: AppUpdate | null }) {
   }
   const size = (bytes: number) => (bytes > 0 ? ` · ${(bytes / 1024 / 1024).toFixed(1)} MB` : '')
   return (
-    <View style={[styles.card, { borderColor: p.borderSoft, backgroundColor: p.bg1 }]}>
-      <Text style={{ color: p.fg, fontSize: font.base }}>{pick(`当前版本 ${currentVersion()}`, `Current version ${currentVersion()}`)}</Text>
+    <View style={[styles.card, { backgroundColor: p.surfaceContainer }]}>
+      <Text style={{ color: p.onSurface, fontSize: font.body }}>{pick(`当前版本 ${currentVersion()}`, `Current version ${currentVersion()}`)}</Text>
       {phase.kind === 'latest' ? <Meta style={{ fontSize: font.sm }}>{pick('已是最新版本', 'You are up to date')}</Meta> : null}
       {phase.kind === 'available' || phase.kind === 'downloading' || phase.kind === 'ready' ? (
         <Meta color={p.accent} style={{ fontSize: font.sm }}>{pick(`新版本 ${phase.update.version}${size(phase.update.size)}`, `New version ${phase.update.version}${size(phase.update.size)}`)}</Meta>
@@ -54,12 +54,12 @@ export function UpdateCard({ initial }: { initial?: AppUpdate | null }) {
       {phase.kind === 'available' ? <Button label={pick('下载并安装', 'Download and install')} variant="primary" onPress={() => void download(phase.update)} />
         : phase.kind === 'downloading' ? <Button label={pick('下载中…', 'Downloading…')} busy disabled onPress={() => undefined} />
           : phase.kind === 'ready' ? <Button label={pick('安装', 'Install')} variant="primary" onPress={() => void install(phase.update, phase.path)} />
-            : <Button label={pick('检查更新', 'Check for updates')} busy={phase.kind === 'checking'} disabled={phase.kind === 'checking'} onPress={() => void check()} />}
+            : <Button variant="outlined" label={pick('检查更新', 'Check for updates')} busy={phase.kind === 'checking'} disabled={phase.kind === 'checking'} onPress={() => void check()} />}
       <Meta style={{ fontSize: font.sm }}>{pick('从 GitHub 发布页下载，安装前核对包名与签名；安卓会弹出系统安装确认。', 'Downloads from GitHub Releases and checks the package name and signature; Android shows its own install prompt.')}</Meta>
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  card: { padding: space[4], borderWidth: 1, borderRadius: radius.lg, gap: space[3] }
+  card: { padding: space[4], borderRadius: radius.lg, gap: space[3] }
 })

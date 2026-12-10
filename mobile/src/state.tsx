@@ -16,6 +16,7 @@ export interface RunnerInfo {
   isActive?: boolean
   failed?: boolean
   model?: RemoteModel
+  thinkingLevel?: string
   compacting?: boolean
   retry?: { attempt: number; maxAttempts: number }
 }

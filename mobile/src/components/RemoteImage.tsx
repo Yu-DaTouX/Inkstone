@@ -29,7 +29,7 @@ export function RemoteImage({ client, source, ...rest }: Omit<ImageProps, 'sourc
     accessibilityRole="button"
     accessibilityLabel={pick('图片加载失败，点按重试', 'Image failed to load. Tap to retry')}
     onPress={() => setAttempt((count) => count + 1)}
-    style={[rest.style, { alignItems: 'center', justifyContent: 'center', backgroundColor: p.bg1, borderColor: p.borderSoft, borderWidth: 1 }]}
+    style={[rest.style, { alignItems: 'center', justifyContent: 'center', backgroundColor: p.surfaceContainerHigh }]}
   ><Icon name="image" size={icon.md} color={p.fgMute} /></Pressable>
   return <Image {...rest} key={attempt} onError={rest.onError} source={resolved ?? BLANK} />
 }

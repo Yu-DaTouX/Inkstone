@@ -1,11 +1,13 @@
 import { pick } from '../../../src/shared/ui-lang'
-import { useEffect, useState } from 'react'
-import { Alert, Linking, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { Connection } from '../api/client'
 import { openAlertSettings } from '../questionAlerts'
 import { useRemote } from '../state'
-import { font, mono, radius, space, usePalette } from '../theme'
-import { Button, Header, IconButton, Input, Meta, SectionTitle, STATUS_TEXT, StatusDot } from '../ui'
+import { icon, mono, radius, space, type, usePalette } from '../theme'
+import { Button, Divider, Header, IconButton, Input, ripple, SectionTitle, SegmentedButtons, STATUS_TEXT, StatusDot, Switch } from '../ui'
+import { Icon } from '../icons'
+import type { IconName } from '../../../src/renderer/src/icons/sprite'
 import { deviceInfo } from '../device'
 import { useBottomInset } from '../insets'
 import { useLang, type LangChoice } from '../lang'
@@ -20,6 +22,20 @@ const LANG_OPTIONS: Array<{ value: LangChoice; label: () => string }> = [
   { value: 'zh-CN', label: () => '中文' },
   { value: 'en-US', label: () => 'English' }
 ]
+
+/** A switch row is one accessible switch (label + state); the visual Switch inside is hidden from TalkBack. */
+function Row({ title, body, iconName, right, onPress, danger, checked }: { title: string; body?: string; iconName?: IconName; right?: ReactNode; onPress?: () => void; danger?: boolean; checked?: boolean }) {
+  const p = usePalette()
+  const toggle = checked !== undefined
+  return <Pressable accessibilityRole={toggle ? 'switch' : onPress ? 'button' : undefined} accessibilityLabel={toggle ? title : undefined} accessibilityHint={toggle ? body : undefined} accessibilityState={toggle ? { checked } : undefined} disabled={!onPress} onPress={onPress} android_ripple={onPress ? ripple(p.onSurface) : undefined} style={styles.item}>
+    {iconName ? <Icon name={iconName} size={icon.md} color={danger ? p.error : p.onSurfaceVariant} /> : null}
+    <View style={styles.itemMain}>
+      <Text style={[type.bodyLarge, { color: danger ? p.error : p.onSurface }]}>{title}</Text>
+      {body ? <Text style={[type.bodyMedium, { color: p.onSurfaceVariant }]}>{body}</Text> : null}
+    </View>
+    {toggle ? <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden><Switch value={checked} onValueChange={() => onPress?.()} /></View> : right}
+  </Pressable>
+}
 
 export function SettingsScreen({ connection, alertsEnabled, onEnableAlerts, onDisableAlerts, onUnpair, onBack, onToggleSidebar, sidebarVisible, leftHanded, onLeftHandedChange, update }: {
   connection: Connection
@@ -52,58 +68,66 @@ export function SettingsScreen({ connection, alertsEnabled, onEnableAlerts, onDi
   }
   const open = (url: string) => void Linking.openURL(url).catch(() => Alert.alert(pick('无法打开链接', 'Cannot open link'), pick('请稍后重试', 'Try again later')))
   return (
-    <View style={{ flex: 1, backgroundColor: p.bg0 }}>
-      <Header title={pick('设置', 'Settings')} left={<View style={{ flexDirection: 'row' }}>{onToggleSidebar ? <IconButton name="sidebar-left" label={sidebarVisible ? pick('收起项目和会话列表', 'Hide project and session list') : pick('展开项目和会话列表', 'Show project and session list')} onPress={onToggleSidebar} /> : null}<IconButton name="back" label={pick('返回工作台', 'Back to workspace')} onPress={onBack} /></View>} />
+    <View style={{ flex: 1, backgroundColor: p.surface }}>
+      <Header title={pick('设置', 'Settings')} left={<View style={{ flexDirection: 'row' }}>{onToggleSidebar ? <IconButton name="sidebar-left" selected={sidebarVisible} label={sidebarVisible ? pick('收起项目和会话列表', 'Hide project and session list') : pick('展开项目和会话列表', 'Show project and session list')} onPress={onToggleSidebar} /> : null}<IconButton name="back" label={pick('返回工作台', 'Back to workspace')} onPress={onBack} /></View>} />
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: space[6] + bottomInset }]}>
         <SectionTitle>{pick('电脑', 'Desktop')}</SectionTitle>
-        <View style={[styles.card, { borderColor: p.borderSoft, backgroundColor: p.bg1 }]}>
-          <Text style={{ color: p.fg, fontSize: font.body }}>{info?.computer?.name || connection.computerName || pick('已配对电脑', 'Paired desktop')}</Text>
-          <Text style={{ color: p.fgDim, fontSize: font.sm, fontFamily: mono }} selectable>{connection.baseUrl.replace(/^https?:\/\//, '')}</Text>
-          <View style={styles.row}><StatusDot color={stream === 'open' ? p.ok : p.warn} /><Meta color={stream === 'open' ? p.ok : p.warn} style={{ fontSize: font.sm, marginLeft: space[2] }}>{STATUS_TEXT[stream]}</Meta></View>
+        <View style={[styles.group, { backgroundColor: p.surfaceContainer }]}>
+          <View style={styles.item}>
+            <Icon name="terminal" size={icon.md} color={p.onSurfaceVariant} />
+            <View style={styles.itemMain}>
+              <Text style={[type.bodyLarge, { color: p.onSurface }]}>{info?.computer?.name || connection.computerName || pick('已配对电脑', 'Paired desktop')}</Text>
+              <Text style={[type.bodyMedium, { color: p.onSurfaceVariant, fontFamily: mono }]} selectable>{connection.baseUrl.replace(/^https?:\/\//, '')}</Text>
+            </View>
+            <View style={[styles.badge, { backgroundColor: stream === 'open' ? p.secondaryContainer : p.tertiaryContainer }]}><StatusDot color={stream === 'open' ? p.online : p.warn} /><Text style={[type.labelMedium, { color: stream === 'open' ? p.onSecondaryContainer : p.onTertiaryContainer }]}>{STATUS_TEXT[stream]}</Text></View>
+          </View>
         </View>
         <QuotaSection />
         <SectionTitle>{pick('布局', 'Layout')}</SectionTitle>
-        <View style={[styles.card, { borderColor: p.borderSoft, backgroundColor: p.bg1 }]}>
-          <View style={styles.row}>
-            <Text style={{ flex: 1, color: p.fg, fontSize: font.base }}>{pick('左手习惯', 'Left-handed')}</Text>
-            <Switch value={leftHanded} onValueChange={onLeftHandedChange} accessibilityLabel={pick('左手习惯', 'Left-handed')} trackColor={{ true: p.accentSoft, false: p.bg3 }} thumbColor={leftHanded ? p.accent : p.fgMute} />
-          </View>
-          <Text style={{ color: p.fgMute, fontSize: font.sm, lineHeight: 20 }}>{pick('展开分栏时，会话与输入框在左半屏，列表和详情在右半屏。', 'In split view the session and input sit on the left half; the list and details on the right.')}</Text>
+        <View style={[styles.group, { backgroundColor: p.surfaceContainer }]}>
+          <Row iconName="sidebar-left" title={pick('左手习惯', 'Left-handed')} body={pick('展开分栏时，会话与输入框在左半屏，列表和详情在右半屏。', 'In split view the session and input sit on the left half; the list and details on the right.')} checked={leftHanded} onPress={() => onLeftHandedChange(!leftHanded)} />
         </View>
         <SectionTitle>{pick('待回答提醒', 'Question alerts')}</SectionTitle>
-        <View style={[styles.card, { borderColor: p.borderSoft, backgroundColor: p.bg1 }]}>
-          <View style={styles.row}>
-            <Text style={{ flex: 1, color: p.fg, fontSize: font.base }}>{pick('任务与问题通知', 'Task and question notifications')}</Text>
-            <Switch value={alertsEnabled} onValueChange={(enabled) => enabled ? onEnableAlerts() : onDisableAlerts()} accessibilityLabel={pick('手机待回答通知', 'Phone question notifications')} trackColor={{ true: p.accentSoft, false: p.bg3 }} thumbColor={alertsEnabled ? p.accent : p.fgMute} />
-          </View>
-          <Text style={{ color: p.fgMute, fontSize: font.sm, lineHeight: 20 }}>{pick('电脑上的会话等你回答时通知此手机。锁屏只显示数量。', 'Notifies this phone when a desktop session is waiting for your answer. The lock screen shows counts only.')}</Text>
-          <Button label={pick('系统通知设置', 'System notification settings')} onPress={() => void openAlertSettings()} />
+        <View style={[styles.group, { backgroundColor: p.surfaceContainer }]}>
+          <Row iconName="bell" title={pick('任务与问题通知', 'Task and question notifications')} body={pick('电脑上的会话等你回答时通知此手机。锁屏只显示数量。', 'Notifies this phone when a desktop session is waiting for your answer. The lock screen shows counts only.')} checked={alertsEnabled} onPress={() => alertsEnabled ? onDisableAlerts() : onEnableAlerts()} />
+          <Divider inset={56} />
+          <Row iconName="settings" title={pick('系统通知设置', 'System notification settings')} onPress={() => void openAlertSettings()} right={<Icon name="external" size={icon.sm} color={p.onSurfaceVariant} />} />
         </View>
         <SectionTitle>{LANG_TITLE}</SectionTitle>
-        <View style={[styles.card, { borderColor: p.borderSoft, backgroundColor: p.bg1 }]}>
-          {LANG_OPTIONS.map((option) => <Button key={option.value} label={option.label()} compact variant={lang.choice === option.value ? 'primary' : 'secondary'} onPress={() => lang.setChoice(option.value)} />)}
+        <View style={styles.padded}>
+          <SegmentedButtons options={LANG_OPTIONS.map((option) => ({ value: option.value, label: option.label() }))} value={lang.choice} onChange={(value) => lang.setChoice(value)} />
         </View>
         <SectionTitle>{pick('版本', 'Version')}</SectionTitle>
         <UpdateCard initial={update} />
         <SectionTitle>{pick('帮助', 'Help')}</SectionTitle>
-        <Button label={pick('使用说明', 'Guide')} icon="external" onPress={() => open(GUIDE)} />
-        <Button label={pick('下载 Tailscale', 'Get Tailscale')} icon="external" onPress={() => open('https://tailscale.com/download/android')} />
-        <SectionTitle>{pick('设备管理', 'Devices')}</SectionTitle>
-        <View style={[styles.card, { borderColor: p.borderSoft, backgroundColor: p.bg1 }]}>
-          <Meta style={{ fontSize: font.sm }}>{pick('此手机', 'This phone')}</Meta>
-          <View style={[styles.row, { gap: space[2] }]}><Input inset value={name} onChangeText={setName} maxLength={60} accessibilityLabel={pick('此手机设备名', 'This phone name')} style={{ flex: 1 }} /><IconButton name="check" label={pick('保存设备名', 'Save device name')} busy={renaming} disabled={!name.trim() || name.trim() === info?.device?.name} onPress={() => void rename()} /></View>
+        <View style={[styles.group, { backgroundColor: p.surfaceContainer }]}>
+          <Row iconName="learn" title={pick('使用说明', 'Guide')} onPress={() => open(GUIDE)} right={<Icon name="external" size={icon.sm} color={p.onSurfaceVariant} />} />
+          <Divider inset={56} />
+          <Row iconName="globe" title={pick('下载 Tailscale', 'Get Tailscale')} onPress={() => open('https://tailscale.com/download/android')} right={<Icon name="external" size={icon.sm} color={p.onSurfaceVariant} />} />
         </View>
-        <Button label={pick('解除配对', 'Unpair')} variant="danger" onPress={() => Alert.alert(pick('解除配对？', 'Unpair?'), pick('重新连接需要新的配对码。', 'Reconnecting needs a new pairing code.'), [
-          { text: pick('取消', 'Cancel'), style: 'cancel' },
-          { text: pick('解除配对', 'Unpair'), style: 'destructive', onPress: onUnpair }
-        ])} />
+        <SectionTitle>{pick('设备管理', 'Devices')}</SectionTitle>
+        <View style={[styles.group, styles.groupPadded, { backgroundColor: p.surfaceContainer }]}>
+          <Text style={[type.labelLarge, { color: p.onSurfaceVariant }]}>{pick('此手机', 'This phone')}</Text>
+          <View style={[styles.row, { gap: space[2] }]}><Input value={name} onChangeText={setName} maxLength={60} accessibilityLabel={pick('此手机设备名', 'This phone name')} style={{ flex: 1 }} /><IconButton name="check" tonal label={pick('保存设备名', 'Save device name')} busy={renaming} disabled={!name.trim() || name.trim() === info?.device?.name} onPress={() => void rename()} /></View>
+        </View>
+        <View style={styles.padded}>
+          <Button label={pick('解除配对', 'Unpair')} variant="danger" onPress={() => Alert.alert(pick('解除配对？', 'Unpair?'), pick('重新连接需要新的配对码。', 'Reconnecting needs a new pairing code.'), [
+            { text: pick('取消', 'Cancel'), style: 'cancel' },
+            { text: pick('解除配对', 'Unpair'), style: 'destructive', onPress: onUnpair }
+          ])} />
+        </View>
       </ScrollView>
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  content: { padding: space[4], gap: space[2], width: '100%', maxWidth: 640, alignSelf: 'center', paddingBottom: space[6] },
-  card: { padding: space[4], borderWidth: 1, borderRadius: radius.lg, gap: space[3] },
-  row: { flexDirection: 'row', alignItems: 'center' },
+  content: { paddingHorizontal: space[4], gap: space[2], width: '100%', maxWidth: 640, alignSelf: 'center', paddingBottom: space[6] },
+  group: { borderRadius: radius.lg, overflow: 'hidden' },
+  groupPadded: { padding: space[4], gap: space[3] },
+  padded: { paddingTop: space[1] },
+  item: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: space[4], paddingHorizontal: space[4], paddingVertical: space[3] },
+  itemMain: { flex: 1, minWidth: 0, gap: 2 },
+  badge: { flexDirection: 'row', alignItems: 'center', gap: space[2], height: 28, paddingHorizontal: space[3], borderRadius: radius.sm },
+  row: { flexDirection: 'row', alignItems: 'center' }
 })

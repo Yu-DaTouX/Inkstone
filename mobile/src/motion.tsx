@@ -1,8 +1,8 @@
 import { pick } from '../../src/shared/ui-lang'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { AccessibilityInfo, Animated, Easing, StyleSheet, Text, View } from 'react-native'
+import { AccessibilityInfo, ActivityIndicator, Animated, Easing, View } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
-import { font, mono, usePalette } from './theme'
+import { usePalette } from './theme'
 
 const duration = { fast: 110, base: 170, slow: 240 }
 const ease = Easing.bezier(0.22, 1, 0.36, 1)
@@ -28,25 +28,18 @@ export function ContentEnter({ children }: { children: ReactNode }) {
   return <Animated.View style={{ flex: 1, minWidth: 0, opacity: value, transform: [{ translateY: value.interpolate({ inputRange: [0, 1], outputRange: [4, 0] }) }] }}>{children}</Animated.View>
 }
 
-const BRAILLE = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
-
-export function GlyphSpinner({ color }: { color?: string }) {
+/** M3 circular progress indicator; reduced motion shows a static dot instead of spinning. */
+export function GlyphSpinner({ color, size = 16 }: { color?: string; size?: number }) {
   const p = usePalette()
   const reduced = useReducedMotion()
-  const [step, setStep] = useState(0)
-  useEffect(() => {
-    if (reduced !== false) return
-    const id = setInterval(() => setStep((current) => (current + 1) % BRAILLE.length), 80)
-    return () => clearInterval(id)
-  }, [reduced])
-  return <Text accessibilityElementsHidden importantForAccessibility="no" style={[glyphStyle.glyph, { color: color ?? p.accent }]}>{reduced === false ? BRAILLE[step] : '●'}</Text>
+  const tint = color ?? p.primary
+  return <View accessibilityElementsHidden importantForAccessibility="no" style={{ width: size + 2, height: size + 2, alignItems: 'center', justifyContent: 'center' }}>
+    {reduced === false ? <ActivityIndicator size={size} color={tint} /> : <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tint }} />}
+  </View>
 }
 
-const glyphStyle = StyleSheet.create({ glyph: { width: 14, textAlign: 'center', fontFamily: mono, fontSize: font.sm } })
-
 export function RunDot({ color, label }: { color?: string; label?: string }) {
-  const p = usePalette()
-  return <View accessibilityLabel={label} style={{ width: 6, height: 6, backgroundColor: color ?? p.accent }} />
+  return <View accessible={!!label} accessibilityLabel={label}><GlyphSpinner color={color} size={20} /></View>
 }
 
 const AnimatedPath = Animated.createAnimatedComponent(Path)

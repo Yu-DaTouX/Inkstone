@@ -1,8 +1,11 @@
 <resources>
 
-    <!-- Base application theme. -->
-    <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
-        <!-- Customize your theme here. -->
+    <!-- Material 3 主题：系统对话框等原生控件走 M3；Android 12 以下用砚品牌蓝生成的色板（与 mobile/src/m3.ts 回退色板同源） -->
+    <style name="AppTheme" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/m3_primary</item>
+        <item name="colorOnPrimary">@color/m3_on_primary</item>
+        <item name="colorPrimaryContainer">@color/m3_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/m3_on_primary_container</item>
         <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
         <!-- JS 画出第一帧前的窗口底色，与启动画面一致 -->
         <item name="android:windowBackground">@color/splash_background</item>

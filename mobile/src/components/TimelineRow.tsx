@@ -7,8 +7,8 @@ import type { RemoteClient } from '../api/client'
 import type { IconName } from '../../../src/renderer/src/icons/sprite'
 import { Icon } from '../icons'
 import { GlyphSpinner } from '../motion'
-import { font, icon, mono, radius, space, usePalette } from '../theme'
-import { Meta } from '../ui'
+import { font, icon, mono, radius, space, type, usePalette } from '../theme'
+import { Button, Meta } from '../ui'
 import { LIVE_STEPS, type ImageRef, type TimelineEntry } from '../timeline'
 import { CodeBlock, MessageBody } from './MessageBody'
 import { RemoteImage } from './RemoteImage'
@@ -157,7 +157,7 @@ export const TimelineRow = memo(function TimelineRow({ item, live, expandedTools
   return (
     <Frame {...(userMenu ? { onLongPress: userMenu, accessibilityHint: pick('长按可编辑后重发或分享', 'Long press to edit, resend or share') } : {})} style={mine ? [styles.bubble, { backgroundColor: p.bubble }] : styles.message}>
       <View style={styles.messageMain}>
-      {mine && message.question ? <Text style={[styles.tag, { color: p.accent, borderColor: p.borderSoft }]}>{pick('提问', 'Question')}</Text> : null}
+      {mine && message.question ? <Text style={[styles.tag, { color: p.onPrimaryContainer, borderColor: p.outline }]}>{pick('提问', 'Question')}</Text> : null}
       {mine && message.qa?.length ? <View style={{ gap: space[1] }}>{message.qa.map((entry, index) => (
         <View key={index} style={{ gap: 2 }}>
           <Text style={{ color: p.fgDim, fontSize: font.sm }}>{entry.question}</Text>
@@ -165,12 +165,12 @@ export const TimelineRow = memo(function TimelineRow({ item, live, expandedTools
         </View>
       ))}</View> : message.text ? <MessageBody text={message.text} selectable={!userMenu} /> : null}
       {message.images?.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space[2] }}>{message.images.map((_, index) => <Pressable key={index} accessibilityRole="imagebutton" accessibilityLabel={pick(`消息图片 ${index + 1}，点按放大`, `Message image ${index + 1}, tap to enlarge`)} onPress={() => onView({ messageId: message.id, index, label: pick(`图片 ${index + 1}/${message.images!.length}`, `Image ${index + 1}/${message.images!.length}`) })}><RemoteImage client={client} source={client.imageSource(sessionId, message.id, index)} resizeMode="contain" style={{ width: 144, height: 144, borderRadius: radius.md, backgroundColor: p.bg1 }} /></Pressable>)}</View> : null}
-      {failure ? <View accessibilityRole={failure.kind === 'aborted' ? undefined : 'alert'} style={[styles.errorCard, { borderColor: failure.kind === 'aborted' ? p.borderSoft : p.err }]}>
-        <Text style={{ color: failure.kind === 'aborted' ? p.fgDim : p.err, fontSize: font.sm, fontWeight: '600' }}>{errorTitle(failure.kind)}</Text>
-        <Text selectable numberOfLines={4} style={{ color: p.fgDim, fontSize: font.xs, fontFamily: mono }}>{message.error}</Text>
+      {failure ? <View accessibilityRole={failure.kind === 'aborted' ? undefined : 'alert'} style={[styles.errorCard, { backgroundColor: failure.kind === 'aborted' ? p.surfaceContainerHigh : p.errorContainer }]}>
+        <Text style={[type.titleSmall, { color: failure.kind === 'aborted' ? p.onSurfaceVariant : p.onErrorContainer }]}>{errorTitle(failure.kind)}</Text>
+        <Text selectable numberOfLines={4} style={{ color: failure.kind === 'aborted' ? p.onSurfaceVariant : p.onErrorContainer, fontSize: font.xs, fontFamily: mono, opacity: 0.85 }}>{message.error}</Text>
         {(onRetry && failure.kind !== 'truncated') || (onCompact && failure.kind === 'context') ? <View style={styles.errorActions}>
-          {onCompact && failure.kind === 'context' ? <Pressable accessibilityRole="button" onPress={onCompact} style={styles.errorButton}><Text style={{ color: p.accent, fontSize: font.sm }}>{pick('压缩上下文', 'Compact context')}</Text></Pressable> : null}
-          {onRetry && failure.kind !== 'aborted' ? <Pressable accessibilityRole="button" onPress={onRetry} style={styles.errorButton}><Text style={{ color: p.accent, fontSize: font.sm }}>{pick('重试', 'Retry')}</Text></Pressable> : null}
+          {onCompact && failure.kind === 'context' ? <Button compact variant="outlined" label={pick('压缩上下文', 'Compact context')} onPress={onCompact} /> : null}
+          {onRetry && failure.kind !== 'aborted' ? <Button compact variant="primary" icon="refresh" label={pick('重试', 'Retry')} onPress={onRetry} /> : null}
         </View> : null}
       </View> : null}
       {(message.artifacts ?? []).map((artifact) => (
@@ -188,7 +188,7 @@ export const TimelineRow = memo(function TimelineRow({ item, live, expandedTools
       ))}
       {!mine && message.timestamp && (message.text?.trim() || message.artifacts?.length) ? <View style={styles.metaRow}>
         <Text style={[styles.metaLine, { color: p.fgMute }]}>{[clock(message.timestamp), modelName].filter(Boolean).join(' · ')}</Text>
-        {replyMenu ? <Pressable accessibilityRole="button" accessibilityLabel={pick('回复操作：引用或分享', 'Reply actions: quote or share')} hitSlop={10} onPress={replyMenu} style={styles.more}><Text style={{ color: p.fgMute, fontSize: font.sm }}>⋯</Text></Pressable> : null}
+        {replyMenu ? <Pressable accessibilityRole="button" accessibilityLabel={pick('回复操作：引用或分享', 'Reply actions: quote or share')} hitSlop={12} onPress={replyMenu} android_ripple={{ color: `${p.onSurface}1A`, borderless: true, radius: 16 }} style={styles.more}><Icon name="message-dots" size={16} color={p.fgMute} /></Pressable> : null}
       </View> : null}
       </View>
     </Frame>
@@ -197,7 +197,7 @@ export const TimelineRow = memo(function TimelineRow({ item, live, expandedTools
 
 const styles = StyleSheet.create({
   message: { flexDirection: 'row', gap: space[2], maxWidth: '100%' },
-  bubble: { alignSelf: 'flex-end', maxWidth: '86%', flexDirection: 'row', borderRadius: radius.bubble, paddingHorizontal: space[3], paddingVertical: space[2] - 1 },
+  bubble: { alignSelf: 'flex-end', maxWidth: '86%', flexDirection: 'row', borderRadius: radius.bubble, borderBottomRightRadius: radius.xs, paddingHorizontal: space[4], paddingVertical: space[2] + 2 },
   metaLine: { fontSize: font.xs, fontFamily: mono },
   messageMain: { flexShrink: 1, minWidth: 0, gap: space[1], alignItems: 'flex-start' },
   meta: { fontSize: font.xs },
@@ -212,10 +212,9 @@ const styles = StyleSheet.create({
   notice: { alignSelf: 'stretch', gap: space[1] },
   noticeHead: { minHeight: 28, flexDirection: 'row', alignItems: 'center', gap: space[2] },
   rule: { flex: 1, minWidth: space[3], height: StyleSheet.hairlineWidth },
-  tag: { alignSelf: 'flex-end', fontSize: font.xs, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.sm, paddingHorizontal: space[1] },
-  errorCard: { alignSelf: 'stretch', gap: space[1], borderLeftWidth: 2, paddingLeft: space[2], paddingVertical: space[1] },
-  errorActions: { flexDirection: 'row', gap: space[3] },
-  errorButton: { minHeight: 36, justifyContent: 'center' },
+  tag: { alignSelf: 'flex-end', fontSize: font.xs, fontWeight: '500', borderWidth: 1, borderRadius: radius.sm, paddingHorizontal: space[2], paddingVertical: 2 },
+  errorCard: { alignSelf: 'stretch', gap: space[1], borderRadius: radius.md, paddingHorizontal: space[4], paddingVertical: space[3] },
+  errorActions: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2], marginTop: space[1] },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: space[2], marginTop: space[1] },
-  more: { minWidth: 28, minHeight: 24, alignItems: 'center', justifyContent: 'center' }
+  more: { minWidth: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center' }
 })

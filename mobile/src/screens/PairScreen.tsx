@@ -1,13 +1,13 @@
 import { pick } from '../../../src/shared/ui-lang'
 import { useEffect, useState } from 'react'
-import { Alert, KeyboardAvoidingView, Linking, NativeModules, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Alert, KeyboardAvoidingView, Linking, NativeModules, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { pair, pairViaRelay, RemoteHttpError, type Connection, type HostIdentity } from '../api/client'
 import { normalizeBaseUrl } from '../api/base-url'
 import type { RelayPairing } from '../api/relay'
 import { parsePairingLink, type PairingPrefill } from '../pairLink'
-import { font, icon, mono, radius, space, touch, usePalette, weight } from '../theme'
+import { font, radius, space, type, usePalette, weight } from '../theme'
 import { Button, Input } from '../ui'
-import { Icon, BrandMark } from '../icons'
+import { BrandMark } from '../icons'
 import { deviceInfo } from '../device'
 import { useBottomInset } from '../insets'
 
@@ -131,30 +131,28 @@ export function PairScreen({ onPaired, prefill, onCancel, notice }: {
   }
 
   return (
-    <KeyboardAvoidingView style={[styles.root, { backgroundColor: p.bg0 }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={[styles.root, { backgroundColor: p.surface }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: space[6] + bottomInset }]} keyboardShouldPersistTaps="handled">
         <View style={styles.topline}>
           <BrandMark size={40} />
-          <Text style={[styles.kicker, { color: p.fgMute }]}>INKSTONE / PHONE</Text>
+          <Text style={[type.labelLarge, styles.kicker, { color: p.onSurfaceVariant }]}>Inkstone</Text>
           {onCancel ? <Button label={pick('返回', 'Back')} variant="ghost" compact onPress={onCancel} /> : null}
         </View>
-        <Text style={[styles.headline, { color: p.fg }]}>{pick('连接电脑', 'Connect to desktop')}</Text>
-        {notice ? <Text accessibilityRole="alert" style={[styles.notice, { color: p.warn, backgroundColor: p.warnSoft }]}>{notice}</Text> : null}
+        <Text style={[type.headlineMedium, styles.headline, { color: p.onSurface }]}>{pick('连接电脑', 'Connect to desktop')}</Text>
+        {notice ? <Text accessibilityRole="alert" style={[type.bodyMedium, styles.notice, { color: p.onTertiaryContainer, backgroundColor: p.tertiaryContainer }]}>{notice}</Text> : null}
 
-        <View style={[styles.step, { backgroundColor: p.bg1, borderColor: p.borderSoft }]}>
-          <View style={styles.stepHeading}><Text style={[styles.number, { color: p.accent }]}>01</Text><Text style={[styles.stepTitle, { color: p.fg }]}>{pick('连接同一个网络', 'Join the same network')}</Text></View>
+        <View style={[styles.step, { backgroundColor: p.surfaceContainerLow }]}>
+          <View style={styles.stepHeading}><View style={[styles.number, { backgroundColor: p.primaryContainer }]}><Text style={[type.labelLarge, { color: p.onPrimaryContainer }]}>1</Text></View><Text style={[type.titleMedium, { color: p.onSurface }]}>{pick('连接同一个网络', 'Join the same network')}</Text></View>
           <Text style={[styles.stepBody, { color: p.fgDim }]}>{pick('手机与电脑需连接同一个 Tailscale 网络；电脑开启了「中继接入」时，直接扫它的二维码即可，不需要 Tailscale。', 'Phone and desktop need the same Tailscale network. With Relay access on, just scan its code; Tailscale is not needed.')}</Text>
-          <Pressable accessibilityRole="link" onPress={() => void open(TAILSCALE_URL)} style={[styles.linkRow, { borderTopColor: p.borderSoft }]}>
-            <Text style={[styles.linkText, { color: p.accent }]}>{pick('下载 Tailscale', 'Get Tailscale')}</Text><Icon name="external" size={icon.sm} color={p.accent} />
-          </Pressable>
+          <Button variant="ghost" icon="external" label={pick('下载 Tailscale', 'Get Tailscale')} onPress={() => void open(TAILSCALE_URL)} style={styles.linkRow} />
         </View>
 
-        <View style={[styles.step, { backgroundColor: p.bg1, borderColor: p.borderSoft }]}>
-          <View style={styles.stepHeading}><Text style={[styles.number, { color: p.accent }]}>02</Text><Text style={[styles.stepTitle, { color: p.fg }]}>{pick('与电脑配对', 'Pair with desktop')}</Text></View>
+        <View style={[styles.step, { backgroundColor: p.surfaceContainerLow }]}>
+          <View style={styles.stepHeading}><View style={[styles.number, { backgroundColor: p.primaryContainer }]}><Text style={[type.labelLarge, { color: p.onPrimaryContainer }]}>2</Text></View><Text style={[type.titleMedium, { color: p.onSurface }]}>{pick('与电脑配对', 'Pair with desktop')}</Text></View>
           <Text style={[styles.stepBody, { color: p.fgDim }]}>{pick('在电脑「设置 → 设备连接」生成配对码。', 'Generate a code in Settings → Device connection on the desktop.')}</Text>
           <View style={styles.pairActions}>
             <Button label={pick('扫码配对', 'Scan code')} variant="secondary" onPress={() => void scan()} style={styles.pairAction} />
-            <Button label={pick('粘贴链接', 'Paste link')} variant="secondary" onPress={() => void paste()} style={styles.pairAction} />
+            <Button label={pick('粘贴链接', 'Paste link')} variant="outlined" onPress={() => void paste()} style={styles.pairAction} />
           </View>
           {relay ? <Text style={[styles.scanned, { color: p.ok }]}>{(relay.join ? pick(`加密连接「${relay.computerName}」，在外也能经中继连上`, `Encrypted link to ${relay.computerName}; works away from home via relay`) : pick(`加密连接「${relay.computerName}」，需与电脑在同一网络或同一个 Tailscale`, `Encrypted link to ${relay.computerName}; needs the same network or Tailscale`))}</Text> : prefill ? <Text style={[styles.scanned, { color: p.ok }]}>{pick('已填入配对信息', 'Pairing info filled in')}</Text> : null}
           <Text style={[styles.label, { color: p.fgDim }]}>{pick('配对链接或 Tailscale 地址', 'Pairing link or Tailscale address')}</Text>
@@ -167,9 +165,7 @@ export function PairScreen({ onPaired, prefill, onCancel, notice }: {
           <Button label={pick('连接电脑', 'Connect')} variant="primary" busy={busy} onPress={() => void submit()} style={styles.submit} />
         </View>
 
-        <Pressable accessibilityRole="link" onPress={() => void open(GUIDE_URL)} style={styles.guide}>
-          <Text style={{ color: p.accent, fontSize: font.sm }}>{pick('使用说明', 'Guide')}</Text><Icon name="external" size={icon.sm} color={p.accent} />
-        </Pressable>
+        <Button variant="ghost" icon="external" label={pick('使用说明', 'Guide')} onPress={() => void open(GUIDE_URL)} style={styles.guide} />
       </ScrollView>
     </KeyboardAvoidingView>
   )
@@ -177,24 +173,22 @@ export function PairScreen({ onPaired, prefill, onCancel, notice }: {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  scroll: { width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: space[5], paddingTop: space[6], paddingBottom: space[6], gap: space[4] },
-  topline: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
-  kicker: { flex: 1, fontSize: font.xs, fontWeight: weight.strong, fontFamily: mono, letterSpacing: 1.4 },
-  headline: { marginTop: space[3], fontSize: font.title, lineHeight: 30, fontWeight: weight.strong },
-  step: { borderWidth: 1, borderRadius: radius.lg, padding: space[4], gap: space[2] },
+  scroll: { width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: space[4], paddingTop: space[6], paddingBottom: space[6], gap: space[4] },
+  topline: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingHorizontal: space[1] },
+  kicker: { flex: 1 },
+  headline: { marginTop: space[2], paddingHorizontal: space[1] },
+  step: { borderRadius: radius.lg, padding: space[4], gap: space[2] },
   stepHeading: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
-  number: { fontSize: font.sm, fontWeight: weight.strong, fontFamily: mono, fontVariant: ['tabular-nums'] },
-  stepTitle: { fontSize: font.lg, fontWeight: weight.strong },
+  number: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   stepBody: { fontSize: font.sm, lineHeight: 20 },
-  linkRow: { marginTop: space[1], paddingTop: space[3], borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  linkText: { fontSize: font.sm, fontWeight: weight.medium },
-  notice: { fontSize: font.sm, lineHeight: 20, padding: space[3], borderRadius: radius.md },
+  linkRow: { alignSelf: 'flex-start', marginLeft: -space[3] },
+  notice: { padding: space[4], borderRadius: radius.md, overflow: 'hidden' },
   scanned: { fontSize: font.sm, marginTop: space[1] },
   pairActions: { flexDirection: 'row', gap: space[2], marginTop: space[2] },
   pairAction: { flex: 1 },
   label: { fontSize: font.sm, fontWeight: weight.medium, marginTop: space[2] },
-  code: { fontSize: font.title, letterSpacing: 7, fontVariant: ['tabular-nums'] },
+  code: { fontSize: 22, letterSpacing: 7, fontVariant: ['tabular-nums'] },
   error: { fontSize: font.sm, lineHeight: 20 },
-  submit: { marginTop: space[2] },
-  guide: { flexDirection: 'row', gap: space[2], justifyContent: 'center', alignItems: 'center', minHeight: touch.min, paddingVertical: space[3] }
+  submit: { marginTop: space[3] },
+  guide: { alignSelf: 'center' }
 })

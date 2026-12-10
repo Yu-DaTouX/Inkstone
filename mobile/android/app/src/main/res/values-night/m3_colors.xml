@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="m3_primary">#A6C8FF</color>
+    <color name="m3_on_primary">#00315E</color>
+    <color name="m3_primary_container">#224876</color>
+    <color name="m3_on_primary_container">#D4E3FF</color>
+</resources>

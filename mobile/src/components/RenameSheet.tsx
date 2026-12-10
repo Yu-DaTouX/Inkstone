@@ -1,12 +1,10 @@
 import { pick } from '../../../src/shared/ui-lang'
 import { useEffect, useState } from 'react'
-import { Modal, Pressable, Text, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { Text, View } from 'react-native'
 import { RemoteHttpError } from '../api/client'
 import { useRemote } from '../state'
-import { IconButton, Input } from '../ui'
-import { RunDot } from '../motion'
-import { font, mono, radius, space, usePalette } from '../theme'
+import { Button, Input, Sheet } from '../ui'
+import { font, space, usePalette } from '../theme'
 
 export function RenameSheet({ sessionId, initial, visible, onClose }: { sessionId: string; initial: string; visible: boolean; onClose(): void }) {
   const p = usePalette()
@@ -30,17 +28,12 @@ export function RenameSheet({ sessionId, initial, visible, onClose }: { sessionI
       setError(err instanceof RemoteHttpError ? err.message : pick('改名失败', 'Rename failed'))
     } finally { setBusy(false) }
   }
-  return <Modal visible={visible} transparent animationType="fade" onRequestClose={() => { if (!busy) onClose() }} statusBarTranslucent navigationBarTranslucent>
-    <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end', alignItems: 'center' }}>
-      <Pressable accessibilityLabel={pick('关闭', 'Close')} onPress={() => { if (!busy) onClose() }} style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 }} />
-      <SafeAreaView edges={['bottom', 'left', 'right']} style={{ width: '100%', maxWidth: 640, backgroundColor: p.bg1, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, paddingBottom: space[3] }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', padding: space[3] }}>
-          <Text accessibilityRole="header" style={{ flex: 1, fontFamily: mono, fontSize: font.base, color: p.fgMute }}>{pick('重命名', 'Rename')}</Text>
-          {busy ? <RunDot label={pick('正在保存', 'Saving')} /> : <IconButton name="check" label={pick('保存名称', 'Save name')} primary disabled={!name.trim()} onPress={() => void save()} />}
-        </View>
-        <Input inset autoFocus value={name} onChangeText={setName} maxLength={200} returnKeyType="done" onSubmitEditing={() => void save()} accessibilityLabel={pick('会话名称', 'Session name')} style={{ marginHorizontal: space[4] }} />
-        {error ? <Text accessibilityLiveRegion="polite" style={{ padding: space[4], color: p.err, fontSize: font.sm }}>{error}</Text> : null}
-      </SafeAreaView>
+  return <Sheet visible={visible} onClose={onClose} busy={busy} title={pick('重命名', 'Rename')}>
+    <Input autoFocus value={name} onChangeText={setName} maxLength={200} returnKeyType="done" onSubmitEditing={() => void save()} accessibilityLabel={pick('会话名称', 'Session name')} style={{ marginHorizontal: space[5] }} />
+    {error ? <Text accessibilityLiveRegion="polite" style={{ paddingHorizontal: space[5], paddingTop: space[2], color: p.error, fontSize: font.sm }}>{error}</Text> : null}
+    <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: space[2], paddingHorizontal: space[5], paddingTop: space[3] }}>
+      <Button variant="ghost" label={pick('取消', 'Cancel')} disabled={busy} onPress={onClose} />
+      <Button variant="primary" label={pick('保存', 'Save')} accessibilityLabel={pick('保存名称', 'Save name')} busy={busy} disabled={!name.trim()} onPress={() => void save()} />
     </View>
-  </Modal>
+  </Sheet>
 }

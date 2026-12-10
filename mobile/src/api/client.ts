@@ -440,7 +440,7 @@ export class RemoteClient {
     return this.call('device.rename', { name })
   }
 
-  models(sessionId: string): Promise<{ models: RemoteModel[]; current: RemoteModel | null; thinking?: { level: string; levels: string[] } | null; pending?: boolean }> {
+  models(sessionId: string): Promise<{ models: RemoteModel[]; current: RemoteModel | null; thinking?: { level: string; levels: string[] } | null; pending?: boolean; favorites?: Array<{ provider: string; id: string }> }> {
     return this.call('session.models', { sessionId })
   }
 

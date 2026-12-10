@@ -73,7 +73,7 @@ function SubagentReply({ sessionId, run }: { sessionId: string; run: SubagentInf
     finally { setBusy(false) }
   }
   return <View style={{ gap: 2 }}>
-    <View style={[styles.reply, { borderColor: p.borderSoft, backgroundColor: p.surface }]}>
+    <View style={[styles.reply, { backgroundColor: p.surfaceContainerHighest }]}>
       <TextInput disableFullscreenUI value={text} onChangeText={setText} editable={!busy} multiline placeholder={isLive(run) ? pick('给它补充指令…', 'Add instructions…') : pick('让它继续…', 'Ask it to continue…')} placeholderTextColor={p.fgMute} accessibilityLabel={pick(`发消息给子代理 ${run.title}`, `Message subagent ${run.title}`)} style={{ flex: 1, minWidth: 0, maxHeight: 120, color: p.fg, fontSize: font.sm, paddingVertical: space[1] }} />
       <Pressable accessibilityRole="button" accessibilityLabel={pick('发送', 'Send')} disabled={busy || !text.trim()} onPress={() => void send()} style={{ minWidth: 44, minHeight: 36, alignItems: 'center', justifyContent: 'center', opacity: busy || !text.trim() ? 0.4 : 1 }}>
         {busy ? <GlyphSpinner /> : <Icon name="send" size={icon.sm} color={p.accent} />}
@@ -128,7 +128,7 @@ export function SubagentCard({ runs, plain = false, sessionId }: { runs: Subagen
   const expanded = plain || (stored ?? live > 0)
   const now = Date.now()
   const counts = [live ? pick(`${live} 运行中`, `${live} running`) : '', done ? pick(`${done} 完成`, `${done} done`) : '', failed ? pick(`${failed} 失败`, `${failed} failed`) : ''].filter(Boolean).join(' · ')
-  return <View style={plain ? null : [styles.card, { backgroundColor: p.surface, borderColor: p.border }]}>
+  return <View style={plain ? null : [styles.card, { backgroundColor: p.surfaceContainerLow, borderColor: p.outlineVariant }]}>
     {plain ? null : <Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={pick(`子代理 ${runs.length} 个，${counts}`, `${runs.length} subagents, ${counts}`)} onPress={() => setStored(!expanded)} style={styles.head}>
       {live ? <GlyphSpinner /> : null}
       <Text style={{ color: p.fg, fontSize: font.sm, fontWeight: weight.medium }}>{pick('子代理', 'Subagents')} {runs.length}</Text>
@@ -152,7 +152,7 @@ export function SubagentCard({ runs, plain = false, sessionId }: { runs: Subagen
             </View>
           </Pressable>
           {open ? <View style={styles.expanded}>
-            {detail && run.status === 'error' ? <Text selectable style={[styles.detail, { color: p.err, backgroundColor: p.sunken }]}>{detail}</Text> : null}
+            {detail && run.status === 'error' ? <Text selectable style={[styles.detail, { color: p.onErrorContainer, backgroundColor: p.errorContainer }]}>{detail}</Text> : null}
             {detail && run.status !== 'error' ? <View style={[styles.summary, { backgroundColor: p.sunken }]}><MessageBody text={detail} /></View> : null}
             {canAct && isLive(run) ? <Pressable accessibilityRole="button" accessibilityLabel={pick(`停止子代理 ${run.title}`, `Stop subagent ${run.title}`)} disabled={stopping !== null} onPress={() => void stop(run.id)} style={[styles.stop, { borderColor: p.err, opacity: stopping === run.id ? 0.5 : 1 }]}><Icon name="stop" size={icon.sm} color={p.err} /><Text style={{ color: p.err, fontSize: font.sm }}>{pick('停止', 'Stop')}</Text></Pressable> : null}
             {stopError ? <Text style={{ color: p.err, fontSize: font.xs }}>{stopError}</Text> : null}
@@ -178,15 +178,15 @@ export function SubagentCard({ runs, plain = false, sessionId }: { runs: Subagen
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.lg, paddingHorizontal: space[3] },
-  head: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: space[2] },
+  card: { borderWidth: 1, borderRadius: radius.lg, paddingHorizontal: space[4] },
+  head: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: space[2] },
   list: { maxHeight: 260, paddingBottom: space[2] },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: space[2], paddingVertical: space[1] },
   body: { flex: 1, minWidth: 0, gap: 2 },
-  stop: { alignSelf: 'flex-start', minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: space[1], paddingHorizontal: space[3], borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.md },
+  stop: { alignSelf: 'flex-start', minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: space[2], paddingHorizontal: space[4], borderWidth: 1, borderRadius: radius.full, marginVertical: 2 },
   summary: { borderRadius: radius.md, padding: space[2], marginTop: 2 },
   expanded: { marginLeft: BOT_SIZE + space[2], gap: 2, paddingBottom: space[1] },
   reviewRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
-  reply: { flexDirection: 'row', alignItems: 'flex-end', borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.md, paddingLeft: space[2], marginTop: 2 },
+  reply: { flexDirection: 'row', alignItems: 'flex-end', borderRadius: radius.xl, paddingLeft: space[4], paddingVertical: 2, marginTop: 2 },
   detail: { fontFamily: mono, fontSize: font.xs, lineHeight: 17, borderRadius: radius.md, padding: space[2], marginTop: 2 }
 })

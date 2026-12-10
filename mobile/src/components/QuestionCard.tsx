@@ -72,10 +72,10 @@ export function QuestionCard({
 
   const tone = approval || question.sensitive ? p.warn : p.accent
   return (
-    <View style={[styles.card, compact && styles.compact, { backgroundColor: p.surface, borderColor: risky ? p.warn : p.border }]}>
+    <View style={[styles.card, compact && styles.compact, { backgroundColor: p.surfaceContainerLow, borderColor: risky ? p.warn : p.outlineVariant, borderWidth: risky ? 2 : 1 }]}>
       <View style={styles.head}>
         <Icon name={approval ? 'alert-circle' : 'bell'} size={icon.sm} color={tone} />
-        <Text style={{ color: tone, fontSize: font.xs }}>{approval ? pick('等待批准', 'Awaiting approval') : question.sensitive ? pick('需要在电脑上确认', 'Confirm on the desktop') : STATUS_TEXT.wait}</Text>
+        <Text style={{ color: tone, fontSize: font.xs, fontWeight: weight.medium }}>{approval ? pick('等待批准', 'Awaiting approval') : question.sensitive ? pick('需要在电脑上确认', 'Confirm on the desktop') : STATUS_TEXT.wait}</Text>
         {sessionTitle ? <Text numberOfLines={1} style={[styles.session, { color: p.fgMute }]}>{sessionTitle}</Text> : null}
       </View>
       {question.title ? <Text style={!approval && question.message ? [styles.kicker, { color: p.fgDim }] : [styles.title, { color: p.fg }]}>{question.title}</Text> : null}
@@ -83,13 +83,13 @@ export function QuestionCard({
       {approval && compact ? (approval.detail ? <Text numberOfLines={1} style={{ color: p.fgDim, fontFamily: mono, fontSize: font.xs }}>{approval.detail.split('\n')[0]}</Text> : null) : approval ? <>
         {approval.reasons?.length ? <View style={{ gap: 2 }}>{approval.reasons.map((reason, index) => <Text key={index} style={[styles.message, { color: p.fgDim }]}>· {reason}</Text>)}</View> : null}
         {approval.cwd ? <Text numberOfLines={1} style={{ color: p.fgMute, fontSize: font.xs }}>{pick('目录：', 'Folder: ')}{approval.cwd}</Text> : null}
-        {approval.detail ? <ScrollView nestedScrollEnabled style={[styles.detail, { backgroundColor: p.sunken }]}><Text selectable style={{ color: p.fgDim, fontFamily: mono, fontSize: font.xs, lineHeight: 17 }}>{approval.detail}</Text></ScrollView> : null}
+        {approval.detail ? <ScrollView nestedScrollEnabled style={[styles.detail, { backgroundColor: p.surfaceContainerHighest }]}><Text selectable style={{ color: p.fgDim, fontFamily: mono, fontSize: font.xs, lineHeight: 17 }}>{approval.detail}</Text></ScrollView> : null}
       </> : question.message ? <Text selectable style={[styles.question, { color: p.fg }]}>{question.message}</Text> : null}
 
       {canApprove ? (
         <View style={{ gap: space[2] }}>
           <View style={styles.row}>
-            <Button label={pick('拒绝', 'Deny')} busy={busy} style={styles.flex} onPress={() => void decide(false)} />
+            <Button label={pick('拒绝', 'Deny')} variant="outlined" busy={busy} style={styles.flex} onPress={() => void decide(false)} />
             <Button label={pick('允许这一次', 'Allow once')} variant="primary" busy={busy} style={styles.flex} onPress={() => void decide(true)} />
           </View>
           {sessionScope && !compact ? <Button label={commandScope ? pick('本会话内允许这条命令', 'Allow this command for this session') : pick('本会话内都允许', 'Allow for this session')} busy={busy} onPress={() => void decide(true, 'session')} /> : null}
@@ -103,14 +103,14 @@ export function QuestionCard({
         <QuestionForm fields={question.form} busy={busy} onSubmit={(json) => void send({ value: json })} onSkip={() => void send({ cancelled: true })} />
       ) : question.method === 'confirm' ? (
         <View style={styles.row}>
-          <Button label={pick('不同意', 'No')} busy={busy} style={styles.flex} onPress={() => void send({ confirmed: false })} />
+          <Button label={pick('不同意', 'No')} variant="outlined" busy={busy} style={styles.flex} onPress={() => void send({ confirmed: false })} />
           <Button label={pick('同意', 'Yes')} variant="primary" busy={busy} style={styles.flex} onPress={() => void send({ confirmed: true })} />
         </View>
       ) : (
         <View style={styles.actions}>
           {question.method === 'select'
             ? (question.options ?? []).map((option) => (
-                <Button key={option} label={option} busy={busy} onPress={() => void send({ value: option })} />
+                <Button key={option} label={option} variant="outlined" busy={busy} onPress={() => void send({ value: option })} />
               ))
             : null}
           <Input
@@ -141,9 +141,9 @@ export function QuestionCard({
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.lg, padding: space[3], gap: space[2], marginBottom: space[3] },
+  card: { borderRadius: radius.lg, padding: space[4], gap: space[2], marginBottom: space[3] },
   compact: { marginBottom: 0 },
-  head: { flexDirection: 'row', alignItems: 'center', gap: space[1] },
+  head: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   session: { flex: 1, textAlign: 'right', fontSize: font.xs },
   title: { fontSize: font.body, fontWeight: weight.medium },
   message: { fontSize: font.sm, lineHeight: 20 },

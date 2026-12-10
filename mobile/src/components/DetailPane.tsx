@@ -8,7 +8,7 @@ import { Icon } from '../icons'
 import { GlyphSpinner } from '../motion'
 import { useRemote } from '../state'
 import { useBottomInset } from '../insets'
-import { font, icon, mono, space, touch, usePalette } from '../theme'
+import { font, icon, mono, radius, space, touch, usePalette } from '../theme'
 import { SubagentCard } from './SubagentCard'
 import { BranchSheet } from './BranchSheet'
 import { Section } from './Section'
@@ -38,7 +38,7 @@ function UsageSection({ stats }: { stats: RemoteSessionStats }) {
   const cost = costText(stats.cost)
   return <Section title={pick('用量', 'Usage')} value={ratio !== null ? `${Math.round(ratio * 100)}%` : undefined}>
     {ratio !== null && stats.context ? <View style={styles.usage}>
-      <View style={[styles.meter, { backgroundColor: p.borderSoft }]}><View style={[styles.meterFill, { width: `${Math.max(2, Math.round(ratio * 100))}%`, backgroundColor: warn ? p.warn : p.accent }]} /></View>
+      <View style={[styles.meter, { backgroundColor: p.secondaryContainer }]}><View style={[styles.meterFill, { width: `${Math.max(2, Math.round(ratio * 100))}%`, backgroundColor: warn ? p.warn : p.accent }]} /></View>
       <Text style={[styles.value, { color: p.fgDim }]}>{stats.context.tokens !== null ? `${compactCount(stats.context.tokens)} / ${compactCount(stats.context.window)}` : compactCount(stats.context.window)}</Text>
     </View> : null}
     <View style={styles.row}>
@@ -54,11 +54,13 @@ function ChangesSection({ changes }: { changes: RemoteSessionChanges }) {
   const p = usePalette()
   return <Section title={pick('更改', 'Changes')} value={<Text style={[styles.value, { color: p.fgDim }]}>{changes.added || changes.removed ? <><Text style={{ color: p.add }}>+{changes.added}</Text> <Text style={{ color: p.del }}>−{changes.removed}</Text></> : changes.total}</Text>}>
     {changes.branch ? <View style={styles.row}><Icon name="branch" size={icon.sm} color={p.fgDim} /><Text numberOfLines={1} style={[styles.rowText, styles.mono, { color: p.fgDim }]}>{changes.branch}</Text></View> : null}
-    {changes.files.map((file) => <View key={file.path} style={styles.file}>
-      <Text style={[styles.status, { color: p[STATUS_COLOR[file.status]] }]}>{file.status}</Text>
-      <Text numberOfLines={1} ellipsizeMode="head" style={[styles.rowText, styles.mono, { color: p.fg, fontSize: font.sm }]}>{file.path}</Text>
-      {typeof file.added === 'number' || typeof file.removed === 'number' ? <Text style={styles.value}><Text style={{ color: p.add }}>+{file.added ?? 0}</Text> <Text style={{ color: p.del }}>−{file.removed ?? 0}</Text></Text> : null}
-    </View>)}
+    <ScrollView nestedScrollEnabled style={styles.files}>
+      {changes.files.map((file) => <View key={file.path} style={styles.file}>
+        <Text style={[styles.status, { color: p[STATUS_COLOR[file.status]] }]}>{file.status}</Text>
+        <Text numberOfLines={1} ellipsizeMode="head" style={[styles.rowText, styles.mono, { color: p.fg, fontSize: font.sm }]}>{file.path}</Text>
+        {typeof file.added === 'number' || typeof file.removed === 'number' ? <Text style={styles.value}><Text style={{ color: p.add }}>+{file.added ?? 0}</Text> <Text style={{ color: p.del }}>−{file.removed ?? 0}</Text></Text> : null}
+      </View>)}
+    </ScrollView>
     {changes.truncated ? <Text style={[styles.value, { color: p.fgMute, paddingVertical: 4 }]}>{pick(`另有 ${changes.total - changes.files.length} 个文件`, `${changes.total - changes.files.length} more files`)}</Text> : null}
   </Section>
 }
@@ -86,8 +88,8 @@ function ActionsSection({ sessionId, running, pinned, archived, onRemoved }: { s
     { key: 'delete', icon: 'close', label: pick('删除', 'Delete'), danger: true, onPress: confirmDelete }
   ]
   return <Section title={pick('操作', 'Actions')}>
-    {items.map((item) => <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={item.label} disabled={item.disabled || !!busy} onPress={item.onPress} style={[styles.row, { opacity: item.disabled ? 0.4 : 1 }]}>
-      <Icon name={item.icon} size={icon.sm} color={item.danger ? p.err : p.fgDim} />
+    {items.map((item) => <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={item.label} disabled={item.disabled || !!busy} onPress={item.onPress} android_ripple={{ color: `${p.onSurface}1A` }} style={[styles.row, styles.action, { opacity: item.disabled ? 0.38 : 1 }]}>
+      <Icon name={item.icon} size={icon.md} color={item.danger ? p.error : p.onSurfaceVariant} />
       <Text style={[styles.rowText, { color: item.danger ? p.err : p.fg }]}>{item.label}</Text>
       {busy === item.key ? <GlyphSpinner /> : null}
     </Pressable>)}
@@ -145,7 +147,8 @@ export function DetailPane({ detail, onOpenArtifact, onSessionRemoved, backgroun
 const styles = StyleSheet.create({
   root: { paddingHorizontal: space[4], paddingBottom: space[5], flexGrow: 1 },
   value: { fontSize: font.xs, fontFamily: mono, fontVariant: ['tabular-nums'] },
-  row: { minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: space[3] },
+  row: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: space[3] },
+  action: { minHeight: 48, marginHorizontal: -space[3], paddingHorizontal: space[3], borderRadius: radius.full, overflow: 'hidden' },
   rowText: { flex: 1, minWidth: 0, fontSize: font.base },
   todo: { flexDirection: 'row', alignItems: 'flex-start', gap: space[2], paddingVertical: 4 },
   mark: { width: 16, minHeight: 20, alignItems: 'center', justifyContent: 'center' },
@@ -154,6 +157,7 @@ const styles = StyleSheet.create({
   meter: { flex: 1, height: 4, borderRadius: 2, overflow: 'hidden' },
   meterFill: { height: 4, borderRadius: 2 },
   mono: { fontFamily: mono, fontSize: font.sm },
+  files: { maxHeight: 280, flexGrow: 0 },
   file: { minHeight: 28, flexDirection: 'row', alignItems: 'center', gap: space[2] },
   status: { width: 14, fontFamily: mono, fontSize: font.xs, textAlign: 'center' },
   empty: { fontSize: font.sm, textAlign: 'center', marginTop: touch.min * 2, lineHeight: 20 }

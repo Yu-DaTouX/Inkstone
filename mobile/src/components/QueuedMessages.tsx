@@ -1,12 +1,10 @@
 import { pick } from '../../../src/shared/ui-lang'
 import { useEffect, useState } from 'react'
-import { Alert, Modal, Pressable, StyleSheet, Text, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { RemoteQueue, RemoteQueueOp } from '../../../src/shared/remote-protocol'
 import { queueOp, queueRowActions, queuedRows, withdrawAllOp, type QueuedRow, type QueueRowAction } from '../sessionActions'
-import { RunDot } from '../motion'
-import { font, mono, radius, space, usePalette, weight } from '../theme'
-import { Button, IconButton, Input } from '../ui'
+import { font, radius, space, usePalette, weight } from '../theme'
+import { Button, Input, Sheet } from '../ui'
 
 const SHOWN = 3
 
@@ -29,20 +27,15 @@ function EditSheet({ row, onClose, onSave }: { row: QueuedRow | null; onClose():
     catch (err) { setError(err instanceof Error ? err.message : pick('没改成', 'Not saved')) }
     finally { setBusy(false) }
   }
-  return <Modal visible={!!row} transparent animationType="fade" onRequestClose={() => { if (!busy) onClose() }} statusBarTranslucent navigationBarTranslucent>
-    <View style={styles.backdrop}>
-      <Pressable accessibilityLabel={pick('关闭', 'Close')} onPress={() => { if (!busy) onClose() }} style={StyleSheet.absoluteFill} />
-      <SafeAreaView edges={['bottom', 'left', 'right']} style={[styles.sheet, { backgroundColor: p.bg1 }]}>
-        <View style={styles.sheetHead}>
-          <Text accessibilityRole="header" style={{ flex: 1, fontFamily: mono, fontSize: font.base, color: p.fgMute }}>{pick('编辑排队消息', 'Edit queued message')}</Text>
-          {busy ? <RunDot label={pick('正在保存', 'Saving')} /> : <IconButton name="check" label={pick('保存', 'Save')} primary disabled={!text.trim()} onPress={() => void save()} />}
-        </View>
-        {row?.text.endsWith('…') ? <Text style={{ marginHorizontal: space[4], marginBottom: space[2], color: p.fgMute, fontSize: font.xs }}>{pick('原文较长，手机上只显示了前 500 字；保存会用这里的内容替换整条消息。', 'The original is long and only its first 500 characters are shown; saving replaces the whole message with this text.')}</Text> : null}
-        <Input inset autoFocus multiline value={text} onChangeText={setText} maxLength={20000} accessibilityLabel={pick('排队消息内容', 'Queued message text')} style={{ marginHorizontal: space[4], maxHeight: 220 }} />
-        {error ? <Text accessibilityLiveRegion="polite" style={{ padding: space[4], color: p.err, fontSize: font.sm }}>{error}</Text> : null}
-      </SafeAreaView>
+  return <Sheet visible={!!row} onClose={onClose} busy={busy} title={pick('编辑排队消息', 'Edit queued message')}>
+    {row?.text.endsWith('…') ? <Text style={{ marginHorizontal: space[5], marginBottom: space[2], color: p.onSurfaceVariant, fontSize: font.xs }}>{pick('原文较长，手机上只显示了前 500 字；保存会用这里的内容替换整条消息。', 'The original is long and only its first 500 characters are shown; saving replaces the whole message with this text.')}</Text> : null}
+    <Input autoFocus multiline value={text} onChangeText={setText} maxLength={20000} accessibilityLabel={pick('排队消息内容', 'Queued message text')} style={{ marginHorizontal: space[5], maxHeight: 220 }} />
+    {error ? <Text accessibilityLiveRegion="polite" style={{ paddingHorizontal: space[5], paddingTop: space[2], color: p.error, fontSize: font.sm }}>{error}</Text> : null}
+    <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: space[2], paddingHorizontal: space[5], paddingTop: space[3] }}>
+      <Button variant="ghost" label={pick('取消', 'Cancel')} disabled={busy} onPress={onClose} />
+      <Button variant="primary" label={pick('保存', 'Save')} busy={busy} disabled={!text.trim()} onPress={() => void save()} />
     </View>
-  </Modal>
+  </Sheet>
 }
 
 export function QueuedMessages({ queue, onOp }: { queue: RemoteQueue | undefined; onOp?: (op: RemoteQueueOp) => Promise<void> }) {
@@ -78,7 +71,7 @@ export function QueuedMessages({ queue, onOp }: { queue: RemoteQueue | undefined
     { text: pick('撤回', 'Withdraw'), style: 'destructive', onPress: () => void run(withdrawAll) }
   ])
   return (
-    <View accessibilityLabel={pick(`${total} 条消息等待发送`, `${total} messages waiting to send`)} style={[styles.box, { backgroundColor: p.bg3 }]}>
+    <View accessibilityLabel={pick(`${total} 条消息等待发送`, `${total} messages waiting to send`)} style={[styles.box, { backgroundColor: p.surfaceContainerHigh }]}>
       {shown.map((row, index) => {
         const actions = queueRowActions(row, editable)
         const key = row.id ?? `${row.kind}:${index}`
@@ -112,14 +105,11 @@ export function QueuedMessages({ queue, onOp }: { queue: RemoteQueue | undefined
 }
 
 const styles = StyleSheet.create({
-  box: { borderRadius: radius.md, paddingHorizontal: space[3], paddingVertical: space[2], gap: space[1] },
+  box: { borderRadius: radius.lg, paddingHorizontal: space[3], paddingVertical: space[2], gap: space[1] },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: space[2], minHeight: 28 },
   tag: { fontSize: font.xs, fontWeight: weight.strong, lineHeight: 20 },
   text: { flex: 1, fontSize: font.sm, lineHeight: 20 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2], paddingLeft: space[6], paddingVertical: space[1] },
   foot: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  link: { minHeight: 32, justifyContent: 'center' },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end', alignItems: 'center' },
-  sheet: { width: '100%', maxWidth: 640, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, paddingBottom: space[3] },
-  sheetHead: { flexDirection: 'row', alignItems: 'center', padding: space[3] }
+  link: { minHeight: 32, justifyContent: 'center' }
 })

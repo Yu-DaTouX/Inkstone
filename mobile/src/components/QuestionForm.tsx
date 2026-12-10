@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import type { QuestionField } from '../../../src/shared/question-form'
 import { font, space, usePalette, weight } from '../theme'
-import { Button, Input } from '../ui'
+import { Button, Chip, Input } from '../ui'
 
 type Values = Record<string, string | string[]>
 
@@ -53,12 +53,12 @@ export function QuestionForm({ fields, busy, onSubmit, onSkip }: { fields: Quest
                 {(field.options ?? []).map((option) => {
                   const on = picked.includes(option.label)
                   return (
-                    <Button
+                    <Chip
                       key={option.label}
-                      compact
-                      label={on ? `✓ ${option.label}` : option.label}
-                      variant={on ? 'primary' : 'secondary'}
-                      accessibilityHint={option.description}
+                      label={option.label}
+                      selected={on}
+                      accessibilityRole={field.kind === 'multi' ? 'switch' : 'radio'}
+                      accessibilityLabel={option.description ? `${option.label}${pick('，', ', ')}${option.description}` : option.label}
                       disabled={busy}
                       onPress={() => field.kind === 'multi'
                         ? set(field.name, on ? picked.filter((item) => item !== option.label) : [...picked, option.label])
@@ -93,7 +93,7 @@ const styles = StyleSheet.create({
   form: { gap: space[3], marginTop: space[1] },
   field: { gap: space[1] },
   label: { fontSize: font.sm, fontWeight: weight.medium },
-  options: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
+  options: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space[2] },
   row: { flexDirection: 'row', gap: space[2] },
   flex: { flex: 1 }
 })

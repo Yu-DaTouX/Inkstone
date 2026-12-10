@@ -88,6 +88,8 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
 export const Modal = (props) => (props.visible ? <div ref={keep(props)} {...attrs(props, { 'data-rn': 'Modal' })}>{props.children}</div> : null)
 export const Image = (props) => <img ref={keep(props)} {...attrs(props, { 'data-rn': 'Image' })} />
 export const Switch = (props) => <div ref={keep(props)} {...attrs(props, { 'data-rn': 'Switch', 'data-value': String(!!props.value) })} />
+export const ActivityIndicator = (props) => <div ref={keep(props)} {...attrs(props, { 'data-rn': 'ActivityIndicator' })} />
+export const RefreshControl = (props) => <div ref={keep(props)} {...attrs(props, { 'data-rn': 'RefreshControl' })} />
 export const KeyboardAvoidingView = (props) => <div ref={keep(props)} {...attrs(props, { 'data-rn': 'KAV' })}>{props.children}</div>
 export const StatusBar = () => null
 StatusBar.currentHeight = 24

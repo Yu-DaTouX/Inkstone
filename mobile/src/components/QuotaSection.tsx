@@ -6,7 +6,7 @@ import { quotaPercent, resetText } from '../activity'
 import { compactCount, costText } from '../format'
 import { useRemote } from '../state'
 import { font, mono, radius, space, usePalette, weight } from '../theme'
-import { Button, Meta, SectionTitle } from '../ui'
+import { Button, Meta, SectionTitle, SegmentedButtons } from '../ui'
 
 const RANGES: Array<{ value: '7d' | '30d' | 'all'; label: () => string }> = [
   { value: '7d', label: () => pick('近 7 天', '7 days') },
@@ -45,7 +45,7 @@ export function QuotaSection() {
   const now = Date.now()
   return <>
     <SectionTitle>{pick('额度与用量', 'Quota and usage')}</SectionTitle>
-    <View style={[styles.card, { borderColor: p.borderSoft, backgroundColor: p.bg1 }]}>
+    <View style={[styles.card, { backgroundColor: p.surfaceContainer }]}>
       {quota?.cards.length ? quota.cards.map((card) => <View key={card.key} style={{ gap: 4 }}>
         <View style={styles.row}>
           <Text numberOfLines={1} style={{ flex: 1, color: p.fg, fontSize: font.base, fontWeight: card.active ? weight.strong : undefined }}>{card.title}</Text>
@@ -58,7 +58,7 @@ export function QuotaSection() {
               <Text style={{ flex: 1, color: p.fgDim, fontSize: font.xs }}>{window.label}</Text>
               <Text style={{ color: window.exceeded ? p.err : p.fgDim, fontSize: font.xs, fontFamily: mono }}>{percent === null ? '—' : `${percent}%`}</Text>
             </View>
-            {percent !== null ? <View style={[styles.meter, { backgroundColor: p.borderSoft }]}><View style={[styles.meterFill, { width: `${Math.max(2, percent)}%`, backgroundColor: window.exceeded || percent >= 90 ? p.err : percent >= 75 ? p.warn : p.accent }]} /></View> : null}
+            {percent !== null ? <View style={[styles.meter, { backgroundColor: p.secondaryContainer }]}><View style={[styles.meterFill, { width: `${Math.max(2, percent)}%`, backgroundColor: window.exceeded || percent >= 90 ? p.err : percent >= 75 ? p.warn : p.accent }]} /></View> : null}
             {window.resetAt ? <Text style={{ color: p.fgMute, fontSize: font.xs }}>{resetText(window.resetAt, now)}</Text> : null}
           </View>
         })}
@@ -66,7 +66,7 @@ export function QuotaSection() {
         {card.error ? <Text style={{ color: p.warn, fontSize: font.xs }}>{card.error}</Text> : null}
       </View>) : quota ? <Meta style={{ fontSize: font.sm }}>{pick('电脑上没有可查额度的账号', 'No accounts with quota on the desktop')}</Meta> : null}
       <View style={{ gap: space[2] }}>
-        <View style={[styles.row, { gap: space[2] }]}>{RANGES.map((item) => <Button key={item.value} compact label={item.label()} variant={range === item.value ? 'primary' : 'secondary'} disabled={busy} onPress={() => setRange(item.value)} />)}</View>
+        <SegmentedButtons options={RANGES.map((item) => ({ value: item.value, label: item.label() }))} value={range} disabled={busy} onChange={setRange} />
         {usage ? <>
           <Text style={{ color: p.fg, fontSize: font.base, fontFamily: mono }}>{compactCount(usage.tokens)} tokens{costText(usage.cost) ? ` · ${costText(usage.cost)}` : ''}</Text>
           <Text style={{ color: p.fgMute, fontSize: font.xs }}>{pick(`${usage.sessions} 个会话 · ${usage.messages} 条消息 · 活跃 ${usage.activeDays} 天`, `${usage.sessions} sessions · ${usage.messages} messages · ${usage.activeDays} active days`)}</Text>
@@ -74,13 +74,13 @@ export function QuotaSection() {
         </> : null}
       </View>
       {error ? <Text accessibilityLiveRegion="polite" style={{ color: p.err, fontSize: font.sm }}>{error}</Text> : null}
-      <Button label={busy ? pick('正在读取…', 'Loading…') : pick('刷新', 'Refresh')} busy={busy} onPress={() => void load()} />
+      <Button variant="outlined" icon="refresh" label={busy ? pick('正在读取…', 'Loading…') : pick('刷新', 'Refresh')} busy={busy} onPress={() => void load()} />
     </View>
   </>
 }
 
 const styles = StyleSheet.create({
-  card: { padding: space[4], borderWidth: 1, borderRadius: radius.lg, gap: space[3] },
+  card: { padding: space[4], borderRadius: radius.lg, gap: space[3] },
   row: { flexDirection: 'row', alignItems: 'center' },
   meter: { height: 4, borderRadius: 2, overflow: 'hidden' },
   meterFill: { height: 4, borderRadius: 2 }

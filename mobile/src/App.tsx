@@ -248,10 +248,10 @@ function AppRoot() {
     onDetail={onDetail}
     detailVisible={detailOpen || mode === 'triple'}
     banner={mode === 'single' && detailOpen ? <View style={{ flex: 1 }}>
-      <View style={[styles.banner, { backgroundColor: p.surface3, borderColor: p.borderSoft }]}>
-        <DetailPane detail={detail?.sessionId === route.sessionId ? detail : null} onSessionRemoved={sessionRemoved} onOpenArtifact={(artifact) => { setDetailOpen(false); openArtifact(artifact) }} background={p.surface3} inset={false} />
+      <View style={[styles.banner, { backgroundColor: p.surfaceContainerLow }]}>
+        <DetailPane detail={detail?.sessionId === route.sessionId ? detail : null} onSessionRemoved={sessionRemoved} onOpenArtifact={(artifact) => { setDetailOpen(false); openArtifact(artifact) }} background={p.surfaceContainerLow} inset={false} />
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel={pick('收起会话详情', 'Hide session details')} onPress={() => setDetailOpen(false)} style={[styles.scrim, { backgroundColor: p.press }]} />
+      <Pressable accessibilityRole="button" accessibilityLabel={pick('收起会话详情', 'Hide session details')} onPress={() => setDetailOpen(false)} style={styles.scrim} />
     </View> : undefined}
   /> : null
 
@@ -319,8 +319,8 @@ function AppRoot() {
 
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle={scheme === 'light' ? 'dark-content' : 'light-content'} backgroundColor={p.bg1} />
-      <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: paired && route.name !== 'home' && mode === 'single' ? p.bg0 : p.bg1 }}>
+      <StatusBar barStyle={scheme === 'light' ? 'dark-content' : 'light-content'} backgroundColor={p.surface} />
+      <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: p.surface }}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={frame.y} style={{ flex: 1 }}>
         <View ref={frameRef} collapsable={false} onLayout={measure} style={{ flex: 1, paddingBottom: keyboardOverlap }}>
         {connection === undefined ? null : !paired ? (
@@ -355,6 +355,6 @@ function AppRoot() {
 const styles = StyleSheet.create({
   side: { minWidth: 0 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  banner: { maxHeight: '75%', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomLeftRadius: 16, borderBottomRightRadius: 16, overflow: 'hidden' },
-  scrim: { flex: 1 }
+  banner: { maxHeight: '75%', borderBottomLeftRadius: 28, borderBottomRightRadius: 28, overflow: 'hidden', elevation: 1 },
+  scrim: { flex: 1, backgroundColor: 'rgba(0,0,0,0.32)' }
 })

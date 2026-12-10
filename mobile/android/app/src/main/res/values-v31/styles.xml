@@ -1,7 +1,7 @@
 <resources>
 
-    <!-- Android 12+ 系统启动画面：只显示随深浅主题的底色，不画图标；标志由 RN 内的启动动画绘制，两处不再大小不一而跳动 -->
-    <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+    <!-- Android 12+：Material You 动态取色；系统启动画面只显示底色，标志由 RN 内的启动动画绘制，两处不再大小不一而跳动 -->
+    <style name="AppTheme" parent="Theme.Material3.DynamicColors.DayNight.NoActionBar">
         <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
         <item name="android:windowBackground">@color/splash_background</item>
         <item name="android:windowSplashScreenBackground">@color/splash_background</item>

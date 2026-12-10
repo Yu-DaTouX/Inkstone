@@ -59,7 +59,7 @@ export function JobsSection({ sessionId }: { sessionId: string }) {
         </Pressable>
         {expanded && jobStoppable(job) ? <View style={[styles.actions, { paddingLeft: space[5] }]}><Button compact label={pick('停止', 'Stop')} variant="danger" busy={stopping === job.id} disabled={stopping !== null} onPress={() => stop(job)} /></View> : null}
         {expanded && stopError?.id === job.id ? <Text accessibilityLiveRegion="polite" style={{ color: p.err, fontSize: font.xs, paddingLeft: space[5] }}>{stopError.text}</Text> : null}
-        {expanded ? job.output ? <ScrollView nestedScrollEnabled style={[styles.output, { backgroundColor: p.sunken }]}>
+        {expanded ? job.output ? <ScrollView nestedScrollEnabled style={[styles.output, { backgroundColor: p.surfaceContainerHighest }]}>
           {job.outputTruncated ? <Text style={{ color: p.fgMute, fontSize: font.xs }}>{pick('（只显示最后一段输出）', '(showing the last part of the output)')}</Text> : null}
           <Text selectable style={{ color: p.fgDim, fontFamily: mono, fontSize: font.xs, lineHeight: 16 }}>{job.output}</Text>
         </ScrollView> : <Text style={{ color: p.fgMute, fontSize: font.xs, paddingLeft: space[5] }}>{job.kind === 'bash' ? pick('这个任务的输出在它结束后随通知回到会话里', 'This task\'s output comes back to the session when it ends') : pick('暂无输出', 'No output yet')}</Text> : null}
@@ -98,7 +98,7 @@ export function WorkflowsSection({ sessionId }: { sessionId: string }) {
           <Text numberOfLines={1} style={[styles.command, { color: p.fg, fontFamily: undefined, fontSize: font.base }]}>{run.name}</Text>
           <Text style={[styles.meta, { color: run.status === 'failed' ? p.err : p.fgMute }]}>{workflowStatusText(run)}</Text>
         </View>
-        {run.progress.total ? <View style={[styles.meter, { backgroundColor: p.borderSoft }]}><View style={[styles.meterFill, { width: `${Math.max(2, Math.round(ratio * 100))}%`, backgroundColor: run.progress.failed ? p.warn : p.accent }]} /></View> : null}
+        {run.progress.total ? <View style={[styles.meter, { backgroundColor: p.secondaryContainer }]}><View style={[styles.meterFill, { width: `${Math.max(2, Math.round(ratio * 100))}%`, backgroundColor: run.progress.failed ? p.warn : p.accent }]} /></View> : null}
         <Text style={[styles.meta, { color: p.fgMute }]}>{[workflowProgressText(run), cost].filter(Boolean).join(' · ')}</Text>
         {run.error ? <Text selectable style={{ color: p.err, fontSize: font.xs }}>{run.error}</Text> : null}
         {run.logs.length && run.status === 'running' ? <Text numberOfLines={2} style={{ color: p.fgMute, fontSize: font.xs, fontFamily: mono }}>{run.logs[run.logs.length - 1]}</Text> : null}

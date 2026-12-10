@@ -42,7 +42,7 @@ export function ArtifactScreen({
       <Header
         title={artifact.filename}
         subtitle={artifact.mediaType}
-        left={<View style={{ flexDirection: 'row' }}>{onToggleSidebar ? <IconButton name="sidebar-left" label={sidebarVisible ? pick('收起项目和会话列表', 'Hide project and session list') : pick('展开项目和会话列表', 'Show project and session list')} onPress={onToggleSidebar} /> : null}<IconButton name="back" label={pick('返回会话', 'Back to session')} onPress={onBack} /></View>}
+        left={<View style={{ flexDirection: 'row' }}>{onToggleSidebar ? <IconButton name="sidebar-left" selected={sidebarVisible} label={sidebarVisible ? pick('收起项目和会话列表', 'Hide project and session list') : pick('展开项目和会话列表', 'Show project and session list')} onPress={onToggleSidebar} /> : null}<IconButton name="back" label={pick('返回会话', 'Back to session')} onPress={onBack} /></View>}
       />
       {error ? <Text accessibilityRole="alert" style={[styles.error, { color: p.err }]}>{error}</Text> : null}
       {isImage ? (

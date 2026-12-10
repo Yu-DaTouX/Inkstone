@@ -26,7 +26,7 @@ function Inline({ value }: { value: string }) {
 
 export function CodeBlock({ value, lang, size = font.sm }: { value: string; lang?: string; size?: number }) {
   const p = usePalette()
-  return <View style={[styles.code, { backgroundColor: p.sunken, borderColor: p.borderSoft }]}>
+  return <View style={[styles.code, { backgroundColor: p.surfaceContainerHigh }]}>
     {lang ? <Text style={[styles.lang, { color: p.fgMute }]}>{lang}</Text> : null}
     <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator style={styles.codeFrame} contentContainerStyle={styles.codeScroll}>
       <Text selectable style={{ color: p.fg, fontFamily: mono, fontSize: size, lineHeight: Math.round(size * 1.45) }}>{value}</Text>
@@ -48,7 +48,7 @@ function VisualFallback({ lang, value }: { lang: string; value: string }) {
   const parsed = isVisualDataLang(lang) ? parseVisualBlock(lang, value) : null
   if (!parsed?.ok) return <CodeBlock value={value} lang={lang} />
   const view = visualLines(parsed.block)
-  return <View style={[styles.visual, { backgroundColor: p.sunken, borderColor: p.borderSoft }]}>
+  return <View style={[styles.visual, { backgroundColor: p.surfaceContainerHigh }]}>
     {view.title ? <Text style={{ color: p.fg, fontSize: font.base, fontWeight: weight.strong }}>{view.title}</Text> : null}
     {view.rows.map(([label, detail], index) => <View key={index} style={styles.visualRow}>
       <Text style={{ flexShrink: 1, color: p.fg, fontSize: font.sm }}>{label}</Text>
@@ -93,7 +93,7 @@ function BodyImage({ alt, url }: { alt: string; url: string }) {
       <Text numberOfLines={2} style={{ color: p.fg, fontSize: font.sm }}>{label}</Text>
       <Text numberOfLines={1} style={{ color: p.fgMute, fontSize: font.xs, fontFamily: mono }}>{host}</Text>
     </View>
-    <Text style={{ color: p.accent, fontSize: font.sm }}>{pick('点按加载', 'Tap to load')}</Text>
+    <Text style={{ color: p.primary, fontSize: font.sm, fontWeight: weight.medium }}>{pick('点按加载', 'Tap to load')}</Text>
   </Pressable>
 }
 
@@ -120,13 +120,13 @@ const styles = StyleSheet.create({
   body: { maxWidth: '100%', gap: 2 },
   line: { fontSize: font.body, lineHeight: lineHeight.body },
   heading: { fontSize: 16, fontWeight: weight.strong, marginTop: space[3], marginBottom: space[1] },
-  code: { borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.md, paddingVertical: space[2], marginVertical: space[2] },
+  code: { borderRadius: radius.md, paddingVertical: space[2], marginVertical: space[2] },
   codeFrame: { flexGrow: 0 },
   codeScroll: { paddingHorizontal: space[3], paddingVertical: space[1], alignItems: 'flex-start' },
   lang: { fontFamily: mono, fontSize: font.xs, paddingHorizontal: space[3] },
-  visual: { borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.md, padding: space[3], gap: space[1], marginVertical: space[2], alignSelf: 'stretch' },
+  visual: { borderRadius: radius.md, padding: space[4], gap: space[1], marginVertical: space[2], alignSelf: 'stretch' },
   visualRow: { flexDirection: 'row', gap: space[3], justifyContent: 'space-between' },
-  table: { borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.md, marginVertical: space[2], flexGrow: 0 },
+  table: { borderWidth: 1, borderRadius: radius.md, marginVertical: space[2], flexGrow: 0 },
   tableRow: { flexDirection: 'row' },
   cell: { width: 140, paddingHorizontal: space[2], paddingVertical: space[1], fontSize: font.sm, lineHeight: 20 },
   image: { width: '100%', aspectRatio: 16 / 10, borderRadius: radius.md, marginVertical: space[2] },
