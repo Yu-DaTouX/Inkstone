@@ -23,9 +23,15 @@ export interface DragGhost {
 export interface SessionDragState {
   source: string | null
   ghost: DragGhost | null
+  /** A session row is being dragged, by the pointer ghost here or by the list's own reordering. */
+  rowDragging: boolean
 }
 
-export const useSessionDrag = create<SessionDragState>(() => ({ source: null, ghost: null }))
+export const useSessionDrag = create<SessionDragState>(() => ({ source: null, ghost: null, rowDragging: false }))
+
+export function setSessionRowDragging(rowDragging: boolean): void {
+  if (useSessionDrag.getState().rowDragging !== rowDragging) useSessionDrag.setState({ rowDragging })
+}
 
 export const dragPointer = { x: -1000, y: -1000 }
 
@@ -103,7 +109,7 @@ export function trackPointerDrag(start: DragStart, begin: (point: DragPoint) => 
       onStarted?.()
       document.getSelection()?.removeAllRanges()
       document.documentElement.dataset.pointerDragging = ''
-      useSessionDrag.setState({ source: session.source, ghost: session.ghost })
+      useSessionDrag.setState({ source: session.source, ghost: session.ghost, rowDragging: true })
     }
     hover({ x: ev.clientX, y: ev.clientY })
   }
@@ -123,7 +129,7 @@ export function trackPointerDrag(start: DragStart, begin: (point: DragPoint) => 
     }
     document.addEventListener('click', swallow, { capture: true, once: true })
     window.setTimeout(() => document.removeEventListener('click', swallow, true), 0)
-    useSessionDrag.setState({ source: null, ghost: null })
+    useSessionDrag.setState({ source: null, ghost: null, rowDragging: false })
     delete document.documentElement.dataset.pointerDragging
     const active = session
     session = null

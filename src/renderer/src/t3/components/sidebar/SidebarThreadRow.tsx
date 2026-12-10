@@ -26,6 +26,7 @@ import {
 } from "../../../ui/icons";
 
 import { useT, type MessageKey, type TFunc } from "../../../i18n";
+import { useSessionDrag } from "../../../features/sidebar/session-drag";
 import { cx } from "../../../ui/cx";
 import { BareButton, Badge, Focusable, Kbd, Menu, MenuItem, MenuTrigger, Popover, TooltipTrigger, Tooltip, TooltipHint } from "../../../ui";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
@@ -538,6 +539,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     );
 
   const dragDestination = dropVerb !== null ? <DragDestination verb={dropVerb} t={t} /> : null;
+  // No detail popup for whichever row the pointer passes over while a row is dragged.
+  const rowDragging = useSessionDrag((state) => state.rowDragging);
 
   const metaLine = metaLineEmpty ? null : (
     <div className="t3-thread-row__meta">
@@ -602,7 +605,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         isDragging && "t3-thread-row--dragging",
       )}
     >
-      <TooltipTrigger isDisabled={isDragging}>
+      <TooltipTrigger isDisabled={isDragging || rowDragging}>
         <Focusable excludeFromTabOrder>
             <div
               role="treeitem"

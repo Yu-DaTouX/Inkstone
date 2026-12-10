@@ -42,6 +42,7 @@ import {
   restrictBelowSidebarLabel
 } from './Sidebar.drag'
 import { SidebarPointerSensor } from './Sidebar.pointer'
+import { setSessionRowDragging } from '../../features/sidebar/session-drag'
 import { createSidebarListMotion } from './Sidebar.motion'
 import {
   SidebarDragBoundary,
@@ -376,6 +377,7 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
     const activeSection = sectionByThreadKeyRef.current.get(activeKey)
     if (activeSection === undefined) return
     draggedKeyRef.current = activeKey
+    setSessionRowDragging(true)
     listMotionRef.current?.suspend()
     const list = threadListRef.current
     const header = list?.querySelector<HTMLElement>('[data-testid="sidebar-pinned-header"]')
@@ -416,6 +418,7 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
   }
 
   const handleThreadDragEnd = (event: DragEndEvent) => {
+    setSessionRowDragging(false)
     const activeKey = String(event.active.id)
     const activeSection = sectionByThreadKeyRef.current.get(activeKey)
     const target =
@@ -688,6 +691,7 @@ export function SidebarThreadList(props: SidebarThreadListProps) {
       onDragStart={handleThreadDragStart}
       onDragOver={handleThreadDragOver}
       onDragEnd={handleThreadDragEnd}
+      onDragCancel={() => setSessionRowDragging(false)}
     >
       <SortableContext items={sortableIds} strategy={sidebarSortingStrategy}>
         <ul
