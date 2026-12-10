@@ -2,7 +2,7 @@ import { pick } from '../../../src/shared/ui-lang'
 import { useRef, useState } from 'react'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { RemoteAnswer, RemotePendingQuestion } from '../../../src/shared/remote-protocol'
-import { approvalBindsCommand } from '../../../src/shared/approval'
+import { approvalBindsCommand, approvalSessionGrantable } from '../../../src/shared/approval'
 import { idempotencyKey, RemoteHttpError } from '../api/client'
 import { SpeechInputButton } from './SpeechInputButton'
 import { QuestionForm } from './QuestionForm'
@@ -11,7 +11,7 @@ import { useRemote } from '../state'
 import { font, icon, mono, radius, space, usePalette, weight } from '../theme'
 import { Button, Input, STATUS_TEXT } from '../ui'
 
-type ApprovalInfo = { kind?: string; tool?: string; detail?: string; reasons?: string[]; cwd?: string }
+type ApprovalInfo = { kind?: string; tool?: string; detail?: string; reasons?: string[]; cwd?: string; rememberDirs?: string[]; sessionGrant?: false }
 
 export function approvalInfo(question: RemotePendingQuestion): ApprovalInfo | null {
   if (!question.id.startsWith('approval:')) return null
@@ -68,14 +68,14 @@ export function QuestionCard({
   const send = (answer: RemoteAnswer) => submit(JSON.stringify(answer), (key) => onAnswer(answer, key))
   const decide = (confirmed: boolean, scope?: 'session') => submit(`approval:${confirmed}:${scope ?? 'once'}`, (key) => client.approve(question, confirmed, key, scope).finally(() => refresh()))
   const commandScope = !!approval && approvalBindsCommand(approval)
-  const sessionScope = !!approval && question.id.startsWith('approval:') && approval.kind !== 'move' && (!commandScope || !!approval.cwd?.trim())
+  const sessionScope = !!approval && question.id.startsWith('approval:') && approvalSessionGrantable(approval)
 
   const tone = approval || question.sensitive ? p.warn : p.accent
   return (
     <View style={[styles.card, compact && styles.compact, { backgroundColor: p.surfaceContainerLow, borderColor: risky ? p.warn : p.outlineVariant, borderWidth: risky ? 2 : 1 }]}>
       <View style={styles.head}>
         <Icon name={approval ? 'alert-circle' : 'bell'} size={icon.sm} color={tone} />
-        <Text style={{ color: tone, fontSize: font.xs, fontWeight: weight.medium }}>{approval ? pick('等待批准', 'Awaiting approval') : question.sensitive ? pick('需要在电脑上确认', 'Confirm on the desktop') : STATUS_TEXT.wait}</Text>
+        <Text style={{ color: tone, fontSize: font.xs, fontWeight: weight.medium }}>{approval ? pick('等待批准', 'Awaiting approval') : question.sensitive ? pick('需要在电脑上填写', 'Fill in on the desktop') : STATUS_TEXT.wait}</Text>
         {sessionTitle ? <Text numberOfLines={1} style={[styles.session, { color: p.fgMute }]}>{sessionTitle}</Text> : null}
       </View>
       {question.title ? <Text style={!approval && question.message ? [styles.kicker, { color: p.fgDim }] : [styles.title, { color: p.fg }]}>{question.title}</Text> : null}
@@ -96,7 +96,7 @@ export function QuestionCard({
         </View>
       ) : question.sensitive ? (
         <View style={styles.actions}>
-          <Text style={[styles.note, { color: p.fgMute }]}>{approval ? pick('电脑端版本较旧，请到电脑上批准；在手机上只能拒绝。', 'Desktop is outdated. Approve on the desktop; you can only deny here.') : pick('这是敏感操作，请到电脑上确认；在手机上只能拒绝。', 'Sensitive action. Confirm on the desktop; you can only deny here.')}</Text>
+          <Text style={[styles.note, { color: p.fgMute }]}>{approval ? pick('电脑端版本较旧，请到电脑上批准；在手机上只能拒绝。', 'Desktop is outdated. Approve on the desktop; you can only deny here.') : pick('这里要填写密码或密钥，请到电脑上填写；在手机上只能拒绝。', 'This asks for a password or key. Fill it in on the desktop; you can only deny here.')}</Text>
           <Button label={pick('拒绝', 'Deny')} variant="danger" busy={busy} onPress={() => void send({ cancelled: true })} />
         </View>
       ) : question.form?.length ? (

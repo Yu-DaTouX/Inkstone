@@ -6,6 +6,7 @@ import { stat } from 'node:fs/promises'
 import { pick } from '../shared/ui-lang'
 import { remoteHistoryPage, remoteToolCall } from '../shared/remote-history-page'
 import { approvalDigest, applyHumanApproval, remoteApprovalQuestion } from './remote-approval'
+import { remoteNeedsDesktop } from './ui-requests'
 import type { ApprovalBroker } from './approval-broker'
 import { localizeImage } from './image-store'
 import { cachedTitles, manualTitles, setManualTitle } from './title'
@@ -812,7 +813,7 @@ function pendingRemoteQuestions(): RemotePendingQuestion[] {
         ...(request.options ? { options: request.options } : {}),
         ...(request.form?.length ? { form: request.form } : {}),
         ...(request.placeholder ? { placeholder: request.placeholder } : {}),
-        sensitive: request.sensitive === true,
+        sensitive: remoteNeedsDesktop(request),
         deadline: typeof (request as { deadline?: unknown }).deadline === 'number' ? (request as { deadline: number }).deadline : 0
       })
     }

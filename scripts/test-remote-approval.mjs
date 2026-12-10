@@ -31,17 +31,28 @@ export async function runRemoteApprovalTests(ok) {
   ok(applyHumanApproval(remote, { sessionId: 's1', runId: 'r1', digest: remote.approvalDigest, confirmed: true }, choice => broker.answer(request.id, choice ? 'once' : 'deny')).ok, '远程人工决定答复同一个 ApprovalBroker')
   ok((await waiting)?.choice === 'once' && broker.list().length === 0 && closed[0] === request.id, '原任务解除等待，桌面卡片同步移除')
   ok(!broker.answer(request.id, 'once'), '处理过的批准不能再次放行')
+  ok(remoteApprovalQuestion({ ...request, createdAt: 1000, expiresAt: 61_000 }).deadline === 61_000, '手机端截止时间跟随审批自身的 expiresAt（自定义超时/hold 延长）')
   const piResponses = []
   const ui = new UiRequests({ push: () => {}, respondToPi: response => { piResponses.push(response); return true } })
   ui.handleUi({ id: 'sensitive', method: 'confirm', sensitive: true })
-  ok(!(await ui.answerUiRemotely('sensitive', { confirmed: true })).ok && piResponses.length === 0, '普通远程 answer 仍不能批准敏感操作')
-  ok((await ui.answerUiRemotely('sensitive', { cancelled: true })).ok, '原有取消路径保留')
+  ok((await ui.answerUiRemotely('sensitive', { confirmed: true })).ok && piResponses.length === 1 && piResponses[0].confirmed === true, '审批类确认可在手机上直接批准')
+  ui.handleUi({ id: 'sensitive-2', method: 'confirm', sensitive: true })
+  ok((await ui.answerUiRemotely('sensitive-2', { cancelled: true })).ok, '原有取消路径保留')
+  piResponses.length = 0
+  const nativePushed = []
+  const nativeHost = new UiRequests({ push: msg => nativePushed.push(msg), respondToPi: () => true })
+  const allowAsk = nativeHost.requestHostUi({ method: 'select', purpose: 'approval', nativeConfirmation: 'inline', sensitive: true, title: 'Trust', options: ['允许', '取消'], timeout: 1000 })
+  const allowId = nativePushed[0].payload.id
+  ok((await nativeHost.answerUiRemotely(allowId, { value: '允许' })).ok && (await allowAsk).confirmed === true, '手机选首项即放行原生审批')
+  const denyAsk = nativeHost.requestHostUi({ method: 'select', purpose: 'approval', nativeConfirmation: 'inline', sensitive: true, title: 'Trust', options: ['允许', '取消'], timeout: 1000 })
+  const denyId = nativePushed.filter(msg => msg.ch === 'ui-request')[1].payload.id
+  ok((await nativeHost.answerUiRemotely(denyId, { value: '取消' })).ok && (await denyAsk).confirmed === false, '手机选其他项按拒绝处理')
   ui.handleUi({ id: 'secret-input', method: 'input', sensitive: true, title: 'Password' })
   const secretRemote = await ui.answerUiRemotely('secret-input', { value: 'hunter2' })
-  ok(!secretRemote.ok && secretRemote.code === 'sensitive_confirmation_requires_desktop' && piResponses.length === 1, '密码类提问不能经远程普通 answer 填写')
+  ok(!secretRemote.ok && secretRemote.code === 'sensitive_confirmation_requires_desktop' && piResponses.length === 0, '密码类提问不能经远程普通 answer 填写')
   ok(ui.pendingUiRequests().some(item => item.id === 'secret-input'), '远程填写密码被拒后问题仍待桌面回答')
   const secretConfirm = await ui.answerUiRemotely('secret-input', { confirmed: true })
-  ok(!secretConfirm.ok && piResponses.length === 1, '密码类提问也不能经远程 confirmed 结束')
+  ok(!secretConfirm.ok && piResponses.length === 0, '密码类提问也不能经远程 confirmed 结束')
   ok(!applyHumanApproval({ ...question, method: 'input' }, { ...answer, digest: approvalDigest({ ...question, method: 'input' }) }, choice => resolved.push(choice), 100).ok && resolved.length === count, '密码类提问不能借用人工批准通道')
   const secretPushed = []
   const secretHost = new UiRequests({ push: msg => secretPushed.push(msg), respondToPi: () => true })

@@ -4,7 +4,7 @@ import { useStore } from '../../state/store'
 import { isModalOpen } from '../../lib/modalLayer'
 import { formatCountdown } from '../../../../shared/ui-timeout'
 import { localizeApprovalText } from './approval-reason-text'
-import { approvalBindsCommand, approvalHeadline, type ApprovalAnswerIdentity, type ApprovalChoice, type ApprovalRequest } from '../../../../shared/approval'
+import { approvalBindsCommand, approvalHeadline, approvalSessionGrantable, type ApprovalAnswerIdentity, type ApprovalChoice, type ApprovalRequest } from '../../../../shared/approval'
 import { Button, Kbd } from '../../ui'
 import { Card, CardActions, CardBody, CardCode, CardHead, CardMeta, CardStatus, CardTitle } from '../../ui/Card'
 import { Icon } from './Icon'
@@ -424,7 +424,7 @@ export function ApprovalCard({ inline = false }: { inline?: boolean } = {}): JSX
             {t('approval.allowBatch')}
           </Button>
         ) : null}
-        {current.sessionGrant !== false && current.kind !== 'move' && (!approvalBindsCommand(current) || current.cwd.trim()) ? (
+        {approvalSessionGrantable(current) ? (
           approvalBindsCommand(current) ? (
             <Button data-testid="v3-approval-session" title={t('approval.sessionCommandTip')} isDisabled={allowBlocked} onPress={clickOnly(() => answer('session'))}>{t('approval.sessionCommand')}</Button>
           ) : (

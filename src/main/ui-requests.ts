@@ -32,6 +32,12 @@ export type RemoteUiAnswerResult =
   | { ok: true }
   | { ok: false; code: 'question_not_pending' | 'sensitive_confirmation_requires_desktop' | 'pi_down' }
 
+// 审批类提问可在手机上答复；只有填写凭据（密码/密钥输入）仍须在电脑上完成，保持凭据不经远程通道
+export function remoteNeedsDesktop(request: Pick<ExtensionUiRequest, 'method' | 'sensitive' | 'form'>): boolean {
+  if (request.form?.some((field) => field.kind === 'secret')) return true
+  return request.sensitive === true && (request.method === 'input' || request.method === 'editor')
+}
+
 export class UiRequests {
   constructor(private readonly host: UiRequestsHost) {}
 
@@ -205,10 +211,12 @@ export class UiRequests {
   ): Promise<RemoteUiAnswerResult> {
     const request = this.pendingUiRequests().find((item) => item.id === id)
     if (!request) return { ok: false, code: 'question_not_pending' }
-    if ((request.sensitive === true || request.purpose === 'approval') && !('cancelled' in answer)) {
+    if (remoteNeedsDesktop(request) && !('cancelled' in answer)) {
       return { ok: false, code: 'sensitive_confirmation_requires_desktop' }
     }
-    const result = await this.respondUi({ id, ...answer } as HostUiResponse & { id: string }, 'remote')
+    // 桌面端对 nativeConfirmation 选择题回 confirmed（首项为允许），发起方只认 confirmed
+    const mapped = request.nativeConfirmation && 'value' in answer ? { confirmed: answer.value === request.options?.[0] } : answer
+    const result = await this.respondUi({ id, ...mapped } as HostUiResponse & { id: string }, 'remote')
     if (result.ok) return { ok: true }
     return { ok: false, code: result.code === 'pi_down' ? 'pi_down' : 'question_not_pending' }
   }

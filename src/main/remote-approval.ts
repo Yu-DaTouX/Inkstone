@@ -11,8 +11,8 @@ export function remoteApprovalQuestion(request: ApprovalRequest): RemotePendingQ
     runId: request.runId ?? `approval:${request.id}`, method: 'confirm', sensitive: true,
     title: request.title, message: JSON.stringify({ kind: request.kind, tool: request.tool, detail: request.detail,
       reasons: request.reasons, cwd: request.cwd, subagentId: request.subagentId,
-      rememberDirs: request.rememberDirs, canRemember: request.canRemember }),
-    deadline: request.createdAt + APPROVAL_TIMEOUT_MS
+      rememberDirs: request.rememberDirs, canRemember: request.canRemember, sessionGrant: request.sessionGrant }),
+    deadline: request.expiresAt ?? request.createdAt + APPROVAL_TIMEOUT_MS
   }
   return { ...question, approvalDigest: approvalDigest(question) }
 }
