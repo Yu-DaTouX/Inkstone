@@ -14,6 +14,7 @@ export interface AtomicWriteOptions {
   mode?: number
   syncDir?: boolean
   durable?: boolean
+  strictReplace?: boolean
 }
 
 async function syncDirectory(file: string): Promise<void> {
@@ -96,7 +97,7 @@ export async function atomicWriteFile(file: string, content: string, options: At
     await renameWithRetry(temp, file)
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
-    if (!code || !RETRY_CODES.has(code)) {
+    if (options.strictReplace || !code || !RETRY_CODES.has(code)) {
       await rm(temp, { force: true }).catch(() => undefined)
       throw error
     }

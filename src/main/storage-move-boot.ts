@@ -203,7 +203,7 @@ async function askLegacyMigrationChoice(plan: LegacyMigrationPlan): Promise<Lega
         `新位置：${plan.targetRoot}`,
         estimate ? `数据大小：约 ${size}` : '',
         '',
-        '迁移：把数据移到新位置，不额外占用空间。如果你不单独使用 pi 命令行，选这个即可。',
+        '迁移：不保留第二份数据。需要复制的目录会临时占用空间。如果不单独使用 pi 命令行，选这个即可。',
         `复制一份：旧位置的配置和会话原样保留，供 pi 命令行继续使用，但会多占约 ${extra}。之后两边各自独立，不再同步。`
       ].filter((line, i) => line || i === 3).join('\n')
       : [
@@ -211,7 +211,7 @@ async function askLegacyMigrationChoice(plan: LegacyMigrationPlan): Promise<Lega
         `To: ${plan.targetRoot}`,
         estimate ? `Size: about ${size}` : '',
         '',
-        'Move: relocate the data without using extra space. Choose this if you do not use the pi CLI on its own.',
+        'Move: relocate the data without keeping a second copy. Folders that must be copied use space temporarily. Choose this if you do not use the pi CLI on its own.',
         `Copy: keep the original config and sessions for the pi CLI, using about ${extra} more space. The two copies stay independent afterwards.`
       ].filter((line, i) => line || i === 3).join('\n'),
     buttons: zh ? ['迁移（推荐）', '复制一份'] : ['Move (recommended)', 'Copy'],

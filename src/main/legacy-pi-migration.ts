@@ -141,7 +141,12 @@ interface Totals {
   bytes: number
 }
 
-async function countFiles(path: string, skipTopLevel?: ReadonlySet<string>): Promise<Totals> {
+interface NestedLink {
+  entry: string
+  target: string | null
+}
+
+async function countFiles(path: string, skipTopLevel?: ReadonlySet<string>, links?: NestedLink[]): Promise<Totals> {
   let files = 0
   let bytes = 0
   const walk = async (current: string, depth: number): Promise<void> => {
@@ -156,7 +161,10 @@ async function countFiles(path: string, skipTopLevel?: ReadonlySet<string>): Pro
       const full = join(current, entry.name)
       try {
         const info = await lstat(full)
-        if (info.isSymbolicLink()) continue
+        if (info.isSymbolicLink()) {
+          if (links) links.push({ entry: relative(path, full), target: await readlink(full).catch(() => null) })
+          continue
+        }
         if (info.isDirectory()) await walk(full, depth + 1)
         else if (info.isFile()) {
           files++
@@ -183,6 +191,7 @@ interface Source extends Totals {
   // Real location to read from; differs from path when the entry is a junction/symlink.
   src: string
   linked: boolean
+  links: NestedLink[]
 }
 
 async function sourceOf(path: string, skipTopLevel?: ReadonlySet<string>): Promise<Source | null> {
@@ -202,7 +211,8 @@ async function sourceOf(path: string, skipTopLevel?: ReadonlySet<string>): Promi
       return null
     }
   }
-  return { name: basename(path), path, src, linked, ...(await countFiles(src, skipTopLevel)) }
+  const links: NestedLink[] = []
+  return { name: basename(path), path, src, linked, links, ...(await countFiles(src, skipTopLevel, links)) }
 }
 
 async function piSourcesOf(from: string): Promise<Source[]> {
@@ -223,7 +233,35 @@ function pathWithin(root: string, path: string): string | undefined {
   return isAbsolute(tail) || tail === '..' || tail.startsWith(`..${sep}`) ? undefined : tail
 }
 
-async function copyNestedLink(src: string, dst: string, mapTarget: (path: string) => string): Promise<void> {
+type LinkTargetMap = (path: string) => string
+
+function legacyDestination(root: string, name: string): string {
+  return name === 'yan' ? join(root, 'yan') : join(root, 'pi-agent', name)
+}
+
+function legacyLinkTargetMap(from: string, to: string, entries: readonly string[]): LinkTargetMap {
+  const moved = new Set(entries)
+  return (path) => {
+    const [name, ...tail] = pathWithin(from, path)?.split(sep) ?? []
+    return moved.has(name) ? join(legacyDestination(to, name), ...tail) : path
+  }
+}
+
+function mappedLinkTarget(src: string, dst: string, path: string, mapTarget: LinkTargetMap): string {
+  const tail = pathWithin(src, path)
+  return tail === undefined ? mapTarget(path) : join(dst, tail)
+}
+
+function canRenameSource(source: Source, dst: string, mapTarget: LinkTargetMap): boolean {
+  return !source.linked && source.links.every(({ entry, target }) => {
+    if (target === null) return false
+    const oldTarget = resolve(dirname(join(source.src, entry)), target)
+    const afterRename = resolve(dirname(join(dst, entry)), target)
+    return samePath(afterRename, mappedLinkTarget(source.src, dst, oldTarget, mapTarget))
+  })
+}
+
+async function copyNestedLink(src: string, dst: string, mapTarget: LinkTargetMap): Promise<void> {
   const original = await readlink(src)
   const resolved = mapTarget(resolve(dirname(src), original))
   const statIfPresent = (path: string) => stat(path).catch((error) => { if (!entryMissing(error)) throw error })
@@ -237,7 +275,7 @@ async function copyNestedLink(src: string, dst: string, mapTarget: (path: string
   await symlink(target, dst, type)
 }
 
-async function copyEntry(src: string, dst: string, onFile: (size: number) => void, mapTarget: (path: string) => string, skipTopLevel?: ReadonlySet<string>): Promise<void> {
+async function copyEntry(src: string, dst: string, onFile: (size: number) => void, mapTarget: LinkTargetMap, skipTopLevel?: ReadonlySet<string>): Promise<void> {
   const info = await lstat(src)
   mkdirSync(dirname(dst), { recursive: true })
   if (info.isFile()) {
@@ -253,10 +291,7 @@ async function copyEntry(src: string, dst: string, onFile: (size: number) => voi
       if (skipTopLevel?.has(basename(item)) && samePath(dirname(item), src)) return false
       const itemInfo = await lstat(item)
       if (itemInfo.isSymbolicLink()) {
-        await copyNestedLink(item, join(dst, relative(src, item)), (path) => {
-          const tail = pathWithin(src, path)
-          return tail === undefined ? mapTarget(path) : join(dst, tail)
-        })
+        await copyNestedLink(item, join(dst, relative(src, item)), (path) => mappedLinkTarget(src, dst, path, mapTarget))
         return false
       }
       if (itemInfo.isFile()) onFile(itemInfo.size)
@@ -362,8 +397,7 @@ async function setAsidePreexisting(to: string, journal: LegacyMigrationJournal, 
   writeLegacyRecord(progressFile, journal)
 }
 
-// Legacy data wins; anything the new location had that the legacy copy lacks comes back (an entry renamed over by an
-// earlier attempt whose rollback failed, or sessions created while the empty folder was open). The rest stays aside.
+// Legacy data wins. Restore entries absent from the migrated state and merge sessions with their attachments.
 async function restoreFromAside(aside: string, targetPi: string, targetYan: string): Promise<string[]> {
   const restored: string[] = []
   const asidePi = join(aside, 'pi-agent')
@@ -384,10 +418,34 @@ async function restoreFromAside(aside: string, targetPi: string, targetYan: stri
     }
   }
   const asideYan = join(aside, 'yan')
-  if (existsSync(asideYan) && !hasContent(targetYan)) {
-    rmSync(targetYan, { recursive: true, force: true })
-    await renameWithRetry(asideYan, targetYan)
-    restored.push('yan')
+  if (existsSync(asideYan)) {
+    if (!hasContent(targetYan)) {
+      rmSync(targetYan, { recursive: true, force: true })
+      await renameWithRetry(asideYan, targetYan)
+      restored.push('yan')
+    } else {
+      const count = await restoreAsideAttachments(join(asideYan, 'attachments'), join(targetYan, 'attachments'))
+      if (count) restored.push(`yan/attachments (${count} files)`)
+    }
+  }
+  return restored
+}
+
+async function restoreAsideAttachments(src: string, dst: string): Promise<number> {
+  const entry = (path: string) => lstat(path).catch((error) => { if (!entryMissing(error)) throw error })
+  if (!(await entry(src))?.isDirectory()) return 0
+  const files = (await readdir(src, { withFileTypes: true })).filter((item) => item.isFile())
+  if (files.length === 0) return 0
+  const target = await entry(dst)
+  if (target && !target.isDirectory()) throw new Error(pick(`附件目标不是普通目录：${dst}`, `The attachment destination is not a regular directory: ${dst}`))
+  mkdirSync(dst, { recursive: true })
+  let restored = 0
+  for (const { name } of files) {
+    const dest = join(dst, name)
+    if (await entry(dest)) continue
+    // Both paths are in the migration target; renaming leaves a complete file on either side if interrupted.
+    await renameWithRetry(join(src, name), dest)
+    restored++
   }
   return restored
 }
@@ -417,12 +475,15 @@ async function mergeAsideSessions(asideSessions: string, targetSessions: string)
 export async function estimateLegacyPiMigration(plan: LegacyMigrationPlan): Promise<LegacyMigrationEstimate> {
   const from = resolve(plan.legacySource)
   const to = resolve(plan.targetRoot)
-  const pi = (await piSourcesOf(from)).reduce((sum, source) => ({ files: sum.files + source.files, bytes: sum.bytes + source.bytes }), { files: 0, bytes: 0 })
+  const sources = await piSourcesOf(from)
+  const pi = sources.reduce((sum, source) => ({ files: sum.files + source.files, bytes: sum.bytes + source.bytes }), { files: 0, bytes: 0 })
   const yanSource = await sourceOf(join(from, 'yan'), SKIP_TOP_LEVEL)
-  const yan = yanSource ?? { files: 0, bytes: 0, linked: false }
+  const yan = yanSource ?? { files: 0, bytes: 0 }
   const freeBytes = availableSpaceBytes(to)
   const same = sameVolume(from, to)
-  const yanInPlace = yan.files > 0 && !yan.linked && same && freeBytes !== null && freeBytes < pi.bytes + yan.bytes + COPY_YAN_HEADROOM_BYTES
+  const mapLinkTarget = legacyLinkTargetMap(from, to, [...sources.map((source) => source.name), 'yan'])
+  const yanInPlace = !!yanSource && same && canRenameSource(yanSource, legacyDestination(to, 'yan'), mapLinkTarget) &&
+    freeBytes !== null && freeBytes < pi.bytes + yan.bytes + COPY_YAN_HEADROOM_BYTES
   return {
     piBytes: pi.bytes,
     piFiles: pi.files,
@@ -485,31 +546,33 @@ export async function runLegacyPiMigration(
     const currentEntries = [...piSources.map((source) => source.name), ...(yanSource ? ['yan'] : [])]
     originalEntries = journal ? journal.entries : currentEntries
     asideDir = journal?.asideDir
-    const destinationOf = (name: string): string => name === 'yan' ? targetYan : join(targetPi, name)
+    const checkInterruptedSessionTail = !!journal && !currentEntries.includes('sessions') && (journal.entries?.includes('sessions') ?? true)
     if (journal) {
-      const missing = (originalEntries ?? ['yan']).find((name) => !currentEntries.includes(name) && !existsSync(destinationOf(name)))
+      const missing = (originalEntries ?? ['yan']).find((name) => !currentEntries.includes(name) && !existsSync(legacyDestination(to, name)))
       if (missing) throw new Error(pick(`迁移记录中的 ${missing} 在新旧位置都找不到`, `Migration entry ${missing} is missing from both locations`))
       yanMovedInPlace = !yanSource && existsSync(targetYan)
     }
-    const migratedEntries = new Set(originalEntries ?? [...PI_AGENT_MIGRATE_ENTRIES, 'yan'])
-    const mapLinkTarget = (path: string): string => {
-      const [name, ...tail] = pathWithin(from, path)?.split(sep) ?? []
-      return migratedEntries.has(name) ? join(destinationOf(name), ...tail) : path
-    }
+    const mapLinkTarget = legacyLinkTargetMap(from, to, originalEntries ?? [...PI_AGENT_MIGRATE_ENTRIES, 'yan'])
     const piTotals = piSources.reduce((sum, source) => ({ files: sum.files + source.files, bytes: sum.bytes + source.bytes }), { files: 0, bytes: 0 })
     const yanTotals = yanSource ?? { files: 0, bytes: 0 }
 
     const freeBytes = availableSpaceBytes(to)
     // yan/ is Inkstone-only, so it is renamed in place on the same drive when the user chose move or space is tight;
     // in copy mode pi-agent/ is still copied so the standalone pi CLI keeps working.
+    const same = sameVolume(from, to)
+    const targetWillBeClear = (dir: 'pi-agent' | 'yan', path: string): boolean =>
+      !journal || journal.asidePending?.includes(dir) === true || !existsSync(path)
     const preferMoveYan =
-      !!yanSource && !yanSource.linked &&
-      sameVolume(legacyYan, to) &&
+      !!yanSource && same && targetWillBeClear('yan', targetYan) && canRenameSource(yanSource, targetYan, mapLinkTarget) &&
       (move || (freeBytes !== null && freeBytes < piTotals.bytes + yanTotals.bytes + COPY_YAN_HEADROOM_BYTES))
-    const renamePi = move && sameVolume(from, to)
-    const renamedPiBytes = renamePi ? piSources.filter((source) => !source.linked).reduce((sum, source) => sum + source.bytes, 0) : 0
+    const renamablePi = move && same ? piSources.filter((source) => {
+      const dst = join(targetPi, source.name)
+      return targetWillBeClear('pi-agent', dst) && canRenameSource(source, dst, mapLinkTarget)
+    }) : []
+    const renamePi = new Set(renamablePi)
+    const renamedPiBytes = renamablePi.reduce((sum, source) => sum + source.bytes, 0)
     const requiredCopyBytes = piTotals.bytes - renamedPiBytes + (preferMoveYan ? 0 : yanTotals.bytes)
-    log(`legacy plan pi=${piTotals.files}f/${piTotals.bytes}B linked=${piSources.filter((s) => s.linked).map((s) => s.name).join(',') || '-'} yan=${yanSource ? `${yanTotals.files}f/${yanTotals.bytes}B${yanSource.linked ? ' linked' : ''}` : 'none'} free=${freeBytes ?? '?'} sameVolume=${sameVolume(from, to)} renamePi=${renamePi} moveYan=${preferMoveYan}`)
+    log(`legacy plan pi=${piTotals.files}f/${piTotals.bytes}B linked=${piSources.filter((s) => s.linked).map((s) => s.name).join(',') || '-'} yan=${yanSource ? `${yanTotals.files}f/${yanTotals.bytes}B${yanSource.linked ? ' linked' : ''}` : 'none'} free=${freeBytes ?? '?'} sameVolume=${same} renamePi=${renamablePi.length} moveYan=${preferMoveYan}`)
 
     if (freeBytes !== null && requiredCopyBytes + MIN_FREE_MARGIN_BYTES > freeBytes) {
       const needGb = ((requiredCopyBytes + MIN_FREE_MARGIN_BYTES) / 1024 ** 3).toFixed(2)
@@ -549,7 +612,7 @@ export async function runLegacyPiMigration(
 
     for (const source of piSources) {
       const dst = join(targetPi, source.name)
-      if (renamePi && !source.linked && !existsSync(dst)) {
+      if (renamePi.has(source) && !existsSync(dst)) {
         step = `rename pi/${source.name}`
         try {
           await renameWithRetry(source.path, dst)
@@ -627,7 +690,8 @@ export async function runLegacyPiMigration(
     if (linkedSessions) oldSessions.push(linkedSessions.src)
     await rebaseDataRoot({
       oldRoots: { sessions: oldSessions, yan: oldYans, piAgent: [...oldAgents] },
-      newRoots: { sessions: join(targetPi, 'sessions'), yan: targetYan, piAgent: targetPi }
+      newRoots: { sessions: join(targetPi, 'sessions'), yan: targetYan, piAgent: targetPi },
+      checkInterruptedSessionTail
     })
 
     report({ phase: 'cleanup' })

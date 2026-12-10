@@ -23,6 +23,7 @@ export const writeFile = async (path, ...rest) => {
 }
 export async function rename(from, to) {
   log().push('rename:' + name(from) + '>' + name(to))
+  if (to === globalThis.__refuseReplace) throw Object.assign(new Error('replace refused'), { code: 'EEXIST' })
   return real.rename(from, to)
 }
 export async function open(path, ...rest) {
@@ -87,6 +88,20 @@ try {
     assert.ok(!globalThis.__fsLog.some((entry) => entry.startsWith('rename:')))
     assert.equal(await readFile(target, 'utf8'), 'old')
     assert.deepEqual((await readdir(root)).filter((n) => n.endsWith('.tmp')), [])
+  })
+  await check('strictReplace：替换失败也不会把唯一的原件挪成备份再重试', async () => {
+    const target = join(root, 'strict.json')
+    await atomicWriteFile(target, 'old')
+    globalThis.__fsLog = []
+    globalThis.__refuseReplace = target
+    try {
+      await assert.rejects(() => atomicWriteFile(target, 'new', { durable: true, strictReplace: true }), /replace refused/)
+    } finally {
+      delete globalThis.__refuseReplace
+    }
+    assert.deepEqual(globalThis.__fsLog.filter((entry) => entry.startsWith('rename:')), ['rename:strict.json.tmp>strict.json'])
+    assert.equal(await readFile(target, 'utf8'), 'old')
+    assert.deepEqual((await readdir(root)).filter((n) => n.startsWith('strict.json.')), [])
   })
 } finally {
   await rm(root, { recursive: true, force: true }).catch(() => undefined)

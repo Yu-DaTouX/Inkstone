@@ -1,7 +1,9 @@
 import { existsSync, realpathSync } from 'node:fs'
-import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { lstat, readdir, readFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileUrl } from '../shared/file-url'
+import { pick } from '../shared/ui-lang'
+import { atomicWriteFile } from './atomic-write'
 
 export interface RebasePrefixPair {
   from: string
@@ -20,6 +22,7 @@ export interface RebaseDataRootInput {
     piAgent: string
   }
   cleanMachinePaths?: boolean
+  checkInterruptedSessionTail?: boolean
 }
 
 function slash(value: string): string {
@@ -140,17 +143,30 @@ function sanitizeCrossMachineDesktop(doc: Record<string, unknown>, newYanDir: st
   return next
 }
 
+async function readRebaseFile(file: string, maxBytes = Infinity): Promise<{ raw: string; mode: number } | null> {
+  try {
+    const info = await lstat(file)
+    if (!info.isFile() || info.size > maxBytes) return null
+    return { raw: await readFile(file, 'utf8'), mode: info.mode & 0o777 }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
+  }
+}
+
+function replaceRebasedFile(file: string, content: string, mode: number): Promise<void> {
+  // For a renamed session the destination may be the only copy; never move it aside.
+  return atomicWriteFile(file, content, { mode, durable: true, syncDir: true, strictReplace: true })
+}
+
 async function rewriteJsonFile(
   file: string,
   pairs: readonly RebasePrefixPair[],
   transform?: (doc: Record<string, unknown>) => Record<string, unknown>
 ): Promise<boolean> {
-  let raw: string
-  try {
-    raw = await readFile(file, 'utf8')
-  } catch {
-    return false
-  }
+  const existing = await readRebaseFile(file)
+  if (!existing) return false
+  const { raw, mode } = existing
   let parsed: unknown
   try {
     parsed = JSON.parse(raw.replace(/^\uFEFF/, ''))
@@ -163,7 +179,7 @@ async function rewriteJsonFile(
   }
   const serialized = `${JSON.stringify(updated, null, 2)}\n`
   if (serialized === raw || JSON.stringify(updated) === JSON.stringify(parsed)) return false
-  await writeFile(file, serialized, 'utf8')
+  await replaceRebasedFile(file, serialized, mode)
   return true
 }
 
@@ -177,12 +193,19 @@ function rebaseNeedles(pairs: readonly RebasePrefixPair[]): string[] {
   return [...out]
 }
 
-async function rewriteJsonlFile(file: string, pairs: readonly RebasePrefixPair[], needles: readonly string[]): Promise<boolean> {
-  let raw: string
-  try {
-    raw = await readFile(file, 'utf8')
-  } catch {
-    return false
+async function rewriteJsonlFile(file: string, pairs: readonly RebasePrefixPair[], needles: readonly string[], checkInterruptedTail: boolean): Promise<boolean> {
+  const existing = await readRebaseFile(file, 256 * 1024 * 1024)
+  if (!existing) return false
+  const { raw, mode } = existing
+  if (checkInterruptedTail && !raw.endsWith('\n')) {
+    const tail = raw.slice(raw.lastIndexOf('\n') + 1).trim()
+    if (tail) {
+      try {
+        JSON.parse(tail)
+      } catch {
+        throw new Error(pick(`续迁发现会话末尾不完整，已保留原件：${file}`, `Cannot resume migration: the session ends with an incomplete record and was left untouched: ${file}`))
+      }
+    }
   }
   if (needles.length) {
     const lowerAll = raw.toLowerCase()
@@ -207,7 +230,7 @@ async function rewriteJsonlFile(file: string, pairs: readonly RebasePrefixPair[]
     }
   })
   if (!changed) return false
-  await writeFile(file, out.join('\n'), 'utf8')
+  await replaceRebasedFile(file, out.join('\n'), mode)
   return true
 }
 
@@ -266,9 +289,7 @@ export async function rebaseDataRoot(input: RebaseDataRootInput): Promise<{ upda
 
   const needles = rebaseNeedles(pairs)
   for (const file of await walkFiles(input.newRoots.sessions, (p) => p.endsWith('.jsonl'))) {
-    const info = await stat(file).catch(() => null)
-    if (!info || info.size > 256 * 1024 * 1024) continue
-    if (await rewriteJsonlFile(file, pairs, needles)) updatedFiles++
+    if (await rewriteJsonlFile(file, pairs, needles, input.checkInterruptedSessionTail === true)) updatedFiles++
   }
 
   // Ensure parent dir references for windows-mcp toml files remain valid if desktop was moved

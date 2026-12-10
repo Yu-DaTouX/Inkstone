@@ -2,6 +2,7 @@ import './lib/test-isolate.mjs'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { withTestDir } from './lib/test-env.mjs'
 import { runSuite } from './lib/test-suite.mjs'
 
@@ -175,13 +176,24 @@ await runSuite(import.meta.url, async (ok, compile) => {
       await mkdir(join(to4, 'yan'), { recursive: true })
       await mkdir(join(to4, 'pi-agent', 'sessions', '--p--'), { recursive: true })
       await writeFile(join(to4, 'yan', 'desktop.json'), JSON.stringify({ empty: true }), 'utf8')
-      await writeFile(join(to4, 'pi-agent', 'sessions', '--p--', 'new.jsonl'), '{"type":"session","id":"new"}\n', 'utf8')
+      const oldAttachments = join(legacy4, 'yan', 'attachments')
+      const newAttachments = join(to4, 'yan', 'attachments')
+      await mkdir(oldAttachments, { recursive: true })
+      await mkdir(newAttachments, { recursive: true })
+      await writeFile(join(oldAttachments, 'same.png'), 'legacy-wins')
+      await writeFile(join(newAttachments, 'same.png'), 'keep-in-backup')
+      await writeFile(join(newAttachments, 'new.png'), 'new-image')
+      const newSession = join(to4, 'pi-agent', 'sessions', '--p--', 'new.jsonl')
+      const newImageUrl = pathToFileURL(join(newAttachments, 'new.png')).href
+      await writeFile(newSession, JSON.stringify({ type: 'message', message: { role: 'user', content: [{ type: 'image', url: newImageUrl }] } }) + '\n', 'utf8')
       await writeFile(join(to4, 'pi-agent', 'models.json'), '{"fromNew":true}', 'utf8')
       const plan4 = pathsMod.resolveLegacyMigrationTarget(legacy4, to4)
       const healed = await migMod.runLegacyPiMigration(plan4, undefined, 'move')
       ok(healed.ok === true && !!healed.asideDir, '新位置已有数据时仍能迁移，原有内容挪到一旁', JSON.stringify(healed))
       ok(JSON.parse(await readFile(join(to4, 'yan', 'desktop.json'), 'utf8')).real === true, '旧 desktop.json 生效，不被空目录生成的那份覆盖')
-      ok(existsSync(join(to4, 'pi-agent', 'sessions', '--p--', 'old.jsonl')) && existsSync(join(to4, 'pi-agent', 'sessions', '--p--', 'new.jsonl')), '旧会话迁入，空目录期间新建的会话也并回')
+      ok(existsSync(join(to4, 'pi-agent', 'sessions', '--p--', 'old.jsonl')) && existsSync(newSession), '旧会话迁入，空目录期间新建的会话也并回')
+      ok((await readFile(newSession, 'utf8')).includes(newImageUrl) && await readFile(join(newAttachments, 'new.png'), 'utf8') === 'new-image', '并回来的会话仍能按原地址读取附件')
+      ok(await readFile(join(newAttachments, 'same.png'), 'utf8') === 'legacy-wins' && await readFile(join(healed.asideDir, 'yan', 'attachments', 'same.png'), 'utf8') === 'keep-in-backup', '同名附件不覆盖，另一份仍留在迁移备份内')
       ok(await readFile(join(to4, 'pi-agent', 'auth.json'), 'utf8') === '{"legacy":true}' && await readFile(join(to4, 'pi-agent', 'models.json'), 'utf8') === '{"fromNew":true}', '旧位置有的文件用旧的，只有新位置才有的文件补回')
       ok(JSON.parse(await readFile(join(healed.asideDir, 'yan', 'desktop.json'), 'utf8')).empty === true, '被替换的 desktop.json 留在备份目录，没有删除')
       ok(existsSync(join(to4, '.inkstone-migrated.json')) && !existsSync(join(to4, '.inkstone-migrating.json')), '完成后写迁移标记并清掉进行中记录')
@@ -241,6 +253,23 @@ await runSuite(import.meta.url, async (ok, compile) => {
       ok(copied.ok && copied.choice === 'move' && !existsSync(join(legacy7, 'skills')), '续迁沿用原选择，在复制核对后才删除源技能目录', JSON.stringify(copied))
       ok(await readFile(join(target7, 'pi-agent', 'skills', 'external', 'SKILL.md'), 'utf8') === 'external' && existsSync(join(externalSkill, 'SKILL.md')), '复制回退保留指向外部的嵌套联接及其目标')
       ok(await readFile(join(target7, 'pi-agent', 'skills', 'internal', 'SKILL.md'), 'utf8') === 'internal', '指向被搬动目录的嵌套联接改指新位置')
+
+      const legacy8 = join(root, 'home8', '.pi', 'agent')
+      const target8 = join(root, 'home8', '.inkstone')
+      const prompts8 = join(legacy8, 'prompts', 'shared')
+      const skills8 = join(legacy8, 'skills')
+      const yan8 = join(legacy8, 'yan')
+      await mkdir(prompts8, { recursive: true })
+      await mkdir(skills8, { recursive: true })
+      await mkdir(yan8, { recursive: true })
+      await writeFile(join(prompts8, 'guide.md'), 'shared')
+      await writeFile(join(yan8, 'desktop.json'), '{}')
+      await symlink(prompts8, join(skills8, 'linked-guide'), 'junction')
+      await symlink(prompts8, join(yan8, 'linked-guide'), 'junction')
+      const directMove = await migMod.runLegacyPiMigration(pathsMod.resolveLegacyMigrationTarget(legacy8, target8), undefined, 'move')
+      ok(directMove.ok && !existsSync(skills8) && !existsSync(yan8), '同盘迁移确认完整后不在旧位置留副本', JSON.stringify(directMove))
+      ok(await readFile(join(target8, 'pi-agent', 'skills', 'linked-guide', 'guide.md'), 'utf8') === 'shared', '同盘迁移保住 pi 目录里指向另一个迁移目录的联接')
+      ok(await readFile(join(target8, 'yan', 'linked-guide', 'guide.md'), 'utf8') === 'shared', '砚的 yan 目录同样保住内部迁移联接')
     })
   } finally {
     restoreEnv()
