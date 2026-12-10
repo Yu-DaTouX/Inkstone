@@ -9,7 +9,7 @@ const root = await mkdtemp(join(tmpdir(), 'inkstone-imports-'))
 const main = join(root, 'out', 'main')
 await mkdir(main, { recursive: true })
 try {
-  await writeFile(join(main, 'index.js'), "import 'electron'; import 'node:fs'; import 'path'; import './worker.js'")
+  await writeFile(join(main, 'index.js'), "import 'electron'; import 'node:original-fs'; import 'node:fs'; import 'path'; import './worker.js'")
   await writeFile(join(main, 'worker.js'), "export const load = () => import('@example/reader/worker')")
   await assert.rejects(assertMainRuntimeImports(root, []), /@example\/reader\/worker/)
   const imports = await assertMainRuntimeImports(root, ['node_modules/@example/reader/**'])
@@ -25,7 +25,7 @@ try {
     "import { createRequire } from 'node:module'",
     'const requireModule = createRequire(import.meta.url)',
     "export const render = () => requireModule('@xterm/headless')",
-    "export const builtin = () => requireModule('node:fs') && requireModule('./local.cjs') && requireModule('electron')",
+    "export const builtin = () => requireModule('node:fs') && requireModule('./local.cjs') && requireModule('electron') && requireModule('original-fs')",
     "export const pdf = () => createRequire(import.meta.url).resolve('pdfjs-dist/package.json')",
     "export const other = (require) => require('not-from-create-require')"
   ].join('\n'))

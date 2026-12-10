@@ -1,6 +1,6 @@
+import { runSuite } from './lib/test-suite.mjs'
 import { join } from 'node:path'
 import { withTestDir } from './lib/test-env.mjs'
-import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   await withTestDir('inkstone-custom-provider-sync-', async (root) => {

@@ -1,8 +1,8 @@
+import { runSuite } from './lib/test-suite.mjs'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { withTestDir } from './lib/test-env.mjs'
-import { runSuite } from './lib/test-suite.mjs'
 
 const fault = {
   name: 'migration-write-fault',

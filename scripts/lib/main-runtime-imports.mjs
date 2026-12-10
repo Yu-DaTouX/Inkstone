@@ -6,6 +6,10 @@ import { join } from 'node:path'
 const CREATE_REQUIRE_CALL = String.raw`createRequire\s*\((?:[^()]|\([^()]*\))*\)`
 const SPECIFIER = String.raw`\s*\(\s*(['"\x60])([^'"\x60$\\]+)\1`
 
+function isRuntimeBuiltin(specifier) {
+  return isBuiltin(specifier) || specifier === 'electron' || specifier === 'original-fs' || specifier === 'node:original-fs'
+}
+
 function escapeRegExp(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
@@ -20,7 +24,7 @@ export function findRuntimeRequires(source) {
   for (const pattern of callees) {
     for (const match of source.matchAll(pattern)) {
       const specifier = match[2]
-      if (specifier.startsWith('.') || specifier.startsWith('/') || specifier === 'electron' || isBuiltin(specifier)) continue
+      if (specifier.startsWith('.') || specifier.startsWith('/') || isRuntimeBuiltin(specifier)) continue
       found.add(specifier)
     }
   }
@@ -63,7 +67,7 @@ export async function assertMainRuntimeImports(projectDir, filePatterns) {
     logLevel: 'silent'
   })
   const staticImports = Object.values(result.metafile.inputs).flatMap(input =>
-    input.imports.filter(item => item.external && item.path !== 'electron' && !isBuiltin(item.path)).map(item => item.path)
+    input.imports.filter(item => item.external && !isRuntimeBuiltin(item.path)).map(item => item.path)
   )
   const imports = [...new Set([...staticImports, ...await collectRuntimeRequires(mainDir, ['.js'])])]
   const missing = missingFromPackage(imports, filePatterns)

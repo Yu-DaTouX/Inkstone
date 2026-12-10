@@ -182,7 +182,15 @@ globalThis.__yanUpdater = autoUpdater
           }
           if (path === './data-backup') return { contents: 'export const createUpdateAutoBackup = async () => { throw new Error("测试不应走默认备份") }' }
           if (path === './sessions') return { contents: "export const SESSIONS_DIR = '/nonexistent-sessions'" }
-          return { contents: "export const YAN_DIR = '/nonexistent-yan'; export const PI_AGENT_DIR = '/nonexistent-pi'; export const AUTO_BACKUPS_DIR = '/nonexistent-auto'; export const IS_PORTABLE = false" }
+          return { contents: `
+export const YAN_DIR = '/nonexistent-yan'
+export const PI_AGENT_DIR = '/nonexistent-pi'
+export const AUTO_BACKUPS_DIR = '/nonexistent-auto'
+export const IS_PORTABLE = false
+export const PORTABLE_DATA_DIR = undefined
+export const hasExplicitDataDirOverride = () => false
+export const inkstoneControlDir = () => globalThis.__yanUpdateModel.directory
+` }
         })
       }
     }
