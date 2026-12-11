@@ -33,8 +33,11 @@ export function MenuPopup({
   side = "bottom",
   anchor,
   testId,
+  fullHeight = false,
   ...props
 }: MenuPrimitive.Popup.Props & {
+  /** 不设 24rem 上限，只受窗口可用高度限制（新建面板这类要一屏看全的菜单） */
+  fullHeight?: boolean;
   align?: MenuPrimitive.Positioner.Props["align"];
   sideOffset?: MenuPrimitive.Positioner.Props["sideOffset"];
   alignOffset?: MenuPrimitive.Positioner.Props["alignOffset"];
@@ -63,7 +66,7 @@ export function MenuPopup({
           data-testid={testId}
           {...props}
         >
-          <div className="max-h-[min(var(--available-height),24rem)] w-full overflow-y-auto p-1 has-data-checkable:**:data-[slot=menu-item]:not-data-checkable:ps-8 has-data-checkable:**:data-[slot=menu-sub-trigger]:ps-8">
+          <div className={cn(fullHeight ? "max-h-(--available-height)" : "max-h-[min(var(--available-height),24rem)]", "w-full overflow-y-auto p-1 has-data-checkable:**:data-[slot=menu-item]:not-data-checkable:ps-8 has-data-checkable:**:data-[slot=menu-sub-trigger]:ps-8")}>
             {children}
           </div>
         </MenuPrimitive.Popup>
