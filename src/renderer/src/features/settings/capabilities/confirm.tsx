@@ -7,10 +7,10 @@ import {
   type ReactElement,
   type ReactNode
 } from 'react'
-import { ConfirmDialog, Notice } from '../../../ui'
+import { SettingsConfirm } from '../coss/dialogs'
+import { SettingsAlert } from '../coss/kit'
 import { useT } from '../../../i18n'
 import { runConfirmAction } from './confirm-action'
-import './confirm.css'
 
 interface ConfirmOptions {
   title: string
@@ -77,8 +77,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }): ReactEle
     <ConfirmContext.Provider value={value}>
       {children}
       {pending ? (
-        <ConfirmDialog
-          overlayClassName="settings-confirm-overlay"
+        <SettingsConfirm
           size="md"
           isOpen
           onOpenChange={(open) => {
@@ -93,15 +92,13 @@ export function ConfirmProvider({ children }: { children: ReactNode }): ReactEle
           closeOnConfirm={false}
           onConfirm={() => void accept()}
         >
-          {pending.body ? <p className="settings-confirm-desc caps-confirm-body">{pending.body}</p> : null}
-          {pending.detail ? <pre className="caps-confirm-detail">{pending.detail}</pre> : null}
+          {pending.body ? <p className="m-0 whitespace-pre-wrap text-muted-foreground text-sm [overflow-wrap:anywhere]">{pending.body}</p> : null}
+          {pending.detail ? <pre className="m-0 max-h-[260px] overflow-auto whitespace-pre-wrap rounded-md bg-(--sunken) p-2 font-(family-name:--font-mono) text-muted-foreground text-xs [overflow-wrap:anywhere]">{pending.detail}</pre> : null}
           {pending.extra}
           {error ? (
-            <Notice tone="fail" compact>
-              {error}
-            </Notice>
+            <SettingsAlert tone="error">{error}</SettingsAlert>
           ) : null}
-        </ConfirmDialog>
+        </SettingsConfirm>
       ) : null}
     </ConfirmContext.Provider>
   )

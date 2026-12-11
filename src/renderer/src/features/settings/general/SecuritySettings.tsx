@@ -3,7 +3,7 @@ import { useI18n, useT } from '../../../i18n'
 import { PERMISSION_MODES, normalizePermissionMode, type PermissionMode } from '../../../../../shared/approval'
 import type { PinnedNetworkStatus } from '../../../../../shared/ipc'
 import { useStore } from '../../../state/store'
-import { ConfirmDialog } from '../../../ui'
+import { SettingsConfirm } from '../coss/dialogs'
 import { generalText } from './general-text'
 import { permissionNeedsConfirm } from './general-model'
 import {
@@ -182,8 +182,7 @@ export function SecuritySettings(): ReactElement {
 
       <PiProjectTrustGroup title={labels.groupSecurityProjects} />
 
-      <ConfirmDialog
-        overlayClassName="settings-confirm-overlay"
+      <SettingsConfirm
         isOpen={confirmAll}
         onOpenChange={setConfirmAll}
         title={text.securityAllConfirmTitle}

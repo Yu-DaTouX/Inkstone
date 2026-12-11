@@ -12,7 +12,7 @@ import { useT } from '../../../i18n'
 import { refreshModelsAfterRestart } from '../../../state/refresh-models'
 import { mergeDiscoveredModels } from './models-model'
 import { getSettingReveal, subscribeSettingReveal } from '../search/search-model'
-import { ConfirmDialog } from '../../../ui'
+import { SettingsConfirm } from '../coss/dialogs'
 import { Spinner } from '../../../ui-coss/spinner'
 import { Badge, Button, Input, SettingsAlert, SettingsCard, SettingsEmpty, SettingsFold, SettingsInlineAlert, SettingsLine, SettingsSelect, SettingsSwitch, type ChoiceOption } from '../coss/kit'
 
@@ -538,8 +538,7 @@ export function CustomEndpointSettings(): ReactElement {
       ) : null}
 
       {pendingRemove ? (
-        <ConfirmDialog
-          overlayClassName="settings-confirm-overlay"
+        <SettingsConfirm
           isOpen
           onOpenChange={(open) => {
             if (!open) setPendingRemove(null)
@@ -557,8 +556,7 @@ export function CustomEndpointSettings(): ReactElement {
       ) : null}
 
       {pendingShrink ? (
-        <ConfirmDialog
-          overlayClassName="settings-confirm-overlay"
+        <SettingsConfirm
           isOpen
           onOpenChange={(open) => {
             if (!open) setPendingShrink(null)
@@ -577,7 +575,7 @@ export function CustomEndpointSettings(): ReactElement {
               {t('customApi.shrinkConfirm', { provider: item.provider, before: item.before, after: item.after })}
             </p>
           ))}
-        </ConfirmDialog>
+        </SettingsConfirm>
       ) : null}
     </SettingsFold>
   )

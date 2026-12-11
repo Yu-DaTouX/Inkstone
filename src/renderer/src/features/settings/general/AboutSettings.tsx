@@ -3,7 +3,7 @@ import { useI18n, useT } from '../../../i18n'
 import { BUILD_INFO, formatBuildTime } from '../../../../../shared/build-info'
 import type { AppUpdateStatus } from '../../../../../shared/app-update'
 import { useStore } from '../../../state/store'
-import { ConfirmDialog } from '../../../ui'
+import { SettingsConfirm } from '../coss/dialogs'
 import { ExternalLink } from '../../../ui/icons'
 import { settingsText } from '../settings-text'
 import { generalText, type GeneralText } from './general-text'
@@ -314,8 +314,7 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
         <FrictionSetting />
       </SettingsCard>
 
-      <ConfirmDialog
-        overlayClassName="settings-confirm-overlay"
+      <SettingsConfirm
         isOpen={confirmInstall}
         onOpenChange={setConfirmInstall}
         title={text.aboutUpdateInstall}

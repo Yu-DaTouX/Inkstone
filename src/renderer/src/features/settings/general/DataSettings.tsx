@@ -3,7 +3,7 @@ import { useI18n } from '../../../i18n'
 import type { AttachmentUsage, IncompleteRestoreView, StorageInfoView, SubagentStorageUsage } from '../../../../../shared/ipc'
 import { BACKUP_PART_LABELS, type AutoBackupEntry, type BackupAction, type BackupActionOptions, type BackupProgress, type BackupSummary } from '../../../../../shared/data-backup'
 import { useStore } from '../../../state/store'
-import { ConfirmDialog } from '../../../ui'
+import { SettingsConfirm } from '../coss/dialogs'
 import { Archive, ArchiveRestore, ArrowRightLeft, Download, Eye, FolderOpen, ShieldCheck, Trash2, Upload, X } from '../../../ui/icons'
 import { generalText, type GeneralText } from './general-text'
 import { devicesDataText } from './devices-data-text'
@@ -157,7 +157,7 @@ function AttachmentsRow(): ReactElement {
       >
         {note ? <MessageLine tone={note.tone} text={note.text} testId="v3-data-attachments-note" /> : null}
       </Entry>
-      <ConfirmDialog
+      <SettingsConfirm
         isOpen={confirming}
         onOpenChange={setConfirming}
         title={t('pkg.attachClean')}
@@ -168,7 +168,7 @@ function AttachmentsRow(): ReactElement {
         data-testid="v3-data-attachments-confirm"
       >
         {size}
-      </ConfirmDialog>
+      </SettingsConfirm>
     </>
   )
 }

@@ -4,7 +4,7 @@ import type { MessageKey } from '../../../i18n'
 import type { PluginCatalogEntry, PluginCatalogText } from '../../../../../shared/plugin-catalog'
 import type { MinecraftPluginResult, MinecraftPluginStatus } from '../../../../../shared/plugin-market'
 import { Download, RefreshCw, Trash2 } from '../../../ui/icons'
-import { Checkbox } from '../../../ui'
+import { SettingsCheckbox } from '../coss/dialogs'
 import { SettingsSubLine, SettingsSwitch } from '../coss/kit'
 import { notifyMcpSettingsChanged } from '../../../state/mcp-settings'
 import { useConfirm } from './confirm'
@@ -94,7 +94,7 @@ export function MinecraftPluginRow({ entry, copy }: { entry: PluginCatalogEntry;
       detail: t('mcPlugin.installConfirm', { dir: status?.pluginDir ?? '', version }),
       confirmLabel: t(primaryLabel),
       tone: 'default',
-      extra: status?.configured && !status.split && updatable ? <Checkbox onChange={(value) => { keepDev = value }}>{t('mcPlugin.keepDev')}</Checkbox> : undefined,
+      extra: status?.configured && !status.split && updatable ? <SettingsCheckbox onChange={(value) => { keepDev = value }}>{t('mcPlugin.keepDev')}</SettingsCheckbox> : undefined,
       action: () => run('install', 'mcPlugin.installedOk', releaseKey, keepDev)
     })
   }
