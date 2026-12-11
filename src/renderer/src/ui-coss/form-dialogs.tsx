@@ -1,7 +1,11 @@
 import './coss.css'
 import { useId, useRef, useState, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 import { Button } from './button'
+import { Radio } from '@base-ui/react/radio'
+import { RadioGroup } from '@base-ui/react/radio-group'
 import { Checkbox } from './checkbox'
+import { SegmentedControl, SegmentedControlItem } from './segmented-control'
+import { Switch } from './switch'
 import { Input } from './input'
 import { Textarea } from './textarea'
 import {
@@ -203,6 +207,60 @@ export function CheckboxField({
   )
 }
 
+/** 开关 + 文字标签，整行可点 */
+export function SwitchField({
+  checked,
+  onChange,
+  disabled,
+  testId,
+  children
+}: {
+  checked: boolean
+  onChange: (checked: boolean) => void
+  disabled?: boolean
+  testId?: string
+  children: ReactNode
+}): ReactElement {
+  return (
+    <label className={cn('inline-flex items-center gap-2 text-sm', disabled ? 'opacity-64' : 'cursor-default')} data-coss="">
+      <Switch checked={checked} onCheckedChange={(value) => onChange(value)} disabled={disabled} data-testid={testId} />
+      <span>{children}</span>
+    </label>
+  )
+}
+
+/** 2–3 个短选项的单选分段控件；fill 时占满一行、各段等宽 */
+export function SegmentedChoice<T extends string>({
+  label,
+  value,
+  options,
+  disabled,
+  fill = false,
+  onChange
+}: {
+  label: string
+  value: T
+  options: readonly { value: T; label: ReactNode; testId?: string }[]
+  disabled?: boolean
+  fill?: boolean
+  onChange: (value: T) => void
+}): ReactElement {
+  return (
+    <SegmentedControl
+      aria-label={label}
+      className={fill ? 'w-full' : undefined}
+      size="sm"
+      render={<RadioGroup value={value} disabled={disabled} onValueChange={(next) => onChange(next as T)} />}
+    >
+      {options.map((option) => (
+        <SegmentedControlItem key={option.value} className={fill ? 'grow' : undefined} render={<Radio.Root value={option.value} data-testid={option.testId} />}>
+          {option.label}
+        </SegmentedControlItem>
+      ))}
+    </SegmentedControl>
+  )
+}
+
 /** 表单里的一项：标签在上，输入框占满一行，提示在下（一行以内） */
 export function FormField({
   label,
@@ -221,10 +279,15 @@ export function FormField({
   addon,
   onEnter,
   name,
+  error,
+  className,
   'data-testid': testId
 }: {
   label: ReactNode
   hint?: ReactNode
+  /** 非空时输入框标红，并用这句代替提示 */
+  error?: ReactNode
+  className?: string
   value: string
   onChange: (value: string) => void
   disabled?: boolean
@@ -246,6 +309,7 @@ export function FormField({
 }): ReactElement {
   const id = useId()
   const hintId = `${id}-hint`
+  const note = error != null && error !== false ? error : hint
   const common = {
     id,
     name,
@@ -257,11 +321,12 @@ export function FormField({
     disabled,
     readOnly,
     className: mono ? 'font-mono' : undefined,
-    'aria-describedby': hint != null ? hintId : undefined,
+    'aria-describedby': note != null ? hintId : undefined,
+    'aria-invalid': error != null && error !== false ? true : undefined,
     'data-testid': testId
   }
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className={cn('flex min-w-0 flex-col gap-1.5', className)}>
       <label htmlFor={id} className="font-medium text-sm">
         {label}
       </label>
@@ -282,9 +347,9 @@ export function FormField({
           {addon}
         </div>
       )}
-      {hint != null ? (
-        <p id={hintId} className="m-0 text-muted-foreground text-xs">
-          {hint}
+      {note != null ? (
+        <p id={hintId} className={cn('m-0 text-xs', note === hint ? 'text-muted-foreground' : 'text-destructive-foreground')}>
+          {note}
         </p>
       ) : null}
     </div>
