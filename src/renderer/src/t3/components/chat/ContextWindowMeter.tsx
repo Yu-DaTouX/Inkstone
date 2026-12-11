@@ -1,9 +1,9 @@
 import { Minimize2Icon } from "../../../ui/icons";
-import { DialogTrigger } from "react-aria-components";
 
 import { useT } from "../../../i18n";
 import { formatContextWindowTokens, type ContextWindowSnapshot } from "../../adapters/context";
-import { Button, IconButton, Popover } from "../../../ui";
+import { Button, IconButton } from "../../../ui";
+import { Popover, PopoverPopup, useAnchoredPopover } from "../../../ui-coss/popover";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { formatContextWindowCost } from "./ContextWindowMeter.logic";
 import "./ContextWindowMeter.css";
@@ -38,10 +38,11 @@ export function ContextWindowMeter(props: {
   const usageColor = isOverloaded
     ? "var(--fail)"
     : "color-mix(in oklab, var(--fg3) 72%, transparent)";
+  const pop = useAnchoredPopover();
 
   return (
-    <DialogTrigger>
-          <IconButton data-t3-btn variant="ghost" size="md" className="t3-ctx-meter" data-testid="composer-context-meter" aria-label={
+    <>
+          <IconButton ref={pop.anchorRef} aria-haspopup="dialog" aria-expanded={pop.open} onPress={pop.toggle} data-t3-btn variant="ghost" size="md" className="t3-ctx-meter" data-testid="composer-context-meter" aria-label={
               usage.maxTokens !== null && usedPercentage
                 ? t("composer.t3.contextUsageAria", { pct: usedPercentage })
                 : t("composer.t3.contextTokensAria", {
@@ -77,13 +78,15 @@ export function ContextWindowMeter(props: {
               </svg>
             </span>
           </IconButton>
-      <Popover
+      <Popover open={pop.open} onOpenChange={pop.onOpenChange}>
+      <PopoverPopup
         {...composerFloatingLayerProps}
-        variant="panel"
-        placement="top end"
-        offset={4}
+        anchor={pop.anchorRef}
+        side="top"
+        align="end"
+        padding="none"
         className="t3-ctx-popover"
-        data-testid="composer-context-popover"
+        testId="composer-context-popover"
       >
         <div className="t3-ctx-popover__body">
           <div className="t3-ctx-popover__head">
@@ -160,8 +163,9 @@ export function ContextWindowMeter(props: {
             </>
           ) : null}
         </div>
+      </PopoverPopup>
       </Popover>
-    </DialogTrigger>
+    </>
   );
 }
 

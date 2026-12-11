@@ -116,6 +116,26 @@ interface AnchoredChangeDetails {
 }
 
 /**
+ * 关闭是因为点了（或焦点移到）定位按钮时取消这次关闭并返回 true，交给按钮自己切换开关。
+ * 开关状态由外部管理（受控 open）时直接在 onOpenChange 里先调它。
+ */
+export function keepOpenForAnchor(
+  anchorRef: React.RefObject<Element | null>,
+  next: boolean,
+  details: AnchoredChangeDetails,
+): boolean {
+  if (next || (details.reason !== "outside-press" && details.reason !== "focus-out")) return false;
+  // 焦点移到触发按钮上（关闭原因是 focus-out）也算点了按钮
+  const related = details.event instanceof FocusEvent ? details.event.relatedTarget : null;
+  const target = related ?? details.event.target;
+  if (target instanceof Node && anchorRef.current?.contains(target)) {
+    details.cancel();
+    return true;
+  }
+  return false;
+}
+
+/**
  * 由砚自己的按钮（react-aria Button）开关、用 anchor 定位的弹出层状态。
  * 点触发按钮时 Base UI 会先当成点在外面（或焦点移出）关掉，按钮再把它打开；这里把这次关闭取消，按钮按下就能正常收起。
  */
@@ -135,15 +155,7 @@ export function useAnchoredPopover<T extends HTMLElement = HTMLButtonElement>(
   }, []);
   const onOpenChange = useCallback(
     (next: boolean, details: AnchoredChangeDetails) => {
-      if (!next && (details.reason === "outside-press" || details.reason === "focus-out")) {
-        // 焦点移到触发按钮上（关闭原因是 focus-out）也算点了按钮
-        const related = details.event instanceof FocusEvent ? details.event.relatedTarget : null;
-        const target = related ?? details.event.target;
-        if (target instanceof Node && anchorRef.current?.contains(target)) {
-          details.cancel();
-          return;
-        }
-      }
+      if (keepOpenForAnchor(anchorRef, next, details)) return;
       setOpen(next);
     },
     [setOpen],

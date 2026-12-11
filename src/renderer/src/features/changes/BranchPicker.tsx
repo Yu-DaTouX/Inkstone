@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactElement, type RefObject } from 'react'
-import { Autocomplete, Dialog } from 'react-aria-components'
+import { Autocomplete } from 'react-aria-components'
 import { ArrowLeft, GitBranch, Plus } from '../../ui/icons'
 import {
   Button,
@@ -10,14 +10,13 @@ import {
   MenuSection,
   MiddleTruncate,
   Notice,
-  Popover,
   SearchField,
   Select,
   Spinner,
   TextField,
-  showToast,
-  type PopoverProps
+  showToast
 } from '../../ui'
+import { Popover, PopoverPopup, keepOpenForAnchor } from '../../ui-coss/popover'
 import { useI18n, type MessageKey } from '../../i18n'
 import { useStore } from '../../state/store'
 import type { GitRefOption, GitRepoState } from '../../../../shared/git'
@@ -34,7 +33,6 @@ export interface BranchPickerProps {
   onOpenChange: (open: boolean) => void
   onChanged?: () => void
   onShowFile?: (path: string) => void
-  placement?: PopoverProps['placement']
 }
 
 interface PickerSnapshot {
@@ -68,21 +66,27 @@ const NAME_ISSUE: Record<BranchNameIssue, MessageKey> = {
   exists: 'gitflow.name.exists'
 }
 
-export function BranchPicker({ cwd, triggerRef, isOpen, onOpenChange, onChanged, onShowFile, placement = 'bottom start' }: BranchPickerProps): ReactElement {
+export function BranchPicker({ cwd, triggerRef, isOpen, onOpenChange, onChanged, onShowFile }: BranchPickerProps): ReactElement {
   const { t } = useI18n()
   return (
     <Popover
-      variant="panel"
-      className="gitflow-branch"
-      triggerRef={triggerRef}
-      isOpen={isOpen}
-      onOpenChange={onOpenChange}
-      placement={placement}
-      offset={4}
+      open={isOpen}
+      onOpenChange={(next, details) => {
+        if (keepOpenForAnchor(triggerRef, next, details)) return
+        onOpenChange(next)
+      }}
     >
-      <Dialog className="gitflow-branch__dialog" aria-label={t('gitflow.branch.dialog')} data-testid="git-branch-picker">
-        {isOpen ? <BranchPickerBody cwd={cwd} onClose={() => onOpenChange(false)} onChanged={onChanged} onShowFile={onShowFile} /> : null}
-      </Dialog>
+      <PopoverPopup
+        anchor={triggerRef}
+        align="start"
+        className="gitflow-branch"
+        aria-label={t('gitflow.branch.dialog')}
+        testId="git-branch-picker"
+      >
+        <div className="gitflow-branch__dialog">
+          {isOpen ? <BranchPickerBody cwd={cwd} onClose={() => onOpenChange(false)} onChanged={onChanged} onShowFile={onShowFile} /> : null}
+        </div>
+      </PopoverPopup>
     </Popover>
   )
 }
