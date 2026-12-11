@@ -4,7 +4,7 @@ import { credentialVaultMessage } from '../../../../../shared/credential-vault'
 import { useI18n, useT } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { refreshModelsAfterRestart } from '../../../state/refresh-models'
-import { ConfirmDialog } from '../../../ui'
+import { SettingsConfirm } from '../coss/dialogs'
 import { ChevronRight, KeyRound, Info, RefreshCw, Trash2 } from '../../../ui/icons'
 import { Spinner } from '../../../ui-coss/spinner'
 import { canRemoveCredential, credentialFromEnv, entryState, type ServiceState } from './models-model'
@@ -505,8 +505,7 @@ export function ModelsSettings(): ReactElement {
       </SettingsFold>
 
       {confirmBackups ? (
-        <ConfirmDialog
-          overlayClassName="settings-confirm-overlay"
+        <SettingsConfirm
           isOpen
           onOpenChange={(open) => {
             if (!open) setConfirmBackups(false)
@@ -524,8 +523,7 @@ export function ModelsSettings(): ReactElement {
       ) : null}
 
       {pendingRemove ? (
-        <ConfirmDialog
-          overlayClassName="settings-confirm-overlay"
+        <SettingsConfirm
           isOpen
           onOpenChange={(open) => {
             if (!open) setPendingRemove(null)
@@ -546,8 +544,8 @@ export function ModelsSettings(): ReactElement {
           closeOnConfirm={false}
           onConfirm={() => void confirmRemove(pendingRemove)}
         >
-          <p className="settings-confirm-target">{providerName(pendingRemove)}</p>
-        </ConfirmDialog>
+          <p className="m-0 text-sm text-foreground [overflow-wrap:anywhere]">{providerName(pendingRemove)}</p>
+        </SettingsConfirm>
       ) : null}
     </section>
   )

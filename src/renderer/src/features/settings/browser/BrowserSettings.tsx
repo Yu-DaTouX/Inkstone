@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { useI18n } from '../../../i18n'
 import { useStore } from '../../../state/store'
-import { ConfirmDialog } from '../../../ui'
+import { SettingsConfirm } from '../coss/dialogs'
 import type { UserBrowserStatusView } from '../../../../../shared/ipc'
 import { BROWSER_ZOOM_LEVELS, isSearchTemplate, searchEnginePreset, SEARCH_ENGINE_PRESETS } from '../../../../../shared/browser-navigation'
 import { AllowedSitesDialog } from '../../browser/AllowedSitesDialog'
@@ -351,8 +351,7 @@ export function BrowserSettings(): ReactElement {
       </SettingsCard>
 
       <AllowedSitesDialog isOpen={sitesOpen} onClose={() => setSitesOpen(false)} />
-      <ConfirmDialog
-        overlayClassName="settings-confirm-overlay"
+      <SettingsConfirm
         isOpen={confirmClear}
         onOpenChange={setConfirmClear}
         title={text.clearConfirmTitle}

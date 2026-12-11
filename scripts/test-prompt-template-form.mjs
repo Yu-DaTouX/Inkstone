@@ -31,7 +31,8 @@ const stubs = {
   'react/jsx-runtime': 'export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx',
   '../../../state/store': 'export const state = {}; export const useStore = { getState: () => state }',
   '../../../i18n': 'export const useT = () => key => key; export const useI18n = () => ({ lang: "zh-CN" })',
-  '../../../ui': 'export const Button = "Button", Dialog = "Dialog", Modal = "Modal", ModalOverlay = "ModalOverlay", TextArea = "TextArea", TextField = "TextField"',
+  '../coss/kit': 'export const Button = "Button"',
+  '../coss/dialogs': 'export const SettingsDialogBody = "SettingsDialogBody", SettingsDialogFooter = "SettingsDialogFooter", SettingsField = "SettingsField", SettingsFormDialog = "SettingsFormDialog"',
   './rows': 'export const Meta = "Meta", Note = "Note", Warn = "Warn"'
 }
 
@@ -122,7 +123,7 @@ try {
   assert.equal(fixture.calls.reload.length, 0)
   assert.equal(fixture.calls.created, 0)
   assert.match(words(fixture.render()), /duplicate template/)
-  assert.equal(find(fixture.render(), 'caps-prompt-create-name').props.isDisabled, false)
+  assert.equal(find(fixture.render(), 'caps-prompt-create-name').props.disabled, false)
 
   fixture = setup()
   window.yan.nativeSession = async request => {
@@ -132,7 +133,7 @@ try {
   await fixture.submit()
   assert.equal(fixture.calls.created, 0)
   assert.match(words(fixture.render()), /文件已保存，但未加载：session busy/)
-  assert.equal(find(fixture.render(), 'caps-prompt-create-name').props.isDisabled, true)
+  assert.equal(find(fixture.render(), 'caps-prompt-create-name').props.disabled, true)
   await fixture.submit()
   assert.equal(fixture.calls.create.length, 1, '保存后重试只重载，不重复创建文件')
   assert.equal(fixture.calls.reload.length, 2)

@@ -1,25 +1,5 @@
 @layer features {
 
-  .settings-confirm-overlay {
-    z-index: calc(var(--z-modal) + 100);
-    background: transparent;
-    backdrop-filter: none;
-  }
-
-  .settings-confirm-desc {
-    margin: 0;
-    color: var(--fg2);
-    font: var(--t-body) / var(--t-body-lh) var(--font-ui);
-    overflow-wrap: anywhere;
-  }
-
-  .settings-confirm-target {
-    margin: 0;
-    color: var(--fg);
-    font: var(--t-prose) / var(--t-prose-lh) var(--font-ui);
-    overflow-wrap: anywhere;
-  }
-
   .settings-main__col {
     display: flex;
     flex-direction: column;

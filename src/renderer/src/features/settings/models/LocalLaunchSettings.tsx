@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactElement, type ReactNode } from '
 import type { LocalLauncherInput, LocalLauncherModelView, LocalLauncherView, LocalModelInput } from '../../../../../shared/ipc'
 import { useT } from '../../../i18n'
 import { refreshModelsAfterRestart } from '../../../state/refresh-models'
-import { ConfirmDialog } from '../../../ui'
+import { SettingsConfirm } from '../coss/dialogs'
 import { Brain, ChevronRight, Crosshair, FolderOpen, ImageIcon, Plus, Trash2 } from '../../../ui/icons'
 import { Badge, Button, Input, SettingsAlert, SettingsCard, SettingsLine, SettingsReveal, SettingsSwitch } from '../coss/kit'
 
@@ -596,8 +596,7 @@ export function LocalLaunchSettings(): ReactElement | null {
         </div>
       ) : null}
       {pendingRemove ? (
-        <ConfirmDialog
-          overlayClassName="settings-confirm-overlay"
+        <SettingsConfirm
           isOpen
           onOpenChange={(open) => {
             if (!open) setPendingRemove(null)
@@ -612,8 +611,8 @@ export function LocalLaunchSettings(): ReactElement | null {
           closeOnConfirm={false}
           onConfirm={() => void confirmRemove()}
         >
-          <p className="settings-confirm-target">{modelLabel(pendingRemove.model)} ({pendingRemove.model.id})</p>
-        </ConfirmDialog>
+          <p className="m-0 text-sm text-foreground [overflow-wrap:anywhere]">{modelLabel(pendingRemove.model)} ({pendingRemove.model.id})</p>
+        </SettingsConfirm>
       ) : null}
     </SettingsCard>
   )
