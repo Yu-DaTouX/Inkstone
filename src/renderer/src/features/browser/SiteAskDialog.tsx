@@ -1,7 +1,9 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { useI18n } from '../../i18n'
 import { useStore } from '../../state/store'
-import { Button, Dialog, DialogFooter, MiddleTruncate, Modal, ModalOverlay } from '../../ui'
+import { MiddleTruncate } from '../../ui'
+import { Button } from '../../ui-coss/button'
+import { FormDialog, FormDialogBody, FormDialogFooter, FormDialogText } from '../../ui-coss/form-dialogs'
 import { browserText } from './browser-text'
 import './browser.css'
 
@@ -40,22 +42,28 @@ export function BrowserSiteAskDialog(): ReactElement | null {
   }
 
   return (
-    <ModalOverlay isOpen isDismissable onOpenChange={(open) => { if (!open) decide(false) }}>
-      <Modal className="v3-browser-site-ask">
-        <Dialog title={text.siteAskTitle} closeLabel={text.siteAskDeny} data-testid="browser-site-ask">
-          <p className="v3-browser-site-ask__lead" data-testid="browser-site-ask-origin">{text.siteAskLead(ask.origin)}</p>
-          <MiddleTruncate className="v3-browser-site-ask__url" value={ask.url} />
-          <p className="v3-browser-site-ask__detail">{text.siteAskDetail}</p>
-          <DialogFooter>
-            <Button data-testid="browser-site-ask-deny" onPress={() => decide(false)}>
-              {text.siteAskDeny}
-            </Button>
-            <Button variant="primary" data-testid="browser-site-ask-allow" onPress={() => decide(true)}>
-              {text.siteAskAllow}
-            </Button>
-          </DialogFooter>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <FormDialog
+      dismissible
+      size="sm"
+      title={text.siteAskTitle}
+      description={<span data-testid="browser-site-ask-origin">{text.siteAskLead(ask.origin)}</span>}
+      onClose={() => decide(false)}
+      testId="browser-site-ask"
+    >
+      <FormDialogBody>
+        <FormDialogText mono>
+          <MiddleTruncate value={ask.url} />
+        </FormDialogText>
+        <FormDialogText>{text.siteAskDetail}</FormDialogText>
+      </FormDialogBody>
+      <FormDialogFooter>
+        <Button variant="outline" data-testid="browser-site-ask-deny" onClick={() => decide(false)}>
+          {text.siteAskDeny}
+        </Button>
+        <Button data-testid="browser-site-ask-allow" onClick={() => decide(true)}>
+          {text.siteAskAllow}
+        </Button>
+      </FormDialogFooter>
+    </FormDialog>
   )
 }

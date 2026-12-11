@@ -225,34 +225,6 @@
     min-width: 0;
   }
 
-  .v3-browser-site-ask {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-8);
-    max-width: 460px;
-  }
-
-  .v3-browser-site-ask__lead {
-    margin: 0;
-    font: var(--t-body) / var(--t-body-lh) var(--font-ui);
-    color: var(--fg);
-    overflow-wrap: anywhere;
-  }
-
-  .v3-browser-site-ask__url {
-    display: flex;
-    min-width: 0;
-    font-family: var(--font-mono);
-    font-size: var(--t-footnote);
-    color: var(--fg3);
-  }
-
-  .v3-browser-site-ask__detail {
-    margin: 0;
-    font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
-    color: var(--fg2);
-  }
-
   .v3-browser-sites {
     display: flex;
     flex-direction: column;

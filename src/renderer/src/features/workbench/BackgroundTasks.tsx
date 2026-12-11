@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react'
-import { Button, CollapsibleChevron, ConfirmDialog, IconButton, ListRow, MiddleTruncate, Notice, StopButton } from '../../ui'
+import { Button, CollapsibleChevron, IconButton, ListRow, MiddleTruncate, Notice, StopButton } from '../../ui'
+import { ConfirmDialog } from '../../ui-coss/form-dialogs'
 import { useT } from '../../i18n'
 import { useShallow } from 'zustand/react/shallow'
 import { useStore } from '../../state/store'

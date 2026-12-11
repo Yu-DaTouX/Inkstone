@@ -1,7 +1,9 @@
 import { useEffect, useSyncExternalStore, type ReactElement } from 'react'
 import { useT } from '../../i18n'
 import { useStore } from '../../state/store'
-import { Button, Dialog, DialogFooter, MiddleTruncate, Modal, ModalOverlay } from '../../ui'
+import { MiddleTruncate } from '../../ui'
+import { Button } from '../../ui-coss/button'
+import { FormDialog, FormDialogBody, FormDialogFooter, FormDialogText } from '../../ui-coss/form-dialogs'
 import { answerStopConfirm, stopConfirmSummary, subscribeStopConfirm } from './stop-with-background'
 
 export function StopBackgroundDialog(): ReactElement | null {
@@ -17,28 +19,30 @@ export function StopBackgroundDialog(): ReactElement | null {
   if (!summary) return null
 
   return (
-    <ModalOverlay isOpen isDismissable onOpenChange={(open) => { if (!open) answerStopConfirm('cancel') }}>
-      <Modal>
-        <Dialog title={t('stopBg.title')} data-testid="stop-background-confirm">
-          <p className="ui-confirm__desc">{t('stopBg.desc', { count: summary.count })}</p>
-          <div data-testid="stop-background-list">
-            {summary.commands.map((command, index) => (
-              <p key={index} className="ui-confirm__desc">
-                <MiddleTruncate value={command} />
-              </p>
-            ))}
-            {summary.more > 0 ? <p className="ui-confirm__desc">{t('stopBg.more', { count: summary.more })}</p> : null}
-          </div>
-          <DialogFooter>
-            <Button autoFocus data-testid="stop-background-turn-only" onPress={() => answerStopConfirm('turn')}>
-              {t('stopBg.turnOnly')}
-            </Button>
-            <Button variant="danger" data-testid="stop-background-together" onPress={() => answerStopConfirm('together')}>
-              {t('stopBg.together')}
-            </Button>
-          </DialogFooter>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <FormDialog
+      dismissible
+      size="sm"
+      title={t('stopBg.title')}
+      description={t('stopBg.desc', { count: summary.count })}
+      onClose={() => answerStopConfirm('cancel')}
+      testId="stop-background-confirm"
+    >
+      <FormDialogBody data-testid="stop-background-list">
+        {summary.commands.map((command, index) => (
+          <FormDialogText key={index} mono>
+            <MiddleTruncate value={command} />
+          </FormDialogText>
+        ))}
+        {summary.more > 0 ? <FormDialogText>{t('stopBg.more', { count: summary.more })}</FormDialogText> : null}
+      </FormDialogBody>
+      <FormDialogFooter>
+        <Button variant="outline" data-testid="stop-background-turn-only" onClick={() => answerStopConfirm('turn')}>
+          {t('stopBg.turnOnly')}
+        </Button>
+        <Button variant="destructive-outline" data-testid="stop-background-together" onClick={() => answerStopConfirm('together')}>
+          {t('stopBg.together')}
+        </Button>
+      </FormDialogFooter>
+    </FormDialog>
   )
 }

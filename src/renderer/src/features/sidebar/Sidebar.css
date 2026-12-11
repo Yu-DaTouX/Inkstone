@@ -218,37 +218,6 @@
     opacity: 0.45;
   }
 
-  .v3-confirm {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-16);
-  }
-
-  .v3-confirm-body {
-    margin: 0;
-    color: var(--fg2);
-    overflow-wrap: anywhere;
-  }
-
-  .v3-field {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-4);
-    min-width: 0;
-  }
-
-  .v3-field-label {
-    color: var(--fg3);
-    font-size: var(--t-footnote);
-  }
-
-  .v3-field-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--s-8);
-    align-items: center;
-  }
-
   .v3-flat-shelves {
     flex: none;
     display: flex;

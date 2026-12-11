@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import type { AppUpdateWhatsNew } from '../../../../shared/app-update'
 import { useT } from '../../i18n'
-import { Button, Dialog, DialogFooter, Modal, ModalOverlay } from '../../ui'
+import { Button } from '../../ui-coss/button'
+import { FormDialog, FormDialogBody, FormDialogFooter } from '../../ui-coss/form-dialogs'
 import { Markdown } from '../session/Markdown'
-import './WhatsNewDialog.css'
 
 export function WhatsNewDialog(): ReactElement | null {
   const t = useT()
@@ -19,17 +19,13 @@ export function WhatsNewDialog(): ReactElement | null {
     void window.yan.appUpdate.whatsNewSeen(release.version).catch(() => undefined)
   }
   return (
-    <ModalOverlay isDismissable isOpen onOpenChange={(open) => { if (!open) close() }}>
-      <Modal className="v3-whats-new">
-        <Dialog title={t('update.whatsNewTitle', { v: release.version })} closeLabel={t('update.whatsNewDone')} data-testid="whats-new">
-          <div className="v3-whats-new__body">
-            <Markdown text={release.notes} />
-          </div>
-          <DialogFooter>
-            <Button variant="primary" onPress={close} data-testid="whats-new-done">{t('update.whatsNewDone')}</Button>
-          </DialogFooter>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <FormDialog dismissible title={t('update.whatsNewTitle', { v: release.version })} onClose={close} testId="whats-new">
+      <FormDialogBody>
+        <Markdown text={release.notes} />
+      </FormDialogBody>
+      <FormDialogFooter>
+        <Button onClick={close} data-testid="whats-new-done">{t('update.whatsNewDone')}</Button>
+      </FormDialogFooter>
+    </FormDialog>
   )
 }

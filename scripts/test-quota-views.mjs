@@ -231,7 +231,7 @@ async function runQuotaCardTests() {
     key: () => null,
     length: 0
   }
-  Object.defineProperty(globalThis, 'navigator', { value: { language: 'zh-CN', clipboard: {} }, configurable: true })
+  Object.defineProperty(globalThis, 'navigator', { value: { language: 'zh-CN', userAgent: 'node', platform: '', clipboard: {} }, configurable: true })
 
   await mkdir(join(ROOT, '.tmp'), { recursive: true })
   const dir = await mkdtemp(join(ROOT, '.tmp', 'v3-quota-card-'))
@@ -251,7 +251,7 @@ async function runQuotaCardTests() {
       jsx: 'automatic',
       loader: { '.json': 'json', '.css': 'empty' },
       plugins: [viteGlobShim()],
-      external: ['react', 'react-dom', 'react-dom/server', 'react-aria-components', 'react-aria', 'react-stately', '@react-aria/*', '@react-stately/*', '@react-types/*', '@phosphor-icons/react']
+      external: ['react', 'react-dom', 'react-dom/server', 'react-aria-components', 'react-aria', 'react-stately', '@react-aria/*', '@react-stately/*', '@react-types/*', '@phosphor-icons/react', '@base-ui/*', 'use-sync-external-store', 'use-sync-external-store/*']
     })
     const now = Date.now()
     const t = (key, vars) => `${key}:${JSON.stringify(vars ?? {})}`
