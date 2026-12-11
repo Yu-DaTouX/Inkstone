@@ -6,6 +6,7 @@ import {
   type DOMAttributes,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type ReactElement,
 } from "react";
 import {
   AlarmClock,
@@ -28,7 +29,9 @@ import {
 import { useT, type MessageKey, type TFunc } from "../../../i18n";
 import { useSessionDrag } from "../../../features/sidebar/session-drag";
 import { cx } from "../../../ui/cx";
-import { BareButton, Badge, Focusable, Kbd, Menu, MenuItem, MenuTrigger, Popover, TooltipTrigger, Tooltip, TooltipHint } from "../../../ui";
+import { BareButton, Badge, Focusable, Kbd, TooltipTrigger, Tooltip, TooltipHint } from "../../../ui";
+import { Menu, MenuItem, MenuPopup } from "../../../ui-coss/menu";
+import { useAnchoredPopover } from "../../../ui-coss/popover";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { THREAD_HOVER_OPEN_DELAY_MS, ThreadHoverCard, ThreadHoverCardPopup } from "../ThreadHoverCard";
 import {
@@ -454,36 +457,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
 
   const snoozeMenu =
     snoozePresets.length > 0 && onSnooze ? (
-      <MenuTrigger>
-        <BareButton
-          aria-label={t("sidebar.t3.snooze")}
-          onDoubleClick={(event) => event.stopPropagation()}
-          className="t3-thread-row__action"
-        >
-          <Clock className="t3-icon--xs" />
-        </BareButton>
-        <Popover placement="bottom end" className="t3-thread-row__snooze-menu">
-          <Menu
-            aria-label={t("sidebar.t3.snooze")}
-            autoFocus="first"
-            onAction={(key) => {
-              const preset = snoozePresets.find((entry) => entry.id === key);
-              if (preset) onSnooze(preset.until);
-            }}
-          >
-            {snoozePresets.map((preset) => (
-              <MenuItem
-                key={preset.id}
-                id={preset.id}
-                textValue={preset.label}
-                icon={<AlarmClock className="t3-icon--sm" />}
-              >
-                {preset.label}
-              </MenuItem>
-            ))}
-          </Menu>
-        </Popover>
-      </MenuTrigger>
+      <SnoozeMenu presets={snoozePresets} onSnooze={onSnooze} label={t("sidebar.t3.snooze")} />
     ) : null;
 
   const archiveButton = onArchive ? (
@@ -794,3 +768,39 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     </li>
   );
 });
+
+function SnoozeMenu({
+  presets,
+  onSnooze,
+  label,
+}: {
+  presets: readonly SnoozePresetView[];
+  onSnooze: (until: number) => void;
+  label: string;
+}): ReactElement {
+  const menu = useAnchoredPopover();
+  return (
+    <>
+      <BareButton
+        ref={menu.anchorRef}
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={menu.open}
+        onPress={menu.toggle}
+        onDoubleClick={(event) => event.stopPropagation()}
+        className="t3-thread-row__action"
+      >
+        <Clock aria-hidden className="t3-icon--xs" />
+      </BareButton>
+      <Menu open={menu.open} onOpenChange={menu.onOpenChange}>
+        <MenuPopup anchor={menu.anchorRef} align="end" aria-label={label} className="t3-thread-row__snooze-menu">
+          {presets.map((preset) => (
+            <MenuItem key={preset.id} id={preset.id} icon={<AlarmClock />} onClick={() => onSnooze(preset.until)}>
+              {preset.label}
+            </MenuItem>
+          ))}
+        </MenuPopup>
+      </Menu>
+    </>
+  );
+}

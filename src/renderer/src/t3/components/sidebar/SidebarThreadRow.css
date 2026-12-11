@@ -272,7 +272,8 @@
     opacity: 1;
     pointer-events: auto;
   }
-  .t3-thread-row__actions:has(:focus-visible) {
+  .t3-thread-row__actions:has(:focus-visible),
+  .t3-thread-row__actions:has([aria-expanded="true"]) {
     position: static;
     opacity: 1;
     pointer-events: auto;
