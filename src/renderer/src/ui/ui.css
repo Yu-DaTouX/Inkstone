@@ -1123,53 +1123,15 @@
     text-decoration-thickness: var(--hair, 1px);
     text-underline-offset: 3px;
   }
-  .ui-tooltip {
-    max-width: 320px;
-    padding: var(--s-2) var(--s-8);
-    z-index: var(--z-modal);
-  }
-  .ui-tooltip--card {
-    max-width: 300px;
-    padding: var(--s-8) var(--s-10);
-    background: var(--surface);
-    color: var(--fg);
-    font: var(--t-body) / var(--t-body-lh) var(--font-ui);
-    box-shadow: var(--shadow-md), var(--shadow-ring);
-  }
-  .ui-tooltip {
-    --pop-shift-x: 0px;
-    --pop-shift-y: 2px;
-    transform-origin: var(--trigger-anchor-point, center);
-  }
-  .ui-tooltip[data-placement='bottom'] {
-    --pop-shift-y: -2px;
-  }
-  .ui-tooltip[data-placement='left'] {
-    --pop-shift-x: 2px;
-    --pop-shift-y: 0px;
-  }
-  .ui-tooltip[data-placement='right'] {
-    --pop-shift-x: -2px;
-    --pop-shift-y: 0px;
-  }
-  .ui-tooltip[data-entering] {
-    animation: ui-popover-in var(--dur-quick) var(--ease);
-  }
-  .ui-tooltip[data-exiting] {
-    animation: ui-popover-out var(--dur-snap) var(--ease-exit) forwards;
-  }
   .ui-tooltip__line {
     display: inline-flex;
     align-items: center;
     gap: var(--s-8);
-    min-height: var(--size-btn);
-    padding-block: var(--s-4);
   }
   .ui-tooltip__stack {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding-block: var(--s-6);
   }
   .ui-tooltip__label {
     min-width: 0;
