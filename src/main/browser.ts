@@ -39,7 +39,7 @@ import {
 import { clearChromeProfile, defaultProfileDir, launchChrome, pickFreePort, stopChrome } from './chrome'
 import { syncLocalChromeData, type ChromeSyncReport } from './chrome-profile'
 import { YAN_DIR } from './paths'
-import { createCookieBridge, writeBridgeCookies, type BridgeCookie } from './browser/cookie-bridge'
+import { createCookieBridge, PAIRING_FILE, writeBridgeCookies, type BridgeCookie } from './browser/cookie-bridge'
 import { discoverFirefoxProfiles, listFirefoxProfiles, readFirefoxCookies } from './browser/firefox-cookies'
 import type { BrowserActionOptions, BrowserActionReceipt, BrowserDialogRecord, BrowserObserveOptions } from './browser/receipt'
 import { EVALUATE_RESULT_MAX_CHARS, SCRIPT_GUIDE, ScriptError, disposeScriptRuntimes, localEvaluateExpression, runBrowserScript, type ScriptResult } from './browser/script-runner'
@@ -362,6 +362,7 @@ export class BrowserController {
         await cp(source, this.loginImportExtensionPath(), { recursive: true, force: true })
         this.loginImport = await createCookieBridge({
           extensionPath: this.loginImportExtensionPath(),
+          pairingPath: join(this.loginImportExtensionPath(), PAIRING_FILE),
           showExtension: () => this.showLoginImportExtension(),
           receive: (cookies) => this.receiveLoginCookies(cookies),
           firefoxProfiles: () => listFirefoxProfiles(),
