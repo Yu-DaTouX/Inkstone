@@ -67,6 +67,8 @@ import { railText } from '../features/workbench/rail-text'
 import { LANE_GAP, MESSAGE_MIN_WIDTH, TILES_WIDTH_DEFAULT, TILES_WIDTH_MAX, TILES_WIDTH_MIN, TILES_WIDTH_STEP, clampTilesWidth, readTilesWidth, tilesWidthRoom, writeTilesWidth } from './tiles-width'
 import { createFrameBatch } from './frame-batch'
 import { ArtifactLibraryPage, UsagePage, scheduleIdlePreloads } from './route-pages'
+import { TooltipProvider } from '../ui-coss/tooltip'
+import { TOOLTIP_CLOSE_DELAY_MS, TOOLTIP_OPEN_DELAY_MS } from '../ui/Tooltip'
 import './ShellV3.css'
 import { startBoot } from '../state/boot'
 
@@ -596,6 +598,7 @@ export default function ShellV3(): ReactElement {
 
   return (
     <V3ErrorBoundary>
+      <TooltipProvider delay={TOOLTIP_OPEN_DELAY_MS} closeDelay={TOOLTIP_CLOSE_DELAY_MS}>
       <div className="v3-root" style={{ '--sidebar-width': `${sidebarWidth}px` } as CSSProperties} data-narrow={sidebarCompact ? '1' : '0'} data-side={sidebarOpen && !sidebarDragHidden ? 'open' : 'closed'} data-side-drag={sidebarDragHidden ? '1' : undefined} data-panel={panelMaximized ? 'maximized' : panelOpen ? panelMode : 'closed'}>
         {!sidebarOpen && !drawerPresence.present ? <button type="button" className="v3-sidebar-reveal" aria-label={lang === 'en-US' ? 'Show sessions' : '展开会话列表'} data-testid="v3-sidebar-reveal" onClick={() => useUiV3.getState().setSidebarOpen(true)} /> : null}
         {!sidebarCompact && (route.name === 'chat' || sidebarOpen) ? <RailToggle open={sidebarOpen} onToggle={toggleSidebarFromHeader} /> : null}
@@ -717,6 +720,7 @@ export default function ShellV3(): ReactElement {
       <BrowserSiteAskDialog />
       <SessionWatchDialogs />
       <StopBackgroundDialog />
+      </TooltipProvider>
     </V3ErrorBoundary>
   )
 }
