@@ -118,7 +118,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     plugins: [stubs({
       electron: 'export const shell = { openExternal: async () => {} }',
       '../settings': 'export const getSettings = async () => ({}), patchSettings = async () => ({})',
-      '../project-trust': 'export const trustStatus = async () => ({ trusted: false })',
+      '../project-trust': 'export const trustStatus = async () => ({ trusted: false }), revokeTrust = async () => ({ ok: true, entry: "" })',
       '../github/defaults': 'export const readPrCreateDefaults = async () => ({ ok: false })',
       '../github/gh': 'export const readGithubStatus = (cwd) => globalThis.__ghStatus(cwd), ghPrDetail = async () => ({}), ghPrDiff = async () => ({}), ghPrList = async () => ({})'
     })]

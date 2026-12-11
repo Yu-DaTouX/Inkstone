@@ -17,7 +17,7 @@ const walk = (dir) => {
 for (const scanRoot of ['src', 'mobile/src', 'resources/pi-extensions']) if (existsSync(join(root, scanRoot))) walk(join(root, scanRoot))
 
 const zhLiterals = new Set()
-const pickPattern = /pick\(\s*(['`])((?:\\.|(?!\1).)*?)\1\s*,/g
+const pickPattern = /pick\(\s*(['`])((?:\\.|(?!\1)[^\\\n])*?)\1\s*,/g
 for (const path of files) {
   if (!/[\\/](src|mobile)[\\/]/.test(path)) continue
   const text = readFileSync(path, 'utf8')
@@ -26,10 +26,10 @@ for (const path of files) {
 }
 
 const comparisons = [
-  /(?:includes|startsWith|endsWith|indexOf)\(\s*(['`])((?:\\.|(?!\1).)*?)\1/g,
-  /(?:===|!==|==)\s*(['`])((?:\\.|(?!\1).)*?)\1/g,
-  /(['`])((?:\\.|(?!\1).)*?)\1\s*(?:===|!==)/g,
-  /()\/((?:\\.|[^/\n])*[一-鿿](?:\\.|[^/\n])*)\/[gimsuy]*\.test\(/g
+  /(?:includes|startsWith|endsWith|indexOf)\(\s*(['`])((?:\\.|(?!\1)[^\\\n])*?)\1/g,
+  /(?:===|!==|==)\s*(['`])((?:\\.|(?!\1)[^\\\n])*?)\1/g,
+  /(['`])((?:\\.|(?!\1)[^\\\n])*?)\1\s*(?:===|!==)/g,
+  /()\/((?:\\.|[^/\\\n])+)\/[gimsuy]*\.test\(/g
 ]
 
 const failures = []

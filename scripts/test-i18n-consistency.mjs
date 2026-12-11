@@ -51,7 +51,7 @@ for (const path of files) {
       if (trimmed.includes('*/')) inBlock = false
       continue
     }
-    if (trimmed.startsWith('/*')) {
+    if (trimmed.startsWith('/*') || trimmed.startsWith('{/*')) {
       if (!trimmed.includes('*/')) inBlock = true
       continue
     }

@@ -98,7 +98,7 @@ for (const range of [{ startLine: 0 }, { startLine: 15 }, { startLine: 1.5 }, { 
 assert.equal(validateAction({ kind: 'review', number: 7, event: 'APPROVE', body: '' }), null)
 assert.equal(validateAction({ kind: 'review', number: 7, event: 'COMMENT', body: '', comments: [base] }), null)
 assert.equal(validateAction({ kind: 'review', number: 7, event: 'REQUEST_CHANGES', body: '  ' }).code, 'invalid-input')
-const { registerGithubIpc } = await load('src/main/ipc/github-ipc.ts', { electron: 'export const shell={openExternal:async()=>{}}', '../settings': 'export const getSettings=async()=>({}), patchSettings=async()=>({})', '../project-trust': 'export const trustStatus=async()=>({trusted:false})', '../github/defaults': 'export const readPrCreateDefaults=async(cwd)=>({ok:true,currentBranch:cwd,latestCommit:{subject:"subject",body:"body"},defaultBranch:"trunk"})' })
+const { registerGithubIpc } = await load('src/main/ipc/github-ipc.ts', { electron: 'export const shell={openExternal:async()=>{}}', '../settings': 'export const getSettings=async()=>({}), patchSettings=async()=>({})', '../project-trust': 'export const trustStatus=async()=>({trusted:false}), revokeTrust=async()=>({ok:true,entry:""})', '../github/defaults': 'export const readPrCreateDefaults=async(cwd)=>({ok:true,currentBranch:cwd,latestCommit:{subject:"subject",body:"body"},defaultBranch:"trunk"})' })
 const handlers = new Map()
 let authorized = false
 registerGithubIpc({ handle: (channel, fn) => handlers.set(channel, fn) }, { authorizeReadCwd: async () => authorized ? { ok: true, cwd: '/authorized' } : { ok: false, error: 'denied' } })
