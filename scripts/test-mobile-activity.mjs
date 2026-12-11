@@ -4,7 +4,7 @@ import { runSuite } from './lib/test-suite.mjs'
 
 const nobleStub = { name: 'noble-stub', setup(b) {
   b.onResolve({ filter: /^@noble\/(curves|ciphers)\// }, (args) => ({ path: args.path, namespace: 'noble-stub' }))
-  b.onLoad({ filter: /.*/, namespace: 'noble-stub' }, () => ({ contents: 'export const p256 = {}; export const gcm = () => ({})', loader: 'js' }))
+  b.onLoad({ filter: /.*/, namespace: 'noble-stub' }, () => ({ contents: 'export const x25519 = {}; export const gcm = () => ({})', loader: 'js' }))
 } }
 
 await runSuite(import.meta.url, async (ok) => {
