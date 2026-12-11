@@ -23,6 +23,7 @@ import {
 } from './dialog'
 import { cn } from './cn'
 import { useOptionalT } from '../i18n'
+import { X } from '../ui/icons'
 
 // 砚自己的组合（不在 coss 原版里）：确认框、表单对话框和表单里的一项，设置页和主界面共用。
 // 标题 + 一句说明 + 正文，底部取消在左、确认在右。危险操作的确认按钮用红色描边，默认焦点落在取消上；
@@ -134,11 +135,14 @@ export function FormDialog({
   scrim = true,
   dismissible = false,
   className,
+  closeLabel,
   testId,
   children
 }: {
   title: ReactNode
   description?: ReactNode
+  /** 给了就在右上角放一个关闭图标（没有底部按钮的对话框用） */
+  closeLabel?: string
   busy?: boolean
   onClose: () => void
   size?: keyof typeof SIZE
@@ -158,10 +162,15 @@ export function FormDialog({
       }}
     >
       <DialogPopup className={cn(SIZE[size], className)} backdropClassName={scrim ? SCRIM : undefined} data-testid={testId}>
-        <DialogHeader>
+        <DialogHeader className={closeLabel ? 'pe-12' : undefined}>
           <DialogTitle>{title}</DialogTitle>
           {description != null ? <DialogDescription>{description}</DialogDescription> : null}
         </DialogHeader>
+        {closeLabel ? (
+          <Button variant="ghost" size="icon-sm" className="absolute end-3 top-3" aria-label={closeLabel} title={closeLabel} disabled={busy} onClick={() => onClose()}>
+            <X aria-hidden />
+          </Button>
+        ) : null}
         {children}
       </DialogPopup>
     </Dialog>
