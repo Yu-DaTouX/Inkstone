@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type JSX, type MouseEvent as ReactMouseEvent } from 'react'
 import { Plus, RefreshCw, SquareTerminal } from '../../ui/icons'
-import { Badge, Button, Dialog, DialogFooter, EmptyState, KbdGroup, Menu, MenuItem, MenuSeparator, MiddleTruncate, Modal, ModalOverlay, Notice, PaneHeader, Popover, type BadgeTone } from '../../ui'
+import { Badge, Button, EmptyState, KbdGroup, Menu, MenuItem, MenuSeparator, MiddleTruncate, Notice, PaneHeader, Popover, type BadgeTone } from '../../ui'
+import { ConfirmDialog } from '../../ui-coss/form-dialogs'
 import { PaneTitle, PaneTools, usePaneChrome } from '../workbench/pane-chrome'
 import { useI18n, useT } from '../../i18n'
 import { resourceOwner } from '../../state/resource-owners'
@@ -980,18 +981,23 @@ export function TerminalPane({ owner, visible = true, only }: TerminalPaneProps)
         ) : null}
       </div>
 
-      <ModalOverlay
+      <ConfirmDialog
         isOpen={!!closing}
-        isDismissable
         onOpenChange={(open) => {
           if (!open) setClosing(null)
         }}
+        title={text.closeConfirmTitle}
+        description={closing && (closing.processes.length > 0 || closing.more > 0) ? text.closeConfirmList : closing && closing.jobs.length > 0 ? text.closeConfirmJobs : text.closeConfirmUnknown}
+        cancelLabel={text.cancel}
+        confirmLabel={text.closeConfirmAction}
+        tone="danger"
+        onConfirm={() => {
+          if (closing) commitClose(closing)
+        }}
+        cancelTestId="terminal-close-cancel"
+        confirmTestId="terminal-close-confirm"
+        data-testid="terminal-close-dialog"
       >
-        <Modal data-dialog-size="sm">
-          <Dialog alert title={text.closeConfirmTitle} className="ui-confirm" data-testid="terminal-close-dialog">
-        <p className="ui-confirm__desc">
-          {closing && (closing.processes.length > 0 || closing.more > 0) ? text.closeConfirmList : closing && closing.jobs.length > 0 ? text.closeConfirmJobs : text.closeConfirmUnknown}
-        </p>
         {closing && closing.jobs.length > 0 ? (
           <ul className="term-close-list" data-testid="terminal-close-jobs">
             {closing.jobs.map((command, index) => (
@@ -1012,24 +1018,7 @@ export function TerminalPane({ owner, visible = true, only }: TerminalPaneProps)
             {closing.more > 0 ? <li className="term-close-item ui-meta-num">{text.closeConfirmMore(closing.more)}</li> : null}
           </ul>
         ) : null}
-            <DialogFooter>
-              <Button variant="ghost" autoFocus data-testid="terminal-close-cancel" onPress={() => setClosing(null)}>
-                {text.cancel}
-              </Button>
-              <Button
-                variant="danger"
-                data-testid="terminal-close-confirm"
-                onPress={() => {
-                  if (closing) commitClose(closing)
-                  setClosing(null)
-                }}
-              >
-                {text.closeConfirmAction}
-              </Button>
-            </DialogFooter>
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
+      </ConfirmDialog>
     </div>
   )
 }

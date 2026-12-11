@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type JSX, type RefObject } from 'react'
 import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
-import { Button, Dialog, DialogFooter, Modal, ModalOverlay, Popover } from '../../ui'
+import { Popover } from '../../ui'
+import { ConfirmDialog } from '../../ui-coss/form-dialogs'
 import { leaveSessionAfter } from './session-advance'
 import { deleteSessionWithUndo } from './session-undo-toast'
 import { v3Text } from '../../app/v3-text'
@@ -118,30 +119,18 @@ export function SessionMenu({ item, title, isCurrent, anchor, pointAnchor, open,
         {open ? <SessionMenuContent item={item} title={title} isCurrent={isCurrent} anchor={anchor} pointAnchor={pointAnchor} open={open} onOpenChange={onOpenChange} onRename={onRename} onAction={run} /> : null}
       </Popover>
 
-      <ModalOverlay isDismissable isOpen={confirmDelete && dialogReady} onOpenChange={setConfirmDelete}>
-        <Modal>
-          <Dialog title={text.deleteConfirmTitle} closeLabel={text.cancel} data-testid="v3-session-delete">
-            {({ close }) => (
-              <div className="v3-confirm">
-                <p className="v3-confirm-body">{text.deleteConfirmBody.replace('{name}', title)}</p>
-                <DialogFooter>
-                  <Button variant="secondary" onPress={close}>{text.cancel}</Button>
-                  <Button
-                    variant="danger"
-                    onPress={() => {
-                      close()
-                      void deleteSessionWithUndo(item.path, title, t)
-                    }}
-                    data-testid="v3-session-delete-confirm"
-                  >
-                    {text.deleteConfirm}
-                  </Button>
-                </DialogFooter>
-              </div>
-            )}
-          </Dialog>
-        </Modal>
-      </ModalOverlay>
+      <ConfirmDialog
+        isOpen={confirmDelete && dialogReady}
+        onOpenChange={setConfirmDelete}
+        title={text.deleteConfirmTitle}
+        description={text.deleteConfirmBody.replace('{name}', title)}
+        cancelLabel={text.cancel}
+        confirmLabel={text.deleteConfirm}
+        tone="danger"
+        onConfirm={() => void deleteSessionWithUndo(item.path, title, t)}
+        confirmTestId="v3-session-delete-confirm"
+        data-testid="v3-session-delete"
+      />
     </>
   )
 }

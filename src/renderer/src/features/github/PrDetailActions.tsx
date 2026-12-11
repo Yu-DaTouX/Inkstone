@@ -3,8 +3,6 @@ import { Bot, ChevronDown, GitMerge, MessageSquareText, MoreHorizontal, Pencil, 
 import {
   Badge,
   Button,
-  Checkbox,
-  ConfirmDialog,
   Dialog,
   DialogFooter,
   IconButton,
@@ -21,6 +19,7 @@ import {
   RadioGroup,
   TextArea
 } from '../../ui'
+import { CheckboxField, ConfirmDialog } from '../../ui-coss/form-dialogs'
 import { useStore } from '../../state/store'
 import type { PrDetail } from './pr-model'
 import {
@@ -200,17 +199,17 @@ export function PrActionBar({ cwd, detail, text, action, pending, onPendingChang
               </Radio>
             ))}
           </RadioGroup>
-          <Checkbox isSelected={deleteBranch} onChange={setDeleteBranch} data-testid="gh-pr-merge-delete-branch">
+          <CheckboxField checked={deleteBranch} onChange={setDeleteBranch} testId="gh-pr-merge-delete-branch">
             {text.status.deleteBranch}
-          </Checkbox>
-          <Checkbox
-            isSelected={autoMerge}
-            isDisabled={!verdict.canMerge || !verdict.canAutoMerge}
+          </CheckboxField>
+          <CheckboxField
+            checked={autoMerge}
+            disabled={!verdict.canMerge || !verdict.canAutoMerge}
             onChange={setAutoMergeChoice}
-            data-testid="gh-pr-merge-auto"
+            testId="gh-pr-merge-auto"
           >
             {text.status.autoMerge}
-          </Checkbox>
+          </CheckboxField>
           {autoMerge ? <span className="gh-pr-act__hint ui-meta-text">{text.status.autoMergeHint}</span> : null}
           {reasons.length ? (
             <Notice tone="ask" compact>

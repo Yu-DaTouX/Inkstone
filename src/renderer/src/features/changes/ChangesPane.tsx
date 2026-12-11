@@ -5,7 +5,6 @@ import type { GitActionExpected } from '../../../../shared/git-actions'
 import type { GitChangePatch, GitChangesScope, GitStatusEntry } from '../../../../shared/git'
 import {
   Button,
-  ConfirmDialog,
   DiffStat,
   EmptyState,
   IconButton,
@@ -21,6 +20,7 @@ import {
   TreeRow,
   cx
 } from '../../ui'
+import { ConfirmDialog } from '../../ui-coss/form-dialogs'
 import { BranchPicker } from './BranchPicker'
 import { CommitPanel } from './CommitPanel'
 import { GitFailureNotice } from './GitFailureNotice'
