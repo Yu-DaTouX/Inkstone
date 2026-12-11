@@ -49,7 +49,7 @@ const [ZH, EN] = defineLabels<WatchText>({
   shareStop: ['停止共享', 'Stop sharing'],
   shareStopped: ['已停止共享', 'Sharing stopped'],
   shareInviteLabel: ['邀请', 'Invite'],
-  shareInviteHint: ['对方在命令面板里选「加入共享会话」，粘贴这段邀请即可。两台电脑需在同一个 Tailscale 或 Radmin 网络里。', 'They choose “Join a shared session” in the command palette and paste this invite. Both computers must be on the same Tailscale or Radmin network.'],
+  shareInviteHint: ['对方在命令面板里选「加入共享会话」，粘贴这段邀请即可。两台电脑需在同一个 Tailscale 或 Radmin 网络里。移出旁观者后会换成新邀请，旧的就不能再用了。', 'They choose “Join a shared session” in the command palette and paste this invite. Both computers must be on the same Tailscale or Radmin network. Removing a viewer replaces this invite, and the old one stops working.'],
   copy: ['复制邀请', 'Copy invite'],
   copied: ['已复制', 'Copied'],
   viewers: ['正在旁观', 'Watching now'],

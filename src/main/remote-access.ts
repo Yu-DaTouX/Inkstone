@@ -249,15 +249,7 @@ export class RemoteAccess {
     try {
       await this.relay.prepare()
       const code = randomBytes(24).toString('base64url')
-      const invite = encodeWatchInvite({
-        hostKey: await this.relay.hostPublicKey(),
-        host: hostname().slice(0, 60),
-        direct: [direct],
-        code,
-        fingerprint: await this.relay.identity(),
-        title: title.slice(0, 200),
-        sessionId
-      })
+      const invite = await this.watchInvite(direct, code, title, sessionId)
       this.relay.allowShare(code, sessionId)
       this.devices.allowShare(code, sessionId)
       this.shares.set(sessionId, { title: title.slice(0, 200), invite, startedAt: Date.now() })
@@ -266,6 +258,18 @@ export class RemoteAccess {
     } catch (error) {
       return { ok: false, reason: 'failed', error: error instanceof Error ? error.message : String(error) }
     }
+  }
+
+  private async watchInvite(direct: string, code: string, title: string, sessionId: string): Promise<string> {
+    return encodeWatchInvite({
+      hostKey: await this.relay.hostPublicKey(),
+      host: hostname().slice(0, 60),
+      direct: [direct],
+      code,
+      fingerprint: await this.relay.identity(),
+      title: title.slice(0, 200),
+      sessionId
+    })
   }
 
   shareView(sessionId: string): SessionShareView | null {
@@ -295,10 +299,27 @@ export class RemoteAccess {
     return true
   }
 
-  removeViewer(sessionId: string, deviceId: string): boolean {
+  // 移出旁观者时换一个新邀请：旧链接不能再加入，被移出的人拿旧链接回不来。
+  // 加密通道仍认旧码，好让留下的人断线后能重连；没有新码就拿不到旁观令牌，只靠通道什么也看不到。
+  async removeViewer(sessionId: string, deviceId: string): Promise<boolean> {
     if (!this.devices.viewers(sessionId).some((device) => device.id === deviceId)) return false
     this.devices.removeViewer(deviceId)
     this.relayServer?.disconnectDevice(deviceId)
+    const share = this.shares.get(sessionId)
+    if (share) {
+      const code = randomBytes(24).toString('base64url')
+      this.devices.rotateShare(code, sessionId)
+      this.relay.allowShare(code, sessionId)
+      const direct = this.directTunnelUrl()
+      try {
+        if (!direct) throw new Error('remote-off')
+        share.invite = await this.watchInvite(direct, code, share.title, sessionId)
+      } catch (error) {
+        share.invite = ''
+        this.log(pick(`没能生成新的共享邀请，请停止共享后重新开始：${error instanceof Error ? error.message : String(error)}`, `Could not create a new share invite. Stop sharing and start again: ${error instanceof Error ? error.message : String(error)}`))
+      }
+      this.log(pick(`已移出旁观者并更换邀请：${sessionId}`, `Removed a viewer and replaced the invite: ${sessionId}`))
+    }
     this.onSharesChanged(sessionId)
     return true
   }

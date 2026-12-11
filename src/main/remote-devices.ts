@@ -195,6 +195,12 @@ export class RemoteDeviceStore {
     this.shares.set(hashToken(code), sessionId)
   }
 
+  // 换邀请码：只作废这个会话旧的加入码，已在看的人不受影响
+  rotateShare(code: string, sessionId: string): void {
+    for (const [hash, target] of this.shares) if (target === sessionId) this.shares.delete(hash)
+    this.shares.set(hashToken(code), sessionId)
+  }
+
   dropShare(sessionId: string): string[] {
     for (const [hash, target] of this.shares) if (target === sessionId) this.shares.delete(hash)
     const removed = this.viewerDevices.filter((device) => device.watchSessionId === sessionId).map((device) => device.id)

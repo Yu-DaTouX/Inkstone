@@ -79,7 +79,7 @@ export function registerRemoteIpc(ipc: IpcRegistrar, deps: RemoteIpcDeps): void 
   handle('yan:share:removeViewer', async (sessionId: string, deviceId: string) => {
     const access = deps.access()
     if (!access) return null
-    access.removeViewer(String(sessionId ?? ''), String(deviceId ?? ''))
+    await access.removeViewer(String(sessionId ?? ''), String(deviceId ?? ''))
     return access.shareView(String(sessionId ?? ''))
   })
 
