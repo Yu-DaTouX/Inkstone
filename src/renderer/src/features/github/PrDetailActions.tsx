@@ -3,23 +3,18 @@ import { Bot, ChevronDown, GitMerge, MessageSquareText, MoreHorizontal, Pencil, 
 import {
   Badge,
   Button,
-  Dialog,
-  DialogFooter,
   IconButton,
   Menu,
   MenuItem,
   MenuSeparator,
   MenuTrigger,
-  Modal,
   MiddleTruncate,
-  ModalOverlay,
   Notice,
-  Popover,
-  Radio,
-  RadioGroup,
-  TextArea
+  Popover
 } from '../../ui'
-import { CheckboxField, ConfirmDialog } from '../../ui-coss/form-dialogs'
+import { Button as CossButton } from '../../ui-coss/button'
+import { Textarea } from '../../ui-coss/textarea'
+import { CheckboxField, ConfirmDialog, FormDialog, FormDialogBody, FormDialogFooter, FormDialogText, SegmentedChoice } from '../../ui-coss/form-dialogs'
 import { useStore } from '../../state/store'
 import type { PrDetail } from './pr-model'
 import {
@@ -189,16 +184,16 @@ export function PrActionBar({ cwd, detail, text, action, pending, onPendingChang
         }}
       >
         <div className="gh-pr-act__form">
-          <RadioGroup label={text.status.method} value={method} onChange={(value) => setMethod(value as PrMergeMethod)}>
-            {(['squash', 'merge', 'rebase'] as const).map((item) => (
-              <Radio key={item} value={item} data-testid={`gh-pr-merge-method-${item}`}>
-                <span className="gh-pr-act__radio">
-                  <span>{text.status.methods[item]}</span>
-                  <span className="gh-pr-act__hint ui-meta-text">{text.status.methodHint[item]}</span>
-                </span>
-              </Radio>
-            ))}
-          </RadioGroup>
+          <div className="gh-pr-act__radio">
+            <SegmentedChoice<PrMergeMethod>
+              label={text.status.method}
+              value={method}
+              onChange={setMethod}
+              fill
+              options={(['squash', 'merge', 'rebase'] as const).map((item) => ({ value: item, label: text.status.methods[item], testId: `gh-pr-merge-method-${item}` }))}
+            />
+            <FormDialogText className="text-xs">{text.status.methodHint[method]}</FormDialogText>
+          </div>
           <CheckboxField checked={deleteBranch} onChange={setDeleteBranch} testId="gh-pr-merge-delete-branch">
             {text.status.deleteBranch}
           </CheckboxField>
@@ -305,106 +300,103 @@ export function PrReviewDialog({ cwd, detail, text, action, pending, onPendingCh
   }
 
   return (
-    <ModalOverlay isDismissable={!busy} isOpen onOpenChange={(value) => (value || busy ? undefined : onClose())}>
-      <Modal data-dialog-size="lg">
-        <Dialog title={text.review.title(detail.number)} data-testid="gh-pr-review-dialog">
-          <div className="gh-pr-act__form">
-            <RadioGroup label={text.review.event} value={event} onChange={(value) => setEvent(value as ReviewEvent)} orientation="horizontal">
-              {(['COMMENT', 'APPROVE', 'REQUEST_CHANGES'] as const).map((item) => (
-                <Radio key={item} value={item} data-testid={`gh-pr-review-event-${item}`}>
-                  {text.review.events[item]}
-                </Radio>
-              ))}
-            </RadioGroup>
-            <MarkdownEditor
-              label={text.review.body}
-              value={body}
-              onChange={setBody}
-              text={text.edit}
-              cwd={cwd}
-              placeholder={text.review.bodyPlaceholder}
-              rows={5}
-              isDisabled={busy}
-              testId="gh-pr-review-body"
-            />
-            {touched && needsText ? (
-              <Notice tone="ask" compact>
-                {text.review.bodyRequired}
-              </Notice>
-            ) : null}
-            <section className="gh-pr-act__pending" aria-label={text.review.pending(pending.length)}>
-              <h3 className="gh-prd__heading">{text.review.pending(pending.length)}</h3>
-              {pending.length ? (
-                <ul className="gh-pr-act__pending-list" data-testid="gh-pr-pending-list">
-                  {pending.map((item) => (
-                    <li key={item.id} className="gh-pr-act__pending-item">
-                      <div className="gh-pr-act__pending-head">
-                        <MiddleTruncate className="gh-pr-act__pending-where ui-num" value={item.path} />
-                        <span className="ui-meta-text">{text.review.pendingLine(item.startLine || item.line, item.line, item.side)}</span>
-                        <IconButton
-                          size="xs"
-                          variant="ghost"
-                          aria-label={text.review.pendingEdit}
-                          isDisabled={busy}
-                          onPress={() => setEditing({ id: item.id, body: item.body })}
+    <FormDialog title={text.review.title(detail.number)} busy={busy} onClose={onClose} dismissible size="lg" testId="gh-pr-review-dialog">
+      <FormDialogBody>
+        <SegmentedChoice<ReviewEvent>
+          label={text.review.event}
+          value={event}
+          onChange={setEvent}
+          fill
+          options={(['COMMENT', 'APPROVE', 'REQUEST_CHANGES'] as const).map((item) => ({ value: item, label: text.review.events[item], testId: `gh-pr-review-event-${item}` }))}
+        />
+        <MarkdownEditor
+          label={text.review.body}
+          value={body}
+          onChange={setBody}
+          text={text.edit}
+          cwd={cwd}
+          placeholder={text.review.bodyPlaceholder}
+          rows={5}
+          isDisabled={busy}
+          testId="gh-pr-review-body"
+        />
+        {touched && needsText ? (
+          <Notice tone="ask" compact>
+            {text.review.bodyRequired}
+          </Notice>
+        ) : null}
+        <section className="gh-pr-act__pending" aria-label={text.review.pending(pending.length)}>
+          <h3 className="gh-prd__heading">{text.review.pending(pending.length)}</h3>
+          {pending.length ? (
+            <ul className="gh-pr-act__pending-list" data-testid="gh-pr-pending-list">
+              {pending.map((item) => (
+                <li key={item.id} className="gh-pr-act__pending-item">
+                  <div className="gh-pr-act__pending-head">
+                    <MiddleTruncate className="gh-pr-act__pending-where ui-num" value={item.path} />
+                    <span className="ui-meta-text">{text.review.pendingLine(item.startLine || item.line, item.line, item.side)}</span>
+                    <CossButton
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label={text.review.pendingEdit}
+                      title={text.review.pendingEdit}
+                      disabled={busy}
+                      onClick={() => setEditing({ id: item.id, body: item.body })}
+                    >
+                      <Pencil aria-hidden />
+                    </CossButton>
+                    <CossButton
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label={text.review.pendingDelete}
+                      title={text.review.pendingDelete}
+                      disabled={busy}
+                      onClick={() => onPendingChange(removePendingComment(pending, item.id))}
+                      data-testid="gh-pr-pending-delete"
+                    >
+                      <Trash2 aria-hidden />
+                    </CossButton>
+                  </div>
+                  {editing?.id === item.id ? (
+                    <div className="gh-pr-act__form">
+                      <Textarea aria-label={text.review.pendingEdit} value={editing.body} onChange={(event) => setEditing({ id: item.id, body: event.currentTarget.value })} rows={3} autoFocus />
+                      <div className="gh-pr-act__footer">
+                        <CossButton size="sm" variant="ghost" onClick={() => setEditing(null)}>
+                          {text.edit.cancel}
+                        </CossButton>
+                        <CossButton
+                          size="sm"
+                          onClick={() => {
+                            onPendingChange(updatePendingComment(pending, item.id, editing.body))
+                            setEditing(null)
+                          }}
                         >
-                          <Pencil size={12} aria-hidden />
-                        </IconButton>
-                        <IconButton
-                          size="xs"
-                          variant="ghost"
-                          aria-label={text.review.pendingDelete}
-                          isDisabled={busy}
-                          onPress={() => onPendingChange(removePendingComment(pending, item.id))}
-                          data-testid="gh-pr-pending-delete"
-                        >
-                          <Trash2 size={12} aria-hidden />
-                        </IconButton>
+                          {text.review.pendingSave}
+                        </CossButton>
                       </div>
-                      {editing?.id === item.id ? (
-                        <div className="gh-pr-act__form">
-                          <TextArea aria-label={text.review.pendingEdit} value={editing.body} onChange={(value) => setEditing({ id: item.id, body: value })} rows={3} size="sm" autoFocus />
-                          <div className="gh-pr-act__footer">
-                            <Button size="xs" variant="ghost" onPress={() => setEditing(null)}>
-                              {text.edit.cancel}
-                            </Button>
-                            <Button
-                              size="xs"
-                              variant="primary"
-                              onPress={() => {
-                                onPendingChange(updatePendingComment(pending, item.id, editing.body))
-                                setEditing(null)
-                              }}
-                            >
-                              {text.review.pendingSave}
-                            </Button>
-                          </div>
-                        </div>
-                      ) : (
-                        <p className="gh-pr-act__pending-body">{item.body}</p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </section>
-            <PrActionStatus controller={action} text={text.result} onRefresh={onRefresh} />
-            <DialogFooter>
-              <Button variant="ghost" onPress={onClose} isDisabled={busy}>
-                {text.edit.cancel}
-              </Button>
-              <Button
-                variant={event === 'REQUEST_CHANGES' ? 'danger' : 'primary'}
-                onPress={() => void submit()}
-                isPending={busy}
-                data-testid="gh-pr-review-submit"
-              >
-                {text.review.submit}
-              </Button>
-            </DialogFooter>
-          </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+                    </div>
+                  ) : (
+                    <p className="gh-pr-act__pending-body">{item.body}</p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+        <PrActionStatus controller={action} text={text.result} onRefresh={onRefresh} />
+      </FormDialogBody>
+      <FormDialogFooter>
+        <CossButton variant="ghost" onClick={onClose} disabled={busy}>
+          {text.edit.cancel}
+        </CossButton>
+        <CossButton
+          variant={event === 'REQUEST_CHANGES' ? 'destructive-outline' : 'default'}
+          onClick={() => void submit()}
+          loading={busy}
+          data-testid="gh-pr-review-submit"
+        >
+          {text.review.submit}
+        </CossButton>
+      </FormDialogFooter>
+    </FormDialog>
   )
 }

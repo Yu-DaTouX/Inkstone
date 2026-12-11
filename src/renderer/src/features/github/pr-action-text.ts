@@ -395,7 +395,7 @@ const [ZH, EN] = defineLabels<PrActionText>({
     event: ['评审结论', 'Verdict'],
     body: ['总评', 'Summary'],
     bodyPlaceholder: ['整体意见（支持 Markdown）', 'Overall feedback (Markdown)'],
-    bodyRequired: ['要求修改或只评论时需要填写总评或至少一条行内评论', 'Comment and Request changes need a summary or at least one line comment'],
+    bodyRequired: ['评论或要求修改时，需写总评或至少一条行内评论', 'Comment and Request changes need a summary or a line comment'],
     pending: [(n) => `待提交评论 · ${n}`, (n) => `Pending comments · ${n}`],
     pendingEmpty: ['没有待提交评论。在「代码」里选中行，去向选「待提交评审」即可添加。', 'No pending comments. Select lines under Code with target “Pending review” to add one.'],
     pendingEdit: ['修改', 'Edit'],
