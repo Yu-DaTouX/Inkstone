@@ -38,17 +38,25 @@ async function readDefaultTrust(): Promise<unknown> {
   }
 }
 
+function tableEntry(table: Record<string, unknown>, path: string): string | null {
+  let cur = norm(path)
+  for (;;) {
+    const hit = Object.keys(table).find((k) => norm(k) === cur)
+    if (hit) return hit
+    const idx = cur.lastIndexOf('/')
+    if (idx <= 0) return null
+    cur = cur.slice(0, idx)
+  }
+}
+
 export async function trustStatus(cwd: string): Promise<TrustStatus> {
   const abs = resolve(cwd)
   const table = await readTable()
-  let cur = norm(abs)
-  for (;;) {
-    const hit = Object.keys(table).find((k) => norm(k) === cur)
-    if (hit) return { cwd: abs, trusted: table[hit] === true, entry: hit }
-    const idx = cur.lastIndexOf('/')
-    if (idx <= 0) break
-    cur = cur.slice(0, idx)
-  }
+  // 写入时用的是真实路径（setTrust 里 realpath），所以经符号链接或联接打开的目录也要按真实路径再查一次，
+  // 否则克隆时记下的「不信任」会被当成没记过，再被自动信任覆盖
+  const real = await realpath(abs).catch(() => abs)
+  const hit = tableEntry(table, abs) ?? (real !== abs ? tableEntry(table, real) : null)
+  if (hit) return { cwd: abs, trusted: table[hit] === true, entry: hit }
   return { cwd: abs, trusted: projectTrustedFrom(table, abs, await readDefaultTrust()), entry: null }
 }
 
