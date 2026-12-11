@@ -1,19 +1,16 @@
-import { useEffect, useMemo, useState, type ReactElement } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactElement } from 'react'
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, CircleCheck, CircleDashed, CircleX, ListFilter, RefreshCw, UserRound } from '../../ui/icons'
 import { useI18n, useT, type MessageKey } from '../../i18n'
 import {
   Badge,
   Button,
   Checkbox,
-  Dialog,
-  DialogTrigger,
   DiffStat,
   EmptyState,
   IconButton,
   ListBoxItem,
   MiddleTruncate,
   Notice,
-  Popover,
   SearchField,
   SegmentedControl,
   Select,
@@ -22,6 +19,8 @@ import {
   Toggle,
   ToggleGroup
 } from '../../ui'
+import { Popover, PopoverPopup, useAnchoredPopover } from '../../ui-coss/popover'
+import { Select as CossSelect, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '../../ui-coss/select'
 import type { GhPrListState, GhPrLabelJson, GithubStatus } from '../../../../shared/github'
 import type { PullRequestsPaneProps } from '../workbench/types'
 import { ageOf, filterByListState, filterPrRows, normalizePrRow, type PrChecks, type PrRow } from './pr-model'
@@ -115,20 +114,31 @@ function FilterPanel({ cwd, viewer, filters, onChange, text }: FilterPanelProps)
   const needle = query.trim().toLowerCase()
   const shown = (labels ?? []).filter((label) => label.name && (!needle || label.name.toLowerCase().includes(needle)))
   const set = (patch: Partial<PrListFilters>): void => onChange({ ...filters, ...patch })
+  const authorItems = [ALL_AUTHORS, AUTHOR_ME, ...authorOptions].map((login) => ({ value: login, label: authorLabel(login) }))
+  const reviewItems = REVIEW_FILTERS.map((item) => ({ value: item, label: text.reviewOptions[item] }))
+  const authorLabelId = useId()
+  const reviewLabelId = useId()
   return (
     <div className="gh-pr-filter" data-testid="gh-pr-filter-panel">
-      <Select<{ id: string }>
-        label={text.author}
-        selectedKey={filters.author || ALL_AUTHORS}
-        onSelectionChange={(key) => key != null && set({ author: String(key) === ALL_AUTHORS ? '' : String(key) })}
-        data-testid="gh-pr-filter-author"
-      >
-        {[ALL_AUTHORS, AUTHOR_ME, ...authorOptions].map((login) => (
-          <ListBoxItem key={login} id={login} textValue={authorLabel(login)} data-testid={login === AUTHOR_ME ? 'gh-pr-filter-author-me' : undefined}>
-            {authorLabel(login)}
-          </ListBoxItem>
-        ))}
-      </Select>
+      <div className="gh-pr-filter__row">
+        <span className="gh-pr-filter__label ui-field__label" id={authorLabelId}>{text.author}</span>
+        <CossSelect
+          items={authorItems}
+          value={filters.author || ALL_AUTHORS}
+          onValueChange={(key) => key != null && set({ author: String(key) === ALL_AUTHORS ? '' : String(key) })}
+        >
+          <SelectTrigger size="sm" aria-labelledby={authorLabelId} data-testid="gh-pr-filter-author">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectPopup>
+            {authorItems.map((item) => (
+              <SelectItem key={item.value} value={item.value} data-testid={item.value === AUTHOR_ME ? 'gh-pr-filter-author-me' : undefined}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </CossSelect>
+      </div>
       <div className="gh-pr-filter__row">
         <span className="gh-pr-filter__label ui-field__label">{text.draft}</span>
         <SegmentedControl<PrDraftFilter>
@@ -142,18 +152,25 @@ function FilterPanel({ cwd, viewer, filters, onChange, text }: FilterPanelProps)
           ]}
         />
       </div>
-      <Select<{ id: PrReviewFilter }>
-        label={text.review}
-        selectedKey={filters.review}
-        onSelectionChange={(key) => key != null && set({ review: String(key) as PrReviewFilter })}
-        data-testid="gh-pr-filter-review"
-      >
-        {REVIEW_FILTERS.map((item) => (
-          <ListBoxItem key={item} id={item} textValue={text.reviewOptions[item]}>
-            {text.reviewOptions[item]}
-          </ListBoxItem>
-        ))}
-      </Select>
+      <div className="gh-pr-filter__row">
+        <span className="gh-pr-filter__label ui-field__label" id={reviewLabelId}>{text.review}</span>
+        <CossSelect
+          items={reviewItems}
+          value={filters.review}
+          onValueChange={(key) => key != null && set({ review: String(key) as PrReviewFilter })}
+        >
+          <SelectTrigger size="sm" aria-labelledby={reviewLabelId} data-testid="gh-pr-filter-review">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectPopup>
+            {reviewItems.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </CossSelect>
+      </div>
       <div className="gh-pr-filter__labels">
         <span className="gh-pr-filter__label ui-field__label">{text.labels}</span>
         <SearchField aria-label={text.labelsSearch} placeholder={text.labelsSearch} value={query} onChange={setQuery} />
@@ -226,6 +243,7 @@ export function PullRequestsPane({ owner }: PullRequestsPaneProps): ReactElement
   const [rows, setRows] = useState<PrRow[]>(() => listMemory.get(`${cwd}|${JSON.stringify(buildListOptions(DEFAULT_LIST_FILTERS, 1))}`)?.rows ?? [])
   const [listLoading, setListLoading] = useState(false)
   const [listError, setListError] = useState('')
+  const filterPop = useAnchoredPopover()
 
   const repo = status?.repo?.nameWithOwner ?? ''
   const ready = !!status && status.installed && status.authed && !!status.repo
@@ -455,21 +473,23 @@ export function PullRequestsPane({ owner }: PullRequestsPaneProps): ReactElement
               <UserRound size={14} aria-hidden />
               {actText.mine}
             </Toggle>
-            <DialogTrigger>
-              <Button
-                size="sm"
-                variant={activeCount ? 'secondary' : 'ghost'}
-                icon={<ListFilter size={14} aria-hidden />}
-                data-testid="gh-pr-filter-open"
-              >
-                {activeCount ? actText.filtersActive(activeCount) : actText.filters}
-              </Button>
-              <Popover variant="panel" placement="bottom end" className="gh-pr-filter-pop">
-                <Dialog aria-label={actText.filters} showClose={false}>
-                  <FilterPanel cwd={cwd} viewer={status?.viewerLogin ?? ''} filters={filters} onChange={changeFilters} text={actText} />
-                </Dialog>
-              </Popover>
-            </DialogTrigger>
+            <Button
+              ref={filterPop.anchorRef}
+              size="sm"
+              variant={activeCount ? 'secondary' : 'ghost'}
+              icon={<ListFilter size={14} aria-hidden />}
+              aria-expanded={filterPop.open}
+              aria-haspopup="dialog"
+              data-testid="gh-pr-filter-open"
+              onPress={filterPop.toggle}
+            >
+              {activeCount ? actText.filtersActive(activeCount) : actText.filters}
+            </Button>
+            <Popover open={filterPop.open} onOpenChange={filterPop.onOpenChange}>
+              <PopoverPopup anchor={filterPop.anchorRef} align="end" className="gh-pr-filter-pop" aria-label={actText.filters} testId="gh-pr-filter-pop">
+                <FilterPanel cwd={cwd} viewer={status?.viewerLogin ?? ''} filters={filters} onChange={changeFilters} text={actText} />
+              </PopoverPopup>
+            </Popover>
             <Select<{ id: PrSortKey }>
               size="sm"
               aria-label={actText.sort}
