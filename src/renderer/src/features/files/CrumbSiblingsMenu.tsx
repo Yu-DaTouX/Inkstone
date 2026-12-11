@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, useSyncExternalStore, type Key, type ReactElement, type RefObject } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement, type RefObject } from 'react'
 import { ArrowLeft, Folder } from '../../ui/icons'
 import { FileTypeIcon } from '../../ui/FileTypeIcon'
-import { Menu, MenuItem, Popover, Separator } from '../../ui'
+import { Menu, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../../ui-coss/menu'
 import type { DirEntry } from '../../../../shared/ipc'
 import { breadcrumbMenuEntries, breadcrumbParent, type BreadcrumbMenuTarget } from './breadcrumb-model'
 import { filesHiddenStore } from './files-hidden'
@@ -47,15 +47,13 @@ export function CrumbSiblingsMenu({ anchorRef, target, cwd, generation, text, la
   const listing = loaded && loaded.dir === view.dir ? loaded.listing : undefined
   const entries = useMemo(() => breadcrumbMenuEntries(listing, view.dir), [listing, view.dir])
 
-  const onAction = (key: Key): void => {
-    const id = String(key)
-    if (id === PARENT_KEY) {
-      const parent = breadcrumbParent(view.dir)
-      if (parent !== null) setView({ dir: parent, current: view.dir })
-      return
-    }
-    if (!id.startsWith(ENTRY_PREFIX)) return
-    const entry = entries.find((item) => item.path === id.slice(ENTRY_PREFIX.length))
+  const goParent = (): void => {
+    const parent = breadcrumbParent(view.dir)
+    if (parent !== null) setView({ dir: parent, current: view.dir })
+  }
+
+  const pick = (path: string): void => {
+    const entry = entries.find((item) => item.path === path)
     if (!entry || entry.blocked) return
     if (entry.dir) {
       setView({ dir: entry.path, current: '' })
@@ -66,60 +64,51 @@ export function CrumbSiblingsMenu({ anchorRef, target, cwd, generation, text, la
   }
 
   const state = (id: string, message: string): ReactElement => (
-    <MenuItem key={id} id={id} isDisabled textValue={message}>
+    <MenuItem key={id} id={id} disabled>
       {message}
     </MenuItem>
   )
 
+  // 进目录、回上级都留在菜单里换一层；只有打开文件才收起
   return (
-    <Popover
-      triggerRef={anchorRef}
-      isOpen
+    <Menu
+      open
       onOpenChange={(open) => {
         if (!open) onClose()
       }}
-      placement="bottom start"
-      offset={4}
-      className="v3-crumb-siblings-popover"
     >
-      <Menu
-        key={view.dir}
-        aria-label={label}
-        autoFocus
-        selectionMode="single"
-        selectedKeys={view.current ? [`${ENTRY_PREFIX}${view.current}`] : []}
-        disallowEmptySelection={false}
-        onAction={onAction}
-        onClose={onClose}
-        className="v3-crumb-siblings"
-        data-testid="v3-files-crumb-siblings"
-      >
+      <MenuPopup anchor={anchorRef} align="start" aria-label={label} testId="v3-files-crumb-siblings">
         {view.dir === '' ? null : (
-          <MenuItem id={PARENT_KEY} textValue={text.backToParent} icon={<ArrowLeft size={14} />}>
+          <MenuItem id={PARENT_KEY} icon={<ArrowLeft size={14} />} closeOnClick={false} onClick={goParent}>
             {text.backToParent}
           </MenuItem>
         )}
-        {view.dir === '' ? null : <Separator />}
-        {listing === undefined
-          ? state('state:loading', text.loading)
-          : listing === null
-            ? state('state:failed', text.error)
-            : entries.length === 0
-              ? state('state:empty', text.empty)
-              : entries.map((entry) => (
-                  <MenuItem
-                    key={entry.path}
-                    id={`${ENTRY_PREFIX}${entry.path}`}
-                    textValue={entry.label}
-                    isDisabled={entry.blocked}
-                    icon={entry.dir ? <Folder size={14} /> : <FileTypeIcon name={entry.label} size={14} />}
-                  >
-                    <span className="v3-crumb-siblings-label" title={entry.path}>
-                      {entry.label}
-                    </span>
-                  </MenuItem>
-                ))}
-      </Menu>
-    </Popover>
+        {view.dir === '' ? null : <MenuSeparator />}
+        {listing === undefined ? (
+          state('state:loading', text.loading)
+        ) : listing === null ? (
+          state('state:failed', text.error)
+        ) : entries.length === 0 ? (
+          state('state:empty', text.empty)
+        ) : (
+          <MenuRadioGroup key={view.dir} value={view.current ? view.current : null}>
+            {entries.map((entry) => (
+              <MenuRadioItem
+                key={entry.path}
+                id={`${ENTRY_PREFIX}${entry.path}`}
+                value={entry.path}
+                disabled={entry.blocked}
+                closeOnClick={false}
+                icon={entry.dir ? <Folder size={14} /> : <FileTypeIcon name={entry.label} size={14} />}
+                title={entry.path}
+                onClick={() => pick(entry.path)}
+              >
+                {entry.label}
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        )}
+      </MenuPopup>
+    </Menu>
   )
 }

@@ -31,7 +31,7 @@ export default async function run({ cdp, box, check, waitFor, sleep, shot }) {
     await click(cdp, '[data-testid="v3-files-crumb-tail"]')
     await waitFor(`!!${el('[data-testid="v3-files-crumb-siblings"] [role^="menuitem"]')}`)
     check(`${theme}：点文件名段弹出所在目录同级条目`, await ev(`[...document.querySelectorAll('[data-testid="v3-files-crumb-siblings"] [role^="menuitem"]')].map((n) => n.textContent.trim()).slice(-3).join('|')`) === 'lib|index.ts|util.ts')
-    check(`${theme}：当前项高亮`, await ev(`document.querySelector('[data-testid="v3-files-crumb-siblings"] [data-selected]')?.textContent.trim() === 'index.ts'`))
+    check(`${theme}：当前项高亮`, await ev(`document.querySelector('[data-testid="v3-files-crumb-siblings"] [data-checked]')?.textContent.trim() === 'index.ts'`))
     await shot(`crumb-menu-${theme}`)
     await press(cdp, 'Escape')
     await sleep(200)
