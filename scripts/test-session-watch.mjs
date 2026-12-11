@@ -173,6 +173,13 @@ try {
   peer.close()
   ok('权限：旁观通道只能读共享会话，发消息、停止、读其他会话都被拒绝')
 
+  const oldHost = new M.WatchTunnel({ url: M.parseWatchInvite(share.share.invite).direct[0], hostKey: Buffer.alloc(65, 4).toString('base64url'), deviceName: '旧版', pairingCode: 'c'.repeat(32) })
+  const oldError = await oldHost.connect().then(() => null, (error) => error)
+  assert.equal(oldError?.code, 'tunnel-denied')
+  assert.match(oldError.message, /更新到最新版|update/i)
+  oldHost.close()
+  ok('旧版邀请（P-256 主机公钥）：直接提示两边更新并重新配对，不去连')
+
   const watchServer = new M.RemoteServer({ host: '127.0.0.1', port: 0, devices: new M.RemoteDeviceStore(join(root, 'scope')), handlers, relayToken: 'relay-token-for-test-0001' })
   const plainServer = new M.RemoteServer({ host: '127.0.0.1', port: 0, devices: new M.RemoteDeviceStore(join(root, 'plain')), handlers })
   try {

@@ -1,7 +1,7 @@
 import './lib/test-isolate.mjs'
 import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -39,6 +39,26 @@ try {
   const reopened = new RelayBridgeStore(dir)
   assert.equal(await reopened.isActive(id), false, '重启后设备仍是撤销状态')
   console.log('✓ 重启后撤销仍然有效')
+
+  const oldDir = join(root, 'old')
+  mkdirSync(oldDir)
+  const oldClient = { id: 'old-1', key: 'A'.repeat(87), name: '旧手机', kind: 'phone', addedAt: 1, lastSeenAt: 1, revokedAt: null, pairedAt: 1, pendingUntil: null }
+  writeFileSync(join(oldDir, 'relay-bridge.json'), JSON.stringify({ version: 1, secret: 'old-room-secret', hostKey: { kty: 'EC', crv: 'P-256', d: 'x', x: 'x', y: 'y' }, clients: [oldClient] }))
+  const migrated = new RelayBridgeStore(oldDir)
+  let notified = 0
+  migrated.onMigrated = () => { notified += 1 }
+  assert.equal(await migrated.secret(), 'old-room-secret', '旧版存储升级后保留中继房间')
+  assert.equal((await migrated.hostKey()).raw.length, 32, '升级后换成 32 字节 X25519 主机密钥')
+  assert.deepEqual(await migrated.list(), [], '旧的 P-256 配对全部清空，需重新配对')
+  assert.equal(notified, 1, '升级时提示一次')
+  const savedNew = JSON.parse(readFileSync(join(oldDir, 'relay-bridge.json'), 'utf8'))
+  assert.equal(savedNew.version, 2)
+  assert.equal(savedNew.hostKey.crv, 'X25519')
+  const reread = new RelayBridgeStore(oldDir)
+  reread.onMigrated = () => { notified += 1 }
+  assert.equal((await reread.hostKey()).raw.length, 32)
+  assert.equal(notified, 1, '再次启动不再重复升级')
+  console.log('✓ 旧版 P-256 存储自动升级为 X25519：保留房间、清空配对、只提示一次')
 
   let closed = 0
   const bridge = {

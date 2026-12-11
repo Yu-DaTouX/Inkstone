@@ -1,5 +1,14 @@
 import { pick } from './ui-lang'
-export const RELAY_PROTOCOL_VERSION = 1
+// v2：密钥交换从 P-256 换成 X25519。v1 的配对全部作废，需要重新配对
+export const RELAY_PROTOCOL_VERSION = 2
+export const RELAY_KEY_BYTES = 32
+// 版本不一致时电脑先用明文回这条消息再断开，新版手机据此提示更新并重新配对
+export const RELAY_UPGRADE_MESSAGE = 'upgrade'
+export const RELAY_UPGRADE_CLOSE_CODE = 4426
+
+export function relayUpgradeText(): string {
+  return pick('电脑和这台设备上的砚版本不一致：请把两边都更新到最新版，再在电脑上重新生成二维码配对', 'Inkstone versions do not match: update both devices, then pair again with a new QR code from the computer')
+}
 
 export interface RelayPrimitives {
   publicKey(secret: Uint8Array): Uint8Array
@@ -24,8 +33,8 @@ export interface RelayFrameCodec {
   open(key: Uint8Array, frame: string, expected: number): string
 }
 
-const LABEL = 'reef-v1'
-const INFO = 'reef-v1 keys'
+const LABEL = 'reef-v2'
+const INFO = 'reef-v2 keys'
 
 export function concatRelayBytes(...parts: Uint8Array[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
@@ -38,11 +47,20 @@ export function concatRelayBytes(...parts: Uint8Array[]): Uint8Array {
 }
 
 export function checkRelayPublicKey(raw: Uint8Array): Uint8Array {
-  if (!(raw instanceof Uint8Array) || raw.length !== 65 || raw[0] !== 4) throw new Error(pick('公钥格式不对', 'Invalid public key'))
+  if (!(raw instanceof Uint8Array) || raw.length !== RELAY_KEY_BYTES) throw new Error(pick('公钥格式不对（可能是旧版本的配对，请重新配对）', 'Invalid public key (this may be an old pairing; pair again)'))
   return raw
 }
 
+// X25519 对低阶点会算出全零，拒掉，免得对方用特殊公钥让密钥变成已知值
+function checkShared(shared: Uint8Array): Uint8Array {
+  let acc = 0
+  for (const byte of shared) acc |= byte
+  if (shared.length !== RELAY_KEY_BYTES || acc === 0) throw new Error(pick('密钥交换失败', 'Key exchange failed'))
+  return shared
+}
+
 function schedule(p: RelayPrimitives, dh: Uint8Array[], hostRaw: Uint8Array, clientRaw: Uint8Array, clientEphRaw: Uint8Array, hostEphRaw: Uint8Array): { c2s: Uint8Array; s2c: Uint8Array } {
+  dh.forEach(checkShared)
   const salt = p.sha256(concatRelayBytes(p.utf8(LABEL), hostRaw, clientRaw, clientEphRaw, hostEphRaw))
   const okm = p.hkdf(concatRelayBytes(...dh), salt, p.utf8(INFO), 64)
   return { c2s: okm.slice(0, 32), s2c: okm.slice(32, 64) }

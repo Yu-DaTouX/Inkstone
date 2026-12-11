@@ -1,6 +1,6 @@
-import { createCipheriv, createDecipheriv, createECDH, createHash, hkdfSync, randomBytes, type JsonWebKey } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, hkdfSync, randomBytes, type JsonWebKey, type KeyObject } from 'node:crypto'
 import { decodeBase64Url as fromB64u, encodeBase64Url as toB64u } from '../../shared/base64url'
-import { RELAY_PROTOCOL_VERSION, RelayChannel, relayClientKeys, relayFrameCodec, relayServerKeys, type RelayPrimitives } from '../../shared/relay-crypto'
+import { RELAY_KEY_BYTES, RELAY_PROTOCOL_VERSION, RelayChannel, checkRelayPublicKey, relayClientKeys, relayFrameCodec, relayServerKeys, type RelayPrimitives } from '../../shared/relay-crypto'
 
 export { RELAY_PROTOCOL_VERSION, fromB64u, toB64u }
 
@@ -12,15 +12,22 @@ export interface KeyPair {
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: false })
 
-function curve(secret: Uint8Array) {
-  const ecdh = createECDH('prime256v1')
-  ecdh.setPrivateKey(secret)
-  return ecdh
+// X25519 原始密钥和 DER 之间只差固定前缀（RFC 8410）
+const PKCS8_PREFIX = Buffer.from('302e020100300506032b656e04220420', 'hex')
+const SPKI_PREFIX = Buffer.from('302a300506032b656e032100', 'hex')
+
+function privateKeyOf(secret: Uint8Array): KeyObject {
+  if (secret.length !== RELAY_KEY_BYTES) throw new Error('invalid X25519 private key')
+  return createPrivateKey({ key: Buffer.concat([PKCS8_PREFIX, secret]), format: 'der', type: 'pkcs8' })
+}
+
+function publicKeyOf(raw: Uint8Array): KeyObject {
+  return createPublicKey({ key: Buffer.concat([SPKI_PREFIX, checkRelayPublicKey(raw)]), format: 'der', type: 'spki' })
 }
 
 export const nodeRelayPrimitives: RelayPrimitives = {
-  publicKey: (secret) => new Uint8Array(curve(secret).getPublicKey(null, 'uncompressed')),
-  ecdh: (secret, publicRaw) => new Uint8Array(curve(secret).computeSecret(publicRaw)),
+  publicKey: (secret) => new Uint8Array(createPublicKey(privateKeyOf(secret)).export({ format: 'der', type: 'spki' }).subarray(SPKI_PREFIX.length)),
+  ecdh: (secret, publicRaw) => new Uint8Array(diffieHellman({ privateKey: privateKeyOf(secret), publicKey: publicKeyOf(publicRaw) })),
   sha256: (bytes) => new Uint8Array(createHash('sha256').update(bytes).digest()),
   hkdf: (ikm, salt, info, length) => new Uint8Array(hkdfSync('sha256', ikm, salt, info, length)),
   encrypt(key, iv, plain) {
@@ -56,22 +63,21 @@ function fromSecret(secret: Uint8Array): KeyPair {
 }
 
 export async function generateKeyPair(): Promise<KeyPair> {
-  const ecdh = createECDH('prime256v1')
-  ecdh.generateKeys()
-  const key = ecdh.getPrivateKey()
-  const secret = new Uint8Array(32)
-  secret.set(key, 32 - key.length)
-  return fromSecret(secret)
+  return fromSecret(new Uint8Array(randomBytes(RELAY_KEY_BYTES)))
 }
 
 export async function exportKeyPair(pair: KeyPair): Promise<JsonWebKey> {
-  return { kty: 'EC', crv: 'P-256', d: toB64u(pair.secret), x: toB64u(pair.raw.subarray(1, 33)), y: toB64u(pair.raw.subarray(33, 65)), ext: true }
+  return { kty: 'OKP', crv: 'X25519', d: toB64u(pair.secret), x: toB64u(pair.raw), ext: true }
+}
+
+export function isCurrentKeyPair(jwk: { kty?: unknown; crv?: unknown; d?: unknown } | undefined): boolean {
+  return !!jwk && jwk.kty === 'OKP' && jwk.crv === 'X25519' && typeof jwk.d === 'string'
 }
 
 export async function importKeyPair(jwk: JsonWebKey): Promise<KeyPair> {
-  if (jwk.kty !== 'EC' || jwk.crv !== 'P-256' || typeof jwk.d !== 'string') throw new Error('密钥格式不对')
-  const pair = fromSecret(fromB64u(jwk.d))
-  if ((jwk.x && jwk.x !== toB64u(pair.raw.subarray(1, 33))) || (jwk.y && jwk.y !== toB64u(pair.raw.subarray(33, 65)))) throw new Error('密钥格式不对')
+  if (!isCurrentKeyPair(jwk)) throw new Error('密钥格式不对')
+  const pair = fromSecret(fromB64u(jwk.d!))
+  if (jwk.x && jwk.x !== toB64u(pair.raw)) throw new Error('密钥格式不对')
   return pair
 }
 

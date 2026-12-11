@@ -3,7 +3,7 @@ import { createHash, randomUUID, type webcrypto } from 'node:crypto'
 import { copyFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { readCredentialFile, writeCredentialFile } from '../credential-vault'
-import { exportKeyPair, generateKeyPair, importKeyPair, randomB64u, sha256, toB64u, type KeyPair } from './crypto'
+import { exportKeyPair, generateKeyPair, importKeyPair, isCurrentKeyPair, randomB64u, sha256, toB64u, type KeyPair } from './crypto'
 
 export const RELAY_PAIR_TTL_MS = 10 * 60_000
 const MAX_CLIENTS = 16
@@ -26,8 +26,11 @@ export interface RelayClient {
 const KINDS: RelayClientKind[] = ['phone']
 const VIEWER_NAME_MAX = 60
 
+// version 2：主机密钥换成 X25519。读到 version 1（P-256）时换新密钥并清掉旧配对
+const STATE_VERSION = 2
+
 interface StoredState {
-  version: 1
+  version: typeof STATE_VERSION
   secret: string
   hostKey: webcrypto.JsonWebKey
   clients: RelayClient[]
@@ -65,10 +68,11 @@ export class RelayBridgeStore {
     const text = await readCredentialFile(this.file)
     if (text === null) return this.createFreshState()
     try {
-      const parsed = JSON.parse(text) as Partial<StoredState>
-      if (parsed?.version === 1 && typeof parsed.secret === 'string' && parsed.hostKey && Array.isArray(parsed.clients)) {
-        this.state = {
-          version: 1,
+      const parsed = JSON.parse(text) as Omit<Partial<StoredState>, 'version'> & { version?: number }
+      if (parsed?.version === 1 && typeof parsed.secret === 'string' && parsed.hostKey && Array.isArray(parsed.clients)) return this.migrateFromP256(parsed.secret)
+      if (parsed?.version === STATE_VERSION && typeof parsed.secret === 'string' && parsed.hostKey && isCurrentKeyPair(parsed.hostKey) && Array.isArray(parsed.clients)) {
+        const state: StoredState = {
+          version: STATE_VERSION,
           secret: parsed.secret,
           hostKey: parsed.hostKey,
           clients: parsed.clients
@@ -79,7 +83,8 @@ export class RelayBridgeStore {
               pendingUntil: typeof c.pendingUntil === 'number' ? c.pendingUntil : null
             }))
         }
-        return this.state
+        this.state = state
+        return state
       }
       throw new Error(pick('中继配对存储格式无效', 'Invalid relay pairing store format'))
     } catch (error) {
@@ -89,9 +94,17 @@ export class RelayBridgeStore {
     }
   }
 
-  private async createFreshState(): Promise<StoredState> {
+  // 旧的 P-256 主机密钥和手机配对在新协议下都用不了：换新密钥、清空配对，保留中继房间
+  private async migrateFromP256(secret: string): Promise<StoredState> {
+    this.onMigrated?.()
+    return this.createFreshState(secret)
+  }
+
+  onMigrated: (() => void) | null = null
+
+  private async createFreshState(secret = randomB64u(24)): Promise<StoredState> {
     const pair = await generateKeyPair()
-    const state: StoredState = { version: 1, secret: randomB64u(24), hostKey: (await exportKeyPair(pair)) as webcrypto.JsonWebKey, clients: [] }
+    const state: StoredState = { version: STATE_VERSION, secret, hostKey: (await exportKeyPair(pair)) as webcrypto.JsonWebKey, clients: [] }
     try {
       await this.save(state)
     } catch (error) {
@@ -299,7 +312,7 @@ export class RelayBridgeStore {
       const previousKey = this.key
       const pair = await generateKeyPair()
       const next: StoredState = {
-        version: 1,
+        version: STATE_VERSION,
         secret: randomB64u(24),
         hostKey: (await exportKeyPair(pair)) as webcrypto.JsonWebKey,
         clients: []

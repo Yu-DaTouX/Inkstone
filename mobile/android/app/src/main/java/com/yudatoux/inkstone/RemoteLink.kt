@@ -9,27 +9,14 @@ import okhttp3.WebSocketListener
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.math.BigInteger
 import java.nio.ByteBuffer
-import java.security.AlgorithmParameters
-import java.security.KeyFactory
-import java.security.KeyPairGenerator
 import java.security.MessageDigest
-import java.security.PrivateKey
-import java.security.PublicKey
-import java.security.interfaces.ECPublicKey
-import java.security.spec.ECGenParameterSpec
-import java.security.spec.ECParameterSpec
-import java.security.spec.ECPoint
-import java.security.spec.ECPrivateKeySpec
-import java.security.spec.ECPublicKeySpec
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
-import javax.crypto.KeyAgreement
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -85,11 +72,15 @@ class RelayLink(private val config: RelayConfig, private val token: String, priv
 
   fun connect() {
     val clientSecret = fromB64u(config.clientKey)
-    val eph = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
-    val ephRaw = rawPublic(eph.public as ECPublicKey)
+    val hostRaw = fromB64u(config.hostKey)
+    // 旧版（P-256）存下的配对连不上新协议，直接提示重新配对，不再去连
+    if (clientSecret.size != X25519.KEY_BYTES || hostRaw.size != X25519.KEY_BYTES) throw RemoteDenied(UPGRADE_TEXT)
+    val clientRaw = X25519.publicKey(clientSecret)
+    val ephSecret = X25519.newSecret()
+    val ephRaw = X25519.publicKey(ephSecret)
     val listener = object : WebSocketListener() {
       override fun onOpen(webSocket: WebSocket, response: Response) {
-        webSocket.send(JSONObject().put("t", "hi").put("v", PROTOCOL_VERSION).put("c", config.clientPub).put("e", toB64u(ephRaw)).toString())
+        webSocket.send(JSONObject().put("t", "hi").put("v", PROTOCOL_VERSION).put("c", toB64u(clientRaw)).put("e", toB64u(ephRaw)).toString())
       }
 
       override fun onMessage(webSocket: WebSocket, text: String) {
@@ -97,8 +88,9 @@ class RelayLink(private val config: RelayConfig, private val token: String, priv
           val current = channel
           if (current == null) {
             val hi = JSONObject(text)
+            if (hi.optString("t") == UPGRADE_MESSAGE) throw RemoteDenied(UPGRADE_TEXT)
             if (hi.optString("t") != "hi" || hi.optString("e").isEmpty()) throw IOException("电脑的握手消息不对")
-            val next = clientChannel(clientSecret, eph.private, ephRaw, fromB64u(config.hostKey), fromB64u(config.clientPub), fromB64u(hi.getString("e")))
+            val next = clientChannel(clientSecret, ephSecret, ephRaw, hostRaw, clientRaw, fromB64u(hi.getString("e")))
             channel = next
             send(JSONObject().put("t", "auth").put("name", "砚手机端"))
             return
@@ -120,7 +112,8 @@ class RelayLink(private val config: RelayConfig, private val token: String, priv
 
       override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
         webSocket.close(1000, null)
-        fail(IOException(if (code == 4004) "电脑不在线" else "中继连接断开（$code）"))
+        if (channel == null && (code == UPGRADE_CLOSE_CODE || code == 4400)) fail(RemoteDenied(UPGRADE_TEXT))
+        else fail(IOException(if (code == 4004) "电脑不在线" else "中继连接断开（$code）"))
       }
 
       override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -276,49 +269,23 @@ class RelayLink(private val config: RelayConfig, private val token: String, priv
   }
 
   companion object {
-    private const val PROTOCOL_VERSION = 1
+    // 2：密钥交换换成 X25519（和桌面端 src/shared/relay-crypto.ts 一致）
+    private const val PROTOCOL_VERSION = 2
     const val REMOTE_API_VERSION = 3
     private const val HANDSHAKE_MS = 15_000L
     private const val REQUEST_MS = 20_000L
     private const val STREAM_IDLE_MS = 65_000L
     private const val NEWLINE = '\n'.code.toByte()
-    private val LABEL = "reef-v1".toByteArray(Charsets.UTF_8)
-    private val INFO = "reef-v1 keys".toByteArray(Charsets.UTF_8)
+    private const val UPGRADE_MESSAGE = "upgrade"
+    private const val UPGRADE_CLOSE_CODE = 4426
+    const val UPGRADE_TEXT = "电脑和这台设备上的砚版本不一致：请把两边都更新到最新版，再在电脑上重新生成二维码配对"
+    private val LABEL = "reef-v2".toByteArray(Charsets.UTF_8)
+    private val INFO = "reef-v2 keys".toByteArray(Charsets.UTF_8)
     private val http by lazy { OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build() }
-    private val curve: ECParameterSpec by lazy {
-      AlgorithmParameters.getInstance("EC").apply { init(ECGenParameterSpec("secp256r1")) }.getParameterSpec(ECParameterSpec::class.java)
-    }
 
     fun toB64u(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
 
     fun fromB64u(text: String): ByteArray = Base64.decode(text, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
-
-    private fun fixed(value: BigInteger): ByteArray {
-      val bytes = value.toByteArray()
-      return when {
-        bytes.size == 32 -> bytes
-        bytes.size > 32 -> bytes.copyOfRange(bytes.size - 32, bytes.size)
-        else -> ByteArray(32 - bytes.size) + bytes
-      }
-    }
-
-    private fun rawPublic(key: ECPublicKey): ByteArray = byteArrayOf(4) + fixed(key.w.affineX) + fixed(key.w.affineY)
-
-    private fun importPublic(raw: ByteArray): PublicKey {
-      if (raw.size != 65 || raw[0] != 4.toByte()) throw IOException("公钥格式不对")
-      val point = ECPoint(BigInteger(1, raw.copyOfRange(1, 33)), BigInteger(1, raw.copyOfRange(33, 65)))
-      return KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(point, curve))
-    }
-
-    private fun importPrivate(raw: ByteArray): PrivateKey =
-      KeyFactory.getInstance("EC").generatePrivate(ECPrivateKeySpec(BigInteger(1, raw), curve))
-
-    private fun ecdh(privateKey: PrivateKey, publicKey: PublicKey): ByteArray =
-      KeyAgreement.getInstance("ECDH").run {
-        init(privateKey)
-        doPhase(publicKey, true)
-        generateSecret()
-      }
 
     private fun hmac(key: ByteArray, data: ByteArray): ByteArray =
       Mac.getInstance("HmacSHA256").run {
@@ -326,10 +293,9 @@ class RelayLink(private val config: RelayConfig, private val token: String, priv
         doFinal(data)
       }
 
-    private fun clientChannel(clientSecret: ByteArray, ephPrivate: PrivateKey, ephRaw: ByteArray, hostRaw: ByteArray, clientRaw: ByteArray, hostEphRaw: ByteArray): Channel {
-      val hostStatic = importPublic(hostRaw)
-      val hostEph = importPublic(hostEphRaw)
-      val ikm = ecdh(ephPrivate, hostEph) + ecdh(ephPrivate, hostStatic) + ecdh(importPrivate(clientSecret), hostEph)
+    private fun clientChannel(clientSecret: ByteArray, ephSecret: ByteArray, ephRaw: ByteArray, hostRaw: ByteArray, clientRaw: ByteArray, hostEphRaw: ByteArray): Channel {
+      if (hostRaw.size != X25519.KEY_BYTES || hostEphRaw.size != X25519.KEY_BYTES) throw IOException("公钥格式不对")
+      val ikm = X25519.sharedSecret(ephSecret, hostEphRaw) + X25519.sharedSecret(ephSecret, hostRaw) + X25519.sharedSecret(clientSecret, hostEphRaw)
       val salt = MessageDigest.getInstance("SHA-256").digest(LABEL + hostRaw + clientRaw + ephRaw + hostEphRaw)
       val prk = hmac(salt, ikm)
       val first = hmac(prk, INFO + byteArrayOf(1))
