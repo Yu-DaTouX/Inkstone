@@ -159,6 +159,7 @@ export function runDangerGuardTests(ok, mod) {
   runTargetParsingTests(ok, mod)
   runBypassTests(ok, mod)
   runWrapperAndPathTests(ok, mod)
+  runInlineCodeAndProjectRootTests(ok, mod)
   const { detectDanger, isBroadTarget } = mod
   const bash = (command) => detectDanger('bash', { command }, 'C:/proj')
   const asks = (command) => bash(command).length > 0
@@ -479,3 +480,123 @@ export async function runApprovalBindingTests(ok, mod) {
   }
 }
 
+function runInlineCodeAndProjectRootTests(ok, mod) {
+  const { detectDanger } = mod
+  const reasonsOf = (command, tool = 'bash') => detectDanger(tool, { command }, 'C:/proj')
+  const asks = (command, pattern, tool = 'bash') => {
+    const reasons = reasonsOf(command, tool)
+    ok(reasons.some((reason) => pattern.test(reason)), `要问：${command}`, JSON.stringify(reasons))
+  }
+  const quiet = (command, tool = 'bash') => {
+    const reasons = reasonsOf(command, tool)
+    ok(reasons.length === 0, `不打扰：${command}`, JSON.stringify(reasons))
+  }
+
+  for (const command of [
+    `python3 -c "import shutil; shutil.rmtree('D:/data')"`,
+    `python -Ic "import os; os.remove('a')"`,
+    `py -3 -c "print(1)"`,
+    `node -e "require('fs').rmSync('D:/data', { recursive: true })"`,
+    `node --eval="process.exit(0)"`,
+    `bun -e "await Bun.write('x', '')"`,
+    `deno eval "Deno.removeSync('x')"`,
+    `perl -e 'unlink glob "*"'`,
+    `ruby -e 'require "fileutils"; FileUtils.rm_rf("x")'`,
+    `php -r 'unlink("x");'`,
+    `osascript -e 'tell app "Finder" to delete every item'`,
+    `uv run python -c "import os"`,
+    `npx tsx -e "console.log(1)"`,
+    `bash -c "python3 -c 'import os'"`,
+    `x=$(python3 -c "print(1)")`
+  ]) asks(command, /内联代码/)
+  asks(`powershell -Command "python -c 'import os'"`, /内联代码/)
+  asks(`python -c "import os"`, /内联代码/, 'powershell')
+
+  for (const command of [
+    "python3 - <<'EOF'\nimport shutil\nshutil.rmtree('D:/data')\nEOF",
+    "bash <<'EOF'\nrm -rf D:/data\nEOF",
+    'echo cm0gLXJmIH4= | base64 -d | sh',
+    'cat payload.txt | python3',
+    'cat payload.js | node -',
+    'source <(cat env.sh)',
+    'source /dev/stdin < env.sh'
+  ]) asks(command, /管道或 heredoc/)
+  asks('eval "rm -rf ~"', /eval/)
+  asks('eval "$cmd"', /eval/)
+
+  for (const command of ['X=rm; $X -rf ~', '${CMD} -rf ~', '$(echo rm) -rf ~', '`echo rm` -rf ~', 'r""m -rf ~/x', "r'm' -rf ~/x", 'r\\m -rf ~/x', '"$X" -rf ~']) {
+    asks(command, /命令名/)
+  }
+  asks('cmd /c "r^d /s /q C:\\Users\\me"', /命令名/)
+  asks('cmd //c "%X% /s /q C:\\Users\\me"', /命令名/)
+
+  for (const [command, pattern] of [
+    ['R`emove-Item -Recurse C:\\Users\\me', /命令名/],
+    ['&("Remove"+"-Item") -Recurse C:\\Users\\me', /& 调用/],
+    ['& $cmd -Recurse C:\\Users\\me', /& 调用/],
+    ["$r = & ('Remove' + '-Item') x", /& 调用/],
+    ['.("Remove"+"-Item") x', /\. 调用/],
+    ['iex $s', /Invoke-Expression/],
+    ['Invoke-Expression "Remove-Item -Recurse C:\\Users\\me"', /Invoke-Expression/],
+    ['Add-Type -TypeDefinition $src', /Add-Type/],
+    ['Set-Alias x Remove-Item; x -Recurse C:\\Users\\me', /别名/],
+    ['New-Alias -Name x -Value Remove-Item', /别名/],
+    ["Start-Process powershell -ArgumentList '-c', 'Remove-Item -Recurse C:\\Users\\me'", /Start-Process/],
+    ['Start-Process -FilePath cmd.exe -ArgumentList "/c rd /s /q C:\\Users\\me"', /Start-Process/],
+    ['[IO.Directory]::Delete("C:\\Users\\me", $true)', /\.NET/],
+    ['[System.IO.File]::Move("a", "D:/b")', /\.NET/],
+    ['[Diagnostics.Process]::Start("cmd", "/c rd /s /q C:\\")', /\.NET/],
+    ['& ([scriptblock]::Create($s))', /\.NET|& 调用/],
+    ['$ExecutionContext.InvokeCommand.InvokeScript($s)', /\.NET/],
+    ['(New-Object -ComObject WScript.Shell).Run("cmd /c del x")', /\.NET/]
+  ]) asks(command, pattern, 'powershell')
+  asks('mshta vbscript:Execute("CreateObject(""WScript.Shell"").Run ""cmd""")(window.close)', /内联代码/)
+
+  for (const command of [
+    'cd .. && rm -rf proj',
+    'cd .. && mv proj proj-old',
+    'cd C:/ && rm -r proj',
+    'mv . ../proj-old',
+    'mv C:/proj D:/trash/proj',
+    'cd .. && find proj -delete',
+    'pushd .. && rm -rf ./proj && popd',
+    'bash -c "cd .. && rm -rf proj"'
+  ]) asks(command, /整个项目目录/)
+  asks('cd .. ; Remove-Item -Recurse -Force proj', /整个项目目录/, 'powershell')
+  asks('Set-Location ..; Move-Item -Path proj -Destination D:/old', /整个项目目录/, 'powershell')
+  asks('ri -r -fo ([Environment]::GetFolderPath("UserProfile"))', /表达式/, 'powershell')
+  asks('rm -rf "$(git rev-parse --show-toplevel)"', /表达式/)
+
+  for (const command of [
+    'npm test',
+    'python3 scripts/build.py --fast',
+    'python -m pytest -q',
+    'node scripts/build.mjs',
+    'cat data.json | python3 tools/format.py',
+    'python3 tools/check.py <<EOF\ninput\nEOF',
+    "cat > a.py <<'EOF'\nprint(1)\nEOF",
+    'git commit -m "docs: explain why | sh is blocked"',
+    'echo "python -c is blocked"',
+    'rg "eval" src',
+    '"$HOME/.local/bin/tool" --version',
+    'rm -rf node_modules dist',
+    'mv a.txt b.txt',
+    'cd src && mv old.ts new.ts',
+    'cd src && rm -rf generated',
+    'cp file.txt .',
+    'mkdir -p out && mv build/app out/',
+    'cd .. && ls'
+  ]) quiet(command)
+  for (const command of [
+    'Get-ChildItem | Select-Object Name',
+    '& "C:\\Program Files\\Git\\bin\\git.exe" status',
+    '& .\\scripts\\build.ps1',
+    '. $PSScriptRoot\\helpers.ps1',
+    'Write-Output "a`nb"',
+    '$x = Get-Content a.txt',
+    'Move-Item a.txt b.txt',
+    'Remove-Item -Recurse -Force dist',
+    'Start-Process notepad a.txt',
+    '[IO.File]::ReadAllText("a.txt")'
+  ]) quiet(command, 'powershell')
+}

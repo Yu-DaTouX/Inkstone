@@ -474,10 +474,224 @@ function isAbsolutePath(p) {
   return /^(?:[a-z]:)?[\\/]/i.test(p) || /^[a-z]:/i.test(p)
 }
 
+const INLINE_CODE = (what) => `用解释器直接执行内联代码（${what}），砚无法检查其中的操作`
+const STDIN_CODE = (what) => `把管道或 heredoc 里的内容直接交给解释器执行（${what}），砚无法检查其中的操作`
+const HIDDEN_COMMAND = (raw) => `命令名来自变量、命令替换或被引号/转义拆开（${raw}），砚无法判断实际执行的命令`
+const INTERPRETER_SPECS = {
+  python: { inline: /^-(?!-)[A-Za-z]*c/, valued: new Set(['-W', '-X', '-Q']), stop: new Set(['-m']) },
+  node: { inline: /^-(?:e|p|pe|ep)$|^--(?:eval|print)(?:=|$)/, valued: new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions', '--input-type']) },
+  perl: { inline: /^-(?!-)[A-Za-z0-9]*[eE]/, valued: new Set(['-I', '-M', '-m', '-x']) },
+  ruby: { inline: /^-(?!-)[A-Za-z]*e/, valued: new Set(['-I', '-r', '-C']) },
+  php: { inline: /^-[rRBE]$/, valued: new Set(['-c', '-d', '-z']) },
+  lua: { inline: /^-e$/, valued: new Set(['-l']) },
+  rscript: { inline: /^-e$/, valued: new Set() },
+  osascript: { inline: /^-e$/, valued: new Set(['-l']) }
+}
+// 这些工具会把后面的解释器原样拉起来，只看它们自己的名字会漏掉 uv run python -c 一类写法
+const INTERPRETER_RUNNERS = new Set(['uv', 'uvx', 'poetry', 'pipenv', 'pdm', 'hatch', 'rye', 'conda', 'mamba', 'micromamba', 'npx', 'pnpx', 'pnpm', 'yarn', 'bunx'])
+const PS_DYNAMIC_HEADS = new Map([['iex', 'Invoke-Expression'], ['invoke-expression', 'Invoke-Expression'], ['add-type', 'Add-Type 现场编译代码']])
+const PS_ALIAS_HEADS = new Set(['set-alias', 'new-alias', 'sal', 'nal'])
+const PS_START_HEADS = new Set(['start-process', 'saps', 'start'])
+const LAUNCHED_INTERPRETERS = /^(?:powershell|pwsh|cmd|bash|sh|zsh|wsl|python[\d.]*|py|node|perl|ruby|php|wscript|cscript|mshta|rundll32|regsvr32)$/
+const PS_DYNAMIC_CALLS = /\[(?:system\.)?io\.(?:file|directory)\]::(?:delete|move|replace)\w*|\[(?:microsoft\.visualbasic\.fileio\.)?filesystem\]::(?:delete|move)\w*|\[(?:system\.)?diagnostics\.process\]::start\b|\[(?:system\.management\.automation\.)?scriptblock\]::create\b|\[(?:system\.)?reflection\.assembly\]::load\w*|\[(?:microsoft\.win32\.)?registry\]::setvalue\b|\$executioncontext\.invokecommand\b|-comobject\s+['"]?(?:wscript\.shell|shell\.application)\b/i
+const SCRIPT_URL = /^["']?(?:javascript|vbscript):/i
+
+function interpreterKind(head) {
+  if (/^(?:python(?:\d+(?:\.\d+)*)?w?|py|pypy\d*)$/.test(head)) return 'python'
+  if (['node', 'nodejs', 'tsx', 'ts-node', 'bun'].includes(head)) return 'node'
+  if (head === 'deno') return 'deno'
+  if (/^perl(?:\d[\d.]*)?$/.test(head)) return 'perl'
+  if (/^ruby(?:\d[\d.]*)?$/.test(head)) return 'ruby'
+  if (/^php(?:\d[\d.]*)?$/.test(head)) return 'php'
+  if (/^lua(?:jit|\d[\d.]*)?$/.test(head)) return 'lua'
+  if (head === 'rscript' || head === 'osascript') return head
+  if (POSIX_SHELLS.has(head) || head === 'fish') return 'shell'
+  if (head === 'powershell' || head === 'pwsh') return 'powershell'
+  return null
+}
+
+// 返回内联代码的开关；'stdin' 表示从标准输入读程序；'none' 表示没给脚本文件；null 表示在跑文件或模块
+function interpreterSource(kind, args) {
+  const plain = args.map(unquote).filter((arg) => !/^\d?[<>]/.test(arg))
+  if (kind === 'deno') return plain[0] === 'eval' ? 'deno eval' : null
+  if (kind === 'shell') {
+    for (const arg of plain) {
+      if (/^-[a-z]*c/i.test(arg)) return null
+      if (arg === '-s' || arg === '-') return 'stdin'
+      if (!arg.startsWith('-') && !arg.startsWith('+')) return null
+    }
+    return 'none'
+  }
+  if (kind === 'powershell') {
+    if (!plain.length) return 'none'
+    const at = plain.findIndex((arg) => /^[-/](?:c|co|com|comm|comma|comman|command)$/i.test(arg))
+    return at >= 0 && plain[at + 1] === '-' ? 'stdin' : null
+  }
+  const spec = INTERPRETER_SPECS[kind]
+  for (let i = 0; i < plain.length; i++) {
+    const arg = plain[i]
+    if (spec.inline.test(arg)) return arg.replace(/=.*$/s, '')
+    if (spec.stop?.has(arg)) return null
+    if (arg === '-') return 'stdin'
+    if (spec.valued.has(arg)) { i += 1; continue }
+    if (arg.startsWith('-')) continue
+    return null
+  }
+  return 'none'
+}
+
+function launchedInterpreter(head, args) {
+  if (!INTERPRETER_RUNNERS.has(head)) return { head, args }
+  const at = args.findIndex((arg) => interpreterKind(bareName(arg)))
+  return at < 0 ? { head, args } : { head: bareName(args[at]), args: args.slice(at + 1) }
+}
+
+function headWord(segment) {
+  const parts = tokens(stripGrouping(String(segment).split('\n')[0]))
+  const { start } = commandStart(parts)
+  return { raw: parts[start] ?? '', next: parts[start + 1] ?? '', rest: parts.slice(start + 1) }
+}
+
+function hiddenPosixHead(raw) {
+  if (!raw || /^\$\{?(?:home|pwd)\}?\//i.test(unquote(raw))) return false
+  const whole = /^"([^"]*)"$/.exec(raw)
+  if (whole) return /[$`]/.test(whole[1])
+  if (/^'[^']*'$/.test(raw)) return false
+  if (/[$`]/.test(raw) || /["']/.test(raw)) return true
+  return /\\[A-Za-z0-9'"]/.test(raw) && !/^[a-z]:\\/i.test(raw) && !raw.startsWith('\\\\')
+}
+
+function psCallTarget(word) {
+  const text = String(word ?? '')
+  if (/^[($]/.test(text)) return true
+  const quoted = /^"([^"]*)"$|^'([^']*)'$/.exec(text)
+  if (!quoted) return false
+  const inner = quoted[1] ?? quoted[2]
+  return /[$+]/.test(inner) && !/[\\/]/.test(inner)
+}
+
+function startedInterpreter(args) {
+  const named = psFlagValues(args, ['-filepath', '-path'])
+  const target = named[0] ?? args.find((arg) => !arg.startsWith('-'))
+  return target && LAUNCHED_INTERPRETERS.test(bareName(target).replace(/\.(?:exe|cmd|bat)$/, '')) ? unquote(target) : null
+}
+
+function inlineCodeReasons(command, reasons, dialect) {
+  const parts = splitSegments(command, dialect)
+  parts.forEach((part, index) => {
+    const segment = part.text
+    if (!segment.trim()) return
+    const firstLine = segment.split('\n')[0]
+    const prev = parts[index - 1]
+    const piped = prev?.sep === '|'
+    const heredoc = /(?:^|\s)<<(?:<|-?\s*['"]?[A-Za-z_])/.test(firstLine)
+    const word = headWord(segment)
+    const cmd = commandOf(firstLine)
+    const launched = launchedInterpreter(cmd.head, cmd.args)
+    const kind = interpreterKind(launched.head)
+    if (kind) {
+      const source = interpreterSource(kind, launched.args)
+      if (source === 'stdin' || source === 'none') {
+        if (piped || heredoc) reasons.push(STDIN_CODE(launched.head))
+      } else if (source) reasons.push(INLINE_CODE(`${launched.head} ${source}`))
+    }
+    if ((cmd.head === 'mshta' || cmd.head === 'rundll32') && cmd.args.some((arg) => SCRIPT_URL.test(arg) || /\bjavascript:/i.test(arg))) reasons.push(INLINE_CODE(cmd.head))
+    if (dialect === 'posix') {
+      if (cmd.head === 'eval') reasons.push('eval 动态拼出并执行命令，砚无法检查其中的操作')
+      if ((cmd.head === 'source' || cmd.head === '.') && /^["']?(?:<\(|\/dev\/stdin|\/dev\/fd\/|\/proc\/self\/fd\/)/.test(word.next)) reasons.push(STDIN_CODE(cmd.head))
+      if (hiddenPosixHead(word.raw)) reasons.push(HIDDEN_COMMAND(word.raw))
+    } else if (dialect === 'cmd') {
+      if (/\^|%[^%\s]+%|![^!\s]+!/.test(word.raw)) reasons.push(HIDDEN_COMMAND(word.raw))
+    } else {
+      const callOperator = prev?.sep === '&' && (!prev.text.trim() || /[=(|;{]\s*$/.test(prev.text))
+      const raw = String(segment).trimStart().split('\n')[0]
+      const first = raw.match(SEGMENT_TOKEN)?.[0] ?? ''
+      if (callOperator && psCallTarget(first)) reasons.push(`PowerShell 用 & 调用拼出来的命令（${first.slice(0, 80)}），砚无法判断实际执行的命令`)
+      if (/^\.\s*[($]/.test(raw) && !/^\.\s*\$psscriptroot\b/i.test(raw)) reasons.push(`PowerShell 用 . 调用拼出来的命令（${raw.slice(0, 80)}），砚无法判断实际执行的命令`)
+      if (word.raw.includes('`')) reasons.push(HIDDEN_COMMAND(word.raw))
+      if (PS_DYNAMIC_HEADS.has(cmd.head)) reasons.push(`PowerShell 动态执行代码（${PS_DYNAMIC_HEADS.get(cmd.head)}），砚无法检查其中的操作`)
+      if (PS_ALIAS_HEADS.has(cmd.head)) reasons.push('定义命令别名，可能把危险命令换个名字执行')
+      if (PS_START_HEADS.has(cmd.head)) {
+        const started = startedInterpreter(cmd.args)
+        if (started) reasons.push(`用 Start-Process 另起解释器（${started}），砚无法检查其中的操作`)
+      }
+      const call = PS_DYNAMIC_CALLS.exec(segment)
+      if (call) reasons.push(`PowerShell 直接调用 .NET 删除、移动文件或执行代码（${call[0]}），砚无法检查其中的操作`)
+    }
+  })
+}
+
+const MOVE_HEADS = new Set(['mv', 'move', 'ren', 'move-item', 'mi', 'rename-item', 'rni'])
+const PS_MOVE_VALUED = /^-(?:destination|newname|filter|include|exclude|credential)$/i
+
+function moveSources({ head, args }) {
+  const plain = args.filter((arg) => !/^\d?[<>]/.test(arg))
+  if (['move-item', 'mi', 'rename-item', 'rni'].includes(head)) {
+    const flagged = psFlagValues(plain, ['-path', '-literalpath', '-lp', '-pspath'])
+    if (flagged.length) return flagged.flatMap((value) => value.split(',').filter(Boolean))
+    for (let i = 0; i < plain.length; i++) {
+      if (PS_MOVE_VALUED.test(plain[i])) { i += 1; continue }
+      if (!plain[i].startsWith('-')) return plain[i].split(',').filter(Boolean)
+    }
+    return []
+  }
+  const flag = head === 'mv' ? /^-/ : /^(?:-|\/[a-z]$)/i
+  const positional = []
+  let targetDir = false
+  let rest = false
+  for (let i = 0; i < plain.length; i++) {
+    const arg = plain[i]
+    if (!rest && arg === '--') { rest = true; continue }
+    if (!rest && (arg === '-t' || arg === '--target-directory' || arg === '-S' || arg === '--suffix')) { targetDir ||= arg.startsWith('-t') || arg === '--target-directory'; i += 1; continue }
+    if (!rest && arg.startsWith('--target-directory=')) { targetDir = true; continue }
+    if (!rest && flag.test(arg)) continue
+    positional.push(arg)
+  }
+  if (head === 'ren') return positional.slice(0, 1)
+  return targetDir ? positional : positional.slice(0, -1)
+}
+
+const ROOT_REMOVAL = (target) => `删除、移动或改名整个项目目录（或它的上级目录）：${target}`
+const EXPRESSION_REMOVAL = (raw) => `删除或移动的目标是表达式或命令替换（${raw}），砚无法判断会删到哪里`
+
+function removalTargets(segment, cmd) {
+  if (MOVE_HEADS.has(cmd.head)) return moveSources(cmd)
+  const found = findDeleteRoots(cmd)
+  if (found) return found.filtered ? [] : found.roots
+  if ((DELETE_HEADS.has(cmd.head) && isRecursiveDelete(cmd))) return deleteTargets(deleteCommand(segment))
+  return []
+}
+
+// 跟随 cd 判断：递归删除或移动的对象是项目目录本身或它的上级时，整个项目会从原处消失
+function projectRootRemovals(command, cwd, depth = 0, scope, dialect = 'posix') {
+  const root = canonicalRoot(String(cwd || process.cwd()))
+  const out = []
+  let base = scope ? scope.base : root
+  const vars = scope?.vars ?? new Map()
+  for (const part of splitSegments(String(command ?? ''), dialect)) {
+    const segment = part.text.replace(/^\s*[({]+/, '')
+    rememberVariables(segment, vars)
+    const cmd = commandOf(segment)
+    for (const raw of removalTargets(segment, cmd)) {
+      const text = unquote(raw)
+      if (/^\(|^\$\(|^`/.test(text)) { out.push(EXPRESSION_REMOVAL(shownTarget(raw))); continue }
+      // 宽泛的删除目标已由 scanCommand 报告，这里不重复
+      if (/[*?[]/.test(text) || (!MOVE_HEADS.has(cmd.head) && isBroadTarget(raw))) continue
+      const target = resolveFrom(raw, base, vars)
+      if (typeof target === 'string' && target && (target === root || root.startsWith(target.endsWith('/') ? target : `${target}/`))) out.push(ROOT_REMOVAL(target))
+    }
+    const inner = depth < MAX_SHELL_DEPTH ? nestedScript(segment, cmd) : ''
+    if (inner) out.push(...projectRootRemovals(inner, cwd, depth + 1, { base, vars: new Map(vars) }, encodedPowerShell(cmd) ? 'powershell' : dialectOf(cmd.head)))
+    if (LOCATION_COMMANDS.has(cmd.head)) base = nextLocation(cmd, base)
+  }
+  return [...new Set(out)]
+}
+
 function scanCommand(command, reasons, depth = 0, cwd = '', base = cwd, dialect = 'posix') {
   if (depth < MAX_SHELL_DEPTH) {
     for (const inner of substitutions(command)) scanCommand(inner, reasons, depth + 1, cwd, base, dialect)
   }
+  inlineCodeReasons(command, reasons, dialect)
   for (const { text: segment, upstream } of pipedSegments(command)) {
     const cmd = commandOf(segment)
     const hit = recursiveDeleteTarget(cmd, cwd, base)
@@ -1172,7 +1386,11 @@ export function detectDanger(toolName, input, cwd, options = {}) {
   if (name === 'bash' || name === 'powershell') {
     const command = String(input?.command ?? '')
     const dialect = toolDialect(name)
-    if (!hostScansTerminalInput(command)) scanCommand(command, reasons, 0, cwd, options.base === undefined ? cwd : options.base, dialect)
+    if (!hostScansTerminalInput(command)) {
+      scanCommand(command, reasons, 0, cwd, options.base === undefined ? cwd : options.base, dialect)
+      const scope = options.base === undefined ? undefined : { base: options.base, vars: new Map() }
+      reasons.push(...projectRootRemovals(command, cwd, 0, scope, dialect))
+    }
     for (const { target } of shellWrites(command, cwd, 0, options.base === undefined ? undefined : { base: options.base, vars: new Map() }, dialect)) {
       if (touchesHostConfig(target, cwd)) reasons.push(`${HOST_CONFIG_REASON}${target}`)
       if (target && sensitiveOutside(target, cwd)) reasons.push(`修改项目之外的系统或凭证文件：${target}`)
