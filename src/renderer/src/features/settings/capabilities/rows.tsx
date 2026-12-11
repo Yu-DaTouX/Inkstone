@@ -294,3 +294,36 @@ export function Raw({ children, testId }: { children: ReactNode; testId?: string
     </pre>
   )
 }
+
+/** 多行输入（启动参数、环境变量）：外观同 coss 输入框，等宽字 */
+export function TextBox({
+  label,
+  value,
+  onChange,
+  disabled,
+  rows = 3,
+  placeholder,
+  testId
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  disabled?: boolean
+  rows?: number
+  placeholder?: string
+  testId?: string
+}): ReactElement {
+  return (
+    <textarea
+      aria-label={label}
+      value={value}
+      rows={rows}
+      placeholder={placeholder}
+      disabled={disabled}
+      spellCheck={false}
+      onChange={(event) => onChange(event.target.value)}
+      data-testid={testId}
+      className="w-full min-w-0 resize-y rounded-lg border border-input bg-background px-2.5 py-1.5 font-mono text-foreground text-xs shadow-xs/5 outline-none ring-ring/24 transition-shadow placeholder:text-muted-foreground/72 focus-visible:border-ring focus-visible:ring-[3px] disabled:opacity-64 motion-reduce:transition-none dark:bg-input/32"
+    />
+  )
+}

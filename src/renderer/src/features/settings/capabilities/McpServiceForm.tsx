@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import { useI18n } from '../../../i18n'
-import { Button, SegmentedControl, TextArea, TextField } from '../../../ui'
 import type { McpSettingsMutation, McpSettingsScope, McpSettingsSnapshot } from '../../../../../shared/mcp-settings'
+import { Button, Input, SettingsSegmented, SettingsSubLine } from '../coss/kit'
 import { mcpServicesText } from './mcp-services-text'
-import { Actions, Meta, Warn } from './parts'
-import { SettingsAdvanced } from '../root/controls'
+import { TextBox, Warn } from './rows'
 
 export function McpServiceForm({ snapshot, initialScope, onSave, onCancel, busy }: { snapshot: McpSettingsSnapshot; initialScope: McpSettingsScope; onSave(input: McpSettingsMutation): Promise<void>; onCancel(): void; busy: boolean }) {
   const { lang } = useI18n()
@@ -17,6 +16,7 @@ export function McpServiceForm({ snapshot, initialScope, onSave, onCancel, busy 
   const [url, setUrl] = useState('')
   const [env, setEnv] = useState('')
   const [error, setError] = useState('')
+  const ready = !busy && !!name.trim() && !!(transport === 'local' ? command.trim() : url.trim())
   const save = async (): Promise<void> => {
     setError('')
     let variables: Record<string, string> | undefined
@@ -32,19 +32,23 @@ export function McpServiceForm({ snapshot, initialScope, onSave, onCancel, busy 
       ...(variables ? { env: variables } : {})
     } })
   }
-  return <div className="caps-stack mcp-service-form" data-testid="mcp-service-form">
-    <TextField label={text.name} value={name} onChange={setName} isDisabled={busy} />
-    {snapshot.project && snapshot.projectTrusted ? <SegmentedControl showLabel label={text.scope} value={scope} onChange={setScope} isDisabled={busy} options={[
+  return <form className="flex flex-col gap-3 border-border border-b bg-muted/30 px-4 py-3" data-testid="mcp-service-form" aria-label={text.add}
+    onSubmit={(event) => { event.preventDefault(); if (ready) void save() }}>
+    <SettingsSubLine label={text.name} fill control={<Input size="sm" aria-label={text.name} value={name} onValueChange={setName} disabled={busy} autoFocus />} />
+    {snapshot.project && snapshot.projectTrusted ? <SettingsSubLine label={text.scope} fill control={<SettingsSegmented label={text.scope} value={scope} onChange={setScope} disabled={busy} options={[
       { value: 'global', label: text.allSessions },
-      { value: 'project', label: `${text.projectOnly}：${snapshot.project.name}` }
-    ]} /> : <Meta>{text.scopeAllOnly}</Meta>}
-    <SegmentedControl showLabel label={text.transport} value={transport} onChange={setTransport} isDisabled={busy} options={[{ value: 'local', label: text.local }, { value: 'remote', label: text.remote }]} />
+      { value: 'project', label: text.projectOnly }
+    ]} />} /> : null}
+    <SettingsSubLine label={text.transport} fill control={<SettingsSegmented label={text.transport} value={transport} onChange={setTransport} disabled={busy} options={[{ value: 'local', label: text.local }, { value: 'remote', label: text.remote }]} />} />
     {transport === 'local' ? <>
-      <TextField label={text.command} value={command} onChange={setCommand} isDisabled={busy} />
-      <TextArea label={text.args} value={args} onChange={setArgs} isDisabled={busy} rows={3} />
-    </> : <TextField label={text.url} value={url} onChange={setUrl} isDisabled={busy} />}
-    <SettingsAdvanced label={text.showAdvanced} testId="mcp-form-advanced"><TextArea label={text.env} value={env} onChange={setEnv} isDisabled={busy} rows={3} /></SettingsAdvanced>
+      <SettingsSubLine label={text.command} fill control={<Input size="sm" aria-label={text.command} value={command} onValueChange={setCommand} disabled={busy} className="font-mono" />} />
+      <SettingsSubLine label={text.args} fill control={<TextBox label={text.args} value={args} onChange={setArgs} disabled={busy} />} />
+    </> : <SettingsSubLine label={text.url} fill control={<Input size="sm" aria-label={text.url} value={url} onValueChange={setUrl} disabled={busy} placeholder="https://" />} />}
+    <SettingsSubLine label={text.env} fill control={<TextBox label={text.env} value={env} onChange={setEnv} disabled={busy} rows={2} placeholder='{"KEY": "value"}' />} />
     {error ? <Warn>{error}</Warn> : null}
-    <Actions><Button isDisabled={busy} onPress={onCancel}>{text.cancel}</Button><Button variant="primary" isDisabled={busy || !name.trim() || !(transport === 'local' ? command.trim() : url.trim())} onPress={() => void save()}>{text.save}</Button></Actions>
-  </div>
+    <div className="flex justify-end gap-2">
+      <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onCancel}>{text.cancel}</Button>
+      <Button type="submit" size="sm" disabled={!ready} loading={busy}>{text.save}</Button>
+    </div>
+  </form>
 }

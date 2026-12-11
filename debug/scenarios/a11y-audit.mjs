@@ -641,7 +641,7 @@ export default async function run(ctx) {
         }
       }
       if (id === 'caps-tab-mcp') {
-        const clicked = await ev(`(() => { const row = [...document.querySelectorAll('[data-testid="mcp-service"]')].find((r) => r.textContent.includes('a11y-broken')); const b = row && [...row.querySelectorAll('button')].find((x) => /检查|Check/.test(x.textContent)); if (!b) return false; b.focus(); b.click(); return true })()`)
+        const clicked = await ev(`(() => { const row = [...document.querySelectorAll('[data-testid="mcp-service"]')].find((r) => r.textContent.includes('a11y-broken')); const b = row && [...row.querySelectorAll('button')].find((x) => /检查|Check/.test(x.getAttribute('aria-label') || x.textContent)); if (!b) return false; b.focus(); b.click(); return true })()`)
         if (!clicked) { note(scope, '找不到预置的失败 MCP 服务行或其检查按钮', await ev(`[...document.querySelectorAll('[data-testid="mcp-service"]')].map((r) => r.textContent.slice(0, 40))`)); continue }
         const t0 = await nowT()
         await waitFor(`!!document.querySelector('[data-testid="mcp-check-error"]')`, 30000, 200).catch(() => {})
