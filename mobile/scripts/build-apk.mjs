@@ -22,6 +22,11 @@ function sdkDir() {
 
 const signingFile = process.env.INKSTONE_SIGNING || join(homedir(), '.inkstone-signing', 'keystore.properties')
 const releaseSigned = existsSync(signingFile)
+const allowDebugSigning = process.env.INKSTONE_ALLOW_DEBUG_SIGNING === '1'
+if (!releaseSigned && !allowDebugSigning) {
+  console.error(`没有找到正式签名配置（${signingFile}），不打正式包。\n设 INKSTONE_SIGNING 指向 keystore.properties；只在本机安装验证时，可设 INKSTONE_ALLOW_DEBUG_SIGNING=1 改用调试密钥签名（文件名带 debug-signed，不能公开发布）。`)
+  process.exit(1)
+}
 const sdk = sdkDir()
 const env = { ...process.env, ANDROID_HOME: sdk, ANDROID_SDK_ROOT: sdk }
 const node = process.execPath
@@ -43,4 +48,4 @@ const name = releaseSigned ? `Inkstone-mobile-${version}.apk` : `Inkstone-mobile
 copyFileSync(apk, join(outDir, name))
 const sha = createHash('sha256').update(readFileSync(apk)).digest('hex')
 writeFileSync(join(outDir, 'SHA256.txt'), `${sha} *${name}\n`)
-console.log(`\nAPK：${join(outDir, name)}\nSHA-256：${sha}\n${releaseSigned ? '已用正式签名密钥签名（' + signingFile + '）。' : '没有找到正式签名密钥，沿用调试密钥签名，只供本机安装验证，不是公开发布包。'}`)
+console.log(`\nAPK：${join(outDir, name)}\nSHA-256：${sha}\n${releaseSigned ? '已用正式签名密钥签名（' + signingFile + '）。' : '按 INKSTONE_ALLOW_DEBUG_SIGNING=1 用调试密钥签名，只供本机安装验证，不是公开发布包。'}`)
