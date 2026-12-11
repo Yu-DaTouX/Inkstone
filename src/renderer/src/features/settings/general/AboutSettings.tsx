@@ -4,6 +4,7 @@ import { BUILD_INFO, formatBuildTime } from '../../../../../shared/build-info'
 import type { AppUpdateStatus } from '../../../../../shared/app-update'
 import { useStore } from '../../../state/store'
 import { ConfirmDialog } from '../../../ui'
+import { ExternalLink } from '../../../ui/icons'
 import { settingsText } from '../settings-text'
 import { generalText, type GeneralText } from './general-text'
 import { piSourceLabel, updatePercent, updateStatusDetail } from './general-model'
@@ -13,7 +14,6 @@ import {
   SettingsCard,
   SettingsInlineAlert,
   SettingsLine,
-  SettingsPath,
   SettingsProgress,
   SettingsSwitch,
   SettingsValue
@@ -249,10 +249,13 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
           settingId="about-pi-redetect"
           label={text.aboutPi}
           description={
-            <>
-              {text.aboutPiDesc} {piSourceLabel(piInfo?.source)} · {piInfo?.version ?? '—'}
-              {piInfo?.error ? <SettingsInlineAlert>{piInfo.error}</SettingsInlineAlert> : null}
-            </>
+            piInfo?.error ? (
+              <SettingsInlineAlert>{piInfo.error}</SettingsInlineAlert>
+            ) : (
+              <>
+                {text.aboutPiDesc} {piSourceLabel(piInfo?.source)} · {piInfo?.version ?? '—'}
+              </>
+            )
           }
           control={
             <Button variant="outline" size="sm" disabled={detecting} data-testid="v3-about-pi-redetect" onClick={() => void redetect()}>
@@ -264,33 +267,33 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
         <SettingsLine
           settingId="about-repository"
           label={text.aboutOpenSource}
-          description={<SettingsPath>{BUILD_INFO.repositoryUrl || '—'}</SettingsPath>}
-          control={
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!BUILD_INFO.repositoryUrl}
-              data-testid="v3-about-repo"
-              onClick={() => {
-                if (BUILD_INFO.repositoryUrl) void openBrowser(BUILD_INFO.repositoryUrl)
-              }}
-            >
-              {text.aboutOpen}
-            </Button>
+          description={
+            BUILD_INFO.repositoryUrl ? (
+              <a
+                href={BUILD_INFO.repositoryUrl}
+                className="inline-flex items-center gap-1 font-mono text-foreground underline-offset-2 hover:underline"
+                title={text.aboutOpen}
+                data-testid="v3-about-repo"
+                onClick={(event) => {
+                  event.preventDefault()
+                  void openBrowser(BUILD_INFO.repositoryUrl)
+                }}
+              >
+                {BUILD_INFO.repositoryUrl.replace(/^https?:\/\//, '')}
+                <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
+              </a>
+            ) : (
+              '—'
+            )
           }
         />
 
         <SettingsLine
           settingId="about-logs"
           label={text.aboutLogs}
-          description={
-            <>
-              {text.aboutLogsDesc}
-              {logsDir ? <SettingsPath testId="v3-about-logs-dir">{logsDir}</SettingsPath> : null}
-            </>
-          }
+          description={text.aboutLogsDesc}
           control={
-            <Button variant="outline" size="sm" data-testid="v3-about-logs-open" onClick={openLogs}>
+            <Button variant="outline" size="sm" title={logsDir || undefined} data-testid="v3-about-logs-open" onClick={openLogs}>
               {text.aboutLogsOpen}
             </Button>
           }
