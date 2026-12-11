@@ -66,3 +66,11 @@
     border-color: var(--color-border);
   }
 }
+
+/* 应用里的「减少动效」：coss 组件的过渡一并关掉（系统设置由 motion-reduce 变体处理） */
+@layer base {
+  :root[data-reduce-motion='true'] :where([data-coss], [data-coss] *, [data-slot='select-positioner'] *) {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
+}

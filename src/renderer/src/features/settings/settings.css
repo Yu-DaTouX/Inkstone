@@ -280,6 +280,22 @@
     white-space: nowrap;
   }
   .settings-compact-limit__track .ui-slider__thumb[data-focus-visible] { box-shadow: var(--ring-focus); }
+  /* 点刻度、点轨道或按方向键时，滑块和填充滑到新位置；拖动时跟手，不加过渡 */
+  .settings-compact-limit__track .ui-slider__thumb {
+    transition:
+      left var(--dur-base) var(--ease-spring),
+      background-color var(--dur-fast) var(--ease),
+      width var(--dur-fast) var(--ease);
+  }
+  .settings-compact-limit__track .ui-slider__fill {
+    transition: width var(--dur-base) var(--ease-spring);
+  }
+  .settings-compact-limit__track:has([data-dragging]) :is(.ui-slider__thumb, .ui-slider__fill) {
+    transition-property: background-color, width;
+  }
+  .settings-compact-limit__track:has([data-dragging]) .ui-slider__fill {
+    transition: none;
+  }
   .settings-compact-limit__mark {
     position: absolute;
     top: var(--s-8);
