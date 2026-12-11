@@ -22,7 +22,7 @@ const [ZH, EN] = defineLabels({
   showTree: ['显示文件树', 'Show file tree'],
   hideTree: ['隐藏文件树', 'Hide file tree'],
   showHidden: ['显示隐藏项', 'Show hidden items'],
-  showHiddenDesc: ['在文件树中显示以点开头的文件与文件夹，以及 .git、node_modules 等目录', 'Show dotfiles and folders such as .git and node_modules in the file tree'],
+  showHiddenDesc: ['如 .git、node_modules。', 'E.g. .git and node_modules.'],
   resizeTree: ['调整文件树大小', 'Resize file tree'],
   goToFile: ['转到文件或搜索', 'Go to file or search'],
   searchLabel: ['筛选文件', 'Filter files'],
