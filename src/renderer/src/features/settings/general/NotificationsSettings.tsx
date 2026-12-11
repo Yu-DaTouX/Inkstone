@@ -1,12 +1,11 @@
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
-import { Volume2 } from '../../../ui/icons'
 import { useI18n, useT } from '../../../i18n'
 import type { SoundEvent, SoundSettings } from '../../../../../shared/ipc'
 import { useStore } from '../../../state/store'
 import { previewSound } from '../../../lib/sound'
 import { generalText } from './general-text'
 import { DEFAULT_SOUND_SETTINGS, mergeSound } from './general-model'
-import { Button, SettingsCard, SettingsInlineAlert, SettingsLine, SettingsSlider, SettingsSubLine, SettingsSwitch } from '../coss/kit'
+import { SettingsCard, SettingsInlineAlert, SettingsLine, SettingsSlider, SettingsSubLine, SettingsSwitch } from '../coss/kit'
 import { settingsText } from '../settings-text'
 
 const EVENT_KEYS: readonly { id: SoundEvent; textKey: 'notifEventDone' | 'notifEventQuestion' | 'notifEventError' }[] = [
@@ -40,13 +39,15 @@ export function NotificationsSettings(): ReactElement {
     setDraft(null)
   }, [sound.volume])
 
-  const write = async (row: SoundRow, patch: Partial<SoundSettings>): Promise<void> => {
+  const write = async (row: SoundRow, patch: Partial<SoundSettings>): Promise<boolean> => {
     const latest = useStore.getState().settings?.sound ?? DEFAULT_SOUND_SETTINGS
     try {
       await patchSettings({ sound: mergeSound(latest, patch) })
       setFailed((current) => current[row] ? { ...current, [row]: false } : current)
+      return true
     } catch {
       setFailed((current) => current[row] ? current : { ...current, [row]: true })
+      return false
     }
   }
 
@@ -113,28 +114,17 @@ export function NotificationsSettings(): ReactElement {
             <SettingsSwitch
               label={text.notifSystem}
               checked={sound.notifications}
-              onChange={(on) => void write('notifications', { notifications: on })}
+              onChange={(on) => {
+                // 打开并保存成功后立刻试发一条，替代单独的「测试通知」按钮
+                void write('notifications', { notifications: on }).then((saved) => {
+                  if (!saved || !on) return
+                  void window.yan
+                    .notifyAttention({ kind: 'question', title: text.notifSystem, body: text.notifSystemHelp, ...modelRef() })
+                    .catch((error) => notify('error', String(error)))
+                })
+              }}
               testId="v3-notif-system"
             />
-          }
-        />
-        <SettingsLine
-          settingId="notifications-test"
-          label={text.notifSystemTestLabel}
-          description={text.notifSystemHelp}
-          control={
-            <Button
-              variant="outline"
-              size="sm"
-              data-testid="v3-notif-system-test"
-              onClick={() =>
-                void window.yan
-                  .notifyAttention({ kind: 'question', title: text.notifSystemTestLabel, body: text.notifSystemHelp, ...modelRef() })
-                  .catch((error) => notify('error', String(error)))
-              }
-            >
-              {text.notifSystemTest}
-            </Button>
           }
         />
       </SettingsCard>
@@ -147,25 +137,18 @@ export function NotificationsSettings(): ReactElement {
             label={text[event.textKey]}
             description={description(event.id)}
             control={
-              <>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`${text.notifPreview} · ${text[event.textKey]}`}
-                  disabled={!sound.enabled}
-                  data-testid={`v3-notif-preview-${event.id}`}
-                  onClick={() => previewSound(event.id, sound.volume)}
-                >
-                  <Volume2 size={14} />
-                </Button>
-                <SettingsSwitch
-                  label={text[event.textKey]}
-                  checked={sound.events?.[event.id] ?? true}
-                  disabled={!sound.enabled}
-                  onChange={(on) => void write(event.id, { events: { ...sound.events, [event.id]: on } })}
-                  testId={`v3-notif-event-${event.id}`}
-                />
-              </>
+              <SettingsSwitch
+                label={text[event.textKey]}
+                checked={sound.events?.[event.id] ?? true}
+                disabled={!sound.enabled}
+                onChange={(on) => {
+                  // 打开时播一遍这个事件的提示音，替代单独的「试听」按钮
+                  void write(event.id, { events: { ...sound.events, [event.id]: on } }).then((saved) => {
+                    if (saved && on) previewSound(event.id, sound.volume)
+                  })
+                }}
+                testId={`v3-notif-event-${event.id}`}
+              />
             }
           />
         ))}
