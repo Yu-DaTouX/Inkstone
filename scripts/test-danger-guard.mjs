@@ -160,6 +160,7 @@ export function runDangerGuardTests(ok, mod) {
   runBypassTests(ok, mod)
   runWrapperAndPathTests(ok, mod)
   runInlineCodeAndProjectRootTests(ok, mod)
+  runProjectHookWriteTests(ok, mod)
   const { detectDanger, isBroadTarget } = mod
   const bash = (command) => detectDanger('bash', { command }, 'C:/proj')
   const asks = (command) => bash(command).length > 0
@@ -599,4 +600,74 @@ function runInlineCodeAndProjectRootTests(ok, mod) {
     'Start-Process notepad a.txt',
     '[IO.File]::ReadAllText("a.txt")'
   ]) quiet(command, 'powershell')
+}
+
+function runProjectHookWriteTests(ok, mod) {
+  const { detectDanger } = mod
+  const hook = /^修改项目里会自动运行的钩子、扩展或任务配置：/
+  const gitConfig = /^修改会执行命令的 git 设置：/
+  const check = (tool, input, pattern, label) => {
+    const reasons = detectDanger(tool, input, 'C:/proj')
+    if (pattern) ok(reasons.some((reason) => pattern.test(reason)), `要问：${label}`, JSON.stringify(reasons))
+    else ok(reasons.length === 0, `不打扰：${label}`, JSON.stringify(reasons))
+  }
+  const shell = (command, pattern, tool = 'bash') => check(tool, { command }, pattern, command)
+  const file = (path, pattern, tool = 'write') => check(tool, { path, content: 'x' }, pattern, `${tool} ${path}`)
+
+  for (const command of [
+    'echo "rm -rf ~" > .git/hooks/pre-commit',
+    'cp evil.sh .git/hooks/post-checkout',
+    'ln -s ../../evil.sh .git/hooks/pre-push',
+    'install -m 755 hook .git/hooks/pre-commit',
+    'cd .git/hooks && cat > pre-commit',
+    'tee .husky/pre-push < hook.sh',
+    'mkdir -p .pi/extensions && echo 1 > .pi/extensions/a.js',
+    'mv payload.js .pi/extensions/',
+    'mkdir -p .git/hooks && cp evil.sh .git/hooks',
+    'mkdir -p .pi/extensions; cp payload.js .pi/extensions/',
+    'echo {} > .pi/settings.json',
+    'echo {} > .pi/mcp.json',
+    'sed -i s/a/b/ .vscode/tasks.json',
+    'python3 gen.py > .vscode/tasks.json',
+    'printf x >> .git/config'
+  ]) shell(command, hook)
+  shell('Set-Content .git/hooks/pre-commit "x"', hook, 'powershell')
+  shell('Copy-Item evil.ps1 .husky/pre-commit', hook, 'powershell')
+  shell('New-Item -ItemType Directory .pi/extensions', null, 'powershell')
+  shell('New-Item -ItemType File .pi/extensions/a.js', hook, 'powershell')
+
+  for (const command of [
+    'git config core.hooksPath .githooks',
+    'git config --local core.fsmonitor ./x.sh',
+    'git config set core.pager "sh x"',
+    'git config --global include.path ~/x',
+    'git -C sub config alias.st "!sh x"',
+    'git config filter.lfs.smudge "sh x"',
+    'git config diff.pdf.textconv ./x',
+    'git config --file .gitconfig core.sshCommand "sh x"',
+    'git -c core.pager=evil log',
+    'git -c alias.x="!sh x" x'
+  ]) shell(command, gitConfig)
+  shell('git config core.hooksPath .githooks', gitConfig, 'powershell')
+
+  for (const command of [
+    'mkdir -p .git/hooks',
+    'mkdir .husky && git init',
+    'echo x > src/hooks/useThing.ts',
+    'echo x > .gitignore',
+    'echo x > .github/workflows/check.yml',
+    'cat .git/config',
+    'ls .git/hooks',
+    'git commit -m "add hooks"',
+    'git config user.name x',
+    'git config --get core.hooksPath',
+    'git config core.hooksPath',
+    'git config --unset core.hooksPath',
+    'git config -l',
+    'git -c user.name=x commit -m x'
+  ]) shell(command, null)
+
+  for (const path of ['.git/config', '.git/hooks/pre-commit', 'C:/proj/.pi/settings.json', '.pi/extensions/tool.ts', '.vscode/tasks.json', '.HUSKY/pre-commit']) file(path, hook)
+  file('.git/hooks/post-merge', hook, 'edit')
+  for (const path of ['src/hooks/useThing.ts', '.vscode/settings.json', '.pi/skills/demo/SKILL.md', 'docs/.pi-notes.md', '.gitattributes']) file(path, null)
 }
