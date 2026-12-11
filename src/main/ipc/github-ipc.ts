@@ -8,7 +8,7 @@ import { readPrCreateDefaults } from '../github/defaults'
 import { prFailure } from '../github/command'
 import { cancelClone, cloneRepository, createLocalProject, defaultCloneDir, ghBranchesAndPulls, listGithubRepos, readGithubAccount, searchGithubRepos } from '../github/repos'
 import { getSettings, patchSettings } from '../settings'
-import { trustStatus } from '../project-trust'
+import { revokeTrust, trustStatus } from '../project-trust'
 import type { GhPrCreateDefaultsResult, GhPrActionRequest, GhPrActionResult, GhPrCandidatesRequest, GhPrCandidatesResult, GhPrDetailResult, GhPrDiffResult, GhPrListOptions, GhPrListResult, GhPrListState, GithubStatus, GithubAccountStatus, GithubBranchListResult, GithubCloneProgress, GithubCloneRequest, GithubCloneResult, GithubCreateProjectResult, GithubRepoListRequest, GithubRepoListResult } from '../../shared/github'
 
 export interface GithubIpcDeps {
@@ -95,7 +95,8 @@ export function registerGithubIpc(ipc: IpcRegistrar, deps: GithubIpcDeps): void 
         defaultDir: () => parentDir,
         onProgress: deps.pushCloneProgress,
         addProject,
-        trusted: async (cwd) => (await trustStatus(cwd)).trusted
+        trusted: async (cwd) => (await trustStatus(cwd)).trusted,
+        markUntrusted: revokeTrust
       })
     } catch (error) {
       return { ok: false, error: message(error) }

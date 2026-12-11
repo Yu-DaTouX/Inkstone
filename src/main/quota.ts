@@ -2,8 +2,6 @@ import { pick } from '../shared/ui-lang'
 import { net } from 'electron'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
 import type { ProviderQuota, QuotaWindow } from '../shared/ipc'
 import { readAuthEntry, resolveCodexAccountId } from './credentials'
 import { resolveQuotaProviderSecret } from './quota-credentials'
@@ -45,27 +43,6 @@ export async function providerQuota(rawProvider: string, monthlyBudget?: number,
       const card = cards.find((item) => item.key === `debug:${provider}` || item.provider === provider)
       if (card && Array.isArray(card.windows)) return { provider, supported: true, windows: card.windows as QuotaWindow[], checkedAt }
     } catch {
-    }
-  }
-  if (provider === 'claude-bridge') {
-    try {
-      const dir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
-      const auth = JSON.parse(await readFile(join(dir, '.credentials.json'), 'utf8')) as {
-        claudeAiOauth?: { accessToken?: unknown; expiresAt?: unknown }
-      }
-      const credential = auth.claudeAiOauth
-      if (typeof credential?.accessToken !== 'string') {
-        return { provider, supported: true, error: pick('未找到 Claude Code 登录凭证', 'Claude Code sign-in credentials not found'), checkedAt }
-      }
-      if (Number(credential.expiresAt) <= Date.now()) {
-        return { provider, supported: true, error: pick('Claude Code 登录令牌已过期，请先在终端使用一次 claude 刷新', 'Claude Code sign-in token expired. Run claude once in a terminal to refresh'), checkedAt }
-      }
-      return await claudeSubscriptionQuota(provider, credential.accessToken, checkedAt, pick('Claude Code 订阅', 'Claude Code subscription'), pick('Claude Code 登录已失效', 'Claude Code sign-in expired'))
-    } catch (e) {
-      const error = e instanceof Error && 'code' in e && e.code === 'ENOENT'
-        ? pick('未找到 Claude Code 登录凭证', 'Claude Code sign-in credentials not found')
-        : e instanceof Error ? e.message : String(e)
-      return { provider, supported: true, error, checkedAt }
     }
   }
   if (provider === 'anthropic') {

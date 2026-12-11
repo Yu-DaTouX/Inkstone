@@ -1,12 +1,15 @@
 import { pick } from '../../shared/ui-lang'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { readFile } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { atomicWriteFile } from '../atomic-write'
 import type { BrowserLoginImport, BrowserLoginImportProfile, BrowserLoginImportStatus } from '../../shared/ipc'
 
 export const COOKIE_BRIDGE_ORIGIN = 'chrome-extension://lbceoiahmfjmmlpmndopbliceoalblcc'
 const MAX_BODY_BYTES = 16 * 1024 * 1024
+// 扩展只把 Cookie 发往这份票据里的端口：import.html 对 127.0.0.1 任意页面可嵌入，URL 里的端口和 token 不可信
+export const PAIRING_FILE = 'pairing.json'
 
 export interface BridgeCookie {
   name: string
@@ -95,6 +98,7 @@ export async function createCookieBridge(options: {
   firefoxProfiles?: () => BrowserLoginImportProfile[]
   importFirefox?: (profileId?: string) => Promise<BrowserLoginImport>
   timeoutMs?: number
+  pairingPath?: string
 }) {
   const token = randomBytes(32).toString('hex')
   const id = randomUUID()
@@ -206,6 +210,10 @@ export async function createCookieBridge(options: {
       server.closeIdleConnections()
     }
   })
+  const removePairing = (): void => {
+    if (options.pairingPath) void rm(options.pairingPath, { force: true }).catch(() => undefined)
+  }
+  server.once('close', removePairing)
   server.requestTimeout = 30_000
   server.headersTimeout = 10_000
   server.maxConnections = 8
@@ -227,5 +235,14 @@ export async function createCookieBridge(options: {
   server.unref()
   const address = server.address()
   if (!address || typeof address === 'string') { cancel(); throw new Error(pick('导入桥接启动失败', 'Failed to start the import bridge')) }
+  if (options.pairingPath) {
+    try {
+      await atomicWriteFile(options.pairingPath, JSON.stringify({ port: address.port, token, expiresAt }), { mode: 0o600 })
+    } catch {
+      cancel()
+      removePairing()
+      throw new Error(pick('导入桥接启动失败', 'Failed to start the import bridge'))
+    }
+  }
   return { id, url: `http://127.0.0.1:${address.port}/connect#${address.port}.${token}`, expiresAt, status: () => ({ ...status }), cancel }
 }

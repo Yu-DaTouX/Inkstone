@@ -361,10 +361,10 @@ async function fetchNpmArtifactForOperation(input: {
       return true
     }
 
+    // 路径层数上限只在解包时生效（tar 8 的列出选项里没有 maxDepth），由下面的 tar.x 把关
     await tar.t({
       file: tarballPath,
       strict: true,
-      maxDepth: limits.depth,
       maxMetaEntrySize: limits.metaEntryBytes,
       maxDecompressionRatio: 100,
       onReadEntry: (entry) => { inspect(entry.path, entry) }

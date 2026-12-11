@@ -299,7 +299,6 @@ const api: YanBridge = {
     minecraft: (action, expectedRelease, keepDev) => invoke('yan:packages:minecraft', action, expectedRelease, keepDev),
     codegraphStatus: (cwd) => invoke('yan:packages:codegraphStatus', cwd),
     codegraphIndex: (cwd) => invoke('yan:packages:codegraphIndex', cwd),
-    anthropicEnv: () => invoke('yan:packages:anthropicEnv'),
     list: (cwd) => invoke('yan:packages:list', cwd),
     action: (req) => invoke('yan:packages:action', req)
   },

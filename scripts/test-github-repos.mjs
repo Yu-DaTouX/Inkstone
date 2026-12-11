@@ -108,7 +108,8 @@ await withTestDir('yan-repos-', async (dir) => {
     treeKilled.push(child)
     child.kill()
   }
-  const deps = (spawn, extra = {}) => ({ spawn, defaultDir: () => dir, onProgress: (p) => events.push(p), addProject: async (cwd) => { added.push(cwd); return { projectId: 'p1' } }, trusted: async () => false, killTree, ...extra })
+  const marked = []
+  const deps = (spawn, extra = {}) => ({ spawn, defaultDir: () => dir, onProgress: (p) => events.push(p), addProject: async (cwd) => { added.push(cwd); return { projectId: 'p1' } }, trusted: async () => false, markUntrusted: async (cwd) => { marked.push({ cwd, addedBefore: added.length }); return { ok: true } }, killTree, ...extra })
 
   const success = await repos.cloneRepository({ id: 'ok1', source: { kind: 'github', nameWithOwner: 'demo/ledger' }, parentDir: dir }, deps(fakeSpawn(async (child, args) => {
     await mkdir(args[3], { recursive: true })
@@ -121,10 +122,22 @@ await withTestDir('yan-repos-', async (dir) => {
   assert.equal(success.projectId, 'p1')
   assert.equal(success.trusted, false)
   assert.deepEqual(added, [join(dir, 'ledger')])
+  assert.deepEqual(marked, [{ cwd: join(dir, 'ledger'), addedBefore: 0 }], 'clone is marked untrusted before it is added as a project')
   assert.ok(events.some((e) => e.phase === 'receiving' && e.percent === 50))
   assert.equal(events.at(-1).phase, 'done')
   assert.equal(fakeSpawn.last.command, 'gh')
   assert.equal(fakeSpawn.last.options.env.GIT_TERMINAL_PROMPT, '0')
+
+  for (const [id, markUntrusted] of [['mark-fails', async () => ({ ok: false, error: 'disk full' })], ['mark-throws', async () => { throw new Error('locked') }]]) {
+    const before = added.length
+    const refused = await repos.cloneRepository({ id, source: { kind: 'github', nameWithOwner: `demo/${id}` }, parentDir: dir }, deps(fakeSpawn(async (child, args) => {
+      await mkdir(args[3], { recursive: true })
+      child.emit('close', 0)
+    }), { markUntrusted }))
+    assert.equal(refused.ok, false, `${id}: clone that cannot be marked untrusted is reported as failed`)
+    assert.equal(added.length, before, `${id}: clone that cannot be marked untrusted is not added as a project`)
+    assert.ok(refused.error.includes(join(dir, id)), `${id}: error names where the clone is`)
+  }
 
   const existing = await repos.cloneRepository({ id: 'dup', source: { kind: 'github', nameWithOwner: 'demo/ledger' }, parentDir: dir }, deps(fakeSpawn(async (child) => { child.emit('close', 0) })))
   assert.equal(existing.ok, false)

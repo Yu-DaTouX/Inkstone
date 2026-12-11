@@ -211,7 +211,7 @@ let acceptExit = false
 const control = registerAppUpdate({ handle: (channel, fn) => handlers.set(channel, fn) }, () => model.busy, async (source) => {
   exits.push(source)
   return acceptExit
-}, backupFactory)
+}, backupFactory, { verifyDownload: async () => null })
 const { prepareInstallOnQuit, cancelInstallPreparation, installAfterShutdown } = control
 const run = (name, ...args) => handlers.get(`yan:update:${name}`)(...args)
 

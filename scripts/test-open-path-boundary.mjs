@@ -17,13 +17,24 @@ const snippet = (channel) => {
   assert.ok(start >= 0 && end > start, channel)
   return source.slice(start, end + '\n  })'.length)
 }
-const fsCalls = [], shellCalls = []
+const guard = await build({ entryPoints: ['src/main/open-guard.ts'], bundle: true, format: 'esm', platform: 'node', write: false, logLevel: 'silent' })
+const { executableOpenKind } = await import(`data:text/javascript;base64,${Buffer.from(guard.outputFiles[0].text).toString('base64')}`)
+
+const fsCalls = [], shellCalls = [], dialogs = []
 const handlers = {}
+let dialogAnswer = 0
+let window = { isDestroyed: () => false }
 const context = {
   handle: (channel, fn) => { handlers[channel] = fn },
   existsSync: path => { fsCalls.push(path); return path !== 'missing' },
-  statSync: () => ({ isDirectory: () => false }),
+  statSync: () => ({ isDirectory: () => false, mode: 0o100644 }),
   openBlockedByName: () => false,
+  executableOpenKind,
+  basename: (path) => path.split(/[\\/]/).pop(),
+  pick: (zh) => zh,
+  process: { platform: 'win32' },
+  deps: { win: () => window },
+  dialog: { showMessageBox: async (_win, options) => { dialogs.push(options); return { response: dialogAnswer } } },
   isNetworkPath,
   dirname,
   shell: {
@@ -59,4 +70,26 @@ for (const path of ['\\\\?\\C:\\fixture\\document.txt', '\\\\.\\C:\\fixture\\doc
 assert.equal((await reveal('C:/fixture/document.txt')).ok, true)
 assert.equal(shellCalls.length, 6)
 checks += 2
-console.log(`open-path-boundary: ${checks} assertions passed (UNC/混合分隔符/本地长路径/类型/正常路径)`)
+assert.equal(dialogs.length, 0, '普通文件不弹确认')
+checks += 1
+
+const runnable = 'C:/fixture/Downloads/setup.exe'
+const before = shellCalls.length
+dialogAnswer = 0
+assert.deepEqual({ ...(await open(runnable)) }, { ok: true, outcome: 'cancelled' })
+assert.equal(shellCalls.length, before, '取消后不打开程序')
+assert.match(dialogs.at(-1).message, /setup\.exe/, '确认框写明文件名')
+assert.equal(dialogs.at(-1).defaultId, 0, '默认按钮是取消')
+dialogAnswer = 1
+assert.deepEqual({ ...(await open(runnable)) }, { ok: true, outcome: 'revealed' })
+assert.deepEqual(shellCalls.slice(before), [runnable], '选“在文件夹中显示”只定位不运行')
+dialogAnswer = 2
+assert.deepEqual({ ...(await open(runnable)) }, { ok: true })
+assert.deepEqual(shellCalls.slice(before), [runnable, runnable], '确认运行后才打开')
+window = null
+const shown = dialogs.length
+assert.equal((await open('C:/fixture/run.bat')).error, 'needs-confirmation', '没有窗口可确认时不运行')
+assert.equal(dialogs.length, shown)
+assert.deepEqual(shellCalls.slice(before), [runnable, runnable])
+checks += 9
+console.log(`open-path-boundary: ${checks} assertions passed (UNC/混合分隔符/本地长路径/类型/正常路径/程序先确认)`)

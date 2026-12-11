@@ -65,7 +65,6 @@ const [ZH, EN] = defineLabels({
   groupShortcutsApp: ['应用快捷键', 'App shortcuts'],
   groupAboutApp: ['版本与更新', 'Version & updates'],
   groupAboutMore: ['运行环境与帮助', 'Runtime & help'],
-  groupModelsIntegrations: ['其他接入', 'Other integrations'],
 
   theme: ['主题', 'Theme'],
   themeLight: ['浅色', 'Light'],

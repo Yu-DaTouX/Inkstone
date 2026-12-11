@@ -22,7 +22,6 @@ import { access } from 'node:fs/promises'
 import { pick } from '../../shared/ui-lang'
 import { serializedWrite } from '../mcp/write-queue'
 
-const ANTHROPIC_OVERRIDE_ENV = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL']
 
 export interface PackagesIpcDeps {
   hasBusyCwd(cwd: string): boolean
@@ -192,9 +191,6 @@ export function registerPackagesIpc(ipc: IpcRegistrar, deps: PackagesIpcDeps): v
     try { return await indexCodegraphProject(cwd) }
     catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
   })
-
-  handle('yan:packages:anthropicEnv', async () =>
-    ANTHROPIC_OVERRIDE_ENV.filter((name) => (process.env[name] ?? '').trim().length > 0))
 
   handle('yan:packages:list', async (cwd: string) => {
     try {

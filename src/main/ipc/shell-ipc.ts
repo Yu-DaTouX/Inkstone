@@ -17,7 +17,7 @@ import { isNetworkPath } from '../../shared/network-path'
 import { resolveImageMime } from '../../shared/image-mime'
 import { getSettings, patchSettings, setGuardSettingsNoticeSink } from '../settings'
 import { isRestoredReadonly, restoredReadonlyMessage } from '../restored-readonly'
-import { openBlockedByName } from '../open-guard'
+import { executableOpenKind, openBlockedByName } from '../open-guard'
 import { exportHtmlImage } from '../artifact-image-export'
 import { htmlArtifactPreviews } from '../html-artifact-preview'
 import { imageFile, localizeImage } from '../image-store'
@@ -138,12 +138,38 @@ export function registerShellIpc(ipc: IpcRegistrar, deps: ShellIpcDeps): void {
     if (isNetworkPath(p)) return { ok: false, error: 'network path' }
     if (!existsSync(p)) return { ok: false, error: 'missing' }
     let directory = false
+    let mode: number | undefined
     try {
-      directory = statSync(p).isDirectory()
+      const info = statSync(p)
+      directory = info.isDirectory()
+      mode = info.mode
     } catch {
       return { ok: false, error: 'missing' }
     }
     if (!directory && openBlockedByName(p)) return { ok: false, error: 'blocked' }
+    if (executableOpenKind(p, { directory, mode, platform: process.platform })) {
+      const win = deps.win()
+      if (!win || win.isDestroyed()) return { ok: false, error: 'needs-confirmation' }
+      const name = basename(p.trim().replace(/[\\/]+$/, ''))
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'warning',
+        title: pick('运行程序', 'Run program'),
+        message: pick(`「${name}」是程序或脚本，打开就会运行它。要运行吗？`, `"${name}" is a program or script, and opening it runs it. Run it?`),
+        detail: pick(
+          `位置：${p}\n它会以你的身份运行，能读写你的文件、联网。只在你信任它的来源时运行。`,
+          `Location: ${p}\nIt runs as you and can read and write your files and use the network. Run it only if you trust where it came from.`
+        ),
+        buttons: [pick('取消', 'Cancel'), pick('在文件夹中显示', 'Show in folder'), pick('运行', 'Run')],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true
+      })
+      if (response === 1) {
+        shell.showItemInFolder(p)
+        return { ok: true, outcome: 'revealed' as const }
+      }
+      if (response !== 2) return { ok: true, outcome: 'cancelled' as const }
+    }
     const err = await shell.openPath(p)
     return err ? { ok: false, error: err } : { ok: true }
   })

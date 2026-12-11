@@ -1279,7 +1279,6 @@ export interface PackagesBridge {
   minecraft(action: 'status' | 'install' | 'remove' | 'enable-dev' | 'disable-dev', expectedRelease?: string, keepDev?: boolean): Promise<import('./plugin-market').MinecraftPluginResult>
   codegraphStatus(cwd: string): Promise<import('./plugin-market').CodegraphStatus>
   codegraphIndex(cwd: string): Promise<{ ok: boolean; error?: string; log?: string }>
-  anthropicEnv(): Promise<string[]>
   list(cwd: string): Promise<PackageListingView>
   action(req: PackageActionView): Promise<PackageActionResultView>
 }
@@ -1699,7 +1698,7 @@ export interface YanBridge {
 
   notifyAttention(n: AttentionNotify): Promise<{ shown: boolean; simulated?: boolean; error?: string }>
 
-  openPath(p: string): Promise<{ ok: boolean; error?: string }>
+  openPath(p: string): Promise<{ ok: boolean; error?: string; outcome?: 'cancelled' | 'revealed' }>
   logsDir(): Promise<string>
   revealPath(p: string): Promise<{ ok: boolean }>
   exportHtmlImage(p: string): Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }>

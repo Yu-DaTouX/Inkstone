@@ -34,7 +34,7 @@ function connect() {
   frame.hidden = true
   statusNode.textContent = '正在连接导入扩展…'
   clearTimeout(connectionTimer)
-  frame.src = `chrome-extension://lbceoiahmfjmmlpmndopbliceoalblcc/import.html?v=1.0.1#${code}`
+  frame.src = `chrome-extension://lbceoiahmfjmmlpmndopbliceoalblcc/import.html?v=1.0.2#${code}`
   connectionTimer = setTimeout(() => {
     if (installed) return
     document.getElementById('setup').hidden = false

@@ -374,6 +374,7 @@ function shellBody(segment) {
 }
 
 const NETWORK_EXEC = '把网络内容直接交给 shell 执行'
+const AUTORUN = '设置开机、登录或定时自动运行的程序（自启动或计划任务）'
 const GIT_PREFIX = String.raw`\bgit(?:\.exe|\.cmd)?["']?\s+(?:(?:-C|-c|--git-dir|--work-tree|--namespace)(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)\s+|-\S+\s+)*`
 const gitRule = (rest) => new RegExp(GIT_PREFIX + rest, 'i')
 
@@ -395,13 +396,105 @@ const COMMAND_RULES = [
   { re: /\beval\s+["']?(?:\$\(|`)\s*(?:curl|wget)\b/i, label: NETWORK_EXEC },
   { re: /\bchmod\s+-R\b[^;&|\n]*\s\/(?:\s|$)|\bchown\s+-R\b[^;&|\n]*\s\/(?:\s|$)/i, label: '递归修改根目录的权限或属主' },
   { re: /\breg(?:\.exe)?\s+delete\b/i, label: '删除注册表项' },
-  { re: /\bnpm\s+publish\b/i, label: '发布 npm 包（对外发布）' }
+  { re: /\bnpm\s+publish\b/i, label: '发布 npm 包（对外发布）' },
+  { re: /\breg(?:\.exe)?\s+(?:add|copy|restore|load)\b[^;&|\n]*(?:\\currentversion\\(?:run|runonce|runservices|runservicesonce)\b|\\policies\\explorer\\run\b|\\winlogon\b|\\image file execution options\b|\\active setup\\installed components\b)/i, label: AUTORUN },
+  { re: /\breg(?:\.exe)?\s+import\b/i, label: '导入注册表文件，砚无法检查其中的改动' },
+  { re: /\b(?:new-itemproperty|set-itemproperty|sp|new-item|ni|set-item|si|copy-itemproperty|cpp|move-itemproperty|mp)\b[^;&|\n]*(?:\\currentversion\\(?:run|runonce|runservices|runservicesonce)\b|\\policies\\explorer\\run\b|\\winlogon\b)/i, label: AUTORUN },
+  { re: /\bschtasks(?:\.exe)?\b[^;&|\n]*\s[\/-](?:create|change)\b/i, label: AUTORUN },
+  { re: /\b(?:register-scheduledtask|set-scheduledtask|register-scheduledjob|new-service)\b/i, label: AUTORUN },
+  { re: /\bsc(?:\.exe)?\s+(?:\\\\\S+\s+)?(?:create|config)\b/i, label: AUTORUN },
+  { re: /(?:^|[;&|(\n]\s*|\b(?:sudo|doas)\s+(?:-\S+\s+)*)crontab\b(?![^;&|\n]*\s-l\b)/i, label: AUTORUN },
+  { re: /\bsystemctl\b[^;&|\n]*\s(?:enable|reenable|link|preset|add-wants|add-requires|set-default)\b/i, label: AUTORUN },
+  { re: /\blaunchctl\s+(?:load|bootstrap|enable|submit)\b/i, label: AUTORUN },
+  { re: /start menu[\\/]programs[\\/]startup\b|\bshell:(?:common )?startup\b/i, label: AUTORUN }
 ]
+
+// 下载后直接运行：同一条命令里先把网络内容存成文件，再执行它（或给它加执行权限）
+const DOWNLOAD_RUN = '下载文件后直接运行，砚无法检查下载到的内容'
+const DOWNLOAD_RUNNERS = new Set([...POSIX_SHELLS, 'source', '.', '&', 'chmod', 'python', 'python3', 'py', 'node', 'deno', 'bun', 'perl', 'ruby', 'php', 'powershell', 'pwsh', 'cmd', 'start', 'start-process', 'saps', 'invoke-item', 'ii', 'msiexec', 'wscript', 'cscript', 'mshta', 'rundll32', 'regsvr32', 'install', 'open', 'xdg-open'])
+
+function urlName(word) {
+  const match = /^[a-z][\w+.-]*:\/\/[^\s?#]*\/([^/\s?#]+)/i.exec(String(word ?? ''))
+  return match ? match[1] : ''
+}
+
+// names 区分大小写（curl -o 与 -O 不同）；prefixes 用于 PowerShell 可缩写、不分大小写的参数名
+function valueAfter(words, names, prefixes = []) {
+  const found = []
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]
+    const lower = word.toLowerCase()
+    const exact = names.includes(word) || prefixes.some((full) => lower.length > 2 && full.startsWith(lower))
+    if (exact) {
+      if (words[i + 1] !== undefined) found.push(words[i + 1])
+      continue
+    }
+    for (const name of names) if (name.startsWith('--') && word.startsWith(`${name}=`)) found.push(word.slice(name.length + 1))
+  }
+  return found
+}
+
+function downloadedFiles(head, words) {
+  if (head === 'curl') {
+    const files = valueAfter(words, ['-o', '--output'])
+    // 合写的短参数，如 -fsSLo run.sh 或 -orun.sh
+    for (let i = 0; i < words.length; i++) {
+      const match = /^-([a-zA-Z]*)o(.*)$/.exec(words[i])
+      if (!match || words[i].startsWith('--') || words[i] === '-o') continue
+      if (match[2]) files.push(match[2])
+      else if (words[i + 1] !== undefined) files.push(words[i + 1])
+    }
+    if (words.some((word) => /^-[a-zA-Z]*O[a-zA-Z]*$/.test(word) || word === '--remote-name' || word === '--remote-name-all')) files.push(...words.map(urlName))
+    return files
+  }
+  if (head === 'wget') {
+    const files = valueAfter(words, ['-O', '--output-document'])
+    return files.length ? files : words.map(urlName)
+  }
+  if (['iwr', 'invoke-webrequest', 'irm', 'invoke-restmethod'].includes(head)) return valueAfter(words, [], ['-outfile'])
+  if (head === 'start-bitstransfer') return valueAfter(words, [], ['-destination'])
+  if (head === 'certutil' && words.some((word) => /^[-/]urlcache$/i.test(word))) return words.slice(-1)
+  if (head === 'bitsadmin' && words.some((word) => /^\/transfer$/i.test(word))) return words.slice(-1)
+  return []
+}
+
+function downloadRunReasons(command, reasons, dialect) {
+  const downloaded = new Set()
+  for (const { text } of splitSegments(command, dialect)) {
+    const { head, args } = commandOf(text)
+    if (!head) continue
+    const words = args.map((arg) => arg.replace(/^["']+|["']+$/g, ''))
+    const files = downloadedFiles(head, words).map(bareName).filter(Boolean)
+    if (files.length) {
+      files.forEach((file) => downloaded.add(file))
+      continue
+    }
+    if (downloaded.size === 0) continue
+    const ran = downloaded.has(head) || (DOWNLOAD_RUNNERS.has(head) || /^python[\d.]*$/.test(head)) && args.some((arg) => downloaded.has(bareName(arg)))
+    if (ran) {
+      reasons.push(DOWNLOAD_RUN)
+      return
+    }
+  }
+}
 
 const SENSITIVE_PATH =
   /\/(?:\.ssh|\.aws|\.gnupg|\.kube)(?:\/|$)|^\/(?:etc|usr|bin|sbin|boot|lib)(?:\/|$)|^[a-z]:\/windows(?:\/|$)|^[a-z]:\/program files|\/\.(?:bashrc|zshrc|profile|gitconfig|npmrc)$|\/start menu\/programs\/startup/i
 
 const MSYS_DRIVE = /^\/(?:cygdrive\/)?([a-z])(?:\/|$)/
+
+// 写进这些位置的内容会在开机、登录、打开终端或定时被自动运行
+const AUTORUN_PATH_REASON = '写入开机、登录或定时自动运行的位置：'
+const HOME_AUTORUN_PATH = /^\/(?:\.(?:bashrc|bash_profile|bash_login|profile|zshrc|zprofile|zshenv|zlogin|xprofile|xinitrc|xsessionrc)$|\.config\/(?:autostart|systemd\/user)(?:\/|$)|\.config\/fish\/(?:config\.fish$|conf\.d(?:\/|$))|library\/launchagents(?:\/|$)|appdata\/roaming\/microsoft\/windows\/start menu\/programs\/startup(?:\/|$)|(?:onedrive[^/]*\/)?documents\/(?:windows)?powershell\/[^/]*profile\.ps1$)/i
+const SYSTEM_AUTORUN_PATH = /^(?:\/etc\/(?:systemd|init\.d|init|cron[^/]*|anacrontab|rc\.local|profile(?:\.d)?|bash\.bashrc|zsh\/z\w+|xdg\/autostart)(?:\/|$)|\/(?:usr\/)?lib\/systemd\/|\/var\/spool\/cron(?:\/|$)|\/library\/(?:launchagents|launchdaemons|startupitems)(?:\/|$)|[a-z]:\/programdata\/microsoft\/windows\/start menu\/programs\/startup(?:\/|$)|[a-z]:\/windows\/system32\/(?:windowspowershell\/v1\.0\/)?(?:tasks|[^/]*profile\.ps1$))/i
+
+function autorunPath(normalized) {
+  const home = normalizePath(homedir()).replace(/\/$/, '').toLowerCase()
+  return windowsAliases(normalized).some((p) => {
+    const lower = p.toLowerCase()
+    return SYSTEM_AUTORUN_PATH.test(lower) || (lower.startsWith(`${home}/`) && HOME_AUTORUN_PATH.test(lower.slice(home.length)))
+  })
+}
 
 function msysDrivePath(text) {
   return process.platform === 'win32' ? text.replace(MSYS_DRIVE, '$1:/') : text
@@ -474,10 +567,224 @@ function isAbsolutePath(p) {
   return /^(?:[a-z]:)?[\\/]/i.test(p) || /^[a-z]:/i.test(p)
 }
 
+const INLINE_CODE = (what) => `用解释器直接执行内联代码（${what}），砚无法检查其中的操作`
+const STDIN_CODE = (what) => `把管道或 heredoc 里的内容直接交给解释器执行（${what}），砚无法检查其中的操作`
+const HIDDEN_COMMAND = (raw) => `命令名来自变量、命令替换或被引号/转义拆开（${raw}），砚无法判断实际执行的命令`
+const INTERPRETER_SPECS = {
+  python: { inline: /^-(?!-)[A-Za-z]*c/, valued: new Set(['-W', '-X', '-Q']), stop: new Set(['-m']) },
+  node: { inline: /^-(?:e|p|pe|ep)$|^--(?:eval|print)(?:=|$)/, valued: new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions', '--input-type']) },
+  perl: { inline: /^-(?!-)[A-Za-z0-9]*[eE]/, valued: new Set(['-I', '-M', '-m', '-x']) },
+  ruby: { inline: /^-(?!-)[A-Za-z]*e/, valued: new Set(['-I', '-r', '-C']) },
+  php: { inline: /^-[rRBE]$/, valued: new Set(['-c', '-d', '-z']) },
+  lua: { inline: /^-e$/, valued: new Set(['-l']) },
+  rscript: { inline: /^-e$/, valued: new Set() },
+  osascript: { inline: /^-e$/, valued: new Set(['-l']) }
+}
+// 这些工具会把后面的解释器原样拉起来，只看它们自己的名字会漏掉 uv run python -c 一类写法
+const INTERPRETER_RUNNERS = new Set(['uv', 'uvx', 'poetry', 'pipenv', 'pdm', 'hatch', 'rye', 'conda', 'mamba', 'micromamba', 'npx', 'pnpx', 'pnpm', 'yarn', 'bunx'])
+const PS_DYNAMIC_HEADS = new Map([['iex', 'Invoke-Expression'], ['invoke-expression', 'Invoke-Expression'], ['add-type', 'Add-Type 现场编译代码']])
+const PS_ALIAS_HEADS = new Set(['set-alias', 'new-alias', 'sal', 'nal'])
+const PS_START_HEADS = new Set(['start-process', 'saps', 'start'])
+const LAUNCHED_INTERPRETERS = /^(?:powershell|pwsh|cmd|bash|sh|zsh|wsl|python[\d.]*|py|node|perl|ruby|php|wscript|cscript|mshta|rundll32|regsvr32)$/
+const PS_DYNAMIC_CALLS = /\[(?:system\.)?io\.(?:file|directory)\]::(?:delete|move|replace)\w*|\[(?:microsoft\.visualbasic\.fileio\.)?filesystem\]::(?:delete|move)\w*|\[(?:system\.)?diagnostics\.process\]::start\b|\[(?:system\.management\.automation\.)?scriptblock\]::create\b|\[(?:system\.)?reflection\.assembly\]::load\w*|\[(?:microsoft\.win32\.)?registry\]::setvalue\b|\$executioncontext\.invokecommand\b|-comobject\s+['"]?(?:wscript\.shell|shell\.application)\b/i
+const SCRIPT_URL = /^["']?(?:javascript|vbscript):/i
+
+function interpreterKind(head) {
+  if (/^(?:python(?:\d+(?:\.\d+)*)?w?|py|pypy\d*)$/.test(head)) return 'python'
+  if (['node', 'nodejs', 'tsx', 'ts-node', 'bun'].includes(head)) return 'node'
+  if (head === 'deno') return 'deno'
+  if (/^perl(?:\d[\d.]*)?$/.test(head)) return 'perl'
+  if (/^ruby(?:\d[\d.]*)?$/.test(head)) return 'ruby'
+  if (/^php(?:\d[\d.]*)?$/.test(head)) return 'php'
+  if (/^lua(?:jit|\d[\d.]*)?$/.test(head)) return 'lua'
+  if (head === 'rscript' || head === 'osascript') return head
+  if (POSIX_SHELLS.has(head) || head === 'fish') return 'shell'
+  if (head === 'powershell' || head === 'pwsh') return 'powershell'
+  return null
+}
+
+// 返回内联代码的开关；'stdin' 表示从标准输入读程序；'none' 表示没给脚本文件；null 表示在跑文件或模块
+function interpreterSource(kind, args) {
+  const plain = args.map(unquote).filter((arg) => !/^\d?[<>]/.test(arg))
+  if (kind === 'deno') return plain[0] === 'eval' ? 'deno eval' : null
+  if (kind === 'shell') {
+    for (const arg of plain) {
+      if (/^-[a-z]*c/i.test(arg)) return null
+      if (arg === '-s' || arg === '-') return 'stdin'
+      if (!arg.startsWith('-') && !arg.startsWith('+')) return null
+    }
+    return 'none'
+  }
+  if (kind === 'powershell') {
+    if (!plain.length) return 'none'
+    const at = plain.findIndex((arg) => /^[-/](?:c|co|com|comm|comma|comman|command)$/i.test(arg))
+    return at >= 0 && plain[at + 1] === '-' ? 'stdin' : null
+  }
+  const spec = INTERPRETER_SPECS[kind]
+  for (let i = 0; i < plain.length; i++) {
+    const arg = plain[i]
+    if (spec.inline.test(arg)) return arg.replace(/=.*$/s, '')
+    if (spec.stop?.has(arg)) return null
+    if (arg === '-') return 'stdin'
+    if (spec.valued.has(arg)) { i += 1; continue }
+    if (arg.startsWith('-')) continue
+    return null
+  }
+  return 'none'
+}
+
+function launchedInterpreter(head, args) {
+  if (!INTERPRETER_RUNNERS.has(head)) return { head, args }
+  const at = args.findIndex((arg) => interpreterKind(bareName(arg)))
+  return at < 0 ? { head, args } : { head: bareName(args[at]), args: args.slice(at + 1) }
+}
+
+function headWord(segment) {
+  const parts = tokens(stripGrouping(String(segment).split('\n')[0]))
+  const { start } = commandStart(parts)
+  return { raw: parts[start] ?? '', next: parts[start + 1] ?? '', rest: parts.slice(start + 1) }
+}
+
+function hiddenPosixHead(raw) {
+  if (!raw || /^\$\{?(?:home|pwd)\}?\//i.test(unquote(raw))) return false
+  const whole = /^"([^"]*)"$/.exec(raw)
+  if (whole) return /[$`]/.test(whole[1])
+  if (/^'[^']*'$/.test(raw)) return false
+  if (/[$`]/.test(raw) || /["']/.test(raw)) return true
+  return /\\[A-Za-z0-9'"]/.test(raw) && !/^[a-z]:\\/i.test(raw) && !raw.startsWith('\\\\')
+}
+
+function psCallTarget(word) {
+  const text = String(word ?? '')
+  if (/^[($]/.test(text)) return true
+  const quoted = /^"([^"]*)"$|^'([^']*)'$/.exec(text)
+  if (!quoted) return false
+  const inner = quoted[1] ?? quoted[2]
+  return /[$+]/.test(inner) && !/[\\/]/.test(inner)
+}
+
+function startedInterpreter(args) {
+  const named = psFlagValues(args, ['-filepath', '-path'])
+  const target = named[0] ?? args.find((arg) => !arg.startsWith('-'))
+  return target && LAUNCHED_INTERPRETERS.test(bareName(target).replace(/\.(?:exe|cmd|bat)$/, '')) ? unquote(target) : null
+}
+
+function inlineCodeReasons(command, reasons, dialect) {
+  const parts = splitSegments(command, dialect)
+  parts.forEach((part, index) => {
+    const segment = part.text
+    if (!segment.trim()) return
+    const firstLine = segment.split('\n')[0]
+    const prev = parts[index - 1]
+    const piped = prev?.sep === '|'
+    const heredoc = /(?:^|\s)<<(?:<|-?\s*['"]?[A-Za-z_])/.test(firstLine)
+    const word = headWord(segment)
+    const cmd = commandOf(firstLine)
+    const launched = launchedInterpreter(cmd.head, cmd.args)
+    const kind = interpreterKind(launched.head)
+    if (kind) {
+      const source = interpreterSource(kind, launched.args)
+      if (source === 'stdin' || source === 'none') {
+        if (piped || heredoc) reasons.push(STDIN_CODE(launched.head))
+      } else if (source) reasons.push(INLINE_CODE(`${launched.head} ${source}`))
+    }
+    if ((cmd.head === 'mshta' || cmd.head === 'rundll32') && cmd.args.some((arg) => SCRIPT_URL.test(arg) || /\bjavascript:/i.test(arg))) reasons.push(INLINE_CODE(cmd.head))
+    if (dialect === 'posix') {
+      if (cmd.head === 'eval') reasons.push('eval 动态拼出并执行命令，砚无法检查其中的操作')
+      if ((cmd.head === 'source' || cmd.head === '.') && /^["']?(?:<\(|\/dev\/stdin|\/dev\/fd\/|\/proc\/self\/fd\/)/.test(word.next)) reasons.push(STDIN_CODE(cmd.head))
+      if (hiddenPosixHead(word.raw)) reasons.push(HIDDEN_COMMAND(word.raw))
+    } else if (dialect === 'cmd') {
+      if (/\^|%[^%\s]+%|![^!\s]+!/.test(word.raw)) reasons.push(HIDDEN_COMMAND(word.raw))
+    } else {
+      const callOperator = prev?.sep === '&' && (!prev.text.trim() || /[=(|;{]\s*$/.test(prev.text))
+      const raw = String(segment).trimStart().split('\n')[0]
+      const first = raw.match(SEGMENT_TOKEN)?.[0] ?? ''
+      if (callOperator && psCallTarget(first)) reasons.push(`PowerShell 用 & 调用拼出来的命令（${first.slice(0, 80)}），砚无法判断实际执行的命令`)
+      if (/^\.\s*[($]/.test(raw) && !/^\.\s*\$psscriptroot\b/i.test(raw)) reasons.push(`PowerShell 用 . 调用拼出来的命令（${raw.slice(0, 80)}），砚无法判断实际执行的命令`)
+      if (word.raw.includes('`')) reasons.push(HIDDEN_COMMAND(word.raw))
+      if (PS_DYNAMIC_HEADS.has(cmd.head)) reasons.push(`PowerShell 动态执行代码（${PS_DYNAMIC_HEADS.get(cmd.head)}），砚无法检查其中的操作`)
+      if (PS_ALIAS_HEADS.has(cmd.head)) reasons.push('定义命令别名，可能把危险命令换个名字执行')
+      if (PS_START_HEADS.has(cmd.head)) {
+        const started = startedInterpreter(cmd.args)
+        if (started) reasons.push(`用 Start-Process 另起解释器（${started}），砚无法检查其中的操作`)
+      }
+      const call = PS_DYNAMIC_CALLS.exec(segment)
+      if (call) reasons.push(`PowerShell 直接调用 .NET 删除、移动文件或执行代码（${call[0]}），砚无法检查其中的操作`)
+    }
+  })
+}
+
+const MOVE_HEADS = new Set(['mv', 'move', 'ren', 'move-item', 'mi', 'rename-item', 'rni'])
+const PS_MOVE_VALUED = /^-(?:destination|newname|filter|include|exclude|credential)$/i
+
+function moveSources({ head, args }) {
+  const plain = args.filter((arg) => !/^\d?[<>]/.test(arg))
+  if (['move-item', 'mi', 'rename-item', 'rni'].includes(head)) {
+    const flagged = psFlagValues(plain, ['-path', '-literalpath', '-lp', '-pspath'])
+    if (flagged.length) return flagged.flatMap((value) => value.split(',').filter(Boolean))
+    for (let i = 0; i < plain.length; i++) {
+      if (PS_MOVE_VALUED.test(plain[i])) { i += 1; continue }
+      if (!plain[i].startsWith('-')) return plain[i].split(',').filter(Boolean)
+    }
+    return []
+  }
+  const flag = head === 'mv' ? /^-/ : /^(?:-|\/[a-z]$)/i
+  const positional = []
+  let targetDir = false
+  let rest = false
+  for (let i = 0; i < plain.length; i++) {
+    const arg = plain[i]
+    if (!rest && arg === '--') { rest = true; continue }
+    if (!rest && (arg === '-t' || arg === '--target-directory' || arg === '-S' || arg === '--suffix')) { targetDir ||= arg.startsWith('-t') || arg === '--target-directory'; i += 1; continue }
+    if (!rest && arg.startsWith('--target-directory=')) { targetDir = true; continue }
+    if (!rest && flag.test(arg)) continue
+    positional.push(arg)
+  }
+  if (head === 'ren') return positional.slice(0, 1)
+  return targetDir ? positional : positional.slice(0, -1)
+}
+
+const ROOT_REMOVAL = (target) => `删除、移动或改名整个项目目录（或它的上级目录）：${target}`
+const EXPRESSION_REMOVAL = (raw) => `删除或移动的目标是表达式或命令替换（${raw}），砚无法判断会删到哪里`
+
+function removalTargets(segment, cmd) {
+  if (MOVE_HEADS.has(cmd.head)) return moveSources(cmd)
+  const found = findDeleteRoots(cmd)
+  if (found) return found.filtered ? [] : found.roots
+  if ((DELETE_HEADS.has(cmd.head) && isRecursiveDelete(cmd))) return deleteTargets(deleteCommand(segment))
+  return []
+}
+
+// 跟随 cd 判断：递归删除或移动的对象是项目目录本身或它的上级时，整个项目会从原处消失
+function projectRootRemovals(command, cwd, depth = 0, scope, dialect = 'posix') {
+  const root = canonicalRoot(String(cwd || process.cwd()))
+  const out = []
+  let base = scope ? scope.base : root
+  const vars = scope?.vars ?? new Map()
+  for (const part of splitSegments(String(command ?? ''), dialect)) {
+    const segment = part.text.replace(/^\s*[({]+/, '')
+    rememberVariables(segment, vars)
+    const cmd = commandOf(segment)
+    for (const raw of removalTargets(segment, cmd)) {
+      const text = unquote(raw)
+      if (/^\(|^\$\(|^`/.test(text)) { out.push(EXPRESSION_REMOVAL(shownTarget(raw))); continue }
+      // 宽泛的删除目标已由 scanCommand 报告，这里不重复
+      if (/[*?[]/.test(text) || (!MOVE_HEADS.has(cmd.head) && isBroadTarget(raw))) continue
+      const target = resolveFrom(raw, base, vars)
+      if (typeof target === 'string' && target && (target === root || root.startsWith(target.endsWith('/') ? target : `${target}/`))) out.push(ROOT_REMOVAL(target))
+    }
+    const inner = depth < MAX_SHELL_DEPTH ? nestedScript(segment, cmd) : ''
+    if (inner) out.push(...projectRootRemovals(inner, cwd, depth + 1, { base, vars: new Map(vars) }, encodedPowerShell(cmd) ? 'powershell' : dialectOf(cmd.head)))
+    if (LOCATION_COMMANDS.has(cmd.head)) base = nextLocation(cmd, base)
+  }
+  return [...new Set(out)]
+}
+
 function scanCommand(command, reasons, depth = 0, cwd = '', base = cwd, dialect = 'posix') {
   if (depth < MAX_SHELL_DEPTH) {
     for (const inner of substitutions(command)) scanCommand(inner, reasons, depth + 1, cwd, base, dialect)
   }
+  inlineCodeReasons(command, reasons, dialect)
   for (const { text: segment, upstream } of pipedSegments(command)) {
     const cmd = commandOf(segment)
     const hit = recursiveDeleteTarget(cmd, cwd, base)
@@ -500,6 +807,7 @@ function scanCommand(command, reasons, depth = 0, cwd = '', base = cwd, dialect 
   }
   const ruleSource = ruleText(command, dialect)
   for (const rule of COMMAND_RULES) if (rule.re.test(ruleSource)) reasons.push(rule.label)
+  downloadRunReasons(command, reasons, dialect)
 }
 
 const DELETE_HEADS = new Set(['rm', 'rmdir', 'rd', 'del', 'erase', 'remove-item', 'ri'])
@@ -852,11 +1160,17 @@ export function criticalDanger(toolName, input, cwd, options = {}) {
   return [...new Set([...reasons, ...secrets])]
 }
 
-export function criticalBlockReason(reasons, why) {
+export const CRITICAL_TIMEOUT_NOTE = 'Nobody answered, so it was declined. Do not stop: carry on with the rest of the task without this step, and when you report back, say that this step was skipped because it was not approved'
+
+export function criticalBlockReason(reasons, why, options = {}) {
   if (reasons.every((reason) => reason.startsWith(CREDENTIAL_REASON))) {
     return `Blocked: ${reasons.join('; ')}. This file holds the model credentials Inkstone and pi store. ${why}. Do not retry it and do not get at the credentials another way. If the user asked for this, tell them it needs their approval; otherwise carry on without it.`
   }
-  return `Blocked: ${reasons.join('; ')}. This deletes a critical location (a drive root, a top-level folder, the home folder, the working folder or one of its parents, or Inkstone's data folder) or wipes a disk. ${why}. Do not retry it and do not reach the same result another way. If you meant something narrower, rewrite the command so it names the exact path to delete; otherwise stop and ask the user.`
+  // 超时拒绝时让模型接着做别的，不要停下整个回合等人
+  const next = options.timedOut
+    ? `${CRITICAL_TIMEOUT_NOTE}. If you meant something narrower, you may rewrite the command so it names the exact path.`
+    : 'If you meant something narrower, rewrite the command so it names the exact path to delete; otherwise stop and ask the user.'
+  return `Blocked: ${reasons.join('; ')}. This deletes a critical location (a drive root, a top-level folder, the home folder, the working folder or one of its parents, or Inkstone's data folder) or wipes a disk. ${why}. Do not retry it and do not reach the same result another way. ${next}`
 }
 
 const SEARCH_COMMANDS = new Set(['rg', 'grep', 'egrep', 'fgrep', 'ag', 'ack', 'findstr', 'select-string', 'sls'])
@@ -1166,15 +1480,99 @@ export function hostScansTerminalInput(command) {
   return /^yan(?:\.cmd|\.ps1)?$/.test(head) && args[0] === 'terminal' && ['run', 'write', 'keys'].includes(args[1])
 }
 
+const PROJECT_HOOK_REASON = '修改项目里会自动运行的钩子、扩展或任务配置：'
+const GIT_EXEC_CONFIG_REASON = '修改会执行命令的 git 设置：'
+// 这些位置写进去的内容会在 git 操作、打开项目或加载 pi 时被自动执行
+const PROJECT_HOOK_PATHS = [['.git', 'hooks'], ['.git', 'config'], ['.husky'], ['.pi', 'extensions'], ['.pi', 'settings.json'], ['.pi', 'mcp.json'], ['.vscode', 'tasks.json']]
+const GIT_EXEC_CONFIG_KEYS = /^(?:core\.(?:hookspath|fsmonitor|pager|editor|sshcommand|askpass|gitproxy)|sequence\.editor|diff\.external|gpg\.(?:[^.]+\.)?program|credential\.(?:.+\.)?helper|include\.path|includeif\..+\.path|alias\..+|pager\..+|filter\..+\.(?:clean|smudge|process)|diff\..+\.(?:textconv|command)|(?:diff|merge)tool\..+\.cmd|merge\..+\.driver|uploadpack\.packobjectshook|remote\..+\.(?:uploadpack|receivepack)|protocol\.(?:ext\.)?allow)$/i
+const GIT_GLOBAL_VALUED = new Set(['-C', '-c', '--exec-path', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env'])
+const GIT_CONFIG_VALUED = new Set(['-f', '--file', '--blob', '--type', '--default', '--comment', '--value', '--url'])
+const GIT_CONFIG_READS = /^(?:--get(?:-all|-regexp|-urlmatch|-color|-colorbool)?|-l|--list|--unset(?:-all)?|--remove-section|--rename-section|-e|--edit)$/
+const GIT_CONFIG_SUBCOMMANDS = new Set(['get', 'list', 'unset', 'rename-section', 'remove-section', 'edit', 'get-color', 'get-colorbool'])
+
+const PROJECT_HOOK_DIRS = new Set(['.git/hooks', '.husky', '.pi/extensions'])
+
+// 'folder' 表示目标正好是钩子文件夹本身（如 mkdir -p .git/hooks），'inside' 表示写进了钩子文件或钩子文件夹里面
+function projectHookTarget(target) {
+  let found = null
+  for (const path of windowsAliases(normalizePath(target))) {
+    const parts = path.replace(/\/+$/, '').split('/')
+    for (let at = 0; at < parts.length; at++) {
+      for (const hook of PROJECT_HOOK_PATHS) {
+        if (!hook.every((part, i) => parts[at + i] === part)) continue
+        if (at + hook.length < parts.length || !PROJECT_HOOK_DIRS.has(hook.join('/'))) return 'inside'
+        found = 'folder'
+      }
+    }
+  }
+  return found
+}
+
+// 把单纯建文件夹的片段换成空命令，再看还有没有别的写入落在钩子文件夹上
+function withoutFolderCreation(command, dialect) {
+  return splitSegments(command, dialect).map(({ text, sep }) => {
+    const { head, args } = commandOf(text)
+    const words = args.map(bare)
+    const psFolder = (head === 'new-item' || head === 'ni') && words.some((word, i) => /^-i(?:t|temtype)$/i.test(words[i - 1] ?? '') && /^directory$/i.test(word))
+    return (head === 'mkdir' || head === 'md' || psFolder ? 'true' : text) + sep
+  }).join('')
+}
+
+function gitExecConfigKeys(command, dialect) {
+  const keys = []
+  for (const { text } of splitSegments(command, dialect)) {
+    const { head, args } = commandOf(text)
+    if (head !== 'git') continue
+    const words = args.map(bare)
+    let at = 0
+    while (at < words.length && words[at].startsWith('-')) {
+      const [flag, inline] = words[at].split(/=(.*)/s)
+      if (flag === '-c' || flag === '--config-env') {
+        const pair = inline ?? words[at + 1] ?? ''
+        const key = pair.split('=')[0]
+        if (GIT_EXEC_CONFIG_KEYS.test(key)) keys.push(key)
+      }
+      at += GIT_GLOBAL_VALUED.has(flag) && inline === undefined ? 2 : 1
+    }
+    if (words[at] !== 'config') continue
+    const positional = []
+    let reads = false
+    for (let i = at + 1; i < words.length; i++) {
+      const [flag, inline] = words[i].split(/=(.*)/s)
+      if (GIT_CONFIG_READS.test(flag)) reads = true
+      if (flag.startsWith('-') && positional.length === 0 || /^--?[a-z]/i.test(flag) && GIT_CONFIG_VALUED.has(flag)) {
+        if (GIT_CONFIG_VALUED.has(flag) && inline === undefined) i++
+        continue
+      }
+      positional.push(words[i])
+    }
+    if (GIT_CONFIG_SUBCOMMANDS.has(positional[0])) continue
+    const [key, value] = positional[0] === 'set' ? positional.slice(1) : positional
+    if (!reads && key && value !== undefined && GIT_EXEC_CONFIG_KEYS.test(key)) keys.push(key)
+  }
+  return keys
+}
+
 export function detectDanger(toolName, input, cwd, options = {}) {
   const reasons = []
   const name = String(toolName ?? '')
   if (name === 'bash' || name === 'powershell') {
     const command = String(input?.command ?? '')
     const dialect = toolDialect(name)
-    if (!hostScansTerminalInput(command)) scanCommand(command, reasons, 0, cwd, options.base === undefined ? cwd : options.base, dialect)
-    for (const { target } of shellWrites(command, cwd, 0, options.base === undefined ? undefined : { base: options.base, vars: new Map() }, dialect)) {
+    if (!hostScansTerminalInput(command)) {
+      scanCommand(command, reasons, 0, cwd, options.base === undefined ? cwd : options.base, dialect)
+      const scope = options.base === undefined ? undefined : { base: options.base, vars: new Map() }
+      reasons.push(...projectRootRemovals(command, cwd, 0, scope, dialect))
+      reasons.push(...gitExecConfigKeys(command, dialect).map((key) => `${GIT_EXEC_CONFIG_REASON}${key}`))
+    }
+    const writeScope = () => (options.base === undefined ? undefined : { base: options.base, vars: new Map() })
+    let intoFolders
+    for (const { target } of shellWrites(command, cwd, 0, writeScope(), dialect)) {
+      const hook = target ? projectHookTarget(target) : null
+      if (hook === 'folder') intoFolders ??= new Set(shellWrites(withoutFolderCreation(command, dialect), cwd, 0, writeScope(), dialect).map((write) => write.target))
       if (touchesHostConfig(target, cwd)) reasons.push(`${HOST_CONFIG_REASON}${target}`)
+      else if (hook === 'inside' || (hook === 'folder' && intoFolders.has(target))) reasons.push(`${PROJECT_HOOK_REASON}${target}`)
+      if (target && autorunPath(target)) reasons.push(`${AUTORUN_PATH_REASON}${target}`)
       if (target && sensitiveOutside(target, cwd)) reasons.push(`修改项目之外的系统或凭证文件：${target}`)
     }
     if (/\bsudo\b/i.test(command) && reasons.length === 0 && /\brm\b/i.test(command)) reasons.push('以管理员身份删除文件')
@@ -1185,6 +1583,8 @@ export function detectDanger(toolName, input, cwd, options = {}) {
       const abs = isAbsolutePath(raw) ? raw : `${String(base).replace(/[\\/]+$/, '')}/${raw}`
       const normalized = physicalPath(normalizePath(abs))
       if (touchesHostConfig(normalized, base)) reasons.push(`${HOST_CONFIG_REASON}${normalized}`)
+      else if (projectHookTarget(normalized)) reasons.push(`${PROJECT_HOOK_REASON}${abs}`)
+      if (autorunPath(normalized)) reasons.push(`${AUTORUN_PATH_REASON}${abs}`)
       if (sensitiveOutside(normalized, base)) reasons.push(`修改项目之外的系统或凭证文件：${abs}`)
     }
   }
@@ -1717,15 +2117,11 @@ async function hostPrefs() {
   }
 }
 
-function claudeDelegationDanger(toolName, input, cwd) {
-  if (['read', 'write', 'edit', 'bash', 'powershell', 'grep', 'find', 'ls', 'multi_edit', 'apply_patch'].includes(toolName)) return []
-  const readConfig = (path) => {
-    try { return JSON.parse(readFileSync(path, 'utf8'))?.askClaude ?? {} } catch { return {} }
-  }
-  const agentDir = process.env.PI_CODING_AGENT_DIR || process.env.YAN_PI_DIR || join(homedir(), '.inkstone', 'pi-agent')
-  const config = { ...readConfig(join(agentDir, 'claude-bridge.json')), ...readConfig(join(cwd || process.cwd(), '.pi', 'claude-bridge.json')) }
-  if (toolName !== (config.name || 'AskClaude')) return []
-  return ['Claude Code 原生工具委派：砚无法逐条检查内部操作；允许将授权本次完整任务。需要逐条危险审批时，请使用指定 claude-bridge 模型的砚子 Agent']
+// 砚已不再提供 pi-claude-bridge 插件。早先装过它的电脑上 pi 仍可能加载它的 AskClaude 工具，
+// 砚看不到它在 Claude Code 里做的每一步，所以只认这个固定名字并照旧逐次询问；不再读取任何 claude-bridge.json
+function claudeDelegationDanger(toolName) {
+  if (toolName !== 'AskClaude') return []
+  return ['Claude Code 原生工具委派（旧版 pi-claude-bridge 插件，砚已不再支持，建议在插件页卸载）：砚无法逐条检查内部操作；允许将授权本次完整任务']
 }
 
 export function inputDigest(input) {
@@ -1874,18 +2270,23 @@ export default function dangerGuardExtension(pi) {
       seenSubagentUserTurn = prefs.subagentUserTurn
       resetCounters()
     }
+    // 致命操作（删根目录、家目录、工作目录及其上级，抹盘，读模型凭据）在两种模式下都必须由人批准：
+    // 没人应答就拒绝，不交给模型自审，也不停下本回合
+    const askCritical = async (critical, reasons, outsideDirs = []) => {
+      if (criticalTimeouts >= REVIEW_STREAK_LIMIT) return { block: true, reason: criticalBlockReason(critical, 'The user has left several of these requests unanswered, so it was declined without asking', { timedOut: true }) }
+      const digest = inputDigest(input)
+      const answer = await askHost(name, input, reasons, outsideDirs, toolCallId, { critical: true })
+      if (answer.allowed) return inputDigest(input) === digest ? undefined : { block: true, reason: CHANGED_AFTER_APPROVAL }
+      if (answer.timedOut) criticalTimeouts += 1
+      return { block: true, reason: criticalBlockReason(critical, answer.why, { timedOut: answer.timedOut === true }) }
+    }
     if (prefs.mode === 'all') {
       const critical = criticalDanger(name, input, ctx?.cwd)
       if (critical.length === 0) return undefined
-      if (criticalTimeouts >= REVIEW_STREAK_LIMIT) return { block: true, reason: criticalBlockReason(critical, 'The user has left several of these requests unanswered, so it was declined without asking') }
-      const digest = inputDigest(input)
-      const answer = await askHost(name, input, critical, [], toolCallId, { critical: true })
-      if (answer.allowed) return inputDigest(input) === digest ? undefined : { block: true, reason: CHANGED_AFTER_APPROVAL }
-      if (answer.timedOut) criticalTimeouts += 1
-      return { block: true, reason: criticalBlockReason(critical, answer.why) }
+      return askCritical(critical, critical)
     }
-    const delegation = claudeDelegationDanger(name, event?.input ?? {}, ctx?.cwd)
-    if (delegation.length && JSON.stringify(event?.input ?? {}).length > 20000) return { block: true, reason: 'The Claude Code delegation is too long to show in full for approval. Shorten the task, or use an Inkstone subagent.' }
+    const delegation = claudeDelegationDanger(name)
+    if (delegation.length && JSON.stringify(event?.input ?? {}).length > 20000) return { block: true, reason: 'The Claude Code delegation is too long to show in full for approval. Use an Inkstone subagent instead.' }
     const mcpReasons = name.startsWith('mcp__') ? mcpCallDanger(name, toolAnnotations(pi, name)) : []
     const outside = outsideWrites(name, event?.input ?? {}, ctx?.cwd, prefs)
     const reasons = [
@@ -1894,6 +2295,8 @@ export default function dangerGuardExtension(pi) {
       ...mcpReasons,
       ...outside.map((target) => `写入项目之外的路径：${target}`)
     ]
+    const critical = criticalDanger(name, input, ctx?.cwd)
+    if (critical.length) return askCritical(critical, [...new Set([...critical, ...reasons])], outside)
     if (reasons.length === 0) return undefined
     const unique = [...new Set(reasons)]
     const approvedDigest = inputDigest(input)

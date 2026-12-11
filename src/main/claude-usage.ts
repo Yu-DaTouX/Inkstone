@@ -5,7 +5,7 @@ import { pick } from '../shared/ui-lang'
 // 闲着时 5 分钟一查避开 oauth/usage 的 429；Claude 模型刚有运行时用量确实在变，放宽到 1 分钟一查
 const CLAUDE_MIN_GAP_MS = 5 * 60_000
 const CLAUDE_ACTIVE_GAP_MS = 60_000
-const CLAUDE_PROVIDERS = new Set(['anthropic', 'claude-bridge'])
+const CLAUDE_PROVIDERS = new Set(['anthropic'])
 let claudeActivityAt = 0
 const CLAUDE_BACKOFF_MS = 5 * 60_000
 const claudeUsageCache = new Map<string, { at: number; usage: unknown }>()

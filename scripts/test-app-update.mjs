@@ -40,7 +40,7 @@ export async function runAppUpdateTests(ok) {
       signals.push(signal)
       if (backupFails) throw new Error('disk full')
       return { path: 'fixture-backup' }
-    })
+    }, { verifyDownload: async () => null })
     const run = (name, ...args) => handlers.get(`yan:update:${name}`)(...args)
     await new Promise((resolve) => setTimeout(resolve, 30))
     ok(globalThis.__inkstoneTestUpdater.autoDownload === false && globalThis.__inkstoneTestUpdater.autoInstallOnAppQuit === false, '开发版不会退出时自行安装')
@@ -134,7 +134,7 @@ export async function runAppUpdateTests(ok) {
     updater.removeAllListeners()
     const origDownload = updater.downloadUpdate
     const retryHandlers = new Map()
-    registerAppUpdate({ handle: (channel, fn) => retryHandlers.set(channel, fn) }, () => false, async () => false, async () => ({ path: 'fixture-backup' }))
+    registerAppUpdate({ handle: (channel, fn) => retryHandlers.set(channel, fn) }, () => false, async () => false, async () => ({ path: 'fixture-backup' }), { verifyDownload: async () => null })
     await retryHandlers.get('yan:update:automatic')(false)
     let sessionFetched = 0
     updater.netSession = {

@@ -153,7 +153,7 @@ export async function runUsageStatsSubagentTests(ok) {
   ok(statuses.tokenBreakdown.subagents === 66, '各状态子代理的真实 usage 相加，snapshot/result .json 与无 usage 行不计')
 
   await reset()
-  const providers = ['anthropic', 'claude-bridge', 'openai-codex', 'commandcode', 'deepseek']
+  const providers = ['anthropic', 'openrouter', 'openai-codex', 'commandcode', 'deepseek']
   const diagnostics = { detail: '诊断'.repeat(6000), provider: 'fake', model: 'fake', usage: { totalTokens: 999999, cost: { total: 999 } } }
   await writeMain('providers.jsonl', providers.map((provider, i) => replyLine(iso(now - DAY), { provider, model: 'shared-model', total: (i + 1) * 100, cost: (i + 1) / 10, diagnostics })))
   await writeChild('providers-child', 's.jsonl', providers.map((provider, i) => replyLine(iso(now - DAY + 1000), { provider, model: 'shared-model', total: (i + 1) * 10, cost: (i + 1) / 100, diagnostics })))
@@ -166,7 +166,7 @@ export async function runUsageStatsSubagentTests(ok) {
   await reset()
   await writeMain('variants.jsonl', [
     replyLine(iso(now - DAY), { provider: 'anthropic', model: 'claude-opus-5-5', total: 10 }),
-    replyLine(iso(now - DAY), { provider: 'claude-bridge', model: 'Claude-Opus-5-5', total: 20 }),
+    replyLine(iso(now - DAY), { provider: 'openrouter', model: 'Claude-Opus-5-5', total: 20 }),
     replyLine(iso(now - DAY), { provider: 'commandcode', model: 'deepseek/deepseek-v4.1-flash', total: 30 }),
     replyLine(iso(now - DAY), { provider: 'deepseek', model: 'deepseek-v4.1-flash', total: 40 }),
     replyLine(iso(now - DAY), { provider: 'deepseek', model: 'deepseek-flash', total: 50 }),

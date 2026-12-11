@@ -355,6 +355,27 @@ await runSuite(import.meta.url, async (ok) => {
       ok(host.confirmCalls.length === askedBefore + 1, '用户发新消息后重新询问')
 
       host.mode = 'danger'
+      await handlers.before_agent_start({ messageType: 'user', prompt: '继续' }, ctx)
+      host.confirm.push({ allowed: true, decision: 'allow' })
+      ok(await call('rm -rf ~', 'tc-c0') === undefined && host.confirmCalls.at(-1)?.critical === true, '审批档删关键位置也按致命操作询问，带 critical')
+      const criticalReviewsBefore = reviewer.calls.length
+      const abortsBeforeCritical = aborts
+      for (let i = 0; i < 3; i += 1) {
+        host.confirm.push({ allowed: false, decision: 'timeout' })
+        const timedOut = await call('rm -rf ~', `tc-c${i + 1}`)
+        ok(timedOut?.block === true && reviewer.calls.length === criticalReviewsBefore && aborts === abortsBeforeCritical, `审批档致命操作超时直接拒绝，不交模型审，也不停止本轮（第 ${i + 1} 次）`)
+        ok(/carry on with the rest of the task/.test(timedOut.reason) && !/stop and ask/.test(timedOut.reason), `超时拒绝的说明让模型接着做别的（第 ${i + 1} 次）`, timedOut.reason)
+      }
+      const askedBeforeSilent = host.confirmCalls.length
+      const silentDanger = await call('rm -rf ~', 'tc-c9')
+      ok(silentDanger?.block === true && host.confirmCalls.length === askedBeforeSilent && aborts === abortsBeforeCritical, '审批档连续 3 次超时后不再询问，直接拒绝，仍不停止本轮')
+      await handlers.before_agent_start({ messageType: 'user', prompt: '继续' }, ctx)
+      host.confirm.push({ allowed: false, decision: 'deny' })
+      const userDenied = await call('rm -rf ~', 'tc-c10')
+      ok(userDenied?.block === true && /stop and ask the user/.test(userDenied.reason), '用户亲自拒绝致命操作时照旧让模型停下来问')
+      host.confirm.push({ allowed: false, decision: 'timeout' })
+      replies.push(reply('{"decision":"allow","reason":"ok"}'))
+      ok(await call('git push --force', 'tc-c11') === undefined, '普通危险命令超时照旧交模型审')
       const oversizedCmd = `git push --force # ${'x'.repeat(review.PENDING_MAX + 100)}`
       host.confirm.push({ allowed: false, decision: 'timeout' })
       const callsBeforeOversized = reviewer.calls.length

@@ -35,7 +35,7 @@ import { isTransientModelError, modelErrorNotice, modelErrorText } from '../shar
 import { AUTH_BLIP_RETRY_MS, isAuthBlip, isAuthBlipRecoverable, providerOfModelLabel, providerUsesOAuth, waitAuthBlip } from './auth-blip'
 import { logModelEvent, modelErrorLogFields } from './main-log'
 import { redactCredentialShapes, redactDiagnosticText } from '../shared/redact-diagnostic'
-import { subagentModelError, subagentPiArgs } from '../shared/subagent-pi-launch'
+import { subagentPiArgs } from '../shared/subagent-pi-launch'
 import { THINKING_LEVELS } from '../shared/thinking-levels'
 import { confirmRegisteredModel } from './subagents/registered-model'
 import { workflowIdOfAnchor } from '../shared/workflows'
@@ -1018,8 +1018,6 @@ export class SubagentController {
     if (this.stoppingAll) return { ok: false, error: pick('子 Agent正在停止清理，请稍后重试', 'Subagents are being stopped; try again shortly') }
     const text = task.trim()
     if (!text) return { ok: false, error: pick('任务描述为空', 'Task is empty') }
-    const modelError = subagentModelError(model ?? process.env.YAN_TEST_MODEL, isolation === 'controlled-cwd')
-    if (modelError) return { ok: false, error: modelError }
     const fromWorkflow = workflowIdOfAnchor(context?.parentMessageId) !== null
     if (!fromWorkflow && this.manualRunningCount >= MAX_CONCURRENT) {
       return { ok: false, error: pick(`同时最多运行 ${MAX_CONCURRENT} 个子 Agent（当前 ${this.manualRunningCount} 个），先等一个结束或停掉它`, `At most ${MAX_CONCURRENT} subagents can run at once (${this.manualRunningCount} running); wait for one to finish or stop it`) }
@@ -1351,7 +1349,7 @@ export class SubagentController {
     if (snapshot.fork) {
       return pick('fork 子代理沿用来源会话的模型，不支持换模型续接；需要别的模型时请新派普通子代理。', 'Fork subagents stay on the parent model and cannot switch models; start a regular subagent instead.')
     }
-    return subagentModelError(model, snapshot.isolation === 'controlled-cwd')
+    return undefined
   }
 
   private async applyLiveModelChange(
