@@ -129,6 +129,7 @@ export function FormDialog({
   size = 'md',
   scrim = true,
   dismissible = false,
+  className,
   testId,
   children
 }: {
@@ -140,6 +141,7 @@ export function FormDialog({
   scrim?: boolean
   /** 点遮罩也能关（没有要填的内容时用） */
   dismissible?: boolean
+  className?: string
   testId?: string
   children: ReactNode
 }): ReactElement {
@@ -151,7 +153,7 @@ export function FormDialog({
         if (!open && !busy) onClose()
       }}
     >
-      <DialogPopup className={SIZE[size]} backdropClassName={scrim ? SCRIM : undefined} data-testid={testId}>
+      <DialogPopup className={cn(SIZE[size], className)} backdropClassName={scrim ? SCRIM : undefined} data-testid={testId}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description != null ? <DialogDescription>{description}</DialogDescription> : null}
@@ -162,7 +164,12 @@ export function FormDialog({
   )
 }
 
-export { DialogBody as FormDialogBody, DialogFooter as FormDialogFooter }
+export { DialogBody as FormDialogBody }
+
+/** 对话框底部按钮行；align="between" 时第一个按钮靠左（如“停止共享”），其余靠右 */
+export function FormDialogFooter({ align = 'end', className, ...props }: ComponentProps<typeof DialogFooter> & { align?: 'end' | 'between' }): ReactElement {
+  return <DialogFooter className={cn(align === 'between' && '*:first:me-auto', className)} {...props} />
+}
 
 /** 复选框 + 文字标签，整行可点 */
 export function CheckboxField({
