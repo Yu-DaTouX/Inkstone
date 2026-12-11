@@ -10,7 +10,7 @@ import { useProjectSettingsTarget } from '../../projects/project-settings-target
 import { ProjectDirectoryDialog, setProjectArchived } from '../../sidebar/ProjectHeader'
 import { ProjectDeleteDialog } from '../../sidebar/ProjectDeleteDialog'
 import { shortProject } from '../../sidebar/sidebar-model'
-import { Button, Input, SettingsCard, SettingsLine, SettingsPath, SettingsSelect, SettingsSwitch } from '../coss/kit'
+import { Button, Input, SettingsCard, SettingsLine, SettingsSelect, SettingsSwitch } from '../coss/kit'
 import { projectsText, type ProjectsText } from './projects-text'
 
 const AUTO = 'auto'
@@ -141,7 +141,6 @@ function ProjectDetail({ project, label, text }: { project: ProjectRecord; label
       <SettingsCard title={text.name} testId="v3-projects-overview">
         <SettingsLine
           label={text.name}
-          description={text.nameDesc}
           settingId="projects-name"
           fill
           control={(
@@ -158,7 +157,6 @@ function ProjectDetail({ project, label, text }: { project: ProjectRecord; label
         />
         <SettingsLine
           label={text.icon}
-          description={project.iconColor || project.iconText ? `${project.iconText || autoLook.text} · ${project.iconColor ? `${text.iconColor} ${project.iconColor}` : text.iconAuto}` : text.iconAuto}
           settingId="projects-icon"
           fill
           control={(
@@ -195,19 +193,35 @@ function ProjectDetail({ project, label, text }: { project: ProjectRecord; label
         />
         <SettingsLine
           label={text.folder}
-          description={<SettingsPath>{project.cwd}</SettingsPath>}
+          description={(
+            <a
+              href={project.cwd}
+              className="inline-flex max-w-full items-center gap-1 font-mono text-foreground underline-offset-2 hover:underline"
+              title={text.reveal}
+              data-testid="v3-projects-folder-reveal"
+              onClick={(event) => {
+                event.preventDefault()
+                void window.yan.revealPath(project.cwd).catch((cause) => notify('error', String(cause)))
+              }}
+            >
+              <span className="truncate">{project.cwd}</span>
+              <FolderOpen className="size-3 shrink-0" aria-hidden="true" />
+            </a>
+          )}
           settingId="projects-folder"
-          actions={(
+          control={(
             <>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={text.copyPath}
+                title={text.copyPath}
+                data-testid="v3-projects-folder-copy"
+                onClick={() => void navigator.clipboard.writeText(project.cwd).then(() => notify('info', text.copied), (cause) => notify('error', String(cause)))}
+              >
+                <Copy className="size-3.5" aria-hidden="true" />
+              </Button>
               <Button variant="outline" size="sm" onClick={() => setDialog('directory')} data-testid="v3-projects-folder-change">{text.folderChange}</Button>
-              <Button variant="outline" size="sm" onClick={() => void window.yan.revealPath(project.cwd).catch((cause) => notify('error', String(cause)))}>
-                <FolderOpen size={14} aria-hidden="true" />
-                {text.reveal}
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => void navigator.clipboard.writeText(project.cwd).then(() => notify('info', text.copied), (cause) => notify('error', String(cause)))}>
-                <Copy size={14} aria-hidden="true" />
-                {text.copyPath}
-              </Button>
             </>
           )}
         />

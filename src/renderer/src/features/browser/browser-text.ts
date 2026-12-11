@@ -73,8 +73,8 @@ const [ZH, EN] = defineLabels({
   shotNoComposer: ['当前没有可用的输入框。', 'No message box is available.'],
   importing: ['正在导入登录态…', 'Importing sign-ins…'],
   importHint: [
-    '从默认 Chrome / Edge（经扩展）或本机 Firefox 档案导入全部网站的登录 Cookie，覆盖同名旧值；不含密码和其他设置。',
-    'Import all website cookies from Chrome / Edge (via extension) or a local Firefox profile, replacing matching cookies. Passwords and other settings are not included.',
+    '导入全部网站的登录 Cookie，不含密码。',
+    'Imports sign-in cookies for all sites, not passwords.',
   ],
   importWaiting: ['等待来源浏览器连接；首次请按来源页面提示安装扩展。再次点击可取消。', 'Waiting for the source browser. Install the extension there on first use. Click again to cancel.'],
   importCancel: ['取消导入', 'Cancel import'],
