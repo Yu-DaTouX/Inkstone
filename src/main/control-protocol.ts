@@ -33,6 +33,12 @@ export function controlResponsePath(requestId: string): string {
   return join(tmpdir(), 'yan-control', `response-${requestId}.json`)
 }
 
+// 安装包里不接受 --yan-control：否则 Agent 跑的命令可以再启动一次砚，替用户点击或输入，包括点掉审批框。
+// 这个入口只给开发时的 scripts/yan-control.mjs 用（它启动的是 node_modules 里的 Electron）
+export function controlCommandsEnabled(packaged: boolean): boolean {
+  return !packaged
+}
+
 export function encodeControlCommand(command: ControlCommand): string {
   return `${CONTROL_ARG_PREFIX}${Buffer.from(JSON.stringify(command), 'utf8').toString('base64url')}`
 }

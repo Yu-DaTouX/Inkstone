@@ -1,7 +1,7 @@
 import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
-  const { createControlExecutor, decodeControlCommand, encodeControlCommand } = await compile('src/main/control-protocol.ts')
+  const { controlCommandsEnabled, createControlExecutor, decodeControlCommand, encodeControlCommand } = await compile('src/main/control-protocol.ts')
   const make = (overrides = {}) => {
     const log = []
     const state = { destroyed: false, blocked: false, running: true, sendResult: { ok: true } }
@@ -35,6 +35,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
 
   const a = make()
   const status = await a.run(cmd('status'))
+  ok(controlCommandsEnabled(false) && !controlCommandsEnabled(true), '只有开发版接受 --yan-control，安装包里忽略')
   ok(status.ok && status.data.ready === true && status.data.contentSize.width === 800 && status.data.agentRunning === true, 'status 返回窗口与 Agent 状态')
   ok(a.log.length === 0, 'status 不显示窗口、不发输入')
   a.state.noWindow = true

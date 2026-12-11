@@ -159,7 +159,7 @@ import { createIsolationView } from './isolation-view'
 import { restorePreviousSession, takeRestoreNotice, writeExitSnapshot } from './exit-snapshot'
 import { QUEUE_RECOVERY_DIR, pruneReclaimedQueues } from './queue-persistence'
 import { installStdioGuard } from './stdio-guard'
-import { createControlExecutor, decodeControlCommand, writeControlResponse, type ControlCommand } from './control-protocol'
+import { controlCommandsEnabled, createControlExecutor, decodeControlCommand, writeControlResponse, type ControlCommand } from './control-protocol'
 import { smoothTextEnabledSync } from './early-switches'
 import { DEFAULT_YAN_DIR, DOWNLOADS_DIR, ELECTRON_CRASH_DUMPS_DIR, INKSTONE_ROOT, IS_PORTABLE, LEGACY_PI_AGENT_DIR, PI_AGENT_DIR, YAN_DIR } from './paths'
 import { refreshComputerUseEntry } from './computer-use'
@@ -323,7 +323,7 @@ if (!hasSingleInstanceLock) {
   app.on('second-instance', (_event, commandLine) => {
     const command = decodeControlCommand(commandLine)
     if (command) {
-      void dispatchControlCommand(command)
+      if (controlCommandsEnabled(app.isPackaged)) void dispatchControlCommand(command)
       return
     }
     if (deepLinkRouter.handleArgv(commandLine)) return
