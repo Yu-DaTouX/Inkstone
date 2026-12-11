@@ -117,40 +117,106 @@ const expired = await createCookieBridge({ extensionPath, showExtension: async (
 await new Promise(r => setTimeout(r, 35))
 assert.equal(expired.status().phase, 'cancelled')
 
+await withTestDir('inkstone-pairing-test-', async (dir) => {
+  const pairingPath = join(dir, 'pairing.json')
+  const exists = async () => readFile(pairingPath, 'utf8').then(() => true, () => false)
+  const waitGone = async () => { for (let i = 0; i < 100 && await exists(); i++) await new Promise(r => setTimeout(r, 5)) }
+  const paired = await createCookieBridge({ extensionPath, pairingPath, showExtension: async () => {}, receive: async () => ({ copied: 1, failed: 0, skipped: 0 }) })
+  const pairedUrl = new URL(paired.url)
+  const [port, pairedToken] = pairedUrl.hash.slice(1).split('.')
+  const written = JSON.parse(await readFile(pairingPath, 'utf8'))
+  assert.deepEqual(written, { port: Number(port), token: pairedToken, expiresAt: paired.expiresAt }, '票据与连接页 URL 一致')
+  const done = await fetch(`${pairedUrl.origin}/v1/source`, { method: 'POST', headers: { ...headers, Authorization: `Bearer ${pairedToken}` }, body: JSON.stringify({ cookies: [sample] }) })
+  assert.equal(done.status, 200)
+  await waitGone()
+  assert.equal(await exists(), false, '导入完成后删除票据')
+  const cancelledPairing = await createCookieBridge({ extensionPath, pairingPath, showExtension: async () => {}, receive: async () => { throw new Error('must not read') } })
+  assert.equal(await exists(), true)
+  cancelledPairing.cancel()
+  await waitGone()
+  assert.equal(await exists(), false, '取消后删除票据')
+  const expiredPairing = await createCookieBridge({ extensionPath, pairingPath, showExtension: async () => {}, receive: async () => { throw new Error('must not read') }, timeoutMs: 20 })
+  await new Promise(r => setTimeout(r, 35))
+  await waitGone()
+  assert.equal(expiredPairing.status().phase, 'cancelled')
+  assert.equal(await exists(), false, '超时后删除票据')
+})
+
 const source = await readFile(`${extensionPath}/import.js`, 'utf8')
+const flush = async () => { for (let i = 0; i < 10; i++) await new Promise(setImmediate) }
 let reads = 0
 const requests = []
 const node = { textContent: '' }
+let ticket = { port: 12345, token: 'a'.repeat(64), expiresAt: Date.now() + 60_000 }
+const runtime = { getURL: path => `${COOKIE_BRIDGE_ORIGIN}/${path}` }
 const context = {
   location: { hash: `#12345.${'a'.repeat(64)}`, pathname: '/import.html' }, history: { replaceState() {} }, navigator: { userAgent: 'Chrome fixture' },
   document: { getElementById: () => node }, AbortSignal, URL, Date, console,
-  chrome: { cookies: { getAll: async () => { reads++; return [sample] } } },
-  fetch: async (target, options) => { requests.push({ target, options }); return { ok: true, json: async () => target.endsWith('/v1/status') ? { sourceNeeded: true } : { copied: 1, failed: 0, skipped: 0 } } }
+  chrome: { runtime, cookies: { getAll: async () => { reads++; return [sample] } } },
+  fetch: async (target, options) => {
+    if (target === `${COOKIE_BRIDGE_ORIGIN}/pairing.json`) return ticket ? { ok: true, json: async () => ticket } : { ok: false, json: async () => ({}) }
+    requests.push({ target, options })
+    return { ok: true, json: async () => target.endsWith('/v1/status') ? { sourceNeeded: true } : { copied: 1, failed: 0, skipped: 0 } }
+  }
 }
 context.window = context.parent = context
 runInNewContext(source, context)
-await new Promise(setImmediate)
+await flush()
 assert.equal(reads, 2)
 assert.equal(requests.length, 2)
+assert.ok(requests.every(request => request.target.startsWith('http://127.0.0.1:12345/')), '只发往票据里的端口')
 assert.equal(JSON.parse(requests[1].options.body).cookies.length, 1, '重复枚举不重复导入')
 assert.equal(JSON.parse(requests[1].options.body).cookies[0].httpOnly, true)
 assert.equal(node.textContent.includes('test-only'), false)
 context.location.hash = ''
 reads = 0
 runInNewContext(source, { ...context })
-await Promise.resolve()
+await flush()
 assert.equal(reads, 0, '无一次性配对不读取 Cookie')
+
+// 127.0.0.1 上任意页面都能嵌入 import.html 并伪造 hash：没有砚写的票据、或与票据不符时，不读 Cookie、不联系任何端口
+const forged = async (hash, label, extra = {}) => {
+  const posted = []
+  const forgedRequests = []
+  let forgedReads = 0
+  const forgedContext = {
+    ...context, location: { hash, pathname: '/import.html', ...extra.location },
+    chrome: { runtime, cookies: { getAll: async () => { forgedReads++; return [sample] } } },
+    fetch: async (target, options) => {
+      if (target === `${COOKIE_BRIDGE_ORIGIN}/pairing.json`) return ticket ? { ok: true, json: async () => ticket } : { ok: false, json: async () => ({}) }
+      forgedRequests.push({ target, options })
+      return { ok: true, json: async () => ({ sourceNeeded: true }) }
+    },
+    parent: { postMessage: (message, origin) => posted.push({ message, origin }) }
+  }
+  forgedContext.window = forgedContext
+  runInNewContext(source, forgedContext)
+  await flush()
+  assert.equal(forgedReads, 0, `${label}：不读取 Cookie`)
+  assert.equal(forgedRequests.length, 0, `${label}：不联系任何端口`)
+  assert.ok(posted.every(({ message }) => message.phase === 'failed' && Object.keys(message).sort().join() === 'phase,reason,type'), `${label}：只回错误码`)
+}
+await forged(`#4444.${'b'.repeat(64)}`, '攻击者端口与 token')
+await forged(`#4444.${'a'.repeat(64)}`, '端口与票据不符')
+await forged(`#12345.${'b'.repeat(64)}`, 'token 与票据不符')
+await forged(`#12345.${'a'.repeat(64)}`, '嵌入页来源与票据端口不符', { location: { ancestorOrigins: ['http://127.0.0.1:4444'] } })
+const realTicket = ticket
+ticket = { ...realTicket, expiresAt: Date.now() - 1 }
+await forged(`#12345.${'a'.repeat(64)}`, '票据已过期')
+ticket = null
+await forged(`#12345.${'a'.repeat(64)}`, '没有票据')
+ticket = realTicket
 const failedMessages = []
 const failedNode = { textContent: '' }
 const failedContext = {
   ...context, location: { hash: `#12345.${'a'.repeat(64)}`, pathname: '/import.html' },
   document: { getElementById: () => failedNode },
-  chrome: { cookies: { getAll: async () => { throw new Error('fixture-private-cookie-value') } } },
+  chrome: { runtime, cookies: { getAll: async () => { throw new Error('fixture-private-cookie-value') } } },
   parent: { postMessage: message => failedMessages.push(message) }
 }
 failedContext.window = failedContext
 runInNewContext(source, failedContext)
-await new Promise(setImmediate)
+await flush()
 assert.equal(failedMessages.at(-1).phase, 'failed')
 assert.equal(failedMessages.at(-1).reason, 'read_failed')
 assert.equal(JSON.stringify(failedMessages).includes('fixture-private-cookie-value'), false)
