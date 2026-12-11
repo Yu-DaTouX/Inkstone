@@ -2,7 +2,9 @@ import { useState, type ReactElement } from 'react'
 import type { ProjectRecord, SessionSummary } from '../../../../shared/ipc'
 import { useT } from '../../i18n'
 import { useStore } from '../../state/store'
-import { Button, Dialog, DialogFooter, Modal, ModalOverlay, Notice } from '../../ui'
+import { Notice } from '../../ui'
+import { Button } from '../../ui-coss/button'
+import { FormDialog, FormDialogBody, FormDialogFooter, FormDialogText } from '../../ui-coss/form-dialogs'
 import { sameCwd } from './sidebar-model'
 
 export function sessionsOfProject(sessions: readonly SessionSummary[], projects: readonly ProjectRecord[], project: ProjectRecord): SessionSummary[] {
@@ -60,25 +62,29 @@ export function ProjectDeleteDialog({ project, name, onClose }: { project: Proje
   }
 
   return (
-    <ModalOverlay isDismissable={!busy} isOpen onOpenChange={(next) => { if (!next) onClose() }}>
-      <Modal>
-        <Dialog title={t('rail.deleteProjectTitle')} closeLabel={t('rail.deleteProjectCancel')} data-testid="v3-project-delete">
-          {() => (
-            <div className="v3-confirm">
-              <p className="v3-confirm-body">{t('rail.deleteProjectExplain', { name })}</p>
-              {mine.length > 0 ? <p className="v3-confirm-body">{t(project.archived ? 'rail.deleteProjectSessionsArchived' : 'rail.deleteProjectSessions', { n: mine.length })}</p> : null}
-              {error ? <Notice tone="fail" compact>{error}</Notice> : null}
-              <DialogFooter>
-                <Button variant="secondary" onPress={onClose} isDisabled={busy}>{t('rail.deleteProjectCancel')}</Button>
-                {mine.length > 0 ? <Button variant="danger" onPress={() => void run(true)} isDisabled={busy} data-testid="v3-project-delete-with-sessions">{t('rail.deleteProjectWithSessions', { n: mine.length })}</Button> : null}
-                <Button variant={mine.length > 0 ? 'secondary' : 'danger'} onPress={() => void run(false)} isDisabled={busy} data-testid="v3-project-delete-confirm">
-                  {t(mine.length > 0 ? 'rail.deleteProjectKeep' : 'rail.deleteProjectAction')}
-                </Button>
-              </DialogFooter>
-            </div>
-          )}
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <FormDialog
+      scrim={false}
+      dismissible
+      busy={busy}
+      size="sm"
+      title={t('rail.deleteProjectTitle')}
+      description={t('rail.deleteProjectExplain', { name })}
+      onClose={onClose}
+      testId="v3-project-delete"
+    >
+      {mine.length > 0 || error ? (
+        <FormDialogBody>
+          {mine.length > 0 ? <FormDialogText>{t(project.archived ? 'rail.deleteProjectSessionsArchived' : 'rail.deleteProjectSessions', { n: mine.length })}</FormDialogText> : null}
+          {error ? <Notice tone="fail" compact>{error}</Notice> : null}
+        </FormDialogBody>
+      ) : null}
+      <FormDialogFooter>
+        <Button variant="ghost" onClick={onClose} disabled={busy}>{t('rail.deleteProjectCancel')}</Button>
+        {mine.length > 0 ? <Button variant="destructive-outline" onClick={() => void run(true)} disabled={busy} data-testid="v3-project-delete-with-sessions">{t('rail.deleteProjectWithSessions', { n: mine.length })}</Button> : null}
+        <Button variant={mine.length > 0 ? 'outline' : 'destructive-outline'} onClick={() => void run(false)} disabled={busy} data-testid="v3-project-delete-confirm">
+          {t(mine.length > 0 ? 'rail.deleteProjectKeep' : 'rail.deleteProjectAction')}
+        </Button>
+      </FormDialogFooter>
+    </FormDialog>
   )
 }
