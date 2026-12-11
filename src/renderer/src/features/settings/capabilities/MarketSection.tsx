@@ -1,11 +1,12 @@
 import { useRef, useState, type ReactElement } from 'react'
 import { useT } from '../../../i18n'
 import type { MarketPackage, MarketSearchResult } from '../../../../../shared/plugin-market'
-import { Button, TextField } from '../../../ui'
+import { ChevronLeft, ChevronRight, ExternalLink, Package, Search } from '../../../ui/icons'
+import { Button, Input, SettingsLine } from '../coss/kit'
 import { useCapsText } from './text'
 import { PackagesPanel } from './PackagesPanel'
 import { InkstonePluginGroup } from './InkstonePluginGroup'
-import { Empty, Entry, Group, ListSkeleton, Meta, Panel, Warn } from './parts'
+import { Empty, Entry, Group, IconAction, ListSkeleton, MainAction, Panel, Warn } from './rows'
 import { MARKET_PAGE_SIZE, marketRange } from './model'
 
 export function MarketSection(): ReactElement {
@@ -70,27 +71,50 @@ export function MarketSection(): ReactElement {
     <Panel label={t('market.title')}>
       <InkstonePluginGroup />
 
-      <Group title={t('market.pi')} desc={t('market.piDesc')} settingId="caps-market-pi">
-        <div className="caps-field">
-          <TextField
-            aria-label={t('market.search')}
-            className="caps-field-input"
-            value={query}
-            onChange={setQuery}
-            placeholder={t('market.search')}
-            data-testid="caps-market-search"
-          />
-          <Button variant="primary" isDisabled={loading || !query.trim()} onPress={search} data-testid="caps-market-search-btn">
-            {t('market.searchBtn')}
-          </Button>
-          <Button
-            variant="secondary"
-            onPress={() => void window.yan.browser.openExternal('https://pi.dev/packages')}
-            data-testid="caps-market-catalog"
-          >
-            {t('pkg.catalog')}
-          </Button>
-        </div>
+      <Group
+        title={t('market.pi')}
+        desc={t('market.piDesc')}
+        settingId="caps-market-pi"
+        actions={
+          <IconAction label={t('pkg.catalog')} icon={ExternalLink} onClick={() => void window.yan.browser.openExternal('https://pi.dev/packages')} testId="caps-market-catalog" />
+        }
+      >
+        <SettingsLine
+          label={t('market.searchBtn')}
+          fill
+          control={
+            <form
+              className="flex w-full items-center gap-2"
+              role="search"
+              onSubmit={(event) => {
+                event.preventDefault()
+                search()
+              }}
+            >
+              <Input
+                size="sm"
+                type="search"
+                aria-label={t('market.search')}
+                className="min-w-0 flex-1"
+                value={query}
+                onValueChange={setQuery}
+                placeholder={t('market.search')}
+                data-testid="caps-market-search"
+              />
+              <Button
+                type="submit"
+                variant="outline"
+                size="icon-sm"
+                aria-label={t('market.searchBtn')}
+                title={t('market.searchBtn')}
+                disabled={loading || !query.trim()}
+                data-testid="caps-market-search-btn"
+              >
+                <Search className={loading ? 'size-3.5 animate-pulse motion-reduce:animate-none' : 'size-3.5'} aria-hidden="true" />
+              </Button>
+            </form>
+          }
+        />
 
         {loading && !catalog?.entries.length ? (
           <div role="status" aria-label={t('pkg.working')}>
@@ -98,11 +122,11 @@ export function MarketSection(): ReactElement {
           </div>
         ) : null}
         {status ? (
-          catalog?.ok === false ? <Warn>{status}</Warn> : <Empty>{status}</Empty>
+          catalog?.ok === false ? <div className="px-4 py-3"><Warn>{status}</Warn></div> : <Empty>{status}</Empty>
         ) : null}
 
         {catalog?.ok && catalog.entries.length ? (
-          <div className="caps-list" data-testid="caps-market-results" aria-busy={loading}>
+          <div className="flex flex-col divide-y divide-border" data-testid="caps-market-results" aria-busy={loading}>
             {catalog.entries.map((pkg: MarketPackage) => {
               const metaParts = [pkg.version, pkg.publisher, pkg.description]
               return (
@@ -111,20 +135,14 @@ export function MarketSection(): ReactElement {
                   testId="caps-market-result"
                   name={pkg.name}
                   nameTitle={pkg.name}
+                  href={pkg.homepage ?? pkg.npmUrl}
                   meta={metaParts}
                   actions={
                     <>
-                      {pkg.homepage ? (
-                        <Button variant="secondary" onPress={() => void window.yan.browser.openExternal(pkg.homepage!)}>
-                          {t('market.source')}
-                        </Button>
-                      ) : null}
-                      <Button variant="secondary" onPress={() => void window.yan.browser.openExternal(pkg.npmUrl)}>
-                        npm
-                      </Button>
-                      <Button variant="secondary" onPress={() => choose(pkg.source)} data-testid="caps-market-choose">
+                      {pkg.homepage ? <IconAction label="npm" icon={Package} onClick={() => void window.yan.browser.openExternal(pkg.npmUrl)} /> : null}
+                      <MainAction onClick={() => choose(pkg.source)} testId="caps-market-choose">
                         {t('market.choose')}
-                      </Button>
+                      </MainAction>
                     </>
                   }
                 />
@@ -134,20 +152,10 @@ export function MarketSection(): ReactElement {
         ) : null}
 
         {total > MARKET_PAGE_SIZE ? (
-          <div className="caps-pager">
-            <Button variant="secondary" isDisabled={loading || offset === 0} onPress={() => goPage(Math.max(0, offset - MARKET_PAGE_SIZE))}>
-              {t('market.previous')}
-            </Button>
-            <Meta>
-              {t('market.range', { from: range.from, to: range.to, total })}
-            </Meta>
-            <Button
-              variant="secondary"
-              isDisabled={loading || offset + MARKET_PAGE_SIZE >= total}
-              onPress={() => goPage(offset + MARKET_PAGE_SIZE)}
-            >
-              {t('market.next')}
-            </Button>
+          <div className="flex items-center justify-center gap-2 px-4 py-2">
+            <IconAction label={t('market.previous')} icon={ChevronLeft} disabled={loading || offset === 0} onClick={() => goPage(Math.max(0, offset - MARKET_PAGE_SIZE))} />
+            <span className="text-muted-foreground text-xs tabular-nums">{t('market.range', { from: range.from, to: range.to, total })}</span>
+            <IconAction label={t('market.next')} icon={ChevronRight} disabled={loading || offset + MARKET_PAGE_SIZE >= total} onClick={() => goPage(offset + MARKET_PAGE_SIZE)} />
           </div>
         ) : null}
       </Group>

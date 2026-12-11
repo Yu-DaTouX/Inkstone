@@ -3,10 +3,12 @@ import { useT } from '../../../i18n'
 import type { MessageKey } from '../../../i18n'
 import type { PluginCatalogEntry, PluginCatalogText } from '../../../../../shared/plugin-catalog'
 import type { MinecraftPluginResult, MinecraftPluginStatus } from '../../../../../shared/plugin-market'
-import { Button, Checkbox, Notice, Switch } from '../../../ui'
+import { Download, RefreshCw, Trash2 } from '../../../ui/icons'
+import { Checkbox } from '../../../ui'
+import { SettingsSubLine, SettingsSwitch } from '../coss/kit'
 import { notifyMcpSettingsChanged } from '../../../state/mcp-settings'
 import { useConfirm } from './confirm'
-import { Entry, StatusBadge, Warn } from './parts'
+import { Done, Entry, IconAction, MainAction, StatusBadge, Warn } from './rows'
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -143,7 +145,9 @@ export function MinecraftPluginRow({ entry, copy }: { entry: PluginCatalogEntry;
     <Entry
       testId="caps-market-minecraft"
       name={status?.split ? t('mcPlugin.mapName') : copy.name ?? entry.name}
-      control={installed && status?.registered && !status.conflict ? <Switch aria-label={t('mcPlugin.enableGlobal')} isSelected={status.configured} isDisabled={!!busy} onChange={(enabled) => void setEnabled(enabled)} data-testid="caps-minecraft-toggle" /> : undefined}
+      href={entry.url}
+      hrefTestId="caps-minecraft-source"
+      control={installed && status?.registered && !status.conflict ? <SettingsSwitch label={t('mcPlugin.enableGlobal')} checked={status.configured} disabled={!!busy} onChange={(enabled) => void setEnabled(enabled)} testId="caps-minecraft-toggle" /> : undefined}
       badge={label ? <StatusBadge tone={label === 'mcPlugin.statusReady' ? 'ok' : label === 'mcPlugin.statusConflict' ? 'fail' : 'neutral'}>{t(label)}</StatusBadge> : undefined}
       meta={[
         installedVersion ? t('mcPlugin.installedVersion', { version: installedVersion }) : null,
@@ -153,37 +157,29 @@ export function MinecraftPluginRow({ entry, copy }: { entry: PluginCatalogEntry;
       metaTitle={status?.split ? t('mcPlugin.mapDesc') : [copy.desc, copy.target, copy.hint].filter(Boolean).join('\n')}
       actions={
         <>
-          <Button
-            variant="secondary"
-            isDisabled={!!busy || status?.conflict === true}
-            onPress={() => void (canInstall ? install() : load(true))}
-            data-testid={installing ? 'caps-minecraft-install' : 'caps-minecraft-check'}
-          >
-            {busy === 'install' || busy === 'status' ? t('pkg.working') : installing ? t(primaryLabel) : t('mcPlugin.checkUpdate')}
-          </Button>
-          <Button variant="secondary" onPress={() => void window.yan.browser.openExternal(entry.url)} data-testid="caps-minecraft-source">
-            {t('market.source')}
-          </Button>
           {installed ? (
-            <Button variant="danger" isDisabled={!!busy} onPress={() => void remove()} data-testid="caps-minecraft-remove">
-              {busy === 'remove' ? t('pkg.working') : t('mcPlugin.remove')}
-            </Button>
+            <IconAction label={t('mcPlugin.remove')} icon={Trash2} danger busy={busy === 'remove'} disabled={!!busy} onClick={() => void remove()} testId="caps-minecraft-remove" />
           ) : null}
+          {installing ? (
+            <MainAction icon={Download} loading={busy === 'install'} disabled={!!busy || status?.conflict === true} onClick={() => void install()} testId="caps-minecraft-install">
+              {t(primaryLabel)}
+            </MainAction>
+          ) : (
+            <IconAction label={t('mcPlugin.checkUpdate')} icon={RefreshCw} busy={busy === 'status'} disabled={!!busy || status?.conflict === true} onClick={() => void load(true)} testId="caps-minecraft-check" />
+          )}
         </>
       }
     >
-      {status?.split ? <Switch isDisabled={!!busy || status.devConflict} isSelected={status.devEnabled === true} data-testid="caps-minecraft-dev-toggle"
-        onChange={(enabled) => void run(enabled ? 'enable-dev' : 'disable-dev', 'mcPlugin.switchSaved')}>{t('mcPlugin.enableDev')}</Switch> : null}
-      {status?.devConflict ? <Warn>{t('mcPlugin.devConflict')}</Warn> : null}
-      {note ? (
-        note.kind === 'err' ? (
-          <Warn>{note.text}</Warn>
-        ) : (
-          <Notice tone="ok" compact data-testid="caps-minecraft-note">
-            {note.text}
-          </Notice>
-        )
+      {status?.split ? (
+        <div className="ms-0.5 flex flex-col gap-3 border-border border-s-2 ps-4">
+          <SettingsSubLine
+            label={t('mcPlugin.enableDev')}
+            control={<SettingsSwitch label={t('mcPlugin.enableDev')} checked={status.devEnabled === true} disabled={!!busy || status.devConflict} onChange={(enabled) => void run(enabled ? 'enable-dev' : 'disable-dev', 'mcPlugin.switchSaved')} testId="caps-minecraft-dev-toggle" />}
+          />
+        </div>
       ) : null}
+      {status?.devConflict ? <Warn>{t('mcPlugin.devConflict')}</Warn> : null}
+      {note ? note.kind === 'err' ? <Warn>{note.text}</Warn> : <Done testId="caps-minecraft-note">{note.text}</Done> : null}
     </Entry>
   )
 }

@@ -9,10 +9,10 @@ import {
   type PluginCatalogEntry,
   type PluginCatalogView
 } from '../../../../../shared/plugin-catalog'
-import { Button } from '../../../ui'
+import { Download, KeyRound, Plug, RefreshCw, RotateCw, Trash2 } from '../../../ui/icons'
 import { DesktopPetRow } from './DesktopPetRow'
 import { MinecraftPluginRow } from './MinecraftPluginRow'
-import { Entry, Group, StatusBadge } from './parts'
+import { Done, Entry, Group, IconAction, MainAction, StatusBadge } from './rows'
 import { useConfirm } from './confirm'
 import { useInstalledPlugins } from '../../../state/installed-plugins'
 import { useStore } from '../../../state/store'
@@ -74,17 +74,17 @@ function BundledPluginRow({ entry }: { entry: PluginCatalogEntry }): ReactElemen
   const statusLabel = installed ? t('pkg.installed') : t('ocp.statusMissing')
   const needsKey = installed && service === 'no-key'
   const serviceNote = !installed ? '' : service === 'no-key' ? t('market.ccproxyKeyMissingNote') : service === 'ready' ? t('market.ccproxyReady') : ''
-  return <Entry name={`${copy.name ?? entry.name}${entry.version ? ` · ${entry.version}` : ''}`}
+  return <Entry name={`${copy.name ?? entry.name}${entry.version ? ` · ${entry.version}` : ''}`} href={entry.url}
     badge={<>
       <StatusBadge tone={installed ? 'ok' : 'neutral'}>{statusLabel}</StatusBadge>
-      {needsKey ? <StatusBadge tone="stall">{t('market.ccproxyKeyMissing')}</StatusBadge> : null}
+      {needsKey ? <StatusBadge tone="warn">{t('market.ccproxyKeyMissing')}</StatusBadge> : null}
     </>}
-    meta={[copy.desc, serviceNote || note]} metaTitle={[copy.desc, copy.target, copy.hint].filter(Boolean).join('\n')} testId={`caps-market-${entry.id}`}
+    meta={[serviceNote || note || copy.desc]} metaTitle={[copy.desc, copy.target, copy.hint, serviceNote || note].filter(Boolean).join('\n')} testId={`caps-market-${entry.id}`}
     actions={<>
-      {needsKey ? <Button variant="primary" isDisabled={busy} data-testid="caps-market-ccproxy-fill-key" onPress={openProxyService}>{t('market.ccproxyFillKey')}</Button> : null}
-      <Button variant="secondary" isDisabled={busy} onPress={() => choose('install')}>{busy ? t('pkg.working') : t(installed ? 'pet.reinstall' : 'pet.install')}</Button>
-      {installed ? <Button variant="danger" isDisabled={busy} onPress={() => choose('remove')}>{t('pet.uninstall')}</Button> : null}
-      <Button variant="secondary" onPress={() => void window.yan.browser.openExternal(entry.url)}>{t('market.source')}</Button>
+      {installed ? <IconAction label={t('pet.reinstall')} icon={RotateCw} busy={busy} disabled={busy} onClick={() => choose('install')} /> : null}
+      {installed ? <IconAction label={t('pet.uninstall')} icon={Trash2} danger disabled={busy} onClick={() => choose('remove')} /> : null}
+      {needsKey ? <MainAction icon={KeyRound} disabled={busy} testId="caps-market-ccproxy-fill-key" onClick={openProxyService}>{t('market.ccproxyFillKey')}</MainAction> : null}
+      {!installed ? <MainAction icon={Download} loading={busy} onClick={() => choose('install')}>{t('pet.install')}</MainAction> : null}
     </>} />
 }
 
@@ -154,40 +154,36 @@ export function InkstonePluginGroup(): ReactElement {
       desc={t('market.oursDesc')}
       settingId="caps-market-inkstone"
       actions={
-        <Button variant="ghost" isDisabled={refreshing} onPress={() => void load(true)} data-testid="caps-market-catalog-refresh" tooltip={sourceLabel}>
-          {refreshing ? t('pkg.working') : t('market.catalogRefresh')}
-        </Button>
+        <IconAction label={`${t('market.catalogRefresh')} · ${sourceLabel}`} icon={RefreshCw} busy={refreshing} disabled={refreshing} onClick={() => void load(true)} testId="caps-market-catalog-refresh" />
       }
     >
-      <div className="caps-list" data-testid="caps-market-inkstone">
+      <div className="flex flex-col divide-y divide-border" data-testid="caps-market-inkstone">
         {catalog.plugins.map((entry) => {
           const copy = pluginText(entry, lang)
           if (entry.id === 'desktop-pet' && (entry.kind === 'pet' || entry.kind === 'bundled')) return <DesktopPetRow key={entry.id} entry={entry} copy={copy} />
           if (entry.kind === 'bundled') return <BundledPluginRow key={entry.id} entry={entry} />
           if (entry.id === 'inkstone-minecraft') return <MinecraftPluginRow key={entry.id} entry={entry} copy={copy} />
-          const metaParts = [copy.desc]
           return (
             <Entry
               key={entry.id}
               testId="caps-market-plugin"
               name={`${copy.name ?? entry.name}${entry.version ? ` · ${entry.version}` : ''}`}
-              meta={metaParts}
+              href={entry.url}
+              hrefTestId="caps-market-source"
+              meta={[copy.desc]}
               metaTitle={[copy.desc, copy.target, copy.hint].filter(Boolean).join('\n')}
               actions={
                 <>
                   {entry.kind === 'export' || entry.kind === 'mcp' ? (
-                    <Button
-                      variant="secondary"
-                      isDisabled={exporting === entry.id}
-                      onPress={() => void run(entry)}
-                      data-testid={entry.kind === 'mcp' ? `caps-market-${entry.id}-mcp` : 'caps-market-download'}
+                    <MainAction
+                      icon={entry.kind === 'mcp' ? Plug : Download}
+                      loading={exporting === entry.id}
+                      onClick={() => void run(entry)}
+                      testId={entry.kind === 'mcp' ? `caps-market-${entry.id}-mcp` : 'caps-market-download'}
                     >
-                      {exporting === entry.id ? t('pkg.working') : t(entry.kind === 'mcp' ? 'market.addMcp' : 'market.download')}
-                    </Button>
+                      {t(entry.kind === 'mcp' ? 'market.addMcp' : 'market.download')}
+                    </MainAction>
                   ) : null}
-                  <Button variant="secondary" onPress={() => void window.yan.browser.openExternal(entry.url)} data-testid="caps-market-source">
-                    {t('market.source')}
-                  </Button>
                 </>
               }
             />
@@ -195,9 +191,9 @@ export function InkstonePluginGroup(): ReactElement {
         })}
       </div>
       {note ? (
-        <p className="caps-result" role="status" data-testid="caps-market-note">
-          {note}
-        </p>
+        <div className="px-4 py-2.5">
+          <Done testId="caps-market-note">{note}</Done>
+        </div>
       ) : null}
     </Group>
   )
