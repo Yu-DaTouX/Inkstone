@@ -1,0 +1,180 @@
+@layer features {
+  /* 设置预览动画。默认样式就是最终画面，动画只描述「从哪里来」，所以减少动效时关掉动画仍能看懂结果。 */
+  .settings-demo {
+    --demo-dur: var(--dur-breathe);
+    display: flex;
+    align-items: center;
+    gap: var(--s-8);
+    width: min(100%, 220px);
+    height: 18px;
+    margin-top: var(--s-6);
+    color: var(--fg3);
+    font-size: var(--t-caption);
+    line-height: 1;
+    pointer-events: none;
+  }
+
+  /* 自动压缩：上下文涨到压缩线，压缩后掉回去；关掉时一直涨到满 */
+  .settings-demo__track {
+    position: relative;
+    flex: 1 1 auto;
+    height: 6px;
+    border-radius: var(--r-full);
+    background: var(--line2);
+    overflow: hidden;
+  }
+
+  .settings-demo__fill {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 22%;
+    border-radius: inherit;
+    background: var(--accent);
+    animation: settings-demo-compact var(--demo-dur) var(--ease-inout) both;
+  }
+
+  .settings-demo__mark {
+    position: absolute;
+    inset-block: -2px;
+    inset-inline-start: var(--at);
+    width: 2px;
+    background: var(--fg2);
+    animation: settings-demo-mark var(--demo-dur) var(--ease) both;
+  }
+
+  .settings-demo__tag {
+    flex: none;
+    min-width: 5em;
+    animation: settings-demo-tag var(--demo-dur) var(--ease) both;
+  }
+
+  .settings-demo--compact[data-on='false'] .settings-demo__fill {
+    width: 100%;
+    background: var(--ask);
+    animation-name: settings-demo-overflow;
+  }
+
+  .settings-demo--compact[data-on='false'] .settings-demo__tag {
+    color: var(--ask);
+  }
+
+  @keyframes settings-demo-compact {
+    0% { width: 4%; }
+    55% { width: var(--at); }
+    68% { width: var(--at); }
+    82% { width: 22%; }
+    100% { width: 22%; }
+  }
+
+  @keyframes settings-demo-mark {
+    0%, 50% { opacity: 0.5; }
+    58% { opacity: 1; scale: 1 1.6; }
+    70%, 100% { opacity: 1; scale: 1; }
+  }
+
+  @keyframes settings-demo-overflow {
+    0% { width: 4%; background: var(--accent); }
+    60% { background: var(--accent); }
+    80% { width: 100%; background: var(--ask); }
+    100% { width: 100%; background: var(--ask); }
+  }
+
+  @keyframes settings-demo-tag {
+    0%, 78% { opacity: 0; translate: 0 2px; }
+    92%, 100% { opacity: 1; translate: 0 0; }
+  }
+
+  /* 回复详细度：一行、两行或四行文字依次打出来 */
+  .settings-demo--detail {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 3px;
+    height: auto;
+    min-height: 18px;
+  }
+
+  .settings-demo__line {
+    display: block;
+    width: var(--w);
+    height: 4px;
+    border-radius: var(--r-full);
+    background: var(--fg3);
+    opacity: 0.55;
+    transform-origin: left center;
+    animation: settings-demo-type var(--dur-slow) var(--ease-glide) both;
+    animation-delay: calc(var(--i) * var(--dur-slow));
+  }
+
+  @keyframes settings-demo-type {
+    from { scale: 0 1; }
+    to { scale: 1 1; }
+  }
+
+  /* 插话 / 排队投递：三条排队的消息逐条送达，或者一次全部送达 */
+  .settings-demo--queue {
+    gap: 0;
+  }
+
+  .settings-demo__queue {
+    position: relative;
+    flex: 1 1 auto;
+    height: 100%;
+  }
+
+  .settings-demo__chip {
+    position: absolute;
+    top: 50%;
+    inset-inline-start: calc(var(--i) * 18px);
+    width: 14px;
+    height: 8px;
+    margin-top: -4px;
+    border-radius: var(--r-full);
+    background: var(--accent);
+    animation: settings-demo-deliver var(--dur-slow) var(--ease-glide) both;
+    animation-delay: calc((2 - var(--i)) * var(--dur-slow) * 1.4);
+  }
+
+  .settings-demo--queue[data-mode='all'] .settings-demo__chip {
+    animation-delay: 0ms;
+  }
+
+  .settings-demo__agent {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    border-radius: var(--r-full);
+    border: 2px solid var(--fg3);
+    background: var(--surface);
+    animation: settings-demo-agent var(--dur-slow) var(--ease) both;
+    animation-delay: calc(var(--dur-slow) * 2.8);
+  }
+
+  .settings-demo--queue[data-mode='all'] .settings-demo__agent {
+    animation-delay: var(--dur-base);
+  }
+
+  @keyframes settings-demo-deliver {
+    from { opacity: 1; translate: 0 0; }
+    80% { opacity: 1; }
+    to { opacity: 0; translate: calc(186px - var(--i) * 18px) 0; }
+  }
+
+  @keyframes settings-demo-agent {
+    from { border-color: var(--fg3); }
+    50% { border-color: var(--accent); scale: 1.15; }
+    to { border-color: var(--fg3); scale: 1; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .settings-demo,
+    .settings-demo * {
+      animation: none !important;
+    }
+  }
+
+  :root[data-reduce-motion='true'] :is(.settings-demo, .settings-demo *) {
+    animation: none !important;
+  }
+}

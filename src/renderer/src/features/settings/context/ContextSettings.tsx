@@ -7,6 +7,7 @@ import { autoCompactAt, DEFAULT_AUTO_COMPACT_TOKENS } from '../../../../../share
 import { settingsText } from '../settings-text'
 import { Button, SettingsBlockSubLine, SettingsCard, SettingsLine, SettingsSwitch } from '../coss/kit'
 import { CompactionLimitControl } from './CompactionLimitControl'
+import { CompactDemo } from '../coss/demos'
 import { useTweenedNumber } from '../root/use-tweened-number'
 import type { PiNativeSettingsState } from '../general/PiNativeSettings'
 
@@ -156,6 +157,15 @@ export function ContextSettings({ piNative, lede }: { piNative: PiNativeSettings
         settingId="session-auto-compact"
         label={text.contextAutoCompact}
         description={info?.projectIgnored ? text.contextProjectIgnored : undefined}
+        demo={
+          <CompactDemo
+            key={autoEnabled ? 'on' : 'off'}
+            on={autoEnabled}
+            at={contextWindow > 0 ? actualAt / contextWindow : 0.75}
+            doneLabel={text.demoCompacted}
+            offLabel={text.demoNoCompact}
+          />
+        }
         control={
           <SettingsSwitch
             label={text.contextAutoCompact}

@@ -4,6 +4,7 @@ import { effectiveAutoArchiveDays } from '../../../../../shared/session-archive'
 import { useI18n } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { generalText } from './general-text'
+import { DetailDemo, QueueDemo } from '../coss/demos'
 import { SettingsCard, SettingsFold, SettingsLine, SettingsSegmented, SettingsSelect, SettingsSubLine, SettingsSwitch, type ChoiceOption } from '../coss/kit'
 import { settingsText } from '../settings-text'
 import { ContextSettings } from '../context/ContextSettings'
@@ -105,6 +106,7 @@ export function SessionSettings(): ReactElement {
           settingId="session-response-detail"
           label={text.sessionResponseDetail}
           description={text.sessionResponseDetailDesc}
+          demo={<DetailDemo key={responseDetail} level={responseDetail} />}
           fill
           control={
             <SettingsSegmented
@@ -304,6 +306,7 @@ export function SessionSettings(): ReactElement {
             settingId="session-steering-mode"
             label={text.sessionSteeringMode}
             description={text.sessionSteeringModeDesc}
+            demo={<QueueDemo key={steeringMode} mode={steeringMode} />}
             fill
             control={
               <SettingsSegmented
@@ -318,6 +321,7 @@ export function SessionSettings(): ReactElement {
             settingId="session-follow-up-mode"
             label={text.sessionFollowUpMode}
             description={text.sessionFollowUpModeDesc}
+            demo={<QueueDemo key={followUpMode} mode={followUpMode} />}
             fill
             control={
               <SettingsSegmented

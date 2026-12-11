@@ -1,0 +1,22 @@
+@layer features {
+  /* 只为记录点击位置包了一层，不参与布局 */
+  .settings-theme-switch {
+    display: contents;
+  }
+
+  /* 主题切换：新画面从点击处圆形扩散，旧画面原地不动 */
+  :root[data-theme-reveal]::view-transition-old(root),
+  :root[data-theme-reveal]::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+
+  :root[data-theme-reveal]::view-transition-new(root) {
+    animation: theme-reveal var(--dur-slow) var(--ease-inout) both;
+  }
+
+  @keyframes theme-reveal {
+    from { clip-path: circle(0 at var(--theme-reveal-x) var(--theme-reveal-y)); }
+    to { clip-path: circle(var(--theme-reveal-r) at var(--theme-reveal-x) var(--theme-reveal-y)); }
+  }
+}

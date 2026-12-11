@@ -125,6 +125,8 @@ const [ZH, EN] = defineLabels({
 
   contextAutoCompact: ['自动压缩', 'Auto-compaction'],
   contextCompactAt: ['自动压缩上限', 'Auto-compaction limit'],
+  demoCompacted: ['已压缩', 'Compacted'],
+  demoNoCompact: ['不会自动压缩', 'Stays full'],
   contextCompactAtActual: ['实际 {e} 触发', 'Actually triggers at {e}'],
   contextProjectIgnored: ['项目 .pi/settings.json 的压缩设置未生效：项目未受信任。', 'Project .pi/settings.json compaction ignored: project is untrusted.'],
   contextCompactNow: ['立即压缩', 'Compact now'],

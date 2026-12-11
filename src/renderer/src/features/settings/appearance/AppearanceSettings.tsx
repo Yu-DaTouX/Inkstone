@@ -18,6 +18,7 @@ import { StreamWidthSetting } from './StreamWidthSetting'
 import { HomeBackgroundSettings } from './HomeBackgroundSettings'
 import { InterfaceTuningSettings } from './InterfaceTuningSettings'
 import { FontPreview } from './FontPreview'
+import { revealTheme, type ThemeChoice } from './theme-reveal'
 
 type FontChoice = 'sans' | 'serif' | 'maple' | 'mono' | 'custom'
 type SendKeyChoice = 'enter' | 'ctrlEnter'
@@ -28,6 +29,13 @@ function fontPatch(kind: 'ui' | 'code', preset: string, custom?: string): Partia
       ? { fontUi: preset, ...(custom !== undefined ? { fontUiCustom: custom } : {}) }
       : { fontCode: preset, ...(custom !== undefined ? { fontCodeCustom: custom } : {}) }
   ) as Partial<AppSettings>
+}
+
+function centerOf(element: HTMLElement | null): { x: number; y: number } | null {
+  const target = element?.firstElementChild ?? element
+  if (!target) return null
+  const box = target.getBoundingClientRect()
+  return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
 }
 
 function reportSaveFailure(error: unknown): void {
@@ -213,6 +221,8 @@ export function AppearanceSettings(): ReactElement {
   const renderMath = settings?.renderMath !== false
   const density = resolveUiDensity(settings?.density, settings?.fontSizeUi)
   const reduceMotion = settings?.reduceMotion === true
+  const themeSwitch = useRef<HTMLSpanElement>(null)
+  const themePoint = useRef<{ x: number; y: number } | null>(null)
   const sendKey: SendKeyChoice = settings?.sendKey === 'ctrlEnter' ? 'ctrlEnter' : 'enter'
   const tiles = settings?.workspaceTiles !== false
   const streamPlan = settings?.streamPlanCard !== false
@@ -227,6 +237,13 @@ export function AppearanceSettings(): ReactElement {
     <section className="settings-section" aria-label={text.sectionAppearance}>
       <SettingsGroup title={text.groupAppearanceLook}>
         <SettingsRow settingId="appearance-theme" label={text.theme} description={theme === 'system' ? text.themeDesc : undefined}>
+          <span
+            className="settings-theme-switch"
+            ref={themeSwitch}
+            onPointerDownCapture={(event) => {
+              themePoint.current = { x: event.clientX, y: event.clientY }
+            }}
+          >
           <Segmented
             label={text.theme}
             value={theme}
@@ -236,12 +253,20 @@ export function AppearanceSettings(): ReactElement {
               { value: 'dark', label: text.themeDark, testId: 'v3-theme-dark' },
               { value: 'oled', label: text.themeOled, testId: 'v3-theme-oled' }
             ]}
-            onChange={(value) => void patchSettings(
-              value === 'system' ? { themeFollowSystem: true }
-                : value === 'light' ? { theme: 'light', themeFollowSystem: false }
-                  : { theme: 'dark', darkStyle: value === 'oled' ? 'oled' : 'gray', themeFollowSystem: false }
-            ).catch(reportSaveFailure)}
+            onChange={(value) => {
+              const revert = revealTheme(value as ThemeChoice, themePoint.current ?? centerOf(themeSwitch.current))
+              themePoint.current = null
+              void patchSettings(
+                value === 'system' ? { themeFollowSystem: true }
+                  : value === 'light' ? { theme: 'light', themeFollowSystem: false }
+                    : { theme: 'dark', darkStyle: value === 'oled' ? 'oled' : 'gray', themeFollowSystem: false }
+              ).catch((error: unknown) => {
+                revert()
+                reportSaveFailure(error)
+              })
+            }}
           />
+          </span>
         </SettingsRow>
 
         <SettingsRow settingId="appearance-density" label={text.density} description={text.densityDesc}>

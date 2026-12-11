@@ -68,7 +68,8 @@ export function SettingsLine({
   fill,
   block,
   sub,
-  subOpen = true
+  subOpen = true,
+  demo
 }: {
   label: ReactNode
   description?: ReactNode
@@ -78,16 +79,21 @@ export function SettingsLine({
   block?: boolean
   sub?: ReactNode
   subOpen?: boolean
+  /** 演示这个选项效果的小动画（coss/demos.tsx），鼠标移进这一行时重播 */
+  demo?: ReactNode
 }): ReactElement {
+  const [replay, setReplay] = useState(0)
   return (
     <div
       className="px-4 py-3 transition-[background-color] duration-500 first:rounded-t-[inherit] last:rounded-b-[inherit] data-flash:bg-accent"
       data-setting-id={settingId}
+      onPointerEnter={demo != null ? () => setReplay((n) => n + 1) : undefined}
     >
       <div className={cn('grid items-center gap-x-6 gap-y-2', block ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_240px]')}>
         <div className="flex min-w-0 flex-col gap-0.5">
           <div className="font-medium text-foreground text-sm">{label}</div>
           {description != null ? <div className="text-muted-foreground text-xs">{description}</div> : null}
+          {demo != null ? <div key={replay}>{demo}</div> : null}
         </div>
         {control != null ? <div className={cn('flex min-w-0 items-center', fill || block ? '*:w-full' : 'justify-end gap-2')}>{control}</div> : null}
       </div>
