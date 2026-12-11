@@ -1,5 +1,6 @@
 // 源自 coss ui（https://github.com/cosscom/ui，提交 30e2d2bc，MIT 许可，Copyright (c) 2025 coss.com and Origin UI）。
-// 砚的改动：去掉手形光标；导入路径改为本地；选中块滑动改用砚的时长与缓动令牌。
+// 砚的改动：去掉手形光标；导入路径改为本地；选中块滑动改用砚的时长与缓动令牌；
+// 选中块改用不透明的浮起底色加细边（砚的 --bg 半透明，浅色下原来的选中块和底槽几乎一样），未选中项用常规字重。
 
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
@@ -21,7 +22,7 @@ export const segmentedControlItemLayoutClassName =
   "gap-1.5 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0";
 
 export const segmentedControlIndicatorSurfaceClassName =
-  "rounded-md bg-background shadow-sm/5 dark:bg-input";
+  "rounded-md bg-popover shadow-sm/10 ring-1 ring-border dark:bg-input dark:shadow-none";
 
 const SegmentedControlContext: React.Context<SegmentedControlSize> =
   React.createContext<SegmentedControlSize>("default");
@@ -43,7 +44,7 @@ export function SegmentedControl({
       </>
     ),
     className: cn(
-      "relative z-0 flex w-fit items-center justify-center gap-0.5 rounded-lg bg-muted p-0.5",
+      "relative z-0 flex w-fit items-center justify-center gap-0.5 rounded-lg bg-muted p-0.5 ring-1 ring-border ring-inset",
       className,
     ),
     "data-size": size,
@@ -76,10 +77,10 @@ export function SegmentedControlItem({
 
   const defaultProps = {
     className: cn(
-      "relative inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-md border border-transparent font-medium text-base text-muted-foreground/72 outline-2 outline-transparent transition-[color,outline-color] hover:bg-transparent hover:text-muted-foreground focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-64 data-disabled:pointer-events-none data-disabled:opacity-64 sm:text-sm",
-      "data-checked:bg-background data-checked:text-foreground data-checked:shadow-sm/5 dark:data-checked:bg-input",
-      "aria-[current=page]:bg-background aria-[current=page]:text-foreground aria-[current=page]:shadow-sm/5 dark:aria-[current=page]:bg-input",
-      "data-pressed:bg-background data-pressed:text-foreground data-pressed:shadow-sm/5 dark:data-pressed:bg-input",
+      "relative inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-md border border-transparent font-normal text-base text-muted-foreground outline-2 outline-transparent transition-[color,outline-color] hover:bg-transparent hover:text-foreground focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-64 data-disabled:pointer-events-none data-disabled:opacity-64 sm:text-sm",
+      "data-checked:bg-popover data-checked:font-medium data-checked:text-foreground data-checked:shadow-sm/10 data-checked:ring-1 data-checked:ring-border dark:data-checked:bg-input dark:data-checked:shadow-none",
+      "aria-[current=page]:bg-popover aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-[current=page]:shadow-sm/10 aria-[current=page]:ring-1 aria-[current=page]:ring-border dark:aria-[current=page]:bg-input dark:aria-[current=page]:shadow-none",
+      "data-pressed:bg-popover data-pressed:font-medium data-pressed:text-foreground data-pressed:shadow-sm/10 data-pressed:ring-1 data-pressed:ring-border dark:data-pressed:bg-input dark:data-pressed:shadow-none",
       "[:has(>[data-slot=segmented-control-indicator]:not([hidden]))>&]:bg-transparent! [:has(>[data-slot=segmented-control-indicator]:not([hidden]))>&]:shadow-none!",
       segmentedControlItemLayoutClassName,
       segmentedControlItemSizeClassNames[resolvedSize],
