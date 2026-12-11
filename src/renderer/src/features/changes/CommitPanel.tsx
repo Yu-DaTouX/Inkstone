@@ -8,13 +8,11 @@ import {
   DiffStat,
   IconButton,
   ListRow,
-  Menu,
-  MenuItem,
-  MenuTrigger,
   Notice,
-  Popover,
   TextArea
 } from '../../ui'
+import { Button as CossButton } from '../../ui-coss/button'
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from '../../ui-coss/menu'
 import { FileTypeIcon } from '../../ui/FileTypeIcon'
 import { useI18n } from '../../i18n'
 import type { GitRepoState } from '../../../../shared/git'
@@ -218,43 +216,39 @@ export function CommitPanel(props: CommitPanelProps): ReactElement {
           {conflicted === 0 && stagedCount > 0 && totals.known && !partial ? <DiffStat added={totals.added} removed={totals.removed} hideZero /> : null}
         </span>
         <span className="gitflow-commit__actions">
-          <Button
-            variant="primary"
-            size="sm"
-            isDisabled={primaryDisabled}
-            isPending={pending}
-            onPress={runPrimary}
+          <CossButton
+            size="2xs"
+            disabled={primaryDisabled}
+            loading={pending}
+            onClick={runPrimary}
             data-testid="git-primary"
             data-kind={primary.kind}
           >
             {t(PRIMARY_LABEL[primary.kind], { behind: repo.behind })}
-          </Button>
-          <MenuTrigger>
-            <IconButton size="sm" aria-label={t('gitflow.action.more')} isDisabled={locked} data-testid="git-primary-more">
+          </CossButton>
+          <Menu>
+            <MenuTrigger
+              disabled={locked}
+              render={<CossButton variant="ghost" size="icon-2xs" aria-label={t('gitflow.action.more')} title={t('gitflow.action.more')} data-testid="git-primary-more" />}
+            >
               <ChevronDown size={14} aria-hidden />
-            </IconButton>
-            <Popover placement="top end">
-              <Menu
-                aria-label={t('gitflow.action.more')}
-                disabledKeys={primary.commitAndPush ? [] : ['commit-push']}
-                onAction={(key) => {
-                  if (key === 'commit-push') props.onCommit(true)
-                }}
+            </MenuTrigger>
+            <MenuPopup side="top" align="end" aria-label={t('gitflow.action.more')}>
+              <MenuItem
+                id="commit-push"
+                label={t('gitflow.action.commitPush')}
+                disabled={!primary.commitAndPush}
+                disabledReason={
+                  primary.commitPushReason
+                    ? t(REASON[primary.commitPushReason], { upstream: repo.upstream ?? '', ahead: repo.ahead, behind: repo.behind })
+                    : undefined
+                }
+                onClick={() => props.onCommit(true)}
               >
-                <MenuItem id="commit-push" textValue={t('gitflow.action.commitPush')}>
-                  <span
-                    title={
-                      primary.commitPushReason
-                        ? t(REASON[primary.commitPushReason], { upstream: repo.upstream ?? '', ahead: repo.ahead, behind: repo.behind })
-                        : undefined
-                    }
-                  >
-                    {t('gitflow.action.commitPush')}
-                  </span>
-                </MenuItem>
-              </Menu>
-            </Popover>
-          </MenuTrigger>
+                {t('gitflow.action.commitPush')}
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
         </span>
       </div>
       {reasonText ? (
