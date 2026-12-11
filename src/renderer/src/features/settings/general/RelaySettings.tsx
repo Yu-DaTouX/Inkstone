@@ -62,7 +62,6 @@ export function RelayRows({ saved, status, busy, configure }: RelayRowsProps): R
         <SettingsSubLine
           settingId="devices-relay-url"
           label={t('remote.relayUrl')}
-          description={text.relayUrlDesc}
           fill
           control={(
             <SettingsText

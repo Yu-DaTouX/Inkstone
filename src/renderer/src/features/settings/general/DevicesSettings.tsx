@@ -377,19 +377,21 @@ function DevicesSettingsInner(): ReactElement {
           description={(
             <>
               {text.devicesEnableDesc}
-              {status?.running ? (
-                <span className="mt-1.5 flex">
-                  <Badge variant="success" data-testid="v3-devices-running">
-                    {text.devicesRunning} · {status.host}:{status.port}
-                  </Badge>
-                </span>
-              ) : null}
               {startError ? (
                 <SettingsInlineAlert testId="v3-devices-start-error">{text.devicesStartFailed.replace('{error}', startError)}</SettingsInlineAlert>
               ) : null}
             </>
           )}
-          control={<SettingsSwitch label={text.devicesEnable} checked={saved.enabled} disabled={busy} testId="v3-devices-enable" onChange={(on) => configure({ enabled: on })} />}
+          control={
+            <>
+              {status?.running ? (
+                <Badge variant="success" className="min-w-0 truncate" title={`${text.devicesRunning} · ${status.host}:${status.port}`} data-testid="v3-devices-running">
+                  {status.host}:{status.port}
+                </Badge>
+              ) : null}
+              <SettingsSwitch label={text.devicesEnable} checked={saved.enabled} disabled={busy} testId="v3-devices-enable" onChange={(on) => configure({ enabled: on })} />
+            </>
+          }
         />
         <SettingsLine
           settingId="devices-pair"

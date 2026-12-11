@@ -10,7 +10,6 @@ const [ZH, EN] = defineLabels({
   online: ['在线', 'Online'],
   network: ['网络', 'Network'],
   relayNeedsUrl: ['需先填写中继地址。', 'Enter a relay address first.'],
-  relayUrlDesc: ['自建或可信的中继地址，以 https:// 开头。', 'A relay you host or trust, starting with https://.'],
   dataBackupVerifyDesc: ['检查备份包是否完整，不会恢复数据。', 'Check a backup is intact; nothing is restored.'],
   dataBackupIncludeCreds: ['同时加密打包登录凭据与 API Key（换机推荐）', 'Include encrypted logins & API keys (recommended for moving PCs)'],
   dataBackupPassphrasePlaceholder: ['设置加密口令（至少 4 位）', 'Set passphrase (min 4 chars)'],
