@@ -30,6 +30,8 @@ const INSIGHT_REFRESH_MS = 15_000
 const NO_EXPANDED: readonly string[] = []
 // 电脑 16ms 推一次增量；手机按约 15 帧/秒合并刷新，长回复也不会每个字都重排整条消息
 const LIVE_FLUSH_MS = 66
+// 运行状态和历史各自防抖刷新，刚开始运行时历史可能先回来；最近还在收增量就按流式对账
+const LIVE_HOLD_MS = 3000
 
 export function SessionScreen({
   sessionId,
@@ -135,6 +137,7 @@ export function SessionScreen({
   const runner = runners.find((entry) => entry.sessionId === sessionId)
   const runningRef = useRef(false)
   runningRef.current = !!runner?.running
+  const liveAt = useRef(0)
   const pending = questions.filter((question) => question.sessionId === sessionId)
   const timelineRef = useRef<TimelineEntry[]>([])
   const timeline = useMemo(() => (timelineRef.current = stabilizeTimeline(timelineRef.current, makeTimeline(messages))), [messages])
@@ -204,7 +207,7 @@ export function SessionScreen({
         setPlan((current) => (JSON.stringify(current) === JSON.stringify(history.plan) ? current : history.plan))
         setQueue((current) => (JSON.stringify(current) === JSON.stringify(history.queue) ? current : history.queue))
         const merged = mergeRecentHistory(rawHistory.current, history.messages)
-        const reused = reuseMessages(rawHistory.current, runningRef.current ? keepLiveText(rawHistory.current, merged.messages) : merged.messages)
+        const reused = reuseMessages(rawHistory.current, runningRef.current || Date.now() - liveAt.current < LIVE_HOLD_MS ? keepLiveText(rawHistory.current, merged.messages) : merged.messages)
         if (reused !== rawHistory.current) {
           rawHistory.current = reused
           setMessages(reused.filter((message) => SHOWN_ROLES.has(message.role)))
@@ -335,6 +338,7 @@ export function SessionScreen({
       added = []
       if (!alive.current || next === rawHistory.current) return
       rawHistory.current = next
+      liveAt.current = Date.now()
       setMessages(next.filter((message) => SHOWN_ROLES.has(message.role)))
     }
     const unsubscribe = onSessionLive(sessionId, (event) => {
