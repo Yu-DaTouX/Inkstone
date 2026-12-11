@@ -2,6 +2,15 @@ import { useEffect, type RefObject } from 'react'
 
 const TARGETS = '.v3-stream > :first-child, .v3-composer > :first-child, .v3-sessionbar'
 const MIN_SHIFT = 8
+const SCROLLERS = '.v3-stream'
+
+// 目标元素内部的增删（流式正文、输入框内容、会话栏内部）不改变列的位置，跳过才不会在流式输出时反复强制重算样式和布局
+export function structural(records: MutationRecord[]): boolean {
+  return records.some((record) => {
+    const target = record.target instanceof Element ? record.target : record.target.parentElement
+    return !target?.parentElement?.closest(TARGETS)
+  })
+}
 
 function shiftOf(el: HTMLElement): number {
   const value = getComputedStyle(el).translate
@@ -31,7 +40,30 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
     if (!active || !chat) return undefined
     const last = new WeakMap<HTMLElement, number>()
     const running = new WeakMap<HTMLElement, Animation>()
+    let idle = 0
+    const record = (): void => {
+      if (idle) return
+      idle = requestIdleCallback(() => {
+        idle = 0
+        sync(false)
+      }, { timeout: 500 })
+    }
+    const scrollers = new Set<HTMLElement>()
+    const widths = new ResizeObserver(() => record())
+    const watchScrollers = (): void => {
+      for (const el of scrollers) {
+        if (el.isConnected) continue
+        widths.unobserve(el)
+        scrollers.delete(el)
+      }
+      for (const el of chat.querySelectorAll<HTMLElement>(SCROLLERS)) {
+        if (scrollers.has(el)) continue
+        scrollers.add(el)
+        widths.observe(el)
+      }
+    }
     const sync = (animate: boolean): void => {
+      watchScrollers()
       const glide = animate ? motion() : null
       for (const el of chat.querySelectorAll<HTMLElement>(TARGETS)) {
         const before = last.get(el)
@@ -58,25 +90,20 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
         }
       }
     }
-    let idle = 0
-    const record = (): void => {
-      if (idle) return
-      idle = requestIdleCallback(() => {
-        idle = 0
-        sync(false)
-      }, { timeout: 500 })
-    }
     sync(false)
     const resize = new ResizeObserver(() => sync(true))
     resize.observe(chat)
     const attributes = new MutationObserver(() => sync(true))
     attributes.observe(chat, { attributes: true, attributeFilter: ['style', 'data-bar-reserve', 'data-sessionbar', 'data-outline', 'data-single'] })
-    const children = new MutationObserver(record)
+    const children = new MutationObserver((records) => {
+      if (structural(records)) record()
+    })
     children.observe(chat, { childList: true, subtree: true })
     return () => {
       resize.disconnect()
       attributes.disconnect()
       children.disconnect()
+      widths.disconnect()
       if (idle) cancelIdleCallback(idle)
     }
   }, [ref, active])
