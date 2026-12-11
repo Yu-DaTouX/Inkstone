@@ -76,7 +76,7 @@ await build({
   },
   outfile: 'out/test/codex-account-list.mjs', bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', jsx: 'automatic',
   loader: { '.css': 'empty' },
-  external: ['react', 'react-dom', 'react-dom/server', 'react-aria-components', 'react-aria', 'react-stately', '@react-aria/*', '@react-stately/*', '@react-types/*', '@phosphor-icons/react']
+  external: ['react', 'react-dom', 'react-dom/server', 'react-aria-components', 'react-aria', 'react-stately', '@react-aria/*', '@react-stately/*', '@react-types/*', '@phosphor-icons/react', '@base-ui/*', '@base-ui-components/*', 'use-sync-external-store', 'use-sync-external-store/*']
 })
 const ui = await import(pathToFileURL(resolve('out/test/codex-account-list.mjs')).href)
 const accounts = [
@@ -93,7 +93,7 @@ const multiple = renderAccounts(accounts)
 assert.equal((multiple.match(/data-testid="ms-codex-use"/g) ?? []).length, 1, '只有未激活的账号显示使用按钮')
 assert.equal((multiple.match(/data-testid="ms-codex-remove"/g) ?? []).length, 2, '两个账号都能单独删除')
 assert.ok(multiple.includes('a@example.com') && multiple.includes('b@example.com'), '已保存账号按邮箱区分')
-assert.ok(/data-testid="ms-codex-use"[^>]*disabled/.test(renderAccounts(accounts, true)), '登录或操作中禁止再次切换')
+assert.ok(/<button(?=[^>]*data-testid="ms-codex-use")[^>]*\sdisabled=""/.test(renderAccounts(accounts, true)), '登录或操作中禁止再次切换')
 assert.ok(renderAccounts([{ key: 'unknown', active: false }]).includes('ChatGPT · 1'), '缺邮箱的旧账号仍能显示并管理')
 
 for (const [provider, name] of [['anthropic', 'Claude'], ['github-copilot', 'Copilot'], ['xai', 'xAI'], ['openrouter', 'OpenRouter']]) {

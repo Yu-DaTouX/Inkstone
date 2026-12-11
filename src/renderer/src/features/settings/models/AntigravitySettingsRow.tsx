@@ -2,7 +2,8 @@ import { useI18n } from '../../../i18n'
 import { useAntigravityDiscovery } from '../../../state/antigravity-discovery'
 import { useStore } from '../../../state/store'
 import { providerFavicon } from '../../../patterns/provider-favicon'
-import { Badge, Button } from '../../../ui'
+import { RefreshCw } from '../../../ui/icons'
+import { Badge, Button, SettingsInlineAlert, SettingsLine } from '../coss/kit'
 
 export function AntigravitySettingsRow() {
   const { lang } = useI18n()
@@ -11,30 +12,44 @@ export function AntigravitySettingsRow() {
   const { discovery, discover } = useAntigravityDiscovery(cwd)
   const count = discovery?.models?.length ?? 0
   const empty = discovery?.models?.length === 0
-  const actionLabel = discovery?.loading ? (en ? 'Checking' : '正在检测')
-    : discovery?.error || empty ? (en ? 'Retry discovery' : '重新检测')
-      : count > 0 ? (en ? 'Refresh models' : '刷新模型') : (en ? 'Connect CLI' : '连接 CLI')
+  const loading = !!discovery?.loading
+  const actionLabel = loading ? (en ? 'Checking' : '正在检测')
+    : discovery?.error || empty ? (en ? 'Retry' : '重新检测')
+      : count > 0 ? (en ? 'Refresh' : '刷新模型') : (en ? 'Connect CLI' : '连接 CLI')
+  const error = !loading && (discovery?.error || empty) ? discovery?.error ?? (en ? 'The CLI returned no models.' : 'CLI 没有返回可用模型。') : null
   return (
-    <div className="ms-service" data-setting-id="models-antigravity" data-testid="ms-service-antigravity">
-      <div className="ms-service-main">
-        <span className="ms-service-head">
-          <img src={providerFavicon('antigravity') ?? undefined} width={20} height={20} alt="" />
-          <span className="ms-service-name">Antigravity</span>
-          {count > 0 ? <Badge tone="ok">{en ? `${count} models` : `${count} 个模型`}</Badge> : null}
+    <SettingsLine
+      settingId="models-antigravity"
+      testId="ms-service-antigravity"
+      label={
+        <span className="flex items-center gap-2">
+          <img src={providerFavicon('antigravity') ?? undefined} width={16} height={16} alt="" />
+          Antigravity
+          {count > 0 ? <Badge variant="success" size="sm">{en ? `${count} models` : `${count} 个模型`}</Badge> : null}
         </span>
-        <p className="ms-service-hint">{en ? 'Use the Google account signed in to the Antigravity CLI.' : '复用 Antigravity CLI 中已登录的 Google 账号。'}</p>
-      </div>
-      <div className="ms-service-actions">
-        <Button variant="secondary" isDisabled={!cwd} isPending={discovery?.loading} onPress={() => discover(true)} data-testid="ms-antigravity-connect">
+      }
+      description={
+        <>
+          {en ? 'Uses the Google account in the Antigravity CLI. ' : '用 Antigravity CLI 里登录的 Google 账号。'}
+          <a
+            href="https://antigravity.google/docs/cli/acp"
+            className="text-foreground underline underline-offset-2"
+            onClick={(event) => {
+              event.preventDefault()
+              void window.yan.browser.openExternal('https://antigravity.google/docs/cli/acp')
+            }}
+          >
+            {en ? 'Install or sign in' : '安装或登录'}
+          </a>
+          {error ? <SettingsInlineAlert>{error}</SettingsInlineAlert> : null}
+        </>
+      }
+      control={
+        <Button variant="outline" size="sm" disabled={!cwd || loading} onClick={() => discover(true)} data-testid="ms-antigravity-connect">
+          <RefreshCw className={loading ? 'size-3.5 animate-spin motion-reduce:animate-none' : 'size-3.5'} aria-hidden="true" />
           {actionLabel}
         </Button>
-        <Button variant="secondary" onPress={() => void window.yan.browser.openExternal('https://antigravity.google/docs/cli/acp')}>
-          {en ? 'Install or sign in' : '安装或登录'}
-        </Button>
-      </div>
-      {!discovery?.loading && (discovery?.error || empty) ? (
-        <p className="ms-service-env" role="status">{discovery?.error ?? (en ? 'The CLI returned no models.' : 'CLI 没有返回可用模型。')}</p>
-      ) : null}
-    </div>
+      }
+    />
   )
 }

@@ -1,7 +1,8 @@
 import { useState, type ReactElement } from 'react'
 import type { ApiKeyView } from '../../../../../shared/api-keys'
-import { Badge, Button, TextField } from '../../../ui'
 import { useT } from '../../../i18n'
+import { Button } from '../coss/kit'
+import { CredentialList, CredentialRename, CredentialRow, CredentialRowActions } from './credential-list'
 import { useModelsText } from './models-text'
 
 interface ApiKeyListProps {
@@ -34,68 +35,45 @@ export function ApiKeyList({ provider, keys, disabled, onDone }: ApiKeyListProps
   }
 
   return (
-    <ul className="ms-keys" aria-label={text('keyList')} data-testid={`ms-keys-${provider}`}>
+    <CredentialList label={text('keyList')} testId={`ms-keys-${provider}`}>
       {keys.map((k) => (
-        <li className="ms-key" key={k.id} data-active={k.active ? '1' : '0'} data-testid={`ms-key-${provider}-${k.id}`}>
+        <CredentialRow key={k.id} active={k.active} testId={`ms-key-${provider}-${k.id}`}>
           {renaming?.id === k.id ? (
-            <form
-              className="ms-key-rename"
-              onSubmit={(e) => {
-                e.preventDefault()
-                if (renaming.draft.trim()) void act(() => window.yan.renameApiKey(provider, k.id, renaming.draft))
-              }}
-            >
-              <TextField
-                className="ms-key-rename-field"
-                aria-label={text('keyRename')}
-                value={renaming.draft}
-                onChange={(draft) => setRenaming({ id: k.id, draft })}
-                maxLength={40}
-                isDisabled={locked}
-                autoFocus
-              />
-              <Button variant="primary" size="sm" type="submit" isDisabled={locked || !renaming.draft.trim()}>
-                {t('auth.save')}
-              </Button>
-              <Button variant="secondary" size="sm" isDisabled={locked} onPress={() => setRenaming(null)}>
-                {t('ui.cancel')}
-              </Button>
-            </form>
+            <CredentialRename
+              label={text('keyRename')}
+              value={renaming.draft}
+              disabled={locked}
+              saveLabel={t('auth.save')}
+              cancelLabel={t('ui.cancel')}
+              onChange={(draft) => setRenaming({ id: k.id, draft })}
+              onSave={() => void act(() => window.yan.renameApiKey(provider, k.id, renaming.draft))}
+              onCancel={() => setRenaming(null)}
+            />
           ) : (
             <>
-              <span className="ms-key-label">{k.label}</span>
-              <code className="ms-key-mask">{k.masked}</code>
-              <span className="ms-key-actions">
-                {k.active ? (
-                  <Badge tone="ok">{text('keyCurrent')}</Badge>
-                ) : (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    isDisabled={locked}
-                    data-testid={`ms-key-use-${provider}-${k.id}`}
-                    onPress={() => void act(() => window.yan.switchApiKey(provider, k.id), k)}
-                  >
+              <span className="min-w-0 truncate text-foreground text-sm">{k.label}</span>
+              <code className="shrink-0 font-mono text-muted-foreground text-xs">{k.masked}</code>
+              <CredentialRowActions
+                active={k.active}
+                currentLabel={text('keyCurrent')}
+                renameLabel={text('keyRename')}
+                removeLabel={text('keyDelete')}
+                confirmLabel={text('keyDeleteConfirm')}
+                confirming={deleting === k.id}
+                disabled={locked}
+                onRename={() => { setDeleting(null); setRenaming({ id: k.id, draft: k.label }) }}
+                onRemove={() => setDeleting(k.id)}
+                onConfirm={() => void act(() => window.yan.removeApiKey(provider, k.id))}
+                use={
+                  <Button variant="outline" size="sm" disabled={locked} data-testid={`ms-key-use-${provider}-${k.id}`} onClick={() => void act(() => window.yan.switchApiKey(provider, k.id), k)}>
                     {text('keyUse')}
                   </Button>
-                )}
-                <Button variant="ghost" size="sm" isDisabled={locked} onPress={() => { setDeleting(null); setRenaming({ id: k.id, draft: k.label }) }}>
-                  {text('keyRename')}
-                </Button>
-                {deleting === k.id ? (
-                  <Button variant="danger" size="sm" isDisabled={locked} onPress={() => void act(() => window.yan.removeApiKey(provider, k.id))}>
-                    {text('keyDeleteConfirm')}
-                  </Button>
-                ) : (
-                  <Button variant="ghost" size="sm" isDisabled={locked} onPress={() => setDeleting(k.id)}>
-                    {text('keyDelete')}
-                  </Button>
-                )}
-              </span>
+                }
+              />
             </>
           )}
-        </li>
+        </CredentialRow>
       ))}
-    </ul>
+    </CredentialList>
   )
 }

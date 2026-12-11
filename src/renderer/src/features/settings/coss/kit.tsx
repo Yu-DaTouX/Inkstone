@@ -57,7 +57,8 @@ export function SettingsCard({
   )
 }
 
-function Reveal({ open, children }: { open: boolean; children: ReactNode }): ReactElement {
+/** 展开收起的容器：高度过渡，减少动态效果时直接切换；收起时 inert */
+export function SettingsReveal({ open, children }: { open: boolean; children: ReactNode }): ReactElement {
   return (
     <div
       className="grid grid-rows-[0fr] transition-[grid-template-rows] duration-200 data-open:grid-rows-[1fr] motion-reduce:transition-none"
@@ -123,9 +124,9 @@ export function SettingsLine({
       {actions != null ? <div className="mt-2.5 flex flex-wrap items-center gap-2">{actions}</div> : null}
       {body != null ? <div className="mt-3 flex flex-col gap-3">{body}</div> : null}
       {sub != null ? (
-        <Reveal open={subOpen}>
+        <SettingsReveal open={subOpen}>
           <div className="ms-0.5 mt-3 flex flex-col gap-3 border-border border-s-2 ps-4">{sub}</div>
-        </Reveal>
+        </SettingsReveal>
       ) : null}
       {demo}
     </div>
@@ -192,11 +193,11 @@ export function SettingsFold({ label, summary, testId, children }: { label: Reac
         <span className="font-semibold">{label}</span>
         {summary != null ? <span className="font-normal">{summary}</span> : null}
       </Button>
-      <Reveal open={open}>
+      <SettingsReveal open={open}>
         <div className="flex flex-col gap-6 pt-1" id={bodyId} ref={body}>
           {children}
         </div>
-      </Reveal>
+      </SettingsReveal>
     </div>
   )
 }

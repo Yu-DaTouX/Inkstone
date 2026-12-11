@@ -4,7 +4,9 @@ import { modelErrorText } from '../../../../../shared/model-errors'
 import { useT, type MessageKey } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { refreshModelsAfterRestart } from '../../../state/refresh-models'
-import { Button, Spinner, TextField } from '../../../ui'
+import { Copy, ExternalLink } from '../../../ui/icons'
+import { Spinner } from '../../../ui-coss/spinner'
+import { Button, Input } from '../coss/kit'
 
 export const PROVIDER_NAME: Record<string, MessageKey> = {
   anthropic: 'auth.anthropicMetered',
@@ -236,64 +238,66 @@ export function OAuthPanel({
     void window.yan.oauthLoginAnswer(provider, prompt.promptId, value)
   }
   return (
-    <div className="ms-oauth" data-testid={`ms-oauth-panel-${provider}`}>
-      <div className="ms-oauth-status">
-        <Spinner label={t('auth.loginWaiting')} />
+    <div className="flex flex-col gap-2.5 rounded-lg border border-border px-3 py-2.5" data-testid={`ms-oauth-panel-${provider}`}>
+      <div className="flex items-center gap-2 text-muted-foreground text-xs">
+        <Spinner className="size-3.5 motion-reduce:animate-none" aria-label={t('auth.loginWaiting')} />
         <span>{progress?.message || (device ? t('auth.deviceWaiting') : t('auth.loginWaiting'))}</span>
       </div>
       {device ? (
-        <div className="ms-oauth-row">
-          <code className="ms-oauth-code" data-testid="ms-device-code">
+        <div className="flex items-center gap-2">
+          <code className="rounded-md bg-muted px-2.5 py-1 font-mono text-base text-foreground tracking-widest select-all" data-testid="ms-device-code">
             {device.userCode}
           </code>
-          <Button variant="secondary" onPress={() => copy(device.userCode)}>
-            {t('auth.copyCode')}
+          <Button variant="ghost" size="icon-sm" aria-label={t('auth.copyCode')} title={t('auth.copyCode')} onClick={() => copy(device.userCode)}>
+            <Copy className="size-3.5" aria-hidden="true" />
           </Button>
           {device.url ? (
-            <Button variant="primary" onPress={() => void window.yan.browser.openExternal(device.url)}>
+            <Button size="sm" className="ms-auto" onClick={() => void window.yan.browser.openExternal(device.url)}>
+              <ExternalLink className="size-3.5" aria-hidden="true" />
               {t('auth.openVerify')}
             </Button>
           ) : null}
         </div>
       ) : null}
       {authUrl && !device ? (
-        <div className="ms-oauth-row">
-          <span>{t('auth.browserOpened')}</span>
-          <Button variant="secondary" onPress={() => void window.yan.browser.openExternal(authUrl.url)}>
-            {t('auth.openAgain')}
+        <div className="flex items-center gap-1 text-muted-foreground text-xs">
+          <span className="me-auto">{t('auth.browserOpened')}</span>
+          <Button variant="ghost" size="icon-sm" aria-label={t('auth.openAgain')} title={t('auth.openAgain')} onClick={() => void window.yan.browser.openExternal(authUrl.url)}>
+            <ExternalLink className="size-3.5" aria-hidden="true" />
           </Button>
-          <Button variant="secondary" onPress={() => copy(authUrl.url)}>
-            {t('auth.copyLink')}
+          <Button variant="ghost" size="icon-sm" aria-label={t('auth.copyLink')} title={t('auth.copyLink')} onClick={() => copy(authUrl.url)}>
+            <Copy className="size-3.5" aria-hidden="true" />
           </Button>
         </div>
       ) : null}
       {prompt ? (
-        <div className="ms-oauth-prompt">
-          <p>{prompt.message}</p>
+        <div className="flex flex-col gap-2">
+          <p className="m-0 text-foreground text-sm">{prompt.message}</p>
           {prompt.kind === 'select' && prompt.options?.length ? (
-            <div className="ms-oauth-row">
+            <div className="flex flex-wrap gap-2">
               {prompt.options.map((o) => (
-                <Button key={o.id} variant="secondary" onPress={() => reply(o.id)}>
+                <Button key={o.id} variant="outline" size="sm" onClick={() => reply(o.id)}>
                   {o.label}
                 </Button>
               ))}
             </div>
           ) : (
             <form
-              className="ms-oauth-row"
+              className="flex items-center gap-2"
               onSubmit={(e) => {
                 e.preventDefault()
                 reply(answer)
               }}
             >
-              <TextField
+              <Input
+                className="flex-1"
                 aria-label={prompt.message}
                 placeholder={prompt.placeholder}
                 value={answer}
-                onChange={setAnswer}
+                onChange={(event) => setAnswer(event.target.value)}
                 autoFocus
               />
-              <Button variant="secondary" type="submit">
+              <Button variant="outline" size="sm" type="submit">
                 {t('auth.submit')}
               </Button>
             </form>
