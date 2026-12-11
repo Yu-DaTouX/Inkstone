@@ -9,9 +9,10 @@ import { THINKING_LEVELS } from '../../../../../shared/thinking-levels'
 import { useI18n, useT } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { levelLabel } from '../../../patterns/ThinkingBadge'
-import { Button, ListBoxItem, Notice, Select } from '../../../ui'
-import { SettingsGroup, SettingsRow, type SegmentedOption } from '../root/controls'
-import { SettingsCard, SettingsInlineAlert, SettingsLine, SettingsSegmented, SettingsSelect, SettingsSubLine, SettingsSwitch, type ChoiceOption } from '../coss/kit'
+import { Notice } from '../../../ui'
+import { Trash2 } from '../../../ui/icons'
+import type { SegmentedOption } from '../root/controls'
+import { Button, SettingsCard, SettingsInlineAlert, SettingsLine, SettingsSegmented, SettingsSelect, SettingsSubLine, SettingsSwitch, type ChoiceOption } from '../coss/kit'
 import { piNativeText, type PiNativeText } from './pi-native-text'
 
 const RETRY_COUNTS = [1, 3, 5, 10]
@@ -152,8 +153,6 @@ function ModelThinkingLevels({ state, text }: { state: PiNativeSettingsState; te
   const levels = useMemo(() => state.settings?.modelThinkingLevels ?? {}, [state.settings])
   const levelsRef = useRef(levels)
   levelsRef.current = levels
-  const [model, setModel] = useState('')
-  const [level, setLevel] = useState('high')
   const nameOf = (key: string): string => {
     const hit = models.find((m) => `${m.provider}/${m.id}` === key)
     return hit?.name || key
@@ -166,87 +165,61 @@ function ModelThinkingLevels({ state, text }: { state: PiNativeSettingsState; te
   }
   const entries = Object.entries(levels).sort(([a], [b]) => a.localeCompare(b))
 
+  const levelOptions: ChoiceOption<string>[] = THINKING_LEVELS.map((item) => ({ value: item, label: levelLabel(t, item) }))
+  const addOptions: ChoiceOption<string>[] = [{ value: '', label: text.thinkingAddPick }, ...choices.map((m) => ({ value: `${m.provider}/${m.id}`, label: m.name || m.id }))]
+
   return (
-    <SettingsGroup
-      title={text.thinking}
-      description={`${entries.length ? text.thinkingDesc : `${text.thinkingDesc}${lang === 'en-US' ? ' ' : ''}${text.thinkingEmpty}`}${lang === 'en-US' ? ' ' : ''}${text.effectNote}`}
-      settingId="models-thinking-levels"
-    >
+    <SettingsCard title={text.thinking} description={`${text.thinkingDesc}${lang === 'en-US' ? ' ' : ''}${text.effectNote}`} settingId="models-thinking-levels">
       {entries.map(([key, value]) => (
-        <SettingsRow key={key} label={nameOf(key)} description={key}>
-          <div className="settings-actions">
-            <Select
-              aria-label={`${text.thinkingLevel} · ${nameOf(key)}`}
-              selectedKey={value}
-              onSelectionChange={(next) => void write((cur) => ({ ...cur, [key]: String(next) }))}
-              data-testid="v3-pi-thinking-level"
-            >
-              {THINKING_LEVELS.map((item) => (
-                <ListBoxItem key={item} id={item}>
-                  {levelLabel(t, item)}
-                </ListBoxItem>
-              ))}
-            </Select>
-            <Button
-              variant="danger"
-              onPress={() => {
-                void write((cur) => {
-                  const next = { ...cur }
-                  delete next[key]
-                  return next
-                })
-              }}
-              data-testid="v3-pi-thinking-remove"
-            >
-              {text.thinkingRemove}
-            </Button>
-          </div>
-        </SettingsRow>
+        <SettingsLine
+          key={key}
+          label={nameOf(key)}
+          description={key}
+          control={
+            <>
+              <span className="w-36" data-testid="v3-pi-thinking-level">
+                <SettingsSelect label={`${text.thinkingLevel} · ${nameOf(key)}`} value={value} options={levelOptions} onChange={(next) => void write((cur) => ({ ...cur, [key]: next }))} />
+              </span>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`${text.thinkingRemove} · ${nameOf(key)}`}
+                title={text.thinkingRemove}
+                data-testid="v3-pi-thinking-remove"
+                onClick={() => {
+                  void write((cur) => {
+                    const next = { ...cur }
+                    delete next[key]
+                    return next
+                  })
+                }}
+              >
+                <Trash2 className="size-3.5" aria-hidden="true" />
+              </Button>
+            </>
+          }
+        />
       ))}
-      <SettingsRow label={text.thinkingAdd} description={models.length ? undefined : text.thinkingNoModels}>
-        <div className="settings-actions">
-          <Select
-            aria-label={text.thinkingModel}
-            placeholder={text.thinkingModel}
-            selectedKey={model || null}
-            isDisabled={!choices.length}
-            onSelectionChange={(next) => setModel(String(next ?? ''))}
-            data-testid="v3-pi-thinking-model"
-          >
-            {choices.map((m) => (
-              <ListBoxItem key={`${m.provider}/${m.id}`} id={`${m.provider}/${m.id}`}>
-                {m.name || m.id}
-              </ListBoxItem>
-            ))}
-          </Select>
-          <Select
-            aria-label={text.thinkingLevel}
-            selectedKey={level}
-            onSelectionChange={(next) => setLevel(String(next ?? 'high'))}
-            data-testid="v3-pi-thinking-new-level"
-          >
-            {THINKING_LEVELS.map((item) => (
-              <ListBoxItem key={item} id={item}>
-                {levelLabel(t, item)}
-              </ListBoxItem>
-            ))}
-          </Select>
-          <Button
-            variant="secondary"
-            isDisabled={!model}
-            onPress={() => {
-              const picked = model
-              void write((cur) => ({ ...cur, [picked]: level })).then((saved) => {
-                if (saved) setModel('')
-              })
-            }}
-            data-testid="v3-pi-thinking-add"
-          >
-            {text.thinkingAdd}
-          </Button>
-        </div>
-      </SettingsRow>
-    </SettingsGroup>
+      <SettingsLine
+        label={text.thinkingAdd}
+        description={models.length ? (entries.length ? undefined : text.thinkingEmpty) : text.thinkingNoModels}
+        fill
+        control={
+          models.length ? (
+            <SettingsSelect
+              label={text.thinkingModel}
+              value=""
+              options={addOptions}
+              disabled={!choices.length}
+              testId="v3-pi-thinking-model"
+              onChange={(picked) => {
+                if (picked) void write((cur) => ({ ...cur, [picked]: 'high' }))
+              }}
+            />
+          ) : undefined
+        }
+      />
+    </SettingsCard>
   )
 }
 
