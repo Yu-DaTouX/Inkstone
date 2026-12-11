@@ -6,9 +6,10 @@ import {
   type SearchProvider,
   type SearchProviderState
 } from '../../../../../shared/search'
-import { Button, Switch, TextField } from '../../../ui'
+import { Button, Input, SettingsSwitch } from '../coss/kit'
+import { Bell, KeyRound, Trash2, X } from '../../../ui/icons'
 import { useStore } from '../../../state/store'
-import { Entry, Group, Panel, StatusBadge, Warn } from './parts'
+import { Entry, Group, IconAction, Panel, StatusBadge, Warn } from './rows'
 
 export function SearchApiSection(): ReactElement {
   const t = useT()
@@ -40,17 +41,16 @@ function SearchApiGroup(): ReactElement {
         desc={t('search.apiDesc')}
         actions={
           config?.hintDismissed && !config.configured ? (
-            <Button
-              variant="secondary"
-              data-testid="cap-search-api-rehint"
-              onPress={() => void window.yan.search.setApiHintDismissed(false).then(load).catch(() => undefined)}
-            >
-              {t('search.apiHintReenable')}
-            </Button>
+            <IconAction
+              label={t('search.apiHintReenable')}
+              icon={Bell}
+              testId="cap-search-api-rehint"
+              onClick={() => void window.yan.search.setApiHintDismissed(false).then(load).catch(() => undefined)}
+            />
           ) : undefined
         }
       >
-        <div className="caps-list">
+        <div className="flex flex-col divide-y divide-border">
           <NativeSearchEntry />
           <Entry
             testId="cap-search-api-deepseek"
@@ -81,11 +81,11 @@ function NativeSearchEntry(): ReactElement {
       settingId="caps-tools-search-native"
       name={t('search.nativeTitle')}
       control={
-        <Switch
-          aria-label={t('search.nativeTitle')}
-          isSelected={on}
+        <SettingsSwitch
+          label={t('search.nativeTitle')}
+          checked={on}
           onChange={(next) => void useStore.getState().patchSettings({ nativeWebSearch: next })}
-          data-testid="cap-search-native-switch"
+          testId="cap-search-native-switch"
         />
       }
       meta={[t('search.nativeDesc')]}
@@ -134,10 +134,18 @@ function SearchProviderItem({
     await onChanged()
   }
 
+  const cancel = (): void => {
+    setAdding(false)
+    setKey('')
+    setError('')
+  }
+  const own = state?.source !== 'env'
   return (
     <Entry
       testId={`cap-search-api-${provider.id}`}
       name={provider.label}
+      href={provider.keyUrl}
+      nameTitle={t('search.apiGet')}
       badge={
         <span data-testid={`cap-search-api-status-${provider.id}`} title={state?.source === 'env' ? t('search.apiReadyEnv', { env: provider.envName }) : provider.keyOptional && !state?.configured ? t('search.apiOptional') : undefined}>
           <StatusBadge tone={state?.configured ? 'ok' : 'neutral'}>{state?.configured ? t('search.apiReady') : t('search.apiMissing')}</StatusBadge>
@@ -145,47 +153,31 @@ function SearchProviderItem({
       }
       meta={[t(`search.role.${provider.id}` as MessageKey)]}
       actions={
-        state?.source !== 'env' && state?.configured ? (
-          <Button variant="danger" onPress={() => void clear()}>
-            {t('search.apiClear')}
-          </Button>
-        ) : state?.source !== 'env' && !adding ? (
-          <Button variant="secondary" onPress={() => setAdding(true)} data-testid={`cap-search-api-add-${provider.id}`}>
-            {t('search.apiAdd')}
-          </Button>
+        own && state?.configured ? (
+          <IconAction label={t('search.apiClear')} icon={Trash2} danger onClick={() => void clear()} testId={`cap-search-api-clear-${provider.id}`} />
+        ) : own && !adding ? (
+          <IconAction label={t('search.apiAdd')} icon={KeyRound} onClick={() => setAdding(true)} testId={`cap-search-api-add-${provider.id}`} />
         ) : undefined
       }
     >
-      {state?.source !== 'env' && !state?.configured && adding ? (
-        <form className="caps-field" onSubmit={(event) => void save(event)}>
-          <TextField
+      {own && !state?.configured && adding ? (
+        <form className="flex items-center gap-2" onSubmit={(event) => void save(event)} onKeyDown={(event) => { if (event.key === 'Escape') cancel() }}>
+          <Input
+            size="sm"
             aria-label={placeholder}
-            className="caps-field-input"
             type="password"
             autoComplete="off"
             maxLength={200}
             value={key}
-            onChange={setKey}
+            onValueChange={setKey}
             placeholder={placeholder}
             data-testid={`cap-search-api-key-${provider.id}`}
             autoFocus
           />
-          <Button variant="primary" type="submit" isDisabled={busy || !key.trim()}>
+          <Button type="submit" size="sm" disabled={busy || !key.trim()} loading={busy}>
             {t('search.apiSave')}
           </Button>
-          <Button variant="ghost" onPress={() => void window.yan.browser.openExternal(provider.keyUrl)}>
-            {t('search.apiGet')}
-          </Button>
-          <Button
-            variant="ghost"
-            onPress={() => {
-              setAdding(false)
-              setKey('')
-              setError('')
-            }}
-          >
-            {t('ui.cancel')}
-          </Button>
+          <IconAction label={t('ui.cancel')} icon={X} onClick={cancel} />
         </form>
       ) : null}
       {error ? <Warn>{error}</Warn> : null}
