@@ -14,7 +14,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '../
 import { Slider } from '../../../ui-coss/slider'
 import { Switch } from '../../../ui-coss/switch'
 import { cn } from '../../../ui-coss/cn'
-import { ChevronRight } from '../../../ui/icons'
+import { ChevronRight, RotateCcw } from '../../../ui/icons'
 import { getSettingReveal, settingSelector, subscribeSettingReveal } from '../search/search-model'
 
 // 设置页统一版式（coss ui）：一组设置 = 一个 Frame；一行 = 左侧标签和说明 + 右侧固定 240px 控件列。
@@ -65,7 +65,7 @@ function Reveal({ open, children }: { open: boolean; children: ReactNode }): Rea
       inert={!open}
       aria-hidden={!open}
     >
-      <div className="min-h-0 overflow-hidden">{children}</div>
+      <div className="min-h-0 overflow-hidden in-data-peek:overflow-visible">{children}</div>
     </div>
   )
 }
@@ -93,7 +93,7 @@ export function SettingsLine({
   block?: boolean
   sub?: ReactNode
   subOpen?: boolean
-  /** 演示块（coss/demos.tsx 的 DemoFrame），占满整行宽度，放在子选项上面 */
+  /** 演示块（如回复详细度、字体预览），占满整行宽度，放在子选项下面 */
   demo?: ReactNode
   /** 一行里有两个以上一次性按钮时放这里：排在说明下方、左对齐，不挤进 240px 控件列 */
   actions?: ReactNode
@@ -108,8 +108,9 @@ export function SettingsLine({
     <div
       {...dataAttrs}
       data-testid={testId}
-      className="px-4 py-3 transition-[background-color] duration-500 first:rounded-t-[inherit] last:rounded-b-[inherit] data-flash:bg-accent"
+      className="px-4 py-3 transition-[background-color] duration-500 first:rounded-t-[inherit] last:rounded-b-[inherit] data-flash:bg-accent data-peek:visible data-peek:rounded-lg data-peek:border-transparent data-peek:bg-card data-peek:shadow-(--shadow-dialog)"
       data-setting-id={settingId}
+      data-setting-row=""
     >
       <div className={cn('grid items-center gap-x-6 gap-y-2', block ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_240px]')}>
         <div className="flex min-w-0 flex-col gap-0.5">
@@ -120,12 +121,12 @@ export function SettingsLine({
       </div>
       {actions != null ? <div className="mt-2.5 flex flex-wrap items-center gap-2">{actions}</div> : null}
       {body != null ? <div className="mt-3 flex flex-col gap-3">{body}</div> : null}
-      {demo}
       {sub != null ? (
         <Reveal open={subOpen}>
           <div className="ms-0.5 mt-3 flex flex-col gap-3 border-border border-s-2 ps-4">{sub}</div>
         </Reveal>
       ) : null}
+      {demo}
     </div>
   )
 }
@@ -145,8 +146,9 @@ export function SettingsSubLine({
 }): ReactElement {
   return (
     <div
-      className="grid grid-cols-[minmax(0,1fr)_222px] items-center gap-x-6 rounded-md transition-[background-color] duration-500 data-flash:bg-accent"
+      className="grid grid-cols-[minmax(0,1fr)_222px] items-center gap-x-6 rounded-md transition-[background-color] duration-500 data-flash:bg-accent data-peek:visible data-peek:-mx-3 data-peek:-my-2 data-peek:rounded-lg data-peek:bg-card data-peek:px-3 data-peek:py-2 data-peek:shadow-(--shadow-dialog)"
       data-setting-id={settingId}
+      data-setting-row=""
     >
       <div className="flex min-w-0 flex-col gap-0.5">
         <div className="text-foreground text-sm">{label}</div>
@@ -325,6 +327,15 @@ export function SettingsText({
   )
 }
 
+export interface SettingsSliderReset {
+  label: string
+  onPress: () => void
+  disabled?: boolean
+  /** 已是默认值：按钮不显示但保留位置，拖动时滑轨不会变宽变窄 */
+  hidden?: boolean
+  testId?: string
+}
+
 export function SettingsSlider({
   label,
   value,
@@ -334,6 +345,8 @@ export function SettingsSlider({
   disabled,
   testId,
   format,
+  peek,
+  reset,
   onChange,
   onChangeEnd
 }: {
@@ -345,14 +358,17 @@ export function SettingsSlider({
   disabled?: boolean
   testId?: string
   format: (value: number) => string
+  /** 拖动时设置窗口只留这一行，方便看外观的实时效果 */
+  peek?: boolean
+  reset?: SettingsSliderReset
   onChange: (value: number) => void
-  onChangeEnd: (value: number) => void
+  onChangeEnd?: (value: number) => void
 }): ReactElement {
   const first = (next: number | readonly number[]): number => (typeof next === 'number' ? next : next[0] ?? 0)
   return (
-    <div className="flex items-center gap-3" data-testid={testId} data-no-peek>
+    <div className="flex items-center gap-3" data-testid={testId} data-no-peek={peek ? undefined : ''}>
       <Slider
-        className="min-w-0 flex-1"
+        className="min-w-0 flex-1 **:data-[slot=slider-control]:min-w-0"
         aria-label={label}
         min={min}
         max={max}
@@ -360,9 +376,24 @@ export function SettingsSlider({
         value={value}
         disabled={disabled}
         onValueChange={(next) => onChange(first(next))}
-        onValueCommitted={(next) => onChangeEnd(first(next))}
+        onValueCommitted={(next) => onChangeEnd?.(first(next))}
       />
-      <output className="w-10 shrink-0 text-right text-muted-foreground text-xs tabular-nums">{format(value)}</output>
+      <output className="min-w-10 shrink-0 whitespace-nowrap text-right text-muted-foreground text-xs tabular-nums">{format(value)}</output>
+      {reset ? (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className={cn('-ms-1.5 shrink-0', reset.hidden && 'invisible')}
+          aria-label={reset.label}
+          aria-hidden={reset.hidden || undefined}
+          tabIndex={reset.hidden ? -1 : undefined}
+          disabled={reset.disabled || reset.hidden}
+          data-testid={reset.hidden ? undefined : reset.testId}
+          onClick={reset.onPress}
+        >
+          <RotateCcw className="size-3.5" aria-hidden="true" />
+        </Button>
+      ) : null}
     </div>
   )
 }
