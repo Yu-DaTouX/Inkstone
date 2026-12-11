@@ -29,7 +29,8 @@ import { matchesStatusFilter, StatusFilter, type SessionStatusFilter } from '../
 import { openAddProjectPalette } from '../../features/projects'
 import { quoteTargetUnder, SESSION_QUOTE_DROP_EVENT, sidebarEdge } from '../../features/sidebar/session-drag'
 import { createSessionSplitDrag, setSplitBadge, type SessionSplitDrag } from '../../features/split/split-drag'
-import { Button, IconButton, Menu, MenuItem, Popover } from '../../ui'
+import { Button, IconButton } from '../../ui'
+import { Menu, MenuItem, MenuPopup } from '../../ui-coss/menu'
 import { compactAgo } from '../../features/sidebar/sidebar-model'
 import { modelDisplayName } from '../../patterns/model-display-name'
 import { sidebarText } from '../../features/sidebar/sidebar-text'
@@ -845,11 +846,11 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
         onProject={(record) => newThreadInProject(record.id)}
         onNoProject={createGlobal}
       />
-      <Popover triggerRef={draftMenuAnchorRef} isOpen={menuDraftId !== null} onOpenChange={(open) => { if (!open) setDraftMenuId(null) }} placement="bottom end" offset={4}>
-        <Menu aria-label={t('sidebar.t3.unsentDraft')} autoFocus="first" onClose={() => setDraftMenuId(null)} onAction={() => { if (menuDraftId !== null) discardSidebarDraft(menuDraftId); setDraftMenuId(null) }} data-testid="sidebar-draft-menu">
-          <MenuItem id="discard" tone="danger">{t('sidebar.t3.discardDraft')}</MenuItem>
-        </Menu>
-      </Popover>
+      <Menu open={menuDraftId !== null} onOpenChange={(open) => { if (!open) setDraftMenuId(null) }}>
+        <MenuPopup anchor={draftMenuAnchorRef} align="end" aria-label={t('sidebar.t3.unsentDraft')} testId="sidebar-draft-menu">
+          <MenuItem id="discard" tone="danger" onClick={() => { if (menuDraftId !== null) discardSidebarDraft(menuDraftId); setDraftMenuId(null) }}>{t('sidebar.t3.discardDraft')}</MenuItem>
+        </MenuPopup>
+      </Menu>
 
       {createPortal(<span ref={menuPointRef} className="v3-side-menu-point" style={sessionMenu?.point ? { left: sessionMenu.point.x, top: sessionMenu.point.y } : undefined} aria-hidden />, document.body)}
       {menuView && menuSession ? (
