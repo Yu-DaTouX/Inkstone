@@ -63,12 +63,20 @@ await withTestDir('inkstone-session-delete-browser-', async (dir) => {
   ok(result.ok === true, '删除成功')
   ok(closed.join() === 'sess-a', '删除会话后关闭该会话的浏览器标签，且只关它', closed)
 
+  // Windows 路径不分大小写、两种分隔符等价；其他系统路径区分大小写，写法不同但解析后相同才算同一个文件
+  const windows = process.platform === 'win32'
   reset({})
   result = await deleteSessionChain(makeHost({ statuses: [
-    { sessionId: 'sess-a-live', sessionFile: 'C:\\s\\A.jsonl' },
+    { sessionId: 'sess-a-live', sessionFile: windows ? 'C:\\s\\A.jsonl' : 'C:/s/./x/../a.jsonl' },
     { sessionId: 'sess-other-live', sessionFile: 'C:/s/other.jsonl' }
   ] }), 'C:/s/a.jsonl')
-  ok(result.ok === true && closed.join() === 'sess-a-live', '从运行实例反查会话 id（路径大小写与分隔符不同也能对上），不波及其他会话', closed)
+  ok(result.ok === true && closed.join() === 'sess-a-live', '从运行实例反查会话 id（同一文件的不同写法也能对上），不波及其他会话', closed)
+
+  if (!windows) {
+    reset({})
+    result = await deleteSessionChain(makeHost({ statuses: [{ sessionId: 'sess-upper-live', sessionFile: 'C:/s/A.jsonl' }] }), 'C:/s/a.jsonl')
+    ok(result.ok === true && closed.length === 0, '区分大小写的系统上，只差大小写的是另一个文件，不关它的浏览器', closed)
+  }
 
   reset({ [a]: 'sess-a', [b]: 'sess-b', [other]: 'sess-other' })
   const chain = { chainId: 'c', updatedAt: 0, segments: [{ sessionFile: 'C:/s/a.jsonl', startedAt: 1, handoffId: null }, { sessionFile: 'C:/s/b.jsonl', startedAt: 2, handoffId: 'h' }] }

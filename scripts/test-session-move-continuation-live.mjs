@@ -8,7 +8,10 @@ import { pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 import ts from 'typescript'
 import { build } from 'esbuild'
-import { selectedPiRuntime } from './lib/pi-runtime-location.mjs'
+import { bundledPiRuntimeForTest } from './lib/pi-runtime-location.mjs'
+
+const piRuntime = bundledPiRuntimeForTest('会话移动续接实测')
+if (!piRuntime) process.exit(0)
 
 const root = await mkdtemp(join(tmpdir(), 'inkstone-move-live-'))
 const srcDir = join(root, 'proj-a')
@@ -104,7 +107,7 @@ try {
   const transpiled = ts.transpileModule(`const pendingSessionMoves = new Map();\nglobalThis.moveJobs = pendingSessionMoves;\n${hostCode}\nglobalThis.host = { requestSessionMove, moveSessionWhenIdle, continueMovedSession }`,
     { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 
-  const piBin = join(selectedPiRuntime(resolve('resources/pi-runtime')), 'dist/bundle/cli.js')
+  const piBin = join(piRuntime, 'dist/bundle/cli.js')
   const events = []
   const makeRegistry = (hooks = {}) => {
     const created = []
