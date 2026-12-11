@@ -48,6 +48,10 @@ export function Input(props) { return <input className={props.className} aria-la
 `
 const stubs = new Map(Object.entries({
   'src/renderer/src/ui/index.ts': ui,
+  'src/renderer/src/ui-coss/button.tsx': `
+import React from 'react'
+export function Button(props) { globalThis.__browserButtons[props['data-testid']] = props; return <button aria-label={props['aria-label']} data-testid={props['data-testid']} disabled={props.disabled}>{props.children}</button> }
+`,
   'src/renderer/src/state/store.ts': 'export const useStore = (selector) => selector(globalThis.__browserStore)',
   'src/renderer/src/state/resource-owners.ts': `
 export const resourceOwner = (resource) => globalThis.__browserOwners[resource];
@@ -151,7 +155,8 @@ await withTestDir('inkstone-browser-header-', async (dir) => {
   globalThis.__browserStore.browserState = { open: false, url: '', title: '', tabs: [] }
   const gate = render({ title: {} })
   assert.match(gate, /browser-pane-import/, '未打开时提供一键导入入口')
-  globalThis.__browserButtons['browser-pane-import'].onPress()
+  const importButton = globalThis.__browserButtons['browser-pane-import']
+  ;(importButton.onPress ?? importButton.onClick)()
   await Promise.resolve()
   assert.equal(calls.filter(call => call === 'import').length, 1, '点击一次直接启动导入')
   globalThis.__browserStore.browserState = {
