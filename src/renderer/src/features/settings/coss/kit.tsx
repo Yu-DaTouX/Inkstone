@@ -170,16 +170,16 @@ export function SettingsBlockSubLine({ label, settingId, children }: { label: Re
   )
 }
 
-export function SettingsFold({ label, summary, testId, children }: { label: ReactNode; summary?: ReactNode; testId?: string; children: ReactNode }): ReactElement {
+export function SettingsFold({ label, summary, settingId, testId, children }: { label: ReactNode; summary?: ReactNode; settingId?: string; testId?: string; children: ReactNode }): ReactElement {
   const [open, setOpen] = useState(false)
   const body = useRef<HTMLDivElement>(null)
   const bodyId = useId()
   const reveal = useSyncExternalStore(subscribeSettingReveal, getSettingReveal, getSettingReveal)
   useEffect(() => {
-    if (reveal && body.current?.querySelector(settingSelector(reveal.id))) setOpen(true)
-  }, [reveal])
+    if (reveal && (reveal.id === settingId || body.current?.querySelector(settingSelector(reveal.id)))) setOpen(true)
+  }, [reveal, settingId])
   return (
-    <div className="flex flex-col gap-2" data-coss="">
+    <div className="flex flex-col gap-2" data-coss="" data-setting-id={settingId}>
       <Button
         variant="ghost"
         size="sm"
