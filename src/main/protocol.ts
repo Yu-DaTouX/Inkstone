@@ -156,7 +156,7 @@ export function resolvePi(opts: { override?: string; bundledOnly?: boolean } = {
     cmd: 'pi',
     args: [],
     tried,
-    error: '未找到 pi 的 JS 入口，退回 shell 调用（提示词含特殊字符时可能出问题）'
+    error: '未找到 JS 入口，改用 shell，特殊字符可能出错'
   }
 }
 
