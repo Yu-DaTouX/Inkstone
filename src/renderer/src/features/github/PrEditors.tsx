@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState, type ReactElement } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactElement } from 'react'
 import { Plus } from '../../ui/icons'
-import { Avatar, Button, Dialog, DialogTrigger, IconButton, ListBox, ListBoxItem, Notice, Popover, SearchField, SegmentedControl, Skeleton, TextArea } from '../../ui'
+import { Avatar, Button, Dialog, DialogTrigger, IconButton, ListBox, ListBoxItem, Notice, Popover, SearchField, Skeleton } from '../../ui'
 import { Markdown } from '../session/Markdown'
+import { Textarea } from '../../ui-coss/textarea'
+import { SegmentedChoice } from '../../ui-coss/form-dialogs'
 import type { PrActionText } from './pr-action-text'
 
 export interface MarkdownEditorProps {
@@ -19,11 +21,18 @@ export interface MarkdownEditorProps {
 
 export function MarkdownEditor({ label, value, onChange, text, cwd, placeholder, rows = 8, testId, isDisabled, showLabel = true }: MarkdownEditorProps): ReactElement {
   const [mode, setMode] = useState<'write' | 'preview'>('write')
+  const id = useId()
   return (
     <div className="gh-pr-md" data-testid={testId}>
       <div className="gh-pr-md__bar">
-        {showLabel ? <span className="gh-pr-md__label ui-field__label">{label}</span> : <span />}
-        <SegmentedControl<'write' | 'preview'>
+        {showLabel ? (
+          <label htmlFor={id} className="font-medium text-sm">
+            {label}
+          </label>
+        ) : (
+          <span />
+        )}
+        <SegmentedChoice<'write' | 'preview'>
           label={text.mode}
           value={mode}
           onChange={setMode}
@@ -34,7 +43,16 @@ export function MarkdownEditor({ label, value, onChange, text, cwd, placeholder,
         />
       </div>
       {mode === 'write' ? (
-        <TextArea aria-label={label} value={value} onChange={onChange} rows={rows} placeholder={placeholder} isDisabled={isDisabled} />
+        <Textarea
+          id={id}
+          aria-label={label}
+          value={value}
+          onChange={(event) => onChange(event.currentTarget.value)}
+          rows={rows}
+          placeholder={placeholder}
+          disabled={isDisabled}
+          style={{ minHeight: `calc(${rows}lh + 0.75rem)`, maxHeight: '50vh' }}
+        />
       ) : (
         <div className="gh-pr-md__preview">
           {value.trim() ? <Markdown text={value} sourceCwd={cwd} /> : <Notice variant="hint">{text.previewEmpty}</Notice>}

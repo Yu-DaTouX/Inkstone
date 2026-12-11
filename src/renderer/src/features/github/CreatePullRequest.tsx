@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { GitPullRequestCreate } from '../../ui/icons'
-import { Button, Checkbox, Dialog, DialogFooter, IconButton, Modal, ModalOverlay, Notice, Spinner, Switch, TextField } from '../../ui'
+import { Button, IconButton, Notice, Spinner } from '../../ui'
+import { Button as CossButton } from '../../ui-coss/button'
+import { CheckboxField, FormDialog, FormDialogBody, FormDialogFooter, FormField, SwitchField } from '../../ui-coss/form-dialogs'
 import { useI18n } from '../../i18n'
 import type { Lang } from '../../i18n'
 import { openPanelSurface } from '../workbench/panel-actions'
@@ -20,7 +22,7 @@ export interface CreatePullRequestDialogProps {
 
 const EMPTY: CreateDraft = { title: '', body: '', base: '', head: '', draft: false, pushFirst: false }
 
-export function CreatePullRequestDialog({ cwd, isOpen, onOpenChange, lang }: CreatePullRequestDialogProps): ReactElement {
+export function CreatePullRequestDialog({ cwd, isOpen, onOpenChange, lang }: CreatePullRequestDialogProps): ReactElement | null {
   const { lang: uiLang } = useI18n()
   const text = prActionText(lang ?? uiLang)
   const [loading, setLoading] = useState(false)
@@ -94,58 +96,51 @@ export function CreatePullRequestDialog({ cwd, isOpen, onOpenChange, lang }: Cre
     })
   }
 
+  if (!isOpen) return null
   return (
-    <ModalOverlay isDismissable={!busy} isOpen={isOpen} onOpenChange={(open) => (busy ? undefined : onOpenChange(open))}>
-      <Modal data-dialog-size="md">
-        <Dialog title={text.create.title} data-testid="gh-pr-create">
-          <form
-            className="gh-pr-act__form"
-            onSubmit={(event) => {
-              event.preventDefault()
-              submit()
-            }}
-          >
-            {loading ? (
-              <Notice variant="hint" icon={<Spinner size="xs" />}>
-                {text.create.loading}
-              </Notice>
-            ) : null}
-            {blocked === 'default-branch' ? (
-              <Notice tone="ask" compact data-testid="gh-pr-create-blocked">
-                {text.create.blockedDefault(defaults?.head ?? '')}
-              </Notice>
-            ) : null}
-            {blocked === 'detached' && !loading ? (
-              <Notice tone="ask" compact data-testid="gh-pr-create-blocked">
-                {text.create.blockedDetached}
-              </Notice>
-            ) : null}
-            {blocked && !loading ? null : (
-            <>
-            <TextField
-              label={<span>{text.create.titleField}</span>}
+    <FormDialog title={text.create.title} busy={busy} onClose={() => onOpenChange(false)} dismissible testId="gh-pr-create">
+      <FormDialogBody>
+        {loading ? (
+          <Notice variant="hint" icon={<Spinner size="xs" />}>
+            {text.create.loading}
+          </Notice>
+        ) : null}
+        {blocked === 'default-branch' ? (
+          <Notice tone="ask" compact data-testid="gh-pr-create-blocked">
+            {text.create.blockedDefault(defaults?.head ?? '')}
+          </Notice>
+        ) : null}
+        {blocked === 'detached' && !loading ? (
+          <Notice tone="ask" compact data-testid="gh-pr-create-blocked">
+            {text.create.blockedDetached}
+          </Notice>
+        ) : null}
+        {blocked && !loading ? null : (
+          <>
+            <FormField
+              label={text.create.titleField}
               placeholder={text.create.titlePlaceholder}
               value={draft.title}
               onChange={(value) => set({ title: value })}
-              isInvalid={touched && problem === 'title'}
-              errorMessage={text.create.problem.title}
-              isDisabled={busy}
+              error={touched && problem === 'title' ? text.create.problem.title : undefined}
+              disabled={busy}
               autoFocus
+              onEnter={submit}
               data-testid="gh-pr-create-title"
             />
             <div className="gh-pr-act__branches">
-              <TextField
-                label={<span>{text.create.base}</span>}
+              <FormField
+                label={text.create.base}
                 value={draft.base}
                 onChange={(value) => set({ base: value })}
-                description={defaults?.baseSource === 'fallback' ? text.create.baseHint.fallback : undefined}
-                isInvalid={touched && (problem === 'base' || problem === 'same')}
-                errorMessage={problem === 'same' ? text.create.problem.same : text.create.problem.base}
-                isDisabled={busy}
-                inputClassName="ui-num"
+                hint={defaults?.baseSource === 'fallback' ? text.create.baseHint.fallback : undefined}
+                error={touched && (problem === 'base' || problem === 'same') ? (problem === 'same' ? text.create.problem.same : text.create.problem.base) : undefined}
+                disabled={busy}
+                mono
+                onEnter={submit}
                 data-testid="gh-pr-create-base"
               />
-              <TextField label={text.create.head} value={draft.head} isReadOnly inputClassName="ui-num" data-testid="gh-pr-create-head" />
+              <FormField label={text.create.head} value={draft.head} onChange={() => undefined} readOnly mono data-testid="gh-pr-create-head" />
             </div>
             <MarkdownEditor
               label={text.create.body}
@@ -159,28 +154,26 @@ export function CreatePullRequestDialog({ cwd, isOpen, onOpenChange, lang }: Cre
               testId="gh-pr-create-body"
             />
             <div className="gh-pr-act__options">
-              <Switch isSelected={draft.draft} onChange={(value) => set({ draft: value })} isDisabled={busy} data-testid="gh-pr-create-draft">
+              <SwitchField checked={draft.draft} onChange={(value) => set({ draft: value })} disabled={busy} testId="gh-pr-create-draft">
                 {text.create.draft}
-              </Switch>
-              <Checkbox isSelected={draft.pushFirst} onChange={(value) => set({ pushFirst: value })} isDisabled={busy} data-testid="gh-pr-create-push">
+              </SwitchField>
+              <CheckboxField checked={draft.pushFirst} onChange={(value) => set({ pushFirst: value })} disabled={busy} testId="gh-pr-create-push">
                 {text.create.pushFirst}
-              </Checkbox>
+              </CheckboxField>
             </div>
-            </>
-            )}
-            <PrActionStatus controller={action} text={text.result} onRefresh={() => setRefresh((value) => value + 1)} />
-            <DialogFooter>
-              <Button variant="ghost" onPress={() => onOpenChange(false)} isDisabled={busy}>
-                {text.create.cancel}
-              </Button>
-              <Button type="submit" variant="primary" isDisabled={!!blocked || loading} isPending={busy} data-testid="gh-pr-create-submit">
-                {text.create.submit}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+          </>
+        )}
+        <PrActionStatus controller={action} text={text.result} onRefresh={() => setRefresh((value) => value + 1)} />
+      </FormDialogBody>
+      <FormDialogFooter>
+        <CossButton variant="ghost" onClick={() => onOpenChange(false)} disabled={busy}>
+          {text.create.cancel}
+        </CossButton>
+        <CossButton disabled={!!blocked || loading} loading={busy} onClick={submit} data-testid="gh-pr-create-submit">
+          {text.create.submit}
+        </CossButton>
+      </FormDialogFooter>
+    </FormDialog>
   )
 }
 
