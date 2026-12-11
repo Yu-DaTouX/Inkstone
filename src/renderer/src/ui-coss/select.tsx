@@ -1,5 +1,6 @@
 // 源自 coss ui（https://github.com/cosscom/ui，提交 30e2d2bc，MIT 许可，Copyright (c) 2025 coss.com and Origin UI）。
-// 砚的改动：图标换成 ui/icons；立体边改用 --shadow-bevel 令牌；导入路径改为本地；弹层层级改用 --z-pop，盖过设置弹窗。
+// 砚的改动：图标换成 ui/icons；立体边改用 --shadow-bevel 令牌；导入路径改为本地；弹层层级改用 --z-pop，盖过设置弹窗；
+// 弹层容器带 data-react-aria-top-layer，旧的 react-aria 弹窗（设置窗口）打开时才不会把它设成 inert、抢回焦点或当成点在外面。
 
 import { mergeProps } from "@base-ui/react/merge-props";
 import { Select as SelectPrimitive } from "@base-ui/react/select";
@@ -126,7 +127,7 @@ export function SelectPopup({
   anchor?: SelectPrimitive.Positioner.Props["anchor"];
 }): React.ReactElement {
   return (
-    <SelectPrimitive.Portal {...portalProps}>
+    <SelectPrimitive.Portal data-react-aria-top-layer="" {...portalProps}>
       <SelectPrimitive.Positioner
         align={align}
         alignItemWithTrigger={alignItemWithTrigger}

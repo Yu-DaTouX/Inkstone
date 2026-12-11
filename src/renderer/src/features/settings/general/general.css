@@ -1,65 +1,6 @@
 @layer features {
-
-  .settings-devices {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    margin: 0;
-    padding-block: 0;
-    list-style: none;
-  }
-
-  .settings-devices > .settings-device {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--s-8) var(--s-16);
-    min-width: 0;
-    padding: var(--s-12) 0;
-  }
-
-  .settings-devices > .settings-device + .settings-device {
-    border-top: var(--hair, 1px) solid var(--line);
-  }
-
-  .settings-list-empty {
-    padding-block: var(--s-12);
-  }
-
   .settings-row__line {
     display: block;
-  }
-
-  .settings-row__status {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--s-6);
-    margin-top: var(--s-6);
-  }
-
-  .settings-bind {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--s-8) var(--s-12);
-    min-width: 0;
-  }
-
-  .settings-pair-qr {
-    display: flex;
-    flex: none;
-  }
-
-  .settings-device__main {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-2);
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .settings-device__name {
-    color: var(--fg);
   }
 
   .settings-data {
@@ -74,21 +15,6 @@
     color: var(--fg2);
     font-size: var(--t-footnote);
     overflow-wrap: anywhere;
-  }
-
-  .settings-device[data-state='revoked'] > .settings-device__main {
-    opacity: 0.65;
-  }
-
-  .settings-relay-url {
-    width: 280px;
-    max-width: 100%;
-    min-width: 0;
-  }
-
-  .settings-font-field {
-    width: 280px;
-    max-width: 100%;
   }
 
   .about-update-progress {

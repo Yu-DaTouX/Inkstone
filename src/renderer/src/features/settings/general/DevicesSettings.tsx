@@ -9,15 +9,14 @@ import {
 } from '../../../../../shared/remote-protocol'
 import { pairInviteAddress, pairInviteLink } from '../../../../../shared/pair-invite'
 import { useStore } from '../../../state/store'
-import { Badge, Button, EmptyState, ListBoxItem, Notice, QrCode, Select, settingCardClass, Switch } from '../../../ui'
+import { QrCode } from '../../../ui'
 import { generalText, type GeneralText } from './general-text'
 import { devicesDataText } from './devices-data-text'
 import { formatWhen, joinDescription } from './general-model'
-import { Segmented, SettingsGroup, SettingsRow } from '../root/controls'
+import { Badge, Button, SettingsAlert, SettingsCard, SettingsEmpty, SettingsInlineAlert, SettingsLine, SettingsSelect, SettingsSubLine, SettingsSwitch, SettingsValue } from '../coss/kit'
 import { settingsText } from '../settings-text'
-import { RelayPairingPanel, RelayRows, relaySettingsOf } from './RelaySettings'
+import { PairingPanel, RelayPairingPanel, RelayRows, relaySettingsOf } from './RelaySettings'
 import { ConfirmProvider, useConfirm } from '../capabilities/confirm'
-import './devices-data.css'
 
 type BindMode = 'tailscale' | 'radmin' | 'lan' | 'loopback'
 
@@ -102,48 +101,42 @@ export function DeviceList({
   ]
   if (entries.length === 0) {
     return (
-      <EmptyState size="sm" align="start" inset="none" className={settingCardClass('rows', 'settings-list-empty')} title={text.devicesNone} data-testid="v3-devices-empty" />
+      <div className="px-4 py-3">
+        <SettingsEmpty testId="v3-devices-empty">{text.devicesNone}</SettingsEmpty>
+      </div>
     )
   }
   const active = entries.filter((entry) => entry.revokedAt === null)
   const revoked = entries.filter((entry) => entry.revokedAt !== null)
-  const viaBadge = (entry: PairedEntry): ReactElement => (
-    <Badge tone="neutral">{entry.via === 'relay' ? local.viaRelay : local.viaDirect}</Badge>
+  const row = (entry: PairedEntry, state: 'active' | 'revoked'): ReactElement => (
+    <li
+      className="flex items-center gap-4 px-4 py-3"
+      key={entry.key}
+      data-testid={state === 'active' ? 'v3-device' : undefined}
+      data-state={state === 'revoked' ? 'revoked' : undefined}
+      data-via={entry.via}
+    >
+      <div className={state === 'revoked' ? 'flex min-w-0 flex-1 flex-col gap-0.5 opacity-64' : 'flex min-w-0 flex-1 flex-col gap-0.5'}>
+        <span className="flex flex-wrap items-center gap-1.5 font-medium text-foreground text-sm">
+          {entry.name}
+          <Badge variant="outline">{entry.via === 'relay' ? local.viaRelay : local.viaDirect}</Badge>
+          {state === 'active' && entry.online ? <Badge variant="success">{local.online}</Badge> : null}
+        </span>
+        <span className="text-muted-foreground text-xs">
+          {state === 'active'
+            ? `${text.devicesPairedAt.replace('{time}', formatWhen(entry.pairedAt, text.devicesNever, lang))} · ${text.devicesLastSeen.replace('{time}', formatWhen(entry.lastSeenAt, text.devicesNever, lang))}`
+            : text.devicesRevokedAt.replace('{time}', formatWhen(entry.revokedAt, text.devicesNever, lang))}
+        </span>
+      </div>
+      <Button variant="destructive-outline" size="sm" disabled={busy} onClick={state === 'active' ? entry.revoke : entry.forget}>
+        {state === 'active' ? text.devicesRevoke : text.devicesForget}
+      </Button>
+    </li>
   )
   return (
-    <ul className={settingCardClass('rows', 'settings-devices')} data-testid="v3-device-list">
-      {active.map((entry) => (
-        <li className="settings-device" key={entry.key} data-testid="v3-device" data-via={entry.via}>
-          <div className="settings-device__main">
-            <span className="settings-device__name">
-              {entry.name} {viaBadge(entry)}
-              {entry.online ? <> <Badge tone="ok">{local.online}</Badge></> : null}
-            </span>
-            <span className="settings-row__desc">
-              {text.devicesPairedAt.replace('{time}', formatWhen(entry.pairedAt, text.devicesNever, lang))} ·{' '}
-              {text.devicesLastSeen.replace('{time}', formatWhen(entry.lastSeenAt, text.devicesNever, lang))}
-            </span>
-          </div>
-          <Button variant="danger" isDisabled={busy} onPress={entry.revoke}>
-            {text.devicesRevoke}
-          </Button>
-        </li>
-      ))}
-      {revoked.map((entry) => (
-        <li className="settings-device" key={entry.key} data-state="revoked" data-via={entry.via}>
-          <div className="settings-device__main">
-            <span className="settings-device__name">
-              {entry.name} {viaBadge(entry)}
-            </span>
-            <span className="settings-row__desc">
-              {text.devicesRevokedAt.replace('{time}', formatWhen(entry.revokedAt, text.devicesNever, lang))}
-            </span>
-          </div>
-          <Button variant="danger" isDisabled={busy} onPress={entry.forget}>
-            {text.devicesForget}
-          </Button>
-        </li>
-      ))}
+    <ul className="m-0 flex list-none flex-col divide-y divide-border p-0" data-testid="v3-device-list">
+      {active.map((entry) => row(entry, 'active'))}
+      {revoked.map((entry) => row(entry, 'revoked'))}
     </ul>
   )
 }
@@ -320,135 +313,125 @@ function DevicesSettingsInner(): ReactElement {
     }
   }
 
+  const pairingBody = pairing ? (
+    <>
+      {directPairing ? (
+        <PairingPanel
+          testId="v3-devices-pairing"
+          qr={link ? <span className="flex" data-testid="v3-devices-pairing-qr"><QrCode value={link} title={text.devicesPairQr} /></span> : null}
+        >
+          <span className="text-foreground text-sm" data-testid="v3-devices-pairing-code">
+            {text.devicesPairCode}: <strong className="tabular-nums">{directPairing.code}</strong>
+          </span>
+          <span className="text-muted-foreground text-xs">{text.devicesPairExpires.replace('{seconds}', String(directSeconds))}</span>
+          <div className="mt-1.5 flex flex-wrap gap-2">
+            {link ? (
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="v3-devices-pairing-copy"
+                onClick={() => {
+                  void navigator.clipboard.writeText(link).then(
+                    () => setCopied(true),
+                    () => setCopied(false)
+                  )
+                }}
+              >
+                {copied ? text.devicesPairCopied : text.devicesPairCopy}
+              </Button>
+            ) : null}
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => run(() => window.yan.remote.cancelPairing())}>
+              {text.devicesPairCancel}
+            </Button>
+          </div>
+        </PairingPanel>
+      ) : null}
+      {activeRelayPairing ? (
+        <RelayPairingPanel
+          pairing={activeRelayPairing}
+          secondsLeft={relaySeconds}
+          busy={busy}
+          onCancel={() => run(() => window.yan.remote.relayCancel())}
+        />
+      ) : null}
+      {status?.hostFingerprint ? (
+        <div className="flex flex-col gap-0.5" data-testid="v3-devices-host-fingerprint">
+          <span className="text-foreground text-sm">
+            {t('devices.hostFingerprint')}: <strong className="font-mono tabular-nums">{status.hostFingerprint}</strong>
+          </span>
+          <span className="text-muted-foreground text-xs">{t('devices.hostFingerprintHint')}</span>
+        </div>
+      ) : null}
+    </>
+  ) : null
+
   return (
     <section className="settings-section" data-testid="v3-devices-settings">
-      {error ? (
-        <Notice tone="fail" compact>
-          {error}
-        </Notice>
-      ) : null}
-      {notice ? (
-        <Notice tone="ok" compact data-testid="v3-devices-identity-reset-done">
-          {notice}
-        </Notice>
-      ) : null}
+      {error ? <SettingsAlert tone="error">{error}</SettingsAlert> : null}
+      {notice ? <SettingsAlert tone="success" testId="v3-devices-identity-reset-done">{notice}</SettingsAlert> : null}
 
-      <SettingsGroup title={labels.groupDevicesAccess}>
-        <SettingsRow
+      <SettingsCard title={labels.groupDevicesAccess}>
+        <SettingsLine
           settingId="devices-enable"
           label={text.devicesEnable}
-          description={
+          description={(
             <>
               {text.devicesEnableDesc}
-              {status?.running ? (
-                <span className="settings-row__status">
-                  <Badge tone="ok">
-                    {text.devicesRunning} · {status.host}:{status.port}
-                  </Badge>
-                </span>
-              ) : null}
               {startError ? (
-                <span className="settings-row__desc settings-row__desc--error settings-row__line" role="alert" data-testid="v3-devices-start-error">
-                  {text.devicesStartFailed.replace('{error}', startError)}
-                </span>
+                <SettingsInlineAlert testId="v3-devices-start-error">{text.devicesStartFailed.replace('{error}', startError)}</SettingsInlineAlert>
               ) : null}
             </>
+          )}
+          control={
+            <>
+              {status?.running ? (
+                <Badge variant="success" className="min-w-0 truncate" title={`${text.devicesRunning} · ${status.host}:${status.port}`} data-testid="v3-devices-running">
+                  {status.host}:{status.port}
+                </Badge>
+              ) : null}
+              <SettingsSwitch label={text.devicesEnable} checked={saved.enabled} disabled={busy} testId="v3-devices-enable" onChange={(on) => configure({ enabled: on })} />
+            </>
           }
-        >
-          <Switch
-            aria-label={text.devicesEnable}
-            isSelected={saved.enabled}
-            isDisabled={busy}
-            onChange={(on) => configure({ enabled: on })}
-            data-testid="v3-devices-enable"
-          />
-        </SettingsRow>
-
-        <SettingsRow
-          block={pairing}
+        />
+        <SettingsLine
           settingId="devices-pair"
           label={text.devicesPair}
           description={joinDescription([text.devicesPairDesc, ...(pairing ? [] : pairHints)])}
-        >
-          {directPairing ? (
-            <div className="settings-device dd-pairing" data-testid="v3-devices-pairing">
-              {link ? (
-                <div className="settings-pair-qr" data-testid="v3-devices-pairing-qr">
-                  <QrCode value={link} title={text.devicesPairQr} />
-                </div>
-              ) : null}
-              <div className="settings-device__main">
-                <span className="settings-value" data-testid="v3-devices-pairing-code">
-                  {text.devicesPairCode}: <strong>{directPairing.code}</strong>
-                </span>
-                <span className="settings-row__desc">
-                  {text.devicesPairExpires.replace('{seconds}', String(directSeconds))}
-                </span>
-                <div className="settings-actions">
-                  {link ? (
-                    <Button
-                      variant="secondary"
-                      data-testid="v3-devices-pairing-copy"
-                      onPress={() => {
-                        void navigator.clipboard.writeText(link).then(
-                          () => setCopied(true),
-                          () => setCopied(false)
-                        )
-                      }}
-                    >
-                      {copied ? text.devicesPairCopied : text.devicesPairCopy}
-                    </Button>
-                  ) : null}
-                  <Button variant="secondary" isDisabled={busy} onPress={() => run(() => window.yan.remote.cancelPairing())}>
-                    {text.devicesPairCancel}
-                  </Button>
-                </div>
-              </div>
-            </div>
-          ) : null}
-          {activeRelayPairing ? (
-            <RelayPairingPanel
-              pairing={activeRelayPairing}
-              secondsLeft={relaySeconds}
-              busy={busy}
-              onCancel={() => run(() => window.yan.remote.relayCancel())}
-            />
-          ) : null}
-          {pairing && status?.hostFingerprint ? (
-            <div className="settings-device dd-fingerprint" data-testid="v3-devices-host-fingerprint">
-              <span className="settings-value">
-                {t('devices.hostFingerprint')}: <strong className="ui-num">{status.hostFingerprint}</strong>
-              </span>
-              <span className="settings-row__desc">{t('devices.hostFingerprintHint')}</span>
-            </div>
-          ) : null}
-          {!pairing ? (
+          control={pairing ? undefined : (
             <Button
-              variant="secondary"
-              isDisabled={busy || !canPair}
+              variant="outline"
+              size="sm"
+              disabled={busy || !canPair}
               data-testid="v3-devices-pair"
-              onPress={() => run(() => window.yan.remote.relayPair())}
+              onClick={() => run(() => window.yan.remote.relayPair())}
             >
               {text.devicesPairStart}
             </Button>
-          ) : null}
-        </SettingsRow>
-      </SettingsGroup>
+          )}
+          body={pairingBody}
+        />
+      </SettingsCard>
 
-      <SettingsGroup title={t('devices.identity')} settingId="devices-identity">
-        <SettingsRow settingId="devices-reset-identity" label={t('devices.resetIdentity')} description={t('devices.resetIdentityDesc')}>
-          <Button
-            variant="danger"
-            isDisabled={busy || !status}
-            data-testid="v3-devices-reset-identity"
-            onPress={() => void resetIdentity()}
-          >
-            {t('devices.resetIdentityAction')}
-          </Button>
-        </SettingsRow>
-      </SettingsGroup>
+      <SettingsCard title={t('devices.identity')} settingId="devices-identity">
+        <SettingsLine
+          settingId="devices-reset-identity"
+          label={t('devices.resetIdentity')}
+          description={t('devices.resetIdentityDesc')}
+          control={(
+            <Button
+              variant="destructive-outline"
+              size="sm"
+              disabled={busy || !status}
+              data-testid="v3-devices-reset-identity"
+              onClick={() => void resetIdentity()}
+            >
+              {t('devices.resetIdentityAction')}
+            </Button>
+          )}
+        />
+      </SettingsCard>
 
-      <SettingsGroup title={text.devicesList} description={text.devicesListDesc} settingId="devices-list" plain>
+      <SettingsCard title={text.devicesList} description={text.devicesListDesc} settingId="devices-list">
         <DeviceList
           devices={status?.devices ?? []}
           relayClients={status?.relay?.clients ?? []}
@@ -460,15 +443,27 @@ function DevicesSettingsInner(): ReactElement {
           onRelayRevoke={(id) => run(() => window.yan.remote.relayRevoke(id))}
           onRelayForget={(id) => run(() => window.yan.remote.relayForget(id))}
         />
-      </SettingsGroup>
+      </SettingsCard>
 
-      <SettingsGroup title={local.network}>
-        <SettingsRow settingId="devices-bind" label={text.devicesBind} description={text.devicesBindDesc}>
-          <div className="settings-bind" data-testid="v3-devices-bind">
-            <Segmented<BindMode>
+      <SettingsCard title={local.network}>
+        <SettingsLine
+          settingId="devices-bind"
+          label={text.devicesBind}
+          description={(
+            <>
+              {text.devicesBindDesc}
+              {radminMissing ? <SettingsInlineAlert>{text.devicesBindRadminNone}</SettingsInlineAlert> : null}
+            </>
+          )}
+          testId="v3-devices-bind"
+          data={{ mode: bindMode }}
+          fill
+          control={(
+            <SettingsSelect<BindMode>
               label={text.devicesBind}
               value={bindMode}
               disabled={busy}
+              testId="v3-devices-bind-mode"
               onChange={chooseBind}
               options={[
                 { value: 'loopback', label: text.devicesBindLoopback, testId: 'v3-devices-bind-loopback' },
@@ -477,30 +472,30 @@ function DevicesSettingsInner(): ReactElement {
                 { value: 'lan', label: text.devicesBindLan, testId: 'v3-devices-bind-lan' }
               ]}
             />
-            {bindMode === 'lan' && lanChoices.length > 1 ? (
-              <Select
-                aria-label={text.devicesBindLanAddress}
-                selectedKey={saved.bind}
-                isDisabled={busy}
-                onSelectionChange={(key) => {
-                  if (key != null && String(key) !== saved.bind) configure({ bind: String(key) })
-                }}
-              >
-                {lanChoices.map((address) => (
-                  <ListBoxItem key={address} id={address}>
-                    {address}
-                  </ListBoxItem>
-                ))}
-              </Select>
-            ) : bindMode === 'lan' ? (
-              <span className="settings-value">{saved.bind}</span>
-            ) : null}
-            {radminMissing ? <span className="settings-row__desc">{text.devicesBindRadminNone}</span> : null}
-          </div>
-        </SettingsRow>
+          )}
+          subOpen={bindMode === 'lan'}
+          sub={(
+            <SettingsSubLine
+              label={text.devicesBindLanAddress}
+              fill={lanChoices.length > 1}
+              control={lanChoices.length > 1 ? (
+                <SettingsSelect
+                  label={text.devicesBindLanAddress}
+                  value={saved.bind}
+                  disabled={busy}
+                  testId="v3-devices-bind-lan-address"
+                  options={lanChoices.map((address) => ({ value: address, label: address }))}
+                  onChange={(address) => { if (address !== saved.bind) configure({ bind: address }) }}
+                />
+              ) : (
+                <SettingsValue>{bindMode === 'lan' ? saved.bind : ''}</SettingsValue>
+              )}
+            />
+          )}
+        />
 
         <RelayRows saved={saved} status={status} busy={busy} configure={configure} />
-      </SettingsGroup>
+      </SettingsCard>
     </section>
   )
 }

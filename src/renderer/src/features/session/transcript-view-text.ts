@@ -15,7 +15,7 @@ interface TranscriptViewText {
 const [zh, en] = defineLabels<TranscriptViewText>({
   menu: ['显示方式', 'Display'],
   label: ['对话显示方式', 'Conversation display'],
-  description: ['思考结束后折进「过程」；Ctrl+O 切换。', 'Reasoning folds into Process; Ctrl+O switches.'],
+  description: ['Ctrl+O 切换。', 'Ctrl+O switches.'],
   views: {
     concise: ['简洁', 'Concise'],
     side: ['侧边推理', 'Side reasoning'],

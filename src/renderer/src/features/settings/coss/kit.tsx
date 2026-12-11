@@ -14,13 +14,14 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '../
 import { Slider } from '../../../ui-coss/slider'
 import { Switch } from '../../../ui-coss/switch'
 import { cn } from '../../../ui-coss/cn'
-import { ChevronRight } from '../../../ui/icons'
+import { ChevronRight, RotateCcw } from '../../../ui/icons'
 import { getSettingReveal, settingSelector, subscribeSettingReveal } from '../search/search-model'
 
 // 设置页统一版式（coss ui）：一组设置 = 一个 Frame；一行 = 左侧标签和说明 + 右侧固定 240px 控件列。
+// 每项最多两行：标签 + 一句短说明（只复述标签的说明不写）；有无说明的行一样高。
 // 开关和按钮靠右；下拉、分段、输入框、滑块占满控件列。子选项跟在父行里，父项关闭时收起（inert，搜索仍能定位）。
 
-export { Badge, Button }
+export { Badge, Button, Input }
 
 export function SettingsCard({
   title,
@@ -65,7 +66,7 @@ function Reveal({ open, children }: { open: boolean; children: ReactNode }): Rea
       inert={!open}
       aria-hidden={!open}
     >
-      <div className="min-h-0 overflow-hidden">{children}</div>
+      <div className="min-h-0 overflow-hidden in-data-peek:overflow-visible">{children}</div>
     </div>
   )
 }
@@ -81,6 +82,7 @@ export function SettingsLine({
   subOpen = true,
   demo,
   actions,
+  body,
   testId,
   data
 }: {
@@ -92,10 +94,12 @@ export function SettingsLine({
   block?: boolean
   sub?: ReactNode
   subOpen?: boolean
-  /** 演示块（coss/demos.tsx 的 DemoFrame），占满整行宽度，放在子选项上面 */
+  /** 演示块（如回复详细度、字体预览），占满整行宽度，放在子选项下面 */
   demo?: ReactNode
   /** 一行里有两个以上一次性按钮时放这里：排在说明下方、左对齐，不挤进 240px 控件列 */
   actions?: ReactNode
+  /** 占满整行宽度的内容（如配对二维码面板），放在说明和操作按钮下面 */
+  body?: ReactNode
   testId?: string
   /** 额外的 data-* 属性（不带 data- 前缀），供测试读取行状态 */
   data?: Record<string, string>
@@ -105,10 +109,11 @@ export function SettingsLine({
     <div
       {...dataAttrs}
       data-testid={testId}
-      className="px-4 py-3 transition-[background-color] duration-500 first:rounded-t-[inherit] last:rounded-b-[inherit] data-flash:bg-accent"
+      className="px-4 py-3 transition-[background-color] duration-500 first:rounded-t-[inherit] last:rounded-b-[inherit] data-flash:bg-accent data-peek:visible data-peek:rounded-lg data-peek:border-transparent data-peek:bg-card data-peek:shadow-(--shadow-dialog)"
       data-setting-id={settingId}
+      data-setting-row=""
     >
-      <div className={cn('grid items-center gap-x-6 gap-y-2', block ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_240px]')}>
+      <div className={cn('grid min-h-9.5 items-center gap-x-6 gap-y-2', block ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_240px]')}>
         <div className="flex min-w-0 flex-col gap-0.5">
           <div className="font-medium text-foreground text-sm">{label}</div>
           {description != null ? <div className="text-muted-foreground text-xs">{description}</div> : null}
@@ -116,12 +121,13 @@ export function SettingsLine({
         {control != null ? <div className={cn('flex min-w-0 items-center', fill || block ? '*:w-full' : 'justify-end gap-2')}>{control}</div> : null}
       </div>
       {actions != null ? <div className="mt-2.5 flex flex-wrap items-center gap-2">{actions}</div> : null}
-      {demo}
+      {body != null ? <div className="mt-3 flex flex-col gap-3">{body}</div> : null}
       {sub != null ? (
         <Reveal open={subOpen}>
           <div className="ms-0.5 mt-3 flex flex-col gap-3 border-border border-s-2 ps-4">{sub}</div>
         </Reveal>
       ) : null}
+      {demo}
     </div>
   )
 }
@@ -141,8 +147,9 @@ export function SettingsSubLine({
 }): ReactElement {
   return (
     <div
-      className="grid grid-cols-[minmax(0,1fr)_222px] items-center gap-x-6 rounded-md transition-[background-color] duration-500 data-flash:bg-accent"
+      className="grid min-h-9.5 grid-cols-[minmax(0,1fr)_222px] items-center gap-x-6 rounded-md transition-[background-color] duration-500 data-flash:bg-accent data-peek:visible data-peek:-mx-3 data-peek:-my-2 data-peek:rounded-lg data-peek:bg-card data-peek:px-3 data-peek:py-2 data-peek:shadow-(--shadow-dialog)"
       data-setting-id={settingId}
+      data-setting-row=""
     >
       <div className="flex min-w-0 flex-col gap-0.5">
         <div className="text-foreground text-sm">{label}</div>
@@ -218,6 +225,8 @@ export interface ChoiceOption<T extends string = string> {
   value: T
   label: string
   testId?: string
+  /** 只在下拉列表里显示的前置图形（如色块） */
+  icon?: ReactNode
 }
 
 // 2–3 个短选项用分段控件；4 个以上或文字长的用 SettingsSelect
@@ -273,7 +282,7 @@ export function SettingsSelect<T extends string>({
       <SelectPopup>
         {options.map((option) => (
           <SelectItem key={option.value} value={option.value} data-testid={option.testId}>
-            {option.label}
+            {option.icon != null ? <span className="flex items-center gap-2">{option.icon}{option.label}</span> : option.label}
           </SelectItem>
         ))}
       </SelectPopup>
@@ -319,6 +328,15 @@ export function SettingsText({
   )
 }
 
+export interface SettingsSliderReset {
+  label: string
+  onPress: () => void
+  disabled?: boolean
+  /** 已是默认值：按钮不显示但保留位置，拖动时滑轨不会变宽变窄 */
+  hidden?: boolean
+  testId?: string
+}
+
 export function SettingsSlider({
   label,
   value,
@@ -328,6 +346,8 @@ export function SettingsSlider({
   disabled,
   testId,
   format,
+  peek,
+  reset,
   onChange,
   onChangeEnd
 }: {
@@ -339,14 +359,17 @@ export function SettingsSlider({
   disabled?: boolean
   testId?: string
   format: (value: number) => string
+  /** 拖动时设置窗口只留这一行，方便看外观的实时效果 */
+  peek?: boolean
+  reset?: SettingsSliderReset
   onChange: (value: number) => void
-  onChangeEnd: (value: number) => void
+  onChangeEnd?: (value: number) => void
 }): ReactElement {
   const first = (next: number | readonly number[]): number => (typeof next === 'number' ? next : next[0] ?? 0)
   return (
-    <div className="flex items-center gap-3" data-testid={testId} data-no-peek>
+    <div className="flex items-center gap-3" data-testid={testId} data-no-peek={peek ? undefined : ''}>
       <Slider
-        className="min-w-0 flex-1"
+        className="min-w-0 flex-1 **:data-[slot=slider-control]:min-w-0"
         aria-label={label}
         min={min}
         max={max}
@@ -354,17 +377,32 @@ export function SettingsSlider({
         value={value}
         disabled={disabled}
         onValueChange={(next) => onChange(first(next))}
-        onValueCommitted={(next) => onChangeEnd(first(next))}
+        onValueCommitted={(next) => onChangeEnd?.(first(next))}
       />
-      <output className="w-10 shrink-0 text-right text-muted-foreground text-xs tabular-nums">{format(value)}</output>
+      <output className="min-w-10 shrink-0 whitespace-nowrap text-right text-muted-foreground text-xs tabular-nums">{format(value)}</output>
+      {reset ? (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className={cn('-ms-1.5 shrink-0', reset.hidden && 'invisible')}
+          aria-label={reset.label}
+          aria-hidden={reset.hidden || undefined}
+          tabIndex={reset.hidden ? -1 : undefined}
+          disabled={reset.disabled || reset.hidden}
+          data-testid={reset.hidden ? undefined : reset.testId}
+          onClick={reset.onPress}
+        >
+          <RotateCcw className="size-3.5" aria-hidden="true" />
+        </Button>
+      ) : null}
     </div>
   )
 }
 
 // Mentha 三种提醒之一：行内提示，挂在出问题的那一行下面
-export function SettingsInlineAlert({ children }: { children: ReactNode }): ReactElement {
+export function SettingsInlineAlert({ children, testId }: { children: ReactNode; testId?: string }): ReactElement {
   return (
-    <span role="alert" className="mt-1 flex items-center gap-1.5 text-destructive-foreground text-xs">
+    <span role="alert" className="mt-1 flex items-center gap-1.5 text-destructive-foreground text-xs" data-testid={testId}>
       <span className="size-1.5 shrink-0 rounded-full bg-destructive" aria-hidden="true" />
       {children}
     </span>
@@ -372,9 +410,9 @@ export function SettingsInlineAlert({ children }: { children: ReactNode }): Reac
 }
 
 // 只读的短值（版本号、连接状态），放在控件列右侧；长文本放进说明里
-export function SettingsValue({ children, testId, status }: { children: ReactNode; testId?: string; status?: string }): ReactElement {
+export function SettingsValue({ children, testId, status, count }: { children: ReactNode; testId?: string; status?: string; count?: number }): ReactElement {
   return (
-    <span className="min-w-0 truncate text-muted-foreground text-sm tabular-nums" data-testid={testId} data-status={status}>
+    <span className="min-w-0 truncate text-muted-foreground text-sm tabular-nums" data-testid={testId} data-status={status} data-count={count}>
       {children}
     </span>
   )
@@ -413,7 +451,7 @@ export function SettingsProgress({
 }
 
 // Mentha 三种提醒之二：页面顶部的横幅，只用于整页的错误
-export function SettingsAlert({ tone = 'error', testId, children }: { tone?: 'error' | 'warning' | 'info'; testId?: string; children: ReactNode }): ReactElement {
+export function SettingsAlert({ tone = 'error', testId, children }: { tone?: 'error' | 'warning' | 'info' | 'success'; testId?: string; children: ReactNode }): ReactElement {
   return (
     <div data-coss="">
       <Alert variant={tone} data-testid={testId}>

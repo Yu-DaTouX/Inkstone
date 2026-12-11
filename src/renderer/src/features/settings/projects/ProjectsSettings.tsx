@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactElement } from 'react'
 import type { ProjectRecord } from '../../../../../shared/ipc'
 import { useI18n } from '../../../i18n'
 import { useStore } from '../../../state/store'
-import { Button, ListBoxItem, Select, Switch } from '../../../ui'
 import { Copy, FolderOpen, Trash2 } from '../../../ui/icons'
 import { ProjectFavicon } from '../../../t3/components/ProjectFavicon'
 import { normalizeIconText, PROJECT_ICON_COLORS, projectIconLook } from '../../../patterns/project-icon'
@@ -11,9 +10,8 @@ import { useProjectSettingsTarget } from '../../projects/project-settings-target
 import { ProjectDirectoryDialog, setProjectArchived } from '../../sidebar/ProjectHeader'
 import { ProjectDeleteDialog } from '../../sidebar/ProjectDeleteDialog'
 import { shortProject } from '../../sidebar/sidebar-model'
-import { SettingsGroup, SettingsRow } from '../root/controls'
+import { Button, Input, SettingsCard, SettingsLine, SettingsSelect, SettingsSwitch } from '../coss/kit'
 import { projectsText, type ProjectsText } from './projects-text'
-import './projects-settings.css'
 
 const AUTO = 'auto'
 
@@ -59,34 +57,33 @@ export function ProjectsSettings(): ReactElement {
   if (!project) {
     return (
       <section className="settings-section" data-testid="v3-projects-settings">
-        <SettingsGroup>
-          <SettingsRow label={text.empty}>
-            <Button variant="secondary" onPress={() => openAddProjectPalette()} data-testid="v3-projects-add">{text.addProject}</Button>
-          </SettingsRow>
-        </SettingsGroup>
+        <SettingsCard>
+          <SettingsLine
+            label={text.empty}
+            control={<Button variant="outline" size="sm" onClick={() => openAddProjectPalette()} data-testid="v3-projects-add">{text.addProject}</Button>}
+          />
+        </SettingsCard>
       </section>
     )
   }
 
   return (
     <section className="settings-section" data-testid="v3-projects-settings">
-      <div className="proj-scope">
-        <span>{text.scope}</span>
-        <Select
-          size="sm"
-          aria-label={text.pickProject}
-          className="proj-scope__select"
-          selectedKey={project.id}
-          onSelectionChange={(key) => { if (key != null) setTarget(String(key)) }}
-          data-testid="v3-projects-picker"
-        >
-          {ordered.map((item) => (
-            <ListBoxItem key={item.id} id={item.id} textValue={labelOf(item, names)}>
-              {labelOf(item, names)}{item.archived ? text.archivedTag : ''}
-            </ListBoxItem>
-          ))}
-        </Select>
-      </div>
+      <SettingsCard>
+        <SettingsLine
+          label={text.scope}
+          fill
+          control={(
+            <SettingsSelect
+              label={text.pickProject}
+              value={project.id}
+              testId="v3-projects-picker"
+              options={ordered.map((item) => ({ value: item.id, label: `${labelOf(item, names)}${item.archived ? text.archivedTag : ''}` }))}
+              onChange={setTarget}
+            />
+          )}
+        />
+      </SettingsCard>
       <ProjectDetail key={project.id} project={project} label={labelOf(project, names)} text={text} />
     </section>
   )
@@ -135,80 +132,129 @@ function ProjectDetail({ project, label, text }: { project: ProjectRecord; label
     if (!ok) notify('error', failed)
   }
 
+  const blurOnEnter = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur()
+  }
+
   return (
     <>
-      <SettingsGroup label={text.name} testId="v3-projects-overview">
-        <SettingsRow label={text.name} description={text.nameDesc} settingId="projects-name">
-          <input
-            className="ui-input proj-input"
-            aria-label={text.name}
-            value={name}
-            onChange={(event) => { editing.current = true; setName(event.target.value) }}
-            onBlur={() => void saveName()}
-            onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur() }}
-            data-testid="v3-projects-name"
-          />
-        </SettingsRow>
-        <SettingsRow label={text.icon} description={project.iconColor || project.iconText ? `${project.iconText || autoLook.text} · ${project.iconColor ? `${text.iconColor} ${project.iconColor}` : text.iconAuto}` : text.iconAuto} settingId="projects-icon">
-          <div className="proj-icon">
-            <ProjectFavicon project={{ projectId: project.id, displayName: label }} className="t3-favicon--lg" />
-            <Select
+      <SettingsCard title={text.name} testId="v3-projects-overview">
+        <SettingsLine
+          label={text.name}
+          settingId="projects-name"
+          fill
+          control={(
+            <Input
               size="sm"
-              aria-label={text.iconColor}
-              className="proj-icon__color"
-              selectedKey={project.iconColor ? String(project.iconColor) : AUTO}
-              onSelectionChange={(key) => {
-                const tone = key == null || key === AUTO ? undefined : Number(key)
-                void run(() => patchProject(project.id, { iconColor: tone }))
-              }}
-              data-testid="v3-projects-icon-color"
-            >
-              <ListBoxItem id={AUTO} textValue={text.iconAuto}>
-                <span className="proj-swatch-row"><Swatch tone={autoLook.tone} />{text.iconAuto}</span>
-              </ListBoxItem>
-              {PROJECT_ICON_COLORS.map((tone) => (
-                <ListBoxItem key={tone} id={String(tone)} textValue={`${text.iconColor} ${tone}`}>
-                  <span className="proj-swatch-row"><Swatch tone={tone} />{`${text.iconColor} ${tone}`}</span>
-                </ListBoxItem>
-              ))}
-            </Select>
-            <input
-              className="ui-input proj-icon__text"
-              aria-label={text.iconText}
-              placeholder={autoLook.text}
-              value={iconText}
-              onChange={(event) => setIconText(normalizeIconText(event.target.value))}
-              onBlur={() => void saveIconText()}
-              onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur() }}
-              data-testid="v3-projects-icon-text"
+              aria-label={text.name}
+              value={name}
+              onChange={(event: ChangeEvent<HTMLInputElement>) => { editing.current = true; setName(event.target.value) }}
+              onBlur={() => void saveName()}
+              onKeyDown={blurOnEnter}
+              data-testid="v3-projects-name"
             />
-          </div>
-        </SettingsRow>
-        <SettingsRow label={text.folder} description={<span className="settings-path" title={project.cwd}>{project.cwd}</span>} settingId="projects-folder">
-          <Button variant="secondary" size="sm" icon={<FolderOpen size={14} />} aria-label={text.reveal} onPress={() => void window.yan.revealPath(project.cwd).catch((cause) => notify('error', String(cause)))} />
-          <Button variant="secondary" size="sm" icon={<Copy size={14} />} aria-label={text.copyPath} onPress={() => void navigator.clipboard.writeText(project.cwd).then(() => notify('info', text.copied), (cause) => notify('error', String(cause)))} />
-          <Button variant="secondary" size="sm" onPress={() => setDialog('directory')} data-testid="v3-projects-folder-change">{text.folderChange}</Button>
-        </SettingsRow>
-        <SettingsRow label={text.pin} description={text.pinDesc} settingId="projects-pin">
-          <Switch
-            aria-label={text.pin}
-            isSelected={project.pinned === true}
-            isDisabled={busy}
-            onChange={(on) => void run(() => patchProject(project.id, { pinned: on }))}
-            data-testid="v3-projects-pin"
-          />
-        </SettingsRow>
-        <SettingsRow label={text.archive} description={project.archived ? text.archivedDesc : text.archiveDesc} settingId="projects-archive">
-          <Button variant="secondary" size="sm" isDisabled={busy} onPress={() => void run(() => setProjectArchived(project.id, !project.archived), text.archiveFailed)} data-testid="v3-projects-archive">
-            {project.archived ? text.unarchive : text.archive}
-          </Button>
-        </SettingsRow>
-      </SettingsGroup>
-      <SettingsGroup title={text.danger}>
-        <SettingsRow label={text.remove} description={text.removeDesc} settingId="projects-remove">
-          <Button variant="danger" size="sm" icon={<Trash2 size={14} />} onPress={() => setDialog('delete')} data-testid="v3-projects-remove">{text.removeAction}</Button>
-        </SettingsRow>
-      </SettingsGroup>
+          )}
+        />
+        <SettingsLine
+          label={text.icon}
+          settingId="projects-icon"
+          fill
+          control={(
+            <div className="flex items-center gap-2">
+              <ProjectFavicon project={{ projectId: project.id, displayName: label }} className="t3-favicon--lg" />
+              <div className="min-w-0 flex-1">
+                <SettingsSelect
+                  label={text.iconColor}
+                  value={project.iconColor ? String(project.iconColor) : AUTO}
+                  testId="v3-projects-icon-color"
+                  options={[
+                    { value: AUTO, label: text.iconAuto, icon: <Swatch tone={autoLook.tone} /> },
+                    ...PROJECT_ICON_COLORS.map((tone) => ({ value: String(tone), label: `${text.iconColor} ${tone}`, icon: <Swatch tone={tone} /> }))
+                  ]}
+                  onChange={(key) => {
+                    const tone = key === AUTO ? undefined : Number(key)
+                    void run(() => patchProject(project.id, { iconColor: tone }))
+                  }}
+                />
+              </div>
+              <Input
+                size="sm"
+                className="w-14 shrink-0"
+                aria-label={text.iconText}
+                placeholder={autoLook.text}
+                value={iconText}
+                onChange={(event: ChangeEvent<HTMLInputElement>) => setIconText(normalizeIconText(event.target.value))}
+                onBlur={() => void saveIconText()}
+                onKeyDown={blurOnEnter}
+                data-testid="v3-projects-icon-text"
+              />
+            </div>
+          )}
+        />
+        <SettingsLine
+          label={text.folder}
+          description={(
+            <a
+              href={project.cwd}
+              className="inline-flex max-w-full items-center gap-1 font-mono text-foreground underline-offset-2 hover:underline"
+              title={text.reveal}
+              data-testid="v3-projects-folder-reveal"
+              onClick={(event) => {
+                event.preventDefault()
+                void window.yan.revealPath(project.cwd).catch((cause) => notify('error', String(cause)))
+              }}
+            >
+              <span className="truncate">{project.cwd}</span>
+              <FolderOpen className="size-3 shrink-0" aria-hidden="true" />
+            </a>
+          )}
+          settingId="projects-folder"
+          control={(
+            <>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={text.copyPath}
+                title={text.copyPath}
+                data-testid="v3-projects-folder-copy"
+                onClick={() => void navigator.clipboard.writeText(project.cwd).then(() => notify('info', text.copied), (cause) => notify('error', String(cause)))}
+              >
+                <Copy className="size-3.5" aria-hidden="true" />
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setDialog('directory')} data-testid="v3-projects-folder-change">{text.folderChange}</Button>
+            </>
+          )}
+        />
+        <SettingsLine
+          label={text.pin}
+          description={text.pinDesc}
+          settingId="projects-pin"
+          control={<SettingsSwitch label={text.pin} checked={project.pinned === true} disabled={busy} testId="v3-projects-pin" onChange={(on) => void run(() => patchProject(project.id, { pinned: on }))} />}
+        />
+        <SettingsLine
+          label={text.archive}
+          description={project.archived ? text.archivedDesc : text.archiveDesc}
+          settingId="projects-archive"
+          control={(
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(() => setProjectArchived(project.id, !project.archived), text.archiveFailed)} data-testid="v3-projects-archive">
+              {project.archived ? text.unarchive : text.archive}
+            </Button>
+          )}
+        />
+      </SettingsCard>
+      <SettingsCard title={text.danger}>
+        <SettingsLine
+          label={text.remove}
+          description={text.removeDesc}
+          settingId="projects-remove"
+          control={(
+            <Button variant="destructive-outline" size="sm" onClick={() => setDialog('delete')} data-testid="v3-projects-remove">
+              <Trash2 size={14} aria-hidden="true" />
+              {text.removeAction}
+            </Button>
+          )}
+        />
+      </SettingsCard>
       {dialog === 'directory' ? <ProjectDirectoryDialog project={project} onClose={() => setDialog(null)} /> : null}
       {dialog === 'delete' ? <ProjectDeleteDialog project={project} name={label} onClose={() => setDialog(null)} /> : null}
     </>
@@ -216,5 +262,5 @@ function ProjectDetail({ project, label, text }: { project: ProjectRecord; label
 }
 
 function Swatch({ tone }: { tone: number }): ReactElement {
-  return <span aria-hidden className="proj-swatch" style={{ backgroundColor: `var(--data-${tone})` }} />
+  return <span aria-hidden className="size-3 shrink-0 rounded-sm" style={{ backgroundColor: `var(--data-${tone})` }} />
 }

@@ -145,7 +145,6 @@ export function SessionSettings(): ReactElement {
             <SettingsSubLine
               settingId="session-keep-awake-battery"
               label={text.sessionKeepAwakeBattery}
-              description={text.sessionKeepAwakeBatteryDesc}
               control={
                 <SettingsSwitch
                   label={text.sessionKeepAwakeBattery}
@@ -312,7 +311,6 @@ export function SessionSettings(): ReactElement {
           <SettingsLine
             settingId="session-steering-mode"
             label={text.sessionSteeringMode}
-            description={text.sessionSteeringModeDesc}
             fill
             control={
               <SettingsSegmented
@@ -326,7 +324,6 @@ export function SessionSettings(): ReactElement {
           <SettingsLine
             settingId="session-follow-up-mode"
             label={text.sessionFollowUpMode}
-            description={text.sessionFollowUpModeDesc}
             fill
             control={
               <SettingsSegmented
