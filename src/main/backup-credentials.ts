@@ -21,8 +21,9 @@ export interface CredentialBundlePayload {
   vaultFiles: Record<string, string>
 }
 
-interface EncryptedEnvelope {
-  format: 'inkstone-credentials'
+// 口令加密信封：scrypt 派生密钥 + AES-256-GCM。凭据导出和便携版凭据锁共用
+export interface PassphraseEnvelope<F extends string = string> {
+  format: F
   version: 1
   kdf: 'scrypt'
   n: number
@@ -33,6 +34,8 @@ interface EncryptedEnvelope {
   tag: string
   ciphertext: string
 }
+
+type EncryptedEnvelope = PassphraseEnvelope<'inkstone-credentials'>
 
 const SCRYPT_N = 32768
 const SCRYPT_R = 8
@@ -48,19 +51,14 @@ function deriveKey(passphrase: string, salt: Buffer, n = SCRYPT_N, r = SCRYPT_R,
   })
 }
 
-export async function encryptCredentialBundle(payload: CredentialBundlePayload, passphrase: string): Promise<string> {
-  if (!passphrase || passphrase.length < 4) {
-    throw new Error(pick('加密凭据的口令至少需要 4 个字符', 'Credential encryption passphrase must be at least 4 characters'))
-  }
+export async function sealWithPassphrase<F extends string>(format: F, plaintext: Buffer, passphrase: string): Promise<PassphraseEnvelope<F>> {
   const salt = randomBytes(16)
   const iv = randomBytes(12)
   const key = await deriveKey(passphrase, salt)
   const cipher = createCipheriv('aes-256-gcm', key, iv)
-  const plaintext = Buffer.from(JSON.stringify(payload), 'utf8')
   const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()])
-  const tag = cipher.getAuthTag()
-  const envelope: EncryptedEnvelope = {
-    format: 'inkstone-credentials',
+  return {
+    format,
     version: 1,
     kdf: 'scrypt',
     n: SCRYPT_N,
@@ -68,9 +66,39 @@ export async function encryptCredentialBundle(payload: CredentialBundlePayload, 
     p: SCRYPT_P,
     salt: salt.toString('base64'),
     iv: iv.toString('base64'),
-    tag: tag.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
     ciphertext: encrypted.toString('base64')
   }
+}
+
+export function isPassphraseEnvelope(value: unknown, format: string): value is PassphraseEnvelope {
+  const envelope = value as Partial<PassphraseEnvelope> | null
+  return !!envelope && typeof envelope === 'object' &&
+    envelope.format === format &&
+    envelope.version === 1 &&
+    envelope.kdf === 'scrypt' &&
+    typeof envelope.salt === 'string' &&
+    typeof envelope.iv === 'string' &&
+    typeof envelope.tag === 'string' &&
+    typeof envelope.ciphertext === 'string'
+}
+
+// 口令不对或密文被改都会抛错（GCM 校验失败）
+export async function openWithPassphrase(envelope: PassphraseEnvelope, passphrase: string): Promise<Buffer> {
+  const n = typeof envelope.n === 'number' && envelope.n >= 16384 && envelope.n <= 262144 ? envelope.n : SCRYPT_N
+  const r = typeof envelope.r === 'number' && envelope.r >= 1 && envelope.r <= 32 ? envelope.r : SCRYPT_R
+  const p = typeof envelope.p === 'number' && envelope.p >= 1 && envelope.p <= 8 ? envelope.p : SCRYPT_P
+  const key = await deriveKey(passphrase, Buffer.from(envelope.salt, 'base64'), n, r, p)
+  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(envelope.iv, 'base64'))
+  decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'))
+  return Buffer.concat([decipher.update(Buffer.from(envelope.ciphertext, 'base64')), decipher.final()])
+}
+
+export async function encryptCredentialBundle(payload: CredentialBundlePayload, passphrase: string): Promise<string> {
+  if (!passphrase || passphrase.length < 4) {
+    throw new Error(pick('加密凭据的口令至少需要 4 个字符', 'Credential encryption passphrase must be at least 4 characters'))
+  }
+  const envelope: EncryptedEnvelope = await sealWithPassphrase('inkstone-credentials', Buffer.from(JSON.stringify(payload), 'utf8'), passphrase)
   return `${JSON.stringify(envelope, null, 2)}\n`
 }
 
@@ -78,31 +106,17 @@ export async function decryptCredentialBundle(text: string, passphrase: string):
   if (!passphrase) {
     throw new Error(pick('需要输入口令才能解密备份中的登录凭据', 'A passphrase is required to decrypt credentials in this backup'))
   }
-  let envelope: Partial<EncryptedEnvelope>
+  let envelope: unknown
   try {
-    envelope = JSON.parse(text) as Partial<EncryptedEnvelope>
+    envelope = JSON.parse(text)
   } catch {
     throw new Error(pick('凭据备份文件格式无效', 'Invalid encrypted credentials file'))
   }
-  if (
-    envelope.format !== 'inkstone-credentials' ||
-    envelope.version !== 1 ||
-    envelope.kdf !== 'scrypt' ||
-    typeof envelope.salt !== 'string' ||
-    typeof envelope.iv !== 'string' ||
-    typeof envelope.tag !== 'string' ||
-    typeof envelope.ciphertext !== 'string'
-  ) {
+  if (!isPassphraseEnvelope(envelope, 'inkstone-credentials')) {
     throw new Error(pick('凭据备份文件格式不受支持', 'Unsupported encrypted credentials format'))
   }
-  const n = typeof envelope.n === 'number' && envelope.n >= 16384 && envelope.n <= 262144 ? envelope.n : SCRYPT_N
-  const r = typeof envelope.r === 'number' && envelope.r >= 1 && envelope.r <= 32 ? envelope.r : SCRYPT_R
-  const p = typeof envelope.p === 'number' && envelope.p >= 1 && envelope.p <= 8 ? envelope.p : SCRYPT_P
   try {
-    const key = await deriveKey(passphrase, Buffer.from(envelope.salt, 'base64'), n, r, p)
-    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(envelope.iv, 'base64'))
-    decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'))
-    const decrypted = Buffer.concat([decipher.update(Buffer.from(envelope.ciphertext, 'base64')), decipher.final()])
+    const decrypted = await openWithPassphrase(envelope, passphrase)
     const payload = JSON.parse(decrypted.toString('utf8')) as Partial<CredentialBundlePayload>
     if (payload.version !== 1 || !payload.vaultFiles || typeof payload.vaultFiles !== 'object' || Array.isArray(payload.vaultFiles)) {
       throw new Error('Invalid payload')

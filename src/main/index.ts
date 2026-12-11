@@ -177,7 +177,8 @@ import { refreshManagedGit } from './git-runtime'
 import { applyBundledSearchTools } from './search-tools'
 import { registerGitRuntimeIpc } from './ipc/git-runtime-ipc'
 import { cachedTitlesSync, primeCachedTitles } from './title'
-import { startDailyCredentialSweep, sweepCredentialFiles } from './credential-vault'
+import { plaintextCredentialsRequested, portableCredentialLock, setAsideLockedCredentials, startDailyCredentialSweep, sweepCredentialFiles } from './credential-vault'
+import { unlockPortableCredentials } from './portable-unlock-window'
 import { sweepStaleTemps } from './stale-temp-sweep'
 import { moveLegacyState } from './legacy-state'
 import { purgeSessionSideData } from './session-side-data'
@@ -2976,6 +2977,23 @@ app.whenReady().then(async () => {
   })
   await storageMoveReady
   try { releaseDesktopDataRoot = await lockDataRoot(YAN_DIR); ownsDataRoot = true } catch (error) { exitReason = 'data-root-lock'; reportMainError('data-root-writer', error); dialog.showErrorBox(pick('砚无法启动', 'Inkstone failed to start'), `${error instanceof Error ? error.message : String(error)}\n\n${appLogNote()}`); app.exit(1); return }
+  // 便携版：凭据用密码加密，先解锁（第一次设密码）再启动其余部分；没解锁前读写凭据都会等着，不会写明文
+  const credentialLock = portableCredentialLock
+  let disposeUnlockWindow = (): void => undefined
+  if (credentialLock && (!plaintextCredentialsRequested() || await credentialLock.exists())) {
+    let unlocked = false
+    try {
+      const outcome = await unlockPortableCredentials(credentialLock, () => setAsideLockedCredentials(credentialLock))
+      if (outcome.ok) {
+        unlocked = true
+        disposeUnlockWindow = outcome.dispose
+      }
+    } catch (error) {
+      reportMainError('credential-lock', error)
+      dialog.showErrorBox(pick('砚无法启动', 'Inkstone failed to start'), `${error instanceof Error ? error.message : String(error)}\n\n${appLogNote()}`)
+    }
+    if (!unlocked) { exitReason = 'credential-lock'; app.exit(0); return }
+  }
   refreshPackageProjectRoots(await getSettings())
   if (!IS_PORTABLE) registerDeepLinkProtocol(app, { isPackaged: app.isPackaged, execPath: process.execPath, appPath: process.argv[1] })
   registerHtmlArtifactProtocol()
@@ -3105,6 +3123,7 @@ app.whenReady().then(async () => {
   attention?.ensureTray()
   await pinnedGuardReady
   createWindow()
+  disposeUnlockWindow()
 
   auxWindows = createAuxWindows({
     preloadPath: () => join(__dirname_, '../preload/index.cjs'),

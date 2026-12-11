@@ -558,7 +558,72 @@ async function vaultTests(ok, compile, root) {
   ok(v.credentialFilesIn(dir).map((path) => path.slice(dir.length + 1)).sort().join(',') === 'api-keys.json,codex-accounts.json,image-config.json,oauth-accounts.json,relay-bridge.json,search-config.json', '启动迁移覆盖的凭据文件清单')
   ok(v.plaintextCredentialsRequested({ YAN_PLAINTEXT_CREDENTIALS: '1' }, [], false) && !v.plaintextCredentialsRequested({}, [], false) && !v.plaintextCredentialsRequested({ YAN_PLAINTEXT_CREDENTIALS: '0' }, [], false), 'YAN_PLAINTEXT_CREDENTIALS=1 打开明文模式')
   ok(v.plaintextCredentialsRequested({}, ['electron', '.', '--yan-plaintext-credentials'], false) && v.plaintextCredentialsRequested({}, ['--yan-plaintext-credentials=1'], false) && !v.plaintextCredentialsRequested({}, ['--yan-plaintext-credentials=0'], false), '命令行参数 --yan-plaintext-credentials 同样打开明文模式')
-  ok(v.plaintextCredentialsRequested({}, [], true), '便携版默认不加密')
+  ok(!v.plaintextCredentialsRequested({}, []), '便携版不再默认明文：只有明确要求才用明文')
+}
+
+async function portableLockTests(ok, compile, root) {
+  const dir = join(root, 'portable')
+  await mkdir(dir, { recursive: true })
+  const v = await compile(null, {
+    stdin: { contents: "export * from './src/main/credential-vault'; export { CredentialLock, MIN_PASSWORD_LENGTH } from './src/main/portable-credential-lock'", resolveDir: process.cwd(), loader: 'ts' },
+    plugins: [electronStub]
+  })
+  const lines = []
+  const lock = new v.CredentialLock(dir)
+  const vault = v.createCredentialVault({ cipher: lock.cipher(), plaintext: () => false, log: (_file, line) => lines.push(line), plaintextBackups: false })
+  const apiKeys = join(dir, 'api-keys.json')
+  await writeFile(apiKeys, '{"openai":"sk-secret-portable"}')
+
+  let writeDone = false
+  const pendingWrite = vault.write(join(dir, 'search-config.json'), '{"key":"search-secret"}').then(() => { writeDone = true })
+  await new Promise((done) => setTimeout(done, 50))
+  ok(!writeDone && !(await exists(join(dir, 'search-config.json'))), '没解锁前写入在等，不会先写出明文文件')
+
+  ok(!(await lock.exists()), '第一次启动没有锁文件，要先设密码')
+  ok(await errorOf(() => lock.setup('short')) !== null, `密码少于 ${v.MIN_PASSWORD_LENGTH} 位拒绝`)
+  await lock.setup('correct horse')
+  await pendingWrite
+  const search = await readFile(join(dir, 'search-config.json'), 'utf8')
+  const lockText = await readFile(join(dir, 'credential-lock.json'), 'utf8')
+  const keyId = JSON.parse(lockText).keyId
+  ok(search.startsWith(`inkstone-sealed:v1:${keyId}:`) && !search.includes('search-secret'), '等着的写入用密码锁加密，带锁的 keyId', search.slice(0, 40))
+  ok(!lockText.includes('correct horse') && JSON.parse(lockText).unlockers[0].envelope.kdf === 'scrypt', '锁文件里没有密码原文，数据密钥用 scrypt 派生的密钥包着')
+
+  await vault.sweep(v.credentialFilesIn(dir), { countStart: false })
+  const sealedKeys = await readFile(apiKeys, 'utf8')
+  ok(sealedKeys.startsWith(`inkstone-sealed:v1:${keyId}:`) && !sealedKeys.includes('sk-secret'), '启动迁移把原来的明文凭据加密')
+  ok(!(await readdir(dir)).some((name) => name.includes('.plaintext-')), '便携版迁移不留明文备份')
+  ok(lines.some((line) => line.startsWith('sealed ')), '迁移写日志')
+
+  const again = new v.CredentialLock(dir)
+  const vault2 = v.createCredentialVault({ cipher: again.cipher(), plaintext: () => false, log: () => undefined, plaintextBackups: false })
+  ok((await again.unlock('wrong password')).ok === false && (await again.unlock('wrong password')).reason === 'wrong-password' && !again.isUnlocked(), '密码不对解不开')
+  ok((await again.unlock('correct horse')).ok && (await vault2.read(apiKeys)) === '{"openai":"sk-secret-portable"}', '下次启动输对密码就能读（模拟换电脑：只靠锁文件和密码）')
+
+  const damaged = new v.CredentialLock(join(root, 'portable-damaged'))
+  await mkdir(join(root, 'portable-damaged'), { recursive: true })
+  await writeFile(damaged.file, '{"format":"inkstone-credential-lock"')
+  ok((await damaged.unlock('correct horse')).reason === 'damaged', '锁文件坏了能分辨出来')
+
+  const otherFile = join(dir, 'oauth-accounts.json')
+  await writeFile(otherFile, `inkstone-sealed:v1:pw-000000000000:${createHash('sha256').update('AAAA').digest('hex').slice(0, 16)}:AAAA\n`)
+  const moved = await v.setAsideLockedCredentials(again, dir)
+  const names = await readdir(dir)
+  ok(moved.length === 2 && !(await exists(apiKeys)) && !(await exists(join(dir, 'search-config.json'))) && names.some((name) => name.startsWith('api-keys.json.locked-')), '忘记密码：用这把锁加密的凭据改名移到一边，不删除', moved.join(','))
+  ok(await exists(otherFile), '别的密钥加密的文件不动')
+  ok(!(await again.exists()) && names.some((name) => name.startsWith('credential-lock.json.forgotten-')) && !again.isUnlocked(), '锁文件改名留着，回到未解锁状态等重设')
+  await again.setup('new password 2')
+  await vault2.write(apiKeys, '{"openai":"sk-new"}')
+  const newKeyId = JSON.parse(await readFile(join(dir, 'credential-lock.json'), 'utf8')).keyId
+  ok(newKeyId !== keyId && (await readFile(apiKeys, 'utf8')).startsWith(`inkstone-sealed:v1:${newKeyId}:`) && (await vault2.read(apiKeys)) === '{"openai":"sk-new"}', '重设密码后新填的凭据用新锁加密')
+  const oldKeyFile = names.find((name) => name.startsWith('api-keys.json.locked-'))
+  const oldLock = names.find((name) => name.startsWith('credential-lock.json.forgotten-'))
+  const recovered = new v.CredentialLock(join(root, 'portable-recover'))
+  await mkdir(join(root, 'portable-recover'), { recursive: true })
+  await writeFile(recovered.file, await readFile(join(dir, oldLock), 'utf8'))
+  await writeFile(join(root, 'portable-recover', 'api-keys.json'), await readFile(join(dir, oldKeyFile), 'utf8'))
+  const vault3 = v.createCredentialVault({ cipher: recovered.cipher(), plaintext: () => false, log: () => undefined, plaintextBackups: false })
+  ok((await recovered.unlock('correct horse')).ok && (await vault3.read(join(root, 'portable-recover', 'api-keys.json'))) === '{"openai":"sk-secret-portable"}', '想起旧密码时，把移开的文件和锁文件换回来还能解开')
 }
 
 async function retentionTests(ok, compile, root) {
@@ -746,4 +811,5 @@ await runSuite(import.meta.url, async (ok, compile) => {
   await storeTests(ok, compile, root)
   await vaultTests(ok, compile, root)
   await retentionTests(ok, compile, root)
+  await portableLockTests(ok, compile, root)
 })
