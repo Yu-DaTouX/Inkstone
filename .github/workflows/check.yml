@@ -49,3 +49,11 @@ jobs:
             node "scripts/test-$name.mjs"
             echo "::endgroup::"
           done
+
+      - name: Mobile unit tests
+        run: |
+          for file in scripts/test-mobile-*.mjs; do
+            echo "::group::$file"
+            node "$file"
+            echo "::endgroup::"
+          done
