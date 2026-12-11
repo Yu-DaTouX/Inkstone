@@ -42,14 +42,14 @@ export default async function run({ cdp, box, newSession, turn, check, waitFor, 
   await sleep(1200)
   const switchState = await ev(`(() => {
     const node = document.querySelector('[data-testid="v3-session-quota-auto-resume"]')
-    const input = node?.querySelector('input') ?? node
+    const toggle = node?.querySelector('[role="switch"]')
     const row = node?.closest('[data-setting-id]')
     const rect = row?.getBoundingClientRect()
-    return node ? { checked: input?.checked, visible: !!rect && rect.height > 0 } : null
+    return node ? { checked: toggle?.getAttribute('aria-checked') === 'true', visible: !!rect && rect.height > 0 } : null
   })()`)
   check('设置页有默认关闭的自动续跑开关', switchState?.visible === true && switchState.checked === false, switchState)
   await shot('quota-auto-resume-setting')
-  await ev(`document.querySelector('[data-testid="v3-session-quota-auto-resume"] input')?.click()`)
+  await ev(`document.querySelector('[data-testid="v3-session-quota-auto-resume"] [role="switch"]')?.click()`)
   await waitFor(`window.__yanStore.getState().settings?.quotaAutoResume === true`)
   check('打开开关后写入设置', true)
   await ev(`window.__yanStore.getState().closeSettings()`)

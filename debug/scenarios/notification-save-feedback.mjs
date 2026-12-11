@@ -5,12 +5,12 @@ export const meta = { description: '通知设置保存失败时原值保留，�
 export default async function run({ cdp, check, waitFor, shot, sleep }) {
   const ev = cdp.evaluate
   const section = '[data-testid="v3-notifications-settings"]'
-  const toggle = '[data-testid="v3-notif-system"] input'
+  const toggle = '[data-testid="v3-notif-system"] [role="switch"]'
   const toggleSystem = async () => {
     await ev(`document.querySelector('${toggle}').focus()`)
     await press(cdp, 'Space')
   }
-  const volume = '[data-testid="v3-notif-volume"] .ui-slider__track'
+  const volume = '[data-testid="v3-notif-volume"] [data-slot="slider-control"]'
   const output = '[data-setting-id="notifications-volume"] output'
   const error = (which) => `[data-setting-id="notifications-${which}"] [role="alert"]`
   const exists = (selector) => `!!document.querySelector(${JSON.stringify(selector)})`
@@ -32,7 +32,7 @@ export default async function run({ cdp, check, waitFor, shot, sleep }) {
     }})
   })()`)
   await toggleSystem()
-  check('系统提醒写入失败只提示对应开关，原值不变', await ev(`${exists(error('system'))} && document.querySelectorAll('${section} [role="alert"]').length === 1 && !document.querySelector('${toggle}').checked`))
+  check('系统提醒写入失败只提示对应开关，原值不变', await ev(`${exists(error('system'))} && document.querySelectorAll('${section} [role="alert"]').length === 1 && document.querySelector('${toggle}').getAttribute('aria-checked') === 'false'`))
   await click(cdp, volume)
   check('音量失败退回已保存的 20%，在音量行提示', await ev(`${exists(error('volume'))} && document.querySelector('${output}').textContent === '20%'`))
   await shot('notifications-save-failure')

@@ -9,8 +9,9 @@ import { THINKING_LEVELS } from '../../../../../shared/thinking-levels'
 import { useI18n, useT } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { levelLabel } from '../../../patterns/ThinkingBadge'
-import { Button, ListBoxItem, Notice, Select, Switch } from '../../../ui'
+import { Button, ListBoxItem, Notice, Select } from '../../../ui'
 import { SettingsGroup, SettingsRow, Segmented, type SegmentedOption } from '../root/controls'
+import { SettingsCard, SettingsInlineAlert, SettingsLine, SettingsSegmented, SettingsSelect, SettingsSubLine, SettingsSwitch, type ChoiceOption } from '../coss/kit'
 import { piNativeText, type PiNativeText } from './pi-native-text'
 
 const RETRY_COUNTS = [1, 3, 5, 10]
@@ -90,6 +91,11 @@ function PiNativeError({ error }: { error: string }): ReactElement | null {
   ) : null
 }
 
+function PiNativeInlineError({ error }: { error: string }): ReactElement | null {
+  return error ? <SettingsInlineAlert>{error}</SettingsInlineAlert> : null
+}
+
+// 重试次数、首次等待各有 4 个以上取值，按版式规则用下拉
 export function PiRetryDetailRows({
   state,
   text,
@@ -103,24 +109,38 @@ export function PiRetryDetailRows({
   if (!settings) return null
   return (
     <>
-      <SettingsRow nested settingId="session-retry-count" label={text.retryCount} description={`${text.retryCountDesc} ${text.effectNote}`}>
-        <Segmented
-          label={text.retryCount}
-          value={String(settings.retryMaxRetries)}
-          disabled={disabled}
-          options={numberOptions(withCurrent(RETRY_COUNTS, settings.retryMaxRetries), text.retryTimes, 'v3-pi-retry-count')}
-          onChange={(value) => void state.patch({ retryMaxRetries: Number(value) })}
-        />
-      </SettingsRow>
-      <SettingsRow nested settingId="session-retry-delay" label={text.retryDelay} description={`${text.retryDelayDesc} ${text.effectNote}`}>
-        <Segmented
-          label={text.retryDelay}
-          value={String(settings.retryBaseDelayMs)}
-          disabled={disabled}
-          options={numberOptions(withCurrent(RETRY_DELAYS, settings.retryBaseDelayMs), (ms) => durationLabel(text, ms), 'v3-pi-retry-delay')}
-          onChange={(value) => void state.patch({ retryBaseDelayMs: Number(value) })}
-        />
-      </SettingsRow>
+      <SettingsSubLine
+        settingId="session-retry-count"
+        label={text.retryCount}
+        description={`${text.retryCountDesc} ${text.effectNote}`}
+        fill
+        control={
+          <SettingsSelect
+            label={text.retryCount}
+            value={String(settings.retryMaxRetries)}
+            disabled={disabled}
+            options={numberOptions(withCurrent(RETRY_COUNTS, settings.retryMaxRetries), text.retryTimes, 'v3-pi-retry-count')}
+            testId="v3-pi-retry-count"
+            onChange={(value) => void state.patch({ retryMaxRetries: Number(value) })}
+          />
+        }
+      />
+      <SettingsSubLine
+        settingId="session-retry-delay"
+        label={text.retryDelay}
+        description={`${text.retryDelayDesc} ${text.effectNote}`}
+        fill
+        control={
+          <SettingsSelect
+            label={text.retryDelay}
+            value={String(settings.retryBaseDelayMs)}
+            disabled={disabled}
+            options={numberOptions(withCurrent(RETRY_DELAYS, settings.retryBaseDelayMs), (ms) => durationLabel(text, ms), 'v3-pi-retry-delay')}
+            testId="v3-pi-retry-delay"
+            onChange={(value) => void state.patch({ retryBaseDelayMs: Number(value) })}
+          />
+        }
+      />
     </>
   )
 }
@@ -232,53 +252,76 @@ function ModelThinkingLevels({ state, text }: { state: PiNativeSettingsState; te
 
 export function PiSessionGroups({ state, text }: { state: PiNativeSettingsState; text: PiNativeText }): ReactElement | null {
   const settings = state.settings
-  if (!settings) return <PiNativeError error={state.error} />
-  const cacheOptions: SegmentedOption<PiCacheWarming>[] = [
+  if (!settings) return <PiNativeInlineError error={state.error} />
+  const cacheOptions: ChoiceOption<PiCacheWarming>[] = [
     { value: 'off', label: text.cacheOff, testId: 'v3-pi-cache-off' },
     { value: 'streaming', label: text.cacheStreaming, testId: 'v3-pi-cache-streaming' },
     { value: 'idle', label: text.cacheIdle, testId: 'v3-pi-cache-idle' }
   ]
   return (
     <>
-      <SettingsGroup title={text.requests} description={text.effectNote}>
-        <SettingsRow settingId="session-idle-timeout" label={text.idleTimeout} description={text.idleTimeoutDesc}>
-          <Segmented
-            label={text.idleTimeout}
-            value={String(settings.httpIdleTimeoutMs)}
-            options={numberOptions(withCurrent(IDLE_TIMEOUTS, settings.httpIdleTimeoutMs), (ms) => durationLabel(text, ms), 'v3-pi-idle')}
-            onChange={(value) => void state.patch({ httpIdleTimeoutMs: Number(value) })}
-          />
-        </SettingsRow>
-        <SettingsRow settingId="session-cache-warming" label={text.cacheWarming} description={text.cacheWarmingDesc}>
-          <Segmented
-            label={text.cacheWarming}
-            value={settings.cacheWarming}
-            options={cacheOptions}
-            onChange={(value) => void state.patch({ cacheWarming: value })}
-          />
-        </SettingsRow>
-      </SettingsGroup>
+      <SettingsCard title={text.requests} description={text.effectNote}>
+        <SettingsLine
+          settingId="session-idle-timeout"
+          label={text.idleTimeout}
+          description={text.idleTimeoutDesc}
+          fill
+          control={
+            <SettingsSelect
+              label={text.idleTimeout}
+              value={String(settings.httpIdleTimeoutMs)}
+              options={numberOptions(withCurrent(IDLE_TIMEOUTS, settings.httpIdleTimeoutMs), (ms) => durationLabel(text, ms), 'v3-pi-idle')}
+              testId="v3-pi-idle"
+              onChange={(value) => void state.patch({ httpIdleTimeoutMs: Number(value) })}
+            />
+          }
+        />
+        <SettingsLine
+          settingId="session-cache-warming"
+          label={text.cacheWarming}
+          description={text.cacheWarmingDesc}
+          fill
+          control={
+            <SettingsSegmented
+              label={text.cacheWarming}
+              value={settings.cacheWarming}
+              options={cacheOptions}
+              onChange={(value) => void state.patch({ cacheWarming: value })}
+            />
+          }
+        />
+      </SettingsCard>
 
-      <SettingsGroup title={text.images} description={text.effectNote}>
-        <SettingsRow settingId="session-images-resize" label={text.imagesAutoResize} description={text.imagesAutoResizeDesc}>
-          <Switch
-            aria-label={text.imagesAutoResize}
-            isSelected={settings.imagesAutoResize}
-            onChange={(on) => void state.patch({ imagesAutoResize: on })}
-            data-testid="v3-pi-images-resize"
-          />
-        </SettingsRow>
-        <SettingsRow settingId="session-images-block" label={text.imagesBlock} description={text.imagesBlockDesc}>
-          <Switch
-            aria-label={text.imagesBlock}
-            isSelected={settings.imagesBlockImages}
-            onChange={(on) => void state.patch({ imagesBlockImages: on })}
-            data-testid="v3-pi-images-block"
-          />
-        </SettingsRow>
-      </SettingsGroup>
+      <SettingsCard title={text.images} description={text.effectNote}>
+        <SettingsLine
+          settingId="session-images-resize"
+          label={text.imagesAutoResize}
+          description={text.imagesAutoResizeDesc}
+          control={
+            <SettingsSwitch
+              label={text.imagesAutoResize}
+              checked={settings.imagesAutoResize}
+              onChange={(on) => void state.patch({ imagesAutoResize: on })}
+              testId="v3-pi-images-resize"
+            />
+          }
+        />
+        <SettingsLine
+          settingId="session-images-block"
+          label={text.imagesBlock}
+          description={text.imagesBlockDesc}
+          control={
+            <SettingsSwitch
+              label={text.imagesBlock}
+              checked={settings.imagesBlockImages}
+              onChange={(on) => void state.patch({ imagesBlockImages: on })}
+              testId="v3-pi-images-block"
+            />
+          }
+        />
+      </SettingsCard>
 
-      <PiNativeError error={state.error} />
+      <PiNativeInlineError error={state.error} />
     </>
   )
 }
@@ -325,23 +368,33 @@ export function PiShareDestinationGroup({ title }: { title?: string }): ReactEle
   const { lang } = useI18n()
   const text = piNativeText(lang)
   const state = usePiNativeSettings(text)
-  if (!state.settings) return <PiNativeError error={state.error} />
-  const options: SegmentedOption<PiShareDestination>[] = [
+  if (!state.settings) return <PiNativeInlineError error={state.error} />
+  const options: ChoiceOption<PiShareDestination>[] = [
     { value: 'auto', label: text.shareAuto, testId: 'v3-pi-share-auto' },
     { value: 'gist', label: text.shareGist, testId: 'v3-pi-share-gist' },
     { value: 'radius', label: text.shareRadius, testId: 'v3-pi-share-radius' }
   ]
   return (
-    <SettingsGroup title={title ?? text.share}>
-      <SettingsRow settingId="data-share-destination" label={text.share} description={text.shareDesc}>
-        <Segmented
-          label={text.share}
-          value={state.settings.sessionShareDestination}
-          options={options}
-          onChange={(value) => void state.patch({ sessionShareDestination: value })}
-        />
-      </SettingsRow>
-      <PiNativeError error={state.error} />
-    </SettingsGroup>
+    <SettingsCard title={title ?? text.share}>
+      <SettingsLine
+        settingId="data-share-destination"
+        label={text.share}
+        description={
+          <>
+            {text.shareDesc}
+            <PiNativeInlineError error={state.error} />
+          </>
+        }
+        fill
+        control={
+          <SettingsSegmented
+            label={text.share}
+            value={state.settings.sessionShareDestination}
+            options={options}
+            onChange={(value) => void state.patch({ sessionShareDestination: value })}
+          />
+        }
+      />
+    </SettingsCard>
   )
 }

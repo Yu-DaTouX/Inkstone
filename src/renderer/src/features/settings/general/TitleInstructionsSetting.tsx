@@ -1,8 +1,7 @@
 import { useState, type ReactElement } from 'react'
 import { useI18n } from '../../../i18n'
 import { useStore } from '../../../state/store'
-import { TextField } from '../../../ui'
-import { SettingsRow } from '../root/controls'
+import { SettingsLine, SettingsText } from '../coss/kit'
 import { generalText } from './general-text'
 
 const MAX_CHARS = 300
@@ -27,19 +26,22 @@ export function TitleInstructionsSetting(): ReactElement {
   }
 
   return (
-    <SettingsRow settingId="session-title-instructions" label={text.sessionTitleInstructions} description={text.sessionTitleInstructionsDesc}>
-      <TextField
-        aria-label={text.sessionTitleInstructions}
-        value={draft ?? saved}
-        placeholder={text.sessionTitleInstructionsPlaceholder}
-        maxLength={MAX_CHARS}
-        onChange={setDraft}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.target instanceof HTMLInputElement) event.target.blur()
-        }}
-        data-testid="v3-session-title-instructions"
-      />
-    </SettingsRow>
+    <SettingsLine
+      settingId="session-title-instructions"
+      label={text.sessionTitleInstructions}
+      description={text.sessionTitleInstructionsDesc}
+      fill
+      control={
+        <SettingsText
+          label={text.sessionTitleInstructions}
+          value={draft ?? saved}
+          placeholder={text.sessionTitleInstructionsPlaceholder}
+          maxLength={MAX_CHARS}
+          onChange={setDraft}
+          onCommit={commit}
+          testId="v3-session-title-instructions"
+        />
+      }
+    />
   )
 }

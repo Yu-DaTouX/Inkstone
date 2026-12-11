@@ -14,7 +14,6 @@ const [ZH, EN] = defineLabels({
   appearanceSendKeyCtrl: ['Ctrl+Enter', 'Ctrl+Enter'],
 
   sessionContextLede: ['对所有会话生效。', 'Applies to all sessions.'],
-  sessionKeepAwakeBatteryOff: ['需先开启上一项。', 'Turn on the option above first.'],
   sessionAutoArchive: ['自动归档闲置会话', 'Archive idle sessions'],
   sessionAutoArchiveDesc: ['可在「已归档」找回。', 'Find them under Archived.'],
   sessionCompress: ['压缩已归档会话文件', 'Compress archived session files'],
@@ -53,7 +52,6 @@ const [ZH, EN] = defineLabels({
   sessionPromptSuggestionsDesc: ['回复后多发一次短请求，给出灰字建议。', 'One short extra request after each reply for a grey suggestion.'],
   sessionPromptSuggestionsLocal: ['本地模型也预测', 'Local models too'],
   sessionPromptSuggestionsLocalDesc: ['默认跳过，避免占用本机显卡。', 'Skipped by default to keep the GPU free.'],
-  sessionPromptSuggestionsLocalOff: ['先打开上面的「预测下一句」', 'Turn on the suggestion above first.'],
   sessionResponseDetail: ['回复详细程度', 'Response detail'],
   sessionUserAddress: ['你的称呼', 'Your name'],
   sessionUserAddressDesc: ['优先用作侧栏名称。留空时，侧栏显示 GitHub 用户名或「本机」。',

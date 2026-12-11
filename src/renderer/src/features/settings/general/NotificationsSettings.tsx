@@ -3,11 +3,10 @@ import { Volume2 } from '../../../ui/icons'
 import { useI18n, useT } from '../../../i18n'
 import type { SoundEvent, SoundSettings } from '../../../../../shared/ipc'
 import { useStore } from '../../../state/store'
-import { Button, IconButton, Notice, Switch } from '../../../ui'
 import { previewSound } from '../../../lib/sound'
 import { generalText } from './general-text'
 import { DEFAULT_SOUND_SETTINGS, mergeSound } from './general-model'
-import { SettingsGroup, SettingsRange, SettingsRow } from '../root/controls'
+import { Button, SettingsCard, SettingsInlineAlert, SettingsLine, SettingsSlider, SettingsSubLine, SettingsSwitch } from '../coss/kit'
 import { settingsText } from '../settings-text'
 
 const EVENT_KEYS: readonly { id: SoundEvent; textKey: 'notifEventDone' | 'notifEventQuestion' | 'notifEventError' }[] = [
@@ -54,7 +53,7 @@ export function NotificationsSettings(): ReactElement {
   const description = (row: SoundRow, detail?: string): ReactNode => failed[row] ? (
     <>
       {detail}
-      <Notice variant="hint" tone="fail" compact>{t('state.error.settingsSaveFailed')}</Notice>
+      <SettingsInlineAlert>{t('state.error.settingsSaveFailed')}</SettingsInlineAlert>
     </>
   ) : detail
 
@@ -69,95 +68,121 @@ export function NotificationsSettings(): ReactElement {
 
   return (
     <section className="settings-section" data-testid="v3-notifications-settings">
-      <SettingsGroup title={labels.groupNotifSound}>
-        <SettingsRow settingId="notifications-sound" label={text.notifSound} description={description('enabled', text.notifSoundDesc)}>
-          <Switch
-            aria-label={text.notifSound}
-            isSelected={sound.enabled}
-            onChange={(on) => void write('enabled', { enabled: on })}
-            data-testid="v3-notif-sound"
-          />
-        </SettingsRow>
-
-        <SettingsRow nested settingId="notifications-volume" label={text.notifVolume} description={description('volume')}>
-          <div data-no-peek style={{ display: 'contents' }}>
-          <SettingsRange
-            label={text.notifVolume}
-            min={0}
-            max={1}
-            step={0.05}
-            value={shown}
-            format={(value) => `${Math.round(value * 100)}%`}
-            unit="fraction"
-            disabled={!sound.enabled}
-            testId="v3-notif-volume"
-            onChange={setDraft}
-            onChangeEnd={commitVolume}
-          />
-          </div>
-        </SettingsRow>
-
-        <SettingsRow
+      <SettingsCard title={labels.groupNotifSound}>
+        <SettingsLine
+          settingId="notifications-sound"
+          label={text.notifSound}
+          description={description('enabled', text.notifSoundDesc)}
+          control={
+            <SettingsSwitch
+              label={text.notifSound}
+              checked={sound.enabled}
+              onChange={(on) => void write('enabled', { enabled: on })}
+              testId="v3-notif-sound"
+            />
+          }
+          subOpen={sound.enabled}
+          sub={
+            <SettingsSubLine
+              settingId="notifications-volume"
+              label={text.notifVolume}
+              description={description('volume')}
+              fill
+              control={
+                <SettingsSlider
+                  label={text.notifVolume}
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={shown}
+                  format={(value) => `${Math.round(value * 100)}%`}
+                  disabled={!sound.enabled}
+                  testId="v3-notif-volume"
+                  onChange={setDraft}
+                  onChangeEnd={commitVolume}
+                />
+              }
+            />
+          }
+        />
+        <SettingsLine
           settingId="notifications-system"
           label={text.notifSystem}
           description={description('notifications', text.notifSystemDesc)}
-        >
-          <Switch
-            aria-label={text.notifSystem}
-            isSelected={sound.notifications}
-            onChange={(on) => void write('notifications', { notifications: on })}
-            data-testid="v3-notif-system"
-          />
-        </SettingsRow>
-
-        <SettingsRow settingId="notifications-test" label={text.notifSystemTestLabel} description={text.notifSystemHelp}>
-          <Button
-            variant="secondary"
-            data-testid="v3-notif-system-test"
-            onPress={() =>
-              void window.yan
-                .notifyAttention({ kind: 'question', title: text.notifSystemTestLabel, body: text.notifSystemHelp, ...modelRef() })
-                .catch((error) => notify('error', String(error)))
-            }
-          >
-            {text.notifSystemTest}
-          </Button>
-        </SettingsRow>
-      </SettingsGroup>
-
-      <SettingsGroup title={labels.groupNotifEvents}>
-        {EVENT_KEYS.map((event) => (
-          <SettingsRow key={event.id} settingId={`notifications-event-${event.id}`} label={text[event.textKey]} description={description(event.id)}>
-            <IconButton
-              aria-label={`${text.notifPreview} · ${text[event.textKey]}`}
-              isDisabled={!sound.enabled}
-              data-testid={`v3-notif-preview-${event.id}`}
-              onPress={() => previewSound(event.id, sound.volume)}
-            >
-              <Volume2 size={16} />
-            </IconButton>
-            <Switch
-              aria-label={text[event.textKey]}
-              isSelected={sound.events?.[event.id] ?? true}
-              isDisabled={!sound.enabled}
-              onChange={(on) => void write(event.id, { events: { ...sound.events, [event.id]: on } })}
-              data-testid={`v3-notif-event-${event.id}`}
+          control={
+            <SettingsSwitch
+              label={text.notifSystem}
+              checked={sound.notifications}
+              onChange={(on) => void write('notifications', { notifications: on })}
+              testId="v3-notif-system"
             />
-          </SettingsRow>
+          }
+        />
+        <SettingsLine
+          settingId="notifications-test"
+          label={text.notifSystemTestLabel}
+          description={text.notifSystemHelp}
+          control={
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="v3-notif-system-test"
+              onClick={() =>
+                void window.yan
+                  .notifyAttention({ kind: 'question', title: text.notifSystemTestLabel, body: text.notifSystemHelp, ...modelRef() })
+                  .catch((error) => notify('error', String(error)))
+              }
+            >
+              {text.notifSystemTest}
+            </Button>
+          }
+        />
+      </SettingsCard>
+
+      <SettingsCard title={labels.groupNotifEvents}>
+        {EVENT_KEYS.map((event) => (
+          <SettingsLine
+            key={event.id}
+            settingId={`notifications-event-${event.id}`}
+            label={text[event.textKey]}
+            description={description(event.id)}
+            control={
+              <>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`${text.notifPreview} · ${text[event.textKey]}`}
+                  disabled={!sound.enabled}
+                  data-testid={`v3-notif-preview-${event.id}`}
+                  onClick={() => previewSound(event.id, sound.volume)}
+                >
+                  <Volume2 size={14} />
+                </Button>
+                <SettingsSwitch
+                  label={text[event.textKey]}
+                  checked={sound.events?.[event.id] ?? true}
+                  disabled={!sound.enabled}
+                  onChange={(on) => void write(event.id, { events: { ...sound.events, [event.id]: on } })}
+                  testId={`v3-notif-event-${event.id}`}
+                />
+              </>
+            }
+          />
         ))}
-        <SettingsRow
+        <SettingsLine
           settingId="session-subagent-notify"
           label={text.sessionSubagentNotify}
           description={text.sessionSubagentNotifyDesc}
-        >
-          <Switch
-            aria-label={text.sessionSubagentNotify}
-            isSelected={subagentNotify}
-            onChange={(on) => void patchSettings({ subagentNotify: on })}
-            data-testid="v3-session-subagent-notify"
-          />
-        </SettingsRow>
-      </SettingsGroup>
+          control={
+            <SettingsSwitch
+              label={text.sessionSubagentNotify}
+              checked={subagentNotify}
+              onChange={(on) => void patchSettings({ subagentNotify: on })}
+              testId="v3-session-subagent-notify"
+            />
+          }
+        />
+      </SettingsCard>
     </section>
   )
 }
