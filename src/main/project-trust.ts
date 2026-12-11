@@ -3,7 +3,7 @@ import { readFile, rename, mkdir, realpath, stat, open, unlink } from 'node:fs/p
 import { randomUUID } from 'node:crypto'
 import { join, resolve, isAbsolute } from 'node:path'
 import { PI_AGENT_DIR } from './paths'
-import { projectTrustedFrom } from './compaction'
+import { closestProjectTrustMatch, projectTrustedFrom } from './compaction'
 import { withPiSettingsFileLock } from './pi-settings-file-lock'
 
 export const TRUST_FILE_NAME = 'trust.json'
@@ -38,11 +38,11 @@ async function readDefaultTrust(): Promise<unknown> {
   }
 }
 
-function tableEntry(table: Record<string, unknown>, path: string): string | null {
+function tableEntry(table: Record<string, unknown>, path: string): { key: string; trusted: boolean; distance: number } | null {
   let cur = norm(path)
-  for (;;) {
-    const hit = Object.keys(table).find((k) => norm(k) === cur)
-    if (hit) return hit
+  for (let distance = 0; ; distance += 1) {
+    const key = Object.keys(table).find((k) => norm(k) === cur)
+    if (key) return { key, trusted: table[key] === true, distance }
     const idx = cur.lastIndexOf('/')
     if (idx <= 0) return null
     cur = cur.slice(0, idx)
@@ -52,11 +52,11 @@ function tableEntry(table: Record<string, unknown>, path: string): string | null
 export async function trustStatus(cwd: string): Promise<TrustStatus> {
   const abs = resolve(cwd)
   const table = await readTable()
-  // 写入时用的是真实路径（setTrust 里 realpath），所以经符号链接或联接打开的目录也要按真实路径再查一次，
-  // 否则克隆时记下的「不信任」会被当成没记过，再被自动信任覆盖
+  // 写入时用的是真实路径（setTrust 里 realpath），所以经符号链接或联接打开的目录也要按真实路径查；
+  // 两种写法都命中时取离目录最近的一条，免得链接路径上层的「信任」盖过克隆时记下的「不信任」
   const real = await realpath(abs).catch(() => abs)
-  const hit = tableEntry(table, abs) ?? (real !== abs ? tableEntry(table, real) : null)
-  if (hit) return { cwd: abs, trusted: table[hit] === true, entry: hit }
+  const hit = closestProjectTrustMatch([tableEntry(table, abs), real !== abs ? tableEntry(table, real) : null])
+  if (hit) return { cwd: abs, trusted: hit.trusted, entry: hit.key }
   return { cwd: abs, trusted: projectTrustedFrom(table, abs, await readDefaultTrust()), entry: null }
 }
 
