@@ -11,7 +11,9 @@ import {
 import { useEffect, useId, useRef, useState } from 'react'
 import { useT } from '@/i18n'
 import { useQueueAdapter, type QueueRow } from '@/t3/adapters/composer-queue'
-import { Button, IconButton, Focusable, Menu, MenuItem, MenuSeparator, MenuTrigger, Popover, TooltipTrigger, Tooltip, TooltipHint } from '../../../ui'
+import { Button, IconButton, Focusable, TooltipTrigger, Tooltip, TooltipHint } from '../../../ui'
+import { Button as CossButton } from '../../../ui-coss/button'
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '../../../ui-coss/menu'
 import { cx } from '@/ui/cx'
 import { stripImageLegend } from '../../../features/composer/image-refs'
 import './QueuedRunsControl.css'
@@ -129,38 +131,26 @@ export function QueuedRunsControl({ className }: { className?: string }) {
             <PencilIcon />
           </IconButton>
         </span>
-        <MenuTrigger>
-          <IconButton data-t3-btn variant="ghost" size="md" data-testid="queue-actions" aria-label={t('queue.actions')}>
-            <EllipsisVerticalIcon />
-          </IconButton>
-          <Popover placement="top end" offset={4}>
-            <Menu
-              aria-label={t('queue.actions')}
-              autoFocus="first"
-              disabledKeys={[...(row.canMoveUp ? [] : ['up']), ...(row.canMoveDown ? [] : ['down'])]}
-              onAction={(key) => {
-                if (key === 'up') queue.move(row, 'up')
-                else if (key === 'down') queue.move(row, 'down')
-                else if (key === 'retract') queue.retract(row)
-                else if (key === 'delete') queue.drop(row)
-              }}
-            >
-              <MenuItem id="up" textValue={t('queue.moveUp')}>
-                {t('queue.moveUp')}
-              </MenuItem>
-              <MenuItem id="down" textValue={t('queue.moveDown')}>
-                {t('queue.moveDown')}
-              </MenuItem>
-              <MenuSeparator />
-              <MenuItem id="retract" textValue={t('queue.retract')} data-testid="queue-retract">
-                {t('queue.retract')}
-              </MenuItem>
-              <MenuItem id="delete" textValue={t('queue.delete')} tone="danger" data-testid="queue-delete">
-                {t('queue.delete')}
-              </MenuItem>
-            </Menu>
-          </Popover>
-        </MenuTrigger>
+        <Menu>
+          <MenuTrigger render={<CossButton data-t3-btn variant="ghost" size="icon-xs" data-testid="queue-actions" aria-label={t('queue.actions')} />}>
+            <EllipsisVerticalIcon className="size-4" />
+          </MenuTrigger>
+          <MenuPopup side="top" align="end" aria-label={t('queue.actions')}>
+            <MenuItem id="up" disabled={!row.canMoveUp} onClick={() => queue.move(row, 'up')}>
+              {t('queue.moveUp')}
+            </MenuItem>
+            <MenuItem id="down" disabled={!row.canMoveDown} onClick={() => queue.move(row, 'down')}>
+              {t('queue.moveDown')}
+            </MenuItem>
+            <MenuSeparator />
+            <MenuItem id="retract" data-testid="queue-retract" onClick={() => queue.retract(row)}>
+              {t('queue.retract')}
+            </MenuItem>
+            <MenuItem id="delete" tone="danger" data-testid="queue-delete" onClick={() => queue.drop(row)}>
+              {t('queue.delete')}
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
       </>
     )
 
