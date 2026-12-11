@@ -99,10 +99,15 @@ export function Entry({
       ))}
     </span>
   ) : undefined
-  const side = actions != null || control != null ? (
-    <span className="flex items-center gap-1">
-      {actions}
-      {control != null ? <span className="ms-1 inline-flex">{control}</span> : null}
+  // 状态标识放在右侧控件列的最左边：整页每一行的标识都从同一条竖线开始，和名字长短无关
+  const hasBadge = badge != null && badge !== false
+  const side = hasBadge || actions != null || control != null ? (
+    <span className="flex w-full min-w-0 items-center gap-1">
+      {hasBadge ? <span className="flex min-w-0 items-center gap-1" data-entry-badge="">{badge}</span> : null}
+      <span className="ms-auto flex shrink-0 items-center gap-1">
+        {actions}
+        {control != null ? <span className="ms-1 inline-flex">{control}</span> : null}
+      </span>
     </span>
   ) : undefined
   const body = Children.toArray(children).length > 0 ? children : undefined
@@ -129,7 +134,6 @@ export function Entry({
           ) : (
             <span className="truncate" title={nameTitle}>{name}</span>
           )}
-          {badge}
         </span>
       }
       description={description}
