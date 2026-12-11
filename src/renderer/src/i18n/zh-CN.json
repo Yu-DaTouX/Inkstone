@@ -500,6 +500,8 @@
   "picker.effortHint.xhigh": "更长的思考，更慢、更耗 token。",
   "picker.effortHint.max": "用满思考预算，最慢也最贵。",
   "picker.speed.fast": "快速",
+  "picker.speed.label": "速度",
+  "picker.speed.standard": "标准",
   "pkg.attach": "图片附件",
   "pkg.attachClean": "清理",
   "pkg.attachCleanNote": "清理的图片会移到系统回收站，可从回收站恢复。",
