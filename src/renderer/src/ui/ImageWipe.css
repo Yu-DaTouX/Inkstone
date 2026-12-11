@@ -51,16 +51,14 @@
   .ui-image-wipe__label[data-side='after'] { inset-inline-end: var(--s-8); }
 
   .ui-image-wipe__thumb {
-    top: 50%;
     width: var(--s-20);
     height: var(--s-24);
     border-radius: var(--r-full);
-    transform: translate(-50%, -50%);
     background: var(--surface);
     box-shadow: var(--ring-line2), var(--shadow-sm);
   }
 
-  .ui-image-wipe__thumb[data-focus-visible] { box-shadow: var(--ring-focus); }
+  .ui-image-wipe__thumb:has(:focus-visible) { box-shadow: var(--ring-focus); }
 
   .ui-image-wipe--frameless {
     display: grid;

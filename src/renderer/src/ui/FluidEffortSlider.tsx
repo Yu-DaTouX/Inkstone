@@ -1,6 +1,5 @@
 import type { CSSProperties } from 'react'
-import { SliderThumb, SliderTrack } from 'react-aria-components'
-import { Slider } from './Slider'
+import { Slider } from '@base-ui/react/slider'
 import { FlipText } from './FlipText'
 import { useEffortSlider, type EffortSliderProps } from './useEffortSlider'
 import './FluidEffortSlider.css'
@@ -22,29 +21,28 @@ export function FluidEffortSlider(props: EffortSliderProps) {
           <FlipText text={props.labelOf(shown)} position={shownIndex} />
         </span>
       </div>
-      <Slider
-        aria-label={props.label}
-        minValue={0}
-        maxValue={last}
+      <Slider.Root
+        className="ui-fluid-effort__slider"
+        min={0}
+        max={last}
         step={1}
         value={index}
-        isDisabled={disabled}
-        onChange={previewIndex}
-        onChangeEnd={commitIndex}
+        disabled={disabled}
+        onValueChange={(next) => previewIndex(next)}
+        onValueCommitted={(next) => commitIndex(next)}
       >
-        <div className="ui-slider__row">
-          <span ref={probeRef} className="ui-fluid-effort__probe" aria-hidden="true" />
-          <SliderTrack ref={trackRef} className="ui-slider__track ui-fluid-effort__track" data-composer-effort-slider="true">
-            <canvas ref={canvasRef} className="ui-fluid-effort__field" aria-hidden="true" />
-            <SliderThumb
-              index={0}
-              inputRef={inputRef}
-              aria-label={props.label}
-              className="ui-slider__thumb ui-fluid-effort__thumb"
-            />
-          </SliderTrack>
-        </div>
-      </Slider>
+        <span ref={probeRef} className="ui-fluid-effort__probe" aria-hidden="true" />
+        <Slider.Control ref={trackRef} className="ui-fluid-effort__track" data-composer-effort-slider="true">
+          <canvas ref={canvasRef} className="ui-fluid-effort__field" aria-hidden="true" />
+          <Slider.Thumb
+            index={0}
+            inputRef={inputRef}
+            aria-label={props.label}
+            getAriaValueText={() => props.labelOf(current)}
+            className="ui-fluid-effort__thumb"
+          />
+        </Slider.Control>
+      </Slider.Root>
       <div className="ui-fluid-effort__stops" onPointerLeave={() => setHovered(null)}>
         {levels.map((level, i) => (
           <button
