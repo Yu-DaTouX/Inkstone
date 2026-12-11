@@ -12,12 +12,11 @@ import { SearchApiSection } from './SearchSection'
 import { AndroidSection } from './AndroidSection'
 import { useI18n } from '../../../i18n'
 import { useVoicePluginInstalled } from '../../../state/installed-plugins'
-import { SettingsAdvanced } from '../root/controls'
+import { SettingsCard, SettingsFold } from '../coss/kit'
 import { settingsText } from '../settings-text'
 import { getSettingsRequest, subscribeSettingsRequest } from '../root/deep-link'
 import { getSettingReveal, requestSettingReveal, subscribeSettingReveal } from '../search/search-model'
 import { CAPABILITIES_TABS, type CapabilitiesTabId } from '../types'
-import './capabilities.css'
 
 export type { CapabilitiesTabId }
 const LEGACY_TAB: Record<string, CapabilitiesTabId> = { skills: 'skills', mcp: 'mcp', tools: 'tools', voice: 'tools', market: 'market', android: 'tools' }
@@ -57,7 +56,7 @@ export function CapabilitiesSettings({ tab, onTabChange }: CapabilitiesSettingsP
 
   return (
     <ConfirmProvider>
-      <div className="caps-root caps-tabpanel" data-testid="caps-settings" data-tab={tab}>
+      <div className="flex min-w-0 flex-col gap-6" data-testid="caps-settings" data-tab={tab}>
         {tab === 'skills' ? (
           <>
             <SkillsSection />
@@ -81,13 +80,15 @@ function ToolsTab(): ReactElement {
   const { lang } = useI18n()
   return (
     <>
-      <ComputerUseSection />
-      <AgentToolSwitches />
+      <SettingsCard>
+        <ComputerUseSection />
+        <AgentToolSwitches />
+      </SettingsCard>
       {voiceInstalled ? <VoiceSections advanced={settingsText(lang).advanced} /> : (
-        <SettingsAdvanced label={settingsText(lang).advanced} testId="caps-tools-advanced">
+        <SettingsFold label={settingsText(lang).advanced} testId="caps-tools-advanced">
           <SearchApiSection />
           <AndroidSection />
-        </SettingsAdvanced>
+        </SettingsFold>
       )}
     </>
   )
@@ -98,13 +99,13 @@ function VoiceSections({ advanced }: { advanced: string }): ReactElement {
   return (
     <>
       <VoiceStatusPanel voice={voice} />
-      <SettingsAdvanced label={advanced} testId="caps-tools-advanced">
+      <SettingsFold label={advanced} testId="caps-tools-advanced">
         <SearchApiSection />
         <AndroidSection />
         <div data-setting-id="caps-tools-voice-setup">
           <VoiceSetupPanel voice={voice} />
         </div>
-      </SettingsAdvanced>
+      </SettingsFold>
     </>
   )
 }
