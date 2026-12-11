@@ -3,15 +3,10 @@ import { Bot, ChevronDown, GitMerge, MessageSquareText, MoreHorizontal, Pencil, 
 import {
   Badge,
   Button,
-  IconButton,
-  Menu,
-  MenuItem,
-  MenuSeparator,
-  MenuTrigger,
   MiddleTruncate,
-  Notice,
-  Popover
+  Notice
 } from '../../ui'
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '../../ui-coss/menu'
 import { Button as CossButton } from '../../ui-coss/button'
 import { Textarea } from '../../ui-coss/textarea'
 import { CheckboxField, ConfirmDialog, FormDialog, FormDialogBody, FormDialogFooter, FormDialogText, SegmentedChoice } from '../../ui-coss/form-dialogs'
@@ -112,55 +107,57 @@ export function PrActionBar({ cwd, detail, text, action, pending, onPendingChang
           {pending.length ? <Badge tone="accent">{pending.length}</Badge> : null}
         </Button>
       ) : null}
-      <MenuTrigger>
-        <Button size="sm" variant="ghost" icon={<Bot size={14} aria-hidden />} trailingIcon={<ChevronDown size={12} aria-hidden />} data-testid="gh-pr-agent">
+      <Menu>
+        <MenuTrigger render={<CossButton size="2xs" variant="ghost" data-testid="gh-pr-agent" />}>
+          <Bot size={14} aria-hidden />
           {text.agent.menu}
-        </Button>
-        <Popover placement="bottom start">
-          <Menu aria-label={text.agent.menu} onAction={(key) => handOff(String(key) as AgentTask)}>
-            <MenuItem id="explain" description={text.agent.explainHint} data-testid="gh-pr-agent-explain">
-              {text.agent.explain}
-            </MenuItem>
-            <MenuItem
-              id="fix-checks"
-              description={text.agent.fixChecksHint}
-              isDisabled={failedChecksOf(detail.checkItems).length === 0}
-              disabledReason={text.agent.fixChecksNone}
-              trailingValue={failedChecksOf(detail.checkItems).length ? <Badge tone="fail">{failedChecksOf(detail.checkItems).length}</Badge> : undefined}
-              data-testid="gh-pr-agent-fix"
-            >
-              {text.agent.fixChecks}
-            </MenuItem>
-            <MenuItem id="respond-reviews" description={text.agent.respondHint} data-testid="gh-pr-agent-respond">
-              {text.agent.respond}
-            </MenuItem>
-          </Menu>
-        </Popover>
-      </MenuTrigger>
-      <MenuTrigger>
-        <IconButton size="sm" variant="ghost" aria-label={text.status.more} isDisabled={busy} data-testid="gh-pr-more">
+          <ChevronDown size={12} className="size-3" aria-hidden />
+        </MenuTrigger>
+        <MenuPopup aria-label={text.agent.menu}>
+          <MenuItem id="explain" description={text.agent.explainHint} data-testid="gh-pr-agent-explain" onClick={() => handOff('explain')}>
+            {text.agent.explain}
+          </MenuItem>
+          <MenuItem
+            id="fix-checks"
+            description={text.agent.fixChecksHint}
+            disabled={failedChecksOf(detail.checkItems).length === 0}
+            disabledReason={text.agent.fixChecksNone}
+            trailingValue={failedChecksOf(detail.checkItems).length ? <Badge tone="fail">{failedChecksOf(detail.checkItems).length}</Badge> : undefined}
+            data-testid="gh-pr-agent-fix"
+            onClick={() => handOff('fix-checks')}
+          >
+            {text.agent.fixChecks}
+          </MenuItem>
+          <MenuItem id="respond-reviews" description={text.agent.respondHint} data-testid="gh-pr-agent-respond" onClick={() => handOff('respond-reviews')}>
+            {text.agent.respond}
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
+      <Menu>
+        <MenuTrigger
+          disabled={busy}
+          render={<CossButton size="icon-2xs" variant="ghost" aria-label={text.status.more} title={text.status.more} data-testid="gh-pr-more" />}
+        >
           <MoreHorizontal size={14} aria-hidden />
-        </IconButton>
-        <Popover placement="bottom end">
-          <Menu aria-label={text.status.more} onAction={(key) => runMore(String(key))}>
-            {detail.state === 'draft' ? <MenuItem id="ready">{text.status.ready}</MenuItem> : null}
-            {detail.state === 'open' ? <MenuItem id="draft">{text.status.toDraft}</MenuItem> : null}
-            {detail.state === 'closed' ? <MenuItem id="reopen">{text.status.reopen}</MenuItem> : null}
-            <MenuItem id="checkout" data-testid="gh-pr-checkout-local">{text.status.checkout}</MenuItem>
-            <MenuSeparator />
-            {open ? (
-              <MenuItem id="close" tone="danger" data-testid="gh-pr-close">
-                {text.status.close}
-              </MenuItem>
-            ) : null}
-            {detail.state === 'merged' || detail.state === 'closed' ? (
-              <MenuItem id="delete-branch" tone="danger" data-testid="gh-pr-delete-branch">
-                {text.status.deleteBranchAction}
-              </MenuItem>
-            ) : null}
-          </Menu>
-        </Popover>
-      </MenuTrigger>
+        </MenuTrigger>
+        <MenuPopup align="end" aria-label={text.status.more}>
+          {detail.state === 'draft' ? <MenuItem id="ready" onClick={() => runMore('ready')}>{text.status.ready}</MenuItem> : null}
+          {detail.state === 'open' ? <MenuItem id="draft" onClick={() => runMore('draft')}>{text.status.toDraft}</MenuItem> : null}
+          {detail.state === 'closed' ? <MenuItem id="reopen" onClick={() => runMore('reopen')}>{text.status.reopen}</MenuItem> : null}
+          <MenuItem id="checkout" data-testid="gh-pr-checkout-local" onClick={() => runMore('checkout')}>{text.status.checkout}</MenuItem>
+          {open || detail.state === 'merged' || detail.state === 'closed' ? <MenuSeparator /> : null}
+          {open ? (
+            <MenuItem id="close" tone="danger" data-testid="gh-pr-close" onClick={() => runMore('close')}>
+              {text.status.close}
+            </MenuItem>
+          ) : null}
+          {detail.state === 'merged' || detail.state === 'closed' ? (
+            <MenuItem id="delete-branch" tone="danger" data-testid="gh-pr-delete-branch" onClick={() => runMore('delete-branch')}>
+              {text.status.deleteBranchAction}
+            </MenuItem>
+          ) : null}
+        </MenuPopup>
+      </Menu>
       {open && notes.length ? (
         <ul className="gh-pr-act__reasons ui-meta-text" data-testid="gh-pr-merge-reasons" data-merge-state={detail.mergeState || undefined}>
           {notes.map((reason) => (
