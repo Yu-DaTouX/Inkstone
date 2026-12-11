@@ -4,24 +4,11 @@ import { credentialVaultMessage } from '../../../../../shared/credential-vault'
 import { useI18n, useT } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { refreshModelsAfterRestart } from '../../../state/refresh-models'
-import {
-  Badge,
-  Button,
-  CollapsibleChevron,
-  ConfirmDialog,
-  EmptyState,
-  Kbd,
-  Notice,
-  settingCardClass,
-  Spinner,
-  StatusDot,
-  TextField,
-  TooltipText,
-  type BadgeTone,
-  Switch
-} from '../../../ui'
+import { ConfirmDialog } from '../../../ui'
+import { ChevronRight, KeyRound, Info, RefreshCw, Trash2 } from '../../../ui/icons'
+import { Spinner } from '../../../ui-coss/spinner'
 import { canRemoveCredential, credentialFromEnv, entryState, type ServiceState } from './models-model'
-import { SettingsAdvanced, SettingsGroup, SettingsReveal, SettingsRow } from '../root/controls'
+import { Badge, Button, Input, SettingsAlert, SettingsCard, SettingsEmpty, SettingsFold, SettingsKeys, SettingsLine, SettingsPath, SettingsReveal, SettingsSwitch } from '../coss/kit'
 import { settingsText } from '../settings-text'
 import { PiThinkingLevelsGroup } from '../general/PiNativeSettings'
 import { AntigravitySettingsRow } from './AntigravitySettingsRow'
@@ -36,15 +23,9 @@ import { ImageGenerationSettings } from './ImageGenerationSettings'
 import { ModelVisibilityGroup } from './ModelVisibilityGroup'
 import { useModelsText } from './models-text'
 import { OAuthPanel, PROVIDER_HINT, PROVIDER_NAME, authIdOf, readableAuthError, useProviderAuth } from './provider-auth'
-import '../capabilities/capabilities.css'
 import './models-settings.css'
 
 const EMPTY: never[] = []
-
-function stateTone(state: ServiceState): BadgeTone {
-  if (state === 'ready') return 'ok'
-  return 'neutral'
-}
 
 export function ModelsSettings(): ReactElement {
   const t = useT()
@@ -267,262 +248,249 @@ export function ModelsSettings(): ReactElement {
     const editingThis = editing === p.id
     const fromEnv = credentialFromEnv(p)
     const activeOauth = oauth?.provider === p.id
+    const locked = busy || codexLogging || !!oauth
+    const keyPool = acceptsKey ? pools[authIdOf(p)] ?? [] : []
+    const envNote = p.envShadowed ? text('envShadowed') : p.envVar && !fromEnv ? `${t('auth.orEnv')} ${p.envVar}` : null
+    const body = editingThis || (!isKey && accounts.length > 0) || keyPool.length > 0 || activeOauth || (p.id === 'openai-codex' && codexLogging)
     return (
-      <div className="ms-service" key={p.id} data-testid={`ms-service-${p.id}`}>
-        <div className="ms-service-main">
-          <span className="ms-service-head">
-            <span className="ms-service-name">{providerName(p)}</span>
-            {state === 'ready' && fromEnv ? (
-              <TooltipText tooltip={text('envActive')} tooltipDetail={p.envVar ? <code>{p.envVar}</code> : undefined}>
-                <Badge tone={stateTone(state)}>{stateLabel(state)}</Badge>
-              </TooltipText>
-            ) : state === 'ready' ? <Badge tone={stateTone(state)}>{stateLabel(state)}</Badge> : null}
+      <SettingsLine
+        key={p.id}
+        testId={`ms-service-${p.id}`}
+        label={
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <span className="truncate">{providerName(p)}</span>
+            {state === 'ready' ? (
+              <Badge variant="success" size="sm" title={fromEnv ? `${text('envActive')}${p.envVar ? ` ${p.envVar}` : ''}` : undefined}>
+                {stateLabel(state)}
+              </Badge>
+            ) : null}
+            {envNote ? (
+              <span className="inline-flex text-muted-foreground" title={envNote} aria-label={envNote} role="img">
+                <Info className="size-3" aria-hidden="true" />
+              </span>
+            ) : null}
           </span>
-          {providerHint(p) ? <p className="ms-service-hint">{providerHint(p)}</p> : null}
-        </div>
-        {(p.envVar && !fromEnv) || p.envShadowed ? (
-          <div className="ms-service-detail">
-            {p.envVar && !fromEnv ? <p className="ms-service-env">{t('auth.orEnv')} <code>{p.envVar}</code></p> : null}
-            {p.envShadowed ? <p className="ms-service-env">{text('envShadowed')}</p> : null}
-          </div>
-        ) : null}
-
-        <div className="ms-service-actions">
-          {editingThis ? (
-            <div className="ms-key-edit">
-              {acceptsKey ? (
-                <TextField
-                  className="ms-key-edit-label"
-                  aria-label={text('keyLabelPlaceholder')}
-                  value={labelDraft}
-                  onChange={setLabelDraft}
-                  placeholder={text('keyLabelPlaceholder')}
-                  maxLength={40}
-                  isDisabled={busy}
-                />
-              ) : null}
-              <TextField
-                className="ms-key-edit-input"
-                aria-label={providerName(p)}
-                type="password"
-                autoComplete="off"
-                value={draft}
-                onChange={setDraft}
-                placeholder={t('auth.pasteKey')}
-                isDisabled={busy}
-                autoFocus
-              />
-              <Button
-                variant="primary"
-                isDisabled={busy || !draft.trim()}
-                onPress={() => void saveKey()}
-              >
-                {t('auth.save')}
-              </Button>
-              <Button
-                variant="secondary"
-                isDisabled={busy}
-                onPress={auth.cancelEdit}
-              >
-                {t('ui.cancel')}
-              </Button>
-            </div>
-          ) : (
+        }
+        description={providerHint(p) || undefined}
+        control={
+          editingThis ? undefined : (
             <>
-              {state === 'ready' && canRemoveCredential(p) ? (
-                <Button
-                  variant="secondary"
-                  isDisabled={busy || codexLogging || !!oauth}
-                  aria-label={`${t('auth.signOut')} · ${providerName(p)}`}
-                  data-testid={`ms-remove-${p.id}`}
-                  onPress={() => setPendingRemove(p)}
-                >
-                  {t('auth.signOut')}
-                </Button>
+              {!isKey && state === 'missing' ? (
+                <span className="inline-flex items-center gap-1 text-muted-foreground text-xs" title={t('auth.cmdTip')}>
+                  <SettingsKeys keys={['pi', '/login']} />
+                </span>
               ) : null}
               {acceptsKey && state !== 'unknown' ? (
-                <Button
-                  variant="secondary"
-                  isDisabled={busy || codexLogging || !!oauth}
-                  aria-label={`${text('addKey')} · ${providerName(p)}`}
-                  data-testid={`ms-set-${p.id}`}
-                  onPress={() => auth.beginEdit(p.id)}
-                >
+                <Button variant="outline" size="sm" disabled={locked} aria-label={`${text('addKey')} · ${providerName(p)}`} data-testid={`ms-set-${p.id}`} onClick={() => auth.beginEdit(p.id)}>
                   {text('addKey')}
                 </Button>
               ) : null}
               {!isKey && (state === 'loginable' || (p.inAppLogin && state === 'ready')) ? (
                 loginInProgress(p) ? (
-                  <Button
-                    variant="secondary"
-                    aria-label={`${t('ui.cancel')} · ${providerName(p)}`}
-                    data-testid={`ms-login-cancel-${p.id}`}
-                    onPress={() => auth.cancelLogin(p)}
-                  >
+                  <Button variant="outline" size="sm" aria-label={`${t('ui.cancel')} · ${providerName(p)}`} data-testid={`ms-login-cancel-${p.id}`} onClick={() => auth.cancelLogin(p)}>
                     {t('ui.cancel')}
                   </Button>
                 ) : (
                   <Button
-                    variant="secondary"
-                    isDisabled={busy || codexLogging || !!oauth}
+                    variant="outline"
+                    size="sm"
+                    disabled={locked}
                     aria-label={`${state === 'ready' || accounts.length > 0 ? text('addAccount') : t('auth.loginInApp')} · ${providerName(p)}`}
                     data-testid={`ms-login-${p.id}`}
-                    onPress={() => void startLogin(p)}
+                    onClick={() => void startLogin(p)}
                   >
                     {state === 'ready' || accounts.length > 0 ? text('addAccount') : t('auth.loginInApp')}
                   </Button>
                 )
               ) : null}
-              {!isKey && state === 'missing' ? (
-                <TooltipText className="ms-cli" tooltip={t('auth.cmdTip')}>
-                  <Kbd>pi</Kbd>
-                  <span aria-hidden>→</span>
-                  <Kbd>/login</Kbd>
-                </TooltipText>
+              {state === 'ready' && canRemoveCredential(p) ? (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  disabled={locked}
+                  aria-label={`${t('auth.signOut')} · ${providerName(p)}`}
+                  title={t('auth.signOut')}
+                  data-testid={`ms-remove-${p.id}`}
+                  onClick={() => setPendingRemove(p)}
+                >
+                  <Trash2 className="size-3.5" aria-hidden="true" />
+                </Button>
               ) : null}
             </>
-          )}
-        </div>
-
-        {!isKey && accounts.length > 0 ? (
-          <SubscriptionAccountList
-            provider={p.id === 'openai-codex' ? 'codex' : p.id}
-            name={providerName(p)}
-            accounts={accounts}
-            disabled={busy || codexLogging || !!oauth || !!pendingRemove}
-            onSwitch={(account) => void actOnAccount(p.id, account, 'switch')}
-            onRemove={(account) => void actOnAccount(p.id, account, 'remove')}
-            onRename={p.id === 'openai-codex' ? undefined : (account, label) => void actOnAccount(p.id, account, 'rename', label)}
-          />
-        ) : null}
-        {acceptsKey && (pools[authIdOf(p)]?.length ?? 0) > 0 ? (
-          <ApiKeyList provider={authIdOf(p)} keys={pools[authIdOf(p)] ?? []} disabled={busy || editingThis || codexLogging || !!oauth || !!pendingRemove} onDone={keyListDone} />
-        ) : null}
-        {activeOauth ? <OAuthPanel provider={p.id} events={oauth?.events ?? EMPTY} t={t} /> : null}
-        {p.id === 'openai-codex' && codexLogging ? (
-          <p className="ms-service-warn" data-testid="ms-codex-waiting">
-            <Spinner label={t('auth.loginWaiting')} /> {t('auth.loginWaiting')}
-          </p>
-        ) : null}
-      </div>
+          )
+        }
+        body={
+          body ? (
+            <>
+              {editingThis ? (
+                <form
+                  className="flex flex-wrap items-center gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    if (draft.trim()) void saveKey()
+                  }}
+                >
+                  {acceptsKey ? (
+                    <Input className="w-40" aria-label={text('keyLabelPlaceholder')} value={labelDraft} onChange={(event) => setLabelDraft(event.target.value)} placeholder={text('keyLabelPlaceholder')} maxLength={40} disabled={busy} />
+                  ) : null}
+                  <Input
+                    className="min-w-48 flex-1"
+                    aria-label={providerName(p)}
+                    type="password"
+                    autoComplete="off"
+                    value={draft}
+                    onChange={(event) => setDraft(event.target.value)}
+                    placeholder={p.envVar ? `${t('auth.pasteKey')} · ${p.envVar}` : t('auth.pasteKey')}
+                    disabled={busy}
+                    autoFocus
+                  />
+                  <Button type="submit" size="sm" disabled={busy || !draft.trim()}>
+                    {t('auth.save')}
+                  </Button>
+                  <Button variant="ghost" size="sm" disabled={busy} onClick={auth.cancelEdit}>
+                    {t('ui.cancel')}
+                  </Button>
+                </form>
+              ) : null}
+              {!isKey && accounts.length > 0 ? (
+                <SubscriptionAccountList
+                  provider={p.id === 'openai-codex' ? 'codex' : p.id}
+                  name={providerName(p)}
+                  accounts={accounts}
+                  disabled={locked || !!pendingRemove}
+                  onSwitch={(account) => void actOnAccount(p.id, account, 'switch')}
+                  onRemove={(account) => void actOnAccount(p.id, account, 'remove')}
+                  onRename={p.id === 'openai-codex' ? undefined : (account, label) => void actOnAccount(p.id, account, 'rename', label)}
+                />
+              ) : null}
+              {keyPool.length > 0 ? (
+                <ApiKeyList provider={authIdOf(p)} keys={keyPool} disabled={locked || editingThis || !!pendingRemove} onDone={keyListDone} />
+              ) : null}
+              {activeOauth ? <OAuthPanel provider={p.id} events={oauth?.events ?? EMPTY} t={t} /> : null}
+              {p.id === 'openai-codex' && codexLogging ? (
+                <p className="m-0 flex items-center gap-2 text-muted-foreground text-xs" data-testid="ms-codex-waiting">
+                  <Spinner className="size-3.5" /> {t('auth.loginWaiting')}
+                </p>
+              ) : null}
+            </>
+          ) : undefined
+        }
+      />
     )
   }
 
+  const tone = (kind: 'ok' | 'fail' | 'info'): 'success' | 'error' | 'info' => (kind === 'ok' ? 'success' : kind === 'fail' ? 'error' : 'info')
+
   return (
-    <section className="settings-section ms-page" aria-label={text('title')}>
-      {msg ? (
-        <Notice tone={msg.kind} className="ms-msg">
-          {msg.text}
-        </Notice>
-      ) : null}
+    <section className="settings-section flex flex-col gap-6" aria-label={text('title')}>
+      {msg ? <SettingsAlert tone={tone(msg.kind)}>{msg.text}</SettingsAlert> : null}
       {Object.keys(vaultErrors).length ? (
-        <Notice tone="fail" className="ms-msg ms-vault-error" title={text('vaultError')} data-testid="ms-vault-error">
+        <SettingsAlert tone="error" testId="ms-vault-error">
+          <p className="m-0 font-medium">{text('vaultError')}</p>
           {[...new Set(Object.values(vaultErrors))].map((line) => (
-            <p key={line}>{line}</p>
+            <p className="m-0" key={line}>{line}</p>
           ))}
-        </Notice>
+        </SettingsAlert>
       ) : null}
 
-      <div className="ms-overview" role="group" aria-label={text('title')} data-testid="ms-services">
-        <div className="ms-status">
-          <span className="ms-status-count" data-testid="ms-status-count">
-            <StatusDot kind={readyCount > 0 ? 'ok' : 'idle'} />
-            <span className="ms-status-num ui-num" aria-hidden="true">{`${readyCount}/${authProviders.length}`}</span>
-            <span aria-hidden="true">{text('statusReady')}</span>
+      <div className="flex flex-col gap-2 px-1" role="group" aria-label={text('title')} data-testid="ms-services">
+        <div className="flex items-center gap-3">
+          <span className="inline-flex items-center gap-2 text-sm" data-testid="ms-status-count">
+            <span className={readyCount > 0 ? 'size-2 rounded-full bg-success' : 'size-2 rounded-full bg-input'} aria-hidden="true" />
+            <span className="font-medium tabular-nums" aria-hidden="true">{`${readyCount}/${authProviders.length}`}</span>
+            <span className="text-muted-foreground" aria-hidden="true">{text('statusReady')}</span>
             <span className="sr-only">{t('auth.summary', { ready: readyCount, total: authProviders.length })}</span>
           </span>
-          <span className="ms-safety" data-testid="ms-file-info">
+          <span className="flex-1" data-testid="ms-file-info">
             {fileInfo ? (
-              <span className="ms-file">
-                <span className="ms-file-sep" aria-hidden="true">{' \u00b7 '}</span>
-                <Button
-                  variant="plain"
-                  size="micro"
-                  className="ms-file-link"
-                  tooltip={
-                    <span className="ms-file-tip">
-                      {fileInfo.path}
-                      {' · '}
-                      {fileInfo.exists ? t(fileInfo.count === 1 ? 'auth.entry' : 'auth.entries', { n: fileInfo.count }) : t('auth.noFile')}
-                    </span>
-                  }
-                  aria-expanded={showPath}
-                  data-testid="ms-file-link"
-                  onPress={() => setShowPath((v) => !v)}
-                >
-                  {text('credentialFile')}
-                </Button>
-              </span>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 text-muted-foreground text-xs underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:underline"
+                title={`${fileInfo.path} · ${fileInfo.exists ? t(fileInfo.count === 1 ? 'auth.entry' : 'auth.entries', { n: fileInfo.count }) : t('auth.noFile')}`}
+                aria-expanded={showPath}
+                data-testid="ms-file-link"
+                onClick={() => setShowPath((v) => !v)}
+              >
+                <KeyRound className="size-3" aria-hidden="true" />
+                {text('credentialFile')}
+              </button>
             ) : null}
           </span>
           <Button
-            variant="secondary"
-            className="ms-status-action"
-            isDisabled={checking}
+            variant="ghost"
+            size="icon-sm"
+            disabled={checking}
+            aria-label={checking ? t('auth.checking') : t('auth.recheck')}
+            title={checking ? t('auth.checking') : t('auth.recheck')}
             data-testid="ms-recheck"
             data-setting-id="models-recheck"
-            onPress={() => void recheck()}
+            onClick={() => void recheck()}
           >
-            {checking ? <Spinner label={t('auth.checking')} /> : null}
-            {checking ? t('auth.checking') : t('auth.recheck')}
+            <RefreshCw className={checking ? 'size-3.5 animate-spin motion-reduce:animate-none' : 'size-3.5'} aria-hidden="true" />
           </Button>
         </div>
-        {fileInfo && showPath ? (
-          <span className="ms-file-path" data-testid="ms-file-path">{fileInfo.path}</span>
-        ) : null}
-        {backupCount > 0 ? (
-          <div className="ms-backups" data-testid="ms-plaintext-backups">
-            <span className="ms-backups-text">
-              <span>{text('backupsFound').replace('{n}', String(backupCount))} {backupProgressText()}</span>
-              <span className="ms-backups-rule">{t('auth.backupsRule')}</span>
-            </span>
-            <Button variant="secondary" size="sm" isDisabled={busy} data-testid="ms-backups-delete" onPress={() => setConfirmBackups(true)}>
-              {text('backupsDelete')}
-            </Button>
-          </div>
-        ) : null}
-        {authProviders.length === 0 ? <EmptyState size="sm" align="start" inset="none" title={text('noAuthInfo')} /> : null}
+        {fileInfo && showPath ? <SettingsPath testId="ms-file-path">{fileInfo.path}</SettingsPath> : null}
+        {authProviders.length === 0 ? <SettingsEmpty>{text('noAuthInfo')}</SettingsEmpty> : null}
       </div>
 
-      <SettingsGroup title={t('auth.subs')} settingId="models-subscriptions" className="ms-group" plain>
-        <div className={settingCardClass('rows', 'settings-rows ms-rows')}>
-          {subscriptions.length > 0 ? (
-            <SettingsRow settingId="models-account-failover" label={text('accountFailover')} description={text('accountFailoverDesc')}>
-              <Switch aria-label={text('accountFailover')} isSelected={accountFailover} onChange={(on) => void patchSettings({ accountFailover: on })} data-testid="ms-account-failover" />
-            </SettingsRow>
-          ) : null}
-          {subscriptions.map(serviceRow)}
-          <AntigravitySettingsRow />
-        </div>
-      </SettingsGroup>
+      {backupCount > 0 ? (
+        <SettingsCard>
+          <SettingsLine
+            testId="ms-plaintext-backups"
+            label={
+              <span className="inline-flex items-center gap-1.5">
+                {text('backupsFound').replace('{n}', String(backupCount))}
+                <span className="inline-flex text-muted-foreground" title={t('auth.backupsRule')} aria-label={t('auth.backupsRule')} role="img">
+                  <Info className="size-3" aria-hidden="true" />
+                </span>
+              </span>
+            }
+            description={backupProgressText()}
+            control={
+              <Button variant="destructive-outline" size="sm" disabled={busy} data-testid="ms-backups-delete" onClick={() => setConfirmBackups(true)}>
+                {text('backupsDeleteShort')}
+              </Button>
+            }
+          />
+        </SettingsCard>
+      ) : null}
+
+      <SettingsCard title={t('auth.subs')} settingId="models-subscriptions">
+        {subscriptions.length > 0 ? (
+          <SettingsLine
+            settingId="models-account-failover"
+            label={text('accountFailover')}
+            description={text('accountFailoverDesc')}
+            control={<SettingsSwitch label={text('accountFailover')} checked={accountFailover} testId="ms-account-failover" onChange={(on) => void patchSettings({ accountFailover: on })} />}
+          />
+        ) : null}
+        {subscriptions.map(serviceRow)}
+        <AntigravitySettingsRow />
+      </SettingsCard>
 
       {keys.length > 0 ? (
-        <SettingsGroup title={t('auth.keys')} settingId="models-api-keys" className="ms-group" plain>
-          <div className={settingCardClass('rows', 'settings-rows ms-rows')}>
-            <SettingsRow settingId="models-key-failover" label={text('keyFailover')} description={text('keyFailoverDesc')}>
-              <Switch aria-label={text('keyFailover')} isSelected={keyFailover} onChange={(on) => void patchSettings({ apiKeyFailover: on })} data-testid="ms-key-failover" />
-            </SettingsRow>
-            {readyKeys.map(serviceRow)}
-            {otherKeys.length > 0 ? (
-              <>
-                <SettingsReveal open={showAllKeys}>{otherKeys.map(serviceRow)}</SettingsReveal>
-                <div className="ms-rows-foot">
-                  <Button
-                    variant="ghost"
-                    aria-expanded={showAllKeys}
-                    icon={<CollapsibleChevron expanded={showAllKeys} />}
-                    data-testid="ms-toggle-keys"
-                    onPress={() => setShowAllKeys((v) => !v)}
-                  >
-                    {showAllKeys
-                      ? text('hideAllKeys')
-                      : text('showAllKeys').replace('{n}', String(otherKeys.length))}
-                  </Button>
-                </div>
-              </>
-            ) : null}
-          </div>
-        </SettingsGroup>
+        <SettingsCard title={t('auth.keys')} settingId="models-api-keys">
+          <SettingsLine
+            settingId="models-key-failover"
+            label={text('keyFailover')}
+            description={text('keyFailoverDesc')}
+            control={<SettingsSwitch label={text('keyFailover')} checked={keyFailover} testId="ms-key-failover" onChange={(on) => void patchSettings({ apiKeyFailover: on })} />}
+          />
+          {readyKeys.map(serviceRow)}
+          {otherKeys.length > 0 ? (
+            <>
+              <div className="px-2 py-1.5">
+                <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" aria-expanded={showAllKeys} data-testid="ms-toggle-keys" onClick={() => setShowAllKeys((v) => !v)}>
+                  <ChevronRight className={showAllKeys ? 'size-3.5 rotate-90 transition-transform motion-reduce:transition-none' : 'size-3.5 transition-transform motion-reduce:transition-none'} aria-hidden="true" />
+                  {showAllKeys ? text('hideAllKeys') : text('showAllKeys').replace('{n}', String(otherKeys.length))}
+                </Button>
+              </div>
+              <SettingsReveal open={showAllKeys}>
+                <div className="divide-y divide-border border-border border-t">{otherKeys.map(serviceRow)}</div>
+              </SettingsReveal>
+            </>
+          ) : null}
+        </SettingsCard>
       ) : null}
 
       <CustomEndpointSettings />
@@ -531,11 +499,11 @@ export function ModelsSettings(): ReactElement {
 
       <ImageGenerationSettings />
 
-      <SettingsAdvanced label={labels.advanced} testId="ms-advanced">
+      <SettingsFold label={labels.advanced} testId="ms-advanced">
         <ModelVisibilityGroup />
 
         <PiThinkingLevelsGroup />
-      </SettingsAdvanced>
+      </SettingsFold>
 
       {confirmBackups ? (
         <ConfirmDialog
