@@ -6,6 +6,7 @@ import react from '@vitejs/plugin-react'
 import { normalizeRepositoryUrl } from './src/shared/build-info'
 import { buildArtifactThree } from './scripts/vendor-three.mjs'
 import { ensureTokensCss } from './scripts/design/build-tokens.mjs'
+import { woff2OnlyFonts } from './scripts/design/woff2-only-fonts.mjs'
 
 ensureTokensCss()
 
@@ -116,6 +117,8 @@ export default defineConfig({
       alias: { '@': resolve('src/renderer/src') }
     },
     build: {
+      // electron-vite 6 给渲染层的默认值是不压缩
+      minify: true,
       rollupOptions: {
         input: {
           index: resolve('src/renderer/index.html'),
@@ -124,6 +127,6 @@ export default defineConfig({
       }
     },
     optimizeDeps: { exclude: ['virtua'] },
-    plugins: [react({ compiler: true }), deferVirtuaMeasurements]
+    plugins: [woff2OnlyFonts(), react({ compiler: true }), deferVirtuaMeasurements]
   }
 })

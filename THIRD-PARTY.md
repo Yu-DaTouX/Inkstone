@@ -10,7 +10,7 @@
 - [思源黑体 / Noto Sans SC](https://github.com/notofonts/noto-cjk)（界面中文，`@fontsource-variable/noto-sans-sc`）
 - [霞鹜文楷 LXGW WenKai](https://github.com/lxgw/LxgwWenKai)（长文阅读中文，`@fontsource/lxgw-wenkai`）
 - [Maple Mono CN](https://github.com/subframe7536/maple-font)（`@mogeko/maple-mono-cn`）
-- [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) 2.304 无连字版 JetBrains Mono NL（代码），文件与原许可在 [`src/renderer/src/assets/fonts/jetbrains-mono-nl/`](src/renderer/src/assets/fonts/jetbrains-mono-nl/)
+- [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) 2.304 无连字版 JetBrains Mono NL（代码），由原版 TTF 转为 WOFF2，文件与原许可在 [`src/renderer/src/assets/fonts/jetbrains-mono-nl/`](src/renderer/src/assets/fonts/jetbrains-mono-nl/)
 - [OpenSI Serif](https://github.com/auraunii/opensi-fonts)（长文阅读英文，保留字体名 “OpenSI”），文件与原许可在 [`src/renderer/src/assets/fonts/opensi-serif/`](src/renderer/src/assets/fonts/opensi-serif/)
 
 ## 图标

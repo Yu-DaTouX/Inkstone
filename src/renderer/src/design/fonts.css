@@ -3,40 +3,40 @@
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url('../assets/fonts/jetbrains-mono-nl/JetBrainsMonoNL-Regular.ttf') format('truetype');
+  src: url('../assets/fonts/jetbrains-mono-nl/JetBrainsMonoNL-Regular.woff2') format('woff2');
 }
 @font-face {
   font-family: 'JetBrains Mono NL';
   font-style: italic;
   font-weight: 400;
   font-display: swap;
-  src: url('../assets/fonts/jetbrains-mono-nl/JetBrainsMonoNL-Italic.ttf') format('truetype');
+  src: url('../assets/fonts/jetbrains-mono-nl/JetBrainsMonoNL-Italic.woff2') format('woff2');
 }
 @font-face {
   font-family: 'JetBrains Mono NL';
   font-style: normal;
   font-weight: 500;
   font-display: swap;
-  src: url('../assets/fonts/jetbrains-mono-nl/JetBrainsMonoNL-Medium.ttf') format('truetype');
+  src: url('../assets/fonts/jetbrains-mono-nl/JetBrainsMonoNL-Medium.woff2') format('woff2');
 }
 @font-face {
   font-family: 'JetBrains Mono NL';
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url('../assets/fonts/jetbrains-mono-nl/JetBrainsMonoNL-SemiBold.ttf') format('truetype');
+  src: url('../assets/fonts/jetbrains-mono-nl/JetBrainsMonoNL-SemiBold.woff2') format('woff2');
 }
 @font-face {
   font-family: 'JetBrains Mono NL';
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url('../assets/fonts/jetbrains-mono-nl/JetBrainsMonoNL-Bold.ttf') format('truetype');
+  src: url('../assets/fonts/jetbrains-mono-nl/JetBrainsMonoNL-Bold.woff2') format('woff2');
 }
 @font-face {
   font-family: 'JetBrains Mono NL';
   font-style: italic;
   font-weight: 700;
   font-display: swap;
-  src: url('../assets/fonts/jetbrains-mono-nl/JetBrainsMonoNL-BoldItalic.ttf') format('truetype');
+  src: url('../assets/fonts/jetbrains-mono-nl/JetBrainsMonoNL-BoldItalic.woff2') format('woff2');
 }
