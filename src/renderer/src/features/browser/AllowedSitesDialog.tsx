@@ -2,12 +2,15 @@ import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import { Plus, Trash2 } from '../../ui/icons'
 import { useI18n } from '../../i18n'
 import { useStore } from '../../state/store'
-import { Button, Dialog, DialogFooter, EmptyState, IconButton, Input, Modal, ModalOverlay, Notice, TextField } from '../../ui'
+import { EmptyState, Notice } from '../../ui'
+import { Button } from '../../ui-coss/button'
+import { Input } from '../../ui-coss/input'
+import { FormDialog, FormDialogBody, FormDialogFooter } from '../../ui-coss/form-dialogs'
 import { siteLabelOf } from './site-label'
 import { browserText } from './browser-text'
 import './browser.css'
 
-export function AllowedSitesDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }): ReactElement {
+export function AllowedSitesDialog({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }): ReactElement | null {
   const { lang } = useI18n()
   const text = browserText(lang)
   const acquireOverlayBlocker = useStore((s) => s.acquireOverlayBlocker)
@@ -73,91 +76,74 @@ export function AllowedSitesDialog({ isOpen, onClose }: { isOpen: boolean; onClo
     }
   }
 
+  if (!isOpen) return null
   return (
-    <ModalOverlay isDismissable isOpen={isOpen} onOpenChange={(open) => { if (!open) onClose() }}>
-      <Modal className="v3-browser-sites">
-        <Dialog title={text.sitesTitle} closeLabel={text.sitesDone} data-testid="browser-allowed-sites">
-          <p className="v3-browser-sites__description">{text.sitesDescription}</p>
-          <form
-            className="v3-browser-sites__add"
-            onSubmit={(event) => {
-              event.preventDefault()
-              void add()
+    <FormDialog title={text.sitesTitle} description={text.sitesDescription} onClose={onClose} scrim={false} dismissible testId="browser-allowed-sites">
+      <FormDialogBody className="v3-browser-sites">
+        <div className="v3-browser-sites__add">
+          <Input
+            className="v3-browser-sites__add-field"
+            aria-label={text.sitesAddLabel}
+            placeholder={text.sitesAddPlaceholder}
+            spellCheck={false}
+            autoComplete="off"
+            value={draft}
+            onValueChange={(value) => {
+              setDraft(value)
+              setError('')
             }}
-          >
-            <TextField
-              className="v3-browser-sites__add-field"
-              aria-label={text.sitesAddLabel}
-              value={draft}
-              onChange={(value) => {
-                setDraft(value)
-                setError('')
-              }}
-            >
-              <Input
-                className="ui-input"
-                aria-label={text.sitesAddLabel}
-                placeholder={text.sitesAddPlaceholder}
-                spellCheck={false}
-                autoComplete="off"
-                data-testid="browser-allowed-sites-input"
-              />
-            </TextField>
-            <Button
-              variant="secondary"
-              type="submit"
-              icon={<Plus size={14} aria-hidden="true" />}
-              isDisabled={!draft.trim()}
-              isPending={busy}
-              data-testid="browser-allowed-sites-add"
-            >
-              {text.sitesAdd}
-            </Button>
-          </form>
-          {error ? (
-            <Notice tone="fail" compact data-testid="browser-allowed-sites-error">
-              {error}
-            </Notice>
-          ) : null}
-          {sites.length === 0 ? (
-            <EmptyState size="sm" role="status" title={text.sitesEmpty} />
-          ) : (
-            <ul className="v3-browser-sites__rows" data-testid="browser-allowed-sites-list">
-              {sites.map((origin) => {
-                const label = siteLabelOf(origin)
-                return (
-                  <li key={origin} className="v3-browser-sites__row" data-origin={origin}>
-                    <span className="v3-browser-sites__label" title={origin}>{label}</span>
-                    <IconButton
-                      size="sm"
-                      aria-label={text.sitesRemove(label)}
-                      variant="ghost"
-                      isDisabled={busy}
-                      onPress={() => void remove(origin)}
-                      data-testid="browser-allowed-sites-remove"
-                    >
-                      <Trash2 size={14} aria-hidden="true" />
-                    </IconButton>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-          <DialogFooter align="between">
-            <Button
-              variant="danger"
-              isDisabled={sites.length === 0}
-              onPress={() => void clear()}
-              data-testid="browser-allowed-sites-clear"
-            >
-              {text.sitesClear}
-            </Button>
-            <Button variant="primary" onPress={onClose} data-testid="browser-allowed-sites-done">
-              {text.sitesDone}
-            </Button>
-          </DialogFooter>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                void add()
+              }
+            }}
+            data-testid="browser-allowed-sites-input"
+          />
+          <Button variant="outline" disabled={!draft.trim()} loading={busy} onClick={() => void add()} data-testid="browser-allowed-sites-add">
+            <Plus aria-hidden="true" />
+            {text.sitesAdd}
+          </Button>
+        </div>
+        {error ? (
+          <Notice tone="fail" compact data-testid="browser-allowed-sites-error">
+            {error}
+          </Notice>
+        ) : null}
+        {sites.length === 0 ? (
+          <EmptyState size="sm" role="status" title={text.sitesEmpty} />
+        ) : (
+          <ul className="v3-browser-sites__rows" data-testid="browser-allowed-sites-list">
+            {sites.map((origin) => {
+              const label = siteLabelOf(origin)
+              return (
+                <li key={origin} className="v3-browser-sites__row" data-origin={origin}>
+                  <span className="v3-browser-sites__label" title={origin}>{label}</span>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={text.sitesRemove(label)}
+                    title={text.sitesRemove(label)}
+                    disabled={busy}
+                    onClick={() => void remove(origin)}
+                    data-testid="browser-allowed-sites-remove"
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </Button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </FormDialogBody>
+      <FormDialogFooter align="between">
+        <Button variant="destructive-outline" disabled={sites.length === 0 || busy} onClick={() => void clear()} data-testid="browser-allowed-sites-clear">
+          {text.sitesClear}
+        </Button>
+        <Button onClick={onClose} data-testid="browser-allowed-sites-done">
+          {text.sitesDone}
+        </Button>
+      </FormDialogFooter>
+    </FormDialog>
   )
 }

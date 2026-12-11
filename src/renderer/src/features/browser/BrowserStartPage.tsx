@@ -2,9 +2,6 @@ import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { ChevronDown, Search } from '../../ui/icons'
 import {
   Button,
-  Dialog,
-  DialogFooter,
-  Input,
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
@@ -12,13 +9,13 @@ import {
   MenuItem,
   MenuSeparator,
   MenuTrigger,
-  Modal,
-  ModalOverlay,
   Notice,
   Popover,
   TextField
 } from '../../ui'
 import { useStore } from '../../state/store'
+import { Button as CossButton } from '../../ui-coss/button'
+import { FormDialog, FormDialogBody, FormDialogFooter, FormField } from '../../ui-coss/form-dialogs'
 import { SEARCH_ENGINE_PRESETS, isSearchTemplate, searchEnginePreset } from '../../../../shared/browser-navigation'
 import type { BrowserText } from './browser-text'
 
@@ -135,7 +132,7 @@ function CustomEngineDialog({
   text: BrowserText
   onClose: () => void
   onSave: (template: string) => void
-}): ReactElement {
+}): ReactElement | null {
   const [draft, setDraft] = useState(initial)
   const [invalid, setInvalid] = useState(false)
 
@@ -154,53 +151,37 @@ function CustomEngineDialog({
     onSave(template)
   }
 
+  if (!isOpen) return null
   return (
-    <ModalOverlay isDismissable isOpen={isOpen} onOpenChange={(open) => { if (!open) onClose() }}>
-      <Modal className="v3-browser-sites">
-        <Dialog title={text.searchEngine} closeLabel={text.cancel} data-testid="browser-start-engine-dialog">
-          <form
-            className="v3-browser-sites__add"
-            onSubmit={(event) => {
-              event.preventDefault()
-              submit()
-            }}
-          >
-            <TextField
-              className="v3-browser-sites__add-field"
-              aria-label={text.searchEngineCustomLabel}
-              value={draft}
-              isInvalid={invalid}
-              onChange={(next) => {
-                setDraft(next)
-                setInvalid(false)
-              }}
-            >
-              <Input
-                className="ui-input"
-                aria-label={text.searchEngineCustomLabel}
-                placeholder="https://example.com/search?q=%s"
-                spellCheck={false}
-                autoComplete="off"
-                autoFocus
-                data-testid="browser-start-engine-input"
-              />
-            </TextField>
-          </form>
-          {invalid ? (
-            <Notice tone="fail" compact data-testid="browser-start-engine-invalid">
-              {text.searchEngineInvalid}
-            </Notice>
-          ) : null}
-          <DialogFooter>
-            <Button variant="secondary" onPress={onClose}>
-              {text.cancel}
-            </Button>
-            <Button variant="primary" isDisabled={!draft.trim()} onPress={submit} data-testid="browser-start-engine-save">
-              {text.save}
-            </Button>
-          </DialogFooter>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <FormDialog title={text.searchEngine} onClose={onClose} dismissible testId="browser-start-engine-dialog">
+      <FormDialogBody>
+        <FormField
+          label={text.searchEngineCustomLabel}
+          value={draft}
+          onChange={(next) => {
+            setDraft(next)
+            setInvalid(false)
+          }}
+          placeholder="https://example.com/search?q=%s"
+          mono
+          autoFocus
+          onEnter={submit}
+          data-testid="browser-start-engine-input"
+        />
+        {invalid ? (
+          <Notice tone="fail" compact data-testid="browser-start-engine-invalid">
+            {text.searchEngineInvalid}
+          </Notice>
+        ) : null}
+      </FormDialogBody>
+      <FormDialogFooter>
+        <CossButton variant="ghost" onClick={onClose}>
+          {text.cancel}
+        </CossButton>
+        <CossButton disabled={!draft.trim()} onClick={submit} data-testid="browser-start-engine-save">
+          {text.save}
+        </CossButton>
+      </FormDialogFooter>
+    </FormDialog>
   )
 }

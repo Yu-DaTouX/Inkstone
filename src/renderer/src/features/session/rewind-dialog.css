@@ -1,19 +1,5 @@
 @layer features {
-  .rewind-dialog {
-    width: min(600px, 100%);
-  }
-
-  .rewind-lead {
-    margin: 0;
-    color: var(--fg2);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-
   .rewind-body {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-8);
     min-height: 48px;
   }
 

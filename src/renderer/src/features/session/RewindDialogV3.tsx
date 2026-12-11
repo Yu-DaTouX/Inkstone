@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, type JSX } from 'react'
 import type { CheckpointPreview } from '../../../../shared/checkpoints'
 import { useT } from '../../i18n'
 import { useStore } from '../../state/store'
-import { Badge, Button, Dialog, DialogFooter, Modal, ModalOverlay, Notice, Spinner, type BadgeTone } from '../../ui'
+import { Badge, Notice, Spinner, type BadgeTone } from '../../ui'
+import { Button } from '../../ui-coss/button'
+import { FormDialog, FormDialogBody, FormDialogFooter } from '../../ui-coss/form-dialogs'
 import './rewind-dialog.css'
 
 const CHANGE_TONE: Record<'A' | 'D' | 'M', BadgeTone> = { A: 'fail', D: 'ok', M: 'stall' }
@@ -109,45 +111,40 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
   const nothingToRestore = phase === 'ready' && !!preview && preview.total === 0
 
   return (
-    <ModalOverlay
-      isDismissable={phase !== 'working'}
-      isOpen
-      onOpenChange={(open) => { if (!open && phase !== 'working') close() }}
+    <FormDialog
+      dismissible
+      busy={phase === 'working'}
+      className="rewind-dialog"
+      title={t('rewind.title')}
+      description={<>{t('rewind.lead')}<br />{`「${rewind.preview.replace(/\s+/g, ' ').slice(0, 60)}」`}</>}
+      onClose={close}
+      testId="rewind-dialog"
     >
-      <Modal className="rewind-dialog">
-        <Dialog title={t('rewind.title')} closeLabel={t('rewind.cancel')} showClose={phase !== 'working' && !nothingToRestore} data-testid="rewind-dialog">
-          <p className="rewind-lead">
-            {t('rewind.lead')}
-            <br />
-            {`「${rewind.preview.replace(/\s+/g, ' ').slice(0, 60)}」`}
-          </p>
-          <div className="rewind-body">
-            {phase === 'loading' ? <div className="rewind-dim rewind-loading" role="status"><Spinner size="sm" />{t('rewind.loading')}</div> : null}
-            {phase === 'ready' && preview && preview.total === 0 ? <div className="rewind-dim">{t('rewind.nothing')}</div> : null}
-            {phase === 'ready' && preview && preview.total > 0 && counts ? (
-              <>
-                <div className="rewind-counts">{t('rewind.counts', { m: counts.m, a: counts.a, d: counts.d })}</div>
-                <ul className="rewind-files" data-testid="rewind-files">
-                  {preview.changes.map((change) => (
-                    <li key={change.path}>
-                      <Badge tone={CHANGE_TONE[change.status]} className="rewind-tag">{label[change.status]}</Badge>
-                      <span className="rewind-path" title={change.path}>{change.path}</span>
-                    </li>
-                  ))}
-                  {preview.total > preview.changes.length ? <li className="rewind-dim">{t('rewind.more', { n: preview.total - preview.changes.length })}</li> : null}
-                </ul>
-                <div className="rewind-dim">{t('rewind.note')}</div>
-              </>
-            ) : null}
-            {message ? (phase === 'failed' ? <Notice tone="fail" compact>{message}</Notice> : <div className="rewind-dim" role="status">{message}</div>) : null}
-          </div>
-          <DialogFooter>
-            {phase === 'ready' && preview && preview.total > 0 ? <Button variant="primary" onPress={() => void run()} data-testid="rewind-confirm">{t('rewind.confirm')}</Button> : null}
-            {phase === 'done' && undoId ? <Button onPress={() => void undo()} data-testid="rewind-undo">{t('rewind.undo')}</Button> : null}
-            <Button onPress={close} isDisabled={phase === 'working'} data-testid="rewind-done">{nothingToRestore ? t('rewind.dismiss') : phase === 'done' || phase === 'undone' ? t('rewind.close') : t('rewind.cancel')}</Button>
-          </DialogFooter>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+      <FormDialogBody className="rewind-body">
+        {phase === 'loading' ? <div className="rewind-dim rewind-loading" role="status"><Spinner size="sm" />{t('rewind.loading')}</div> : null}
+        {phase === 'ready' && preview && preview.total === 0 ? <div className="rewind-dim">{t('rewind.nothing')}</div> : null}
+        {phase === 'ready' && preview && preview.total > 0 && counts ? (
+          <>
+            <div className="rewind-counts">{t('rewind.counts', { m: counts.m, a: counts.a, d: counts.d })}</div>
+            <ul className="rewind-files" data-testid="rewind-files">
+              {preview.changes.map((change) => (
+                <li key={change.path}>
+                  <Badge tone={CHANGE_TONE[change.status]} className="rewind-tag">{label[change.status]}</Badge>
+                  <span className="rewind-path" title={change.path}>{change.path}</span>
+                </li>
+              ))}
+              {preview.total > preview.changes.length ? <li className="rewind-dim">{t('rewind.more', { n: preview.total - preview.changes.length })}</li> : null}
+            </ul>
+            <div className="rewind-dim">{t('rewind.note')}</div>
+          </>
+        ) : null}
+        {message ? (phase === 'failed' ? <Notice tone="fail" compact>{message}</Notice> : <div className="rewind-dim" role="status">{message}</div>) : null}
+      </FormDialogBody>
+      <FormDialogFooter>
+        <Button variant="ghost" onClick={close} disabled={phase === 'working'} data-testid="rewind-done">{nothingToRestore ? t('rewind.dismiss') : phase === 'done' || phase === 'undone' ? t('rewind.close') : t('rewind.cancel')}</Button>
+        {phase === 'done' && undoId ? <Button variant="outline" onClick={() => void undo()} data-testid="rewind-undo">{t('rewind.undo')}</Button> : null}
+        {phase === 'ready' && preview && preview.total > 0 ? <Button onClick={() => void run()} data-testid="rewind-confirm">{t('rewind.confirm')}</Button> : null}
+      </FormDialogFooter>
+    </FormDialog>
   )
 }
