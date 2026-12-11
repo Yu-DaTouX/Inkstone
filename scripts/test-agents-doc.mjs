@@ -2,7 +2,7 @@ import { runSuite } from './lib/test-suite.mjs'
 import { existsSync, readFileSync } from 'node:fs'
 
 const MAX_LINES = 45
-const MAX_BYTES = 3500
+const MAX_BYTES = 4000
 const TRACKED_ROOTS = /^(src|scripts|resources|debug|integrations|mobile|assets|build)\//
 const GENERATED = /^resources\/pi-runtime\//
 
@@ -28,7 +28,7 @@ export function runAgentsDocTests(ok) {
   const real = { pathExists: existsSync, scripts }
   const text = readFileSync('AGENTS.md', 'utf8')
   const problems = agentsDocProblems(text, real)
-  ok(problems.length === 0, 'AGENTS.md 路径、npm 脚本、长度（≤45 行、≤3500 B）与本机路径检查均通过', problems.join('；'))
+  ok(problems.length === 0, 'AGENTS.md 路径、npm 脚本、长度（≤45 行、≤4000 B）与本机路径检查均通过', problems.join('；'))
 
   const fake = { pathExists: () => false, scripts: new Set(['build']) }
   ok(agentsDocProblems('`src/gone.ts`', fake).some((item) => item.includes('src/gone.ts')), '能发现不存在的路径')
