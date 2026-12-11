@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactElement } from 'react'
-import { Plus, RefreshCw, Trash2 } from '../../../ui/icons'
+import { Brain, ChevronRight, CircleCheck, CircleX, Gauge, KeyRound, Pencil, Plus, RefreshCw, Search, Trash2 } from '../../../ui/icons'
 import type {
   CustomProviderInput,
   CustomProviderTestResult,
@@ -11,23 +11,10 @@ import { CUSTOM_API_CHOICES, type CustomProviderModel } from '../../../../../sha
 import { useT } from '../../../i18n'
 import { refreshModelsAfterRestart } from '../../../state/refresh-models'
 import { mergeDiscoveredModels } from './models-model'
-import { SettingsGroup, SettingsReveal } from '../root/controls'
 import { getSettingReveal, subscribeSettingReveal } from '../search/search-model'
-import {
-  Badge,
-  Button,
-  Checkbox,
-  CollapsibleChevron,
-  Dialog,
-  ListBoxItem,
-  Modal,
-  ModalOverlay,
-  Notice,
-  Select,
-  settingCardClass,
-  TextField
-} from '../../../ui'
-import './models-settings.css'
+import { ConfirmDialog } from '../../../ui'
+import { Spinner } from '../../../ui-coss/spinner'
+import { Badge, Button, Input, SettingsAlert, SettingsCard, SettingsEmpty, SettingsFold, SettingsInlineAlert, SettingsLine, SettingsSelect, SettingsSwitch, type ChoiceOption } from '../coss/kit'
 
 function apiLabel(id: string): string {
   return CUSTOM_API_CHOICES.find((choice) => choice.id === id)?.label
@@ -285,377 +272,313 @@ export function CustomEndpointSettings(): ReactElement {
     }
   }
 
+  const foldSummary = list?.length ? list.map((item) => (item.hasApiKey ? item.id : t('customApi.foldKeyMissing', { id: item.id }))).join('、') : undefined
+  const apiOptions: ChoiceOption<string>[] = CUSTOM_API_CHOICES.map((choice) => ({ value: choice.id, label: choice.label }))
+  const shownModels = modelsOpen || (draft?.models.length ?? 0) <= MODELS_FOLD_AFTER ? draft?.models ?? [] : []
+
   return (
-    <SettingsGroup
-      title={t('customApi.title')}
-      description={t('customApi.desc')}
-      settingId="models-custom"
-      testId="ms-custom"
-      className="ms-custom"
-      plain
-      fold={{ summary: list?.length ? list.map((item) => (item.hasApiKey ? item.id : t('customApi.foldKeyMissing', { id: item.id }))).join('、') : undefined }}
-    >
-
-      {list === null ? <p className="ms-note">{t('customApi.loading')}</p> : null}
-
-      {list?.length ? (
-        <div className="settings-rows ms-rows">
-          {list.map((item) => (
-            <div className="ms-custom-row" key={item.id} data-testid={`ms-custom-row-${item.id}`} data-setting-id={CUSTOM_ROW_SETTING_PREFIX + item.id}>
-              <div className="ms-custom-main">
-                <div className="ms-custom-name">
-                  {item.id}
-                  <Badge tone="neutral">{apiLabel(item.api)}</Badge>
-                </div>
-                <div className="ms-custom-meta">
-                  <span>{item.baseUrl}</span>
-                  <span>{t('customApi.modelCount', { n: item.models.length })}</span>
-                  <span className={item.hasApiKey ? 'ms-ok' : 'ms-warn'}>
-                    {item.hasApiKey ? t('customApi.keySet') : t('customApi.keyMissing')}
-                  </span>
-                </div>
-              </div>
-              <div className="ms-custom-actions">
+    <SettingsFold label={t('customApi.title')} summary={foldSummary} settingId="models-custom" testId="ms-custom-toggle">
+      {draft ? (
+        <SettingsCard testId="ms-custom-form">
+          <SettingsLine label={t('customApi.id')} fill control={<Input size="sm" aria-label={t('customApi.id')} value={draft.id} disabled={busy} onValueChange={(value) => setDraft({ ...draft, id: value })} />} />
+          <SettingsLine label={t('customApi.protocol')} fill control={<SettingsSelect label={t('customApi.protocol')} value={draft.api} options={apiOptions} disabled={busy} onChange={(value) => setDraft({ ...draft, api: value })} />} />
+          <SettingsLine
+            label={t('customApi.baseUrl')}
+            fill
+            control={<Input size="sm" aria-label={t('customApi.baseUrl')} placeholder="https://api.example.com/v1" value={draft.baseUrl} disabled={busy} onValueChange={(value) => setDraft({ ...draft, baseUrl: value })} />}
+          />
+          <SettingsLine
+            label={t('customApi.apiKey')}
+            fill
+            control={
+              <Input
+                size="sm"
+                type="password"
+                autoComplete="off"
+                aria-label={t('customApi.apiKey')}
+                placeholder={t('customApi.apiKeyPlaceholder')}
+                value={draft.apiKey ?? ''}
+                disabled={busy}
+                onValueChange={(value) => setDraft({ ...draft, apiKey: value })}
+              />
+            }
+          />
+          <SettingsLine
+            label={t('customApi.models')}
+            description={t('customApi.modelsHint')}
+            control={
+              <>
                 <Button
-                  variant={item.hasApiKey ? 'secondary' : 'primary'}
-                  data-testid={`ms-custom-edit-${item.id}`}
-                  isDisabled={busy}
-                  onPress={() => editProvider(item)}
-                >
-                  {t('customApi.edit')}
-                </Button>
-                <Button
-                  variant="secondary"
-                  isDisabled={busy || !!syncing || !item.baseUrl}
-                  icon={<RefreshCw size={13} aria-hidden />}
-                  data-testid={`ms-custom-sync-${item.id}`}
-                  onPress={() => void syncModels(item)}
-                >
-                  {syncing === item.id ? t('customApi.syncing') : t('customApi.sync')}
-                </Button>
-                <Button
-                  variant="secondary"
-                  aria-expanded={testId === item.id}
-                  data-testid={`ms-custom-test-${item.id}`}
-                  onPress={() => {
-                    setTestResult(null)
-                    setTestId(testId === item.id ? null : item.id)
+                  variant="ghost"
+                  size="icon-sm"
+                  disabled={busy}
+                  aria-label={t('customApi.addModel')}
+                  title={t('customApi.addModel')}
+                  onClick={() => {
+                    setDraft({ ...draft, models: [...draft.models, { id: '' }] })
+                    setModelsOpen(true)
                   }}
                 >
-                  {t('customApi.test')}
+                  <Plus className="size-3.5" aria-hidden="true" />
                 </Button>
-                <Button
-                  variant="danger"
-                  isDisabled={busy}
-                  data-testid={`ms-custom-remove-${item.id}`}
-                  icon={<Trash2 size={13} aria-hidden />}
-                  onPress={() => setPendingRemove(item)}
-                >
-                  {t('customApi.remove')}
+                <Button variant="outline" size="sm" disabled={fetching || busy} data-testid="ms-custom-fetch-models" onClick={() => void fetchModels()}>
+                  <RefreshCw className={fetching ? 'size-3.5 animate-spin motion-reduce:animate-none' : 'size-3.5'} aria-hidden="true" />
+                  {fetching ? t('customApi.fetching') : t('customApi.fetchModels')}
                 </Button>
-              </div>
-
-              {item.hasApiKey ? null : (
-                <Notice tone="stall" compact className="ms-custom-key-missing" data-testid={`ms-custom-key-missing-${item.id}`}>
-                  {t('customApi.keyMissingHint')}
-                </Notice>
-              )}
-
-              <SettingsReveal open={testId === item.id}>
-                <div className="ms-custom-test" data-testid={`ms-custom-test-panel-${item.id}`}>
-                  <div className="ms-custom-actions">
+              </>
+            }
+            body={
+              draft.models.length > MODELS_FOLD_AFTER || shownModels.length ? (
+                <>
+                  {draft.models.length > MODELS_FOLD_AFTER ? (
                     <Button
-                      isDisabled={!!testing}
-                      data-testid={`ms-custom-test-endpoint-${item.id}`}
-                      onPress={() => void runTest(item, 'endpoint')}
+                      variant="ghost"
+                      size="sm"
+                      className="-ms-2 self-start text-muted-foreground"
+                      aria-expanded={modelsOpen}
+                      data-testid="ms-custom-models-toggle"
+                      onClick={() => setModelsOpen((open) => !open)}
                     >
-                      {testing === `${item.id}:endpoint` ? t('customApi.testRunning') : t('customApi.testEndpoint')}
+                      <ChevronRight className={modelsOpen ? 'size-3.5 rotate-90 transition-transform motion-reduce:transition-none' : 'size-3.5 transition-transform motion-reduce:transition-none'} aria-hidden="true" />
+                      {modelsOpen ? t('customApi.hideModels') : t('customApi.showModels', { n: draft.models.length })}
                     </Button>
-                    <Button
-                      isDisabled={!!testing}
-                      data-testid={`ms-custom-test-billable-${item.id}`}
-                      onPress={() => void runTest(item, 'billable')}
-                    >
-                      {testing === `${item.id}:billable` ? t('customApi.testRunning') : t('customApi.testBillable')}
-                    </Button>
-                  </div>
-                  <p className="ms-note">{t('customApi.testCost')}</p>
-                  {testResult?.id === item.id ? (
-                    <p
-                      className={testResult.result.ok ? 'ms-note ms-ok' : 'ms-note ms-warn'}
-                      data-testid={`ms-custom-test-result-${item.id}`}
-                    >
-                      {testResult.result.message} · {testResult.result.ms}ms
-                      {testResult.result.text ? ` · ${testResult.result.text.slice(0, 60)}` : ''}
-                    </p>
                   ) : null}
-                </div>
-              </SettingsReveal>
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      {draft ? (
-        <div className={settingCardClass('form', 'ms-custom-form')} data-testid="ms-custom-form">
-          <TextField
-            label={t('customApi.id')}
-            value={draft.id}
-            isDisabled={busy}
-            onChange={(value) => setDraft({ ...draft, id: value })}
-            inputClassName="ms-custom-input"
+                  {shownModels.map((model, index) => (
+                    <div className="ms-custom-model grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_120px_auto] items-center gap-2" key={index}>
+                      <Input size="sm" aria-label={t('customApi.modelId')} placeholder={t('customApi.modelId')} value={model.id} disabled={busy} onValueChange={(value) => patchModel(index, { id: value })} />
+                      <Input size="sm" aria-label={t('customApi.modelName')} placeholder={t('customApi.modelName')} value={model.name ?? ''} disabled={busy} onValueChange={(value) => patchModel(index, { name: value })} />
+                      <Input
+                        size="sm"
+                        type="number"
+                        aria-label={t('customApi.contextWindow')}
+                        placeholder={t('customApi.contextWindow')}
+                        title={t('customApi.contextWindow')}
+                        value={model.contextWindow ? String(model.contextWindow) : ''}
+                        disabled={busy}
+                        onValueChange={(value) => patchModel(index, { contextWindow: Number(value) || undefined })}
+                      />
+                      <span className="flex items-center gap-1.5 text-muted-foreground text-xs">
+                        <Brain className="size-3.5" aria-hidden="true" />
+                        <SettingsSwitch label={t('customApi.reasoning')} checked={model.reasoning === true} disabled={busy} onChange={(value) => patchModel(index, { reasoning: value })} />
+                      </span>
+                    </div>
+                  ))}
+                </>
+              ) : undefined
+            }
           />
-          <Select
-            label={t('customApi.protocol')}
-            selectedKey={draft.api}
-            isDisabled={busy}
-            onSelectionChange={(key) => setDraft({ ...draft, api: String(key) })}
-          >
-            {CUSTOM_API_CHOICES.map((choice) => (
-              <ListBoxItem key={choice.id} id={choice.id}>
-                {choice.label}
-              </ListBoxItem>
-            ))}
-          </Select>
-          <TextField
-            label={t('customApi.baseUrl')}
-            placeholder="https://api.example.com/v1"
-            value={draft.baseUrl}
-            isDisabled={busy}
-            onChange={(value) => setDraft({ ...draft, baseUrl: value })}
-            inputClassName="ms-custom-input"
-          />
-          <TextField
-            label={t('customApi.apiKey')}
-            type="password"
-            autoComplete="off"
-            placeholder={t('customApi.apiKeyPlaceholder')}
-            value={draft.apiKey ?? ''}
-            isDisabled={busy}
-            onChange={(value) => setDraft({ ...draft, apiKey: value })}
-            inputClassName="ms-custom-input"
-          />
-
-          <p className="ms-note">{t('customApi.modelsHint')}</p>
-          {draft.models.length > MODELS_FOLD_AFTER ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="ms-models-toggle"
-              icon={<CollapsibleChevron expanded={modelsOpen} />}
-              aria-expanded={modelsOpen}
-              data-testid="ms-custom-models-toggle"
-              onPress={() => setModelsOpen((open) => !open)}
-            >
-              {modelsOpen ? t('customApi.hideModels') : t('customApi.showModels', { n: draft.models.length })}
-            </Button>
-          ) : null}
-          {(modelsOpen || draft.models.length <= MODELS_FOLD_AFTER ? draft.models : []).map((model, index) => (
-            <div className="ms-custom-model" key={index}>
-              <TextField
-                aria-label={t('customApi.modelId')}
-                placeholder={t('customApi.modelId')}
-                value={model.id}
-                isDisabled={busy}
-                onChange={(value) => patchModel(index, { id: value })}
-                inputClassName="ms-custom-input"
-              />
-              <TextField
-                aria-label={t('customApi.modelName')}
-                placeholder={t('customApi.modelName')}
-                value={model.name ?? ''}
-                isDisabled={busy}
-                onChange={(value) => patchModel(index, { name: value })}
-                inputClassName="ms-custom-input"
-              />
-              <TextField
-                aria-label={t('customApi.contextWindow')}
-                placeholder={t('customApi.contextWindow')}
-                type="number"
-                value={model.contextWindow ? String(model.contextWindow) : ''}
-                isDisabled={busy}
-                onChange={(value) => patchModel(index, { contextWindow: Number(value) || undefined })}
-                inputClassName="ms-custom-input"
-              />
-              <Checkbox
-                isSelected={model.reasoning === true}
-                isDisabled={busy}
-                onChange={(value) => patchModel(index, { reasoning: value })}
-              >
-                {t('customApi.reasoning')}
-              </Checkbox>
-            </div>
-          ))}
-
-          <div className="ms-custom-actions">
-            <Button
-              variant="secondary"
-              isDisabled={busy}
-              icon={<Plus size={13} aria-hidden />}
-              onPress={() => {
-                setDraft({ ...draft, models: [...draft.models, { id: '' }] })
-                setModelsOpen(true)
-              }}
-            >
-              {t('customApi.addModel')}
-            </Button>
-            <Button
-              variant="secondary"
-              isDisabled={fetching || busy}
-              icon={<RefreshCw size={13} aria-hidden />}
-              data-testid="ms-custom-fetch-models"
-              onPress={() => void fetchModels()}
-            >
-              {fetching ? t('customApi.fetching') : t('customApi.fetchModels')}
-            </Button>
-            <span className="ms-custom-spacer" />
-            <Button variant="secondary" isDisabled={busy} onPress={cancelDraft}>
+          <div className="flex items-center justify-end gap-2 px-4 py-3">
+            <Button variant="ghost" size="sm" disabled={busy} onClick={cancelDraft}>
               {t('customApi.cancel')}
             </Button>
-            <Button
-              variant="primary"
-              isDisabled={busy}
-              data-testid="ms-custom-save"
-              onPress={() => void save()}
-            >
+            <Button size="sm" disabled={busy} data-testid="ms-custom-save" onClick={() => void save()}>
               {t('customApi.save')}
             </Button>
           </div>
-        </div>
+        </SettingsCard>
       ) : (
-        <div className="ms-custom-actions">
-          <Button
-            variant="secondary"
-            icon={<Plus size={13} aria-hidden />}
-            data-testid="ms-custom-add"
-            onPress={() => beginDraft(blank())}
-          >
-            {t('customApi.add')}
-          </Button>
-          <Button
-            variant="secondary"
-            isDisabled={detecting}
-            data-testid="ms-custom-detect"
-            data-setting-id="models-custom-detect"
-            onPress={() => void detectLocal()}
-          >
-            {detecting ? t('customApi.detecting') : t('customApi.detectLocal')}
-          </Button>
-        </div>
+        <SettingsCard
+          description={t('customApi.desc')}
+          testId="ms-custom"
+          actions={
+            <>
+              <Button variant="ghost" size="sm" disabled={detecting} data-testid="ms-custom-detect" data-setting-id="models-custom-detect" onClick={() => void detectLocal()}>
+                <Search className="size-3.5" aria-hidden="true" />
+                {detecting ? t('customApi.detecting') : t('customApi.detectLocal')}
+              </Button>
+              <Button variant="outline" size="sm" data-testid="ms-custom-add" onClick={() => beginDraft(blank())}>
+                <Plus className="size-3.5" aria-hidden="true" />
+                {t('customApi.add')}
+              </Button>
+            </>
+          }
+        >
+          {list === null ? <div className="px-4 py-3"><SettingsEmpty>{t('customApi.loading')}</SettingsEmpty></div> : null}
+          {list?.length === 0 ? <div className="px-4 py-3"><SettingsEmpty>{t('customApi.empty')}</SettingsEmpty></div> : null}
+          {list?.map((item) => (
+            <SettingsLine
+              key={item.id}
+              testId={`ms-custom-row-${item.id}`}
+              settingId={CUSTOM_ROW_SETTING_PREFIX + item.id}
+              label={
+                <span className="flex items-center gap-2">
+                  {item.id}
+                  <Badge variant="outline" size="sm">{apiLabel(item.api)}</Badge>
+                </span>
+              }
+              description={
+                <>
+                  <span className="block truncate" title={item.baseUrl}>
+                    {item.baseUrl} · {t('customApi.modelCount', { n: item.models.length })}
+                  </span>
+                  {item.hasApiKey ? null : <SettingsInlineAlert testId={`ms-custom-key-missing-${item.id}`}>{t('customApi.keyMissingHint')}</SettingsInlineAlert>}
+                </>
+              }
+              control={
+                <>
+                  <Button
+                    variant={item.hasApiKey ? 'ghost' : 'outline'}
+                    size={item.hasApiKey ? 'icon-sm' : 'sm'}
+                    aria-label={t('customApi.edit')}
+                    title={t('customApi.edit')}
+                    data-testid={`ms-custom-edit-${item.id}`}
+                    disabled={busy}
+                    onClick={() => editProvider(item)}
+                  >
+                    {item.hasApiKey ? <Pencil className="size-3.5" aria-hidden="true" /> : <><KeyRound className="size-3.5" aria-hidden="true" />{t('customApi.edit')}</>}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={syncing === item.id ? t('customApi.syncing') : t('customApi.sync')}
+                    title={syncing === item.id ? t('customApi.syncing') : t('customApi.sync')}
+                    disabled={busy || !!syncing || !item.baseUrl}
+                    data-testid={`ms-custom-sync-${item.id}`}
+                    onClick={() => void syncModels(item)}
+                  >
+                    <RefreshCw className={syncing === item.id ? 'size-3.5 animate-spin motion-reduce:animate-none' : 'size-3.5'} aria-hidden="true" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t('customApi.test')}
+                    title={t('customApi.test')}
+                    aria-expanded={testId === item.id}
+                    data-testid={`ms-custom-test-${item.id}`}
+                    onClick={() => {
+                      setTestResult(null)
+                      setTestId(testId === item.id ? null : item.id)
+                    }}
+                  >
+                    <Gauge className="size-3.5" aria-hidden="true" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t('customApi.remove')}
+                    title={t('customApi.remove')}
+                    disabled={busy}
+                    data-testid={`ms-custom-remove-${item.id}`}
+                    onClick={() => setPendingRemove(item)}
+                  >
+                    <Trash2 className="size-3.5" aria-hidden="true" />
+                  </Button>
+                </>
+              }
+              subOpen={testId === item.id}
+              sub={
+                <div className="flex flex-col gap-2" data-testid={`ms-custom-test-panel-${item.id}`}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button variant="outline" size="sm" disabled={!!testing} data-testid={`ms-custom-test-endpoint-${item.id}`} onClick={() => void runTest(item, 'endpoint')}>
+                      {testing === `${item.id}:endpoint` ? <Spinner className="size-3.5 motion-reduce:animate-none" aria-hidden="true" /> : null}
+                      {t('customApi.testEndpoint')}
+                    </Button>
+                    <Button variant="outline" size="sm" disabled={!!testing} data-testid={`ms-custom-test-billable-${item.id}`} onClick={() => void runTest(item, 'billable')}>
+                      {testing === `${item.id}:billable` ? <Spinner className="size-3.5 motion-reduce:animate-none" aria-hidden="true" /> : null}
+                      {t('customApi.testBillable')}
+                    </Button>
+                  </div>
+                  <span className="text-muted-foreground text-xs">{t('customApi.testCost')}</span>
+                  {testResult?.id === item.id ? (
+                    <span
+                      className={testResult.result.ok ? 'flex items-center gap-1.5 text-success-foreground text-xs' : 'flex items-center gap-1.5 text-destructive-foreground text-xs'}
+                      data-testid={`ms-custom-test-result-${item.id}`}
+                    >
+                      {testResult.result.ok ? <CircleCheck className="size-3.5" aria-hidden="true" /> : <CircleX className="size-3.5" aria-hidden="true" />}
+                      {testResult.result.message} · {testResult.result.ms}ms
+                      {testResult.result.text ? ` · ${testResult.result.text.slice(0, 60)}` : ''}
+                    </span>
+                  ) : null}
+                </div>
+              }
+            />
+          ))}
+        </SettingsCard>
       )}
 
       {!draft && locals ? (
-        <div
-          className={locals.length ? 'ms-custom-locals settings-rows ms-rows' : 'ms-custom-locals'}
-          data-testid="ms-custom-locals"
-        >
+        <SettingsCard title={t('customApi.localTitle')} testId="ms-custom-locals">
           {locals.length ? (
             locals.map((server) => (
-              <div className="ms-custom-row" key={`${server.kind}:${server.baseUrl}`}>
-                <div className="ms-custom-main">
-                  <div className="ms-custom-name">
+              <SettingsLine
+                key={`${server.kind}:${server.baseUrl}`}
+                label={
+                  <span className="flex items-center gap-2">
+                    <span className={server.running ? 'size-1.5 rounded-full bg-success' : 'size-1.5 rounded-full bg-input'} aria-hidden="true" />
                     {server.name}
-                    {server.purpose === 'image' ? <Badge tone="neutral">{t('customApi.localImage')}</Badge> : null}
-                  </div>
-                  <div className="ms-custom-meta">
-                    <span>{server.running ? server.baseUrl : server.installDir ?? server.baseUrl}</span>
-                    {server.running || server.models.length ? (
-                      <span>
-                        {t('customApi.localModels', { n: server.models.length })}
-                      </span>
-                    ) : null}
-                    {!server.running ? <span className="ms-warn">{t('customApi.localStopped')}</span> : null}
-                  </div>
-                </div>
-                {server.purpose === 'chat' && server.running ? (
-                  <Button
-                    isDisabled={fetching || busy}
-                    data-testid={`ms-custom-local-use-${server.kind}`}
-                    onPress={() => void fillFromLocal(server)}
-                  >
-                    {t('customApi.localUse')}
-                  </Button>
-                ) : null}
-              </div>
+                    {server.purpose === 'image' ? <Badge variant="outline" size="sm">{t('customApi.localImage')}</Badge> : null}
+                  </span>
+                }
+                description={[
+                  server.running ? server.baseUrl : server.installDir ?? server.baseUrl,
+                  server.running || server.models.length ? t('customApi.localModels', { n: server.models.length }) : '',
+                  server.running ? '' : t('customApi.localStopped')
+                ].filter(Boolean).join(' · ')}
+                control={
+                  server.purpose === 'chat' && server.running ? (
+                    <Button variant="outline" size="sm" disabled={fetching || busy} data-testid={`ms-custom-local-use-${server.kind}`} onClick={() => void fillFromLocal(server)}>
+                      {t('customApi.localUse')}
+                    </Button>
+                  ) : undefined
+                }
+              />
             ))
           ) : (
-            <p className="ms-note" data-testid="ms-custom-local-none">
-              {t('customApi.localNone')}
-            </p>
+            <div className="px-4 py-3" data-testid="ms-custom-local-none">
+              <SettingsEmpty>{t('customApi.localNone')}</SettingsEmpty>
+            </div>
           )}
-        </div>
+        </SettingsCard>
       ) : null}
 
       {msg ? (
-        <Notice tone={msg.kind} className="ms-msg" data-testid="ms-custom-msg">
+        <SettingsAlert tone={msg.kind === 'ok' ? 'success' : 'error'} testId="ms-custom-msg">
           {msg.text}
-        </Notice>
+        </SettingsAlert>
       ) : null}
 
       {pendingRemove ? (
-        <ModalOverlay
-          className="ms-overlay"
+        <ConfirmDialog
+          overlayClassName="settings-confirm-overlay"
           isOpen
-          isDismissable
           onOpenChange={(open) => {
             if (!open) setPendingRemove(null)
           }}
-        >
-          <Modal className="ms-modal">
-            <Dialog title={t('customApi.remove')} closeLabel={t('ui.cancel')}>
-              <p className="ms-confirm-body">{t('customApi.removeConfirm')}</p>
-              <p className="ms-confirm-target">{pendingRemove.id}</p>
-              <div className="ms-confirm-actions">
-                <Button variant="secondary" onPress={() => setPendingRemove(null)}>
-                  {t('ui.cancel')}
-                </Button>
-                <Button
-                  variant="danger"
-                  isDisabled={busy}
-                  data-testid="ms-custom-remove-confirm"
-                  onPress={() => void remove(pendingRemove)}
-                >
-                  {t('customApi.remove')}
-                </Button>
-              </div>
-            </Dialog>
-          </Modal>
-        </ModalOverlay>
+          title={t('customApi.remove')}
+          description={`${t('customApi.removeConfirm')} ${pendingRemove.id}`}
+          tone="danger"
+          cancelLabel={t('ui.cancel')}
+          confirmLabel={t('customApi.remove')}
+          confirmTestId="ms-custom-remove-confirm"
+          isConfirmDisabled={busy}
+          closeOnConfirm={false}
+          onConfirm={() => void remove(pendingRemove)}
+        />
       ) : null}
 
       {pendingShrink ? (
-        <ModalOverlay
-          className="ms-overlay"
+        <ConfirmDialog
+          overlayClassName="settings-confirm-overlay"
           isOpen
-          isDismissable
           onOpenChange={(open) => {
             if (!open) setPendingShrink(null)
           }}
+          title={t('customApi.shrinkTitle')}
+          tone="danger"
+          cancelLabel={t('ui.cancel')}
+          confirmLabel={t('customApi.shrinkSave')}
+          confirmTestId="ms-custom-shrink-confirm"
+          isConfirmDisabled={busy}
+          closeOnConfirm={false}
+          onConfirm={() => void save(true)}
         >
-          <Modal className="ms-modal">
-            <Dialog title={t('customApi.shrinkTitle')} closeLabel={t('ui.cancel')}>
-              {pendingShrink.map((item) => (
-                <p key={item.provider} className="ms-confirm-body">
-                  {t('customApi.shrinkConfirm', { provider: item.provider, before: item.before, after: item.after })}
-                </p>
-              ))}
-              <div className="ms-confirm-actions">
-                <Button variant="secondary" onPress={() => setPendingShrink(null)}>
-                  {t('ui.cancel')}
-                </Button>
-                <Button
-                  variant="danger"
-                  isDisabled={busy}
-                  data-testid="ms-custom-shrink-confirm"
-                  onPress={() => void save(true)}
-                >
-                  {t('customApi.shrinkSave')}
-                </Button>
-              </div>
-            </Dialog>
-          </Modal>
-        </ModalOverlay>
+          {pendingShrink.map((item) => (
+            <p key={item.provider} className="m-0 text-sm">
+              {t('customApi.shrinkConfirm', { provider: item.provider, before: item.before, after: item.after })}
+            </p>
+          ))}
+        </ConfirmDialog>
       ) : null}
-    </SettingsGroup>
+    </SettingsFold>
   )
 }
