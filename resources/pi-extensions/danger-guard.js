@@ -374,6 +374,7 @@ function shellBody(segment) {
 }
 
 const NETWORK_EXEC = '把网络内容直接交给 shell 执行'
+const AUTORUN = '设置开机、登录或定时自动运行的程序（自启动或计划任务）'
 const GIT_PREFIX = String.raw`\bgit(?:\.exe|\.cmd)?["']?\s+(?:(?:-C|-c|--git-dir|--work-tree|--namespace)(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)\s+|-\S+\s+)*`
 const gitRule = (rest) => new RegExp(GIT_PREFIX + rest, 'i')
 
@@ -395,13 +396,105 @@ const COMMAND_RULES = [
   { re: /\beval\s+["']?(?:\$\(|`)\s*(?:curl|wget)\b/i, label: NETWORK_EXEC },
   { re: /\bchmod\s+-R\b[^;&|\n]*\s\/(?:\s|$)|\bchown\s+-R\b[^;&|\n]*\s\/(?:\s|$)/i, label: '递归修改根目录的权限或属主' },
   { re: /\breg(?:\.exe)?\s+delete\b/i, label: '删除注册表项' },
-  { re: /\bnpm\s+publish\b/i, label: '发布 npm 包（对外发布）' }
+  { re: /\bnpm\s+publish\b/i, label: '发布 npm 包（对外发布）' },
+  { re: /\breg(?:\.exe)?\s+(?:add|copy|restore|load)\b[^;&|\n]*(?:\\currentversion\\(?:run|runonce|runservices|runservicesonce)\b|\\policies\\explorer\\run\b|\\winlogon\b|\\image file execution options\b|\\active setup\\installed components\b)/i, label: AUTORUN },
+  { re: /\breg(?:\.exe)?\s+import\b/i, label: '导入注册表文件，砚无法检查其中的改动' },
+  { re: /\b(?:new-itemproperty|set-itemproperty|sp|new-item|ni|set-item|si|copy-itemproperty|cpp|move-itemproperty|mp)\b[^;&|\n]*(?:\\currentversion\\(?:run|runonce|runservices|runservicesonce)\b|\\policies\\explorer\\run\b|\\winlogon\b)/i, label: AUTORUN },
+  { re: /\bschtasks(?:\.exe)?\b[^;&|\n]*\s[\/-](?:create|change)\b/i, label: AUTORUN },
+  { re: /\b(?:register-scheduledtask|set-scheduledtask|register-scheduledjob|new-service)\b/i, label: AUTORUN },
+  { re: /\bsc(?:\.exe)?\s+(?:\\\\\S+\s+)?(?:create|config)\b/i, label: AUTORUN },
+  { re: /(?:^|[;&|(\n]\s*|\b(?:sudo|doas)\s+(?:-\S+\s+)*)crontab\b(?![^;&|\n]*\s-l\b)/i, label: AUTORUN },
+  { re: /\bsystemctl\b[^;&|\n]*\s(?:enable|reenable|link|preset|add-wants|add-requires|set-default)\b/i, label: AUTORUN },
+  { re: /\blaunchctl\s+(?:load|bootstrap|enable|submit)\b/i, label: AUTORUN },
+  { re: /start menu[\\/]programs[\\/]startup\b|\bshell:(?:common )?startup\b/i, label: AUTORUN }
 ]
+
+// 下载后直接运行：同一条命令里先把网络内容存成文件，再执行它（或给它加执行权限）
+const DOWNLOAD_RUN = '下载文件后直接运行，砚无法检查下载到的内容'
+const DOWNLOAD_RUNNERS = new Set([...POSIX_SHELLS, 'source', '.', '&', 'chmod', 'python', 'python3', 'py', 'node', 'deno', 'bun', 'perl', 'ruby', 'php', 'powershell', 'pwsh', 'cmd', 'start', 'start-process', 'saps', 'invoke-item', 'ii', 'msiexec', 'wscript', 'cscript', 'mshta', 'rundll32', 'regsvr32', 'install', 'open', 'xdg-open'])
+
+function urlName(word) {
+  const match = /^[a-z][\w+.-]*:\/\/[^\s?#]*\/([^/\s?#]+)/i.exec(String(word ?? ''))
+  return match ? match[1] : ''
+}
+
+// names 区分大小写（curl -o 与 -O 不同）；prefixes 用于 PowerShell 可缩写、不分大小写的参数名
+function valueAfter(words, names, prefixes = []) {
+  const found = []
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]
+    const lower = word.toLowerCase()
+    const exact = names.includes(word) || prefixes.some((full) => lower.length > 2 && full.startsWith(lower))
+    if (exact) {
+      if (words[i + 1] !== undefined) found.push(words[i + 1])
+      continue
+    }
+    for (const name of names) if (name.startsWith('--') && word.startsWith(`${name}=`)) found.push(word.slice(name.length + 1))
+  }
+  return found
+}
+
+function downloadedFiles(head, words) {
+  if (head === 'curl') {
+    const files = valueAfter(words, ['-o', '--output'])
+    // 合写的短参数，如 -fsSLo run.sh 或 -orun.sh
+    for (let i = 0; i < words.length; i++) {
+      const match = /^-([a-zA-Z]*)o(.*)$/.exec(words[i])
+      if (!match || words[i].startsWith('--') || words[i] === '-o') continue
+      if (match[2]) files.push(match[2])
+      else if (words[i + 1] !== undefined) files.push(words[i + 1])
+    }
+    if (words.some((word) => /^-[a-zA-Z]*O[a-zA-Z]*$/.test(word) || word === '--remote-name' || word === '--remote-name-all')) files.push(...words.map(urlName))
+    return files
+  }
+  if (head === 'wget') {
+    const files = valueAfter(words, ['-O', '--output-document'])
+    return files.length ? files : words.map(urlName)
+  }
+  if (['iwr', 'invoke-webrequest', 'irm', 'invoke-restmethod'].includes(head)) return valueAfter(words, [], ['-outfile'])
+  if (head === 'start-bitstransfer') return valueAfter(words, [], ['-destination'])
+  if (head === 'certutil' && words.some((word) => /^[-/]urlcache$/i.test(word))) return words.slice(-1)
+  if (head === 'bitsadmin' && words.some((word) => /^\/transfer$/i.test(word))) return words.slice(-1)
+  return []
+}
+
+function downloadRunReasons(command, reasons, dialect) {
+  const downloaded = new Set()
+  for (const { text } of splitSegments(command, dialect)) {
+    const { head, args } = commandOf(text)
+    if (!head) continue
+    const words = args.map((arg) => arg.replace(/^["']+|["']+$/g, ''))
+    const files = downloadedFiles(head, words).map(bareName).filter(Boolean)
+    if (files.length) {
+      files.forEach((file) => downloaded.add(file))
+      continue
+    }
+    if (downloaded.size === 0) continue
+    const ran = downloaded.has(head) || (DOWNLOAD_RUNNERS.has(head) || /^python[\d.]*$/.test(head)) && args.some((arg) => downloaded.has(bareName(arg)))
+    if (ran) {
+      reasons.push(DOWNLOAD_RUN)
+      return
+    }
+  }
+}
 
 const SENSITIVE_PATH =
   /\/(?:\.ssh|\.aws|\.gnupg|\.kube)(?:\/|$)|^\/(?:etc|usr|bin|sbin|boot|lib)(?:\/|$)|^[a-z]:\/windows(?:\/|$)|^[a-z]:\/program files|\/\.(?:bashrc|zshrc|profile|gitconfig|npmrc)$|\/start menu\/programs\/startup/i
 
 const MSYS_DRIVE = /^\/(?:cygdrive\/)?([a-z])(?:\/|$)/
+
+// 写进这些位置的内容会在开机、登录、打开终端或定时被自动运行
+const AUTORUN_PATH_REASON = '写入开机、登录或定时自动运行的位置：'
+const HOME_AUTORUN_PATH = /^\/(?:\.(?:bashrc|bash_profile|bash_login|profile|zshrc|zprofile|zshenv|zlogin|xprofile|xinitrc|xsessionrc)$|\.config\/(?:autostart|systemd\/user)(?:\/|$)|\.config\/fish\/(?:config\.fish$|conf\.d(?:\/|$))|library\/launchagents(?:\/|$)|appdata\/roaming\/microsoft\/windows\/start menu\/programs\/startup(?:\/|$)|(?:onedrive[^/]*\/)?documents\/(?:windows)?powershell\/[^/]*profile\.ps1$)/i
+const SYSTEM_AUTORUN_PATH = /^(?:\/etc\/(?:systemd|init\.d|init|cron[^/]*|anacrontab|rc\.local|profile(?:\.d)?|bash\.bashrc|zsh\/z\w+|xdg\/autostart)(?:\/|$)|\/(?:usr\/)?lib\/systemd\/|\/var\/spool\/cron(?:\/|$)|\/library\/(?:launchagents|launchdaemons|startupitems)(?:\/|$)|[a-z]:\/programdata\/microsoft\/windows\/start menu\/programs\/startup(?:\/|$)|[a-z]:\/windows\/system32\/(?:windowspowershell\/v1\.0\/)?(?:tasks|[^/]*profile\.ps1$))/i
+
+function autorunPath(normalized) {
+  const home = normalizePath(homedir()).replace(/\/$/, '').toLowerCase()
+  return windowsAliases(normalized).some((p) => {
+    const lower = p.toLowerCase()
+    return SYSTEM_AUTORUN_PATH.test(lower) || (lower.startsWith(`${home}/`) && HOME_AUTORUN_PATH.test(lower.slice(home.length)))
+  })
+}
 
 function msysDrivePath(text) {
   return process.platform === 'win32' ? text.replace(MSYS_DRIVE, '$1:/') : text
@@ -714,6 +807,7 @@ function scanCommand(command, reasons, depth = 0, cwd = '', base = cwd, dialect 
   }
   const ruleSource = ruleText(command, dialect)
   for (const rule of COMMAND_RULES) if (rule.re.test(ruleSource)) reasons.push(rule.label)
+  downloadRunReasons(command, reasons, dialect)
 }
 
 const DELETE_HEADS = new Set(['rm', 'rmdir', 'rd', 'del', 'erase', 'remove-item', 'ri'])
@@ -1478,6 +1572,7 @@ export function detectDanger(toolName, input, cwd, options = {}) {
       if (hook === 'folder') intoFolders ??= new Set(shellWrites(withoutFolderCreation(command, dialect), cwd, 0, writeScope(), dialect).map((write) => write.target))
       if (touchesHostConfig(target, cwd)) reasons.push(`${HOST_CONFIG_REASON}${target}`)
       else if (hook === 'inside' || (hook === 'folder' && intoFolders.has(target))) reasons.push(`${PROJECT_HOOK_REASON}${target}`)
+      if (target && autorunPath(target)) reasons.push(`${AUTORUN_PATH_REASON}${target}`)
       if (target && sensitiveOutside(target, cwd)) reasons.push(`修改项目之外的系统或凭证文件：${target}`)
     }
     if (/\bsudo\b/i.test(command) && reasons.length === 0 && /\brm\b/i.test(command)) reasons.push('以管理员身份删除文件')
@@ -1489,6 +1584,7 @@ export function detectDanger(toolName, input, cwd, options = {}) {
       const normalized = physicalPath(normalizePath(abs))
       if (touchesHostConfig(normalized, base)) reasons.push(`${HOST_CONFIG_REASON}${normalized}`)
       else if (projectHookTarget(normalized)) reasons.push(`${PROJECT_HOOK_REASON}${abs}`)
+      if (autorunPath(normalized)) reasons.push(`${AUTORUN_PATH_REASON}${abs}`)
       if (sensitiveOutside(normalized, base)) reasons.push(`修改项目之外的系统或凭证文件：${abs}`)
     }
   }
