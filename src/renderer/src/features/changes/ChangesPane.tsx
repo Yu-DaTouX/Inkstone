@@ -8,19 +8,17 @@ import {
   DiffStat,
   EmptyState,
   IconButton,
-  Menu,
-  MenuItem,
-  MenuTrigger,
   MiddleTruncate,
   Notice,
-  Popover,
   Spinner,
   TextField,
   Toggle,
   TreeRow,
   cx
 } from '../../ui'
+import { Button as CossButton } from '../../ui-coss/button'
 import { ConfirmDialog } from '../../ui-coss/form-dialogs'
+import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '../../ui-coss/menu'
 import { BranchPicker } from './BranchPicker'
 import { CommitPanel } from './CommitPanel'
 import { GitFailureNotice } from './GitFailureNotice'
@@ -711,44 +709,34 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
   const ScopeIcon = SCOPE_ICONS[scope.kind]
   const notRepo = probed && !loading && !repo && !error
   const scopeMenu = source.changes && !notRepo ? (
-    <MenuTrigger>
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-label={`${text.scopeLabel} ${scopeLabels[scope.kind]}`}
-        tooltip={
-          repo?.root ? (
-            <>
-              {scopeLabels[scope.kind]}
-              <br />
-              {repo.root}
-            </>
-          ) : (
-            scopeLabels[scope.kind]
-          )
+    <Menu>
+      <MenuTrigger
+        render={
+          <CossButton
+            size="2xs"
+            variant="ghost"
+            aria-label={`${text.scopeLabel} ${scopeLabels[scope.kind]}`}
+            title={repo?.root ? `${scopeLabels[scope.kind]}\n${repo.root}` : scopeLabels[scope.kind]}
+            className="changes-pane__scope"
+          />
         }
-        className="changes-pane__scope"
-        icon={<ScopeIcon size={14} />}
       >
+        <span className="ui-btn__icon" aria-hidden="true">
+          <ScopeIcon size={14} />
+        </span>
         <span className="changes-pane__clip">{scopeLabels[scope.kind]}</span>
-        <ChevronDown size={12} aria-hidden="true" />
-      </Button>
-      <Popover placement="bottom end">
-        <Menu
-          aria-label={text.scopeLabel}
-          selectionMode="single"
-          disallowEmptySelection
-          selectedKeys={[scope.kind]}
-          onAction={(key) => chooseScope(String(key) as ChangesScopeKind)}
-        >
+        <ChevronDown size={12} className="size-3" aria-hidden="true" />
+      </MenuTrigger>
+      <MenuPopup align="end" aria-label={text.scopeLabel}>
+        <MenuRadioGroup value={scope.kind} onValueChange={(key) => chooseScope(String(key) as ChangesScopeKind)}>
           {SCOPE_KINDS.map((kind) => (
-            <MenuItem key={kind} id={kind} textValue={scopeLabels[kind]} checked="selection">
+            <MenuRadioItem key={kind} id={kind} value={kind} label={scopeLabels[kind]}>
               {scopeLabels[kind]}
-            </MenuItem>
+            </MenuRadioItem>
           ))}
-        </Menu>
-      </Popover>
-    </MenuTrigger>
+        </MenuRadioGroup>
+      </MenuPopup>
+    </Menu>
   ) : null
 
   const refreshButton = (
