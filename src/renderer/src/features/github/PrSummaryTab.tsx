@@ -10,13 +10,12 @@ import {
   Dialog,
   DialogTrigger,
   IconButton,
-  Menu,
-  MenuItem,
-  MenuTrigger,
   Popover,
   StatusDot,
   TextArea
 } from '../../ui'
+import { Button as CossButton } from '../../ui-coss/button'
+import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from '../../ui-coss/menu'
 import { Markdown } from '../session/Markdown'
 import type { PrCheckItem, PrCheckState, PrDetail, PrReviewerState, PrTimelineItem } from './pr-model'
 import { commentView } from './pr-actions-model'
@@ -337,18 +336,17 @@ export function PrSummaryTab({ cwd, detail, dText, text, action, when, reviewBad
           data-testid="gh-pr-comments-toggle"
           actions={
             <span className="gh-pr-comments__tools">
-              <MenuTrigger>
-                <Button size="xs" variant="ghost" icon={<ListFilter size={12} aria-hidden />} data-testid="gh-pr-comments-filter">
+              <Menu>
+                <MenuTrigger render={<CossButton size="2xs" variant="ghost" data-testid="gh-pr-comments-filter" />}>
+                  <ListFilter size={12} className="size-3" aria-hidden />
                   {comments.hidden ? text.summary.hidden(comments.hidden) : text.summary.filter}
-                </Button>
-                <Popover placement="bottom end">
-                  <Menu aria-label={text.summary.filter} onAction={() => setHideBots((value) => !value)}>
-                    <MenuItem id="bots" checked={hideBots}>
-                      {text.summary.hideBots}
-                    </MenuItem>
-                  </Menu>
-                </Popover>
-              </MenuTrigger>
+                </MenuTrigger>
+                <MenuPopup align="end" aria-label={text.summary.filter}>
+                  <MenuCheckboxItem id="bots" checked={hideBots} onCheckedChange={setHideBots}>
+                    {text.summary.hideBots}
+                  </MenuCheckboxItem>
+                </MenuPopup>
+              </Menu>
               <Button
                 size="xs"
                 variant="ghost"
