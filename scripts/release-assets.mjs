@@ -6,7 +6,7 @@ const version = JSON.parse(readFileSync('package.json', 'utf8')).version
 // 没有内置更新签名公钥的版本会拒绝之后所有自动更新，装了它的人只能手动下载新版；所以发布前必须先放好公钥
 const publicKeys = /UPDATE_PUBLIC_KEYS[^=]*=\s*\[([\s\S]*?)\]/.exec(readFileSync('src/main/update-public-keys.ts', 'utf8'))?.[1]?.match(/'[A-Za-z0-9+/=]+'/g) ?? []
 if (publicKeys.length === 0 && process.env.YAN_ALLOW_UNSIGNED_UPDATES !== '1') {
-  throw new Error('src/main/update-public-keys.ts 里还没有更新签名公钥：先运行 node scripts/update-signing.mjs keygen 并提交公钥（见 scripts/update-signing.md）')
+  throw new Error('src/main/update-public-keys.ts 里还没有更新签名公钥：先运行 node scripts/update-signing.mjs keygen 并提交公钥（步骤见 scripts/update-signing.mjs 开头的说明）')
 }
 const source = process.env.YAN_RELEASE_SOURCE ?? 'release'
 const out = process.argv[2] ?? join(source, 'public')

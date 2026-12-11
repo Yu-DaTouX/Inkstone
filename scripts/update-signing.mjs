@@ -7,6 +7,19 @@
 //
 // 私钥默认位置：~/.inkstone-release/update-signing-key.pem，可用 --key <路径> 或环境变量 INKSTONE_UPDATE_KEY 改。
 // 设置 INKSTONE_UPDATE_KEY_PASSPHRASE 时，keygen 会用它加密私钥，sign 也用它解密。
+//
+// 第一次（只做一次）：
+//   1. keygen，把私钥备份到安全的地方（密码管理器或加密 U 盘）。弄丢了，已安装的砚就收不到后续自动更新。
+//   2. 提交 src/main/update-public-keys.ts。公钥列表为空时 release-assets.mjs 会报错，防止发出以后收不到更新的版本。
+//
+// 每次发版：release-assets.mjs release/public 之后运行 sign release/public，把 .sig 和安装包、latest.yml 一起上传。
+// 云端打包（release-windows.yml 的 cloud_package）时，把草稿里的安装包和 latest.yml 下载到本机签名，再 gh release upload 补上 .sig。
+// 漏传 .sig 时，已安装的砚会提示签名校验没通过；补传后在设置 → 关于里重新下载即可。
+//
+// 过渡：0.19.x 及更早版本没有这段校验，会照旧装下一个版本。第一个带校验的版本必须已经内置公钥。
+//
+// 换密钥：keygen --key <新路径> 把新公钥追加到列表；先用旧私钥签发一版认新旧两把公钥的版本，
+// 之后改用新私钥签名，再在某一版里删掉旧公钥。
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
