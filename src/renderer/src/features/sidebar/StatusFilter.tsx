@@ -1,11 +1,11 @@
-import { AlertCircle, Check, CircleDot, Inbox, ListFilter, Loader, MailOpen } from '../../ui/icons'
-import { memo, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { AlertCircle, CircleDot, Inbox, ListFilter, Loader, MailOpen } from '../../ui/icons'
+import { memo, type ReactElement, type ReactNode } from 'react'
 import { useT } from '../../i18n'
-import { Dialog, ListRow, Popover } from '../../ui'
+import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem } from '../../ui-coss/menu'
+import { useAnchoredPopover } from '../../ui-coss/popover'
 import { SidebarHeaderIconButton } from '../../t3/components/sidebar/SidebarThreadHeader'
 import type { RowStatus } from '../../t3/adapters/sidebar'
 import type { SidebarThreadView } from '../../t3/adapters/sidebar/types'
-import './new-session-picker.css'
 
 export type SessionStatusFilter = 'unread' | 'working' | 'attention' | 'failed'
 
@@ -16,12 +16,15 @@ export function matchesStatusFilter(filter: SessionStatusFilter, view: SidebarTh
   return status === 'failed'
 }
 
+/** 单选值不能是 null，“全部”用这个占位 */
+const ALL = 'all'
+
 const OPTIONS: ReadonlyArray<{ value: SessionStatusFilter | null; icon: ReactNode; text: string }> = [
-  { value: null, icon: <Inbox size={15} />, text: 'all' },
-  { value: 'unread', icon: <MailOpen size={15} />, text: 'unread' },
-  { value: 'working', icon: <Loader size={15} />, text: 'working' },
-  { value: 'attention', icon: <CircleDot size={15} />, text: 'attention' },
-  { value: 'failed', icon: <AlertCircle size={15} />, text: 'failed' }
+  { value: null, icon: <Inbox size={15} aria-hidden="true" />, text: 'all' },
+  { value: 'unread', icon: <MailOpen size={15} aria-hidden="true" />, text: 'unread' },
+  { value: 'working', icon: <Loader size={15} aria-hidden="true" />, text: 'working' },
+  { value: 'attention', icon: <CircleDot size={15} aria-hidden="true" />, text: 'attention' },
+  { value: 'failed', icon: <AlertCircle size={15} aria-hidden="true" />, text: 'failed' }
 ]
 
 interface Props {
@@ -31,51 +34,43 @@ interface Props {
 
 export const StatusFilter = memo(function StatusFilter({ value, onChange }: Props): ReactElement {
   const t = useT()
-  const anchorRef = useRef<HTMLElement | null>(null)
-  const [open, setOpen] = useState(false)
+  const menu = useAnchoredPopover<HTMLElement>()
   const label = value === null ? t('sidebar.t3.statusFilter.label') : t('sidebar.t3.statusFilter.active', { name: t(`sidebar.t3.statusFilter.${value}`) })
   return (
     <>
       <SidebarHeaderIconButton
         label={label}
         data-active={value !== null ? 'true' : undefined}
-        aria-haspopup="dialog"
-        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-expanded={menu.open}
         data-testid="v3-status-filter"
         onPress={(event) => {
-          anchorRef.current = event.target as HTMLElement
-          setOpen(true)
+          menu.anchorRef.current = event.target as HTMLElement
+          menu.toggle()
         }}
       >
         <ListFilter />
       </SidebarHeaderIconButton>
-      <Popover variant="panel" className="new-session-picker" triggerRef={anchorRef} isOpen={open} onOpenChange={setOpen} placement="bottom start" offset={6}>
-        <Dialog aria-label={t('sidebar.t3.statusFilter.label')} showClose={false} body="flush">
-          {() => (
-            <div className="nsp" data-testid="v3-status-filter-panel">
-              <div className="nsp__list" role="listbox" aria-label={t('sidebar.t3.statusFilter.label')}>
-                {OPTIONS.map((option) => (
-                  <ListRow
-                    key={option.text}
-                    role="option"
-                    aria-selected={option.value === value}
-                    className="nsp__option"
-                    icon={option.icon}
-                    trailing={option.value === value ? <Check size={14} aria-label={t('sidebar.t3.filter.current')} /> : null}
-                    onClick={() => {
-                      setOpen(false)
-                      onChange(option.value)
-                    }}
-                    data-testid={`v3-status-filter-${option.text}`}
-                  >
-                    {t(option.value === null ? 'sidebar.t3.statusFilter.all' : `sidebar.t3.statusFilter.${option.value}`)}
-                  </ListRow>
-                ))}
-              </div>
-            </div>
-          )}
-        </Dialog>
-      </Popover>
+      <Menu open={menu.open} onOpenChange={menu.onOpenChange}>
+        <MenuPopup anchor={menu.anchorRef} align="start" sideOffset={6} aria-label={t('sidebar.t3.statusFilter.label')} testId="v3-status-filter-panel">
+          <MenuRadioGroup
+            value={value ?? ALL}
+            onValueChange={(next) => onChange(next === ALL ? null : (next as SessionStatusFilter))}
+          >
+            {OPTIONS.map((option) => (
+              <MenuRadioItem
+                key={option.text}
+                id={option.text}
+                value={option.value ?? ALL}
+                icon={option.icon}
+                data-testid={`v3-status-filter-${option.text}`}
+              >
+                {t(option.value === null ? 'sidebar.t3.statusFilter.all' : `sidebar.t3.statusFilter.${option.value}`)}
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        </MenuPopup>
+      </Menu>
     </>
   )
 })
