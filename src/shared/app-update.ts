@@ -57,12 +57,14 @@ export interface StartupInstallProbe {
   downloaded?: string
   current: string
   automatic: boolean
+  // 用户在下载完成的提示里同意过这个版本
+  approved: boolean
   busy: boolean
   sinceLaunchMs: number
 }
 
 export function startupInstallDue(probe: StartupInstallProbe): boolean {
-  return !!probe.pending && probe.pending === probe.downloaded && probe.pending !== probe.current && probe.automatic && !probe.busy && probe.sinceLaunchMs <= STARTUP_INSTALL_WINDOW_MS
+  return !!probe.pending && probe.pending === probe.downloaded && probe.pending !== probe.current && probe.automatic && probe.approved && !probe.busy && probe.sinceLaunchMs <= STARTUP_INSTALL_WINDOW_MS
 }
 
 export const MAX_INSTALL_RESTARTS = 2

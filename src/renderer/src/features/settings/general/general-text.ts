@@ -188,7 +188,7 @@ const [ZH, EN] = defineLabels({
   aboutRedetecting: ['检测中', 'Detecting'],
   aboutUpdates: ['应用更新', 'App updates'],
   aboutUpdateAuto: ['自动更新', 'Automatic updates'],
-  aboutUpdateAutoDesc: ['后台检查并下载，退出时安装。', 'Check and download in the background; install on quit.'],
+  aboutUpdateAutoDesc: ['后台检查并下载；下载完并通过签名校验后，先问你再安装。', 'Check and download in the background; once a download passes the signature check, Inkstone asks before installing.'],
   aboutUpdateAutoPortableDesc: ['便携版不支持自动更新，请从发布页下载新版替换程序文件（数据目录保留不变）。', 'Automatic updates are unavailable in portable mode. Download the new portable executable from Releases to replace the old one (your data folder stays intact).'],
   aboutUpdateCheck: ['检查更新', 'Check'],
   aboutUpdateDownload: ['下载', 'Download'],

@@ -22,12 +22,13 @@ const settledPhases = new Set(['downloaded', 'current', 'error', 'manual', 'avai
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const shared = await compile('src/shared/app-update.ts')
-  const probe = { pending: '0.3.3', downloaded: '0.3.3', current: '0.3.2', automatic: true, busy: false, sinceLaunchMs: 5000 }
+  const probe = { pending: '0.3.3', downloaded: '0.3.3', current: '0.3.2', automatic: true, approved: true, busy: false, sinceLaunchMs: 5000 }
   ok(shared.startupInstallDue(probe), '上次已下载的版本在启动时就绪即安装')
   ok(!shared.startupInstallDue({ ...probe, pending: undefined }), '这次运行里才下载完的更新不在中途安装')
   ok(!shared.startupInstallDue({ ...probe, downloaded: '0.3.4' }), '启动时发现更新的版本是新下载，留到退出或下次启动')
   ok(!shared.startupInstallDue({ ...probe, current: '0.3.3' }), '已经是这个版本时不再安装')
   ok(!shared.startupInstallDue({ ...probe, automatic: false }), '关了自动更新不安装')
+  ok(!shared.startupInstallDue({ ...probe, approved: false }), '用户没在提示里同意过这个版本时启动不安装')
   ok(!shared.startupInstallDue({ ...probe, busy: true }), '启动时已有任务在跑不安装')
   ok(!shared.startupInstallDue({ ...probe, sinceLaunchMs: shared.STARTUP_INSTALL_WINDOW_MS + 1 }), '启动很久后才就绪的不算启动安装')
   const tried = { version: '0.3.3', from: '0.3.2', count: 1 }
@@ -56,7 +57,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const requestExit = async (source) => { exits.push(source); return true }
     const launch = async (busy = false) => {
       const handlers = new Map()
-      const control = mod.registerAppUpdate({ handle: (channel, fn) => handlers.set(channel, fn) }, () => busy, requestExit, backup)
+      const control = mod.registerAppUpdate({ handle: (channel, fn) => handlers.set(channel, fn) }, () => busy, requestExit, backup, { verifyDownload: async () => null })
       const call = (name, ...args) => handlers.get(`yan:update:${name}`)(...args)
       const deadline = Date.now() + 20_000
       for (let status = await call('status'); Date.now() < deadline && status.automatic && !settledPhases.has(status.phase); status = await call('status')) await wait(10)
@@ -121,7 +122,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const cleared = await prefsWhen((prefs) => prefs.pending === undefined && prefs.installTried === undefined)
     ok(model.installs.length === 0 && cleared.pending === undefined && cleared.installTried === undefined, '装好后启动清掉待装与重启尝试记录，不重复安装', `installs=${model.installs.length} prefs=${JSON.stringify(cleared)}`)
 
-    await writeFile(prefsFile, JSON.stringify({ automatic: true, pending: '0.3.4' }))
+    await writeFile(prefsFile, JSON.stringify({ automatic: true, pending: '0.3.4', approved: '0.3.4' }))
     model.release = { ...model.release, tag_name: 'v0.3.4' }
     const handlers = new Map()
     let finishBackup
@@ -130,7 +131,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const control = mod.registerAppUpdate({ handle: (name, fn) => handlers.set(name, fn) }, () => false, requestExit, () => new Promise((finish) => {
       finishBackup = finish
       signalBackup()
-    }))
+    }), { verifyDownload: async () => null })
     await Promise.race([backupStarted, wait(2000).then(() => { if (!finishBackup) throw Error('startup backup did not begin') })])
     await handlers.get('yan:update:automatic')(false)
     finishBackup({ file: 'b.zip' })
