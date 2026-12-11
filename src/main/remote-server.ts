@@ -97,6 +97,8 @@ export interface RemoteServerOptions {
   relayClientPaired?: (clientId: string) => void | Promise<void>
   relayClientRevoked?: (clientId: string) => void | Promise<void>
   viewersChanged?: (sessionId: string) => void
+  // 新旁观者第一次凭共享邀请拿令牌前，先在电脑上问人；拒绝、超时或出错都不放行
+  approveViewer?: (request: { sessionId: string; deviceName: string }) => Promise<boolean>
 }
 
 export interface RemoteTunnelHooks {
@@ -235,6 +237,7 @@ export class RemoteServer {
   private watchSeq = 0
   private readonly watchBuffer: Array<{ seq: number; sessionId: string; text: string; bytes: number }> = []
   private watchBufferBytes = 0
+  private viewerPrompt = false
   private inviteCache: { key: string; issued: number; value: { hostKey: string; code: string; hostFingerprint?: string } } | null = null
 
   constructor(private readonly options: RemoteServerOptions) {
@@ -702,6 +705,26 @@ export class RemoteServer {
     const body = await this.readJson(req)
     if (body.kind === 'viewer') {
       if (!this.options.relayToken) return writeError(res, 426, pick('旁观只能经加密通道连接', 'Viewers can only connect through the encrypted tunnel'), 'tunnel_required')
+      if (this.options.approveViewer) {
+        const share = this.options.devices.shareFor(body.code)
+        if (!share) return writeError(res, 403, pick('共享已结束或邀请无效', 'Sharing has ended or the invite is invalid'), 'invalid_code')
+        if (this.options.devices.viewers(share.sessionId).length >= WATCH_MAX_VIEWERS) return writeError(res, 409, pick('旁观的人太多了，请让对方先移除不用的', 'Too many viewers. Ask the host to remove some first'), 'device_limit')
+        if (this.viewerPrompt) return writeError(res, 429, pick('电脑上正在确认另一位旁观者，请稍后再试', 'The host is confirming another viewer. Try again shortly'), 'rate_limited')
+        this.viewerPrompt = true
+        let approved = false
+        try {
+          approved = await this.options.approveViewer({ sessionId: share.sessionId, deviceName: share.deviceName(body.deviceName) })
+        } catch {
+          approved = false
+        } finally {
+          this.viewerPrompt = false
+        }
+        if (!approved) {
+          this.log(pick(`拒绝了旁观请求：${share.deviceName(body.deviceName)}`, `Declined a viewer: ${share.deviceName(body.deviceName)}`))
+          return writeError(res, 403, pick('对方没有同意这次旁观', 'The host did not approve this viewer'), 'viewer_denied')
+        }
+        if (res.destroyed || res.writableEnded) return
+      }
       const viewer = this.options.devices.pairViewer(body.code, body.deviceName, WATCH_MAX_VIEWERS)
       if (!viewer.ok) {
         return viewer.error === 'device_limit'
