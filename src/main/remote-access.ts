@@ -90,6 +90,8 @@ export class RemoteAccess {
   private readonly direct: DirectTunnelEndpoint
   private readonly shares = new Map<string, { title: string; invite: string; startedAt: number }>()
   onSharesChanged: (sessionId: string) => void = () => undefined
+  // 新旁观者第一次加入时问人；没接上提问界面就一律拒绝
+  approveViewer: (request: { sessionId: string; title: string; deviceName: string }) => Promise<boolean> = async () => false
 
   constructor(
     dataDir: string,
@@ -188,6 +190,10 @@ export class RemoteAccess {
           relayClientPaired: (clientId) => this.relay.store.markPaired(clientId).then(() => undefined),
           relayClientRevoked: (clientId) => this.relay.revoke(clientId).then(() => undefined),
           viewersChanged: (sessionId) => this.onSharesChanged(sessionId),
+          approveViewer: async ({ sessionId, deviceName }) => {
+            const share = this.shares.get(sessionId)
+            return !!share && (await this.approveViewer({ sessionId, title: share.title, deviceName })) && this.shares.has(sessionId)
+          },
           onLog: this.log
         })
         await server.start()

@@ -6,6 +6,8 @@ export const WATCH_CODE_RE = /^[A-Za-z0-9_-]{16,128}$/
 export const WATCH_EVENT_BUFFER = 2_000
 export const WATCH_HISTORY_LIMIT = 300
 export const WATCH_MAX_VIEWERS = 16
+// 新旁观者加入时主机弹窗等人点同意的时长；旁观端的配对请求要等得比它久
+export const WATCH_APPROVAL_TIMEOUT_MS = 60_000
 
 export interface WatchInvite {
   hostKey: string

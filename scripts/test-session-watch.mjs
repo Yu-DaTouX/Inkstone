@@ -103,6 +103,12 @@ const access = new M.RemoteAccess(dataDir, handlers)
 const pushes = []
 const client = new M.WatchClient({ push: (update) => pushes.push(update), deviceName: () => '旁观电脑' })
 const second = new M.WatchClient({ push: () => undefined, deviceName: () => '第二台' })
+const approvals = []
+let approveAnswer = true
+access.approveViewer = async (request) => {
+  approvals.push(request)
+  return approveAnswer
+}
 try {
   await access.apply(undefined)
   const status = await access.status()
@@ -129,6 +135,21 @@ try {
   assert.deepEqual(reset.view.state, { isStreaming: false, isAgentRunning: true, isCompacting: false, model: '模型零' }, '中途加入时首屏就知道主机正在运行')
   assert.deepEqual(historyCalls.at(-1), ['sess-1', 300])
   ok('加入旁观：经加密通道配对并拉到脱敏后的历史')
+
+  assert.deepEqual(approvals, [{ sessionId: 'sess-1', title: '共享测试会话', deviceName: '旁观电脑' }], '新旁观者加入前在电脑上问一次')
+  approveAnswer = false
+  const refused = new M.WatchClient({ push: () => undefined, deviceName: () => '陌生人' })
+  try {
+    const result = await refused.join(share.share.invite)
+    assert.equal(result.ok, false, '电脑上拒绝就加入不了')
+    assert.match(result.error, /没有同意|did not approve/)
+    assert.equal(approvals.at(-1).deviceName, '陌生人')
+    assert.equal(access.shareView('sess-1').viewers.length, 1, '被拒绝的人不进名单')
+  } finally {
+    refused.stopAll()
+    approveAnswer = true
+  }
+  ok('旁观确认：新旁观者第一次加入要电脑上同意，拒绝就拿不到令牌')
 
   const view = access.shareView('sess-1')
   assert.equal(view.viewers.length, 1)
@@ -217,6 +238,44 @@ try {
   }
   ok('服务端白名单：旁观令牌只认 info、watch、事件流和自我退出')
 
+  let release
+  let gate = new Promise((resolve) => { release = resolve })
+  let hook = async () => gate
+  const askServer = new M.RemoteServer({ host: '127.0.0.1', port: 0, devices: new M.RemoteDeviceStore(join(root, 'ask')), handlers, relayToken: 'relay-token-for-test-0001', approveViewer: (request) => hook(request) })
+  try {
+    const asking = await askServer.start()
+    const code = 'a'.repeat(32)
+    askServer.options.devices.allowShare(code, 'sess-1')
+    const post = async (body) => {
+      const response = await fetch(`http://127.0.0.1:${asking.port}/remote/v1/pair`, { method: 'POST', headers: { ...VERSION_HEADERS, 'x-yan-relay': 'relay-token-for-test-0001', 'content-type': 'application/json', 'idempotency-key': `ask-${Math.random()}` }, body: JSON.stringify(body) })
+      return { status: response.status, body: await response.json().catch(() => ({})) }
+    }
+    assert.equal((await post({ kind: 'viewer', code: 'b'.repeat(32) })).status, 403, '邀请码不对不会弹窗')
+    const first = post({ kind: 'viewer', code, deviceName: '甲' })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    const busy = await post({ kind: 'viewer', code, deviceName: '乙' })
+    assert.equal(busy.status, 429, '同时只弹一个确认框')
+    release(true)
+    const granted = await first
+    assert.equal(granted.status, 200)
+    assert.equal(typeof granted.body.token, 'string')
+    hook = async () => { throw new Error('dialog failed') }
+    const failed = await post({ kind: 'viewer', code, deviceName: '丙' })
+    assert.equal(failed.status, 403)
+    assert.equal(failed.body.code, 'viewer_denied', '确认框出错按拒绝处理')
+    gate = new Promise((resolve) => { release = resolve })
+    hook = async () => gate
+    const late = post({ kind: 'viewer', code, deviceName: '丁' })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    askServer.options.devices.dropShare('sess-1')
+    release(true)
+    assert.equal((await late).status, 403, '等确认期间停止共享，同意了也拿不到令牌')
+    assert.equal(askServer.options.devices.viewers('sess-1').length, 0)
+  } finally {
+    await askServer.stop()
+  }
+  ok('服务端确认：邀请码对了才问，一次只问一个，出错或中途停止共享都不放行')
+
   const joinedSecond = await second.join(share.share.invite)
   assert.ok(joinedSecond.ok, joinedSecond.error)
   assert.equal(access.shareView('sess-1').viewers.length, 2)
@@ -242,7 +301,9 @@ try {
   const kept = client.watches.get(client.list()[0].id)
   kept.tunnel.close()
   await waitFor(() => client.list()[0].status === 'reconnecting', '留下的旁观者断线')
+  const asked = approvals.length
   await waitFor(() => client.list()[0].status === 'live', '留下的旁观者用旧通道码重连', 12000)
+  assert.equal(approvals.length, asked, '已同意的旁观者断线重连不再问')
   const fresh = new M.WatchClient({ push: () => undefined, deviceName: () => '新来的' })
   try {
     const joinedFresh = await fresh.join(newInvite)
