@@ -155,8 +155,7 @@ export function registerShellIpc(ipc: IpcRegistrar, deps: ShellIpcDeps): void {
         type: 'warning',
         title: pick('运行程序', 'Run program'),
         message: pick(`「${name}」是程序或脚本，打开就会运行它。要运行吗？`, `"${name}" is a program or script, and opening it runs it. Run it?`),
-        detail: pick(
-          `位置：${p}\n它会以你的身份运行，能读写你的文件、联网。只在你信任它的来源时运行。`,
+        detail: pick(`位置：${p}\n它会以你的身份运行，能读写你的文件、联网。只在你信任它的来源时运行。`,
           `Location: ${p}\nIt runs as you and can read and write your files and use the network. Run it only if you trust where it came from.`
         ),
         buttons: [pick('取消', 'Cancel'), pick('在文件夹中显示', 'Show in folder'), pick('运行', 'Run')],
