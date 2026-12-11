@@ -26,6 +26,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const root = await mkdtemp(join(tmpdir(), 'inkstone-update-signature-'))
   try {
     // 本测试现场生成一次性密钥，不读取也不写入任何真实私钥或仓库里的公钥文件
+    const repoKeys = readPublicKeys().join()
     const keysFile = join(root, 'update-public-keys.ts')
     await writeFile(keysFile, 'export const UPDATE_PUBLIC_KEYS: readonly string[] = []\n')
     const keyPath = join(root, 'keys', 'update-signing-key.pem')
@@ -38,7 +39,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     let refusedRepo = false
     try { keygen({ keyPath: resolve('update-signing-key.pem'), publicKeysFile: keysFile }) } catch { refusedRepo = true }
     ok(refusedRepo && !existsSync(resolve('update-signing-key.pem')), '拒绝把私钥放进仓库')
-    ok(readPublicKeys().length === 0, '仓库里的公钥列表保持为空，等你在本机生成后提交')
+    ok(readPublicKeys().join() === repoKeys, '测试不改仓库里的公钥列表')
 
     const release = join(root, 'release')
     const name = 'Inkstone-0.3.3-win-1-setup.exe'

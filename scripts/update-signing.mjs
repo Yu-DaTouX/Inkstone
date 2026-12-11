@@ -11,6 +11,7 @@
 // 第一次（只做一次）：
 //   1. keygen，把私钥备份到安全的地方（密码管理器或加密 U 盘）。弄丢了，已安装的砚就收不到后续自动更新。
 //   2. 提交 src/main/update-public-keys.ts。公钥列表为空时 release-assets.mjs 会报错，防止发出以后收不到更新的版本。
+//   之后只在换密钥时再跑 keygen（私钥已存在时它也不会覆盖）。
 //
 // 每次发版：release-assets.mjs release/public 之后运行 sign release/public，把 .sig 和安装包、latest.yml 一起上传。
 // 云端打包（release-windows.yml 的 cloud_package）时，把草稿里的安装包和 latest.yml 下载到本机签名，再 gh release upload 补上 .sig。
