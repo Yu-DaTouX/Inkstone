@@ -2,13 +2,13 @@ import {
   useEffect,
   useRef,
   useState,
-  type Key,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactElement
 } from 'react'
 import { ChevronDown } from '../../ui/icons'
-import { IconButton, Menu, MenuItem, MenuSection, PanelTab, PanelTabList, Popover, Separator, SubmenuTrigger } from '../../ui'
+import { IconButton, PanelTab, PanelTabList } from '../../ui'
+import { Menu, MenuGroup, MenuItem, MenuPopup, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger } from '../../ui-coss/menu'
 import { previewTabDirectory, previewTabLabel as pathTabLabel } from '../workbench/preview-state'
 import { managedArtifactName } from '../artifacts/model'
 import { previewTabKeyAction, previewTabMenu, type PreviewTabAction, type PreviewTabFileAction } from './preview-tab-menu'
@@ -145,10 +145,10 @@ export function PreviewTabs({
     ? previewTabMenu({ path: menuPath, cwd, tabs, preview: preview === menuPath, canRevealInTree: !!onRevealInTree })
     : null
 
-  const runMenu = (key: Key): void => {
+  const runMenu = (key: string): void => {
     const path = menuPath
     if (!path || !model) return
-    const action = String(key) as PreviewTabAction | PreviewTabFileAction
+    const action = key as PreviewTabAction | PreviewTabFileAction
     switch (action) {
       case 'copy:absolute':
         void navigator.clipboard.writeText(model.copy.absolute)
@@ -369,91 +369,71 @@ export function PreviewTabs({
           </IconButton>
         ) : null}
       </div>
-      {hidden.length && overflowOpen ? (
-        <Popover
-          triggerRef={overflowRef}
-          isOpen
-          onOpenChange={(open) => {
-            if (!open) setOverflowOpen(false)
-          }}
-          placement="bottom end"
-          offset={4}
-        >
-          <Menu
-            aria-label={text.moreTabs}
-            autoFocus="first"
-            onAction={(key) => {
-              setOverflowOpen(false)
-              onSelect(String(key))
-            }}
-            data-testid="v3-preview-tab-overflow-menu"
-          >
+      {hidden.length ? (
+        <Menu open={overflowOpen} onOpenChange={setOverflowOpen}>
+          <MenuPopup anchor={overflowRef} align="end" aria-label={text.moreTabs} testId="v3-preview-tab-overflow-menu">
             {tabs
               .filter((tab) => hidden.includes(tab))
               .map((tab) => (
-                <MenuItem key={tab} id={tab} textValue={previewTabLabel(tab)}>
-                  <span className="v3-preview-tab-overflow-item">
-                    <span className="v3-preview-tab-overflow-name">{previewTabLabel(tab)}</span>
-                    {previewTabDirectory(tab, cwd) ? (
-                      <span className="v3-preview-tab-overflow-detail">{previewTabDirectory(tab, cwd)}</span>
-                    ) : null}
-                  </span>
+                <MenuItem
+                  key={tab}
+                  id={tab}
+                  description={previewTabDirectory(tab, cwd) ? <span className="v3-preview-tab-overflow-detail">{previewTabDirectory(tab, cwd)}</span> : undefined}
+                  onClick={() => {
+                    setOverflowOpen(false)
+                    onSelect(tab)
+                  }}
+                >
+                  {previewTabLabel(tab)}
                 </MenuItem>
               ))}
-          </Menu>
-        </Popover>
+          </MenuPopup>
+        </Menu>
       ) : null}
       {model && menuPath ? (
-        <Popover
-          triggerRef={anchorRef}
-          isOpen
+        <Menu
+          open
           onOpenChange={(open) => {
             if (!open) closeMenu()
           }}
-          placement="bottom start"
-          offset={4}
         >
-          <Menu aria-label={previewTabLabel(menuPath)} autoFocus="first" onAction={runMenu} data-testid="v3-preview-tab-menu">
-            <MenuSection aria-label={text.copy}>
-              <SubmenuTrigger>
-                <MenuItem id="copy" textValue={text.copy}>
-                  {text.copy}
-                </MenuItem>
-                <Popover placement="end top" offset={2}>
-                  <Menu aria-label={text.copy} onAction={runMenu} data-testid="v3-preview-tab-menu-copy">
-                    <MenuItem id="copy:absolute" textValue={text.copyAbsolute}>
-                      {text.copyAbsolute}
+          <MenuPopup anchor={anchorRef} align="start" aria-label={previewTabLabel(menuPath)} testId="v3-preview-tab-menu">
+            <MenuGroup aria-label={text.copy}>
+              <MenuSub>
+                <MenuSubTrigger id="copy">{text.copy}</MenuSubTrigger>
+                <MenuSubPopup aria-label={text.copy} testId="v3-preview-tab-menu-copy">
+                  <MenuItem id="copy:absolute" onClick={() => runMenu('copy:absolute')}>
+                    {text.copyAbsolute}
+                  </MenuItem>
+                  {model.copy.relative ? (
+                    <MenuItem id="copy:relative" onClick={() => runMenu('copy:relative')}>
+                      {text.copyRelative}
                     </MenuItem>
-                    {model.copy.relative ? (
-                      <MenuItem id="copy:relative" textValue={text.copyRelative}>
-                        {text.copyRelative}
-                      </MenuItem>
-                    ) : null}
-                    <MenuItem id="copy:name" textValue={text.copyName}>
-                      {text.copyName}
-                    </MenuItem>
-                  </Menu>
-                </Popover>
-              </SubmenuTrigger>
-              <MenuItem id="reveal" textValue={text.reveal}>
+                  ) : null}
+                  <MenuItem id="copy:name" onClick={() => runMenu('copy:name')}>
+                    {text.copyName}
+                  </MenuItem>
+                </MenuSubPopup>
+              </MenuSub>
+              <MenuItem id="reveal" onClick={() => runMenu('reveal')}>
                 {text.reveal}
               </MenuItem>
               {model.revealInTree ? (
-                <MenuItem id="reveal-tree" textValue={text.revealInTree}>
+                <MenuItem id="reveal-tree" onClick={() => runMenu('reveal-tree')}>
                   {text.revealInTree}
                 </MenuItem>
               ) : null}
-            </MenuSection>
-            <Separator />
-            <MenuSection aria-label={text.tabsLabel}>
+            </MenuGroup>
+            <MenuSeparator />
+            <MenuGroup aria-label={text.tabsLabel}>
               {model.tabActions.map((action) => (
-                <MenuItem key={action} id={action} textValue={tabLabel(action)}>
+                <MenuItem key={action} id={action} onClick={() => runMenu(action)}>
                   {tabLabel(action)}
                 </MenuItem>
               ))}
-            </MenuSection>
-          </Menu>
-        </Popover>
+            </MenuGroup>
+          </MenuPopup>
+        </Menu>
       ) : null}
     </>
   )
