@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useT } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import type { CodegraphStatus } from '../../../../../shared/plugin-market'
-import { Button } from '../../../ui'
-import { Meta, Warn } from './parts'
+import { ListTree } from '../../../ui/icons'
+import { Done, MainAction, Warn } from './rows'
 
 export interface CodegraphStatusParts {
   meta: string[]
@@ -71,16 +71,10 @@ export function useCodegraphStatus(refreshKey: string): CodegraphStatusParts | n
     metaTitle: status.cwd || undefined,
     action:
       status.cwd && !status.indexed && status.cliInstalled ? (
-        <Button
-          variant="secondary"
-          isDisabled={indexing}
-          isPending={indexing}
-          onPress={() => void index()}
-          data-testid="caps-market-codegraph-index"
-        >
+        <MainAction icon={ListTree} loading={indexing} disabled={indexing} onClick={() => void index()} testId="caps-market-codegraph-index">
           {t('market.cgIndex')}
-        </Button>
+        </MainAction>
       ) : null,
-    result: result ? result.ok ? <Meta>{result.text}</Meta> : <Warn>{result.text}</Warn> : null
+    result: result ? result.ok ? <Done>{result.text}</Done> : <Warn>{result.text}</Warn> : null
   }
 }
