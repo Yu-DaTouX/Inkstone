@@ -3,11 +3,13 @@ import { useI18n, useT } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { ANTIGRAVITY_PROVIDER } from '../../../../../shared/antigravity'
 import { MCP_SETTINGS_CHANGED, notifyMcpSettingsChanged, reloadCurrentMcp, mcpViewKey as viewKey } from '../../../state/mcp-settings'
-import { Badge, Button, SegmentedControl, Switch } from '../../../ui'
+import { Button, SettingsLine, SettingsSegmented, SettingsSwitch } from '../coss/kit'
+import { ArrowRightLeft, ChevronDown, ChevronRight, Gauge, Plug, Plus, RefreshCw, RotateCcw, SendHorizontal, Trash2 } from '../../../ui/icons'
+import { cn } from '../../../ui-coss/cn'
 import type { CapabilitySettingsSnapshot } from '../../../../../shared/ipc'
 import type { McpSettingsMutation, McpSettingsScope, McpSettingsService, McpSettingsSnapshot } from '../../../../../shared/mcp-settings'
 import { useConfirm } from './confirm'
-import { Entry, Group, ListSkeleton, Meta, Panel, Warn } from './parts'
+import { Actions, Done, Empty, Entry, Group, IconAction, Item, ListSkeleton, MainAction, Meta, Note, Panel, Raw, StatusBadge, Warn } from './rows'
 import { McpServiceForm } from './McpServiceForm'
 import { mcpServicesText } from './mcp-services-text'
 import { summarizeMcpStatus } from './mcp-status-summary'
@@ -174,43 +176,52 @@ export function McpServices() {
   const nativeNote = snapshot && services.some((service) => service.backend === 'native' && !service.special && !service.conflict && !(service.scope === 'project' && !snapshot.projectTrusted))
     ? snapshot.nativeConfigChanged === true ? text.configChanged : snapshot.nativeConfigChanged === false ? text.configRead : text.configUnknown
     : null
+  const notices = [
+    scope === 'project' && snapshot && !snapshot.projectTrusted ? <Warn key="untrusted">{text.untrusted}</Warn> : null,
+    error ? <div key="error" className="flex flex-col gap-2"><Warn>{error}</Warn>{errorDetail ? <McpRaw label={t('cap.operation.errorDetail')} testId="mcp-check-error">{errorDetail}</McpRaw> : null}</div> : null,
+    notice ? <Done key="notice">{notice}</Done> : null,
+    warning ? <McpWarning key="warning" text={warning} /> : null,
+    ...(snapshot?.errors.map((problem) => <Warn key={problem}>{problem}</Warn>) ?? []),
+    nativeNote ? <Note key="native">{nativeNote}</Note> : null
+  ].filter(Boolean)
+  const sessionStatus = nativeStatus && nativeStatus.sessionId === useStore.getState().session?.sessionId ? nativeStatus : null
   return <Panel label={text.title}>
-    <Group title={text.title} settingId="caps-mcp-servers" actions={<>
-      <Button variant="primary" isDisabled={!snapshot || busy || loading} onPress={() => setAdding((value) => !value)} data-testid="mcp-add">{text.add}</Button>
-      <Button isPending={loading} isDisabled={busy} onPress={() => void refresh()} data-testid="caps-mcp-reload">{text.refresh}</Button>
-      <Button isDisabled={sessionToolsDisabled || !runtime?.nativeMcpAvailable || !!nativeStatus?.pending} onPress={() => void check()} data-setting-id="caps-mcp-native-status" data-testid="caps-native-mcp">{text.checkSession}</Button>
-      <Button isDisabled={sessionToolsDisabled} onPress={() => void apply()} data-testid="mcp-apply">{text.apply}</Button>
+    <Group title={text.title} desc={scope === 'global' ? text.globalHint : text.projectHint} settingId="caps-mcp-servers" actions={<>
+      <IconAction label={text.refresh} icon={RefreshCw} busy={loading} disabled={busy} onClick={() => void refresh()} testId="caps-mcp-reload" />
+      <span className="contents" data-setting-id="caps-mcp-native-status">
+        <IconAction label={text.checkSession} icon={Gauge} busy={!!nativeStatus?.pending} disabled={sessionToolsDisabled || !runtime?.nativeMcpAvailable || !!nativeStatus?.pending} onClick={() => void check()} testId="caps-native-mcp" />
+      </span>
+      <IconAction label={text.apply} icon={SendHorizontal} disabled={sessionToolsDisabled} onClick={() => void apply()} testId="mcp-apply" />
+      <MainAction icon={Plus} disabled={!snapshot || busy || loading} onClick={() => setAdding((value) => !value)} testId="mcp-add">{text.add}</MainAction>
     </>}>
-      {snapshot?.project ? <SegmentedControl className="mcp-scope-seg" label={text.scopeLabel} value={scope} onChange={(value) => { setScope(value); setAdding(false); setNotice(''); setWarning('') }} isDisabled={busy || loading} options={[
-        { value: 'global', label: text.global, testId: 'mcp-scope-global' },
-        { value: 'project' as const, label: `${text.project}${lang === 'en-US' ? ': ' : '：'}${snapshot.project.name || snapshot.project.cwd.split(/[\\/]/).filter(Boolean).pop() || ''}`, testId: 'mcp-scope-project' }
-      ]} /> : snapshot ? <Meta>{text.scopeGlobalOnly}</Meta> : null}
-      <Meta>{scope === 'global' ? text.globalHint : text.projectHint}</Meta>
-      {!snapshot?.project && !loading ? <Meta>{text.noProject}</Meta> : null}
-      {scope === 'project' && snapshot && !snapshot.projectTrusted ? <Warn>{text.untrusted}</Warn> : null}
-      {error ? <Warn>{error}</Warn> : null}
-      {errorDetail ? <pre className="caps-raw" tabIndex={0} role="region" aria-label={t('cap.operation.errorDetail')} data-testid="mcp-check-error">{errorDetail}</pre> : null}
-      {notice ? <Meta>{notice}</Meta> : null}
-      {warning ? <McpWarning text={warning} /> : null}
-      {snapshot?.errors.map((problem) => <Warn key={problem}>{problem}</Warn>)}
-      {nativeNote ? <Meta>{nativeNote}</Meta> : null}
+      {snapshot?.project ? <SettingsLine label={text.scopeLabel} fill control={<SettingsSegmented label={text.scopeLabel} value={scope} disabled={busy || loading}
+        onChange={(value) => { setScope(value); setAdding(false); setNotice(''); setWarning('') }} options={[
+          { value: 'global', label: text.global, testId: 'mcp-scope-global' },
+          { value: 'project' as const, label: snapshot.project.name || snapshot.project.cwd.split(/[\\/]/).filter(Boolean).pop() || text.project, testId: 'mcp-scope-project' }
+        ]} />} /> : null}
+      {notices.length ? <Item>{notices}</Item> : null}
       {adding && snapshot ? <McpServiceForm snapshot={snapshot} initialScope={scope} onSave={change} onCancel={() => setAdding(false)} busy={busy} /> : null}
-      {loading && !snapshot ? <ListSkeleton rows={3} /> : <div className="caps-list" data-testid="mcp-services">
+      {loading && !snapshot ? <ListSkeleton rows={3} /> : <div className="flex flex-col divide-y divide-border" data-testid="mcp-services">
         {services.map((service) => <McpServiceRow key={`${scope}:${service.key}`} service={service} snapshot={snapshot!} scope={scope} runtime={runtime} busy={busy || loading} onMutate={mutate} onCheck={check} />)}
       </div>}
-      {snapshot && !services.length ? <Meta>{text.noServices}</Meta> : null}
-      {nativeStatus && nativeStatus.sessionId === useStore.getState().session?.sessionId ? <div className="mcp-session-result" role="status"><Meta>{text.checkResult}</Meta><Meta>{nativeStatus.pending ? text.checking : nativeStatus.text}</Meta></div> : null}
+      {snapshot && !services.length ? <Empty>{text.noServices}</Empty> : null}
+      {sessionStatus ? <Item><div className="flex flex-col gap-1" role="status" data-testid="mcp-session-result"><Meta>{text.checkResult}</Meta>
+        {sessionStatus.pending ? <Meta>{text.checking}</Meta> : <Raw>{sessionStatus.text}</Raw>}</div></Item> : null}
     </Group>
   </Panel>
+}
+
+function McpRaw({ label, testId, children }: { label: string; testId: string; children: string }) {
+  return <pre className="m-0 max-h-60 overflow-auto rounded-lg bg-muted/50 p-3 font-mono text-xs select-text whitespace-pre-wrap break-all" tabIndex={0} role="region" aria-label={label} data-testid={testId}>{children}</pre>
 }
 
 function McpWarning({ text }: { text: string }) {
   const [head, ...rest] = text.split('\n')
   const detail = rest.join('\n').trim()
-  return <>
+  return <div className="flex flex-col gap-2">
     <Warn>{head}</Warn>
-    {detail ? <pre className="caps-raw" tabIndex={0} role="region" aria-label={head} data-testid="mcp-change-warning">{detail}</pre> : null}
-  </>
+    {detail ? <McpRaw label={head} testId="mcp-change-warning">{detail}</McpRaw> : null}
+  </div>
 }
 
 function McpServiceRow({ service, snapshot, scope, runtime, busy, onMutate, onCheck }: {
@@ -228,29 +239,42 @@ function McpServiceRow({ service, snapshot, scope, runtime, busy, onMutate, onCh
     : actual ? summarizeMcpStatus(actual).detail : text.configUnknown
   const locked = busy || !!service.conflict || scope === 'project' && !snapshot.projectTrusted || service.backend === 'host' && snapshot.busy
   const checkDisabled = locked || !service.enabled || sessionBusy
-  return <Entry testId="mcp-service" name={service.special ? text.computer : service.title} badge={scope === 'global' ? undefined : <Badge>{service.scope === 'project' ? text.projectOnly : service.inherited ? text.inherited : text.allSessions}</Badge>}
-    control={service.special ? undefined : <Switch aria-label={`${service.title} · ${scope === 'global' ? text.allSessions : text.projectOnly}`} isSelected={service.enabled} isDisabled={locked} onChange={(value) => void onMutate(service, value ? 'enable' : 'disable')} data-testid="mcp-service-toggle" />}
-    meta={[service.owner === 'pi' ? text.piNote : text.hostNote, service.enabled ? text.enabled : text.disabled, service.overridden ? service.enabled ? text.projectOn : text.projectOff : null]}
-    actions={service.special ? <Button onPress={() => useStore.getState().openSettings('tools')}>{text.openTools}</Button> : <>
-      {service.backend === 'host' ? <Button isDisabled={checkDisabled} tooltip={text.loaded} onPress={() => void onCheck(service)}>{text.check}</Button> : null}
-      {scope === 'project' && service.inherited && service.overridden ? <Button isDisabled={locked} onPress={() => void onMutate(service, 'inherit')}>{text.inherit}</Button> : null}
-      <Button variant="ghost" aria-expanded={details} onPress={() => setDetails((value) => !value)}>{text.details}</Button>
+  const owner = service.owner === 'pi' ? text.piNote : text.hostNote
+  if (service.special) {
+    return <Entry testId="mcp-service" name={text.computer} meta={[owner, service.enabled ? text.enabled : text.disabled]}
+      actions={<IconAction label={text.openTools} icon={ChevronRight} onClick={() => useStore.getState().openSettings('tools')} />} />
+  }
+  return <Entry testId="mcp-service" name={service.title}
+    badge={scope === 'global' ? undefined : <StatusBadge tone="neutral">{service.scope === 'project' ? text.projectOnly : service.inherited ? text.inherited : text.allSessions}</StatusBadge>}
+    control={<SettingsSwitch label={`${service.title} · ${scope === 'global' ? text.allSessions : text.projectOnly}`} checked={service.enabled} disabled={locked} onChange={(value) => void onMutate(service, value ? 'enable' : 'disable')} testId="mcp-service-toggle" />}
+    meta={[owner, service.overridden ? service.enabled ? text.projectOn : text.projectOff : null, service.conflict ? text.conflict : status]}
+    metaTitle={[owner, service.source, service.connection || service.transport].filter(Boolean).join(' · ')}
+    actions={<>
+      {service.backend === 'host' ? <IconAction label={text.check} icon={Plug} disabled={checkDisabled} onClick={() => void onCheck(service)} /> : null}
+      {scope === 'project' && service.inherited && service.overridden ? <IconAction label={text.inherit} icon={RotateCcw} disabled={locked} onClick={() => void onMutate(service, 'inherit')} /> : null}
+      <Button variant="ghost" size="icon-sm" aria-label={text.details} title={text.details} aria-expanded={details} onClick={() => setDetails((value) => !value)}>
+        <ChevronDown className={cn('size-3.5 transition-transform motion-reduce:transition-none', details && 'rotate-180')} aria-hidden="true" />
+      </Button>
     </>}>
-    {service.special ? <Meta>{text.computerHint}</Meta> : service.conflict ? <Meta>{text.conflict}</Meta> : status ? <Meta>{status}</Meta> : null}
-    {service.backend === 'host' && snapshot.busy && !service.special ? <Meta>{text.busy}</Meta> : null}
+    {service.backend === 'host' && snapshot.busy ? <Meta>{text.busy}</Meta> : null}
     {service.name === 'codegraph' ? <CodegraphDetails revision={snapshot.revision} /> : null}
-    {details ? <div className="mcp-service-details">
-      <Meta>{text.source}：{service.source}</Meta>
-      <Meta>{text.connection}：{service.connection || service.transport}</Meta>
-      {service.pluginManaged ? null : <div className="caps-actions">
-        {snapshot.project && snapshot.projectTrusted ? <Button isDisabled={locked} onPress={() => void onMutate(service, 'move', service.scope === 'global' ? 'project' : 'global')}>{service.scope === 'global' ? text.moveProject : text.moveGlobal}</Button> : null}
-        {!service.inherited ? <Button variant="danger" isDisabled={locked} onPress={() => void onMutate(service, 'remove')}>{text.remove}</Button> : null}
-      </div>}
+    {details ? <div className="ms-0.5 flex flex-col gap-1.5 border-border border-s-2 ps-4" data-testid="mcp-service-details">
+      <Meta>{text.source}：<span className="font-mono">{service.source}</span></Meta>
+      <Meta>{text.connection}：<span className="font-mono">{service.connection || service.transport}</span></Meta>
+      {service.pluginManaged ? null : <Actions>
+        {snapshot.project && snapshot.projectTrusted ? <MainAction icon={ArrowRightLeft} disabled={locked} onClick={() => void onMutate(service, 'move', service.scope === 'global' ? 'project' : 'global')}>{service.scope === 'global' ? text.moveProject : text.moveGlobal}</MainAction> : null}
+        {!service.inherited ? <IconAction label={text.remove} icon={Trash2} danger disabled={locked} onClick={() => void onMutate(service, 'remove')} /> : null}
+      </Actions>}
     </div> : null}
   </Entry>
 }
 
 function CodegraphDetails({ revision }: { revision: string }) {
   const status = useCodegraphStatus(revision)
-  return <>{status?.meta.slice(1).map((value) => <Meta key={value}>{value}</Meta>)}{status?.action}{status?.result}</>
+  if (!status) return null
+  return <>
+    <Meta title={status.metaTitle}>{status.meta.slice(1).join(' · ')}</Meta>
+    {status.action ? <Actions>{status.action}</Actions> : null}
+    {status.result}
+  </>
 }
