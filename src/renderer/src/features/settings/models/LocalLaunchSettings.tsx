@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState, type ReactElement } from 'react'
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import type { LocalLauncherInput, LocalLauncherModelView, LocalLauncherView, LocalModelInput } from '../../../../../shared/ipc'
 import { useT } from '../../../i18n'
 import { refreshModelsAfterRestart } from '../../../state/refresh-models'
-import { SettingsGroup, SettingsReveal } from '../root/controls'
-import { Badge, Button, Checkbox, CollapsibleChevron, ConfirmDialog, Notice, settingCardClass, Switch, TextField } from '../../../ui'
-import { Plus, Trash2 } from '../../../ui/icons'
-import './models-settings.css'
+import { ConfirmDialog } from '../../../ui'
+import { Brain, ChevronRight, Crosshair, FolderOpen, ImageIcon, Plus, Trash2 } from '../../../ui/icons'
+import { Badge, Button, Input, SettingsAlert, SettingsCard, SettingsLine, SettingsReveal, SettingsSwitch } from '../coss/kit'
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -346,363 +345,255 @@ export function LocalLaunchSettings(): ReactElement | null {
     }
   }
 
+  const pickButton = (label: string, testId: string, onClick: () => void): ReactElement => (
+    <Button variant="ghost" size="icon-sm" disabled={!!busy} aria-label={label} title={t('localLaunch.pick')} data-testid={testId} onClick={onClick}>
+      <FolderOpen className="size-3.5" aria-hidden="true" />
+    </Button>
+  )
+  const detectButton = (label: string, running: boolean, testId: string, onClick: () => void): ReactElement => (
+    <Button variant="ghost" size="icon-sm" disabled={!!busy} aria-label={label} title={running ? t('localLaunch.detecting') : t('localLaunch.detect')} data-testid={testId} onClick={onClick}>
+      <Crosshair className={running ? 'size-3.5 animate-pulse motion-reduce:animate-none' : 'size-3.5'} aria-hidden="true" />
+    </Button>
+  )
+  const field = (label: string, input: ReactNode, ...tools: ReactNode[]): ReactElement => (
+    <label className="flex flex-col gap-1">
+      <span className="text-muted-foreground text-xs">{label}</span>
+      <span className="flex items-center gap-1">
+        <span className="min-w-0 flex-1 *:w-full">{input}</span>
+        {tools}
+      </span>
+    </label>
+  )
+
+  if (!list?.length) return msg ? <SettingsAlert tone={msg.kind === 'ok' ? 'success' : msg.kind === 'stall' ? 'warning' : 'error'} testId="ms-local-launch-msg">{msg.text}</SettingsAlert> : null
+
   return (
-    <SettingsGroup
-      title={t('localLaunch.title')}
-      description={t('localLaunch.desc')}
-      settingId="models-local-launch"
-      testId="ms-local-launch"
-      className="ms-custom"
-      plain
-    >
-      {list?.length ? (
-        <div className={settingCardClass('rows', 'settings-rows ms-rows')}>
-          {list.map((item) => {
-            const autoStart = hasAutoStart(item)
-            const showSharedCmd = !!item.command || !!sharedOpen[item.provider] || drafts[draftKey(item.provider, 'command')] !== undefined
-            const adding = addingFor === item.provider
-            const foldable = item.models.length > MODELS_FOLD_AFTER
-            const showModels = !foldable || !!modelsOpen[item.provider]
-            return (
-              <div className="ms-custom-row" key={item.provider} data-testid={`ms-local-launch-row-${item.provider}`}>
-                <div className="ms-custom-main ms-local-main">
-                  <div className="ms-local-head-row">
-                    <div className="ms-local-head">
-                      <div className="ms-custom-name">
-                        {item.name}
-                        <Badge tone={autoStart ? 'accent' : 'neutral'}>
-                          {autoStart ? t('localLaunch.on') : t('localLaunch.off')}
-                        </Badge>
-                      </div>
-                      <div className="ms-custom-meta">
-                        <span>{item.baseUrl}</span>
-                        <span>{t('localLaunch.modelCount', { n: item.models.length })}</span>
-                      </div>
-                    </div>
-                    <Button
-                      variant="secondary"
-                      isDisabled={!!busy}
-                      icon={<Plus size={13} aria-hidden />}
-                      data-testid={`ms-local-add-model-${item.provider}`}
-                      onPress={() => openAdd(item)}
-                    >
-                      {t('localLaunch.addModel')}
-                    </Button>
-                  </div>
+    <SettingsCard title={t('localLaunch.title')} description={t('localLaunch.desc')} settingId="models-local-launch" testId="ms-local-launch">
+      {list.map((item) => {
+        const autoStart = hasAutoStart(item)
+        const showSharedCmd = !!item.command || !!sharedOpen[item.provider] || drafts[draftKey(item.provider, 'command')] !== undefined
+        const adding = addingFor === item.provider
+        const foldable = item.models.length > MODELS_FOLD_AFTER
+        const showModels = !foldable || !!modelsOpen[item.provider]
+        return (
+          <SettingsLine
+            key={item.provider}
+            testId={`ms-local-launch-row-${item.provider}`}
+            label={
+              <span className="flex items-center gap-2">
+                <span className={autoStart ? 'size-1.5 rounded-full bg-success' : 'size-1.5 rounded-full bg-input'} aria-hidden="true" />
+                {item.name}
+              </span>
+            }
+            description={`${autoStart ? t('localLaunch.on') : t('localLaunch.off')} · ${item.baseUrl} · ${t('localLaunch.modelCount', { n: item.models.length })}`}
+            control={
+              <Button variant="outline" size="sm" disabled={!!busy} data-testid={`ms-local-add-model-${item.provider}`} onClick={() => openAdd(item)}>
+                <Plus className="size-3.5" aria-hidden="true" />
+                {t('localLaunch.addModel')}
+              </Button>
+            }
+            body={
+              <>
+                {foldable ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="-ms-2 self-start text-muted-foreground"
+                    aria-expanded={showModels}
+                    data-testid={`ms-local-models-toggle-${item.provider}`}
+                    onClick={() => setModelsOpen((current) => ({ ...current, [item.provider]: !showModels }))}
+                  >
+                    <ChevronRight className={showModels ? 'size-3.5 rotate-90 transition-transform motion-reduce:transition-none' : 'size-3.5 transition-transform motion-reduce:transition-none'} aria-hidden="true" />
+                    {showModels ? t('customApi.hideModels') : t('customApi.showModels', { n: item.models.length })}
+                  </Button>
+                ) : null}
 
-                  {foldable ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="ms-models-toggle"
-                      icon={<CollapsibleChevron expanded={showModels} />}
-                      aria-expanded={showModels}
-                      data-testid={`ms-local-models-toggle-${item.provider}`}
-                      onPress={() => setModelsOpen((current) => ({ ...current, [item.provider]: !showModels }))}
-                    >
-                      {showModels ? t('customApi.hideModels') : t('customApi.showModels', { n: item.models.length })}
-                    </Button>
-                  ) : null}
-
-                  {showModels ? <div className="ms-local-models">
-                    {item.models.map((model) => {
-                      const key = modelKey(item.provider, model.id)
-                      const nameVal = nameOf(item.provider, model)
-                      const cmdVal = modelCmdOf(item.provider, model)
-                      const cmdDirty = cmdVal.trim() !== model.command
-                      return (
-                        <div className="ms-local-model-card" key={model.id} data-testid={`ms-local-model-${model.id}`}>
-                          <div className="ms-local-model-head">
-                            <div className="ms-local-model-title">
-                              <span className="ms-local-model-name">{modelLabel(model)}</span>
-                              {model.name && model.name !== model.id ? <code className="ms-local-model-id">{model.id}</code> : null}
-                              {model.contextWindow ? <Badge tone="neutral">{formatContext(model.contextWindow)}</Badge> : null}
-                              {model.command ? (
-                                <Badge tone="accent">{t('localLaunch.modelBadgeOwn')}</Badge>
-                              ) : item.command ? (
-                                <Badge tone="neutral">{t('localLaunch.modelBadgeDefault')}</Badge>
-                              ) : null}
-                            </div>
-                            {item.models.length > 1 ? (
-                              <Button
-                                variant="ghost"
-                                isDisabled={!!busy}
-                                icon={<Trash2 size={13} aria-hidden />}
-                                data-testid={`ms-local-model-remove-${model.id}`}
-                                onPress={() => setPendingRemove({ item, model })}
-                              >
-                                {t('localLaunch.removeModel')}
-                              </Button>
-                            ) : null}
-                          </div>
-
-                          <div className="ms-local-model">
-                            <TextField
-                              label={t('localLaunch.modelsHint')}
-                              aria-label={t('localLaunch.modelName', { id: model.id })}
-                              placeholder={model.id}
-                              value={nameVal}
-                              isDisabled={!!busy}
-                              onChange={(next) => setNames((current) => ({ ...current, [key]: next }))}
-                              inputClassName="ms-custom-input"
-                            />
-                            <Button
-                              variant="secondary"
-                              isDisabled={!!busy || nameVal.trim() === (model.name ?? '')}
-                              data-testid={`ms-local-model-rename-${model.id}`}
-                              onPress={() => void rename(item, model)}
-                            >
-                              {t('localLaunch.rename')}
-                            </Button>
-                          </div>
-
-                          <div className="ms-local-model">
-                            <TextField
-                              label={t('localLaunch.command')}
-                              placeholder={item.command ? t('localLaunch.modelCommandPlaceholderFallback') : t('localLaunch.placeholder')}
-                              value={cmdVal}
-                              isDisabled={!!busy}
-                              onChange={(next) => setModelCmds((current) => ({ ...current, [key]: next }))}
-                              inputClassName="ms-custom-input"
-                            />
-                            <Button
-                              variant="secondary"
-                              isDisabled={!!busy}
-                              aria-label={`${t('localLaunch.pick')} · ${model.name || model.id}`}
-                              data-testid={`ms-local-model-pick-${model.id}`}
-                              onPress={() => void chooseModelCommand(item, model)}
-                            >
-                              {t('localLaunch.pick')}
-                            </Button>
-                          </div>
-
-                          <div className="ms-custom-actions">
-                            <Button
-                              variant="secondary"
-                              isDisabled={!!busy}
-                              aria-label={`${t('localLaunch.detect')} · ${model.name || model.id}`}
-                              data-testid={`ms-local-model-detect-${model.id}`}
-                              onPress={() => void detectForModel(item, model)}
-                            >
-                              {busy === `${key}:detect` ? t('localLaunch.detecting') : t('localLaunch.detect')}
-                            </Button>
-                            <Button
-                              variant="primary"
-                              isDisabled={!!busy || !cmdDirty}
-                              aria-label={`${t('localLaunch.save')} · ${model.name || model.id}`}
-                              data-testid={`ms-local-model-save-${model.id}`}
-                              onPress={() => void saveModelCommand(item, model)}
-                            >
-                              {t('localLaunch.save')}
-                            </Button>
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div> : null}
-
-                  {adding ? (
-                    <div className={settingCardClass('form', 'ms-custom-form ms-local-add-form')} data-testid={`ms-local-add-form-${item.provider}`}>
-                      <div className="ms-local-add-head">
-                        <span className="ms-local-shared-title">{t('localLaunch.addTitle', { provider: item.name })}</span>
-                        <Button
-                          variant="secondary"
-                          isDisabled={!!busy}
-                          data-testid={`ms-local-add-detect-${item.provider}`}
-                          onPress={() => void detectForAdd(item)}
-                        >
-                          {busy === `${item.provider}:add-detect` ? t('localLaunch.detecting') : t('localLaunch.addDetect')}
-                        </Button>
-                      </div>
-                      <div className="ms-local-add-grid">
-                        <TextField
-                          label={t('localLaunch.addId')}
-                          placeholder={t('localLaunch.addIdPlaceholder')}
-                          value={addDraft.id}
-                          isDisabled={!!busy}
-                          onChange={(value) => setAddDraft((current) => ({ ...current, id: value }))}
-                          inputClassName="ms-custom-input"
-                        />
-                        <TextField
-                          label={t('localLaunch.addName')}
-                          placeholder={t('localLaunch.addNamePlaceholder')}
-                          value={addDraft.name}
-                          isDisabled={!!busy}
-                          onChange={(value) => setAddDraft((current) => ({ ...current, name: value }))}
-                          inputClassName="ms-custom-input"
-                        />
-                        <TextField
-                          label={t('localLaunch.addContext')}
-                          placeholder="49152"
-                          type="number"
-                          value={addDraft.contextWindow}
-                          isDisabled={!!busy}
-                          onChange={(value) => setAddDraft((current) => ({ ...current, contextWindow: value }))}
-                          inputClassName="ms-custom-input"
-                        />
-                        <TextField
-                          label={t('localLaunch.addMaxTokens')}
-                          placeholder="8192"
-                          type="number"
-                          value={addDraft.maxTokens}
-                          isDisabled={!!busy}
-                          onChange={(value) => setAddDraft((current) => ({ ...current, maxTokens: value }))}
-                          inputClassName="ms-custom-input"
-                        />
-                      </div>
-                      <div className="ms-local-add-checks">
-                        <Checkbox
-                          isSelected={addDraft.reasoning}
-                          isDisabled={!!busy}
-                          onChange={(value) => setAddDraft((current) => ({ ...current, reasoning: value }))}
-                        >
-                          {t('localLaunch.addReasoning')}
-                        </Checkbox>
-                        <Checkbox
-                          isSelected={addDraft.image}
-                          isDisabled={!!busy}
-                          onChange={(value) => setAddDraft((current) => ({ ...current, image: value }))}
-                        >
-                          {t('localLaunch.addImage')}
-                        </Checkbox>
-                      </div>
-                      <div className="ms-local-model">
-                        <TextField
-                          label={t('localLaunch.addCommand')}
-                          placeholder={t('localLaunch.placeholder')}
-                          value={addDraft.command}
-                          isDisabled={!!busy}
-                          onChange={(value) => setAddDraft((current) => ({ ...current, command: value }))}
-                          inputClassName="ms-custom-input"
-                        />
-                        <Button
-                          variant="secondary"
-                          isDisabled={!!busy}
-                          aria-label={`${t('localLaunch.pick')} · ${t('localLaunch.addCommand')}`}
-                          data-testid={`ms-local-add-pick-${item.provider}`}
-                          onPress={() => void pickForAdd(item)}
-                        >
-                          {t('localLaunch.pick')}
-                        </Button>
-                      </div>
-                      <div className="ms-custom-actions">
-                        <span className="ms-custom-spacer" />
-                        <Button variant="secondary" isDisabled={!!busy} onPress={() => setAddingFor(null)}>
-                          {t('ui.cancel')}
-                        </Button>
-                        <Button
-                          variant="primary"
-                          isDisabled={!!busy || !addDraft.id.trim()}
-                          data-testid={`ms-local-add-submit-${item.provider}`}
-                          onPress={() => void submitAdd(item)}
-                        >
-                          {t('localLaunch.addSubmit')}
-                        </Button>
-                      </div>
-                    </div>
-                  ) : null}
-
-                  <div className="ms-local-section ms-local-shared">
-                    <span className="ms-local-shared-title">{t('localLaunch.sharedTitle')}</span>
-                    <div className="ms-local-model">
-                      <TextField
-                        label={t('localLaunch.stopCommand')}
-                        placeholder={t('localLaunch.stopPlaceholder')}
-                        value={valueOf(item, 'stopCommand')}
-                        isDisabled={!!busy}
-                        onChange={(value) => setDraft(item, 'stopCommand', value)}
-                        inputClassName="ms-custom-input"
-                      />
-                      <Button
-                        variant="secondary"
-                        isDisabled={!!busy}
-                        aria-label={`${t('localLaunch.pick')} · ${t('localLaunch.stopCommand')}`}
-                        data-testid={`ms-local-launch-pick-stop-${item.provider}`}
-                        onPress={() => void chooseShared(item, 'stopCommand')}
-                      >
-                        {t('localLaunch.pick')}
-                      </Button>
-                    </div>
-
-                    <SettingsReveal open={showSharedCmd}>
-                      <div className="ms-local-shared-cmd">
-                        <div className="ms-local-model">
-                          <TextField
-                            label={t('localLaunch.sharedCommand')}
-                            placeholder={t('localLaunch.sharedCommandPlaceholder')}
-                            value={valueOf(item, 'command')}
-                            isDisabled={!!busy}
-                            onChange={(value) => setDraft(item, 'command', value)}
-                            inputClassName="ms-custom-input"
-                          />
+                {showModels ? item.models.map((model) => {
+                  const key = modelKey(item.provider, model.id)
+                  const nameVal = nameOf(item.provider, model)
+                  const cmdVal = modelCmdOf(item.provider, model)
+                  const cmdDirty = cmdVal.trim() !== model.command
+                  return (
+                    <div className="ms-local-model-card flex flex-col gap-2.5 rounded-lg border border-border p-3" key={model.id} data-testid={`ms-local-model-${model.id}`}>
+                      <div className="flex items-center gap-2">
+                        <span className="truncate font-medium text-foreground text-sm">{modelLabel(model)}</span>
+                        {model.name && model.name !== model.id ? <code className="truncate font-mono text-muted-foreground text-xs">{model.id}</code> : null}
+                        {model.contextWindow ? <Badge variant="outline" size="sm">{formatContext(model.contextWindow)}</Badge> : null}
+                        {model.command ? (
+                          <Badge variant="info" size="sm">{t('localLaunch.modelBadgeOwn')}</Badge>
+                        ) : item.command ? (
+                          <Badge variant="outline" size="sm">{t('localLaunch.modelBadgeDefault')}</Badge>
+                        ) : null}
+                        {item.models.length > 1 ? (
                           <Button
-                            variant="secondary"
-                            isDisabled={!!busy}
-                            aria-label={`${t('localLaunch.pick')} · ${t('localLaunch.sharedCommand')}`}
-                            data-testid={`ms-local-launch-pick-${item.provider}`}
-                            onPress={() => void chooseShared(item, 'command')}
+                            variant="ghost"
+                            size="icon-sm"
+                            className="ms-auto"
+                            disabled={!!busy}
+                            aria-label={`${t('localLaunch.removeModel')} · ${model.name || model.id}`}
+                            title={t('localLaunch.removeModel')}
+                            data-testid={`ms-local-model-remove-${model.id}`}
+                            onClick={() => setPendingRemove({ item, model })}
                           >
-                            {t('localLaunch.pick')}
+                            <Trash2 className="size-3.5" aria-hidden="true" />
                           </Button>
-                        </div>
+                        ) : null}
                       </div>
-                    </SettingsReveal>
+                      <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-end gap-3">
+                        {field(
+                          t('localLaunch.addName'),
+                          <Input
+                            size="sm"
+                            aria-label={t('localLaunch.modelName', { id: model.id })}
+                            placeholder={model.id}
+                            value={nameVal}
+                            disabled={!!busy}
+                            data-testid={`ms-local-model-rename-${model.id}`}
+                            onValueChange={(next) => setNames((current) => ({ ...current, [key]: next }))}
+                            onBlur={() => {
+                              if (nameVal.trim() !== (model.name ?? '')) void rename(item, model)
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur()
+                            }}
+                          />
+                        )}
+                        {field(
+                          t('localLaunch.command'),
+                          <Input
+                            size="sm"
+                            aria-label={t('localLaunch.command')}
+                            placeholder={item.command ? t('localLaunch.modelCommandPlaceholderFallback') : t('localLaunch.placeholder')}
+                            value={cmdVal}
+                            disabled={!!busy}
+                            onValueChange={(next) => setModelCmds((current) => ({ ...current, [key]: next }))}
+                          />,
+                          <span key="pick">{pickButton(`${t('localLaunch.pick')} · ${model.name || model.id}`, `ms-local-model-pick-${model.id}`, () => void chooseModelCommand(item, model))}</span>,
+                          <span key="detect">{detectButton(`${t('localLaunch.detect')} · ${model.name || model.id}`, busy === `${key}:detect`, `ms-local-model-detect-${model.id}`, () => void detectForModel(item, model))}</span>,
+                          <Button
+                            key="save"
+                            size="sm"
+                            disabled={!!busy || !cmdDirty}
+                            aria-label={`${t('localLaunch.save')} · ${model.name || model.id}`}
+                            data-testid={`ms-local-model-save-${model.id}`}
+                            onClick={() => void saveModelCommand(item, model)}
+                          >
+                            {t('localLaunch.save')}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  )
+                }) : null}
 
-                    <div className="ms-custom-actions">
-                      {!item.command ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          icon={<CollapsibleChevron expanded={showSharedCmd} />}
-                          aria-expanded={showSharedCmd}
-                          onPress={() => setSharedOpen((current) => ({ ...current, [item.provider]: !showSharedCmd }))}
-                        >
-                          {showSharedCmd ? t('localLaunch.hideSharedCommand') : t('localLaunch.showSharedCommand')}
-                        </Button>
-                      ) : null}
-                      {showSharedCmd ? (
-                        <Button
-                          variant="secondary"
-                          isDisabled={!!busy}
-                          data-testid={`ms-local-launch-detect-${item.provider}`}
-                          onPress={() => void detectShared(item)}
-                        >
-                          {busy === `${item.provider}:detect` ? t('localLaunch.detecting') : t('localLaunch.detect')}
-                        </Button>
-                      ) : null}
-                      <Button
-                        variant="primary"
-                        isDisabled={!!busy || !sharedDirty(item)}
-                        aria-label={`${t('localLaunch.save')} · ${t('localLaunch.sharedTitle')}`}
-                        data-testid={`ms-local-launch-save-${item.provider}`}
-                        onPress={() => void saveShared(item)}
-                      >
-                        {t('localLaunch.save')}
+                {adding ? (
+                  <div className="flex flex-col gap-3 rounded-lg border border-border border-dashed p-3" data-testid={`ms-local-add-form-${item.provider}`}>
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium text-foreground text-sm">{t('localLaunch.addTitle', { provider: item.name })}</span>
+                      <Button variant="ghost" size="sm" className="ms-auto" disabled={!!busy} data-testid={`ms-local-add-detect-${item.provider}`} onClick={() => void detectForAdd(item)}>
+                        <Crosshair className={busy === `${item.provider}:add-detect` ? 'size-3.5 animate-pulse motion-reduce:animate-none' : 'size-3.5'} aria-hidden="true" />
+                        {busy === `${item.provider}:add-detect` ? t('localLaunch.detecting') : t('localLaunch.addDetect')}
+                      </Button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      {field(t('localLaunch.addId'), <Input size="sm" placeholder={t('localLaunch.addIdPlaceholder')} value={addDraft.id} disabled={!!busy} onValueChange={(value) => setAddDraft((current) => ({ ...current, id: value }))} />)}
+                      {field(t('localLaunch.addName'), <Input size="sm" placeholder={t('localLaunch.addNamePlaceholder')} value={addDraft.name} disabled={!!busy} onValueChange={(value) => setAddDraft((current) => ({ ...current, name: value }))} />)}
+                      {field(t('localLaunch.addContext'), <Input size="sm" type="number" placeholder="49152" value={addDraft.contextWindow} disabled={!!busy} onValueChange={(value) => setAddDraft((current) => ({ ...current, contextWindow: value }))} />)}
+                      {field(t('localLaunch.addMaxTokens'), <Input size="sm" type="number" placeholder="8192" value={addDraft.maxTokens} disabled={!!busy} onValueChange={(value) => setAddDraft((current) => ({ ...current, maxTokens: value }))} />)}
+                    </div>
+                    <div className="flex items-center gap-5 text-foreground text-sm">
+                      <span className="flex items-center gap-2">
+                        <Brain className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                        {t('localLaunch.addReasoning')}
+                        <SettingsSwitch label={t('localLaunch.addReasoning')} checked={addDraft.reasoning} disabled={!!busy} onChange={(value) => setAddDraft((current) => ({ ...current, reasoning: value }))} />
+                      </span>
+                      <span className="flex items-center gap-2">
+                        <ImageIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                        {t('localLaunch.addImage')}
+                        <SettingsSwitch label={t('localLaunch.addImage')} checked={addDraft.image} disabled={!!busy} onChange={(value) => setAddDraft((current) => ({ ...current, image: value }))} />
+                      </span>
+                    </div>
+                    {field(
+                      t('localLaunch.addCommand'),
+                      <Input size="sm" placeholder={t('localLaunch.placeholder')} value={addDraft.command} disabled={!!busy} onValueChange={(value) => setAddDraft((current) => ({ ...current, command: value }))} />,
+                      <span key="pick">{pickButton(`${t('localLaunch.pick')} · ${t('localLaunch.addCommand')}`, `ms-local-add-pick-${item.provider}`, () => void pickForAdd(item))}</span>
+                    )}
+                    <div className="flex items-center justify-end gap-2">
+                      <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => setAddingFor(null)}>
+                        {t('ui.cancel')}
+                      </Button>
+                      <Button size="sm" disabled={!!busy || !addDraft.id.trim()} data-testid={`ms-local-add-submit-${item.provider}`} onClick={() => void submitAdd(item)}>
+                        {t('localLaunch.addSubmit')}
                       </Button>
                     </div>
                   </div>
+                ) : null}
 
-                  <div className="ms-local-section ms-local-section--tight">
-                    <Switch
-                      isSelected={autoStart && item.idleUnload}
-                      isDisabled={!!busy || !autoStart}
-                      data-testid={`ms-local-launch-idle-${item.provider}`}
-                      onChange={(value) => void saveShared(item, { idleUnload: value })}
+                <div className="flex flex-col gap-2.5 rounded-lg bg-muted/50 p-3">
+                  <span className="font-medium text-foreground text-xs">{t('localLaunch.sharedTitle')}</span>
+                  {field(
+                    t('localLaunch.stopCommand'),
+                    <Input size="sm" placeholder={t('localLaunch.stopPlaceholder')} value={valueOf(item, 'stopCommand')} disabled={!!busy} onValueChange={(value) => setDraft(item, 'stopCommand', value)} />,
+                    <span key="pick">{pickButton(`${t('localLaunch.pick')} · ${t('localLaunch.stopCommand')}`, `ms-local-launch-pick-stop-${item.provider}`, () => void chooseShared(item, 'stopCommand'))}</span>
+                  )}
+                  <SettingsReveal open={showSharedCmd}>
+                    {field(
+                      t('localLaunch.sharedCommand'),
+                      <Input size="sm" placeholder={t('localLaunch.sharedCommandPlaceholder')} value={valueOf(item, 'command')} disabled={!!busy} onValueChange={(value) => setDraft(item, 'command', value)} />,
+                      <span key="pick">{pickButton(`${t('localLaunch.pick')} · ${t('localLaunch.sharedCommand')}`, `ms-local-launch-pick-${item.provider}`, () => void chooseShared(item, 'command'))}</span>,
+                      <span key="detect">{detectButton(`${t('localLaunch.detect')} · ${t('localLaunch.sharedCommand')}`, busy === `${item.provider}:detect`, `ms-local-launch-detect-${item.provider}`, () => void detectShared(item))}</span>
+                    )}
+                  </SettingsReveal>
+                  <div className="flex items-center gap-2">
+                    {!item.command ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="-ms-2 text-muted-foreground"
+                        aria-expanded={showSharedCmd}
+                        onClick={() => setSharedOpen((current) => ({ ...current, [item.provider]: !showSharedCmd }))}
+                      >
+                        <ChevronRight className={showSharedCmd ? 'size-3.5 rotate-90 transition-transform motion-reduce:transition-none' : 'size-3.5 transition-transform motion-reduce:transition-none'} aria-hidden="true" />
+                        {showSharedCmd ? t('localLaunch.hideSharedCommand') : t('localLaunch.showSharedCommand')}
+                      </Button>
+                    ) : null}
+                    <Button
+                      size="sm"
+                      className="ms-auto"
+                      disabled={!!busy || !sharedDirty(item)}
+                      aria-label={`${t('localLaunch.save')} · ${t('localLaunch.sharedTitle')}`}
+                      data-testid={`ms-local-launch-save-${item.provider}`}
+                      onClick={() => void saveShared(item)}
                     >
-                      {t('localLaunch.idleUnload')}
-                    </Switch>
-                    <p className="ms-note">{t(autoStart ? (item.stopCommand ? 'localLaunch.idleHintStop' : 'localLaunch.idleHintKill') : 'localLaunch.idleNeedsCommand')}</p>
+                      {t('localLaunch.save')}
+                    </Button>
                   </div>
                 </div>
-              </div>
-            )
-          })}
-        </div>
-      ) : null}
+
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6">
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-foreground text-sm">{t('localLaunch.idleUnload')}</span>
+                    <span className="text-muted-foreground text-xs">{t(autoStart ? (item.stopCommand ? 'localLaunch.idleHintStop' : 'localLaunch.idleHintKill') : 'localLaunch.idleNeedsCommand')}</span>
+                  </div>
+                  <SettingsSwitch
+                    label={t('localLaunch.idleUnload')}
+                    checked={autoStart && item.idleUnload}
+                    disabled={!!busy || !autoStart}
+                    testId={`ms-local-launch-idle-${item.provider}`}
+                    onChange={(value) => void saveShared(item, { idleUnload: value })}
+                  />
+                </div>
+              </>
+            }
+          />
+        )
+      })}
       {msg ? (
-        <Notice tone={msg.kind} className="ms-msg" data-testid="ms-local-launch-msg">
-          {msg.text}
-        </Notice>
+        <div className="px-4 py-3">
+          <SettingsAlert tone={msg.kind === 'ok' ? 'success' : msg.kind === 'stall' ? 'warning' : 'error'} testId="ms-local-launch-msg">
+            {msg.text}
+          </SettingsAlert>
+        </div>
       ) : null}
       {pendingRemove ? (
         <ConfirmDialog
@@ -724,6 +615,6 @@ export function LocalLaunchSettings(): ReactElement | null {
           <p className="settings-confirm-target">{modelLabel(pendingRemove.model)} ({pendingRemove.model.id})</p>
         </ConfirmDialog>
       ) : null}
-    </SettingsGroup>
+    </SettingsCard>
   )
 }
