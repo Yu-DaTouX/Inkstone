@@ -97,7 +97,7 @@ export function SessionSettings(): ReactElement {
   }))
 
   return (
-    <section className="settings-section" data-testid="v3-session-settings">
+    <section className="flex min-w-0 flex-col gap-6" data-testid="v3-session-settings">
       <ContextSettings piNative={piNative} lede={text.sessionContextLede} />
 
       <SettingsCard title={labels.groupSessionGeneral}>

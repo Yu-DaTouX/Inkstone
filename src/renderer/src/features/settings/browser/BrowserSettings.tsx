@@ -175,7 +175,7 @@ export function BrowserSettings(): ReactElement {
       : paneText.importHint
 
   return (
-    <section className="settings-section" aria-label={text.section} data-testid="v3-browser-settings">
+    <section className="flex min-w-0 flex-col gap-6" aria-label={text.section} data-testid="v3-browser-settings">
       <SettingsCard title={text.group}>
         <SettingsLine
           settingId="browser-search-engine"

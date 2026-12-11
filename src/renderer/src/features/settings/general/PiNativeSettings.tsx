@@ -9,10 +9,8 @@ import { THINKING_LEVELS } from '../../../../../shared/thinking-levels'
 import { useI18n, useT } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { levelLabel } from '../../../patterns/ThinkingBadge'
-import { Notice } from '../../../ui'
 import { Trash2 } from '../../../ui/icons'
-import type { SegmentedOption } from '../root/controls'
-import { Button, SettingsCard, SettingsInlineAlert, SettingsLine, SettingsSegmented, SettingsSelect, SettingsSubLine, SettingsSwitch, type ChoiceOption } from '../coss/kit'
+import { Button, SettingsAlert, SettingsCard, SettingsInlineAlert, SettingsLine, SettingsSegmented, SettingsSelect, SettingsSubLine, SettingsSwitch, type ChoiceOption } from '../coss/kit'
 import { piNativeText, type PiNativeText } from './pi-native-text'
 
 const RETRY_COUNTS = [1, 3, 5, 10]
@@ -80,15 +78,13 @@ function durationLabel(text: PiNativeText, ms: number): string {
   return text.seconds(Math.round(ms / 100) / 10)
 }
 
-function numberOptions(values: number[], label: (n: number) => string, prefix: string): SegmentedOption<string>[] {
+function numberOptions(values: number[], label: (n: number) => string, prefix: string): ChoiceOption<string>[] {
   return values.map((value) => ({ value: String(value), label: label(value), testId: `${prefix}-${value}` }))
 }
 
 function PiNativeError({ error }: { error: string }): ReactElement | null {
   return error ? (
-    <Notice tone="fail" compact className="settings-pi-error">
-      {error}
-    </Notice>
+    <SettingsAlert tone="error">{error}</SettingsAlert>
   ) : null
 }
 

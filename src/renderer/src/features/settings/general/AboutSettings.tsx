@@ -150,7 +150,7 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
   const installStep = installStage === 'restart' ? 2 : 1
 
   return (
-    <section className="settings-section" data-testid="v3-about-settings">
+    <section className="flex min-w-0 flex-col gap-6" data-testid="v3-about-settings">
       {error ? <SettingsAlert>{error}</SettingsAlert> : null}
 
       <SettingsCard title={settingsCopy.groupAboutApp}>

@@ -1,5 +1,3 @@
-import './general.css'
-
 export { SessionSettings } from './SessionSettings'
 export { NotificationsSettings } from './NotificationsSettings'
 export { SecuritySettings, AllowRootsList } from './SecuritySettings'

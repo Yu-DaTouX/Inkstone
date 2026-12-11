@@ -68,7 +68,7 @@ export function NotificationsSettings(): ReactElement {
   }
 
   return (
-    <section className="settings-section" data-testid="v3-notifications-settings">
+    <section className="flex min-w-0 flex-col gap-6" data-testid="v3-notifications-settings">
       <SettingsCard title={labels.groupNotifSound}>
         <SettingsLine
           settingId="notifications-sound"

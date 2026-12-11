@@ -381,7 +381,7 @@ export function ModelsSettings(): ReactElement {
   const tone = (kind: 'ok' | 'fail' | 'info'): 'success' | 'error' | 'info' => (kind === 'ok' ? 'success' : kind === 'fail' ? 'error' : 'info')
 
   return (
-    <section className="settings-section flex flex-col gap-6" aria-label={text('title')}>
+    <section className="flex min-w-0 flex-col gap-6" aria-label={text('title')}>
       {msg ? <SettingsAlert tone={tone(msg.kind)}>{msg.text}</SettingsAlert> : null}
       {Object.keys(vaultErrors).length ? (
         <SettingsAlert tone="error" testId="ms-vault-error">

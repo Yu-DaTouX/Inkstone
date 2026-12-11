@@ -56,7 +56,7 @@ export function ProjectsSettings(): ReactElement {
 
   if (!project) {
     return (
-      <section className="settings-section" data-testid="v3-projects-settings">
+      <section className="flex min-w-0 flex-col gap-6" data-testid="v3-projects-settings">
         <SettingsCard>
           <SettingsLine
             label={text.empty}
@@ -68,7 +68,7 @@ export function ProjectsSettings(): ReactElement {
   }
 
   return (
-    <section className="settings-section" data-testid="v3-projects-settings">
+    <section className="flex min-w-0 flex-col gap-6" data-testid="v3-projects-settings">
       <SettingsCard>
         <SettingsLine
           label={text.scope}

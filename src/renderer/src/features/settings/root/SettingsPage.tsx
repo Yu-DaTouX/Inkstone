@@ -32,11 +32,10 @@ import {
   Wrench
 } from '../../../ui/icons'
 import { useI18n } from '../../../i18n'
+import { Button, SettingsAlert } from '../coss/kit'
 import { useStore } from '../../../state/store'
 import { useVoicePluginInstalled } from '../../../state/installed-plugins'
 import {
-  Button,
-  Notice,
   SettingsDialog,
   SettingsNav,
   SettingsNavGroup,
@@ -44,7 +43,6 @@ import {
   SettingsSearch,
   SettingsTab,
   SettingsTabBar,
-  Skeleton,
   useSettingsNarrow,
   type SettingsSearchResult
 } from '../../../ui'
@@ -193,11 +191,11 @@ function useRevealScroll(foldedHint: string): void {
 
 function SettingsLoading({ label }: { label: string }): ReactElement {
   return (
-    <div className="settings-loading" role="status">
+    <div className="flex flex-col gap-3 py-3" role="status">
       <span className="v3-visually-hidden">{label}</span>
-      <Skeleton width="33%" height={20} />
-      <Skeleton width="66%" height={20} />
-      <Skeleton width="100%" height={20} />
+      <span className="h-5 w-1/3 animate-pulse rounded-md bg-muted motion-reduce:animate-none" aria-hidden="true" />
+      <span className="h-5 w-2/3 animate-pulse rounded-md bg-muted motion-reduce:animate-none" aria-hidden="true" />
+      <span className="h-5 w-full animate-pulse rounded-md bg-muted motion-reduce:animate-none" aria-hidden="true" />
     </div>
   )
 }
@@ -233,16 +231,14 @@ function LegacyNotice({
   const body = text.unknownBody.replace('{view}', view || text.unknownTitle)
 
   return (
-    <section className="settings-section" data-testid="settings-legacy">
-      <Notice tone="info" compact role="note">
-        {body}
-      </Notice>
-      <div className="settings-actions">
-        <Button variant="secondary" onPress={onDismiss}>
+    <section className="flex min-w-0 flex-col gap-4" data-testid="settings-legacy">
+      <SettingsAlert tone="info">{body}</SettingsAlert>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" onClick={onDismiss}>
           {text.backToAppearance}
         </Button>
         {onBack ? (
-          <Button variant="ghost" onPress={onBack}>
+          <Button variant="ghost" onClick={onBack}>
             {text.backToChat}
           </Button>
         ) : null}

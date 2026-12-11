@@ -857,7 +857,7 @@
   "set.imageCodexMissing": "砚和 Codex CLI 都还没有登录 ChatGPT。",
   "set.imageCodexSignIn": "去登录",
   "set.dataSubagentPrune": "定期清理旧子 Agent 记录",
-  "set.dataSubagentPruneDesc": "保留 30 天或 1500 条；超过 5GB 时先删最旧的已处理记录。",
+  "set.dataSubagentPruneDesc": "保留 30 天或 1500 条，超 5GB 先删最旧。",
   "set.dataSubagentStorage": "会话与记录 {used} / {cap}（{count} 条）· 另存产物 {outputs} / {outputsCap}",
   "status.compact": "立即压缩",
   "status.compacting": "压缩中…",

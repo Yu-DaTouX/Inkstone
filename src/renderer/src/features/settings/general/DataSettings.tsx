@@ -1,54 +1,50 @@
-import { useEffect, useState, type ReactElement } from 'react'
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import { useI18n } from '../../../i18n'
 import type { AttachmentUsage, IncompleteRestoreView, StorageInfoView, SubagentStorageUsage } from '../../../../../shared/ipc'
 import { BACKUP_PART_LABELS, type AutoBackupEntry, type BackupAction, type BackupActionOptions, type BackupProgress, type BackupSummary } from '../../../../../shared/data-backup'
 import { useStore } from '../../../state/store'
-import { Button, ConfirmDialog, Notice, ProgressBar, Switch, TextField } from '../../../ui'
+import { ConfirmDialog } from '../../../ui'
+import { Archive, ArchiveRestore, ArrowRightLeft, Download, Eye, FolderOpen, ShieldCheck, Trash2, Upload, X } from '../../../ui/icons'
 import { generalText, type GeneralText } from './general-text'
 import { devicesDataText } from './devices-data-text'
 import { bytesText, joinDescription } from './general-model'
-import { SettingsAdvanced, SettingsGroup, SettingsRow } from '../root/controls'
+import { Button, Input, SettingsCard, SettingsFold, SettingsLine, SettingsProgress, SettingsSubLine, SettingsSwitch } from '../coss/kit'
+import { Done, Entry, IconAction, Item, MainAction, Meta, Note, Warn } from '../capabilities/rows'
 import { settingsText } from '../settings-text'
-import './devices-data.css'
 
 export interface StorageFactsProps {
   info: StorageInfoView | null
   text: GeneralText
 }
 
+// 数据位置的说明：第一行是路径和体积（过长截断，悬停看全文），异常状态各占一行
 export function StorageFacts({ info, text }: StorageFactsProps): ReactElement {
   if (!info) {
     return (
-      <p className="settings-row__desc" data-testid="v3-data-location-loading">
+      <span className="block text-muted-foreground text-xs" data-testid="v3-data-location-loading">
         {text.loading}
-      </p>
+      </span>
     )
   }
   const last = info.lastResult
   return (
-    <div className="settings-data" data-testid="v3-data-location">
-      <span className="settings-path" title={info.realDir}>
+    <span className="flex min-w-0 flex-col gap-0.5 text-muted-foreground text-xs" data-testid="v3-data-location">
+      <span className="block truncate" title={info.realDir}>
         {info.realDir} · {text.dataSize} {bytesText(info.bytes)}
       </span>
-      {info.relocated ? (
-        <span className="settings-row__desc">{text.devicesSyncConfigured.replace('{path}', info.agentDir)}</span>
-      ) : null}
+      {info.relocated ? <span className="block truncate">{text.devicesSyncConfigured.replace('{path}', info.agentDir)}</span> : null}
       {info.strandedBackup ? (
-        <span className="settings-row__desc settings-row__desc--error" data-testid="v3-data-stranded">
+        <span className="block text-destructive-foreground" data-testid="v3-data-stranded">
           {text.dataStranded.replace('{path}', info.strandedBackup)}
         </span>
       ) : null}
       {info.pendingTarget ? (
-        <span className="settings-row__desc" data-testid="v3-data-pending">
+        <span className="block truncate" data-testid="v3-data-pending">
           {text.dataMovePending.replace('{path}', info.pendingTarget)}
         </span>
       ) : null}
-      {last && !last.ok && last.error ? (
-        <span className="settings-row__desc settings-row__desc--error">
-          {text.dataLastFailed.replace('{error}', last.error)}
-        </span>
-      ) : null}
-    </div>
+      {last && !last.ok && last.error ? <span className="block text-destructive-foreground">{text.dataLastFailed.replace('{error}', last.error)}</span> : null}
+    </span>
   )
 }
 
@@ -60,13 +56,8 @@ interface DataMessage {
   text: string
 }
 
-function DataMessageLine({ message, scope }: { message: DataMessage | null; scope: DataScope }): ReactElement | null {
-  if (!message || message.scope !== scope) return null
-  return (
-    <Notice tone={message.tone} compact className="dd-message">
-      {message.text}
-    </Notice>
-  )
+function MessageLine({ tone, text, testId }: { tone: 'info' | 'fail'; text: string; testId?: string }): ReactElement {
+  return tone === 'fail' ? <Warn testId={testId}>{text}</Warn> : <Done testId={testId}>{text}</Done>
 }
 
 function describe(cause: unknown): string {
@@ -77,7 +68,7 @@ function ipcReason(cause: unknown): string {
   return describe(cause).replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '')
 }
 
-function SubagentStorageLine(): ReactElement | null {
+function useSubagentStorage(): string {
   const { t } = useI18n()
   const [usage, setUsage] = useState<SubagentStorageUsage | null>(null)
 
@@ -90,17 +81,37 @@ function SubagentStorageLine(): ReactElement | null {
     }
   }, [])
 
-  if (!usage) return null
+  if (!usage) return ''
+  return t('set.dataSubagentStorage', {
+    used: bytesText(usage.recordBytes + usage.sessionBytes + usage.patchBytes),
+    cap: bytesText(usage.maxBytes),
+    count: usage.records,
+    outputs: bytesText(usage.outputsBytes),
+    outputsCap: bytesText(usage.outputsMaxBytes)
+  })
+}
+
+function SubagentPruneRow(): ReactElement {
+  const { t } = useI18n()
+  const pruneHistory = useStore((s) => s.settings?.subagentHistoryPrune !== false)
+  const patchSettings = useStore((s) => s.patchSettings)
+  const usage = useSubagentStorage()
   return (
-    <span className="settings-row__line" data-testid="v3-data-subagent-storage">
-      {t('set.dataSubagentStorage', {
-        used: bytesText(usage.recordBytes + usage.sessionBytes + usage.patchBytes),
-        cap: bytesText(usage.maxBytes),
-        count: usage.records,
-        outputs: bytesText(usage.outputsBytes),
-        outputsCap: bytesText(usage.outputsMaxBytes)
-      })}
-    </span>
+    <Entry
+      settingId="data-subagent-prune"
+      testId="v3-data-subagent-storage"
+      name={t('set.dataSubagentPrune')}
+      meta={[usage || t('set.dataSubagentPruneDesc')]}
+      metaTitle={joinDescription([t('set.dataSubagentPruneDesc'), usage])}
+      control={
+        <SettingsSwitch
+          label={t('set.dataSubagentPrune')}
+          checked={pruneHistory}
+          onChange={(on) => void patchSettings({ subagentHistoryPrune: on })}
+          testId="v3-data-subagent-prune"
+        />
+      }
+    />
   )
 }
 
@@ -138,20 +149,14 @@ function AttachmentsRow(): ReactElement {
   const size = usage ? t('pkg.attachSize', { files: usage.files, size: bytesText(usage.bytes) }) : ''
   return (
     <>
-      <SettingsRow
+      <Entry
         settingId="data-attachments"
-        label={t('pkg.attach')}
-        description={
-          <>
-            {joinDescription([t('pkg.attachAuto'), size])}
-          </>
-        }
+        name={t('pkg.attach')}
+        meta={[size, t('pkg.attachAuto')]}
+        actions={<IconAction label={t('pkg.attachClean')} icon={Trash2} disabled={!usage?.files} onClick={() => setConfirming(true)} testId="v3-data-attachments-prune" />}
       >
-        <Button variant="secondary" isDisabled={!usage?.files} onPress={() => setConfirming(true)} data-testid="v3-data-attachments-prune">
-          {t('pkg.attachClean')}
-        </Button>
-      </SettingsRow>
-      {note ? <Notice tone={note.tone} compact className="dd-message" data-testid="v3-data-attachments-note">{note.text}</Notice> : null}
+        {note ? <MessageLine tone={note.tone} text={note.text} testId="v3-data-attachments-note" /> : null}
+      </Entry>
       <ConfirmDialog
         isOpen={confirming}
         onOpenChange={setConfirming}
@@ -204,26 +209,23 @@ function IncompleteRestoresRows({ reload }: { reload: number }): ReactElement | 
   return (
     <>
       {items.map((item) => (
-        <SettingsRow
+        <Entry
           key={item.path}
           settingId="data-restore-incomplete"
-          label={local.restoreIncompleteTitle}
-          description={
-            <span data-testid="v3-data-restore-incomplete">
-              {local.restoreIncompleteDesc.replace('{path}', item.path).replace('{size}', bytesText(item.bytes))}
-              {item.error ? <span className="settings-row__line settings-row__desc--error">{item.error}</span> : null}
-            </span>
+          testId="v3-data-restore-incomplete"
+          name={local.restoreIncompleteTitle}
+          meta={[local.restoreIncompleteDesc.replace('{path}', item.path).replace('{size}', bytesText(item.bytes))]}
+          actions={
+            <>
+              <IconAction label={generalText(lang).dataOpen} icon={FolderOpen} onClick={() => void window.yan.revealPath(item.path)} />
+              <IconAction label={local.restoreIncompleteTrash} icon={Trash2} danger disabled={busy} testId="v3-data-restore-incomplete-trash" onClick={() => void trash(item.path)} />
+            </>
           }
         >
-          <Button variant="secondary" onPress={() => void window.yan.revealPath(item.path)}>
-            {generalText(lang).dataOpen}
-          </Button>
-          <Button variant="secondary" isDisabled={busy} data-testid="v3-data-restore-incomplete-trash" onPress={() => void trash(item.path)}>
-            {local.restoreIncompleteTrash}
-          </Button>
-        </SettingsRow>
+          {item.error ? <Warn>{item.error}</Warn> : null}
+        </Entry>
       ))}
-      {note ? <Notice tone="fail" compact className="dd-message">{note}</Notice> : null}
+      {note ? <Item><Warn>{note}</Warn></Item> : null}
     </>
   )
 }
@@ -249,21 +251,20 @@ function OldCopyRow({ info, onChanged }: { info: StorageInfoView | null; onChang
     }
   }
   return (
-    <>
-      <SettingsRow
-        settingId="data-old-copy"
-        label={local.oldCopyTitle}
-        description={<span data-testid="v3-data-old-copy">{local.oldCopyDesc.replace('{path}', oldCopy.path).replace('{size}', bytesText(oldCopy.bytes))}</span>}
-      >
-        <Button variant="secondary" data-testid="v3-data-old-copy-open" onPress={() => void window.yan.revealPath(oldCopy.path)}>
-          {generalText(lang).dataOpen}
-        </Button>
-        <Button variant="secondary" isDisabled={busy} data-testid="v3-data-old-copy-trash" onPress={() => void trash()}>
-          {local.oldCopyTrash}
-        </Button>
-      </SettingsRow>
-      {note ? <Notice tone="fail" compact className="dd-message">{note}</Notice> : null}
-    </>
+    <Entry
+      settingId="data-old-copy"
+      testId="v3-data-old-copy"
+      name={local.oldCopyTitle}
+      meta={[local.oldCopyDesc.replace('{path}', oldCopy.path).replace('{size}', bytesText(oldCopy.bytes))]}
+      actions={
+        <>
+          <IconAction label={generalText(lang).dataOpen} icon={FolderOpen} testId="v3-data-old-copy-open" onClick={() => void window.yan.revealPath(oldCopy.path)} />
+          <IconAction label={local.oldCopyTrash} icon={Trash2} danger disabled={busy} testId="v3-data-old-copy-trash" onClick={() => void trash()} />
+        </>
+      }
+    >
+      {note ? <Warn>{note}</Warn> : null}
+    </Entry>
   )
 }
 
@@ -318,27 +319,24 @@ function AutoBackupsRows({
           .replace('{size}', bytesText(item.bytes))
           .replace('{partial}', item.partial ? local.dataAutoBackupPartial : '')
         return (
-          <SettingsRow
+          <Entry
             key={item.path}
-            label={local.dataAutoBackupsTitle}
-            description={desc}
-          >
-            <Button variant="secondary" isDisabled={busy} onPress={() => void window.yan.revealPath(item.path)}>
-              {text.dataOpen}
-            </Button>
-            <Button variant="secondary" isDisabled={busy} onPress={() => onPreview(item.path)}>
-              {local.dataAutoBackupPreview}
-            </Button>
-            <Button variant="secondary" isDisabled={busy} onPress={() => onApply(item.path)}>
-              {local.dataAutoBackupApply}
-            </Button>
-            <Button variant="secondary" isDisabled={busy} onPress={() => void trash(item.path)}>
-              {local.restoreIncompleteTrash}
-            </Button>
-          </SettingsRow>
+            testId="v3-data-auto-backup"
+            name={local.dataAutoBackupsTitle}
+            meta={[desc]}
+            metaTitle={item.path}
+            actions={
+              <>
+                <IconAction label={text.dataOpen} icon={FolderOpen} disabled={busy} onClick={() => void window.yan.revealPath(item.path)} />
+                <IconAction label={local.dataAutoBackupPreview} icon={Eye} disabled={busy} onClick={() => onPreview(item.path)} />
+                <IconAction label={local.dataAutoBackupApply} icon={ArchiveRestore} disabled={busy} onClick={() => onApply(item.path)} />
+                <IconAction label={local.restoreIncompleteTrash} icon={Trash2} danger disabled={busy} onClick={() => void trash(item.path)} />
+              </>
+            }
+          />
         )
       })}
-      {note ? <Notice tone="fail" compact className="dd-message">{note}</Notice> : null}
+      {note ? <Item><Warn>{note}</Warn></Item> : null}
     </>
   )
 }
@@ -366,44 +364,35 @@ function ArchivedCompressionRow(): ReactElement {
     }
   }, [])
 
+  const state = compressing
+    ? text.sessionCompressRunning
+    : compression && compression.files > 0
+      ? text.sessionCompressSaved.replace('{n}', String(compression.files)).replace('{size}', `${Math.round(compression.savedBytes / 1_048_576)} MB`)
+      : compressEnabled && compression
+        ? text.sessionCompressNone
+        : ''
   return (
-    <SettingsRow
+    <Entry
       settingId="session-compress-archived"
-      label={text.sessionCompress}
-      description={
-        compression && !compression.supported
-          ? text.sessionCompressUnsupported
-          : [
-              text.sessionCompressDesc,
-              compressing
-                ? text.sessionCompressRunning
-                : compression && compression.files > 0
-                  ? text.sessionCompressSaved.replace('{n}', String(compression.files)).replace('{size}', `${Math.round(compression.savedBytes / 1_048_576)} MB`)
-                  : compressEnabled && compression
-                    ? text.sessionCompressNone
-                    : ''
-            ]
-              .filter(Boolean)
-              .join(lang === 'en-US' ? ' ' : '')
+      name={text.sessionCompress}
+      meta={compression && !compression.supported ? [text.sessionCompressUnsupported] : [text.sessionCompressDesc, state]}
+      control={
+        <SettingsSwitch
+          label={text.sessionCompress}
+          checked={compressEnabled}
+          disabled={!compression?.supported}
+          onChange={(on) => {
+            void patchSettings({ compressArchivedSessions: on }).then(() => { if (on) runCompression(true) }).catch(() => undefined)
+          }}
+          testId="v3-session-compress-archived"
+        />
       }
-    >
-      <Switch
-        aria-label={text.sessionCompress}
-        isSelected={compressEnabled}
-        isDisabled={!compression?.supported}
-        onChange={(on) => {
-          void patchSettings({ compressArchivedSessions: on }).then(() => { if (on) runCompression(true) }).catch(() => undefined)
-        }}
-        data-testid="v3-session-compress-archived"
-      />
-    </SettingsRow>
+    />
   )
 }
 
 export function DataSettings(): ReactElement {
   const { lang, t } = useI18n()
-  const pruneHistory = useStore((s) => s.settings?.subagentHistoryPrune !== false)
-  const patchSettings = useStore((s) => s.patchSettings)
   const text = generalText(lang)
   const labels = settingsText(lang)
   const local = devicesDataText(lang)
@@ -540,49 +529,44 @@ export function DataSettings(): ReactElement {
     }
   }
 
-  const summaryLine = (action: 'create' | 'verify' | 'restore' | 'apply'): ReactElement | null =>
-    summary?.action === action ? (
-      <>
-        <br />
-        <span data-testid="v3-data-backup-summary" role="status">
-          {(action === 'restore' ? local.dataBackupRestored : action === 'apply' ? local.dataBackupApplied : text.dataBackupChecked).replace('{files}', String(summary.value.files)).replace('{size}', bytesText(summary.value.bytes))}
-          {' · '}
-          <span className="settings-path" title={summary.value.path}>
-            {summary.value.path}
-          </span>
-        </span>
-      </>
-    ) : null
-
-  const summaryNotes = (action: 'create' | 'verify' | 'restore' | 'apply'): ReactElement | null => {
+  // 一次操作的结果：成功一行（绿点 + 文件数 + 路径），内容超限或备份期间有变化再各加一行提醒
+  const summaryBody = (action: 'create' | 'verify' | 'restore' | 'apply'): ReactNode => {
     if (summary?.action !== action) return null
     const { skipped, changed, changedTotal } = summary.value
-    if (!skipped?.length && !changed?.length) return null
+    const done = (action === 'restore' ? local.dataBackupRestored : action === 'apply' ? local.dataBackupApplied : text.dataBackupChecked)
+      .replace('{files}', String(summary.value.files))
+      .replace('{size}', bytesText(summary.value.bytes))
     const changeLabel = (kind: 'modified' | 'removed' | 'added'): string => (kind === 'removed' ? ` (${local.backupRemoved})` : kind === 'added' ? ` (${local.backupAdded})` : '')
     return (
       <>
+        <Done testId="v3-data-backup-summary">
+          <span className="min-w-0 truncate" title={summary.value.path}>{done} · {summary.value.path}</span>
+        </Done>
         {skipped?.length ? (
-          <Notice tone="stall" compact className="dd-message" data-testid="v3-data-backup-skipped">
-            {local.backupSkipped.replace('{parts}', skipped.map((item) => `${BACKUP_PART_LABELS[item.part][lang === 'en-US' ? 'en' : 'zh']} (${item.files}, ${bytesText(item.bytes)})`).join(' / '))}
-          </Notice>
+          <Note tone="caution">
+            <span data-testid="v3-data-backup-skipped">
+              {local.backupSkipped.replace('{parts}', skipped.map((item) => `${BACKUP_PART_LABELS[item.part][lang === 'en-US' ? 'en' : 'zh']} (${item.files}, ${bytesText(item.bytes)})`).join(' / '))}
+            </span>
+          </Note>
         ) : null}
         {changed?.length ? (
-          <Notice tone="stall" compact className="dd-message" data-testid="v3-data-backup-changed">
-            {local.backupChanged
-              .replace('{count}', String(changedTotal ?? changed.length))
-              .replace('{files}', changed.slice(0, 5).map((item) => `${item.path}${changeLabel(item.kind)}`).join(' / '))}
-          </Notice>
+          <Note tone="caution">
+            <span data-testid="v3-data-backup-changed">
+              {local.backupChanged
+                .replace('{count}', String(changedTotal ?? changed.length))
+                .replace('{files}', changed.slice(0, 5).map((item) => `${item.path}${changeLabel(item.kind)}`).join(' / '))}
+            </span>
+          </Note>
         ) : null}
       </>
     )
   }
 
+  const scopeMessage = (scope: DataScope): ReactNode =>
+    message?.scope === scope ? <MessageLine tone={message.tone} text={message.text} /> : null
+
   const openSummary = (action: 'create' | 'verify' | 'restore' | 'apply'): ReactElement | null =>
-    summary?.action === action ? (
-      <Button variant="secondary" onPress={() => void window.yan.revealPath(summary.value.path)}>
-        {text.dataOpen}
-      </Button>
-    ) : null
+    summary?.action === action ? <IconAction label={text.dataOpen} icon={FolderOpen} onClick={() => void window.yan.revealPath(summary.value.path)} /> : null
 
   const cancelMove = async (): Promise<void> => {
     setBusy('storage')
@@ -625,228 +609,236 @@ export function DataSettings(): ReactElement {
         .filter(Boolean)
         .join(' · ')
     : local.backupProgressWorking
+  const applyWith = (extra: BackupActionOptions): void =>
+    void backup('apply', { ...(pendingApplyPath ? { sourcePath: pendingApplyPath } : {}), ...extra })
 
   return (
-    <section className="settings-section" data-testid="v3-data-settings">
-      <SettingsGroup title={labels.groupDataBackup}>
+    <section className="flex min-w-0 flex-col gap-6" data-testid="v3-data-settings">
+      <SettingsCard title={labels.groupDataBackup}>
         {backupBusy || progress ? (
-          <div className="dd-message" data-testid="v3-data-backup-progress" role="status">
-            <span className="settings-row__desc">{progressDetail}</span>
-            <ProgressBar
-              aria-label={progressDetail}
-              value={progressPercent ?? undefined}
-              isIndeterminate={progressPercent === null}
-              tone="run"
-              className="about-update-progress"
-            />
-          </div>
+          <Item testId="v3-data-backup-progress">
+            <span role="status">
+              <Meta>{progressDetail}</Meta>
+              <SettingsProgress label={progressDetail} value={progressPercent} />
+            </span>
+          </Item>
         ) : null}
-        <SettingsRow
+        <SettingsLine
           settingId="data-backup-create"
           label={text.dataBackupCreate}
-          description={
+          description={text.dataBackupDesc}
+          control={
+            <span className="flex items-center gap-1">
+              {openSummary('create')}
+              <MainAction
+                icon={Archive}
+                loading={busy === 'backup'}
+                disabled={busy !== null || (includeCreds && createPassphrase.length < 4)}
+                testId="v3-data-backup-create"
+                onClick={() => void backup('create')}
+              >
+                {text.dataBackupCreateAction}
+              </MainAction>
+            </span>
+          }
+          sub={
+            <SettingsSubLine
+              settingId="data-backup-creds"
+              label={local.dataBackupIncludeCreds}
+              control={
+                <span className="flex w-full items-center justify-end gap-2">
+                  {includeCreds ? (
+                    <Input
+                      size="sm"
+                      type="password"
+                      aria-label={local.dataBackupPassphrasePlaceholder}
+                      placeholder={local.dataBackupPassphrasePlaceholder}
+                      value={createPassphrase}
+                      onValueChange={setCreatePassphrase}
+                      data-testid="v3-data-backup-passphrase"
+                    />
+                  ) : null}
+                  <SettingsSwitch
+                    label={local.dataBackupIncludeCreds}
+                    checked={includeCreds}
+                    onChange={(on) => {
+                      setIncludeCreds(on)
+                      if (!on) setCreatePassphrase('')
+                    }}
+                    testId="v3-data-backup-creds-toggle"
+                  />
+                </span>
+              }
+            />
+          }
+          body={summary?.action === 'create' || message?.scope === 'backup' ? <>{scopeMessage('backup')}{summaryBody('create')}</> : undefined}
+        />
+        <Entry
+          settingId="data-backup-apply"
+          name={local.dataBackupApply}
+          meta={[local.dataBackupApplyDesc]}
+          actions={
             <>
-              {text.dataBackupDesc}
-              {summaryLine('create')}
+              {openSummary('apply')}
+              <IconAction
+                label={local.dataBackupApplyAction}
+                icon={ArchiveRestore}
+                busy={busy === 'apply'}
+                disabled={busy !== null}
+                testId="v3-data-backup-apply"
+                onClick={() => void backup('apply')}
+              />
             </>
           }
         >
-          {openSummary('create')}
-          <Button
-            variant="secondary"
-            isDisabled={busy !== null || (includeCreds && createPassphrase.length < 4)}
-            data-testid="v3-data-backup-create"
-            onPress={() => void backup('create')}
-          >
-            {busy === 'backup' ? text.dataBackupWorking : text.dataBackupCreateAction}
-          </Button>
-        </SettingsRow>
-        <SettingsRow nested settingId="data-backup-creds" label={local.dataBackupIncludeCreds}>
-          {includeCreds ? (
-            <TextField
-              aria-label={local.dataBackupPassphrasePlaceholder}
-              placeholder={local.dataBackupPassphrasePlaceholder}
-              type="password"
-              value={createPassphrase}
-              onChange={setCreatePassphrase}
-              data-testid="v3-data-backup-passphrase"
-            />
-          ) : null}
-          <Switch
-            aria-label={local.dataBackupIncludeCreds}
-            isSelected={includeCreds}
-            onChange={(on) => {
-              setIncludeCreds(on)
-              if (!on) setCreatePassphrase('')
-            }}
-            data-testid="v3-data-backup-creds-toggle"
-          />
-        </SettingsRow>
-        <DataMessageLine message={message} scope="backup" />
-        {summaryNotes('create')}
-        <SettingsRow
-          settingId="data-backup-apply"
-          label={local.dataBackupApply}
-          description={<>{local.dataBackupApplyDesc}{summaryLine('apply')}</>}
-        >
-          {openSummary('apply')}
+          {scopeMessage('apply')}
           {pendingApplyPath !== null ? (
-            <>
-              <TextField
+            <span className="flex items-center gap-2">
+              <Input
+                size="sm"
+                type="password"
+                className="max-w-60"
                 aria-label={local.dataBackupDecryptPlaceholder}
                 placeholder={local.dataBackupDecryptPlaceholder}
-                type="password"
                 value={applyPassphrase}
-                onChange={setApplyPassphrase}
+                onValueChange={setApplyPassphrase}
                 data-testid="v3-data-backup-apply-passphrase"
               />
-              <Button
-                variant="primary"
-                isDisabled={busy !== null || !applyPassphrase}
-                onPress={() => void backup('apply', { ...(pendingApplyPath ? { sourcePath: pendingApplyPath } : {}), passphrase: applyPassphrase })}
-              >
+              <Button size="sm" disabled={busy !== null || !applyPassphrase} onClick={() => applyWith({ passphrase: applyPassphrase })}>
                 {local.dataBackupApplyAction}
               </Button>
-              <Button
-                variant="secondary"
-                isDisabled={busy !== null}
-                onPress={() => void backup('apply', { ...(pendingApplyPath ? { sourcePath: pendingApplyPath } : {}), skipCredentials: true })}
-              >
+              <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => applyWith({ skipCredentials: true })}>
                 {local.dataBackupApplySkipCreds}
               </Button>
-            </>
-          ) : (
-            <Button variant="secondary" isDisabled={busy !== null} data-testid="v3-data-backup-apply" onPress={() => void backup('apply')}>
-              {busy === 'apply' ? text.dataBackupWorking : local.dataBackupApplyAction}
-            </Button>
-          )}
-        </SettingsRow>
-        <DataMessageLine message={message} scope="apply" />
-        <SettingsRow
+            </span>
+          ) : null}
+          {summaryBody('apply')}
+        </Entry>
+        <Entry
           settingId="data-backup-verify"
-          label={text.dataBackupVerify}
-          description={
+          name={text.dataBackupVerify}
+          meta={[local.dataBackupVerifyDesc]}
+          actions={
             <>
-              {local.dataBackupVerifyDesc}
-              {summaryLine('verify')}
+              {openSummary('verify')}
+              <IconAction
+                label={text.dataBackupVerifyAction}
+                icon={ShieldCheck}
+                busy={busy === 'verify'}
+                disabled={busy !== null}
+                testId="v3-data-backup-verify"
+                onClick={() => void backup('verify')}
+              />
             </>
           }
         >
-          {openSummary('verify')}
-          <Button variant="secondary" isDisabled={busy !== null} data-testid="v3-data-backup-verify" onPress={() => void backup('verify')}>
-            {busy === 'verify' ? text.dataBackupWorking : text.dataBackupVerifyAction}
-          </Button>
-        </SettingsRow>
-        <DataMessageLine message={message} scope="verify" />
-        {summaryNotes('verify')}
-        <SettingsRow
+          {scopeMessage('verify')}
+          {summaryBody('verify')}
+        </Entry>
+        <Entry
           settingId="data-backup-restore"
-          label={local.dataBackupRestore}
-          description={<>{local.dataBackupRestoreDesc}{summaryLine('restore')}</>}
+          name={local.dataBackupRestore}
+          meta={[local.dataBackupRestoreDesc]}
+          actions={
+            <>
+              {openSummary('restore')}
+              {summary?.action === 'restore' ? (
+                <MainAction disabled={busy !== null} testId="v3-data-backup-open-restored" onClick={() => void backup('open-restored')}>
+                  {local.dataBackupOpenRestored}
+                </MainAction>
+              ) : null}
+              <IconAction
+                label={text.dataBackupRestoreAction}
+                icon={Eye}
+                busy={busy === 'restore'}
+                disabled={busy !== null}
+                testId="v3-data-backup-restore"
+                onClick={() => void backup('restore')}
+              />
+            </>
+          }
         >
-          {openSummary('restore')}
-          {summary?.action === 'restore' ? (
-            <Button variant="secondary" isDisabled={busy !== null} data-testid="v3-data-backup-open-restored" onPress={() => void backup('open-restored')}>
-              {local.dataBackupOpenRestored}
-            </Button>
-          ) : null}
-          <Button variant="secondary" isDisabled={busy !== null} data-testid="v3-data-backup-restore" onPress={() => void backup('restore')}>
-            {busy === 'restore' ? text.dataBackupWorking : text.dataBackupRestoreAction}
-          </Button>
-        </SettingsRow>
-        <DataMessageLine message={message} scope="restore" />
+          {scopeMessage('restore')}
+          {summaryBody('restore')}
+        </Entry>
         <AutoBackupsRows
           busy={busy !== null}
           onPreview={(path) => void backup('restore', { sourcePath: path })}
           onApply={(path) => void backup('apply', { sourcePath: path })}
         />
         <IncompleteRestoresRows reload={incompleteTick} />
-      </SettingsGroup>
+      </SettingsCard>
 
-      <SettingsAdvanced label={labels.advanced} testId="v3-data-advanced">
-        <SettingsGroup title={labels.groupDataStorage}>
-          <SettingsRow
-            settingId="data-location"
-            label={text.dataLocation}
-            description={<StorageFacts info={info} text={text} />}
-          >
-            {info ? (
-              <Button variant="secondary" onPress={() => void window.yan.revealPath(info.realDir)}>
-                {text.dataOpen}
-              </Button>
-            ) : null}
-          </SettingsRow>
-          <SettingsRow
-            settingId="data-move"
-            label={text.dataMove}
-            description={
-              <>
-                {info && !info.movable ? text.dataNotMovable : local.dataMoveDesc}
-                {target ? <span className="settings-row__line">{text.dataTarget.replace('{path}', target)}</span> : null}
-              </>
-            }
-          >
-            {info?.pendingTarget ? (
-              <Button variant="secondary" isDisabled={busy !== null} data-testid="v3-data-move-cancel" onPress={() => void cancelMove()}>
-                {t('set.dataCancelScheduledMove')}
-              </Button>
-            ) : canMove && target ? (
-              <>
-                <Button variant="secondary" isDisabled={busy !== null} onPress={() => setTarget(null)}>
-                  {text.cancel}
-                </Button>
-                <Button variant="primary" isDisabled={busy !== null} data-testid="v3-data-move-confirm" onPress={() => void move()}>
-                  {busy === 'storage' ? text.dataMoving : text.dataMoveConfirm}
-                </Button>
-              </>
-            ) : canMove ? (
-              <Button variant="secondary" data-testid="v3-data-move" onPress={() => void pick()}>
-                {text.dataMove}
-              </Button>
-            ) : null}
-          </SettingsRow>
-          <DataMessageLine message={message} scope="storage" />
-          <OldCopyRow info={info} onChanged={loadInfo} />
-          <SettingsRow
-            settingId="data-subagent-prune"
-            label={t('set.dataSubagentPrune')}
-            description={
-              <>
-                {t('set.dataSubagentPruneDesc')}
-                <SubagentStorageLine />
-              </>
-            }
-          >
-            <Switch
-              aria-label={t('set.dataSubagentPrune')}
-              isSelected={pruneHistory}
-              onChange={(on) => void patchSettings({ subagentHistoryPrune: on })}
-              data-testid="v3-data-subagent-prune"
+      <SettingsFold label={labels.advanced} testId="v3-data-advanced">
+        <div className="flex flex-col gap-6">
+          <SettingsCard title={labels.groupDataStorage}>
+            <SettingsLine
+              settingId="data-location"
+              label={text.dataLocation}
+              description={<StorageFacts info={info} text={text} />}
+              control={info ? <IconAction label={text.dataOpen} icon={FolderOpen} onClick={() => void window.yan.revealPath(info.realDir)} /> : undefined}
             />
-          </SettingsRow>
-          <ArchivedCompressionRow />
-          <AttachmentsRow />
-        </SettingsGroup>
-
-        <SettingsGroup title={local.sessionTransfer}>
-          <SettingsRow settingId="data-session-export" label={local.exportSession} description={local.dataExportDesc}>
-            <Button
-              variant="secondary"
-              isDisabled={busy !== null || !session?.sessionId}
-              data-testid="v3-data-export"
-              onPress={() => void exportSession()}
+            <Entry
+              settingId="data-move"
+              name={text.dataMove}
+              meta={[target ? text.dataTarget.replace('{path}', target) : info && !info.movable ? text.dataNotMovable : local.dataMoveDesc]}
+              actions={
+                info?.pendingTarget ? (
+                  <IconAction label={t('set.dataCancelScheduledMove')} icon={X} disabled={busy !== null} testId="v3-data-move-cancel" onClick={() => void cancelMove()} />
+                ) : canMove && target ? (
+                  <>
+                    <IconAction label={text.cancel} icon={X} disabled={busy !== null} onClick={() => setTarget(null)} />
+                    <MainAction loading={busy === 'storage'} disabled={busy !== null} testId="v3-data-move-confirm" onClick={() => void move()}>
+                      {text.dataMoveConfirm}
+                    </MainAction>
+                  </>
+                ) : canMove ? (
+                  <IconAction label={text.dataMove} icon={ArrowRightLeft} testId="v3-data-move" onClick={() => void pick()} />
+                ) : null
+              }
             >
-              {busy === 'session' ? local.exporting : text.dataSessionExportAction}
-            </Button>
-          </SettingsRow>
-          <SettingsRow settingId="data-session-import" label={local.importSession} description={local.dataImportDesc}>
-            <Button variant="secondary" isDisabled={busy !== null} data-testid="v3-data-import" onPress={() => void importSession()}>
-              {busy === 'import' ? local.importing : text.dataSessionImportAction}
-            </Button>
-          </SettingsRow>
-          <DataMessageLine message={message} scope="session" />
-        </SettingsGroup>
-      </SettingsAdvanced>
+              {scopeMessage('storage')}
+            </Entry>
+            <OldCopyRow info={info} onChanged={loadInfo} />
+            <SubagentPruneRow />
+            <ArchivedCompressionRow />
+            <AttachmentsRow />
+          </SettingsCard>
+
+          <SettingsCard title={local.sessionTransfer}>
+            <Entry
+              name={local.sessionBundle}
+              meta={[local.dataTransferDesc]}
+              actions={
+                <>
+                  <span className="inline-flex" data-setting-id="data-session-export">
+                    <IconAction
+                      label={local.exportSession}
+                      icon={Upload}
+                      busy={busy === 'session'}
+                      disabled={busy !== null || !session?.sessionId}
+                      testId="v3-data-export"
+                      onClick={() => void exportSession()}
+                    />
+                  </span>
+                  <span className="inline-flex" data-setting-id="data-session-import">
+                    <IconAction
+                      label={local.importSession}
+                      icon={Download}
+                      busy={busy === 'import'}
+                      disabled={busy !== null}
+                      testId="v3-data-import"
+                      onClick={() => void importSession()}
+                    />
+                  </span>
+                </>
+              }
+            >
+              {scopeMessage('session')}
+            </Entry>
+          </SettingsCard>
+        </div>
+      </SettingsFold>
     </section>
   )
 }
