@@ -62,10 +62,10 @@ export function AndroidSection(): ReactElement {
   const stateText = (component: AndroidComponentStatus): string => {
     if (component.state === 'installed') return t('android.installed')
     if (component.state === 'missing') return t('android.missing')
-    if (component.id === 'accel' && component.detail === 'needs-emulator') return t('android.accelNeedsEmulator')
+    if (component.id === 'accel' && component.detail === 'needs-emulator') return t('android.pending')
     return component.state === 'unsupported' ? t('android.unsupported') : t('android.unknown')
   }
-  const stateTone = (component: AndroidComponentStatus): StatusTone => component.state === 'installed' ? 'ok' : component.state === 'missing' ? 'neutral' : 'warn'
+  const stateTone = (component: AndroidComponentStatus): StatusTone => component.state === 'installed' ? 'ok' : component.state === 'missing' || component.detail === 'needs-emulator' ? 'neutral' : 'warn'
   const missingSize = fmtBytes(missing.reduce((sum, id) => sum + APPROX_BYTES[id], 0))
   const percent = install?.state === 'running' && install.phase === 'download' && install.total ? Math.min(100, Math.round((install.received / install.total) * 100)) : null
 
@@ -121,7 +121,8 @@ export function AndroidSection(): ReactElement {
               badge={<StatusBadge tone={stateTone(component)}>{stateText(component)}</StatusBadge>}
               meta={[
                 t(`android.purpose.${component.id}` as 'android.purpose.platformTools'),
-                component.state === 'missing' ? `~${fmtBytes(APPROX_BYTES[component.id])}` : null
+                component.state === 'missing' ? `~${fmtBytes(APPROX_BYTES[component.id])}` : null,
+                component.id === 'accel' && component.detail === 'needs-emulator' ? t('android.accelNeedsEmulator') : null
               ]}
               metaTitle={component.path ?? component.detail}
               actions={
