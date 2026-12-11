@@ -49,9 +49,7 @@ export function StreamPlanCard({ sessionId }: { sessionId: string | null }): JSX
   const { todos, latestRound, userMessages, running } = useStore(useShallow((s) => planSource(s, sessionId)))
   const model = useMemo(() => buildTodoTileModel(todos, running), [todos, running])
   const rowText = useMemo(() => todoTileText(lang), [lang])
-  if (!enabled) return null
-  const stale = latestRound !== null && userMessages > latestRound
-  if (!planCardVisible({ hasTodos: hasTodoTileContent(todos), total: model.total, done: model.done, stale, dismissed: false })) return null
+  if (!enabled || !planCardVisible(hasTodoTileContent(todos), latestRound, userMessages)) return null
   return (
     <ul className="v3-stream-plan" data-testid="v3-stream-plan">
       {model.rows.map((row) => (

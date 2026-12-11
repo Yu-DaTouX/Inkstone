@@ -2,11 +2,11 @@ import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type Re
 import { ChevronDown, ChevronUp, CircleCheck } from '../../ui/icons'
 import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
-import { CloseButton, Meter } from '../../ui'
+import { Meter } from '../../ui'
 import { activeTodoRow, anchorTodoIndex, buildTodoTileModel, hasTodoTileContent } from '../todos/todo-tile-model'
 import { TodoTileRows, todoTileText } from '../todos/TodoTileView'
 import { ComposerBanner } from '../../t3/components/chat/ComposerBanner'
-import { planCardKeyOf, planCardVisible } from './plan-card-state'
+import { planCardVisible } from './plan-card-state'
 import './plan-card.css'
 
 const PLAN_EXPANDED_STORAGE_KEY = 'inkstone.v3.planCard.expanded'
@@ -38,7 +38,7 @@ export function PlanCard(): ReactElement | null {
 
   const inStream = useStore((s) => s.settings?.streamPlanCard !== false)
   const todos = useStore((s) => s.todos)
-  const todoHistory = useStore((s) => s.todoHistory)
+  const latestRound = useStore((s) => s.todoHistory.at(-1)?.round ?? null)
   const agentRunning = useStore((s) => s.session?.isAgentRunning === true || s.session?.isStreaming === true)
   const userMessageCount = useStore((s) => (s.todoHistory.length ? s.messages.reduce((n, m) => n + (m.role === 'user' ? 1 : 0), 0) : 0))
 
@@ -46,13 +46,8 @@ export function PlanCard(): ReactElement | null {
   const activeRow = activeTodoRow(model)
   const anchorIndex = anchorTodoIndex(model)
 
-  const latestSnapshot = todoHistory.length ? todoHistory[todoHistory.length - 1] : null
-  const latestRound = latestSnapshot?.round ?? null
-  const stale = latestRound !== null && userMessageCount > latestRound
-  const planKey = planCardKeyOf(latestSnapshot?.id ?? null, todos)
-
+  const visible = !inStream && planCardVisible(hasTodoTileContent(todos), latestRound, userMessageCount)
   const [expanded, setExpanded] = useState(readExpanded)
-  const [dismissed, setDismissed] = useState<string | null>(null)
   const [overflowing, setOverflowing] = useState(false)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const anchorRowRef = useRef<HTMLLIElement | null>(null)
@@ -66,10 +61,9 @@ export function PlanCard(): ReactElement | null {
     const row = anchorRowRef.current
     if (row) el.scrollTop = Math.max(0, row.offsetTop - row.offsetHeight)
     setOverflowing(hidesRowsBelow(el))
-  }, [anchorIndex, model.rows.length, expanded, todos])
+  }, [anchorIndex, model.rows.length, expanded, todos, visible])
 
-  if (inStream) return null
-  if (!planCardVisible({ hasTodos: hasTodoTileContent(todos), total: model.total, done: model.done, stale, dismissed: dismissed === planKey })) return null
+  if (!visible) return null
 
   const toggle = (): void => {
     const next = !expanded
@@ -79,7 +73,7 @@ export function PlanCard(): ReactElement | null {
 
   const complete = model.total > 0 && model.done >= model.total
   const headline = complete ? `${model.done}/${model.total}` : t('plan.title', { done: model.done, total: model.total })
-  const nowText = !expanded && !stale && activeRow ? activeRow.text : ''
+  const nowText = !expanded && activeRow ? activeRow.text : ''
 
   return (
     <ComposerBanner.Root className="plan-card__root">
@@ -107,20 +101,10 @@ export function PlanCard(): ReactElement | null {
                 data-testid="plan-card-meter"
               />
             ) : null}
-            {stale ? <span className="plan-card-stale">{t('plan.stale')}</span> : null}
             {nowText ? <span className="plan-card-now">{nowText}</span> : null}
           </span>
           {expanded ? <ChevronUp size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
         </button>
-        {stale ? (
-          <CloseButton
-            className="plan-card-close"
-            size="sm"
-            aria-label={t('plan.dismiss')}
-            onPress={() => setDismissed(planKey)}
-            data-testid="plan-card-close"
-          />
-        ) : null}
       </div>
       {expanded ? (
         <div

@@ -45,8 +45,7 @@
   }
 
   .plan-card-toggle > svg,
-  .plan-card-check,
-  .plan-card-close {
+  .plan-card-check {
     flex: none;
   }
 
@@ -67,11 +66,6 @@
 
   .plan-card-meter {
     flex: none;
-  }
-
-  .plan-card-stale {
-    flex: none;
-    color: var(--fg3);
   }
 
   .plan-card-now {
