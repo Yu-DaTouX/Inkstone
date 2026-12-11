@@ -3,7 +3,7 @@ import { Eye, FileCode, FileText, FolderInput, FolderOpen, Globe, Mail, MailOpen
 import { watchText } from '../watch/watch-text'
 import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
-import { Menu, MenuItem, MenuSeparator, Popover, SubmenuTrigger } from '../../ui'
+import { MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger } from '../../ui-coss/menu'
 import { v3Text } from '../../app/v3-text'
 import { shortProject } from './sidebar-model'
 import { useTranscriptViews } from '../../state/transcript-view'
@@ -11,7 +11,7 @@ import { effectiveView, TRANSCRIPT_VIEWS, type TranscriptView } from '../session
 import { transcriptViewText } from '../session/transcript-view-text'
 import type { MenuKey, SessionMenuProps } from './SessionMenu'
 
-export function SessionMenuContent({ item, isCurrent, pointAnchor, onOpenChange, onAction }: SessionMenuProps & { onAction: (key: MenuKey) => void }): JSX.Element {
+export function SessionMenuContent({ item, anchor, pointAnchor, isCurrent, onOpenChange, onAction }: SessionMenuProps & { onAction: (key: MenuKey) => void }): JSX.Element {
   const t = useT()
   const { lang } = useI18n()
   const text = v3Text(lang)
@@ -21,125 +21,118 @@ export function SessionMenuContent({ item, isCurrent, pointAnchor, onOpenChange,
   const currentView = useTranscriptViews((s) => effectiveView(s, item.id))
   const defaultView = useTranscriptViews((s) => s.defaultView)
 
+  const act = (key: MenuKey): void => {
+    onOpenChange(false)
+    onAction(key)
+  }
+
   return (
-    <Menu
+    <MenuPopup
+      anchor={pointAnchor ?? anchor}
+      align={pointAnchor ? 'start' : 'end'}
+      sideOffset={pointAnchor ? 0 : 4}
       aria-label={text.sessionMenu}
-      autoFocus={pointAnchor ? true : 'first'}
-      onAction={(key) => onAction(key as MenuKey)}
-      onClose={() => onOpenChange(false)}
-      disabledKeys={isCurrent ? ['delete'] : []}
-      data-testid="v3-session-menu"
+      testId="v3-session-menu"
     >
-      <MenuItem id="reveal" textValue={t('rail.reveal')} data-testid="v3-session-reveal" icon={<FolderOpen size={14} />}>
+      <MenuItem id="reveal" data-testid="v3-session-reveal" icon={<FolderOpen size={14} />} onClick={() => act('reveal')}>
         {t('rail.reveal')}
       </MenuItem>
-      <SubmenuTrigger>
-        <MenuItem id="transcript-view" textValue={viewText.menu} data-testid="v3-session-transcript-view" icon={<Eye size={14} />}>
-          {viewText.menu} · {viewText.views[currentView]}
-        </MenuItem>
-        <Popover placement="end top" offset={2}>
-          <Menu
-            aria-label={viewText.menu}
-            selectionMode="single"
-            disallowEmptySelection
-            selectedKeys={[currentView]}
-            onAction={(key) => {
+      <MenuSub>
+        <MenuSubTrigger id="transcript-view" data-testid="v3-session-transcript-view" icon={<Eye size={14} />} trailingValue={viewText.views[currentView]}>
+          {viewText.menu}
+        </MenuSubTrigger>
+        <MenuSubPopup aria-label={viewText.menu} testId="v3-session-transcript-view-menu">
+          <MenuRadioGroup
+            value={currentView}
+            onValueChange={(value: TranscriptView) => {
               onOpenChange(false)
-              const store = useTranscriptViews.getState()
-              if (key === 'make-default') store.setDefaultView(currentView)
-              else store.setSessionView(item.id, key as TranscriptView)
+              useTranscriptViews.getState().setSessionView(item.id, value)
             }}
-            data-testid="v3-session-transcript-view-menu"
           >
             {TRANSCRIPT_VIEWS.map((view) => (
-              <MenuItem key={view} id={view} textValue={viewText.views[view]} checked="selection">
+              <MenuRadioItem key={view} id={view} value={view}>
                 {viewText.views[view]}
-              </MenuItem>
+              </MenuRadioItem>
             ))}
-            {currentView !== defaultView ? (
-              <MenuItem id="make-default" textValue={viewText.makeDefault(viewText.views[currentView])}>
-                {viewText.makeDefault(viewText.views[currentView])}
-              </MenuItem>
-            ) : null}
-          </Menu>
-        </Popover>
-      </SubmenuTrigger>
-      <SubmenuTrigger>
-        <MenuItem id="transfer" textValue={t('rail.transfer')} data-testid="v3-session-transfer" icon={<Upload size={14} />}>
+          </MenuRadioGroup>
+          {currentView !== defaultView ? (
+            <MenuItem
+              id="make-default"
+              onClick={() => {
+                onOpenChange(false)
+                useTranscriptViews.getState().setDefaultView(currentView)
+              }}
+            >
+              {viewText.makeDefault(viewText.views[currentView])}
+            </MenuItem>
+          ) : null}
+        </MenuSubPopup>
+      </MenuSub>
+      <MenuSub>
+        <MenuSubTrigger id="transfer" data-testid="v3-session-transfer" icon={<Upload size={14} />}>
           {t('rail.transfer')}
-        </MenuItem>
-        <Popover placement="end top" offset={2}>
-          <Menu
-            aria-label={t('rail.transfer')}
-            onAction={(key) => {
-              onOpenChange(false)
-              onAction(key as MenuKey)
-            }}
-            data-testid="v3-session-transfer-menu"
-          >
-            <MenuItem id="export:markdown" textValue={t('rail.exportMarkdown')} icon={<FileText size={14} />}>
-              {t('rail.exportMarkdown')}
-            </MenuItem>
-            <MenuItem id="export:html" textValue={t('rail.exportHtml')} icon={<FileCode size={14} />}>
-              {t('rail.exportHtml')}
-            </MenuItem>
-            <MenuItem id="export:bundle" textValue={t('rail.exportBundle')} icon={<Package size={14} />}>
-              {t('rail.exportBundle')}
-            </MenuItem>
-          </Menu>
-        </Popover>
-      </SubmenuTrigger>
-      <MenuItem id="share" textValue={watchText(lang).menuShare} data-testid="v3-session-share" icon={<Users size={14} />}>
+        </MenuSubTrigger>
+        <MenuSubPopup aria-label={t('rail.transfer')} testId="v3-session-transfer-menu">
+          <MenuItem id="export:markdown" icon={<FileText size={14} />} onClick={() => act('export:markdown')}>
+            {t('rail.exportMarkdown')}
+          </MenuItem>
+          <MenuItem id="export:html" icon={<FileCode size={14} />} onClick={() => act('export:html')}>
+            {t('rail.exportHtml')}
+          </MenuItem>
+          <MenuItem id="export:bundle" icon={<Package size={14} />} onClick={() => act('export:bundle')}>
+            {t('rail.exportBundle')}
+          </MenuItem>
+        </MenuSubPopup>
+      </MenuSub>
+      <MenuItem id="share" data-testid="v3-session-share" icon={<Users size={14} />} onClick={() => act('share')}>
         {watchText(lang).menuShare}
       </MenuItem>
       <MenuSeparator />
-      <MenuItem id="rename" textValue={t('rail.rename')} icon={<Pencil size={14} />}>
+      <MenuItem id="rename" icon={<Pencil size={14} />} onClick={() => act('rename')}>
         {t('rail.rename')}
       </MenuItem>
-      <MenuItem id="pin" textValue={item.pinned ? t('rail.unpin') : t('rail.pin')} icon={item.pinned ? <PinOff size={14} /> : <Pin size={14} />}>
+      <MenuItem id="pin" icon={item.pinned ? <PinOff size={14} /> : <Pin size={14} />} onClick={() => act('pin')}>
         {item.pinned ? t('rail.unpin') : t('rail.pin')}
       </MenuItem>
-      <MenuItem id="unread" textValue={item.markedUnread ? t('rail.markRead') : t('rail.markUnread')} data-testid="v3-session-mark-unread" icon={item.markedUnread ? <MailOpen size={14} /> : <Mail size={14} />}>
+      <MenuItem id="unread" data-testid="v3-session-mark-unread" icon={item.markedUnread ? <MailOpen size={14} /> : <Mail size={14} />} onClick={() => act('unread')}>
         {item.markedUnread ? t('rail.markRead') : t('rail.markUnread')}
       </MenuItem>
       {item.scope !== 'global' || moveTargets.length > 0 ? (
-        <SubmenuTrigger>
-          <MenuItem id="move" textValue={t('rail.moveTo')} data-testid="v3-session-move" icon={<FolderInput size={14} />}>
+        <MenuSub>
+          <MenuSubTrigger id="move" data-testid="v3-session-move" icon={<FolderInput size={14} />}>
             {t('rail.moveTo')}
-          </MenuItem>
-          <Popover placement="end top" offset={2}>
-            <Menu
-              aria-label={t('rail.moveTo')}
-              onAction={(key) => {
-                onOpenChange(false)
-                onAction(key as MenuKey)
-              }}
-              data-testid="v3-session-move-menu"
-            >
-              {item.scope !== 'global' ? (
-                <MenuItem id="move:global" textValue={t('rail.global')} icon={<Globe size={14} />}>
-                  {t('rail.global')}
-                </MenuItem>
-              ) : null}
-              {moveTargets.map((project) => (
-                <MenuItem key={project.id} id={`move:${project.id}`} textValue={project.name || shortProject(project.cwd)} icon={<FolderInput size={14} />}>
-                  {project.name || shortProject(project.cwd)}
-                </MenuItem>
-              ))}
-            </Menu>
-          </Popover>
-        </SubmenuTrigger>
+          </MenuSubTrigger>
+          <MenuSubPopup aria-label={t('rail.moveTo')} testId="v3-session-move-menu">
+            {item.scope !== 'global' ? (
+              <MenuItem id="move:global" icon={<Globe size={14} />} onClick={() => act('move:global')}>
+                {t('rail.global')}
+              </MenuItem>
+            ) : null}
+            {moveTargets.map((project) => (
+              <MenuItem key={project.id} id={`move:${project.id}`} icon={<FolderInput size={14} />} onClick={() => act(`move:${project.id}`)}>
+                {project.name || shortProject(project.cwd)}
+              </MenuItem>
+            ))}
+          </MenuSubPopup>
+        </MenuSub>
       ) : null}
-      <MenuItem id="title" textValue={t('rail.regenerateTitle')} icon={<Sparkles size={14} />}>
+      <MenuItem id="title" icon={<Sparkles size={14} />} onClick={() => act('title')}>
         {t('rail.regenerateTitle')}
       </MenuItem>
       <MenuSeparator />
-      <MenuItem id="archive" textValue={t(item.archivedAt ? 'rail.unarchive' : 'rail.archive')} icon={item.archivedAt ? <ArchiveRestore size={14} /> : <Archive size={14} />}>
+      <MenuItem id="archive" icon={item.archivedAt ? <ArchiveRestore size={14} /> : <Archive size={14} />} onClick={() => act('archive')}>
         {t(item.archivedAt ? 'rail.unarchive' : 'rail.archive')}
       </MenuItem>
-      <MenuItem id="delete" textValue={t('rail.delete')} tone="danger" icon={<Trash2 size={14} />} disabledReason={isCurrent ? t('rail.cantDeleteCurrent') : undefined}>
+      <MenuItem
+        id="delete"
+        tone="danger"
+        icon={<Trash2 size={14} />}
+        disabled={isCurrent}
+        disabledReason={isCurrent ? t('rail.cantDeleteCurrent') : undefined}
+        onClick={() => act('delete')}
+      >
         {t('rail.delete')}
       </MenuItem>
-    </Menu>
+    </MenuPopup>
   )
 }

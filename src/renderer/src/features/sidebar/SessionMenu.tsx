@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type JSX, type RefObject } from 'react'
 import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
-import { Popover } from '../../ui'
+import { Menu } from '../../ui-coss/menu'
 import { ConfirmDialog } from '../../ui-coss/form-dialogs'
 import { leaveSessionAfter } from './session-advance'
 import { deleteSessionWithUndo } from './session-undo-toast'
@@ -12,6 +12,9 @@ import { SessionMenuContent } from './SessionMenuContent'
 import { exportSessionFromMenu } from './session-transfer-actions'
 import { isSessionExportFormat } from '../../../../shared/session-transfer'
 import { useSessionWatch } from '../../state/session-watch'
+
+// 菜单和子菜单收起动画结束前不弹确认框、不还焦点
+const MENU_LAYERS = '.ui-popover, [data-slot="menu-popup"]'
 
 export type MenuKey = `move:${string}` | `export:${string}` | 'rename' | 'pin' | 'archive' | 'title' | 'reveal' | 'delete' | 'unread' | 'share'
 
@@ -39,7 +42,7 @@ export function SessionMenu({ item, title, isCurrent, anchor, pointAnchor, open,
     let frame = 0
     let idle = 0
     const settle = (): void => {
-      idle = document.querySelector('.ui-popover') ? 0 : idle + 1
+      idle = document.querySelector(MENU_LAYERS) ? 0 : idle + 1
       if (idle < 2) {
         frame = requestAnimationFrame(settle)
         return
@@ -57,7 +60,7 @@ export function SessionMenu({ item, title, isCurrent, anchor, pointAnchor, open,
     let frame = 0
     let idle = 0
     const focus = (): void => {
-      idle = document.querySelector('[role="dialog"], .ui-popover') ? 0 : idle + 1
+      idle = document.querySelector(`[role="dialog"], ${MENU_LAYERS}`) ? 0 : idle + 1
       if (idle < 2) {
         frame = requestAnimationFrame(focus)
         return
@@ -115,9 +118,9 @@ export function SessionMenu({ item, title, isCurrent, anchor, pointAnchor, open,
 
   return (
     <>
-      <Popover triggerRef={pointAnchor ?? anchor} isOpen={open} onOpenChange={onOpenChange} placement={pointAnchor ? 'bottom start' : 'bottom end'} offset={pointAnchor ? 0 : 4}>
+      <Menu open={open} onOpenChange={onOpenChange}>
         {open ? <SessionMenuContent item={item} title={title} isCurrent={isCurrent} anchor={anchor} pointAnchor={pointAnchor} open={open} onOpenChange={onOpenChange} onRename={onRename} onAction={run} /> : null}
-      </Popover>
+      </Menu>
 
       <ConfirmDialog
         isOpen={confirmDelete && dialogReady}
