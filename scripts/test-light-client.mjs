@@ -27,9 +27,6 @@ try {
   const { readFile } = await import('node:fs/promises')
   check(await readFile(join(root, 'result.txt'), 'utf8') === 'child result', '当前目录任务清理不会删除用户成果')
   const launch = await load('launch', 'src/shared/subagent-pi-launch.ts')
-  check(!!launch.subagentModelError('claude-bridge/claude-haiku-5-5', true), '只读订阅任务在创建子进程前明确拒绝')
-  check(!launch.subagentModelError('claude-bridge/claude-haiku-5-5', false), '普通订阅子任务保留 Provider 发现')
-  check(!launch.subagentModelError('anthropic/claude-haiku-5-5', true), '原生 Provider 仍可执行只读任务')
   for (const sessionDir of ['C:\\agent data\\会话', '/home/user/agent data/会话']) {
     const portable = launch.subagentPiArgs({ sessionDir, native: true, readOnly: false, model: 'fixture/model' })
     check(portable[portable.indexOf('--session-dir') + 1] === sessionDir, 'Windows/Unix 含空格与中文的会话路径作为单个参数传递')

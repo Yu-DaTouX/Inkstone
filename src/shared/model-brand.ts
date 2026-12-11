@@ -7,7 +7,7 @@ export type ModelRef = string | { provider?: string | null; id?: string | null }
 type BrandTable = ReadonlyArray<readonly [RegExp, ModelBrand]>
 
 const PROVIDER_BRANDS: BrandTable = [
-  [/^(anthropic|claude-bridge|claude-code|claude)$/, 'claude'],
+  [/^(anthropic|claude-code|claude)$/, 'claude'],
   [/^(openai|openai-codex|azure-openai-responses|chatgpt|codex)$/, 'codex'],
   [/^(deepseek|deepseek-cn)$/, 'deepseek'],
   [/^(qwen|qwen-portal|qwen-code|qwen-cli)$/, 'qwen'],
