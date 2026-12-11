@@ -1,8 +1,8 @@
-import { useEffect, useState, type ReactElement } from 'react'
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import { useI18n, useT } from '../../../i18n'
 import type { RemoteAccessSettings, RemoteAccessStatus, RemoteRelaySettings } from '../../../../../shared/remote-protocol'
-import { Badge, Button, isImeComposing, QrCode, Switch, TextField } from '../../../ui'
-import { SettingsRow } from '../root/controls'
+import { QrCode } from '../../../ui'
+import { Badge, Button, SettingsLine, SettingsSubLine, SettingsSwitch, SettingsText } from '../coss/kit'
 import { devicesDataText } from './devices-data-text'
 import { joinDescription } from './general-model'
 
@@ -40,50 +40,43 @@ export function RelayRows({ saved, status, busy, configure }: RelayRowsProps): R
   const needsUrl = !relay.enabled && !url.trim()
 
   return (
-    <>
-      <SettingsRow
-        settingId="devices-relay"
-        label={t('remote.relay')}
-        description={
-          <>
-            {joinDescription([t('remote.relayDesc'), needsUrl && text.relayNeedsUrl])}
-            {relay.enabled ? (
-              <span className="settings-row__status">
-                {state?.connected ? (
-                  <Badge tone="ok">{t('remote.relayConnected')}</Badge>
-                ) : (
-                  <Badge tone="stall">{state?.detail ?? t('remote.relayConnecting')}</Badge>
-                )}
-              </span>
-            ) : null}
-          </>
-        }
-      >
-        <Switch
-          aria-label={t('remote.relay')}
-          isSelected={relay.enabled}
-          isDisabled={busy || needsUrl}
-          onChange={(enabled) => save({ enabled, url: url.trim() })}
-          data-testid="v3-relay-enable"
+    <SettingsLine
+      settingId="devices-relay"
+      label={t('remote.relay')}
+      description={(
+        <>
+          {joinDescription([t('remote.relayDesc'), needsUrl && text.relayNeedsUrl])}
+          {relay.enabled ? (
+            <span className="mt-1.5 flex">
+              {state?.connected ? (
+                <Badge variant="success">{t('remote.relayConnected')}</Badge>
+              ) : (
+                <Badge variant="warning">{state?.detail ?? t('remote.relayConnecting')}</Badge>
+              )}
+            </span>
+          ) : null}
+        </>
+      )}
+      control={<SettingsSwitch label={t('remote.relay')} checked={relay.enabled} disabled={busy || needsUrl} testId="v3-relay-enable" onChange={(enabled) => save({ enabled, url: url.trim() })} />}
+      sub={(
+        <SettingsSubLine
+          settingId="devices-relay-url"
+          label={t('remote.relayUrl')}
+          fill
+          control={(
+            <SettingsText
+              label={t('remote.relayUrl')}
+              value={url}
+              placeholder={RELAY_PLACEHOLDER}
+              disabled={busy}
+              testId="v3-relay-url"
+              onChange={setUrl}
+              onCommit={commitUrl}
+            />
+          )}
         />
-      </SettingsRow>
-
-      <SettingsRow nested settingId="devices-relay-url" label={t('remote.relayUrl')} description={text.relayUrlDesc}>
-        <TextField
-          aria-label={t('remote.relayUrl')}
-          className="settings-relay-url"
-          value={url}
-          placeholder={RELAY_PLACEHOLDER}
-          isDisabled={busy}
-          onChange={setUrl}
-          onBlur={commitUrl}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !isImeComposing(event)) commitUrl()
-          }}
-          data-testid="v3-relay-url"
-        />
-      </SettingsRow>
-    </>
+      )}
+    />
   )
 }
 
@@ -101,31 +94,39 @@ export function RelayPairingPanel({ pairing, secondsLeft, busy, onCancel }: Rela
   useEffect(() => setCopied(false), [pairing.link])
 
   return (
-    <div className="settings-device dd-pairing" data-testid="v3-relay-pairing">
-      <div className="settings-pair-qr" data-testid="v3-relay-qr">
-        <QrCode value={pairing.link} title={t('remote.relayQr')} />
+    <PairingPanel
+      testId="v3-relay-pairing"
+      qr={<span className="flex" data-testid="v3-relay-qr"><QrCode value={pairing.link} title={t('remote.relayQr')} /></span>}
+    >
+      <span className="text-muted-foreground text-xs">{t('remote.relayPhoneHint')}</span>
+      <span className="text-muted-foreground text-xs">{t('remote.relayExpires', { seconds: secondsLeft })}</span>
+      <div className="mt-1.5 flex flex-wrap gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          data-testid="v3-relay-copy"
+          onClick={() => {
+            void navigator.clipboard.writeText(pairing.link).then(
+              () => setCopied(true),
+              () => setCopied(false)
+            )
+          }}
+        >
+          {copied ? t('remote.relayCopied') : t('remote.relayCopy')}
+        </Button>
+        <Button variant="outline" size="sm" disabled={busy} onClick={onCancel}>
+          {t('remote.pairCancel')}
+        </Button>
       </div>
-      <div className="settings-device__main">
-        <span className="settings-row__desc">{t('remote.relayPhoneHint')}</span>
-        <span className="settings-row__desc">{t('remote.relayExpires', { seconds: secondsLeft })}</span>
-        <div className="settings-actions">
-          <Button
-            variant="secondary"
-            data-testid="v3-relay-copy"
-            onPress={() => {
-              void navigator.clipboard.writeText(pairing.link).then(
-                () => setCopied(true),
-                () => setCopied(false)
-              )
-            }}
-          >
-            {copied ? t('remote.relayCopied') : t('remote.relayCopy')}
-          </Button>
-          <Button variant="secondary" isDisabled={busy} onPress={onCancel}>
-            {t('remote.pairCancel')}
-          </Button>
-        </div>
-      </div>
+    </PairingPanel>
+  )
+}
+
+export function PairingPanel({ testId, qr, children }: { testId: string; qr: ReactNode; children: ReactNode }): ReactElement {
+  return (
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-lg bg-muted p-3" data-testid={testId}>
+      {qr}
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">{children}</div>
     </div>
   )
 }

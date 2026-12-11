@@ -50,13 +50,6 @@
     color: var(--fail-t);
   }
 
-  .settings-value {
-    margin: 0;
-    color: var(--fg);
-    font-size: var(--t-prose);
-    line-height: var(--t-prose-lh);
-  }
-
   .settings-actions {
     display: flex;
     flex-wrap: wrap;
@@ -514,7 +507,6 @@
   .settings-usage [data-mark='compact'] {
     --mark-color: var(--ask);
   }
-
 
   @keyframes settings-flash-line {
     0% {
