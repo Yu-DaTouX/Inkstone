@@ -219,31 +219,12 @@
     right: calc(-1 * var(--s-2));
   }
 
-  .v3-preview-tab-overflow-item {
-    display: flex;
-    flex-direction: row;
-    align-items: baseline;
-    gap: var(--s-6);
-    min-width: 0;
-    max-width: 100%;
-  }
-
-  .v3-preview-tab-overflow-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
+  /* 溢出菜单里的目录只占一行，放不下就截断 */
   .v3-preview-tab-overflow-detail {
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: 50%;
+    display: block;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--fg3);
-    font-size: var(--t-footnote);
   }
 
   .v3-preview-pathbar {

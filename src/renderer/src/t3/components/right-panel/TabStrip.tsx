@@ -10,7 +10,9 @@ import {
   useState
 } from 'react'
 import { useOptionalT } from '@/i18n'
-import { Button, Header, IconButton, Kbd, Menu, MenuItem, MenuSection, MenuTrigger, Popover, ScrollArea } from '../../../ui'
+import { Kbd, ScrollArea } from '../../../ui'
+import { Button as CossButton } from '../../../ui-coss/button'
+import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '../../../ui-coss/menu'
 import { cx } from '@/ui/cx'
 import {
   type LauncherAction,
@@ -103,12 +105,11 @@ function AddSurfaceMenuAction(props: { action: LauncherAction }) {
   return (
     <MenuItem
       id={action.kind}
-      textValue={action.label}
       icon={action.icon}
-      isDisabled={!action.available}
+      disabled={!action.available}
       shortcut={<Kbd>{action.shortcut}</Kbd>}
       aria-keyshortcuts={action.shortcut}
-      onAction={action.onPick}
+      onClick={action.onPick}
     >
       {action.label}
     </MenuItem>
@@ -436,57 +437,62 @@ export function TabStrip(props: TabStripProps) {
         </div>
       </ScrollArea>
       {scroll.hasOverflow ? (
-        <MenuTrigger>
-          <Button
-            data-t3-btn
-            variant="ghost"
-            size="sm"
-            aria-label={t('panel.t3.allTabs', { count: props.tabs.length })}
-            trailingIcon={<ChevronDown className="t3-icon--xs" />}
-            className="t3-tab-strip__all"
-            data-testid="rp-all-tabs"
+        <Menu>
+          <MenuTrigger
+            render={
+              <CossButton
+                data-t3-btn
+                variant="ghost"
+                size="xs"
+                aria-label={t('panel.t3.allTabs', { count: props.tabs.length })}
+                className="t3-tab-strip__all"
+                data-testid="rp-all-tabs"
+              />
+            }
           >
             {props.tabs.length}
-          </Button>
-          <Popover placement="bottom end" offset={6}>
-            <Menu
-              autoFocus
-              aria-label={t('panel.t3.allTabs', { count: props.tabs.length })}
-              selectionMode="single"
-              disallowEmptySelection
-              selectedKeys={props.activeId ? [props.activeId] : []}
-              onAction={(key) => props.onActivate(String(key))}
-              className="t3-tab-strip__all-menu"
-            >
+            <ChevronDown size={12} className="size-3" />
+          </MenuTrigger>
+          <MenuPopup align="end" sideOffset={6} aria-label={t('panel.t3.allTabs', { count: props.tabs.length })}>
+            <MenuRadioGroup value={props.activeId ?? null} onValueChange={(id: string) => props.onActivate(id)}>
               {props.tabs.map((surface) => (
-                <MenuItem key={surface.id} id={surface.id} textValue={surface.label} checked="selection" icon={<SurfaceIcon surface={surface} />}>
+                <MenuRadioItem key={surface.id} id={surface.id} value={surface.id} icon={<SurfaceIcon surface={surface} />}>
                   {surface.label}
-                </MenuItem>
+                </MenuRadioItem>
               ))}
-            </Menu>
-          </Popover>
-        </MenuTrigger>
+            </MenuRadioGroup>
+          </MenuPopup>
+        </Menu>
       ) : null}
       {props.showAdd === false ? null : (
-        <MenuTrigger isOpen={addMenuOpen} onOpenChange={setAddMenuOpen}>
-          <IconButton data-t3-btn variant="ghost" size="md" aria-label={props.addLabel ?? t('panel.t3.addSurface')} className="t3-tab-strip__add" data-testid="rp-new-tab">
-            <Plus className="t3-icon--sm" />
-          </IconButton>
-          <Popover placement="bottom start" offset={6}>
-            <Menu autoFocus="first" className="t3-tab-strip__menu" aria-label={props.addLabel ?? t('panel.t3.addSurface')}>
-              {launcherSections(props.actions).map((section, index) =>
-                section.reason === null ? (
-                  section.actions.map((action) => <AddSurfaceMenuAction key={action.kind} action={action} />)
-                ) : (
-                  <MenuSection key={`off:${index}`} id={`off:${index}`} className="t3-tab-strip__off">
-                    {section.reason ? <Header>{section.reason}</Header> : null}
-                    {section.actions.map((action) => <AddSurfaceMenuAction key={action.kind} action={action} />)}
-                  </MenuSection>
-                )
-              )}
-            </Menu>
-          </Popover>
-        </MenuTrigger>
+        <Menu open={addMenuOpen} onOpenChange={setAddMenuOpen}>
+          <MenuTrigger
+            render={
+              <CossButton
+                data-t3-btn
+                variant="ghost"
+                size="icon-xs"
+                aria-label={props.addLabel ?? t('panel.t3.addSurface')}
+                className="t3-tab-strip__add"
+                data-testid="rp-new-tab"
+              />
+            }
+          >
+            <Plus size={14} className="size-3.5" />
+          </MenuTrigger>
+          <MenuPopup align="start" sideOffset={6} fullHeight aria-label={props.addLabel ?? t('panel.t3.addSurface')}>
+            {launcherSections(props.actions).map((section, index) =>
+              section.reason === null ? (
+                section.actions.map((action) => <AddSurfaceMenuAction key={action.kind} action={action} />)
+              ) : (
+                <MenuGroup key={`off:${index}`}>
+                  {section.reason ? <MenuGroupLabel>{section.reason}</MenuGroupLabel> : null}
+                  {section.actions.map((action) => <AddSurfaceMenuAction key={action.kind} action={action} />)}
+                </MenuGroup>
+              )
+            )}
+          </MenuPopup>
+        </Menu>
       )}
     </div>
   )

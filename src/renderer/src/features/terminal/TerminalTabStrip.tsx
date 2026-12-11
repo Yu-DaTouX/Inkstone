@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type PointerEvent as ReactPointerEvent } from 'react'
 import { Bot, ChevronDown, Plus, SquareTerminal } from '../../ui/icons'
-import { IconButton, Menu, MenuItem, PanelTab, PanelTabList, Popover, StatusDot } from '../../ui'
+import { IconButton, PanelTab, PanelTabList, StatusDot } from '../../ui'
+import { Menu, MenuItem, MenuPopup } from '../../ui-coss/menu'
 import { useT } from '../../i18n'
 import { nextTerminalTabIndex, terminalTabWindow, type TerminalTabWindow } from './terminal-tabs'
 import type { TerminalText } from './terminal-text'
@@ -216,32 +217,15 @@ export function TerminalTabStrip({
           {hiddenFlagged ? <StatusDot kind="awaiting" className="term-tab-more__dot" /> : null}
         </IconButton>
       ) : null}
-      {hidden.length && overflowOpen ? (
-        <Popover
-          triggerRef={overflowRef}
-          isOpen
-          onOpenChange={(open) => {
-            if (!open) setOverflowOpen(false)
-          }}
-          placement="bottom end"
-          offset={4}
-        >
-          <Menu
-            aria-label={text.moreTabs(hidden.length)}
-            autoFocus="first"
-            onAction={(key) => {
-              setOverflowOpen(false)
-              onSelect(String(key))
-            }}
-            data-testid="terminal-tab-overflow-menu"
-          >
+      {hidden.length ? (
+        <Menu open={overflowOpen} onOpenChange={setOverflowOpen}>
+          <MenuPopup anchor={overflowRef} align="end" aria-label={text.moreTabs(hidden.length)} testId="terminal-tab-overflow-menu">
             {tabs
               .filter((tab) => hidden.includes(tab.key))
               .map((tab) => (
                 <MenuItem
                   key={tab.key}
                   id={tab.key}
-                  textValue={tab.label}
                   aria-label={
                     [tab.label, tab.agentOwned ? text.agentTab : '', flagged(tab.key) ? t('term.tabBell') : tab.exited ? t('term.tabExited') : '']
                       .filter(Boolean)
@@ -257,12 +241,16 @@ export function TerminalTabStrip({
                   }
                   data-attention={flagged(tab.key) ? '' : undefined}
                   data-exited={tab.exited ? '' : undefined}
+                  onClick={() => {
+                    setOverflowOpen(false)
+                    onSelect(tab.key)
+                  }}
                 >
                   {tab.label}
                 </MenuItem>
               ))}
-          </Menu>
-        </Popover>
+          </MenuPopup>
+        </Menu>
       ) : null}
       {onNew ? (
         <IconButton
@@ -277,35 +265,35 @@ export function TerminalTabStrip({
         </IconButton>
       ) : null}
       {menuKey && tabs.some((tab) => tab.key === menuKey) ? (
-        <Popover
-          triggerRef={menuAnchor}
-          isOpen
+        <Menu
+          open
           onOpenChange={(open) => {
             if (!open) closeMenu()
           }}
-          placement="bottom start"
-          offset={4}
         >
-          <Menu
-            aria-label={text.tabMenu}
-            autoFocus="first"
-            onAction={(key) => {
-              const id = String(key)
-              if (id === 'close') onClose(menuKey)
-              else if (id === 'close-others') onCloseOthers(menuKey)
-              closeMenu()
-            }}
-          >
-            <MenuItem id="close" textValue={text.closeTab}>
+          <MenuPopup anchor={menuAnchor} align="start" aria-label={text.tabMenu}>
+            <MenuItem
+              id="close"
+              onClick={() => {
+                onClose(menuKey)
+                closeMenu()
+              }}
+            >
               {text.closeTab}
             </MenuItem>
             {tabs.length > 1 ? (
-              <MenuItem id="close-others" textValue={text.closeOthers}>
+              <MenuItem
+                id="close-others"
+                onClick={() => {
+                  onCloseOthers(menuKey)
+                  closeMenu()
+                }}
+              >
                 {text.closeOthers}
               </MenuItem>
             ) : null}
-          </Menu>
-        </Popover>
+          </MenuPopup>
+        </Menu>
       ) : null}
     </div>
   )
