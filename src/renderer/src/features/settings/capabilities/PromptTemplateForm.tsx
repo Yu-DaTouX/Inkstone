@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react'
 import { useStore } from '../../../state/store'
 import { useT } from '../../../i18n'
-import { Button, Dialog, Modal, ModalOverlay, TextArea, TextField } from '../../../ui'
-import { Meta, Note, Warn } from './rows'
+import { Button } from '../coss/kit'
+import { SettingsDialogBody, SettingsDialogFooter, SettingsField, SettingsFormDialog } from '../coss/dialogs'
+import { Meta, Warn } from './rows'
 import { useCapsText } from './text'
 
 export function PromptTemplateForm({
@@ -87,63 +88,52 @@ export function PromptTemplateForm({
   }
 
   return (
-    <ModalOverlay
-      className="settings-confirm-overlay"
-      isOpen
-      isDismissable={false}
-      isKeyboardDismissDisabled={busy}
-      onOpenChange={(open) => {
-        if (!open && !busy) onClose()
-      }}
-    >
-      <Modal data-dialog-size="md">
-        <Dialog title={text('promptCreate')} closeLabel={t('set.close')} showClose={!busy}>
-          <form className="flex flex-col gap-4" onSubmit={save} data-testid="caps-prompt-create-form">
-            <TextField
-              autoFocus
-              label={text('promptName')}
-              description={text('promptNameHint')}
-              placeholder="translate"
-              name="templateName"
-              isRequired
-              maxLength={64}
-              value={name}
-              onChange={setName}
-              isDisabled={busy || !!savedPath}
-              data-testid="caps-prompt-create-name"
-            />
-            <TextArea
-              label={text('promptContent')}
-              placeholder={text('promptContentPlaceholder')}
-              name="templateContent"
-              isRequired
-              rows={6}
-              maxLength={64_000}
-              value={content}
-              onChange={setContent}
-              isDisabled={busy || !!savedPath}
-              data-testid="caps-prompt-create-content"
-            />
-            <Note>{text('promptCreateHint')}</Note>
-            {savedPath ? <Meta title={savedPath}>{text('promptSavedLocation', { path: savedPath })}</Meta> : null}
-            {error ? <Warn>{error}</Warn> : null}
-            <div className="caps-confirm-actions">
-              <Button variant="ghost" isDisabled={busy} onPress={onClose}>
-                {t(savedPath ? 'set.close' : 'ui.cancel')}
-              </Button>
-              <Button
-                variant="primary"
-                type="submit"
-                isPending={busy}
-                isDisabled={busy || !name.trim() || !content.trim()}
-                data-testid="caps-prompt-create-save"
-              >
-                {text(savedPath ? 'promptRetryReload' : 'promptSave')}
-              </Button>
-            </div>
-          </form>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <SettingsFormDialog title={text('promptCreate')} description={text('promptCreateHint')} busy={busy} onClose={onClose}>
+      <form className="flex min-h-0 flex-col" onSubmit={save} data-testid="caps-prompt-create-form">
+        <SettingsDialogBody className="gap-4">
+          <SettingsField
+            autoFocus
+            label={text('promptName')}
+            hint={text('promptNameHint')}
+            placeholder="translate"
+            name="templateName"
+            required
+            maxLength={64}
+            value={name}
+            onChange={setName}
+            disabled={busy || !!savedPath}
+            data-testid="caps-prompt-create-name"
+          />
+          <SettingsField
+            multiline
+            label={text('promptContent')}
+            placeholder={text('promptContentPlaceholder')}
+            name="templateContent"
+            required
+            rows={6}
+            maxLength={64_000}
+            value={content}
+            onChange={setContent}
+            disabled={busy || !!savedPath}
+            data-testid="caps-prompt-create-content"
+          />
+          {savedPath ? <Meta title={savedPath}>{text('promptSavedLocation', { path: savedPath })}</Meta> : null}
+          {error ? <Warn>{error}</Warn> : null}
+        </SettingsDialogBody>
+        <SettingsDialogFooter>
+          <Button variant="ghost" disabled={busy} onClick={onClose}>
+            {t(savedPath ? 'set.close' : 'ui.cancel')}
+          </Button>
+          <Button
+            type="submit"
+            loading={busy}
+            disabled={busy || !name.trim() || !content.trim()}
+            data-testid="caps-prompt-create-save"
+          >
+            {text(savedPath ? 'promptRetryReload' : 'promptSave')}
+          </Button>
+        </SettingsDialogFooter>
+      </form>
+    </SettingsFormDialog>
   )
 }
