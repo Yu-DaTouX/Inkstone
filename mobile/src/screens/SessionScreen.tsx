@@ -1,6 +1,6 @@
 import { pick } from '../../../src/shared/ui-lang'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AppState, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewToken } from 'react-native'
+import { AppState, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewToken } from 'react-native'
 import { idempotencyKey, RemoteHttpError, type HistoryMessage, type HistoryPage, type SubagentInfo } from '../api/client'
 import type { SessionDetail } from '../components/DetailPane'
 import { QuestionCard } from '../components/QuestionCard'
@@ -408,7 +408,7 @@ export function SessionScreen({
   }
 
   return (
-    <KeyboardAvoidingView style={[styles.root, { backgroundColor: p.surface }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <View style={[styles.root, { backgroundColor: p.surface }]}>
       <View style={tabletop ? { height: tabletop.top } : { flex: 1 }}>
       <Header
         title={sessions.find((entry) => entry.id === sessionId)?.title || title || pick('会话', 'Session')}
@@ -521,7 +521,7 @@ export function SessionScreen({
       </View>
       <RenameSheet sessionId={sessionId} initial={sessions.find((entry) => entry.id === sessionId)?.title || title} visible={renaming} onClose={() => setRenaming(false)} />
       <ModelPicker sessionId={sessionId} running={!!runner?.running} visible={modelPicker} onClose={() => setModelPicker(false)} onChanged={setSelectedModel} />
-    </KeyboardAvoidingView>
+    </View>
   )
 }
 
