@@ -1380,6 +1380,79 @@ export function hostScansTerminalInput(command) {
   return /^yan(?:\.cmd|\.ps1)?$/.test(head) && args[0] === 'terminal' && ['run', 'write', 'keys'].includes(args[1])
 }
 
+const PROJECT_HOOK_REASON = '修改项目里会自动运行的钩子、扩展或任务配置：'
+const GIT_EXEC_CONFIG_REASON = '修改会执行命令的 git 设置：'
+// 这些位置写进去的内容会在 git 操作、打开项目或加载 pi 时被自动执行
+const PROJECT_HOOK_PATHS = [['.git', 'hooks'], ['.git', 'config'], ['.husky'], ['.pi', 'extensions'], ['.pi', 'settings.json'], ['.pi', 'mcp.json'], ['.vscode', 'tasks.json']]
+const GIT_EXEC_CONFIG_KEYS = /^(?:core\.(?:hookspath|fsmonitor|pager|editor|sshcommand|askpass|gitproxy)|sequence\.editor|diff\.external|gpg\.(?:[^.]+\.)?program|credential\.(?:.+\.)?helper|include\.path|includeif\..+\.path|alias\..+|pager\..+|filter\..+\.(?:clean|smudge|process)|diff\..+\.(?:textconv|command)|(?:diff|merge)tool\..+\.cmd|merge\..+\.driver|uploadpack\.packobjectshook|remote\..+\.(?:uploadpack|receivepack)|protocol\.(?:ext\.)?allow)$/i
+const GIT_GLOBAL_VALUED = new Set(['-C', '-c', '--exec-path', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env'])
+const GIT_CONFIG_VALUED = new Set(['-f', '--file', '--blob', '--type', '--default', '--comment', '--value', '--url'])
+const GIT_CONFIG_READS = /^(?:--get(?:-all|-regexp|-urlmatch|-color|-colorbool)?|-l|--list|--unset(?:-all)?|--remove-section|--rename-section|-e|--edit)$/
+const GIT_CONFIG_SUBCOMMANDS = new Set(['get', 'list', 'unset', 'rename-section', 'remove-section', 'edit', 'get-color', 'get-colorbool'])
+
+const PROJECT_HOOK_DIRS = new Set(['.git/hooks', '.husky', '.pi/extensions'])
+
+// 'folder' 表示目标正好是钩子文件夹本身（如 mkdir -p .git/hooks），'inside' 表示写进了钩子文件或钩子文件夹里面
+function projectHookTarget(target) {
+  let found = null
+  for (const path of windowsAliases(normalizePath(target))) {
+    const parts = path.replace(/\/+$/, '').split('/')
+    for (let at = 0; at < parts.length; at++) {
+      for (const hook of PROJECT_HOOK_PATHS) {
+        if (!hook.every((part, i) => parts[at + i] === part)) continue
+        if (at + hook.length < parts.length || !PROJECT_HOOK_DIRS.has(hook.join('/'))) return 'inside'
+        found = 'folder'
+      }
+    }
+  }
+  return found
+}
+
+// 把单纯建文件夹的片段换成空命令，再看还有没有别的写入落在钩子文件夹上
+function withoutFolderCreation(command, dialect) {
+  return splitSegments(command, dialect).map(({ text, sep }) => {
+    const { head, args } = commandOf(text)
+    const words = args.map(bare)
+    const psFolder = (head === 'new-item' || head === 'ni') && words.some((word, i) => /^-i(?:t|temtype)$/i.test(words[i - 1] ?? '') && /^directory$/i.test(word))
+    return (head === 'mkdir' || head === 'md' || psFolder ? 'true' : text) + sep
+  }).join('')
+}
+
+function gitExecConfigKeys(command, dialect) {
+  const keys = []
+  for (const { text } of splitSegments(command, dialect)) {
+    const { head, args } = commandOf(text)
+    if (head !== 'git') continue
+    const words = args.map(bare)
+    let at = 0
+    while (at < words.length && words[at].startsWith('-')) {
+      const [flag, inline] = words[at].split(/=(.*)/s)
+      if (flag === '-c' || flag === '--config-env') {
+        const pair = inline ?? words[at + 1] ?? ''
+        const key = pair.split('=')[0]
+        if (GIT_EXEC_CONFIG_KEYS.test(key)) keys.push(key)
+      }
+      at += GIT_GLOBAL_VALUED.has(flag) && inline === undefined ? 2 : 1
+    }
+    if (words[at] !== 'config') continue
+    const positional = []
+    let reads = false
+    for (let i = at + 1; i < words.length; i++) {
+      const [flag, inline] = words[i].split(/=(.*)/s)
+      if (GIT_CONFIG_READS.test(flag)) reads = true
+      if (flag.startsWith('-') && positional.length === 0 || /^--?[a-z]/i.test(flag) && GIT_CONFIG_VALUED.has(flag)) {
+        if (GIT_CONFIG_VALUED.has(flag) && inline === undefined) i++
+        continue
+      }
+      positional.push(words[i])
+    }
+    if (GIT_CONFIG_SUBCOMMANDS.has(positional[0])) continue
+    const [key, value] = positional[0] === 'set' ? positional.slice(1) : positional
+    if (!reads && key && value !== undefined && GIT_EXEC_CONFIG_KEYS.test(key)) keys.push(key)
+  }
+  return keys
+}
+
 export function detectDanger(toolName, input, cwd, options = {}) {
   const reasons = []
   const name = String(toolName ?? '')
@@ -1390,9 +1463,15 @@ export function detectDanger(toolName, input, cwd, options = {}) {
       scanCommand(command, reasons, 0, cwd, options.base === undefined ? cwd : options.base, dialect)
       const scope = options.base === undefined ? undefined : { base: options.base, vars: new Map() }
       reasons.push(...projectRootRemovals(command, cwd, 0, scope, dialect))
+      reasons.push(...gitExecConfigKeys(command, dialect).map((key) => `${GIT_EXEC_CONFIG_REASON}${key}`))
     }
-    for (const { target } of shellWrites(command, cwd, 0, options.base === undefined ? undefined : { base: options.base, vars: new Map() }, dialect)) {
+    const writeScope = () => (options.base === undefined ? undefined : { base: options.base, vars: new Map() })
+    let intoFolders
+    for (const { target } of shellWrites(command, cwd, 0, writeScope(), dialect)) {
+      const hook = target ? projectHookTarget(target) : null
+      if (hook === 'folder') intoFolders ??= new Set(shellWrites(withoutFolderCreation(command, dialect), cwd, 0, writeScope(), dialect).map((write) => write.target))
       if (touchesHostConfig(target, cwd)) reasons.push(`${HOST_CONFIG_REASON}${target}`)
+      else if (hook === 'inside' || (hook === 'folder' && intoFolders.has(target))) reasons.push(`${PROJECT_HOOK_REASON}${target}`)
       if (target && sensitiveOutside(target, cwd)) reasons.push(`修改项目之外的系统或凭证文件：${target}`)
     }
     if (/\bsudo\b/i.test(command) && reasons.length === 0 && /\brm\b/i.test(command)) reasons.push('以管理员身份删除文件')
@@ -1403,6 +1482,7 @@ export function detectDanger(toolName, input, cwd, options = {}) {
       const abs = isAbsolutePath(raw) ? raw : `${String(base).replace(/[\\/]+$/, '')}/${raw}`
       const normalized = physicalPath(normalizePath(abs))
       if (touchesHostConfig(normalized, base)) reasons.push(`${HOST_CONFIG_REASON}${normalized}`)
+      else if (projectHookTarget(normalized)) reasons.push(`${PROJECT_HOOK_REASON}${abs}`)
       if (sensitiveOutside(normalized, base)) reasons.push(`修改项目之外的系统或凭证文件：${abs}`)
     }
   }
