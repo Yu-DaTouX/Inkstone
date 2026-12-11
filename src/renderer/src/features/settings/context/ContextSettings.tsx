@@ -47,20 +47,20 @@ function ContextUsageMeter({
   const level = measurable && warnAt !== null && tokens >= warnAt ? 'ask' : 'ok'
 
   return (
-    <div className="settings-usage" data-level={level}>
-      <div className="settings-usage__head">
-        <span className="settings-usage__value" data-testid="v3-ctx-used">
+    <div className="group/usage flex min-w-0 flex-[1_1_320px] flex-col gap-2.5" data-level={level}>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span className="font-(--t-title-w) text-(length:--t-title) text-foreground leading-(--t-title-lh) tabular-nums" data-testid="v3-ctx-used">
           {tokens !== null ? `${estimated ? '≈' : ''}${shortTokens(Math.round(shown))}` : unknownText}
         </span>
-        <span className="settings-usage__window" data-testid="v3-ctx-window">
+        <span className="text-(--fg3) text-(length:--t-prose) tabular-nums" data-testid="v3-ctx-window">
           / {windowText}
         </span>
-        {measurable ? <span className="settings-usage__pct">{estimated ? '≈' : ''}{Math.round(percent)}%</span> : null}
+        {measurable ? <span className="ms-auto me-1 text-(length:--t-footnote) text-muted-foreground tabular-nums">{estimated ? '≈' : ''}{Math.round(percent)}%</span> : null}
         {action}
       </div>
       {windowSize > 0 ? (
         <div
-          className="settings-usage__track"
+          className="relative h-2 rounded-full bg-(--sunken) shadow-(--ring-line)"
           role="meter"
           aria-label={usedLabel}
           aria-valuemin={0}
@@ -68,11 +68,11 @@ function ContextUsageMeter({
           aria-valuenow={tokens ?? 0}
           aria-valuetext={tokens !== null ? `${estimated ? '≈' : ''}${shortTokens(tokens)} / ${windowText}` : unknownText}
         >
-          <span className="settings-usage__fill" style={{ width: `${percent}%` }} />
+          <span className="absolute inset-y-0 start-0 animate-[settings-fill-in_var(--dur-slow)_var(--ease)] rounded-[inherit] bg-(--ink) transition-[width,background-color] duration-(--dur-slow) ease-(--ease) group-data-[level=ask]/usage:bg-(--ask) motion-reduce:animate-none motion-reduce:transition-none" style={{ width: `${percent}%` }} />
           {markers.map((marker) => (
             <span
               key={marker.key}
-              className="settings-usage__mark"
+              className="absolute -top-[3px] -bottom-[3px] left-(--at) -ml-px w-0.5 rounded-full bg-(--ask) shadow-[0_0_0_2px_var(--surface)] transition-[left] duration-(--dur-base) ease-(--ease) motion-reduce:transition-none"
               data-mark={marker.key}
               style={{ '--at': `${percentOf(marker.at, windowSize)}%` } as CSSProperties}
               title={`${marker.label} · ${kTokens(marker.at)}`}
@@ -173,7 +173,7 @@ export function ContextSettings({ piNative, lede }: { piNative: PiNativeSettings
               <>
                 {text.contextCompactAt}
                 {actualLabel ? (
-                  <span id={actualId} className="settings-compact-limit__actual" data-testid="v3-ctx-compact-actual">
+                  <span id={actualId} className="ms-4 whitespace-nowrap text-(length:--t-caption) text-muted-foreground leading-none" data-testid="v3-ctx-compact-actual">
                     {actualLabel}
                   </span>
                 ) : null}

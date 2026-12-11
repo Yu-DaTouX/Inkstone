@@ -27,7 +27,7 @@
     await setLimit(600_000)
     if (!check(await until(() => edit()?.textContent.trim() === '600k' && actual()?.textContent.includes('450k')), '设置为 600k 时仍显示实际 450k', actual()?.textContent.trim())) return out.join('\n')
     const note = actual().getBoundingClientRect()
-    const label = row().querySelector('.ui-setting-row__label')
+    const label = row().firstElementChild
     const titleRange = document.createRange()
     titleRange.selectNodeContents(label.firstChild)
     const title = titleRange.getBoundingClientRect()
