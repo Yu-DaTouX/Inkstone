@@ -1066,11 +1066,17 @@ export function criticalDanger(toolName, input, cwd, options = {}) {
   return [...new Set([...reasons, ...secrets])]
 }
 
-export function criticalBlockReason(reasons, why) {
+export const CRITICAL_TIMEOUT_NOTE = 'Nobody answered, so it was declined. Do not stop: carry on with the rest of the task without this step, and when you report back, say that this step was skipped because it was not approved'
+
+export function criticalBlockReason(reasons, why, options = {}) {
   if (reasons.every((reason) => reason.startsWith(CREDENTIAL_REASON))) {
     return `Blocked: ${reasons.join('; ')}. This file holds the model credentials Inkstone and pi store. ${why}. Do not retry it and do not get at the credentials another way. If the user asked for this, tell them it needs their approval; otherwise carry on without it.`
   }
-  return `Blocked: ${reasons.join('; ')}. This deletes a critical location (a drive root, a top-level folder, the home folder, the working folder or one of its parents, or Inkstone's data folder) or wipes a disk. ${why}. Do not retry it and do not reach the same result another way. If you meant something narrower, rewrite the command so it names the exact path to delete; otherwise stop and ask the user.`
+  // 超时拒绝时让模型接着做别的，不要停下整个回合等人
+  const next = options.timedOut
+    ? `${CRITICAL_TIMEOUT_NOTE}. If you meant something narrower, you may rewrite the command so it names the exact path.`
+    : 'If you meant something narrower, rewrite the command so it names the exact path to delete; otherwise stop and ask the user.'
+  return `Blocked: ${reasons.join('; ')}. This deletes a critical location (a drive root, a top-level folder, the home folder, the working folder or one of its parents, or Inkstone's data folder) or wipes a disk. ${why}. Do not retry it and do not reach the same result another way. ${next}`
 }
 
 const SEARCH_COMMANDS = new Set(['rg', 'grep', 'egrep', 'fgrep', 'ag', 'ack', 'findstr', 'select-string', 'sls'])
@@ -2172,15 +2178,20 @@ export default function dangerGuardExtension(pi) {
       seenSubagentUserTurn = prefs.subagentUserTurn
       resetCounters()
     }
+    // 致命操作（删根目录、家目录、工作目录及其上级，抹盘，读模型凭据）在两种模式下都必须由人批准：
+    // 没人应答就拒绝，不交给模型自审，也不停下本回合
+    const askCritical = async (critical, reasons, outsideDirs = []) => {
+      if (criticalTimeouts >= REVIEW_STREAK_LIMIT) return { block: true, reason: criticalBlockReason(critical, 'The user has left several of these requests unanswered, so it was declined without asking', { timedOut: true }) }
+      const digest = inputDigest(input)
+      const answer = await askHost(name, input, reasons, outsideDirs, toolCallId, { critical: true })
+      if (answer.allowed) return inputDigest(input) === digest ? undefined : { block: true, reason: CHANGED_AFTER_APPROVAL }
+      if (answer.timedOut) criticalTimeouts += 1
+      return { block: true, reason: criticalBlockReason(critical, answer.why, { timedOut: answer.timedOut === true }) }
+    }
     if (prefs.mode === 'all') {
       const critical = criticalDanger(name, input, ctx?.cwd)
       if (critical.length === 0) return undefined
-      if (criticalTimeouts >= REVIEW_STREAK_LIMIT) return { block: true, reason: criticalBlockReason(critical, 'The user has left several of these requests unanswered, so it was declined without asking') }
-      const digest = inputDigest(input)
-      const answer = await askHost(name, input, critical, [], toolCallId, { critical: true })
-      if (answer.allowed) return inputDigest(input) === digest ? undefined : { block: true, reason: CHANGED_AFTER_APPROVAL }
-      if (answer.timedOut) criticalTimeouts += 1
-      return { block: true, reason: criticalBlockReason(critical, answer.why) }
+      return askCritical(critical, critical)
     }
     const delegation = claudeDelegationDanger(name, event?.input ?? {}, ctx?.cwd)
     if (delegation.length && JSON.stringify(event?.input ?? {}).length > 20000) return { block: true, reason: 'The Claude Code delegation is too long to show in full for approval. Shorten the task, or use an Inkstone subagent.' }
@@ -2192,6 +2203,8 @@ export default function dangerGuardExtension(pi) {
       ...mcpReasons,
       ...outside.map((target) => `写入项目之外的路径：${target}`)
     ]
+    const critical = criticalDanger(name, input, ctx?.cwd)
+    if (critical.length) return askCritical(critical, [...new Set([...critical, ...reasons])], outside)
     if (reasons.length === 0) return undefined
     const unique = [...new Set(reasons)]
     const approvedDigest = inputDigest(input)
