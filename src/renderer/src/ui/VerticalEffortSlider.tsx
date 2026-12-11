@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { Slider, SliderThumb, SliderTrack } from 'react-aria-components'
+import { Slider } from '@base-ui/react/slider'
 import { useEffortSlider, type EffortSliderProps } from './useEffortSlider'
 import './VerticalEffortSlider.css'
 
@@ -20,24 +20,29 @@ export function VerticalEffortSlider(props: EffortSliderProps) {
     >
       <div className="ui-veffort__title">{props.title ?? props.label}</div>
       <div className="ui-veffort__body">
-        <Slider
-          aria-label={props.label}
+        <Slider.Root
           orientation="vertical"
-          minValue={0}
-          maxValue={last}
+          min={0}
+          max={last}
           step={1}
           value={index}
-          isDisabled={disabled}
+          disabled={disabled}
           className="ui-veffort__slider"
-          onChange={previewIndex}
-          onChangeEnd={commitIndex}
+          onValueChange={(next) => previewIndex(next)}
+          onValueCommitted={(next) => commitIndex(next)}
         >
           <span ref={probeRef} className="ui-veffort__probe" aria-hidden="true" />
-          <SliderTrack ref={trackRef} className="ui-veffort__track" data-composer-effort-slider="true">
+          <Slider.Control ref={trackRef} className="ui-veffort__track" data-composer-effort-slider="true">
             <canvas ref={canvasRef} className="ui-veffort__field" aria-hidden="true" />
-            <SliderThumb index={0} inputRef={inputRef} aria-label={props.label} className="ui-veffort__thumb" />
-          </SliderTrack>
-        </Slider>
+            <Slider.Thumb
+              index={0}
+              inputRef={inputRef}
+              aria-label={props.label}
+              getAriaValueText={() => props.labelOf(current)}
+              className="ui-veffort__thumb"
+            />
+          </Slider.Control>
+        </Slider.Root>
         <div className="ui-veffort__stops" onPointerLeave={() => setHovered(null)}>
           {levels
             .map((level, i) => ({ level, i }))

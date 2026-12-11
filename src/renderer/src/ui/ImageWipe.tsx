@@ -1,7 +1,6 @@
 import { useState, type CSSProperties, type ReactElement } from 'react'
-import { SliderThumb, SliderTrack } from 'react-aria-components'
+import { Slider } from '@base-ui/react/slider'
 import { InlineImage } from './InlineImage'
-import { Slider } from './Slider'
 import { cx } from './cx'
 import './ImageWipe.css'
 
@@ -16,8 +15,8 @@ export function ImageWipe({ before, after, beforeLabel, afterLabel, label, frame
   const [value, setValue] = useState(50)
   const [ratio, setRatio] = useState(1.6)
   return (
-    <Slider label={null} aria-label={label} value={value} onChange={(next) => setValue(Number(next))} className={cx('ui-image-wipe', frameless && 'ui-image-wipe--frameless')}>
-      <SliderTrack className="ui-image-wipe__track" style={{ '--wipe': `${value}%`, '--wipe-ratio': ratio } as CSSProperties}>
+    <Slider.Root value={value} onValueChange={(next) => setValue(Number(next))} className={cx('ui-image-wipe', frameless && 'ui-image-wipe--frameless')}>
+      <Slider.Control className="ui-image-wipe__track" style={{ '--wipe': `${value}%`, '--wipe-ratio': ratio } as CSSProperties}>
         <InlineImage src={after} alt={afterLabel} draggable={false} className="ui-image-wipe__after" onLoad={frameless ? ({ currentTarget: img }) => {
           if (img.naturalWidth && img.naturalHeight) setRatio(img.naturalWidth / img.naturalHeight)
         } : undefined} />
@@ -25,8 +24,8 @@ export function ImageWipe({ before, after, beforeLabel, afterLabel, label, frame
         <span className="ui-image-wipe__label" data-side="before">{beforeLabel}</span>
         <span className="ui-image-wipe__label" data-side="after">{afterLabel}</span>
         <span className="ui-image-wipe__line" aria-hidden="true" />
-        <SliderThumb className="ui-image-wipe__thumb" aria-label={label} />
-      </SliderTrack>
-    </Slider>
+        <Slider.Thumb className="ui-image-wipe__thumb" aria-label={label} />
+      </Slider.Control>
+    </Slider.Root>
   )
 }

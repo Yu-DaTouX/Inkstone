@@ -33,6 +33,8 @@
 
   .ui-veffort__track {
     position: relative;
+    touch-action: none;
+    user-select: none;
     width: calc(var(--s-24) + var(--s-2));
     height: 100%;
   }
@@ -58,7 +60,7 @@
     height: 4px;
     border-radius: var(--r-2xs);
     background: var(--veffort-tone);
-    transition: top var(--dur-snap) var(--ease), background-color var(--dur-snap) var(--ease), height var(--dur-fast) var(--ease);
+    transition: bottom var(--dur-snap) var(--ease), background-color var(--dur-snap) var(--ease), height var(--dur-fast) var(--ease);
   }
 
   .ui-veffort__thumb[data-dragging] {
@@ -66,7 +68,7 @@
     height: 6px;
   }
 
-  .ui-veffort__thumb[data-focus-visible] {
+  .ui-veffort__thumb:has(:focus-visible) {
     outline: none;
     box-shadow: var(--ring-focus);
   }
