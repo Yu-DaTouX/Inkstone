@@ -1,4 +1,4 @@
-import { memo, useRef, useState, type ReactNode } from "react";
+import { memo, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ANTIGRAVITY_PROVIDER } from "../../../../../shared/antigravity";
 import { Dialog, DialogTrigger } from "react-aria-components";
 import { BareButton, Badge, Focusable, Popover, Spinner, Tooltip, TooltipHint, TooltipTrigger } from "../../../ui";
@@ -14,6 +14,8 @@ import "./ProviderModelPicker.css";
 import "./ComposerControl.css";
 
 export type ModelPickerSize = "sm" | "xs";
+
+const COMPOSER_CONTROLS_SELECTOR = '[data-chat-composer-controls="footer"]';
 
 export function modelPickerTriggerClassName(size: ModelPickerSize, className?: string): string {
   return cx("t3-ctl", size === "xs" ? "t3-ctl--xs" : "t3-ctl--sm", className);
@@ -48,6 +50,19 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
   const isMenuOpen = props.open ?? uncontrolledIsMenuOpen;
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  // The composer's controls are right-aligned, so the trigger's left edge moves whenever
+  // its badge or the thinking label next to it changes width. Anchor the menu to the
+  // controls group's right edge instead, which stays put.
+  const composerAnchorRef = useMemo<RefObject<Element | null>>(
+    () => ({
+      get current() {
+        const trigger = triggerRef.current;
+        return trigger?.closest(COMPOSER_CONTROLS_SELECTOR) ?? trigger;
+      },
+    }),
+    [],
+  );
   const size = props.size ?? "sm";
 
   const activeEntry =
@@ -95,6 +110,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       }}
     >
       <BareButton
+        ref={triggerRef}
         aria-label={switchingLabel ?? props.triggerAriaLabel ?? props.triggerLabel ?? triggerLabel}
         data-chat-provider-model-picker="true"
         data-switching={switchingLabel ? "true" : undefined}
@@ -151,7 +167,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       <Popover
         {...(props.isComposerOwned ? composerFloatingLayerProps : {})}
         variant="panel"
-        placement="top start"
+        {...(props.isComposerOwned ? { triggerRef: composerAnchorRef, placement: "top end" as const } : { placement: "top start" as const })}
         offset={4}
         className="t3-model-popover"
         data-instant-enter=""

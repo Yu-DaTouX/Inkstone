@@ -500,6 +500,8 @@
   "picker.effortHint.xhigh": "Extended reasoning. Slower and uses more tokens.",
   "picker.effortHint.max": "The full reasoning budget. Slowest and most expensive.",
   "picker.speed.fast": "Fast",
+  "picker.speed.label": "Speed",
+  "picker.speed.standard": "Standard",
   "pkg.attach": "Image attachments",
   "pkg.attachClean": "Clean up",
   "pkg.attachCleanNote": "Cleaned images go to the system Recycle Bin and can be restored from there.",

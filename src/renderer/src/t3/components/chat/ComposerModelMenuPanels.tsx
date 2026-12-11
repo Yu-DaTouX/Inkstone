@@ -3,6 +3,7 @@ import { ShieldOffIcon, ZapIcon } from '../../../ui/icons'
 import type { PermissionMode } from '../../../../../shared/approval'
 import { useT } from '../../../i18n'
 import { FluidEffortSlider } from '../../../ui/FluidEffortSlider'
+import { SegmentedControl } from '../../../ui/SegmentedControl'
 import { Switch } from '../../../ui/Switch'
 import { VerticalEffortSlider } from '../../../ui/VerticalEffortSlider'
 import type { ComposerTraitsAdapter } from '../../adapters/composer-thinking'
@@ -114,18 +115,21 @@ export function ComposerAccessFooter(props: {
   return (
     <div className="composer-model-menu__access-row" data-composer-permissions data-permission-mode={props.mode}>
         {props.speed ? (
-          <Switch
-            className="composer-model-menu__switch"
-            isSelected={props.speed.fast}
-            onChange={(fast) => props.speed?.onChange(fast)}
-            data-testid="speed-fast"
-            data-fast={props.speed.fast ? 'true' : undefined}
-          >
-            <span className="composer-model-menu__switch-label">
-              {props.speed.fast ? <FastBolt /> : <ZapIcon className="composer-model-menu__switch-icon" aria-hidden="true" />}
-              {t('picker.speed.fast')}
-            </span>
-          </Switch>
+          <SegmentedControl
+            className="composer-model-menu__speed"
+            label={t('picker.speed.label')}
+            value={props.speed.fast ? 'fast' : 'standard'}
+            onChange={(value) => props.speed?.onChange(value === 'fast')}
+            options={[
+              { value: 'standard', label: t('picker.speed.standard'), testId: 'speed-standard' },
+              {
+                value: 'fast',
+                label: t('picker.speed.fast'),
+                testId: 'speed-fast',
+                icon: props.speed.fast ? <FastBolt /> : <ZapIcon weight="fill" className="composer-model-menu__speed-icon" aria-hidden="true" />
+              }
+            ]}
+          />
         ) : (
           <span />
         )}

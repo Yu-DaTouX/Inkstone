@@ -848,8 +848,14 @@
     color: var(--fg3);
   }
 
-  .composer-model-menu__switch[data-fast] .composer-model-menu__switch-label {
-    color: var(--ask-t);
+  .composer-model-menu__speed .ui-seg__thumb {
+    background: light-dark(var(--surface), color-mix(in srgb, var(--muted), var(--fg) 8%));
+    box-shadow: var(--shadow-sm);
+  }
+
+  .composer-model-menu__speed-icon {
+    width: 14px;
+    height: 14px;
   }
 
   .composer-model-menu__switch[data-unrestricted] .composer-model-menu__switch-icon {
