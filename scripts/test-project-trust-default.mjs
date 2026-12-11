@@ -1,7 +1,7 @@
 import './lib/test-isolate.mjs'
 import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -41,6 +41,18 @@ try {
   const inherited = await mod.trustStatus(project)
   assert.equal(inherited.trusted, true)
   assert.equal(inherited.entry, root)
+  const realClone = join(root, 'real', 'clone')
+  mkdirSync(realClone, { recursive: true })
+  const linked = join(root, 'linked')
+  symlinkSync(join(root, 'real'), linked, process.platform === 'win32' ? 'junction' : 'dir')
+  settings(undefined)
+  // 克隆后 revokeTrust 按真实路径记下不信任
+  table({ [realpathSync(realClone)]: false })
+  const viaLink = await mod.trustStatus(join(linked, 'clone'))
+  assert.equal(viaLink.trusted, false, '经符号链接打开的克隆目录仍是不信任')
+  assert.notEqual(viaLink.entry, null, '经符号链接打开时也能找到按真实路径记下的条目，自动信任不会覆盖它')
+  table({ [realpathSync(realClone)]: true })
+  assert.equal((await mod.trustStatus(join(linked, 'clone'))).trusted, true, '按真实路径信任过的目录经链接打开也算信任')
   console.log('project trust default: ok')
 } finally {
   rmSync(root, { recursive: true, force: true })
