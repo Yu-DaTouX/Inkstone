@@ -16,6 +16,7 @@ import { Icon } from '../icons'
 import { GlyphSpinner, RunDot } from '../motion'
 import type { SpeechPhase } from '../speech'
 import { mergeRecentHistory } from '../historyCache'
+import { appendLiveMessage, applyLiveDeltas, keepLiveText, type LiveDelta } from '../liveText'
 import { useBottomInset } from '../insets'
 import { pickImages, type PhotoDraft } from '../device'
 import { ModelPicker, thinkingLabel } from '../components/ModelPicker'
@@ -27,6 +28,8 @@ import { NOTICE_SHOW_MS, noticesFor } from '../activity'
 const REFRESH_WINDOW = 24
 const INSIGHT_REFRESH_MS = 15_000
 const NO_EXPANDED: readonly string[] = []
+// 电脑 16ms 推一次增量；手机按约 15 帧/秒合并刷新，长回复也不会每个字都重排整条消息
+const LIVE_FLUSH_MS = 66
 
 export function SessionScreen({
   sessionId,
@@ -67,7 +70,7 @@ export function SessionScreen({
 }) {
   const p = usePalette()
   const bottomInset = useBottomInset()
-  const { client, questions, runners, sessions, projects, stream, onSessionEvent, refresh, marksReady, markRead, unread, latestStats, notices } = useRemote()
+  const { client, questions, runners, sessions, projects, stream, onSessionEvent, onSessionLive, refresh, marksReady, markRead, unread, latestStats, notices } = useRemote()
   const [dismissedNotices, setDismissedNotices] = useState<ReadonlySet<string>>(() => new Set())
   const [noticeTick, setNoticeTick] = useState(0)
   const shownNotices = useMemo(() => noticesFor(notices, sessionId, Date.now(), dismissedNotices), [notices, sessionId, dismissedNotices, noticeTick])
@@ -130,6 +133,8 @@ export function SessionScreen({
   const sendAttempt = useRef<{ text: string; key: string } | null>(null)
   const abortAttempt = useRef<{ runId: string; key: string } | null>(null)
   const runner = runners.find((entry) => entry.sessionId === sessionId)
+  const runningRef = useRef(false)
+  runningRef.current = !!runner?.running
   const pending = questions.filter((question) => question.sessionId === sessionId)
   const timelineRef = useRef<TimelineEntry[]>([])
   const timeline = useMemo(() => (timelineRef.current = stabilizeTimeline(timelineRef.current, makeTimeline(messages))), [messages])
@@ -199,7 +204,7 @@ export function SessionScreen({
         setPlan((current) => (JSON.stringify(current) === JSON.stringify(history.plan) ? current : history.plan))
         setQueue((current) => (JSON.stringify(current) === JSON.stringify(history.queue) ? current : history.queue))
         const merged = mergeRecentHistory(rawHistory.current, history.messages)
-        const reused = reuseMessages(rawHistory.current, merged.messages)
+        const reused = reuseMessages(rawHistory.current, runningRef.current ? keepLiveText(rawHistory.current, merged.messages) : merged.messages)
         if (reused !== rawHistory.current) {
           rawHistory.current = reused
           setMessages(reused.filter((message) => SHOWN_ROLES.has(message.role)))
@@ -316,6 +321,29 @@ export function SessionScreen({
   }, [latestStats, load, loadInsight, loadSubagents, onSessionEvent, sessionId])
 
   useEffect(() => { void loadSubagents() }, [loadSubagents])
+
+  useEffect(() => {
+    let deltas: LiveDelta[] = []
+    let added: HistoryMessage[] = []
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const flush = () => {
+      timer = null
+      let next = rawHistory.current
+      for (const message of added) next = appendLiveMessage(next, message)
+      next = applyLiveDeltas(next, deltas)
+      deltas = []
+      added = []
+      if (!alive.current || next === rawHistory.current) return
+      rawHistory.current = next
+      setMessages(next.filter((message) => SHOWN_ROLES.has(message.role)))
+    }
+    const unsubscribe = onSessionLive(sessionId, (event) => {
+      if ('delta' in event) deltas.push(event.delta)
+      else added.push(event.message)
+      timer ??= setTimeout(flush, LIVE_FLUSH_MS)
+    })
+    return () => { unsubscribe(); if (timer) clearTimeout(timer) }
+  }, [onSessionLive, sessionId])
 
   const retrying = useRef(false)
   const retryFailed = useCallback(async () => {
