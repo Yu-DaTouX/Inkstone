@@ -4,7 +4,9 @@ import { useI18n, useT } from '../../../i18n'
 import { QuestionCard } from '../QuestionCard'
 import { useStore } from '../../../state/store'
 import { viewIdentityOf } from '../../../state/view-identity'
-import { Badge, Button, Checkbox, CheckboxGroup, Dialog, DialogFooter, EmptyState, Modal, ModalOverlay, Notice, Spinner } from '../../../ui'
+import { Badge, Checkbox, CheckboxGroup, EmptyState, Notice, Spinner } from '../../../ui'
+import { Button } from '../../../ui-coss/button'
+import { FormDialog, FormDialogBody } from '../../../ui-coss/form-dialogs'
 import type { NativeSessionHostRequest } from '../../../../../shared/native-session-host'
 import {
   isNativeSurfaceMode,
@@ -45,10 +47,10 @@ function surfaceStatus({
         data-testid={testId}
         icon={<AlertCircle size={16} />}
         title={text.loadFailed}
-        description={error || undefined}
+        description={error && error !== text.loadFailed ? error : undefined}
         action={
           onRetry ? (
-            <Button size="sm" onPress={onRetry} data-testid={`${testId}-retry`}>
+            <Button size="sm" variant="outline" onClick={onRetry} data-testid={`${testId}-retry`}>
               {text.retry}
             </Button>
           ) : undefined
@@ -129,11 +131,11 @@ export function ScopeModelsView({
       ) : (
         <EmptyState size="sm" data-testid="native-scope-empty" title={t.empty} />
       )}
-      <DialogFooter className="native-surface__foot">
-        <Button size="sm" variant="ghost" onPress={onSelectAll} data-testid="native-scope-select-all">
+      <div className="native-surface__foot">
+        <Button size="sm" variant="ghost" onClick={onSelectAll} data-testid="native-scope-select-all">
           {t.selectAll}
         </Button>
-        <Button size="sm" variant="ghost" onPress={onClear} data-testid="native-scope-clear">
+        <Button size="sm" variant="ghost" onClick={onClear} data-testid="native-scope-clear">
           {t.clear}
         </Button>
         <span className="native-surface__spacer" />
@@ -146,15 +148,15 @@ export function ScopeModelsView({
             {notice}
           </Notice>
         ) : null}
-        <Button size="sm" variant="primary" isDisabled={busy || !dirty} onPress={onSave} data-testid="native-scope-save">
+        <Button size="sm" disabled={busy || !dirty} onClick={onSave} data-testid="native-scope-save">
           {busy ? t.saving : t.save}
         </Button>
         {onShowEntries ? (
-          <Button size="sm" variant="ghost" onPress={onShowEntries} data-testid="native-scope-entries">
+          <Button size="sm" variant="ghost" onClick={onShowEntries} data-testid="native-scope-entries">
             {text.viewEntries}
           </Button>
         ) : null}
-      </DialogFooter>
+      </div>
     </div>
   )
 }
@@ -336,7 +338,7 @@ export function TrustPanel({ text, view, busy, error, notice, onToggle, onShowEn
       <p className="native-surface__risk" data-testid="native-trust-risk">
         {t.risk}
       </p>
-      <DialogFooter className="native-surface__foot">
+      <div className="native-surface__foot">
         <span className="native-surface__spacer" />
         {error ? (
           <Notice tone="fail" compact data-testid="native-trust-error">
@@ -349,19 +351,19 @@ export function TrustPanel({ text, view, busy, error, notice, onToggle, onShowEn
         ) : null}
         <Button
           size="sm"
-          variant={view.trusted ? 'danger' : 'primary'}
-          isDisabled={busy}
-          onPress={onToggle}
+          variant={view.trusted ? 'destructive-outline' : 'default'}
+          disabled={busy}
+          onClick={onToggle}
           data-testid="native-trust-save"
         >
           {view.trusted ? t.revoke : t.save}
         </Button>
         {onShowEntries ? (
-          <Button size="sm" variant="ghost" onPress={onShowEntries} data-testid="native-trust-entries">
+          <Button size="sm" variant="ghost" onClick={onShowEntries} data-testid="native-trust-entries">
             {text.viewEntries}
           </Button>
         ) : null}
-      </DialogFooter>
+      </div>
     </div>
   )
 }
@@ -498,15 +500,10 @@ export function EntriesPanel({ text, view, busy, error, onRefresh, onBack }: Ent
           {t.limit(view.shown, view.total)}
         </p>
       ) : null}
-      <DialogFooter className="native-surface__foot">
+      <div className="native-surface__foot">
         {onBack ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={<ArrowLeft size={13} aria-hidden="true" />}
-            onPress={onBack}
-            data-testid="native-entries-back"
-          >
+          <Button size="sm" variant="ghost" onClick={onBack} data-testid="native-entries-back">
+            <ArrowLeft aria-hidden="true" />
             {text.back}
           </Button>
         ) : null}
@@ -516,16 +513,11 @@ export function EntriesPanel({ text, view, busy, error, onRefresh, onBack }: Ent
             {error}
           </Notice>
         ) : null}
-        <Button
-          size="sm"
-          icon={<RotateCw size={13} aria-hidden="true" />}
-          isDisabled={busy}
-          onPress={onRefresh}
-          data-testid="native-entries-refresh"
-        >
+        <Button size="sm" variant="outline" disabled={busy} onClick={onRefresh} data-testid="native-entries-refresh">
+          <RotateCw aria-hidden="true" />
           {t.refresh}
         </Button>
-      </DialogFooter>
+      </div>
     </div>
   )
 }
@@ -614,19 +606,9 @@ function nativeSurfaceDialog({
   children: ReactNode
 }): JSX.Element {
   return (
-    <ModalOverlay
-      isDismissable
-      isOpen
-      onOpenChange={(open) => {
-        if (!open) onClose()
-      }}
-    >
-      <Modal className="native-surface-modal">
-        <Dialog title={title} closeLabel={closeLabel} data-testid={testId} className="native-surface-dialog">
-          {children}
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <FormDialog title={title} closeLabel={closeLabel} onClose={onClose} dismissible size="lg" testId={testId}>
+      <FormDialogBody>{children}</FormDialogBody>
+    </FormDialog>
   )
 }
 
@@ -717,12 +699,6 @@ export function NativeSessionSurfaces({ transport }: NativeSessionSurfacesProps)
           <p className="native-surface__unknown" data-testid="native-surface-unknown-detail">
             {text.unknownMode(unknown)}
           </p>
-          <DialogFooter className="native-surface__foot">
-            <span className="native-surface__spacer" />
-            <Button size="sm" variant="primary" onPress={close}>
-              {text.close}
-            </Button>
-          </DialogFooter>
         </>
       )
     })
