@@ -5,7 +5,9 @@ import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useT } from "../../../i18n";
 import { cx } from "../../../ui/cx";
 import { BrandMark } from "../../../features/sidebar/BrandMark";
-import { Avatar, BareButton, Button, Focusable, IconButton, Menu, MenuItem, Popover, StatusDot, Tooltip, TooltipHint, TooltipTrigger, type StatusDotKind } from "../../../ui";
+import { Avatar, BareButton, Button, Focusable, IconButton, StatusDot, Tooltip, TooltipHint, TooltipTrigger, type StatusDotKind } from "../../../ui";
+import { Menu, MenuItem, MenuPopup } from "../../../ui-coss/menu";
+import { useAnchoredPopover } from "../../../ui-coss/popover";
 import { SidebarThreadUndoNotice, type SidebarUndoNotice } from "./SidebarThreadUndoNotice";
 import "./SidebarChrome.css";
 
@@ -151,8 +153,8 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
   const connectionBroken =
     connection !== undefined && (connection.state === "exited" || connection.state === "error");
   const listRef = useRef<HTMLUListElement | null>(null);
-  const moreRef = useRef<HTMLButtonElement | null>(null);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const more = useAnchoredPopover();
+  const moreOpen = more.open;
   const [fit, setFit] = useState(utilities.length);
   useLayoutEffect(() => {
     const list = listRef.current;
@@ -280,7 +282,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
         {hidden.length > 0 ? (
           <li className="t3-sidebar-footer__item">
             <IconButton
-              ref={moreRef}
+              ref={more.anchorRef}
               data-t3-btn
               variant="ghost"
               size="md"
@@ -289,7 +291,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
               aria-haspopup="menu"
               aria-expanded={moreOpen}
               data-active={moreOpen ? "true" : undefined}
-              onPress={() => setMoreOpen(true)}
+              onPress={more.toggle}
               className="t3-sidebar-icon-btn"
               data-testid="t3-sidebar-utility-more"
             >
@@ -298,24 +300,22 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
                 <StatusDot kind={hiddenAttention === "awaiting" ? "awaiting" : "running"} className="t3-sidebar-icon-btn__dot" />
               ) : null}
             </IconButton>
-            <Popover triggerRef={moreRef} isOpen={moreOpen} onOpenChange={setMoreOpen} placement="top end" offset={6}>
-              <Menu
+            <Menu open={more.open} onOpenChange={more.onOpenChange}>
+              <MenuPopup
+                anchor={more.anchorRef}
+                side="top"
+                align="end"
+                sideOffset={6}
                 aria-label={t("sidebar.t3.moreUtilities")}
-                autoFocus="first"
-                onClose={() => setMoreOpen(false)}
-                onAction={(key) => {
-                  setMoreOpen(false);
-                  hidden.find((entry) => entry.key === key)?.onSelect();
-                }}
-                data-testid="t3-sidebar-utility-menu"
+                testId="t3-sidebar-utility-menu"
               >
                 {hidden.map((entry) => (
-                  <MenuItem key={entry.key} id={entry.key} textValue={entry.label} icon={entry.icon}>
+                  <MenuItem key={entry.key} id={entry.key} icon={entry.icon} onClick={() => entry.onSelect()}>
                     {entry.label}
                   </MenuItem>
                 ))}
-              </Menu>
-            </Popover>
+              </MenuPopup>
+            </Menu>
           </li>
         ) : null}
       </ul>
