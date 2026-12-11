@@ -7,7 +7,7 @@ for (const [path, url] of Object.entries(SOURCES)) {
 }
 
 const ALIASES: ReadonlyArray<readonly [RegExp, string]> = [
-  [/^(anthropic|claude-bridge|claude-code|claude)$/, 'anthropic'],
+  [/^(anthropic|claude-code|claude)$/, 'anthropic'],
   [/^(openai|openai-codex|chatgpt|codex)$/, 'openai'],
   [/^azure-openai-responses$/, 'azure-openai-responses'],
   [/^deepseek/, 'deepseek'],

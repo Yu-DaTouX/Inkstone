@@ -24,7 +24,6 @@ import { canRemoveCredential, credentialFromEnv, entryState, type ServiceState }
 import { SettingsAdvanced, SettingsGroup, SettingsReveal, SettingsRow } from '../root/controls'
 import { settingsText } from '../settings-text'
 import { PiThinkingLevelsGroup } from '../general/PiNativeSettings'
-import { ClaudeCodeBridgeRow } from './ClaudeCodeBridgeRow'
 import { AntigravitySettingsRow } from './AntigravitySettingsRow'
 import { ApiKeyList } from './ApiKeyList'
 import { SubscriptionAccountList } from './SubscriptionAccountList'
@@ -533,14 +532,6 @@ export function ModelsSettings(): ReactElement {
       <ImageGenerationSettings />
 
       <SettingsAdvanced label={labels.advanced} testId="ms-advanced">
-        <SettingsGroup title={labels.groupModelsIntegrations} className="ms-group" plain>
-          <div className={settingCardClass('rows', 'settings-rows ms-rows')}>
-            <div data-setting-id="models-claude-code">
-              <ClaudeCodeBridgeRow />
-            </div>
-          </div>
-        </SettingsGroup>
-
         <ModelVisibilityGroup />
 
         <PiThinkingLevelsGroup />

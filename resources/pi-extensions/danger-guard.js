@@ -2021,15 +2021,11 @@ async function hostPrefs() {
   }
 }
 
-function claudeDelegationDanger(toolName, input, cwd) {
-  if (['read', 'write', 'edit', 'bash', 'powershell', 'grep', 'find', 'ls', 'multi_edit', 'apply_patch'].includes(toolName)) return []
-  const readConfig = (path) => {
-    try { return JSON.parse(readFileSync(path, 'utf8'))?.askClaude ?? {} } catch { return {} }
-  }
-  const agentDir = process.env.PI_CODING_AGENT_DIR || process.env.YAN_PI_DIR || join(homedir(), '.inkstone', 'pi-agent')
-  const config = { ...readConfig(join(agentDir, 'claude-bridge.json')), ...readConfig(join(cwd || process.cwd(), '.pi', 'claude-bridge.json')) }
-  if (toolName !== (config.name || 'AskClaude')) return []
-  return ['Claude Code 原生工具委派：砚无法逐条检查内部操作；允许将授权本次完整任务。需要逐条危险审批时，请使用指定 claude-bridge 模型的砚子 Agent']
+// 砚已不再提供 pi-claude-bridge 插件。早先装过它的电脑上 pi 仍可能加载它的 AskClaude 工具，
+// 砚看不到它在 Claude Code 里做的每一步，所以只认这个固定名字并照旧逐次询问；不再读取任何 claude-bridge.json
+function claudeDelegationDanger(toolName) {
+  if (toolName !== 'AskClaude') return []
+  return ['Claude Code 原生工具委派（旧版 pi-claude-bridge 插件，砚已不再支持，建议在插件页卸载）：砚无法逐条检查内部操作；允许将授权本次完整任务']
 }
 
 export function inputDigest(input) {
@@ -2193,8 +2189,8 @@ export default function dangerGuardExtension(pi) {
       if (critical.length === 0) return undefined
       return askCritical(critical, critical)
     }
-    const delegation = claudeDelegationDanger(name, event?.input ?? {}, ctx?.cwd)
-    if (delegation.length && JSON.stringify(event?.input ?? {}).length > 20000) return { block: true, reason: 'The Claude Code delegation is too long to show in full for approval. Shorten the task, or use an Inkstone subagent.' }
+    const delegation = claudeDelegationDanger(name)
+    if (delegation.length && JSON.stringify(event?.input ?? {}).length > 20000) return { block: true, reason: 'The Claude Code delegation is too long to show in full for approval. Use an Inkstone subagent instead.' }
     const mcpReasons = name.startsWith('mcp__') ? mcpCallDanger(name, toolAnnotations(pi, name)) : []
     const outside = outsideWrites(name, event?.input ?? {}, ctx?.cwd, prefs)
     const reasons = [

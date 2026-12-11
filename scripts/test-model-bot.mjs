@@ -25,7 +25,6 @@ await withTestDir('inkstone-model-bot-', async (temp) => {
   }
 
   expect('anthropic/claude-sonnet-5-5', 'claude', 'Anthropic 直连')
-  expect('claude-bridge/claude-opus-5-5', 'claude', 'Claude Code 订阅桥')
   expect({ provider: 'anthropic', id: 'claude-haiku-4-5' }, 'claude', '运行快照的 provider/id 对象')
   expect('openai/gpt-5.5', 'codex', 'OpenAI 直连')
   expect('openai-codex/gpt-6-sol', 'codex', 'ChatGPT 套餐 Codex')

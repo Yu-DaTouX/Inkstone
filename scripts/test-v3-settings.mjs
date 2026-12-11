@@ -108,8 +108,8 @@ assert.equal(peakHourText(9), '09:00')
 assert.equal(peakHourText(0), '00:00')
 assert.equal(peakHourText(null), null)
 assert.equal(peakHourText(24), null)
-const opusModels = [{ provider: 'claude-bridge', id: 'claude-opus-5-5', name: 'claude-opus-5-5' }, { provider: 'anthropic', id: 'claude-opus-5-5', name: 'Claude Opus 5.5' }]
-assert.equal(usage.usageModelName({ key: 'claude-opus-5-5', sources: ['anthropic/claude-opus-5-5', 'claude-bridge/claude-opus-5-5'] }, opusModels), 'Claude Opus 5.5', '合并模型优先显示带名称的供应商模型')
+const opusModels = [{ provider: 'openrouter', id: 'claude-opus-5-5', name: 'claude-opus-5-5' }, { provider: 'anthropic', id: 'claude-opus-5-5', name: 'Claude Opus 5.5' }]
+assert.equal(usage.usageModelName({ key: 'claude-opus-5-5', sources: ['anthropic/claude-opus-5-5', 'openrouter/claude-opus-5-5'] }, opusModels), 'Claude Opus 5.5', '合并模型优先显示带名称的供应商模型')
 assert.equal(usage.usageModelName({ key: 'deepseek-v4.1-flash', sources: ['commandcode/deepseek/deepseek-v4.1-flash'] }, []), 'deepseek-v4.1-flash', '没有模型信息时显示去掉前缀的模型 ID')
 
 console.log('v3 设置：旧深链接映射 / 用量数值 / 分区入口与测试 id 检查通过')
