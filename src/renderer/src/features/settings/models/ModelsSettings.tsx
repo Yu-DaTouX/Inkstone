@@ -23,7 +23,6 @@ import { ImageGenerationSettings } from './ImageGenerationSettings'
 import { ModelVisibilityGroup } from './ModelVisibilityGroup'
 import { useModelsText } from './models-text'
 import { OAuthPanel, PROVIDER_HINT, PROVIDER_NAME, authIdOf, readableAuthError, useProviderAuth } from './provider-auth'
-import './models-settings.css'
 
 const EMPTY: never[] = []
 
