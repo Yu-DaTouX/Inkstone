@@ -214,7 +214,7 @@
   "src/renderer/src/features/settings/browser/BrowserSettings.tsx": 38,
   "src/renderer/src/features/settings/capabilities/confirm.tsx": 1,
   "src/renderer/src/features/settings/capabilities/mcp-services-text.ts": 20,
-  "src/renderer/src/features/settings/capabilities/text.ts": 50,
+  "src/renderer/src/features/settings/capabilities/text.ts": 52,
   "src/renderer/src/features/settings/general/DataSettings.tsx": 1,
   "src/renderer/src/features/settings/general/SessionSettings.tsx": 3,
   "src/renderer/src/features/settings/general/devices-data-text.ts": 55,
