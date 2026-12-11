@@ -30,7 +30,9 @@ const EXECUTABLE_EXTENSIONS = new Set([
   'bat', 'cmd', 'ps1', 'psm1', 'psd1', 'ps1xml', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'wsc', 'hta', 'sct', 'reg', 'inf', 'scf', 'lnk', 'url', 'settingcontent-ms', 'diagcab',
   'jar', 'py', 'pyw', 'pyz', 'pl', 'rb',
   'sh', 'bash', 'zsh', 'csh', 'ksh', 'command', 'tool', 'app', 'pkg', 'mpkg', 'dmg', 'workflow', 'scpt', 'scptd', 'applescript', 'terminal',
-  'desktop', 'appimage', 'run', 'bin', 'deb', 'rpm', 'flatpakref', 'snap'
+  'desktop', 'appimage', 'run', 'bin', 'deb', 'rpm', 'flatpakref', 'snap',
+  // 帮助文件能跑脚本；磁盘镜像打开即挂载，里面的程序不带下载标记；网址快捷方式和 Excel 加载项同理
+  'chm', 'hlp', 'iso', 'img', 'vhd', 'vhdx', 'xll', 'library-ms', 'searchconnector-ms', 'website', 'webloc', 'fileloc', 'inetloc'
 ])
 
 export type ExecutableOpenKind = 'extension' | 'exec-bit'
