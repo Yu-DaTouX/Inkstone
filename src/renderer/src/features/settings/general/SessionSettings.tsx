@@ -4,7 +4,7 @@ import { effectiveAutoArchiveDays } from '../../../../../shared/session-archive'
 import { useI18n } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { generalText } from './general-text'
-import { DemoFrame, DetailDemo, QueueDemo } from '../coss/demos'
+import { DetailPreview } from '../coss/demos'
 import { SettingsCard, SettingsFold, SettingsLine, SettingsSegmented, SettingsSelect, SettingsSubLine, SettingsSwitch, type ChoiceOption } from '../coss/kit'
 import { settingsText } from '../settings-text'
 import { ContextSettings } from '../context/ContextSettings'
@@ -107,9 +107,12 @@ export function SessionSettings(): ReactElement {
           label={text.sessionResponseDetail}
           description={text.sessionResponseDetailDesc}
           demo={
-            <DemoFrame playKey={responseDetail} label={labels.demoLabel} replayLabel={labels.demoReplay}>
-              <DetailDemo level={responseDetail} />
-            </DemoFrame>
+            <DetailPreview
+              level={responseDetail}
+              label={labels.demoDetailLabel}
+              question={labels.demoDetailQuestion}
+              sentences={[labels.demoDetailBrief, labels.demoDetailStandard, labels.demoDetailDetailed]}
+            />
           }
           fill
           control={
@@ -310,11 +313,6 @@ export function SessionSettings(): ReactElement {
             settingId="session-steering-mode"
             label={text.sessionSteeringMode}
             description={text.sessionSteeringModeDesc}
-            demo={
-              <DemoFrame playKey={steeringMode} label={labels.demoLabel} replayLabel={labels.demoReplay}>
-                <QueueDemo mode={steeringMode} queuedLabel={labels.demoQueued} agentLabel={labels.demoAgent} />
-              </DemoFrame>
-            }
             fill
             control={
               <SettingsSegmented

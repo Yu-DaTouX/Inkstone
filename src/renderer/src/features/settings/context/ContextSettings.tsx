@@ -3,11 +3,10 @@ import { useCompactionInfo } from './use-compaction-info'
 import { useI18n } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { contextUsageSummary, shortTokens } from '../../workbench/context-pane-view'
-import { AUTO_COMPACT_RANGE, autoCompactAt, DEFAULT_AUTO_COMPACT_TOKENS } from '../../../../../shared/context-limits'
+import { autoCompactAt, DEFAULT_AUTO_COMPACT_TOKENS } from '../../../../../shared/context-limits'
 import { settingsText } from '../settings-text'
 import { Button, SettingsBlockSubLine, SettingsCard, SettingsLine, SettingsSwitch } from '../coss/kit'
 import { CompactionLimitControl } from './CompactionLimitControl'
-import { CompactDemo, DemoFrame } from '../coss/demos'
 import { useTweenedNumber } from '../root/use-tweened-number'
 import type { PiNativeSettingsState } from '../general/PiNativeSettings'
 
@@ -157,17 +156,6 @@ export function ContextSettings({ piNative, lede }: { piNative: PiNativeSettings
         settingId="session-auto-compact"
         label={text.contextAutoCompact}
         description={info?.projectIgnored ? text.contextProjectIgnored : undefined}
-        demo={
-          <DemoFrame playKey={`${autoEnabled ? 'on' : 'off'}:${actualAt}`} label={text.demoLabel} replayLabel={text.demoReplay} testId="v3-ctx-compact-demo">
-            <CompactDemo
-              on={autoEnabled}
-              at={contextWindow > 0 ? actualAt / contextWindow : compactAtValue / AUTO_COMPACT_RANGE.max}
-              atLabel={text.demoCompactLine.replace('{k}', kTokens(contextWindow > 0 ? actualAt : compactAtValue))}
-              doneLabel={text.demoCompacted}
-              offLabel={text.demoNoCompact}
-            />
-          </DemoFrame>
-        }
         control={
           <SettingsSwitch
             label={text.contextAutoCompact}

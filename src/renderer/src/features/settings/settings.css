@@ -296,6 +296,64 @@
   .settings-compact-limit__track:has([data-dragging]) .ui-slider__fill {
     transition: none;
   }
+  /* 自动压缩演示：上下文从左往右涨，碰到滑块（压缩线）时被压缩，掉回一小段后淡出。
+     平时不可见，只在 [data-play] 时播；减少动效时不播。 */
+  .settings-compact-limit__demo {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .settings-compact-limit__demo-fill {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 0;
+    height: 6px;
+    margin-top: -3px;
+    border-radius: var(--r-full);
+    background: var(--accent);
+    opacity: 0;
+  }
+  .settings-compact-limit__demo-hit {
+    position: absolute;
+    top: 50%;
+    left: var(--at);
+    width: 16px;
+    height: 16px;
+    margin: -8px 0 0 -8px;
+    border-radius: var(--r-full);
+    border: 2px solid var(--accent);
+    opacity: 0;
+  }
+  .settings-compact-limit__demo[data-play] .settings-compact-limit__demo-fill {
+    animation: settings-compact-demo-fill var(--dur-breathe) var(--ease-inout) both;
+  }
+  .settings-compact-limit__demo[data-play] .settings-compact-limit__demo-hit {
+    animation: settings-compact-demo-hit var(--dur-breathe) var(--ease) both;
+  }
+  .settings-compact-limit__track:has([data-dragging]) .settings-compact-limit__demo {
+    display: none;
+  }
+  @keyframes settings-compact-demo-fill {
+    0% { width: 0; opacity: 1; }
+    48% { width: var(--at); opacity: 1; }
+    58% { width: var(--at); opacity: 1; }
+    76% { width: 14%; opacity: 1; }
+    90% { width: 14%; opacity: 1; }
+    100% { width: 14%; opacity: 0; }
+  }
+  @keyframes settings-compact-demo-hit {
+    0%, 47% { opacity: 0; scale: 0.4; }
+    52% { opacity: 0.9; scale: 1; }
+    72% { opacity: 0; scale: 2.2; }
+    100% { opacity: 0; scale: 2.2; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .settings-compact-limit__demo * { animation: none !important; }
+  }
+  :root[data-reduce-motion='true'] .settings-compact-limit__demo * {
+    animation: none !important;
+  }
   .settings-compact-limit__mark {
     position: absolute;
     top: var(--s-8);
