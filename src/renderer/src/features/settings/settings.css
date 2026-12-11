@@ -272,6 +272,10 @@
   }
 
   .settings-compact-limit__track-row { margin-block-end: var(--s-12); }
+  /* 右边的「400k」按钮（编辑时是输入框）比滑块那一行矮，往下挪半个差值，和轨道中线对齐 */
+  .settings-compact-limit > :nth-child(2) {
+    margin-block-start: calc((var(--size-btn) - var(--size-btn-sm)) / 2);
+  }
   .settings-compact-limit__actual {
     margin-inline-start: var(--s-16);
     color: var(--fg2);
@@ -279,10 +283,131 @@
     line-height: 1;
     white-space: nowrap;
   }
-  .settings-compact-limit__track .ui-slider__thumb[data-focus-visible] { box-shadow: var(--ring-focus); }
+  /* 上限滑块用 coss Slider 的样子：4px 圆头轨道，16px 圆形滑块柄（边框、浮层底色、轻阴影、立体边）。
+     悬停多一圈淡光晕，键盘聚焦是 3px 蓝色光环，拖动时柄放大到 1.2 倍。 */
+  .settings-compact-limit__track {
+    height: var(--s-4);
+    border-radius: var(--r-full);
+    corner-shape: round;
+  }
+  .settings-compact-limit__track .ui-slider__fill {
+    border-radius: var(--r-full);
+    corner-shape: round;
+    background: var(--btn-primary);
+    /* 点刻度、点轨道或按方向键时，滑块和填充滑到新位置；拖动时跟手，不加过渡 */
+    transition: width var(--dur-base) var(--ease-spring);
+  }
+  .settings-compact-limit__track .ui-slider__thumb {
+    width: 16px;
+    height: 16px;
+    border: var(--hair, 1px) solid var(--line2);
+    border-radius: var(--r-full);
+    corner-shape: round;
+    background: var(--surface-3) padding-box;
+    box-shadow: var(--shadow-sm);
+    cursor: grab;
+    transition:
+      left var(--dur-base) var(--ease-spring),
+      scale var(--dur-fast) var(--ease),
+      box-shadow var(--dur-quick) var(--ease);
+  }
+  .settings-compact-limit__track .ui-slider__thumb::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: var(--shadow-bevel);
+    pointer-events: none;
+  }
+  /* 深色下深色柄会融进深色轨道，改成浅色柄，用背景色细边和同色的填充分开 */
+  :root[data-theme='dark'] .settings-compact-limit__track .ui-slider__thumb {
+    border-color: var(--bg);
+    background: var(--ink) padding-box;
+  }
+  @media (hover: hover) {
+    .settings-compact-limit__track .ui-slider__thumb[data-hovered] {
+      box-shadow: var(--shadow-sm), 0 0 0 var(--s-4) color-mix(in srgb, var(--fg) 8%, transparent);
+    }
+  }
+  .settings-compact-limit__track .ui-slider__thumb[data-focus-visible] {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent);
+  }
+  :root[data-theme='dark'] .settings-compact-limit__track .ui-slider__thumb[data-focus-visible] {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 48%, transparent);
+  }
+  .settings-compact-limit__track .ui-slider__thumb[data-dragging] {
+    scale: 1.2;
+    cursor: grabbing;
+    box-shadow: var(--shadow-sm);
+  }
+  .settings-compact-limit__track:has([data-dragging]) .ui-slider__thumb {
+    transition-property: scale, box-shadow;
+  }
+  .settings-compact-limit__track:has([data-dragging]) .ui-slider__fill {
+    transition: none;
+  }
+  /* 自动压缩演示：上下文从左往右涨，碰到滑块（压缩线）时被压缩，掉回一小段后淡出。
+     平时不可见，只在 [data-play] 时播；减少动效时不播。 */
+  .settings-compact-limit__demo {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .settings-compact-limit__demo-fill {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 0;
+    height: 6px;
+    margin-top: -3px;
+    border-radius: var(--r-full);
+    background: var(--accent);
+    opacity: 0;
+  }
+  .settings-compact-limit__demo-hit {
+    position: absolute;
+    top: 50%;
+    left: var(--at);
+    width: 16px;
+    height: 16px;
+    margin: -8px 0 0 -8px;
+    border-radius: var(--r-full);
+    corner-shape: round;
+    border: 2px solid var(--accent);
+    opacity: 0;
+  }
+  .settings-compact-limit__demo[data-play] .settings-compact-limit__demo-fill {
+    animation: settings-compact-demo-fill var(--dur-breathe) var(--ease-inout) both;
+  }
+  .settings-compact-limit__demo[data-play] .settings-compact-limit__demo-hit {
+    animation: settings-compact-demo-hit var(--dur-breathe) var(--ease) both;
+  }
+  .settings-compact-limit__track:has([data-dragging]) .settings-compact-limit__demo {
+    display: none;
+  }
+  @keyframes settings-compact-demo-fill {
+    0% { width: 0; opacity: 1; }
+    48% { width: var(--at); opacity: 1; }
+    58% { width: var(--at); opacity: 1; }
+    76% { width: 14%; opacity: 1; }
+    90% { width: 14%; opacity: 1; }
+    100% { width: 14%; opacity: 0; }
+  }
+  @keyframes settings-compact-demo-hit {
+    0%, 47% { opacity: 0; scale: 0.4; }
+    52% { opacity: 0.9; scale: 1; }
+    72% { opacity: 0; scale: 2.2; }
+    100% { opacity: 0; scale: 2.2; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .settings-compact-limit__demo * { animation: none !important; }
+  }
+  :root[data-reduce-motion='true'] .settings-compact-limit__demo * {
+    animation: none !important;
+  }
   .settings-compact-limit__mark {
     position: absolute;
-    top: var(--s-8);
+    top: calc(100% + var(--s-8));
     left: var(--at);
     transform: translateX(-50%);
     color: var(--fg3);
@@ -294,7 +419,7 @@
   .settings-compact-limit__mark::before {
     content: '';
     position: absolute;
-    top: calc(-1 * var(--s-8));
+    top: calc(var(--s-2) - var(--s-8));
     left: 50%;
     width: var(--hair, 1px);
     height: var(--s-4);
@@ -303,7 +428,7 @@
 
   .settings-compact-limit__tick {
     position: absolute;
-    top: 0;
+    top: calc(100% + var(--s-2));
     left: var(--at);
     width: var(--hair, 1px);
     height: var(--s-2);

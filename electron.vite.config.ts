@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 import { normalizeRepositoryUrl } from './src/shared/build-info'
 import { buildArtifactThree } from './scripts/vendor-three.mjs'
 import { ensureTokensCss } from './scripts/design/build-tokens.mjs'
@@ -127,6 +128,6 @@ export default defineConfig({
       }
     },
     optimizeDeps: { exclude: ['virtua'] },
-    plugins: [woff2OnlyFonts(), react({ compiler: true }), deferVirtuaMeasurements]
+    plugins: [woff2OnlyFonts(), react({ compiler: true }), tailwindcss(), deferVirtuaMeasurements]
   }
 })

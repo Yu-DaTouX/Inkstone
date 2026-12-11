@@ -3,9 +3,9 @@ import type { PiRuntimePrefs, QueueMode } from '../../../../../shared/ipc'
 import { effectiveAutoArchiveDays } from '../../../../../shared/session-archive'
 import { useI18n } from '../../../i18n'
 import { useStore } from '../../../state/store'
-import { ListBoxItem, Select, Switch } from '../../../ui'
 import { generalText } from './general-text'
-import { SettingsAdvanced, SettingsGroup, SettingsRow, Segmented } from '../root/controls'
+import { DetailPreview } from '../coss/demos'
+import { SettingsCard, SettingsFold, SettingsLine, SettingsSegmented, SettingsSelect, SettingsSubLine, SettingsSwitch, type ChoiceOption } from '../coss/kit'
 import { settingsText } from '../settings-text'
 import { ContextSettings } from '../context/ContextSettings'
 import { PiRetryDetailRows, PiSessionGroups, PiShareDestinationGroup, usePiNativeSettings } from './PiNativeSettings'
@@ -18,6 +18,17 @@ const RESPONSE_DETAILS = ['brief', 'standard', 'detailed'] as const
 type ResponseDetailChoice = (typeof RESPONSE_DETAILS)[number]
 const QUEUE_MODES: QueueMode[] = ['one-at-a-time', 'all']
 const FOLLOW_SESSION = 'follow'
+const TRANSLATE_TARGETS = ['auto', 'zh-Hans', 'zh-Hant', 'en', 'ja', 'ko'] as const
+type TranslateTarget = (typeof TRANSLATE_TARGETS)[number]
+const TRANSLATE_TARGET_NAMES: Record<Exclude<TranslateTarget, 'auto'>, string> = {
+  'zh-Hans': '简体中文',
+  'zh-Hant': '繁體中文',
+  en: 'English',
+  ja: '日本語',
+  ko: '한국어'
+}
+// 高级里的顶层设置数，折叠按钮旁显示
+const ADVANCED_COUNT = 15
 
 export function SessionSettings(): ReactElement {
   const { lang } = useI18n()
@@ -65,223 +76,303 @@ export function SessionSettings(): ReactElement {
 
   const steeringMode = session?.steeringMode ?? prefs?.steeringMode ?? 'one-at-a-time'
   const followUpMode = session?.followUpMode ?? prefs?.followUpMode ?? 'one-at-a-time'
-  const queueOptions = (prefix: string) =>
+  const queueOptions = (prefix: string): ChoiceOption<QueueMode>[] =>
     QUEUE_MODES.map((value) => ({
       value,
       label: value === 'all' ? text.queueAll : text.queueOneAtATime,
       testId: `${prefix}-${value}`
     }))
+  const archiveOptions: ChoiceOption[] = ARCHIVE_OPTIONS.map((value) => ({
+    value: String(value),
+    label: value === 0 ? text.archiveNever : text.archiveDays.replace('{n}', String(value)),
+    testId: `v3-session-archive-${value}`
+  }))
+  const translateModelOptions: ChoiceOption[] = [
+    { value: FOLLOW_SESSION, label: text.translateModelDefault },
+    ...models.map((item) => ({ value: `${item.provider}/${item.id}`, label: item.name || item.id }))
+  ]
+  const translateTargetOptions: ChoiceOption<TranslateTarget>[] = TRANSLATE_TARGETS.map((value) => ({
+    value,
+    label: value === 'auto' ? text.translateTargetAuto : TRANSLATE_TARGET_NAMES[value]
+  }))
 
   return (
     <section className="settings-section" data-testid="v3-session-settings">
       <ContextSettings piNative={piNative} lede={text.sessionContextLede} />
 
-      <SettingsGroup title={labels.groupSessionGeneral}>
+      <SettingsCard title={labels.groupSessionGeneral}>
         <UserAddressSetting />
-        <TitleInstructionsSetting />
-        <SettingsRow settingId="session-checkpoints" label={text.sessionCheckpoints} description={text.sessionCheckpointsDesc}>
-          <Switch
-            aria-label={text.sessionCheckpoints}
-            isSelected={checkpoints}
-            onChange={(on) => void patchSettings({ checkpointsEnabled: on })}
-            data-testid="v3-session-checkpoints"
-          />
-        </SettingsRow>
+        <SettingsLine
+          settingId="session-response-detail"
+          label={text.sessionResponseDetail}
+          description={text.sessionResponseDetailDesc}
+          demo={
+            <DetailPreview
+              level={responseDetail}
+              label={labels.demoDetailLabel}
+              question={labels.demoDetailQuestion}
+              sentences={[labels.demoDetailBrief, labels.demoDetailStandard, labels.demoDetailDetailed]}
+            />
+          }
+          fill
+          control={
+            <SettingsSegmented
+              label={text.sessionResponseDetail}
+              value={responseDetail}
+              options={RESPONSE_DETAILS.map((value) => ({
+                value,
+                label: responseDetailLabels[value],
+                testId: `v3-session-response-detail-${value}`
+              }))}
+              onChange={(value) => void patchSettings({ responseDetail: value })}
+            />
+          }
+        />
+        <SettingsLine
+          settingId="session-keep-awake"
+          label={text.sessionKeepAwake}
+          description={text.sessionKeepAwakeDesc}
+          control={
+            <SettingsSwitch
+              label={text.sessionKeepAwake}
+              checked={keepAwake}
+              onChange={(on) => void patchSettings({ keepAwakeWhileWorking: on })}
+              testId="v3-session-keep-awake"
+            />
+          }
+          subOpen={keepAwake}
+          sub={
+            <SettingsSubLine
+              settingId="session-keep-awake-battery"
+              label={text.sessionKeepAwakeBattery}
+              description={text.sessionKeepAwakeBatteryDesc}
+              control={
+                <SettingsSwitch
+                  label={text.sessionKeepAwakeBattery}
+                  checked={keepAwakeBattery}
+                  disabled={!keepAwake}
+                  onChange={(on) => void patchSettings({ keepAwakeOnBattery: on })}
+                  testId="v3-session-keep-awake-battery"
+                />
+              }
+            />
+          }
+        />
+        <SettingsLine
+          settingId="session-auto-archive"
+          label={text.sessionAutoArchive}
+          description={text.sessionAutoArchiveDesc}
+          fill
+          control={
+            <SettingsSelect
+              label={text.sessionAutoArchive}
+              value={String(archiveDays)}
+              options={archiveOptions}
+              testId="v3-session-auto-archive"
+              onChange={(value) => void patchSettings({ autoArchiveDays: Number(value) })}
+            />
+          }
+        />
+      </SettingsCard>
 
-        <SettingsRow settingId="session-prompt-suggestions" label={text.sessionPromptSuggestions} description={text.sessionPromptSuggestionsDesc}>
-          <Switch
-            aria-label={text.sessionPromptSuggestions}
-            isSelected={promptSuggestions}
-            onChange={(on) => void patchSettings({ promptSuggestions: on })}
-            data-testid="v3-session-prompt-suggestions"
+      <SettingsFold label={labels.advanced} summary={labels.advancedCount.replace('{n}', String(ADVANCED_COUNT))} testId="v3-session-advanced">
+        <SettingsCard title={labels.groupSessionConversation}>
+          <TitleInstructionsSetting />
+          <SettingsLine
+            settingId="session-checkpoints"
+            label={text.sessionCheckpoints}
+            description={text.sessionCheckpointsDesc}
+            control={
+              <SettingsSwitch
+                label={text.sessionCheckpoints}
+                checked={checkpoints}
+                onChange={(on) => void patchSettings({ checkpointsEnabled: on })}
+                testId="v3-session-checkpoints"
+              />
+            }
           />
-        </SettingsRow>
-        <SettingsRow
-          nested
-          settingId="session-prompt-suggestions-local"
-          label={text.sessionPromptSuggestionsLocal}
-          description={promptSuggestions ? text.sessionPromptSuggestionsLocalDesc : text.sessionPromptSuggestionsLocalOff}
-        >
-          <Switch
-            aria-label={text.sessionPromptSuggestionsLocal}
-            isSelected={promptSuggestionsLocal}
-            isDisabled={!promptSuggestions}
-            onChange={(on) => void patchSettings({ promptSuggestionsLocal: on })}
-            data-testid="v3-session-prompt-suggestions-local"
+          <SettingsLine
+            settingId="session-prompt-suggestions"
+            label={text.sessionPromptSuggestions}
+            description={text.sessionPromptSuggestionsDesc}
+            control={
+              <SettingsSwitch
+                label={text.sessionPromptSuggestions}
+                checked={promptSuggestions}
+                onChange={(on) => void patchSettings({ promptSuggestions: on })}
+                testId="v3-session-prompt-suggestions"
+              />
+            }
+            subOpen={promptSuggestions}
+            sub={
+              <SettingsSubLine
+                settingId="session-prompt-suggestions-local"
+                label={text.sessionPromptSuggestionsLocal}
+                description={text.sessionPromptSuggestionsLocalDesc}
+                control={
+                  <SettingsSwitch
+                    label={text.sessionPromptSuggestionsLocal}
+                    checked={promptSuggestionsLocal}
+                    disabled={!promptSuggestions}
+                    onChange={(on) => void patchSettings({ promptSuggestionsLocal: on })}
+                    testId="v3-session-prompt-suggestions-local"
+                  />
+                }
+              />
+            }
           />
-        </SettingsRow>
+          <SettingsLine
+            settingId="session-quota-auto-resume"
+            label={text.sessionQuotaAutoResume}
+            description={text.sessionQuotaAutoResumeDesc}
+            control={
+              <SettingsSwitch
+                label={text.sessionQuotaAutoResume}
+                checked={quotaAutoResume}
+                onChange={(on) => void patchSettings({ quotaAutoResume: on })}
+                testId="v3-session-quota-auto-resume"
+              />
+            }
+          />
+        </SettingsCard>
 
-        <SettingsRow settingId="session-response-detail" label={text.sessionResponseDetail} description={text.sessionResponseDetailDesc}>
-          <Segmented
-            label={text.sessionResponseDetail}
-            value={responseDetail}
-            options={RESPONSE_DETAILS.map((value) => ({
-              value,
-              label: responseDetailLabels[value],
-              testId: `v3-session-response-detail-${value}`
-            }))}
-            onChange={(value) => void patchSettings({ responseDetail: value as ResponseDetailChoice })}
-          />
-        </SettingsRow>
-
-      </SettingsGroup>
-
-      <SettingsGroup title={labels.groupSessionRun}>
-        <SettingsRow settingId="session-keep-awake" label={text.sessionKeepAwake} description={text.sessionKeepAwakeDesc}>
-          <Switch
-            aria-label={text.sessionKeepAwake}
-            isSelected={keepAwake}
-            onChange={(on) => void patchSettings({ keepAwakeWhileWorking: on })}
-            data-testid="v3-session-keep-awake"
-          />
-        </SettingsRow>
-        <SettingsRow
-          nested
-          settingId="session-keep-awake-battery"
-          label={text.sessionKeepAwakeBattery}
-          description={keepAwake ? text.sessionKeepAwakeBatteryDesc : text.sessionKeepAwakeBatteryOff}
-        >
-          <Switch
-            aria-label={text.sessionKeepAwakeBattery}
-            isSelected={keepAwakeBattery}
-            isDisabled={!keepAwake}
-            onChange={(on) => void patchSettings({ keepAwakeOnBattery: on })}
-            data-testid="v3-session-keep-awake-battery"
-          />
-        </SettingsRow>
-
-        <SettingsRow
-          settingId="session-quota-auto-resume"
-          label={text.sessionQuotaAutoResume}
-          description={text.sessionQuotaAutoResumeDesc}
-        >
-          <Switch
-            aria-label={text.sessionQuotaAutoResume}
-            isSelected={quotaAutoResume}
-            onChange={(on) => void patchSettings({ quotaAutoResume: on })}
-            data-testid="v3-session-quota-auto-resume"
-          />
-        </SettingsRow>
-
-        <SettingsRow settingId="session-auto-archive" label={text.sessionAutoArchive} description={text.sessionAutoArchiveDesc}>
-          <Segmented
-            label={text.sessionAutoArchive}
-            value={String(archiveDays)}
-            options={ARCHIVE_OPTIONS.map((value) => ({
-              value: String(value),
-              label: value === 0 ? text.archiveNever : text.archiveDays.replace('{n}', String(value)),
-              testId: `v3-session-archive-${value}`
-            }))}
-            onChange={(value) => void patchSettings({ autoArchiveDays: Number(value) })}
-          />
-        </SettingsRow>
-      </SettingsGroup>
-
-      <SettingsGroup title={labels.groupSessionThinking}>
-        <SettingsRow settingId="session-thinking-display" label={text.sessionThinkingDisplay} description={text.sessionThinkingDisplayDesc}>
-          <Segmented
+        <SettingsCard title={labels.groupSessionThinking}>
+          <SettingsLine
+            settingId="session-thinking-display"
             label={text.sessionThinkingDisplay}
-            value={settings?.thinkingDisplay === 'updates' ? 'updates' : 'summarized'}
-            options={[
-              { value: 'summarized', label: text.thinkingDisplaySummarized, testId: 'v3-session-thinking-summarized' },
-              { value: 'updates', label: text.thinkingDisplayUpdates, testId: 'v3-session-thinking-updates' }
-            ]}
-            onChange={(value) => void patchSettings({ thinkingDisplay: value === 'updates' ? 'updates' : 'summarized' })}
+            description={text.sessionThinkingDisplayDesc}
+            fill
+            control={
+              <SettingsSegmented
+                label={text.sessionThinkingDisplay}
+                value={settings?.thinkingDisplay === 'updates' ? 'updates' : 'summarized'}
+                options={[
+                  { value: 'summarized', label: text.thinkingDisplaySummarized, testId: 'v3-session-thinking-summarized' },
+                  { value: 'updates', label: text.thinkingDisplayUpdates, testId: 'v3-session-thinking-updates' }
+                ]}
+                onChange={(value) => void patchSettings({ thinkingDisplay: value })}
+              />
+            }
           />
-        </SettingsRow>
-        <SettingsRow settingId="session-translate" label={text.translateService} description={text.translateServiceDesc}>
-          <Segmented
+          <SettingsLine
+            settingId="session-translate"
             label={text.translateService}
-            value={translateService}
-            options={[
-              { value: 'bing', label: text.translateServiceBing, testId: 'v3-session-translate-bing' },
-              { value: 'google', label: text.translateServiceGoogle, testId: 'v3-session-translate-google' },
-              { value: 'model', label: text.translateServiceModel, testId: 'v3-session-translate-model' }
-            ]}
-            onChange={(value) => void patchSettings({ translateService: value })}
+            description={text.translateServiceDesc}
+            fill
+            control={
+              <SettingsSegmented
+                label={text.translateService}
+                value={translateService}
+                options={[
+                  { value: 'bing', label: text.translateServiceBing, testId: 'v3-session-translate-bing' },
+                  { value: 'google', label: text.translateServiceGoogle, testId: 'v3-session-translate-google' },
+                  { value: 'model', label: text.translateServiceModel, testId: 'v3-session-translate-model' }
+                ]}
+                onChange={(value) => void patchSettings({ translateService: value })}
+              />
+            }
+            sub={
+              <>
+                {translateService === 'model' ? (
+                  <SettingsSubLine
+                    settingId="session-translate-model"
+                    label={text.translateModel}
+                    fill
+                    control={
+                      <SettingsSelect
+                        label={text.translateModel}
+                        value={settings?.translateModel || FOLLOW_SESSION}
+                        options={translateModelOptions}
+                        testId="v3-session-translate-model-select"
+                        onChange={(value) => void patchSettings({ translateModel: value === FOLLOW_SESSION ? '' : value })}
+                      />
+                    }
+                  />
+                ) : null}
+                <SettingsSubLine
+                  settingId="session-translate-target"
+                  label={text.translateTarget}
+                  fill
+                  control={
+                    <SettingsSelect
+                      label={text.translateTarget}
+                      value={settings?.translateTarget ?? 'auto'}
+                      options={translateTargetOptions}
+                      testId="v3-session-translate-target"
+                      onChange={(value) => void patchSettings({ translateTarget: value })}
+                    />
+                  }
+                />
+              </>
+            }
           />
-        </SettingsRow>
-        {translateService === 'model' ? (
-          <SettingsRow nested settingId="session-translate-model" label={text.translateModel}>
-            <Select
-              aria-label={text.translateModel}
-              selectedKey={settings?.translateModel ?? FOLLOW_SESSION}
-              onSelectionChange={(next) => void patchSettings({ translateModel: String(next) === FOLLOW_SESSION ? '' : String(next) })}
-              data-testid="v3-session-translate-model-select"
-            >
-              <ListBoxItem id={FOLLOW_SESSION}>{text.translateModelDefault}</ListBoxItem>
-              {models.map((item) => (
-                <ListBoxItem key={`${item.provider}/${item.id}`} id={`${item.provider}/${item.id}`}>
-                  {item.name || item.id}
-                </ListBoxItem>
-              ))}
-            </Select>
-          </SettingsRow>
-        ) : null}
-        <SettingsRow nested settingId="session-translate-target" label={text.translateTarget}>
-          <Select
-            aria-label={text.translateTarget}
-            selectedKey={settings?.translateTarget ?? 'auto'}
-            onSelectionChange={(next) => void patchSettings({ translateTarget: String(next) as NonNullable<typeof settings>['translateTarget'] })}
-            data-testid="v3-session-translate-target"
-          >
-            <ListBoxItem id="auto">{text.translateTargetAuto}</ListBoxItem>
-            <ListBoxItem id="zh-Hans">简体中文</ListBoxItem>
-            <ListBoxItem id="zh-Hant">繁體中文</ListBoxItem>
-            <ListBoxItem id="en">English</ListBoxItem>
-            <ListBoxItem id="ja">日本語</ListBoxItem>
-            <ListBoxItem id="ko">한국어</ListBoxItem>
-          </Select>
-        </SettingsRow>
-      </SettingsGroup>
+        </SettingsCard>
 
-      <SettingsAdvanced label={labels.advanced} testId="v3-session-advanced">
-        <SettingsGroup title={text.sessionDelivery}>
-          <SettingsRow settingId="session-steering-mode" label={text.sessionSteeringMode} description={text.sessionSteeringModeDesc}>
-            <Segmented
-              label={text.sessionSteeringMode}
-              value={steeringMode}
-              options={queueOptions('v3-session-steering')}
-              onChange={(value) => void setSteeringMode(value as QueueMode)}
-            />
-          </SettingsRow>
-          <SettingsRow settingId="session-follow-up-mode" label={text.sessionFollowUpMode} description={text.sessionFollowUpModeDesc}>
-            <Segmented
-              label={text.sessionFollowUpMode}
-              value={followUpMode}
-              options={queueOptions('v3-session-follow-up')}
-              onChange={(value) => void setFollowUpMode(value as QueueMode)}
-            />
-          </SettingsRow>
-        </SettingsGroup>
+        <SettingsCard title={text.sessionDelivery}>
+          <SettingsLine
+            settingId="session-steering-mode"
+            label={text.sessionSteeringMode}
+            description={text.sessionSteeringModeDesc}
+            fill
+            control={
+              <SettingsSegmented
+                label={text.sessionSteeringMode}
+                value={steeringMode}
+                options={queueOptions('v3-session-steering')}
+                onChange={(value) => void setSteeringMode(value)}
+              />
+            }
+          />
+          <SettingsLine
+            settingId="session-follow-up-mode"
+            label={text.sessionFollowUpMode}
+            description={text.sessionFollowUpModeDesc}
+            fill
+            control={
+              <SettingsSegmented
+                label={text.sessionFollowUpMode}
+                value={followUpMode}
+                options={queueOptions('v3-session-follow-up')}
+                onChange={(value) => void setFollowUpMode(value)}
+              />
+            }
+          />
+        </SettingsCard>
 
-        <SettingsGroup title={labels.groupSessionRetry}>
-          <SettingsRow settingId="session-auto-retry" label={text.sessionAutoRetry} description={text.sessionAutoRetryDesc}>
-            <Switch
-              aria-label={text.sessionAutoRetry}
-              isSelected={autoRetry}
-              onChange={(on) => void setAutoRetry(on)}
-              data-testid="v3-session-auto-retry"
-            />
-          </SettingsRow>
-          <PiRetryDetailRows state={piNative} text={piText} disabled={!autoRetry} />
-          <SettingsRow
+        <SettingsCard title={labels.groupSessionRetry}>
+          <SettingsLine
+            settingId="session-auto-retry"
+            label={text.sessionAutoRetry}
+            description={text.sessionAutoRetryDesc}
+            control={
+              <SettingsSwitch
+                label={text.sessionAutoRetry}
+                checked={autoRetry}
+                onChange={(on) => void setAutoRetry(on)}
+                testId="v3-session-auto-retry"
+              />
+            }
+            subOpen={autoRetry}
+            sub={<PiRetryDetailRows state={piNative} text={piText} disabled={!autoRetry} />}
+          />
+          <SettingsLine
             settingId="session-loop-auto-continue"
             label={text.sessionLoopAutoContinue}
             description={text.sessionLoopAutoContinueDesc}
-          >
-            <Switch
-              aria-label={text.sessionLoopAutoContinue}
-              isSelected={loopAutoContinue}
-              onChange={(on) => void patchSettings({ streamLoopAutoContinue: on })}
-              data-testid="v3-session-loop-auto-continue"
-            />
-          </SettingsRow>
-        </SettingsGroup>
+            control={
+              <SettingsSwitch
+                label={text.sessionLoopAutoContinue}
+                checked={loopAutoContinue}
+                onChange={(on) => void patchSettings({ streamLoopAutoContinue: on })}
+                testId="v3-session-loop-auto-continue"
+              />
+            }
+          />
+        </SettingsCard>
 
         <PiSessionGroups state={piNative} text={piText} />
         <PiShareDestinationGroup title={labels.groupDataShare} />
-      </SettingsAdvanced>
+      </SettingsFold>
     </section>
   )
 }

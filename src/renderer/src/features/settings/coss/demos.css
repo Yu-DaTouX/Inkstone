@@ -1,0 +1,78 @@
+@layer features {
+  /* 回复详细度示例：一问一答，答案按档位多一句或少一句 */
+  .settings-detail-preview {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-8);
+    margin: var(--s-12) 0 0;
+    padding: var(--s-10) var(--s-12) var(--s-12);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    background: var(--sunken);
+    font-size: var(--t-caption);
+    line-height: var(--t-caption-lh);
+  }
+
+  .settings-detail-preview__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-12);
+  }
+
+  .settings-detail-preview__label {
+    color: var(--fg3);
+  }
+
+  .settings-detail-preview__question {
+    max-width: 70%;
+    margin: 0;
+    padding: var(--s-4) var(--s-10);
+    border-radius: var(--r-md);
+    background: var(--bubble);
+    color: var(--fg);
+  }
+
+  .settings-detail-preview__answer {
+    display: flex;
+    flex-direction: column;
+    color: var(--fg2);
+  }
+
+  .settings-detail-preview__part {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition:
+      grid-template-rows var(--dur-slow) var(--ease-glide),
+      opacity var(--dur-base) var(--ease);
+  }
+
+  .settings-detail-preview__part[data-open] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transition:
+      grid-template-rows var(--dur-slow) var(--ease-glide),
+      opacity var(--dur-base) var(--ease) var(--dur-quick);
+  }
+
+  .settings-detail-preview__sentence {
+    min-height: 0;
+    margin: 0;
+    overflow: hidden;
+  }
+
+  .settings-detail-preview__part + .settings-detail-preview__part[data-open] .settings-detail-preview__sentence {
+    padding-top: var(--s-4);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .settings-detail-preview__part {
+      transition: none !important;
+    }
+  }
+
+  :root[data-reduce-motion='true'] .settings-detail-preview__part {
+    transition: none !important;
+  }
+}

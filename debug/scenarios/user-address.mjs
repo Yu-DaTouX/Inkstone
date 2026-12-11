@@ -19,7 +19,7 @@ export default async function run({ cdp, fake, box, check, waitFor, turn, sleep,
   })
   const patch = (value) => cdp.evaluate(`window.__yanStore.getState().patchSettings(${JSON.stringify(value)})`)
   const inputSelector = '[data-testid="v3-session-user-address"] input'
-  const switchSelector = '[data-testid="v3-session-user-address-enabled"] input'
+  const switchSelector = '[data-testid="v3-session-user-address-enabled"] [role="switch"]'
   const sidebarName = 'document.querySelector(".t3-sidebar-user__name")?.textContent'
   const sidebarAvatar = 'document.querySelector(".t3-sidebar-user__avatar img")'
   const refreshAccount = () => cdp.evaluate('window.dispatchEvent(new Event("focus"))')

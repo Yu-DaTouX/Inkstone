@@ -2,11 +2,10 @@ import { useId, type CSSProperties, type ReactElement, type ReactNode } from 're
 import { useCompactionInfo } from './use-compaction-info'
 import { useI18n } from '../../../i18n'
 import { useStore } from '../../../state/store'
-import { Button, Switch } from '../../../ui'
 import { contextUsageSummary, shortTokens } from '../../workbench/context-pane-view'
 import { autoCompactAt, DEFAULT_AUTO_COMPACT_TOKENS } from '../../../../../shared/context-limits'
 import { settingsText } from '../settings-text'
-import { SettingsGroup, SettingsReveal, SettingsRow } from '../root/controls'
+import { Button, SettingsBlockSubLine, SettingsCard, SettingsLine, SettingsSwitch } from '../coss/kit'
 import { CompactionLimitControl } from './CompactionLimitControl'
 import { useTweenedNumber } from '../root/use-tweened-number'
 import type { PiNativeSettingsState } from '../general/PiNativeSettings'
@@ -124,64 +123,72 @@ export function ContextSettings({ piNative, lede }: { piNative: PiNativeSettings
   if (autoEnabled) markers.push({ key: 'compact', at: actualAt, label: text.contextCompactAt })
 
   return (
-    <SettingsGroup title={text.groupSessionContext} description={lede} testId="v3-context-settings" className="settings-context">
-      <SettingsRow block settingId="session-compact-now" label={text.contextUsed}>
-        <ContextUsageMeter
-          tokens={contextTokens}
-          estimated={usage.estimated}
-          windowSize={contextWindow}
-          windowText={windowText}
-          usedLabel={text.contextUsed}
-          unknownText={text.contextUnknown}
-          markers={markers}
-          warnAt={autoEnabled ? actualAt : null}
-          action={
-            <Button
-              variant="secondary"
-              isDisabled={!available || busy || contextTokens === 0}
-              data-testid="v3-ctx-compact-now"
-              onPress={() => void compact()}
-            >
-              {text.contextCompactNow}
-            </Button>
-          }
-        />
-      </SettingsRow>
-
-      <SettingsRow settingId="session-auto-compact" label={text.contextAutoCompact}>
-        <Switch
-          aria-label={text.contextAutoCompact}
-          isSelected={autoEnabled}
-          isDisabled={!autoKnown}
-          onChange={toggleAutoCompaction}
-          data-testid="v3-ctx-auto-compact"
-        />
-      </SettingsRow>
-      <SettingsReveal open={autoEnabled}>
-        <SettingsRow
-          block
-          nested
-          settingId="session-compact-at"
-          label={(
-            <>
-              {text.contextCompactAt}
-              {actualLabel ? (
-                <span id={actualId} className="settings-compact-limit__actual" data-testid="v3-ctx-compact-actual">
-                  {actualLabel}
-                </span>
-              ) : null}
-            </>
-          )}
-          description={info?.projectIgnored ? text.contextProjectIgnored : undefined}
-        >
-          <CompactionLimitControl
-            label={text.contextCompactAt}
-            describedBy={actualLabel ? actualId : undefined}
-            value={compactAtValue}
-            onSave={(value) => patchSettings({ autoCompactTokens: value })}
+    <SettingsCard title={text.groupSessionContext} description={lede} testId="v3-context-settings">
+      <SettingsLine
+        block
+        settingId="session-compact-now"
+        label={text.contextUsed}
+        control={
+          <ContextUsageMeter
+            tokens={contextTokens}
+            estimated={usage.estimated}
+            windowSize={contextWindow}
+            windowText={windowText}
+            usedLabel={text.contextUsed}
+            unknownText={text.contextUnknown}
+            markers={markers}
+            warnAt={autoEnabled ? actualAt : null}
+            action={
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!available || busy || contextTokens === 0}
+                data-testid="v3-ctx-compact-now"
+                onClick={() => void compact()}
+              >
+                {text.contextCompactNow}
+              </Button>
+            }
           />
-        </SettingsRow>
-      </SettingsReveal>
-    </SettingsGroup>
+        }
+      />
+      <SettingsLine
+        settingId="session-auto-compact"
+        label={text.contextAutoCompact}
+        description={info?.projectIgnored ? text.contextProjectIgnored : undefined}
+        control={
+          <SettingsSwitch
+            label={text.contextAutoCompact}
+            checked={autoEnabled}
+            disabled={!autoKnown}
+            onChange={toggleAutoCompaction}
+            testId="v3-ctx-auto-compact"
+          />
+        }
+        subOpen={autoEnabled}
+        sub={
+          <SettingsBlockSubLine
+            settingId="session-compact-at"
+            label={
+              <>
+                {text.contextCompactAt}
+                {actualLabel ? (
+                  <span id={actualId} className="settings-compact-limit__actual" data-testid="v3-ctx-compact-actual">
+                    {actualLabel}
+                  </span>
+                ) : null}
+              </>
+            }
+          >
+            <CompactionLimitControl
+              label={text.contextCompactAt}
+              describedBy={actualLabel ? actualId : undefined}
+              value={compactAtValue}
+              onSave={(value) => patchSettings({ autoCompactTokens: value })}
+            />
+          </SettingsBlockSubLine>
+        }
+      />
+    </SettingsCard>
   )
 }

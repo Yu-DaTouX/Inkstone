@@ -1,0 +1,76 @@
+/* coss ui 组件的 Tailwind 入口：只生成 theme 和 utilities 两层，不引入 preflight，
+   以免重置仍在用 react-aria-components 的旧页面。颜色、圆角、阴影全部指向 tokens.json 生成的变量。 */
+@layer reset, theme, tokens, base, components, primitives, patterns, features, utilities;
+
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+
+/* 只扫描 coss 组件和已迁移的设置页，避免旧代码里的类名意外生成工具类 */
+@source './';
+@source '../features/settings/coss';
+
+/* coss 原版用 .dark 类；砚沿用 data-theme，OLED 由 tokens 里的 data-dark='oled' 自动切换 */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/* coss 的语义色名 → 砚令牌。只定义 --color-*，不覆盖砚自己的 --accent（蓝）和 --muted */
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--fg);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--fg);
+  --color-popover: var(--surface-3);
+  --color-popover-foreground: var(--fg);
+  --color-primary: var(--btn-primary);
+  --color-primary-foreground: var(--on-btn-primary);
+  --color-secondary: var(--hover);
+  --color-secondary-foreground: var(--fg);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--fg2);
+  --color-accent: var(--hover);
+  --color-accent-foreground: var(--fg);
+  --color-destructive: var(--fail);
+  --color-destructive-foreground: var(--fail-t);
+  --color-info: var(--accent);
+  --color-info-foreground: var(--accent-t);
+  --color-success: var(--ok);
+  --color-success-foreground: var(--ok-t);
+  --color-warning: var(--ask);
+  --color-warning-foreground: var(--ask);
+  --color-border: var(--line);
+  --color-input: var(--line2);
+  --color-ring: var(--accent);
+  --radius-sm: var(--r-xs);
+  --radius-md: var(--r-sm);
+  --radius-lg: var(--r-md);
+  --radius-xl: var(--r-lg);
+  --radius-2xl: var(--r-xl);
+  /* 四级阴影：0 平铺 / 1 静止卡片 / 2 菜单浮层 / 3 对话框 */
+  --shadow-e1: var(--shadow-card);
+  --shadow-e2: var(--shadow-pop);
+  --shadow-e3: var(--shadow-dialog);
+  --font-sans: var(--font-ui);
+}
+
+/* coss 的 input.tsx 直接读 var(--foreground) */
+@layer tokens {
+  :root {
+    --foreground: var(--fg);
+  }
+}
+
+/* 不加载 Tailwind preflight，边框默认色只在 coss 范围内补上 */
+@layer base {
+  :where([data-coss], [data-coss] *, [data-slot='select-positioner'] *),
+  :where([data-coss], [data-coss] *, [data-slot='select-positioner'] *)::before,
+  :where([data-coss], [data-coss] *, [data-slot='select-positioner'] *)::after {
+    border-color: var(--color-border);
+  }
+}
+
+/* 应用里的「减少动效」：coss 组件的过渡一并关掉（系统设置由 motion-reduce 变体处理） */
+@layer base {
+  :root[data-reduce-motion='true'] :where([data-coss], [data-coss] *, [data-slot='select-positioner'] *) {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
+}
