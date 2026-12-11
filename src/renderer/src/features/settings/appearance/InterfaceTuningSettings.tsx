@@ -21,9 +21,8 @@ import {
   type WindowGlass
 } from '../../../../../shared/appearance'
 import { useStore } from '../../../state/store'
-import { Switch } from '../../../ui'
 import { fileViewSettingsStore } from '../../preview/use-file-view-settings'
-import { Segmented, SettingsGroup, SettingsRange, SettingsRow, type RangeUnit } from '../root/controls'
+import { SettingsCard, SettingsLine, SettingsSelect, SettingsSlider, SettingsSubLine, SettingsSwitch } from '../coss/kit'
 import { WindowGradientSettings } from './WindowGradientSettings'
 import { applyAppearanceV3 } from '../../../lib/appearance-v3'
 
@@ -114,9 +113,8 @@ function reportSaveFailure(error: unknown): void {
   useStore.getState().notify('error', error instanceof Error ? error.message : String(error))
 }
 
-function SliderRow({ settingKey, label, description, min, max, step, fallback, format, unit, resetLabel }: {
+function SliderRow({ settingKey, label, description, min, max, step, fallback, format, resetLabel, nested }: {
   settingKey: NumberKey
-  unit: RangeUnit
   label: string
   description: string
   min: number
@@ -125,6 +123,7 @@ function SliderRow({ settingKey, label, description, min, max, step, fallback, f
   fallback: number
   format: (value: number) => string
   resetLabel: string
+  nested?: boolean
 }): ReactElement {
   const saved = useStore((s) => s.settings?.[settingKey])
   const patchSettings = useStore((s) => s.patchSettings)
@@ -146,23 +145,24 @@ function SliderRow({ settingKey, label, description, min, max, step, fallback, f
       reportSaveFailure(error)
     })
   }
-  return (
-    <SettingsRow settingId={SETTING_IDS[settingKey]} label={label} description={description}>
-      <SettingsRange
-        label={label}
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        format={format}
-        unit={unit}
-        onChange={preview}
-        onChangeEnd={save}
-        reset={saved !== undefined ? { label: resetLabel, onPress: () => save(undefined), testId: `v3-reset-${settingKey}` } : undefined}
-        testId={`v3-slider-${settingKey}`}
-      />
-    </SettingsRow>
+  const slider = (
+    <SettingsSlider
+      label={label}
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      format={format}
+      peek
+      onChange={preview}
+      onChangeEnd={save}
+      reset={{ label: resetLabel, hidden: saved === undefined, onPress: () => save(undefined), testId: `v3-reset-${settingKey}` }}
+      testId={`v3-slider-${settingKey}`}
+    />
   )
+  return nested
+    ? <SettingsSubLine settingId={SETTING_IDS[settingKey]} label={label} description={description} fill control={slider} />
+    : <SettingsLine settingId={SETTING_IDS[settingKey]} label={label} description={description} fill control={slider} />
 }
 
 export function InterfaceTuningSettings(): ReactElement {
@@ -178,35 +178,45 @@ export function InterfaceTuningSettings(): ReactElement {
     void patchSettings({ codeWrap: next ? undefined : false }).catch(reportSaveFailure)
   }
   return (
-    <SettingsGroup title={text.group}>
-      <SettingsRow settingId="appearance-window-glass" label={text.window} description={text.windowDesc}>
-        <Segmented
-          label={text.window}
-          value={windowGlass}
-          options={[
-            { value: 'side', label: text.windowSide, testId: 'v3-window-glass-side' },
-            { value: 'full', label: text.windowFull, testId: 'v3-window-glass-full' },
-            { value: 'gradient', label: text.windowGradient, testId: 'v3-window-glass-gradient' },
-            { value: 'off', label: text.windowOff, testId: 'v3-window-glass-off' }
-          ]}
-          onChange={(next) => void patchSettings({ windowGlass: next === WINDOW_GLASS_DEFAULT ? undefined : next }).catch(reportSaveFailure)}
-        />
-      </SettingsRow>
-      {windowGlass !== 'off' ? (
-        <SliderRow
-          settingKey="windowGlassOpacity"
-          label={text.windowOpacity}
-          description={text.windowOpacityDesc}
-          min={WINDOW_GLASS_OPACITY_MIN}
-          max={WINDOW_GLASS_OPACITY_MAX}
-          step={5}
-          fallback={WINDOW_GLASS_OPACITY_DEFAULT}
-          format={(value) => `${value}%`}
-          unit="percent"
-          resetLabel={text.reset(text.windowOpacity)}
-        />
-      ) : null}
-      {windowGlass === 'gradient' ? <WindowGradientSettings /> : null}
+    <SettingsCard title={text.group}>
+      <SettingsLine
+        settingId="appearance-window-glass"
+        label={text.window}
+        description={text.windowDesc}
+        fill
+        control={
+          <SettingsSelect
+            label={text.window}
+            value={windowGlass}
+            testId="v3-window-glass"
+            options={[
+              { value: 'side', label: text.windowSide, testId: 'v3-window-glass-side' },
+              { value: 'full', label: text.windowFull, testId: 'v3-window-glass-full' },
+              { value: 'gradient', label: text.windowGradient, testId: 'v3-window-glass-gradient' },
+              { value: 'off', label: text.windowOff, testId: 'v3-window-glass-off' }
+            ]}
+            onChange={(next) => void patchSettings({ windowGlass: next === WINDOW_GLASS_DEFAULT ? undefined : next }).catch(reportSaveFailure)}
+          />
+        }
+        subOpen={windowGlass !== 'off'}
+        sub={
+          <>
+            <SliderRow
+              nested
+              settingKey="windowGlassOpacity"
+              label={text.windowOpacity}
+              description={text.windowOpacityDesc}
+              min={WINDOW_GLASS_OPACITY_MIN}
+              max={WINDOW_GLASS_OPACITY_MAX}
+              step={5}
+              fallback={WINDOW_GLASS_OPACITY_DEFAULT}
+              format={(value) => `${value}%`}
+              resetLabel={text.reset(text.windowOpacity)}
+            />
+            {windowGlass === 'gradient' ? <WindowGradientSettings /> : null}
+          </>
+        }
+      />
       <SliderRow
         settingKey="glassOpacity"
         label={text.glass}
@@ -216,7 +226,6 @@ export function InterfaceTuningSettings(): ReactElement {
         step={5}
         fallback={GLASS_OPACITY_DEFAULT}
         format={(value) => `${value}%`}
-        unit="percent"
         resetLabel={text.reset(text.glass)}
       />
       <SliderRow
@@ -228,7 +237,6 @@ export function InterfaceTuningSettings(): ReactElement {
         step={5}
         fallback={light ? SESSIONBAR_OPACITY_DEFAULT.light : SESSIONBAR_OPACITY_DEFAULT.dark}
         format={(value) => `${value}%`}
-        unit="percent"
         resetLabel={text.reset(text.sessionBar)}
       />
       <SliderRow
@@ -240,20 +248,27 @@ export function InterfaceTuningSettings(): ReactElement {
         step={5}
         fallback={CONTRAST_DEFAULT}
         format={(value) => `${value}%`}
-        unit="percent"
         resetLabel={text.reset(text.contrast)}
       />
-      <SettingsRow settingId="appearance-code-wrap" label={text.wrap} description={text.wrapDesc}>
-        <Switch aria-label={text.wrap} isSelected={codeWrap} onChange={setWrap} data-testid="v3-code-wrap-toggle" />
-      </SettingsRow>
-      <SettingsRow settingId="appearance-diff-whitespace" label={text.whitespace} description={text.whitespaceDesc}>
-        <Switch
-          aria-label={text.whitespace}
-          isSelected={ignoreWhitespace}
-          onChange={(next) => void patchSettings({ diffIgnoreWhitespace: next }).catch(reportSaveFailure)}
-          data-testid="v3-diff-whitespace-toggle"
-        />
-      </SettingsRow>
+      <SettingsLine
+        settingId="appearance-code-wrap"
+        label={text.wrap}
+        description={text.wrapDesc}
+        control={<SettingsSwitch label={text.wrap} checked={codeWrap} onChange={setWrap} testId="v3-code-wrap-toggle" />}
+      />
+      <SettingsLine
+        settingId="appearance-diff-whitespace"
+        label={text.whitespace}
+        description={text.whitespaceDesc}
+        control={
+          <SettingsSwitch
+            label={text.whitespace}
+            checked={ignoreWhitespace}
+            onChange={(next) => void patchSettings({ diffIgnoreWhitespace: next }).catch(reportSaveFailure)}
+            testId="v3-diff-whitespace-toggle"
+          />
+        }
+      />
       <SliderRow
         settingKey="panelMotionMs"
         label={text.panel}
@@ -263,9 +278,8 @@ export function InterfaceTuningSettings(): ReactElement {
         step={50}
         fallback={PANEL_MOTION_DEFAULT}
         format={(value) => (value === 0 ? text.instant : `${value}ms`)}
-        unit="ms"
         resetLabel={text.reset(text.panel)}
       />
-    </SettingsGroup>
+    </SettingsCard>
   )
 }
