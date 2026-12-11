@@ -1,5 +1,5 @@
-import { readFile } from 'node:fs/promises'
 import { runSuite } from './lib/test-suite.mjs'
+import { readFile } from 'node:fs/promises'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { tabFaviconCandidates, decodeImageDataUrl, createTabFaviconLoader } = await compile('src/main/browser/tab-favicon.ts', { external: ['electron'] })
