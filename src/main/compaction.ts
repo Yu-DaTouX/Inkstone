@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { PI_AGENT_DIR } from './paths'
 import { autoCompactAt } from '../shared/context-limits'
@@ -31,14 +31,21 @@ async function readJson(p: string): Promise<unknown> {
   }
 }
 
-export function explicitProjectTrust(trustRaw: unknown, cwd: string): boolean | null {
+export interface ProjectTrustMatch {
+  key: string
+  trusted: boolean
+  // cwd 比命中的条目深几层，0 表示条目就是 cwd 本身
+  distance: number
+}
+
+export function explicitProjectTrustMatch(trustRaw: unknown, cwd: string): ProjectTrustMatch | null {
   if (!trustRaw || typeof trustRaw !== 'object' || Array.isArray(trustRaw)) return null
   const table = trustRaw as Record<string, unknown>
   const norm = (p: string): string => p.replace(/[\\/]+/g, '/').replace(/\/+$/, '').toLowerCase()
   let cur = norm(cwd)
-  for (;;) {
+  for (let distance = 0; ; distance += 1) {
     for (const [key, value] of Object.entries(table)) {
-      if (norm(key) === cur) return value === true
+      if (norm(key) === cur) return { key, trusted: value === true, distance }
     }
     const idx = cur.lastIndexOf('/')
     if (idx <= 0) return null
@@ -46,8 +53,24 @@ export function explicitProjectTrust(trustRaw: unknown, cwd: string): boolean | 
   }
 }
 
-export function projectTrustedFrom(trustRaw: unknown, cwd: string, defaultTrust?: unknown): boolean {
-  return explicitProjectTrust(trustRaw, cwd) ?? defaultTrust === 'always'
+// 同一目录可能有原路径和真实路径（符号链接、联接）两种写法：取离目录最近的那条，一样近时取不信任
+export function closestProjectTrustMatch<T extends { trusted: boolean; distance: number }>(matches: readonly (T | null)[]): T | null {
+  let best: T | null = null
+  for (const match of matches) {
+    if (!match) continue
+    if (!best || match.distance < best.distance || (match.distance === best.distance && !match.trusted)) best = match
+  }
+  return best
+}
+
+export function explicitProjectTrust(trustRaw: unknown, cwd: string, realCwd?: string): boolean | null {
+  const matches = [explicitProjectTrustMatch(trustRaw, cwd)]
+  if (realCwd && realCwd !== cwd) matches.push(explicitProjectTrustMatch(trustRaw, realCwd))
+  return closestProjectTrustMatch(matches)?.trusted ?? null
+}
+
+export function projectTrustedFrom(trustRaw: unknown, cwd: string, defaultTrust?: unknown, realCwd?: string): boolean {
+  return explicitProjectTrust(trustRaw, cwd, realCwd) ?? defaultTrust === 'always'
 }
 
 export async function compactionInfo(cwd: string, contextWindow: number, inkstoneCap?: number): Promise<CompactionInfo> {
@@ -55,17 +78,18 @@ export async function compactionInfo(cwd: string, contextWindow: number, inkston
   const projFile = join(cwd, '.pi', 'settings.json')
   const trustFile = join(PI_AGENT_DIR, 'trust.json')
 
-  const [userRaw, projRaw, trustRaw] = await Promise.all([
+  const [userRaw, projRaw, trustRaw, realCwd] = await Promise.all([
     readJson(userFile),
     readJson(projFile),
-    readJson(trustFile)
+    readJson(trustFile),
+    realpath(cwd).catch(() => cwd)
   ])
   const fromUser = pick((userRaw as { compaction?: unknown })?.compaction, DEFAULTS)
 
   const projCompaction = (projRaw as { compaction?: unknown } | null)?.compaction
   const hasProjCompaction =
     !!projCompaction && typeof projCompaction === 'object' && Object.keys(projCompaction).length > 0
-  const trusted = hasProjCompaction ? projectTrustedFrom(trustRaw, cwd, (userRaw as { defaultProjectTrust?: unknown } | null)?.defaultProjectTrust) : false
+  const trusted = hasProjCompaction ? projectTrustedFrom(trustRaw, cwd, (userRaw as { defaultProjectTrust?: unknown } | null)?.defaultProjectTrust, realCwd) : false
   const honored = hasProjCompaction && trusted
 
   const effective = honored ? pick(projCompaction, fromUser) : fromUser

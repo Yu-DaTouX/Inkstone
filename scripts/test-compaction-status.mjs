@@ -345,4 +345,8 @@ export function runCompactionStatusTests(ok, mod, view) {
   ok(projectTrustedFrom({}, 'C:/work/proj') === false, '没有 trust.json / 空表 → 未信任')
   ok(projectTrustedFrom(null, 'C:/work/proj') === false, 'trust.json 读不到 → 未信任（宁可不那么肯定）')
   ok(projectTrustedFrom([], 'C:/work/proj') === false, 'trust.json 是数组（脏数据）→ 未信任')
+  ok(projectTrustedFrom({ 'd:/real/clone': false }, 'C:/link/clone', 'always', 'D:/real/clone') === false, '经链接打开时按真实路径记下的不信任仍生效，不落到默认信任')
+  ok(projectTrustedFrom({ 'c:/link': true, 'd:/real/clone': false }, 'C:/link/clone', undefined, 'D:/real/clone') === false, '链接路径上层的信任盖不过真实路径上更近的不信任')
+  ok(projectTrustedFrom({ 'd:/real/clone': true }, 'C:/link/clone', undefined, 'D:/real/clone') === true, '按真实路径信任过的目录经链接打开也算信任')
+  ok(projectTrustedFrom({ 'c:/link': true, 'd:/real': false }, 'C:/link/clone', undefined, 'D:/real/clone') === false, '两边一样近时取不信任')
 }

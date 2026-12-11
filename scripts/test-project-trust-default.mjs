@@ -51,6 +51,8 @@ try {
   const viaLink = await mod.trustStatus(join(linked, 'clone'))
   assert.equal(viaLink.trusted, false, '经符号链接打开的克隆目录仍是不信任')
   assert.notEqual(viaLink.entry, null, '经符号链接打开时也能找到按真实路径记下的条目，自动信任不会覆盖它')
+  table({ [realpathSync(linked)]: true, [linked]: true, [realpathSync(realClone)]: false })
+  assert.equal((await mod.trustStatus(join(linked, 'clone'))).trusted, false, '链接路径上层的信任盖不过克隆目录自己的不信任')
   table({ [realpathSync(realClone)]: true })
   assert.equal((await mod.trustStatus(join(linked, 'clone'))).trusted, true, '按真实路径信任过的目录经链接打开也算信任')
   console.log('project trust default: ok')
