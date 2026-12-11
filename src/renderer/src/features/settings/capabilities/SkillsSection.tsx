@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from 'rea
 import { useT } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import type { CapabilitySettingsSnapshot, CapabilitySkillSettingView, ManagedSkillAction } from '../../../../../shared/ipc'
-import { Button, Switch } from '../../../ui'
+import { FolderOpen, Pin, RefreshCw, Trash2 } from '../../../ui/icons'
+import { SettingsSwitch } from '../coss/kit'
 import { fillCapsText, useCapsText } from './text'
 import { useConfirm } from './confirm'
 import { runConfirmedOperation } from './operation-state'
-import { Empty, Entry, Group, ListSkeleton, Panel, Warn } from './parts'
+import { Done, Empty, Entry, Group, IconAction, ListSkeleton, Panel, SubGroup, Warn } from './rows'
 import { groupSkills } from './model'
 
 export function SkillsSection(): ReactElement {
@@ -122,101 +123,75 @@ export function SkillsSection(): ReactElement {
   return (
     <Panel label={t('cap.skillsTitle')}>
       {error ? <Warn>{`${text('loadFailed')}: ${error}`}</Warn> : null}
-      {notice ? (
-        <p className="caps-result" role="status" data-testid="caps-skill-notice">
-          {notice}
-        </p>
-      ) : null}
 
       <Group
         title={t('cap.skillsTitle')}
         desc={t('cap.skillsDesc')}
         settingId="caps-skills"
         actions={
-          <Button variant="secondary" isPending={loading} onPress={() => void refresh()} data-testid="caps-skills-reload">
-            {text('sectionReload')}
-          </Button>
+          <IconAction label={text('sectionReload')} icon={RefreshCw} busy={loading} disabled={loading} onClick={() => void refresh()} testId="caps-skills-reload" />
         }
       >
+        {notice ? (
+          <div className="px-4 py-2.5">
+            <Done testId="caps-skill-notice">{notice}</Done>
+          </div>
+        ) : null}
         {loading && !snapshot ? (
           <ListSkeleton />
         ) : groups.length === 0 ? (
           <Empty>{t('cap.emptySkills')}</Empty>
         ) : (
           groups.map((group) => (
-            <section className="caps-subgroup" key={group.origin} data-testid={`caps-skills-${group.origin}`}>
-              <h4 className="caps-subgroup-title">{t(`cap.skillOrigin.${group.origin}` as 'cap.skillOrigin.other')}</h4>
-              <div className="caps-list">
-                {group.skills.map((skill) => {
-                  const metaParts = [
-                    skill.acquired && group.origin === 'user' ? t('cap.skillAcquired') : null,
-                    skill.enabled === false ? text('skillDisabled') : null,
-                    skill.sourceUrl ? skill.sourceUrl.replace(/^https?:\/\//, '') : null
-                  ]
-                  return (
-                    <Entry
-                      key={skill.id}
-                      testId="caps-skill"
-                      name={skill.title}
-                      nameTitle={skill.title}
-                      control={
-                        skill.manage && group.origin !== 'session' ? (
-                          <Switch
-                            aria-label={fillCapsText(text('skillToggleLabel'), { name: skill.title })}
-                            isSelected={skill.enabled !== false}
-                            isDisabled={busySkill === skill.id}
-                            onChange={(next) => void manage(next ? 'enable' : 'disable', skill)}
-                            data-testid="caps-skill-toggle"
-                          />
-                        ) : null
-                      }
-                      meta={metaParts}
-                      metaTitle={[skill.description, skill.sourceUrl].filter(Boolean).join('\n') || undefined}
-                      actions={
-                        group.origin === 'session' ? (
-                          <>
-                            <Button
-                              variant="secondary"
-                              isDisabled={busySkill === skill.id}
-                              onPress={() => void act('promote', skill)}
-                              data-testid="caps-skill-promote"
-                            >
-                              {t('cap.skillPromote')}
-                            </Button>
-                            <Button
-                              variant="danger"
-                              isDisabled={busySkill === skill.id}
-                              onPress={() => void act('remove', skill)}
-                              data-testid="caps-skill-remove"
-                            >
-                              {t('cap.skillRemove')}
-                            </Button>
-                          </>
-                        ) : (
-                          <>
-                            {skill.location ? (
-                              <Button variant="secondary" onPress={() => void reveal(skill)} data-testid="caps-skill-reveal">
-                                {text('skillReveal')}
-                              </Button>
-                            ) : null}
-                            {skill.manage ? (
-                              <Button
-                                variant="danger"
-                                isDisabled={busySkill === skill.id}
-                                onPress={() => void manage('trash', skill)}
-                                data-testid="caps-skill-trash"
-                              >
-                                {text('skillTrash')}
-                              </Button>
-                            ) : null}
-                          </>
-                        )
-                      }
-                    />
-                  )
-                })}
-              </div>
-            </section>
+            <SubGroup key={group.origin} title={t(`cap.skillOrigin.${group.origin}` as 'cap.skillOrigin.other')} testId={`caps-skills-${group.origin}`}>
+              {group.skills.map((skill) => {
+                const busy = busySkill === skill.id
+                const metaParts = [
+                  skill.acquired && group.origin === 'user' ? t('cap.skillAcquired') : null,
+                  skill.enabled === false ? text('skillDisabled') : null,
+                  skill.description,
+                  skill.sourceUrl ? skill.sourceUrl.replace(/^https?:\/\//, '') : null
+                ]
+                return (
+                  <Entry
+                    key={skill.id}
+                    testId="caps-skill"
+                    name={skill.title}
+                    nameTitle={skill.title}
+                    control={
+                      skill.manage && group.origin !== 'session' ? (
+                        <SettingsSwitch
+                          label={fillCapsText(text('skillToggleLabel'), { name: skill.title })}
+                          checked={skill.enabled !== false}
+                          disabled={busy}
+                          onChange={(next) => void manage(next ? 'enable' : 'disable', skill)}
+                          testId="caps-skill-toggle"
+                        />
+                      ) : null
+                    }
+                    meta={metaParts}
+                    metaTitle={[skill.description, skill.sourceUrl].filter(Boolean).join('\n') || undefined}
+                    actions={
+                      group.origin === 'session' ? (
+                        <>
+                          <IconAction label={t('cap.skillPromote')} icon={Pin} disabled={busy} onClick={() => void act('promote', skill)} testId="caps-skill-promote" />
+                          <IconAction label={t('cap.skillRemove')} icon={Trash2} danger disabled={busy} onClick={() => void act('remove', skill)} testId="caps-skill-remove" />
+                        </>
+                      ) : (
+                        <>
+                          {skill.location ? (
+                            <IconAction label={text('skillReveal')} icon={FolderOpen} onClick={() => void reveal(skill)} testId="caps-skill-reveal" />
+                          ) : null}
+                          {skill.manage ? (
+                            <IconAction label={text('skillTrash')} icon={Trash2} danger disabled={busy} onClick={() => void manage('trash', skill)} testId="caps-skill-trash" />
+                          ) : null}
+                        </>
+                      )
+                    }
+                  />
+                )
+              })}
+            </SubGroup>
           ))
         )}
       </Group>

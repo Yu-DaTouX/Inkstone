@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import type { PromptTemplateDirectories } from '../../../../../shared/ipc'
 import { useStore } from '../../../state/store'
-import { FolderOpen } from '../../../ui/icons'
-import { Button, IconButton } from '../../../ui'
+import { FolderOpen, Plus, RefreshCw } from '../../../ui/icons'
 import { useCapsText } from './text'
-import { Empty, Entry, Group, Meta, Panel, Warn } from './parts'
+import { Empty, Entry, Group, IconAction, MainAction, Panel, SubGroup, Warn } from './rows'
 import { promptCommands } from './model'
 import { PromptTemplateForm } from './PromptTemplateForm'
 
@@ -57,6 +56,16 @@ export function PromptsSection(): ReactElement {
     }
   }
 
+  const [refreshing, setRefreshing] = useState(false)
+  const refreshAll = async (): Promise<void> => {
+    setRefreshing(true)
+    try {
+      await Promise.all([reloadCommands(), readDirectories()])
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
   return (
     <Panel label={text('prompts')}>
       <Group
@@ -65,51 +74,35 @@ export function PromptsSection(): ReactElement {
         settingId="caps-prompts"
         actions={
           <>
-            <Button
-              variant="primary"
-              isDisabled={!!opening}
-              onPress={() => setCreating(true)}
-              data-testid="caps-prompts-create"
-            >
+            <IconAction label={text('promptsRefresh')} icon={RefreshCw} busy={refreshing} disabled={!!opening || refreshing} onClick={() => void refreshAll()} testId="caps-prompts-reload" />
+            <MainAction icon={Plus} disabled={!!opening} onClick={() => setCreating(true)} testId="caps-prompts-create">
               {text('promptCreate')}
-            </Button>
-            <Button
-              variant="secondary"
-              isDisabled={!!opening}
-              onPress={() => void Promise.all([reloadCommands(), readDirectories()])}
-              data-testid="caps-prompts-reload"
-            >
-              {text('promptsRefresh')}
-            </Button>
+            </MainAction>
           </>
         }
       >
-        {error ? <Warn>{error}</Warn> : null}
+        {error ? <div className="px-4 py-3"><Warn>{error}</Warn></div> : null}
         {directories ? (
-          <div className="caps-list" data-testid="caps-prompt-directories">
+          <div className="flex flex-col divide-y divide-border" data-testid="caps-prompt-directories">
             {(['user', 'project'] as const).map((scope) => {
               const path = directories[scope]
               return path ? (
                 <Entry
                   key={scope}
                   name={text(scope === 'user' ? 'promptUserDirectory' : 'promptProjectDirectory')}
+                  meta={[<span key="path" className="font-mono">{path}</span>]}
+                  metaTitle={path}
                   control={
-                    <IconButton
-                      size="sm"
-                      aria-label={text('promptOpenDirectory')}
-                      isPending={opening === path}
-                      isDisabled={!!opening}
-                      onPress={() => void openDirectory(path)}
-                      data-testid={`caps-prompts-open-${scope}`}
-                    >
-                      <FolderOpen size={14} aria-hidden />
-                    </IconButton>
+                    <IconAction
+                      label={text('promptOpenDirectory')}
+                      icon={FolderOpen}
+                      busy={opening === path}
+                      disabled={!!opening}
+                      onClick={() => void openDirectory(path)}
+                      testId={`caps-prompts-open-${scope}`}
+                    />
                   }
-                >
-                  <Meta>
-                    {path}
-                  </Meta>
-                </Entry>
+                />
               ) : null
             })}
           </div>
@@ -119,7 +112,7 @@ export function PromptsSection(): ReactElement {
         ) : prompts.length === 0 ? (
           <Empty>{text('promptsEmpty')}</Empty>
         ) : (
-          <div className="caps-list" data-testid="caps-prompts-list">
+          <SubGroup title={text('promptsLoaded')} testId="caps-prompts-list">
             {prompts.map((command) => {
               const metaParts = [
                 command.hiddenInMenu ? text('promptHiddenTag') : null,
@@ -137,7 +130,7 @@ export function PromptsSection(): ReactElement {
                 />
               )
             })}
-          </div>
+          </SubGroup>
         )}
       </Group>
       {creating ? (

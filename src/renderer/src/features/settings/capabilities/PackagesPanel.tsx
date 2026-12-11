@@ -6,11 +6,12 @@ import type {
   PackageEntryView,
   PackageListingView
 } from '../../../../../shared/ipc'
-import { Badge, Button, Checkbox, Skeleton, TextField } from '../../../ui'
+import { ChevronDown, CloudDownload, Download, Trash2 } from '../../../ui/icons'
+import { Button, Input, SettingsLine, SettingsSwitch } from '../coss/kit'
 import { useCapsText } from './text'
 import { useConfirm } from './confirm'
 import { createOperationTracker, runGuardedOperation, type OperationTracker } from './operation-state'
-import { Empty, Entry, Group, Meta, Note, Warn } from './parts'
+import { Done, Empty, Entry, Group, IconAction, ListSkeleton, Raw, Warn } from './rows'
 
 type PackageActionKind = 'install' | 'remove' | 'update'
 
@@ -41,7 +42,6 @@ export function PackagesPanel({
   const [source, setSource] = useState(initialSource)
   const [local, setLocal] = useState(false)
   const [showRaw, setShowRaw] = useState(false)
-  const [openDetail, setOpenDetail] = useState('')
   const mounted = useRef(true)
   const generation = useRef(0)
   const tracker = useRef<OperationTracker>(createOperationTracker()).current
@@ -142,17 +142,21 @@ export function PackagesPanel({
 
   const resultBlock = (
     <>
-      {staleNotice ? <Warn>{staleNotice}</Warn> : null}
+      {staleNotice ? <div className="px-4 py-3"><Warn>{staleNotice}</Warn></div> : null}
       {result ? (
-        <div className="caps-result" data-testid="caps-pkg-result">
-          <Badge tone={result.ok ? 'run' : 'fail'}>{result.ok ? t(RESULT_LABEL[resultKind]) : t('pkg.failed')}</Badge>
-          <Meta>{result.ok ? (result.output ?? 'ok') : (result.error ?? t('pkg.failed'))}</Meta>
+        <div className="flex flex-col gap-2 px-4 py-3" data-testid="caps-pkg-result" data-ok={result.ok ? '1' : '0'}>
+          {result.ok ? (
+            <Done>{`${t(RESULT_LABEL[resultKind])} · ${result.output ?? 'ok'}`}</Done>
+          ) : (
+            <Warn>{`${t('pkg.failed')} · ${result.error ?? t('pkg.failed')}`}</Warn>
+          )}
           {result.detail ? (
             <>
-              <Button variant="plain" flush onPress={() => setShowRaw((value) => !value)} data-testid="caps-pkg-detail-toggle">
+              <Button variant="ghost" size="sm" className="self-start" aria-expanded={showRaw} onClick={() => setShowRaw((value) => !value)} data-testid="caps-pkg-detail-toggle">
+                <ChevronDown className={showRaw ? 'size-3.5 rotate-180 transition-transform motion-reduce:transition-none' : 'size-3.5 transition-transform motion-reduce:transition-none'} aria-hidden="true" />
                 {showRaw ? t('pkg.hideRaw') : t('pkg.showRaw')}
               </Button>
-              {showRaw ? <pre className="caps-raw">{result.detail}</pre> : null}
+              {showRaw ? <Raw>{result.detail}</Raw> : null}
             </>
           ) : null}
         </div>
@@ -161,60 +165,59 @@ export function PackagesPanel({
   )
 
   if (mode === 'install') {
+    const canInstall = !busy && !!source.trim()
     return (
-      <Group title={t('pkg.install')} desc={t('pkg.installDesc')} settingId="caps-market-install">
-        {note ? <Note>{note}</Note> : null}
-        <div className="caps-field">
-          <TextField
-            aria-label={t('pkg.install')}
-            className="caps-field-input"
-            value={source}
-            onChange={setSource}
-            placeholder="npm:pi-zh-cn"
-            data-testid="caps-pkg-source"
-          />
-          <Checkbox isSelected={local} onChange={setLocal} data-testid="caps-pkg-local">
-            {t('pkg.local')}
-          </Checkbox>
-          <Button
-            variant="primary"
-            isDisabled={!!busy || !source.trim()}
-            onPress={() => void run('install', source.trim(), local)}
-            data-testid="caps-pkg-install-btn"
-          >
-            {busy.startsWith('install') ? t('pkg.working') : t('pkg.installBtn')}
-          </Button>
-        </div>
-        <Meta title={t('pkg.location', { dir: listing?.agentDir ?? '—' })}>
-          {t('pkg.location', { dir: listing?.agentDir ?? '—' })}
-        </Meta>
+      <Group title={t('pkg.install')} desc={note} settingId="caps-market-install">
+        <SettingsLine
+          label={text('installSource')}
+          description={<span className="block truncate" title={t('pkg.location', { dir: listing?.agentDir ?? '—' })}>{t('pkg.installDesc')}</span>}
+          control={
+            <form
+              className="flex w-full items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (canInstall) void run('install', source.trim(), local)
+              }}
+            >
+              <Input
+                size="sm"
+                aria-label={t('pkg.install')}
+                className="min-w-0 flex-1"
+                value={source}
+                onValueChange={setSource}
+                placeholder="npm:pi-zh-cn"
+                data-testid="caps-pkg-source"
+              />
+              <Button type="submit" variant="outline" size="sm" disabled={!canInstall} loading={busy.startsWith('install')} data-testid="caps-pkg-install-btn">
+                <Download className="size-3.5" aria-hidden="true" />
+                {t('pkg.installBtn')}
+              </Button>
+            </form>
+          }
+          fill
+        />
+        <SettingsLine
+          label={t('pkg.local')}
+          control={<SettingsSwitch label={t('pkg.local')} checked={local} onChange={setLocal} testId="caps-pkg-local" />}
+        />
         {resultBlock}
       </Group>
     )
   }
 
   return (
-    <Group title={t('pkg.installed')} desc={t('pkg.location', { dir: listing?.agentDir ?? '—' })} settingId="caps-extensions">
-      {note ? <Note>{note}</Note> : null}
+    <Group title={t('pkg.installed')} desc={note ?? t('pkg.location', { dir: listing?.agentDir ?? '—' })} settingId="caps-extensions">
       {!listing ? (
-        <div className="caps-list" aria-hidden="true">
-          <div className="caps-item caps-item--skeleton">
-            <Skeleton className="caps-skel caps-skel--title" />
-          </div>
-        </div>
+        <ListSkeleton rows={1} />
       ) : listing.entries.length === 0 ? (
         <Empty>{listing.ok === false ? (listing.error ?? t('pkg.listFailed')) : t('pkg.empty')}</Empty>
       ) : (
-        <div className="caps-list" data-testid="caps-pkg-list">
+        <div className="flex flex-col divide-y divide-border" data-testid="caps-pkg-list">
           {listing.entries.map((entry) => (
             <PackageItem
               key={`${entry.scope}:${entry.source}`}
               entry={entry}
               busy={!!busy}
-              open={openDetail === `${entry.scope}:${entry.source}`}
-              onToggle={() =>
-                setOpenDetail((value) => (value === `${entry.scope}:${entry.source}` ? '' : `${entry.scope}:${entry.source}`))
-              }
               onRun={(kind) => void run(kind, entry.source, entry.scope === 'project')}
             />
           ))}
@@ -228,52 +231,40 @@ export function PackagesPanel({
 function PackageItem({
   entry,
   busy,
-  open,
-  onToggle,
   onRun
 }: {
   entry: PackageEntryView
   busy: boolean
-  open: boolean
-  onToggle: () => void
   onRun: (kind: 'update' | 'remove') => void
 }): ReactElement {
   const t = useT()
   const text = useCapsText()
+  const repo = entry.repository?.replace(/^git\+/, '').replace(/\.git$/, '')
   return (
     <Entry
       testId="caps-pkg-item"
       name={entry.name}
       nameTitle={entry.name}
+      href={repo && /^https?:\/\//.test(repo) ? repo : undefined}
       meta={[
         entry.scope === 'project' ? t('pkg.scopeProject') : t('pkg.scopeUser'),
         entry.version,
-        entry.installed ? null : t('pkg.missing')
+        entry.installed ? null : t('pkg.missing'),
+        entry.description
       ]}
+      metaTitle={[
+        entry.description ?? t('pkg.noDesc'),
+        t('pkg.sourceLine', { src: entry.source }),
+        entry.repository ? t('pkg.repoLine', { url: entry.repository }) : null,
+        entry.license ? t('pkg.licenseLine', { license: entry.license }) : null,
+        text('installedNotLoaded')
+      ].filter(Boolean).join('\n')}
       actions={
         <>
-          <Button variant="ghost" onPress={onToggle} data-testid="caps-pkg-detail">
-            {open ? t('pkg.hideDetail') : t('pkg.detail')}
-          </Button>
-          <Button variant="secondary" isDisabled={busy} onPress={() => onRun('update')} data-testid="caps-pkg-update">
-            {t('pkg.update')}
-          </Button>
-          <Button variant="danger" isDisabled={busy} onPress={() => onRun('remove')} data-testid="caps-pkg-remove">
-            {t('pkg.remove')}
-          </Button>
+          <IconAction label={t('pkg.update')} icon={CloudDownload} disabled={busy} onClick={() => onRun('update')} testId="caps-pkg-update" />
+          <IconAction label={t('pkg.remove')} icon={Trash2} danger disabled={busy} onClick={() => onRun('remove')} testId="caps-pkg-remove" />
         </>
       }
-    >
-      {open ? (
-        <div className="caps-detail" data-testid="caps-pkg-detail-body">
-          <Meta>{entry.description ?? t('pkg.noDesc')}</Meta>
-          <Meta>{t('pkg.sourceLine', { src: entry.source })}</Meta>
-          {entry.repository ? <Meta>{t('pkg.repoLine', { url: entry.repository })}</Meta> : null}
-          {entry.license ? <Meta>{t('pkg.licenseLine', { license: entry.license })}</Meta> : null}
-          <Warn>{t('pkg.warn')}</Warn>
-          <Meta>{text('installedNotLoaded')}</Meta>
-        </div>
-      ) : null}
-    </Entry>
+    />
   )
 }

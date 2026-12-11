@@ -4,9 +4,10 @@ import type { MessageKey } from '../../../i18n'
 import { DESKTOP_PET_VERSION, type DesktopPetResult, type DesktopPetStatus } from '../../../../../../integrations/desktop-pet/contract.mjs'
 import type { PluginCatalogEntry, PluginCatalogText } from '../../../../../shared/plugin-catalog'
 import type { ModelInfo } from '../../../../../shared/ipc'
-import { Button, Checkbox, ListBoxItem, Notice, Select } from '../../../ui'
+import { Download, Play, RotateCw, ScrollText, Square, Trash2 } from '../../../ui/icons'
+import { SettingsSelect, SettingsSubLine, SettingsSwitch } from '../coss/kit'
 import { useConfirm } from './confirm'
-import { Entry, StatusBadge, Warn } from './parts'
+import { Done, Entry, IconAction, MainAction, Raw, StatusBadge, Warn } from './rows'
 
 type RunKind = 'install' | 'start' | 'stop' | 'uninstall' | 'autoStart' | 'model'
 
@@ -118,108 +119,85 @@ export function DesktopPetRow({ entry, copy }: { entry: PluginCatalogEntry; copy
   const metaParts = [copy.desc, installed && status ? edgeMeta(status.edges, t) : null]
   const metaTitle = [copy.desc, copy.hint, copy.target, installed ? t('pet.firstRun') : null].filter(Boolean).join('\n')
 
+  const modelOptions = [
+    { value: MODEL_OFF, label: t('pet.modelOff') },
+    ...models.map((model) => ({ value: `${model.provider}/${model.id}`, label: `${model.name || model.id} · ${model.provider}` }))
+  ]
+
   return (
     <Entry
       testId="caps-market-desktop-pet"
       name={`${copy.name ?? entry.name} · ${status?.version || DESKTOP_PET_VERSION}`}
+      href={entry.url}
+      hrefTestId="caps-pet-source"
       badge={<StatusBadge tone={running ? 'ok' : 'neutral'}>{label}</StatusBadge>}
       meta={metaParts}
       metaTitle={metaTitle}
       actions={
         <>
-          {!installed ? (
-            <Button variant="secondary" isDisabled={!!busy} onPress={() => void install()} data-testid="caps-pet-install">
-              {busy === 'install' ? t('pet.installing') : t('pet.install')}
-            </Button>
-          ) : (
+          {installed && status?.log.length ? (
+            <IconAction label={showLog ? t('ocp.hideLog') : t('ocp.showLog')} icon={ScrollText} pressed={showLog} onClick={() => setShowLog((value) => !value)} testId="caps-pet-log-toggle" />
+          ) : null}
+          {installed ? (
             <>
-              <Button
-                variant="secondary"
-                isDisabled={!!busy}
-                onPress={() =>
+              <IconAction label={t('pet.reinstall')} icon={RotateCw} busy={busy === 'install'} disabled={!!busy} onClick={() => void install()} testId="caps-pet-update" />
+              <IconAction label={t('pet.uninstall')} icon={Trash2} danger disabled={!!busy} onClick={() => void uninstall()} testId="caps-pet-uninstall" />
+              <MainAction
+                icon={running ? Square : Play}
+                loading={busy === 'start' || busy === 'stop'}
+                disabled={!!busy}
+                onClick={() =>
                   running
                     ? void run('stop', () => window.yan.plugins.invoke(entry.id, 'stop') as Promise<DesktopPetResult>, 'pet.stoppedOk')
                     : void run('start', () => window.yan.plugins.invoke(entry.id, 'start') as Promise<DesktopPetResult>, 'pet.startedOk')
                 }
-                data-testid="caps-pet-toggle"
+                testId="caps-pet-toggle"
               >
-                {running ? t('ocp.stop') : busy === 'start' ? t('pkg.working') : t('ocp.start')}
-              </Button>
-              <Button variant="secondary" isDisabled={!!busy} onPress={() => void install()} data-testid="caps-pet-update">
-                {busy === 'install' ? t('pet.installing') : t('pet.reinstall')}
-              </Button>
+                {running ? t('ocp.stop') : t('ocp.start')}
+              </MainAction>
             </>
+          ) : (
+            <MainAction icon={Download} loading={busy === 'install'} disabled={!!busy} onClick={() => void install()} testId="caps-pet-install">
+              {t('pet.install')}
+            </MainAction>
           )}
-          {installed && status?.log.length ? (
-            <Button variant="secondary" onPress={() => setShowLog((value) => !value)} data-testid="caps-pet-log-toggle">
-              {showLog ? t('ocp.hideLog') : t('ocp.showLog')}
-            </Button>
-          ) : null}
-          <Button variant="secondary" onPress={() => void window.yan.browser.openExternal(entry.url)} data-testid="caps-pet-source">
-            {t('market.source')}
-          </Button>
-          {installed ? (
-            <Button variant="danger" isDisabled={!!busy} onPress={() => void uninstall()} data-testid="caps-pet-uninstall">
-              {t('pet.uninstall')}
-            </Button>
-          ) : null}
         </>
       }
     >
       {installed && status?.edges.state === 'failed' ? <Warn>{t('pet.edgesFailed', { error: status.edges.message ?? '' })}</Warn> : null}
       {installed ? (
-        <div className="caps-field">
-          <Select
+        <div className="ms-0.5 flex flex-col gap-3 border-border border-s-2 ps-4">
+          <SettingsSubLine
             label={t('pet.model')}
             description={t('pet.modelHint')}
-            selectedKey={modelKnown ? selectedModel : MODEL_OFF}
-            isDisabled={!!busy}
-            onSelectionChange={(key) => {
-              const next = String(key)
-              void run('model', () => window.yan.plugins.invoke(entry.id, 'setModel', next === MODEL_OFF ? null : next) as Promise<DesktopPetResult>, 'pet.modelOk')
-            }}
-            data-testid="caps-pet-model"
-          >
-            <ListBoxItem key={MODEL_OFF} id={MODEL_OFF}>
-              {t('pet.modelOff')}
-            </ListBoxItem>
-            {models.map((model) => {
-              const key = `${model.provider}/${model.id}`
-              return (
-                <ListBoxItem key={key} id={key}>
-                  {`${model.name || model.id} · ${model.provider}`}
-                </ListBoxItem>
-              )
-            })}
-          </Select>
+            fill
+            control={
+              <SettingsSelect
+                label={t('pet.model')}
+                value={modelKnown ? selectedModel : MODEL_OFF}
+                options={modelOptions}
+                disabled={!!busy}
+                testId="caps-pet-model"
+                onChange={(next) => void run('model', () => window.yan.plugins.invoke(entry.id, 'setModel', next === MODEL_OFF ? null : next) as Promise<DesktopPetResult>, 'pet.modelOk')}
+              />
+            }
+          />
+          <SettingsSubLine
+            label={t('ocp.autoStart')}
+            control={
+              <SettingsSwitch
+                label={t('ocp.autoStart')}
+                checked={status?.autoStart === true}
+                disabled={!!busy}
+                testId="caps-pet-autostart"
+                onChange={(next) => void run('autoStart', () => window.yan.plugins.invoke(entry.id, 'autoStart', next) as Promise<DesktopPetResult>, 'ocp.autoStartOk')}
+              />
+            }
+          />
         </div>
       ) : null}
-      {installed ? (
-        <div className="caps-field">
-          <Checkbox
-            isSelected={status?.autoStart === true}
-            isDisabled={!!busy}
-            onChange={(next) => void run('autoStart', () => window.yan.plugins.invoke(entry.id, 'autoStart', next) as Promise<DesktopPetResult>, 'ocp.autoStartOk')}
-            data-testid="caps-pet-autostart"
-          >
-            {t('ocp.autoStart')}
-          </Checkbox>
-        </div>
-      ) : null}
-      {showLog && status?.log.length ? (
-        <pre className="caps-raw" data-testid="caps-pet-log">
-          {status.log.slice(-20).join('\n')}
-        </pre>
-      ) : null}
-      {note ? (
-        note.kind === 'err' ? (
-          <Warn>{note.text}</Warn>
-        ) : (
-          <Notice tone="ok" compact data-testid="caps-pet-note">
-            {note.text}
-          </Notice>
-        )
-      ) : null}
+      {showLog && status?.log.length ? <Raw testId="caps-pet-log">{status.log.slice(-20).join('\n')}</Raw> : null}
+      {note ? note.kind === 'err' ? <Warn>{note.text}</Warn> : <Done testId="caps-pet-note">{note.text}</Done> : null}
     </Entry>
   )
 }
