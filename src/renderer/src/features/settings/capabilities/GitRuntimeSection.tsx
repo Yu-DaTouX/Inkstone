@@ -2,16 +2,15 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from 'rea
 import { useT, type TFunc } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import type { GitInstallProgress, GitRuntimeStatus, ToolchainStatus, ToolStatus } from '../../../../../shared/ipc'
-import { Button, ProgressBar } from '../../../ui'
 import { useConfirm } from './confirm'
-import { Actions, Entry, Group, Meta, StatusBadge, Warn } from './parts'
+import { Badge, Button, SettingsCard, SettingsInlineAlert, SettingsLine, SettingsProgress } from '../coss/kit'
 
 const BUSY_PHASES: ReadonlySet<GitInstallProgress['phase']> = new Set(['downloading', 'verifying', 'extracting'])
 
 function toolBadge(tool: ToolStatus | undefined, name: string, t: TFunc): ReactElement {
-  if (!tool) return <StatusBadge tone="neutral">{name}</StatusBadge>
-  if (!tool.ok) return <StatusBadge tone="fail">{t('git.toolMissing', { name })}</StatusBadge>
-  return <StatusBadge tone="ok">{tool.managed ? t('git.toolManaged', { name }) : t('git.toolSystem', { name })}</StatusBadge>
+  if (!tool) return <Badge variant="secondary">{name}</Badge>
+  if (!tool.ok) return <Badge variant="error">{t('git.toolMissing', { name })}</Badge>
+  return <Badge variant="success">{tool.managed ? t('git.toolManaged', { name }) : t('git.toolSystem', { name })}</Badge>
 }
 
 function InstallProgress({ progress, onCancel }: { progress: GitInstallProgress; onCancel: () => void }): ReactElement {
@@ -20,18 +19,14 @@ function InstallProgress({ progress, onCancel }: { progress: GitInstallProgress;
   const pct = progress.total ? Math.min(100, Math.round(((progress.received ?? 0) / progress.total) * 100)) : 0
   const label = downloading ? t('git.downloading', { pct }) : progress.phase === 'verifying' ? t('git.verifying') : t('git.extracting')
   return (
-    <div className="caps-git-progress" data-testid="git-install-progress" data-phase={progress.phase}>
-      <ProgressBar
-        aria-label={label}
-        label={<span role="status">{label}</span>}
-        value={downloading ? pct : undefined}
-        isIndeterminate={!downloading}
-      />
-      <Actions>
-        <Button variant="secondary" onPress={onCancel} data-testid="git-install-cancel">
-          {t('git.cancel')}
-        </Button>
-      </Actions>
+    <div className="mt-2 flex items-center gap-3" data-testid="git-install-progress" data-phase={progress.phase}>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="text-muted-foreground text-xs" role="status">{label}</span>
+        <SettingsProgress label={label} value={downloading ? pct : null} className="mt-0" />
+      </div>
+      <Button variant="outline" size="sm" onClick={onCancel} data-testid="git-install-cancel">
+        {t('git.cancel')}
+      </Button>
     </div>
   )
 }
@@ -111,78 +106,94 @@ export function GitRuntimeSection(): ReactElement | null {
     if (alive.current) await refresh()
   }
 
+  const gitMeta = runtime.managedInstalled
+    ? t('git.managedVersion', { v: runtime.managedVersion ?? '?' })
+    : healthy
+      ? t('git.systemOk')
+      : t('notice.toolsMissing')
+
   return (
     <div data-testid="cap-git-runtime">
-      <Group title={t('git.sectionTitle')} desc={t('git.sectionDesc')} card>
-        <Entry
-          name={toolBadge(tools?.git, 'Git', t)}
-          badge={toolBadge(tools?.bash, 'bash', t)}
-          metaWrap
-          meta={[
-            runtime.managedInstalled
-              ? t('git.managedVersion', { v: runtime.managedVersion ?? '?' })
-              : healthy
-                ? t('git.systemOk')
-                : t('notice.toolsMissing')
-          ]}
-          actions={busy ? null : (
-          <>
-            {!healthy || runtime.managedInstalled ? (
-              <Button
-                variant={healthy ? 'secondary' : 'primary'}
-                isDisabled={removing}
-                onPress={install}
-                data-testid="git-install-start"
-              >
-                {progress.phase === 'error' && !cancelled
-                  ? t('git.retry')
-                  : runtime.managedInstalled
-                    ? t('git.reinstall', { mb: sizeMb })
-                    : t('git.install', { mb: sizeMb })}
+      <SettingsCard title={t('git.sectionTitle')} description={t('git.sectionDesc')}>
+        <SettingsLine
+          label={
+            <span className="flex flex-wrap items-center gap-1.5">
+              {toolBadge(tools?.git, 'Git', t)}
+              {toolBadge(tools?.bash, 'bash', t)}
+            </span>
+          }
+          description={
+            <>
+              {gitMeta}
+              {busy && BUSY_PHASES.has(progress.phase) ? <InstallProgress progress={progress} onCancel={cancel} /> : null}
+              {progress.phase === 'error' && cancelled ? <span className="block">{t('git.cancelled')}</span> : null}
+              {progress.phase === 'error' && !cancelled ? (
+                <SettingsInlineAlert>
+                  <span data-testid="git-install-error">{progress.message}</span>
+                </SettingsInlineAlert>
+              ) : null}
+              {progress.phase === 'done' && runtime.managedInstalled ? <span className="block">{progress.message ?? t('git.installed')}</span> : null}
+              {removeError ? <SettingsInlineAlert>{removeError}</SettingsInlineAlert> : null}
+            </>
+          }
+          actions={busy ? undefined : (
+            <>
+              {!healthy || runtime.managedInstalled ? (
+                <Button
+                  variant={healthy ? 'outline' : 'default'}
+                  size="sm"
+                  disabled={removing}
+                  onClick={install}
+                  data-testid="git-install-start"
+                >
+                  {progress.phase === 'error' && !cancelled
+                    ? t('git.retry')
+                    : runtime.managedInstalled
+                      ? t('git.reinstall', { mb: sizeMb })
+                      : t('git.install', { mb: sizeMb })}
+                </Button>
+              ) : null}
+              <Button variant="outline" size="sm" disabled={removing} onClick={() => void refresh()}>
+                {t('set.extRecheck')}
               </Button>
-            ) : null}
-            {runtime.managedInstalled ? (
-              <Button
-                variant="danger"
-                isDisabled={removing}
-                isPending={removing}
-                onPress={() => void remove()}
-                data-testid="git-remove"
-              >
-                {t('git.remove')}
-              </Button>
-            ) : null}
-            <Button variant="secondary" isDisabled={removing} onPress={() => void refresh()}>
-              {t('set.extRecheck')}
-            </Button>
-          </>
+              {runtime.managedInstalled ? (
+                <Button
+                  variant="destructive-outline"
+                  size="sm"
+                  disabled={removing}
+                  loading={removing}
+                  onClick={() => void remove()}
+                  data-testid="git-remove"
+                >
+                  {t('git.remove')}
+                </Button>
+              ) : null}
+            </>
           )}
-        >
-          {busy && BUSY_PHASES.has(progress.phase) ? <InstallProgress progress={progress} onCancel={cancel} /> : null}
-          {progress.phase === 'error' && cancelled ? <Meta>{t('git.cancelled')}</Meta> : null}
-          {progress.phase === 'error' && !cancelled ? (
-            <Warn>
-              <span data-testid="git-install-error">{progress.message}</span>
-            </Warn>
-          ) : null}
-          {progress.phase === 'done' && runtime.managedInstalled ? <Meta>{progress.message ?? t('git.installed')}</Meta> : null}
-          {removeError ? <Warn>{removeError}</Warn> : null}
-        </Entry>
+        />
         {tools?.pwsh ? (
-          <Entry
-            name={toolBadge(tools.pwsh, 'PowerShell 7', t)}
-            testId="cap-pwsh-runtime"
-            meta={tools.pwsh.ok ? undefined : [t('git.pwshInstallHint')]}
-            actions={tools.pwsh.ok ? null : (
-              <Button variant="secondary" onPress={() => void window.yan.browser.openExternal('https://learn.microsoft.com/powershell/scripting/install/install-powershell-on-windows')}>
-                {t('git.pwshInstallGuide')}
-              </Button>
-            )}
-          >
-            {!tools.pwsh.ok ? <Meta><code>winget install --id Microsoft.PowerShell --exact</code></Meta> : null}
-          </Entry>
+          <div data-testid="cap-pwsh-runtime">
+            <SettingsLine
+              label={toolBadge(tools.pwsh, 'PowerShell 7', t)}
+              description={tools.pwsh.ok ? undefined : (
+                <>
+                  {t('git.pwshInstallHint')}
+                  <code className="mt-1 block font-mono text-xs select-text">winget install --id Microsoft.PowerShell --exact</code>
+                </>
+              )}
+              control={tools.pwsh.ok ? undefined : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void window.yan.browser.openExternal('https://learn.microsoft.com/powershell/scripting/install/install-powershell-on-windows')}
+                >
+                  {t('git.pwshInstallGuide')}
+                </Button>
+              )}
+            />
+          </div>
         ) : null}
-      </Group>
+      </SettingsCard>
     </div>
   )
 }

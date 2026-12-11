@@ -5,6 +5,10 @@ import { RadioGroup } from '@base-ui/react/radio-group'
 import { Button } from '../../../ui-coss/button'
 import { Frame, FramePanel } from '../../../ui-coss/frame'
 import { Input } from '../../../ui-coss/input'
+import { Alert } from '../../../ui-coss/alert'
+import { Badge } from '../../../ui-coss/badge'
+import { Kbd, KbdGroup } from '../../../ui-coss/kbd'
+import { Progress, ProgressIndicator, ProgressTrack } from '../../../ui-coss/progress'
 import { SegmentedControl, SegmentedControlItem } from '../../../ui-coss/segmented-control'
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '../../../ui-coss/select'
 import { Slider } from '../../../ui-coss/slider'
@@ -16,27 +20,33 @@ import { getSettingReveal, settingSelector, subscribeSettingReveal } from '../se
 // 设置页统一版式（coss ui）：一组设置 = 一个 Frame；一行 = 左侧标签和说明 + 右侧固定 240px 控件列。
 // 开关和按钮靠右；下拉、分段、输入框、滑块占满控件列。子选项跟在父行里，父项关闭时收起（inert，搜索仍能定位）。
 
-export { Button }
+export { Badge, Button }
 
 export function SettingsCard({
   title,
   description,
+  actions,
   settingId,
   testId,
   children
 }: {
   title?: ReactNode
   description?: ReactNode
+  /** 标题右侧的整组操作（如「全部恢复默认」） */
+  actions?: ReactNode
   settingId?: string
   testId?: string
   children: ReactNode
 }): ReactElement {
   return (
     <section className="flex flex-col gap-2" data-coss="" data-setting-id={settingId} data-testid={testId}>
-      {title != null || description != null ? (
-        <header className="flex flex-col gap-0.5 px-1">
-          {title != null ? <h3 className="m-0 font-semibold text-foreground text-sm">{title}</h3> : null}
-          {description != null ? <p className="m-0 text-muted-foreground text-xs">{description}</p> : null}
+      {title != null || description != null || actions != null ? (
+        <header className="flex items-end gap-4 px-1">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            {title != null ? <h3 className="m-0 font-semibold text-foreground text-sm">{title}</h3> : null}
+            {description != null ? <p className="m-0 text-muted-foreground text-xs">{description}</p> : null}
+          </div>
+          {actions != null ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
         </header>
       ) : null}
       <Frame>
@@ -69,7 +79,10 @@ export function SettingsLine({
   block,
   sub,
   subOpen = true,
-  demo
+  demo,
+  actions,
+  testId,
+  data
 }: {
   label: ReactNode
   description?: ReactNode
@@ -81,9 +94,17 @@ export function SettingsLine({
   subOpen?: boolean
   /** 演示块（coss/demos.tsx 的 DemoFrame），占满整行宽度，放在子选项上面 */
   demo?: ReactNode
+  /** 一行里有两个以上一次性按钮时放这里：排在说明下方、左对齐，不挤进 240px 控件列 */
+  actions?: ReactNode
+  testId?: string
+  /** 额外的 data-* 属性（不带 data- 前缀），供测试读取行状态 */
+  data?: Record<string, string>
 }): ReactElement {
+  const dataAttrs = data ? Object.fromEntries(Object.entries(data).map(([key, value]) => [`data-${key}`, value])) : undefined
   return (
     <div
+      {...dataAttrs}
+      data-testid={testId}
       className="px-4 py-3 transition-[background-color] duration-500 first:rounded-t-[inherit] last:rounded-b-[inherit] data-flash:bg-accent"
       data-setting-id={settingId}
     >
@@ -94,6 +115,7 @@ export function SettingsLine({
         </div>
         {control != null ? <div className={cn('flex min-w-0 items-center', fill || block ? '*:w-full' : 'justify-end gap-2')}>{control}</div> : null}
       </div>
+      {actions != null ? <div className="mt-2.5 flex flex-wrap items-center gap-2">{actions}</div> : null}
       {demo}
       {sub != null ? (
         <Reveal open={subOpen}>
@@ -186,7 +208,7 @@ export function SettingsSwitch({
   onChange: (on: boolean) => void
 }): ReactElement {
   return (
-    <span className="inline-flex" data-testid={testId}>
+    <span className="inline-flex" data-testid={testId} data-disabled={disabled ? 'true' : undefined}>
       <Switch aria-label={label} checked={checked} disabled={disabled} onCheckedChange={(on) => onChange(on)} />
     </span>
   )
@@ -346,5 +368,94 @@ export function SettingsInlineAlert({ children }: { children: ReactNode }): Reac
       <span className="size-1.5 shrink-0 rounded-full bg-destructive" aria-hidden="true" />
       {children}
     </span>
+  )
+}
+
+// 只读的短值（版本号、连接状态），放在控件列右侧；长文本放进说明里
+export function SettingsValue({ children, testId, status }: { children: ReactNode; testId?: string; status?: string }): ReactElement {
+  return (
+    <span className="min-w-0 truncate text-muted-foreground text-sm tabular-nums" data-testid={testId} data-status={status}>
+      {children}
+    </span>
+  )
+}
+
+// 路径、网址：等宽小字，可整段选中
+export function SettingsPath({ children, testId }: { children: ReactNode; testId?: string }): ReactElement {
+  return (
+    <span className="block break-all font-mono text-xs select-text" data-testid={testId}>
+      {children}
+    </span>
+  )
+}
+
+/** value 为 null 时是不确定进度 */
+export function SettingsProgress({
+  label,
+  value,
+  testId,
+  stage,
+  className
+}: {
+  label: string
+  value: number | null
+  testId?: string
+  stage?: string
+  className?: string
+}): ReactElement {
+  return (
+    <Progress aria-label={label} value={value} className={cn('mt-2', className)} data-testid={testId} data-stage={stage}>
+      <ProgressTrack className="h-1">
+        <ProgressIndicator className="data-indeterminate:w-2/5 data-indeterminate:animate-progress-indeterminate motion-reduce:data-indeterminate:animate-none" />
+      </ProgressTrack>
+    </Progress>
+  )
+}
+
+// Mentha 三种提醒之二：页面顶部的横幅，只用于整页的错误
+export function SettingsAlert({ tone = 'error', testId, children }: { tone?: 'error' | 'warning' | 'info'; testId?: string; children: ReactNode }): ReactElement {
+  return (
+    <div data-coss="">
+      <Alert variant={tone} data-testid={testId}>
+        <div className="text-foreground">{children}</div>
+      </Alert>
+    </div>
+  )
+}
+
+export function SettingsEmpty({ children, testId }: { children: ReactNode; testId?: string }): ReactElement {
+  return (
+    <p className="m-0 text-muted-foreground text-sm" data-testid={testId}>
+      {children}
+    </p>
+  )
+}
+
+// 同一类对象的列表（如允许目录）：每项一行，操作按钮常显在右侧
+export function SettingsList({ testId, children }: { testId?: string; children: ReactNode }): ReactElement {
+  return (
+    <ul className="m-0 flex list-none flex-col divide-y divide-border rounded-lg border p-0" data-testid={testId}>
+      {children}
+    </ul>
+  )
+}
+
+export function SettingsListItem({ label, action, testId }: { label: ReactNode; action?: ReactNode; testId?: string }): ReactElement {
+  return (
+    <li className="flex min-h-10 items-center gap-3 py-1.5 ps-3 pe-1.5" data-testid={testId}>
+      <span className="min-w-0 flex-1 break-all font-mono text-xs">{label}</span>
+      {action}
+    </li>
+  )
+}
+
+/** inButton：放在按钮里时去掉底色，跟随按钮文字色 */
+export function SettingsKeys({ keys, inButton, className }: { keys: readonly string[]; inButton?: boolean; className?: string }): ReactElement {
+  return (
+    <KbdGroup className={className}>
+      {keys.map((key, index) => (
+        <Kbd key={`${key}-${index}`} className={inButton ? 'bg-transparent px-0.5 text-inherit' : undefined}>{key}</Kbd>
+      ))}
+    </KbdGroup>
   )
 }

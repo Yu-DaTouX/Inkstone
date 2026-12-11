@@ -1,6 +1,5 @@
 @layer features {
 
-  .settings-roots,
   .settings-devices {
     display: flex;
     flex-direction: column;
@@ -19,31 +18,8 @@
     padding: var(--s-12) 0;
   }
 
-  .settings-root + .settings-root,
   .settings-devices > .settings-device + .settings-device {
     border-top: var(--hair, 1px) solid var(--line);
-  }
-
-  .settings-roots {
-    margin-top: calc(var(--s-8) * -1);
-    padding-inline: 0;
-  }
-
-  .settings-root {
-    display: flex;
-    align-items: center;
-    gap: var(--s-16);
-    min-width: 0;
-    padding: var(--s-6) 0;
-  }
-
-  .settings-root__path {
-    flex: 1 1 0;
-    min-width: 0;
-    overflow-wrap: anywhere;
-    color: var(--fg2);
-    font-family: var(--font-mono);
-    font-size: var(--t-footnote);
   }
 
   .settings-list-empty {

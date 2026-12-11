@@ -3,11 +3,21 @@ import { useI18n, useT } from '../../../i18n'
 import { BUILD_INFO, formatBuildTime } from '../../../../../shared/build-info'
 import type { AppUpdateStatus } from '../../../../../shared/app-update'
 import { useStore } from '../../../state/store'
-import { Button, ConfirmDialog, Notice, ProgressBar, Switch } from '../../../ui'
+import { ConfirmDialog } from '../../../ui'
 import { settingsText } from '../settings-text'
 import { generalText, type GeneralText } from './general-text'
 import { piSourceLabel, updatePercent, updateStatusDetail } from './general-model'
-import { SettingsGroup, SettingsRow } from '../root/controls'
+import {
+  Button,
+  SettingsAlert,
+  SettingsCard,
+  SettingsInlineAlert,
+  SettingsLine,
+  SettingsPath,
+  SettingsProgress,
+  SettingsSwitch,
+  SettingsValue
+} from '../coss/kit'
 import { FrictionSetting } from '../../friction/FrictionSetting'
 import { LoginStartupSetting } from './LoginStartupSetting'
 
@@ -141,31 +151,24 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
 
   return (
     <section className="settings-section" data-testid="v3-about-settings">
-      {error ? (
-        <Notice tone="fail" compact>
-          {error}
-        </Notice>
-      ) : null}
+      {error ? <SettingsAlert>{error}</SettingsAlert> : null}
 
-      <SettingsGroup title={settingsCopy.groupAboutApp}>
-        <SettingsRow
+      <SettingsCard title={settingsCopy.groupAboutApp}>
+        <SettingsLine
           settingId="about-version"
           label={text.aboutVersion}
           description={`${text.aboutBuild} ${formatBuildTime(BUILD_INFO.buildTime) || '—'}${
             BUILD_INFO.buildHash ? ` · ${BUILD_INFO.buildHash}` : ''
           }`}
-        >
-          <span className="settings-value" data-testid="v3-about-version">
-            {BUILD_INFO.version || '—'}
-          </span>
-        </SettingsRow>
+          control={<SettingsValue testId="v3-about-version">{BUILD_INFO.version || '—'}</SettingsValue>}
+        />
 
-        <SettingsRow
+        <SettingsLine
           settingId="about-update-check"
           label={text.aboutUpdates}
           description={
             <>
-              <span data-testid="v3-about-update-state" className={hasStatusError ? 'settings-row__desc--error' : undefined}>
+              <span data-testid="v3-about-update-state" className={hasStatusError ? 'text-destructive-foreground' : undefined}>
                 {installStage
                   ? `${installText} · ${t('settings.about.installStep', { n: installStep })}`
                   : detail
@@ -173,141 +176,140 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
                     : phase}
               </span>
               {installStage ? (
-                <ProgressBar
-                  aria-label={installText}
-                  isIndeterminate
-                  tone="run"
-                  className="about-update-progress"
-                  data-testid="v3-about-update-install-progress"
-                  data-stage={installStage}
-                />
+                <SettingsProgress label={installText} value={null} testId="v3-about-update-install-progress" stage={installStage} />
               ) : percent !== null ? (
-                <ProgressBar aria-label={text.aboutPhaseDownloading} value={percent} className="about-update-progress" data-testid="v3-about-update-progress" />
+                <SettingsProgress label={text.aboutPhaseDownloading} value={percent} testId="v3-about-update-progress" />
               ) : null}
             </>
           }
-        >
-          {status?.phase === 'manual' ? (
-            <Button
-              variant="secondary"
-              onPress={() => {
-                if (status.releaseUrl) void openBrowser(status.releaseUrl)
-              }}
-            >
-              {text.aboutUpdateReleases}
-            </Button>
-          ) : null}
-          {status?.phase === 'available' || retryableDownload ? (
-            <Button variant="secondary" onPress={() => act('download')}>
-              {retryableDownload ? text.aboutUpdateRetryDownload : text.aboutUpdateDownload}
-            </Button>
-          ) : null}
-          {status?.phase === 'downloaded' || installStage ? (
-            <Button
-              variant="primary"
-              isDisabled={installStage !== undefined}
-              data-testid="v3-about-update-install"
-              onPress={() => setConfirmInstall(true)}
-            >
-              {installStage ? t('settings.about.installing') : text.aboutUpdateInstall}
-            </Button>
-          ) : null}
-          <Button
-            variant="secondary"
-            isDisabled={!status || installStage !== undefined || status.phase === 'checking' || status.phase === 'downloading'}
-            data-testid="v3-about-update-check"
-            onPress={() => act('check')}
-          >
-            {text.aboutUpdateCheck}
-          </Button>
-        </SettingsRow>
+          control={
+            <>
+              {status?.phase === 'manual' ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    if (status.releaseUrl) void openBrowser(status.releaseUrl)
+                  }}
+                >
+                  {text.aboutUpdateReleases}
+                </Button>
+              ) : null}
+              {status?.phase === 'available' || retryableDownload ? (
+                <Button variant="outline" size="sm" onClick={() => act('download')}>
+                  {retryableDownload ? text.aboutUpdateRetryDownload : text.aboutUpdateDownload}
+                </Button>
+              ) : null}
+              {status?.phase === 'downloaded' || installStage ? (
+                <Button size="sm" disabled={installStage !== undefined} data-testid="v3-about-update-install" onClick={() => setConfirmInstall(true)}>
+                  {installStage ? t('settings.about.installing') : text.aboutUpdateInstall}
+                </Button>
+              ) : null}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!status || installStage !== undefined || status.phase === 'checking' || status.phase === 'downloading'}
+                data-testid="v3-about-update-check"
+                onClick={() => act('check')}
+              >
+                {text.aboutUpdateCheck}
+              </Button>
+            </>
+          }
+        />
 
-        <SettingsRow
+        <SettingsLine
           settingId="about-update-auto"
           label={text.aboutUpdateAuto}
           description={status?.portable ? text.aboutUpdateAutoPortableDesc : text.aboutUpdateAutoDesc}
-        >
-          <Switch
-            aria-label={text.aboutUpdateAuto}
-            isSelected={status?.portable ? false : (status?.automatic ?? true)}
-            isDisabled={!status || status.portable === true}
-            onChange={(on) => {
-              void window.yan.appUpdate
-                .automatic(on)
-                .then((value) => {
-                  if (alive.current) setStatus(value)
-                })
-                .catch((cause) => {
-                  if (alive.current) setError(cause instanceof Error ? cause.message : String(cause))
-                })
-            }}
-            data-testid="v3-about-update-auto"
-          />
-        </SettingsRow>
+          control={
+            <SettingsSwitch
+              label={text.aboutUpdateAuto}
+              checked={status?.portable ? false : (status?.automatic ?? true)}
+              disabled={!status || status.portable === true}
+              onChange={(on) => {
+                void window.yan.appUpdate
+                  .automatic(on)
+                  .then((value) => {
+                    if (alive.current) setStatus(value)
+                  })
+                  .catch((cause) => {
+                    if (alive.current) setError(cause instanceof Error ? cause.message : String(cause))
+                  })
+              }}
+              testId="v3-about-update-auto"
+            />
+          }
+        />
         <LoginStartupSetting />
-      </SettingsGroup>
+      </SettingsCard>
 
-      <SettingsGroup title={settingsCopy.groupAboutMore}>
-        <SettingsRow
+      <SettingsCard title={settingsCopy.groupAboutMore}>
+        <SettingsLine
           settingId="about-pi-redetect"
           label={text.aboutPi}
           description={
             <>
               {text.aboutPiDesc} {piSourceLabel(piInfo?.source)} · {piInfo?.version ?? '—'}
-              {piInfo?.error ? <span className="settings-row__line settings-row__desc--error">{piInfo.error}</span> : null}
+              {piInfo?.error ? <SettingsInlineAlert>{piInfo.error}</SettingsInlineAlert> : null}
             </>
           }
-        >
-          <Button variant="secondary" isDisabled={detecting} data-testid="v3-about-pi-redetect" onPress={() => void redetect()}>
-            {detecting ? text.aboutRedetecting : text.aboutRedetect}
-          </Button>
-        </SettingsRow>
+          control={
+            <Button variant="outline" size="sm" disabled={detecting} data-testid="v3-about-pi-redetect" onClick={() => void redetect()}>
+              {detecting ? text.aboutRedetecting : text.aboutRedetect}
+            </Button>
+          }
+        />
 
-        <SettingsRow
+        <SettingsLine
           settingId="about-repository"
           label={text.aboutOpenSource}
-          description={<span className="settings-path">{BUILD_INFO.repositoryUrl || '—'}</span>}
-        >
-          <Button
-            variant="secondary"
-            isDisabled={!BUILD_INFO.repositoryUrl}
-            data-testid="v3-about-repo"
-            onPress={() => {
-              if (BUILD_INFO.repositoryUrl) void openBrowser(BUILD_INFO.repositoryUrl)
-            }}
-          >
-            {text.aboutOpen}
-          </Button>
-        </SettingsRow>
+          description={<SettingsPath>{BUILD_INFO.repositoryUrl || '—'}</SettingsPath>}
+          control={
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!BUILD_INFO.repositoryUrl}
+              data-testid="v3-about-repo"
+              onClick={() => {
+                if (BUILD_INFO.repositoryUrl) void openBrowser(BUILD_INFO.repositoryUrl)
+              }}
+            >
+              {text.aboutOpen}
+            </Button>
+          }
+        />
 
-        <SettingsRow
+        <SettingsLine
           settingId="about-logs"
           label={text.aboutLogs}
           description={
             <>
               {text.aboutLogsDesc}
-              {logsDir ? <span className="settings-row__line settings-path" data-testid="v3-about-logs-dir">{logsDir}</span> : null}
+              {logsDir ? <SettingsPath testId="v3-about-logs-dir">{logsDir}</SettingsPath> : null}
             </>
           }
-        >
-          <Button variant="secondary" data-testid="v3-about-logs-open" onPress={openLogs}>
-            {text.aboutLogsOpen}
-          </Button>
-        </SettingsRow>
+          control={
+            <Button variant="outline" size="sm" data-testid="v3-about-logs-open" onClick={openLogs}>
+              {text.aboutLogsOpen}
+            </Button>
+          }
+        />
 
         {onShowOnboarding ? (
-          <SettingsRow
+          <SettingsLine
             settingId="about-onboarding"
             label={settingsCopy.onboardingTitle}
             description={settingsCopy.onboardingDesc}
-          >
-            <Button variant="secondary" data-testid="v3-about-onboarding" onPress={onShowOnboarding}>
-              {settingsCopy.onboardingAction}
-            </Button>
-          </SettingsRow>
+            control={
+              <Button variant="outline" size="sm" data-testid="v3-about-onboarding" onClick={onShowOnboarding}>
+                {settingsCopy.onboardingAction}
+              </Button>
+            }
+          />
         ) : null}
         <FrictionSetting />
-      </SettingsGroup>
+      </SettingsCard>
 
       <ConfirmDialog
         overlayClassName="settings-confirm-overlay"

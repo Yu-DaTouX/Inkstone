@@ -1,8 +1,7 @@
 import type { ReactElement } from 'react'
 import { useI18n } from '../../i18n'
 import { useStore } from '../../state/store'
-import { Button, Switch } from '../../ui'
-import { SettingsRow } from '../settings/root/controls'
+import { Button, SettingsLine, SettingsSwitch } from '../settings/coss/kit'
 
 const TEXT = {
   'zh-CN': {
@@ -23,18 +22,25 @@ export function FrictionSetting(): ReactElement {
   const enabled = useStore((s) => s.settings?.frictionRecorder === true)
   const patchSettings = useStore((s) => s.patchSettings)
   return (
-    <SettingsRow settingId="about-friction" label={text.label} description={text.desc}>
-      {enabled ? (
-        <Button variant="secondary" data-testid="v3-friction-open" onPress={() => void window.yan.friction.openFolder().catch(() => undefined)}>
-          {text.open}
-        </Button>
-      ) : null}
-      <Switch
-        aria-label={text.label}
-        isSelected={enabled}
-        onChange={(on) => void patchSettings({ frictionRecorder: on }).catch(() => undefined)}
-        data-testid="v3-friction-toggle"
-      />
-    </SettingsRow>
+    <SettingsLine
+      settingId="about-friction"
+      label={text.label}
+      description={text.desc}
+      control={
+        <>
+          {enabled ? (
+            <Button variant="outline" size="sm" data-testid="v3-friction-open" onClick={() => void window.yan.friction.openFolder().catch(() => undefined)}>
+              {text.open}
+            </Button>
+          ) : null}
+          <SettingsSwitch
+            label={text.label}
+            checked={enabled}
+            onChange={(on) => void patchSettings({ frictionRecorder: on }).catch(() => undefined)}
+            testId="v3-friction-toggle"
+          />
+        </>
+      }
+    />
   )
 }
