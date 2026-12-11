@@ -1,6 +1,6 @@
 @layer features {
   .settings-font-preview {
-    margin: 0 var(--s-16) var(--s-12);
+    margin: var(--s-12) 0 0;
     border-radius: var(--r-md);
     box-shadow: var(--ring-line);
     background: var(--surface-0);
