@@ -1,0 +1,26 @@
+@layer features {
+  .caps-confirm-body {
+    white-space: pre-wrap;
+  }
+
+  .caps-confirm-detail {
+    margin: 0;
+    max-height: 260px;
+    overflow: auto;
+    padding: var(--s-8);
+    border-radius: var(--r-sm);
+    background: var(--sunken);
+    color: var(--fg2);
+    font: var(--t-footnote) / var(--t-footnote-lh) var(--font-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .caps-confirm-actions {
+    display: flex;
+    flex-wrap: wrap-reverse;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--s-8);
+  }
+}
