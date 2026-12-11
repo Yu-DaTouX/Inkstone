@@ -367,7 +367,7 @@ function BranchRow({
       title={[title, sync?.title].filter(Boolean).join('\n')}
       icon={<GitBranch size={14} aria-hidden />}
       value={sync ? <RailValue value={sync.text} /> : undefined}
-      onPress={() => setOpen(true)}
+      onPress={() => setOpen((value) => !value)}
       buttonProps={{
         ref: anchor,
         'aria-haspopup': 'dialog',

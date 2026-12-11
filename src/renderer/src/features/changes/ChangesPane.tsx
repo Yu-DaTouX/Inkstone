@@ -758,7 +758,7 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
         aria-haspopup="dialog"
         aria-expanded={branchOpen}
         isDisabled={!owner.active}
-        onPress={() => setBranchOpen(true)}
+        onPress={() => setBranchOpen((open) => !open)}
         data-testid="changes-branch"
       >
         {repo?.detached ? (
