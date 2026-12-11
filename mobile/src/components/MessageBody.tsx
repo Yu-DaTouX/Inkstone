@@ -1,6 +1,6 @@
 import { pick } from '../../../src/shared/ui-lang'
 import { memo, useMemo, useState } from 'react'
-import { parseMessageBlocks } from '../messageBlocks'
+import { parseMessageBlocks, type MessageBlock } from '../messageBlocks'
 import { planBodyImage } from '../bodyImage'
 import { Icon } from '../icons'
 import { useRemote } from '../state'
@@ -97,21 +97,27 @@ function BodyImage({ alt, url }: { alt: string; url: string }) {
   </Pressable>
 }
 
+// 流式回复每次只在末尾长出几行：按块的内容比较，前面没变的行不再重绘
+const BodyBlock = memo(function BodyBlock({ block, selectable }: { block: MessageBlock; selectable: boolean }) {
+  const p = usePalette()
+  if (block.kind === 'code') return block.lang?.startsWith('yan-') ? <VisualFallback lang={block.lang} value={block.value} /> : <CodeBlock value={block.value} lang={block.lang} />
+  if (block.kind === 'table') return <Table rows={block.rows} />
+  if (block.kind === 'image') return <BodyImage alt={block.value} url={block.url} />
+  if (block.value === '') return <View style={{ height: 6 }} />
+  return <Text selectable={selectable} style={[styles.line, { color: p.fg }, block.kind === 'heading' && styles.heading]}>
+    {block.kind === 'list' ? <Text style={{ color: p.fgMute }}>{/^\[[xX]\]\s/.test(block.value) ? '☑  ' : /^\[ \]\s/.test(block.value) ? '☐  ' : '•  '}</Text> : null}<Inline value={block.kind === 'list' ? block.value.replace(/^\[[ xX]\]\s/, '') : block.value} />
+  </Text>
+}, (a, b) => a.selectable === b.selectable && a.block.kind === b.block.kind && a.block.value === b.block.value &&
+  (a.block.kind !== 'code' || a.block.lang === (b.block as typeof a.block).lang) &&
+  (a.block.kind !== 'image' || a.block.url === (b.block as typeof a.block).url))
+
 export const MessageBody = memo(function MessageBody({ text, selectable = true }: { text: string; selectable?: boolean }) {
   const p = usePalette()
   const [expanded, setExpanded] = useState(false)
   const folded = !expanded && text.length > 8000
   const blocks = useMemo(() => parseMessageBlocks(text, folded), [text, folded])
   return <View style={styles.body}>
-    {blocks.map((block, index) => block.kind === 'code' ? (
-      block.lang?.startsWith('yan-') ? <VisualFallback key={index} lang={block.lang} value={block.value} /> : <CodeBlock key={index} value={block.value} lang={block.lang} />
-    ) : block.kind === 'table' ? <Table key={index} rows={block.rows} />
-    : block.kind === 'image' ? <BodyImage key={index} alt={block.value} url={block.url} />
-    : block.value === '' ? <View key={index} style={{ height: 6 }} /> : (
-      <Text key={index} selectable={selectable} style={[styles.line, { color: p.fg }, block.kind === 'heading' && styles.heading]}>
-        {block.kind === 'list' ? <Text style={{ color: p.fgMute }}>{/^\[[xX]\]\s/.test(block.value) ? '☑  ' : /^\[ \]\s/.test(block.value) ? '☐  ' : '•  '}</Text> : null}<Inline value={block.kind === 'list' ? block.value.replace(/^\[[ xX]\]\s/, '') : block.value} />
-      </Text>
-    ))}
+    {blocks.map((block, index) => <BodyBlock key={index} block={block} selectable={selectable} />)}
     {folded ? <Pressable accessibilityRole="button" onPress={() => setExpanded(true)} style={{ minHeight: touch.min, justifyContent: 'center' }}><Text style={{ color: p.fgMute, fontSize: font.sm }}>{pick('展开完整消息', 'Show full message')}</Text></Pressable> : null}
   </View>
 })

@@ -7,6 +7,8 @@ import { deviceInfo, readMarks, writeMarks, type ReadMark } from './device'
 import { saveConnection } from './storage'
 import { planPreviews } from './previewPlan'
 import { addNotice, type ShownNotice } from './activity'
+import { parseLiveDelta, parseLiveMessage, type LiveDelta } from './liveText'
+import type { HistoryMessage } from './api/client'
 
 export interface RunnerInfo {
   runId: string
@@ -39,7 +41,10 @@ interface RemoteState {
   latestStats(sessionId: string): RemoteSessionStats | undefined
   notices: ShownNotice[]
   onSessionEvent(sessionId: string, listener: (kinds: ReadonlySet<SessionEventKind>) => void): () => void
+  onSessionLive(sessionId: string, listener: (event: SessionLiveEvent) => void): () => void
 }
+
+export type SessionLiveEvent = { delta: LiveDelta } | { message: HistoryMessage }
 
 const Ctx = createContext<RemoteState | null>(null)
 
@@ -88,6 +93,7 @@ export function RemoteProvider({
   const [error, setError] = useState<string | null>(null)
   const listeners = useRef(new Map<string, Set<(kinds: ReadonlySet<SessionEventKind>) => void>>())
   const eventKinds = useRef(new Map<string, Set<SessionEventKind>>())
+  const liveListeners = useRef(new Map<string, Set<(event: SessionLiveEvent) => void>>())
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
   const statsBySession = useRef(new Map<string, RemoteSessionStats>())
   const [notices, setNotices] = useState<ShownNotice[]>([])
@@ -266,6 +272,13 @@ export function RemoteProvider({
         }
         if (MESSAGE_CHANNELS.has(event.channel)) {
           const sessionId = sessionOfEvent(event)
+          const live = sessionId ? liveListeners.current.get(sessionId) : undefined
+          if (live?.size) {
+            const delta = event.channel === 'msg-update' ? parseLiveDelta(event.payload) : null
+            const message = event.channel === 'msg-add' ? parseLiveMessage(event.payload) : null
+            if (delta) for (const listener of live) listener({ delta })
+            if (message) for (const listener of live) listener({ message })
+          }
           debounce('status', () => void refreshStatus())
           if (sessionId) notifySession(sessionId)
         }
@@ -302,6 +315,16 @@ export function RemoteProvider({
     }
   }, [])
 
+  const onSessionLive = useCallback((sessionId: string, listener: (event: SessionLiveEvent) => void) => {
+    const set = liveListeners.current.get(sessionId) ?? new Set()
+    set.add(listener)
+    liveListeners.current.set(sessionId, set)
+    return () => {
+      set.delete(listener)
+      if (set.size === 0) liveListeners.current.delete(sessionId)
+    }
+  }, [])
+
   const unread = useMemo(() => new Set(sessions.filter((session) => {
     const reply = session.lastReply ?? previews[session.id]?.reply
     if (session.id === activeSessionId) return false
@@ -310,8 +333,8 @@ export function RemoteProvider({
     return marksReady && !!reply && reply.at > readAt
   }).map((session) => session.id)), [sessions, previews, marks, marksReady, activeSessionId])
   const value = useMemo<RemoteState>(
-    () => ({ client, stream, sessions, projects, questions, runners, activeSessionId, info, unread, marksReady, markRead, previews, error, refresh, onSessionEvent, latestStats, notices }),
-    [client, stream, sessions, projects, questions, runners, activeSessionId, info, unread, marksReady, markRead, previews, error, refresh, onSessionEvent, latestStats, notices]
+    () => ({ client, stream, sessions, projects, questions, runners, activeSessionId, info, unread, marksReady, markRead, previews, error, refresh, onSessionEvent, onSessionLive, latestStats, notices }),
+    [client, stream, sessions, projects, questions, runners, activeSessionId, info, unread, marksReady, markRead, previews, error, refresh, onSessionEvent, onSessionLive, latestStats, notices]
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

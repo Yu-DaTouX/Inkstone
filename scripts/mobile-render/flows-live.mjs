@@ -113,8 +113,36 @@ export function liveFlows({ boot, openSession, check, env }) {
     await ctx.close()
   }
 
+  async function flowStream() {
+    const tag = '[流式增量]'
+    const ctx = await boot()
+    const { desk, h } = ctx
+    await h.waitFor(() => h.matchLabel(/已连接/).length, `${tag} 事件流连上`)
+    await openSession(h, '第一个会话')
+    desk.state.running = true
+    // 电脑的历史快照里这条回复一直是空的：屏幕上出现的字只能来自 msg-update 增量
+    const live = { id: 'live-1', role: 'assistant', text: '', timestamp: Date.now() }
+    desk.state.messages = [...desk.state.messages, live]
+    desk.server.publish({ ch: 'state', payload: {}, runtime: { sessionId: 's-1' } })
+    desk.server.publish({ ch: 'msg-add', payload: live, runtime: { sessionId: 's-1' } })
+    desk.server.publish({ ch: 'msg-update', payload: { id: 'live-1', patch: { textDelta: '流式第一段' } }, runtime: { sessionId: 's-1' } })
+    await h.waitFor(() => h.has('流式第一段'), `${tag} 增量直接显示`)
+    desk.server.publish({ ch: 'msg-update', payload: { id: 'live-1', patch: { textDelta: '，第二段' } }, runtime: { sessionId: 's-1' } })
+    await h.waitFor(() => h.has('流式第一段，第二段'), `${tag} 后续增量接在后面`)
+    await h.settle(1500)
+    check(h.has('流式第一段，第二段'), `${tag} 拉回的旧快照不吞掉已显示的字`, h.text().slice(-200))
+    check(desk.calls.some((c) => c[0] === 'history'), `${tag} 历史接口仍在对账`)
+    desk.state.running = false
+    desk.state.messages = desk.state.messages.map((m) => m.id === 'live-1' ? { ...m, text: '最终回复以电脑为准' } : m)
+    desk.server.publish({ ch: 'state', payload: {}, runtime: { sessionId: 's-1' } })
+    desk.server.publish({ ch: 'msg-update', payload: { id: 'live-1', patch: { usage: {} } }, runtime: { sessionId: 's-1' } })
+    await h.waitFor(() => h.has('最终回复以电脑为准') && !h.has('流式第一段'), `${tag} 结束后以电脑的最终文字为准`)
+    await ctx.close()
+  }
+
   return [
     ['实时事件与发送', flowLive],
+    ['流式增量', flowStream],
     ['端差异补齐', flowParity],
     ['排队消息', flowQueue],
     ['连接中被撤销', flowRevokedLive]
