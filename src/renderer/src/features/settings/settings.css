@@ -272,6 +272,13 @@
   }
 
   .settings-compact-limit__track-row { margin-block-end: var(--s-12); }
+  .settings-compact-limit__actual {
+    margin-inline-start: var(--s-16);
+    color: var(--fg2);
+    font-size: var(--t-caption);
+    line-height: 1;
+    white-space: nowrap;
+  }
   .settings-compact-limit__track .ui-slider__thumb[data-focus-visible] { box-shadow: var(--ring-focus); }
   .settings-compact-limit__mark {
     position: absolute;

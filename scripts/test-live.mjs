@@ -96,6 +96,7 @@ const CASES = {
   'v3-voicecu': { probe: 'scripts/probe/v3-voicecu.js', delay: 9000, cost: 0 },
   'v3-queuestack': { probe: 'scripts/probe/v3-queuestack.js', delay: 9000, cost: 0 },
   'v3-real-send': { probe: 'scripts/probe/v3-real-send.js', fixture: true, delay: 12000, cost: 1, budget: 300000 },
+  'v3-context-compact-inline': { probe: 'scripts/probe/v3-context-compact-inline.js', delay: 9000, cost: 0 },
   'v3-plan-rounds': { probe: 'scripts/probe/v3-plan-rounds.js', delay: 9000, cost: 0 },
   'v3-real-todos': { probe: 'scripts/probe/v3-real-todos.js', fixture: true, delay: 12000, cost: 1, budget: 360000 },
   rewind: { probe: 'scripts/probe/rewind.js', delay: 9000, cost: 0 },

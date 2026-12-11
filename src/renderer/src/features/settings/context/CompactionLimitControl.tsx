@@ -8,8 +8,9 @@ import { COMPACTION_LIMIT_MINOR_STOPS, COMPACTION_LIMIT_STOPS, formatCompactionL
 
 const { min, max, step } = AUTO_COMPACT_RANGE
 
-export function CompactionLimitControl({ label, value, onSave }: {
+export function CompactionLimitControl({ label, describedBy, value, onSave }: {
   label: string
+  describedBy?: string
   value: number
   onSave: (next: number) => Promise<void>
 }): ReactElement {
@@ -104,7 +105,7 @@ export function CompactionLimitControl({ label, value, onSave }: {
                   {formatCompactionLimit(stop)}
                 </span>
               ))}
-              <SliderThumb className="ui-slider__thumb" />
+              <SliderThumb className="ui-slider__thumb" aria-describedby={describedBy} />
             </SliderTrack>
           </div>
         </Slider>

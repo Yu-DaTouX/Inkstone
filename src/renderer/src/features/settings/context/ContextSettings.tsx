@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactElement, ReactNode } from 'react'
+import { useId, type CSSProperties, type ReactElement, type ReactNode } from 'react'
 import { useCompactionInfo } from './use-compaction-info'
 import { useI18n } from '../../../i18n'
 import { useStore } from '../../../state/store'
@@ -113,10 +113,10 @@ export function ContextSettings({ piNative, lede }: { piNative: PiNativeSettings
   const effective = autoCompactAt(compactAtValue, contextWindow)
   const info = useCompactionInfo(session?.cwd ?? '', contextWindow, compactAtValue)
   const actualAt = info?.cappedByInkstone ? Math.min(effective, info.threshold) : effective
-  const compactAtDescription = [
-    contextWindow > 0 && actualAt < compactAtValue ? text.contextCompactAtActual.replace('{e}', kTokens(actualAt)) : '',
-    info?.projectIgnored ? text.contextProjectIgnored : ''
-  ].filter(Boolean).join(' · ') || undefined
+  const actualId = useId()
+  const actualLabel = contextWindow > 0 && actualAt < compactAtValue
+    ? text.contextCompactAtActual.replace('{e}', kTokens(actualAt))
+    : undefined
 
   const windowText = contextWindow > 0 ? `${usage.windowAssumed ? '~' : ''}${kTokens(contextWindow)}` : text.contextUnknown
 
@@ -158,9 +158,25 @@ export function ContextSettings({ piNative, lede }: { piNative: PiNativeSettings
         />
       </SettingsRow>
       <SettingsReveal open={autoEnabled}>
-        <SettingsRow block nested settingId="session-compact-at" label={text.contextCompactAt} description={compactAtDescription}>
+        <SettingsRow
+          block
+          nested
+          settingId="session-compact-at"
+          label={(
+            <>
+              {text.contextCompactAt}
+              {actualLabel ? (
+                <span id={actualId} className="settings-compact-limit__actual" data-testid="v3-ctx-compact-actual">
+                  {actualLabel}
+                </span>
+              ) : null}
+            </>
+          )}
+          description={info?.projectIgnored ? text.contextProjectIgnored : undefined}
+        >
           <CompactionLimitControl
             label={text.contextCompactAt}
+            describedBy={actualLabel ? actualId : undefined}
             value={compactAtValue}
             onSave={(value) => patchSettings({ autoCompactTokens: value })}
           />
