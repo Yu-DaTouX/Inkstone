@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type JSX, type MouseEvent as ReactMouseEvent } from 'react'
 import { Plus, RefreshCw, SquareTerminal } from '../../ui/icons'
-import { Badge, Button, EmptyState, KbdGroup, Menu, MenuItem, MenuSeparator, MiddleTruncate, Notice, PaneHeader, Popover, type BadgeTone } from '../../ui'
+import { Badge, Button, EmptyState, KbdGroup, MiddleTruncate, Notice, PaneHeader, type BadgeTone } from '../../ui'
+import { Menu, MenuItem, MenuPopup, MenuSeparator } from '../../ui-coss/menu'
 import { ConfirmDialog } from '../../ui-coss/form-dialogs'
 import { PaneTitle, PaneTools, usePaneChrome } from '../workbench/pane-chrome'
 import { useI18n, useT } from '../../i18n'
@@ -669,6 +670,11 @@ export function TerminalPane({ owner, visible = true, only }: TerminalPaneProps)
     [active, addSelection]
   )
 
+  const pick = (key: string): void => {
+    setMenu(null)
+    runMenu(key)
+  }
+
   const inactive = !owner.active || phase === 'inactive'
   const unavailable = phase === 'unavailable'
   const loadFailed = phase === 'error'
@@ -934,49 +940,38 @@ export function TerminalPane({ owner, visible = true, only }: TerminalPaneProps)
         {menu ? (
           <>
             <span className="term-menu-anchor" ref={menuAnchor} style={{ left: menu.x, top: menu.y }} aria-hidden />
-            <Popover
-              triggerRef={menuAnchor}
-              isOpen
+            <Menu
+              open
               onOpenChange={(open) => {
                 if (!open) setMenu(null)
               }}
-              placement="bottom start"
-              offset={0}
             >
-              <Menu
-                aria-label={text.terminalMenu}
-                autoFocus="first"
-                onAction={(key) => {
-                  setMenu(null)
-                  runMenu(String(key))
-                }}
-                data-testid="terminal-menu"
-              >
-                <MenuItem id="copy" textValue={text.copy} isDisabled={!menu.selection}>
+              <MenuPopup anchor={menuAnchor} align="start" sideOffset={0} aria-label={text.terminalMenu} testId="terminal-menu">
+                <MenuItem id="copy" disabled={!menu.selection} onClick={() => pick('copy')}>
                   {text.copy}
                 </MenuItem>
-                <MenuItem id="paste" textValue={text.paste}>
+                <MenuItem id="paste" onClick={() => pick('paste')}>
                   {text.paste}
                 </MenuItem>
                 <MenuItem
                   id="add-to-chat"
-                  textValue={text.addToChat}
-                  isDisabled={!menu.selection}
+                  disabled={!menu.selection}
                   shortcut={<KbdGroup keys={mac ? ['Cmd', 'Shift', 'L'] : ['Ctrl', 'Shift', 'L']} />}
                   data-testid="terminal-menu-add-to-chat"
+                  onClick={() => pick('add-to-chat')}
                 >
                   {text.addToChat}
                 </MenuItem>
                 <MenuSeparator />
-                <MenuItem id="select-all" textValue={text.selectAll}>
+                <MenuItem id="select-all" onClick={() => pick('select-all')}>
                   {text.selectAll}
                 </MenuItem>
                 <MenuSeparator />
-                <MenuItem id="clear" textValue={text.clear}>
+                <MenuItem id="clear" onClick={() => pick('clear')}>
                   {text.clear}
                 </MenuItem>
-              </Menu>
-            </Popover>
+              </MenuPopup>
+            </Menu>
           </>
         ) : null}
       </div>
