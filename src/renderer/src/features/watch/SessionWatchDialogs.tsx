@@ -4,7 +4,9 @@ import { useI18n } from '../../i18n'
 import { useStore } from '../../state/store'
 import { useRightPanel, watchSurface } from '../../state/right-panel'
 import { listenSessionWatch, useSessionWatch } from '../../state/session-watch'
-import { Button, Dialog, DialogFooter, IconButton, Modal, ModalOverlay, Notice, TextArea } from '../../ui'
+import { Notice } from '../../ui'
+import { Button } from '../../ui-coss/button'
+import { FormDialog, FormDialogBody, FormDialogFooter, FormField } from '../../ui-coss/form-dialogs'
 import { openSettingsDialog } from '../settings/root/deep-link'
 import { watchText } from './watch-text'
 import './watch.css'
@@ -70,64 +72,68 @@ function ShareBody({ sessionId, title, onClose }: { sessionId: string; title: st
   }
 
   return (
-    <div className="watch-dialog" data-testid="watch-share-dialog">
-      <p className="watch-dialog-lead">{text.shareLead}</p>
-      {share ? (
-        <>
-          <TextArea
-            className="watch-dialog-invite"
-            label={text.shareInviteLabel}
-            value={share.invite}
-            isReadOnly
-            rows={4}
-            description={text.shareInviteHint}
-            data-testid="watch-share-invite"
-          />
-          <p className="watch-dialog-section">{text.viewers}</p>
-          {share.viewers.length ? (
-            <ul className="watch-dialog-viewers" data-testid="watch-share-viewers">
-              {share.viewers.map((viewer) => (
-                <li key={viewer.id} className="watch-dialog-viewer">
-                  <span title={viewer.name}>{viewer.name}</span>
-                  <IconButton size="sm" variant="ghost" aria-label={text.removeViewer(viewer.name)} onPress={() => void remove(viewer.id)}>
-                    <X size={14} aria-hidden />
-                  </IconButton>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="watch-dialog-hint">{text.viewersEmpty}</p>
-          )}
-        </>
+    <>
+      {share || error ? (
+        <FormDialogBody>
+          {share ? (
+            <>
+              <FormField
+                label={text.shareInviteLabel}
+                hint={text.shareInviteHint}
+                value={share.invite}
+                onChange={() => undefined}
+                readOnly
+                multiline
+                mono
+                rows={4}
+                data-testid="watch-share-invite"
+              />
+              <p className="watch-dialog-section">{text.viewers}</p>
+              {share.viewers.length ? (
+                <ul className="watch-dialog-viewers" data-testid="watch-share-viewers">
+                  {share.viewers.map((viewer) => (
+                    <li key={viewer.id} className="watch-dialog-viewer">
+                      <span title={viewer.name}>{viewer.name}</span>
+                      <Button size="icon-sm" variant="ghost" aria-label={text.removeViewer(viewer.name)} title={text.removeViewer(viewer.name)} onClick={() => void remove(viewer.id)}>
+                        <X aria-hidden />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="watch-dialog-hint">{text.viewersEmpty}</p>
+              )}
+            </>
+          ) : null}
+          {error ? (
+            <Notice tone="fail" compact data-testid="watch-share-error">
+              {error}
+            </Notice>
+          ) : null}
+        </FormDialogBody>
       ) : null}
-      {error ? (
-        <Notice tone="fail" compact data-testid="watch-share-error">
-          {error}
-        </Notice>
-      ) : null}
-      <DialogFooter align="between">
+      <FormDialogFooter align={share || remoteOff ? 'between' : 'end'}>
         {share ? (
-          <Button variant="danger" isPending={busy} onPress={() => void stop()} data-testid="watch-share-stop">
+          <Button variant="destructive-outline" loading={busy} onClick={() => void stop()} data-testid="watch-share-stop">
             {text.shareStop}
           </Button>
         ) : remoteOff ? (
-          <Button variant="secondary" onPress={() => { onClose(); openSettingsDialog('devices') }}>
+          <Button variant="outline" onClick={() => { onClose(); openSettingsDialog('devices') }}>
             {text.openDeviceSettings}
           </Button>
-        ) : (
-          <span />
-        )}
+        ) : null}
         {share ? (
-          <Button variant="primary" icon={copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />} onPress={copy} data-testid="watch-share-copy">
+          <Button onClick={copy} data-testid="watch-share-copy">
+            {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
             {copied ? text.copied : text.copy}
           </Button>
         ) : (
-          <Button variant="primary" isPending={busy} onPress={() => void start()} data-testid="watch-share-start">
+          <Button loading={busy} onClick={() => void start()} data-testid="watch-share-start">
             {text.shareStart}
           </Button>
         )}
-      </DialogFooter>
-    </div>
+      </FormDialogFooter>
+    </>
   )
 }
 
@@ -161,42 +167,37 @@ function JoinBody({ onClose }: { onClose: () => void }): JSX.Element {
   }
 
   return (
-    <form
-      className="watch-dialog"
-      data-testid="watch-join-dialog"
-      onSubmit={(event) => {
-        event.preventDefault()
-        void join()
-      }}
-    >
-      <p className="watch-dialog-lead">{text.joinLead}</p>
-      <TextArea
-        className="watch-dialog-invite"
-        label={text.joinLabel}
-        placeholder={text.joinPlaceholder}
-        value={invite}
-        onChange={(value) => {
-          setInvite(value)
-          setError('')
-        }}
-        rows={4}
-        autoFocus
-        data-testid="watch-join-input"
-      />
-      {error ? (
-        <Notice tone="fail" compact data-testid="watch-join-error">
-          {error}
-        </Notice>
-      ) : null}
-      <DialogFooter>
-        <Button variant="secondary" onPress={onClose}>
+    <>
+      <FormDialogBody data-testid="watch-join-dialog">
+        <FormField
+          label={text.joinLabel}
+          placeholder={text.joinPlaceholder}
+          value={invite}
+          onChange={(value) => {
+            setInvite(value)
+            setError('')
+          }}
+          multiline
+          mono
+          rows={4}
+          autoFocus
+          data-testid="watch-join-input"
+        />
+        {error ? (
+          <Notice tone="fail" compact data-testid="watch-join-error">
+            {error}
+          </Notice>
+        ) : null}
+      </FormDialogBody>
+      <FormDialogFooter>
+        <Button variant="ghost" onClick={onClose} disabled={busy}>
           {text.cancel}
         </Button>
-        <Button variant="primary" type="submit" isDisabled={!invite.trim()} isPending={busy} data-testid="watch-join-submit">
+        <Button disabled={!invite.trim()} loading={busy} onClick={() => void join()} data-testid="watch-join-submit">
           {text.join}
         </Button>
-      </DialogFooter>
-    </form>
+      </FormDialogFooter>
+    </>
   )
 }
 
@@ -210,12 +211,14 @@ export function SessionWatchDialogs(): JSX.Element | null {
   if (!dialog) return null
   const close = (): void => useSessionWatch.getState().closeDialog()
   return (
-    <ModalOverlay isDismissable isOpen onOpenChange={(open) => { if (!open) close() }}>
-      <Modal>
-        <Dialog title={dialog.kind === 'share' ? `${text.shareTitle} · ${dialog.title}` : text.joinTitle} closeLabel={text.close}>
-          {dialog.kind === 'share' ? <ShareBody sessionId={dialog.sessionId} title={dialog.title} onClose={close} /> : <JoinBody onClose={close} />}
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <FormDialog
+      dismissible
+      title={dialog.kind === 'share' ? `${text.shareTitle} · ${dialog.title}` : text.joinTitle}
+      description={dialog.kind === 'share' ? text.shareLead : text.joinLead}
+      onClose={close}
+      testId={dialog.kind === 'share' ? 'watch-share-dialog' : undefined}
+    >
+      {dialog.kind === 'share' ? <ShareBody sessionId={dialog.sessionId} title={dialog.title} onClose={close} /> : <JoinBody onClose={close} />}
+    </FormDialog>
   )
 }
