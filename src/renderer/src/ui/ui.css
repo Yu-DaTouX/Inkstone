@@ -1296,53 +1296,36 @@
     margin: -2px -4px -4px var(--s-2);
   }
 
+  /* 外观按 coss Badge：语气色 8% 底（深色 16%）、中等字重 */
   .ui-badge {
+    --badge-tone: var(--fg);
     display: inline-flex;
     align-items: center;
     gap: var(--s-4);
     padding: 1px var(--s-6);
     border-radius: var(--r-xs);
-    background: var(--sunken);
+    background: light-dark(color-mix(in srgb, var(--badge-tone) 8%, transparent), color-mix(in srgb, var(--badge-tone) 16%, transparent));
     color: var(--fg2);
-    font: var(--t-caption) / var(--t-caption-lh) var(--font-ui);
+    font: var(--w-medium) var(--t-caption) / var(--t-caption-lh) var(--font-ui);
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
   }
   /* 透明边框保留 1px，徽标高度不变，避免行内对齐跳动。 */
   .ui-badge--neutral:not(.ui-badge--overlay) {
     border: 1px solid transparent;
-    background: color-mix(in srgb, var(--fg) 8%, transparent);
-    color: var(--fg2);
   }
-  .ui-badge--accent {
-    background: var(--sel);
-    color: var(--fg);
-  }
-  .ui-badge--ok {
-    background: var(--ok-bg);
-    color: var(--ok-t);
-  }
-  .ui-badge--run {
-    background: var(--run-bg);
-    color: var(--run-t);
-  }
-  .ui-badge--ask {
-    background: var(--ask-bg);
-    color: var(--ask-t);
-  }
-  .ui-badge--stall {
-    background: var(--stall-bg);
-    color: var(--stall-t);
-  }
-  .ui-badge--fail {
-    background: var(--fail-bg);
-    color: var(--fail-t);
-  }
+  .ui-badge--accent { --badge-tone: var(--accent); color: var(--accent-t); }
+  .ui-badge--ok { --badge-tone: var(--ok); color: var(--ok-t); }
+  .ui-badge--run { --badge-tone: var(--run); color: var(--run-t); }
+  .ui-badge--ask { --badge-tone: var(--ask); color: var(--ask-t); }
+  .ui-badge--stall { --badge-tone: var(--stall); color: var(--stall-t); }
+  .ui-badge--fail { --badge-tone: var(--fail); color: var(--fail-t); }
   .ui-badge--overlay {
+    background: var(--surface-3);
     box-shadow: var(--shadow-md);
   }
   .ui-badge:is(.ui-badge--data-1, .ui-badge--data-2, .ui-badge--data-3, .ui-badge--data-4, .ui-badge--data-5, .ui-badge--data-6, .ui-badge--data-7, .ui-badge--data-8) {
-    background: color-mix(in srgb, var(--badge-data) 16%, transparent);
+    --badge-tone: var(--badge-data);
     color: var(--badge-data);
   }
   .ui-badge--data-1 { --badge-data: var(--data-1); }
@@ -1373,15 +1356,14 @@
     align-items: center;
     justify-content: center;
     gap: var(--s-2);
-    height: calc(var(--t-caption) + var(--s-8));
-    min-width: calc(var(--t-caption) + var(--s-8));
+    height: var(--s-20);
+    min-width: var(--s-20);
     padding: 0 var(--s-4);
     border: 0;
     border-radius: var(--r-xs);
     background: var(--muted);
-    color: var(--kbd-ink);
-    box-shadow: inset 0 0 0 var(--hair, 1px) var(--line), inset 0 calc(-1 * var(--hair, 1px)) 0 var(--line2);
-    font: var(--w-medium) var(--t-caption) / 1 var(--font-ui);
+    color: var(--fg2);
+    font: var(--w-medium) var(--t-footnote) / 1 var(--font-ui);
     text-align: center;
     white-space: nowrap;
     pointer-events: none;
@@ -1713,30 +1695,40 @@
     font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
   }
 
+  /* 外观按 coss Alert：淡色描边 + 极淡底色，正文用前景色，说明用次级色，图标带语气色 */
   .ui-notice {
-    --notice-fg: var(--fg2);
-    --notice-ink: var(--accent);
-    --notice-bg: var(--sunken);
+    --notice-tone: var(--line2);
+    --notice-fg: var(--fg);
+    --notice-text: var(--fg2);
+    --notice-ink: var(--fg2);
     display: flex;
     flex-wrap: wrap;
     align-items: flex-start;
     gap: var(--s-8);
     min-width: 0;
-    padding: var(--s-8) var(--s-10);
-    border-radius: var(--r-sm);
-    background: var(--notice-bg);
+    padding: var(--s-12) calc(var(--s-12) + var(--s-2));
+    border: var(--hair, 1px) solid color-mix(in srgb, var(--notice-tone) 32%, transparent);
+    border-radius: var(--r-lg);
+    background: light-dark(transparent, color-mix(in srgb, var(--line2) 32%, transparent));
     color: var(--notice-fg);
     font: var(--t-body) / var(--t-body-lh) var(--font-ui);
     overflow-wrap: anywhere;
   }
+  .ui-notice--info { --notice-tone: var(--fg3); }
+  .ui-notice:is(.ui-notice--ok, .ui-notice--ask, .ui-notice--stall, .ui-notice--fail):not(.ui-notice--hint) {
+    background: color-mix(in srgb, var(--notice-tone) 4%, transparent);
+  }
   .ui-notice--compact {
-    padding: var(--s-4) var(--s-8);
+    padding: var(--s-6) var(--s-10);
+    border-radius: var(--r-md);
     font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
   }
-  .ui-notice--ok { --notice-fg: var(--ok-t); --notice-ink: var(--ok-t); --notice-bg: var(--ok-bg); }
-  .ui-notice--ask { --notice-fg: var(--ask-t); --notice-ink: var(--ask-t); --notice-bg: var(--ask-bg); }
-  .ui-notice--stall { --notice-fg: var(--stall-t); --notice-ink: var(--stall-t); --notice-bg: var(--stall-bg); }
-  .ui-notice--fail { --notice-fg: var(--fail-t); --notice-ink: var(--fail-t); --notice-bg: var(--fail-bg); }
+  .ui-notice--ok { --notice-tone: var(--ok); --notice-ink: var(--ok-t); }
+  .ui-notice--ask { --notice-tone: var(--ask); --notice-ink: var(--ask-t); }
+  .ui-notice--stall { --notice-tone: var(--stall); --notice-ink: var(--stall-t); }
+  .ui-notice--fail { --notice-tone: var(--fail); --notice-ink: var(--fail-t); }
+  /* 没有标题的一句话提示，文字直接用语气色，和以前一样一眼能分出成败 */
+  .ui-notice:not(:has(.ui-notice__title)) { --notice-text: var(--notice-ink); }
   .ui-notice__icon {
     display: inline-flex;
     flex: none;
@@ -1746,12 +1738,15 @@
   }
   .ui-notice--compact .ui-notice__icon { height: var(--t-footnote-lh); }
   .ui-notice--hint.ui-notice--info {
-    --notice-fg: var(--fg3);
     --notice-ink: var(--fg3);
   }
   .ui-notice--hint {
+    --notice-fg: var(--notice-ink);
+    --notice-text: var(--notice-ink);
     gap: var(--s-6);
     padding: var(--s-4) 0;
+    border: 0;
+    border-radius: 0;
     background: transparent;
     font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
   }
@@ -1766,7 +1761,10 @@
   }
   .ui-notice__title {
     color: var(--notice-fg);
-    font-weight: var(--t-heading-w, 600);
+    font-weight: var(--w-medium);
+  }
+  .ui-notice__text {
+    color: var(--notice-text);
   }
   .ui-notice__action {
     display: flex;
