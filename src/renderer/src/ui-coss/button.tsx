@@ -1,5 +1,5 @@
 // 源自 coss ui（https://github.com/cosscom/ui，提交 30e2d2bc，MIT 许可，Copyright (c) 2025 coss.com and Origin UI）。
-// 砚的改动：只留 default/outline/ghost/destructive-outline 四种样式和 default/sm/icon-sm 三种尺寸；去掉手形光标；立体边改用 --shadow-bevel 令牌；导入路径改为本地。
+// 砚的改动：只留 default/outline/ghost/destructive-outline 四种样式和 default/sm/xs/2xs/icon-sm/icon-xs/icon-2xs 七种尺寸（xs、2xs 四种给主界面工具栏，高度跟随 --size-btn / --size-btn-sm，随界面密度变化，圆角与主界面按钮一致）；ghost 在 aria-pressed 时保持底色；去掉手形光标；立体边改用 --shadow-bevel 令牌；导入路径改为本地。
 
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
@@ -19,7 +19,13 @@ export const buttonVariants = cva(
       size: {
         default: "h-9 px-[calc(--spacing(3)-1px)] sm:h-8",
         "icon-sm": "size-8 sm:size-7",
+        "icon-xs":
+          "size-(--size-btn) rounded-(--r-md) before:rounded-[calc(var(--r-md)-1px)] [&_svg:not([class*='size-'])]:size-3.5 sm:[&_svg:not([class*='size-'])]:size-3.5",
+        "icon-2xs":
+          "size-(--size-btn-sm) rounded-(--r-md) before:rounded-[calc(var(--r-md)-1px)] [&_svg:not([class*='size-'])]:size-3.5 sm:[&_svg:not([class*='size-'])]:size-3.5",
         sm: "h-8 gap-1.5 px-[calc(--spacing(2.5)-1px)] sm:h-7",
+        xs: "h-(--size-btn) gap-1 rounded-(--r-md) px-2 text-xs before:rounded-[calc(var(--r-md)-1px)] sm:text-xs [&_svg:not([class*='size-'])]:size-3.5 sm:[&_svg:not([class*='size-'])]:size-3.5",
+        "2xs": "h-(--size-btn-sm) gap-1 rounded-(--r-md) px-1.5 text-xs before:rounded-[calc(var(--r-md)-1px)] sm:text-xs [&_svg:not([class*='size-'])]:size-3.5 sm:[&_svg:not([class*='size-'])]:size-3.5",
       },
       variant: {
         default:
@@ -27,7 +33,7 @@ export const buttonVariants = cva(
         "destructive-outline":
           "border-input bg-popover not-dark:bg-clip-padding text-destructive-foreground shadow-xs/5 not-disabled:not-active:not-data-pressed:before:shadow-(--shadow-bevel) hover:border-destructive/32 hover:bg-destructive/4 data-pressed:border-destructive/32 data-pressed:bg-destructive/4 *:data-[slot=button-loading-indicator]:text-foreground dark:bg-input/32 [:disabled,:active,[data-pressed]]:shadow-none",
         ghost:
-          "border-transparent text-foreground hover:bg-accent data-pressed:bg-accent *:data-[slot=button-loading-indicator]:text-foreground",
+          "border-transparent text-foreground hover:bg-accent aria-pressed:bg-accent data-pressed:bg-accent *:data-[slot=button-loading-indicator]:text-foreground",
         outline:
           "border-input bg-popover not-dark:bg-clip-padding text-foreground shadow-xs/5 not-disabled:not-active:not-data-pressed:before:shadow-(--shadow-bevel) hover:bg-accent/50 data-pressed:bg-accent/50 *:data-[slot=button-loading-indicator]:text-foreground dark:bg-input/32 dark:data-pressed:bg-input/64 dark:hover:bg-input/64 [:disabled,:active,[data-pressed]]:shadow-none",
       },
