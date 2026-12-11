@@ -1964,7 +1964,7 @@
   "project.add.cancel": "Cancel",
   "project.add.cancelled": "Clone cancelled",
   "project.add.done": "Added project {name}",
-  "project.add.untrusted": "This project is untrusted and can still be used with restrictions. To enable project-level resources, enter /trust in a session for this project.",
+  "project.add.untrusted": "Cloned repositories start untrusted: their .pi/ settings, extensions and skills are not loaded yet; everything else works as usual. Once you trust the repository, enter /trust in a session for this project to enable them.",
   "state.native.copyShareLink": "Copy link",
   "set.dataCancelScheduledMove": "Cancel scheduled move",
   "project.add.failed": "Did not finish: {error}",

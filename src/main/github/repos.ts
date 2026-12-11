@@ -257,6 +257,7 @@ export interface CloneDeps {
   onProgress?: (progress: GithubCloneProgress) => void
   addProject: (cwd: string) => Promise<{ projectId?: string }>
   trusted: (cwd: string) => Promise<boolean>
+  markUntrusted: (cwd: string) => Promise<{ ok: boolean; error?: string }>
   timeoutMs?: number
   killTree?: (child: ChildProcess) => void
   removeDir?: (path: string) => Promise<void>
@@ -350,6 +351,11 @@ export async function cloneRepository(request: GithubCloneRequest, deps: CloneDe
     return { ...fail(failure.message + leftoverNote, failure), ...(leftover ? { leftover } : {}) }
   }
   deps.onProgress?.({ id: request.id, phase: 'done', percent: 100 })
+  const untrusted = await deps.markUntrusted(resolved.target).catch((cause: unknown) => ({ ok: false, error: cause instanceof Error ? cause.message : String(cause) }))
+  if (!untrusted.ok) {
+    const reason = untrusted.error ? pick(`：${untrusted.error}`, `: ${untrusted.error}`) : ''
+    return fail(pick(`已克隆到 ${resolved.target}，但没能把它标记为未信任${reason}。为避免直接运行仓库里的 .pi/ 扩展，没有把它添加为项目。`, `Cloned to ${resolved.target}, but could not mark it as untrusted${reason}. To avoid running the repository's .pi/ extensions, it was not added as a project.`))
+  }
   const added = await deps.addProject(resolved.target)
   return { ok: true, cwd: resolved.target, projectId: added.projectId, trusted: await deps.trusted(resolved.target) }
 }
