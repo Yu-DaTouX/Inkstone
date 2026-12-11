@@ -1,5 +1,5 @@
-import { Fragment, useMemo } from 'react'
-import { Menu, MenuItem, MenuSeparator, Popover } from '../../../ui'
+import { Fragment } from 'react'
+import { Menu, MenuItem, MenuPopup, MenuSeparator } from '../../../ui-coss/menu'
 
 export interface TabContextMenuItem {
   id: string
@@ -21,29 +21,27 @@ export interface TabContextMenuProps {
 }
 
 export function TabContextMenu(props: TabContextMenuProps) {
-  const triggerRef = useMemo(() => ({ current: props.anchor }), [props.anchor])
   if (!props.anchor) return null
   return (
-    <Popover triggerRef={triggerRef} isOpen={props.open} onOpenChange={props.onOpenChange} placement="bottom start" offset={4}>
-      <Menu aria-label={props.label} autoFocus="first" onClose={() => props.onOpenChange(false)}>
+    <Menu open={props.open} onOpenChange={props.onOpenChange}>
+      <MenuPopup anchor={props.anchor} align="start" aria-label={props.label}>
         {props.items.map((item) => (
           <Fragment key={item.id}>
             {item.separatorBefore ? <MenuSeparator /> : null}
             <MenuItem
               id={item.id}
-              textValue={item.label}
               tone={item.danger ? 'danger' : 'default'}
-              isDisabled={item.disabled}
+              disabled={item.disabled}
               disabledReason={item.disabledReason}
               shortcut={item.shortcut}
               aria-keyshortcuts={item.shortcut}
-              onAction={item.onSelect}
+              onClick={item.onSelect}
             >
               {item.label}
             </MenuItem>
           </Fragment>
         ))}
-      </Menu>
-    </Popover>
+      </MenuPopup>
+    </Menu>
   )
 }
