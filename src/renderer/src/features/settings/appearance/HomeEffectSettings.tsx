@@ -1,8 +1,7 @@
 import type { ReactElement } from 'react'
 import { useI18n } from '../../../i18n'
-import { Button } from '../../../ui'
 import { HOME_PARAM_DEFAULTS, HOME_PARAM_RANGES, updateHomeParams, type HomeEffectParams } from '../../ambient/home-background'
-import { Segmented, SettingsRange, SettingsRow } from '../root/controls'
+import { Button, SettingsLine, SettingsSegmented, SettingsSelect, SettingsSlider } from '../coss/kit'
 
 type RangeKey = keyof typeof HOME_PARAM_RANGES
 type Target = 'dither' | 'dither-image' | 'dither-halftone' | 'image-dither' | 'image-halftone'
@@ -91,19 +90,25 @@ type Text = (typeof TEXT)['zh-CN'] | (typeof TEXT)['en-US']
 function RangeRow({ id, k, label, description, params, format }: { id: string; k: RangeKey; label: string; description: string; params: HomeEffectParams; format: (v: number) => string }): ReactElement {
   const [min, max, step] = HOME_PARAM_RANGES[k]
   return (
-    <SettingsRow settingId={id} label={label} description={description}>
-      <SettingsRange
-        label={label}
-        min={min}
-        max={max}
-        step={step}
-        value={params[k]}
-        format={format}
-        unit={format === percent ? 'fraction' : undefined}
-        onChange={(value) => updateHomeParams({ [k]: value })}
-        testId={`v3-home-param-${k}`}
-      />
-    </SettingsRow>
+    <SettingsLine
+      settingId={id}
+      label={label}
+      description={description}
+      fill
+      control={
+        <SettingsSlider
+          label={label}
+          min={min}
+          max={max}
+          step={step}
+          value={params[k]}
+          format={format}
+          peek
+          onChange={(value) => updateHomeParams({ [k]: value })}
+          testId={`v3-home-param-${k}`}
+        />
+      }
+    />
   )
 }
 
@@ -112,27 +117,38 @@ const signed = (v: number): string => `${v > 0 ? '+' : ''}${Math.round(v * 100)}
 
 function InkRow({ text, params }: { text: Text; params: HomeEffectParams }): ReactElement {
   return (
-    <SettingsRow settingId="appearance-home-dither-ink" label={text.ink}>
-      <Segmented
-        label={text.ink}
-        value={params.ink}
-        options={(['mono', 'accent', 'ember', 'cyan', 'gray'] as const).map((value) => ({ value, label: text.inks[value], testId: `v3-home-ink-${value}` }))}
-        onChange={(ink) => updateHomeParams({ ink })}
-      />
-    </SettingsRow>
+    <SettingsLine
+      settingId="appearance-home-dither-ink"
+      label={text.ink}
+      fill
+      control={
+        <SettingsSelect
+          label={text.ink}
+          value={params.ink}
+          testId="v3-home-ink"
+          options={(['mono', 'accent', 'ember', 'cyan', 'gray'] as const).map((value) => ({ value, label: text.inks[value], testId: `v3-home-ink-${value}` }))}
+          onChange={(ink) => updateHomeParams({ ink })}
+        />
+      }
+    />
   )
 }
 
 function GridRow({ text, params, order }: { text: Text; params: HomeEffectParams; order: readonly ['hex', 'square'] | readonly ['square', 'hex'] }): ReactElement {
   return (
-    <SettingsRow settingId="appearance-home-image-grid" label={text.grid}>
-      <Segmented
-        label={text.grid}
-        value={params.grid}
-        options={order.map((value) => ({ value, label: text.grids[value], testId: `v3-home-grid-${value}` }))}
-        onChange={(grid) => updateHomeParams({ grid })}
-      />
-    </SettingsRow>
+    <SettingsLine
+      settingId="appearance-home-image-grid"
+      label={text.grid}
+      fill
+      control={
+        <SettingsSegmented
+          label={text.grid}
+          value={params.grid}
+          options={order.map((value) => ({ value, label: text.grids[value], testId: `v3-home-grid-${value}` }))}
+          onChange={(grid) => updateHomeParams({ grid })}
+        />
+      }
+    />
   )
 }
 
@@ -164,14 +180,21 @@ export function HomeEffectSettings({ target, params, preset }: { target: Target;
     <>
       {target === 'dither' ? (
         <>
-          <SettingsRow settingId="appearance-home-dither-shape" label={text.shape} description={text.shapeDesc}>
-            <Segmented
-              label={text.shape}
-              value={params.shape}
-              options={(['warp', 'swirl', 'simplex', 'ripple', 'wave'] as const).map((value) => ({ value, label: text.shapes[value], testId: `v3-home-shape-${value}` }))}
-              onChange={(shape) => updateHomeParams({ shape })}
-            />
-          </SettingsRow>
+          <SettingsLine
+            settingId="appearance-home-dither-shape"
+            label={text.shape}
+            description={text.shapeDesc}
+            fill
+            control={
+              <SettingsSelect
+                label={text.shape}
+                value={params.shape}
+                testId="v3-home-shape"
+                options={(['warp', 'swirl', 'simplex', 'ripple', 'wave'] as const).map((value) => ({ value, label: text.shapes[value], testId: `v3-home-shape-${value}` }))}
+                onChange={(shape) => updateHomeParams({ shape })}
+              />
+            }
+          />
           <InkRow text={text} params={params} />
           <RangeRow id="appearance-home-dither-pixel" k="pixel" label={text.pixel} description={text.pixelDesc} params={params} format={(v) => `${v}px`} />
           <MotionRows text={text} params={params} />
@@ -188,14 +211,20 @@ export function HomeEffectSettings({ target, params, preset }: { target: Target;
       {target === 'dither-halftone' ? (
         <>
           <InkRow text={text} params={params} />
-          <SettingsRow settingId="appearance-home-dot-shape" label={text.dotShape}>
-            <Segmented
-              label={text.dotShape}
-              value={params.dotShape}
-              options={(['classic', 'gooey', 'holes', 'soft'] as const).map((value) => ({ value, label: text.dotShapes[value], testId: `v3-home-dot-${value}` }))}
-              onChange={(dotShape) => updateHomeParams({ dotShape })}
-            />
-          </SettingsRow>
+          <SettingsLine
+            settingId="appearance-home-dot-shape"
+            label={text.dotShape}
+            fill
+            control={
+              <SettingsSelect
+                label={text.dotShape}
+                value={params.dotShape}
+                testId="v3-home-dot"
+                options={(['classic', 'gooey', 'holes', 'soft'] as const).map((value) => ({ value, label: text.dotShapes[value], testId: `v3-home-dot-${value}` }))}
+                onChange={(dotShape) => updateHomeParams({ dotShape })}
+              />
+            }
+          />
           <GridRow text={text} params={params} order={['square', 'hex']} />
           <RangeRow id="appearance-home-image-dot" k="dotSize" label={text.dotSize} description={text.dotSizeDesc} params={params} format={percent} />
           <RangeRow id="appearance-home-image-contrast" k="contrast" label={text.contrast} description={text.contrastDesc} params={params} format={percent} />
@@ -218,11 +247,15 @@ export function HomeEffectSettings({ target, params, preset }: { target: Target;
           <RangeRow id="appearance-home-image-contrast" k="contrast" label={text.contrast} description={text.contrastDesc} params={params} format={percent} />
         </>
       ) : null}
-      <SettingsRow settingId="appearance-home-params-reset" label={text.resetLabel}>
-        <Button variant="secondary" onPress={() => updateHomeParams({ ...HOME_PARAM_DEFAULTS, ...preset })} data-testid="v3-home-params-reset">
-          {text.reset}
-        </Button>
-      </SettingsRow>
+      <SettingsLine
+        settingId="appearance-home-params-reset"
+        label={text.resetLabel}
+        control={
+          <Button variant="outline" size="sm" onClick={() => updateHomeParams({ ...HOME_PARAM_DEFAULTS, ...preset })} data-testid="v3-home-params-reset">
+            {text.reset}
+          </Button>
+        }
+      />
     </>
   )
 }
