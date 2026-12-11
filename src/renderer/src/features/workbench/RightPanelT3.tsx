@@ -4,7 +4,9 @@ import { PanelToggleIcon } from '../../ui/PanelToggleIcon'
 import { EllipsisVertical, Eye, Minimize2, PanelRight, SquareX, X } from '../../ui/icons'
 import { SurfaceIcon } from '../../t3/components/right-panel/TabChip'
 import { create } from 'zustand'
-import { Button, EmptyState, IconButton, Menu, MenuItem, MenuSeparator, MenuTrigger, Popover, Spinner, Splitter, SubmenuTrigger, motionAllowed, useReducedMotion } from '../../ui'
+import { Button, EmptyState, IconButton, Spinner, Splitter, motionAllowed, useReducedMotion } from '../../ui'
+import { Button as CossButton } from '../../ui-coss/button'
+import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger, MenuTrigger } from '../../ui-coss/menu'
 import { useI18n } from '../../i18n'
 import { useStore } from '../../state/store'
 import { DOCK_BOTTOM_DEFAULT, DOCK_BOTTOM_MIN, DOCK_LEFT_DEFAULT, DOCK_LEFT_MIN, PANEL_GROUP_MIN_WIDTH, PANEL_WIDTH_MIN, fileSurface, panelFocus, panelGroups, pullRequestSurface, rightGroupCount, toolSurface, useRightPanel, useRightPanelEntry, type PanelEdgeDock, type PanelToolKind, type RightPanelGroup, type RightPanelSurface } from '../../state/right-panel'
@@ -525,26 +527,23 @@ const MENU_SOURCE_ORDER = ['preview', 'preview-view', 'files']
 function paneMenuEntry(item: PaneMenuItem): ReactElement {
   if (item.items?.length) {
     return (
-      <SubmenuTrigger key={item.id}>
-        <MenuItem id={item.id} textValue={item.label} icon={item.icon} isDisabled={item.disabled}>
+      <MenuSub key={item.id}>
+        <MenuSubTrigger id={item.id} label={item.label} icon={item.icon} disabled={item.disabled}>
           {item.label}
-        </MenuItem>
-        <Popover placement="end top" offset={2}>
-          <Menu aria-label={item.label}>{item.items.map(paneMenuEntry)}</Menu>
-        </Popover>
-      </SubmenuTrigger>
+        </MenuSubTrigger>
+        <MenuSubPopup aria-label={item.label}>{item.items.map(paneMenuEntry)}</MenuSubPopup>
+      </MenuSub>
+    )
+  }
+  if (item.checked !== undefined) {
+    return (
+      <MenuCheckboxItem key={item.id} id={item.id} label={item.label} checked={item.checked} disabled={item.disabled} onCheckedChange={() => item.onAction()}>
+        {item.label}
+      </MenuCheckboxItem>
     )
   }
   return (
-    <MenuItem
-      key={item.id}
-      id={item.id}
-      textValue={item.label}
-      icon={item.checked === undefined ? item.icon : undefined}
-      checked={item.checked}
-      isDisabled={item.disabled}
-      onAction={() => item.onAction()}
-    >
+    <MenuItem key={item.id} id={item.id} label={item.label} icon={item.icon} disabled={item.disabled} onClick={() => item.onAction()}>
       {item.label}
     </MenuItem>
   )
@@ -686,19 +685,29 @@ function SurfaceView({ surface, panelKey, shown, live, owner, panes, text, panel
           <span className="rp-sub-title" ref={setTitleEl} />
           <span className="rp-sub-tools" ref={setToolsEl} />
           {allItems.length ? (
-            <MenuTrigger>
-              <IconButton data-t3-btn variant="ghost" size="md" className="rp-sub-menu" aria-label={text.paneMenu(name || panel.file)} data-testid={`rp-menu-${surface.id}`}>
-                <EllipsisVertical />
-              </IconButton>
-              <Popover placement="bottom end" offset={6}>
-                <Menu autoFocus="first" aria-label={text.paneMenu(name || panel.file)}>
-                  {groups.flatMap((items, index) => [
-                    ...(index > 0 ? [<MenuSeparator key={`sep:${index}`} />] : []),
-                    ...items.map(paneMenuEntry)
-                  ])}
-                </Menu>
-              </Popover>
-            </MenuTrigger>
+            <Menu>
+              <MenuTrigger
+                render={
+                  <CossButton
+                    data-t3-btn
+                    variant="ghost"
+                    size="icon-xs"
+                    className="rp-sub-menu"
+                    aria-label={text.paneMenu(name || panel.file)}
+                    title={text.paneMenu(name || panel.file)}
+                    data-testid={`rp-menu-${surface.id}`}
+                  />
+                }
+              >
+                <EllipsisVertical className="size-4" />
+              </MenuTrigger>
+              <MenuPopup align="end" sideOffset={6} aria-label={text.paneMenu(name || panel.file)}>
+                {groups.flatMap((items, index) => [
+                  ...(index > 0 ? [<MenuSeparator key={`sep:${index}`} />] : []),
+                  ...items.map(paneMenuEntry)
+                ])}
+              </MenuPopup>
+            </Menu>
           ) : null}
         </div>
       ) : null}

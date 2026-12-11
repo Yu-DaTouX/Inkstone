@@ -1,6 +1,8 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
 import { ChevronRight, Copy, FileDiff, Files, Folder, FolderGit2, FolderOpen, GitBranch, Monitor, MoreHorizontal, X } from '../../ui/icons'
-import { Badge, Button, IconButton, Menu, MenuItem, MenuTrigger, Notice, Popover, RailRow, RailValue, Separator, TooltipText, type RailTone } from '../../ui'
+import { Badge, Button, IconButton, Notice, RailRow, RailValue, Separator, TooltipText, type RailTone } from '../../ui'
+import { Button as CossButton } from '../../ui-coss/button'
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from '../../ui-coss/menu'
 import { BranchPicker } from '../changes/BranchPicker'
 import { FileTypeIcon } from '../../ui/FileTypeIcon'
 import { useI18n, useT, type MessageKey, type TFunc } from '../../i18n'
@@ -316,16 +318,15 @@ function RailRowMenu({
       onPress={() => setOpen(true)}
       buttonProps={{ ref: anchor, 'aria-haspopup': 'menu', 'aria-expanded': open, 'data-testid': testId }}
     >
-      <Popover triggerRef={anchor} isOpen={open} onOpenChange={setOpen} placement="bottom start" offset={4}>
-        <Menu aria-label={menuLabel} autoFocus="first" onAction={(key) => onAction(key as RowMenuKey)} onClose={() => setOpen(false)}>
+      <Menu open={open} onOpenChange={setOpen}>
+        <MenuPopup anchor={anchor} align="start" aria-label={menuLabel}>
           {items.map((item) => (
-            <MenuItem key={item.key} id={item.key} textValue={item.label}>
-              {item.icon}
+            <MenuItem key={item.key} id={item.key} label={item.label} icon={item.icon} onClick={() => onAction(item.key)}>
               {item.label}
             </MenuItem>
           ))}
-        </Menu>
-      </Popover>
+        </MenuPopup>
+      </Menu>
     </RailRow>
   )
 }
@@ -376,25 +377,23 @@ function BranchRow({
       }}
       actionReveal="hover"
       action={
-        <MenuTrigger>
-          <IconButton variant="plain" size="sm" aria-label={rail.branchMenu} data-testid="wb-rail-branch-menu">
+        <Menu>
+          <MenuTrigger
+            render={<CossButton variant="ghost" size="icon-2xs" aria-label={rail.branchMenu} title={rail.branchMenu} data-testid="wb-rail-branch-menu" />}
+          >
             <MoreHorizontal size={14} aria-hidden />
-          </IconButton>
-          <Popover placement="bottom end" offset={4}>
-            <Menu aria-label={rail.branchMenu} onAction={(key) => onAction(key as RowMenuKey)}>
-              {repo?.branch ? (
-                <MenuItem id="copyBranch" textValue={rail.copyBranch}>
-                  <Copy size={14} aria-hidden />
-                  {rail.copyBranch}
-                </MenuItem>
-              ) : null}
-              <MenuItem id="openChanges" textValue={rail.openChanges}>
-                <FileDiff size={14} aria-hidden />
-                {rail.openChanges}
+          </MenuTrigger>
+          <MenuPopup align="end" aria-label={rail.branchMenu}>
+            {repo?.branch ? (
+              <MenuItem id="copyBranch" label={rail.copyBranch} icon={<Copy size={14} />} onClick={() => onAction('copyBranch')}>
+                {rail.copyBranch}
               </MenuItem>
-            </Menu>
-          </Popover>
-        </MenuTrigger>
+            ) : null}
+            <MenuItem id="openChanges" label={rail.openChanges} icon={<FileDiff size={14} />} onClick={() => onAction('openChanges')}>
+              {rail.openChanges}
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
       }
     >
       <BranchPicker cwd={cwd} triggerRef={anchor} isOpen={open} onOpenChange={setOpen} onChanged={onChanged} />

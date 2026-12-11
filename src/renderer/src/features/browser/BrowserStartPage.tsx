@@ -1,20 +1,9 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { ChevronDown, Search } from '../../ui/icons'
-import {
-  Button,
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-  Menu,
-  MenuItem,
-  MenuSeparator,
-  MenuTrigger,
-  Notice,
-  Popover,
-  TextField
-} from '../../ui'
+import { InputGroup, InputGroupAddon, InputGroupInput, Notice, TextField } from '../../ui'
 import { useStore } from '../../state/store'
 import { Button as CossButton } from '../../ui-coss/button'
+import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from '../../ui-coss/menu'
 import { FormDialog, FormDialogBody, FormDialogFooter, FormField } from '../../ui-coss/form-dialogs'
 import { SEARCH_ENGINE_PRESETS, isSearchTemplate, searchEnginePreset } from '../../../../shared/browser-navigation'
 import type { BrowserText } from './browser-text'
@@ -74,34 +63,38 @@ export function BrowserStartPage({ tabId, text, onSubmit }: BrowserStartPageProp
               autoComplete="off"
             />
             <InputGroupAddon align="end">
-              <MenuTrigger>
-                <Button variant="ghost" size="sm" aria-label={`${text.searchEngine}: ${engineLabel}`} data-testid="browser-start-engine">
+              <Menu>
+                <MenuTrigger
+                  render={<CossButton variant="ghost" size="2xs" aria-label={`${text.searchEngine}: ${engineLabel}`} data-testid="browser-start-engine" />}
+                >
                   <span>{engineLabel}</span>
-                  <ChevronDown size={12} aria-hidden="true" />
-                </Button>
-                <Popover placement="bottom end">
-                  <Menu
-                    aria-label={text.searchEngine}
-                    selectionMode="single"
-                    disallowEmptySelection
-                    selectedKeys={[preset ? preset.id : CUSTOM_KEY]}
-                    onAction={(key) => {
-                      if (key === CUSTOM_KEY) setCustomOpen(true)
-                      else void patchSettings({ browserSearchEngine: String(key) })
+                  <ChevronDown size={12} className="size-3" aria-hidden="true" />
+                </MenuTrigger>
+                <MenuPopup align="end" aria-label={text.searchEngine}>
+                  <MenuRadioGroup
+                    value={preset ? preset.id : CUSTOM_KEY}
+                    onValueChange={(key) => {
+                      if (key !== CUSTOM_KEY) void patchSettings({ browserSearchEngine: String(key) })
                     }}
                   >
                     {SEARCH_ENGINE_PRESETS.map((item) => (
-                      <MenuItem key={item.id} id={item.id} textValue={item.name} data-testid={`browser-start-engine-${item.id}`}>
+                      <MenuRadioItem key={item.id} id={item.id} value={item.id} label={item.name} data-testid={`browser-start-engine-${item.id}`}>
                         {item.name}
-                      </MenuItem>
+                      </MenuRadioItem>
                     ))}
                     <MenuSeparator />
-                    <MenuItem id={CUSTOM_KEY} textValue={text.searchEngineCustom} data-testid="browser-start-engine-custom">
+                    <MenuRadioItem
+                      id={CUSTOM_KEY}
+                      value={CUSTOM_KEY}
+                      label={text.searchEngineCustom}
+                      data-testid="browser-start-engine-custom"
+                      onClick={() => setCustomOpen(true)}
+                    >
                       {preset ? text.searchEngineCustom : engineLabel}
-                    </MenuItem>
-                  </Menu>
-                </Popover>
-              </MenuTrigger>
+                    </MenuRadioItem>
+                  </MenuRadioGroup>
+                </MenuPopup>
+              </Menu>
             </InputGroupAddon>
           </InputGroup>
         </TextField>

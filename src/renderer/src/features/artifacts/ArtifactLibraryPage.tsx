@@ -4,7 +4,9 @@ import { ExternalLink, FolderOpen, Layers, MessageSquare, MoreHorizontal, Pin, P
 import type { ArtifactLibraryItem as ArtifactLibraryEntry } from '../../../../shared/artifact-library'
 import { isHtmlArtifact } from '../../../../shared/html-artifact-preview'
 import { useI18n, useT } from '../../i18n'
-import { Button, EmptyState, IconButton, Menu, MenuItem, MenuTrigger, MiddleTruncate, Notice, PageHeader, Popover, SearchField, SegmentedControl } from '../../ui'
+import { Button, EmptyState, IconButton, MiddleTruncate, Notice, PageHeader, SearchField, SegmentedControl } from '../../ui'
+import { Button as CossButton } from '../../ui-coss/button'
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from '../../ui-coss/menu'
 import { FileTypeIcon } from '../../ui/FileTypeIcon'
 import { useStore } from '../../state/store'
 import { useUiV3 } from '../../state/ui-v3'
@@ -209,16 +211,18 @@ export function ArtifactLibraryPage(): JSX.Element {
           </IconButton>
         </span>
         <span className="artifact-library-more">
-          <MenuTrigger>
-            <IconButton size="sm" aria-label={t('artifact.moreActions')} data-testid="artifact-library-more"><MoreHorizontal size={16} /></IconButton>
-            <Popover placement="bottom end">
-              <Menu aria-label={t('artifact.moreActions')}>
-                <MenuItem isDisabled={!entry.sessionPath} onAction={() => openSession(entry)} icon={<MessageSquare size={14} />}>{t('artifactLibrary.openSession')}</MenuItem>
-                <MenuItem isDisabled={unavailable} onAction={() => void window.yan.revealPath(artifact.path)} icon={<FolderOpen size={14} />}>{t('artifact.reveal')}</MenuItem>
-                <MenuItem isDisabled={unavailable} onAction={() => void window.yan.openPath(artifact.path)} icon={<ExternalLink size={14} />}>{t('artifactLibrary.openFile')}</MenuItem>
-              </Menu>
-            </Popover>
-          </MenuTrigger>
+          <Menu>
+            <MenuTrigger
+              render={<CossButton variant="ghost" size="icon-2xs" aria-label={t('artifact.moreActions')} title={t('artifact.moreActions')} data-testid="artifact-library-more" />}
+            >
+              <MoreHorizontal size={16} />
+            </MenuTrigger>
+            <MenuPopup align="end" aria-label={t('artifact.moreActions')}>
+              <MenuItem disabled={!entry.sessionPath} onClick={() => openSession(entry)} icon={<MessageSquare size={14} />}>{t('artifactLibrary.openSession')}</MenuItem>
+              <MenuItem disabled={unavailable} onClick={() => void window.yan.revealPath(artifact.path)} icon={<FolderOpen size={14} />}>{t('artifact.reveal')}</MenuItem>
+              <MenuItem disabled={unavailable} onClick={() => void window.yan.openPath(artifact.path)} icon={<ExternalLink size={14} />}>{t('artifactLibrary.openFile')}</MenuItem>
+            </MenuPopup>
+          </Menu>
         </span>
       </div>
     )

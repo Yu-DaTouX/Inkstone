@@ -8,15 +8,10 @@ import {
   Dialog,
   DialogTrigger,
   EmptyState,
-  Header,
   IconButton,
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
-  Menu,
-  MenuItem,
-  MenuSection,
-  MenuTrigger,
   Popover,
   MiddleTruncate,
   Notice,
@@ -27,6 +22,8 @@ import {
   TextField,
   showToast
 } from '../../ui'
+import { Button as CossButton } from '../../ui-coss/button'
+import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '../../ui-coss/menu'
 import { imageAttachmentFromDataUrl, sendToChat } from '../preview/canvas-share'
 import { claimResource, releaseResource, resourceOwner } from '../../state/resource-owners'
 import { addressShown, addressTarget, isBlankAddress, nextAddressInput, nextAddressMemory, type AddressMemory } from '../../../../shared/browser-navigation'
@@ -158,38 +155,35 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
   const { firefoxProfiles, importId, importPhase, importNote, busy: importBusy, dismissNote, importLogin, importFirefox } = useLoginImport(text, visible)
   const navSeq = useRef(0)
 
-  const importTriggerButton = (onPress?: () => void): ReactElement => (
-    <Button variant="ghost" size="sm" className="v3-browser__import" aria-label={importId ? text.importCancel : text.importLogin} icon={<LogIn size={14} aria-hidden="true" />} data-testid="browser-pane-import" isPending={importBusy} onPress={onPress}>
-      <span className="v3-browser__import-label">{importId ? text.importCancel : text.importLogin}</span>
-    </Button>
+  const importLabel = importId ? text.importCancel : text.importLogin
+  const importInner = (
+    <>
+      <LogIn size={14} aria-hidden="true" />
+      <span className="v3-browser__import-label">{importLabel}</span>
+    </>
+  )
+  const importTriggerButton = (onClick?: () => void): ReactElement => (
+    <CossButton variant="ghost" size="2xs" className="v3-browser__import" aria-label={importLabel} title={importLabel} data-testid="browser-pane-import" loading={importBusy} onClick={onClick}>
+      {onClick ? importInner : undefined}
+    </CossButton>
   )
   const importButton = !importId && firefoxProfiles.length > 0 ? (
-    <MenuTrigger>
-      {importTriggerButton()}
-      <Popover placement="bottom end" surface="solid">
-        <Menu
-          aria-label={text.importMenuLabel}
-          data-testid="browser-pane-import-menu"
-          onAction={(key) => {
-            const id = String(key)
-            if (id === 'chrome') void importLogin()
-            else if (id.startsWith('ff:')) void importFirefox(id.slice(3))
-          }}
-        >
-          <MenuItem id="chrome" textValue={text.importFromChrome} data-testid="browser-import-chrome">
-            {text.importFromChrome}
-          </MenuItem>
-          {firefoxProfiles.map((profile) => {
-            const label = text.importFromFirefox(firefoxProfiles.length > 1 ? profile.name : undefined)
-            return (
-              <MenuItem key={profile.id} id={`ff:${profile.id}`} textValue={label} data-testid={`browser-import-firefox-${profile.id}`}>
-                {label}
-              </MenuItem>
-            )
-          })}
-        </Menu>
-      </Popover>
-    </MenuTrigger>
+    <Menu>
+      <MenuTrigger render={importTriggerButton()}>{importInner}</MenuTrigger>
+      <MenuPopup align="end" aria-label={text.importMenuLabel} testId="browser-pane-import-menu">
+        <MenuItem id="chrome" label={text.importFromChrome} data-testid="browser-import-chrome" onClick={() => void importLogin()}>
+          {text.importFromChrome}
+        </MenuItem>
+        {firefoxProfiles.map((profile) => {
+          const label = text.importFromFirefox(firefoxProfiles.length > 1 ? profile.name : undefined)
+          return (
+            <MenuItem key={profile.id} id={`ff:${profile.id}`} label={label} data-testid={`browser-import-firefox-${profile.id}`} onClick={() => void importFirefox(profile.id)}>
+              {label}
+            </MenuItem>
+          )
+        })}
+      </MenuPopup>
+    </Menu>
   ) : importTriggerButton(() => void importLogin())
   const importStatus = importId || importNote ? (
     <Notice
@@ -490,32 +484,39 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
         >
           <Camera size={14} aria-hidden="true" />
         </IconButton>
-        <MenuTrigger>
-          <IconButton size="sm" aria-label={text.viewMenuValue(text.viewportName(viewport))} aria-pressed={viewport !== 'responsive'} data-testid="browser-pane-viewport-menu">
+        <Menu>
+          <MenuTrigger
+            render={
+              <CossButton
+                variant="ghost"
+                size="icon-2xs"
+                aria-label={text.viewMenuValue(text.viewportName(viewport))}
+                title={text.viewMenuValue(text.viewportName(viewport))}
+                aria-pressed={viewport !== 'responsive'}
+                data-testid="browser-pane-viewport-menu"
+              />
+            }
+          >
             <ViewportIcon size={14} aria-hidden="true" />
-          </IconButton>
-          <Popover placement="bottom end" surface="solid">
-            <Menu aria-label={text.viewMenu}>
-              <MenuSection
-                id="viewport"
-                selectionMode="single"
-                disallowEmptySelection
-                selectedKeys={[viewport]}
-                onSelectionChange={(keys) => {
-                  const key = keys === 'all' ? null : [...keys][0]
+          </MenuTrigger>
+          <MenuPopup align="end" aria-label={text.viewMenu}>
+            <MenuGroup>
+              <MenuGroupLabel>{text.viewport}</MenuGroupLabel>
+              <MenuRadioGroup
+                value={viewport}
+                onValueChange={(key) => {
                   if (isBrowserViewport(key) && controlRef.current) void window.yan.browser.setViewport(key)
                 }}
               >
-                <Header>{text.viewport}</Header>
                 {VIEWPORTS.map((item) => (
-                  <MenuItem key={item} id={item} textValue={text.viewportName(item)} data-testid={`browser-pane-viewport-${item}`}>
+                  <MenuRadioItem key={item} id={item} value={item} label={text.viewportName(item)} data-testid={`browser-pane-viewport-${item}`}>
                     {text.viewportName(item)}
-                  </MenuItem>
+                  </MenuRadioItem>
                 ))}
-              </MenuSection>
-            </Menu>
-          </Popover>
-        </MenuTrigger>
+              </MenuRadioGroup>
+            </MenuGroup>
+          </MenuPopup>
+        </Menu>
       </div>
 
       {importStatus ? <div className="v3-browser__status">{importStatus}</div> : null}
