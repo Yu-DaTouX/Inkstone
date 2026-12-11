@@ -27,73 +27,55 @@ interface GradientText {
   presetDesc: string
   presetCustom: string
   colors: string
-  colorsDesc: string
   from: string
   to: string
   spread: string
-  spreadDesc: string
   brightness: string
-  brightnessDesc: string
   floor: string
   floorDesc: string
   trail: string
   trailDesc: string
   trailSize: string
-  trailSizeDesc: string
   trailStrength: string
-  trailStrengthDesc: string
   trailLife: string
-  trailLifeDesc: string
   reset: (name: string) => string
 }
 
 const TEXT: Record<'zh-CN' | 'en-US', GradientText> = {
   'zh-CN': {
     preset: '配色方案',
-    presetDesc: '一键套用配色与柔化程度，之后还能再调。',
+    presetDesc: '套用后还能再调。',
     presetCustom: '自定义',
     colors: '调色',
-    colorsDesc: '两种主色交错铺开，重叠处自然过渡。',
     from: '主色一',
     to: '主色二',
     spread: '柔化',
-    spreadDesc: '色块越大，过渡越柔和。',
     brightness: '亮度',
-    brightnessDesc: '整体提亮渐变，不影响文字颜色。',
     floor: '最暗下限',
-    floorDesc: '色块之间最暗处不低于两色中间色的这个比例，0 为不限。',
+    floorDesc: '0 为不限。',
     trail: '鼠标拖尾',
-    trailDesc: '鼠标划过时颜色轻轻晕开；开启「减少动态效果」后停用。',
+    trailDesc: '减少动态效果时停用。',
     trailSize: '拖尾大小',
-    trailSizeDesc: '每段墨迹的晕开范围。',
     trailStrength: '拖尾强度',
-    trailStrengthDesc: '颜色被拖动的程度，越大越明显。',
     trailLife: '拖尾时长',
-    trailLifeDesc: '鼠标停下后墨迹多久散尽。',
     reset: (name) => `恢复默认${name}`
   },
   'en-US': {
     preset: 'Palette',
-    presetDesc: 'Apply colors and softness in one click, then fine-tune.',
+    presetDesc: 'Fine-tune after applying.',
     presetCustom: 'Custom',
     colors: 'Colors',
-    colorsDesc: 'Two colors overlap and blend where they meet.',
     from: 'First color',
     to: 'Second color',
     spread: 'Softness',
-    spreadDesc: 'Larger blobs blend more gently.',
     brightness: 'Brightness',
-    brightnessDesc: 'Lightens the gradient; text colors stay the same.',
     floor: 'Darkest floor',
-    floorDesc: 'Gaps between blobs stay at least this share of the mid color; 0 means no floor.',
+    floorDesc: '0 means no floor.',
     trail: 'Pointer trail',
-    trailDesc: 'Colors smear softly as the pointer passes; off when reduce motion is on.',
+    trailDesc: 'Off with reduced motion.',
     trailSize: 'Trail size',
-    trailSizeDesc: 'How far each smear spreads.',
     trailStrength: 'Trail strength',
-    trailStrengthDesc: 'How strongly colors are pulled; higher is more visible.',
     trailLife: 'Trail duration',
-    trailLifeDesc: 'How long the smear lingers after the pointer stops.',
     reset: (name) => `Reset ${name.toLowerCase()}`
   }
 }
@@ -103,7 +85,7 @@ type NumberField = 'spread' | 'brightness' | 'floor' | 'trailSize' | 'trailStren
 interface RangeSpec {
   field: NumberField
   label: string
-  description: string
+  description?: string
   min: number
   max: number
   format: (value: number) => string
@@ -200,7 +182,6 @@ export function WindowGradientSettings(): ReactElement {
       <SettingsSubLine
         settingId="appearance-window-gradient-colors"
         label={text.colors}
-        description={text.colorsDesc}
         control={
           <>
             <ColorWell label={text.from} value={shown.from} onChange={(from) => preview({ from })} onChangeEnd={(from) => save({ from })} testId="v3-window-gradient-from" />
@@ -208,8 +189,8 @@ export function WindowGradientSettings(): ReactElement {
           </>
         }
       />
-      {range({ field: 'spread', label: text.spread, description: text.spreadDesc, min: WINDOW_GRADIENT_SPREAD_MIN, max: WINDOW_GRADIENT_SPREAD_MAX, format: percent })}
-      {range({ field: 'brightness', label: text.brightness, description: text.brightnessDesc, min: WINDOW_GRADIENT_BRIGHTNESS_MIN, max: WINDOW_GRADIENT_BRIGHTNESS_MAX, format: percent })}
+      {range({ field: 'spread', label: text.spread, min: WINDOW_GRADIENT_SPREAD_MIN, max: WINDOW_GRADIENT_SPREAD_MAX, format: percent })}
+      {range({ field: 'brightness', label: text.brightness, min: WINDOW_GRADIENT_BRIGHTNESS_MIN, max: WINDOW_GRADIENT_BRIGHTNESS_MAX, format: percent })}
       {range({ field: 'floor', label: text.floor, description: text.floorDesc, min: WINDOW_GRADIENT_FLOOR_MIN, max: WINDOW_GRADIENT_FLOOR_MAX, format: percent })}
       <SettingsSubLine
         settingId="appearance-window-gradient-trail"
@@ -219,9 +200,9 @@ export function WindowGradientSettings(): ReactElement {
       />
       {shown.trail ? (
         <>
-          {range({ field: 'trailSize', label: text.trailSize, description: text.trailSizeDesc, min: WINDOW_GRADIENT_TRAIL_SIZE_MIN, max: WINDOW_GRADIENT_TRAIL_SIZE_MAX, format: percent })}
-          {range({ field: 'trailStrength', label: text.trailStrength, description: text.trailStrengthDesc, min: WINDOW_GRADIENT_TRAIL_STRENGTH_MIN, max: WINDOW_GRADIENT_TRAIL_STRENGTH_MAX, format: percent })}
-          {range({ field: 'trailLife', label: text.trailLife, description: text.trailLifeDesc, min: WINDOW_GRADIENT_TRAIL_LIFE_MIN, max: WINDOW_GRADIENT_TRAIL_LIFE_MAX, format: (value) => (en ? `${value.toFixed(2)}s` : `${value.toFixed(2)} 秒`) })}
+          {range({ field: 'trailSize', label: text.trailSize, min: WINDOW_GRADIENT_TRAIL_SIZE_MIN, max: WINDOW_GRADIENT_TRAIL_SIZE_MAX, format: percent })}
+          {range({ field: 'trailStrength', label: text.trailStrength, min: WINDOW_GRADIENT_TRAIL_STRENGTH_MIN, max: WINDOW_GRADIENT_TRAIL_STRENGTH_MAX, format: percent })}
+          {range({ field: 'trailLife', label: text.trailLife, min: WINDOW_GRADIENT_TRAIL_LIFE_MIN, max: WINDOW_GRADIENT_TRAIL_LIFE_MAX, format: (value) => (en ? `${value.toFixed(2)}s` : `${value.toFixed(2)} 秒`) })}
         </>
       ) : null}
     </>

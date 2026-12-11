@@ -35,11 +35,8 @@ interface TuningText {
   windowGradient: string
   windowOff: string
   windowOpacity: string
-  windowOpacityDesc: string
   glass: string
-  glassDesc: string
   sessionBar: string
-  sessionBarDesc: string
   contrast: string
   contrastDesc: string
   wrap: string
@@ -56,50 +53,44 @@ const TEXT: Record<'zh-CN' | 'en-US', TuningText> = {
   'zh-CN': {
     group: '界面',
     window: '窗口玻璃',
-    windowDesc: 'Windows 11 上透出模糊的桌面：只给左栏，或整个窗口；渐变用自选配色铺满窗口。',
+    windowDesc: 'Windows 11 上透出桌面。',
     windowSide: '仅左栏',
     windowFull: '全窗口',
     windowGradient: '渐变',
     windowOff: '关闭',
     windowOpacity: '窗口不透明度',
-    windowOpacityDesc: '越大越实，背后透出得越少。',
     glass: '毛玻璃不透明度',
-    glassDesc: '越大越实，越少透出背后内容。',
     sessionBar: '会话栏底色不透明度',
-    sessionBarDesc: '右侧会话栏背后那层底色的深浅，0 为全透明。',
     contrast: '对比度',
-    contrastDesc: '整体调强或调弱次要文字和边框的颜色。',
+    contrastDesc: '次要文字和边框。',
     wrap: '代码自动换行',
-    wrapDesc: '代码块、diff 和预览默认折行，每块可单独切换。',
+    wrapDesc: '每块可单独切换。',
     whitespace: 'diff 忽略空白变更',
-    whitespaceDesc: '变更面板不显示只改了缩进或空格的行。',
+    whitespaceDesc: '只改缩进或空格的行不显示。',
     panel: '面板动画时长',
-    panelDesc: '侧栏和会话栏开合速度，0 为立即。',
+    panelDesc: '侧栏和会话栏开合。',
     instant: '立即',
     reset: (name) => `恢复默认${name}`
   },
   'en-US': {
     group: 'Interface',
     window: 'Window glass',
-    windowDesc: 'On Windows 11, show the blurred desktop behind the sidebar or the whole window; Gradient fills the window with colors you pick.',
+    windowDesc: 'Shows the desktop on Windows 11.',
     windowSide: 'Sidebar',
     windowFull: 'Whole window',
     windowGradient: 'Gradient',
     windowOff: 'Off',
     windowOpacity: 'Window opacity',
-    windowOpacityDesc: 'Higher is more solid; less shows through.',
     glass: 'Glass opacity',
-    glassDesc: 'Higher is more solid, less see-through.',
     sessionBar: 'Session bar backing',
-    sessionBarDesc: 'Opacity of the backing behind the session bar; 0 is clear.',
     contrast: 'Contrast',
-    contrastDesc: 'Strength of secondary text and borders.',
+    contrastDesc: 'Secondary text and borders.',
     wrap: 'Word wrap',
-    wrapDesc: 'Wrap long lines in code, diffs and previews; toggle per block.',
+    wrapDesc: 'Toggle per block.',
     whitespace: 'Hide whitespace changes',
-    whitespaceDesc: 'The changes panel skips lines that only changed indentation or spaces.',
+    whitespaceDesc: 'Hides indent-only changes.',
     panel: 'Panel animations',
-    panelDesc: 'Sidebar and session bar speed; 0 is instant.',
+    panelDesc: 'Sidebar and session bar.',
     instant: 'Instant',
     reset: (name) => `Reset ${name.toLowerCase()}`
   }
@@ -116,7 +107,7 @@ function reportSaveFailure(error: unknown): void {
 function SliderRow({ settingKey, label, description, min, max, step, fallback, format, resetLabel, nested }: {
   settingKey: NumberKey
   label: string
-  description: string
+  description?: string
   min: number
   max: number
   step: number
@@ -205,7 +196,6 @@ export function InterfaceTuningSettings(): ReactElement {
               nested
               settingKey="windowGlassOpacity"
               label={text.windowOpacity}
-              description={text.windowOpacityDesc}
               min={WINDOW_GLASS_OPACITY_MIN}
               max={WINDOW_GLASS_OPACITY_MAX}
               step={5}
@@ -220,7 +210,6 @@ export function InterfaceTuningSettings(): ReactElement {
       <SliderRow
         settingKey="glassOpacity"
         label={text.glass}
-        description={text.glassDesc}
         min={GLASS_OPACITY_MIN}
         max={GLASS_OPACITY_MAX}
         step={5}
@@ -231,7 +220,6 @@ export function InterfaceTuningSettings(): ReactElement {
       <SliderRow
         settingKey="sessionBarOpacity"
         label={text.sessionBar}
-        description={text.sessionBarDesc}
         min={SESSIONBAR_OPACITY_MIN}
         max={SESSIONBAR_OPACITY_MAX}
         step={5}

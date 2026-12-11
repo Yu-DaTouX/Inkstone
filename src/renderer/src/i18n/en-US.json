@@ -844,7 +844,7 @@
   "set.close": "Close",
   "set.extRecheck": "Re-check",
   "set.streamWidth": "Message width",
-  "set.streamWidthDesc": "Maximum width of messages and the composer.",
+  "set.streamWidthDesc": "Messages and the composer.",
   "set.streamWidthReset": "Reset to default width ({n}px)",
   "set.shortcutsGroupPanels": "Workspace",
   "set.shortcutsGroupSplit": "Split view",

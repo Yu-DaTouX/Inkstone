@@ -307,7 +307,6 @@ export function AppearanceSettings(): ReactElement {
         <SettingsLine
           settingId="appearance-sidebar-layout"
           label={text.sidebarLayout}
-          description={text.sidebarLayoutDesc}
           fill
           control={
             <SettingsSegmented
@@ -349,7 +348,6 @@ export function AppearanceSettings(): ReactElement {
         <SettingsLine
           settingId="appearance-stream-plan"
           label={text.streamPlanCard}
-          description={text.streamPlanCardDesc}
           fill
           control={
             <SettingsSegmented
@@ -425,7 +423,6 @@ export function AppearanceSettings(): ReactElement {
         <SettingsLine
           settingId="appearance-time-format"
           label={text.timeFormat}
-          description={text.timeFormatDesc}
           fill
           control={
             <SettingsSegmented

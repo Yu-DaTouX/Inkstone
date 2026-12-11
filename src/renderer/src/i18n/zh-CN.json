@@ -844,7 +844,7 @@
   "set.close": "关闭",
   "set.extRecheck": "重新检测",
   "set.streamWidth": "消息流宽度",
-  "set.streamWidthDesc": "正文与输入框的最大宽度",
+  "set.streamWidthDesc": "正文与输入框。",
   "set.streamWidthReset": "恢复默认宽度（{n}px）",
   "set.shortcutsGroupPanels": "工作区",
   "set.shortcutsGroupSplit": "分屏",
