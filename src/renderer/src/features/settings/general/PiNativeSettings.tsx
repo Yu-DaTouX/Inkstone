@@ -112,7 +112,7 @@ export function PiRetryDetailRows({
       <SettingsSubLine
         settingId="session-retry-count"
         label={text.retryCount}
-        description={`${text.retryCountDesc} ${text.effectNote}`}
+        description={text.effectNote}
         fill
         control={
           <SettingsSelect
@@ -128,7 +128,7 @@ export function PiRetryDetailRows({
       <SettingsSubLine
         settingId="session-retry-delay"
         label={text.retryDelay}
-        description={`${text.retryDelayDesc} ${text.effectNote}`}
+        description={text.retryDelayDesc}
         fill
         control={
           <SettingsSelect
@@ -296,7 +296,6 @@ export function PiSessionGroups({ state, text }: { state: PiNativeSettingsState;
         <SettingsLine
           settingId="session-images-resize"
           label={text.imagesAutoResize}
-          description={text.imagesAutoResizeDesc}
           control={
             <SettingsSwitch
               label={text.imagesAutoResize}

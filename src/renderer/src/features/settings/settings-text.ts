@@ -38,7 +38,7 @@ const [ZH, EN] = defineLabels({
   navMarket: ['插件市场', 'Plugin market'],
   close: ['关闭设置', 'Close settings'],
   onboardingTitle: ['首次引导', 'First-run setup'],
-  onboardingDesc: ['重新查看首次引导，不会重置设置。', 'Replay first-run setup; settings are kept.'],
+  onboardingDesc: ['不会重置设置。', 'Settings are kept.'],
   onboardingAction: ['重新查看引导', 'Replay setup'],
   loading: ['正在读取设置', 'Loading settings'],
   notReady: ['设置还没就绪，稍后重试。', 'Settings are not ready yet. Try again shortly.'],

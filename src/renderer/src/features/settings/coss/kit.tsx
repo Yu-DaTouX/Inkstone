@@ -18,6 +18,7 @@ import { ChevronRight, RotateCcw } from '../../../ui/icons'
 import { getSettingReveal, settingSelector, subscribeSettingReveal } from '../search/search-model'
 
 // 设置页统一版式（coss ui）：一组设置 = 一个 Frame；一行 = 左侧标签和说明 + 右侧固定 240px 控件列。
+// 每项最多两行：标签 + 一句短说明（只复述标签的说明不写）；有无说明的行一样高。
 // 开关和按钮靠右；下拉、分段、输入框、滑块占满控件列。子选项跟在父行里，父项关闭时收起（inert，搜索仍能定位）。
 
 export { Badge, Button, Input }
@@ -112,7 +113,7 @@ export function SettingsLine({
       data-setting-id={settingId}
       data-setting-row=""
     >
-      <div className={cn('grid items-center gap-x-6 gap-y-2', block ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_240px]')}>
+      <div className={cn('grid min-h-9.5 items-center gap-x-6 gap-y-2', block ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_240px]')}>
         <div className="flex min-w-0 flex-col gap-0.5">
           <div className="font-medium text-foreground text-sm">{label}</div>
           {description != null ? <div className="text-muted-foreground text-xs">{description}</div> : null}
@@ -146,7 +147,7 @@ export function SettingsSubLine({
 }): ReactElement {
   return (
     <div
-      className="grid grid-cols-[minmax(0,1fr)_222px] items-center gap-x-6 rounded-md transition-[background-color] duration-500 data-flash:bg-accent data-peek:visible data-peek:-mx-3 data-peek:-my-2 data-peek:rounded-lg data-peek:bg-card data-peek:px-3 data-peek:py-2 data-peek:shadow-(--shadow-dialog)"
+      className="grid min-h-9.5 grid-cols-[minmax(0,1fr)_222px] items-center gap-x-6 rounded-md transition-[background-color] duration-500 data-flash:bg-accent data-peek:visible data-peek:-mx-3 data-peek:-my-2 data-peek:rounded-lg data-peek:bg-card data-peek:px-3 data-peek:py-2 data-peek:shadow-(--shadow-dialog)"
       data-setting-id={settingId}
       data-setting-row=""
     >
