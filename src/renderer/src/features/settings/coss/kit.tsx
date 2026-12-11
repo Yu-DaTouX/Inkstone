@@ -20,7 +20,7 @@ import { getSettingReveal, settingSelector, subscribeSettingReveal } from '../se
 // 设置页统一版式（coss ui）：一组设置 = 一个 Frame；一行 = 左侧标签和说明 + 右侧固定 240px 控件列。
 // 开关和按钮靠右；下拉、分段、输入框、滑块占满控件列。子选项跟在父行里，父项关闭时收起（inert，搜索仍能定位）。
 
-export { Badge, Button }
+export { Badge, Button, Input }
 
 export function SettingsCard({
   title,
@@ -81,6 +81,7 @@ export function SettingsLine({
   subOpen = true,
   demo,
   actions,
+  body,
   testId,
   data
 }: {
@@ -96,6 +97,8 @@ export function SettingsLine({
   demo?: ReactNode
   /** 一行里有两个以上一次性按钮时放这里：排在说明下方、左对齐，不挤进 240px 控件列 */
   actions?: ReactNode
+  /** 占满整行宽度的内容（如配对二维码面板），放在说明和操作按钮下面 */
+  body?: ReactNode
   testId?: string
   /** 额外的 data-* 属性（不带 data- 前缀），供测试读取行状态 */
   data?: Record<string, string>
@@ -116,6 +119,7 @@ export function SettingsLine({
         {control != null ? <div className={cn('flex min-w-0 items-center', fill || block ? '*:w-full' : 'justify-end gap-2')}>{control}</div> : null}
       </div>
       {actions != null ? <div className="mt-2.5 flex flex-wrap items-center gap-2">{actions}</div> : null}
+      {body != null ? <div className="mt-3 flex flex-col gap-3">{body}</div> : null}
       {demo}
       {sub != null ? (
         <Reveal open={subOpen}>
@@ -218,6 +222,8 @@ export interface ChoiceOption<T extends string = string> {
   value: T
   label: string
   testId?: string
+  /** 只在下拉列表里显示的前置图形（如色块） */
+  icon?: ReactNode
 }
 
 // 2–3 个短选项用分段控件；4 个以上或文字长的用 SettingsSelect
@@ -273,7 +279,7 @@ export function SettingsSelect<T extends string>({
       <SelectPopup>
         {options.map((option) => (
           <SelectItem key={option.value} value={option.value} data-testid={option.testId}>
-            {option.label}
+            {option.icon != null ? <span className="flex items-center gap-2">{option.icon}{option.label}</span> : option.label}
           </SelectItem>
         ))}
       </SelectPopup>
@@ -362,9 +368,9 @@ export function SettingsSlider({
 }
 
 // Mentha 三种提醒之一：行内提示，挂在出问题的那一行下面
-export function SettingsInlineAlert({ children }: { children: ReactNode }): ReactElement {
+export function SettingsInlineAlert({ children, testId }: { children: ReactNode; testId?: string }): ReactElement {
   return (
-    <span role="alert" className="mt-1 flex items-center gap-1.5 text-destructive-foreground text-xs">
+    <span role="alert" className="mt-1 flex items-center gap-1.5 text-destructive-foreground text-xs" data-testid={testId}>
       <span className="size-1.5 shrink-0 rounded-full bg-destructive" aria-hidden="true" />
       {children}
     </span>
@@ -372,9 +378,9 @@ export function SettingsInlineAlert({ children }: { children: ReactNode }): Reac
 }
 
 // 只读的短值（版本号、连接状态），放在控件列右侧；长文本放进说明里
-export function SettingsValue({ children, testId, status }: { children: ReactNode; testId?: string; status?: string }): ReactElement {
+export function SettingsValue({ children, testId, status, count }: { children: ReactNode; testId?: string; status?: string; count?: number }): ReactElement {
   return (
-    <span className="min-w-0 truncate text-muted-foreground text-sm tabular-nums" data-testid={testId} data-status={status}>
+    <span className="min-w-0 truncate text-muted-foreground text-sm tabular-nums" data-testid={testId} data-status={status} data-count={count}>
       {children}
     </span>
   )
@@ -413,7 +419,7 @@ export function SettingsProgress({
 }
 
 // Mentha 三种提醒之二：页面顶部的横幅，只用于整页的错误
-export function SettingsAlert({ tone = 'error', testId, children }: { tone?: 'error' | 'warning' | 'info'; testId?: string; children: ReactNode }): ReactElement {
+export function SettingsAlert({ tone = 'error', testId, children }: { tone?: 'error' | 'warning' | 'info' | 'success'; testId?: string; children: ReactNode }): ReactElement {
   return (
     <div data-coss="">
       <Alert variant={tone} data-testid={testId}>

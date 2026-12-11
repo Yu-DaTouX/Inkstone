@@ -1,13 +1,13 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { useI18n } from '../../../i18n'
 import { useStore } from '../../../state/store'
-import { Button, ConfirmDialog, ListBoxItem, Select, TextField } from '../../../ui'
+import { ConfirmDialog } from '../../../ui'
 import type { UserBrowserStatusView } from '../../../../../shared/ipc'
 import { BROWSER_ZOOM_LEVELS, isSearchTemplate, searchEnginePreset, SEARCH_ENGINE_PRESETS } from '../../../../../shared/browser-navigation'
 import { AllowedSitesDialog } from '../../browser/AllowedSitesDialog'
 import { browserText } from '../../browser/browser-text'
 import { useLoginImport } from '../../browser/use-login-import'
-import { Segmented, SettingsGroup, SettingsReveal, SettingsRow } from '../root/controls'
+import { Button, SettingsCard, SettingsInlineAlert, SettingsLine, SettingsSegmented, SettingsSelect, SettingsSubLine, SettingsText, SettingsValue } from '../coss/kit'
 
 const CUSTOM = 'custom'
 
@@ -49,7 +49,7 @@ const TEXT = {
     userStatusDesc: '仅在你批准后操作，只动它打开或你批准的标签。',
     userNone: '未连接',
     userTrusted: '真实输入',
-    userStale: '扩展已更新，请在浏览器扩展页点一次重新加载',
+    userStale: '扩展已更新，请在浏览器扩展页点一次重新加载。',
     userInstall: '安装扩展',
     userInstallDesc: 'Chrome、Edge：开发者模式下「加载已解压的扩展」选此文件夹；Firefox 140+：拖入 firefox.xpi。',
     userOpenFolder: '打开扩展文件夹'
@@ -91,7 +91,7 @@ const TEXT = {
     userStatusDesc: 'Acts only after approval, in tabs it opened or you approved.',
     userNone: 'Not connected',
     userTrusted: 'real input',
-    userStale: 'extension updated; reload it once on the browser extensions page',
+    userStale: 'The extension was updated. Reload it once on the browser extensions page.',
     userInstall: 'Install the extension',
     userInstallDesc: 'Chrome, Edge: Load unpacked with this folder in Developer mode. Firefox 140+: drag in firefox.xpi.',
     userOpenFolder: 'Open extension folder'
@@ -171,144 +171,184 @@ export function BrowserSettings(): ReactElement {
   const loginDescription = login.importId
     ? login.importPhase === 'waiting' ? paneText.importWaiting : paneText.importing
     : login.importNote
-      ? login.importNote.tone === 'fail' ? <span className="settings-row__desc--error">{login.importNote.text}</span> : login.importNote.text
+      ? login.importNote.tone === 'fail' ? <SettingsInlineAlert>{login.importNote.text}</SettingsInlineAlert> : login.importNote.text
       : paneText.importHint
 
   return (
     <section className="settings-section" aria-label={text.section} data-testid="v3-browser-settings">
-      <SettingsGroup title={text.group}>
-        <SettingsRow settingId="browser-search-engine" label={text.engine} description={text.engineDesc}>
-          <Segmented
-            label={text.engine}
-            value={choice}
-            options={[
-              ...SEARCH_ENGINE_PRESETS.map((item) => ({ value: item.id, label: item.name, testId: `v3-browser-engine-${item.id}` })),
-              { value: CUSTOM, label: text.custom, testId: 'v3-browser-engine-custom' }
-            ]}
-            onChange={(value) => {
-              if (value === CUSTOM) {
-                setCustomOpen(true)
-                return
-              }
-              setCustomOpen(false)
-              setDraft(null)
-              void patchSettings({ browserSearchEngine: value }).catch(() => undefined)
-            }}
-          />
-        </SettingsRow>
-        <SettingsReveal open={choice === CUSTOM}>
-          <SettingsRow
-            nested
-            settingId="browser-search-engine-custom"
-            label={text.template}
-            description={valid ? text.templateDesc : <span className="settings-row__desc--error">{text.templateInvalid}</span>}
-          >
-            <TextField
-              aria-label={text.template}
-              value={shown}
-              placeholder="https://example.com/search?q=%s"
-              maxLength={512}
-              onChange={setDraft}
-              onBlur={commit}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.target instanceof HTMLInputElement) event.target.blur()
+      <SettingsCard title={text.group}>
+        <SettingsLine
+          settingId="browser-search-engine"
+          label={text.engine}
+          description={text.engineDesc}
+          fill
+          control={(
+            <SettingsSelect
+              label={text.engine}
+              value={choice}
+              testId="v3-browser-engine"
+              options={[
+                ...SEARCH_ENGINE_PRESETS.map((item) => ({ value: item.id, label: item.name, testId: `v3-browser-engine-${item.id}` })),
+                { value: CUSTOM, label: text.custom, testId: 'v3-browser-engine-custom' }
+              ]}
+              onChange={(value) => {
+                if (value === CUSTOM) {
+                  setCustomOpen(true)
+                  return
+                }
+                setCustomOpen(false)
+                setDraft(null)
+                void patchSettings({ browserSearchEngine: value }).catch(() => undefined)
               }}
-              data-testid="v3-browser-engine-template"
             />
-          </SettingsRow>
-        </SettingsReveal>
-      </SettingsGroup>
+          )}
+          subOpen={choice === CUSTOM}
+          sub={(
+            <SettingsSubLine
+              settingId="browser-search-engine-custom"
+              label={text.template}
+              description={valid ? text.templateDesc : <SettingsInlineAlert>{text.templateInvalid}</SettingsInlineAlert>}
+              fill
+              control={(
+                <SettingsText
+                  label={text.template}
+                  value={shown}
+                  placeholder="https://example.com/search?q=%s"
+                  maxLength={512}
+                  testId="v3-browser-engine-template"
+                  onChange={setDraft}
+                  onCommit={commit}
+                />
+              )}
+            />
+          )}
+        />
+      </SettingsCard>
 
-      <SettingsGroup title={text.pagesGroup}>
-        <SettingsRow settingId="browser-link-target" label={text.linkTarget} description={text.linkTargetDesc}>
-          <Segmented
-            label={text.linkTarget}
-            value={linkTarget}
-            options={[
-              { value: 'builtin', label: text.linkBuiltin, testId: 'v3-browser-link-builtin' },
-              { value: 'external', label: text.linkExternal, testId: 'v3-browser-link-external' }
-            ]}
-            onChange={(value) => void patchSettings({ linkOpenTarget: value === 'external' ? 'external' : undefined }).catch(() => undefined)}
-          />
-        </SettingsRow>
-        <SettingsRow settingId="browser-zoom" label={text.zoom} description={text.zoomDesc}>
-          <Select
-            aria-label={text.zoom}
-            size="sm"
-            selectedKey={String(zoom)}
-            onSelectionChange={(key) => {
-              const next = Number(key)
-              if (!BROWSER_ZOOM_LEVELS.includes(next) || next === zoom) return
-              void patchSettings({ browserZoom: next === 1 ? undefined : next }).catch(() => undefined)
-            }}
-            data-testid="v3-browser-zoom"
-          >
-            {BROWSER_ZOOM_LEVELS.map((level) => (
-              <ListBoxItem key={level} id={String(level)} data-testid={`v3-browser-zoom-${Math.round(level * 100)}`}>
-                {`${Math.round(level * 100)}%`}
-              </ListBoxItem>
-            ))}
-          </Select>
-        </SettingsRow>
-      </SettingsGroup>
+      <SettingsCard title={text.pagesGroup}>
+        <SettingsLine
+          settingId="browser-link-target"
+          label={text.linkTarget}
+          description={text.linkTargetDesc}
+          fill
+          control={(
+            <SettingsSegmented
+              label={text.linkTarget}
+              value={linkTarget}
+              options={[
+                { value: 'builtin', label: text.linkBuiltin, testId: 'v3-browser-link-builtin' },
+                { value: 'external', label: text.linkExternal, testId: 'v3-browser-link-external' }
+              ]}
+              onChange={(value) => void patchSettings({ linkOpenTarget: value === 'external' ? 'external' : undefined }).catch(() => undefined)}
+            />
+          )}
+        />
+        <SettingsLine
+          settingId="browser-zoom"
+          label={text.zoom}
+          description={text.zoomDesc}
+          fill
+          control={(
+            <SettingsSelect
+              label={text.zoom}
+              value={String(zoom)}
+              testId="v3-browser-zoom"
+              options={BROWSER_ZOOM_LEVELS.map((level) => ({ value: String(level), label: `${Math.round(level * 100)}%`, testId: `v3-browser-zoom-${Math.round(level * 100)}` }))}
+              onChange={(key) => {
+                const next = Number(key)
+                if (!BROWSER_ZOOM_LEVELS.includes(next) || next === zoom) return
+                void patchSettings({ browserZoom: next === 1 ? undefined : next }).catch(() => undefined)
+              }}
+            />
+          )}
+        />
+      </SettingsCard>
 
-      <SettingsGroup title={text.dataGroup}>
-        <SettingsRow settingId="browser-remote-images" label={text.remoteImages} description={text.remoteImagesDesc}>
-          <Button variant="secondary" onPress={() => setSitesOpen(true)} data-testid="v3-browser-remote-images">
-            {text.manage}
-          </Button>
-        </SettingsRow>
-        <SettingsRow settingId="browser-login-import" label={text.loginImport} description={loginDescription}>
-          <span className="settings-actions" data-testid="v3-browser-login-import">
-            <Button
-              variant="secondary"
-              isPending={login.busy && !login.importId}
-              isDisabled={login.busy && !!login.importId}
-              onPress={() => void login.importLogin()}
-              data-testid="v3-browser-login-chrome"
-            >
-              {login.importId ? paneText.importCancel : text.loginFromChrome}
+      <SettingsCard title={text.dataGroup}>
+        <SettingsLine
+          settingId="browser-remote-images"
+          label={text.remoteImages}
+          description={text.remoteImagesDesc}
+          control={(
+            <Button variant="outline" size="sm" onClick={() => setSitesOpen(true)} data-testid="v3-browser-remote-images">
+              {text.manage}
             </Button>
-            {login.firefoxProfiles.map((profile) => (
+          )}
+        />
+        <SettingsLine
+          settingId="browser-login-import"
+          label={text.loginImport}
+          description={loginDescription}
+          actions={(
+            <div className="flex flex-wrap items-center gap-2" data-testid="v3-browser-login-import">
               <Button
-                key={profile.id}
-                variant="secondary"
-                isDisabled={login.busy || !!login.importId}
-                onPress={() => void login.importFirefox(profile.id)}
-                data-testid={`v3-browser-login-firefox-${profile.id}`}
+                variant="outline"
+                size="sm"
+                loading={login.busy && !login.importId}
+                disabled={login.busy && !!login.importId}
+                onClick={() => void login.importLogin()}
+                data-testid="v3-browser-login-chrome"
               >
-                {text.loginFromFirefox(login.firefoxProfiles.length > 1 ? profile.name : undefined)}
+                {login.importId ? paneText.importCancel : text.loginFromChrome}
               </Button>
-            ))}
-          </span>
-        </SettingsRow>
-        <SettingsRow
+              {login.firefoxProfiles.map((profile) => (
+                <Button
+                  key={profile.id}
+                  variant="outline"
+                  size="sm"
+                  disabled={login.busy || !!login.importId}
+                  onClick={() => void login.importFirefox(profile.id)}
+                  data-testid={`v3-browser-login-firefox-${profile.id}`}
+                >
+                  {text.loginFromFirefox(login.firefoxProfiles.length > 1 ? profile.name : undefined)}
+                </Button>
+              ))}
+            </div>
+          )}
+        />
+        <SettingsLine
           settingId="browser-clear-data"
           label={text.clearData}
-          description={clearNote === 'ok' ? text.cleared : clearNote === 'fail' ? <span className="settings-row__desc--error">{text.clearFailed}</span> : text.clearDataDesc}
-        >
-          <Button variant="danger" isPending={clearing} onPress={() => setConfirmClear(true)} data-testid="v3-browser-clear-data">
-            {text.clearDataButton}
-          </Button>
-        </SettingsRow>
-      </SettingsGroup>
+          description={clearNote === 'ok' ? text.cleared : clearNote === 'fail' ? <SettingsInlineAlert>{text.clearFailed}</SettingsInlineAlert> : text.clearDataDesc}
+          control={(
+            <Button variant="destructive-outline" size="sm" loading={clearing} onClick={() => setConfirmClear(true)} data-testid="v3-browser-clear-data">
+              {text.clearDataButton}
+            </Button>
+          )}
+        />
+      </SettingsCard>
 
-      <SettingsGroup title={text.userGroup} settingId="browser-user-browser">
-        <SettingsRow settingId="browser-user-status" label={text.userStatus} description={text.userStatusDesc}>
-          <span data-testid="v3-browser-user-browser" data-count={userBrowser?.connections.length ?? 0}>
-            {userBrowser?.connections.length
-              ? userBrowser.connections
-                  .map((item) => `${item.browser === 'firefox' ? 'Firefox' : item.browser === 'edge' ? 'Edge' : 'Chrome'} ${item.browserVersion.split('.')[0]}${item.trustedInput ? ` · ${text.userTrusted}` : ''}${item.stale ? ` · ${text.userStale}` : ''}`)
-                  .join(en ? ', ' : '、')
-              : text.userNone}
-          </span>
-        </SettingsRow>
-        <SettingsRow settingId="browser-user-install" label={text.userInstall} description={text.userInstallDesc}>
-          <Button variant="secondary" onPress={() => void window.yan.browser.showUserBrowserExtension().catch(() => undefined)} data-testid="v3-browser-user-folder">
-            {text.userOpenFolder}
-          </Button>
-        </SettingsRow>
-      </SettingsGroup>
+      <SettingsCard title={text.userGroup} settingId="browser-user-browser">
+        <SettingsLine
+          settingId="browser-user-status"
+          label={text.userStatus}
+          description={(
+            <>
+              {text.userStatusDesc}
+              {userBrowser?.connections.some((item) => item.stale) ? <SettingsInlineAlert>{text.userStale}</SettingsInlineAlert> : null}
+            </>
+          )}
+          control={(
+            <SettingsValue testId="v3-browser-user-browser" count={userBrowser?.connections.length ?? 0}>
+              {userBrowser?.connections.length
+                ? userBrowser.connections
+                    .map((item) => `${item.browser === 'firefox' ? 'Firefox' : item.browser === 'edge' ? 'Edge' : 'Chrome'} ${item.browserVersion.split('.')[0]}${item.trustedInput ? ` · ${text.userTrusted}` : ''}`)
+                    .join(en ? ', ' : '、')
+                : text.userNone}
+            </SettingsValue>
+          )}
+        />
+        <SettingsLine
+          settingId="browser-user-install"
+          label={text.userInstall}
+          description={text.userInstallDesc}
+          control={(
+            <Button variant="outline" size="sm" onClick={() => void window.yan.browser.showUserBrowserExtension().catch(() => undefined)} data-testid="v3-browser-user-folder">
+              {text.userOpenFolder}
+            </Button>
+          )}
+        />
+      </SettingsCard>
 
       <AllowedSitesDialog isOpen={sitesOpen} onClose={() => setSitesOpen(false)} />
       <ConfirmDialog
