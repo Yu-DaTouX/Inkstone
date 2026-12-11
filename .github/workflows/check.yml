@@ -49,3 +49,12 @@ jobs:
             node "scripts/test-$name.mjs"
             echo "::endgroup::"
           done
+
+      - name: Mobile unit tests
+        run: |
+          for name in activity body-image delete-confirm event-stream history-merge image-cache preview-plan question-alerts \
+            session-actions theme-m3 timeline timeline-parity update upload-timeout window-layout; do
+            echo "::group::$name"
+            node "scripts/test-mobile-$name.mjs"
+            echo "::endgroup::"
+          done

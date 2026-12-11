@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { app, shell, BrowserWindow, session, View, WebContentsView } from 'electron'
+import { app, shell, BrowserWindow, nativeImage, session, View, WebContentsView } from 'electron'
 import { cp, mkdir } from 'node:fs/promises'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -58,6 +58,7 @@ import { BrowserSessionControl, browserResource } from './browser/session-contro
 import { browserLocks } from './browser/browser-locks'
 import { attachPinnedNetworkGuard, pinnedGuardStatus } from './net/pinned-network'
 import { proxyErrorReason } from './net/pinned-proxy'
+import { createTabFaviconLoader, tabFaviconCandidates, type FaviconResponse } from './browser/tab-favicon'
 
 type Push = (msg: MainPush) => void
 type BrowserActionResult = { ok: boolean; error?: string; code?: string }
@@ -131,9 +132,54 @@ interface BrowserTab {
   mobileUa?: boolean
   loadedUa?: string
   uaReloadTimer?: ReturnType<typeof setTimeout>
+  faviconSeq: number
+  faviconOrigin?: string
 }
 
 const UA_RELOAD_DELAY_MS = 600
+const FAVICON_MAX_BYTES = 256 * 1024
+const NO_FAVICON: FaviconResponse = { ok: false, contentType: '', body: new Uint8Array() }
+
+const loadTabFavicon = createTabFaviconLoader({
+  png: async (bytes) => {
+    const image = nativeImage.createFromBuffer(Buffer.from(bytes))
+    const size = image.getSize()
+    if (image.isEmpty() || size.width > 1024 || size.height > 1024) return null
+    return image.resize({ width: 32, height: 32, quality: 'best' }).toDataURL()
+  }
+})
+
+// Fetched in the tab's own session, so the browser's network guards apply and nothing goes to a third-party icon service.
+async function fetchFavicon(source: Electron.Session, url: string, signal: AbortSignal): Promise<FaviconResponse> {
+  const response = await source.fetch(url, { signal, credentials: 'omit', headers: { Accept: 'image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5' } })
+  if (!response.ok || Number(response.headers.get('content-length') ?? 0) > FAVICON_MAX_BYTES || !response.body) {
+    void response.body?.cancel().catch(() => undefined)
+    return NO_FAVICON
+  }
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > FAVICON_MAX_BYTES) {
+      void reader.cancel().catch(() => undefined)
+      return NO_FAVICON
+    }
+    chunks.push(value)
+  }
+  return { ok: true, contentType: response.headers.get('content-type') ?? '', body: Buffer.concat(chunks) }
+}
+
+function pageOrigin(url: string): string | undefined {
+  try {
+    const origin = new URL(url).origin
+    return origin === 'null' ? undefined : origin
+  } catch {
+    return undefined
+  }
+}
 
 // Chrome ships reduced UA strings (major.0.0.0); matching that avoids exposing the exact Electron build.
 function chromeVersion(): string {
@@ -502,6 +548,19 @@ export class BrowserController {
     this.updateState()
   }
 
+  private refreshFavicon(tab: BrowserTab, declared: string[]): void {
+    const seq = ++tab.faviconSeq
+    const contents = tab.view.webContents
+    if (contents.isDestroyed()) return
+    const source = contents.session
+    void loadTabFavicon(tabFaviconCandidates(declared, contents.getURL()), (url, signal) => fetchFavicon(source, url, signal)).then((favicon) => {
+      if (tab.faviconSeq !== seq || this.tabs.get(tab.id) !== tab || favicon === null) return
+      if (tab.state.favicon === favicon) return
+      tab.state.favicon = favicon
+      this.updateState()
+    })
+  }
+
   private createTab(sessionId: string = this.focusSessionId): BrowserTab {
     this.assertTabQuota(sessionId)
     const view = new WebContentsView({
@@ -533,7 +592,8 @@ export class BrowserController {
       committedUrl: '',
       pendingMainFrameUrl: null,
       openerUrl: '',
-      dialogs: []
+      dialogs: [],
+      faviconSeq: 0
     }
     void tab.network.start()
     cdp.on('Network.responseReceived', (params, cdpSession) => {
@@ -576,6 +636,12 @@ export class BrowserController {
     })
     view.webContents.on('did-navigate', (_event, url) => {
       tab.loadedUa = view.webContents.getUserAgent()
+      const origin = pageOrigin(url)
+      if (origin !== tab.faviconOrigin) {
+        tab.faviconOrigin = origin
+        tab.faviconSeq += 1
+        tab.state.favicon = undefined
+      }
       tab.state.url = url
       tab.committedUrl = url
       tab.state.loadError = undefined
@@ -599,6 +665,7 @@ export class BrowserController {
       tab.state.title = title
       this.updateState()
     })
+    view.webContents.on('page-favicon-updated', (_event, favicons) => this.refreshFavicon(tab, favicons))
     view.webContents.on('render-process-gone', () => {
       tab.state.loading = false
       tab.registry.clear()
@@ -1551,7 +1618,7 @@ export class BrowserController {
       reload: () => this.reload(),
       state: () => {
         const state = this.getState()
-        return { url: state.url, title: state.title, activeTabId: state.activeTabId, tabs: state.tabs }
+        return { url: state.url, title: state.title, activeTabId: state.activeTabId, tabs: state.tabs?.map(({ favicon: _favicon, ...tab }) => tab) }
       },
       newTab: (url) => this.newTab(url),
       switchTab: (id) => this.switchTab(id),

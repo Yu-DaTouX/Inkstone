@@ -998,6 +998,7 @@ export interface BrowserTabState {
   canGoForward: boolean
   loadError?: BrowserLoadFailure
   viewport?: BrowserViewport
+  favicon?: string
 }
 
 export interface BrowserObservation {
