@@ -120,6 +120,16 @@
   }
 
   .v3-msg.assistant { margin-bottom: var(--s-6); }
+  /* 长会话流式时视口外的历史轮次跳过样式、布局与绘制（未虚拟化的会话才走这里）。
+     最后三轮常驻渲染：跟随底部、收尾锚点和尾部留白都要量真实尺寸。
+     clip margin 给用户消息上方的悬停过渡区留出位置（paint containment 会裁掉它）。 */
+  .v3-stream-inner > .v3-msg:not(:nth-last-child(-n + 3)) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 160px;
+    overflow-clip-margin: var(--s-16);
+  }
+  .v3-stream-inner > .v3-msg.user:not(:nth-last-child(-n + 3)) { contain-intrinsic-size: auto 72px; }
+  .v3-stream-inner > .v3-msg.assistant:not(:nth-last-child(-n + 3)) { contain-intrinsic-size: auto 360px; }
   .v3-msg.v3-msg-nav {
     border-radius: var(--r-md);
     animation: v3-msg-nav-flash calc(var(--dur-slow) * 2) var(--ease-glide) both;
