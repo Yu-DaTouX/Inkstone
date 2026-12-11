@@ -1,6 +1,6 @@
 import { pick } from '../../../src/shared/ui-lang'
 import { useEffect, useState } from 'react'
-import { Alert, KeyboardAvoidingView, Linking, NativeModules, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Alert, Linking, NativeModules, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { pair, pairViaRelay, RemoteHttpError, type Connection, type HostIdentity } from '../api/client'
 import { normalizeBaseUrl } from '../api/base-url'
 import type { RelayPairing } from '../api/relay'
@@ -131,7 +131,7 @@ export function PairScreen({ onPaired, prefill, onCancel, notice }: {
   }
 
   return (
-    <KeyboardAvoidingView style={[styles.root, { backgroundColor: p.surface }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <View style={[styles.root, { backgroundColor: p.surface }]}>
       <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: space[6] + bottomInset }]} keyboardShouldPersistTaps="handled">
         <View style={styles.topline}>
           <BrandMark size={40} />
@@ -167,7 +167,7 @@ export function PairScreen({ onPaired, prefill, onCancel, notice }: {
 
         <Button variant="ghost" icon="external" label={pick('使用说明', 'Guide')} onPress={() => void open(GUIDE_URL)} style={styles.guide} />
       </ScrollView>
-    </KeyboardAvoidingView>
+    </View>
   )
 }
 

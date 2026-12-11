@@ -321,6 +321,7 @@ function AppRoot() {
     <SafeAreaProvider>
       <StatusBar barStyle={scheme === 'light' ? 'dark-content' : 'light-content'} backgroundColor={p.surface} />
       <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: p.surface }}>
+        {/* 全应用只在这一层避让键盘：页面里再套一层，iOS 上会让出两倍高度 */}
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={frame.y} style={{ flex: 1 }}>
         <View ref={frameRef} collapsable={false} onLayout={measure} style={{ flex: 1, paddingBottom: keyboardOverlap }}>
         {connection === undefined ? null : !paired ? (
