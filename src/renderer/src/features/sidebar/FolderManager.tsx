@@ -1,7 +1,8 @@
 import { Check, ChevronRight, FolderCog, FolderMinus, FolderPlus, Layers, Pin, Search, Settings } from '../../ui/icons'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement } from 'react'
 import { useT } from '../../i18n'
-import { Dialog, InputGroup, InputGroupAddon, InputGroupInput, isImeComposing, ListRow, Popover } from '../../ui'
+import { InputGroup, InputGroupAddon, InputGroupInput, isImeComposing, ListRow } from '../../ui'
+import { Popover, PopoverPopup, useAnchoredPopover } from '../../ui-coss/popover'
 import { ProjectFavicon } from '../../t3/components/ProjectFavicon'
 import { SidebarHeaderIconButton } from '../../t3/components/sidebar/SidebarThreadHeader'
 import { NO_PROJECT_ID } from '../../t3/adapters/sidebar/types'
@@ -34,8 +35,8 @@ interface Props {
 
 export function FolderManager({ value, projects, onChange, onAdd, counts }: Props): ReactElement {
   const t = useT()
-  const anchorRef = useRef<HTMLElement | null>(null)
-  const [open, setOpen] = useState(false)
+  const picker = useAnchoredPopover<HTMLElement>()
+  const setOpen = picker.setOpen
   const current = value && value !== NO_PROJECT_ID ? projects.find((project) => project.projectId === value) : undefined
   const label = value === null
     ? t('sidebar.t3.filter.label')
@@ -46,11 +47,11 @@ export function FolderManager({ value, projects, onChange, onAdd, counts }: Prop
         label={label}
         data-active={value !== null ? 'true' : undefined}
         aria-haspopup="dialog"
-        aria-expanded={open}
+        aria-expanded={picker.open}
         data-testid="v3-project-filter"
         onPress={(event) => {
-          anchorRef.current = event.target as HTMLElement
-          setOpen(true)
+          picker.anchorRef.current = event.target as HTMLElement
+          picker.toggle()
         }}
       >
         {current ? (
@@ -61,28 +62,26 @@ export function FolderManager({ value, projects, onChange, onAdd, counts }: Prop
           <FolderCog />
         )}
       </SidebarHeaderIconButton>
-      <Popover variant="panel" className="new-session-picker" triggerRef={anchorRef} isOpen={open} onOpenChange={setOpen} placement="bottom start" offset={6}>
-        <Dialog aria-label={t('sidebar.t3.filter.label')} showClose={false} body="flush">
-          {() => (
-            <FilterBody
-              value={value}
-              projects={projects}
-              onPick={(next) => {
-                setOpen(false)
-                onChange(next)
-              }}
-              onSettings={(projectId) => {
-                setOpen(false)
-                openProjectSettings(projectId)
-              }}
-              counts={counts}
-              onAdd={() => {
-                setOpen(false)
-                onAdd()
-              }}
-            />
-          )}
-        </Dialog>
+      <Popover open={picker.open} onOpenChange={picker.onOpenChange}>
+        <PopoverPopup anchor={picker.anchorRef} align="start" sideOffset={6} padding="compact" className="new-session-picker" aria-label={t('sidebar.t3.filter.label')} testId="v3-project-filter-panel">
+          <FilterBody
+            value={value}
+            projects={projects}
+            onPick={(next) => {
+              setOpen(false)
+              onChange(next)
+            }}
+            onSettings={(projectId) => {
+              setOpen(false)
+              openProjectSettings(projectId)
+            }}
+            counts={counts}
+            onAdd={() => {
+              setOpen(false)
+              onAdd()
+            }}
+          />
+        </PopoverPopup>
       </Popover>
     </>
   )

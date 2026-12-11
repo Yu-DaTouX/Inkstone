@@ -12,13 +12,10 @@ import {
   Collapsible,
   CollapsibleHeader,
   CollapsiblePanel,
-  Dialog,
-  DialogTrigger,
   DiffStat,
   IconButton,
   MiddleTruncate,
   Notice,
-  Popover,
   SegmentedControl,
   Separator,
   Skeleton,
@@ -28,6 +25,7 @@ import {
   isImeComposing
 } from '../../ui'
 import { FileTypeIcon } from '../../ui/FileTypeIcon'
+import { Popover, PopoverPopup, useAnchoredPopover } from '../../ui-coss/popover'
 import { DiffView } from '../diff'
 import type { PrDetailTab } from '../../state/right-panel'
 import type { GhPrDetailJson } from '../../../../shared/github'
@@ -191,6 +189,7 @@ export function PullRequestDetail({ cwd, number, seedTitle, tab, onTabChange, on
   const [target, setTarget] = useState<CommentTarget>('review')
   const [pending, setPending] = useState<PendingComment[]>([])
   const [sideNote, setSideNote] = useState(false)
+  const checks = useAnchoredPopover()
   const [mounted, setMounted] = useState<ReadonlySet<PrDetailTab>>(() => new Set([tab]))
   const [condensedByTab, setCondensedByTab] = useState<Partial<Record<PrDetailTab, boolean>>>({})
   const condensed = condensedByTab[tab] ?? false
@@ -748,21 +747,31 @@ export function PullRequestDetail({ cwd, number, seedTitle, tab, onTabChange, on
           onChange={onTabChange}
         />
         {detail ? (
-          <DialogTrigger>
-            <Button size="xs" variant="ghost" className="gh-prd__checks" data-testid="gh-pr-checks-line" aria-label={checksLabel(detail.checks)}>
+          <>
+            <Button
+              ref={checks.anchorRef}
+              size="xs"
+              variant="ghost"
+              className="gh-prd__checks"
+              data-testid="gh-pr-checks-line"
+              aria-label={checksLabel(detail.checks)}
+              aria-expanded={checks.open}
+              aria-haspopup="dialog"
+              onPress={checks.toggle}
+            >
               <StatusDot kind={checksDot(detail.checks)} />
               <span>{checksLabel(detail.checks)}</span>
             </Button>
-            <Popover variant="panel" placement="bottom end" className="gh-pr-checks-pop">
-              <Dialog aria-label={t('github.pr.detail.checks')} showClose={false} body="flush" padding="none">
+            <Popover open={checks.open} onOpenChange={checks.onOpenChange}>
+              <PopoverPopup anchor={checks.anchorRef} align="end" className="gh-pr-checks-pop" aria-label={t('github.pr.detail.checks')} testId="gh-pr-checks-pop">
                 {detail.checkItems.length ? (
                   <ChecksList items={detail.checkItems} detailsLabel={t('github.pr.checks.details')} stateLabels={{ pass: t('github.pr.checks.pass'), fail: t('github.pr.checks.fail'), pending: t('github.pr.checks.pending') }} onOpen={openExternal} />
                 ) : (
                   <span className="ui-meta-text">{text.noChecks}</span>
                 )}
-              </Dialog>
+              </PopoverPopup>
             </Popover>
-          </DialogTrigger>
+          </>
         ) : null}
       </nav>
       {notice ? <Notice tone="fail" compact className="gh-prd__notice">{notice}</Notice> : null}

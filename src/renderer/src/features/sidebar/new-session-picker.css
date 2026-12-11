@@ -1,7 +1,6 @@
 @layer features {
-  .ui-popover.new-session-picker {
+  .new-session-picker {
     width: min(420px, calc(100vw - var(--s-24)));
-    padding: var(--s-6);
   }
 
   .nsp {
@@ -106,10 +105,6 @@
 }
 
 @layer features {
-  .new-session-picker .ui-dialog {
-    padding: 0;
-  }
-
   .nsp__option[role='option'][aria-selected='true'] {
     background: var(--press);
   }

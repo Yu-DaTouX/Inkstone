@@ -1,9 +1,10 @@
 import { useEffect, useId, useMemo, useState, type ReactElement } from 'react'
 import { Plus } from '../../ui/icons'
-import { Avatar, Button, Dialog, DialogTrigger, IconButton, ListBox, ListBoxItem, Notice, Popover, SearchField, Skeleton } from '../../ui'
+import { Avatar, Button, IconButton, ListBox, ListBoxItem, Notice, SearchField, Skeleton } from '../../ui'
 import { Markdown } from '../session/Markdown'
 import { Textarea } from '../../ui-coss/textarea'
 import { SegmentedChoice } from '../../ui-coss/form-dialogs'
+import { Popover, PopoverPopup, useAnchoredPopover } from '../../ui-coss/popover'
 import type { PrActionText } from './pr-action-text'
 
 export interface MarkdownEditorProps {
@@ -158,17 +159,28 @@ function CandidateList({ cwd, kind, label, exclude, onPick, text, close }: Omit<
 }
 
 export function CandidatePicker({ isDisabled, testId, ...props }: CandidatePickerProps): ReactElement {
+  const picker = useAnchoredPopover()
   return (
-    <DialogTrigger>
-      <IconButton size="xs" variant="ghost" aria-label={props.label} isDisabled={isDisabled} data-testid={testId}>
+    <>
+      <IconButton
+        ref={picker.anchorRef}
+        size="xs"
+        variant="ghost"
+        aria-label={props.label}
+        aria-expanded={picker.open}
+        aria-haspopup="dialog"
+        isDisabled={isDisabled}
+        data-testid={testId}
+        onPress={picker.toggle}
+      >
         <Plus size={12} aria-hidden />
       </IconButton>
-      <Popover variant="panel" placement="bottom end" className="gh-pr-cand-pop">
-        <Dialog aria-label={props.label} showClose={false} body="flush">
-          {({ close }) => <CandidateList {...props} close={close} />}
-        </Dialog>
+      <Popover open={picker.open} onOpenChange={picker.onOpenChange}>
+        <PopoverPopup anchor={picker.anchorRef} align="end" className="gh-pr-cand-pop" aria-label={props.label}>
+          <CandidateList {...props} close={() => picker.setOpen(false)} />
+        </PopoverPopup>
       </Popover>
-    </DialogTrigger>
+    </>
   )
 }
 

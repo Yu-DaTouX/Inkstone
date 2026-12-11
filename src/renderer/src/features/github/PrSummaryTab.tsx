@@ -7,15 +7,13 @@ import {
   Collapsible,
   CollapsibleHeader,
   CollapsiblePanel,
-  Dialog,
-  DialogTrigger,
   IconButton,
-  Popover,
   StatusDot,
   TextArea
 } from '../../ui'
 import { Button as CossButton } from '../../ui-coss/button'
 import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from '../../ui-coss/menu'
+import { Popover, PopoverPopup, useAnchoredPopover } from '../../ui-coss/popover'
 import { Markdown } from '../session/Markdown'
 import type { PrCheckItem, PrCheckState, PrDetail, PrReviewerState, PrTimelineItem } from './pr-model'
 import { commentView } from './pr-actions-model'
@@ -127,49 +125,56 @@ export function FloatingComment({
 }): ReactElement {
   const [remembered] = useState<PrDetailMemoryEntry>(() => (memoryKey ? readPrMemory(memoryKey) : {}))
   const [draft, setDraftState] = useState(remembered.commentDraft ?? '')
+  const comment = useAnchoredPopover({ defaultOpen: remembered.commentOpen === true, onOpenChange })
   const setDraft = (value: string): void => {
     setDraftState(value)
     if (memoryKey) writePrMemory(memoryKey, { commentDraft: value })
   }
   return (
     <div className="gh-pr-float">
-      <DialogTrigger defaultOpen={remembered.commentOpen === true} onOpenChange={onOpenChange}>
-        <Button size="sm" variant="primary" icon={<MessageSquarePlus size={14} aria-hidden />} isDisabled={action.busy} data-testid="gh-pr-comment-open">
-          {text.summary.comment}
-        </Button>
-        <Popover variant="panel" placement="top end" className="gh-pr-float__pop">
-          <Dialog aria-label={text.summary.commentTitle} showClose={false} body="flush">
-            {({ close }) => (
-              <div className="gh-pr-act__form" data-testid="gh-pr-comment-box">
-                <span className="ui-field__label">{text.summary.commentTitle}</span>
-                <TextArea aria-label={text.summary.commentTitle} placeholder={text.comment.placeholder} value={draft} onChange={setDraft} rows={5} autoFocus isDisabled={action.busy} />
-                {action.state.phase === 'failed' && action.state.kind === 'comment' ? <PrActionStatus controller={action} text={text.result} onRefresh={onRefresh} /> : null}
-                <div className="gh-pr-act__footer">
-                  <Button size="sm" variant="ghost" onPress={close} isDisabled={action.busy}>
-                    {text.comment.cancel}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    isDisabled={!draft.trim()}
-                    isPending={action.busy}
-                    data-testid="gh-pr-comment-submit"
-                    onPress={() => {
-                      void action.run({ kind: 'comment', number, body: draft.trim() }).then((result) => {
-                        if (!result?.ok) return
-                        setDraft('')
-                        close()
-                      })
-                    }}
-                  >
-                    {text.comment.submit}
-                  </Button>
-                </div>
-              </div>
-            )}
-          </Dialog>
-        </Popover>
-      </DialogTrigger>
+      <Button
+        ref={comment.anchorRef}
+        size="sm"
+        variant="primary"
+        icon={<MessageSquarePlus size={14} aria-hidden />}
+        isDisabled={action.busy}
+        aria-expanded={comment.open}
+        aria-haspopup="dialog"
+        data-testid="gh-pr-comment-open"
+        onPress={comment.toggle}
+      >
+        {text.summary.comment}
+      </Button>
+      <Popover open={comment.open} onOpenChange={comment.onOpenChange}>
+        <PopoverPopup anchor={comment.anchorRef} side="top" align="end" className="gh-pr-float__pop" aria-label={text.summary.commentTitle}>
+          <div className="gh-pr-act__form" data-testid="gh-pr-comment-box">
+            <span className="ui-field__label">{text.summary.commentTitle}</span>
+            <TextArea aria-label={text.summary.commentTitle} placeholder={text.comment.placeholder} value={draft} onChange={setDraft} rows={5} autoFocus isDisabled={action.busy} />
+            {action.state.phase === 'failed' && action.state.kind === 'comment' ? <PrActionStatus controller={action} text={text.result} onRefresh={onRefresh} /> : null}
+            <div className="gh-pr-act__footer">
+              <Button size="sm" variant="ghost" onPress={() => comment.setOpen(false)} isDisabled={action.busy}>
+                {text.comment.cancel}
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                isDisabled={!draft.trim()}
+                isPending={action.busy}
+                data-testid="gh-pr-comment-submit"
+                onPress={() => {
+                  void action.run({ kind: 'comment', number, body: draft.trim() }).then((result) => {
+                    if (!result?.ok) return
+                    setDraft('')
+                    comment.setOpen(false)
+                  })
+                }}
+              >
+                {text.comment.submit}
+              </Button>
+            </div>
+          </div>
+        </PopoverPopup>
+      </Popover>
     </div>
   )
 }

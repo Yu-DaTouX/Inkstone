@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react'
 import { ExternalLink, Maximize, Monitor, MousePointer2, Play, RotateCw, Square, ZoomIn, ZoomOut } from '../../ui/icons'
-import { Badge, Button, IconButton, Menu, MenuItem, MenuTrigger, Popover, Separator, TextField, Toggle, ToggleGroup } from '../../ui'
+import { Badge, Button, IconButton, Separator, TextField, Toggle, ToggleGroup } from '../../ui'
+import { Checkbox } from '../../ui-coss/checkbox'
+import { Popover, PopoverPopup, useAnchoredPopover } from '../../ui-coss/popover'
 import { canvasDeviceName, type PreviewText } from './preview-text'
 import { HtmlPreviewFrame, type PreviewFocus } from './HtmlPreviewFrame'
 import type { HtmlPreviewRect } from '../../../../shared/html-artifact-preview'
@@ -112,6 +114,7 @@ export function HtmlCanvas({
   const [agentPoint, setAgentPoint] = useState<{ x: number; y: number } | null>(null)
   const [widthDraft, setWidthDraft] = useState(String(frameState.customWidth))
   const [heightDraft, setHeightDraft] = useState(String(frameState.customHeight))
+  const devicePanel = useAnchoredPopover()
   const activeTool = canvasTool(tool)
   const bridgeTool = activeTool.frameInput === 'bridge' ? activeTool.id : null
   const bridgeRef = useRef<string | null>(bridgeTool)
@@ -482,6 +485,13 @@ export function HtmlCanvas({
     setFrameState((state) => setCanvasDevices(state, CANVAS_DEVICE_ORDER.filter((id) => keys.has(id))))
   }
 
+  const toggleDevice = (id: CanvasDeviceId, on: boolean): void => {
+    const next = new Set(frameState.devices)
+    if (on) next.add(id)
+    else next.delete(id)
+    chooseDevices(next)
+  }
+
   const commitWidth = (): void => {
     const next = clampCustomWidth(Number(widthDraft.replace(/[^0-9.]/g, '')))
     setWidthDraft(String(next))
@@ -707,12 +717,20 @@ export function HtmlCanvas({
           <Maximize size={14} />
         </IconButton>
         <Separator orientation="vertical" className="v3-toolbar-sep" />
-        <MenuTrigger>
-          <IconButton size="sm" aria-label={labels.canvasDevices} data-testid="v3-canvas-devices">
-            <Monitor size={14} />
-          </IconButton>
-          <Popover placement="bottom end" offset={6}>
-            <div className="v3-canvas-devices" data-testid="v3-canvas-device-menu">
+        <IconButton
+          ref={devicePanel.anchorRef}
+          size="sm"
+          aria-label={labels.canvasDevices}
+          aria-expanded={devicePanel.open}
+          aria-haspopup="dialog"
+          data-testid="v3-canvas-devices"
+          onPress={devicePanel.toggle}
+        >
+          <Monitor size={14} />
+        </IconButton>
+        <Popover open={devicePanel.open} onOpenChange={devicePanel.onOpenChange}>
+          <PopoverPopup anchor={devicePanel.anchorRef} align="end" sideOffset={6} padding="compact" aria-label={labels.canvasDevices} testId="v3-canvas-device-menu">
+            <div className="v3-canvas-devices">
               {composition ? (
                 <Button
                   size="sm"
@@ -728,21 +746,15 @@ export function HtmlCanvas({
                   })}
                 </Button>
               ) : null}
-              <Menu
-                aria-label={labels.canvasDevices}
-                selectionMode="multiple"
-                selectedKeys={frameState.devices}
-                onSelectionChange={(keys) => chooseDevices(new Set([...keys].map(String)))}
-              >
+              <div className="v3-canvas-device-list" role="group" aria-label={labels.canvasDevices}>
                 {CANVAS_DEVICE_ORDER.map((id) => (
-                  <MenuItem key={id} id={id} textValue={deviceName(id)} checked="selection" data-testid={`v3-canvas-device-${id}`}>
-                    <span className="v3-canvas-device">
-                      <span className="v3-canvas-device-name">{deviceName(id)}</span>
-                      <span className="v3-canvas-device-size">{deviceSize(id)}</span>
-                    </span>
-                  </MenuItem>
+                  <label key={id} className="v3-canvas-device" data-testid={`v3-canvas-device-${id}`}>
+                    <Checkbox checked={frameState.devices.includes(id)} onCheckedChange={(on) => toggleDevice(id, on)} />
+                    <span className="v3-canvas-device-name">{deviceName(id)}</span>
+                    <span className="v3-canvas-device-size">{deviceSize(id)}</span>
+                  </label>
                 ))}
-              </Menu>
+              </div>
               <div className="v3-canvas-device-width">
                 <TextField
                   size="sm"
@@ -776,8 +788,8 @@ export function HtmlCanvas({
                 />
               </div>
             </div>
-          </Popover>
-        </MenuTrigger>
+          </PopoverPopup>
+        </Popover>
         <IconButton size="sm" aria-label={labels.canvasOpen} onPress={onOpen}>
           <ExternalLink size={14} />
         </IconButton>
