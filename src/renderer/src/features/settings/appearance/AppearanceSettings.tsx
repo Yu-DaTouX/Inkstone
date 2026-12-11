@@ -249,7 +249,7 @@ export function AppearanceSettings(): ReactElement {
   const transcriptView = useTranscriptViews((s) => s.defaultView)
 
   return (
-    <section className="settings-section" aria-label={text.sectionAppearance}>
+    <section className="flex min-w-0 flex-col gap-6" aria-label={text.sectionAppearance}>
       <SettingsCard title={text.groupAppearanceLook}>
         <SettingsLine
           settingId="appearance-theme"

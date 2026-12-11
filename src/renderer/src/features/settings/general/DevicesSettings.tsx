@@ -366,7 +366,7 @@ function DevicesSettingsInner(): ReactElement {
   ) : null
 
   return (
-    <section className="settings-section" data-testid="v3-devices-settings">
+    <section className="flex min-w-0 flex-col gap-6" data-testid="v3-devices-settings">
       {error ? <SettingsAlert tone="error">{error}</SettingsAlert> : null}
       {notice ? <SettingsAlert tone="success" testId="v3-devices-identity-reset-done">{notice}</SettingsAlert> : null}
 

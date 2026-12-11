@@ -174,7 +174,7 @@ export function ShortcutsSettings(): ReactElement {
   }
 
   return (
-    <section className="settings-section" aria-label={settingsText(lang).sectionShortcuts} data-testid="v3-shortcuts-settings">
+    <section className="flex min-w-0 flex-col gap-6" aria-label={settingsText(lang).sectionShortcuts} data-testid="v3-shortcuts-settings">
       <SettingsCard
         title={settingsText(lang).groupShortcutsApp}
         description={text.note}

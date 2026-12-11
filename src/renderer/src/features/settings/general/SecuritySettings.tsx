@@ -98,7 +98,7 @@ export function SecuritySettings(): ReactElement {
   }
 
   return (
-    <section className="settings-section" data-testid="v3-security-settings">
+    <section className="flex min-w-0 flex-col gap-6" data-testid="v3-security-settings">
       <SettingsCard title={labels.groupSecurityPermissions}>
         <SettingsLine
           settingId="security-permission-mode"
