@@ -10,7 +10,7 @@ import { useI18n, useT } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { levelLabel } from '../../../patterns/ThinkingBadge'
 import { Button, ListBoxItem, Notice, Select } from '../../../ui'
-import { SettingsGroup, SettingsRow, Segmented, type SegmentedOption } from '../root/controls'
+import { SettingsGroup, SettingsRow, type SegmentedOption } from '../root/controls'
 import { SettingsCard, SettingsInlineAlert, SettingsLine, SettingsSegmented, SettingsSelect, SettingsSubLine, SettingsSwitch, type ChoiceOption } from '../coss/kit'
 import { piNativeText, type PiNativeText } from './pi-native-text'
 
@@ -344,23 +344,33 @@ export function PiProjectTrustGroup({ title }: { title?: string }): ReactElement
   const text = piNativeText(lang)
   const state = usePiNativeSettings(text)
   if (!state.settings) return <PiNativeError error={state.error} />
-  const options: SegmentedOption<PiProjectTrustDefault>[] = [
+  const options: ChoiceOption<PiProjectTrustDefault>[] = [
     { value: 'ask', label: text.trustAsk, testId: 'v3-pi-trust-ask' },
     { value: 'always', label: text.trustAlways, testId: 'v3-pi-trust-always' },
     { value: 'never', label: text.trustNever, testId: 'v3-pi-trust-never' }
   ]
   return (
-    <SettingsGroup title={title ?? text.trust}>
-      <SettingsRow settingId="security-project-trust" label={text.trust} description={`${text.trustDesc}${lang === 'en-US' ? ' ' : ''}${text.effectNote}`}>
-        <Segmented
-          label={text.trust}
-          value={state.settings.defaultProjectTrust}
-          options={options}
-          onChange={(value) => void state.patch({ defaultProjectTrust: value })}
-        />
-      </SettingsRow>
-      <PiNativeError error={state.error} />
-    </SettingsGroup>
+    <SettingsCard title={title ?? text.trust}>
+      <SettingsLine
+        settingId="security-project-trust"
+        label={text.trust}
+        description={
+          <>
+            {`${text.trustDesc}${lang === 'en-US' ? ' ' : ''}${text.effectNote}`}
+            <PiNativeInlineError error={state.error} />
+          </>
+        }
+        fill
+        control={
+          <SettingsSegmented
+            label={text.trust}
+            value={state.settings.defaultProjectTrust}
+            options={options}
+            onChange={(value) => void state.patch({ defaultProjectTrust: value })}
+          />
+        }
+      />
+    </SettingsCard>
   )
 }
 

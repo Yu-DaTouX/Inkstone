@@ -2,8 +2,7 @@ import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import type { GithubAccountStatus } from '../../../../../shared/github'
 import { useT } from '../../../i18n'
 import { useStore } from '../../../state/store'
-import { Button } from '../../../ui'
-import { SettingsGroup, SettingsRow } from '../root/controls'
+import { Button, SettingsCard, SettingsLine, SettingsPath } from '../coss/kit'
 
 export function GithubSettingsGroup(): ReactElement {
   const t = useT()
@@ -44,26 +43,34 @@ export function GithubSettingsGroup(): ReactElement {
         : t('settings.github.loggedOut')
 
   return (
-    <SettingsGroup title={t('settings.github.title')} testId="v3-github-settings">
-      <SettingsRow settingId="github-account" label={t('settings.github.account')} description={<span data-testid="v3-github-status">{status}</span>}>
-        <Button variant="secondary" isPending={checking} onPress={() => void refresh()} data-testid="v3-github-refresh">
-          {t('settings.github.refresh')}
-        </Button>
-      </SettingsRow>
-      <SettingsRow
+    <SettingsCard title={t('settings.github.title')} testId="v3-github-settings">
+      <SettingsLine
+        settingId="github-account"
+        label={t('settings.github.account')}
+        description={<span data-testid="v3-github-status">{status}</span>}
+        control={
+          <Button variant="outline" size="sm" disabled={checking} onClick={() => void refresh()} data-testid="v3-github-refresh">
+            {t('settings.github.refresh')}
+          </Button>
+        }
+      />
+      <SettingsLine
         settingId="github-clone-dir"
         label={t('settings.github.cloneDir')}
-        description={<span className="settings-path">{cloneDir || fallbackDir}</span>}
-      >
-        <Button variant="secondary" onPress={() => void choose()} data-testid="v3-github-clone-dir-choose">
-          {t('settings.github.choose')}
-        </Button>
-        {cloneDir ? (
-          <Button variant="secondary" onPress={() => void patchSettings({ cloneDir: '' })} data-testid="v3-github-clone-dir-reset">
-            {t('settings.github.reset')}
-          </Button>
-        ) : null}
-      </SettingsRow>
-    </SettingsGroup>
+        description={<SettingsPath>{cloneDir || fallbackDir}</SettingsPath>}
+        control={
+          <>
+            {cloneDir ? (
+              <Button variant="ghost" size="sm" onClick={() => void patchSettings({ cloneDir: '' })} data-testid="v3-github-clone-dir-reset">
+                {t('settings.github.reset')}
+              </Button>
+            ) : null}
+            <Button variant="outline" size="sm" onClick={() => void choose()} data-testid="v3-github-clone-dir-choose">
+              {t('settings.github.choose')}
+            </Button>
+          </>
+        }
+      />
+    </SettingsCard>
   )
 }

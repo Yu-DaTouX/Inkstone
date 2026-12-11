@@ -1,8 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { useI18n } from '../../../i18n'
 import { useStore } from '../../../state/store'
-import { Switch } from '../../../ui'
-import { SettingsRow } from '../root/controls'
+import { SettingsLine, SettingsSwitch } from '../coss/kit'
 import { generalText } from './general-text'
 
 export function LoginStartupSetting(): ReactElement {
@@ -32,18 +31,19 @@ export function LoginStartupSetting(): ReactElement {
   }
 
   return (
-    <SettingsRow
+    <SettingsLine
       settingId="login-startup"
       label={text.loginStartup}
       description={enabled === null ? text.loginStartupUnsupported : enabled === 'failed' ? text.loginStartupReadFailed : text.loginStartupDesc}
-    >
-      <Switch
-        aria-label={text.loginStartup}
-        isSelected={enabled === true}
-        isDisabled={typeof enabled !== 'boolean' || saving}
-        onChange={(value) => void save(value)}
-        data-testid="v3-login-startup"
-      />
-    </SettingsRow>
+      control={
+        <SettingsSwitch
+          label={text.loginStartup}
+          checked={enabled === true}
+          disabled={typeof enabled !== 'boolean' || saving}
+          onChange={(value) => void save(value)}
+          testId="v3-login-startup"
+        />
+      }
+    />
   )
 }

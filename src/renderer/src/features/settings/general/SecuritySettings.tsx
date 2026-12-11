@@ -3,10 +3,21 @@ import { useI18n, useT } from '../../../i18n'
 import { PERMISSION_MODES, normalizePermissionMode, type PermissionMode } from '../../../../../shared/approval'
 import type { PinnedNetworkStatus } from '../../../../../shared/ipc'
 import { useStore } from '../../../state/store'
-import { Button, ConfirmDialog, EmptyState, Switch } from '../../../ui'
+import { ConfirmDialog } from '../../../ui'
 import { generalText } from './general-text'
 import { permissionNeedsConfirm } from './general-model'
-import { SettingsGroup, SettingsRow, Segmented } from '../root/controls'
+import {
+  Button,
+  SettingsBlockSubLine,
+  SettingsCard,
+  SettingsEmpty,
+  SettingsLine,
+  SettingsList,
+  SettingsListItem,
+  SettingsSegmented,
+  SettingsSwitch,
+  SettingsValue
+} from '../coss/kit'
 import { settingsText } from '../settings-text'
 import { PiProjectTrustGroup } from './PiNativeSettings'
 
@@ -18,22 +29,22 @@ export interface AllowRootsListProps {
 }
 
 export function AllowRootsList({ roots, emptyText, removeText, onRemove }: AllowRootsListProps): ReactElement {
-  if (roots.length === 0) {
-    return (
-      <EmptyState size="sm" align="start" inset="none" className="settings-list-empty" title={emptyText} data-testid="v3-security-roots-empty" />
-    )
-  }
+  if (roots.length === 0) return <SettingsEmpty testId="v3-security-roots-empty">{emptyText}</SettingsEmpty>
   return (
-    <ul className="settings-roots" data-testid="v3-security-roots">
+    <SettingsList testId="v3-security-roots">
       {roots.map((path) => (
-        <li className="settings-root" key={path} data-testid="v3-security-root">
-          <span className="settings-root__path">{path}</span>
-          <Button size="sm" variant="danger" onPress={() => onRemove(path)}>
-            {removeText}
-          </Button>
-        </li>
+        <SettingsListItem
+          key={path}
+          testId="v3-security-root"
+          label={path}
+          action={
+            <Button size="sm" variant="destructive-outline" onClick={() => onRemove(path)}>
+              {removeText}
+            </Button>
+          }
+        />
       ))}
-    </ul>
+    </SettingsList>
   )
 }
 
@@ -88,89 +99,86 @@ export function SecuritySettings(): ReactElement {
 
   return (
     <section className="settings-section" data-testid="v3-security-settings">
-      <SettingsGroup title={labels.groupSecurityPermissions}>
-        <SettingsRow
+      <SettingsCard title={labels.groupSecurityPermissions}>
+        <SettingsLine
           settingId="security-permission-mode"
           label={text.securityMode}
           description={mode === 'all' ? text.securityModeAllDesc : text.securityModeDangerDesc}
-        >
-          <Segmented
-            label={text.securityMode}
-            value={mode}
-            options={PERMISSION_MODES.map((item) => ({
-              value: item,
-              label: item === 'danger' ? text.securityModeDanger : text.securityModeAll,
-              testId: `v3-security-mode-${item}`
-            }))}
-            onChange={(value) => {
-              if (value === mode) return
-              if (permissionNeedsConfirm(value)) setConfirmAll(true)
-              else apply(value)
-            }}
-          />
-        </SettingsRow>
-
-        <SettingsRow
+          fill
+          control={
+            <SettingsSegmented
+              label={text.securityMode}
+              value={mode}
+              options={PERMISSION_MODES.map((item) => ({
+                value: item,
+                label: item === 'danger' ? text.securityModeDanger : text.securityModeAll,
+                testId: `v3-security-mode-${item}`
+              }))}
+              onChange={(value) => {
+                if (value === mode) return
+                if (permissionNeedsConfirm(value)) setConfirmAll(true)
+                else apply(value)
+              }}
+            />
+          }
+        />
+        <SettingsLine
           settingId="security-outside-writes"
           label={text.securityOutside}
           description={mode === 'all' ? text.securityOutsideDisabled : text.securityOutsideDesc}
-        >
-          <Switch
-            aria-label={text.securityOutside}
-            isSelected={outside}
-            isDisabled={mode === 'all'}
-            onChange={(on) => void patchSettings({ guardOutsideWrites: on })}
-            data-testid="v3-security-outside"
-          />
-        </SettingsRow>
-
-        <SettingsRow
-          block
-          nested
-          settingId="security-allow-roots"
-          label={text.securityAllowRoots}
-          description={text.securityAllowRootsDesc}
-        >
-          <AllowRootsList
-            roots={roots}
-            emptyText={text.securityAllowRootsEmpty}
-            removeText={text.securityAllowRootsRemove}
-            onRemove={(path) => void removeGuardAllowRoot(path)}
-          />
-        </SettingsRow>
-      </SettingsGroup>
-      <SettingsGroup title={t('security.networkGroup')} settingId="security-network">
-        <SettingsRow
+          control={
+            <SettingsSwitch
+              label={text.securityOutside}
+              checked={outside}
+              disabled={mode === 'all'}
+              onChange={(on) => void patchSettings({ guardOutsideWrites: on })}
+              testId="v3-security-outside"
+            />
+          }
+          sub={
+            <SettingsBlockSubLine settingId="security-allow-roots" label={text.securityAllowRoots}>
+              <span className="-mt-1.5 text-muted-foreground text-xs">{text.securityAllowRootsDesc}</span>
+              <AllowRootsList
+                roots={roots}
+                emptyText={text.securityAllowRootsEmpty}
+                removeText={text.securityAllowRootsRemove}
+                onRemove={(path) => void removeGuardAllowRoot(path)}
+              />
+            </SettingsBlockSubLine>
+          }
+        />
+      </SettingsCard>
+      <SettingsCard title={t('security.networkGroup')} settingId="security-network">
+        <SettingsLine
           settingId="security-network-guard"
           label={t('security.networkGuard')}
           description={network && guardOff ? t('security.networkOff', { reason: network.guard.reason || guardStatus }) : undefined}
-        >
-          <span data-testid="v3-security-network-guard" data-status={guardStatus ?? 'loading'}>
-            {guardValue}
-          </span>
-        </SettingsRow>
+          control={
+            <SettingsValue testId="v3-security-network-guard" status={guardStatus ?? 'loading'}>
+              {guardValue}
+            </SettingsValue>
+          }
+        />
         {network && network.routing.upstream > 0 ? (
-          <SettingsRow
+          <SettingsLine
             settingId="security-network-upstream"
             label={t('security.networkUpstream')}
             description={t('security.networkUpstreamDesc', {
               count: String(network.routing.upstream),
               host: network.routing.lastUpstream || '—'
             })}
-          >
-            <span data-testid="v3-security-network-upstream">{network.routing.lastUpstream || '—'}</span>
-          </SettingsRow>
+            control={<SettingsValue testId="v3-security-network-upstream">{network.routing.lastUpstream || '—'}</SettingsValue>}
+          />
         ) : null}
         {network && network.routing.unsupported > 0 ? (
-          <SettingsRow
+          <SettingsLine
             settingId="security-network-socks"
             label={t('security.networkSocks')}
             description={t('security.networkSocksDesc', { count: String(network.routing.unsupported) })}
-          >
-            <span data-testid="v3-security-network-socks">{network.routing.unsupported}</span>
-          </SettingsRow>
+            control={<SettingsValue testId="v3-security-network-socks">{network.routing.unsupported}</SettingsValue>}
+          />
         ) : null}
-      </SettingsGroup>
+      </SettingsCard>
 
       <PiProjectTrustGroup title={labels.groupSecurityProjects} />
 

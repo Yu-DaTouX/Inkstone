@@ -63,13 +63,6 @@
     gap: var(--s-8);
   }
 
-  .settings-shortcut-keys {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--s-4);
-  }
-
   .settings-main__col {
     display: flex;
     flex-direction: column;

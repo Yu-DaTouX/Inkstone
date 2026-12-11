@@ -5,9 +5,10 @@
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities) source(none);
 
-/* 只扫描 coss 组件和已迁移的设置页，避免旧代码里的类名意外生成工具类 */
+/* 只扫描 coss 组件和已迁移的目录，避免旧代码里的类名意外生成工具类；每迁一个目录就加一行（加之前比对新增的工具类，确认没有和旧类名重名） */
 @source './';
-@source '../features/settings/coss';
+@source '../features/settings';
+@source '../features/friction';
 
 /* coss 原版用 .dark 类；砚沿用 data-theme，OLED 由 tokens 里的 data-dark='oled' 自动切换 */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
@@ -72,5 +73,19 @@
   :root[data-reduce-motion='true'] :where([data-coss], [data-coss] *, [data-slot='select-positioner'] *) {
     transition-duration: 0s !important;
     animation-duration: 0s !important;
+  }
+}
+
+/* 不确定进度：一段指示条来回滑动（Base UI 在不确定时给指示条加 data-indeterminate） */
+@theme {
+  --animate-progress-indeterminate: coss-progress-indeterminate 1.4s var(--ease-inout) infinite;
+
+  @keyframes coss-progress-indeterminate {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(250%);
+    }
   }
 }

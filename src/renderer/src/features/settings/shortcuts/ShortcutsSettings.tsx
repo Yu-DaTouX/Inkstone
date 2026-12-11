@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react'
 import { RotateCcw } from '../../../ui/icons'
 import { useI18n, useT } from '../../../i18n'
 import { useStore } from '../../../state/store'
@@ -10,15 +10,18 @@ import {
   type ShortcutOverrides
 } from '../../../app/shortcuts'
 import { shortcutText } from '../../commands/shortcut-text'
-import { Button, cx, IconButton, KbdGroup, SettingRow } from '../../../ui'
-import { SettingsGroup } from '../root/controls'
+import { Button, SettingsCard, SettingsInlineAlert, SettingsKeys, SettingsLine } from '../coss/kit'
 import { bindingFromKeyStroke, clearShortcutOverrides, rebindShortcut } from './bindings'
 import { shortcutsText } from './shortcuts-text'
 import { settingsText } from '../settings-text'
-import './shortcuts.css'
 
-function Keys({ tokens, className }: { tokens: readonly string[]; className?: string }): ReactElement {
-  return <KbdGroup className={cx('settings-shortcut-keys', className)} keys={tokens} />
+function FixedKeys({ label, children }: { label: string; children: ReactNode }): ReactElement {
+  return (
+    <span className="flex h-7 items-center gap-2">
+      <span className="text-muted-foreground text-xs">{label}</span>
+      {children}
+    </span>
+  )
 }
 
 interface RecordingNotice {
@@ -114,73 +117,76 @@ export function ShortcutsSettings(): ReactElement {
     const rest = prefix && purpose.startsWith(prefix) ? purpose.slice(prefix.length) : ''
     const label = rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : purpose
     return (
-      <SettingRow
+      <SettingsLine
         key={def.id}
-        className="settings-row settings-shortcut"
         label={label}
+        testId={`v3-shortcut-${def.id}`}
+        data={{ modified: modified ? '1' : '0' }}
         description={
           modified || rowNotice ? (
             <>
               {modified ? text.modified : null}
               {rowNotice ? (
-                <span className="settings-row__line settings-row__desc--error" role="status" data-testid={`v3-shortcut-notice-${def.id}`}>
-                  {rowNotice}
-                </span>
+                <SettingsInlineAlert>
+                  <span role="status" data-testid={`v3-shortcut-notice-${def.id}`}>{rowNotice}</span>
+                </SettingsInlineAlert>
               ) : null}
             </>
           ) : undefined
         }
-        data-testid={`v3-shortcut-${def.id}`}
-        data-modified={modified ? '1' : '0'}
-      >
-        <span className="settings-shortcut-ctl">
-          {def.rebindable && modified ? (
-            <IconButton
-              variant="ghost"
-              aria-label={`${text.restoreDefault} · ${purpose}`}
-              data-testid={`v3-shortcut-reset-${def.id}`}
-              onPress={() => persist(clearShortcutOverrides(overrides, def.id))}
-            >
-              <RotateCcw size={16} />
-            </IconButton>
-          ) : null}
-          {def.rebindable ? (
-            <Button
-              variant={recording ? 'primary' : 'secondary'}
-              isDisabled={recordingId !== null && !recording}
-              data-testid={`v3-shortcut-record-${def.id}`}
-              aria-label={`${text.recording} · ${purpose}`}
-              onPress={() => {
-                setRecordingId(recording ? null : def.id)
-                setNotice(null)
-              }}
-            >
-              {recording ? text.recording : <Keys tokens={def.keys} />}
-            </Button>
-          ) : (
+        control={
+          def.rebindable ? (
             <>
-              <span className="settings-shortcut-fixed">{text.fixed}</span>
-              <Keys className="settings-shortcut-fixed-keys" tokens={def.keys} />
+              {modified ? (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`${text.restoreDefault} · ${purpose}`}
+                  data-testid={`v3-shortcut-reset-${def.id}`}
+                  onClick={() => persist(clearShortcutOverrides(overrides, def.id))}
+                >
+                  <RotateCcw size={14} />
+                </Button>
+              ) : null}
+              <Button
+                variant={recording ? 'default' : 'outline'}
+                size="sm"
+                className="min-w-24"
+                disabled={recordingId !== null && !recording}
+                data-testid={`v3-shortcut-record-${def.id}`}
+                aria-label={`${text.recording} · ${purpose}`}
+                onClick={() => {
+                  setRecordingId(recording ? null : def.id)
+                  setNotice(null)
+                }}
+              >
+                {recording ? text.recording : <SettingsKeys keys={def.keys} inButton />}
+              </Button>
             </>
-          )}
-        </span>
-      </SettingRow>
+          ) : (
+            <FixedKeys label={text.fixed}>
+              <SettingsKeys keys={def.keys} />
+            </FixedKeys>
+          )
+        }
+      />
     )
   }
 
   return (
     <section className="settings-section" aria-label={settingsText(lang).sectionShortcuts} data-testid="v3-shortcuts-settings">
-      <SettingsGroup
+      <SettingsCard
         title={settingsText(lang).groupShortcutsApp}
         description={text.note}
         settingId="shortcuts-keys"
         actions={
-          <span className="settings-actions" data-setting-id="shortcuts-reset-all">
+          <span data-setting-id="shortcuts-reset-all">
             <Button
-              variant="secondary"
-              isDisabled={!hasOverrides}
+              variant="outline"
+              size="sm"
+              disabled={!hasOverrides}
               data-testid="v3-shortcut-reset-all"
-              onPress={() => {
+              onClick={() => {
                 persist({})
                 setRecordingId(null)
                 setNotice(null)
@@ -192,37 +198,37 @@ export function ShortcutsSettings(): ReactElement {
         }
       >
         {groups.general.map((def) => renderRow(def))}
-      </SettingsGroup>
+      </SettingsCard>
 
-      <SettingsGroup title={t('set.shortcutsGroupPanels')}>{groups.panels.map((def) => renderRow(def))}</SettingsGroup>
+      <SettingsCard title={t('set.shortcutsGroupPanels')}>{groups.panels.map((def) => renderRow(def))}</SettingsCard>
 
-      <SettingsGroup title={t('set.shortcutsGroupSplit')}>{groups.split.map((def) => renderRow(def, t('set.shortcutsSplitPrefix')))}</SettingsGroup>
+      <SettingsCard title={t('set.shortcutsGroupSplit')}>{groups.split.map((def) => renderRow(def, t('set.shortcutsSplitPrefix')))}</SettingsCard>
 
-      <SettingsGroup
-        title={text.composerTitle}
-        description={text.composerNote}
-        settingId="shortcuts-composer"
-      >
-        <SettingRow className="settings-row settings-shortcut" label={t('sheet.inputSteer')} data-testid="v3-shortcut-composer-steer">
-          <span className="settings-shortcut-ctl">
-            <span className="settings-shortcut-fixed">{text.fixed}</span>
-            <Keys className="settings-shortcut-fixed-keys" tokens={['Enter']} />
-          </span>
-        </SettingRow>
-        <SettingRow className="settings-row settings-shortcut" label={t('sheet.inputQueue')} data-testid="v3-shortcut-composer-queue">
-          <span className="settings-shortcut-ctl">
-            <span className="settings-shortcut-fixed">{text.fixed}</span>
-            <span className="settings-shortcut-keys settings-shortcut-fixed-keys">
-              <Keys tokens={['Ctrl', 'Q']} />
-              <span className="settings-shortcut-fixed">{text.or}</span>
-              <Keys tokens={['Alt', 'Enter']} />
-            </span>
-          </span>
-        </SettingRow>
-      </SettingsGroup>
+      <SettingsCard title={text.composerTitle} description={text.composerNote} settingId="shortcuts-composer">
+        <SettingsLine
+          label={t('sheet.inputSteer')}
+          testId="v3-shortcut-composer-steer"
+          control={
+            <FixedKeys label={text.fixed}>
+              <SettingsKeys keys={['Enter']} />
+            </FixedKeys>
+          }
+        />
+        <SettingsLine
+          label={t('sheet.inputQueue')}
+          testId="v3-shortcut-composer-queue"
+          control={
+            <FixedKeys label={text.fixed}>
+              <SettingsKeys keys={['Ctrl', 'Q']} />
+              <span className="text-muted-foreground text-xs">{text.or}</span>
+              <SettingsKeys keys={['Alt', 'Enter']} />
+            </FixedKeys>
+          }
+        />
+      </SettingsCard>
 
       {conflicts.length ? (
-        <p className="settings-row__desc settings-shortcut-status" role="status" data-testid="v3-shortcut-conflicts">
+        <p className="m-0 text-destructive-foreground text-xs" role="status" data-testid="v3-shortcut-conflicts">
           {text.conflictFound.replace('{list}', conflicts.join(', '))}
         </p>
       ) : null}
