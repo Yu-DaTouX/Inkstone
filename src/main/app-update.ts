@@ -14,6 +14,8 @@ import { SESSIONS_DIR } from './sessions'
 import { AUTO_BACKUPS_DIR, IS_PORTABLE, PI_AGENT_DIR, YAN_DIR } from './paths'
 import { atomicWriteFile } from './atomic-write'
 import { pick } from '../shared/ui-lang'
+import { UPDATE_PUBLIC_KEYS } from './update-public-keys'
+import { updateFileProblem } from './update-signature'
 
 const RELEASES = 'https://github.com/Yu-DaTouX/Inkstone/releases'
 const RELEASES_API = 'https://api.github.com/repos/Yu-DaTouX/Inkstone/releases'
@@ -26,6 +28,8 @@ interface UpdatePreferences {
   notes?: { version: string; text: string }
   pending?: string
   pendingExe?: string
+  // 用户在下载完成的提示里同意过「退出时安装」的版本；没同意过的版本不会在退出或启动时自动安装
+  approved?: string
   installTried?: InstallRestartRecord
   installTriedByExe?: Record<string, InstallRestartRecord>
 }
@@ -41,6 +45,26 @@ export interface AutomaticInstallPreparationOptions {
 }
 
 type InstallExitSource = 'manual' | 'startup'
+
+export interface DownloadedUpdate {
+  version: string
+  file?: string
+  name?: string
+}
+
+export interface AppUpdateOptions {
+  // 测试用：替换下载后的签名校验；返回 null 表示通过，否则是拒绝安装的原因
+  verifyDownload?: (update: DownloadedUpdate) => Promise<string | null>
+  publicKeys?: readonly string[]
+}
+
+// latest.yml 里的安装包地址只是文件名；取最后一段，去掉查询串
+export function installerName(info: { files?: { url?: string }[]; path?: string } | undefined): string | undefined {
+  const raw = info?.files?.[0]?.url ?? info?.path
+  if (typeof raw !== 'string' || !raw.trim()) return undefined
+  const last = raw.split(/[?#]/)[0].split('/').pop() ?? ''
+  try { return decodeURIComponent(last) } catch { return last }
+}
 
 export interface AppUpdateControl {
   prepareInstallOnQuit(options?: AutomaticInstallPreparationOptions): Promise<AutomaticInstallPreparation>
@@ -89,7 +113,8 @@ export function registerAppUpdate(
   ipc: IpcRegistrar,
   busy: () => boolean,
   requestInstallExit: (source: InstallExitSource) => Promise<boolean>,
-  backup?: (interactive?: boolean, signal?: AbortSignal) => Promise<BackupSummary>
+  backup?: (interactive?: boolean, signal?: AbortSignal) => Promise<BackupSummary>,
+  options: AppUpdateOptions = {}
 ): AppUpdateControl {
   const runBackup = backup ?? (async (interactive?: boolean, signal?: AbortSignal) => {
     const input = { userData: app.getPath('userData'), root: AUTO_BACKUPS_DIR, sessions: SESSIONS_DIR, yan: YAN_DIR, piAgent: PI_AGENT_DIR }
@@ -133,6 +158,22 @@ export function registerAppUpdate(
     state.installing = stage
   }
   let latestNotes: { version: string; text: string } | undefined
+  let latestTag: string | undefined
+  // 通过签名校验的已下载版本，以及这次运行里用户同意过安装的版本（偏好文件可能被重新读入，所以内存里也记一份）
+  let verifiedVersion: string | undefined
+  let approvedThisRun: string | undefined
+  const installApproved = (): boolean => !!verifiedVersion && (approvedThisRun === verifiedVersion || prefs.approved === verifiedVersion)
+  const verifyDownload = options.verifyDownload ?? (async (update: DownloadedUpdate): Promise<string | null> => {
+    const publicKeys = options.publicKeys ?? UPDATE_PUBLIC_KEYS
+    if (publicKeys.length === 0) return 'this build has no update signing key'
+    if (!update.file) return 'the downloaded installer was not found'
+    if (!update.name) return 'the release does not name its installer'
+    const tag = latestTag && compareAppVersions(latestTag, update.version) === 0 ? latestTag : `v${update.version}`
+    const response = await updateFetch(`${RELEASES}/download/${encodeURIComponent(tag)}/${encodeURIComponent(update.name)}.sig`, { signal: AbortSignal.timeout(20_000) })
+    if (!response.ok) return `could not download the signature (HTTP ${response.status})`
+    const signature = (await response.text()).slice(0, 1024)
+    return updateFileProblem({ file: update.file, version: update.version, name: update.name, signature, publicKeys })
+  })
   const readPrefs = async (): Promise<void> => {
     prefs = await readFile(preferences, 'utf8').then((value) => JSON.parse(value) as UpdatePreferences).catch(() => prefs)
   }
@@ -252,6 +293,7 @@ export function registerAppUpdate(
       if (state.phase !== 'downloaded') return { install: false, reason: 'no-update' }
       if (!app.isPackaged || (requiresAutomatic && !state.automatic)) return { install: false, reason: 'disabled' }
       if (!requested && installStalled) return { install: false, reason: 'disabled' }
+      if (!requested && !installApproved()) return { install: false, reason: 'disabled' }
       if (requested) return requested.backup
         ? { install: true, reason: 'backed-up', backup: requested.backup }
         : { install: true, reason: 'accepted-without-backup' }
@@ -336,21 +378,75 @@ export function registerAppUpdate(
   }
   const launchedAt = Date.now()
   let launchPending: string | undefined
-  autoUpdater.on('update-downloaded', (info?: { version?: string }) => {
-    state.phase = 'downloaded'
+  let verifyRun = 0
+  autoUpdater.on('update-downloaded', (info?: { version?: string; downloadedFile?: string; files?: { url?: string }[]; path?: string }) => {
+    const run = ++verifyRun
     state.percent = 100
-    state.error = undefined
-    state.failedStage = undefined
-    cancelInstallPreparation()
-    const version = info?.version ?? state.latest
-    if (latestNotes) prefs.notes = latestNotes
-    if (version) {
-      prefs.pending = version
-      if (currentExe) prefs.pendingExe = currentExe
-    }
-    void savePrefs()
-    if (startupInstallDue({ pending: launchPending, downloaded: version, current: state.current, automatic: state.automatic, busy: busy() || installing, sinceLaunchMs: Date.now() - launchedAt })) void startupInstall()
+    void (async () => {
+      const version = info?.version ?? state.latest
+      let problem: string | null
+      try {
+        problem = version ? await verifyDownload({ version, file: info?.downloadedFile, name: installerName(info) }) : 'the update has no version'
+      } catch (error) {
+        problem = error instanceof Error ? error.message : String(error)
+      }
+      if (run !== verifyRun) return
+      if (problem) {
+        logUpdate(`signature-rejected version=${version ?? '?'} reason=${problem}`)
+        verifiedVersion = undefined
+        cancelInstallPreparation()
+        state.phase = 'error'
+        state.failedStage = 'download'
+        state.error = pick(`更新安装包没有通过签名校验，已拒绝安装（${problem}）。可以从发布页手动下载安装。`, `The update installer failed the signature check and will not be installed (${problem}). You can download it manually from the releases page.`)
+        return
+      }
+      verifiedVersion = version
+      state.phase = 'downloaded'
+      state.percent = 100
+      state.error = undefined
+      state.failedStage = undefined
+      cancelInstallPreparation()
+      if (latestNotes) prefs.notes = latestNotes
+      if (version) {
+        prefs.pending = version
+        if (currentExe) prefs.pendingExe = currentExe
+      }
+      void savePrefs()
+      const approved = installApproved()
+      if (startupInstallDue({ pending: launchPending, downloaded: version, current: state.current, automatic: state.automatic, approved, busy: busy() || installing, sinceLaunchMs: Date.now() - launchedAt })) void startupInstall()
+      else if (version && !approved) void askToInstall(version)
+    })()
   })
+  let askedVersion: string | undefined
+  const askToInstall = async (version: string): Promise<void> => {
+    if (askedVersion === version) return
+    askedVersion = version
+    const dialogOptions = {
+      type: 'question' as const,
+      title: pick('更新已下载', 'Update downloaded'),
+      message: pick(`砚 ${version} 已下载，签名校验通过。要安装吗？`, `Inkstone ${version} has been downloaded and its signature checks out. Install it?`),
+      detail: pick('安装前会先自动备份数据。选「退出时安装」会在你下次退出砚时安装；选「以后再说」可以随时在设置 → 关于里安装。', 'Your data is backed up automatically before installing. "Install when I quit" installs it the next time you quit Inkstone; with "Later" you can install it any time from Settings → About.'),
+      buttons: [pick('现在重启安装', 'Restart and install now'), pick('退出时安装', 'Install when I quit'), pick('以后再说', 'Later')],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true
+    }
+    const win = messageWindow()
+    const answer = await (win ? dialog.showMessageBox(win, dialogOptions) : dialog.showMessageBox(dialogOptions)).catch(() => ({ response: 2 }))
+    if (state.phase !== 'downloaded' || verifiedVersion !== version) return
+    if (answer.response !== 0 && answer.response !== 1) {
+      logUpdate(`install-deferred version=${version}`)
+      return
+    }
+    approvedThisRun = version
+    prefs.approved = version
+    await savePrefs()
+    logUpdate(`install-approved version=${version} when=${answer.response === 0 ? 'now' : 'quit'}`)
+    if (answer.response === 0) {
+      const result = await installNow()
+      if (!result.ok && result.error) state.error = result.error
+    }
+  }
   const startDownload = (): void => {
     state.phase = 'downloading'
     state.percent = 0
@@ -385,6 +481,7 @@ export function registerAppUpdate(
       state.phase = 'checking'; state.error = undefined; state.failedStage = undefined
       try {
         const release = await latestRelease()
+        latestTag = release.tag_name
         state.latest = release.tag_name.replace(/^v/i, ''); state.releaseUrl = release.html_url || RELEASES
         latestNotes = release.body?.trim() ? { version: state.latest, text: release.body.trim().slice(0, NOTES_MAX_CHARS) } : undefined
         const newer = compareAppVersions(state.latest, state.current) > 0
@@ -453,7 +550,7 @@ export function registerAppUpdate(
     startDownload()
     return { ...state }
   })
-  ipc.handle('yan:update:install', async () => {
+  const installNow = async (): Promise<{ ok: boolean; error?: string; backup?: BackupSummary }> => {
     await prefsLoaded
     if (state.phase !== 'downloaded') return { ok: false, error: pick('更新尚未下载完成', 'The update has not finished downloading') }
     if (busy()) return { ok: false, error: pick('请等任务结束并保存文件后再重启安装', 'Finish running tasks and save your files, then restart to install') }
@@ -508,7 +605,8 @@ export function registerAppUpdate(
     } finally {
       if (!scheduled) setInstalling()
     }
-  })
+  }
+  ipc.handle('yan:update:install', installNow)
 
   const startupInstall = async (): Promise<void> => {
     launchPending = undefined
@@ -528,6 +626,10 @@ export function registerAppUpdate(
     const pendingExe = normalizeInstallExe(prefs.pendingExe)
     const samePendingExe = !pendingExe || !currentExe || pendingExe === currentExe
     let dirty = false
+    if (prefs.approved && compareAppVersions(state.current, prefs.approved) >= 0) {
+      delete prefs.approved
+      dirty = true
+    }
     if (prefs.pending && compareAppVersions(state.current, prefs.pending) >= 0) {
       if (samePendingExe) {
         delete prefs.pending

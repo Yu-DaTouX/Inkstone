@@ -123,7 +123,7 @@ jobs:
           RELEASE_TAG: ${{ steps.meta.outputs.tag }}
           RELEASE_VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          notes="CI 构建（提交 ${GITHUB_SHA::8}，运行 $GITHUB_RUN_ID）。草稿：核对资产、补写更新说明后再发布。安装包未签名。"
+          notes="CI 构建（提交 ${GITHUB_SHA::8}，运行 $GITHUB_RUN_ID）。草稿：核对资产、补写更新说明后再发布。安装包未签名；发布前在本机用 scripts/update-signing.mjs sign 生成并上传 .sig，否则已安装的砚会拒绝这次自动更新。"
           gh release create "$RELEASE_TAG" release/public/* \
             --draft \
             --target "$GITHUB_SHA" \
