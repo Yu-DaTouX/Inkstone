@@ -41,6 +41,7 @@ export class RelayBridge {
 
   constructor(dataDir: string, private readonly opts: RelayBridgeOptions) {
     this.store = new RelayBridgeStore(dataDir)
+    this.store.onMigrated = () => this.opts.log?.(pick('加密通道已升级到 X25519：主机身份已更换，手机需要重新配对', 'The encrypted channel now uses X25519: the host identity changed, so phones need to pair again'))
     this.expirer = setInterval(() => void this.sweepExpiredIdentities(), 60_000)
     this.expirer.unref?.()
   }
@@ -202,7 +203,7 @@ export class RelayBridge {
     const relay = this.store.startPairing(kind)
     const yan = this.opts.startYanPairing()
     const payload = {
-      v: 1,
+      v: 2,
       k: 'yan',
       m: kind,
       s: toB64u(hostKey.raw),

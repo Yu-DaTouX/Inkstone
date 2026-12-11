@@ -1,11 +1,13 @@
 import { pick } from '../../../src/shared/ui-lang'
-import { p256 } from '@noble/curves/nist.js'
+import { x25519 } from '@noble/curves/ed25519.js'
 import { gcm } from '@noble/ciphers/aes.js'
 import { hkdf } from '@noble/hashes/hkdf.js'
 import { sha256 } from '@noble/hashes/sha2.js'
-import { RELAY_PROTOCOL_VERSION, RelayChannel, concatRelayBytes, relayClientKeys, relayFrameCodec, type RelayFrameCodec, type RelayPrimitives } from '../../../src/shared/relay-crypto'
+import { randomBytes } from '@noble/hashes/utils.js'
+import { RELAY_KEY_BYTES, RELAY_PROTOCOL_VERSION, RELAY_UPGRADE_CLOSE_CODE, RELAY_UPGRADE_MESSAGE, RelayChannel, concatRelayBytes, relayClientKeys, relayFrameCodec, relayUpgradeText, type RelayFrameCodec, type RelayPrimitives } from '../../../src/shared/relay-crypto'
 
 const PROTOCOL_VERSION = RELAY_PROTOCOL_VERSION
+const BASE64_WIRE = 1
 const TEXT_PROTOCOL = 2
 const HANDSHAKE_MS = 15_000
 const DIRECT_MS = 2_500
@@ -207,13 +209,13 @@ export function parseRelayLink(input: string): RelayPairing | null {
   if (!match) return null
   try {
     const p = JSON.parse(bytesToUtf8(fromB64u(match[1]))) as Record<string, unknown>
-    if (p.v !== 1 || p.k !== 'yan' || p.m !== 'phone') return null
+    if (p.v !== RELAY_PROTOCOL_VERSION || p.k !== 'yan' || p.m !== 'phone') return null
     if (typeof p.s !== 'string' || typeof p.c !== 'string' || typeof p.y !== 'string' || !/^\d{6}$/.test(p.y)) return null
     const join = typeof p.r === 'string' && /^wss?:\/\/[^\s]+\/v1\/join\/[A-Za-z0-9_-]{10,64}$/.test(p.r) ? p.r : undefined
     if (p.r !== undefined && !join) return null
     const direct = Array.isArray(p.d) ? p.d.filter((url): url is string => typeof url === 'string' && DIRECT_URL.test(url)).slice(0, 4) : []
     if (!join && !direct.length) return null
-    if (fromB64u(p.s).length !== 65) return null
+    if (fromB64u(p.s).length !== RELAY_KEY_BYTES) return null
     return { ...(join ? { join } : {}), ...(direct.length ? { direct } : {}), hostKey: p.s, computerName: typeof p.n === 'string' ? p.n.slice(0, 60) : pick('电脑', 'Desktop'), relayCode: p.c, code: p.y }
   } catch {
     return null
@@ -236,16 +238,25 @@ export function directTunnelUrl(baseUrl: string, path = '/remote/v1/tunnel'): st
 }
 
 export function newClientKey(): string {
-  return toB64u(p256.utils.randomSecretKey())
+  return toB64u(randomBytes(RELAY_KEY_BYTES))
+}
+
+// 旧版（P-256）存下的配对：电脑公钥是 65 字节，新协议连不上，只能重新配对
+export function relayConfigCurrent(config: Pick<RelayConfig, 'hostKey' | 'clientKey'>): boolean {
+  try {
+    return fromB64u(config.hostKey).length === RELAY_KEY_BYTES && fromB64u(config.clientKey).length === RELAY_KEY_BYTES
+  } catch {
+    return false
+  }
 }
 
 export function relayClientPublicKey(clientKey: string): string {
-  return toB64u(p256.getPublicKey(fromB64u(clientKey), false))
+  return toB64u(x25519.getPublicKey(fromB64u(clientKey)))
 }
 
 export const mobileRelayPrimitives: RelayPrimitives = {
-  publicKey: (secret) => p256.getPublicKey(secret, false),
-  ecdh: (secret, publicRaw) => p256.getSharedSecret(secret, publicRaw, true).slice(1),
+  publicKey: (secret) => x25519.getPublicKey(secret),
+  ecdh: (secret, publicRaw) => x25519.getSharedSecret(secret, publicRaw),
   sha256: (bytes) => sha256(bytes),
   hkdf: (ikm, salt, info, length) => hkdf(sha256, ikm, salt, info, length),
   encrypt: (key, iv, plain) => gcm(key, iv).encrypt(plain),
@@ -345,7 +356,7 @@ export class RelayTunnel {
   private ready: Promise<void> | null = null
   private readonly pending = new Map<string, Pending>()
   private seq = 0
-  private version = PROTOCOL_VERSION
+  private version = BASE64_WIRE
   private generation = 0
   private via: 'direct' | 'relay' = 'relay'
 
@@ -424,8 +435,13 @@ export class RelayTunnel {
         reject(new RelayError(pick('连不上电脑：请确认手机与电脑在同一网络（或同一个 Tailscale），电脑上的砚在运行', 'Cannot reach the desktop. Check that both devices share a network (or Tailscale) and Inkstone is running.')))
         return
       }
+      if (!relayConfigCurrent(this.config)) {
+        try { direct?.close() } catch { }
+        reject(new RelayError(relayUpgradeText(), true))
+        return
+      }
       const clientSecret = fromB64u(this.config.clientKey)
-      const ephSecret = p256.utils.randomSecretKey()
+      const ephSecret = randomBytes(RELAY_KEY_BYTES)
       const ws = direct ?? new WebSocket(this.config.join!)
       this.ws = ws
       this.via = direct ? 'direct' : 'relay'
@@ -440,7 +456,7 @@ export class RelayTunnel {
       timer = setTimeout(() => fail(new RelayError(pick('连接电脑超时：请确认电脑上的砚在运行，并开启了中继接入', 'Timed out. Check that Inkstone is running with relay enabled.'))), HANDSHAKE_MS)
       const hello = () => {
         if (this.ws !== ws) return
-        ws.send(JSON.stringify({ t: 'hi', v: PROTOCOL_VERSION, x: TEXT_PROTOCOL, c: toB64u(p256.getPublicKey(clientSecret, false)), e: toB64u(p256.getPublicKey(ephSecret, false)) }))
+        ws.send(JSON.stringify({ t: 'hi', v: PROTOCOL_VERSION, x: TEXT_PROTOCOL, c: toB64u(x25519.getPublicKey(clientSecret)), e: toB64u(x25519.getPublicKey(ephSecret)) }))
       }
       if (direct) hello()
       else ws.onopen = hello
@@ -449,9 +465,10 @@ export class RelayTunnel {
         const text = String(event.data)
         try {
           if (state === 'hello') {
-            const hi = JSON.parse(text) as { t?: unknown; v?: unknown; e?: unknown }
+            const hi = JSON.parse(text) as { t?: unknown; v?: unknown; x?: unknown; e?: unknown }
+            if (hi.t === RELAY_UPGRADE_MESSAGE) throw new RelayError(relayUpgradeText(), true)
             if (hi.t !== 'hi' || typeof hi.e !== 'string') throw new RelayError(pick('电脑的握手消息不对', 'Invalid handshake from desktop'))
-            this.version = hi.v === TEXT_PROTOCOL ? TEXT_PROTOCOL : PROTOCOL_VERSION
+            this.version = hi.x === TEXT_PROTOCOL ? TEXT_PROTOCOL : BASE64_WIRE
             this.channel = new RelayChannel(relayClientKeys(mobileRelayPrimitives, { clientSecret, ephSecret, hostRaw: fromB64u(this.config.hostKey), hostEphRaw: fromB64u(hi.e) }), codec)
             state = 'auth'
             ws.send(this.channel.seal({ t: 'auth', name: this.deviceName, ...(pairCode ? { pair: pairCode } : {}) }))
@@ -472,7 +489,7 @@ export class RelayTunnel {
         }
       }
       ws.onerror = () => fail(new RelayError(direct ? pick('与电脑的连接断开了', 'Disconnected from the desktop') : pick('连不上中继：请检查手机网络', 'Cannot reach relay. Check your phone network.')))
-      ws.onclose = (event) => fail(new RelayError(event.code === 4004 ? pick('电脑不在线：请确认电脑开机、砚在运行并开启了中继接入', 'Desktop offline. Check that it is on, Inkstone is running and relay is enabled.') : pick('与电脑的连接断开了', 'Disconnected from the desktop')))
+      ws.onclose = (event) => fail(state === 'hello' && (event.code === RELAY_UPGRADE_CLOSE_CODE || event.code === 4400) ? new RelayError(relayUpgradeText(), true) : new RelayError(event.code === 4004 ? pick('电脑不在线：请确认电脑开机、砚在运行并开启了中继接入', 'Desktop offline. Check that it is on, Inkstone is running and relay is enabled.') : pick('与电脑的连接断开了', 'Disconnected from the desktop')))
     }))
     const ready = attempt.catch((error: unknown) => {
       if (this.ready === ready) this.teardown(error instanceof Error ? error : new RelayError(String(error)))

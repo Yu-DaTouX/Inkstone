@@ -109,7 +109,7 @@ async function openSession({ kind = 'phone', text = false } = {}) {
   })
   const clientStatic = await M.generateKeyPair()
   const clientEph = await M.generateKeyPair()
-  pipe.onmessage(JSON.stringify({ t: 'hi', v: 1, ...(text ? { x: 2 } : {}), c: M.toB64u(clientStatic.raw), e: M.toB64u(clientEph.raw) }))
+  pipe.onmessage(JSON.stringify({ t: 'hi', v: M.RELAY_PROTOCOL_VERSION, ...(text ? { x: 2 } : {}), c: M.toB64u(clientStatic.raw), e: M.toB64u(clientEph.raw) }))
   await until(() => pipe.frames.length > 0, 5000, 'hi')
   const hi = JSON.parse(pipe.frames.shift())
   pipe.bufferedBytes = 0

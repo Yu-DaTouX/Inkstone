@@ -1,9 +1,9 @@
 import { WebSocket } from 'ws'
-import { clientSession, fromB64u, generateKeyPair, toB64u, type KeyPair, type SecureChannel } from './relay-bridge/crypto'
+import { clientSession, fromB64u, generateKeyPair, RELAY_PROTOCOL_VERSION as PROTOCOL_VERSION, toB64u, type KeyPair, type SecureChannel } from './relay-bridge/crypto'
+import { RELAY_KEY_BYTES, RELAY_UPGRADE_CLOSE_CODE, RELAY_UPGRADE_MESSAGE, relayUpgradeText } from '../shared/relay-crypto'
 import { pick } from '../shared/ui-lang'
 import { REMOTE_PROTOCOL_VERSION, REMOTE_VERSION_HEADER } from '../shared/remote-protocol'
 
-const PROTOCOL_VERSION = 1
 const TEXT_PROTOCOL = 2
 const HANDSHAKE_MS = 15_000
 const JSON_MAX_BYTES = 16 * 1024 * 1024
@@ -68,6 +68,12 @@ export class WatchTunnel {
   }
 
   private async handshake(): Promise<void> {
+    let hostKeyBytes = 0
+    try {
+      hostKeyBytes = fromB64u(this.config.hostKey).length
+    } catch {
+    }
+    if (hostKeyBytes !== RELAY_KEY_BYTES) throw new WatchTunnelError(relayUpgradeText(), 'tunnel-denied')
     const clientStatic: KeyPair = await generateKeyPair()
     const clientEph = await generateKeyPair()
     const ws = new WebSocket(this.config.url, { handshakeTimeout: HANDSHAKE_MS, perMessageDeflate: false, maxPayload: MAX_FRAME_BYTES })
@@ -99,6 +105,8 @@ export class WatchTunnel {
       })
       ws.on('error', () => fail(new WatchTunnelError(pick('\u8fde\u4e0d\u4e0a\u5bf9\u65b9\u7535\u8111', 'Could not reach the host'), 'tunnel-unreachable')))
       ws.on('close', (code) => {
+        // 4426：对方明确说版本不同；还在握手时收到 4400，多半是旧版电脑不认新协议
+        if (!this.channel && (code === RELAY_UPGRADE_CLOSE_CODE || code === 4400)) return fail(new WatchTunnelError(relayUpgradeText(), 'tunnel-denied'))
         const error = new WatchTunnelError(pick(`\u4e0e\u5bf9\u65b9\u7535\u8111\u7684\u8fde\u63a5\u65ad\u5f00\u4e86\uff08${code}\uff09`, `The connection to the host closed (${code})`), 'tunnel-closed')
         if (!settled) return fail(error)
         this.reset(error)
@@ -114,6 +122,7 @@ export class WatchTunnel {
           } catch {
             return fail(new WatchTunnelError(pick('\u5bf9\u65b9\u7684\u63e1\u624b\u6d88\u606f\u4e0d\u5bf9', 'Invalid handshake from the host'), 'tunnel-protocol'))
           }
+          if (hi.t === RELAY_UPGRADE_MESSAGE) return fail(new WatchTunnelError(relayUpgradeText(), 'tunnel-denied'))
           if (hi.t !== 'hi' || typeof hi.e !== 'string') return fail(new WatchTunnelError(pick('\u5bf9\u65b9\u7684\u63e1\u624b\u6d88\u606f\u4e0d\u5bf9', 'Invalid handshake from the host'), 'tunnel-protocol'))
           void clientSession({ clientStatic, clientEph, serverStaticRaw: fromB64u(this.config.hostKey), serverEphRaw: fromB64u(hi.e) })
             .then((channel) => {

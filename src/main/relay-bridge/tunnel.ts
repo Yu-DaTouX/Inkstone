@@ -1,6 +1,7 @@
 import { request as httpRequest, type ClientRequest } from 'node:http'
 import { StringDecoder } from 'node:string_decoder'
 import { fromB64u, generateKeyPair, RELAY_PROTOCOL_VERSION, serverSession, toB64u, type KeyPair, type SecureChannel } from './crypto'
+import { RELAY_UPGRADE_CLOSE_CODE, RELAY_UPGRADE_MESSAGE } from '../../shared/relay-crypto'
 import type { RelayClient, RelayClientKind } from './store'
 import { REMOTE_CALL_PREFIX, REMOTE_IDEMPOTENCY_HEADER, REMOTE_MESSAGE_MAX_BYTES, REMOTE_VERSION_HEADER } from '../../shared/remote-protocol'
 import { pick } from '../../shared/ui-lang'
@@ -47,6 +48,8 @@ const INBOUND_LOW_BYTES = 2 * 1024 * 1024
 const DRAIN_POLL_MS = 20
 const FORWARD_HEADERS = ['authorization', 'content-type', 'x-yan-remote-token', REMOTE_IDEMPOTENCY_HEADER, REMOTE_VERSION_HEADER, 'last-event-id', 'accept']
 const VIEWER_PATHS = new Set(['/remote/v1/health', '/remote/v1/info', '/remote/v1/pair', '/remote/v1/devices/self/revoke', '/remote/v1/watch', '/remote/v1/watch/events'])
+// 帧里正文的写法（x 字段）：1 = base64，2 = 文本。和加密协议版本（v）分开算
+const BASE64_WIRE = 1
 const TEXT_PROTOCOL = 2
 
 function textual(contentType: string | undefined): boolean {
@@ -70,7 +73,7 @@ export class TunnelSession {
   private state: 'hello' | 'auth' | 'open' | 'closed' = 'hello'
   private channel: SecureChannel | undefined
   private clientKey = ''
-  private version = RELAY_PROTOCOL_VERSION
+  private version = BASE64_WIRE
   private chain: Promise<void> = Promise.resolve()
   private readonly timer: ReturnType<typeof setTimeout>
   private readonly pending = new Map<string, Pending>()
@@ -170,13 +173,22 @@ export class TunnelSession {
   private async hello(text: string): Promise<void> {
     if (text.length > HANDSHAKE_FRAME_MAX) throw new Error('handshake frame too large')
     const msg = JSON.parse(text) as { t?: unknown; v?: unknown; x?: unknown; c?: unknown; e?: unknown }
+    if (msg.t === 'hi' && typeof msg.v === 'number' && msg.v !== RELAY_PROTOCOL_VERSION) return this.refuseVersion(msg.v)
     if (msg.t !== 'hi' || msg.v !== RELAY_PROTOCOL_VERSION || typeof msg.c !== 'string' || typeof msg.e !== 'string') throw new Error('握手消息不对')
-    this.version = typeof msg.x === 'number' && msg.x >= TEXT_PROTOCOL ? TEXT_PROTOCOL : RELAY_PROTOCOL_VERSION
+    this.version = typeof msg.x === 'number' && msg.x >= TEXT_PROTOCOL ? TEXT_PROTOCOL : BASE64_WIRE
     const serverEph = await generateKeyPair()
     this.channel = await serverSession({ serverStatic: this.hooks.hostKey, serverEph, clientStaticRaw: fromB64u(msg.c), clientEphRaw: fromB64u(msg.e) })
     this.clientKey = msg.c
     this.state = 'auth'
-    this.pipe.send(JSON.stringify({ t: 'hi', v: this.version, e: toB64u(serverEph.raw) }))
+    this.pipe.send(JSON.stringify({ t: 'hi', v: RELAY_PROTOCOL_VERSION, x: this.version, e: toB64u(serverEph.raw) }))
+  }
+
+  // 对方协议版本不同：明文告诉它要更新并重新配对，再断开（新版对端据此给出明确提示）
+  private refuseVersion(version: number): void {
+    this.hooks.log?.(pick(`中继连接断开：对方的加密协议版本是 ${version}，需要更新并重新配对`, `Relay connection closed: the peer uses encryption protocol ${version}; update and re-pair`))
+    this.pipe.send(JSON.stringify({ t: RELAY_UPGRADE_MESSAGE, v: RELAY_PROTOCOL_VERSION }))
+    this.pipe.close(RELAY_UPGRADE_CLOSE_CODE, 'upgrade')
+    this.closed()
   }
 
   private async auth(msg: Record<string, unknown>): Promise<void> {

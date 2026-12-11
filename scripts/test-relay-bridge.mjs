@@ -66,7 +66,7 @@ async function connect(relay, link, { pair = true, name = '测试手机', key } 
   const conn = relay.join()
   const clientStatic = key ?? (await M.generateKeyPair())
   const clientEph = await M.generateKeyPair()
-  conn.send(JSON.stringify({ t: 'hi', v: 1, c: M.toB64u(clientStatic.raw), e: M.toB64u(clientEph.raw) }))
+  conn.send(JSON.stringify({ t: 'hi', v: M.RELAY_PROTOCOL_VERSION, c: M.toB64u(clientStatic.raw), e: M.toB64u(clientEph.raw) }))
   const hi = JSON.parse(await conn.recv())
   const channel = await M.clientSession({ clientStatic, clientEph, serverStaticRaw: M.fromB64u(payload.s), serverEphRaw: M.fromB64u(hi.e) })
   conn.send(await channel.seal({ t: 'auth', name, ...(pair ? { pair: payload.c } : {}) }))
@@ -125,7 +125,7 @@ try {
     const phone = await connect(relay, link)
     assert.equal(phone.welcome.t, 'welcome')
     assert.equal(phone.welcome.kind, 'phone')
-    assert.deepEqual([phone.payload.k, phone.payload.m, phone.payload.v], ['yan', 'phone', 1])
+    assert.deepEqual([phone.payload.k, phone.payload.m, phone.payload.v], ['yan', 'phone', M.RELAY_PROTOCOL_VERSION])
     assert.match(phone.payload.r, /^wss:\/\/relay\.example\.test\/v1\/join\/[A-Za-z0-9_-]{22}$/)
     assert.equal((await phone.request('GET', '/remote/v1/health')).status, 200)
     const paired = await phone.request('POST', '/remote/v1/pair', { body: { code: phone.payload.y, deviceName: '我的手机', kind: 'agent' } })
@@ -167,6 +167,25 @@ try {
     assert.equal((await phone.request('POST', callPath('session.send'), { headers, body: { sessionId: 'fixture', text: 'x', pad: 'x'.repeat(12 * 1024 * 1024) } })).status, 413)
     assert.equal((await phone.request('POST', '/remote/v1/pair', { body: { pad: 'x'.repeat(1_000_000) } })).status, 413)
     assert.equal((await phone.request('POST', callPath('session.rename'), { body: { pad: 'x'.repeat(1_000_000) } })).status, 413)
+  })
+
+  await check('旧版本握手（v1）收到明文 upgrade 提示并被断开', async () => {
+    const conn = relay.join()
+    const key = await M.generateKeyPair()
+    conn.send(JSON.stringify({ t: 'hi', v: 1, c: M.toB64u(key.raw), e: M.toB64u(key.raw) }))
+    const reply = JSON.parse(await conn.recv())
+    assert.equal(reply.t, 'upgrade')
+    assert.equal(reply.v, M.RELAY_PROTOCOL_VERSION)
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(conn.closed, true, '旧版本连接被踢掉')
+  })
+
+  await check('65 字节的旧公钥（P-256）握手失败、不会挂住', async () => {
+    const conn = relay.join()
+    const old = Buffer.alloc(65, 4)
+    conn.send(JSON.stringify({ t: 'hi', v: M.RELAY_PROTOCOL_VERSION, c: M.toB64u(old), e: M.toB64u(old) }))
+    await new Promise((r) => setTimeout(r, 50))
+    assert.equal(conn.closed, true)
   })
 
   await check('中继服务不接受没带中继令牌的直连配对', async () => {
