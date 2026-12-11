@@ -214,11 +214,38 @@ try {
   assert.ok(joinedSecond.ok, joinedSecond.error)
   assert.equal(access.shareView('sess-1').viewers.length, 2)
   const removedId = access.shareView('sess-1').viewers.find((item) => item.name === '第二台').id
-  assert.ok(access.removeViewer('sess-1', removedId))
+  const oldInvite = share.share.invite
+  assert.ok(await access.removeViewer('sess-1', removedId))
   const kicked = await waitFor(() => second.list().find((item) => item.status === 'ended'), '被移出的旁观者结束', 12000)
   assert.match(kicked.error, /移出|ended|removed/)
   assert.equal(client.list()[0].status, 'live', '其他旁观者不受影响')
   ok('移出旁观者：被移出的一方显示结束，其他人继续')
+
+  const newInvite = access.shareView('sess-1').invite
+  assert.ok(newInvite && newInvite !== oldInvite, '移出后换了新邀请')
+  assert.notEqual(M.parseWatchInvite(newInvite).code, M.parseWatchInvite(oldInvite).code)
+  const back = new M.WatchClient({ push: () => undefined, deviceName: () => '想回来' })
+  try {
+    const retried = await back.join(oldInvite)
+    assert.equal(retried.ok, false, '被移出的人拿旧邀请回不来')
+    assert.equal(access.shareView('sess-1').viewers.length, 1)
+  } finally {
+    back.stopAll()
+  }
+  const kept = client.watches.get(client.list()[0].id)
+  kept.tunnel.close()
+  await waitFor(() => client.list()[0].status === 'reconnecting', '留下的旁观者断线')
+  await waitFor(() => client.list()[0].status === 'live', '留下的旁观者用旧通道码重连', 12000)
+  const fresh = new M.WatchClient({ push: () => undefined, deviceName: () => '新来的' })
+  try {
+    const joinedFresh = await fresh.join(newInvite)
+    assert.ok(joinedFresh.ok, joinedFresh.error)
+    assert.equal(access.shareView('sess-1').viewers.length, 2, '新邀请能加入')
+    await fresh.leave(fresh.list()[0].id)
+  } finally {
+    fresh.stopAll()
+  }
+  ok('移出后换邀请：旧链接不能再加入，留下的人断线能重连，新链接可用')
 
   assert.ok(access.stopShare('sess-1'))
   const ended = await waitFor(() => client.list().find((item) => item.status === 'ended'), '停止共享后旁观结束')
