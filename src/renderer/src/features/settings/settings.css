@@ -130,60 +130,6 @@
     min-width: 0;
   }
 
-  .settings-range {
-    display: grid;
-    grid-template-columns: var(--size-btn-sm) minmax(0, 1fr) 48px;
-    align-items: center;
-    gap: var(--s-8);
-  }
-
-  .settings-range__reset {
-    grid-column: 1;
-  }
-
-  .settings-range__slider {
-    grid-column: 2;
-    min-width: 0;
-  }
-
-  .settings-range__value {
-    grid-column: 3;
-    min-width: 0;
-    color: var(--fg2);
-    font-size: var(--t-footnote);
-    text-align: end;
-  }
-
-  .settings-range[data-disabled='1'] .settings-range__value {
-    color: var(--fg3);
-  }
-
-  @container style(--ui-row-wrapped: 1) {
-    .settings-range {
-      grid-template-columns: minmax(0, 1fr) 48px var(--size-btn-sm);
-    }
-
-    .settings-range:not(:has(> .settings-range__reset)) {
-      grid-template-columns: minmax(0, 1fr) 48px;
-    }
-
-    .settings-range > * {
-      grid-row: 1;
-    }
-
-    .settings-range__slider {
-      grid-column: 1;
-    }
-
-    .settings-range__value {
-      grid-column: 2;
-    }
-
-    .settings-range__reset {
-      grid-column: 3;
-    }
-  }
-
   [data-setting-id]:focus-visible {
     position: relative;
     outline: none;
