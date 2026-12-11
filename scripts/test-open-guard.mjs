@@ -12,7 +12,7 @@ export async function runOpenGuardTests(ok, { openBlockedByName, openBlockReason
   ok(openBlockReason('C:/tmp/photo.png') === null, '放行图片')
 
   const file = { directory: false, platform: 'win32' }
-  for (const ext of ['exe', 'EXE', 'bat', 'cmd', 'ps1', 'msi', 'vbs', 'js', 'jse', 'wsf', 'hta', 'lnk', 'url', 'scr', 'com', 'reg', 'jar', 'py', 'sh', 'command', 'pkg', 'dmg', 'desktop', 'AppImage']) {
+  for (const ext of ['exe', 'EXE', 'bat', 'cmd', 'ps1', 'msi', 'vbs', 'js', 'jse', 'wsf', 'hta', 'lnk', 'url', 'scr', 'com', 'reg', 'jar', 'py', 'sh', 'command', 'pkg', 'dmg', 'desktop', 'AppImage', 'chm', 'iso', 'IMG', 'vhd', 'vhdx', 'xll', 'library-ms', 'webloc', 'fileloc', 'inetloc']) {
     ok(executableOpenKind('C:/tmp/x.' + ext, file) === 'extension', '运行前确认 .' + ext)
   }
   ok(executableOpenKind('C:/tmp/setup.exe.', file) === 'extension', '末尾带点的 .exe 也要确认')
