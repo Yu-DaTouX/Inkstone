@@ -5,14 +5,11 @@ import { useStore } from '../../state/store'
 import {
   Button,
   CloseButton,
-  Dialog,
-  DialogTrigger,
   EmptyState,
   IconButton,
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
-  Popover,
   MiddleTruncate,
   Notice,
   PanelTab,
@@ -24,6 +21,7 @@ import {
 } from '../../ui'
 import { Button as CossButton } from '../../ui-coss/button'
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '../../ui-coss/menu'
+import { Popover, PopoverPopup, useAnchoredPopover } from '../../ui-coss/popover'
 import { imageAttachmentFromDataUrl, sendToChat } from '../preview/canvas-share'
 import { claimResource, releaseResource, resourceOwner } from '../../state/resource-owners'
 import { addressShown, addressTarget, isBlankAddress, nextAddressInput, nextAddressMemory, type AddressMemory } from '../../../../shared/browser-navigation'
@@ -154,6 +152,7 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
   const [opening, setOpening] = useState(false)
   const { firefoxProfiles, importId, importPhase, importNote, busy: importBusy, dismissNote, importLogin, importFirefox } = useLoginImport(text, visible)
   const navSeq = useRef(0)
+  const servers = useAnchoredPopover()
 
   const importLabel = importId ? text.importCancel : text.importLogin
   const importInner = (
@@ -365,25 +364,35 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
         ))}
       </PanelTabList>
       {newTabButton}
-      <DialogTrigger>
-        <IconButton aria-label={t('browser.localServers')} size="sm" data-testid="browser-pane-servers-menu">
-          <Server size={14} aria-hidden="true" />
-        </IconButton>
-        <Popover variant="panel" surface="solid" placement="bottom end" className="v3-browser__servers-pop">
-          <Dialog aria-label={t('browser.localServers')} showClose={false} padding="none">
-            {({ close }) => (
-              <LocalServerList
-                active={visible}
-                compact
-                onOpen={(url) => {
-                  close()
-                  if (controlRef.current) void window.yan.browser.newTab(url)
-                }}
-              />
-            )}
-          </Dialog>
-        </Popover>
-      </DialogTrigger>
+      <IconButton
+        ref={servers.anchorRef}
+        aria-label={t('browser.localServers')}
+        aria-expanded={servers.open}
+        aria-haspopup="dialog"
+        size="sm"
+        data-testid="browser-pane-servers-menu"
+        onPress={servers.toggle}
+      >
+        <Server size={14} aria-hidden="true" />
+      </IconButton>
+      <Popover open={servers.open} onOpenChange={servers.onOpenChange}>
+        <PopoverPopup
+          anchor={servers.anchorRef}
+          align="end"
+          className="v3-browser__servers-pop"
+          aria-label={t('browser.localServers')}
+          testId="browser-pane-servers-pop"
+        >
+          <LocalServerList
+            active={visible}
+            compact
+            onOpen={(url) => {
+              servers.setOpen(false)
+              if (controlRef.current) void window.yan.browser.newTab(url)
+            }}
+          />
+        </PopoverPopup>
+      </Popover>
       {importButton}
     </nav>
   )
