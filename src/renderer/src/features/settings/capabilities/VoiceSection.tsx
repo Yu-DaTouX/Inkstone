@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { useT } from '../../../i18n'
 import { useStore } from '../../../state/store'
-import { Button, Meter } from '../../../ui'
+import { Button, SettingsCard, SettingsLine, SettingsProgress, SettingsSegmented } from '../coss/kit'
+import { CloudDownload, Download, FolderOpen, RotateCcw, X } from '../../../ui/icons'
 import {
   VOICE_LANGUAGES,
   type VoiceDownloadPlan,
@@ -10,9 +11,8 @@ import {
   type VoiceLanguage,
   type VoiceModelTier
 } from '../../../../../shared/voice-input'
-import { Segmented, SettingsRow } from '../root/controls'
 import { useCapsText } from './text'
-import { Actions, Entry, Group, Meta, Note, Panel, Warn } from './parts'
+import { Entry, Group, IconAction, Item, MainAction, Meta, Note, Panel, StatusBadge, Warn } from './rows'
 
 function fmtBytes(n: number): string {
   if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(1)} GB`
@@ -134,63 +134,57 @@ export function VoiceStatusPanel({ voice }: { voice: VoiceSetup }): ReactElement
   const download = status?.download
   return (
     <Panel label={t('voice.title')}>
-      <div className="caps-stack" data-testid="settings-voice" data-setting-id="caps-tools-voice">
+      <div data-testid="settings-voice" data-setting-id="caps-tools-voice">
         <Group title={t('voice.title')} desc={t('voice.desc')}>
-          <div className="caps-list">
+          <Entry
+            name={status?.model?.label ?? t('voice.status')}
+            badge={<StatusBadge tone={status?.ready ? 'ok' : 'warn'} testId="voice-state">{status?.ready ? t('voice.ready') : t('voice.notReady')}</StatusBadge>}
+            meta={[
+              status?.backend && status.backend !== 'unknown' ? (status.backend === 'cuda' ? 'CUDA · GPU' : 'CPU') : null,
+              status && !status.ready ? text('voiceSetupHint') : null
+            ]}
+          />
+
+          {download ? (
             <Entry
-              name={status?.model?.label ?? t('voice.status')}
+              testId="voice-download"
+              name={download.label}
               meta={[
-                <span key="state" data-testid="voice-state">
-                  {status?.ready ? t('voice.ready') : t('voice.notReady')}
-                </span>,
-                status?.backend && status.backend !== 'unknown' ? (status.backend === 'cuda' ? 'CUDA · GPU' : 'CPU') : null,
-                status && !status.ready ? text('voiceSetupHint') : null
+                download.state === 'running'
+                  ? t('voice.progress', { got: fmtBytes(download.received), total: fmtBytes(download.total) })
+                  : download.state === 'done'
+                    ? t('voice.downloadDone')
+                    : download.state === 'cancelled'
+                      ? t('voice.downloadCancelled')
+                      : t('voice.downloadFailedMsg', { msg: download.error ?? '' })
               ]}
-            />
+              actions={download.state === 'running' ? <IconAction label={t('voice.cancelDownload')} icon={X} onClick={() => void window.yan.voice.cancel().then(refresh)} /> : null}
+            >
+              {download.state === 'running' ? (
+                <SettingsProgress label={download.label} value={download.total ? Math.min(100, Math.round((download.received / download.total) * 100)) : null} />
+              ) : null}
+            </Entry>
+          ) : null}
 
-            {download ? (
-              <Entry
-                testId="voice-download"
-                name={download.label}
-                meta={[
-                  download.state === 'running'
-                    ? t('voice.progress', { got: fmtBytes(download.received), total: fmtBytes(download.total) })
-                    : download.state === 'done'
-                      ? t('voice.downloadDone')
-                      : download.state === 'cancelled'
-                        ? t('voice.downloadCancelled')
-                        : t('voice.downloadFailedMsg', { msg: download.error ?? '' })
-                ]}
-                actions={
-                  download.state === 'running' ? (
-                    <Button variant="secondary" onPress={() => void window.yan.voice.cancel().then(refresh)}>
-                      {t('voice.cancelDownload')}
-                    </Button>
-                  ) : null
-                }
-              >
-                {download.state === 'running' ? (
-                  <Meter aria-label={download.label} value={download.received} minValue={0} maxValue={download.total || 1} />
-                ) : null}
-              </Entry>
-            ) : null}
-
-            <div className="settings-rows">
-              <SettingsRow label={t('voice.language')} description={t('voice.languageDesc')} settingId="caps-tools-voice-language">
-                <Segmented<VoiceLanguage>
-                  label={t('voice.language')}
-                  value={status?.language ?? 'auto'}
-                  options={VOICE_LANGUAGES.map((lang) => ({
-                    value: lang,
-                    label: t(`voice.lang.${lang}` as 'voice.lang.auto'),
-                    testId: `voice-language-${lang}`
-                  }))}
-                  onChange={(language) => void save({ ...(saved ?? {}), language })}
-                />
-              </SettingsRow>
-            </div>
-          </div>
-          {error ? <Warn>{error}</Warn> : null}
+          <SettingsLine
+            label={t('voice.language')}
+            description={t('voice.languageDesc')}
+            settingId="caps-tools-voice-language"
+            fill
+            control={
+              <SettingsSegmented<VoiceLanguage>
+                label={t('voice.language')}
+                value={status?.language ?? 'auto'}
+                options={VOICE_LANGUAGES.map((lang) => ({
+                  value: lang,
+                  label: t(`voice.lang.${lang}` as 'voice.lang.auto'),
+                  testId: `voice-language-${lang}`
+                }))}
+                onChange={(language) => void save({ ...(saved ?? {}), language })}
+              />
+            }
+          />
+          {error ? <Item><Warn>{error}</Warn></Item> : null}
         </Group>
       </div>
     </Panel>
@@ -203,9 +197,31 @@ export function VoiceSetupPanel({ voice }: { voice: VoiceSetup }): ReactElement 
   const { saved, status, plan, setPlan, busy, downloading, save, askPlan, confirmDownload, pick } = voice
   const hw = status?.hardware
   const tierLabel = (tier: VoiceModelTier): string => t(`voice.tier.${tier}` as 'voice.tier.light')
+  const planLine = plan ? t('voice.confirmLine', { label: plan.label, size: `${plan.sizeKnown ? '' : '≈'}${fmtBytes(plan.bytes)}` }) : ''
   return (
     <Panel label={text('voiceSetupTitle')}>
-      <div className="caps-stack" data-testid="settings-voice-setup">
+      <div className="flex flex-col gap-6" data-testid="settings-voice-setup">
+        {plan ? (
+          <SettingsCard testId="voice-confirm-card">
+            <Entry
+              testId="voice-confirm"
+              name={t('voice.confirmTitle')}
+              meta={[planLine, t('voice.confirmWhere', { path: plan.destination })]}
+              metaTitle={[planLine, t('voice.confirmWhere', { path: plan.destination }), plan.url].join('\n')}
+              actions={
+                <>
+                  <Button variant="ghost" size="sm" onClick={() => setPlan(null)}>
+                    {t('voice.confirmNo')}
+                  </Button>
+                  <Button size="sm" onClick={() => void confirmDownload()} data-testid="voice-confirm-yes">
+                    {t('voice.confirmYes')}
+                  </Button>
+                </>
+              }
+            />
+          </SettingsCard>
+        ) : null}
+
         <Group title={t('voice.engine')} desc={t('voice.engineDesc')}>
           <Entry
             testId="voice-binary"
@@ -214,16 +230,16 @@ export function VoiceSetupPanel({ voice }: { voice: VoiceSetup }): ReactElement 
             metaTitle={status?.binary?.path}
             actions={
               <>
-                <Button variant="secondary" isDisabled={busy || downloading} onPress={() => void askPlan({ kind: 'binary' })}>
-                  {status?.binary?.source === 'managed' ? t('voice.engineUpdate') : t('voice.engineDownload')}
-                </Button>
-                <Button variant="secondary" onPress={() => void pick('binary')}>
-                  {t('voice.pickEngine')}
-                </Button>
+                <IconAction
+                  label={status?.binary?.source === 'managed' ? t('voice.engineUpdate') : t('voice.engineDownload')}
+                  icon={status?.binary?.source === 'managed' ? CloudDownload : Download}
+                  disabled={busy || downloading}
+                  onClick={() => void askPlan({ kind: 'binary' })}
+                  testId="voice-engine-download"
+                />
+                <IconAction label={t('voice.pickEngine')} icon={FolderOpen} onClick={() => void pick('binary')} testId="voice-engine-pick" />
                 {saved?.binaryPath ? (
-                  <Button variant="secondary" onPress={() => void save({ ...saved, binaryPath: undefined })}>
-                    {t('voice.clearEngine')}
-                  </Button>
+                  <IconAction label={t('voice.clearEngine')} icon={RotateCcw} onClick={() => void save({ ...saved, binaryPath: undefined })} testId="voice-engine-clear" />
                 ) : null}
               </>
             }
@@ -231,109 +247,71 @@ export function VoiceSetupPanel({ voice }: { voice: VoiceSetup }): ReactElement 
         </Group>
 
         <div data-testid="voice-models">
-          <Group title={t('voice.models')} desc={t('voice.modelsDesc')}>
-            {status?.candidates.length ? (
-              <div className="caps-list">
-                {status.candidates.map((candidate) => {
-                  const selected = status.model?.catalogId === candidate.spec.id
-                  return (
-                    <Entry
-                      key={candidate.spec.id}
-                      testId={`voice-model-${candidate.spec.id}`}
-                      name={tierLabel(candidate.spec.tier)}
-                      meta={[
-                        selected ? t('voice.inUse') : null,
-                        candidate.recommended ? t('voice.recommended') : null,
-                        t('voice.modelLine', {
-                          file: candidate.spec.file,
-                          size: fmtBytes(candidate.spec.approxBytes),
-                          mem: candidate.spec.approxMemoryMB
-                        })
-                      ]}
-                      actions={
-                        candidate.installed ? (
-                          <Button
-                            variant="secondary"
-                            isDisabled={selected}
-                            onPress={() => void save({ ...(saved ?? {}), model: { kind: 'catalog', id: candidate.spec.id } })}
-                          >
-                            {selected ? t('voice.inUse') : t('voice.use')}
-                          </Button>
-                        ) : (
-                          <Button
-                            variant="secondary"
-                            isDisabled={busy || downloading}
-                            onPress={() => void askPlan({ kind: 'model', id: candidate.spec.id })}
-                          >
-                            {t('voice.download')}
-                          </Button>
-                        )
-                      }
-                    >
-                      {candidate.strain ? <Warn>{candidate.strain}</Warn> : null}
-                    </Entry>
-                  )
-                })}
-              </div>
+          <Group
+            title={t('voice.models')}
+            desc={t('voice.modelsDesc')}
+            actions={<IconAction label={t('voice.pickModel')} icon={FolderOpen} onClick={() => void pick('model')} testId="voice-pick-model" />}
+          >
+            {status?.candidates.map((candidate) => {
+              const selected = status.model?.catalogId === candidate.spec.id
+              return (
+                <Entry
+                  key={candidate.spec.id}
+                  testId={`voice-model-${candidate.spec.id}`}
+                  name={tierLabel(candidate.spec.tier)}
+                  badge={selected ? <StatusBadge tone="ok">{t('voice.inUse')}</StatusBadge> : candidate.recommended ? <StatusBadge tone="neutral">{t('voice.recommended')}</StatusBadge> : null}
+                  meta={[
+                    t('voice.modelLine', {
+                      file: candidate.spec.file,
+                      size: fmtBytes(candidate.spec.approxBytes),
+                      mem: candidate.spec.approxMemoryMB
+                    })
+                  ]}
+                  actions={
+                    candidate.installed ? (
+                      selected ? null : (
+                        <MainAction onClick={() => void save({ ...(saved ?? {}), model: { kind: 'catalog', id: candidate.spec.id } })}>
+                          {t('voice.use')}
+                        </MainAction>
+                      )
+                    ) : (
+                      <IconAction label={t('voice.download')} icon={Download} disabled={busy || downloading} onClick={() => void askPlan({ kind: 'model', id: candidate.spec.id })} />
+                    )
+                  }
+                >
+                  {candidate.strain ? <Note tone="caution">{candidate.strain}</Note> : null}
+                </Entry>
+              )
+            })}
+            {saved?.model?.kind === 'file' ? (
+              <Entry testId="voice-file-model" name={t('voice.pickModel')} badge={<StatusBadge tone="ok">{t('voice.inUse')}</StatusBadge>} meta={[saved.model.path]} metaTitle={saved.model.path} />
             ) : null}
-            <Actions>
-              <Button variant="secondary" onPress={() => void pick('model')}>
-                {t('voice.pickModel')}
-              </Button>
-              {saved?.model?.kind === 'file' ? <Meta title={saved.model.path}>{saved.model.path}</Meta> : null}
-            </Actions>
           </Group>
         </div>
 
-        {plan ? (
-          <Entry
-            testId="voice-confirm"
-            name={t('voice.confirmTitle')}
-            metaWrap
-            meta={[
-              t('voice.confirmLine', { label: plan.label, size: `${plan.sizeKnown ? '' : '≈'}${fmtBytes(plan.bytes)}` }),
-              t('voice.confirmWhere', { path: plan.destination }),
-              plan.url
-            ]}
-            metaTitle={[
-              t('voice.confirmLine', { label: plan.label, size: `${plan.sizeKnown ? '' : '≈'}${fmtBytes(plan.bytes)}` }),
-              t('voice.confirmWhere', { path: plan.destination }),
-              plan.url
-            ].join(' · ')}
-            actions={
-              <>
-                <Button variant="secondary" onPress={() => setPlan(null)}>
-                  {t('voice.confirmNo')}
-                </Button>
-                <Button variant="primary" onPress={() => void confirmDownload()} data-testid="voice-confirm-yes">
-                  {t('voice.confirmYes')}
-                </Button>
-              </>
-            }
-          />
-        ) : null}
-
-        {hw ? (
-          <Meta
-            title={`${t('voice.hardware')}${t('voice.hardwareLine', {
-              cpu: hw.cpuModel || '—',
-              threads: hw.threads,
-              free: (hw.freeMemoryMB / 1024).toFixed(1),
-              total: (hw.totalMemoryMB / 1024).toFixed(1),
-              load: hw.cpuLoad === null ? '—' : `${Math.round(hw.cpuLoad * 100)}%`
-            })}${hw.gpu ? ` ${t('voice.gpuNote', { gpu: hw.gpu })}` : ''}`}
-          >
-            {t('voice.hardwareShort', {
-              threads: hw.threads,
-              free: (hw.freeMemoryMB / 1024).toFixed(1),
-              total: (hw.totalMemoryMB / 1024).toFixed(1)
-            })}
-            {hw.gpu ? ` · ${t('voice.gpuNote', { gpu: hw.gpu })}` : ''}
-          </Meta>
-        ) : null}
-        <Note>
-          <span title={status?.storageDir ?? undefined}>{t('voice.privacyShort')}</span>
-        </Note>
+        <div className="flex flex-col gap-1 px-1">
+          {hw ? (
+            <Meta
+              title={`${t('voice.hardware')}${t('voice.hardwareLine', {
+                cpu: hw.cpuModel || '—',
+                threads: hw.threads,
+                free: (hw.freeMemoryMB / 1024).toFixed(1),
+                total: (hw.totalMemoryMB / 1024).toFixed(1),
+                load: hw.cpuLoad === null ? '—' : `${Math.round(hw.cpuLoad * 100)}%`
+              })}${hw.gpu ? ` ${t('voice.gpuNote', { gpu: hw.gpu })}` : ''}`}
+            >
+              {t('voice.hardwareShort', {
+                threads: hw.threads,
+                free: (hw.freeMemoryMB / 1024).toFixed(1),
+                total: (hw.totalMemoryMB / 1024).toFixed(1)
+              })}
+              {hw.gpu ? ` · ${t('voice.gpuNote', { gpu: hw.gpu })}` : ''}
+            </Meta>
+          ) : null}
+          <Note>
+            <span title={status?.storageDir ?? undefined}>{t('voice.privacyShort')}</span>
+          </Note>
+        </div>
       </div>
     </Panel>
   )

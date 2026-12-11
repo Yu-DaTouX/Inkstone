@@ -10,6 +10,7 @@ import {
 import { ConfirmDialog, Notice } from '../../../ui'
 import { useT } from '../../../i18n'
 import { runConfirmAction } from './confirm-action'
+import './confirm.css'
 
 interface ConfirmOptions {
   title: string

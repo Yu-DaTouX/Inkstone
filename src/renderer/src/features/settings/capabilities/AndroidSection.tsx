@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { useT } from '../../../i18n'
-import { Button, Meter } from '../../../ui'
+import { SettingsProgress } from '../coss/kit'
+import { Download, FolderOpen, ShieldCheck, X } from '../../../ui/icons'
 import type { AndroidComponentId, AndroidComponentStatus, AndroidSdkStatus } from '../../../../../shared/android-sdk'
-import { Entry, Group, Panel, Warn } from './parts'
+import { Entry, Group, IconAction, Item, MainAction, Panel, StatusBadge, Warn, type StatusTone } from './rows'
 
 const APPROX_BYTES: Record<AndroidComponentId, number> = {
   platformTools: 8 * 1024 ** 2,
@@ -61,98 +62,91 @@ export function AndroidSection(): ReactElement {
   const stateText = (component: AndroidComponentStatus): string => {
     if (component.state === 'installed') return t('android.installed')
     if (component.state === 'missing') return t('android.missing')
-    if (component.id === 'accel' && component.detail === 'needs-emulator') return t('android.accelNeedsEmulator')
+    if (component.id === 'accel' && component.detail === 'needs-emulator') return t('android.pending')
     return component.state === 'unsupported' ? t('android.unsupported') : t('android.unknown')
   }
+  const stateTone = (component: AndroidComponentStatus): StatusTone => component.state === 'installed' ? 'ok' : component.state === 'missing' || component.detail === 'needs-emulator' ? 'neutral' : 'warn'
+  const missingSize = fmtBytes(missing.reduce((sum, id) => sum + APPROX_BYTES[id], 0))
+  const percent = install?.state === 'running' && install.phase === 'download' && install.total ? Math.min(100, Math.round((install.received / install.total) * 100)) : null
 
   return (
     <Panel label={t('android.title')}>
-      <div className="caps-stack" data-testid="settings-android" data-setting-id="caps-tools-android">
+      <div data-testid="settings-android" data-setting-id="caps-tools-android">
         <Group
           title={t('android.title')}
           desc={t('android.desc')}
           actions={
             <>
-              <Button variant="secondary" onPress={() => void window.yan.android.openSdkDir()}>
-                {t('android.openSdk')}
-              </Button>
-              <Button isDisabled={running || !missing.length} title={t('android.license')} onPress={() => void start(missing)}>
-                {missing.length ? t('android.installAll', { size: fmtBytes(missing.reduce((sum, id) => sum + APPROX_BYTES[id], 0)) }) : t('android.allInstalled')}
-              </Button>
+              <IconAction label={t('android.openSdk')} icon={FolderOpen} onClick={() => void window.yan.android.openSdkDir()} testId="android-open-sdk" />
+              {missing.length ? (
+                <span title={t('android.license')} className="inline-flex">
+                  <MainAction icon={Download} disabled={running} onClick={() => void start(missing)} testId="android-install-all">
+                    {t('android.installAll', { size: missingSize })}
+                  </MainAction>
+                </span>
+              ) : null}
             </>
           }
         >
-          <div className="caps-list">
-            {install ? (
-              <Entry
-                testId="android-install"
-                name={
-                  install.state === 'running' && install.current
-                    ? t('android.installing', { name: label(install.current), index: install.done.length + 1, count: install.queue.length })
-                    : install.state === 'done'
-                      ? t('android.installDone')
-                      : install.state === 'cancelled'
-                        ? t('android.installCancelled')
-                        : t('android.installFailedMsg', { msg: install.error ?? '' })
-                }
-                meta={[
-                  install.state === 'running'
-                    ? install.phase === 'download'
-                      ? t('android.progress', { got: fmtBytes(install.received), total: install.total ? fmtBytes(install.total) : '—' })
-                      : t(`android.phase.${install.phase}` as 'android.phase.extract')
-                    : null
-                ]}
-                actions={
-                  running ? (
-                    <Button variant="secondary" onPress={() => void window.yan.android.cancel().then(refresh)}>
-                      {t('android.cancel')}
-                    </Button>
-                  ) : null
-                }
-              >
-                {running ? (
-                  <Meter
-                    aria-label={t('android.title')}
-                    value={install.phase === 'download' ? install.received : install.total || 1}
-                    minValue={0}
-                    maxValue={install.total || 1}
+          {install ? (
+            <Entry
+              testId="android-install"
+              name={
+                install.state === 'running' && install.current
+                  ? t('android.installing', { name: label(install.current), index: install.done.length + 1, count: install.queue.length })
+                  : install.state === 'done'
+                    ? t('android.installDone')
+                    : install.state === 'cancelled'
+                      ? t('android.installCancelled')
+                      : t('android.installFailedMsg', { msg: install.error ?? '' })
+              }
+              meta={[
+                install.state === 'running'
+                  ? install.phase === 'download'
+                    ? t('android.progress', { got: fmtBytes(install.received), total: install.total ? fmtBytes(install.total) : '—' })
+                    : t(`android.phase.${install.phase}` as 'android.phase.extract')
+                  : null
+              ]}
+              actions={running ? <IconAction label={t('android.cancel')} icon={X} onClick={() => void window.yan.android.cancel().then(refresh)} /> : null}
+            >
+              {running ? <SettingsProgress label={t('android.title')} value={percent} /> : null}
+            </Entry>
+          ) : null}
+
+          {status?.components.map((component) => (
+            <Entry
+              key={component.id}
+              testId={`android-${component.id}`}
+              name={label(component.id)}
+              badge={<StatusBadge tone={stateTone(component)}>{stateText(component)}</StatusBadge>}
+              meta={[
+                t(`android.purpose.${component.id}` as 'android.purpose.platformTools'),
+                component.state === 'missing' ? `~${fmtBytes(APPROX_BYTES[component.id])}` : null,
+                component.id === 'accel' && component.detail === 'needs-emulator' ? t('android.accelNeedsEmulator') : null
+              ]}
+              metaTitle={component.path ?? component.detail}
+              actions={
+                installable(component) ? (
+                  <IconAction
+                    label={component.id === 'accel' ? t('android.installAdmin') : t('android.install')}
+                    icon={component.id === 'accel' ? ShieldCheck : Download}
+                    disabled={running}
+                    onClick={() => void start([component.id])}
                   />
-                ) : null}
-              </Entry>
-            ) : null}
+                ) : null
+              }
+            />
+          ))}
 
-            {status?.components.map((component) => (
-              <Entry
-                key={component.id}
-                testId={`android-${component.id}`}
-                name={label(component.id)}
-                meta={[
-                  stateText(component),
-                  t(`android.purpose.${component.id}` as 'android.purpose.platformTools'),
-                  component.state === 'missing' ? `~${fmtBytes(APPROX_BYTES[component.id])}` : null,
-                  component.state === 'installed' && component.path ? component.path : null
-                ]}
-                metaTitle={component.path ?? component.detail}
-                actions={
-                  installable(component) ? (
-                    <Button variant="secondary" isDisabled={running} onPress={() => void start([component.id])}>
-                      {component.id === 'accel' ? t('android.installAdmin') : t('android.install')}
-                    </Button>
-                  ) : null
-                }
-              />
-            ))}
-
-            {status ? (
-              <Entry
-                testId="android-sdk-root"
-                name={t('android.sdkRoot')}
-                meta={[t(`android.source.${status.sdkSource}` as 'android.source.managed'), status.sdkRoot, status.avds.length ? t('android.avds', { list: status.avds.join('、') }) : t('android.noAvds')]}
-                metaTitle={status.sdkRoot}
-              />
-            ) : null}
-          </div>
-          {error ? <Warn>{error}</Warn> : null}
+          {status ? (
+            <Entry
+              testId="android-sdk-root"
+              name={t('android.sdkRoot')}
+              badge={<StatusBadge tone="neutral">{t(`android.source.${status.sdkSource}` as 'android.source.managed')}</StatusBadge>}
+              meta={[status.sdkRoot, status.avds.length ? t('android.avds', { list: status.avds.join('、') }) : t('android.noAvds')]}
+            />
+          ) : null}
+          {error ? <Item><Warn>{error}</Warn></Item> : null}
         </Group>
       </div>
     </Panel>

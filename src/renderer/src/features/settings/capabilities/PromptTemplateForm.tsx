@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactElement } from '
 import { useStore } from '../../../state/store'
 import { useT } from '../../../i18n'
 import { Button, Dialog, Modal, ModalOverlay, TextArea, TextField } from '../../../ui'
-import { Meta, Note, Warn } from './parts'
+import { Meta, Note, Warn } from './rows'
 import { useCapsText } from './text'
 
 export function PromptTemplateForm({
@@ -98,7 +98,7 @@ export function PromptTemplateForm({
     >
       <Modal data-dialog-size="md">
         <Dialog title={text('promptCreate')} closeLabel={t('set.close')} showClose={!busy}>
-          <form className="caps-stack" onSubmit={save} data-testid="caps-prompt-create-form">
+          <form className="flex flex-col gap-4" onSubmit={save} data-testid="caps-prompt-create-form">
             <TextField
               autoFocus
               label={text('promptName')}

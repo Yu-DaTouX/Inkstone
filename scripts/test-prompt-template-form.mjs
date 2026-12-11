@@ -32,7 +32,7 @@ const stubs = {
   '../../../state/store': 'export const state = {}; export const useStore = { getState: () => state }',
   '../../../i18n': 'export const useT = () => key => key; export const useI18n = () => ({ lang: "zh-CN" })',
   '../../../ui': 'export const Button = "Button", Dialog = "Dialog", Modal = "Modal", ModalOverlay = "ModalOverlay", TextArea = "TextArea", TextField = "TextField"',
-  './parts': 'export const Meta = "Meta", Note = "Note", Warn = "Warn"'
+  './rows': 'export const Meta = "Meta", Note = "Note", Warn = "Warn"'
 }
 
 try {
