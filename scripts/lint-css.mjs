@@ -84,6 +84,17 @@ function braceImbalance(css) {
   return depth === 0 ? null : { depth, firstBad: firstBad || lines.length }
 }
 
+// 打包时 CSS 按文件拼接，文件末尾多出的文本（例如 heredoc 留下的 EOF）会和下一个文件的第一条规则连成无效选择器，整块被丢弃
+function trailingText(css) {
+  const code = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  const last = code.lastIndexOf('}')
+  if (last < 0) return null
+  const tail = code.slice(last + 1).trim()
+  return tail && !tail.endsWith(';') ? tail.split('\n')[0] : null
+}
+
+let badTail = 0
+
 for (const file of files) {
   const css = await readFile(file, 'utf8')
   const rel = relative(root, file).replace(/\\/g, '/')
@@ -91,6 +102,12 @@ for (const file of files) {
   if (imbalance) {
     badBrace++
     console.log(`✗ ${rel}  花括号不平衡（结束时还差 ${imbalance.depth} 个 }）—— 后面全部规则会失效`)
+    continue
+  }
+  const tail = rel.endsWith('.css') ? trailingText(css) : null
+  if (tail) {
+    badTail++
+    console.log(`✗ ${rel}  最后一个 } 之后还有文本「${tail}」—— 打包后会吞掉下一个文件的第一块规则`)
     continue
   }
   const hits = findBareFr(css)
@@ -114,5 +131,8 @@ if (badBrace) {
 if (badFr) {
   console.log(`✗ 发现 ${badFr} 处裸 1fr —— 换成 minmax(0, 1fr)（原因见 DESIGN.md §8）`)
 }
-if (badBrace || badFr) process.exit(1)
+if (badTail) {
+  console.log(`✗ 有 ${badTail} 个文件末尾有残留文本`)
+}
+if (badBrace || badFr || badTail) process.exit(1)
 console.log(`✓ 全部合规（检查了 ${files.length} 个文件）`)

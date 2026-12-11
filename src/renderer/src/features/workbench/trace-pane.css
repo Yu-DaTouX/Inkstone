@@ -47,4 +47,3 @@
   .rp-trace-status, .rp-trace-duration { color: var(--fg3); }
   .rp-trace-duration { grid-column: 4; text-align: end; }
 }
-EOF
