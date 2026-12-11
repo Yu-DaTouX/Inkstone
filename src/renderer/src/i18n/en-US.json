@@ -857,7 +857,7 @@
   "set.imageCodexMissing": "Neither Inkstone nor the Codex CLI is signed in to ChatGPT.",
   "set.imageCodexSignIn": "Sign in",
   "set.dataSubagentPrune": "Prune old subagent records",
-  "set.dataSubagentPruneDesc": "Keeps 30 days or 1500 records; above 5GB, oldest handled ones go first.",
+  "set.dataSubagentPruneDesc": "Keeps 30 days or 1500; over 5GB, oldest go first.",
   "set.dataSubagentStorage": "Sessions and records {used} / {cap} ({count} records) · saved outputs {outputs} / {outputsCap}",
   "status.compact": "Compact now",
   "status.compacting": "Compacting…",

@@ -153,7 +153,7 @@ const [ZH, EN] = defineLabels({
   dataStranded: ['原位置丢失，迁移前备份在：{path}', 'Old location is gone; pre-move backup: {path}'],
   dataLastFailed: ['上次迁移失败：{error}', 'Last move failed: {error}'],
   dataBackup: ['备份与恢复', 'Backup and restore'],
-  dataBackupDesc: ['含会话、设置、技能、插件、工作流、附件与成果；不含项目文件，凭据可选加密打包。', 'Sessions, settings, skills, plugins, workflows, attachments and artifacts; no project files, credentials optional.'],
+  dataBackupDesc: ['会话、设置、技能、插件和附件；不含项目文件。', 'Sessions, settings, skills, plugins and attachments; no project files.'],
   dataBackupCreate: ['创建备份', 'Create backup'],
   dataBackupVerify: ['校验备份', 'Verify backup'],
   dataBackupWorking: ['处理中', 'Working'],
