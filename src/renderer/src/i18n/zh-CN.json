@@ -1964,7 +1964,7 @@
   "project.add.cancel": "取消",
   "project.add.cancelled": "已取消克隆",
   "project.add.done": "已添加项目 {name}",
-  "project.add.untrusted": "此项目未受信任，仍可受限使用。要启用项目级资源，请在此项目的会话输入 /trust。",
+  "project.add.untrusted": "克隆来的仓库默认不信任：它的 .pi/ 设置、扩展和技能暂不加载，其他功能照常可用。确认仓库可信后，在这个项目的会话里输入 /trust 启用。",
   "state.native.copyShareLink": "复制链接",
   "set.dataCancelScheduledMove": "撤销待迁移",
   "project.add.failed": "没有完成：{error}",
