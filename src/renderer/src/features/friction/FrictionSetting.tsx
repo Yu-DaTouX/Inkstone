@@ -6,12 +6,12 @@ import { Button, SettingsLine, SettingsSwitch } from '../settings/coss/kit'
 const TEXT = {
   'zh-CN': {
     label: '记录界面问题',
-    desc: 'Ctrl+Alt+F 保存最近一分钟的界面，异常时自动保存；7 天后清理。',
+    desc: 'Ctrl+Alt+F 存下最近一分钟，7 天后清理。',
     open: '打开文件夹'
   },
   'en-US': {
     label: 'Record UI friction',
-    desc: 'Ctrl+Alt+F saves the last minute of UI, glitches save on their own; cleared after 7 days.',
+    desc: 'Ctrl+Alt+F saves the last minute; kept 7 days.',
     open: 'Open folder'
   }
 } as const

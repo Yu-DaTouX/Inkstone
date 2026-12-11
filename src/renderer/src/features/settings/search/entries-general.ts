@@ -64,7 +64,6 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'notifications-event-done', section: 'notifications', zh: '回合完成', en: 'Turn done', keywords: ['完成提醒', '试听', 'done'] },
   { id: 'notifications-event-question', section: 'notifications', zh: '需要你回答', en: 'Needs you', keywords: ['提问', '等你回答', '试听', 'question'] },
   { id: 'notifications-event-error', section: 'notifications', zh: '出错', en: 'Error', keywords: ['错误提醒', '失败', '试听', 'error'] },
-  { id: 'notifications-test', section: 'notifications', zh: '试发一条系统通知', en: 'Send a test notification', keywords: ['测试通知', '试发', 'test notification'], more: true },
 
   { id: 'security-permission-mode', section: 'security', zh: '权限档', en: 'Permission tier', keywords: ['权限', '自动批准', '不受限制', '审批', 'permission', 'approve', 'unrestricted'] },
   { id: 'security-outside-writes', section: 'security', zh: '写入项目之外时确认', en: 'Confirm writes outside the project', keywords: ['项目外', '写入', '确认', 'outside', 'guard'] },
