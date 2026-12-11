@@ -57,7 +57,7 @@
     border: 1px solid var(--side-rim-lo);
     border-radius: var(--r-md);
     background: var(--side-glass);
-    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.18);
+    box-shadow: var(--shadow-rise);
     animation: t3-sidebar-archive-in var(--dur-base) var(--ease) both;
   }
   .t3-sidebar-archive__head {
