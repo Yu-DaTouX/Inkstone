@@ -1,62 +1,98 @@
-import { forwardRef, type ReactNode } from 'react'
-import {
-  FieldError,
-  Label,
-  Radio as RACRadio,
-  RadioGroup as RACRadioGroup,
-  Text,
-  composeRenderProps,
-  type RadioGroupProps as RACRadioGroupProps,
-  type RadioProps as RACRadioProps
-} from 'react-aria-components'
+import { forwardRef, useId, type ReactNode } from 'react'
+import { Radio as CossRadio, RadioGroup as CossRadioGroup } from '../ui-coss/radio-group'
 import { cx } from './cx'
 import type { FieldErrorContent } from './TextField'
 
-export interface RadioProps extends RACRadioProps {
+export interface RadioProps {
+  value: string
+  isDisabled?: boolean
+  id?: string
+  className?: string
   children?: ReactNode
+  'aria-label'?: string
+  'data-testid'?: string
 }
 
 export const Radio = forwardRef<HTMLLabelElement, RadioProps>(function Radio(
-  { className, children, ...props },
+  { value, isDisabled, id, className, children, 'data-testid': testId, ...aria },
   ref
 ) {
   return (
-    <RACRadio {...props} ref={ref} className={composeRenderProps(className, (cn) => cx('ui-radio', cn))}>
-      {composeRenderProps(children, (kids) => (
-        <>
-          <span className="ui-radio__dot" aria-hidden="true" />
-          {kids != null ? <span className="ui-radio__label">{kids}</span> : null}
-        </>
-      ))}
-    </RACRadio>
+    <label ref={ref} className={cx('ui-radio', className)} data-testid={testId}>
+      <CossRadio {...aria} id={id} value={value} disabled={isDisabled} />
+      {children != null ? <span className="ui-radio__label">{children}</span> : null}
+    </label>
   )
 })
 
-export interface RadioGroupProps extends RACRadioGroupProps {
+export interface RadioGroupProps {
+  value?: string | null
+  defaultValue?: string | null
+  onChange?: (value: string) => void
+  isDisabled?: boolean
+  isReadOnly?: boolean
+  isRequired?: boolean
+  isInvalid?: boolean
+  name?: string
   label?: ReactNode
   description?: ReactNode
   errorMessage?: FieldErrorContent
+  className?: string
   children?: ReactNode
+  'aria-label'?: string
+  'data-testid'?: string
 }
 
 export const RadioGroup = forwardRef<HTMLDivElement, RadioGroupProps>(function RadioGroup(
-  { label, description, errorMessage, className, children, ...props },
+  {
+    value,
+    defaultValue,
+    onChange,
+    isDisabled,
+    isReadOnly,
+    isRequired,
+    isInvalid,
+    name,
+    label,
+    description,
+    errorMessage,
+    className,
+    children,
+    ...rest
+  },
   ref
 ) {
+  const labelId = useId()
+  const descId = useId()
+  const error = isInvalid && typeof errorMessage !== 'function' ? errorMessage : null
   return (
-    <RACRadioGroup
-      {...props}
+    <CossRadioGroup
+      {...rest}
       ref={ref}
-      className={composeRenderProps(className, (cn) => cx('ui-radio-group', 'ui-field', cn))}
+      name={name}
+      value={value}
+      defaultValue={defaultValue}
+      onValueChange={onChange ? (next) => onChange(next as string) : undefined}
+      disabled={isDisabled}
+      readOnly={isReadOnly}
+      required={isRequired}
+      aria-labelledby={label != null ? labelId : undefined}
+      aria-describedby={description != null ? descId : undefined}
+      aria-invalid={isInvalid || undefined}
+      className={cx('ui-radio-group', 'ui-field', 'gap-2', className)}
     >
-      {label != null ? <Label className="ui-field__label">{label}</Label> : null}
+      {label != null ? (
+        <span id={labelId} className="ui-field__label">
+          {label}
+        </span>
+      ) : null}
       {children}
       {description != null ? (
-        <Text slot="description" className="ui-field__desc">
+        <span id={descId} className="ui-field__desc">
           {description}
-        </Text>
+        </span>
       ) : null}
-      <FieldError className="ui-field__error">{errorMessage}</FieldError>
-    </RACRadioGroup>
+      {error != null ? <span className="ui-field__error">{error}</span> : null}
+    </CossRadioGroup>
   )
 })

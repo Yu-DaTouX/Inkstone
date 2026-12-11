@@ -13,10 +13,7 @@
 .ui-textarea[data-focus-visible],
 .ui-select__trigger[data-focus-visible],
 .ui-tab[data-focus-visible],
-.ui-tabpanel[data-focus-visible],
-.ui-checkbox[data-focus-visible] .ui-checkbox__box,
-.ui-radio[data-focus-visible] .ui-radio__dot,
-.ui-switch[data-focus-visible] .ui-switch__track {
+.ui-tabpanel[data-focus-visible] {
     outline: none;
     box-shadow: var(--ring-focus);
   }
@@ -391,105 +388,14 @@
     cursor: default;
     user-select: none;
   }
-  .ui-checkbox__box,
-  .ui-radio__dot {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 16px;
-    height: 16px;
-    border: 1px solid var(--line-ctl);
-    background: var(--surface);
-    color: var(--on-ink);
-    transition:
-      background-color var(--dur-fast) var(--ease),
-      border-color var(--dur-fast) var(--ease);
+  .ui-checkbox:has([data-disabled]),
+  .ui-radio:has([data-disabled]),
+  .ui-switch:has([data-disabled]) {
+    cursor: not-allowed;
   }
-  .ui-checkbox__box {
-    border-radius: var(--r-xs);
+  :is(.ui-checkbox, .ui-radio, .ui-switch):has([data-disabled]) > [class$='__label'] {
+    opacity: 0.64;
   }
-  .ui-radio__dot {
-    border-radius: var(--r-full);
-    corner-shape: round;
-  }
-  .ui-checkbox[data-selected] .ui-checkbox__box,
-  .ui-checkbox[data-indeterminate] .ui-checkbox__box {
-    border-color: var(--btn-primary);
-    background: var(--btn-primary);
-    color: var(--on-btn-primary);
-  }
-  .ui-radio[data-selected] .ui-radio__dot {
-    border-color: var(--ink);
-  }
-  .ui-radio__dot::after {
-    content: '';
-    width: 8px;
-    height: 8px;
-    border-radius: var(--r-full);
-    corner-shape: round;
-    background: var(--ink);
-    opacity: 0;
-    transition: opacity var(--dur-fast) var(--ease);
-  }
-  .ui-radio[data-selected] .ui-radio__dot::after {
-    opacity: 1;
-  }
-  .ui-checkbox[data-disabled],
-  .ui-radio[data-disabled],
-  .ui-switch[data-disabled] {
-    opacity: 0.4;
-  }
-  @media (hover: hover) {
-    .ui-checkbox:hover:not([data-disabled]) .ui-checkbox__box,
-    .ui-radio:hover:not([data-disabled]) .ui-radio__dot {
-      border-color: var(--fg3);
-    }
-    .ui-checkbox:is([data-selected], [data-indeterminate]):hover:not([data-disabled]) .ui-checkbox__box {
-      border-color: var(--btn-primary);
-    }
-  }
-  .ui-checkbox-group,
-  .ui-radio-group {
-    gap: var(--s-8);
-  }
-  .ui-switch__track {
-    position: relative;
-    flex: none;
-    box-sizing: border-box;
-    width: 28px;
-    height: 16px;
-    border: 1px solid transparent;
-    border-radius: var(--r-full);
-    background: color-mix(in srgb, var(--fg) 18%, transparent);
-    corner-shape: round;
-    transition:
-      background-color var(--dur-snap) var(--ease),
-      border-color var(--dur-snap) var(--ease);
-  }
-  .ui-switch__thumb {
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 10px;
-    height: 10px;
-    border-radius: var(--r-full);
-    background: var(--fg2);
-    box-shadow: var(--shadow-sm);
-    corner-shape: round;
-    transition:
-      transform var(--dur-snap) var(--ease),
-      background-color var(--dur-snap) var(--ease);
-  }
-  .ui-switch[data-selected] .ui-switch__track {
-    border-color: var(--btn-primary);
-    background: var(--btn-primary);
-    color: var(--on-btn-primary);
-  }
-  .ui-switch[data-selected] .ui-switch__thumb {
-    background: var(--on-btn-primary);
-    transform: translateX(12px);
-  }
-
   .ui-seg {
     display: inline-flex;
     flex-wrap: nowrap;

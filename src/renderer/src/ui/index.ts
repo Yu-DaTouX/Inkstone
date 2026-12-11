@@ -1,3 +1,5 @@
+// coss 组件的工具类（开关、勾选框等已改用 coss）；放在 ui.css 前，先声明层顺序
+import '../ui-coss/coss.css'
 import './ui.css'
 
 export { cx } from './cx'
