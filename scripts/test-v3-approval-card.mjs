@@ -50,7 +50,7 @@ globalThis.document = {
 }
 globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0)
 globalThis.cancelAnimationFrame = (id) => clearTimeout(id)
-Object.defineProperty(globalThis, 'navigator', { value: { language: 'zh-CN', clipboard: {} }, configurable: true })
+Object.defineProperty(globalThis, 'navigator', { value: { language: 'zh-CN', userAgent: 'Node.js', clipboard: {} }, configurable: true })
 
 await mkdir(join(ROOT, '.tmp'), { recursive: true })
 const dir = await mkdtemp(join(ROOT, '.tmp', 'u5b-approval-'))
@@ -69,7 +69,7 @@ try {
     logLevel: 'silent',
     jsx: 'automatic',
     loader: { '.json': 'json', '.css': 'empty' },
-    external: ['react', 'react-dom', 'react-dom/server', 'react-aria-components', 'react-aria', 'react-stately', '@react-aria/*', '@react-stately/*', '@react-types/*', '@phosphor-icons/react']
+    external: ['react', 'react-dom', 'react-dom/server', 'react-aria-components', 'react-aria', 'react-stately', '@react-aria/*', '@react-stately/*', '@react-types/*', '@phosphor-icons/react', '@base-ui/react', '@base-ui/react/*']
   })
 
   const request = (over = {}) => ({

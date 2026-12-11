@@ -47,7 +47,7 @@ async function loadView() {
     logLevel: 'silent',
     jsx: 'automatic',
     loader: { '.json': 'json', '.css': 'empty', '.woff': 'empty', '.woff2': 'empty', '.ttf': 'empty' },
-    external: ['react', 'react-dom', 'react-dom/server', 'react-aria-components', 'react-aria', 'react-stately', '@react-aria/*', '@react-stately/*', '@react-types/*', '@phosphor-icons/react']
+    external: ['react', 'react-dom', 'react-dom/server', 'react-aria-components', 'react-aria', 'react-stately', '@react-aria/*', '@react-stately/*', '@react-types/*', '@phosphor-icons/react', '@base-ui/react', '@base-ui/react/*']
   })
   return import(`${pathToFileURL(outfile).href}?v=${Date.now()}`)
 }
@@ -80,7 +80,7 @@ function installDomStubs() {
   }
   globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0)
   globalThis.cancelAnimationFrame = (id) => clearTimeout(id)
-  Object.defineProperty(globalThis, 'navigator', { value: { language: 'zh-CN', clipboard: {} }, configurable: true })
+  Object.defineProperty(globalThis, 'navigator', { value: { language: 'zh-CN', userAgent: 'Node.js', clipboard: {} }, configurable: true })
 }
 
 let pass = 0
