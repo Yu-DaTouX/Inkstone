@@ -1,5 +1,5 @@
 import { useEffect, useRef, type JSX } from 'react'
-import { Menu, MenuItem, Popover } from '../../ui'
+import { Menu, MenuItem, MenuPopup } from '../../ui-coss/menu'
 import { closeMessageMenu, registerMessageMenuHost, useMessageMenu } from './message-menu'
 
 export function MessageMenuHost(): JSX.Element {
@@ -15,29 +15,22 @@ export function MessageMenuHost(): JSX.Element {
         style={request ? { left: request.x, top: request.y } : undefined}
       />
       {request ? (
-        <Popover
-          triggerRef={anchor}
-          isOpen
-          onOpenChange={(open) => { if (!open) closeMessageMenu() }}
-          placement="bottom start"
-          offset={2}
-        >
-          <Menu
-            aria-label={request.label}
-            autoFocus="first"
-            data-testid="v3-message-menu"
-            onAction={(key) => {
-              const item = request.items.find((entry) => entry.id === key)
-              closeMessageMenu()
-              item?.run()
-            }}
-            onClose={closeMessageMenu}
-          >
+        <Menu open onOpenChange={(open) => { if (!open) closeMessageMenu() }}>
+          <MenuPopup anchor={anchor} align="start" sideOffset={2} aria-label={request.label} testId="v3-message-menu">
             {request.items.map((item) => (
-              <MenuItem key={item.id} id={item.id} textValue={item.label}>{item.label}</MenuItem>
+              <MenuItem
+                key={item.id}
+                id={item.id}
+                onClick={() => {
+                  closeMessageMenu()
+                  item.run()
+                }}
+              >
+                {item.label}
+              </MenuItem>
             ))}
-          </Menu>
-        </Popover>
+          </MenuPopup>
+        </Menu>
       ) : null}
     </>
   )

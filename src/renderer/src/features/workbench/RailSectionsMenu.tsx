@@ -1,6 +1,6 @@
 import type { ReactElement, RefObject } from 'react'
 import { RotateCcw } from '../../ui/icons'
-import { Header, Menu, MenuItem, MenuSection, Popover, Separator } from '../../ui'
+import { Menu, MenuCheckboxItem, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator } from '../../ui-coss/menu'
 import {
   canHideRailSection,
   isRailSectionHidden,
@@ -31,37 +31,34 @@ export function RailSectionsMenu({ anchor, open, onOpenChange, text, empty }: Ra
   const atDefault = railSectionsAreDefault({ order, hidden })
   const listed = resolveRailOrder(order).filter((id) => HIDEABLE.includes(id))
 
+  // 勾选显示/隐藏时菜单不收起，方便连着改几项
   return (
-    <Popover triggerRef={anchor} isOpen={open} onOpenChange={onOpenChange} placement="bottom start" offset={4}>
-      <Menu
-        aria-label={text.sectionsMenu}
-        autoFocus="first"
-        disabledKeys={atDefault ? ['reset'] : []}
-        onAction={(key) => {
-          if (key === 'reset') reset()
-          else if (typeof key === 'string' && HIDEABLE.includes(key as RailSectionId)) {
-            const id = key as RailSectionId
-            setHidden(id, !isRailSectionHidden({ hidden }, id))
-          }
-        }}
-        data-testid="wb-rail-menu"
-      >
-        <MenuSection aria-label={text.show}>
-          <Header>{text.show}</Header>
+    <Menu open={open} onOpenChange={onOpenChange}>
+      <MenuPopup anchor={anchor} align="start" aria-label={text.sectionsMenu} testId="wb-rail-menu">
+        <MenuGroup>
+          <MenuGroupLabel>{text.show}</MenuGroupLabel>
           {listed.map((id) => {
             const visible = shown.includes(id)
             return (
-              <MenuItem key={id} id={id} textValue={text.sections[id]} aria-checked={visible} shouldCloseOnSelect={false} checked={visible} trailingValue={visible && empty?.has(id) ? text.sectionEmpty : undefined} data-testid={`wb-rail-menu-${id}`}>
+              <MenuCheckboxItem
+                key={id}
+                id={id}
+                checked={visible}
+                closeOnClick={false}
+                onCheckedChange={(next) => setHidden(id, !next)}
+                trailingValue={visible && empty?.has(id) ? text.sectionEmpty : undefined}
+                data-testid={`wb-rail-menu-${id}`}
+              >
                 {text.sections[id]}
-              </MenuItem>
+              </MenuCheckboxItem>
             )
           })}
-        </MenuSection>
-        <Separator />
-        <MenuItem id="reset" textValue={text.reset} icon={<RotateCcw size={14} />} data-testid="wb-rail-menu-reset">
+        </MenuGroup>
+        <MenuSeparator />
+        <MenuItem id="reset" icon={<RotateCcw size={14} />} disabled={atDefault} onClick={reset} data-testid="wb-rail-menu-reset">
           {text.reset}
         </MenuItem>
-      </Menu>
-    </Popover>
+      </MenuPopup>
+    </Menu>
   )
 }

@@ -4,14 +4,14 @@ import {
   useMemo,
   useRef,
   useState,
-  type Key,
   type KeyboardEvent,
   type MouseEvent,
   type ReactElement,
   type ReactNode
 } from 'react'
 import { ArrowLeft, ChevronDown, ChevronRight, Folder } from '../../ui/icons'
-import { IconButton, Menu, MenuItem, Popover, Separator } from '../../ui'
+import { IconButton } from '../../ui'
+import { Menu, MenuItem, MenuPopup, MenuSeparator } from '../../ui-coss/menu'
 import type { DirEntry } from '../../../../shared/ipc'
 import { CrumbSiblingsMenu } from './CrumbSiblingsMenu'
 import {
@@ -254,8 +254,7 @@ export function FileBreadcrumbs({
   const listing = menu?.kind === 'children' ? entries?.(menu.path) : undefined
   const children = menu?.kind === 'children' ? breadcrumbChildDirs(listing, menu.path) : []
 
-  const runMenuAction = (key: Key): void => {
-    const id = String(key)
+  const runMenuAction = (id: string): void => {
     closeMenu(false)
     if (siblings && id.startsWith(CRUMB_PREFIX)) {
       const index = trail.findIndex((item) => item.path === id.slice(CRUMB_PREFIX.length))
@@ -312,66 +311,60 @@ export function FileBreadcrumbs({
         />
       ) : null}
       {menu ? (
-        <Popover
-          triggerRef={anchorRef}
-          isOpen
-          onOpenChange={(open) => {
-            if (!open) closeMenu()
+        <Menu
+          open
+          onOpenChange={(open, details) => {
+            // 点菜单项时 runMenuAction 自己收起并决定焦点去向
+            if (!open && details.reason !== 'item-press') closeMenu()
           }}
-          placement="bottom start"
-          offset={4}
         >
-          <Menu
+          <MenuPopup
+            anchor={anchorRef}
+            align="start"
             aria-label={menu.kind === 'fold' ? text.breadcrumbMore : text.browseFolders}
-            autoFocus="first"
-            onAction={runMenuAction}
-            onClose={() => closeMenu()}
-            data-testid={menu.kind === 'fold' ? 'v3-files-crumb-fold-menu' : 'v3-files-crumb-children'}
+            testId={menu.kind === 'fold' ? 'v3-files-crumb-fold-menu' : 'v3-files-crumb-children'}
           >
             {menu.kind === 'fold'
               ? folded.hidden.map((crumb) => (
-                  <MenuItem key={`${CRUMB_PREFIX}${crumb.path}`} id={`${CRUMB_PREFIX}${crumb.path}`} textValue={crumb.label}>
-                    <span className="v3-files-crumb-menu-label" title={crumb.path}>
-                      {crumb.label}
-                    </span>
+                  <MenuItem key={crumb.path} id={`${CRUMB_PREFIX}${crumb.path}`} title={crumb.path} onClick={() => runMenuAction(`${CRUMB_PREFIX}${crumb.path}`)}>
+                    <span className="v3-files-crumb-menu-label">{crumb.label}</span>
                   </MenuItem>
                 ))
               : [
                   menu.path === '' ? null : (
-                    <MenuItem key={PARENT_KEY} id={PARENT_KEY} textValue={text.backToParent} icon={<ArrowLeft size={14} />}>
+                    <MenuItem key={PARENT_KEY} id={PARENT_KEY} icon={<ArrowLeft size={14} />} onClick={() => runMenuAction(PARENT_KEY)}>
                       {text.backToParent}
                     </MenuItem>
                   ),
-                  menu.path === '' ? null : <Separator key="sep" />,
+                  menu.path === '' ? null : <MenuSeparator key="sep" />,
                   listing === undefined ? (
-                    <MenuItem key="loading" id="state:loading" isDisabled textValue={text.loading}>
+                    <MenuItem key="loading" id="state:loading" disabled>
                       {text.loading}
                     </MenuItem>
                   ) : listing === null ? (
-                    <MenuItem key="failed" id="state:failed" isDisabled textValue={text.subfoldersFailed}>
+                    <MenuItem key="failed" id="state:failed" disabled>
                       {text.subfoldersFailed}
                     </MenuItem>
                   ) : children.length === 0 ? (
-                    <MenuItem key="empty" id="state:empty" isDisabled textValue={text.subfoldersEmpty}>
+                    <MenuItem key="empty" id="state:empty" disabled>
                       {text.subfoldersEmpty}
                     </MenuItem>
                   ) : (
                     children.map((child) => (
                       <MenuItem
-                        key={`${DIR_PREFIX}${child.path}`}
+                        key={child.path}
                         id={`${DIR_PREFIX}${child.path}`}
-                        textValue={child.label}
+                        title={child.path}
                         icon={<Folder size={14} />}
+                        onClick={() => runMenuAction(`${DIR_PREFIX}${child.path}`)}
                       >
-                        <span className="v3-files-crumb-menu-label" title={child.path}>
-                          {child.label}
-                        </span>
+                        <span className="v3-files-crumb-menu-label">{child.label}</span>
                       </MenuItem>
                     ))
                   )
                 ]}
-          </Menu>
-        </Popover>
+          </MenuPopup>
+        </Menu>
       ) : null}
     </nav>
   )

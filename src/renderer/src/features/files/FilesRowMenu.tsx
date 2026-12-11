@@ -1,5 +1,5 @@
-import type { Key, ReactElement, RefObject } from 'react'
-import { Menu, MenuItem, MenuSection, Popover, Separator, SubmenuTrigger } from '../../ui'
+import type { ReactElement, RefObject } from 'react'
+import { Menu, MenuGroup, MenuItem, MenuPopup, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger } from '../../ui-coss/menu'
 import { toAbsolutePath } from './files-model'
 import { attachablePaths, copyTextFor, filesMenuModel, type FilesCopyKind, type FilesMenuTarget } from './files-menu'
 import type { FilesText } from './files-text'
@@ -59,78 +59,70 @@ export function FilesRowMenu({
         onTerminal(first.path)
     }
   }
-  const onAction = (key: Key): void => {
-    run(String(key) as MenuKey)
+  const act = (key: MenuKey): void => {
+    run(key)
     onOpenChange(false)
   }
   const label = model.plural ? text.selectedCount.replace('{n}', String(model.count)) : first.name
   const hasOpen = model.openDefault || model.openPreview
 
   return (
-    <Popover triggerRef={anchor} isOpen={open} onOpenChange={onOpenChange} placement="bottom start" offset={4}>
-      <Menu aria-label={label} autoFocus="first" onAction={onAction} onClose={() => onOpenChange(false)} data-testid="v3-files-menu">
-        <MenuSection aria-label={label}>
+    <Menu open={open} onOpenChange={onOpenChange}>
+      <MenuPopup anchor={anchor} align="start" testId="v3-files-menu" aria-label={label}>
+        <MenuGroup aria-label={label}>
           {model.attach ? (
-            <MenuItem id="attach" textValue={text.attach}>
+            <MenuItem id="attach" onClick={() => act('attach')}>
               {text.attach}
             </MenuItem>
           ) : null}
-          <SubmenuTrigger>
-            <MenuItem id="copy" textValue={text.copy}>
-              {text.copy}
-            </MenuItem>
-            <Popover placement="end top" offset={2}>
-              <Menu aria-label={text.copy} onAction={onAction} data-testid="v3-files-menu-copy">
-                <MenuItem id="copy:absolute" textValue={model.plural ? text.copyAbsolutePlural : text.copyAbsolute}>
-                  {model.plural ? text.copyAbsolutePlural : text.copyAbsolute}
-                </MenuItem>
-                <MenuItem id="copy:relative" textValue={model.plural ? text.copyRelativePlural : text.copyRelative}>
-                  {model.plural ? text.copyRelativePlural : text.copyRelative}
-                </MenuItem>
-                <MenuItem id="copy:name" textValue={model.plural ? text.copyNamePlural : text.copyName}>
-                  {model.plural ? text.copyNamePlural : text.copyName}
-                </MenuItem>
-              </Menu>
-            </Popover>
-          </SubmenuTrigger>
-        </MenuSection>
-        {hasOpen ? <Separator /> : null}
-        {hasOpen ? (
-          <MenuSection aria-label={text.openIn}>
-            <SubmenuTrigger>
-              <MenuItem id="open" textValue={text.openIn}>
-                {text.openIn}
+          <MenuSub>
+            <MenuSubTrigger id="copy">{text.copy}</MenuSubTrigger>
+            <MenuSubPopup testId="v3-files-menu-copy" aria-label={text.copy}>
+              <MenuItem id="copy:absolute" onClick={() => act('copy:absolute')}>
+                {model.plural ? text.copyAbsolutePlural : text.copyAbsolute}
               </MenuItem>
-              <Popover placement="end top" offset={2}>
-                <Menu aria-label={text.openIn} onAction={onAction} data-testid="v3-files-menu-open">
-                  {model.openPreview ? (
-                    <MenuItem id="open:preview" textValue={text.openPreview}>
-                      {text.openPreview}
-                    </MenuItem>
-                  ) : null}
-                  {model.openDefault ? (
-                    <MenuItem id="open:default" textValue={text.openDefault}>
-                      {text.openDefault}
-                    </MenuItem>
-                  ) : null}
-                </Menu>
-              </Popover>
-            </SubmenuTrigger>
-          </MenuSection>
+              <MenuItem id="copy:relative" onClick={() => act('copy:relative')}>
+                {model.plural ? text.copyRelativePlural : text.copyRelative}
+              </MenuItem>
+              <MenuItem id="copy:name" onClick={() => act('copy:name')}>
+                {model.plural ? text.copyNamePlural : text.copyName}
+              </MenuItem>
+            </MenuSubPopup>
+          </MenuSub>
+        </MenuGroup>
+        {hasOpen ? <MenuSeparator /> : null}
+        {hasOpen ? (
+          <MenuGroup aria-label={text.openIn}>
+            <MenuSub>
+              <MenuSubTrigger id="open">{text.openIn}</MenuSubTrigger>
+              <MenuSubPopup testId="v3-files-menu-open" aria-label={text.openIn}>
+                {model.openPreview ? (
+                  <MenuItem id="open:preview" onClick={() => act('open:preview')}>
+                    {text.openPreview}
+                  </MenuItem>
+                ) : null}
+                {model.openDefault ? (
+                  <MenuItem id="open:default" onClick={() => act('open:default')}>
+                    {text.openDefault}
+                  </MenuItem>
+                ) : null}
+              </MenuSubPopup>
+            </MenuSub>
+          </MenuGroup>
         ) : null}
-        {model.reveal && !hasOpen ? <Separator /> : null}
+        {model.reveal && !hasOpen ? <MenuSeparator /> : null}
         {model.reveal ? (
-          <MenuItem id="reveal" textValue={text.reveal}>
+          <MenuItem id="reveal" onClick={() => act('reveal')}>
             {text.reveal}
           </MenuItem>
         ) : null}
-        {model.terminal ? <Separator /> : null}
+        {model.terminal ? <MenuSeparator /> : null}
         {model.terminal ? (
-          <MenuItem id="terminal" textValue={text.openTerminal}>
+          <MenuItem id="terminal" onClick={() => act('terminal')}>
             {text.openTerminal}
           </MenuItem>
         ) : null}
-      </Menu>
-    </Popover>
+      </MenuPopup>
+    </Menu>
   )
 }

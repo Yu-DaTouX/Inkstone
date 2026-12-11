@@ -133,24 +133,6 @@
     padding: var(--s-2) var(--s-12);
   }
 
-  .v3-crumb-siblings {
-    min-width: 200px;
-    max-width: 360px;
-    max-height: 60vh;
-    padding: var(--s-4);
-  }
-
-  .v3-crumb-siblings .ui-menu__item {
-    min-height: 32px;
-  }
-
-  .v3-crumb-siblings-label {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .v3-files-crumb {
       transition: none;
