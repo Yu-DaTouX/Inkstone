@@ -4,9 +4,6 @@
   }
   .t3-compact-menu__dialog {
     min-width: 12rem;
-    max-height: inherit;
-    overflow-y: auto;
-    outline: none;
   }
   .t3-compact-menu__separator {
     height: 1px;
@@ -19,11 +16,6 @@
     font-size: 0.75rem;
     line-height: 1.333;
     font-weight: 500;
-  }
-  .t3-traits__dialog {
-    max-height: inherit;
-    overflow-y: auto;
-    outline: none;
   }
   .t3-traits__list {
     max-height: none;

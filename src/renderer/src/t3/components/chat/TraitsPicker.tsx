@@ -1,9 +1,9 @@
-import { memo, type ReactNode } from 'react'
+import { memo, useRef, type ReactNode } from 'react'
 import { GaugeIcon } from '../../../ui/icons'
 import type { ComposerTraitsAdapter } from '../../adapters/composer-thinking'
 import { cx } from '../../../ui/cx'
-import { Dialog, DialogTrigger } from 'react-aria-components'
-import { ListBox, ListBoxItem, Popover, Separator } from '../../../ui'
+import { ListBox, ListBoxItem, Separator } from '../../../ui'
+import { Popover, PopoverPopup, keepOpenForAnchor } from '../../../ui-coss/popover'
 import { ComposerControl, ComposerControlIcon, type ComposerControlSize } from './ComposerControl'
 import { EffortSlider } from './EffortSlider'
 import { ComposerMenuCloseProvider, useComposerMenuClose } from './composerMenuClose'
@@ -72,6 +72,7 @@ export const TraitsPicker = memo(function TraitsPicker({
   expanded?: boolean
 }) {
   const [isMenuOpen, setIsMenuOpen] = useComposerMenuState(hidden || disabled || traits.busy)
+  const triggerRef = useRef<HTMLButtonElement>(null)
   const { display } = traits
   const triggerLabel = display.label
 
@@ -90,13 +91,12 @@ export const TraitsPicker = memo(function TraitsPicker({
   }
 
   return (
-    <DialogTrigger
-      isOpen={isMenuOpen}
-      onOpenChange={(open) => {
-        setIsMenuOpen(open && !disabled && !traits.busy)
-      }}
-    >
+    <>
       <ComposerControl
+        ref={triggerRef}
+        aria-haspopup="dialog"
+        aria-expanded={isMenuOpen}
+        onPress={() => setIsMenuOpen(!isMenuOpen && !disabled && !traits.busy)}
         isDisabled={disabled || traits.busy}
         aria-label={triggerLabel}
         size={size}
@@ -105,8 +105,14 @@ export const TraitsPicker = memo(function TraitsPicker({
         <ComposerControlIcon icon={GaugeIcon} size={size} />
         <span data-composer-control-label>{triggerLabel}</span>
       </ComposerControl>
-      <Popover placement="top start">
-        <Dialog aria-label={triggerLabel} className="t3-traits__dialog">
+      <Popover
+        open={isMenuOpen}
+        onOpenChange={(open, details) => {
+          if (keepOpenForAnchor(triggerRef, open, details)) return
+          setIsMenuOpen(open && !disabled && !traits.busy)
+        }}
+      >
+        <PopoverPopup anchor={triggerRef} side="top" align="start" padding="compact" aria-label={triggerLabel} className="t3-traits__dialog">
           <ComposerMenuCloseProvider value={() => setIsMenuOpen(false)}>
           <TraitsMenuContent traits={traits} />
           {extraMenuContent ? (
@@ -116,8 +122,8 @@ export const TraitsPicker = memo(function TraitsPicker({
             </>
           ) : null}
           </ComposerMenuCloseProvider>
-        </Dialog>
+        </PopoverPopup>
       </Popover>
-    </DialogTrigger>
+    </>
   )
 })

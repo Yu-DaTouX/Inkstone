@@ -1,10 +1,9 @@
-import { memo, type ReactNode } from 'react'
-import { Dialog, DialogTrigger } from 'react-aria-components'
+import { memo, useRef, type ReactNode } from 'react'
 import { EllipsisIcon } from '../../../ui/icons'
 import type { PermissionMode } from '../../../../../shared/approval'
 import type { RuntimeModeOption } from '../../adapters/composer-permissions'
 import { useT } from '../../../i18n'
-import { Popover } from '../../../ui'
+import { Popover, PopoverPopup, keepOpenForAnchor } from '../../../ui-coss/popover'
 import { ComposerControl, ComposerControlIcon, type ComposerControlSize } from './ComposerControl'
 import { ComposerPermissionsSection } from './ComposerFooterControls'
 import { composerFloatingLayerProps, composerMenuClosed } from './composerEventScope'
@@ -24,16 +23,19 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
   const t = useT()
   const size = props.size ?? 'sm'
   const [open, setOpen] = useComposerMenuState(props.hidden)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const changeOpen = (next: boolean) => {
+    setOpen(next)
+    if (!next) composerMenuClosed()
+  }
 
   return (
-    <DialogTrigger
-      isOpen={open}
-      onOpenChange={(next) => {
-        setOpen(next)
-        if (!next) composerMenuClosed()
-      }}
-    >
+    <>
       <ComposerControl
+        ref={triggerRef}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onPress={() => changeOpen(!open)}
         size={size}
         className="t3-compact-menu__trigger"
         aria-label={t('composer.t3.moreControls')}
@@ -48,8 +50,24 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
       >
         <ComposerControlIcon icon={EllipsisIcon} size={size} />
       </ComposerControl>
-      <Popover placement="top start" offset={4} {...composerFloatingLayerProps}>
-        <Dialog aria-label={t('composer.t3.moreControls')} className="t3-compact-menu__dialog">
+      <Popover
+        open={open}
+        onOpenChange={(next, details) => {
+          // 点触发按钮由按钮自己处理，避免先关后开
+          if (keepOpenForAnchor(triggerRef, next, details)) return
+          changeOpen(next)
+        }}
+      >
+        <PopoverPopup
+          anchor={triggerRef}
+          side="top"
+          align="start"
+          padding="compact"
+          finalFocus={false}
+          aria-label={t('composer.t3.moreControls')}
+          className="t3-compact-menu__dialog"
+          {...composerFloatingLayerProps}
+        >
           <ComposerMenuCloseProvider value={() => setOpen(false)}>
           {props.traitsMenuContent ? (
             <>
@@ -70,8 +88,8 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
             />
           )}
           </ComposerMenuCloseProvider>
-        </Dialog>
+        </PopoverPopup>
       </Popover>
-    </DialogTrigger>
+    </>
   )
 })
