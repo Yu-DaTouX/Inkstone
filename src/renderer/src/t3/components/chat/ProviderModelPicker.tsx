@@ -1,7 +1,7 @@
 import { memo, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ANTIGRAVITY_PROVIDER } from "../../../../../shared/antigravity";
-import { Dialog, DialogTrigger } from "react-aria-components";
-import { BareButton, Badge, Focusable, Popover, Spinner, Tooltip, TooltipHint, TooltipTrigger } from "../../../ui";
+import { BareButton, Badge, Focusable, Spinner, Tooltip, TooltipHint, TooltipTrigger } from "../../../ui";
+import { Popover, PopoverPopup, keepOpenForAnchor } from "../../../ui-coss/popover";
 import { composerMenuClosed, composerFloatingLayerProps } from "./composerEventScope";
 import { cx } from "../../../ui/cx";
 import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPickerContent";
@@ -99,18 +99,12 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const triggerTooltipContent = switchingLabel ?? props.triggerLabel ?? triggerLabel;
 
   return (
-    <DialogTrigger
-      isOpen={isMenuOpen}
-      onOpenChange={(open) => {
-        if (props.disabled) {
-          setIsMenuOpen(false);
-          return;
-        }
-        setIsMenuOpen(open);
-      }}
-    >
+    <>
       <BareButton
         ref={triggerRef}
+        aria-haspopup="dialog"
+        aria-expanded={isMenuOpen}
+        onPress={() => setIsMenuOpen(!isMenuOpen && !props.disabled)}
         aria-label={switchingLabel ?? props.triggerAriaLabel ?? props.triggerLabel ?? triggerLabel}
         data-chat-provider-model-picker="true"
         data-switching={switchingLabel ? "true" : undefined}
@@ -165,14 +159,23 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         </span>
       </BareButton>
       <Popover
-        {...(props.isComposerOwned ? composerFloatingLayerProps : {})}
-        variant="panel"
-        {...(props.isComposerOwned ? { triggerRef: composerAnchorRef, placement: "top end" as const } : { placement: "top start" as const })}
-        offset={4}
-        className="t3-model-popover"
-        data-instant-enter=""
+        open={isMenuOpen}
+        onOpenChange={(open, details) => {
+          if (keepOpenForAnchor(triggerRef, open, details)) return;
+          setIsMenuOpen(open && !props.disabled);
+        }}
       >
-        <Dialog aria-label={props.triggerAriaLabel ?? props.triggerLabel ?? triggerLabel} className="t3-model-dialog">
+        <PopoverPopup
+          {...(props.isComposerOwned ? composerFloatingLayerProps : {})}
+          anchor={props.isComposerOwned ? composerAnchorRef : triggerRef}
+          side="top"
+          align={props.isComposerOwned ? "end" : "start"}
+          padding="none"
+          // 输入框底栏里的选择器关闭后由 composerMenuClosed 把焦点送回输入框
+          finalFocus={props.isComposerOwned ? false : triggerRef}
+          aria-label={props.triggerAriaLabel ?? props.triggerLabel ?? triggerLabel}
+          className="t3-model-popover"
+        >
           <div
             className="composer-model-menu"
             data-composer-model-menu={props.aside || props.footer ? "true" : undefined}
@@ -197,8 +200,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             </div>
             {props.footer ? <div className="composer-model-menu__foot">{props.footer}</div> : null}
           </div>
-        </Dialog>
+        </PopoverPopup>
       </Popover>
-    </DialogTrigger>
+    </>
   );
 });
