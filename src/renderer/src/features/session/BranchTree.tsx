@@ -11,7 +11,8 @@ import {
 } from '../../../../shared/native-session'
 import { buildBranchLanes, type BranchLaneRow, type BranchLanes } from '../../../../shared/branch-lanes'
 import type { NativeSessionHostRequest, NativeSessionHostResult } from '../../../../shared/native-session-host'
-import { Badge, Button, Dialog, DialogFooter, DialogTrigger, IconButton, ListBox, ListBoxItem, Notice, Popover, Spinner, TextField } from '../../ui'
+import { Badge, Button, DialogFooter, IconButton, ListBox, ListBoxItem, Notice, Spinner, TextField } from '../../ui'
+import { Popover, PopoverPopup, useAnchoredPopover } from '../../ui-coss/popover'
 import type { WorkspaceOwner } from '../workbench/types'
 import './branch-tree.css'
 
@@ -198,7 +199,8 @@ function rowHover(row: BranchLaneRow, text: BranchText): string {
 }
 
 function BranchBookmark({ row, text, blocked, onLabel }: { row: BranchLaneRow; text: BranchText; blocked: boolean; onLabel: (entryId: string, label: string) => Promise<boolean> }): JSX.Element {
-  const [open, setOpen] = useState(false)
+  const pop = useAnchoredPopover()
+  const { open, setOpen } = pop
   const [value, setValue] = useState(row.label ?? '')
   const [saving, setSaving] = useState(false)
   useEffect(() => {
@@ -215,18 +217,22 @@ function BranchBookmark({ row, text, blocked, onLabel }: { row: BranchLaneRow; t
     void save(value)
   }
   return (
-    <DialogTrigger isOpen={open} onOpenChange={setOpen}>
+    <>
       <IconButton
+        ref={pop.anchorRef}
         size="sm"
         className="branch-bookmark"
         aria-label={`${text.bookmarkEdit} · ${rowTitle(row, text)}`}
+        aria-expanded={open}
+        aria-haspopup="dialog"
         isDisabled={blocked}
         data-testid="branch-bookmark"
+        onPress={pop.toggle}
       >
         <Tag size={13} aria-hidden="true" />
       </IconButton>
-      <Popover className="branch-bookmark-pop" placement="top end" offset={4}>
-        <Dialog showClose={false} aria-label={text.bookmarkEdit} className="branch-bookmark-dialog">
+      <Popover open={open} onOpenChange={pop.onOpenChange}>
+        <PopoverPopup anchor={pop.anchorRef} side="top" align="end" aria-label={text.bookmarkEdit} testId="branch-bookmark-pop">
           <form className="branch-bookmark-form" onSubmit={submit}>
             <TextField
               autoFocus
@@ -248,9 +254,9 @@ function BranchBookmark({ row, text, blocked, onLabel }: { row: BranchLaneRow; t
               </Button>
             </DialogFooter>
           </form>
-        </Dialog>
+        </PopoverPopup>
       </Popover>
-    </DialogTrigger>
+    </>
   )
 }
 
