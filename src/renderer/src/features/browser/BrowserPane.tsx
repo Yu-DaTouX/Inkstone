@@ -68,15 +68,6 @@ function tabMarkName(url: string, host: string, title: string): string {
   }
 }
 
-function tabFavicon(url: string): string | null {
-  try {
-    const page = new URL(url)
-    return page.protocol === 'http:' || page.protocol === 'https:' ? new URL('/favicon.ico', page.origin).href : null
-  } catch {
-    return null
-  }
-}
-
 function Gate({ text, testId }: { text: string; testId: string }): ReactElement {
   return (
     <div className="v3-browser v3-browser--gate" data-testid={testId}>
@@ -358,7 +349,7 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
       id: tab.id,
       label,
       title: !blank && tab.url !== label ? `${label}\n${tab.url}` : label,
-      icon: host ? <SiteIcon name={tabMarkName(tab.url, host, title)} src={tabFavicon(tab.url)} className="v3-browser__tab-mark" /> : <Globe size={14} aria-hidden="true" />
+      icon: host ? <SiteIcon name={tabMarkName(tab.url, host, title)} src={tab.favicon ?? null} className="v3-browser__tab-mark" /> : <Globe size={14} aria-hidden="true" />
     }
   })
   const tabRow = (

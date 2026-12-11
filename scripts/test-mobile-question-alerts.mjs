@@ -7,7 +7,7 @@ const rnStub = { name: 'rn-stub', setup(b) {
   b.onResolve({ filter: /^react-native$/ }, () => ({ path: 'rn', namespace: 'stub' }))
   b.onResolve({ filter: /^@noble\/(curves|ciphers)\// }, () => ({ path: 'noble', namespace: 'stub' }))
   b.onLoad({ filter: /^rn$/, namespace: 'stub' }, () => ({ contents: 'const rn = globalThis.__rn; export const Platform = rn.Platform; export const NativeModules = rn.NativeModules; export const PermissionsAndroid = rn.PermissionsAndroid', loader: 'js' }))
-  b.onLoad({ filter: /^noble$/, namespace: 'stub' }, () => ({ contents: 'export const p256 = { getPublicKey: () => new Uint8Array(65) }; export const gcm = () => ({})', loader: 'js' }))
+  b.onLoad({ filter: /^noble$/, namespace: 'stub' }, () => ({ contents: 'export const x25519 = { getPublicKey: () => new Uint8Array(32) }; export const gcm = () => ({})', loader: 'js' }))
 } }
 
 function block(source, start) {

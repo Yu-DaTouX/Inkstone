@@ -42,6 +42,8 @@ const LIST_CHROME_UNITS = 15.5;
 const MAX_LIST_UNITS = 108;
 const SIDEBAR_ITEM_UNITS = 11;
 const SIDEBAR_CHROME_UNITS = 2;
+// 模型少时列表也至少留出约 6 行的高度，避免菜单被压扁。
+const MIN_LIST_UNITS = 6 * ONE_LINE_ROW_UNITS + 5 * ROW_SEPARATOR_UNITS;
 const LEGACY_ROW_KEY = "__legacy__";
 const OTHERS_GROUP_KEY = "__others__";
 
@@ -292,9 +294,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     });
   const tallestTabUnits = (() => {
     const favorites = flatModels.filter(isFavoriteModel);
-    let tallest = entryUnits(
-      favorites.map((model) => ({ kind: "model", model }) as const),
-      () => true,
+    let tallest = Math.max(
+      MIN_LIST_UNITS,
+      entryUnits(
+        favorites.map((model) => ({ kind: "model", model }) as const),
+        () => true,
+      ),
     );
     const byInstance = new Map<ProviderInstanceId, ModelPickerItem[]>();
     for (const model of flatModels) {
