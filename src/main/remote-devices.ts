@@ -208,6 +208,13 @@ export class RemoteDeviceStore {
     return removed
   }
 
+  // 只查邀请码对应哪个共享会话，不发令牌：主机先问人，同意后再 pairViewer
+  shareFor(code: unknown): { sessionId: string; deviceName: (value: unknown) => string } | null {
+    const given = typeof code === 'string' ? code.trim() : ''
+    const sessionId = given ? this.shares.get(hashToken(given)) : undefined
+    return sessionId ? { sessionId, deviceName: cleanName } : null
+  }
+
   pairViewer(code: unknown, deviceName: unknown, maxViewers: number): ViewerPairResult {
     const given = typeof code === 'string' ? code.trim() : ''
     const sessionId = given ? this.shares.get(hashToken(given)) : undefined

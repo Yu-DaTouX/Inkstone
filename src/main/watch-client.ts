@@ -5,6 +5,7 @@ import {
   parseWatchInvite,
   watchSessionState,
   WATCH_HISTORY_LIMIT,
+  WATCH_APPROVAL_TIMEOUT_MS,
   type WatchEventChannel,
   type WatchInvite,
   type WatchJoinResult,
@@ -17,6 +18,7 @@ import type { UIMessage } from '../shared/ui-message'
 import { WatchTunnel, WatchTunnelError } from './watch-tunnel'
 
 const RETRY_MAX_MS = 30_000
+const VIEWER_APPROVAL_WAIT_MS = WATCH_APPROVAL_TIMEOUT_MS + 30_000
 const SETTLE_RELOAD_MS = 400
 const LIVE_CHANNELS = new Set<WatchEventChannel>(['msg-add', 'msg-update', 'tool'])
 
@@ -141,7 +143,8 @@ export class WatchClient {
       throw error
     }
     if (!entry.token) {
-      const reply = await tunnel.request('POST', '/remote/v1/pair', { body: { code: entry.invite.code, deviceName: (this.opts.deviceName ?? hostname)().slice(0, 60), kind: 'viewer' } })
+      // 主机要先在电脑上点同意，留够时间
+      const reply = await tunnel.request('POST', '/remote/v1/pair', { body: { code: entry.invite.code, deviceName: (this.opts.deviceName ?? hostname)().slice(0, 60), kind: 'viewer' }, timeoutMs: VIEWER_APPROVAL_WAIT_MS })
       const body = parseJson(reply.text)
       if (reply.status !== 200 || typeof body.token !== 'string') throw new WatchEnded(typeof body.error === 'string' ? body.error : pick('\u5bf9\u65b9\u6ca1\u6709\u63a5\u53d7\u8fd9\u6b21\u65c1\u89c2', 'The host did not accept this viewer'))
       entry.token = body.token

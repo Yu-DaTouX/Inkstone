@@ -153,6 +153,7 @@ import { registerAppUpdate, registerReadonlyAppUpdate } from './app-update'
 import { createQuitAfterShutdown, prepareUpdateAfterWriters } from './shutdown-update'
 import type { ConsentAnswer } from '../shared/tool-consent'
 import { RemoteAccess } from './remote-access'
+import { askApproveViewer } from './viewer-approval-prompt'
 import { SessionChainStore } from './session-chain-service'
 import { sharedCwdNotice } from './cwd-sharing'
 import { createIsolationView } from './isolation-view'
@@ -1358,6 +1359,7 @@ async function startRemoteServer(): Promise<void> {
       }
     )
     remoteAccess.onSharesChanged = (sessionId) => push({ ch: 'session-share', payload: { sessionId, share: remoteAccess?.shareView(sessionId) ?? null } })
+    remoteAccess.approveViewer = ({ title, deviceName }) => askApproveViewer(win, { title, deviceName })
   }
   try {
     await remoteAccess.apply((await getSettings()).remoteAccess)
