@@ -28,14 +28,20 @@ async function syncDirectory(file: string): Promise<void> {
   }
 }
 
-async function writeTemp(temp: string, content: string, options: AtomicWriteOptions): Promise<void> {
+async function writeTemp(temp: string, content: string | AsyncIterable<string>, options: AtomicWriteOptions): Promise<void> {
   if (!options.durable) {
     await writeFile(temp, content, { encoding: 'utf8', flag: 'wx', mode: options.mode })
     return
   }
   const handle = await open(temp, 'wx', options.mode)
   try {
-    await handle.writeFile(content, 'utf8')
+    if (typeof content === 'string') {
+      await handle.writeFile(content, 'utf8')
+    } else {
+      for await (const block of content) await handle.writeFile(block, 'utf8')
+      // Opening with wx applies umask; preserve the original session's permissions.
+      if (options.mode !== undefined && process.platform !== 'win32') await handle.chmod(options.mode)
+    }
     await handle.sync()
   } finally {
     await handle.close()
@@ -84,7 +90,7 @@ export function renameSyncWithRetry(from: string, to: string): void {
   }
 }
 
-export async function atomicWriteFile(file: string, content: string, options: AtomicWriteOptions = {}): Promise<void> {
+export async function atomicWriteFile(file: string, content: string | AsyncIterable<string>, options: AtomicWriteOptions = {}): Promise<void> {
   await mkdir(dirname(file), { recursive: true })
   const temp = `${file}.${process.pid}.${randomUUID()}.tmp`
   try {

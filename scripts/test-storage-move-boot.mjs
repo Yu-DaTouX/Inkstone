@@ -117,6 +117,22 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(await readFile(join(to, 'sample.txt'), 'utf8') === 'original fixture', '新位置数据完整')
     ok(await readFile(join(result.leftover, 'sample.txt'), 'utf8') === 'original fixture', '旧数据保留在备份目录')
 
+    // The target is a disposable copy: a failed rebase must not activate it.
+    const invalid = join(root, 'failed-rebase')
+    const invalidHome = join(invalid, 'home')
+    const invalidSource = join(invalidHome, '.inkstone', 'pi-agent', 'sessions')
+    const invalidControl = join(invalid, 'appdata', 'yan-desktop')
+    const invalidTarget = join(invalid, 'target')
+    process.env.APPDATA = join(invalid, 'appdata')
+    globalThis.__storageMoveBoot = { defaultUserData: join(invalid, 'userdata'), home: invalidHome, calls: [] }
+    await mkdir(invalidSource, { recursive: true })
+    await mkdir(invalidControl, { recursive: true })
+    await writeFile(join(invalidSource, 'failed.jsonl'), Buffer.from([0xff]))
+    await writeFile(join(invalidControl, 'storage-move.json'), JSON.stringify({ target: invalidTarget }))
+    const failed = await (await compile('src/main/storage-move.ts', { plugins: [disk] })).runPendingStorageMove()
+    ok(!failed?.ok && failed?.error.includes('failed.jsonl') && await absent(join(invalidControl, 'data-root.json')), '路径重写失败不改数据目录指针', JSON.stringify(failed))
+    ok((await readFile(join(invalidSource, 'failed.jsonl'))).equals(Buffer.from([0xff])), '迁移失败原目录仍完整可用')
+
     // Invalid legacy switch marker blocks startup unless YAN_PI_DIR isolates it
     const badFolder = join(root, 'invalid-marker')
     const badHome = join(badFolder, 'home')

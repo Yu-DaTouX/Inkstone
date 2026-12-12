@@ -259,7 +259,7 @@ export async function restoreDataBackup(backup: string, parent: string, protecte
           piAgent: pi
         },
         cleanMachinePaths: true
-      }).catch(() => undefined)
+      })
     }
 
     if (decryptedCredentials) {

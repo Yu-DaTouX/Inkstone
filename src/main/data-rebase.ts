@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from 'node:fs'
+import { createReadStream, existsSync, realpathSync } from 'node:fs'
 import { lstat, readdir, readFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileUrl } from '../shared/file-url'
@@ -143,10 +143,10 @@ function sanitizeCrossMachineDesktop(doc: Record<string, unknown>, newYanDir: st
   return next
 }
 
-async function readRebaseFile(file: string, maxBytes = Infinity): Promise<{ raw: string; mode: number } | null> {
+async function readRebaseFile(file: string): Promise<{ raw: string; mode: number } | null> {
   try {
     const info = await lstat(file)
-    if (!info.isFile() || info.size > maxBytes) return null
+    if (!info.isFile()) return null
     return { raw: await readFile(file, 'utf8'), mode: info.mode & 0o777 }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
@@ -154,7 +154,7 @@ async function readRebaseFile(file: string, maxBytes = Infinity): Promise<{ raw:
   }
 }
 
-function replaceRebasedFile(file: string, content: string, mode: number): Promise<void> {
+function replaceRebasedFile(file: string, content: string | AsyncIterable<string>, mode: number): Promise<void> {
   // For a renamed session the destination may be the only copy; never move it aside.
   return atomicWriteFile(file, content, { mode, durable: true, syncDir: true, strictReplace: true })
 }
@@ -193,53 +193,94 @@ function rebaseNeedles(pairs: readonly RebasePrefixPair[]): string[] {
   return [...out]
 }
 
-async function rewriteJsonlFile(file: string, pairs: readonly RebasePrefixPair[], needles: readonly string[], checkInterruptedTail: boolean): Promise<boolean> {
-  const existing = await readRebaseFile(file, 256 * 1024 * 1024)
-  if (!existing) return false
-  const { raw, mode } = existing
-  if (checkInterruptedTail && !raw.endsWith('\n')) {
-    const tail = raw.slice(raw.lastIndexOf('\n') + 1).trim()
-    if (tail) {
-      try {
-        JSON.parse(tail)
-      } catch {
-        throw new Error(pick(`续迁发现会话末尾不完整，已保留原件：${file}`, `Cannot resume migration: the session ends with an incomplete record and was left untouched: ${file}`))
-      }
-    }
-  }
-  if (needles.length) {
-    const lowerAll = raw.toLowerCase()
-    if (!needles.some((needle) => lowerAll.includes(needle))) return false
-  }
-  const lines = raw.split(/\r?\n/)
-  let changed = false
-  const out = lines.map((line) => {
-    if (!line.trim()) return line
-    if (needles.length) {
-      const lower = line.toLowerCase()
-      if (!needles.some((needle) => lower.includes(needle))) return line
-    }
+// Match the restore reader's per-record budget, not a whole-session size limit.
+const MAX_SESSION_RECORD_BYTES = 64 * 1024 * 1024
+
+async function* sessionBlocks(file: string): AsyncGenerator<string> {
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+  const decode = (block: Buffer): string => {
     try {
-      const parsed = JSON.parse(line) as unknown
-      const updated = rebaseValue(parsed, pairs)
-      if (updated === parsed) return line
-      changed = true
-      return JSON.stringify(updated)
+      return decoder.decode(block)
     } catch {
-      return line
+      throw new Error(pick('会话含有无效的 UTF-8，已保留原件：', 'Invalid UTF-8 in session; original retained: ') + file)
     }
-  })
-  if (!changed) return false
-  await replaceRebasedFile(file, out.join('\n'), mode)
-  return true
+  }
+  let parts: Buffer[] = []
+  let size = 0
+  // Each block ends on LF, so split UTF-8 sequences and CRLFs stay intact.
+  // Only the first record in a chunk can span more than one chunk.
+  for await (const chunk of createReadStream(file, { highWaterMark: 256 * 1024 })) {
+    const first = chunk.indexOf(10)
+    if (size + (first < 0 ? chunk.length : first) > MAX_SESSION_RECORD_BYTES) {
+      throw new Error(pick('会话单条记录超过 64 MiB，请检查文件后重试：', 'Session record exceeds 64 MiB; check this file and retry: ') + file)
+    }
+    if (first < 0) {
+      parts.push(chunk)
+      size += chunk.length
+      continue
+    }
+    const end = chunk.lastIndexOf(10) + 1
+    const block = chunk.subarray(0, end)
+    yield decode(parts.length ? Buffer.concat([...parts, block]) : block)
+    size = chunk.length - end
+    parts = size ? [chunk.subarray(end)] : []
+  }
+  if (size) yield decode(Buffer.concat(parts))
+}
+
+async function rewriteJsonlFile(file: string, pairs: readonly RebasePrefixPair[], needles: readonly string[], checkInterruptedTail: boolean): Promise<boolean> {
+  const original = await lstat(file)
+  if (!original.isFile()) return false
+  const matches = (text: string): boolean => {
+    if (!needles.length) return true
+    const lower = text.toLowerCase()
+    return needles.some((needle) => lower.includes(needle))
+  }
+  function rewrite(raw: string): string {
+    const checkTail = checkInterruptedTail && !raw.endsWith('\n')
+    if (!checkTail && !matches(raw)) return raw
+    return raw.replace(/[^\n]+/g, (line) => {
+      if (!line.trim() || (!checkTail && !matches(line))) return line
+      const bom = line.startsWith('\uFEFF') ? '\uFEFF' : ''
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(line.slice(bom.length))
+      } catch {
+        if (!checkTail) return line
+        throw new Error(pick('续迁发现会话末尾不完整，已保留原件：', 'Cannot resume migration: the session ends with an incomplete record and was left untouched: ') + file)
+      }
+      const updated = rebaseValue(parsed, pairs)
+      return updated === parsed ? line : bom + JSON.stringify(updated) + (line.endsWith('\r') ? '\r' : '')
+    })
+  }
+
+  // Avoid a temporary copy for unchanged sessions. Restart only after the first
+  // actual edit, then validate the source again before allowing atomic rename.
+  async function* output(): AsyncGenerator<string> {
+    for await (const raw of sessionBlocks(file)) yield rewrite(raw)
+    const after = await lstat(file)
+    if (original.dev !== after.dev || original.ino !== after.ino || original.size !== after.size || original.mtimeMs !== after.mtimeMs || original.ctimeMs !== after.ctimeMs) {
+      throw new Error(pick('迁移期间会话发生变化，请关闭正在使用的会话后重试：', 'Session changed during migration; close the session and retry: ') + file)
+    }
+  }
+  let changed = false
+  for await (const raw of sessionBlocks(file)) {
+    if (rewrite(raw) !== raw) {
+      changed = true
+      break
+    }
+  }
+  if (changed) await replaceRebasedFile(file, output(), original.mode & 0o777)
+  return changed
 }
 
 async function walkFiles(dir: string, predicate: (file: string) => boolean, out: string[] = []): Promise<string[]> {
   let entries
   try {
     entries = await readdir(dir, { withFileTypes: true })
-  } catch {
-    return out
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return out
+    throw error
   }
   for (const entry of entries) {
     const full = join(dir, entry.name)

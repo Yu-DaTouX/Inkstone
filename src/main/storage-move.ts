@@ -590,7 +590,7 @@ async function copyAndSwitch(from: string, to: string, onProgress?: (progress: S
           yan: join(to, 'yan'),
           piAgent: join(to, 'pi-agent')
         }
-      }).catch((error) => appLog('warn', 'storage-move', `rebase failed\n${errorDetail(error)}`))
+      })
     }
 
     const defaultRoot = defaultDataRoot()
