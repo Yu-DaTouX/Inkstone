@@ -8,7 +8,8 @@ import {
   type PDFDocumentProxy
 } from 'pdfjs-dist'
 import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import { Button, EmptyState, FindBar, IconButton, Separator, Skeleton, Toggle } from '../../ui'
+import { Button, EmptyState, FindBar, IconButton, Separator, Skeleton } from '../../ui'
+import { Toggle } from '../../ui-coss/toggle'
 import {
   compileFind,
   findShortcut,
@@ -411,7 +412,7 @@ export function PdfView({
         <IconButton size="sm" aria-label={labels.pdfZoomIn} onPress={() => zoomBy(1)}>
           <Plus size={14} />
         </IconButton>
-        <Toggle size="sm" isSelected={fitWidth} data-testid="v3-pdf-fit-width" onChange={() => setFitWidth(true)}>
+        <Toggle size="sm" pressed={fitWidth} data-testid="v3-pdf-fit-width" onPressedChange={() => setFitWidth(true)}>
           {labels.pdfFitWidth}
         </Toggle>
       </div>

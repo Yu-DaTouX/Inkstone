@@ -12,10 +12,10 @@ import {
   Notice,
   Spinner,
   TextField,
-  Toggle,
   TreeRow,
   cx
 } from '../../ui'
+import { Toggle } from '../../ui-coss/toggle'
 import { Button as CossButton } from '../../ui-coss/button'
 import { ConfirmDialog } from '../../ui-coss/form-dialogs'
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '../../ui-coss/menu'
@@ -826,8 +826,8 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
     <Toggle
       icon
       aria-label={fileList.shown ? text.hideFileList : text.showFileList}
-      isSelected={fileList.shown}
-      onChange={fileList.toggle}
+      pressed={fileList.shown}
+      onPressedChange={fileList.toggle}
     >
       <List size={14} aria-hidden="true" />
     </Toggle>
@@ -1116,9 +1116,9 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
                         icon
                         size="xs"
                         aria-label={hideTests ? t('changes.showTests') : t('changes.hideTests')}
-                        isSelected={hideTests}
+                        pressed={hideTests}
                         data-testid="changes-hide-tests"
-                        onChange={toggleHideTests}
+                        onPressedChange={toggleHideTests}
                       >
                         <FlaskConical size={12} aria-hidden="true" />
                       </Toggle>
@@ -1175,8 +1175,8 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
                             icon
                             size="xs"
                             aria-label={seen ? t('changes.markUnviewed', { path: row.path }) : t('changes.markViewed', { path: row.path })}
-                            isSelected={seen}
-                            onChange={(next) => toggleViewed(row.path, next)}
+                            pressed={seen}
+                            onPressedChange={(next) => toggleViewed(row.path, next)}
                           >
                             <Eye size={12} aria-hidden="true" />
                           </Toggle>

@@ -5,7 +5,7 @@ import { cx } from './cx'
 import { CloseButton, IconButton } from './IconButton'
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from './InputGroup'
 import { TextField } from './TextField'
-import { Toggle } from './Toggle'
+import { Toggle } from '../ui-coss/toggle'
 import { CONTROL_ICON_SIZE } from './sizes'
 
 export interface FindBarOption {
@@ -143,9 +143,9 @@ export const FindBar = forwardRef<HTMLDivElement, FindBarProps>(function FindBar
                   size="micro"
                   icon
                   aria-label={option.label}
-                  isSelected={option.selected}
+                  pressed={option.selected}
                   data-testid={option.testId}
-                  onChange={(selected) => onOptionChange?.(option.id, selected)}
+                  onPressedChange={(selected) => onOptionChange?.(option.id, selected)}
                 >
                   {option.icon}
                 </Toggle>

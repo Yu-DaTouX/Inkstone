@@ -1,5 +1,6 @@
 @layer primitives {
-  .ui-toggle[data-focus-visible] {
+  /* 旧切换按钮（输入框里还在用）由 React Aria 写 data-focus-visible / data-pressed，coss 的切换按钮用原生 :focus-visible / :active */
+  .ui-toggle:is([data-focus-visible], :focus-visible) {
     outline: none;
     box-shadow: var(--ring-focus);
   }
@@ -179,7 +180,7 @@
     background: var(--press);
     box-shadow: var(--ring-ctl);
   }
-  .ui-toggle[data-pressed]:not([data-disabled]) {
+  .ui-toggle:is([data-pressed], :active):not([data-disabled]) {
     background: var(--press);
   }
   .ui-toggle[data-disabled] {
