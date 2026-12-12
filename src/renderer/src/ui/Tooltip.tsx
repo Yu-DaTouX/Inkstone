@@ -74,7 +74,8 @@ export function TooltipTrigger({
   const items = Children.toArray(children)
   const triggerIndex = items.findIndex((item) => isValidElement(item) && !isTooltipElement(item))
   const rest = items.filter((_, index) => index !== triggerIndex)
-  const hasTip = rest.some(isTooltipElement)
+  // 气泡内容可能包在别的组件里（如会话行的悬停卡片），触发元素之外的元素都算气泡内容
+  const hasTip = rest.some(isValidElement)
   if (triggerIndex < 0) return <>{children}</>
   // 没有气泡内容（例如由别处接管时不渲染 Tooltip）就只留触发元素；受控用法保持挂载，免得触发元素重建
   if (!hasTip && isOpen === undefined) return <>{children}</>
@@ -121,6 +122,8 @@ export const Tooltip = forwardRef<HTMLDivElement, TooltipProps>(function Tooltip
 ) {
   const tipId = useContext(TooltipIdContext)
   const { side, align } = placementToSide(placement)
+  // 不在 TooltipTrigger 里就没有气泡根节点，直接不渲染，免得整个界面报错
+  if (tipId === undefined) return null
   return (
     <TooltipPopup
       ref={ref}
