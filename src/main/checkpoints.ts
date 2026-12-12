@@ -285,9 +285,15 @@ async function snapshotTree(cwd: string, dir: string, deadline?: GitDeadline, st
       })
     : await shadowGit(cwd, dir, addFlags, { allowFailure: true, deadline })
   if (deadline?.expired() || (!add.ok && (strict || !/permission denied|unable to index|Invalid argument|short read|failed to insert/i.test(add.stderr)))) return null
-  const count = await shadowGit(cwd, dir, ['ls-files', '--cached', '-z'], { allowFailure: true, deadline })
-  if (count.ok && count.stdout.split('\0').length > MAX_FILES) return null
-  const tree = await shadowGit(cwd, dir, ['write-tree'], { allowFailure: true, deadline })
+  // Both inspect the staged entries. write-tree can refresh Git's cache-tree,
+  // but never changes those entries. Keep the project lock until both finish.
+  const [count, written] = await Promise.allSettled([
+    shadowGit(cwd, dir, ['ls-files', '--cached', '-z'], { allowFailure: true, deadline }),
+    shadowGit(cwd, dir, ['write-tree'], { allowFailure: true, deadline })
+  ])
+  if (count.status !== 'fulfilled' || !count.value.ok || count.value.stdout.split('\0').length > MAX_FILES) return null
+  if (written.status !== 'fulfilled' || deadline?.expired()) return null
+  const tree = written.value
   const sha = tree.stdout.trim()
   return tree.ok && /^[0-9a-f]{40}$/.test(sha) ? { tree: sha, oversized } : null
 }
