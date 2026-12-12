@@ -7,7 +7,7 @@ import { EventEmitter } from 'node:events'
 import { dangerGuardPrefs, getSettings } from './settings'
 import { randomUUID } from 'node:crypto'
 import { runPluginCommand } from './plugin-commands'
-import { INSTALL_COMMANDS, runInstallCommand, runMcpAddFor, type InstallCommandHost, type InstallServices } from './agent-commands/install-command'
+import { createPrivateInstallInputs, INSTALL_COMMANDS, runInstallCommand, runMcpAddFor, type InstallCommandHost, type InstallServices } from './agent-commands/install-command'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { listManagedSkills, managedSkillOf, type ManagedSkillEntry } from './skill-manager'
@@ -464,6 +464,7 @@ export class AgentController extends EventEmitter {
   private subagentHost?: SubagentCommandHost
   private installServices?: () => InstallServices
   private readonly installHost: InstallCommandHost = {
+    privateInputs: createPrivateInstallInputs(),
     services: () => this.installServices?.(),
     requestApproval: (request) => this.requestApprovalChoice(request)
   }
@@ -1634,6 +1635,7 @@ export class AgentController extends EventEmitter {
     const separated = parsed && raw !== null ? separateSecrets(fields, parsed, raw) : null
     const answers = separated?.answers ?? null
     const secrets = separated && Object.keys(separated.secrets).length ? separated.secrets : undefined
+    if (secrets) this.installHost.privateInputs.remember(secrets)
     const freeText = !answers && !asksSecret && raw?.trim() ? raw.trim().slice(0, 4000) : null
     const answer = answers ? summarizeAnswers(fields, answers) : freeText
     const cancelled = response.cancelled === true || answer === null
@@ -3590,6 +3592,7 @@ export class AgentController extends EventEmitter {
   }
 
   private resetSessionScope(): void {
+    this.installHost.privateInputs.clear()
     this.acp.resetScope()
     this.releaseComputerControl()
     this.clearPendingModelChange()

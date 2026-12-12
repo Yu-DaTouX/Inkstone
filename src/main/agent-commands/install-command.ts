@@ -1,3 +1,5 @@
+import { createHmac, randomBytes } from 'node:crypto'
+import { redactCommandSecrets } from '../../shared/command-redact'
 import { pick } from '../../shared/ui-lang'
 import { UI_TIMEOUT_APPROVAL } from '../../shared/ui-timeout'
 import type { McpSettingsMutation, McpSettingsResult, McpSettingsService, McpSettingsSnapshot } from '../../shared/mcp-settings'
@@ -37,8 +39,30 @@ export interface InstallApprovalRequest {
 }
 
 export interface InstallCommandHost {
+  privateInputs: ReturnType<typeof createPrivateInstallInputs>
   services(): InstallServices | undefined
   requestApproval(request: InstallApprovalRequest): Promise<{ value?: string; cancelled?: boolean }>
+}
+
+// A shell may already have expanded a private answer before the request reaches us.
+// Keep only keyed, per-session equality checks. Native pi reads mcp.json directly.
+export function createPrivateInstallInputs() {
+  let key: Buffer | undefined
+  const marks = new Set<string>()
+  const mark = (value: string) => createHmac('sha256', key ??= randomBytes(32)).update(value).digest('hex')
+  return {
+    remember(secrets: Record<string, string>) {
+      for (const value of Object.values(secrets)) if (value) marks.add(mark(value))
+    },
+    matches(value: string) {
+      return marks.size > 0 && (marks.has(mark(value)) || (value.trim() !== value && marks.has(mark(value.trim()))))
+    },
+    clear() {
+      marks.clear()
+      key?.fill(0)
+      key = undefined
+    }
+  }
 }
 
 export const INSTALL_COMMANDS: ReadonlySet<string> = new Set([
@@ -124,7 +148,7 @@ export function envOf(value: unknown): Record<string, string> | undefined {
   const env: Record<string, string> = {}
   for (const item of stringList(value, 'env') ?? []) {
     const eq = item.indexOf('=')
-    if (eq <= 0) usage(pick(`env 要写成 名字=值：${item.split('=')[0]}`, `env must be NAME=value: ${item.split('=')[0]}`))
+    if (eq <= 0) usage(pick('env 要写成 名字=值', 'env must be NAME=value'))
     env[item.slice(0, eq)] = item.slice(eq + 1)
   }
   return Object.keys(env).length ? env : undefined
@@ -166,11 +190,11 @@ function serviceView(service: McpSettingsService) {
 }
 
 function findService(snapshot: McpSettingsSnapshot, name: string, scope?: string): { service: McpSettingsService; scope: 'global' | 'project' } | null {
-  const own = snapshot.projectServices.find((item) => item.name === name && !item.inherited)
+  const own = scope !== 'global' && snapshot.projectServices.find((item) => item.name === name && !item.inherited)
   if (own) return { service: own, scope: 'project' }
   if (scope === 'project') {
     const inherited = snapshot.projectServices.find((item) => item.name === name)
-    if (inherited) return { service: inherited, scope: 'project' }
+    return inherited ? { service: inherited, scope: 'project' } : null
   }
   const global = snapshot.global.find((item) => item.name === name)
   return global ? { service: global, scope: 'global' } : null
@@ -186,7 +210,23 @@ async function mcpServices(services: InstallServices, command: string) {
   })
 }
 
+function privateMcpInput(host: InstallCommandHost, request: McpAddRequest): boolean {
+  const env = Object.entries(request.env ?? {})
+  const launch = [request.command ?? '', ...(request.args ?? [])]
+  const fields = [request.name, ...launch, request.url ?? '', request.reason ?? '', request.source ?? '', ...env.flat()]
+  if (fields.some((value) => host.privateInputs.matches(value) || /YAN_SECRET_/i.test(value))) return true
+  if (env.some(([name]) => /(?:^|_)(?:(?:api|access|private|client)_?key|password|passwd|passphrase|token|secret|credentials?|auth|authorization)$/i.test(name))) return true
+  const checks = [launch.join(' '), request.url ?? '', ...env.map(([, value]) => value)]
+  return checks.some((value) => redactCommandSecrets(value) !== value)
+}
+
 export async function runMcpAdd(host: InstallCommandHost, services: InstallServices, request: McpAddRequest, command = 'mcp.add') {
+  if (privateMcpInput(host, request)) {
+    return result(command, 'needs-config', pick(
+      '未添加：MCP 配置会明文保存，不能写入私密输入或凭据。请使用服务自己的登录或凭据管理器，移除密钥后再添加；不支持时请暂停，不要改用参数、地址或文件传密钥。',
+      'Not added: MCP config is stored as plain text. Use the service’s own sign-in or credential manager and remove private inputs before adding it. If unsupported, stop; do not move secrets to arguments, URLs or files.'
+    ))
+  }
   const first = await services.mcpServices()
   if (findService(first, request.name)) usage(pick(`已经有叫「${request.name}」的服务；换个名字，或用 yan mcp services 查看现有的`, `A service named "${request.name}" exists; pick another name or check yan mcp services`))
   const projectOption = first.project && first.projectTrusted ? ONLY_PROJECT(first.project.name) : undefined
@@ -197,7 +237,7 @@ export async function runMcpAdd(host: InstallCommandHost, services: InstallServi
     request.url
       ? pick(`服务地址：${request.url}`, `Address: ${request.url}`)
       : pick(`启动命令：${[request.command, ...(request.args ?? [])].join(' ')}`, `Start command: ${[request.command, ...(request.args ?? [])].join(' ')}`),
-    envNames.length > 0 && pick(`环境变量：${envNames.join('、')}（值不显示）`, `Environment variables: ${envNames.join(', ')} (values hidden)`),
+    envNames.length > 0 && pick(`环境变量：${envNames.join('、')}（值不显示，将明文保存到 mcp.json，请勿包含凭据）`, `Environment variables: ${envNames.join(', ')} (values hidden here but saved in plain text to mcp.json; no credentials)`),
     request.source && pick(`来源：${request.source}`, `Source: ${request.source}`),
     request.url
       ? pick('这个服务会收到发给它的请求内容。', 'This service receives the requests sent to it.')
@@ -206,10 +246,9 @@ export async function runMcpAdd(host: InstallCommandHost, services: InstallServi
   ], options)
   if (approval.kind !== 'chosen') return notApproved(command, approval)
   const scope = approval.choice === projectOption ? 'project' : 'global'
-  const latest = await services.mcpServices()
   const saved = await services.mcpChange({
-    context: latest.context,
-    revision: latest.revision,
+    context: first.context,
+    revision: first.revision,
     scope,
     action: 'add',
     name: request.name,
@@ -227,7 +266,8 @@ async function mcpToggle(host: InstallCommandHost, services: InstallServices, co
   const name = paramString(params, ['name', 'server', 'serverId'])
   if (!name) usage(pick('需要 --name <服务名>（先用 yan mcp services 查看）', 'Needs --name <service name> (check yan mcp services first)'))
   const scopeHint = paramString(params, ['scope'])
-  const found = findService(await services.mcpServices(), name, scopeHint)
+  const first = await services.mcpServices()
+  const found = findService(first, name, scopeHint)
   if (!found) usage(pick(`没有叫「${name}」的服务；用 yan mcp services 查看现有的`, `No service named "${name}"; check yan mcp services`))
   const verb = action === 'remove' ? pick('删除', 'Remove') : action === 'enable' ? pick('启用', 'Enable') : pick('停用', 'Disable')
   const where = found.scope === 'project' ? pick('当前项目', 'current project') : pick('所有会话', 'all sessions')
@@ -236,13 +276,11 @@ async function mcpToggle(host: InstallCommandHost, services: InstallServices, co
     found.service.connection && pick(`连接：${found.service.connection}`, `Connection: ${found.service.connection}`)
   ], [ALLOW()])
   if (approval.kind !== 'chosen') return notApproved(command, approval)
-  const latest = await services.mcpServices()
-  const again = findService(latest, name, scopeHint)
-  if (!again) return result(command, 'failed', pick('服务已经不在了，没有改动。', 'The service is gone; nothing changed.'), { name })
-  const saved = await services.mcpChange({ context: latest.context, revision: latest.revision, scope: again.scope, action, key: again.service.key })
+  // The settings writer checks the approved revision and context inside the write queue.
+  const saved = await services.mcpChange({ context: first.context, revision: first.revision, scope: found.scope, action, key: found.service.key })
   if (!saved.ok) return result(command, 'failed', pick(`没有改动：${saved.error ?? '未知原因'}`, `Nothing changed: ${saved.error ?? 'unknown reason'}`), { name })
   services.refresh()
-  return result(command, 'done', APPLIED(), { name, scope: again.scope })
+  return result(command, 'done', APPLIED(), { name, scope: found.scope })
 }
 
 async function pluginCommand(host: InstallCommandHost, services: InstallServices, command: string, params: Record<string, unknown>) {

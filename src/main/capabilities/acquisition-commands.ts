@@ -630,10 +630,9 @@ export class CapabilityAcquisition {
     const env = envOf(params.env)
     const missing = (candidate.localPackage?.requiredEnv ?? []).filter((name) => !env?.[name])
     if (missing.length > 0) {
-      const retry = `yan capabilities acquire --candidate "${candidate.candidateId}" ${missing.map((name) => `--env ${name}=$YAN_SECRET_${name.toUpperCase()}`).join(' ')}`
       const notice = pick(
-        `这个服务需要 ${missing.join('、')}，还没有添加。先用 question 工具的 secret 字段向用户要（字段名用变量名，值你看不到），再运行：${retry}`,
-        `This service needs ${missing.join(', ')} and was not added yet. Ask the user with a secret field of the question tool (name the field after the variable; you never see the value), then run: ${retry}`
+        `这个服务还需要 ${missing.join('、')}，尚未添加。--env 会明文写入 mcp.json，仅可提供非机密配置；请勿索取或保存密钥。若需凭据，请使用服务自己的登录或凭据管理器，不支持时暂停安装。`,
+        `This service still requires ${missing.join(', ')} and was not added. --env is saved in plain text to mcp.json; use it only for non-sensitive settings. Do not request or save secrets. For credentials, use the service’s own sign-in or credential manager, or pause installation if unsupported.`
       )
       return { data: { state: 'needs-config', candidateId: candidate.candidateId, requiredEnv: missing, notice }, summary: summary('needs-config', { requiredEnv: missing }) }
     }

@@ -103,8 +103,7 @@ const GROUP_USAGE = {
               state=blocked    → 内容审查发现疑似提示注入，已拒绝
             你不能替用户批准，也不需要先在对话里征求同意。
             MCP 服务候选（mcp-registry:…）：弹批准面板，用户选全局或当前项目后写入配置。
-              state=needs-config → 服务需要密钥；按 notice 用 question 的 secret 字段向用户要，
-                                    再带 --env 名字=$YAN_SECRET_… 重试（值你看不到）
+              state=needs-config → 按 notice 处理；--env 只用于非机密设置，勿索取密钥。
             pi 插件候选（npm:…）：弹确认框，允许后下载；这一轮结束后自动装到当前项目并接着任务继续。
               要装到全局、或来源是 git 仓库时改用 yan package install。
             直接按名字装（不经 discover）：yan mcp add / yan plugin install / yan package install。
@@ -141,13 +140,13 @@ const GROUP_USAGE = {
   services  列出已配置的 MCP 服务（全局与当前项目，含停用的）：
               yan mcp services
   add       添加一个 MCP 服务。砚弹批准面板，用户选「所有会话」或「当前项目」后才写入：
-              yan mcp add --name github --command npx --arg -y --arg @modelcontextprotocol/server-github \\
-                --env GITHUB_TOKEN=$YAN_SECRET_GITHUB_TOKEN --reason "读写 issue"
+              yan mcp add --name docs --command docs-mcp --env LANG=zh_CN --reason "查阅文档"
               yan mcp add --name docs --url https://example.com/mcp
               yan mcp add --request-file - <<EOF   # 参数含 -- 开头时用请求文件
-              {"name":"…","command":"…","args":["…"],"env":{"KEY":"$YAN_SECRET_KEY"}}
+              {"name":"…","command":"…","args":["…"],"env":{"LANG":"zh_CN"}}
               EOF
-            密钥一律先用 question 工具的 secret 字段向用户要，再用 $YAN_SECRET_… 传；不要让用户把密钥发在对话里。
+            配置会明文写入 mcp.json。请勿索取密钥或把凭据塞入参数、地址、环境变量、文件。
+            需要凭据时使用服务自己的登录或凭据管理器；不支持时暂停安装。
             --scope project 只是把「当前项目」选项排前。
   remove / enable / disable  删除、启用、停用一个已配置的服务（同样先弹面板）：
               yan mcp disable --name github [--scope project]

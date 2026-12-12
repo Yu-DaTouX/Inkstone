@@ -35,8 +35,7 @@ import { registerDeepLinkProtocol, windowDeepLinkRouter, type DeepLink } from '.
 import { approvalNoticeTitle, createAttentionNotices, noticeLang, terminalNoticeText } from './attention-notice'
 import { RunnerVisibility } from './runner-reclaim'
 import { isBroadAllowRoot } from './guard-roots'
-import { getSettings, onProjectsAdded, patchSettings } from './settings'
-import { trustProjectFolders } from './project-auto-trust'
+import { getSettings, patchSettings } from './settings'
 import { clearOwnedNativeCompactionLines, type LineModel } from './native-compaction-line'
 import { AUTO_COMPACT_WINDOW_RATIO, DEFAULT_AUTO_COMPACT_TOKENS } from '../shared/context-limits'
 import { registerWorkspaceDataIpc } from './ipc/workspace-data-ipc'
@@ -2105,15 +2104,6 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
 
   void isolation.initialize()
 
-  onProjectsAdded((projects) => {
-    void trustProjectFolders(projects).then((trusted) => {
-      for (const project of trusted) {
-        push({ ch: 'notify', payload: { id: `project-trusted-${project.cwd}`, method: 'notify', notifyType: 'info',
-          message: pick(`已信任「${project.name}」：砚会加载这个文件夹里 .pi/ 的设置、扩展和技能。`, `Trusted "${project.name}": Inkstone loads the settings, extensions and skills in its .pi/ folder.`) } })
-      }
-    })
-  })
-  await trustProjectFolders(settings.projects)
   const piProbe = resolvePi(settings.piBin ? { override: settings.piBin } : {})
   const piBin = piProbe.args.at(-1)
   configurePackageContext({

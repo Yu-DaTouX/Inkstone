@@ -133,6 +133,31 @@ try {
     }
   }
   const abortable = (signal) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('watch aborted')), { once: true }))
+  {
+    const host = makeHost({ watch: async (_info, signal) => abortable(signal) })
+    let finish, done
+    const completed = new Promise((resolve) => { done = resolve })
+    const base = fakeBase(async (_command, _cwd, options) => {
+      await new Promise((resolve) => { finish = resolve })
+      options.onData(Buffer.from('fixture output'))
+      return { exitCode: 0 }
+    })
+    const task = autoBackgroundOperations(base, {
+      seconds: 0.01, dir, host, notify: done,
+      openLog: () => assert.fail('私密任务不创建后台日志')
+    })
+    process.env.YAN_SECRET_FIXTURE = 'inert'
+    try {
+      await task.exec('fixture', dir, { onData: () => {} })
+    } finally {
+      delete process.env.YAN_SECRET_FIXTURE
+    }
+    finish()
+    const notice = await completed
+    assert.equal(host.calls.watch[0].command, '（私密任务）')
+    assert.equal(host.calls.watch[0].logFile, '')
+    assert.ok(notice.includes('退出码 0') && notice.includes('已省略后台输出') && !notice.includes('fixture'), '私密任务仅通知执行状态，仍可通过宿主管理')
+  }
   const longBase = () => fakeBase(async (_command, _cwd, options) => {
     options.onData(Buffer.from('start\n'))
     if (options.signal.aborted) throw new Error('aborted')

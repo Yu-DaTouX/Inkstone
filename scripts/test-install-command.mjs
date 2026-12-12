@@ -15,11 +15,11 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const service = (name, scope, extra = {}) => ({ key: `native:${scope}:${name}`, name, title: name, backend: 'native', owner: 'pi', scope, enabled: true, inherited: false, overridden: false, transport: 'stdio', source: '', connection: 'npx', ...extra })
 
   function setup({ answer = (req) => req.options[0], trusted = true, global = [], projectServices = [], plugins = [], packages = [] } = {}) {
-    const calls = { approvals: [], mcp: [], plugin: [], pkg: [], refresh: 0 }
+    const calls = { approvals: [], mcp: [], plugin: [], pkg: [], refresh: 0, snapshots: 0 }
     const snapshot = () => ({ context: 'ctx', revision: 'rev', project: { id: 'p1', name: 'demo', cwd: 'E:/demo' }, projectTrusted: trusted, global, projectServices, errors: [], busy: false, nativeConfigChanged: null })
     const services = {
       project: async () => ({ name: 'demo', trusted }),
-      mcpServices: async () => snapshot(),
+      mcpServices: async () => { calls.snapshots++; return snapshot() },
       mcpChange: async (mutation) => { calls.mcp.push(mutation); return { ok: true, takesEffect: 'new-session' } },
       plugins: async () => plugins,
       pluginAction: async (id, action) => { calls.plugin.push([id, action]); return { ok: true, installed: action === 'install' } },
@@ -28,6 +28,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       refresh: () => { calls.refresh += 1 }
     }
     const host = {
+      privateInputs: mod.createPrivateInstallInputs(),
       services: () => services,
       requestApproval: async (req) => {
         calls.approvals.push(req)
@@ -43,14 +44,27 @@ await runSuite(import.meta.url, async (ok, compile) => {
 
   {
     const { host, calls } = setup()
-    const res = await run(host, 'mcp.add', { name: 'github', command: 'npx', arg: ['-y', '@mcp/github'], env: ['GITHUB_TOKEN=secret-value-123'], reason: '读 issue' })
+    const res = await run(host, 'mcp.add', { name: 'docs', command: 'docs-mcp', arg: ['--format', 'md'], env: ['LANG=zh_CN'], reason: '查阅文档' })
     const mutation = calls.mcp[0]
     ok(res.data.state === 'done' && calls.refresh === 1, 'mcp add：批准后写入并刷新运行实例')
     ok(mutation?.action === 'add' && mutation.scope === 'global' && !('owner' in mutation) && mutation.context === 'ctx' && mutation.revision === 'rev', 'mcp add：默认 pi 原生、全局，带上快照的 context 与 revision')
-    ok(JSON.stringify(mutation.config) === JSON.stringify({ command: 'npx', args: ['-y', '@mcp/github'], env: { GITHUB_TOKEN: 'secret-value-123' } }), 'mcp add：启动命令、参数和环境变量原样写入')
+    ok(JSON.stringify(mutation.config) === JSON.stringify({ command: 'docs-mcp', args: ['--format', 'md'], env: { LANG: 'zh_CN' } }), 'mcp add：启动命令、参数和非机密环境变量原样写入')
     const shown = JSON.stringify([calls.approvals, res])
-    ok(!shown.includes('secret-value-123') && calls.approvals[0].message.includes('GITHUB_TOKEN'), '环境变量的值不出现在批准面板和返回结果里，只显示名字')
+    ok(!shown.includes('zh_CN') && shown.includes('LANG') && shown.includes('mcp.json'), '批准面板说明明文配置位置，只展示变量名')
+    ok(calls.snapshots === 1 && calls.approvals.length === 1, '只使用用户批准的那次读取')
     ok(calls.approvals[0].options.length === 2, '项目已信任时面板给出全局和当前项目两个选项')
+  }
+
+  {
+    const { host, calls } = setup()
+    const other = setup().host
+    const value = 'fixture-private-input'
+    host.privateInputs.remember({ sample: value })
+    ok(host.privateInputs.matches(value) && !other.privateInputs.matches(value), '私密输入标记仅限当前会话')
+    const res = await run(host, 'mcp.add', { name: 'docs', command: 'docs-mcp', env: { SAMPLE: value } })
+    ok(res.data.state === 'needs-config' && calls.approvals.length === 0 && calls.mcp.length === 0 && !JSON.stringify([host.privateInputs, calls, res]).includes(value), '仅内存的输入保留为待配置状态，不进入批准面板、持久化或结果')
+    host.privateInputs.clear()
+    ok(!host.privateInputs.matches(value), '切换会话清空私密标记')
   }
 
   {
@@ -95,6 +109,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const inherited = { ...service('github', 'global'), inherited: true }
     const { host, calls } = setup({ global: [service('github', 'global')], projectServices: [inherited, service('local', 'project')] })
     await run(host, 'mcp.disable', { name: 'github' })
+    ok(calls.snapshots === 1 && calls.mcp[0]?.context === 'ctx' && calls.mcp[0].revision === 'rev', '批准的上下文、版本原样交给写入队列')
     ok(calls.mcp[0]?.action === 'disable' && calls.mcp[0].scope === 'global' && calls.mcp[0].key === 'native:global:github', 'mcp disable：默认改全局条目')
     await run(host, 'mcp.disable', { name: 'github', scope: 'project' })
     ok(calls.mcp[1]?.scope === 'project', 'mcp disable --scope project：只在当前项目关掉继承的服务')

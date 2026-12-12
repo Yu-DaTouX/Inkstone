@@ -1,21 +1,32 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
-  const { trustProjectFolders } = await compile('src/main/project-auto-trust.ts')
-  const table = { 'E:/explicit-no': false, 'E:/explicit-yes': true }
-  const allowed = []
-  const deps = {
-    status: async (cwd) => cwd in table ? { trusted: table[cwd], entry: cwd } : { trusted: cwd === 'E:/default-trusted', entry: null },
-    allow: async (cwd) => { allowed.push(cwd); return { ok: cwd !== 'E:/write-fails' } },
-    isDirectory: async (cwd) => cwd !== 'E:/missing'
+  const electron = testModulePlugin('trust-settings', {
+    namespace: 'trust-settings', imports: [[/^electron$/, 'electron']],
+    load: () => ({ contents: "export const app = { getLocale: () => 'zh-CN', getPath: () => process.env.YAN_DATA_DIR }" })
+  })
+  const settings = () => compile('src/main/settings.ts', { plugins: [electron] })
+  const { trustStatus } = await compile('src/main/project-trust.ts', { plugins: [electron] })
+  const { patchSettings } = await settings()
+  const projects = ['enabled', 'disabled', 'ask', 'never', 'always'].map((id) => ({ id, cwd: join(process.env.YAN_DATA_DIR, id), name: id }))
+  for (const project of projects) await mkdir(project.cwd, { recursive: true })
+  const table = JSON.stringify({ [projects[0].cwd]: true, [projects[1].cwd]: false })
+  const trustFile = join(process.env.YAN_PI_DIR, 'trust.json')
+  await writeFile(trustFile, table)
+  for (const [i, mode] of ['ask', 'never', 'always'].entries()) {
+    await writeFile(join(process.env.YAN_PI_DIR, 'settings.json'), JSON.stringify({ defaultProjectTrust: mode }))
+    const added = projects[i + 2]
+    await patchSettings({ projects: projects.slice(0, i + 3), cwd: added.cwd })
+    const reloaded = await (await settings()).getSettings()
+    ok(reloaded.projects.some((entry) => entry.cwd === added.cwd), `${mode}：添加项目后可重新读取`)
+    const status = await trustStatus(added.cwd)
+    ok(status.entry === null && status.trusted === (mode === 'always'), `${mode}：未表态目录只遵循默认策略`)
+    ok((await trustStatus(projects[0].cwd)).trusted && !(await trustStatus(projects[1].cwd)).trusted, `${mode}：保留已有明确决定`)
+    ok(await readFile(trustFile, 'utf8') === table, `${mode}：列入项目不修改信任表`)
   }
-  const projects = ['E:/new', 'E:/explicit-no', 'E:/explicit-yes', 'E:/default-trusted', 'E:/missing', 'E:/write-fails'].map((cwd) => ({ cwd, name: cwd }))
-  const trusted = await trustProjectFolders(projects, deps)
-  ok(trusted.map((p) => p.cwd).join() === 'E:/new', '只信任还没有任何信任记录、且目录存在的项目，并返回它们用于提示')
-  ok(!allowed.includes('E:/explicit-no'), '用户手动取消过信任的项目保持不信任')
-  ok(!allowed.includes('E:/explicit-yes') && !allowed.includes('E:/default-trusted'), '已经信任的项目不重复写')
-  ok(!allowed.includes('E:/missing'), '目录不存在时不写信任')
-  ok(allowed.includes('E:/write-fails') && !trusted.some((p) => p.cwd === 'E:/write-fails'), '写入失败不报成已信任')
-  const thrown = await trustProjectFolders([{ cwd: 'E:/boom' }, { cwd: 'E:/new' }], { ...deps, status: async (cwd) => { if (cwd === 'E:/boom') throw new Error('x'); return { trusted: false, entry: null } } })
-  ok(thrown.length === 1 && thrown[0].cwd === 'E:/new', '某个项目读信任出错时不影响其他项目')
+  const startup = await readFile('src/main/index.ts', 'utf8')
+  ok(!/\b(?:onProjectsAdded|trustProjectFolders)\b/.test(startup), '启动或添加项目时不安装旧版自动信任钩子')
 })

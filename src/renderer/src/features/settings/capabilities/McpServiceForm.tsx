@@ -32,7 +32,7 @@ export function McpServiceForm({ snapshot, initialScope, onSave, onCancel, busy 
       ...(variables ? { env: variables } : {})
     } })
   }
-  return <form className="flex flex-col gap-3 border-border border-b bg-muted/30 px-4 py-3" data-testid="mcp-service-form" aria-label={text.add}
+  return <form className="flex flex-col gap-3 border-border border-b bg-muted/30 px-4 py-3" data-friction-private="" data-testid="mcp-service-form" aria-label={text.add}
     onSubmit={(event) => { event.preventDefault(); if (ready) void save() }}>
     <SettingsSubLine label={text.name} fill control={<Input size="sm" aria-label={text.name} value={name} onValueChange={setName} disabled={busy} autoFocus />} />
     {snapshot.project && snapshot.projectTrusted ? <SettingsSubLine label={text.scope} fill control={<SettingsSegmented label={text.scope} value={scope} onChange={setScope} disabled={busy} options={[
