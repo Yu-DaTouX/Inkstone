@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { Button as RACButton, ColorArea, ColorField, ColorPicker as RACColorPicker, ColorSlider, ColorThumb, Dialog, DialogTrigger, Input, SliderTrack, parseColor, type Color } from 'react-aria-components'
+import { ColorArea, ColorField, ColorPicker as RACColorPicker, ColorSlider, ColorThumb, Input, SliderTrack, parseColor, type Color } from 'react-aria-components'
+import { Popover, PopoverPopup, PopoverTrigger } from '../ui-coss/popover'
 import { cx } from './cx'
-import { Popover } from './Popover'
 import './ColorPicker.css'
 
 export interface ColorWellProps {
@@ -45,15 +45,16 @@ export function ColorWell({ label, value, onChange, onChangeEnd, className, test
     if (latest.current.toUpperCase() !== opened.current.toUpperCase()) onChangeEnd(latest.current.toUpperCase())
   }
   return (
-    <DialogTrigger onOpenChange={toggle}>
-      <RACButton aria-label={label} className={cx('ui-color-well', className)} data-testid={testId}>
+    // 弹层和按钮用 coss（Base UI）；色板、色相条和色值输入 coss 没有对应组件，仍用 react-aria
+    <Popover onOpenChange={toggle}>
+      <PopoverTrigger aria-label={label} className={cx('ui-color-well', className)} data-testid={testId}>
         <span className="ui-color-well__chip" style={{ background: color.toString('hex') }} aria-hidden />
         <span className="ui-color-well__hex">{color.toString('hex').toUpperCase()}</span>
-      </RACButton>
-      <Popover variant="panel" placement="bottom end" className="ui-color-pop">
-        <Dialog aria-label={label} className="ui-color-pop__body">
+      </PopoverTrigger>
+      <PopoverPopup side="bottom" align="end" className="ui-color-pop" aria-label={label}>
+        <div className="ui-color-pop__body">
           <RACColorPicker value={color} onChange={change}>
-            <ColorArea className="ui-color-area" colorSpace="hsb" xChannel="saturation" yChannel="brightness">
+            <ColorArea className="ui-color-area" colorSpace="hsb" xChannel="saturation" yChannel="brightness" aria-label={label}>
               <ColorThumb className="ui-color-thumb" />
             </ColorArea>
             <ColorSlider className="ui-color-hue" colorSpace="hsb" channel="hue" aria-label={label}>
@@ -65,9 +66,9 @@ export function ColorWell({ label, value, onChange, onChangeEnd, className, test
               <Input className="ui-color-field__input" data-testid={testId ? `${testId}-hex` : undefined} />
             </ColorField>
           </RACColorPicker>
-        </Dialog>
-      </Popover>
-    </DialogTrigger>
+        </div>
+      </PopoverPopup>
+    </Popover>
   )
 }
 
