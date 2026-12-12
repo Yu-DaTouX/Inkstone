@@ -600,10 +600,10 @@
     background: var(--scrim);
     backdrop-filter: blur(2px);
   }
-  .ui-modal-overlay[data-entering] {
+  .ui-modal-overlay:is([data-entering], [data-open]) {
     animation: ui-fade-in var(--dur-base) var(--ease);
   }
-  .ui-modal-overlay[data-exiting] {
+  .ui-modal-overlay:is([data-exiting], [data-ending-style]) {
     animation: ui-fade-out var(--dur-quick) var(--ease-exit) forwards;
   }
   .ui-modal {

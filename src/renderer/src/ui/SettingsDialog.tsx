@@ -4,19 +4,19 @@ import {
   useId,
   useRef,
   useState,
+  type FocusEvent,
   type KeyboardEvent,
   type PointerEvent,
   type ReactElement,
   type ReactNode
 } from 'react'
-import { Dialog as RACDialog, Heading, Modal as RACModal } from 'react-aria-components'
+import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { Search, SearchX, X } from './icons'
 import { popModal, pushModal, useModalsAbove } from '../lib/modalLayer'
 import { useOptionalT } from '../i18n'
 import { cx } from './cx'
 import { IconButton } from './IconButton'
 import { Kbd } from './Badge'
-import { ModalOverlay } from './Dialog'
 
 const NARROW_QUERY = '(max-width: 767px)'
 
@@ -87,23 +87,51 @@ export function SettingsDialog({
     window.addEventListener('pointerup', end)
     window.addEventListener('pointercancel', end)
   }
+  const popupRef = useRef<HTMLDivElement>(null)
+  const openRef = useRef(isOpen)
+  openRef.current = isOpen
+  // 窗口里的控件自己失焦（比如搜索框按 Esc 清空后 blur）时，焦点会掉到页面上；把它拉回原处，和以前一样
+  const keepFocusInside = (event: FocusEvent<HTMLDivElement>): void => {
+    const popup = popupRef.current
+    const lost = event.target
+    if (event.relatedTarget != null || !popup || !popup.contains(lost)) return
+    requestAnimationFrame(() => {
+      if (!openRef.current || !popup.isConnected) return
+      const active = document.activeElement
+      if (active && active !== document.body) return
+      ;(lost.isConnected ? lost : popup).focus({ preventScroll: true })
+    })
+  }
+  const closeButton = (
+    <IconButton
+      aria-label={closeLabel ?? t('ui.close')}
+      variant="ghost"
+      className="ui-settings__close"
+      onPress={() => onOpenChange(false)}
+      data-testid="settings-close"
+    >
+      <X size={16} aria-hidden="true" />
+    </IconButton>
+  )
+  // 底层是 coss（Base UI）对话框；设置里再开的 coss 对话框按嵌套处理，Esc 先关上面那层。
+  // 打开时焦点落在窗口本身（和以前一样不跳到搜索框或第一个按钮）；里面已有聚焦的输入框就留着。
   return (
-    <ModalOverlay isOpen={isOpen} onOpenChange={onOpenChange} isDismissable className="ui-settings-overlay">
-      <RACModal className="ui-settings-modal" data-nested-dialog-open={nestedAbove > 0 ? '1' : undefined} data-peek={peek ? '' : undefined}>
-        <RACDialog className="ui-settings-dialog">
-          {({ close }) => {
-            const closeButton = (
-              <IconButton
-                aria-label={closeLabel ?? t('ui.close')}
-                variant="ghost"
-                className="ui-settings__close"
-                onPress={close}
-                data-testid="settings-close"
-              >
-                <X size={16} aria-hidden="true" />
-              </IconButton>
-            )
-            return (
+    <DialogPrimitive.Root open={isOpen} onOpenChange={(open) => onOpenChange(open)}>
+      <DialogPrimitive.Portal data-react-aria-top-layer="">
+        <DialogPrimitive.Viewport className="ui-modal-overlay ui-settings-overlay">
+          <DialogPrimitive.Popup
+            ref={popupRef}
+            className="ui-settings-modal"
+            data-nested-dialog-open={nestedAbove > 0 ? '1' : undefined}
+            data-peek={peek ? '' : undefined}
+            onBlur={keepFocusInside}
+            initialFocus={() => {
+              const popup = popupRef.current
+              const active = document.activeElement
+              return popup && active instanceof HTMLElement && popup.contains(active) ? active : popup
+            }}
+          >
+            <div className="ui-settings-dialog">
               <div
                 className="ui-settings"
                 data-density-scope="comfortable"
@@ -116,9 +144,9 @@ export function SettingsDialog({
                 {stacked ? (
                   <header className="ui-settings-narrow">
                     <div className="ui-settings-narrow__head">
-                      <Heading slot="title" className="ui-settings-narrow__title">
+                      <DialogPrimitive.Title className="ui-settings-narrow__title">
                         {title}
-                      </Heading>
+                      </DialogPrimitive.Title>
                       {closeButton}
                     </div>
                     {narrowNav}
@@ -129,20 +157,20 @@ export function SettingsDialog({
                 <div className="ui-settings__pane">
                   {stacked ? null : (
                     <header className="ui-settings__head">
-                      <Heading slot="title" className="ui-settings__title">
+                      <DialogPrimitive.Title className="ui-settings__title">
                         {title}
-                      </Heading>
+                      </DialogPrimitive.Title>
                       {closeButton}
                     </header>
                   )}
                   <div className="ui-settings__content">{children}</div>
                 </div>
               </div>
-            )
-          }}
-        </RACDialog>
-      </RACModal>
-    </ModalOverlay>
+            </div>
+          </DialogPrimitive.Popup>
+        </DialogPrimitive.Viewport>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   )
 }
 
