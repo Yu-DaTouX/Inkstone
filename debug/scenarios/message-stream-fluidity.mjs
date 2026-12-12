@@ -19,9 +19,11 @@ export default async function run({ cdp, waitFor, check, report, sleep, shot }) 
         const walk = fiber => {
           if (!fiber) return;
           if (fiber.flags & 1) {
-            const name = fiber.type?.displayName || fiber.type?.name || fiber.type?.render?.name || '';
-            if (/^TurnView[0-9]*$/.test(name)) {
-              const id = fiber.memoizedProps.turn.id;
+            // Production builds minify function names. Only TurnView receives
+            // both the branch pager and tool target (not its role children).
+            const props = fiber.memoizedProps;
+            if (typeof fiber.type === 'function' && props?.turn?.id && 'branchPager' in props && 'toolTarget' in props) {
+              const id = props.turn.id;
               window.__streamProbe.turns[id] = (window.__streamProbe.turns[id] || 0) + 1;
             }
           }
@@ -38,6 +40,7 @@ export default async function run({ cdp, waitFor, check, report, sleep, shot }) 
   await cdp.call('Emulation.setDeviceMetricsOverride', { width: 1400, height: 920, deviceScaleFactor: 1, mobile: false })
   await cdp.evaluate(`(() => {
     const now = Date.now();
+    window.__streamProbe = { turns: {}, rowReads: 0 };
     window.__streamHistory = Array.from({ length: 32 }, (_, i) => [
       { id: 'stream-user-' + i, role: 'user', text: '消息流检查第 ' + i + ' 轮', timestamp: now - (64 - i * 2) * 1000 },
       { id: 'stream-answer-' + i, role: 'assistant', text: '### 检查结果 ' + i + '\\n\\n' + '历史正文应保持稳定，不随新输出反复渲染。'.repeat(8), timestamp: now - (63 - i * 2) * 1000 }
@@ -50,6 +53,7 @@ export default async function run({ cdp, waitFor, check, report, sleep, shot }) 
     }));
   })()`)
   await sleep(1100)
+  check('渲染探针能同时观察历史回答和尾部', await cdp.evaluate(`window.__streamProbe.turns['stream-answer-31'] > 0 && window.__streamProbe.turns['stream-live'] > 0`))
   await cdp.call('Performance.enable')
   const metrics = async () => Object.fromEntries((await cdp.call('Performance.getMetrics')).result.metrics.map(m => [m.name, m.value]))
   const measure = async (name, action) => {
