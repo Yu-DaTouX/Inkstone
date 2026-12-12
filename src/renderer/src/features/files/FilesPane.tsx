@@ -27,10 +27,9 @@ import {
   isImeComposing,
   MiddleTruncate,
   Spinner,
-  Toggle,
-  ToggleGroup,
   TreeRow
 } from '../../ui'
+import { Toggle, ToggleGroup } from '../../ui-coss/toggle'
 import {
   canAttachToContext,
   handleTreeKey,
@@ -467,11 +466,11 @@ export function FilesPane({ owner, visible: paneVisible = true, onPreview, path:
               {contentMode ? (
                 <ToggleGroup
                   size="xs"
-                  selectionMode="multiple"
+                  multiple
                   aria-label={text.searchOptions}
-                  selectedKeys={(['matchCase', 'wholeWord', 'regexp'] as const).filter((key) => contentOptions[key])}
-                  onSelectionChange={(keys) =>
-                    setContentOptions({ matchCase: keys.has('matchCase'), wholeWord: keys.has('wholeWord'), regexp: keys.has('regexp') })
+                  value={(['matchCase', 'wholeWord', 'regexp'] as const).filter((key) => contentOptions[key])}
+                  onValueChange={(keys) =>
+                    setContentOptions({ matchCase: keys.includes('matchCase'), wholeWord: keys.includes('wholeWord'), regexp: keys.includes('regexp') })
                   }
                   data-testid="v3-files-search-options"
                 >
@@ -484,14 +483,15 @@ export function FilesPane({ owner, visible: paneVisible = true, onPreview, path:
                   ).map(([key, glyph, label]) => (
                     <Toggle
                       key={key}
-                      id={key}
+                      value={key}
                       icon
                       className="v3-files-filter-option"
                       aria-label={label}
                       data-option={key}
                       data-testid={`v3-files-search-${key}`}
-                      onPress={(event) => {
-                        if (event.pointerType !== 'keyboard') filterInput()?.focus()
+                      onClick={(event) => {
+                        // 键盘触发的点击 detail 为 0，那时焦点留在按钮上
+                        if (event.detail !== 0) filterInput()?.focus()
                       }}
                     >
                       <span aria-hidden>{glyph}</span>

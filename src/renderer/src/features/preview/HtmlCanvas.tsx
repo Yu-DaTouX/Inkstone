@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react'
 import { ExternalLink, Maximize, Monitor, MousePointer2, Play, RotateCw, Square, ZoomIn, ZoomOut } from '../../ui/icons'
-import { Badge, Button, IconButton, Separator, TextField, Toggle, ToggleGroup } from '../../ui'
+import { Badge, Button, IconButton, Separator, TextField } from '../../ui'
+import { Toggle, ToggleGroup } from '../../ui-coss/toggle'
 import { Checkbox } from '../../ui-coss/checkbox'
 import { Popover, PopoverPopup, useAnchoredPopover } from '../../ui-coss/popover'
 import { canvasDeviceName, type PreviewText } from './preview-text'
@@ -676,11 +677,10 @@ export function HtmlCanvas({
           className="v3-canvas-tools"
           aria-label={labels.canvasTools}
           size="sm"
-          selectionMode="single"
-          disallowEmptySelection
-          selectedKeys={[tool]}
-          onSelectionChange={(keys) => {
-            const next = [...keys][0]
+          disallowEmpty
+          value={[tool]}
+          onValueChange={(keys) => {
+            const next = keys[0]
             const match = tools.find((candidate) => candidate.id === next)
             if (match) setTool(match.id)
           }}
@@ -690,7 +690,7 @@ export function HtmlCanvas({
             return (
               <Toggle
                 key={candidate.id}
-                id={candidate.id}
+                value={candidate.id}
                 icon
                 aria-label={candidate.label(labels)}
                 tooltip={candidate.label(labels)}

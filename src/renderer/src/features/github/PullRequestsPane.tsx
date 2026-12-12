@@ -15,10 +15,9 @@ import {
   SegmentedControl,
   Select,
   Skeleton,
-  Spinner,
-  Toggle,
-  ToggleGroup
+  Spinner
 } from '../../ui'
+import { Toggle, ToggleGroup } from '../../ui-coss/toggle'
 import { Popover, PopoverPopup, useAnchoredPopover } from '../../ui-coss/popover'
 import { Select as CossSelect, SelectItem, SelectPopup, SelectTrigger, SelectValue } from '../../ui-coss/select'
 import type { GhPrListState, GhPrLabelJson, GithubStatus } from '../../../../shared/github'
@@ -426,16 +425,15 @@ export function PullRequestsPane({ owner }: PullRequestsPaneProps): ReactElement
               variant="segmented"
               size="xs"
               aria-label={t('github.pr.filterLabel')}
-              selectionMode="single"
-              disallowEmptySelection
-              selectedKeys={[listState]}
-              onSelectionChange={(keys) => {
-                const next = [...keys][0]
+              disallowEmpty
+              value={[listState]}
+              onValueChange={(keys) => {
+                const next = keys[0]
                 if (next !== undefined) changeFilters({ ...filters, state: next as GhPrListState })
               }}
             >
               {LIST_STATES.map((item) => (
-                <Toggle key={item.id} id={item.id} data-testid={`gh-pr-tab-${item.id}`}>
+                <Toggle key={item.id} value={item.id} data-testid={`gh-pr-tab-${item.id}`}>
                   {t(item.label)}
                 </Toggle>
               ))}
@@ -465,8 +463,8 @@ export function PullRequestsPane({ owner }: PullRequestsPaneProps): ReactElement
             <Toggle
               size="sm"
               variant="outline"
-              isSelected={filters.author === AUTHOR_ME}
-              onChange={(on) => changeFilters({ ...filters, author: on ? AUTHOR_ME : '' })}
+              pressed={filters.author === AUTHOR_ME}
+              onPressedChange={(on) => changeFilters({ ...filters, author: on ? AUTHOR_ME : '' })}
               tooltip={status?.viewerLogin ? `${actText.mineHint} · ${status.viewerLogin}` : actText.mineHint}
               data-testid="gh-pr-mine"
             >

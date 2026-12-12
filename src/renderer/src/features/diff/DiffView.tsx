@@ -21,7 +21,8 @@ import type {
 import { DIFFS_TAG_NAME } from '@pierre/diffs'
 import { CodeView, FileDiff, type CodeViewHandle } from '@pierre/diffs/react'
 import { ChevronDown, ChevronUp, Columns2, Rows3 } from '../../ui/icons'
-import { Button, EmptyState, IconButton, Notice, Toggle, ToggleGroup, cx } from '../../ui'
+import { Button, EmptyState, IconButton, Notice, cx } from '../../ui'
+import { Toggle, ToggleGroup } from '../../ui-coss/toggle'
 import { DiffAnnotationEditor, type DiffAnnotate } from './DiffAnnotation'
 import { isComposingKey } from './annotation-keys'
 import { enhanceSeparators } from './diff-separators'
@@ -531,19 +532,18 @@ function DiffBar({
         variant="segmented"
         size="xs"
         aria-label={text.layout}
-        selectionMode="single"
-        disallowEmptySelection
-        selectedKeys={[mode]}
-        onSelectionChange={(keys) => {
-          const next = [...keys][0]
+        disallowEmpty
+        value={[mode]}
+        onValueChange={(keys) => {
+          const next = keys[0]
           if (next === 'unified' || next === 'split') onMode(next)
         }}
       >
-        <Toggle id="unified">
+        <Toggle value="unified">
           <Rows3 size={12} aria-hidden="true" />
           {text.unified}
         </Toggle>
-        <Toggle id="split">
+        <Toggle value="split">
           <Columns2 size={12} aria-hidden="true" />
           {text.split}
         </Toggle>
