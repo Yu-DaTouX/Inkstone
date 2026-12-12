@@ -19,7 +19,8 @@ import {
   DialogHeader,
   DialogDescription,
   DialogPopup,
-  DialogTitle
+  DialogTitle,
+  dialogScrimClassName
 } from './dialog'
 import { cn } from './cn'
 import { useOptionalT } from '../i18n'
@@ -30,7 +31,7 @@ import { X } from '../ui/icons'
 // 进行中按钮转圈，Esc 和取消都先失效。scrim=false 时遮罩透明（设置窗口自己会变模糊），否则压暗并轻微模糊。
 
 const SIZE = { sm: 'max-w-[400px]', md: 'max-w-[520px]', lg: 'max-w-[720px]' } as const
-const SCRIM = 'bg-(--scrim) backdrop-blur-[2px]'
+const SCRIM = dialogScrimClassName
 
 export function ConfirmDialog({
   isOpen,
@@ -137,6 +138,7 @@ export function FormDialog({
   className,
   closeLabel,
   testId,
+  focusPopup = false,
   children
 }: {
   title: ReactNode
@@ -151,8 +153,11 @@ export function FormDialog({
   dismissible?: boolean
   className?: string
   testId?: string
+  /** 打开时焦点落在对话框本身，不落在第一个按钮上（只给人看的对话框用） */
+  focusPopup?: boolean
   children: ReactNode
 }): ReactElement {
+  const popupRef = useRef<HTMLDivElement>(null)
   return (
     <Dialog
       open
@@ -161,7 +166,13 @@ export function FormDialog({
         if (!open && !busy) onClose()
       }}
     >
-      <DialogPopup className={cn(SIZE[size], className)} backdropClassName={scrim ? SCRIM : undefined} data-testid={testId}>
+      <DialogPopup
+        ref={popupRef}
+        initialFocus={focusPopup ? popupRef : undefined}
+        className={cn(SIZE[size], className)}
+        backdropClassName={scrim ? SCRIM : undefined}
+        data-testid={testId}
+      >
         <DialogHeader className={closeLabel ? 'pe-12' : undefined}>
           <DialogTitle>{title}</DialogTitle>
           {description != null ? <DialogDescription>{description}</DialogDescription> : null}

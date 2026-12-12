@@ -13,12 +13,6 @@
     height: 100%;
   }
 
-  .v3-ob-dialog > .ui-dialog__body {
-    display: flex;
-    flex: 1;
-    min-height: 0;
-  }
-
   .v3-ob-shell {
     display: grid;
     grid-template-columns: 272px minmax(0, 1fr);

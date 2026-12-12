@@ -4,7 +4,8 @@ import { CircleAlert, CircleCheck, Info, TriangleAlert } from './icons'
 import { useOptionalT } from '../i18n'
 import { cx } from './cx'
 import { Button } from './Button'
-import { Dialog, DialogFooter, Modal, ModalOverlay } from './Dialog'
+import { FormDialog, FormDialogBody, FormDialogFooter } from '../ui-coss/form-dialogs'
+import { Button as CossButton } from '../ui-coss/button'
 import { motionAllowed, motionMs } from './motion-hooks'
 import { CloseButton } from './IconButton'
 import { toastShiftDeltas, toastTextClipped } from './toast-layout'
@@ -43,29 +44,30 @@ export function showToastDetails(details: ToastDetails): void {
 function ToastDetailsDialog({ details, onClose }: { details: ToastDetails; onClose: () => void }): JSX.Element {
   const t = useOptionalT()
   const [copied, setCopied] = useState(false)
+  // 只是看全文：点外面、Esc、右上角和底部的关闭都能关
   return (
-    <ModalOverlay isDismissable isOpen onOpenChange={(open) => { if (!open) onClose() }}>
-      <Modal data-dialog-size="sm">
-        <Dialog title={details.title} closeLabel={t('ui.close')} data-testid="toast-details">
-          <div className="ui-toast-detail__text">{details.text}</div>
-          <DialogFooter>
-            <Button
-              size="sm"
-              variant="ghost"
-              onPress={() => {
-                void navigator.clipboard.writeText(details.text).then(
-                  () => setCopied(true),
-                  () => undefined
-                )
-              }}
-            >
-              {copied ? t('ui.toastCopied') : t('ui.toastCopy')}
-            </Button>
-            <Button size="sm" variant="primary" onPress={onClose}>{t('ui.close')}</Button>
-          </DialogFooter>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+    <FormDialog title={details.title} size="sm" dismissible focusPopup closeLabel={t('ui.close')} onClose={onClose} testId="toast-details">
+      <FormDialogBody>
+        <div className="ui-toast-detail__text">{details.text}</div>
+      </FormDialogBody>
+      <FormDialogFooter>
+        <CossButton
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            void navigator.clipboard.writeText(details.text).then(
+              () => setCopied(true),
+              () => undefined
+            )
+          }}
+        >
+          {copied ? t('ui.toastCopied') : t('ui.toastCopy')}
+        </CossButton>
+        <CossButton size="sm" onClick={onClose}>
+          {t('ui.close')}
+        </CossButton>
+      </FormDialogFooter>
+    </FormDialog>
   )
 }
 

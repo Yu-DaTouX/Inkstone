@@ -2,7 +2,7 @@
 // 砚的改动：两种对话框合在一个文件里，共用外框和遮罩样式；导入路径改为本地；层级改用 --z-modal，盖过设置弹窗；
 // 弹层容器带 data-react-aria-top-layer，旧的 react-aria 弹窗（设置窗口）打开时才不会把它设成 inert、抢回焦点或当成点在外面；
 // 打开时登记到 modalLayer，全局快捷键暂停、下层设置窗口变模糊；遮罩默认透明（设置窗口自己会变模糊），可用 backdropClassName 换掉；
-// 垂直居中（和旧对话框一致）；过渡改用砚的时长与缓动令牌；去掉移动端贴底样式、右上角关闭按钮和 ScrollArea（Panel 改成普通滚动区）。
+// 垂直居中（和旧对话框一致）；另加遮罩和引导窗口尺寸两个类名（Tailwind 只扫本目录）；过渡改用砚的时长与缓动令牌；去掉移动端贴底样式、右上角关闭按钮和 ScrollArea（Panel 改成普通滚动区）。
 
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
@@ -17,6 +17,11 @@ const viewportClass =
   "fixed inset-0 z-[calc(var(--z-modal)+100)] grid grid-rows-[1fr_auto_1fr] justify-items-center p-6";
 const popupClass =
   "relative row-start-2 flex max-h-full min-h-0 w-full min-w-0 max-w-md origin-center flex-col rounded-2xl border bg-popover not-dark:bg-clip-padding text-popover-foreground shadow-e3 outline-none transition-[scale,opacity] duration-(--dur-base) ease-(--ease) data-ending-style:opacity-0 data-starting-style:opacity-0 motion-safe:data-ending-style:scale-98 motion-safe:data-starting-style:scale-98";
+
+/** 压暗并轻微模糊的遮罩（和旧对话框一致） */
+export const dialogScrimClassName = "bg-(--scrim) backdrop-blur-[2px]";
+/** 引导窗口用的大尺寸：宽 880、高 640，窗口小时跟着缩 */
+export const dialogWizardClassName = "h-[min(640px,calc(100vh-48px))] max-w-[880px] overflow-hidden";
 
 function ModalLayer(): null {
   const token = useRef(Symbol("coss-dialog")).current;
