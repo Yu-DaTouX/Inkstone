@@ -8,20 +8,13 @@
 
 @layer primitives {
   .ui-btn[data-focus-visible],
-.ui-icon-btn[data-focus-visible],
-.ui-tab[data-focus-visible],
-.ui-tabpanel[data-focus-visible] {
+.ui-icon-btn[data-focus-visible] {
     outline: none;
     box-shadow: var(--ring-focus);
   }
   .ui-btn:is([data-focus-visible], :focus-visible):not([data-invalid], [aria-invalid='true']) {
     border-color: var(--accent);
     box-shadow: var(--ring-field);
-  }
-
-  .ui-tab[data-focus-visible],
-  .ui-tabpanel[data-focus-visible] {
-    box-shadow: var(--ring-focus-inset);
   }
 
   .ui-btn {
@@ -731,69 +724,8 @@
     overflow-wrap: anywhere;
   }
 
-  .ui-tabs {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-12);
+  .ui-tab__label {
     min-width: 0;
-  }
-  .ui-tabs[data-orientation='vertical'] {
-    flex-direction: row;
-  }
-  .ui-tablist {
-    display: flex;
-    align-items: center;
-    gap: var(--s-2);
-    min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .ui-tablist[data-orientation='horizontal'] {
-    border-bottom: 1px solid var(--line);
-  }
-  .ui-tablist[data-orientation='vertical'] {
-    flex-direction: column;
-    align-items: stretch;
-    border-inline-end: 1px solid var(--line);
-  }
-  .ui-tab {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s-6);
-    min-height: var(--size-btn);
-    padding: 0 var(--s-8);
-    border-radius: var(--r-sm) var(--r-sm) 0 0;
-    color: var(--fg2);
-    font: var(--t-body) / var(--t-body-lh) var(--font-ui);
-    white-space: nowrap;
-    cursor: default;
-    outline: none;
-  }
-  .ui-tab[data-selected] {
-    color: var(--fg);
-  }
-  .ui-tab__ink {
-    position: absolute;
-    inset-inline: var(--s-6);
-    bottom: -1px;
-    height: 2px;
-    border-radius: var(--r-full);
-    corner-shape: round;
-    background: var(--fg);
-    pointer-events: none;
-    transition:
-      translate var(--dur-base) var(--ease),
-      opacity var(--dur-quick) var(--ease);
-  }
-  .ui-tab__ink[data-entering] {
-    opacity: 0;
-  }
-  .ui-tab__ink[data-exiting] {
-    opacity: 0;
-  }
-  .ui-tab[data-disabled] {
-    opacity: 0.4;
   }
   .ui-tab__close {
     display: grid;
@@ -810,18 +742,10 @@
     cursor: default;
   }
   @media (hover: hover) {
-    .ui-tab:hover:not([data-disabled]) {
-      background: var(--hover);
-      color: var(--fg);
-    }
     .ui-tab__close:hover {
       background: var(--line);
       color: var(--fg);
     }
-  }
-  .ui-tabpanel {
-    min-width: 0;
-    outline: none;
   }
 
   .ui-tooltip-text {
