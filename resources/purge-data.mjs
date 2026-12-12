@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { homedir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 
@@ -20,7 +20,7 @@ const norm = (value) => resolve(value).replace(/[\\/]+$/, '').toLowerCase()
 
 function inside(root, path) {
   const rel = relative(resolve(root), resolve(path))
-  return !!rel && !rel.startsWith('..') && !isAbsolute(rel)
+  return !!rel && rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel)
 }
 
 function readPointerRoot(appData) {
@@ -121,6 +121,25 @@ export function protectedRoots(env = process.env) {
   return roots.filter((root) => typeof root === 'string' && root.trim()).map((root) => resolve(root.trim()))
 }
 
+// A pi data marker proves the format, not ownership. Check both the configured and
+// physical paths: either path may have a junction in an intermediate component.
+function overlapsStandalonePi(target, env) {
+  const home = env.USERPROFILE?.trim() || homedir()
+  const roots = [join(home, '.pi', 'agent')]
+  const custom = env.PI_CODING_AGENT_DIR?.trim()
+  if (custom) roots.push(custom.startsWith('~/') || custom.startsWith('~\\') ? join(home, custom.slice(2)) : resolve(custom))
+  const overlaps = (root) => norm(root) === norm(target) || inside(root, target) || inside(target, root)
+  return roots.some((root) => {
+    if (overlaps(root)) return true
+    try {
+      return overlaps(realpathSync.native(root))
+    } catch (error) {
+      if (error?.code === 'ENOENT') return false
+      throw error
+    }
+  })
+}
+
 export function unsafeReason(path, env = process.env) {
   const target = resolve(path)
   if (dirname(target) === target) return 'drive-root'
@@ -128,6 +147,7 @@ export function unsafeReason(path, env = process.env) {
     if (norm(root) === norm(target)) return 'protected-path'
     if (inside(target, root)) return 'contains-protected-path'
   }
+  if (overlapsStandalonePi(target, env)) return 'standalone-pi'
   return undefined
 }
 
@@ -163,13 +183,15 @@ function removeOne(target, env, dryRun) {
     return { kind: target.kind, path, state: 'failed', error: error instanceof Error ? error.message : String(error) }
   }
   try {
+    const lexicalReason = unsafeReason(path, env)
+    if (lexicalReason) return { kind: target.kind, path, state: 'skipped', reason: lexicalReason }
     const link = info.isSymbolicLink()
     if (link && !existsSync(path)) {
       if (!dryRun) removeLink(path)
       return { kind: target.kind, path, state: 'removed', reason: 'dangling-link' }
     }
-    const real = link ? realpathSync.native(path) : path
-    const reason = unsafeReason(real, env)
+    const real = realpathSync.native(path)
+    const reason = real === path ? undefined : unsafeReason(real, env)
     if (reason) return { kind: target.kind, path, real, state: 'skipped', reason }
     if (!looksLike(target.kind, real)) return { kind: target.kind, path, real, state: 'skipped', reason: 'unexpected-content' }
     if (!dryRun) {

@@ -2,6 +2,8 @@
 import {
   existsSync,
   mkdirSync,
+  mkdtempSync,
+  rmSync,
   readdirSync,
   readFileSync,
   writeFileSync,
@@ -10,7 +12,6 @@ import {
   cpSync,
   statSync
 } from 'node:fs'
-import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname, delimiter, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -274,8 +275,9 @@ function verify(label) {
     return true
   } finally {
     try {
-      rmSync(testDir, { recursive: true, force: true })
-    } catch {
+      rmSync(testDir, { recursive: true, force: true, maxRetries: 3 })
+    } catch (error) {
+      console.warn('自检临时目录未清理：', error.message)
     }
   }
 }
@@ -391,15 +393,18 @@ try {
   const versionsDir = join(runtimeRoot, 'versions')
   const currentLeaf = generation.replace(/^versions\//, '')
   const entries = readdirSync(versionsDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
+    // Only rotate generations created by this script, never unrelated local directories.
+    .filter((entry) => entry.isDirectory() && /^\d+\.\d+\.\d+[a-zA-Z0-9.-]*-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(entry.name))
     .map((entry) => ({ name: entry.name, mtimeMs: statSync(join(versionsDir, entry.name)).mtimeMs }))
     .sort((a, b) => b.mtimeMs - a.mtimeMs)
-  const keep = new Set([currentLeaf, ...entries.slice(0, 2).map((item) => item.name)])
+  const keep = new Set([currentLeaf, ...entries.filter((item) => item.name !== currentLeaf).slice(0, 2).map((item) => item.name)])
   for (const item of entries) {
     if (!keep.has(item.name)) {
-      try { rmSync(join(versionsDir, item.name), { recursive: true, force: true }) } catch {}
+      try { rmSync(join(versionsDir, item.name), { recursive: true, force: true, maxRetries: 3 }) }
+      catch (error) { console.warn('旧运行时未清理：', error.message) }
     }
   }
-} catch {
+} catch (error) {
+  console.warn('旧运行时清理失败：', error.message)
 }
-log('\n完成。新进程使用已验证的运行时；最近 2 代旧运行时保留给正在运行的进程，其余已清理。')
+log('\n完成。新进程使用已验证的运行时；最近 2 代旧运行时保留给正在运行的进程。')

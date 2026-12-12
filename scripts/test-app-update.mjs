@@ -95,10 +95,15 @@ export async function runAppUpdateTests(ok) {
 
     const updater = globalThis.__inkstoneTestUpdater
     busy = false
-    ok(!(await control.prepareInstallOnQuit()).install && backups.length === 0, '关闭自动更新时普通退出不备份、不安装')
+    ok((await control.prepareInstallOnQuit()).install && backups.length === 1, '关闭自动更新时手动选过「退出时安装」，普通退出仍备份并授权')
+    control.cancelInstallPreparation()
     await run('automatic', true)
     backupFails = true
     ok(!(await control.prepareInstallOnQuit()).install && !control.installAfterShutdown(), '普通退出备份失败后可取消安装')
+    ok(!(await control.prepareInstallOnQuit()).install, '明确取消退出安装后，不再沿用原先授权')
+    updater.emit('update-downloaded')
+    await run('status')
+    await run('automatic', true)
     model.dialogResponse = 0
     const unbacked = await control.prepareInstallOnQuit()
     ok(unbacked.install && unbacked.reason === 'accepted-without-backup', '普通退出备份失败后可明确接受无备份安装')
@@ -120,7 +125,9 @@ export async function runAppUpdateTests(ok) {
     ok(manual.ok && exits.length === 0, '手动安装在备份后再次发现忙碌，不请求退出')
     busy = false
     ok((await run('install')).ok, '忙碌取消后可以重试手动安装')
-    await new Promise((resolve) => setTimeout(resolve, 320))
+    // requestRestart waits for the preferences file to flush after the 300 ms timer.
+    const exitDeadline = Date.now() + 10_000
+    while (!exits.length && Date.now() < exitDeadline) await new Promise((resolve) => setTimeout(resolve, 10))
     ok(exits.join(',') === 'manual' && model.installs.length === 1 && backups.at(-1) === true, '手动安装保留交互备份，只请求退出，不启动安装器')
     const backupCount = backups.length
     ok((await control.prepareInstallOnQuit()).install && backups.length === backupCount, '手动安装即使关闭自动更新也可获授权，复用刚完成的备份')

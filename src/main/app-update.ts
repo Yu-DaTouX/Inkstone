@@ -161,8 +161,11 @@ export function registerAppUpdate(
   let latestTag: string | undefined
   // 通过签名校验的已下载版本，以及这次运行里用户同意过安装的版本（偏好文件可能被重新读入，所以内存里也记一份）
   let verifiedVersion: string | undefined
-  let approvedThisRun: string | undefined
-  const installApproved = (): boolean => !!verifiedVersion && (approvedThisRun === verifiedVersion || prefs.approved === verifiedVersion)
+  let approvedThisRun: { version: string; manual: boolean } | undefined
+  let askedVersion: string | undefined
+  const installApproved = (): boolean => !!verifiedVersion && (
+    approvedThisRun?.version === verifiedVersion || (state.automatic && prefs.approved === verifiedVersion)
+  )
   const verifyDownload = options.verifyDownload ?? (async (update: DownloadedUpdate): Promise<string | null> => {
     const publicKeys = options.publicKeys ?? UPDATE_PUBLIC_KEYS
     if (publicKeys.length === 0) return 'this build has no update signing key'
@@ -184,6 +187,15 @@ export function registerAppUpdate(
     return next
   }
   const savePrefs = (): Promise<void> => writePrefs().catch(() => undefined)
+  const revokeQuitApproval = async (): Promise<void> => {
+    if (!verifiedVersion || (approvedThisRun?.version !== verifiedVersion && prefs.approved !== verifiedVersion)) return
+    approvedThisRun = undefined
+    askedVersion = undefined
+    if (prefs.approved === verifiedVersion) {
+      delete prefs.approved
+      await savePrefs()
+    }
+  }
   const readTried = (target: string | undefined): InstallRestartRecord | undefined => {
     const perExe = currentExe ? prefs.installTriedByExe?.[currentExe] : undefined
     return installRestartRecord(perExe ?? prefs.installTried, target, state.current, currentExe)
@@ -286,31 +298,33 @@ export function registerAppUpdate(
     }
     const aborted = (): boolean => controller.signal.aborted
     const requested = intent
-    const requiresAutomatic = requested?.source !== 'manual'
+    const manualQuit = approvedThisRun?.manual && approvedThisRun.version === verifiedVersion
+    const requiresAutomatic = requested ? requested.source !== 'manual' : !manualQuit
+    const disabled = (): boolean => (requiresAutomatic && !state.automatic) || (!requested && !installApproved())
     approval = null
     preparing = (async (): Promise<AutomaticInstallPreparation> => {
       if (aborted()) return { install: false, reason: 'aborted' }
       if (state.phase !== 'downloaded') return { install: false, reason: 'no-update' }
-      if (!app.isPackaged || (requiresAutomatic && !state.automatic)) return { install: false, reason: 'disabled' }
+      if (!app.isPackaged || disabled()) return { install: false, reason: 'disabled' }
       if (!requested && installStalled) return { install: false, reason: 'disabled' }
-      if (!requested && !installApproved()) return { install: false, reason: 'disabled' }
       if (requested) return requested.backup
         ? { install: true, reason: 'backed-up', backup: requested.backup }
         : { install: true, reason: 'accepted-without-backup' }
       try {
         const summary = await runBackup(false, controller.signal)
         if (aborted()) return { install: false, reason: 'aborted' }
-        if (!state.automatic) return { install: false, reason: 'disabled' }
+        if (disabled()) return { install: false, reason: 'disabled' }
         state.error = undefined
         return { install: true, reason: 'backed-up', backup: summary }
       } catch (error) {
         if (aborted()) return { install: false, reason: 'aborted' }
-        if (!state.automatic) return { install: false, reason: 'disabled' }
+        if (disabled()) return { install: false, reason: 'disabled' }
         const reason = error instanceof Error ? error.message : String(error)
         const proceed = await askWithoutBackup(reason)
         if (aborted()) return { install: false, reason: 'aborted' }
-        if (!state.automatic) return { install: false, reason: 'disabled' }
+        if (disabled()) return { install: false, reason: 'disabled' }
         if (proceed) return { install: true, reason: 'accepted-without-backup' }
+        await revokeQuitApproval()
         state.error = pick('安装前自动备份失败，这次退出不安装更新', 'The pre-install backup failed; the update will not be installed on this quit')
         return { install: false, reason: 'cancelled' }
       }
@@ -347,6 +361,7 @@ export function registerAppUpdate(
     const prepared = approval
     cancelInstallPreparation()
     if (!prepared || state.phase !== 'downloaded' || (prepared.requiresAutomatic && !state.automatic)) return false
+    if (!prepared.restart && !installApproved()) return false
     const target = prepared.target ?? prefs.pending
     const earlier = prepared.counted ? prepared.earlier : readTried(target)
     if (!prepared.counted && target) {
@@ -417,7 +432,6 @@ export function registerAppUpdate(
       else if (version && !approved) void askToInstall(version)
     })()
   })
-  let askedVersion: string | undefined
   const askToInstall = async (version: string): Promise<void> => {
     if (askedVersion === version) return
     askedVersion = version
@@ -438,9 +452,14 @@ export function registerAppUpdate(
       logUpdate(`install-deferred version=${version}`)
       return
     }
-    approvedThisRun = version
-    prefs.approved = version
-    await savePrefs()
+    // “现在重启”只授权这一次，不能失败后改成静默安装。关闭自动更新时手动预约只对本次退出有效。
+    if (answer.response === 1) {
+      approvedThisRun = { version, manual: !state.automatic }
+      if (state.automatic) {
+        prefs.approved = version
+        await savePrefs()
+      }
+    }
     logUpdate(`install-approved version=${version} when=${answer.response === 0 ? 'now' : 'quit'}`)
     if (answer.response === 0) {
       const result = await installNow()
@@ -559,6 +578,7 @@ export function registerAppUpdate(
     let scheduled = false
     let backup: BackupSummary | null = null
     try {
+      await revokeQuitApproval()
       try {
         backup = await runBackup(true)
         state.error = undefined

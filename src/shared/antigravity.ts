@@ -144,8 +144,9 @@ export type AntigravityEvent =
 
 export const ANTIGRAVITY_PROMPT_LIMIT = 100_000
 
-export interface AntigravityBridge {
+// Keep the mobile UIMessage → AntigravityTurnData graph independent of desktop IPC and DOM types.
+export interface AntigravityBridge<TOwner> {
   discover(cwd: string): Promise<AntigravityModels>
   quota(force?: boolean): Promise<AntigravityQuotaSnapshot>
-  setMode(mode: string, expected: import('./ipc').ExpectedRuntimeOwner): Promise<{ ok: boolean; error?: string }>
+  setMode(mode: string, expected: TOwner): Promise<{ ok: boolean; error?: string }>
 }

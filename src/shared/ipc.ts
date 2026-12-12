@@ -1495,7 +1495,7 @@ export interface PinnedNetworkStatus {
 }
 
 export interface YanBridge {
-  antigravity: import('./antigravity').AntigravityBridge
+  antigravity: import('./antigravity').AntigravityBridge<ExpectedRuntimeOwner>
   readonly probeMode: boolean
   readonly windowMaterial: string
   pinnedNetwork: {

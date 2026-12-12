@@ -72,6 +72,13 @@ jobs:
       - name: Install mobile dependencies (unit tests render mobile/)
         run: npm ci --prefix mobile --no-audit --no-fund
 
+      - name: Mobile typecheck and pairing tests excluded from test:unit
+        run: |
+          npm run typecheck --prefix mobile
+          node scripts/test-relay-mobile.mjs
+          node scripts/test-remote-tunnel.mjs
+          node scripts/test-remote-identity-peer.mjs
+
       - name: Bundle pi runtime
         env:
           HUSKY: '0'

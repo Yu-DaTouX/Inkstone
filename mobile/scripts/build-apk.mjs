@@ -9,6 +9,7 @@ const mobile = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const root = resolve(mobile, '..')
 const run = (command, args, options = {}) => {
   const result = spawnSync(command, args, { stdio: 'inherit', cwd: mobile, shell: false, ...options })
+  if (result.error) throw result.error
   if (result.status !== 0) throw new Error(`${command} ${args.join(' ')} 失败（${result.status}）`)
 }
 
@@ -37,7 +38,7 @@ if (process.env.INKSTONE_PREBUILT_ASSETS !== '1') {
   run(node, ['../node_modules/electron/cli.js', 'scripts/build-bot-sprites.mjs'])
 }
 if (process.platform === 'win32') run('cmd.exe', ['/c', join(mobile, 'android', 'gradlew.bat'), 'assembleRelease', '--console=plain'], { cwd: join(mobile, 'android'), env })
-else run('./gradlew', ['assembleRelease', '--console=plain'], { cwd: join(mobile, 'android'), env })
+else run('sh', ['./gradlew', 'assembleRelease', '--console=plain'], { cwd: join(mobile, 'android'), env })
 
 const apk = join(mobile, 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk')
 const version = JSON.parse(readFileSync(join(mobile, 'package.json'), 'utf8')).version

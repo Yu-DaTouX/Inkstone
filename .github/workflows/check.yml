@@ -27,6 +27,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
 
       - run: npm ci
 
@@ -44,11 +47,19 @@ jobs:
             approval-feedback approval-ledger approval-log-corrupt approval-receipts approval-targets approval-terminal-grant approval-timed \
             guard-roots turns turn-model turn-outcome-title-text turn-timing session-items ipc-contract ipc-error \
             host-message host-ownership host-tools tool-image-previews tool-push-slim tool-run-model tool-title \
-            subagent-brief subagent-memory; do
+            subagent-brief subagent-memory app-update app-update-startup update-auto-backup purge-data-protection; do
             echo "::group::$name"
             node "scripts/test-$name.mjs"
             echo "::endgroup::"
           done
+
+      - name: Mobile typecheck and desktop pairing
+        run: |
+          npm ci --prefix mobile --ignore-scripts --no-audit --no-fund
+          npm run typecheck --prefix mobile
+          node scripts/test-relay-mobile.mjs
+          node scripts/test-remote-tunnel.mjs
+          node scripts/test-remote-identity-peer.mjs
 
       - name: Mobile unit tests
         run: |

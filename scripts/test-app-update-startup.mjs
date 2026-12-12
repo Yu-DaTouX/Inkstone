@@ -11,7 +11,7 @@ const host = {
     b.onLoad({ filter: /.*/, namespace: 'startup-host' }, ({ path }) => ({
       loader: 'js',
       contents: path === 'electron'
-        ? `const m=globalThis.__startupUpdate;export const app={getVersion:()=>m.current,getPath:()=>m.directory,get isPackaged(){return true}};export const net={fetch:async()=>({ok:true,json:async()=>m.release})};export class BrowserWindow{static getAllWindows(){return []}};export const dialog={showMessageBox:async()=>({response:1}),showErrorBox(){}}`
+        ? `const m=globalThis.__startupUpdate;export const app={getVersion:()=>m.current,getPath:()=>m.directory,get isPackaged(){return true}};export const net={fetch:async()=>({ok:true,json:async()=>m.release})};export class BrowserWindow{static getAllWindows(){return []}};export const dialog={showMessageBox:async()=>({response:m.dialogResponses?.shift() ?? 1}),showErrorBox(){}}`
         : `import {EventEmitter} from 'node:events';const m=globalThis.__startupUpdate;export const autoUpdater=new EventEmitter();autoUpdater.setFeedURL=()=>autoUpdater.removeAllListeners();autoUpdater.checkForUpdates=async()=>({updateInfo:{version:m.release.tag_name.slice(1)}});autoUpdater.downloadUpdate=async()=>{autoUpdater.emit('update-downloaded',{version:m.release.tag_name.slice(1)})};autoUpdater.quitAndInstall=(...args)=>m.installs.push(args);`
     }))
   }
@@ -160,6 +160,35 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const { call } = await launch()
     await call('download')
     ok(model.installs.length === 0, '关了自动更新时启动不安装')
+
+    // A failed one-shot restart must not silently become an install on quit or on next start.
+    await writeFile(prefsFile, JSON.stringify({ automatic: true }))
+    exits.length = 0
+    model.dialogResponses = [0, 1]
+    backupFails = true
+    const cancelled = await launch()
+    backupFails = false
+    ok((await cancelled.call('status')).error && model.dialogResponses.length === 0, '点「现在重启」后备份失败，用户确实点了取消')
+    const afterCancel = JSON.parse(await readFile(prefsFile, 'utf8'))
+    ok(afterCancel.pending === '0.3.4' && !afterCancel.approved, '取消重启不留下持久安装授权，仍保留下载')
+    ok(!(await cancelled.control.prepareInstallOnQuit()).install && !cancelled.control.installAfterShutdown(), '取消重启后正常退出不偷装')
+    model.dialogResponses = [2]
+    await launch()
+    ok(!model.dialogResponses.length && !exits.length && !model.installs.length, '下次启动重新询问，不自动安装')
+
+    // The explicit manual choice is good for this quit only, not for automatic startup.
+    await writeFile(prefsFile, JSON.stringify({ automatic: false }))
+    const onQuit = await launch()
+    model.dialogResponses = [1]
+    await onQuit.call('check')
+    await onQuit.call('download')
+    await onQuit.call('automatic', false)
+    const manualPrefs = JSON.parse(await readFile(prefsFile, 'utf8'))
+    ok(!manualPrefs.approved && !manualPrefs.automatic && !model.dialogResponses.length, '关闭自动更新后手动选「退出时安装」不记成启动续装授权')
+    ok((await onQuit.control.prepareInstallOnQuit()).install && onQuit.control.installAfterShutdown() && !onQuit.control.installAfterShutdown(), '手动选「退出时安装」只在清理后执行一次')
+    ok(JSON.stringify(model.installs) === '[[true,false]]' && !exits.length, '手动退出安装不重启')
+    await onQuit.call('automatic', false)
+    model.installs = []
 
     // Dual-copy isolation: another copy (copy-a) stalled on 0.3.2 -> 0.3.4, while current exe launches at 0.3.4
     const otherExe = 'c:/other-copy/inkstone.exe'

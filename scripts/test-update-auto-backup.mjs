@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { importTestBundle } from './lib/test-bundle.mjs'
 
 const { report, check } = createTestReport()
+await mkdir(join(process.cwd(), '.tmp'), { recursive: true })
 const work = await mkdtemp(join(process.cwd(), '.tmp', 'update-backup-'))
 const wait = (ms) => new Promise((done) => setTimeout(done, ms))
 
@@ -273,7 +274,13 @@ try {
     assert.equal(model.dialogWindows?.at(-1), 'main', '对话框挂在主窗口上')
     assert.equal(installAfterShutdown(), false)
     assert.match((await run('status')).error ?? '', /备份/)
+    assert.equal((await prepareInstallOnQuit()).install, false, '取消后不可复用原先的退出授权')
+    const prefs = JSON.parse(await readFile(join(model.directory, 'update-preferences.json'), 'utf8'))
+    assert.equal(prefs.approved, undefined, '取消后下次启动也不能自动安装')
     model.answer = 1
+    globalThis.__yanUpdater.emit('update-downloaded')
+    await run('status')
+    await run('automatic', true)
   })
 
   await check('备份失败但用户选择继续安装：只授权显式安装', async () => {
