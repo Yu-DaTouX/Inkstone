@@ -90,7 +90,7 @@
   @media (prefers-reduced-transparency: no-preference) and (prefers-reduced-motion: reduce) {
     :root[data-material] .v3-root[data-narrow='0']::after { transition: none; }
   }
-  .v3-root[data-side='closed'] .v3-side {
+  .v3-root[data-narrow='0'][data-side='closed'] .v3-side {
     width: 0;
     border-right-width: 0;
     visibility: hidden;
@@ -98,25 +98,10 @@
     transition: border-right-width 0s linear var(--panel-dur, var(--dur-base)), visibility 0s linear var(--panel-dur, var(--dur-base));
   }
   .v3-root[data-narrow='0'][data-side='closed'] .v3-side > * { transform: translateX(-100%); }
-  .v3-root[data-narrow='1'][data-side='closed'] .v3-side {
-    width: var(--side-panel-w);
-    opacity: 0;
-    transform: translateX(-100%);
-    transition: opacity var(--panel-dur, var(--dur-sheet)) var(--ease), transform var(--panel-dur, var(--dur-sheet)) var(--ease), visibility 0s linear var(--panel-dur, var(--dur-sheet));
-  }
-  .v3-root[data-narrow='1'][data-side='closed']:not(:has(> .v3-scrim)) .v3-side {
-    transition: none;
-  }
   @media (prefers-reduced-motion: reduce) {
     .v3-side, .v3-side > *, .v3-root[data-side='closed'] .v3-side { transition: none; }
   }
-  .v3-root[data-narrow='1'] .v3-side {
-    position: absolute;
-    inset: var(--size-head) auto 0 0;
-    z-index: var(--z-drawer);
-    box-shadow: var(--shadow-pop);
-  }
-
+  .v3-root[data-narrow='1'] .v3-side { box-shadow: var(--shadow-pop); }
   .v3-root[data-narrow='1'] .v3-side,
   .v3-root[data-narrow='1'] .v3-side * { -webkit-app-region: no-drag; }
   @media (forced-colors: active) {

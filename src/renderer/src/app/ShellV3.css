@@ -252,20 +252,6 @@
     }
   }
 
-  .v3-scrim {
-    position: absolute;
-    inset: 0;
-    z-index: calc(var(--z-drawer) - 10);
-    background: var(--scrim);
-    animation: v3-fade var(--dur-snap) var(--ease);
-  }
-
-  @keyframes v3-fade {
-    from {
-      opacity: 0;
-    }
-  }
-
   .v3-head {
     height: var(--size-head);
     flex: none;

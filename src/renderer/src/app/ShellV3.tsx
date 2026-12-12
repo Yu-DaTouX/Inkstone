@@ -2,9 +2,9 @@ import '../design/fonts'
 import '../design/index.css'
 import { PANEL_MOTION_DEFAULT, sanitizePanelMotion } from '../../../shared/appearance'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type CSSProperties } from 'react'
-import { FocusScope } from 'react-aria'
 import { flushSync } from 'react-dom'
 import { LiveAnnouncer, showToast, Splitter, useScrollbarReveal, usePresence } from '../ui'
+import { Sheet, SheetPopup } from '../ui-coss/sheet'
 import { useTranscriptViews } from '../state/transcript-view'
 import { transcriptViewText } from '../features/session/transcript-view-text'
 import { useI18n } from '../i18n'
@@ -572,15 +572,15 @@ export default function ShellV3(): ReactElement {
     const was = lastSideState.current
     lastSideState.current = sideState
     if (sideState === was) return
-    if (sideState === 'drawer') {
-      document.querySelector<HTMLElement>('.v3-side')?.querySelector<HTMLElement>('button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')?.focus({ preventScroll: true })
-      return
-    }
     if (sideState !== 'closed') return
     const active = document.activeElement
     if (active && active !== document.body && !active.closest('.v3-side')) return
     document.querySelector<HTMLElement>('[data-testid="v3-rail-toggle"]')?.focus({ preventScroll: true })
   }, [sideState])
+
+  // 窄窗口下侧栏是挂在 .v3-root 里的 coss 抽屉：打开时焦点进第一个可聚焦元素、困在抽屉里，Esc 或点遮罩收起，关上后焦点回到标题栏的侧栏按钮
+  const [shellRoot, setShellRoot] = useState<HTMLDivElement | null>(null)
+  const drawerFinalFocus = useCallback(() => document.querySelector<HTMLElement>('[data-testid="v3-rail-toggle"]') ?? true, [])
 
   const sidebarActions = useMemo(() => ({
     onClose: () => useUiV3.getState().setSidebarOpen(false),
@@ -599,16 +599,17 @@ export default function ShellV3(): ReactElement {
   return (
     <V3ErrorBoundary>
       <TooltipProvider delay={TOOLTIP_OPEN_DELAY_MS} closeDelay={TOOLTIP_CLOSE_DELAY_MS}>
-      <div className="v3-root" style={{ '--sidebar-width': `${sidebarWidth}px` } as CSSProperties} data-narrow={sidebarCompact ? '1' : '0'} data-side={sidebarOpen && !sidebarDragHidden ? 'open' : 'closed'} data-side-drag={sidebarDragHidden ? '1' : undefined} data-panel={panelMaximized ? 'maximized' : panelOpen ? panelMode : 'closed'}>
+      <div ref={setShellRoot} className="v3-root" style={{ '--sidebar-width': `${sidebarWidth}px` } as CSSProperties} data-narrow={sidebarCompact ? '1' : '0'} data-side={sidebarOpen && !sidebarDragHidden ? 'open' : 'closed'} data-side-drag={sidebarDragHidden ? '1' : undefined} data-panel={panelMaximized ? 'maximized' : panelOpen ? panelMode : 'closed'}>
         {!sidebarOpen && !drawerPresence.present ? <button type="button" className="v3-sidebar-reveal" aria-label={lang === 'en-US' ? 'Show sessions' : '展开会话列表'} data-testid="v3-sidebar-reveal" onClick={() => useUiV3.getState().setSidebarOpen(true)} /> : null}
         {!sidebarCompact && (route.name === 'chat' || sidebarOpen) ? <RailToggle open={sidebarOpen} onToggle={toggleSidebarFromHeader} /> : null}
-        <FocusScope contain={drawerOpen}>
-          <Sidebar {...sidebarActions} inert={!sidebarOpen || sidebarDragHidden} />
-        </FocusScope>
-        {(sidebarOpen || sidebarDragHidden) && !sidebarCompact ? <Splitter className="v3-sidebar-resizer" value={Math.min(sidebarWidth, sidebarMax)} min={SIDEBAR_WIDTH_MIN} max={sidebarMax} step={SIDEBAR_WIDTH_STEP} largeStep={SIDEBAR_WIDTH_STEP_LARGE} collapseBelow={SIDEBAR_DRAG_COLLAPSE} onCollapse={() => useUiV3.getState().setSidebarOpen(false)} onDragHide={setSidebarDragHidden} aria-label={lang === 'en-US' ? 'Resize session list' : '调整会话列表宽度'} data-testid="v3-sidebar-resizer" onChange={draftSidebarWidth} /> : null}
-        {drawerPresence.present ? (
-          <div className="v3-scrim" onClick={() => useUiV3.getState().setSidebarOpen(false)} aria-hidden />
+        {!sidebarCompact ? <Sidebar {...sidebarActions} inert={!sidebarOpen || sidebarDragHidden} /> : shellRoot ? (
+          <Sheet open={drawerOpen} onOpenChange={(open) => useUiV3.getState().setSidebarOpen(open)}>
+            <SheetPopup container={shellRoot} keepMounted finalFocus={drawerFinalFocus} style={{ top: 'var(--size-head)' }} aria-label={lang === 'en-US' ? 'Sidebar' : '侧栏'} data-testid="v3-sidebar-drawer">
+              <Sidebar {...sidebarActions} inert={!sidebarOpen} />
+            </SheetPopup>
+          </Sheet>
         ) : null}
+        {(sidebarOpen || sidebarDragHidden) && !sidebarCompact ? <Splitter className="v3-sidebar-resizer" value={Math.min(sidebarWidth, sidebarMax)} min={SIDEBAR_WIDTH_MIN} max={sidebarMax} step={SIDEBAR_WIDTH_STEP} largeStep={SIDEBAR_WIDTH_STEP_LARGE} collapseBelow={SIDEBAR_DRAG_COLLAPSE} onCollapse={() => useUiV3.getState().setSidebarOpen(false)} onDragHide={setSidebarDragHidden} aria-label={lang === 'en-US' ? 'Resize session list' : '调整会话列表宽度'} data-testid="v3-sidebar-resizer" onChange={draftSidebarWidth} /> : null}
         <main className="v3-main" inert={drawerPresence.present}>
           <Header
             narrow={narrow}
