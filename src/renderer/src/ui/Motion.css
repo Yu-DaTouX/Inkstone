@@ -134,7 +134,7 @@
     position: relative;
   }
 
-  :root[data-motion-hold] :is(.ui-height, .ui-width, .ui-expand, .ui-expand__clip, .ui-condense__row, .ui-condense__clip, .ui-ptabs__ink, .ui-tab__ink, .ui-collapsible__panel, .ui-chevron > svg) {
+  :root[data-motion-hold] :is(.ui-height, .ui-width, .ui-expand, .ui-expand__clip, .ui-condense__row, .ui-condense__clip, .ui-ptabs__ink, .ui-collapsible__panel, .ui-chevron > svg) {
     transition: none !important;
   }
 }
