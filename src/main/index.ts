@@ -44,7 +44,9 @@ import { getSessionLayout, moveSessionLayout, rememberSession } from './session-
 import { disposeKeepAwake, updateKeepAwake, watchPowerSource } from './keep-awake'
 import { rewriteSessionCwd, movedSessionContinuationPrompt, beginSessionMove, restoreSessionHeaderCwd, type SessionMoveAnswer, type SessionMovePrompt, type SessionMoveLease } from './session-move'
 import { resolveSessionOpenTarget } from './session-open-target'
-import { readChainMessages } from './session-history'
+import { historyFiles, readChainMessages } from './session-history'
+import { normalizeChainKey } from '../shared/session-chain'
+import { readIndexedSessionPage } from './session-reader'
 import { historyPreviewVersion } from './session-preview'
 import { localizeImage } from './image-store'
 import { ArtifactStore, sessionArtifactDir } from './artifacts'
@@ -2921,6 +2923,19 @@ const sessionHost: SessionHost = {
   openSessionWorktree: (cwd) => isolation.openWorktree(cwd),
   sessionWorktrees: () => isolation.worktrees(),
   readHistoryWithArtifacts,
+  readHistoryTail: async (file) => {
+    if (liveTimingRunIdOf(file)) return null
+    const tail = await readIndexedSessionPage(file)
+    if (!tail?.page.first || !tail.sessionId) return null
+    const files = await historyFiles(file, sessionChains)
+    if (files.length !== 1 || !normalizeChainKey(file) || normalizeChainKey(files[0]) !== normalizeChainKey(file)) return null
+    const bucket = timingKey(file)
+    // Timing anchors can be ambiguous outside the page. Use the full reader.
+    if (bucket && (await readTurnTimings(YAN_DIR, bucket)).length) return null
+    const hydrated = await artifactStore.hydrateMessages(file, tail.messages)
+    const messages = tail.sourceCwd ? hydrated.map(m => ({ ...m, sourceCwd: tail.sourceCwd })) : hydrated
+    return { messages, bytes: tail.bytes, sessionId: tail.sessionId, total: tail.total, truncated: tail.truncated }
+  },
   historyPreviewVersion: (file) => {
     const bucket = timingKey(file)
     return historyPreviewVersion(file, sessionChains, artifactStore, bucket ? turnTimingFile(YAN_DIR, bucket) : undefined, liveTimingRunIdOf(file))

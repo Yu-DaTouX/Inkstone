@@ -336,7 +336,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     return (id: string): string => state.aliases.get(id) ?? id
   }, [renderTurns, view.key])
   const virtualModeRef = useRef({ identity: view.key, active: false })
-  const virtual = virtualizeSession(virtualModeRef.current.identity === view.key && virtualModeRef.current.active, turns.length, messages.length)
+  const virtual = source.partialTail || virtualizeSession(virtualModeRef.current.identity === view.key && virtualModeRef.current.active, turns.length, messages.length)
   virtualModeRef.current = { identity: view.key, active: virtual }
   const tailRunning = viewActive && !!(session?.isAgentRunning || session?.isStreaming)
   const tailRunningRef = useRef(tailRunning)

@@ -102,6 +102,8 @@ interface IndexedLine {
   start: number
   end: number
   content: boolean
+  meta?: boolean
+  role?: 'user' | 'assistant'
 }
 
 interface BranchIndex {
@@ -117,6 +119,105 @@ interface BranchIndex {
 // text, even when the original preview was truncated or localized.
 const branchIndexes = new Map<string, BranchIndex>()
 const MAX_INDEX_LINES = 16_384
+const PAGE_BYTES = 1024 * 1024
+const PAGE_TURNS = 12
+const PAGE_MESSAGES = 48
+
+// Positions are scoped to a particular in-memory index, never to a path
+// alone. A stale cursor cannot cross a rewrite, append or branch switch.
+interface PageCursor {
+  version: string
+  leafId: string
+  before: string
+}
+
+export interface SessionPage extends ReadResult {
+  page: { first: number; count: number; bytesRead: number; previous?: PageCursor }
+}
+
+function pageRole(value: unknown): IndexedLine['role'] {
+  const message = value as { role?: unknown; content?: unknown; provider?: unknown; yanWebSearch?: unknown } | undefined
+  if (!message || (message.role !== 'user' && message.role !== 'assistant')) return undefined
+  if (message.provider === 'antigravity' || message.yanWebSearch) return undefined
+  if (typeof message.content !== 'string' && !(Array.isArray(message.content) && message.content.every(
+    block => block?.type === 'text' || block?.type === 'thinking'
+  ))) return undefined
+  return message.role
+}
+
+// Only proven one-entry/one-message turns are independently projectable.
+// Tool results, images, compactions, ambiguous ancestry and oversized turns
+// deliberately fall back to the normal projector, never an incomplete page.
+export async function readIndexedSessionPage(path: string, cursor?: PageCursor, leafId?: string): Promise<SessionPage | null> {
+  const index = branchIndexes.get(path)
+  if (!index || Date.now() - index.at >= snapshotTtlMs()) return null
+  const leaf = leafId ?? cursor?.leafId ?? index.lines.findLast(line => !line.meta)?.id
+  if (!leaf) return null
+  const version = versionKey(path, index.version, 0)
+  if (cursor && (cursor.version !== version || cursor.leafId !== leaf)) return null
+  const byId = new Map(index.lines.map(line => [line.id, line]))
+  if (byId.size !== index.lines.length) return null
+  const branch: IndexedLine[] = []
+  let end = Number(index.version.size)
+  for (let id: string | null = leaf; id !== null;) {
+    const line = byId.get(id)
+    if (!line || line.end > end || line.start >= line.end) return null
+    if (line.content) {
+      if (!line.role) return null
+      branch.push(line)
+    }
+    end = line.start
+    id = line.parentId
+  }
+  branch.reverse()
+  const until = cursor ? branch.findIndex(line => line.id === cursor.before) : branch.length
+  if (until <= 0 || (cursor && branch[until].role !== 'user')) return null
+  let first = until, bytesRead = 0, turns = 0
+  for (let i = until - 1; i >= 0 && until - i <= PAGE_MESSAGES; i--) {
+    const line = branch[i]
+    // Bounding the whole span also caps I/O for sparse branches.
+    const bytes = branch[until - 1].end - line.start
+    if (bytes > PAGE_BYTES) break
+    if (line.role !== 'user' && i !== 0) continue
+    first = i
+    bytesRead = bytes
+    if (++turns === PAGE_TURNS) break
+  }
+  if (first === until) return null
+  let fh
+  try {
+    fh = await open(path, 'r')
+    if (!sameVersion(index.version, await fh.stat({ bigint: true }))) return null
+    const bytes = Buffer.allocUnsafe(bytesRead)
+    const start = branch[first].start
+    for (let offset = 0; offset < bytesRead;) {
+      const result = await fh.read(bytes, offset, bytesRead - offset, start + offset)
+      if (!result.bytesRead) return null
+      offset += result.bytesRead
+    }
+    if (!sameVersion(index.version, await fh.stat({ bigint: true })) ||
+        !sameVersion(index.version, await stat(path, { bigint: true })) || branchIndexes.get(path) !== index) return null
+    const projector = new SessionItemProjector(undefined, first)
+    let truncated = 0
+    for (const line of branch.slice(first, until)) {
+      const entry = JSON.parse(bytes.toString('utf8', line.start - start, line.end - start))
+      if (entry.id !== line.id || entry.parentId !== line.parentId || pageRole(entry.message) !== line.role) return null
+      const result = truncateDeep(entry.message)
+      truncated += result.cut
+      projector.appendPersisted(result.value, line.id)
+    }
+    const messages = projector.uiMessages()
+    if (messages.length !== until - first) return null
+    return {
+      messages, total: index.total, truncated, bytes: Number(index.version.size),
+      ...(index.sessionId ? { sessionId: index.sessionId } : {}),
+      ...(index.sourceCwd ? { sourceCwd: index.sourceCwd } : {}),
+      page: { first, count: branch.length, bytesRead,
+        ...(first ? { previous: { version, leafId: leaf, before: branch[first].id } } : {}) }
+    }
+  } catch { return null }
+  finally { await fh?.close().catch(() => undefined) }
+}
 
 function indexedSpans(index: BranchIndex, leaf: string | null): { start: number; end: number }[] | undefined {
   if (leaf === null) return []
@@ -383,7 +484,8 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
           } else {
             lines.push({
               id: entry.id, parentId: entry.parentId, start: lineStart, end: Math.min(size, lineEnd + 1),
-              content: entry.value !== undefined || !!entry.range || !!entry.compaction
+              content: entry.value !== undefined || !!entry.range || !!entry.compaction,
+              meta: entry.meta, role: pageRole(entry.value)
             })
           }
         }

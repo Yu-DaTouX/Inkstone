@@ -527,9 +527,11 @@ export interface PeekOptions {
   trackSync?: boolean
   ifVersion?: string | null
   shareTextBlocks?: boolean
+  readOnlyPane?: 'tail' | 'full'
 }
 
 export interface PeekResult {
+  partialTail?: true
   sharedText?: {
     blocks: string[]
     fields: [message: number, field: 'text' | 'thinking' | number, blocks: number[]][]

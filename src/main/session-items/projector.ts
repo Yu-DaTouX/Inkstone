@@ -116,7 +116,9 @@ export class SessionItemProjector {
   private seq = 0
   private streaming: MessageSlot | null = null
 
-  constructor(private readonly localizeImage?: LocalizeImage) {}
+  constructor(private readonly localizeImage?: LocalizeImage, firstSequence = 0) {
+    this.seq = firstSequence
+  }
 
   appendPersisted(raw: unknown, entryId?: string): void {
     const m = raw as PiMessage

@@ -83,10 +83,21 @@ export async function historyPreviewVersion(path: string, chains: SessionChainSt
 
 export function createSessionPreview(
   read: (path: string) => Promise<PeekResult | null>,
-  revision: (path: string) => Promise<string | undefined>
+  revision: (path: string) => Promise<string | undefined>,
+  readTail?: (path: string) => Promise<PeekResult | null>
 ) {
   const baselines = new Map<string, SyncBaseline>()
   return async (path: string, opts?: PeekOptions): Promise<PeekResult | { unchanged: true } | null> => {
+    // A passive pane must not prepare or consume the foreground runner's
+    // delta baseline. A partial preview is never a reusable full snapshot.
+    if (opts?.readOnlyPane && !opts.trackSync && opts.ifVersion === undefined) {
+      if (opts.readOnlyPane === 'tail' && readTail) {
+        const tail = await readTail(path).catch(() => null)
+        if (tail?.messages.length) return { ...tail, partialTail: true }
+      }
+      const complete = await read(path)
+      return complete && opts.shareTextBlocks ? shareTextBlocks(complete) : complete
+    }
     const conditional = opts?.ifVersion === null || typeof opts?.ifVersion === 'string'
     const trackSync = opts?.trackSync === true
     const before = conditional ? await revision(path) : undefined

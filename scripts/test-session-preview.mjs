@@ -30,6 +30,19 @@ await runSuite(import.meta.url, async (ok, compile) => {
     assert.deepEqual(restorePreviewText(structuredClone(packed)), { ...original, version: 'v' })
     assert.deepEqual(await readLarge(path, { shareTextBlocks: true, trackSync: true, ifVersion: 'v' }), { unchanged: true })
     assert.equal(await readLarge(path), original)
+    let pageEligible = true
+    const split = createSessionPreview(async () => original, async () => 'split', async () =>
+      pageEligible ? { ...original, messages: messages.slice(-2) } : null)
+    await split(path, { trackSync: true, ifVersion: null })
+    const tail = await split(path, { readOnlyPane: 'tail', shareTextBlocks: true })
+    assert.equal(tail.partialTail, true)
+    assert.equal(tail.messages.length, 2)
+    assert.equal(tail.version, undefined)
+    const fullPane = await split(path, { readOnlyPane: 'full', shareTextBlocks: true })
+    assert.deepEqual(restorePreviewText(structuredClone(fullPane)), original)
+    assert.equal(takeSyncBaseline(path).ids.length, messages.length, 'passive pane must not steal foreground sync baseline')
+    pageEligible = false
+    assert.equal(await split(path, { readOnlyPane: 'tail' }), original)
     const unique = { ...original, messages: [{ id: 'q', role: 'user', text: '独立'.repeat(3000) }] }
     assert.equal(await createSessionPreview(async () => unique, async () => 'v')(path, { shareTextBlocks: true }), unique)
     const previous = join(root, 'previous.jsonl')
