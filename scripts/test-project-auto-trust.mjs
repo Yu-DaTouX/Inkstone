@@ -1,7 +1,7 @@
+import { runSuite } from './lib/test-suite.mjs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { testModulePlugin } from './lib/test-module-stubs.mjs'
-import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const electron = testModulePlugin('trust-settings', {

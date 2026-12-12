@@ -1,8 +1,8 @@
+import { runSuite } from './lib/test-suite.mjs'
 import { existsSync } from 'node:fs'
 import { chmod, lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { withTestDir } from './lib/test-env.mjs'
-import { runSuite } from './lib/test-suite.mjs'
 
 // Model a >256 MiB session without allocating one in every unit-test run.
 // Keep real file streams, atomic rename, permissions, and cross-chunk records.
