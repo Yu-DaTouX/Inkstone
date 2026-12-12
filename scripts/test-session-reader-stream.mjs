@@ -279,6 +279,13 @@ try {
   const [rawSnapshot, hydrated] = await Promise.all([readSessionMessages(file), mod.readChainMessages(file, null, async (_file, messages) => { messages[0].text = '单次hydrate'; return messages })])
   assert.equal(rawSnapshot.messages[0].text, '原内容')
   assert.equal(hydrated.messages[0].text, '单次hydrate')
+  const toolFile = join(dir, 'nested.jsonl')
+  await writeFile(toolFile, head('nested') + line({ type: 'message', id: 'tool', message: {
+    role: 'assistant', content: [{ type: 'toolCall', id: 't', name: 'fixture', arguments: { nested: [{ text: '保留' }] } }]
+  } }))
+  const chain = await mod.readChainMessages(toolFile, null)
+  chain.messages[0].toolCalls[0].args.nested[0].text = 'changed'
+  assert.equal((await readSessionMessages(toolFile)).messages[0].toolCalls[0].args.nested[0].text, '保留')
   console.log('session-reader-stream: bounded traversal, five-way sharing, immutable isolation, version-invalidated snapshot cache, append/same-size/truncate/localizer/eviction/LRU/ino/size/TTL, retry/error cleanup and UTF8/BOM/CRLF cases passed')
 } finally {
   fsp.open = originalOpen; syncBuiltinESMExports()

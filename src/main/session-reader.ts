@@ -96,6 +96,46 @@ interface LinkedEntry {
   compaction?: SessionCompactionInfo
 }
 
+interface IndexedLine {
+  id: string
+  parentId: string | null
+  start: number
+  end: number
+  content: boolean
+}
+
+interface BranchIndex {
+  version: BigIntStats
+  at: number
+  lines: IndexedLine[]
+  total: number
+  sessionId?: string
+  sourceCwd?: string
+}
+
+// Only offsets and ancestry survive a read. Native branch switches need full
+// text, even when the original preview was truncated or localized.
+const branchIndexes = new Map<string, BranchIndex>()
+const MAX_INDEX_LINES = 16_384
+
+function indexedSpans(index: BranchIndex, leaf: string | null): { start: number; end: number }[] | undefined {
+  if (leaf === null) return []
+  const parents = new Map(index.lines.map(line => [line.id, line.parentId]))
+  if (!parents.has(leaf)) return undefined
+  const path = new Set<string>()
+  for (let id: string | null | undefined = leaf; id && !path.has(id); id = parents.get(id)) path.add(id)
+  const spans: { start: number; end: number }[] = []
+  let length = 0
+  for (const line of index.lines) {
+    if (!line.content || !path.has(line.id)) continue
+    const last = spans.at(-1)
+    if (last && last.end === line.start) last.end = line.end
+    else spans.push({ start: line.start, end: line.end })
+    length += line.end - line.start
+  }
+  return spans.length <= 256 && length < Number(index.version.size) * 0.8 ? spans : undefined
+}
+
 const META_ENTRY = /^\{"type":"(session_info|label)"/
 
 function linkOf(entry: { id?: unknown; parentId?: unknown; type?: unknown }): LinkedEntry {
@@ -232,6 +272,7 @@ function hitSnapshot(key: string): ReadResult | undefined {
 }
 
 export function clearSessionReadCache(): void {
+  branchIndexes.clear()
   for (const key of snapshots.keys()) dropSnapshot(key)
   clearLargeReadHandoff()
 }
@@ -304,6 +345,15 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
       const projector = new SessionItemProjector(opts?.localizeImage)
       const fullText = opts?.fullText || opts?.leafId !== undefined
       const deferImages = attempt === 0 && !fullText && !!opts?.localizeImage && size > MAX_SNAPSHOT_BYTES
+      const ttl = snapshotTtlMs()
+      let index = branchIndexes.get(path)
+      if (index && (!sameVersion(before, index.version) || Date.now() - index.at >= ttl)) {
+        branchIndexes.delete(path)
+        index = undefined
+      }
+      const spans = !attempt && opts?.leafId !== undefined && index
+        ? indexedSpans(index, opts.leafId) : undefined
+      let lines: IndexedLine[] | undefined = ttl && !spans && size >= 1024 * 1024 ? [] : undefined
       let lineStart = 0, lineEnd = 0
       let total = 0, truncated = 0
       let sessionId: string | undefined, sourceCwd: string | undefined, contextFrom: ContextFrom | undefined
@@ -327,11 +377,22 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
       }
       const link = (entry: LinkedEntry): void => {
         if (entry.parentId === undefined) linked = false
+        if (lines) {
+          if (!entry.id || entry.id.length > 128 || entry.parentId === undefined || (entry.parentId?.length ?? 0) > 128 || lines.length >= MAX_INDEX_LINES) {
+            lines = undefined
+          } else {
+            lines.push({
+              id: entry.id, parentId: entry.parentId, start: lineStart, end: Math.min(size, lineEnd + 1),
+              content: entry.value !== undefined || !!entry.range || !!entry.compaction
+            })
+          }
+        }
         entries.push(entry)
       }
       const flush = (rawLine: string, head = rawLine.slice(0, LINE_HEAD_CHARS), messageMarker = hasMessageMarker(rawLine), oversized = false): void => {
         const isHeader = head.startsWith('{"type":"session"')
         if (oversized) {
+          lines = undefined
           if (messageMarker) truncated++
           if (!isHeader) link(linkOfHead(head))
         } else if (rawLine) {
@@ -382,7 +443,7 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
           } else if (!isHeader) link(compactionLinked ?? linkOfRecordLine(rawLine, head))
         }
       }
-      const buffer = Buffer.allocUnsafe(64 * 1024)
+      const buffer = Buffer.allocUnsafe(size >= 1024 * 1024 ? 256 * 1024 : 64 * 1024)
       let lineBuffer = Buffer.alloc(0)
       let lineBytes = 0
       let slowDecoder: StringDecoder | undefined
@@ -419,37 +480,50 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
           lineBytes = 0
         }
       }
-      let offset = 0
-      while (offset < size) {
-        const { bytesRead } = await fh.read(buffer, 0, Math.min(buffer.length, size - offset), offset)
-        if (!bytesRead) break
-        offset += bytesRead
-        const bytes = buffer.subarray(0, bytesRead)
-        let start = 0
-        for (let end = bytes.indexOf(10); end >= 0; end = bytes.indexOf(10, start)) {
-          lineEnd = offset - bytesRead + end
-          if (lineBytes || slowDecoder) {
-            append(bytes.subarray(start, end))
-            finish()
-          } else {
-            flush(bytes.toString('utf8', start, end))
+      for (const span of spans ?? [{ start: 0, end: size }]) {
+        lineStart = span.start
+        let offset = span.start
+        while (offset < span.end) {
+          const { bytesRead } = await fh.read(buffer, 0, Math.min(buffer.length, span.end - offset), offset)
+          if (!bytesRead) throw new Error('Session changed')
+          offset += bytesRead
+          const bytes = buffer.subarray(0, bytesRead)
+          let start = 0
+          for (let end = bytes.indexOf(10); end >= 0; end = bytes.indexOf(10, start)) {
+            lineEnd = offset - bytesRead + end
+            if (lineBytes || slowDecoder) {
+              append(bytes.subarray(start, end))
+              finish()
+            } else {
+              flush(bytes.toString('utf8', start, end))
+            }
+            start = end + 1
+            lineStart = lineEnd + 1
           }
-          start = end + 1
-          lineStart = lineEnd + 1
+          append(bytes.subarray(start))
         }
-        append(bytes.subarray(start))
       }
       const after = await fh.stat({ bigint: true })
       const current = await stat(path, { bigint: true })
-      if (offset !== size || !sameFile(before, after) || !sameFile(before, current) ||
+      if (!sameFile(before, after) || !sameFile(before, current) ||
           after.size < before.size || current.size < before.size ||
           (after.size === before.size && !sameVersion(before, after)) ||
           (current.size === before.size && !sameVersion(before, current))) continue
       lineEnd = size
       if (after.size === before.size && current.size === before.size) finish()
       const leafId = opts?.leafId
-      if (typeof leafId === 'string' && (!linked || !entries.some((entry) => entry.id === leafId))) return null
-      const activePath = leafId === null ? [] : leafPath(entries, linked, leafId)
+      if (spans && index) {
+        if (!sameVersion(before, after) || !sameVersion(before, current)) continue
+        total = index.total
+        sessionId = index.sessionId
+        sourceCwd = index.sourceCwd
+      } else if (lines && sameVersion(before, after) && sameVersion(before, current)) {
+        branchIndexes.delete(path)
+        if (branchIndexes.size >= 2) branchIndexes.delete(branchIndexes.keys().next().value!)
+        branchIndexes.set(path, { version: before, at: Date.now(), lines, total, sessionId, sourceCwd })
+      }
+      if (!spans && typeof leafId === 'string' && (!linked || !entries.some((entry) => entry.id === leafId))) return null
+      const activePath = spans ? entries.slice() : leafId === null ? [] : leafPath(entries, linked, leafId)
       entries.length = 0
       if (leafId !== undefined) contextFrom = undefined
       const compactionIdx = activePath.findLastIndex((entry) => !!entry.compaction)

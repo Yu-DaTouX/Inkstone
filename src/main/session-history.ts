@@ -7,6 +7,30 @@ export type HistorySegmentHydrator = (sessionFile: string, messages: UIMessage[]
 
 export type HistoryImageLocalizer = (mimeType: string, data: string) => string
 
+// Clone mutable JSON containers without serializing large immutable strings.
+function mutableMessages(messages: UIMessage[]): UIMessage[] {
+  const copies = new WeakMap<object, object>()
+  function copy(value: unknown): unknown {
+    if (!value || typeof value !== 'object') return value
+    const cached = copies.get(value)
+    if (cached) return cached
+    if (Array.isArray(value)) {
+      const result: unknown[] = new Array(value.length)
+      copies.set(value, result)
+      for (let i = 0; i < value.length; i++) result[i] = copy(value[i])
+      return result
+    }
+    const result = { ...value } as Record<string, unknown>
+    copies.set(value, result)
+    for (const key of Object.keys(result)) {
+      const child = result[key]
+      if (child && typeof child === 'object') result[key] = copy(child)
+    }
+    return result
+  }
+  return copy(messages) as UIMessage[]
+}
+
 export async function historyFiles(headFile: string, chains: SessionChainStore | null | undefined): Promise<string[]> {
   if (process.env.YAN_NO_CHAIN_HISTORY === '1' || !chains) return [headFile]
   await chains.load()
@@ -25,7 +49,7 @@ export async function readChainMessages(
   const readOne = async (file: string, selectedLeaf?: string | null): Promise<ReadResult | null> => {
     const result = await readSessionMessages(file, { localizeImage, fullText, leafId: selectedLeaf }).catch(() => null)
     if (!result) return null
-    const isolated = fullText || selectedLeaf !== undefined ? result.messages : structuredClone(result.messages)
+    const isolated = fullText || selectedLeaf !== undefined ? result.messages : mutableMessages(result.messages)
     let messages = hydrate
       ? await hydrate(file, isolated).catch(() => isolated)
       : isolated

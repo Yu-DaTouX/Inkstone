@@ -27,7 +27,7 @@ try {
   process.env.YAN_HISTORY_CACHE_TTL_MS = '0'
   const module = join(dir, 'reader.mjs')
   await build({ entryPoints: ['src/main/session-reader.ts'], bundle: true, platform: 'node', format: 'esm', outfile: module })
-  const { readSessionMessages } = await import(pathToFileURL(module))
+  const { readSessionMessages, clearSessionReadCache } = await import(pathToFileURL(module))
   const first = record('active1', 'compact', [text('图一🙂'), image(imageA)])
   let firstByte, afterFirst
   const fixture = await originalOpen(root, 'wx')
@@ -51,12 +51,14 @@ try {
   } finally { await fixture.close() }
 
   let ranges = []
+  let readBytes = 0
   let rewrite = false
   fs.open = async (...args) => {
     const handle = await originalOpen(...args)
     if (args[0] !== root || args[1] !== 'r') return handle
     const read = handle.read.bind(handle)
     handle.read = async (buffer, offset, length, position) => {
+      readBytes += length
       if (length > 256 * 1024) {
         ranges.push(position)
         if (rewrite && position === afterFirst) {
@@ -95,6 +97,21 @@ try {
   assert.equal(rewrite, false, '回读期间确实发生等长文件改写')
   assert.equal(ranges.length, 2, '发现版本变化后走单遍路径重试')
   assert.equal(changed.messages[1].images?.[0]?.url, 'file:///fixture/D.png', '不返回改写前已投影的旧图片')
+  process.env.YAN_HISTORY_CACHE_TTL_MS = '30000'
+  await readSessionMessages(root, { localizeImage: collect([]) })
+  readBytes = 0
+  const indexed = await readSessionMessages(root, { localizeImage: collect([]), leafId: 'inactive' })
+  assert.deepEqual(indexed, explicit)
+  assert.ok(readBytes < 1024 * 1024, '按索引回读旧支，跳过 50 MiB 的无关记录')
+  console.log('indexed bytes', readBytes)
+  const active = await readSessionMessages(root, { localizeImage: collect([]), leafId: 'active2' })
+  assert.equal(active.compaction.firstPostEntryId, 'active1')
+  assert.equal(active.messages.at(-1).text, '图二🙂末行无换行')
+  clearSessionReadCache()
+  assert.deepEqual(await readSessionMessages(root, { localizeImage: collect([]), leafId: 'active2' }), active)
+  await fs.appendFile(root, '\n' + record('extra', 'inactive', [text('新追加')]))
+  const updated = await readSessionMessages(root, { localizeImage: collect([]), leafId: 'extra' })
+  assert.equal(updated.messages.at(-1).text, '新追加')
   console.log('test-session-reader-image-ranges 通过')
 } finally {
   fs.open = originalOpen
