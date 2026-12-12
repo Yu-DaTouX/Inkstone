@@ -8,33 +8,30 @@
     box-shadow: var(--ring-focus-inset);
   }
 
-  .ui-input-group {
+  /* 无边框输入组（命令面板表头、项目筛选）；带边框的输入组用 coss InputGroup */
+  .ui-input-group--bare {
     position: relative;
     display: flex;
     align-items: center;
     width: 100%;
     min-width: 0;
     height: var(--size-btn);
-    border: 1px solid var(--line2);
+    border: 1px solid transparent;
     border-radius: var(--r-md);
-    background: var(--surface);
+    background: transparent;
     color: var(--fg);
     font: var(--t-body) / var(--t-body-lh) var(--font-ui);
     transition:
       border-color var(--dur-fast) var(--ease),
       background-color var(--dur-fast) var(--ease);
   }
-  .ui-input-group--sm {
+  .ui-input-group--bare.ui-input-group--sm {
     font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
   }
-  .ui-input-group--bare {
-    border-color: transparent;
-    background: transparent;
-  }
-  .ui-input-group[data-invalid] {
+  .ui-input-group--bare[data-invalid] {
     border-color: var(--fail);
   }
-  .ui-input-group[data-disabled] {
+  .ui-input-group--bare[data-disabled] {
     opacity: 0.4;
   }
   .ui-input-group__input {
