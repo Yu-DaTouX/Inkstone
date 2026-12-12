@@ -30,14 +30,24 @@ export interface QuitPrompt {
   message: string
   detail: string
   buttons: [string, string, string]
+  defaultId: 0 | 1
 }
 
 export function quitPrompt(activity: QuitActivity, reasons = quitReasons(activity)): QuitPrompt {
   const lines = reasons.map((reason) => REASON_TEXT[reason](activity))
+  if (reasons.includes('unsaved')) {
+    return {
+      message: pick(`${lines.join('；')}。确认放弃文件修改？`, `${lines.join('; ')}. Discard file changes?`),
+      detail: pick('退出会丢弃未保存的文件修改，运行快照不包含草稿。要保留修改，请取消退出，回到编辑器保存。', 'Quitting discards unsaved file changes. Runtime snapshots do not include drafts. Cancel and save in the editor to keep your changes.'),
+      buttons: [pick('取消', 'Cancel'), pick('放弃修改并退出', 'Discard changes and quit'), pick('放弃修改并中断退出', 'Discard changes, interrupt and quit')],
+      defaultId: 0
+    }
+  }
   return {
     message: pick(`${lines.join('；')}。请选择退出方式。`, `${lines.join('; ')}. Choose how to quit.`),
     detail: pick('保存并退出会记录运行实例快照；中断退出会立即停止当前任务。取消会继续把窗口留在托盘。', 'Save and quit records a runtime snapshot; interrupt stops current tasks immediately. Cancel keeps the window in the tray.'),
-    buttons: [pick('取消', 'Cancel'), pick('保存并退出', 'Save and quit'), pick('中断退出', 'Interrupt and quit')]
+    buttons: [pick('取消', 'Cancel'), pick('保存并退出', 'Save and quit'), pick('中断退出', 'Interrupt and quit')],
+    defaultId: 1
   }
 }
 

@@ -1,5 +1,5 @@
 import { formatBytes } from '../diff/limits'
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react'
 import { Copy, Download, File as FileIcon, FileArchive, FileText, Folder, FolderOpen, ImageOff, ExternalLink, LayoutGrid, ListTree, RefreshCw, X } from '../../ui/icons'
 import { useI18n } from '../../i18n'
 import { useStore } from '../../state/store'
@@ -45,9 +45,8 @@ import { HtmlPreviewFrame, type PreviewFocus } from './HtmlPreviewFrame'
 import { HtmlCanvas } from './HtmlCanvas'
 import { MediaView } from './MediaView'
 import { SvgView } from './SvgView'
-import { reportUnsavedEditor } from '../editor/unsaved-registry'
+import { previewDraftStore } from './preview-draft-store'
 import {
-  EMPTY_PREVIEW_DRAFTS,
   draftIsDirty,
   draftSaveFailure,
   dropCleanDrafts,
@@ -55,9 +54,7 @@ import {
   loadedDraft,
   patchDraft,
   putDraft,
-  unsavedDraftPaths,
-  type DraftSaveFailure,
-  type PreviewDrafts
+  type DraftSaveFailure
 } from './preview-drafts'
 import { serializeLineComment } from './code-line-comment'
 import { movePreviewTab, previewTabDetail } from '../workbench/preview-state'
@@ -114,7 +111,6 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
   const [reload, setReload] = useState(0)
   const [selections, setSelections] = useState<ReadonlyMap<string, PreviewSelectionEntry>>(() => new Map())
   const previewTabs = usePreviewTabs(owner.key)
-  const [drafts, setDrafts] = useState<PreviewDrafts>(EMPTY_PREVIEW_DRAFTS)
   const [sourceChoice, setSourceChoice] = useState<boolean | null>(null)
   const [editBlocked, setEditBlocked] = useState<ReadonlySet<string>>(() => new Set())
   const [viewSettings, setViewSetting] = useFileViewSettings()
@@ -122,6 +118,8 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
   const remoteImages = useRemoteImageGroup()
 
   const scopeKey = previewScopeKey(owner)
+  const { getSnapshot, subscribe, update: setDrafts } = useMemo(() => previewDraftStore(scopeKey), [scopeKey])
+  const drafts = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
   const externalPath = path ?? null
   const resolved = resolvePreviewPath(selections.get(scopeKey), externalPath)
   if (resolved.externalChanged) {
@@ -285,28 +283,12 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
   const draft = activeAbs && !attachedPreview ? drafts.get(activeAbs) ?? null : null
   const editable = !attachedPreview && view.kind === 'text' && editorIsEditableKind(name)
   const dirty = draftIsDirty(draft)
-  const editorId = useId()
-  const reportedPaths = useRef<ReadonlySet<string>>(new Set())
-  useEffect(() => {
-    const paths = unsavedDraftPaths(drafts)
-    const now = new Set(paths)
-    for (const path of reportedPaths.current) if (!now.has(path)) reportUnsavedEditor(`${editorId}:${path}`, null)
-    for (const path of paths) reportUnsavedEditor(`${editorId}:${path}`, path)
-    reportedPaths.current = now
-  }, [drafts, editorId])
-  useEffect(
-    () => () => {
-      for (const path of reportedPaths.current) reportUnsavedEditor(`${editorId}:${path}`, null)
-      reportedPaths.current = new Set()
-    },
-    [editorId]
-  )
   const textPreview = view.kind === 'text' && previewFormatUsesText(view.format)
   const tabTarget = previewTabs?.target
   const codeTarget: CodeViewTarget | null =
     tabTarget && activePath && samePreviewPath(tabTarget.path, activePath) ? { line: tabTarget.line, lineEnd: tabTarget.lineEnd, nonce: tabTarget.nonce } : null
   const liveRender = (liveMatch || prefersRenderedHtml(activeAbs || activePath)) && view.kind === 'text' && view.format === 'html'
-  const sourceMode = sourceChoice ?? (!attachedPreview && !liveRender && !!codeTarget)
+  const sourceMode = dirty || (sourceChoice ?? (!attachedPreview && !liveRender && !!codeTarget))
   const renderedFormat = view.kind === 'text' && (view.format === 'markdown' || view.format === 'csv' || view.format === 'html' || view.format === 'svg')
   const rawMode = textPreview && (!renderedFormat || sourceMode)
   const editing = !!draft && rawMode
@@ -388,10 +370,10 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
     return () => {
       live = false
     }
-  }, [wantEditor, activeAbs, owner.cwd, reload, drafts.has(activeAbs)])
+  }, [wantEditor, activeAbs, owner.cwd, reload, drafts.has(activeAbs), setDrafts])
 
   const saveDraft = useCallback(async (): Promise<void> => {
-    if (!draft) return
+    if (!draft || draft.saving || getSnapshot().get(draft.abs) !== draft) return
     const current = draft
     const abs = current.abs
     setDrafts((prev) => patchDraft(prev, abs, (value) => ({ ...value, saving: true })))
@@ -411,7 +393,7 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
     } catch (error) {
       setDrafts((prev) => patchDraft(prev, abs, (value) => ({ ...value, saving: false, failed: true, failure: draftSaveFailure('failed', error instanceof Error ? error.message : String(error)) })))
     }
-  }, [draft, owner.cwd])
+  }, [draft, owner.cwd, getSnapshot, setDrafts])
 
   const reloadDraft = useCallback(async (): Promise<void> => {
     if (!draft) return
@@ -422,11 +404,11 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
         setDrafts((prev) => patchDraft(prev, abs, (value) => ({ ...value, conflict: false, failed: true })))
         return
       }
-      setDrafts((prev) => (prev.has(abs) ? putDraft(prev, loadedDraft(abs, result.text, result.hash)) : prev))
+      setDrafts((prev) => (prev.get(abs) === draft ? putDraft(prev, loadedDraft(abs, result.text, result.hash)) : prev))
     } catch {
       setDrafts((prev) => patchDraft(prev, abs, (value) => ({ ...value, conflict: false, failed: true })))
     }
-  }, [draft, owner.cwd])
+  }, [draft, owner.cwd, setDrafts])
 
   const selectTab = useCallback(
     (tab: string): void => {
@@ -489,7 +471,7 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
   useEffect(() => {
     const tabs = tabListKey ? tabListKey.split('\n') : []
     setDrafts((prev) => dropCleanDrafts(prev, (abs) => abs === activeAbs || tabs.some((tab) => samePreviewPath(tab, abs))))
-  }, [drafts, tabListKey, activeAbs])
+  }, [drafts, tabListKey, activeAbs, setDrafts])
   const bindings = usePreviewBindings.getState
   const tabStrip = tabList.length && !standalone ? (
     <PreviewTabs

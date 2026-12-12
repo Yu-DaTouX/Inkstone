@@ -139,10 +139,12 @@ function sanitizeProjects(v: unknown, names: Record<string, string>, recent: str
   }
   const usedIds = new Set(out.map((p) => p.id))
   for (const path of new Set([...Object.keys(names), ...recent, cwd])) {
-    if (!path || out.some((p) => p.cwd === path)) continue
+    // Legacy projects are recovered before the recent list is trimmed to 8.
+    if (typeof path !== 'string' || !path.trim() || out.some((p) => p.cwd === path)) continue
     const id = projectId(path, (candidate) => usedIds.has(candidate))
     usedIds.add(id)
-    out.push({ id, cwd: path, name: names[path]?.trim().slice(0, 64) ?? '', archived: false, createdAt: now, updatedAt: now })
+    const name = typeof names[path] === 'string' ? names[path].trim().slice(0, 64) : ''
+    out.push({ id, cwd: path, name, archived: false, createdAt: now, updatedAt: now })
   }
   return out
 }

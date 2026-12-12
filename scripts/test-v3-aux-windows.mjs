@@ -1,14 +1,17 @@
 import './lib/test-isolate.mjs'
-import { importTestFile as compile } from './lib/test-bundle.mjs'
+import { importTestBundle, importTestFile as compile } from './lib/test-bundle.mjs'
+import { testModulePlugin } from './lib/test-module-stubs.mjs'
 import { withTestDir } from './lib/test-env.mjs'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 
 let passed = 0
+const pending = []
 function check(name, fn) {
-  fn()
-  passed += 1
-  console.log(`  ✓ ${name}`)
+  pending.push(Promise.resolve(fn()).then(() => {
+    passed += 1
+    console.log(`  ✓ ${name}`)
+  }))
 }
 
 await withTestDir('v3-aux-windows-', async (dir) => {
@@ -51,10 +54,10 @@ await withTestDir('v3-aux-windows-', async (dir) => {
     s = state.quickAskReducer(s, { type: 'submit-ok' })
     assert.deepEqual(s, state.INITIAL_QUICK_ASK_STATE)
   })
-  check('快速提问：hide 清除提交中', () => {
+  check('快速提问：隐藏再显示不会结束在途提交', () => {
     const s = state.quickAskReducer({ visible: true, submitting: true, errorCode: null, errorMessage: null }, { type: 'hide' })
     assert.equal(s.visible, false)
-    assert.equal(s.submitting, false)
+    assert.equal(state.quickAskReducer(s, { type: 'show' }).submitting, true)
   })
   check('校验：空问题 / 无当前会话 / 通过', () => {
     assert.equal(state.validateQuickAsk('   ', 'new', true), 'empty')
@@ -155,5 +158,58 @@ await withTestDir('v3-aux-windows-', async (dir) => {
     assert.equal(submit.quickAskSessionTarget(quickSettings, 'missing').ok, false)
   })
 
+  check('快速提问：主机响应前失焦或关闭后再打开不能重复发送，失败或成功后解锁', async () => {
+    const { createAuxWindows } = await importTestBundle({
+      entryPoints: ['src/main/windows/aux-controller.ts'],
+      plugins: [testModulePlugin('aux-electron-stub', {
+        namespace: 'aux-electron',
+        imports: [[/^electron$/, 'electron']],
+        load: () => ({ contents: `
+          export const globalShortcut = {}
+          export class BrowserWindow {
+            events = {}
+            sent = []
+            webContents = {
+              setZoomFactor() {}, isDestroyed: () => false,
+              send: (_, message) => this.sent.push(message.payload)
+            }
+            on(name, handler) { this.events[name] = handler }
+            setAlwaysOnTop() {} setBounds() {} focus() {} destroy() {}
+            isVisible() { return this.visible }
+            show() { this.visible = true }
+            hide() { this.visible = false }
+          }
+        ` })
+      })]
+    })
+    const payload = { prompt: 'hi', target: 'new' }
+    const requests = []
+    let win
+    const aux = createAuxWindows({
+      preloadPath: () => '', loadEntry: (w) => { win = w }, anchorBounds: () => undefined,
+      workArea: () => area, zoomFactor: () => 1,
+      submitQuickAsk: () => new Promise((resolve, reject) => requests.push({ resolve, reject }))
+    })
+    aux.showQuickAsk()
+    const first = aux.submitQuickAsk(payload)
+    win.events.blur()
+    aux.showQuickAsk()
+    assert.deepEqual(win.sent.at(-1), { kind: 'show', submitting: true })
+    assert.equal((await aux.submitQuickAsk(payload)).code, 'unavailable')
+    assert.equal(requests.length, 1)
+    requests[0].reject(new Error('failed'))
+    assert.equal((await first).ok, false)
+    const second = aux.submitQuickAsk(payload)
+    aux.hideQuickAsk()
+    aux.showQuickAsk()
+    assert.equal((await aux.submitQuickAsk(payload)).ok, false)
+    assert.equal(requests.length, 2)
+    requests[1].resolve({ ok: true })
+    assert.equal((await second).ok, true)
+    aux.showQuickAsk()
+    assert.deepEqual(win.sent.at(-1), { kind: 'show', submitting: false })
+    aux.dispose()
+  })
+  await Promise.all(pending)
   console.log(`\nv3 辅助小窗：${passed} 项断言通过`)
 })

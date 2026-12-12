@@ -12,7 +12,7 @@ export type {
 
 import type { QuickAskResult, QuickAskStateView, QuickAskSubmit } from '../../shared/aux-types'
 
-export type AuxPush = { ch: 'quick-ask'; payload: { kind: 'show' } | { kind: 'submitting' } | { kind: 'result'; result: QuickAskResult } }
+export type AuxPush = { ch: 'quick-ask'; payload: { kind: 'show'; submitting: boolean } | { kind: 'submitting' } | { kind: 'result'; result: QuickAskResult } }
 
 export interface AuxBridge {
   quickAsk: {

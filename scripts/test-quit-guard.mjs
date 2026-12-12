@@ -21,6 +21,11 @@ async function run() {
     assert.match(prompt.message, /2 个子 Agent正在运行/)
     assert.match(prompt.message, /终端/)
     assert.equal(prompt.buttons.length, 3)
+    assert.equal(prompt.defaultId, 1)
+    const dirty = guard.quitPrompt({ ...idle, unsavedFiles: 2 })
+    assert.equal(guard.choiceFromResponse(dirty.defaultId), 'cancel')
+    assert.match(dirty.detail, /快照不包含草稿/)
+    assert.ok(dirty.buttons.slice(1).every((button) => button.includes('放弃修改') && !button.includes('保存')))
 
     assert.equal(guard.choiceFromResponse(0), 'cancel')
     assert.equal(guard.choiceFromResponse(1), 'save')

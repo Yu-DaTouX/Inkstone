@@ -41,6 +41,18 @@ export async function runSettingsStoreTests(ok) {
   const FILE = join(temp, 'data', 'desktop.json')
 
   await mkdir(join(temp, 'data'), { recursive: true })
+  const oldPaths = Array.from({ length: 10 }, (_, index) => join(temp, 'workspace-' + index))
+  const partial = JSON.stringify({
+    cwd: temp,
+    recentCwds: [42, {}, null, '  ', ...oldPaths],
+    projectNames: { [oldPaths[0]]: 42, [oldPaths[1]]: ' Normal ' }
+  })
+  await writeFile(FILE, partial)
+  const isolated = await import(pathToFileURL(outfile).href + '?partial')
+  const recovered = await isolated.getSettings()
+  ok(recovered.recentCwds.length === 8 && recovered.recentCwds.every((path) => oldPaths.includes(path)), '启动时过滤异常历史路径再限制最近目录数量')
+  ok(recovered.projects.some((p) => p.cwd === oldPaths[0] && p.name === '') && recovered.projects.some((p) => p.cwd === oldPaths[1] && p.name === 'Normal'), '项目名类型损坏时保留有效目录和其他名称')
+  ok(recovered.projects.some((p) => p.cwd === oldPaths[9]) && (await readFile(FILE, 'utf8')) === partial, '兼容旧项目列表中较早的目录，启动读取不改写文件')
   const legacy = JSON.stringify({ cwd: temp, desktopPet: { autoStart: true }, desktopPetModel: 'old/model', comfyui: { url: 'http://127.0.0.1:8188' }, comfyModel: 'old', railWidth: 200, toolOrder: ['todo'], liveThinking: true, temperatureByModel: { 'a/b': 2 }, profile: { name: '小研', avatarKind: 'icon', avatarValue: 'x', avatarHue: 120, signedIn: true } })
   await writeFile(FILE, legacy)
   const loadedLegacy = await getSettings()

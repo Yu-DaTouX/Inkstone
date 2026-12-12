@@ -59,7 +59,7 @@ export function dropDraft(drafts: PreviewDrafts, abs: string): PreviewDrafts {
 export function dropCleanDrafts(drafts: PreviewDrafts, keep: (abs: string) => boolean): PreviewDrafts {
   let next: Map<string, PreviewDraft> | null = null
   for (const [abs, draft] of drafts) {
-    if (draftIsDirty(draft) || keep(abs)) continue
+    if (draft.saving || draftIsDirty(draft) || keep(abs)) continue
     next ??= new Map(drafts)
     next.delete(abs)
   }
@@ -68,6 +68,6 @@ export function dropCleanDrafts(drafts: PreviewDrafts, keep: (abs: string) => bo
 
 export function unsavedDraftPaths(drafts: PreviewDrafts): string[] {
   const paths: string[] = []
-  for (const [abs, draft] of drafts) if (draftIsDirty(draft)) paths.push(abs)
+  for (const [abs, draft] of drafts) if (draft.saving || draftIsDirty(draft)) paths.push(abs)
   return paths.sort()
 }

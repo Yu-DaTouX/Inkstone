@@ -84,7 +84,7 @@ export function createAuxWindows(host: AuxHost): AuxWindows {
   const showQuickAsk = (): void => {
     quickAskState = quickAskReducer(quickAskState, { type: 'show' })
     ensureQuickAsk().show()
-    pushQuickAsk({ kind: 'show' })
+    pushQuickAsk({ kind: 'show', submitting: quickAskState.submitting })
   }
 
   const hideQuickAsk = (): void => {

@@ -44,7 +44,7 @@ function QuickAskApp(): ReactElement {
     const off = bridge.onPush((msg: AuxPush) => {
       if (msg.ch !== 'quick-ask') return
       if (msg.payload.kind === 'show') {
-        setSubmitting(false)
+        setSubmitting(msg.payload.submitting)
         setError(null)
         loadState()
         requestAnimationFrame(focusInput)
@@ -97,7 +97,9 @@ function QuickAskApp(): ReactElement {
         expand
       }
       const result = await bridge.quickAsk.submit(payload)
-      if (!result.ok) {
+      if (result.ok) {
+        setPrompt((current) => current === prompt ? '' : current)
+      } else {
         setSubmitting(false)
         setError(result)
       }

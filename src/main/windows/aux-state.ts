@@ -26,7 +26,8 @@ export function quickAskReducer(state: QuickAskWindowState, action: QuickAskActi
     case 'show':
       return { ...state, visible: true, errorCode: null, errorMessage: null }
     case 'hide':
-      return { ...state, visible: false, submitting: false }
+      // Blur and Escape hide the window; neither cancels the pending host request.
+      return { ...state, visible: false }
     case 'submit-start':
       return { ...state, submitting: true, errorCode: null, errorMessage: null }
     case 'submit-ok':

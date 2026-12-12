@@ -1391,6 +1391,7 @@ function requestExit(options: { relaunch?: boolean; source?: string; installUpda
 
   const task: Promise<ExitResult> = (async (): Promise<ExitResult> => {
     const activity = quitActivity()
+    const unsavedAtPrompt = new Set(unsavedFiles.paths())
     const reasons = quitReasons(activity)
     if (options.installUpdate && reasons.length > 0) return { action: 'cancelled' }
     let choice = probeExitChoice()
@@ -1403,7 +1404,7 @@ function requestExit(options: { relaunch?: boolean; source?: string; installUpda
           message: prompt.message,
           detail: prompt.detail,
           buttons: prompt.buttons,
-          defaultId: 1,
+          defaultId: prompt.defaultId,
           cancelId: 0,
           noLink: true
         })
@@ -1412,7 +1413,7 @@ function requestExit(options: { relaunch?: boolean; source?: string; installUpda
         reportMainError('quit-dialog', error)
       }
     }
-    if (!choice) choice = 'save'
+    if (!choice) choice = unsavedAtPrompt.size ? 'cancel' : 'save'
     if (choice === 'cancel') return { action: 'cancelled' }
     try {
       await runners?.flushQueuesBeforeExit()
@@ -1423,6 +1424,7 @@ function requestExit(options: { relaunch?: boolean; source?: string; installUpda
     }
 
     if (options.installUpdate && quitReasons(quitActivity()).length > 0) return { action: 'cancelled' }
+    if (unsavedFiles.paths().some((path) => !unsavedAtPrompt.has(path))) return { action: 'cancelled' }
     isQuitting = true
     exitReason = choice === 'save' ? 'user-save-and-exit' : 'user-interrupt-exit'
     const mode = choice === 'save' ? 'save' : 'interrupt'

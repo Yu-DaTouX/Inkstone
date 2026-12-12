@@ -13,6 +13,7 @@ const root = await mkdtemp(join(tmpdir(), 'yan-preview-drafts-'))
 const sourceOf = (relative) => fileURLToPath(new URL(relative, import.meta.url)).replaceAll('\\', '/')
 const outfile = join(root, 'preview-drafts.mjs')
 const d = await importTestFile(sourceOf('../src/renderer/src/features/preview/preview-drafts.ts'), outfile)
+const { previewDraftStore } = await importTestFile(sourceOf('../src/renderer/src/features/preview/preview-draft-store.ts'), join(root, 'preview-store.mjs'))
 
 const A = 'C:/p/a.md'
 const B = 'C:/p/b.md'
@@ -86,6 +87,58 @@ await check('保存失败按原因归类：守卫拒绝、权限、其他带原�
   assert.deepEqual(d.draftSaveFailure('failed', '保存时目标目录已不可用'), { kind: 'other', detail: '保存时目标目录已不可用' })
   assert.deepEqual(d.draftSaveFailure('failed', '  '), { kind: 'other', detail: undefined })
   assert.deepEqual(d.draftSaveFailure('failed'), { kind: 'other', detail: undefined })
+})
+
+await check('内联栏卸载/重开保留脏稿和原始哈希；同一路径不同归属隔离且不误报已保存', () => {
+  const reports = []
+  globalThis.window = { yan: { reportUnsavedFiles: async (paths) => reports.push(paths) } }
+  try {
+    const first = previewDraftStore('one')
+    const hide = first.subscribe(() => {})
+    first.update((drafts) => d.putDraft(drafts, d.loadedDraft(A, 'disk', 'hash')))
+    first.update((drafts) => d.putDraft(drafts, d.loadedDraft(B, 'clean', 'other')))
+    first.update((drafts) => edited(drafts, A, 'local'))
+    hide()
+    const other = previewDraftStore('two')
+    const closeOther = other.subscribe(() => {})
+    assert.equal(other.getSnapshot().size, 0)
+    other.update((drafts) => edited(d.putDraft(drafts, d.loadedDraft(A, 'disk', 'hash')), A, 'other edit'))
+    const remount = previewDraftStore('one')
+    const close = remount.subscribe(() => {})
+    assert.equal(remount.getSnapshot().get(A).text, 'local')
+    assert.equal(remount.getSnapshot().get(A).hash, 'hash')
+    assert.equal(remount.getSnapshot().has(B), false)
+    remount.update((drafts) => d.dropDraft(drafts, A))
+    close()
+    assert.deepEqual(reports, [[A]])
+    other.update((drafts) => d.dropDraft(drafts, A))
+    closeOther()
+    assert.deepEqual(reports, [[A], []])
+  } finally {
+    delete globalThis.window
+  }
+})
+
+await check('保存跨卸载：成功释放；失败和发送后继续输入的内容不消失', () => {
+  for (const mode of ['saved', 'failure', 'edited-while-saving']) {
+    const store = previewDraftStore(mode)
+    const unmount = store.subscribe(() => {})
+    store.update((drafts) => d.putDraft(drafts, { ...d.loadedDraft(A, 'disk', 'hash'), text: 'sent', saving: true }))
+    if (mode === 'edited-while-saving') store.update((drafts) => edited(drafts, A, 'disk'))
+    unmount()
+    assert.deepEqual(d.unsavedDraftPaths(store.getSnapshot()), [A])
+    const remount = previewDraftStore(mode)
+    store.update((drafts) => d.patchDraft(drafts, A, (v) => mode === 'failure'
+      ? { ...v, saving: false, failed: true }
+      : { ...v, saving: false, original: 'sent', hash: 'h2' }))
+    if (mode === 'saved') assert.equal(remount.getSnapshot().size, 0)
+    else {
+      const current = remount.getSnapshot().get(A)
+      assert.equal(current.text, mode === 'failure' ? 'sent' : 'disk')
+      assert.equal(d.draftIsDirty(current), true)
+      remount.update((drafts) => d.dropDraft(drafts, A))
+    }
+  }
 })
 
 process.stdout.write(`\n${report.pass} 通过，${report.fail} 失败\n`)
