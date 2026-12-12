@@ -98,6 +98,9 @@ process.stdout.write('\n▌决策卡结局：取下一轮结论首句或状态\n
     reply('做了一半', { id: 'a4', terminalReason: 'stopped' })
   ]
   const outcomes = decisionOutcomes(turns)
+  let readCount = 0
+  const lazy = decisionOutcomes([turns[1], turns[2], { ...turns[3], get segments() { readCount++; return turns[3].segments } }])
+  ok(!readCount && lazy.get('a1')?.state === 'done' && readCount > 0, '离屏结论按需解析')
   ok(outcomes.get('a1')?.state === 'done' && outcomes.get('a1').text === 'Inkstone 0.13.0 已公开发布，GitHub 上标为 Latest。', '已回复：结局取下一轮答复首句，去掉 Markdown 标记', outcomes.get('a1'))
   ok(outcomes.get('a2')?.state === 'running', '下一轮还在跑：结局为进行中', outcomes.get('a2'))
   ok(outcomes.get('a3')?.state === 'stopped', '下一轮被中止：结局为已中止', outcomes.get('a3'))

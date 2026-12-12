@@ -115,6 +115,10 @@ function paragraphsOf(message: object, text: string): readonly string[] {
 }
 
 export function splitParagraphs(text: string): string[] {
+  if (!text.includes('\n')) {
+    const paragraph = text.trim()
+    return paragraph ? [paragraph] : []
+  }
   const out: string[] = []
   let buf: string[] = []
   let fence: { char: string; length: number } | null = null

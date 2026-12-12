@@ -59,7 +59,8 @@ export function AnimatedHeight({ holdHeight = false, className, style, children,
         second = requestClockFrame(measure)
       })
     }
-    measureAfterPaint()
+    // The initial ResizeObserver delivery measures after layout. A synchronous
+    // read on every row mount forces layout of the whole transcript first.
     const observer = new ResizeObserver(measureAfterPaint)
     observer.observe(element)
     return () => {

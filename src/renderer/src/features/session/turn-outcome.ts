@@ -32,10 +32,11 @@ function plainOf(block: string): string {
 }
 
 export function splitDecision(text: string): ReplyDecision | null {
-  const trimmed = text.replace(/\s+$/, '')
+  const trimmed = text.trimEnd()
   if (!trimmed) return null
-  const breaks = [...trimmed.matchAll(/\n[ \t]*\n/g)]
-  const cut = breaks.length ? breaks[breaks.length - 1].index! : -1
+  if (!QUESTION.test(trimmed.slice(-DECISION_MAX_CHARS))) return null
+  let cut = -1
+  for (const match of trimmed.matchAll(/\n[ \t]*\n/g)) cut = match.index
   const question = (cut < 0 ? trimmed : trimmed.slice(cut)).trim()
   const body = cut < 0 ? '' : trimmed.slice(0, cut).trim()
   if (!question || question.length > DECISION_MAX_CHARS) return null
@@ -155,8 +156,8 @@ function outcomeOf(turn: AssistantTurn): DecisionOutcome | null {
   return outcome
 }
 
-export function decisionOutcomes(turns: readonly Turn[]): Map<string, DecisionOutcome> {
-  const outcomes = new Map<string, DecisionOutcome>()
+export function decisionOutcomes(turns: readonly Turn[]): Pick<Map<string, DecisionOutcome>, 'get' | 'has'> {
+  const replies = new Map<string, AssistantTurn>()
   turns.forEach((turn, index) => {
     if (turn.kind !== 'assistant' || turns[index + 1]?.kind !== 'user') return
     let next: AssistantTurn | null = null
@@ -165,10 +166,14 @@ export function decisionOutcomes(turns: readonly Turn[]): Map<string, DecisionOu
       if (later.kind === 'user') break
       if (later.kind === 'assistant') next = later
     }
-    const outcome = next ? outcomeOf(next) : null
-    if (outcome) outcomes.set(turn.id, outcome)
+    if (next) replies.set(turn.id, next)
   })
-  return outcomes
+  // Virtual rows only need the follow-up summary when they mount.
+  const get = (id: string): DecisionOutcome | undefined => {
+    const next = replies.get(id)
+    return next ? outcomeOf(next) ?? undefined : undefined
+  }
+  return { get, has: (id) => get(id) !== undefined }
 }
 
 function samePath(a: string, b: string): boolean {

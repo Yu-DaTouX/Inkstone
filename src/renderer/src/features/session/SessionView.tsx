@@ -442,6 +442,13 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
       width: hostRef.current?.querySelector<HTMLElement>('.v3-stream')?.clientWidth ?? hostRef.current?.clientWidth ?? 0
     }))
   }, [identity, virtual, remountKey])
+  const estimatedRowHeight = useMemo(() => {
+    if (!virtual) return VIRTUAL_ITEM_SIZE_PX
+    // Keep the first layout small when the typical reply fills several screens.
+    const sample = renderTurnsRef.current.slice(-32)
+    const large = sample.filter(item => item.kind === 'assistant' && (item.response?.text.length ?? 0) > 8192)
+    return large.length >= 8 ? 1200 : VIRTUAL_ITEM_SIZE_PX
+  }, [identity, virtual, remountKey, switchLoading])
   useLayoutEffect(() => {
     const handle = vlistRef.current
     const box = hostRef.current?.querySelector<HTMLElement>('.v3-stream')
@@ -1259,13 +1266,13 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
             data={renderTurns}
             className="v3-stream"
             bufferSize={wideBuffer && !narrowBuffer ? VIRTUAL_BUFFER_PX : VIRTUAL_BUFFER_NARROW_PX}
-            itemSize={VIRTUAL_ITEM_SIZE_PX}
+            itemSize={estimatedRowHeight}
             keepMounted={retainedIndices}
             cache={measurementCache}
             onScroll={onVirtualScroll}
           >
             {(item, index) => flightRef.current?.skim && !flightRef.current.real.has(index) && !selectedIndices?.includes(index) ? (
-              <div key={`${identity}|${turnKey(item.id)}`} className="v3-stream-skim" data-row={index} style={{ height: vlistRef.current?.getItemSize(index) ?? VIRTUAL_ITEM_SIZE_PX }} aria-hidden />
+              <div key={`${identity}|${turnKey(item.id)}`} className="v3-stream-skim" data-row={index} style={{ height: vlistRef.current?.getItemSize(index) ?? estimatedRowHeight }} aria-hidden />
             ) : (
               <div key={`${identity}|${turnKey(item.id)}`} data-row={index} className={`v3-stream-row${index === 0 ? ' v3-stream-row--head' : ''}${index === frame.renderTurns.length - 1 ? ' v3-stream-row--tail' : ''}`}>
                 {isPending(item) ? <PendingRunNotice /> : <TurnView turn={item} toolTarget={locatedTool?.identity === identity && locatedTool.turnId === item.id ? locatedTool : null} sessionId={view.sessionId} rewindOwner={rewindOwner} branchPager={frame.branchPager} subagentScope={frame.subagentScope} readOnly={readOnly} streaming={item.kind === 'assistant' && item.streaming} tail={item === frame.renderTurns.at(-1)} answer={frame.answers.get(item.id)} outcome={frame.outcomes.get(item.id)} />}

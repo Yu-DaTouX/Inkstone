@@ -536,6 +536,14 @@ const LEAD_MAX_CHARS = 32
 
 function MarkdownParagraph({ node, children, align }: { node?: HastNode; children?: ReactNode; align?: string }): JSX.Element {
   const textAlign = align === 'center' || align === 'right' || align === 'left' ? align : undefined
+  // Chromium repeatedly scans the rest of an unbroken token for overflow-wrap.
+  // Localize the line breaking override to those tokens, keeping prose intact.
+  if (typeof children === 'string' && children.length >= 1024) {
+    const parts = children.split(/([A-Za-z0-9+/=]{1024,})/g)
+    if (parts.length > 1) children = parts.map((part, index) => index % 2
+      ? <span key={index} style={{ lineBreak: 'anywhere', overflowWrap: 'normal' }}>{part}</span>
+      : part)
+  }
   return <p style={textAlign ? { textAlign } : undefined} data-lead={isLeadParagraph(node) ? '' : undefined}>{children}</p>
 }
 
