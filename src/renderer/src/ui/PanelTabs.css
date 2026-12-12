@@ -180,10 +180,10 @@
     z-index: var(--z-drawer);
     background: var(--scrim);
   }
-  .ui-sheet-overlay[data-entering] {
+  .ui-sheet-overlay:not(.ui-sheet-overlay--retained)[data-open] {
     animation: ui-fade-in var(--dur-sheet) var(--ease);
   }
-  .ui-sheet-overlay[data-exiting] {
+  .ui-sheet-overlay:not(.ui-sheet-overlay--retained)[data-ending-style] {
     animation: ui-fade-out var(--dur-sheet) var(--ease);
   }
   .ui-sheet {
@@ -200,10 +200,10 @@
     box-shadow: var(--shadow-lg);
     outline: none;
   }
-  .ui-sheet[data-entering] {
+  .ui-sheet:not(.ui-sheet--retained)[data-open] {
     animation: ui-sheet-in var(--dur-sheet) var(--ease);
   }
-  .ui-sheet[data-exiting] {
+  .ui-sheet:not(.ui-sheet--retained)[data-ending-style] {
     animation: ui-sheet-out var(--dur-sheet) var(--ease);
   }
   .ui-sheet__dialog {
@@ -212,6 +212,13 @@
     flex-direction: column;
     min-height: 0;
     outline: none;
+  }
+  /* 收起后 Base UI 会加 hidden，这里仍保持布局，只用 visibility 藏起来，里面的预览和终端不受影响 */
+  .ui-sheet-overlay--retained[hidden] {
+    display: block;
+  }
+  .ui-sheet--retained[hidden] {
+    display: flex;
   }
   .ui-sheet-overlay--retained {
     --ui-sheet-ms: var(--dur-sheet);
@@ -251,10 +258,10 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .ui-sheet[data-entering],
-    .ui-sheet[data-exiting],
-    .ui-sheet-overlay[data-entering],
-    .ui-sheet-overlay[data-exiting] {
+    .ui-sheet[data-open],
+    .ui-sheet[data-ending-style],
+    .ui-sheet-overlay[data-open],
+    .ui-sheet-overlay[data-ending-style] {
       animation: none;
     }
   }
