@@ -3,7 +3,7 @@ import { formatDuration } from '../../../../shared/duration'
 import type { TurnSegment } from '../../../../shared/turns'
 import type { UIToolCall } from '../../../../shared/ipc'
 import { useT } from '../../i18n'
-import { BareButton, Focusable, Tooltip, TooltipTrigger } from '../../ui'
+import { BareButton, Tooltip, TooltipTrigger } from '../../ui'
 import { ArrowUpRight } from '../../ui/icons'
 import { openTurnTrace } from '../workbench/trace-navigation'
 import { lastProcessFailure, processOperations, processStrip, stripEntryAt } from './process-strip'
@@ -43,7 +43,7 @@ export function TurnOperationTimeline({ actions, segments, messageId }: { action
           setHovered(null)
           openTurnTrace(messageId)
         }}>{visuals}</BareButton>
-      ) : <Focusable><span tabIndex={-1} className="v3-operation-trigger" data-sum="">{visuals}</span></Focusable>}
+      ) : <span tabIndex={-1} className="v3-operation-trigger" data-sum="">{visuals}</span>}
       {entry ? (
         <Tooltip placement="top start" variant="card" className="v3-operation-tooltip" data-testid="v3-operation-entry">
           <OperationHover call={entry.call} kind={entry.kind} approvalWait={entry.approvalWait} ms={entry.recordedMs} />

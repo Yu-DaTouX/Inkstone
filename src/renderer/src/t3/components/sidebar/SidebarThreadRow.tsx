@@ -29,7 +29,7 @@ import {
 import { useT, type MessageKey, type TFunc } from "../../../i18n";
 import { useSessionDrag } from "../../../features/sidebar/session-drag";
 import { cx } from "../../../ui/cx";
-import { BareButton, Badge, Focusable, Kbd, TooltipTrigger, Tooltip, TooltipHint } from "../../../ui";
+import { BareButton, Badge, Kbd, TooltipTrigger, Tooltip, TooltipHint } from "../../../ui";
 import { Menu, MenuItem, MenuPopup } from "../../../ui-coss/menu";
 import { useAnchoredPopover } from "../../../ui-coss/popover";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
@@ -418,9 +418,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
 
   const draftIndicator = view.hasUnsentDraft ? (
     <TooltipTrigger>
-      <Focusable excludeFromTabOrder><span role="img" aria-label={t("sidebar.t3.unsentDraft")} data-testid={`sidebar-draft-indicator-${view.threadKey}`} className="t3-thread-row__draft-mark">
+      <span role="img" aria-label={t("sidebar.t3.unsentDraft")} data-testid={`sidebar-draft-indicator-${view.threadKey}`} className="t3-thread-row__draft-mark">
         <SquarePen aria-hidden className="t3-icon--xs" />
-      </span></Focusable>
+      </span>
       <Tooltip><TooltipHint label={t("sidebar.t3.unsentDraft")} /></Tooltip>
     </TooltipTrigger>
   ) : null;
@@ -580,7 +580,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
     >
       <TooltipTrigger isDisabled={isDragging || rowDragging} delay={THREAD_HOVER_OPEN_DELAY_MS}>
-        <Focusable excludeFromTabOrder>
             <div
               role="treeitem"
               tabIndex={-1}
@@ -762,7 +761,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           )}
           {view.jumpLabel !== null ? <JumpHintBadge label={view.jumpLabel} /> : null}
             </div>
-        </Focusable>
         {hoverCard}
       </TooltipTrigger>
     </li>

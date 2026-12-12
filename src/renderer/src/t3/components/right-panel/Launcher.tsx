@@ -1,6 +1,6 @@
 import { type DOMAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactElement, useEffect, useEffectEvent, useId, useState } from 'react'
 import { useOptionalT } from '@/i18n'
-import { Focusable, Kbd, Tooltip, TooltipHint, TooltipTrigger } from '../../../ui'
+import { Kbd, Tooltip, TooltipHint, TooltipTrigger } from '../../../ui'
 import { cx } from '@/ui/cx'
 import { type LauncherAction, launcherSections } from './model'
 import './Launcher.css'
@@ -32,7 +32,7 @@ export function surfaceShortcutTargetsTypingContext(
 export function DisabledReasonTooltip(props: { reason: string; trigger: ReactElement<DOMAttributes<HTMLElement>, string> }) {
   return (
     <TooltipTrigger>
-      <Focusable>{props.trigger}</Focusable>
+      {props.trigger}
       <Tooltip placement="top">
         <TooltipHint label={props.reason} />
       </Tooltip>
