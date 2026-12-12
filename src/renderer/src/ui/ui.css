@@ -1202,22 +1202,6 @@
     border-radius: var(--r-full);
     corner-shape: round;
   }
-  .ui-separator {
-    border: none;
-    background: var(--line);
-  }
-  .ui-separator:not([aria-orientation='vertical']) {
-    width: 100%;
-    height: 1px;
-    margin: 0;
-  }
-  .ui-separator[aria-orientation='vertical'] {
-    align-self: stretch;
-    width: 1px;
-    height: auto;
-    margin: 0 var(--s-4);
-  }
-
   @keyframes ui-spin {
     to {
       transform: rotate(360deg);
