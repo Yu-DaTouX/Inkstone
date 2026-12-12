@@ -165,10 +165,38 @@
   }
 
   .sa-composer-input {
+    width: 100%;
+    min-width: 0;
     min-height: 0;
     max-height: 160px;
+    padding: var(--s-4) var(--s-8);
+    border: 1px solid var(--line2);
+    border-radius: var(--r-md);
+    background: var(--surface);
+    color: var(--fg);
+    font: var(--t-body) / var(--t-body-lh) var(--font-ui);
     resize: none;
     field-sizing: content;
+    transition:
+      border-color var(--dur-fast) var(--ease),
+      box-shadow var(--dur-fast) var(--ease);
+  }
+
+  .sa-composer-input::placeholder {
+    color: var(--fg3);
+  }
+
+  .sa-composer-input:focus {
+    outline: none;
+  }
+
+  .sa-composer-input:focus-visible {
+    border-color: var(--accent);
+    box-shadow: var(--ring-field);
+  }
+
+  .sa-composer-input:disabled {
+    opacity: 0.4;
   }
 
   .sa-composer-input:placeholder-shown {

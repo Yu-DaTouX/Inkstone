@@ -1,7 +1,7 @@
 import { useState, type JSX, type KeyboardEvent } from 'react'
 import { ArrowUp } from '../../ui/icons'
 import { useT } from '../../i18n'
-import { IconButton, Notice, TextArea } from '../../ui'
+import { IconButton, Notice } from '../../ui'
 import type { SubagentRun } from '../../../../shared/ipc'
 import { subagentComposerMode } from './subagent-composer'
 
@@ -58,17 +58,18 @@ export function SubagentComposer({ run }: { run: SubagentRun }): JSX.Element | n
   return (
     <div className="sa-composer" data-mode={mode} data-testid="v3-subagent-composer">
       <div className="sa-composer-box" title={text ? undefined : placeholder} onKeyDown={onKeyDown}>
-        <TextArea
-          aria-label={placeholder}
-          placeholder={shortPlaceholder}
-          rows={1}
-          value={text}
-          isDisabled={sending}
-          onChange={setText}
-          className="sa-composer-field"
-          textAreaClassName="sa-composer-input"
-          data-testid="v3-subagent-composer-input"
-        />
+        {/* 子代理的消息输入框属于消息流输入框，保持原样，不换 coss 外观 */}
+        <div className="ui-field sa-composer-field" data-testid="v3-subagent-composer-input" data-disabled={sending || undefined}>
+          <textarea
+            className="sa-composer-input"
+            aria-label={placeholder}
+            placeholder={shortPlaceholder}
+            rows={1}
+            value={text}
+            disabled={sending}
+            onChange={(event) => setText(event.target.value)}
+          />
+        </div>
         <IconButton
           size="sm"
           variant="secondary"

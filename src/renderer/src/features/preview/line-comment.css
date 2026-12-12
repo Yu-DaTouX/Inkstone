@@ -27,7 +27,7 @@
   }
 
   .v3-line-comment-input {
-    min-height: 0;
+    --ui-textarea-min-h: 0;
   }
 
   .v3-line-comment-foot {

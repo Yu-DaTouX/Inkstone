@@ -5,8 +5,6 @@ import {
   Button,
   Dialog,
   IconButton,
-  Input,
-  Label,
   Menu,
   MenuItem,
   Tab,
@@ -14,7 +12,6 @@ import {
   TabPanel,
   TabPanels,
   Tabs,
-  Text,
   TextField
 } from './index'
 import tokens from '../design/tokens.json'
@@ -87,20 +84,9 @@ export const TextFieldStates: Story = {
   name: 'TextField · 状态',
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)', maxWidth: 360 }}>
-      <TextField>
-        <Label>会话标题</Label>
-        <Input placeholder="未命名会话" />
-        <Text slot="description">改名只影响本地记录。</Text>
-      </TextField>
-      <TextField isDisabled>
-        <Label>模型 ID</Label>
-        <Input defaultValue="commandcode/deepseek/deepseek-v4.1-flash" />
-      </TextField>
-      <TextField isInvalid isRequired>
-        <Label>工作目录</Label>
-        <Input defaultValue="E:/work/old" />
-        <Text slot="errorMessage">路径不存在。</Text>
-      </TextField>
+      <TextField label="会话标题" placeholder="未命名会话" description="改名只影响本地记录。" />
+      <TextField label="模型 ID" isDisabled defaultValue="commandcode/deepseek/deepseek-v4.1-flash" />
+      <TextField label="工作目录" isInvalid isRequired defaultValue="E:/work/old" errorMessage="路径不存在。" />
     </div>
   )
 }

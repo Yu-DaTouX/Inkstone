@@ -9,15 +9,13 @@
 @layer primitives {
   .ui-btn[data-focus-visible],
 .ui-icon-btn[data-focus-visible],
-.ui-input[data-focus-visible],
-.ui-textarea[data-focus-visible],
 .ui-select__trigger[data-focus-visible],
 .ui-tab[data-focus-visible],
 .ui-tabpanel[data-focus-visible] {
     outline: none;
     box-shadow: var(--ring-focus);
   }
-  :is(.ui-btn, .ui-input, .ui-textarea, .ui-select__trigger):is([data-focus-visible], :focus-visible):not([data-invalid], [aria-invalid='true']) {
+  :is(.ui-btn, .ui-select__trigger):is([data-focus-visible], :focus-visible):not([data-invalid], [aria-invalid='true']) {
     border-color: var(--accent);
     box-shadow: var(--ring-field);
   }
@@ -314,66 +312,16 @@
     font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
     color: var(--fail-t);
   }
-  .ui-input,
+  /* 多行文本框的最小高度；业务样式改这个变量即可（coss Textarea 读它） */
   .ui-textarea {
-    width: 100%;
-    min-width: 0;
-    padding: 0 var(--s-8);
-    border: 1px solid var(--line2);
-    border-radius: var(--r-md);
-    background: var(--surface);
-    color: var(--fg);
-    font: var(--t-body) / var(--t-body-lh) var(--font-ui);
-    transition:
-      border-color var(--dur-fast) var(--ease),
-      box-shadow var(--dur-fast) var(--ease);
+    --ui-textarea-min-h: 64px;
   }
-  .ui-input {
-    height: var(--size-btn);
-  }
-  .ui-textarea {
-    padding: var(--s-4) var(--s-8);
-    min-height: 64px;
-    resize: none;
-    field-sizing: content;
-  }
-  .ui-field--sm :is(.ui-input, .ui-textarea) {
-    font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
-  }
-  .ui-input::placeholder,
-  .ui-textarea::placeholder {
-    color: var(--fg3);
-  }
-  .ui-input:focus,
-  .ui-textarea:focus {
-    outline: none;
-  }
-  .ui-input[data-disabled],
-  .ui-textarea[data-disabled],
-  .ui-field[data-disabled] {
+  /* coss 文本框自己会变淡，这里只让标签和说明跟着淡，避免叠两层 */
+  .ui-field[data-disabled]:not(:has(> :is([data-slot='input-control'], [data-slot='textarea-control'], [data-slot='input-group']))) {
     opacity: 0.4;
   }
-  .ui-input[data-invalid],
-  .ui-textarea[data-invalid] {
-    border-color: var(--fail);
-  }
-  .ui-search__box {
-    position: relative;
-    display: flex;
-    align-items: center;
-    border-radius: var(--r-md);
-  }
-  .ui-search__icon {
-    position: absolute;
-    left: var(--s-6);
-    color: var(--fg3);
-    pointer-events: none;
-  }
-  .ui-search__input {
-    padding-left: calc(var(--s-6) + var(--size-icon) + var(--s-4));
-  }
-  .ui-search--sm .ui-search__input {
-    height: var(--size-btn-sm);
+  .ui-field[data-disabled]:has(> :is([data-slot='input-control'], [data-slot='textarea-control'], [data-slot='input-group'])) > :is(.ui-field__label, .ui-field__desc) {
+    opacity: 0.64;
   }
 
   .ui-checkbox,

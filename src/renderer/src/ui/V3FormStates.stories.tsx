@@ -3,9 +3,6 @@ import { matrixParameters } from './story-matrix'
 import {
   Checkbox,
   CheckboxGroup,
-  FieldError,
-  Input,
-  Label,
   ListBoxItem,
   Radio,
   RadioGroup,
@@ -13,7 +10,6 @@ import {
   SegmentedControl,
   Select,
   Switch,
-  Text,
   TextArea,
   TextField
 } from './index'
@@ -179,21 +175,9 @@ export const CustomFieldComposition: Story = {
   ),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)', maxWidth: 360 }}>
-      <TextField name="custom-title">
-        <Label>自定义标题字段</Label>
-        <Input placeholder="用构建块自己拼" />
-        <Text slot="description">描述与错误都由调用方放位。</Text>
-        <FieldError>这里显示校验错误。</FieldError>
-      </TextField>
-      <TextField name="custom-invalid" isInvalid isRequired>
-        <Label>必填且错误</Label>
-        <Input defaultValue="" />
-        <FieldError>标题不能为空。</FieldError>
-      </TextField>
-      <TextField name="custom-disabled" isDisabled>
-        <Label>禁用字段</Label>
-        <Input defaultValue="只读的原始值" />
-      </TextField>
+      <TextField name="custom-title" label="自定义标题字段" placeholder="用构建块自己拼" description="描述与错误都由调用方放位。" />
+      <TextField name="custom-invalid" isInvalid isRequired label="必填且错误" defaultValue="" errorMessage="标题不能为空。" />
+      <TextField name="custom-disabled" isDisabled label="禁用字段" defaultValue="只读的原始值" />
     </div>
   )
 }

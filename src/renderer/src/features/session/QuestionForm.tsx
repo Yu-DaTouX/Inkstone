@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { useT } from '../../i18n'
 import { QUESTION_PLAIN_KEY, type QuestionField } from '../../../../shared/question-form'
-import { Button, Input, Slider, TextArea, TextField } from '../../ui'
+import { Button, Slider, TextArea, TextField } from '../../ui'
 import { CardActions } from '../../ui/Card'
 import { CheckIcon } from '../../ui/icons'
 import { clearComposerText, readComposerText, setComposerFormAnswer } from './question-composer'
@@ -149,9 +149,11 @@ export function QuestionForm({ fields, question, busy, submitLabel, onSubmit, on
                   isInvalid={bad}
                   aria-describedby={describedBy}
                   onChange={(text) => set(f.name, text)}
-                >
-                  <Input className="ui-input" autoComplete="off" spellCheck={false} placeholder={f.placeholder} data-testid="v3-question-secret" />
-                </TextField>
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={f.placeholder}
+                  inputProps={{ 'data-testid': 'v3-question-secret' }}
+                />
                 <div className="v3-qsecret-foot">
                   <span>{t('qf.secretHint')}</span>
                   {f.detected ? <Button size="xs" variant="ghost" isDisabled={busy} onPress={() => setPlain((prev) => [...prev, f.name])} data-testid="v3-question-secret-plain">{t('qf.secretPlain')}</Button> : null}
@@ -171,9 +173,9 @@ export function QuestionForm({ fields, question, busy, submitLabel, onSubmit, on
                 isInvalid={bad}
                 aria-describedby={describedBy}
                 onChange={(text) => set(f.name, text)}
-              >
-                <Input className="ui-input" min={f.min} max={f.max} step={f.step} placeholder={f.placeholder} />
-              </TextField>
+                placeholder={f.placeholder}
+                inputProps={{ min: f.min, max: f.max, step: f.step }}
+              />
             )}
             {bad ? <span className="v3-qerror" id={errId} role="alert">{t('qf.required')}</span> : null}
           </div>
