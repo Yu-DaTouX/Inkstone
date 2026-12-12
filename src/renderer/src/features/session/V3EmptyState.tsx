@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type DragEvent, type JSX } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type JSX } from 'react'
 import { ChevronDown, Folder, GitBranch } from '../../ui/icons'
 import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
@@ -13,6 +13,7 @@ import { BareButton, Button, ListRow, MiniBars } from '../../ui'
 import { ProjectFavicon } from '../../t3/components/ProjectFavicon'
 import { compactNumber, useUsageStats } from '../usage/UsageOverview'
 import { NewSessionPicker } from '../sidebar/NewSessionPicker'
+import { BranchPicker } from '../changes/BranchPicker'
 import { importSessionBundles } from '../sidebar/session-import'
 import { isSessionBundleDrag } from '../composer/session-bundle-drag'
 import { WorktreeToggle } from '../composer/WorktreeToggle'
@@ -115,7 +116,7 @@ function useHomeProject(): HomeProject {
   }, [projects, projectNames, cwd])
 }
 
-function useHomeBranch(cwd: string): string | null {
+function useHomeBranch(cwd: string, refresh: number): string | null {
   const [held, setHeld] = useState<{ cwd: string; repo: GitRepoState | null | undefined }>(() => ({ cwd, repo: cwd ? knownRepo(cwd) : null }))
   useEffect(() => {
     const git = window.yan?.git
@@ -132,16 +133,32 @@ function useHomeBranch(cwd: string): string | null {
     return () => {
       alive = false
     }
-  }, [cwd])
+  }, [cwd, refresh])
   const repo = held.cwd === cwd ? held.repo : cwd ? knownRepo(cwd) : null
   return repo && !repo.detached ? repo.branch : null
 }
 
-function ProjectRow({ text, fresh, home }: { text: HomeText; fresh: boolean; home: HomeProject }): JSX.Element {
+interface ProjectRowProps {
+  text: HomeText
+  fresh: boolean
+  home: HomeProject
+  pickerOpen: boolean
+  setPickerOpen: (open: boolean) => void
+}
+
+function ProjectRow({ text, fresh, home, pickerOpen, setPickerOpen }: ProjectRowProps): JSX.Element {
   const [busy, setBusy] = useState(false)
-  const [pickerOpen, setPickerOpen] = useState(false)
-  const branch = useHomeBranch(home.cwd)
+  const [branchOpen, setBranchOpen] = useState(false)
+  const [branchTick, setBranchTick] = useState(0)
+  const branchRef = useRef<HTMLButtonElement | null>(null)
+  const branch = useHomeBranch(home.cwd, branchTick)
+  const refreshBranch = useCallback(() => setBranchTick((n) => n + 1), [])
+  useEffect(() => {
+    window.addEventListener('focus', refreshBranch)
+    return () => window.removeEventListener('focus', refreshBranch)
+  }, [refreshBranch])
   const { current, name } = home
+  const t = useT()
 
   const start = async (project: ProjectRecord): Promise<void> => {
     if (busy || project.id === current?.id) return
@@ -180,18 +197,39 @@ function ProjectRow({ text, fresh, home }: { text: HomeText; fresh: boolean; hom
         <ChevronDown size={12} className="v3-home-project-caret" aria-hidden />
       </Button>
       {branch ? (
-        <span className="v3-home-branch" title={branch} data-testid="v3-home-branch">
-          <GitBranch size={14} aria-hidden />
+        <Button
+          ref={branchRef}
+          variant="ghost"
+          size="sm"
+          className="v3-home-branch"
+          icon={<GitBranch size={14} aria-hidden />}
+          trailingIcon={<ChevronDown size={12} className="v3-home-project-caret" aria-hidden />}
+          aria-label={t('gitflow.branch.trigger', { branch })}
+          aria-haspopup="dialog"
+          aria-expanded={branchOpen}
+          title={branch}
+          onPress={() => setBranchOpen((open) => !open)}
+          data-testid="v3-home-branch"
+        >
           <span className="v3-home-branch-name">{branch}</span>
-        </span>
+        </Button>
       ) : null}
+      {branch && home.cwd ? <BranchPicker cwd={home.cwd} triggerRef={branchRef} isOpen={branchOpen} onOpenChange={setBranchOpen} onChanged={refreshBranch} /> : null}
       <WorktreeToggle />
       <NewSessionPicker open={pickerOpen} onOpenChange={setPickerOpen} onProject={(project) => void start(project)} />
     </div>
   )
 }
 
-function HomeTitle({ text, name, bars, fresh }: { text: HomeText; name: string; bars: boolean; fresh: boolean }): JSX.Element {
+interface HomeTitleProps {
+  text: HomeText
+  name: string
+  bars: boolean
+  fresh: boolean
+  onPickProject: () => void
+}
+
+function HomeTitle({ text, name, bars, fresh, onPickProject }: HomeTitleProps): JSX.Element {
   const stats = useUsageStats('all')
   const recent = stats?.heat.slice(-RECENT_DAYS) ?? []
   const values = Array.from({ length: RECENT_DAYS }, (_, i) => recent[i - (RECENT_DAYS - recent.length)]?.tokens ?? 0)
@@ -203,7 +241,9 @@ function HomeTitle({ text, name, bars, fresh }: { text: HomeText; name: string; 
         {name ? (
           <>
             {text.titleBefore}
-            <span className="v3-home-title-name">{name}</span>
+            <BareButton className="v3-home-title-name" aria-label={`${text.project} · ${name}`} aria-haspopup="dialog" onPress={onPickProject} data-testid="v3-home-title-project">
+              {name}
+            </BareButton>
             {text.titleAfter}
           </>
         ) : (
@@ -237,6 +277,7 @@ export function V3EmptyState(): JSX.Element {
   const project = useHomeProject()
   const [fresh] = useState(() => !homeSeen)
   const [dropping, setDropping] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
 
   useEffect(() => {
     homeSeen = true
@@ -281,7 +322,7 @@ export function V3EmptyState(): JSX.Element {
     <div className="v3-empty v3-empty-page" data-testid="v3-empty" data-dropping={dropping || undefined} data-bundle-drop onDragEnterCapture={onDragOver} onDragOverCapture={onDragOver} onDragLeaveCapture={onDragLeave} onDropCapture={onDrop}>
       {dropping ? <div className="v3-empty-drop" role="status" data-testid="v3-empty-drop">{home.dropImport}</div> : null}
       <div className="v3-home-gap" data-edge="top" aria-hidden="true" />
-      <HomeTitle text={home} name={project.name} bars={!landscape} fresh={fresh} />
+      <HomeTitle text={home} name={project.name} bars={!landscape} fresh={fresh} onPickProject={() => setPickerOpen(true)} />
       <div className="v3-home-gap" aria-hidden="true" />
       {awaiting.length > 0 ? (
         <section className="v3-empty-waiting" data-landscape-floor="" aria-label={waiting.waiting} data-testid="v3-empty-waiting">
@@ -303,7 +344,7 @@ export function V3EmptyState(): JSX.Element {
           ))}
         </section>
       ) : null}
-      <ProjectRow text={home} fresh={fresh} home={project} />
+      <ProjectRow text={home} fresh={fresh} home={project} pickerOpen={pickerOpen} setPickerOpen={setPickerOpen} />
     </div>
   )
 }
