@@ -22,7 +22,7 @@ import { pickImages, type PhotoDraft } from '../device'
 import { ModelPicker, thinkingLabel } from '../components/ModelPicker'
 import { RenameSheet } from '../components/RenameSheet'
 import type { RemoteModel, RemoteQueueOp, RemoteSessionChanges, RemoteSessionStats } from '../../../src/shared/remote-protocol'
-import { composerSendPlan, type SendChoice } from '../sessionActions'
+import { useComposer } from '../sessionOutbox'
 import { NOTICE_SHOW_MS, noticesFor } from '../activity'
 
 const REFRESH_WINDOW = 24
@@ -38,10 +38,6 @@ export function SessionScreen({
   title,
   onBack,
   onOpenArtifact,
-  draft,
-  onDraftChange,
-  photos,
-  onPhotosChange,
   showPending = true,
   tabletop,
   onToggleSidebar,
@@ -56,10 +52,6 @@ export function SessionScreen({
   title: string
   onBack: () => void
   onOpenArtifact: (artifact: { id: string; filename: string; mediaType: string; kind: string }) => void
-  draft: string
-  onDraftChange: (text: string) => void
-  photos: PhotoDraft[]
-  onPhotosChange: (photos: PhotoDraft[]) => void
   showPending?: boolean
   tabletop?: { top: number; gap: number }
   onToggleSidebar?: () => void
@@ -72,7 +64,7 @@ export function SessionScreen({
 }) {
   const p = usePalette()
   const bottomInset = useBottomInset()
-  const { client, questions, runners, sessions, projects, stream, onSessionEvent, onSessionLive, refresh, marksReady, markRead, unread, latestStats, notices } = useRemote()
+  const { client, outbox, questions, runners, sessions, projects, stream, onSessionEvent, onSessionLive, refresh, marksReady, markRead, unread, latestStats, notices } = useRemote()
   const [dismissedNotices, setDismissedNotices] = useState<ReadonlySet<string>>(() => new Set())
   const [noticeTick, setNoticeTick] = useState(0)
   const shownNotices = useMemo(() => noticesFor(notices, sessionId, Date.now(), dismissedNotices), [notices, sessionId, dismissedNotices, noticeTick])
@@ -103,9 +95,13 @@ export function SessionScreen({
   const [changes, setChanges] = useState<RemoteSessionChanges | null>(null)
   const insightAt = useRef(0)
   const detailSeen = useRef(false)
-  const [sending, setSending] = useState(false)
-  const [sendChoice, setSendChoice] = useState<SendChoice>('steer')
-  const [held, setHeld] = useState(false)
+  const composer = useComposer(outbox, sessionId)
+  const { draft: { text: draft, photos }, choice: sendChoice } = composer
+  const held = !!composer.pending?.held
+  const sending = !!composer.pending && !held
+  const locked = !!composer.pending
+  const onDraftChange = useCallback((text: string) => outbox.edit(sessionId, { text }), [outbox, sessionId])
+  const onPhotosChange = (next: PhotoDraft[]) => outbox.edit(sessionId, { photos: next })
   const [aborting, setAborting] = useState(false)
   const [voiceError, setVoiceError] = useState<string | null>(null)
   const [voicePhase, setVoicePhase] = useState<SpeechPhase>('idle')
@@ -132,7 +128,6 @@ export function SessionScreen({
   const [picking, setPicking] = useState(false)
   // Book/split panes leave ~220dp for the composer; leading chip icons would squeeze the model name to one letter.
   const [narrowComposer, setNarrowComposer] = useState(false)
-  const sendAttempt = useRef<{ text: string; key: string } | null>(null)
   const abortAttempt = useRef<{ runId: string; key: string } | null>(null)
   const runner = runners.find((entry) => entry.sessionId === sessionId)
   const runningRef = useRef(false)
@@ -378,38 +373,13 @@ export function SessionScreen({
     }
   }, [client, sessionId, load])
 
-  const send = async (): Promise<void> => {
-    const text = draft.trim()
-    if (!text && !photos.length) return
-    const plan = composerSendPlan({ running: !!runner?.running, compacting: !!runner?.compacting, choice: sendChoice })
-    if (plan.action === 'hold') { setHeld(true); setError(null); return }
-    setHeld(false)
-    setSending(true)
-    const fingerprint = `${text}\n${photos.map((photo) => photo.id).join(',')}`
-    const key = sendAttempt.current?.text === fingerprint ? sendAttempt.current.key : idempotencyKey()
-    sendAttempt.current = { text: fingerprint, key }
-    try {
-      await client.send(sessionId, text, key, photos.length ? photos.map(({ mimeType, data }) => ({ mimeType, data })) : undefined, plan.mode)
-      sendAttempt.current = null
-      onDraftChange('')
-      onPhotosChange([])
-      followBottom.current = true
-      void load()
-    } catch (err) {
-      if (!(err instanceof RemoteHttpError) || err.status !== 0) sendAttempt.current = null
-      setError(err instanceof RemoteHttpError ? err.message : pick('没发出去，请重试', 'Not sent. Try again.'))
-    } finally {
-      setSending(false)
-    }
-  }
-
-  const sendRef = useRef(send)
-  sendRef.current = send
+  const lastSent = useRef(composer.sent)
   useEffect(() => {
-    if (!held) return
-    if (!draft.trim() && !photos.length) { setHeld(false); return }
-    if (!runner?.compacting && stream === 'open' && !sending) void sendRef.current()
-  }, [draft, held, photos.length, runner?.compacting, sending, stream])
+    if (lastSent.current === composer.sent) return
+    lastSent.current = composer.sent
+    followBottom.current = true
+    void load()
+  }, [composer.sent, load])
 
   const editQueue = useCallback(async (op: RemoteQueueOp) => {
     await client.editQueue(sessionId, op)
@@ -417,7 +387,7 @@ export function SessionScreen({
   }, [client, load, sessionId])
 
   const addPhotos = async () => {
-    if (picking || sending || photos.length >= 4) return
+    if (picking || locked || photos.length >= 4) return
     if (model?.input && !model.input.includes('image')) { setError(pick('当前模型不支持图片，请先切换模型', 'This model does not support images. Switch models first.')); return }
     setPicking(true); setError(null)
     try { const selected = await pickImages(4 - photos.length); if (selected?.length) onPhotosChange([...photos, ...selected].slice(0, 4)) }
@@ -451,7 +421,7 @@ export function SessionScreen({
       />
       <View style={styles.flex}>
       {(loading || sending) && !runner?.running ? <View style={styles.loading}><GlyphSpinner /><Text style={[type.bodyMedium, { color: p.onSurfaceVariant }]}>{sending ? pick('正在发送', 'Sending') : pick('正在读取会话', 'Loading session')}</Text></View> : null}
-      {error ? <View accessibilityRole="alert" style={[styles.error, { backgroundColor: p.errorContainer }]}><Icon name="alert-circle" size={icon.sm} color={p.onErrorContainer} /><Text style={[type.bodyMedium, styles.flex, { color: p.onErrorContainer }]}>{error}</Text></View> : null}
+      {error || composer.error ? <View accessibilityRole="alert" style={[styles.error, { backgroundColor: p.errorContainer }]}><Icon name="alert-circle" size={icon.sm} color={p.onErrorContainer} /><Text style={[type.bodyMedium, styles.flex, { color: p.onErrorContainer }]}>{error || composer.error}</Text></View> : null}
       {shownNotices.map((notice) => <Pressable key={notice.id} accessibilityRole="button" accessibilityLiveRegion="polite" accessibilityHint={pick('点按关闭', 'Tap to dismiss')} onPress={() => setDismissedNotices((current) => new Set([...current, notice.id]))} android_ripple={ripple(p.onSurface)} style={[styles.notice, { backgroundColor: notice.level === 'error' ? p.errorContainer : notice.level === 'warning' ? p.tertiaryContainer : p.surfaceContainerHigh }]}><Icon name={notice.level === 'info' ? 'bell' : 'alert-circle'} size={icon.sm} color={notice.level === 'error' ? p.onErrorContainer : notice.level === 'warning' ? p.onTertiaryContainer : p.onSurfaceVariant} /><Text style={[type.bodyMedium, styles.flex, { color: notice.level === 'error' ? p.onErrorContainer : notice.level === 'warning' ? p.onTertiaryContainer : p.onSurfaceVariant }]}>{notice.message}</Text></Pressable>)}
       <FlatList
         ref={listRef}
@@ -513,7 +483,7 @@ export function SessionScreen({
       {tabletop && showPending && pending.length ? <ScrollView style={styles.deckQuestions} contentContainerStyle={{ gap: space[2], paddingHorizontal: space[3] }}>{pending.map((question) => <QuestionCard compact key={question.id} question={question} onAnswer={(answer, key) => client.answer(question.id, answer, key).finally(() => refresh())} />)}</ScrollView> : null}
       <View style={[styles.composer, { backgroundColor: p.surface, paddingBottom: Math.max(space[2], bottomInset) }]}>
         {awayFromBottom && unread.has(sessionId) ? <Button compact variant="secondary" label={pick('新回复 ↓', 'New reply ↓')} onPress={() => { followBottom.current = true; snapBottom(true); readLatest() }} style={{ alignSelf: 'center' }} /> : null}
-        {photos.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space[2] }}>{photos.map((photo, index) => <View key={photo.id} style={{ width: 72, height: 72 }}><Image accessibilityLabel={pick(`待发送图片 ${index + 1}`, `Pending image ${index + 1}`)} source={{ uri: `data:${photo.mimeType};base64,${photo.data}` }} style={{ width: 72, height: 72, borderRadius: radius.md }} /><Pressable disabled={sending} accessibilityLabel={pick(`移除图片 ${index + 1}`, `Remove image ${index + 1}`)} accessibilityRole="button" onPress={() => onPhotosChange(photos.filter((entry) => entry.id !== photo.id))} style={{ position: 'absolute', top: -4, right: -4, width: 44, height: 44, alignItems: 'flex-end', justifyContent: 'flex-start', padding: 3 }}><View style={{ backgroundColor: p.inverseSurface, borderRadius: 12, padding: 3 }}><Icon name="close" size={icon.sm} color={p.inverseOnSurface} /></View></Pressable></View>)}</View> : null}
+        {photos.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space[2] }}>{photos.map((photo, index) => <View key={photo.id} style={{ width: 72, height: 72 }}><Image accessibilityLabel={pick(`待发送图片 ${index + 1}`, `Pending image ${index + 1}`)} source={{ uri: `data:${photo.mimeType};base64,${photo.data}` }} style={{ width: 72, height: 72, borderRadius: radius.md }} /><Pressable disabled={locked} accessibilityLabel={pick(`移除图片 ${index + 1}`, `Remove image ${index + 1}`)} accessibilityRole="button" onPress={() => onPhotosChange(photos.filter((entry) => entry.id !== photo.id))} style={{ position: 'absolute', top: -4, right: -4, width: 44, height: 44, alignItems: 'flex-end', justifyContent: 'flex-start', padding: 3 }}><View style={{ backgroundColor: p.inverseSurface, borderRadius: 12, padding: 3 }}><Icon name="close" size={icon.sm} color={p.inverseOnSurface} /></View></Pressable></View>)}</View> : null}
         {tabletop && pending.length ? null : runner?.waiting || pending.length ? <ActivityLine state="wait" text={STATUS_TEXT.wait} /> : stream !== 'open' ? <ActivityLine state="offline" text={STATUS_TEXT[stream]} /> : runner?.compacting ? <ActivityLine state="run" text={held ? pick('正在压缩上下文，压缩完自动发送', 'Compacting context; your message will send when it finishes') : pick('正在压缩上下文', 'Compacting context')} /> : runner?.retry ? <ActivityLine state="run" text={pick(`模型请求失败，自动重试 ${runner.retry.attempt}/${runner.retry.maxAttempts}`, `Model request failed, retrying ${runner.retry.attempt}/${runner.retry.maxAttempts}`)} /> : null}
         {(todosLeft || subagents.length) && !(tabletop && pending.length) ? <Pressable accessibilityRole="button" accessibilityLabel={pick('查看计划与子代理', 'View plan and subagents')} disabled={!onOpenDetail} onPress={onOpenDetail} android_ripple={ripple(p.onSecondaryContainer)} style={[styles.strip, { backgroundColor: p.secondaryContainer }]}>
           {plan?.todos.length ? <Text style={[type.labelLarge, { color: p.onSecondaryContainer }]}>{pick('计划', 'Plan')} <Text style={{ fontVariant: ['tabular-nums'] }}>{plan.todos.length - todosLeft}/{plan.todos.length}</Text></Text> : null}
@@ -528,7 +498,7 @@ export function SessionScreen({
           style={[type.bodyLarge, styles.input, { color: p.onSurface }]}
           cursorColor={p.primary}
           value={draft}
-          editable={!sending}
+          editable={!locked}
           onChangeText={onDraftChange}
           placeholder={runner?.running ? (sendChoice === 'steer' ? pick('补充指令…', 'Add instructions…') : pick('本轮结束后再发…', 'Send after this turn…')) : pick('描述要构建、修改或修复的内容', 'Describe what to build, change or fix')}
           placeholderTextColor={p.onSurfaceVariant}
@@ -536,16 +506,18 @@ export function SessionScreen({
           accessibilityLabel={pick('消息内容', 'Message')}
         />
         <View onLayout={({ nativeEvent }) => setNarrowComposer(nativeEvent.layout.width < 400)} style={styles.composerActions}>
-          <IconButton name="plus" label={pick('添加图片', 'Add image')} busy={picking} disabled={sending || photos.length >= 4 || voicePhase !== 'idle'} onPress={() => void addPhotos()} />
-          <SpeechInputButton onText={(text) => onDraftChange(draft.trim() ? `${draft.trimEnd()} ${text}` : text)} onError={setVoiceError} onStateChange={setVoicePhase} disabled={sending} transcribe={(wav) => client.transcribe(wav)} />
+          <IconButton name="plus" label={pick('添加图片', 'Add image')} busy={picking} disabled={locked || photos.length >= 4 || voicePhase !== 'idle'} onPress={() => void addPhotos()} />
+          <SpeechInputButton onText={(text) => onDraftChange(draft.trim() ? `${draft.trimEnd()} ${text}` : text)} onError={setVoiceError} onStateChange={setVoicePhase} disabled={locked} transcribe={(wav) => client.transcribe(wav)} />
           {voicePhase !== 'idle' ? <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[type.labelMedium, styles.flex, { color: p.primary }]}>{voicePhase === 'listening' ? pick('正在听…', 'Listening…') : voicePhase === 'processing' ? pick('转写中…', 'Transcribing…') : pick('准备中…', 'Preparing…')}</Text> : <>
             <View style={styles.flex} />
-            {runner?.running ? <View style={styles.chipSlot}><Chip accessibilityRole="switch" bare={narrowComposer} selected={sendChoice === 'steer'} icon={sendChoice === 'steer' ? 'forward' : 'queue'} accessibilityLabel={sendChoice === 'steer' ? pick('发送方式：插话，点按改为排队', 'Send mode: steer. Tap to queue instead') : pick('发送方式：排队，点按改为插话', 'Send mode: queue. Tap to steer instead')} disabled={sending} onPress={() => setSendChoice(sendChoice === 'steer' ? 'followUp' : 'steer')} label={sendChoice === 'steer' ? pick('插话', 'Steer') : pick('排队', 'Queue')} /></View> : null}
-            <Chip icon="sparkles" bare={narrowComposer} accessibilityLabel={pick(`选择模型，当前 ${modelChip || '电脑模型'}`, `Choose model, current ${modelChip || 'desktop model'}`)} disabled={sending} onPress={() => setModelPicker(true)} label={modelChip || pick('模型', 'Model')} />
+            {runner?.running ? <View style={styles.chipSlot}><Chip accessibilityRole="switch" bare={narrowComposer} selected={sendChoice === 'steer'} icon={sendChoice === 'steer' ? 'forward' : 'queue'} accessibilityLabel={sendChoice === 'steer' ? pick('发送方式：插话，点按改为排队', 'Send mode: steer. Tap to queue instead') : pick('发送方式：排队，点按改为插话', 'Send mode: queue. Tap to steer instead')} disabled={locked || !!composer.retry} onPress={() => outbox.choose(sessionId, sendChoice === 'steer' ? 'followUp' : 'steer')} label={sendChoice === 'steer' ? pick('插话', 'Steer') : pick('排队', 'Queue')} /></View> : null}
+            <Chip icon="sparkles" bare={narrowComposer} accessibilityLabel={pick(`选择模型，当前 ${modelChip || '电脑模型'}`, `Choose model, current ${modelChip || 'desktop model'}`)} disabled={locked} onPress={() => setModelPicker(true)} label={modelChip || pick('模型', 'Model')} />
           </>}
-          {runner?.running && !draft.trim() && !photos.length ? (
+          {held ? (
+            <Button compact variant="secondary" label={pick('取消待发', 'Cancel pending send')} onPress={() => outbox.cancelHold(sessionId)} />
+          ) : runner?.running && !draft.trim() && !photos.length ? (
             <IconButton name="stop" label={pick('停止当前运行', 'Stop current run')} danger busy={aborting} onPress={() => void abort(runner.runId)} />
-          ) : <IconButton name="send" label={pick('发送消息', 'Send message')} primary busy={sending} disabled={(!draft.trim() && !photos.length) || stream !== 'open' || voicePhase !== 'idle' || picking} onPress={() => void send()} />}
+          ) : <IconButton name="send" label={pick('发送消息', 'Send message')} primary busy={sending} disabled={locked || (!draft.trim() && !photos.length) || stream !== 'open' || voicePhase !== 'idle' || picking} onPress={() => { setError(null); outbox.submit(sessionId, composer, runner) }} />}
         </View>
         </View>
         {voiceError ? <Text accessibilityLiveRegion="polite" style={[type.bodySmall, styles.voiceError, { color: p.error }]}>{voiceError}</Text> : null}

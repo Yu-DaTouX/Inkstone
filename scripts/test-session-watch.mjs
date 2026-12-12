@@ -46,8 +46,19 @@ const waitFor = async (check, label, ms = 8000) => {
 }
 
 const historyCalls = []
+let questions = [
+  { id: 'approval:a', sessionId: 'sess-1', message: 'private-request-text' },
+  { id: 'approval:other', sessionId: 'sess-2' },
+  { id: 'approval:global', sessionId: null }
+]
+let pauseQuestions
 const commands = []
 const handlers = {
+  async questions() {
+    const snapshot = questions
+    if (pauseQuestions) await pauseQuestions()
+    return snapshot
+  },
   async snapshot() { return { sessions: [{ id: 'sess-1' }, { id: 'sess-2' }] } },
   async history(sessionId, limit) {
     historyCalls.push([sessionId, limit])
@@ -92,6 +103,10 @@ const ok = (label) => { passed += 1; console.log(`  ✓ ${label}`) }
   assert.ok(tool.payload.outputDelta.length <= 4001)
   const pending = M.watchProjection({ ch: 'ui-request', payload: { id: 'q1', method: 'select', title: '密码？' }, runtime: runtime('sess-1') }, shared)
   assert.deepEqual(pending.payload, { id: 'q1', open: true })
+  const approval = { id: 'a', sessionId: 'sess-1', message: 'private-request-text' }
+  assert.deepEqual(M.watchProjection({ ch: 'approval', payload: approval }, shared).payload, { id: 'approval:a', open: true })
+  assert.deepEqual(M.watchProjection({ ch: 'approval-close', payload: approval }, shared).payload, { id: 'approval:a', open: false })
+  assert.equal(M.watchProjection({ ch: 'approval-close', payload: { id: 'a', sessionId: 'sess-2' } }, shared), null)
   ok('事件投影：只放行被共享会话的消息流，工具细节、图片截断或去掉，提问只透出编号')
 }
 
@@ -136,6 +151,26 @@ try {
   assert.deepEqual(historyCalls.at(-1), ['sess-1', 300])
   ok('加入旁观：经加密通道配对并拉到脱敏后的历史')
 
+  assert.equal(reset.view.pending, 1, '中途加入只计本会话审批')
+  let releaseSnapshot
+  pauseQuestions = () => new Promise((resolve) => { releaseSnapshot = resolve })
+  client.refresh(joined.watch.id)
+  await waitFor(() => releaseSnapshot, '截住旧快照')
+  questions = []
+  access.publish({ ch: 'approval-close', payload: { id: 'a', sessionId: 'sess-1' } })
+  await waitFor(() => client.list()[0]?.pending === 0, '审批关闭')
+  pauseQuestions = undefined
+  const resetCount = () => pushes.filter((item) => item.kind === 'reset').length
+  const count = resetCount()
+  releaseSnapshot()
+  await waitFor(() => resetCount() > count, '旧快照返回')
+  assert.equal(client.list()[0].pending, 0, '旧快照不能复活已结束的审批')
+  access.publish({ ch: 'approval', payload: { id: 'b', sessionId: 'sess-1' } })
+  await waitFor(() => client.list()[0]?.pending === 1, '新审批')
+  client.refresh(joined.watch.id)
+  await waitFor(() => client.list()[0]?.pending === 0, '漏收关闭事件时，空快照重建待处理集合')
+  ok('待处理数：加入、延迟快照、漏收关闭与重新同步')
+
   assert.deepEqual(approvals, [{ sessionId: 'sess-1', title: '共享测试会话', deviceName: '旁观电脑' }], '新旁观者加入前在电脑上问一次')
   approveAnswer = false
   const refused = new M.WatchClient({ push: () => undefined, deviceName: () => '陌生人' })
@@ -171,7 +206,7 @@ try {
   assert.deepEqual(events().map((item) => item.event.channel), ['msg-add', 'msg-update', 'msg-update'])
   assert.ok(!events().some((item) => item.event.payload?.id === 'other'), '别的会话不下发')
   assert.equal(events()[1].event.payload.patch.textDelta, '正在')
-  const live = await waitFor(() => pushes.filter((item) => item.kind === 'view').map((item) => item.view).findLast((item) => item.pending === 1), '待处理提问')
+  const live = await waitFor(() => client.list().find((item) => item.pending === 1), '待处理提问')
   assert.equal(live.state.isStreaming, true)
   assert.equal(live.state.model, '模型甲')
   ok('事件流：按顺序收到本会话的流式增量、状态和待处理数，别的会话收不到')
@@ -180,6 +215,14 @@ try {
   await peer.connect()
   const pair = await peer.request('POST', '/remote/v1/pair', { body: { code: M.parseWatchInvite(share.share.invite).code, kind: 'phone', deviceName: '冒充手机' } })
   const token = JSON.parse(pair.text).token
+  questions = [
+    { id: 'q1', sessionId: 'sess-1', message: 'private-request-text' },
+    { id: 'approval:other', sessionId: 'sess-2' }, { id: 'approval:global', sessionId: null }
+  ]
+  const snapshot = await peer.request('GET', '/remote/v1/watch', { token })
+  assert.deepEqual(JSON.parse(snapshot.text).data.pendingIds, ['q1'])
+  assert.doesNotMatch(snapshot.text, /private-request-text|approval:other|approval:global/)
+  questions = []
   assert.equal(JSON.parse(pair.text).device.kind, 'viewer', '经旁观通道配对只能得到旁观身份')
   for (const [method, path, body] of [['GET', '/remote/v1/sessions'], ['GET', '/remote/v1/status'], ['GET', '/remote/v1/events'], ['GET', '/remote/v1/sessions/sess-1'], ['POST', '/remote/v1/sessions/sess-1/messages', { text: 'hi' }], ['POST', '/remote/v1/runs/abort', { runId: 'r1' }]]) {
     const reply = await peer.request(method, path, { token, body })

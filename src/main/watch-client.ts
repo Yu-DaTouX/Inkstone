@@ -30,6 +30,7 @@ interface WatchEntry {
   error?: string
   state: WatchSessionState | null
   pending: Set<string>
+  pendingSeq: number
   token: string | null
   tunnel: WatchTunnel | null
   stopStream: (() => void) | null
@@ -99,6 +100,7 @@ export class WatchClient {
       status: 'connecting',
       state: null,
       pending: new Set(),
+      pendingSeq: 0,
       token: null,
       tunnel: null,
       stopStream: null,
@@ -126,6 +128,9 @@ export class WatchClient {
     entry.stopStream = null
     entry.tunnel?.close()
     entry.sse = ''
+    // A fresh transport starts from a new snapshot, even if the host restarted.
+    entry.pendingSeq = 0
+    entry.lastSeq = 0
     const tunnel = new WatchTunnel({
       url: entry.invite.direct[0],
       hostKey: entry.invite.hostKey,
@@ -169,7 +174,14 @@ export class WatchClient {
     const data = body.data && typeof body.data === 'object' ? (body.data as Record<string, unknown>) : {}
     const messages = Array.isArray(data.messages) ? (data.messages as UIMessage[]) : []
     if (typeof data.title === 'string' && data.title.trim()) entry.title = data.title.trim().slice(0, 200)
-    if (typeof data.seq === 'number' && Number.isSafeInteger(data.seq)) entry.lastSeq = Math.max(entry.lastSeq, data.seq)
+    if (typeof data.seq === 'number' && Number.isSafeInteger(data.seq)) {
+      entry.lastSeq = Math.max(entry.lastSeq, data.seq)
+      // The stream can settle a request while its older snapshot is in flight.
+      if (data.seq >= entry.pendingSeq && Array.isArray(data.pendingIds)) {
+        entry.pending = new Set(data.pendingIds.filter((id): id is string => typeof id === 'string'))
+        entry.pendingSeq = data.seq
+      }
+    }
     if (data.state !== undefined) entry.state = watchSessionState(data.state) ?? entry.state
     this.opts.push({ watchId: entry.id, kind: 'reset', view: this.view(entry), messages })
   }
@@ -230,7 +242,13 @@ export class WatchClient {
     }
     if (!data.length) return
     const envelope = parseJson(data.join('\n'))
-    if (typeof envelope.seq === 'number') entry.lastSeq = Math.max(entry.lastSeq, envelope.seq)
+    if (typeof envelope.seq === 'number' && Number.isSafeInteger(envelope.seq)) {
+      entry.lastSeq = Math.max(entry.lastSeq, envelope.seq)
+      if (event === 'pending') {
+        if (envelope.seq <= entry.pendingSeq) return
+        entry.pendingSeq = envelope.seq
+      }
+    }
     this.apply(entry, event as WatchEventChannel, envelope.payload)
   }
 

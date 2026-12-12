@@ -741,9 +741,9 @@ const approvals = new ApprovalBroker({
     }, APPROVAL_REMIND_MS)
     refreshTaskbar()
   },
-  close: (id) => {
+  close: (id, sessionId) => {
     runsHost?.resolveApproval(id)
-    push({ ch: 'approval-close', payload: { id } })
+    push({ ch: 'approval-close', payload: { id, ...(sessionId ? { sessionId } : {}) } })
     refreshTaskbar()
   },
   update: (request) => push({ ch: 'approval', payload: request }),

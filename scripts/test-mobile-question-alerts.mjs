@@ -60,6 +60,8 @@ await runSuite(import.meta.url, async (ok) => {
   ok(start.indexOf('putBoolean("wanted", true)') > start.indexOf('startForegroundService'), '只在真正启动后记下 wanted')
 
   const serviceSource = readFileSync('mobile/android/app/src/main/java/com/yudatoux/inkstone/QuestionAlertService.kt', 'utf8')
+  const questionEvents = block(serviceSource, '"ui-request",')
+  ok(questionEvents.includes('"approval"') && questionEvents.includes('"approval-close"') && questionEvents.includes('syncQuestions('), '后台独立审批的打开与关闭都要刷新问题通知')
   const command = block(serviceSource, 'override fun onStartCommand(')
   const invalid = block(command, 'if (baseUrl.isNullOrBlank()')
   ok(invalid.includes('stopSelf()'), '参数或通知不满足时服务自行退出')

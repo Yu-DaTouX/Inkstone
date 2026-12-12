@@ -26,7 +26,7 @@ interface Waiter {
 export interface ApprovalBrokerDeps {
   canAsk(): boolean
   open(request: ApprovalRequest): void
-  close(id: string): void
+  close(id: string, sessionId?: string): void
   update?(request: ApprovalRequest): void
   review?(request: ApprovalRequest): void
   reviewDone?(id: string): void
@@ -181,11 +181,12 @@ export class ApprovalBroker {
 
   private settle(id: string, answer: ApprovalOutcome): boolean {
     const waiter = this.waiters.get(id)
-    if (!this.ledger.finish(id) || !waiter) return false
+    const closed = this.ledger.finish(id)
+    if (!closed || !waiter) return false
     this.waiters.delete(id)
     clearTimeout(waiter.timer)
     if (waiter.onAbort) waiter.signal?.removeEventListener('abort', waiter.onAbort)
-    this.deps.close(id)
+    this.deps.close(id, closed.sessionId)
     this.publish()
     waiter.resolve(answer)
     return true

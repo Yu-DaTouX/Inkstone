@@ -12,14 +12,16 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const opened = []
   const snapshots = []
   const updated = []
-  const broker = new ApprovalBroker({ canAsk: () => true, open: (request) => opened.push(request), close: () => undefined, update: (request) => updated.push(request), publish: (snapshot) => snapshots.push(snapshot) })
+  const closed = []
+  const broker = new ApprovalBroker({ canAsk: () => true, open: (request) => opened.push(request), close: (id, sessionId) => closed.push({ id, sessionId }), update: (request) => updated.push(request), publish: (snapshot) => snapshots.push(snapshot) })
 
   const before = Date.now()
-  const timedOut = broker.askTimed({ ...base }, 40)
+  const timedOut = broker.askTimed({ ...base, sessionId: 'session-a' }, 40)
   const request = opened.at(-1)
   ok(request.expiresAt >= before + 40 && request.expiresAt <= Date.now() + 40, '请求带到期时间')
   ok(await timedOut === 'timeout', '到时返回 timeout')
   ok(broker.list().length === 0, '超时后请求移除')
+  ok(closed.at(-1)?.id === request.id && closed.at(-1)?.sessionId === 'session-a', '关闭事件保留原会话归属')
 
   const plain = broker.ask({ ...base }, undefined)
   const plainRequest = opened.at(-1)
@@ -27,6 +29,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(broker.hold(plainRequest.id) === false, '不带倒计时的请求不能停表')
   broker.answer(plainRequest.id, 'deny')
   ok((await plain)?.choice === 'deny', 'ask 仍返回用户答复')
+  ok(closed.at(-1)?.id === plainRequest.id && closed.at(-1)?.sessionId === undefined, '无会话审批不伪造会话归属')
 
   const owner = { instanceId: 'pi-a', generation: 1 }
   const held = broker.askTimed({ ...base, owner }, 40)

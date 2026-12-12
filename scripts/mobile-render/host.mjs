@@ -98,7 +98,7 @@ export async function loadApp() {
         export { ModelPicker } from './src/components/ModelPicker'
         export { BranchSheet } from './src/components/BranchSheet'
         export { RenameSheet } from './src/components/RenameSheet'
-        export { RemoteClient, pair } from './src/api/client'
+        export { RemoteClient, RemoteHttpError, pair } from './src/api/client'
         export { setUiLang } from '../src/shared/ui-lang'
         export { createRoot } from 'react-dom/client'
         export { act, createElement } from 'react'

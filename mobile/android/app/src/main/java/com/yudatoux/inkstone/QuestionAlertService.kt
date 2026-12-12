@@ -111,7 +111,7 @@ class QuestionAlertService : Service() {
         val status = currentLink.events("/remote/v1/events?since=0") { line ->
           if (line.startsWith("event:")) {
             when (line.substringAfter(':').trim()) {
-              "ui-request", "ui-resolved", "ui-deadline", "resync" -> {
+              "ui-request", "ui-resolved", "ui-deadline", "approval", "approval-close", "resync" -> {
                 syncQuestions(currentLink, current)
                 syncTask(currentLink, current)
               }

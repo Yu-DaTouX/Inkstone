@@ -1153,7 +1153,7 @@ export type MainPushBody =
   | { ch: 'queue-reclaimed'; payload: QueueSnapshot & { sessionId: string } }
   | { ch: 'todos'; payload: SessionTodo[] }
   | { ch: 'approval'; payload: ApprovalRequest }
-  | { ch: 'approval-close'; payload: { id: string } }
+  | { ch: 'approval-close'; payload: { id: string; sessionId?: string } }
   | { ch: 'approval-review'; payload: ApprovalRequest }
   | { ch: 'approval-review-done'; payload: { id: string } }
   | { ch: 'approval-snapshot'; payload: ApprovalSnapshot }

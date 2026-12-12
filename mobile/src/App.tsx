@@ -3,7 +3,7 @@ import { Alert, AppState, BackHandler, Keyboard, KeyboardAvoidingView, Linking, 
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
 import { RemoteClient, RemoteHttpError, type Connection } from './api/client'
 import { RelayTunnel } from './api/relay'
-import { readUiPrefs, writeUiPrefs, type PhotoDraft } from './device'
+import { readUiPrefs, writeUiPrefs } from './device'
 import { pairingPrefillFor, parsePairingLink, type PairingPrefill } from './pairLink'
 import { restoreQuestionAlerts, startQuestionAlerts, stopQuestionAlerts } from './questionAlerts'
 import { ArtifactScreen } from './screens/ArtifactScreen'
@@ -70,16 +70,18 @@ function AppRoot() {
   const layout = computeLayout(frame, fold)
   const mode = layout.mode
 
-  const [connection, setConnection] = useState<Connection | null | undefined>(undefined)
+  const [connection, updateConnection] = useState<Connection | null | undefined>(undefined)
   const [availableUpdate, setAvailableUpdate] = useState<AppUpdate | null>(null)
   const [route, setRoute] = useState<Route>({ name: 'home' })
   const [pairingPrefill, setPairingPrefill] = useState<PairingPrefill | null>(null)
   const [revoked, setRevoked] = useState(false)
   const connectionState = useRef<Connection | null | undefined>(undefined)
+  const setConnection = useCallback((next: Connection | null) => {
+    connectionState.current = next
+    updateConnection(next)
+  }, [])
   const pendingLink = useRef<string | null>(null)
   const [alertsEnabled, setAlertsEnabled] = useState(false)
-  const [drafts, setDrafts] = useState<Record<string, string>>({})
-  const [photoDrafts, setPhotoDrafts] = useState<Record<string, PhotoDraft[]>>({})
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [detailOpen, setDetailOpen] = useState(false)
   const [detail, setDetail] = useState<SessionDetail | null>(null)
@@ -116,7 +118,6 @@ function AppRoot() {
     void loadConnection().then(async (saved) => {
       if (!alive) return
       setConnection(saved)
-      connectionState.current = saved
       const pending = pendingLink.current
       pendingLink.current = null
       if (pending) {
@@ -125,7 +126,7 @@ function AppRoot() {
       }
     })
     return () => { alive = false }
-  }, [])
+  }, [setConnection])
 
   useEffect(() => {
     const receive = (url: string | null) => {
@@ -144,9 +145,10 @@ function AppRoot() {
     return () => subscription.remove()
   }, [])
 
-  const unpair = useCallback(async () => {
-    await stopQuestionAlerts()
-    if (connection) {
+  const unpair = useCallback(async (desktopRevoked = false) => {
+    // An authorization failure can arrive synchronously during tunnel teardown.
+    // Only a user-initiated unpair needs to contact the desktop for revocation.
+    if (connection && !desktopRevoked) {
       try {
         await new RemoteClient(connection).revokeSelf()
       } catch (error) {
@@ -158,18 +160,17 @@ function AppRoot() {
         if (!confirmed) return
       }
     }
+    await stopQuestionAlerts()
     if (connection) RelayTunnel.for(connection.relay).close()
     await clearConnection()
     setConnection(null)
     setAlertsEnabled(false)
     setRoute({ name: 'home' })
-    setDrafts({})
-    setPhotoDrafts({})
     setDetail(null)
-  }, [connection])
+  }, [connection, setConnection])
 
   const unpairByUser = useCallback(() => { setRevoked(false); return unpair() }, [unpair])
-  const unpairByDesktop = useCallback(async () => { await unpair(); setRevoked(true) }, [unpair])
+  const unpairByDesktop = useCallback(async () => { await unpair(true); setRevoked(true) }, [unpair])
 
   const enableAlerts = useCallback(async () => {
     if (!connection) return
@@ -177,9 +178,6 @@ function AppRoot() {
     catch { setAlertsEnabled(false) }
   }, [connection])
 
-  const onDraftChange = useCallback((id: string, text: string) => {
-    setDrafts((current) => ({ ...current, [id]: text }))
-  }, [])
   const onDetail = useCallback((next: SessionDetail) => setDetail(next), [])
 
   useEffect(() => {
@@ -236,10 +234,6 @@ function AppRoot() {
     title={route.title}
     onBack={() => setRoute({ name: 'home' })}
     onOpenArtifact={openArtifact}
-    draft={drafts[route.sessionId] ?? ''}
-    onDraftChange={(text) => onDraftChange(route.sessionId, text)}
-    photos={photoDrafts[route.sessionId] ?? []}
-    onPhotosChange={(photos) => setPhotoDrafts((current) => ({ ...current, [route.sessionId]: photos }))}
     tabletop={mode === 'tabletop' ? { top: layout.top, gap: layout.topGap } : undefined}
     sidebarVisible={mode === 'split' || mode === 'book' ? listShown : undefined}
     onToggleSidebar={toggleSidebar}

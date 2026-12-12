@@ -840,10 +840,15 @@ export class RemoteServer {
       const data = isRecord(result.data) ? result.data : {}
       const session = isRecord(data.session) ? data.session : {}
       const messages = Array.isArray(data.messages) ? (data.messages as UIMessage[]).map(watchMessage) : []
+      // Capture seq before awaiting questions; later changes must remain replayable.
+      // Never forward a question body, desktop-wide approval, or another session's ID.
+      const questions = before === undefined ? await this.options.handlers.questions?.() : undefined
+      const pendingIds = questions?.filter((item) => item.sessionId === sessionId).map((item) => item.id)
       writeJson(res, 200, {
         ok: true,
         data: {
           seq,
+          ...(pendingIds ? { pendingIds } : {}),
           title: typeof session.title === 'string' ? session.title : '',
           messages,
           state: watchSessionState(data.state),

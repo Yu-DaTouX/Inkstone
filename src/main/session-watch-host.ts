@@ -39,11 +39,12 @@ export function watchProjection(message: MainPush, shared: (sessionId: string) =
     case 'session-title':
       return at('session-title', { title: message.payload.title })
     case 'ui-request':
-    case 'approval':
-      return at('pending', { id: message.payload.id, open: true })
     case 'ui-resolved':
+      return at('pending', { id: message.payload.id, open: message.ch === 'ui-request' })
+    case 'approval':
     case 'approval-close':
-      return at('pending', { id: message.payload.id, open: false })
+      // Use the same namespace as remoteApprovalQuestion in the watch snapshot.
+      return at('pending', { id: `approval:${message.payload.id}`, open: message.ch === 'approval' })
     case 'sync':
     case 'sync-delta':
       return at('resync', {})

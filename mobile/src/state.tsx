@@ -5,6 +5,7 @@ import type { RemoteEventEnvelope, RemoteNotice, RemotePendingQuestion, RemoteIn
 import { RemoteClient, RemoteEventStream, RemoteHttpError, type Connection, type RemoteProject, type SessionListItem, type StreamState } from './api/client'
 import { deviceInfo, readMarks, writeMarks, type ReadMark } from './device'
 import { saveConnection } from './storage'
+import { SessionOutbox } from './sessionOutbox'
 import { planPreviews } from './previewPlan'
 import { addNotice, type ShownNotice } from './activity'
 import { parseLiveDelta, parseLiveMessage, type LiveDelta } from './liveText'
@@ -25,6 +26,7 @@ export interface RunnerInfo {
 
 interface RemoteState {
   client: RemoteClient
+  outbox: SessionOutbox
   stream: StreamState
   sessions: SessionListItem[]
   projects: RemoteProject[]
@@ -77,11 +79,15 @@ export function RemoteProvider({
   children: ReactNode
 }) {
   const client = useMemo(() => new RemoteClient(connection), [connection])
+  const outbox = useMemo(() => new SessionOutbox(client), [client])
   const [stream, setStream] = useState<StreamState>('connecting')
   const [sessions, setSessions] = useState<SessionListItem[]>([])
   const [projects, setProjects] = useState<RemoteProject[]>([])
   const [questions, setQuestions] = useState<RemotePendingQuestion[]>([])
   const [runners, setRunners] = useState<RunnerInfo[]>([])
+  useEffect(() => {
+    if (stream === 'open') outbox.resume(runners)
+  }, [outbox, stream, runners])
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
   const [info, setInfo] = useState<RemoteInfo | null>(null)
   const [marks, setMarks] = useState<Record<string, ReadMark>>({})
@@ -333,8 +339,8 @@ export function RemoteProvider({
     return marksReady && !!reply && reply.at > readAt
   }).map((session) => session.id)), [sessions, previews, marks, marksReady, activeSessionId])
   const value = useMemo<RemoteState>(
-    () => ({ client, stream, sessions, projects, questions, runners, activeSessionId, info, unread, marksReady, markRead, previews, error, refresh, onSessionEvent, onSessionLive, latestStats, notices }),
-    [client, stream, sessions, projects, questions, runners, activeSessionId, info, unread, marksReady, markRead, previews, error, refresh, onSessionEvent, onSessionLive, latestStats, notices]
+    () => ({ client, outbox, stream, sessions, projects, questions, runners, activeSessionId, info, unread, marksReady, markRead, previews, error, refresh, onSessionEvent, onSessionLive, latestStats, notices }),
+    [client, outbox, stream, sessions, projects, questions, runners, activeSessionId, info, unread, marksReady, markRead, previews, error, refresh, onSessionEvent, onSessionLive, latestStats, notices]
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

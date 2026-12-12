@@ -1,4 +1,140 @@
-export function liveFlows({ boot, openSession, check, env }) {
+export function liveFlows({ boot, openSession, check, env, lib }) {
+  async function flowOutbox() {
+    const tag = '[会话发件箱]'
+    const commands = []
+    let compacting = true
+    let release
+    const delayed = new Promise((resolve) => { release = resolve })
+    const ctx = await boot({ desktop: { tweak(handlers, state) {
+      state.running = true
+      state.current = state.models[1]
+      const snapshot = handlers.snapshot
+      const command = handlers.command
+      handlers.snapshot = async () => {
+        const value = await snapshot()
+        if (value.agent.runners[0]) value.agent.runners[0].compacting = compacting
+        return value
+      }
+      handlers.command = async (c) => {
+        if (c.action === 'send') {
+          commands.push(c)
+          if (c.text === 'OLD') await delayed
+        }
+        return command(c)
+      }
+    } } })
+    const { desk, h } = ctx
+    const input = () => h.byLabel('消息内容')[0]
+    const device = env.nativeModules.InkstoneMobileDevice
+    const picker = device.pickImages
+    const send = lib.RemoteClient.prototype.send
+    try {
+      await h.waitFor(() => h.matchLabel(/已连接/).length, tag)
+      await openSession(h, '第一个会话')
+      await h.typeInto(input(), '先取消')
+      await h.pressLabel('发送消息')
+      await h.pressLabel('取消待发')
+      check(input().__props.editable && input().__props.value === '先取消', tag + '取消后保留可编辑草稿')
+      device.pickImages = async () => [{ id: 'photo', mimeType: 'image/png', data: 'iVBORw0KGgo=', width: 1, height: 1 }]
+      await h.pressLabel('添加图片')
+      await h.waitFor(() => h.byLabel('待发送图片 1').length, tag + '图片待发')
+      await h.typeInto(input(), 'A')
+      await h.pressLabel(/^发送方式：插话/)
+      await h.pressLabel('发送消息')
+      check(!input().__props.editable && !commands.length, tag + '压缩期冻结已确认内容')
+      // 模拟键盘晚到的 onChangeText：不应修改已确认的发送内容。
+      await h.typeInto(input(), 'EDITED')
+      await h.pressLabel('返回会话列表')
+      await openSession(h, '要删除的会话')
+      await h.typeInto(input(), '其他会话')
+      compacting = false
+      desk.server.publish({ ch: 'state', payload: {}, runtime: { sessionId: 's-1' } })
+      await h.waitFor(() => commands.length, tag + '离开页面后按原会话续发')
+      check(commands.length === 1 && commands[0].sessionId === 's-1' && commands[0].text === 'A' && commands[0].mode === 'followUp' && commands[0].images?.[0].data === 'iVBORw0KGgo=', tag + '冻结内容、图片、模式和会话')
+      check(input().__props.value === '其他会话', tag + '不动前台会话')
+      await h.pressLabel('返回会话列表')
+      await openSession(h, '第一个会话')
+      check(input().__props.value === 'EDITED', tag + '保留新修订')
+      check(!h.byLabel('移除图片 1').length, tag + '已送达的照片不附在新草稿上')
+      await h.typeInto(input(), 'OLD')
+      const submit = h.byLabel('发送消息')[0].__props.onPress
+      await h.act(async () => { submit(); submit() })
+      await h.waitFor(() => commands.length >= 2, tag + '收到延迟处理的消息')
+      await h.pressLabel('返回会话列表')
+      await openSession(h, '第一个会话')
+      check(!input().__props.editable && !(await h.pressLabel('发送消息')) && commands.length === 2, tag + '双击、返回再进入均不重复提交')
+      await h.typeInto(input(), 'NEW')
+      release()
+      await h.waitFor(() => input().__props.editable, tag + '收到延迟回执')
+      check(input().__props.value === 'NEW', tag + '旧回执不能清除新草稿')
+
+      const attempts = []
+      lib.RemoteClient.prototype.send = async function (...args) {
+        attempts.push(args)
+        const result = await send.apply(this, args)
+        if (attempts.length === 1) throw new lib.RemoteHttpError(0, '模拟回执丢失')
+        return result
+      }
+      await h.pressLabel('发送消息')
+      await h.waitFor(() => h.has('模拟回执丢失'), tag + '首次已处理但未收到回执')
+      await h.pressLabel('返回会话列表')
+      desk.state.running = false
+      desk.server.publish({ ch: 'state', payload: {}, runtime: { sessionId: 's-1' } })
+      await openSession(h, '第一个会话')
+      await h.waitFor(() => !h.matchLabel(/^发送方式：/).length, tag + '桌面从忙转闲')
+      await h.pressLabel('发送消息')
+      await h.waitFor(() => input().__props.value === '', tag + '重试成功')
+      check(attempts.length === 2 && attempts[0][2] && JSON.stringify(attempts[0]) === JSON.stringify(attempts[1]) && commands.length === 3, tag + '跨页重试沿用原请求键、内容、模式，桌面只执行一次')
+    } finally {
+      release()
+      device.pickImages = picker
+      lib.RemoteClient.prototype.send = send
+      await ctx.close()
+    }
+  }
+
+  async function flowRepairLink() {
+    const ctx = await boot({ desktop: { tweak(handlers, state) {
+      state.running = true
+      const snapshot = handlers.snapshot
+      handlers.snapshot = async () => {
+        const value = await snapshot()
+        if (value.agent.runners[0]) value.agent.runners[0].compacting = true
+        return value
+      }
+    } } })
+    const { h, desk } = ctx
+    await h.waitFor(() => h.matchLabel(/已连接/).length, '连接旧桌面')
+    await openSession(h, '第一个会话')
+    await h.typeInto(h.byLabel('消息内容')[0], '仅发给上次连接')
+    await h.pressLabel('发送消息')
+    await h.waitFor(() => h.byLabel('取消待发').length, '旧连接待发')
+    await h.pressLabel('返回会话列表')
+    const payload = { v: 2, k: 'yan', m: 'phone', s: 'A'.repeat(43), n: 'fake', y: '123456', c: 'fake', d: ['ws://127.0.0.1:123/remote/v1/tunnel'] }
+    const url = 'inkstone://relay#p=' + Buffer.from(JSON.stringify(payload)).toString('base64url')
+    const receive = () => h.act(async () => { for (const cb of env.listeners.get('linking:url') ?? []) cb({ url }) })
+    await receive()
+    check(h.byLabel('打开手机设置').length, '已连接时忽略外部配对链接')
+    await h.pressLabel('打开手机设置')
+    await h.pressLabel('解除配对')
+    await h.alertButton('解除配对')
+    await h.waitFor(() => h.has('连接电脑'), '解除配对')
+    await receive()
+    check(h.inputs().some((node) => node.__props.value === '123456') && h.has('加密连接「fake」'), '解除配对后无需重启即可接收 v2 深链')
+    desk.state.running = false
+    await h.typeInto(h.inputs()[0], desk.baseUrl.replace('http://', ''))
+    await h.typeInto(h.inputs()[1], desk.startPairing())
+    await h.pressLabel('连接电脑')
+    await h.waitFor(() => env.alerts.at(-1)?.title === '核对电脑身份', '核对测试桌面身份')
+    await h.alertButton('一致，连接')
+    await h.waitFor(() => h.matchLabel(/已连接/).length, '配对后重新连接')
+    await receive()
+    check(h.byLabel('打开手机设置').length, '新配对后也忽略外部配对链接')
+    await openSession(h, '第一个会话')
+    check(!h.byLabel('消息内容')[0].__props.value && !desk.calls.some(([name, cmd]) => name === 'command' && cmd.action === 'send'), '解绑前的待发内容不进入新配对，即使会话 id 相同')
+    await ctx.close()
+  }
+
   async function flowLive() {
     const tag = '[实时事件与发送]'
     const ctx = await boot()
@@ -141,6 +277,8 @@ export function liveFlows({ boot, openSession, check, env }) {
   }
 
   return [
+    ['会话发件箱', flowOutbox],
+    ['解绑后重配', flowRepairLink],
     ['实时事件与发送', flowLive],
     ['流式增量', flowStream],
     ['端差异补齐', flowParity],

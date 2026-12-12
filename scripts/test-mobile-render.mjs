@@ -273,7 +273,7 @@ await run('模型错误', flowModelErrors)
 await run('改名与搜索', flowRenameSearch)
 await run('首页分组', flowHomeSections)
 await run('撤销设备', flowRevoked)
-for (const [name, fn] of [...edgeFlows({ boot, openSession, check, env }), ...moreFlows({ boot, openSession, check, env }), ...liveFlows({ boot, openSession, check, env }), ...uxFlows({ boot, openSession, check, env })]) await run(name, fn)
+for (const [name, fn] of [...edgeFlows({ boot, openSession, check, env }), ...moreFlows({ boot, openSession, check, env }), ...liveFlows({ boot, openSession, check, env, lib }), ...uxFlows({ boot, openSession, check, env })]) await run(name, fn)
 
 console.error = realError
 console.warn = realWarn
