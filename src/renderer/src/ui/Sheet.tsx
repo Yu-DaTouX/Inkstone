@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
-import { Dialog as RACDialog, Modal as RACModal, ModalOverlay as RACModalOverlay } from 'react-aria-components'
-import { FocusScope, Overlay, useModalOverlay } from 'react-aria'
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { popModal, pushModal } from '../lib/modalLayer'
 import { cx } from './cx'
 import './PanelTabs.css'
@@ -41,85 +40,38 @@ function SheetModalToken() {
   return null
 }
 
-function RetainedSheet({ isOpen, onOpenChange, label, className, overlayClassName, testId, transitionMs, children }: SheetProps) {
-  const ref = useRef<HTMLDivElement | null>(null)
-  const restoreRef = useRef<HTMLElement | null>(null)
-  const state = useMemo(
-    () => ({
-      isOpen,
-      setOpen: onOpenChange,
-      open: () => onOpenChange(true),
-      close: () => onOpenChange(false),
-      toggle: () => onOpenChange(!isOpen),
-      point: null,
-      setPoint: () => {}
-    }),
-    [isOpen, onOpenChange]
-  )
-  const { modalProps, underlayProps } = useModalOverlay({ isDismissable: true }, state, ref)
-
-  useEffect(() => {
-    if (!isOpen) return undefined
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    restoreRef.current = previous
-    const frame = requestAnimationFrame(() => {
-      const root = ref.current
-      if (!root || root.contains(document.activeElement)) return
-      ;(autofocusTarget(root) ?? root).focus({ preventScroll: true })
-    })
-    return () => {
-      cancelAnimationFrame(frame)
-      const target = restoreRef.current
-      restoreRef.current = null
-      const root = ref.current
-      if (target?.isConnected && (!document.activeElement || document.activeElement === document.body || root?.contains(document.activeElement))) {
-        target.focus({ preventScroll: true })
-      }
-    }
-  }, [isOpen])
-
+// 右侧滑出面板：底层是 coss（Base UI）对话框。keepMounted 时收起后内容留在页面里（预览、终端不重载），
+// 只靠 data-open 切换显隐和滑动；打开时焦点落到 data-autofocus、选中的页签或第一个可聚焦元素，关上后回到原处。
+export function Sheet({ isOpen, onOpenChange, label, className, overlayClassName, testId, keepMounted = false, transitionMs, children }: SheetProps) {
+  const popupRef = useRef<HTMLDivElement | null>(null)
   const style = transitionMs === undefined ? undefined : ({ '--ui-sheet-ms': `${transitionMs}ms` } as CSSProperties)
-
   return (
-    <Overlay disableFocusManagement>
-      <div
-        {...underlayProps}
-        data-open={isOpen ? '' : undefined}
-        aria-hidden={isOpen ? undefined : true}
-        className={cx('ui-sheet-overlay', 'ui-sheet-overlay--retained', overlayClassName)}
-        style={style}
-      >
-        <FocusScope contain={isOpen}>
-          <div
-            {...modalProps}
-            ref={ref}
-            role="dialog"
-            aria-modal={isOpen ? true : undefined}
+    <DialogPrimitive.Root open={isOpen} onOpenChange={(open) => onOpenChange(open)}>
+      <DialogPrimitive.Portal keepMounted={keepMounted} data-react-aria-top-layer="">
+        <DialogPrimitive.Viewport
+          className={cx('ui-sheet-overlay', keepMounted && 'ui-sheet-overlay--retained', overlayClassName)}
+          aria-hidden={keepMounted && !isOpen ? true : undefined}
+          style={style}
+        >
+          <DialogPrimitive.Popup
+            ref={popupRef}
             aria-label={label}
-            tabIndex={-1}
+            aria-modal={isOpen ? true : undefined}
             data-testid={testId}
-            className={cx('ui-sheet', 'ui-sheet--retained', className)}
+            className={cx('ui-sheet', keepMounted && 'ui-sheet--retained', className)}
+            initialFocus={() => {
+              const root = popupRef.current
+              if (!root) return true
+              const active = document.activeElement
+              if (active instanceof HTMLElement && root.contains(active)) return active
+              return autofocusTarget(root) ?? root
+            }}
           >
             {isOpen ? <SheetModalToken /> : null}
             <div className="ui-sheet__dialog">{children}</div>
-          </div>
-        </FocusScope>
-      </div>
-    </Overlay>
-  )
-}
-
-export function Sheet(props: SheetProps) {
-  if (props.keepMounted) return <RetainedSheet {...props} />
-  const { isOpen, onOpenChange, label, className, overlayClassName, testId, children } = props
-  return (
-    <RACModalOverlay isOpen={isOpen} onOpenChange={onOpenChange} isDismissable className={cx('ui-sheet-overlay', overlayClassName)}>
-      <RACModal className={cx('ui-sheet', className)} data-testid={testId}>
-        <RACDialog aria-label={label} className="ui-sheet__dialog">
-          <SheetModalToken />
-          {children}
-        </RACDialog>
-      </RACModal>
-    </RACModalOverlay>
+          </DialogPrimitive.Popup>
+        </DialogPrimitive.Viewport>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   )
 }
