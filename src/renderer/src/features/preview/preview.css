@@ -491,7 +491,7 @@
   }
 
   .v3-toolbar-sep {
-    align-self: center;
+    --separator-align: center;
     height: var(--size-btn-micro);
   }
 

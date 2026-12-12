@@ -382,7 +382,7 @@
   .gh-prd__rule {
     flex: none;
     height: 12px;
-    align-self: center;
+    --separator-align: center;
   }
 
   .gh-prd__refs > .gh-prd__stat {
