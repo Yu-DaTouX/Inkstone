@@ -486,10 +486,10 @@
     background: var(--scrim);
     backdrop-filter: blur(3px);
   }
-  .ui-command-overlay[data-entering] {
+  .ui-command-overlay[data-open] {
     animation: ui-fade-in var(--dur-snap) var(--ease);
   }
-  .ui-command-overlay[data-exiting] {
+  .ui-command-overlay[data-ending-style] {
     animation: ui-fade-out var(--dur-snap) var(--ease-exit) forwards;
   }
   .ui-command {
@@ -517,10 +517,10 @@
   .ui-command {
     transform-origin: 50% 0;
   }
-  .ui-command[data-entering] {
+  .ui-command[data-open] {
     animation: ui-command-in var(--dur-quick) var(--ease);
   }
-  .ui-command[data-exiting] {
+  .ui-command[data-ending-style] {
     animation: ui-command-out var(--dur-snap) var(--ease-exit) forwards;
   }
   .ui-command__dialog {
@@ -550,6 +550,11 @@
     min-height: 0;
     padding: var(--s-4);
     overflow: auto;
+  }
+  /* 内容超高时浏览器让滚动区能用 Tab 聚焦（方向键、翻页键滚动），焦点环换成内嵌样式 */
+  .ui-command__body:focus-visible {
+    outline: none;
+    box-shadow: var(--ring-focus-inset);
   }
   .ui-command__body .ui-menu,
   .ui-command__body .ui-listbox {
