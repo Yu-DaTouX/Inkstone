@@ -798,7 +798,7 @@
     max-width: calc(100vw - var(--s-32));
     outline: none;
     pointer-events: none;
-    /* RAC 给 ToastList 的 ol 和 li 写了内联 display: contents，堆叠布局只能放在 region 上 */
+    /* 提示直接排在 region 里，堆叠布局放在 region 上 */
     display: flex;
     flex-direction: column;
     gap: var(--s-8);
@@ -823,7 +823,11 @@
       opacity var(--dur-slow) var(--ease-glide);
     pointer-events: auto;
   }
-  .ui-toast[data-leaving] {
+  /* 超过三条时旧的先藏起来，前面的关掉后再露出来 */
+  .ui-toast[data-limited] {
+    display: none;
+  }
+  .ui-toast[data-ending-style] {
     opacity: 0;
     pointer-events: none;
     transform: translateX(var(--s-16));

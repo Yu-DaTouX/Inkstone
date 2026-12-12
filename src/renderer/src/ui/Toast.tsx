@@ -1,12 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type JSX } from 'react'
-import {
-  UNSTABLE_Toast as RACToast,
-  UNSTABLE_ToastContent as RACToastContent,
-  UNSTABLE_ToastQueue,
-  UNSTABLE_ToastRegion as RACToastRegion,
-  composeRenderProps,
-  type QueuedToast
-} from 'react-aria-components'
+import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react'
+import { Toast as ToastPrimitive } from '@base-ui/react/toast'
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from './icons'
 import { useOptionalT } from '../i18n'
 import { cx } from './cx'
@@ -76,23 +69,74 @@ function ToastDetailsDialog({ details, onClose }: { details: ToastDetails; onClo
   )
 }
 
-export const toastQueue = new UNSTABLE_ToastQueue<ToastContent>({ maxVisibleToasts: 3 })
+/* 提示的数据交给 coss（Base UI Toast）的管理器；外面照旧用 toastQueue 的 add / close / subscribe / visibleToasts。
+   管理器只把消息发给已经挂上的 ToastRegion，所以还没挂上时先存着，挂上后补发。 */
+const MAX_VISIBLE_TOASTS = 3
+const manager = ToastPrimitive.createToastManager<ToastContent>()
 
-const leavingToasts = new Set<string>()
-const closeToastNow = toastQueue.close.bind(toastQueue)
-toastQueue.close = (key: string): void => {
-  if (leavingToasts.has(key)) return
-  const element = typeof document === 'undefined' ? null : document.querySelector<HTMLElement>(`.ui-toast[data-toast-key="${key}"]`)
-  if (!element || !motionAllowed()) {
-    closeToastNow(key)
-    return
+interface ListedToast {
+  key: string
+  content: ToastContent
+}
+
+let listed: ListedToast[] = []
+let pending: Parameters<typeof manager.add>[0][] = []
+let regionMounted = 0
+const queueListeners = new Set<() => void>()
+
+function emitQueue(): void {
+  for (const listener of queueListeners) listener()
+}
+
+function forget(key: string): void {
+  const next = listed.filter((toast) => toast.key !== key)
+  if (next.length === listed.length) return
+  listed = next
+  emitQueue()
+}
+
+let toastSeq = 0
+
+export const toastQueue = {
+  add(content: ToastContent, options: { timeout?: number; onClose?: () => void } = {}): string {
+    const key = `toast-${++toastSeq}`
+    const entry = {
+      id: key,
+      title: content.title,
+      data: content,
+      // 0 表示不自动消失
+      timeout: options.timeout ?? 0,
+      onClose: () => {
+        forget(key)
+        options.onClose?.()
+      }
+    }
+    listed = [{ key, content }, ...listed]
+    if (regionMounted > 0) manager.add(entry)
+    else pending.push(entry)
+    emitQueue()
+    return key
+  },
+  close(key: string): void {
+    const waiting = pending.findIndex((entry) => entry.id === key)
+    if (waiting >= 0) {
+      const [entry] = pending.splice(waiting, 1)
+      entry.onClose?.()
+      return
+    }
+    manager.close(key)
+  },
+  clear(): void {
+    for (const toast of listed) toastQueue.close(toast.key)
+  },
+  subscribe(listener: () => void): () => void {
+    queueListeners.add(listener)
+    return () => queueListeners.delete(listener)
+  },
+  /** 新的在前，最多三条可见，和界面上一致 */
+  get visibleToasts(): readonly ListedToast[] {
+    return listed.slice(0, MAX_VISIBLE_TOASTS)
   }
-  leavingToasts.add(key)
-  element.setAttribute('data-leaving', '')
-  window.setTimeout(() => {
-    leavingToasts.delete(key)
-    closeToastNow(key)
-  }, motionMs('quick'))
 }
 
 export const DEFAULT_TOAST_TIMEOUT_MS = 6500
@@ -122,8 +166,6 @@ function toneIcon(tone: ToastTone | undefined) {
 }
 
 
-const subscribeToasts = (listener: () => void): (() => void) => toastQueue.subscribe(listener)
-const visibleToasts = (): QueuedToast<ToastContent>[] => toastQueue.visibleToasts
 let lastToastTops = new Map<string, number>()
 
 // 新提醒插在最上方时，旧提醒的布局位置瞬间下移；用 FLIP 从旧位置补一段位移过渡。
@@ -132,7 +174,7 @@ function playToastShift(): void {
   const next = new Map<string, number>()
   for (const node of nodes) {
     const key = node.dataset.toastKey
-    if (key && !node.hasAttribute('data-leaving')) next.set(key, node.offsetTop)
+    if (key && !node.hasAttribute('data-ending-style') && !node.hasAttribute('data-limited')) next.set(key, node.offsetTop)
   }
   const deltas = motionAllowed() ? toastShiftDeltas(lastToastTops, next) : new Map<string, number>()
   lastToastTops = next
@@ -145,9 +187,12 @@ function playToastShift(): void {
   }
 }
 
-function ToastItem({ toast }: { toast: QueuedToast<ToastContent> }): JSX.Element {
+type ToastObject = ReturnType<typeof ToastPrimitive.useToastManager<ToastContent>>['toasts'][number]
+
+function ToastItem({ toast }: { toast: ToastObject }): JSX.Element {
   const t = useOptionalT()
-  const { content } = toast
+  const content = toast.data ?? { title: String(toast.title ?? '') }
+  const key = toast.id
   const titleRef = useRef<HTMLSpanElement>(null)
   const descRef = useRef<HTMLSpanElement>(null)
   const [clipped, setClipped] = useState(false)
@@ -165,8 +210,15 @@ function ToastItem({ toast }: { toast: QueuedToast<ToastContent> }): JSX.Element
   } : undefined)
   const source = content.source
   return (
-    <RACToast toast={toast} data-toast-key={toast.key} data-has-desc={content.description ? '' : undefined} className={cx('ui-toast', `ui-toast--${content.tone ?? 'info'}`)}>
-      <RACToastContent className="ui-toast__content">
+    // 不开滑动关闭（原来也没有），关闭按钮和 Esc 照旧
+    <ToastPrimitive.Root
+      toast={toast}
+      swipeDirection={[]}
+      data-toast-key={key}
+      data-has-desc={content.description ? '' : undefined}
+      className={cx('ui-toast', `ui-toast--${content.tone ?? 'info'}`)}
+    >
+      <ToastPrimitive.Content className="ui-toast__content">
         <span className="ui-toast__icon" aria-hidden="true">
           {toneIcon(content.tone)}
         </span>
@@ -181,7 +233,7 @@ function ToastItem({ toast }: { toast: QueuedToast<ToastContent> }): JSX.Element
                 aria-label={source.openLabel ? `${source.openLabel}: ${source.label}` : source.label}
                 onClick={() => {
                   source.onOpen?.()
-                  toastQueue.close(toast.key)
+                  toastQueue.close(key)
                 }}
               >
                 {source.label}
@@ -190,12 +242,16 @@ function ToastItem({ toast }: { toast: QueuedToast<ToastContent> }): JSX.Element
               <span className="ui-toast__source" title={source.label}>{source.label}</span>
             )
           ) : null}
-          <span ref={titleRef} className="ui-toast__title" title={content.title}>{content.title}</span>
+          <ToastPrimitive.Title className="ui-toast__title" title={content.title} render={<span ref={titleRef} />}>
+            {content.title}
+          </ToastPrimitive.Title>
           {content.description ? (
-            <span ref={descRef} className="ui-toast__desc">{content.description}</span>
+            <ToastPrimitive.Description className="ui-toast__desc" render={<span ref={descRef} />}>
+              {content.description}
+            </ToastPrimitive.Description>
           ) : null}
         </span>
-      </RACToastContent>
+      </ToastPrimitive.Content>
       {detail ? (
         <Button
           size="sm"
@@ -204,7 +260,7 @@ function ToastItem({ toast }: { toast: QueuedToast<ToastContent> }): JSX.Element
           data-testid="toast-detail"
           onPress={() => {
             detail.onOpen()
-            toastQueue.close(toast.key)
+            toastQueue.close(key)
           }}
         >
           {detail.label}
@@ -217,7 +273,7 @@ function ToastItem({ toast }: { toast: QueuedToast<ToastContent> }): JSX.Element
           className="ui-toast__action"
           onPress={() => {
             content.action?.onAction()
-            toastQueue.close(toast.key)
+            toastQueue.close(key)
           }}
         >
           {content.action.label}
@@ -227,19 +283,29 @@ function ToastItem({ toast }: { toast: QueuedToast<ToastContent> }): JSX.Element
         aria-label={t('ui.closeToast')}
         size="md"
         className="ui-toast__close"
-        onPress={() => toastQueue.close(toast.key)}
+        onPress={() => toastQueue.close(key)}
       />
-    </RACToast>
+    </ToastPrimitive.Root>
+  )
+}
+
+function ToastList(): JSX.Element {
+  const { toasts } = ToastPrimitive.useToastManager<ToastContent>()
+  useLayoutEffect(() => {
+    playToastShift()
+  }, [toasts])
+  return (
+    <>
+      {toasts.map((toast) => (
+        <ToastItem key={toast.id} toast={toast} />
+      ))}
+    </>
   )
 }
 
 export function ToastRegion({ className }: { className?: string } = {}) {
   const t = useOptionalT()
   const [details, setDetails] = useState<ToastDetails | null>(null)
-  const visible = useSyncExternalStore(subscribeToasts, visibleToasts, visibleToasts)
-  useLayoutEffect(() => {
-    playToastShift()
-  }, [visible])
   useEffect(() => {
     detailsListener = setDetails
     return () => {
@@ -247,24 +313,22 @@ export function ToastRegion({ className }: { className?: string } = {}) {
     }
   }, [])
   useEffect(() => {
-    const pause = (): void => toastQueue.pauseAll()
-    const resume = (): void => toastQueue.resumeAll()
-    window.addEventListener('blur', pause)
-    window.addEventListener('focus', resume)
+    regionMounted += 1
+    const waiting = pending
+    pending = []
+    for (const entry of waiting) manager.add(entry)
     return () => {
-      window.removeEventListener('blur', pause)
-      window.removeEventListener('focus', resume)
+      regionMounted -= 1
     }
   }, [])
+  // 窗口失焦、悬停或焦点在提示上时暂停倒计时，由 coss 的提示区负责
   return (
     <>
-      <RACToastRegion
-        queue={toastQueue}
-        aria-label={t('ui.toastRegion')}
-        className={composeRenderProps(className, (cn) => cx('ui-toast-region', cn))}
-      >
-        {({ toast }) => <ToastItem toast={toast} />}
-      </RACToastRegion>
+      <ToastPrimitive.Provider toastManager={manager} limit={MAX_VISIBLE_TOASTS}>
+        <ToastPrimitive.Viewport aria-label={t('ui.toastRegion')} className={cx('ui-toast-region', className)}>
+          <ToastList />
+        </ToastPrimitive.Viewport>
+      </ToastPrimitive.Provider>
       {details ? <ToastDetailsDialog details={details} onClose={() => setDetails(null)} /> : null}
     </>
   )
