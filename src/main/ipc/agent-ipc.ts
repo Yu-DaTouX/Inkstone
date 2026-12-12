@@ -1,4 +1,4 @@
-import type { IpcRegistrar } from './registrar'
+import type { IpcHandler, IpcRegistrar } from './registrar'
 import type { AgentController } from '../agent'
 import type { RunnerRegistry } from '../runners'
 import type { RunnerVisibility } from '../runner-reclaim'
@@ -55,21 +55,23 @@ export interface AgentIpcDeps {
   resyncActiveView(reason: unknown): Promise<{ ok: boolean }>
 }
 
-export function registerAgentIpc(ipc: IpcRegistrar, deps: AgentIpcDeps): void {
+export function registerAgentIpc(ipc: IpcRegistrar, deps: AgentIpcDeps): IpcHandler<'yan:send'> {
   const readOnlyAllowed = new Set<IpcChannel>([
     'yan:setVisibleRunnerSessions', 'yan:listModels', 'yan:listThinkingLevels', 'yan:listCommands',
     'yan:lastAssistantText', 'yan:approvalPending', 'yan:pendingUiRequests', 'yan:resyncView',
     'yan:getState', 'yan:agentStatus', 'yan:getMessages', 'yan:getStats'
   ])
-  const handle: IpcRegistrar['handle'] = (channel, handler) => {
-    ipc.handle(channel, (...args) => {
+  const handle = <C extends IpcChannel>(channel: C, handler: NoInfer<IpcHandler<C>>): IpcHandler<C> => {
+    const guarded: IpcHandler<C> = (...args) => {
       if (isRestoredReadonly() && !readOnlyAllowed.has(channel)) {
         const error = restoredReadonlyMessage()
         if (channel === 'yan:abort') return { ok: false, error, steering: [], followUp: [] }
         return { ok: false, error }
       }
       return handler(...args)
-    })
+    }
+    ipc.handle(channel, guarded)
+    return guarded
   }
   const {
     ac, startAgent, whenAgentStarted, flushRestoreNotice, piDown, push, isObject,
@@ -84,7 +86,8 @@ export function registerAgentIpc(ipc: IpcRegistrar, deps: AgentIpcDeps): void {
     return { ...res, state: ac()?.getState() ?? undefined }
   })
 
-  handle('yan:send', async (text: string, images?: { data: string; mimeType: string }[], mode?: 'steer' | 'followUp', expectedInput?: unknown) => {
+  const send =
+    handle('yan:send', async (text: string, images?: { data: string; mimeType: string }[], mode?: 'steer' | 'followUp', expectedInput?: unknown) => {
     const preparationStartedAt = Date.now()
     let checkpointMs = 0
     let checkpointSaved: boolean | undefined
@@ -323,4 +326,5 @@ export function registerAgentIpc(ipc: IpcRegistrar, deps: AgentIpcDeps): void {
   handle('yan:startUiTimer', async (id: string) =>
     deps.runners()?.startHostUiTimer(String(id ?? '')) ?? { ok: false, error: piDown() }
   )
+  return send
 }

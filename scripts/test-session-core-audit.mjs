@@ -165,6 +165,47 @@ console.log('--- A1 切换会话后核对目标身份 ---')
     : type === 'get_state' ? { success: true, data: { sessionId: 'brand-new', sessionFile: undefined } } : { success: false }))
   const newOk = await created.ctl.newSession()
   ok(newOk.ok === true, '新建会话后身份变化则成功', newOk.error)
+
+  for (const op of ['clone', 'fork']) {
+    for (const failure of ['offline', 'stale-id', 'stale-file']) {
+      const waiting = Promise.withResolvers()
+      const entered = Promise.withResolvers()
+      let recovering = false
+      const { ctl: branch } = controller({ ...state }, (type) => {
+        if (type === op || type === 'switch_session') return { success: true, data: { text: 'branch prompt' } }
+        if (type === 'get_state') {
+          if (recovering) return { success: true, data: state }
+          entered.resolve()
+          return waiting.promise
+        }
+        return { success: false }
+      })
+      const reads = []
+      branch.readHistoryOf = async file => { reads.push(file); return emptyHistory }
+      let sends = 0
+      branch.sendAdmitted = async () => { sends++; return { ok: true } }
+      const pending = branch[op]('m1')
+      await entered.promise
+      const during = await branch.send('must not send')
+      waiting.resolve(failure === 'offline' ? { success: false } : {
+        success: true, data: failure === 'stale-id'
+          ? { sessionId: 'old', sessionFile: newFile }
+          : { sessionId: 'new', sessionFile: oldFile }
+      })
+      const result = await pending
+      ok(!result.ok && result.error && !result.path && !result.text && !reads.length, op + ' ' + failure + '：未确认不返回旧路径或草稿，不读旧历史')
+      const after = await branch.send('still ambiguous')
+      ok(!during.ok && !after.ok && sends === 0, op + ' ' + failure + '：确认期间及失败后不发送')
+      recovering = true
+      const reopened = await branch.switchSession(oldFile)
+      ok(reopened.ok && (await branch.send('confirmed')).ok && sends === 1, op + ' ' + failure + '：重开确认后恢复发送')
+    }
+    const { ctl: good } = controller({ ...state }, type => type === op
+      ? { success: true, data: { text: 'branch prompt' } }
+      : type === 'get_state' ? { success: true, data: { sessionId: 'target-new', sessionFile: newFile } } : { success: false })
+    const confirmed = await good[op]('m1')
+    ok(confirmed.ok && (op === 'clone' ? confirmed.path === newFile : confirmed.text === 'branch prompt') && !good.operations.busy().length, op + '：核对身份后才返回结果并解锁')
+  }
 }
 
 console.log('--- 终端任务归属按真实路径核对 ---')

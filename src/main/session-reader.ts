@@ -93,6 +93,7 @@ interface LinkedEntry {
   value?: unknown
   range?: { start: number; length: number }
   meta?: boolean
+  contextFrom?: ContextFrom
   compaction?: SessionCompactionInfo
 }
 
@@ -457,7 +458,7 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
       let lines: IndexedLine[] | undefined = ttl && !spans && size >= 1024 * 1024 ? [] : undefined
       let lineStart = 0, lineEnd = 0
       let total = 0, truncated = 0
-      let sessionId: string | undefined, sourceCwd: string | undefined, contextFrom: ContextFrom | undefined
+      let sessionId: string | undefined, sourceCwd: string | undefined
       let parts: string[] = [], chars = 0, discarded = false, hasMessage = false, scanTail = '', lineHead = ''
       const entries: LinkedEntry[] = []
       let linked = true
@@ -484,7 +485,7 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
           } else {
             lines.push({
               id: entry.id, parentId: entry.parentId, start: lineStart, end: Math.min(size, lineEnd + 1),
-              content: entry.value !== undefined || !!entry.range || !!entry.compaction,
+              content: entry.value !== undefined || !!entry.range || !!entry.contextFrom,
               meta: entry.meta, role: pageRole(entry.value)
             })
           }
@@ -510,19 +511,11 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
             try {
               const rawCompaction = JSON.parse(rawLine) as { id?: unknown; parentId?: unknown; type?: unknown; summary?: unknown; firstKeptEntryId?: unknown; timestamp?: unknown }
               const from = contextFromEntry(rawCompaction)
-              contextFrom = from ?? contextFrom
               const entryId = typeof rawCompaction.id === 'string' ? rawCompaction.id : ''
               const summary = typeof rawCompaction.summary === 'string' ? rawCompaction.summary : ''
-              if (entryId && summary) {
-                compactionLinked = {
-                  ...linkOf(rawCompaction),
-                  compaction: {
-                    entryId,
-                    summary,
-                    ...(from?.firstKeptEntryId ? { firstKeptEntryId: from.firstKeptEntryId } : {}),
-                    ...(from?.compactedAt !== undefined ? { compactedAt: from.compactedAt } : {})
-                  }
-                }
+              if (from || (entryId && summary)) {
+                compactionLinked = { ...linkOf(rawCompaction), contextFrom: from ?? {} }
+                if (entryId && summary) compactionLinked.compaction = { entryId, summary, ...from }
               }
             } catch { }
           }
@@ -627,17 +620,14 @@ async function readStable(path: string, opts?: ReadOptions): Promise<{ result: R
       if (!spans && typeof leafId === 'string' && (!linked || !entries.some((entry) => entry.id === leafId))) return null
       const activePath = spans ? entries.slice() : leafId === null ? [] : leafPath(entries, linked, leafId)
       entries.length = 0
-      if (leafId !== undefined) contextFrom = undefined
-      const compactionIdx = activePath.findLastIndex((entry) => !!entry.compaction)
+      // A sibling branch can have the last compaction in file order.
+      const compactionIdx = activePath.findLastIndex((entry) => !!entry.contextFrom)
+      const contextFrom = activePath[compactionIdx]?.contextFrom
+      const picked = activePath[compactionIdx]?.compaction
       let compaction: SessionCompactionInfo | undefined
-      if (compactionIdx >= 0) {
-        const picked = activePath[compactionIdx].compaction!
+      if (picked) {
         const firstPostEntryId = activePath.slice(compactionIdx + 1).find((entry) => (entry.value !== undefined || entry.range) && entry.id)?.id
         compaction = { ...picked, ...(firstPostEntryId ? { firstPostEntryId } : {}) }
-        contextFrom = {
-          ...(picked.firstKeptEntryId ? { firstKeptEntryId: picked.firstKeptEntryId } : {}),
-          ...(picked.compactedAt !== undefined ? { compactedAt: picked.compactedAt } : {})
-        }
       }
       let sliceStart = performance.now()
       let reread = false

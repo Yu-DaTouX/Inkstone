@@ -1,4 +1,5 @@
 import { pick } from '../../shared/ui-lang'
+import type { RuntimeEnvelope } from '../../shared/ipc'
 import type { QuickAskResult, QuickAskSubmit } from './aux-types'
 import { validateQuickAsk } from './aux-state'
 
@@ -16,6 +17,8 @@ export interface QuickAskPreviousSession {
 export interface QuickAskSubmitDeps {
   activeRunId(): string | null
   agentOf(runId: string): QuickAskAgentPort | null
+  runtimeOf?(runId: string): RuntimeEnvelope | null
+  sendProject?(text: string, target: RuntimeEnvelope): Promise<{ ok: boolean; error?: string }>
   start(): Promise<{ ok: boolean; error?: string }>
   createSession(opts: { projectId?: string }): Promise<{ ok: boolean; error?: string; id?: string }>
   applyModel?(runId: string, model: { provider: string; id: string }): Promise<{ ok: boolean; error?: string }>
@@ -63,8 +66,17 @@ export async function submitQuickAsk(deps: QuickAskSubmitDeps, payload: QuickAsk
   }
 
   const agent = runId ? deps.agentOf(runId) : null
+  // Pin the real project session before a model change can yield. A global quick
+  // ask can share a project's cwd; that alone must never trigger a snapshot.
+  const target = runId && (!created || payload.projectId) ? deps.runtimeOf?.(runId) : null
+  if (created && target && target.projectId !== payload.projectId) return { ok: false, code: 'unavailable' }
+  const project = target?.projectId && target.sessionId && !target.sessionId.startsWith('pending:') ? target : null
   const abandonCreated = async (): Promise<void> => {
     if (!created || !runId || !deps.abandonSession) return
+    if (project) {
+      const current = deps.runtimeOf?.(runId)
+      if (deps.agentOf(runId) !== agent || current?.generation !== project.generation || current.sessionId !== project.sessionId) return
+    }
     await deps.abandonSession(runId, previous).catch(() => undefined)
   }
   if (!agent || !runId) {
@@ -84,7 +96,8 @@ export async function submitQuickAsk(deps: QuickAskSubmitDeps, payload: QuickAsk
     }
   }
 
-  const sent = await agent.send(payload.prompt.trim())
+  const text = payload.prompt.trim()
+  const sent = project && deps.sendProject ? await deps.sendProject(text, project) : await agent.send(text)
   if (!sent.ok) {
     await abandonCreated()
     return { ok: false, code: 'send-failed', message: sent.error }

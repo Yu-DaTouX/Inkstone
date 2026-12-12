@@ -2229,7 +2229,7 @@ async function restartAgent(reason: string): Promise<void> {
   }
 }
 
-function registerIpc(): void {
+function registerIpc(): ReturnType<typeof registerAgentIpc> {
   configureWriteContext({
     hasRunningTask: (cwd) => {
       const root = resolve(cwd)
@@ -2282,7 +2282,7 @@ function registerIpc(): void {
       nativeWebSearch: current.nativeWebSearch === true
     })).catch((e) => reportMainError('模型协议配置', e))
   }
-  registerAgentIpc(ipc, {
+  const send = registerAgentIpc(ipc, {
     runners: () => runners,
     ac,
     agentStatus: () => ac()?.getConn() ?? (!starting && startupError !== null
@@ -2607,6 +2607,7 @@ function registerIpc(): void {
   registerWatchIpc(ipc, watches)
 
   registerTerminalIpc(ipc, () => ac()?.getState()?.cwd)
+  return send
 }
 
 function pushWinState(): void {
@@ -3070,7 +3071,7 @@ app.whenReady().then(async () => {
               : { id: event.id, kind: 'status', status: event.status }
     })
   })
-  registerIpc()
+  const send = registerIpc()
   if (!isRestoredReadonly()) stopMaintenance.push(startSessionPurgeSweep())
   setPersistedNoticeSink((message) => push({ ch: 'notify', payload: { id: `persisted-newer-${Date.now()}`, method: 'notify', notifyType: 'warning', message } }))
   installDefaultSessionPermissions()
@@ -3177,6 +3178,8 @@ app.whenReady().then(async () => {
         {
           activeRunId: () => runners?.activeRunnerId ?? null,
           agentOf: (runId) => runners?.agentOf(runId) ?? null,
+          runtimeOf: (runId) => runners?.runtimeOf(runId) ?? null,
+          sendProject: async (text, target) => send(text, undefined, undefined, target),
           start: () => sessionHost.startAgent(),
           createSession: async ({ projectId }) => {
             const target = quickAskSessionTarget(await getSettings(), projectId)

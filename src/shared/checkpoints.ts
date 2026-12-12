@@ -23,6 +23,7 @@ export interface CheckpointRestoreResult {
   ok: boolean
   error?: string
   undoId?: string
+  mayHaveChanged?: boolean
   restored: number
 }
 

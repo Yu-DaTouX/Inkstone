@@ -3733,16 +3733,31 @@ export class AgentController extends EventEmitter {
     }
   }
 
+  private async confirmBranchSwitch(previous: HydrateExpectation): Promise<HydrateResult> {
+    this.resetSessionScope()
+    this.ui.cancelPending()
+    // resetSessionScope released the original operation. Keep sends out until
+    // pi confirms the new identity, or an explicit reopen resets the scope.
+    return this.operations.run<HydrateResult>('fork', this.capabilityOpts?.runnerGeneration, async lease => {
+      const result = await this.hydrate(previous).catch(() => ({ ok: false, error: sessionSwitchUnconfirmed() }))
+      if (result.ok && this.state?.sessionId) return result
+      this.operations.markUnknown(lease)
+      return { ok: false, error: result.error ?? sessionSwitchUnconfirmed() }
+    }, error => ({ ok: false, error }))
+  }
+
   async fork(entryId: string): Promise<{ ok: boolean; error?: string; text?: string }> {
     if (!this.rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
     return this.withOperation('fork', undefined, () => this.changeSessionScope(async (changed) => {
+      const owner = this.asyncOwner()
+      const previous = { notSessionId: this.state?.sessionId, notSessionFile: this.state?.sessionFile }
       const res = await this.requireRpc().command<{ text?: string; cancelled?: boolean }>('fork', { entryId })
       if (!res.success) return { ok: false, error: res.error }
       if (res.data?.cancelled) return { ok: false, error: pick('分叉被扩展取消', 'Fork was cancelled by an extension') }
+      if (!this.ownerCurrent(owner)) return { ok: false, error: sessionSwitchUnconfirmed() }
       changed()
-      this.resetSessionScope()
-      this.ui.cancelPending()
-      await this.hydrate()
+      const confirmed = await this.confirmBranchSwitch(previous)
+      if (!confirmed.ok) return { ok: false, error: confirmed.error }
       return { ok: true, text: res.data?.text }
     }))
   }
@@ -3750,13 +3765,15 @@ export class AgentController extends EventEmitter {
   async clone(): Promise<{ ok: boolean; error?: string; path?: string }> {
     if (!this.rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
     return this.withOperation('fork', undefined, () => this.changeSessionScope(async (changed) => {
+      const owner = this.asyncOwner()
+      const previous = { notSessionId: this.state?.sessionId, notSessionFile: this.state?.sessionFile }
       const res = await this.requireRpc().command<{ cancelled?: boolean }>('clone')
       if (!res.success) return { ok: false, error: res.error }
       if (res.data?.cancelled) return { ok: false, error: pick('复制被扩展取消', 'Copy was cancelled by an extension') }
+      if (!this.ownerCurrent(owner)) return { ok: false, error: sessionSwitchUnconfirmed() }
       changed()
-      this.resetSessionScope()
-      this.ui.cancelPending()
-      await this.hydrate()
+      const confirmed = await this.confirmBranchSwitch(previous)
+      if (!confirmed.ok) return { ok: false, error: confirmed.error }
       return { ok: true, path: this.state?.sessionFile }
     }))
   }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
-import type { CheckpointPreview } from '../../../../shared/checkpoints'
+import type { CheckpointPreview, CheckpointRestoreResult } from '../../../../shared/checkpoints'
 import { useT } from '../../i18n'
 import { useStore } from '../../state/store'
 import { Badge, Notice, Spinner, type BadgeTone } from '../../ui'
@@ -67,14 +67,14 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
   const run = async (): Promise<void> => {
     const gen = generation.current
     setPhase('working')
-    const result = await window.yan.checkpoints.restore(rewind.recordId).catch((error: unknown) => ({
+    const result: CheckpointRestoreResult = await window.yan.checkpoints.restore(rewind.recordId).catch((error: unknown) => ({
       ok: false,
       error: error instanceof Error ? error.message : String(error),
-      restored: 0,
-      undoId: undefined as string | undefined
+      restored: 0
     }))
     if (generation.current !== gen) return
-    setUndoId(result.undoId)
+    // A safety check may reject the rewind after a snapshot, before any file changed.
+    setUndoId(result.ok || result.mayHaveChanged === true ? result.undoId : undefined)
     if (result.ok) {
       setMessage(t('rewind.done', { n: result.restored }))
       setPhase('done')
@@ -94,6 +94,7 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
     }))
     if (generation.current !== gen) return
     if (result.ok) {
+      setUndoId(undefined)
       setMessage(t('rewind.undone'))
       setPhase('undone')
     } else {
@@ -141,8 +142,8 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
         {message ? (phase === 'failed' ? <Notice tone="fail" compact>{message}</Notice> : <div className="rewind-dim" role="status">{message}</div>) : null}
       </FormDialogBody>
       <FormDialogFooter>
-        <Button variant="ghost" onClick={close} disabled={phase === 'working'} data-testid="rewind-done">{nothingToRestore ? t('rewind.dismiss') : phase === 'done' || phase === 'undone' ? t('rewind.close') : t('rewind.cancel')}</Button>
-        {phase === 'done' && undoId ? <Button variant="outline" onClick={() => void undo()} data-testid="rewind-undo">{t('rewind.undo')}</Button> : null}
+        <Button variant="ghost" onClick={close} disabled={phase === 'working'} data-testid="rewind-done">{nothingToRestore || phase === 'failed' ? t('rewind.dismiss') : phase === 'done' || phase === 'undone' ? t('rewind.close') : t('rewind.cancel')}</Button>
+        {(phase === 'done' || phase === 'failed') && undoId ? <Button variant="outline" onClick={() => void undo()} data-testid="rewind-undo">{t('rewind.undo')}</Button> : null}
         {phase === 'ready' && preview && preview.total > 0 ? <Button onClick={() => void run()} data-testid="rewind-confirm">{t('rewind.confirm')}</Button> : null}
       </FormDialogFooter>
     </FormDialog>

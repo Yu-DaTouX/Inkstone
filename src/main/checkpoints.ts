@@ -258,12 +258,6 @@ export function assessCheckpointFit(cwd: string): Promise<WorkspaceFit | null> {
   })
 }
 
-async function oversizedInWorktree(cwd: string, dir: string, sha: string): Promise<string[] | null> {
-  const listed = await shadowGit(cwd, dir, ['ls-tree', '-r', '-z', '--name-only', sha], { allowFailure: true })
-  if (!listed.ok) return null
-  return (await measureFiles(cwd, listed.stdout.split('\0').filter(Boolean)))?.oversized ?? null
-}
-
 async function snapshotTree(cwd: string, dir: string, deadline?: GitDeadline, strict = false): Promise<{ tree: string; oversized: string[] } | null> {
   const estimate = await shadowGit(cwd, dir, ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { allowFailure: true, deadline })
   if (!estimate.ok) return null
@@ -393,18 +387,70 @@ export async function listCheckpoints(cwd: string, sessionKey: string): Promise<
   return index ? index.records.filter((r) => r.sessionKey === sessionKey).map(viewOf) : []
 }
 
-function parseChanges(output: string): { changes: CheckpointChange[]; total: number } {
-  const changes: CheckpointChange[] = []
-  let total = 0
-  for (const line of output.split('\n')) {
-    const match = /^([MADTU])\t(.+)$/.exec(line.trim())
-    if (!match) continue
-    total += 1
-    if (changes.length >= MAX_LISTED_CHANGES) continue
-    const status = match[1] === 'A' ? 'A' : match[1] === 'D' ? 'D' : 'M'
-    changes.push({ path: match[2], status })
+// When a file replaces a directory, only descendants captured in the current
+// shadow index can be recovered by Undo. Never follow directory symlinks.
+async function unsavedDescendant(cwd: string, path: string, saved: Set<string>): Promise<string | undefined> {
+  for (const entry of await readdir(join(cwd, path), { withFileTypes: true })) {
+    const child = path + '/' + entry.name
+    if (entry.isDirectory()) {
+      const conflict = await unsavedDescendant(cwd, child, saved)
+      if (conflict) return conflict
+    } else if (!saved.has(child)) return child
   }
-  return { changes, total }
+}
+
+// D means absent from the snapshot, not necessarily absent on disk. Git
+// read-tree --reset can silently replace an ignored file or a parent of it.
+async function inspectMissing(cwd: string, target: string, saved: Set<string>, directories: Set<string>): Promise<{ conflict?: string; oversized?: string }> {
+  for (let end = target.indexOf('/'); ; end = target.indexOf('/', end + 1)) {
+    const path = end < 0 ? target : target.slice(0, end)
+    if (end >= 0 && directories.has(path)) continue
+    const info = await lstat(join(cwd, path)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error
+      return null
+    })
+    if (!info) return {}
+    if (!info.isDirectory()) {
+      if (end < 0 && info.isFile() && info.size > MAX_FILE_BYTES) return { oversized: path }
+      return saved.has(path) ? {} : { conflict: path }
+    }
+    if (end < 0) return { conflict: await unsavedDescendant(cwd, path, saved) }
+    directories.add(path)
+  }
+}
+
+async function restorePlan(cwd: string, dir: string, sha: string): Promise<{ error: string } | { changes: CheckpointChange[]; oversized: string[] }> {
+  const failed = { error: pick('没能核对将被覆盖的文件，已取消，文件没有改动', 'Could not verify files to replace; canceled, files unchanged') }
+  const diff = await shadowGit(cwd, dir, ['diff-index', '--cached', '--name-status', '--no-renames', '-z', sha, '--'], { allowFailure: true })
+  if (!diff.ok || diff.stdout.includes('\uFFFD')) return failed
+  const parts = diff.stdout.split('\0')
+  if (parts.pop() !== '' || parts.length % 2) return failed
+  const changes: CheckpointChange[] = []
+  const saved = new Set<string>()
+  const missing: string[] = []
+  for (let i = 0; i < parts.length; i += 2) {
+    const status = parts[i], path = parts[i + 1]
+    if (!path || !/^[MADT]$/.test(status)) return failed
+    changes.push({ path, status: status === 'T' ? 'M' : status as CheckpointChange['status'] })
+    // With renames disabled any saved ancestor/descendant of D must be A.
+    if (status === 'A') saved.add(path)
+    if (status === 'D') missing.push(path)
+  }
+  const oversized = new Set<string>()
+  const directories = new Set<string>()
+  for (let i = 0; i < missing.length; i += STAT_BATCH) {
+    const batch = missing.slice(i, i + STAT_BATCH)
+    const inspected = await Promise.all(batch.map(path => inspectMissing(cwd, path, saved, directories))).catch(() => null)
+    if (!inspected) return failed
+    for (const { conflict, oversized: skip } of inspected) {
+      if (conflict) return { error: pick(
+        `“${conflict}”未纳入快照，回退会覆盖它。请先移走或备份该路径再重试。`,
+        `“${conflict}” is outside the snapshot and would be overwritten. Move it aside before retrying.`
+      ) }
+      if (skip) oversized.add(skip)
+    }
+  }
+  return { changes: changes.filter(change => !oversized.has(change.path)), oversized: [...oversized] }
 }
 
 export function previewCheckpoint(cwd: string, recordId: string): Promise<CheckpointPreview> {
@@ -415,11 +461,9 @@ export function previewCheckpoint(cwd: string, recordId: string): Promise<Checkp
     if (!sha) return { ok: false, error: pick('找不到这个检查点（可能已过期被清理）', 'Checkpoint not found (it may have expired)'), changes: [], total: 0 }
     const snapshot = await snapshotWithLockRecovery(cwd, dir)
     if (!snapshot) return { ok: false, error: pick('没能读取项目文件当前的状态', 'Cannot read the current state of the project files'), changes: [], total: 0 }
-    const diff = await shadowGit(cwd, dir, ['diff-index', '--cached', '--name-status', '--no-renames', sha], { allowFailure: true })
-    if (!diff.ok) return { ok: false, error: diff.error ?? pick('比较失败', 'Comparison failed'), changes: [], total: 0 }
-    const skip = new Set(snapshot.oversized)
-    const lines = diff.stdout.split('\n').filter((line) => !skip.has(line.replace(/^[A-Z]\t/, '').trim()))
-    return { ok: true, ...parseChanges(lines.join('\n')) }
+    const plan = await restorePlan(cwd, dir, sha)
+    if ('error' in plan) return { ok: false, error: plan.error, changes: [], total: 0 }
+    return { ok: true, changes: plan.changes.slice(0, MAX_LISTED_CHANGES), total: plan.changes.length }
   })
 }
 
@@ -444,24 +488,23 @@ export function restoreCheckpoint(cwd: string, recordId: string, sessionKey: str
     const before = await takeSnapshot(cwd, sessionKey || target.sessionKey, `回退前：${target.preview}`, 'restore', undefined, true)
     if (!before) return { ok: false, error: pick('回退前没能完整存下现在的状态（可能有文件被占用），已取消，文件没有改动', 'Could not save a complete snapshot before rollback (a file may be locked); canceled, files unchanged'), restored: 0 }
     const beforeSha = shaOf((await readIndex(dir, cwd)).records.find((r) => r.id === before.id))
-    const kept = await oversizedInWorktree(cwd, dir, sha)
-    if (!kept) return { ok: false, error: pick('读不到检查点内容，已取消，文件没有改动', 'Cannot read the checkpoint content; canceled, files unchanged'), undoId: before.id, restored: 0 }
+    const plan = await restorePlan(cwd, dir, sha)
+    if ('error' in plan) return { ok: false, error: plan.error, restored: 0 }
     let restoreTree = sha
-    if (kept.length) {
-      const narrowed = beforeSha ? await treeWithout(cwd, dir, sha, beforeSha, kept) : null
+    if (plan.oversized.length) {
+      const narrowed = beforeSha ? await treeWithout(cwd, dir, sha, beforeSha, plan.oversized) : null
       if (!narrowed) return { ok: false, error: pick('没能避开超大文件，已取消，文件没有改动', 'Could not skip oversized files; canceled, files unchanged'), undoId: before.id, restored: 0 }
       restoreTree = narrowed
     }
     const reset = await shadowGit(cwd, dir, ['read-tree', '-u', '--reset', restoreTree], { allowFailure: true })
     if (!reset.ok) return {
       ok: false,
+      mayHaveChanged: true,
       error: pick(`恢复失败，工作区可能已部分变更；可用撤销检查点 ${before.id} 恢复回退前状态。${reset.error ? ` ${reset.error}` : ''}`, `Restore failed; the workspace may be partly changed. Undo checkpoint ${before.id} restores the pre-rollback state.${reset.error ? ` ${reset.error}` : ''}`),
       undoId: before.id,
       restored: 0
     }
-    const changed = beforeSha ? await shadowGit(cwd, dir, ['diff-tree', '-r', '--name-only', '--no-renames', beforeSha, restoreTree], { allowFailure: true }) : null
-    const restored = changed?.ok ? changed.stdout.split('\n').filter(Boolean).length : 0
-    return { ok: true, undoId: before.id, restored }
+    return { ok: true, undoId: before.id, restored: plan.changes.length }
   })
 }
 

@@ -43,6 +43,26 @@ await withTestDir('yan-reader-branch-', async (dir) => {
     msg('u3a', 'u2a', 'user', '接在 A 后'))
   assert.deepEqual(texts(await readSessionMessages(backToA)), ['第一句', '第二句 A', '接在 A 后'], '叶子回到旧分支时只显示旧分支')
 
+  for (const summary of ['A 的摘要', '']) {
+    const file = join(dir, summary ? 'compact.jsonl' : 'boundary-only.jsonl')
+    await writeFile(file, head +
+      msg('u1', null, 'user', '第一句') +
+      msg('a1', 'u1', 'assistant', '回复一') +
+      msg('u2a', 'a1', 'user', '分支 A') +
+      line({ type: 'compaction', id: 'cp', parentId: 'u2a', summary, firstKeptEntryId: 'a1', timestamp: 12345 }) +
+      msg('u3a', 'cp', 'user', '压缩后') +
+      msg('u2b', 'a1', 'user', '分支 B'))
+    const current = await readSessionMessages(file)
+    assert.deepEqual(texts(current), ['第一句', '回复一', '分支 B'])
+    assert.equal(current.contextFrom, undefined, '默认叶不能继承其他分支的压缩边界')
+    assert.equal(current.compaction, undefined)
+    const a = await readSessionMessages(file, { leafId: 'u3a' })
+    assert.deepEqual(a.contextFrom, { firstKeptEntryId: 'a1', compactedAt: 12345 }, '在所属分支保留压缩边界，即使旧记录没有摘要')
+    assert.equal(a.compaction?.firstPostEntryId, summary ? 'u3a' : undefined)
+    assert.equal((await readSessionMessages(file, { leafId: 'u2b' })).contextFrom, undefined)
+    assert.equal((await readSessionMessages(file)).contextFrom, undefined)
+  }
+
   const legacy = join(dir, 'legacy.jsonl')
   await writeFile(legacy, head +
     line({ type: 'message', id: 'x1', message: { role: 'user', content: [{ type: 'text', text: '旧格式一' }] } }) +
