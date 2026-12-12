@@ -206,7 +206,7 @@ export interface Store {
   approvals: ApprovalRequest[]
   approvalReviews: ApprovalRequest[]
 
-  bootstrap: () => Promise<void>
+  bootstrap: (initialSettings?: ReturnType<typeof window.yan.getSettings>) => Promise<void>
   syncRunners: () => Promise<void>
   applyPush: (m: MainPush) => void
   refreshSessions: () => Promise<void>
@@ -602,7 +602,7 @@ export const useStore = create<Store>((rawSet, get) => {
   widgetPlacements: {},
   piInfo: null,
 
-  bootstrap: async () => {
+  bootstrap: async (initialSettings) => {
     const bootstrapApprovals = ++approvalBootstrapSeq
     approvalChanges = new Map()
     approvalsBootstrapped = false
@@ -627,7 +627,7 @@ export const useStore = create<Store>((rawSet, get) => {
     try {
       ;[loadedSettings, session, messages, stats, todos, titles, manualTitles, browserState] =
       await Promise.all([
-        timedBoot('settings', api.getSettings()),
+        timedBoot('settings', initialSettings ?? api.getSettings()),
         timedBoot('getState', api.getState()),
         timedBoot('getMessages', api.getMessages()),
         timedBoot('getStats', api.getStats()),

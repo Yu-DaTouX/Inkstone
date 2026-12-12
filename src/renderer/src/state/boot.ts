@@ -7,8 +7,9 @@ export function startBoot(): void {
   if (started) return
   started = true
   window.yan.onPush((m) => useStore.getState().applyPush(m))
-  void window.yan.getSettings().then((settings) => {
+  const initialSettings = window.yan.getSettings()
+  void initialSettings.then((settings) => {
     if (!useStore.getState().settings) applyAppearanceV3(document.documentElement, settings)
   }).catch(() => undefined)
-  void useStore.getState().bootstrap()
+  void useStore.getState().bootstrap(initialSettings)
 }
