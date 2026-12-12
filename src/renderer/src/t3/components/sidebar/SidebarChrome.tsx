@@ -5,7 +5,7 @@ import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useT } from "../../../i18n";
 import { cx } from "../../../ui/cx";
 import { BrandMark } from "../../../features/sidebar/BrandMark";
-import { Avatar, BareButton, Button, Focusable, IconButton, StatusDot, Tooltip, TooltipHint, TooltipTrigger, type StatusDotKind } from "../../../ui";
+import { Avatar, BareButton, Button, IconButton, StatusDot, Tooltip, TooltipHint, TooltipTrigger, type StatusDotKind } from "../../../ui";
 import { Menu, MenuItem, MenuPopup } from "../../../ui-coss/menu";
 import { useAnchoredPopover } from "../../../ui-coss/popover";
 import { SidebarThreadUndoNotice, type SidebarUndoNotice } from "./SidebarThreadUndoNotice";
@@ -243,7 +243,6 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
         {connection && connection.state !== "ready" ? (
           <li className="t3-sidebar-footer__item" data-footer-fixed>
             <TooltipTrigger>
-              <Focusable>
                 <button
                   type="button"
                   role="status"
@@ -254,7 +253,6 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
                 >
                   <StatusDot kind={CONNECTION_DOT[connection.state]} />
                 </button>
-              </Focusable>
               <Tooltip><TooltipHint label={connection.label} /></Tooltip>
             </TooltipTrigger>
           </li>

@@ -1,5 +1,4 @@
 import type { CSSProperties, HTMLAttributes, ReactNode } from 'react'
-import { Focusable } from 'react-aria-components'
 import { cx } from './cx'
 import { Tooltip, TooltipHint, TooltipTrigger } from './Tooltip'
 import './Stat.css'
@@ -64,7 +63,7 @@ function TipBar({ label, children }: { label: string | undefined; children: Reac
   if (!label) return <>{children}</>
   return (
     <TooltipTrigger>
-      <Focusable>{children as never}</Focusable>
+      {children}
       <Tooltip placement="top">
         <TooltipHint label={label} />
       </Tooltip>

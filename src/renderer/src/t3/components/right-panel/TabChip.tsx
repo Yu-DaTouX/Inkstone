@@ -15,7 +15,7 @@ import {
 } from '../../../ui/icons'
 import { useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { motionAllowed, motionMs } from '../../../ui/motion-hooks'
-import { Focusable, TooltipTrigger, Tooltip, TooltipHint } from '../../../ui'
+import { TooltipTrigger, Tooltip, TooltipHint } from '../../../ui'
 import { cx } from '@/ui/cx'
 import { AndroidIcon, AppleIcon } from '../icons/device'
 import { PullRequestGlyph, PullRequestStateIcon } from '../pullRequest/pullRequestIcons'
@@ -157,9 +157,9 @@ export function TabChip(props: TabChipProps) {
         ) : null}
       </button>
       <TooltipTrigger isDisabled={!surface.detail && !(props.compact && !active)}>
-        <Focusable><button type="button" role="tab" id={`rp-tab-${surface.id}`} aria-selected={active} aria-controls={props.controls} tabIndex={props.focusable === false ? -1 : 0} className="t3-tab-chip__tab" onClick={props.onActivate}>
+        <button type="button" role="tab" id={`rp-tab-${surface.id}`} aria-selected={active} aria-controls={props.controls} tabIndex={props.focusable === false ? -1 : 0} className="t3-tab-chip__tab" onClick={props.onActivate}>
           <span className="t3-tab-chip__label">{surface.label}</span>
-        </button></Focusable>
+        </button>
         <Tooltip placement="bottom" offset={8}><TooltipHint label={title} /></Tooltip>
       </TooltipTrigger>
       {surface.muted ? (

@@ -1,6 +1,5 @@
 import { createContext, useContext, useMemo, type JSX, type ReactNode } from 'react'
 import { useStore } from '../../../state/store'
-import { Focusable } from 'react-aria-components'
 import { Tooltip, TooltipTrigger } from '../../../ui'
 import type { UIToolCall, WebSearchSourceView } from '../../../../../shared/ipc'
 import { buildCitationIndex, citationFor, collectSearchDetailSources, collectSearchOperationIds, normalizeUrl, siteTone, type CitationRef } from './model'
@@ -62,7 +61,6 @@ export function CitationLink({ citation }: { citation: CitationRef }): JSX.Eleme
   const tone = siteTone(citation.domain || site || citation.title)
   return (
     <TooltipTrigger>
-      <Focusable>
       <a
         className={`ws-cite ws-tone-${tone}`}
         href={citation.url}
@@ -83,7 +81,6 @@ export function CitationLink({ citation }: { citation: CitationRef }): JSX.Eleme
         <span className="ws-cite-site">{site}</span>
         <span className="ws-cite-n" aria-hidden>{citation.n}</span>
       </a>
-      </Focusable>
       <Tooltip className="ws-cite-tip" variant="card" placement="top" offset={6}>
         <span className="ws-cite-card">
           <span className="ws-cite-card-title">{citation.title}</span>
