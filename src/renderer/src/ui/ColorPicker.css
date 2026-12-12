@@ -16,15 +16,15 @@
     outline: none;
     transition: background-color var(--dur-fast) var(--ease);
   }
-  .ui-color-well[data-focus-visible] {
+  .ui-color-well:focus-visible {
     box-shadow: var(--ring-focus);
   }
   @media (hover: hover) {
-    .ui-color-well[data-hovered] {
+    .ui-color-well:hover {
       background: var(--hover);
     }
   }
-  .ui-color-well[data-pressed] {
+  .ui-color-well:active {
     background: var(--press);
   }
   .ui-color-well__chip {
