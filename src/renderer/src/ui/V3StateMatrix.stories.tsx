@@ -1304,6 +1304,14 @@ export const CollapsibleStates: Story = {
               <p style={noteStyle}>收起内容</p>
             </CollapsiblePanel>
           </Collapsible>
+          <Collapsible defaultExpanded data-testid="collapsible-animated">
+            <CollapsibleHeader size="compact" chevron="none" rowHover icon={<GearGlyph />} data-testid="collapsible-animated-toggle">
+              步骤行（带展开动画）
+            </CollapsibleHeader>
+            <CollapsiblePanel animated>
+              <p style={{ ...noteStyle, padding: '0 var(--s-8) var(--s-8) var(--s-24)' }}>高度和内容一起展开、收起。</p>
+            </CollapsiblePanel>
+          </Collapsible>
           <Row label="箭头">
             <CollapsibleChevron expanded={false} />
             <CollapsibleChevron expanded />
