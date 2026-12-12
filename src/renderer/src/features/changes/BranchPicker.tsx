@@ -1,21 +1,9 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactElement, type RefObject } from 'react'
-import { Autocomplete } from 'react-aria-components'
-import { ArrowLeft, GitBranch, Plus } from '../../ui/icons'
-import {
-  Button,
-  Header,
-  ListBoxItem,
-  Menu,
-  MenuItem,
-  MenuSection,
-  MiddleTruncate,
-  Notice,
-  SearchField,
-  Select,
-  Spinner,
-  TextField,
-  showToast
-} from '../../ui'
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactElement, type ReactNode, type RefObject } from 'react'
+import { ArrowLeft, Check, GitBranch, Plus } from '../../ui/icons'
+import { Button, ListBoxItem, MiddleTruncate, Notice, Select, Spinner, TextField, showToast } from '../../ui'
+import { cx } from '../../ui/cx'
+import { CONTROL_ICON_SIZE } from '../../ui/sizes'
+import { Autocomplete, AutocompleteGroup, AutocompleteGroupLabel, AutocompleteInput, AutocompleteItem, AutocompleteList } from '../../ui-coss/autocomplete'
 import { Popover, PopoverPopup, keepOpenForAnchor } from '../../ui-coss/popover'
 import { useI18n, type MessageKey } from '../../i18n'
 import { useStore } from '../../state/store'
@@ -269,8 +257,6 @@ function BranchPickerBody({ cwd, onClose, onChanged, onShowFile }: { cwd: string
   }
 
   const reasonOf = (option: BranchOption): string | undefined => (option.block ? t(BLOCK_REASON[option.block]) : undefined)
-  const disabledKeys = [...list.local, ...list.remote].filter((option) => option.block || runner.busy).map((option) => option.id)
-  const byId = new Map([...list.local, ...list.remote].map((option) => [option.id, option]))
   const trimmed = query.trim()
   const empty = list.local.length === 0 && list.remote.length === 0
 
@@ -281,73 +267,80 @@ function BranchPickerBody({ cwd, onClose, onChanged, onShowFile }: { cwd: string
           {t('gitflow.branch.detachedHint', { sha: repo.head?.slice(0, 7) ?? 'HEAD' })}
         </Notice>
       ) : null}
-      <Autocomplete inputValue={query} onInputChange={setQuery}>
-        <SearchField
+      {/* 搜索框和列表是一组：打字就地筛选，上下键在列表里移动，回车选中 */}
+      <Autocomplete
+        inline
+        open
+        mode="none"
+        value={query}
+        onValueChange={(next, details) => {
+          // 选中某项时不把它的名字填进搜索框
+          if (details.reason !== 'item-press') setQuery(next)
+        }}
+      >
+        <AutocompleteInput
           aria-label={t('gitflow.branch.search')}
           placeholder={t('gitflow.branch.search')}
           autoFocus
           className="gitflow-branch__search"
           data-testid="git-branch-search"
+          onKeyDown={(event) => {
+            // 有内容时 Esc 先清空搜索，没内容时照常关掉弹层
+            if (event.key === 'Escape' && query !== '') {
+              event.preventDefault()
+              event.stopPropagation()
+              setQuery('')
+            }
+          }}
         />
         {empty && trimmed ? (
           <Notice variant="hint" className="gitflow-branch__note" data-testid="git-branch-empty">
             {t('gitflow.branch.empty')}
           </Notice>
         ) : null}
-        <Menu
-          aria-label={t('gitflow.branch.dialog')}
-          className="gitflow-branch__menu"
-          disabledKeys={runner.busy ? [...disabledKeys, CREATE_KEY] : disabledKeys}
-          onAction={(key) => {
-            if (key === CREATE_KEY) {
-              openCreate()
-              return
-            }
-            const option = byId.get(String(key))
-            if (option) void pick(option)
-          }}
-        >
+        <AutocompleteList aria-label={t('gitflow.branch.dialog')} className="ui-menu gitflow-branch__menu">
           {list.local.length > 0 ? (
-            <MenuSection id="local">
-              <Header>{t('gitflow.branch.local')}</Header>
+            <AutocompleteGroup className="ui-menu__section">
+              <AutocompleteGroupLabel>{t('gitflow.branch.local')}</AutocompleteGroupLabel>
               {list.local.map((option) => (
-                <MenuItem
+                <BranchItem
                   key={option.id}
-                  id={option.id}
-                  textValue={option.name}
+                  value={option.name}
                   icon={<GitBranch size={14} />}
-                  checked={option.current}
-                  disabledReason={reasonOf(option)}
+                  current={option.current}
+                  disabled={!!option.block || !!runner.busy}
+                  reason={reasonOf(option)}
+                  onPick={() => void pick(option)}
                 >
                   <MiddleTruncate value={option.name} />
-                </MenuItem>
+                </BranchItem>
               ))}
-            </MenuSection>
+            </AutocompleteGroup>
           ) : null}
           {list.remote.length > 0 ? (
-            <MenuSection id="remote">
-              <Header>{t('gitflow.branch.remote')}</Header>
+            <AutocompleteGroup className="ui-menu__section">
+              <AutocompleteGroupLabel>{t('gitflow.branch.remote')}</AutocompleteGroupLabel>
               {list.remote.map((option) => (
-                <MenuItem
+                <BranchItem
                   key={option.id}
-                  id={option.id}
-                  textValue={option.ref}
+                  value={option.ref}
                   icon={<GitBranch size={14} />}
-                  checked={false}
                   description={t('gitflow.branch.tracks')}
-                  disabledReason={reasonOf(option)}
+                  disabled={!!option.block || !!runner.busy}
+                  reason={reasonOf(option)}
+                  onPick={() => void pick(option)}
                 >
                   <MiddleTruncate value={option.ref} />
-                </MenuItem>
+                </BranchItem>
               ))}
-            </MenuSection>
+            </AutocompleteGroup>
           ) : null}
-          <MenuSection id="create">
-            <MenuItem id={CREATE_KEY} textValue={t('gitflow.branch.create')} icon={<Plus size={14} />} checked={false}>
+          <AutocompleteGroup className="ui-menu__section">
+            <BranchItem value={CREATE_KEY} icon={<Plus size={14} />} disabled={!!runner.busy} onPick={openCreate} testId="git-branch-create-item">
               {trimmed && !list.exact ? t('gitflow.branch.createNamed', { name: trimmed }) : t('gitflow.branch.create')}
-            </MenuItem>
-          </MenuSection>
-        </Menu>
+            </BranchItem>
+          </AutocompleteGroup>
+        </AutocompleteList>
       </Autocomplete>
       {snapshot.error ? (
         <Notice tone="fail" compact className="gitflow-branch__note">
@@ -361,5 +354,55 @@ function BranchPickerBody({ cwd, onClose, onChanged, onShowFile }: { cwd: string
       ) : null}
       {failure}
     </div>
+  )
+}
+
+/* 列表项沿用菜单项的样式：勾、图标、名字和一行说明；不可选时说明换成原因 */
+function BranchItem({
+  value,
+  icon,
+  current = false,
+  description,
+  disabled,
+  reason,
+  onPick,
+  testId,
+  children
+}: {
+  value: string
+  icon: ReactNode
+  current?: boolean
+  description?: string
+  disabled: boolean
+  reason?: string
+  onPick: () => void
+  testId?: string
+  children: ReactNode
+}): ReactElement {
+  const shown = disabled && reason != null ? reason : description
+  return (
+    <AutocompleteItem
+      value={value}
+      disabled={disabled}
+      onClick={onPick}
+      data-current={current ? '' : undefined}
+      data-testid={testId}
+      className={cx(
+        'ui-menu__item ui-menu__item--slotted ui-menu__item--checkable',
+        description != null && 'ui-menu__item--described',
+        reason != null && 'ui-menu__item--explained'
+      )}
+    >
+      <span className="ui-menu__check" aria-hidden="true">
+        {current ? <Check size={CONTROL_ICON_SIZE.sm} /> : null}
+      </span>
+      <span className="ui-menu__icon" aria-hidden="true">
+        {icon}
+      </span>
+      <span className="ui-menu__text">
+        <span className="ui-menu__label">{children}</span>
+        {shown != null ? <span className="ui-menu__desc">{shown}</span> : null}
+      </span>
+    </AutocompleteItem>
   )
 }
