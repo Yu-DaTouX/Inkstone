@@ -91,7 +91,7 @@ function withPropagation<E extends Element>(handler: ((event: FieldKeyboardEvent
   }
 }
 
-function errorContent(errorMessage: FieldErrorContent | undefined): ReactNode {
+export function errorContent(errorMessage: FieldErrorContent | undefined): ReactNode {
   if (typeof errorMessage !== 'function') return errorMessage
   return errorMessage({ isInvalid: true, validationErrors: [], validationDetails: {} as ValidityState })
 }
