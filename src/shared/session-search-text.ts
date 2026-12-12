@@ -30,6 +30,7 @@ function visibleText(line: string): string {
 export function createSearchTextCollector(): { append(line: string): void; finish(): string } {
   let head = ''
   const tail: string[] = []
+  let first = 0
   let tailLength = 0
   let length = 0
   return {
@@ -42,8 +43,14 @@ export function createSearchTextCollector(): { append(line: string): void; finis
       tailLength += part.length
       while (tailLength > TAIL_KEEP) {
         const excess = tailLength - TAIL_KEEP
-        if (tail[0].length <= excess) tailLength -= tail.shift()!.length
-        else { tail[0] = tail[0].slice(excess); tailLength -= excess }
+        if (tail[first].length <= excess) {
+          tailLength -= tail[first].length
+          tail[first++] = ''
+        } else { tail[first] = tail[first].slice(excess); tailLength -= excess }
+      }
+      if (first >= 1024 && first * 2 >= tail.length) {
+        tail.splice(0, first)
+        first = 0
       }
       length += part.length
     },
@@ -72,15 +79,21 @@ export function queryTokens(query: string): string[] {
   return [...new Set(query.trim().split(/\s+/).filter(Boolean))].slice(0, MAX_TOKENS)
 }
 
-export function matchText(text: string, tokens: string[]): { matches: number; snippet: string } | null {
+export function searchPatterns(tokens: string[]): RegExp[] {
+  return tokens.filter(Boolean).map(token => new RegExp(escapeRegExp(token), 'gi'))
+}
+
+export function matchText(text: string, tokens: string[] | RegExp[]): { matches: number; snippet: string } | null {
   if (!tokens.length) return null
   let matches = 0
   let first = Number.POSITIVE_INFINITY
   for (const token of tokens) {
-    const re = new RegExp(escapeRegExp(token), 'gi')
+    const re = typeof token === 'string' ? new RegExp(escapeRegExp(token), 'gi') : token
+    re.lastIndex = 0
     let found = 0
     let m: RegExpExecArray | null
     while ((m = re.exec(text))) {
+      if (!m[0].length) return null
       found += 1
       first = Math.min(first, m.index)
       if (found >= 20) break

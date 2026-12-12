@@ -309,6 +309,19 @@ try {
     }
   })
 
+  await check('从跨块的大工具结果向前找回复，保持首尾文本和 UTF-8', async () => {
+    await seed(0, 'large')
+    const answer = '结论🙂'.repeat(48000)
+    const text = sessionText({ id: 'large', ts: BASE, messages: [
+      { role: 'user', text: '开头' }, { role: 'assistant', text: answer },
+      { role: 'toolResult', text: 'x'.repeat(3 * 1024 * 1024) }
+    ] })
+    await writeSession('large.jsonl', { ts: BASE, text })
+    const [row] = await plain.listSessions(5)
+    assert.equal(row.lastReply?.text, answer.slice(0, 180))
+    assert.equal(row.title, '开头')
+  })
+
   await check('并发池确实并行且不超过 8', async () => {
     await seed(24, 'p')
     const probe = resetProbe(3)

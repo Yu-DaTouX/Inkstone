@@ -63,6 +63,11 @@ try {
   const big = lines.join('\n') + '\n'
   await writeFile(file, big)
   await check('跨 1MB 分块边界计数一致', async () => assert.equal(await countSessionMessages(file), reference(big)))
+  const giant = 'x'.repeat(1024 * 1024 - 4) + '"type":"message"' + 'y'.repeat(3 * 1024 * 1024) + '"type":"message"'
+  await writeFile(file, giant)
+  await check('跨块标记与多兆字节未结束行只算一次', async () => assert.equal(await countSessionMessages(file), 1))
+  await appendFile(file, '\n' + message(10))
+  await check('长行结束后追加下一条', async () => assert.equal(await countSessionMessages(file), 2))
 
   await writeFile(file, 'x'.repeat(8 * 1024 * 1024 + 1))
   await check('超过 8MB 返回 -1', async () => assert.equal(await countSessionMessages(file), -1))

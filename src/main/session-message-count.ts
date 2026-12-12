@@ -15,20 +15,6 @@ interface MessageTally {
 
 const messageTallies = new Map<string, MessageTally>()
 
-function countMarkedLines(buf: Buffer): { lines: number; lastNewline: number } {
-  let lines = 0
-  let from = 0
-  for (;;) {
-    const hit = buf.indexOf(MESSAGE_MARK, from)
-    if (hit < 0) break
-    lines++
-    const newline = buf.indexOf(10, hit)
-    if (newline < 0) break
-    from = newline + 1
-  }
-  return { lines, lastNewline: buf.lastIndexOf(10) }
-}
-
 async function readRange(fh: FileHandle, start: number, end: number): Promise<Buffer> {
   const buf = Buffer.alloc(end - start)
   let done = 0
@@ -58,19 +44,33 @@ export async function countSessionMessages(path: string): Promise<number> {
     if (tally && !(await tallyStillValid(fh, tally, size))) tally = undefined
     let lineEnd = tally?.lineEnd ?? 0
     let lines = tally?.lines ?? 0
-    let tail: Buffer = Buffer.alloc(0)
-    for (let at = lineEnd; at < size; at += COUNT_CHUNK) {
-      const chunk = await readRange(fh, at, Math.min(size, at + COUNT_CHUNK))
-      const buf = tail.length ? Buffer.concat([tail, chunk]) : chunk
-      const base = at - tail.length
-      const lastNewline = buf.lastIndexOf(10)
-      if (lastNewline < 0) {
-        tail = buf
-        continue
+    // Only a partial marker can cross a chunk boundary. A marked line needs
+    // no more content until its newline, even for a multi-megabyte image.
+    const buffer = Buffer.allocUnsafe(Math.min(COUNT_CHUNK, size - lineEnd) + MESSAGE_MARK.length)
+    let kept = 0, marked = false
+    for (let at = lineEnd; at < size;) {
+      const { bytesRead } = await fh.read(buffer, kept, Math.min(COUNT_CHUNK, size - at), at)
+      if (!bytesRead) return -1
+      const buf = buffer.subarray(0, kept + bytesRead)
+      at += bytesRead
+      let from = 0
+      for (;;) {
+        if (!marked) {
+          const hit = buf.indexOf(MESSAGE_MARK, from)
+          if (hit < 0) break
+          marked = true
+          from = hit + MESSAGE_MARK.length
+        }
+        const newline = buf.indexOf(10, from)
+        if (newline < 0) break
+        lines++
+        marked = false
+        from = newline + 1
       }
-      lines += countMarkedLines(buf.subarray(0, lastNewline + 1)).lines
-      lineEnd = base + lastNewline + 1
-      tail = buf.subarray(lastNewline + 1)
+      const last = buf.lastIndexOf(10)
+      if (last >= 0) lineEnd = at - buf.length + last + 1
+      kept = marked ? 0 : Math.min(MESSAGE_MARK.length - 1, buf.length - last - 1)
+      if (kept) buf.copy(buffer, 0, buf.length - kept)
     }
     const anchorStart = Math.max(0, lineEnd - COUNT_ANCHOR)
     messageTallies.set(path, {
@@ -79,7 +79,7 @@ export async function countSessionMessages(path: string): Promise<number> {
       anchor: await readRange(fh, anchorStart, lineEnd),
       head: await readRange(fh, 0, Math.min(lineEnd, HEAD_ANCHOR))
     })
-    return lines + (tail.length && tail.indexOf(MESSAGE_MARK) >= 0 ? 1 : 0)
+    return lines + Number(marked)
   } catch {
     messageTallies.delete(path)
     return -1

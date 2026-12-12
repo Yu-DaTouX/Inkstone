@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs'
 import { setImmediate as yieldToIo } from 'node:timers/promises'
 import { join } from 'node:path'
 import { SESSIONS_DIR } from './sessions'
-import { createSearchTextCollector, matchText, queryTokens } from '../shared/session-search-text'
+import { createSearchTextCollector, matchText, queryTokens, searchPatterns } from '../shared/session-search-text'
 
 export interface SessionSearchHit {
   path: string
@@ -21,11 +21,12 @@ export interface SessionSearchResult {
 const MAX_INDEX_BYTES = 16 * 1024 * 1024
 const MAX_LINE_CHARS = 8 * 1024 * 1024
 
-export async function readSessionSearchText(path: string): Promise<string> {
+export async function readSessionSearchText(path: string, superseded?: () => boolean): Promise<string> {
   const collector = createSearchTextCollector()
   let pending = ''
   let skipping = false
   for await (const chunk of createReadStream(path, { encoding: 'utf8', highWaterMark: 64 * 1024 })) {
+    if (superseded?.()) return ''
     const text = String(chunk)
     let offset = 0
     while (offset < text.length) {
@@ -167,7 +168,7 @@ export function searchSessionText(query: string, limit = 30, requester?: string)
 }
 
 async function searchNow(query: string, limit: number, superseded: () => boolean = () => false): Promise<SessionSearchResult> {
-  const tokens = queryTokens(query)
+  const tokens = searchPatterns(queryTokens(query))
   if (!tokens.length || superseded()) return { hits: [], indexed: index.size, total: knownFiles.length }
   await ensureIndex()
   const hits: SessionSearchHit[] = []
@@ -181,7 +182,9 @@ async function searchNow(query: string, limit: number, superseded: () => boolean
       touchEntry(path)
     } else {
       try {
-        entry = cacheText(path, file, await readSessionSearchText(path), visited)
+        const text = await readSessionSearchText(path, superseded)
+        if (superseded()) return { hits: [], indexed: index.size, total: knownFiles.length }
+        entry = cacheText(path, file, text, visited)
       } catch { dropEntry(path); continue }
     }
     const hit = matchText(entry.text, tokens)

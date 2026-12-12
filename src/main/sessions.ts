@@ -306,7 +306,11 @@ async function readLastActivity(path: string, size: number): Promise<{ at?: numb
   try {
     if (size <= 0) return {}
     let end = size
-    let carry = Buffer.alloc(0)
+    // A tool result may span hundreds of chunks. Keep slices until its
+    // boundary is known instead of copying the growing suffix on every read.
+    const carry: Buffer[] = []
+    let carryBytes = 0
+    const lineLimit = 8 * 1024 * 1024
     let at: number | undefined
     let reply: SessionSummary['lastReply']
     let model: string | undefined
@@ -314,15 +318,25 @@ async function readLastActivity(path: string, size: number): Promise<{ at?: numb
       const begin = Math.max(0, end - TAIL)
       const buf = Buffer.alloc(end - begin)
       const { bytesRead } = await fh.read(buf, 0, buf.length, begin)
-      const combined = Buffer.concat([buf.subarray(0, bytesRead), carry])
-      const boundary = begin > 0 ? combined.indexOf(10) : -1
-      const complete = begin > 0 ? (boundary >= 0 ? combined.subarray(boundary + 1) : Buffer.alloc(0)) : combined
-      carry = begin > 0 ? (boundary >= 0 ? combined.subarray(0, boundary) : combined) : Buffer.alloc(0)
-      if (carry.length > 8 * 1024 * 1024) carry = Buffer.alloc(0)
-      const lines = complete.toString('utf8').split('\n')
-      for (let i = lines.length - 1; i >= 0; i--) {
-        const line = lines[i]
-        if (line.length > 8 * 1024 * 1024 || !line.includes('"type":"message"')) continue
+      let right = bytesRead
+      while (right >= 0) {
+        const boundary = right ? buf.lastIndexOf(10, right - 1) : -1
+        const part = buf.subarray(boundary + 1, right)
+        right = boundary
+        if (boundary < 0 && begin > 0) {
+          carryBytes += part.length
+          if (carryBytes <= lineLimit) carry.push(part)
+          else carry.length = 0
+          break
+        }
+        const bytes = carryBytes > lineLimit ? undefined : carryBytes
+          ? Buffer.concat([part, ...carry.reverse()], part.length + carryBytes)
+          : part
+        carry.length = 0
+        carryBytes = 0
+        if (!bytes?.includes('"type":"message"')) continue
+        const line = bytes.toString('utf8')
+        if (line.length > lineLimit) continue
         try {
           const o = JSON.parse(line) as { id?: string; timestamp?: string; message?: { role?: string; timestamp?: number; provider?: string; model?: string; content?: Array<{ type?: string; text?: string }> | string } }
           const ts = Date.parse(String(o.timestamp ?? ''))
@@ -334,7 +348,11 @@ async function readLastActivity(path: string, size: number): Promise<{ at?: numb
             const content = o.message.content
             const body = typeof content === 'string' ? content : Array.isArray(content) ? content.map(visibleTextOfBlock).filter((text): text is string => !!text).join(' ') : ''
             const stamp = typeof o.message.timestamp === 'number' && Number.isFinite(o.message.timestamp) ? o.message.timestamp : !Number.isNaN(ts) ? ts : undefined
-            if (body?.trim() && stamp && o.id) reply = { id: o.id, at: stamp, text: body.replace(/\s+/g, ' ').trim().slice(0, 180) }
+            if (body?.trim() && stamp && o.id) {
+              const preview = body.replace(/\s+/g, ' ').trim().slice(0, 180)
+              // Avoid retaining the full reply through a V8 substring in the summary cache.
+              reply = { id: o.id, at: stamp, text: Buffer.from(preview, 'utf16le').toString('utf16le') }
+            }
           }
           if (at !== undefined && reply && model) break
         } catch { }

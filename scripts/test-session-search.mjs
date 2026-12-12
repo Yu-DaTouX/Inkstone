@@ -26,6 +26,13 @@ export function runSessionSearchTests(ok, mod) {
   const capped = extractSearchText(big)
   ok(capped.length <= 100 * 1024 + 300 * 1024 + 8, '超长会话按配额截断')
   ok(capped.includes('第0条') && capped.includes('第2999条'), '截断后头和尾都还在')
+  const collector = mod.createSearchTextCollector()
+  const pieces = Array.from({ length: 6000 }, (_, i) => String(i) + 'x'.repeat(110))
+  for (const content of pieces) collector.append(line({ role: 'user', content }))
+  const visible = pieces.join('\n')
+  ok(collector.finish() === visible.slice(0, 100 * 1024) + '\n…\n' + visible.slice(-300 * 1024), '多次滚动搜索缓冲后仍与顺序拼接完全一致')
+  const patterns = mod.searchPatterns(['AbC'])
+  ok([1, 2].every(() => matchText('abc'.repeat(21), patterns)?.matches === 20), '复用搜索表达式不能保留上一个文件的游标')
 
   ok(JSON.stringify(queryTokens('  apk   签名  apk ')) === JSON.stringify(['apk', '签名']), '查询按空白拆词并去重')
   ok(queryTokens('a b c d e f g h').length === 6, '词数封顶')
