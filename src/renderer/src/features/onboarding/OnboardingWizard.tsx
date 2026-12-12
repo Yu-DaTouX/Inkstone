@@ -1,11 +1,12 @@
-import { useState, type ReactElement } from 'react'
+import { useRef, useState, type ReactElement } from 'react'
 import { ArrowRight, BarChart3, Check, FileText, FolderOpen, Globe, Play } from '../../ui/icons'
 import { useI18n, useT } from '../../i18n'
 import { isLang } from '../../i18n/lang'
 import { useStore } from '../../state/store'
 import { previewSound } from '../../lib/sound'
 import type { AppSettings } from '../../../../shared/ipc'
-import { Button, Dialog, Modal, ModalOverlay, Spinner, Switch } from '../../ui'
+import { Button, Spinner, Switch, cx } from '../../ui'
+import { Dialog, DialogPopup, dialogScrimClassName, dialogWizardClassName } from '../../ui-coss/dialog'
 import { Slider } from '../../ui/Slider'
 import '../../ui/Slider.css'
 import { BrandMark } from '../sidebar/BrandMark'
@@ -65,6 +66,7 @@ export function OnboardingWizard({ onClose, initialStep }: OnboardingWizardProps
   const last = isLastStep(index)
   const progress = stepProgress(index)
   const authStep = step.id === 'auth'
+  const popupRef = useRef<HTMLDivElement>(null)
 
   const renderStage = (id: OnboardingStepId): ReactElement | null => {
     if (id === 'auth') {
@@ -106,16 +108,21 @@ export function OnboardingWizard({ onClose, initialStep }: OnboardingWizardProps
   }
 
   return (
-    <ModalOverlay
-      className="v3-ob-overlay"
-      isOpen
-      isDismissable
+    // 点外面或按 Esc 等于跳过；打开时焦点落在窗口本身，和以前一样
+    <Dialog
+      open
       onOpenChange={(open) => {
         if (!open) onClose('skip')
       }}
     >
-      <Modal className="v3-ob-modal">
-        <Dialog className="v3-ob-dialog" aria-label={text.title} showClose={false} padding="none" body="flush">
+      <DialogPopup
+        ref={popupRef}
+        initialFocus={popupRef}
+        aria-label={text.title}
+        backdropClassName={dialogScrimClassName}
+        className={cx(dialogWizardClassName, 'v3-ob-modal')}
+      >
+        <div className="v3-ob-dialog">
           <div className="v3-ob-shell">
             <aside className="v3-ob-rail">
               <div className="v3-ob-brand">
@@ -209,9 +216,9 @@ export function OnboardingWizard({ onClose, initialStep }: OnboardingWizardProps
               </div>
             </div>
           </div>
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
+        </div>
+      </DialogPopup>
+    </Dialog>
   )
 }
 
