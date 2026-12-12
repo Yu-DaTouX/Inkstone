@@ -1,5 +1,5 @@
 // 源自 coss ui（https://github.com/cosscom/ui，提交 30e2d2bc，MIT 许可，Copyright (c) 2025 coss.com and Origin UI）。
-// 砚的改动：立体边改用 --shadow-bevel 令牌，去掉深色下的白色内高光；导入路径改为本地。
+// 砚的改动：立体边改用 --shadow-bevel 令牌，去掉深色下的白色内高光；导入路径改为本地；导出不含颜色的文字附加样式。
 
 import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
@@ -78,6 +78,11 @@ export function InputGroupAddon({
   );
 }
 
+// 文字附加的版式（不含颜色），砚的适配层自己定颜色，比如查找栏无结果时变红
+export const inputGroupTextAdapterClass =
+  "flex items-center gap-2 truncate in-[[data-slot=input-group]:has([data-slot=input-control],[data-slot=textarea-control])]:[&_svg:not([class*='size-'])]:size-4.5 sm:in-[[data-slot=input-group]:has([data-slot=input-control],[data-slot=textarea-control])]:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:-mx-0.5";
+const inputGroupTextBase = inputGroupTextAdapterClass;
+
 export function InputGroupText({
   className,
   ...props
@@ -85,7 +90,8 @@ export function InputGroupText({
   return (
     <span
       className={cn(
-        "flex items-center gap-2 truncate text-muted-foreground in-[[data-slot=input-group]:has([data-slot=input-control],[data-slot=textarea-control])]:[&_svg:not([class*='size-'])]:size-4.5 sm:in-[[data-slot=input-group]:has([data-slot=input-control],[data-slot=textarea-control])]:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:-mx-0.5",
+        inputGroupTextBase,
+        "text-muted-foreground",
         className,
       )}
       {...props}
