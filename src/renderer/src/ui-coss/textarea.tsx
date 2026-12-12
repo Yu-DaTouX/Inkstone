@@ -1,5 +1,5 @@
 // 源自 coss ui（https://github.com/cosscom/ui，提交 30e2d2bc，MIT 许可，Copyright (c) 2025 coss.com and Origin UI）。
-// 砚的改动：立体边改用 --shadow-bevel 令牌；导入路径改为本地。
+// 砚的改动：立体边改用 --shadow-bevel 令牌；加 textareaClassName，用来给内部 textarea 追加类名；导入路径改为本地。
 
 import { Field as FieldPrimitive } from "@base-ui/react/field";
 import { mergeProps } from "@base-ui/react/merge-props";
@@ -10,12 +10,14 @@ export type TextareaProps = React.ComponentPropsWithoutRef<"textarea"> &
   React.RefAttributes<HTMLTextAreaElement> & {
     size?: "sm" | "default" | "lg" | number;
     unstyled?: boolean;
+    textareaClassName?: string;
   };
 
 export function Textarea({
   className,
   size = "default",
   unstyled = false,
+  textareaClassName,
   ref,
   ...props
 }: TextareaProps): React.ReactElement {
@@ -46,6 +48,7 @@ export function Textarea({
                 "min-h-16.5 px-[calc(--spacing(2.5)-1px)] py-[calc(--spacing(1)-1px)] max-sm:min-h-19.5",
               size === "lg" &&
                 "min-h-18.5 py-[calc(--spacing(2)-1px)] max-sm:min-h-21.5",
+              textareaClassName,
             )}
             data-slot="textarea"
             {...mergeProps(defaultProps, props)}
@@ -55,3 +58,7 @@ export function Textarea({
     </span>
   );
 }
+
+/** 旧 TextArea 适配层用：最小高度改读 --ui-textarea-min-h，业务样式可以只改这个变量；不允许拖拽改尺寸。 */
+export const textareaAdapterClass =
+  "min-h-(--ui-textarea-min-h) max-sm:min-h-(--ui-textarea-min-h) resize-none";

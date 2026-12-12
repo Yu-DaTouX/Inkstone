@@ -99,7 +99,7 @@
   }
 
   .v3-canvas-comment-input {
-    min-height: 56px;
+    --ui-textarea-min-h: 56px;
     max-height: 160px;
     background: var(--surface);
   }

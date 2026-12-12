@@ -1,29 +1,33 @@
-import { forwardRef, type HTMLAttributes, type MouseEvent } from 'react'
-import {
-  Group as RACGroup,
-  Input as RACInput,
-  composeRenderProps,
-  type GroupProps as RACGroupProps,
-  type InputProps as RACInputProps
-} from 'react-aria-components'
+import { forwardRef, type HTMLAttributes, type InputHTMLAttributes, type MouseEvent } from 'react'
+import { mergeProps } from '@base-ui/react/merge-props'
 import { cx } from './cx'
+import { useFieldContext } from './TextField'
 
-export interface InputGroupProps extends RACGroupProps {
+export interface InputGroupProps extends HTMLAttributes<HTMLDivElement> {
   size?: 'sm' | 'md'
   variant?: 'default' | 'ghost' | 'bare'
+  isDisabled?: boolean
+  isInvalid?: boolean
+  [key: `data-${string}`]: string | undefined
 }
 
 export const InputGroup = forwardRef<HTMLDivElement, InputGroupProps>(function InputGroup(
-  { size = 'md', variant = 'default', className, ...props },
+  { size = 'md', variant = 'default', className, isDisabled, isInvalid, ...props },
   ref
 ) {
+  // 放在 TextField 里时跟随字段的禁用和出错状态，角色交给字段本身
+  const field = useFieldContext()
+  const disabled = isDisabled ?? field?.isDisabled
+  const invalid = isInvalid ?? field?.isInvalid
   return (
-    <RACGroup
+    <div
+      role={field ? 'presentation' : 'group'}
+      aria-disabled={disabled || undefined}
       {...props}
       ref={ref}
-      className={composeRenderProps(className, (cn) =>
-        cx('ui-input-group', size === 'sm' && 'ui-input-group--sm', variant === 'ghost' && 'ui-input-group--ghost', variant === 'bare' && 'ui-input-group--bare', cn)
-      )}
+      data-disabled={disabled || undefined}
+      data-invalid={invalid || undefined}
+      className={cx('ui-input-group', size === 'sm' && 'ui-input-group--sm', variant === 'ghost' && 'ui-input-group--ghost', variant === 'bare' && 'ui-input-group--bare', className)}
     />
   )
 })
@@ -53,17 +57,14 @@ export function InputGroupAddon({ align = 'start', className, onMouseDown, ...re
   )
 }
 
-export const InputGroupInput = forwardRef<HTMLInputElement, RACInputProps>(function InputGroupInput(
+export type InputGroupInputProps = InputHTMLAttributes<HTMLInputElement> & { [key: `data-${string}`]: string | undefined }
+
+export const InputGroupInput = forwardRef<HTMLInputElement, InputGroupInputProps>(function InputGroupInput(
   { className, ...props },
   ref
 ) {
-  return (
-    <RACInput
-      {...props}
-      ref={ref}
-      className={composeRenderProps(className, (cn) => cx('ui-input-group__input', cn))}
-    />
-  )
+  const field = useFieldContext()
+  return <input {...(field ? mergeProps<'input'>(field.inputProps, props) : props)} ref={ref} className={cx('ui-input-group__input', className)} />
 })
 
 export function InputGroupText({ className, ...rest }: HTMLAttributes<HTMLSpanElement>) {

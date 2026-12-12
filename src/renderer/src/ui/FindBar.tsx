@@ -1,10 +1,10 @@
 import { forwardRef, type ReactNode, type Ref } from 'react'
-import { TextField as RACTextField } from 'react-aria-components'
 import { ChevronDown, ChevronUp, Search } from './icons'
 import { useOptionalT } from '../i18n'
 import { cx } from './cx'
 import { CloseButton, IconButton } from './IconButton'
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from './InputGroup'
+import { TextField } from './TextField'
 import { Toggle } from './Toggle'
 import { CONTROL_ICON_SIZE } from './sizes'
 
@@ -100,7 +100,7 @@ export const FindBar = forwardRef<HTMLDivElement, FindBarProps>(function FindBar
         }
       }}
     >
-      <RACTextField
+      <TextField
         aria-label={inputLabel}
         value={value}
         onChange={onChange}
@@ -153,7 +153,7 @@ export const FindBar = forwardRef<HTMLDivElement, FindBarProps>(function FindBar
             </InputGroupAddon>
           ) : null}
         </InputGroup>
-      </RACTextField>
+      </TextField>
       <span className="ui-findbar__nav">
         <IconButton size="sm" aria-label={labels?.previous ?? t('chat.findPrev')} tooltip={labels?.previous ?? t('chat.findPrev')} tooltipShortcut="Shift+Enter" isDisabled={navDisabled} onPress={onPrevious}>
           <ChevronUp size={CONTROL_ICON_SIZE.sm} aria-hidden="true" />

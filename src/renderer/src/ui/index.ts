@@ -73,6 +73,8 @@ export {
   SearchField,
   TextArea,
   TextField,
+  Input,
+  type FieldInputProps as InputProps,
   type FieldErrorContent,
   type SearchFieldProps,
   type TextAreaProps,
@@ -218,10 +220,8 @@ export {
   Focusable,
   Header,
   Heading,
-  Input,
   Label,
-  Text,
-  type InputProps
+  Text
 } from 'react-aria-components'
 export { Notice, type NoticeProps, type NoticeTone } from './Notice'
 export { EmptyState, type EmptyStateProps } from './EmptyState'
