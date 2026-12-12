@@ -28,7 +28,6 @@ import {
   CommandSurfaceFooter,
   CommandSurfaceHeader,
   CommandSurfacePanel,
-  ConfirmDialog,
   DialogFooter,
   DiffStat,
   FindBar,
@@ -43,7 +42,6 @@ import {
   TooltipText,
   isImeComposing,
   CONTROL_ICON_SIZE,
-  MenuSeparator,
   MiddleTruncate,
   QrCode,
   Toggle,
@@ -54,27 +52,17 @@ import {
   PageHeader,
   PaneHeader,
   CompletionSweep,
-  Dialog,
-  DialogTrigger,
   FileCard,
   Focusable,
-  Header,
   Heading,
   IconButton,
   Kbd,
   ListBox,
   ListBoxItem,
   ListBoxSection,
-  Menu,
-  MenuItem,
-  MenuSection,
-  MenuTrigger,
   Meter,
   MeterRing,
   MiniBars,
-  Modal,
-  ModalOverlay,
-  Popover,
   ProgressBar,
   RailRow,
   RailValue,
@@ -99,7 +87,6 @@ import {
   StatGrid,
   StatusDot,
   StatusSlot,
-  SubmenuTrigger,
   Swatch,
   Tab,
   TabList,
@@ -110,8 +97,27 @@ import {
   toastQueue,
   Tooltip,
   TooltipHint,
-  TooltipTrigger
+  TooltipTrigger,
+  Header
 } from './index'
+import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
+import { Button as CossButton } from '../ui-coss/button'
+import { Dialog, DialogDescription, DialogFooter as CossDialogFooter, DialogHeader, DialogPopup, DialogTitle } from '../ui-coss/dialog'
+import { ConfirmDialog } from '../ui-coss/form-dialogs'
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
+  MenuTrigger
+} from '../ui-coss/menu'
+import { Popover, PopoverDescription, PopoverPopup, PopoverTitle, PopoverTrigger } from '../ui-coss/popover'
 
 const meta = {
   title: 'v3/状态矩阵',
@@ -523,42 +529,32 @@ export const ListBoxStates: Story = {
 export const MenuStates: Story = {
   name: 'Menu · 默认 / 禁用 / 子菜单 / 触发器',
   parameters: matrixParameters(
-    ['Menu', 'MenuItem', 'MenuSection', 'MenuTrigger', 'SubmenuTrigger'],
+    ['Menu', 'MenuItem', 'MenuGroupLabel', 'MenuTrigger', 'MenuSub'],
     ['default', 'focus', 'disabled', 'open'],
-    ['focus', 'open']
+    ['focus']
   ),
   render: () => (
-    <div style={{ display: 'grid', gap: 'var(--s-16)' }}>
-      <Menu aria-label="会话操作" onAction={() => undefined} style={{ maxWidth: 240 }}>
+    <Menu defaultOpen modal={false}>
+      <MenuTrigger render={<CossButton variant="outline" />}>打开菜单</MenuTrigger>
+      <MenuPopup>
         <MenuItem>重命名</MenuItem>
         <MenuItem>在文件管理器中显示</MenuItem>
-        <MenuItem isDisabled>复制会话 ID（禁用）</MenuItem>
-        <MenuSection>
-          <Header>更多</Header>
+        <MenuItem disabled>复制会话 ID（禁用）</MenuItem>
+        <MenuSeparator />
+        <MenuGroup>
+          <MenuGroupLabel>更多</MenuGroupLabel>
           <MenuItem>归档</MenuItem>
           <MenuItem>导出</MenuItem>
-        </MenuSection>
-      </Menu>
-      <MenuTrigger>
-        <Button variant="secondary" onPress={() => undefined}>
-          打开菜单
-        </Button>
-        <Popover>
-          <Menu aria-label="更多操作" onAction={() => undefined}>
-            <MenuItem>置顶</MenuItem>
-            <SubmenuTrigger>
-              <MenuItem>移动到项目</MenuItem>
-              <Popover>
-                <Menu aria-label="项目" onAction={() => undefined}>
-                  <MenuItem>Inkstone</MenuItem>
-                  <MenuItem>pi-runtime</MenuItem>
-                </Menu>
-              </Popover>
-            </SubmenuTrigger>
-          </Menu>
-        </Popover>
-      </MenuTrigger>
-    </div>
+        </MenuGroup>
+        <MenuSub>
+          <MenuSubTrigger>移动到项目</MenuSubTrigger>
+          <MenuSubPopup>
+            <MenuItem>Inkstone</MenuItem>
+            <MenuItem>pi-runtime</MenuItem>
+          </MenuSubPopup>
+        </MenuSub>
+      </MenuPopup>
+    </Menu>
   )
 }
 
@@ -592,43 +588,28 @@ export const TabsStates: Story = {
 }
 
 export const DialogStates: Story = {
-  name: 'Dialog / Modal · 表面与触发器',
-  parameters: matrixParameters(['Dialog', 'DialogTrigger', 'Modal', 'ModalOverlay'], ['default', 'open', 'focus'], ['open', 'focus']),
+  name: 'Dialog · 展开与触发器',
+  parameters: matrixParameters(['Dialog', 'DialogPopup', 'DialogTitle', 'DialogFooter'], ['default', 'open', 'focus'], ['focus']),
   render: () => (
-    <div style={{ display: 'grid', gap: 'var(--s-16)', maxWidth: 420 }}>
-      <Dialog title="删除这个会话？" aria-label="删除会话">
-        <p style={bodyStyle}>
-          会话记录会从列表移除，pi 的会话文件不会被删除。这是内联渲染的表面，不经过遮罩。
-        </p>
-        <div style={{ display: 'flex', gap: 'var(--s-8)', justifyContent: 'flex-end', marginTop: 'var(--s-16)' }}>
-          <Button variant="ghost" onPress={() => undefined}>
-            取消
-          </Button>
-          <Button variant="danger" onPress={() => undefined}>
-            删除
-          </Button>
-        </div>
-      </Dialog>
-      <DialogTrigger>
-        <Button variant="secondary" onPress={() => undefined}>
-          打开对话框
-        </Button>
-        <ModalOverlay>
-          <Modal>
-            <Dialog title="后台运行" aria-label="后台运行">
-              <p style={bodyStyle}>遮罩、焦点圈定与 Esc 关闭由 RAC 负责；这里只声明展开状态。</p>
-            </Dialog>
-          </Modal>
-        </ModalOverlay>
-      </DialogTrigger>
-      <p style={noteStyle}>对话框的「展开」状态未在静态故事里实际弹出，也未做焦点圈定实测。</p>
-    </div>
+    <Dialog defaultOpen>
+      <DialogPrimitive.Trigger render={<CossButton variant="outline" />}>打开对话框</DialogPrimitive.Trigger>
+      <DialogPopup style={{ maxWidth: 420 }}>
+        <DialogHeader>
+          <DialogTitle>后台运行</DialogTitle>
+          <DialogDescription>关掉窗口后会话继续在后台跑，完成时通知你。</DialogDescription>
+        </DialogHeader>
+        <CossDialogFooter>
+          <DialogPrimitive.Close render={<CossButton variant="ghost" />}>取消</DialogPrimitive.Close>
+          <DialogPrimitive.Close render={<CossButton />}>好</DialogPrimitive.Close>
+        </CossDialogFooter>
+      </DialogPopup>
+    </Dialog>
   )
 }
 
 export const PopoverTooltipStates: Story = {
   name: 'Popover / Tooltip · 展开与延迟',
-  parameters: matrixParameters(['Popover', 'Tooltip', 'TooltipHint', 'TooltipTrigger', 'Focusable'], ['default', 'open'], ['open']),
+  parameters: matrixParameters(['Popover', 'PopoverTrigger', 'PopoverPopup', 'Tooltip', 'TooltipHint', 'TooltipTrigger', 'Focusable'], ['default', 'open'], ['open']),
   render: () => (
     <div style={{ display: 'grid', gap: 'var(--s-16)' }}>
       <TooltipTrigger delay={0} defaultOpen>
@@ -653,19 +634,13 @@ export const PopoverTooltipStates: Story = {
         </Focusable>
         <Tooltip>说明文字</Tooltip>
       </TooltipTrigger>
-      <DialogTrigger>
-        <Button variant="ghost" onPress={() => undefined}>
-          打开浮层
-        </Button>
-        <Popover>
-          <div style={{ padding: 'var(--s-12)', maxWidth: 240 }}>
-            <Heading level={3} style={{ margin: 0, fontSize: 'var(--t-body)' }}>
-              浮层标题
-            </Heading>
-            <p style={{ ...bodyStyle, marginTop: 'var(--s-8)' }}>浮层内容由调用方排版。</p>
-          </div>
-        </Popover>
-      </DialogTrigger>
+      <Popover>
+        <PopoverTrigger render={<CossButton variant="ghost" />}>打开浮层</PopoverTrigger>
+        <PopoverPopup style={{ maxWidth: 240 }}>
+          <PopoverTitle>浮层标题</PopoverTitle>
+          <PopoverDescription style={{ marginTop: 8 }}>浮层内容由调用方排版。</PopoverDescription>
+        </PopoverPopup>
+      </Popover>
     </div>
   )
 }
@@ -1091,6 +1066,19 @@ export const InputGroupFindBarStates: Story = {
   )
 }
 
+// 按钮区示例只用旧样式类画一张静态卡片：DialogFooter 现在只给分支树这类内联面板用
+function StaticDialogCard({ title, alert = false, children }: { title: string; alert?: boolean; children: ReactNode }) {
+  return (
+    <section className={alert ? 'ui-dialog ui-dialog--alert' : 'ui-dialog'} aria-label={title}>
+      <div className="ui-dialog__head">
+        <h3 className="ui-dialog__title">{title}</h3>
+        {alert ? null : <CloseButton aria-label="关闭" size="md" className="ui-dialog__close" />}
+      </div>
+      <div className="ui-dialog__body">{children}</div>
+    </section>
+  )
+}
+
 function ConfirmDemo({ tone, label }: { tone: 'default' | 'danger'; label: string }) {
   const [open, setOpen] = useState(false)
   return (
@@ -1122,16 +1110,16 @@ export const DialogFooterConfirmStates: Story = {
       {() => (
         <>
           <div style={{ borderRadius: 'var(--r-lg)', background: 'var(--surface-3)', boxShadow: 'var(--shadow-lg)' }}>
-            <Dialog alert title="删除这个会话？" aria-label="删除会话">
+            <StaticDialogCard title="删除这个会话？" alert>
               <p style={bodyStyle}>bare 按钮区：只排列按钮，不加底色。</p>
               <DialogFooter>
                 <Button variant="ghost">取消</Button>
                 <Button variant="danger">删除</Button>
               </DialogFooter>
-            </Dialog>
+            </StaticDialogCard>
           </div>
           <div style={{ borderRadius: 'var(--r-lg)', background: 'var(--surface-3)', boxShadow: 'var(--shadow-lg)' }}>
-            <Dialog title="导出会话" aria-label="导出会话">
+            <StaticDialogCard title="导出会话">
               <p style={bodyStyle}>bar 按钮区：贴底、顶部分隔线与下沉底色（T3 默认）。</p>
               <DialogFooter variant="bar" align="between">
                 <Button variant="ghost" size="sm">
@@ -1142,7 +1130,7 @@ export const DialogFooterConfirmStates: Story = {
                   <Button variant="primary">导出</Button>
                 </span>
               </DialogFooter>
-            </Dialog>
+            </StaticDialogCard>
           </div>
           <Row label="确认">
             <ConfirmDemo tone="danger" label="危险确认" />
@@ -1184,36 +1172,31 @@ function ConfirmOpenDemo() {
 
 export const MenuSlotStates: Story = {
   name: 'Menu · 图标 / 说明 / 勾选 / 快捷键 / 分隔线',
-  parameters: matrixParameters(['Menu', 'MenuItem', 'MenuSeparator'], ['default', 'selected', 'disabled', 'tone-danger'], []),
+  parameters: matrixParameters(['Menu', 'MenuItem', 'MenuCheckboxItem', 'MenuSeparator'], ['default', 'selected', 'disabled', 'tone-danger'], []),
   render: () => (
-    <ThemePair>
-      {() => (
-        <div className="ui-popover" style={{ position: 'static', maxWidth: 300 }}>
-          <Menu aria-label="附加" onAction={() => undefined}>
-            <MenuItem icon={<GearGlyph />} description="png、jpg、webp，最多 10 张" shortcut="Ctrl+U">
-              添加图片
-            </MenuItem>
-            <MenuItem icon={<SearchGlyph />} shortcut="Ctrl+F">
-              在会话中查找
-            </MenuItem>
-            <MenuSeparator />
-            <MenuItem checked description="写入文件前不再询问">
-              自动批准
-            </MenuItem>
-            <MenuItem checked={false} description="可以读写项目外的路径">
-              不受限制
-            </MenuItem>
-            <MenuItem isDisabled icon={<GearGlyph />}>
-              禁用项
-            </MenuItem>
-            <MenuSeparator />
-            <MenuItem tone="danger" icon={<CloseGlyph />}>
-              删除会话
-            </MenuItem>
-          </Menu>
-        </div>
-      )}
-    </ThemePair>
+    <Menu defaultOpen modal={false}>
+      <MenuTrigger render={<CossButton variant="outline" />}>附加</MenuTrigger>
+      <MenuPopup style={{ width: 300 }}>
+        <MenuItem icon={<GearGlyph />} description="png、jpg、webp，最多 10 张" shortcut="Ctrl+U">
+          添加图片
+        </MenuItem>
+        <MenuItem icon={<SearchGlyph />} shortcut="Ctrl+F">
+          在会话中查找
+        </MenuItem>
+        <MenuSeparator />
+        <MenuCheckboxItem defaultChecked description="写入文件前不再询问">
+          自动批准
+        </MenuCheckboxItem>
+        <MenuCheckboxItem description="可以读写项目外的路径">不受限制</MenuCheckboxItem>
+        <MenuItem disabled icon={<GearGlyph />}>
+          禁用项
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem tone="danger" icon={<CloseGlyph />}>
+          删除会话
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
   )
 }
 
@@ -1552,17 +1535,17 @@ function CommandBody() {
         </InputGroup>
       </CommandSurfaceHeader>
       <CommandSurfaceBody>
-        <Menu aria-label="命令" onAction={() => undefined}>
-          <MenuItem icon={<GearGlyph />} shortcut="Ctrl+,">
+        <div role="listbox" aria-label="命令">
+          <ListRow role="option" tabIndex={-1} aria-selected data-selected="" icon={<GearGlyph />} trailing={<KbdGroup keys={['Ctrl', ',']} />}>
             打开设置
-          </MenuItem>
-          <MenuItem icon={<SearchGlyph />} shortcut="Ctrl+F">
+          </ListRow>
+          <ListRow role="option" tabIndex={-1} aria-selected={false} icon={<SearchGlyph />} trailing={<KbdGroup keys={['Ctrl', 'F']} />}>
             在会话中查找
-          </MenuItem>
-          <MenuItem icon={<FolderGlyph />} description="D:/projects/demo">
+          </ListRow>
+          <ListRow role="option" tabIndex={-1} aria-selected={false} icon={<FolderGlyph />} trailing={<span className="ui-meta-num">D:/projects/demo</span>}>
             切换项目
-          </MenuItem>
-        </Menu>
+          </ListRow>
+        </div>
       </CommandSurfaceBody>
       <CommandSurfaceFooter>
         <span>
@@ -1719,13 +1702,16 @@ export const GapFillStates: Story = {
             <Button variant="secondary" tooltip="带提示的文字按钮" tooltipShortcut="Ctrl+R">运行</Button>
             <Button variant="plain" justify="start" style={{ width: 160 }}>左对齐撑满</Button>
           </div>
-          <Menu aria-label="终端视图">
-            <MenuItem id="font" textValue="字号" trailingValue="13">
-              字号
-            </MenuItem>
-            <MenuItem id="stash" textValue="暂存" shortcut="Ctrl+Shift+S">
-              暂存
-            </MenuItem>
+          <Menu defaultOpen modal={false}>
+            <MenuTrigger render={<CossButton variant="outline" size="sm" style={{ justifySelf: 'start' }} />}>终端视图</MenuTrigger>
+            <MenuPopup>
+              <MenuItem id="font" trailingValue="13">
+                字号
+              </MenuItem>
+              <MenuItem id="stash" shortcut="Ctrl+Shift+S">
+                暂存
+              </MenuItem>
+            </MenuPopup>
           </Menu>
           <ImeProbe />
         </div>
