@@ -57,7 +57,22 @@
   }
 
   .v3-home-title-name {
+    display: inline;
+    border-radius: var(--r-md);
     color: var(--accent);
+    font: inherit;
+    cursor: pointer;
+    text-decoration-line: underline;
+    text-decoration-color: transparent;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 6px;
+    transition: text-decoration-color var(--dur-fast) var(--ease);
+  }
+
+  @media (hover: hover) {
+    .v3-home-title-name:hover {
+      text-decoration-color: color-mix(in oklab, var(--accent) 45%, transparent);
+    }
   }
 
   .v3-home-title[data-tight] .v3-home-title-name {
@@ -137,19 +152,12 @@
   }
 
   .v3-home-branch {
-    display: inline-flex;
     flex: 0 1 auto;
-    align-items: center;
-    gap: var(--s-6);
     min-width: 0;
-    padding-inline: var(--s-6);
+    height: calc(var(--size-btn) - 2px);
+    padding: 0 var(--s-8);
+    border-radius: var(--r-md);
     color: var(--fg3);
-    font-size: var(--t-footnote);
-    line-height: var(--t-footnote-lh);
-  }
-
-  .v3-home-branch > svg {
-    flex: none;
   }
 
   .v3-home-branch-name {
