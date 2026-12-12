@@ -629,10 +629,10 @@
   .ui-modal[data-dialog-size='xl'] {
     max-width: 880px;
   }
-  .ui-modal[data-entering] {
+  .ui-modal:is([data-entering], [data-open]) {
     animation: ui-modal-in var(--dur-base) var(--ease);
   }
-  .ui-modal[data-exiting] {
+  .ui-modal:is([data-exiting], [data-ending-style]) {
     animation: ui-modal-out var(--dur-quick) var(--ease-exit) forwards;
   }
   .ui-dialog {
