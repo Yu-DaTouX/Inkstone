@@ -1,10 +1,10 @@
 @layer primitives {
-  .ui-toggle[data-focus-visible],
-  .ui-collapsible__trigger[data-focus-visible] {
+  .ui-toggle[data-focus-visible] {
     outline: none;
     box-shadow: var(--ring-focus);
   }
-  .ui-collapsible__trigger[data-focus-visible] {
+  .ui-collapsible__trigger:focus-visible {
+    outline: none;
     box-shadow: var(--ring-focus-inset);
   }
 
@@ -332,7 +332,7 @@
     min-width: 0;
   }
   .ui-collapsible__panel[data-animated] {
-    height: var(--disclosure-panel-height);
+    height: var(--collapsible-panel-height);
     overflow: clip;
     overflow-clip-margin: var(--s-4);
     transition: height var(--dur-base) var(--ease);
@@ -342,18 +342,19 @@
       opacity var(--dur-quick) var(--ease) var(--dur-lag),
       translate var(--dur-base) var(--ease) var(--dur-lag);
   }
-  .ui-collapsible__panel[data-animated][aria-hidden='true'] > * {
+  .ui-collapsible__panel[data-animated]:is([data-starting-style], [data-ending-style]) {
+    height: 0;
+  }
+  .ui-collapsible__panel[data-animated]:is([data-closed], [data-ending-style]) > * {
     opacity: 0;
     translate: 0 calc(-1 * var(--s-4));
     transition:
       opacity var(--dur-snap) var(--ease-exit),
       translate var(--dur-snap) var(--ease-exit);
   }
-  @starting-style {
-    .ui-collapsible__panel[data-animated][data-opening] > * {
-      opacity: 0;
-      translate: 0 calc(-1 * var(--s-4));
-    }
+  /* 打开时只淡入：起始位移会让 Base UI 量到的内容高度偏小，结尾跳一下 */
+  .ui-collapsible__panel[data-animated][data-starting-style] > * {
+    opacity: 0;
   }
   @media (hover: hover) {
     .ui-collapsible__trigger:hover:not([data-disabled]) {
