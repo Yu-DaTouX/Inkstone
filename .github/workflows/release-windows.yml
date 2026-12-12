@@ -32,9 +32,9 @@ jobs:
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
     env:
-      PI_VERSION: '1.9.0'
+      PI_VERSION: '1.10.0'
       PI_FORK_REPO: 'Yu-DaTouX/pi'
-      PI_FORK_REF: 'e248499857e6ffcfc443392f865e42a6d50bc1d5'
+      PI_FORK_REF: 'abe1c0414c295db8cceb054b7c45b50f8ec9cc05'
     defaults:
       run:
         shell: bash
