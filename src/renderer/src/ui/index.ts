@@ -101,34 +101,7 @@ export {
   type ListBoxProps,
   type ListBoxSectionProps
 } from './ListBox'
-export {
-  ConfirmDialog,
-  Dialog,
-  DialogFooter,
-  DialogTrigger,
-  Modal,
-  ModalOverlay,
-  type ConfirmDialogProps,
-  type DialogFooterProps,
-  type DialogProps,
-  type DialogSize,
-  type DialogTriggerProps
-} from './Dialog'
-export { Popover, type PopoverProps } from './Popover'
-export {
-  Menu,
-  MenuItem,
-  MenuSection,
-  MenuSeparator,
-  MenuTrigger,
-  SubmenuTrigger,
-  type MenuItemProps,
-  type MenuProps,
-  type MenuSectionProps,
-  type MenuSeparatorProps,
-  type MenuTriggerProps,
-  type SubmenuTriggerProps
-} from './Menu'
+export { DialogFooter, type DialogFooterProps } from './Dialog'
 export {
   Tab,
   TabList,

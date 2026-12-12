@@ -3,10 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, within } from 'storybook/test'
 import {
   Button,
-  Dialog,
   IconButton,
-  Menu,
-  MenuItem,
   Tab,
   TabList,
   TabPanel,
@@ -15,6 +12,9 @@ import {
   TextField
 } from './index'
 import tokens from '../design/tokens.json'
+import { Button as CossButton } from '../ui-coss/button'
+import { ConfirmDialog } from '../ui-coss/form-dialogs'
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from '../ui-coss/menu'
 
 const meta = {
   title: 'v3/原语',
@@ -94,11 +94,14 @@ export const TextFieldStates: Story = {
 export const MenuInline: Story = {
   name: 'Menu · 会话操作',
   render: () => (
-    <Menu aria-label="会话操作" onAction={() => undefined} style={{ maxWidth: 220 }}>
-      <MenuItem>重命名</MenuItem>
-      <MenuItem>在文件管理器中显示</MenuItem>
-      <MenuItem>复制会话 ID</MenuItem>
-      <MenuItem>归档</MenuItem>
+    <Menu defaultOpen modal={false}>
+      <MenuTrigger render={<CossButton variant="outline" />}>会话操作</MenuTrigger>
+      <MenuPopup>
+        <MenuItem>重命名</MenuItem>
+        <MenuItem>在文件管理器中显示</MenuItem>
+        <MenuItem>复制会话 ID</MenuItem>
+        <MenuItem>归档</MenuItem>
+      </MenuPopup>
     </Menu>
   )
 }
@@ -106,21 +109,15 @@ export const MenuInline: Story = {
 export const DialogSurface: Story = {
   name: 'Dialog · 确认卡',
   render: () => (
-    <div style={{ maxWidth: 420 }}>
-      <Dialog title="删除这个会话？" aria-label="删除会话">
-        <p style={{ margin: 0, color: 'var(--fg2)', fontSize: 'var(--t-prose)', lineHeight: 'var(--t-prose-lh)' }}>
-          会话记录会从列表移除，pi 的会话文件不会被删除。
-        </p>
-        <div style={{ display: 'flex', gap: 'var(--s-8)', justifyContent: 'flex-end', marginTop: 'var(--s-16)' }}>
-          <Button variant="ghost" onPress={() => undefined}>
-            取消
-          </Button>
-          <Button variant="danger" onPress={() => undefined}>
-            删除
-          </Button>
-        </div>
-      </Dialog>
-    </div>
+    <ConfirmDialog
+      isOpen
+      onOpenChange={() => undefined}
+      tone="danger"
+      title="删除这个会话？"
+      description="会话记录会从列表移除，pi 的会话文件不会被删除。"
+      confirmLabel="删除"
+      onConfirm={() => undefined}
+    />
   )
 }
 
