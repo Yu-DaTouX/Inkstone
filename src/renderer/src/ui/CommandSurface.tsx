@@ -2,6 +2,7 @@ import { useEffect, useRef, type HTMLAttributes, type ReactNode } from 'react'
 import { Dialog as RACDialog, Modal as RACModal, ModalOverlay as RACModalOverlay } from 'react-aria-components'
 import { popModal, pushModal } from '../lib/modalLayer'
 import { cx } from './cx'
+import { InputGroupVariantProvider } from './InputGroup'
 
 export interface CommandSurfaceProps {
   isOpen?: boolean
@@ -50,8 +51,13 @@ export function CommandSurfacePanel({ className, ...rest }: HTMLAttributes<HTMLD
   return <div {...rest} className={cx('ui-command', 'ui-command--inline', className)} />
 }
 
-export function CommandSurfaceHeader({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div {...rest} className={cx('ui-command__head', className)} />
+export function CommandSurfaceHeader({ className, children, ...rest }: HTMLAttributes<HTMLDivElement>) {
+  // 表头里的搜索框和面板连成一体，不要输入框自己的边框
+  return (
+    <div {...rest} className={cx('ui-command__head', className)}>
+      <InputGroupVariantProvider variant="bare">{children}</InputGroupVariantProvider>
+    </div>
+  )
 }
 
 export function CommandSurfaceBody({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {

@@ -155,12 +155,9 @@
   }
 
   @container (max-width: 340px) {
+    /* 图标藏起来后 coss 输入框自带的左内边距正好贴边 */
     .v3-browser__address-icon {
       display: none;
-    }
-
-    .v3-browser__address-icon + .ui-input-group__input {
-      padding-inline-start: var(--s-6);
     }
   }
 
