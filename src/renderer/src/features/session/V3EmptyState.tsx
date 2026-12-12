@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type JSX, type WheelEvent } from 'react'
-import { ChevronRight, Folder, FolderOpen } from '../../ui/icons'
+import { useEffect, useMemo, useState, type DragEvent, type JSX } from 'react'
+import { ChevronDown, Folder, GitBranch } from '../../ui/icons'
 import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
 import { useRunsV3 } from '../../state/runs-v3'
 import { useUiV3 } from '../../state/ui-v3'
 import type { RunSnapshot } from '../../../../shared/runs'
 import type { Attachment, ProjectRecord } from '../../../../shared/ipc'
+import type { GitRepoState } from '../../../../shared/git'
 import { composerDraftForView, composerDraftKey } from '../../state/composer-recovery'
 import { loadDraft, restoreDraft, saveDraft } from '../composer/draft-store'
-import { BareButton, Button, ListRow, MiniBars, SegmentedControl, type SegmentedControlOption } from '../../ui'
+import { BareButton, Button, ListRow, MiniBars } from '../../ui'
 import { ProjectFavicon } from '../../t3/components/ProjectFavicon'
 import { compactNumber, useUsageStats } from '../usage/UsageOverview'
 import { NewSessionPicker } from '../sidebar/NewSessionPicker'
@@ -16,19 +17,21 @@ import { importSessionBundles } from '../sidebar/session-import'
 import { isSessionBundleDrag } from '../composer/session-bundle-drag'
 import { WorktreeToggle } from '../composer/WorktreeToggle'
 import { shortProject } from '../sidebar/sidebar-model'
-import { pickerOrder } from '../projects/project-order'
+import { knownRepo, rememberRepo } from '../workbench/repo-memory'
 import { asciiBackgroundEnabled } from '../ambient/ascii-field-model'
 import { homeBackgroundMode, useHomeBackground } from '../ambient/home-background'
 import { useTweenedNumber } from '../settings/root/use-tweened-number'
 import './v3-empty-state.css'
 
-const PROJECTS_SHOWN = 12
 const RECENT_DAYS = 14
-const HERE = '__cwd__'
 
 interface HomeText {
   project: string
   allProjects: string
+  titleBefore: string
+  titleAfter: string
+  titleBare: string
+  titleTight: boolean
   usage: string
   recentTokens: string
   meta: (sessions: string, days: string) => string
@@ -36,8 +39,8 @@ interface HomeText {
 }
 
 const HOME_TEXT: Record<'zh-CN' | 'en-US', HomeText> = {
-  'zh-CN': { project: '在哪个项目里开始', allProjects: '全部项目', usage: '本机用量', recentTokens: '近 14 天', meta: (sessions, days) => `${sessions} 个会话 · 活跃 ${days} 天`, dropImport: '松开即可导入会话包' },
-  'en-US': { project: 'Start in', allProjects: 'All projects', usage: 'Usage on this device', recentTokens: 'last 14 days', meta: (sessions, days) => `${sessions} sessions · ${days} active days`, dropImport: 'Drop to import a session bundle' }
+  'zh-CN': { project: '项目', allProjects: '选择项目', titleBefore: '在', titleAfter: '里做什么？', titleBare: '今天做什么？', titleTight: true, usage: '本机用量', recentTokens: '近 14 天', meta: (sessions, days) => `${sessions} 个会话 · 活跃 ${days} 天`, dropImport: '松开即可导入会话包' },
+  'en-US': { project: 'Project', allProjects: 'Choose a project', titleBefore: 'What should we build in ', titleAfter: '?', titleBare: 'What should we build?', titleTight: false, usage: 'Usage on this device', recentTokens: 'last 14 days', meta: (sessions, days) => `${sessions} sessions · ${days} active days`, dropImport: 'Drop to import a session bundle' }
 }
 
 const normPath = (path: string): string => path.replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase()
@@ -95,49 +98,54 @@ function carryDraft(fromKey: string, carried: { text: string; attachments: Attac
   }
 }
 
-function ProjectRow({ text, fresh }: { text: HomeText; fresh: boolean }): JSX.Element {
+interface HomeProject {
+  cwd: string
+  current: ProjectRecord | null
+  name: string
+}
+
+function useHomeProject(): HomeProject {
   const projects = useStore((s) => s.settings?.projects)
   const projectNames = useStore((s) => s.settings?.projectNames)
   const cwd = useStore(homeCwd)
-  const [busy, setBusy] = useState(false)
-  const [pending, setPending] = useState<string | null>(null)
-  const [pickerOpen, setPickerOpen] = useState(false)
-  const [fade, setFade] = useState('')
-  const scrollRef = useRef<HTMLDivElement | null>(null)
+  return useMemo(() => {
+    const current = cwd ? (projects ?? []).find((project) => !project.archived && normPath(project.cwd) === normPath(cwd)) ?? null : null
+    const name = current ? current.name || projectNames?.[current.cwd] || shortProject(current.cwd) : cwd ? projectNames?.[cwd] || shortProject(cwd) : ''
+    return { cwd, current, name }
+  }, [projects, projectNames, cwd])
+}
 
-  const { listed, current, shown } = useMemo(() => {
-    const all = (projects ?? []).filter((project) => !project.archived).sort(pickerOrder)
-    const here = cwd ? all.find((project) => normPath(project.cwd) === normPath(cwd)) ?? null : null
-    const limit = here || !cwd ? PROJECTS_SHOWN : PROJECTS_SHOWN - 1
-    const head = all.slice(0, limit)
-    return { listed: all, current: here, shown: here && !head.includes(here) ? [...head.slice(0, limit - 1), here] : head }
-  }, [projects, cwd])
-
-  const options = useMemo<SegmentedControlOption<string>[]>(() => {
-    const items = shown.map((project) => {
-      const label = project.name || projectNames?.[project.cwd] || shortProject(project.cwd)
-      return { value: project.id, label, title: project.cwd, icon: <ProjectFavicon project={{ projectId: project.id, displayName: label }} />, testId: 'v3-home-project' }
-    })
-    return !current && cwd ? [{ value: HERE, label: shortProject(cwd), title: cwd, icon: <Folder size={14} />, testId: 'v3-home-project' }, ...items] : items
-  }, [shown, current, cwd, projectNames])
-
-  const selected = pending ?? current?.id ?? (cwd ? HERE : '')
-  const hidden = listed.length - shown.length
-
+function useHomeBranch(cwd: string): string | null {
+  const [held, setHeld] = useState<{ cwd: string; repo: GitRepoState | null | undefined }>(() => ({ cwd, repo: cwd ? knownRepo(cwd) : null }))
   useEffect(() => {
-    const strip = scrollRef.current?.firstElementChild
-    const item = strip?.querySelector<HTMLElement>('[data-selected]')
-    if (!(strip instanceof HTMLElement) || !item) return
-    const left = item.offsetLeft
-    const right = left + item.offsetWidth
-    if (left < strip.scrollLeft) strip.scrollLeft = left
-    else if (right > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = right - strip.clientWidth
-  }, [selected])
+    const git = window.yan?.git
+    if (!cwd || !git) return undefined
+    let alive = true
+    git
+      .state(cwd)
+      .then((st) => {
+        if (st.error && !st.repo) return
+        rememberRepo(cwd, st.repo ?? null)
+        if (alive) setHeld({ cwd, repo: st.repo ?? null })
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [cwd])
+  const repo = held.cwd === cwd ? held.repo : cwd ? knownRepo(cwd) : null
+  return repo && !repo.detached ? repo.branch : null
+}
+
+function ProjectRow({ text, fresh, home }: { text: HomeText; fresh: boolean; home: HomeProject }): JSX.Element {
+  const [busy, setBusy] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const branch = useHomeBranch(home.cwd)
+  const { current, name } = home
 
   const start = async (project: ProjectRecord): Promise<void> => {
-    if (busy || project === current) return
+    if (busy || project.id === current?.id) return
     setBusy(true)
-    setPending(project.id)
     try {
       const before = useStore.getState()
       const fromKey = composerDraftKey(before)
@@ -146,84 +154,69 @@ function ProjectRow({ text, fresh }: { text: HomeText; fresh: boolean }): JSX.El
       if (created.ok) {
         carryDraft(fromKey, carried)
         await useStore.getState().refreshSessions()
-      } else setPending(null)
+      }
     } catch {
-      setPending(null)
+      // newSession reports its own failure; the row stays on the old project.
     } finally {
       setBusy(false)
     }
   }
 
-  const choose = (id: string): void => {
-    const project = shown.find((item) => item.id === id)
-    if (project) void start(project)
-  }
-
-  useEffect(() => {
-    const strip = scrollRef.current?.firstElementChild
-    if (!(strip instanceof HTMLElement)) return undefined
-    const sync = (): void => {
-      const left = strip.scrollLeft > 1
-      const right = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1
-      setFade(left && right ? 'both' : left ? 'left' : right ? 'right' : '')
-    }
-    sync()
-    const observer = new ResizeObserver(sync)
-    observer.observe(strip)
-    strip.addEventListener('scroll', sync, { passive: true })
-    return () => {
-      observer.disconnect()
-      strip.removeEventListener('scroll', sync)
-    }
-  }, [options])
-
-  const onWheel = (event: WheelEvent<HTMLDivElement>): void => {
-    const strip = event.currentTarget.firstElementChild
-    if (!(strip instanceof HTMLElement) || strip.scrollWidth <= strip.clientWidth || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
-    strip.scrollLeft += event.deltaY
-  }
-
   return (
     <div className="v3-home-row" data-landscape-floor="" data-enter={fresh ? '' : undefined} data-testid="v3-home-projects">
-      <div className="v3-home-row-scroll" ref={scrollRef} onWheel={onWheel} data-fade={fade || undefined}>
-        <SegmentedControl variant="plain" label={text.project} value={selected} options={options} onChange={choose} />
-      </div>
       <Button
         variant="ghost"
         size="sm"
-        className="v3-home-folder-btn"
-        icon={<FolderOpen size={14} aria-hidden />}
+        className="v3-home-project-btn"
+        icon={current ? <ProjectFavicon project={{ projectId: current.id, displayName: name }} /> : <Folder size={14} aria-hidden />}
         isDisabled={busy}
-        aria-label={text.allProjects}
+        aria-label={`${text.project} · ${name || text.allProjects}`}
+        aria-haspopup="dialog"
+        title={home.cwd || undefined}
         onPress={() => setPickerOpen(true)}
         data-testid="v3-home-pick-folder"
       >
-        {hidden > 0 ? `+${hidden}` : null}
+        <span className="v3-home-project-name" data-testid="v3-home-project">{name || text.allProjects}</span>
+        <ChevronDown size={12} className="v3-home-project-caret" aria-hidden />
       </Button>
+      {branch ? (
+        <span className="v3-home-branch" title={branch} data-testid="v3-home-branch">
+          <GitBranch size={14} aria-hidden />
+          <span className="v3-home-branch-name">{branch}</span>
+        </span>
+      ) : null}
       <WorktreeToggle />
       <NewSessionPicker open={pickerOpen} onOpenChange={setPickerOpen} onProject={(project) => void start(project)} />
     </div>
   )
 }
 
-function UsageTitle({ text, bars, fresh }: { text: HomeText; bars: boolean; fresh: boolean }): JSX.Element {
+function HomeTitle({ text, name, bars, fresh }: { text: HomeText; name: string; bars: boolean; fresh: boolean }): JSX.Element {
   const stats = useUsageStats('all')
   const recent = stats?.heat.slice(-RECENT_DAYS) ?? []
   const values = Array.from({ length: RECENT_DAYS }, (_, i) => recent[i - (RECENT_DAYS - recent.length)]?.tokens ?? 0)
   const total = values.reduce((sum, value) => sum + value, 0)
   const tweened = useTweenedNumber(fresh ? total : 0)
   return (
-    <section className="v3-home-sky" data-landscape-sky="" data-enter={fresh ? '' : undefined} aria-label={text.usage} aria-busy={!stats || undefined} data-testid="usage-strip">
-      <BareButton className="v3-home-usage" onPress={() => useUiV3.getState().navigate({ name: 'usage' })} data-testid="v3-home-usage-details">
-        <span className="v3-home-usage-num" title={stats ? text.meta(stats.sessions.toLocaleString(), String(stats.activeDays)) : undefined}>
-          {stats ? compactNumber(Math.round(fresh ? tweened : total)) : '—'}
-        </span>
-        <span className="v3-home-usage-label">
-          {text.recentTokens}
-          <ChevronRight size={12} aria-hidden />
+    <section className="v3-home-sky" data-landscape-sky="" data-enter={fresh ? '' : undefined} aria-busy={!stats || undefined}>
+      <h1 className="v3-home-title" data-tight={text.titleTight || undefined} data-testid="v3-home-title">
+        {name ? (
+          <>
+            {text.titleBefore}
+            <span className="v3-home-title-name">{name}</span>
+            {text.titleAfter}
+          </>
+        ) : (
+          text.titleBare
+        )}
+      </h1>
+      <BareButton className="v3-home-usage" aria-label={text.usage} onPress={() => useUiV3.getState().navigate({ name: 'usage' })} data-testid="usage-strip">
+        {bars ? <MiniBars className="v3-home-usage-bars" values={values} slots={RECENT_DAYS} stretch /> : null}
+        <span className="v3-home-usage-label" title={stats ? text.meta(stats.sessions.toLocaleString(), String(stats.activeDays)) : undefined}>
+          <span className="v3-home-usage-num">{stats ? compactNumber(Math.round(fresh ? tweened : total)) : '—'}</span>
+          {` · ${text.recentTokens}`}
         </span>
       </BareButton>
-      {bars ? <MiniBars className="v3-home-usage-bars" values={values} slots={RECENT_DAYS} stretch /> : null}
     </section>
   )
 }
@@ -241,6 +234,7 @@ export function V3EmptyState(): JSX.Element {
   const background = useHomeBackground()
   const landscape = homeBackgroundMode(background, asciiBackgroundEnabled(settings)) === 'ascii'
   const awaiting = useMemo(() => awaitingRuns(runs), [runs])
+  const project = useHomeProject()
   const [fresh] = useState(() => !homeSeen)
   const [dropping, setDropping] = useState(false)
 
@@ -286,7 +280,8 @@ export function V3EmptyState(): JSX.Element {
   return (
     <div className="v3-empty v3-empty-page" data-testid="v3-empty" data-dropping={dropping || undefined} data-bundle-drop onDragEnterCapture={onDragOver} onDragOverCapture={onDragOver} onDragLeaveCapture={onDragLeave} onDropCapture={onDrop}>
       {dropping ? <div className="v3-empty-drop" role="status" data-testid="v3-empty-drop">{home.dropImport}</div> : null}
-      <UsageTitle text={home} bars={!landscape} fresh={fresh} />
+      <div className="v3-home-gap" data-edge="top" aria-hidden="true" />
+      <HomeTitle text={home} name={project.name} bars={!landscape} fresh={fresh} />
       <div className="v3-home-gap" aria-hidden="true" />
       {awaiting.length > 0 ? (
         <section className="v3-empty-waiting" data-landscape-floor="" aria-label={waiting.waiting} data-testid="v3-empty-waiting">
@@ -308,7 +303,7 @@ export function V3EmptyState(): JSX.Element {
           ))}
         </section>
       ) : null}
-      <ProjectRow text={home} fresh={fresh} />
+      <ProjectRow text={home} fresh={fresh} home={project} />
     </div>
   )
 }
