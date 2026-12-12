@@ -23,11 +23,11 @@
     outline: none;
   }
 
-  .ui-settings-modal[data-entering] {
+  .ui-settings-modal[data-open] {
     animation: ui-modal-in var(--dur-base) var(--ease);
   }
 
-  .ui-settings-modal[data-exiting] {
+  .ui-settings-modal[data-ending-style] {
     animation: ui-modal-out var(--dur-quick) var(--ease-exit) forwards;
   }
 
