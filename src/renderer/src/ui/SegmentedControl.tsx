@@ -1,5 +1,14 @@
 import { useId, type ReactElement, type ReactNode } from 'react'
-import { SelectionIndicator, ToggleButton, ToggleButtonGroup, type Key } from 'react-aria-components'
+import { Radio } from '@base-ui/react/radio'
+import { RadioGroup } from '@base-ui/react/radio-group'
+import {
+  SegmentedControl as CossSegmentedControl,
+  SegmentedControlItem as CossSegmentedControlItem,
+  segmentedControlCompactClassName,
+  segmentedControlCompactItemClassName,
+  segmentedControlPlainClassName,
+  segmentedControlPlainItemClassName
+} from '../ui-coss/segmented-control'
 import { cx } from './cx'
 
 export interface SegmentedControlOption<T extends string> {
@@ -22,6 +31,7 @@ export interface SegmentedControlProps<T extends string> {
   showLabel?: boolean
 }
 
+// 分段切换：coss SegmentedControl 外观 + Base UI 单选组语义（方向键切换，选中块滑动）。
 export function SegmentedControl<T extends string>({
   label,
   value,
@@ -33,25 +43,29 @@ export function SegmentedControl<T extends string>({
   showLabel
 }: SegmentedControlProps<T>): ReactElement {
   const labelId = useId()
-  const select = (keys: Set<Key>): void => {
-    const next = [...keys][0]
-    if (next != null && next !== value) onChange(String(next) as T)
-  }
+  const plain = variant === 'plain'
   const group = (
-    <ToggleButtonGroup
-      aria-label={showLabel ? undefined : label}
-      aria-labelledby={showLabel ? labelId : undefined}
-      selectionMode="single"
-      disallowEmptySelection
-      selectedKeys={[value]}
-      onSelectionChange={select}
-      isDisabled={isDisabled}
-      className={cx('ui-seg', className)}
-      data-variant={variant === 'plain' ? 'plain' : undefined}
+    <CossSegmentedControl
+      className={cx('ui-seg', segmentedControlCompactClassName, plain ? segmentedControlPlainClassName : undefined, className)}
+      data-variant={plain ? 'plain' : undefined}
+      render={
+        <RadioGroup
+          aria-label={showLabel ? undefined : label}
+          aria-labelledby={showLabel ? labelId : undefined}
+          value={value}
+          disabled={isDisabled}
+          onValueChange={(next) => {
+            if (next !== value) onChange(next as T)
+          }}
+        />
+      }
     >
       {options.map((option) => (
-        <ToggleButton key={option.value} id={option.value} className="ui-seg__item" isDisabled={option.disabled} data-testid={option.testId}>
-          <SelectionIndicator className="ui-seg__thumb" />
+        <CossSegmentedControlItem
+          key={option.value}
+          className={cx('ui-seg__item', segmentedControlCompactItemClassName, plain ? segmentedControlPlainItemClassName : undefined)}
+          render={<Radio.Root value={option.value} disabled={option.disabled} data-testid={option.testId} />}
+        >
           {option.icon != null ? (
             <span className="ui-seg__icon" aria-hidden="true">
               {option.icon}
@@ -60,9 +74,9 @@ export function SegmentedControl<T extends string>({
           <span className="ui-seg__label" data-text={option.label} title={option.title}>
             {option.label}
           </span>
-        </ToggleButton>
+        </CossSegmentedControlItem>
       ))}
-    </ToggleButtonGroup>
+    </CossSegmentedControl>
   )
   if (!showLabel) return group
   return (

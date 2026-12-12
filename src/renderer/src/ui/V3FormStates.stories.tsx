@@ -113,6 +113,9 @@ export const SegmentedControlStates: Story = {
     <div style={{ display: 'grid', gap: 'var(--s-12)', justifyItems: 'start' }}>
       <SegmentedControl label="范围" value="7d" options={[{ value: '24h', label: '24 小时' }, { value: '7d', label: '7 天' }, { value: '30d', label: '30 天' }]} onChange={() => undefined} />
       <SegmentedControl label="范围（禁用）" value="24h" isDisabled options={[{ value: '24h', label: '24 小时' }, { value: '7d', label: '7 天' }]} onChange={() => undefined} />
+      <SegmentedControl label="视图" value="list" options={[{ value: 'list', label: '列表' }, { value: 'grid', label: '网格', disabled: true }]} onChange={() => undefined} />
+      <SegmentedControl label="项目" variant="plain" value="a" options={[{ value: 'a', label: '砚' }, { value: 'b', label: '官网' }, { value: 'c', label: '移动端' }]} onChange={() => undefined} />
+      <SegmentedControl label="范围" showLabel value="7d" options={[{ value: '24h', label: '24 小时' }, { value: '7d', label: '7 天' }]} onChange={() => undefined} />
     </div>
   )
 }

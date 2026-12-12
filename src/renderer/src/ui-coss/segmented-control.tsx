@@ -1,6 +1,7 @@
 // 源自 coss ui（https://github.com/cosscom/ui，提交 30e2d2bc，MIT 许可，Copyright (c) 2025 coss.com and Origin UI）。
 // 砚的改动：去掉手形光标；导入路径改为本地；选中块滑动改用砚的时长与缓动令牌；
 // 选中块改用不透明的浮起底色加细边（砚的 --bg 半透明，浅色下原来的选中块和底槽几乎一样），未选中项用常规字重。
+// 另加 ui/SegmentedControl 用的紧凑尺寸和无底槽样式（类名须写在本目录，Tailwind 才会扫到）。
 
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
@@ -20,6 +21,14 @@ export const segmentedControlItemSizeClassNames: Record<
 
 export const segmentedControlItemLayoutClassName =
   "gap-1.5 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0";
+
+// 工具栏用的紧凑尺寸：总高跟砚的按钮一样（--size-btn），字号用正文字号，图标 14px。
+export const segmentedControlCompactClassName = "gap-px p-px";
+export const segmentedControlCompactItemClassName =
+  "h-[calc(var(--size-btn)-2px)] min-w-10 px-2 text-[length:var(--t-body)] tabular-nums sm:h-[calc(var(--size-btn)-2px)] sm:text-[length:var(--t-body)] [&_svg:not([class*='size-'])]:size-3.5 sm:[&_svg:not([class*='size-'])]:size-3.5";
+// 无底槽样式：只留选中块，未选中项悬停时浅底。
+export const segmentedControlPlainClassName = "gap-0.5 bg-transparent p-0.5 ring-0";
+export const segmentedControlPlainItemClassName = "px-2.5 hover:not-data-checked:bg-accent";
 
 export const segmentedControlIndicatorSurfaceClassName =
   "rounded-md bg-popover shadow-sm/10 ring-1 ring-border dark:bg-input dark:shadow-none";
