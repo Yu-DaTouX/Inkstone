@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useState, type ReactElement } from 'react'
 import { Plus } from '../../ui/icons'
-import { Avatar, Button, IconButton, ListBox, ListBoxItem, Notice, SearchField, Skeleton } from '../../ui'
+import { Avatar, Button, IconButton, Notice, Skeleton } from '../../ui'
+import { Autocomplete, AutocompleteInput, AutocompleteItem, AutocompleteList } from '../../ui-coss/autocomplete'
 import { Markdown } from '../session/Markdown'
 import { Textarea } from '../../ui-coss/textarea'
 import { SegmentedChoice } from '../../ui-coss/form-dialogs'
@@ -124,36 +125,59 @@ function CandidateList({ cwd, kind, label, exclude, onPick, text, close }: Omit<
 
   return (
     <div className="gh-pr-cand">
-      <SearchField aria-label={`${label} · ${text.edit.search}`} placeholder={text.edit.search} value={query} onChange={setQuery} autoFocus />
-      {items === null ? (
-        <div className="gh-pr-cand__loading" aria-busy="true">
-          <Skeleton width="70%" />
-          <Skeleton width="55%" />
-          <Skeleton width="62%" />
-        </div>
-      ) : (
-        <ListBox<Candidate>
-          aria-label={label}
-          items={options}
-          selectionMode="none"
-          className="gh-pr-cand__list"
-          onAction={(key) => {
-            onPick(String(key))
-            close()
+      {/* 搜索框和候选列表是一组：打字就地筛选，上下键在列表里移动，回车选中 */}
+      <Autocomplete
+        inline
+        open
+        mode="none"
+        value={query}
+        onValueChange={(next, details) => {
+          if (details.reason !== 'item-press') setQuery(next)
+        }}
+      >
+        <AutocompleteInput
+          aria-label={`${label} · ${text.edit.search}`}
+          placeholder={text.edit.search}
+          autoFocus
+          onKeyDown={(event) => {
+            // 有内容时 Esc 先清空搜索，没内容时照常关掉弹层
+            if (event.key === 'Escape' && query !== '') {
+              event.preventDefault()
+              event.stopPropagation()
+              setQuery('')
+            }
           }}
-          renderEmptyState={() => <span className="gh-pr-cand__empty ui-meta-text">{failure ? `${text.edit.candidatesFailed}：${failure}` : items.length ? text.summary.searchEmpty : text.edit.noCandidates}</span>}
-        >
-          {(item) => (
-            <ListBoxItem id={item.name} textValue={item.name}>
-              <span className="gh-pr-cand__item">
-                {kind === 'reviewers' ? <Avatar name={item.name} /> : null}
-                <span>{item.name}</span>
-                {item.detail ? <span className="gh-pr-cand__detail ui-meta-text">{item.detail}</span> : null}
-              </span>
-            </ListBoxItem>
-          )}
-        </ListBox>
-      )}
+        />
+        {items === null ? (
+          <div className="gh-pr-cand__loading" aria-busy="true">
+            <Skeleton width="70%" />
+            <Skeleton width="55%" />
+            <Skeleton width="62%" />
+          </div>
+        ) : options.length === 0 ? (
+          <span className="gh-pr-cand__empty ui-meta-text">{failure ? `${text.edit.candidatesFailed}：${failure}` : items.length ? text.summary.searchEmpty : text.edit.noCandidates}</span>
+        ) : (
+          <AutocompleteList aria-label={label} className="ui-listbox gh-pr-cand__list">
+            {options.map((item) => (
+              <AutocompleteItem
+                key={item.id}
+                value={item.name}
+                className="ui-listbox__item"
+                onClick={() => {
+                  onPick(item.name)
+                  close()
+                }}
+              >
+                <span className="gh-pr-cand__item">
+                  {kind === 'reviewers' ? <Avatar name={item.name} /> : null}
+                  <span>{item.name}</span>
+                  {item.detail ? <span className="gh-pr-cand__detail ui-meta-text">{item.detail}</span> : null}
+                </span>
+              </AutocompleteItem>
+            ))}
+          </AutocompleteList>
+        )}
+      </Autocomplete>
     </div>
   )
 }

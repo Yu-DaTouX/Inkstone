@@ -247,8 +247,8 @@
     justify-content: flex-end;
   }
 
-  .gitflow-branch__menu .ui-menu__item--explained[data-disabled][aria-checked='true'] > :not(.ui-menu__text),
-  .gitflow-branch__menu .ui-menu__item--explained[data-disabled][aria-checked='true'] .ui-menu__label {
+  .gitflow-branch__menu .ui-menu__item--explained[data-disabled][data-current] > :not(.ui-menu__text),
+  .gitflow-branch__menu .ui-menu__item--explained[data-disabled][data-current] .ui-menu__label {
     opacity: 1;
   }
 
