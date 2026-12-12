@@ -1,21 +1,37 @@
 import { runSuite } from './lib/test-suite.mjs'
+import assert from 'node:assert/strict'
 import { withTestDir } from './lib/test-env.mjs'
 import { appendFile, mkdir, rm, writeFile } from 'node:fs/promises'
 
 import { join } from 'node:path'
 
 await runSuite(import.meta.url, async (ok, compile) => {
-  const { ArtifactStore, SessionChainStore, createSessionPreview, historyPreviewVersion, takeSyncBaseline } = await compile(null, {
+  const { ArtifactStore, SessionChainStore, createSessionPreview, historyPreviewVersion, takeSyncBaseline, restorePreviewText } = await compile(null, {
     stdin: {
       contents: `export { ArtifactStore } from './src/main/artifacts';
         export { SessionChainStore } from './src/main/session-chain-service';
         export { createSessionPreview, historyPreviewVersion } from './src/main/session-preview';
+        export { restorePreviewText } from './src/renderer/src/state/session-message-merge';
         export { takeSyncBaseline } from './src/main/sync-baseline';`,
       resolveDir: process.cwd()
     }
   })
   await withTestDir('yan-preview-', async (root) => {
     const path = join(root, 'head.jsonl')
+    const big = 'a'.repeat(4095) + '🙂' + '细节'.repeat(7500)
+    const messages = Array.from({ length: 36 }, (_, i) => ({
+      id: 'm' + i, role: 'assistant', text: big + i, thinking: big,
+      toolCalls: [{ id: 'first', output: big + '原始' }, { id: 'second', output: big + i }, { id: 'small', output: 'ok' }]
+    }))
+    const original = { bytes: 3_000_000, total: messages.length, truncated: 0, messages }
+    const readLarge = createSessionPreview(async () => original, async () => 'v')
+    const packed = await readLarge(path, { shareTextBlocks: true, trackSync: true, ifVersion: null })
+    ok(packed.sharedText && packed.messages[0].text === '' && messages[0].text === big + '0', '重复正文跨进程去重，不修改同步基线来源')
+    assert.deepEqual(restorePreviewText(structuredClone(packed)), { ...original, version: 'v' })
+    assert.deepEqual(await readLarge(path, { shareTextBlocks: true, trackSync: true, ifVersion: 'v' }), { unchanged: true })
+    assert.equal(await readLarge(path), original)
+    const unique = { ...original, messages: [{ id: 'q', role: 'user', text: '独立'.repeat(3000) }] }
+    assert.equal(await createSessionPreview(async () => unique, async () => 'v')(path, { shareTextBlocks: true }), unique)
     const previous = join(root, 'previous.jsonl')
     const timing = join(root, 'timing.jsonl')
     const artifacts = new ArtifactStore(join(root, 'artifacts'))

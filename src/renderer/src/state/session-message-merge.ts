@@ -1,7 +1,27 @@
-import type { SessionSyncDelta, UIMessage } from '../../../shared/ipc'
+import type { PeekResult, SessionSyncDelta, UIMessage } from '../../../shared/ipc'
 import { messageSyncSignature } from '../../../shared/session-sync'
 import { keepLocalImages } from './keep-images'
 import { latestTimestamp } from './split-snapshots'
+
+export function restorePreviewText(preview: PeekResult): PeekResult {
+  if (!preview.sharedText) return preview
+  const { sharedText: { blocks, fields }, ...result } = preview
+  const messages = result.messages.slice()
+  for (const [index, field, refs] of fields) {
+    let text = ''
+    for (const ref of refs) {
+      if (typeof blocks[ref] !== 'string') throw new Error('Missing preview text block')
+      text += blocks[ref]
+    }
+    if (messages[index] === result.messages[index]) messages[index] = { ...messages[index] }
+    const message = messages[index]
+    if (typeof field === 'number') {
+      if (message.toolCalls === result.messages[index].toolCalls) message.toolCalls = message.toolCalls!.slice()
+      message.toolCalls![field] = { ...message.toolCalls![field], output: text }
+    } else message[field] = text
+  }
+  return { ...result, messages }
+}
 
 export function messageContentWeight(message: UIMessage): number {
   let weight = message.text?.length ?? 0

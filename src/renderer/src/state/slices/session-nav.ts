@@ -2,7 +2,7 @@ import type { PeekResult, SessionState, UIMessage } from '../../../../shared/ipc
 import { uiText } from '../../i18n/ui-text'
 import { sameComposerView, type ComposerSubmitIdentity } from '../composer-recovery'
 import { beginSessionSwitch as markSessionSwitch, endSessionSwitch as unmarkSessionSwitch } from '../session-activation'
-import { mergePeekedHistory } from '../session-message-merge'
+import { mergePeekedHistory, restorePreviewText } from '../session-message-merge'
 import { migratePathDraft } from '../session-runtime'
 import { sameSessionFile } from '../view-identity'
 import { discardPendingMessagePatches, type Store } from '../store'
@@ -176,8 +176,14 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
     markSwitchTiming('start')
     try {
       const cachedPeek = previews.get(path)
-      const reply = await window.yan.peekSession(path, { trackSync: !cachedMessages?.length, ifVersion: cachedPeek?.version ?? null })
+      const options = { trackSync: !cachedMessages?.length, ifVersion: cachedPeek?.version ?? null }
+      let reply = await window.yan.peekSession(path, { ...options, shareTextBlocks: true })
       if (gate !== nav.gate) return
+      if (reply && 'sharedText' in reply) {
+        try { reply = restorePreviewText(reply) }
+        catch { reply = await window.yan.peekSession(path, options) }
+        if (gate !== nav.gate) return
+      }
       const peek = reply && 'unchanged' in reply ? cachedPeek ?? null : reply
       keepPreview(path, peek)
       markSwitchTiming('peeked')

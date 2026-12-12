@@ -526,9 +526,14 @@ export interface SessionLayoutDocument {
 export interface PeekOptions {
   trackSync?: boolean
   ifVersion?: string | null
+  shareTextBlocks?: boolean
 }
 
 export interface PeekResult {
+  sharedText?: {
+    blocks: string[]
+    fields: [message: number, field: 'text' | 'thinking' | number, blocks: number[]][]
+  }
   version?: string
   messages: UIMessage[]
   total: number
