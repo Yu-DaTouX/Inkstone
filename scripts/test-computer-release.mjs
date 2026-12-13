@@ -443,6 +443,7 @@ try {
     agent.operations = { reset: () => {} }
     agent.acp = { resetScope: () => {} }
     agent.stream = {}
+    agent.installHost = { privateInputs: { clear: () => {} } }
     agent.resetSessionScope()
     assert.equal(released.length, 2, '会话切换/新建/分叉时释放')
 
