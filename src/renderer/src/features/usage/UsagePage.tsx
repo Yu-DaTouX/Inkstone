@@ -2,11 +2,11 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSPr
 import { useI18n, useT, type MessageKey } from '../../i18n'
 import { compactNumber, shareText, useMoney, useUsageStatsState } from './UsageOverview'
 import { tokenBreakdownOf, type UsageRange, type UsageStatsView } from '../../../../shared/usage-stats'
-import type { GithubAccountStatus } from '../../../../shared/github'
 import type { ModelInfo } from '../../../../shared/ipc'
 import { renderUsageToggle } from '../../patterns/UsagePattern'
 import { providerFavicon } from '../../patterns/provider-favicon'
 import { useStore } from '../../state/store'
+import { refreshGithubAccount, useGithubAccount } from '../../state/github-account'
 import { AreaChart, Avatar, Button, Notice } from '../../ui'
 import { settingsText } from '../settings/settings-text'
 import { peakHourText, type UsageDimension } from '../settings/usage/usage-model'
@@ -36,20 +36,6 @@ const PERIOD_LABEL: Record<DayPeriod, keyof ProfileText> = {
   evening: 'periodEvening'
 }
 
-function useGithubAccount(): GithubAccountStatus | null {
-  const [account, setAccount] = useState<GithubAccountStatus | null>(null)
-  useEffect(() => {
-    let alive = true
-    void window.yan.github.account()
-      .then((next) => { if (alive) setAccount(next.authed ? next : null) })
-      .catch(() => { if (alive) setAccount(null) })
-    return () => {
-      alive = false
-    }
-  }, [])
-  return account
-}
-
 function useElementWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
   const ref = useRef<T | null>(null)
   const [width, setWidth] = useState(0)
@@ -73,6 +59,7 @@ export function UsagePage() {
   const loadAuthProviders = useStore((s) => s.loadAuthProviders)
   const profileName = useStore((s) => s.settings?.profile?.name)
   const github = useGithubAccount()
+  useEffect(() => { refreshGithubAccount() }, [])
   useEffect(() => {
     if (useStore.getState().authProviders.length === 0) void loadAuthProviders()
   }, [loadAuthProviders])
