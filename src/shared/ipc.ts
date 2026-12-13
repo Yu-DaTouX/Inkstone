@@ -1884,7 +1884,7 @@ export interface YanBridge {
     download(planId: string): Promise<{ ok: boolean; error?: string }>
     cancel(): Promise<void>
     pick(kind: 'binary' | 'model'): Promise<import('./voice-input').VoiceInputStatus | null>
-    transcribe(wav: Uint8Array, language?: import('./voice-input').VoiceLanguage): Promise<import('./voice-input').VoiceTranscribeResult>
+    transcribe(wav: Uint8Array, language?: import('./voice-input').VoiceLanguage, prompt?: string): Promise<import('./voice-input').VoiceTranscribeResult>
   }
 
   android: {

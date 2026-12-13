@@ -21,6 +21,16 @@
       await until(() => !document.querySelector('.v3-ob-overlay'), 3000)
     }
 
+    // 语音设置只在插件安装后出现；隔离环境默认没装，先装随包的 voice-input
+    if (!(await window.yan.voice.available())) {
+      const installed = await window.yan.plugins.action('voice-input', 'install').catch((error) => ({ ok: false, error: String(error) }))
+      note(`隔离环境安装 voice-input：${JSON.stringify(installed).slice(0, 120)}`)
+      check(await until(() => window.yan.voice.available(), 8000), '隔离环境已装上语音插件')
+      // 渲染端缓存了「未安装」；插件市场页挂载时会重查并刷新它，与用户在界面上安装后的路径一致
+      store.getState().openSettings('market')
+      await wait(2500)
+    }
+
     out.push('')
     out.push('--- 1. 语音深链接 ---')
     store.getState().openSettings('voice')
@@ -30,6 +40,13 @@
     check(await until(() => !!q('voice-state'), 4000), '显示就绪状态行')
     check(await until(() => !!q('voice-binary') && !!q('voice-models'), 4000), '有识别引擎与模型两块')
     check(await until(() => !!document.querySelector('[data-testid^="voice-model-"]'), 6000), '列出候选模型')
+    const voiceStatus = await window.yan.voice.status().catch(() => null)
+    if (voiceStatus?.transcribeSupported) {
+      if (!q('voice-runtime')) q('caps-tools-advanced')?.querySelector('button, summary')?.click()
+      check(await until(() => !!q('voice-runtime'), 4000), '转写程序里有 transcribe.cpp 一行')
+      check(!!q('voice-model-sensevoice-small') && !!q('voice-model-qwen3-asr-0.6b'), '模型列表含 SenseVoice 与 Qwen3-ASR')
+      note(`runtime=${voiceStatus.runtime ? voiceStatus.runtime.version : '未装'} 推荐=${voiceStatus.candidates.filter((c) => c.recommended).map((c) => c.spec.id).join(',')}`)
+    } else note('当前平台不支持 transcribe.cpp，跳过新引擎检查')
 
     out.push('')
     out.push('--- 2. 识别语言（真实写设置，随后还原）---')

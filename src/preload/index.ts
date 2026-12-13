@@ -483,7 +483,7 @@ const api: YanBridge = {
     download: (planId) => invoke('yan:voice:download', planId),
     cancel: () => invoke('yan:voice:cancel'),
     pick: (kind) => invoke('yan:voice:pick', kind),
-    transcribe: (wav, language) => invoke('yan:voice:transcribe', wav, language)
+    transcribe: (wav, language, prompt) => invoke('yan:voice:transcribe', wav, language, prompt)
   },
 
   android: {

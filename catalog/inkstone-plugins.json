@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updatedAt": "2026-11-27",
+  "updatedAt": "2026-12-13",
   "plugins": [
     {
       "id": "hermes-inkstone",
@@ -63,19 +63,19 @@
       "id": "voice-input",
       "kind": "bundled",
       "name": "语音输入",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "url": "https://github.com/Yu-DaTouX/Inkstone/tree/main/integrations/voice-input",
       "text": {
         "zh-CN": {
-          "desc": "输入框麦克风，本机 whisper.cpp 转写，不上传。",
-          "target": "从随包 integrations 安装，在独立进程运行；首次使用要在「设置 → 本机工具」下载转写程序和模型（约 150 MB–600 MB）。",
-          "hint": "移除插件保留已下载的程序与模型（数据目录 voice/）。"
+          "desc": "输入框麦克风，本机转写（中文用 SenseVoice / Qwen3-ASR，也可用 whisper.cpp），不上传。",
+          "target": "从随包 integrations 安装，在独立进程运行；首次使用要在「设置 → 本机工具」下载转写程序和模型（约 150 MB–850 MB）。",
+          "hint": "移除插件保留已下载的程序与模型（数据目录 voice/ 与本机共享目录 %LOCALAPPDATA%\\yan-speech）。"
         },
         "en-US": {
           "name": "Voice input",
-          "desc": "Composer microphone, transcribed locally with whisper.cpp.",
-          "target": "Installs from bundled integrations and runs in a separate process; on first use download the transcriber and a model (about 150–600 MB) in Settings → Local tools.",
-          "hint": "Removing the plugin keeps downloaded programs and models (voice/ in the data directory)."
+          "desc": "Composer microphone, transcribed locally (SenseVoice / Qwen3-ASR for Chinese, or whisper.cpp).",
+          "target": "Installs from bundled integrations and runs in a separate process; on first use download the transcriber and a model (about 150–850 MB) in Settings → Local tools.",
+          "hint": "Removing the plugin keeps downloaded programs and models (voice/ in the data directory and the shared %LOCALAPPDATA%\\yan-speech folder)."
         }
       }
     },

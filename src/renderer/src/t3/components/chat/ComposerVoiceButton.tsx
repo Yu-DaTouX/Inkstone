@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Mic, Square, X } from '../../../ui/icons'
 import { encodeWav16k, VOICE_MAX_SECONDS } from '../../../../../shared/voice-input'
+import { VoiceResampler, VoiceSegmenter, voicePrompt } from '../../../../../shared/voice-segmenter'
+import { openVoiceCapture, type VoiceCapture } from './voice-capture'
 import { useT } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { useVoicePluginInstalled } from '../../../state/installed-plugins'
@@ -90,78 +92,80 @@ export function ComposerVoiceButton({ onText, disabled, scope }: { onText: (text
       stream.getTracks().forEach((track) => track.stop())
       return
     }
-    const context = new AudioContext({ sampleRate: 16000 })
-    const source = context.createMediaStreamSource(stream)
-    const processor = context.createScriptProcessor(4096, 1, 1)
-    const muted = context.createGain()
-    muted.gain.value = 0
-    source.connect(processor)
-    processor.connect(muted)
-    muted.connect(context.destination)
-    let samples: number[] = []
     let stopped = false
     let failed = false
+    let heard = ''
+    let lastEmpty = ''
     let pending = Promise.resolve()
-    const flush = (): void => {
-      if (!samples.length) return
-      const original = Float32Array.from(samples)
-      samples = []
-      const ratio = context.sampleRate / 16000
-      const pcm = new Float32Array(Math.floor(original.length / ratio))
-      for (let i = 0; i < pcm.length; i++) pcm[i] = original[Math.min(original.length - 1, Math.floor(i * ratio))]
-      const wav = encodeWav16k(pcm)
+    const segmenter = new VoiceSegmenter()
+    const fail = (message: string): void => {
+      failed = true
+      recorder.current?.stop()
+      setPhase({ kind: 'error', message })
+    }
+    const send = (segment: Float32Array | null): void => {
+      if (!segment) return
+      const wav = encodeWav16k(segment)
       pending = pending
         .then(async () => {
           if (cancelled.current || generation.current !== token || failed) return
-          const result = await window.yan.voice.transcribe(wav, status.language)
+          const prompt = voicePrompt(status.language)
+          const result = await window.yan.voice.transcribe(wav, status.language, prompt)
           if (cancelled.current || generation.current !== token) return
           if (!result.ok) {
-            failed = true
-            recorder.current?.stop()
-            setPhase({ kind: 'error', message: result.error })
+            if (result.empty) lastEmpty = result.error
+            else fail(result.error)
             return
           }
-          onTextRef.current(result.text)
+          const text = result.text.trim()
+          if (!text || text === prompt) return
+          heard += text
+          onTextRef.current(text)
         })
         .catch((error) => {
-          if (generation.current === token && !cancelled.current) {
-            failed = true
-            recorder.current?.stop()
-            setPhase({ kind: 'error', message: String(error) })
-          }
+          if (generation.current === token && !cancelled.current) fail(String(error))
         })
     }
-    processor.onaudioprocess = (event) => {
-      if (stopped) return
-      samples.push(...event.inputBuffer.getChannelData(0))
-      if (samples.length >= context.sampleRate * 5) flush()
+    let resampler: VoiceResampler | null = null
+    let capture: VoiceCapture
+    try {
+      capture = await openVoiceCapture(stream, (chunk) => {
+        if (stopped || !resampler) return
+        for (const segment of segmenter.push(resampler.push(chunk))) send(segment)
+      })
+    } catch (error) {
+      stream.getTracks().forEach((track) => track.stop())
+      if (generation.current === token && !cancelled.current) setPhase({ kind: 'error', message: String(error) })
+      return
     }
+    resampler = new VoiceResampler(capture.sampleRate)
     recorder.current = {
       stop: () => {
-        if (stopped) return
-        stopped = true
-        processor.disconnect()
-        source.disconnect()
-        muted.disconnect()
-        stream.getTracks().forEach((track) => track.stop())
-        void context.close()
+        if (recorder.current === null || stopped) return
         recorder.current = null
+        const finished = capture.stop().catch(() => undefined)
         if (cancelled.current) {
-          samples = []
+          stopped = true
+          void finished.then(() => stream.getTracks().forEach((track) => track.stop()))
           if (generation.current === token) setPhase({ kind: 'idle' })
           return
         }
-        flush()
         if (!failed) setPhase({ kind: 'transcribing' })
-        void pending.then(() => {
-          if (generation.current === token && !failed && !cancelled.current) setPhase({ kind: 'idle' })
+        void finished.then(() => {
+          stopped = true
+          stream.getTracks().forEach((track) => track.stop())
+          if (!cancelled.current && !failed) send(segmenter.finish())
+          return pending
+        }).then(() => {
+          if (generation.current !== token || failed || cancelled.current) return
+          setPhase(heard ? { kind: 'idle' } : { kind: 'error', message: lastEmpty || t('voice.nothingHeard') })
         })
       }
     }
     const at = Date.now()
     setNow(at)
     setPhase({ kind: 'recording', startedAt: at })
-    await context.resume()
+    await capture.start()
   }
 
   const stop = (): void => recorder.current?.stop()

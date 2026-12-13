@@ -223,6 +223,19 @@ export function VoiceSetupPanel({ voice }: { voice: VoiceSetup }): ReactElement 
         ) : null}
 
         <Group title={t('voice.engine')} desc={t('voice.engineDesc')}>
+          {status?.transcribeSupported ? (
+            <Entry
+              testId="voice-runtime"
+              name={status.runtime ? t('voice.runtimeName', { version: status.runtime.version }) : t('voice.runtimeMissing')}
+              meta={[status.runtime?.path ?? t('voice.runtimeDesc')]}
+              metaTitle={status.runtime?.path}
+              actions={
+                status.runtime ? null : (
+                  <IconAction label={t('voice.runtimeDownload')} icon={Download} disabled={busy || downloading} onClick={() => void askPlan({ kind: 'runtime' })} testId="voice-runtime-download" />
+                )
+              }
+            />
+          ) : null}
           <Entry
             testId="voice-binary"
             name={status?.binary ? (status.binary.source === 'custom' ? t('voice.engineCustom') : t('voice.engineManaged')) : t('voice.engineMissing')}
@@ -254,18 +267,21 @@ export function VoiceSetupPanel({ voice }: { voice: VoiceSetup }): ReactElement 
           >
             {status?.candidates.map((candidate) => {
               const selected = status.model?.catalogId === candidate.spec.id
+              const shared = candidate.spec.engine === 'transcribe'
+              const missingEngine = shared ? !status.runtime : !status.binary
               return (
                 <Entry
                   key={candidate.spec.id}
                   testId={`voice-model-${candidate.spec.id}`}
-                  name={tierLabel(candidate.spec.tier)}
+                  name={candidate.spec.name ?? tierLabel(candidate.spec.tier)}
                   badge={selected ? <StatusBadge tone="ok">{t('voice.inUse')}</StatusBadge> : candidate.recommended ? <StatusBadge tone="neutral">{t('voice.recommended')}</StatusBadge> : null}
                   meta={[
                     t('voice.modelLine', {
                       file: candidate.spec.file,
                       size: fmtBytes(candidate.spec.approxBytes),
                       mem: candidate.spec.approxMemoryMB
-                    })
+                    }),
+                    shared ? t('voice.sharedModel') : null
                   ]}
                   actions={
                     candidate.installed ? (
@@ -280,6 +296,7 @@ export function VoiceSetupPanel({ voice }: { voice: VoiceSetup }): ReactElement 
                   }
                 >
                   {candidate.strain ? <Note tone="caution">{candidate.strain}</Note> : null}
+                  {(selected || candidate.installed) && missingEngine ? <Note tone="caution">{shared ? t('voice.needRuntime') : t('voice.engineMissing')}</Note> : null}
                 </Entry>
               )
             })}

@@ -20,6 +20,8 @@ import {
   voiceModelSpec
 } from './catalog.mjs'
 import { ZipReader } from './zip.mjs'
+import { adoptSharedModel, holdSharedModel, sharedModelPath, sharedModelPresent, sharedPartPath } from './shared-models.mjs'
+import { TRANSCRIBE_RUNTIME_BYTES, TRANSCRIBE_VERSION, TranscribeWorker, hasSpeech, installRuntime, runtimeDir, runtimeReady, splitPcm, transcribeSupported, wavToPcm } from './transcribe-engine.mjs'
 const VOICE_DIR = join(process.env.INKSTONE_DATA_ROOT ?? '', 'voice')
 const MODELS_DIR = join(VOICE_DIR, 'models')
 const BIN_DIR = join(VOICE_DIR, 'bin')
@@ -59,9 +61,19 @@ class VoiceService {
   worker = null
   workerStart = null
   idleTimer = null
+  transcriber = new TranscribeWorker(VOICE_DIR)
+  held = new Set()
   dispose() {
     this.stopWorker()
+    this.transcriber.stop()
     this.abort?.abort()
+  }
+  async holdShared(model) {
+    if (model.engine !== 'transcribe' || !model.catalogId || this.held.has(model.path)) return
+    const spec = voiceModelSpec(model.catalogId)
+    if (!spec) return
+    await holdSharedModel(spec.file).catch(() => void 0)
+    this.held.add(model.path)
   }
   stopWorker() {
     if (this.idleTimer) {
@@ -196,9 +208,13 @@ class VoiceService {
   async installedModels() {
     const out = new Set()
     for (const spec of VOICE_MODELS) {
-      if (await isFile(join(MODELS_DIR, spec.file))) out.add(spec.id)
+      const present = spec.engine === 'transcribe' ? transcribeSupported() && await sharedModelPresent(spec) : await isFile(join(MODELS_DIR, spec.file))
+      if (present) out.add(spec.id)
     }
     return out
+  }
+  async runtime() {
+    return await runtimeReady(VOICE_DIR) ? { path: runtimeDir(VOICE_DIR), version: TRANSCRIBE_VERSION } : null
   }
   async managedBinary() {
     for (const name of BINARY_NAMES) {
@@ -212,41 +228,59 @@ class VoiceService {
     const managed = await this.managedBinary()
     return managed ? { path: managed, source: 'managed' } : null
   }
-  async resolveModel(settings, installed) {
+  async resolveModel(settings, installed, engines = { whisper: true, transcribe: true }) {
     const chosen = settings?.model
     if (chosen?.kind === 'file') {
-      return await isFile(chosen.path) ? { label: basename(chosen.path), path: chosen.path, catalogId: null } : null
+      const engine = /\.gguf$/i.test(chosen.path) ? 'transcribe' : 'whisper'
+      return await isFile(chosen.path) ? { label: basename(chosen.path), path: chosen.path, catalogId: null, engine } : null
     }
-    const id = chosen?.kind === 'catalog' && installed.has(chosen.id) ? chosen.id : [...VOICE_MODELS].reverse().find((spec2) => installed.has(spec2.id))?.id
+    const usable = (spec2) => installed.has(spec2.id) && engines[spec2.engine ?? 'whisper']
+    const id = chosen?.kind === 'catalog' && installed.has(chosen.id) ? chosen.id : ([...VOICE_MODELS].reverse().find(usable) ?? [...VOICE_MODELS].reverse().find((spec2) => installed.has(spec2.id)))?.id
     const spec = id ? voiceModelSpec(id) : void 0
-    return spec ? { label: spec.id, path: join(MODELS_DIR, spec.file), catalogId: spec.id } : null
+    if (!spec) return null
+    const engine = spec.engine ?? 'whisper'
+    return { label: spec.name ?? spec.id, path: engine === 'transcribe' ? sharedModelPath(spec.file) : join(MODELS_DIR, spec.file), catalogId: spec.id, engine }
+  }
+  async resolveAll(settings) {
+    const [installed, binary, runtime] = await Promise.all([this.installedModels(), this.resolveBinary(settings), this.runtime()])
+    const model = await this.resolveModel(settings, installed, { whisper: !!binary, transcribe: !!runtime })
+    const ready = !!model && (model.engine === 'transcribe' ? !!runtime : !!binary)
+    return { installed, binary, runtime, model, ready }
   }
   async status() {
     const settings = await this.getSettings()
-    const [hardware, installed] = await Promise.all([this.hardware(), this.installedModels()])
-    const binary = await this.resolveBinary(settings)
-    const model = await this.resolveModel(settings, installed)
+    const [hardware, resolved] = await Promise.all([this.hardware(), this.resolveAll(settings)])
+    const { installed, binary, runtime, model, ready } = resolved
+    const language = settings?.language ?? 'auto'
     return {
       hardware,
-      candidates: recommendVoiceModel(hardware, installed),
+      candidates: recommendVoiceModel(hardware, installed, language, transcribeSupported()),
       binary,
+      runtime,
+      transcribeSupported: transcribeSupported(),
       model,
-      language: settings?.language ?? 'auto',
-      ready: !!binary && !!model,
-      backend: this.backend,
+      language,
+      ready,
+      backend: model?.engine === 'transcribe' ? this.transcriber.backend : this.backend,
       storageDir: VOICE_DIR,
       download: this.progress
     }
   }
   async ready() {
-    const settings = await this.getSettings()
-    return !!await this.resolveBinary(settings) && !!await this.resolveModel(settings, await this.installedModels())
+    return (await this.resolveAll(await this.getSettings())).ready
   }
   async prepare() {
     try {
       const settings = await this.getSettings()
-      const binary = await this.resolveBinary(settings), model = await this.resolveModel(settings, await this.installedModels())
-      if (!binary || !model) return { ok: false, error: '请先准备转写程序和模型' }
+      const { binary, model, ready } = await this.resolveAll(settings)
+      if (!ready || !model) return { ok: false, error: '请先准备转写程序和模型' }
+      if (model.engine === 'transcribe') {
+        this.stopWorker()
+        await this.holdShared(model)
+        await this.transcriber.load(model.path)
+        return { ok: true }
+      }
+      this.transcriber.stop()
       await this.server(binary.path, model.path, settings?.language ?? 'auto')
       return { ok: true }
     } catch (error) {
@@ -256,7 +290,30 @@ class VoiceService {
   async plan(target) {
     try {
       let plan
-      if (target.kind === 'model') {
+      if (target.kind === 'runtime') {
+        if (!transcribeSupported()) return { ok: false, error: '这台电脑的系统或处理器架构暂不支持新转写引擎' }
+        plan = {
+          planId: randomUUID(),
+          target: { kind: 'runtime' },
+          label: `transcribe.cpp ${TRANSCRIBE_VERSION}`,
+          url: 'https://github.com/handy-computer/transcribe.cpp',
+          bytes: TRANSCRIBE_RUNTIME_BYTES,
+          sizeKnown: true,
+          destination: runtimeDir(VOICE_DIR)
+        }
+      } else if (target.kind === 'model' && voiceModelSpec(target.id)?.engine === 'transcribe') {
+        const spec = voiceModelSpec(target.id)
+        if (!transcribeSupported()) return { ok: false, error: '这台电脑的系统或处理器架构暂不支持这个模型' }
+        plan = {
+          planId: randomUUID(),
+          target: { kind: 'model', id: spec.id },
+          label: spec.file,
+          url: spec.url,
+          bytes: spec.bytes,
+          sizeKnown: true,
+          destination: sharedModelPath(spec.file)
+        }
+      } else if (target.kind === 'model') {
         const spec = voiceModelSpec(target.id)
         if (!spec) return { ok: false, error: '未知的模型' }
         const url = `${VOICE_MODEL_BASE_URL}${spec.file}`
@@ -334,10 +391,14 @@ class VoiceService {
     this.abort?.abort()
   }
   async runDownload(plan, asset, signal) {
+    if (plan.target.kind === 'runtime') return this.runRuntimeDownload(signal)
+    const spec = plan.target.kind === 'model' ? voiceModelSpec(plan.target.id) : void 0
+    const shared = spec?.engine === 'transcribe'
     const partDir = plan.target.kind === 'model' ? MODELS_DIR : VOICE_DIR
-    const part = join(partDir, `${plan.target.kind === 'model' ? basename(plan.destination) : 'whisper-bin'}.part`)
+    let part = join(partDir, `${plan.target.kind === 'model' ? basename(plan.destination) : 'whisper-bin'}.part`)
     try {
-      await mkdir(partDir, { recursive: true })
+      if (shared) part = await sharedPartPath(spec.file)
+      else await mkdir(partDir, { recursive: true })
       const response = await fetch(plan.url, { signal })
       if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`)
       const total = Number(response.headers.get('content-length')) || plan.bytes
@@ -362,9 +423,10 @@ class VoiceService {
       if (plan.sizeKnown && received !== plan.bytes) throw new Error('下载大小与确认时不一致，请重新核实')
       if (this.progress && this.progress.received < total) throw new Error('下载不完整')
       if (plan.target.kind === 'model') {
-        const problem = voiceModelProblem(voiceModelSpec(plan.target.id)?.sha256, digest.digest('hex'))
+        const problem = voiceModelProblem(spec?.sha256, digest.digest('hex'))
         if (problem) throw new Error(problem)
-        await rename(part, plan.destination)
+        if (shared) await adoptSharedModel(spec, part)
+        else await rename(part, plan.destination)
       } else {
         const problem = whisperAssetProblem(asset ? whisperAssetSha256(asset.tag, asset.name) : void 0, sha256Hex(await readFile(part)))
         if (problem) throw new Error(problem)
@@ -392,15 +454,55 @@ class VoiceService {
       this.abort = null
     }
   }
-  async transcribe(wav, language) {
+  async runRuntimeDownload(signal) {
+    try {
+      this.transcriber.stop()
+      await installRuntime(VOICE_DIR, {
+        signal,
+        onBytes: (n) => {
+          if (this.progress) this.progress.received += n
+        }
+      })
+      if (this.progress) this.progress.state = 'done'
+    } catch (error) {
+      if (this.progress) {
+        this.progress.state = signal.aborted ? 'cancelled' : 'failed'
+        this.progress.error = signal.aborted ? void 0 : error instanceof Error ? error.message : String(error)
+      }
+    } finally {
+      this.abort = null
+    }
+  }
+  async transcribeLocal(model, wav, language) {
+    const started = Date.now()
+    try {
+      this.stopWorker()
+      await this.holdShared(model)
+      const parts = []
+      for (const pcm of splitPcm(wavToPcm(wav))) {
+        if (!hasSpeech(pcm)) continue
+        const result = await this.transcriber.transcribe(model.path, pcm, language)
+        const piece = parseWhisperOutput(result.text)
+        if (piece) parts.push(piece)
+      }
+      const text = parts.reduce((all, piece) => !all ? piece : /[A-Za-z0-9.,!?]$/.test(all) && /^[A-Za-z0-9]/.test(piece) ? `${all} ${piece}` : all + piece, '')
+      if (!text) return { ok: false, error: '没有识别到内容，请靠近麦克风再试一次', empty: true }
+      return { ok: true, text, elapsedMs: Date.now() - started }
+    } catch (error) {
+      return { ok: false, error: `转写失败：${error instanceof Error ? error.message : String(error)}` }
+    }
+  }
+  async transcribe(wav, language, prompt) {
     if (!(wav instanceof Uint8Array) || wav.byteLength < 44) return { ok: false, error: '录音为空' }
     if (wav.byteLength > VOICE_MAX_WAV_BYTES) return { ok: false, error: '录音太长，请分段录制' }
     if (String.fromCharCode(...wav.subarray(0, 4)) !== 'RIFF') return { ok: false, error: '录音格式不对' }
     const settings = await this.getSettings()
-    const binary = await this.resolveBinary(settings)
-    const model = await this.resolveModel(settings, await this.installedModels())
-    if (!binary || !model) return { ok: false, error: '还没有准备好转写程序或模型，请在「设置 → 语音输入」里完成' }
+    const { binary, model, ready } = await this.resolveAll(settings)
+    if (!ready || !model) return { ok: false, error: '还没有准备好转写程序或模型，请在「设置 → 语音输入」里完成' }
     const lang = language ?? settings?.language ?? 'auto'
+    // whisper 的引导语是它自己的风格提示，其他模型不传
+    if (model.engine === 'transcribe') return this.transcribeLocal(model, wav, lang)
+    this.transcriber.stop()
     const file = join(tmpdir(), `yan-voice-${randomUUID()}.wav`)
     const started = Date.now()
     try {
@@ -410,14 +512,16 @@ class VoiceService {
         form.set('file', new Blob([new Uint8Array(wav).buffer], { type: 'audio/wav' }), 'dictation.wav')
         form.set('response_format', 'json')
         form.set('language', lang)
+        // 服务端可能沿用上一次请求的 prompt，没有提示词时也显式清空
+        form.set('prompt', prompt ?? '')
         const worker = this.worker
         if (!worker || worker.url !== url) throw new Error('本地转写服务已重启，请重试')
         const response = await fetch(`${url}/inference`, { method: 'POST', body: form, headers: { Authorization: `Bearer ${worker.token}` }, signal: AbortSignal.timeout(120_000) })
         if (!response.ok) throw new Error(`本地转写服务 HTTP ${response.status}: ${(await response.text()).slice(0, 500)}`)
         const result = await response.json()
         this.scheduleWorkerIdle()
-        const text2 = (result.text ?? '').trim()
-        if (!text2) return { ok: false, error: result.error ?? '没有识别到内容，请靠近麦克风再试一次' }
+        const text2 = parseWhisperOutput(String(result.text ?? ''))
+        if (!text2) return result.error ? { ok: false, error: result.error } : { ok: false, error: '没有识别到内容，请靠近麦克风再试一次', empty: true }
         return { ok: true, text: text2, elapsedMs: Date.now() - started }
       }
       await writeFile(file, wav)
@@ -426,7 +530,7 @@ class VoiceService {
       const stdout = await new Promise((resolve, reject) => {
         execFile(
           binary.path,
-          ['-m', model.path, '-f', file, '-l', lang, '-t', String(threads), '-nt', '-np'],
+          ['-m', model.path, '-f', file, '-l', lang, '-t', String(threads), '-nt', '-np', ...(prompt ? ['--prompt', prompt] : [])],
           {
             windowsHide: true,
             maxBuffer: 8 * 1024 * 1024,
@@ -437,7 +541,7 @@ class VoiceService {
         )
       })
       const text = parseWhisperOutput(stdout)
-      if (!text) return { ok: false, error: '没有识别到内容，请靠近麦克风再试一次' }
+      if (!text) return { ok: false, error: '没有识别到内容，请靠近麦克风再试一次', empty: true }
       return { ok: true, text, elapsedMs: Date.now() - started }
     } catch (error) {
       return { ok: false, error: `转写失败：${error instanceof Error ? error.message : String(error)}` }

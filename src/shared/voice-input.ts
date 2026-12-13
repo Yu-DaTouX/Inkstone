@@ -1,8 +1,14 @@
 export type VoiceModelTier = 'light' | 'balanced' | 'quality'
 
+export type VoiceEngine = 'whisper' | 'transcribe'
+
 export interface VoiceModelSpec {
   id: string
   tier: VoiceModelTier
+  engine?: VoiceEngine
+  name?: string
+  languages?: string[]
+  license?: string
   file: string
   approxBytes: number
   approxMemoryMB: number
@@ -37,7 +43,7 @@ export interface VoiceModelCandidate {
 
 export interface VoiceDownloadPlan {
   planId: string
-  target: { kind: 'model'; id: string } | { kind: 'binary' }
+  target: { kind: 'model'; id: string } | { kind: 'binary' } | { kind: 'runtime' }
   label: string
   url: string
   bytes: number
@@ -58,8 +64,10 @@ export interface VoiceInputStatus {
   hardware: VoiceHardware
   candidates: VoiceModelCandidate[]
   binary: { path: string; source: 'managed' | 'custom' } | null
+  runtime?: { path: string; version: string } | null
+  transcribeSupported?: boolean
   backend?: 'cuda' | 'cpu' | 'unknown'
-  model: { label: string; path: string; catalogId: string | null } | null
+  model: { label: string; path: string; catalogId: string | null; engine?: VoiceEngine } | null
   language: VoiceLanguage
   ready: boolean
   storageDir: string
@@ -68,7 +76,7 @@ export interface VoiceInputStatus {
 
 export type VoiceTranscribeResult =
   | { ok: true; text: string; elapsedMs: number }
-  | { ok: false; error: string }
+  | { ok: false; error: string; empty?: true }
 
 export const VOICE_MAX_SECONDS = 180
 export const VOICE_MAX_WAV_BYTES = VOICE_MAX_SECONDS * 16_000 * 2 + 1024

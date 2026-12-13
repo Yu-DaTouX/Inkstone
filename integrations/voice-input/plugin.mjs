@@ -6,11 +6,11 @@ const inbox = join(process.env.INKSTONE_PLUGIN_DATA ?? '', 'inbox')
 let settings
 const voice = new VoiceService(async () => settings)
 
-async function transcribe({ path, language }) {
+async function transcribe({ path, language, prompt }) {
   const rel = typeof path === 'string' ? relative(inbox, path) : ''
   if (!rel || rel.startsWith('..') || isAbsolute(rel)) return { ok: false, error: '录音文件位置无效' }
   try {
-    return await voice.transcribe(new Uint8Array(await readFile(path)), language)
+    return await voice.transcribe(new Uint8Array(await readFile(path)), language, typeof prompt === 'string' ? prompt.slice(-400) : undefined)
   } finally {
     await rm(path, { force: true }).catch(() => undefined)
   }
