@@ -25,6 +25,8 @@ const [ZH, EN] = defineLabels({
   dataAutoBackupPartial: ['（部分跳过）', ' (partial)'],
   dataAutoBackupPreview: ['只读查看', 'Preview'],
   dataAutoBackupApply: ['回滚应用', 'Roll back'],
+  dataAutoBackupCore: ['（设置与配置，不含会话）', ' (settings and configuration, no sessions)'],
+  dataAutoBackupRestoreCore: ['恢复设置', 'Restore settings'],
   backupProgressWorking: ['正在处理备份任务…', 'Processing backup operation…'],
   backupProgressScan: ['正在扫描文件…', 'Scanning files…'],
   backupProgressVerify: ['正在校验文件完整性…', 'Verifying backup integrity…'],

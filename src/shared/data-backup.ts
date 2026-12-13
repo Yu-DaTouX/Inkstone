@@ -61,6 +61,7 @@ export interface AutoBackupEntry {
   bytes: number
   partial?: boolean
   hasCredentials?: boolean
+  core?: boolean
 }
 
 export interface BackupProgress {

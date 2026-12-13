@@ -1720,6 +1720,7 @@ export interface YanBridge {
   autoBackups: {
     list(): Promise<import('./data-backup').AutoBackupEntry[]>
     trash(path: string): Promise<{ ok: boolean; error?: string }>
+    restoreCore(path: string): Promise<{ ok: boolean; cancelled?: boolean; error?: string }>
   }
   storage: {
     info(): Promise<StorageInfoView>

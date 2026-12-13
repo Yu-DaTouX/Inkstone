@@ -23,6 +23,7 @@ interface AdaptedChannels {
   'yan:backup:incompleteTrash': Contract<B['incompleteRestores']['trash']>
   'yan:backup:autoList': Contract<B['autoBackups']['list']>
   'yan:backup:autoTrash': Contract<B['autoBackups']['trash']>
+  'yan:backup:autoRestoreCore': Contract<B['autoBackups']['restoreCore']>
 
   'yan:files:watch': Contract<B['watchDirs']>
   'yan:files:unsaved': Contract<B['reportUnsavedFiles']>

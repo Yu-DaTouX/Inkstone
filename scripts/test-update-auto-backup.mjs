@@ -72,55 +72,51 @@ try {
   })
 
   const backupNames = async () => (await readdir(autoRoot)).filter((name) => name.startsWith('Inkstone-backup-'))
-  for (const name of ['1', '2', '3']) {
-    await mkdir(join(yan, 'attachments'), { recursive: true })
-    await writeFile(join(yan, 'attachments', name + '.png'), 'image-' + name)
+  const bulk = {
+    attachments: '1.png',
+    artifacts: 'a.html',
+    'session-quotes': 'q.json',
+    checkpoints: 'c.json',
+    subagents: 's.jsonl',
+    sources: 'src.json',
+    workflows: 'runs/w.json'
   }
+  for (const [dir, name] of Object.entries(bulk)) {
+    await mkdir(join(yan, dir, ...name.split('/').slice(0, -1)), { recursive: true })
+    await writeFile(join(yan, dir, ...name.split('/')), 'bulk-' + dir)
+  }
+  await writeFile(join(yan, 'session-layout.json'), '{"layout":1}')
   await writeFile(join(sessions, 'b.jsonl'), '{"type":"session"}\n')
 
-  await check('超限时自动备份只跳过非会话部分，保留上一份完整备份，并标记为不完整', async () => {
+  await check('更新前自动备份只含核心文件，不含会话及随会话增长的数据，并标记为 core', async () => {
     await wait(20)
-    const complete = await backup.createUpdateAutoBackup({ userData, sessions, yan })
-    assert.equal(complete.skipped, undefined)
-    await wait(20)
-    const partial = await backup.createUpdateAutoBackup({ userData, sessions, yan }, { limits: { maxFiles: 4 } })
-    assert.deepEqual(partial.skipped?.map((item) => item.part), ['attachments'])
-    const names = await backupNames()
-    assert.equal(names.length, 2, JSON.stringify(names))
-    assert.equal(names.includes(complete.path.split(/[\\/]/).pop()), true, '完整备份保留')
-    assert.equal(JSON.parse(await readFile(join(partial.path, 'auto-backup.json'), 'utf8')).partial, true)
+    const core = await backup.createUpdateAutoBackup({ userData, sessions, yan })
+    const manifest = JSON.parse(await readFile(join(core.path, 'manifest.json'), 'utf8'))
+    const paths = manifest.files.map((item) => item.path).sort()
+    assert.deepEqual(paths, ['yan/desktop.json', 'yan/session-layout.json'])
+    assert.equal(core.skipped, undefined, '按设计排除，不算跳过')
+    assert.equal(core.changed, undefined, '大块文件不该被当成新增文件报告')
+    const marker = JSON.parse(await readFile(join(core.path, 'auto-backup.json'), 'utf8'))
+    assert.equal(marker.scope, 'core')
+    assert.equal(marker.partial, undefined)
+    const listed = await backup.listAutoBackups([autoRoot])
+    assert.equal(listed[0].core, true)
+    assert.equal(listed[0].partial, undefined)
   })
 
-  await check('再有不完整备份时清理旧的不完整备份，保留完整备份', async () => {
+  await check('新的核心备份成功后清掉所有旧自动备份（含旧的不完整备份）', async () => {
+    const old = join(autoRoot, 'Inkstone-backup-old-partial')
+    await mkdir(old, { recursive: true })
+    await writeFile(join(old, 'auto-backup.json'), JSON.stringify({ format: 'inkstone-auto-backup', version: 1, createdAt: '2026-01-01T00:00:00.000Z', partial: true }))
     await wait(20)
-    const again = await backup.createUpdateAutoBackup({ userData, sessions, yan }, { limits: { maxFiles: 4 } })
-    const names = await backupNames()
-    assert.equal(names.length, 2, JSON.stringify(names))
-    assert.equal(names.includes(again.path.split(/[\\/]/).pop()), true)
-    const partials = []
-    for (const name of names) partials.push(JSON.parse(await readFile(join(autoRoot, name, 'auto-backup.json'), 'utf8')).partial === true)
-    assert.equal(partials.filter(Boolean).length, 1, '只剩最新的一份不完整备份')
+    const latest = await backup.createUpdateAutoBackup({ userData, sessions, yan })
+    assert.deepEqual(await backupNames(), [latest.path.split(/[\\/]/).pop()])
   })
 
-  await check('会话记录本身超限时自动备份失败，不跳会话，也不动旧备份', async () => {
+  await check('核心文件超出上限时报错，不弹询问，也不动旧备份', async () => {
     const before = await backupNames()
-    await assert.rejects(() => backup.createUpdateAutoBackup({ userData, sessions, yan }, { limits: { maxFiles: 1 } }), (error) => error.name !== 'BackupTooLargeError' && /limit exceeded/.test(error.message))
+    await assert.rejects(() => backup.createUpdateAutoBackup({ userData, sessions, yan }, { limits: { maxFiles: 1 } }), (error) => error.name !== 'BackupTooLargeError' && /Core backup limit exceeded/.test(error.message))
     assert.deepEqual(await backupNames(), before)
-  })
-
-  await check('手动安装的确认流程：拒绝跳过则失败，同意后按用户选择备份', async () => {
-    const before = await backupNames()
-    let asked = null
-    await assert.rejects(() => backup.createUpdateAutoBackup({ userData, sessions, yan }, { limits: { maxFiles: 4 }, confirmSkip: async (info) => { asked = info; return null } }), (error) => error.name === 'BackupTooLargeError')
-    assert.deepEqual(await backupNames(), before, '拒绝后不创建、不清理')
-    assert.deepEqual(asked.suggested, ['attachments'])
-    assert.ok(asked.parts.some((item) => item.part === 'sessions'))
-    await wait(20)
-    const accepted = await backup.createUpdateAutoBackup({ userData, sessions, yan }, { limits: { maxFiles: 4 }, confirmSkip: async (info) => info.suggested })
-    assert.deepEqual(accepted.skipped?.map((item) => item.part), ['attachments'])
-    const noPrompt = await backup.createUpdateAutoBackup({ userData, sessions, yan }, { confirmSkip: async () => { throw new Error('不该询问') } })
-    assert.equal(noPrompt.skipped, undefined, '没超限时不弹窗')
-    assert.equal((await backupNames()).length, 1, '完整备份成功后清掉所有旧备份')
   })
 
   if (process.platform === 'win32') {

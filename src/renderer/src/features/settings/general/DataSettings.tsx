@@ -298,6 +298,16 @@ function AutoBackupsRows({
 
   if (!items.length) return null
 
+  const restoreCore = async (path: string): Promise<void> => {
+    setNote('')
+    try {
+      const res = await window.yan.autoBackups.restoreCore(path)
+      if (!res.ok && !res.cancelled) setNote(res.error || local.transferFailed)
+    } catch (cause) {
+      setNote(describe(cause))
+    }
+  }
+
   const trash = async (path: string): Promise<void> => {
     setNote('')
     try {
@@ -317,7 +327,7 @@ function AutoBackupsRows({
           .replace('{date}', when)
           .replace('{files}', String(item.files))
           .replace('{size}', bytesText(item.bytes))
-          .replace('{partial}', item.partial ? local.dataAutoBackupPartial : '')
+          .replace('{partial}', item.core ? local.dataAutoBackupCore : item.partial ? local.dataAutoBackupPartial : '')
         return (
           <Entry
             key={item.path}
@@ -329,7 +339,9 @@ function AutoBackupsRows({
               <>
                 <IconAction label={text.dataOpen} icon={FolderOpen} disabled={busy} onClick={() => void window.yan.revealPath(item.path)} />
                 <IconAction label={local.dataAutoBackupPreview} icon={Eye} disabled={busy} onClick={() => onPreview(item.path)} />
-                <IconAction label={local.dataAutoBackupApply} icon={ArchiveRestore} disabled={busy} onClick={() => onApply(item.path)} />
+                {item.core
+                  ? <IconAction label={local.dataAutoBackupRestoreCore} icon={ArchiveRestore} disabled={busy} onClick={() => void restoreCore(item.path)} />
+                  : <IconAction label={local.dataAutoBackupApply} icon={ArchiveRestore} disabled={busy} onClick={() => onApply(item.path)} />}
                 <IconAction label={local.restoreIncompleteTrash} icon={Trash2} danger disabled={busy} onClick={() => void trash(item.path)} />
               </>
             }

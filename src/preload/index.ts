@@ -387,7 +387,8 @@ const api: YanBridge = {
   backup: (action, options) => invoke('yan:backup', action, options),
   autoBackups: {
     list: () => invoke('yan:backup:autoList'),
-    trash: (path) => invoke('yan:backup:autoTrash', path)
+    trash: (path) => invoke('yan:backup:autoTrash', path),
+    restoreCore: (path) => invoke('yan:backup:autoRestoreCore', path)
   },
   storage: {
     info: () => invoke('yan:storage:info'),

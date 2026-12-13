@@ -6,10 +6,8 @@ import { compareAppVersions, installRestartRecord, installRestartsExhausted, nor
 import type { BackupSummary } from '../shared/data-backup'
 import type { IpcRegistrar } from './ipc/registrar'
 import { createUpdateAutoBackup } from './data-backup'
-import { askSkipLargeParts } from './backup-skip-prompt'
 import { logMainEvent } from './main-log'
 import { appLogNote, errorDetail } from './app-log'
-import { BACKUP_PART_LABELS } from '../shared/data-backup'
 import { SESSIONS_DIR } from './sessions'
 import { AUTO_BACKUPS_DIR, IS_PORTABLE, PI_AGENT_DIR, YAN_DIR } from './paths'
 import { atomicWriteFile } from './atomic-write'
@@ -116,17 +114,9 @@ export function registerAppUpdate(
   backup?: (interactive?: boolean, signal?: AbortSignal) => Promise<BackupSummary>,
   options: AppUpdateOptions = {}
 ): AppUpdateControl {
-  const runBackup = backup ?? (async (interactive?: boolean, signal?: AbortSignal) => {
+  const runBackup = backup ?? (async (_interactive?: boolean, signal?: AbortSignal) => {
     const input = { userData: app.getPath('userData'), root: AUTO_BACKUPS_DIR, sessions: SESSIONS_DIR, yan: YAN_DIR, piAgent: PI_AGENT_DIR }
-    const summary = await createUpdateAutoBackup(input, {
-      ...(interactive ? { confirmSkip: (info) => askSkipLargeParts(messageWindow(), info, 'update') } : {}),
-      ...(signal ? { signal } : {})
-    })
-    if (summary.skipped?.length) {
-      const parts = summary.skipped.map((item) => `${pick(BACKUP_PART_LABELS[item.part].zh, BACKUP_PART_LABELS[item.part].en)}(${item.files})`).join(', ')
-      logMainEvent(pick('更新前备份', 'Pre-update backup'), pick(`备份超出上限，已跳过：${parts}；上一份完整的自动备份已保留`, `The backup exceeded the limit and skipped: ${parts}; the previous complete automatic backup was kept`))
-    }
-    return summary
+    return createUpdateAutoBackup(input, signal ? { signal } : {})
   })
   const currentExe = normalizeInstallExe(process.execPath)
   const state: AppUpdateStatus = { phase: 'idle', current: app.getVersion(), automatic: !IS_PORTABLE, packaged: app.isPackaged, ...(IS_PORTABLE ? { portable: true } : {}), releaseUrl: RELEASES }

@@ -43,6 +43,7 @@ export interface BackupOptions {
   readVault?: (file: string) => Promise<string | null>
   skipParts?: readonly BackupPartId[]
   autoSkipLarge?: boolean
+  coreOnly?: boolean
   limits?: Partial<BackupLimits>
   signal?: AbortSignal
   onProgress?: BackupProgressCallback
@@ -70,8 +71,6 @@ const MAX_METADATA_BYTES = 16 * 1024 * 1024
 const COPY_ATTEMPTS = 3
 const CHANGED_LISTED = 20
 const PART_IDS: readonly BackupPartId[] = ['sessions', 'attachments', 'artifacts', 'session-quotes', 'checkpoints', 'subagents']
-const AUTO_BACKUP_DEFAULT_MAX_FILES = 15_000
-const AUTO_BACKUP_DEFAULT_MAX_BYTES = 1.5 * 1024 ** 3
 const BACKUP_FREE_SPACE_MARGIN_BYTES = 256 * 1024 ** 2
 
 function freeSpaceBytes(dir: string): number | null {
@@ -89,6 +88,13 @@ const YAN_V3_ROOT_FILES = ['mcp-servers.json', 'local-models.json', 'usage-stats
 const YAN_V3_DIRS = ['skills', 'plugins', 'checkpoints', 'subagents', 'workflows', 'task-plans', 'sources', 'managed-packages']
 const PI_V3_ROOT_FILES = ['settings.json', 'models.json', 'mcp.json', 'trust.json']
 const PI_V3_DIRS = ['prompts', 'extensions', 'skills']
+
+// 更新前自动备份只留体积小、升级迁移会改写的核心文件；会话及随会话增长的旁路数据动辄数 GiB，整份复制必然超限并打断更新
+const BULK_PATH = /^(?:sessions\/|yan\/(?:attachments|artifacts|session-quotes|checkpoints|subagents|sources|workflows)\/)/
+
+export function isCoreBackupPath(path: string): boolean {
+  return !BULK_PATH.test(path) && path !== CREDENTIAL_BUNDLE_FILE
+}
 
 function partOf(path: string): BackupPartId | null {
   if (path.startsWith('sessions/')) return 'sessions'
@@ -255,11 +261,13 @@ export async function createDataBackup(parent: string, sessions: string, yan: st
   const usage = usageOf(found)
   let skipParts = new Set<BackupPartId>(options.skipParts ?? [])
   const plan = (): Source[] => found.filter((entry) => {
+    if (options.coreOnly && !isCoreBackupPath(entry.path)) return false
     const part = partOf(entry.path)
     return !part || !skipParts.has(part)
   })
   let planned = plan()
   if (!withinLimits(planned.length, planned.reduce((sum, entry) => sum + entry.size, 0), limits)) {
+    if (options.coreOnly) throw new Error(`Core backup limit exceeded (${limits.maxFiles} files / ${(limits.maxBytes / 1024 ** 3).toFixed(1)} GiB)`)
     const extra = suggestSkips(usage.parts.filter((item) => !skipParts.has(item.part)), usage.core, limits, options.autoSkipLarge ? new Set<BackupPartId>(['sessions']) : undefined)
     if (!extra) throw new Error('Backup limit exceeded (50,000 files / 10 GiB)')
     if (!options.autoSkipLarge) throw new BackupTooLargeError({ parts: usage.parts, suggested: [...skipParts, ...extra], maxFiles: limits.maxFiles, maxBytes: limits.maxBytes })
@@ -326,7 +334,7 @@ export async function createDataBackup(parent: string, sessions: string, yan: st
     if (!files.length) throw new Error('No data to back up')
     checkAborted(options.signal)
     const copiedPaths = new Set(planned.map((entry) => entry.path))
-    const added = await scan(sessions, yan, options.piAgent, options.signal).then((now) => now.filter((entry) => !copiedPaths.has(entry.path) && !skipParts.has(partOf(entry.path) as BackupPartId)), () => [])
+    const added = await scan(sessions, yan, options.piAgent, options.signal).then((now) => now.filter((entry) => !copiedPaths.has(entry.path) && !skipParts.has(partOf(entry.path) as BackupPartId) && (!options.coreOnly || isCoreBackupPath(entry.path))), () => [])
     for (const entry of added) changed.push({ path: entry.path, kind: 'added' })
     const version: 2 | 3 = options.piAgent || hasCredentials ? 3 : 2
     const manifest: BackupManifest = {
@@ -438,7 +446,7 @@ export async function listAutoBackups(roots: readonly string[]): Promise<AutoBac
         const manifest = JSON.parse(manifestRaw) as Partial<BackupManifest>
         if (manifest.format !== 'inkstone-backup' || !Array.isArray(manifest.files) || typeof manifest.createdAt !== 'string') continue
         const markerRaw = await readFile(join(path, AUTO_BACKUP_MARKER), 'utf8').catch(() => null)
-        const marker = markerRaw ? JSON.parse(markerRaw) as { partial?: unknown } : null
+        const marker = markerRaw ? JSON.parse(markerRaw) as { partial?: unknown; scope?: unknown } : null
         const bytes = manifest.files.reduce((sum, item) => sum + (typeof item?.size === 'number' ? item.size : 0), 0)
         out.push({
           path,
@@ -446,7 +454,8 @@ export async function listAutoBackups(roots: readonly string[]): Promise<AutoBac
           files: manifest.files.length,
           bytes,
           ...(marker?.partial === true || (Array.isArray(manifest.skipped) && manifest.skipped.length > 0) ? { partial: true } : {}),
-          ...(manifest.hasCredentials ? { hasCredentials: true } : {})
+          ...(manifest.hasCredentials ? { hasCredentials: true } : {}),
+          ...(marker?.scope === 'core' ? { core: true } : {})
         })
       } catch {
       }
@@ -455,7 +464,7 @@ export async function listAutoBackups(roots: readonly string[]): Promise<AutoBac
   return out.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
 }
 
-async function pruneUpdateAutoBackups(root: string, keep: string, keepComplete: boolean): Promise<void> {
+async function pruneUpdateAutoBackups(root: string, keep: string): Promise<void> {
   let entries
   try {
     entries = await readdir(root, { withFileTypes: true })
@@ -471,22 +480,17 @@ async function pruneUpdateAutoBackups(root: string, keep: string, keepComplete: 
     const marker = await readFile(join(path, AUTO_BACKUP_MARKER), 'utf8').catch(() => null)
     if (marker === null) continue
     let ours = false
-    let partial = false
     try {
-      const parsed = JSON.parse(marker) as { format?: unknown; partial?: unknown } | null
-      ours = parsed?.format === 'inkstone-auto-backup'
-      partial = parsed?.partial === true
+      ours = (JSON.parse(marker) as { format?: unknown } | null)?.format === 'inkstone-auto-backup'
     } catch {
       ours = false
     }
     if (!ours) continue
-    if (keepComplete && !partial) continue
     await rm(path, { recursive: true, force: true }).catch(() => undefined)
   }
 }
 
 export interface UpdateAutoBackupOptions {
-  confirmSkip?: (info: BackupTooLarge) => Promise<BackupPartId[] | null>
   limits?: BackupOptions['limits']
   signal?: AbortSignal
 }
@@ -497,43 +501,22 @@ export async function createUpdateAutoBackup(
 ): Promise<BackupSummary> {
   const root = input.root ? resolve(input.root) : autoBackupRoot(input.userData)
   await mkdir(root, { recursive: true, mode: 0o700 })
-  const freeBytes = freeSpaceBytes(root)
-  const autoMaxBytes = freeBytes !== null
-    ? Math.min(AUTO_BACKUP_DEFAULT_MAX_BYTES, Math.max(BACKUP_FREE_SPACE_MARGIN_BYTES, Math.floor(freeBytes * 0.25)))
-    : AUTO_BACKUP_DEFAULT_MAX_BYTES
-  const effectiveLimits: BackupOptions['limits'] = {
-    maxFiles: options.limits?.maxFiles ?? AUTO_BACKUP_DEFAULT_MAX_FILES,
-    maxBytes: options.limits?.maxBytes ?? autoMaxBytes
-  }
-  const baseOpts: BackupOptions = {
+  const summary = await createDataBackup(root, input.sessions, input.yan, {
     ...(input.piAgent ? { piAgent: input.piAgent } : {}),
-    limits: effectiveLimits,
+    ...(options.limits ? { limits: options.limits } : {}),
+    coreOnly: true,
     signal: options.signal
-  }
-  let summary: BackupSummary
-  if (options.confirmSkip) {
-    try {
-      summary = await createDataBackup(root, input.sessions, input.yan, baseOpts)
-    } catch (error) {
-      if (!(error instanceof BackupTooLargeError)) throw error
-      const skip = await options.confirmSkip(error.info)
-      if (!skip) throw error
-      summary = await createDataBackup(root, input.sessions, input.yan, { ...baseOpts, skipParts: skip })
-    }
-  } else {
-    summary = await createDataBackup(root, input.sessions, input.yan, { ...baseOpts, autoSkipLarge: true })
-  }
-  const partial = Boolean(summary.skipped?.length)
+  })
   try {
     await writeFile(
       join(summary.path, AUTO_BACKUP_MARKER),
-      JSON.stringify({ format: 'inkstone-auto-backup', version: 1, createdAt: summary.createdAt, ...(partial ? { partial: true } : {}) }),
+      JSON.stringify({ format: 'inkstone-auto-backup', version: 1, createdAt: summary.createdAt, scope: 'core' }),
       { flag: 'wx', mode: 0o600 }
     )
   } catch (error) {
     await rm(summary.path, { recursive: true, force: true }).catch(() => undefined)
     throw error
   }
-  await pruneUpdateAutoBackups(root, summary.path, partial)
+  await pruneUpdateAutoBackups(root, summary.path)
   return summary
 }

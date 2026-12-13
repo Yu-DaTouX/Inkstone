@@ -3,7 +3,8 @@ import { escapeHtml } from '../shared/escape'
 import { resolve } from 'node:path'
 import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { DEFAULT_INKSTONE_ROOT, ELECTRON_USER_DATA_DIR, INKSTONE_ROOT, clearDataRootPointer, readDataRootPointer } from './paths'
+import { AUTO_BACKUPS_DIR, DEFAULT_INKSTONE_ROOT, ELECTRON_USER_DATA_DIR, INKSTONE_ROOT, PI_AGENT_DIR, YAN_DIR, clearDataRootPointer, readDataRootPointer } from './paths'
+import { applyPendingCoreRestore } from './core-restore'
 import { estimateLegacyPiMigration, legacyMigrationResumeChoice, pendingLegacyPiMigration, runLegacyPiMigration, type LegacyMigrationChoice, type LegacyMigrationResult } from './legacy-pi-migration'
 import type { LegacyMigrationPlan } from './paths'
 import { assertStorageStartupSafe, hasPendingStorageMove, runPendingStorageMove, storageMovable, type StorageMoveProgress } from './storage-move'
@@ -345,6 +346,25 @@ async function requireReachableDataRoot(): Promise<void> {
   }
 }
 
+async function restorePendingCoreFiles(): Promise<void> {
+  try {
+    const result = await applyPendingCoreRestore(app.getPath('userData'), { yan: YAN_DIR, piAgent: PI_AGENT_DIR }, AUTO_BACKUPS_DIR)
+    if (result) appLog('info', 'core-restore', `restored=${result.restored} aside=${result.aside ?? '-'}`)
+  } catch (error) {
+    appLog('error', 'core-restore', errorDetail(error))
+    const zh = isZh()
+    await askOnTop({
+      type: 'warning',
+      title: zh ? '恢复设置没有完成' : 'Restoring settings did not finish',
+      message: zh ? '没能从自动备份恢复设置，砚将照常启动。' : 'Settings could not be restored from the automatic backup. Inkstone will start as usual.',
+      detail: `${error instanceof Error ? error.message : String(error)}\n\n${appLogNote()}`,
+      buttons: [zh ? '知道了' : 'OK'],
+      defaultId: 0,
+      cancelId: 0
+    })
+  }
+}
+
 if (ELECTRON_USER_DATA_DIR) app.setPath('userData', ELECTRON_USER_DATA_DIR)
 
 export const storageMoveReady: Promise<void> =
@@ -358,5 +378,6 @@ export const storageMoveReady: Promise<void> =
       }
       await requireReachableDataRoot()
       assertStorageStartupSafe()
+      await restorePendingCoreFiles()
     })
     : Promise.resolve()

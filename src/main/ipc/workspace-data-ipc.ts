@@ -8,6 +8,7 @@ import { cancelStorageMove, scheduleStorageMove, storageMovable, storageSize } f
 import { launchRestoredData } from '../data-restore-launch'
 import { getSettings } from '../settings'
 import { askSkipLargeParts } from '../backup-skip-prompt'
+import { cancelCoreRestore, scheduleCoreRestore } from '../core-restore'
 import { logMainEvent } from '../main-log'
 import { SESSIONS_DIR } from '../sessions'
 import { AUTO_BACKUPS_DIR, INKSTONE_ROOT, PI_AGENT_DIR, YAN_DIR } from '../paths'
@@ -31,7 +32,7 @@ async function createWithSkipPrompt(
     return await createDataBackup(parent, SESSIONS_DIR, YAN_DIR, base)
   } catch (error) {
     if (!(error instanceof BackupTooLargeError)) throw error
-    const skip = await askSkipLargeParts(win, error.info, 'backup')
+    const skip = await askSkipLargeParts(win, error.info)
     return skip ? await createDataBackup(parent, SESSIONS_DIR, YAN_DIR, { ...base, skipParts: skip }) : null
   }
 }
@@ -76,6 +77,45 @@ export function registerWorkspaceDataIpc(
       return { ok: true }
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+  ipc.handle('yan:backup:autoRestoreCore', async (path: string): Promise<{ ok: boolean; cancelled?: boolean; error?: string }> => {
+    if (busy) return { ok: false, error: pick('已有备份或恢复任务正在进行中，请等待当前任务完成', 'A backup or restore operation is already running') }
+    const win = window()
+    if (!win) return { ok: false, cancelled: true }
+    if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
+    const target = resolve(String(path ?? ''))
+    if (!autoBackupRoots().some((root) => inside(resolve(root), target) && resolve(root).toLowerCase() !== target.toLowerCase())) return { ok: false, error: 'Not a recorded auto-backup folder' }
+    busy = true
+    const stateDir = app.getPath('userData')
+    try {
+      const answer = await dialog.showMessageBox(win, {
+        type: 'question',
+        title: pick('恢复设置', 'Restore settings'),
+        message: pick('用这份自动备份恢复设置并重启？', 'Restore settings from this automatic backup and restart?'),
+        detail: pick(
+          '会把备份里的设置、模型与 MCP 配置、会话布局和标题等文件写回当前数据，会话记录和附件不变。被覆盖的当前文件会先另存到自动备份目录下的 Inkstone-core-replaced 文件夹。',
+          'Settings, model and MCP configuration, session layout and titles from the backup are written back to your current data. Session records and attachments are not changed. Files being replaced are first saved to an Inkstone-core-replaced folder in the automatic backup directory.'
+        ),
+        buttons: [pick('恢复并重启', 'Restore and restart'), pick('取消', 'Cancel')],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true
+      })
+      if (answer.response !== 0) return { ok: false, cancelled: true }
+      await scheduleCoreRestore(stateDir, target, { yan: YAN_DIR, piAgent: PI_AGENT_DIR })
+      if (!requestRelaunch) return { ok: true }
+      const exit = await requestRelaunch()
+      if (exit.action === 'cancelled') {
+        await cancelCoreRestore(stateDir)
+        return { ok: false, error: pick('仍有会话在运行，已取消恢复', 'Tasks are still running; the restore was canceled') }
+      }
+      return { ok: true }
+    } catch (e) {
+      await cancelCoreRestore(stateDir).catch(() => undefined)
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    } finally {
+      busy = false
     }
   })
 
