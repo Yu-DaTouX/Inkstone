@@ -217,23 +217,42 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
   const projectRecords = useStore((s) => s.settings?.projects)
   const profileName = useStore((s) => s.settings?.profile?.name)
   const [githubAccount, setGithubAccount] = useState<GithubAccountStatus | null>(null)
+  const refreshGithubAccount = useRef<() => void>(() => {})
   useEffect(() => {
     let active = true
     let pending = false
+    let retries = 0
+    let retryTimer: number | undefined
+    // 只在启动和进入个人主页时检测；gh/网络偶发失败（带 error）时保留上次结果，只有明确未登录/未安装才清空。
+    const retryLater = (): void => {
+      if (!active || retryTimer !== undefined || retries >= 4) return
+      retryTimer = window.setTimeout(() => {
+        retryTimer = undefined
+        retries += 1
+        refresh()
+      }, 5_000 * 2 ** retries)
+    }
     const refresh = (): void => {
       if (pending) return
       pending = true
       void window.yan.github.account().then((account) => {
-        if (active) setGithubAccount(account.authed ? account : null)
-      }).catch(() => {
-        if (active) setGithubAccount(null)
-      }).finally(() => { pending = false })
+        if (!active) return
+        if (account.authed) {
+          retries = 0
+          setGithubAccount(account)
+        } else if (!account.error) {
+          setGithubAccount(null)
+        } else {
+          retryLater()
+        }
+      }).catch(retryLater).finally(() => { pending = false })
     }
+    refreshGithubAccount.current = refresh
     refresh()
-    window.addEventListener('focus', refresh)
     return () => {
       active = false
-      window.removeEventListener('focus', refresh)
+      refreshGithubAccount.current = () => {}
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer)
     }
   }, [])
   const shortcutOverrides = useStore((s) => s.settings?.shortcutOverrides)
@@ -578,6 +597,9 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
   const menuDraftId = draftMenuId !== null && draftIds.has(draftMenuId) ? draftMenuId : null
   const connBannerShown = useUiV3((s) => s.route.name === 'chat')
   const profileShown = useUiV3((s) => s.route.name === 'usage')
+  useEffect(() => {
+    if (profileShown) refreshGithubAccount.current()
+  }, [profileShown])
 
   const connLabel = conn === 'ready' ? t('conn.ready') : conn === 'starting' ? t('conn.starting') : t('conn.down')
   const userName = profileName?.trim() || githubAccount?.login || own.localUser
