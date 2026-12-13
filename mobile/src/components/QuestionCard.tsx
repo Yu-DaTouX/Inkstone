@@ -121,7 +121,7 @@ export function QuestionCard({
             placeholder={question.method === 'select' ? pick('或自行撰写回复', 'Or write your own reply') : question.placeholder || pick('写下你的回答', 'Write your answer')}
             accessibilityLabel={pick('回答内容', 'Answer')}
           />
-          <SpeechInputButton onText={(spoken) => setText((current) => current.trim() ? `${current.trimEnd()} ${spoken}` : spoken)} onStateChange={(state) => setVoiceBusy(state !== 'idle')} disabled={busy} />
+          <SpeechInputButton onText={(spoken) => setText((current) => current.trim() ? `${current.trimEnd()} ${spoken}` : spoken)} onStateChange={(state) => setVoiceBusy(state !== 'idle')} disabled={busy} transcribe={(wav) => client.transcribe(wav)} />
           <View style={styles.row}>
             <Button label={pick('跳过', 'Skip')} variant="ghost" busy={busy} disabled={voiceBusy} onPress={() => void send({ cancelled: true })} />
             <Button

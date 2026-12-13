@@ -1,7 +1,7 @@
 import { pick } from '../../../src/shared/ui-lang'
 import { useEffect, useRef, useState } from 'react'
 import { Animated, BackHandler, Easing, Keyboard, Pressable, Text, View } from 'react-native'
-import { cancelSpeech, recognizeSpeech, recordSpeech, stopSpeech, subscribeSpeech, type SpeechPhase } from '../speech'
+import { cancelSpeech, recordSpeech, stopSpeech, subscribeSpeech, type SpeechPhase } from '../speech'
 import { font, icon, radius, space, touch, usePalette } from '../theme'
 import { IconButton } from '../ui'
 import { Icon } from '../icons'
@@ -26,7 +26,7 @@ export function SpeechInputButton({ onText, onError, onStateChange, disabled, tr
   onError?: (message: string | null) => void
   onStateChange?: (state: SpeechPhase) => void
   disabled?: boolean
-  transcribe?: (wavBase64: string) => Promise<string>
+  transcribe: (wavBase64: string) => Promise<string>
 }) {
   const p = usePalette()
   const [busy, setBusy] = useState(false)
@@ -77,16 +77,13 @@ export function SpeechInputButton({ onText, onError, onStateChange, disabled, tr
     callbacks.current.onStateChange?.('starting')
     try {
       const isCancelled = () => cancelled.current || !mounted.current
-      let text: string | null
-      if (transcribe) {
-        const wav = await recordSpeech(isCancelled)
-        if (wav && !isCancelled()) {
-          setPhase('processing')
-          callbacks.current.onStateChange?.('processing')
-        }
-        text = wav && !isCancelled() ? (await transcribe(wav)).trim() : null
-        if (wav && !text && !isCancelled()) throw new Error(pick('没有听清，请再试一次', 'Could not hear that. Try again.'))
-      } else text = await recognizeSpeech(isCancelled)
+      const wav = await recordSpeech(isCancelled)
+      if (wav && !isCancelled()) {
+        setPhase('processing')
+        callbacks.current.onStateChange?.('processing')
+      }
+      const text = wav && !isCancelled() ? (await transcribe(wav)).trim() : null
+      if (wav && !text && !isCancelled()) throw new Error(pick('没有听清，请再试一次', 'Could not hear that. Try again.'))
       if (text && !cancelled.current && mounted.current) callbacks.current.onText(text)
     } catch (err) {
       if (!cancelled.current && mounted.current) {

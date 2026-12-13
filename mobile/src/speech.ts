@@ -26,10 +26,6 @@ export function recordSpeech(isCancelled: () => boolean = () => false): Promise<
   return runNative((module) => module.record(), isCancelled)
 }
 
-export function recognizeSpeech(isCancelled: () => boolean = () => false): Promise<string | null> {
-  return runNative((module) => module.recognize(), isCancelled)
-}
-
 async function runNative(start: (module: SpeechInputNative) => Promise<string | null>, isCancelled: () => boolean): Promise<string | null> {
   if (Platform.OS !== 'android') throw new Error(pick('当前只支持 Android 语音输入', 'Voice input is Android only'))
   if (!native) throw new Error(pick('语音输入模块不可用，请重新安装完整的 Android 应用', 'Voice module unavailable. Reinstall the full Android app.'))
@@ -50,7 +46,7 @@ async function runNative(start: (module: SpeechInputNative) => Promise<string | 
       if ((error as { code?: string })?.code !== 'speech_permission_required') throw error
       const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO, {
         title: pick('允许砚使用麦克风', 'Allow Inkstone to use the microphone'),
-        message: pick('在输入框内录入语音，并通过手机的识别服务转成可编辑文字。识别服务可能联网。', 'Record speech in the input and convert it to editable text with the phone recognition service, which may use the network.'),
+        message: pick('在输入框内录入语音，发到已连接的电脑上由砚在本机转成可编辑文字。', 'Record speech in the input and send it to the connected computer, where Inkstone transcribes it locally into editable text.'),
         buttonPositive: pick('继续', 'Continue'),
         buttonNegative: pick('取消', 'Cancel')
       })
