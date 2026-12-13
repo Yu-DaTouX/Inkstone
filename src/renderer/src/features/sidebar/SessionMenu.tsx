@@ -16,6 +16,20 @@ import { useSessionWatch } from '../../state/session-watch'
 // 菜单和子菜单收起动画结束前不弹确认框、不还焦点
 const MENU_LAYERS = '.ui-popover, [data-slot="menu-popup"]'
 
+// 菜单收起时会把焦点还给会话行；改名框若先拿到焦点会被立刻夺走并按失焦提交
+function afterMenuLayers(run: () => void): void {
+  let idle = 0
+  const settle = (): void => {
+    idle = document.querySelector(MENU_LAYERS) ? 0 : idle + 1
+    if (idle < 2) {
+      requestAnimationFrame(settle)
+      return
+    }
+    run()
+  }
+  requestAnimationFrame(settle)
+}
+
 export type MenuKey = `move:${string}` | `export:${string}` | 'rename' | 'pin' | 'archive' | 'title' | 'reveal' | 'delete' | 'unread' | 'share'
 
 export interface SessionMenuProps {
@@ -93,7 +107,7 @@ export function SessionMenu({ item, title, isCurrent, anchor, pointAnchor, open,
         }
         return
       case 'rename':
-        onRename()
+        afterMenuLayers(onRename)
         return
       case 'pin':
         void store.setSessionPinned(item.id, !item.pinned)
