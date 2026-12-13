@@ -431,6 +431,59 @@ process.send({ type: 'ready' })
       await restarted.close()
     }
   }
+  {
+    const { isNewerVersion } = await import(pathToFileURL(bundle).href)
+    ok(isNewerVersion('1.1.0', '1.0.0') && isNewerVersion('1.10.0', '1.9.9') && !isNewerVersion('1.0.0', '1.1.0') && !isNewerVersion('1.0.0', '1.0.0'), '版本号按数字段比较')
+    ok(!isNewerVersion('2', '1') && !isNewerVersion('1.1.0-beta', '1.0.0') && !isNewerVersion('1.1.0', undefined), '非 x.y.z 的版本号不触发自动升级')
+    // 独立的来源与数据目录：前面用例装过的插件不跟着每次启动
+    const autoSources = join(root, 'auto-sources'), autoData = join(root, 'auto-data')
+    const auto = join(autoSources, 'auto-up')
+    await mkdir(auto, { recursive: true }); await mkdir(autoData)
+    const manifest = (version, extra = {}) => writeFile(join(auto, 'inkstone-plugin.json'), JSON.stringify({ id: 'auto-up', version, process: 'plugin.mjs', startup: 'lazy', ...extra }))
+    const body = (tag, setupFails = false) => writeFile(join(auto, 'plugin.mjs'), `
+process.on('message', message => {
+  if (message.type !== 'request') return
+  const value = message.action === 'setup' ? ${setupFails ? "{ ok: false, error: 'setup broke' }" : '{ ok: true }'} : { tag: '${tag}' }
+  process.send({ type: 'response', id: message.id, value })
+})
+process.on('disconnect', () => process.exit(0))
+process.send({ type: 'ready' })
+`)
+    const installedTag = async () => /tag: '([^']+)'/.exec(await readFile(join(autoData, 'plugins', 'auto-up', 'plugin', 'plugin.mjs'), 'utf8'))?.[1]
+    const boot = async () => {
+      const host = new BundledPlugins({ sources: [autoSources], dataDir: autoData, runtime: process.execPath, complete: async () => '', showWindow: () => undefined, listProcesses: noScan })
+      try { await host.startInstalled() } finally { await host.close() }
+    }
+    await manifest('1.0.0')
+    await body('v100')
+    const first = new BundledPlugins({ sources: [autoSources], dataDir: autoData, runtime: process.execPath, complete: async () => '', showWindow: () => undefined, listProcesses: noScan })
+    ok((await first.action('auto-up', 'install')).ok, '旧版插件先装好')
+    await first.close()
+
+    await manifest('1.1.0')
+    await body('v110')
+    await boot()
+    ok(await installedTag() === 'v110', '应用里的随包版本更新时，启动即自动升级已装副本')
+    ok(JSON.parse(await readFile(join(autoData, 'plugins', 'auto-up', 'plugin', 'inkstone-plugin.json'), 'utf8')).version === '1.1.0', '已装副本的清单版本同步到新版')
+
+    await manifest('1.0.5')
+    await body('v105')
+    await boot()
+    ok(await installedTag() === 'v110', '随包版本更旧时不降级')
+
+    await manifest('1.2.0', { setup: 'setup' })
+    await body('v120', true)
+    await boot()
+    ok(await installedTag() === 'v110', '自动升级失败时回滚，保留旧版本')
+    const leftovers = (await readdir(join(autoData, 'plugins', 'auto-up'))).filter((name) => /\.(new|old)$/.test(name))
+    ok(leftovers.length === 0, '升级失败不留临时目录')
+
+    await writeFile(join(autoData, 'plugins', 'auto-up', '.uninstalled'), '')
+    await rm(join(autoData, 'plugins', 'auto-up', 'plugin'), { recursive: true, force: true })
+    await manifest('1.3.0')
+    await boot()
+    ok(!existsSync(join(autoData, 'plugins', 'auto-up', 'plugin')), '用户卸载过的插件不会被自动装回')
+  }
   await upgradeHost.close()
   console.log(`bundled-plugins: ${checks} checks passed (isolated subprocess, no network/model)`)
 } finally {

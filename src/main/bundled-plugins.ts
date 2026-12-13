@@ -50,6 +50,17 @@ const MARKER = '.installed-by-inkstone'
 const SAFE_ENV = ['PATH', 'PATHEXT', 'SystemRoot', 'windir', 'ComSpec', 'TEMP', 'TMP', 'USERPROFILE', 'HOME', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'LANG', 'LC_ALL']
 const SAFE_FILE = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/
 
+export function isNewerVersion(next: unknown, current: unknown): boolean {
+  const parts = (value: unknown): number[] | null => {
+    const match = typeof value === 'string' ? /^(\d+)\.(\d+)\.(\d+)$/.exec(value.trim()) : null
+    return match ? match.slice(1).map(Number) : null
+  }
+  const a = parts(next), b = parts(current)
+  if (!a || !b) return false
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]
+  return false
+}
+
 function parseManifest(id: string, raw: string): PluginManifest {
   const manifest = JSON.parse(raw) as PluginManifest
   if (!manifest || manifest.id !== id || (manifest.skills !== undefined && !Array.isArray(manifest.skills)) ||
@@ -219,11 +230,22 @@ export class BundledPlugins {
         if (!entry.isDirectory() || !existsSync(join(this.root(entry.name), MARKER))) continue
         try {
           const { manifest } = await this.manifest(entry.name)
+          await this.upgradeIfNewer(manifest)
           // 声明为按需启动的插件在开机阶段不预拉独立 Node 进程，首次调用时自动连接
           if (manifest.process && manifest.startup !== 'lazy') await this.connect(manifest)
         } catch (error) { console.warn('[plugins]', entry.name, error) }
       }
     }
+  }
+
+  // 已装插件运行的是数据目录里的副本，应用更新不会替换它；随包版本更新时走一遍手动重装的同一流程，失败会回滚到旧版本
+  private async upgradeIfNewer(manifest: PluginManifest): Promise<void> {
+    let current: string | undefined
+    try { current = parseManifest(manifest.id, await readFile(join(this.root(manifest.id), 'inkstone-plugin.json'), 'utf8')).version } catch { return }
+    if (!isNewerVersion(manifest.version, current)) return
+    const result = await this.action(manifest.id, 'install')
+    if (result.ok) console.log('[plugins]', manifest.id, pick(`已自动升级 ${current} → ${manifest.version}`, `Upgraded automatically ${current} → ${manifest.version}`))
+    else console.warn('[plugins]', manifest.id, pick(`自动升级到 ${manifest.version} 失败，继续使用 ${current}：`, `Automatic upgrade to ${manifest.version} failed; keeping ${current}: `), result.error)
   }
 
   private removeDir(path: string): Promise<void> { return (this.options.remove ?? rm)(path, REMOVE_RETRY) }
