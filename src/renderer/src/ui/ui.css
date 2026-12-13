@@ -1613,6 +1613,7 @@
     text-align: left;
   }
   .ui-file-card > .ui-btn__label { min-width: 0; }
+  .ui-file-card:not(.ui-file-card--compact) .ui-file-icon { --file-icon-size: 22px; }
   .ui-file-card--compact.ui-btn {
     width: auto;
     gap: var(--s-6);

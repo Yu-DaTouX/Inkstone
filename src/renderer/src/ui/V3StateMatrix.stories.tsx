@@ -687,6 +687,14 @@ export const FileCardStates: Story = {
         <FileCard name="src" path="E:/project/src" isDirectory onPress={() => undefined} />
         <FileCard name="不可用.md" isDisabled onPress={() => undefined} />
       </Row>
+      <Row label="按后缀">
+        <FileCard name="2026-12-13_15-54-56.mp4" onPress={() => undefined} />
+        <FileCard name="报告.pdf" onPress={() => undefined} />
+        <FileCard name="预算.xlsx" onPress={() => undefined} />
+        <FileCard name="录音.m4a" onPress={() => undefined} />
+        <FileCard name="素材.zip" onPress={() => undefined} />
+        <FileCard name="Makefile" onPress={() => undefined} />
+      </Row>
       <Row label="紧凑">
         <FileCard compact name="README.md" path="E:/project/README.md" onPress={() => undefined} />
         <FileCard compact name="src" path="E:/project/src" isDirectory onPress={() => undefined} />
