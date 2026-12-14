@@ -104,6 +104,67 @@ await runSuite(import.meta.url, async (ok, compile) => {
   }
 
   {
+    const { state, opts } = makeFake('{"providers":{}}')
+    let changes = 0
+    const watcher = watchModelsFile({ ...opts, onChange: () => { changes++ } })
+    await sleep(30)
+    state.errorCb()
+    state.text = '{"providers":{"gap":{}}}'
+    await sleep(90)
+    ok(changes === 1, '监听出错后空窗期的外部修改在重开成功时被补查一次', String(changes))
+    state.listener('change', 'models.json')
+    await sleep(60)
+    ok(changes === 1, '补查过之后同样内容不再重复触发', String(changes))
+    state.text = '{"providers":{"gap":{},"next":{}}}'
+    state.listener('change', 'models.json')
+    await sleep(60)
+    ok(changes === 2, '补查不影响重开后的正常监听', String(changes))
+    watcher.close()
+  }
+
+  {
+    const { state, opts } = makeFake(null)
+    let changes = 0
+    let opens = 0
+    const errors = []
+    const watcher = watchModelsFile({
+      ...opts,
+      onChange: () => { changes++ },
+      onError: (error) => { errors.push(error) },
+      watch: (_dir, listener) => {
+        opens++
+        state.listener = listener
+        if (opens <= 2) throw Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' })
+        return { close: () => { state.closed++ }, on: (_event, cb) => { state.errorCb = cb } }
+      }
+    })
+    await sleep(30)
+    ok(changes === 0 && errors.length === 0, '首启时目录不存在是正常状态，不上报错误', `opens=${opens} errors=${errors.length}`)
+    state.text = '{"providers":{"late":{}}}'
+    await sleep(90)
+    ok(changes === 1 && opens >= 3, '目录稍后才出现时，期间写入的内容补查一次并触发刷新', `changes=${changes} opens=${opens}`)
+    state.listener('change', 'models.json')
+    await sleep(60)
+    ok(changes === 1, '补查只触发一次，不重复', String(changes))
+    watcher.close()
+  }
+
+  {
+    const { state, opts } = makeFake('{"providers":{}}')
+    let changes = 0
+    const watcher = watchModelsFile({ ...opts, onChange: () => { changes++ } })
+    await sleep(30)
+    state.errorCb()
+    await sleep(90)
+    ok(changes === 0 && state.opens === 2, '重开后内容没变时不误触发', `changes=${changes} opens=${state.opens}`)
+    const opensBefore = state.opens
+    state.errorCb()
+    watcher.close()
+    await sleep(90)
+    ok(changes === 0 && state.opens === opensBefore, '关闭后不再重开，也不残留补查定时器', `changes=${changes} opens=${state.opens}`)
+  }
+
+  {
     await withTestDir('inkstone-models-watch-', async (dir) => {
       const file = join(dir, 'models.json')
       await writeFile(file, '{"providers":{}}')
@@ -131,15 +192,28 @@ await runSuite(import.meta.url, async (ok, compile) => {
       retryMs: 15,
       watch: () => {
         attempts++
-        if (attempts <= 4) throw Object.assign(new Error('ENOENT: no such directory'), { code: 'ENOENT' })
+        if (attempts <= 4) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' })
         return { close() {}, on() {} }
       },
       onChange: () => { changes++ },
       onError: (error) => { errors.push(error) }
     })
     await sleep(200)
-    ok(attempts >= 5 && errors.length === 1, '目录不存在时持续重试，但错误只上报一次', `attempts=${attempts} errors=${errors.length}`)
+    ok(attempts >= 5 && errors.length === 1, '打开失败时持续重试，但错误只上报一次', `attempts=${attempts} errors=${errors.length}`)
     watcher.close()
+
+    let missing = 0
+    const missingErrors = []
+    const absent = watchModelsFile({
+      ...opts,
+      retryMs: 15,
+      watch: () => { missing++; throw Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' }) },
+      onChange: () => { changes++ },
+      onError: (error) => { missingErrors.push(error) }
+    })
+    await sleep(150)
+    ok(missing >= 4 && missingErrors.length === 0, 'ENOENT（目录还没建出来）不算错误，不上报', `attempts=${missing} errors=${missingErrors.length}`)
+    absent.close()
 
     let flips = 0
     const reopened = watchModelsFile({

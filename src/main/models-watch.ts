@@ -43,6 +43,12 @@ function parses(text: string): boolean {
   }
 }
 
+// 首启时 pi-agent 目录往往还没建出来，ENOENT/ENOTDIR 属于正常状态，不算打开失败
+function missingDir(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null)?.code
+  return code === 'ENOENT' || code === 'ENOTDIR'
+}
+
 let active: ModelsWatcher | null = null
 
 export function noteModelsWritten(text: string): void {
@@ -63,6 +69,8 @@ export function watchModelsFile(opts: ModelsWatchOptions): ModelsWatcher {
   let watcher: { close(): void } | null = null
   let missingOnce = false
   let openFailureReported = false
+  // 监听断开到重开成功之间的文件变化没有事件可依，重开成功后要补查一次
+  let catchUpPending = false
   let generation = 0
   let baseline: Promise<void> = Promise.resolve()
 
@@ -115,15 +123,20 @@ export function watchModelsFile(opts: ModelsWatchOptions): ModelsWatcher {
       const handle = opts.watch ? opts.watch(dir, listener) : (fsWatch(dir, { persistent: false }, listener) as FSWatcher)
       watcher = handle
       openFailureReported = false
+      const gap = catchUpPending
+      catchUpPending = false
+      if (gap) schedule()
       handle.on('error', () => {
         try { handle.close() } catch {}
         if (watcher === handle) watcher = null
+        catchUpPending = true
         if (closed) return
         retry = setTimeout(() => { retry = null; open() }, retryMs)
         retry.unref?.()
       })
     } catch (error) {
-      if (!openFailureReported) {
+      catchUpPending = true
+      if (!missingDir(error) && !openFailureReported) {
         openFailureReported = true
         opts.onError?.(error)
       }
