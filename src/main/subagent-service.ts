@@ -126,6 +126,8 @@ export interface SubagentServiceDeps {
   sideQuestionExtension?(): string | undefined
   runReadOnlyCommand?(command: string, params: Record<string, unknown>, cwd: string, signal?: AbortSignal, ownerId?: string): Promise<CapabilityCommandResult>
   previewHtml?(htmlPath: string, root: string, options?: { at?: number[] }): Promise<unknown>
+  exportVideo?: SubagentOptions['exportVideo']
+  exportImage?: SubagentOptions['exportImage']
   approveAntigravity?: SubagentOptions['approveAntigravity']
   resolveModelApi?(label: string, origin: { sessionId?: string; runId?: string }): Promise<string | undefined>
   resolveModelLabel?(requested: string, context: SubagentCommandContext): Promise<ModelLabelResolution>
@@ -218,6 +220,8 @@ export class SubagentService {
       extensions: [this.deps.preambleExtension?.(), this.deps.codemodeExtension?.(), this.deps.shellExtension?.(), this.deps.guardExtension?.(), this.deps.guideExtension?.(), ...(this.deps.providerExtensions?.() ?? [])].filter((path): path is string => !!path),
       ...(this.deps.readOnlyExtension?.() && this.deps.runReadOnlyCommand ? { readOnlyExtension: this.deps.readOnlyExtension(), runReadOnlyCommand: this.deps.runReadOnlyCommand } : {}),
       ...(this.deps.previewHtml ? { previewHtml: this.deps.previewHtml } : {}),
+      ...(this.deps.exportVideo ? { exportVideo: this.deps.exportVideo } : {}),
+      ...(this.deps.exportImage ? { exportImage: this.deps.exportImage } : {}),
       confirmDanger: (params, cwd, origin, signal) => this.deps.confirmDanger?.(params, cwd, origin, signal) ?? Promise.resolve(false),
       dangerPrefs: () => dangerGuardPrefs(),
       recordDangerReview: (review, origin) => this.deps.recordDangerReview?.(review, origin),

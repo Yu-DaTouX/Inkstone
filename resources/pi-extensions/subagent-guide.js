@@ -8,6 +8,14 @@ const GROUPS = [
   {
     commands: ['artifact.preview'],
     line: '- artifact preview: screenshots of an HTML file in light/dark and desktop/narrow sizes (`yan artifact preview --path <file.html>`; a relative path resolves against the working folder, not a shell `cd`)'
+  },
+  {
+    commands: ['artifact.exportVideo'],
+    line: '- artifact export-video: render a timeline HTML composition to MP4 (`yan artifact export-video --path <file.html> [--out <out.mp4>] [--fps 30] [--scale 1]`)'
+  },
+  {
+    commands: ['artifact.exportImage'],
+    line: '- artifact export-image: render an HTML file to PNG (`yan artifact export-image --path <file.html> [--out <out.png>]`)'
   }
 ]
 

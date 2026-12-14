@@ -7,9 +7,11 @@ import { environmentGuide } from '../resources/pi-extensions/capability-guide.js
 assert.deepEqual(allowedCommands({ YAN_SUBAGENT_COMMANDS: 'danger.confirm, search.query,artifact.preview' }), ['danger.confirm', 'search.query', 'artifact.preview'], '读取宿主开放的命令清单')
 assert.deepEqual(allowedCommands({}), [], '没有清单时为空')
 
-const full = subagentCapabilityGuide(['danger.confirm', 'danger.prefs', 'search.query', 'search.fetch', 'search.docs', 'artifact.preview'])
+const full = subagentCapabilityGuide(['danger.confirm', 'danger.prefs', 'search.query', 'search.fetch', 'search.docs', 'artifact.preview', 'artifact.exportVideo', 'artifact.exportImage'])
 assert.match(full, /yan search query/, '开放搜索时列出 search 用法')
 assert.match(full, /yan artifact preview --path/, '开放预览时列出 artifact preview 用法')
+assert.match(full, /yan artifact export-video --path/, '开放视频导出时列出 artifact export-video 用法')
+assert.match(full, /yan artifact export-image --path/, '开放图片导出时列出 artifact export-image 用法')
 assert.match(full, /browser, subagent, office/, '说明其他命令组在子代理里不可用')
 assert.match(full, /resultFile/, '说明结果文件的读法')
 const searchOnly = subagentCapabilityGuide(['danger.confirm', 'search.query', 'search.fetch', 'search.docs'])

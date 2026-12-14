@@ -42,6 +42,8 @@ import { workflowIdOfAnchor } from '../shared/workflows'
 import { subagentEndedAbnormally } from '../shared/subagent-outcome'
 import { forkPiArgs, forkPrompt, sideQuestionPrompt, writeForkSession, type SubagentForkSource } from './subagent-fork'
 import { runArtifactPreview, type PreviewHtml } from './artifact-preview-command'
+import { runArtifactExportImageCommand, runArtifactExportVideoCommand } from './agent-commands/artifact-export'
+import type { CapabilityRunOptions } from './agent'
 import { dangerReviewOf } from './agent-commands/danger-confirm'
 import { AUTO_COMPACT_WINDOW_RATIO, DEFAULT_AUTO_COMPACT_TOKENS } from '../shared/context-limits'
 import type { ModelReviewReceiptInput } from './approval-log'
@@ -303,6 +305,8 @@ export interface SubagentOptions {
   extensionSkip?: SubagentExtensionSkip
   archiveDir?: string
   previewHtml?: PreviewHtml
+  exportVideo?: CapabilityRunOptions['exportVideo']
+  exportImage?: CapabilityRunOptions['exportImage']
   confirmDanger?(
     params: Record<string, unknown>,
     cwd: string,
@@ -377,13 +381,25 @@ export interface SubagentHostCommands {
 export function subagentHostCommands(opts: {
   readOnlyHost?: SubagentOptions['runReadOnlyCommand']
   previewHtml?: PreviewHtml
+  exportVideo?: CapabilityRunOptions['exportVideo']
+  exportImage?: CapabilityRunOptions['exportImage']
 }): SubagentHostCommands {
-  const onlyCommands = ['danger.confirm', 'danger.prefs', 'danger.review', ...(opts.readOnlyHost ? READ_ONLY_HOST_COMMANDS : []), ...(opts.previewHtml ? ['artifact.preview'] : [])]
+  const onlyCommands = [
+    'danger.confirm',
+    'danger.prefs',
+    'danger.review',
+    ...(opts.readOnlyHost ? READ_ONLY_HOST_COMMANDS : []),
+    ...(opts.previewHtml ? ['artifact.preview'] : []),
+    ...(opts.exportVideo ? ['artifact.exportVideo'] : []),
+    ...(opts.exportImage ? ['artifact.exportImage'] : [])
+  ]
   return {
     onlyCommands,
     handle: async (command, params, cwd, signal, ownerId) => {
       if (opts.readOnlyHost && READ_ONLY_HOST_COMMANDS.includes(command)) return opts.readOnlyHost(command, params, cwd, signal, ownerId)
       if (command === 'artifact.preview') return runArtifactPreview(opts.previewHtml, params.path, cwd, params.at)
+      if (command === 'artifact.exportVideo') return runArtifactExportVideoCommand(cwd, opts.exportVideo, params, signal)
+      if (command === 'artifact.exportImage') return runArtifactExportImageCommand(cwd, opts.exportImage, params)
       return undefined
     }
   }
@@ -1269,7 +1285,12 @@ export class SubagentController {
     readOnlyHost?: SubagentOptions['runReadOnlyCommand']
   ): Promise<SubagentRpc> {
     const stopApprovals = new AbortController()
-    const host = subagentHostCommands({ readOnlyHost, previewHtml: ctx.previewHtml })
+    const readOnly = env.YAN_READ_ONLY_SUBAGENT === '1'
+    const host = subagentHostCommands({
+      readOnlyHost,
+      previewHtml: ctx.previewHtml,
+      ...(readOnly ? {} : { exportVideo: ctx.exportVideo, exportImage: ctx.exportImage })
+    })
     let live: PiRpc | null = null
     const background = new BackgroundBashCommands({
       ownerKeys: () => [id],

@@ -2,6 +2,7 @@ import { BrowserWindow } from 'electron'
 import { spawn } from 'node:child_process'
 import { rename, stat, unlink } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
+import { constants as osConstants, cpus, setPriority } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { htmlArtifactPreviews } from './html-artifact-preview'
 import { delay } from '../shared/delay'
@@ -14,6 +15,7 @@ export const VIDEO_EXPORT_MAX_WIDTH = 3840
 export const VIDEO_EXPORT_MAX_HEIGHT = 2160
 export const VIDEO_EXPORT_MAX_DURATION = 600
 export const VIDEO_EXPORT_MAX_FRAMES = 30 * 600
+export const VIDEO_EXPORT_MAX_CONCURRENT = 2
 export const VIDEO_EXPORT_TIMELINE_TIMEOUT_MS = 10_000
 export const VIDEO_EXPORT_CRF = 18
 export const VIDEO_EXPORT_INSTALL_HINT =
@@ -128,7 +130,24 @@ export function exportPixelSize(width: number, height: number, scale = 1): Video
   return { width: outWidth, height: outHeight, scale: outWidth / sourceWidth, zoom: outWidth / sourceWidth }
 }
 
-export function ffmpegEncodeArgs(input: { fps: number; outPath: string; crf?: number }): string[] {
+export function exportEncodeThreads(cpuCount = cpus().length, concurrency = 1): number {
+  const count = Number.isFinite(cpuCount) && cpuCount > 0 ? Math.floor(cpuCount) : 2
+  const slots = Number.isFinite(concurrency) && concurrency > 0 ? Math.floor(concurrency) : 1
+  return Math.max(1, Math.min(4, Math.floor(count / (2 * slots))))
+}
+
+export function ffmpegEncodeArgs(input: {
+  fps: number
+  width: number
+  height: number
+  outPath: string
+  crf?: number
+  threads?: number
+}): string[] {
+  const threads =
+    typeof input.threads === 'number' && Number.isFinite(input.threads) && input.threads > 0
+      ? Math.max(1, Math.round(input.threads))
+      : exportEncodeThreads()
   return [
     '-hide_banner',
     '-loglevel',
@@ -136,7 +155,11 @@ export function ffmpegEncodeArgs(input: { fps: number; outPath: string; crf?: nu
     '-nostdin',
     '-y',
     '-f',
-    'image2pipe',
+    'rawvideo',
+    '-pix_fmt',
+    'bgra',
+    '-video_size',
+    `${input.width}x${input.height}`,
     '-framerate',
     String(input.fps),
     '-i',
@@ -144,6 +167,8 @@ export function ffmpegEncodeArgs(input: { fps: number; outPath: string; crf?: nu
     '-an',
     '-c:v',
     'libx264',
+    '-threads',
+    String(threads),
     '-pix_fmt',
     'yuv420p',
     '-crf',
@@ -238,15 +263,54 @@ async function waitForComposition(win: BrowserWindow): Promise<VideoCompositionI
   return info
 }
 
-let busy = false
+const reservedPaths = new Set<string>()
+let activeExports = 0
+const waitQueue: Array<{ grant: () => void }> = []
+
+function pathKey(target: string): string {
+  return process.platform === 'win32' ? target.toLowerCase() : target
+}
+
+function acquireExportSlot(signal?: AbortSignal): Promise<() => void> {
+  if (signal?.aborted) return Promise.reject(new VideoExportError('cancelled', '导出已取消'))
+  let released = false
+  const release = (): void => {
+    if (released) return
+    released = true
+    activeExports = Math.max(0, activeExports - 1)
+    const next = waitQueue.shift()
+    if (next) {
+      activeExports += 1
+      next.grant()
+    }
+  }
+  if (activeExports < VIDEO_EXPORT_MAX_CONCURRENT) {
+    activeExports += 1
+    return Promise.resolve(release)
+  }
+  return new Promise<() => void>((resolve, reject) => {
+    const onAbort = (): void => {
+      const idx = waitQueue.indexOf(entry)
+      if (idx >= 0) waitQueue.splice(idx, 1)
+      reject(new VideoExportError('cancelled', '导出已取消'))
+    }
+    const entry = {
+      grant: () => {
+        signal?.removeEventListener('abort', onAbort)
+        resolve(release)
+      }
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    waitQueue.push(entry)
+  })
+}
 
 export async function exportVideo(input: VideoExportInput): Promise<VideoExportOutput> {
-  if (busy) throw new VideoExportError('export-busy', '已经有一个视频在导出，等它结束再试')
-  busy = true
+  const release = await acquireExportSlot(input.signal)
   try {
     return await runVideoExport(input)
   } finally {
-    busy = false
+    release()
   }
 }
 
@@ -259,22 +323,43 @@ async function runVideoExport(input: VideoExportInput): Promise<VideoExportOutpu
   const fps = normalizeExportFps(input.fps)
   const ffmpeg = findFfmpeg()
   if (!ffmpeg) throw new VideoExportError('ffmpeg-missing', ffmpegMissingMessage())
+  const taken = (candidate: string): boolean => existsSync(candidate) || reservedPaths.has(pathKey(candidate))
   const target = input.outPath
-    ? uniqueVideoPath(input.outPath, existsSync)
-    : defaultVideoPath(input.htmlPath, existsSync)
+    ? uniqueVideoPath(input.outPath, taken)
+    : defaultVideoPath(input.htmlPath, taken)
+  const reservedKey = pathKey(target)
+  reservedPaths.add(reservedKey)
 
-  const prepared = await htmlArtifactPreviews.prepare(input.htmlPath, input.root)
-  if (!prepared.ok) {
-    if (prepared.error === 'outside') throw new VideoExportError('bad-request', 'HTML 文件必须在当前项目目录内')
-    if (prepared.error === 'type') throw new VideoExportError('bad-request', '只支持 .html / .htm 文件')
-    if (prepared.error === 'size') throw new VideoExportError('bad-request', 'HTML 文件为空或超过 5MB')
-    if (prepared.error === 'busy') throw new VideoExportError('export-busy', '同时渲染的预览太多，等它们结束再试')
-    throw new VideoExportError('load-failed', '读不了这个 HTML 文件')
+  let url = ''
+  try {
+    const prepared = await htmlArtifactPreviews.prepare(input.htmlPath, input.root)
+    if (!prepared.ok) {
+      if (prepared.error === 'outside') throw new VideoExportError('bad-request', 'HTML 文件必须在当前项目目录内')
+      if (prepared.error === 'type') throw new VideoExportError('bad-request', '只支持 .html / .htm 文件')
+      if (prepared.error === 'size') throw new VideoExportError('bad-request', 'HTML 文件为空或超过 5MB')
+      if (prepared.error === 'busy') throw new VideoExportError('export-busy', '同时渲染的预览太多，等它们结束再试')
+      throw new VideoExportError('load-failed', '读不了这个 HTML 文件')
+    }
+    url = prepared.url
+    if (input.signal?.aborted) {
+      htmlArtifactPreviews.release(url)
+      url = ''
+      throw new VideoExportError('cancelled', '导出已取消')
+    }
+    return await executeVideoExport(input, { startedAt, fps, ffmpeg, target, reservedKey, url })
+  } finally {
+    reservedPaths.delete(reservedKey)
+    if (url) htmlArtifactPreviews.release(url)
   }
-  const url = prepared.url
-  if (input.signal?.aborted) {
-    htmlArtifactPreviews.release(url)
-    throw new VideoExportError('cancelled', '导出已取消')
+}
+
+async function executeVideoExport(
+  input: VideoExportInput,
+  ctx: { startedAt: number; fps: number; ffmpeg: string; target: string; reservedKey: string; url: string }
+): Promise<VideoExportOutput> {
+  const { startedAt, fps, ffmpeg, target, reservedKey, url } = ctx
+  const throwIfCancelled = (): void => {
+    if (input.signal?.aborted) throw new VideoExportError('cancelled', '导出已取消')
   }
   const tempPath = join(dirname(target), `.yan-export-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.mp4`)
 
@@ -357,7 +442,27 @@ async function runVideoExport(input: VideoExportInput): Promise<VideoExportOutpu
     await unlessCancelled(delay(SETTLE_MS))
     throwIfCancelled()
 
-    child = spawn(ffmpeg, ffmpegEncodeArgs({ fps, outPath: tempPath }), { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true })
+    child = spawn(
+      ffmpeg,
+      ffmpegEncodeArgs({
+        fps,
+        width: size.width,
+        height: size.height,
+        outPath: tempPath,
+        threads: exportEncodeThreads(undefined, Math.max(1, activeExports))
+      }),
+      {
+        stdio: ['pipe', 'ignore', 'pipe'],
+        windowsHide: true
+      }
+    )
+    if (typeof child.pid === 'number') {
+      try {
+        // 降低后台编码优先级，避免 libx264 抢满 CPU 拖慢桌面窗口交互
+        setPriority(child.pid, osConstants.priority.PRIORITY_BELOW_NORMAL)
+      } catch {
+      }
+    }
     const stdin = child.stdin
     let stderr = ''
     child.stderr?.on('data', (chunk: Buffer) => {
@@ -387,6 +492,7 @@ async function runVideoExport(input: VideoExportInput): Promise<VideoExportOutpu
         else stdin.once('drain', flushed)
       })
 
+    const expectedBytes = size.width * size.height * 4
     input.onProgress?.({ frame: 0, total: frames })
     for (let index = 0; index < frames; index++) {
       throwIfCancelled()
@@ -404,13 +510,18 @@ async function runVideoExport(input: VideoExportInput): Promise<VideoExportOutpu
       )
       if (!image || image.isEmpty()) throw new VideoExportError('capture-failed', `第 ${index + 1} 帧截图为空`)
       const actual = image.getSize()
-      const png =
+      // 直接导出 BGRA 原始位图送给 FFmpeg，避免每帧在主进程同步 PNG 压缩阻塞界面
+      const frame =
         actual.width === size.width && actual.height === size.height
-          ? image.toPNG()
-          : image.resize({ width: size.width, height: size.height, quality: 'best' }).toPNG()
-      if (!png.length) throw new VideoExportError('capture-failed', `第 ${index + 1} 帧截图为空`)
-      await unlessCancelled(writeFrame(png))
+          ? image
+          : image.resize({ width: size.width, height: size.height, quality: 'best' })
+      const bitmap = frame.toBitmap()
+      if (bitmap.length !== expectedBytes) {
+        throw new VideoExportError('capture-failed', `第 ${index + 1} 帧像素大小异常（期望 ${expectedBytes}，实际 ${bitmap.length}）`)
+      }
+      await unlessCancelled(writeFrame(bitmap))
       input.onProgress?.({ frame: index + 1, total: frames })
+      await new Promise<void>((resolve) => setImmediate(resolve))
     }
     throwIfCancelled()
     stdin?.end()
@@ -425,7 +536,9 @@ async function runVideoExport(input: VideoExportInput): Promise<VideoExportOutpu
     const written = await stat(tempPath).catch(() => null)
     if (!written || written.size <= 0) throw new VideoExportError('output-failed', 'FFmpeg 没有写出文件')
     throwIfCancelled()
-    const finalPath = uniqueVideoPath(target, existsSync)
+    const finalTaken = (candidate: string): boolean =>
+      existsSync(candidate) || (pathKey(candidate) !== reservedKey && reservedPaths.has(pathKey(candidate)))
+    const finalPath = uniqueVideoPath(target, finalTaken)
     await rename(tempPath, finalPath)
     const bytes = (await stat(finalPath).catch(() => null))?.size ?? written.size
     return {
@@ -448,7 +561,6 @@ async function runVideoExport(input: VideoExportInput): Promise<VideoExportOutpu
   } finally {
     input.signal?.removeEventListener('abort', onAbort)
     killChild()
-    htmlArtifactPreviews.release(url)
     if (!win.isDestroyed()) win.destroy()
     if (childExited) await Promise.race([childExited, delay(CHILD_EXIT_WAIT_MS)])
     await unlink(tempPath).catch(() => undefined)

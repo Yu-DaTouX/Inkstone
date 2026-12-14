@@ -467,6 +467,8 @@ const subagentService: SubagentService = new SubagentService({
     return lookup.runSearchCommand(command.slice('search.'.length), params, signal)
   },
   previewHtml: (htmlPath, root, options) => captureHtmlPreviewShots({ previews: htmlArtifactPreviews, htmlPath, root, outDir: join(YAN_DIR, 'artifact-previews'), ...(options?.at ? { at: options.at } : {}) }),
+  exportVideo: (htmlPath, root, request) => exportVideo({ htmlPath, root, ...request }),
+  exportImage: (htmlPath, root, request) => exportHtmlImage({ previews: htmlArtifactPreviews, htmlPath, root, ...request }),
   resolveModelApi: async (label, origin) => {
     if (label.startsWith(`${ANTIGRAVITY_PROVIDER}/`)) return 'antigravity-acp'
     const parent = (origin.runId ? runners?.agentOf(origin.runId) : null) ??
@@ -1907,7 +1909,7 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
           trashItem: (path: string) => shell.trashItem(path),
           previewHtml: (htmlPath: string, root: string, options?: { at?: number[] }) =>
             captureHtmlPreviewShots({ previews: htmlArtifactPreviews, htmlPath, root, outDir: join(YAN_DIR, 'artifact-previews'), ...(options?.at ? { at: options.at } : {}) }),
-          exportVideo: (htmlPath: string, root: string, request: { fps?: number; scale?: number; outPath?: string }) =>
+          exportVideo: (htmlPath: string, root: string, request: { fps?: number; scale?: number; outPath?: string; signal?: AbortSignal }) =>
             exportVideo({ htmlPath, root, ...request }),
           exportImage: (htmlPath: string, root: string, request: { width?: number; height?: number; scale?: number; selector?: string; outPath?: string }) =>
             exportHtmlImage({ previews: htmlArtifactPreviews, htmlPath, root, ...request }),

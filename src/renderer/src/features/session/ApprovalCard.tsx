@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
 import { isModalOpen } from '../../lib/modalLayer'
@@ -57,6 +58,14 @@ function overlayOutside(card: HTMLElement | null): boolean {
 }
 
 export function ApprovalCard({ inline = false }: { inline?: boolean } = {}): JSX.Element | null {
+  const currentId = useStore((s) => s.approvals[0]?.id ?? null)
+  useClaimApprovalSlot(inline ? currentId : null)
+  const claimed = useApprovalSlotClaimed(currentId)
+  if (!currentId || (!inline && claimed)) return null
+  return <ApprovalCardBody inline={inline} />
+}
+
+function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
   const t = useT()
   const tt = useSessionText()
   const zh = useI18n().lang !== 'en-US'
@@ -65,11 +74,19 @@ export function ApprovalCard({ inline = false }: { inline?: boolean } = {}): JSX
   const session = useStore((s) => s.session)
   const sessions = useStore((s) => s.sessions)
   const runners = useStore((s) => s.runners)
-  const subagents = useStore((s) => s.subagents)
   const titles = useStore((s) => s.titles)
   const manualTitles = useStore((s) => s.manualTitles)
   const switchSession = useStore((s) => s.switchSession)
   const current = approvals[0]
+  const currentSubagentId = current?.subagentId
+  const child = useStore(
+    useShallow((s) => {
+      if (!currentSubagentId) return null
+      const run = s.subagents.find((item) => item.id === currentSubagentId)
+      if (!run) return null
+      return { parentRunId: run.parentRunId, parentSessionId: run.parentSessionId, model: run.model, task: run.task }
+    })
+  )
   const cardRef = useRef<HTMLDivElement>(null)
   const detailRef = useRef<HTMLPreElement>(null)
   const feedbackRef = useRef<HTMLTextAreaElement>(null)
@@ -82,9 +99,7 @@ export function ApprovalCard({ inline = false }: { inline?: boolean } = {}): JSX
   const [readId, setReadId] = useState<string | null>(null)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [feedback, setFeedback] = useState('')
-  useClaimApprovalSlot(inline ? current?.id : null)
-  const claimed = useApprovalSlotClaimed(current?.id)
-  const active = !!current && (inline || !claimed)
+  const active = !!current
   const gated = !!current && active && requiresApprovalReadGate(current)
   const readThrough = !!current && readId === current.id
   const allowBlocked = gated && !readThrough
@@ -227,7 +242,6 @@ export function ApprovalCard({ inline = false }: { inline?: boolean } = {}): JSX
 
   if (!current || !active) return null
 
-  const child = current.subagentId ? subagents.find((run) => run.id === current.subagentId) : undefined
   const originRunId = child?.parentRunId ?? current.runId
   const runner = runners.find((run) => originRunId && (run.runId ?? run.id) === originRunId)
   const originSessionId = child?.parentSessionId ?? current.sessionId

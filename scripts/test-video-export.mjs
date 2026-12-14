@@ -47,6 +47,7 @@ const mod = await importTestOutput({
 assert.equal(mod.VIDEO_EXPORT_DEFAULT_FPS, 30, '默认 30fps')
 assert.equal(mod.VIDEO_EXPORT_MAX_FRAMES, 18000, '帧数上限 30*600')
 assert.equal(mod.VIDEO_EXPORT_MAX_DURATION, 600, '时长上限 10 分钟')
+assert.equal(mod.VIDEO_EXPORT_MAX_CONCURRENT, 2, '默认最多 2 路并发导出')
 assert.equal(mod.VIDEO_EXPORT_MAX_WIDTH, 3840, '宽度上限')
 assert.equal(mod.VIDEO_EXPORT_MAX_HEIGHT, 2160, '高度上限')
 
@@ -93,10 +94,21 @@ const fallback = mod.exportPixelSize(0, 0, 1)
 assert.deepEqual(fallback, { width: 1920, height: 1080, scale: 1, zoom: 1 }, '缺尺寸时回到 1920x1080')
 ok(true, '输出尺寸与像素比')
 
-const args = mod.ffmpegEncodeArgs({ fps: 30, outPath: 'C:/tmp/out.mp4' })
+assert.equal(mod.exportEncodeThreads(1), 1, '单核至少 1 线程')
+assert.equal(mod.exportEncodeThreads(2), 1, '双核保留一半给界面')
+assert.equal(mod.exportEncodeThreads(6), 3, '6 核用 3 线程')
+assert.equal(mod.exportEncodeThreads(16), 4, '多核上限 4 线程，不吃满 CPU')
+assert.equal(mod.exportEncodeThreads(8, 2), 2, '2 路并发时按槽位均分，每路 2 线程')
+ok(true, '编码线程上限')
+
+const args = mod.ffmpegEncodeArgs({ fps: 30, width: 1920, height: 1080, outPath: 'C:/tmp/out.mp4', threads: 3 })
 assert.equal(args[args.length - 1], 'C:/tmp/out.mp4', '参数末尾是输出路径')
-assert.deepEqual(args.slice(0, 9), ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-f', 'image2pipe', '-framerate', '30'], '从 stdin 读 PNG 图片流')
-for (const flag of ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '18', '-movflags', '+faststart']) {
+assert.deepEqual(
+  args.slice(0, 13),
+  ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgra', '-video_size', '1920x1080', '-framerate', '30'],
+  '从 stdin 直传原始 BGRA 像素流，避免主进程同步 PNG 压缩'
+)
+for (const flag of ['-c:v', 'libx264', '-threads', '3', '-pix_fmt', 'yuv420p', '-crf', '18', '-movflags', '+faststart']) {
   ok(args.includes(flag), `ffmpeg 参数包含 ${flag}`)
 }
 assert.ok(args.indexOf('-i') === args.indexOf('-') - 1, '-i - 表示从管道读')

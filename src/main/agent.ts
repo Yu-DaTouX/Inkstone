@@ -383,7 +383,7 @@ export interface CapabilityRunOptions {
   exportVideo?: (
     htmlPath: string,
     root: string,
-    request: { fps?: number; scale?: number; outPath?: string }
+    request: { fps?: number; scale?: number; outPath?: string; signal?: AbortSignal }
   ) => Promise<unknown>
   exportImage?: (
     htmlPath: string,
@@ -848,7 +848,7 @@ export class AgentController extends EventEmitter {
       exportVideo?: (
         htmlPath: string,
         root: string,
-        request: { fps?: number; scale?: number; outPath?: string }
+        request: { fps?: number; scale?: number; outPath?: string; signal?: AbortSignal }
       ) => Promise<unknown>
       exportImage?: (
         htmlPath: string,
@@ -1558,7 +1558,7 @@ export class AgentController extends EventEmitter {
     if (command === 'image.generate') return this.runImageCommand(params)
     if (command === 'artifact.attach') return this.runArtifactAttachCommand(params)
     if (command === 'artifact.preview') return runArtifactPreview(this.capabilityOpts?.previewHtml, params.path, this.cwd, params.at)
-    if (command === 'artifact.exportVideo') return runArtifactExportVideoCommand(this.cwd, this.capabilityOpts?.exportVideo, params)
+    if (command === 'artifact.exportVideo') return runArtifactExportVideoCommand(this.cwd, this.capabilityOpts?.exportVideo, params, signal)
     if (command === 'artifact.exportImage') return runArtifactExportImageCommand(this.cwd, this.capabilityOpts?.exportImage, params)
     if (command === 'question.ask') return this.runQuestionCommand(params, signal)
     if (command === 'office.read') return runOfficeReadCommand(this.cwd, params)

@@ -25,7 +25,8 @@ async function realPathWithin(root: string, target: string): Promise<boolean> {
 export async function runArtifactExportVideoCommand(
   cwd: string,
   exporter: CapabilityRunOptions['exportVideo'],
-  params: Record<string, unknown>
+  params: Record<string, unknown>,
+  signal?: AbortSignal
 ): Promise<ExportResult> {
   const raw = typeof params.path === 'string' ? params.path.trim() : ''
   if (!raw) throw new CapabilityCommandError('artifact_path_missing', 'artifact.exportVideo 需要 path')
@@ -46,7 +47,8 @@ export async function runArtifactExportVideoCommand(
     const result = (await exporter(htmlPath, cwd, {
       ...(fps !== undefined ? { fps } : {}),
       ...(scale !== undefined ? { scale } : {}),
-      ...(outPath ? { outPath } : {})
+      ...(outPath ? { outPath } : {}),
+      ...(signal ? { signal } : {})
     })) as {
       path: string
       frames: number

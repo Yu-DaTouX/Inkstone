@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from 'react'
 import { create } from 'zustand'
+import { useShallow } from 'zustand/react/shallow'
 import type { LauncherAction, PanelMode, T3Surface } from '../components/right-panel/model'
 import { shortcutKeysText, shortcutOverridesFromSettings } from '../../app/shortcuts'
 import type { WorkspaceOwner } from '../../features/workbench/types'
@@ -99,20 +100,39 @@ function copyPathOf(surface: RightPanelSurface, done: string): void {
   )
 }
 
-export function useSurfaceLabelContext(owner: WorkspaceOwner | null): SurfaceLabelContext {
+const EMPTY_SUBAGENT_LABELS: Readonly<Record<string, string>> = {}
+
+export function useSurfaceLabelContext(owner: WorkspaceOwner | null, surfaces?: readonly RightPanelSurface[]): SurfaceLabelContext {
   const texts = usePanelTexts()
-  const subagents = useStore((state) => state.subagents)
+  const entry = useRightPanelEntry()
+  const activeSurfaces = surfaces ?? entry.surfaces
+  const openSubagentIds = useMemo(() => {
+    const ids: string[] = []
+    for (const surface of activeSurfaces) {
+      if (surface.kind === 'subagent') ids.push(surface.runId)
+    }
+    return ids.length ? ids : null
+  }, [activeSurfaces])
+  // 只订阅当前打开的子代理标签名，避免后台子代理流式增量更新触发右栏整棵子树重渲染
+  const subagentLabels = useStore(
+    useShallow((state): Readonly<Record<string, string>> => {
+      if (!openSubagentIds) return EMPTY_SUBAGENT_LABELS
+      const labels: Record<string, string> = {}
+      for (const runId of openSubagentIds) {
+        const run = state.subagents.find((item) => item.id === runId)
+        if (run) labels[runId] = subagentPaneName(run)
+      }
+      return labels
+    })
+  )
   const terminalLabel = useTerminalTabTitle(owner?.key ?? null)
   const blocked = !!owner && !owner.active
   const blockedKinds = useMemo(() => blockedKindsOf(blocked), [blocked])
   const toolLabel = useCallback((kind: PanelToolKind) => panelToolLabel(kind, texts.workbench), [texts])
   const pullRequestLabel = useCallback((number: number) => texts.panel.pullRequest(number), [texts])
   const subagentLabel = useCallback(
-    (runId: string) => {
-      const run = subagents.find((item) => item.id === runId)
-      return run ? subagentPaneName(run) : texts.panel.subagent
-    },
-    [subagents, texts]
+    (runId: string) => subagentLabels[runId] ?? texts.panel.subagent,
+    [subagentLabels, texts]
   )
   return useMemo(
     () => ({ toolLabel, pullRequestLabel, subagentLabel, terminalLabel, blockedKinds }),
@@ -125,7 +145,7 @@ export function useRightPanelAdapter(input: RightPanelAdapterInput): RightPanelA
   const entry = useRightPanelEntry()
   const width = useRightPanel((state) => state.width)
   const texts = usePanelTexts()
-  const labels = useSurfaceLabelContext(owner)
+  const labels = useSurfaceLabelContext(owner, entry.surfaces)
   const settings = useStore((state) => state.settings)
   const actions = useLauncherActions(owner, input.onPick)
   const menu = usePanelMenu()

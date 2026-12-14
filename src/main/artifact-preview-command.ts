@@ -35,7 +35,7 @@ interface PreviewVideoShots {
   samples: PreviewVideoSample[]
 }
 
-const LINT_NOTE = 'lint 是按 open-design 反 AI 套路规则对源码做的静态检查：[必须改] 和控制台错误同等对待，这一轮一并改掉；[建议改] 能顺手改就改。片段用来定位，确属误报时忽略。'
+const LINT_NOTE = ' lint 仅检查会被离线沙箱拦截的外部网络资源引用。'
 
 async function lintArtifactFile(htmlPath: string): Promise<ArtifactLintFinding[]> {
   try {
@@ -102,7 +102,7 @@ export async function runArtifactPreview(
           consoleErrors: result.consoleErrors.length,
           lint,
           ...(result.loadError ? { loadError: result.loadError } : {}),
-          note: `这是 hyperframes 视频合成，按合成画幅逐时间点 seek 后截图：默认取每个片段（每镜）的中点加结尾帧（总时长 - 0.001 秒），拼成一张总览图；用 read 打开总览图逐格检查：不空白、不重叠、文字没被裁掉、结尾那一帧不是黑屏，overflow 里列出的元素是包围盒超出画框的可见元素（超过 ${PREVIEW_VIDEO_OVERFLOW_SLACK_PX}px），有就回去改构图。想看别的时刻用 --at 1.5,4（秒，逗号分隔）覆盖默认时间点；consoleErrors 是页面控制台错误，有一个都得修。${lint.length ? LINT_NOTE : ''}`
+          note: `视频合成总览图：按合成画幅逐时间点 seek 后截图（默认取各片段中点与结尾帧 duration - 0.001s，最多 8 格）；可用 --at 1.5,4（秒，逗号分隔）指定采样时刻；overflow 为包围盒超出画框超过 ${PREVIEW_VIDEO_OVERFLOW_SLACK_PX}px 的可见元素，consoleErrors 为页面控制台报错数。${lint.length ? LINT_NOTE : ''}`
         }
       }
     }
@@ -114,7 +114,7 @@ export async function runArtifactPreview(
         consoleErrors: result.consoleErrors.length,
         lint,
         ...(result.loadError ? { loadError: result.loadError } : {}),
-        note: '每张截图是整页按屏拼成的拼版（从左到右、从上到下依次是第 1、2… 屏，灰色间隔分屏）；用 read 打开检查桌面和窄屏下的整页内容（页面只有一套配色时浅色、深色两组截图相同）；预览与砚内沙箱一致：同一文件夹里的相对路径 css/js/图片/字体能加载，网络资源和 fetch 都会被拦截。' + (lint.length ? LINT_NOTE : '')
+        note: '每张截图为整页按屏拼接的拼版（从左到右、从上到下依次为各屏，浅色/深色与桌面/窄屏组合）；预览与砚内离线沙箱一致，同目录相对路径资源可加载，外部网络资源与 fetch 会被拦截。' + (lint.length ? LINT_NOTE : '')
       }
     }
   } catch (error) {

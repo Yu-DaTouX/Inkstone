@@ -1470,6 +1470,26 @@ export async function runSubagentControllerTests(ok, SubagentController) {
     ok(!withPreview.onlyCommands.includes('artifact.attach'), 'artifact.attach 仍不给子代理', withPreview.onlyCommands.join(','))
     const both = subagentHostCommands({ previewHtml, readOnlyHost })
     ok(both.onlyCommands.includes('artifact.preview') && both.onlyCommands.includes('search.query'), '只读子代理有 previewHtml 时也含 artifact.preview', both.onlyCommands.join(','))
+    ok(!both.onlyCommands.includes('artifact.exportVideo') && !both.onlyCommands.includes('artifact.exportImage'), '未传导出器时不开导出命令', both.onlyCommands.join(','))
+
+    const videoExportCalls = []
+    const imageExportCalls = []
+    const withExports = subagentHostCommands({
+      previewHtml,
+      exportVideo: async (htmlPath, root, req) => {
+        videoExportCalls.push({ htmlPath, root, req })
+        return { path: join(root, 'demo.mp4'), frames: 30, fps: 30, width: 640, height: 360, duration: 1, bytes: 100, elapsedMs: 10 }
+      },
+      exportImage: async (htmlPath, root, req) => {
+        imageExportCalls.push({ htmlPath, root, req })
+        return { path: join(root, 'demo.png'), width: 640, height: 360, scale: 1, pixelWidth: 640, pixelHeight: 360, target: 'page', bytes: 50 }
+      }
+    })
+    ok(withExports.onlyCommands.includes('artifact.exportVideo') && withExports.onlyCommands.includes('artifact.exportImage'), '传导出器时白名单开放视频和图片导出', withExports.onlyCommands.join(','))
+    const exportedVideo = await withExports.handle('artifact.exportVideo', { path: 'artifacts/v.html', fps: 24 }, subagentCwd)
+    ok(videoExportCalls.length === 1 && videoExportCalls[0].root === subagentCwd && videoExportCalls[0].req.fps === 24 && exportedVideo?.summary?.frames === 30, '子代理可调用 artifact.exportVideo')
+    const exportedImage = await withExports.handle('artifact.exportImage', { path: 'artifacts/p.html' }, subagentCwd)
+    ok(imageExportCalls.length === 1 && imageExportCalls[0].root === subagentCwd && exportedImage?.summary?.target === 'page', '子代理可调用 artifact.exportImage')
 
     const summary = await withPreview.handle('artifact.preview', { path: 'artifacts/page.html' }, subagentCwd)
     ok(previewCalls.length === 1, 'artifact.preview 交给 previewHtml 渲染')

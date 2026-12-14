@@ -77,6 +77,7 @@ const VIEWPORTS = [
 const MAX_SCREENS = 4
 const SHEET_GAP = 16
 const SHEET_BG = [0x80, 0x80, 0x80, 0xff] as const
+const SHEET_BG_BYTES = Buffer.from(SHEET_BG)
 const SCROLL_SETTLE_MS = 180
 const SCREEN_SLACK = 48
 const TIMELINE_POLL_MS = 100
@@ -140,7 +141,7 @@ export function composeSheet(screens: NativeImage[], width: number, height: numb
   const sheetWidth = cols * width + (cols - 1) * SHEET_GAP
   const sheetHeight = rows * height + (rows - 1) * SHEET_GAP
   const sheet = Buffer.alloc(sheetWidth * sheetHeight * 4)
-  for (let i = 0; i < sheet.length; i += 4) sheet.set(SHEET_BG, i)
+  sheet.fill(SHEET_BG_BYTES)
   screens.forEach((screen, index) => {
     const sized = screen.getSize().width === width && screen.getSize().height === height ? screen : screen.resize({ width, height })
     const bitmap = sized.toBitmap()
@@ -205,7 +206,7 @@ export function composeVideoSheet(tiles: { image: NativeImage; label: string }[]
   const sheetWidth = cols * width + (cols - 1) * SHEET_GAP
   const sheetHeight = rows * height + (rows - 1) * SHEET_GAP
   const sheet = Buffer.alloc(sheetWidth * sheetHeight * 4)
-  for (let i = 0; i < sheet.length; i += 4) sheet.set(SHEET_BG, i)
+  sheet.fill(SHEET_BG_BYTES)
   tiles.forEach((tile, index) => {
     const sized = tile.image.getSize().width === width && tile.image.getSize().height === height ? tile.image : tile.image.resize({ width, height })
     const bitmap = sized.toBitmap()
@@ -303,6 +304,7 @@ async function captureVideoShots(input: {
     await writeFile(path, frame.toPNG())
     samples.push({ at: time, path, overflow, seeked })
     tiles.push({ image: frame, label: previewSampleLabel(time) })
+    await new Promise<void>((resolve) => setImmediate(resolve))
   }
   const sheetPath = join(dir, 'sheet.png')
   const sheet = composeVideoSheet(tiles, size.width, size.height, sheetColumns(tiles.length, size.width, size.height))

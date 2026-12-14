@@ -32,7 +32,11 @@ const exportStubs = {
             if (String(script).includes('data-composition-id')) return { id: 'c1', width: 640, height: 360, duration: 4, ready: true, clips: [] }
             return true
           },
-          capturePage: async () => ({ isEmpty: () => false, getSize: () => ({ width: 640, height: 360 }), toPNG: () => Buffer.from([1, 2, 3, 4]) })
+          capturePage: async () => ({
+            isEmpty: () => false,
+            getSize: () => ({ width: 640, height: 360 }),
+            toBitmap: () => Buffer.alloc(640 * 360 * 4)
+          })
         }
       }
       loadURL() { return Promise.resolve() }
@@ -169,7 +173,30 @@ try {
   }
 
   const again = await exportVideo({ htmlPath: join(dir, 'a.html'), root: dir, outPath: join(dir, 'out.mp4'), signal: AbortSignal.abort() }).catch((error) => error)
-  ok(again?.code === 'cancelled', '导出结束后忙标记已复位，已取消的信号直接 cancelled', again?.code)
+  ok(again?.code === 'cancelled', '导出结束后槽位已释放，已取消的信号直接 cancelled', again?.code)
+
+  // 并行导出、自动排队、排队期取消与同目标路径去重
+  {
+    const ve = globalThis.__ve
+    Object.assign(ve, { windows: [], children: [], kills: [], released: [], renames: [], unlinks: [], writes: 0, backpressure: true, order: [], prepares: 0 })
+    const c1 = new AbortController()
+    const c2 = new AbortController()
+    const c3 = new AbortController()
+    const p1 = exportVideo({ htmlPath: join(dir, 'a.html'), root: dir, outPath: join(dir, 'same.mp4'), signal: c1.signal })
+    const p2 = exportVideo({ htmlPath: join(dir, 'b.html'), root: dir, outPath: join(dir, 'same.mp4'), signal: c2.signal })
+    const p3 = exportVideo({ htmlPath: join(dir, 'c.html'), root: dir, outPath: join(dir, 'same.mp4'), signal: c3.signal })
+    ok(await wait(() => ve.children.length === 2), '两路导出可同时进入编码阶段', ve.children.length)
+    ok(ve.prepares === 2, '第 3 路在队列等待，不报错也不超并发上限', ve.prepares)
+    c3.abort()
+    const r3 = await p3.then(() => 'done', (error) => error.code)
+    ok(r3 === 'cancelled', '排队中的导出支持立即取消', r3)
+    const p4 = exportVideo({ htmlPath: join(dir, 'd.html'), root: dir, outPath: join(dir, 'same.mp4') })
+    ve.backpressure = false
+    for (const child of [...ve.children]) child.stdin.emit('drain')
+    const [r1, r2, r4] = await Promise.all([p1, p2, p4])
+    ok(r1.path !== r2.path, '并行导出指向同一输出路径时自动去重，不互相覆盖', [r1.path, r2.path])
+    ok(Boolean(r4.path) && ve.prepares === 3, '前两路结束后自动推进排队中的导出完成', { r4: r4.path, prepares: ve.prepares })
+  }
 
   const ipcOut = join(dir, 'video-export-ipc.mjs')
   await build({ entryPoints: ['src/main/ipc/video-export-ipc.ts'], outfile: ipcOut, bundle: true, platform: 'node', format: 'esm', plugins: [makePlugin(ipcStubs)], logLevel: 'silent' })
