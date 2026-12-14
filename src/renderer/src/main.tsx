@@ -20,6 +20,7 @@ import { installDeepLinkNavigation } from './features/deeplink/navigation'
 import { installBrowserPreloadRecovery } from './lib/preload-recovery'
 import { installIdlePrefetch } from './lib/idle-prefetch'
 import { installFrictionRecorder } from './features/friction/install'
+import { installErrorReporting } from './features/feedback/install'
 import { frameClockStatus, installFrameClock } from './lib/frame-clock'
 
 const root = document.getElementById('root')
@@ -48,6 +49,8 @@ if (probeMode) {
   window.__yanFrameClock = frameClockStatus
   window.__yanWorkflows = useWorkflows
 }
+
+installErrorReporting()
 
 startBoot()
 

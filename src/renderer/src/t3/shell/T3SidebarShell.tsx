@@ -15,6 +15,8 @@ import type { PressEvent } from 'react-aria-components'
 import { shortcutKeysText, shortcutOverridesFromSettings } from '../../app/shortcuts'
 import { v3Text } from '../../app/v3-text'
 import { useI18n, useT } from '../../i18n'
+import { openFeedback } from '../../features/feedback/feedback-store'
+import { feedbackText } from '../../features/feedback/feedback-text'
 import { useStore } from '../../state/store'
 import { useUiV3 } from '../../state/ui-v3'
 import { refreshGithubAccount, useGithubAccount } from '../../state/github-account'
@@ -583,6 +585,8 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
       >
         <SidebarChromeHeader
           toggleLabel={closeLabel}
+          homeLabel={feedbackText(lang).brandLabel}
+          onHome={openFeedback}
           leading={onClose ? <span className="t3-sidebar-shell__toggle-slot" aria-hidden /> : null}
         />
 

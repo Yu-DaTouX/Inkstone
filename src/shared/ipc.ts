@@ -747,6 +747,7 @@ export interface AppSettings {
   streamPlanCard?: boolean
   smoothText?: boolean
   frictionRecorder?: boolean
+  telemetry?: boolean
   usageCurrency?: import('./currency').UsageCurrencySettings
   remoteAccess?: import('./remote-protocol').RemoteAccessSettings
   voiceInput?: import('./voice-input').VoiceInputSettings
@@ -1791,6 +1792,12 @@ export interface YanBridge {
   friction: {
     capture(request: import('./friction').FrictionCaptureRequest): Promise<import('./friction').FrictionCaptureResult>
     openFolder(): Promise<string>
+  }
+
+  telemetry: {
+    status(): Promise<import('./telemetry').TelemetryStatus>
+    reportError(report: import('./telemetry').TelemetryRendererError): Promise<void>
+    feedback(request: import('./telemetry').TelemetryFeedbackRequest): Promise<import('./telemetry').TelemetryFeedbackResult>
   }
 
   htmlEdit: {

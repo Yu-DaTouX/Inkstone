@@ -19,6 +19,7 @@ import {
   SettingsValue
 } from '../coss/kit'
 import { FrictionSetting } from '../../friction/FrictionSetting'
+import { TelemetrySetting } from '../../feedback/TelemetrySetting'
 import { LoginStartupSetting } from './LoginStartupSetting'
 
 const PHASE_TEXT: Record<AppUpdateStatus['phase'], keyof GeneralText> = {
@@ -312,6 +313,7 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
           />
         ) : null}
         <FrictionSetting />
+        <TelemetrySetting />
       </SettingsCard>
 
       <SettingsConfirm

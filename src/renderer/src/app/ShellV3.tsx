@@ -19,6 +19,8 @@ import { startRunSync } from '../state/runs-v3'
 import { useCurrentRunsSeen } from '../state/use-current-runs-seen'
 import type { RunSnapshot } from '../../../shared/runs'
 import { WhatsNewDialog } from '../features/update/WhatsNewDialog'
+import { FeedbackDialog } from '../features/feedback/FeedbackDialog'
+import { FeedbackCoachmark } from '../features/feedback/FeedbackCoachmark'
 import { Sidebar } from '../features/sidebar/Sidebar'
 import { SessionDragLayer } from '../features/sidebar/SessionDragLayer'
 import { SplitDropLayer } from '../features/split/SplitDropLayer'
@@ -702,6 +704,8 @@ export default function ShellV3(): ReactElement {
       <SessionSwitcher control={sessionSwitcher} />
       <LiveAnnouncer />
       <WhatsNewDialog />
+      <FeedbackDialog />
+      <FeedbackCoachmark suppressed={onboardingOpen} />
       <SettingsPanelV3 onShowOnboarding={() => setOnboardingOpen(true)} />
       {onboardingOpen ? (
         <Suspense fallback={null}>

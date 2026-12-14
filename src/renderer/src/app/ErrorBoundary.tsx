@@ -2,6 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { useI18n } from '../i18n'
 import { Button } from '../ui'
 import { isStaleChunkError } from '../lib/preload-recovery'
+import { reportRendererError } from '../features/feedback/install'
 
 interface Props {
   children: ReactNode
@@ -20,6 +21,7 @@ export class V3ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error('[v3-shell] 渲染异常', error, info.componentStack)
+    reportRendererError(error)
   }
 
   render(): ReactNode {

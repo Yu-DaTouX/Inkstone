@@ -225,6 +225,12 @@ const api: YanBridge = {
     openFolder: () => invoke(FRICTION_OPEN_CHANNEL)
   },
 
+  telemetry: {
+    status: () => invoke('yan:telemetry:status'),
+    reportError: (report) => invoke('yan:telemetry:reportError', report),
+    feedback: (request) => invoke('yan:telemetry:feedback', request)
+  },
+
   htmlEdit: {
     apply: (request) => invoke(HTML_EDIT_APPLY_CHANNEL, request),
     undo: (request) => invoke(HTML_EDIT_UNDO_CHANNEL, request)

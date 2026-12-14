@@ -82,6 +82,7 @@ export type IpcChannelMap = AdaptedChannels
   & BridgeChannels<B['plugins'], 'yan:plugins'>
   & BridgeChannels<B['canvas'], 'yan:canvas'>
   & BridgeChannels<B['friction'], 'yan:friction'>
+  & BridgeChannels<B['telemetry'], 'yan:telemetry'>
   & BridgeChannels<B['htmlEdit'], 'yan:htmlEdit'>
   & BridgeChannels<B['videoExport'], 'yan:videoExport'>
   & BridgeChannels<B['searchOps'], 'yan:searchOps'>

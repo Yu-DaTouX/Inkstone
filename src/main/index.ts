@@ -117,6 +117,8 @@ import { registerSessionTransferIpc } from './ipc/session-transfer-ipc'
 import { registerCheckpointIpc } from './ipc/checkpoint-ipc'
 import { registerCanvasCaptureIpc } from './ipc/canvas-capture-ipc'
 import { registerFrictionIpc } from './ipc/friction-ipc'
+import { registerTelemetryIpc } from './ipc/telemetry-ipc'
+import { startTelemetry, telemetryAvailable } from './telemetry'
 import { registerHtmlEditIpc } from './ipc/html-edit-ipc'
 import { registerVideoExportIpc } from './ipc/video-export-ipc'
 import { startDataMaintenance } from './data-maintenance'
@@ -308,10 +310,14 @@ logAppStartup({
 if (ELECTRON_CRASH_DUMPS_DIR) {
   app.setPath('crashDumps', ELECTRON_CRASH_DUMPS_DIR)
 }
-try {
-  crashReporter.start({ uploadToServer: false, compress: true })
-} catch (error) {
-  reportMainError('crash-reporter', error)
+startTelemetry({ dataDir: YAN_DIR, isEnabled: async () => (await getSettings()).telemetry !== false })
+// 遥测启动时由 Sentry 接管 crashReporter 并上传转储；未启动（开发版或 YAN_TELEMETRY=0）时仍只在本机保留。
+if (!telemetryAvailable()) {
+  try {
+    crashReporter.start({ uploadToServer: false, compress: true })
+  } catch (error) {
+    reportMainError('crash-reporter', error)
+  }
 }
 if (DOWNLOADS_DIR) {
   app.setPath('downloads', DOWNLOADS_DIR)
@@ -2533,6 +2539,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
   })
   registerCanvasCaptureIpc(ipc)
   registerFrictionIpc(ipc)
+  registerTelemetryIpc(ipc)
   registerHtmlEditIpc(ipc, { resolveFileContext })
   registerVideoExportIpc(ipc, { resolveFileContext })
   registerSourcesIpc(ipc)

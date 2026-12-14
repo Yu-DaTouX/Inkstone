@@ -80,7 +80,8 @@ export default defineConfig({
           'tar',
           'electron-updater',
           'proper-lockfile',
-          'ws'
+          'ws',
+          '@sentry/electron'
         ]
       })
     ],

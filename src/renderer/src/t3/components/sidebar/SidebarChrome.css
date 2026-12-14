@@ -70,6 +70,10 @@
   }
   .t3-sidebar-brand--link {
     cursor: pointer;
+    -webkit-app-region: no-drag;
+  }
+  .t3-sidebar-brand--link:hover {
+    background: color-mix(in srgb, currentcolor 7%, transparent);
   }
   .t3-sidebar-brand__label {
     display: inline-flex;

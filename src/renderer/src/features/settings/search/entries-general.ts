@@ -87,6 +87,7 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'about-repository', section: 'about', zh: '开源与仓库', en: 'Open source & repository', keywords: ['GitHub', '主页', '源码', 'repository'], more: true },
   { id: 'about-logs', section: 'about', zh: '运行日志', en: 'Logs', keywords: ['日志', 'log', '排查', '反馈', '报错', 'diagnostics'], more: true },
   { id: 'about-friction', section: 'about', zh: '记录界面问题', en: 'Record UI friction', keywords: ['录制', '回放', '反馈', 'bug', 'rrweb', 'replay', 'Ctrl+Alt+F'] },
+  { id: 'about-telemetry', section: 'about', zh: '发送诊断数据', en: 'Send diagnostics', keywords: ['遥测', '隐私', '崩溃', '报错', 'telemetry', 'privacy', 'crash', 'Sentry'], more: true },
   { id: 'about-pi-redetect', section: 'about', zh: 'Agent 内核（pi）', en: 'Agent runtime (pi)', keywords: ['重新检测', 're-detect', 'pi', '内核', 'runtime'], more: true },
   { id: 'about-onboarding', section: 'about', zh: '重新查看引导', en: 'Replay setup', keywords: ['首次引导', '新手引导', 'onboarding'], more: true }
 ]
