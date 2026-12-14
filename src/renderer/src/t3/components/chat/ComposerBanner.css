@@ -285,7 +285,4 @@
     backdrop-filter: none;
     mask-image: none;
   }
-  .t3-frame__form:has(> .t3-banner-dock [data-composer-banner-surface="attached"]) > .t3-banner-dock .t3-banner-surface::before {
-    background: linear-gradient(var(--chat-composer-attached-tint), var(--chat-composer-attached-tint)), color-mix(in oklab, var(--sunken) 45%, transparent);
-  }
 }
