@@ -4082,10 +4082,11 @@ export class AgentController extends EventEmitter {
   }
 
   async setThinking(level: string): Promise<{ ok: boolean; error?: string }> {
-    const antigravity = this.acp.connection
+    // 同一会话的 Antigravity 连接会在首次拉起进程或重连时整体替换，只按会话比对，不按对象身份
+    const antigravity = this.acp.connection?.sessionId
     return this.enqueueCapabilityChange(async () => {
       if (!this.rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
-      if (antigravity !== this.acp.connection) return { ok: false, error: GENERATION_MISMATCH_ERROR }
+      if (antigravity !== this.acp.connection?.sessionId) return { ok: false, error: GENERATION_MISMATCH_ERROR }
       if (this.acp.connection) return this.withOperation('reload', undefined, () => this.acp.updateConfig('thinking', level))
       if (this.executionActive()) return this.applyWhileRunning({ thinkingLevel: level })
       const res = await this.rpc.command('set_thinking_level', { level })

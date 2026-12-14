@@ -13,6 +13,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { runSuite } from './lib/test-suite.mjs'
 import { agentTestBuildOptions } from './lib/agent-test-bundle.mjs'
 import { testModulePlugin } from './lib/test-module-stubs.mjs'
+import { viteGlobShim } from './lib/vite-glob-shim.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { ANTIGRAVITY_DEFAULT_MODE, ANTIGRAVITY_QUOTA_REFRESH_MS, ANTIGRAVITY_QUOTA_STALE_MS } = await compile('src/shared/antigravity.ts')
@@ -145,7 +146,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       contents: "export * from './src/renderer/src/features/workbench/AntigravityQuota'; export { I18nProvider } from './src/renderer/src/i18n';",
       resolveDir: resolve('.')
     },
-    jsx: 'automatic', loader: { '.css': 'empty' }, packages: 'external'
+    jsx: 'automatic', loader: { '.css': 'empty' }, packages: 'external', plugins: [viteGlobShim()]
   })
   const now = new Date(2026, 10, 22, 13, 30, 0)
   const today = new Date(2026, 10, 22, 17, 28, 0)
@@ -1882,6 +1883,42 @@ await runSuite(import.meta.url, async (ok, compile) => {
     } finally {
       await child.close()
     }
+  }
+
+  {
+    const { AgentController } = await compile('src/main/agent.ts', agentTestBuildOptions)
+    const ctl = new AgentController({ cwd, push: () => {} })
+    const sessionId = randomUUID()
+    ctl.state = { sessionId, cwd, isStreaming: false, autoCompactionEnabled: false }
+    ctl.rpc = { running: true, command: async () => ({ success: true }) }
+    const thinking = { current: 'low', options: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }] }
+    const placeholder = { sessionId, model: { id: 'flash', name: 'Flash', provider: 'antigravity' }, thinking, hasContext: false }
+    const applied = []
+    ctl.acp.updateConfig = async (kind, value) => { applied.push(`${kind}:${value}`); return { ok: true } }
+    const holdQueue = () => {
+      let release
+      ctl.capabilityChangeTail = new Promise((resolve) => { release = resolve })
+      return () => release()
+    }
+
+    ctl.acp.connection = placeholder
+    let release = holdQueue()
+    const changed = ctl.setThinking('high')
+    const modeChanged = ctl.acp.setMode('auto')
+    ctl.acp.connection = { ...placeholder, session: {}, hasContext: true }
+    release()
+    assert.deepEqual(await changed, { ok: true })
+    assert.deepEqual(await modeChanged, { ok: true })
+    assert.deepEqual(applied, ['thinking:high', 'mode:auto'])
+
+    ctl.acp.connection = placeholder
+    release = holdQueue()
+    const left = ctl.setThinking('high')
+    ctl.acp.connection = undefined
+    release()
+    assert.equal((await left).ok, false)
+    assert.deepEqual(applied, ['thinking:high', 'mode:auto'])
+    ok(true, '同一会话的 Antigravity 连接在排队期间被替换（首次拉起/重连）时仍应用思考档与权限档，离开 Antigravity 后才拒绝')
   }
 
   {

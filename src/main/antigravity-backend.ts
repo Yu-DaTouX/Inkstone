@@ -1670,7 +1670,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
     const connection = this.connection
     if (!connection || !isAntigravityMode(mode)) return { ok: false, error: pick('这不是可用的 Antigravity 权限档。', 'This is not an available Antigravity permission mode.') }
     return this.host.enqueueCapabilityChange(() => this.host.withOperation('reload', undefined, () => {
-      if (connection !== this.connection) return Promise.resolve({ ok: false, error: GENERATION_MISMATCH_ERROR })
+      if (connection.sessionId !== this.connection?.sessionId) return Promise.resolve({ ok: false, error: GENERATION_MISMATCH_ERROR })
       return this.updateConfig('mode', mode)
     }))
   }
