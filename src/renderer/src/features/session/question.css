@@ -61,7 +61,7 @@
   .v3-qrow-time {font-size: var(--t-footnote); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
   .v3-qrow > .v3-step-head:is(:hover, :focus-within) .v3-qrow-time { opacity: 1; }
 
-  .v3-qrow-detail { display: flex; flex-direction: column; gap: var(--s-10); min-width: 0; margin: var(--s-2) 0 var(--s-6); padding-left: calc(13px + var(--s-6)); color: var(--fg2); font-size: var(--t-body); line-height: var(--t-body-lh); }
+  .v3-qrow-detail { display: flex; flex-direction: column; gap: var(--s-10); min-width: 0; margin: var(--s-2) 0 var(--s-6); padding-left: calc(var(--s-6) + 13px + var(--s-6)); color: var(--fg2); font-size: var(--t-body); line-height: var(--t-body-lh); }
   .v3-qrow-item { display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; }
   .v3-qrow-header { color: var(--fg3); font-size: var(--t-footnote); line-height: var(--t-footnote-lh); }
   .v3-qrow-question { margin: 0; color: var(--fg2); white-space: pre-wrap; overflow-wrap: anywhere; }

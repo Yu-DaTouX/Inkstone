@@ -34,7 +34,12 @@
   .t3-frame__form:has(> .t3-banner-dock [data-composer-banner-surface="attached"])::before {
     z-index: -1;
     border-radius: inherit;
+    background: linear-gradient(color-mix(in oklab, var(--sunken) 45%, transparent), color-mix(in oklab, var(--sunken) 45%, transparent)), var(--glass-noise-image), color-mix(in oklab, var(--chat-composer-glass-surface) var(--glass-opacity), transparent);
     box-shadow: inset 0 0 0 var(--hair, 1px) var(--line);
+  }
+  /* The tray floor runs under the composer, so its rounded top corners sit on the same floor as the dock. */
+  .t3-frame__form:has(> .t3-banner-dock [data-composer-banner-surface="attached"]) .t3-composer-main {
+    background: color-mix(in oklab, var(--chat-composer-glass-surface) var(--glass-opacity), transparent);
   }
   .t3-composer-shell:has([data-composer-banner-surface="attached"])::before,
   .t3-composer-shell[data-context-row]::before {
