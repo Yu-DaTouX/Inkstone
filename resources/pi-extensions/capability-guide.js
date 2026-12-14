@@ -35,7 +35,7 @@ export function capabilityGuide(tools = false, { codemode = true, phoneTools = f
 
 export const CAPABILITY_GUIDE = capabilityGuide(false)
 
-export const VISUAL_ANSWER_GUIDE = 'For clearer comparisons, trends or flows, read visual-answer first. Embed 1–2 fenced yan-* or mermaid blocks without repetition. Charts and stat blocks must cite sources for all numbers. Keep change lists and test results as text.'
+export const VISUAL_ANSWER_GUIDE = 'Only when a chart or diagram clearly beats plain text (and brevity or plain text was not asked), read visual-answer first and embed 1–2 fenced yan-* or mermaid blocks without repetition. Charts and stat blocks must cite sources for all numbers. Keep code audits, change lists and test results as text.'
 export const VISUAL_ANSWER_DISABLED_GUIDE = 'Visual blocks (`yan-*`, `mermaid`) are turned off in settings; use only if explicitly asked.'
 const VISUAL_SECTION = 'inkstone_visual_answer'
 

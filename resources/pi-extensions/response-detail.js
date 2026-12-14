@@ -17,9 +17,9 @@ function responseDetail() {
   }
 }
 
-const SCOPE = 'Keep task scope unchanged. Include errors, blockers and user decisions.'
+const SCOPE = 'Keep task scope and tool calls unchanged. Include errors, blockers and user decisions.'
 const BRIEF = `BRIEF: Keep the main result, bold points and essential evidence. ${SCOPE}`
-const DETAILED = `DETAILED: Override brevity. Follow the result with *supporting detail* on trade-offs, key steps, useful examples and limits. ${SCOPE}`
+const DETAILED = `DETAILED: Unless the user asks for brevity, follow the result with *supporting detail* on trade-offs, key steps, useful examples and limits from evidence already gathered. ${SCOPE}`
 
 export default function responseDetailExtension(pi) {
   pi.on('before_agent_start', (event) => {

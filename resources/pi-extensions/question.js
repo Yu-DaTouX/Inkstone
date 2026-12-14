@@ -66,7 +66,7 @@ function secretNotice(names) {
 const QUESTION_TOOL = {
   name: 'question',
   label: 'Question',
-  description: 'Ask the user and wait. options: <=3 choices; fields: 1-5 form inputs instead of options; neither: free text.',
+  description: 'Ask user and wait: options (<=3 choices), fields (1-5 form), or neither (free text).',
   parameters: {
     type: 'object',
     properties: {
@@ -74,17 +74,17 @@ const QUESTION_TOOL = {
       options: { type: 'array', items: { type: 'string', maxLength: 500 }, maxItems: 3 },
       fields: {
         type: 'array',
-        description: 'Use kind "secret" for passwords/tokens/keys (hidden from you; exposed to later shell calls as $YAN_SECRET_<NAME>).',
+        description: 'kind "secret" hides value and sets shell env $YAN_SECRET_<NAME>.',
         maxItems: 5,
         items: {
           type: 'object',
           properties: {
-            name: { type: 'string', maxLength: 40, description: 'Unique id: ASCII letter, then letters/digits/_/-.' },
+            name: { type: 'string', maxLength: 40, description: 'Id: [A-Za-z][A-Za-z0-9_-]*' },
             label: { type: 'string', maxLength: 200 },
             kind: { type: 'string', enum: FIELD_KINDS },
-            options: { type: 'array', items: { type: 'string', maxLength: 80 }, description: 'Required for choice (2-3) and multi (2-6); ignored for other kinds.' },
-            min: { type: 'number', description: 'Required for range, optional for number.' },
-            max: { type: 'number', description: 'Required for range, optional for number.' },
+            options: { type: 'array', items: { type: 'string', maxLength: 80 }, description: 'Required for choice(2-3)/multi(2-6), ignored for other kinds.' },
+            min: { type: 'number', description: 'Required for range, optional for number (min/max).' },
+            max: { type: 'number' },
             step: { type: 'number' },
             optional: { type: 'boolean' }
           },
