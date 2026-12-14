@@ -39,7 +39,7 @@ function QuestionRow({ call, testId }: { call: UIToolCall; testId: string }): JS
       <CollapsibleHeader
         className="v3-step-head"
         size="compact"
-        chevron="start"
+        chevron="none"
         rowHover
         icon={<Icon name={model.state === 'failed' ? 'warn' : 'message'} size={13} />}
         accessory={at ? <CardTime at={at} className="v3-qrow-time" /> : undefined}
