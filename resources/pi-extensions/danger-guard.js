@@ -755,8 +755,39 @@ function removalTargets(segment, cmd) {
   return []
 }
 
+// 仅在扫描副本里展开开头的 Git Bash 临时目录赋值，不运行命令替换。
+// 限制为顺序执行的简单命令；遇到可能改变 shell 状态的语句就停止推断。
+function resolveTempPaths(command, dialect) {
+  if (dialect !== 'posix' || !process.env.TEMP || !String(command).includes('cygpath')) return command
+  const parts = splitSegments(command)
+  const first = parts[0]
+  const assignment = /^([A-Za-z_]\w*)=\$\(cygpath\s+-m\s+"\$TEMP"\)((?:\/[\w-][\w.-]*)+)$/.exec(first.text.trim())
+  if (!assignment || ![';', '\n', '&&'].includes(first.sep)) return command
+  const [, name, suffix] = assignment
+  const temp = process.env.TEMP.replace(/\\/g, '/').replace(/\/+$/, '')
+  if (!/^(?:[a-z]:)?\/[\p{L}\p{N}_ ./-]+$/iu.test(temp)) return command
+  if (/^(?:_|PWD|HOME|TEMP|TMP|TMPDIR|IFS|RANDOM|SRANDOM|SECONDS|UID|EUID|BASH\w*|LINENO|EPOCH\w*)$/i.test(name)) return command
+  const root = temp + suffix
+  for (let i = 1; i < parts.length; i++) {
+    const part = parts[i]
+    const segment = part.text.trim()
+    if (!segment || segment === ')') continue
+    // splitSegments 在 2>&1 的 & 处分段。
+    if (segment === '1' && parts[i - 1].sep === '&' && parts[i - 1].text.endsWith('2>')) continue
+    if (!/^\(?\s*(?:rm|mkdir|touch|echo|sleep|pwsh|node|env)\s/.test(segment) || /['`]|\$[({[]|<<|\\\n/.test(segment)) break
+    const paths = /^(?:rm|mkdir|touch)\s/.test(segment)
+    part.text = part.text.replace(/(^|\s)"\$([A-Za-z_]\w*)((?:\/[\w-][\w.-]*)*)"(?:\/\{([\w-]+(?:,[\w-]+)+)\})?(?=\s|$)/g, (word, space, variable, path, list, offset) => {
+      if (variable !== name || (!paths && !/>\s*$/.test(part.text.slice(0, offset)))) return word
+      if (list && /^mkdir\s/.test(segment)) return space + list.split(',').map((child) => `"${root}${path}/${child}"`).join(' ')
+      return path && !list ? `${space}"${root}${path}"` : word
+    })
+  }
+  return parts.map(({ text, sep }) => text + sep).join('')
+}
+
 // 跟随 cd 判断：递归删除或移动的对象是项目目录本身或它的上级时，整个项目会从原处消失
 function projectRootRemovals(command, cwd, depth = 0, scope, dialect = 'posix') {
+  if (depth === 0) command = resolveTempPaths(command, dialect)
   const root = canonicalRoot(String(cwd || process.cwd()))
   const out = []
   let base = scope ? scope.base : root
@@ -1060,6 +1091,7 @@ function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix') {
   if (depth < MAX_SHELL_DEPTH) {
     for (const inner of substitutions(command)) scanCritical(inner, reasons, depth + 1, cwd, start, dialect)
   }
+  if (depth === 0) command = resolveTempPaths(command, dialect)
   const vars = assignedVariables(command)
   let base = start
   for (const { text: segment, upstream } of pipedSegments(command)) {
@@ -2033,6 +2065,7 @@ export function shellWrites(command, cwd, depth = 0, scope, dialect = 'posix') {
   const out = []
   let base = scope ? scope.base : canonicalRoot(String(cwd || process.cwd()))
   const vars = scope?.vars ?? new Map()
+  if (depth === 0) command = resolveTempPaths(command, dialect)
   const parts = splitSegments(String(command ?? '').replace(/>\|/g, '>'), dialect)
   parts.forEach((part, index) => {
     const segment = part.text.replace(/^\s*[({]+/, '')

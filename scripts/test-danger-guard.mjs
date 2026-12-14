@@ -6,8 +6,50 @@ import { runSuite } from './lib/test-suite.mjs'
 await runSuite(import.meta.url, async (ok) => {
   const mod = await import('../resources/pi-extensions/danger-guard.js')
   runDangerGuardTests(ok, mod)
+  runTempPathTests(ok, mod)
   await runApprovalBindingTests(ok, mod)
 })
+
+function runTempPathTests(ok, { criticalDanger, detectDanger, outsideWrites, shellWrites }) {
+  const saved = process.env.TEMP
+  try {
+    process.env.TEMP = tmpdir()
+    const cwd = 'C:/proj'
+    const critical = (command) => criticalDanger('bash', { command }, cwd)
+    const outside = (command) => outsideWrites('bash', { command }, cwd, { outsideWrites: true })
+    const command = String.raw`SB=$(cygpath -m "$TEMP")/yan-wt-verify; pwsh -NoProfile -File "$SB/cleanup.ps1"; sleep 1; rm -rf "$SB/userData" "$SB/sessions" "$SB/data"; mkdir -p "$SB"/{userData,sessions,data}
+echo "{ \"cwd\": \"$SB/repo\", \"lang\": \"zh-CN\" }" > "$SB/data/desktop.json"
+(node "$SB/fake.mjs" > "$SB/fake.log" 2>&1 &)
+(env -u ELECTRON_RUN_AS_NODE YAN_USER_DATA="$SB/userData" YAN_SESSIONS_DIR="$SB/sessions" YAN_DATA_DIR="$SB/data" YAN_PI_DIR="$SB/pi" YAN_DOWNLOADS_DIR="$SB/userData/dl" node_modules/electron/dist/electron.exe . --remote-debugging-port=9339 > "$SB/app.log" 2>&1 &)
+sleep 10; cat "$SB/app.log" | grep -v deprecated | head -30`
+    ok(!critical(command).length && !detectDanger('bash', { command }, cwd).length && !outside(command).length, 'Git Bash 临时沙箱的清理、建目录和重定向不误报')
+    const writes = shellWrites(command, cwd)
+    ok(writes.length === 9 && writes.every(({ target }) => target?.includes('/yan-wt-verify/')), '全部写入仍被检查，保留沙箱目录层级')
+    const prefix = 'BOX=$(cygpath -m "$TEMP")/other-test; '
+    const remove = 'rm -rf "$BOX/data"'
+    ok(!critical(prefix + remove).length, '不依赖特定的变量名和目录名')
+    ok(outside('RANDOM=$(cygpath -m "$TEMP")/test; echo hi > "$RANDOM/log"').length > 0, '不把 Bash 动态变量当作固定目录')
+    ok(detectDanger('bash', { command: prefix + remove }, `${tmpdir()}/other-test/data`).length > 0, '项目本身在沙箱内时仍拦截项目根删除')
+    for (const script of [
+      remove + '; ' + prefix,
+      prefix + 'unset BOX; ' + remove,
+      prefix + 'printf -v BOX ""; ' + remove,
+      prefix + 'rm -rf "$box/data"',
+      prefix + 'rm -rf /data',
+      'BOX=$(other -m "$TEMP")/other-test; ' + remove,
+      'BOX=$(cygpath -m "$TEMP")/../escape; ' + remove
+    ]) ok(critical(script).length > 0, '不能用临时目录赋值掩盖关键删除：' + script)
+    for (const script of [
+      'echo hi > "$BOX/../../escape"',
+      'mkdir -p "$BOX"/{good,../escape}',
+      'echo hi > D:/other/log',
+      'unset BOX; echo hi > "$BOX/log"'
+    ]) ok(outside(prefix + script).length > 0, '项目外或不确定的写入仍需审批：' + script)
+  } finally {
+    if (saved === undefined) delete process.env.TEMP
+    else process.env.TEMP = saved
+  }
+}
 
 function runDriveRootTests(ok, mod) {
   if (process.platform !== 'win32') return
