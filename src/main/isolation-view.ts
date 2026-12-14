@@ -50,7 +50,7 @@ export interface IsolationView {
   initialize(): Promise<void>
   scheduleRefresh(): void
   discardUnused(): Promise<void>
-  openWorktree(cwd: string): Promise<OpenedWorktree | { ok: false; error: string }>
+  openWorktree(cwd: string, onCheckout?: (branch: string) => void): Promise<OpenedWorktree | { ok: false; error: string }>
   worktrees(): Promise<{ cwd: string; branch: string }[]>
   recordFor(cwd: string): Promise<AutoIsolationRecord | null>
   bindSession(cwd: string, sessionId: string): Promise<void>
@@ -146,8 +146,8 @@ export function createIsolationView(port: IsolationViewPort): IsolationView {
     },
     scheduleRefresh,
     discardUnused,
-    openWorktree: async (cwd) => {
-      const outcome = await isolateCwdForConflict(cwd)
+    openWorktree: async (cwd, onCheckout) => {
+      const outcome = await isolateCwdForConflict(cwd, { onCheckout })
       if (!outcome.ok) return { ok: false, error: outcome.reason }
       await store.add(outcome.record).catch(() => undefined)
       const target = isolatedSessionCwd(outcome.record)

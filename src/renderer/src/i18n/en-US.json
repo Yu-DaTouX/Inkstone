@@ -205,7 +205,7 @@
   "chat.worktreeSetup.step.repo": "Resolve repository and base branch",
   "chat.worktreeSetup.step.checkout": "Check out files",
   "chat.worktreeSetup.step.start": "Start session",
-  "chat.worktreeSetup.details": "Details",
+  "chat.worktreeSetup.running": "Creating worktree",
   "chat.worktreeSetup.branch": "Branch",
   "chat.worktreeSetup.base": "Based on",
   "chat.worktreeSetup.path": "Location",

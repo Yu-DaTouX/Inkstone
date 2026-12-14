@@ -1277,7 +1277,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
             ) : (
               <div key={`${identity}|${turnKey(item.id)}`} data-row={index} className={`v3-stream-row${index === 0 ? ' v3-stream-row--head' : ''}${index === frame.renderTurns.length - 1 ? ' v3-stream-row--tail' : ''}`}>
                 {isPending(item) ? <PendingRunNotice /> : <TurnView turn={item} toolTarget={locatedTool?.identity === identity && locatedTool.turnId === item.id ? locatedTool : null} sessionId={view.sessionId} rewindOwner={rewindOwner} branchPager={frame.branchPager} subagentScope={frame.subagentScope} readOnly={readOnly} streaming={item.kind === 'assistant' && item.streaming} tail={item === frame.renderTurns.at(-1)} answer={frame.answers.get(item.id)} outcome={frame.outcomes.get(item.id)} />}
-                {index === 0 && !isPending(item) && item.kind === 'user' ? <WorktreeSetupCard sessionId={view.sessionId} /> : null}
+                {index === 0 && !isPending(item) && item.kind === 'user' ? <WorktreeSetupCard sessionId={view.sessionId} messageId={item.id} /> : null}
               </div>
             )}
           </VList>
@@ -1290,7 +1290,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
                   : (
                     <Fragment key={`${identity}|${turnKey(item.id)}`}>
                       <TurnView turn={item} toolTarget={locatedTool?.identity === identity && locatedTool.turnId === item.id ? locatedTool : null} sessionId={view.sessionId} rewindOwner={rewindOwner} branchPager={frame.branchPager} subagentScope={frame.subagentScope} readOnly={readOnly} streaming={item.kind === 'assistant' && item.streaming} tail={item === frame.renderTurns.at(-1)} answer={frame.answers.get(item.id)} outcome={frame.outcomes.get(item.id)} />
-                      {index === 0 && item.kind === 'user' ? <WorktreeSetupCard sessionId={view.sessionId} /> : null}
+                      {index === 0 && item.kind === 'user' ? <WorktreeSetupCard sessionId={view.sessionId} messageId={item.id} /> : null}
                     </Fragment>
                   )
               )}

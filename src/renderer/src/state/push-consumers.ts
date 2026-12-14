@@ -6,6 +6,7 @@ import { isNativeMcpActionResult, isNativeMcpSignInPrompt, isNativeMcpStatus } f
 import { noteTerminalAgent } from '../features/terminal/terminal-agent-activity'
 import { useTerminalJobs } from './terminal-jobs'
 import { useWorkflows } from './workflows'
+import { advanceWorktreeLaunch } from './worktree-setups'
 import { mergeSubagentRunPush } from '../../../shared/subagent-push'
 
 export interface PushContext {
@@ -309,6 +310,9 @@ export function consumeTaskStatePush(m: MainPush, _s: Store, ctx: PushContext): 
     case 'git-install':
       set({ gitInstall: m.payload })
       if (m.payload.phase === 'done') set({ notices: _s.notices.filter((n) => n.id !== 'git-install') })
+      break
+    case 'worktree-setup':
+      advanceWorktreeLaunch(m.payload)
       break
     case 'approval-close':
       set({ approvals: _s.approvals.filter((item) => item.id !== m.payload.id) })

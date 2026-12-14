@@ -6,6 +6,8 @@ import { composerDraftForView, composerDraftKey, composerSubmitIdentity, type Co
 import { sessionSettingsPending, sessionSettingsSettled } from '../../state/session-setting-changes'
 import { expectedRuntimeFor } from '../../state/slices/runtime'
 import { useStore } from '../../state/store'
+import type { SubmittingMessage } from '../../state/submitting-messages'
+import { beginWorktreeLaunch, endWorktreeLaunch, settleWorktreeLaunch } from '../../state/worktree-setups'
 import { loadDraft, restoreDraft, saveDraft } from './draft-store'
 
 const useIntent = create<{ runId: string | null; starting: Record<string, number> }>(() => ({ runId: null, starting: {} }))
@@ -76,8 +78,14 @@ export async function inheritAntigravitySelection(selection: InheritedSelection,
 
 export type WorktreeOutcome =
   | { kind: 'none' }
-  | { kind: 'failed' }
-  | { kind: 'created'; identity: ComposerSubmitIdentity; expected: ExpectedRuntimeOwner; shown: () => boolean; origin: ComposerSubmitIdentity; originRunId: string | null }
+  | { kind: 'failed'; restored?: boolean }
+  | { kind: 'created'; identity: ComposerSubmitIdentity; expected: ExpectedRuntimeOwner; shown: () => boolean; origin: ComposerSubmitIdentity; originRunId: string | null; handoff: () => void }
+
+export interface WorktreeLaunchInput {
+  text: string
+  images?: { data: string; mimeType: string }[]
+  onStart: () => void
+}
 
 const NONE: WorktreeOutcome = { kind: 'none' }
 const FAILED: WorktreeOutcome = { kind: 'failed' }
@@ -122,7 +130,7 @@ async function applySelection(owner: ExpectedRuntimeOwner, selection: InheritedS
   }
 }
 
-export async function materializeWorktreeIntent(): Promise<WorktreeOutcome> {
+export async function materializeWorktreeIntent(launch?: WorktreeLaunchInput): Promise<WorktreeOutcome> {
   const viewed = useStore.getState().activeRunnerId
   if (sessionSettingsPending(viewed)) {
     await sessionSettingsSettled(viewed)
@@ -155,10 +163,36 @@ export async function materializeWorktreeIntent(): Promise<WorktreeOutcome> {
   }
   const tracked: string[] = [active]
   markStarting(active, 1)
+  // 建工作树要几秒：先把这条消息挂成提交中气泡并显示分步进度，发出后交还给 send 自己的气泡。
+  const launchId = launch ? crypto.randomUUID() : undefined
+  let bubble: SubmittingMessage | undefined
+  const replaceBubble = (next: SubmittingMessage | undefined): void => {
+    const prev = bubble
+    bubble = next
+    useStore.setState((s) => ({ submittingMessages: [...s.submittingMessages.filter((item) => item !== prev), ...(next ? [next] : [])] }))
+  }
+  const dropLaunch = (): void => {
+    if (bubble) replaceBubble(undefined)
+    if (launchId) endWorktreeLaunch(launchId)
+  }
+  let handedOff = false
   try {
-    const created = await before.newSession({ cwd: runner.cwd, projectId: runner.projectId, scope: runner.projectId ? 'project' : 'global', worktree: true })
+    if (launch && launchId) {
+      replaceBubble({
+        identity: origin,
+        message: { id: `submitting-${launchId}`, role: 'user', text: launch.text, images: launch.images, timestamp: Date.now(), sourceCwd: before.session?.cwd },
+        previousIds: before.messages.map((message) => message.id)
+      })
+      beginWorktreeLaunch(launchId, bubble!.message.id)
+      launch.onStart()
+    }
+    const created = await before.newSession({ cwd: runner.cwd, projectId: runner.projectId, scope: runner.projectId ? 'project' : 'global', worktree: true, ...(launchId ? { setupId: launchId } : {}) })
     if (!created.ok || !created.runId) return giveUp()
     const runId = created.runId
+    if (launchId && created.sessionId) {
+      settleWorktreeLaunch(launchId, created.sessionId)
+      if (bubble) replaceBubble({ ...bubble, identity: { draftKey: created.sessionId, sessionId: created.sessionId, runId } })
+    }
     if (runId !== active) {
       tracked.push(runId)
       markStarting(runId, 1)
@@ -187,7 +221,7 @@ export async function materializeWorktreeIntent(): Promise<WorktreeOutcome> {
           const edited = composerDraftForView(current, currentKey).text
           if (draft && (!edited || edited === draft)) useStore.setState({ editorInject: { text: draft, mode: 'replace' } })
           if (attachments.length && !current.attachments.length) useStore.setState({ attachments })
-          return FAILED
+          return { kind: 'failed', restored: true }
         }
         pendingSelections.delete(runId)
         if (nextKey && nextKey !== key) {
@@ -209,15 +243,18 @@ export async function materializeWorktreeIntent(): Promise<WorktreeOutcome> {
       useStore.getState().setSessionDraft('', nextKey)
     }
     const draftKey = expected.sessionId || `run:${runId}`
+    handedOff = true
     return {
       kind: 'created',
       identity: { draftKey, sessionId: expected.sessionId, runId, generation: expected.generation },
       expected,
       shown,
       origin,
-      originRunId: active
+      originRunId: active,
+      handoff: dropLaunch
     }
   } finally {
+    if (!handedOff) dropLaunch()
     for (const id of tracked) markStarting(id, -1)
   }
 }

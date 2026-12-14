@@ -209,7 +209,7 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
     }
   })
 
-  handle('yan:newSession', async (target?: { cwd?: string; projectId?: string; scope?: 'global' | 'project' | 'pending'; worktree?: boolean; activate?: boolean }) => {
+  handle('yan:newSession', async (target?: { cwd?: string; projectId?: string; scope?: 'global' | 'project' | 'pending'; worktree?: boolean; setupId?: string; activate?: boolean }) => {
     const settings = await getSettings()
     const cwdResult = await host.validateCwd(target?.cwd ?? settings.cwd)
     if (!cwdResult.ok) return cwdResult
@@ -226,8 +226,9 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
     const scope = target?.scope ?? (projectId ? 'project' : 'global')
     let cwd = cwdResult.cwd
     let worktree: WorktreeSetupInfo | undefined
+    const setupId = target?.worktree === true && typeof target.setupId === 'string' && target.setupId.length <= 80 ? target.setupId : undefined
     if (target?.worktree === true) {
-      const opened = await host.openSessionWorktree(cwd)
+      const opened = await host.openSessionWorktree(cwd, setupId ? (branch) => host.push({ ch: 'worktree-setup', payload: { id: setupId, step: 'checkout', branch } }) : undefined)
       if (!opened.ok) return opened
       cwd = opened.cwd
       worktree = {
@@ -237,6 +238,7 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
         steps: opened.timings ? [{ key: 'repo', ms: opened.timings.repoMs }, { key: 'checkout', ms: opened.timings.checkoutMs }] : []
       }
     }
+    if (worktree && setupId) host.push({ ch: 'worktree-setup', payload: { id: setupId, step: 'start', branch: worktree.branch } })
     const startAt = performance.now()
     const res = await host.runners()!.select({ cwd, projectId, scope, ...(target?.activate === false ? { activate: false } : {}) })
     if (worktree) worktree.steps.push({ key: 'start', ms: Math.round(performance.now() - startAt) })

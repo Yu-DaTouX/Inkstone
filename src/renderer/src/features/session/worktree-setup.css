@@ -8,11 +8,30 @@
 
   .v3-worktree-setup-head {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: var(--s-8);
     min-width: 0;
     padding-bottom: var(--s-8);
     border-bottom: var(--hair, 1px) solid var(--line);
+  }
+
+  summary.v3-worktree-setup-head {
+    cursor: pointer;
+    list-style: none;
+  }
+
+  summary.v3-worktree-setup-head::-webkit-details-marker {
+    display: none;
+  }
+
+  summary.v3-worktree-setup-head:hover .v3-worktree-setup-title,
+  summary.v3-worktree-setup-head:hover .v3-worktree-setup-caret {
+    color: var(--fg);
+  }
+
+  .v3-worktree-setup:not([open])[data-state='done'] > .v3-worktree-setup-head {
+    padding-bottom: 0;
+    border-bottom-color: transparent;
   }
 
   .v3-worktree-setup-title {
@@ -28,6 +47,16 @@
     font-size: var(--t-footnote);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .v3-worktree-setup-caret {
+    flex: none;
+    color: var(--fg3);
+    transition: rotate var(--dur-quick) var(--ease);
+  }
+
+  .v3-worktree-setup[open] .v3-worktree-setup-caret {
+    rotate: 90deg;
   }
 
   .v3-worktree-setup-steps {
@@ -46,7 +75,12 @@
     padding-inline: var(--s-6) 0;
   }
 
-  .v3-worktree-setup-check {
+  .v3-worktree-setup-step[data-state='pending'] .v3-worktree-setup-label {
+    color: var(--fg3);
+  }
+
+  .v3-worktree-setup-check,
+  .v3-worktree-setup-spin {
     flex: none;
     color: var(--fg3);
   }
@@ -65,42 +99,13 @@
   }
 
   .v3-worktree-setup-details {
-    margin-top: var(--s-4);
-    padding-inline-start: calc(var(--s-6) + 14px + var(--s-10));
-    color: var(--fg3);
-    font-size: var(--t-footnote);
-  }
-
-  .v3-worktree-setup-details > summary {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s-4);
-    margin-inline-start: calc(-12px - var(--s-4));
-    cursor: pointer;
-    list-style: none;
-  }
-
-  .v3-worktree-setup-details > summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .v3-worktree-setup-details > summary:hover {
-    color: var(--fg2);
-  }
-
-  .v3-worktree-setup-caret {
-    transition: rotate var(--dur-quick) var(--ease);
-  }
-
-  .v3-worktree-setup-details[open] .v3-worktree-setup-caret {
-    rotate: 90deg;
-  }
-
-  .v3-worktree-setup-details dl {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
     gap: var(--s-2) var(--s-12);
-    margin: var(--s-6) 0 0;
+    margin: var(--s-8) 0 0;
+    padding-inline-start: calc(var(--s-6) + 14px + var(--s-10));
+    color: var(--fg3);
+    font-size: var(--t-footnote);
   }
 
   .v3-worktree-setup-details dd {

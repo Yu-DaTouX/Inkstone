@@ -5,7 +5,7 @@ import type { FileNameSearchRequest, FileNameSearchResult } from './file-name-se
 import type { HtmlArtifactPreviewResult } from './html-artifact-preview'
 import type { HtmlEditPatch } from './html-edit-patch'
 import type { ViewResyncRequest } from './view-resync'
-import type { WorktreeSetupInfo } from './worktree-setup'
+import type { WorktreeSetupInfo, WorktreeSetupProgress } from './worktree-setup'
 import type { ArtifactLibraryResult, SaveInlineArtifactInput, SaveInlineArtifactResult } from './artifact-library'
 import type { McpSettingsMutation, McpSettingsResult, McpSettingsSnapshot } from './mcp-settings'
 
@@ -1160,6 +1160,7 @@ export type MainPushBody =
   | { ch: 'approval-review-done'; payload: { id: string } }
   | { ch: 'approval-snapshot'; payload: ApprovalSnapshot }
   | { ch: 'git-install'; payload: GitInstallProgress }
+  | { ch: 'worktree-setup'; payload: WorktreeSetupProgress }
   | { ch: 'todo-history'; payload: SessionTodoSnapshot[] }
   | { ch: 'ui-request'; payload: ExtensionUiRequest }
   | { ch: 'ui-deadline'; payload: { id: string; timeout: number; deadline: number } }
@@ -1547,7 +1548,7 @@ export interface YanBridge {
   removeQueued(queueId: string, expectedRuntime: ExpectedRuntimeOwner): Promise<{ ok: boolean; text?: string; images?: QueueItem['images']; error?: string }>
   queueEdit(arg: QueueState | QueueEditOp, expectedRuntime: ExpectedRuntimeOwner): Promise<{ ok: boolean; error?: string; dropped?: QueueItem[] }>
   abort(expectedRuntime?: ExpectedRuntimeOwner): Promise<QueueSnapshot & { error?: string }>
-  newSession(target?: { cwd?: string; projectId?: string; scope?: SessionScope; worktree?: boolean; activate?: boolean }): Promise<{
+  newSession(target?: { cwd?: string; projectId?: string; scope?: SessionScope; worktree?: boolean; setupId?: string; activate?: boolean }): Promise<{
     ok: boolean
     error?: string
     id?: string

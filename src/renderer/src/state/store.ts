@@ -248,7 +248,7 @@ export interface Store {
   abortTurn: (identity?: ComposerSubmitIdentity) => Promise<void>
   runBash: (command: string, options?: { excludeFromContext?: boolean }) => Promise<{ ok: boolean; error?: string }>
   abortBash: () => Promise<void>
-  newSession: (target?: { cwd?: string; projectId?: string; scope?: 'global' | 'project' | 'pending'; worktree?: boolean }) => Promise<{
+  newSession: (target?: { cwd?: string; projectId?: string; scope?: 'global' | 'project' | 'pending'; worktree?: boolean; setupId?: string }) => Promise<{
     ok: boolean
     sessionId?: string
     runId?: string

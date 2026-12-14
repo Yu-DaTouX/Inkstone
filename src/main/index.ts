@@ -2920,7 +2920,7 @@ const sessionHost: SessionHost = {
   relocateMissingCwd,
   startAgent,
   rememberRunnerSession,
-  openSessionWorktree: (cwd) => isolation.openWorktree(cwd),
+  openSessionWorktree: (cwd, onCheckout) => isolation.openWorktree(cwd, onCheckout),
   sessionWorktrees: () => isolation.worktrees(),
   readHistoryWithArtifacts,
   readHistoryTail: async (file) => {

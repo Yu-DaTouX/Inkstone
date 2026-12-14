@@ -177,7 +177,7 @@ async function currentBranch(cwd: string): Promise<string> {
 
 export async function isolateCwdForConflict(
   cwd: string,
-  options: { sessionId?: string; now?: Date } = {}
+  options: { sessionId?: string; now?: Date; onCheckout?: (branch: string) => void } = {}
 ): Promise<IsolationOutcome> {
   const dir = resolve(cwd)
   const startedAt = performance.now()
@@ -192,6 +192,7 @@ export async function isolateCwdForConflict(
 
   const branch = autoIsolationBranch(options.now ?? new Date())
   const checkoutAt = performance.now()
+  options.onCheckout?.(branch)
   const created = await createWorktree({
     cwd: repo.root,
     branch,

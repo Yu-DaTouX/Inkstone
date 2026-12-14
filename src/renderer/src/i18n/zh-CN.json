@@ -205,7 +205,7 @@
   "chat.worktreeSetup.step.repo": "确认仓库与基础分支",
   "chat.worktreeSetup.step.checkout": "检出文件",
   "chat.worktreeSetup.step.start": "启动会话",
-  "chat.worktreeSetup.details": "详情",
+  "chat.worktreeSetup.running": "正在创建工作树",
   "chat.worktreeSetup.branch": "分支",
   "chat.worktreeSetup.base": "基于",
   "chat.worktreeSetup.path": "位置",

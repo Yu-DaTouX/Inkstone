@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { WorktreeSetupInfo, WorktreeSetupStep } from '../../../shared/worktree-setup'
+import type { WorktreeSetupInfo, WorktreeSetupProgress, WorktreeSetupStep, WorktreeSetupStepKey } from '../../../shared/worktree-setup'
 
 export type WorktreeSetupRecord = WorktreeSetupInfo & { at: number }
 type Records = Record<string, WorktreeSetupRecord>
@@ -26,6 +26,54 @@ function load(): Records {
 }
 
 export const useWorktreeSetups = create<Records>(() => load())
+
+export interface WorktreeLaunch {
+  id: string
+  messageId: string
+  step: WorktreeSetupStepKey
+  stepAt: number
+  steps: WorktreeSetupStep[]
+  branch?: string
+  sessionId?: string
+}
+
+export const useWorktreeLaunches = create<Record<string, WorktreeLaunch>>(() => ({}))
+
+function patchLaunch(id: string, patch: (launch: WorktreeLaunch) => WorktreeLaunch): void {
+  const launch = useWorktreeLaunches.getState()[id]
+  if (launch) useWorktreeLaunches.setState({ [id]: patch(launch) })
+}
+
+export function beginWorktreeLaunch(id: string, messageId: string): void {
+  useWorktreeLaunches.setState({ [id]: { id, messageId, step: 'repo', stepAt: performance.now(), steps: [] } })
+}
+
+const STEP_ORDER: WorktreeSetupStepKey[] = ['repo', 'checkout', 'start']
+
+export function advanceWorktreeLaunch(progress: WorktreeSetupProgress): void {
+  patchLaunch(progress.id, (launch) => {
+    if (STEP_ORDER.indexOf(progress.step) <= STEP_ORDER.indexOf(launch.step)) return progress.branch ? { ...launch, branch: progress.branch } : launch
+    const now = performance.now()
+    return {
+      ...launch,
+      step: progress.step,
+      stepAt: now,
+      steps: [...launch.steps, { key: launch.step, ms: Math.round(now - launch.stepAt) }],
+      branch: progress.branch ?? launch.branch
+    }
+  })
+}
+
+export function settleWorktreeLaunch(id: string, sessionId: string): void {
+  patchLaunch(id, (launch) => ({ ...launch, sessionId }))
+}
+
+export function endWorktreeLaunch(id: string): void {
+  if (!useWorktreeLaunches.getState()[id]) return
+  const next = { ...useWorktreeLaunches.getState() }
+  delete next[id]
+  useWorktreeLaunches.setState(next, true)
+}
 
 export function rememberWorktreeSetup(sessionId: string, info: WorktreeSetupInfo): void {
   const next: Records = { ...useWorktreeSetups.getState(), [sessionId]: { ...info, at: Date.now() } }

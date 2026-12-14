@@ -18,6 +18,7 @@ await build({ stdin: { resolveDir: process.cwd(), contents: `
   export { useTerminalJobs } from './src/renderer/src/state/terminal-jobs'
   export { answerStopConfirm, stopConfirmSummary } from './src/renderer/src/features/session/stop-with-background'
   export { isWorktreeStarting, materializeWorktreeIntent, setWorktreeIntent } from './src/renderer/src/features/composer/worktree-intent'
+  export { useWorktreeLaunches } from './src/renderer/src/state/worktree-setups'
   export { useQueueAdapter } from './src/renderer/src/t3/adapters/composer-queue'
 ` }, outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', alias: { '@/state/store': './src/renderer/src/state/store' }, define: { 'import.meta.env.DEV': 'false', 'import.meta.env.PROD': 'true' }, plugins: [{ name: 'adapter-ports', setup(b) {
   b.onResolve({ filter: /^@\/state\/store$/ }, (a) => a.importer.endsWith('composer-queue.ts') ? { path: 'store-proxy', namespace: 'queue-port' } : undefined)
@@ -25,7 +26,7 @@ await build({ stdin: { resolveDir: process.cwd(), contents: `
   b.onResolve({ filter: /^(react|\.\.\/\.\.\/i18n|\.\.\/\.\.\/ui)$/ }, (a) => a.importer.endsWith('composer-queue.ts') ? { path: a.path, namespace: 'queue-port' } : undefined)
   b.onLoad({ filter: /.*/, namespace: 'queue-port' }, (a) => ({ contents: a.path === 'store-proxy' ? `import { useStore as real } from 'audit-real-store'; export { pendingSendsForView } from 'audit-real-store'; export const useStore = Object.assign(fn => fn(real.getState()), { getState: real.getState, setState: real.setState })` : a.path === 'react' ? 'export const useCallback = f=>f, useMemo = f=>f()' : a.path.endsWith('i18n') ? 'export const useT = () => key => key' : 'export const showToast = (_, options) => { globalThis.undoClear = options.action.onAction }' }))
 }}] })
-const { useStore, pendingSendsForView, useTerminalJobs, answerStopConfirm, stopConfirmSummary, useQueueAdapter, isWorktreeStarting, materializeWorktreeIntent, setWorktreeIntent } = await import(pathToFileURL(outfile).href)
+const { useStore, pendingSendsForView, useTerminalJobs, answerStopConfirm, stopConfirmSummary, useQueueAdapter, isWorktreeStarting, materializeWorktreeIntent, setWorktreeIntent, useWorktreeLaunches } = await import(pathToFileURL(outfile).href)
 const get = useStore.getState
 const baseline = get()
 const runtime = (id) => ({ sessionId: id, runId: `run-${id}`, generation: 1 })
@@ -47,7 +48,7 @@ const record = (name, data) => console.log(name, JSON.stringify(data))
   const worktreeRunner = { id: 'run-new', runId: 'run-new', sessionId: 'new', generation: 7, cwd: 'C:/fixture-wt', isolationBranch: 'Inkstone/fixture', isActive: false, running: false }
   useStore.setState({ syncRunners: async () => { if (!get().runners.some(item => item.id === 'run-new')) useStore.setState({ runners: [...get().runners, worktreeRunner] }) } })
   setWorktreeIntent('run-A')
-  const move = materializeWorktreeIntent(key => key)
+  const move = materializeWorktreeIntent()
   assert.equal(isWorktreeStarting('run-A'), true)
   switchView('B')
   useStore.setState({ attachments: [] })
@@ -65,6 +66,47 @@ const record = (name, data) => console.log(name, JSON.stringify(data))
 }
 
 {
+  let created
+  let target
+  reset({ messages: [], session: session('A', { isAgentRunning: false }), newSession: (t) => { target = t; return new Promise(resolve => { created = resolve }) } })
+  const worktreeRunner = { id: 'run-new', runId: 'run-new', sessionId: 'new', generation: 7, cwd: 'C:/fixture-wt', isolationBranch: 'Inkstone/fixture', isActive: false, running: false }
+  useStore.setState({ syncRunners: async () => { if (!get().runners.some(item => item.id === 'run-new')) useStore.setState({ runners: [...get().runners, worktreeRunner] }) } })
+  setWorktreeIntent('run-A')
+  let started = 0
+  const move = materializeWorktreeIntent({ text: 'fixture-launch', onStart: () => { started += 1 } })
+  assert.equal(started, 1)
+  const bubble = get().submittingMessages.find(item => item.message.text === 'fixture-launch')
+  assert.equal(bubble?.identity.sessionId, 'A')
+  const launch = Object.values(useWorktreeLaunches.getState())[0]
+  assert.equal(launch.messageId, bubble.message.id)
+  assert.equal(launch.step, 'repo')
+  assert.equal(target.setupId, launch.id)
+  get().applyPush({ ch: 'worktree-setup', payload: { id: launch.id, step: 'checkout', branch: 'Inkstone/fixture' } })
+  get().applyPush({ ch: 'worktree-setup', payload: { id: launch.id, step: 'start', branch: 'Inkstone/fixture' } })
+  const live = useWorktreeLaunches.getState()[launch.id]
+  assert.deepEqual(live.steps.map(step => step.key), ['repo', 'checkout'])
+  assert.equal(live.step, 'start')
+  assert.equal(live.branch, 'Inkstone/fixture')
+  created({ ok: true, runId: 'run-new', sessionId: 'new' })
+  const outcome = await move
+  assert.equal(outcome.kind, 'created')
+  assert.equal(useWorktreeLaunches.getState()[launch.id].sessionId, 'new')
+  assert.equal(get().submittingMessages.find(item => item.message.id === bubble.message.id)?.identity.sessionId, 'new')
+  outcome.handoff()
+  assert.equal(get().submittingMessages.length, 0)
+  assert.equal(useWorktreeLaunches.getState()[launch.id], undefined)
+
+  reset({ messages: [], session: session('A', { isAgentRunning: false }), newSession: async () => ({ ok: false }) })
+  setWorktreeIntent('run-A')
+  const failed = await materializeWorktreeIntent({ text: 'fixture-fail', onStart: () => {} })
+  assert.equal(failed.kind, 'failed')
+  assert.equal(failed.restored, undefined)
+  assert.equal(get().submittingMessages.length, 0)
+  assert.deepEqual(useWorktreeLaunches.getState(), {})
+  record('WORKTREE_LAUNCH_LIVE', { steps: live.steps.length, settled: 'new', cleanedOnFail: true })
+}
+
+{
   const agy = (extra = {}) => ({ provider: 'antigravity', id: 'gemini-fixture', ...extra })
   const calls = []
   let created
@@ -79,7 +121,7 @@ const record = (name, data) => console.log(name, JSON.stringify(data))
     setThinking: async (effort, expected) => { calls.push(['thinking', effort, expected]); background.antigravity = { ...background.antigravity, thinking: { current: effort } }; publish(); return { ok: true } }
   }
   setWorktreeIntent('run-A')
-  const move = materializeWorktreeIntent(key => key)
+  const move = materializeWorktreeIntent()
   switchView('B')
   created({ ok: true, runId: 'run-new', sessionId: 'new' })
   const outcome = await move
@@ -97,7 +139,7 @@ const record = (name, data) => console.log(name, JSON.stringify(data))
   useStore.setState({ syncRunners: async () => { if (!get().runners.some(item => item.id === 'run-new')) useStore.setState({ runners: [...get().runners, worktreeRunner] }) } })
   window.yan = { setModel: async () => ({ ok: false, error: 'fixture agy down' }) }
   setWorktreeIntent('run-A')
-  const move = materializeWorktreeIntent(key => key)
+  const move = materializeWorktreeIntent()
   switchView('B')
   created({ ok: true, runId: 'run-new', sessionId: 'new' })
   assert.equal((await move).kind, 'failed')
@@ -106,7 +148,7 @@ const record = (name, data) => console.log(name, JSON.stringify(data))
   useStore.setState({ messages: [] })
   let again = false
   useStore.setState({ newSession: async () => { again = true; return { ok: false } } })
-  await materializeWorktreeIntent(key => key)
+  await materializeWorktreeIntent()
   assert.equal(again, true)
   record('WORKTREE_AGY_FAIL_KEEPS_INTENT', { retriesWorktree: again })
 }

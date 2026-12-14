@@ -5,6 +5,12 @@ export interface WorktreeSetupStep {
   ms: number
 }
 
+export interface WorktreeSetupProgress {
+  id: string
+  step: WorktreeSetupStepKey
+  branch?: string
+}
+
 export interface WorktreeSetupInfo {
   branch: string
   baseBranch?: string

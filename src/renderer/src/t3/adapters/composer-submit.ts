@@ -131,13 +131,7 @@ export function useComposerSubmitAdapter(ports: ComposerSubmitPorts): ComposerSu
           })
           return
         }
-        const moved: WorktreeOutcome = roundRunning ? { kind: 'none' } : await materializeWorktreeIntent()
-        if (moved.kind === 'failed') return
-        const worktree = moved.kind === 'created' ? moved : null
-        if (worktree) identity = worktree.identity
-        const detached = !!worktree && !worktree.shown()
         const sentIds = attachments.map((a) => a.id)
-        const sentFrom = worktree ? worktree.identity.draftKey : runtimeKeyOf(useStore.getState())
         const images = attachments
           .filter((a) => a.kind !== 'file')
           .map((a) => ({ data: a.data, mimeType: a.mimeType }))
@@ -148,11 +142,32 @@ export function useComposerSubmitAdapter(ports: ComposerSubmitPorts): ComposerSu
               list: fileRefs.map((a) => `- ${fileReferencePath(a)}`).join('\n')
             })}`
           : body
+        const originKey = identity.draftKey
+        const moved: WorktreeOutcome = roundRunning ? { kind: 'none' } : await materializeWorktreeIntent({
+          text: outgoing,
+          images: images.length ? images : undefined,
+          onStart: () => {
+            portsRef.current.clearText()
+            useStore.getState().dropSentAttachments(sentIds, originKey ? [originKey] : [])
+            cleared = true
+          }
+        })
+        if (moved.kind === 'failed') {
+          if (cleared && !moved.restored) useStore.getState().recoverComposerInput({ identity, text: value, attachments })
+          cleared = false
+          return
+        }
+        const worktree = moved.kind === 'created' ? moved : null
+        if (worktree) identity = worktree.identity
+        const detached = !!worktree && !worktree.shown()
+        const sentFrom = worktree ? worktree.identity.draftKey : runtimeKeyOf(useStore.getState())
         if (worktree) {
           if (!detached) portsRef.current.clearText()
           useStore.getState().dropSentAttachments(sentIds, [worktree.origin.draftKey, sentFrom])
           cleared = true
-          const ok = await send(outgoing, images.length ? images : undefined, undefined, { identity: worktree.identity, expected: worktree.expected, attachments })
+          const sending = send(outgoing, images.length ? images : undefined, undefined, { identity: worktree.identity, expected: worktree.expected, attachments })
+          worktree.handoff()
+          const ok = await sending
           if (!ok) {
             if (worktree.shown()) useStore.getState().recoverComposerInput({ identity: worktree.identity, text: value, attachments })
             else {

@@ -20,7 +20,7 @@ export interface SessionHost {
     result: { ok: boolean; id?: string; sessionId?: string },
     target: { sessionFile?: string; projectId?: string; scope?: 'global' | 'project' | 'pending'; cwd: string }
   ): Promise<void>
-  openSessionWorktree(cwd: string): Promise<OpenedWorktree | { ok: false; error: string }>
+  openSessionWorktree(cwd: string, onCheckout?: (branch: string) => void): Promise<OpenedWorktree | { ok: false; error: string }>
   sessionWorktrees?(): Promise<{ cwd: string; branch: string }[]>
   readHistoryWithArtifacts(sessionFile: string, liveRunId?: string): ReturnType<typeof readChainMessages>
   readHistoryTail?(sessionFile: string): ReturnType<typeof readChainMessages>
