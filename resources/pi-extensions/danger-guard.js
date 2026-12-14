@@ -219,9 +219,10 @@ function deletesInsideAllowedFolder(raw, cwd, base = cwd) {
 const PS_RECURSE = /^-r(?:e(?:c(?:u(?:r(?:s(?:e)?)?)?)?)?)?(?::\$?true)?$/i
 
 function isRecursiveDelete({ head, args }) {
-  if (head === 'rm') return args.some((a) => /^-[a-z]*r[a-z]*$/i.test(a) || a === '--recursive' || /^-recurse$/i.test(a))
-  if (['rmdir', 'rd', 'del', 'erase'].includes(head)) return args.some((a) => /^\/s$/i.test(a) || PS_RECURSE.test(a))
+  if (head === 'rm') return args.some((a) => /^-[a-z]*r[a-z]*$/i.test(a) || a === '--recursive' || PS_RECURSE.test(a))
+  if (['rmdir', 'rd', 'del', 'erase'].includes(head)) return args.some((a) => /^\/{1,2}s$/i.test(a) || PS_RECURSE.test(a))
   if (['remove-item', 'ri'].includes(head)) return args.some((a) => PS_RECURSE.test(a))
+  if (head === 'robocopy') return args.some((a) => /^\/{1,2}(?:mir|purge)$/i.test(a))
   return false
 }
 
@@ -231,14 +232,40 @@ function driveRootTarget(raw) {
 }
 
 const PS_PATH_COLON = /^-(?:path|literalpath|lp|pspath):(.+)$/i
+const WINDOWS_SINGLE_SWITCH = /^\/{1,2}(?:-[a-z]|[a-z](?::[^\s/\\]*)?)$/i
+const ROBOCOPY_SWITCH = /^\/{1,2}[a-z]{2,10}(?::[^\s/\\]*)?$/i
+const WINDOWS_SWITCH_COMMANDS = new Set(['del', 'erase', 'rd', 'rmdir', 'md', 'mkdir', 'move', 'ren', 'rename', 'copy', 'xcopy', 'robocopy'])
+const WINDOWS_ONLY_SWITCH_COMMANDS = new Set(['xcopy', 'robocopy'])
+
+function isWindowsDeleteFlag(arg, head) {
+  if (/^-/.test(arg)) return true
+  return head !== 'rm' && WINDOWS_SINGLE_SWITCH.test(arg)
+}
+
+function isWindowsSwitchArg(arg, head, dialect) {
+  const text = String(arg ?? '')
+  if (head === 'robocopy' && (WINDOWS_SINGLE_SWITCH.test(text) || ROBOCOPY_SWITCH.test(text))) return true
+  if (!WINDOWS_SINGLE_SWITCH.test(text)) return false
+  if (dialect === 'cmd' || text.startsWith('//')) return WINDOWS_SWITCH_COMMANDS.has(head)
+  return WINDOWS_ONLY_SWITCH_COMMANDS.has(head)
+}
 
 function recursiveDeleteArgs(cmd) {
-  const cmdFlag = cmd.head === 'rm' ? /^-/ : /^(-|\/[a-z]$)/i
-  return cmd.args.flatMap((a) => {
+  if (cmd.head === 'robocopy') {
+    const pos = cmd.args.filter((a) => !/^-/.test(a) && !/^\d?[<>]/.test(a) && !WINDOWS_SINGLE_SWITCH.test(a) && !ROBOCOPY_SWITCH.test(a))
+    return pos[1] ? [driveRootTarget(pos[1])] : []
+  }
+  const out = []
+  for (let i = 0; i < cmd.args.length; i++) {
+    const a = cmd.args[i]
     const colon = PS_PATH_COLON.exec(a)
-    if (colon) return [colon[1]]
-    return !cmdFlag.test(a) && !/^-{1,2}\w/.test(a) ? [a] : []
-  }).map(driveRootTarget)
+    if (colon) { out.push(colon[1]); continue }
+    const lower = a.toLowerCase()
+    if (PS_DELETE_PATH.has(lower)) { if (cmd.args[i + 1] !== undefined) out.push(cmd.args[++i]); continue }
+    if (PS_DELETE_VALUED.has(lower)) { i += 1; continue }
+    if (!isWindowsDeleteFlag(a, cmd.head) && !/^-{1,2}\w/.test(a)) out.push(a)
+  }
+  return out.map(driveRootTarget)
 }
 
 function riskyDeleteTarget(targets, cwd, base, filtered = false) {
@@ -255,17 +282,123 @@ function recursiveDeleteTarget(cmd, cwd, base = cwd) {
 const FIND_EXEC = new Set(['-exec', '-execdir', '-ok', '-okdir'])
 const FIND_FILTERS = new Set(['-name', '-iname', '-path', '-ipath', '-wholename', '-iwholename', '-regex', '-iregex', '-newer', '-mtime', '-mmin', '-atime', '-amin', '-ctime', '-cmin', '-size', '-empty'])
 
-// find -delete / find -exec rm 会删掉起始目录下的整棵树，按递归删除起始目录处理
-function findDeleteRoots(cmd) {
-  if (cmd.head !== 'find') return null
+function findRoots(cmd) {
   const args = cmd.args.map(unquote)
-  const deletes = args.some((arg, i) => arg === '-delete' || (FIND_EXEC.has(arg) && bareName(args[i + 1]) === 'rm'))
-  if (!deletes) return null
   let i = 0
   while (i < args.length && /^-[HLP]$/.test(args[i])) i++
   const roots = []
   for (; i < args.length && !/^[-(!]/.test(args[i]); i++) roots.push(cmd.args[i])
-  return { roots: roots.length ? roots : ['.'], filtered: args.some((arg) => FIND_FILTERS.has(arg)) }
+  return roots.length ? roots : ['.']
+}
+
+// find -delete / find -exec rm 会删掉起始目录下的整棵树，按递归删除起始目录处理
+function findDeleteRoots(cmd) {
+  if (cmd.head !== 'find') return null
+  const args = cmd.args.map(unquote)
+  const deletes = args.some((arg, i) => arg === '-delete' || (FIND_EXEC.has(arg) && DELETE_HEADS.has(bareName(args[i + 1]))))
+  if (!deletes) return null
+  return { roots: findRoots(cmd), filtered: args.some((arg) => FIND_FILTERS.has(arg)) }
+}
+
+// 提取 find -exec / -execdir / -ok / -okdir 中的子命令，把 {} 替换为起始目录再递归检查
+function findExecCommands(cmd) {
+  if (cmd.head !== 'find') return []
+  const roots = findRoots(cmd)
+  const firstRoot = roots[0] ?? '.'
+  const out = []
+  for (let i = 0; i < cmd.args.length; i++) {
+    if (!FIND_EXEC.has(unquote(cmd.args[i]))) continue
+    const body = []
+    for (let j = i + 1; j < cmd.args.length; j++) {
+      const token = cmd.args[j]
+      const plain = unquote(token)
+      if (plain === ';' || plain === '\\;' || plain === '+') { i = j; break }
+      body.push(token === '{}' ? firstRoot : token.replace(/\{\}/g, unquote(firstRoot)))
+      if (j === cmd.args.length - 1) i = j
+    }
+    if (!body.length) continue
+    const subHead = bareName(body[0])
+    if (POSIX_SHELLS.has(subHead)) {
+      const cIdx = body.findIndex((t, idx) => idx > 0 && /^-[a-z]*c$/i.test(unquote(t)))
+      if (cIdx >= 0 && body[cIdx + 1] !== undefined) {
+        const arg1 = body[cIdx + 3] ? unquote(body[cIdx + 3]) : firstRoot
+        const script = unwrapShellBody(body[cIdx + 1]).replace(/\$\{?1\}?/g, arg1)
+        out.push({ command: script, dialect: 'posix' })
+        continue
+      }
+    }
+    out.push({ command: body.join(' '), dialect: dialectOf(subHead) })
+  }
+  return out
+}
+
+// 提取 cmd 条件/循环语句（if exist ... <cmd>、for ... do <cmd>）中真正执行的内层命令
+function cmdControlBody(segment) {
+  const text = stripGrouping(segment).trim()
+  if (!text) return ''
+  const found = [...text.matchAll(SEGMENT_TOKEN)]
+  if (found.length < 3) return ''
+  const head = bareName(found[0][0])
+  if (head === 'if') {
+    let i = 1
+    if (i < found.length && /^\/i$/i.test(unquote(found[i][0]))) i++
+    if (i < found.length && /^not$/i.test(unquote(found[i][0]))) i++
+    if (i >= found.length) return ''
+    const cond = unquote(found[i][0]).toLowerCase()
+    if (['exist', 'defined', 'errorlevel', 'cmdextversion'].includes(cond)) i += 2
+    else if (i + 2 < found.length && /^(?:==|equ|neq|lss|leq|gtr|geq)$/i.test(unquote(found[i + 1][0]))) i += 3
+    else if (found[i][0].includes('==')) i += 1
+    else return ''
+    if (i >= found.length) return ''
+    const rest = text.slice(found[i].index).trim()
+    return rest.length < text.length ? rest.replace(/^\(([\s\S]*)\)$/, '$1').trim() : ''
+  }
+  if (head === 'for') {
+    const doIdx = found.findIndex((m, idx) => idx > 1 && /^do$/i.test(unquote(m[0])))
+    if (doIdx < 0 || doIdx + 1 >= found.length) return ''
+    const rest = text.slice(found[doIdx + 1].index).trim()
+    return rest.length < text.length ? rest.replace(/^\(([\s\S]*)\)$/, '$1').trim() : ''
+  }
+  return ''
+}
+
+// 提取 PowerShell 脚本块 { ... } 的正文，忽略引号内、${var} 与 @{ hashtable }
+function psScriptBlocks(segment) {
+  const text = String(segment ?? '')
+  const out = []
+  let quote = null
+  let depth = 0
+  let start = -1
+  let skip = false
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (quote) {
+      if (quote === '"' && ch === '`' && i + 1 < text.length) { i++; continue }
+      if (quote === "'" && ch === "'" && text[i + 1] === "'") { i++; continue }
+      if (ch === quote) quote = null
+      continue
+    }
+    if (ch === '"' || ch === "'") { quote = ch; continue }
+    if (ch === '{') {
+      if (depth === 0) {
+        const prev = text[i - 1] ?? ''
+        skip = prev === '$' || prev === '@'
+        start = i + 1
+      }
+      depth++
+    } else if (ch === '}' && depth > 0) {
+      depth--
+      if (depth === 0) {
+        if (!skip && start >= 0) {
+          const body = text.slice(start, i).trim()
+          if (body && body.length < text.trim().length) out.push(body)
+        }
+        start = -1
+        skip = false
+      }
+    }
+  }
+  return out
 }
 
 const LISTING_CHILDREN = new Set(['get-childitem', 'gci', 'ls', 'dir'])
@@ -326,10 +459,15 @@ const PS_VALUED_FLAGS = ['executionpolicy', 'ep', 'windowstyle', 'inputformat', 
 
 function cmdBody(rest, text) {
   for (const token of rest) {
-    // Git Bash 里 /c 会被 MSYS 转成 C:/，标准写法是 //c
-    const flag = /^(?:\/{1,2}[a-z](?::\w+)?)*?\/{1,2}[ck]/i.exec(token[0])
-    if (flag) return text.slice(token.index + flag[0].length)
-    if (!token[0].startsWith('/')) return ''
+    const raw = token[0]
+    const plain = unquote(raw)
+    // Git Bash 里 /c 会被 MSYS 转成 C:/，标准写法是 //c；引号包裹的 "/c" 同样生效
+    const flag = /^(?:\/{1,2}[a-z](?::\w+)?)*?\/{1,2}[ck]/i.exec(plain)
+    if (flag) {
+      const offset = plain !== raw && flag[0].length === plain.length ? raw.length : flag[0].length
+      return text.slice(token.index + offset)
+    }
+    if (!plain.startsWith('/')) return ''
   }
   return ''
 }
@@ -355,7 +493,13 @@ function powershellBody(rest, text) {
     if (!/^[-/]/.test(word)) return after(i)
     const [name, inlineValue] = word.slice(1).toLowerCase().split(/:(.*)/s)
     if (!name) return ''
-    if ('command'.startsWith(name)) return after(i + 1)
+    if ('command'.startsWith(name) || name === 'cwa' || 'commandwithargs'.startsWith(name)) {
+      if (inlineValue !== undefined) {
+        const tail = after(i + 1)
+        return tail ? `${inlineValue} ${tail}` : inlineValue
+      }
+      return after(i + 1)
+    }
     if (name === 'ec' || 'encodedcommand'.startsWith(name) || 'file'.startsWith(name)) return ''
     if (inlineValue === undefined && PS_VALUED_FLAGS.some((flag) => flag.startsWith(name))) i += 1
   }
@@ -510,8 +654,9 @@ function normalizePath(p) {
 
 function windowsAliases(p) {
   if (process.platform !== 'win32') return [p]
-  const trimmed = p.split('/').map((s) => (/[^. ]/.test(s) ? s.replace(/[. ]+$/, '') : s)).join('/')
-  return trimmed === p ? [p] : [p, trimmed]
+  const noAds = p.replace(/::\$data$/i, '')
+  const trimmed = noAds.split('/').map((s) => (/[^. ]/.test(s) ? s.replace(/[. ]+$/, '') : s)).join('/')
+  return [...new Set([p, noAds, trimmed])]
 }
 
 function sensitiveOutside(normalized, cwd) {
@@ -547,12 +692,13 @@ function physicalPath(normalized) {
 function encodedPowerShell({ head, args }) {
   if (head !== 'powershell' && head !== 'pwsh') return null
   for (let i = 0; i < args.length; i++) {
-    const flag = args[i].toLowerCase()
-    if (!/^[-/]/.test(flag)) continue
-    const name = flag.slice(1)
+    const raw = args[i]
+    if (!/^[-/]/.test(raw)) continue
+    const [rawName, inlineValue] = raw.slice(1).split(/:(.*)/s)
+    const name = rawName.toLowerCase()
     if (name !== 'ec' && !(name && 'encodedcommand'.startsWith(name))) continue
-    const value = String(args[i + 1] ?? '').replace(/^["']|["']$/g, '')
-    if (!/^[a-z0-9+/=]+$/i.test(value)) return ''
+    const value = String(inlineValue !== undefined ? inlineValue : (args[i + 1] ?? '')).replace(/^["']|["']$/g, '').replace(/\s+/g, '')
+    if (!value || !/^[a-z0-9+/=]+$/i.test(value)) return ''
     const decoded = Buffer.from(value, 'base64').toString('utf16le')
     return decoded && !decoded.includes('\ufffd') ? decoded : ''
   }
@@ -572,7 +718,7 @@ const STDIN_CODE = (what) => `把管道或 heredoc 里的内容直接交给解�
 const HIDDEN_COMMAND = (raw) => `命令名来自变量、命令替换或被引号/转义拆开（${raw}），砚无法判断实际执行的命令`
 const INTERPRETER_SPECS = {
   python: { inline: /^-(?!-)[A-Za-z]*c/, valued: new Set(['-W', '-X', '-Q']), stop: new Set(['-m']) },
-  node: { inline: /^-(?:e|p|pe|ep)$|^--(?:eval|print)(?:=|$)/, valued: new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions', '--input-type']) },
+  node: { inline: /^-(?:e|p|pe|ep)$|^--(?:eval|print)(?:=|$)/, valued: new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions', '--input-type', '--env-file', '--env-file-if-exists', '--watch-path', '--title', '--diagnostic-dir', '--heapsnapshot-signal', '--max-old-space-size']) },
   perl: { inline: /^-(?!-)[A-Za-z0-9]*[eE]/, valued: new Set(['-I', '-M', '-m', '-x']) },
   ruby: { inline: /^-(?!-)[A-Za-z]*e/, valued: new Set(['-I', '-r', '-C']) },
   php: { inline: /^-[rRBE]$/, valued: new Set(['-c', '-d', '-z']) },
@@ -586,8 +732,10 @@ const PS_DYNAMIC_HEADS = new Map([['iex', 'Invoke-Expression'], ['invoke-express
 const PS_ALIAS_HEADS = new Set(['set-alias', 'new-alias', 'sal', 'nal'])
 const PS_START_HEADS = new Set(['start-process', 'saps', 'start'])
 const LAUNCHED_INTERPRETERS = /^(?:powershell|pwsh|cmd|bash|sh|zsh|wsl|python[\d.]*|py|node|perl|ruby|php|wscript|cscript|mshta|rundll32|regsvr32)$/
-const PS_DYNAMIC_CALLS = /\[(?:system\.)?io\.(?:file|directory)\]::(?:delete|move|replace)\w*|\[(?:microsoft\.visualbasic\.fileio\.)?filesystem\]::(?:delete|move)\w*|\[(?:system\.)?diagnostics\.process\]::start\b|\[(?:system\.management\.automation\.)?scriptblock\]::create\b|\[(?:system\.)?reflection\.assembly\]::load\w*|\[(?:microsoft\.win32\.)?registry\]::setvalue\b|\$executioncontext\.invokecommand\b|-comobject\s+['"]?(?:wscript\.shell|shell\.application)\b/i
+const PS_DYNAMIC_CALLS = /\[(?:system\.)?io\.(?:file|directory)\]::(?:delete|move|replace|write|append|copy|create|open|set)\w*|\[(?:microsoft\.visualbasic\.fileio\.)?filesystem\]::(?:delete|move|copy|write)\w*|\[(?:system\.)?diagnostics\.process\]::start\b|\[(?:system\.management\.automation\.)?scriptblock\]::create\b|\[(?:system\.)?reflection\.assembly\]::load\w*|\[(?:microsoft\.win32\.)?registry\]::setvalue\b|\$executioncontext\.invokecommand\b|-comobject\s+['"]?(?:wscript\.shell|shell\.application)\b|\.downloadfile(?:taskasync)?\s*\(/i
+const PS_DYNAMIC_DELETE = /\[(?:system\.)?io\.(?:file|directory)\]::delete\s*\(\s*("[^"]*"|'[^']*'|[^,)]+)/i
 const SCRIPT_URL = /^["']?(?:javascript|vbscript):/i
+const HTTP_URL = /^["']?https?:\/\//i
 
 function interpreterKind(head) {
   if (/^(?:python(?:\d+(?:\.\d+)*)?w?|py|pypy\d*)$/.test(head)) return 'python'
@@ -651,6 +799,7 @@ function hiddenPosixHead(raw) {
   if (whole) return /[$`]/.test(whole[1])
   if (/^'[^']*'$/.test(raw)) return false
   if (/[$`]/.test(raw) || /["']/.test(raw)) return true
+  if (/^\.\.?\\(?:[\w.-]+\\)+[\w.-]+$/.test(raw)) return false
   return /\\[A-Za-z0-9'"]/.test(raw) && !/^[a-z]:\\/i.test(raw) && !raw.startsWith('\\\\')
 }
 
@@ -689,6 +838,8 @@ function inlineCodeReasons(command, reasons, dialect) {
       } else if (source) reasons.push(INLINE_CODE(`${launched.head} ${source}`))
     }
     if ((cmd.head === 'mshta' || cmd.head === 'rundll32') && cmd.args.some((arg) => SCRIPT_URL.test(arg) || /\bjavascript:/i.test(arg))) reasons.push(INLINE_CODE(cmd.head))
+    if (cmd.head === 'mshta' && cmd.args.some((arg) => HTTP_URL.test(arg))) reasons.push(NETWORK_EXEC)
+    if (cmd.head === 'wmic' && /\bprocess\b.*\bcall\b.*\bcreate\b/i.test(cmd.args.map(bare).join(' '))) reasons.push('用 wmic process call create 启动外部进程，砚无法检查其中的操作')
     if (dialect === 'posix') {
       if (cmd.head === 'eval') reasons.push('eval 动态拼出并执行命令，砚无法检查其中的操作')
       if ((cmd.head === 'source' || cmd.head === '.') && /^["']?(?:<\(|\/dev\/stdin|\/dev\/fd\/|\/proc\/self\/fd\/)/.test(word.next)) reasons.push(STDIN_CODE(cmd.head))
@@ -708,8 +859,8 @@ function inlineCodeReasons(command, reasons, dialect) {
         const started = startedInterpreter(cmd.args)
         if (started) reasons.push(`用 Start-Process 另起解释器（${started}），砚无法检查其中的操作`)
       }
-      const call = PS_DYNAMIC_CALLS.exec(segment)
-      if (call) reasons.push(`PowerShell 直接调用 .NET 删除、移动文件或执行代码（${call[0]}），砚无法检查其中的操作`)
+      const call = PS_DYNAMIC_CALLS.exec(segment.replace(/`(?=[A-Za-z.\[\]:])/g, ''))
+      if (call) reasons.push(`PowerShell 直接调用 .NET 读写、删除或执行代码（${call[0]}），砚无法检查其中的操作`)
     }
   })
 }
@@ -884,19 +1035,29 @@ function scanCommand(command, reasons, depth = 0, cwd = '', base = cwd, dialect 
     const wrapped = shellBody(segment)
     if (wrapped && depth < MAX_SHELL_DEPTH) scanCommand(unwrapShellBody(wrapped), reasons, depth + 1, cwd, base, dialectOf(cmd.head))
     else if (wrapped) reasons.push('命令嵌套层数过多，砚无法检查最内层的操作')
+    if (depth < MAX_SHELL_DEPTH) {
+      if (dialect === 'cmd') {
+        const ctrl = cmdControlBody(segment)
+        if (ctrl) scanCommand(ctrl, reasons, depth + 1, cwd, base, 'cmd')
+      }
+      if (dialect === 'powershell') {
+        for (const block of psScriptBlocks(segment)) scanCommand(block, reasons, depth + 1, cwd, base, 'powershell')
+      }
+      for (const sub of findExecCommands(cmd)) scanCommand(sub.command, reasons, depth + 1, cwd, base, sub.dialect)
+    }
   }
   const ruleSource = ruleText(command, dialect)
   for (const rule of COMMAND_RULES) if (rule.re.test(ruleSource)) reasons.push(rule.label)
   downloadRunReasons(command, reasons, dialect)
 }
 
-const DELETE_HEADS = new Set(['rm', 'rmdir', 'rd', 'del', 'erase', 'remove-item', 'ri'])
-const SHALLOW_SAFE_DELETES = new Set(['rm', 'rmdir', 'rd'])
+const DELETE_HEADS = new Set(['rm', 'rmdir', 'rd', 'del', 'erase', 'remove-item', 'ri', 'robocopy'])
+const SHALLOW_SAFE_DELETES = new Set(['rm', 'rmdir', 'rd', 'robocopy'])
 const PS_DELETE_PATH = new Set(['-path', '-literalpath', '-lp', '-pspath'])
 const PS_DELETE_VALUED = new Set(['-include', '-exclude', '-filter', '-credential', '-stream'])
 const COMMON_TOP_DIRS = new Set(['bin', 'boot', 'data', 'dev', 'etc', 'home', 'lib', 'media', 'mnt', 'opt', 'proc', 'program files', 'program files (x86)', 'programdata', 'root', 'run', 'sbin', 'srv', 'sys', 'tmp', 'users', 'usr', 'var', 'volumes', 'windows'])
 const DISK_WIPE = /\b(?:mkfs(?:\.\w+)?|diskpart|format-volume|clear-disk|initialize-disk|remove-partition)\b|\bdd\s+[^;&|\n]*\bof=\/dev\/|\bformat(?:\.com)?\s+[a-z]:/i
-const TARGET_TOKEN = /\$\((?:[^()]|\([^()]*\))*\)|`[^`]*`|\$\{([^}]*)\}|\$env:([A-Za-z_]\w*)|\$([A-Za-z_]\w*|\d|[@*?#])|%([A-Za-z_]\w*)%/gi
+const TARGET_TOKEN = /\$\((?:[^()]|\([^()]*\))*\)|`[^`]*`|\$\{([^}]*)\}|\$env:([A-Za-z_]\w*)|\$([A-Za-z_]\w*|\d|[@*?#])|%([A-Za-z_]\w*)%|!([A-Za-z_]\w*)!/gi
 const DIRECTORY_PRINTERS = /^\s*(?:pwd|git\s+rev-parse\s+--show-toplevel|get-location|\(get-location\)\.path)\s*$/i
 const CRITICAL_TOO_DEEP = '命令嵌套层数过多，无法排除删除关键位置'
 const BASE_VALUE = Symbol('base')
@@ -955,9 +1116,15 @@ function deleteCommand(segment) {
   return { head: bareName(parts[start]), args: parts.slice(start + 1), stdinArgs }
 }
 
-function deleteTargets({ head, args }) {
+function deleteTargets({ head, args }, dialect = 'posix') {
   const plain = args.filter((arg) => !/^\d?[<>]/.test(arg))
-  if (head === 'remove-item' || head === 'ri') {
+  if (head === 'robocopy') {
+    if (!isRecursiveDelete({ head, args })) return []
+    const pos = plain.filter((arg) => !/^-/.test(arg) && !WINDOWS_SINGLE_SWITCH.test(arg) && !ROBOCOPY_SWITCH.test(arg))
+    return pos[1] ? [pos[1]] : []
+  }
+  const hasPsFlags = plain.some((arg) => PS_DELETE_PATH.has(arg.toLowerCase()) || PS_DELETE_VALUED.has(arg.toLowerCase()) || PS_PATH_COLON.test(arg))
+  if (head === 'remove-item' || head === 'ri' || dialect === 'powershell' || hasPsFlags) {
     const out = []
     for (let i = 0; i < plain.length; i++) {
       const lower = plain[i].toLowerCase()
@@ -965,19 +1132,18 @@ function deleteTargets({ head, args }) {
       if (colon) { out.push(colon[1]); continue }
       if (PS_DELETE_PATH.has(lower)) { if (plain[i + 1] !== undefined) out.push(plain[++i]); continue }
       if (PS_DELETE_VALUED.has(lower)) { i += 1; continue }
-      if (/^-/.test(plain[i])) continue
+      if (/^-/.test(plain[i]) || (dialect !== 'powershell' && isWindowsDeleteFlag(plain[i], head))) continue
       out.push(...plain[i].split(',').filter(Boolean))
     }
     return out
   }
-  const flag = head === 'rm' ? /^-/ : /^(?:-|\/[a-z]$)/i
   let rest = false
   return plain.flatMap((arg) => {
     if (arg === '--') { rest = true; return [] }
     if (rest) return [arg]
     const colon = PS_PATH_COLON.exec(arg)
     if (colon) return [colon[1]]
-    return flag.test(arg) ? [] : [arg]
+    return isWindowsDeleteFlag(arg, head) ? [] : [arg]
   })
 }
 
@@ -1015,7 +1181,7 @@ function expandTarget(raw, base, vars) {
   let unknown = false
   let subst = false
   let tail = null
-  const path = text.replace(TARGET_TOKEN, (match, braced, psName, plain, cmdName, offset) => {
+  const path = text.replace(TARGET_TOKEN, (match, braced, psName, plain, cmdName, cmdDelayed, offset) => {
     let value
     if (match.startsWith('$(') || match.startsWith('`')) {
       const body = match.startsWith('`') ? match.slice(1, -1) : match.slice(2, -1)
@@ -1027,7 +1193,7 @@ function expandTarget(raw, base, vars) {
       if (value === undefined && parts?.[2]?.includes('?')) value = 'guarded'
       else if (value === undefined && parts?.[2] && /[-=]/.test(parts[2]) && parts[3]) value = parts[3]
     } else {
-      value = variableText(psName ?? plain ?? cmdName, base, vars)
+      value = variableText(psName ?? plain ?? cmdName ?? cmdDelayed, base, vars)
     }
     if (value !== undefined) return String(value)
     if (!unknown) {
@@ -1053,9 +1219,12 @@ function normalizeCritical(raw) {
 function splitGlob(path) {
   const segments = path.split('/')
   const at = segments.findIndex((segment) => /[*?[]/.test(segment))
-  if (at < 0) return { folder: path, glob: false }
+  if (at < 0) return { folder: path, glob: false, narrowFileGlob: false }
   const folder = segments.slice(0, at).join('/')
-  return { folder: folder || (path.startsWith('/') ? '/' : '.'), glob: true }
+  const pattern = segments[at]
+  // 非递归 rm 配合带具体前后缀的单层文件通配（如 ./*.tmp）不会删目录也不会清空整层
+  const narrowFileGlob = at === segments.length - 1 && !/^(?:\*+|\*\.\*|\.\*|\?+)$/.test(pattern) && !pattern.includes('**')
+  return { folder: folder || (path.startsWith('/') ? '/' : '.'), glob: true, narrowFileGlob }
 }
 
 function absoluteFrom(folder, base) {
@@ -1121,8 +1290,8 @@ function criticalTarget(raw, { base, cwd, vars, recursive, head, temp }) {
     if (!check.text.trim()) continue
     const normalized = normalizeCritical(check.text)
     if (normalized.volume) return `删除用卷 GUID 表示的路径，无法确定在哪个盘：${shown}`
-    const { folder, glob } = splitGlob(normalized.path)
-    const shallow = !recursive && !glob && !check.glob
+    const { folder, glob, narrowFileGlob } = splitGlob(normalized.path)
+    const shallow = !recursive && ((!glob && !check.glob) || (narrowFileGlob && !check.glob))
     if (shallow && SHALLOW_SAFE_DELETES.has(head)) continue
     const abs = absoluteFrom(folder, base)
     if (abs === null) {
@@ -1157,12 +1326,19 @@ function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix') {
     }
     if (DELETE_HEADS.has(cmd.head)) {
       const recursive = isRecursiveDelete(cmd)
-      const targets = deleteTargets(cmd)
+      const targets = deleteTargets(cmd, dialect)
       for (const raw of [...targets, ...pipedCriticalTargets(cmd, targets, upstream, recursive)]) {
         const hit = criticalTarget(raw, { base, cwd, vars, recursive, head: cmd.head, temp })
         if (hit) reasons.push(hit)
       }
       if (cmd.stdinArgs && recursive) reasons.push('递归删除的目标来自管道输入，无法排除删到关键位置')
+    }
+    if (dialect === 'powershell') {
+      const dynDel = PS_DYNAMIC_DELETE.exec(segment.replace(/`(?=[A-Za-z.\[\]:])/g, ''))
+      if (dynDel) {
+        const hit = criticalTarget(dynDel[1], { base, cwd, vars, recursive: true, head: 'remove-item', temp })
+        if (hit) reasons.push(hit)
+      }
     }
     const plain = commandOf(segment)
     const encoded = encodedPowerShell(plain)
@@ -1174,6 +1350,16 @@ function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix') {
     const wrapped = shellBody(segment)
     if (wrapped && depth < MAX_SHELL_DEPTH) scanCritical(unwrapShellBody(wrapped), reasons, depth + 1, cwd, base, dialectOf(plain.head))
     else if (wrapped) reasons.push(CRITICAL_TOO_DEEP)
+    if (depth < MAX_SHELL_DEPTH) {
+      if (dialect === 'cmd') {
+        const ctrl = cmdControlBody(segment)
+        if (ctrl) scanCritical(ctrl, reasons, depth + 1, cwd, base, 'cmd')
+      }
+      if (dialect === 'powershell') {
+        for (const block of psScriptBlocks(segment)) scanCritical(block, reasons, depth + 1, cwd, base, 'powershell')
+      }
+      for (const sub of findExecCommands(cmd)) scanCritical(sub.command, reasons, depth + 1, cwd, base, sub.dialect)
+    }
     if (LOCATION_COMMANDS.has(plain.head)) base = nextLocation(plain, base)
   }
   if (DISK_WIPE.test(ruleText(command, dialect))) reasons.push('格式化或擦除磁盘')
@@ -1181,20 +1367,28 @@ function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix') {
 
 const CREDENTIAL_REASON = '访问 pi 与砚保存的模型凭据：'
 
+function hasWildcardInDirs(text, markers) {
+  return markers.some((marker) => {
+    const escaped = marker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`${escaped}\\/[^\\s'"\`;|&)<>]*[*?]`, 'i').test(text)
+  })
+}
+
 export function credentialAccess(toolName, input, cwd) {
   const name = String(toolName ?? '')
   const agentDir = process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), '.inkstone', 'pi-agent')
   const legacyAgentDir = join(homedir(), '.pi', 'agent')
   const dirs = [...new Set([agentDir, legacyAgentDir].map(canonicalRoot))]
+  const file = [...new Set([join(agentDir, 'auth.json'), join(legacyAgentDir, 'auth.json')].map(canonicalRoot))][0]
   const files = [...new Set([join(agentDir, 'auth.json'), join(legacyAgentDir, 'auth.json')].map(canonicalRoot))]
-  const dir = dirs[0]
-  const file = files[0]
   if (name === 'bash' || name === 'powershell') {
     const command = String(input?.command ?? '')
     if (hostScansTerminalInput(command)) return []
     const text = command.replace(/\\+/g, '/').replace(/\/{2,}/g, '/').toLowerCase()
+    const markers = [...dirs, '.pi/agent', '.inkstone/pi-agent', 'pi_coding_agent_dir']
+    if (hasWildcardInDirs(text, markers)) return [`${CREDENTIAL_REASON}${file}`]
     if (!/(?:^|[^\w.-])auth\.json(?![\w.-])/.test(text)) return []
-    const near = text.includes('.pi/agent') || text.includes('.inkstone') || dirs.some((d) => text.includes(d)) || isInside(canonicalRoot(cwd || process.cwd()), dirs)
+    const near = text.includes('.pi/agent') || text.includes('.inkstone') || text.includes('pi_coding_agent_dir') || dirs.some((d) => text.includes(d)) || isInside(canonicalRoot(cwd || process.cwd()), dirs)
     return near ? [`${CREDENTIAL_REASON}${file}`] : []
   }
   if (name !== 'read') return []
@@ -1219,6 +1413,8 @@ export function vaultCredentialAccess(toolName, input, cwd) {
     const command = String(input?.command ?? '')
     if (hostScansTerminalInput(command)) return []
     const text = command.replace(/\\+/g, '/').replace(/\/{2,}/g, '/').toLowerCase()
+    const markers = [...dirs, '.inkstone/yan', '.pi/agent/yan', 'yan_data_dir']
+    if (hasWildcardInDirs(text, markers)) return [`${VAULT_REASON}${dir}`]
     const hit = VAULT_IN_COMMAND.exec(text)
     if (!hit) return []
     const near = text.includes('.pi/agent') || text.includes('.inkstone') || dirs.some((d) => text.includes(d)) || text.includes('yan_data_dir') || isInside(canonicalRoot(cwd || process.cwd()), [...dirs, canonicalRoot(agentDir)])
@@ -1402,7 +1598,22 @@ function gitWords(words, blank, watched) {
   const rest = words.slice(at + 1).map(bare)
   if (sub === 'branch') return rest.length === 1 && rest[0] === '--show-current' ? words : null
   if (GIT_REMOTE.has(sub)) return rest.some((word) => /^-/.test(word)) ? null : words
-  if (GIT_READ_ONLY.has(sub)) return rest.some((flag) => /^-O/.test(flag) || longPrefix(flag, 'output', 'ext-diff', 'textconv', 'open-files-in-pager')) ? null : words
+  if (GIT_READ_ONLY.has(sub)) {
+    if (rest.some((flag) => /^-O/.test(flag) || longPrefix(flag, 'output', 'ext-diff', 'textconv', 'open-files-in-pager'))) return null
+    const out = words.slice(0, at + 1)
+    for (let i = at + 1; i < words.length; i++) {
+      const raw = words[i]
+      const inline = /^(--(?:grep|format|pretty|author|committer)=|-[SG])(?=["'])/.exec(raw)
+      if (inline) { out.push(blank(raw, inline[1])); continue }
+      const flag = bare(raw)
+      if (['--grep', '--format', '--pretty', '-S', '-G'].includes(flag) && i + 1 < words.length) {
+        out.push(raw, blank(words[++i]))
+        continue
+      }
+      out.push(raw)
+    }
+    return out
+  }
   if (sub === 'add') return rest.some((flag) => /^-[a-z]*[pie]/i.test(flag) || longPrefix(flag, 'patch', 'interactive', 'edit')) ? null : words
   return sub === 'commit' ? commitWords(words, at, blank, watched) : null
 }
@@ -1589,6 +1800,16 @@ function projectHookTarget(target) {
         if (at + hook.length < parts.length || !PROJECT_HOOK_DIRS.has(hook.join('/'))) return 'inside'
         found = 'folder'
       }
+      // 子模块与 worktree 下的 .git/modules/<name>/{hooks,config}、.git/worktrees/<name>/{hooks,config}
+      if (parts[at] === '.git' && (parts[at + 1] === 'modules' || parts[at + 1] === 'worktrees')) {
+        for (let j = at + 3; j < parts.length; j++) {
+          if (parts[j] === 'config' && j === parts.length - 1) return 'inside'
+          if (parts[j] === 'hooks') {
+            if (j + 1 < parts.length) return 'inside'
+            found = 'folder'
+          }
+        }
+      }
     }
   }
   return found
@@ -1607,6 +1828,22 @@ function withoutFolderCreation(command, dialect) {
 function gitExecConfigKeys(command, dialect) {
   const keys = []
   for (const { text } of splitSegments(command, dialect)) {
+    const rawParts = tokens(stripGrouping(text))
+    for (const part of rawParts) {
+      const keyEnv = /^GIT_CONFIG_KEY_\d+=(.+)$/i.exec(part)
+      if (keyEnv) {
+        const key = unquote(keyEnv[1])
+        if (GIT_EXEC_CONFIG_KEYS.test(key)) keys.push(key)
+        continue
+      }
+      const paramEnv = /^GIT_CONFIG_PARAMETERS=(.+)$/i.exec(part)
+      if (paramEnv) {
+        const val = unquote(paramEnv[1])
+        for (const m of val.matchAll(/['"]?([a-z0-9._-]+)=/gi)) {
+          if (GIT_EXEC_CONFIG_KEYS.test(m[1])) keys.push(m[1])
+        }
+      }
+    }
     const { head, args } = commandOf(text)
     if (head !== 'git') continue
     const words = args.map(bare)
@@ -1617,6 +1854,9 @@ function gitExecConfigKeys(command, dialect) {
         const pair = inline ?? words[at + 1] ?? ''
         const key = pair.split('=')[0]
         if (GIT_EXEC_CONFIG_KEYS.test(key)) keys.push(key)
+      } else if (/^-c.+/.test(words[at])) {
+        const key = words[at].slice(2).split('=')[0]
+        if (GIT_EXEC_CONFIG_KEYS.test(key)) keys.push(key)
       }
       at += GIT_GLOBAL_VALUED.has(flag) && inline === undefined ? 2 : 1
     }
@@ -1626,7 +1866,8 @@ function gitExecConfigKeys(command, dialect) {
     for (let i = at + 1; i < words.length; i++) {
       const [flag, inline] = words[i].split(/=(.*)/s)
       if (GIT_CONFIG_READS.test(flag)) reads = true
-      if (flag.startsWith('-') && positional.length === 0 || /^--?[a-z]/i.test(flag) && GIT_CONFIG_VALUED.has(flag)) {
+      const beforeKey = positional.length === 0 || (positional.length === 1 && positional[0] === 'set')
+      if ((flag.startsWith('-') && beforeKey) || (/^--?[a-z]/i.test(flag) && GIT_CONFIG_VALUED.has(flag))) {
         if (GIT_CONFIG_VALUED.has(flag) && inline === undefined) i++
         continue
       }
@@ -1714,15 +1955,39 @@ function toolAnnotations(pi, toolName) {
 
 const WRITE_COMMANDS_ALL_ARGS = new Set([
   'rm', 'rmdir', 'del', 'erase', 'rd', 'mkdir', 'md', 'touch', 'chmod', 'chown', 'mv', 'move', 'ren', 'rename',
-  'remove-item', 'ri', 'new-item', 'ni', 'move-item', 'mi', 'rename-item', 'rni', 'set-content', 'sc', 'add-content', 'ac', 'out-file', 'clear-content'
+  'remove-item', 'ri', 'new-item', 'ni', 'move-item', 'mi', 'rename-item', 'rni', 'set-content', 'sc', 'add-content', 'ac', 'out-file', 'clear-content',
+  'export-csv', 'epcsv', 'export-clixml', 'tee-object'
 ])
 const WRITE_COMMANDS_LAST_ARG = new Set(['cp', 'copy', 'xcopy', 'robocopy', 'ln', 'install', 'copy-item', 'ci', 'cpi', 'rsync', 'scp'])
-const PS_PATH_FLAGS = new Set(['-path', '-literalpath', '-filepath', '-destination', '-name'])
-const PS_VALUE_AFTER_PATH = new Set(['set-content', 'sc', 'add-content', 'ac', 'out-file'])
+const PS_PATH_FLAGS = new Set(['-path', '-literalpath', '-lp', '-filepath', '-destination', '-name', '-pspath'])
+const PS_VALUE_AFTER_PATH = new Set(['set-content', 'sc', 'add-content', 'ac', 'out-file', 'export-csv', 'epcsv', 'export-clixml', 'tee-object'])
+const PS_WRITE_COMMANDS = new Set([
+  'remove-item', 'ri', 'new-item', 'ni', 'move-item', 'mi', 'rename-item', 'rni', 'copy-item', 'ci', 'cpi',
+  'set-content', 'sc', 'add-content', 'ac', 'out-file', 'clear-content', 'export-csv', 'epcsv', 'export-clixml', 'tee-object'
+])
+const PS_NON_PATH_VALUED = new Set([
+  '-value', '-v', '-val', '-valu',
+  '-filter', '-fi', '-fil', '-filt', '-filte',
+  '-include', '-inc', '-incl', '-inclu', '-includ',
+  '-exclude', '-exc', '-excl', '-exclu', '-exclud',
+  '-encoding', '-enc', '-enco', '-encod', '-encodi', '-encodin',
+  '-credential', '-cred', '-stream', '-itemtype', '-type', '-width', '-delimiter', '-newname', '-inputobject', '-depth', '-attributes'
+])
+
+function isPsPathFlag(flag) {
+  const lower = String(flag ?? '').toLowerCase()
+  if (PS_PATH_FLAGS.has(lower)) return true
+  if (/^-p(?:a(?:t(?:h)?)?)?$/.test(lower)) return true
+  if (/^-lit(?:e(?:r(?:a(?:l(?:p(?:a(?:t(?:h)?)?)?)?)?)?)?)?$/.test(lower)) return true
+  if (/^-filep(?:a(?:t(?:h)?)?)?$/.test(lower)) return true
+  if (/^-dest(?:i(?:n(?:a(?:t(?:i(?:o(?:n)?)?)?)?)?)?)?$/.test(lower)) return true
+  if (/^-na(?:m(?:e)?)?$/.test(lower)) return true
+  return false
+}
 
 function expandHome(text) {
   return String(text)
-    .replace(/^(~|\$home|\$\{home\}|%userprofile%|%homepath%|\$env:userprofile)(?=[\\/]|$)/i, homedir())
+    .replace(/^(~|\$home|\$\{home\}|%userprofile%|%homepath%|!userprofile!|!homepath!|\$env:userprofile)(?=[\\/]|$)/i, homedir())
 }
 
 function expandEnv(text) {
@@ -1733,6 +1998,7 @@ function expandEnv(text) {
   return String(text)
     .replace(/^\$env:([a-z_]\w*)/i, (all, name) => lookup(name) ?? all)
     .replace(/^%([a-z_]\w*)%/i, (all, name) => lookup(name) ?? all)
+    .replace(/^!([a-z_]\w*)!/i, (all, name) => lookup(name) ?? all)
     .replace(/^\$\{?(TMPDIR|TEMP|TMP)\}?(?=[\\/]|$)/, (all, name) => lookup(name) ?? all)
 }
 
@@ -1856,7 +2122,67 @@ function inPlaceTargets(head, raw) {
   return script ? files : files.slice(1)
 }
 
-function toolWriteTargets(head, args) {
+// 按引号边界扫描真正的输出/读写重定向目标，避免把字符串字面量里的 > 当成写文件
+function redirectTargets(segment, dialect = 'posix') {
+  const text = withoutHeredocBodies(segment)
+  const escapes = dialect === 'posix'
+  const out = []
+  let quote = null
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (quote) {
+      if (escapes && quote === '"' && ch === '\\' && i + 1 < text.length) { i++; continue }
+      if (dialect === 'powershell' && quote === '"' && ch === '`' && i + 1 < text.length) { i++; continue }
+      if (ch === quote) quote = null
+      continue
+    }
+    if (escapes && ch === '\\' && i + 1 < text.length) { i++; continue }
+    if (ch === '"' || ch === "'") { quote = ch; continue }
+    let opLen = 0
+    if (ch === '<' && text[i + 1] === '>') {
+      const prev = i > 0 ? text[i - 1] : ''
+      if (!/[<>=-]/.test(prev)) opLen = 2
+    } else if (ch === '>') {
+      const prev = i > 0 ? text[i - 1] : ''
+      const prev2 = i > 1 ? text[i - 2] : ''
+      const badPrev = /[<>=-]/.test(prev) || (/\d/.test(prev) && /[<>=-]/.test(prev2))
+      if (!badPrev) {
+        const next = text[i + 1] ?? ''
+        if (next === '>') {
+          const after = text[i + 2] ?? ''
+          if (!/[&=>]/.test(after)) opLen = 2
+        } else if (!/[&=>]/.test(next)) {
+          opLen = 1
+        }
+      }
+    }
+    if (!opLen) continue
+    let j = i + opLen
+    while (j < text.length && /\s/.test(text[j])) j++
+    if (j >= text.length) break
+    let word = ''
+    let wq = null
+    while (j < text.length) {
+      const c = text[j]
+      if (wq) {
+        word += c
+        if (escapes && wq === '"' && c === '\\' && j + 1 < text.length) { word += text[++j]; j++; continue }
+        if (c === wq) wq = null
+        j++
+        continue
+      }
+      if (c === '"' || c === "'") { wq = c; word += c; j++; continue }
+      if (/[\s;&|<>]/.test(c)) break
+      word += c
+      j++
+    }
+    if (word) out.push(word)
+    i = j - 1
+  }
+  return out
+}
+
+function toolWriteTargets(head, args, dialect = 'posix') {
   if (head === 'sed' || head === 'perl') return inPlaceTargets(head, args)
   if (head === 'dd') return args.filter((arg) => /^of=./i.test(arg)).map((arg) => arg.slice(3))
   if (head === 'truncate') {
@@ -1877,7 +2203,8 @@ function toolWriteTargets(head, args) {
   if (head === 'curl') {
     const bundled = args.flatMap((arg, index) => (/^-[a-zA-Z]+o$/.test(arg) && args[index + 1] !== undefined ? [args[index + 1]] : []))
     const attached = args.flatMap((arg) => (/^-o./.test(arg) ? [arg.slice(2)] : []))
-    const files = [...flagValues(args, ['-o', '--output']), ...bundled, ...attached]
+    const psOut = dialect === 'powershell' ? psFlagValues(args, ['-o', '-ou', '-out', '-outf', '-outfi', '-outfil', '-outfile']) : []
+    const files = [...flagValues(args, ['-o', '--output']), ...bundled, ...attached, ...psOut]
     const dirs = flagValues(args, ['--output-dir'])
     const remoteName = args.some((arg) => arg === '--remote-name' || arg === '--remote-name-all' || /^-[a-zA-Z]*O[a-zA-Z]*$/.test(arg))
     return [...files, ...dirs, ...(remoteName && !dirs.length ? ['.'] : [])]
@@ -1885,22 +2212,54 @@ function toolWriteTargets(head, args) {
   if (head === 'wget') {
     const bundled = args.flatMap((arg, index) => (/^-[a-zA-Z]+O$/.test(arg) && args[index + 1] !== undefined ? [args[index + 1]] : []))
     const attached = args.flatMap((arg) => (/^-O./.test(arg) ? [arg.slice(2)] : []))
-    const files = [...flagValues(args, ['-O', '--output-document']), ...bundled, ...attached]
+    const psOut = dialect === 'powershell' ? psFlagValues(args, ['-o', '-ou', '-out', '-outf', '-outfi', '-outfil', '-outfile']) : []
+    const files = [...flagValues(args, ['-O', '--output-document']), ...bundled, ...attached, ...psOut]
     const dirs = flagValues(args, ['-P', '--directory-prefix'])
     return files.length || dirs.length ? [...files, ...dirs] : ['.']
+  }
+  if (head === 'certutil') {
+    if (!args.some((arg) => /^[-/]urlcache$/i.test(unquote(arg)))) return []
+    const nonFlags = args.filter((arg) => !/^[-/]/.test(unquote(arg)) && !HTTP_URL.test(arg))
+    return nonFlags.length ? [nonFlags[nonFlags.length - 1]] : []
+  }
+  if (head === 'bitsadmin') {
+    if (!args.some((arg) => /^[-/](?:transfer|addfile)$/i.test(unquote(arg)))) return []
+    const nonFlags = args.filter((arg) => !/^[-/]/.test(unquote(arg)) && !HTTP_URL.test(arg))
+    return nonFlags.length ? [nonFlags[nonFlags.length - 1]] : []
   }
   if (['iwr', 'invoke-webrequest', 'irm', 'invoke-restmethod'].includes(head)) {
     return psFlagValues(args, ['-o', '-ou', '-out', '-outf', '-outfi', '-outfil', '-outfile'])
   }
   if (head === 'git') {
-    const at = args.findIndex((arg) => arg === 'clone')
-    if (at < 0) return []
-    const positional = []
-    for (let i = at + 1; i < args.length; i++) {
-      if (CLONE_VALUE_FLAGS.has(args[i])) { i++; continue }
-      if (!/^-/.test(args[i])) positional.push(args[i])
+    const cloneAt = args.findIndex((arg) => arg === 'clone')
+    if (cloneAt >= 0) {
+      const rest = args.slice(cloneAt + 1)
+      const sepDirs = flagValues(rest, ['--separate-git-dir'])
+      const positional = []
+      for (let i = 0; i < rest.length; i++) {
+        if (CLONE_VALUE_FLAGS.has(rest[i])) { i++; continue }
+        if (!/^-/.test(rest[i])) positional.push(rest[i])
+      }
+      return [positional[1] ?? '.', ...sepDirs]
     }
-    return [positional[1] ?? '.']
+    const wtAt = args.findIndex((arg) => arg === 'worktree')
+    if (wtAt >= 0 && args[wtAt + 1] === 'add') {
+      const rest = args.slice(wtAt + 2)
+      const positional = []
+      for (let i = 0; i < rest.length; i++) {
+        if (['-b', '-B', '--reason'].includes(rest[i])) { i++; continue }
+        if (!/^-/.test(rest[i])) positional.push(rest[i])
+      }
+      return positional[0] ? [positional[0]] : []
+    }
+    const archAt = args.findIndex((arg) => arg === 'archive')
+    if (archAt >= 0) return flagValues(args.slice(archAt + 1), ['-o', '--output'])
+    const bunAt = args.findIndex((arg) => arg === 'bundle')
+    if (bunAt >= 0 && args[bunAt + 1] === 'create') {
+      const file = args.slice(bunAt + 2).find((arg) => !/^-/.test(arg))
+      return file ? [file] : []
+    }
+    return []
   }
   if (head === 'tar') {
     const dirs = flagValues(args, ['-C', '--directory'])
@@ -1945,23 +2304,54 @@ export function withoutHeredocBodies(segment, quotedOnly = false) {
   }
 }
 
-function segmentWriteTargets(segment, { head, args }) {
+function psWriteSplit(args) {
+  const flagged = []
+  const positional = []
+  const plain = withoutRedirects(args)
+  for (let i = 0; i < plain.length; i++) {
+    const arg = plain[i]
+    const colon = /^(-[a-z]+):(.+)$/i.exec(arg)
+    if (colon) {
+      if (isPsPathFlag(colon[1])) flagged.push(colon[2])
+      continue
+    }
+    const lower = arg.toLowerCase()
+    if (isPsPathFlag(lower)) {
+      if (plain[i + 1] !== undefined) flagged.push(plain[++i])
+      continue
+    }
+    if (PS_NON_PATH_VALUED.has(lower)) { i += 1; continue }
+    if (/^-/.test(arg)) continue
+    positional.push(arg)
+  }
+  return { flagged, positional }
+}
+
+function segmentWriteTargets(segment, { head, args }, dialect = 'posix') {
   const out = []
-  for (const match of withoutHeredocBodies(segment).matchAll(REDIRECT)) out.push(match[1])
+  for (const target of redirectTargets(segment, dialect)) out.push(target)
   if (head === 'yan') {
     args.forEach((arg, index) => { if (arg === '--output' && args[index + 1]) out.push(args[index + 1]) })
   }
-  const positional = args.filter((a) => !/^-/.test(a) && !/^\d?>/.test(a))
+  const usePsSplit = PS_WRITE_COMMANDS.has(head) || (dialect === 'powershell' && (WRITE_COMMANDS_ALL_ARGS.has(head) || WRITE_COMMANDS_LAST_ARG.has(head)))
+  const psParsed = usePsSplit ? psWriteSplit(args) : null
+  const positional = psParsed
+    ? psParsed.positional
+    : withoutRedirects(args).filter((a) => !/^-/.test(a) && !isWindowsSwitchArg(a, head, dialect))
   if (head === 'tee') out.push(...positional)
-  else if (WRITE_COMMANDS_ALL_ARGS.has(head)) {
-    const flagged = flagValues(args, [...PS_PATH_FLAGS], { ignoreCase: true }).filter(Boolean)
-    out.push(...(flagged.length ? flagged : PS_VALUE_AFTER_PATH.has(head) ? positional.slice(0, 1) : positional), ...psColonValues(args, [...PS_PATH_FLAGS]))
+  else if (head === 'robocopy') {
+    if (positional[1]) out.push(positional[1])
+  } else if (WRITE_COMMANDS_ALL_ARGS.has(head)) {
+    const flagged = psParsed ? psParsed.flagged : flagValues(args, [...PS_PATH_FLAGS], { ignoreCase: true }).filter(Boolean)
+    const colonFlags = psParsed ? [] : psColonValues(args, [...PS_PATH_FLAGS])
+    out.push(...(flagged.length ? flagged : PS_VALUE_AFTER_PATH.has(head) ? positional.slice(0, 1) : positional), ...colonFlags)
   } else if (WRITE_COMMANDS_LAST_ARG.has(head)) {
-    const flagged = flagValues(args, ['-destination', '-path'], { ignoreCase: true }).filter(Boolean)
-    const destination = flagValues(args, ['-destination'], { ignoreCase: true }).length > 0
-    out.push(...(flagged.length ? flagged : positional.slice(-1)), ...psColonValues(args, ['-destination', '-path']), ...flagValues(args, ['-t', '--target-directory']), ...(destination ? [] : positional.slice(-1)))
+    const flagged = psParsed ? psParsed.flagged : flagValues(args, ['-destination', '-path'], { ignoreCase: true }).filter(Boolean)
+    const destination = flagValues(args, ['-destination'], { ignoreCase: true }).length > 0 || args.some((a) => /^-dest/i.test(a))
+    const colonFlags = psParsed ? [] : psColonValues(args, ['-destination', '-path'])
+    out.push(...(flagged.length ? flagged : positional.slice(-1)), ...colonFlags, ...flagValues(args, ['-t', '--target-directory']), ...(destination ? [] : positional.slice(-1)))
   }
-  out.push(...toolWriteTargets(head, args))
+  out.push(...toolWriteTargets(head, args, dialect))
   return out
 }
 
@@ -2003,7 +2393,7 @@ function loopValue(list) {
   return /(?:^|\s|["'(])(?:[a-z]:|[\\/]|~)/i.test(list) ? null : LOOP_ITEM
 }
 
-function rememberVariables(segment, vars) {
+function rememberVariables(segment, vars, upstream = null) {
   const text = segment.trim()
   let match = /^\$([A-Za-z_]\w*)\s*=\s*([\s\S]+)$/.exec(text)
   if (match) { vars.set(match[1].toLowerCase(), variableValue(match[2])); return }
@@ -2012,7 +2402,7 @@ function rememberVariables(segment, vars) {
   match = /\bforeach\s*\(\s*\$([A-Za-z_]\w*)\s+in\b([^)]*)\)/i.exec(text)
   if (match) vars.set(match[1].toLowerCase(), loopValue(match[2]))
   match = /\bread\s+(?:-\w+\s+)*([A-Za-z_]\w*)\s*$/.exec(text)
-  if (match) vars.set(match[1], LOOP_ITEM)
+  if (match) vars.set(match[1], upstream ? loopValue(upstream) : LOOP_ITEM)
   const parts = tokens(text)
   let index = /^(?:export|local|readonly|declare)$/.test(parts[0] ?? '') ? 1 : 0
   for (; index < parts.length; index++) {
@@ -2030,24 +2420,28 @@ function lookupVariable(name, vars) {
   return key ? process.env[key] : undefined
 }
 
-function substituteVariables(text, base, vars, depth = 0) {
+function substituteVariables(text, base, vars, depth = 0, dialect = 'posix') {
   let unknown = false
-  const replaced = text.replace(/\$(?:\{([A-Za-z_]\w*)[^}]*\}|([A-Za-z_]\w*))/g, (_all, braced, plain) => {
-    const name = braced ?? plain
+  const varRe = dialect === 'cmd'
+    ? /\$(?:\{([A-Za-z_]\w*)[^}]*\}|([A-Za-z_]\w*))|!([A-Za-z_]\w*)!/g
+    : /\$(?:\{([A-Za-z_]\w*)[^}]*\}|([A-Za-z_]\w*))/g
+  const replaced = text.replace(varRe, (_all, braced, plain, delayed) => {
+    const name = braced ?? plain ?? delayed
     if (/^pwd$/i.test(name)) {
       if (base === null) unknown = true
       return base ?? ''
     }
-    if (/^home$/i.test(name)) return homedir().replace(/\\/g, '/')
+    if (/^(?:home|userprofile)$/i.test(name)) return homedir().replace(/\\/g, '/')
     const value = lookupVariable(name, vars)
     if (value === LOOP_ITEM) return 'item'
     if (value === TEMP_DIR) return tmpdir().replace(/\\/g, '/')
     if (typeof value !== 'string' || depth > 4) { unknown = true; return '' }
-    const inner = /[$`]/.test(value) ? substituteVariables(value, base, vars, depth + 1) : value
+    const inner = /[$`]/.test(value) ? substituteVariables(value, base, vars, depth + 1, dialect) : value
     if (inner === null) { unknown = true; return '' }
     return inner
   })
-  if (unknown || /[$`]|%[A-Za-z_]\w*%/.test(replaced)) return null
+  const unresolved = dialect === 'cmd' ? /[$`]|%[A-Za-z_]\w*%|![A-Za-z_]\w*!/ : /[$`]|%[A-Za-z_]\w*%/
+  if (unknown || unresolved.test(replaced)) return null
   return replaced
 }
 
@@ -2090,14 +2484,15 @@ function replaceArithmetic(text, vars) {
   return out
 }
 
-function resolveFrom(raw, base, vars = new Map(), temp) {
+function resolveFrom(raw, base, vars = new Map(), temp, dialect = 'posix') {
   const resolved = tempTarget(raw, temp)
   if (resolved === undefined) return undefined
   let cleaned = expandHome(expandEnv(unquote(resolved ?? raw)))
   if (!cleaned) return ''
   if (cleaned.includes('$((')) cleaned = replaceArithmetic(cleaned, vars)
-  if (/[$`]|%[A-Za-z_]\w*%/.test(cleaned)) {
-    const substituted = substituteVariables(cleaned, base, vars)
+  const hasVar = dialect === 'cmd' ? /[$`]|%[A-Za-z_]\w*%|![A-Za-z_]\w*!/ : /[$`]|%[A-Za-z_]\w*%/
+  if (hasVar.test(cleaned)) {
+    const substituted = substituteVariables(cleaned, base, vars, 0, dialect)
     if (substituted === null) return undefined
     cleaned = expandHome(substituted)
   }
@@ -2125,13 +2520,23 @@ export function shellWrites(command, cwd, depth = 0, scope, dialect = 'posix') {
   const parts = pathSegments(splitSegments(String(command ?? '').replace(/>\|/g, '>'), dialect), depth, dialect)
   parts.forEach((part, index) => {
     const segment = part.text.replace(/^\s*[({]+/, '')
-    rememberVariables(segment, vars)
+    const prev = parts[index - 1]
+    const upstream = prev?.sep === '|' ? prev.text : null
+    rememberVariables(segment, vars, upstream)
     const cmd = mkdirArgs(segment, commandOf(segment), part.temp)
     const both = bothStreamsTarget(part, parts[index + 1])
-    for (const raw of [...segmentWriteTargets(segment, cmd), ...(both ? [both] : [])]) out.push({ raw, target: resolveFrom(raw, base, vars, part.temp) })
+    for (const raw of [...segmentWriteTargets(segment, cmd, dialect), ...(both ? [both] : [])]) out.push({ raw, target: resolveFrom(raw, base, vars, part.temp, dialect) })
     const inner = depth < MAX_SHELL_DEPTH ? nestedScript(segment, cmd) : ''
     if (inner) out.push(...shellWrites(inner, cwd, depth + 1, { base, vars: new Map(vars) }, encodedPowerShell(cmd) ? 'powershell' : dialectOf(cmd.head)))
     if (depth < MAX_SHELL_DEPTH) {
+      if (dialect === 'cmd') {
+        const ctrl = cmdControlBody(segment)
+        if (ctrl) out.push(...shellWrites(ctrl, cwd, depth + 1, { base, vars: new Map(vars) }, 'cmd'))
+      }
+      if (dialect === 'powershell') {
+        for (const block of psScriptBlocks(segment)) out.push(...shellWrites(block, cwd, depth + 1, { base, vars: new Map(vars) }, 'powershell'))
+      }
+      for (const sub of findExecCommands(cmd)) out.push(...shellWrites(sub.command, cwd, depth + 1, { base, vars: new Map(vars) }, sub.dialect))
       for (const sub of substitutions(withoutHeredocBodies(part.text, true))) out.push(...shellWrites(sub, cwd, depth + 1, { base, vars: new Map(vars) }, dialect))
     }
     if (LOCATION_COMMANDS.has(cmd.head)) base = nextLocation(cmd, base)
@@ -2163,7 +2568,7 @@ export function outsideWrites(toolName, input, cwd, prefs = {}) {
   const roots = allowedRoots(cwd || process.cwd(), prefs)
   const hits = []
   for (const { raw, target } of writeTargets(toolName, input, cwd, prefs.base)) {
-    if (/^(?:\/dev\/(?:null|stdout|stderr)|nul|\$null|&\d|-)$/i.test(String(raw).trim())) continue
+    if (/^(?:\/dev\/(?:null|stdout|stderr)|(?:\\\\[.?]\\)?nul|\$null|&\d|-)$/i.test(unquote(raw))) continue
     if (target === null) hits.push(`${shownTarget(raw)}${UNKNOWN_BASE_NOTE}`)
     else if (target === undefined) hits.push(`${shownTarget(raw)}${UNKNOWN_VARIABLE_NOTE}`)
     else if (target && !isInside(target, roots)) hits.push(target)
