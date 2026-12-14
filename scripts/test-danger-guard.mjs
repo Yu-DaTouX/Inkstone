@@ -11,9 +11,9 @@ await runSuite(import.meta.url, async (ok) => {
 })
 
 function runTempPathTests(ok, { criticalDanger, detectDanger, outsideWrites, shellWrites }) {
-  const saved = process.env.TEMP
+  const saved = { TEMP: process.env.TEMP, TMP: process.env.TMP, TMPDIR: process.env.TMPDIR }
   try {
-    process.env.TEMP = tmpdir()
+    process.env.TEMP = process.env.TMP = process.env.TMPDIR = tmpdir().replace(/\\/g, '/')
     const cwd = 'C:/proj'
     const critical = (command) => criticalDanger('bash', { command }, cwd)
     const outside = (command) => outsideWrites('bash', { command }, cwd, { outsideWrites: true })
@@ -28,11 +28,41 @@ sleep 10; cat "$SB/app.log" | grep -v deprecated | head -30`
     const prefix = 'BOX=$(cygpath -m "$TEMP")/other-test; '
     const remove = 'rm -rf "$BOX/data"'
     ok(!critical(prefix + remove).length, '不依赖特定的变量名和目录名')
+    const allowed = (script) => !critical(script).length && !outside(script).length && !detectDanger('bash', { command: script }, cwd).length
+    for (const assignment of [
+      'set -e; BOX="$(cygpath -m "$TEMP")/other-test"',
+      'BOX=$(cygpath -m "${TMP}")/other-test',
+      'BOX="$TEMP/other-test"',
+      'BOX=${TEMP}/other-test',
+      `BOX="${process.env.TEMP}/other-test"`
+    ]) {
+      const script = assignment + '; rm -rf -- "${BOX}/data"; mkdir -p "${BOX}"/{a,b}; printf ok >"$BOX/log"'
+      const targets = shellWrites(script, cwd).map(({ target }) => target)
+      ok(allowed(script) && targets.length === 4 && targets.every((target) => target?.includes('/other-test/')), '临时目录的各类赋值和变量引用：' + assignment)
+    }
+    for (const script of [
+      'BOX=$(cygpath -m "$TEMP")/other-test && rm -rf "$BOX"',
+      'BOX="$TEMP/other-test"; rm -rf "$BOX"',
+      prefix + 'echo ok >>"${BOX}/log"',
+      prefix + `printf '%s\\n' ok > "$BOX/log"`,
+      'BOX=$(mktemp -d) && mkdir -p "$BOX"/{a,b} && ' + remove
+    ]) ok(allowed(script), '简单临时目录操作不误报：' + script)
+    if (!/\s/.test(process.env.TEMP)) ok(allowed('BOX=$(cygpath -m $TEMP)/other-test; rm -rf $BOX/data'), '无空白时可确定未加引号的简单路径')
+    ok(outside('BOX=$(mktemp -d -p D:/other); echo hi > "$BOX/log"').length > 0, '自选父目录的 mktemp 不能当成默认临时目录')
     ok(outside('RANDOM=$(cygpath -m "$TEMP")/test; echo hi > "$RANDOM/log"').length > 0, '不把 Bash 动态变量当作固定目录')
     ok(detectDanger('bash', { command: prefix + remove }, `${tmpdir()}/other-test/data`).length > 0, '项目本身在沙箱内时仍拦截项目根删除')
     for (const script of [
       remove + '; ' + prefix,
       prefix + 'unset BOX; ' + remove,
+      prefix + 'BOX=""; ' + remove,
+      prefix + 'rm -rf "$BOX"',
+      'BOX=$(cygpath -m "$TEMP")/test && echo ok; rm -rf "$BOX"',
+      prefix + 'printf -v BOX > log; ' + remove,
+      prefix + 'printf "%n" BOX; ' + remove,
+      'BOX=$(mktemp -d); ' + remove,
+      'BOX=$(mktemp -d) && echo ok; ' + remove,
+      'BOX=$(mktemp -d) || ' + remove,
+      'BOX=$(cygpath -m "$TEMP")/test & ' + remove,
       prefix + 'printf -v BOX ""; ' + remove,
       prefix + 'rm -rf "$box/data"',
       prefix + 'rm -rf /data',
@@ -46,8 +76,10 @@ sleep 10; cat "$SB/app.log" | grep -v deprecated | head -30`
       'unset BOX; echo hi > "$BOX/log"'
     ]) ok(outside(prefix + script).length > 0, '项目外或不确定的写入仍需审批：' + script)
   } finally {
-    if (saved === undefined) delete process.env.TEMP
-    else process.env.TEMP = saved
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
   }
 }
 
