@@ -647,6 +647,8 @@ export class RunnerRegistry {
           !this.hasAdmission(runner.id) &&
           !this.awaitingSubagents(runner) &&
           !this.awaitingTerminal(runner) &&
+          !this.restartOperations.has(runner.id) &&
+          !(this.opts.isParentProtected?.(runner.agent.getState()?.sessionId, runner.id) ?? false) &&
           (target.activate !== false || runner.id !== this.activeId)
       )
       .sort((a, b) => a.lastActiveAt - b.lastActiveAt)

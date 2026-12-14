@@ -186,7 +186,7 @@ export class UiRequests {
     if (id && this.seen.has(id)) return
     if (id) this.seen.add(id)
     if (id) this.pending.add(id)
-    const payload = { id, method, sensitive: req.sensitive === true, ...req } as unknown as ExtensionUiRequest
+    const payload = { ...req, id, method, sensitive: Boolean(req.sensitive) } as unknown as ExtensionUiRequest
     if (id) this.payloads.set(id, payload)
     this.host.push({ ch: 'ui-request', payload })
   }

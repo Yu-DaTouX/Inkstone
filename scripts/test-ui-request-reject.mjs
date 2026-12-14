@@ -53,6 +53,14 @@ try {
   check(cache.A.uiRequests.length === 0, '会话缓存里也没有幽灵提问')
   const agentSource = await readFile('src/main/agent.ts', 'utf8')
   check(!agentSource.includes('ui.pending.clear()') && agentSource.split('this.ui.discardPending()').length === 3, 'agent 退出与停止路径都经 discardPending 撤销提问')
+
+  // handleUi 不允许扩展传入非布尔 sensitive 覆盖归一化结果，远程仍须拒绝敏感输入
+  ui.handleUi({ id: 'ext-secret-1', method: 'input', title: '请输入密钥', sensitive: 'yes' })
+  const secretReq = ui.pendingUiRequests().find((q) => q.id === 'ext-secret-1')
+  check(secretReq?.sensitive === true, '非布尔真值 sensitive 归一化为 true，不被 ...req 覆盖')
+  const remoteBlocked = await ui.answerUiRemotely('ext-secret-1', { value: 'sk-123' })
+  check(!remoteBlocked.ok && remoteBlocked.code === 'sensitive_confirmation_requires_desktop', '远程回答敏感输入框仍被拦截')
+  ui.discardPending()
   console.log(`ui-request-reject: ${checks()} 项通过`)
 } finally {
   await rm(dir, { recursive: true, force: true })

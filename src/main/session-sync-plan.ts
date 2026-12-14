@@ -29,7 +29,38 @@ export function planSessionSync(
   next: readonly UIMessage[],
   limits: SessionSyncLimits = {}
 ): SessionSyncPlan {
-  return planSessionSyncAgainst(previous ? syncBaselineOf(previous) : undefined, next, limits)
+  if (!previous) return { kind: 'full' }
+  if (!next.length) return { kind: 'full' }
+  const limit = Math.min(previous.length, next.length)
+  let common = 0
+  while (common < limit && previous[common].id === next[common].id) common += 1
+  let from = common
+  for (let index = 0; index < common; index += 1) {
+    if (previous[index] === next[index]) continue
+    if (messageSyncSignature(previous[index]) !== messageSyncSignature(next[index])) {
+      from = index
+      break
+    }
+  }
+  if (from === 0) return { kind: 'full' }
+  if (from === previous.length && from === next.length) return { kind: 'none' }
+  const messages = next.slice(from)
+  const deltaWeight = messagesSyncWeight(messages)
+  const maxDeltaChars = limits.maxDeltaChars ?? DEFAULT_MAX_DELTA_CHARS
+  if (deltaWeight > maxDeltaChars) return { kind: 'full' }
+  const maxRatio = limits.maxRatio ?? DEFAULT_MAX_RATIO
+  if (deltaWeight >= MIN_RATIO_CHECK_CHARS) {
+    const totalWeight = messagesSyncWeight(next)
+    if (totalWeight > 0 && deltaWeight > totalWeight * maxRatio) return { kind: 'full' }
+  }
+  const anchor = next[from - 1]
+  return {
+    kind: 'delta',
+    anchorId: anchor.id,
+    anchorIndex: from - 1,
+    anchorSignature: messageSyncSignature(anchor),
+    messages
+  }
 }
 
 export function planSessionSyncAgainst(
@@ -65,7 +96,7 @@ export function planSessionSyncAgainst(
     kind: 'delta',
     anchorId: anchor.id,
     anchorIndex: from - 1,
-    anchorSignature: messageSyncSignature(anchor),
+    anchorSignature: previous.signatures[from - 1],
     messages
   }
 }

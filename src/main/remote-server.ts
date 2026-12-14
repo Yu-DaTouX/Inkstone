@@ -883,7 +883,7 @@ export class RemoteServer {
       writeError(res, 404, pick('这台电脑不支持远程读取成果', 'This computer does not support reading artifacts remotely'))
       return
     }
-    if (!validSessionId(sessionId) || !/^[A-Za-z0-9._-]{1,200}$/.test(artifactId)) {
+    if (!validSessionId(sessionId) || !/^[A-Za-z0-9._-]{1,200}$/.test(artifactId) || artifactId === '.' || artifactId.includes('..')) {
       writeError(res, 400, pick('成果 id 无效', 'Invalid artifact id'))
       return
     }
