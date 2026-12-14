@@ -167,13 +167,27 @@ try {
   assert.equal(switched.summary.thinkingLevel, 'medium')
   await assert.rejects(service.run('subagent.set_model', { id: 'sub-a1b2c3d4' }, context), { code: 'subagent_model_required' })
 
-  const finished = { id: 'sub-a1b2c3d4', status: 'done', task: 't', parentSessionId: 'p', isolation: 'shared-cwd', startedAt: 1, endedAt: 2, review: 'none', transcript: [{ id: 'm1', role: 'assistant', text: '最终结论全文' }], deliverables: [], toolCalls: 0 }
-  service.get = async () => ({ setContext() {}, get: () => finished, getFull: async () => finished, parentOwns: (id, sessionId) => sessionId === finished.parentSessionId })
+  const finished = { id: 'sub-a1b2c3d4', status: 'done', task: 't', parentSessionId: 'p', isolation: 'shared-cwd', startedAt: 1, endedAt: 2, review: 'none', userMessages: ['无需修改了 按照这版'], transcript: [{ id: 'm1', role: 'assistant', text: '最终结论全文' }], deliverables: [], toolCalls: 0 }
+  service.get = async () => ({
+    setContext() {},
+    list: () => [finished],
+    memoryRoom: () => undefined,
+    get: () => finished,
+    getFull: async () => finished,
+    send: async () => ({ ok: true, delivery: 'resumed', run: { ...finished, status: 'running' } }),
+    parentOwns: (id, sessionId) => sessionId === finished.parentSessionId
+  })
+  const listed = await service.run('subagent.list', {}, context)
+  assert.deepEqual(listed.summary.runs[0]?.userMessages, ['无需修改了 按照这版'], 'subagent.list 摘要透出期间用户直接插话')
   const plain = await service.run('subagent.get', { id: finished.id }, context)
   const withTranscript = await service.run('subagent.get', { id: finished.id, transcript: true }, context)
   assert.equal(typeof plain.data.finalMessage, 'string')
   assert.equal(withTranscript.data.finalMessage, plain.data.finalMessage, '带 transcript 时结果文件顶层也有 finalMessage（--final 才取得到）')
+  assert.deepEqual(plain.summary.userMessages, ['无需修改了 按照这版'], 'subagent.get 摘要透出期间用户直接插话')
+  assert.deepEqual(plain.data.userMessages, ['无需修改了 按照这版'], 'subagent.get 数据透出期间用户直接插话')
   assert.ok(withTranscript.data.transcript.length === 1)
+  const sent = await service.run('subagent.send', { id: finished.id, message: '补充一下' }, context)
+  assert.deepEqual(sent.summary.userMessages, ['无需修改了 按照这版'], 'subagent.send 摘要透出既有用户直接插话')
   console.log('Subagent service params: ok')
 } finally {
   await rm(work, { recursive: true, force: true })

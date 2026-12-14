@@ -37,6 +37,8 @@ export interface SubagentRun {
   id: string
   task: string
   followUp?: string
+  userMessages?: string[]
+  pendingMessages?: string[]
   quotaWait?: SubagentQuotaWait
   cwd: string
   parentSessionId?: string

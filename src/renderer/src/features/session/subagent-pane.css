@@ -124,9 +124,19 @@
     max-width: 92%;
   }
 
-  .sa-pane-brief .v3-bubble-text {
+  .sa-pane-brief .v3-bubble-text,
+  .sa-pane-pending .v3-bubble-text {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+
+  .sa-pane-pending {
+    opacity: 0.85;
+  }
+
+  .sa-pane-pending-hint {
+    color: var(--fg3);
+    font-size: var(--t-micro);
   }
 
   .sa-pane-wait {

@@ -363,6 +363,18 @@ function PaneBody({ run }: { run: SubagentRun }): JSX.Element {
               ))}
             </ErrorCardRetryContext.Provider>
           </TurnScopeContext.Provider>
+          {model.live && run.pendingMessages?.length ? run.pendingMessages.map((text, index) => (
+            <div key={`pending-${index}`} className="v3-stream-row">
+              <article className="v3-msg user sa-pane-pending" data-testid="v3-subagent-pending-message">
+                <div className="v3-user-body">
+                  <div className="v3-bubble">
+                    <span className="v3-bubble-text">{text}</span>
+                  </div>
+                  <span className="sa-pane-pending-hint">{tt('subagentPendingMessage')}</span>
+                </div>
+              </article>
+            </div>
+          )) : null}
           {turns.length === 0 && model.live ? <p className="sa-pane-wait" role="status"><Spinner size="sm" />{t('sa.waitingMessages')}</p> : null}
           {model.error && !errorInTranscript ? (
             <Notice tone="fail" compact data-testid="v3-subagent-error">

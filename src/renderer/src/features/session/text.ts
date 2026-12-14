@@ -50,6 +50,7 @@ const [ZH, EN] = defineLabels({
   subagentBriefMore: ['展开完整任务（共 {n} 字）', 'Show the full task ({n} characters)'],
   subagentBriefLess: ['收起任务', 'Collapse task'],
   subagentGone: ['任务已经结束，无需停止', 'The task already ended; nothing to stop'],
+  subagentPendingMessage: ['排队中，当前操作结束后处理', 'Queued; handled after the current step'],
   subagentElapsed: ['耗时', 'Elapsed'],
   compactionTitle: ['上下文已压缩', 'Context compacted'],
   compactionFailedTitle: ['上下文压缩失败', 'Compaction failed'],

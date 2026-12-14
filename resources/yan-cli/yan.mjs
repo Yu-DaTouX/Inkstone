@@ -1086,11 +1086,17 @@ if (payload?.ok && typeof flags.output === 'string' && typeof payload.resultFile
 if (payload?.ok && command === 'subagent.get' && flags.final === true && typeof payload.resultFile === 'string') {
   try {
     const { readFileSync } = await import('node:fs')
-    const final = JSON.parse(readFileSync(payload.resultFile, 'utf8'))?.finalMessage
+    const saved = JSON.parse(readFileSync(payload.resultFile, 'utf8'))
+    const final = saved?.finalMessage
     if (typeof final === 'string') {
       const status = payload.summary?.status
       if (status === 'running' || status === 'starting') {
         process.stdout.write(`[子代理仍在运行（${status}），以下只是目前最后一条消息，不是最终结论]\n`)
+      }
+      const userMessages = Array.isArray(saved?.userMessages) ? saved.userMessages.filter((item) => typeof item === 'string' && item.trim()) : []
+      if (userMessages.length) {
+        const preview = userMessages.slice(-5).map((item) => item.replace(/\s+/g, ' ').trim().slice(0, 120)).join('；')
+        process.stdout.write(`[期间用户直接插话（${userMessages.length} 条）：${preview}]\n`)
       }
       process.stdout.write(final.endsWith('\n') ? final : `${final}\n`)
       process.exit(EXIT.ok)

@@ -208,6 +208,7 @@ interface Run extends SubagentRun {
   forkSource?: SubagentForkSource
   parentSessionFile?: string
   userMessages: string[]
+  pendingMessages: string[]
   launch?: ResumeLaunch
   exitInfo?: { code: number | null; signal: string | null; spawnError?: string }
   awaitingBackground?: boolean
@@ -676,6 +677,8 @@ export class SubagentController {
       id: run.id,
       task: run.task,
       ...(run.followUp ? { followUp: run.followUp } : {}),
+      ...(run.userMessages.length ? { userMessages: [...run.userMessages] } : {}),
+      ...(run.pendingMessages.length && (run.status === 'starting' || run.status === 'running') ? { pendingMessages: [...run.pendingMessages] } : {}),
       ...(run.quotaWait ? { quotaWait: run.quotaWait } : {}),
       ...(run.worktreeNeedsReview ? { worktreeNeedsReview: true } : {}),
       cwd: run.cwd,
@@ -891,8 +894,15 @@ export class SubagentController {
 
   private historic(record: SubagentHistoryRecord): SubagentRun {
     const { run } = record
+    const userMessages = run.userMessages?.length
+      ? run.userMessages
+      : record.resume?.userMessages?.length
+        ? record.resume.userMessages
+        : undefined
+    const { pendingMessages: _pending, ...clean } = run
     return {
-      ...run,
+      ...clean,
+      ...(userMessages ? { userMessages } : {}),
       resumable: subagentResumability({
         status: run.status, isolation: run.isolation, review: run.review, fork: run.fork, launchFailed: run.launchFailed,
         model: run.model, live: false, worktreeAlive: (run.review === 'pending' || run.review === 'conflict') && !!keptWorktreeOf(record), mergedCleanupPending: run.review === 'merged' && !!keptWorktreeOf(record), forkLaunchSaved: !!record.resume?.forkLaunch, antigravitySessionSaved: !!record.resume?.antigravitySessionId
@@ -1109,6 +1119,7 @@ export class SubagentController {
       ...(fork ? { fork: true, forkSource: fork } : {}),
       parentSessionFile: fork ? (fork.parentSessionFile ?? fork.sessionFile) : ctx.parentSessionFile,
       userMessages: [],
+      pendingMessages: [],
       launch: { appendSystemPrompt: ctx.appendSystemPrompt, extensions: ctx.extensions, readOnlyExtension: ctx.readOnlyExtension },
       model,
       ...(ctx.modelPinned ? { modelPinned: true } : {}),
@@ -1497,6 +1508,7 @@ export class SubagentController {
       }
       const queued = live.queued ?? (live.queued = [])
       queued.push({ text, mode, from })
+      live.pendingMessages.push(text)
       if (mode === 'followUp') live.followUp = text
       live.latestActivity = pick(`额度等待中：已收下这条追加信息（共 ${queued.length} 条），额度恢复后一起处理`, `Waiting for quota: message queued (${queued.length} in total); handled together once quota is restored`)
       this.emit(live)
@@ -1514,11 +1526,13 @@ export class SubagentController {
         recordDirectUserMessage(live, text)
         await this.writeMetadata(live)
       }
+      const beforeSeq = live.msgSeq
       const res = await live.rpc.command('prompt', { message: forwardedMessage(text, mode, from), streamingBehavior: mode }, { timeoutMs: 10_000 })
       if (!res.success) return { ok: false, error: res.error ?? pick('追加信息没有送达', 'Message was not delivered') }
       if (!current()) return { ok: false, error: pick('子 Agent在发送期间已结束，这条信息可能没有被处理；请再发一次以续接', 'Subagent ended while sending; the message may not have been handled. Send again to resume') }
       const disposition = (res.data as { disposition?: unknown } | undefined)?.disposition
       const delivery = disposition === 'queued' ? 'queued' : 'started'
+      if (!hasDeliveredUserMessage(live, beforeSeq, text)) live.pendingMessages.push(text)
       live.lastProgressAt = Date.now()
       if (mode === 'followUp') live.followUp = text
       live.latestActivity = delivery === 'queued'
@@ -1666,10 +1680,12 @@ export class SubagentController {
         stderrTail: [],
         parentSessionFile,
         userMessages: [...restoredUserMessages],
+        pendingMessages: [],
         ...(forkSource ? { forkSource } : {})
       }
       if (parentSessionFile) run.parentSessionFile = parentSessionFile
       if (from === 'user') recordDirectUserMessage(run, text)
+      run.pendingMessages = [text]
       run.launch = resolvedLaunch.launch
       clearTimeout(run.timer)
       const resumedIn = from === 'parent' && this.opts.parentMessageId && this.opts.parentSessionId === run.parentSessionId ? this.opts.parentMessageId : undefined
@@ -2457,6 +2473,7 @@ export class SubagentController {
       const idx = run.transcript.findIndex((m: UIMessage) => m.id === msg.id)
       if (idx >= 0) run.transcript[idx] = msg
       else run.transcript.push(msg)
+      if (msg.role === 'user') consumePendingMessage(run, msg.text)
       const usage = toUsage(raw.usage)
       if (usage) {
         run.usageSnapshots = ingestUsageSnapshot(run.usageSnapshots, msg.id, usage)
@@ -2910,6 +2927,35 @@ function modelMismatch(requested: string, actual: string): boolean {
 
 function finiteCount(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : undefined
+}
+
+const FORWARDED_MSG_PREFIX = /^【(?:用户|主会话)追加】[^\n]*\n\n/
+
+function stripForwardedPrefix(text: string): string {
+  const match = FORWARDED_MSG_PREFIX.exec(text)
+  return (match ? text.slice(match[0].length) : text).trim()
+}
+
+function messageSeqOf(id: string): number {
+  const match = /^m(\d+)$/.exec(id)
+  return match ? Number(match[1]) : 0
+}
+
+function hasDeliveredUserMessage(run: Run, afterSeq: number, text: string): boolean {
+  const wanted = text.trim()
+  for (let i = run.transcript.length - 1; i >= 0; i -= 1) {
+    const item = run.transcript[i]
+    if (messageSeqOf(item.id) <= afterSeq) break
+    if (item.role === 'user' && stripForwardedPrefix(item.text) === wanted) return true
+  }
+  return false
+}
+
+function consumePendingMessage(run: Run, text: string): void {
+  if (!run.pendingMessages.length) return
+  const plain = stripForwardedPrefix(text)
+  const exact = run.pendingMessages.findIndex((item) => item.trim() === plain || plain.endsWith(item.trim()))
+  if (exact >= 0) run.pendingMessages.splice(exact, 1)
 }
 
 function forwardedMessage(text: string, mode: SubagentSendMode | 'resume' | 'interrupted' | 'incomplete', from: SubagentSendFrom): string {

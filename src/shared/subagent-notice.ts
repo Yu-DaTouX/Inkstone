@@ -48,9 +48,18 @@ function headlineWord(key: SubagentOutcomeKey, status: string): string {
   return '已完成'
 }
 
+function userInterjectionLines(userMessages: readonly string[] | undefined, runId?: string): string[] {
+  const cleaned = userMessages?.map((item) => item.trim()).filter(Boolean) ?? []
+  if (!cleaned.length) return []
+  const shown = cleaned.slice(-10).map((item) => clip(item, 240))
+  if (cleaned.length === 1) return [`用户直接插话：${shown[0]}`]
+  const more = cleaned.length > shown.length && runId ? `（仅列最近 ${shown.length} 条，全部见 yan subagent get --id ${runId}）` : ''
+  return [`用户直接插话（共 ${cleaned.length} 条）${more}：`, ...shown.map((item) => `- ${item}`)]
+}
+
 export function buildSubagentNotice(
   run: Pick<SubagentRun, 'id' | 'task' | 'status' | 'isolation' | 'model' | 'diff' | 'review' | 'error' | 'result'> &
-    Partial<Pick<SubagentRun, 'brief' | 'endReason' | 'resultPath' | 'resumable' | 'followUp' | 'savedOutputsPath' | 'pendingOutputs' | 'worktreeNeedsReview'>>
+    Partial<Pick<SubagentRun, 'brief' | 'endReason' | 'resultPath' | 'resumable' | 'followUp' | 'userMessages' | 'savedOutputsPath' | 'pendingOutputs' | 'worktreeNeedsReview'>>
 ): string {
   const status = run.status === 'done' || run.status === 'error' || run.status === 'cancelled' ? run.status : 'done'
   const mode = run.isolation === 'controlled-cwd' ? '只读' : '可修改'
@@ -60,6 +69,7 @@ export function buildSubagentNotice(
   const lines = [`子代理 ${run.id}（${mode}）${headlineWord(outcome.key, status)}：${clip(title || run.followUp || run.task, HEADLINE_TASK_MAX)}`]
   if (title) lines.push(`任务：${clip(run.followUp || run.task, HEADLINE_TASK_MAX)}`)
   if (run.followUp) lines.push(`原任务：${clip(run.task, HEADLINE_TASK_MAX)}`)
+  lines.push(...userInterjectionLines(run.userMessages, run.id))
   if (run.model) lines.push(`模型：${run.model}`)
   const error = run.error ? toModelText(run.error) : run.error
   const full = run.result?.fullText || run.result?.summary || ''
@@ -112,12 +122,13 @@ function ignoredOutputsLine(run: Pick<SubagentRun, 'id' | 'diff' | 'review'> & P
   return toModelText(pick(`工作树里只有被 .gitignore 忽略的文件（${files}），没有补丁可合并；yan subagent discard --id ${run.id} 会先把它们另存到 ${path} 再清理工作树`, `The worktree only has files ignored by .gitignore (${files}), so there is no patch to merge; yan subagent discard --id ${run.id} saves them to ${path} first, then removes the worktree`))
 }
 
-export function buildSubagentQuotaNotice(run: Pick<SubagentRun, 'id' | 'task' | 'model' | 'quotaWait'> & Partial<Pick<SubagentRun, 'followUp'>>): string {
+export function buildSubagentQuotaNotice(run: Pick<SubagentRun, 'id' | 'task' | 'model' | 'quotaWait'> & Partial<Pick<SubagentRun, 'followUp' | 'userMessages'>>): string {
   const switchable = (run.quotaWait?.accounts ?? 1) > 1
   const resetAt = run.quotaWait?.resetAt
   const reset = resetAt !== undefined ? `（约 ${new Date(resetAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 重置）` : ''
   const lines = [
     `子代理 ${run.id} 撞上模型额度上限，已暂停：${clip(run.followUp || run.task, HEADLINE_TASK_MAX)}`,
+    ...userInterjectionLines(run.userMessages, run.id),
     ...(run.model ? [`模型：${run.model}`] : []),
     `${switchable ? '用户在额度页换号后它会立即继续，否则' : '它会'}在额度恢复${reset}后自动继续，不用重派。等不及时可以 yan subagent stop --id ${run.id}，然后自己接手或改派别的模型。`,
     NOT_AUTHORIZATION,
@@ -127,11 +138,12 @@ export function buildSubagentQuotaNotice(run: Pick<SubagentRun, 'id' | 'task' | 
 }
 
 export function buildSubagentOvertimeNotice(
-  run: Pick<SubagentRun, 'id' | 'task'> & Partial<Pick<SubagentRun, 'followUp' | 'model' | 'latestActivity' | 'toolCalls'>>,
+  run: Pick<SubagentRun, 'id' | 'task'> & Partial<Pick<SubagentRun, 'followUp' | 'userMessages' | 'model' | 'latestActivity' | 'toolCalls'>>,
   minutes: number
 ): string {
   const lines = [
     `子代理 ${run.id} 已运行 ${minutes} 分钟，到了派发时设的时间上限，仍在继续：${clip(run.followUp || run.task, HEADLINE_TASK_MAX)}`,
+    ...userInterjectionLines(run.userMessages, run.id),
     ...(run.model ? [`模型：${run.model}`] : []),
     ...(run.latestActivity ? [`最近动作：${clip(toModelText(run.latestActivity), 160)}`] : []),
     ...(typeof run.toolCalls === 'number' ? [`已调用工具：${run.toolCalls} 次`] : []),

@@ -47,6 +47,7 @@ export function compactSubagentRun(run: SubagentRun): Record<string, unknown> {
     ...rest,
     finalMessage: finalMessage(run),
     changedFiles,
+    ...(run.userMessages?.length ? { userMessages: run.userMessages } : {}),
     ...(run.isolation === 'worktree' && diff ? { diff } : {}),
     transcriptMessages: transcript.length
   }
@@ -380,7 +381,12 @@ export class SubagentService {
           count: runs.length,
           active: active.length,
           memory: ctrl.memoryRoom(),
-          runs: runs.map((run) => ({ id: run.id, status: run.status, latestActivity: run.latestActivity }))
+          runs: runs.map((run) => ({
+            id: run.id,
+            status: run.status,
+            latestActivity: run.latestActivity,
+            ...(run.userMessages?.length ? { userMessages: run.userMessages } : {})
+          }))
         }
       }
     }
@@ -421,6 +427,7 @@ export class SubagentService {
           latestActivity: run.latestActivity,
           ...(run.quotaWait ? { quotaWait: run.quotaWait } : {}),
           transcript: run.transcript.length,
+          ...(run.userMessages?.length ? { userMessages: run.userMessages } : {}),
           toolCalls: run.toolCalls ?? 0,
           changedFiles: compact.changedFiles,
           ...(live ? { recentNotes: recentNotes(run) } : { finalMessage: String(compact.finalMessage ?? '').slice(0, 400) }),
@@ -494,6 +501,7 @@ export class SubagentService {
           model: result.run.model,
           ...(result.run.thinkingLevel ? { thinkingLevel: result.run.thinkingLevel } : {}),
           ...(writable ? { isolation: result.run.isolation } : {}),
+          ...(result.run.userMessages?.length ? { userMessages: result.run.userMessages } : {}),
           ...('note' in sent && sent.note ? { note: sent.note } : {}),
           latestActivity: result.run.latestActivity
         }
