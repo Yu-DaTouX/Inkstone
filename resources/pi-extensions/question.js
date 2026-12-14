@@ -1,9 +1,9 @@
 import { callHostTool, hostToolsAvailable, toolText } from './host-tool-call.js'
-import { reserveInkstoneSections } from './prompt-sections.js'
+import { addPromptRules, reserveInkstoneSections } from './prompt-sections.js'
 
-const WHEN_TO_ASK = 'Ask the user only when intent is unclear or reasonable readings of the request differ materially. Check files and context first; never ask what you can find out yourself. If the user says to ask more or less, follow that (approvals and high-risk confirmations still apply).'
+const WHEN_TO_ASK = 'Ask only about material ambiguity unresolved by context or files. Honor requests to ask more or less. Keep approvals and high-risk confirmations.'
 
-export const TOOL_GUIDANCE = `${WHEN_TO_ASK} Use the \`question\` tool, one focused question at a time.`
+export const TOOL_GUIDANCE = `${WHEN_TO_ASK} Use the \`question\` tool, one question at a time.`
 
 export const CLI_GUIDANCE = `${WHEN_TO_ASK} Ask with \`yan question ask\` (at most 3 concrete options), one focused question at a time, and wait for the answer.`
 
@@ -178,13 +178,14 @@ export default function question(pi) {
   })
   const guidance = tools ? TOOL_GUIDANCE : CLI_GUIDANCE
   pi.on('before_agent_start', (event) => {
-    const base = String(event?.systemPrompt ?? '')
+    if (addPromptRules(event?.systemPromptOptions, guidance)) return
     const sections = event?.systemPromptOptions?.sections
     if (sections && typeof sections === 'object') {
       reserveInkstoneSections(sections)
       sections.inkstone_question = guidance
       return
     }
+    const base = String(event?.systemPrompt ?? '')
     return { systemPrompt: `${base}\n\n${guidance}` }
   })
 }

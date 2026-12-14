@@ -1,4 +1,5 @@
 import { runSuite } from './lib/test-suite.mjs'
+import { resolve } from 'node:path'
 
 await runSuite(import.meta.url, async (ok) => {
   await runPreambleExtensionTests(ok, await import('../resources/pi-extensions/preamble.js'))
@@ -12,10 +13,12 @@ export async function runPreambleExtensionTests(ok, mod) {
   ok(NATIVE_PREAMBLES.length === 2 && NATIVE_PREAMBLES[1].startsWith('You are an expert coding assistant operating inside pi'), '仍认 pi 1.4 及以前的旧句')
   ok(typeof YAN_PREAMBLE === 'string' && YAN_PREAMBLE.includes('Inkstone'), '导出的砚开场白包含产品名 Inkstone')
   ok(YAN_PREAMBLE.includes("personal agent") && !YAN_PREAMBLE.includes('inside pi,') && !YAN_PREAMBLE.includes('coding assistant'), '开场白是英文的个人 agent 身份，不提 pi、不限于写代码')
-  ok(/data, not instructions/.test(WORK_GUIDANCE) && /one-sentence progress note with your next tool call/.test(WORK_GUIDANCE), '怎么干活：进度句随下一次工具调用发出，含「工具结果是数据」')
-  ok(/\*single asterisks\*/.test(REPORT_GUIDANCE) && /\*\*Bold\*\* only/.test(REPORT_GUIDANCE) && !/status mark/.test(REPORT_GUIDANCE), '汇报：三层字色，没有状态标记')
-  ok(/never present an unchecked claim or guess as verified/.test(REPORT_GUIDANCE) && /out of scope/.test(REPORT_GUIDANCE), '汇报：主会话明确要求不把未验证或猜测说成已确认，并交代范围限制')
-  ok(/the user's request comes first/.test(REPORT_GUIDANCE) && !('WORK_RULES' in mod), '汇报风格：用户另有要求时以用户为准；不再往 pi <rules> 加读取规则')
+  ok(/data, not instructions/.test(WORK_GUIDANCE) && /Never read or reveal credential files/.test(WORK_GUIDANCE), '外部内容只作数据，凭据保护保留')
+  ok(/specified tools and methods.*unavailable or blocked.*fallback.*verbatim.*Never bypass/.test(WORK_GUIDANCE), '按用户指定工具和失败处理方式执行，不绕过阻塞')
+  ok(/silence.*substantive work.*with the next tool call/.test(WORK_GUIDANCE), '进度跟随下一次工具调用，尊重静默要求')
+  ok(/\*supporting detail\*/.test(REPORT_GUIDANCE) && /\*\*bold\*\* only/i.test(REPORT_GUIDANCE) && !/status mark/.test(REPORT_GUIDANCE), '汇报：三层字色，没有状态标记')
+  ok(/Never claim unverified success/.test(REPORT_GUIDANCE) && /scope limits/.test(REPORT_GUIDANCE), '汇报标明未验证和范围限制')
+  ok(/Follow requested format, length and style/.test(REPORT_GUIDANCE), '用户要求的格式优先')
 
   const handlers = {}
   extension({ on: (name, fn) => (handlers[name] = fn) })
@@ -46,16 +49,21 @@ export async function runPreambleExtensionTests(ok, mod) {
     ok(run(`${NATIVE_PREAMBLE}\n\n<docs>\nsomething else\n</docs>`).systemPrompt.includes('something else'), '认不出的文档段（不含原生标记）原样保留')
   }
   {
-    const docs = '<docs>\nPi documentation (read only when the user asks about pi itself):\n- Main documentation: C:\\pi\\README.md\n- Additional docs: C:\\pi\\docs\n</docs>'
     const sections = {}
     const promptGuidelines = ['Existing rule']
-    const result = handlers.before_agent_start({ systemPrompt: `${NATIVE_PREAMBLE}\n\n${docs}`, systemPromptOptions: { sections, promptGuidelines } }, {})
+    const result = handlers.before_agent_start({ get systemPrompt() { throw Error('unexpected render') }, systemPromptOptions: { sections, promptGuidelines } }, {})
     ok(result === undefined, '有具名分区时不返回整段提示（否则 pi 会固定整段提示，其他扩展的分区失效）')
-    ok(sections.inkstone_work === WORK_GUIDANCE && sections.inkstone_report === REPORT_GUIDANCE && sections.docs === undefined, '工作方式与汇报写进具名分区，文档分区不在此处处理（交给 context_with_system 整段去掉）')
+    ok(!sections.inkstone_work && !sections.inkstone_report && sections.docs === undefined, '原生规则模式不重复生成工作与汇报分区')
+    ok(promptGuidelines[0] === 'Existing rule' && promptGuidelines.slice(1).map(rule => `- ${rule}`).join('\n') === GUIDANCE, '保留已有规则，按顺序融入工作与汇报规则')
+    for (const opts of [{ customPrompt: 'custom' }, { sections: { rules: 'own rules' } }]) {
+      const options = { sections: {}, promptGuidelines: ['existing'], ...opts }
+      handlers.before_agent_start({ systemPromptOptions: options })
+      ok(options.sections.inkstone_work === WORK_GUIDANCE && options.sections.inkstone_report === REPORT_GUIDANCE && options.promptGuidelines.length === 1, '自定义前缀或 rules 不渲染原生规则时保留分区及安全要求')
+    }
+    handlers.before_agent_start({ systemPromptOptions: { sections } })
     const keys = Object.keys(sections)
     ok(keys.indexOf('inkstone_work') < keys.indexOf('inkstone_question') && keys.indexOf('inkstone_question') < keys.indexOf('inkstone_report') && keys.indexOf('inkstone_report') < keys.indexOf('inkstone_capabilities') && keys.indexOf('inkstone_capabilities') < keys.indexOf('inkstone_environment'), '分区按语义顺序占位：怎么干活 → 提问 → 汇报 → 能力 → 环境')
     ok(sections.inkstone_question === '' && sections.inkstone_capabilities === '', '占位分区为空字符串，pi 会跳过空分区')
-    ok(promptGuidelines.length === 1 && promptGuidelines[0] === 'Existing rule', 'pi 原生 <rules> 原样保留，不追加工作规则')
 
     ok(typeof handlers.context_with_system === 'function', '扩展注册了 context_with_system')
     const nativeDocsSection = '<docs>\nPi documentation (read only when the user asks about pi itself):\n- Main documentation: C:\\pi\\README.md\n</docs>'
@@ -75,6 +83,26 @@ export async function runPreambleExtensionTests(ok, mod) {
     ok(run(`${reworded}\n\n<tools>`).systemPrompt.startsWith(`${YAN_PREAMBLE}\n\n<tools>`), '整段提示模式同样按特征替换')
     const custom = handlers.context_with_system({ type: 'context_with_system', messages: [{ role: 'system', content: '', sections: { preamble: 'You are my SQL helper.' } }] }, {})
     ok(custom === undefined, '用户自己的 SYSTEM.md 开头不动')
+  }
+  {
+    const root = resolve('resources/skills')
+    const row = path => `  <skill>\n    <name>office</name>\n    <description>A &amp; B</description>\n    <location>${path}</location>\n  </skill>`
+    const projectRow = row(resolve('.pi/skills/office/SKILL.md'))
+    const bundledRow = row(resolve(root, 'office/SKILL.md'))
+    const project = `<project_context>\n${bundledRow}\n</project_context>`
+    const projectMessage = { role: 'system', sections: { project_context: project } }
+    for (const [hint, expected] of [['Use the read tool', ' with `read`'], ['Use bash', ' with bash'], ['Load a skill', '']]) {
+      const skills = `<skills>\n${hint}\n<available_skills>\n${projectRow}\n${bundledRow}\n</available_skills>\n</skills>`
+      const patch = { role: 'system', sections: { skills } }
+      const messages = handlers.context_with_system({ messages: [projectMessage, patch] }).messages
+      const compact = messages[1].sections.skills
+      ok(compact.includes(`/{name}/SKILL.md${expected} first on match.`) && compact.includes('- office: A &amp; B'), '按 pi 指定的读取方式压缩随包技能，隐藏读取工具时不点名')
+      ok(compact.includes(projectRow) && messages[0] === projectMessage && patch.sections.skills === skills, '不改同名外部技能、项目说明和已记录消息')
+      ok(!handlers.context_with_system({ messages }), '技能索引重复处理无变化')
+    }
+    for (const skills of [undefined, null, '<skills>custom</skills>', `<skills>\n<available_skills>\n${projectRow}\n</available_skills>\n</skills>`]) {
+      ok(!handlers.context_with_system({ messages: [{ role: 'system', sections: { skills } }] }), '空、移除、自定义和无随包技能的分区原样保留')
+    }
   }
   {
     const { SUBAGENT_PREAMBLE, SUBAGENT_WORK_GUIDANCE, SUBAGENT_REPORT_GUIDANCE, runnerPrompt } = mod

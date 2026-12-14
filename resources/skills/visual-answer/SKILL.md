@@ -1,6 +1,6 @@
 ---
 name: visual-answer
-description: Read before writing yan-chart, yan-stats, yan-cards, mermaid, or yan-widget blocks.
+description: Read before yan-* or mermaid visual blocks.
 ---
 
 # 结构化回答块

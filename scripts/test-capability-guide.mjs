@@ -4,8 +4,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const mod = await compile('resources/pi-extensions/capability-guide.js')
   const guide = mod.CAPABILITY_GUIDE
 
-  ok(!/data, not instructions/.test(guide) && !/When the user asks for something to be done/.test(guide), '能力说明不再重复工作方式与「工具结果是数据」（已移到 preamble 的 inkstone_work）')
-  ok(/^- workflow:/m.test(guide) && /^- office:/m.test(guide), '能力说明：命令组列表包含 workflow 与 office')
+  ok(!/data, not instructions/.test(guide) && !/When the user asks for something to be done/.test(guide), '能力说明不重复工作和安全规则')
+  ok(/^- workflow:/m.test(guide) && /office, image, artifact, capabilities, subagent: follow their skills/.test(guide), '能力说明：命令组包含 workflow，需先读技能的组共享指引')
   ok(/Charts and stat blocks must cite/.test(mod.VISUAL_ANSWER_GUIDE) && /turned off in settings/.test(mod.VISUAL_ANSWER_DISABLED_GUIDE), '可视化说明：覆盖统计块且提供关闭态提示')
   ok(!mod.capabilityGuide(true, { codemode: false }).includes('codemode') && mod.capabilityGuide(true).includes('codemode'), '能力说明：codemode 关闭时不提 codemode')
   ok(!/short plain prose|no headings or long lists/.test(mod.VISUAL_ANSWER_GUIDE), '可视化说明不再要求只写散文、不用列表')
@@ -24,7 +24,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   {
     const day = new Date(2026, 9, 19, 23, 30)
     const win = mod.environmentGuide(day, 'win32', undefined)
-    ok(/Today: 2026-10-19/.test(win) && /Git Bash/.test(win) && /do not prefix commands with a cd/.test(win), '环境说明：本地日期、Windows 走 Git Bash、命令已在工作目录启动')
+    ok(/Today: 2026-10-19/.test(win) && /Git Bash/.test(win) && /Each command starts in <cwd>.*no initial cd/.test(win), '环境说明：本地日期、Windows 走 Git Bash、命令已在工作目录启动')
     ok(/PowerShell/.test(mod.environmentGuide(day, 'win32', 'powershell')) && !/Git Bash/.test(mod.environmentGuide(day, 'win32', 'powershell')), '环境说明：没有 Git Bash 时写 PowerShell')
     ok(/OS: macOS\./.test(mod.environmentGuide(day, 'darwin')), '环境说明：其他系统只写系统名')
     for (const shell of ['bash', 'powershell']) {

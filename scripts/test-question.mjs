@@ -40,7 +40,7 @@ async function runWithoutHost(ok) {
   ok(
     typeof std?.systemPrompt === 'string' &&
       std.systemPrompt.includes('BASE') &&
-      /Ask the user only when/.test(std.systemPrompt) &&
+      /Ask only about/.test(std.systemPrompt) &&
       /yan question ask/.test(std.systemPrompt),
     '系统提示指引模型调用 yan question ask'
   )
@@ -48,7 +48,7 @@ async function runWithoutHost(ok) {
     /at most 3 concrete options/.test(std?.systemPrompt ?? ''),
     '提示词把选项上限写成 3（与宿主硬校验同口径）'
   )
-  ok(/reasonable readings of the request differ materially/.test(std?.systemPrompt ?? '') && !/frequency/i.test(std?.systemPrompt ?? ''), '提问时机写成「可能偏离预期或没理解才问」，不再提已删除的频率设置')
+  ok(/material ambiguity unresolved by context or files/.test(std?.systemPrompt ?? '') && !/frequency/i.test(std?.systemPrompt ?? ''), '只问上下文和文件无法解决的关键歧义')
 
   const sections = {}
   const sectioned = handlers.before_agent_start({ systemPrompt: 'BASE', systemPromptOptions: { sections } })

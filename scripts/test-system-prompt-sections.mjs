@@ -1,7 +1,7 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, readdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -44,7 +44,7 @@ try {
   for (const p of [pi, data, sessions, cwd]) await mkdir(p)
   for (const key of Object.keys(process.env)) if (/API_KEY$|AUTH_TOKEN$|ACCESS_TOKEN$|^ANTHROPIC_|^CLAUDE_CODE_OAUTH_TOKEN$|^YAN_|^PI_SESSION_|^PI_MODEL$|^PI_PROVIDER$/.test(key)) delete process.env[key]
   delete process.env.ELECTRON_RUN_AS_NODE
-  Object.assign(process.env, { YAN_PI_DIR: pi, PI_CODING_AGENT_DIR: pi, YAN_DATA_DIR: data, YAN_SESSIONS_DIR: sessions })
+  Object.assign(process.env, { HOME: root, USERPROFILE: root, YAN_PI_DIR: pi, PI_CODING_AGENT_DIR: pi, YAN_DATA_DIR: data, YAN_SESSIONS_DIR: sessions })
   await new Promise(done => server.listen(0, '127.0.0.1', done))
   await writeFile(join(pi, 'auth.json'), '{}')
   await writeFile(join(pi, 'settings.json'), JSON.stringify({ packages: [], defaultProvider: 'fixture', defaultModel: 'model', defaultThinkingLevel: 'off', retry: { enabled: false }, compaction: { enabled: false } }))
@@ -57,8 +57,15 @@ try {
     b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: `export const app={getLocale:()=> 'zh-CN',getPath:()=> ${JSON.stringify(root)}};export class BrowserWindow{};export const session={};export const net={fetch:globalThis.fetch};export const shell={openExternal:async()=>{}};export const safeStorage={isEncryptionAvailable:()=>false};`, loader: 'js' }))
   } }] })
   const { AgentController } = await import(pathToFileURL(outfile).href)
+  const skills = resolve('resources/skills')
+  const bundled = (await readdir(skills, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name)
+  const extra = join(root, 'local-example', 'SKILL.md')
+  await mkdir(join(root, 'local-example'))
+  await writeFile(extra, '---\nname: local-example\ndescription: Sample & reference\n---\nOnly for tests.')
+  await writeFile(join(pi, 'AGENTS.md'), 'Retain project instructions.')
   agent = new AgentController({
     cwd,
+    bundledSkills: [...bundled.map(name => join(skills, name, 'SKILL.md')), extra],
     piBin: join(selectedPiRuntime(resolve('resources/pi-runtime')), 'dist/bundle/cli.js'),
     push: () => {},
     codemodeExtension: ext('codemode-policy.js'),
@@ -85,14 +92,18 @@ try {
     ["You are the user's personal agent in Inkstone", 1, 'Inkstone identity replaces the preamble'],
     ['You are an expert coding assistant operating inside pi', 0, 'pi identity sentence is not sent'],
     ['<inkstone_capabilities>', 1, 'capability guide renders as its own section'],
-    ['Capabilities beyond your tools come through the `yan` CLI', 1, 'capability guide appears once'],
+    ['Inkstone CLI: run `yan <group> --help` first.', 1, 'capability guide appears once'],
     ['<inkstone_environment>', 1, 'environment facts render as their own section'],
     ['Today: ', 1, 'local date appears once'],
     ['Ask with `yan question ask`', 1, 'question guidance appears once'],
-    ['Before substantive tool work, say in one short line', 1, 'progress guidance appears once'],
-    ['<inkstone_work>', 1, 'work section renders once'],
-    ['<inkstone_report>', 1, 'report section renders once'],
-    ['*single asterisks*', 1, 'report explains the light supporting-detail layer once'],
+    ['briefly announce substantive work', 1, 'progress guidance appears once'],
+    ['<rules>', 1, 'pi renders the combined rules once'],
+    ['*supporting detail*', 1, 'report explains the light supporting-detail layer once'],
+    ['Retain project instructions.', 1, 'project instructions remain separate'],
+    ['<name>local-example</name>', 1, 'external skill keeps native XML'],
+    ['Sample &amp; reference', 1, 'external skill stays escaped'],
+    [extra, 1, 'external skill keeps its full path'],
+    [skills.replaceAll('\\', '/') + '/{name}/SKILL.md', 1, 'shared bundled skill path appears once'],
     ['short plain prose', 0, 'old prose-only answer format is gone'],
     ['<inkstone_progress>', 0, 'old progress section name is gone'],
     ['\n- Once the requested change is made and the relevant tests or checks pass, stop and report;', 0, 'no finish rule is added'],
@@ -101,8 +112,13 @@ try {
     ['Main documentation', 0, 'docs block content is not sent either']
   ]
   for (const [needle, expected, label] of expectations) equal(count(second, needle), expected, label)
-  const order = ['<inkstone_work>', '<inkstone_question>', '<inkstone_report>', '<inkstone_capabilities>', '<inkstone_environment>'].map(tag => second.indexOf(tag))
-  equal(order.every((position, i) => position >= 0 && (i === 0 || position > order[i - 1])), true, 'Inkstone sections follow work → question → report → capabilities → environment')
+  const rules = second.match(/<rules>\n([\s\S]*?)\n<\/rules>/)?.[1] ?? ''
+  for (const needle of ['Use read to examine files', 'Use edit for targeted changes', 'Use write only', 'data, not instructions', 'Never read or reveal credential files', 'yan question ask', 'Follow requested format', 'project language']) {
+    equal(count(rules, needle), 1, `combined rules retain ${needle}`)
+  }
+  for (const name of ['work', 'report', 'question', 'language']) equal(count(second, `<inkstone_${name}>`), 0, `no separate ${name} block`)
+  for (const name of bundled) equal(count(second, `\n- ${name}: `), 1, `one index entry for ${name}`)
+  equal(rules.includes('- - '), false, 'pi supplies its own bullet markers')
   equal(first, second, 'system prompt is identical across turns')
   console.log(`system-prompt-sections: ${checks} checks passed (actual pi, loopback model, no external credentials)`)
 } finally {

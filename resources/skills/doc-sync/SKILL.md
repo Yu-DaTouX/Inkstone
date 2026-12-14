@@ -1,6 +1,6 @@
 ---
 name: doc-sync
-description: Only when the user or project instructions (AGENTS.md / CLAUDE.md) ask to sync or update docs; skip for ordinary coding tasks.
+description: Read first if user or project instructions (AGENTS.md/CLAUDE.md) request doc sync or updates. Skip ordinary coding.
 ---
 
 # 代码改完同步文档

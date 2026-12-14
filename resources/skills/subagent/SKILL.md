@@ -1,6 +1,6 @@
 ---
 name: subagent
-description: When the user requests another model, isolated context, or parallel delegation.
+description: Requested delegation, parallel work, isolated context or another model.
 ---
 
 # 子 Agent 与工作流

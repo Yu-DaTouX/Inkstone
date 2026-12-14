@@ -14,15 +14,15 @@ export async function runPromptSkillContractTests(ok) {
   match(fields.options.description, /Required for choice.*multi.*ignored for other kinds/i, 'question options 描述条件必填')
   match(fields.min.description, /Required for range, optional for number/i, 'question 数值边界按类型说明')
   ok(!question.parameters.properties.fields.items.required.includes('options'), '文本字段不被 schema 强制要求 options')
-  match(TOOL_GUIDANCE, /reasonable readings of the request differ materially.*never ask what you can find out yourself/s, '只在可能偏离预期时提问，可核实的不问')
-  match(TOOL_GUIDANCE, /If the user says to ask more or less, follow that/, '提问多少遵从用户指令')
+  match(TOOL_GUIDANCE, /Ask only about material ambiguity unresolved by context or files/, '只在可能偏离预期时提问，可核实的不问')
+  match(TOOL_GUIDANCE, /Honor requests to ask more or less.*approvals and high-risk confirmations/, '提问多少遵从用户指令且保留必要确认')
   const answered = await question.execute('q1', { question: 'Pick one', fields: [{ name: 'note', label: 'Note', kind: 'text' }] })
   ok(answered.details.answer === 'A', 'question execute 使用注入宿主 fixture')
   const cancelled = await createQuestionTool(async () => ({ ok: true, data: { answer: null, cancelled: true } })).execute('q2', {})
   match(cancelled.content[0].text, /Do not guess/i, '提问无答复不猜测')
   for (const tools of [false, true]) {
     const guide = capabilityGuide(tools)
-    match(guide, /When direct tools are available, use `write`\/`edit` directly for large file content.*escaping/, '能力指引让大段写入走直调而非 codemode 转义，且兼容仅 codemode 模式')
+    match(guide, /When available, use direct `write`\/`edit` for large files.*escaping/, '能力指引让大段写入走直调而非 codemode 转义，且兼容仅 codemode 模式')
   }
   let request
   const todos = createTodosTool(async input => { request = input; return { ok: true, data: { action: 'set', revision: 1, todos: input.params.items } } })
@@ -34,7 +34,7 @@ export async function runPromptSkillContractTests(ok) {
   match(office, /不覆盖已有文件的备份路径.*已提交到 Git 也不能跳过备份/s, 'office 修改前备份不覆盖且不因 Git 豁免')
   match(office, /PDF.*只读与提取.*不要尝试修改已有 PDF 的版式/s, 'office PDF 只读边界')
   const docSync = /^description: (.*)$/m.exec(await read('resources/skills/doc-sync/SKILL.md'))?.[1] ?? ''
-  match(docSync, /user or project instructions.*AGENTS\.md.*sync or update docs.*skip for ordinary coding/i, 'doc-sync 只在用户或项目约定要求同步文档时触发')
+  match(docSync, /read first if user or project instructions.*AGENTS\.md.*doc sync or updates.*skip ordinary coding/i, 'doc-sync 只在用户或项目约定要求同步文档时触发')
   const subagent = await read('resources/skills/subagent/SKILL.md')
   match(subagent, /没有指定时省略 `--model`.*默认设置.*不主动传当前模型/s, 'subagent 不覆盖宿主默认模型')
   const widget = await read('resources/skills/visual-answer/SKILL.md')

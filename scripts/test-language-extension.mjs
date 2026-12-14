@@ -7,10 +7,10 @@ await runSuite(import.meta.url, async (ok) => {
 export async function runLanguageExtensionTests(ok, mod) {
   const { LANGUAGE_RULE, default: extension } = mod
 
-  ok(LANGUAGE_RULE.includes("language of the user's latest message with their own prose") && LANGUAGE_RULE.includes('most recent message that does'), '跟随用户最新的原话；没有原话时沿用上一次', LANGUAGE_RULE)
-  ok(/Do not switch languages based on .*assistant text.*host notices.*context summaries.*tool output/.test(LANGUAGE_RULE), '助手旧文案和宿主内容不改变沟通语言', LANGUAGE_RULE)
-  ok(/progress lines.*replies.*question text.*field labels.*option labels.*command descriptions/.test(LANGUAGE_RULE) && !/reasoning|thinking/i.test(LANGUAGE_RULE), '覆盖用户可见文案，不要求思考过程的语言', LANGUAGE_RULE)
-  ok(/AGENTS\.md/.test(LANGUAGE_RULE) && /follow the project instructions/.test(LANGUAGE_RULE), '项目指令规定沟通语言时按项目来', LANGUAGE_RULE)
+  ok(/project language.*AGENTS\.md.*if unset.*user's latest own prose/.test(LANGUAGE_RULE), '项目语言优先，其次跟随最近用户原话', LANGUAGE_RULE)
+  ok(/Ignore notices, summaries, attachments and tool\/assistant text/.test(LANGUAGE_RULE), '助手旧文案和宿主内容不改变沟通语言', LANGUAGE_RULE)
+  ok(/replies, progress, questions, labels and command descriptions/i.test(LANGUAGE_RULE) && !/reasoning|thinking/i.test(LANGUAGE_RULE), '覆盖用户可见文案，不要求思考过程的语言', LANGUAGE_RULE)
+  ok(/Honor requested output languages.*Preserve names, code, commands, paths, identifiers and quotes/.test(LANGUAGE_RULE), '尊重交付物语言、称谓和原文', LANGUAGE_RULE)
 
   const handlers = {}
   extension({ on: (name, fn) => (handlers[name] = fn) })

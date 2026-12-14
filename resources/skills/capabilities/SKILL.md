@@ -1,6 +1,6 @@
 ---
 name: capabilities
-description: When a task needs a missing capability (database, audio transcription, messaging, etc.), the user asks what Inkstone can do or install, or to install skills or add/remove/toggle MCP servers, plugins, or pi packages in chat.
+description: Discover available or missing capabilities. Install or manage skills, MCP servers, plugins and pi packages.
 ---
 
 # 缺能力时怎么办

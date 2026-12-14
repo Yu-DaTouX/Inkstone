@@ -1,6 +1,6 @@
 ---
 name: image
-description: Generating or editing images (illustrations, posters, covers, avatars, background removal); read before writing prompts or choosing sizes.
+description: Generate/edit images or remove backgrounds. Read before prompts or sizing.
 ---
 
 # 生图

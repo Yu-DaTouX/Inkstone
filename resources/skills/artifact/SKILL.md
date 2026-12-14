@@ -1,6 +1,6 @@
 ---
 name: artifact
-description: Single-page deliverables (tables, dashboards, reports, web apps, tools, games, explainers, posters, cards) or HTML-rendered animated/3D videos; read first even for casual or vague requests.
+description: Single-page tables, dashboards, reports, apps, tools, games, explainers, posters, cards or HTML animated/3D video. Read first even for vague requests.
 ---
 
 # 成果页（Artifact）

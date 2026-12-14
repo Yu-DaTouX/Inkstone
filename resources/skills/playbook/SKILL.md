@@ -1,6 +1,6 @@
 ---
 name: playbook
-description: Saving a completed workflow as a reusable playbook or running an existing one.
+description: Save or run reusable workflows.
 ---
 
 # 办事模板

@@ -1,6 +1,6 @@
 ---
 name: organize
-description: Sorting, renaming, deduplicating, or organizing folders and files.
+description: Sort, rename or deduplicate files and folders.
 ---
 
 # 整理

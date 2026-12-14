@@ -1,6 +1,6 @@
 ---
 name: office
-description: Reading, editing, or creating Word, Excel, PowerPoint, or PDF files.
+description: Read, edit or create Word, Excel, PowerPoint or PDF files.
 ---
 
 # 办公文件

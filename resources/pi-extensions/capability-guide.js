@@ -8,64 +8,34 @@ import { reserveInkstoneSections } from './prompt-sections.js'
 import { codemodeWanted } from './codemode-policy.js'
 import { computerUseEnabled } from './computer-tools.js'
 
-const PLAN_WITH_CLI = '- For 3+ distinct steps, subagents, or a requested plan: track steps with `yan tasks apply`, chained into another command rather than a separate turn.'
-const PLAN_WITH_TOOL = '- For 3+ distinct steps, subagents, or a requested plan: track steps with `todos`, sent alongside other tool calls rather than in a separate turn.'
-const CODEMODE_WRITES = '- When direct tools are available, use `write`/`edit` directly for large file content to avoid escaping issues in codemode scripts.'
-const PHONE_GROUP = '- phone: Android phone over adb'
-const PHONE_TOOL_GROUP = '- phone: Android phone (`tool_search` "phone")'
-const SEARCH_GROUP = '- search: web search, page text, library docs'
-const SEARCH_DOCS_GROUP = '- search: library docs (`yan search docs --library <name> --query-text "..."`)'
-const CLI_ONLY_GROUPS = [
-  '- question: ask the user one focused question',
-  '- tasks: user to-do panel (skip for 1-2 steps)'
-]
+const MARKER = 'Inkstone CLI: run `yan <group> --help` first.'
 const CLI_ONLY_WEB_TOOLS = ['web_docs']
-const BROWSER_BASE = '- browser: built-in browser (`browser run --code -` for multi-step scripts; `browser connect-user` for the user\'s Chrome/Edge/Firefox after approval)'
-const BROWSER_GROUP = BROWSER_BASE
-const BROWSER_TEXT_ONLY_GROUP = `${BROWSER_BASE}; this model cannot view images, so use \`observe\` and \`text\`, not \`screenshot\``
 
 export function modelSeesImages(model) {
   return !(Array.isArray(model?.input) && !model.input.includes('image'))
 }
 
-const GUIDE_LINES = [
-  'Capabilities beyond your tools come through the `yan` CLI (on PATH); run `yan <group> --help` first. Results give a summary and `resultFile` (read only what you need). Use `yan` for Inkstone pages, artifacts, and state; attach artifacts instead of pasting paths.',
-  PLAN_WITH_CLI,
-  CODEMODE_WRITES,
-  '',
-  'Groups:',
-  BROWSER_GROUP,
-  '- terminal: user-visible terminal for watched, long-running, or interactive commands',
-  PHONE_GROUP,
-  SEARCH_GROUP,
-  '- subagent: delegate to other agents (read skill subagent)',
-  '- workflow: batch subagents or `model()` calls in a script (see workflow.md in skill subagent)',
-  '- model: one tool-less model call (translate, rewrite, second opinion)',
-  '- office: Word, Excel, PowerPoint, PDF (read skill office before editing)',
-  '- image / artifact: generate images; attach a file to this reply',
-  '- file / session / operations: recoverable delete; move session or suggest a new session for unrelated tasks; look up operation results',
-  '- capabilities: discover and install skills; add/remove MCP servers, plugins, and pi packages (read skill capabilities)',
-  ...CLI_ONLY_GROUPS,
-  '- More: `yan --help`',
-  '',
-  'Prefer: local tools/scripts → skill → publisher CLI/API → MCP.'
-]
-
 export function capabilityGuide(tools = false, { codemode = true, phoneTools = false, model } = {}) {
-  const textOnly = !modelSeesImages(model)
-  return GUIDE_LINES
-    .filter((line) => (codemode || line !== CODEMODE_WRITES) && (!tools || !CLI_ONLY_GROUPS.includes(line)))
-    .map((line) => (line === BROWSER_GROUP && textOnly ? BROWSER_TEXT_ONLY_GROUP : line))
-    .map((line) => (!tools ? line : line === PLAN_WITH_CLI ? PLAN_WITH_TOOL : line === SEARCH_GROUP ? SEARCH_DOCS_GROUP : line === PHONE_GROUP && phoneTools ? PHONE_TOOL_GROUP : line))
-    .join('\n')
+  const plan = tools ? '`todos` alongside other calls' : '`yan tasks apply` chained with another command'
+  return [
+    `${MARKER} Read resultFile selectively. Use yan for pages, artifacts and state. Attach artifacts instead of pasting paths.`,
+    `For 3+ steps, delegation or requested plans, track steps with ${plan}.`,
+    codemode && 'When available, use direct `write`/`edit` for large files to avoid codemode escaping.',
+    '- browser: built-in (`browser run --code -` for scripts). User Chrome/Edge/Firefox: `browser connect-user` only after approval.',
+    !modelSeesImages(model) && 'This model cannot view images. Use `observe` and `text`, not `screenshot`.',
+    '- terminal: visible, interactive or long jobs',
+    tools && phoneTools ? '- phone: Android phone (`tool_search` "phone")' : '- phone: Android phone over adb',
+    tools ? '- search: library docs (`yan search docs --library <name> --query-text "..."`)' : '- search: web search, page text, library docs',
+    '- workflow: batch agents/model() (subagent skill, workflow.md). model: one tool-free call.',
+    '- office, image, artifact, capabilities, subagent: follow their skills.',
+    '- file: recoverable delete. session: move or suggest new. operations: results.',
+    'Prefer local tools/scripts → skill → publisher CLI/API → MCP.'
+  ].filter(Boolean).join('\n')
 }
 
 export const CAPABILITY_GUIDE = capabilityGuide(false)
 
-export const VISUAL_ANSWER_GUIDE = [
-  'When a visual explains better than prose (trends, comparisons, flows), embed a fenced block (`yan-chart`, `yan-stats`, `yan-cards`, `yan-record`, `yan-flow`, `yan-steps`, `yan-widget`, or `mermaid`; not XML) even unasked, and do not restate it. Read skill visual-answer first; keep change lists and test results as text.',
-  'Charts and stat blocks must cite their source and use only sourced numbers; at most 1–2 blocks per reply.'
-].join('\n')
+export const VISUAL_ANSWER_GUIDE = 'For clearer comparisons, trends or flows, read visual-answer first. Embed 1–2 fenced yan-* or mermaid blocks without repetition. Charts and stat blocks must cite sources for all numbers. Keep change lists and test results as text.'
 export const VISUAL_ANSWER_DISABLED_GUIDE = 'Visual blocks (`yan-*`, `mermaid`) are turned off in settings; use only if explicitly asked.'
 const VISUAL_SECTION = 'inkstone_visual_answer'
 
@@ -131,13 +101,13 @@ export function environmentGuide(now = new Date(), platform = process.platform, 
   const shellLine = platform !== 'win32'
     ? `OS: ${os}.`
     : shell === 'powershell'
-      ? 'OS: Windows (PowerShell). Edit files with edit/write (Python text writes turn \\n into \\r\\n).'
-      : 'OS: Windows (Git Bash, not PowerShell). Pass C:/... paths (via `cygpath -m`) to Windows programs like node/python. Edit files with edit/write (Python text writes turn \\n into \\r\\n).' +
-        (pwsh ? ' Use `pwsh` for PowerShell 7 (`powershell` 5.1 is blocked).' : '')
+      ? 'Windows PowerShell. Use edit/write (Python text writes turn \\n into \\r\\n).'
+      : 'Windows Git Bash. Pass C:/ paths (`cygpath -m`) to native programs. Use edit/write (Python text writes turn \\n into \\r\\n).' +
+        (pwsh ? ' Use `pwsh` for PowerShell 7 (5.1 blocked).' : '')
   return [
     `Today: ${day} (local date).`,
     shellLine + (platform === 'win32' && !pwsh ? ' PowerShell 5.1 reads BOM-less .ps1 with the system code page; for non-ASCII use UTF-8 with BOM or inline -Command.' : ''),
-    'Commands start in <cwd> and `cd` does not persist; use relative paths and do not prefix commands with a cd into it.'
+    'Each command starts in <cwd>. Use relative paths, no initial cd.'
   ].join('\n')
 }
 const ENVIRONMENT_SECTION = 'inkstone_environment'
@@ -218,8 +188,6 @@ function deferredToolSearchable(pi, name) {
   return toolNames(pi, 'getActiveTools').includes('tool_search') && toolNames(pi, 'getAllTools').includes(name)
 }
 
-const MARKER = 'Capabilities beyond your tools come through the `yan` CLI'
-
 export default function capabilityGuideExtension(pi) {
   const tools = hostToolsAvailable() && typeof pi.registerTool === 'function'
   if (tools) {
@@ -227,7 +195,6 @@ export default function capabilityGuideExtension(pi) {
     for (const tool of createWebTools()) if (!CLI_ONLY_WEB_TOOLS.includes(tool.name)) pi.registerTool(tool)
   }
   pi.on('before_agent_start', (event, ctx) => {
-    const base = String(event?.systemPrompt ?? '')
     const guideText = capabilityGuide(tools, { codemode: codemodeWanted(ctx?.model), phoneTools: tools && deferredToolSearchable(pi, 'phone_ui'), model: ctx?.model })
     const visual = visualAnswersEnabled()
     let sessionSkills = ''
@@ -247,6 +214,7 @@ export default function capabilityGuideExtension(pi) {
       sections[ENVIRONMENT_SECTION] = environmentGuide()
       return
     }
+    const base = String(event?.systemPrompt ?? '')
     if (base.includes(MARKER)) return
     const guide = [guideText, computerUse, visualNote, sessionSkills, environmentGuide()].filter(Boolean).join('\n\n')
     return { systemPrompt: base ? `${base}\n\n${guide}` : guide }

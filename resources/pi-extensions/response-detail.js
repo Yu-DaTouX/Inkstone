@@ -17,31 +17,21 @@ function responseDetail() {
   }
 }
 
-const BRIEF = [
-  'Response detail: BRIEF.',
-  '- Keep the main line and anything in bold; drop most supporting detail, keeping only what the reader needs to trust the result.',
-  '- Still report errors, blockers and anything the user must decide.',
-  '- Do not change the scope of the task; brevity is about wording, not about doing less.'
-].join('\n')
-
-const DETAILED = [
-  'Response detail: DETAILED. The user chose this; it overrides the general "be concise" rule.',
-  '- Keep the final-reply layers. After the main line, give fuller supporting detail (still in *single asterisks*): the trade-offs behind key choices, the steps that mattered, a concrete example where it helps, and where the approach applies or does not.',
-  '- Still report errors, blockers and anything the user must decide.',
-  '- Do not change the scope of the task; detail is about explanation, not about doing more.'
-].join('\n')
+const SCOPE = 'Keep task scope unchanged. Include errors, blockers and user decisions.'
+const BRIEF = `BRIEF: Keep the main result, bold points and essential evidence. ${SCOPE}`
+const DETAILED = `DETAILED: Override brevity. Follow the result with *supporting detail* on trade-offs, key steps, useful examples and limits. ${SCOPE}`
 
 export default function responseDetailExtension(pi) {
   pi.on('before_agent_start', (event) => {
     const mode = responseDetail()
     if (mode === 'standard') return
-    const base = String(event?.systemPrompt ?? '')
     const extra = mode === 'brief' ? BRIEF : DETAILED
     const sections = event?.systemPromptOptions?.sections
     if (sections && typeof sections === 'object') {
       sections.inkstone_response_detail = extra
       return
     }
+    const base = String(event?.systemPrompt ?? '')
     return { systemPrompt: base ? `${base}\n\n${extra}` : extra }
   })
 }
