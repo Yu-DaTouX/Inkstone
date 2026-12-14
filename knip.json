@@ -13,9 +13,10 @@
     "src/main/zoom-math.ts!",
     "src/preload/index.ts!",
     "src/renderer/src/main.tsx!",
-    "src/renderer/auxwin/quick-ask.tsx!"
+    "src/renderer/auxwin/quick-ask.tsx!",
+    "src/web-remote/src/main.tsx!"
   ],
   "project": ["src/**/*.{ts,tsx}!"],
   "ignore": ["src/**/*.stories.tsx", "src/**/*.d.ts", "src/renderer/src/ui/story-matrix.ts", "src/renderer/src/icons/sprite.ts"],
-  "paths": { "@/*": ["./src/renderer/src/*"] }
+  "paths": { "@/*": ["./src/renderer/src/*"], "@shared/*": ["./src/shared/*"], "@design/*": ["./src/renderer/src/design/*"] }
 }

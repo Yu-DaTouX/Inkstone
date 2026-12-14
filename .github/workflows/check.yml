@@ -29,7 +29,6 @@ jobs:
           cache: npm
           cache-dependency-path: |
             package-lock.json
-            mobile/package-lock.json
 
       - run: npm ci
 
@@ -53,19 +52,12 @@ jobs:
             echo "::endgroup::"
           done
 
-      - name: Mobile typecheck and desktop pairing
+      - name: Web/PWA remote build and tunnel tests
         run: |
-          npm ci --prefix mobile --ignore-scripts --no-audit --no-fund
-          npm run typecheck --prefix mobile
-          node scripts/test-relay-mobile.mjs
-          node scripts/test-remote-tunnel.mjs
-          node scripts/test-remote-identity-peer.mjs
-
-      - name: Mobile unit tests
-        run: |
-          for name in activity body-image delete-confirm event-stream history-merge image-cache live-text preview-plan question-alerts \
-            session-actions theme-m3 timeline timeline-parity update upload-timeout window-layout; do
-            echo "::group::$name"
-            node "scripts/test-mobile-$name.mjs"
-            echo "::endgroup::"
-          done
+          npm run build:remote-web
+          node scripts/test-relay-crypto.mjs
+          node scripts/test-relay-bridge.mjs
+          node scripts/test-remote-web-push.mjs
+          node scripts/test-remote-web-static.mjs
+          node scripts/test-remote-web-tunnel.mjs
+          node scripts/test-remote-web-approval-question.mjs

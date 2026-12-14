@@ -1,0 +1,658 @@
+import {
+  REMOTE_CALL_PREFIX,
+  REMOTE_PROTOCOL_VERSION,
+  REMOTE_VERSION_HEADER,
+  type RemoteAction,
+  type RemoteActionArgs,
+  type RemoteAnswer,
+  type RemoteArtifact,
+  type RemoteDeviceSummary,
+  type RemoteEventEnvelope,
+  type RemoteImageInput,
+  type RemoteInsight,
+  type RemoteJob,
+  type RemoteModel,
+  type RemotePairResponse,
+  type RemotePendingQuestion,
+  type RemoteQueue,
+  type RemoteQueueOp,
+  type RemoteQuota,
+  type RemoteResyncEvent,
+  type RemoteSubagentDiff,
+  type RemoteSubagentPatch,
+  type RemoteSubagentReview,
+  type RemoteUsage,
+  type RemoteWebPushSubscription,
+  type RemoteWorkflow
+} from '@shared/remote-protocol'
+import { pick } from '@shared/ui-lang'
+import { newClientKey, RelayError, RelayTunnel, type RelayConfig, type RelayPairing } from './tunnel'
+
+export interface Connection {
+  id: string
+  baseUrl: string
+  relay: RelayConfig
+  token: string
+  deviceId: string
+  computerName: string
+  deviceName: string
+  fingerprint?: string
+  pairedAt: number
+}
+
+export interface SessionListItem {
+  id: string
+  title: string
+  cwdName?: string
+  projectId?: string
+  lastActivityAt?: number
+  lastReply?: { id: string; at: number; text: string }
+  lastOpenedAt?: number
+  updatedAt: number
+  messageCount: number
+  model?: string
+  pinned?: boolean
+  archivedAt?: number
+}
+
+export interface ProjectItem {
+  id: string
+  name: string
+  path?: string
+}
+
+export interface RunnerItem {
+  id: string
+  runId: string
+  sessionId?: string
+  projectId?: string
+  cwdName?: string
+  running: boolean
+  waiting?: boolean
+  compacting?: boolean
+  failed?: boolean
+  model?: RemoteModel
+  thinkingLevel?: string
+  isActive?: boolean
+}
+
+export interface HistoryToolCall {
+  id: string
+  name: string
+  args?: Record<string, unknown>
+  summary?: string
+  output?: string
+  status?: string
+  denied?: boolean
+  cancelled?: boolean
+  startedAt?: number
+  endedAt?: number
+  images?: Array<{ mimeType: string; index: number }>
+}
+
+export interface HistoryMessage {
+  id: string
+  role: 'user' | 'assistant' | 'system' | 'toolResult'
+  text?: string
+  thinking?: string
+  model?: string
+  provider?: string
+  timestamp?: number
+  isError?: boolean
+  errorMessage?: string
+  toolCalls?: HistoryToolCall[]
+  images?: Array<{ mimeType: string; index?: number }>
+  artifacts?: RemoteArtifact[]
+}
+
+export interface RemoteSessionState {
+  sessionId?: string
+  sessionName?: string
+  model?: RemoteModel | null
+  thinkingLevel?: string
+  availableThinkingLevels?: string[]
+  isStreaming?: boolean
+  isAgentRunning?: boolean
+  isCompacting?: boolean
+  pendingModelChange?: boolean
+  messageCount?: number
+  pendingMessageCount?: number
+  cwdName?: string
+}
+
+export interface SnapshotData {
+  activeSessionId?: string | null
+  activeProjectId?: string | null
+  sessions: SessionListItem[]
+  projects?: ProjectItem[]
+  runners?: RunnerItem[]
+  questions?: RemotePendingQuestion[]
+  state?: RemoteSessionState | null
+  queue?: RemoteQueue | null
+}
+
+export interface HistoryPage {
+  session?: { id: string; title?: string; cwdName?: string }
+  messages: HistoryMessage[]
+  state?: RemoteSessionState | null
+  queue?: RemoteQueue | null
+  todos?: Array<{ id?: string; content: string; status: string }>
+  hasMore?: boolean
+  nextBefore?: string
+}
+
+export interface SubagentItem {
+  runId: string
+  role?: string
+  task?: string
+  model?: string
+  status: string
+  review?: RemoteSubagentReview
+  diff?: RemoteSubagentDiff
+  summary?: string
+  startedAt?: number
+  endedAt?: number
+}
+
+export class RemoteHttpError extends Error {
+  constructor(readonly status: number, message: string, readonly code?: string) {
+    super(message)
+    this.name = 'RemoteHttpError'
+  }
+}
+
+export function idempotencyKey(): string {
+  const random = Array.from({ length: 4 }, () => Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, '0')).join('')
+  return `w-${Date.now().toString(36)}-${random}`
+}
+
+export function defaultBrowserDeviceName(): string {
+  if (typeof navigator === 'undefined') return 'Web Browser'
+  const ua = navigator.userAgent
+  if (/iPhone/i.test(ua)) return 'iPhone Safari'
+  if (/iPad/i.test(ua)) return 'iPad Safari'
+  if (/Android/i.test(ua)) return 'Android Chrome'
+  if (/Macintosh/i.test(ua)) return 'Mac Browser'
+  if (/Windows/i.test(ua)) return 'Windows Browser'
+  return 'Web Browser'
+}
+
+function requestHeaders(init: { token?: string; body?: unknown; idempotencyKey?: string }): Record<string, string> {
+  const headers: Record<string, string> = {
+    accept: 'application/json',
+    [REMOTE_VERSION_HEADER]: String(REMOTE_PROTOCOL_VERSION)
+  }
+  if (init.token) headers.authorization = `Bearer ${init.token}`
+  if (init.body !== undefined) headers['content-type'] = 'application/json'
+  if (init.idempotencyKey) headers['idempotency-key'] = init.idempotencyKey
+  return headers
+}
+
+async function tunnelRequest<T>(
+  relay: RelayConfig,
+  path: string,
+  init: { method?: 'GET' | 'POST'; token?: string; body?: unknown; idempotencyKey?: string; timeoutMs?: number } = {}
+): Promise<T> {
+  try {
+    const res = await RelayTunnel.for(relay).request(init.method ?? 'GET', path, {
+      headers: requestHeaders(init),
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      timeoutMs: init.timeoutMs ?? 20_000
+    })
+    let json: Record<string, unknown> = {}
+    try {
+      json = JSON.parse(res.text) as Record<string, unknown>
+    } catch {}
+    if (res.status === 404 && path.startsWith(REMOTE_CALL_PREFIX)) {
+      throw new RemoteHttpError(404, pick('电脑上的砚版本较旧，请先在电脑上更新砚', 'Desktop Inkstone is outdated; update it first'), 'version_mismatch')
+    }
+    if (res.status < 200 || res.status >= 300 || json.ok === false) {
+      throw new RemoteHttpError(
+        res.status,
+        String(json.error ?? pick(`请求失败（${res.status}）`, `Request failed (${res.status})`)),
+        typeof json.code === 'string' ? json.code : undefined
+      )
+    }
+    return json as T
+  } catch (error) {
+    if (error instanceof RemoteHttpError) throw error
+    if (error instanceof RelayError && error.denied) throw new RemoteHttpError(401, error.message, 'relay_denied')
+    throw new RemoteHttpError(0, error instanceof RelayError ? error.message : pick('连不上电脑，请检查网络与电脑端运行状态', 'Cannot reach desktop'))
+  }
+}
+
+export async function pairViaPayload(pairing: RelayPairing, deviceName = defaultBrowserDeviceName()): Promise<Connection> {
+  const relay: RelayConfig = {
+    ...(pairing.join ? { join: pairing.join } : {}),
+    ...(pairing.direct?.length ? { direct: pairing.direct } : {}),
+    hostKey: pairing.hostKey,
+    clientKey: newClientKey()
+  }
+  const tunnel = RelayTunnel.for(relay, deviceName)
+  try {
+    await tunnel.connect(pairing.relayCode)
+  } catch (error) {
+    tunnel.close()
+    throw new RemoteHttpError(0, error instanceof RelayError ? error.message : pick('无法建立加密连接', 'Cannot establish encrypted tunnel'))
+  }
+  try {
+    const result = await tunnelRequest<RemotePairResponse>(relay, '/remote/v1/pair', {
+      method: 'POST',
+      body: { code: pairing.code, deviceName }
+    })
+    return {
+      id: `${pairing.hostKey.slice(0, 12)}-${result.deviceId}`,
+      baseUrl: `relay://${pairing.computerName}`,
+      relay,
+      token: result.token,
+      deviceId: result.deviceId,
+      computerName: result.computer?.name ?? pairing.computerName,
+      deviceName: result.device?.name ?? deviceName,
+      fingerprint: pairing.fingerprint,
+      pairedAt: Date.now()
+    }
+  } catch (error) {
+    tunnel.close()
+    throw error
+  }
+}
+
+export class RemoteClient {
+  constructor(readonly connection: Connection) {}
+
+  get via(): 'direct' | 'relay' | null {
+    return RelayTunnel.for(this.connection.relay).via
+  }
+
+  private get authHeaders(): Record<string, string> {
+    return {
+      authorization: `Bearer ${this.connection.token}`,
+      [REMOTE_VERSION_HEADER]: String(REMOTE_PROTOCOL_VERSION)
+    }
+  }
+
+  private async call<T, A extends RemoteAction = RemoteAction>(
+    action: A,
+    args: RemoteActionArgs[A],
+    opts: { key?: string; timeoutMs?: number } = {}
+  ): Promise<T> {
+    const res = await tunnelRequest<{ ok: true; data: T }>(
+      this.connection.relay,
+      `${REMOTE_CALL_PREFIX}${action}`,
+      {
+        method: 'POST',
+        token: this.connection.token,
+        body: args,
+        idempotencyKey: opts.key,
+        timeoutMs: opts.timeoutMs
+      }
+    )
+    return res.data
+  }
+
+  snapshot(): Promise<SnapshotData> {
+    return this.call('status', {})
+  }
+
+  history(sessionId: string, limit = 150, before?: string): Promise<HistoryPage> {
+    return this.call('session.history', { sessionId, limit, ...(before ? { before } : {}) })
+  }
+
+  selectSession(sessionId: string): Promise<unknown> {
+    return this.call('session.select', { sessionId })
+  }
+
+  newSession(projectId?: string, worktree = false): Promise<{ sessionId?: string }> {
+    return this.call('session.new', { ...(projectId ? { projectId } : {}), ...(worktree ? { worktree: true } : {}) }, { key: idempotencyKey(), timeoutMs: worktree ? 45_000 : 20_000 })
+  }
+
+  send(sessionId: string, text: string, images?: RemoteImageInput[], mode?: 'steer' | 'followUp'): Promise<unknown> {
+    return this.call('session.send', { sessionId, text, ...(images?.length ? { images } : {}), ...(mode ? { mode } : {}) }, { key: idempotencyKey(), timeoutMs: images?.length ? 60_000 : 25_000 })
+  }
+
+  abort(runId: string): Promise<unknown> {
+    return this.call('run.abort', { runId }, { key: idempotencyKey() })
+  }
+
+  renameSession(sessionId: string, name: string): Promise<unknown> {
+    return this.call('session.rename', { sessionId, name })
+  }
+
+  setSessionFlags(sessionId: string, flags: { pinned?: boolean; archived?: boolean }): Promise<unknown> {
+    return this.call('session.flags', { sessionId, ...flags }, { key: idempotencyKey() })
+  }
+
+  deleteSession(sessionId: string): Promise<unknown> {
+    return this.call('session.delete', { sessionId, confirm: true }, { key: idempotencyKey() })
+  }
+
+  compact(sessionId: string): Promise<unknown> {
+    return this.call('session.compact', { sessionId }, { key: idempotencyKey(), timeoutMs: 45_000 })
+  }
+
+  models(sessionId: string): Promise<{ models: RemoteModel[]; current: RemoteModel | null; thinking?: { level: string; levels: string[] } | null; pending?: boolean; favorites?: Array<{ provider: string; id: string }> }> {
+    return this.call('session.models', { sessionId })
+  }
+
+  async setModel(sessionId: string, model: RemoteModel): Promise<RemoteModel> {
+    return (await this.call<{ current: RemoteModel }>('session.model', { sessionId, provider: model.provider, modelId: model.id }, { key: idempotencyKey() })).current
+  }
+
+  async setThinking(sessionId: string, level: string): Promise<string> {
+    return (await this.call<{ level: string }>('session.thinking', { sessionId, level }, { key: idempotencyKey() })).level
+  }
+
+  questions(): Promise<{ questions: RemotePendingQuestion[] }> {
+    return this.call('questions', {})
+  }
+
+  answer(questionId: string, answer: RemoteAnswer): Promise<unknown> {
+    return this.call('question.answer', { questionId, answer }, { key: idempotencyKey() })
+  }
+
+  approve(question: RemotePendingQuestion, confirmed: boolean, scope?: 'session'): Promise<unknown> {
+    return this.call('question.approval', {
+      questionId: question.id,
+      sessionId: question.sessionId ?? null,
+      runId: question.runId ?? '',
+      digest: question.approvalDigest ?? '',
+      confirmed,
+      ...(scope ? { scope } : {})
+    }, { key: idempotencyKey() })
+  }
+
+  queueOp(sessionId: string, op: RemoteQueueOp): Promise<unknown> {
+    return this.call('session.queue', { sessionId, op }, { key: idempotencyKey() })
+  }
+
+  branches(sessionId: string): Promise<{ current?: string; branches?: string[] }> {
+    return this.call('session.branches', { sessionId })
+  }
+
+  switchBranch(sessionId: string, branch: string): Promise<unknown> {
+    return this.call('session.branch', { sessionId, branch }, { key: idempotencyKey() })
+  }
+
+  search(q: string): Promise<{ results?: Array<{ sessionId: string; title: string; snippet: string }> }> {
+    return this.call('search', { q })
+  }
+
+  subagents(sessionId: string): Promise<{ runs?: SubagentItem[] }> {
+    return this.call('session.subagents', { sessionId })
+  }
+
+  subagentPatch(sessionId: string, runId: string): Promise<RemoteSubagentPatch> {
+    return this.call('subagent.patch', { sessionId, runId })
+  }
+
+  stopSubagent(sessionId: string, runId: string): Promise<unknown> {
+    return this.call('subagent.stop', { sessionId, runId }, { key: idempotencyKey() })
+  }
+
+  reviewSubagent(sessionId: string, runId: string, action: 'merge' | 'discard'): Promise<unknown> {
+    return this.call('subagent.review', { sessionId, runId, action, confirm: true }, { key: idempotencyKey() })
+  }
+
+  sendSubagent(sessionId: string, runId: string, text: string): Promise<unknown> {
+    return this.call('subagent.send', { sessionId, runId, text }, { key: idempotencyKey() })
+  }
+
+  jobs(sessionId: string): Promise<{ jobs?: RemoteJob[] }> {
+    return this.call('session.jobs', { sessionId })
+  }
+
+  stopJob(sessionId: string, jobId: string): Promise<unknown> {
+    return this.call('job.stop', { sessionId, jobId }, { key: idempotencyKey() })
+  }
+
+  workflows(sessionId: string): Promise<{ workflows?: RemoteWorkflow[] }> {
+    return this.call('session.workflows', { sessionId })
+  }
+
+  workflowControl(sessionId: string, workflowId: string, action: 'pause' | 'resume' | 'stop'): Promise<unknown> {
+    return this.call('workflow.control', { sessionId, workflowId, action }, { key: idempotencyKey() })
+  }
+
+  insight(sessionId: string): Promise<RemoteInsight> {
+    return this.call('session.insight', { sessionId })
+  }
+
+  quota(): Promise<RemoteQuota> {
+    return this.call('quota', {})
+  }
+
+  usage(range: '7d' | '30d' | 'all'): Promise<RemoteUsage> {
+    return this.call('usage', { range })
+  }
+
+  async transcribe(wavBase64: string): Promise<string> {
+    return (await this.call<{ text: string }>('voice.transcribe', { wav: wavBase64 }, { key: idempotencyKey(), timeoutMs: 60_000 })).text
+  }
+
+  renameDevice(name: string): Promise<RemoteDeviceSummary> {
+    return this.call('device.rename', { name })
+  }
+
+  async revokeSelf(): Promise<void> {
+    await this.call('device.revoke', {})
+  }
+
+  async pushVapidKey(): Promise<string> {
+    return (await this.call<{ publicKey: string }>('push.vapidKey', {})).publicKey
+  }
+
+  async pushSubscribe(subscription: RemoteWebPushSubscription): Promise<void> {
+    await this.call('push.subscribe', { subscription })
+  }
+
+  async pushUnsubscribe(endpoint?: string): Promise<void> {
+    await this.call('push.unsubscribe', endpoint ? { endpoint } : {})
+  }
+
+  async fetchImageDataUrl(sessionId: string, messageId: string, index: number): Promise<string> {
+    const path = `/remote/v1/sessions/${encodeURIComponent(sessionId)}/images/${encodeURIComponent(messageId)}/${index}`
+    const res = await RelayTunnel.for(this.connection.relay).request('GET', path, { headers: this.authHeaders, timeoutMs: 45_000 })
+    if (res.status !== 200) throw new RemoteHttpError(res.status, pick('读取图片失败', 'Failed to load image'))
+    return `data:${res.headers['content-type'] ?? 'image/png'};base64,${res.base64}`
+  }
+
+  async fetchArtifact(sessionId: string, artifactId: string): Promise<{ mediaType: string; text?: string; dataUrl?: string }> {
+    const path = `/remote/v1/sessions/${encodeURIComponent(sessionId)}/artifacts/${encodeURIComponent(artifactId)}`
+    const res = await RelayTunnel.for(this.connection.relay).request('GET', path, { headers: this.authHeaders, timeoutMs: 60_000 })
+    if (res.status !== 200) throw new RemoteHttpError(res.status, pick('读取成果失败', 'Failed to load artifact'))
+    const mediaType = res.headers['content-type'] ?? 'application/octet-stream'
+    if (mediaType.startsWith('image/')) return { mediaType, dataUrl: `data:${mediaType};base64,${res.base64}` }
+    return { mediaType, text: res.text }
+  }
+}
+
+export type StreamState = 'connecting' | 'open' | 'reconnecting'
+
+export interface EventStreamHandlers {
+  onEvent(event: RemoteEventEnvelope): void
+  onResync(event: RemoteResyncEvent): void
+  onState(state: StreamState): void
+  onUnauthorized(): void
+}
+
+const EVENT_IDLE_MS = 65_000
+const EVENT_WATCH_MS = 10_000
+const EVENT_WAKE_STALE_MS = 20_000
+
+export class RemoteEventStream {
+  private cancelRelay: (() => void) | null = null
+  private lastSeq = 0
+  private buffer = ''
+  private retryMs = 1000
+  private retryTimer: ReturnType<typeof setTimeout> | null = null
+  private stopped = false
+  private epoch = 0
+  private lastActivity = 0
+  private watchdog: ReturnType<typeof setInterval> | null = null
+  private rotating = false
+
+  constructor(
+    private readonly connection: Connection,
+    private readonly handlers: EventStreamHandlers
+  ) {}
+
+  start(): void {
+    this.stopped = false
+    this.lastActivity = Date.now()
+    if (!this.watchdog) this.watchdog = setInterval(() => this.checkIdle(), EVENT_WATCH_MS)
+    this.open()
+  }
+
+  stop(): void {
+    this.stopped = true
+    this.epoch++
+    if (this.retryTimer) clearTimeout(this.retryTimer)
+    this.retryTimer = null
+    if (this.watchdog) clearInterval(this.watchdog)
+    this.watchdog = null
+    this.cancelRelay?.()
+    this.cancelRelay = null
+  }
+
+  wake(): void {
+    if (this.stopped) return
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer)
+      this.retryTimer = null
+      this.retryMs = 1000
+      this.open()
+      return
+    }
+    if (Date.now() - this.lastActivity > EVENT_WAKE_STALE_MS) this.reconnectNow()
+  }
+
+  private checkIdle(): void {
+    if (this.stopped || this.retryTimer) return
+    if (Date.now() - this.lastActivity > EVENT_IDLE_MS) this.reconnectNow()
+  }
+
+  private reconnectNow(): void {
+    if (this.stopped) return
+    this.epoch++
+    const cancel = this.cancelRelay
+    this.cancelRelay = null
+    cancel?.()
+    RelayTunnel.for(this.connection.relay).reset()
+    if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null }
+    this.retryMs = 1000
+    this.open()
+  }
+
+  private open(): void {
+    if (this.stopped) return
+    if (this.rotating) this.rotating = false
+    else this.handlers.onState(this.lastSeq > 0 ? 'reconnecting' : 'connecting')
+    this.lastActivity = Date.now()
+    const epoch = this.epoch
+    this.buffer = ''
+    let received = 0
+    this.cancelRelay = RelayTunnel.for(this.connection.relay).stream(
+      `/remote/v1/events?since=${this.lastSeq}`,
+      {
+        authorization: `Bearer ${this.connection.token}`,
+        accept: 'text/event-stream',
+        [REMOTE_VERSION_HEADER]: String(REMOTE_PROTOCOL_VERSION)
+      },
+      {
+        onStart: (status) => {
+          if (this.stopped || this.epoch !== epoch) return
+          this.lastActivity = Date.now()
+          if (status === 401) {
+            this.stopped = true
+            this.cancelRelay?.()
+            this.handlers.onUnauthorized()
+            return
+          }
+          if (status === 200) {
+            this.retryMs = 1000
+            this.handlers.onState('open')
+          }
+        },
+        onChunk: (text) => {
+          if (this.stopped || this.epoch !== epoch) return
+          this.lastActivity = Date.now()
+          received += text.length
+          this.consumeText(text)
+          if (!this.stopped && received >= 1_000_000) {
+            this.rotating = true
+            this.cancelRelay?.()
+            this.cancelRelay = null
+            this.retryTimer = setTimeout(() => {
+              this.retryTimer = null
+              if (!this.stopped) this.open()
+            }, 0)
+          }
+        },
+        onEnd: (error) => {
+          if (this.epoch !== epoch) return
+          this.cancelRelay = null
+          if (error instanceof RelayError && error.denied && !this.stopped) {
+            this.stopped = true
+            this.handlers.onUnauthorized()
+            return
+          }
+          if (this.stopped || this.rotating) return
+          this.scheduleReconnect()
+        }
+      }
+    )
+  }
+
+  private consumeText(chunk: string): void {
+    this.buffer += chunk
+    let boundary = this.buffer.indexOf('\n\n')
+    while (boundary >= 0) {
+      const block = this.buffer.slice(0, boundary)
+      this.buffer = this.buffer.slice(boundary + 2)
+      this.dispatch(block)
+      boundary = this.buffer.indexOf('\n\n')
+    }
+  }
+
+  private dispatch(block: string): void {
+    if (this.stopped) return
+    let eventName = 'message'
+    const data: string[] = []
+    for (const line of block.split('\n')) {
+      if (line.startsWith(':')) continue
+      if (line.startsWith('event:')) eventName = line.slice(6).trim()
+      else if (line.startsWith('data:')) data.push(line.slice(5).trim())
+    }
+    if (!data.length) return
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(data.join('\n'))
+    } catch {
+      return
+    }
+    if (eventName === 'ready') return
+    if (eventName === 'resync') {
+      const resync = parsed as RemoteResyncEvent
+      this.lastSeq = resync.latestSeq
+      this.handlers.onResync(resync)
+      return
+    }
+    const envelope = parsed as RemoteEventEnvelope
+    if (typeof envelope.seq === 'number') {
+      if (envelope.seq <= this.lastSeq) return
+      this.lastSeq = envelope.seq
+    }
+    this.handlers.onEvent(envelope)
+  }
+
+  private scheduleReconnect(): void {
+    if (this.stopped || this.retryTimer) return
+    this.handlers.onState('reconnecting')
+    const delay = this.retryMs
+    this.retryMs = Math.min(this.retryMs * 2, 30_000)
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null
+      if (!this.stopped) this.open()
+    }, delay)
+  }
+}

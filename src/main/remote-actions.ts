@@ -10,6 +10,7 @@ import {
   type RemoteQueueOp
 } from '../shared/remote-protocol'
 import type { RemoteOperationResult, RemoteServerHandlers } from './remote-server'
+import { validatePushSubscription } from './remote-web-push'
 
 export const VOICE_MAX_BODY_BYTES = 6 * 1024 * 1024
 export const MAX_MESSAGE_CHARS = 20_000
@@ -325,7 +326,25 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
     parse: (body) => validText(body.name, 60) ? { name: body.name } : pick('设备名称需要 1–60 个字符', 'Device name must be 1–60 characters'),
     run: (ctx, args) => ctx.renameDevice(args.name)
   },
-  'device.revoke': { paired: true, parse: none, run: (ctx) => ctx.revokeSelf() }
+  'device.revoke': { paired: true, parse: none, run: (ctx) => ctx.revokeSelf() },
+  'push.vapidKey': {
+    paired: true,
+    parse: none,
+    run: (ctx) => ctx.handlers.pushVapidKey?.() ?? unsupported()
+  },
+  'push.subscribe': {
+    paired: true,
+    parse: (body) => {
+      const subscription = validatePushSubscription(body.subscription)
+      return subscription ? { subscription } : pick('推送订阅无效（需要公网 HTTPS endpoint 及有效密钥）', 'Invalid push subscription (requires public HTTPS endpoint and valid keys)')
+    },
+    run: (ctx, args) => ctx.device && ctx.handlers.pushSubscribe ? ctx.handlers.pushSubscribe(ctx.device.id, args.subscription) : unsupported()
+  },
+  'push.unsubscribe': {
+    paired: true,
+    parse: (body) => (typeof body.endpoint === 'string' && body.endpoint.trim() ? { endpoint: body.endpoint.trim().slice(0, 2048) } : {}),
+    run: (ctx, args) => ctx.device && ctx.handlers.pushUnsubscribe ? ctx.handlers.pushUnsubscribe(ctx.device.id, args.endpoint) : unsupported()
+  }
 }
 
 export function remoteAction(name: string): ActionSpec<RemoteAction> | null {

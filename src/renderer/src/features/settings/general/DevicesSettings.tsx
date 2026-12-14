@@ -13,7 +13,7 @@ import { QrCode } from '../../../ui'
 import { generalText, type GeneralText } from './general-text'
 import { devicesDataText } from './devices-data-text'
 import { formatWhen, joinDescription } from './general-model'
-import { Badge, Button, SettingsAlert, SettingsCard, SettingsEmpty, SettingsInlineAlert, SettingsLine, SettingsSelect, SettingsSubLine, SettingsSwitch, SettingsValue } from '../coss/kit'
+import { Badge, Button, SettingsAlert, SettingsCard, SettingsEmpty, SettingsInlineAlert, SettingsLine, SettingsSelect, SettingsSubLine, SettingsSwitch, SettingsText, SettingsValue } from '../coss/kit'
 import { settingsText } from '../settings-text'
 import { PairingPanel, RelayPairingPanel, RelayRows, relaySettingsOf } from './RelaySettings'
 import { ConfirmProvider, useConfirm } from '../capabilities/confirm'
@@ -168,8 +168,11 @@ function DevicesSettingsInner(): ReactElement {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [copied, setCopied] = useState(false)
+  const [directUrl, setDirectUrl] = useState(saved.directUrl ?? '')
   const [now, setNow] = useState(() => Date.now())
   const alive = useRef(true)
+
+  useEffect(() => setDirectUrl(saved.directUrl ?? ''), [saved.directUrl])
 
   const refresh = useCallback(async (): Promise<void> => {
     try {
@@ -490,6 +493,27 @@ function DevicesSettingsInner(): ReactElement {
               ) : (
                 <SettingsValue>{bindMode === 'lan' ? saved.bind : ''}</SettingsValue>
               )}
+            />
+          )}
+        />
+
+        <SettingsLine
+          settingId="devices-direct-url"
+          label={t('remote.directUrl')}
+          fill
+          control={(
+            <SettingsText
+              label={t('remote.directUrl')}
+              value={directUrl}
+              placeholder="https://my-pc.tailnet.ts.net"
+              disabled={busy}
+              testId="v3-devices-direct-url"
+              onChange={setDirectUrl}
+              onCommit={() => {
+                const next = directUrl.trim()
+                if (next !== directUrl) setDirectUrl(next)
+                if (next !== (saved.directUrl ?? '')) configure({ directUrl: next || undefined })
+              }}
             />
           )}
         />

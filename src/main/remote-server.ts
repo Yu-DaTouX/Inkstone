@@ -1,5 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { createReadStream } from 'node:fs'
+import { createReadStream, existsSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
+import { extname, resolve, sep } from 'node:path'
 import type { Duplex, Readable } from 'node:stream'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { hostname } from 'node:os'
@@ -19,8 +21,7 @@ import {
   type RemotePendingQuestion,
   type RemoteQueueOp
 } from '../shared/remote-protocol'
-import type { RemoteHumanApproval } from '../shared/remote-protocol'
-import type { RemoteImageInput } from '../shared/remote-protocol'
+import type { RemoteHumanApproval, RemoteImageInput, RemoteWebPushSubscription } from '../shared/remote-protocol'
 import type { RemoteDeviceStore } from './remote-devices'
 import { isRecord, remoteAction, validSessionId, type ActionContext } from './remote-actions'
 import { WATCH_EVENT_BUFFER, WATCH_HISTORY_LIMIT, WATCH_MAX_VIEWERS, watchMessage, watchSessionState, type WatchEventChannel } from '../shared/session-watch'
@@ -82,6 +83,9 @@ export interface RemoteServerHandlers {
   humanApproval?(questionId: string, answer: RemoteHumanApproval): Promise<RemoteOperationResult>
   artifact?(sessionId: string, artifactId: string): Promise<RemoteArtifactFile | RemoteOperationResult>
   transcribe?(wav: Uint8Array): Promise<RemoteOperationResult>
+  pushVapidKey?(): Promise<RemoteOperationResult>
+  pushSubscribe?(deviceId: string, subscription: RemoteWebPushSubscription): Promise<RemoteOperationResult>
+  pushUnsubscribe?(deviceId: string, endpoint?: string): Promise<RemoteOperationResult>
 }
 
 
@@ -93,6 +97,7 @@ export interface RemoteServerOptions {
   handlers: RemoteServerHandlers
   onLog?: (text: string, level?: 'info' | 'error') => void
   relayToken?: string
+  staticDir?: string
   tunnel?: RemoteTunnelHooks
   relayClientPaired?: (clientId: string) => void | Promise<void>
   relayClientRevoked?: (clientId: string) => void | Promise<void>
@@ -128,6 +133,39 @@ const MAX_INVITE_ISSUES = 5
 const PAIR_RATE_LIMIT = 10
 const INVITE_RATE_LIMIT = 20
 const RELAY_HANDOFF_HEADER = 'x-yan-relay-client'
+const STATIC_MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf'
+}
+
+function safeStaticPath(rootDir: string, pathname: string): string | null {
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(pathname)
+  } catch {
+    return null
+  }
+  if (decoded.includes('\0') || decoded.includes('\\')) return null
+  const rel = decoded.replace(/^\/+/, '') || 'index.html'
+  const root = resolve(rootDir)
+  const target = resolve(root, rel)
+  if (target !== root && !target.startsWith(`${root}${sep}`)) return null
+  return target
+}
+
 const CORS_HEADERS = {
   'access-control-allow-headers': `authorization, content-type, x-yan-remote-token, ${REMOTE_IDEMPOTENCY_HEADER}`,
   'access-control-allow-methods': 'GET, POST, OPTIONS'
@@ -577,12 +615,64 @@ export class RemoteServer {
     return typeof presented === 'string' && constantTimeEqual(expected, presented)
   }
 
+  private async serveStatic(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
+    const dir = this.options.staticDir
+    if (!dir || this.options.relayToken) return false
+    if (req.method !== 'GET' && req.method !== 'HEAD') return false
+    if (pathname === '/remote' || pathname.startsWith('/remote/')) return false
+    const root = resolve(dir)
+    if (!existsSync(root)) return false
+
+    let candidate = safeStaticPath(root, pathname)
+    if (!candidate) {
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' })
+      res.end('Bad path')
+      return true
+    }
+
+    let info = await stat(candidate).catch(() => null)
+    if (info?.isDirectory()) {
+      candidate = resolve(candidate, 'index.html')
+      info = await stat(candidate).catch(() => null)
+    }
+    if (!info?.isFile()) {
+      // SPA fallback for extensionless routes only
+      if (extname(pathname)) {
+        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
+        res.end('Not found')
+        return true
+      }
+      candidate = resolve(root, 'index.html')
+      info = await stat(candidate).catch(() => null)
+      if (!info?.isFile()) return false
+    }
+
+    const ext = extname(candidate).toLowerCase()
+    const mime = STATIC_MIME[ext] ?? 'application/octet-stream'
+    const immutable = /[\\/]+assets[\\/]+/.test(candidate) && /\.[a-f0-9_-]{6,}\.[a-z0-9]+$/i.test(candidate)
+    const cache = immutable ? 'public, max-age=31536000, immutable' : 'no-cache'
+    res.writeHead(200, {
+      'content-type': mime,
+      'content-length': info.size,
+      'cache-control': cache,
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer'
+    })
+    if (req.method === 'HEAD') {
+      res.end()
+      return true
+    }
+    this.pipeStream(createReadStream(candidate), res)
+    return true
+  }
+
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? '/', `http://${this.options.host}:${this.boundPort}`)
+    if (await this.serveStatic(req, res, url.pathname)) return
     if (req.headers.origin) {
       writeError(res, 403, pick('网页来源不受允许', 'Web origin not allowed'))
       return
     }
-    const url = new URL(req.url ?? '/', `http://${this.options.host}:${this.boundPort}`)
     if (req.method === 'OPTIONS') {
       res.writeHead(204, CORS_HEADERS)
       res.end()

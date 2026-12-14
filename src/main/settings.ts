@@ -396,10 +396,13 @@ function sanitizeRemoteAccess(value: unknown): AppSettings['remoteAccess'] {
   const port = Number(raw.port)
   const bind = typeof raw.bind === 'string' ? raw.bind.trim() : 'loopback'
   const ipv4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/
+  const directUrlRaw = typeof raw.directUrl === 'string' ? raw.directUrl.trim().replace(/\/+$/, '').slice(0, 300) : ''
+  const directUrlValid = /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/[A-Za-z0-9._~/-]*)?$/.test(directUrlRaw)
   return {
     enabled: raw.enabled === true,
     bind: bind === 'tailscale' || bind === 'radmin' || bind === 'loopback' || (ipv4.test(bind) && bind !== '0.0.0.0') ? bind : 'loopback',
     port: Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : 37892,
+    ...(directUrlValid ? { directUrl: directUrlRaw } : {}),
     ...(sanitizeRelay(raw.relay) ? { relay: sanitizeRelay(raw.relay) } : {})
   }
 }
@@ -409,7 +412,9 @@ function sanitizeRelay(value: unknown): NonNullable<AppSettings['remoteAccess']>
   const raw = value as Record<string, unknown>
   const url = typeof raw.url === 'string' ? raw.url.trim().slice(0, 300) : ''
   const valid = /^(https?|wss?):\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/[A-Za-z0-9._~/-]*)?$/.test(url)
-  return { enabled: raw.enabled === true && valid, url: valid ? url : '' }
+  const webUrlRaw = typeof raw.webUrl === 'string' ? raw.webUrl.trim().replace(/\/+$/, '').slice(0, 300) : ''
+  const webUrlValid = /^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/[A-Za-z0-9._~/-]*)?$/.test(webUrlRaw)
+  return { enabled: raw.enabled === true && valid, url: valid ? url : '', ...(webUrlValid ? { webUrl: webUrlRaw } : {}) }
 }
 
 function sanitizeVoiceInput(value: unknown): AppSettings['voiceInput'] {

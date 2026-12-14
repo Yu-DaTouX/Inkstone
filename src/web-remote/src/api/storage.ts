@@ -1,0 +1,92 @@
+import type { Connection } from './client'
+
+export type ThemePref = 'system' | 'light' | 'dark' | 'oled'
+export type SidebarLayoutPref = 'grouped' | 'flat'
+
+const KEY_CONNECTIONS = 'inkstone.remote.connections.v1'
+const KEY_ACTIVE_ID = 'inkstone.remote.activeId.v1'
+const KEY_THEME = 'inkstone.remote.theme'
+const KEY_LANG = 'inkstone.remote.lang'
+const KEY_SIDEBAR_LAYOUT = 'inkstone.remote.sidebarLayout.v1'
+
+export function loadSidebarLayout(): SidebarLayoutPref {
+  try {
+    return localStorage.getItem(KEY_SIDEBAR_LAYOUT) === 'flat' ? 'flat' : 'grouped'
+  } catch {
+    return 'grouped'
+  }
+}
+
+export function saveSidebarLayout(layout: SidebarLayoutPref): void {
+  try {
+    localStorage.setItem(KEY_SIDEBAR_LAYOUT, layout)
+  } catch {}
+}
+
+export function loadConnections(): Connection[] {
+  try {
+    const raw = localStorage.getItem(KEY_CONNECTIONS)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? (parsed as Connection[]) : []
+  } catch {
+    return []
+  }
+}
+
+export function saveConnections(list: Connection[]): void {
+  try {
+    localStorage.setItem(KEY_CONNECTIONS, JSON.stringify(list))
+  } catch {}
+}
+
+export function loadActiveConnectionId(): string | null {
+  try {
+    return localStorage.getItem(KEY_ACTIVE_ID)
+  } catch {
+    return null
+  }
+}
+
+export function saveActiveConnectionId(id: string | null): void {
+  try {
+    if (id) localStorage.setItem(KEY_ACTIVE_ID, id)
+    else localStorage.removeItem(KEY_ACTIVE_ID)
+  } catch {}
+}
+
+export function loadThemePref(): ThemePref {
+  try {
+    const v = localStorage.getItem(KEY_THEME)
+    if (v === 'light' || v === 'dark' || v === 'oled' || v === 'system') return v
+  } catch {}
+  return 'system'
+}
+
+export function saveThemePref(pref: ThemePref): void {
+  try {
+    localStorage.setItem(KEY_THEME, pref)
+  } catch {}
+  applyThemePref(pref)
+}
+
+export function applyThemePref(pref: ThemePref): void {
+  const dark = pref === 'dark' || pref === 'oled' || (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  if (pref === 'oled') document.documentElement.dataset.dark = 'oled'
+  else delete document.documentElement.dataset.dark
+}
+
+export function loadLangPref(): 'zh-CN' | 'en-US' {
+  try {
+    const v = localStorage.getItem(KEY_LANG)
+    if (v === 'en-US' || v === 'zh-CN') return v
+  } catch {}
+  return typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US'
+}
+
+export function saveLangPref(lang: 'zh-CN' | 'en-US'): void {
+  try {
+    localStorage.setItem(KEY_LANG, lang)
+  } catch {}
+}

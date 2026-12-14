@@ -77,9 +77,9 @@ try {
     assert.equal(paired.body.device.kind, 'phone')
   }
 
-  const kotlin = await readFile('mobile/android/app/src/main/java/com/yudatoux/inkstone/RemoteLink.kt', 'utf8')
-  assert.equal(Number(/const val REMOTE_API_VERSION = (\d+)/.exec(kotlin)?.[1]), Number(REMOTE_VERSION), '安卓后台提醒服务的协议版本与电脑一致')
-  assert.ok(!/\.get\("\/remote\/v1\//.test(kotlin + await readFile('mobile/android/app/src/main/java/com/yudatoux/inkstone/QuestionAlertService.kt', 'utf8')), '安卓后台提醒服务走动作接口')
+  const webClient = await readFile('src/web-remote/src/api/client.ts', 'utf8')
+  assert.ok(webClient.includes('REMOTE_PROTOCOL_VERSION'), 'Web/PWA 客户端与电脑端共享协议版本常量')
+  assert.ok(webClient.includes('REMOTE_CALL_PREFIX'), 'Web/PWA 客户端走统一动作调用接口')
   console.log('test-remote-phone-only: PASS')
 } finally {
   await server?.stop().catch(() => undefined)

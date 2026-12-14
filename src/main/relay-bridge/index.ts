@@ -195,7 +195,7 @@ export class RelayBridge {
     }
   }
 
-  async pairLink(kind: RelayClientKind, direct: string[] = []): Promise<{ link: string; expiresAt: number }> {
+  async pairLink(kind: RelayClientKind, direct: string[] = [], webBaseUrl?: string): Promise<{ link: string; expiresAt: number }> {
     const viaRelay = this.settings.enabled && !!this.settings.url
     if (!viaRelay && !direct.length) throw new Error(pick('先开启设备连接或中继接入', 'Turn on device access or relay access first'))
     const hostKey = await this.store.hostKey()
@@ -214,7 +214,10 @@ export class RelayBridge {
       y: yan.code,
       f: await this.identity()
     }
-    return { link: `yan://relay#p=${Buffer.from(JSON.stringify(payload)).toString('base64url')}`, expiresAt: Math.min(relay.expiresAt, yan.expiresAt) }
+    const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url')
+    const base = webBaseUrl?.trim()
+    const link = base ? `${base.replace(/#.*$/, '')}#p=${encoded}` : `yan://relay#p=${encoded}`
+    return { link, expiresAt: Math.min(relay.expiresAt, yan.expiresAt) }
   }
 
   async revoke(id: string): Promise<boolean> {

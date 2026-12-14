@@ -1,6 +1,8 @@
 import { pick } from '../shared/ui-lang'
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
+import { join, resolve } from 'node:path'
 import type { MainPush } from '../shared/ipc'
 import {
   DEFAULT_REMOTE_ACCESS_SETTINGS,
@@ -18,6 +20,7 @@ import { remotePushPayload } from './remote-host'
 import { hostname } from 'node:os'
 import { encodeWatchInvite, type SessionShareStartResult, type SessionShareView } from '../shared/session-watch'
 import { watchProjection } from './session-watch-host'
+import { buildPushNoticeFromEvent, RemoteWebPush } from './remote-web-push'
 
 type AddressKind = RemoteAccessStatus['addresses'][number]['kind']
 
@@ -75,8 +78,31 @@ async function resolveBindHost(bind: RemoteAccessSettings['bind']): Promise<stri
   return bind
 }
 
+function defaultRemoteWebDir(): string | undefined {
+  const candidates = [
+    process.resourcesPath ? join(process.resourcesPath, 'remote-web') : '',
+    typeof __dirname === 'string' ? resolve(__dirname, '../remote-web') : '',
+    resolve(process.cwd(), 'out/remote-web')
+  ].filter(Boolean)
+  return candidates.find((dir) => existsSync(join(dir, 'index.html')))
+}
+
+function directWsUrlFromOrigin(originUrl: string): string | null {
+  try {
+    const parsed = new URL(originUrl)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+    const proto = parsed.protocol === 'https:' ? 'wss:' : 'ws:'
+    return `${proto}//${parsed.host}${REMOTE_TUNNEL_PATH}`
+  } catch {
+    return null
+  }
+}
+
 export class RemoteAccess {
   readonly devices: RemoteDeviceStore
+  readonly webPush: RemoteWebPush
+  private readonly staticDir?: string
+  private readonly serverHandlers: RemoteServerHandlers
   private server: RemoteServer | null = null
   private settings: RemoteAccessSettings = DEFAULT_REMOTE_ACCESS_SETTINGS
   private lastError: string | null = null
@@ -95,10 +121,22 @@ export class RemoteAccess {
 
   constructor(
     dataDir: string,
-    private readonly handlers: RemoteServerHandlers,
-    private readonly log: (text: string, level?: 'info' | 'error') => void = () => undefined
+    handlers: RemoteServerHandlers,
+    private readonly log: (text: string, level?: 'info' | 'error') => void = () => undefined,
+    opts: { staticDir?: string } = {}
   ) {
     this.devices = new RemoteDeviceStore(dataDir)
+    this.webPush = new RemoteWebPush(dataDir, { log: this.log })
+    this.staticDir = opts.staticDir ?? defaultRemoteWebDir()
+    this.serverHandlers = {
+      ...handlers,
+      pushVapidKey: async () => ({ ok: true, data: { publicKey: await this.webPush.vapidPublicKey() } }),
+      pushSubscribe: async (deviceId, subscription) => {
+        const saved = await this.webPush.subscribe(deviceId, subscription)
+        return saved ? { ok: true, data: { subscribed: true } } : { ok: false, status: 400, error: pick('推送订阅无效', 'Invalid push subscription') }
+      },
+      pushUnsubscribe: async (deviceId, endpoint) => ({ ok: true, data: { removed: await this.webPush.unsubscribe(deviceId, endpoint) } })
+    }
     this.outgoing = new RemotePushCoalescer((message) => this.deliver(message))
     this.relay = new RelayBridge(dataDir, {
       target: () => (this.relayServer?.running ? { host: '127.0.0.1', port: this.relayServer.info.port, relayToken: this.relayToken } : null),
@@ -155,7 +193,8 @@ export class RemoteAccess {
       port: wanted.port,
       token: env?.token,
       devices: this.devices,
-      handlers: this.handlers,
+      handlers: this.serverHandlers,
+      staticDir: this.staticDir,
       tunnel: {
         upgrade: (req, socket, head) => this.direct.upgrade(req, socket, head),
         invite: () => this.relay.invite(),
@@ -185,7 +224,7 @@ export class RemoteAccess {
           host: '127.0.0.1',
           port: 0,
           devices: this.devices,
-          handlers: this.handlers,
+          handlers: this.serverHandlers,
           relayToken: this.relayToken,
           relayClientPaired: (clientId) => this.relay.store.markPaired(clientId).then(() => undefined),
           relayClientRevoked: (clientId) => this.relay.revoke(clientId).then(() => undefined),
@@ -214,8 +253,33 @@ export class RemoteAccess {
 
   async relayPair(): Promise<void> {
     const info = this.server?.running ? this.server.info : null
-    const direct = info && !['127.0.0.1', 'localhost', '::1'].includes(info.host) ? [`ws://${info.host.includes(':') ? `[${info.host}]` : info.host}:${info.port}${REMOTE_TUNNEL_PATH}`] : []
-    const { link, expiresAt } = await this.relay.pairLink('phone', direct)
+    const direct: string[] = []
+    const customDirectOrigin = this.settings.directUrl?.trim().replace(/\/+$/, '') || ''
+    if (customDirectOrigin) {
+      const ws = directWsUrlFromOrigin(customDirectOrigin)
+      if (ws) direct.push(ws)
+    }
+    const rawHost = info && !['127.0.0.1', 'localhost', '::1'].includes(info.host) ? info.host : ''
+    if (rawHost && info) {
+      const formattedHost = rawHost.includes(':') ? `[${rawHost}]` : rawHost
+      const ws = `ws://${formattedHost}:${info.port}${REMOTE_TUNNEL_PATH}`
+      if (!direct.includes(ws)) direct.push(ws)
+    }
+
+    const relay = this.settings.relay
+    const viaRelay = !!relay?.enabled && !!relay.url.trim()
+    let webBaseUrl: string | undefined
+    if (viaRelay) {
+      const customWeb = relay.webUrl?.trim().replace(/\/+$/, '')
+      webBaseUrl = customWeb ? `${customWeb}/` : `${relay.url.trim().replace(/\/+$/, '')}/r/`
+    } else if (customDirectOrigin) {
+      webBaseUrl = `${customDirectOrigin}/`
+    } else if (rawHost && info) {
+      const formattedHost = rawHost.includes(':') ? `[${rawHost}]` : rawHost
+      webBaseUrl = `http://${formattedHost}:${info.port}/`
+    }
+
+    const { link, expiresAt } = await this.relay.pairLink('phone', direct, webBaseUrl)
     this.relayPairing = { link, expiresAt }
   }
 
@@ -346,6 +410,8 @@ export class RemoteAccess {
     if (!this.server && !this.relayServer) return
     const projected = { ...message, payload: remotePushPayload(message.ch, message.payload) } as MainPush
     this.outgoing.push(projected)
+    const notice = buildPushNoticeFromEvent(projected.ch, projected.payload)
+    if (notice) void this.webPush.notify(notice).catch(() => undefined)
     if (!this.shares.size || !this.relayServer) return
     const watch = watchProjection(message, (sessionId) => this.shares.has(sessionId))
     if (watch) this.relayServer.publishWatch(watch.sessionId, watch.channel, watch.payload)
@@ -371,6 +437,7 @@ export class RemoteAccess {
     if (revoked) {
       this.server?.disconnectDevice(deviceId)
       this.relayServer?.disconnectDevice(deviceId)
+      void this.webPush.unsubscribe(deviceId).catch(() => undefined)
       if (tunnelClientId) await this.relay.revoke(tunnelClientId)
     }
     return revoked
@@ -379,6 +446,9 @@ export class RemoteAccess {
   async forget(deviceId: string): Promise<boolean> {
     const tunnelClientId = (await this.devices.list()).find((device) => device.id === deviceId)?.tunnelClientId
     const forgotten = await this.devices.forget(deviceId)
+    if (forgotten) {
+      void this.webPush.unsubscribe(deviceId).catch(() => undefined)
+    }
     if (forgotten && tunnelClientId) {
       await this.relay.revoke(tunnelClientId)
       await this.relay.forget(tunnelClientId)
@@ -398,6 +468,7 @@ export class RemoteAccess {
     }
     this.server?.disconnectAll()
     this.relayServer?.disconnectAll()
+    await this.webPush.resetVapidKeys().catch(() => undefined)
     const hostFingerprint = await this.relay.resetIdentity()
     this.log(pick('已更换本机配对身份：主机密钥已更换，旧连接失效，所有设备需要重新配对', 'Host identity replaced: the host key changed, old connections no longer work and every device must pair again'))
     return { revokedDevices, hostFingerprint }

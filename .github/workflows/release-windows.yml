@@ -49,7 +49,6 @@ jobs:
           cache: npm
           cache-dependency-path: |
             package-lock.json
-            mobile/package-lock.json
 
       - name: Resolve version and tag
         if: inputs.cloud_package
@@ -68,16 +67,6 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - run: npm ci
-
-      - name: Install mobile dependencies (unit tests render mobile/)
-        run: npm ci --prefix mobile --no-audit --no-fund
-
-      - name: Mobile typecheck and pairing tests excluded from test:unit
-        run: |
-          npm run typecheck --prefix mobile
-          node scripts/test-relay-mobile.mjs
-          node scripts/test-remote-tunnel.mjs
-          node scripts/test-remote-identity-peer.mjs
 
       - name: Bundle pi runtime
         env:
@@ -136,86 +125,3 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "Inkstone $RELEASE_VERSION" \
             --notes "$notes"
-
-  android:
-    if: inputs.cloud_package
-    needs: windows
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    permissions:
-      contents: write
-    steps:
-      - name: Check signing secrets
-        id: signing
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
-            echo "::warning::没有配置 APK 签名密钥（ANDROID_KEYSTORE_BASE64 等），跳过手机安装包"
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - uses: actions/checkout@v4
-        if: steps.signing.outputs.ready == 'true'
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@v4
-        if: steps.signing.outputs.ready == 'true'
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            mobile/package-lock.json
-
-      - uses: actions/setup-java@v4
-        if: steps.signing.outputs.ready == 'true'
-        with:
-          distribution: temurin
-          java-version: 21
-
-      - name: Install dependencies
-        if: steps.signing.outputs.ready == 'true'
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-        run: |
-          npm ci --ignore-scripts
-          npm ci --prefix mobile
-
-      - name: Build signed APK
-        if: steps.signing.outputs.ready == 'true'
-        env:
-          INKSTONE_PREBUILT_ASSETS: '1'
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          dir="$RUNNER_TEMP/inkstone-signing"
-          mkdir -p "$dir"
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$dir/release.jks"
-          {
-            echo "storeFile=$dir/release.jks"
-            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
-            echo "keyAlias=$ANDROID_KEY_ALIAS"
-            echo "keyPassword=$ANDROID_KEY_PASSWORD"
-          } > "$dir/keystore.properties"
-          INKSTONE_SIGNING="$dir/keystore.properties" node mobile/scripts/build-apk.mjs
-          rm -rf "$dir"
-
-      - name: Attach APK to draft release
-        if: steps.signing.outputs.ready == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ needs.windows.outputs.tag }}
-        run: |
-          apk=$(ls release/apk-*/Inkstone-mobile-*.apk | grep -v debug-signed | head -1)
-          [ -n "$apk" ] || { echo "没有找到正式签名的 APK" >&2; exit 1; }
-          gh release upload "$RELEASE_TAG" "$apk" --clobber

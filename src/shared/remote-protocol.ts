@@ -72,6 +72,15 @@ export interface RemoteAccessStatus {
 export interface RemoteRelaySettings {
   enabled: boolean
   url: string
+  webUrl?: string
+}
+
+export interface RemoteWebPushSubscription {
+  endpoint: string
+  keys: {
+    p256dh: string
+    auth: string
+  }
 }
 
 export interface RemoteRelayClient {
@@ -97,6 +106,7 @@ export interface RemoteAccessSettings {
   enabled: boolean
   bind: RemoteBindMode | string
   port: number
+  directUrl?: string
   relay?: RemoteRelaySettings
 }
 
@@ -353,6 +363,9 @@ export interface RemoteActionArgs {
   'voice.transcribe': { wav: string }
   'device.rename': { name: string }
   'device.revoke': Record<string, never>
+  'push.vapidKey': Record<string, never>
+  'push.subscribe': { subscription: RemoteWebPushSubscription }
+  'push.unsubscribe': { endpoint?: string }
 }
 
 export type RemoteAction = keyof RemoteActionArgs

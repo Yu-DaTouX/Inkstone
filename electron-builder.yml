@@ -70,6 +70,9 @@ extraResources:
   - from: out/main/artifact-libs
     to: yan-skills/artifact/vendor
     filter: ['three.min.js']
+  - from: out/remote-web
+    to: remote-web
+    filter: ['**/*']
   - from: resources/yan-cli
     to: yan-cli
     filter: ['**/*']

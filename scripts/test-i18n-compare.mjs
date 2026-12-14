@@ -14,12 +14,12 @@ const walk = (dir) => {
     } else if (/\.(ts|tsx|js|mjs)$/.test(entry.name)) files.push(path)
   }
 }
-for (const scanRoot of ['src', 'mobile/src', 'resources/pi-extensions']) if (existsSync(join(root, scanRoot))) walk(join(root, scanRoot))
+for (const scanRoot of ['src', 'resources/pi-extensions']) if (existsSync(join(root, scanRoot))) walk(join(root, scanRoot))
 
 const zhLiterals = new Set()
 const pickPattern = /pick\(\s*(['`])((?:\\.|(?!\1)[^\\\n])*?)\1\s*,/g
 for (const path of files) {
-  if (!/[\\/](src|mobile)[\\/]/.test(path)) continue
+  if (!/[\\/]src[\\/]/.test(path)) continue
   const text = readFileSync(path, 'utf8')
   let match
   while ((match = pickPattern.exec(text))) if (CJK.test(match[2])) zhLiterals.add(match[2])

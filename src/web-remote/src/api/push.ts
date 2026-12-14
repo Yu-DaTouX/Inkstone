@@ -1,0 +1,83 @@
+import { fromB64u } from './tunnel'
+import type { RemoteClient } from './client'
+
+export type PushSupportState =
+  | 'unsupported'
+  | 'needs-https'
+  | 'needs-ios-homescreen'
+  | 'denied'
+  | 'ready'
+  | 'subscribed'
+
+function isIos(): boolean {
+  if (typeof navigator === 'undefined') return false
+  return /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+}
+
+function isStandalonePwa(): boolean {
+  if (typeof window === 'undefined') return false
+  return window.matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
+}
+
+export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null
+  if (!window.isSecureContext) return null
+  try {
+    return await navigator.serviceWorker.register('./sw.js', { scope: './' })
+  } catch {
+    return null
+  }
+}
+
+export async function getPushSupportState(): Promise<PushSupportState> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return 'unsupported'
+  if (!window.isSecureContext) return 'needs-https'
+  if (isIos() && !isStandalonePwa()) return 'needs-ios-homescreen'
+  if (!('PushManager' in window) || !('Notification' in window)) return 'unsupported'
+  if (Notification.permission === 'denied') return 'denied'
+  const reg = await navigator.serviceWorker.getRegistration('./') ?? await registerServiceWorker()
+  if (!reg?.pushManager) return 'unsupported'
+  const existing = await reg.pushManager.getSubscription().catch(() => null)
+  return existing ? 'subscribed' : 'ready'
+}
+
+export async function enableWebPush(client: RemoteClient): Promise<{ ok: boolean; error?: string }> {
+  const state = await getPushSupportState()
+  if (state === 'needs-https') return { ok: false, error: '当前为 HTTP 直连，浏览器仅在 HTTPS 下支持后台推送提醒（请使用中继或 Tailscale HTTPS）' }
+  if (state === 'needs-ios-homescreen') return { ok: false, error: 'iOS 需先点击 Safari 底部「分享 → 添加到主屏幕」，从主屏幕打开后再开启通知' }
+  if (state === 'denied') return { ok: false, error: '通知权限已被浏览器拒绝，请在系统/浏览器站点设置中重新允许通知' }
+  if (state === 'unsupported') return { ok: false, error: '当前浏览器不支持 Web Push 通知' }
+
+  const permission = await Notification.requestPermission()
+  if (permission !== 'granted') return { ok: false, error: '未获得系统通知权限' }
+
+  const reg = await navigator.serviceWorker.getRegistration('./') ?? await registerServiceWorker()
+  if (!reg?.pushManager) return { ok: false, error: 'Service Worker 注册失败' }
+
+  const vapidPublicKey = await client.pushVapidKey()
+  let subscription = await reg.pushManager.getSubscription()
+  if (!subscription) {
+    const keyBytes = fromB64u(vapidPublicKey)
+    subscription = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: keyBytes.buffer.slice(keyBytes.byteOffset, keyBytes.byteOffset + keyBytes.byteLength) as ArrayBuffer
+    })
+  }
+  const json = subscription.toJSON()
+  if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
+    return { ok: false, error: '浏览器未返回完整的推送密钥' }
+  }
+  await client.pushSubscribe({
+    endpoint: json.endpoint,
+    keys: { p256dh: json.keys.p256dh, auth: json.keys.auth }
+  })
+  return { ok: true }
+}
+
+export async function disableWebPush(client: RemoteClient): Promise<void> {
+  const reg = await navigator.serviceWorker.getRegistration('./').catch(() => null)
+  const existing = await reg?.pushManager?.getSubscription().catch(() => null)
+  const endpoint = existing?.endpoint
+  if (existing) await existing.unsubscribe().catch(() => undefined)
+  await client.pushUnsubscribe(endpoint).catch(() => undefined)
+}

@@ -27,15 +27,22 @@ export function RelayRows({ saved, status, busy, configure }: RelayRowsProps): R
   const text = devicesDataText(lang)
   const relay = relaySettingsOf(saved)
   const [url, setUrl] = useState(relay.url)
+  const [webUrl, setWebUrl] = useState(relay.webUrl ?? '')
   const state = status?.relay
 
   useEffect(() => setUrl(relay.url), [relay.url])
+  useEffect(() => setWebUrl(relay.webUrl ?? ''), [relay.webUrl])
 
   const save = (next: RemoteRelaySettings): void => configure({ relay: next })
   const commitUrl = (): void => {
     const next = url.trim()
     if (next !== url) setUrl(next)
-    if (next !== relay.url) save({ enabled: relay.enabled && !!next, url: next })
+    if (next !== relay.url) save({ enabled: relay.enabled && !!next, url: next, ...(webUrl.trim() ? { webUrl: webUrl.trim() } : {}) })
+  }
+  const commitWebUrl = (): void => {
+    const next = webUrl.trim()
+    if (next !== webUrl) setWebUrl(next)
+    if (next !== (relay.webUrl ?? '')) save({ enabled: relay.enabled, url: url.trim(), ...(next ? { webUrl: next } : {}) })
   }
   const needsUrl = !relay.enabled && !url.trim()
 
@@ -57,24 +64,42 @@ export function RelayRows({ saved, status, busy, configure }: RelayRowsProps): R
           ) : null}
         </>
       )}
-      control={<SettingsSwitch label={t('remote.relay')} checked={relay.enabled} disabled={busy || needsUrl} testId="v3-relay-enable" onChange={(enabled) => save({ enabled, url: url.trim() })} />}
+      control={<SettingsSwitch label={t('remote.relay')} checked={relay.enabled} disabled={busy || needsUrl} testId="v3-relay-enable" onChange={(enabled) => save({ enabled, url: url.trim(), ...(webUrl.trim() ? { webUrl: webUrl.trim() } : {}) })} />}
       sub={(
-        <SettingsSubLine
-          settingId="devices-relay-url"
-          label={t('remote.relayUrl')}
-          fill
-          control={(
-            <SettingsText
-              label={t('remote.relayUrl')}
-              value={url}
-              placeholder={RELAY_PLACEHOLDER}
-              disabled={busy}
-              testId="v3-relay-url"
-              onChange={setUrl}
-              onCommit={commitUrl}
-            />
-          )}
-        />
+        <div className="flex flex-col gap-2">
+          <SettingsSubLine
+            settingId="devices-relay-url"
+            label={t('remote.relayUrl')}
+            fill
+            control={(
+              <SettingsText
+                label={t('remote.relayUrl')}
+                value={url}
+                placeholder={RELAY_PLACEHOLDER}
+                disabled={busy}
+                testId="v3-relay-url"
+                onChange={setUrl}
+                onCommit={commitUrl}
+              />
+            )}
+          />
+          <SettingsSubLine
+            settingId="devices-relay-web-url"
+            label={t('remote.relayWebUrl')}
+            fill
+            control={(
+              <SettingsText
+                label={t('remote.relayWebUrl')}
+                value={webUrl}
+                placeholder={url.trim() ? `${url.trim().replace(/\/+$/, '')}/r/` : 'https://relay.example.com/r/'}
+                disabled={busy}
+                testId="v3-relay-web-url"
+                onChange={setWebUrl}
+                onCommit={commitWebUrl}
+              />
+            )}
+          />
+        </div>
       )}
     />
   )

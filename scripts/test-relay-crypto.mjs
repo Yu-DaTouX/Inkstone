@@ -6,7 +6,7 @@ import { importTestBundle } from './lib/test-bundle.mjs'
 import { runSuite } from './lib/test-suite.mjs'
 
 const load = async (contents, resolveDir) => {
-  return importTestBundle({ stdin: { contents, resolveDir, loader: 'ts' } })
+  return importTestBundle({ stdin: { contents, resolveDir, loader: 'ts' }, alias: { '@shared': join(process.cwd(), 'src/shared') } })
 }
 
 // RFC 7748 §6.1：Alice / Bob 的私钥、公钥和共享密钥
@@ -28,13 +28,8 @@ const VECTOR = {
 
 await runSuite(import.meta.url, async (ok) => {
   const D = await load(`export * from './src/main/relay-bridge/crypto'; export * from './src/shared/relay-crypto'`, process.cwd())
-  const sides = [['电脑', D.nodeRelayPrimitives]]
-  if (existsSync(join('mobile', 'node_modules', '@noble', 'curves'))) {
-    const M = await load(`export { mobileRelayPrimitives } from './src/api/relay'`, join(process.cwd(), 'mobile'))
-    sides.push(['手机', M.mobileRelayPrimitives])
-  } else {
-    console.log('- 手机端原语跳过：未安装 mobile 依赖')
-  }
+  const W = await load(`export { webRelayPrimitives } from './src/web-remote/src/api/tunnel'`, process.cwd())
+  const sides = [['电脑', D.nodeRelayPrimitives], ['Web/PWA', W.webRelayPrimitives]]
 
   const hex = (bytes) => Buffer.from(bytes).toString('hex')
   const secret = (n) => new Uint8Array(32).map((_, i) => (i * 13 + n) & 255 || 1)

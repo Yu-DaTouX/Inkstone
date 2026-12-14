@@ -1,0 +1,787 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactElement } from 'react'
+import type {
+  RemoteAnswer,
+  RemoteArtifact,
+  RemoteEventEnvelope,
+  RemoteImageInput,
+  RemoteModel,
+  RemotePendingQuestion,
+  RemoteQueue,
+  RemoteQueueOp
+} from '@shared/remote-protocol'
+import {
+  RemoteClient,
+  RemoteEventStream,
+  type Connection,
+  type HistoryMessage,
+  type HistoryToolCall,
+  type ProjectItem,
+  type RemoteSessionState,
+  type RunnerItem,
+  type SessionListItem,
+  type StreamState
+} from './api/client'
+import { registerServiceWorker } from './api/push'
+import {
+  applyThemePref,
+  loadActiveConnectionId,
+  loadConnections,
+  loadSidebarLayout,
+  loadThemePref,
+  saveActiveConnectionId,
+  saveConnections,
+  saveSidebarLayout,
+  saveThemePref,
+  type SidebarLayoutPref,
+  type ThemePref
+} from './api/storage'
+import { parsePairingPayload, RelayTunnel, type RelayPairing } from './api/tunnel'
+import { ApprovalAndQuestion } from './components/ApprovalAndQuestion'
+import { Composer } from './components/Composer'
+import { BranchIcon, PanelLeftIcon, PanelRightIcon, PinIcon, RefreshIcon } from './components/Icons'
+import { MessageList } from './components/MessageList'
+import { PairView } from './components/PairView'
+import { Sidebar } from './components/Sidebar'
+import { SidePanel, type PanelSizeMode, type SidePanelTab } from './components/SidePanel'
+
+const NARROW_BP = 768
+const SIDE_DEFAULT_W = 256
+const PANEL_DEFAULT_W = 380
+
+function consumeInitialPairing(): RelayPairing | null {
+  if (typeof window === 'undefined') return null
+  const hash = window.location.hash
+  if (!hash) return null
+  const parsed = parsePairingPayload(hash)
+  if (parsed) {
+    try {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    } catch {}
+  }
+  return parsed
+}
+
+function initialSessionFromQuery(): string | null {
+  if (typeof window === 'undefined') return null
+  return new URLSearchParams(window.location.search).get('session')
+}
+
+function eventSessionId(event: RemoteEventEnvelope): string | undefined {
+  const runtime = event.runtime as { sessionId?: unknown } | undefined
+  if (runtime && typeof runtime.sessionId === 'string' && runtime.sessionId) return runtime.sessionId
+  const payload = event.payload as { sessionId?: unknown } | undefined
+  if (payload && typeof payload.sessionId === 'string' && payload.sessionId) return payload.sessionId
+  return undefined
+}
+
+function mergeToolCall(list: readonly HistoryToolCall[] | undefined, call: HistoryToolCall, outputDelta?: string): HistoryToolCall[] {
+  const next = list ? [...list] : []
+  const idx = next.findIndex((item) => item.id === call.id)
+  if (idx < 0) {
+    next.push({ ...call, ...(outputDelta ? { output: (call.output ?? '') + outputDelta } : {}) })
+  } else {
+    const prev = next[idx]
+    next[idx] = {
+      ...prev,
+      ...call,
+      output: outputDelta !== undefined ? `${prev.output ?? ''}${outputDelta}` : (call.output ?? prev.output)
+    }
+  }
+  return next
+}
+
+export function App(): ReactElement {
+  const [initialPairing, setInitialPairing] = useState<RelayPairing | null>(() => consumeInitialPairing())
+  const [connections, setConnections] = useState<Connection[]>(() => loadConnections())
+  const [activeId, setActiveId] = useState<string | null>(() => {
+    const list = loadConnections()
+    const saved = loadActiveConnectionId()
+    return (saved && list.some((c) => c.id === saved) ? saved : list[0]?.id) ?? null
+  })
+  const [addingPair, setAddingPair] = useState(false)
+  const [theme, setTheme] = useState<ThemePref>(() => loadThemePref())
+  const [sidebarLayout, setSidebarLayout] = useState<SidebarLayoutPref>(() => loadSidebarLayout())
+
+  const connection = useMemo(() => connections.find((c) => c.id === activeId) ?? connections[0] ?? null, [connections, activeId])
+  const client = useMemo(() => (connection ? new RemoteClient(connection) : null), [connection])
+
+  // Viewport + left/right resizable & half-screen layout state
+  const [vw, setVw] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1280))
+  const narrow = vw < NARROW_BP
+  const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= NARROW_BP : true))
+  const [sideWidth, setSideWidth] = useState(SIDE_DEFAULT_W)
+  const [sideHalf, setSideHalf] = useState(false)
+  const [panelTab, setPanelTab] = useState<SidePanelTab | null>(null)
+  const [panelWidth, setPanelWidth] = useState(PANEL_DEFAULT_W)
+  const [panelSize, setPanelSize] = useState<PanelSizeMode>('normal')
+  const [mobilePanelPct, setMobilePanelPct] = useState(50)
+  const [dragging, setDragging] = useState<'left' | 'right' | null>(null)
+
+  const [streamState, setStreamState] = useState<StreamState>('connecting')
+  const [unauthorized, setUnauthorized] = useState(false)
+  const [errorBanner, setErrorBanner] = useState('')
+  const [sessions, setSessions] = useState<SessionListItem[]>([])
+  const [projects, setProjects] = useState<ProjectItem[]>([])
+  const [runners, setRunners] = useState<RunnerItem[]>([])
+  const [questions, setQuestions] = useState<RemotePendingQuestion[]>([])
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(() => initialSessionFromQuery())
+  const [messages, setMessages] = useState<HistoryMessage[]>([])
+  const [hasMore, setHasMore] = useState(false)
+  const [nextBefore, setNextBefore] = useState<string | undefined>(undefined)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [sessionState, setSessionState] = useState<RemoteSessionState | null>(null)
+  const [queue, setQueue] = useState<RemoteQueue | null>(null)
+  const [models, setModels] = useState<RemoteModel[]>([])
+  const [currentModel, setCurrentModel] = useState<RemoteModel | null>(null)
+  const [thinkingLevel, setThinkingLevel] = useState('')
+  const [thinkingLevels, setThinkingLevels] = useState<string[]>([])
+  const [previewArtifact, setPreviewArtifact] = useState<RemoteArtifact | null>(null)
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
+
+  const activeSessionRef = useRef<string | null>(activeSessionId)
+  activeSessionRef.current = activeSessionId
+
+  useEffect(() => {
+    const onResize = (): void => {
+      const next = window.innerWidth
+      setVw((prev) => {
+        if (prev >= NARROW_BP && next < NARROW_BP) setSidebarOpen(false)
+        else if (prev < NARROW_BP && next >= NARROW_BP) setSidebarOpen(true)
+        return next
+      })
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  useEffect(() => {
+    applyThemePref(theme)
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const onChange = (): void => { if (theme === 'system') applyThemePref('system') }
+    mq.addEventListener?.('change', onChange)
+    return () => mq.removeEventListener?.('change', onChange)
+  }, [theme])
+
+  useEffect(() => {
+    void registerServiceWorker()
+    const onSwMessage = (ev: MessageEvent): void => {
+      const data = ev.data as { type?: string; sessionId?: string } | null
+      if (data?.type === 'inkstone:open-session' && data.sessionId) setActiveSessionId(data.sessionId)
+    }
+    navigator.serviceWorker?.addEventListener?.('message', onSwMessage)
+    return () => navigator.serviceWorker?.removeEventListener?.('message', onSwMessage)
+  }, [])
+
+  const loadModels = useCallback(async (c: RemoteClient, sid: string): Promise<void> => {
+    try {
+      const res = await c.models(sid)
+      if (activeSessionRef.current !== sid) return
+      setModels(res.models ?? [])
+      setCurrentModel(res.current ?? null)
+      setThinkingLevel(res.thinking?.level ?? '')
+      setThinkingLevels(res.thinking?.levels ?? [])
+    } catch {}
+  }, [])
+
+  const loadHistory = useCallback(async (c: RemoteClient, sid: string): Promise<void> => {
+    try {
+      const page = await c.history(sid, 150)
+      if (activeSessionRef.current !== sid) return
+      setMessages(page.messages ?? [])
+      setHasMore(page.hasMore === true)
+      setNextBefore(page.nextBefore)
+      if (page.state !== undefined) setSessionState(page.state ?? null)
+      if (page.queue !== undefined) setQueue(page.queue ?? null)
+      setErrorBanner('')
+      void loadModels(c, sid)
+    } catch (err) {
+      if (activeSessionRef.current === sid) setErrorBanner(err instanceof Error ? err.message : String(err))
+    }
+  }, [loadModels])
+
+  const loadSnapshot = useCallback(async (c: RemoteClient, preferredSession?: string | null): Promise<void> => {
+    try {
+      const snap = await c.snapshot()
+      setSessions(snap.sessions ?? [])
+      setProjects(snap.projects ?? [])
+      setRunners(snap.runners ?? [])
+      if (snap.questions) setQuestions(snap.questions)
+      else void c.questions().then((q) => setQuestions(q.questions ?? []), () => undefined)
+
+      const target = preferredSession
+        ?? activeSessionRef.current
+        ?? snap.activeSessionId
+        ?? snap.sessions?.[0]?.id
+        ?? null
+      if (target && target !== activeSessionRef.current) setActiveSessionId(target)
+      else if (target) void loadHistory(c, target)
+      setErrorBanner('')
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err))
+    }
+  }, [loadHistory])
+
+  useEffect(() => {
+    if (!client || !activeSessionId) {
+      setMessages([])
+      setHasMore(false)
+      setNextBefore(undefined)
+      return
+    }
+    void loadHistory(client, activeSessionId)
+  }, [client, activeSessionId, loadHistory])
+
+  const applyEvent = useCallback((event: RemoteEventEnvelope): void => {
+    const sid = eventSessionId(event)
+    const isCurrent = !sid || sid === activeSessionRef.current
+    const p = event.payload as Record<string, unknown>
+
+    switch (event.channel) {
+      case 'msg-add': {
+        if (!isCurrent || !p) break
+        const msg = p as unknown as HistoryMessage
+        setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]))
+        break
+      }
+      case 'msg-update': {
+        if (!isCurrent || !p || typeof p.id !== 'string') break
+        const patch = (p.patch ?? {}) as Record<string, unknown>
+        setMessages((prev) => prev.map((m) => {
+          if (m.id !== p.id) return m
+          const next = { ...m }
+          if (typeof patch.textDelta === 'string') next.text = `${next.text ?? ''}${patch.textDelta}`
+          else if (typeof patch.text === 'string') next.text = patch.text
+          if (typeof patch.thinkingDelta === 'string') next.thinking = `${next.thinking ?? ''}${patch.thinkingDelta}`
+          else if (typeof patch.thinking === 'string') next.thinking = patch.thinking
+          if (typeof patch.isError === 'boolean') next.isError = patch.isError
+          if (typeof patch.errorMessage === 'string') next.errorMessage = patch.errorMessage
+          if (Array.isArray(patch.artifacts)) next.artifacts = patch.artifacts as RemoteArtifact[]
+          return next
+        }))
+        break
+      }
+      case 'tool': {
+        if (!isCurrent || !p || typeof p.msgId !== 'string' || !p.call) break
+        const call = p.call as HistoryToolCall
+        const delta = typeof p.outputDelta === 'string' ? p.outputDelta : undefined
+        setMessages((prev) => prev.map((m) => (m.id === p.msgId ? { ...m, toolCalls: mergeToolCall(m.toolCalls, call, delta) } : m)))
+        break
+      }
+      case 'state': {
+        if (!isCurrent || !p) break
+        const nextState = p as unknown as RemoteSessionState
+        setSessionState(nextState)
+        if (nextState.model) setCurrentModel(nextState.model)
+        if (typeof nextState.thinkingLevel === 'string') setThinkingLevel(nextState.thinkingLevel)
+        if (Array.isArray(nextState.availableThinkingLevels)) setThinkingLevels(nextState.availableThinkingLevels)
+        break
+      }
+      case 'queue': {
+        if (!isCurrent) break
+        setQueue((p as unknown as RemoteQueue) ?? null)
+        break
+      }
+      case 'runners': {
+        if (Array.isArray(p)) setRunners(p as RunnerItem[])
+        else if (p && Array.isArray(p.runners)) setRunners(p.runners as RunnerItem[])
+        break
+      }
+      case 'session-title': {
+        const targetId = sid ?? (typeof p?.sessionId === 'string' ? p.sessionId : undefined)
+        const title = typeof p?.title === 'string' ? p.title : ''
+        if (targetId && title) setSessions((prev) => prev.map((s) => (s.id === targetId ? { ...s, title } : s)))
+        break
+      }
+      case 'approval':
+      case 'ui-request':
+      case 'approval-close':
+      case 'ui-resolved': {
+        if (client) void client.questions().then((q) => setQuestions(q.questions ?? []), () => undefined)
+        break
+      }
+      case 'turn-settled':
+      case 'agent-error': {
+        if (client && activeSessionRef.current && isCurrent) void loadHistory(client, activeSessionRef.current)
+        break
+      }
+      default:
+        break
+    }
+  }, [client, loadHistory])
+
+  useEffect(() => {
+    if (!connection || !client) return undefined
+    setUnauthorized(false)
+    setErrorBanner('')
+    void loadSnapshot(client)
+    const stream = new RemoteEventStream(connection, {
+      onEvent: applyEvent,
+      onResync: () => { void loadSnapshot(client) },
+      onState: (state) => {
+        setStreamState(state)
+        if (state === 'open') setUnauthorized(false)
+      },
+      onUnauthorized: () => setUnauthorized(true)
+    })
+    stream.start()
+    const onVisible = (): void => {
+      if (document.visibilityState === 'visible') {
+        stream.wake()
+        void loadSnapshot(client)
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      stream.stop()
+    }
+  }, [connection, client, applyEvent, loadSnapshot])
+
+  const startDrag = (side: 'left' | 'right') => (e: PointerEvent<HTMLDivElement>): void => {
+    e.currentTarget.setPointerCapture(e.pointerId)
+    setDragging(side)
+    const onMove = (ev: globalThis.PointerEvent): void => {
+      const total = window.innerWidth
+      if (side === 'left') {
+        const max = Math.floor(total * 0.65)
+        const next = Math.max(200, Math.min(max, Math.round(ev.clientX)))
+        setSideWidth(next)
+        setSideHalf(Math.abs(next - total / 2) < 24)
+      } else {
+        const max = Math.floor(total * 0.75)
+        const next = Math.max(280, Math.min(max, Math.round(total - ev.clientX)))
+        setPanelWidth(next)
+        setPanelSize(Math.abs(next - total / 2) < 24 ? 'half' : 'normal')
+      }
+    }
+    const onUp = (): void => {
+      setDragging(null)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
+
+  const toggleLeftHalf = (): void => {
+    if (narrow) {
+      setSideHalf((v) => !v)
+      return
+    }
+    if (sideHalf) {
+      setSideHalf(false)
+      setSideWidth(SIDE_DEFAULT_W)
+    } else {
+      setSideHalf(true)
+      setSideWidth(Math.max(280, Math.round(vw * 0.5)))
+      if (panelSize === 'max') setPanelSize('normal')
+    }
+  }
+
+  const toggleRightHalf = (): void => {
+    if (narrow) {
+      if (panelSize === 'half') {
+        setPanelSize('max')
+      } else {
+        setPanelSize('half')
+        setMobilePanelPct(50)
+      }
+      return
+    }
+    if (panelSize === 'half') {
+      setPanelSize('normal')
+      setPanelWidth(PANEL_DEFAULT_W)
+    } else {
+      setPanelSize('half')
+      setPanelWidth(Math.max(320, Math.round(vw * 0.5)))
+      setSideHalf(false)
+      if (sidebarOpen && vw < 1100) setSidebarOpen(false)
+    }
+  }
+
+  const toggleRightMax = (): void => {
+    setPanelSize((cur) => (cur === 'max' ? (narrow ? 'half' : 'normal') : 'max'))
+  }
+
+  const openPanel = (tab: SidePanelTab): void => {
+    setPanelTab(tab)
+    if (narrow && panelSize === 'normal') {
+      setPanelSize('half')
+      setMobilePanelPct(50)
+    }
+  }
+
+  const handlePaired = (conn: Connection): void => {
+    const next = [conn, ...connections.filter((c) => c.id !== conn.id && c.relay.hostKey !== conn.relay.hostKey)]
+    setConnections(next)
+    saveConnections(next)
+    setActiveId(conn.id)
+    saveActiveConnectionId(conn.id)
+    setInitialPairing(null)
+    setAddingPair(false)
+    setActiveSessionId(null)
+  }
+
+  const handleSwitchConnection = (id: string): void => {
+    setActiveId(id)
+    saveActiveConnectionId(id)
+    setActiveSessionId(null)
+    setMessages([])
+    setSessions([])
+    setQuestions([])
+  }
+
+  const handleUnpair = async (): Promise<void> => {
+    if (!connection || !client) return
+    await client.revokeSelf().catch(() => undefined)
+    RelayTunnel.for(connection.relay).close()
+    const next = connections.filter((c) => c.id !== connection.id)
+    setConnections(next)
+    saveConnections(next)
+    const nextId = next[0]?.id ?? null
+    setActiveId(nextId)
+    saveActiveConnectionId(nextId)
+    setPanelTab(null)
+    setActiveSessionId(null)
+  }
+
+  const handleThemeChange = (pref: ThemePref): void => {
+    setTheme(pref)
+    saveThemePref(pref)
+  }
+
+  const handleSidebarLayoutChange = (next: SidebarLayoutPref): void => {
+    setSidebarLayout(next)
+    saveSidebarLayout(next)
+  }
+
+  if (!connection || initialPairing || addingPair) {
+    return (
+      <PairView
+        initialPairing={initialPairing}
+        hasExisting={connections.length > 0}
+        onCancel={connections.length > 0 ? () => { setInitialPairing(null); setAddingPair(false) } : undefined}
+        onPaired={handlePaired}
+      />
+    )
+  }
+
+  const activeSession = sessions.find((s) => s.id === activeSessionId) ?? null
+  const activeProjectName =
+    (activeSession?.projectId ? projects.find((p) => p.id === activeSession.projectId)?.name : undefined)
+    ?? activeSession?.cwdName
+    ?? sessionState?.cwdName
+    ?? ''
+  const activeRunner = runners.find((r) => r.sessionId === activeSessionId && r.running)
+  const isRunning = Boolean(activeRunner || sessionState?.isStreaming || sessionState?.isAgentRunning)
+  const visibleQuestions = questions.filter((q) => !q.sessionId || q.sessionId === activeSessionId)
+  const otherSessionQuestions = questions.filter((q) => q.sessionId && q.sessionId !== activeSessionId)
+  const effectiveSideW = sideHalf ? Math.max(260, Math.round(vw * 0.5)) : sideWidth
+  const effectivePanelW = panelSize === 'half' ? Math.max(300, Math.round(vw * 0.5)) : panelWidth
+
+  const onLoadMore = async (): Promise<void> => {
+    if (!client || !activeSessionId || !nextBefore || loadingMore) return
+    setLoadingMore(true)
+    try {
+      const page = await client.history(activeSessionId, 150, nextBefore)
+      setMessages((prev) => [...(page.messages ?? []), ...prev])
+      setHasMore(page.hasMore === true)
+      setNextBefore(page.nextBefore)
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
+  const onNewSession = async (projectId?: string): Promise<void> => {
+    if (!client) return
+    try {
+      const res = await client.newSession(projectId)
+      await loadSnapshot(client, res.sessionId ?? null)
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const onSend = async (text: string, images: RemoteImageInput[], mode?: 'steer' | 'followUp'): Promise<void> => {
+    if (!client) return
+    let targetId = activeSessionId
+    if (!targetId) {
+      const created = await client.newSession()
+      targetId = created.sessionId ?? null
+      if (targetId) setActiveSessionId(targetId)
+    }
+    if (!targetId) return
+    await client.send(targetId, text, images, mode)
+    void loadSnapshot(client, targetId)
+  }
+
+  const onAbort = async (): Promise<void> => {
+    if (!client || !activeRunner) return
+    await client.abort(activeRunner.runId)
+  }
+
+  const onApprove = async (q: RemotePendingQuestion, confirmed: boolean, scope?: 'session'): Promise<void> => {
+    if (!client) return
+    try {
+      await client.approve(q, confirmed, scope)
+      setQuestions((prev) => prev.filter((item) => item.id !== q.id))
+    } catch (err) {
+      void client.questions().then((res) => setQuestions(res.questions ?? []), () => undefined)
+      throw err
+    }
+  }
+
+  const onAnswer = async (questionId: string, answer: RemoteAnswer): Promise<void> => {
+    if (!client) return
+    try {
+      await client.answer(questionId, answer)
+      setQuestions((prev) => prev.filter((item) => item.id !== questionId))
+    } catch (err) {
+      void client.questions().then((res) => setQuestions(res.questions ?? []), () => undefined)
+      throw err
+    }
+  }
+
+  return (
+    <div className={`v3w-shell${dragging ? ' dragging' : ''}`} data-testid="remote-shell">
+      {narrow && sidebarOpen && !sideHalf ? (
+        <div className="v3w-scrim" onClick={() => setSidebarOpen(false)} />
+      ) : null}
+
+      <Sidebar
+        open={sidebarOpen}
+        narrow={narrow}
+        width={effectiveSideW}
+        halfMode={sideHalf}
+        layout={sidebarLayout}
+        onToggleOpen={() => setSidebarOpen((v) => !v)}
+        onToggleHalf={toggleLeftHalf}
+        onToggleLayout={() => handleSidebarLayoutChange(sidebarLayout === 'flat' ? 'grouped' : 'flat')}
+        connection={connection}
+        connections={connections}
+        streamState={streamState}
+        via={client?.via ?? null}
+        sessions={sessions}
+        projects={projects}
+        runners={runners}
+        questions={questions}
+        activeSessionId={activeSessionId}
+        onSelectSession={(id) => {
+          setActiveSessionId(id)
+          if (client) void client.selectSession(id).catch(() => undefined)
+        }}
+        onNewSession={(pid) => void onNewSession(pid)}
+        onPinSession={(id, pinned) => client && void client.setSessionFlags(id, { pinned }).then(() => loadSnapshot(client))}
+        onDeleteSession={(id) => client && void client.deleteSession(id).then(() => {
+          if (activeSessionId === id) setActiveSessionId(null)
+          return loadSnapshot(client)
+        })}
+        onOpenSettings={() => openPanel('settings')}
+        onOpenUsage={() => openPanel('usage')}
+        onSwitchConnection={handleSwitchConnection}
+      />
+
+      {!narrow && sidebarOpen && panelSize !== 'max' ? (
+        <div
+          className={`v3w-splitter${dragging === 'left' ? ' active' : ''}`}
+          onPointerDown={startDrag('left')}
+          title="拖动调节左栏宽度"
+        />
+      ) : null}
+
+      <main className={`v3w-main${panelTab && panelSize === 'max' ? ' hidden-max' : ''}`}>
+        <header className="v3w-head">
+          <div className="v3w-head-left">
+            {!sidebarOpen || narrow ? (
+              <button
+                type="button"
+                className="v3w-icon-btn"
+                title="展开左栏"
+                onClick={() => setSidebarOpen((v) => !v)}
+                data-testid="remote-menu-btn"
+              >
+                <PanelLeftIcon size={16} open={sidebarOpen} />
+              </button>
+            ) : null}
+            <div className="v3w-head-crumb">
+              {activeProjectName ? (
+                <>
+                  <span className="v3w-head-proj">{activeProjectName}</span>
+                  <span className="v3w-head-sep">/</span>
+                </>
+              ) : null}
+              <span className="v3w-head-title">{activeSession?.title || sessionState?.sessionName || 'Inkstone'}</span>
+            </div>
+          </div>
+
+          <div className="v3w-head-right">
+            {questions.length > 0 ? (
+              <button
+                type="button"
+                className="v3w-ask-pill"
+                title="跳转到待确认会话"
+                onClick={() => {
+                  const next = otherSessionQuestions[0] ?? visibleQuestions[0]
+                  if (next?.sessionId && next.sessionId !== activeSessionId) {
+                    setActiveSessionId(next.sessionId)
+                    if (client) void client.selectSession(next.sessionId).catch(() => undefined)
+                  }
+                }}
+              >
+                <span className="v3w-dot ask" />
+                {questions.length}
+              </button>
+            ) : null}
+            {activeSession ? (
+              <button
+                type="button"
+                className={`v3w-icon-btn${activeSession.pinned ? ' active' : ''}`}
+                title={activeSession.pinned ? '取消置顶' : '置顶会话'}
+                onClick={() => client && void client.setSessionFlags(activeSession.id, { pinned: !activeSession.pinned }).then(() => loadSnapshot(client))}
+              >
+                <PinIcon size={14} />
+              </button>
+            ) : null}
+            <button type="button" className="v3w-icon-btn" title="刷新" onClick={() => client && void loadSnapshot(client)}>
+              <RefreshIcon size={14} />
+            </button>
+            <button
+              type="button"
+              className={`v3w-icon-btn${panelTab === 'branches' ? ' active' : ''}`}
+              title="Git 分支"
+              onClick={() => (panelTab === 'branches' ? setPanelTab(null) : openPanel('branches'))}
+            >
+              <BranchIcon size={15} />
+            </button>
+            <button
+              type="button"
+              className={`v3w-icon-btn${panelTab !== null ? ' active' : ''}`}
+              title="切换右栏工作台"
+              onClick={() => (panelTab ? setPanelTab(null) : openPanel('overview'))}
+              data-testid="remote-panel-toggle"
+            >
+              <PanelRightIcon size={16} open={panelTab !== null} />
+            </button>
+          </div>
+        </header>
+
+        {unauthorized ? (
+          <div className="v3w-banner error">
+            <span>这台设备的配对授权已失效或被撤销，请重新扫码配对。</span>
+            <button type="button" className="v3w-btn sm" onClick={() => setAddingPair(true)}>重新配对</button>
+          </div>
+        ) : streamState !== 'open' ? (
+          <div className="v3w-banner warn">
+            <span>{streamState === 'reconnecting' ? '正在重连电脑…' : '正在建立端到端加密连接…'}</span>
+            <button type="button" className="v3w-btn sm" onClick={() => client && void loadSnapshot(client)}>重试</button>
+          </div>
+        ) : errorBanner ? (
+          <div className="v3w-banner error">
+            <span>{errorBanner}</span>
+            <button type="button" className="v3w-btn sm" onClick={() => setErrorBanner('')}>关闭</button>
+          </div>
+        ) : otherSessionQuestions.length > 0 ? (
+          <div className="v3w-banner warn">
+            <span>其他会话有 {otherSessionQuestions.length} 项等待确认</span>
+            <button
+              type="button"
+              className="v3w-btn sm"
+              onClick={() => {
+                const target = otherSessionQuestions[0]?.sessionId
+                if (target) {
+                  setActiveSessionId(target)
+                  if (client) void client.selectSession(target).catch(() => undefined)
+                }
+              }}
+            >
+              前往处理
+            </button>
+          </div>
+        ) : null}
+
+        {client ? (
+          <MessageList
+            client={client}
+            sessionId={activeSessionId}
+            messages={messages}
+            hasMore={hasMore}
+            loadingMore={loadingMore}
+            running={isRunning}
+            onLoadMore={() => void onLoadMore()}
+            onOpenArtifact={(art) => { setPreviewArtifact(art); openPanel('artifact') }}
+            onOpenImage={setLightboxUrl}
+          />
+        ) : null}
+
+        <ApprovalAndQuestion questions={visibleQuestions} onApprove={onApprove} onAnswer={onAnswer} />
+
+        <Composer
+          disabled={unauthorized || !client}
+          running={isRunning}
+          models={models}
+          currentModel={currentModel}
+          thinkingLevel={thinkingLevel}
+          thinkingLevels={thinkingLevels}
+          queue={queue}
+          onSend={onSend}
+          onAbort={onAbort}
+          onSelectModel={async (m) => {
+            if (!client || !activeSessionId) return
+            const updated = await client.setModel(activeSessionId, m)
+            setCurrentModel(updated)
+          }}
+          onSelectThinking={async (lvl) => {
+            if (!client || !activeSessionId) return
+            const updated = await client.setThinking(activeSessionId, lvl)
+            setThinkingLevel(updated)
+          }}
+          onQueueOp={async (op: RemoteQueueOp) => {
+            if (!client || !activeSessionId) return
+            await client.queueOp(activeSessionId, op)
+          }}
+        />
+      </main>
+
+      {!narrow && panelTab && panelSize !== 'max' ? (
+        <div
+          className={`v3w-splitter${dragging === 'right' ? ' active' : ''}`}
+          onPointerDown={startDrag('right')}
+          title="拖动调节右栏宽度"
+        />
+      ) : null}
+
+      {panelTab && client ? (
+        <SidePanel
+          tab={panelTab}
+          onTabChange={setPanelTab}
+          sizeMode={panelSize}
+          width={effectivePanelW}
+          mobileHeightPct={mobilePanelPct}
+          narrow={narrow}
+          onCycleHalf={toggleRightHalf}
+          onToggleMax={toggleRightMax}
+          onMobileHeightChange={(pct) => { setMobilePanelPct(pct); setPanelSize('half') }}
+          onClose={() => { setPanelTab(null); setPanelSize('normal') }}
+          client={client}
+          connection={connection}
+          connections={connections}
+          sessionId={activeSessionId}
+          artifact={previewArtifact}
+          theme={theme}
+          onThemeChange={handleThemeChange}
+          sidebarLayout={sidebarLayout}
+          onSidebarLayoutChange={handleSidebarLayoutChange}
+          onSwitchConnection={handleSwitchConnection}
+          onAddDevice={() => { setPanelTab(null); setAddingPair(true) }}
+          onUnpair={handleUnpair}
+        />
+      ) : null}
+
+      {lightboxUrl ? (
+        <div className="v3w-lightbox" onClick={() => setLightboxUrl(null)}>
+          <img src={lightboxUrl} alt="" />
+        </div>
+      ) : null}
+    </div>
+  )
+}

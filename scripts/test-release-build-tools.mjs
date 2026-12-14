@@ -18,19 +18,6 @@ await runSuite(import.meta.url, async (ok) => {
       env: { ...process.env, TEMP: root, TMP: root, TMPDIR: root, ...overrides }
     })
 
-    if (process.platform !== 'win32') {
-      await fixture('mobile/scripts/build-apk.mjs')
-      await fixture('mobile/scripts/sync-brand.mjs', '')
-      await fixture('mobile/scripts/sync-terminal.mjs', '')
-      await fixture('mobile/android/gradlew', 'printf "%s " "$@" > arguments\nexit 42\n')
-      const probe = run('mobile/scripts/build-apk.mjs', {
-        ANDROID_HOME: root, INKSTONE_PREBUILT_ASSETS: '1', INKSTONE_ALLOW_DEBUG_SIGNING: '1',
-        INKSTONE_SIGNING: join(root, 'no-signing-config')
-      })
-      ok(probe.status !== 0 && probe.stderr.includes('42'), '无可执行位的 gradlew 夹具可启动；不触发真实构建', probe.stderr)
-      ok((await readFile(join(root, 'mobile/android/arguments'), 'utf8')).trim() === 'assembleRelease --console=plain', '参数与工作目录正确')
-    }
-
     for (const file of ['vendor-pi', 'lib/pi-runtime-location', 'lib/pi-upgrade-policy', 'lib/test-skip']) {
       await fixture('scripts/' + file + '.mjs')
     }

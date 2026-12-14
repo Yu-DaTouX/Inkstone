@@ -9,7 +9,7 @@ const baselinePath = join(root, 'scripts', 'i18n-cjk-baseline.json')
 const update = process.argv.includes('--update')
 const CJK = /[一-鿿]/
 const ENGLISH_VALUES_WITH_CJK = new Set(['voice.lang.zh', 'preview.font.sample'])
-const SCAN_ROOTS = ['src/renderer/src', 'src/main', 'src/shared', 'mobile/src']
+const SCAN_ROOTS = ['src/renderer/src', 'src/main', 'src/shared']
 const SKIP = /(\.stories\.tsx$|[\\/]i18n[\\/]|\.generated\.ts$|[\\/]node_modules[\\/])/
 
 const failures = []

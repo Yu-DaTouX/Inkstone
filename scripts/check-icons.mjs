@@ -57,7 +57,6 @@ for (const m of body.matchAll(/<(\w+)\b[^>]*\bfill="(?!none)([^"]*)"[^>]*>/g)) {
 }
 
 const usable = new Set(Object.keys(catalog.icons))
-const MOBILE_SRC = join(ROOT, 'mobile/src')
 const collect = (dir, out = []) => {
   for (const entry of readdirSync(dir)) {
     const p = join(dir, entry)
@@ -67,7 +66,7 @@ const collect = (dir, out = []) => {
   return out
 }
 const spriteConsumers = collect(SRC).filter((p) => /icons\/sprite['"]/.test(readFileSync(p, 'utf8')))
-const files = [...spriteConsumers, ...collect(MOBILE_SRC)]
+const files = [...spriteConsumers]
 
 const used = new Set()
 const refs = []

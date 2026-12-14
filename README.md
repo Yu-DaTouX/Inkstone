@@ -8,7 +8,6 @@
 <p align="center">
 <a href="https://inkstone-site.yudatou.workers.dev/">项目官网</a> ·
 <a href="https://github.com/Yu-DaTouX/Inkstone/releases/latest"><b>下载 Windows x64</b></a> ·
-<a href="https://github.com/Yu-DaTouX/Inkstone/releases/tag/v0.17.6#assets">下载 Android 测试版</a> ·
 <a href="https://github.com/Yu-DaTouX/Inkstone/releases">更新日志</a> ·
 <a href="https://github.com/Yu-DaTouX/Inkstone/issues">问题反馈</a>
 </p>
@@ -24,7 +23,7 @@
 | 平台 | 下载位置 | 如何开始 |
 | --- | --- | --- |
 | Windows x64 | [最新发布页](https://github.com/Yu-DaTouX/Inkstone/releases/latest)：安装版 `*-setup.exe`；便携版 `*-portable.exe` 或 `*-portable-fast.zip`（附 `SHA256SUMS.txt`） | 安装或解压后启动，在 **设置 → 模型** 登录或填入 API Key 即可使用。 |
-| Android | [v0.17.6 发布附件](https://github.com/Yu-DaTouX/Inkstone/releases/tag/v0.17.6#assets) 中的 `Inkstone-mobile-0.3.4.apk` | 在电脑端 **设置 → 设备连接** 生成配对码，手机扫码或输入配对码连接。 |
+| iOS / Android（Web / PWA） | 无需安装 App；随桌面端内置，或部署 `out/remote-web/` 至自建中继的 `/r/` | 在电脑端 **设置 → 设备连接** 开启 Tailscale/Radmin 直连或配置公网 WSS 中继，手机相机扫二维码直接打开，支持添加到主屏幕与后台 Web Push 审批提醒。 |
 
 Windows 安装包未签名，可能出现「未知发布者」提示，请从本仓库 [Releases](https://github.com/Yu-DaTouX/Inkstone/releases) 下载并核对校验和。各版本更新内容见 [更新日志](https://github.com/Yu-DaTouX/Inkstone/releases)。
 
@@ -34,7 +33,7 @@ Windows 安装包未签名，可能出现「未知发布者」提示，请从本
 - **边做边看成果**：改动、文件、PDF、办公文档、内置浏览器、终端和生成的 HTML 成果页都在右栏打开，支持分列与四周停靠。
 - **多任务并行**：多会话左右分屏；Git 项目支持在独立工作树中并行任务；复杂任务可派子 Agent 或工作流后台分工，运行中随时插话。
 - **装扩展、存模板**：缺技能、MCP 或插件（语音输入、ComfyUI 生图、Command Code 代理、桌宠、[Minecraft 模组开发](https://github.com/Yu-DaTouX/inkstone-minecraft-plugin)）可在对话里审查并安装；常用流程可存为办事模板复用。
-- **手机与旁观**：Android 端经加密通道连接后可看进度、答问题、批操作；也可生成只读邀请让另一台砚旁观当前会话。
+- **手机与旁观**：iOS / Android 浏览器（PWA）经 X25519 + AES-256-GCM 端到端加密通道直连（Tailscale / Radmin）或经自配 WSS 中继连接后，可看进度、答问题、批操作并接收后台 Web Push 提醒；也可生成只读邀请让另一台砚旁观当前会话。
 
 ## 核心设计
 
@@ -56,7 +55,7 @@ Windows 安装包未签名，可能出现「未知发布者」提示，请从本
 <details>
 <summary>开发者：从源码运行</summary>
 
-技术栈：Electron、React、TypeScript；Android 端在 `mobile/`（React Native）。
+技术栈：Electron、React、TypeScript；移动端为跨平台 Web / PWA（`src/web-remote/`）。
 
 准备 Git、Node.js（建议 24）和 npm，并先克隆并构建 [`Yu-DaTouX/pi`](https://github.com/Yu-DaTouX/pi) 的 `main` 分支（`YAN_PI_SRC` 指向该仓库目录），然后在 PowerShell 中执行：
 
