@@ -646,6 +646,26 @@
     min-width: 0;
   }
 
+  .composer-voice-meter {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: var(--s-6);
+    height: var(--size-btn);
+    padding-inline: var(--s-4) var(--s-2);
+  }
+
+  .composer-voice-preview {
+    min-width: 0;
+    max-width: 28ch;
+    overflow: hidden;
+    color: var(--fg2);
+    font-size: var(--t-footnote);
+    line-height: var(--size-btn);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .composer-voice-dot {
     flex: none;
     width: var(--s-6);
@@ -660,6 +680,7 @@
   .composer-voice-state {
     color: var(--fg3);
     font-size: var(--t-footnote);
+    line-height: 1;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }

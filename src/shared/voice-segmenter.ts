@@ -47,6 +47,16 @@ export class VoiceSegmenter {
     return out
   }
 
+  get pendingFrames(): number {
+    return this.frames.length
+  }
+
+  // 只拷贝当前尚未切出的一段供预览转写，不动内部缓冲，正式切点不受影响
+  peek(): Float32Array | null {
+    if (!this.frames.some((frame) => frame.speech)) return null
+    return prepareSegment(this.samples, this.frames, this.minSpeechFrames)
+  }
+
   finish(): Float32Array | null {
     if (this.partial.length) {
       const tail = this.partial

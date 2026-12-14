@@ -8,6 +8,11 @@ import { useStore } from '../../../state/store'
 import { useVoicePluginInstalled } from '../../../state/installed-plugins'
 import { IconButton } from '../../../ui'
 
+// 本地转写一次约千毫秒量级；预览只在没有正式段待转写时跑，且至少多放了半秒新音频，避免和正式结果抢算力
+const PREVIEW_INTERVAL_MS = 700
+const PREVIEW_MIN_NEW_FRAMES = 25
+const PREVIEW_TAIL_CHARS = 24
+
 type Phase =
   | { kind: 'idle' }
   | { kind: 'recording'; startedAt: number }
@@ -21,6 +26,7 @@ export function ComposerVoiceButton({ onText, disabled, scope }: { onText: (text
   const installed = useVoicePluginInstalled()
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
   const [now, setNow] = useState(() => Date.now())
+  const [preview, setPreview] = useState<{ text: string; seq: number } | null>(null)
   const recorder = useRef<{ stop: () => void } | null>(null)
   const generation = useRef(0)
   const cancelled = useRef(false)
@@ -35,7 +41,12 @@ export function ComposerVoiceButton({ onText, disabled, scope }: { onText: (text
     generation.current++
     recorder.current?.stop()
     setPhase({ kind: 'idle' })
+    setPreview(null)
   }, [scope])
+
+  useEffect(() => {
+    if (phase.kind !== 'recording') setPreview(null)
+  }, [phase.kind])
 
   useEffect(() => {
     if (phase.kind !== 'recording') return undefined
@@ -97,21 +108,31 @@ export function ComposerVoiceButton({ onText, disabled, scope }: { onText: (text
     let heard = ''
     let lastEmpty = ''
     let pending = Promise.resolve()
+    let finals = 0
+    let cuts = 0
+    let buffered = 0
+    let previewing = false
+    let previewedFrames = 0
     const segmenter = new VoiceSegmenter()
+    const live = (): boolean => !cancelled.current && generation.current === token && !failed
     const fail = (message: string): void => {
       failed = true
       recorder.current?.stop()
       setPhase({ kind: 'error', message })
     }
-    const send = (segment: Float32Array | null): void => {
+    // 预览属于切点 seq 之后的那一段；该段正式结果到达（或被当噪声丢弃）时清掉
+    const settlePreview = (seq: number): void => setPreview((current) => (current && current.seq <= seq ? null : current))
+    const send = (segment: Float32Array | null, seq: number): void => {
       if (!segment) return
       const wav = encodeWav16k(segment)
+      finals++
       pending = pending
         .then(async () => {
           if (cancelled.current || generation.current !== token || failed) return
           const prompt = voicePrompt(status.language)
           const result = await window.yan.voice.transcribe(wav, status.language, prompt)
           if (cancelled.current || generation.current !== token) return
+          settlePreview(seq)
           if (!result.ok) {
             if (result.empty) lastEmpty = result.error
             else fail(result.error)
@@ -125,13 +146,46 @@ export function ComposerVoiceButton({ onText, disabled, scope }: { onText: (text
         .catch((error) => {
           if (generation.current === token && !cancelled.current) fail(String(error))
         })
+        .finally(() => {
+          finals--
+        })
+    }
+    const previewTick = (): void => {
+      if (stopped || previewing || finals > 0 || !live()) return
+      const frames = segmenter.pendingFrames
+      if (frames - previewedFrames < PREVIEW_MIN_NEW_FRAMES) return
+      const audio = segmenter.peek()
+      if (!audio) return
+      previewedFrames = frames
+      previewing = true
+      const seq = cuts
+      const prompt = voicePrompt(status.language)
+      void window.yan.voice.transcribe(encodeWav16k(audio), status.language, prompt)
+        .then((result) => {
+          if (!live() || stopped || seq !== cuts || !result.ok) return
+          const text = result.text.trim()
+          if (text && text !== prompt) setPreview({ text, seq })
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          previewing = false
+        })
     }
     let resampler: VoiceResampler | null = null
     let capture: VoiceCapture
     try {
       capture = await openVoiceCapture(stream, (chunk) => {
         if (stopped || !resampler) return
-        for (const segment of segmenter.push(resampler.push(chunk))) send(segment)
+        const segments = segmenter.push(resampler.push(chunk))
+        const frames = segmenter.pendingFrames
+        if (segments.length || frames < buffered) {
+          cuts++
+          previewedFrames = 0
+          // 切掉的是噪声段时没有正式结果可等，直接清预览
+          if (!segments.length) settlePreview(cuts)
+        }
+        buffered = frames
+        for (const segment of segments) send(segment, cuts)
       })
     } catch (error) {
       stream.getTracks().forEach((track) => track.stop())
@@ -139,10 +193,12 @@ export function ComposerVoiceButton({ onText, disabled, scope }: { onText: (text
       return
     }
     resampler = new VoiceResampler(capture.sampleRate)
+    const previewTimer = window.setInterval(previewTick, PREVIEW_INTERVAL_MS)
     recorder.current = {
       stop: () => {
         if (recorder.current === null || stopped) return
         recorder.current = null
+        window.clearInterval(previewTimer)
         const finished = capture.stop().catch(() => undefined)
         if (cancelled.current) {
           stopped = true
@@ -154,7 +210,7 @@ export function ComposerVoiceButton({ onText, disabled, scope }: { onText: (text
         void finished.then(() => {
           stopped = true
           stream.getTracks().forEach((track) => track.stop())
-          if (!cancelled.current && !failed) send(segmenter.finish())
+          if (!cancelled.current && !failed) send(segmenter.finish(), ++cuts)
           return pending
         }).then(() => {
           if (generation.current !== token || failed || cancelled.current) return
@@ -180,31 +236,39 @@ export function ComposerVoiceButton({ onText, disabled, scope }: { onText: (text
 
   if (phase.kind === 'recording') {
     const seconds = Math.floor((now - phase.startedAt) / 1000)
+    const caption = preview ? (preview.text.length > PREVIEW_TAIL_CHARS ? `…${preview.text.slice(-PREVIEW_TAIL_CHARS)}` : preview.text) : ''
     return (
       <span className="composer-voice" data-state="recording" data-testid="voice-recording">
         <span className="v3-visually-hidden" role="status">
           {t('voice.recordingAnnouncement')}
         </span>
-        <span className="composer-voice-dot" aria-hidden />
-        <span className="composer-voice-time">{`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`}</span>
+        <span className="composer-voice-meter">
+          <span className="composer-voice-dot" aria-hidden />
+          <span className="composer-voice-time">{`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`}</span>
+        </span>
         <IconButton data-t3-btn
-          size="sm"
           className="composer-voice-action"
           aria-label={t('voice.stop')}
           data-testid="voice-stop"
+          preventFocusOnPress
           onPress={stop}
         >
-          <Square size={12} aria-hidden />
+          <Square aria-hidden />
         </IconButton>
         <IconButton data-t3-btn
-          size="sm"
           className="composer-voice-action"
           aria-label={t('voice.cancel')}
           data-testid="voice-cancel"
+          preventFocusOnPress
           onPress={cancel}
         >
-          <X size={12} aria-hidden />
+          <X aria-hidden />
         </IconButton>
+        {caption ? (
+          <span className="composer-voice-preview" title={preview?.text} data-testid="voice-preview">
+            {caption}
+          </span>
+        ) : null}
       </span>
     )
   }

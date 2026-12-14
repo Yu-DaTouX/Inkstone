@@ -62,6 +62,19 @@ await runSuite(import.meta.url, async (ok) => {
   }
 
   {
+    const segmenter = new VoiceSegmenter()
+    const audio = track([['silence', 0.5], ['speech', 2]])
+    for (let i = 0; i < audio.length; i += 1600) segmenter.push(audio.subarray(i, i + 1600))
+    const frames = segmenter.pendingFrames
+    const first = segmenter.peek()
+    const second = segmenter.peek()
+    ok(first && second && first.length === second.length && loudSeconds(first) > 1.5, '说话中途可反复预览当前段，包含已说的内容', JSON.stringify({ first: first?.length, second: second?.length }))
+    const final = segmenter.finish()
+    ok(segmenter.pendingFrames === 0 && frames > 0 && final && final.length === first.length, '预览不消耗缓冲，正式段与最后一次预览的音频一致', JSON.stringify({ frames, final: final?.length }))
+    ok(new VoiceSegmenter().peek() === null && (() => { const quiet = new VoiceSegmenter(); quiet.push(track([['silence', 1]])); return quiet.peek() === null })(), '没有说话时不产生预览')
+  }
+
+  {
     const segments = feed(new VoiceSegmenter(), track([['silence', 10]]))
     ok(segments.length === 0, '只有底噪的录音不产生任何转写段', String(segments.length))
   }

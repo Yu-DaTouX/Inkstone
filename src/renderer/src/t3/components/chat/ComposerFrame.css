@@ -39,6 +39,9 @@
     overflow: visible;
   }
   .t3-frame__leading {
+    display: flex;
+    align-items: center;
+    min-width: 0;
     margin-inline-end: 0.5rem;
   }
   .t3-frame__actions {
