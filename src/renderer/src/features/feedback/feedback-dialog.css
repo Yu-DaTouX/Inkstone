@@ -1,0 +1,113 @@
+@layer features {
+  .v3-feedback-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-16);
+    margin: calc(var(--s-6) * -1);
+    padding: var(--s-6);
+    border-radius: var(--r-lg);
+    outline: 2px dashed transparent;
+    outline-offset: -2px;
+  }
+
+  .v3-feedback-form[data-dragging='1'] {
+    outline-color: var(--accent);
+  }
+
+  .v3-feedback-attach {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-8);
+  }
+
+  .v3-feedback-attach__list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-8);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .v3-feedback-attach__item {
+    display: flex;
+    align-items: center;
+    gap: var(--s-8);
+    width: 200px;
+    padding: var(--s-6);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+  }
+
+  .v3-feedback-attach__thumb {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+    border-radius: var(--r-sm);
+    object-fit: cover;
+  }
+
+  .v3-feedback-attach__thumb--file {
+    background: color-mix(in srgb, currentcolor 8%, transparent);
+    color: var(--fg2);
+  }
+
+  .v3-feedback-attach__meta {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    font-size: var(--t-footnote);
+    line-height: var(--t-footnote-lh);
+  }
+
+  .v3-feedback-attach__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .v3-feedback-attach__size {
+    color: var(--fg3);
+  }
+
+  .v3-feedback-attach__remove {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--fg2);
+    cursor: pointer;
+  }
+
+  .v3-feedback-attach__remove:hover {
+    background: color-mix(in srgb, currentcolor 10%, transparent);
+    color: var(--fg);
+  }
+
+  .v3-feedback-attach__remove svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .v3-feedback-attach__bar {
+    display: flex;
+    align-items: center;
+    gap: var(--s-10);
+  }
+
+  .v3-feedback-attach__hint {
+    color: var(--fg3);
+    font-size: var(--t-footnote);
+    line-height: var(--t-footnote-lh);
+  }
+}

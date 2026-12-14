@@ -178,8 +178,9 @@ export async function sendFeedback(request: TelemetryFeedbackRequest): Promise<T
   const email = request.contact && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(request.contact) ? request.contact : undefined
   const name = request.contact && !email ? request.contact : undefined
   try {
-    Sentry.captureFeedback({ message: request.message, ...(email ? { email } : {}), ...(name ? { name } : {}) })
-    const flushed = await Sentry.flush(8000)
+    const attachments = (request.attachments ?? []).map((item) => ({ filename: item.name, data: item.data, contentType: item.type }))
+    Sentry.captureFeedback({ message: request.message, ...(email ? { email } : {}), ...(name ? { name } : {}) }, attachments.length ? { attachments } : {})
+    const flushed = await Sentry.flush(attachments.length ? 45_000 : 8000)
     return flushed ? { ok: true } : { ok: false, reason: 'failed' }
   } catch (error) {
     return { ok: false, reason: 'failed', error: error instanceof Error ? error.message : String(error) }
