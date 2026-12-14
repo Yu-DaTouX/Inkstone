@@ -91,3 +91,125 @@ export function scrubUserText(text: string, home: string, userName: string): str
   }
   return out
 }
+
+export interface TelemetryUsage {
+  feature: string
+  attrs: Record<string, string>
+}
+
+// 只统计代表用户主动操作的频道；状态轮询、列表读取等不进白名单。
+export const TELEMETRY_FEATURE_CHANNELS: Readonly<Record<string, string>> = {
+  'yan:send': 'message.send',
+  'yan:steer': 'message.steer',
+  'yan:followUp': 'message.followup',
+  'yan:fork': 'session.fork',
+  'yan:compact': 'session.compact',
+  'yan:checkpoints:restore': 'checkpoint.restore',
+  'yan:exportHtml': 'session.export',
+  'yan:exportHtmlImage': 'session.export_image',
+  'yan:sessionTransfer:export': 'session.transfer_export',
+  'yan:sessionTransfer:import': 'session.transfer_import',
+  'yan:browser:open': 'browser.open',
+  'yan:browser:newTab': 'browser.new_tab',
+  'yan:terminal:start': 'terminal.start',
+  'yan:subagents:start': 'subagent.start',
+  'yan:voice:transcribe': 'voice.transcribe',
+  'yan:share:start': 'share.start',
+  'yan:github:clone': 'github.clone',
+  'yan:github:createProject': 'github.create_project',
+  'yan:packages:action': 'package.action',
+  'yan:capabilities:manageSkill': 'skill.manage',
+  'yan:capabilities:changeMcpService': 'mcp.change',
+  'yan:plugins:action': 'plugin.action',
+  'yan:computerUse:set': 'computer_use.toggle',
+  'yan:android:boot': 'android.boot',
+  'yan:remote:relayPair': 'remote.pair',
+  'yan:remote:configure': 'remote.configure',
+  'yan:office:preview': 'office.preview',
+  'yan:translateText': 'translate',
+  'yan:image:save': 'image.save',
+  'yan:setApiKey': 'provider.api_key',
+  'yan:saveCustomProvider': 'provider.custom',
+  'yan:addLocalModel': 'local_model.add',
+  'yan:backup': 'backup.run',
+  'yan:telemetry:feedback': 'feedback.send'
+}
+
+// 公开的内置服务商才保留模型名；自定义服务商的 ID 由用户起名，可能暴露公司或内网信息。
+const KNOWN_PROVIDERS = new Set([
+  'anthropic', 'openai', 'openai-codex', 'azure-openai-responses', 'google', 'google-gemini-cli', 'google-antigravity', 'google-vertex',
+  'github-copilot', 'openrouter', 'vercel-ai-gateway', 'deepseek', 'xai', 'groq', 'cerebras', 'mistral', 'zai', 'moonshot', 'kimi-coding',
+  'minimax', 'minimax-cn', 'qwen', 'amazon-bedrock', 'huggingface', 'fireworks', 'together', 'opencode', 'ollama', 'lmstudio'
+])
+const MODEL_ID_RE = /^[\w.:/@+-]{1,80}$/
+const SETTING_KEY_RE = /^[A-Za-z][A-Za-z0-9]{0,40}$/
+const THINKING_RE = /^[a-z]{1,12}$/
+const MAX_SETTING_KEYS = 20
+
+export function telemetryModelAttrs(provider: unknown, model: unknown): Record<string, string> {
+  if (typeof provider !== 'string' || !KNOWN_PROVIDERS.has(provider)) return { provider: 'custom' }
+  return typeof model === 'string' && MODEL_ID_RE.test(model) ? { provider, model } : { provider }
+}
+
+export function featuresFromIpc(channel: string, args: readonly unknown[]): TelemetryUsage[] {
+  if (channel === 'yan:setModel') return [{ feature: 'model.switch', attrs: telemetryModelAttrs(args[0], args[1]) }]
+  if (channel === 'yan:setThinking') {
+    return [{ feature: 'thinking.switch', attrs: typeof args[0] === 'string' && THINKING_RE.test(args[0]) ? { level: args[0] } : {} }]
+  }
+  if (channel === 'yan:newSession') {
+    const target = args[0] && typeof args[0] === 'object' ? (args[0] as { worktree?: unknown }) : {}
+    return [{ feature: target.worktree === true ? 'session.new_worktree' : 'session.new', attrs: {} }]
+  }
+  if (channel === 'yan:patchSettings') {
+    if (!args[0] || typeof args[0] !== 'object' || Array.isArray(args[0])) return []
+    return Object.keys(args[0])
+      .filter((key) => SETTING_KEY_RE.test(key))
+      .slice(0, MAX_SETTING_KEYS)
+      .map((key) => ({ feature: 'setting.change', attrs: { key } }))
+  }
+  // yan:send 在主进程发送成功后单独计数，才能带上目标会话的模型。
+  if (channel === 'yan:send') return []
+  const feature = TELEMETRY_FEATURE_CHANNELS[channel]
+  return feature ? [{ feature, attrs: {} }] : []
+}
+
+export const TELEMETRY_ERRORS_PER_RUN = 30
+export const TELEMETRY_ERRORS_PER_DAY = 100
+
+interface ErrorLike {
+  message?: string
+  exception?: { values?: Array<{ type?: string; value?: string; stacktrace?: { frames?: Array<{ filename?: string; function?: string; lineno?: number }> } }> }
+}
+
+// 同一错误的消息里常带变化的数字、十六进制 ID 或引号里的名字，归一化后再判重，否则循环报错会绕过去重。
+export function telemetryErrorKey(event: ErrorLike): string {
+  const values = event.exception?.values ?? []
+  const top = values[values.length - 1]
+  const frames = top?.stacktrace?.frames ?? []
+  const frame = frames[frames.length - 1]
+  const text = (top?.value ?? event.message ?? '')
+    .slice(0, 300)
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<id>')
+    .replace(/\b0x[0-9a-f]+\b|\b[0-9a-f]{12,}\b/gi, '<hex>')
+    .replace(/\d+/g, 'N')
+  return [top?.type ?? '', text, frame?.filename ?? '', frame?.function ?? '', frame?.lineno ?? ''].join('|')
+}
+
+export interface ErrorBudgetState {
+  day: string
+  today: number
+  run: number
+  seen: Set<string>
+}
+
+export function admitError(state: ErrorBudgetState, key: string, day: string): boolean {
+  if (state.day !== day) {
+    state.day = day
+    state.today = 0
+  }
+  if (state.seen.has(key) || state.run >= TELEMETRY_ERRORS_PER_RUN || state.today >= TELEMETRY_ERRORS_PER_DAY) return false
+  state.seen.add(key)
+  state.run += 1
+  state.today += 1
+  return true
+}

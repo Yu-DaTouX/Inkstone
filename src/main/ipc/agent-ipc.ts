@@ -19,6 +19,7 @@ import { localCommandDescriptors } from '../command-registry'
 import { approvalIdentityFrom } from '../approval-ledger'
 import { piInfo, resetPiVersionCache } from '../protocol'
 import { isRestoredReadonly, restoredReadonlyMessage } from '../restored-readonly'
+import { noteMessageSent } from '../telemetry'
 
 export type ExpectedRuntimeInput = RuntimeRef
 
@@ -155,6 +156,7 @@ export function registerAgentIpc(ipc: IpcRegistrar, deps: AgentIpcDeps): IpcHand
       console.log(`[发送准备] ${JSON.stringify({ runnerId: id, elapsedMs: Math.max(0, Date.now() - preparationStartedAt), checkpointMs, checkpointSaved })}`)
       const result = await agent.send(text, images, mode, undefined, pin?.generation)
       handedOff = result.ok
+      if (result.ok) noteMessageSent(agent.getState()?.model)
       return result
     } finally {
       if (admissionToken !== undefined && !handedOff) registry.releaseExecute(id, admissionToken)

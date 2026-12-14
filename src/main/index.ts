@@ -118,7 +118,7 @@ import { registerCheckpointIpc } from './ipc/checkpoint-ipc'
 import { registerCanvasCaptureIpc } from './ipc/canvas-capture-ipc'
 import { registerFrictionIpc } from './ipc/friction-ipc'
 import { registerTelemetryIpc } from './ipc/telemetry-ipc'
-import { startTelemetry, telemetryAvailable } from './telemetry'
+import { noteIpcCall, startTelemetry, telemetryAvailable } from './telemetry'
 import { registerHtmlEditIpc } from './ipc/html-edit-ipc'
 import { registerVideoExportIpc } from './ipc/video-export-ipc'
 import { startDataMaintenance } from './data-maintenance'
@@ -2246,7 +2246,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
 
 
   const isTrustedIpc = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean => !!win && !win.isDestroyed() && event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame
-  const ipc = createIpcRegistrar(isTrustedIpc)
+  const ipc = createIpcRegistrar(isTrustedIpc, noteIpcCall)
   disposeAntigravityProbes = registerAntigravityIpc(ipc, async (cwd) => {
     const settings = await getSettings()
     const resolved = await resolveFileContext(settings, settings.cwd, { cwd })

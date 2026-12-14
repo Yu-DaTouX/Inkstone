@@ -1,18 +1,38 @@
 import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import * as Sentry from '@sentry/electron/main'
 import { IPCMode } from '@sentry/electron/main'
-import type { Event } from '@sentry/electron/main'
+import type { Breadcrumb, ErrorEvent, Event } from '@sentry/electron/main'
 import { redactSecretText } from '../shared/redact-diagnostic'
-import { scrubUserText, type TelemetryFeedbackRequest, type TelemetryFeedbackResult, type TelemetryRendererError } from '../shared/telemetry'
+import {
+  admitError,
+  featuresFromIpc,
+  telemetryErrorKey,
+  type ErrorBudgetState,
+  scrubUserText,
+  telemetryModelAttrs,
+  type TelemetryFeedbackRequest,
+  type TelemetryFeedbackResult,
+  type TelemetryRendererError,
+  type TelemetryUsage
+} from '../shared/telemetry'
 
 // DSN 只决定事件投递到哪个项目，按 Sentry 约定可以公开写进客户端。
 const SENTRY_DSN = 'https://db35e7e4695c2b04b9259b1ce8c35c16@o4512597832564736.ingest.us.sentry.io/4512597838856192'
 const RENDERER_ERROR_LIMIT = 30
 const SCRUB_MAX_DEPTH = 12
+const MAX_BREADCRUMBS = 100
+// 轮询频道每秒都在调，同一频道短时间内只记一次，免得把出错前的操作挤出缓冲区。
+const IPC_BREADCRUMB_GAP_MS = 60_000
+const USAGE_FLUSH_MS = 60 * 60_000
+const USAGE_METRIC = 'inkstone.feature'
+const USAGE_FILE = 'telemetry-usage.json'
+const BUDGET_FILE = 'telemetry-budget.json'
+const ELECTRON_APP_EVENTS = ['ready', 'before-quit', 'will-quit', 'window-all-closed', 'child-process-gone', 'render-process-gone', 'second-instance']
+const ELECTRON_CONTENTS_EVENTS = ['render-process-gone', 'unresponsive', 'responsive', 'destroyed']
 
 type Integration = Omit<ReturnType<typeof Sentry.eventFiltersIntegration>, 'name'> & { name: string }
 type MakeTransport = ReturnType<typeof Sentry.makeElectronOfflineTransport>
@@ -26,6 +46,37 @@ export interface TelemetryDeps {
 let started = false
 let rendererErrors = 0
 const seenRendererErrors = new Set<string>()
+const ipcBreadcrumbAt = new Map<string, number>()
+const usage = new Map<string, TelemetryUsage & { count: number }>()
+let usageFile = ''
+let budgetFile = ''
+const budget: ErrorBudgetState = { day: '', today: 0, run: 0, seen: new Set() }
+
+function today(): string {
+  return new Date().toISOString().slice(0, 10)
+}
+
+function loadBudget(dataDir: string): void {
+  budgetFile = join(dataDir, BUDGET_FILE)
+  try {
+    const saved = JSON.parse(readFileSync(budgetFile, 'utf8')) as { day?: unknown; count?: unknown }
+    if (saved.day === today() && typeof saved.count === 'number' && saved.count >= 0) {
+      budget.day = saved.day
+      budget.today = Math.floor(saved.count)
+    }
+  } catch {
+  }
+}
+
+// 每日计数落盘：崩溃后反复重启时，单次运行的上限会被重置，只靠它拦不住。
+function errorBudget(event: ErrorEvent): ErrorEvent | null {
+  if (!admitError(budget, telemetryErrorKey(event), today())) return null
+  try {
+    writeFileSync(budgetFile, JSON.stringify({ day: budget.day, count: budget.today }), 'utf8')
+  } catch {
+  }
+  return event
+}
 
 function shouldStart(): boolean {
   if (process.env.YAN_TELEMETRY === '0') return false
@@ -84,15 +135,28 @@ function scrubIntegration(): Integration {
       const next = scrubValue(rest, full, 0) as Event
       if (contexts) next.contexts = scrubValue(contexts, paths, 0) as Event['contexts']
       delete next.server_name
-      next.breadcrumbs = []
       return next
     }
   }
 }
 
-// 只保留版本、系统、硬件与错误堆栈相关的集成；控制台/网络面包屑、局部变量、截图与预加载注入一律不开。
+// 面包屑只留事件名：Electron 集成会附带页面网址（内置浏览器也在其中），其他来源一律丢弃。
+function keepBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
+  if (breadcrumb.category !== 'electron' && breadcrumb.category !== 'ipc') return null
+  return { category: breadcrumb.category, message: breadcrumb.message, timestamp: breadcrumb.timestamp, type: breadcrumb.type, level: 'info' }
+}
+
+// 只保留版本、系统、硬件、错误堆栈与操作事件名相关的集成；控制台/网络面包屑、局部变量、截图与预加载注入一律不开。
 function integrations(): Integration[] {
   return [
+    Sentry.electronBreadcrumbsIntegration({
+      app: ELECTRON_APP_EVENTS,
+      autoUpdater: false,
+      webContents: ELECTRON_CONTENTS_EVENTS,
+      screen: false,
+      powerMonitor: true,
+      captureWindowTitles: false
+    }),
     Sentry.sentryMinidumpIntegration(),
     Sentry.electronContextIntegration(),
     Sentry.onUncaughtExceptionIntegration(),
@@ -121,6 +185,7 @@ export function startTelemetry(deps: TelemetryDeps): void {
       flush: (timeout) => inner.flush(timeout)
     }
   }
+  loadBudget(deps.dataDir)
   try {
     Sentry.init({
       dsn: SENTRY_DSN,
@@ -141,13 +206,16 @@ export function startTelemetry(deps: TelemetryDeps): void {
         databaseQueryData: false,
         queues: false
       },
-      maxBreadcrumbs: 0,
+      maxBreadcrumbs: MAX_BREADCRUMBS,
+      beforeBreadcrumb: keepBreadcrumb,
+      beforeSend: errorBudget,
       tracesSampleRate: 0,
       transport
     })
     const id = installId(deps.dataDir)
     if (id) Sentry.setUser({ id })
     started = true
+    startUsage(deps.dataDir)
   } catch (error) {
     console.warn(`[telemetry] init failed: ${error instanceof Error ? error.message : String(error)}`)
   }
@@ -185,4 +253,68 @@ export async function sendFeedback(request: TelemetryFeedbackRequest): Promise<T
   } catch (error) {
     return { ok: false, reason: 'failed', error: error instanceof Error ? error.message : String(error) }
   }
+}
+
+function usageKey(item: TelemetryUsage): string {
+  return `${item.feature}|${Object.entries(item.attrs).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join('&')}`
+}
+
+function bumpUsage(item: TelemetryUsage, count = 1): void {
+  const key = usageKey(item)
+  const current = usage.get(key)
+  if (current) current.count += count
+  else usage.set(key, { ...item, count })
+}
+
+function flushUsage(): void {
+  if (!started || usage.size === 0) return
+  for (const item of usage.values()) Sentry.metrics.count(USAGE_METRIC, item.count, { attributes: { feature: item.feature, ...item.attrs } })
+  usage.clear()
+}
+
+function loadPendingUsage(): void {
+  try {
+    const saved = JSON.parse(readFileSync(usageFile, 'utf8')) as unknown
+    if (Array.isArray(saved)) {
+      for (const raw of saved as Array<Partial<TelemetryUsage & { count: number }>>) {
+        if (typeof raw?.feature !== 'string' || typeof raw.count !== 'number' || raw.count < 1 || !raw.attrs || typeof raw.attrs !== 'object') continue
+        bumpUsage({ feature: raw.feature, attrs: raw.attrs }, Math.min(Math.floor(raw.count), 100_000))
+      }
+    }
+  } catch {
+  }
+  rmSync(usageFile, { force: true })
+}
+
+// 退出时来不及等网络，把还没发的计数写盘，下次启动再发。
+function savePendingUsage(): void {
+  if (usage.size === 0) return
+  try {
+    writeFileSync(usageFile, JSON.stringify([...usage.values()]), 'utf8')
+    usage.clear()
+  } catch {
+  }
+}
+
+function startUsage(dataDir: string): void {
+  usageFile = join(dataDir, USAGE_FILE)
+  loadPendingUsage()
+  flushUsage()
+  setInterval(flushUsage, USAGE_FLUSH_MS).unref()
+  app.on('will-quit', savePendingUsage)
+}
+
+export function noteIpcCall(channel: string, args: readonly unknown[]): void {
+  if (!started) return
+  const now = Date.now()
+  if (now - (ipcBreadcrumbAt.get(channel) ?? 0) >= IPC_BREADCRUMB_GAP_MS) {
+    ipcBreadcrumbAt.set(channel, now)
+    Sentry.addBreadcrumb({ category: 'ipc', message: channel, type: 'default', level: 'info' })
+  }
+  for (const item of featuresFromIpc(channel, args)) bumpUsage(item)
+}
+
+export function noteMessageSent(model: { provider?: string; id?: string } | undefined): void {
+  if (!started) return
+  bumpUsage({ feature: 'message.send', attrs: telemetryModelAttrs(model?.provider, model?.id) })
 }

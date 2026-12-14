@@ -1,9 +1,20 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
+
+function sourceText(dir) {
+  return readdirSync(dir, { withFileTypes: true, recursive: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
+    .map((entry) => readFileSync(join(entry.parentPath, entry.name), 'utf8'))
+    .join('\n')
+}
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const {
     scrubUserText, cleanFeedbackRequest, cleanRendererError, TELEMETRY_FEEDBACK_MAX_CHARS, TELEMETRY_ERROR_MAX_CHARS,
-    FEEDBACK_ATTACHMENT_MAX_COUNT, FEEDBACK_ATTACHMENT_MAX_BYTES, FEEDBACK_ATTACHMENTS_MAX_TOTAL_BYTES
+    FEEDBACK_ATTACHMENT_MAX_COUNT, FEEDBACK_ATTACHMENT_MAX_BYTES, FEEDBACK_ATTACHMENTS_MAX_TOTAL_BYTES,
+    TELEMETRY_FEATURE_CHANNELS, featuresFromIpc, telemetryModelAttrs,
+    telemetryErrorKey, admitError, TELEMETRY_ERRORS_PER_RUN, TELEMETRY_ERRORS_PER_DAY
   } = await compile('src/shared/telemetry.ts')
 
   const home = 'C:\\Users\\Alice'
@@ -43,4 +54,32 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(cleanRendererError({ kind: 'other', message: 'x' }) === null && cleanRendererError({ kind: 'error', message: '' }) === null, '未知类型或空消息拒绝')
   const long = cleanRendererError({ kind: 'unhandledrejection', message: 'y'.repeat(TELEMETRY_ERROR_MAX_CHARS + 50) })
   ok(long?.message.length === TELEMETRY_ERROR_MAX_CHARS && long.kind === 'unhandledrejection', '超长错误消息截断', long?.message.length)
+
+  const ev = (value, line = 10) => ({ exception: { values: [{ type: 'Error', value, stacktrace: { frames: [{ filename: 'app.js', function: 'tick', lineno: line }] } }] } })
+  ok(telemetryErrorKey(ev('retry 3 failed for 0x1f2e after 1500ms')) === telemetryErrorKey(ev('retry 12 failed for 0xabcd after 90ms')), '数字与十六进制不同仍判为同一错误')
+  ok(telemetryErrorKey(ev('run 0d6a1c2e-1111-4222-8333-944445555666 gone')) === telemetryErrorKey(ev('run 7b0e9f10-aaaa-4bbb-8ccc-ddddeeeeffff gone')), 'UUID 不同仍判为同一错误')
+  ok(telemetryErrorKey(ev('boom', 10)) !== telemetryErrorKey(ev('boom', 11)) && telemetryErrorKey(ev('boom')) !== telemetryErrorKey(ev('bang')), '位置或文字不同算不同错误')
+  ok(typeof telemetryErrorKey({ message: 'plain 42' }) === 'string' && typeof telemetryErrorKey({}) === 'string', '没有堆栈的事件也能算键')
+  const state = { day: '', today: 0, run: 0, seen: new Set() }
+  ok(admitError(state, 'a', '2026-12-14') && !admitError(state, 'a', '2026-12-14'), '同一错误每次运行只报一次')
+  for (let i = 0; i < TELEMETRY_ERRORS_PER_RUN + 5; i++) admitError(state, `r${i}`, '2026-12-14')
+  ok(state.run === TELEMETRY_ERRORS_PER_RUN && !admitError(state, 'late', '2026-12-14'), '单次运行上限', state.run)
+  const daily = { day: '2026-12-14', today: TELEMETRY_ERRORS_PER_DAY, run: 0, seen: new Set() }
+  ok(!admitError(daily, 'x', '2026-12-14'), '当天已到上限时拒绝（重启后仍生效）')
+  ok(admitError(daily, 'x', '2026-12-15') && daily.today === 1 && daily.day === '2026-12-15', '跨天后重新计数')
+
+  const mainSource = sourceText('src/main')
+  const missing = [...Object.keys(TELEMETRY_FEATURE_CHANNELS), 'yan:setModel', 'yan:setThinking', 'yan:newSession', 'yan:patchSettings'].filter((channel) => !mainSource.includes(`'${channel}'`))
+  ok(missing.length === 0, '功能白名单里的频道都在主进程注册', missing)
+  ok(Object.values(TELEMETRY_FEATURE_CHANNELS).every((name) => /^[a-z_]+(\.[a-z_]+)?$/.test(name)), '功能名是固定的小写标识')
+  ok(JSON.stringify(telemetryModelAttrs('anthropic', 'claude-sonnet-4-5')) === '{"provider":"anthropic","model":"claude-sonnet-4-5"}', '内置服务商保留模型名')
+  ok(JSON.stringify(telemetryModelAttrs('acme-internal-proxy', 'secret-model')) === '{"provider":"custom"}', '自定义服务商只记 custom，不带模型名')
+  ok(JSON.stringify(telemetryModelAttrs('openai', 'a b\\c')) === '{"provider":"openai"}' && JSON.stringify(telemetryModelAttrs(undefined, 'x')) === '{"provider":"custom"}', '异常模型名与缺失服务商不上报')
+  const sw = featuresFromIpc('yan:setModel', ['google', 'gemini-3-pro', { runnerId: 'r1' }])
+  ok(sw.length === 1 && sw[0].feature === 'model.switch' && sw[0].attrs.model === 'gemini-3-pro', '切换模型带服务商与模型名', sw)
+  ok(featuresFromIpc('yan:setThinking', ['high', {}])[0].attrs.level === 'high' && !('level' in featuresFromIpc('yan:setThinking', ['../x'])[0].attrs), '思考档只保留小写单词')
+  ok(featuresFromIpc('yan:newSession', [{ cwd: 'C:\\secret', worktree: true }])[0].feature === 'session.new_worktree' && featuresFromIpc('yan:newSession', [])[0].feature === 'session.new', '新建会话区分工作树且不带路径', featuresFromIpc('yan:newSession', [{ cwd: 'C:\\secret', worktree: true }]))
+  const patch = featuresFromIpc('yan:patchSettings', [{ theme: 'dark', userAddress: '张三', 'bad key': 1 }])
+  ok(patch.map((item) => item.attrs.key).join(',') === 'theme,userAddress' && !JSON.stringify(patch).includes('张三') && !JSON.stringify(patch).includes('dark'), '设置只记键名不记值', patch)
+  ok(featuresFromIpc('yan:send', ['hello']).length === 0 && featuresFromIpc('yan:runnerStatuses', []).length === 0 && featuresFromIpc('yan:browser:open', ['https://x.test/?q=1'])[0].attrs && Object.keys(featuresFromIpc('yan:browser:open', ['https://x.test/?q=1'])[0].attrs).length === 0, '发送单独计数、轮询不计、参数不进属性')
 })

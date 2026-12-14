@@ -23,7 +23,7 @@ const TEXT = {
     invalid: '内容为空或过长。',
     failed: '发送失败，请检查网络后再试。',
     telemetryLabel: '发送诊断数据',
-    telemetryDesc: '帮助改进砚：仅含版本、系统、硬件与错误堆栈，不含对话、文件与密钥。',
+    telemetryDesc: '帮助改进砚：发送版本、系统、硬件、错误堆栈、启动次数、出错前的操作步骤与各功能的使用次数（含所用内置模型名），不含对话、文件与密钥。',
     coachTitle: '有问题或想法？',
     coachBody: '点左上角的「Inkstone」就能直接告诉我们。',
     coachOk: '知道了'
@@ -50,7 +50,7 @@ const TEXT = {
     invalid: 'The message is empty or too long.',
     failed: 'Could not send. Check your network and try again.',
     telemetryLabel: 'Send diagnostics',
-    telemetryDesc: 'Helps improve Inkstone: only version, OS, hardware and error stacks. No chats, files or keys.',
+    telemetryDesc: 'Helps improve Inkstone: version, OS, hardware, error stacks, app launches, the steps before an error, and how often each feature is used (including built-in model names). No chats, files or keys.',
     coachTitle: 'Got a problem or an idea?',
     coachBody: 'Click “Inkstone” in the top-left corner to tell us.',
     coachOk: 'Got it'

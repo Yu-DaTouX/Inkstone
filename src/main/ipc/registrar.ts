@@ -18,15 +18,22 @@ function humanized(error: unknown): unknown {
   return text ? new Error(text) : error
 }
 
-export function createIpcRegistrar(isTrusted: (event: Electron.IpcMainInvokeEvent) => boolean): IpcRegistrar {
-  const guard = (event: Electron.IpcMainInvokeEvent): void => {
+export function createIpcRegistrar(
+  isTrusted: (event: Electron.IpcMainInvokeEvent) => boolean,
+  onCall?: (channel: string, args: readonly unknown[]) => void
+): IpcRegistrar {
+  const guard = (event: Electron.IpcMainInvokeEvent, channel: string, args: readonly unknown[]): void => {
     if (!isTrusted(event)) throw new Error(pick('拒绝来自非主窗口的 IPC 调用', 'IPC call from a non-main window was rejected'))
+    try {
+      onCall?.(channel, args)
+    } catch {
+    }
   }
   return {
     handle(channel, fn) {
       const call = fn as (...args: unknown[]) => unknown
       ipcMain.handle(channel, async (event, ...args) => {
-        guard(event)
+        guard(event, channel, args)
         try {
           return await call(...args)
         } catch (error) {
@@ -37,7 +44,7 @@ export function createIpcRegistrar(isTrusted: (event: Electron.IpcMainInvokeEven
     rawHandle(channel, fn) {
       const call = fn as (event: Electron.IpcMainInvokeEvent, ...args: unknown[]) => unknown
       ipcMain.handle(channel, async (event, ...args) => {
-        guard(event)
+        guard(event, channel, args)
         try {
           return await call(event, ...args)
         } catch (error) {
