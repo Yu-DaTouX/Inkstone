@@ -277,7 +277,7 @@ const LISTING_VALUED = new Set(['-depth', '-attributes', '-stream', '-credential
 function pipedSegments(command) {
   const pieces = String(command).split(/(&&|\|\||[;&|\n])/)
   const out = []
-  for (let i = 0; i < pieces.length; i += 2) out.push({ text: pieces[i], upstream: pieces[i - 1] === '|' ? pieces[i - 2] : null })
+  for (let i = 0; i < pieces.length; i += 2) out.push({ text: pieces[i], sep: pieces[i + 1] ?? '', upstream: pieces[i - 1] === '|' ? pieces[i - 2] : null })
   return out
 }
 
@@ -755,13 +755,93 @@ function removalTargets(segment, cmd) {
   return []
 }
 
+const TEMP_ASSIGNMENT = /^([A-Za-z_]\w*)=(.+)$/
+const TEMP_REFERENCE = /^(?:\$(\w+)|\$\{(\w+)\})((?:\/[\w-][\w.-]*)*)$/
+const TEMP_ABSOLUTE = /^(?:[a-z]:)?\/[\p{L}\p{N}_ ./-]+$/iu
+
+function tempAssignment(text, sep) {
+  const match = TEMP_ASSIGNMENT.exec(text)
+  if (!match || ![';', '\n', '&&'].includes(sep)) return null
+  const [, name, rhs] = match
+  if (/^(?:_|PWD|HOME|TEMP|TMP|TMPDIR|IFS|RANDOM|SRANDOM|SECONDS|UID|EUID|BASH\w*|LINENO|EPOCH\w*)$/i.test(name)) return null
+  const quoted = rhs.startsWith('"') && rhs.endsWith('"')
+  const value = quoted ? rhs.slice(1, -1) : rhs
+  // mktemp 失败后变量为空，分号后的 "$dir/data" 会指向 /data。只在成功分支推断。
+  if (value === '$(mktemp -d)') {
+    const parent = (process.env.TMPDIR || '/tmp').replace(/\\/g, '/')
+    if (sep !== '&&' || !TEMP_ABSOLUTE.test(parent)) return { name, root: null }
+    // 随机目录名未知，只用单层占位符检查其所在目录，不执行命令。
+    return { name, root: parent + '/<mktemp>', generated: true }
+  }
+  const cyg = /^\$\(cygpath\s+-m\s+("?)(\$\w+|\$\{\w+\})\1\)(\/.+)$/.exec(value)
+  const ref = TEMP_REFERENCE.exec(cyg ? cyg[2] + cyg[3] : value)
+  if (ref) {
+    const key = ref[1] ?? ref[2]
+    if (!['TEMP', 'TMP'].includes(key) || !process.env[key] || !ref[3]) return null
+    const parent = process.env[key].replace(/\\/g, '/')
+    if (!TEMP_ABSOLUTE.test(parent) || (cyg && !cyg[1] && /\s/.test(parent))) return null
+    return { name, root: parent + ref[3], fallback: cyg ? ref[3] : null, checked: sep === '&&' }
+  }
+  if ((!quoted && /\s/.test(value)) || !TEMP_ABSOLUTE.test(value) || !isInside(normalizePath(value), [normalizePath(tmpdir())])) return null
+  return { name, root: value }
+}
+
+// 删除和写入只在取目标时查同一套顺序作用域，不改写命令文本或嵌套脚本。
+function pathSegments(parts, depth, dialect) {
+  if (depth || dialect !== 'posix') return parts
+  let binding
+  for (const [index, part] of parts.entries()) {
+    const text = part.text.trim()
+    if (!text) continue
+    if (!binding) {
+      if (/^set\s+-[euo]+(?:\s+pipefail)?$/.test(text) && [';', '\n', '&&'].includes(part.sep)) continue
+      binding = tempAssignment(text, part.sep)
+      if (!binding) break
+      continue
+    }
+    // 分词器在 2>&1 的 & 处分段。
+    if (text === ')' || (text === '1' && parts[index - 1].text.endsWith('2>'))) continue
+    const simple = /^\(?\s*(?:rm|mkdir|touch|echo|sleep|pwsh|node|env|cat|tee|printf)\s/.test(text)
+    // printf -v 和 %n 能回写变量，仅接受静态、无副作用的格式串。
+    const unsafePrintf = /^\(?\s*printf\s/.test(text) && !/^\(?\s*printf\s+(['"]?)(?:[\w.\\]|%[sd])+\1(?=\s|>)/.test(text)
+    const mutates = /`|\$\(|\$\[|\$\{(?!\w+\})|<<|\\\n/.test(text) || unsafePrintf
+    if (!simple || mutates) binding = { name: binding.name, root: null }
+    part.temp = binding
+    if (part.sep !== '&&') {
+      if (binding.generated) binding = { name: binding.name, root: null }
+      else if (binding.checked) binding = { ...binding, checked: false }
+    }
+  }
+  return parts
+}
+
+function tempTarget(raw, binding) {
+  if (!binding) return null
+  const text = String(raw)
+  const quoted = text.startsWith('"') && text.endsWith('"')
+  const match = TEMP_REFERENCE.exec(quoted ? text.slice(1, -1) : text)
+  if (!match || (match[1] ?? match[2]) !== binding.name) return null
+  if (!binding.root || (!quoted && /\s/.test(binding.root))) return undefined
+  return binding.root + match[3]
+}
+
+function mkdirArgs(segment, cmd, binding) {
+  if (!binding?.root || cmd.head !== 'mkdir' || !/^mkdir\s/.test(segment.trim()) || !segment.includes('/{')) return cmd
+  const args = shellWords(segment).slice(1).flatMap((word) => {
+    const group = /^("[^"]+"|[^"']+)\/\{([\w-]+(?:,[\w-]+)+)\}$/.exec(word)
+    if (!group || !tempTarget(group[1], binding)) return tokens(word)
+    return group[2].split(',').map((child) => '"' + unquote(group[1]) + '/' + child + '"')
+  })
+  return { ...cmd, args }
+}
+
 // 跟随 cd 判断：递归删除或移动的对象是项目目录本身或它的上级时，整个项目会从原处消失
 function projectRootRemovals(command, cwd, depth = 0, scope, dialect = 'posix') {
   const root = canonicalRoot(String(cwd || process.cwd()))
   const out = []
   let base = scope ? scope.base : root
   const vars = scope?.vars ?? new Map()
-  for (const part of splitSegments(String(command ?? ''), dialect)) {
+  for (const part of pathSegments(splitSegments(command, dialect), depth, dialect)) {
     const segment = part.text.replace(/^\s*[({]+/, '')
     rememberVariables(segment, vars)
     const cmd = commandOf(segment)
@@ -770,7 +850,7 @@ function projectRootRemovals(command, cwd, depth = 0, scope, dialect = 'posix') 
       if (/^\(|^\$\(|^`/.test(text)) { out.push(EXPRESSION_REMOVAL(shownTarget(raw))); continue }
       // 宽泛的删除目标已由 scanCommand 报告，这里不重复
       if (/[*?[]/.test(text) || (!MOVE_HEADS.has(cmd.head) && isBroadTarget(raw))) continue
-      const target = resolveFrom(raw, base, vars)
+      const target = resolveFrom(raw, base, vars, part.temp)
       if (typeof target === 'string' && target && (target === root || root.startsWith(target.endsWith('/') ? target : `${target}/`))) out.push(ROOT_REMOVAL(target))
     }
     const inner = depth < MAX_SHELL_DEPTH ? nestedScript(segment, cmd) : ''
@@ -1024,9 +1104,15 @@ function criticalKind(abs, cwd, restricted, shallow) {
   return null
 }
 
-function criticalTarget(raw, { base, cwd, vars, recursive, head }) {
+function criticalTarget(raw, { base, cwd, vars, recursive, head, temp }) {
   const shown = shownTarget(String(raw).replace(/["']/g, '')) || String(raw)
-  const expanded = expandTarget(raw, base, vars)
+  const resolved = tempTarget(raw, temp)
+  // cygpath 失败时后缀仍会保留，删除整个变量可能退化成删除 /test。
+  if (temp?.fallback && !temp.checked && resolved === temp.root) {
+    const fallback = criticalTarget(temp.fallback, { base, cwd, vars, recursive, head })
+    if (fallback) return `${fallback}（cygpath 失败时 ${shown} 的值）`
+  }
+  const expanded = expandTarget(resolved ?? raw, base, vars)
   if (expanded.onlySubst) return recursive ? `删除的目标只来自命令替换，无法检查：${shown}` : null
   const checks = []
   if (expanded.unknown && expanded.tail) checks.push({ text: expanded.tail, restricted: false, glob: true })
@@ -1062,7 +1148,7 @@ function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix') {
   }
   const vars = assignedVariables(command)
   let base = start
-  for (const { text: segment, upstream } of pipedSegments(command)) {
+  for (const { text: segment, upstream, temp } of pathSegments(pipedSegments(command), depth, dialect)) {
     const cmd = deleteCommand(segment)
     const found = findDeleteRoots(cmd)
     for (const raw of found && !found.filtered ? found.roots : []) {
@@ -1073,7 +1159,7 @@ function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix') {
       const recursive = isRecursiveDelete(cmd)
       const targets = deleteTargets(cmd)
       for (const raw of [...targets, ...pipedCriticalTargets(cmd, targets, upstream, recursive)]) {
-        const hit = criticalTarget(raw, { base, cwd, vars, recursive, head: cmd.head })
+        const hit = criticalTarget(raw, { base, cwd, vars, recursive, head: cmd.head, temp })
         if (hit) reasons.push(hit)
       }
       if (cmd.stdinArgs && recursive) reasons.push('递归删除的目标来自管道输入，无法排除删到关键位置')
@@ -1907,7 +1993,8 @@ function shownTarget(raw) {
 
 function variableValue(rawValue) {
   const value = unquote(rawValue)
-  if (/^\$\(\s*mktemp\b|^`mktemp\b|New-TemporaryFile|GetTemp(?:Path|FileName)|^\$env:(?:TEMP|TMP)\b/i.test(value)) return TEMP_DIR
+  if (/^(?:\$\(mktemp\)|`mktemp`)$/.test(value)) return TEMP_DIR
+  if (/New-TemporaryFile|GetTemp(?:Path|FileName)|^\$env:(?:TEMP|TMP)\b/i.test(value)) return TEMP_DIR
   if (/\$\(|`|^\(|^\[/.test(value)) return null
   return value
 }
@@ -2003,8 +2090,10 @@ function replaceArithmetic(text, vars) {
   return out
 }
 
-function resolveFrom(raw, base, vars = new Map()) {
-  let cleaned = expandHome(expandEnv(unquote(raw)))
+function resolveFrom(raw, base, vars = new Map(), temp) {
+  const resolved = tempTarget(raw, temp)
+  if (resolved === undefined) return undefined
+  let cleaned = expandHome(expandEnv(unquote(resolved ?? raw)))
   if (!cleaned) return ''
   if (cleaned.includes('$((')) cleaned = replaceArithmetic(cleaned, vars)
   if (/[$`]|%[A-Za-z_]\w*%/.test(cleaned)) {
@@ -2033,13 +2122,13 @@ export function shellWrites(command, cwd, depth = 0, scope, dialect = 'posix') {
   const out = []
   let base = scope ? scope.base : canonicalRoot(String(cwd || process.cwd()))
   const vars = scope?.vars ?? new Map()
-  const parts = splitSegments(String(command ?? '').replace(/>\|/g, '>'), dialect)
+  const parts = pathSegments(splitSegments(String(command ?? '').replace(/>\|/g, '>'), dialect), depth, dialect)
   parts.forEach((part, index) => {
     const segment = part.text.replace(/^\s*[({]+/, '')
     rememberVariables(segment, vars)
-    const cmd = commandOf(segment)
+    const cmd = mkdirArgs(segment, commandOf(segment), part.temp)
     const both = bothStreamsTarget(part, parts[index + 1])
-    for (const raw of [...segmentWriteTargets(segment, cmd), ...(both ? [both] : [])]) out.push({ raw, target: resolveFrom(raw, base, vars) })
+    for (const raw of [...segmentWriteTargets(segment, cmd), ...(both ? [both] : [])]) out.push({ raw, target: resolveFrom(raw, base, vars, part.temp) })
     const inner = depth < MAX_SHELL_DEPTH ? nestedScript(segment, cmd) : ''
     if (inner) out.push(...shellWrites(inner, cwd, depth + 1, { base, vars: new Map(vars) }, encodedPowerShell(cmd) ? 'powershell' : dialectOf(cmd.head)))
     if (depth < MAX_SHELL_DEPTH) {
