@@ -101,12 +101,18 @@
   @media (prefers-reduced-motion: reduce) {
     .v3-side, .v3-side > *, .v3-root[data-side='closed'] .v3-side { transition: none; }
   }
-  .v3-root[data-narrow='1'] .v3-side { box-shadow: var(--shadow-pop); }
+  .v3-root[data-narrow='1'] .v3-side {
+    --side-panel-w: min(var(--sidebar-width, var(--size-side)), calc(100vw - 64px));
+    border: var(--hair, 1px) solid var(--line);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-pop);
+  }
   .v3-root[data-narrow='1'] .v3-side,
   .v3-root[data-narrow='1'] .v3-side * { -webkit-app-region: no-drag; }
   @media (forced-colors: active) {
     .v3-side { outline: 1px solid CanvasText; outline-offset: -1px; }
   }
+  .v3-root[data-narrow='1'] .t3-sidebar-shell__header { padding-top: var(--sidebar-content-inset); }
   .v3-root[data-narrow='1'] .v3-side-close,
 .v3-root[data-narrow='1'] .v3-side [data-slot='sidebar-chrome-header'] { display: none; }
   .v3-side-menu-point { position: fixed; width: 0; height: 0; pointer-events: none; }
