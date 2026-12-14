@@ -17,8 +17,8 @@
     width: 100%;
     height: 100%;
     margin-inline: 0;
-    rotate: -90deg;
-    transform: translateZ(0);
+    /* 圆弧起点默认在 3 点钟；rotate 与 transform 写在同一规则里时构建会丢掉 rotate，旋转须并入 transform */
+    transform: rotate(-90deg) translateZ(0);
   }
   .t3-ctx-meter__track {
     stroke: color-mix(in oklab, var(--root-fg2) 40%, transparent);
