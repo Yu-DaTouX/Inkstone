@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactElement, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { ArrowLeft, Check, GitBranch, Plus } from '../../ui/icons'
 import { Button, ListBoxItem, MiddleTruncate, Notice, Select, Spinner, TextField } from '../../ui'
 import { cx } from '../../ui/cx'
@@ -54,8 +54,23 @@ const NAME_ISSUE: Record<BranchNameIssue, MessageKey> = {
   exists: 'gitflow.name.exists'
 }
 
+// 加载态只有一行、列表态约 420px：若交给碰撞检测，加载完会从下方翻到上方，所以打开时按列表高度定好一侧
+const PICKER_FULL_HEIGHT = 440
+
+function pickSide(trigger: Element | null): 'top' | 'bottom' {
+  if (!trigger) return 'bottom'
+  const rect = trigger.getBoundingClientRect()
+  const below = window.innerHeight - rect.bottom
+  return below < PICKER_FULL_HEIGHT && rect.top > below ? 'top' : 'bottom'
+}
+
 export function BranchPicker({ cwd, triggerRef, isOpen, onOpenChange, onChanged, onShowFile }: BranchPickerProps): ReactElement {
   const { t } = useI18n()
+  const sideRef = useRef<'top' | 'bottom'>('bottom')
+  const side = useMemo(() => {
+    if (isOpen) sideRef.current = pickSide(triggerRef.current)
+    return sideRef.current
+  }, [isOpen, triggerRef])
   return (
     <Popover
       open={isOpen}
@@ -66,6 +81,7 @@ export function BranchPicker({ cwd, triggerRef, isOpen, onOpenChange, onChanged,
     >
       <PopoverPopup
         anchor={triggerRef}
+        side={side}
         align="start"
         className="gitflow-branch"
         aria-label={t('gitflow.branch.dialog')}
