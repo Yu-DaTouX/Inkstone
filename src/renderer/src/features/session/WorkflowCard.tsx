@@ -18,7 +18,7 @@ import {
   type WorkflowStatus
 } from '../../../../shared/workflows'
 import { Badge, Button, ProgressBar } from '../../ui'
-import { Card, CardStatus, CardSummary, CardTitle, type CardStatusTone } from '../../ui/Card'
+import { Card, CardChevron, CardStatus, CardSummary, CardTitle, type CardStatusTone } from '../../ui/Card'
 import { Icon } from './Icon'
 import { findSubagentSnapshot } from './turn-lines'
 import { sessionViewIdentity } from './view-state'
@@ -93,6 +93,7 @@ function WorkflowCard({ run }: { run: WorkflowRunView }): JSX.Element {
   const t = useT()
   const [storedOpen, setStoredOpen] = useToolExpansion(`workflow:${run.id}`)
   const [storedAll, setStoredAll] = useToolExpansion(`workflow-all:${run.id}`)
+  const [reopenedPhases, setReopenedPhases] = useState(() => new Map<string, number>())
   const [busy, setBusy] = useState<'pause' | 'resume' | 'stop' | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const anchor = workflowAnchor(run.id)
@@ -113,10 +114,34 @@ function WorkflowCard({ run }: { run: WorkflowRunView }): JSX.Element {
 
   const live = isLiveWorkflow(run.status)
   const totals = workflowTotals(run)
-  const phases = workflowPhaseStats(run)
   const large = isLargeWorkflow(run)
   const open = storedOpen === true
   const showAll = storedAll === true
+  const agentsByPhase = new Map<string, typeof run.agents>()
+  for (const agent of run.agents) {
+    const key = agent.phase ?? ''
+    const group = agentsByPhase.get(key)
+    if (group) group.push(agent)
+    else agentsByPhase.set(key, [agent])
+  }
+  const phases = workflowPhaseStats(run).map((phase) => {
+    const title = phase.title || t('wf.phaseUnnamed')
+    const tiles = new Map<string, SubagentRun>()
+    let waiting = 0
+    for (const agent of agentsByPhase.get(phase.title) ?? []) {
+      if (!agent.subagentId) waiting += 1
+      else {
+        const tile = byId.get(agent.subagentId)
+        if (tile) tiles.set(tile.id, tile)
+      }
+    }
+    const complete = phase.total > 0 && phase.done === phase.total
+    const hasDetails = tiles.size > 0 || waiting > 0
+    const expanded = open && hasDetails && (!complete || reopenedPhases.get(phase.title) === phase.total)
+    return { ...phase, label: title, tiles, waiting, expanded, canToggle: complete && hasDetails }
+  })
+  const expandedPhases = phases.filter((phase) => phase.expanded)
+  const hasPhaseToggle = phases.some((phase) => phase.canToggle)
   const latestLog = run.logs.length ? run.logs[run.logs.length - 1] : ''
   const statusText = t(STATUS_KEY[run.status])
   const tone = STATUS_TONE[run.status]
@@ -164,15 +189,28 @@ function WorkflowCard({ run }: { run: WorkflowRunView }): JSX.Element {
           {phases.length ? (
             <ol className="v3-wf-phases" aria-label={t('wf.phases')} data-testid="v3-workflow-phases">
               {phases.map((phase) => {
-                const title = phase.title || t('wf.phaseUnnamed')
+                const { label: title } = phase
                 const failedOnly = Math.max(0, phase.failed - phase.stopped)
                 const state = phase.total === 0 ? 'idle' : phase.done + phase.failed >= phase.total ? (phase.failed ? 'partial' : 'done') : phase.running ? 'running' : 'waiting'
+                const heading = (
+                  <>
+                    <span className="v3-wf-phase-name">{hasPhaseToggle ? <CardChevron /> : null}<span>{title}</span></span>
+                    <span className="v3-wf-phase-count">{`${phase.done}/${phase.total}`}{failedOnly ? <span className="v3-wf-phase-fail">{` · ${t('wf.phaseFailed', { n: failedOnly })}`}</span> : null}</span>
+                  </>
+                )
                 return (
-                  <li key={phase.title || '-'} className="v3-wf-phase" data-state={state} data-testid="v3-workflow-phase">
-                    <span className="v3-wf-phase-head">
-                      <span className="v3-wf-phase-name">{title}</span>
-                      <span className="v3-wf-phase-count">{`${phase.done}/${phase.total}`}{failedOnly ? <span className="v3-wf-phase-fail">{` · ${t('wf.phaseFailed', { n: failedOnly })}`}</span> : null}</span>
-                    </span>
+                  <li key={phase.title} className="v3-wf-phase" data-phase={phase.title} data-state={state} data-testid="v3-workflow-phase">
+                    {phase.canToggle ? (
+                      <button type="button" className="v3-wf-phase-head" aria-expanded={phase.expanded} onClick={() => {
+                        if (!open) setStoredOpen(true)
+                        setReopenedPhases((previous) => {
+                          const next = new Map(previous)
+                          if (phase.expanded) next.delete(phase.title)
+                          else next.set(phase.title, phase.total)
+                          return next
+                        })
+                      }}>{heading}</button>
+                    ) : <span className="v3-wf-phase-head">{heading}</span>}
                     <ProgressBar
                       aria-label={failedOnly ? t('wf.phaseProgressFailed', { title, done: phase.done, total: phase.total, failed: failedOnly }) : t('wf.phaseProgress', { title, done: phase.done, total: phase.total })}
                       value={phase.done}
@@ -205,27 +243,23 @@ function WorkflowCard({ run }: { run: WorkflowRunView }): JSX.Element {
             </div>
           ) : null}
         </div>
-        {open && run.agents.length ? (
+        {expandedPhases.length ? (
           <div className="v3-wf-groups" data-testid="v3-workflow-grid">
-            {phases.map((phase) => {
-              const agents = run.agents.filter((agent) => (agent.phase ?? '') === phase.title)
-              const tiles = agents.map((agent) => (agent.subagentId ? byId.get(agent.subagentId) : undefined)).filter((item): item is SubagentRun => !!item)
-              const unique = [...new Map(tiles.map((item) => [item.id, item])).values()]
-              const shown = showAll ? unique : unique.slice(0, TILES_SHOWN)
-              const waiting = agents.filter((agent) => !agent.subagentId).length
-              if (!unique.length && !waiting) return null
+            {expandedPhases.map((phase) => {
+              const tiles = [...phase.tiles.values()]
+              const shown = showAll ? tiles : tiles.slice(0, TILES_SHOWN)
               return (
-                <section key={phase.title || '-'} className="v3-wf-group" aria-label={phase.title || t('wf.phaseUnnamed')}>
-                  <h4 className="v3-wf-group-title">{`${phase.title || t('wf.phaseUnnamed')} · ${phase.done}/${phase.total}`}</h4>
+                <section key={phase.title} className="v3-wf-group" aria-label={phase.label} data-testid="v3-workflow-group">
+                  <h4 className="v3-wf-group-title">{`${phase.label} · ${phase.done}/${phase.total}`}</h4>
                   {shown.length ? (
                     <div className="v3-sa-list" data-layout="grid" role="group">
                       {shown.map((item) => <SubagentTile key={item.id} run={item} snapshot={snapshots[item.id]} index={tileIndex++} />)}
                     </div>
                   ) : null}
-                  {waiting ? <p className="v3-wf-waiting">{t('wf.queuedCount', { n: waiting })}</p> : null}
-                  {unique.length > shown.length ? (
+                  {phase.waiting ? <p className="v3-wf-waiting">{t('wf.queuedCount', { n: phase.waiting })}</p> : null}
+                  {tiles.length > shown.length ? (
                     <Button variant="ghost" size="sm" className="v3-wf-more" onPress={() => setStoredAll(true)} data-testid="v3-workflow-more">
-                      {t('wf.showMore', { n: unique.length - shown.length })}
+                      {t('wf.showMore', { n: tiles.length - shown.length })}
                     </Button>
                   ) : null}
                 </section>

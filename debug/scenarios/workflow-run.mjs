@@ -10,7 +10,7 @@ const SCRIPT = `export const meta = {
 }
 
 phase('侦察')
-const scout = await parallel([1, 2].map((i) => agent('WFAGENT WFDELAY1500 WFITEM=scout' + i + ' 侦察范围', { label: '侦察 ' + i, readOnly: true, model: 'fake/fake-model' })))
+const scout = await parallel([1, 2].map((i) => agent('WFAGENT WFDELAY5000 WFITEM=scout' + i + ' 侦察范围', { label: '侦察 ' + i, readOnly: true, model: 'fake/fake-model' })))
 
 phase('审计')
 const files = ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts']
@@ -59,6 +59,18 @@ export default async function run({ cdp, box, waitFor, check, report, sleep, sho
   check('阶段条按 meta.phases 列出三个阶段', declared.length === 3 && declared[0].startsWith('侦察') && declared[2].startsWith('复核'), declared)
 
   await ev(`document.querySelector('[data-testid="v3-workflow"][data-run-id="${id}"] [data-testid="v3-workflow-head"]')?.click()`)
+  const card = `[data-testid="v3-workflow"][data-run-id="${id}"]`
+  const scoutGroup = `${card} [data-testid="v3-workflow-group"][aria-label="侦察"]`
+  const scoutToggle = `${card} [data-testid="v3-workflow-phase"][data-phase="侦察"] button[aria-expanded]`
+  const scoutState = () => ev(`(() => {
+    const group = document.querySelector(${JSON.stringify(scoutGroup)});
+    const toggle = document.querySelector(${JSON.stringify(scoutToggle)});
+    return { expanded: toggle?.getAttribute('aria-expanded'), hasGroup: !!group, tiles: group?.querySelectorAll('[data-testid="v3-subagent-tile"]').length ?? 0 };
+  })()`)
+  await until('侦察进行时可见子代理卡片', async () => {
+    const state = await scoutState()
+    return state.tiles > 0 && state.expanded === undefined
+  }, 10000, 100)
   const midway = await until('审计阶段有完成也有在跑', async () => {
     const view = (await runs()).find((item) => item.id === id)
     const audit = view.agents.filter((agent) => agent.phase === '审计')
@@ -70,7 +82,30 @@ export default async function run({ cdp, box, waitFor, check, report, sleep, sho
   await sleep(400)
   const grid = await ev(`document.querySelectorAll('[data-testid="v3-workflow"][data-run-id="${id}"] [data-testid="v3-subagent-tile"]').length`)
   check('展开后按阶段显示子代理网格', grid >= 3, grid)
+  const folded = await scoutState()
+  check('侦察完成后下方不再重复显示，入口在对应进度条上，审计仍展开', folded.expanded === 'false' && !folded.hasGroup && grid >= 3, { folded, grid })
+  const phaseLayout = await ev(`Array.from(document.querySelectorAll(${JSON.stringify(`${card} [data-testid="v3-workflow-phase"]`)}), (phase) => {
+    const rect = (selector) => phase.querySelector(selector).getBoundingClientRect();
+    const title = rect('.v3-wf-phase-name > span');
+    const count = rect('.v3-wf-phase-count');
+    return {
+      titleTop: title.top, titleInset: title.left - phase.getBoundingClientRect().left,
+      countTop: count.top, barTop: rect('.ui-progress__track').top,
+      arrow: getComputedStyle(phase.querySelector('.ui-card__chev')).visibility
+    };
+  })`)
+  const aligned = ['titleTop', 'titleInset', 'countTop', 'barTop'].every((key) => phaseLayout.every((item) => Math.abs(item[key] - phaseLayout[0][key]) < 1))
+  check('阶段标题、计数和进度条对齐，仅可折叠阶段显示箭头', aligned && phaseLayout.length === 3 && phaseLayout[0].arrow === 'visible' && phaseLayout.slice(1).every((item) => item.arrow === 'hidden'), phaseLayout)
   await shot('workflow-run-running-dark')
+  const toggleScout = () => ev(`document.querySelector(${JSON.stringify(scoutToggle)})?.click()`)
+  await toggleScout()
+  const reopened = await until('手动展开已完成阶段', async () => {
+    const state = await scoutState()
+    return state.expanded === 'true' && state.tiles === 2 ? state : null
+  }, 5000, 100)
+  await toggleScout()
+  const refolded = await scoutState()
+  check('从对应进度条标题可以重新展开并收起已完成阶段', refolded.expanded === 'false' && !refolded.hasGroup, { reopened, refolded })
 
   const tileId = await ev(`(() => { const tile = document.querySelector('[data-testid="v3-workflow"][data-run-id="${id}"] [data-testid="v3-subagent-tile"]'); tile?.click(); return tile?.getAttribute('data-run-id') ?? tile?.dataset?.id ?? '' })()`)
   await sleep(800)
@@ -122,7 +157,16 @@ export default async function run({ cdp, box, waitFor, check, report, sleep, sho
 
   await ev(`(() => { const panel = window.__yanRightPanel?.getState?.(); panel?.closeAll?.(); panel?.setOpen?.(false) })()`)
   await sleep(400)
-  await ev(`(() => { const card = document.querySelector('[data-testid="v3-workflow"][data-run-id="${id}"]'); if (card?.querySelector('[data-testid="v3-workflow-grid"]')) card.querySelector('[data-testid="v3-workflow-head"]')?.click() })()`)
+  const openHead = `${card} [data-testid="v3-workflow-head"][aria-expanded="true"]`
+  await ev(`document.querySelector(${JSON.stringify(openHead)})?.click()`)
+  await toggleScout()
+  const direct = await until('从收起的工作流卡片直接打开侦察详情', async () => {
+    const state = await scoutState()
+    return state.expanded === 'true' && state.tiles === 2 ? state : null
+  }, 5000, 100)
+  check('工作流卡片收起时也能直接从进度条打开详情', direct.expanded === 'true', direct)
+  await toggleScout()
+  await ev(`document.querySelector(${JSON.stringify(openHead)})?.click()`)
   await sleep(400)
   await ev(`document.querySelector('[data-testid="v3-workflow"][data-run-id="${id}"]')?.scrollIntoView({ block: 'center' })`)
   await sleep(600)

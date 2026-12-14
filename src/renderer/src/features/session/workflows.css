@@ -12,8 +12,13 @@
     list-style: none;
   }
   .v3-wf-phase { display: grid; gap: var(--s-2); min-width: 0; }
-  .v3-wf-phase-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-4); min-width: 0; font-size: var(--t-footnote); line-height: var(--t-footnote-lh); }
-  .v3-wf-phase-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg2); }
+  .v3-wf-phase-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); min-width: 0; font-size: var(--t-footnote); line-height: var(--t-footnote-lh); }
+  button.v3-wf-phase-head { padding: 0; border: 0; background: transparent; text-align: start; cursor: pointer; }
+  .v3-wf-phase-name { display: flex; align-items: center; gap: var(--s-2); min-width: 0; color: var(--fg2); }
+  .v3-wf-phase-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .v3-wf-phase-name .ui-card__chev { flex: none; }
+  .v3-wf-phase-head:not([aria-expanded]) .ui-card__chev { visibility: hidden; }
+  button.v3-wf-phase-head:hover .v3-wf-phase-name,
   .v3-wf-phase[data-state='running'] .v3-wf-phase-name { color: var(--fg); }
   .v3-wf-phase-count { flex: none; color: var(--fg3); font-variant-numeric: tabular-nums; }
   .v3-wf-phase-fail { color: var(--fail-t); }
