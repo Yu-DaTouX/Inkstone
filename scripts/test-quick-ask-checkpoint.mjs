@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { importTestBundle } from './lib/test-bundle.mjs'
 
 globalThis.sendFixture = {
-  isRestoredReadonly: null, restoredReadonlyMessage: null, pick: null, userMessageSent: null,
+  isRestoredReadonly: null, restoredReadonlyMessage: null, pick: null, userMessageSent: null, noteMessageSent: null,
   getSettings: null, reserveWorkspaceMutation: null, captureCheckpoint: null
 }
 const { registerAgentIpc, submitQuickAsk } = await importTestBundle({
@@ -37,7 +37,7 @@ for (const mode of ['new', 'current', 'global', 'pending', 'busy', 'disabled', '
   }
   Object.assign(globalThis.sendFixture, {
     isRestoredReadonly: () => mode === 'readonly', restoredReadonlyMessage: () => 'readonly',
-    pick: zh => zh, userMessageSent: () => {}, getSettings: async () => ({ checkpointsEnabled: mode !== 'disabled' }),
+    pick: zh => zh, userMessageSent: () => {}, noteMessageSent: () => {}, getSettings: async () => ({ checkpointsEnabled: mode !== 'disabled' }),
     reserveWorkspaceMutation: () => () => events.push('unlock'),
     captureCheckpoint: async (...args) => {
       events.push(args)

@@ -6,6 +6,7 @@ import { createRequire } from 'node:module'
 
 import { join } from 'node:path'
 import { build } from 'esbuild'
+import { viteGlobShim } from './lib/vite-glob-shim.mjs'
 import { parseHTML } from 'linkedom'
 
 const { ok, count: checks } = createCountingAssertions("✓ ")
@@ -69,7 +70,7 @@ await withTestDir('inkstone-rail-stats-isolation-', async (outdir) => {
     platform: 'node',
     jsx: 'automatic',
     loader: { '.css': 'empty', '.svg': 'dataurl', '.png': 'dataurl', '.woff2': 'empty', '.json': 'json' },
-    plugins: [countingMetrics],
+    plugins: [countingMetrics, viteGlobShim()],
     logLevel: 'silent'
   })
   const bundle = createRequire(import.meta.url)(outfile)

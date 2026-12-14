@@ -36,7 +36,7 @@ try {
     const { transform } = await import('esbuild')
     const js = await transform(ownershipDeps + '\n' + prelude + '\n' + text, { loader: 'ts', target: 'es2022' })
     let callback
-    vm.runInNewContext(js.code, { RuntimeRef, normalizeExpectedRuntime, ...ports, handle: (_channel, handler) => { callback = handler } })
+    vm.runInNewContext(js.code, { RuntimeRef, normalizeExpectedRuntime, noteMessageSent: () => {}, ...ports, handle: (_channel, handler) => { callback = handler } })
     return callback
   }
 

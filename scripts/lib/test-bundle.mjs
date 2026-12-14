@@ -1,8 +1,10 @@
 import { build } from 'esbuild'
 import { pathToFileURL } from 'node:url'
+import { viteGlobShim } from './vite-glob-shim.mjs'
 
 export function bundleTest(options) {
-  return build({ bundle: true, platform: 'node', format: 'esm', ...options })
+  const plugins = [...(options?.plugins ?? []), viteGlobShim()]
+  return build({ bundle: true, platform: 'node', format: 'esm', ...options, plugins })
 }
 
 export function bundleTestInMemory(options) {

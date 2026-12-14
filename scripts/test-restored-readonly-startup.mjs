@@ -38,6 +38,8 @@ try {
     outfile, bundle: true, platform: 'node', format: 'esm', packages: 'external', logLevel: 'silent',
     plugins: [{ name: 'electron-fixture', setup(builder) {
       builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'restored-fixture' }))
+      builder.onResolve({ filter: /^@sentry\/electron(?:\/.*)?$/ }, () => ({ path: 'sentry', namespace: 'restored-sentry' }))
+      builder.onLoad({ filter: /.*/, namespace: 'restored-sentry' }, () => ({ loader: 'js', contents: 'export const IPCMode = { Classic: 1, Protocol: 2 }; export function init() {}; export function captureException() {}; export function captureMessage() {}; export function addBreadcrumb() {}; export function setTag() {}; export function setUser() {}; export function withScope(fn) { fn?.({ setTag() {}, setContext() {}, setExtras() {}, addAttachment() {} }) }; export function getCurrentScope() { return { addAttachment() {} } }' }))
       builder.onLoad({ filter: /.*/, namespace: 'restored-fixture' }, () => ({ loader: 'js', contents: [
         'export const app = { getPath: () => process.env.YAN_DATA_DIR, getLocale: () => "zh-CN", isPackaged: false }',
         'export const shell = {}, dialog = {}, ipcMain = {}, safeStorage = {}, nativeImage = {}, session = {}',

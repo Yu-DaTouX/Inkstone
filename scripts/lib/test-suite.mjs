@@ -4,12 +4,14 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
+import { viteGlobShim } from './vite-glob-shim.mjs'
 
 export const CJS_REQUIRE_BANNER = "import { createRequire as __inkstoneCreateRequire } from 'node:module'; const require = __inkstoneCreateRequire(import.meta.url);"
 
 export function buildTest(entry, outfile, options = {}) {
   const banner = { ...options.banner, js: `${CJS_REQUIRE_BANNER}${options.banner?.js ?? ''}` }
-  return build({ ...(options.stdin ? {} : { entryPoints: [entry] }), outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent', ...options, banner })
+  const plugins = [...(options.plugins ?? []), viteGlobShim()]
+  return build({ ...(options.stdin ? {} : { entryPoints: [entry] }), outfile, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent', ...options, plugins, banner })
 }
 
 export async function runSuite(url, run) {

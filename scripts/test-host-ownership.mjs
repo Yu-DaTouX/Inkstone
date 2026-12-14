@@ -172,6 +172,7 @@ export async function runHostOwnershipTests(ok) {
       reserveWorkspaceMutation: () => () => {},
       warnSharedCwdOnce: () => {},
       userMessageSent: () => {},
+      noteMessageSent: () => {},
       normalizeExpectedRuntime,
       RuntimeRef
     })
@@ -271,6 +272,7 @@ export async function runHostOwnershipTests(ok) {
       reserveWorkspaceMutation: () => () => {},
       warnSharedCwdOnce: () => {},
       userMessageSent: () => {},
+      noteMessageSent: () => {},
       normalizeExpectedRuntime,
       RuntimeRef
     })

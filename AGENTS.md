@@ -1,6 +1,6 @@
 # Inkstone（砚）· AI 协作约定
 
-个人全能 Agent 桌面端（Windows 实施与验收），Android 端在 `mobile/`，模型循环由独立 RPC 子进程 pi fork（`Yu-DaTouX/pi` `main`）提供。`yan`、`YAN_*`、CLI 与数据目录标识按兼容约定维护；长期取舍见 `.local-docs/DECISIONS.md`，现状见 `.local-docs/STATUS.md`，本机目录见 `.local-docs/README.md`。
+个人全能 Agent 桌面端（Windows 实施与验收），远程移动端改用 Web/PWA，模型循环由独立 RPC 子进程 pi fork（`Yu-DaTouX/pi` `main`）提供。`yan`、`YAN_*`、CLI 与数据目录标识按兼容约定维护；长期取舍见 `.local-docs/DECISIONS.md`，现状见 `.local-docs/STATUS.md`，本机目录见 `.local-docs/README.md`。
 
 ## 开工与边界
 

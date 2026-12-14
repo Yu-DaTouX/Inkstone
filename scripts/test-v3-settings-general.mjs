@@ -7,6 +7,7 @@ import { createRequire } from 'node:module'
 
 import { join } from 'node:path'
 import { build } from 'esbuild'
+import { viteGlobShim } from './lib/vite-glob-shim.mjs'
 
 const { ok, count: checks } = createCountingAssertions("✓ ")
 
@@ -67,7 +68,8 @@ async function buildBundle(outdir) {
     platform: 'node',
     jsx: 'automatic',
     logLevel: 'silent',
-    loader: { '.css': 'empty' }
+    loader: { '.css': 'empty' },
+    plugins: [viteGlobShim()]
   })
   return outfile
 }
