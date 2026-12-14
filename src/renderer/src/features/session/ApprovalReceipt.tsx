@@ -1,7 +1,7 @@
 import { useState, type JSX } from 'react'
 import { claimFreshArrival } from '../../ui/motion-hooks'
 import type { ApprovalChoice, ApprovalReceipt as ApprovalReceiptRecord } from '../../../../shared/approval'
-import { Card, CardHead, CardMeta, CardStatus, CardTime, CardTitle, type CardStatusTone } from '../../ui/Card'
+import { Card, CardBody, CardChevron, CardHead, CardMeta, CardStatus, CardSummary, CardTime, CardTitle, type CardStatusTone } from '../../ui/Card'
 import { Icon } from './Icon'
 import { useI18n } from '../../i18n'
 import { localizeApprovalText } from './approval-reason-text'
@@ -17,14 +17,16 @@ const RECEIPT_STATUS: Record<ApprovalChoice, { tone: CardStatusTone; key: Sessio
 
 type SessionTextFn = ReturnType<typeof useSessionText>
 
-function receiptTitle(approval: Pick<ApprovalReceiptRecord, 'title' | 'reasons'>, lang: string, tt: SessionTextFn): string {
+function receiptTitle(approval: Pick<ApprovalReceiptRecord, 'kind' | 'title' | 'reasons'>, lang: string, tt: SessionTextFn): string {
   const title = localizeApprovalText(approval.title, lang)
-  const n = approval.reasons?.length ?? 0
+  const n = approval.kind === 'danger' ? approval.reasons?.length ?? 0 : 0
   return n > 1 ? tt('approvalMoreReasons', { title, n, more: n - 1 }) : title
 }
 
-function receiptReasons(approval: Pick<ApprovalReceiptRecord, 'title' | 'reasons'>, lang: string): string {
-  return (approval.reasons?.length ? approval.reasons : [approval.title]).map((reason) => localizeApprovalText(reason, lang)).join('\n')
+function reasonList(approval: Pick<ApprovalReceiptRecord, 'title' | 'reasons'>, lang: string): string[] {
+  const reasons = (approval.reasons ?? []).filter(Boolean)
+  if (reasons.length === 1 && reasons[0] === approval.title) return []
+  return reasons.map((reason) => localizeApprovalText(reason, lang))
 }
 
 function statusOf(approval: ApprovalReceiptRecord): (typeof RECEIPT_STATUS)[ApprovalChoice] {
@@ -36,6 +38,7 @@ function statusOf(approval: ApprovalReceiptRecord): (typeof RECEIPT_STATUS)[Appr
 export function TurnApprovalLine({ approvals }: { approvals: readonly ApprovalReceiptRecord[] }): JSX.Element | null {
   const tt = useSessionText()
   const { lang } = useI18n()
+  const [open, setOpen] = useState(false)
   const last = approvals.at(-1)
   if (!last) return null
   const denied = approvals.filter((approval) => approval.choice === 'deny').length
@@ -43,14 +46,50 @@ export function TurnApprovalLine({ approvals }: { approvals: readonly ApprovalRe
   const mixed = !single && denied > 0 && denied < approvals.length
   const status = mixed ? { ...RECEIPT_STATUS.once, tone: 'muted' as const, icon: 'shield' as const } : single ? statusOf(last) : RECEIPT_STATUS[denied === approvals.length ? 'deny' : 'once']
   const label = single ? tt(status.key) : tt('approvalSummary', { n: approvals.length, ok: approvals.length - denied, no: denied })
-  const detail = approvals.map((approval) => `${tt(statusOf(approval).key)} · ${approval.reasons?.length ? approval.reasons.map((reason) => localizeApprovalText(reason, lang)).join(lang === 'en-US' ? '; ' : '；') : localizeApprovalText(approval.title, lang)}${approval.feedback ? ` \u2014 ${approval.feedback}` : ''}`).join('\n')
-  return (
-    <div className="v3-approval-line" data-choice={single ? last.choice : undefined} data-reviewer={single ? last.reviewer : undefined} data-testid="v3-turn-approval-line" title={detail}>
+  const expandable = !single || !!last.feedback || reasonList(last, lang).length > 0
+  const shown = open && expandable
+  const row = (
+    <>
       <CardStatus tone={status.tone} icon={<Icon name={status.icon} size={13} />}>{label}</CardStatus>
       {single && last.title ? <span className="v3-approval-line-title">{receiptTitle(last, lang, tt)}</span> : null}
-      {single && last.feedback ? <span className="v3-approval-line-reason">{tt('approvalDeniedReason', { reason: last.feedback })}</span> : null}
+      {single && last.feedback && !shown ? <span className="v3-approval-line-reason">{tt('approvalDeniedReason', { reason: last.feedback })}</span> : null}
+      {expandable ? <span className="v3-approval-line-chev"><CardChevron /></span> : null}
       <CardTime at={last.at} className="v3-approval-line-time" />
+    </>
+  )
+  return (
+    <div className="v3-approval-line-wrap" data-choice={single ? last.choice : undefined} data-reviewer={single ? last.reviewer : undefined} data-testid="v3-turn-approval-line">
+      {expandable ? (
+        <button type="button" className="v3-approval-line" aria-expanded={shown} title={tt('approvalViewDetails')} onClick={() => setOpen(!open)}>{row}</button>
+      ) : (
+        <div className="v3-approval-line">{row}</div>
+      )}
+      {shown ? (
+        <div className="v3-approval-line-body" data-testid="v3-turn-approval-body">
+          {approvals.map((approval) => (
+            <div key={approval.id} className="v3-approval-line-item">
+              {single ? null : <span className="v3-approval-line-item-status">{tt(statusOf(approval).key)} · {receiptTitle(approval, lang, tt)}</span>}
+              <ApprovalReasons approval={approval} lang={lang} />
+            </div>
+          ))}
+        </div>
+      ) : null}
     </div>
+  )
+}
+
+function ApprovalReasons({ approval, lang }: { approval: ApprovalReceiptRecord; lang: string }): JSX.Element {
+  const tt = useSessionText()
+  const reasons = reasonList(approval, lang)
+  return (
+    <>
+      {reasons.length ? (
+        <ul className="v3-approval-receipt-reasons">
+          {reasons.map((reason, index) => <li key={index}>{reason}</li>)}
+        </ul>
+      ) : null}
+      {approval.feedback ? <div className="v3-approval-receipt-feedback">{tt('approvalDeniedReason', { reason: approval.feedback })}</div> : null}
+    </>
   )
 }
 
@@ -59,14 +98,25 @@ export function ApprovalReceipt({ approval }: { approval: ApprovalReceiptRecord 
   const { lang } = useI18n()
   const status = statusOf(approval)
   const [fresh] = useState(() => claimFreshArrival('approval', approval.at))
+  const [open, setOpen] = useState(false)
+  const expandable = reasonList(approval, lang).length > 0
+  const head = (
+    <>
+      <CardStatus tone={status.tone} icon={<Icon name={status.icon} size={13} />}>{tt(status.key)}</CardStatus>
+      {approval.title ? <CardTitle className="v3-approval-receipt-title">{receiptTitle(approval, lang, tt)}</CardTitle> : null}
+      <CardMeta><CardTime at={approval.at} /></CardMeta>
+    </>
+  )
   return (
     <Card receipt padding="none" className="v3-approval-receipt" data-fresh={fresh ? '' : undefined} data-choice={approval.choice} data-reviewer={approval.reviewer} data-testid="v3-approval-receipt">
-      <CardHead className="v3-approval-receipt-head">
-        <CardStatus tone={status.tone} icon={<Icon name={status.icon} size={14} />}>{tt(status.key)}</CardStatus>
-        {approval.title ? <CardTitle className="v3-approval-receipt-title" title={receiptReasons(approval, lang)}>{receiptTitle(approval, lang, tt)}</CardTitle> : null}
-        <CardMeta><CardTime at={approval.at} /></CardMeta>
-      </CardHead>
-      {approval.feedback ? <div className="v3-approval-receipt-reason">{tt('approvalDeniedReason', { reason: approval.feedback })}</div> : null}
+      {expandable ? (
+        <CardSummary className="v3-approval-receipt-head" expanded={open} onPress={() => setOpen(!open)} title={tt('approvalViewDetails')}>{head}</CardSummary>
+      ) : (
+        <CardHead className="v3-approval-receipt-head">{head}</CardHead>
+      )}
+      {open ? (
+        <CardBody className="v3-approval-receipt-body" data-testid="v3-approval-receipt-body"><ApprovalReasons approval={approval} lang={lang} /></CardBody>
+      ) : approval.feedback ? <div className="v3-approval-receipt-reason">{tt('approvalDeniedReason', { reason: approval.feedback })}</div> : null}
     </Card>
   )
 }

@@ -59,6 +59,7 @@ function sanitizeEntry(raw: unknown): ApprovalReceipt | null {
   const reviewer = value.reviewer === 'model' ? 'model' : undefined
   const feedback = value.choice === 'deny' || reviewer ? normalizeApprovalFeedback(value.feedback) : undefined
   const reasons = reasonList(value.reasons)
+  const title = text(value.title)
   return {
     ...unknownFields(value, ENTRY_KEYS),
     id,
@@ -66,8 +67,8 @@ function sanitizeEntry(raw: unknown): ApprovalReceipt | null {
     ...(subagentId ? { subagentId } : {}),
     kind,
     tool: text(value.tool, 40),
-    title: text(value.title),
-    ...(reasons.length > 1 ? { reasons } : {}),
+    title,
+    ...(reasons.length > 1 || (reasons.length === 1 && reasons[0] !== title) ? { reasons } : {}),
     choice: value.choice,
     ...(feedback ? { feedback } : {}),
     ...(reviewer ? { reviewer } : {}),
@@ -85,7 +86,7 @@ export function approvalReceiptOf(request: ApprovalRequest, answer: ApprovalAnsw
     kind: request.kind,
     tool: request.tool,
     title: approvalHeadline(request),
-    ...(request.kind === 'danger' ? { reasons: request.reasons } : {}),
+    reasons: request.reasons,
     choice: answer.choice,
     feedback: answer.feedback,
     askedAt: request.createdAt,

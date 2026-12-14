@@ -84,6 +84,8 @@ async function run() {
     const first = store.record(asked, { choice: 'deny', feedback: '  路径不对 ' }, 3000)
     assert.equal(first.sessionId, 's1')
     assert.deepEqual(first.entries, [{ id: 'ap-1', toolCallId: 'c-1', kind: 'danger', tool: 'bash', title: '强制推送', choice: 'deny', feedback: '路径不对', askedAt: 1000, at: 3000 }])
+    const outside = store.record({ ...asked, sessionId: 's-outside', id: 'ap-out', toolCallId: 'c-out', kind: 'outside', title: 'Agent 想写入项目之外的位置', reasons: ['写入项目之外的路径：/x/y'] }, { choice: 'deny' }, 3200)
+    assert.deepEqual(outside.entries.at(-1).reasons, ['写入项目之外的路径：/x/y'], '项目外写入的回执保留具体路径，消息流里才能展开查看')
     const again = store.record(asked, { choice: 'deny', feedback: '路径不对' }, 3500)
     assert.equal(again.entries.length, 1, '同一审批只留一条回执')
     store.record({ ...asked, id: 'ap-2', toolCallId: 'c-2', subagentId: 'sa-1' }, { choice: 'once', feedback: '不该保存' }, 4000)

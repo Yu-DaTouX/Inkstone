@@ -220,6 +220,7 @@ const [ZH, EN] = defineLabels({
   subagentReviewAllowed: ['模型审阅放行', 'Allowed by model review'],
   subagentReviewDenied: ['模型审阅拦下', 'Blocked by model review'],
   approvalSummary: ['审批 {n} 次：允许 {ok} · 拒绝 {no}', '{n} approvals: {ok} allowed · {no} denied'],
+  approvalViewDetails: ['查看审批详情', 'View approval details'],
   turnWorked: ['已处理 {time}', 'Worked for {time}'],
   turnWorkedPlain: ['已处理', 'Worked'],
   processThinking1: ['1 段思考', '1 thought'],
