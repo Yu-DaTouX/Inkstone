@@ -16,6 +16,5 @@ export async function importSessionBundles(t: TFunc, filePaths: readonly string[
   }
   if (!last) return
   await store.refreshSessions()
-  store.notify('info', t('rail.importDone'))
   await store.switchSession(last)
 }

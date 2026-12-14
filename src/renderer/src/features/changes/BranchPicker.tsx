@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { ArrowLeft, Check, GitBranch, Plus } from '../../ui/icons'
-import { Button, ListBoxItem, MiddleTruncate, Notice, Select, Spinner, TextField, showToast } from '../../ui'
+import { Button, ListBoxItem, MiddleTruncate, Notice, Select, Spinner, TextField } from '../../ui'
 import { cx } from '../../ui/cx'
 import { CONTROL_ICON_SIZE } from '../../ui/sizes'
 import { Autocomplete, AutocompleteGroup, AutocompleteGroupLabel, AutocompleteInput, AutocompleteItem, AutocompleteList } from '../../ui-coss/autocomplete'
@@ -138,8 +138,7 @@ function BranchPickerBody({ cwd, onClose, onChanged, onShowFile }: { cwd: string
     return out
   }, [snapshot, repo?.branch, t])
 
-  const finish = (message: string): void => {
-    showToast(message, { tone: 'success' })
+  const finish = (): void => {
     onChanged?.()
     onClose()
   }
@@ -148,11 +147,11 @@ function BranchPickerBody({ cwd, onClose, onChanged, onShowFile }: { cwd: string
     if (option.block) return
     if (option.pick.kind === 'switch') {
       const res = await runner.run({ kind: 'switch-branch', branch: option.pick.branch })
-      if (res?.ok) finish(t('gitflow.done.switch', { branch: option.pick.branch }))
+      if (res?.ok) finish()
       return
     }
     const res = await runner.run({ kind: 'create-branch', branch: option.pick.branch, startPoint: option.pick.startPoint, checkout: true })
-    if (res?.ok) finish(t('gitflow.done.track', { branch: option.pick.branch, remote: option.pick.startPoint }))
+    if (res?.ok) finish()
   }
 
   const openCreate = (): void => {
@@ -171,7 +170,7 @@ function BranchPickerBody({ cwd, onClose, onChanged, onShowFile }: { cwd: string
     if (createBlocked) return
     const branch = name.trim()
     const res = await runner.run({ kind: 'create-branch', branch, startPoint: start === CURRENT_START ? null : start, checkout: true })
-    if (res?.ok) finish(t('gitflow.done.create', { branch }))
+    if (res?.ok) finish()
   }
 
   const failedFiles = runner.failure?.view.code === 'dirty-blocks-switch' ? runner.failure.view.files : []

@@ -997,9 +997,7 @@ export const useStore = create<Store>((rawSet, get) => {
         const cacheNow = get().sessionRuntimes
         const migratedDrafts = migratePathDraft(cacheNow, m.payload.sessionFile, m.payload.sessionId)
         set({ session: s.session ? keepRef(s.session, m.payload) : m.payload, runTail, ...(migratedDrafts !== cacheNow ? { sessionRuntimes: migratedDrafts } : {}) })
-        if (endedRun?.status === 'completed') {
-          set({ notices: pushNotice(get().notices, 'info', uiText('state.compact.done')) })
-        } else if (endedRun?.status === 'failed') {
+        if (endedRun?.status === 'failed') {
           set({ notices: pushNotice(get().notices, 'error', uiText('state.compact.failed', { error: compactionErrorText(uiText, endedRun.error) })) })
         }
         if (Array.isArray(m.payload.availableThinkingLevels)) {

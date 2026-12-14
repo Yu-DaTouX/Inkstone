@@ -144,7 +144,6 @@ export function createSessionListSlice({ set, get }: SliceContext): SessionListS
       return
     }
     if (get().manualTitles[sid]) await get().setManualTitle(sid, res.title)
-    set({ notices: pushNotice(get().notices, 'info', uiText('state.title.changed', { title: res.title })) })
   },
   deleteSession: async (path) => {
     const res = await piCall(() => window.yan.deleteSession(path))

@@ -3,7 +3,6 @@ import { uiText } from '../../i18n/ui-text'
 import { isCapabilityResponseStale } from '../capability-request'
 import { keepRef } from '../stable-ref'
 import { sessionRuntimeKey, updateSessionRuntime } from '../session-runtime'
-import { THINK_LABEL } from '../think-label'
 import type { Store } from '../store'
 import { trackSessionSetting } from '../session-setting-changes'
 import { runtimeForState, sessionActionTarget } from './runtime'
@@ -27,11 +26,6 @@ function readCommandUse(): Record<string, number> {
 let capabilityRequestSeq = 0
 
 let commandRequestSeq = 0
-
-function thinkLabelOf(level: string): string {
-  const key = THINK_LABEL[level]
-  return key ? uiText(key) : level
-}
 
 export type ModelSlice = Pick<Store, 'models' | 'thinkingLevels' | 'commands' | 'commandsAt' | 'authProviders' | 'commandUse' | 'autoRetryEnabled' | 'loadAuthProviders' | 'reloadModels' | 'reloadCommands' | 'markCommandUsed' | 'setModel' | 'setThinking' | 'setAutoCompaction' | 'setAutoRetry' | 'setSteeringMode' | 'setFollowUpMode' | 'abortRetry' | 'cycleModel' | 'cycleModelBack' | 'cycleThinking'>
 
@@ -206,39 +200,21 @@ export function createModelSlice({ set, get }: SliceContext): ModelSlice {
     if (!target) return
     const res = await piCall(() => window.yan.cycleModel(target.expected))
     if (!target.current()) return
-    if (!res.ok) {
-      set({ notices: pushNotice(get().notices, 'info', res.error ?? uiText('state.error.cannotSwitchModel')) })
-      return
-    }
-    if (res.to) {
-      set({ notices: pushNotice(get().notices, 'info', uiText('state.model.switched', { model: res.to })) })
-    }
+    if (!res.ok) set({ notices: pushNotice(get().notices, 'info', res.error ?? uiText('state.error.cannotSwitchModel')) })
   },
   cycleModelBack: async () => {
     const target = await sessionActionTarget(get)
     if (!target) return
     const res = await piCall(() => window.yan.cycleModelBack(target.expected))
     if (!target.current()) return
-    if (!res.ok) {
-      set({ notices: pushNotice(get().notices, 'info', res.error ?? uiText('state.error.cannotSwitchModel')) })
-      return
-    }
-    if (res.to) {
-      set({ notices: pushNotice(get().notices, 'info', uiText('state.model.switched', { model: res.to })) })
-    }
+    if (!res.ok) set({ notices: pushNotice(get().notices, 'info', res.error ?? uiText('state.error.cannotSwitchModel')) })
   },
   cycleThinking: async () => {
     const target = await sessionActionTarget(get)
     if (!target) return
     const res = await piCall(() => window.yan.cycleThinking(target.expected))
     if (!target.current()) return
-    if (!res.ok) {
-      set({ notices: pushNotice(get().notices, 'info', res.error ?? uiText('state.error.cannotSwitchThinking')) })
-      return
-    }
-    if (res.to) {
-      set({ notices: pushNotice(get().notices, 'info', uiText('state.thinking.switched', { level: thinkLabelOf(res.to) })) })
-    }
+    if (!res.ok) set({ notices: pushNotice(get().notices, 'info', res.error ?? uiText('state.error.cannotSwitchThinking')) })
   },
   }
 }

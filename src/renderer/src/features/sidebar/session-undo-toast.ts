@@ -64,7 +64,6 @@ async function undoDelete(ticket: SessionUndoTicket, t: TFunc): Promise<void> {
     offerUndo(ticket, t('sidebar.undo.failed', { error: res.error ?? t('state.error.restoreFailed') }), t, 'danger')
     return
   }
-  showToast(t('sidebar.undo.restored', { name: ticket.title }), { tone: 'success', timeout: 2500 })
   if (sameSessionPathLoose(viewingSessionPath(), ticket.path)) await useStore.getState().switchSession(ticket.path)
 }
 

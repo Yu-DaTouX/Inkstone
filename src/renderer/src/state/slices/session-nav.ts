@@ -371,7 +371,6 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
     }
     await get().refreshSessions()
     if (res.path && target?.current()) await get().switchSession(res.path)
-    get().notify('info', uiText('state.clone.done'))
   },
   exportHtml: async (outputPath) => {
     const target = await sessionActionTarget(get)

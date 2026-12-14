@@ -201,7 +201,6 @@ function AddProjectBody({ isOpen }: { isOpen: boolean }): ReactElement {
     useStore.setState({ settings })
     const project = settings.projects.find((item) => item.id === projectId) ?? settings.projects.find((item) => item.cwd === cwd)
     setOpen(false)
-    store.notify('info', t('project.add.done', { name: project?.name || cwd.split(/[\\/]/).pop() || cwd }))
     if (trusted === false) store.notify('info', t('project.add.untrusted'))
     useUiV3.getState().navigate({ name: 'chat' })
     await store.newSession({ cwd, projectId: project?.id, scope: 'project' })
