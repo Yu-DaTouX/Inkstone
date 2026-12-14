@@ -34,7 +34,7 @@ jobs:
     env:
       PI_VERSION: '1.10.0'
       PI_FORK_REPO: 'Yu-DaTouX/pi'
-      PI_FORK_REF: 'abe1c0414c295db8cceb054b7c45b50f8ec9cc05'
+      PI_FORK_REF: '9675a9ecddd9e792f07a219bdaed86ea402c4bed'
     defaults:
       run:
         shell: bash
