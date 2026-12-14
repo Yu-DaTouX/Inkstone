@@ -28,6 +28,7 @@ import { deleteSessionChain } from '../session-delete'
 import { closeBrowserForSessions } from '../session-browser-cleanup'
 import { isolationCwdKey } from '../session-isolation'
 import { pick } from '../../shared/ui-lang'
+import type { WorktreeSetupInfo } from '../../shared/worktree-setup'
 
 export interface SelectedSessionTarget {
   sessionFile?: string
@@ -224,12 +225,21 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
       : (target?.projectId ?? (target?.scope === 'pending' ? undefined : host.projectIdForCwd(settings, cwdResult.cwd)))
     const scope = target?.scope ?? (projectId ? 'project' : 'global')
     let cwd = cwdResult.cwd
+    let worktree: WorktreeSetupInfo | undefined
     if (target?.worktree === true) {
       const opened = await host.openSessionWorktree(cwd)
       if (!opened.ok) return opened
       cwd = opened.cwd
+      worktree = {
+        branch: opened.branch,
+        ...(opened.baseBranch ? { baseBranch: opened.baseBranch } : {}),
+        path: opened.cwd,
+        steps: opened.timings ? [{ key: 'repo', ms: opened.timings.repoMs }, { key: 'checkout', ms: opened.timings.checkoutMs }] : []
+      }
     }
+    const startAt = performance.now()
     const res = await host.runners()!.select({ cwd, projectId, scope, ...(target?.activate === false ? { activate: false } : {}) })
+    if (worktree) worktree.steps.push({ key: 'start', ms: Math.round(performance.now() - startAt) })
     await host.rememberRunnerSession(res, { cwd, projectId, scope })
     if (res.ok && res.id) void host.pushRunnerSnapshot(res.id)
     host.pushRunners()
@@ -239,7 +249,8 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
           id: res.id,
           runId: res.runId,
           sessionId: res.sessionId,
-          generation: res.generation
+          generation: res.generation,
+          ...(worktree ? { worktree } : {})
         }
       : { ok: false, error: res.error }
   })

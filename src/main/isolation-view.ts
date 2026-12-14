@@ -37,12 +37,20 @@ export interface IsolationViewPort {
   store?: AutoIsolationStore
 }
 
+export interface OpenedWorktree {
+  ok: true
+  cwd: string
+  branch: string
+  baseBranch?: string
+  timings?: { repoMs: number; checkoutMs: number }
+}
+
 export interface IsolationView {
   of(cwd: string): IsolationViewEntry | undefined
   initialize(): Promise<void>
   scheduleRefresh(): void
   discardUnused(): Promise<void>
-  openWorktree(cwd: string): Promise<{ ok: true; cwd: string; branch: string } | { ok: false; error: string }>
+  openWorktree(cwd: string): Promise<OpenedWorktree | { ok: false; error: string }>
   worktrees(): Promise<{ cwd: string; branch: string }[]>
   recordFor(cwd: string): Promise<AutoIsolationRecord | null>
   bindSession(cwd: string, sessionId: string): Promise<void>
@@ -144,7 +152,7 @@ export function createIsolationView(port: IsolationViewPort): IsolationView {
       await store.add(outcome.record).catch(() => undefined)
       const target = isolatedSessionCwd(outcome.record)
       setView(target, { state: 'waiting', branch: outcome.record.branch })
-      return { ok: true, cwd: target, branch: outcome.record.branch }
+      return { ok: true, cwd: target, branch: outcome.record.branch, baseBranch: outcome.record.baseBranch, timings: outcome.timings }
     },
     worktrees: async () => (await store.all()).map((record) => ({ cwd: isolatedSessionCwd(record), branch: record.branch })),
     recordFor: (cwd) => store.byWorktree(cwd),

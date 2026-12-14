@@ -4,6 +4,7 @@ import type { SessionChainStore } from './session-chain-service'
 import type { readChainMessages } from './session-history'
 import type { getSettings } from './settings'
 import type { MainPush } from '../shared/ipc'
+import type { OpenedWorktree } from './isolation-view'
 
 export interface SessionHost {
   runners(): RunnerRegistry | null
@@ -19,7 +20,7 @@ export interface SessionHost {
     result: { ok: boolean; id?: string; sessionId?: string },
     target: { sessionFile?: string; projectId?: string; scope?: 'global' | 'project' | 'pending'; cwd: string }
   ): Promise<void>
-  openSessionWorktree(cwd: string): Promise<{ ok: true; cwd: string; branch: string } | { ok: false; error: string }>
+  openSessionWorktree(cwd: string): Promise<OpenedWorktree | { ok: false; error: string }>
   sessionWorktrees?(): Promise<{ cwd: string; branch: string }[]>
   readHistoryWithArtifacts(sessionFile: string, liveRunId?: string): ReturnType<typeof readChainMessages>
   readHistoryTail?(sessionFile: string): ReturnType<typeof readChainMessages>

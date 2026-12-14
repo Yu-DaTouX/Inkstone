@@ -23,7 +23,7 @@ export interface AutoIsolationRecord {
 }
 
 export type IsolationOutcome =
-  | { ok: true; record: AutoIsolationRecord }
+  | { ok: true; record: AutoIsolationRecord; timings: { repoMs: number; checkoutMs: number } }
   | { ok: false; reason: string }
 
 export type PendingChanges =
@@ -180,6 +180,7 @@ export async function isolateCwdForConflict(
   options: { sessionId?: string; now?: Date } = {}
 ): Promise<IsolationOutcome> {
   const dir = resolve(cwd)
+  const startedAt = performance.now()
   const repo = await resolveRepo(dir)
   if (!repo) {
     return { ok: false, reason: pick('这个文件夹不是 Git 仓库，开不了工作树', 'This folder is not a Git repository, so a worktree cannot be opened') }
@@ -190,6 +191,7 @@ export async function isolateCwdForConflict(
   }
 
   const branch = autoIsolationBranch(options.now ?? new Date())
+  const checkoutAt = performance.now()
   const created = await createWorktree({
     cwd: repo.root,
     branch,
@@ -200,6 +202,7 @@ export async function isolateCwdForConflict(
   if (!created.ok || !created.path) {
     return { ok: false, reason: created.failure?.message ?? pick('创建工作树失败', 'Failed to create worktree') }
   }
+  const timings = { repoMs: Math.round(checkoutAt - startedAt), checkoutMs: Math.round(performance.now() - checkoutAt) }
 
   const record: AutoIsolationRecord = {
     worktree: created.path,
@@ -211,7 +214,7 @@ export async function isolateCwdForConflict(
     createdAt: Date.now()
   }
   await mkdir(isolatedSessionCwd(record), { recursive: true }).catch(() => undefined)
-  return { ok: true, record }
+  return { ok: true, record, timings }
 }
 
 async function changedFiles(worktree: string): Promise<number | null> {

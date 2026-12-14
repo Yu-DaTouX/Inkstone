@@ -131,7 +131,7 @@ export function useComposerSubmitAdapter(ports: ComposerSubmitPorts): ComposerSu
           })
           return
         }
-        const moved: WorktreeOutcome = roundRunning ? { kind: 'none' } : await materializeWorktreeIntent(t)
+        const moved: WorktreeOutcome = roundRunning ? { kind: 'none' } : await materializeWorktreeIntent()
         if (moved.kind === 'failed') return
         const worktree = moved.kind === 'created' ? moved : null
         if (worktree) identity = worktree.identity

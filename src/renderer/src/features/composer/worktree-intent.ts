@@ -2,7 +2,6 @@ import { create } from 'zustand'
 import { ANTIGRAVITY_PROVIDER } from '../../../../shared/antigravity'
 import type { ExpectedRuntimeOwner, SessionState } from '../../../../shared/ipc'
 import { pick } from '../../../../shared/ui-lang'
-import type { HostT } from '../../lib/host-actions'
 import { composerDraftForView, composerDraftKey, composerSubmitIdentity, type ComposerSubmitIdentity } from '../../state/composer-recovery'
 import { sessionSettingsPending, sessionSettingsSettled } from '../../state/session-setting-changes'
 import { expectedRuntimeFor } from '../../state/slices/runtime'
@@ -123,7 +122,7 @@ async function applySelection(owner: ExpectedRuntimeOwner, selection: InheritedS
   }
 }
 
-export async function materializeWorktreeIntent(t: HostT): Promise<WorktreeOutcome> {
+export async function materializeWorktreeIntent(): Promise<WorktreeOutcome> {
   const viewed = useStore.getState().activeRunnerId
   if (sessionSettingsPending(viewed)) {
     await sessionSettingsSettled(viewed)
@@ -209,7 +208,6 @@ export async function materializeWorktreeIntent(t: HostT): Promise<WorktreeOutco
       saveDraft(nextKey, { text: '', attachments: [] })
       useStore.getState().setSessionDraft('', nextKey)
     }
-    void announce(t, runId)
     const draftKey = expected.sessionId || `run:${runId}`
     return {
       kind: 'created',
@@ -228,16 +226,4 @@ export function isCreatedWorktreeView(created: { runId?: string; sessionId?: str
   const s = useStore.getState()
   return !s.peekedPath && !s.peekedSessionId && !!created.runId && s.activeRunnerId === created.runId &&
     (!s.session?.sessionId || !created.sessionId || s.session.sessionId === created.sessionId)
-}
-
-async function announce(t: HostT, runId: string | undefined): Promise<void> {
-  let branch = ''
-  for (let attempt = 0; attempt < 20 && !branch; attempt++) {
-    await useStore.getState().syncRunners()
-    const state = useStore.getState()
-    const target = runId ?? state.activeRunnerId
-    branch = state.runners.find((item) => (item.runId ?? item.id) === target)?.isolationBranch ?? ''
-    if (!branch) await new Promise((resolve) => setTimeout(resolve, 150))
-  }
-  useStore.getState().notify('info', t('composer.worktree.created', { branch }).trim())
 }

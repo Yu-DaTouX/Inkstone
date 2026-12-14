@@ -5,6 +5,7 @@ import { beginSessionSwitch as markSessionSwitch, endSessionSwitch as unmarkSess
 import { mergePeekedHistory, restorePreviewText } from '../session-message-merge'
 import { migratePathDraft } from '../session-runtime'
 import { sameSessionFile } from '../view-identity'
+import { rememberWorktreeSetup } from '../worktree-setups'
 import { discardPendingMessagePatches, type Store } from '../store'
 import {
   EMPTY_QUEUE,
@@ -81,6 +82,7 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
     try {
     if (get().switchLoading) set({ switchLoading: false })
     const res = await piCall(() => window.yan.newSession(target))
+    if (res.ok && res.worktree && res.sessionId) rememberWorktreeSetup(res.sessionId, res.worktree)
     if (gate !== nav.gate) {
       return res.ok
         ? { ok: true, sessionId: res.sessionId ?? undefined, runId: res.runId ?? res.id }

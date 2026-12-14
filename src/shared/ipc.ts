@@ -5,6 +5,7 @@ import type { FileNameSearchRequest, FileNameSearchResult } from './file-name-se
 import type { HtmlArtifactPreviewResult } from './html-artifact-preview'
 import type { HtmlEditPatch } from './html-edit-patch'
 import type { ViewResyncRequest } from './view-resync'
+import type { WorktreeSetupInfo } from './worktree-setup'
 import type { ArtifactLibraryResult, SaveInlineArtifactInput, SaveInlineArtifactResult } from './artifact-library'
 import type { McpSettingsMutation, McpSettingsResult, McpSettingsSnapshot } from './mcp-settings'
 
@@ -1552,6 +1553,7 @@ export interface YanBridge {
     runId?: string
     sessionId?: string
     generation?: number
+    worktree?: WorktreeSetupInfo
   }>
   switchSession(path: string): Promise<{ ok: boolean; error?: string }>
   moveSession(sessionId: string, projectId: string | null, cwd?: string): Promise<{

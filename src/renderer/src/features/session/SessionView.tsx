@@ -1,5 +1,5 @@
 import { uiText } from '../../i18n/ui-text'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { VList, type VListHandle } from 'virtua'
 import { useT } from '../../i18n'
 import { streamingMessageId, useStore } from '../../state/store'
@@ -22,6 +22,7 @@ import { sameViewPath, sessionViewIdentity, viewMatchesProjectedSession } from '
 import { useSessionViewSource, type SessionPaneBinding, type SessionViewSource } from './session-view-source'
 import { TurnScopeContext } from './turn-scope'
 import { V3EmptyState } from './V3EmptyState'
+import { WorktreeSetupCard } from './WorktreeSetupCard'
 import { PeerEmpty, SwitchSkeleton } from './SessionPlaceholders'
 import { RewindDialogV3 } from './RewindDialogV3'
 import {
@@ -1276,16 +1277,22 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
             ) : (
               <div key={`${identity}|${turnKey(item.id)}`} data-row={index} className={`v3-stream-row${index === 0 ? ' v3-stream-row--head' : ''}${index === frame.renderTurns.length - 1 ? ' v3-stream-row--tail' : ''}`}>
                 {isPending(item) ? <PendingRunNotice /> : <TurnView turn={item} toolTarget={locatedTool?.identity === identity && locatedTool.turnId === item.id ? locatedTool : null} sessionId={view.sessionId} rewindOwner={rewindOwner} branchPager={frame.branchPager} subagentScope={frame.subagentScope} readOnly={readOnly} streaming={item.kind === 'assistant' && item.streaming} tail={item === frame.renderTurns.at(-1)} answer={frame.answers.get(item.id)} outcome={frame.outcomes.get(item.id)} />}
+                {index === 0 && !isPending(item) && item.kind === 'user' ? <WorktreeSetupCard sessionId={view.sessionId} /> : null}
               </div>
             )}
           </VList>
         ) : (
           <div className="v3-stream" data-align-end={turns.length > 0 ? '' : undefined} ref={setStreamNode} onScroll={onScroll}>
             <div className="v3-stream-inner">
-              {turns.length === 0 ? (readOnly ? <PeerEmpty running={!!(session?.isAgentRunning || session?.isStreaming)} /> : switchLoading ? <SwitchSkeleton label={t('chat.switchLoading')} /> : <V3EmptyState key={view.sessionId || identity} />) : renderTurns.map((item) =>
+              {turns.length === 0 ? (readOnly ? <PeerEmpty running={!!(session?.isAgentRunning || session?.isStreaming)} /> : switchLoading ? <SwitchSkeleton label={t('chat.switchLoading')} /> : <V3EmptyState key={view.sessionId || identity} />) : renderTurns.map((item, index) =>
                 isPending(item)
                   ? <PendingRunNotice key={`${identity}|${turnKey(item.id)}`} />
-                  : <TurnView key={`${identity}|${turnKey(item.id)}`} turn={item} toolTarget={locatedTool?.identity === identity && locatedTool.turnId === item.id ? locatedTool : null} sessionId={view.sessionId} rewindOwner={rewindOwner} branchPager={frame.branchPager} subagentScope={frame.subagentScope} readOnly={readOnly} streaming={item.kind === 'assistant' && item.streaming} tail={item === frame.renderTurns.at(-1)} answer={frame.answers.get(item.id)} outcome={frame.outcomes.get(item.id)} />
+                  : (
+                    <Fragment key={`${identity}|${turnKey(item.id)}`}>
+                      <TurnView turn={item} toolTarget={locatedTool?.identity === identity && locatedTool.turnId === item.id ? locatedTool : null} sessionId={view.sessionId} rewindOwner={rewindOwner} branchPager={frame.branchPager} subagentScope={frame.subagentScope} readOnly={readOnly} streaming={item.kind === 'assistant' && item.streaming} tail={item === frame.renderTurns.at(-1)} answer={frame.answers.get(item.id)} outcome={frame.outcomes.get(item.id)} />
+                      {index === 0 && item.kind === 'user' ? <WorktreeSetupCard sessionId={view.sessionId} /> : null}
+                    </Fragment>
+                  )
               )}
             </div>
           </div>
