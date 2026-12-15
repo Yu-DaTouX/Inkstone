@@ -65,6 +65,7 @@ export interface Presence {
 }
 
 export function usePresence(open: boolean, { animate = true, exit = 'base' }: { animate?: boolean; exit?: MotionDuration | number } = {}): Presence {
+  'use no memo' // 渲染期读动效暂停状态，编译器缓存会把暂停时算出的“跳过退场”一直沿用
   const reduced = useReducedMotion()
   const allowed = animate && !reduced
   const [state, setState] = useState<PresenceState>(open ? 'open' : 'closed')

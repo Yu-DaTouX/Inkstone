@@ -1,10 +1,3 @@
-/* 会话栏开合用这个系数逐帧过渡，消息列和输入框跟着会话栏的可见边缘让位；只过渡系数，拖宽会话栏时预留仍立即跟上 */
-@property --bar-open {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0;
-}
-
 @layer features {
   .v3-root {
     --v3-win-button: 40px;
@@ -97,30 +90,15 @@
   .v3-chat[data-outline] {
     --outline-on: 1;
   }
-  .v3-chat {
-    transition: --bar-open var(--panel-dur, var(--dur-sheet)) var(--ease-inout);
-  }
   .v3-chat[data-bar-reserve] {
-    --bar-open: 1;
+    --bar-reserve: calc(var(--size-tiles) + var(--s-16));
   }
-  .v3-chat[data-single] {
-    --bar-reserve: calc((var(--size-tiles) + var(--s-16)) * var(--bar-open));
+  .v3-chat[data-bar-reserve]:not([data-single]) {
+    --bar-reserve: 0px;
   }
-  .v3-chat:not([data-single]) > .v3-split {
-    margin-right: calc((var(--size-tiles) + var(--s-12) * 2) * var(--bar-open));
-  }
-  /* 分隔线在会话栏可见部分之内时淡掉：系数过半前它还落在会话栏底下，过半后才移到会话栏左边 */
-  .v3-chat[data-sessionbar]:not([data-single]) > .v3-split {
-    border-right: 1px solid color-mix(in srgb, var(--line) calc(clamp(0, (var(--bar-open) - 0.5) * 2, 1) * 100%), transparent);
-  }
-  :root:is([data-reduce-motion='true'], [data-motion-hold], [data-rp-dragging], [data-splitter-dragging]) .v3-chat,
-  .v3-chat:has(> .v3-sessionbar[data-no-enter]) {
-    transition: none;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .v3-chat {
-      transition: none;
-    }
+  .v3-chat[data-bar-reserve]:not([data-single]) > .v3-split {
+    margin-right: calc(var(--size-tiles) + var(--s-12) * 2);
+    border-right: 1px solid var(--line);
   }
   .v3-sessionbar {
     position: absolute;
@@ -143,7 +121,11 @@
     pointer-events: none;
     animation: v3-sessionbar-close var(--panel-dur, var(--dur-sheet)) var(--ease-inout) forwards;
   }
+  /* 两端都写成 inset：从 none 过渡无法插值，会在中点一下子跳变 */
   @keyframes v3-sessionbar-close {
+    from {
+      clip-path: inset(0 0 0 0);
+    }
     to {
       clip-path: inset(0 0 0 100%);
     }
@@ -151,6 +133,9 @@
   @keyframes v3-sessionbar-open {
     from {
       clip-path: inset(0 0 0 100%);
+    }
+    to {
+      clip-path: inset(0 0 0 0);
     }
   }
   .v3-tiles-resizer.ui-splitter {

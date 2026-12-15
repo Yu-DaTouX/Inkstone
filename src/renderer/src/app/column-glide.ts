@@ -91,25 +91,16 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
       }
     }
     sync(false)
-    // 侧栏开合期间消息区宽度逐帧跟着侧栏变，列本身就在走，再补位移会和布局叠加；上一次量到的位置也已过时，属性变化同样不补
-    const sliding = (): boolean => document.documentElement.dataset.sidebarSliding !== undefined
-    const resize = new ResizeObserver(() => sync(!sliding()))
+    // 侧栏开合期间消息区宽度逐帧跟着侧栏变，列本身就在走，再补位移会和布局叠加；属性变化（会话栏预留等）照常滑
+    const resize = new ResizeObserver(() => sync(document.documentElement.dataset.sidebarSliding === undefined))
     resize.observe(chat)
-    const attributes = new MutationObserver(() => sync(!sliding()))
+    const attributes = new MutationObserver(() => sync(true))
     attributes.observe(chat, { attributes: true, attributeFilter: ['style', 'data-bar-reserve', 'data-sessionbar', 'data-outline', 'data-single'] })
     const children = new MutationObserver((records) => {
       if (structural(records)) record()
     })
     children.observe(chat, { childList: true, subtree: true })
-    // 会话栏预留是逐帧过渡，属性变化那一刻量到的还是起点；过渡结束再记一次终点，下次补位才从对的位置算
-    const settled = (event: TransitionEvent): void => {
-      if (event.target === chat && event.propertyName === '--bar-open') sync(false)
-    }
-    chat.addEventListener('transitionend', settled)
-    chat.addEventListener('transitioncancel', settled)
     return () => {
-      chat.removeEventListener('transitionend', settled)
-      chat.removeEventListener('transitioncancel', settled)
       resize.disconnect()
       attributes.disconnect()
       children.disconnect()
