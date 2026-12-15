@@ -1,4 +1,5 @@
 import { useEffect, type RefObject } from 'react'
+import { freezeOffscreenProse } from './prose-freeze'
 
 const TARGETS = '.v3-stream > :first-child, .v3-composer > :first-child, .v3-sessionbar'
 const MIN_SHIFT = 8
@@ -103,15 +104,39 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
       if (structural(records)) record()
     })
     children.observe(chat, { childList: true, subtree: true })
+    // 开合期间在根上挂标记，消息流据此让屏外段落跳过逐帧重排；中途反向时先取消再起新过渡，以仍在跑的过渡为准
+    const root = document.documentElement
+    const barRunning = (): boolean => chat.getAnimations().some((animation) => animation instanceof CSSTransition && animation.transitionProperty === '--bar-open' && animation.playState === 'running')
+    const started = (event: TransitionEvent): void => {
+      if (event.target === chat && event.propertyName === '--bar-open') root.dataset.barSliding = ''
+    }
     // 会话栏预留是逐帧过渡，属性变化那一刻量到的还是起点；过渡结束再记一次终点，下次补位才从对的位置算
     const settled = (event: TransitionEvent): void => {
-      if (event.target === chat && event.propertyName === '--bar-open') sync(false)
+      if (event.target !== chat || event.propertyName !== '--bar-open') return
+      if (!barRunning()) delete root.dataset.barSliding
+      sync(false)
     }
+    let thaw: (() => void) | null = null
+    const freeze = new MutationObserver(() => {
+      const moving = root.dataset.sidebarSliding !== undefined || root.dataset.barSliding !== undefined
+      const stream = chat.querySelector<HTMLElement>('.v3-stream')
+      if (moving && !thaw && stream) thaw = freezeOffscreenProse(stream)
+      else if (!moving && thaw) {
+        thaw()
+        thaw = null
+      }
+    })
+    freeze.observe(root, { attributes: true, attributeFilter: ['data-sidebar-sliding', 'data-bar-sliding'] })
+    chat.addEventListener('transitionrun', started)
     chat.addEventListener('transitionend', settled)
     chat.addEventListener('transitioncancel', settled)
     return () => {
+      chat.removeEventListener('transitionrun', started)
       chat.removeEventListener('transitionend', settled)
       chat.removeEventListener('transitioncancel', settled)
+      delete root.dataset.barSliding
+      freeze.disconnect()
+      thaw?.()
       resize.disconnect()
       attributes.disconnect()
       children.disconnect()
