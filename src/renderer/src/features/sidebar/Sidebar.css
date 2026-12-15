@@ -14,10 +14,10 @@
     color: var(--fg);
   }
 
-  /* 时长与缓动须与 column-glide.ts 的消息列滑动一致，两边才同时起止 */
+  /* 外边距与位移同一条曲线：侧栏占位和可见右缘逐帧重合，消息区与输入框跟着侧栏边缘走，不再靠 column-glide 补位（会被滚动区裁掉） */
   .v3-side {
     overflow: hidden;
-    transition: transform var(--panel-dur, var(--dur-sheet)) var(--ease-inout), visibility 0s;
+    transition: transform var(--panel-dur, var(--dur-sheet)) var(--ease-inout), margin-right var(--panel-dur, var(--dur-sheet)) var(--ease-inout), visibility 0s;
   }
   .v3-side > * { min-width: var(--side-panel-w); }
 
@@ -91,13 +91,12 @@
   @media (prefers-reduced-transparency: no-preference) and (prefers-reduced-motion: reduce) {
     :root[data-material] .v3-root[data-narrow='0']::after { transition: none; }
   }
-  /* 负外边距让出布局，宽度不变：消息列当帧就按新宽度起滑，侧栏连同背景整块滑出，不被裁掉 */
   .v3-root[data-narrow='0'][data-side='closed'] .v3-side {
     margin-right: calc(-1 * var(--side-panel-w));
     transform: translateX(-100%);
     visibility: hidden;
     pointer-events: none;
-    transition: transform var(--panel-dur, var(--dur-sheet)) var(--ease-inout), visibility 0s linear var(--panel-dur, var(--dur-sheet));
+    transition: transform var(--panel-dur, var(--dur-sheet)) var(--ease-inout), margin-right var(--panel-dur, var(--dur-sheet)) var(--ease-inout), visibility 0s linear var(--panel-dur, var(--dur-sheet));
   }
   @media (prefers-reduced-motion: reduce) {
     .v3-side, .v3-root[data-narrow='0'][data-side='closed'] .v3-side { transition: none; }
