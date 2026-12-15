@@ -1,3 +1,10 @@
+/* 会话栏开合用这个系数逐帧过渡，消息列和输入框跟着会话栏的可见边缘让位；只过渡系数，拖宽会话栏时预留仍立即跟上 */
+@property --bar-open {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
 @layer features {
   .v3-root {
     --v3-win-button: 40px;
@@ -90,15 +97,29 @@
   .v3-chat[data-outline] {
     --outline-on: 1;
   }
-  .v3-chat[data-bar-reserve] {
-    --bar-reserve: calc(var(--size-tiles) + var(--s-16));
+  .v3-chat {
+    transition: --bar-open var(--panel-dur, var(--dur-sheet)) var(--ease-inout);
   }
-  .v3-chat[data-bar-reserve]:not([data-single]) {
-    --bar-reserve: 0px;
+  .v3-chat[data-bar-reserve] {
+    --bar-open: 1;
+  }
+  .v3-chat[data-single] {
+    --bar-reserve: calc((var(--size-tiles) + var(--s-16)) * var(--bar-open));
+  }
+  .v3-chat:not([data-single]) > .v3-split {
+    margin-right: calc((var(--size-tiles) + var(--s-12) * 2) * var(--bar-open));
   }
   .v3-chat[data-bar-reserve]:not([data-single]) > .v3-split {
-    margin-right: calc(var(--size-tiles) + var(--s-12) * 2);
     border-right: 1px solid var(--line);
+  }
+  :root:is([data-reduce-motion='true'], [data-motion-hold], [data-rp-dragging], [data-splitter-dragging], [data-sidebar-sliding]) .v3-chat,
+  .v3-chat:has(> .v3-sessionbar[data-no-enter]) {
+    transition: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .v3-chat {
+      transition: none;
+    }
   }
   .v3-sessionbar {
     position: absolute;

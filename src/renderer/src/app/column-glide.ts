@@ -100,7 +100,15 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
       if (structural(records)) record()
     })
     children.observe(chat, { childList: true, subtree: true })
+    // 会话栏预留是逐帧过渡，属性变化那一刻量到的还是起点；过渡结束再记一次终点，下次补位才从对的位置算
+    const settled = (event: TransitionEvent): void => {
+      if (event.target === chat && event.propertyName === '--bar-open') sync(false)
+    }
+    chat.addEventListener('transitionend', settled)
+    chat.addEventListener('transitioncancel', settled)
     return () => {
+      chat.removeEventListener('transitionend', settled)
+      chat.removeEventListener('transitioncancel', settled)
       resize.disconnect()
       attributes.disconnect()
       children.disconnect()
