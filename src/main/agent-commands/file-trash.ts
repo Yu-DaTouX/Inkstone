@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { CapabilityCommandError, type CapabilityCommandResult } from '../capability-server'
 import { getSettings } from '../settings'
 import { YAN_DIR } from '../paths'
+import { DENIED_ACTION_GUIDANCE, DENIED_WITH_FEEDBACK_GUIDANCE } from '../../shared/approval'
 import type { DangerConfirmHost } from './danger-confirm'
 
 export interface FileTrashHost extends DangerConfirmHost {
@@ -47,7 +48,7 @@ export async function runFileTrashCommand(host: FileTrashHost, params: Record<st
         signal
       })
       if (answer?.decision !== 'allow') {
-        throw new CapabilityCommandError('trash_outside_denied', answer?.feedback ?? '没有得到目录外操作的确认，未移动到回收站')
+        throw new CapabilityCommandError('trash_outside_denied', answer?.feedback ? `${answer.feedback}。${DENIED_WITH_FEEDBACK_GUIDANCE}` : `没有得到目录外操作的确认，未移动到回收站。${DENIED_ACTION_GUIDANCE}`)
       }
     }
   }

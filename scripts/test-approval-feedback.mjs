@@ -28,14 +28,14 @@ async function run() {
     assert.equal(approval.denyFeedbackNote('   '), '')
     assert.equal(
       approval.denyFeedbackNote('请不要删除 build 目录'),
-      '用户拒绝了这次操作，并给出理由：请不要删除 build 目录。请按这个理由调整做法后再试'
+      '用户拒绝了这次操作，并给出理由：请不要删除 build 目录。按这个理由调整做法；不要原样重试，也不要换途径绕过拒绝。'
     )
 
     assert.equal(approval.withDenyFeedback('用户拒绝移动，继续在当前文件夹工作。', undefined), '用户拒绝移动，继续在当前文件夹工作。')
     assert.equal(approval.withDenyFeedback('用户拒绝移动，继续在当前文件夹工作。', '  '), '用户拒绝移动，继续在当前文件夹工作。')
     assert.equal(
       approval.withDenyFeedback('用户拒绝移动，继续在当前文件夹工作。', '先看日志'),
-      '用户拒绝移动，继续在当前文件夹工作。 用户拒绝了这次操作，并给出理由：先看日志。请按这个理由调整做法后再试'
+      '用户拒绝移动，继续在当前文件夹工作。 用户拒绝了这次操作，并给出理由：先看日志。按这个理由调整做法；不要原样重试，也不要换途径绕过拒绝。'
     )
 
     assert.deepEqual(consent.consentFeedbackSummary('allow', '不该出现'), {})
@@ -43,12 +43,12 @@ async function run() {
     assert.deepEqual(consent.consentFeedbackSummary('deny', '   '), {})
     assert.deepEqual(consent.consentFeedbackSummary('deny', ' 换个模型 '), {
       feedback: '换个模型',
-      message: '用户拒绝了这次操作，并给出理由：换个模型。请按这个理由调整做法后再试'
+      message: '用户拒绝了这次操作，并给出理由：换个模型。按这个理由调整做法；不要原样重试，也不要换途径绕过拒绝。'
     })
 
     const deniedNote = approval.denyFeedbackNote('理由')
-    assert.equal(deniedNote.includes('请按这个理由调整做法后再试'), true)
-    assert.equal(deniedNote.endsWith('。请按这个理由调整做法后再试'), true)
+    assert.equal(deniedNote.includes('按这个理由调整做法'), true)
+    assert.equal(deniedNote.endsWith('也不要换途径绕过拒绝。'), true)
 
     assert.equal(typeof move.movedSessionContinuationPrompt, 'function')
 

@@ -1,6 +1,6 @@
 # 工作流：用脚本编排子 Agent
 
-把 JS 编排脚本存为文件后执行 `yan workflow run --file .tmp/run.js [--args '{...}']`，宿主后台运行并在结束时返回 `return` 值（不 sleep 轮询；管理命令：`get` / `pause` / `stop` / `resume`）。先自己侦察出具体文件/清单再扇出。
+把 JS 编排脚本存为文件后执行 `yan workflow run --file .tmp/run.js [--args '{...}']`，宿主后台运行，成功时通知 `return` 值，失败时通知错误；主动 `stop` 不发完成通知。不要 sleep 或轮询；继续做不依赖它的事，或结束本轮。先查清文件或任务清单再并行派发。
 
 ## 语法与最小示例
 
@@ -46,7 +46,7 @@ return claims.filter((c, i) => (verdicts[i] ?? []).filter((v) => v && v.refuted 
 
 | 全局 | 签名与要点 |
 | --- | --- |
-| `agent(prompt, opts)` | 派子 Agent；合法选项：`label`、`model`、`thinking`、`readOnly`、`mcp`、`isolation`（`'worktree'\|'none'`，与 `readOnly` 互斥）、`timeoutMinutes`（1–60）、`goal`/`deliverables`/`sources`/`boundary`、`schema`（无 `stallMs`）。 |
+| `agent(prompt, opts)` | 派子 Agent；合法选项：`label`、`model`、`thinking`、`readOnly`、`mcp`、`isolation`（`'worktree'\|'none'`，只有 `'worktree'` 与 `readOnly: true` 互斥）、`timeoutMinutes`（1–60，到点仅提醒主会话，不停止子代理）、`goal`/`deliverables`/`sources`/`boundary`、`schema`（无 `stallMs`）。 |
 | `model(prompt, opts)` | 无工具直调一次模型（批量翻译/摘要/分类）；合法选项：`model`、`system`、`thinking`（默认 off）、`schema`、`label`、`timeoutMinutes`（1–30，默认 5）、`retries`（0–5，默认 1，仅重试超时/限流/5xx）。 |
 | `readText` / `writeText` / `listFiles` | 读写列项目目录内文件（单文件 ≤ 4MB，禁止 `..`/项目外路径/`.git`/符号链接逃逸）。 |
 | `parallel(tasks)` / `pipeline(items, fn)` | 单次上限 1000 项；失败或被停返回 `null`，消费前先 `.filter(Boolean)`。直接 `await agent()`/`model()` 失败会抛错中止运行。 |
@@ -54,9 +54,9 @@ return claims.filter((c, i) => (verdicts[i] ?? []).filter((v) => v && v.refuted 
 
 ## Schema、限额与续跑
 
-- **Schema 白名单**：仅支持 `type`（object/array/string/number/integer/boolean/null）、`required`、`properties`、`items`、`enum`、`additionalProperties`、`description`、`title`。禁用 `minItems`/`pattern`/`oneOf` 等，违规会直接报错不启动。`agent()` 校验失败最多自动续接 3 次，`model()` 不续接。
+- **Schema 白名单**：仅支持 `type`（object/array/string/number/integer/boolean/null）、`required`、`properties`、`items`、`enum`、`additionalProperties`、`description`、`title`。禁用 `minItems`/`pattern`/`oneOf` 等，违规会直接报错不启动。指定 `schema` 时，最终回复只交一个符合要求的 `json` 代码块，不附普通报告。`agent()` 校验失败最多自动续接 3 次，`model()` 不续接。
 - **限额与并发**：单次最多 200 个 `agent()`、5000 个 `model()`、1000 项 `parallel`/`pipeline`；默认并发 8（`--concurrency` ≤ 200，不占手动子代理的 24 个名额，实际按可用内存放行；`--model-concurrency` ≤ 32；超出 `yan subagent list` 的 `memory.room` 须先问用户再加 `--confirm-memory`）。运行中不能向用户提问；worktree 不在脚本内合并，结束后由主会话 `yan subagent merge` / `discard`。
-- **续跑（`yan workflow resume --id <ID>`）**：`agent()` 按序号+提示词哈希重放——如依次派了 A、B、C、D，B 失败或变动，则 A 直接复现缓存，B、C、D 全部重跑；`model()` 无副作用，按各自提示词哈希独立复用已完成结果。
+- **续跑（`yan workflow resume --id <ID>`）**：`agent()` 按序号、提示词和选项（除 `label`、`timeoutMinutes`）重放——如依次派了 A、B、C、D，B 失败或变动，则 A 直接复现缓存，B、C、D 全部重跑；`model()` 无副作用，按提示词和选项（除 `label`、`timeoutMinutes`、`retries`）逐项复用成功结果。
 
 ## 常用模式与汇报
 

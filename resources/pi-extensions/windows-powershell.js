@@ -86,7 +86,7 @@ export function findPowerShellInBash(command) {
 }
 
 export function powerShellInBashReason(name, exe = 'pwsh') {
-  return `Not run: this is the bash tool and \`${name}\` is a PowerShell command that bash does not have. Use the bash equivalent (such as \`wc -l\`, \`cat\`, \`grep\`, \`rg\`); if you really need PowerShell, run \`${exe} -NoProfile -Command '...'\` from bash with the script in single quotes.`
+  return `Not run: this is the bash tool and \`${name}\` is a PowerShell command that bash does not have. Use the read tool to inspect files or a bash equivalent such as \`wc -l\` or \`rg\` for counts or searches; if you really need PowerShell, run \`${exe} -NoProfile -Command '...'\` from bash with the script in single quotes.`
 }
 
 export function powerShellConflictReason(token) {

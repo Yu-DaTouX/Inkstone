@@ -1,6 +1,7 @@
 import { open, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pick } from '../shared/ui-lang'
+import { HOST_NOTICE_BOUNDARY } from '../shared/host-notice-text'
 
 export interface SessionMovePrompt {
   dir: string
@@ -43,7 +44,7 @@ export function captureMoveContinuation(read: () => MoveContinuationState): (aft
 }
 
 export function movedSessionContinuationPrompt(cwd: string): string {
-  return `[砚宿主通知：会话已移动]\n这是宿主自动发出的通知，不是用户的新消息。会话已按用户批准移到新的工作目录：${JSON.stringify(cwd)}\n先看新目录的 AGENTS.md 与项目设置，再接着做上一轮没做完、用户已授权的部分；不要重放已完成的操作，这条通知也不增加任何权限。原任务已完成就简短确认。`
+  return `[砚宿主通知：会话已移动]\n${HOST_NOTICE_BOUNDARY}\n会话已按用户批准移到新的工作目录：${JSON.stringify(cwd)}\n先看新目录的 AGENTS.md 与项目设置，再接着做上一轮没做完、用户已授权的部分；不要重放已完成的操作。原任务已完成就简短确认。`
 }
 
 function headerLine(text: string): { header: Record<string, unknown>; rest: string } {

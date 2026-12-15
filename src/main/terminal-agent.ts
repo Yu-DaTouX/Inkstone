@@ -916,7 +916,7 @@ export class TerminalAgentCommands {
             const why = answer.feedback ? `The user declined this operation and said: ${answer.feedback}` : 'The user declined this operation'
             throw new CapabilityCommandError(
               'terminal_blocked',
-              `High-risk operation not confirmed by the user: ${reasons.join('; ')}. ${why}. Do not retry it and do not work around the refusal by another route; tell the user why this one is needed, or ask which alternative they want.`
+              `High-risk operation not confirmed by the user: ${reasons.join('; ')}. ${why}. Do not retry this operation or reach the same result by another route. If the run continues, work only on authorized steps that do not depend on it. Report the skipped step and any remaining blocker.`
             )
           }
         }
@@ -1064,7 +1064,7 @@ export class TerminalAgentCommands {
           state: 'background',
           jobId: job.id,
           created,
-          hint: '命令在后台运行，它自己结束、命中 --until 或到了你给的 --timeout 时砚会通知你，你空闲时也会叫醒你；期间可以做别的事，不要轮询。你自己停掉的不再通知。看进度用 read --id <id> --since <cursor>，停止用 keys ctrl+c'
+          hint: '命令在后台运行，它自己结束、命中 --until 或到了你给的 --timeout 时砚会通知你，你空闲时也会叫醒你；不要 sleep 或轮询；继续做不依赖它的事，或结束本轮。你自己停掉的不再通知。看进度用 read --id <id> --since <cursor>，停止用 keys ctrl+c'
         })
       }
       const state = await this.waitFor(id, from, { mode: 'command', timeoutMs, quietMs, idleMs: SETTLE_IDLE_MS, until }, signal)
@@ -1184,7 +1184,7 @@ export class TerminalAgentCommands {
       if (background && !signal?.aborted && state !== 'matched' && state !== 'exited' && state !== 'cancelled') {
         const timeoutMs = secondsParam(params, 'timeout', 0, TERMINAL_BACKGROUND_TIMEOUT_MAX_MS)
         const job = this.watchBackground({ id, from, command: action === 'write' ? stringParam(params, 'text') : stringParam(params, 'keys'), until, timeoutMs: timeoutMs || TERMINAL_BACKGROUND_TIMEOUT_MS, timeoutAsked: timeoutMs > 0, owner: this.ownerKey(), startedAt, cwd: stream.info.cwd, matchOnly: true })
-        return this.result(action, output.info ?? stream.info, output, { state: 'background', jobId: job.id, hint: pick('已登记交互式后台等待；命中 --until、终端退出或指定超时后会通知并唤醒你，不要轮询。停止用 keys ctrl+c；普通 write / keys 不会取消等待', 'Interactive background wait registered. A match, terminal exit or timeout will notify and wake you; do not poll. Stop with keys ctrl+c. Ordinary write / keys will not cancel the wait.') })
+        return this.result(action, output.info ?? stream.info, output, { state: 'background', jobId: job.id, hint: pick('已登记交互式后台等待；命中 --until、终端退出或指定超时后会通知并唤醒你，不要 sleep 或轮询。停止用 keys ctrl+c；普通 write / keys 不会取消等待', 'Interactive background wait registered. A match, terminal exit or timeout will notify and wake you; do not sleep or poll. Stop with keys ctrl+c. Ordinary write / keys will not cancel the wait.') })
       }
       return this.result(action, output.info ?? stream.info, output, { state: signal?.aborted ? 'cancelled' : state, ...(!background && data.includes('\r') && !backgroundJobs.has(id) ? { hint: pick('本次只短暂收集输出，没有登记完成通知；给交互式程序派长任务时加 --background --until <完成标记的整行正则>', 'Only a short output sample was collected; no completion notification was registered. For long interactive tasks, use --background --until <whole-line completion regex>.') } : {}) })
     })

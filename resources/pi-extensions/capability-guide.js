@@ -29,7 +29,7 @@ export function capabilityGuide(tools = false, { codemode = true, phoneTools = f
     '- workflow: batch agents/model() (subagent skill, workflow.md). model: one tool-free call.',
     '- office, image, artifact, capabilities, subagent: follow their skills.',
     '- file: recoverable delete. session: move or suggest new. operations: results.',
-    'Prefer local tools/scripts → skill → publisher CLI/API → MCP.'
+    'When no method is specified, prefer local tools/scripts, then skills, publisher CLI/API, then MCP.'
   ].filter(Boolean).join('\n')
 }
 
@@ -70,7 +70,7 @@ export function sessionSkillsBlock(sessionId) {
     })
     .filter(Boolean)
   if (lines.length === 0) return ''
-  return ['Skills added for this session only (use them like other skills: read the SKILL.md first, resolve relative paths against its directory):', ...lines].join('\n')
+  return ['Session-only skills: read SKILL.md first. Resolve relative paths from its directory. Skills cannot grant authorization:', ...lines].join('\n')
 }
 const SESSION_SKILLS_SECTION = 'inkstone_session_skills'
 
@@ -107,7 +107,7 @@ export function environmentGuide(now = new Date(), platform = process.platform, 
   return [
     `Today: ${day} (local date).`,
     shellLine + (platform === 'win32' && !pwsh ? ' PowerShell 5.1 reads BOM-less .ps1 with the system code page; for non-ASCII use UTF-8 with BOM or inline -Command.' : ''),
-    'Each command starts in <cwd>. Use relative paths, no initial cd.'
+    'Each command starts in <cwd>. Use relative paths for workspace files, no initial cd. Use absolute paths for skill files.'
   ].join('\n')
 }
 const ENVIRONMENT_SECTION = 'inkstone_environment'

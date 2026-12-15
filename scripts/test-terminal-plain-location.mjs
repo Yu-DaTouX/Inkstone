@@ -211,7 +211,7 @@ try {
     const message = globalThis.__lastTerminalError?.message ?? ''
     assert.match(message, /^High-risk operation not confirmed by the user: /, message)
     assert.match(message, /The user declined this operation/)
-    assert.match(message, /Do not retry it and do not work around the refusal by another route/, message)
+    assert.match(message, /Do not retry this operation or reach the same result by another route/, message)
     assert.doesNotMatch(message, /更安全的做法/)
     assert.equal(dangerBlockKind(message), 'denied')
     await noteTerminalUserInput('t1', `cd ${project}\r`, project)

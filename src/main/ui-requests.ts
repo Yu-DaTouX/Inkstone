@@ -124,10 +124,10 @@ export class UiRequests {
     pending.reject(new CapabilityCommandError(
       'question_timeout',
       authorization
-        ? pick('等待确认超时：没有人批准，没有获得授权，审批仍然有效。', 'Timed out waiting for confirmation: nobody approved, so authorization was not granted; the approval request is still valid.')
+        ? pick('确认请求已超时，未获授权。不要执行该操作。', 'The confirmation request expired without approval. Do not perform the action.')
         : pending.started
-          ? pick('提问等待超时，用户可能不在。请根据现有上下文按最佳判断继续，在最终回复中写明你作的假设；之后仍需要时再问；审批与高风险确认仍然有效。', 'The question timed out; the user may be away. Continue with your best judgment from the current context, state your assumptions in the final reply, ask again later if still needed; approvals and high-risk confirmations remain required.')
-          : pick('提问面板始终没有显示给用户（用户很可能没看到）。请按最佳判断继续并在最终回复写明假设；审批与高风险确认仍然有效。', 'The question panel never reached the user (they likely did not see it). Continue with your best judgment and state your assumptions in the final reply; approvals and high-risk confirmations remain required.')
+          ? pick('提问超时，未收到答复。仅在已授权范围内按现有信息继续，汇报时说明假设；必要时再问。审批与高风险确认仍必需。', 'The question timed out without an answer. Continue only within existing authorization, state assumptions in your report and ask later if needed. Approvals and high-risk confirmations still apply.')
+          : pick('未确认提问面板已显示。仅在已授权范围内继续，汇报时说明假设。审批与高风险确认仍必需。', 'Display of the question panel was not confirmed. Continue only within existing authorization and state assumptions in your report. Approvals and high-risk confirmations still apply.')
     ))
   }
 

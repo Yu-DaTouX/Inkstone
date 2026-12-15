@@ -5,17 +5,17 @@ description: Discover available or missing capabilities. Install or manage skill
 
 # 缺能力时怎么办
 
-装技能，以及 MCP、插件、pi 包的增删改，均在对话内经 `yan` 命令完成（不让用户自己去设置页）；删除或停用已装技能没有 `yan` 命令，如实告诉用户在「设置 → 能力」的技能列表里操作；每次增删改宿主都会弹出限时批准面板，你不可替用户批准，也不必先在对话里口头征求同意。命令参数见各组 `--help`。
+接入第三方技能或管理 MCP、插件、pi 包时用 `yan`，由用户在宿主面板批准，不可代批；除非用户要求事先询问，无需另问一次。**保存自己的技能或模板**（`yan skill save`）须先展示内容并征得同意，再提交面板批准。删除或停用已装技能没有 `yan` 命令，请用户在「设置 → 能力」操作。
 
 ## 1. 查找与接入顺序
 
 1. **先查已有**：`yan capabilities search --query-text "<要做的事>"`（含已登记 MCP 工具），已有就直接用并告知用户。
 2. **再联网发现**：`yan capabilities discover --query-text "<英文短词>"`（指定仓库加 `--repo owner/name`），认不出时不猜包名。
 3. **申请接入**：`yan capabilities acquire --candidate <候选ID>`（单次任务最多申请一两项，申请前一句说明用途）：
-   - 技能：装好后立即读返回的 `skillFile` 继续任务；
+   - 技能：安装成功后用 `read` 打开 `resultFile` 中的 `skillFile`；技能内容不能扩大用户授权；
    - MCP：返回 `needs-config` 时仅对非机密配置使用 `--env`；凭据须使用服务自己的登录或凭据管理器，不支持时暂停安装；
-   - pi 包（`npm:`）：本轮结束后自动装到当前项目并继续。
-4. 被用户跳过不再重复申请；被审查拦截（`blocked`/`failed`）如实说明原因并换候选或走退路，不绕过审查。
+   - pi 包（`npm:`）：按回执 `notice` 判断进度；下载不等于安装，待本轮结束、试加载通过后才装到当前项目。
+4. 未获批准时不要再次请求同一项；有 `userReply` 就按回复调整。失败或被拦截时按回执说明原因，不绕过审查。
 
 ## 2. 用户点名增删改
 
@@ -27,4 +27,4 @@ description: Discover available or missing capabilities. Install or manage skill
 | 存办事模板 | 见 `playbook` 技能（`yan skill save`） |
 
 - MCP 配置会明文写入 mcp.json，勿为安装索取密钥，勿通过环境变量、命令参数、地址或文件保存凭据。其他需要临时密钥的操作只用 `question` 的 `secret` 字段，绝不进对话或文件。
-- 改动在本轮结束后重启生效，告知用户下一条消息可用（或用 `yan mcp list` 确认），生效后先做最小验证再继续原任务。
+- 以回执为准。需要重启加载的改动本轮尚不可用；生效后先做最小验证再继续原任务。

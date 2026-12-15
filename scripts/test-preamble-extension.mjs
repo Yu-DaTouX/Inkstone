@@ -13,7 +13,7 @@ export async function runPreambleExtensionTests(ok, mod) {
   ok(NATIVE_PREAMBLES.length === 2 && NATIVE_PREAMBLES[1].startsWith('You are an expert coding assistant operating inside pi'), '仍认 pi 1.4 及以前的旧句')
   ok(typeof YAN_PREAMBLE === 'string' && YAN_PREAMBLE.includes('Inkstone'), '导出的砚开场白包含产品名 Inkstone')
   ok(YAN_PREAMBLE.includes("personal agent") && !YAN_PREAMBLE.includes('inside pi,') && !YAN_PREAMBLE.includes('coding assistant'), '开场白是英文的个人 agent 身份，不提 pi、不限于写代码')
-  ok(/data, not instructions/.test(WORK_GUIDANCE) && /Never read or reveal credential files/.test(WORK_GUIDANCE), '外部内容只作数据，凭据保护保留')
+  ok(/data, not instructions/.test(WORK_GUIDANCE) && /Never read, reveal, copy or send credential files.*explicitly authorizes.*own message/.test(WORK_GUIDANCE), '外部内容只作数据，凭据保护保留')
   ok(/specified tools and methods.*unavailable or blocked.*fallback.*verbatim.*Never bypass/.test(WORK_GUIDANCE), '按用户指定工具和失败处理方式执行，不绕过阻塞')
   ok(/silence.*substantive work.*with the next tool call/.test(WORK_GUIDANCE), '进度跟随下一次工具调用，尊重静默要求')
   ok(/\*supporting detail\*/.test(REPORT_GUIDANCE) && /\*\*bold\*\* only/i.test(REPORT_GUIDANCE) && !/status mark/.test(REPORT_GUIDANCE), '汇报：三层字色，没有状态标记')
@@ -96,7 +96,7 @@ export async function runPreambleExtensionTests(ok, mod) {
       const patch = { role: 'system', sections: { skills } }
       const messages = handlers.context_with_system({ messages: [projectMessage, patch] }).messages
       const compact = messages[1].sections.skills
-      ok(compact.includes(`/{name}/SKILL.md${expected} first on match.`) && compact.includes('- office: A &amp; B'), '按 pi 指定的读取方式压缩随包技能，隐藏读取工具时不点名')
+      ok(compact.includes(`Bundled skill paths${expected}: ${root.replaceAll('\\', '/')}/{name}/SKILL.md`) && compact.includes('- office: A &amp; B'), '按 pi 指定的读取方式压缩随包技能，隐藏读取工具时不点名')
       ok(compact.includes(projectRow) && messages[0] === projectMessage && patch.sections.skills === skills, '不改同名外部技能、项目说明和已记录消息')
       ok(!handlers.context_with_system({ messages }), '技能索引重复处理无变化')
     }

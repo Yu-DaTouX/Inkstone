@@ -393,7 +393,7 @@ export class WorkflowService {
         concurrency,
         modelConcurrency,
         dir,
-        note: '工作流在后台运行，结束时宿主会把最终答案作为通知发给你；不要 sleep 轮询，继续做不依赖它的事，或结束本轮'
+        note: '工作流在后台运行，成功或失败时宿主会通知你。不要 sleep 或轮询；继续做不依赖它的事，或结束本轮。'
       }
     }
   }
@@ -749,7 +749,7 @@ export class WorkflowService {
         attempt: record.view.attempt,
         savedResults: reusable,
         ...(reusableModels ? { savedModelResults: reusableModels } : {}),
-        note: '已按运行记录续跑：agent() 中序号和提示词都没变的已完成调用直接返回保存的结果，从第一个变化、失败或被停的调用起重跑；model() 逐个比对，提示词与选项没变的已完成调用直接返回，失败或被停的重调；结束时宿主会通知你'
+        note: '已续跑：agent() 从首个变化、失败或停止的调用起重跑；model() 逐项复用匹配的成功结果。成功或失败时宿主会通知你，不要 sleep 或轮询。'
       }
     }
   }

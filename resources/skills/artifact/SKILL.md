@@ -13,7 +13,7 @@ description: Create, preview, attach, and export HTML artifacts (pages, posters,
   - 视频合成（含 `data-composition-id`）：按合成画幅逐时间点 seek 截图，返回 `sheet` 总览图路径、`samples` 单帧路径、元素越界列表与控制台报错数；可用 `--at 0,1.5,4` 指定采样秒数。
   - 普通页面：按浅色/深色与桌面（1280×800）/ 窄屏（390×844）输出整页拼版截图，并返回控制台报错数、横向溢出与外链检查结果。
 - **挂到回复**：`yan artifact attach --path <文件> --description "<说明>"`
-  - 同一路径再次挂载会自动生成新版本（v2、v3…）。
+  - 同一路径内容改变后再挂载才会递增版本（v2、v3…）。
   - 加 `--inline` 可在消息流里直接内联渲染（聊天与侧栏共享同一快照）。需要把内联交互状态带到侧栏时，可调用 `window.inkstoneSaveState?.(值)`（可 JSON 序列化，上限 64 KB）并监听 `inkstone:restore`（从 `event.detail` 恢复）；状态仅缓存在内存，不持久化。
   - 子 Agent 无 `attach` 权限，在结果中给出文件路径由主会话挂载。
 - **导出图片**：`yan artifact export-image --path <文件> [--out <out.png>] [--width <px>] [--height <px>] [--scale <n>] [--selector <css>]`

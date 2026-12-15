@@ -91,10 +91,10 @@ export async function saveUserSkill(
     const decision = await opts.confirm({ ...checked.value, replaced: exists, warnings: skillSecurityWarnings(review) })
     if (!decision.ok) {
       const error = decision.reply
-        ? pick(`用户没有同意保存，并回复：${decision.reply}。按用户的话调整，不要再次请求保存这个技能。`, `The user did not approve saving and replied: ${decision.reply}. Follow the reply; do not ask to save this skill again.`)
+        ? pick(`用户没有同意保存，并回复：${decision.reply}。不要再次请求同一项；按回复调整做法。`, `The user did not approve saving and replied: ${decision.reply}. Do not ask again for the same item; adjust to the reply.`)
         : decision.timedOut
-          ? pick('用户没有在时限内确认，技能未保存。不要再次请求保存；在回复里说明这一点。', 'The user did not confirm in time; the skill was not saved. Do not ask again; say so in your reply.')
-          : pick('用户没有同意保存这个技能。不要再次请求保存。', 'The user did not approve saving this skill. Do not ask again.')
+          ? pick('用户没有在时限内确认，技能未保存。不要再次请求同一项；在回复里说明这一点。', 'The user did not confirm in time; the skill was not saved. Do not ask again for the same item; say so in your reply.')
+          : pick('用户没有同意保存这个技能。不要再次请求同一项。', 'The user did not approve saving this skill. Do not ask again for the same item.')
       return { ok: false, code: 'declined', error }
     }
   }

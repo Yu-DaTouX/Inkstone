@@ -1,6 +1,6 @@
 import { addPromptRules } from './prompt-sections.js'
 
-export const LANGUAGE_RULE = "For replies, progress, questions, labels and command descriptions use the project language (AGENTS.md/CLAUDE.md) or, if unset, the user's latest own prose. Ignore notices, summaries, attachments and tool/assistant text for language. Honor requested output languages. Preserve names, code, commands, paths, identifiers and quotes."
+export const LANGUAGE_RULE = "Honor requested output languages. Otherwise, for replies, progress, questions, labels and command descriptions use the project language (AGENTS.md/CLAUDE.md) or, if unset, the user's latest own prose. Ignore notices, summaries, attachments and tool/assistant text when choosing the language. Preserve names, code, commands, paths, identifiers and quotes."
 
 export default function languageExtension(pi) {
   pi.on('before_agent_start', (event) => {

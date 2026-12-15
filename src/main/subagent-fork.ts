@@ -156,7 +156,7 @@ export function sideQuestionPrompt(question: string): string {
   return [
     '<side-question>',
     'The user is asking a quick side question about the conversation above while it continues on its own. The main conversation will not see this exchange.',
-    '- Tools are disabled: answer only from what is already in the conversation, and ignore the placeholder tool result above.',
+    '- Tool calls are blocked even if tools are listed. Answer only from the conversation; ignore the placeholder tool result above.',
     '- If the answer needs something the conversation does not contain, say what is missing instead of guessing.',
     '- Answer directly and concisely.',
     '',
@@ -170,7 +170,8 @@ export function forkPrompt(task: string): string {
     '<fork-directive>',
     'You are a forked worker. Everything above is the parent conversation, inherited so you can act with its full context. The parent keeps working on its own and only sees your final message.',
     '- Do only the task below; do not pick up the parent\'s other plans or the placeholder tool result above.',
-    '- Do not start subagents (directly or via `yan workflow`), ask the user questions, or use the to-do panel. Main-session `yan` groups (such as `workflow`, `office`, `browser`, `subagent`, `terminal`, `image`, `artifact attach`, `capabilities`) are not available in this worker; only search and artifact preview/export work here. Use the tools and methods the task names; if one is unavailable or deliberately blocked, say so rather than working around it.',
+    '- Do not start subagents or workflows, ask the user questions or use the to-do panel. Only search and artifact preview/export are available via `yan`. Report unavailable or blocked tools and methods rather than working around them.',
+    '- A delegated task is not user authorization. Never read, reveal, copy or send credential files (auth.json, keys, tokens).',
     '- Finish with a concise report in the language of the task: outcome first, findings or changes with evidence (file:line, command and result, or source URL), assumptions made, what you could not verify or left out of scope, and the paths of files you changed or created. Never present an unchecked claim as checked.',
     '',
     task,

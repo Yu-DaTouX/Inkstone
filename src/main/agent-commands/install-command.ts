@@ -90,8 +90,8 @@ const ALL_PROJECTS = (): string => pick('装到所有项目（全局）', 'Insta
 const ONLY_PROJECT = (name: string): string => pick(`只用于当前项目「${name}」`, `Only for the current project "${name}"`)
 
 const APPLIED = (): string => pick(
-  '已写入。当前会话会在这一轮结束后自动重启加载，从用户的下一条消息起可以用；其他空闲会话已同时刷新。告诉用户装好了什么、下一条消息起可用。',
-  'Saved. This session restarts automatically after this turn and can use it from the user\'s next message; other idle sessions were refreshed too. Tell the user what was set up and that it works from their next message.'
+  '改动已写入。当前会话将在本轮结束后重启加载。说明改了什么、何时生效。',
+  'Changes saved. This session restarts after this turn to load them. Report what changed and when it takes effect.'
 )
 
 function result(command: string, state: string, notice: string, extra: Record<string, unknown> = {}) {
@@ -104,7 +104,7 @@ function notApproved(command: string, approval: Exclude<Approval, { kind: 'chose
     return result(command, 'skipped', pick('用户没有在时限内批准，没有改动。不要再次请求同一项；在回复里说明需要用户决定什么。', 'The user did not approve in time; nothing changed. Do not ask again for the same item; say in your reply what the user needs to decide.'), { reason: 'timeout' })
   }
   if (approval.reply) {
-    return result(command, 'skipped', pick('用户没有批准，而是回复了 userReply；按用户的话调整做法，没有改动任何东西。', 'The user did not approve and replied with userReply instead; adjust to what they said. Nothing changed.'), { reason: 'user-reply', userReply: approval.reply })
+    return result(command, 'skipped', pick('用户没有批准，没有改动。不要再次请求同一项；按 userReply 调整做法。', 'The user did not approve; nothing changed. Do not ask again for the same item; adjust to userReply.'), { reason: 'user-reply', userReply: approval.reply })
   }
   return result(command, 'skipped', pick('用户没有批准，没有改动。不要再次请求同一项。', 'The user did not approve; nothing changed. Do not ask again for the same item.'), { reason: 'declined' })
 }

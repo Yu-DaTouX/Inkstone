@@ -18,8 +18,8 @@ function responseDetail() {
 }
 
 const SCOPE = 'Keep task scope and tool calls unchanged. Include errors, blockers and user decisions.'
-const BRIEF = `BRIEF: Keep the main result, bold points and essential evidence. ${SCOPE}`
-const DETAILED = `DETAILED: Unless the user asks for brevity, follow the result with *supporting detail* on trade-offs, key steps, useful examples and limits from evidence already gathered. ${SCOPE}`
+const BRIEF = `BRIEF: Unless the user requests otherwise, give the result, key points and essential evidence. ${SCOPE}`
+const DETAILED = `DETAILED: Unless the user requests otherwise, explain relevant trade-offs, key steps, examples and limits after the result. Use evidence already gathered. ${SCOPE}`
 
 export default function responseDetailExtension(pi) {
   pi.on('before_agent_start', (event) => {

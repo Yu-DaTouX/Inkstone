@@ -1,5 +1,5 @@
 import { pick } from '../../shared/ui-lang'
-import { APPROVAL_DETAIL_MAX } from '../../shared/approval'
+import { APPROVAL_DETAIL_MAX, DENIED_ACTION_GUIDANCE, DENIED_WITH_FEEDBACK_GUIDANCE } from '../../shared/approval'
 import { CapabilityCommandError } from '../capability-server'
 import type { McpConnectionManager, McpConnectionPin } from '../mcp/connection-manager'
 import { appStem } from '../mcp/cua-desktop'
@@ -104,7 +104,7 @@ export async function confirmComputerCall(
   if (answer?.decision !== 'allow') {
     throw new CapabilityCommandError(
       'mcp_call_denied',
-      answer?.feedback ? `用户拒绝了这次电脑操作：${answer.feedback}` : '没有得到用户确认，已拒绝这次电脑操作'
+      answer?.feedback ? `用户拒绝了这次电脑操作：${answer.feedback}。${DENIED_WITH_FEEDBACK_GUIDANCE}` : `没有得到用户确认，已拒绝这次电脑操作。${DENIED_ACTION_GUIDANCE}`
     )
   }
   // Approving an action on an app implies the agent may look at that app to check the result.

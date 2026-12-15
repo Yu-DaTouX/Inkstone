@@ -151,8 +151,8 @@ export function schemaInstruction(schema: JsonSchema, prompt = ''): string {
     '',
     '',
     writtenInChinese(prompt)
-      ? '输出格式：完成时，你的最后一条消息只包含一个 ```json 代码块，内容是符合下面 JSON Schema 的 JSON，代码块外不要有任何文字：'
-      : 'Output format: when you finish, your last message must contain only one ```json code block whose content is JSON matching this JSON Schema, with nothing outside the block:',
+      ? '输出格式：最终回复只给一个 ```json 代码块，内容须符合以下 JSON Schema，不附报告或其他文字：'
+      : 'Output format: return only one ```json code block matching this JSON Schema. No report or other text:',
     '```json',
     JSON.stringify(schema),
     '```'
@@ -165,8 +165,8 @@ export function schemaCorrection(errors: string[], schema: JsonSchema, prompt = 
   return [
     chinese ? `【工作流】你的最终回复没有通过 JSON 结构校验：${problems}。` : `[Workflow] Your final reply did not pass JSON validation: ${problems}.`,
     chinese
-      ? '请重新回复，只给一个 ```json 代码块，内容是符合下面 JSON Schema 的 JSON，代码块外不要有任何文字：'
-      : 'Reply again with only one ```json code block containing JSON that matches this JSON Schema, with nothing outside the block:',
+      ? '请重新回复，只给一个符合以下 JSON Schema 的 ```json 代码块，不附其他文字：'
+      : 'Reply again with only one ```json code block matching this JSON Schema. No other text:',
     '```json',
     JSON.stringify(schema),
     '```'

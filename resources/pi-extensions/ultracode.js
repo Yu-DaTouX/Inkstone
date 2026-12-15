@@ -15,11 +15,11 @@ const KEYWORD = /^\s*\/ultracode(?=$|\s)/i
 
 // 旧版常驻模式留在会话历史里的提醒没有撤销语，常驻模式删除后由 chooseReminder 补发一次
 const EXIT = `<yan-reminder>
-Ultracode is now off. Go back to normal behaviour: do the work yourself and use subagents or workflows only when the task or the user calls for them.
+Standing Ultracode mode is off. Use subagents or workflows when the task or user calls for them.
 </yan-reminder>`
 
 const KEYWORD_ONLY = `<yan-reminder>
-The user asked for Ultracode on this request (/ultracode): handle it with a workflow script rather than turn by turn. Read \`workflow.md\` in the subagent skill's directory (next to its SKILL.md) for the script API, its limits and the quality patterns. Scout the scope yourself first so the script works from a concrete list, then start it with \`yan workflow run --file <script.js>\`; the host sends you the final answer when it ends, so do not sleep or poll. A request can take several workflows in a row (understand, change, verify). Size the run to the task and use the patterns that fit it. Worktree agents are not merged automatically: review their patches, then merge or discard them. If the request turns out to be trivial, do it directly and say so. In the report, say what was covered and verified and what was not.
+The user asked for Ultracode on this request (/ultracode): handle it with a workflow script rather than turn by turn. Read \`workflow.md\` in the subagent skill's directory (next to its SKILL.md) for the script API, its limits and the quality patterns. Scout the scope yourself first so the script works from a concrete list, then start it with \`yan workflow run --file <script.js>\`; the host sends a completion notice, so do not sleep or poll. A request can take several workflows in a row (understand, change, verify). Size the run to the task and use the patterns that fit it. Worktree agents are not merged automatically: review their patches, then merge or discard them. If the request turns out to be trivial, do it directly and say so. In the report, say what was covered and verified and what was not.
 </yan-reminder>`
 
 export function isPrimaryRunner(env = process.env) {
@@ -54,7 +54,7 @@ export function chooseReminder({ keyword, last }) {
 }
 
 const GATE = `<yan-reminder>
-Ultracode check: you changed files in this request but no subagent or workflow has reviewed the changes since the last edit. Before you report, start at least one independent read-only reviewer (a subagent, or a review workflow; preferably on a different model) to refute the changes and check for gaps, then act on its findings. If the change is genuinely trivial, say so in one line and finish.
+Ultracode check: no subagent or workflow launch was detected after the latest edit in this request. Before you report, start at least one independent read-only reviewer (a subagent, or a review workflow; preferably on a different model) to refute the changes and check for gaps, then act on its findings. If the change is genuinely trivial, say so in one line and finish.
 </yan-reminder>`
 
 function messageText(message) {

@@ -191,7 +191,7 @@ async function callHost(command, params, signal, env = process.env) {
 export const GIT_INSPECT_TOOL = {
   name: 'git_inspect',
   label: 'Git (read-only)',
-  description: 'Read-only git in the working directory. args are passed as separate argv entries (no shell); options that write files or run external programs are rejected. Use paths after "--" to narrow output.',
+  description: 'Run read-only Git from the working directory. Pass args separately (no shell), paths after "--". No network paths, file-writing options or external programs. diff requires a work tree and relative paths within it.',
   parameters: {
     type: 'object',
     properties: {

@@ -229,7 +229,7 @@ function toolName(entry) {
   return ''
 }
 
-const COMMAND_DESCRIPTION = 'Short step title in the user\'s language (shown instead of the raw command), e.g. "Run tests".'
+const COMMAND_DESCRIPTION = 'Short step title in the same language as your progress updates (shown instead of the raw command), e.g. "Run tests".'
 
 export function withDescriptionParameter(parameters) {
   const plain = JSON.parse(JSON.stringify(parameters ?? { type: 'object', properties: {} }))

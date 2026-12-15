@@ -1,4 +1,4 @@
-export const SIDE_QUESTION_BLOCK = 'Side question: tools are disabled here and nothing was executed. Answer only from the conversation above; if something cannot be known from it, say what is missing.'
+export const SIDE_QUESTION_BLOCK = 'Side question: tool calls are blocked here. This call did not run. Answer only from the conversation above; if something cannot be known from it, say what is missing.'
 
 export function sideQuestionActive(env = process.env) {
   return env.YAN_SIDE_QUESTION === '1'

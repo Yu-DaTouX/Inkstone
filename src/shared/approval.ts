@@ -27,9 +27,13 @@ export function normalizeApprovalFeedback(value: unknown): string | undefined {
   return text || undefined
 }
 
+export const DENIED_ACTION_GUIDANCE = '不要重试或换途径达到同一结果。仅继续不依赖该操作的已授权工作，汇报跳过的步骤和阻碍。'
+// 用户附了理由时，理由本身常是改法指示（如「换个模型」「先看日志」），只禁原样重试与绕过。
+export const DENIED_WITH_FEEDBACK_GUIDANCE = '按这个理由调整做法；不要原样重试，也不要换途径绕过拒绝。'
+
 export function denyFeedbackNote(feedback: unknown): string {
   const reason = normalizeApprovalFeedback(feedback)
-  return reason ? `用户拒绝了这次操作，并给出理由：${reason}。请按这个理由调整做法后再试` : ''
+  return reason ? `用户拒绝了这次操作，并给出理由：${reason}。${DENIED_WITH_FEEDBACK_GUIDANCE}` : ''
 }
 
 export function withDenyFeedback(text: string, feedback: unknown): string {

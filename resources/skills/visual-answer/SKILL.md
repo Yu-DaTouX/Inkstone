@@ -10,7 +10,7 @@ description: Read before yan-* or mermaid visual blocks.
 ## 选型与 Schema 契约
 
 - **数值对比/趋势 → `yan-chart`**：`type` 为 `bar|hbar|stacked|line|area|dumbbell`（恰好 2 组）|`diverging`（1 组可负）；必填 `title`、`labels`（≤24）、`series`（≤4，`values` 长度同 `labels`）、`source`；可选 `subtitle|unit|max|stats`（≤4）|`note`。单系列 `bar|hbar` 可加 `slider: { label, min, max, initial, totalLabel? }`（0–1000 整数，`min < max`，`initial` 为范围内正数；**有 `slider` 时不要同时写 `max` 或 `stats`**）。
-- **关键数字（1–6 项）→ `yan-stats`**：`items` 每项 `{ label, value, delta?, trend?: "up"|"down"|"flat", good?: "up"|"down", detail?, spark?: number[](≥2 真实逐期点), meter?: { value, max } }`（进度 85% 黄、95% 红）；可选 `title|source`。
+- **关键数字（1–6 项）→ `yan-stats`**：`items` 每项 `{ label, value, delta?, trend?: "up"|"down"|"flat", good?: "up"|"down", detail?, spark?: number[](≥2 真实逐期点), meter?: { value, max } }`（进度 85% 黄、95% 红）；写明 `source`，`title` 可选。
 - **方案/选项对比（1–8 项）→ `yan-cards`**：`layout?: "list"|"grid"`，`items` 必填 `title`，可选 `badge|description|meta|image|links(≤4)`，最多 1 个 `"recommended": true`。
 - **单对象档案 → `yan-record`**：`title`、`fields: [{ label, value, icon? }]`，可选 `subtitle|badge|links|note`。
 - **叠加/短链路 → `yan-flow`**：`join: "plus"|"arrow"`，`steps`（1–6 项：`{ title, detail?, icon? }`），`result?: { tone: "ok"|"warn"|"err"|"info", text }`。合法 `icon`：`agent|checklist|terminal|file|folder|globe|search|shield-check|alert-circle|check-circle|branch|package|key|message-dots|sparkles`。
@@ -55,4 +55,4 @@ description: Read before yan-* or mermaid visual blocks.
 
 - **主题变量（禁写硬编码色值）**：`var(--text)` `var(--text-dim)` `var(--text-mute)` `var(--surface)` `var(--surface-2)` `var(--border)` `var(--border-strong)` `var(--accent)` `var(--accent-t)` `var(--ok)` `var(--warn)` `var(--err)`、`var(--c1)`…`var(--c6)`、`var(--radius)`、`var(--font)`、`var(--mono)`（也兼容 `--background`/`--foreground`/`--muted`/`--primary`/`--chart-1`…）。Canvas 用 `getComputedStyle(document.documentElement).getPropertyValue('--c1')` 并用 `MutationObserver` 监听 `documentElement` 属性切换主题重绘。
 - **版式与高度**：直接铺在正文里，最外层无背景底色/外框/左右留白；总高度控制在 120–260px，禁用 `vh` 和 `height:100%`；优先用 DOM API 而非拼接 `innerHTML`。
-- **宿主交互**：追问调用 `askInkstone("问题")`（用户确认后才填入输入框）；状态持久化调用 `inkstoneSaveState(jsonValue)` 并监听 `inkstone:restore` 从 `detail` 恢复（状态只缓存在内存，单份上限 64 KB，重载后不保证恢复）。
+- **宿主交互**：追问调用 `window.askInkstone("问题")`（用户确认后才填入输入框）；暂存状态调用 `window.inkstoneSaveState?.(值)`（可 JSON 序列化），监听 `inkstone:restore` 从 `event.detail` 恢复（状态只缓存在内存，单份上限 64 KB，重载后不保证恢复）。

@@ -25,16 +25,16 @@ export const BUILTIN_CAPABILITIES: readonly Capability[] = [
   builtin(
     'tasks.apply',
     '任务计划',
-    '登记 / 更新本会话的待办清单，把多步工作变成用户可见的进度（六种操作：set/add/complete/uncomplete/remove/clear）；会话里有 todos 工具时优先用工具，这个命令是兼容入口。',
+    '登记 / 更新本会话的待办清单，把多步工作变成用户可见的进度（六种操作：set/add/complete/uncomplete/remove/clear）；会话提供 todos 工具时直接用工具，命令仅作兼容入口。',
     'write',
     'yan tasks apply --request-file <file>'
   ),
   builtin(
     'subagent.start',
     '委派子代理',
-    '指定模型执行独立子任务并返回结果；默认当前文件夹，同目录已有写入型子代理时新的写入型自动进 worktree，代码任务也可显式选择 worktree 隔离。按需调用：任务确实可独立并行或需要隔离上下文时才派，能续派已有子代理时优先续派。',
+    '用户要求委派、任务可独立并行、需隔离上下文或使用其他模型时派发，优先续派。启动返回 ID，模型可选。普通写入型子代理默认在当前目录；已有写入型子代理时自动进 worktree，也可显式指定隔离。',
     'external-action',
-    'yan subagent start --task <text> --model <provider/model> [--thinking off|minimal|low|medium|high|xhigh|max]'
+    'yan subagent start --task <text> [--model <provider/model>] [--thinking off|minimal|low|medium|high|xhigh|max]'
   ),
   builtin(
     'subagent.models',
@@ -46,7 +46,7 @@ export const BUILTIN_CAPABILITIES: readonly Capability[] = [
   builtin(
     'subagent.list',
     '子代理列表',
-    '列出本会话派出的子代理及其状态与耗时（不含其他会话派出的）。',
+    '列出本会话派出的子代理、状态、最近活动及可用内存估算。',
     'read',
     'yan subagent list'
   ),
@@ -60,7 +60,7 @@ export const BUILTIN_CAPABILITIES: readonly Capability[] = [
   builtin(
     'subagent.send',
     '向子代理追加信息',
-    '向本会话派出的子代理发信息：运行中用于补充或纠偏（默认当前工具结束后送达，follow-up 等它做完原任务）；已结束的按原会话续接，记得之前的工作。',
+    '向本会话派出的子代理发信息：运行中用于补充或纠偏（默认当前工具结束后送达，follow-up 等它做完原任务）；已结束且可续派的按原会话续接，先查 get 的 resumable。',
     'external-action',
     'yan subagent send --id <id> --message <text> [--mode steer|follow-up]'
   ),
@@ -88,7 +88,7 @@ export const BUILTIN_CAPABILITIES: readonly Capability[] = [
   builtin(
     'workflow',
     '工作流编排',
-    '把一段 JS 编排脚本交给宿主在后台运行，脚本里的每个 agent() 是一个子代理；结束时只把最终答案作为通知发回主会话，支持暂停、停止和按运行记录续跑。写法见 subagent 技能目录里的 workflow.md。',
+    '把一段 JS 编排脚本交给宿主在后台运行，脚本里的每个 agent() 是一个子代理；成功时通知最终结果，失败时通知错误，主动停止不发完成通知。支持暂停和按记录续跑。写法见 subagent 技能目录里的 workflow.md。',
     'external-action',
     'yan workflow --help'
   ),
@@ -109,7 +109,7 @@ export const BUILTIN_CAPABILITIES: readonly Capability[] = [
   builtin(
     'browser',
     '内置浏览器自动化',
-    '在内置浏览器里导航 / 观察页面 / 点击 / 输入 / 截图等（含标签页、下载与接入本机 Chrome）；\n' +
+    '在内置浏览器里导航 / 观察页面 / 点击 / 输入 / 截图等（含标签页、下载及经用户批准后接入本机 Chrome / Edge / Firefox）；\n' +
       '        用 `yan browser --help` 或 `yan browser <动作> --help` 查参数。注意文件与网络边界由宿主执行，不是任意脚本。',
     'external-action',
     'yan browser --help'
@@ -131,9 +131,9 @@ export const BUILTIN_CAPABILITIES: readonly Capability[] = [
   builtin(
     'operations.status',
     '操作状态查询',
-    '传 --id 查某一次操作的完整结果（stdout 只有摘要，细节在这里），找不到会报错；不传 id 则列出最近若干次操作。',
+    '传 --id 查最近 50 次内的操作记录，找不到会报错；不传则列出最近操作（默认 10 条，最多 50 条）。',
     'read',
-    'yan operations status --id <id>'
+    'yan operations status [--id <id>] [--limit <n>]'
   ),
   builtin(
     'capabilities',
@@ -145,7 +145,7 @@ export const BUILTIN_CAPABILITIES: readonly Capability[] = [
   builtin(
     'skill',
     '技能读取与保存',
-    '读取当前已加载技能的正文（read）；把整理好的做法保存成「我的技能」（save）。',
+    '读取当前已加载技能的正文（read）；保存为「我的技能」（save）前先展示内容并征得同意，再提交面板批准。',
     'write',
     'yan skill read --id <技能ID>'
   ),
@@ -180,7 +180,7 @@ export const BUILTIN_CAPABILITIES: readonly Capability[] = [
   builtin(
     'consent',
     '征求用户同意',
-    '需要用户明确同意的操作先问一次，说清能力、操作、资源与用途。',
+    '查询宿主是否允许使用工具，说明能力、操作、资源与用途。仅 allowed=true 时继续；自动放行不能代替用户明确同意。',
     'external-action',
     'yan consent request --capability <能力> --action <操作>'
   ),

@@ -4,7 +4,7 @@ import { join, posix } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { isHostAutomatedMessage } from './host-message.js'
-import { PENDING_MAX, REVIEW_STREAK_LIMIT, REVIEW_STOP_NOTE, UNREVIEWED_REPEAT_LIMIT, parentUserMessages, reviewDeniedReason, reviewFailedReason, reviewPrompt, reviewTranscript, runReview, unreviewedRepeatReason } from './danger-review.js'
+import { BLOCKED_ACTION_GUIDANCE, PENDING_MAX, REVIEW_STREAK_LIMIT, REVIEW_STOP_NOTE, UNREVIEWED_REPEAT_LIMIT, parentUserMessages, reviewDeniedReason, reviewFailedReason, reviewPrompt, reviewTranscript, runReview, unreviewedRepeatReason } from './danger-review.js'
 
 const CONFIRM_TIMEOUT_MS = 35 * 60 * 1000
 const PREFS_TIMEOUT_MS = 5000
@@ -1442,17 +1442,17 @@ export function criticalDanger(toolName, input, cwd, options = {}) {
   return [...new Set([...reasons, ...secrets])]
 }
 
-export const CRITICAL_TIMEOUT_NOTE = 'Nobody answered, so it was declined. Do not stop: carry on with the rest of the task without this step, and when you report back, say that this step was skipped because it was not approved'
+export const CRITICAL_TIMEOUT_NOTE = 'Nobody answered, so it was declined. Do not wait for a reply.'
 
 export function criticalBlockReason(reasons, why, options = {}) {
   if (reasons.every((reason) => reason.startsWith(CREDENTIAL_REASON))) {
-    return `Blocked: ${reasons.join('; ')}. This file holds the model credentials Inkstone and pi store. ${why}. Do not retry it and do not get at the credentials another way. If the user asked for this, tell them it needs their approval; otherwise carry on without it.`
+    return `Blocked: ${reasons.join('; ')}. Access to model credentials stored by Inkstone or pi requires user approval. ${why}. ${BLOCKED_ACTION_GUIDANCE}`
   }
   // 超时拒绝时让模型接着做别的，不要停下整个回合等人
   const next = options.timedOut
-    ? `${CRITICAL_TIMEOUT_NOTE}. If you meant something narrower, you may rewrite the command so it names the exact path.`
-    : 'If you meant something narrower, rewrite the command so it names the exact path to delete; otherwise stop and ask the user.'
-  return `Blocked: ${reasons.join('; ')}. This deletes a critical location (a drive root, a top-level folder, the home folder, the working folder or one of its parents, or Inkstone's data folder) or wipes a disk. ${why}. Do not retry it and do not reach the same result another way. ${next}`
+    ? CRITICAL_TIMEOUT_NOTE
+    : 'If it is still needed, stop and ask the user whether they want a different target; do not ask for the same approval again. Subagents report the blocker instead.'
+  return `Blocked: ${reasons.join('; ')}. Possible deletion of a critical location or disk wipe. ${why}. ${BLOCKED_ACTION_GUIDANCE} ${next} Only a separate, explicitly authorized deletion of a different noncritical target may proceed. Use its exact path and obtain any required approval.`
 }
 
 const SEARCH_COMMANDS = new Set(['rg', 'grep', 'egrep', 'fgrep', 'ag', 'ack', 'findstr', 'select-string', 'sls'])
@@ -2672,7 +2672,7 @@ async function askHost(toolName, input, reasons, outsideDirs = [], toolCallId = 
     if (payload?.ok && payload?.summary?.allowed === true) return { allowed: true }
     if (payload?.summary?.decision === 'timeout') return { allowed: false, timedOut: true, why: 'The user did not answer within 1 minute' }
     const feedback = typeof payload?.summary?.feedback === 'string' ? payload.summary.feedback.trim() : ''
-    if (feedback) return { allowed: false, why: `The user declined this operation and said: ${feedback}. Honour the refusal: do not retry this operation and do not reach the same result through another tool or route; tell the user what you would need, or ask which alternative they want` }
+    if (feedback) return { allowed: false, why: `The user declined this operation and said: ${feedback}. Honour the refusal` }
     const reason = typeof payload?.summary?.reason === 'string' ? payload.summary.reason.trim() : ''
     if (reason) return { allowed: false, why: reason }
     return { allowed: false, why: payload?.summary?.decision === 'no-answer' ? 'No answer from the user' : 'The user declined this operation' }
@@ -2802,7 +2802,7 @@ export default function dangerGuardExtension(pi) {
       reviewStreak = 0
       return inputDigest(input) === approvedDigest ? undefined : { block: true, reason: CHANGED_AFTER_APPROVAL }
     }
-    if (!answer.timedOut) return { block: true, reason: `High-risk operation not confirmed by the user: ${unique.join('; ')}. ${answer.why}. Do not retry it and do not work around the refusal by another route; tell the user why this one is needed, or ask which alternative they want.` }
+    if (!answer.timedOut) return { block: true, reason: `High-risk operation not confirmed by the user: ${unique.join('; ')}. ${answer.why}. ${BLOCKED_ACTION_GUIDANCE}` }
     const verdict = await reviewAction(ctx, name, input, unique, prefs)
     const allowed = verdict.decision === 'allow'
     await reportReview({ toolCallId, tool: name, reasons: unique, allowed, reason: verdict.reason, askedAt })

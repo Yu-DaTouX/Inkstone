@@ -192,9 +192,7 @@ export default function repeatGuard(pi) {
       return {
         block: true,
         reason:
-          'Do not poll subagents with sleep; waiting here only wastes time. The host normally notifies this session when a subagent finishes ' +
-          '(if notifications are off, check once later with `yan subagent get --id <ID>` without sleep). Either keep working on something ' +
-          'that does not depend on it, or end this turn and tell the user the subagent is running.'
+          'Do not sleep or poll. The host normally notifies you when a subagent finishes. If notifications are off, check once later with `yan subagent get --id <ID>`. Continue independent work or end this turn and report that the subagent is running.'
       }
     }
     const key = fingerprint(toolName, event?.input)
@@ -205,7 +203,7 @@ export default function repeatGuard(pi) {
         block: true,
         reason:
           `Blocked by the repeat guard: \`${toolName}\` already ran ${streak} times in a row with identical arguments and identical results, so this call was not run. ` +
-          'Do not retry it. Either change the arguments, or report that you are blocked.'
+          'Do not repeat the same call. Use different arguments only if they can resolve the issue; otherwise report the blocker.'
       }
     }
     return undefined

@@ -7,7 +7,7 @@ import type { McpConnectionManager } from '../mcp/connection-manager'
 import { callMcpTool, describeMcpTool, McpToolError } from '../mcp/tool-service'
 import { captureWindowsMcpHandoff, WindowsMcpHandoffError, type WindowsMcpHandoff } from '../mcp/windows-mcp-handoff'
 import { mcpApprovalNeeded, mcpCallDanger, mcpCallsAskInMode } from '../../shared/mcp-approval'
-import { APPROVAL_DETAIL_MAX, type ApprovalDecision, type ApprovalOwner } from '../../shared/approval'
+import { APPROVAL_DETAIL_MAX, DENIED_ACTION_GUIDANCE, DENIED_WITH_FEEDBACK_GUIDANCE, type ApprovalDecision, type ApprovalOwner } from '../../shared/approval'
 import type { DangerConfirmPrompt } from '../agent'
 import { COMPUTER_USE_SERVER_ID } from '../computer-use'
 import { confirmComputerCall, launchTarget } from './computer-approval'
@@ -157,7 +157,7 @@ export async function confirmMcpCall(
   if (answer?.decision !== 'allow') {
     throw new CapabilityCommandError(
       'mcp_call_denied',
-      answer?.feedback ? `用户拒绝了这次 MCP 调用：${answer.feedback}` : '没有得到用户确认，已拒绝这次 MCP 调用'
+      answer?.feedback ? `用户拒绝了这次 MCP 调用：${answer.feedback}。${DENIED_WITH_FEEDBACK_GUIDANCE}` : `没有得到用户确认，已拒绝这次 MCP 调用。${DENIED_ACTION_GUIDANCE}`
     )
   }
   return foreground

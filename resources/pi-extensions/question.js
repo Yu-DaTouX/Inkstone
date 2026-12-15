@@ -3,7 +3,7 @@ import { addPromptRules, reserveInkstoneSections } from './prompt-sections.js'
 
 const WHEN_TO_ASK = 'Ask only about material ambiguity unresolved by context or files. Honor requests to ask more or less. Keep approvals and high-risk confirmations.'
 
-export const TOOL_GUIDANCE = `${WHEN_TO_ASK} Use the \`question\` tool, one question at a time.`
+export const TOOL_GUIDANCE = `${WHEN_TO_ASK} Use the \`question\` tool for one decision at a time; group related fields in one form.`
 
 export const CLI_GUIDANCE = `${WHEN_TO_ASK} Ask with \`yan question ask\` (at most 3 concrete options), one focused question at a time, and wait for the answer.`
 
@@ -66,7 +66,7 @@ function secretNotice(names) {
 const QUESTION_TOOL = {
   name: 'question',
   label: 'Question',
-  description: 'Ask user and wait: options (<=3 choices), fields (1-5 form), or neither (free text).',
+  description: 'Ask the user and wait. Use options (up to 3 choices), fields (1–5 related inputs), or neither (free text). Use only secret fields for private values.',
   parameters: {
     type: 'object',
     properties: {
@@ -97,7 +97,7 @@ const QUESTION_TOOL = {
 }
 
 // 超时说明用户多半不在：按 Claude Code 的做法让模型带着写明的假设继续，而不是停下来白等
-const TIMEOUT_TEXT = 'No answer before the question timed out; the user may be away. Proceed with your best judgment from the context so far, state the assumption you made in your final reply, and ask again later only if it still matters. Approvals and high-risk confirmations still apply.'
+const TIMEOUT_TEXT = 'No answer before the question timed out. Use your best judgment only within existing authorization and state the assumption in your final reply. Ask later if still needed. Never infer consent or a secret. Approvals and high-risk confirmations still apply.'
 // 主动关掉或提交空答案说明用户在场但不想答：和 Claude Code 拒答一样停下等用户
 const DISMISSED_TEXT = 'The user dismissed the question without answering. Do not guess the answer: stop and wait for the user to tell you how to proceed.'
 const EMPTY_TEXT = 'The user closed the question with an empty answer. Do not guess the answer: stop and wait for the user to tell you how to proceed.'

@@ -33,7 +33,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(extensions.join() === 'side-question.js,danger-guard.js', '拦截扩展排在守卫之前加载，先于审批生效', extensions.join())
   ok(args.join(' ').endsWith('--model anthropic/claude-opus-5-5 --thinking high'), '沿用父会话模型与思考档（缓存前缀一致）', args.join(' '))
   const prompt = fork.sideQuestionPrompt('这个函数为什么要加锁？')
-  ok(/^<side-question>[\s\S]*Tools are disabled[\s\S]*这个函数为什么要加锁？\n<\/side-question>$/.test(prompt), '旁路指令说明不用工具并包住问题')
+  ok(/^<side-question>[\s\S]*Tool calls are blocked[\s\S]*这个函数为什么要加锁？\n<\/side-question>$/.test(prompt), '旁路指令说明不用工具并包住问题')
 
   const { isForkDirective } = await compile('src/shared/host-notice-text.ts')
   ok(isForkDirective(prompt) && !isForkDirective('<side-question>问题</side-question> 以及别的'), '记录面板把旁路指令当宿主包装隐藏，只显示问题')

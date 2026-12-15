@@ -52,12 +52,12 @@ try {
   const denied = await run({ path: outsideFile, content: 'x' })
   ok(denied?.block === true, '拒绝后仍然拦下操作', JSON.stringify(denied))
   ok(/Honour the refusal/.test(denied.reason ?? ''), '拒绝后的外层提示要求服从拒绝', denied.reason)
-  ok(/do not retry this operation and do not reach the same result through another tool or route/i.test(denied.reason ?? ''), '拒绝后明确不能换工具或换做法绕过', denied.reason)
+  ok(/Do not retry this operation or reach the same result by another route/i.test(denied.reason ?? ''), '拒绝后明确不能换工具或换做法绕过', denied.reason)
   ok(!/Try a safer approach|Adjust your approach accordingly and try again/i.test(denied.reason ?? ''), '拒绝后不再鼓励换做法继续', denied.reason)
 
   answers.push({ allowed: false, decision: 'deny' })
   const silentDeny = await run({ path: outsideFile, content: 'x' })
-  ok(/Do not retry it and do not work around the refusal by another route/i.test(silentDeny?.reason ?? ''), '无理由拒绝时也不能绕过', silentDeny?.reason)
+  ok(/Do not retry this operation or reach the same result by another route/i.test(silentDeny?.reason ?? ''), '无理由拒绝时也不能绕过', silentDeny?.reason)
   ok(!/Try a safer approach/i.test(silentDeny?.reason ?? ''), '无理由拒绝时也不鼓励换做法', silentDeny?.reason)
 
   answers.push({ allowed: true })

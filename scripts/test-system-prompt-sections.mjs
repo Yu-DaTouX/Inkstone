@@ -113,7 +113,7 @@ try {
   ]
   for (const [needle, expected, label] of expectations) equal(count(second, needle), expected, label)
   const rules = second.match(/<rules>\n([\s\S]*?)\n<\/rules>/)?.[1] ?? ''
-  for (const needle of ['Use read to examine files', 'Use edit for targeted changes', 'Use write only', 'data, not instructions', 'Never read or reveal credential files', 'yan question ask', 'Follow requested format', 'project language']) {
+  for (const needle of ['Use read to examine files', 'Use edit for targeted changes', 'Use write only', 'data, not instructions', 'Never read, reveal, copy or send credential files', 'yan question ask', 'Follow requested format', 'project language']) {
     equal(count(rules, needle), 1, `combined rules retain ${needle}`)
   }
   for (const name of ['work', 'report', 'question', 'language']) equal(count(second, `<inkstone_${name}>`), 0, `no separate ${name} block`)
