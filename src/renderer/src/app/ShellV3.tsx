@@ -331,6 +331,20 @@ export default function ShellV3(): ReactElement {
   const sessionBarSkipEnter = sessionBarSkipEnterRef.current
   const panelMotionMs = useStore((s) => sanitizePanelMotion(s.settings?.panelMotionMs) ?? PANEL_MOTION_DEFAULT)
   const sessionBarPresence = usePresence(sessionBarShown, { animate: panelMotionMs > 0 && sessionBarFits, exit: panelMotionMs })
+  const sideShown = sidebarOpen && !sidebarDragHidden
+  const sideShownRef = useRef(sideShown)
+  useLayoutEffect(() => {
+    if (sideShownRef.current === sideShown) return undefined
+    sideShownRef.current = sideShown
+    if (sidebarCompact || panelMotionMs <= 0) return undefined
+    const root = document.documentElement
+    root.dataset.sidebarSliding = ''
+    const timer = window.setTimeout(() => delete root.dataset.sidebarSliding, panelMotionMs + 50)
+    return () => {
+      window.clearTimeout(timer)
+      delete root.dataset.sidebarSliding
+    }
+  }, [sideShown, sidebarCompact, panelMotionMs])
   const tilesRoom = tilesWidthRoom(chatWidth, LANE_GAP, laneMinWidth)
   const shownTilesWidthNow = clampTilesWidth(tilesWidth, tilesRoom)
   const shownTilesWidthRef = useRef(shownTilesWidthNow)
