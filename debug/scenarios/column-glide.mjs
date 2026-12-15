@@ -1,4 +1,4 @@
-export const meta = { description: '右栏与会话栏开合时，逐帧检查消息列、输入框与回到最新消息按钮；正文只按目标列宽重排一次' }
+export const meta = { description: '右栏与会话栏开合时，逐帧检查消息列、输入框与回到最新消息按钮；右栏开合正文只重排一次，会话栏开合正文右缘逐帧跟着栏边走' }
 
 const PROBE = (action) => `(async () => {
   const reserveBefore = document.querySelector('.v3-chat')?.dataset.barReserve ?? null
@@ -9,7 +9,13 @@ const PROBE = (action) => `(async () => {
     const p = document.querySelector('[data-turn-id="glide-a"] p')
     const c = document.querySelector('.v3-composer > :first-child')?.getBoundingClientRect()
     const b = document.querySelector('[data-testid="v3-jump"]')?.getBoundingClientRect()
-    samples.push([performance.now() - t0, p ? Math.round(p.getBoundingClientRect().left) : -1, p ? Math.round(p.getBoundingClientRect().width) : -1, c ? Math.round(c.left) : -1, c && b ? Math.abs(c.right - b.right) : null])
+    const pr = p?.getBoundingClientRect()
+    const bar = document.querySelector('.v3-sessionbar')
+    // 会话栏的擦除和正文让位共用 --bar-open，可见边缘按同一个值算
+    const bo = bar ? parseFloat(getComputedStyle(bar.parentElement).getPropertyValue('--bar-open')) || 0 : null
+    const br = bar?.getBoundingClientRect()
+    const edge = bar ? br.left + (1 - bo) * br.width : null
+    samples.push([performance.now() - t0, pr ? Math.round(pr.left) : -1, pr ? Math.round(pr.width) : -1, c ? Math.round(c.left) : -1, c && b ? Math.abs(c.right - b.right) : null, pr ? pr.right : null, edge, c && pr ? Math.abs((c.left + c.right) / 2 - (pr.left + pr.right) / 2) : null, br ? br.width : null])
     if (performance.now() - t0 < 900) requestAnimationFrame(tick)
   }
   measure()
@@ -20,7 +26,14 @@ const PROBE = (action) => `(async () => {
   const jump = (i) => Math.max(0, ...settled.slice(1).map((s, k) => Math.abs(s[i] - settled[k][i])))
   const lefts = samples.map(s => s[1])
   const seq = samples.filter((s, i) => i === 0 || s[1] !== samples[i - 1][1]).slice(0, 12).map(s => Math.round(s[0]) + ':' + s[1]).join(' ')
-  return { seq, reserve: [reserveBefore, document.querySelector('.v3-chat')?.dataset.barReserve ?? null], range: Math.max(...lefts) - Math.min(...lefts), steps: steps(1), jump: jump(1), composerSteps: steps(3), composerJump: jump(3), jumpButtonGap: samples.some(s => s[4] === null) ? null : Math.max(...samples.map(s => s[4])), widths: new Set(samples.map(s => s[2])).size }
+  const maxWidth = Math.max(...samples.map(s => s[2]))
+  // 单栏模式让位 = 栏宽 + 16，栏边按栏宽走：正文右缘应按 (栏宽 + 16) / 栏宽 的比例跟着栏边
+  const pushedSamples = samples.filter(s => s[6] !== null && s[2] < maxWidth - 1)
+  const ref = pushedSamples[0]
+  const pushed = pushedSamples.map(s => s[5] - (ref[5] + (s[6] - ref[6]) * (s[8] + 16) / s[8]))
+  const overlap = Math.max(-1e9, ...samples.filter(s => s[6] !== null).map(s => s[5] - s[6]))
+  const centerGap = Math.max(0, ...samples.filter(s => s[7] !== null).map(s => s[7]))
+  return { seq, pushedFrames: pushed.length, pushSpread: pushed.length ? Math.round(Math.max(...pushed) - Math.min(...pushed)) : null, overlap: Math.round(overlap), centerGap: Math.round(centerGap), reserve: [reserveBefore, document.querySelector('.v3-chat')?.dataset.barReserve ?? null], range: Math.max(...lefts) - Math.min(...lefts), steps: steps(1), jump: jump(1), composerSteps: steps(3), composerJump: jump(3), jumpButtonGap: samples.some(s => s[4] === null) ? null : Math.max(...samples.map(s => s[4])), widths: new Set(samples.map(s => s[2])).size }
 })()`
 
 export default async function run({ cdp, check, waitFor, sleep, newSession, report }) {
@@ -50,10 +63,18 @@ export default async function run({ cdp, check, waitFor, sleep, newSession, repo
   for (const [name, action] of [['会话栏收起', bar], ['会话栏展开', bar], ['右栏打开', toggle], ['右栏收起', toggle]]) {
     const r = await ev(PROBE(action))
     report.glide[name] = r
+    check(`${name}：回到最新消息按钮始终与输入框右缘对齐`, r.jumpButtonGap !== null && r.jumpButtonGap <= 4, r)
+    if (action === bar) {
+      // 会话栏让位随 --bar-open 逐帧过渡，正文跟着重排；要求同帧同曲线，而不是只重排一次
+      check(`${name}：正文右缘逐帧跟着会话栏边缘走`, r.pushedFrames >= 3 && r.pushSpread <= 3, r)
+      check(`${name}：正文从不压到会话栏可见部分`, r.overlap <= 1, r)
+      check(`${name}：输入框每帧和正文居中对齐`, r.centerGap <= 2, r)
+      await sleep(300)
+      continue
+    }
     const moved = r.range > 40
     check(`${name}：消息列逐帧滑动，没有整段跳变`, !moved || (r.steps >= 10 && r.jump <= 40), r)
     check(`${name}：输入框随消息列一起滑动`, !moved || (r.composerSteps >= 10 && r.composerJump <= 40), r)
-    check(`${name}：回到最新消息按钮始终与输入框右缘对齐`, r.jumpButtonGap !== null && r.jumpButtonGap <= 4, r)
     check(`${name}：正文宽度最多变一次`, r.widths <= 2, r)
     await sleep(300)
   }

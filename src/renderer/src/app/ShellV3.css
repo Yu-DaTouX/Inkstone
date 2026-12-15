@@ -1,3 +1,10 @@
+/* 会话栏开合用这个系数逐帧过渡，消息列和输入框跟着会话栏的可见边缘让位；只过渡系数，拖宽会话栏时预留仍立即跟上 */
+@property --bar-open {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
 @layer features {
   .v3-root {
     --v3-win-button: 40px;
@@ -90,15 +97,31 @@
   .v3-chat[data-outline] {
     --outline-on: 1;
   }
+  /* 栏因放不下被直接撤掉时没有元素可对齐，让位跟着一步到位 */
+  .v3-chat:has(> .v3-sessionbar) {
+    transition: --bar-open var(--panel-dur, var(--dur-sheet)) var(--ease-inout);
+  }
   .v3-chat[data-bar-reserve] {
-    --bar-reserve: calc(var(--size-tiles) + var(--s-16));
+    --bar-open: 1;
   }
-  .v3-chat[data-bar-reserve]:not([data-single]) {
-    --bar-reserve: 0px;
+  .v3-chat[data-single] {
+    --bar-reserve: calc((var(--size-tiles) + var(--s-16)) * var(--bar-open));
   }
-  .v3-chat[data-bar-reserve]:not([data-single]) > .v3-split {
-    margin-right: calc(var(--size-tiles) + var(--s-12) * 2);
-    border-right: 1px solid var(--line);
+  .v3-chat:not([data-single]) > .v3-split {
+    margin-right: calc((var(--size-tiles) + var(--s-12) * 2) * var(--bar-open));
+  }
+  /* 分隔线在会话栏可见部分之内时淡掉：系数过半前它还落在会话栏底下，过半后才移到会话栏左边 */
+  .v3-chat[data-sessionbar]:not([data-single]) > .v3-split {
+    border-right: 1px solid color-mix(in srgb, var(--line) calc(clamp(0, (var(--bar-open) - 0.5) * 2, 1) * 100%), transparent);
+  }
+  :root:is([data-reduce-motion='true'], [data-motion-hold], [data-rp-dragging], [data-splitter-dragging]) .v3-chat,
+  .v3-chat:has(> .v3-sessionbar[data-no-enter]:not([data-closing])) {
+    transition: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .v3-chat {
+      transition: none;
+    }
   }
   .v3-sessionbar {
     position: absolute;
@@ -112,24 +135,11 @@
     min-height: 0;
     border-radius: var(--r-lg);
     background: var(--sessionbar-bg);
-    animation: v3-sessionbar-open var(--panel-dur, var(--dur-sheet)) var(--ease-inout);
-  }
-  .v3-sessionbar[data-no-enter] {
-    animation: none;
+    /* 和让位共用 --bar-open：同一个过渡驱动，开合、中途反向都同帧起止；只在完全展开时多露出左侧拖宽手柄，免得动画开头擦的是空白 */
+    clip-path: inset(0 0 0 calc((1 - var(--bar-open)) * 100% - var(--s-16) * clamp(0, (var(--bar-open) - 0.99) * 100, 1)));
   }
   .v3-sessionbar[data-closing] {
     pointer-events: none;
-    animation: v3-sessionbar-close var(--panel-dur, var(--dur-sheet)) var(--ease-inout) forwards;
-  }
-  @keyframes v3-sessionbar-close {
-    to {
-      clip-path: inset(0 0 0 100%);
-    }
-  }
-  @keyframes v3-sessionbar-open {
-    from {
-      clip-path: inset(0 0 0 100%);
-    }
   }
   .v3-tiles-resizer.ui-splitter {
     position: absolute;
