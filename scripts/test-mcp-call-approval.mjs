@@ -90,8 +90,23 @@ await check('前台操作每次单独确认，拒绝和缺少审批通道均拦�
 
 await check('服务自报只读（readOnlyHint）不问', async () => {
   const { agent, asked } = makeAgent()
-  await describeCall(agent, fakeManager({ name: 'Snapshot', annotations: { readOnlyHint: true } }), 'Snapshot')
+  await describeCall(agent, fakeManager({ name: 'DisplayInventory', annotations: { readOnlyHint: true } }), 'DisplayInventory')
+  await confirmMcpCall(agent.commandHost, fakeManager({ name: 'Snapshot', annotations: { readOnlyHint: true } }), 'other-server', 'Snapshot', {})
   assert.equal(asked.length, 0, '只读工具不应弹审批')
+})
+
+await check('电脑操作读屏工具在「危险时询问」档审批，「不受限制」档不问', async () => {
+  for (const [permissionMode, expected] of [['danger', 3], ['all', 0]]) {
+    const { agent, asked } = makeAgent({ permissionMode, confirmDanger: async () => ({ decision: 'allow' }) })
+    for (const name of ['Snapshot', 'Screenshot', 'WaitFor']) {
+      assert.equal(await describeCall(agent, fakeManager({ name, annotations: { readOnlyHint: true } }), name, { arguments: {} }), false)
+    }
+    assert.equal(asked.length, expected)
+    assert(asked.every((request) => request.kind === undefined && /隐私|private/.test(request.reasons.join(''))))
+  }
+  const { agent } = makeAgent({ confirmDanger: async () => ({ decision: 'deny' }) })
+  await assert.rejects(describeCall(agent, fakeManager({ name: 'Snapshot', annotations: { readOnlyHint: true } }), 'Snapshot', {}),
+    { code: 'mcp_call_denied' })
 })
 
 await check('没有注解的工具在「自动批准」档弹审批', async () => {
@@ -164,6 +179,7 @@ function runHost(serverId = 'windows-mcp') {
   const pin = { serverId: 'pin', conn: {}, epoch: 0 }
   const manager = {
     pinConnection: () => pin,
+    cuaApproval: () => '',
     listToolsCached: async () => ['Snapshot', 'Screenshot', 'Click'].map((name) => ({
       name,
       inputSchema: { type: 'object', properties: { save_path: { anyOf: [{ type: 'string' }, { type: 'null' }] }, use_vision: { type: 'boolean' } } },
@@ -223,6 +239,98 @@ await check('其他 MCP 服务的同名参数不受影响', async () => {
   const { host, calls } = runHost()
   await runMcpCommand(host, 'call', { server: 'other-server', tool: 'Snapshot', arguments: { save_path: 'C:/proj/a.png' } })
   assert.equal(calls.length, 1)
+})
+
+process.stdout.write('\n▌Cua 电脑操作审批：@电脑 免审批、模型自发按应用授权\n')
+function cuaHost({ permissionMode = 'danger', requested = false, decision = 'allow', target = { label: 'Panel.exe', app: 'Panel.exe' } } = {}) {
+  const calls = []
+  const asked = []
+  const reads = new Set()
+  const pin = { serverId: 'windows-mcp', conn: {}, epoch: 0 }
+  const manager = {
+    pinConnection: () => pin,
+    isCua: () => true,
+    cuaObserveTarget: async () => target,
+    cuaApproval: () => JSON.stringify({ window: '7:9', app: 'Panel.exe', title: 'Form', controls: [], foreground: false }),
+    listToolsCached: async () => ['Snapshot', 'Screenshot', 'WaitFor', 'Click', 'App', 'DisplayInventory'].map((name) => ({ name, inputSchema: { type: 'object', properties: {} } })),
+    callTool: async (server, tool, args, options) => {
+      calls.push({ tool, args, options })
+      return { content: [{ type: 'text', text: 'ok' }] }
+    }
+  }
+  const host = {
+    cwd: () => 'C:/proj',
+    mcpConnectionManager: () => manager,
+    mcpConfigError: () => undefined,
+    permissionMode: async () => permissionMode,
+    confirmDanger: async (request) => { asked.push(request); return { decision } },
+    approvalOwner: () => ({ instanceId: 'fixture', generation: 1 }),
+    computerUseRequested: () => requested,
+    computerReadApps: () => reads
+  }
+  const call = (tool, args = {}) => runMcpCommand(host, 'call', { server: 'windows-mcp', tool, arguments: args })
+  return { call, calls, asked, reads }
+}
+
+await check('不受限制档 + 本轮 @电脑：所有电脑操作（含前台）都不审批，前台标志直接放行', async () => {
+  const { call, calls, asked } = cuaHost({ permissionMode: 'all', requested: true })
+  await call('Snapshot', { window: 'Panel' })
+  await call('Click', { label: 1, foreground: true })
+  await call('App', { mode: 'launch', name: 'notepad' })
+  assert.equal(asked.length, 0)
+  assert.deepEqual(calls.map((c) => c.options.foregroundApproved), [true, true, true])
+})
+
+await check('不受限制档 + 模型自发：按应用审批，同一应用的读与写共用一类原因，批准后读屏放行', async () => {
+  const { call, calls, asked, reads } = cuaHost({ permissionMode: 'all' })
+  await call('Click', { label: 1, foreground: true })
+  assert.equal(asked.length, 1)
+  assert.equal(asked[0].kind, undefined, '模型自发的前台操作与其他操作同一类，便于「本会话允许」一次覆盖')
+  assert.equal(asked[0].tool, 'computer')
+  assert.match(asked[0].reasons[0], /Panel\.exe/)
+  assert.equal(calls[0].options.foregroundApproved, true)
+  assert(reads.has('Panel.exe'))
+  await call('Snapshot', { window: 'Panel' })
+  assert.equal(asked.length, 1, '已批准应用上的读屏不再询问')
+  assert.equal(calls[1].options.cuaExpectApp, 'Panel.exe', '执行时核对仍是同一应用')
+  await call('DisplayInventory')
+  assert.equal(asked.length, 1)
+})
+
+await check('危险时询问档：读屏原因写明应用；只读批准不放行后续读；后台写批准后同应用读放行', async () => {
+  const { call, asked, reads } = cuaHost()
+  await call('Snapshot', { window: 'Panel' })
+  await call('Snapshot', { window: 'Panel' })
+  assert.equal(asked.length, 2, '单次批准读屏不扩大授权（会话授权由审批卡片的「本会话允许」负责）')
+  assert.match(asked[0].reasons[0], /读取「Panel\.exe」|read the contents of "Panel\.exe"/)
+  assert.equal(reads.size, 0)
+  await call('Click', { label: 1 })
+  assert.equal(asked.length, 3)
+  assert.match(asked[2].reasons[0], /后台操作|background actions/)
+  await call('Snapshot', { window: 'Panel' })
+  assert.equal(asked.length, 3, '批准写操作后读同一应用不再询问')
+})
+
+await check('危险时询问档：前台操作按应用给出原因，不再写「仅批准这一次」', async () => {
+  const { call, calls, asked } = cuaHost()
+  await call('Click', { label: 1, foreground: true })
+  assert.equal(asked[0].kind, 'foreground')
+  assert.match(asked[0].reasons[0], /Panel\.exe/)
+  assert.doesNotMatch(asked[0].reasons[0], /仅批准这一次|once/)
+  assert.equal(calls[0].options.foregroundApproved, true)
+})
+
+await check('只列窗口的 Snapshot 不审批；整桌面截图要审批且不核对应用；拒绝时不执行', async () => {
+  const listing = cuaHost({ target: null })
+  await listing.call('Snapshot')
+  assert.equal(listing.asked.length, 0)
+  const desktop = cuaHost({ target: { label: '整个桌面' } })
+  await desktop.call('Screenshot')
+  assert.equal(desktop.asked.length, 1)
+  assert.equal(desktop.calls[0].options.cuaExpectApp, undefined)
+  const denied = cuaHost({ decision: 'deny' })
+  await assert.rejects(denied.call('Click', { label: 1 }), { code: 'mcp_call_denied' })
+  assert.equal(denied.calls.length, 0)
 })
 
 process.stdout.write(`\n${report.pass} 通过，${report.fail} 失败\n`)

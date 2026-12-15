@@ -10,8 +10,10 @@ import { mcpApprovalNeeded, mcpCallDanger, mcpCallsAskInMode } from '../../share
 import { APPROVAL_DETAIL_MAX, type ApprovalDecision, type ApprovalOwner } from '../../shared/approval'
 import type { DangerConfirmPrompt } from '../agent'
 import { COMPUTER_USE_SERVER_ID } from '../computer-use'
+import { confirmComputerCall } from './computer-approval'
 
 const COMPUTER_USE_BLOCKED_ARGUMENTS = ['save_path']
+const COMPUTER_OBSERVE_TOOLS = new Set(['Snapshot', 'Screenshot', 'WaitFor'])
 
 export function assertComputerUseArguments(serverId: string, toolName: string, args: Record<string, unknown>): void {
   if (serverId !== COMPUTER_USE_SERVER_ID) return
@@ -32,6 +34,8 @@ export interface McpCommandHost {
   permissionMode(): Promise<'danger' | 'all' | undefined>
   confirmDanger(request: DangerConfirmPrompt): Promise<ApprovalDecision | null>
   approvalOwner(): ApprovalOwner
+  computerUseRequested?(): boolean
+  computerReadApps?(): Set<string>
 }
 
 async function runMcpList(host: McpCommandHost, signal?: AbortSignal) {
@@ -126,9 +130,11 @@ export async function confirmMcpCall(
     (toolName === 'App' && ['launch', 'launch_executable', 'switch'].includes(String(args.mode))) ||
     (toolName === 'Move' && !args.drag)
   )
+  // Screen reads are read-only per MCP hints but still expose window contents, so they ask outside 'all'.
+  const observe = serverId === COMPUTER_USE_SERVER_ID && COMPUTER_OBSERVE_TOOLS.has(toolName)
   if (!foreground && !mcpCallsAskInMode(mode)) return false
   const described = await describeMcpTool(manager, serverId, toolName, signal)
-  if (!foreground && !mcpApprovalNeeded(described.annotations)) return false
+  if (!foreground && !observe && !mcpApprovalNeeded(described.annotations)) return false
   const target = await beforeApproval?.()
   const detail = `${target !== undefined ? 'Cua Driver' : serverId} / ${toolName}\n${target ? target + '\n' : ''}${JSON.stringify(params.arguments ?? params.args ?? {})}`
   if (detail.length > APPROVAL_DETAIL_MAX) throw new CapabilityCommandError('mcp_call_too_long', `MCP 调用参数有 ${detail.length} 字，超过 ${APPROVAL_DETAIL_MAX} 字，无法完整展示给用户确认。请缩短参数后重试`)
@@ -139,7 +145,9 @@ export async function confirmMcpCall(
     detail,
     reasons: foreground
       ? [pick('请求前台操作，可能打断你的鼠标或键盘输入。仅批准这一次。', 'Foreground control may interrupt your mouse or keyboard input. Allow this action once.')]
-      : mcpCallDanger(`mcp__${serverId}__${toolName}`, described.annotations),
+      : observe
+        ? [pick('将读取窗口或屏幕内容，可能包含隐私信息。', 'Reads window or screen contents, which may include private information.')]
+        : mcpCallDanger(`mcp__${serverId}__${toolName}`, described.annotations),
     cwd: host.cwd(),
     owner: host.approvalOwner(),
     signal
@@ -199,7 +207,10 @@ export async function runMcpCommand(host: McpCommandHost, action: string, params
     const args = rawArgs && typeof rawArgs === 'object' ? (rawArgs as Record<string, unknown>) : {}
     assertComputerUseArguments(serverId, toolName, args)
     let windowsHandoff: WindowsMcpHandoff | undefined
-    const foregroundApproved = await confirmMcpCall(host, manager, serverId, toolName, params, signal, async () => {
+    const cua = serverId === COMPUTER_USE_SERVER_ID && manager.isCua?.(serverId) === true
+      ? await confirmComputerCall(host, manager, connection, toolName, args, signal)
+      : undefined
+    const foregroundApproved = cua ? cua.foregroundApproved : await confirmMcpCall(host, manager, serverId, toolName, params, signal, async () => {
       if (serverId === COMPUTER_USE_SERVER_ID) {
         const target = manager.cuaApproval?.(connection, toolName, args)
         if (target !== undefined) return target
@@ -217,6 +228,7 @@ export async function runMcpCommand(host: McpCommandHost, action: string, params
     const outcome = await callMcpTool(manager, serverId, toolName, args, {
       resultsDir: join(YAN_DIR, 'mcp-results'),
       foregroundApproved,
+      ...(cua?.expectApp !== undefined ? { cuaExpectApp: cua.expectApp } : {}),
       signal,
       ...(connection ? { connection } : {}),
       ...(windowsHandoff ? { windowsHandoff } : {}),

@@ -50,6 +50,7 @@ import { settledTurnOutcome } from '../shared/turn-outcome'
 import { isQuotaWaitError, isRateLimitError } from '../shared/quota-resume'
 import { isSubagentNotice, parseSubagentNotice } from '../shared/subagent-notice'
 import { isHostTextNotice } from '../shared/host-notice-text'
+import { mentionsComputerUse } from '../shared/computer-mention'
 import { agentOwnedPiArgs, nativePiToolsSupported } from '../shared/agent-context'
 import { piStartFailureText } from '../shared/pi-start-failure'
 import { piExtensionSkipRetryFailure, type PiExtensionSkip } from '../shared/pi-extension-skip'
@@ -520,6 +521,12 @@ export class AgentController extends EventEmitter {
         return this.confirmDanger(request)
       },
       approvalOwner: () => this.approvalOwner(),
+      computerUseRequested: () => !!this.computerRequest && this.computerRequest === this.state?.sessionId,
+      computerReadApps: () => {
+        const sessionId = this.state?.sessionId ?? ''
+        if (this.computerReads.sessionId !== sessionId) this.computerReads = { sessionId, apps: new Set() }
+        return this.computerReads.apps
+      },
       recordDangerReview: (review: ModelReviewReceiptInput) => this.recordDangerReview?.(this.state?.sessionId, review),
       trashItem: () => this.capabilityOpts?.trashItem,
       session: () => ({ sessionId: this.state?.sessionId, sessionFile: this.state?.sessionFile }),
@@ -537,6 +544,18 @@ export class AgentController extends EventEmitter {
   })
 
   private terminalTurnStop = new AbortController()
+  private computerRequest?: string
+  private computerReads: { sessionId: string; apps: Set<string> } = { sessionId: '', apps: new Set() }
+
+  // Only called from user-facing send paths; host notices and model output never reach it.
+  noteUserMessage(text: string): () => void {
+    const previous = this.computerRequest
+    const next = mentionsComputerUse(text) ? this.state?.sessionId : undefined
+    this.computerRequest = next
+    return () => {
+      if (this.computerRequest === next) this.computerRequest = previous
+    }
+  }
 
   private readonly terminalCommands = new TerminalAgentCommands(terminalAgentHost(), {
     ownerKeys: () => this.terminalOwnerKeys(),

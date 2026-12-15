@@ -252,6 +252,7 @@
   "composer.t3.picker.needsApiKey": "尚未填写 API Key，请在设置中添加",
   "composer.pathError": "读取目录失败，请检查当前项目权限",
   "composer.pathPermission": "当前项目目录没有读取权限",
+  "composer.atComputer": "电脑操作：本轮无需审批（不受限制档）",
   "composer.phBash": "输入 shell 命令",
   "composer.phDraft": "描述任务或提问",
   "composer.phFirst": "描述要构建、修改或修复的内容",

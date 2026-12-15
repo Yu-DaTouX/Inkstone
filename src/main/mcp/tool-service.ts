@@ -88,7 +88,7 @@ export async function describeMcpTool(
   }
 }
 
-export interface McpCallOptions extends Pick<McpRequestOptions, 'signal' | 'connection' | 'windowsHandoff' | 'foregroundApproved'> {
+export interface McpCallOptions extends Pick<McpRequestOptions, 'signal' | 'connection' | 'windowsHandoff' | 'foregroundApproved' | 'cuaExpectApp'> {
   resultsDir: string
   maxInlineBytes?: number
   expectedRevision?: string
@@ -209,7 +209,7 @@ export async function callMcpTool(
   options.signal?.throwIfAborted()
   const raw = await manager.callTool(serverId, toolName, args, {
     signal: options.signal, connection: options.connection, windowsHandoff: options.windowsHandoff,
-    foregroundApproved: options.foregroundApproved, longRunning: true
+    foregroundApproved: options.foregroundApproved, cuaExpectApp: options.cuaExpectApp, longRunning: true
   })
   const snapshotAdvice = await offersSnapshotTool(manager, serverId, options.signal)
   const saved = await saveResultImages(raw, serverId, toolName, options.resultsDir, snapshotAdvice)

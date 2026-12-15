@@ -71,6 +71,7 @@ import { ComposerHeightHandle } from './ComposerHeightHandle'
 import { PendingModelChange } from './PendingModelChange'
 import { ComposerWidthHandles } from './ComposerWidthHandles'
 import { loadDraft, restoreDraft, saveDraft } from './draft-store'
+import { COMPUTER_MENTION } from '../../../../shared/computer-mention'
 import './composer.css'
 import './ComposerV3.css'
 
@@ -469,6 +470,9 @@ export function ComposerV3(): JSX.Element {
           sourceLabel: sourceLabelOf(t, command.source)
         }))
       : [
+          ...(completion.atComputer
+            ? [{ id: 'computer', type: 'path' as const, path: COMPUTER_MENTION, label: `@${COMPUTER_MENTION}`, description: t('composer.atComputer') }]
+            : []),
           ...completion.atImages.map((option) => ({
             id: `image:${option.n}`,
             type: 'image' as const,

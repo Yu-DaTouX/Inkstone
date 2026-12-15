@@ -24,6 +24,7 @@ const invoke = async (name, args, write) => {
           {
             role: 'Edit',
             is_password: true,
+            actions: ['set_value'],
             label: 'Hidden',
             value: 'private-test',
             element_index: 2,
@@ -36,7 +37,7 @@ const invoke = async (name, args, write) => {
   assert(write)
   calls.push({ name, args })
   if (fail) return { isError: true, content: [{ type: 'text', text: 'refused' }] }
-  if (name === 'set_value') value = args.value
+  if (name === 'set_value' && !args.element_token.endsWith(':2')) value = args.value
   return { content: [{ type: 'text', text: 'sent' }] }
 }
 const desktop = new CuaDesktop()
@@ -44,6 +45,7 @@ const call = (n, args = {}) => desktop.call(n, args, invoke)
 const snapshot = async () => {
   const out = (await call('Snapshot', { window: '7:9' })).content[0].text
   assert(!out.includes('private-test'))
+  assert.match(out, /\[#\d+\] Edit "Hidden" \[protected\]/, 'password fields get a label but keep their value hidden')
   return Number(out.match(/\[#(\d+)\]/)[1])
 }
 assert.equal(cuaTools.length, 14)
@@ -71,23 +73,32 @@ title = 'Different'
 await assert.rejects(call('Click', { label: label + 1 }))
 title = win.title
 label = await snapshot()
-await assert.rejects(call('Click', { label: label + 2 }))
+assert.match((await call('Type', { label: label + 2, text: 'pw', clear: true })).content[0].text, /read back/)
+assert.equal(calls[1].name, 'set_value', 'password fields accept background fills; masked readback is not compared')
 label = await snapshot()
 await call('ControlStatus', { release: true })
 await assert.rejects(call('Click', { label: label + 1 }))
-assert.equal(calls.length, 1)
+assert.equal(calls.length, 2)
 label = await snapshot()
 fail = true
 await assert.rejects(call('Click', { label: label + 1 }), /rejected/)
-assert.equal(calls.length, 2, 'no automatic retry in foreground')
-assert.equal(calls[1].args.delivery_mode, 'background')
+assert.equal(calls.length, 3, 'no automatic retry in foreground')
+assert.equal(calls[2].args.delivery_mode, 'background')
 label = await snapshot()
 const ctrl = new AbortController()
 ctrl.abort()
 await assert.rejects(desktop.call('Type', { text: 'abc', clear: true, label }, invoke, ctrl.signal))
-assert.equal(calls.length, 2)
+assert.equal(calls.length, 3)
 await assert.rejects(call('App', { mode: 'launch', name: 'fixture' }), /requires approval/)
 label = await snapshot()
 await assert.rejects(call('Click', { label: label + 1, foreground: true }), /requires approval/)
-assert.equal(calls.length, 2)
+assert.equal(calls.length, 3)
+
+assert.equal(await desktop.observeTarget('Snapshot', {}, invoke), null, 'window list needs no target')
+assert.deepEqual(await desktop.observeTarget('Snapshot', { window: 'panel' }, invoke), { label: 'Panel.exe', app: 'Panel.exe' })
+assert.equal((await desktop.observeTarget('Screenshot', {}, invoke)).app, undefined)
+assert.deepEqual(await desktop.observeTarget('WaitFor', { window_name: 'Missing' }, invoke), { label: '"Missing"' })
+assert.equal(await desktop.observeTarget('Snapshot', { window: 'Missing' }, invoke), null)
+await assert.rejects(desktop.call('Snapshot', { window: '7:9' }, invoke, undefined, false, 'Other.exe'), /变化|changed/)
+assert.match((await desktop.call('Snapshot', { window: '7:9' }, invoke, undefined, false, 'Panel.exe')).content[0].text, /7:9/)
 console.log('Cua window scoping, stale labels, closed tools, input verification, cancellation and no replay passed')

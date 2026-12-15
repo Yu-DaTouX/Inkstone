@@ -8,7 +8,7 @@ import { sharedResources, INTERACTIVE_RESOURCE } from '../interactive-resources'
 import { WINDOWS_MCP_SERVER_ID } from '../../shared/mcp-native'
 import { windowsMcpKeepsProcess } from './windows-mcp-tree'
 import type { WindowsMcpHandoff } from './windows-mcp-handoff'
-import { CuaDesktop, cuaTools } from './cua-desktop'
+import { CuaDesktop, cuaTools, type ObserveTarget } from './cua-desktop'
 import { CUA_COMMAND } from './config'
 import { ensureCuaDriver } from './cua-install'
 
@@ -75,6 +75,7 @@ export interface McpConnectionPin {
 
 export interface McpRequestOptions {
   foregroundApproved?: boolean
+  cuaExpectApp?: string
   signal?: AbortSignal
   connection?: McpConnectionPin
   timeoutMs?: number
@@ -266,6 +267,60 @@ export class McpConnectionManager {
     if (!usesCua(conn.config)) return
     if (pin.windowView !== conn.cua?.view) throw new McpConnectionCancelledError()
     return (conn.cua ??= new CuaDesktop()).approval(tool, args)
+  }
+
+  isCua(serverId: string): boolean {
+    const conn = this.connections.get(serverId)
+    return !!conn && usesCua(conn.config)
+  }
+
+  async cuaObserveTarget(pin: McpConnectionPin | undefined, tool: string, args: Record<string, unknown>, options: McpRequestOptions = {}): Promise<ObserveTarget | null | undefined> {
+    this.assertPinCurrent(pin)
+    if (!pin) return
+    if (!usesCua(this.require(pin.serverId).config)) return
+    return sharedResources.run(INTERACTIVE_RESOURCE, `mcp:${pin.serverId}`, async () => {
+      this.assertPinCurrent(pin)
+      const conn = this.require(pin.serverId)
+      if (pin.windowView !== conn.cua?.view) throw new McpConnectionCancelledError()
+      const desktop = conn.cua ??= new CuaDesktop()
+      clearTimeout(conn.cuaIdle)
+      this.activeRequests++
+      try {
+        return await desktop.observeTarget(tool, args, this.cuaInvoke(conn, desktop, pin, options, this.computerEpoch), options.signal)
+      } finally {
+        this.cuaSettle(conn, desktop)
+      }
+    })
+  }
+
+  private cuaInvoke(conn: Connection, desktop: CuaDesktop, pin: McpConnectionPin | undefined, options: McpRequestOptions, epoch: number) {
+    return async (name: string, params: Record<string, unknown>, write: boolean): Promise<unknown> => {
+      this.assertPinCurrent(pin)
+      this.assertRequestAllowed(options)
+      await this.connect(conn)
+      this.assertPinCurrent(pin)
+      this.assertRequestAllowed(options)
+      if (epoch !== this.computerEpoch || desktop !== conn.cua || !conn.client) throw new McpConnectionCancelledError()
+      const client = conn.client
+      try {
+        return await this.runRequest(conn, client, { signal: options.signal, timeoutMs: 10_000 }, name, signal =>
+          client.callTool({ name, arguments: params }, undefined, { signal }))
+      } catch (error) {
+        if (write) sharedResources.markUncertain(INTERACTIVE_RESOURCE)
+        throw error
+      }
+    }
+  }
+
+  private cuaSettle(conn: Connection, desktop: CuaDesktop): void {
+    if (conn.cua === desktop) {
+      conn.cuaIdle = setTimeout(() => {
+        if (conn.cua === desktop) void this.detachAndRelease(conn)
+      }, 120_000)
+      conn.cuaIdle.unref?.()
+    }
+    this.activeRequests--
+    this.settleIdle()
   }
 
   private assertPinCurrent(pin: McpConnectionPin | undefined): void {
@@ -658,31 +713,10 @@ export class McpConnectionManager {
             const epoch = this.computerEpoch
             this.activeRequests++
             try {
-              return await desktop.call(toolName, args, async (name, params, write) => {
-                this.assertPinCurrent(pin)
-                this.assertRequestAllowed(options)
-                await this.connect(conn)
-                this.assertPinCurrent(pin)
-                this.assertRequestAllowed(options)
-                if (epoch !== this.computerEpoch || desktop !== conn.cua || !conn.client) throw new McpConnectionCancelledError()
-                const client = conn.client
-                try {
-                  return await this.runRequest(conn, client, { signal: options.signal, timeoutMs: 10_000 }, name, signal =>
-                    client.callTool({ name, arguments: params }, undefined, { signal }))
-                } catch (error) {
-                  if (write) sharedResources.markUncertain(INTERACTIVE_RESOURCE)
-                  throw error
-                }
-              }, options.signal, options.foregroundApproved)
+              return await desktop.call(toolName, args, this.cuaInvoke(conn, desktop, pin, options, epoch),
+                options.signal, options.foregroundApproved, options.cuaExpectApp)
             } finally {
-              if (conn.cua === desktop) {
-                conn.cuaIdle = setTimeout(() => {
-                  if (conn.cua === desktop) void this.detachAndRelease(conn)
-                }, 120_000)
-                conn.cuaIdle.unref?.()
-              }
-              this.activeRequests--
-              this.settleIdle()
+              this.cuaSettle(conn, desktop)
             }
           }
           await this.connect(conn)

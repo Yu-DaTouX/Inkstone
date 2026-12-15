@@ -7,6 +7,7 @@ import { swallowsPendingCompletionKey, type ComposerKeyEvent } from './composer-
 import { replaceTextRange, type ComposerAtomSpec, type TextSelection } from './composer-text'
 import { imageRefLabel, imageRefMatches, imageRefPrefix } from './image-refs'
 import { completionRequestKey, createCompletionScopeSelector, sameFileCwd } from './completion-scope'
+import { COMPUTER_MENTION } from '../../../../shared/computer-mention'
 
 export interface ImageRefOption {
   n: number
@@ -23,6 +24,7 @@ export interface CompletionState {
   slashStatus: SlashLoadStatus
   retrySlash: () => void
   atQuery: string | null
+  atComputer: boolean
   atImages: ImageRefOption[]
   atMatches: string[]
   atLoading: boolean
@@ -117,6 +119,9 @@ export function useCompletion({
       attachment: images[n - 1]
     }))
   }, [atQuery, atRange?.quoted, attachments, lang])
+
+  const atComputer = atQuery !== null && !atRange?.quoted &&
+    (COMPUTER_MENTION.startsWith(atQuery) || (atQuery !== '' && 'computer'.startsWith(atQuery.toLowerCase())))
 
   const slashMatches = useMemo(() => {
     if (slashQuery === null) return []
@@ -226,12 +231,12 @@ export function useCompletion({
     if (typedComposing) return
     if (slashQuery !== null && slashReady && !slashDismissed) {
       setMenu((m) => (m.open ? m : { open: true, index: 0 }))
-    } else if (atQuery !== null && slashMatches.length === 0 && !atDismissed && (atImages.length > 0 || paths.length > 0 || atLoading || atError || atStatus === 'empty')) {
+    } else if (atQuery !== null && slashMatches.length === 0 && !atDismissed && (atComputer || atImages.length > 0 || paths.length > 0 || atLoading || atError || atStatus === 'empty')) {
       setMenu((m) => (m.open ? m : { open: true, index: 0 }))
     } else {
       setMenu((m) => (m.open ? { open: false, index: 0 } : m))
     }
-  }, [atDismissed, atError, atImages.length, atLoading, atQuery, atStatus, paths.length, slashDismissed, slashMatches.length, slashQuery, slashReady, typedComposing])
+  }, [atComputer, atDismissed, atError, atImages.length, atLoading, atQuery, atStatus, paths.length, slashDismissed, slashMatches.length, slashQuery, slashReady, typedComposing])
 
   useEffect(() => {
     if (typedComposing) return
@@ -318,7 +323,8 @@ export function useCompletion({
   )
 
   const handleKey = (event: ComposerKeyEvent): boolean => {
-    const count = slashMatches.length > 0 ? slashMatches.length : atImages.length + paths.length
+    const extra = atComputer ? 1 : 0
+    const count = slashMatches.length > 0 ? slashMatches.length : extra + atImages.length + paths.length
     if (!menu.open) return false
     if (event.key === 'Escape') {
       event.preventDefault()
@@ -352,9 +358,10 @@ export function useCompletion({
     if (event.key === 'Enter' || event.key === 'Tab') {
       event.preventDefault()
       if (slashMatches.length > 0) completeSlash(slashMatches[menu.index] ?? slashMatches[0])
-      else if (menu.index < atImages.length) completeImage(atImages[menu.index])
+      else if (menu.index < extra) completeAt(COMPUTER_MENTION)
+      else if (menu.index < extra + atImages.length) completeImage(atImages[menu.index - extra])
       else {
-        const path = paths[menu.index - atImages.length] ?? paths[0]
+        const path = paths[menu.index - extra - atImages.length] ?? paths[0]
         if (path) completeAt(path)
       }
       return true
@@ -368,6 +375,7 @@ export function useCompletion({
     slashStatus,
     retrySlash,
     atQuery,
+    atComputer,
     atImages,
     atMatches: paths,
     atLoading,

@@ -252,6 +252,7 @@
   "composer.t3.picker.needsApiKey": "No API key yet — add one in settings",
   "composer.pathError": "Could not read the directory; check project permissions",
   "composer.pathPermission": "The current project directory is not readable",
+  "composer.atComputer": "Computer use: no approvals this turn (unrestricted mode)",
   "composer.phBash": "Enter a shell command",
   "composer.phDraft": "Describe a task or ask a question",
   "composer.phFirst": "Describe something to build, change, or fix",

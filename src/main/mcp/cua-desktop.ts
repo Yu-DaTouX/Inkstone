@@ -67,7 +67,7 @@ const quote = (s?: string) => JSON.stringify((s ?? '').slice(0, 320))
 const point = (v: unknown): v is [number, number] => Array.isArray(v) && v.length === 2 && v.every(Number.isSafeInteger)
 function element(view: View, label: unknown): Row {
   const row = view.state.elements.find((r) => view.base + r.element_index === label)
-  if (!row?.element_token || row.enabled === false || row.is_password) throw changed()
+  if (!row?.element_token || row.enabled === false) throw changed()
   return row
 }
 
@@ -85,8 +85,40 @@ function validate(tool: string, args: Args): void {
   if (args.label !== undefined && args.loc !== undefined) throw new Error('Specify label or loc, not both')
 }
 
+async function runTool(invoke: Invoke, name: string, params: Args, write = false, signal?: AbortSignal) {
+  signal?.throwIfAborted()
+  const raw = await invoke(name, params, write)
+  const { toolError, text } = classifyMcpResult(raw)
+  if (toolError) throw new Error('Cua Driver rejected ' + name + '. Observe before retrying. No automatic foreground retry.')
+  return { raw, text, data: (raw as { structuredContent?: Args }).structuredContent }
+}
+
+async function listWindows(invoke: Invoke, filter = '', signal?: AbortSignal): Promise<Target[]> {
+  const { data } = await runTool(invoke, 'list_windows', {}, false, signal)
+  if (!Array.isArray(data?.windows)) throw new Error('Missing window list')
+  const all = (data.windows as Target[]).filter((w) => Number.isSafeInteger(w.pid) && Number.isSafeInteger(w.window_id))
+  if (!filter) return all
+  const exact = all.filter((w) => key(w) === filter)
+  if (exact.length || /^\d+:\d+$/.test(filter)) return exact
+  return all.filter((w) => (w.app_name + ' ' + w.title).toLowerCase().includes(filter.toLowerCase()))
+}
+
+export type ObserveTarget = { label: string; app?: string }
+
 export class CuaDesktop {
   view?: View
+
+  // Resolves which app a screen read would capture so approval can name it; null means only a window list is returned.
+  async observeTarget(tool: string, args: Args, invoke: Invoke, signal?: AbortSignal): Promise<ObserveTarget | null> {
+    validate(tool, args)
+    if (!reads.has(tool) || !['Snapshot', 'Screenshot', 'WaitFor'].includes(tool)) return null
+    if (tool === 'Screenshot' && !args.window) return { label: pick('整个桌面', 'Entire desktop') }
+    const filter = String(args.window ?? args.window_name ?? '').trim()
+    if (!filter) return null
+    const matches = await listWindows(invoke, filter, signal)
+    if (matches.length === 1) return { label: matches[0].app_name, app: matches[0].app_name }
+    return tool === 'WaitFor' && !matches.length ? { label: quote(filter) } : null
+  }
 
   approval(tool: string, args: Args): string {
     validate(tool, args)
@@ -110,25 +142,10 @@ export class CuaDesktop {
     })
   }
 
-  async call(tool: string, args: Args, invoke: Invoke, signal?: AbortSignal, foregroundApproved = false) {
+  async call(tool: string, args: Args, invoke: Invoke, signal?: AbortSignal, foregroundApproved = false, expectApp?: string) {
     validate(tool, args)
-    const run = async (name: string, params: Args, write = false) => {
-      signal?.throwIfAborted()
-      const raw = await invoke(name, params, write)
-      const { toolError, text } = classifyMcpResult(raw)
-      if (toolError)
-        throw new Error('Cua Driver rejected ' + name + '. Observe before retrying. No automatic foreground retry.')
-      return { raw, text, data: (raw as { structuredContent?: Args }).structuredContent }
-    }
-    const windows = async (filter = '') => {
-      const { data } = await run('list_windows', {})
-      if (!Array.isArray(data?.windows)) throw new Error('Missing window list')
-      const all = (data.windows as Target[]).filter((w) => Number.isSafeInteger(w.pid) && Number.isSafeInteger(w.window_id))
-      if (!filter) return all
-      const exact = all.filter((w) => key(w) === filter)
-      if (exact.length || /^\d+:\d+$/.test(filter)) return exact
-      return all.filter((w) => (w.app_name + ' ' + w.title).toLowerCase().includes(filter.toLowerCase()))
-    }
+    const run = (name: string, params: Args, write = false) => runTool(invoke, name, params, write, signal)
+    const windows = (filter = '') => listWindows(invoke, filter, signal)
     const capture = async (win: Target | State, vision: boolean) => {
       const { raw, data } = await run('get_window_state', {
         pid: win.pid,
@@ -169,11 +186,11 @@ export class CuaDesktop {
       for (;;) {
         const matches = await windows(filter)
         if (filter && matches.length === 1) {
+          if (expectApp !== undefined && matches[0].app_name !== expectApp) throw changed()
           const { raw, state, imageHash } = await capture(matches[0], tool === 'Screenshot' || args.use_vision === true)
           const base = randomInt(1000, 2_000_000_000)
           const rows = [...state.elements, ...(state.observations ?? [])].map((r) => {
-            const label =
-              r.element_token && !r.is_password && r.enabled !== false ? '[#' + (base + r.element_index) + '] ' : ''
+            const label = r.element_token && r.enabled !== false ? '[#' + (base + r.element_index) + '] ' : ''
             return (
               label +
               r.role +
@@ -300,7 +317,8 @@ export class CuaDesktop {
       await send('set_value', { ...ids, element_token: r.element_token, value, delivery_mode: 'background' })
       const after = (await capture(win, false)).state
       const next = after.elements.find((x) => x.element_index === r.element_index)
-      if (!next || JSON.stringify(rowIdentity(next)) !== JSON.stringify(rowIdentity(r)) || (next.value ?? '') !== value)
+      // Password fields read back masked, so only their identity can be confirmed.
+      if (!next || JSON.stringify(rowIdentity(next)) !== JSON.stringify(rowIdentity(r)) || (!r.is_password && (next.value ?? '') !== value))
         throw new Error('Write unconfirmed. Observe before retrying.')
       current = { ...old, state: after }
     }
