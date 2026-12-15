@@ -75,6 +75,8 @@ export function matchSettings(
 
 let current: SettingsRevealTarget | null = null
 let revision = 0
+// Module-level so a remount after close/reopen does not replay the last reveal.
+let handled = 0
 const listeners = new Set<() => void>()
 
 export function requestSettingReveal(entry: Pick<SettingsSearchEntry, 'section' | 'tab' | 'id'>): void {
@@ -91,6 +93,14 @@ export function subscribeSettingReveal(listener: () => void): () => void {
 
 export function getSettingReveal(): SettingsRevealTarget | null {
   return current
+}
+
+export function isSettingRevealPending(target: SettingsRevealTarget): boolean {
+  return target.revision > handled
+}
+
+export function markSettingRevealHandled(target: SettingsRevealTarget): void {
+  handled = Math.max(handled, target.revision)
 }
 
 export function settingSelector(id: string): string {

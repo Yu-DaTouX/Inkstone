@@ -20,50 +20,60 @@
     margin: 0;
   }
 
-  [data-setting-id]:focus-visible {
-    position: relative;
-    outline: none;
-  }
-
-  [data-setting-id]:focus-visible::before {
-    content: '';
-    position: absolute;
-    inset: var(--s-4) calc(-1 * var(--s-8));
-    border-radius: var(--r-sm);
-    box-shadow: var(--ring-focus);
-    pointer-events: none;
-  }
-
+  [data-setting-id]:focus-visible,
   [data-setting-id][data-flash='1'] {
     position: relative;
     isolation: isolate;
-    border-radius: var(--r-sm);
+    outline: none;
   }
 
+  [data-setting-id]:focus-visible::before,
   [data-setting-id][data-flash='1']::before {
     content: '';
     position: absolute;
-    inset: var(--s-4) calc(-1 * var(--s-8));
+    inset: calc(-1 * var(--s-4)) calc(-1 * var(--s-8));
     z-index: -1;
     border-radius: var(--r-sm);
-    background: color-mix(in srgb, var(--ask) 22%, transparent);
-    animation: settings-flash-wash var(--dur-flash) ease-out forwards;
     pointer-events: none;
   }
 
-  [data-setting-id][data-flash='1']::after {
-    content: '';
-    position: absolute;
-    right: 0;
-    bottom: -4px;
-    left: 0;
-    height: 5px;
-    background: var(--ask);
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath d='M0 3q1.5-1.6 3-0.6t3-0.6 2 0.6' fill='none' stroke='%23000' stroke-width='1.3' stroke-linecap='round'/%3E%3C/svg%3E");
-    mask-size: 8px 5px;
-    mask-repeat: repeat-x;
-    animation: settings-flash-line var(--dur-flash) ease-out forwards;
-    pointer-events: none;
+  /* 卡片里的一整行贴着行边铺满，首末行圆角跟卡片；行里的子选项四周留出间距，不碰竖线、分隔线和卡片边 */
+  [data-setting-row]:is(:focus-visible, [data-flash='1'])::before {
+    inset: 0;
+    border-radius: inherit;
+  }
+
+  [data-setting-row] [data-setting-id]:is(:focus-visible, [data-flash='1'])::before {
+    inset: calc(-1 * var(--s-6)) calc(-1 * var(--s-8));
+    border-radius: var(--r-sm);
+  }
+
+  [data-setting-id]:focus-visible::before {
+    box-shadow: var(--ring-focus);
+  }
+
+  [data-setting-row]:focus-visible::before {
+    box-shadow: var(--ring-focus-inset);
+  }
+
+  [data-setting-id][data-flash='1']::before {
+    background: color-mix(in srgb, var(--ask) 22%, transparent);
+    animation: settings-flash-wash var(--dur-flash) ease-out forwards;
+  }
+
+  /* 整张卡片命中：焦点环和光圈都描在卡片外框上，不铺到标题 */
+  [data-setting-id]:has(> [data-slot='frame']):is(:focus-visible, [data-flash='1'])::before {
+    content: none;
+  }
+
+  [data-setting-id]:has(> [data-slot='frame']):focus-visible > [data-slot='frame'] {
+    box-shadow: var(--ring-focus);
+  }
+
+  [data-setting-id][data-flash='1']:has(> [data-slot='frame']) > [data-slot='frame'] {
+    outline: 2px solid var(--ask);
+    outline-offset: 2px;
+    animation: settings-flash-ring var(--dur-flash) ease-out forwards;
   }
 
   /* 上下文页的两段演示动画（组件里用 Tailwind 的 animate-[…] 引用）：
@@ -82,19 +92,14 @@
     72% { opacity: 0; scale: 2.2; }
     100% { opacity: 0; scale: 2.2; }
   }
-  @keyframes settings-flash-line {
-    0% {
-      clip-path: inset(0 100% 0 0);
-      opacity: 1;
+  @keyframes settings-flash-ring {
+    0%,
+    100% {
+      outline-color: transparent;
     }
     17.9%,
     53.8% {
-      clip-path: inset(0);
-      opacity: 1;
-    }
-    100% {
-      clip-path: inset(0);
-      opacity: 0;
+      outline-color: var(--ask);
     }
   }
 
@@ -116,7 +121,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    [data-setting-id][data-flash='1'] {
+    [data-setting-id][data-flash='1']::before,
+    [data-setting-id][data-flash='1']:has(> [data-slot='frame']) > [data-slot='frame'] {
       animation: none;
     }
   }
