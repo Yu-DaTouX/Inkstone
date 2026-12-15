@@ -4,6 +4,27 @@ import { NodeHtmlMarkdown, PostProcessResult, type TranslatorConfigFactory } fro
 
 type ElementContext = Parameters<TranslatorConfigFactory>[0]
 
+// linkedom 把 parseHTML 声明成返回 DOM 的 Window，但主进程不带 dom lib，Window 只剩 @types/trusted-types 补的那份，看不到 document。这里只描述本文件用到的部分。
+interface ParsedNode {
+  textContent: string | null
+  innerHTML: string
+  getAttribute(name: string): string | null
+  querySelector(selectors: string): ParsedNode | null
+  querySelectorAll(selectors: string): Iterable<ParsedNode>
+  remove(): void
+}
+
+interface ParsedDocument extends ParsedNode {
+  title: string
+  body: ParsedNode
+  documentElement: ParsedNode
+  cloneNode(deep: boolean): unknown
+}
+
+function parseDocument(html: string): ParsedDocument {
+  return (parseHTML(html) as unknown as { document: ParsedDocument }).document
+}
+
 const DROP = 'script,style,noscript,nav,footer,aside,form,iframe,svg,[role=navigation],[aria-hidden=true],[hidden]'
 
 function publicLink(raw: string, base: string): string | null {
@@ -85,7 +106,7 @@ function converter(base: string): NodeHtmlMarkdown {
 
 export function extractHtml(html: string, url: string) {
   if (html.length > 2_000_000) throw new Error('HTML 超过 2,000,000 字符解析上限')
-  const { document } = parseHTML(html)
+  const document = parseDocument(html)
   const meta = (names: string[]): string | undefined => {
     for (const name of names) {
       const value = document.querySelector(`meta[property="${name}"],meta[name="${name}"]`)?.getAttribute('content')?.trim()
@@ -100,7 +121,7 @@ export function extractHtml(html: string, url: string) {
   try {
     content = new Readability(document.cloneNode(true) as unknown as ConstructorParameters<typeof Readability>[0], { maxElemsToParse: 30_000, keepClasses: false }).parse()?.content ?? undefined
   } catch { }
-  const root = content ? parseHTML(`<html><body>${content}</body></html>`).document.body : document.querySelector('main,article,[role=main]') ?? document.body ?? document.documentElement
+  const root = content ? parseDocument(`<html><body>${content}</body></html>`).body : document.querySelector('main,article,[role=main]') ?? document.body ?? document.documentElement
   for (const el of root.querySelectorAll(DROP)) el.remove()
   const links: Array<{ title: string; url: string }> = []
   const seen = new Set<string>()
