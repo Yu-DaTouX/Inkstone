@@ -15,7 +15,7 @@ import { Slider } from '../../../ui-coss/slider'
 import { Switch } from '../../../ui-coss/switch'
 import { cn } from '../../../ui-coss/cn'
 import { ChevronRight, RotateCcw } from '../../../ui/icons'
-import { getSettingReveal, settingSelector, subscribeSettingReveal } from '../search/search-model'
+import { getSettingReveal, isSettingRevealPending, settingSelector, subscribeSettingReveal } from '../search/search-model'
 
 // 设置页统一版式（coss ui）：一组设置 = 一个 Frame；一行 = 左侧标签和说明 + 右侧固定 240px 控件列。
 // 每项最多两行：标签 + 一句短说明（只复述标签的说明不写）；有无说明的行一样高。
@@ -57,17 +57,30 @@ export function SettingsCard({
   )
 }
 
-/** 展开收起的容器：高度过渡，减少动态效果时直接切换；收起时 inert */
+/** 展开收起的容器：高度过渡，减少动态效果时直接切换；收起时 inert。
+ *  搜索定位到里面的设置项时临时展开（不改父开关），换一次搜索或父项开合后照常收起。 */
 export function SettingsReveal({ open, children }: { open: boolean; children: ReactNode }): ReactElement {
+  const inner = useRef<HTMLDivElement>(null)
+  const [peekRevision, setPeekRevision] = useState(0)
+  const reveal = useSyncExternalStore(subscribeSettingReveal, getSettingReveal, getSettingReveal)
+  useEffect(() => {
+    setPeekRevision(0)
+  }, [open])
+  useEffect(() => {
+    if (!open && reveal && isSettingRevealPending(reveal) && inner.current?.querySelector(settingSelector(reveal.id))) setPeekRevision(reveal.revision)
+  }, [reveal, open])
+  const shown = open || (peekRevision > 0 && reveal?.revision === peekRevision)
   return (
     <div
       className="grid grid-rows-[0fr] transition-[grid-template-rows] duration-200 data-open:grid-rows-[1fr] motion-reduce:transition-none"
-      data-open={open ? '' : undefined}
+      data-open={shown ? '' : undefined}
       data-setting-rows-continue=""
-      inert={!open}
-      aria-hidden={!open}
+      inert={!shown}
+      aria-hidden={!shown}
     >
-      <div className="min-h-0 overflow-hidden in-data-peek:overflow-visible">{children}</div>
+      <div className="min-h-0 overflow-hidden in-data-peek:overflow-visible" ref={inner}>
+        {children}
+      </div>
     </div>
   )
 }
@@ -110,7 +123,7 @@ export function SettingsLine({
     <div
       {...dataAttrs}
       data-testid={testId}
-      className="px-4 py-3 transition-[background-color] duration-500 first:rounded-t-[inherit] last:rounded-b-[inherit] data-flash:bg-accent data-peek:visible data-peek:rounded-lg data-peek:border-transparent data-peek:bg-card data-peek:shadow-(--shadow-dialog)"
+      className="px-4 py-3 first:rounded-t-[inherit] last:rounded-b-[inherit] data-peek:visible data-peek:rounded-lg data-peek:border-transparent data-peek:bg-card data-peek:shadow-(--shadow-dialog)"
       data-setting-id={settingId}
       data-setting-row=""
     >
@@ -148,7 +161,7 @@ export function SettingsSubLine({
 }): ReactElement {
   return (
     <div
-      className="grid min-h-9.5 grid-cols-[minmax(0,1fr)_222px] items-center gap-x-6 rounded-md transition-[background-color] duration-500 data-flash:bg-accent data-peek:visible data-peek:-mx-3 data-peek:-my-2 data-peek:rounded-lg data-peek:bg-card data-peek:px-3 data-peek:py-2 data-peek:shadow-(--shadow-dialog)"
+      className="grid min-h-9.5 grid-cols-[minmax(0,1fr)_222px] items-center gap-x-6 rounded-md data-peek:visible data-peek:-mx-3 data-peek:-my-2 data-peek:rounded-lg data-peek:bg-card data-peek:px-3 data-peek:py-2 data-peek:shadow-(--shadow-dialog)"
       data-setting-id={settingId}
       data-setting-row=""
     >
@@ -163,7 +176,7 @@ export function SettingsSubLine({
 
 export function SettingsBlockSubLine({ label, settingId, children }: { label: ReactNode; settingId?: string; children: ReactNode }): ReactElement {
   return (
-    <div className="flex flex-col gap-2 rounded-md transition-[background-color] duration-500 data-flash:bg-accent" data-setting-id={settingId}>
+    <div className="flex flex-col gap-2 rounded-md" data-setting-id={settingId}>
       <div className="flex items-baseline gap-2 text-foreground text-sm">{label}</div>
       {children}
     </div>
