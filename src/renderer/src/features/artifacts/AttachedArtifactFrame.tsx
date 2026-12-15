@@ -2,7 +2,7 @@ import { useId, type JSX } from 'react'
 import { HTML_ARTIFACT_INTERACTION, readArtifactInteractionState } from '../../../../shared/html-artifact-interaction'
 import { HTML_ARTIFACT_SANDBOX, htmlArtifactToken } from '../../../../shared/html-artifact-preview'
 import { ArtifactFrame } from './ArtifactFrame'
-import { ATTACHED_INLINE_MAX_HEIGHT } from './model'
+import { ATTACHED_INLINE_CAP } from './model'
 
 export function AttachedArtifactFrame({
   url, title, sessionId, identityKey, near, stateRef, openLabel, onOpen
@@ -25,7 +25,7 @@ export function AttachedArtifactFrame({
       near={near}
       sandbox={HTML_ARTIFACT_SANDBOX}
       className="v3-visual-widget-frame"
-      inlineCap={ATTACHED_INLINE_MAX_HEIGHT}
+      inlineCap={ATTACHED_INLINE_CAP}
       bridge
       overflowAction={{ label: openLabel, run: onOpen }}
       onStateSave={(state) => {

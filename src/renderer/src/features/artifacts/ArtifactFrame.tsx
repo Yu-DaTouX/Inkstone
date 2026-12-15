@@ -6,7 +6,6 @@ import { HTML_ARTIFACT_SCHEME, HTML_PREVIEW_CHANNEL } from '../../../../shared/h
 import { HTML_CANVAS_CHANNEL } from '../../../../shared/html-canvas-bridge'
 import {
   BridgeRateLimiter,
-  INLINE_MAX_HEIGHT,
   MAX_ACTIVE_FRAMES,
   MAX_TOTAL_FRAMES,
   PIP_SIZE,
@@ -27,7 +26,8 @@ import {
   type BridgeError,
   type FrameRecord,
   type FrameRect,
-  type FrameSize
+  type FrameSize,
+  type InlineCap
 } from './model'
 import { useArtifactText } from './text'
 import './artifacts.css'
@@ -95,7 +95,7 @@ export interface ArtifactFrameProps {
   bridge?: boolean
   bridgeGeneration?: number
   viewportHeight?: number
-  inlineCap?: number
+  inlineCap?: InlineCap
   near?: boolean
   className?: string
   tools?: ReactNode
@@ -133,7 +133,7 @@ export function ArtifactFrame({
   bridge = false,
   bridgeGeneration = 0,
   viewportHeight = typeof window === 'undefined' ? 800 : window.innerHeight,
-  inlineCap = INLINE_MAX_HEIGHT,
+  inlineCap,
   near: nearProp,
   className,
   tools,
