@@ -1,4 +1,19 @@
-import { Schema, type Mark, type Node as ProseNode } from 'prosemirror-model'
+import { Schema, type DOMOutputSpec, type Mark, type Node as ProseNode } from 'prosemirror-model'
+import { COMPUTER_MENTION } from '../../../../shared/computer-mention'
+import { ICON_PARTS } from '../../ui/icon-paths'
+
+const SVG = 'http://www.w3.org/2000/svg'
+
+function computerIconSpec(): DOMOutputSpec {
+  const paths = ICON_PARTS['computer-use'].flatMap(([, , , , depth, shapes]) => [
+    ...(depth ? [[`${SVG} path`, { d: depth, fill: 'currentColor', 'fill-opacity': '0.38', stroke: 'none' }]] : []),
+    ...shapes.map(([kind, d]) => [`${SVG} path`, kind === 1 ? { d, fill: 'none' } : { d }])
+  ])
+  return [`${SVG} svg`, {
+    class: 'composer-chip__icon', viewBox: '0 0 14 14', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.2',
+    'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true'
+  }, ...paths] as unknown as DOMOutputSpec
+}
 
 export interface TextSelection {
   start: number
@@ -72,11 +87,13 @@ export const composerSchema = new Schema({
       atom: true,
       selectable: true,
       attrs: { raw: {}, path: { default: '' }, label: { default: '' }, kind: { default: 'file' } },
-      toDOM: (node) => [
-        'span',
-        { class: 'composer-chip', 'data-mention': node.attrs.path, 'data-kind': node.attrs.kind, dir: 'auto' },
-        String(node.attrs.raw)
-      ] as const,
+      toDOM: (node) => node.attrs.kind === 'computer'
+        ? ['span', { class: 'composer-chip', 'data-mention': node.attrs.path, 'data-kind': 'computer', dir: 'auto' }, computerIconSpec(), COMPUTER_MENTION]
+        : [
+            'span',
+            { class: 'composer-chip', 'data-mention': node.attrs.path, 'data-kind': node.attrs.kind, dir: 'auto' },
+            String(node.attrs.raw)
+          ] as const,
       leafText: (node) => String(node.attrs.raw)
     }
   },
@@ -126,7 +143,7 @@ export function mentionAtomNode(spec: ComposerAtomSpec): ProseNode {
     raw: spec.raw,
     path: spec.path ?? spec.raw.replace(/^@/, '').replace(/^["']|["']$/g, ''),
     label: spec.label ?? mentionLabelFor(spec.path ?? ''),
-    kind: spec.kind === 'image' ? 'image' : 'file'
+    kind: spec.kind === 'image' ? 'image' : spec.raw === `@${COMPUTER_MENTION}` ? 'computer' : 'file'
   })
 }
 

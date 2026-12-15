@@ -504,6 +504,23 @@
     cursor: default;
   }
 
+  .composer-text .composer-chip[data-kind='computer'] {
+    display: inline-flex;
+    gap: var(--s-2);
+    align-items: center;
+    vertical-align: bottom;
+    background: var(--sel);
+    color: var(--accent-t);
+    font-family: inherit;
+  }
+
+  .composer-text .composer-chip__icon {
+    flex: none;
+    width: 1.1em;
+    height: 1.1em;
+    overflow: visible;
+  }
+
   .composer-text .composer-chip[data-kind='image'] {
     background: var(--sel);
     color: var(--accent-t);

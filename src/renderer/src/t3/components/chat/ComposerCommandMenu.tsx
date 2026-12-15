@@ -1,4 +1,4 @@
-import { Folder } from "../../../ui/icons";
+import { ComputerUse, Folder } from "../../../ui/icons";
 import { memo, useLayoutEffect, useRef } from "react";
 
 import type { SlashCommand } from "../../../../../shared/ipc";
@@ -17,6 +17,7 @@ export type ComposerCommandItem =
       path: string;
       label: string;
       description: string;
+      icon?: "computer";
     }
   | {
       id: string;
@@ -186,7 +187,9 @@ const CommandMenuItem = memo(function CommandMenuItem(props: {
         }}
       >
         {item.type === "path" ? (
-          item.path.endsWith("/") ? (
+          item.icon === "computer" ? (
+            <ComputerUse aria-hidden="true" className="t3-cmd__folder t3-cmd__computer" />
+          ) : item.path.endsWith("/") ? (
             <Folder aria-hidden="true" className="t3-cmd__folder" />
           ) : (
             <FileTypeIcon name={item.path} size={16} className="t3-cmd__file-icon" />

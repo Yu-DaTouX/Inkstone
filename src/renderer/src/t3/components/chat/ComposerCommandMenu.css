@@ -87,6 +87,9 @@
     height: 1rem;
     color: var(--root-fg3);
   }
+  .t3-cmd__computer {
+    color: var(--accent-t);
+  }
   .t3-cmd__file-icon {
     flex-shrink: 0;
   }

@@ -471,7 +471,7 @@ export function ComposerV3(): JSX.Element {
         }))
       : [
           ...(completion.atComputer
-            ? [{ id: 'computer', type: 'path' as const, path: COMPUTER_MENTION, label: `@${COMPUTER_MENTION}`, description: t('composer.atComputer') }]
+            ? [{ id: 'computer', type: 'path' as const, path: COMPUTER_MENTION, label: `@${COMPUTER_MENTION}`, description: t('composer.atComputer'), icon: 'computer' as const }]
             : []),
           ...completion.atImages.map((option) => ({
             id: `image:${option.n}`,
