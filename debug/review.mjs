@@ -18,7 +18,7 @@ const flag = (name) => args.includes(`--${name}`)
 const value = (name, fallback) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : fallback }
 const [scriptArg, outArg] = args.filter((arg, i) => !arg.startsWith('--') && !(i > 0 && args[i - 1].startsWith('--') && ['timeout-min', 'days', 'real-model', 'include-sessions', 'env'].includes(args[i - 1].slice(2))))
 if (!scriptArg || !outArg) {
-  console.log('用法：node debug/review.mjs <审查脚本.mjs> <截图目录> [--demo] [--cards] [--no-user-data] [--days 7] [--include-sessions 片段,片段] [--timeout-min 8] [--real-model commandcode/deepseek/deepseek-v4.1-flash] [--default-widths] [--user-ui]（默认左栏、右栏、会话栏都用最窄宽度；--user-ui 按用户窗口的偏好、栏宽并最大化）')
+  console.log('用法：node debug/review.mjs <审查脚本.mjs> <截图目录> [--demo] [--cards] [--no-user-data] [--days 7] [--include-sessions 片段,片段] [--timeout-min 8] [--real-model commandcode/deepseek/deepseek-v4.1-flash] [--default-widths] [--user-ui] [--real-desktop]（默认左栏、右栏、会话栏都用最窄宽度；--user-ui 按用户窗口的偏好、栏宽并最大化）')
   process.exit(1)
 }
 const script = resolve(scriptArg)
@@ -39,17 +39,23 @@ if (flag('cards')) { prepareCards(box); at('卡片会话就绪') }
 const realModel = value('real-model', null)
 const realEnv = {}
 args.forEach((arg, i) => { if (args[i - 1] === '--env' && arg.includes('=')) realEnv[arg.slice(0, arg.indexOf('='))] = arg.slice(arg.indexOf('=') + 1) })
-const REAL_MODELS = { 'commandcode/deepseek/deepseek-v4.1-flash': 'commandcode', 'anthropic/claude-haiku-5-5': 'anthropic', 'anthropic/claude-opus-5-5': 'anthropic', 'openai-codex/gpt-6-luna': 'openai-codex' }
+const REAL_MODELS = { 'commandcode/deepseek/deepseek-v4.1-flash': 'commandcode', 'opencode-go/deepseek-v4.1-flash': 'opencode-go', 'anthropic/claude-haiku-5-5': 'anthropic', 'anthropic/claude-opus-5-5': 'anthropic', 'openai-codex/gpt-6-luna': 'openai-codex' }
 if (realModel) {
   const provider = REAL_MODELS[realModel]
   if (!provider) { console.log('--real-model 只允许：' + Object.keys(REAL_MODELS).join('、')); process.exit(1) }
-  const entry = JSON.parse(readFileSync(join(homedir(), '.pi', 'agent', 'auth.json'), 'utf8'))[provider]
+  const keyOverride = provider === 'opencode-go' ? process.env.YAN_DEBUG_OPENCODE_KEY?.trim() : ''
+  const entry = keyOverride ? { type: 'api_key', key: keyOverride } : JSON.parse(readFileSync(join(homedir(), '.pi', 'agent', 'auth.json'), 'utf8'))[provider]
   if (!entry) { console.log('本机没有 ' + provider + ' 凭据'); process.exit(1) }
   if (provider === 'anthropic' && typeof entry.expires === 'number' && entry.expires < Date.now() + timeoutMin * 60000) { console.log('anthropic 访问令牌已过期或会在本次运行时限内过期；沙箱里不刷新，停止'); process.exit(1) }
   if (provider === 'commandcode') realEnv.COMMANDCODE_API_KEY = entry.key
+  if (keyOverride) realEnv.OPENCODE_API_KEY = keyOverride
   else writeFileSync(join(box.piDir, 'auth.json'), JSON.stringify({ [provider]: provider === 'anthropic' ? { ...entry, refresh: 'disabled-in-sandbox' } : entry }))
   realEnv.YAN_TEST_MODEL = realModel
   at(`真实模型 ${realModel}（凭据只进实例环境变量或隔离目录，结束即删）`)
+}
+if (flag('real-desktop')) {
+  realEnv.YAN_DEBUG_DESKTOP_ENV = JSON.stringify(Object.fromEntries(['USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA'].filter((k) => process.env[k]).map((k) => [k, process.env[k]])))
+  at('电脑操控驱动使用真实用户目录（Chrome、Excel 等打开你的真实配置）')
 }
 const cdpPort = await freePort()
 const app = launchApp({ ...sandboxEnv(box, { fake: true, cdpPort, probe: holdProbe }), ...demoEnv(box), ...realEnv })

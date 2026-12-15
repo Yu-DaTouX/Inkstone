@@ -126,6 +126,20 @@ export interface McpSyncServersOptions {
   cancelInFlight?: string
 }
 
+const DESKTOP_PROFILE_KEYS = new Set(['USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA'])
+
+// Debug sandboxes redirect profile folders; apps the driver launches must still open the user's real profiles.
+function debugDesktopEnv(): Record<string, string> {
+  const raw = process.env.YAN_PROBE && process.env.YAN_USER_DATA ? process.env.YAN_DEBUG_DESKTOP_ENV : undefined
+  if (!raw) return {}
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, string] => DESKTOP_PROFILE_KEYS.has(entry[0]) && typeof entry[1] === 'string'))
+  } catch {
+    return {}
+  }
+}
+
 export class McpConnectionManager {
   private readonly connections = new Map<string, Connection>()
   private heldControl = false
@@ -471,7 +485,7 @@ export class McpConnectionManager {
           const command = await ensureCuaDriver()
           if (generation !== conn.generation) throw new McpConnectionCancelledError()
           transport = this.makeTransport({ id: conn.config.id, transport: 'stdio', command, args: ['mcp'],
-            env: { CUA_DRIVER_RS_TELEMETRY_ENABLED: 'false', CUA_DRIVER_DISABLE_RUN_SCRIPT: '1', DO_NOT_TRACK: '1' } })
+            env: { ...debugDesktopEnv(), CUA_DRIVER_RS_TELEMETRY_ENABLED: 'false', CUA_DRIVER_DISABLE_RUN_SCRIPT: '1', DO_NOT_TRACK: '1' } })
         } else transport = this.makeTransport(conn.config)
         conn.transport = transport
         client = new Client({ name: 'yan', version: '0.2.0' }, { capabilities: this.capabilities })
