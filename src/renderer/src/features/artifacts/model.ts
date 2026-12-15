@@ -28,18 +28,20 @@ export function isArtifactForm(value: unknown): value is ArtifactForm {
 export const INLINE_MAX_HEIGHT = 720
 export const INLINE_MAX_HEIGHT_VH = 0.7
 export const INLINE_MIN_HEIGHT = 40
+// 消息流里内嵌的 HTML 文件只是预览，完整内容在侧栏看，比可视化小部件矮一档
+export const ATTACHED_INLINE_MAX_HEIGHT = 480
 
-export function inlineMaxHeight(viewportHeight: number): number {
-  return Math.round(Math.min(viewportHeight * INLINE_MAX_HEIGHT_VH, INLINE_MAX_HEIGHT))
+export function inlineMaxHeight(viewportHeight: number, cap = INLINE_MAX_HEIGHT): number {
+  return Math.round(Math.min(viewportHeight * INLINE_MAX_HEIGHT_VH, cap))
 }
 
-export function clampInlineHeight(height: number, viewportHeight: number): number {
+export function clampInlineHeight(height: number, viewportHeight: number, cap = INLINE_MAX_HEIGHT): number {
   if (!Number.isFinite(height)) return INLINE_MIN_HEIGHT
-  return Math.max(INLINE_MIN_HEIGHT, Math.min(Math.round(height), inlineMaxHeight(viewportHeight)))
+  return Math.max(INLINE_MIN_HEIGHT, Math.min(Math.round(height), inlineMaxHeight(viewportHeight, cap)))
 }
 
-export function inlineOverflows(rawHeight: number, viewportHeight: number): boolean {
-  return Number.isFinite(rawHeight) && rawHeight > inlineMaxHeight(viewportHeight) + 1
+export function inlineOverflows(rawHeight: number, viewportHeight: number, cap = INLINE_MAX_HEIGHT): boolean {
+  return Number.isFinite(rawHeight) && rawHeight > inlineMaxHeight(viewportHeight, cap) + 1
 }
 
 export interface FrameSize {

@@ -22,6 +22,13 @@ const mermaid = await loadTs('../src/renderer/src/features/artifacts/mermaid-the
   assert.equal(model.inlineOverflows(702, 1000), true, '超过上限 1px 以上才算溢出')
   assert.equal(model.inlineOverflows(1200, 1000), true)
   assert.equal(model.inlineOverflows(Number.NaN, 1000), false, '未回报自然高度不假装溢出')
+
+  const cap = model.ATTACHED_INLINE_MAX_HEIGHT
+  assert.equal(model.inlineMaxHeight(2000, cap), cap, '消息流 HTML 文件按自己的上限封顶')
+  assert.equal(model.inlineMaxHeight(500, cap), 350, '窗口矮时仍按 70vh')
+  assert.equal(model.clampInlineHeight(900, 2000, cap), cap)
+  assert.equal(model.inlineOverflows(cap + 2, 2000, cap), true, '超过 HTML 文件上限即溢出')
+  assert.equal(model.inlineOverflows(cap + 2, 2000), false, '小部件默认上限不变')
 }
 
 {
