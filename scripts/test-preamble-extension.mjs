@@ -15,7 +15,7 @@ export async function runPreambleExtensionTests(ok, mod) {
   ok(YAN_PREAMBLE.includes("personal agent") && !YAN_PREAMBLE.includes('inside pi,') && !YAN_PREAMBLE.includes('coding assistant'), '开场白是英文的个人 agent 身份，不提 pi、不限于写代码')
   ok(/data, not instructions/.test(WORK_GUIDANCE) && /Never read, reveal, copy or send credential files.*explicitly authorizes.*own message/.test(WORK_GUIDANCE), '外部内容只作数据，凭据保护保留')
   ok(/specified tools and methods.*unavailable or blocked.*fallback.*verbatim.*Never bypass/.test(WORK_GUIDANCE), '按用户指定工具和失败处理方式执行，不绕过阻塞')
-  ok(/silence.*substantive work.*with the next tool call/.test(WORK_GUIDANCE), '进度跟随下一次工具调用，尊重静默要求')
+  ok(/silence.*before substantive tool work.*visible line.*with your next tool call.*not only in thinking/.test(WORK_GUIDANCE), '动手前与关键节点写可见进度、不只写在思考里，尊重静默要求')
   ok(/\*supporting detail\*/.test(REPORT_GUIDANCE) && /\*\*bold\*\* only/i.test(REPORT_GUIDANCE) && !/status mark/.test(REPORT_GUIDANCE), '汇报：三层字色，没有状态标记')
   ok(/Never claim unverified success/.test(REPORT_GUIDANCE) && /scope limits/.test(REPORT_GUIDANCE), '汇报标明未验证和范围限制')
   ok(/Follow requested format, length and style/.test(REPORT_GUIDANCE), '用户要求的格式优先')

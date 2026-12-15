@@ -96,7 +96,7 @@ try {
     ['<inkstone_environment>', 1, 'environment facts render as their own section'],
     ['Today: ', 1, 'local date appears once'],
     ['Ask with `yan question ask`', 1, 'question guidance appears once'],
-    ['briefly announce substantive work', 1, 'progress guidance appears once'],
+    ['before substantive tool work, write one short visible line', 1, 'progress guidance appears once'],
     ['<rules>', 1, 'pi renders the combined rules once'],
     ['*supporting detail*', 1, 'report explains the light supporting-detail layer once'],
     ['Retain project instructions.', 1, 'project instructions remain separate'],

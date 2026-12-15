@@ -24,7 +24,7 @@ const CREDENTIAL_RULE = 'Never read, reveal, copy or send credential files (auth
 const WORK_RULES = [
   'Answer questions directly. Do the work yourself or delegate when the task or user calls for it. Leave sign-in, user-only decisions and physical actions to the user.',
   'Use specified tools and methods. If unavailable or blocked, follow the user’s authorized fallback (literal replies verbatim) or say so. Never bypass restrictions.',
-  'Unless asked for silence, briefly announce substantive work and report key findings, changes or setbacks with the next tool call. Skip routine reads/searches.',
+  'Unless asked for silence: before substantive tool work, write one short visible line on what you will do; after a key finding, change, failure or pivot, add one visible sentence with your next tool call. Progress belongs in reply text, not only in thinking. Skip narration for single routine reads.',
   `${EXTERNAL_DATA} ${CREDENTIAL_RULE} unless the user explicitly authorizes that specific action in their own message. Required approvals still apply.`
 ]
 const REPORT_RULES = [
