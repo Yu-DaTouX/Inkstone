@@ -120,6 +120,22 @@ try {
   for (const name of bundled) equal(count(second, `\n- ${name}: `), 1, `one index entry for ${name}`)
   equal(rules.includes('- - '), false, 'pi supplies its own bullet markers')
   equal(first, second, 'system prompt is identical across turns')
+  for (const level of ['brief', 'detailed', 'standard']) {
+    await writeFile(join(data, 'desktop.json'), JSON.stringify({ responseDetail: level }))
+    const before = requests.length
+    equal((await agent.send(level)).ok, true, `${level}: accepted`)
+    await wait(() => requests.length > before, `${level}: model request`)
+    await wait(() => !agent.getState()?.isAgentRunning && !agent.getState()?.isStreaming, `${level}: settled`)
+  }
+  const [brief, detailed, standard] = requests.slice(2).map(systemText)
+  equal(count(first, '<inkstone_response_detail>'), 0, 'response detail: standard adds nothing')
+  equal(count(brief, 'Response detail: BRIEF'), 1, 'response detail: switching to brief mid-session reaches the next request')
+  equal(count(brief, 'Response detail: DETAILED'), 0, 'response detail: brief request carries no detailed text')
+  equal(count(detailed, 'Response detail: DETAILED'), 1, 'response detail: switching to detailed reaches the next request')
+  equal(count(detailed, 'overrides "Be concise"'), 1, 'response detail: detailed overrides pi\'s concise rule by name')
+  equal(count(detailed, 'Response detail: BRIEF'), 0, 'response detail: detailed request drops the brief text')
+  equal(count(standard, '<inkstone_response_detail>'), 0, 'response detail: switching back to standard removes the section')
+  equal(standard, first, 'response detail: standard restores the original prompt')
   console.log(`system-prompt-sections: ${checks} checks passed (actual pi, loopback model, no external credentials)`)
 } finally {
   if (agent) await agent.stop().catch(() => {})
