@@ -6,6 +6,7 @@ import type { UIMessage } from '../../../../shared/ipc'
 import { createOutlineProjector, type OutlineTurn } from '../../../../shared/outline-turns'
 import { clampTurn, MINIMAP_MIN_TURNS, MINIMAP_PAGE_STEP, minimapIndexAt, minimapTopPercent, turnLine, turnPreview, valueTextLine, type TurnPreview, type TurnRange } from './outline-minimap'
 import { cancelClockFrame, requestClockFrame } from '../../lib/frame-clock'
+import { afterPanelSlide, panelSliding } from '../../lib/panel-slide'
 import './rail.css'
 
 const READING_LINE_RATIO = 0.25
@@ -271,7 +272,16 @@ function OutlineRailView({ messages, streamingId, onJump, readActiveIndex, readR
       if (scan.current < 0 && !scan.range) return
       paint(scan.range ?? (bandRef.current.first >= 0 ? bandRef.current : undefined), scan.current >= 0 ? scan.current : currentRef.current)
     }
+    let afterSlide: (() => void) | null = null
     const schedule = (): void => {
+      // 左栏、会话栏开合时贴底滚动每帧都在触发；刻度和高亮等开合结束再刷新一次，免得每帧多排一遍版
+      if (panelSliding()) {
+        afterSlide ??= afterPanelSlide(() => {
+          afterSlide = null
+          schedule()
+        })
+        return
+      }
       if (!frame) frame = requestClockFrame(update)
       window.clearTimeout(precisionTimer)
       precisionTimer = window.setTimeout(refine, PRECISION_DELAY_MS)
@@ -322,6 +332,7 @@ function OutlineRailView({ messages, streamingId, onJump, readActiveIndex, readR
       resize.disconnect()
       if (frame) cancelClockFrame(frame)
       window.clearTimeout(precisionTimer)
+      afterSlide?.()
       scheduleRef.current = undefined
       currentElRef.current = null
       bandRef.current = { first: -1, last: -2 }

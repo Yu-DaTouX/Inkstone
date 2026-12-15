@@ -94,7 +94,12 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
     sync(false)
     // 侧栏开合期间消息区宽度逐帧跟着侧栏变，列本身就在走，再补位移会和布局叠加；上一次量到的位置也已过时，属性变化同样不补
     const sliding = (): boolean => document.documentElement.dataset.sidebarSliding !== undefined
-    const resize = new ResizeObserver(() => sync(!sliding()))
+    // 滑动期间每帧记位置没有用，开合结束再记一次终点
+    let stale = false
+    const resize = new ResizeObserver(() => {
+      if (sliding()) stale = true
+      else sync(true)
+    })
     resize.observe(chat)
     // 会话栏预留随 --bar-open 逐帧过渡，列本身就在走，不再补位移，只记下位置
     const PER_FRAME = new Set(['data-bar-reserve', 'data-sessionbar'])
@@ -117,13 +122,26 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
       sync(false)
     }
     let thaw: (() => void) | null = null
+    let freezeFrame = 0
+    const moving = (): boolean => root.dataset.sidebarSliding !== undefined || root.dataset.barSliding !== undefined
     const freeze = new MutationObserver(() => {
-      const moving = root.dataset.sidebarSliding !== undefined || root.dataset.barSliding !== undefined
-      const stream = chat.querySelector<HTMLElement>('.v3-stream')
-      if (moving && !thaw && stream) thaw = freezeOffscreenProse(stream)
-      else if (!moving && thaw) {
-        thaw()
-        thaw = null
+      if (moving()) {
+        if (thaw || freezeFrame) return
+        // 开合标记刚挂上时这一帧的样式和布局还没算，当场量高度会逼出一次同步排版；放到下一帧的动画回调里和这一帧的排版一起做
+        freezeFrame = requestAnimationFrame(() => {
+          freezeFrame = 0
+          const stream = chat.querySelector<HTMLElement>('.v3-stream')
+          if (moving() && stream) thaw = freezeOffscreenProse(stream)
+        })
+        return
+      }
+      cancelAnimationFrame(freezeFrame)
+      freezeFrame = 0
+      thaw?.()
+      thaw = null
+      if (stale) {
+        stale = false
+        sync(false)
       }
     })
     freeze.observe(root, { attributes: true, attributeFilter: ['data-sidebar-sliding', 'data-bar-sliding'] })
@@ -136,6 +154,7 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
       chat.removeEventListener('transitioncancel', settled)
       delete root.dataset.barSliding
       freeze.disconnect()
+      cancelAnimationFrame(freezeFrame)
       thaw?.()
       resize.disconnect()
       attributes.disconnect()

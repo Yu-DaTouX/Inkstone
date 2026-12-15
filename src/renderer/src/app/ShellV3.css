@@ -97,6 +97,40 @@
   .v3-chat[data-outline] {
     --outline-on: 1;
   }
+  /* 左栏、会话栏开合时上面这些变量每帧都在变，它们会一路继承下去，逼得整段消息、输入框和会话栏里每个元素每帧都重算样式。
+     只有消息行、输入框外层和会话栏本身用得到，在它们的子元素上把变量钉成常量，重算就停在这一层。 */
+  .v3-msg > *,
+  .v3-composer > *,
+  .v3-jump > *,
+  .v3-sessionbar > *,
+  .v3-rail > * {
+    --bar-open: initial;
+    --bar-reserve: initial;
+    --tiles-reserve: initial;
+    --sidebar-offset: initial;
+    --think-aside-w: initial;
+    --col-r: initial;
+    --col-basis: initial;
+    --col-basis-pad: initial;
+    --col-window-shift: initial;
+    --col-left-nat: initial;
+    --col-left-base: initial;
+    --col-room: initial;
+    --col-w: initial;
+    --col-pl-to: initial;
+    --col-pr-to: initial;
+    --col-pad-shift: initial;
+    --col-pad-nat: initial;
+    --col-pad-base: initial;
+    --col-pad-room: initial;
+    --col-pad-w: initial;
+    --col-pad-l-to: initial;
+    --col-pad-r-to: initial;
+    --col-pl: initial;
+    --col-pr: initial;
+    --col-pad-l: initial;
+    --col-pad-r: initial;
+  }
   /* 栏因放不下被直接撤掉时没有元素可对齐，让位跟着一步到位 */
   .v3-chat:has(> .v3-sessionbar) {
     transition: --bar-open var(--panel-dur, var(--dur-sheet)) var(--ease-inout);
