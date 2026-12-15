@@ -45,7 +45,7 @@ export const COMPUTER_TOOLS = [
   tool(
     'scroll',
     'Scroll',
-    'Scroll in the observed window.',
+    'Scroll in the observed window. Chromium/CEF windows ignore background scrolling; off-screen items are already in the snapshot, so act on them by label.',
     { ...target, ...input, direction: choice('up', 'down', 'left', 'right'), wheel_times: { type: 'integer', minimum: 1 } },
     ['direction']
   ),

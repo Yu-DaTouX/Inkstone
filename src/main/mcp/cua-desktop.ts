@@ -34,7 +34,9 @@ type State = {
   screenshot_composited?: boolean
   screenshot_occluded?: boolean
 }
-type View = { state: State; base: number; imageHash?: string }
+type View = { state: State; base: number; imageHash?: string; at: number }
+// Coordinates come from a screenshot; dynamic windows never match pixel-for-pixel, so bound the screenshot age instead.
+const LOC_MAX_AGE_MS = 15_000
 type Invoke = (tool: string, args: Args, write: boolean) => Promise<unknown>
 const reads = new Set(['Snapshot', 'Screenshot', 'DisplayInventory', 'Wait', 'WaitFor', 'ControlStatus'])
 export const cuaTools: McpToolDescriptor[] = COMPUTER_TOOLS.map(({ tool, description, properties, required }) => ({
@@ -61,8 +63,6 @@ const rowIdentity = (r: Row) => [
   r.parent_index,
   r.actions
 ]
-const fingerprint = (s: State) =>
-  digest(JSON.stringify([identity(s), s.elements.map((r) => [...rowIdentity(r), r.value, r.selected]), s.observations]))
 const quote = (s?: string) => JSON.stringify((s ?? '').slice(0, 320))
 const point = (v: unknown): v is [number, number] => Array.isArray(v) && v.length === 2 && v.every(Number.isSafeInteger)
 function element(view: View, label: unknown): Row {
@@ -89,7 +89,15 @@ async function runTool(invoke: Invoke, name: string, params: Args, write = false
   signal?.throwIfAborted()
   const raw = await invoke(name, params, write)
   const { toolError, text } = classifyMcpResult(raw)
-  if (toolError) throw new Error('Cua Driver rejected ' + name + '. Observe before retrying. No automatic foreground retry.')
+  if (toolError) {
+    const code = String((raw as { structuredContent?: Args }).structuredContent?.code ?? '')
+    // Chromium/CEF surfaces drop posted wheel and key events; the driver reports it instead of fronting the window.
+    if (code === 'background_unavailable')
+      throw new Error(
+        'This window ignores background ' + name + '. Off-screen items are already in the snapshot: act on them by label without scrolling, or retry with foreground:true (asks the user).'
+      )
+    throw new Error('Cua Driver rejected ' + name + (/^[a-z_]{1,40}$/.test(code) ? ' (' + code + ')' : '') + '. Observe before retrying. No automatic foreground retry.')
+  }
   return { raw, text, data: (raw as { structuredContent?: Args }).structuredContent }
 }
 
@@ -104,9 +112,11 @@ async function listWindows(invoke: Invoke, filter = '', signal?: AbortSignal): P
 }
 
 export type ObserveTarget = { label: string; app?: string }
+export const appStem = (path: string) => (path.split(/[\\/]/).pop() ?? '').replace(/\.exe$/i, '').trim().toLowerCase()
 
 export class CuaDesktop {
   view?: View
+  lastLaunchApp?: string
 
   // Resolves which app a screen read would capture so approval can name it; null means only a window list is returned.
   async observeTarget(tool: string, args: Args, invoke: Invoke, signal?: AbortSignal): Promise<ObserveTarget | null> {
@@ -152,7 +162,8 @@ export class CuaDesktop {
         window_id: win.window_id,
         tree_format: 'elements',
         include_screenshot: vision,
-        max_elements: 300
+        // Electron chat windows spend ~300 walked nodes on message history before reaching the composer.
+        max_elements: 800
       })
       const state = data as unknown as State
       if (
@@ -201,7 +212,7 @@ export class CuaDesktop {
             )
           })
           if (tool !== 'WaitFor' || !args.text || rows.some((line) => line.includes(String(args.text)))) {
-            this.view = { state, base, imageHash }
+            this.view = { state, base, imageHash, at: Date.now() }
             return result(
               [key(state) + ' ' + quote(state.window_title) + (state.truncated ? ' [truncated]' : ''), ...rows].join('\n'),
               raw
@@ -222,19 +233,23 @@ export class CuaDesktop {
 
     const old = this.view
     this.view = undefined
-    const send = async (name: string, params: Args) => {
+    const deliver = async (name: string, params: Args) => {
       if (!foregroundApproved && (params.delivery_mode === 'foreground' || ['launch_app', 'bring_to_front', 'move_cursor'].includes(name)))
         throw new Error('Foreground control requires approval for this action.')
       const out = await run(name, params, true)
       if (['refused', 'partial', 'suspected_noop'].includes(String(out.data?.effect)))
         throw new Error('Action not confirmed. Observe before retrying.')
-      return out.text
+      return out
     }
+    const send = async (name: string, params: Args) => (await deliver(name, params)).text
     if (tool === 'App' && (args.mode === 'launch' || args.mode === 'launch_executable')) {
       const executable = args.mode === 'launch_executable'
       const name = executable ? args.executable : args.name
       if (typeof name !== 'string' || !name.trim()) throw new Error('Missing application')
-      return result(await send('launch_app', executable ? { path: name } : { name }))
+      const out = await deliver('launch_app', executable ? { path: name } : { name })
+      // Single-instance apps hand off to an existing process, so the returned pid is unreliable; the executable name is not.
+      this.lastLaunchApp = appStem(String(out.data?.name ?? '')) || undefined
+      return result(out.text)
     }
     if (!old) throw changed()
     const win = old.state
@@ -243,11 +258,13 @@ export class CuaDesktop {
     const delivery_mode = args.foreground === true ? 'foreground' : 'background'
     const input = { target, delivery_mode }
     const fresh = await capture(win, !!args.loc)
-    if (fingerprint(win) !== fingerprint(fresh.state)) throw changed()
+    if (identity(win) !== identity(fresh.state)) throw changed()
     const coordinates = (value: unknown) => {
       if (
         !old.imageHash ||
-        fresh.imageHash !== old.imageHash ||
+        Date.now() - old.at > LOC_MAX_AGE_MS ||
+        fresh.state.screenshot_width !== win.screenshot_width ||
+        fresh.state.screenshot_height !== win.screenshot_height ||
         !point(value) ||
         value[0] < 0 ||
         value[1] < 0 ||
@@ -258,7 +275,13 @@ export class CuaDesktop {
       return { x: value[0], y: value[1] }
     }
     let current: View = { ...old, state: fresh.state }
-    const at = () => (args.loc ? coordinates(args.loc) : { element_token: element(current, args.label).element_token })
+    // Only the targeted control must be unchanged; other rows may update (players, timers, carousels).
+    const targetRow = (label: unknown) => {
+      const now = element(current, label)
+      if (JSON.stringify(rowIdentity(now)) !== JSON.stringify(rowIdentity(element(old, label)))) throw changed()
+      return now
+    }
+    const at = () => (args.loc ? coordinates(args.loc) : { element_token: targetRow(args.label).element_token })
     const keypress = (keys: string[]) =>
       keys.length === 1 ? send('press_key', { ...input, key: keys[0] }) : send('hotkey', { ...input, keys })
     if (tool === 'App') {
@@ -312,7 +335,8 @@ export class CuaDesktop {
       return result(await send('click', { ...input, ...at(), button: args.button ?? 'left', count: args.clicks ?? 1 }))
     }
     const set = async (r: Row, value: string, replace: boolean) => {
-      if (r.role !== 'Edit' || !r.actions?.includes('set_value')) throw new Error('Expected a writable plain text field')
+      if (r.role !== 'Edit' || !r.actions?.includes('set_value'))
+        throw new Error(r.actions?.includes('text') ? 'Rich text editor: background typing is unavailable. Retry with foreground:true (asks the user).' : 'Expected a writable plain text field')
       if (!replace && r.value) throw new Error('Field not empty. Use clear=true only to replace it.')
       await send('set_value', { ...ids, element_token: r.element_token, value, delivery_mode: 'background' })
       const after = (await capture(win, false)).state
@@ -323,7 +347,7 @@ export class CuaDesktop {
       current = { ...old, state: after }
     }
     if (tool === 'Type') {
-      const row = element(current, args.label)
+      const row = targetRow(args.label)
       if (args.foreground) {
         if (args.clear && row.value) throw new Error('Use a background fill to replace a nonempty field.')
         return result(await send('type_text', { ...input, element_token: row.element_token, text: args.text }))

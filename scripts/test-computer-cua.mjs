@@ -6,7 +6,8 @@ const { CuaDesktop, cuaTools } = await importTestBundle({ entryPoints: ['src/mai
 const win = { pid: 7, window_id: 9, app_name: 'Panel.exe', title: 'Form', bounds: { x: 1, y: 1, width: 300, height: 200 } }
 let value = '',
   version = 0,
-  title = win.title
+  title = win.title,
+  saveLabel = 'Save'
 let fail = false
 const calls = []
 const invoke = async (name, args, write) => {
@@ -14,13 +15,15 @@ const invoke = async (name, args, write) => {
   if (name === 'get_window_state') {
     version++
     return {
+      ...(args.include_screenshot ? { content: [{ type: 'image', data: 'frame' + version, mimeType: 'image/png' }] } : {}),
       structuredContent: {
         ...win,
+        ...(args.include_screenshot ? { screenshot_width: 300, screenshot_height: 200 } : {}),
         window_title: title,
         window_bounds: win.bounds,
         elements: [
           { role: 'Edit', actions: ['set_value'], value, label: 'Name', element_index: 0, element_token: version + ':0' },
-          { role: 'Button', label: 'Save', element_index: 1, element_token: version + ':1' },
+          { role: 'Button', label: saveLabel, element_index: 1, element_token: version + ':1' },
           {
             role: 'Edit',
             is_password: true,
@@ -29,7 +32,8 @@ const invoke = async (name, args, write) => {
             value: 'private-test',
             element_index: 2,
             element_token: version + ':2'
-          }
+          },
+          { role: 'Group', actions: ['text'], label: 'Composer', element_index: 3, element_token: version + ':3' }
         ]
       }
     }
@@ -67,32 +71,41 @@ label = await snapshot()
 await assert.rejects(call('Type', { label, text: 'overwrite' }))
 label = await snapshot()
 value = 'user changed during approval'
-await assert.rejects(call('Click', { label: label + 1 }))
+await call('Click', { label: label + 1 })
+assert.equal(calls.at(-1).name, 'click', 'other rows changing (players, timers) does not block the target')
+label = await snapshot()
+saveLabel = 'Saved'
+await assert.rejects(call('Click', { label: label + 1 }), /变化|changed/, 'the target control itself changed')
+saveLabel = 'Save'
 label = await snapshot()
 title = 'Different'
 await assert.rejects(call('Click', { label: label + 1 }))
 title = win.title
 label = await snapshot()
 assert.match((await call('Type', { label: label + 2, text: 'pw', clear: true })).content[0].text, /read back/)
-assert.equal(calls[1].name, 'set_value', 'password fields accept background fills; masked readback is not compared')
+assert.equal(calls[2].name, 'set_value', 'password fields accept background fills; masked readback is not compared')
+label = await snapshot()
+await assert.rejects(call('Type', { label: label + 3, text: '哈喽' }), /Rich text.*foreground:true/, 'contenteditable composers point to foreground typing')
+label = await snapshot()
+await assert.rejects(call('Type', { label: label + 1, text: 'x' }), /plain text field/)
 label = await snapshot()
 await call('ControlStatus', { release: true })
 await assert.rejects(call('Click', { label: label + 1 }))
-assert.equal(calls.length, 2)
+assert.equal(calls.length, 3)
 label = await snapshot()
 fail = true
 await assert.rejects(call('Click', { label: label + 1 }), /rejected/)
-assert.equal(calls.length, 3, 'no automatic retry in foreground')
-assert.equal(calls[2].args.delivery_mode, 'background')
+assert.equal(calls.length, 4, 'no automatic retry in foreground')
+assert.equal(calls[3].args.delivery_mode, 'background')
 label = await snapshot()
 const ctrl = new AbortController()
 ctrl.abort()
 await assert.rejects(desktop.call('Type', { text: 'abc', clear: true, label }, invoke, ctrl.signal))
-assert.equal(calls.length, 3)
+assert.equal(calls.length, 4)
 await assert.rejects(call('App', { mode: 'launch', name: 'fixture' }), /requires approval/)
 label = await snapshot()
 await assert.rejects(call('Click', { label: label + 1, foreground: true }), /requires approval/)
-assert.equal(calls.length, 3)
+assert.equal(calls.length, 4)
 
 assert.equal(await desktop.observeTarget('Snapshot', {}, invoke), null, 'window list needs no target')
 assert.deepEqual(await desktop.observeTarget('Snapshot', { window: 'panel' }, invoke), { label: 'Panel.exe', app: 'Panel.exe' })
@@ -101,4 +114,21 @@ assert.deepEqual(await desktop.observeTarget('WaitFor', { window_name: 'Missing'
 assert.equal(await desktop.observeTarget('Snapshot', { window: 'Missing' }, invoke), null)
 await assert.rejects(desktop.call('Snapshot', { window: '7:9' }, invoke, undefined, false, 'Other.exe'), /变化|changed/)
 assert.match((await desktop.call('Snapshot', { window: '7:9' }, invoke, undefined, false, 'Panel.exe')).content[0].text, /7:9/)
+fail = false
+await call('Snapshot', { window: '7:9', use_vision: true })
+await call('Click', { loc: [10, 20] })
+assert.deepEqual([calls.at(-1).args.x, calls.at(-1).args.y], [10, 20], 'a changed frame within the age limit still allows coordinates')
+await call('Snapshot', { window: '7:9', use_vision: true })
+desktop.view.at -= 16_000
+await assert.rejects(call('Click', { loc: [10, 20] }), /变化|changed/, 'stale screenshots cannot drive coordinates')
+await call('Snapshot', { window: '7:9', use_vision: true })
+await assert.rejects(call('Click', { loc: [300, 20] }), /变化|changed/, 'coordinates stay inside the screenshot')
+const refusing = async (name, args, write) => name === 'scroll'
+  ? { isError: true, content: [{ type: 'text', text: 'refused' }], structuredContent: { code: 'background_unavailable', effect: 'refused' } }
+  : name === 'launch_app' ? { content: [{ type: 'text', text: 'launched' }], structuredContent: { name: 'shell:AppsFolder\\D:\\CloudMusic\\cloudmusic.exe', pid: 1 } }
+  : invoke(name, args, write)
+await desktop.call('Snapshot', { window: '7:9' }, refusing)
+await assert.rejects(desktop.call('Scroll', { direction: 'down' }, refusing), /ignores background scroll.*by label.*foreground:true/)
+await desktop.call('App', { mode: 'launch', name: '网易云音乐' }, refusing, undefined, true)
+assert.equal(desktop.lastLaunchApp, 'cloudmusic', 'launch records the executable stem, not the hand-off pid')
 console.log('Cua window scoping, stale labels, closed tools, input verification, cancellation and no replay passed')
