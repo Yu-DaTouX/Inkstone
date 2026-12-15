@@ -289,6 +289,26 @@ await check('启动审批用的名字沿用到该应用窗口：启动后读屏�
   assert.equal(asked[1].reasons[0], asked[0].reasons[0], '原因文字与启动审批一致，「本会话允许」即可覆盖')
 })
 
+await check('显示托盘里的应用按应用名审批，显示后读该应用不再询问', async () => {
+  const { call, asked, reads } = cuaHost({ permissionMode: 'all', launched: 'qq', target: { label: 'QQ.exe', app: 'QQ.exe' } })
+  await call('App', { mode: 'show', name: 'QQ' })
+  assert.equal(asked.length, 1)
+  assert.match(asked[0].reasons[0], /「QQ」/)
+  assert(reads.has('qq'))
+  await call('Snapshot', { window: 'QQ' })
+  assert.equal(asked.length, 1)
+})
+
+await check('先读已在运行的窗口再启动同一应用，启动审批沿用读窗口时的名字', async () => {
+  const { call, asked, names } = cuaHost({ permissionMode: 'all', launched: 'panel', target: { label: 'Panel.exe', app: 'Panel.exe' } })
+  await call('Snapshot', { window: 'Panel' })
+  assert.equal(names.get('panel'), 'Panel.exe')
+  await call('App', { mode: 'launch', name: 'Panel' })
+  assert.equal(asked.length, 2)
+  assert.equal(asked[1].reasons[0], asked[0].reasons[0], '「本会话允许」一次覆盖读窗口和启动')
+  assert.equal(names.get('panel'), 'Panel.exe', '启动后不改写已记录的名字')
+})
+
 await check('不受限制档 + 本轮 @电脑：所有电脑操作（含前台）都不审批，前台标志直接放行', async () => {
   const { call, calls, asked } = cuaHost({ permissionMode: 'all', requested: true })
   await call('Snapshot', { window: 'Panel' })

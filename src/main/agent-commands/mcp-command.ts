@@ -235,9 +235,10 @@ export async function runMcpCommand(host: McpCommandHost, action: string, params
       ...(windowsHandoff ? { windowsHandoff } : {}),
       ...(expectedRevision ? { expectedRevision } : {})
     })
-    const launched = cua && toolName === 'App' && String(args.mode).startsWith('launch') ? manager.cuaTakeLaunch?.(serverId) : undefined
+    const launched = cua && toolName === 'App' && (String(args.mode).startsWith('launch') || args.mode === 'show') ? manager.cuaTakeLaunch?.(serverId) : undefined
     if (launched) {
-      host.computerAppNames?.().set(launched, launchTarget(args))
+      const names = host.computerAppNames?.()
+      if (names && !names.has(launched)) names.set(launched, launchTarget(args))
       host.computerReadApps?.().add(launched)
     }
     const configError = host.mcpConfigError()

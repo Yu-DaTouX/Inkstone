@@ -70,9 +70,9 @@ export const COMPUTER_TOOLS = [
   tool(
     'app',
     'App',
-    'Launch by app name or executable path. Switch or resize the last observed window by exact pid:window_id.',
+    'Launch by app name or executable path. show reopens a running app hidden in the tray or minimized, without focus (name = process name like QQ, or pid:window_id). Switch or resize the last observed window by exact pid:window_id.',
     {
-      mode: choice('launch', 'launch_executable', 'switch', 'resize'),
+      mode: choice('launch', 'launch_executable', 'show', 'switch', 'resize'),
       name: window,
       executable: text,
       window_loc: point,

@@ -9,6 +9,7 @@ let value = '',
   title = win.title,
   saveLabel = 'Save'
 let fail = false
+let reformat = false
 const calls = []
 const invoke = async (name, args, write) => {
   if (name === 'list_windows') return { structuredContent: { windows: [win] } }
@@ -41,10 +42,11 @@ const invoke = async (name, args, write) => {
   assert(write)
   calls.push({ name, args })
   if (fail) return { isError: true, content: [{ type: 'text', text: 'refused' }] }
-  if (name === 'set_value' && !args.element_token.endsWith(':2')) value = args.value
+  if (name === 'set_value' && !args.element_token.endsWith(':2')) value = reformat ? args.value.toUpperCase() : args.value
   return { content: [{ type: 'text', text: 'sent' }] }
 }
 const desktop = new CuaDesktop()
+desktop.showWindow = async () => ({ others: [] })
 const call = (n, args = {}) => desktop.call(n, args, invoke)
 const snapshot = async () => {
   const out = (await call('Snapshot', { window: '7:9' })).content[0].text
@@ -79,11 +81,12 @@ await assert.rejects(call('Click', { label: label + 1 }), /变化|changed/, 'the
 saveLabel = 'Save'
 label = await snapshot()
 title = 'Different'
-await assert.rejects(call('Click', { label: label + 1 }))
+await call('Click', { label: label + 1 })
+assert.equal(calls.at(-1).name, 'click', 'title changes (current song, unsaved marks) do not block labelled actions')
 title = win.title
 label = await snapshot()
 assert.match((await call('Type', { label: label + 2, text: 'pw', clear: true })).content[0].text, /read back/)
-assert.equal(calls[2].name, 'set_value', 'password fields accept background fills; masked readback is not compared')
+assert.equal(calls[3].name, 'set_value', 'password fields accept background fills; masked readback is not compared')
 label = await snapshot()
 await assert.rejects(call('Type', { label: label + 3, text: '哈喽' }), /Rich text.*foreground:true/, 'contenteditable composers point to foreground typing')
 label = await snapshot()
@@ -91,21 +94,21 @@ await assert.rejects(call('Type', { label: label + 1, text: 'x' }), /plain text 
 label = await snapshot()
 await call('ControlStatus', { release: true })
 await assert.rejects(call('Click', { label: label + 1 }))
-assert.equal(calls.length, 3)
+assert.equal(calls.length, 4)
 label = await snapshot()
 fail = true
 await assert.rejects(call('Click', { label: label + 1 }), /rejected/)
-assert.equal(calls.length, 4, 'no automatic retry in foreground')
-assert.equal(calls[3].args.delivery_mode, 'background')
+assert.equal(calls.length, 5, 'no automatic retry in foreground')
+assert.equal(calls[4].args.delivery_mode, 'background')
 label = await snapshot()
 const ctrl = new AbortController()
 ctrl.abort()
 await assert.rejects(desktop.call('Type', { text: 'abc', clear: true, label }, invoke, ctrl.signal))
-assert.equal(calls.length, 4)
+assert.equal(calls.length, 5)
 await assert.rejects(call('App', { mode: 'launch', name: 'fixture' }), /requires approval/)
 label = await snapshot()
 await assert.rejects(call('Click', { label: label + 1, foreground: true }), /requires approval/)
-assert.equal(calls.length, 4)
+assert.equal(calls.length, 5)
 
 assert.equal(await desktop.observeTarget('Snapshot', {}, invoke), null, 'window list needs no target')
 assert.deepEqual(await desktop.observeTarget('Snapshot', { window: 'panel' }, invoke), { label: 'Panel.exe', app: 'Panel.exe' })
@@ -119,8 +122,10 @@ await call('Snapshot', { window: '7:9', use_vision: true })
 await call('Click', { loc: [10, 20] })
 assert.deepEqual([calls.at(-1).args.x, calls.at(-1).args.y], [10, 20], 'a changed frame within the age limit still allows coordinates')
 await call('Snapshot', { window: '7:9', use_vision: true })
-desktop.view.at -= 16_000
-await assert.rejects(call('Click', { loc: [10, 20] }), /变化|changed/, 'stale screenshots cannot drive coordinates')
+desktop.view.at -= 61_000
+await assert.rejects(call('Click', { loc: [10, 20] }), /older than 60 s/, 'stale screenshots cannot drive coordinates')
+await call('Snapshot', { window: '7:9' })
+await assert.rejects(call('Click', { loc: [10, 20] }), /screenshot of this window/, 'loc without a window image says what to capture')
 await call('Snapshot', { window: '7:9', use_vision: true })
 await assert.rejects(call('Click', { loc: [300, 20] }), /变化|changed/, 'coordinates stay inside the screenshot')
 const refusing = async (name, args, write) => name === 'scroll'
@@ -131,4 +136,36 @@ await desktop.call('Snapshot', { window: '7:9' }, refusing)
 await assert.rejects(desktop.call('Scroll', { direction: 'down' }, refusing), /ignores background scroll.*by label.*foreground:true/)
 await desktop.call('App', { mode: 'launch', name: '网易云音乐' }, refusing, undefined, true)
 assert.equal(desktop.lastLaunchApp, 'cloudmusic', 'launch records the executable stem, not the hand-off pid')
+reformat = true
+await desktop.call('Snapshot', { window: '7:9' }, invoke)
+const typed = await desktop.call('Type', { label: desktop.view.base, text: 'abc', clear: true }, invoke)
+assert.match(typed.content[0].text, /now reads "ABC".*do not retype/, 'a reformatted readback is reported, not treated as a failed write')
+reformat = false
+await desktop.call('Snapshot', { window: '7:9' }, invoke)
+await call('Click', { label: desktop.view.base + 1 })
+await call('Shortcut', { shortcut: 'enter' })
+assert.deepEqual([calls.at(-1).name, calls.at(-1).args.key, calls.at(-1).args.target.window_id], ['press_key', 'enter', 9], 'a shortcut right after an action reuses that window')
+await assert.rejects(call('Click', { label: 1 }), /请先对目标窗口 Snapshot|Snapshot the target window first/, 'labels still need a fresh snapshot')
+await call('ControlStatus', { release: true })
+await assert.rejects(call('Shortcut', { shortcut: 'enter' }), /请先对目标窗口 Snapshot|Snapshot the target window first/, 'release forgets the window')
+const launches = calls.filter((c) => c.name === 'launch_app').length
+desktop.showWindow = async (target) => target === 'qq' ? { shown: { pid: 3, hwnd: 4, state: 'hidden', title: 'QQ' }, others: [] } : { others: [] }
+assert.match((await call('App', { mode: 'launch', name: 'QQ' })).content[0].text, /Already running: showed its hidden window 3:4/)
+assert.equal(calls.filter((c) => c.name === 'launch_app').length, launches, 'a tray app is reopened, not launched again')
+assert.equal(desktop.lastLaunchApp, 'qq')
+const asked = []
+desktop.showWindow = async (target) => {
+  asked.push(target)
+  if (target === 'Ghost') return { others: [] }
+  if (target === 'Open') return { others: [{ pid: 5, hwnd: 6, state: 'visible', title: 'Open' }] }
+  return { shown: { pid: 7, hwnd: 9, state: 'hidden', title: 'QQ' }, others: [{ pid: 7, hwnd: 10, state: 'hidden', title: 'QQ' }] }
+}
+assert.equal(desktop.approval('App', { mode: 'show', name: 'QQ' }), '', 'show needs no observed window, like launch')
+const shown = (await call('App', { mode: 'show', name: 'QQ.exe' })).content[0].text
+assert.match(shown, /Shown 7:9 "QQ" without taking focus[\s\S]*7:10 "QQ" hidden/, 'reports the shown window and other candidates')
+assert.equal(desktop.lastLaunchApp, 'qq', 'show records the app so its windows stay readable')
+assert.match((await call('App', { mode: 'show', name: 'Open' })).content[0].text, /Already visible[\s\S]*5:6/)
+await assert.rejects(call('App', { mode: 'show', name: 'Ghost' }), /No window found.*launch the app/)
+await assert.rejects(call('App', { mode: 'show' }), /Missing application/)
+assert.deepEqual(asked, ['QQ.exe', 'Open', 'Ghost'])
 console.log('Cua window scoping, stale labels, closed tools, input verification, cancellation and no replay passed')

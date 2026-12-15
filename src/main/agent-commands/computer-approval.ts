@@ -42,8 +42,9 @@ export async function confirmComputerCall(
   if (PASSIVE.has(tool)) return { foregroundApproved: false }
   if (mode === 'all' && host.computerUseRequested?.()) return { foregroundApproved: true }
   const reads = host.computerReadApps?.()
-  // Launch approvals name the app as the user wrote it; later windows report the executable, so map it back to keep one grant.
-  const shown = (name: string) => host.computerAppNames?.().get(appStem(name)) ?? name
+  // Grants key on the reason text, so the first name shown for an app (launch name or executable) is reused for later prompts.
+  const names = host.computerAppNames?.()
+  const shown = (name: string) => names?.get(appStem(name)) ?? name
   const readable = (name?: string) => !!name && !!reads?.has(appStem(name))
   const foreground = computerForeground(tool, args)
   const observe = OBSERVE.has(tool)
@@ -56,14 +57,15 @@ export async function confirmComputerCall(
     if (readable(observed.app)) return { foregroundApproved: false, expectApp: observed.app }
     target = observed.app ? shown(observed.app) : observed.label
     app = observed.app
-  } else if (tool === 'App' && String(args.mode).startsWith('launch')) {
-    target = launchTarget(args)
+  } else if (tool === 'App' && (String(args.mode).startsWith('launch') || args.mode === 'show')) {
+    target = shown(launchTarget(args))
   } else {
     windowInfo = manager.cuaApproval(connection, tool, args) ?? ''
     app = (JSON.parse(windowInfo || '{}') as { app?: string }).app || undefined
     target = app ? shown(app) : '?'
   }
   signal?.throwIfAborted()
+  if (app && names && !names.has(appStem(app))) names.set(appStem(app), target)
 
   const byModel = mode === 'all'
   const reason = byModel

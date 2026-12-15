@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { COMPUTER_TOOLS } from '../../../resources/pi-extensions/computer-spec.mjs'
 import { checkToolArguments, classifyMcpResult, mcpImageParts, type McpToolDescriptor } from '../../shared/mcp'
 import { pick } from '../../shared/ui-lang'
+import { showHiddenWindow, type HiddenWindow, type ShowWindowResult } from './hidden-window'
 
 type Args = Record<string, unknown>
 type Box = { x: number; y: number; width: number; height: number }
@@ -36,7 +37,7 @@ type State = {
 }
 type View = { state: State; base: number; imageHash?: string; at: number }
 // Coordinates come from a screenshot; dynamic windows never match pixel-for-pixel, so bound the screenshot age instead.
-const LOC_MAX_AGE_MS = 15_000
+const LOC_MAX_AGE_MS = 60_000
 type Invoke = (tool: string, args: Args, write: boolean) => Promise<unknown>
 const reads = new Set(['Snapshot', 'Screenshot', 'DisplayInventory', 'Wait', 'WaitFor', 'ControlStatus'])
 export const cuaTools: McpToolDescriptor[] = COMPUTER_TOOLS.map(({ tool, description, properties, required }) => ({
@@ -52,7 +53,8 @@ const digest = (s: string) => createHash('sha256').update(s).digest('hex')
 const changed = () =>
   new Error(pick('窗口或控件已变化，请重新观察。', 'Window or control changed. Take a fresh window snapshot.'))
 const key = (w: { pid: number; window_id: number }) => w.pid + ':' + w.window_id
-const identity = (s: State) => JSON.stringify([key(s), s.app_name, s.window_title, s.window_bounds])
+// Titles track content (current song, unsaved-changes marks) and bounds move on activation; labels are pinned by rowIdentity instead.
+const identity = (s: State) => JSON.stringify([key(s), s.app_name])
 const rowIdentity = (r: Row) => [
   r.element_index,
   r.role,
@@ -116,6 +118,9 @@ export const appStem = (path: string) => (path.split(/[\\/]/).pop() ?? '').repla
 
 export class CuaDesktop {
   view?: View
+  // Keys go to whole windows, so a shortcut right after an action may reuse that window without a new Snapshot.
+  lastWindow?: State
+  showWindow: (target: string, signal?: AbortSignal) => Promise<ShowWindowResult> = showHiddenWindow
   lastLaunchApp?: string
 
   // Resolves which app a screen read would capture so approval can name it; null means only a window list is returned.
@@ -132,7 +137,7 @@ export class CuaDesktop {
 
   approval(tool: string, args: Args): string {
     validate(tool, args)
-    if (reads.has(tool) || (tool === 'App' && String(args.mode).startsWith('launch'))) return ''
+    if (reads.has(tool) || (tool === 'App' && (String(args.mode).startsWith('launch') || args.mode === 'show'))) return ''
     if (!this.view) throw changed()
     const { state } = this.view
     const labels = Array.isArray(args.labels)
@@ -170,8 +175,7 @@ export class CuaDesktop {
         !state ||
         key(state) !== key(win) ||
         !Array.isArray(state.elements) ||
-        state.app_name !== win.app_name ||
-        state.window_title !== ('title' in win ? win.title : win.window_title)
+        state.app_name !== win.app_name
       )
         throw changed()
       const image = vision && mcpImageParts(raw)[0]?.data
@@ -180,7 +184,10 @@ export class CuaDesktop {
       return { raw, state, imageHash: image ? digest(image) : undefined }
     }
     if (tool === 'ControlStatus') {
-      if (args.release) this.view = undefined
+      if (args.release) {
+        this.view = undefined
+        this.lastWindow = undefined
+      }
       return result(JSON.stringify({ state: 'ready', window: this.view && key(this.view.state) }))
     }
     if (tool === 'Wait') {
@@ -213,6 +220,7 @@ export class CuaDesktop {
           })
           if (tool !== 'WaitFor' || !args.text || rows.some((line) => line.includes(String(args.text)))) {
             this.view = { state, base, imageHash, at: Date.now() }
+            this.lastWindow = state
             return result(
               [key(state) + ' ' + quote(state.window_title) + (state.truncated ? ' [truncated]' : ''), ...rows].join('\n'),
               raw
@@ -231,7 +239,7 @@ export class CuaDesktop {
       }
     }
 
-    const old = this.view
+    const old = this.view ?? (tool === 'Shortcut' && this.lastWindow ? { state: this.lastWindow, base: Number.NaN, at: 0 } : undefined)
     this.view = undefined
     const deliver = async (name: string, params: Args) => {
       if (!foregroundApproved && (params.delivery_mode === 'foreground' || ['launch_app', 'bring_to_front', 'move_cursor'].includes(name)))
@@ -246,12 +254,37 @@ export class CuaDesktop {
       const executable = args.mode === 'launch_executable'
       const name = executable ? args.executable : args.name
       if (typeof name !== 'string' || !name.trim()) throw new Error('Missing application')
+      // Launching an app that sits in the tray starts a second instance (QQ opens its account picker), so reopen it instead.
+      const reopened = await this.showWindow(appStem(name), signal).catch(() => undefined)
+      if (reopened?.shown) {
+        this.lastLaunchApp = appStem(name) || undefined
+        await delay(400, undefined, { signal })
+        return result('Already running: showed its hidden window ' + reopened.shown.pid + ':' + reopened.shown.hwnd + ' ' + quote(reopened.shown.title) + ' without starting another instance. Snapshot it by that pid:window_id.')
+      }
       const out = await deliver('launch_app', executable ? { path: name } : { name })
       // Single-instance apps hand off to an existing process, so the returned pid is unreliable; the executable name is not.
       this.lastLaunchApp = appStem(String(out.data?.name ?? '')) || undefined
       return result(out.text)
     }
-    if (!old) throw changed()
+    if (tool === 'App' && args.mode === 'show') {
+      const name = String(args.name ?? '').trim()
+      if (!name) throw new Error('Missing application')
+      const out = await this.showWindow(name, signal)
+      const rows = (list: HiddenWindow[]) => list.map((w) => w.pid + ':' + w.hwnd + ' ' + quote(w.title) + ' ' + w.state).join('\n')
+      const hidden = out.others.filter((w) => w.state !== 'visible')
+      if (!out.shown) {
+        const visible = out.others.filter((w) => w.state === 'visible')
+        if (visible.length) return result('Already visible. Snapshot it by pid:window_id:\n' + rows(visible))
+        throw new Error('No window found for ' + quote(name) + '. Use the process name (e.g. QQ, cloudmusic), or launch the app if it is not running.')
+      }
+      if (!/^\d+:\d+$/.test(name)) this.lastLaunchApp = appStem(name) || undefined
+      await delay(400, undefined, { signal })
+      return result(
+        'Shown ' + out.shown.pid + ':' + out.shown.hwnd + ' ' + quote(out.shown.title) + ' without taking focus. Snapshot it by that pid:window_id.' +
+          (hidden.length ? '\nIf it is not the main window, show another with name=pid:window_id:\n' + rows(hidden) : '')
+      )
+    }
+    if (!old) throw new Error(pick('没有可用的窗口观察：每次操作后标签会失效，请先对目标窗口 Snapshot。', 'No current window snapshot: labels expire after each action. Snapshot the target window first.'))
     const win = old.state
     const ids = { pid: win.pid, window_id: win.window_id }
     const target = { kind: 'window', ...ids }
@@ -259,12 +292,18 @@ export class CuaDesktop {
     const input = { target, delivery_mode }
     const fresh = await capture(win, !!args.loc)
     if (identity(win) !== identity(fresh.state)) throw changed()
+    this.lastWindow = fresh.state
     const coordinates = (value: unknown) => {
+      if (!old.imageHash)
+        throw new Error('loc needs a screenshot of this window: call Screenshot with window, or Snapshot with use_vision=true, then use its pixels. Desktop screenshots cannot ground loc.')
+      if (Date.now() - old.at > LOC_MAX_AGE_MS) throw new Error('Window screenshot is older than 60 s. Take a fresh one before using loc.')
       if (
-        !old.imageHash ||
-        Date.now() - old.at > LOC_MAX_AGE_MS ||
         fresh.state.screenshot_width !== win.screenshot_width ||
         fresh.state.screenshot_height !== win.screenshot_height ||
+        JSON.stringify(fresh.state.window_bounds) !== JSON.stringify(win.window_bounds)
+      )
+        throw new Error('Window moved or resized since the screenshot. Take a fresh one before using loc.')
+      if (
         !point(value) ||
         value[0] < 0 ||
         value[1] < 0 ||
@@ -334,7 +373,8 @@ export class CuaDesktop {
       if (![1, 2].includes(Number(args.clicks ?? 1))) throw new Error('Invalid click count')
       return result(await send('click', { ...input, ...at(), button: args.button ?? 'left', count: args.clicks ?? 1 }))
     }
-    const set = async (r: Row, value: string, replace: boolean) => {
+    // Returns a note when the field reads back differently: the write already happened, so retrying would type it twice.
+    const set = async (r: Row, value: string, replace: boolean): Promise<string> => {
       if (r.role !== 'Edit' || !r.actions?.includes('set_value'))
         throw new Error(r.actions?.includes('text') ? 'Rich text editor: background typing is unavailable. Retry with foreground:true (asks the user).' : 'Expected a writable plain text field')
       if (!replace && r.value) throw new Error('Field not empty. Use clear=true only to replace it.')
@@ -342,9 +382,12 @@ export class CuaDesktop {
       const after = (await capture(win, false)).state
       const next = after.elements.find((x) => x.element_index === r.element_index)
       // Password fields read back masked, so only their identity can be confirmed.
-      if (!next || JSON.stringify(rowIdentity(next)) !== JSON.stringify(rowIdentity(r)) || (!r.is_password && (next.value ?? '') !== value))
-        throw new Error('Write unconfirmed. Observe before retrying.')
       current = { ...old, state: after }
+      if (!next || JSON.stringify(rowIdentity(next)) !== JSON.stringify(rowIdentity(r)))
+        return 'Value sent, but the field moved or changed so it could not be read back. Observe before typing again; do not retype blindly.'
+      if (!r.is_password && (next.value ?? '') !== value)
+        return 'Value sent; the field now reads ' + quote(next.value) + ' (apps may reformat or autocomplete). Observe before typing again; do not retype blindly.'
+      return ''
     }
     if (tool === 'Type') {
       const row = targetRow(args.label)
@@ -352,8 +395,8 @@ export class CuaDesktop {
         if (args.clear && row.value) throw new Error('Use a background fill to replace a nonempty field.')
         return result(await send('type_text', { ...input, element_token: row.element_token, text: args.text }))
       }
-      await set(row, String(args.text), args.clear === true)
-      return result('Value read back. Verify application state before submitting.')
+      const note = await set(row, String(args.text), args.clear === true)
+      return result(note || 'Value read back. Verify application state before submitting.')
     }
     if (!Array.isArray(args.labels) || !args.labels.length || args.labels.length > 32)
       throw new Error('Expected 1-32 labels')
@@ -374,8 +417,10 @@ export class CuaDesktop {
           row.selected !== r.selected
         )
           throw changed()
-        if (edits) await set(r, value, true)
-        else {
+        if (edits) {
+          const note = await set(r, value, true)
+          if (note) throw new Error(note)
+        } else {
           await send('click', { ...input, element_token: r.element_token })
           current = { ...old, state: (await capture(win, false)).state }
         }
