@@ -40,8 +40,6 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
     if (!active || !chat) return undefined
     const last = new WeakMap<HTMLElement, number>()
     const running = new WeakMap<HTMLElement, Animation>()
-    const held = new WeakMap<HTMLElement, Animation>()
-    let closing = false
     let idle = 0
     const record = (): void => {
       if (idle) return
@@ -64,54 +62,17 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
         widths.observe(el)
       }
     }
-    const companions = (el: HTMLElement): HTMLElement[] => {
-      const jump = el.parentElement?.classList.contains('v3-composer') ? el.parentElement.previousElementSibling?.querySelector<HTMLElement>('.v3-jump') : null
-      return jump ? [el, jump] : [el]
-    }
-    // 会话栏收起期间栏位还留着（正文不提前变宽、不压到会话栏），先按收完后的位置把正文和输入框跟会话栏同一曲线滑过去，收完再按最终宽度换行
-    const holdForClose = (glide: { duration: number; easing: string }): void => {
-      const targets = [...chat.querySelectorAll<HTMLElement>(TARGETS)].filter((el) => !el.classList.contains('v3-sessionbar'))
-      const from = targets.map((el) => layoutLeft(el) + shiftOf(el))
-      chat.removeAttribute('data-bar-reserve')
-      const to = targets.map((el) => layoutLeft(el))
-      chat.setAttribute('data-bar-reserve', '1')
-      attributes.takeRecords()
-      targets.forEach((el, i) => {
-        const start = from[i] - layoutLeft(el)
-        const end = to[i] - layoutLeft(el)
-        if (Math.abs(end - start) < 1) return
-        for (const node of companions(el)) {
-          running.get(node)?.cancel()
-          held.get(node)?.cancel()
-          held.set(node, node.animate([{ translate: `${start}px 0` }, { translate: `${end}px 0` }], { ...glide, fill: 'forwards' }))
-        }
-      })
-    }
     const sync = (animate: boolean): void => {
       watchScrollers()
       const glide = animate ? motion() : null
-      const closingNow = chat.hasAttribute('data-bar-closing')
-      const startClose = closingNow && !closing
-      closing = closingNow
-      if (startClose && glide) {
-        holdForClose(glide)
-        return
-      }
       for (const el of chat.querySelectorAll<HTMLElement>(TARGETS)) {
         const before = last.get(el)
         const shift = shiftOf(el)
         const now = layoutLeft(el)
         last.set(el, now)
-        const hold = held.get(el)
-        if (hold && !closingNow) {
-          for (const node of companions(el)) {
-            held.get(node)?.cancel()
-            held.delete(node)
-          }
-        }
         if (!glide || before === undefined) continue
         const dx = before + shift - now
-        if (Math.abs(dx) < (hold && !closingNow ? 1 : MIN_SHIFT)) continue
+        if (Math.abs(dx) < MIN_SHIFT) continue
         if (el.classList.contains('v3-sessionbar') && el.hasAttribute('data-closing')) {
           running.get(el)?.cancel()
           continue
@@ -130,16 +91,27 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
       }
     }
     sync(false)
-    // 侧栏开合期间消息区宽度逐帧跟着侧栏变，列本身就在走，再补位移会和布局叠加；属性变化（会话栏预留等）照常滑
-    const resize = new ResizeObserver(() => sync(document.documentElement.dataset.sidebarSliding === undefined))
+    // 侧栏开合期间消息区宽度逐帧跟着侧栏变，列本身就在走，再补位移会和布局叠加；上一次量到的位置也已过时，属性变化同样不补
+    const sliding = (): boolean => document.documentElement.dataset.sidebarSliding !== undefined
+    const resize = new ResizeObserver(() => sync(!sliding()))
     resize.observe(chat)
-    const attributes = new MutationObserver(() => sync(true))
-    attributes.observe(chat, { attributes: true, attributeFilter: ['style', 'data-bar-reserve', 'data-bar-closing', 'data-sessionbar', 'data-outline', 'data-single'] })
+    // 会话栏预留随 --bar-open 逐帧过渡，列本身就在走，不再补位移，只记下位置
+    const PER_FRAME = new Set(['data-bar-reserve', 'data-sessionbar'])
+    const attributes = new MutationObserver((records) => sync(!sliding() && records.some((record) => !PER_FRAME.has(record.attributeName ?? ''))))
+    attributes.observe(chat, { attributes: true, attributeFilter: ['style', 'data-bar-reserve', 'data-sessionbar', 'data-outline', 'data-single'] })
     const children = new MutationObserver((records) => {
       if (structural(records)) record()
     })
     children.observe(chat, { childList: true, subtree: true })
+    // 会话栏预留是逐帧过渡，属性变化那一刻量到的还是起点；过渡结束再记一次终点，下次补位才从对的位置算
+    const settled = (event: TransitionEvent): void => {
+      if (event.target === chat && event.propertyName === '--bar-open') sync(false)
+    }
+    chat.addEventListener('transitionend', settled)
+    chat.addEventListener('transitioncancel', settled)
     return () => {
+      chat.removeEventListener('transitionend', settled)
+      chat.removeEventListener('transitioncancel', settled)
       resize.disconnect()
       attributes.disconnect()
       children.disconnect()
