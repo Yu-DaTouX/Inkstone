@@ -127,7 +127,7 @@ await assert.rejects(call('Click', { loc: [10, 20] }), /older than 60 s/, 'stale
 await call('Snapshot', { window: '7:9' })
 await assert.rejects(call('Click', { loc: [10, 20] }), /screenshot of this window/, 'loc without a window image says what to capture')
 await call('Snapshot', { window: '7:9', use_vision: true })
-await assert.rejects(call('Click', { loc: [300, 20] }), /变化|changed/, 'coordinates stay inside the screenshot')
+await assert.rejects(call('Click', { loc: [300, 20] }), /outside the window screenshot \(300x200 px\)/, 'coordinates stay inside the screenshot')
 const refusing = async (name, args, write) => name === 'scroll'
   ? { isError: true, content: [{ type: 'text', text: 'refused' }], structuredContent: { code: 'background_unavailable', effect: 'refused' } }
   : name === 'launch_app' ? { content: [{ type: 'text', text: 'launched' }], structuredContent: { name: 'shell:AppsFolder\\D:\\CloudMusic\\cloudmusic.exe', pid: 1 } }
@@ -143,6 +143,9 @@ assert.match(typed.content[0].text, /now reads "ABC".*do not retype/, 'a reforma
 reformat = false
 await desktop.call('Snapshot', { window: '7:9' }, invoke)
 await call('Click', { label: desktop.view.base + 1 })
+assert.match(desktop.approval('Shortcut', { shortcut: 'enter' }), /"window":"7:9"/, 'approval for a key after an action names that window')
+assert.match(desktop.approval('App', { mode: 'switch', name: '7:9' }), /"window":"7:9"/)
+assert.throws(() => desktop.approval('Click', { label: 1 }), /请先对目标窗口 Snapshot|Snapshot the target window first/)
 await call('Shortcut', { shortcut: 'enter' })
 assert.deepEqual([calls.at(-1).name, calls.at(-1).args.key, calls.at(-1).args.target.window_id], ['press_key', 'enter', 9], 'a shortcut right after an action reuses that window')
 await assert.rejects(call('Click', { label: 1 }), /请先对目标窗口 Snapshot|Snapshot the target window first/, 'labels still need a fresh snapshot')

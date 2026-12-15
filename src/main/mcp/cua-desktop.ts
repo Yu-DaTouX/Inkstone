@@ -50,6 +50,10 @@ const result = (text: string, raw?: unknown) => ({
   content: [{ type: 'text', text }, ...mcpImageParts(raw).map(({ data, mimeType }) => ({ type: 'image', data, mimeType }))]
 })
 const digest = (s: string) => createHash('sha256').update(s).digest('hex')
+const noSnapshot = () =>
+  new Error(pick('没有可用的窗口观察：每次操作后标签会失效，请先对目标窗口 Snapshot。', 'No current window snapshot: labels expire after each action. Snapshot the target window first.'))
+// Window-level actions (keys, switch, resize) carry no labels, so they may follow the previous action without a new Snapshot.
+const windowLevel = (tool: string, args: Args) => tool === 'Shortcut' || (tool === 'App' && (args.mode === 'switch' || args.mode === 'resize'))
 const changed = () =>
   new Error(pick('窗口或控件已变化，请重新观察。', 'Window or control changed. Take a fresh window snapshot.'))
 const key = (w: { pid: number; window_id: number }) => w.pid + ':' + w.window_id
@@ -138,8 +142,8 @@ export class CuaDesktop {
   approval(tool: string, args: Args): string {
     validate(tool, args)
     if (reads.has(tool) || (tool === 'App' && (String(args.mode).startsWith('launch') || args.mode === 'show'))) return ''
-    if (!this.view) throw changed()
-    const { state } = this.view
+    const state = this.view?.state ?? (windowLevel(tool, args) ? this.lastWindow : undefined)
+    if (!state) throw noSnapshot()
     const labels = Array.isArray(args.labels)
       ? args.labels.map((x) => (Array.isArray(x) ? x[0] : x))
       : args.label === undefined
@@ -150,7 +154,8 @@ export class CuaDesktop {
       app: state.app_name,
       title: state.window_title,
       controls: labels.map((id) => {
-        const r = element(this.view!, id)
+        if (!this.view) throw noSnapshot()
+        const r = element(this.view, id)
         return [r.role, r.label]
       }),
       foreground: args.foreground === true || tool === 'App'
@@ -239,7 +244,7 @@ export class CuaDesktop {
       }
     }
 
-    const old = this.view ?? (tool === 'Shortcut' && this.lastWindow ? { state: this.lastWindow, base: Number.NaN, at: 0 } : undefined)
+    const old = this.view ?? (windowLevel(tool, args) && this.lastWindow ? { state: this.lastWindow, base: Number.NaN, at: 0 } : undefined)
     this.view = undefined
     const deliver = async (name: string, params: Args) => {
       if (!foregroundApproved && (params.delivery_mode === 'foreground' || ['launch_app', 'bring_to_front', 'move_cursor'].includes(name)))
@@ -284,7 +289,7 @@ export class CuaDesktop {
           (hidden.length ? '\nIf it is not the main window, show another with name=pid:window_id:\n' + rows(hidden) : '')
       )
     }
-    if (!old) throw new Error(pick('没有可用的窗口观察：每次操作后标签会失效，请先对目标窗口 Snapshot。', 'No current window snapshot: labels expire after each action. Snapshot the target window first.'))
+    if (!old) throw noSnapshot()
     const win = old.state
     const ids = { pid: win.pid, window_id: win.window_id }
     const target = { kind: 'window', ...ids }
@@ -310,7 +315,7 @@ export class CuaDesktop {
         value[0] >= (win.screenshot_width ?? 0) ||
         value[1] >= (win.screenshot_height ?? 0)
       )
-        throw changed()
+        throw new Error('loc is outside the window screenshot (' + win.screenshot_width + 'x' + win.screenshot_height + ' px). Use pixels of that image.')
       return { x: value[0], y: value[1] }
     }
     let current: View = { ...old, state: fresh.state }
