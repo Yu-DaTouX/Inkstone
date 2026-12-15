@@ -29,13 +29,20 @@ function measureSlots(host: HTMLElement): Slot[] {
   })
 }
 
-function targetIndex(slots: readonly Slot[], from: number, draggedCenter: number): number {
+// 拖动被夹在首尾分区之间，比末项高的卡中心永远到不了末项中心；所以底边对齐末项底边（顶边对齐首项顶边）也算越过。
+export function railDropIndex(slots: readonly Pick<Slot, 'top' | 'height'>[], from: number, dy: number): number {
+  const dragged = slots[from]
+  const top = dragged.top + dy
+  const center = top + dragged.height / 2
+  const bottom = top + dragged.height
   let index = from
   for (let i = from + 1; i < slots.length; i++) {
-    if (draggedCenter > slots[i].top + slots[i].height / 2) index = i
+    const slot = slots[i]
+    if (center > slot.top + slot.height / 2 || bottom >= slot.top + slot.height) index = i
   }
   for (let i = from - 1; i >= 0; i--) {
-    if (draggedCenter < slots[i].top + slots[i].height / 2) index = i
+    const slot = slots[i]
+    if (center < slot.top + slot.height / 2 || top <= slot.top) index = i
   }
   return index
 }
@@ -128,7 +135,7 @@ export function useRailReorder(
           Math.min(last.top + last.height - dragged.top - dragged.height, pointerY - startY + host.scrollTop - startScroll)
         )
         dragged.el.style.transform = `translate3d(0, ${dy}px, 0)`
-        const next = targetIndex(slots, from, dragged.top + dragged.height / 2 + dy)
+        const next = railDropIndex(slots, from, dy)
         if (next === to) return
         to = next
         slots.forEach((slot, i) => {

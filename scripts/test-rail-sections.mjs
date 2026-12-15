@@ -2,7 +2,37 @@ import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   await runRailSectionsTests(ok, await compile('src/renderer/src/features/workbench/rail-sections.ts'))
+  await runRailDropTests(ok, await compile('src/renderer/src/features/workbench/use-rail-reorder.ts'))
 })
+
+export async function runRailDropTests(ok, { railDropIndex }) {
+  const stack = (heights, gap = 16) => {
+    let top = 0
+    return heights.map((height) => {
+      const slot = { top, height }
+      top += height + gap
+      return slot
+    })
+  }
+  // 环境、会话统计、上下文、本会话改动、用量、MCP：用量比末尾的 MCP 高得多。
+  const rail = stack([40, 500, 40, 200, 250, 40])
+  const usage = 4
+  const last = rail.length - 1
+  const toBottom = rail[last].top + rail[last].height - rail[usage].top - rail[usage].height
+  ok(railDropIndex(rail, usage, toBottom) === last, '比末项高的卡拖到底能放到最后')
+  ok(railDropIndex(rail, usage, toBottom - 1) === usage, '还没到底时不越过末项')
+  const toTop = rail[0].top - rail[usage].top
+  ok(railDropIndex(rail, usage, toTop) === 0, '比首项高的卡拖到顶能放到最前')
+  ok(railDropIndex(rail, 1, rail[0].top - rail[1].top) === 0, '会话统计拖到顶能放到最前')
+
+  const even = stack([60, 60, 60, 60])
+  ok(railDropIndex(even, 1, 0) === 1, '等高卡不动时原位')
+  ok(railDropIndex(even, 1, 75) === 1, '等高卡没过下一项中心时不换位')
+  ok(railDropIndex(even, 1, 77) === 2, '等高卡过下一项中心时换位')
+  ok(railDropIndex(even, 1, -77) === 0, '等高卡向上过上一项中心时换位')
+  const small = stack([200, 40, 200])
+  ok(railDropIndex(small, 1, 135) === 1 && railDropIndex(small, 1, 137) === 2, '矮卡仍按中心判断')
+}
 
 export async function runRailSectionsTests(ok, rail) {
   const {
