@@ -10,7 +10,7 @@ import { mcpApprovalNeeded, mcpCallDanger, mcpCallsAskInMode } from '../../share
 import { APPROVAL_DETAIL_MAX, type ApprovalDecision, type ApprovalOwner } from '../../shared/approval'
 import type { DangerConfirmPrompt } from '../agent'
 import { COMPUTER_USE_SERVER_ID } from '../computer-use'
-import { confirmComputerCall } from './computer-approval'
+import { confirmComputerCall, launchTarget } from './computer-approval'
 
 const COMPUTER_USE_BLOCKED_ARGUMENTS = ['save_path']
 const COMPUTER_OBSERVE_TOOLS = new Set(['Snapshot', 'Screenshot', 'WaitFor'])
@@ -36,6 +36,7 @@ export interface McpCommandHost {
   approvalOwner(): ApprovalOwner
   computerUseRequested?(): boolean
   computerReadApps?(): Set<string>
+  computerAppNames?(): Map<string, string>
 }
 
 async function runMcpList(host: McpCommandHost, signal?: AbortSignal) {
@@ -234,6 +235,11 @@ export async function runMcpCommand(host: McpCommandHost, action: string, params
       ...(windowsHandoff ? { windowsHandoff } : {}),
       ...(expectedRevision ? { expectedRevision } : {})
     })
+    const launched = cua && toolName === 'App' && String(args.mode).startsWith('launch') ? manager.cuaTakeLaunch?.(serverId) : undefined
+    if (launched) {
+      host.computerAppNames?.().set(launched, launchTarget(args))
+      host.computerReadApps?.().add(launched)
+    }
     const configError = host.mcpConfigError()
     return {
       data: outcome,

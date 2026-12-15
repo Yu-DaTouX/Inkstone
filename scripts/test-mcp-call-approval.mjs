@@ -242,14 +242,16 @@ await check('其他 MCP 服务的同名参数不受影响', async () => {
 })
 
 process.stdout.write('\n▌Cua 电脑操作审批：@电脑 免审批、模型自发按应用授权\n')
-function cuaHost({ permissionMode = 'danger', requested = false, decision = 'allow', target = { label: 'Panel.exe', app: 'Panel.exe' } } = {}) {
+function cuaHost({ permissionMode = 'danger', requested = false, decision = 'allow', target = { label: 'Panel.exe', app: 'Panel.exe' }, launched } = {}) {
   const calls = []
   const asked = []
   const reads = new Set()
+  const names = new Map()
   const pin = { serverId: 'windows-mcp', conn: {}, epoch: 0 }
   const manager = {
     pinConnection: () => pin,
     isCua: () => true,
+    cuaTakeLaunch: () => launched,
     cuaObserveTarget: async () => target,
     cuaApproval: () => JSON.stringify({ window: '7:9', app: 'Panel.exe', title: 'Form', controls: [], foreground: false }),
     listToolsCached: async () => ['Snapshot', 'Screenshot', 'WaitFor', 'Click', 'App', 'DisplayInventory'].map((name) => ({ name, inputSchema: { type: 'object', properties: {} } })),
@@ -266,11 +268,26 @@ function cuaHost({ permissionMode = 'danger', requested = false, decision = 'all
     confirmDanger: async (request) => { asked.push(request); return { decision } },
     approvalOwner: () => ({ instanceId: 'fixture', generation: 1 }),
     computerUseRequested: () => requested,
-    computerReadApps: () => reads
+    computerReadApps: () => reads,
+    computerAppNames: () => names
   }
   const call = (tool, args = {}) => runMcpCommand(host, 'call', { server: 'windows-mcp', tool, arguments: args })
-  return { call, calls, asked, reads }
+  return { call, calls, asked, reads, names }
 }
+
+await check('启动审批用的名字沿用到该应用窗口：启动后读屏放行，写操作原因仍写启动名，便于会话授权一次覆盖', async () => {
+  const { call, asked, reads, names } = cuaHost({ permissionMode: 'all', launched: 'panel', target: { label: 'Panel.exe', app: 'Panel.exe' } })
+  await call('App', { mode: 'launch', name: '面板' })
+  assert.equal(asked.length, 1)
+  assert.match(asked[0].reasons[0], /「面板」|"面板"/)
+  assert.equal(names.get('panel'), '面板')
+  assert(reads.has('panel'))
+  await call('WaitFor', { window_name: 'Panel' })
+  assert.equal(asked.length, 1, '启动后的读屏不再询问')
+  await call('Click', { label: 1 })
+  assert.equal(asked.length, 2)
+  assert.equal(asked[1].reasons[0], asked[0].reasons[0], '原因文字与启动审批一致，「本会话允许」即可覆盖')
+})
 
 await check('不受限制档 + 本轮 @电脑：所有电脑操作（含前台）都不审批，前台标志直接放行', async () => {
   const { call, calls, asked } = cuaHost({ permissionMode: 'all', requested: true })
@@ -289,7 +306,7 @@ await check('不受限制档 + 模型自发：按应用审批，同一应用的�
   assert.equal(asked[0].tool, 'computer')
   assert.match(asked[0].reasons[0], /Panel\.exe/)
   assert.equal(calls[0].options.foregroundApproved, true)
-  assert(reads.has('Panel.exe'))
+  assert(reads.has('panel'))
   await call('Snapshot', { window: 'Panel' })
   assert.equal(asked.length, 1, '已批准应用上的读屏不再询问')
   assert.equal(calls[1].options.cuaExpectApp, 'Panel.exe', '执行时核对仍是同一应用')

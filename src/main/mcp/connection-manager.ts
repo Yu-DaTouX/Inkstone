@@ -269,6 +269,13 @@ export class McpConnectionManager {
     return (conn.cua ??= new CuaDesktop()).approval(tool, args)
   }
 
+  cuaTakeLaunch(serverId: string): string | undefined {
+    const desktop = this.connections.get(serverId)?.cua
+    const app = desktop?.lastLaunchApp
+    if (desktop) desktop.lastLaunchApp = undefined
+    return app
+  }
+
   isCua(serverId: string): boolean {
     const conn = this.connections.get(serverId)
     return !!conn && usesCua(conn.config)

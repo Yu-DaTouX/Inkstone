@@ -2,6 +2,7 @@ import { pick } from '../../shared/ui-lang'
 import { APPROVAL_DETAIL_MAX } from '../../shared/approval'
 import { CapabilityCommandError } from '../capability-server'
 import type { McpConnectionManager, McpConnectionPin } from '../mcp/connection-manager'
+import { appStem } from '../mcp/cua-desktop'
 import type { McpCommandHost } from './mcp-command'
 
 type Args = Record<string, unknown>
@@ -16,7 +17,7 @@ export function computerForeground(tool: string, args: Args): boolean {
   )
 }
 
-function launchTarget(args: Args): string {
+export function launchTarget(args: Args): string {
   const raw = String((args.mode === 'launch_executable' ? args.executable : args.name) ?? '').trim()
   return raw.split(/[\\/]/).pop() || raw || '?'
 }
@@ -41,6 +42,9 @@ export async function confirmComputerCall(
   if (PASSIVE.has(tool)) return { foregroundApproved: false }
   if (mode === 'all' && host.computerUseRequested?.()) return { foregroundApproved: true }
   const reads = host.computerReadApps?.()
+  // Launch approvals name the app as the user wrote it; later windows report the executable, so map it back to keep one grant.
+  const shown = (name: string) => host.computerAppNames?.().get(appStem(name)) ?? name
+  const readable = (name?: string) => !!name && !!reads?.has(appStem(name))
   const foreground = computerForeground(tool, args)
   const observe = OBSERVE.has(tool)
   let target: string
@@ -49,15 +53,15 @@ export async function confirmComputerCall(
   if (observe) {
     const observed = await manager.cuaObserveTarget(connection, tool, args, { signal })
     if (!observed) return { foregroundApproved: false }
-    if (observed.app && reads?.has(observed.app)) return { foregroundApproved: false, expectApp: observed.app }
-    target = observed.label
+    if (readable(observed.app)) return { foregroundApproved: false, expectApp: observed.app }
+    target = observed.app ? shown(observed.app) : observed.label
     app = observed.app
   } else if (tool === 'App' && String(args.mode).startsWith('launch')) {
     target = launchTarget(args)
   } else {
     windowInfo = manager.cuaApproval(connection, tool, args) ?? ''
     app = (JSON.parse(windowInfo || '{}') as { app?: string }).app || undefined
-    target = app ?? '?'
+    target = app ? shown(app) : '?'
   }
   signal?.throwIfAborted()
 
@@ -102,6 +106,6 @@ export async function confirmComputerCall(
     )
   }
   // Approving an action on an app implies the agent may look at that app to check the result.
-  if (app && (byModel || !observe)) reads?.add(app)
+  if (app && (byModel || !observe)) reads?.add(appStem(app))
   return { foregroundApproved: foreground, ...(app && observe ? { expectApp: app } : {}) }
 }
