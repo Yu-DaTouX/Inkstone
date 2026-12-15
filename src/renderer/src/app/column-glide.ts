@@ -91,10 +91,11 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
       }
     }
     sync(false)
-    // 侧栏开合期间消息区宽度逐帧跟着侧栏变，列本身就在走，再补位移会和布局叠加；属性变化（会话栏预留等）照常滑
-    const resize = new ResizeObserver(() => sync(document.documentElement.dataset.sidebarSliding === undefined))
+    // 侧栏开合期间消息区宽度逐帧跟着侧栏变，列本身就在走，再补位移会和布局叠加；上一次量到的位置也已过时，属性变化同样不补
+    const sliding = (): boolean => document.documentElement.dataset.sidebarSliding !== undefined
+    const resize = new ResizeObserver(() => sync(!sliding()))
     resize.observe(chat)
-    const attributes = new MutationObserver(() => sync(true))
+    const attributes = new MutationObserver(() => sync(!sliding()))
     attributes.observe(chat, { attributes: true, attributeFilter: ['style', 'data-bar-reserve', 'data-sessionbar', 'data-outline', 'data-single'] })
     const children = new MutationObserver((records) => {
       if (structural(records)) record()
