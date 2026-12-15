@@ -130,10 +130,9 @@
   }
   .v3-stream-inner > .v3-msg.user:not(:nth-last-child(-n + 3)) { contain-intrinsic-size: auto 72px; }
   .v3-stream-inner > .v3-msg.assistant:not(:nth-last-child(-n + 3)) { contain-intrinsic-size: auto 360px; }
-  /* 侧栏、会话栏开合时消息列逐帧变宽变窄：离视口远的段落按开合前的高度冻结、跳过重排（prose-freeze.ts），结束后按最终宽度整体排一次 */
+  /* 侧栏、会话栏开合时消息列逐帧变宽变窄：离视口远的段落按开合前的高度冻结、跳过重排（prose-freeze.ts 写行内 contain-intrinsic-block-size），结束后按最终宽度整体排一次 */
   .v3-prose > [data-freeze] {
     content-visibility: auto;
-    contain-intrinsic-block-size: auto var(--freeze-h);
     overflow-clip-margin: var(--s-16);
   }
   .v3-msg.v3-msg-nav {
