@@ -40,6 +40,8 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
     if (!active || !chat) return undefined
     const last = new WeakMap<HTMLElement, number>()
     const running = new WeakMap<HTMLElement, Animation>()
+    const held = new WeakMap<HTMLElement, Animation>()
+    let closing = false
     let idle = 0
     const record = (): void => {
       if (idle) return
@@ -62,17 +64,54 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
         widths.observe(el)
       }
     }
+    const companions = (el: HTMLElement): HTMLElement[] => {
+      const jump = el.parentElement?.classList.contains('v3-composer') ? el.parentElement.previousElementSibling?.querySelector<HTMLElement>('.v3-jump') : null
+      return jump ? [el, jump] : [el]
+    }
+    // 会话栏收起期间栏位还留着（正文不提前变宽、不压到会话栏），先按收完后的位置把正文和输入框跟会话栏同一曲线滑过去，收完再按最终宽度换行
+    const holdForClose = (glide: { duration: number; easing: string }): void => {
+      const targets = [...chat.querySelectorAll<HTMLElement>(TARGETS)].filter((el) => !el.classList.contains('v3-sessionbar'))
+      const from = targets.map((el) => layoutLeft(el) + shiftOf(el))
+      chat.removeAttribute('data-bar-reserve')
+      const to = targets.map((el) => layoutLeft(el))
+      chat.setAttribute('data-bar-reserve', '1')
+      attributes.takeRecords()
+      targets.forEach((el, i) => {
+        const start = from[i] - layoutLeft(el)
+        const end = to[i] - layoutLeft(el)
+        if (Math.abs(end - start) < 1) return
+        for (const node of companions(el)) {
+          running.get(node)?.cancel()
+          held.get(node)?.cancel()
+          held.set(node, node.animate([{ translate: `${start}px 0` }, { translate: `${end}px 0` }], { ...glide, fill: 'forwards' }))
+        }
+      })
+    }
     const sync = (animate: boolean): void => {
       watchScrollers()
       const glide = animate ? motion() : null
+      const closingNow = chat.hasAttribute('data-bar-closing')
+      const startClose = closingNow && !closing
+      closing = closingNow
+      if (startClose && glide) {
+        holdForClose(glide)
+        return
+      }
       for (const el of chat.querySelectorAll<HTMLElement>(TARGETS)) {
         const before = last.get(el)
         const shift = shiftOf(el)
         const now = layoutLeft(el)
         last.set(el, now)
+        const hold = held.get(el)
+        if (hold && !closingNow) {
+          for (const node of companions(el)) {
+            held.get(node)?.cancel()
+            held.delete(node)
+          }
+        }
         if (!glide || before === undefined) continue
         const dx = before + shift - now
-        if (Math.abs(dx) < MIN_SHIFT) continue
+        if (Math.abs(dx) < (hold && !closingNow ? 1 : MIN_SHIFT)) continue
         if (el.classList.contains('v3-sessionbar') && el.hasAttribute('data-closing')) {
           running.get(el)?.cancel()
           continue
@@ -95,7 +134,7 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
     const resize = new ResizeObserver(() => sync(document.documentElement.dataset.sidebarSliding === undefined))
     resize.observe(chat)
     const attributes = new MutationObserver(() => sync(true))
-    attributes.observe(chat, { attributes: true, attributeFilter: ['style', 'data-bar-reserve', 'data-sessionbar', 'data-outline', 'data-single'] })
+    attributes.observe(chat, { attributes: true, attributeFilter: ['style', 'data-bar-reserve', 'data-bar-closing', 'data-sessionbar', 'data-outline', 'data-single'] })
     const children = new MutationObserver((records) => {
       if (structural(records)) record()
     })
