@@ -1,0 +1,347 @@
+import { createHash, randomInt } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
+import { COMPUTER_TOOLS } from '../../../resources/pi-extensions/computer-spec.mjs'
+import { checkToolArguments, classifyMcpResult, mcpImageParts, type McpToolDescriptor } from '../../shared/mcp'
+import { pick } from '../../shared/ui-lang'
+
+type Args = Record<string, unknown>
+type Box = { x: number; y: number; width: number; height: number }
+type Target = { pid: number; window_id: number; app_name: string; title: string; bounds: Box }
+type Row = {
+  element_index: number
+  element_token: string
+  role: string
+  label?: string
+  value?: string
+  enabled?: boolean
+  frame?: unknown
+  is_password?: boolean
+  selected?: boolean
+  actions?: string[]
+  parent_index?: number
+}
+type State = {
+  pid: number
+  window_id: number
+  window_title: string
+  app_name: string
+  window_bounds: Box
+  elements: Row[]
+  observations?: Row[]
+  truncated?: boolean
+  screenshot_width?: number
+  screenshot_height?: number
+  screenshot_composited?: boolean
+  screenshot_occluded?: boolean
+}
+type View = { state: State; base: number; imageHash?: string }
+type Invoke = (tool: string, args: Args, write: boolean) => Promise<unknown>
+const reads = new Set(['Snapshot', 'Screenshot', 'DisplayInventory', 'Wait', 'WaitFor', 'ControlStatus'])
+export const cuaTools: McpToolDescriptor[] = COMPUTER_TOOLS.map(({ tool, description, properties, required }) => ({
+  name: tool,
+  description,
+  inputSchema: { type: 'object', properties, required, additionalProperties: false },
+  annotations: { readOnlyHint: reads.has(tool), destructiveHint: !reads.has(tool) }
+}))
+const result = (text: string, raw?: unknown) => ({
+  content: [{ type: 'text', text }, ...mcpImageParts(raw).map(({ data, mimeType }) => ({ type: 'image', data, mimeType }))]
+})
+const digest = (s: string) => createHash('sha256').update(s).digest('hex')
+const changed = () =>
+  new Error(pick('窗口或控件已变化，请重新观察。', 'Window or control changed. Take a fresh window snapshot.'))
+const key = (w: { pid: number; window_id: number }) => w.pid + ':' + w.window_id
+const identity = (s: State) => JSON.stringify([key(s), s.app_name, s.window_title, s.window_bounds])
+const rowIdentity = (r: Row) => [
+  r.element_index,
+  r.role,
+  r.label,
+  r.frame,
+  r.enabled,
+  r.is_password,
+  r.parent_index,
+  r.actions
+]
+const fingerprint = (s: State) =>
+  digest(JSON.stringify([identity(s), s.elements.map((r) => [...rowIdentity(r), r.value, r.selected]), s.observations]))
+const quote = (s?: string) => JSON.stringify((s ?? '').slice(0, 320))
+const point = (v: unknown): v is [number, number] => Array.isArray(v) && v.length === 2 && v.every(Number.isSafeInteger)
+function element(view: View, label: unknown): Row {
+  const row = view.state.elements.find((r) => view.base + r.element_index === label)
+  if (!row?.element_token || row.enabled === false || row.is_password) throw changed()
+  return row
+}
+
+function validate(tool: string, args: Args): void {
+  const spec = COMPUTER_TOOLS.find((t) => t.tool === tool)
+  if (!spec || Object.keys(args).some((k) => !Object.hasOwn(spec.properties, k)))
+    throw new Error('Unsupported computer action or argument')
+  const check = checkToolArguments(cuaTools.find((t) => t.name === tool)?.inputSchema, args)
+  if (!check.ok) throw new Error('Invalid arguments: ' + [...check.missing, ...check.typeErrors].join(', '))
+  for (const [k, v] of Object.entries(args)) {
+    const prop = spec.properties[k]
+    if (v == null || (prop.enum && !prop.enum.includes(String(v))) || (typeof v === 'number' && !Number.isFinite(v)))
+      throw new Error('Invalid ' + k)
+  }
+  if (args.label !== undefined && args.loc !== undefined) throw new Error('Specify label or loc, not both')
+}
+
+export class CuaDesktop {
+  view?: View
+
+  approval(tool: string, args: Args): string {
+    validate(tool, args)
+    if (reads.has(tool) || (tool === 'App' && String(args.mode).startsWith('launch'))) return ''
+    if (!this.view) throw changed()
+    const { state } = this.view
+    const labels = Array.isArray(args.labels)
+      ? args.labels.map((x) => (Array.isArray(x) ? x[0] : x))
+      : args.label === undefined
+        ? []
+        : [args.label]
+    return JSON.stringify({
+      window: key(state),
+      app: state.app_name,
+      title: state.window_title,
+      controls: labels.map((id) => {
+        const r = element(this.view!, id)
+        return [r.role, r.label]
+      }),
+      foreground: args.foreground === true || tool === 'App'
+    })
+  }
+
+  async call(tool: string, args: Args, invoke: Invoke, signal?: AbortSignal, foregroundApproved = false) {
+    validate(tool, args)
+    const run = async (name: string, params: Args, write = false) => {
+      signal?.throwIfAborted()
+      const raw = await invoke(name, params, write)
+      const { toolError, text } = classifyMcpResult(raw)
+      if (toolError)
+        throw new Error('Cua Driver rejected ' + name + '. Observe before retrying. No automatic foreground retry.')
+      return { raw, text, data: (raw as { structuredContent?: Args }).structuredContent }
+    }
+    const windows = async (filter = '') => {
+      const { data } = await run('list_windows', {})
+      if (!Array.isArray(data?.windows)) throw new Error('Missing window list')
+      const all = (data.windows as Target[]).filter((w) => Number.isSafeInteger(w.pid) && Number.isSafeInteger(w.window_id))
+      if (!filter) return all
+      const exact = all.filter((w) => key(w) === filter)
+      if (exact.length || /^\d+:\d+$/.test(filter)) return exact
+      return all.filter((w) => (w.app_name + ' ' + w.title).toLowerCase().includes(filter.toLowerCase()))
+    }
+    const capture = async (win: Target | State, vision: boolean) => {
+      const { raw, data } = await run('get_window_state', {
+        pid: win.pid,
+        window_id: win.window_id,
+        tree_format: 'elements',
+        include_screenshot: vision,
+        max_elements: 300
+      })
+      const state = data as unknown as State
+      if (
+        !state ||
+        key(state) !== key(win) ||
+        !Array.isArray(state.elements) ||
+        state.app_name !== win.app_name ||
+        state.window_title !== ('title' in win ? win.title : win.window_title)
+      )
+        throw changed()
+      const image = vision && mcpImageParts(raw)[0]?.data
+      if (vision && (!image || state.screenshot_occluded || state.screenshot_composited))
+        throw new Error('No reliable isolated window screenshot')
+      return { raw, state, imageHash: image ? digest(image) : undefined }
+    }
+    if (tool === 'ControlStatus') {
+      if (args.release) this.view = undefined
+      return result(JSON.stringify({ state: 'ready', window: this.view && key(this.view.state) }))
+    }
+    if (tool === 'Wait') {
+      if (!(Number(args.duration) >= 0 && Number(args.duration) <= 30)) throw new Error('Wait must be 0-30 s')
+      await delay(Number(args.duration) * 1000, undefined, { signal })
+      return result('Done')
+    }
+    if (tool === 'DisplayInventory') return (await run('get_screen_size', {})).raw
+    if (tool === 'Snapshot' || tool === 'Screenshot' || tool === 'WaitFor') {
+      this.view = undefined
+      if (tool === 'Screenshot' && !args.window) return (await run('get_desktop_state', {})).raw
+      const filter = String(args.window ?? args.window_name ?? '').trim()
+      const deadline = Date.now() + Math.min(30, Math.max(0, Number(args.timeout ?? 5))) * 1000
+      for (;;) {
+        const matches = await windows(filter)
+        if (filter && matches.length === 1) {
+          const { raw, state, imageHash } = await capture(matches[0], tool === 'Screenshot' || args.use_vision === true)
+          const base = randomInt(1000, 2_000_000_000)
+          const rows = [...state.elements, ...(state.observations ?? [])].map((r) => {
+            const label =
+              r.element_token && !r.is_password && r.enabled !== false ? '[#' + (base + r.element_index) + '] ' : ''
+            return (
+              label +
+              r.role +
+              ' ' +
+              quote(r.label) +
+              (r.is_password ? ' [protected]' : r.value ? ' ' + quote(r.value) : '') +
+              (r.selected == null ? '' : ' selected=' + r.selected)
+            )
+          })
+          if (tool !== 'WaitFor' || !args.text || rows.some((line) => line.includes(String(args.text)))) {
+            this.view = { state, base, imageHash }
+            return result(
+              [key(state) + ' ' + quote(state.window_title) + (state.truncated ? ' [truncated]' : ''), ...rows].join('\n'),
+              raw
+            )
+          }
+        } else if (tool !== 'WaitFor' || matches.length > 1) {
+          return result(
+            matches.length
+              ? 'Choose window by pid:window_id\n' +
+                  matches.map((w) => key(w) + ' ' + quote(w.app_name) + ' ' + quote(w.title)).join('\n')
+              : 'No matching window'
+          )
+        }
+        if (Date.now() >= deadline) throw new Error('Window condition timed out')
+        await delay(250, undefined, { signal })
+      }
+    }
+
+    const old = this.view
+    this.view = undefined
+    const send = async (name: string, params: Args) => {
+      if (!foregroundApproved && (params.delivery_mode === 'foreground' || ['launch_app', 'bring_to_front', 'move_cursor'].includes(name)))
+        throw new Error('Foreground control requires approval for this action.')
+      const out = await run(name, params, true)
+      if (['refused', 'partial', 'suspected_noop'].includes(String(out.data?.effect)))
+        throw new Error('Action not confirmed. Observe before retrying.')
+      return out.text
+    }
+    if (tool === 'App' && (args.mode === 'launch' || args.mode === 'launch_executable')) {
+      const executable = args.mode === 'launch_executable'
+      const name = executable ? args.executable : args.name
+      if (typeof name !== 'string' || !name.trim()) throw new Error('Missing application')
+      return result(await send('launch_app', executable ? { path: name } : { name }))
+    }
+    if (!old) throw changed()
+    const win = old.state
+    const ids = { pid: win.pid, window_id: win.window_id }
+    const target = { kind: 'window', ...ids }
+    const delivery_mode = args.foreground === true ? 'foreground' : 'background'
+    const input = { target, delivery_mode }
+    const fresh = await capture(win, !!args.loc)
+    if (fingerprint(win) !== fingerprint(fresh.state)) throw changed()
+    const coordinates = (value: unknown) => {
+      if (
+        !old.imageHash ||
+        fresh.imageHash !== old.imageHash ||
+        !point(value) ||
+        value[0] < 0 ||
+        value[1] < 0 ||
+        value[0] >= (win.screenshot_width ?? 0) ||
+        value[1] >= (win.screenshot_height ?? 0)
+      )
+        throw changed()
+      return { x: value[0], y: value[1] }
+    }
+    let current: View = { ...old, state: fresh.state }
+    const at = () => (args.loc ? coordinates(args.loc) : { element_token: element(current, args.label).element_token })
+    const keypress = (keys: string[]) =>
+      keys.length === 1 ? send('press_key', { ...input, key: keys[0] }) : send('hotkey', { ...input, keys })
+    if (tool === 'App') {
+      if (args.name !== key(win)) throw new Error('Use the exact pid:window_id of the observed window')
+      if (args.mode === 'switch') return result(await send('bring_to_front', ids))
+      if (!point(args.window_loc) || !point(args.window_size)) throw new Error('Missing window bounds')
+      return result(
+        await send('set_window_frame', {
+          ...ids,
+          x: args.window_loc[0],
+          y: args.window_loc[1],
+          width: args.window_size[0],
+          height: args.window_size[1]
+        })
+      )
+    }
+    if (tool === 'Shortcut')
+      return result(
+        await keypress(
+          String(args.shortcut)
+            .split('+')
+            .map((k) => k.trim())
+        )
+      )
+    if (tool === 'Scroll')
+      return result(
+        await send('scroll', {
+          ...input,
+          ...(args.loc || args.label ? at() : {}),
+          direction: args.direction,
+          amount: args.wheel_times ?? 1
+        })
+      )
+    if (tool === 'Move') {
+      const to = coordinates(args.loc)
+      if (!args.drag) return result(await send('move_cursor', { target, ...to }))
+      const from = coordinates(args.from_loc)
+      return result(
+        await send('drag', {
+          ...input,
+          from_x: from.x,
+          from_y: from.y,
+          to_x: to.x,
+          to_y: to.y,
+          duration_ms: Math.round(Number(args.duration ?? 0.4) * 1000)
+        })
+      )
+    }
+    if (tool === 'Click') {
+      if (![1, 2].includes(Number(args.clicks ?? 1))) throw new Error('Invalid click count')
+      return result(await send('click', { ...input, ...at(), button: args.button ?? 'left', count: args.clicks ?? 1 }))
+    }
+    const set = async (r: Row, value: string, replace: boolean) => {
+      if (r.role !== 'Edit' || !r.actions?.includes('set_value')) throw new Error('Expected a writable plain text field')
+      if (!replace && r.value) throw new Error('Field not empty. Use clear=true only to replace it.')
+      await send('set_value', { ...ids, element_token: r.element_token, value, delivery_mode: 'background' })
+      const after = (await capture(win, false)).state
+      const next = after.elements.find((x) => x.element_index === r.element_index)
+      if (!next || JSON.stringify(rowIdentity(next)) !== JSON.stringify(rowIdentity(r)) || (next.value ?? '') !== value)
+        throw new Error('Write unconfirmed. Observe before retrying.')
+      current = { ...old, state: after }
+    }
+    if (tool === 'Type') {
+      const row = element(current, args.label)
+      if (args.foreground) {
+        if (args.clear && row.value) throw new Error('Use a background fill to replace a nonempty field.')
+        return result(await send('type_text', { ...input, element_token: row.element_token, text: args.text }))
+      }
+      await set(row, String(args.text), args.clear === true)
+      return result('Value read back. Verify application state before submitting.')
+    }
+    if (!Array.isArray(args.labels) || !args.labels.length || args.labels.length > 32)
+      throw new Error('Expected 1-32 labels')
+    const edits = tool === 'MultiEdit'
+    const items = args.labels.map((item) => {
+      if (edits && (!Array.isArray(item) || item.length !== 2 || typeof item[1] !== 'string')) throw changed()
+      const label = edits ? item[0] : item
+      return { label, row: element(old, label), value: edits ? item[1] : '' }
+    })
+    let completed = 0
+    try {
+      for (const { label, row, value } of items) {
+        const r = element(current, label)
+        if (
+          identity(current.state) !== identity(win) ||
+          JSON.stringify(rowIdentity(r)) !== JSON.stringify(rowIdentity(row)) ||
+          row.value !== r.value ||
+          row.selected !== r.selected
+        )
+          throw changed()
+        if (edits) await set(r, value, true)
+        else {
+          await send('click', { ...input, element_token: r.element_token })
+          current = { ...old, state: (await capture(win, false)).state }
+        }
+        completed++
+      }
+    } catch (e) {
+      throw new Error('Stopped after ' + completed + ' actions. Observe before retrying. ' + String(e))
+    }
+    return result('Sent ' + completed + ' actions. Observe to verify.')
+  }
+}

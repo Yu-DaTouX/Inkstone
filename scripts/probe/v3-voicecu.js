@@ -72,14 +72,14 @@
       const sw = q('cap-computer-use-switch')
       check(!!sw, '有开关')
       const status = await window.yan.computerUse.status().catch(() => null)
-      note(`宿主返回 supported=${status?.supported} uvx=${JSON.stringify(status?.uvx)} enabled=${status?.enabled}`)
-      if (status && !status.uvx) check(sw?.hasAttribute('data-disabled') || sw?.querySelector('input')?.disabled, '没有 uv 时开关禁用')
-      else check(true, '已有 uv，开关可用（本探针不点开关）')
+      note(`宿主返回 supported=${status?.supported} enabled=${status?.enabled}`)
+      check(!!status?.supported && !!sw && !sw.hasAttribute('data-disabled') && !sw.querySelector('input')?.disabled, '无需 uv 即可启用电脑操作')
+      check(q('cap-computer-use').textContent.includes('Cua Driver'), '电脑操作说明显示 Cua Driver')
     } else {
       const status = await window.yan.computerUse.status().catch(() => null)
       check(status && status.supported === false, `不支持的平台不显示该块（supported=${status?.supported}）`)
     }
-    out.push('证据范围：v3 语音页签 / 电脑操作块的 DOM 与只读状态；仅切换并还原识别语言，未下载模型、未装 uv、未开电脑操作。')
+    out.push('证据范围：v3 语音页签 / 电脑操作块的 DOM 与只读状态；仅切换并还原识别语言，未下载模型、未安装驱动、未开电脑操作。')
   } catch (error) {
     out.push(`  ✗ 场景异常：${error?.stack ?? error}`)
   }

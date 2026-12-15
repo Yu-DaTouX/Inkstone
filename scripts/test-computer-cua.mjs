@@ -1,0 +1,93 @@
+import './lib/test-isolate.mjs'
+import assert from 'node:assert/strict'
+import { importTestBundle } from './lib/test-bundle.mjs'
+
+const { CuaDesktop, cuaTools } = await importTestBundle({ entryPoints: ['src/main/mcp/cua-desktop.ts'] })
+const win = { pid: 7, window_id: 9, app_name: 'Panel.exe', title: 'Form', bounds: { x: 1, y: 1, width: 300, height: 200 } }
+let value = '',
+  version = 0,
+  title = win.title
+let fail = false
+const calls = []
+const invoke = async (name, args, write) => {
+  if (name === 'list_windows') return { structuredContent: { windows: [win] } }
+  if (name === 'get_window_state') {
+    version++
+    return {
+      structuredContent: {
+        ...win,
+        window_title: title,
+        window_bounds: win.bounds,
+        elements: [
+          { role: 'Edit', actions: ['set_value'], value, label: 'Name', element_index: 0, element_token: version + ':0' },
+          { role: 'Button', label: 'Save', element_index: 1, element_token: version + ':1' },
+          {
+            role: 'Edit',
+            is_password: true,
+            label: 'Hidden',
+            value: 'private-test',
+            element_index: 2,
+            element_token: version + ':2'
+          }
+        ]
+      }
+    }
+  }
+  assert(write)
+  calls.push({ name, args })
+  if (fail) return { isError: true, content: [{ type: 'text', text: 'refused' }] }
+  if (name === 'set_value') value = args.value
+  return { content: [{ type: 'text', text: 'sent' }] }
+}
+const desktop = new CuaDesktop()
+const call = (n, args = {}) => desktop.call(n, args, invoke)
+const snapshot = async () => {
+  const out = (await call('Snapshot', { window: '7:9' })).content[0].text
+  assert(!out.includes('private-test'))
+  return Number(out.match(/\[#(\d+)\]/)[1])
+}
+assert.equal(cuaTools.length, 14)
+assert.equal(cuaTools.find((t) => t.name === 'Type').annotations.destructiveHint, true)
+assert.match((await call('Snapshot')).content[0].text, /7:9/)
+await assert.rejects(call('run_script', { code: '1' }))
+await assert.rejects(call('Screenshot', { screenshot_out_file: 'x' }))
+await assert.rejects(call('Click', { loc: [10, 20] }))
+let label = await snapshot()
+assert.match(desktop.approval('Type', { label, text: 'abc' }), /Panel.exe/)
+await call('Type', { label, text: '砚' })
+assert.equal(value, '砚')
+assert.deepEqual(calls[0], {
+  name: 'set_value',
+  args: { pid: 7, window_id: 9, element_token: '2:0', value: '砚', delivery_mode: 'background' }
+})
+await assert.rejects(call('Type', { label, text: 'again' }))
+label = await snapshot()
+await assert.rejects(call('Type', { label, text: 'overwrite' }))
+label = await snapshot()
+value = 'user changed during approval'
+await assert.rejects(call('Click', { label: label + 1 }))
+label = await snapshot()
+title = 'Different'
+await assert.rejects(call('Click', { label: label + 1 }))
+title = win.title
+label = await snapshot()
+await assert.rejects(call('Click', { label: label + 2 }))
+label = await snapshot()
+await call('ControlStatus', { release: true })
+await assert.rejects(call('Click', { label: label + 1 }))
+assert.equal(calls.length, 1)
+label = await snapshot()
+fail = true
+await assert.rejects(call('Click', { label: label + 1 }), /rejected/)
+assert.equal(calls.length, 2, 'no automatic retry in foreground')
+assert.equal(calls[1].args.delivery_mode, 'background')
+label = await snapshot()
+const ctrl = new AbortController()
+ctrl.abort()
+await assert.rejects(desktop.call('Type', { text: 'abc', clear: true, label }, invoke, ctrl.signal))
+assert.equal(calls.length, 2)
+await assert.rejects(call('App', { mode: 'launch', name: 'fixture' }), /requires approval/)
+label = await snapshot()
+await assert.rejects(call('Click', { label: label + 1, foreground: true }), /requires approval/)
+assert.equal(calls.length, 2)
+console.log('Cua window scoping, stale labels, closed tools, input verification, cancellation and no replay passed')

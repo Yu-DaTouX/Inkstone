@@ -1,20 +1,18 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import { useT } from '../../../i18n'
 import type { ComputerUseStatusView } from '../../../../../shared/ipc'
-import { Download, ExternalLink, RefreshCw, Tag } from '../../../ui/icons'
+import { RefreshCw, Tag } from '../../../ui/icons'
 import { SettingsSwitch } from '../coss/kit'
-import { Actions, Done, Entry, IconAction, MainAction, Meta, Note, Warn } from './rows'
+import { Actions, Done, Entry, IconAction, MainAction, Meta, Warn } from './rows'
 
-const REPO = 'https://github.com/cursortouch/windows-mcp'
-const UV_DOCS = 'https://docs.astral.sh/uv/getting-started/installation/'
-const RELEASES = 'https://pypi.org/project/windows-mcp/#history'
+const REPO = 'https://github.com/trycua/cua/tree/main/libs/cua-driver'
+const RELEASES = 'https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.73.7'
 
 export function ComputerUseSection(): ReactElement | null {
   const t = useT()
   const [status, setStatus] = useState<ComputerUseStatusView | null>(null)
-  const [busy, setBusy] = useState<'uv' | 'toggle' | 'resolve' | null>(null)
+  const [busy, setBusy] = useState<'toggle' | 'resolve' | null>(null)
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
-  const [manual, setManual] = useState(false)
   const [statusError, setStatusError] = useState('')
   const alive = useRef(true)
   useEffect(() => {
@@ -41,22 +39,6 @@ export function ComputerUseSection(): ReactElement | null {
   }, [refresh])
 
   if (status && !status.supported) return null
-
-  const installUv = async (): Promise<void> => {
-    setBusy('uv')
-    setResult(null)
-    try {
-      const r = await window.yan.computerUse.installUv()
-      if (!alive.current) return
-      setManual(!!r.needsManual)
-      setResult({ ok: r.ok, text: r.ok ? t('cu.uvInstalled') : [r.error, r.log].filter(Boolean).join('\n') })
-    } catch (cause) {
-      if (alive.current) setResult({ ok: false, text: cause instanceof Error ? cause.message : String(cause) })
-    } finally {
-      if (alive.current) setBusy(null)
-    }
-    if (alive.current) await refresh()
-  }
 
   const toggle = async (next: boolean): Promise<void> => {
     setBusy('toggle')
@@ -102,7 +84,7 @@ export function ComputerUseSection(): ReactElement | null {
         <SettingsSwitch
           label={t('cu.title')}
           checked={!!status?.enabled}
-          disabled={!status?.uvx || busy !== null}
+          disabled={!status || busy !== null}
           onChange={(next) => void toggle(next)}
           testId="cap-computer-use-switch"
         />
@@ -110,23 +92,6 @@ export function ComputerUseSection(): ReactElement | null {
     >
       {busy === 'toggle' ? <Meta>{status?.enabled ? t('cu.disabling') : t('cu.preparing')}</Meta> : null}
       {statusError ? <Warn>{statusError}</Warn> : null}
-      {status && !status.uvx ? (
-        <>
-          <Note tone="caution">{t('cu.needUv')}</Note>
-          <Actions>
-            {status.canInstallUv ? (
-              <MainAction icon={Download} disabled={busy !== null} loading={busy === 'uv'} onClick={() => void installUv()}>
-                {busy === 'uv' ? t('cu.uvInstalling') : t('cu.installUv')}
-              </MainAction>
-            ) : null}
-            {!status.canInstallUv || manual ? (
-              <MainAction icon={ExternalLink} onClick={() => open(UV_DOCS)}>
-                {t('cu.uvDocs')}
-              </MainAction>
-            ) : null}
-          </Actions>
-        </>
-      ) : null}
       {result ? (result.ok ? <Done>{result.text}</Done> : <Warn>{result.text}</Warn>) : null}
       {status?.interactionUncertain ? (
         <>

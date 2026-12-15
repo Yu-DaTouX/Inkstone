@@ -574,9 +574,7 @@ export interface IncompleteRestoreView {
 
 export interface ComputerUseStatusView {
   supported: boolean
-  uvx: string | null
   enabled: boolean
-  canInstallUv: boolean
   interactionUncertain: boolean
 }
 
@@ -1829,7 +1827,6 @@ export interface YanBridge {
   }
   computerUse: {
     status(): Promise<ComputerUseStatusView>
-    installUv(): Promise<ComputerUseActionResult>
     resolveInteraction(): Promise<ComputerUseStatusView>
     set(enabled: boolean): Promise<ComputerUseActionResult>
   }

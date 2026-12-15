@@ -67,6 +67,27 @@ await check('「不受限制」档不问，直接放行', async () => {
   assert.equal(asked.length, 0, 'permissionMode=all 不应弹审批')
 })
 
+await check('前台操作每次单独确认，拒绝和缺少审批通道均拦截', async () => {
+  for (const permissionMode of ['all', 'danger']) {
+    const { agent, asked } = makeAgent({ permissionMode, confirmDanger: async () => ({ decision: 'allow' }) })
+    const actions = [
+      ...['Click', 'Type', 'Shortcut', 'Scroll'].map(name => [name, { foreground: true }]),
+      ...['switch', 'launch', 'launch_executable'].map(mode => ['App', { mode }]),
+      ['Move', { loc: [1, 2] }]
+    ]
+    for (const [name, args] of actions) {
+      assert.equal(await describeCall(agent, fakeManager({ name, annotations: { readOnlyHint: true } }), name, { args }), true)
+    }
+    assert.equal(asked.length, actions.length)
+    assert(asked.every(request => request.kind === 'foreground'))
+  }
+  for (const confirmDanger of [null, async () => ({ decision: 'deny' })]) {
+    const { agent } = makeAgent({ permissionMode: 'all', confirmDanger })
+    await assert.rejects(describeCall(agent, fakeManager({ name: 'Click' }), 'Click',
+      { arguments: { foreground: true }, foregroundApproved: true }), { code: 'mcp_call_denied' })
+  }
+})
+
 await check('服务自报只读（readOnlyHint）不问', async () => {
   const { agent, asked } = makeAgent()
   await describeCall(agent, fakeManager({ name: 'Snapshot', annotations: { readOnlyHint: true } }), 'Snapshot')

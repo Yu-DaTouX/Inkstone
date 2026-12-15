@@ -8,6 +8,11 @@ import { sharedResources, INTERACTIVE_RESOURCE } from '../interactive-resources'
 import { WINDOWS_MCP_SERVER_ID } from '../../shared/mcp-native'
 import { windowsMcpKeepsProcess } from './windows-mcp-tree'
 import type { WindowsMcpHandoff } from './windows-mcp-handoff'
+import { CuaDesktop, cuaTools } from './cua-desktop'
+import { CUA_COMMAND } from './config'
+import { ensureCuaDriver } from './cua-install'
+
+const usesCua = (config: McpServerConfig) => config.id === WINDOWS_MCP_SERVER_ID && config.command === CUA_COMMAND
 
 const WINDOWS_MCP_CONNECT_TIMEOUT_MS = 60_000
 const WINDOWS_MCP_OBSERVE_TOOLS = new Set(['Snapshot', 'Screenshot', 'DisplayInventory', 'Wait', 'WaitFor'])
@@ -28,6 +33,8 @@ interface Connection {
   connecting?: Promise<void>
   inflight?: Set<(reason: unknown) => void>
   desktopSnapshot?: string
+  cua?: CuaDesktop
+  cuaIdle?: NodeJS.Timeout
 }
 
 function stderrTailOf(transport: unknown): string {
@@ -60,12 +67,14 @@ export class McpConnectionCancelledError extends Error {
 }
 
 export interface McpConnectionPin {
+  readonly windowView?: object
   readonly serverId: string
   readonly conn: object
   readonly epoch: number
 }
 
 export interface McpRequestOptions {
+  foregroundApproved?: boolean
   signal?: AbortSignal
   connection?: McpConnectionPin
   timeoutMs?: number
@@ -193,6 +202,8 @@ export class McpConnectionManager {
   }
 
   private detachAndRelease(conn: Connection): Promise<McpCloseOutcome> {
+    clearTimeout(conn.cuaIdle)
+    conn.cua = undefined
     conn.generation++
     const client = conn.client
     const transport = conn.transport
@@ -245,7 +256,16 @@ export class McpConnectionManager {
 
   pinConnection(serverId: string): McpConnectionPin | undefined {
     const conn = this.connections.get(serverId)
-    return conn ? { serverId, conn, epoch: this.computerEpoch } : undefined
+    return conn ? { serverId, conn, epoch: this.computerEpoch, windowView: conn.cua?.view } : undefined
+  }
+
+  cuaApproval(pin: McpConnectionPin | undefined, tool: string, args: Record<string, unknown>): string | undefined {
+    this.assertPinCurrent(pin)
+    if (!pin) return
+    const conn = this.require(pin.serverId)
+    if (!usesCua(conn.config)) return
+    if (pin.windowView !== conn.cua?.view) throw new McpConnectionCancelledError()
+    return (conn.cua ??= new CuaDesktop()).approval(tool, args)
   }
 
   private assertPinCurrent(pin: McpConnectionPin | undefined): void {
@@ -259,6 +279,7 @@ export class McpConnectionManager {
     const conn = this.connections.get(WINDOWS_MCP_SERVER_ID)
     if (!conn) return
     this.cancelInFlight(conn, message)
+    if (usesCua(conn.config)) void this.detachAndRelease(conn)
     void this.releaseComputerControl().catch(() => undefined)
   }
 
@@ -331,7 +352,9 @@ export class McpConnectionManager {
         cwd: config.cwd
       }, undefined, undefined, undefined, {
         secretValues: Object.values(config.env ?? {}).filter((value): value is string => typeof value === 'string'),
-        ...(config.id === WINDOWS_MCP_SERVER_ID ? { keep: windowsMcpKeepsProcess } : {})
+        ...(config.id === WINDOWS_MCP_SERVER_ID ? { keep: config.command.endsWith('cua-driver.exe')
+          ? (row: import('../process-tree').TreeProcess) => ['cua-driver.exe', 'cua-driver-uia.exe', 'conhost.exe'].includes((row.name ?? '').toLowerCase())
+          : windowsMcpKeepsProcess } : {})
       })
     }
     if (!config.url) throw new Error(pick(`MCP 服务 ${config.id} 缺少 url`, `MCP service ${config.id} is missing url`))
@@ -346,6 +369,8 @@ export class McpConnectionManager {
   }
 
   private async cancelConnection(conn: Connection): Promise<void> {
+    clearTimeout(conn.cuaIdle)
+    conn.cua = undefined
     await this.releaseControlOn(conn)
     conn.generation++
     const client = conn.client
@@ -380,7 +405,12 @@ export class McpConnectionManager {
       let transport: StdioTreeClientTransport | StreamableHTTPClientTransport | undefined
       let client: Client | undefined
       try {
-        transport = this.makeTransport(conn.config)
+        if (usesCua(conn.config)) {
+          const command = await ensureCuaDriver()
+          if (generation !== conn.generation) throw new McpConnectionCancelledError()
+          transport = this.makeTransport({ id: conn.config.id, transport: 'stdio', command, args: ['mcp'],
+            env: { CUA_DRIVER_RS_TELEMETRY_ENABLED: 'false', CUA_DRIVER_DISABLE_RUN_SCRIPT: '1', DO_NOT_TRACK: '1' } })
+        } else transport = this.makeTransport(conn.config)
         conn.transport = transport
         client = new Client({ name: 'yan', version: '0.2.0' }, { capabilities: this.capabilities })
         client.onerror = (error) => {
@@ -440,6 +470,7 @@ export class McpConnectionManager {
   async disconnect(serverId: string): Promise<boolean> {
     const conn = this.connections.get(serverId)
     if (!conn) return false
+    if (usesCua(conn.config)) this.abortComputerCalls('Computer use disconnected')
     await this.cancelConnection(conn)
     return true
   }
@@ -544,6 +575,7 @@ export class McpConnectionManager {
   private async readToolList<T>(serverId: string, options: McpRequestOptions, accept: (tools: McpRawToolDescriptor[], conn: Connection) => T): Promise<T> {
     this.assertRequestAllowed(options)
     const conn = this.require(serverId)
+    if (usesCua(conn.config)) return accept(cuaTools, conn)
     await this.connect(conn)
     const client = conn.client
     const sameConnection = () => conn.client === client && this.connections.get(serverId) === conn
@@ -586,6 +618,7 @@ export class McpConnectionManager {
   async readResource(serverId: string, uri: string, options: McpRequestOptions = {}): Promise<unknown> {
     this.assertRequestAllowed(options)
     const conn = this.require(serverId)
+    if (usesCua(conn.config)) throw new Error('Computer use does not expose resources')
     await this.connect(conn)
     const client = conn.client
     if (!client) throw new McpConnectionCancelledError()
@@ -618,6 +651,40 @@ export class McpConnectionManager {
         return await sharedResources.run(INTERACTIVE_RESOURCE, `mcp:${serverId}`, async () => {
           this.assertPinCurrent(pin)
           const conn = this.require(serverId)
+          if (usesCua(conn.config)) {
+            const desktop = conn.cua ??= new CuaDesktop()
+            if (takesControl && pin?.windowView !== desktop.view) throw new McpConnectionCancelledError()
+            clearTimeout(conn.cuaIdle)
+            const epoch = this.computerEpoch
+            this.activeRequests++
+            try {
+              return await desktop.call(toolName, args, async (name, params, write) => {
+                this.assertPinCurrent(pin)
+                this.assertRequestAllowed(options)
+                await this.connect(conn)
+                this.assertPinCurrent(pin)
+                this.assertRequestAllowed(options)
+                if (epoch !== this.computerEpoch || desktop !== conn.cua || !conn.client) throw new McpConnectionCancelledError()
+                const client = conn.client
+                try {
+                  return await this.runRequest(conn, client, { signal: options.signal, timeoutMs: 10_000 }, name, signal =>
+                    client.callTool({ name, arguments: params }, undefined, { signal }))
+                } catch (error) {
+                  if (write) sharedResources.markUncertain(INTERACTIVE_RESOURCE)
+                  throw error
+                }
+              }, options.signal, options.foregroundApproved)
+            } finally {
+              if (conn.cua === desktop) {
+                conn.cuaIdle = setTimeout(() => {
+                  if (conn.cua === desktop) void this.detachAndRelease(conn)
+                }, 120_000)
+                conn.cuaIdle.unref?.()
+              }
+              this.activeRequests--
+              this.settleIdle()
+            }
+          }
           await this.connect(conn)
           this.assertPinCurrent(pin)
           const invoke = async (name: string, params: Record<string, unknown>, requestOptions: McpRequestOptions) => {

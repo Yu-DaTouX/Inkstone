@@ -7,21 +7,12 @@ import { join } from 'node:path'
 const computer = await import(new URL('../resources/pi-extensions/computer-tools.js', import.meta.url))
 const guide = await import(new URL('../resources/pi-extensions/capability-guide.js', import.meta.url))
 
-const WINDOWS_MCP_PARAMS = {
-  Snapshot: ['use_vision', 'use_dom', 'use_annotation', 'use_ui_tree', 'width_reference_line', 'height_reference_line', 'display', 'region', 'save_path'],
-  Screenshot: ['use_annotation', 'width_reference_line', 'height_reference_line', 'display', 'region', 'save_path'],
-  DisplayInventory: [],
-  Click: ['loc', 'label', 'button', 'clicks'],
-  Type: ['text', 'loc', 'label', 'clear', 'caret_position', 'press_enter'],
-  Scroll: ['loc', 'label', 'type', 'direction', 'wheel_times'],
-  Move: ['loc', 'label', 'drag', 'from_loc', 'duration'],
-  Shortcut: ['shortcut'],
-  Wait: ['duration'],
-  WaitFor: ['condition', 'text', 'window_name', 'timeout', 'interval', 'use_dom'],
-  App: ['mode', 'name', 'window_loc', 'window_size', 'executable', 'args', 'cwd'],
-  MultiSelect: ['locs', 'labels', 'press_ctrl'],
-  MultiEdit: ['locs', 'labels'],
-  ControlStatus: ['release']
+const CUA_PARAMS = {
+  Snapshot: ['window','use_vision'], Screenshot: ['window'], DisplayInventory: [],
+  Click: ['label','loc','foreground','button','clicks'], Type: ['label','text','clear','foreground'],
+  Scroll: ['label','loc','foreground','direction','wheel_times'], Move: ['loc','from_loc','drag','duration'],
+  Shortcut: ['shortcut','foreground'], Wait: ['duration'], WaitFor: ['window_name','text','timeout'],
+  App: ['mode','name','executable','window_loc','window_size'], MultiSelect: ['labels'], MultiEdit: ['labels'], ControlStatus: ['release']
 }
 
 const hostEnv = { YAN_RUNNER_ID: 'primary', YAN_CLI_URL: 'http://127.0.0.1:1/', YAN_CLI_TOKEN: 't', YAN_SESSION_ID: 's1', YAN_PROJECT_ID: 'p1' }
@@ -50,13 +41,13 @@ try {
     await tool.execute(`tc-${tool.name}`, {}, signal, undefined, { cwd: 'C:/w' })
   }
   const mcpTools = calls.map((call) => call.params.tool)
-  assert.deepEqual(new Set(mcpTools), new Set(Object.keys(WINDOWS_MCP_PARAMS)), '覆盖 windows-mcp 白名单工具与 ControlStatus')
-  assert.ok(calls.every((call) => call.command === 'mcp.call' && call.params.server === 'windows-mcp' && call.cwd === 'C:/w'), '全部经宿主 mcp.call（含审批）调用 windows-mcp')
+  assert.deepEqual(new Set(mcpTools), new Set(Object.keys(CUA_PARAMS)), '覆盖 Cua 白名单工具与 ControlStatus')
+  assert.ok(calls.every((call) => call.command === 'mcp.call' && call.params.server === 'windows-mcp' && call.cwd === 'C:/w'), '全部经宿主 mcp.call（含审批）调用电脑操作兼容入口')
   for (const tool of tools) {
     const name = calls.find((call) => call.toolCallId === `tc-${tool.name}`).params.tool
-    const allowed = WINDOWS_MCP_PARAMS[name]
+    const allowed = CUA_PARAMS[name]
     const extra = Object.keys(tool.parameters.properties).filter((key) => !allowed.includes(key))
-    assert.deepEqual(extra, [], `${tool.name} 只暴露 windows-mcp 0.9.0 的 ${name} 参数`)
+    assert.deepEqual(extra, [], `${tool.name} 只暴露 Cua 适配层 的 ${name} 参数`)
     assert.ok(!('save_path' in tool.parameters.properties), `${tool.name} 不暴露 save_path，图片仍由宿主落盘`)
     for (const key of tool.parameters.required ?? []) assert.ok(allowed.includes(key))
   }

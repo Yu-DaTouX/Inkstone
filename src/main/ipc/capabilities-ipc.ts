@@ -7,7 +7,7 @@ import { isSearchProviderId } from '../../shared/search'
 import { IMAGE_KEY_SERVICES, IMAGE_MODEL_SERVICES, type ImageConfigPatch, type ImageKeyService, type ImageModelService } from '../../shared/image-config'
 import { clearImageKey, setImageKey, updateImageConfig } from '../image-config'
 import { imageConfigView } from '../image-config-view'
-import { computerUseStatus, computerUseStopSync, disableComputerUse, enableComputerUse, installUv, refreshComputerUseEntry, resolveComputerUseInteraction } from '../computer-use'
+import { computerUseStatus, computerUseStopSync, disableComputerUse, enableComputerUse, refreshComputerUseEntry, resolveComputerUseInteraction } from '../computer-use'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -92,7 +92,6 @@ export function registerCapabilitiesIpc(ipc: IpcRegistrar, deps: CapabilitiesIpc
     .then((changed) => (changed ? registry()?.reloadMcpServers() : undefined))
     .catch(() => undefined)
   handle('yan:computerUse:status', async () => computerUseStatus())
-  handle('yan:computerUse:installUv', async () => installUv())
   handle('yan:computerUse:resolveInteraction', async () => {
     resolveComputerUseInteraction()
     return computerUseStatus()

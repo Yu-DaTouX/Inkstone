@@ -285,7 +285,7 @@ export interface DangerConfirmPrompt {
   detail: string
   reasons: string[]
   cwd: string
-  kind?: 'permission' | 'delete'
+  kind?: 'permission' | 'delete' | 'foreground'
   outsideDirs?: string[]
   outsideTruncated?: boolean
   owner?: ApprovalOwner

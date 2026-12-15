@@ -38,9 +38,9 @@ export const CAPABILITIES_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     id: 'caps-mcp-computer-use',
     section: 'capabilities',
     tab: 'mcp',
-    zh: '电脑操作 · windows-mcp',
-    en: 'Computer use · windows-mcp',
-    keywords: ['windows-mcp', '砚直连', 'Inkstone direct', '检查', 'check', 'verify']
+    zh: '电脑操作 · Cua Driver',
+    en: 'Computer use · Cua Driver',
+    keywords: ['Cua Driver', '砚直连', 'Inkstone direct', '检查', 'check', 'verify']
   },
   {
     id: 'caps-mcp-codegraph',
@@ -64,7 +64,7 @@ export const CAPABILITIES_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     tab: 'tools',
     zh: '电脑操作',
     en: 'Computer use',
-    keywords: ['computer use', 'windows-mcp', '屏幕', '点击', 'uv', '安装 uv']
+    keywords: ['computer use', 'Cua Driver', '屏幕', '点击']
   },
   {
     id: 'caps-tools-codemode',

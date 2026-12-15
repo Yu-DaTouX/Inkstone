@@ -323,7 +323,6 @@ const api: YanBridge = {
   },
   computerUse: {
     status: () => invoke('yan:computerUse:status'),
-    installUv: () => invoke('yan:computerUse:installUv'),
     resolveInteraction: () => invoke('yan:computerUse:resolveInteraction'),
     set: (enabled: boolean) => invoke('yan:computerUse:set', enabled)
   },

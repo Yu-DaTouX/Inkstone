@@ -114,22 +114,32 @@ export async function confirmMcpCall(
   toolName: string,
   params: Record<string, unknown>,
   signal?: AbortSignal,
-  beforeApproval?: () => Promise<void>
-): Promise<void> {
+  beforeApproval?: () => Promise<void | string>
+): Promise<boolean> {
   signal?.throwIfAborted()
   const mode = await host.permissionMode()
   signal?.throwIfAborted()
-  if (!mcpCallsAskInMode(mode)) return
+  const raw = params.arguments ?? params.args
+  const args = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+  const foreground = serverId === COMPUTER_USE_SERVER_ID && (
+    args.foreground === true ||
+    (toolName === 'App' && ['launch', 'launch_executable', 'switch'].includes(String(args.mode))) ||
+    (toolName === 'Move' && !args.drag)
+  )
+  if (!foreground && !mcpCallsAskInMode(mode)) return false
   const described = await describeMcpTool(manager, serverId, toolName, signal)
-  if (!mcpApprovalNeeded(described.annotations)) return
-  const detail = `${serverId} / ${toolName}\n${JSON.stringify(params.arguments ?? params.args ?? {})}`
+  if (!foreground && !mcpApprovalNeeded(described.annotations)) return false
+  const target = await beforeApproval?.()
+  const detail = `${target !== undefined ? 'Cua Driver' : serverId} / ${toolName}\n${target ? target + '\n' : ''}${JSON.stringify(params.arguments ?? params.args ?? {})}`
   if (detail.length > APPROVAL_DETAIL_MAX) throw new CapabilityCommandError('mcp_call_too_long', `MCP 调用参数有 ${detail.length} 字，超过 ${APPROVAL_DETAIL_MAX} 字，无法完整展示给用户确认。请缩短参数后重试`)
-  await beforeApproval?.()
   signal?.throwIfAborted()
   const answer = await host.confirmDanger({
     tool: mcpCallLabel(serverId, toolName, params),
+    ...(foreground ? { kind: 'foreground' as const } : {}),
     detail,
-    reasons: mcpCallDanger(`mcp__${serverId}__${toolName}`, described.annotations),
+    reasons: foreground
+      ? [pick('请求前台操作，可能打断你的鼠标或键盘输入。仅批准这一次。', 'Foreground control may interrupt your mouse or keyboard input. Allow this action once.')]
+      : mcpCallDanger(`mcp__${serverId}__${toolName}`, described.annotations),
     cwd: host.cwd(),
     owner: host.approvalOwner(),
     signal
@@ -141,6 +151,7 @@ export async function confirmMcpCall(
       answer?.feedback ? `用户拒绝了这次 MCP 调用：${answer.feedback}` : '没有得到用户确认，已拒绝这次 MCP 调用'
     )
   }
+  return foreground
 }
 
 export async function runMcpCommand(host: McpCommandHost, action: string, params: Record<string, unknown>, signal?: AbortSignal) {
@@ -188,8 +199,10 @@ export async function runMcpCommand(host: McpCommandHost, action: string, params
     const args = rawArgs && typeof rawArgs === 'object' ? (rawArgs as Record<string, unknown>) : {}
     assertComputerUseArguments(serverId, toolName, args)
     let windowsHandoff: WindowsMcpHandoff | undefined
-    if (action === 'call') await confirmMcpCall(host, manager, serverId, toolName, params, signal, async () => {
+    const foregroundApproved = await confirmMcpCall(host, manager, serverId, toolName, params, signal, async () => {
       if (serverId === COMPUTER_USE_SERVER_ID) {
+        const target = manager.cuaApproval?.(connection, toolName, args)
+        if (target !== undefined) return target
         windowsHandoff = await captureWindowsMcpHandoff(toolName, args, (name, probeArgs) =>
           manager.callTool(serverId, name, probeArgs, { signal, connection, timeoutMs: 3000 }), manager.windowsSnapshot(connection))
       }
@@ -203,6 +216,7 @@ export async function runMcpCommand(host: McpCommandHost, action: string, params
     ])
     const outcome = await callMcpTool(manager, serverId, toolName, args, {
       resultsDir: join(YAN_DIR, 'mcp-results'),
+      foregroundApproved,
       signal,
       ...(connection ? { connection } : {}),
       ...(windowsHandoff ? { windowsHandoff } : {}),

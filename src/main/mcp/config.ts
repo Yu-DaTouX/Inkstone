@@ -32,6 +32,16 @@ export function hostMcpServersForProject(servers: readonly McpServerConfig[], pr
   return mcpServersForProject(servers.filter((server) => server.id === WINDOWS_MCP_SERVER_ID), projectId)
 }
 
+// Keep the reserved ID so old project settings still select the same host service.
+export const CUA_COMMAND = 'inkstone:cua-driver'
+export function computerServerEntry(item: Pick<McpServerConfig, 'enabled' | 'projectScope' | 'projectEnabled'> = {}): McpServerConfig {
+  const { enabled, projectScope, projectEnabled } = item
+  return {
+    id: WINDOWS_MCP_SERVER_ID, title: '电脑操作（Cua Driver）', command: CUA_COMMAND, transport: 'stdio',
+    enabled, projectScope, projectEnabled, effect: 'external-action'
+  }
+}
+
 const TRANSPORTS = new Set(['stdio', 'http'])
 const EFFECTS = new Set(['read', 'write', 'external-action', 'unknown'])
 
@@ -159,7 +169,8 @@ export function parseMcpServersDocument(text: string, file: string): McpConfigLo
       continue
     }
     seen.add(result.id)
-    servers.push(result)
+    // Startup may read the document before the asynchronous on-disk migration.
+    servers.push(result.id === WINDOWS_MCP_SERVER_ID ? computerServerEntry(result) : result)
   }
   return { servers, file, document: parsed, ...(problems.length ? { error: problems.join('；') } : {}) }
 }

@@ -78,9 +78,9 @@ const COMPUTER_USE_BASE = 'Computer use (Windows UI) via `yan mcp list` / `yan m
 const COMPUTER_USE_TOOLS_BASE = 'Computer use (Windows UI) via `computer_*` tools.'
 const MCP_NAMES = { snapshot: 'Snapshot', screenshot: 'Screenshot', control: 'ControlStatus' }
 const TOOL_NAMES = { snapshot: 'computer_snapshot', screenshot: 'computer_screenshot', control: 'computer_control' }
-const computerUseVision = (n) => `Observe with ${n.snapshot} (use_vision=false) first; call ${n.screenshot} (with region if known) only when you need to see the picture, then open the saved image with the read tool (do not write screenshot scripts).`
+const computerUseVision = (n) => `Observe with ${n.snapshot} (use_vision=false) first; call ${n.screenshot} (with window if known) only when you need to see the picture, then open the saved image with the read tool (do not write screenshot scripts).`
 const computerUseTextOnly = (n) => `This model cannot view images: never call ${n.screenshot} or use_vision=true; observe with ${n.snapshot} (use_vision=false) and ask the user to switch models if vision is required.`
-const computerUseRelease = (n) => `This is the user's real desktop: check the screen before repeating uncertain input, and ask before sending, paying, deleting, or changing system settings. Control returns on turn end, approval/question, 15 s idle, or ${n.control} with release=true.`
+const computerUseRelease = (n) => `This is the user's real desktop: check the screen before repeating uncertain input, and ask before sending, paying, deleting, or changing system settings. Use ${n.snapshot} with window before input. Cua defaults to background. Ask before foreground takeover. Call ${n.control} with release=true to release the window.`
 
 export function computerUseGuide(model, tools = false) {
   const textOnly = !modelSeesImages(model)

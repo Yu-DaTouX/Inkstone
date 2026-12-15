@@ -2032,7 +2032,9 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
             ...(request.toolCallId ? { toolCallId: request.toolCallId } : {}),
             kind: isDelete ? 'delete' : isPermission ? 'permission' : outsideDirs.length ? 'outside' : 'danger',
             tool: request.tool,
-            title: isDelete
+            title: request.kind === 'foreground'
+              ? pick('Agent 请求前台操作', 'Agent requests foreground control')
+              : isDelete
               ? 'Agent 想删除文件'
               : isPermission
               ? isShell ? 'Agent 想运行一条命令' : 'Agent 想修改文件'

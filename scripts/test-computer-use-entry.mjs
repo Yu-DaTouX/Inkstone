@@ -22,8 +22,7 @@ try {
   entryPoints: ['src/main/computer-use.ts'],
   packages: 'external'
 })
-  const { computerUseModeTightens, computerUseStopSync, refreshComputerUseEntry, disableComputerUse, computerUseStatus, windowsMcpConfigPath, COMPUTER_USE_SERVER_ID, COMPUTER_USE_TOOLS } = mod
-  const configArg = (args) => args[args.indexOf('--config') + 1]
+  const { computerUseModeTightens, computerUseStopSync, refreshComputerUseEntry, disableComputerUse, computerUseStatus, COMPUTER_USE_SERVER_ID } = mod
   const read = async () => JSON.parse(await readFile(file, 'utf8'))
   const foreign = { id: 'my-own-server', command: 'node', args: ['own.js'], enabled: false }
   const ours = { id: COMPUTER_USE_SERVER_ID, command: 'uvx', args: ['stale'], enabled: false }
@@ -31,26 +30,14 @@ try {
 
   {
     const updated = await refreshComputerUseEntry()
-    ok(updated === true, '把过期的 windows-mcp 启动参数改写成当前版本')
+    ok(updated === true, '把旧驱动迁移到内置 Cua 入口')
     const servers = await read()
     const mine = servers.find((server) => server.id === COMPUTER_USE_SERVER_ID)
-    ok(Array.isArray(mine.args) && mine.args.includes('windows-mcp==0.9.0') && mine.args.includes('3.14'), '固定到明确版本的 windows-mcp', JSON.stringify(mine.args))
-    ok(mine.args.includes('--tools') && mine.args.includes(COMPUTER_USE_TOOLS.join(',')), '工具白名单随条目写入')
+    ok(mine.command === 'inkstone:cua-driver' && !mine.args && !mine.env, '不再执行 uvx 或旧参数')
     ok(mine.enabled === false, '刷新不改变用户停用状态')
     ok(servers.some((server) => server.id === 'my-own-server'), '刷新不动其他 MCP 服务')
     ok((await refreshComputerUseEntry()) === false, '参数已是最新时不重复改写')
-    ok(configArg(mine.args) === join(root, 'windows-mcp-approval.toml'), '默认档（危险操作需确认）用砚数据目录里的关倒计时配置', JSON.stringify(mine.args))
-    ok((await readFile(join(root, 'windows-mcp-approval.toml'), 'utf8')) === '[control]\nconsent_countdown_seconds = 0\n', '只写 consent_countdown_seconds = 0，其余保持上游默认')
-    ok((await readFile(join(root, 'windows-mcp-auto.toml'), 'utf8')) === '', '全部自动批准档的配置为空，全是上游默认')
-    ok(windowsMcpConfigPath('danger') === windowsMcpConfigPath(undefined) && windowsMcpConfigPath('danger') !== windowsMcpConfigPath('all'), '档位判定与 confirmMcpCall 一致：只有 all 不弹审批')
-
-    ok((await refreshComputerUseEntry('all')) === true, '切到全部自动批准时条目参数变化，调用方据此重启 windows-mcp')
-    const autoArgs = (await read()).find((server) => server.id === COMPUTER_USE_SERVER_ID).args
-    ok(configArg(autoArgs) === join(root, 'windows-mcp-auto.toml'), '全部自动批准档指向默认配置（保留 10 秒确认）', JSON.stringify(autoArgs))
-    ok((await refreshComputerUseEntry('all')) === false, '同档位不重复改写')
-    ok((await refreshComputerUseEntry('danger')) === true, '切回需确认档再次改写')
-    await writeFile(join(root, 'windows-mcp-approval.toml'), 'tampered', 'utf8')
-    ok((await refreshComputerUseEntry('danger')) === false && (await readFile(join(root, 'windows-mcp-approval.toml'), 'utf8')).startsWith('[control]'), '配置文件被改动时刷新会恢复内容')
+    ok(!await refreshComputerUseEntry('all'), '审批模式由宿主管理，无需切换 Python 配置')
   }
 
   {
@@ -64,7 +51,7 @@ try {
   {
     const status = await computerUseStatus()
     ok(status.enabled === false, '停用的条目不算已启用')
-    ok(status.supported === (process.platform === 'win32'), '平台支持状态按当前平台报告')
+    ok(status.supported === (process.platform === 'win32' && process.arch === 'x64'), '平台支持状态按当前平台报告')
   }
 
   {

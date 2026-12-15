@@ -85,7 +85,7 @@
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) | MIT | **不随包分发**；启用 `voice-input` 语音插件后按需下载二进制与模型 |
 | [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp)（`0.6.0`）与 [koffi](https://koffi.dev/)（`3.5.0`） | MIT | **不随包分发**：`voice-input` 插件在用户确认后从 npm 下载，按 sha512 校验 |
 | [SenseVoice Small](https://huggingface.co/FunAudioLLM/SenseVoiceSmall)、[Qwen3-ASR 0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B)（GGUF 转换版来自 [handy-computer](https://huggingface.co/handy-computer)） | [FunASR Model License 1.1](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE) / Apache-2.0 | **不随包分发**：用户选用后按固定提交下载、校验 SHA-256，存入本机共享目录 `%LOCALAPPDATA%\yan-speech` |
-| [uv](https://github.com/astral-sh/uv) 与 [windows-mcp](https://pypi.org/project/windows-mcp/)（`0.9.0`） | MIT / Apache-2.0 | **不随包分发**；用户开启电脑操作功能后由 `uv` 按需运行 |
+| [Cua Driver](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.73.7)（`0.73.7`） | MIT | **不随包分发**。Windows x64 的电脑操作按需下载并校验驱动，保留 LICENSE 和第三方声明。 |
 
 ## Android 应用
 
