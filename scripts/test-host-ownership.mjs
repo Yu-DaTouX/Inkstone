@@ -152,6 +152,7 @@ export async function runHostOwnershipTests(ok) {
     queueSnapshot() { return { steering: [], followUp: [] } },
     async restoreQueueSnapshot() { return { ok: true } },
     async send(text) { sink.push({ sessionId: this.state.sessionId, kind: 'send', text }); return { ok: true } },
+    noteUserMessage() { return () => {} },
     get workingDirectory() { return this.state.cwd }
   })
   const makeSendEnv = () => {
