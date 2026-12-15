@@ -26,7 +26,8 @@ import {
   type BridgeError,
   type FrameRecord,
   type FrameRect,
-  type FrameSize
+  type FrameSize,
+  type InlineCap
 } from './model'
 import { useArtifactText } from './text'
 import './artifacts.css'
@@ -94,6 +95,7 @@ export interface ArtifactFrameProps {
   bridge?: boolean
   bridgeGeneration?: number
   viewportHeight?: number
+  inlineCap?: InlineCap
   near?: boolean
   className?: string
   tools?: ReactNode
@@ -131,6 +133,7 @@ export function ArtifactFrame({
   bridge = false,
   bridgeGeneration = 0,
   viewportHeight = typeof window === 'undefined' ? 800 : window.innerHeight,
+  inlineCap,
   near: nearProp,
   className,
   tools,
@@ -253,7 +256,7 @@ export function ArtifactFrame({
           break
         case 'size-changed':
           setRawHeight((current) => (current === null || Math.abs(current - action.height) > 1 ? action.height : current))
-          setHeight(clampInlineHeight(action.height, viewportHeight))
+          setHeight(clampInlineHeight(action.height, viewportHeight, inlineCap))
           onHeightRef.current?.(action.height)
           break
         case 'request-display-mode':
@@ -277,7 +280,7 @@ export function ArtifactFrame({
     }
     window.addEventListener('message', onMessageEvent)
     return () => window.removeEventListener('message', onMessageEvent)
-  }, [bridge, live, bridgeGeneration, viewportHeight, onMessage, onOpenLink, onStateSave, requestForm])
+  }, [bridge, live, bridgeGeneration, viewportHeight, inlineCap, onMessage, onOpenLink, onStateSave, requestForm])
 
   useEffect(() => {
     if (form !== 'fullscreen') return undefined
@@ -357,11 +360,11 @@ export function ArtifactFrame({
     }
   }
 
-  const inlineOverflow = form === 'inline' && rawHeight !== null && inlineOverflows(rawHeight, viewportHeight)
+  const inlineOverflow = form === 'inline' && rawHeight !== null && inlineOverflows(rawHeight, viewportHeight, inlineCap)
 
   let style: CSSProperties
   if (form === 'inline') {
-    style = { height: clampInlineHeight(height, viewportHeight) }
+    style = { height: clampInlineHeight(height, viewportHeight, inlineCap) }
   } else if (form === 'fullscreen') {
     style = convRect ? { top: convRect.top, left: convRect.left, width: convRect.width, height: convRect.height } : {}
   } else if (form === 'pip') {
@@ -370,7 +373,7 @@ export function ArtifactFrame({
     style = { height: '100%' }
   }
 
-  const anchorHeight = form === 'inline' || form === 'panel' ? 0 : clampInlineHeight(height, viewportHeight)
+  const anchorHeight = form === 'inline' || form === 'panel' ? 0 : clampInlineHeight(height, viewportHeight, inlineCap)
 
   if (!trusted) {
     return (

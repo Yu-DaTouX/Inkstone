@@ -29,17 +29,26 @@ export const INLINE_MAX_HEIGHT = 720
 export const INLINE_MAX_HEIGHT_VH = 0.7
 export const INLINE_MIN_HEIGHT = 40
 
-export function inlineMaxHeight(viewportHeight: number): number {
-  return Math.round(Math.min(viewportHeight * INLINE_MAX_HEIGHT_VH, INLINE_MAX_HEIGHT))
+export interface InlineCap {
+  px: number
+  vh: number
 }
 
-export function clampInlineHeight(height: number, viewportHeight: number): number {
+const WIDGET_INLINE_CAP: InlineCap = { px: INLINE_MAX_HEIGHT, vh: INLINE_MAX_HEIGHT_VH }
+// 消息流里内嵌的 HTML 文件只是预览，完整内容在侧栏看，比可视化小部件矮得多
+export const ATTACHED_INLINE_CAP: InlineCap = { px: 360, vh: 0.4 }
+
+export function inlineMaxHeight(viewportHeight: number, cap: InlineCap = WIDGET_INLINE_CAP): number {
+  return Math.round(Math.min(viewportHeight * cap.vh, cap.px))
+}
+
+export function clampInlineHeight(height: number, viewportHeight: number, cap: InlineCap = WIDGET_INLINE_CAP): number {
   if (!Number.isFinite(height)) return INLINE_MIN_HEIGHT
-  return Math.max(INLINE_MIN_HEIGHT, Math.min(Math.round(height), inlineMaxHeight(viewportHeight)))
+  return Math.max(INLINE_MIN_HEIGHT, Math.min(Math.round(height), inlineMaxHeight(viewportHeight, cap)))
 }
 
-export function inlineOverflows(rawHeight: number, viewportHeight: number): boolean {
-  return Number.isFinite(rawHeight) && rawHeight > inlineMaxHeight(viewportHeight) + 1
+export function inlineOverflows(rawHeight: number, viewportHeight: number, cap: InlineCap = WIDGET_INLINE_CAP): boolean {
+  return Number.isFinite(rawHeight) && rawHeight > inlineMaxHeight(viewportHeight, cap) + 1
 }
 
 export interface FrameSize {
