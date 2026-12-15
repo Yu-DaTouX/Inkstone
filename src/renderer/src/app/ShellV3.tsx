@@ -14,6 +14,7 @@ import { displayedSessionOf, reconcileSplit, splitColumns, useSplitView, type Sp
 import { sessionViewIdentity, viewMatchesProjectedSession } from '../features/session/view-state'
 import { isModalOpen } from '../lib/modalLayer'
 import { dismissBootSplash } from '../lib/boot-splash'
+import { afterPanelSlide, panelSliding } from '../lib/panel-slide'
 import { useUiV3, useV3RouteSync } from '../state/ui-v3'
 import { startRunSync } from '../state/runs-v3'
 import { useCurrentRunsSeen } from '../state/use-current-runs-seen'
@@ -135,13 +136,30 @@ export default function ShellV3(): ReactElement {
   const [dockBottomSlot, setDockBottomSlot] = useState<HTMLDivElement | null>(null)
   const [bodyWidth, setBodyWidth] = useState(1000)
   const [measuredChatWidth, setMeasuredChatWidth] = useState(0)
+  const measuredChatWidthRef = useRef(0)
+  const chatLayoutKeyRef = useRef<(width: number) => string>(() => '')
   useLayoutEffect(() => {
     const body = bodyRef.current
     if (!body) return
+    let offset = ''
     const updateOffset = (): void => {
-      body.style.setProperty('--sidebar-offset', `${Math.max(0, body.getBoundingClientRect().left)}px`)
+      // 同一帧里帧回调和尺寸回调都会算一遍；值没变就别再写，否则这一帧要多排一次版
+      const next = `${Math.max(0, body.getBoundingClientRect().left)}px`
+      if (next === offset) return
+      offset = next
+      body.style.setProperty('--sidebar-offset', next)
     }
+    let pending: (() => void) | null = null
     const updateSize = (): void => {
+      // 只有非聊天页用到这个宽度；开合期间每帧整棵重渲染不值，等开合结束补一次
+      if (panelSliding()) {
+        pending ??= afterPanelSlide(() => {
+          pending = null
+          updateSize()
+        })
+        updateOffset()
+        return
+      }
       setBodyWidth(body.clientWidth)
       updateOffset()
     }
@@ -155,6 +173,7 @@ export default function ShellV3(): ReactElement {
     return () => {
       observer.disconnect()
       measure.cancel()
+      pending?.()
     }
   }, [])
   useV3RouteSync()
@@ -302,9 +321,24 @@ export default function ShellV3(): ReactElement {
     const chat = chatRef.current
     if (!chat) return
     setMeasuredChatWidth(chat.clientWidth)
-    const observer = new ResizeObserver(() => flushSync(() => setMeasuredChatWidth(chat.clientWidth)))
+    let pending: (() => void) | null = null
+    const observer = new ResizeObserver(() => {
+      const width = chat.clientWidth
+      // 开合期间宽度每帧都变：只有会话栏放不放得下、分栏数或会话栏宽度跟着变时才同步重渲染，其余等开合结束补一次
+      if (panelSliding() && chatLayoutKeyRef.current(width) === chatLayoutKeyRef.current(measuredChatWidthRef.current)) {
+        pending ??= afterPanelSlide(() => {
+          pending = null
+          setMeasuredChatWidth(chat.clientWidth)
+        })
+        return
+      }
+      flushSync(() => setMeasuredChatWidth(width))
+    })
     observer.observe(chat)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      pending?.()
+    }
   }, [route.name])
   const chatWidth = route.name === 'chat' ? measuredChatWidth : bodyWidth
   const toastInset = panelOpen && panelMode === 'inline' && !panelMaximized ? Math.max(0, Math.min(panelDockWidth, clampPanelWidth(panelStoredWidth, panelRoomWidth))) : 0
@@ -351,6 +385,11 @@ export default function ShellV3(): ReactElement {
   const shownTilesWidth = layoutDragging ? shownTilesWidthRef.current : shownTilesWidthNow
   shownTilesWidthRef.current = shownTilesWidth
   const tilesMaxShown = clampTilesWidth(TILES_WIDTH_MAX, tilesRoom)
+  measuredChatWidthRef.current = measuredChatWidth
+  chatLayoutKeyRef.current = (width) => {
+    const room = tilesWidthRoom(width, LANE_GAP, laneMinWidth)
+    return `${splitColumnsThatFit(width, SPLIT_MIN_PANE_PX)}|${width - (sessionBarWidth + LANE_GAP) >= laneMinWidth}|${clampTilesWidth(tilesWidth, room)}|${clampTilesWidth(TILES_WIDTH_MAX, room)}`
+  }
   const tilesAxis = TILES_WIDTH_MAX + TILES_WIDTH_MIN
 
   useEffect(() => {
