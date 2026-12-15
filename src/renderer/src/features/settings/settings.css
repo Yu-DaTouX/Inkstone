@@ -37,7 +37,7 @@
     pointer-events: none;
   }
 
-  /* 卡片里的一整行贴着行边铺满，首末行圆角跟卡片；行里的子选项上下各让出一半间距、左右与子选项列对齐，都不越出卡片 */
+  /* 卡片里的一整行贴着行边铺满，首末行圆角跟卡片；行里的子选项四周留出间距，不碰竖线、分隔线和卡片边 */
   [data-setting-row]:is(:focus-visible, [data-flash='1'])::before {
     inset: 0;
     border-radius: inherit;

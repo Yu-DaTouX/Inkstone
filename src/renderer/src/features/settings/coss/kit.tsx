@@ -57,7 +57,7 @@ export function SettingsCard({
   )
 }
 
-/** 展开收起的容器：高度过渡，减少动态效果时直接切换；收起时 inert。
+/** 展开收起的容器：高度过渡，减少动态效果时直接切换；收起时 inert；展开完才放开裁剪，搜索高亮能伸出子选项一点。
  *  搜索定位到里面的设置项时临时展开（不改父开关），换一次搜索或父项开合后照常收起。 */
 export function SettingsReveal({ open, children }: { open: boolean; children: ReactNode }): ReactElement {
   const inner = useRef<HTMLDivElement>(null)
@@ -72,7 +72,7 @@ export function SettingsReveal({ open, children }: { open: boolean; children: Re
   const shown = open || (peekRevision > 0 && reveal?.revision === peekRevision)
   return (
     <div
-      className="grid grid-rows-[0fr] transition-[grid-template-rows] duration-200 data-open:grid-rows-[1fr] motion-reduce:transition-none"
+      className="grid grid-rows-[0fr] transition-[grid-template-rows] duration-200 data-open:grid-rows-[1fr] motion-reduce:transition-none [&[data-open]>*]:overflow-visible [&[data-open]>*]:[transition:overflow_0s_200ms_allow-discrete]"
       data-open={shown ? '' : undefined}
       data-setting-rows-continue=""
       inert={!shown}
