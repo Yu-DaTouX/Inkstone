@@ -69,6 +69,10 @@
   .v3-md-table-wrap :is(th, td):last-child { padding-inline-end: 0; }
   .v3-md-table-wrap th { padding-block: 0.55rem; border-bottom: var(--hair, 1px) solid color-mix(in srgb, var(--line) 60%, transparent); font-weight: var(--w-semibold); }
   .v3-md-table-wrap td { border-bottom: var(--hair, 1px) solid color-mix(in srgb, var(--line) 60%, transparent); }
+  /* 定宽列里，不换行的行内代码和路径段会画出单元格、压住右侧列；路径段整段放得下时仍整段换行 */
+  .v3-md-table-wrap :is(th, td) code { overflow-wrap: anywhere; }
+  .v3-md-table-wrap code:has(> .v3-md-path-part) { display: inline-block; max-width: 100%; }
+  .v3-md-table-wrap .v3-md-path-part { display: inline-block; max-width: 100%; white-space: normal; }
 
   .v3-code {
     position: relative;
