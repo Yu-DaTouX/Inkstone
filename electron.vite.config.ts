@@ -8,6 +8,7 @@ import { normalizeRepositoryUrl } from './src/shared/build-info'
 import { buildArtifactThree } from './scripts/vendor-three.mjs'
 import { ensureTokensCss } from './scripts/design/build-tokens.mjs'
 import { woff2OnlyFonts } from './scripts/design/woff2-only-fonts.mjs'
+import { xtermBlockGlyphs } from './scripts/xterm-block-glyphs.mjs'
 
 ensureTokensCss()
 
@@ -128,7 +129,7 @@ export default defineConfig({
         }
       }
     },
-    optimizeDeps: { exclude: ['virtua'] },
-    plugins: [woff2OnlyFonts(), react({ compiler: true }), tailwindcss(), deferVirtuaMeasurements]
+    optimizeDeps: { exclude: ['virtua', '@xterm/addon-webgl'] },
+    plugins: [woff2OnlyFonts(), xtermBlockGlyphs(), react({ compiler: true }), tailwindcss(), deferVirtuaMeasurements]
   }
 })
