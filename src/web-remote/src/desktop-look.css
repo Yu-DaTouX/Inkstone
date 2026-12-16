@@ -124,14 +124,39 @@
     .t3-sidebar-user--button:hover { background: var(--hover); color: var(--fg); }
   }
 
+  /* 触屏（手机、平板）上所有可点的地方至少 44px 见方（Apple 44pt、Material 48dp 的建议），
+     样式还是电脑端的，只把尺寸放大；电脑端（鼠标）不受影响 */
+  @media (pointer: coarse) {
+    :root, [data-density-scope] {
+      --size-btn: 2.75rem;
+      --size-btn-sm: 2.75rem;
+      --size-btn-xs: 2.75rem;
+      --size-menu-row: 2.75rem;
+      --size-send: 2.75rem;
+    }
+    .ui-btn { min-height: 2.75rem; min-width: 2.75rem; }
+    /* 侧栏：会话行、项目文件夹、已归档、搜索框 */
+    .t3-thread-row__surface--inline,
+    .t3-folder__header,
+    .t3-sidebar-archive-bar,
+    .t3-sidebar-user--button { min-height: 2.75rem; }
+    .t3-thread-row__action { min-width: 2.75rem; min-height: 2.75rem; justify-content: center; }
+    .t3-sidebar-search__input { min-height: 2.75rem; }
+    /* 会话：工具步骤的折叠行、提问的选项、表单输入框 */
+    .ui-collapsible__head { min-height: 2.75rem; }
+    .v3-qoption-row, .v3-qoption { min-height: 2.75rem; }
+    .rw-composer :is(input:not([type]), input[type='text'], input[type='number']) { min-height: 2.75rem; }
+    /* 输入框下方：附件、模型、思考强度、插话/排队 */
+    .rw-composer .rw-ctl-wrap,
+    .rw-composer .t3-ctl--sm,
+    .rw-composer .t3-attach-btn { min-height: 2.75rem; min-width: 2.75rem; }
+  }
+
   @media (pointer: coarse) {
     /* 侧栏行：桌面端悬停才出现的置顶、归档按钮，触屏上在当前打开的会话那一行常驻 */
     .t3-g-sidebar-row[aria-current='true'] .t3-thread-row__actions { position: static; opacity: 1; pointer-events: auto; }
     .t3-g-sidebar-row[aria-current='true'] .t3-thread-row__trailing-info--fading,
     .t3-g-sidebar-row[aria-current='true'] .t3-thread-row__status--passive { position: absolute; right: 0; opacity: 0; }
-    /* 行和行内按钮放大到手指按得准的尺寸 */
-    .t3-thread-row__surface--inline { height: 2.5rem; }
-    .t3-thread-row__action { min-width: 2rem; justify-content: center; }
     .t3-sidebar-search__input { font-size: 16px; }
     /* 手机没有键盘快捷键，隐去快捷键提示 */
     .v3-approval-kbd { display: none; }

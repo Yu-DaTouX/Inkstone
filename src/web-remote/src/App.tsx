@@ -44,9 +44,17 @@ import { PairView } from './components/PairView'
 import { Sidebar } from './components/Sidebar'
 import { SidePanel, type PanelSizeMode, type SidePanelTab } from './components/SidePanel'
 
-const NARROW_BP = 768
+// 手机布局（侧栏是抽屉）：宽不到 600，或者横屏且高不到 500（手机横过来）。
+// 600 以上（折叠屏内屏、iPad mini 竖屏、平板）侧栏常驻。和 styles.css 里的媒体查询保持一致。
+const PHONE_MAX_W = 600
+const SHORT_MAX_H = 500
+const isPhoneViewport = (w: number, h: number): boolean => w < PHONE_MAX_W || (w > h && h < SHORT_MAX_H)
+// 折叠屏半折、左右两块屏（书本姿态）时，侧栏放左屏、会话放右屏
+const BOOK_POSTURE_MQ = '(horizontal-viewport-segments: 2)'
+const inBookPosture = (): boolean => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(BOOK_POSTURE_MQ).matches
 const SIDE_DEFAULT_W = 256
 const PANEL_DEFAULT_W = 380
+const MIN_CHAT_W = 360
 
 function consumeInitialPairing(): RelayPairing | null {
   if (typeof window === 'undefined') return null
@@ -107,8 +115,11 @@ export function App(): ReactElement {
 
   // Viewport + left/right resizable & half-screen layout state
   const [vw, setVw] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1280))
-  const narrow = vw < NARROW_BP
-  const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= NARROW_BP : true))
+  const [vh, setVh] = useState(() => (typeof window !== 'undefined' ? window.innerHeight : 800))
+  const [bookPosture, setBookPosture] = useState(inBookPosture)
+  const narrow = isPhoneViewport(vw, vh) && !bookPosture
+  const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window !== 'undefined' ? !isPhoneViewport(window.innerWidth, window.innerHeight) || inBookPosture() : true))
+  const narrowRef = useRef(narrow)
   const [sideWidth, setSideWidth] = useState(SIDE_DEFAULT_W)
   const [sideHalf, setSideHalf] = useState(false)
   const [panelTab, setPanelTab] = useState<SidePanelTab | null>(null)
@@ -142,16 +153,31 @@ export function App(): ReactElement {
   activeSessionRef.current = activeSessionId
 
   useEffect(() => {
+    // 折叠展开、旋转、分屏、台前调度都会改窗口大小：跨过手机布局的边界时自动收起或打开侧栏，
+    // 进入书本姿态时侧栏常驻在左屏
+    const mq = typeof window.matchMedia === 'function' ? window.matchMedia(BOOK_POSTURE_MQ) : null
     const onResize = (): void => {
-      const next = window.innerWidth
-      setVw((prev) => {
-        if (prev >= NARROW_BP && next < NARROW_BP) setSidebarOpen(false)
-        else if (prev < NARROW_BP && next >= NARROW_BP) setSidebarOpen(true)
-        return next
-      })
+      const w = window.innerWidth
+      const h = window.innerHeight
+      const book = mq?.matches === true
+      const nextNarrow = isPhoneViewport(w, h) && !book
+      if (narrowRef.current !== nextNarrow) {
+        setSidebarOpen(!nextNarrow)
+        setSideHalf(false)
+      } else if (book) {
+        setSidebarOpen(true)
+      }
+      narrowRef.current = nextNarrow
+      setVw(w)
+      setVh(h)
+      setBookPosture(book)
     }
     window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
+    mq?.addEventListener?.('change', onResize)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      mq?.removeEventListener?.('change', onResize)
+    }
   }, [])
 
   useEffect(() => {
@@ -408,7 +434,15 @@ export function App(): ReactElement {
     if (narrow && panelSize === 'normal') {
       setPanelSize('half')
       setMobilePanelPct(50)
+      return
     }
+    // 书本姿态：右屏整块给右栏，左屏侧栏不动
+    if (bookPosture) {
+      setPanelSize('max')
+      return
+    }
+    // 中等宽度（折叠屏内屏、iPad 竖屏分屏）放不下侧栏、会话、右栏三列时，先收起侧栏，给会话留出至少 360
+    if (!narrow && !bookPosture && sidebarOpen && vw - effectiveSideW - Math.min(panelWidth, vw - MIN_CHAT_W) < MIN_CHAT_W) setSidebarOpen(false)
   }
 
   const handlePaired = (conn: Connection): void => {
@@ -477,7 +511,7 @@ export function App(): ReactElement {
   const visibleQuestions = questions.filter((q) => !q.sessionId || q.sessionId === activeSessionId)
   const otherSessionQuestions = questions.filter((q) => q.sessionId && q.sessionId !== activeSessionId)
   const effectiveSideW = sideHalf ? Math.max(260, Math.round(vw * 0.5)) : sideWidth
-  const effectivePanelW = panelSize === 'half' ? Math.max(300, Math.round(vw * 0.5)) : panelWidth
+  const effectivePanelW = panelSize === 'half' ? Math.max(300, Math.round(vw * 0.5)) : Math.max(280, Math.min(panelWidth, vw - MIN_CHAT_W))
 
   const onLoadMore = async (): Promise<void> => {
     if (!client || !activeSessionId || !nextBefore || loadingMore) return
@@ -548,7 +582,7 @@ export function App(): ReactElement {
     : null
 
   return (
-    <div className={`v3w-shell${dragging ? ' dragging' : ''}`} data-testid="remote-shell">
+    <div className={`v3w-shell${dragging ? ' dragging' : ''}`} data-testid="remote-shell" data-layout={narrow ? 'phone' : 'wide'} data-book={bookPosture ? '' : undefined}>
       {narrow && sidebarOpen && !sideHalf ? (
         <div className="v3w-scrim" onClick={() => setSidebarOpen(false)} />
       ) : null}
@@ -587,7 +621,7 @@ export function App(): ReactElement {
         onSwitchConnection={handleSwitchConnection}
       />
 
-      {!narrow && sidebarOpen && panelSize !== 'max' ? (
+      {!narrow && sidebarOpen && panelSize !== 'max' && !bookPosture ? (
         <div
           className={`v3w-splitter${dragging === 'left' ? ' active' : ''}`}
           onPointerDown={startDrag('left')}
