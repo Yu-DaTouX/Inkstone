@@ -146,6 +146,8 @@ export function App(): ReactElement {
   const narrow = computeNarrow(vw, vh, bookPosture, halfFold !== null)
   // 横屏触屏：顶栏按钮放进右侧竖栏，顶部不占高度；竖屏保留顶栏
   const railMode = coarse && vw > vh
+  // 手机横屏：右栏改成从右侧滑出的抽屉，盖在消息上，消息区保持整屏高度（半折上下分屏时仍走底部）
+  const panelSlide = narrow && vw > vh && halfFold === null
   // 手动半折开关只给触屏的大屏（折叠屏内屏、平板）；浏览器已经报了折痕时不需要
   const canHalfFold = halfFoldScreen(vw, vh, coarse) && !segTabletop
   const [sidebarOpen, setSidebarOpen] = useState(() => {
@@ -421,7 +423,7 @@ export function App(): ReactElement {
     const onMove = (ev: globalThis.PointerEvent): void => {
       const total = window.innerWidth
       if (side === 'left') {
-        const max = Math.floor(total * 0.65)
+        const max = Math.min(Math.floor(total * 0.65), total - MIN_CHAT_W - (panelBeside ? effectivePanelW : 0))
         const next = Math.max(SIDE_MIN_W, Math.min(max, Math.round(ev.clientX)))
         setSideWidth(next)
         if (bookPosture) {
@@ -431,7 +433,7 @@ export function App(): ReactElement {
           setSideHalf(Math.abs(next - total / 2) < 24)
         }
       } else {
-        const max = Math.floor(total * 0.75)
+        const max = Math.min(Math.floor(total * 0.75), total - MIN_CHAT_W - (sideBeside ? effectiveSideW : 0))
         const next = Math.max(PANEL_MIN_W, Math.min(max, Math.round(total - ev.clientX)))
         setPanelWidth(next)
         setPanelSize(Math.abs(next - total / 2) < 24 ? 'half' : 'normal')
@@ -440,8 +442,8 @@ export function App(): ReactElement {
     const onUp = (ev: globalThis.PointerEvent): void => {
       setDragging(null)
       const total = window.innerWidth
-      if (side === 'left') savePaneWidths({ side: Math.max(SIDE_MIN_W, Math.min(Math.floor(total * 0.65), Math.round(ev.clientX))) })
-      else savePaneWidths({ panel: Math.max(PANEL_MIN_W, Math.min(Math.floor(total * 0.75), Math.round(total - ev.clientX))) })
+      if (side === 'left') savePaneWidths({ side: Math.max(SIDE_MIN_W, Math.min(Math.floor(total * 0.65), total - MIN_CHAT_W - (panelBeside ? effectivePanelW : 0), Math.round(ev.clientX))) })
+      else savePaneWidths({ panel: Math.max(PANEL_MIN_W, Math.min(Math.floor(total * 0.75), total - MIN_CHAT_W - (sideBeside ? effectiveSideW : 0), Math.round(total - ev.clientX))) })
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
     }
@@ -464,6 +466,13 @@ export function App(): ReactElement {
       setPanelWidth(PANEL_DEFAULT_W)
       savePaneWidths({ panel: PANEL_DEFAULT_W })
     }
+  }
+
+  // 侧栏、会话、右栏三列放不下（会话 < MIN_CHAT_W）时，打开侧栏就先关掉右栏
+  const toggleSidebar = (): void => {
+    const opening = !sidebarOpen
+    setSidebarOpen(opening)
+    if (opening && !narrow && !bookPosture && panelTab && panelSize !== 'max' && vw - SIDE_MIN_W - PANEL_MIN_W < MIN_CHAT_W) setPanelTab(null)
   }
 
   const toggleLeftHalf = (): void => {
@@ -519,7 +528,7 @@ export function App(): ReactElement {
       return
     }
     // 中等宽度（折叠屏内屏、iPad 竖屏分屏）放不下侧栏、会话、右栏三列时，先收起侧栏，给会话留出至少 360
-    if (!narrow && !bookPosture && sidebarOpen && vw - effectiveSideW - Math.min(panelWidth, vw - MIN_CHAT_W) < MIN_CHAT_W) setSidebarOpen(false)
+    if (!narrow && !bookPosture && sidebarOpen && vw - SIDE_MIN_W - PANEL_MIN_W < MIN_CHAT_W) setSidebarOpen(false)
   }
 
   const toggleHalfFold = (): void => {
@@ -601,8 +610,21 @@ export function App(): ReactElement {
   const isRunning = Boolean(activeRunner || sessionState?.isStreaming || sessionState?.isAgentRunning)
   const visibleQuestions = questions.filter((q) => !q.sessionId || q.sessionId === activeSessionId)
   const otherSessionQuestions = questions.filter((q) => q.sessionId && q.sessionId !== activeSessionId)
-  const effectiveSideW = sideHalf ? Math.max(260, Math.round(vw * 0.5)) : sideWidth
-  const effectivePanelW = panelSize === 'half' ? Math.max(300, Math.round(vw * 0.5)) : Math.max(280, Math.min(panelWidth, vw - MIN_CHAT_W))
+  // 宽度都按"会话至少留 MIN_CHAT_W"夹住：右栏开着时侧栏让出右栏最小宽度，右栏再扣掉侧栏实际宽度。
+  // 窗口变小或旋转后存下来的宽度不变，这里每次渲染重新算，所以换方向后会自动收回
+  const panelBeside = Boolean(panelTab) && panelSize !== 'max' && !narrow
+  const sideBeside = sidebarOpen && !narrow
+  const sideWanted = sideHalf ? Math.max(260, Math.round(vw * 0.5)) : sideWidth
+  const effectiveSideW = narrow ? sideWanted : Math.max(SIDE_MIN_W, Math.min(sideWanted, vw - MIN_CHAT_W - (panelBeside ? PANEL_MIN_W : 0)))
+  const panelWanted = panelSize === 'half' ? Math.max(300, Math.round(vw * 0.5)) : panelWidth
+  const effectivePanelW = Math.max(PANEL_MIN_W, Math.min(panelWanted, vw - MIN_CHAT_W - (sideBeside ? effectiveSideW : 0)))
+
+  // 窗口变窄（转竖屏、分屏）后三列连最小宽度都放不下：收起侧栏，会话和右栏留着
+  useEffect(() => {
+    if (sideBeside && panelBeside && !bookPosture && vw - SIDE_MIN_W - PANEL_MIN_W < MIN_CHAT_W) setSidebarOpen(false)
+    // 只在窗口尺寸变化时检查；用户自己打开侧栏走 toggleSidebar
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vw, vh])
 
   const onLoadMore = async (): Promise<void> => {
     if (!client || !activeSessionId || !nextBefore || loadingMore) return
@@ -749,7 +771,7 @@ export function App(): ReactElement {
         width={effectiveSideW}
         halfMode={sideHalf}
         layout={sidebarLayout}
-        onToggleOpen={() => setSidebarOpen((v) => !v)}
+        onToggleOpen={toggleSidebar}
         onToggleHalf={toggleLeftHalf}
         onToggleLayout={() => handleSidebarLayoutChange(sidebarLayout === 'flat' ? 'grouped' : 'flat')}
         connection={connection}
@@ -797,7 +819,7 @@ export function App(): ReactElement {
                 type="button"
                 className="v3w-icon-btn"
                 title="展开左栏"
-                onClick={() => setSidebarOpen((v) => !v)}
+                onClick={toggleSidebar}
                 data-testid="remote-menu-btn"
               >
                 <PanelLeftIcon size={16} open={sidebarOpen} />
@@ -911,6 +933,10 @@ export function App(): ReactElement {
         />
       ) : null}
 
+      {panelSlide && panelTab && client && panelSize !== 'max' ? (
+        <div className="v3w-scrim" onClick={() => { setPanelTab(null); setPanelSize('normal') }} data-testid="remote-panel-scrim" />
+      ) : null}
+
       {panelTab && client ? (
         <SidePanel
           tab={panelTab}
@@ -919,6 +945,7 @@ export function App(): ReactElement {
           width={effectivePanelW}
           mobileHeightPct={mobilePanelPct}
           narrow={narrow}
+          slide={panelSlide}
           onCycleHalf={toggleRightHalf}
           onToggleMax={toggleRightMax}
           onMobileHeightChange={(pct) => { setMobilePanelPct(pct); setPanelSize('half') }}

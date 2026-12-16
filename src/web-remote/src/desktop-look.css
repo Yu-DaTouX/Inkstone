@@ -150,6 +150,8 @@
     .rw-composer .rw-ctl-wrap,
     .rw-composer .t3-ctl--sm,
     .rw-composer .t3-attach-btn { min-height: 2.75rem; min-width: 2.75rem; }
+    /* 发送、停止：桌面端写死 1.75rem，触屏改用 --size-send（44px） */
+    .rw-composer :is(.t3-send, .t3-stop) { width: var(--size-send); height: var(--size-send); }
     /* 消息流里的按钮（复制、代码块、加载更早）看起来和电脑端一样大，不撑高行和间距；
        可点区域用透明伪元素往上下外扩到约 44px，左右只扩到不和相邻按钮重叠 */
     .rw-stream { --size-btn: 32px; --size-btn-sm: 24px; --size-btn-xs: 20px; --size-menu-row: 32px; }
