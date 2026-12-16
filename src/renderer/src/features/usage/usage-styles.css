@@ -158,8 +158,8 @@
   .share-items[data-cost] { grid-template-columns: minmax(0, 1fr) auto auto; }
   .share-items-row { display: contents; }
   .share-items [data-col] { min-width: 0; white-space: nowrap; }
-  /* 长模型名最多折成两行，不再截成省略号。 */
-  .share-items [data-col='name'] { display: -webkit-box; overflow: hidden; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  /* 每个模型只占一行，品名放不下时在末尾截成省略号。 */
+  .share-items [data-col='name'] { overflow: hidden; text-overflow: ellipsis; }
   .share-items [data-col='tokens'], .share-items [data-col='cost'] { text-align: right; font-variant-numeric: tabular-nums; }
   .share-items-head { opacity: 0.6; font-size: 11px; }
   .share-line[data-strong] { font-size: 14px; line-height: 22px; }
