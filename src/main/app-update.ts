@@ -17,7 +17,8 @@ import { updateFileProblem } from './update-signature'
 
 const RELEASES = 'https://github.com/Yu-DaTouX/Inkstone/releases'
 const RELEASES_API = 'https://api.github.com/repos/Yu-DaTouX/Inkstone/releases'
-const BACKGROUND_CHECK_MS = 6 * 60 * 60 * 1000
+// 自动更新开着时：启动查一次，之后每 3 小时查一次
+const BACKGROUND_CHECK_MS = 3 * 60 * 60 * 1000
 const NOTES_MAX_CHARS = 20_000
 
 interface UpdatePreferences {
@@ -381,6 +382,19 @@ export function registerAppUpdate(
       autoUpdater.removeListener('error', onError)
     }
   }
+  // electron-updater 没有公开清缓存的方法；它自己在下载新版本前用同一个 helper 清空 pending 目录
+  const clearInstallerCache = async (): Promise<void> => {
+    const updater = autoUpdater as unknown as { getOrCreateDownloadHelper?: () => Promise<{ clear?: () => Promise<void> }> }
+    if (typeof updater.getOrCreateDownloadHelper !== 'function') return
+    try {
+      const helper = await updater.getOrCreateDownloadHelper()
+      if (typeof helper?.clear !== 'function') return
+      await helper.clear()
+      logUpdate('installer-cache-cleared')
+    } catch (error) {
+      logUpdate(`installer-cache-clear-failed message=${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
   const launchedAt = Date.now()
   let launchPending: string | undefined
   let verifyRun = 0
@@ -481,12 +495,49 @@ export function registerAppUpdate(
   }
   let prefsLoaded: Promise<void> = Promise.resolve()
   let checking: Promise<AppUpdateStatus> | null = null
+  const feedReady = (release: LatestRelease): boolean =>
+    app.isPackaged && !IS_PORTABLE && !process.env.PORTABLE_EXECUTABLE_FILE && !process.env.PORTABLE_EXECUTABLE_DIR && !(release.assets && !release.assets.some((asset) => asset.name === 'latest.yml'))
+  // 已下载、还没装时也去查：发布了更新的版本就改下新的（electron-updater 下载前会清掉旧安装包），没有就保持待装
+  const recheckDownloaded = async (): Promise<AppUpdateStatus> => {
+    const pending = verifiedVersion
+    if (!pending || installing || preparing) return { ...state }
+    try {
+      const release = await latestRelease()
+      const latest = release.tag_name.replace(/^v/i, '')
+      if (compareAppVersions(latest, pending) <= 0 || !feedReady(release)) return { ...state }
+      const result = await autoUpdater.checkForUpdates()
+      const feedVersion = result?.updateInfo?.version
+      if (!feedVersion || compareAppVersions(feedVersion, pending) <= 0) return { ...state }
+      // 等网络的时候可能已经开始安装或换了版本
+      if (state.phase !== 'downloaded' || verifiedVersion !== pending || installing || preparing) return { ...state }
+      logUpdate(`newer-than-downloaded downloaded=${pending} latest=${feedVersion}`)
+      latestTag = release.tag_name
+      state.latest = latest
+      state.releaseUrl = release.html_url || RELEASES
+      latestNotes = release.body?.trim() ? { version: latest, text: release.body.trim().slice(0, NOTES_MAX_CHARS) } : undefined
+      cancelInstallPreparation()
+      verifiedVersion = undefined
+      approvedThisRun = undefined
+      askedVersion = undefined
+      if (prefs.approved) {
+        delete prefs.approved
+        void savePrefs()
+      }
+      state.phase = 'available'
+      if (state.automatic) startDownload()
+    } catch (error) {
+      // 查不到就继续用已下载的版本，不把状态改成出错
+      logUpdate(`recheck-failed downloaded=${pending} message=${error instanceof Error ? error.message : String(error)}`)
+    }
+    return { ...state }
+  }
   const check = (): Promise<AppUpdateStatus> => {
     if (checking) return checking
-    if (state.phase === 'downloading' || state.phase === 'downloaded') return Promise.resolve({ ...state })
+    if (state.phase === 'downloading') return Promise.resolve({ ...state })
     checking = (async () => {
       await prefsLoaded
-      if (state.phase === 'downloading' || state.phase === 'downloaded') return { ...state }
+      if (state.phase === 'downloading') return { ...state }
+      if (state.phase === 'downloaded') return await recheckDownloaded()
       state.phase = 'checking'; state.error = undefined; state.failedStage = undefined
       try {
         const release = await latestRelease()
@@ -495,7 +546,7 @@ export function registerAppUpdate(
         latestNotes = release.body?.trim() ? { version: state.latest, text: release.body.trim().slice(0, NOTES_MAX_CHARS) } : undefined
         const newer = compareAppVersions(state.latest, state.current) > 0
         if (!newer) state.phase = 'current'
-        else if (!app.isPackaged || IS_PORTABLE || !!process.env.PORTABLE_EXECUTABLE_FILE || !!process.env.PORTABLE_EXECUTABLE_DIR || (release.assets && !release.assets.some((asset) => asset.name === 'latest.yml'))) state.phase = 'manual'
+        else if (!feedReady(release)) state.phase = 'manual'
         else {
           let feedMissing = false
           const result = await autoUpdater.checkForUpdates().catch((error: unknown) => { if (release.assets) throw error; feedMissing = true; return null })
@@ -632,7 +683,7 @@ export function registerAppUpdate(
     }
   }
 
-  prefsLoaded = readPrefs().then(() => {
+  prefsLoaded = readPrefs().then(async () => {
     const pendingExe = normalizeInstallExe(prefs.pendingExe)
     const samePendingExe = !pendingExe || !currentExe || pendingExe === currentExe
     let dirty = false
@@ -661,6 +712,9 @@ export function registerAppUpdate(
     launchPending = installStalled || !samePendingExe ? undefined : prefs.pending
     state.automatic = IS_PORTABLE ? false : prefs.automatic !== false
     if (!app.isPackaged) return
+    // 没有待装的版本（已经装上了，或从没下载过）：清掉 electron-updater 缓存里留下的安装包。
+    // 要在启动检查之前做完，免得清到这次新下载的文件
+    if (!prefs.pending && !IS_PORTABLE) await clearInstallerCache()
     if (prefs.pending) logUpdate(`launch current=${state.current} pending=${prefs.pending} restarts=${tried?.count ?? 0} stalled=${installStalled ? 'yes' : 'no'} exe=${process.execPath}`)
     if (installStalled && tried && !tried.notified) {
       writeTried({ ...tried, notified: true })

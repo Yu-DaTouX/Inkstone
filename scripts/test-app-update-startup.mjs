@@ -12,7 +12,7 @@ const host = {
       loader: 'js',
       contents: path === 'electron'
         ? `const m=globalThis.__startupUpdate;export const app={getVersion:()=>m.current,getPath:()=>m.directory,get isPackaged(){return true}};export const net={fetch:async()=>({ok:true,json:async()=>m.release})};export class BrowserWindow{static getAllWindows(){return []}};export const dialog={showMessageBox:async()=>({response:m.dialogResponses?.shift() ?? 1}),showErrorBox(){}}`
-        : `import {EventEmitter} from 'node:events';const m=globalThis.__startupUpdate;export const autoUpdater=new EventEmitter();autoUpdater.setFeedURL=()=>autoUpdater.removeAllListeners();autoUpdater.checkForUpdates=async()=>({updateInfo:{version:m.release.tag_name.slice(1)}});autoUpdater.downloadUpdate=async()=>{autoUpdater.emit('update-downloaded',{version:m.release.tag_name.slice(1)})};autoUpdater.quitAndInstall=(...args)=>m.installs.push(args);`
+        : `import {EventEmitter} from 'node:events';const m=globalThis.__startupUpdate;export const autoUpdater=new EventEmitter();autoUpdater.setFeedURL=()=>autoUpdater.removeAllListeners();autoUpdater.checkForUpdates=async()=>({updateInfo:{version:m.release.tag_name.slice(1)}});autoUpdater.downloadUpdate=async()=>{autoUpdater.emit('update-downloaded',{version:m.release.tag_name.slice(1)})};autoUpdater.quitAndInstall=(...args)=>m.installs.push(args);autoUpdater.getOrCreateDownloadHelper=async()=>({clear:async()=>{m.cacheClears=(m.cacheClears??0)+1}});`
     }))
   }
 }
@@ -202,6 +202,36 @@ await runSuite(import.meta.url, async (ok, compile) => {
     await launch()
     const afterOther = JSON.parse(await readFile(prefsFile, 'utf8'))
     ok(afterOther.installTriedByExe?.[otherExe]?.count === 2 && afterOther.pendingExe === otherExe, '新版副本启动不会清掉另一份旧副本的重启熔断记录', JSON.stringify(afterOther))
+
+    // 启动时清安装包缓存：还有待装版本时不清，已经装上（当前版本不低于待装版本）时清
+    await writeFile(prefsFile, JSON.stringify({ automatic: false, pending: '0.3.5' }))
+    model.current = '0.3.4'
+    let clearsBefore = model.cacheClears ?? 0
+    await launch()
+    ok((model.cacheClears ?? 0) === clearsBefore, '还有没装的待装版本时启动不清安装包缓存')
+    await writeFile(prefsFile, JSON.stringify({ automatic: false, pending: '0.3.4' }))
+    clearsBefore = model.cacheClears ?? 0
+    await launch()
+    ok((model.cacheClears ?? 0) === clearsBefore + 1, '待装版本已经装上时启动清掉安装包缓存')
+
+    // 已下载、没装时又发布了更新的版本：照样检查，下更新的那个替换掉
+    await writeFile(prefsFile, JSON.stringify({ automatic: true }))
+    model.release = { ...model.release, tag_name: 'v0.3.5' }
+    model.dialogResponses = [2, 2, 2]
+    exits.length = 0
+    model.installs = []
+    const waiting = await launch()
+    ok((await waiting.call('status')).phase === 'downloaded' && (await prefsWhen((prefs) => prefs.pending === '0.3.5')).pending === '0.3.5', '启动下载了 0.3.5，选了稍后，等着装')
+    const same = await waiting.call('check')
+    ok(same.phase === 'downloaded' && same.latest === '0.3.5', '已下载的就是最新版时再检查，保持待装')
+    model.release = { ...model.release, tag_name: 'v0.3.6' }
+    await waiting.call('check')
+    const deadline = Date.now() + 5000
+    let replaced = await waiting.call('status')
+    while (Date.now() < deadline && !(replaced.phase === 'downloaded' && replaced.latest === '0.3.6')) { await wait(10); replaced = await waiting.call('status') }
+    ok(replaced.phase === 'downloaded' && replaced.latest === '0.3.6', '有待装包时发布了更新的版本，检查后改下新版本', JSON.stringify(replaced))
+    ok((await prefsWhen((prefs) => prefs.pending === '0.3.6')).pending === '0.3.6' && !exits.length && !model.installs.length, '待装版本换成新的，不会自动重启安装')
+    await waiting.call('automatic', false)
   } finally {
     delete globalThis.__startupUpdate
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
