@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { open, readFile } from 'node:fs/promises'
 import { userInfo } from 'node:os'
-import { aggregateUsageSources, localDay, type FileUsage, type UsageRange, type UsageStatsView } from '../shared/usage-stats'
+import { addParts, aggregateUsageSources, emptyParts, localDay, type TokenParts, type FileUsage, type UsageRange, type UsageStatsView } from '../shared/usage-stats'
 import {
   canonicalUsagePath,
   defaultUsageSources,
@@ -10,11 +10,11 @@ import {
   type UsageSourceKind,
   type UsageSources
 } from './usage-sources'
-import { estimateCost } from '../shared/model-pricing'
+import { estimateCost, priceOf } from '../shared/model-pricing'
 import { loadModelPricing } from './model-pricing'
 import { atomicWriteFile } from './atomic-write'
 
-const CACHE_VERSION = 6
+const CACHE_VERSION = 7
 const FINGERPRINT_BYTES = 4096
 
 interface FileEntry {
@@ -101,6 +101,32 @@ function addSpend(usage: FileUsage, day: string, recorded: Record<string, unknow
     : ''
   if (key) u.models[key] = (u.models[key] ?? 0) + tokens
   if (key && spent) (u.modelCost ??= {})[key] = (u.modelCost[key] ?? 0) + spent
+  const parts = partsOf(recorded, model)
+  if (parts) {
+    u.k = addParts(u.k ?? emptyParts(), parts)
+    if (key) (u.mk ??= {})[key] = addParts(u.mk[key] ?? emptyParts(), parts)
+  }
+}
+
+function partsOf(recorded: Record<string, unknown> | undefined, model: unknown): TokenParts | null {
+  const n = (value: unknown): number => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
+  const i = n(recorded?.input)
+  const o = n(recorded?.output)
+  const cr = n(recorded?.cacheRead)
+  const cw = n(recorded?.cacheWrite)
+  if (!(i + o + cr + cw > 0)) return null
+  const cost = recorded?.cost as Record<string, unknown> | undefined
+  const price = typeof model === 'string' ? priceOf(model) : undefined
+  const priced = (tokens: number, recordedCost: unknown, perMillion: number | undefined): number =>
+    tokens > 0 ? n(recordedCost) || (tokens * (perMillion ?? 0)) / 1e6 : 0
+  const ci = priced(i, cost?.input, price?.input)
+  const co = priced(o, cost?.output, price?.output)
+  const ccr = priced(cr, cost?.cacheRead, price?.cacheRead)
+  const ccw = priced(cw, cost?.cacheWrite, price?.cacheWrite)
+  const inPrice = i > 0 && ci > 0 ? (ci / i) * 1e6 : price?.input ?? 0
+  const readPrice = cr > 0 && ccr > 0 ? (ccr / cr) * 1e6 : price?.cacheRead ?? inPrice
+  const sv = inPrice > readPrice ? (cr * (inPrice - readPrice)) / 1e6 : 0
+  return { i, o, cr, cw, r: Math.min(n(recorded?.reasoning), o), sv, ci, co, ccr, ccw }
 }
 
 function recordedCost(recorded: { cost?: { total?: unknown } } | undefined): number {

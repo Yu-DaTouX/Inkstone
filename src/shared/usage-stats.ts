@@ -1,5 +1,56 @@
 export type UsageRange = 'all' | '30d' | '7d'
 
+// Tokens: i uncached input, o output (includes r), cr/cw cache read/write, r reasoning.
+// USD: ci/co/ccr/ccw cost of each part, sv saved by cache reads versus list input price.
+export interface TokenParts {
+  i: number
+  o: number
+  cr: number
+  cw: number
+  r: number
+  sv: number
+  ci: number
+  co: number
+  ccr: number
+  ccw: number
+}
+
+const PART_KEYS = ['i', 'o', 'cr', 'cw', 'r', 'sv', 'ci', 'co', 'ccr', 'ccw'] as const
+
+export function emptyParts(): TokenParts {
+  return { i: 0, o: 0, cr: 0, cw: 0, r: 0, sv: 0, ci: 0, co: 0, ccr: 0, ccw: 0 }
+}
+
+export function addParts(into: TokenParts, from: Partial<TokenParts> | undefined): TokenParts {
+  if (!from) return into
+  for (const key of PART_KEYS) into[key] += from[key] ?? 0
+  return into
+}
+
+export interface UsageDayModel {
+  tokens: number
+  cost: number
+  source: string
+  parts?: TokenParts
+}
+
+export interface UsageDayDetail {
+  date: string
+  tokens: number
+  cost: number
+  messages: number
+  // Main sessions whose last active day is this one; summing from a start date counts the sessions active since then.
+  sessions: number
+  parts: TokenParts
+  models: Record<string, UsageDayModel>
+}
+
+export function cacheHitRate(parts: TokenParts | undefined): number | null {
+  if (!parts) return null
+  const prompt = parts.i + parts.cr + parts.cw
+  return prompt > 0 ? parts.cr / prompt : null
+}
+
 export interface UsageDay {
   m: number
   t: number
@@ -7,6 +58,8 @@ export interface UsageDay {
   h: Record<string, number>
   models: Record<string, number>
   modelCost?: Record<string, number>
+  k?: TokenParts
+  mk?: Record<string, TokenParts>
 }
 
 export type FileUsage = Record<string, UsageDay>
@@ -16,6 +69,7 @@ export interface UsageModelShare {
   tokens: number
   cost: number
   sources: string[]
+  parts?: TokenParts
 }
 
 export function usageModelId(key: string): string {
@@ -39,6 +93,8 @@ export interface UsageStatsView {
   peakHour: number | null
   hours?: number[]
   models: UsageModelShare[]
+  parts?: TokenParts
+  days?: UsageDayDetail[]
   heat: Array<{ date: string; tokens: number; cost?: number; messages?: number }>
   at: number
 }
@@ -77,6 +133,13 @@ export function aggregateUsageSources(
   const perDay = new Map<string, number>()
   const perDayCost = new Map<string, number>()
   const perDayMessages = new Map<string, number>()
+  const parts = emptyParts()
+  const details = new Map<string, UsageDayDetail>()
+  const detailOf = (date: string): UsageDayDetail => {
+    let hit = details.get(date)
+    if (!hit) details.set(date, (hit = { date, tokens: 0, cost: 0, messages: 0, sessions: 0, parts: emptyParts(), models: {} }))
+    return hit
+  }
   const modelEntry = (source: string): UsageModelShare => {
     const key = usageModelId(source)
     const hit = models.get(key) ?? { key, tokens: 0, cost: 0, sources: [] }
@@ -88,10 +151,24 @@ export function aggregateUsageSources(
   const collect = (files: FileUsage[], isMain: boolean): void => {
     for (const file of files) {
       let touched = false
+      let lastActive = ''
       for (const [day, u] of Object.entries(file)) {
+        if (isMain && (u.m > 0 || u.t > 0) && day > lastActive) lastActive = day
         perDay.set(day, (perDay.get(day) ?? 0) + u.t)
         if (u.c) perDayCost.set(day, (perDayCost.get(day) ?? 0) + u.c)
         if (isMain && u.m > 0) perDayMessages.set(day, (perDayMessages.get(day) ?? 0) + u.m)
+        const detail = detailOf(day)
+        detail.tokens += u.t
+        detail.cost += u.c ?? 0
+        if (isMain) detail.messages += u.m
+        addParts(detail.parts, u.k)
+        for (const [source, n] of Object.entries(u.models)) {
+          const key = usageModelId(source)
+          const m = (detail.models[key] ??= { tokens: 0, cost: 0, source })
+          m.tokens += n
+          m.cost += u.modelCost?.[source] ?? 0
+          if (u.mk?.[source]) m.parts = addParts(m.parts ?? emptyParts(), u.mk[source])
+        }
         if (!inRange(day)) continue
         if (isMain) {
           if (u.m > 0 || u.t > 0) {
@@ -111,8 +188,14 @@ export function aggregateUsageSources(
         }
         for (const [key, n] of Object.entries(u.models)) modelEntry(key).tokens += n
         for (const [key, c] of Object.entries(u.modelCost ?? {})) modelEntry(key).cost += c
+        addParts(parts, u.k)
+        for (const [key, k] of Object.entries(u.mk ?? {})) {
+          const entry = modelEntry(key)
+          entry.parts = addParts(entry.parts ?? emptyParts(), k)
+        }
       }
       if (touched) sessions++
+      if (lastActive) detailOf(lastActive).sessions++
     }
   }
   collect(sources.main, true)
@@ -129,6 +212,7 @@ export function aggregateUsageSources(
     const date = localDay(d.getTime())
     heat.push({ date, tokens: perDay.get(date) ?? 0, cost: perDayCost.get(date) ?? 0, messages: perDayMessages.get(date) ?? 0 })
   }
+  const dayDetails = heat.map((day) => details.get(day.date) ?? { date: day.date, tokens: 0, cost: 0, messages: 0, sessions: 0, parts: emptyParts(), models: {} })
 
   return {
     range,
@@ -142,6 +226,8 @@ export function aggregateUsageSources(
     peakHour: peak > 0 ? hours.indexOf(peak) : null,
     hours,
     models: [...models.values()].sort((a, b) => b.tokens - a.tokens).slice(0, 8).map((model) => ({ ...model, sources: model.sources.sort() })),
+    parts,
+    days: dayDetails,
     heat,
     at: now
   }
