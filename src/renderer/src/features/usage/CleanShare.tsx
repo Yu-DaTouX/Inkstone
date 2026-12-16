@@ -101,6 +101,7 @@ function Receipt({ data, own, money, withId, withCost, withRepo, when }: { data:
   const restTokens = rest.reduce((sum, m) => sum + m.tokens, 0)
   const restCost = rest.reduce((sum, m) => sum + m.cost, 0)
   const who = withId && data.login ? `@${data.login}` : data.name
+  const items = rest.length ? [...shown, { key: '__rest', label: fill(own.shareOthers, { n: rest.length }), tokens: restTokens, cost: restCost }] : shown
   const serial = `${compactNumber(data.tokens)}-${data.sessions}-${data.activeDays}`.replace(/[^0-9A-Za-z-]/g, '')
   return (
     <div className="share-receipt">
@@ -113,19 +114,18 @@ function Receipt({ data, own, money, withId, withCost, withRepo, when }: { data:
       <Line left={own.shareRange} right={data.rangeLabel} />
       <Line left={own.shareTime} right={when} />
       <div className="share-rule" />
-      <div className="share-line share-line-head"><span>{own.shareItem}</span><b>Token{withCost ? <i>{own.shareAmount}</i> : null}</b></div>
-      {shown.map((m) => (
-        <div key={m.key} className="share-line share-item">
-          <span>{m.label}</span>
-          <b>{compactNumber(m.tokens)}{withCost ? <i>{m.cost > 0 ? money(m.cost) : '—'}</i> : null}</b>
-        </div>
-      ))}
-      {rest.length ? (
-        <div className="share-line share-item">
-          <span>{fill(own.shareOthers, { n: rest.length })}</span>
-          <b>{compactNumber(restTokens)}{withCost ? <i>{restCost > 0 ? money(restCost) : '—'}</i> : null}</b>
-        </div>
-      ) : null}
+      <div className="share-items" data-cost={withCost || undefined}>
+        <span className="share-items-head" data-col="name">{own.shareItem}</span>
+        <span className="share-items-head" data-col="tokens">Token</span>
+        {withCost ? <span className="share-items-head" data-col="cost">{own.shareAmount}</span> : null}
+        {items.map((m) => (
+          <div key={m.key} className="share-items-row">
+            <span data-col="name" title={m.label}>{m.label}</span>
+            <span data-col="tokens">{compactNumber(m.tokens)}</span>
+            {withCost ? <span data-col="cost">{m.cost > 0 ? money(m.cost) : '—'}</span> : null}
+          </div>
+        ))}
+      </div>
       <div className="share-rule" />
       <Line left={own.shareSessions} right={data.sessions.toLocaleString()} />
       <Line left={own.shareActiveDays} right={fill(own.streakDays, { n: data.activeDays })} />

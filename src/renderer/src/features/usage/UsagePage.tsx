@@ -179,7 +179,7 @@ export function UsagePage() {
           </div>
           <div className="usage-page-head">
             {renderUsageToggle({ kind: 'range', value: range, label: t('usage.range'), options: rangeOptions, onChange: (value) => setRange(value as UsageRange) })}
-            <Button size="sm" variant="secondary" icon={<Upload />} isDisabled={!stats} onPress={() => setShareOpen(true)} data-testid="usage-share-open">{own.share}</Button>
+            <Button variant="ghost" className="usage-share-open" icon={<Upload />} isDisabled={!stats} onPress={() => setShareOpen(true)} data-testid="usage-share-open">{own.share}</Button>
           </div>
         </div>
 
