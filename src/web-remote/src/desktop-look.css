@@ -1,0 +1,120 @@
+/* 会话页直接用桌面端的样式文件和字体，手机版和电脑端看起来是同一个产品。
+   字体按 unicode-range 分片，浏览器只下载页面用到的那几片。
+   只引 CSS 不引组件：类名和结构在网页版组件里照桌面端写。
+   手机上必须不同的地方（边距、触控、安全区）写在本文件末尾的 mobile 层规则里。 */
+@import '../../renderer/src/design/fonts.css';
+@import '../../renderer/src/design/reset.css';
+@import '../../renderer/src/design/base.css';
+@import '../../renderer/src/t3/layout.css';
+@import '../../renderer/src/patterns/highlighted-code.css';
+@import '../../renderer/src/ui/ui.css';
+@import '../../renderer/src/ui/Card.css';
+@import '../../renderer/src/ui/Shimmer.css';
+@import '../../renderer/src/features/session/session.css';
+@import '../../renderer/src/features/session/user-text.css';
+@import '../../renderer/src/features/session/question.css';
+@import '../../renderer/src/features/session/approval.css';
+@import '../../renderer/src/features/composer/composer.css';
+@import '../../renderer/src/t3/components/ComposerSurface.css';
+@import '../../renderer/src/t3/components/chat/ComposerFrame.css';
+@import '../../renderer/src/t3/components/chat/ComposerBanner.css';
+@import '../../renderer/src/t3/components/chat/ComposerControl.css';
+@import '../../renderer/src/t3/components/chat/ComposerControlsBar.css';
+@import '../../renderer/src/t3/components/chat/ComposerFooterControls.css';
+@import '../../renderer/src/t3/components/chat/ComposerPrimaryActions.css';
+@import '../../renderer/src/t3/components/chat/ProviderModelPicker.css';
+@import '../../renderer/src/t3/components/chat/EffortSlider.css';
+
+@layer tokens {
+  /* 桌面端这几个变量由窗口外壳（ShellV3）给，网页版没有外壳，在这里补上 */
+  :root {
+    --col-pl: var(--s-16);
+    --col-pr: var(--s-16);
+  }
+}
+
+@layer utilities {
+  /* 网页版的消息列：桌面端的 .v3-stream-inner 带了侧栏、轨道的留白，手机上只留左右 16px */
+  .rw-stream {
+    display: flex;
+    flex-direction: column;
+    padding: var(--s-16) var(--col-pr) var(--s-24) var(--col-pl);
+  }
+  .rw-stream > .v3-msg:last-child { margin-bottom: 0; }
+
+  .rw-composer {
+    flex: none;
+    width: 100%;
+    max-width: calc(var(--size-chat) + var(--col-pl) + var(--col-pr));
+    margin: 0 auto;
+    padding: 0 var(--col-pr) calc(var(--s-12) + env(safe-area-inset-bottom)) var(--col-pl);
+  }
+  .rw-composer .composer-text {
+    display: block;
+    width: 100%;
+    min-height: calc(var(--s-24) * 2);
+    max-height: 40dvh;
+    resize: none;
+    border: 0;
+    background: transparent;
+    outline: none;
+  }
+  .rw-composer .composer-text::placeholder { color: var(--fg3); }
+  .rw-composer select.rw-native-select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .rw-ctl-wrap { position: relative; display: inline-flex; min-width: 0; }
+
+  .rw-ask-list { max-height: 50dvh; overflow-y: auto; overscroll-behavior: contain; }
+
+  .rw-stream-host { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+  .rw-stream-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .rw-load-more { align-self: center; margin-bottom: var(--s-16); }
+  .rw-system-line { max-width: var(--size-chat); margin: 0 auto var(--s-16); color: var(--fg3); font-size: var(--t-footnote); text-align: center; }
+  .rw-pending { display: flex; align-items: center; gap: var(--s-8); color: var(--fg3); font-size: var(--t-footnote); }
+  .rw-jump { position: absolute; right: var(--col-pr); bottom: var(--s-12); left: auto; }
+  .rw-empty {
+    display: flex; flex-direction: column; align-items: center; gap: var(--s-8);
+    max-width: 20rem; margin: auto; padding: var(--s-48) var(--s-24); color: var(--fg3); text-align: center;
+  }
+  .rw-empty h2 { margin-top: var(--s-4); color: var(--fg); font-size: var(--t-title, 17px); font-weight: 600; }
+  .rw-empty p { font-size: var(--t-body); }
+
+  .rw-thumbs { display: flex; flex-wrap: wrap; gap: var(--s-8); }
+  .v3-bubble .rw-thumbs { margin-top: var(--s-8); }
+  .rw-thumb { display: block; width: 4.5rem; height: 4.5rem; border-radius: var(--r-md); object-fit: cover; cursor: zoom-in; background: var(--muted); }
+  .rw-thumb[data-loading] { animation: pulse 1.6s ease-in-out infinite; }
+  .rw-composer-thumbs { margin-bottom: var(--s-8); }
+  .rw-thumb-wrap { position: relative; }
+  .rw-thumb-remove {
+    position: absolute; top: -6px; right: -6px; display: flex; align-items: center; justify-content: center;
+    width: 20px; height: 20px; border-radius: 999px; background: var(--fg); color: var(--bg); cursor: pointer;
+  }
+  .rw-artifacts { display: flex; flex-wrap: wrap; gap: var(--s-8); }
+  .rw-artifacts .ui-btn__label { display: inline-flex; align-items: center; gap: var(--s-6); max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .rw-queue { display: flex; flex-direction: column; padding: var(--s-4) var(--s-8); }
+  .rw-queue-row { display: flex; align-items: center; gap: var(--s-8); min-height: var(--size-btn); font-size: var(--t-footnote); }
+  .rw-queue-kind { flex: none; color: var(--fg3); }
+  .rw-queue-kind[data-kind='steer'] { color: var(--ask-t); }
+  .rw-queue-text { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--fg); text-overflow: ellipsis; white-space: nowrap; }
+
+  .rw-range { display: flex; align-items: center; gap: var(--s-12); }
+  .rw-range input { flex: 1 1 auto; accent-color: var(--accent); }
+  .rw-ask-error { display: block; padding: 0 var(--s-16) var(--s-12); }
+  .ui-card--pad-md .rw-ask-error { padding: var(--s-8) 0 0; }
+  .rw-answer-below { display: block; padding: var(--s-8) var(--s-16) var(--s-12); }
+
+  @media (pointer: coarse) {
+    /* 手机没有键盘快捷键，隐去快捷键提示 */
+    .v3-approval-kbd { display: none; }
+    /* 悬停才出现的消息操作在触屏上常驻，手指按得到 */
+    .v3-msg.user .v3-user-actions > :is(.v3-msg-btn, .v3-time) { opacity: 1; pointer-events: auto; }
+    /* 输入框 16px 起，iOS 才不会在聚焦时放大页面 */
+    .rw-composer .composer-text { font-size: 16px; }
+  }
+}

@@ -1,6 +1,5 @@
 @import '@design/tokens.generated.css';
 @import 'katex/dist/katex.min.css';
-@import 'highlight.js/styles/github-dark.css';
 
 :root[data-theme='light'] {
   color-scheme: light;
@@ -22,9 +21,9 @@
     height: 100%;
     background: var(--bg);
     color: var(--fg);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-    font-size: 13.5px;
-    line-height: 1.55;
+    font-family: var(--font-ui);
+    font-size: var(--t-body);
+    line-height: var(--t-body-lh);
     -webkit-font-smoothing: antialiased;
     overflow: hidden;
     overscroll-behavior: none;
@@ -596,90 +595,6 @@
   font-size: 12.5px;
 }
 
-/* Prose Markdown */
-.v3w-prose {
-  font-size: 14px;
-  line-height: 1.65;
-  color: var(--fg);
-  word-break: break-word;
-}
-.v3w-prose > *:first-child { margin-top: 0; }
-.v3w-prose > *:last-child { margin-bottom: 0; }
-.v3w-prose p { margin: 0.55em 0; }
-.v3w-prose h1, .v3w-prose h2, .v3w-prose h3 {
-  margin: 0.95em 0 0.4em;
-  line-height: 1.35;
-  font-weight: 600;
-}
-.v3w-prose h1 { font-size: 1.28em; }
-.v3w-prose h2 { font-size: 1.15em; }
-.v3w-prose h3 { font-size: 1.05em; }
-.v3w-prose ul, .v3w-prose ol { margin: 0.45em 0; padding-left: 1.45em; }
-.v3w-prose li { margin: 0.22em 0; }
-.v3w-prose blockquote {
-  margin: 0.65em 0;
-  padding: 2px 12px;
-  border-left: 2px solid var(--line2);
-  color: var(--fg2);
-}
-.v3w-prose code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.87em;
-  padding: 0.1em 0.35em;
-  border-radius: 5px;
-  background: var(--code-inline-bg);
-}
-
-.rw-code-block {
-  margin: 0.7em 0;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--sunken);
-  overflow: hidden;
-}
-.rw-code-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 5px 10px;
-  font-size: 11px;
-  color: var(--fg3);
-  border-bottom: 1px solid var(--line);
-}
-.rw-code-block pre {
-  margin: 0;
-  padding: 10px 12px;
-  overflow-x: auto;
-  font-size: 12.5px;
-  line-height: 1.5;
-}
-.rw-code-block pre code {
-  background: transparent;
-  padding: 0;
-  border-radius: 0;
-  font-size: inherit;
-}
-:root[data-theme='light'] .rw-code-block pre code.hljs {
-  color: #24292f;
-}
-.rw-table-wrap {
-  overflow-x: auto;
-  margin: 0.65em 0;
-}
-.v3w-prose table {
-  border-collapse: collapse;
-  width: 100%;
-  font-size: 12.5px;
-}
-.v3w-prose th, .v3w-prose td {
-  border: 1px solid var(--line);
-  padding: 5px 9px;
-  text-align: left;
-}
-.v3w-prose th {
-  background: var(--muted);
-  font-weight: 600;
-}
 .v3w-inline-select {
   appearance: none;
   -webkit-appearance: none;
@@ -885,11 +800,6 @@
     flex-direction: column;
   }
 
-  /* 手机上正文放大一号，和气泡、输入框的 15–16px 对齐 */
-  .v3w-prose {
-    font-size: 15px;
-  }
-
   .v3w-splitter {
     display: none;
   }
@@ -945,17 +855,5 @@
     height: 4px;
     border-radius: 999px;
     background: var(--line2);
-  }
-}
-
-/* 审批卡、提问卡出现时从下往上浮入 */
-@keyframes v3w-ask-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
   }
 }

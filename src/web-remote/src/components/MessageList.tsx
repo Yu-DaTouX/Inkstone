@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import type { RemoteArtifact } from '@shared/remote-protocol'
-import { Button } from '@coss/button'
-import { cn } from '@coss/cn'
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@coss/collapsible'
-import { ArrowDown, Ban, Brain, Check, ChevronRight, FileText, LoaderCircle, X } from '@icons'
+import { AlertCircle, ArrowDown, Ban, Bot, Brain, Check, Copy, Eye, FileText, FolderOpen, Globe, ListTree, PencilLine, Search, Terminal, Wrench, X } from '@icons'
 import type { HistoryMessage, HistoryToolCall, RemoteClient } from '../api/client'
 import { MarkdownView } from './MarkdownView'
 import { BrandIcon } from './Icons'
+import { Btn, CardStatus, Chevron, Shimmer, TermSpinner, formatClock, formatDuration } from './DesktopUi'
 
 function RemoteImageThumb({
   client,
@@ -33,62 +31,138 @@ function RemoteImageThumb({
     return () => { cancelled = true }
   }, [client, sessionId, messageId, index])
 
-  const box = 'size-20 rounded-lg border object-cover sm:size-16'
-  if (failed) return <span className="text-xs text-(--fg3)">[图片加载失败]</span>
-  if (!src) return <div className={cn(box, 'animate-pulse bg-(--muted)')} />
-  return <img className={cn(box, 'cursor-zoom-in')} src={src} alt="" onClick={() => onOpen(src)} />
+  if (failed) return <span className="v3-step-note">图片加载失败</span>
+  if (!src) return <span className="rw-thumb" data-loading="" />
+  return <img className="rw-thumb" src={src} alt="" onClick={() => onOpen(src)} />
 }
 
-function deriveToolSummary(call: HistoryToolCall): string {
-  if (call.summary?.trim()) return call.summary.trim()
+// ---------- 步骤：分类、动词、目标，文案照桌面端 features/session/text.ts ----------
+
+type Category = 'command' | 'read' | 'edit' | 'create' | 'search' | 'list' | 'web' | 'agent' | 'todo' | 'other'
+
+function categoryOf(name: string): Category {
+  const n = name.toLowerCase()
+  if (n === 'bash' || n === 'shell' || n.includes('command') || n === 'exec') return 'command'
+  if (n === 'read' || n === 'read_file' || n === 'view') return 'read'
+  if (n === 'edit' || n === 'multiedit' || n === 'multi_edit' || n === 'apply_patch' || n === 'str_replace') return 'edit'
+  if (n === 'write' || n === 'write_file' || n === 'create') return 'create'
+  if (n === 'grep' || n === 'glob' || n === 'find' || n === 'search') return 'search'
+  if (n === 'ls' || n === 'list' || n === 'list_dir') return 'list'
+  if (n.startsWith('web') || n === 'fetch') return 'web'
+  if (n === 'task' || n === 'agent' || n.includes('subagent')) return 'agent'
+  if (n.includes('todo')) return 'todo'
+  return 'other'
+}
+
+const VERBS: Record<Category, [done: string, running: string, failed: string]> = {
+  command: ['运行', '正在运行', '运行失败'],
+  read: ['读取', '正在读取', '读取失败'],
+  edit: ['编辑', '正在编辑', '编辑失败'],
+  create: ['新建', '正在写入', '写入失败'],
+  search: ['搜索', '正在搜索', '搜索失败'],
+  list: ['列出', '正在列出', '列出失败'],
+  web: ['联网搜索', '正在联网搜索', '联网搜索失败'],
+  agent: ['子 Agent', '子 Agent', '子 Agent'],
+  todo: ['更新待办', '更新待办', '更新待办'],
+  other: ['', '', '']
+}
+
+function ICON({ category }: { category: Category }): ReactElement {
+  const size = 13
+  switch (category) {
+    case 'command': return <Terminal size={size} />
+    case 'read': return <Eye size={size} />
+    case 'edit':
+    case 'create': return <PencilLine size={size} />
+    case 'search': return <Search size={size} />
+    case 'list': return <FolderOpen size={size} />
+    case 'web': return <Globe size={size} />
+    case 'agent': return <Bot size={size} />
+    case 'todo': return <ListTree size={size} />
+    default: return <Wrench size={size} />
+  }
+}
+
+function pickArg(call: HistoryToolCall, keys: readonly string[]): string {
   const args = call.args
   if (!args || typeof args !== 'object') return ''
-  const pickStr = (k: string): string => (typeof args[k] === 'string' ? (args[k] as string).trim() : '')
-  const raw =
-    pickStr('command') ||
-    pickStr('path') ||
-    pickStr('file_path') ||
-    pickStr('filePath') ||
-    pickStr('url') ||
-    pickStr('query') ||
-    pickStr('pattern') ||
-    pickStr('description')
-  if (!raw) return ''
-  const single = raw.replace(/\s+/g, ' ')
-  return single.length > 72 ? `${single.slice(0, 71)}…` : single
+  for (const k of keys) {
+    const v = args[k]
+    if (typeof v === 'string' && v.trim()) return v.trim()
+  }
+  return ''
 }
 
-type StepState = 'ok' | 'run' | 'fail' | 'denied' | 'thinking'
-
-// 状态用图标表达，文字只留给读屏
-function StepIcon({ state }: { state: StepState }): ReactElement {
-  const cls = 'size-4 shrink-0'
-  if (state === 'run') return <LoaderCircle className={cn(cls, 'animate-spin text-(--run-t)')} aria-label="运行中" />
-  if (state === 'fail') return <X className={cn(cls, 'text-(--fail-t)')} aria-label="失败" />
-  if (state === 'denied') return <Ban className={cn(cls, 'text-(--fail-t)')} aria-label="已拒绝或取消" />
-  if (state === 'thinking') return <Brain className={cn(cls, 'text-(--fg3)')} aria-hidden />
-  return <Check className={cn(cls, 'text-(--ok-t)')} aria-label="完成" />
+function baseName(path: string): string {
+  const parts = path.split(/[\\/]/).filter(Boolean)
+  return parts[parts.length - 1] ?? path
 }
 
-function StepRow({ state, name, summary, children }: { state: StepState; name: string; summary?: string; children: ReactNode }): ReactElement {
-  return (
-    <Collapsible>
-      <CollapsibleTrigger className="group flex min-h-10 w-full items-center gap-2.5 px-3 text-left text-sm text-(--fg2) transition-colors hover:bg-(--hover) sm:min-h-8 sm:text-[13px]">
-        <StepIcon state={state} />
-        <span className="shrink-0 font-medium text-(--fg)">{name}</span>
-        {summary ? <span className="min-w-0 flex-1 truncate font-mono text-xs text-(--fg3)">{summary}</span> : <span className="flex-1" />}
-        <ChevronRight className="size-3.5 shrink-0 text-(--fg3) transition-transform duration-(--dur-base) group-data-[panel-open]:rotate-90" aria-hidden />
-      </CollapsibleTrigger>
-      <CollapsiblePanel>
-        <div className="max-h-72 overflow-auto border-t bg-(--sunken) px-3 py-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words text-(--fg2)">
-          {children}
-        </div>
-      </CollapsiblePanel>
-    </Collapsible>
-  )
+function stepTarget(call: HistoryToolCall, category: Category): { text: string; code: boolean } {
+  if (category === 'command') {
+    const cmd = pickArg(call, ['command', 'cmd']) || call.summary?.trim() || ''
+    return { text: cmd.replace(/\s+/g, ' '), code: true }
+  }
+  if (category === 'read' || category === 'edit' || category === 'create') {
+    const path = pickArg(call, ['path', 'file_path', 'filePath', 'file'])
+    return { text: path ? baseName(path) : call.summary?.trim() || '', code: false }
+  }
+  if (category === 'search' || category === 'list') {
+    return { text: pickArg(call, ['pattern', 'query', 'path']) || call.summary?.trim() || '', code: true }
+  }
+  if (category === 'web') return { text: pickArg(call, ['query', 'url']) || call.summary?.trim() || '', code: false }
+  return { text: call.summary?.trim() || pickArg(call, ['description', 'prompt', 'query']), code: false }
 }
 
-function ToolStep({
+type CallState = 'running' | 'ok' | 'error' | 'denied' | 'cancelled'
+
+function callState(call: HistoryToolCall): CallState {
+  if (call.cancelled) return 'cancelled'
+  if (call.denied) return 'denied'
+  if (call.status === 'running' || call.status === 'pending') return 'running'
+  if (call.status === 'error') return 'error'
+  return 'ok'
+}
+
+const SUMMARY_UNITS: Array<[Category, (n: number) => string]> = [
+  ['command', (n) => `运行 ${n} 条命令`],
+  ['read', (n) => `读取 ${n} 个文件`],
+  ['edit', (n) => `编辑 ${n} 个文件`],
+  ['create', (n) => `新建 ${n} 个文件`],
+  ['search', (n) => `搜索 ${n} 次`],
+  ['list', (n) => `列出 ${n} 次`],
+  ['web', (n) => `联网搜索 ${n} 次`],
+  ['agent', (n) => `派出 ${n} 个子 Agent`],
+  ['todo', () => '更新待办']
+]
+
+function processSummary(calls: readonly HistoryToolCall[], thinking: boolean): string {
+  const counts = new Map<Category, number>()
+  const others = new Map<string, number>()
+  for (const call of calls) {
+    const state = callState(call)
+    if (state === 'error' || state === 'denied' || state === 'cancelled') continue
+    const cat = categoryOf(call.name)
+    if (cat === 'other') others.set(call.name, (others.get(call.name) ?? 0) + 1)
+    else counts.set(cat, (counts.get(cat) ?? 0) + 1)
+  }
+  const parts = SUMMARY_UNITS.filter(([cat]) => counts.has(cat)).map(([cat, fmt]) => fmt(counts.get(cat)!))
+  for (const [name, n] of others) parts.push(n > 1 ? `调用 ${name} ${n} 次` : `调用 ${name}`)
+  if (!parts.length && thinking) parts.push('1 段思考')
+  return parts.join('、')
+}
+
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!active) return undefined
+    const id = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(id)
+  }, [active])
+  return now
+}
+
+function StepRow({
   call,
   client,
   sessionId,
@@ -101,29 +175,327 @@ function ToolStep({
   messageId: string
   onOpenImage: (url: string) => void
 }): ReactElement {
-  const running = call.status === 'running' || call.status === 'pending'
-  const state: StepState = call.denied || call.cancelled ? 'denied' : call.status === 'error' ? 'fail' : running ? 'run' : 'ok'
+  const [open, setOpen] = useState(false)
+  const category = categoryOf(call.name)
+  const state = callState(call)
+  const running = state === 'running'
+  const now = useNow(running && !!call.startedAt)
+  const [done, active, failed] = VERBS[category]
+  const label =
+    category === 'other' ? call.name : state === 'error' ? failed : running ? active : done
+  const target = stepTarget(call, category)
   return (
-    <StepRow state={state} name={call.name} summary={deriveToolSummary(call)}>
-      {call.args ? `参数:\n${JSON.stringify(call.args, null, 2)}\n\n` : ''}
-      {call.output ? `输出:\n${call.output}` : running ? '正在执行…' : '（无文本输出）'}
-      {call.images?.length ? (
-        <div className="mt-2 flex flex-wrap gap-2">
-          {call.images.map((img) => (
-            <RemoteImageThumb key={img.index} client={client} sessionId={sessionId} messageId={messageId} index={img.index} onOpen={onOpenImage} />
-          ))}
+    <div className="ui-collapsible v3-step" data-state={state} data-tool={call.name} data-depth="0">
+      <div className="ui-collapsible__head v3-step-head" data-tone="muted" data-size="compact" data-row-hover="">
+        <button type="button" className="ui-collapsible__trigger" aria-expanded={open} onClick={() => setOpen((v) => !v)} data-testid="remote-step">
+          <span className="ui-collapsible__icon" aria-hidden="true">
+            <ICON category={category} />
+          </span>
+          <span className="ui-collapsible__label">
+            <span className="v3-step-line" title={`${label} ${target.text}`.trim()}>
+              <span className="v3-step-label">
+                <Shimmer active={running}>{label}</Shimmer>
+              </span>
+              {state === 'denied' ? <Ban size={13} className="v3-step-deny" /> : null}
+              {target.text ? (
+                <span className="v3-step-target" data-code={target.code || undefined}>
+                  {target.text}
+                </span>
+              ) : null}
+              {running && call.startedAt ? <span className="v3-step-time ui-num" aria-hidden="true">{formatDuration(now - call.startedAt)}</span> : null}
+              {category === 'command' && state === 'ok' ? (
+                <span className="v3-step-state" role="img" aria-label="完成"><Check size={13} /></span>
+              ) : null}
+              {state === 'error' ? (
+                <span className="v3-step-fail" role="img" aria-label="失败"><X size={13} /></span>
+              ) : null}
+            </span>
+          </span>
+        </button>
+      </div>
+      {open ? (
+        <div className="ui-collapsible__panel v3-step-panel">
+          <div className="v3-step-detail" data-kind={category}>
+            {category === 'command' && target.text ? (
+              <section className="v3-step-sec" data-sec="command">
+                <pre className="v3-step-cmd-line"><span className="v3-step-cmd-prompt" aria-hidden>$ </span>{pickArg(call, ['command', 'cmd']) || target.text}</pre>
+              </section>
+            ) : call.args && category !== 'read' ? (
+              <section className="v3-step-sec" data-sec="args">
+                <div className="v3-step-sec-head">参数</div>
+                <pre className="v3-step-pre args">{JSON.stringify(call.args, null, 2)}</pre>
+              </section>
+            ) : null}
+            {call.output ? (
+              <section className="v3-step-sec" data-sec="output">
+                <pre className="v3-step-pre out" data-error={state === 'error' || undefined}>{call.output}</pre>
+              </section>
+            ) : state === 'ok' ? <div className="v3-step-note">没有输出</div> : null}
+            {call.images?.length ? (
+              <div className="v3-step-images">
+                {call.images.map((img) => (
+                  <RemoteImageThumb key={img.index} client={client} sessionId={sessionId} messageId={messageId} index={img.index} onOpen={onOpenImage} />
+                ))}
+              </div>
+            ) : null}
+          </div>
         </div>
       ) : null}
-    </StepRow>
+    </div>
+  )
+}
+
+function ThinkingRow({ text, live }: { text: string; live: boolean }): ReactElement {
+  const [open, setOpen] = useState(false)
+  const peek = text.replace(/\s+/g, ' ').trim()
+  return (
+    <div className="ui-collapsible v3-think v3-step" data-live={live || undefined} data-open={open || undefined} data-row="step">
+      <div className="ui-collapsible__head v3-step-head v3-think-step" data-tone="muted" data-size="compact" data-row-hover="">
+        <button type="button" className="ui-collapsible__trigger" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          <span className="ui-collapsible__icon" aria-hidden="true"><Brain size={13} /></span>
+          <span className="ui-collapsible__label">
+            <span className="v3-step-line">
+              <span className="v3-step-label"><Shimmer active={live}>思考</Shimmer></span>
+              {!open ? <span className="v3-step-target v3-think-peek">{peek}</span> : null}
+            </span>
+          </span>
+        </button>
+      </div>
+      {open ? (
+        <div className="ui-collapsible__panel v3-step-panel">
+          <div className="v3-think-body">{text}</div>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function TurnProcess({
+  msg,
+  live,
+  children
+}: {
+  msg: HistoryMessage
+  live: boolean
+  children: ReactNode
+}): ReactElement {
+  const [toggled, setToggled] = useState<boolean | null>(null)
+  const open = toggled ?? live
+  const calls = msg.toolCalls ?? []
+  const failed = calls.filter((c) => callState(c) === 'error').length
+  const starts = calls.map((c) => c.startedAt).filter((v): v is number => typeof v === 'number')
+  const now = useNow(live && starts.length > 0)
+  const elapsed = live && starts.length ? formatDuration(now - Math.min(...starts)) : null
+  return (
+    <div className="ui-collapsible v3-process" data-live={live || undefined} data-expanded={open || undefined} data-testid="remote-process">
+      <div className="ui-collapsible__head v3-process-head" data-tone="muted" data-size="compact">
+        <button type="button" className="ui-collapsible__trigger" aria-expanded={open} onClick={() => setToggled(!open)}>
+          {live ? (
+            <span className="ui-collapsible__icon" aria-hidden="true">
+              <TermSpinner />
+            </span>
+          ) : null}
+          <span className="ui-collapsible__label">
+            <span className="v3-process-line">
+              <span className="v3-process-count" data-kind="actions">{processSummary(calls, !!msg.thinking?.trim())}</span>
+              {failed ? <span className="v3-steps-stats" data-kind="failed">{failed} 个失败</span> : null}
+              {elapsed ? <span className="v3-process-count ui-num" data-kind="elapsed" aria-hidden="true">{elapsed}</span> : null}
+            </span>
+          </span>
+          <Chevron />
+        </button>
+      </div>
+      {open ? (
+        <div className="ui-collapsible__panel v3-step-panel">
+          <div className="v3-process-body" role="group" aria-label="过程">
+            <div className="v3-process-seg">
+              <section className="v3-steps" aria-label="过程">
+                <div className="v3-steps-list">{children}</div>
+              </section>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function TurnMeta({ msg }: { msg: HistoryMessage }): ReactElement | null {
+  const calls = msg.toolCalls ?? []
+  const failed = calls.filter((c) => callState(c) === 'error').length
+  const parts: Array<'think' | 'tool' | 'fail'> = []
+  if (msg.thinking?.trim()) parts.push('think')
+  for (const call of calls) {
+    const kind = callState(call) === 'error' ? 'fail' : 'tool'
+    if (kind === 'fail' || parts[parts.length - 1] !== 'tool') parts.push(kind)
+  }
+  const starts = calls.map((c) => c.startedAt).filter((v): v is number => typeof v === 'number')
+  const ends = calls.map((c) => c.endedAt).filter((v): v is number => typeof v === 'number')
+  const took = starts.length && ends.length ? formatDuration(Math.max(...ends) - Math.min(...starts)) : null
+  const model = msg.model?.trim()
+  if (!calls.length && !msg.timestamp && !model) return null
+  return (
+    <div className="v3-msg-meta v3-turn-meta" data-testid="remote-turn-meta">
+      {calls.length ? (
+        <span className="ui-bare-btn v3-operation-trigger" data-sum="">
+          <span className="v3-process-strip" aria-hidden="true">
+            {parts.map((kind, i) => (
+              <i key={i} data-kind={kind} data-part={i} />
+            ))}
+          </span>
+          <span className="v3-operation-count">{calls.length} 次操作</span>
+        </span>
+      ) : null}
+      {took ? <span className="v3-turn-receipt" data-sum="">{took}</span> : null}
+      {failed ? <span className="v3-turn-sum v3-operation-failure" data-sum="">{failed} 个失败</span> : null}
+      <i className="v3-turn-meta-gap" aria-hidden="true" />
+      {msg.timestamp ? (
+        <span className="v3-msg-meta-part">
+          <time className="v3-time ui-num" dateTime={new Date(msg.timestamp).toISOString()}>{formatClock(msg.timestamp)}</time>
+        </span>
+      ) : null}
+      {model ? <span className="v3-act-model" title={model}>{model}</span> : null}
+    </div>
+  )
+}
+
+function UserMessage({
+  msg,
+  client,
+  sessionId,
+  onOpenImage
+}: {
+  msg: HistoryMessage
+  client: RemoteClient
+  sessionId: string
+  onOpenImage: (url: string) => void
+}): ReactElement {
+  const [copied, setCopied] = useState(false)
+  const paragraphs = (msg.text ?? '').split(/\n{2,}/)
+  return (
+    <article className="v3-msg user" data-msg-id={msg.id}>
+      <div className="v3-user-body">
+        <div className="v3-bubble">
+          {msg.text ? (
+            <div className="v3-user-text" data-user-text="">
+              {paragraphs.map((p, i) => (
+                <p key={i} className="v3-user-p">{p}</p>
+              ))}
+            </div>
+          ) : null}
+          {msg.images?.length ? (
+            <div className="rw-thumbs">
+              {msg.images.map((img, i) => (
+                <RemoteImageThumb key={img.index ?? i} client={client} sessionId={sessionId} messageId={msg.id} index={img.index ?? i} onOpen={onOpenImage} />
+              ))}
+            </div>
+          ) : null}
+        </div>
+        <div className="v3-msg-meta v3-user-actions" role="toolbar" aria-label="消息操作">
+          {msg.text ? (
+            <Btn
+              variant="ghost"
+              size="sm"
+              icon
+              className="v3-msg-btn"
+              aria-label={copied ? '已复制' : '复制'}
+              onClick={() => {
+                void navigator.clipboard?.writeText(msg.text ?? '').then(() => {
+                  setCopied(true)
+                  setTimeout(() => setCopied(false), 1500)
+                })
+              }}
+            >
+              {copied ? <Check size={14} /> : <Copy size={14} />}
+            </Btn>
+          ) : null}
+          {msg.timestamp ? (
+            <time className="v3-time ui-num" dateTime={new Date(msg.timestamp).toISOString()}>{formatClock(msg.timestamp)}</time>
+          ) : null}
+        </div>
+      </div>
+    </article>
+  )
+}
+
+function AssistantMessage({
+  msg,
+  live,
+  client,
+  sessionId,
+  onOpenArtifact,
+  onOpenImage
+}: {
+  msg: HistoryMessage
+  live: boolean
+  client: RemoteClient
+  sessionId: string
+  onOpenArtifact: (artifact: RemoteArtifact) => void
+  onOpenImage: (url: string) => void
+}): ReactElement {
+  const thinking = msg.thinking?.trim()
+  const hasProcess = !!thinking || !!msg.toolCalls?.length
+  const prose = msg.text?.trim() ? (
+    <div className="v3-process-notes">
+      <div className="v3-para">
+        <MarkdownView text={msg.text} />
+      </div>
+    </div>
+  ) : null
+  const process = hasProcess ? (
+    <TurnProcess msg={msg} live={live}>
+      {thinking ? <ThinkingRow text={thinking} live={live && !msg.toolCalls?.length && !msg.text?.trim()} /> : null}
+      {msg.toolCalls?.map((call) => (
+        <StepRow key={call.id} call={call} client={client} sessionId={sessionId} messageId={msg.id} onOpenImage={onOpenImage} />
+      ))}
+    </TurnProcess>
+  ) : null
+  return (
+    <article className={`v3-msg assistant${live ? ' streaming' : ''}`} data-turn-id={msg.id} data-tail={live || undefined} data-transcript-view="concise">
+      <div className="v3-assistant-body">
+        <div className="v3-spread" data-live={live || undefined}>
+          {live ? (
+            <>
+              {process}
+              {prose}
+            </>
+          ) : (
+            <>
+              {prose}
+              {process}
+            </>
+          )}
+        </div>
+        {msg.isError && msg.errorMessage ? (
+          <div className="ui-card ui-card--pad-md" data-tone="fail" role="alert">
+            <div className="ui-card__head">
+              <CardStatus tone="fail" icon={<AlertCircle size={14} />}>出错了</CardStatus>
+            </div>
+            <div className="ui-card__body">{msg.errorMessage}</div>
+          </div>
+        ) : null}
+        {msg.artifacts?.length ? (
+          <div className="rw-artifacts">
+            {msg.artifacts.map((art) => (
+              <Btn key={art.id} size="sm" onClick={() => onOpenArtifact(art)}>
+                <FileText size={14} />
+                {art.filename}
+              </Btn>
+            ))}
+          </div>
+        ) : null}
+        {!live ? <TurnMeta msg={msg} /> : null}
+      </div>
+    </article>
   )
 }
 
 function EmptyState({ title, text }: { title: string; text: string }): ReactElement {
   return (
-    <div className="m-auto flex max-w-80 flex-col items-center gap-2 px-6 py-14 text-center text-(--fg3)">
+    <div className="rw-empty">
       <BrandIcon size={28} />
-      <h2 className="m-0 mt-1 text-[17px] font-semibold text-(--fg)">{title}</h2>
-      <p className="m-0 text-sm">{text}</p>
+      <h2>{title}</h2>
+      <p>{text}</p>
     </div>
   )
 }
@@ -178,115 +550,71 @@ export function MessageList({
 
   if (!sessionId) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div className="rw-stream-host">
         <EmptyState title="Inkstone" text="在左侧选择一个会话，或新建对话开始。" />
       </div>
     )
   }
 
+  // 运行中的那一轮：最后一条助手消息
+  let liveIndex = -1
+  if (running) {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === 'assistant') { liveIndex = i; break }
+      if (messages[i].role === 'user') break
+    }
+  }
+
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      <div
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]"
-        ref={scrollRef}
-        onScroll={onScroll}
-        data-testid="remote-message-list"
-      >
-        <div className="mx-auto flex w-full max-w-[740px] flex-col gap-4 px-4 pt-3 pb-6 sm:px-5">
+    <div className="rw-stream-host">
+      <div className="rw-stream-scroll" ref={scrollRef} onScroll={onScroll} data-testid="remote-message-list">
+        <div className="rw-stream">
           {hasMore ? (
-            <Button variant="ghost" size="sm" className="self-center text-(--fg3)" loading={loadingMore} onClick={onLoadMore}>
-              加载更早消息
-            </Button>
+            <Btn variant="ghost" size="sm" className="rw-load-more" disabled={loadingMore} onClick={onLoadMore}>
+              {loadingMore ? '正在加载…' : '加载更早消息'}
+            </Btn>
           ) : null}
 
           {messages.length === 0 ? <EmptyState title="开始新对话" text="问点什么，或在电脑上让 Agent 直接动手。" /> : null}
 
-          {messages.map((msg) => {
-            if (msg.role === 'user') {
-              return (
-                <div key={msg.id} className="flex justify-end">
-                  <div className="max-w-[88%] rounded-2xl rounded-br-md border bg-(--bubble) px-3.5 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap break-words text-(--fg) sm:max-w-[80%] sm:text-sm">
-                    {msg.text}
-                    {msg.images?.length ? (
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {msg.images.map((img, i) => (
-                          <RemoteImageThumb
-                            key={img.index ?? i}
-                            client={client}
-                            sessionId={sessionId}
-                            messageId={msg.id}
-                            index={img.index ?? i}
-                            onOpen={onOpenImage}
-                          />
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              )
-            }
+          {messages.map((msg, i) => {
+            if (msg.role === 'user') return <UserMessage key={msg.id} msg={msg} client={client} sessionId={sessionId} onOpenImage={onOpenImage} />
             if (msg.role === 'system') {
-              return msg.text ? (
-                <div key={msg.id} className="text-center text-xs text-(--fg3)">
-                  {msg.text}
-                </div>
-              ) : null
+              return msg.text ? <div key={msg.id} className="rw-system-line">{msg.text}</div> : null
             }
-            const thinking = msg.thinking?.trim()
+            if (msg.role !== 'assistant' && msg.role !== 'toolResult') return null
             return (
-              <div key={msg.id} className="flex flex-col gap-2.5">
-                {thinking || msg.toolCalls?.length ? (
-                  <div className="divide-y overflow-hidden rounded-xl border bg-(--surface)">
-                    {thinking ? (
-                      <StepRow state="thinking" name="思考" summary={`${thinking.length} 字`}>
-                        <span className="font-sans">{thinking}</span>
-                      </StepRow>
-                    ) : null}
-                    {msg.toolCalls?.map((call) => (
-                      <ToolStep key={call.id} call={call} client={client} sessionId={sessionId} messageId={msg.id} onOpenImage={onOpenImage} />
-                    ))}
-                  </div>
-                ) : null}
-                {msg.text?.trim() ? <MarkdownView text={msg.text} /> : null}
-                {msg.isError && msg.errorMessage ? (
-                  <div className="rounded-xl bg-(--fail-bg) px-3 py-2.5 text-sm text-(--fail-t)">{msg.errorMessage}</div>
-                ) : null}
-                {msg.artifacts?.length ? (
-                  <div className="flex flex-wrap gap-2">
-                    {msg.artifacts.map((art) => (
-                      <Button key={art.id} variant="outline" size="sm" className="max-w-full" onClick={() => onOpenArtifact(art)}>
-                        <FileText />
-                        <span className="truncate">{art.filename}</span>
-                      </Button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
+              <AssistantMessage
+                key={msg.id}
+                msg={msg}
+                live={i === liveIndex}
+                client={client}
+                sessionId={sessionId}
+                onOpenArtifact={onOpenArtifact}
+                onOpenImage={onOpenImage}
+              />
             )
           })}
 
-          {running ? (
-            <div className="flex items-center gap-2 text-sm text-(--fg3)" role="status">
-              <span className="relative flex size-2">
-                <span className="absolute inline-flex size-full animate-ping rounded-full bg-(--run) opacity-60" />
-                <span className="relative inline-flex size-2 rounded-full bg-(--run)" />
-              </span>
-              运行中
-            </div>
+          {running && liveIndex < 0 ? (
+            <article className="v3-msg assistant streaming" data-tail="">
+              <div className="v3-assistant-body">
+                <div className="v3-process-head rw-pending" role="status">
+                  <TermSpinner />
+                  <span className="v3-process-count">正在作答…</span>
+                </div>
+              </div>
+            </article>
           ) : null}
         </div>
       </div>
 
       {showJump ? (
-        <Button
-          variant="outline"
-          size="icon-sm"
-          className="absolute right-4 bottom-3 size-10 rounded-full shadow-e2 before:rounded-full sm:size-8"
-          aria-label="回到底部"
-          onClick={() => scrollToBottom(true)}
-        >
-          <ArrowDown />
-        </Button>
+        <div className="v3-jump rw-jump">
+          <Btn icon className="ui-btn--round v3-jump-btn" aria-label="回到底部" onClick={() => scrollToBottom(true)}>
+            <ArrowDown size={16} />
+          </Btn>
+        </div>
       ) : null}
     </div>
   )
