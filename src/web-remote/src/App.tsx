@@ -26,10 +26,12 @@ import {
   applyThemePref,
   loadActiveConnectionId,
   loadConnections,
+  loadPaneWidths,
   loadSidebarLayout,
   loadThemePref,
   saveActiveConnectionId,
   saveConnections,
+  savePaneWidths,
   saveSidebarLayout,
   saveThemePref,
   type SidebarLayoutPref,
@@ -54,6 +56,13 @@ const BOOK_POSTURE_MQ = '(horizontal-viewport-segments: 2)'
 const inBookPosture = (): boolean => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(BOOK_POSTURE_MQ).matches
 const SIDE_DEFAULT_W = 256
 const PANEL_DEFAULT_W = 380
+const SIDE_MIN_W = 200
+const PANEL_MIN_W = 280
+/** 书本姿态下折痕的位置（左半屏宽度），拿不到时按屏幕一半算 */
+const creaseX = (): number => {
+  const segs = (window as unknown as { viewport?: { segments?: Array<{ width: number }> } }).viewport?.segments
+  return segs && segs.length > 1 ? Math.round(segs[0].width) : Math.round(window.innerWidth / 2)
+}
 const MIN_CHAT_W = 360
 
 function consumeInitialPairing(): RelayPairing | null {
@@ -120,10 +129,12 @@ export function App(): ReactElement {
   const narrow = isPhoneViewport(vw, vh) && !bookPosture
   const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window !== 'undefined' ? !isPhoneViewport(window.innerWidth, window.innerHeight) || inBookPosture() : true))
   const narrowRef = useRef(narrow)
-  const [sideWidth, setSideWidth] = useState(SIDE_DEFAULT_W)
+  const [sideWidth, setSideWidth] = useState(() => Math.max(SIDE_MIN_W, loadPaneWidths().side ?? SIDE_DEFAULT_W))
+  // 书本姿态下左栏默认对齐折痕；拖离折痕后用拖出来的宽度，双击分隔条回到折痕
+  const [bookDetached, setBookDetached] = useState(false)
   const [sideHalf, setSideHalf] = useState(false)
   const [panelTab, setPanelTab] = useState<SidePanelTab | null>(null)
-  const [panelWidth, setPanelWidth] = useState(PANEL_DEFAULT_W)
+  const [panelWidth, setPanelWidth] = useState(() => Math.max(PANEL_MIN_W, loadPaneWidths().panel ?? PANEL_DEFAULT_W))
   const [panelSize, setPanelSize] = useState<PanelSizeMode>('normal')
   const [mobilePanelPct, setMobilePanelPct] = useState(50)
   const [dragging, setDragging] = useState<'left' | 'right' | null>(null)
@@ -179,6 +190,11 @@ export function App(): ReactElement {
       mq?.removeEventListener?.('change', onResize)
     }
   }, [])
+
+  // 每次进入书本姿态，左栏先对齐折痕
+  useEffect(() => {
+    if (bookPosture) setBookDetached(false)
+  }, [bookPosture])
 
   useEffect(() => {
     applyThemePref(theme)
@@ -370,23 +386,48 @@ export function App(): ReactElement {
       const total = window.innerWidth
       if (side === 'left') {
         const max = Math.floor(total * 0.65)
-        const next = Math.max(200, Math.min(max, Math.round(ev.clientX)))
+        const next = Math.max(SIDE_MIN_W, Math.min(max, Math.round(ev.clientX)))
         setSideWidth(next)
-        setSideHalf(Math.abs(next - total / 2) < 24)
+        if (bookPosture) {
+          // 拖回折痕附近就重新吸附到折痕
+          setBookDetached(Math.abs(next - creaseX()) >= 24)
+        } else {
+          setSideHalf(Math.abs(next - total / 2) < 24)
+        }
       } else {
         const max = Math.floor(total * 0.75)
-        const next = Math.max(280, Math.min(max, Math.round(total - ev.clientX)))
+        const next = Math.max(PANEL_MIN_W, Math.min(max, Math.round(total - ev.clientX)))
         setPanelWidth(next)
         setPanelSize(Math.abs(next - total / 2) < 24 ? 'half' : 'normal')
       }
     }
-    const onUp = (): void => {
+    const onUp = (ev: globalThis.PointerEvent): void => {
       setDragging(null)
+      const total = window.innerWidth
+      if (side === 'left') savePaneWidths({ side: Math.max(SIDE_MIN_W, Math.min(Math.floor(total * 0.65), Math.round(ev.clientX))) })
+      else savePaneWidths({ panel: Math.max(PANEL_MIN_W, Math.min(Math.floor(total * 0.75), Math.round(total - ev.clientX))) })
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
     }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
+  }
+
+  // 双击分隔条：书本姿态回到折痕，否则回到默认宽度
+  const resetPane = (side: 'left' | 'right') => (): void => {
+    if (side === 'left') {
+      if (bookPosture) {
+        setBookDetached(false)
+        return
+      }
+      setSideHalf(false)
+      setSideWidth(SIDE_DEFAULT_W)
+      savePaneWidths({ side: SIDE_DEFAULT_W })
+    } else {
+      setPanelSize('normal')
+      setPanelWidth(PANEL_DEFAULT_W)
+      savePaneWidths({ panel: PANEL_DEFAULT_W })
+    }
   }
 
   const toggleLeftHalf = (): void => {
@@ -582,7 +623,7 @@ export function App(): ReactElement {
     : null
 
   return (
-    <div className={`v3w-shell${dragging ? ' dragging' : ''}`} data-testid="remote-shell" data-layout={narrow ? 'phone' : 'wide'} data-book={bookPosture ? '' : undefined}>
+    <div className={`v3w-shell${dragging ? ' dragging' : ''}`} data-testid="remote-shell" data-layout={narrow ? 'phone' : 'wide'} data-book={bookPosture && !bookDetached ? '' : undefined}>
       {narrow && sidebarOpen && !sideHalf ? (
         <div className="v3w-scrim" onClick={() => setSidebarOpen(false)} />
       ) : null}
@@ -621,11 +662,15 @@ export function App(): ReactElement {
         onSwitchConnection={handleSwitchConnection}
       />
 
-      {!narrow && sidebarOpen && panelSize !== 'max' && !bookPosture ? (
+      {!narrow && sidebarOpen && panelSize !== 'max' ? (
         <div
           className={`v3w-splitter${dragging === 'left' ? ' active' : ''}`}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="左栏宽度"
           onPointerDown={startDrag('left')}
-          title="拖动调节左栏宽度"
+          onDoubleClick={resetPane('left')}
+          title={bookPosture ? '拖动调节左栏宽度，双击回到折痕' : '拖动调节左栏宽度，双击恢复默认'}
         />
       ) : null}
 
@@ -785,8 +830,12 @@ export function App(): ReactElement {
       {!narrow && panelTab && panelSize !== 'max' ? (
         <div
           className={`v3w-splitter${dragging === 'right' ? ' active' : ''}`}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="右栏宽度"
           onPointerDown={startDrag('right')}
-          title="拖动调节右栏宽度"
+          onDoubleClick={resetPane('right')}
+          title="拖动调节右栏宽度，双击恢复默认"
         />
       ) : null}
 

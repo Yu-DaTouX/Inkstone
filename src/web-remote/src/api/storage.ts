@@ -8,6 +8,26 @@ const KEY_ACTIVE_ID = 'inkstone.remote.activeId.v1'
 const KEY_THEME = 'inkstone.remote.theme'
 const KEY_LANG = 'inkstone.remote.lang'
 const KEY_SIDEBAR_LAYOUT = 'inkstone.remote.sidebarLayout.v1'
+const KEY_PANE_WIDTHS = 'inkstone.remote.paneWidths.v1'
+
+export type PaneWidths = { side?: number; panel?: number }
+
+/** 左栏、右栏拖出来的宽度（像素），下次打开沿用 */
+export function loadPaneWidths(): PaneWidths {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY_PANE_WIDTHS) ?? '{}') as Record<string, unknown>
+    const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : undefined)
+    return { side: num(raw.side), panel: num(raw.panel) }
+  } catch {
+    return {}
+  }
+}
+
+export function savePaneWidths(widths: PaneWidths): void {
+  try {
+    localStorage.setItem(KEY_PANE_WIDTHS, JSON.stringify({ ...loadPaneWidths(), ...widths }))
+  } catch {}
+}
 
 export function loadSidebarLayout(): SidebarLayoutPref {
   try {

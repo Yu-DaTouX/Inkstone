@@ -150,6 +150,16 @@
     .rw-composer .rw-ctl-wrap,
     .rw-composer .t3-ctl--sm,
     .rw-composer .t3-attach-btn { min-height: 2.75rem; min-width: 2.75rem; }
+    /* 消息流里的按钮（复制、代码块、加载更早）看起来和电脑端一样大，不撑高行和间距；
+       可点区域用透明伪元素往上下外扩到约 44px，左右只扩到不和相邻按钮重叠 */
+    .rw-stream { --size-btn: 32px; --size-btn-sm: 24px; --size-btn-xs: 20px; --size-menu-row: 32px; }
+    .rw-stream .ui-btn { min-height: 0; min-width: 0; }
+    .rw-stream .ui-collapsible__head { min-height: 0; }
+    .rw-stream :is(.ui-btn, .v3-msg-btn):not([data-pending]) { position: relative; }
+    .rw-stream :is(.ui-btn, .v3-msg-btn):not([data-pending])::before { content: ''; position: absolute; inset: -10px -4px; }
+    .rw-stream .v3-code-act + .v3-code-act { margin-left: 6px; }
+    /* 提问卡头部按钮变高后，「等你回答」和「跳过」垂直居中对齐 */
+    .v3-qhead { align-items: center; }
   }
 
   @media (pointer: coarse) {
