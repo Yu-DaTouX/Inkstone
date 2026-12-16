@@ -103,7 +103,7 @@ jobs:
           if-no-files-found: error
 
   ios:
-    runs-on: macos-26
+    runs-on: macos-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
@@ -134,6 +134,9 @@ jobs:
       - name: Build unsigned ipa
         working-directory: mobile/ios/App
         run: |
+          # Capacitor 9 要 Xcode 26；macos-latest 镜像上可能有多个 Xcode，挑最新的 26.x
+          xcode=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$xcode" ]; then sudo xcode-select -s "$xcode"; fi
           xcodebuild -version
           xcodebuild \
             -project App.xcodeproj -scheme App -configuration Release \
