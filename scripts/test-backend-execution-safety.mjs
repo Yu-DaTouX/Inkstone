@@ -69,6 +69,7 @@ for (const changed of [false, true]) {
     running: true,
     workingDirectory: cwd,
     getState: () => ({ ...target, isAgentRunning: false }),
+    noteUserMessage: () => () => {},
     hasRunningBash: () => false,
     send: async (_text, _images, _mode, _scope, generation) => {
       assert.equal(generation, 7)
@@ -131,6 +132,7 @@ const makeAgent = (id, cwd) => {
     state: { sessionId: `fixture-${++nextSession}`, cwd },
     get workingDirectory() { return cwd },
     getState() { return this.state },
+    noteUserMessage: () => () => {},
     getPendingUiCount: () => 0, hasRunningBash() { return this.bashRunning === true },
     getConn: () => ({ state: 'ready' }), setRunnerGeneration: () => {},
     queueSnapshot: () => ({ steering: [], followUp: [] }),

@@ -28,6 +28,7 @@ try {
   const selections = []
   const agent = {
     getState: () => ({ sessionId: 'pending-2', cwd: 'C:\\work\\fresh', model: { provider: 'p', id: 'm', name: 'M', input: ['text'] } }),
+    noteUserMessage: () => () => {},
     send: async (text) => {
       sent.push(text)
       return { ok: true }

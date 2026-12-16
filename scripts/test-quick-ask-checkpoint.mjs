@@ -26,6 +26,7 @@ for (const mode of ['new', 'current', 'global', 'pending', 'busy', 'disabled', '
   const agent = {
     workingDirectory: 'project', running: true, hasRunningBash: () => false,
     getState: () => ({ sessionId: target.sessionId, isStreaming: mode === 'busy' }),
+    noteUserMessage: () => () => {},
     send: async (text, images, kind, scope, generation) => {
       events.push(['send', text, generation])
       return { ok: true }

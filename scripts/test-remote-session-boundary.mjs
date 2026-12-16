@@ -45,6 +45,7 @@ try {
   const sends = []
   const agent = {
     getState: () => ({ sessionId, cwd: '/fixture/P', model: { provider: 'p', id: 'm', input: ['text'] } }),
+    noteUserMessage: () => () => {},
     hasRunningBash: () => false,
     listModels: () => listModels(),
     listThinkingLevels: () => listThinkingLevels(),

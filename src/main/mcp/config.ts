@@ -37,7 +37,7 @@ export const CUA_COMMAND = 'inkstone:cua-driver'
 export function computerServerEntry(item: Pick<McpServerConfig, 'enabled' | 'projectScope' | 'projectEnabled'> = {}): McpServerConfig {
   const { enabled, projectScope, projectEnabled } = item
   return {
-    id: WINDOWS_MCP_SERVER_ID, title: '电脑操作（Cua Driver）', command: CUA_COMMAND, transport: 'stdio',
+    id: WINDOWS_MCP_SERVER_ID, title: pick('电脑操作（Cua Driver）', 'Computer use (Cua Driver)'), command: CUA_COMMAND, transport: 'stdio',
     enabled, projectScope, projectEnabled, effect: 'external-action'
   }
 }
