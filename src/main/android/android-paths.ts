@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
 import { ANDROID_SYSTEM_IMAGE_API, type AndroidSdkStatus } from '../../shared/android-sdk'
 import { YAN_DIR } from '../paths'
 
@@ -55,6 +55,18 @@ export function installedSystemImage(root: string): string | null {
   return null
 }
 
+// 解压用 tar。Windows 上 PATH 里常先排着 Git 自带的 GNU tar：它把 C:\ 当成远程主机（"Cannot connect to C: resolve failed"），
+// 而且不认 zip；系统自带的 System32\tar.exe（bsdtar）两样都行，所以优先用它
+export function tarCommand(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, exists: (path: string) => boolean = existsSync): string {
+  if (platform !== 'win32') return 'tar'
+  const system = join(env.SystemRoot ?? env.windir ?? 'C:\\Windows', 'System32', 'tar.exe')
+  return exists(system) ? system : 'tar'
+}
+
+export function emulatorLogPath(): string {
+  return join(YAN_DIR, 'android-emulator.log')
+}
+
 export function avdHome(): string {
   if (process.env.ANDROID_AVD_HOME) return process.env.ANDROID_AVD_HOME
   return join(process.env.ANDROID_SDK_HOME ?? process.env.ANDROID_USER_HOME ?? homedir(), '.android', 'avd')
@@ -65,6 +77,22 @@ export function listAvds(): string[] {
     return readdirSync(avdHome()).filter((name) => name.endsWith('.ini')).map((name) => name.slice(0, -4)).sort()
   } catch {
     return []
+  }
+}
+
+// AVD 配置指向的系统镜像目录里没有 system.img（镜像没装、被删了，或装的是别的版本）时返回那个目录，否则返回 null。
+// 读不出配置就不下结论：交给 emulator 自己报错
+export function avdMissingImage(avd: string, root = resolveSdkRoot().root, home = avdHome()): string | null {
+  try {
+    const ini = readFileSync(join(home, `${avd}.ini`), 'utf8')
+    const avdDir = ini.match(/^path\s*=\s*(.+)$/m)?.[1]?.trim() ?? join(home, `${avd}.avd`)
+    const config = readFileSync(join(avdDir, 'config.ini'), 'utf8')
+    const sysdir = config.match(/^image\.sysdir\.1\s*=\s*(.+)$/m)?.[1]?.trim()
+    if (!sysdir) return null
+    const dir = resolve(root, sysdir)
+    return existsSync(join(dir, 'system.img')) ? null : dir
+  } catch {
+    return null
   }
 }
 
