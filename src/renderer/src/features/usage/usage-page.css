@@ -49,24 +49,9 @@
   .profile-account span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .usage-page-head { flex: none; margin-left: auto; }
 
-  .usage-page-totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-16) var(--s-24); margin: var(--s-24) 0 0; }
-  .profile-stat { min-width: 0; }
-  .profile-stat dt { color: var(--fg3); font-size: var(--t-footnote); line-height: 16px; }
-  .profile-stat dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .profile-stat .profile-stat-value { margin-top: var(--s-2); font-size: 26px; line-height: 34px; font-weight: var(--w-semibold); letter-spacing: -0.02em; }
-  .profile-stat[data-stat='tokens'] .profile-stat-value {
-    background: linear-gradient(120deg, var(--fg) 45%, color-mix(in oklab, var(--accent) 70%, var(--fg)));
-    background-clip: text;
-    color: transparent;
-  }
-  .profile-stat-meta { color: var(--fg3); font-size: var(--t-caption); line-height: 16px; }
-
   /* Sections: whitespace and one hairline instead of cards */
   .profile-section { margin-top: var(--s-24); padding-top: var(--s-20); border-top: var(--hair, 1px) solid var(--line); }
   .profile-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-6) var(--s-12); min-height: 28px; margin-bottom: var(--s-12); }
-
-  .usage-page-chart { display: flex; flex-direction: column; min-width: 0; }
-  .usage-page-chart .ui-area-chart__plot { aspect-ratio: auto; height: 160px; }
 
   /* Activity grid: columns shrink with the track and the component drops old weeks, so it never scrolls */
   .profile-heat-grid {
@@ -166,6 +151,15 @@
   .usage-page-legend span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .usage-page-legend b { color: var(--fg3); font-weight: var(--w-regular); }
 
+  /* Token parts take their colors from --mix-* set in usage-styles.css. */
+  [data-part='cr'] { --tone: var(--mix-cr); }
+  [data-part='i'] { --tone: var(--mix-i); }
+  [data-part='cw'] { --tone: var(--mix-cw); }
+  [data-part='o'] { --tone: var(--mix-o); }
+
+  .usage-page-breakdown[data-dimension='model'] .usage-page-row { grid-template-columns: 2rem minmax(0, 1fr) 5.5rem 4.5rem 4.5rem 4.5rem; }
+  .usage-page-breakdown[data-dimension='model'] .usage-page-row > :nth-child(4) { color: var(--fg2); }
+
   .usage-page-rows { margin: 0; padding: 0; list-style: none; }
   .usage-page-row { display: grid; grid-template-columns: 2rem minmax(0, 1fr) 6rem 4rem 5rem; align-items: center; column-gap: var(--s-12); padding: var(--s-10) 0; border-top: var(--hair, 1px) solid var(--line); text-align: right; font-size: var(--t-body); }
   .usage-page-row:not([data-head]) { transition: background-color var(--dur-quick) var(--ease); }
@@ -220,8 +214,5 @@
     .usage-page-breakdown[data-dimension='day'] .usage-page-row { grid-template-columns: 1.5rem minmax(0, 1fr) 5rem; }
     .usage-page-breakdown[data-dimension='day'] .usage-page-row > :nth-child(3) { display: none; }
     .usage-page-breakdown[data-dimension='day'] .usage-page-row > :nth-child(4) { display: block; }
-  }
-  @container usage-page (max-width: 480px) {
-    .usage-page-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
 }

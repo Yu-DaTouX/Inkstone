@@ -1,20 +1,25 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
 import { useI18n, useT, type MessageKey } from '../../i18n'
 import { compactNumber, shareText, useMoney, useUsageStatsState } from './UsageOverview'
-import { tokenBreakdownOf, type UsageRange, type UsageStatsView } from '../../../../shared/usage-stats'
+import { type UsageRange, type UsageStatsView } from '../../../../shared/usage-stats'
 import type { ModelInfo } from '../../../../shared/ipc'
 import { renderUsageToggle } from '../../patterns/UsagePattern'
 import { providerFavicon } from '../../patterns/provider-favicon'
 import { useStore } from '../../state/store'
 import { refreshGithubAccount, useGithubAccount } from '../../state/github-account'
-import { AreaChart, Avatar, Button, Notice } from '../../ui'
+import { Avatar, Button, Notice } from '../../ui'
 import { settingsText } from '../settings/settings-text'
-import { peakHourText, type UsageDimension } from '../settings/usage/usage-model'
-import { providerOf, tokenMillions, usageChartData, usageDayRows, usageModelRows } from './usage-page-data'
+import { peakHourText, usageModelName, type UsageDimension } from '../settings/usage/usage-model'
+import { providerOf, tokenMillions, usageDayRows, usageModelRows } from './usage-page-data'
 import { contributionGrid, hourProfile, recentWeeks, usageStreaks, weeksThatFit, type DayPeriod } from './profile-data'
 import { fill, profileText, type ProfileText } from './profile-text'
 import { UsageCurrency } from './UsageCurrency'
+import { cacheHitRate } from '../../../../shared/usage-stats'
+import { CleanModelDialog, CleanOverview, type CleanMetric } from './CleanUsage'
+import { ShareDialog } from './CleanShare'
+import { Upload } from '../../ui/icons'
 import './usage-page.css'
+import './usage-styles.css'
 
 const GROUP_KEYS = new Set(['openai-codex', 'anthropic', 'google'])
 const PALETTE = 4
@@ -25,9 +30,7 @@ const HEAT_WEEKS = 53
 // Keep in sync with --cell-gap in usage-page.css.
 const HEAT_GAP = 3
 const HEAT_MIN_CELL = 9
-const UsageChart = memo(AreaChart)
 
-type TrendMetric = 'tokens' | 'cost'
 
 const PERIOD_LABEL: Record<DayPeriod, keyof ProfileText> = {
   night: 'periodNight',
@@ -63,24 +66,17 @@ export function UsagePage() {
   useEffect(() => {
     if (useStore.getState().authProviders.length === 0) void loadAuthProviders()
   }, [loadAuthProviders])
+  const [cleanMetric, setCleanMetric] = useState<CleanMetric>('tokens')
+  const [detailKey, setDetailKey] = useState<string | null>(null)
+  const [shareOpen, setShareOpen] = useState(false)
   const [range, setRange] = useState<UsageRange>('all')
   const [dimension, setDimension] = useState<UsageDimension>('model')
-  const [metric, setMetric] = useState<TrendMetric>('tokens')
   const { stats, failed, retry } = useUsageStatsState(range)
   const entries = stats?.models ?? EMPTY_ENTRIES
   const heat = stats?.heat ?? EMPTY_HEAT
   const showModels = dimension === 'model' && entries.length > 0
   const models = useStore((s) => entries.length > 0 ? s.models : EMPTY_MODELS)
   const money = useMoney()
-  const split = stats ? tokenBreakdownOf(stats) : null
-  const hasCost = !!stats && stats.cost > 0 && heat.some((day) => (day.cost ?? 0) > 0)
-  const shownMetric: TrendMetric = hasCost ? metric : 'tokens'
-
-  const { points: chartPoints, axisLabels } = useMemo(
-    () => usageChartData(heat, range, shownMetric === 'cost' ? money : undefined),
-    [heat, range, shownMetric, money]
-  )
-  const formatTrend = useMemo(() => shownMetric === 'cost' ? (cents: number) => money(cents / 100, true) : tokenMillions, [shownMetric, money])
   const streaks = useMemo(() => usageStreaks(heat), [heat])
   const grid = useMemo(() => contributionGrid(heat), [heat])
   const hours = useMemo(() => hourProfile(stats?.hours), [stats?.hours])
@@ -133,31 +129,17 @@ export function UsagePage() {
   const shareTotal = providers.listed.reduce((sum, item) => sum + item.tokens, 0) + providers.rest
 
   const allModelRows = useMemo(() => entries.length ? usageModelRows(entries, models) : [], [entries, models])
+  const shareModelLabel = useCallback((key: string, source: string) => usageModelName({ key, sources: [source] }, models), [models])
   const modelRows = showModels ? allModelRows : []
   const dayRows = useMemo(() => usageDayRows(heat, range), [heat, range])
   const rows = dimension === 'day' ? dayRows : modelRows
 
   const name = profileName?.trim() || github?.login || stats?.userName?.trim() || own.localUser
+  const rangeOptions = [{ value: '7d', label: t('usage.days', { n: 7 }) }, { value: '30d', label: t('usage.days', { n: 30 }) }, { value: 'all', label: t('usage.all') }]
+  const rangeLabel = range === '7d' ? own.shareLast7 : range === '30d' ? own.shareLast30 : own.shareAllTime
   const systemUser = stats?.userName?.trim()
   const favorite = allModelRows[0]?.label
   const accounts = authProviders.filter((info) => info.status === 'ready')
-  const subShare = stats && split && stats.tokens > 0 && split.subagents > 0 ? split.subagents / stats.tokens : 0
-  const splitTitle = stats && split
-    ? [`${own.mainSessions} ${split.main.toLocaleString()}`, `${own.subagents} ${split.subagents.toLocaleString()}`].join(' · ')
-    : undefined
-
-  const totals: Array<{ key: string; label: string; value: string; meta?: string; title?: string }> = [
-    {
-      key: 'tokens',
-      label: 'Token',
-      value: stats ? compactNumber(stats.tokens) : '—',
-      meta: stats ? [stats.cost > 0 ? money(stats.cost) : '', subShare > 0 ? fill(own.subagentShare, { share: shareText(subShare) }) : ''].filter(Boolean).join(' · ') : undefined,
-      title: splitTitle ? `${t('usage.tokensHint')}\n${splitTitle}` : t('usage.tokensHint')
-    },
-    { key: 'messages', label: t('usage.messages'), value: stats ? compactNumber(stats.messages) : '—', meta: stats ? `${stats.sessions.toLocaleString()} ${t('usage.sessions')}` : undefined },
-    { key: 'days', label: t('usage.activeDays'), value: stats?.activeDays.toString() ?? '—' },
-    { key: 'streak', label: own.streak, value: stats ? fill(own.streakDays, { n: streaks.current }) : '—', meta: stats ? fill(own.streakLongest, { n: streaks.longest }) : undefined }
-  ]
 
   const monthNames = own.months.split(',')
   const weekdayNames = own.weekdays.split(',')
@@ -196,19 +178,11 @@ export function UsagePage() {
             )}
           </div>
           <div className="usage-page-head">
-            {renderUsageToggle({ kind: 'range', value: range, label: t('usage.range'), options: [{ value: '7d', label: t('usage.days', { n: 7 }) }, { value: '30d', label: t('usage.days', { n: 30 }) }, { value: 'all', label: t('usage.all') }], onChange: (value) => setRange(value as UsageRange) })}
+            {renderUsageToggle({ kind: 'range', value: range, label: t('usage.range'), options: rangeOptions, onChange: (value) => setRange(value as UsageRange) })}
+            <Button variant="ghost" className="usage-share-open" icon={<Upload />} isDisabled={!stats} onPress={() => setShareOpen(true)} data-testid="usage-share-open">{own.share}</Button>
           </div>
         </div>
 
-        <dl className="usage-page-totals">
-          {totals.map((item) => (
-            <div key={item.key} className="profile-stat" data-stat={item.key} title={item.title}>
-              <dt>{item.label}</dt>
-              <dd className="profile-stat-value ui-num" data-testid={item.key === 'tokens' ? 'usage-page-tokens' : undefined}>{item.value}</dd>
-              <dd className="profile-stat-meta ui-meta-num">{item.meta || '\u00a0'}</dd>
-            </div>
-          ))}
-        </dl>
       </header>
 
       {failed && !stats ? (
@@ -217,15 +191,24 @@ export function UsagePage() {
         </Notice>
       ) : null}
 
-      <section className="profile-section usage-page-chart profile-rise" style={{ '--i': 1 } as CSSProperties}>
-        <div className="profile-section-head">
-          <h2>{shownMetric === 'cost' ? own.dailyCost : own.dailyTokens}</h2>
-          {hasCost ? renderUsageToggle({ kind: 'range', value: shownMetric, label: own.trendMetric, options: [{ value: 'tokens', label: 'Token' }, { value: 'cost', label: t('usage.cost') }], onChange: (value) => setMetric(value as TrendMetric), testId: 'profile-trend-metric' }) : null}
-        </div>
-        <UsageChart points={chartPoints} formatValue={formatTrend} axisLabels={axisLabels} aria-label={shownMetric === 'cost' ? own.dailyCost : own.dailyTokens} />
-      </section>
+      {stats ? (
+        <CleanOverview
+          days={stats.days}
+          parts={stats.parts}
+          tokens={stats.tokens}
+          cost={stats.cost}
+          sessions={stats.sessions}
+          providers={providers.listed}
+          providerName={providerName}
+          providerTone={(provider) => `var(--data-${providerTone(provider)})`}
+          own={own}
+          money={money}
+          metric={cleanMetric}
+          setMetric={setCleanMetric}
+        />
+      ) : null}
 
-      <section className="profile-section profile-heat profile-rise" style={{ '--i': 2 } as CSSProperties} data-testid="profile-activity">
+      <section className="profile-section profile-heat profile-rise" style={{ '--i': 3 } as CSSProperties} data-testid="profile-activity">
         <div className="profile-section-head">
           <h2>{own.activity}</h2>
         </div>
@@ -310,7 +293,7 @@ export function UsagePage() {
         </div>
       </section>
 
-      <section className="profile-section usage-page-breakdown profile-rise" style={{ '--i': 3 } as CSSProperties} data-testid="v3-usage-breakdown" data-dimension={dimension}>
+      <section className="profile-section usage-page-breakdown profile-rise" style={{ '--i': 4 } as CSSProperties} data-testid="v3-usage-breakdown" data-dimension={dimension}>
         <div className="profile-section-head usage-page-controls">
           <h2>{text.groupUsageBreakdown}</h2>
           {renderUsageToggle({ kind: 'range', value: dimension, label: text.usageDimension, options: [{ value: 'model', label: text.usageByModel }, { value: 'day', label: text.usageByDay }], onChange: (value) => setDimension(value as UsageDimension) })}
@@ -344,13 +327,15 @@ export function UsagePage() {
               <span role="columnheader">#</span>
               <span role="columnheader">{dimension === 'day' ? text.usageByDay : text.usageByModel}</span>
               {dimension === 'day' ? null : <span role="columnheader">{t('usage.cost')}</span>}
-              <span role="columnheader">%</span>
+              {dimension === 'day' ? null : <span role="columnheader">{own.colHitRate}</span>}
+              {dimension === 'day' ? null : <span role="columnheader">{own.colOutput}</span>}
+              {dimension === 'day' ? <span role="columnheader">%</span> : null}
               <span role="columnheader">Token</span>
             </li>
             {rows.map((row, i) => {
               const icon = row.provider ? providerFavicon(row.provider) : null
               return (
-                <li key={row.key} className="usage-page-row" role="row" title={row.title || row.key} style={{ '--tone': row.provider === null ? 'var(--fg3)' : `var(--data-${providerTone(row.provider)})` } as CSSProperties}>
+                <li key={row.key} className="usage-page-row" role="row" title={row.title || row.key} data-clickable={dimension === 'model' ? 'true' : undefined} onClick={dimension === 'model' ? () => setDetailKey(row.key) : undefined} style={{ '--tone': row.provider === null ? 'var(--fg3)' : `var(--data-${providerTone(row.provider)})` } as CSSProperties}>
                   <span className="ui-meta-num" role="cell">{i + 1}</span>
                   <span className="usage-page-row-name" role="cell">
                     <span className="usage-page-row-label">
@@ -360,7 +345,9 @@ export function UsagePage() {
                     <span className="usage-page-row-bar" style={{ width: `${Math.max(2, row.ratio * 100)}%` }} aria-hidden="true" />
                   </span>
                   {dimension === 'day' ? null : <span className="ui-num" role="cell">{row.cost != null && (row.cost > 0 || row.free) ? money(row.cost) : '—'}</span>}
-                  <span className="ui-meta-num" role="cell">{row.value > 0 ? shareText(row.share) : ''}</span>
+                  {dimension === 'day' ? null : <span className="ui-meta-num" role="cell">{(() => { const hit = cacheHitRate(entries.find((e) => e.key === row.key)?.parts); return hit === null ? '—' : shareText(hit) })()}</span>}
+                  {dimension === 'day' ? null : <span className="ui-num" role="cell">{(() => { const p = entries.find((e) => e.key === row.key)?.parts; return p ? compactNumber(p.o) : '—' })()}</span>}
+                  {dimension === 'day' ? <span className="ui-meta-num" role="cell">{row.value > 0 ? shareText(row.share) : ''}</span> : null}
                   <span className="ui-num" role="cell">{compactNumber(row.value)}</span>
                 </li>
               )
@@ -373,6 +360,53 @@ export function UsagePage() {
       <div className="profile-section profile-rise" style={{ '--i': 4 } as CSSProperties}>
         <UsageCurrency text={text} />
       </div>
+      {shareOpen && stats ? (
+        <ShareDialog
+          data={{
+            name,
+            login: github?.login ?? null,
+            avatarUrl: github?.avatarUrl,
+            rangeLabel,
+            rangeKey: range === 'all' ? 'all' : `last ${range}`,
+            tokens: stats.tokens,
+            cost: stats.cost,
+            savings: stats.parts?.sv ?? 0,
+            sessions: stats.sessions,
+            activeDays: stats.activeDays,
+            hitRate: stats.parts ? cacheHitRate(stats.parts) : null,
+            models: allModelRows.map((row) => ({ key: row.key, label: row.label, tokens: row.value, cost: row.cost }))
+          }}
+          own={own}
+          money={money}
+          range={range}
+          rangeOptions={rangeOptions}
+          rangeLabel={rangeLabel}
+          onRange={(value) => setRange(value as UsageRange)}
+          days={stats.days}
+          modelLabel={shareModelLabel}
+          onClose={() => setShareOpen(false)}
+        />
+      ) : null}
+      {detailKey ? (() => {
+        const entry = entries.find((item) => item.key === detailKey)
+        const row = allModelRows.find((item) => item.key === detailKey)
+        if (!entry) return null
+        const provider = providerOf(entry.sources)
+        return (
+          <CleanModelDialog
+            entry={entry}
+            name={row?.label ?? entry.key}
+            providerName={providerName(provider)}
+            tone={`var(--data-${providerTone(provider)})`}
+            totalCost={stats?.cost ?? 0}
+            days={stats?.days}
+            own={own}
+            money={money}
+            metric={cleanMetric}
+            onClose={() => setDetailKey(null)}
+          />
+        )
+      })() : null}
     </div>
   )
 }

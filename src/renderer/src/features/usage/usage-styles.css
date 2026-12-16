@@ -1,0 +1,211 @@
+/* 个人主页的用量：干净克制的布局，盖在 usage-page.css 的基础样式上。 */
+@layer features {
+  .usage-page.profile-page {
+    --mix-cr: color-mix(in oklab, var(--fg) 24%, transparent);
+    --mix-i: color-mix(in oklab, var(--fg) 52%, transparent);
+    --mix-cw: color-mix(in oklab, var(--fg) 72%, transparent);
+    --mix-o: var(--fg);
+    display: flex;
+    flex-direction: column;
+  }
+  .usage-page.profile-page > * { width: 100%; }
+  .usage-page.profile-page .profile-heat { order: 5; }
+  .usage-page.profile-page > .profile-section:last-child { order: 6; }
+  .usage-page.profile-page h2 { font-size: 15px; font-weight: var(--w-semibold); }
+  .usage-page.profile-page .profile-section { margin-top: var(--s-32); padding-top: 0; border-top: 0; }
+  .usage-page.profile-page .usage-page-row[data-clickable='true'] { cursor: pointer; }
+  .usage-page.profile-page .usage-page-row-bar { height: 2px; max-width: 60%; }
+  .usage-page.profile-page .usage-page-share { height: 4px; }
+
+  .clean-overview { margin-top: var(--s-24); }
+  .clean-bar { display: flex; justify-content: flex-end; gap: var(--s-8); margin-bottom: var(--s-16); }
+  .clean-hero { display: grid; grid-template-columns: minmax(0, 20rem) minmax(0, 1fr); gap: var(--s-32); align-items: start; }
+  .clean-lead { display: flex; flex-direction: column; min-width: 0; }
+  .clean-big { font-size: 44px; line-height: 52px; font-weight: var(--w-semibold); letter-spacing: -0.025em; }
+  .clean-sub { color: var(--fg2); font-size: var(--t-footnote); }
+  .clean-sources { display: flex; flex-direction: column; gap: var(--s-16); margin: var(--s-24) 0 0; padding: 0; list-style: none; }
+  .clean-sources li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s-12); row-gap: 2px; align-items: baseline; }
+  .clean-source-name { display: flex; align-items: center; gap: var(--s-6); min-width: 0; font-size: var(--t-body); }
+  .clean-source-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .clean-source-name img { width: 15px; height: 15px; border-radius: var(--r-xs); }
+  .clean-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tone); }
+  .clean-sources b { font-size: var(--t-body); font-weight: var(--w-medium, 500); }
+  .clean-source-meta { grid-column: 1 / -1; color: var(--fg3); font-size: var(--t-footnote); }
+
+  .clean-trend { min-width: 0; }
+  .clean-trend-head { margin-bottom: var(--s-12); }
+  .clean-chart { --axis: 3.25rem; position: relative; }
+  .clean-chart-plot { position: relative; height: var(--chart-h, 220px); margin-left: var(--axis); }
+  .clean-chart-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .clean-chart-tick { position: absolute; left: 0; right: 0; bottom: calc(var(--f) * 100%); border-top: 1px solid color-mix(in oklab, var(--fg) 8%, transparent); }
+  .clean-chart-tick b { position: absolute; right: calc(100% + var(--s-8)); top: -8px; color: var(--fg3); font-size: var(--t-caption); font-weight: var(--w-regular); line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .clean-chart-area { fill: color-mix(in oklab, var(--tone) 12%, transparent); }
+  .clean-chart-plot svg[data-stacked] .clean-chart-area { fill: color-mix(in oklab, var(--tone) 16%, var(--surface-0)); }
+  .clean-chart-line { fill: none; stroke: var(--tone); stroke-width: 1.5; stroke-linejoin: round; }
+  .clean-chart-rule { stroke: color-mix(in oklab, var(--fg) 28%, transparent); stroke-width: 1; stroke-dasharray: 3 3; }
+  .clean-chart-dots i { position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: var(--surface-0); box-shadow: inset 0 0 0 2px var(--tone); }
+  .clean-chart-hits { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(var(--count), minmax(0, 1fr)); margin: 0 calc(-50% / (var(--count) - 1)); }
+  .clean-chart-hits button { all: unset; cursor: pointer; }
+  .clean-chart-hits button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .clean-chart-axis { position: relative; height: 20px; margin-left: var(--axis); color: var(--fg3); font-size: var(--t-caption); letter-spacing: 0.02em; }
+  .clean-chart-axis span { position: absolute; top: var(--s-6); transform: translateX(-50%); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .clean-chart-axis span[data-edge='start'] { transform: none; }
+  .clean-chart-axis span[data-edge='end'] { transform: translateX(-100%); }
+  .clean-readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-4) var(--s-16); margin: var(--s-12) 0 0 var(--axis, 3.25rem); padding-top: var(--s-10); border-top: 1px solid var(--line); color: var(--fg3); font-size: var(--t-footnote); }
+  .clean-readout b { color: var(--fg); font-weight: var(--w-semibold); }
+  .clean-readout-title { color: var(--fg); font-weight: var(--w-semibold); }
+  .clean-readout-title em { margin-left: var(--s-6); color: var(--fg3); font-style: normal; font-weight: var(--w-regular); }
+  .clean-change { margin-left: auto; }
+  .clean-change[data-dir='up'] { color: var(--fail-t); }
+  .clean-change[data-dir='down'] { color: var(--ok-t); }
+
+  .clean-block { margin-top: var(--s-32); }
+  .clean-totals { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s-16); margin: var(--s-12) 0 0; }
+  .clean-totals dt { color: var(--fg2); font-size: var(--t-footnote); }
+  .clean-totals dd { margin: var(--s-4) 0 0; font-size: 20px; line-height: 26px; font-weight: var(--w-medium, 500); }
+  .clean-types { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-32); margin-top: var(--s-24); }
+  .clean-type { min-width: 0; }
+  .clean-type-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-8); }
+  .clean-type-head h3 { margin: 0; font-size: 15px; font-weight: var(--w-semibold); }
+  .clean-type-head span { color: var(--fg2); font-size: var(--t-footnote); }
+  .clean-type-bar { display: flex; gap: 2px; height: 8px; margin-top: var(--s-12); }
+  .clean-type-bar i { min-width: 4px; border-radius: var(--r-full); background: var(--tone); transform-origin: left; animation: profile-grow-x var(--dur-slow) var(--ease-glide) both; }
+  .clean-type-legend { display: flex; flex-wrap: wrap; gap: var(--s-4) var(--s-16); margin: var(--s-10) 0 0; padding: 0; list-style: none; color: var(--fg2); font-size: var(--t-footnote); }
+  .clean-type-legend li { display: inline-flex; align-items: center; gap: var(--s-6); }
+  .clean-type-legend i { width: 8px; height: 8px; border-radius: 2px; background: var(--tone); }
+  .clean-type [data-part='cr'] { --tone: color-mix(in oklab, var(--fg) 16%, transparent); }
+  .clean-type [data-part='i'] { --tone: color-mix(in oklab, var(--fg) 38%, transparent); }
+  .clean-type [data-part='cw'] { --tone: color-mix(in oklab, var(--fg) 62%, transparent); }
+  .clean-type [data-part='o'] { --tone: color-mix(in oklab, var(--fg) 88%, transparent); }
+  .clean-type [data-part='x'] { --tone: var(--alpha-1); }
+  .clean-type-legend b { color: var(--fg); font-weight: var(--w-medium, 500); }
+
+  .clean-modal { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: var(--s-24); background: color-mix(in oklab, var(--surface-0) 55%, transparent); backdrop-filter: blur(10px); animation: clean-fade var(--dur-base) var(--ease) both; }
+  .clean-modal-card { position: relative; width: min(100%, 46rem); max-height: 100%; overflow: auto; padding: var(--s-24) var(--s-24) var(--s-20); border-radius: 18px; background: var(--surface-raised); box-shadow: 0 0 0 1px var(--line), 0 24px 60px -16px rgb(0 0 0 / 0.35); animation: clean-pop var(--dur-sheet) var(--ease-glide) both; }
+  .clean-modal-close { position: absolute; top: var(--s-12); right: var(--s-12); }
+  .clean-modal-head h2 { display: flex; align-items: center; gap: var(--s-8); margin: 0; font-size: 20px !important; }
+  .clean-modal-head h2 img { width: 20px; height: 20px; border-radius: var(--r-xs); }
+  .clean-modal-head p { margin: var(--s-4) 0 0; color: var(--fg2); font-size: var(--t-footnote); }
+  .clean-modal-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-16); margin: var(--s-20) 0 var(--s-20); }
+  .clean-modal-stats dt { color: var(--fg2); font-size: var(--t-footnote); }
+  .clean-modal-stats dd { margin: var(--s-2) 0 0; font-size: 26px; line-height: 32px; font-weight: var(--w-semibold); letter-spacing: -0.02em; }
+  @keyframes clean-fade { from { opacity: 0; } }
+  @keyframes clean-pop { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+
+  @container usage-page (max-width: 720px) {
+    .clean-hero, .clean-types { grid-template-columns: minmax(0, 1fr); }
+    .clean-totals { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+}
+
+/* 分享：超市小票、终端名片 */
+@layer features {
+  .usage-page.profile-page .usage-page-head { display: flex; align-items: center; gap: var(--s-8); }
+  /* 分享按钮做成和旁边分段控件一样的底槽：同高、同圆角、同一圈内描边和底色。 */
+  .usage-page-head .usage-share-open { height: var(--size-btn); padding: 0 var(--s-10); border: 0; background: var(--muted); box-shadow: inset 0 0 0 1px var(--line); font-weight: var(--w-regular); }
+  @media (hover: hover) {
+    .usage-page-head .usage-share-open:hover:not([data-disabled]) { background: color-mix(in oklab, var(--muted) 94%, var(--fg)); }
+  }
+  .share-dialog { display: grid; grid-template-columns: minmax(0, 1fr) 17rem; gap: var(--s-24); width: min(100%, 62rem); padding: var(--s-20); }
+  /* 预览区不透明，背后的页面不再透出来；卡片由 useFit 等比缩放后居中，不会越界。 */
+  .share-stage { display: grid; place-items: center; min-width: 0; min-height: 34rem; overflow: hidden; padding: var(--s-24); border-radius: 14px; background: color-mix(in oklab, var(--surface-0) 94%, var(--fg)); }
+  .share-fit { position: relative; flex: none; }
+  .share-art { position: absolute; top: 0; left: 0; width: max-content; padding: 18px; transform-origin: 0 0; }
+  @media (max-width: 760px) {
+    .share-dialog { grid-template-columns: minmax(0, 1fr); }
+    .share-stage { min-height: 0; }
+  }
+  .share-side { display: flex; flex-direction: column; gap: var(--s-16); padding-top: var(--s-8); }
+  .share-side h2 { margin: 0; font-size: 20px; font-weight: var(--w-semibold); }
+  .share-side-note { margin: calc(var(--s-12) * -1) 0 0; color: var(--fg2); font-size: var(--t-footnote); line-height: 1.5; }
+  .share-field { display: flex; flex-direction: column; gap: var(--s-6); }
+  .share-field > span { color: var(--fg2); font-size: var(--t-footnote); }
+  .share-switch { display: flex; flex-direction: column; gap: var(--s-4); }
+  .share-accent { display: flex; align-items: center; gap: var(--s-8); }
+  .share-hint { color: var(--fg3); font-size: var(--t-caption); line-height: 1.45; }
+  .share-switch small { padding-left: 42px; color: var(--fg3); font-size: var(--t-caption); line-height: 1.45; }
+  .share-actions { display: flex; flex-direction: column; gap: var(--s-8); margin-top: auto; }
+
+  /* 小票：热敏纸、等宽字、上下锯齿边。 */
+  .share-receipt {
+    --paper: light-dark(oklch(0.995 0.004 85), oklch(0.27 0.006 85));
+    --ink: light-dark(oklch(0.26 0.01 85), oklch(0.92 0.01 85));
+    --tooth: 7px;
+    position: relative;
+    width: 300px;
+    padding: 26px 22px 24px;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 19px;
+    -webkit-mask:
+      conic-gradient(from 135deg at 50% 0, #000 90deg, transparent 0) top / calc(var(--tooth) * 2) var(--tooth) repeat-x,
+      linear-gradient(#000 0 0) center / 100% calc(100% - var(--tooth) * 2 + 2px) no-repeat,
+      conic-gradient(from -45deg at 50% 100%, #000 90deg, transparent 0) bottom / calc(var(--tooth) * 2) var(--tooth) repeat-x;
+  }
+  .share-stage[data-look='receipt'] .share-art { filter: drop-shadow(0 10px 16px rgb(0 0 0 / 0.14)); }
+  .share-receipt header { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-bottom: 10px; text-align: center; }
+  .share-receipt-shop { font-size: 16px; letter-spacing: 0.12em; }
+  .share-receipt header span { font-size: 11px; letter-spacing: 0.18em; opacity: 0.7; }
+  .share-rule { height: 0; margin: 9px 0; border-top: 1px dashed color-mix(in oklab, var(--ink) 55%, transparent); }
+  .share-rule-double { border-top: 3px double color-mix(in oklab, var(--ink) 70%, transparent); }
+  .share-line { display: flex; justify-content: space-between; gap: 12px; }
+  .share-line span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .share-line b { flex: none; display: flex; gap: 10px; font-weight: 400; font-variant-numeric: tabular-nums; }
+  /* 品名表：品名列自适应收缩，Token 和金额列按最长的值定宽，右对齐到同一条边，金额再长也不越界。 */
+  .share-items { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
+  .share-items[data-cost] { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .share-items-row { display: contents; }
+  .share-items [data-col] { min-width: 0; white-space: nowrap; }
+  /* 每个模型只占一行，品名放不下时在末尾截成省略号。 */
+  .share-items [data-col='name'] { overflow: hidden; text-overflow: ellipsis; }
+  .share-items [data-col='tokens'], .share-items [data-col='cost'] { text-align: right; font-variant-numeric: tabular-nums; }
+  .share-items-head { opacity: 0.6; font-size: 11px; }
+  .share-line[data-strong] { font-size: 14px; line-height: 22px; }
+  .share-line[data-strong] b { font-weight: 700; }
+  .share-barcode { display: block; width: 100%; height: 40px; margin-top: 12px; fill: var(--ink); }
+  .share-receipt-code { display: flex; justify-content: center; margin-top: 14px; }
+  /* 码始终深色印在浅底上，深色主题下也好扫。 */
+  .share-receipt-qr { align-self: center; padding: 6px !important; border: 0 !important; border-radius: 4px !important; background: oklch(0.985 0.003 85) !important; box-shadow: none !important; color: oklch(0.2 0.005 60) !important; }
+  .share-serial { margin: 4px 0 0; text-align: center; font-size: 10px; letter-spacing: 0.2em; opacity: 0.7; }
+  .share-thanks { margin: 10px 0 0; text-align: center; font-size: 11px; letter-spacing: 0.1em; }
+
+  /* 名片：真名片 90×54 的比例，做成一个终端窗口。 */
+  .share-nc {
+    --paper: light-dark(oklch(0.975 0.004 250), oklch(0.175 0.01 255));
+    --ink: light-dark(oklch(0.27 0.015 255), oklch(0.9 0.012 250));
+    --ink2: color-mix(in oklab, var(--ink) 55%, transparent);
+    --prompt: light-dark(oklch(0.52 0.12 155), oklch(0.8 0.14 155));
+    position: relative;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    width: 500px;
+    height: 300px;
+    overflow: hidden;
+    border-radius: 12px;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-mono);
+    box-shadow: 0 0 0 1px color-mix(in oklab, var(--ink) 8%, transparent), 0 18px 36px -18px rgb(0 0 0 / 0.35), 0 2px 6px -2px rgb(0 0 0 / 0.12);
+  }
+  .share-nc > * { position: relative; }
+  .share-nc-dots { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 14px; border-bottom: 1px solid color-mix(in oklab, var(--ink) 9%, transparent); }
+  .share-nc-dots i { width: 9px; height: 9px; border-radius: 50%; background: color-mix(in oklab, var(--ink) 18%, transparent); }
+  .share-nc-dots span { margin-left: auto; margin-right: auto; padding-right: 33px; color: var(--ink2); font-size: 10.5px; }
+  .share-nc-term { display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 0 28px 4px; font-size: 12.5px; line-height: 19px; }
+  .share-nc-term p { margin: 0; white-space: nowrap; }
+  .share-nc-term em { margin-right: 6px; color: var(--prompt); font-style: normal; }
+  .share-nc-who { display: flex; align-items: center; gap: 14px; min-width: 0; margin: 0 0 14px; }
+  .share-nc-avatar { display: grid; flex: none; place-items: center; width: 44px; height: 44px; overflow: hidden; border-radius: 9px; background: color-mix(in oklab, var(--ink) 10%, var(--paper)); box-shadow: 0 0 0 1px color-mix(in oklab, var(--ink) 10%, transparent); }
+  .share-nc-avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .share-nc-avatar b { font-size: 20px; color: var(--ink2); }
+  .share-nc-name { margin: 0; overflow: hidden; font-size: 22px; line-height: 27px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+  .share-nc-id { color: var(--ink2); font-size: 11px; letter-spacing: 0.02em; }
+  .share-nc-qr { position: absolute; right: 22px; bottom: 20px; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: none !important; box-shadow: none !important; color: color-mix(in oklab, var(--ink) 78%, transparent); }
+  .share-nc-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; margin: 2px 0 0; padding-right: 56px; font-size: 12px; line-height: 20px; }
+  .share-nc-rows div { display: flex; gap: 8px; min-width: 0; }
+  .share-nc-rows div:last-child { grid-column: 1 / -1; }
+  .share-nc-rows dt { width: 5.6em; flex: none; color: var(--ink2); }
+  .share-nc-rows dd { margin: 0; overflow: hidden; color: var(--prompt); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+}

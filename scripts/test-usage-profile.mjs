@@ -64,4 +64,28 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(view.heat.at(-1).messages === 3 && view.heat.at(-2).messages === 0, '热力日数据带当日主会话消息数，供格子悬浮详情')
   const ranged = s.aggregateUsageSources({ main: [{ [s.localDay(now - 20 * 86400000)]: { m: 4, t: 10, h: {}, models: {} } }], subagents: [] }, '7d', now)
   ok(ranged.heat.find((d) => d.date === s.localDay(now - 20 * 86400000))?.messages === 4, '格子消息数和 Token 一样不受统计范围限制')
+
+  const { shareWindow, earliestShareDay } = await compile('src/renderer/src/features/usage/share-window.ts')
+  const d10 = s.localDay(now - 10 * 86400000)
+  const d3 = s.localDay(now - 3 * 86400000)
+  const k = (cr) => ({ ...s.emptyParts(), i: 10, cr, sv: cr / 100 })
+  const longSession = { [d10]: { m: 2, t: 100, c: 1, h: {}, models: { 'a/x': 100 }, modelCost: { 'a/x': 1 }, k: k(10), mk: { 'a/x': k(10) } }, [d3]: { m: 1, t: 50, c: 0.5, h: {}, models: { 'b/y': 50 }, modelCost: { 'b/y': 0.5 }, k: k(30), mk: { 'b/y': k(30) } } }
+  const oldSession = { [d10]: { m: 1, t: 20, c: 0.2, h: {}, models: { 'a/x': 20 }, modelCost: { 'a/x': 0.2 } } }
+  const all = s.aggregateUsageSources({ main: [longSession, oldSession], subagents: [] }, 'all', now)
+  ok(all.days.find((d) => d.date === d3)?.sessions === 1 && all.days.find((d) => d.date === d10)?.sessions === 1, '每天记下最后活跃在这天的会话数')
+  const since5 = shareWindow(all.days, s.localDay(now - 5 * 86400000))
+  ok(since5.tokens === 50 && since5.sessions === 1 && since5.activeDays === 1 && Math.abs(since5.cost - 0.5) < 1e-9, '自选起始日期：只算这天以来的 Token、费用、会话和活跃天数')
+  ok(since5.models.length === 1 && since5.models[0].key === s.usageModelId('b/y') && since5.hitRate === 0.75 && Math.abs(since5.savings - 0.3) < 1e-9, '自选起始日期：模型、命中率和缓存省下的钱也按这段时间算')
+  const sinceAll = shareWindow(all.days, d10)
+  ok(sinceAll.tokens === 170 && sinceAll.sessions === 2 && sinceAll.models[0].tokens === 120, '起始日期早于所有用量时，跨天的会话只算一次')
+  ok(earliestShareDay(all.days) === d10, '可选的最早一天是第一笔用量那天')
+
+  const { cardAccent, dominantHex, parseHex } = await compile('src/renderer/src/features/usage/card-accent.ts')
+  ok(parseHex('#7c5cff')?.join() === '124,92,255' && parseHex('nope') === null, '颜色只认 #RRGGBB')
+  const purple = cardAccent('#7C5CFF')
+  ok(/^light-dark\(oklch\(0\.5 [0-9.]+ [0-9.]+\), oklch\(0\.8 [0-9.]+ [0-9.]+\)\)$/.test(purple), '强调色明度按浅色、深色主题定死，换什么颜色字都看得清')
+  ok(cardAccent('#808080').includes('oklch(0.5 0.000'), '几乎没有彩度的颜色当灰色')
+  const px = new Uint8ClampedArray([40, 160, 90, 255, 40, 160, 90, 255, 240, 240, 240, 255, 200, 30, 30, 0])
+  ok(dominantHex(px) === '#28a05a', '头像主色：略过灰色和透明像素，取最重的色相')
+  ok(dominantHex(new Uint8ClampedArray([200, 200, 200, 255])) === null, '头像全是灰色时没有主色，名片退回主题色')
 })

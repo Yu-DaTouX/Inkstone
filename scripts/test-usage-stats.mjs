@@ -32,6 +32,12 @@ export async function runUsageStatsTests(ok) {
   const noTotal = {}
   m.countLine(Buffer.from(JSON.stringify({ type: 'message', timestamp: at(0, 9), message: { role: 'assistant', provider: 'p', model: 'q', usage: { input: 3, output: 4, cacheRead: 5, cacheWrite: 0 } } })), noTotal)
   ok(noTotal[today]?.t === 12, '没有 totalTokens 时按各项相加')
+  const k = noTotal[today]?.k
+  ok(k?.i === 3 && k?.o === 4 && k?.cr === 5 && k?.cw === 0 && noTotal[today]?.mk?.['p/q']?.cr === 5, '输入、输出、缓存读写分开记下，并按模型再记一份')
+  ok(s.cacheHitRate({ ...s.emptyParts(), i: 3, cr: 5, cw: 2 }) === 0.5 && s.cacheHitRate(s.emptyParts()) === null, '缓存命中率 = 缓存读 / 全部输入，没有输入时为空')
+  const saved = {}
+  m.countLine(Buffer.from(JSON.stringify({ type: 'message', timestamp: at(0, 9), message: { role: 'assistant', provider: 'p', model: 'q', usage: { input: 1_000_000, output: 0, cacheRead: 1_000_000, cacheWrite: 0, cost: { input: 2, cacheRead: 0.2, total: 2.2 } } } })), saved)
+  ok(Math.abs(saved[today]?.k?.sv - 1.8) < 1e-9 && saved[today]?.k?.ci === 2 && saved[today]?.k?.ccr === 0.2, '缓存省下的钱按记录里的单价差算')
 
   const side = {}
   const sideState = {}

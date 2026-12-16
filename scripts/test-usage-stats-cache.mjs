@@ -31,14 +31,14 @@ try {
   await check('缓存写出完整 JSON，目录里不留临时文件', async () => {
     const cacheFile = join(root, 'cache-ok.json')
     assert.equal((await m.createUsageReader(sourcesFor(cacheFile))('all')).tokens, 120)
-    assert.equal(JSON.parse(await readFile(cacheFile, 'utf8')).version, 6)
+    assert.equal(JSON.parse(await readFile(cacheFile, 'utf8')).version, 7)
     assert.deepEqual((await readdir(root)).filter((name) => name.endsWith('.tmp')), [])
   })
   await check('缓存被截断成坏 JSON：读取不抛，结果重建并重写缓存', async () => {
     const cacheFile = join(root, 'cache-bad.json')
-    await writeFile(cacheFile, '{"version":6,"files":{"x":')
+    await writeFile(cacheFile, '{"version":7,"files":{"x":')
     assert.equal((await m.createUsageReader(sourcesFor(cacheFile))('all')).tokens, 120)
-    assert.equal(JSON.parse(await readFile(cacheFile, 'utf8')).version, 6)
+    assert.equal(JSON.parse(await readFile(cacheFile, 'utf8')).version, 7)
   })
   await check('缓存路径写不进去（是目录）：读取仍返回结果，不抛', async () => {
     const cacheFile = join(root, 'cache-dir.json')
