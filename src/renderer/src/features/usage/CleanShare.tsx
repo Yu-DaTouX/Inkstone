@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { renderUsageToggle } from '../../patterns/UsagePattern'
 import { Button, CloseButton, ColorWell, QrCode, Switch, TextField, showToast } from '../../ui'
@@ -143,7 +143,6 @@ function Receipt({ data, own, money, withId, withCost, withRepo, when }: { data:
       {withRepo ? (
         <div className="share-receipt-code" data-testid="usage-share-repo-code">
           <QrCode className="share-receipt-qr" value={REPO_URL} size={84} marginSize={0} />
-          <span>{own.shareRepoScan}</span>
         </div>
       ) : <Barcode seed={serial} />}
       <p className="share-serial">No. {serial}</p>
@@ -193,6 +192,48 @@ function base64Blob(data: string): Blob {
   return new Blob([bytes], { type: 'image/png' })
 }
 
+// 预览按预览区缩放：卡片原尺寸放不下时整体等比缩小，居中且不溢出；放得下就保持原尺寸。
+// 高度也不超过窗口能给的空间，免得小票把弹窗撑出滚动条。
+const FIT_CHROME = 136
+
+interface Fit {
+  width: number
+  height: number
+  scale: number
+}
+
+function useFit(stage: RefObject<HTMLDivElement | null>, art: RefObject<HTMLDivElement | null>): Fit | null {
+  const [fit, setFit] = useState<Fit | null>(null)
+  useLayoutEffect(() => {
+    const box = stage.current
+    const el = art.current
+    if (!box || !el) return
+    const measure = (): void => {
+      const style = getComputedStyle(box)
+      const padX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
+      const padY = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
+      const width = el.offsetWidth
+      const height = el.offsetHeight
+      if (!width || !height) return
+      const roomX = box.clientWidth - padX
+      const roomY = window.innerHeight - FIT_CHROME - padY
+      const scale = Math.min(1, roomX / width, roomY / height)
+      const next = { width: Math.floor(width * scale), height: Math.floor(height * scale), scale: Math.max(0.2, scale) }
+      setFit((prev) => (prev && prev.width === next.width && prev.height === next.height && prev.scale === next.scale ? prev : next))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(box)
+    observer.observe(el)
+    window.addEventListener('resize', measure)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [stage, art])
+  return fit
+}
+
 export function ShareDialog({ data, own, money, range, rangeOptions, rangeLabel, onRange, days, modelLabel, onClose }: ShareProps) {
   const [look, setLook] = useState<ShareLook>('receipt')
   const [withId, setWithId] = useState(Boolean(data.login))
@@ -240,6 +281,8 @@ export function ShareDialog({ data, own, money, range, rangeOptions, rangeLabel,
   }, [data, rangeLabel, from, days, own, modelLabel])
   const [busy, setBusy] = useState(false)
   const art = useRef<HTMLDivElement>(null)
+  const stage = useRef<HTMLDivElement>(null)
+  const fit = useFit(stage, art)
   const when = useMemo(stamp, [])
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -294,11 +337,13 @@ export function ShareDialog({ data, own, money, range, rangeOptions, rangeLabel,
     <div className="clean-modal share-modal" role="presentation" onClick={onClose} data-testid="usage-share">
       <div className="clean-modal-card share-dialog" role="dialog" aria-modal="true" aria-label={own.share} onClick={(event) => event.stopPropagation()}>
         <CloseButton className="clean-modal-close" onPress={onClose} aria-label={own.cleanClose} />
-        <div className="share-stage" data-look={look}>
-          <div ref={art} className="share-art" data-testid="usage-share-art">
+        <div ref={stage} className="share-stage" data-look={look}>
+          <div className="share-fit" style={fit ? { width: fit.width, height: fit.height } : undefined}>
+          <div ref={art} className="share-art" data-testid="usage-share-art" style={fit && fit.scale < 1 ? { transform: `scale(${fit.scale})` } : undefined}>
             {look === 'receipt'
               ? <Receipt data={shown} own={own} money={money} withId={withId} withCost={withCost} withRepo={withRepo} when={when} />
               : <NameCard data={shown} own={own} money={money} withId={withId} withCost={withCost} accent={accent} />}
+          </div>
           </div>
         </div>
         <div className="share-side">

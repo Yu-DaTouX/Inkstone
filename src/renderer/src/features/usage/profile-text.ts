@@ -112,7 +112,6 @@ const [zh, en] = defineLabels({
   shareShop: ['砚 · INKSTONE', 'INKSTONE'],
   shareWithRepo: ['小票附上扫码', 'Scannable code on receipt'],
   shareRepoHint: ['扫码打开砚的 GitHub 仓库。', 'Scanning opens the Inkstone repository on GitHub.'],
-  shareRepoScan: ['扫码看砚的源码', 'Scan for the source'],
   shareAccent: ['名片强调色', 'Card accent'],
   shareAccentAvatar: ['跟随头像', 'From avatar'],
   shareAccentCustom: ['自定义', 'Custom'],
