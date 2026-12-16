@@ -9,60 +9,67 @@
   color-scheme: dark;
 }
 
-*, *::before, *::after {
-  box-sizing: border-box;
-}
+/* 元素级重置放进 reset 层：v3w 类不分层照旧压过它，coss 组件的工具类（utilities 层）也能压过它 */
+@layer reset {
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
 
-html, body, #root {
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  height: 100%;
-  background: var(--bg);
-  color: var(--fg);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  font-size: 13.5px;
-  line-height: 1.55;
-  -webkit-font-smoothing: antialiased;
-  overflow: hidden;
-  overscroll-behavior: none;
-}
+  html, body, #root {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 13.5px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
 
-button, input, textarea, select {
-  font: inherit;
-  color: inherit;
-}
+  button, input, textarea, select {
+    font: inherit;
+    color: inherit;
+  }
 
-button {
-  cursor: pointer;
-  background: transparent;
-  border: none;
-  padding: 0;
-}
+  button {
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    padding: 0;
+  }
 
-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.4;
-}
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+  }
 
-a {
-  color: var(--accent-t);
-  text-decoration: none;
-}
-a:hover {
-  text-decoration: underline;
-}
+  a {
+    color: var(--accent-t);
+    text-decoration: none;
+  }
+  a:hover {
+    text-decoration: underline;
+  }
 
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: var(--line2);
-  border-radius: 999px;
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--line2);
+    border-radius: 999px;
+  }
+
+  html {
+    font-size: 16px;
+  }
 }
 
 /* =========================================================
@@ -581,139 +588,6 @@ a:hover {
 .v3w-banner.warn { background: var(--ask-bg); color: var(--ask-t); }
 .v3w-banner.error { background: var(--fail-bg); color: var(--fail-t); }
 
-/* =========================================================
-   Messages Stream (Desktop V3 quiet prose + inline strips)
-   ========================================================= */
-.v3w-stream-wrap {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  position: relative;
-  -webkit-overflow-scrolling: touch;
-}
-
-.v3w-stream-inner {
-  max-width: 740px;
-  margin: 0 auto;
-  padding: 14px 20px 28px;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-
-.v3w-empty {
-  margin: auto;
-  padding: 56px 24px;
-  text-align: center;
-  max-width: 380px;
-  color: var(--fg3);
-}
-.v3w-empty h2 {
-  margin: 12px 0 6px;
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--fg);
-}
-
-.v3w-user-row {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 16px;
-  margin-bottom: 12px;
-}
-.v3w-user-row:first-child {
-  margin-top: 0;
-}
-
-.v3w-user-bubble {
-  max-width: 82%;
-  background: var(--bubble);
-  border: 1px solid var(--line);
-  color: var(--fg);
-  padding: 9px 14px;
-  border-radius: 14px;
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-size: 13.5px;
-  line-height: 1.55;
-}
-
-.v3w-asst-turn {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.v3w-asst-turn.steps-only + .v3w-asst-turn.steps-only,
-.v3w-asst-turn.steps-only + .v3w-asst-turn.has-steps {
-  margin-top: 2px;
-}
-.v3w-asst-turn.steps-only + .v3w-asst-turn.has-prose:not(.has-steps) {
-  margin-top: 6px;
-}
-.v3w-asst-turn.has-prose + .v3w-asst-turn.steps-only,
-.v3w-asst-turn.has-prose + .v3w-asst-turn.has-steps {
-  margin-top: 8px;
-}
-.v3w-asst-turn.has-prose + .v3w-asst-turn.has-prose:not(.has-steps) {
-  margin-top: 12px;
-}
-
-/* Quiet single-line process strip (matches Desktop V3 "编辑 2 个文件 >") */
-.v3w-strip-list {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.v3w-strip-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  padding: 1.5px 0;
-  font-size: 12.5px;
-  line-height: 1.4;
-  color: var(--fg3);
-  text-align: left;
-  transition: color 0.12s ease;
-}
-.v3w-strip-btn:hover {
-  color: var(--fg);
-}
-.v3w-strip-name {
-  color: var(--fg2);
-  font-weight: 500;
-  flex-shrink: 0;
-}
-.v3w-strip-summary {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--fg3);
-}
-.v3w-strip-state {
-  font-size: 11px;
-  flex-shrink: 0;
-}
-.v3w-strip-state.ok { color: var(--ok-t); }
-.v3w-strip-state.fail { color: var(--fail-t); }
-.v3w-strip-state.run { color: var(--run-t); }
-
-.v3w-strip-detail {
-  margin: 4px 0 6px 10px;
-  padding: 8px 10px;
-  border-left: 2px solid var(--line2);
-  background: var(--sunken);
-  border-radius: 0 8px 8px 0;
-  font-size: 12px;
-  color: var(--fg2);
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 280px;
-  overflow: auto;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
-
 .v3w-msg-error {
   padding: 9px 12px;
   border-radius: 9px;
@@ -806,228 +680,6 @@ a:hover {
   background: var(--muted);
   font-weight: 600;
 }
-
-/* Inline artifact link chip (matches Desktop V3 blue file pill) */
-.v3w-artifacts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.v3w-artifact-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12.5px;
-  color: var(--accent-t);
-  padding: 2px 6px;
-  border-radius: 6px;
-}
-.v3w-artifact-link:hover {
-  background: var(--hover);
-}
-
-.v3w-img-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 6px;
-}
-.v3w-img-thumb {
-  width: 112px;
-  height: 84px;
-  object-fit: cover;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  cursor: pointer;
-}
-
-/* Approval & Question Dock */
-.v3w-ask-dock {
-  max-width: 740px;
-  width: 100%;
-  margin: 0 auto;
-  padding: 0 16px 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.v3w-ask-card {
-  border-radius: 12px;
-  border: 1px solid var(--ask-edge);
-  background: var(--ask-bg);
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-.v3w-ask-title {
-  font-weight: 600;
-  font-size: 13px;
-  color: var(--fg);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.v3w-ask-detail {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  padding: 7px 10px;
-  max-height: 140px;
-  overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-.v3w-ask-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-/* Structured question form */
-.v3w-qform {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.v3w-qfield {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.v3w-qfield-label {
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--fg);
-}
-.v3w-qoptions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.v3w-qoption {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--line2);
-  background: var(--surface);
-  color: var(--fg);
-  font-size: 12.5px;
-  text-align: left;
-}
-.v3w-qoption:hover:not(:disabled) {
-  background: var(--hover);
-}
-.v3w-qoption.on {
-  border-color: var(--accent);
-  background: var(--run-bg);
-  color: var(--fg);
-}
-.v3w-qoption-label {
-  font-weight: 500;
-}
-
-/* =========================================================
-   Composer (Desktop V3 flat 16px box + frameless model/think)
-   ========================================================= */
-.v3w-composer-outer {
-  max-width: 740px;
-  width: 100%;
-  margin: 0 auto;
-  padding: 4px 16px calc(12px + env(safe-area-inset-bottom));
-  flex-shrink: 0;
-}
-
-.v3w-composer-shell {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  padding: 10px 12px 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  transition: border-color 0.14s ease;
-}
-.v3w-composer-shell:focus-within {
-  border-color: var(--line2);
-}
-
-.v3w-composer-textarea {
-  width: 100%;
-  border: none;
-  outline: none;
-  resize: none;
-  background: transparent;
-  color: var(--fg);
-  font-size: 13.5px;
-  line-height: 1.5;
-  max-height: 160px;
-  min-height: 22px;
-}
-.v3w-composer-textarea::placeholder {
-  color: var(--fg3);
-}
-
-.v3w-composer-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.v3w-composer-left, .v3w-composer-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-/* Auto-fitting native select wrapper: shrinks tightly to selected label (no huge gap from long options) */
-.v3w-fit-select {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 6px;
-  border-radius: 6px;
-  color: var(--fg2);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.3;
-  max-width: 165px;
-  transition: background 0.12s ease, color 0.12s ease;
-}
-.v3w-fit-select:hover {
-  background: var(--hover);
-  color: var(--fg);
-}
-.v3w-fit-select.think {
-  color: var(--accent-t);
-}
-.v3w-fit-select-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  pointer-events: none;
-}
-.v3w-fit-select-native {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-  margin: 0;
-}
-.v3w-fit-select-native option {
-  background: var(--surface);
-  color: var(--fg);
-}
 .v3w-inline-select {
   appearance: none;
   -webkit-appearance: none;
@@ -1042,40 +694,6 @@ a:hover {
 .v3w-inline-select option {
   background: var(--surface);
   color: var(--fg);
-}
-
-.v3w-send-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 999px;
-  background: var(--btn-primary);
-  color: var(--on-btn-primary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.v3w-send-btn.stop {
-  background: var(--fail);
-  color: #fff;
-}
-
-.v3w-queue-bar {
-  margin-bottom: 6px;
-  padding: 6px 10px;
-  border-radius: 10px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-}
-.v3w-queue-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
 }
 
 /* =========================================================
@@ -1256,23 +874,6 @@ a:hover {
   border-radius: 8px;
 }
 
-.v3w-jump-btn {
-  position: absolute;
-  right: 16px;
-  bottom: 12px;
-  width: 32px;
-  height: 32px;
-  border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--line2);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--fg);
-  z-index: 15;
-}
-
 /* =========================================================
    Narrow / Mobile Layout (< 768px):
    - Left sidebar: supports 50vw half-screen split OR overlay drawer
@@ -1282,6 +883,11 @@ a:hover {
 @media (max-width: 767px) {
   .v3w-shell {
     flex-direction: column;
+  }
+
+  /* 手机上正文放大一号，和气泡、输入框的 15–16px 对齐 */
+  .v3w-prose {
+    font-size: 15px;
   }
 
   .v3w-splitter {
@@ -1340,14 +946,16 @@ a:hover {
     border-radius: 999px;
     background: var(--line2);
   }
+}
 
-  .v3w-stream-inner {
-    padding: 12px 14px 18px;
+/* 审批卡、提问卡出现时从下往上浮入 */
+@keyframes v3w-ask-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
   }
-  .v3w-composer-outer {
-    padding: 4px 10px calc(10px + env(safe-area-inset-bottom));
-  }
-  .v3w-user-bubble {
-    max-width: 90%;
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
