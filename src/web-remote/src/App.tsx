@@ -26,10 +26,14 @@ import {
   applyThemePref,
   loadActiveConnectionId,
   loadConnections,
+  loadHalfFold,
+  loadPaneWidths,
   loadSidebarLayout,
   loadThemePref,
   saveActiveConnectionId,
   saveConnections,
+  saveHalfFold,
+  savePaneWidths,
   saveSidebarLayout,
   saveThemePref,
   type SidebarLayoutPref,
@@ -38,15 +42,39 @@ import {
 import { parsePairingPayload, RelayTunnel, type RelayPairing } from './api/tunnel'
 import { ApprovalAndQuestion, freeAnswerQuestion } from './components/ApprovalAndQuestion'
 import { Composer } from './components/Composer'
-import { BranchIcon, PanelLeftIcon, PanelRightIcon, PinIcon, RefreshIcon } from './components/Icons'
+import { BranchIcon, HalfFoldIcon, PanelLeftIcon, PanelRightIcon, PinIcon, RefreshIcon } from './components/Icons'
 import { MessageList } from './components/MessageList'
 import { PairView } from './components/PairView'
 import { Sidebar } from './components/Sidebar'
 import { SidePanel, type PanelSizeMode, type SidePanelTab } from './components/SidePanel'
 
-const NARROW_BP = 768
+// 手机布局（侧栏是抽屉）：宽不到 600，或者横屏且高不到 500（手机横过来）。
+// 600 以上（折叠屏内屏、iPad mini 竖屏、平板）侧栏常驻。和 styles.css 里的媒体查询保持一致。
+const PHONE_MAX_W = 600
+const SHORT_MAX_H = 500
+const isPhoneViewport = (w: number, h: number): boolean => w < PHONE_MAX_W || (w > h && h < SHORT_MAX_H)
+// 折叠屏半折、左右两块屏（书本姿态）时，侧栏放左屏、会话放右屏
+const BOOK_POSTURE_MQ = '(horizontal-viewport-segments: 2)'
+const matches = (query: string): boolean => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches
+const inBookPosture = (): boolean => matches(BOOK_POSTURE_MQ)
+// 上下两块屏（桌面姿态）：浏览器报了折痕就自动进半折布局；没报时用户可以手动打开半折模式
+const TABLETOP_MQ = '(vertical-viewport-segments: 2)'
+// 触屏设备：横过来（高度小于宽度）时顶栏按钮收进右侧竖栏
+const COARSE_MQ = '(pointer: coarse)'
+/** 半折（上半屏看消息、下半屏输入）时侧栏改成抽屉，上半屏全给消息 */
+const computeNarrow = (w: number, h: number, book: boolean, halfFold: boolean): boolean => (isPhoneViewport(w, h) || halfFold) && !book
+/** 手动半折只在触屏大屏上生效（折叠屏内屏、平板）；合上用外屏、手机横屏时不套用，开关也不显示 */
+const halfFoldScreen = (w: number, h: number, coarse: boolean): boolean => coarse && Math.min(w, h) >= SHORT_MAX_H
 const SIDE_DEFAULT_W = 256
 const PANEL_DEFAULT_W = 380
+const SIDE_MIN_W = 200
+const PANEL_MIN_W = 280
+/** 书本姿态下折痕的位置（左半屏宽度），拿不到时按屏幕一半算 */
+const creaseX = (): number => {
+  const segs = (window as unknown as { viewport?: { segments?: Array<{ width: number }> } }).viewport?.segments
+  return segs && segs.length > 1 ? Math.round(segs[0].width) : Math.round(window.innerWidth / 2)
+}
+const MIN_CHAT_W = 360
 
 function consumeInitialPairing(): RelayPairing | null {
   if (typeof window === 'undefined') return null
@@ -107,12 +135,32 @@ export function App(): ReactElement {
 
   // Viewport + left/right resizable & half-screen layout state
   const [vw, setVw] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1280))
-  const narrow = vw < NARROW_BP
-  const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= NARROW_BP : true))
-  const [sideWidth, setSideWidth] = useState(SIDE_DEFAULT_W)
+  const [vh, setVh] = useState(() => (typeof window !== 'undefined' ? window.innerHeight : 800))
+  const [bookPosture, setBookPosture] = useState(inBookPosture)
+  const [segTabletop, setSegTabletop] = useState(() => matches(TABLETOP_MQ))
+  const [coarse, setCoarse] = useState(() => matches(COARSE_MQ))
+  const [manualHalfFold, setManualHalfFold] = useState(loadHalfFold)
+  const manualHalfFoldRef = useRef(manualHalfFold)
+  // 'seg'：浏览器报了上下两块屏；'manual'：用户手动打开的半折模式，按屏幕正中当折痕
+  const halfFold: 'seg' | 'manual' | null = segTabletop ? 'seg' : manualHalfFold && halfFoldScreen(vw, vh, coarse) ? 'manual' : null
+  const narrow = computeNarrow(vw, vh, bookPosture, halfFold !== null)
+  // 横屏触屏：顶栏按钮放进右侧竖栏，顶部不占高度；竖屏保留顶栏
+  const railMode = coarse && vw > vh
+  // 手动半折开关只给触屏的大屏（折叠屏内屏、平板）；浏览器已经报了折痕时不需要
+  const canHalfFold = halfFoldScreen(vw, vh, coarse) && !segTabletop
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    if (typeof window === 'undefined') return true
+    const w = window.innerWidth
+    const h = window.innerHeight
+    return !computeNarrow(w, h, inBookPosture(), matches(TABLETOP_MQ) || (loadHalfFold() && halfFoldScreen(w, h, matches(COARSE_MQ))))
+  })
+  const narrowRef = useRef(narrow)
+  const [sideWidth, setSideWidth] = useState(() => Math.max(SIDE_MIN_W, loadPaneWidths().side ?? SIDE_DEFAULT_W))
+  // 书本姿态下左栏默认对齐折痕；拖离折痕后用拖出来的宽度，双击分隔条回到折痕
+  const [bookDetached, setBookDetached] = useState(false)
   const [sideHalf, setSideHalf] = useState(false)
   const [panelTab, setPanelTab] = useState<SidePanelTab | null>(null)
-  const [panelWidth, setPanelWidth] = useState(PANEL_DEFAULT_W)
+  const [panelWidth, setPanelWidth] = useState(() => Math.max(PANEL_MIN_W, loadPaneWidths().panel ?? PANEL_DEFAULT_W))
   const [panelSize, setPanelSize] = useState<PanelSizeMode>('normal')
   const [mobilePanelPct, setMobilePanelPct] = useState(50)
   const [dragging, setDragging] = useState<'left' | 'right' | null>(null)
@@ -142,17 +190,47 @@ export function App(): ReactElement {
   activeSessionRef.current = activeSessionId
 
   useEffect(() => {
+    // 折叠展开、旋转、分屏、台前调度都会改窗口大小：跨过手机布局的边界时自动收起或打开侧栏，
+    // 进入书本姿态时侧栏常驻在左屏
+    const mq = typeof window.matchMedia === 'function' ? window.matchMedia(BOOK_POSTURE_MQ) : null
+    const tabletopMq = typeof window.matchMedia === 'function' ? window.matchMedia(TABLETOP_MQ) : null
+    const coarseMq = typeof window.matchMedia === 'function' ? window.matchMedia(COARSE_MQ) : null
     const onResize = (): void => {
-      const next = window.innerWidth
-      setVw((prev) => {
-        if (prev >= NARROW_BP && next < NARROW_BP) setSidebarOpen(false)
-        else if (prev < NARROW_BP && next >= NARROW_BP) setSidebarOpen(true)
-        return next
-      })
+      const w = window.innerWidth
+      const h = window.innerHeight
+      const book = mq?.matches === true
+      const tabletop = tabletopMq?.matches === true
+      const isCoarse = coarseMq?.matches === true
+      const nextNarrow = computeNarrow(w, h, book, tabletop || (manualHalfFoldRef.current && halfFoldScreen(w, h, isCoarse)))
+      if (narrowRef.current !== nextNarrow) {
+        setSidebarOpen(!nextNarrow)
+        setSideHalf(false)
+      } else if (book) {
+        setSidebarOpen(true)
+      }
+      narrowRef.current = nextNarrow
+      setVw(w)
+      setVh(h)
+      setBookPosture(book)
+      setSegTabletop(tabletop)
+      setCoarse(isCoarse)
     }
     window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
+    mq?.addEventListener?.('change', onResize)
+    tabletopMq?.addEventListener?.('change', onResize)
+    coarseMq?.addEventListener?.('change', onResize)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      mq?.removeEventListener?.('change', onResize)
+      tabletopMq?.removeEventListener?.('change', onResize)
+      coarseMq?.removeEventListener?.('change', onResize)
+    }
   }, [])
+
+  // 每次进入书本姿态，左栏先对齐折痕
+  useEffect(() => {
+    if (bookPosture) setBookDetached(false)
+  }, [bookPosture])
 
   useEffect(() => {
     applyThemePref(theme)
@@ -344,23 +422,48 @@ export function App(): ReactElement {
       const total = window.innerWidth
       if (side === 'left') {
         const max = Math.floor(total * 0.65)
-        const next = Math.max(200, Math.min(max, Math.round(ev.clientX)))
+        const next = Math.max(SIDE_MIN_W, Math.min(max, Math.round(ev.clientX)))
         setSideWidth(next)
-        setSideHalf(Math.abs(next - total / 2) < 24)
+        if (bookPosture) {
+          // 拖回折痕附近就重新吸附到折痕
+          setBookDetached(Math.abs(next - creaseX()) >= 24)
+        } else {
+          setSideHalf(Math.abs(next - total / 2) < 24)
+        }
       } else {
         const max = Math.floor(total * 0.75)
-        const next = Math.max(280, Math.min(max, Math.round(total - ev.clientX)))
+        const next = Math.max(PANEL_MIN_W, Math.min(max, Math.round(total - ev.clientX)))
         setPanelWidth(next)
         setPanelSize(Math.abs(next - total / 2) < 24 ? 'half' : 'normal')
       }
     }
-    const onUp = (): void => {
+    const onUp = (ev: globalThis.PointerEvent): void => {
       setDragging(null)
+      const total = window.innerWidth
+      if (side === 'left') savePaneWidths({ side: Math.max(SIDE_MIN_W, Math.min(Math.floor(total * 0.65), Math.round(ev.clientX))) })
+      else savePaneWidths({ panel: Math.max(PANEL_MIN_W, Math.min(Math.floor(total * 0.75), Math.round(total - ev.clientX))) })
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
     }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
+  }
+
+  // 双击分隔条：书本姿态回到折痕，否则回到默认宽度
+  const resetPane = (side: 'left' | 'right') => (): void => {
+    if (side === 'left') {
+      if (bookPosture) {
+        setBookDetached(false)
+        return
+      }
+      setSideHalf(false)
+      setSideWidth(SIDE_DEFAULT_W)
+      savePaneWidths({ side: SIDE_DEFAULT_W })
+    } else {
+      setPanelSize('normal')
+      setPanelWidth(PANEL_DEFAULT_W)
+      savePaneWidths({ panel: PANEL_DEFAULT_W })
+    }
   }
 
   const toggleLeftHalf = (): void => {
@@ -408,6 +511,28 @@ export function App(): ReactElement {
     if (narrow && panelSize === 'normal') {
       setPanelSize('half')
       setMobilePanelPct(50)
+      return
+    }
+    // 书本姿态：右屏整块给右栏，左屏侧栏不动
+    if (bookPosture) {
+      setPanelSize('max')
+      return
+    }
+    // 中等宽度（折叠屏内屏、iPad 竖屏分屏）放不下侧栏、会话、右栏三列时，先收起侧栏，给会话留出至少 360
+    if (!narrow && !bookPosture && sidebarOpen && vw - effectiveSideW - Math.min(panelWidth, vw - MIN_CHAT_W) < MIN_CHAT_W) setSidebarOpen(false)
+  }
+
+  const toggleHalfFold = (): void => {
+    const next = !manualHalfFold
+    manualHalfFoldRef.current = next
+    setManualHalfFold(next)
+    saveHalfFold(next)
+    // 进出半折会切换侧栏是不是抽屉：跟窗口大小变化一样收起或打开侧栏
+    const nextNarrow = computeNarrow(window.innerWidth, window.innerHeight, bookPosture, segTabletop || (next && halfFoldScreen(window.innerWidth, window.innerHeight, coarse)))
+    if (narrowRef.current !== nextNarrow) {
+      setSidebarOpen(!nextNarrow)
+      setSideHalf(false)
+      narrowRef.current = nextNarrow
     }
   }
 
@@ -477,7 +602,7 @@ export function App(): ReactElement {
   const visibleQuestions = questions.filter((q) => !q.sessionId || q.sessionId === activeSessionId)
   const otherSessionQuestions = questions.filter((q) => q.sessionId && q.sessionId !== activeSessionId)
   const effectiveSideW = sideHalf ? Math.max(260, Math.round(vw * 0.5)) : sideWidth
-  const effectivePanelW = panelSize === 'half' ? Math.max(300, Math.round(vw * 0.5)) : panelWidth
+  const effectivePanelW = panelSize === 'half' ? Math.max(300, Math.round(vw * 0.5)) : Math.max(280, Math.min(panelWidth, vw - MIN_CHAT_W))
 
   const onLoadMore = async (): Promise<void> => {
     if (!client || !activeSessionId || !nextBefore || loadingMore) return
@@ -547,8 +672,73 @@ export function App(): ReactElement {
     ? { placeholder: answerQuestion.placeholder || '输入回答', onSubmit: (text: string) => onAnswer(answerQuestion.id, { value: text }) }
     : null
 
+  // 顶栏右侧的按钮：竖屏放顶栏，横屏触屏放右侧竖栏
+  const headActions = (
+    <>
+      {questions.length > 0 ? (
+        <button
+          type="button"
+          className="v3w-ask-pill"
+          title="跳转到待确认会话"
+          onClick={() => {
+            const next = otherSessionQuestions[0] ?? visibleQuestions[0]
+            if (next?.sessionId && next.sessionId !== activeSessionId) {
+              setActiveSessionId(next.sessionId)
+              if (client) void client.selectSession(next.sessionId).catch(() => undefined)
+            }
+          }}
+        >
+          <span className="v3w-dot ask" />
+          {questions.length}
+        </button>
+      ) : null}
+      {canHalfFold ? (
+        <button
+          type="button"
+          className={`v3w-icon-btn${manualHalfFold ? ' active' : ''}`}
+          title={manualHalfFold ? '退出半折模式' : '半折模式：上半屏看消息，下半屏输入'}
+          aria-pressed={manualHalfFold}
+          onClick={toggleHalfFold}
+          data-testid="remote-halffold-toggle"
+        >
+          <HalfFoldIcon size={16} />
+        </button>
+      ) : null}
+      {activeSession ? (
+        <button
+          type="button"
+          className={`v3w-icon-btn${activeSession.pinned ? ' active' : ''}`}
+          title={activeSession.pinned ? '取消置顶' : '置顶会话'}
+          onClick={() => client && void client.setSessionFlags(activeSession.id, { pinned: !activeSession.pinned }).then(() => loadSnapshot(client))}
+        >
+          <PinIcon size={14} />
+        </button>
+      ) : null}
+      <button type="button" className="v3w-icon-btn" title="刷新" onClick={() => client && void loadSnapshot(client)}>
+        <RefreshIcon size={14} />
+      </button>
+      <button
+        type="button"
+        className={`v3w-icon-btn${panelTab === 'branches' ? ' active' : ''}`}
+        title="Git 分支"
+        onClick={() => (panelTab === 'branches' ? setPanelTab(null) : openPanel('branches'))}
+      >
+        <BranchIcon size={15} />
+      </button>
+      <button
+        type="button"
+        className={`v3w-icon-btn${panelTab !== null ? ' active' : ''}`}
+        title="切换右栏工作台"
+        onClick={() => (panelTab ? setPanelTab(null) : openPanel('overview'))}
+        data-testid="remote-panel-toggle"
+      >
+        <PanelRightIcon size={16} open={panelTab !== null} />
+      </button>
+    </>
+  )
+
   return (
-    <div className={`v3w-shell${dragging ? ' dragging' : ''}`} data-testid="remote-shell">
+    <div className={`v3w-shell${dragging ? ' dragging' : ''}`} data-testid="remote-shell" data-layout={narrow ? 'phone' : 'wide'} data-book={bookPosture && !bookDetached ? '' : undefined} data-halffold={halfFold ?? undefined} data-rail={railMode ? '' : undefined}>
       {narrow && sidebarOpen && !sideHalf ? (
         <div className="v3w-scrim" onClick={() => setSidebarOpen(false)} />
       ) : null}
@@ -590,8 +780,12 @@ export function App(): ReactElement {
       {!narrow && sidebarOpen && panelSize !== 'max' ? (
         <div
           className={`v3w-splitter${dragging === 'left' ? ' active' : ''}`}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="左栏宽度"
           onPointerDown={startDrag('left')}
-          title="拖动调节左栏宽度"
+          onDoubleClick={resetPane('left')}
+          title={bookPosture ? '拖动调节左栏宽度，双击回到折痕' : '拖动调节左栏宽度，双击恢复默认'}
         />
       ) : null}
 
@@ -620,55 +814,7 @@ export function App(): ReactElement {
             </div>
           </div>
 
-          <div className="v3w-head-right">
-            {questions.length > 0 ? (
-              <button
-                type="button"
-                className="v3w-ask-pill"
-                title="跳转到待确认会话"
-                onClick={() => {
-                  const next = otherSessionQuestions[0] ?? visibleQuestions[0]
-                  if (next?.sessionId && next.sessionId !== activeSessionId) {
-                    setActiveSessionId(next.sessionId)
-                    if (client) void client.selectSession(next.sessionId).catch(() => undefined)
-                  }
-                }}
-              >
-                <span className="v3w-dot ask" />
-                {questions.length}
-              </button>
-            ) : null}
-            {activeSession ? (
-              <button
-                type="button"
-                className={`v3w-icon-btn${activeSession.pinned ? ' active' : ''}`}
-                title={activeSession.pinned ? '取消置顶' : '置顶会话'}
-                onClick={() => client && void client.setSessionFlags(activeSession.id, { pinned: !activeSession.pinned }).then(() => loadSnapshot(client))}
-              >
-                <PinIcon size={14} />
-              </button>
-            ) : null}
-            <button type="button" className="v3w-icon-btn" title="刷新" onClick={() => client && void loadSnapshot(client)}>
-              <RefreshIcon size={14} />
-            </button>
-            <button
-              type="button"
-              className={`v3w-icon-btn${panelTab === 'branches' ? ' active' : ''}`}
-              title="Git 分支"
-              onClick={() => (panelTab === 'branches' ? setPanelTab(null) : openPanel('branches'))}
-            >
-              <BranchIcon size={15} />
-            </button>
-            <button
-              type="button"
-              className={`v3w-icon-btn${panelTab !== null ? ' active' : ''}`}
-              title="切换右栏工作台"
-              onClick={() => (panelTab ? setPanelTab(null) : openPanel('overview'))}
-              data-testid="remote-panel-toggle"
-            >
-              <PanelRightIcon size={16} open={panelTab !== null} />
-            </button>
-          </div>
+          {railMode ? null : <div className="v3w-head-right">{headActions}</div>}
         </header>
 
         {unauthorized ? (
@@ -746,13 +892,22 @@ export function App(): ReactElement {
             await client.queueOp(activeSessionId, op)
           }}
         />
+        {railMode ? (
+          <nav className="v3w-rail" aria-label="会话操作" data-testid="remote-rail">
+            {headActions}
+          </nav>
+        ) : null}
       </main>
 
       {!narrow && panelTab && panelSize !== 'max' ? (
         <div
           className={`v3w-splitter${dragging === 'right' ? ' active' : ''}`}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="右栏宽度"
           onPointerDown={startDrag('right')}
-          title="拖动调节右栏宽度"
+          onDoubleClick={resetPane('right')}
+          title="拖动调节右栏宽度，双击恢复默认"
         />
       ) : null}
 
