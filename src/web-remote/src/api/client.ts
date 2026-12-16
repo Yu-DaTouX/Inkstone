@@ -28,6 +28,9 @@ import {
 import { pick } from '@shared/ui-lang'
 import { newClientKey, RelayError, RelayTunnel, type RelayConfig, type RelayPairing } from './tunnel'
 
+/** 本地分支；busy 表示已在别的工作树检出，不能切过去 */
+export interface RemoteBranch { name: string; current?: boolean; busy?: boolean }
+
 export interface Connection {
   id: string
   baseUrl: string
@@ -365,8 +368,20 @@ export class RemoteClient {
     return this.call('session.queue', { sessionId, op }, { key: idempotencyKey() })
   }
 
-  branches(sessionId: string): Promise<{ current?: string; branches?: string[] }> {
-    return this.call('session.branches', { sessionId })
+  /** 宿主返回 { name, current, busy? }[]；旧宿主可能是字符串数组，这里统一成对象 */
+  async branches(sessionId: string): Promise<{ current?: string; branches: RemoteBranch[] }> {
+    const res = await this.call<{ current?: unknown; branches?: unknown }>('session.branches', { sessionId })
+    const list = Array.isArray(res?.branches) ? res.branches : []
+    const branches: RemoteBranch[] = []
+    for (const item of list) {
+      if (typeof item === 'string') branches.push({ name: item })
+      else if (item && typeof item === 'object' && typeof (item as { name?: unknown }).name === 'string') {
+        const b = item as { name: string; current?: unknown; busy?: unknown }
+        branches.push({ name: b.name, ...(b.current === true ? { current: true } : {}), ...(b.busy === true ? { busy: true } : {}) })
+      }
+    }
+    const current = typeof res?.current === 'string' ? res.current : branches.find((b) => b.current)?.name
+    return { ...(current ? { current } : {}), branches }
   }
 
   switchBranch(sessionId: string, branch: string): Promise<unknown> {

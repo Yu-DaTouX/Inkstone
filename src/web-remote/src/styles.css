@@ -689,9 +689,11 @@
   left: 0;
   right: calc(60px + env(safe-area-inset-right));
   height: auto;
-  padding: calc(env(safe-area-inset-top) + 6px) 8px 0;
-  background: transparent;
+  padding: calc(env(safe-area-inset-top) + 6px) 8px 10px;
+  /* 上面实底、下沿渐隐：往上滚的消息从这里淡出，不和标题、按钮叠在一起 */
+  background: linear-gradient(to bottom, var(--bg) 0, var(--bg) calc(100% - 14px), transparent);
   pointer-events: none;
+  z-index: 5;
 }
 .v3w-shell[data-rail] .v3w-head-left { flex: 0 1 auto; gap: 6px; }
 .v3w-shell[data-rail] .v3w-head-left > * { pointer-events: auto; }
@@ -705,13 +707,12 @@
   font-size: 12.5px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: var(--surface);
+  border: 1px solid var(--line);
 }
 .v3w-shell[data-rail] .v3w-head-title { font-weight: 400; color: var(--fg2); }
 /* 消息从浮动标题下面开始，往上滚时从它下面经过 */
-.v3w-shell[data-rail] .rw-stream-scroll { padding-top: 48px; }
+.v3w-shell[data-rail] .rw-stream-scroll { padding-top: 60px; }
 .v3w-shell[data-rail] .v3w-rail {
   position: absolute;
   right: calc(8px + env(safe-area-inset-right));
@@ -754,3 +755,28 @@
   .v3w-btn, .v3w-btn.sm { height: auto; min-height: 44px; }
 }
 
+
+/* 手机横屏：右栏从右侧滑出，盖在消息上（后面有遮罩，点遮罩关闭）；消息区和输入框高度不变 */
+.v3w-panel.slide {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(380px, 86vw) !important;
+  height: auto;
+  border-top: none;
+  border-left: 1px solid var(--line);
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-right: env(safe-area-inset-right);
+  box-shadow: var(--shadow-pop);
+  z-index: 30;
+  animation: v3w-panel-slide-in 0.2s ease-out;
+}
+@keyframes v3w-panel-slide-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v3w-panel.slide { animation: none; }
+}

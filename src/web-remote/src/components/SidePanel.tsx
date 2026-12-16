@@ -1,6 +1,6 @@
 import { useEffect, useState, type PointerEvent, type ReactElement } from 'react'
 import type { RemoteArtifact, RemoteInsight, RemoteJob, RemoteQuota, RemoteUsage, RemoteWorkflow } from '@shared/remote-protocol'
-import type { Connection, RemoteClient, SubagentItem } from '../api/client'
+import type { Connection, RemoteClient, SubagentItem, RemoteBranch } from '../api/client'
 import { disableWebPush, enableWebPush, getPushSupportState, type PushSupportState } from '../api/push'
 import type { SidebarLayoutPref, ThemePref } from '../api/storage'
 import { BellIcon, CloseIcon, HalfSplitIcon, MaximizeIcon, RefreshIcon } from './Icons'
@@ -42,6 +42,8 @@ interface SidePanelProps {
   width: number
   mobileHeightPct: number
   narrow: boolean
+  /** 手机横屏：右栏从右侧滑出盖在消息上，不再占下半屏 */
+  slide?: boolean
   onCycleHalf: () => void
   onToggleMax: () => void
   onMobileHeightChange: (pct: number) => void
@@ -67,6 +69,7 @@ export function SidePanel({
   width,
   mobileHeightPct,
   narrow,
+  slide = false,
   onCycleHalf,
   onToggleMax,
   onMobileHeightChange,
@@ -90,7 +93,8 @@ export function SidePanel({
   const [subagents, setSubagents] = useState<SubagentItem[]>([])
   const [jobs, setJobs] = useState<RemoteJob[]>([])
   const [workflows, setWorkflows] = useState<RemoteWorkflow[]>([])
-  const [branches, setBranches] = useState<{ current?: string; branches: string[] }>({ branches: [] })
+  const [branches, setBranches] = useState<{ current?: string; branches: RemoteBranch[] }>({ branches: [] })
+  const [branchErr, setBranchErr] = useState('')
   const [quota, setQuota] = useState<RemoteQuota | null>(null)
   const [usage, setUsage] = useState<RemoteUsage | null>(null)
   const [pushState, setPushState] = useState<PushSupportState>('unsupported')
@@ -124,9 +128,13 @@ export function SidePanel({
   useEffect(() => {
     if (tab === 'activity') loadActivity()
     if (tab === 'branches' && sessionId) {
+      setBranchErr('')
       void client.branches(sessionId).then(
-        (r) => setBranches({ current: r.current, branches: r.branches ?? [] }),
-        () => setBranches({ branches: [] })
+        (r) => setBranches(r),
+        (err) => {
+          setBranches({ branches: [] })
+          setBranchErr(err instanceof Error ? err.message : String(err))
+        }
       )
     }
     if (tab === 'usage') {
@@ -139,7 +147,7 @@ export function SidePanel({
   }, [tab, client, sessionId])
 
   const onDragHandleDown = (e: PointerEvent<HTMLDivElement>): void => {
-    if (!narrow) return
+    if (!narrow || slide) return
     e.currentTarget.setPointerCapture(e.pointerId)
     const onMove = (ev: globalThis.PointerEvent): void => {
       const vh = window.innerHeight || 800
@@ -186,19 +194,22 @@ export function SidePanel({
   const panelClass = [
     'v3w-panel',
     sizeMode === 'max' ? 'maximized' : '',
-    narrow && sizeMode !== 'max' ? 'mobile-half' : ''
+    slide && sizeMode !== 'max' ? 'slide' : '',
+    narrow && !slide && sizeMode !== 'max' ? 'mobile-half' : ''
   ].filter(Boolean).join(' ')
 
   const panelStyle =
     sizeMode === 'max'
       ? undefined
-      : narrow
-        ? { height: `${mobileHeightPct}dvh` }
+      : slide
+        ? undefined
+        : narrow
+          ? { height: `${mobileHeightPct}dvh` }
         : { width }
 
   return (
     <aside className={panelClass} style={panelStyle} data-testid="remote-side-panel">
-      <div className="v3w-panel-dragbar" onPointerDown={onDragHandleDown} title="上下拖动调节高度" />
+      {slide ? null : <div className="v3w-panel-dragbar" onPointerDown={onDragHandleDown} title="上下拖动调节高度" />}
 
       <div className="v3w-panel-head">
         <div className="v3w-panel-tabs">
@@ -212,15 +223,17 @@ export function SidePanel({
           <button type="button" className={`v3w-tab${tab === 'settings' ? ' active' : ''}`} onClick={() => onTabChange('settings')}>设置</button>
         </div>
         <div className="v3w-panel-controls">
-          <button
-            type="button"
-            className={`v3w-icon-btn${sizeMode === 'half' ? ' active' : ''}`}
-            title={sizeMode === 'half' ? '恢复常规宽度' : '半屏（50%）'}
-            onClick={onCycleHalf}
-            data-testid="remote-panel-half"
-          >
-            <HalfSplitIcon size={14} />
-          </button>
+          {slide ? null : (
+            <button
+              type="button"
+              className={`v3w-icon-btn${sizeMode === 'half' ? ' active' : ''}`}
+              title={sizeMode === 'half' ? '恢复常规宽度' : '半屏（50%）'}
+              onClick={onCycleHalf}
+              data-testid="remote-panel-half"
+            >
+              <HalfSplitIcon size={14} />
+            </button>
+          )}
           <button
             type="button"
             className={`v3w-icon-btn${sizeMode === 'max' ? ' active' : ''}`}
@@ -405,23 +418,35 @@ export function SidePanel({
           <div className="v3w-section">
             <div className="v3w-section-head">Git 分支</div>
             {branches.current ? <div className="v3w-muted">当前分支：{branches.current}</div> : null}
+            {branchErr ? <div className="v3w-muted" role="alert">{branchErr}</div> : null}
             {branches.branches.length === 0 ? (
               <div className="v3w-muted">当前目录不是 Git 仓库或无其他分支</div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                {branches.branches.map((b) => (
-                  <button
-                    key={b}
-                    type="button"
-                    className={`v3w-btn sm${b === branches.current ? ' primary' : ''}`}
-                    style={{ justifyContent: 'space-between' }}
-                    disabled={b === branches.current || !sessionId}
-                    onClick={() => sessionId && void client.switchBranch(sessionId, b).then(() => setBranches((prev) => ({ ...prev, current: b })))}
-                  >
-                    <span>{b}</span>
-                    {b === branches.current ? <span>当前</span> : null}
-                  </button>
-                ))}
+                {branches.branches.map((b) => {
+                  const isCurrent = b.name === branches.current
+                  return (
+                    <button
+                      key={b.name}
+                      type="button"
+                      className={`v3w-btn sm${isCurrent ? ' primary' : ''}`}
+                      style={{ justifyContent: 'space-between' }}
+                      disabled={isCurrent || b.busy === true || !sessionId}
+                      title={b.busy ? '这个分支已在别的工作树检出' : undefined}
+                      onClick={() => {
+                        if (!sessionId) return
+                        setBranchErr('')
+                        void client.switchBranch(sessionId, b.name).then(
+                          () => setBranches((prev) => ({ ...prev, current: b.name })),
+                          (err) => setBranchErr(err instanceof Error ? err.message : String(err))
+                        )
+                      }}
+                    >
+                      <span>{b.name}</span>
+                      {isCurrent ? <span>当前</span> : b.busy ? <span>已在别处检出</span> : null}
+                    </button>
+                  )
+                })}
               </div>
             )}
           </div>
