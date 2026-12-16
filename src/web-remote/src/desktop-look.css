@@ -1,4 +1,4 @@
-/* 会话页直接用桌面端的样式文件和字体，手机版和电脑端看起来是同一个产品。
+/* 会话页和侧边栏直接用桌面端的样式文件和字体，手机版和电脑端看起来是同一个产品。
    字体按 unicode-range 分片，浏览器只下载页面用到的那几片。
    只引 CSS 不引组件：类名和结构在网页版组件里照桌面端写。
    手机上必须不同的地方（边距、触控、安全区）写在本文件末尾的 mobile 层规则里。 */
@@ -24,6 +24,13 @@
 @import '../../renderer/src/t3/components/chat/ComposerPrimaryActions.css';
 @import '../../renderer/src/t3/components/chat/ProviderModelPicker.css';
 @import '../../renderer/src/t3/components/chat/EffortSlider.css';
+@import '../../renderer/src/t3/components/ProjectFavicon.css';
+@import '../../renderer/src/t3/shell/T3SidebarShell.css';
+@import '../../renderer/src/t3/components/sidebar/SidebarChrome.css';
+@import '../../renderer/src/t3/components/sidebar/SidebarThreadHeader.css';
+@import '../../renderer/src/t3/components/sidebar/SidebarThreadRow.css';
+@import '../../renderer/src/t3/components/sidebar/SidebarProjectFolderHeader.css';
+@import '../../renderer/src/t3/components/sidebar/SidebarListMarkers.css';
 
 @layer tokens {
   /* 桌面端这几个变量由窗口外壳（ShellV3）给，网页版没有外壳，在这里补上 */
@@ -109,7 +116,23 @@
   .ui-card--pad-md .rw-ask-error { padding: var(--s-8) 0 0; }
   .rw-answer-below { display: block; padding: var(--s-8) var(--s-16) var(--s-12); }
 
+  /* 侧栏底部的电脑名：多台电脑时用一个透明的原生下拉盖在上面，点电脑名就能切换 */
+  .rw-host { position: relative; }
+  .rw-host-select { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 16px; cursor: pointer; }
+  @media (hover: hover) {
+    /* 桌面端这里靠 react-aria 的 data-hovered，网页版没有，用 :hover */
+    .t3-sidebar-user--button:hover { background: var(--hover); color: var(--fg); }
+  }
+
   @media (pointer: coarse) {
+    /* 侧栏行：桌面端悬停才出现的置顶、归档按钮，触屏上在当前打开的会话那一行常驻 */
+    .t3-g-sidebar-row[aria-current='true'] .t3-thread-row__actions { position: static; opacity: 1; pointer-events: auto; }
+    .t3-g-sidebar-row[aria-current='true'] .t3-thread-row__trailing-info--fading,
+    .t3-g-sidebar-row[aria-current='true'] .t3-thread-row__status--passive { position: absolute; right: 0; opacity: 0; }
+    /* 行和行内按钮放大到手指按得准的尺寸 */
+    .t3-thread-row__surface--inline { height: 2.5rem; }
+    .t3-thread-row__action { min-width: 2rem; justify-content: center; }
+    .t3-sidebar-search__input { font-size: 16px; }
     /* 手机没有键盘快捷键，隐去快捷键提示 */
     .v3-approval-kbd { display: none; }
     /* 悬停才出现的消息操作在触屏上常驻，手指按得到 */

@@ -1,6 +1,7 @@
 // 桌面端 ui 组件在网页版的轻量对应：输出和桌面端一样的类名与结构，样式来自 desktop-look.css 引入的桌面端样式文件
 import type { ButtonHTMLAttributes, ReactElement, ReactNode } from 'react'
 import { ChevronRight } from '@icons'
+import { BRAND_FRAME, BRAND_PROMPT, BRAND_VIEW_BOX } from '@shared/brand-geometry'
 
 type BtnVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
 type BtnSize = 'md' | 'sm' | 'xs'
@@ -72,4 +73,67 @@ export function formatDuration(ms: number): string {
 export function formatClock(ts: number): string {
   const d = new Date(ts)
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+// 桌面端 features/sidebar/BrandMark 的同一个图形，几何数据也取自同一个文件
+export function BrandMark({ size = 14, className }: { size?: number; className?: string }): ReactElement {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox={BRAND_VIEW_BOX}
+      className={['brand-mark', className].filter(Boolean).join(' ')}
+      aria-hidden
+      style={{ width: size, height: size }}
+    >
+      <path
+        d={BRAND_FRAME.path}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={BRAND_FRAME.strokeWidth}
+        strokeLinecap={BRAND_FRAME.linecap}
+        strokeLinejoin={BRAND_FRAME.linejoin}
+      />
+      {BRAND_PROMPT.map((part) => (
+        <path
+          key={part.path}
+          d={part.path}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={part.strokeWidth}
+          strokeLinecap={part.linecap}
+          strokeLinejoin={part.linejoin}
+        />
+      ))}
+    </svg>
+  )
+}
+
+// 桌面端 ui/PanelToggleIcon 的左侧开合图标
+export function PanelToggleIcon({ open = false, size = 16 }: { open?: boolean; size?: number }): ReactElement {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 16 16"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="ui-icon"
+      data-icon="PanelToggleLeft"
+      aria-hidden
+    >
+      <rect x="2" y="3" width="12" height="10" rx="2.5" />
+      <path d="M5.5 3.4v9.2" />
+      {open ? <rect x={2.4} y="3.7" width={3.1} height="8.6" rx="1.2" fill="currentColor" fillOpacity={0.35} stroke="none" /> : null}
+    </svg>
+  )
+}
+
+export type StatusDotKind = 'running' | 'awaiting' | 'ok' | 'fail' | 'idle'
+
+export function StatusDot({ kind, className }: { kind: StatusDotKind; className?: string }): ReactElement {
+  return <span className={['ui-status__dot', className].filter(Boolean).join(' ')} data-kind={kind} aria-hidden="true" />
 }

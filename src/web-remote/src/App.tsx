@@ -577,6 +577,7 @@ export function App(): ReactElement {
         }}
         onNewSession={(pid) => void onNewSession(pid)}
         onPinSession={(id, pinned) => client && void client.setSessionFlags(id, { pinned }).then(() => loadSnapshot(client))}
+        onArchiveSession={(id, archived) => client && void client.setSessionFlags(id, { archived }).then(() => loadSnapshot(client))}
         onDeleteSession={(id) => client && void client.deleteSession(id).then(() => {
           if (activeSessionId === id) setActiveSessionId(null)
           return loadSnapshot(client)
