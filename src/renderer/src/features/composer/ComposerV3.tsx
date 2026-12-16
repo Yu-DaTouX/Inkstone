@@ -127,6 +127,7 @@ const ComposerModelControls = memo(function ComposerModelControls(): JSX.Element
             favoriteKeys={model.favoriteKeys}
             onInstanceModelChange={model.select}
             onToggleFavorite={model.toggleFavorite}
+            onReorderInstances={model.reorderInstances}
             onOpenProviderSetup={model.openProviderSetup}
             isComposerOwned
             open={menu.open}

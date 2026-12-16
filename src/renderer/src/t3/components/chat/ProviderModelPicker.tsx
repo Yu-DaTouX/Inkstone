@@ -43,6 +43,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   onOpenChange?: (open: boolean) => void;
   onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
   onToggleFavorite: (instanceId: ProviderInstanceId, model: string) => void;
+  onReorderInstances?: (next: ProviderInstanceId[]) => void;
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
 }) {
@@ -195,6 +196,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                   : {})}
                 onInstanceModelChange={handleInstanceModelChange}
                 onToggleFavorite={props.onToggleFavorite}
+                {...(props.onReorderInstances ? { onReorderInstances: props.onReorderInstances } : {})}
               />
               {props.aside ? <div className="composer-model-menu__aside">{props.aside}</div> : null}
             </div>
