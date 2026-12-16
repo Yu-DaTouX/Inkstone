@@ -1,5 +1,6 @@
 import { useEffect, type RefObject } from 'react'
 import { freezeOffscreenProse } from './prose-freeze'
+import { PANEL_SLIDE_FLAGS } from '../lib/panel-slide'
 
 const TARGETS = '.v3-stream > :first-child, .v3-composer > :first-child, .v3-sessionbar'
 const MIN_SHIFT = 8
@@ -92,8 +93,8 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
       }
     }
     sync(false)
-    // 侧栏开合期间消息区宽度逐帧跟着侧栏变，列本身就在走，再补位移会和布局叠加；上一次量到的位置也已过时，属性变化同样不补
-    const sliding = (): boolean => document.documentElement.dataset.sidebarSliding !== undefined
+    // 侧栏、右栏开合期间消息区宽度逐帧跟着栏变，列本身就在走，再补位移会和布局叠加；上一次量到的位置也已过时，属性变化同样不补
+    const sliding = (): boolean => document.documentElement.dataset.sidebarSliding !== undefined || document.documentElement.dataset.rpSliding !== undefined
     // 滑动期间每帧记位置没有用，开合结束再记一次终点
     let stale = false
     const resize = new ResizeObserver(() => {
@@ -123,7 +124,7 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
     }
     let thaw: (() => void) | null = null
     let freezeFrame = 0
-    const moving = (): boolean => root.dataset.sidebarSliding !== undefined || root.dataset.barSliding !== undefined
+    const moving = (): boolean => PANEL_SLIDE_FLAGS.some((flag) => root.hasAttribute(flag))
     const freeze = new MutationObserver(() => {
       if (moving()) {
         if (thaw || freezeFrame) return
@@ -144,7 +145,7 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
         sync(false)
       }
     })
-    freeze.observe(root, { attributes: true, attributeFilter: ['data-sidebar-sliding', 'data-bar-sliding'] })
+    freeze.observe(root, { attributes: true, attributeFilter: PANEL_SLIDE_FLAGS })
     chat.addEventListener('transitionrun', started)
     chat.addEventListener('transitionend', settled)
     chat.addEventListener('transitioncancel', settled)

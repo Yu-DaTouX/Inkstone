@@ -30,6 +30,18 @@
   .t3-rp--docked.t3-rp--collapsed {
     width: 0;
   }
+  /* 外层占位和面板可见部分同曲线逐帧变宽：占位当帧到终点的话，消息流当场变窄，正文靠平移补回旧位置，右边就被消息流裁掉一截 */
+  .t3-rp--slides:not([data-preview-panel-maximized='true']) {
+    transition: width var(--panel-dur, var(--dur-sheet)) var(--ease-inout);
+  }
+  :root[data-rp-dragging] .t3-rp--slides {
+    transition: none;
+  }
+  @starting-style {
+    .t3-rp--slides:not(.t3-rp--collapsed, [data-preview-panel-maximized='true']) {
+      width: 0;
+    }
+  }
   :root[data-rp-dragging] .t3-rp__surface--slides:not(.t3-rp__surface--maximized) {
     transition: none;
   }
