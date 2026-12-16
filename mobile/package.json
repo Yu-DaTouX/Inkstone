@@ -1,0 +1,22 @@
+{
+  "name": "yan-mobile",
+  "private": true,
+  "description": "砚手机版：用 Capacitor 把网页版（out/remote-web）套成安卓和 iOS 应用",
+  "scripts": {
+    "web": "npm --prefix .. run build:remote-web",
+    "sync": "cap sync",
+    "sync:android": "cap sync android",
+    "sync:ios": "cap sync ios"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0"
+  }
+}

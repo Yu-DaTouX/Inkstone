@@ -2,6 +2,7 @@ import { useState, type ReactElement } from 'react'
 import { defaultBrowserDeviceName, pairViaPayload, type Connection } from '../api/client'
 import { parsePairingPayload, type RelayPairing } from '../api/tunnel'
 import { BrandIcon } from './Icons'
+import { isNativeApp } from '../api/native'
 
 interface PairViewProps {
   initialPairing: RelayPairing | null
@@ -103,9 +104,11 @@ export function PairView({ initialPairing, hasExisting, onCancel, onPaired }: Pa
 
         {error ? <div className="v3w-msg-error" data-testid="remote-pair-error">{error}</div> : null}
 
-        <div className="v3w-muted" style={{ borderTop: '1px solid var(--line)', paddingTop: 10, lineHeight: 1.6 }}>
-          提示：在 iOS Safari 打开 HTTPS 入口后，点击「分享 → 添加到主屏幕」即可作为独立 App 使用并开启锁屏审批推送。
-        </div>
+        {isNativeApp() ? null : (
+          <div className="v3w-muted" style={{ borderTop: '1px solid var(--line)', paddingTop: 10, lineHeight: 1.6 }}>
+            提示：在 iOS Safari 打开 HTTPS 入口后，点击「分享 → 添加到主屏幕」即可作为独立 App 使用并开启锁屏审批推送。
+          </div>
+        )}
       </div>
     </div>
   )

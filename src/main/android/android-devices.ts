@@ -1,8 +1,10 @@
 import { pick } from '../../shared/ui-lang'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { closeSync, mkdirSync, openSync, readFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { promisify } from 'node:util'
 import type { AndroidControl, AndroidDevice, AndroidFrame } from '../../shared/android-sdk'
-import { adbPath, emulatorEnv, emulatorPath } from './android-paths'
+import { adbPath, avdMissingImage, emulatorEnv, emulatorLogPath, emulatorPath } from './android-paths'
 
 const run = promisify(execFile)
 const START_CODE = Buffer.from([0, 0, 0, 1])
@@ -10,6 +12,8 @@ const NAL_PREFIX = START_CODE.subarray(1)
 const MAX_STREAM_EDGE = 1600
 const FLUSH_DELAY_MS = 30
 const RESTART_DELAY_MS = 2000
+// emulator 配置有问题（镜像缺失、没有硬件加速、AVD 损坏）时几秒内就会自己退出；窗口内没退出才算启动成功
+const EMULATOR_EARLY_EXIT_MS = 4000
 const INPUT_ACK = '__inkstone_input_done__'
 const TOUCH_PHASES = new Set(['down', 'move', 'up'])
 const KEYCODES: Record<Extract<AndroidControl, { kind: 'key' }>['key'], string> = {
@@ -175,6 +179,15 @@ export class InputShell {
   }
 }
 
+function readLogTail(path: string): string {
+  try {
+    const lines = readFileSync(path, 'utf8').split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+    return lines.slice(-4).join(' ').slice(-400)
+  } catch {
+    return ''
+  }
+}
+
 export class AndroidDeviceService {
   private child: ChildProcess | null = null
   private serial: string | null = null
@@ -191,17 +204,52 @@ export class AndroidDeviceService {
     return parseAdbDevices(stdout)
   }
 
-  async boot(avd: string): Promise<void> {
+  async boot(avd: string, earlyExitMs = EMULATOR_EARLY_EXIT_MS): Promise<void> {
     const emulator = emulatorPath()
     if (!emulator) throw new Error(pick('没有安装 Android 模拟器', 'Android emulator is not installed'))
-    const child = spawn(emulator, ['-avd', avd, '-no-boot-anim'], { detached: true, stdio: 'ignore', windowsHide: true, env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== 'PATH')), ...emulatorEnv() } })
-    await new Promise<void>((resolve, reject) => {
-      child.on('error', reject)
-      child.once('spawn', () => {
-        child.unref()
-        resolve()
+    const missing = avdMissingImage(avd)
+    if (missing) {
+      throw new Error(pick(
+        `模拟器「${avd}」用的系统镜像还没装（缺少 ${missing}）。到「设置 → Android」里安装「系统镜像」后再启动`,
+        `The system image for "${avd}" is not installed (missing ${missing}). Install "System image" in Settings → Android, then start it again`
+      ))
+    }
+    // emulator 的输出落到日志文件：detached 的子进程没人读管道，之前启动失败只会静默消失
+    const logPath = emulatorLogPath()
+    mkdirSync(dirname(logPath), { recursive: true })
+    const log = openSync(logPath, 'w')
+    try {
+      const child = spawn(emulator, ['-avd', avd, '-no-boot-anim'], { detached: true, stdio: ['ignore', log, log], windowsHide: true, env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== 'PATH')), ...emulatorEnv() } })
+      await new Promise<void>((resolve, reject) => {
+        let settled = false
+        let timer: NodeJS.Timeout | undefined
+        const settle = (error?: Error): void => {
+          if (settled) return
+          settled = true
+          if (timer) clearTimeout(timer)
+          child.off('exit', onExit)
+          if (error) reject(error)
+          else {
+            child.unref()
+            resolve()
+          }
+        }
+        const onExit = (code: number | null, signal: NodeJS.Signals | null): void => {
+          const tail = readLogTail(logPath)
+          settle(new Error(pick(
+            `模拟器启动后立刻退出了（${signal ?? `退出码 ${code}`}）${tail ? `：${tail}` : `，日志：${logPath}`}`,
+            `The emulator exited right after starting (${signal ?? `exit code ${code}`})${tail ? `: ${tail}` : `. Log: ${logPath}`}`
+          )))
+        }
+        child.on('error', (error) => settle(error))
+        child.once('spawn', () => {
+          child.on('exit', onExit)
+          timer = setTimeout(() => settle(), earlyExitMs)
+        })
       })
-    })
+    } finally {
+      closeSync(log)
+    }
   }
 
   watch(serial: string): void {

@@ -15,7 +15,7 @@ import {
   type AndroidSdkStatus
 } from '../../shared/android-sdk'
 import { YAN_DIR } from '../paths'
-import { abi, adbPath, avdHome, emulatorPath, exe, installedSystemImage, javaOnPath, listAvds, MANAGED_JDK, resolveJavaHome, resolveSdkRoot, systemImageDir, WIN } from './android-paths'
+import { abi, adbPath, avdHome, emulatorPath, exe, installedSystemImage, javaOnPath, listAvds, MANAGED_JDK, resolveJavaHome, resolveSdkRoot, systemImageDir, tarCommand, WIN } from './android-paths'
 import { pick } from '../../shared/ui-lang'
 
 const REPO = 'https://dl.google.com/android/repository/'
@@ -99,7 +99,7 @@ async function jdkArchive(): Promise<{ url: string; size: number; checksum: stri
 
 function extract(archive: string, into: string, signal: AbortSignal): Promise<void> {
   const useUnzip = process.platform === 'linux' && archive.endsWith('.zip')
-  const [command, args] = useUnzip ? ['unzip', ['-q', archive, '-d', into]] : ['tar', ['-xf', archive, '-C', into]]
+  const [command, args] = useUnzip ? ['unzip', ['-q', archive, '-d', into]] : [tarCommand(), ['-xf', archive, '-C', into]]
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
     let stderr = ''

@@ -1,6 +1,6 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { readFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { readFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
@@ -68,14 +68,15 @@ await test('capability active generation still persists successful and failed op
     assert.equal(service.pending.size, 0)
   } finally { service.stop() }
 })
+const bootPaths = (overrides = {}) => ({ emulatorPath: () => 'fixture', emulatorEnv: () => ({}), avdMissingImage: () => null, emulatorLogPath: () => join(output, 'emulator.log'), ...overrides })
 for (const code of ['ENOENT', 'EACCES', 'success']) await test(`android boot waits for ${code} and handles later error`, async () => {
   const child = new EventEmitter()
   let unrefs = 0
   child.unref = () => { unrefs++ }
   const cp = { ...require('node:child_process'), spawn: () => child }
-  const { AndroidDeviceService } = load('src/main/android/android-devices.ts', { 'node:child_process': cp, './android-paths': { emulatorPath: () => 'fixture', emulatorEnv: () => ({}) } })
+  const { AndroidDeviceService } = load('src/main/android/android-devices.ts', { 'node:child_process': cp, './android-paths': bootPaths() })
   let settled = false
-  const boot = new AndroidDeviceService(() => {}).boot('fixture').then(() => { settled = true; return null }, (error) => { settled = true; return error })
+  const boot = new AndroidDeviceService(() => {}).boot('fixture', 20).then(() => { settled = true; return null }, (error) => { settled = true; return error })
   await Promise.resolve()
   const premature = settled
   if (code === 'success') child.emit('spawn')
@@ -85,6 +86,30 @@ for (const code of ['ENOENT', 'EACCES', 'success']) await test(`android boot wai
   assert.equal(error?.code ?? null, code === 'success' ? null : code)
   assert.equal(unrefs, code === 'success' ? 1 : 0)
   child.emit('error', new Error('late'))
+})
+await test('android boot reports an emulator that exits right after starting, with its log tail', async () => {
+  const child = new EventEmitter()
+  child.unref = () => { throw new Error('exited emulator must not be unref-ed as started') }
+  const logPath = join(output, 'early-exit.log')
+  const cp = { ...require('node:child_process'), spawn: () => { writeFileSync(logPath, 'INFO | starting\nPANIC: Broken AVD system path.\n'); return child } }
+  const { AndroidDeviceService } = load('src/main/android/android-devices.ts', { 'node:child_process': cp, './android-paths': bootPaths({ emulatorLogPath: () => logPath }) })
+  const boot = new AndroidDeviceService(() => {}).boot('fixture', 5000).then(() => null, (error) => error)
+  await Promise.resolve()
+  child.emit('spawn')
+  child.emit('exit', 1, null)
+  const error = await boot
+  assert.match(error?.message ?? '', /退出码 1/)
+  assert.match(error?.message ?? '', /PANIC: Broken AVD system path\./)
+  child.emit('exit', 1, null)
+})
+await test('android boot refuses to spawn when the AVD system image is missing', async () => {
+  let spawned = 0
+  const cp = { ...require('node:child_process'), spawn: () => { spawned++; return new EventEmitter() } }
+  const { AndroidDeviceService } = load('src/main/android/android-devices.ts', { 'node:child_process': cp, './android-paths': bootPaths({ avdMissingImage: () => 'C:/sdk/system-images/android-36/google_apis/x86_64' }) })
+  const error = await new AndroidDeviceService(() => {}).boot('fixture').then(() => null, (cause) => cause)
+  assert.match(error?.message ?? '', /系统镜像还没装/)
+  assert.match(error?.message ?? '', /android-36/)
+  assert.equal(spawned, 0)
 })
 rmSync(output, { recursive: true, force: true })
 const failed = results.filter((result) => !result.ok)
