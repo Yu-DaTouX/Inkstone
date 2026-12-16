@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactElement } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import type { AuthProviderInfo } from '../../../../../shared/ipc'
 import { credentialVaultMessage } from '../../../../../shared/credential-vault'
 import { useI18n, useT } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { refreshModelsAfterRestart } from '../../../state/refresh-models'
+import { coalesce } from '../../../lib/coalesce'
 import { SettingsConfirm } from '../coss/dialogs'
 import { ChevronRight, KeyRound, Info, RefreshCw, Trash2 } from '../../../ui/icons'
 import { Spinner } from '../../../ui-coss/spinner'
@@ -35,6 +36,7 @@ export function ModelsSettings(): ReactElement {
   const labels = settingsText(useI18n().lang)
   const authProviders = useStore((s) => s.authProviders)
   const loadAuthProviders = useStore((s) => s.loadAuthProviders)
+  const authRevision = useStore((s) => s.authRevision)
 
   const [fileInfo, setFileInfo] = useState<{ path: string; exists: boolean; count: number } | null>(null)
   const [checking, setChecking] = useState(false)
@@ -133,12 +135,23 @@ export function ModelsSettings(): ReactElement {
     if (fi) setFileInfo(fi)
   }
 
-  const refreshAfterWrite = async (): Promise<void> => {
-    await loadAuthProviders()
-    await refreshFileInfo()
-    await loadPools()
-    await loadAccounts()
+  const reloadLists = useRef<() => Promise<void>>(async () => undefined)
+  reloadLists.current = async () => {
+    await Promise.all([refreshFileInfo(), loadPools(), loadAccounts()])
   }
+  // 页面自己的写入和随后到达的 auth-changed 通知合成一次读取
+  const refreshLists = useMemo(() => coalesce(() => reloadLists.current()), [])
+
+  const refreshAfterWrite = async (): Promise<void> => {
+    await Promise.all([loadAuthProviders(), refreshLists()])
+  }
+
+  const seenRevision = useRef(authRevision)
+  useEffect(() => {
+    if (seenRevision.current === authRevision) return
+    seenRevision.current = authRevision
+    void refreshLists()
+  }, [authRevision, refreshLists])
 
   const recheck = async (): Promise<void> => {
     setChecking(true)
@@ -159,6 +172,7 @@ export function ModelsSettings(): ReactElement {
   const keyListDone = async (r: { ok: boolean; error?: string }, switched?: ApiKeyView): Promise<void> => {
     if (!r.ok) {
       setMsg({ kind: 'fail', text: r.error ?? t('auth.saveFailed') })
+      void refreshAfterWrite()
       return
     }
     if (switched) {
@@ -190,6 +204,8 @@ export function ModelsSettings(): ReactElement {
         await refreshAfterWrite()
       } else {
         setMsg({ kind: 'fail', text: r.error ?? t('auth.saveFailed') })
+        // 失败多半是页面上的状态已经过时（比如账号在别处被删了），重新读一遍
+        void refreshAfterWrite()
       }
     } catch (error) {
       setMsg({ kind: 'fail', text: readable(error) })
@@ -209,6 +225,8 @@ export function ModelsSettings(): ReactElement {
         await refreshAfterWrite()
       } else {
         setMsg({ kind: 'fail', text: r.error ?? t('auth.saveFailed') })
+        // 失败多半是页面上的状态已经过时（比如账号在别处被删了），重新读一遍
+        void refreshAfterWrite()
       }
     } catch (error) {
       setMsg({ kind: 'fail', text: readable(error) })

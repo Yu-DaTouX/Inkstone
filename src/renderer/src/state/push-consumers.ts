@@ -2,6 +2,7 @@ import type { AppSettings, MainPush, SoundEvent } from '../../../shared/ipc'
 import type { MessageKey, TVars } from '../i18n'
 import type { Notice, Store } from './store'
 import { releaseResource } from './resource-owners'
+import { pollModelsUntilChanged } from './model-refresh-poll'
 import { isNativeMcpActionResult, isNativeMcpSignInPrompt, isNativeMcpStatus } from '../lib/native-mcp-status'
 import { noteTerminalAgent } from '../features/terminal/terminal-agent-activity'
 import { useTerminalJobs } from './terminal-jobs'
@@ -129,6 +130,11 @@ export function consumeShellPush(m: MainPush, s: Store, ctx: PushContext): boole
       break
     case 'pi-info':
       set({ piInfo: m.payload })
+      break
+    case 'auth-changed':
+      set({ authRevision: s.authRevision + 1 })
+      void ctx.get().loadAuthProviders()
+      if (m.payload.providersChanged) pollModelsUntilChanged(() => ctx.get())
       break
     case 'editor-text':
       set({ editorInject: { text: m.payload, mode: 'replace' } })

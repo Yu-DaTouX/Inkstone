@@ -1179,6 +1179,8 @@ export type MainPushBody =
   | { ch: 'editor-text'; payload: string }
   | { ch: 'widget'; payload: { key: string; lines?: string[]; placement?: 'aboveEditor' | 'belowEditor' } }
   | { ch: 'pi-info'; payload: PiInfo }
+  // providersChanged：增减了 provider，运行实例会重启，界面要等新的模型表
+  | { ch: 'auth-changed'; payload: { providersChanged: boolean } }
   | { ch: 'proc'; payload: { state: 'starting' | 'ready' | 'exited' | 'stderr' | 'error'; detail?: string; code?: number | null } }
   | { ch: 'ui-scale'; payload: { uiScale: number; effective: number; scaleFactor: number; autoScale: number } }
   | { ch: 'browser-state'; payload: BrowserState }

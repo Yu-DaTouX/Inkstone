@@ -10,7 +10,9 @@ export interface ModelsWatcher {
 
 export interface ModelsWatchOptions {
   file: string
-  onChange: () => void
+  onChange: (text: string | null) => void
+  // 默认把自己登记为 noteModelsWritten 的目标；监听其他文件时传 false，免得顶掉 models.json 的监听
+  track?: boolean
   debounceMs?: number
   retryMs?: number
   watch?: (dir: string, listener: (event: string, name: string | null) => void) => { close(): void; on(event: 'error', cb: () => void): unknown }
@@ -108,7 +110,7 @@ export function watchModelsFile(opts: ModelsWatchOptions): ModelsWatcher {
     if (next === last) return
     last = next
     try {
-      opts.onChange()
+      opts.onChange(text)
     } catch (error) {
       opts.onError?.(error)
     }
@@ -170,6 +172,6 @@ export function watchModelsFile(opts: ModelsWatchOptions): ModelsWatcher {
       ready = true
     }
   }
-  active = handle
+  if (opts.track !== false) active = handle
   return handle
 }

@@ -190,6 +190,8 @@ import { setPersistedNoticeSink } from './persisted-notice'
 import { isRestoredReadonly } from './restored-readonly'
 import { MODELS_FILE } from './custom-providers'
 import { watchModelsFile, type ModelsWatcher } from './models-watch'
+import { watchAuthFile, type AuthWatcher } from './auth-watch'
+import { authFilePath, onAuthWritten } from './credentials'
 import { scheduleProviderModelAutoSync } from './provider-model-sync-host'
 import { planSessionSyncAgainst } from './session-sync-plan'
 import { takeSyncBaseline } from './sync-baseline'
@@ -1175,6 +1177,7 @@ async function pushRunnerSnapshot(id: string, opts: { chainHistory?: boolean; re
 }
 
 let modelsWatcher: ModelsWatcher | null = null
+let authWatcher: AuthWatcher | null = null
 let shuttingDown = false
 const stopMaintenance: Array<() => void> = []
 let releaseDesktopDataRoot: (() => Promise<void>) | undefined
@@ -1201,6 +1204,9 @@ async function runShutdown(): Promise<void> {
   disposeKeepAwake()
   modelsWatcher?.close()
   modelsWatcher = null
+  onAuthWritten(null)
+  authWatcher?.close()
+  authWatcher = null
   const pluginsClosing = bundledPlugins.close()
   attention?.dispose()
   auxWindows?.dispose()
@@ -3115,6 +3121,25 @@ app.whenReady().then(async () => {
         void restartAgent('models.json changed').catch((error) => reportMainError('models-watch-refresh', error))
       },
       onError: (error) => console.error('[models-watch]', error)
+    })
+    // 账号和 Key 不止在设置页里改：自动换号、pi 续期令牌、终端里 /login 都会写 auth.json，界面要跟着刷新
+    authWatcher ??= watchAuthFile({
+      file: authFilePath(),
+      onChange: ({ providersChanged }) => {
+        push({ ch: 'auth-changed', payload: { providersChanged } })
+        if (!providersChanged) return
+        if (!agentStartSettled) {
+          modelsChangedWhileStarting = true
+          return
+        }
+        void restartAgent('auth.json changed').catch((error) => reportMainError('auth-watch-refresh', error))
+      },
+      onError: (error) => console.error('[auth-watch]', error)
+    })
+    onAuthWritten((text) => {
+      // 砚自己的写入由各自的处理函数决定要不要重启，这里只通知界面
+      const change = authWatcher?.noteWritten(text)
+      push({ ch: 'auth-changed', payload: { providersChanged: change?.providersChanged ?? false } })
     })
 
     const [, restore] = await restoreReady
