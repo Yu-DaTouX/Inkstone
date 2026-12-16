@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 const ALLOWED_ROOT_DOCS = new Set(['AGENTS.md', 'README.md', 'THIRD-PARTY.md'])
 const ALLOWED_NON_MJS_TESTS = new Set(['test-hermes-plugin.py'])
@@ -40,6 +40,66 @@ export function findRendererImportViolations(files, read = (p) => readFileSync(p
   return violations
 }
 
+// 网页版 web-remote 和桌面端共用 coss 组件与图标：只能经 @coss / @icons 引用，
+// 且被引用文件的相对导入闭包必须留在共享层内、不碰 window.yan（网页版没有 preload）。
+const WEB_SHARED_ALIASES = { '@coss/': 'src/renderer/src/ui-coss/', '@icons': 'src/renderer/src/ui/icons.tsx' }
+const WEB_SHARED_ALLOWED = ['src/renderer/src/ui-coss/', 'src/renderer/src/ui/icons.tsx', 'src/renderer/src/ui/icon-paths.ts', 'src/renderer/src/ui/icons.css']
+
+function resolveSharedFile(base, exists) {
+  for (const candidate of [base, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
+    if (exists(candidate)) return candidate
+  }
+  return null
+}
+
+function normalizePath(path) {
+  const parts = []
+  for (const part of path.split('/')) {
+    if (part === '..') parts.pop()
+    else if (part !== '.' && part !== '') parts.push(part)
+  }
+  return parts.join('/')
+}
+
+export function findWebSharedLayerViolations(webFiles, read = (p) => readFileSync(p, 'utf8'), exists = existsSync) {
+  const violations = []
+  const queue = []
+  for (const file of webFiles) {
+    for (const match of read(file).matchAll(IMPORT_SPEC_RE)) {
+      const spec = match[1]
+      if (spec.includes('renderer/')) violations.push(`${file} -> ${spec}（网页版请用 @coss / @icons）`)
+      for (const [alias, target] of Object.entries(WEB_SHARED_ALIASES)) {
+        if (spec === alias || spec.startsWith(alias)) {
+          const resolved = resolveSharedFile(target + spec.slice(alias.length), exists)
+          if (resolved) queue.push(resolved)
+          else violations.push(`${file} -> ${spec}（找不到文件）`)
+        }
+      }
+    }
+  }
+  const seen = new Set()
+  while (queue.length) {
+    const file = queue.shift()
+    if (seen.has(file)) continue
+    seen.add(file)
+    if (!WEB_SHARED_ALLOWED.some((prefix) => file.startsWith(prefix))) {
+      violations.push(`${file} 不在网页版可用的共享层内`)
+      continue
+    }
+    const text = read(file)
+    if (/window\.yan\b/.test(text)) violations.push(`${file} 用到 window.yan`)
+    for (const match of text.matchAll(IMPORT_SPEC_RE)) {
+      const spec = match[1]
+      if (!spec.startsWith('.')) continue
+      const base = normalizePath(`${dirname(file)}/${spec}`)
+      const resolved = /\.css$/.test(base) ? (exists(base) ? base : null) : resolveSharedFile(base, exists)
+      if (resolved) queue.push(resolved)
+      else violations.push(`${file} -> ${spec}（找不到文件）`)
+    }
+  }
+  return violations
+}
+
 export function findUnexpectedPublicDocs(trackedFiles) {
   return trackedFiles
     .filter((file) => /\.(md|mdc|rules)$/i.test(file))
@@ -54,6 +114,19 @@ await runSuite(import.meta.url, async (ok) => {
   ok(
     findRendererImportViolations(['a.ts'], () => "import x from '../../main/agent'\nimport { app } from 'electron'").length === 2,
     '渲染端导入边界检查能捕获违规导入'
+  )
+
+  const webFiles = walkFiles('src/web-remote/src').filter((file) => /\.(ts|tsx)$/.test(file))
+  const webShared = findWebSharedLayerViolations(webFiles)
+  ok(webShared.length === 0, '网页版只经 @coss / @icons 复用桌面端组件，且不带进 window.yan 或共享层以外的文件', webShared.join('; '))
+  const fakeFiles = {
+    'web/a.tsx': "import { Button } from '@coss/button'",
+    'src/renderer/src/ui-coss/button.tsx': "import { t } from '../i18n'\nwindow.yan.ping()",
+    'src/renderer/src/i18n.ts': ''
+  }
+  ok(
+    findWebSharedLayerViolations(['web/a.tsx'], (p) => fakeFiles[p], (p) => p in fakeFiles).length === 2,
+    '网页版共享层检查能捕获 window.yan 和越界导入'
   )
 
   const tracked = execFileSync('git', ['ls-files'], { encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 })

@@ -17,7 +17,9 @@
     "forceConsistentCasingInFileNames": true,
     "paths": {
       "@shared/*": ["./src/shared/*"],
-      "@design/*": ["./src/renderer/src/design/*"]
+      "@design/*": ["./src/renderer/src/design/*"],
+      "@coss/*": ["./src/renderer/src/ui-coss/*"],
+      "@icons": ["./src/renderer/src/ui/icons.tsx"]
     }
   },
   "include": ["src/web-remote/src/**/*.ts", "src/web-remote/src/**/*.tsx", "src/web-remote/src/**/*.d.ts"]
