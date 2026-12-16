@@ -9,6 +9,7 @@ const KEY_THEME = 'inkstone.remote.theme'
 const KEY_LANG = 'inkstone.remote.lang'
 const KEY_SIDEBAR_LAYOUT = 'inkstone.remote.sidebarLayout.v1'
 const KEY_PANE_WIDTHS = 'inkstone.remote.paneWidths.v1'
+const KEY_HALF_FOLD = 'inkstone.remote.halfFold.v1'
 
 export type PaneWidths = { side?: number; panel?: number }
 
@@ -26,6 +27,22 @@ export function loadPaneWidths(): PaneWidths {
 export function savePaneWidths(widths: PaneWidths): void {
   try {
     localStorage.setItem(KEY_PANE_WIDTHS, JSON.stringify({ ...loadPaneWidths(), ...widths }))
+  } catch {}
+}
+
+/** 手动半折模式：浏览器不报折痕时（iPhone 折叠屏的 Safari 默认如此），由用户自己打开，按屏幕正中当折痕 */
+export function loadHalfFold(): boolean {
+  try {
+    return localStorage.getItem(KEY_HALF_FOLD) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function saveHalfFold(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(KEY_HALF_FOLD, '1')
+    else localStorage.removeItem(KEY_HALF_FOLD)
   } catch {}
 }
 

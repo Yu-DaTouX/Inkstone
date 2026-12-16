@@ -655,20 +655,92 @@
     margin-right: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));
   }
 }
+/* 上下对折（桌面姿态）：上半屏全给消息流，顶栏挪到折痕下方，和输入框一起放在下半屏。
+   data-halffold 由 App 设：浏览器报了上下两块屏（seg），或用户手动打开半折模式（manual，按屏幕正中当折痕） */
+.v3w-shell[data-halffold] {
+  --crease-top: 50dvh;
+  --crease-bottom: 50dvh;
+}
 @media (vertical-viewport-segments: 2) {
-  /* 上下对折（桌面姿态）：上半屏全给消息流，顶栏挪到折痕下方，和输入框一起放在下半屏 */
-  .v3w-main { padding-top: env(safe-area-inset-top); }
-  .v3w-main > .v3w-head {
-    order: 2;
-    height: 48px;
-    padding-top: 0;
-    margin-top: calc(env(viewport-segment-top 0 1) - env(viewport-segment-bottom 0 0));
+  .v3w-shell[data-halffold] {
+    --crease-top: env(viewport-segment-bottom 0 0);
+    --crease-bottom: env(viewport-segment-top 0 1);
   }
-  .v3w-main > .rw-composer {
-    order: 3;
-    height: calc(100dvh - env(viewport-segment-top 0 1) - 48px);
-    overflow-y: auto;
-  }
+}
+.v3w-shell[data-halffold] .v3w-main { padding-top: env(safe-area-inset-top); }
+.v3w-shell[data-halffold] .v3w-main > .v3w-head {
+  order: 2;
+  height: 48px;
+  padding-top: 0;
+  margin-top: calc(var(--crease-bottom) - var(--crease-top));
+}
+.v3w-shell[data-halffold] .v3w-main > .rw-composer {
+  order: 3;
+  height: calc(100dvh - var(--crease-bottom) - 48px);
+  overflow-y: auto;
+}
+
+/* 横屏触屏（高度小于宽度）：顶栏右侧按钮收进右侧竖栏，顶部只浮着菜单按钮和标题，不占高度；竖屏保留顶栏 */
+.v3w-rail { display: none; }
+.v3w-shell[data-rail] .v3w-main { padding-right: calc(60px + env(safe-area-inset-right)); }
+.v3w-shell[data-rail] .v3w-main > .v3w-head {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: calc(60px + env(safe-area-inset-right));
+  height: auto;
+  padding: calc(env(safe-area-inset-top) + 6px) 8px 0;
+  background: transparent;
+  pointer-events: none;
+}
+.v3w-shell[data-rail] .v3w-head-left { flex: 0 1 auto; gap: 6px; }
+.v3w-shell[data-rail] .v3w-head-left > * { pointer-events: auto; }
+.v3w-shell[data-rail] .v3w-head-left > .v3w-icon-btn {
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.v3w-shell[data-rail] .v3w-head-crumb {
+  flex: 0 1 auto;
+  font-size: 12.5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.v3w-shell[data-rail] .v3w-head-title { font-weight: 400; color: var(--fg2); }
+/* 消息从浮动标题下面开始，往上滚时从它下面经过 */
+.v3w-shell[data-rail] .rw-stream-scroll { padding-top: 48px; }
+.v3w-shell[data-rail] .v3w-rail {
+  position: absolute;
+  right: calc(8px + env(safe-area-inset-right));
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 6;
+  width: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 0;
+  border-radius: 26px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow-y: auto;
+}
+.v3w-rail .v3w-ask-pill { margin: 4px 0; }
+.v3w-rail .v3w-icon-btn { border-radius: 999px; }
+/* 横屏又半折：没有顶栏占位，上半屏整块给消息；竖栏贴在下半屏右边、输入框旁边 */
+.v3w-shell[data-rail][data-halffold] .v3w-main > .v3w-head { order: 0; margin-top: 0; }
+.v3w-shell[data-rail][data-halffold] .v3w-main > .rw-composer {
+  margin-top: calc(var(--crease-bottom) - var(--crease-top));
+  height: calc(100dvh - var(--crease-bottom));
+}
+.v3w-shell[data-rail][data-halffold] .v3w-rail {
+  top: var(--crease-bottom);
+  bottom: auto;
+  max-height: calc(100dvh - var(--crease-bottom) - 12px - env(safe-area-inset-bottom));
 }
 
 /* 触屏：网页版自己的顶栏按钮、右栏标签和按钮也放大到 44px（桌面端样式放在 desktop-look.css） */

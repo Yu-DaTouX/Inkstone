@@ -43,6 +43,16 @@ export function PanelRightIcon({ size = 16, open = false }: IconProps & { open?:
   )
 }
 
+/** 半折模式：上半屏立着、下半屏平放 */
+export function HalfFoldIcon({ size = 16 }: IconProps): ReactElement {
+  return (
+    <svg {...base(size)}>
+      <rect x="5" y="3" width="14" height="9" rx="1.5" />
+      <path d="M5 15h14l2 5H3z" />
+    </svg>
+  )
+}
+
 export function HalfSplitIcon({ size = 15 }: IconProps): ReactElement {
   return (
     <svg {...base(size)}>
