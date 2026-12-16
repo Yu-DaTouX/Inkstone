@@ -589,6 +589,17 @@ export function App(): ReactElement {
     saveSidebarLayout(next)
   }
 
+  const panelBeside = Boolean(panelTab) && panelSize !== 'max' && !narrow
+  const sideBeside = sidebarOpen && !narrow
+
+  // 窗口变窄（转竖屏、分屏）后三列连最小宽度都放不下：收起侧栏，会话和右栏留着
+  useEffect(() => {
+    if (sideBeside && panelBeside && !bookPosture && vw - SIDE_MIN_W - PANEL_MIN_W < MIN_CHAT_W) setSidebarOpen(false)
+    // 只在窗口尺寸变化时检查；用户自己打开侧栏走 toggleSidebar
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vw, vh])
+
+  // 这条之后不能再调用任何 Hook：配对页提前返回，配对成功后同一个组件多渲染出的 Hook 会让 React 报错白屏（#310）
   if (!connection || initialPairing || addingPair) {
     return (
       <PairView
@@ -612,19 +623,10 @@ export function App(): ReactElement {
   const otherSessionQuestions = questions.filter((q) => q.sessionId && q.sessionId !== activeSessionId)
   // 宽度都按"会话至少留 MIN_CHAT_W"夹住：右栏开着时侧栏让出右栏最小宽度，右栏再扣掉侧栏实际宽度。
   // 窗口变小或旋转后存下来的宽度不变，这里每次渲染重新算，所以换方向后会自动收回
-  const panelBeside = Boolean(panelTab) && panelSize !== 'max' && !narrow
-  const sideBeside = sidebarOpen && !narrow
   const sideWanted = sideHalf ? Math.max(260, Math.round(vw * 0.5)) : sideWidth
   const effectiveSideW = narrow ? sideWanted : Math.max(SIDE_MIN_W, Math.min(sideWanted, vw - MIN_CHAT_W - (panelBeside ? PANEL_MIN_W : 0)))
   const panelWanted = panelSize === 'half' ? Math.max(300, Math.round(vw * 0.5)) : panelWidth
   const effectivePanelW = Math.max(PANEL_MIN_W, Math.min(panelWanted, vw - MIN_CHAT_W - (sideBeside ? effectiveSideW : 0)))
-
-  // 窗口变窄（转竖屏、分屏）后三列连最小宽度都放不下：收起侧栏，会话和右栏留着
-  useEffect(() => {
-    if (sideBeside && panelBeside && !bookPosture && vw - SIDE_MIN_W - PANEL_MIN_W < MIN_CHAT_W) setSidebarOpen(false)
-    // 只在窗口尺寸变化时检查；用户自己打开侧栏走 toggleSidebar
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vw, vh])
 
   const onLoadMore = async (): Promise<void> => {
     if (!client || !activeSessionId || !nextBefore || loadingMore) return
