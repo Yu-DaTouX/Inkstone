@@ -1,0 +1,142 @@
+name: Mobile packages
+
+# 把网页版（src/web-remote）套成安卓 APK 和 iOS ipa。产物在本次运行的 Artifacts 里下载。
+# 安卓：仓库 Secrets 里配了 YAN_ANDROID_KEYSTORE_BASE64 等四项就出正式签名的 APK（新版能覆盖安装），
+#       没配就出 debug APK（每次签名不同，装新版前要先卸载旧版）。
+# iOS：出没签名的 ipa，用 Sideloadly / AltStore 用自己的 Apple ID 签名安装。
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - 'src/web-remote/**'
+      - 'vite.remote-web.config.ts'
+      - '.github/workflows/mobile.yml'
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Build web
+        run: |
+          npm ci
+          npm run build:remote-web
+
+      - name: Sync Capacitor
+        working-directory: mobile
+        run: |
+          npm ci
+          npx cap sync android
+
+      - name: Version
+        id: version
+        run: echo "name=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Build APK
+        working-directory: mobile/android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.YAN_ANDROID_KEYSTORE_BASE64 }}
+          YAN_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.YAN_ANDROID_KEYSTORE_PASSWORD }}
+          YAN_ANDROID_KEY_ALIAS: ${{ secrets.YAN_ANDROID_KEY_ALIAS }}
+          YAN_ANDROID_KEY_PASSWORD: ${{ secrets.YAN_ANDROID_KEY_PASSWORD }}
+        run: |
+          props="-PyanVersionCode=${{ github.run_number }} -PyanVersionName=${{ steps.version.outputs.name }}"
+          mkdir -p "$RUNNER_TEMP/apk"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export YAN_ANDROID_KEYSTORE="$RUNNER_TEMP/release.jks"
+            ./gradlew --no-daemon assembleRelease $props
+            cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apk/yan-${{ steps.version.outputs.name }}.apk"
+          else
+            ./gradlew --no-daemon assembleDebug $props
+            cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/apk/yan-${{ steps.version.outputs.name }}-debug.apk"
+          fi
+          ls -l "$RUNNER_TEMP/apk"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: yan-android
+          path: ${{ runner.temp }}/apk/*.apk
+          if-no-files-found: error
+
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+
+      - name: Build web
+        run: |
+          npm ci
+          npm run build:remote-web
+
+      - name: Sync Capacitor
+        working-directory: mobile
+        run: |
+          npm ci
+          npx cap sync ios
+
+      - name: Version
+        id: version
+        run: echo "name=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Build unsigned ipa
+        working-directory: mobile/ios/App
+        run: |
+          xcodebuild -version
+          xcodebuild \
+            -project App.xcodeproj -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            MARKETING_VERSION=${{ steps.version.outputs.name }} \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/App.app" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa" && zip -qry "yan-${{ steps.version.outputs.name }}-unsigned.ipa" Payload
+          ls -l "$RUNNER_TEMP/ipa"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: yan-ios
+          path: ${{ runner.temp }}/ipa/*.ipa
+          if-no-files-found: error

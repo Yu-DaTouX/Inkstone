@@ -1,8 +1,10 @@
 import { fromB64u } from './tunnel'
+import { isNativeApp } from './native'
 import type { RemoteClient } from './client'
 
 export type PushSupportState =
   | 'unsupported'
+  | 'native-app'
   | 'needs-https'
   | 'needs-ios-homescreen'
   | 'denied'
@@ -30,6 +32,8 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
 }
 
 export async function getPushSupportState(): Promise<PushSupportState> {
+  // 套壳 App 的 WebView 没有 Web Push，原生推送还没接
+  if (isNativeApp()) return 'native-app'
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return 'unsupported'
   if (!window.isSecureContext) return 'needs-https'
   if (isIos() && !isStandalonePwa()) return 'needs-ios-homescreen'
@@ -46,6 +50,7 @@ export async function enableWebPush(client: RemoteClient): Promise<{ ok: boolean
   if (state === 'needs-https') return { ok: false, error: '当前为 HTTP 直连，浏览器仅在 HTTPS 下支持后台推送提醒（请使用中继或 Tailscale HTTPS）' }
   if (state === 'needs-ios-homescreen') return { ok: false, error: 'iOS 需先点击 Safari 底部「分享 → 添加到主屏幕」，从主屏幕打开后再开启通知' }
   if (state === 'denied') return { ok: false, error: '通知权限已被浏览器拒绝，请在系统/浏览器站点设置中重新允许通知' }
+  if (state === 'native-app') return { ok: false, error: 'App 里的后台提醒还没做，暂时请在手机浏览器里打开网页版开启' }
   if (state === 'unsupported') return { ok: false, error: '当前浏览器不支持 Web Push 通知' }
 
   const permission = await Notification.requestPermission()

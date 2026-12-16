@@ -1,0 +1,11 @@
+{
+  "appId": "com.yudatoux.yan.mobile",
+  "appName": "砚",
+  "webDir": "../out/remote-web",
+  "server": {
+    "androidScheme": "http"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}
