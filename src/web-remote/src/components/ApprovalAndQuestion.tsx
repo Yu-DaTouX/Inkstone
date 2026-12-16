@@ -1,6 +1,10 @@
-import { useEffect, useState, type ReactElement } from 'react'
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import { QUESTION_PLAIN_KEY, type QuestionField } from '@shared/question-form'
 import type { RemoteAnswer, RemotePendingQuestion } from '@shared/remote-protocol'
+import { Input } from '@coss/input'
+import { Textarea } from '@coss/textarea'
+import { AlertCircle, CheckIcon, ChevronDown, ChevronUp, Clock, MessageSquare, ShieldCheck } from '@icons'
+import { Btn, CardStatus } from './DesktopUi'
 
 interface ParsedApproval {
   kind?: string
@@ -19,6 +23,25 @@ function parseApprovalMessage(message?: string): ParsedApproval | null {
   } catch {
     return null
   }
+}
+
+export function isApprovalQuestion(q: RemotePendingQuestion): boolean {
+  return q.sensitive === true && q.method === 'confirm'
+}
+
+// 自由回答和桌面端一样走主输入框：选择题、填空题都算，确认题和表单题不算
+export function freeAnswerQuestion(questions: readonly RemotePendingQuestion[]): RemotePendingQuestion | null {
+  return questions.find((q) => !isApprovalQuestion(q) && !q.form?.length && q.method !== 'confirm') ?? null
+}
+
+// 工作目录只留最后两段，和桌面端审批卡一致
+function shortCwd(cwd: string): string {
+  const parts = cwd.split(/[\\/]/).filter(Boolean)
+  return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : cwd
+}
+
+function clock(sec: number): string {
+  return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`
 }
 
 function StructuredForm({
@@ -41,8 +64,8 @@ function StructuredForm({
   const [missing, setMissing] = useState<string[]>([])
   const [plain, setPlain] = useState<string[]>([])
 
-  const setVal = (name: string, value: string | string[] | ((prev: string | string[]) => string | string[])): void => {
-    setValues((prev) => ({ ...prev, [name]: typeof value === 'function' ? value(prev[name]) : value }))
+  const setVal = (name: string, value: string | string[]): void => {
+    setValues((prev) => ({ ...prev, [name]: value }))
     setMissing((prev) => prev.filter((n) => n !== name))
   }
 
@@ -56,11 +79,13 @@ function StructuredForm({
       else if (f.kind === 'number' || f.kind === 'range') data[f.name] = v === '' ? null : Number(v)
       else data[f.name] = v
     }
-    const empty = fields.filter((f) => {
-      if (f.optional) return false
-      const v = data[f.name]
-      return v === null || v === '' || (Array.isArray(v) && v.length === 0)
-    }).map((f) => f.name)
+    const empty = fields
+      .filter((f) => {
+        if (f.optional) return false
+        const v = data[f.name]
+        return v === null || v === '' || (Array.isArray(v) && v.length === 0)
+      })
+      .map((f) => f.name)
     if (empty.length) {
       setMissing(empty)
       return
@@ -69,22 +94,22 @@ function StructuredForm({
   }
 
   return (
-    <div className="v3w-qform" data-testid="remote-question-form">
+    <div className="v3-qform" data-testid="remote-question-form">
       {fields.map((f) => {
         const v = values[f.name]
         const bad = missing.includes(f.name)
         return (
-          <div key={f.name} className={`v3w-qfield${bad ? ' missing' : ''}`}>
+          <div key={f.name} className={`v3-qfield${bad ? ' missing' : ''}`}>
             {f.label !== question.trim() ? (
-              <div className="v3w-qfield-label">
-                <span>{f.label}</span>
-                {f.optional ? <span className="v3w-muted">（选填）</span> : null}
-              </div>
+              <span className="v3-qfield-label">
+                {f.label}
+                {f.optional ? <span className="v3-qoptional">选填</span> : null}
+              </span>
             ) : null}
 
             {f.kind === 'choice' || f.kind === 'multi' ? (
               <>
-                <div className="v3w-qoptions">
+                <div className="v3-qoptions" role="group" aria-label={f.label}>
                   {(f.options ?? []).map((raw) => {
                     const o = typeof raw === 'string' ? { label: raw, description: undefined } : raw
                     const on = f.kind === 'multi' ? (v as string[]).includes(o.label) : v === o.label
@@ -92,30 +117,30 @@ function StructuredForm({
                       <button
                         key={o.label}
                         type="button"
-                        className={`v3w-qoption${on ? ' on' : ''}`}
+                        className={`v3-qoption${on ? ' on' : ''}`}
+                        data-kind={f.kind}
+                        aria-pressed={on}
                         disabled={busy}
                         onClick={() => {
-                          if (f.kind === 'multi') {
-                            setVal(f.name, (prev) => {
-                              const arr = Array.isArray(prev) ? prev : []
-                              return arr.includes(o.label) ? arr.filter((x) => x !== o.label) : [...arr, o.label]
-                            })
-                          } else {
+                          if (f.kind === 'multi') setVal(f.name, on ? (v as string[]).filter((x) => x !== o.label) : [...(v as string[]), o.label])
+                          else {
                             setOther((prev) => ({ ...prev, [f.name]: '' }))
-                            setVal(f.name, (prev) => (prev === o.label ? '' : o.label))
+                            setVal(f.name, on ? '' : o.label)
                           }
                         }}
                       >
-                        <span className="v3w-qoption-label">{on && f.kind === 'multi' ? '✓ ' : ''}{o.label}</span>
-                        {o.description ? <span className="v3w-muted">{o.description}</span> : null}
+                        <span className="v3-qcheck" aria-hidden>{on && f.kind === 'multi' ? <CheckIcon size={10} /> : null}</span>
+                        <span className="v3-qoption-label">{o.label}</span>
+                        {o.description ? <span className="v3-qoption-desc">{o.description}</span> : null}
                       </button>
                     )
                   })}
                 </div>
-                <input
-                  className="v3w-input"
+                <Input
+                  className="v3-qother"
                   type="text"
-                  placeholder="其他回答（可选）…"
+                  aria-label={`${f.label}（自己写）`}
+                  placeholder="自己写"
                   disabled={busy}
                   value={other[f.name] ?? ''}
                   onChange={(e) => {
@@ -127,84 +152,228 @@ function StructuredForm({
                 />
               </>
             ) : f.kind === 'range' ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div className="rw-range">
                 <input
                   type="range"
+                  aria-label={f.label}
                   min={f.min ?? 0}
                   max={f.max ?? 100}
                   step={f.step ?? 1}
                   disabled={busy}
                   value={Number(v)}
                   onChange={(e) => setVal(f.name, e.target.value)}
-                  style={{ flex: 1 }}
                 />
-                <span style={{ fontVariantNumeric: 'tabular-nums', minWidth: 36, textAlign: 'right', fontSize: 12.5 }}>{v}</span>
+                <span className="ui-num">{v}</span>
               </div>
-            ) : f.kind === 'number' ? (
-              <input
-                className="v3w-input"
-                type="number"
-                min={f.min}
-                max={f.max}
-                step={f.step}
-                placeholder={f.placeholder || ''}
-                disabled={busy}
-                value={v as string}
-                onChange={(e) => setVal(f.name, e.target.value)}
-              />
-            ) : f.kind === 'date' ? (
-              <input
-                className="v3w-input"
-                type="date"
-                disabled={busy}
-                value={v as string}
-                onChange={(e) => setVal(f.name, e.target.value)}
-              />
             ) : f.kind === 'secret' && !plain.includes(f.name) ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <input
-                  className="v3w-input"
+              <div className="v3-qsecret">
+                <Input
                   type="password"
+                  aria-label={f.label}
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder={f.placeholder || '输入密钥或密码…'}
+                  placeholder={f.placeholder}
                   disabled={busy}
                   value={v as string}
                   onChange={(e) => setVal(f.name, e.target.value)}
                   data-testid="remote-question-secret"
                 />
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                  <span className="v3w-muted">仅驻电脑进程内存，不写入聊天记录</span>
+                <div className="v3-qsecret-foot">
+                  <span>只留在电脑进程内存，不进聊天记录</span>
                   {f.detected ? (
-                    <button type="button" className="v3w-muted" style={{ textDecoration: 'underline' }} disabled={busy} onClick={() => setPlain((prev) => [...prev, f.name])}>
+                    <Btn size="xs" variant="ghost" disabled={busy} onClick={() => setPlain((prev) => [...prev, f.name])}>
                       这不是密钥
-                    </button>
+                    </Btn>
                   ) : null}
                 </div>
               </div>
+            ) : f.kind === 'text' || f.kind === 'secret' ? (
+              <Textarea aria-label={f.label} rows={2} placeholder={f.placeholder} disabled={busy} value={v as string} onChange={(e) => setVal(f.name, e.target.value)} />
             ) : (
-              <input
-                className="v3w-input"
-                type="text"
-                placeholder={f.placeholder || '输入回答…'}
+              <Input
+                type={f.kind === 'date' ? 'date' : 'number'}
+                inputMode={f.kind === 'number' ? 'decimal' : undefined}
+                aria-label={f.label}
+                min={f.min}
+                max={f.max}
+                step={f.step}
+                placeholder={f.placeholder}
                 disabled={busy}
                 value={v as string}
                 onChange={(e) => setVal(f.name, e.target.value)}
               />
             )}
-
-            {bad ? <div style={{ color: 'var(--fail-t)', fontSize: 11.5 }}>请填写或选择此项</div> : null}
+            {bad ? <span className="v3-qerror" role="alert">请填写或选择此项</span> : null}
           </div>
         )
       })}
-      <div className="v3w-ask-actions">
-        <button type="button" className="v3w-btn primary sm" disabled={busy} onClick={handleSubmit} data-testid="remote-question-form-submit">
-          提交回答
-        </button>
-        <button type="button" className="v3w-btn sm" disabled={busy} onClick={onCancel}>
-          跳过 / 关闭
-        </button>
+      <div className="ui-card__actions v3-qfoot">
+        <div className="ui-card__actions-lead">
+          <Btn disabled={busy} onClick={onCancel}>跳过</Btn>
+        </div>
+        <div className="ui-card__actions-main">
+          <Btn variant="primary" disabled={busy} onClick={handleSubmit} data-testid="remote-question-form-submit">提交</Btn>
+        </div>
       </div>
+    </div>
+  )
+}
+
+function ErrorLine({ text }: { text?: string }): ReactElement | null {
+  return text ? <div className="v3-qerror rw-ask-error" role="alert" data-testid="remote-ask-error">{text}</div> : null
+}
+
+function ApprovalCard({
+  q,
+  left,
+  busy,
+  error,
+  run,
+  onApprove
+}: {
+  q: RemotePendingQuestion
+  left: number
+  busy: boolean
+  error?: string
+  run: (fn: () => Promise<void>) => void
+  onApprove: ApprovalAndQuestionProps['onApprove']
+}): ReactElement {
+  const approval = parseApprovalMessage(q.message)
+  const title = q.title || '需要你批准'
+  const detail = approval?.detail ?? (approval ? '' : q.message)
+  return (
+    <div role="alertdialog" aria-label={title} className="ui-card ui-card--pad-md v3-approval" data-kind={approval?.kind ?? 'command'} data-testid="remote-approval-card">
+      <div className="ui-card__head v3-approval-head">
+        <CardStatus tone="ask" icon={<ShieldCheck size={14} />}>等你确认</CardStatus>
+        <span className="ui-card__title v3-approval-title">{title}</span>
+        {left > 0 ? (
+          <span className="ui-card__meta">
+            <span className="v3-approval-wait" title="到时间没处理，这次请求会超时">
+              <Clock size={12} />
+              <span className="ui-num">{clock(left)} 后超时</span>
+            </span>
+          </span>
+        ) : null}
+      </div>
+      <div className="ui-card__body v3-approval-body">
+        {approval?.reasons?.length ? (
+          <ul className="v3-approval-reasons" aria-label="为什么需要确认">
+            {approval.reasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        ) : null}
+        {approval?.cwd ? (
+          <div className="v3-approval-cwd" title={approval.cwd}>工作目录：{shortCwd(approval.cwd)}</div>
+        ) : null}
+        {detail ? (
+          <pre className="ui-card__code v3-approval-detail" title={detail}>{detail}</pre>
+        ) : null}
+      </div>
+      <div className="ui-card__actions v3-approval-foot">
+        <div className="ui-card__actions-lead">
+          <Btn disabled={busy} onClick={() => run(() => onApprove(q, false))} data-testid="remote-approval-deny">拒绝</Btn>
+        </div>
+        <div className="ui-card__actions-main">
+          {approval?.sessionGrant ? (
+            <Btn disabled={busy} onClick={() => run(() => onApprove(q, true, 'session'))} data-testid="remote-approval-allow-session">
+              在此会话中允许
+            </Btn>
+          ) : null}
+          <Btn variant="primary" disabled={busy} onClick={() => run(() => onApprove(q, true))} data-testid="remote-approval-allow-once">
+            允许这一次
+            <kbd className="ui-kbd v3-approval-kbd">Ctrl ↵</kbd>
+          </Btn>
+        </div>
+      </div>
+      <ErrorLine text={error} />
+    </div>
+  )
+}
+
+function QuestionCard({
+  q,
+  left,
+  busy,
+  error,
+  run,
+  onAnswer,
+  answersInComposer
+}: {
+  q: RemotePendingQuestion
+  left: number
+  busy: boolean
+  error?: string
+  run: (fn: () => Promise<void>) => void
+  onAnswer: ApprovalAndQuestionProps['onAnswer']
+  answersInComposer: boolean
+}): ReactElement {
+  const [collapsed, setCollapsed] = useState(false)
+  const title = q.title || 'Agent 提问'
+  let body: ReactNode = null
+  if (q.form?.length) {
+    body = (
+      <StructuredForm
+        fields={q.form}
+        question={q.message || q.title}
+        busy={busy}
+        onSubmit={(json) => run(() => onAnswer(q.id, { value: json }))}
+        onCancel={() => run(() => onAnswer(q.id, { cancelled: true }))}
+      />
+    )
+  } else if (q.method === 'confirm') {
+    body = (
+      <div className="ui-card__actions v3-qfoot">
+        <div className="ui-card__actions-lead">
+          <Btn disabled={busy} onClick={() => run(() => onAnswer(q.id, { confirmed: false }))}>取消</Btn>
+        </div>
+        <div className="ui-card__actions-main">
+          <Btn variant="primary" disabled={busy} onClick={() => run(() => onAnswer(q.id, { confirmed: true }))}>确认</Btn>
+        </div>
+      </div>
+    )
+  } else if (q.options?.length) {
+    body = (
+      <div className="v3-qoptions-list">
+        {q.options.map((opt, i) => (
+          <button key={opt} type="button" className="v3-qoption-row" disabled={busy} onClick={() => run(() => onAnswer(q.id, { value: opt }))}>
+            <span className="v3-qoption-t">{opt}</span>
+            <kbd aria-hidden="true" className="ui-kbd v3-qoption-n">{i + 1}</kbd>
+          </button>
+        ))}
+      </div>
+    )
+  }
+  return (
+    <div role="alertdialog" aria-label={title} className="ui-card ui-card--pad-none v3-qcard" data-testid="remote-question-card">
+      <div className="ui-card__head v3-qhead">
+        <CardStatus tone="ask" icon={q.method === 'confirm' ? <AlertCircle size={14} /> : <MessageSquare size={14} />}>等你回答</CardStatus>
+        <span className="ui-card__title v3-qtitle">{title}</span>
+        <span className="ui-card__meta">
+          {left > 0 ? (
+            <span className="v3-approval-wait">
+              <Clock size={12} />
+              <span className="ui-num">{clock(left)}</span>
+            </span>
+          ) : null}
+          {!q.form?.length && q.method !== 'confirm' ? (
+            <Btn variant="ghost" size="xs" disabled={busy} onClick={() => run(() => onAnswer(q.id, { cancelled: true }))}>跳过</Btn>
+          ) : null}
+        </span>
+        <span className="ui-card__control">
+          <Btn variant="ghost" size="sm" icon aria-label={collapsed ? '展开问题面板' : '收起问题面板'} aria-expanded={!collapsed} onClick={() => setCollapsed((v) => !v)}>
+            {collapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          </Btn>
+        </span>
+      </div>
+      {!collapsed ? (
+        <div className="v3-qbody">
+          {q.message ? <div className="v3-qmsg">{q.message}</div> : null}
+          {body}
+          {answersInComposer ? <span className="v3-qoption-desc rw-answer-below">{q.options?.length ? '都不合适就在下方输入框写' : '在下方输入框回答'}</span> : null}
+          <ErrorLine text={error} />
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -215,10 +384,10 @@ interface ApprovalAndQuestionProps {
   onAnswer: (questionId: string, answer: RemoteAnswer) => Promise<void>
 }
 
+// 桌面端的“问答坞”：挂在输入框上方、和输入框连成一体
 export function ApprovalAndQuestion({ questions, onApprove, onAnswer }: ApprovalAndQuestionProps): ReactElement | null {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const [inputs, setInputs] = useState<Record<string, string>>({})
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -228,155 +397,42 @@ export function ApprovalAndQuestion({ questions, onApprove, onAnswer }: Approval
   }, [questions.length])
 
   if (!questions.length) return null
+  const composerTarget = freeAnswerQuestion(questions)
 
   return (
-    <div className="v3w-ask-dock" data-testid="remote-ask-dock">
-      {questions.map((q) => {
-        const busy = busyId === q.id
-        const leftSec = q.deadline > 0 ? Math.max(0, Math.ceil((q.deadline - now) / 1000)) : 0
-        const isApproval = q.sensitive === true && q.method === 'confirm'
-        const approval = isApproval ? parseApprovalMessage(q.message) : null
-        const err = errors[q.id]
-
-        const run = async (fn: () => Promise<void>): Promise<void> => {
-          setBusyId(q.id)
-          setErrors((prev) => { const n = { ...prev }; delete n[q.id]; return n })
-          try {
-            await fn()
-          } catch (cause) {
-            setErrors((prev) => ({ ...prev, [q.id]: cause instanceof Error ? cause.message : String(cause) }))
-          } finally {
-            setBusyId((cur) => (cur === q.id ? null : cur))
+    <div
+      className="t3-banner-surface t3-banner t3-banner--fill ask-dock"
+      data-composer-banner-surface="attached"
+      data-variant="default"
+      data-slot="composer-banner"
+      data-composer-banner-width="fill"
+      data-ask-dock="true"
+      data-testid="remote-ask-dock"
+    >
+      <div className="ask-dock-list rw-ask-list">
+        {questions.map((q) => {
+          const busy = busyId === q.id
+          const left = q.deadline > 0 ? Math.max(0, Math.ceil((q.deadline - now) / 1000)) : 0
+          const run = (fn: () => Promise<void>): void => {
+            setBusyId(q.id)
+            setErrors((prev) => {
+              const n = { ...prev }
+              delete n[q.id]
+              return n
+            })
+            void fn()
+              .catch((cause: unknown) => {
+                setErrors((prev) => ({ ...prev, [q.id]: cause instanceof Error ? cause.message : String(cause) }))
+              })
+              .finally(() => setBusyId((cur) => (cur === q.id ? null : cur)))
           }
-        }
-
-        return (
-          <div key={q.id} className="v3w-ask-card" data-testid={isApproval ? 'remote-approval-card' : 'remote-question-card'}>
-            <div className="v3w-ask-title">
-              <span>{q.title || (isApproval ? '等待危险操作审批' : 'Agent 提问')}</span>
-              {leftSec > 0 ? <span className="v3w-muted">{leftSec}s</span> : null}
-            </div>
-
-            {isApproval ? (
-              <>
-                {approval ? (
-                  <>
-                    {approval.tool ? <div className="v3w-muted">{approval.tool}{approval.cwd ? ` · ${approval.cwd}` : ''}</div> : null}
-                    {approval.detail ? <div className="v3w-ask-detail">{approval.detail}</div> : null}
-                    {approval.reasons?.length ? <div className="v3w-muted">{approval.reasons.join('；')}</div> : null}
-                  </>
-                ) : q.message ? (
-                  <div className="v3w-ask-detail">{q.message}</div>
-                ) : null}
-                <div className="v3w-ask-actions">
-                  <button type="button" className="v3w-btn primary sm" disabled={busy} onClick={() => void run(() => onApprove(q, true))} data-testid="remote-approval-allow-once">
-                    允许这一次
-                  </button>
-                  {approval?.sessionGrant ? (
-                    <button type="button" className="v3w-btn sm" disabled={busy} onClick={() => void run(() => onApprove(q, true, 'session'))} data-testid="remote-approval-allow-session">
-                      本会话允许
-                    </button>
-                  ) : null}
-                  <button type="button" className="v3w-btn danger sm" disabled={busy} onClick={() => void run(() => onApprove(q, false))} data-testid="remote-approval-deny">
-                    拒绝
-                  </button>
-                </div>
-              </>
-            ) : q.form?.length ? (
-              <>
-                {q.message ? <div className="v3w-muted" style={{ whiteSpace: 'pre-wrap' }}>{q.message}</div> : null}
-                <StructuredForm
-                  fields={q.form}
-                  question={q.message || q.title}
-                  busy={busy}
-                  onSubmit={(json) => void run(() => onAnswer(q.id, { value: json }))}
-                  onCancel={() => void run(() => onAnswer(q.id, { cancelled: true }))}
-                />
-              </>
-            ) : (
-              <>
-                {q.message ? <div className="v3w-muted" style={{ whiteSpace: 'pre-wrap' }}>{q.message}</div> : null}
-                {q.options?.length ? (
-                  <div className="v3w-ask-actions">
-                    {q.options.map((opt) => (
-                      <button
-                        key={opt}
-                        type="button"
-                        className="v3w-btn sm"
-                        disabled={busy}
-                        onClick={() => void run(() => onAnswer(q.id, { value: opt }))}
-                      >
-                        {opt}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-                {q.method === 'confirm' ? (
-                  <div className="v3w-ask-actions">
-                    <button type="button" className="v3w-btn primary sm" disabled={busy} onClick={() => void run(() => onAnswer(q.id, { confirmed: true }))}>
-                      确认
-                    </button>
-                    <button type="button" className="v3w-btn danger sm" disabled={busy} onClick={() => void run(() => onAnswer(q.id, { confirmed: false }))}>
-                      取消
-                    </button>
-                  </div>
-                ) : q.method === 'editor' ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <textarea
-                      className="v3w-input"
-                      style={{ height: 76, padding: '6px 10px', resize: 'vertical' }}
-                      placeholder={q.placeholder || '输入回复内容…'}
-                      value={inputs[q.id] ?? ''}
-                      onChange={(e) => setInputs((prev) => ({ ...prev, [q.id]: e.target.value }))}
-                    />
-                    <div className="v3w-ask-actions">
-                      <button type="button" className="v3w-btn primary sm" disabled={busy || !(inputs[q.id] ?? '').trim()} onClick={() => void run(() => onAnswer(q.id, { value: (inputs[q.id] ?? '').trim() }))}>
-                        发送
-                      </button>
-                      <button type="button" className="v3w-btn sm" disabled={busy} onClick={() => void run(() => onAnswer(q.id, { cancelled: true }))}>
-                        关闭
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <input
-                      className="v3w-input"
-                      type="text"
-                      placeholder={q.placeholder || '输入回复…'}
-                      value={inputs[q.id] ?? ''}
-                      onChange={(e) => setInputs((prev) => ({ ...prev, [q.id]: e.target.value }))}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && (inputs[q.id] ?? '').trim()) {
-                          void run(() => onAnswer(q.id, { value: (inputs[q.id] ?? '').trim() }))
-                        }
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="v3w-btn primary sm"
-                      disabled={busy || !(inputs[q.id] ?? '').trim()}
-                      onClick={() => void run(() => onAnswer(q.id, { value: (inputs[q.id] ?? '').trim() }))}
-                    >
-                      发送
-                    </button>
-                    <button
-                      type="button"
-                      className="v3w-btn sm"
-                      disabled={busy}
-                      onClick={() => void run(() => onAnswer(q.id, { cancelled: true }))}
-                    >
-                      关闭
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
-
-            {err ? <div className="v3w-msg-error" data-testid="remote-ask-error">{err}</div> : null}
-          </div>
-        )
-      })}
+          return isApprovalQuestion(q) ? (
+            <ApprovalCard key={q.id} q={q} left={left} busy={busy} error={errors[q.id]} run={run} onApprove={onApprove} />
+          ) : (
+            <QuestionCard key={q.id} q={q} left={left} busy={busy} error={errors[q.id]} run={run} onAnswer={onAnswer} answersInComposer={composerTarget?.id === q.id} />
+          )
+        })}
+      </div>
     </div>
   )
 }

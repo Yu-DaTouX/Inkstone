@@ -36,7 +36,7 @@ import {
   type ThemePref
 } from './api/storage'
 import { parsePairingPayload, RelayTunnel, type RelayPairing } from './api/tunnel'
-import { ApprovalAndQuestion } from './components/ApprovalAndQuestion'
+import { ApprovalAndQuestion, freeAnswerQuestion } from './components/ApprovalAndQuestion'
 import { Composer } from './components/Composer'
 import { BranchIcon, PanelLeftIcon, PanelRightIcon, PinIcon, RefreshIcon } from './components/Icons'
 import { MessageList } from './components/MessageList'
@@ -542,6 +542,11 @@ export function App(): ReactElement {
     }
   }
 
+  const answerQuestion = freeAnswerQuestion(visibleQuestions)
+  const answerTarget = answerQuestion
+    ? { placeholder: answerQuestion.placeholder || '输入回答', onSubmit: (text: string) => onAnswer(answerQuestion.id, { value: text }) }
+    : null
+
   return (
     <div className={`v3w-shell${dragging ? ' dragging' : ''}`} data-testid="remote-shell">
       {narrow && sidebarOpen && !sideHalf ? (
@@ -572,6 +577,7 @@ export function App(): ReactElement {
         }}
         onNewSession={(pid) => void onNewSession(pid)}
         onPinSession={(id, pinned) => client && void client.setSessionFlags(id, { pinned }).then(() => loadSnapshot(client))}
+        onArchiveSession={(id, archived) => client && void client.setSessionFlags(id, { archived }).then(() => loadSnapshot(client))}
         onDeleteSession={(id) => client && void client.deleteSession(id).then(() => {
           if (activeSessionId === id) setActiveSessionId(null)
           return loadSnapshot(client)
@@ -713,9 +719,9 @@ export function App(): ReactElement {
           />
         ) : null}
 
-        <ApprovalAndQuestion questions={visibleQuestions} onApprove={onApprove} onAnswer={onAnswer} />
-
         <Composer
+          dock={<ApprovalAndQuestion questions={visibleQuestions} onApprove={onApprove} onAnswer={onAnswer} />}
+          answer={answerTarget}
           disabled={unauthorized || !client}
           running={isRunning}
           models={models}

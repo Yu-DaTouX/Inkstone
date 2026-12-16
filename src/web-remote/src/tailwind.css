@@ -1,0 +1,11 @@
+/* 网页版的 Tailwind 入口，和桌面端 coss.css 一样不引入 preflight，主题映射共用 coss-theme.css。
+   styles.css 不分层，旧样式照旧生效；新组件用工具类，落在 utilities 层。 */
+@layer reset, theme, tokens, base, components, primitives, patterns, features, utilities;
+
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@import '../../renderer/src/ui-coss/coss-theme.css';
+
+@source './';
+@source '../../renderer/src/ui-coss';
+@source '../../renderer/src/ui/icons.tsx';

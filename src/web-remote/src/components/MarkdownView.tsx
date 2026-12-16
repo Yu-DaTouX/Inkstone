@@ -5,35 +5,42 @@ import remarkMath from 'remark-math'
 import remarkCjkFriendly from 'remark-cjk-friendly'
 import rehypeKatex from 'rehype-katex'
 import rehypeHighlight from 'rehype-highlight'
+import { Check, Copy, WrapText } from '@icons'
+import { Btn } from './DesktopUi'
 
+function extractText(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(extractText).join('')
+  if (node && typeof node === 'object' && 'props' in node) {
+    return extractText((node as { props?: { children?: ReactNode } }).props?.children)
+  }
+  return ''
+}
+
+// 结构照桌面端 .v3-code：语言名、自动换行、复制代码
 function CodeBlock({ className, children }: { className?: string; children?: ReactNode }): ReactElement {
   const [copied, setCopied] = useState(false)
-  const langMatch = /language-([\w+-]+)/.exec(className ?? '')
-  const lang = langMatch?.[1] ?? 'text'
-  const extractText = (node: ReactNode): string => {
-    if (typeof node === 'string' || typeof node === 'number') return String(node)
-    if (Array.isArray(node)) return node.map(extractText).join('')
-    if (node && typeof node === 'object' && 'props' in node) {
-      return extractText((node as { props?: { children?: ReactNode } }).props?.children)
-    }
-    return ''
-  }
+  const [wrap, setWrap] = useState(true)
+  const lang = /language-([\w+-]+)/.exec(className ?? '')?.[1] ?? 'text'
   const onCopy = (): void => {
-    const text = extractText(children)
-    void navigator.clipboard?.writeText(text).then(() => {
+    void navigator.clipboard?.writeText(extractText(children)).then(() => {
       setCopied(true)
       setTimeout(() => setCopied(false), 1500)
     })
   }
   return (
-    <div className="rw-code-block">
-      <div className="rw-code-head">
-        <span>{lang}</span>
-        <button type="button" className="v3w-btn sm" onClick={onCopy} style={{ height: 22, padding: '0 8px' }}>
-          {copied ? '已复制' : '复制'}
-        </button>
+    <div className="v3-code" data-lang={lang}>
+      <div className="v3-code-head">
+        <span className="v3-code-lang">{lang}</span>
+        <span className="v3-code-sp" />
+        <Btn variant="ghost" size="sm" icon className="v3-code-act" aria-label="自动换行" aria-pressed={wrap} onClick={() => setWrap((v) => !v)}>
+          <WrapText size={14} />
+        </Btn>
+        <Btn variant="ghost" size="sm" icon className="v3-code-act" aria-label={copied ? '已复制' : '复制代码'} onClick={onCopy}>
+          {copied ? <Check size={14} /> : <Copy size={14} />}
+        </Btn>
       </div>
-      <pre>
+      <pre className={wrap ? 'wrap' : undefined}>
         <code className={className}>{children}</code>
       </pre>
     </div>
@@ -42,7 +49,7 @@ function CodeBlock({ className, children }: { className?: string; children?: Rea
 
 export const MarkdownView = memo(function MarkdownView({ text }: { text: string }): ReactElement {
   return (
-    <div className="v3w-prose">
+    <div className="v3-prose">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath, remarkCjkFriendly]}
         rehypePlugins={[rehypeKatex, [rehypeHighlight, { ignoreMissing: true }]]}
@@ -56,11 +63,19 @@ export const MarkdownView = memo(function MarkdownView({ text }: { text: string 
             return <pre>{children}</pre>
           },
           table({ children }) {
-            return <div className="rw-table-wrap"><table>{children}</table></div>
+            return (
+              <div className="v3-md-table-wrap">
+                <table>{children}</table>
+              </div>
+            )
           },
           a({ href, children }) {
             const safe = href && /^(https?:|mailto:)/i.test(href) ? href : undefined
-            return <a href={safe} target="_blank" rel="noopener noreferrer">{children}</a>
+            return (
+              <a href={safe} target="_blank" rel="noopener noreferrer">
+                {children}
+              </a>
+            )
           }
         }}
       >

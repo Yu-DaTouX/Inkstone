@@ -18,5 +18,5 @@
   ],
   "project": ["src/**/*.{ts,tsx}!"],
   "ignore": ["src/**/*.stories.tsx", "src/**/*.d.ts", "src/renderer/src/ui/story-matrix.ts", "src/renderer/src/icons/sprite.ts"],
-  "paths": { "@/*": ["./src/renderer/src/*"], "@shared/*": ["./src/shared/*"], "@design/*": ["./src/renderer/src/design/*"] }
+  "paths": { "@/*": ["./src/renderer/src/*"], "@shared/*": ["./src/shared/*"], "@design/*": ["./src/renderer/src/design/*"], "@coss/*": ["./src/renderer/src/ui-coss/*"], "@icons": ["./src/renderer/src/ui/icons.tsx"] }
 }
