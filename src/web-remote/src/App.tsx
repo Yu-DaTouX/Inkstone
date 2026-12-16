@@ -47,6 +47,7 @@ import { MessageList } from './components/MessageList'
 import { PairView } from './components/PairView'
 import { Sidebar } from './components/Sidebar'
 import { SidePanel, type PanelSizeMode, type SidePanelTab } from './components/SidePanel'
+import { useOverlayBack } from './useOverlayBack'
 
 // 手机布局（侧栏是抽屉）：宽不到 600，或者横屏且高不到 500（手机横过来）。
 // 600 以上（折叠屏内屏、iPad mini 竖屏、平板）侧栏常驻。和 styles.css 里的媒体查询保持一致。
@@ -598,6 +599,13 @@ export function App(): ReactElement {
     // 只在窗口尺寸变化时检查；用户自己打开侧栏走 toggleSidebar
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vw, vh])
+
+  // 手机返回键：先关盖在会话上的右栏，再关抽屉，都没有才退出 App。并排显示的栏不算盖住
+  const shellShown = Boolean(connection) && !initialPairing && !addingPair
+  useOverlayBack([
+    { open: shellShown && panelTab !== null && (narrow || panelSize === 'max'), close: () => { setPanelTab(null); setPanelSize('normal') } },
+    { open: shellShown && narrow && sidebarOpen, close: () => setSidebarOpen(false) }
+  ])
 
   // 这条之后不能再调用任何 Hook：配对页提前返回，配对成功后同一个组件多渲染出的 Hook 会让 React 报错白屏（#310）
   if (!connection || initialPairing || addingPair) {

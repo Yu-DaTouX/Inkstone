@@ -1,5 +1,6 @@
 import './lib/test-isolate.mjs'
 import { mkdir, writeFile } from 'node:fs/promises'
+import { request } from 'node:http'
 import { join } from 'node:path'
 import { importTestBundle } from './lib/test-bundle.mjs'
 import { withTestDir } from './lib/test-env.mjs'
@@ -67,4 +68,50 @@ await runSuite(import.meta.url, async (ok) => {
       await server.stop()
     }
   })
+
+  // 手机 App（Capacitor）页面来源是 http://localhost / capacitor://localhost，和电脑端地址对不上；
+  // 只放行这两个固定来源的 WebSocket 升级，其余跨域来源仍被断开，普通 HTTP 接口也不放宽
+  const upgrades = []
+  const tunnelServer = new RemoteServer({
+    host: '127.0.0.1',
+    port: 0,
+    tunnel: {
+      upgrade(req, socket) { upgrades.push(req.headers.origin ?? ''); socket.destroy() },
+      async invite() { throw new Error('unused') }
+    },
+    handlers: {
+      async snapshot() { return { sessions: [] } },
+      async history() { return { ok: true, data: { messages: [] } } },
+      async command() { return { ok: true } }
+    }
+  })
+  await tunnelServer.start()
+  const tryUpgrade = (origin, hostHeader) => new Promise((resolveUpgrade) => {
+    const headers = { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==' }
+    if (origin) headers.origin = origin
+    if (hostHeader) headers.host = hostHeader
+    const req = request({ host: '127.0.0.1', port: tunnelServer.info.port, path: '/remote/v1/tunnel', headers })
+    req.on('error', () => resolveUpgrade())
+    req.on('response', () => resolveUpgrade())
+    req.on('upgrade', (_res, socket) => { socket.destroy(); resolveUpgrade() })
+    req.end()
+  })
+  try {
+    const port = tunnelServer.info.port
+    await tryUpgrade('http://localhost')
+    await tryUpgrade('capacitor://localhost')
+    ok(upgrades.length === 2 && upgrades[0] === 'http://localhost' && upgrades[1] === 'capacitor://localhost', '安卓 / iOS 套壳 App 的固定来源可以建立隧道连接')
+    await tryUpgrade('http://localhost:8080')
+    await tryUpgrade('https://localhost')
+    await tryUpgrade('https://evil.example')
+    await tryUpgrade('http://localhost.evil.example')
+    ok(upgrades.length === 2, '带端口的 localhost、https 的 localhost、其他站点来源仍被拒绝')
+    await tryUpgrade(`http://127.0.0.1:${port}`)
+    await tryUpgrade('')
+    ok(upgrades.length === 4, '同源网页和不带 Origin 的客户端照旧放行')
+    const appHttp = await fetch(`http://127.0.0.1:${port}/remote/v1/health`, { headers: { origin: 'http://localhost' } })
+    ok(appHttp.status === 403, '普通 HTTP 接口不因 App 来源放宽，网页端只走 WebSocket')
+  } finally {
+    await tunnelServer.stop()
+  }
 })

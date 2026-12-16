@@ -166,6 +166,14 @@ function safeStaticPath(rootDir: string, pathname: string): string | null {
   return target
 }
 
+// 手机 App（mobile/，Capacitor）的页面来源是固定的：安卓 http://localhost（androidScheme 为 http）、iOS capacitor://localhost。
+// 它们和电脑端地址的 host 对不上，同源校验会把 App 挡在外面。必须逐字相等：带端口的 http://localhost:8080 不算
+const NATIVE_APP_ORIGINS = new Set(['http://localhost', 'capacitor://localhost'])
+
+export function isNativeAppOrigin(origin: string): boolean {
+  return NATIVE_APP_ORIGINS.has(origin)
+}
+
 const CORS_HEADERS = {
   'access-control-allow-headers': `authorization, content-type, x-yan-remote-token, ${REMOTE_IDEMPOTENCY_HEADER}`,
   'access-control-allow-methods': 'GET, POST, OPTIONS'
@@ -318,7 +326,7 @@ export class RemoteServer {
       const path = new URL(req.url ?? '/', 'http://tunnel.local').pathname
       const origin = req.headers.origin
       let sameOrigin = !origin
-      try { if (origin) sameOrigin = new URL(origin).host === req.headers.host } catch { }
+      try { if (origin) sameOrigin = isNativeAppOrigin(origin) || new URL(origin).host === req.headers.host } catch { }
       if (tunnel && path === REMOTE_TUNNEL_PATH && sameOrigin) tunnel.upgrade(req, socket, head)
       else socket.destroy()
     })
