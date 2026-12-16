@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from "react";
+import { memo, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from "react";
 import { StarIcon } from "../../../ui/icons";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { BareButton, Focusable, Toolbar, Tooltip, TooltipHint, TooltipTrigger } from "../../../ui";
@@ -9,14 +9,20 @@ import {
 } from "../../adapters/providers";
 import type { ProviderInstanceEntry, ProviderInstanceId } from "../../adapters/contracts";
 import { useT } from "../../../i18n";
+import { useProviderSidebarReorder } from "./useProviderSidebarReorder";
 import "./ModelPickerSidebar.css";
 
 const PICKER_TOOLTIP_SIDE_OFFSET = 8;
 
-function SidebarTooltipRow(props: { id: string; trigger: ReactElement<React.DOMAttributes<HTMLElement>, string>; label: string }) {
+function SidebarTooltipRow(props: {
+  id: string;
+  trigger: ReactElement<React.DOMAttributes<HTMLElement>, string>;
+  label: string;
+  rowProps?: HTMLAttributes<HTMLDivElement> & { "data-model-picker-sortable"?: true; "data-dragging"?: "1" };
+}) {
   const rowRef = useRef<HTMLDivElement>(null);
   return (
-    <div ref={rowRef} className="t3-model-sidebar__row" data-model-picker-provider={props.id}>
+    <div ref={rowRef} className="t3-model-sidebar__row" data-model-picker-provider={props.id} {...props.rowProps}>
       <TooltipTrigger>
         <Focusable excludeFromTabOrder>{props.trigger}</Focusable>
         <Tooltip triggerRef={rowRef} placement="left" offset={PICKER_TOOLTIP_SIDE_OFFSET}>
@@ -36,14 +42,24 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   disabledInstanceIds?: ReadonlySet<ProviderInstanceId>;
   selectableUnavailableInstanceIds?: ReadonlySet<ProviderInstanceId>;
   getDisabledInstanceTooltip?: (entry: ProviderInstanceEntry) => string;
+  onReorderInstances?: (next: ProviderInstanceId[]) => void;
 }) {
   const t = useT();
+  const sidebarScrollRef = useRef<HTMLDivElement>(null);
+  const sidebarContentRef = useRef<HTMLDivElement>(null);
+  const reorder = useProviderSidebarReorder(
+    sidebarScrollRef,
+    sidebarContentRef,
+    props.instanceEntries.map((entry) => entry.instanceId),
+    props.onReorderInstances,
+  );
+  const canReorder = props.onReorderInstances !== undefined && props.instanceEntries.length > 1;
   const handleSelect = (instanceId: ProviderInstanceId | "favorites") => {
+    if (reorder.consumeDragPress()) return;
     props.onSelectInstance(instanceId);
   };
   const showFavorites = props.showFavorites ?? true;
   const [hoveredInstanceId, setHoveredInstanceId] = useState<ProviderInstanceId | null>(null);
-  const sidebarContentRef = useRef<HTMLDivElement>(null);
   const [selectedIndicatorTop, setSelectedIndicatorTop] = useState<number | null>(null);
   useLayoutEffect(() => {
     const content = sidebarContentRef.current;
@@ -67,7 +83,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
       aria-label={t("composer.t3.picker.providers")}
       orientation="vertical"
     >
-      <div className="t3-model-sidebar__scroll" onKeyDown={(event: ReactKeyboardEvent<HTMLDivElement>) => {
+      <div ref={sidebarScrollRef} className="t3-model-sidebar__scroll" onKeyDown={(event: ReactKeyboardEvent<HTMLDivElement>) => {
         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         if (event.key === "ArrowRight") {
           event.preventDefault();
@@ -156,7 +172,23 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
               button
             );
 
-            return <SidebarTooltipRow key={entry.instanceId} id={entry.instanceId} label={tooltip} trigger={trigger} />;
+            return (
+              <SidebarTooltipRow
+                key={entry.instanceId}
+                id={entry.instanceId}
+                label={tooltip}
+                trigger={trigger}
+                {...(canReorder
+                  ? {
+                      rowProps: {
+                        "data-model-picker-sortable": true,
+                        ...(reorder.dragging === entry.instanceId ? { "data-dragging": "1" as const } : {}),
+                        ...reorder.rowProps(entry.instanceId),
+                      },
+                    }
+                  : {})}
+              />
+            );
           })}
         </div>
       </div>
