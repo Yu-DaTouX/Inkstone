@@ -103,7 +103,9 @@ jobs:
           if-no-files-found: error
 
   ios:
-    runs-on: macos-latest
+    # arm64 的 Mac 机器排队太久（GitHub 提示容量紧张，曾等 15 分钟后被取消），
+    # 先用 Intel 版 macOS 15 镜像；它同样带 Xcode 26，打出的包照样能装到 iPhone。
+    runs-on: macos-15-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
