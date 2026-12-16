@@ -15,6 +15,7 @@ import {
   usePreviewPanelInlineSize,
 } from "../../hooks/usePreviewPanelInlineSize";
 import { cx } from "../../../ui/cx";
+import { markRightPanelSliding } from "../../../lib/panel-slide";
 import { RightPanelResizeHandle } from "./RightPanelResizeHandle";
 import "./PreviewPanelShell.css";
 
@@ -137,6 +138,14 @@ function PreviewPanelShellFrame(props: PreviewPanelShellProps & { inlineSize: Pr
   const floating = isInline && !maximized;
   const docked = isInline && (!maximized || props.span !== undefined);
   const overlay = floating && props.dock !== undefined && width > props.dock;
+  const slides = docked && collapsible && !maximized;
+  const slidOpen = useRef<boolean | null>(null);
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    if (!host || !slides || slidOpen.current === open) return undefined;
+    slidOpen.current = open;
+    return markRightPanelSliding(host);
+  }, [open, slides]);
   const chromeWidth = isInline && open && !maximized ? width : 0;
   useLayoutEffect(() => {
     const dock = props.dock;
@@ -163,6 +172,7 @@ function PreviewPanelShellFrame(props: PreviewPanelShellProps & { inlineSize: Pr
         docked && "t3-rp--docked",
         docked && collapsible && "t3-rp--collapsible",
         docked && collapsible && !open && "t3-rp--collapsed",
+        docked && collapsible && "t3-rp--slides",
       )}
       style={
         isInline

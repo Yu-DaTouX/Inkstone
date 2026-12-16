@@ -1,4 +1,4 @@
-export const meta = { description: '右栏与会话栏开合时，逐帧检查消息列、输入框与回到最新消息按钮；右栏开合正文只重排一次，会话栏开合正文右缘逐帧跟着栏边走' }
+export const meta = { description: '右栏与会话栏开合时，逐帧检查消息列、输入框与回到最新消息按钮；右栏开合时消息区逐帧跟着面板边缘变宽变窄，正文从不超出消息流、不压到面板，会话栏开合正文右缘逐帧跟着栏边走' }
 
 const PROBE = (action) => `(async () => {
   const reserveBefore = document.querySelector('.v3-chat')?.dataset.barReserve ?? null
@@ -15,7 +15,10 @@ const PROBE = (action) => `(async () => {
     const bo = bar ? parseFloat(getComputedStyle(bar.parentElement).getPropertyValue('--bar-open')) || 0 : null
     const br = bar?.getBoundingClientRect()
     const edge = bar ? br.left + (1 - bo) * br.width : null
-    samples.push([performance.now() - t0, pr ? Math.round(pr.left) : -1, pr ? Math.round(pr.width) : -1, c ? Math.round(c.left) : -1, c && b ? Math.abs(c.right - b.right) : null, pr ? pr.right : null, edge, c && pr ? Math.abs((c.left + c.right) / 2 - (pr.left + pr.right) / 2) : null, br ? br.width : null])
+    const stream = document.querySelector('.v3-stream')
+    const sr = stream?.getBoundingClientRect()
+    const surface = document.querySelector('[data-rp-surface]')?.getBoundingClientRect()
+    samples.push([performance.now() - t0, pr ? Math.round(pr.left) : -1, pr ? Math.round(pr.width) : -1, c ? Math.round(c.left) : -1, c && b ? Math.abs(c.right - b.right) : null, pr ? pr.right : null, edge, c && pr ? Math.abs((c.left + c.right) / 2 - (pr.left + pr.right) / 2) : null, br ? br.width : null, sr ? sr.left + stream.clientWidth : null, surface && surface.width > 0 ? surface.left : null])
     if (performance.now() - t0 < 900) requestAnimationFrame(tick)
   }
   measure()
@@ -33,10 +36,22 @@ const PROBE = (action) => `(async () => {
   const pushed = pushedSamples.map(s => s[5] - (ref[5] + (s[6] - ref[6]) * (s[8] + 16) / s[8]))
   const overlap = Math.max(-1e9, ...samples.filter(s => s[6] !== null).map(s => s[5] - s[6]))
   const centerGap = Math.max(0, ...samples.filter(s => s[7] !== null).map(s => s[7]))
-  return { seq, pushedFrames: pushed.length, pushSpread: pushed.length ? Math.round(Math.max(...pushed) - Math.min(...pushed)) : null, overlap: Math.round(overlap), centerGap: Math.round(centerGap), reserve: [reserveBefore, document.querySelector('.v3-chat')?.dataset.barReserve ?? null], range: Math.max(...lefts) - Math.min(...lefts), steps: steps(1), jump: jump(1), composerSteps: steps(3), composerJump: jump(3), jumpButtonGap: samples.some(s => s[4] === null) ? null : Math.max(...samples.map(s => s[4])), widths: new Set(samples.map(s => s[2])).size }
+  // 右栏：正文超出消息流可见区（被裁）、压到面板底下的最大像素；列每帧位移不超过面板边缘同帧位移（跟着面板走，不抢跑也不整段跳）
+  const clip = Math.round(Math.max(-1e9, ...samples.filter(s => s[5] !== null && s[9] !== null).map(s => s[5] - s[9])))
+  const underPanel = Math.round(Math.max(-1e9, ...samples.filter(s => s[5] !== null && s[10] !== null).map(s => s[5] - s[10])))
+  const edgeOf = (s) => s[10] ?? s[9]
+  const ahead = Math.round(Math.max(0, ...settled.slice(1).map((s, k) => Math.abs(s[1] - settled[k][1]) - Math.abs(edgeOf(s) - edgeOf(settled[k])))))
+  return { clip, underPanel, ahead, seq, pushedFrames: pushed.length, pushSpread: pushed.length ? Math.round(Math.max(...pushed) - Math.min(...pushed)) : null, overlap: Math.round(overlap), centerGap: Math.round(centerGap), reserve: [reserveBefore, document.querySelector('.v3-chat')?.dataset.barReserve ?? null], range: Math.max(...lefts) - Math.min(...lefts), steps: steps(1), jump: jump(1), composerSteps: steps(3), composerJump: jump(3), jumpButtonGap: samples.some(s => s[4] === null) ? null : Math.max(...samples.map(s => s[4])), widths: new Set(samples.map(s => s[2])).size }
 })()`
 
 export default async function run({ cdp, check, waitFor, sleep, newSession, report }) {
+  // 右栏开合时外层占位与面板同曲线逐帧变宽：消息区右缘每帧贴着面板边缘，列被面板推着走、宽度跟着逐帧收放
+  const rightPanelChecks = (name, r) => {
+    check(`${name}：正文从不超出消息流可见区（不被裁掉）`, r.clip <= 1, r)
+    check(`${name}：正文从不压到右栏底下`, r.underPanel <= 1, r)
+    check(`${name}：消息列跟着面板边缘逐帧走，没有整段跳变`, r.range <= 40 || (r.steps >= 3 && r.ahead <= 2), r)
+    check(`${name}：输入框每帧和正文居中对齐`, r.centerGap <= 2, r)
+  }
   const ev = (expr) => cdp.evaluate(expr)
   await cdp.call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 1000, deviceScaleFactor: 1, mobile: false })
   await newSession()
@@ -72,10 +87,7 @@ export default async function run({ cdp, check, waitFor, sleep, newSession, repo
       await sleep(300)
       continue
     }
-    const moved = r.range > 40
-    check(`${name}：消息列逐帧滑动，没有整段跳变`, !moved || (r.steps >= 10 && r.jump <= 40), r)
-    check(`${name}：输入框随消息列一起滑动`, !moved || (r.composerSteps >= 10 && r.composerJump <= 40), r)
-    check(`${name}：正文宽度最多变一次`, r.widths <= 2, r)
+    rightPanelChecks(name, r)
     await sleep(300)
   }
   await cdp.call('Emulation.setDeviceMetricsOverride', { width: 1900, height: 1000, deviceScaleFactor: 1, mobile: false })
@@ -83,8 +95,8 @@ export default async function run({ cdp, check, waitFor, sleep, newSession, repo
   for (const [name, action] of [['宽窗右栏打开', toggle], ['宽窗右栏收起', toggle]]) {
     const r = await ev(PROBE(action))
     report.glide[name] = r
-    check(`${name}：消息列逐帧滑动，没有整段跳变`, r.range > 40 && r.steps >= 10 && r.jump <= 40, r)
-    check(`${name}：输入框随消息列一起滑动`, r.composerSteps >= 10 && r.composerJump <= 40, r)
+    check(`${name}：消息列有移动`, r.range > 40, r)
+    rightPanelChecks(name, r)
     check(`${name}：回到最新消息按钮始终与输入框右缘对齐`, r.jumpButtonGap !== null && r.jumpButtonGap <= 4, r)
     await sleep(300)
   }
