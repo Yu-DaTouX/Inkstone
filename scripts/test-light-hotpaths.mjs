@@ -47,7 +47,7 @@ try {
 
   let sent, captured = 0, aborted = 0
   let busyElsewhere = false
-  const agent = { running: true, workingDirectory: temp, getState: () => ({ sessionId: 'session-a' }), hasRunningBash: () => false,
+  const agent = { running: true, workingDirectory: temp, getState: () => ({ sessionId: 'session-a' }), hasRunningBash: () => false, noteUserMessage: () => () => {},
     send: (...args) => { sent = args; return { ok: true } }, abort: async () => { aborted++; return { steering: ['queued'], followUp: [] } } }
   const runners = {
     activeRunnerId: 'a',

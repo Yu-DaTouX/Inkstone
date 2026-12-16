@@ -276,7 +276,7 @@ export async function runSubagentParentOwnershipTests(ok) {
         const putRun = (id, over) => {
           controller.runs.set(id, {
             id, task: 't', cwd: 'C:/proj', isolation: 'shared-cwd', status: 'running',
-            startedAt: 1, transcript: [], review: 'none',
+            startedAt: 1, transcript: [], userMessages: [], pendingMessages: [], review: 'none',
             ...over
           })
           return controller.runs.get(id)
