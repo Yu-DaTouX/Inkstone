@@ -58,6 +58,7 @@ import { BrowserSessionControl, browserResource } from './browser/session-contro
 import { browserLocks } from './browser/browser-locks'
 import { attachPinnedNetworkGuard, pinnedGuardStatus } from './net/pinned-network'
 import { proxyErrorReason } from './net/pinned-proxy'
+import { PAGE_SCROLLBAR_CSS } from './browser/page-scrollbar'
 import { createTabFaviconLoader, tabFaviconCandidates, type FaviconResponse } from './browser/tab-favicon'
 
 type Push = (msg: MainPush) => void
@@ -607,6 +608,7 @@ export class BrowserController {
     cdp.on('Page.javascriptDialogOpening', (params) => this.answerDialog(tab, params))
     view.webContents.on('dom-ready', () => {
       void view.webContents.executeJavaScript(PROMPT_SHIM, true).catch(() => undefined)
+      void view.webContents.insertCSS(PAGE_SCROLLBAR_CSS, { cssOrigin: 'user' }).catch(() => undefined)
     })
     // 加载前设的 isolated 缩放会在首次导航后丢失，只能导航后再补
     view.webContents.on('did-navigate', () => {
@@ -630,9 +632,6 @@ export class BrowserController {
       this.syncTabProgress(tab)
       tab.registry.clear()
       this.updateState()
-    })
-    view.webContents.on('did-finish-load', () => {
-      void view.webContents.insertCSS('@media (max-width: 300px) { ::-webkit-scrollbar:horizontal { height: 0 !important; } }').catch(() => {})
     })
     view.webContents.on('did-navigate', (_event, url) => {
       tab.loadedUa = view.webContents.getUserAgent()
