@@ -168,6 +168,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   onRequestClose?: () => void;
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
+  onReorderInstances?: (next: ProviderInstanceId[]) => void;
   searchInputRef: RefObject<HTMLInputElement | null>;
 }) {
   const t = useT();
@@ -424,6 +425,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             instanceEntries={sidebarInstanceEntries}
             showFavorites
             {...(selectableUnavailableInstanceIds ? { selectableUnavailableInstanceIds } : {})}
+            {...(props.onReorderInstances ? { onReorderInstances: props.onReorderInstances } : {})}
           />
         )}
 

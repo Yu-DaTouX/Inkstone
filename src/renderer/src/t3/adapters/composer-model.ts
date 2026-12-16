@@ -12,6 +12,7 @@ import { useAntigravityDiscovery } from '../../state/antigravity-discovery'
 import type { ProviderInstanceEntry, ProviderInstanceId } from './contracts'
 import { providerInstanceEntries } from './providers'
 import type { ModelEsque } from '../components/chat/providerIconUtils'
+import { mergeVisibleProviderOrder, sortByProviderOrder } from '../components/chat/providerSidebarOrder'
 
 export function providerModelKey(provider: string, model: string): string {
   return modelKey({ provider, id: model })
@@ -75,6 +76,7 @@ export interface ComposerModelAdapter {
   favoriteKeys: ReadonlySet<string>
   select: (provider: ProviderInstanceId, model: string) => void
   toggleFavorite: (provider: ProviderInstanceId, model: string) => void
+  reorderInstances: (next: ProviderInstanceId[]) => void
   openProviderSetup: (provider?: ProviderInstanceId) => void
   discoverAntigravity: () => void
 }
@@ -98,12 +100,15 @@ export function useComposerModelAdapter(): ComposerModelAdapter {
   const activeModelName = useStore((s) => s.session?.model?.provider === ANTIGRAVITY_PROVIDER ? s.session.model.name : undefined)
   const favorites = useStore((s) => s.settings?.modelFavorites) ?? EMPTY_CHOICES
   const hidden = useStore((s) => s.settings?.modelHidden) ?? EMPTY_CHOICES
-  const order = useStore((s) => s.settings?.modelProviderOrder) ?? EMPTY_ORDER
+  const savedOrder = useStore((s) => s.settings?.modelProviderOrder) ?? EMPTY_ORDER
+  // 设置写回要走一趟主进程；松手后先按新顺序显示，免得图标先跳回原位再跳过去。
+  const [pendingOrder, setPendingOrder] = useState<ReadonlyArray<string> | null>(null)
+  const order = pendingOrder ?? savedOrder
 
   const instanceEntries = useMemo(
     () => {
       const ready = !!external?.models?.length
-      return [
+      return sortByProviderOrder([
         ...instanceEntriesFromModels(models, order, providers, (kind) =>
           t(kind === 'signIn' ? 'composer.t3.picker.needsSignIn' : 'composer.t3.picker.needsApiKey'),
         ).filter((entry) => entry.instanceId !== ANTIGRAVITY_PROVIDER),
@@ -115,7 +120,7 @@ export function useComposerModelAdapter(): ComposerModelAdapter {
             ? lang === 'en-US' ? 'No models returned by the CLI.' : 'CLI 没有返回可用模型。'
             : lang === 'en-US' ? 'Checking Antigravity CLI…' : '正在查找 Antigravity CLI 模型…') },
         },
-      ]
+      ], order)
     },
     [models, order, providers, external, lang, t],
   )
@@ -159,6 +164,16 @@ export function useComposerModelAdapter(): ComposerModelAdapter {
     void useStore.getState().patchSettings({ modelFavorites: next })
   }, [])
 
+  const instanceIdsRef = useRef<ReadonlyArray<string>>([])
+  instanceIdsRef.current = instanceEntries.map((entry) => entry.instanceId)
+  const reorderInstances = useCallback((visibleNext: ProviderInstanceId[]) => {
+    const next = mergeVisibleProviderOrder(instanceIdsRef.current, visibleNext)
+    setPendingOrder(next)
+    void useStore.getState().patchSettings({ modelProviderOrder: next }).catch(() => undefined).finally(() => {
+      setPendingOrder((current) => (current === next ? null : current))
+    })
+  }, [])
+
   const openProviderSetup = useCallback(() => {
     useStore.getState().openSettings('models')
   }, [])
@@ -174,6 +189,7 @@ export function useComposerModelAdapter(): ComposerModelAdapter {
     favoriteKeys,
     select,
     toggleFavorite,
+    reorderInstances,
     openProviderSetup,
     discoverAntigravity,
   }
