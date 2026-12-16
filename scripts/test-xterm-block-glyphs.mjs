@@ -1,5 +1,5 @@
-import { readFile } from 'node:fs/promises'
 import { runSuite } from './lib/test-suite.mjs'
+import { readFile } from 'node:fs/promises'
 import { snapBlockGlyphRects, xtermBlockGlyphs } from './xterm-block-glyphs.mjs'
 
 // 与 @xterm/addon-webgl CustomGlyphs.ts 中的定义一致（单位是 1/8 格）
