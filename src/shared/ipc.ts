@@ -1179,6 +1179,7 @@ export type MainPushBody =
   | { ch: 'editor-text'; payload: string }
   | { ch: 'widget'; payload: { key: string; lines?: string[]; placement?: 'aboveEditor' | 'belowEditor' } }
   | { ch: 'pi-info'; payload: PiInfo }
+  | { ch: 'auth-changed'; payload: null }
   | { ch: 'proc'; payload: { state: 'starting' | 'ready' | 'exited' | 'stderr' | 'error'; detail?: string; code?: number | null } }
   | { ch: 'ui-scale'; payload: { uiScale: number; effective: number; scaleFactor: number; autoScale: number } }
   | { ch: 'browser-state'; payload: BrowserState }

@@ -156,7 +156,8 @@ const accountSnapMemory = new Map<string, AccountCardSnapshot>()
 function useAccountQuotaCard(provider: string, enabled: boolean, runEnded: number): AccountCardSnapshot | null {
   const [snap, setSnap] = useState<AccountCardSnapshot | null>(null)
   const [poll, setPoll] = useState(0)
-  const last = useRef({ provider: '', at: 0 })
+  const authRevision = useStore((s) => s.authRevision)
+  const last = useRef({ provider: '', at: 0, authRevision })
   const seq = useRef(0)
 
   useEffect(() => {
@@ -169,8 +170,9 @@ function useAccountQuotaCard(provider: string, enabled: boolean, runEnded: numbe
 
   useEffect(() => {
     if (!enabled) return
-    if (last.current.provider === provider && Date.now() - last.current.at < LIVE_QUOTA_MIN_GAP_MS) return
-    last.current = { provider, at: Date.now() }
+    // 换了账号要立刻显示新账号的额度，不受最短间隔限制
+    if (last.current.provider === provider && last.current.authRevision === authRevision && Date.now() - last.current.at < LIVE_QUOTA_MIN_GAP_MS) return
+    last.current = { provider, at: Date.now(), authRevision }
     const id = ++seq.current
     const want = provider.trim().toLowerCase()
     window.yan
@@ -187,7 +189,7 @@ function useAccountQuotaCard(provider: string, enabled: boolean, runEnded: numbe
         if (id !== seq.current) return
         setSnap((prev) => (prev?.provider === provider && prev.card ? prev : { provider, state: 'error', card: null }))
       })
-  }, [provider, enabled, runEnded, poll])
+  }, [provider, enabled, runEnded, poll, authRevision])
 
   return snap?.provider === provider ? snap : accountSnapMemory.get(provider) ?? null
 }

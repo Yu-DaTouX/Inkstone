@@ -130,6 +130,10 @@ export function consumeShellPush(m: MainPush, s: Store, ctx: PushContext): boole
     case 'pi-info':
       set({ piInfo: m.payload })
       break
+    case 'auth-changed':
+      set({ authRevision: s.authRevision + 1 })
+      void ctx.get().loadAuthProviders()
+      break
     case 'editor-text':
       set({ editorInject: { text: m.payload, mode: 'replace' } })
       break

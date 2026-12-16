@@ -137,6 +137,8 @@ export interface Store {
   thinkingLevels: string[]
   commands: SlashCommand[]
   authProviders: AuthProviderInfo[]
+  // 凭证（auth.json）每变一次加一，设置页、额度卡片据此重新读取
+  authRevision: number
 
   settings: AppSettings | null
   settingsOpen: boolean

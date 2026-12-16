@@ -2,6 +2,7 @@ import { modelKeyOf } from '../../../../shared/model-capabilities'
 import { uiText } from '../../i18n/ui-text'
 import { isCapabilityResponseStale } from '../capability-request'
 import { keepRef } from '../stable-ref'
+import { coalesce } from '../../lib/coalesce'
 import { sessionRuntimeKey, updateSessionRuntime } from '../session-runtime'
 import type { Store } from '../store'
 import { trackSessionSetting } from '../session-setting-changes'
@@ -27,24 +28,23 @@ let capabilityRequestSeq = 0
 
 let commandRequestSeq = 0
 
-export type ModelSlice = Pick<Store, 'models' | 'thinkingLevels' | 'commands' | 'commandsAt' | 'authProviders' | 'commandUse' | 'autoRetryEnabled' | 'loadAuthProviders' | 'reloadModels' | 'reloadCommands' | 'markCommandUsed' | 'setModel' | 'setThinking' | 'setAutoCompaction' | 'setAutoRetry' | 'setSteeringMode' | 'setFollowUpMode' | 'abortRetry' | 'cycleModel' | 'cycleModelBack' | 'cycleThinking'>
+export type ModelSlice = Pick<Store, 'models' | 'thinkingLevels' | 'commands' | 'commandsAt' | 'authProviders' | 'authRevision' | 'commandUse' | 'autoRetryEnabled' | 'loadAuthProviders' | 'reloadModels' | 'reloadCommands' | 'markCommandUsed' | 'setModel' | 'setThinking' | 'setAutoCompaction' | 'setAutoRetry' | 'setSteeringMode' | 'setFollowUpMode' | 'abortRetry' | 'cycleModel' | 'cycleModelBack' | 'cycleThinking'>
 
 export function createModelSlice({ set, get }: SliceContext): ModelSlice {
+  const loadAuthProviders = coalesce(async () => {
+    const list = await window.yan.authProviders()
+    set({ authProviders: Array.isArray(list) ? list : [] })
+  })
   return {
   models: [],
   thinkingLevels: [],
   commands: [],
   commandsAt: 0,
   authProviders: [],
+  authRevision: 0,
   commandUse: readCommandUse(),
   autoRetryEnabled: true,
-  loadAuthProviders: async () => {
-    try {
-      const list = await window.yan.authProviders()
-      set({ authProviders: Array.isArray(list) ? list : [] })
-    } catch {
-    }
-  },
+  loadAuthProviders,
   reloadModels: async () => {
     const request = ++capabilityRequestSeq
     const initial = get()

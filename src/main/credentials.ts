@@ -116,8 +116,24 @@ export async function readAuth(): Promise<Record<string, unknown>> {
   return value as Record<string, unknown>
 }
 
+let authWritten: ((text: string) => void) | null = null
+
+export function onAuthWritten(listener: ((text: string) => void) | null): void {
+  authWritten = listener
+}
+
+export function authFilePath(): string {
+  return AUTH_FILE
+}
+
 async function writeAuthAtomic(data: Record<string, unknown>): Promise<void> {
-  await atomicWriteFile(AUTH_FILE, JSON.stringify(data, null, 2) + '\n', { mode: 0o600, durable: true })
+  const text = JSON.stringify(data, null, 2) + '\n'
+  await atomicWriteFile(AUTH_FILE, text, { mode: 0o600, durable: true })
+  try {
+    authWritten?.(text)
+  } catch (error) {
+    console.error('[auth-written]', error)
+  }
 }
 
 export async function readAuthEntry(provider: string): Promise<unknown> {
