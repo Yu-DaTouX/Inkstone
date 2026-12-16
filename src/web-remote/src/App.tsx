@@ -600,9 +600,10 @@ export function App(): ReactElement {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vw, vh])
 
-  // 手机返回键：先关盖在会话上的右栏，再关抽屉，都没有才退出 App。并排显示的栏不算盖住
+  // 手机返回键：先关大图预览，再关盖在会话上的右栏（产物预览是右栏的一页），再关抽屉，都没有才退出 App。并排显示的栏不算盖住
   const shellShown = Boolean(connection) && !initialPairing && !addingPair
   useOverlayBack([
+    { open: shellShown && lightboxUrl !== null, close: () => setLightboxUrl(null) },
     { open: shellShown && panelTab !== null && (narrow || panelSize === 'max'), close: () => { setPanelTab(null); setPanelSize('normal') } },
     { open: shellShown && narrow && sidebarOpen, close: () => setSidebarOpen(false) }
   ])
