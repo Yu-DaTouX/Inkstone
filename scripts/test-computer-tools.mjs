@@ -1,6 +1,7 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -90,6 +91,43 @@ try {
   const vision = { input: ['text', 'image'] }
   const textOnly = { input: ['text'] }
   const toolGuide = guide.computerUseGuide(vision, true)
+  assert.match(toolGuide, /attached image/)
+  assert.doesNotMatch(toolGuide, /read tool/)
+  const file = join(root, 'window.png')
+  await writeFile(file, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'))
+  const runtime = new URL('../resources/pi-runtime/', import.meta.url)
+  const { generation } = JSON.parse(await readFile(new URL('current.json', runtime), 'utf8'))
+  const argv = process.argv[1]
+  try {
+    process.argv[1] = fileURLToPath(new URL(generation + '/dist/bundle/cli.js', runtime))
+    let captures = 0
+    const [snapshot, screenshot] = computer.createComputerTools(async () => {
+      captures++
+      return { ok: true, data: { images: [file], text: `<external-content source="mcp:windows-mcp/Screenshot">\n[Image image/png saved to: ${file}. Models that accept images can open it with the read tool; text-only models cannot see it.]\n</external-content>` } }
+    })
+    const run = (tool, model, params = {}) => tool.execute('shot', params, signal, undefined, { model })
+    for (const result of [await run(screenshot, vision), await run(snapshot, vision, { use_vision: true })]) {
+      assert.deepEqual(result.content.map(p => p.type), ['text', 'image'])
+      assert.match(result.content[0].text, /^<external-content/)
+      assert.doesNotMatch(result.content[0].text, /read tool/)
+      assert.equal(result.content[1].mimeType, 'image/png')
+      assert.ok(result.content[1].data.length)
+      assert.deepEqual(result.details.images, [file])
+    }
+    assert.equal(captures, 2)
+    await writeFile(file, Buffer.from('iVBORw0KGgoAAAANSUhEUgAACgAAAABAAQAAAAD+BxNXAAAAK0lEQVR4nO3BMQEAAADCoPVPbQ0PoAAAAAAAAAAAAAAAAAAAAAAAAACAdwNQQAABjYAbrAAAAABJRU5ErkJggg==', 'base64'))
+    const wide = await run(screenshot, vision)
+    assert.match(wide.content[0].text, /original 2560x64.*Multiply coordinates by 1\.28/)
+    assert.equal(wide.content[1].type, 'image')
+    assert.equal((await run(screenshot, textOnly)).content.length, 1)
+    assert.equal((await run(snapshot, vision, { use_vision: false })).content.length, 1)
+    await rm(file)
+    const fallback = await run(screenshot, vision)
+    assert.equal(fallback.content.length, 1)
+    assert.match(fallback.content[0].text, /read tool/)
+  } finally {
+    process.argv[1] = argv
+  }
   assert.doesNotMatch(toolGuide, /tool_search/, '工具常驻后不再要求先 tool_search')
   assert.match(toolGuide, /computer_snapshot \(use_vision=false\)/)
   assert.match(toolGuide, /call computer_screenshot .* only when you need to see the picture/)

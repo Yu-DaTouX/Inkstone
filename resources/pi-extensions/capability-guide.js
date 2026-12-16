@@ -7,13 +7,12 @@ import { hasPwsh } from './windows-powershell.js'
 import { reserveInkstoneSections } from './prompt-sections.js'
 import { codemodeWanted } from './codemode-policy.js'
 import { computerUseEnabled } from './computer-tools.js'
+import { modelSeesImages } from './pi-core.js'
 
 const MARKER = 'Inkstone CLI: run `yan <group> --help` first.'
 const CLI_ONLY_WEB_TOOLS = ['web_docs']
 
-export function modelSeesImages(model) {
-  return !(Array.isArray(model?.input) && !model.input.includes('image'))
-}
+export { modelSeesImages }
 
 export function capabilityGuide(tools = false, { codemode = true, phoneTools = false, model } = {}) {
   const plan = tools ? '`todos` alongside other calls' : '`yan tasks apply` chained with another command'
@@ -78,7 +77,7 @@ const COMPUTER_USE_BASE = 'Computer use (Windows UI) via `yan mcp list` / `yan m
 const COMPUTER_USE_TOOLS_BASE = 'Computer use (Windows UI) via `computer_*` tools.'
 const MCP_NAMES = { snapshot: 'Snapshot', screenshot: 'Screenshot', control: 'ControlStatus' }
 const TOOL_NAMES = { snapshot: 'computer_snapshot', screenshot: 'computer_screenshot', control: 'computer_control' }
-const computerUseVision = (n) => `Observe with ${n.snapshot} (use_vision=false) first; call ${n.screenshot} (with window if known) only when you need to see the picture, then open the saved image with the read tool (do not write screenshot scripts).`
+const computerUseVision = (n) => `Observe with ${n.snapshot} (use_vision=false) first; call ${n.screenshot} (with window if known) only when you need to see the picture${n === TOOL_NAMES ? '. Use the attached image directly' : ', then open the saved image with the read tool'} (do not write screenshot scripts).`
 const computerUseTextOnly = (n) => `This model cannot view images: never call ${n.screenshot} or use_vision=true; observe with ${n.snapshot} (use_vision=false) and ask the user to switch models if vision is required.`
 const computerUseRelease = (n) => `This is the user's real desktop: check the screen before repeating uncertain input, and ask before sending, paying, deleting, or changing system settings. Use ${n.snapshot} with window before input. Cua defaults to background. Ask before foreground takeover. Call ${n.control} with release=true to release the window.`
 

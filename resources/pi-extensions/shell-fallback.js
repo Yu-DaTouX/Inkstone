@@ -1,8 +1,7 @@
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { loadPiCore } from './pi-core.js'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { join } from 'node:path'
 import { fileTransportOperations } from './shell-transport.js'
 import { autoBackgroundOperations, backgroundSeconds, createHostChannel } from './shell-background.js'
 import { createPythonEnvFixer } from './windows-python.js'
@@ -273,16 +272,6 @@ export function registerPowerShellEnvFix(pi, core, { fixEnv = createPythonEnvFix
     execute: (toolCallId, params, signal, onUpdate, ctx) =>
       core.createPowerShellToolDefinition(ctx?.cwd ?? process.cwd(), { spawnHook }).execute(toolCallId, params, signal, onUpdate, ctx)
   })
-}
-
-async function loadPiCore() {
-  try {
-    return await import('@earendil-works/pi-coding-agent')
-  } catch (error) {
-    const index = process.argv[1] ? join(dirname(process.argv[1]), 'index.js') : ''
-    if (!index || !existsSync(index)) throw error
-    return await import(pathToFileURL(index).href)
-  }
 }
 
 export default async function shellFallback(pi) {
