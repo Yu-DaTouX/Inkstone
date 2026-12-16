@@ -27,7 +27,7 @@ export default async function run({ cdp, check, waitFor, until, shot, box }) {
   const anthropicModels = 's.models.filter((m) => m.provider === "anthropic").length'
   const openrouterModels = 's.models.filter((m) => m.provider === "openrouter").length'
   const ev = (expr) => cdp.evaluate(`((s) => (${expr}))(window.__yanStore.getState())`)
-  await waitFor(`${anthropicModels} > 0`, 30_000)
+  check("启动后在别处加的订阅登录，模型自动出现", await until(`${anthropicModels} > 0`, 15_000))
   const countBefore = await cdp.evaluate(count)
 
   await cdp.evaluate('document.querySelector("[data-testid=ms-anthropic-use]").click()')

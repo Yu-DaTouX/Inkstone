@@ -3126,7 +3126,7 @@ app.whenReady().then(async () => {
     authWatcher ??= watchAuthFile({
       file: authFilePath(),
       onChange: ({ providersChanged }) => {
-        push({ ch: 'auth-changed', payload: null })
+        push({ ch: 'auth-changed', payload: { providersChanged } })
         if (!providersChanged) return
         if (!agentStartSettled) {
           modelsChangedWhileStarting = true
@@ -3138,8 +3138,8 @@ app.whenReady().then(async () => {
     })
     onAuthWritten((text) => {
       // 砚自己的写入由各自的处理函数决定要不要重启，这里只通知界面
-      authWatcher?.noteWritten(text)
-      push({ ch: 'auth-changed', payload: null })
+      const change = authWatcher?.noteWritten(text)
+      push({ ch: 'auth-changed', payload: { providersChanged: change?.providersChanged ?? false } })
     })
 
     const [, restore] = await restoreReady
