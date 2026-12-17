@@ -184,6 +184,7 @@ export function SidePanel({
 
   const pushHint: Record<PushSupportState, string> = {
     unsupported: '当前浏览器不支持 Web Push 推送。',
+    desktop: '这是砚桌面端的控制窗口：窗口不在前台时，审批和提问会用系统通知提醒你，不需要另外开启。',
     'native-app': 'App 里的后台提醒还没做；需要锁屏提醒时，暂时请在手机浏览器里打开网页版开启。',
     'needs-https': '当前为 HTTP 内网直连；浏览器仅在 HTTPS 下支持 PWA 与后台推送（使用中继或 Tailscale Serve HTTPS 即可开启）。',
     'needs-ios-homescreen': 'iOS 需先点击 Safari 底部「分享 → 添加到主屏幕」，从主屏幕图标打开后即可开启锁屏提醒。',

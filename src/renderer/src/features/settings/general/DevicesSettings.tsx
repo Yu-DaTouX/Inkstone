@@ -17,6 +17,7 @@ import { Badge, Button, SettingsAlert, SettingsCard, SettingsEmpty, SettingsInli
 import { settingsText } from '../settings-text'
 import { PairingPanel, RelayPairingPanel, RelayRows, relaySettingsOf } from './RelaySettings'
 import { ConfirmProvider, useConfirm } from '../capabilities/confirm'
+import { remoteFirewallCommand } from '../../../../../shared/remote-control'
 
 type BindMode = 'tailscale' | 'radmin' | 'lan' | 'loopback'
 
@@ -168,6 +169,7 @@ function DevicesSettingsInner(): ReactElement {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [copied, setCopied] = useState(false)
+  const [firewallCopied, setFirewallCopied] = useState(false)
   const [directUrl, setDirectUrl] = useState(saved.directUrl ?? '')
   const [now, setNow] = useState(() => Date.now())
   const alive = useRef(true)
@@ -243,6 +245,10 @@ function DevicesSettingsInner(): ReactElement {
 
   const lanAddresses = (status?.addresses ?? []).filter((entry) => entry.kind === 'lan').map((entry) => entry.address)
   const bindMode = bindModeOf(saved.bind)
+  // 只在 Windows 上、被控端已经监听在非本机地址时给出防火墙命令
+  const firewallCommand = /Windows/i.test(navigator.userAgent) && status?.running && status.host
+    ? remoteFirewallCommand({ host: status.host, port: status.port })
+    : null
   const lanChoices = bindMode === 'lan' && !lanAddresses.includes(saved.bind) ? [saved.bind, ...lanAddresses] : lanAddresses
   const radminMissing = bindMode === 'radmin' && !!status && !status.addresses.some((entry) => entry.kind === 'radmin')
   const chooseBind = (mode: BindMode): void => {
@@ -434,6 +440,30 @@ function DevicesSettingsInner(): ReactElement {
         />
       </SettingsCard>
 
+      <SettingsCard title={t('devices.control')} settingId="devices-control">
+        <SettingsLine
+          settingId="devices-control-open"
+          label={t('devices.control')}
+          description={t('devices.controlDesc')}
+          control={(
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="v3-devices-control-open"
+              onClick={() => {
+                setError('')
+                void window.yan.remote.openControl().then(
+                  (res) => { if (!res.ok && res.error) setError(res.error) },
+                  (err: unknown) => setError(err instanceof Error ? err.message : String(err))
+                )
+              }}
+            >
+              {t('devices.controlOpen')}
+            </Button>
+          )}
+        />
+      </SettingsCard>
+
       <SettingsCard title={text.devicesList} description={text.devicesListDesc} settingId="devices-list">
         <DeviceList
           devices={status?.devices ?? []}
@@ -517,6 +547,34 @@ function DevicesSettingsInner(): ReactElement {
             />
           )}
         />
+
+        {firewallCommand ? (
+          <SettingsLine
+            settingId="devices-firewall"
+            label={t('devices.firewall')}
+            description={(
+              <>
+                {t('devices.firewallDesc')}
+                <code className="mt-1 block break-all font-mono text-xs" data-testid="v3-devices-firewall-command">{firewallCommand}</code>
+              </>
+            )}
+            control={(
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="v3-devices-firewall-copy"
+                onClick={() => {
+                  void navigator.clipboard.writeText(firewallCommand).then(
+                    () => setFirewallCopied(true),
+                    () => setFirewallCopied(false)
+                  )
+                }}
+              >
+                {firewallCopied ? t('devices.firewallCopied') : t('devices.firewallCopy')}
+              </Button>
+            )}
+          />
+        ) : null}
 
         <RelayRows saved={saved} status={status} busy={busy} configure={configure} />
       </SettingsCard>

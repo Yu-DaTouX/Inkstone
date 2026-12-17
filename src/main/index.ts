@@ -89,6 +89,7 @@ import { createPreviewSiteGate } from './preview-site-gate'
 import { registerTerminalIpc } from './ipc/terminal-ipc'
 import { listTerminalJobs, onTerminalJobs } from './terminal-jobs'
 import { registerRemoteIpc } from './ipc/remote-ipc'
+import { createRemoteControlWindow, type RemoteControlWindow } from './remote-control-window'
 import { registerWatchIpc } from './ipc/watch-ipc'
 import { WatchClient } from './watch-client'
 import { registerOfficeIpc } from './ipc/office-ipc'
@@ -595,6 +596,7 @@ const workflowService: WorkflowService = new WorkflowService({
   push: (view) => push({ ch: 'workflow', payload: view })
 })
 let remoteAccess: RemoteAccess | null = null
+let remoteControl: RemoteControlWindow | null = null
 let watchClient: WatchClient | null = null
 const watches = (): WatchClient => (watchClient ??= new WatchClient({ push: (update) => push({ ch: 'watch', payload: update }) }))
 
@@ -1210,6 +1212,7 @@ async function runShutdown(): Promise<void> {
   const pluginsClosing = bundledPlugins.close()
   attention?.dispose()
   auxWindows?.dispose()
+  remoteControl?.close()
   const outcomes = await runShutdownSteps(
     [
       { name: 'remote-access', run: async () => { try { await remoteAccess?.stop() } finally { remoteAccess = null } } },
@@ -2609,7 +2612,15 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
   registerRemoteIpc(ipc, {
     access: () => remoteAccess,
     ensureStarted: startRemoteServer,
-    saveSettings: (remote) => patchSettings({ remoteAccess: remote })
+    saveSettings: (remote) => patchSettings({ remoteAccess: remote }),
+    openControl: () => {
+      remoteControl ??= createRemoteControlWindow({
+        preloadPath: () => join(__dirname_, '../preload/remote-control.cjs'),
+        iconPath: () => trayResources.iconPath(),
+        log: (text, level) => appLog(level ?? 'info', 'remote-control', text)
+      })
+      return remoteControl.open()
+    }
   })
   registerWatchIpc(ipc, watches)
 
