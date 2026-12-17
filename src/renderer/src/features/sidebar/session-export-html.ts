@@ -2,6 +2,7 @@ import { createElement } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { escapeHtml } from '../../../../shared/escape'
+import { remarkCjkAutolinkBoundary } from '../../../../shared/markdown-autolink'
 
 const STYLE = [
   ':root{color-scheme:light dark;--ink:#1b1b1f;--muted:#6b6b76;--line:#e2e2e8;--soft:#f5f5f8;--page:#fff}',
@@ -24,7 +25,7 @@ const STYLE = [
 
 export async function sessionHtmlDocument(markdown: string, title: string, lang: string): Promise<string> {
   const { renderToStaticMarkup } = await import('react-dom/server')
-  const body = renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm], disallowedElements: ['img'] }, markdown))
+  const body = renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm, remarkCjkAutolinkBoundary], disallowedElements: ['img'] }, markdown))
   return [
     '<!doctype html>',
     `<html lang="${escapeHtml(lang)}">`,

@@ -1170,6 +1170,7 @@
   "link.dblclickHint": "双击在资源管理器中定位",
   "link.codeDblclickHint": "单击在软件内打开，双击在资源管理器中定位",
   "link.folderHint": "单击在资源管理器中打开",
+  "link.urlHint": "单击在砚里打开，双击用系统浏览器打开",
   "auth.loginOkGeneric": "已接入，正在重启 pi 读取新凭证",
   "auth.deviceWaiting": "在验证页输入下面的验证码",
   "auth.copyCode": "复制验证码",

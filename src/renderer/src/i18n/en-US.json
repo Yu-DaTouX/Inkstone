@@ -1170,6 +1170,7 @@
   "link.dblclickHint": "Double-click to show in file explorer",
   "link.codeDblclickHint": "Click to open here · double-click to show in file explorer",
   "link.folderHint": "Click to open in file explorer",
+  "link.urlHint": "Click to open in Inkstone, double-click for the system browser",
   "auth.loginOkGeneric": "Connected; restarting pi to load the new credentials",
   "auth.deviceWaiting": "Enter this code on the verification page",
   "auth.copyCode": "Copy code",

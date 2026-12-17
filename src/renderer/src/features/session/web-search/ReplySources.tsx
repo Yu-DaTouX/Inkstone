@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { Button, Collapsible, CollapsibleHeader, CollapsiblePanel } from '../../../ui'
-import { useStore } from '../../../state/store'
 import { useCitationIndex } from './citations'
 import { useWebSearchText } from './text'
+import { clickUrl, doubleClickUrl } from '../link-open'
 import './reply-sources.css'
 
 function linksOf(body: HTMLElement): HTMLAnchorElement[] {
@@ -12,7 +12,6 @@ function linksOf(body: HTMLElement): HTMLAnchorElement[] {
 export function ReplySources(): JSX.Element | null {
   const index = useCitationIndex()
   const tt = useWebSearchText()
-  const openLink = useStore((s) => s.openLink)
   const slot = useRef<HTMLDivElement>(null)
   const [numbers, setNumbers] = useState<number[]>([])
   useEffect(() => {
@@ -41,7 +40,7 @@ export function ReplySources(): JSX.Element | null {
               {sources.map(({ n, domain, title, url }) => (
                 <li key={n} data-testid="reply-source">
                   <span className="ui-num">{n}</span>
-                  <a href={url} onClick={(event) => { event.preventDefault(); void openLink(url) }}>
+                  <a href={url} onClick={(event) => clickUrl(event, url)} onDoubleClick={(event) => doubleClickUrl(event, url)}>
                     <span>{title || domain}</span>
                     <small>{domain}</small>
                   </a>
