@@ -716,17 +716,7 @@ function isAbsolutePath(p) {
 const INLINE_CODE = (what) => `用解释器直接执行内联代码（${what}），砚无法检查其中的操作`
 const STDIN_CODE = (what) => `把管道或 heredoc 里的内容直接交给解释器执行（${what}），砚无法检查其中的操作`
 const HIDDEN_COMMAND = (raw) => `命令名来自变量、命令替换或被引号/转义拆开（${raw}），砚无法判断实际执行的命令`
-const INTERPRETER_SPECS = {
-  python: { inline: /^-(?!-)[A-Za-z]*c/, valued: new Set(['-W', '-X', '-Q']), stop: new Set(['-m']) },
-  node: { inline: /^-(?:e|p|pe|ep)$|^--(?:eval|print)(?:=|$)/, valued: new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions', '--input-type', '--env-file', '--env-file-if-exists', '--watch-path', '--title', '--diagnostic-dir', '--heapsnapshot-signal', '--max-old-space-size']) },
-  perl: { inline: /^-(?!-)[A-Za-z0-9]*[eE]/, valued: new Set(['-I', '-M', '-m', '-x']) },
-  ruby: { inline: /^-(?!-)[A-Za-z]*e/, valued: new Set(['-I', '-r', '-C']) },
-  php: { inline: /^-[rRBE]$/, valued: new Set(['-c', '-d', '-z']) },
-  lua: { inline: /^-e$/, valued: new Set(['-l']) },
-  rscript: { inline: /^-e$/, valued: new Set() },
-  osascript: { inline: /^-e$/, valued: new Set(['-l']) }
-}
-// 这些工具会把后面的解释器原样拉起来，只看它们自己的名字会漏掉 uv run python -c 一类写法
+// 这些工具会把后面的 shell 原样拉起来，只看它们自己的名字会漏掉 uv run bash -s 一类写法
 const INTERPRETER_RUNNERS = new Set(['uv', 'uvx', 'poetry', 'pipenv', 'pdm', 'hatch', 'rye', 'conda', 'mamba', 'micromamba', 'npx', 'pnpx', 'pnpm', 'yarn', 'bunx'])
 const PS_DYNAMIC_HEADS = new Map([['iex', 'Invoke-Expression'], ['invoke-expression', 'Invoke-Expression'], ['add-type', 'Add-Type 现场编译代码']])
 const PS_ALIAS_HEADS = new Set(['set-alias', 'new-alias', 'sal', 'nal'])
@@ -737,24 +727,18 @@ const PS_DYNAMIC_DELETE = /\[(?:system\.)?io\.(?:file|directory)\]::delete\s*\(\
 const SCRIPT_URL = /^["']?(?:javascript|vbscript):/i
 const HTTP_URL = /^["']?https?:\/\//i
 
+// python -c、node -e 这类语言解释器的内联代码不再单独询问：跑同样内容的脚本文件本来就不问，
+// 网络内容直接交给解释器仍由 COMMAND_RULES 与下载后运行的检查拦下。
+// shell 与 PowerShell 从管道或 heredoc 读到的是命令，砚扫不到才要问。
 function interpreterKind(head) {
-  if (/^(?:python(?:\d+(?:\.\d+)*)?w?|py|pypy\d*)$/.test(head)) return 'python'
-  if (['node', 'nodejs', 'tsx', 'ts-node', 'bun'].includes(head)) return 'node'
-  if (head === 'deno') return 'deno'
-  if (/^perl(?:\d[\d.]*)?$/.test(head)) return 'perl'
-  if (/^ruby(?:\d[\d.]*)?$/.test(head)) return 'ruby'
-  if (/^php(?:\d[\d.]*)?$/.test(head)) return 'php'
-  if (/^lua(?:jit|\d[\d.]*)?$/.test(head)) return 'lua'
-  if (head === 'rscript' || head === 'osascript') return head
   if (POSIX_SHELLS.has(head) || head === 'fish') return 'shell'
   if (head === 'powershell' || head === 'pwsh') return 'powershell'
   return null
 }
 
-// 返回内联代码的开关；'stdin' 表示从标准输入读程序；'none' 表示没给脚本文件；null 表示在跑文件或模块
+// 'stdin' 表示从标准输入读命令；'none' 表示没给脚本文件；null 表示在跑文件或 -c 命令（-c 的内层另行展开检查）
 function interpreterSource(kind, args) {
   const plain = args.map(unquote).filter((arg) => !/^\d?[<>]/.test(arg))
-  if (kind === 'deno') return plain[0] === 'eval' ? 'deno eval' : null
   if (kind === 'shell') {
     for (const arg of plain) {
       if (/^-[a-z]*c/i.test(arg)) return null
@@ -763,22 +747,9 @@ function interpreterSource(kind, args) {
     }
     return 'none'
   }
-  if (kind === 'powershell') {
-    if (!plain.length) return 'none'
-    const at = plain.findIndex((arg) => /^[-/](?:c|co|com|comm|comma|comman|command)$/i.test(arg))
-    return at >= 0 && plain[at + 1] === '-' ? 'stdin' : null
-  }
-  const spec = INTERPRETER_SPECS[kind]
-  for (let i = 0; i < plain.length; i++) {
-    const arg = plain[i]
-    if (spec.inline.test(arg)) return arg.replace(/=.*$/s, '')
-    if (spec.stop?.has(arg)) return null
-    if (arg === '-') return 'stdin'
-    if (spec.valued.has(arg)) { i += 1; continue }
-    if (arg.startsWith('-')) continue
-    return null
-  }
-  return 'none'
+  if (!plain.length) return 'none'
+  const at = plain.findIndex((arg) => /^[-/](?:c|co|com|comm|comma|comman|command)$/i.test(arg))
+  return at >= 0 && plain[at + 1] === '-' ? 'stdin' : null
 }
 
 function launchedInterpreter(head, args) {
@@ -831,11 +802,9 @@ function inlineCodeReasons(command, reasons, dialect) {
     const cmd = commandOf(firstLine)
     const launched = launchedInterpreter(cmd.head, cmd.args)
     const kind = interpreterKind(launched.head)
-    if (kind) {
+    if (kind && (piped || heredoc)) {
       const source = interpreterSource(kind, launched.args)
-      if (source === 'stdin' || source === 'none') {
-        if (piped || heredoc) reasons.push(STDIN_CODE(launched.head))
-      } else if (source) reasons.push(INLINE_CODE(`${launched.head} ${source}`))
+      if (source === 'stdin' || source === 'none') reasons.push(STDIN_CODE(launched.head))
     }
     if ((cmd.head === 'mshta' || cmd.head === 'rundll32') && cmd.args.some((arg) => SCRIPT_URL.test(arg) || /\bjavascript:/i.test(arg))) reasons.push(INLINE_CODE(cmd.head))
     if (cmd.head === 'mshta' && cmd.args.some((arg) => HTTP_URL.test(arg))) reasons.push(NETWORK_EXEC)
