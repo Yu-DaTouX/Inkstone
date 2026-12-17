@@ -11,6 +11,7 @@ export function AntigravitySettingsRow() {
   const cwd = useStore((s) => s.session?.cwd ?? s.settings?.cwd)
   const { discovery, discover } = useAntigravityDiscovery(cwd)
   const count = discovery?.models?.length ?? 0
+  const tier = discovery?.tier ?? useStore((s) => s.session?.antigravity?.tier)
   const empty = discovery?.models?.length === 0
   const loading = !!discovery?.loading
   const actionLabel = loading ? (en ? 'Checking' : '正在检测')
@@ -25,6 +26,7 @@ export function AntigravitySettingsRow() {
         <span className="flex items-center gap-2">
           <img src={providerFavicon('antigravity') ?? undefined} width={16} height={16} alt="" />
           Antigravity
+          {tier?.name ? <Badge variant="outline" size="sm" data-testid="ms-antigravity-tier">{tier.name}</Badge> : null}
           {count > 0 ? <Badge variant="success" size="sm">{en ? `${count} models` : `${count} 个模型`}</Badge> : null}
         </span>
       }

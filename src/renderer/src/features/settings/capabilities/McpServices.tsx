@@ -189,7 +189,7 @@ export function McpServices() {
     <Group title={text.title} desc={scope === 'global' ? text.globalHint : text.projectHint} settingId="caps-mcp-servers" actions={<>
       <IconAction label={text.refresh} icon={RefreshCw} busy={loading} disabled={busy} onClick={() => void refresh()} testId="caps-mcp-reload" />
       <span className="contents" data-setting-id="caps-mcp-native-status">
-        <IconAction label={text.checkSession} icon={Gauge} busy={!!nativeStatus?.pending} disabled={sessionToolsDisabled || !runtime?.nativeMcpAvailable || !!nativeStatus?.pending} onClick={() => void check()} testId="caps-native-mcp" />
+        <IconAction label={text.checkSession} icon={Gauge} busy={!!nativeStatus?.pending} disabled={sessionToolsDisabled || antigravitySession || !runtime?.nativeMcpAvailable || !!nativeStatus?.pending} onClick={() => void check()} testId="caps-native-mcp" />
       </span>
       <IconAction label={text.apply} icon={SendHorizontal} disabled={sessionToolsDisabled} onClick={() => void apply()} testId="mcp-apply" />
       <MainAction icon={Plus} disabled={!snapshot || busy || loading} onClick={() => setAdding((value) => !value)} testId="mcp-add">{text.add}</MainAction>

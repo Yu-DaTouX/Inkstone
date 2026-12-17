@@ -78,9 +78,12 @@ export function antigravityQuotaSummary(snapshot: AntigravityQuotaSnapshot | und
   if (!groups?.length) return undefined
   const locale = lang === 'en-US' ? 'en-US' : 'zh-CN'
   const chosen = matchAntigravityGroup(groups, model)
-  const summary = chosen
-    ? orderedWindows(chosen).slice(0, 2).map((window) => `${periodLabel(window, locale)} ${percent(usedFraction(window.remainingFraction), lang)}`).join(' · ')
-    : translate(locale, 'quota.ag.groups', { n: groups.length })
+  const chosenWindows = chosen ? orderedWindows(chosen).slice(0, 2) : []
+  const summary = chosen && chosenWindows.length
+    ? chosenWindows.map((window) => `${periodLabel(window, locale)} ${percent(usedFraction(window.remainingFraction), lang)}`).join(' · ')
+    : chosen?.description
+      ? chosen.description.slice(0, 48)
+      : translate(locale, 'quota.ag.groups', { n: groups.length })
   return snapshot?.staleSince === undefined ? summary : `${summary} · ${translate(locale, 'quota.ag.stale')}`
 }
 
@@ -170,39 +173,43 @@ export function AntigravityQuotaDetails({ quota, lang, model, now = Date.now() }
               </span>
               {index === 0 ? <span className="wb-ov-qmain-side">{refreshButton}</span> : null}
             </div>
-            <ul className="wb-ov-qminis">
-              {windows.map(({ window, name, awaiting, clock, countdown }) => {
-                const usedPct = usedPercent(window.remainingFraction)
-                const used = Math.round(usedPct)
-                const usedText = percent(usedPct / 100, lang)
-                const left = percent(Math.min(1, Math.max(0, window.remainingFraction)), lang)
-                const tone = stale || awaiting ? 'stale' : windowTone(window.remainingFraction)
-                const resetLine = awaiting
-                  ? translate(locale, 'quota.ag.reset')
-                  : clock
-                    ? (countdown
-                        ? translate(locale, 'quota.ag.resetsWithCountdown', { clock, countdown })
-                        : translate(locale, 'quota.ag.resetsAt', { clock }))
-                    : undefined
-                const tip = [
-                  `${group.name} · ${name}`,
-                  translate(locale, 'quota.ag.used', { used: usedText, left }),
-                  clock ? translate(locale, 'quota.ag.resetsAt', { clock }) : ''
-                ].filter(Boolean).join('\n')
-                return (
-                  <li key={window.id} className="wb-ov-qmini wb-ov-ag-row" data-tone={tone} title={tip}>
-                    <span className="wb-ov-qmini-name">{name}</span>
-                    <div className="wb-ov-ctx-meter">
-                      <div className="wb-ctx-bar" role="img" aria-label={`${group.name} ${name} ${usedText}`}>
-                        {used > 0 ? <i className="wb-ov-qfill" style={{ width: `${used}%` }} /> : null}
+            {windows.length ? (
+              <ul className="wb-ov-qminis">
+                {windows.map(({ window, name, awaiting, clock, countdown }) => {
+                  const usedPct = usedPercent(window.remainingFraction)
+                  const used = Math.round(usedPct)
+                  const usedText = percent(usedPct / 100, lang)
+                  const left = percent(Math.min(1, Math.max(0, window.remainingFraction)), lang)
+                  const tone = stale || awaiting ? 'stale' : windowTone(window.remainingFraction)
+                  const resetLine = awaiting
+                    ? translate(locale, 'quota.ag.reset')
+                    : clock
+                      ? (countdown
+                          ? translate(locale, 'quota.ag.resetsWithCountdown', { clock, countdown })
+                          : translate(locale, 'quota.ag.resetsAt', { clock }))
+                      : undefined
+                  const tip = [
+                    `${group.name} · ${name}`,
+                    translate(locale, 'quota.ag.used', { used: usedText, left }),
+                    clock ? translate(locale, 'quota.ag.resetsAt', { clock }) : ''
+                  ].filter(Boolean).join('\n')
+                  return (
+                    <li key={window.id} className="wb-ov-qmini wb-ov-ag-row" data-tone={tone} title={tip}>
+                      <span className="wb-ov-qmini-name">{name}</span>
+                      <div className="wb-ov-ctx-meter">
+                        <div className="wb-ctx-bar" role="img" aria-label={`${group.name} ${name} ${usedText}`}>
+                          {used > 0 ? <i className="wb-ov-qfill" style={{ width: `${used}%` }} /> : null}
+                        </div>
                       </div>
-                    </div>
-                    <span className="wb-ov-qmini-num">{usedText}</span>
-                    {resetLine ? <span className="wb-ov-ag-reset">{resetLine}</span> : null}
-                  </li>
-                )
-              })}
-            </ul>
+                      <span className="wb-ov-qmini-num">{usedText}</span>
+                      {resetLine ? <span className="wb-ov-ag-reset">{resetLine}</span> : null}
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : group.description ? (
+              <p className="wb-quota-ag-note">{group.description}</p>
+            ) : null}
           </div>
         )
       })}
@@ -221,11 +228,12 @@ export function AntigravityQuotaDetails({ quota, lang, model, now = Date.now() }
   )
 }
 
-export function AntigravityQuotaPaneSection({ snapshot, loading, active, model, now, icon }: {
+export function AntigravityQuotaPaneSection({ snapshot, loading, active, model, tierName, now, icon }: {
   snapshot?: AntigravityQuotaSnapshot
   loading: boolean
   active: boolean
   model?: AntigravityModel
+  tierName?: string
   now: number
   icon?: string | null
 }): ReactElement | null {
@@ -249,6 +257,7 @@ export function AntigravityQuotaPaneSection({ snapshot, loading, active, model, 
       <Card as="section" padding="none" className="wb-quota-card" data-active={active ? '1' : undefined} data-testid="v3-wb-quota-card-antigravity">
         <div className="wb-quota-id">
           <span className="wb-quota-name">Antigravity CLI</span>
+          {tierName ? <Badge tone="accent" data-testid="v3-wb-quota-antigravity-tier">{tierName}</Badge> : null}
           {active && !currentGroup ? <Badge tone="ok" data-testid="v3-wb-quota-active">{t('acct.active')}</Badge> : null}
           {stale ? <Badge data-testid="v3-wb-quota-stale">{t('quota.ag.stale')}</Badge> : null}
         </div>
@@ -284,28 +293,32 @@ export function AntigravityQuotaPaneSection({ snapshot, loading, active, model, 
               ) : (
                 <div className="wb-quota-id"><span className="wb-quota-name">{group.name}</span>{badges}</div>
               )}
-              <div className="wb-quota-ag-wins">
-                {orderedWindows(group).map((window) => {
-                  const name = window.period === '5h' ? t('quota.win.fiveHour') : window.period === 'weekly' ? t('quota.win.thisWeek') : window.name
-                  return (
-                    <QuotaMeter
-                      key={window.id}
-                      window={{
-                        id: window.id,
-                        label: `${group.name} · ${name}`,
-                        used: 100 - window.remainingFraction * 100,
-                        total: 100,
-                        resetAt: antigravityWindowResetAt(window),
-                        durationMs: windowDurationMs(window)
-                      }}
-                      name={name}
-                      stale={stale}
-                      now={now}
-                      t={t}
-                    />
-                  )
-                })}
-              </div>
+              {group.windows.length ? (
+                <div className="wb-quota-ag-wins">
+                  {orderedWindows(group).map((window) => {
+                    const name = window.period === '5h' ? t('quota.win.fiveHour') : window.period === 'weekly' ? t('quota.win.thisWeek') : window.name
+                    return (
+                      <QuotaMeter
+                        key={window.id}
+                        window={{
+                          id: window.id,
+                          label: `${group.name} · ${name}`,
+                          used: 100 - window.remainingFraction * 100,
+                          total: 100,
+                          resetAt: antigravityWindowResetAt(window),
+                          durationMs: windowDurationMs(window)
+                        }}
+                        name={name}
+                        stale={stale}
+                        now={now}
+                        t={t}
+                      />
+                    )
+                  })}
+                </div>
+              ) : group.description ? (
+                <p className="wb-quota-ag-note">{group.description}</p>
+              ) : null}
             </section>
           )
         })}

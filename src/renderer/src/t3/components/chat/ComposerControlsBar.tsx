@@ -63,7 +63,7 @@ export function ComposerControlsBar(props: {
   const antigravity = useStore((s) => s.session?.model?.provider === 'antigravity')
   const acpMode = useStore((s) => s.session?.antigravity?.mode)
   const acpModes = useStore((s) => s.session?.antigravity?.modes)
-  const acpModeBlocked = useStore((s) => s.switchLoading || !!s.session?.isAgentRunning || !!s.session?.isStreaming)
+  const acpModeBlocked = useStore((s) => s.switchLoading || !!s.session?.isAgentRunning || !!s.session?.isStreaming || !!s.session?.isCompacting)
   const [changingAcpMode, setChangingAcpMode] = useState(false)
   const changeAcpMode = async (mode: string) => {
     if (changingAcpMode || mode === acpMode) return
@@ -81,9 +81,19 @@ export function ComposerControlsBar(props: {
       }
     })())
   }
-  const approvalLabel = acpMode === 'default'
-    ? lang === 'en-US' ? 'CLI default approval' : 'CLI 默认审批'
-    : acpModes?.options.find(({ id }) => id === acpMode)?.name ?? (lang === 'en-US' ? 'CLI approval' : 'CLI 审批')
+  const formatAcpMode = (id: string, rawName?: string): string => {
+    if (id === 'default') return lang === 'en-US' ? 'CLI default approval' : 'CLI 默认审批'
+    if (lang !== 'en-US') {
+      if (id === 'accept-edits' && rawName === 'Accept edits') return '自动编辑 · Accept edits'
+      if (id === 'auto' && rawName === 'Auto') return '自动 · Auto'
+      if (id === 'plan' && rawName === 'Plan') return '规划 · Plan'
+    }
+    return rawName ?? id
+  }
+  const activeAcpOption = acpModes?.options.find(({ id }) => id === acpMode)
+  const approvalLabel = acpMode
+    ? formatAcpMode(acpMode, activeAcpOption?.name)
+    : (lang === 'en-US' ? 'CLI approval' : 'CLI 审批')
   const fastSupported = useStore((s) => fastModeSupported(s.session?.model))
   const fastOn = useStore((s) => s.settings?.fastMode === true)
   const patchSettings = useStore((s) => s.patchSettings)
@@ -105,7 +115,11 @@ export function ComposerControlsBar(props: {
         {acpModes && acpModes.options.length > 1 ? (
           <Select size="sm" aria-label={lang === 'en-US' ? 'Antigravity permission mode' : 'Antigravity 权限档'}
             selectedKey={acpMode} isDisabled={acpModeBlocked || changingAcpMode} onSelectionChange={(key) => typeof key === 'string' && void changeAcpMode(key)}>
-            {acpModes.options.map(({ id, name }) => <ListBoxItem key={id} id={id}>{id === 'default' ? (lang === 'en-US' ? 'CLI default approval' : 'CLI 默认审批') : name}</ListBoxItem>)}
+            {acpModes.options.map(({ id, name, description }) => (
+              <ListBoxItem key={id} id={id} textValue={formatAcpMode(id, name)}>
+                <span title={description}>{formatAcpMode(id, name)}</span>
+              </ListBoxItem>
+            ))}
           </Select>
         ) : <span>{approvalLabel}</span>}
       </div>

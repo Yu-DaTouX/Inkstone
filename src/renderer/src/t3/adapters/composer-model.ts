@@ -125,10 +125,13 @@ export function useComposerModelAdapter(): ComposerModelAdapter {
     [models, order, providers, external, lang, t],
   )
   const modelOptionsByInstance = useMemo(() => {
+    const hiddenKeys = new Set(hidden.map(modelKey))
     const map = new Map<ProviderInstanceId, ReadonlyArray<ModelEsque>>()
     for (const entry of instanceEntries) {
       map.set(entry.instanceId, entry.instanceId === ANTIGRAVITY_PROVIDER
-        ? (external?.models ?? []).map(({ id, name }) => ({ slug: id, name }))
+        ? (external?.models ?? [])
+            .filter(({ id }) => !hiddenKeys.has(providerModelKey(ANTIGRAVITY_PROVIDER, id)))
+            .map(({ id, name }) => ({ slug: id, name }))
         : modelOptionsForProvider(models, entry.instanceId, order, hidden))
     }
     return map
@@ -153,9 +156,8 @@ export function useComposerModelAdapter(): ComposerModelAdapter {
 
   const toggleFavorite = useCallback((nextProvider: ProviderInstanceId, nextModel: string) => {
     const current = useStore.getState().settings?.modelFavorites ?? []
-    const name = useStore
-      .getState()
-      .models.find((model) => model.provider === nextProvider && model.id === nextModel)?.name
+    const name = optionsRef.current.get(nextProvider)?.find((option) => option.slug === nextModel)?.name
+      ?? useStore.getState().models.find((model) => model.provider === nextProvider && model.id === nextModel)?.name
     const next = toggleFavoriteChoice(current, {
       provider: nextProvider,
       id: nextModel,

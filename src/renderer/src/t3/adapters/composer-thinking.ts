@@ -109,33 +109,35 @@ export function selectComposerThinking({ session }: Pick<ReturnType<typeof useSt
     busy: antigravity && (!!session?.isStreaming || !!session?.isCompacting || !!session?.isAgentRunning),
     sessionId: session?.sessionId ?? '',
     storedLevel: session?.thinkingLevel || 'off',
+    thinkingLevelsStatus: session?.thinkingLevelsStatus,
     options: antigravity ? session?.antigravity?.thinking?.options : undefined
   }
 }
 
 export function useComposerTraits(): ComposerTraitsAdapter | null {
   const t = useT()
-  const { antigravity, busy, sessionId, storedLevel, options } = useStore(useShallow(selectComposerThinking))
+  const { antigravity, busy, sessionId, storedLevel, thinkingLevelsStatus, options } = useStore(useShallow(selectComposerThinking))
   const owner = useStore(thinkingOwner)
   const levels = useStore(useShallow(currentThinkingLevels))
   const pending = useSyncExternalStore(subscribePendingThinking, pendingThinkingSnapshot)
 
   const level = pending?.owner === owner && (!antigravity || levels.includes(pending.level)) ? pending.level : storedLevel
+  const explicitlyUnsupported = antigravity && thinkingLevelsStatus === 'unsupported'
   const unsupportedReason =
     levels.length > 1
       ? null
-      : levels.length === 0
+      : levels.length === 0 && !explicitlyUnsupported
         ? t('picker.thinkUnknown')
         : t('picker.thinkUnsupported')
   const unsupportedShortLabel =
     levels.length > 1
       ? null
-      : levels.length === 0
+      : levels.length === 0 && !explicitlyUnsupported
         ? t('picker.thinkUnknownShort')
         : t('picker.thinkUnsupportedShort')
   const descriptor = useMemo(() => {
     const labelOf = (value: string) => options?.find((option) => option.id === value)?.name ??
-      (antigravity && !levels.length ? t('picker.thinkUnknownShort') : effortLabel(value))
+      (antigravity && !levels.length && !explicitlyUnsupported ? t('picker.thinkUnknownShort') : effortLabel(value))
     return buildReasoningDescriptor({
       levels,
       current: level,
@@ -145,7 +147,7 @@ export function useComposerTraits(): ComposerTraitsAdapter | null {
       sectionLabel: t('picker.think'),
       levelLabel: () => antigravity && levels.length === 1 ? labelOf(level) : labelOf('off')
     })
-  }, [antigravity, level, levels, options, t])
+  }, [antigravity, explicitlyUnsupported, level, levels, options, t])
 
   const select = useCallback(
     (value: string) => {

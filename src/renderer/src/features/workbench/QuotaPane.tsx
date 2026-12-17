@@ -50,6 +50,7 @@ export function QuotaPane({ visible = true }: QuotaPaneProps): ReactElement {
   'use no memo' // 渲染期读当前时间与语言
   const t = useT()
   const model = useStore((s) => s.session?.model)
+  const antigravityTier = useStore((s) => s.session?.antigravity?.tier?.name)
   const provider = model?.provider ?? ''
   const authProviders = useStore((s) => s.authProviders)
   const [report, setReport] = useState<AccountQuotaReport | null>(null)
@@ -155,6 +156,7 @@ export function QuotaPane({ visible = true }: QuotaPaneProps): ReactElement {
       loading={antigravity.loading}
       active={isAntigravity}
       model={model}
+      tierName={antigravityTier}
       now={now}
       icon={providerFavicon('antigravity')}
     />
