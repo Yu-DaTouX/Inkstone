@@ -209,8 +209,7 @@ export class AndroidDeviceService {
     if (!emulator) throw new Error(pick('没有安装 Android 模拟器', 'Android emulator is not installed'))
     const missing = avdMissingImage(avd)
     if (missing) {
-      throw new Error(pick(
-        `模拟器「${avd}」用的系统镜像还没装（缺少 ${missing}）。到「设置 → Android」里安装「系统镜像」后再启动`,
+      throw new Error(pick(`模拟器「${avd}」用的系统镜像还没装（缺少 ${missing}）。到「设置 → Android」里安装「系统镜像」后再启动`,
         `The system image for "${avd}" is not installed (missing ${missing}). Install "System image" in Settings → Android, then start it again`
       ))
     }
@@ -236,8 +235,7 @@ export class AndroidDeviceService {
         }
         const onExit = (code: number | null, signal: NodeJS.Signals | null): void => {
           const tail = readLogTail(logPath)
-          settle(new Error(pick(
-            `模拟器启动后立刻退出了（${signal ?? `退出码 ${code}`}）${tail ? `：${tail}` : `，日志：${logPath}`}`,
+          settle(new Error(pick(`模拟器启动后立刻退出了（${signal ?? `退出码 ${code}`}）${tail ? `：${tail}` : `，日志：${logPath}`}`,
             `The emulator exited right after starting (${signal ?? `exit code ${code}`})${tail ? `: ${tail}` : `. Log: ${logPath}`}`
           )))
         }

@@ -282,7 +282,8 @@ export function createRemoteControlWindow(deps: RemoteControlWindowDeps): Remote
     })
     win = next
     void next.loadURL(`${REMOTE_CONTROL_ORIGIN}/index.html`).catch((error: unknown) => {
-      deps.log?.(`远程控制窗口加载失败：${error instanceof Error ? error.message : String(error)}`, 'error')
+      const message = error instanceof Error ? error.message : String(error)
+      deps.log?.(pick(`远程控制窗口加载失败：${message}`, `Remote control window failed to load: ${message}`), 'error')
     })
     return { ok: true }
   }

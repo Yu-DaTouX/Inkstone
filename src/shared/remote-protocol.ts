@@ -75,7 +75,8 @@ export interface RemoteAccessStatus {
   running: boolean
   host: string
   port: number
-  addresses: Array<{ kind: RemoteAddressKind; address: string }>
+  /** prefix：网卡子网前缀长度，SSH 授权行的来源网段按它算 */
+  addresses: Array<{ kind: RemoteAddressKind; address: string; prefix?: number }>
   pairing: { code: string; expiresAt: number } | null
   devices: RemoteDeviceRecord[]
   error: string | null

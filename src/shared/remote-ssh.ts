@@ -76,14 +76,19 @@ export function remoteNetworkKind(host: string): 'tailscale' | 'radmin' | 'lan' 
   return 'lan'
 }
 
-/** 允许用这把钥匙登录的来源网段（写进授权行的 from=）；认不出的地址不给范围 */
-export function remoteSshSourceRange(host: string): string | null {
+/**
+ * 允许用这把钥匙登录的来源网段（写进授权行的 from=）；认不出的地址不给范围。
+ * 局域网按网卡实际前缀算：WSL 是 /20，控制端（宿主 172.x.0.1）不在被控端地址所在的 /24 里；不知道前缀时才按 /24
+ */
+export function remoteSshSourceRange(host: string, prefix?: number): string | null {
   const kind = remoteNetworkKind(host)
   if (kind === 'tailscale') return '100.64.0.0/10'
   if (kind === 'radmin') return '26.0.0.0/8'
   if (kind === 'lan') {
-    const [a, b, c] = host.trim().split('.')
-    return `${a}.${b}.${c}.0/24`
+    const bits = typeof prefix === 'number' && Number.isInteger(prefix) && prefix >= 8 && prefix <= 30 ? prefix : 24
+    const value = host.trim().split('.').reduce((acc, part) => acc * 256 + Number(part), 0)
+    const network = value - (value % 2 ** (32 - bits))
+    return `${[24, 16, 8, 0].map((shift) => Math.floor(network / 2 ** shift) % 256).join('.')}/${bits}`
   }
   return null
 }
@@ -92,11 +97,11 @@ export function remoteSshSourceRange(host: string): string | null {
  * 授权文件里的一行：restrict 关掉端口转发、代理转发、X11 等，再单独放开交互终端（pty）；
  * from= 只让虚拟网段里的机器用这把钥匙。结尾是设备标记，方便以后删
  */
-export function remoteSshAuthorizedLine(input: { publicKey: string; deviceId: string; host: string }): string | null {
+export function remoteSshAuthorizedLine(input: { publicKey: string; deviceId: string; host: string; prefix?: number }): string | null {
   const key = parseSshEd25519PublicKey(input.publicKey)
   const tag = remoteSshKeyTag(input.deviceId)
   if (!key || !tag) return null
-  const range = remoteSshSourceRange(input.host)
+  const range = remoteSshSourceRange(input.host, input.prefix)
   return `restrict,pty${range ? `,from="${range}"` : ''} ${key} ${tag}`
 }
 
@@ -126,14 +131,15 @@ export function remoteSshRemoveCommand(platform: RemoteSshPlatform, deviceId: st
       '}'
     ].join('\n')
   }
-  return `sed -i.bak '/${tag}/d' ~/.ssh/authorized_keys`
+  // -i 带后缀才能在 GNU 和 BSD sed 上都用；备份里还留着这把公钥，删完一并删掉
+  return `sed -i.bak '/${tag}/d' ~/.ssh/authorized_keys && rm -f ~/.ssh/authorized_keys.bak`
 }
 
-export function remoteSshSetup(input: { platform: RemoteSshPlatform; publicKey: string; deviceId: string; host: string }): RemoteSshSetup | null {
+export function remoteSshSetup(input: { platform: RemoteSshPlatform; publicKey: string; deviceId: string; host: string; prefix?: number }): RemoteSshSetup | null {
   const line = remoteSshAuthorizedLine(input)
   const remove = remoteSshRemoveCommand(input.platform, input.deviceId)
   if (!line || !remove) return null
-  const range = remoteSshSourceRange(input.host)
+  const range = remoteSshSourceRange(input.host, input.prefix)
   if (input.platform === 'windows') {
     const host = remoteNetworkKind(input.host) ? input.host.trim() : null
     const remoteAddress = remoteNetworkKind(input.host) === 'lan' ? 'LocalSubnet' : range
@@ -165,7 +171,13 @@ export function remoteSshSetup(input: { platform: RemoteSshPlatform; publicKey: 
   }
   return {
     install: input.platform === 'mac' ? 'sudo systemsetup -setremotelogin on' : null,
-    addKey: `mkdir -p ~/.ssh && chmod 700 ~/.ssh && printf '%s\\n' '${line}' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys`,
+    // 原文件末尾没换行时先补一个，不然新行会接在上一把钥匙后面，两行都失效；开着 SELinux 的发行版要给新建的 ~/.ssh 恢复上下文，sshd 才读得到
+    addKey: [
+      'mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys',
+      `{ [ -z "$(tail -c1 ~/.ssh/authorized_keys)" ] || echo >> ~/.ssh/authorized_keys; }`,
+      `printf '%s\\n' '${line}' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys`,
+      '{ ! command -v restorecon >/dev/null 2>&1 || restorecon -R ~/.ssh; }'
+    ].join(' && '),
     firewall: null,
     remove,
     limitedToNetwork: !!range

@@ -2,7 +2,7 @@
 // 用户在设置里打开开关、确认红色提示后，砚经一次 Windows 管理员确认（UAC）运行一段 PowerShell：
 // 先识别已有的 sshd，有就用它、按它自己的 sshd_config 来；没有才装（先用系统可选功能，失败再用微软签名的官方安装包），
 // 加这台设备那一行授权、建一条只放行虚拟网段的防火墙规则。关开关或吊销设备时同样经一次确认删掉那一行；
-// 最后一台设备收回时删掉防火墙规则，sshd 只有是砚装的、而且没有别的钥匙在用时才停掉。
+// 最后一台设备收回时删掉防火墙规则；sshd 是砚装的、而且没有别的钥匙在用时停掉，原来就有的恢复成第一次打开前的启动方式和运行状态。
 // 提权被拒、UAC 关闭又不是管理员、装不上，都退回到设置页里可复制的命令。
 
 import { execFile, spawn } from 'node:child_process'
@@ -168,6 +168,8 @@ export interface WindowsCleanupInput {
   last: boolean
   /** sshd 是砚装的：没有别的钥匙在用时停掉 */
   stopService: boolean
+  /** sshd 原来就有：收回最后一台时恢复成第一次打开开关前的启动方式和运行状态 */
+  restoreService?: SshServiceBefore
   /** 判断「有没有别的钥匙在用」要看的授权文件（含当前用户自己的） */
   inspectFiles: string[]
   progressFile: string
@@ -189,10 +191,29 @@ export function windowsCleanupScript(input: WindowsCleanupInput): string {
       `foreach ($k in ${psArray(input.inspectFiles)}) { if (Test-Path -LiteralPath $k) { if (@(Get-Content -LiteralPath $k | Where-Object { $_.Trim() -and -not $_.Trim().StartsWith('#') -and $_ -notlike '*inkstone-device-*' }).Count -gt 0) { $foreign = $true } } }`,
       "if ($foreign) { $r.keptService = 'other-keys' } else { Stop-Service -Name sshd -Force -ErrorAction SilentlyContinue; Set-Service -Name sshd -StartupType Manual; $r.stopped = $true }"
     ].join('\n') : '',
+    input.last && !input.stopService && input.restoreService ? [
+      "Step 'service'",
+      input.restoreService.running ? '' : 'Stop-Service -Name sshd -Force -ErrorAction SilentlyContinue',
+      `Set-Service -Name sshd -StartupType ${psq(input.restoreService.startType)}`,
+      '$r.restored = $true'
+    ].filter(Boolean).join('\n') : '',
     '$r.ok = $true',
     '} catch { $r.error = $_.Exception.Message }',
     'Done 0'
   ].filter(Boolean).join('\n')
+}
+
+export interface SshServiceBefore {
+  startType: 'Automatic' | 'Manual' | 'Disabled'
+  running: boolean
+}
+
+/** 打开脚本记下的 sshd 原状态；认不出的启动方式不恢复 */
+export function serviceBeforeOf(result: Record<string, unknown> | null | undefined): SshServiceBefore | null {
+  const startType = result?.previousStartType
+  if (startType !== 'Automatic' && startType !== 'Manual' && startType !== 'Disabled') return null
+  if (typeof result?.wasRunning !== 'boolean') return null
+  return { startType, running: result.wasRunning }
 }
 
 /**
@@ -328,6 +349,8 @@ interface StateFile {
   version: 1
   /** sshd 是砚装的；只有这样收回最后一台设备时才会停掉它 */
   installedByInkstone?: boolean
+  /** 第一台设备打开前 sshd 的状态（sshd 不是砚装的时候记），收回最后一台时恢复 */
+  serviceBefore?: SshServiceBefore
   /** 已经写过授权行的设备，以及写在哪个文件 */
   devices: Record<string, { keyFile: string; elevated: boolean }>
 }
@@ -369,7 +392,8 @@ export class RemoteSshProvisioner {
     for (const [id, value] of Object.entries(parsed.devices ?? {})) {
       if (remoteSshKeyTag(id) && typeof value?.keyFile === 'string') devices[id] = { keyFile: value.keyFile, elevated: value.elevated === true }
     }
-    this.state = { version: 1, installedByInkstone: parsed.installedByInkstone === true, devices }
+    const serviceBefore = serviceBeforeOf({ previousStartType: parsed.serviceBefore?.startType, wasRunning: parsed.serviceBefore?.running })
+    this.state = { version: 1, installedByInkstone: parsed.installedByInkstone === true, ...(serviceBefore ? { serviceBefore } : {}), devices }
     return this.state
   }
 
@@ -449,7 +473,7 @@ export class RemoteSshProvisioner {
   }
 
   /** 打开开关后：检测、提权配置、记下写在哪 */
-  enable(input: { deviceId: string; publicKey: string; host: string }): Promise<RemoteSshJob> {
+  enable(input: { deviceId: string; publicKey: string; host: string; prefix?: number }): Promise<RemoteSshJob> {
     return this.enqueue(input.deviceId, 'enable', async (job) => {
       if (this.platform !== 'win32') {
         job.phase = 'failed'
@@ -472,6 +496,9 @@ export class RemoteSshProvisioner {
       const result = await this.elevated(job, (files) => windowsSetupScript({ plan, host: input.host, line, tag, ...files }))
       const state = await this.load()
       if (result?.installed === true) state.installedByInkstone = true
+      // 只记第一次：之后再打开时 sshd 已经被砚启动过，那时读到的不是用户原来的状态
+      const before = serviceBeforeOf(result)
+      if (before && !state.installedByInkstone && !state.serviceBefore && !Object.keys(state.devices).length) state.serviceBefore = before
       if (result?.keyWritten === true) state.devices[input.deviceId] = { keyFile: plan.keyFile, elevated: true }
       if (result?.ok === true && !plan.keyFileElevated) {
         job.step = 'key'
@@ -507,11 +534,13 @@ export class RemoteSshProvisioner {
           keyFiles: entry.elevated ? [entry.keyFile] : [],
           last,
           stopService: !!state.installedByInkstone,
+          ...(state.serviceBefore ? { restoreService: state.serviceBefore } : {}),
           inspectFiles: [...new Set([entry.keyFile, ...(userFile ? [userFile] : []), ...Object.values(state.devices).map((d) => d.keyFile)])],
           ...files
         }))
         if (result?.ok !== true) return
         if (result.stopped === true) state.installedByInkstone = false
+        if (result.restored === true) delete state.serviceBefore
         if (result.keptService === 'other-keys') job.warning = 'kept-service'
       }
       delete state.devices[input.deviceId]

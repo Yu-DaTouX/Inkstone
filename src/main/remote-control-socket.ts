@@ -1,5 +1,6 @@
 import { WebSocket } from 'ws'
 import { REMOTE_CONTROL_MAX_SOCKETS, remoteControlSocketUrlAllowed, type RemoteControlPortFrame } from '../shared/remote-control'
+import { pick } from '../shared/ui-lang'
 
 // 隧道帧本身已端到端加密，主进程只转发密文，不碰密钥
 const MAX_FRAME_BYTES = 24 * 1024 * 1024 + 4096
@@ -76,7 +77,7 @@ export function createRemoteControlSockets(opts: { log?: (text: string) => void;
       post({ t: 'msg', d: text })
     })
     ws.on('error', (error) => {
-      opts.log?.(`远程控制隧道出错：${error.message}`)
+      opts.log?.(pick(`远程控制隧道出错：${error.message}`, `Remote control tunnel error: ${error.message}`))
       post({ t: 'error' })
     })
     ws.on('close', (code, reason) => finish(code || 1006, reason.toString('utf8').slice(0, 120)))

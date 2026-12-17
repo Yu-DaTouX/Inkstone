@@ -56,6 +56,7 @@ export interface DeviceListProps {
   onRelayForget?: (id: string) => void
   /** 被控端监听的地址，用来给 SSH 授权行和防火墙规则限定网段 */
   sshHost?: string
+  sshPrefix?: number
   ssh?: RemoteSshStatus
   onSsh?: (id: string, on: boolean) => void
   onSshRetry?: (id: string) => void
@@ -72,6 +73,7 @@ export function DeviceList({
   onRelayRevoke,
   onRelayForget,
   sshHost = '',
+  sshPrefix,
   ssh,
   onSsh,
   onSshRetry
@@ -152,6 +154,7 @@ export function DeviceList({
         <DeviceSsh
           device={entry.device}
           host={sshHost}
+          prefix={sshPrefix}
           platform={sshPlatform}
           busy={busy}
           ssh={ssh}
@@ -511,6 +514,7 @@ function DevicesSettingsInner(): ReactElement {
           onRelayRevoke={(id) => run(() => window.yan.remote.relayRevoke(id))}
           onRelayForget={(id) => run(() => window.yan.remote.relayForget(id))}
           sshHost={status?.running ? status.host : ''}
+          sshPrefix={status?.addresses.find((entry) => entry.address === status.host)?.prefix}
           ssh={status?.ssh}
           onSsh={(id, on) => run(() => window.yan.remote.setSsh(id, on))}
           onSshRetry={(id) => run(() => window.yan.remote.sshRetry(id))}

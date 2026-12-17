@@ -80,7 +80,8 @@ export function candidateAddresses(): RemoteAccessStatus['addresses'] {
           : isPrivateIPv4(item.address)
             ? 'lan'
             : null
-      if (kind && !found.some((entry) => entry.address === item.address)) found.push({ kind, address: item.address })
+      const prefix = Number(item.cidr?.split('/')[1])
+      if (kind && !found.some((entry) => entry.address === item.address)) found.push({ kind, address: item.address, ...(Number.isInteger(prefix) ? { prefix } : {}) })
     }
   }
   found.sort((left, right) => KIND_ORDER[left.kind] - KIND_ORDER[right.kind])
@@ -502,7 +503,8 @@ export class RemoteAccess {
     if (!device) return null
     if (device.ssh && device.revokedAt === null && device.sshPublicKey) {
       const host = this.server?.info.host ?? ''
-      return { done: this.sshSetup.enable({ deviceId, publicKey: device.sshPublicKey, host }) }
+      const prefix = candidateAddresses().find((entry) => entry.address === host)?.prefix
+      return { done: this.sshSetup.enable({ deviceId, publicKey: device.sshPublicKey, host, prefix }) }
     }
     return { done: this.sshSetup.disable({ deviceId }) }
   }

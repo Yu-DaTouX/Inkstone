@@ -1,7 +1,7 @@
 import './lib/test-isolate.mjs'
 import { createServer } from 'node:http'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { importTestBundle } from './lib/test-bundle.mjs'
 import { withTestDir } from './lib/test-env.mjs'
 import { testModulePlugin } from './lib/test-module-stubs.mjs'
@@ -88,7 +88,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const root = join(process.cwd(), 'out', 'remote-web')
   ok(S.remoteControlAssetPath(root, 'inkstone-remote://app/assets/a.js') === join(root, 'assets', 'a.js'), '自家协议下的资源映射到网页版目录')
   const dotted = S.remoteControlAssetPath(root, 'inkstone-remote://app/%2e%2e/secret.txt')
-  ok(dotted === null || dotted.startsWith(root + (root.endsWith('/') ? '' : '/')), '编码的 .. 被规范化后仍留在网页版目录内')
+  ok(dotted === null || dotted.startsWith(root + (root.endsWith(sep) ? '' : sep)), '编码的 .. 被规范化后仍留在网页版目录内', dotted)
   ok(S.remoteControlAssetPath(root, 'inkstone-remote://app/a%2f..%2f..%2fsecret.txt') === null, '编码斜杠拼出的路径穿越被拒绝')
   ok(S.remoteControlAssetPath(root, 'inkstone-remote://app/a%5c..%5c..%5csecret') === null, '反斜杠路径被拒绝')
   ok(S.remoteControlAssetPath(root, 'inkstone-remote://evil/a.js') === null, '其它来源的请求不映射')

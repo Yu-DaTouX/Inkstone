@@ -85,6 +85,7 @@ function JobLine({ job }: { job: RemoteSshJob }): ReactElement | null {
 export function DeviceSsh({
   device,
   host,
+  prefix,
   platform,
   busy,
   ssh,
@@ -93,6 +94,7 @@ export function DeviceSsh({
 }: {
   device: RemoteDeviceRecord
   host: string
+  prefix?: number
   platform: RemoteSshPlatform
   busy: boolean
   ssh?: RemoteSshStatus
@@ -132,7 +134,7 @@ export function DeviceSsh({
     )
   }
 
-  const setup = remoteSshSetup({ platform, publicKey: key, deviceId: device.id, host })
+  const setup = remoteSshSetup({ platform, publicKey: key, deviceId: device.id, host, prefix })
   // 手动模式：开着就给配置命令、关着就给删除命令；一键配置失败时可以展开同样的命令
   const manual = !auto || (failed && showCommands)
 

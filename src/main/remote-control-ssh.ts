@@ -2,7 +2,7 @@
 // 被控端打开开关、配置好以后，这里用本机的 OpenSSH 客户端开一个终端窗口；Windows 上没有客户端时可经一次管理员确认装上。
 // 砚不内置 SSH 客户端，也不改用户的 ~/.ssh：钥匙、known_hosts、ssh 配置都是砚自己目录里的专用文件。
 
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -66,11 +66,38 @@ function generateEd25519(): { seed: Buffer; publicKey: Buffer } {
   return { seed: Buffer.from(priv.d ?? '', 'base64url'), publicKey: Buffer.from(pub.x ?? '', 'base64url') }
 }
 
-async function writePrivate(file: string, text: string): Promise<void> {
+function execText(file: string, args: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(file, args, { windowsHide: true, timeout: 20_000 }, (error, stdout) => (error ? reject(error) : resolve(String(stdout))))
+  })
+}
+
+/**
+ * Windows 上 chmod 不改 ACL，私钥会继承目录给其他账户的读权限，OpenSSH 见到就拒用这把钥匙。
+ * 断开继承，只给当前账户（按 SID，不受账户名语言和空格影响）完全控制
+ */
+async function restrictWindowsFile(file: string): Promise<void> {
+  const csv = await execText('whoami', ['/user', '/fo', 'csv', '/nh'])
+  const sid = csv.match(/"(S-1-[\d-]+)"/)?.[1]
+  if (!sid) throw new Error(pick('读不到当前账户的 SID', 'Cannot read the current account SID'))
+  await execText(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'icacls.exe'), [file, '/inheritance:r', '/grant:r', `*${sid}:F`])
+}
+
+async function restrictPrivateFile(file: string): Promise<void> {
+  if (process.platform === 'win32') await restrictWindowsFile(file)
+  else await chmod(file, 0o600)
+}
+
+async function writePrivate(file: string, text: string, restrict: (file: string) => Promise<void>): Promise<void> {
   const temporary = `${file}.${process.pid}.tmp`
   await writeFile(temporary, text, { encoding: 'utf8', mode: 0o600 })
+  try {
+    await restrict(temporary)
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => undefined)
+    throw error
+  }
   await rename(temporary, file)
-  await chmod(file, 0o600).catch(() => undefined)
 }
 
 export interface RemoteControlSsh {
@@ -92,6 +119,8 @@ export interface RemoteControlSshDeps {
   runElevated?: RunElevated
   /** 测试用：Linux 上的终端程序 */
   linuxTerminal?(): string | null
+  /** 测试用：把私钥收紧到只有本人可读 */
+  restrictFile?(file: string): Promise<void>
 }
 
 /** cmd.exe 的 start 一行里不能出现会被 cmd 解释的字符 */
@@ -149,6 +178,7 @@ function shq(value: string): string {
 export function createRemoteControlSsh(deps: RemoteControlSshDeps): RemoteControlSsh {
   const platform = deps.platform ?? process.platform
   const keyFile = join(deps.dir, KEY_FILE)
+  const restrict = deps.restrictFile ?? restrictPrivateFile
   let pending: Promise<string> | null = null
 
   const ensureKey = (): Promise<string> => {
@@ -156,10 +186,14 @@ export function createRemoteControlSsh(deps: RemoteControlSshDeps): RemoteContro
       await mkdir(deps.dir, { recursive: true })
       const existing = await readFile(`${keyFile}.pub`, 'utf8').catch(() => '')
       const parsed = parseSshEd25519PublicKey(existing)
-      if (parsed && existsSync(keyFile)) return parsed
+      if (parsed && existsSync(keyFile)) {
+        // 旧版只 chmod 过，Windows 上权限仍是继承来的，每次启动补收紧一次
+        await restrict(keyFile)
+        return parsed
+      }
       const { seed, publicKey } = generateEd25519()
       if (seed.length !== 32 || publicKey.length !== 32) throw new Error(pick('生成 SSH 密钥失败', 'Failed to generate an SSH key'))
-      await writePrivate(keyFile, encodeOpenSshPrivateKey(seed, publicKey))
+      await writePrivate(keyFile, encodeOpenSshPrivateKey(seed, publicKey), restrict)
       const line = `ssh-ed25519 ${ed25519PublicBlob(publicKey).toString('base64')}`
       await writeFile(`${keyFile}.pub`, `${line} ${KEY_COMMENT}\n`, 'utf8')
       return line
