@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
@@ -201,6 +201,11 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
   }
 
   const armId = current?.id
+  // 卡片节点在审批之间复用：换下一张时正文回到顶部，免得接着上一张的滚动位置、把没看到的开头算成读过。
+  useLayoutEffect(() => {
+    const body = cardRef.current?.querySelector<HTMLElement>('.v3-approval-body')
+    if (body) body.scrollTop = 0
+  }, [armId])
   useEffect(() => {
     armingRef.current?.arm(armId)
     setArmed(false)
@@ -274,7 +279,9 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
   const clock = current.held
     ? t('approval.held')
     : timed ? t(current.onTimeout === 'deny' ? 'approval.countdownDeny' : 'approval.countdownReview', { time: formatCountdown(Math.max(0, (current.expiresAt ?? now) - now)) }) : ''
-  const showSource = !isCurrent || !!current.subagentId
+  // 别的会话的审批：卡头直接写那个会话的名字，点一下跳过去；正文不再重复一行「来自」
+  const foreign = !isCurrent && !!originSessionId
+  const showSource = (!isCurrent && !foreign) || !!current.subagentId
   const lang = zh ? 'zh-CN' : 'en-US'
   const headline = localizeApprovalText(approvalHeadline(current), lang)
   const reasons = (approvalHeadline(current) === current.title ? current.reasons : current.reasons.slice(1)).map((reason) => localizeApprovalText(reason, lang))
@@ -286,7 +293,25 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
     answer('deny', feedback.trim() || undefined)
   }
 
+  // 别的会话的审批：卡片上方一行「会话名 · 等你确认」，弯线连进卡片，点一下跳过去
+  const origin = foreign ? (
+    <button
+      type="button"
+      className="v3-approval-origin"
+      data-testid="v3-approval-origin"
+      title={t('approval.viewSource')}
+      disabled={!sourcePath}
+      onClick={() => void viewSource()}
+    >
+      <Icon name="message" size={14} />
+      <span className="v3-approval-origin-name">{sourceName}</span>
+      <span className="v3-approval-origin-state">· {tt('awaitApproval')}</span>
+    </button>
+  ) : null
+
   return (
+    <>
+    {origin}
     <Card
       ref={cardRef}
       padding="md"
@@ -299,12 +324,15 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
       data-inline={inline ? '1' : undefined}
       data-armed={armed ? '1' : '0'}
       data-read={allowBlocked ? '0' : '1'}
+      data-foreign={foreign ? '1' : undefined}
       onKeyDownCapture={onKeyDownCapture}
       onPointerDownCapture={holdClock}
       onWheelCapture={holdClock}
     >
       <CardHead className="v3-approval-head">
-        <CardStatus tone="ask" icon={<Icon name={risky ? 'alert' : 'shield'} size={14} />}>{tt('awaitApproval')}</CardStatus>
+        {foreign ? null : (
+          <CardStatus tone="ask" icon={<Icon name={risky ? 'alert' : 'shield'} size={14} />}>{tt('awaitApproval')}</CardStatus>
+        )}
         <CardTitle className="v3-approval-title" title={headline === current.title ? undefined : `${current.title}\n${current.reasons[0]}`}>{headline}</CardTitle>
         {waited || clock || approvals.length > 1 ? (
           <CardMeta>
@@ -456,9 +484,9 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
         ) : null}
         {approvalSessionGrantable(current) ? (
           approvalBindsCommand(current) ? (
-            <Button data-testid="v3-approval-session" title={t('approval.sessionCommandTip')} isDisabled={allowBlocked} onPress={clickOnly(() => answer('session'))}>{t('approval.sessionCommand')}</Button>
+            <Button data-testid="v3-approval-session" title={t('approval.sessionCommandTip')} isDisabled={allowBlocked} onPress={clickOnly(() => answer('session'))}>{t(foreign ? 'approval.sessionCommandThere' : 'approval.sessionCommand')}</Button>
           ) : (
-            <Button data-testid="v3-approval-session" isDisabled={allowBlocked} onPress={clickOnly(() => answer('session'))}>{t('approval.session')}</Button>
+            <Button data-testid="v3-approval-session" isDisabled={allowBlocked} onPress={clickOnly(() => answer('session'))}>{t(foreign ? 'approval.sessionThere' : 'approval.session')}</Button>
           )
         ) : null}
         <Button variant="primary" data-testid="v3-approval-once" aria-keyshortcuts="Control+Enter Alt+Y" isDisabled={allowBlocked} onPress={clickOnly(() => answer('once'))}>
@@ -467,5 +495,6 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
         </Button>
       </CardActions>
     </Card>
+    </>
   )
 }
