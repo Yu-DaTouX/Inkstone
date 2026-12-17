@@ -19,7 +19,7 @@ import {
   createApprovalGate,
   isActivationKey,
   isApprovalCommitKey,
-  isApprovalDetailRead,
+  isApprovalDetailInView,
   isApprovingChoice,
   isEditableElement,
   ownsApproval,
@@ -211,6 +211,14 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
     return () => clearTimeout(timer)
   }, [armId])
 
+  // 命令与理由都在同一个滚动区里：命令的末尾滚进视野，才算读过。
+  const detailSeen = (): boolean => {
+    const body = cardRef.current?.querySelector<HTMLElement>('.v3-approval-body')
+    const detail = detailRef.current
+    if (!body || !detail) return true
+    return isApprovalDetailInView(detail.getBoundingClientRect(), body.getBoundingClientRect())
+  }
+
   const detailKey = current?.detail ?? ''
   useEffect(() => {
     if (!armId) return undefined
@@ -219,8 +227,7 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
       return undefined
     }
     const frame = requestAnimationFrame(() => {
-      const node = detailRef.current
-      if (!node || isApprovalDetailRead(node)) setReadId(armId)
+      if (detailSeen()) setReadId(armId)
     })
     return () => cancelAnimationFrame(frame)
   }, [gated, armId, detailKey])
@@ -228,7 +235,10 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
   useEffect(() => {
     const node = cardRef.current?.querySelector<HTMLElement>('.v3-approval-body')
     if (!node) return undefined
-    const measure = (): void => setBodyMore(hasMoreBelow(node))
+    const measure = (): void => {
+      setBodyMore(hasMoreBelow(node))
+      if (armId && detailSeen()) setReadId(armId)
+    }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(node)
@@ -236,8 +246,9 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
     return () => observer.disconnect()
   }, [armId, feedbackOpen, active])
 
-  const onDetailScroll = (event: React.UIEvent<HTMLPreElement>): void => {
-    if (armId && isApprovalDetailRead(event.currentTarget)) setReadId(armId)
+  const onBodyScroll = (event: React.UIEvent<HTMLDivElement>): void => {
+    setBodyMore(hasMoreBelow(event.currentTarget))
+    if (armId && detailSeen()) setReadId(armId)
   }
 
   if (!current || !active) return null
@@ -308,7 +319,13 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
         ) : null}
       </CardHead>
 
-      <CardBody className="v3-approval-body" data-more={bodyMore || undefined} onScroll={(event) => setBodyMore(hasMoreBelow(event.currentTarget))}>
+      <CardBody
+        className="v3-approval-body"
+        data-more={bodyMore || undefined}
+        tabIndex={allowBlocked && bodyMore ? 0 : undefined}
+        aria-label={allowBlocked && bodyMore ? t('approval.readHint') : undefined}
+        onScroll={onBodyScroll}
+      >
         {showSource ? (
           <div className="v3-approval-source" data-testid="v3-approval-source">
             <span>{t('approval.source', { name: sourceName })}</span>
@@ -339,17 +356,9 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
             className="v3-approval-detail"
             data-testid="v3-approval-detail"
             title={visibleDetail}
-            tabIndex={allowBlocked ? 0 : undefined}
-            onScroll={onDetailScroll}
           >
             {visibleDetail}
           </CardCode>
-        ) : null}
-
-        {allowBlocked ? (
-          <p className="v3-approval-read-hint" role="status" data-testid="v3-approval-read-hint">
-            {t('approval.readHint')}
-          </p>
         ) : null}
 
         {deferred ? (
@@ -404,6 +413,13 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
           </div>
         ) : null}
       </CardBody>
+
+      {allowBlocked ? (
+        <p className="v3-approval-read-hint" role="status" data-testid="v3-approval-read-hint">
+          <Icon name="arrow-down" size={12} />
+          {t('approval.readHint')}
+        </p>
+      ) : null}
 
       <CardActions
         className="v3-approval-foot"

@@ -16,6 +16,7 @@ export async function runPromptSkillContractTests(ok) {
   ok(!question.parameters.properties.fields.items.required.includes('options'), '文本字段不被 schema 强制要求 options')
   match(TOOL_GUIDANCE, /Ask only about material ambiguity unresolved by context or files/, '只在可能偏离预期时提问，可核实的不问')
   match(TOOL_GUIDANCE, /Honor requests to ask more or less.*approvals and high-risk confirmations/, '提问多少遵从用户指令且保留必要确认')
+  match(TOOL_GUIDANCE, /question within two sentences and each option one short phrase \(60 chars max\)/, '提问要短：问题两句内、选项一句话')
   const answered = await question.execute('q1', { question: 'Pick one', fields: [{ name: 'note', label: 'Note', kind: 'text' }] })
   ok(answered.details.answer === 'A', 'question execute 使用注入宿主 fixture')
   const cancelled = await createQuestionTool(async () => ({ ok: true, data: { answer: null, cancelled: true } })).execute('q2', {})

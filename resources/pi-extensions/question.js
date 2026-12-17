@@ -2,10 +2,12 @@ import { callHostTool, hostToolsAvailable, toolText } from './host-tool-call.js'
 import { addPromptRules, reserveInkstoneSections } from './prompt-sections.js'
 
 const WHEN_TO_ASK = 'Ask only about material ambiguity unresolved by context or files. Honor requests to ask more or less. Keep approvals and high-risk confirmations.'
+// 卡片上一项选项最多两行：问题两句内，选项一句话，细节写进问题而不是选项
+const KEEP_SHORT = 'Keep the question within two sentences and each option one short phrase (60 chars max).'
 
-export const TOOL_GUIDANCE = `${WHEN_TO_ASK} Use the \`question\` tool for one decision at a time; group related fields in one form.`
+export const TOOL_GUIDANCE = `${WHEN_TO_ASK} Use the \`question\` tool for one decision at a time; group related fields in one form. ${KEEP_SHORT}`
 
-export const CLI_GUIDANCE = `${WHEN_TO_ASK} Ask with \`yan question ask\` (at most 3 concrete options), one focused question at a time, and wait for the answer.`
+export const CLI_GUIDANCE = `${WHEN_TO_ASK} Ask with \`yan question ask\` (at most 3 concrete options), one focused question at a time, and wait for the answer. ${KEEP_SHORT}`
 
 const FIELD_KINDS = ['choice', 'multi', 'text', 'date', 'number', 'range', 'secret']
 
@@ -71,7 +73,7 @@ const QUESTION_TOOL = {
     type: 'object',
     properties: {
       question: { type: 'string', maxLength: 4000 },
-      options: { type: 'array', items: { type: 'string', maxLength: 500 }, maxItems: 3 },
+      options: { type: 'array', items: { type: 'string', maxLength: 60 }, maxItems: 3 },
       fields: {
         type: 'array',
         description: 'kind "secret" hides value and sets shell env $YAN_SECRET_<NAME>.',

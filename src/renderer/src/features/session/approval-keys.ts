@@ -50,6 +50,15 @@ export function isApprovalDetailRead(metrics: { scrollTop: number; clientHeight:
   return metrics.scrollHeight - metrics.scrollTop - metrics.clientHeight <= 2
 }
 
+/** 命令块的底边进到正文可视区里（容差 2px）就算读过；还没排版时不拦。 */
+export function isApprovalDetailInView(
+  detail: { top: number; bottom: number; height: number },
+  view: { top: number; bottom: number; height: number }
+): boolean {
+  if (!(detail.height > 0) || !(view.height > 0)) return true
+  return detail.bottom <= view.bottom + 2
+}
+
 export interface KeyLike {
   key: string
   isComposing?: boolean
