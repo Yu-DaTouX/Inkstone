@@ -1240,17 +1240,20 @@ export class SubagentController {
     relocateSession?: boolean
   ): Promise<SubagentRpc> {
     if (model?.startsWith(`${ANTIGRAVITY_PROVIDER}/`)) {
+      // 续接时 antigravitySessionId 是子代理自己的会话，fork 来源只剩旁问等标记，不能再按「非 Antigravity 来源」拒绝
       const forkSessionId = !antigravitySessionId ? fork?.antigravitySessionId : undefined
-      if (sessionFile || (fork && !forkSessionId)) {
+      if (sessionFile || (fork && !antigravitySessionId && !forkSessionId)) {
         throw new Error(pick('Antigravity 子代理不能续接 Pi 会话，也不能从非 Antigravity 会话 fork。', 'Antigravity subagents cannot resume a Pi session or fork from a non-Antigravity session.'))
       }
+      // 旁问的禁工具扩展只对 pi 生效；Antigravity 改用规划档并拒绝所有审批，避免旁问改文件或跑命令
+      const sideQuestion = fork?.sideQuestion === true
       return new AntigravitySubagentRpc(
         cwd,
         model.slice(ANTIGRAVITY_PROVIDER.length + 1),
-        (request, signal) => ctx.approveAntigravity?.(request, cwd, { sessionId: ctx.parentSessionId, runId: ctx.parentRunId, subagentId: id }, signal) ?? Promise.resolve(false),
+        (request, signal) => sideQuestion ? Promise.resolve(false) : ctx.approveAntigravity?.(request, cwd, { sessionId: ctx.parentSessionId, runId: ctx.parentRunId, subagentId: id }, signal) ?? Promise.resolve(false),
         {
           thinkingLevel: ctx.thinkingLevel,
-          readOnly: isolation === 'controlled-cwd',
+          readOnly: isolation === 'controlled-cwd' || sideQuestion,
           ...(antigravitySessionId ? { resumeSessionId: antigravitySessionId } : {}),
           ...(forkSessionId ? { forkSessionId } : {})
         }
@@ -1623,7 +1626,8 @@ export class SubagentController {
       if (abandoned()) return abandonedError()
       if (!sessionFile && !viaAntigravity) return { ok: false, error: pick('找不到它的会话记录，不能续接；需要继续时重新派一个，并在任务里附上它的结论', 'Its session record was not found, so it cannot be resumed; start a new one and include its findings') }
       const savedFork = record?.resume?.forkLaunch
-      const forkSource = previous?.forkSource ?? (snapshot.fork && savedFork && sessionFile ? restoreForkSource(savedFork, sessionFile) : undefined)
+      const forkSessionFile = sessionFile ?? (viaAntigravity ? savedFork?.parentSessionFile : undefined)
+      const forkSource = previous?.forkSource ?? (snapshot.fork && savedFork && forkSessionFile ? restoreForkSource(savedFork, forkSessionFile) : undefined)
       if (snapshot.fork && !forkSource) return { ok: false, error: pick('这个 fork 子 Agent没有保存来源信息，砚重启后不能续接；需要继续时重新派一个', 'This fork subagent has no saved source and cannot be resumed after a restart; start a new one') }
 
       const rootCwd = previous?.workspace.rootCwd ?? record?.rootCwd ?? snapshot.cwd
