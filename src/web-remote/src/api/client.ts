@@ -9,6 +9,7 @@ import {
   type RemoteDeviceSummary,
   type RemoteEventEnvelope,
   type RemoteImageInput,
+  type RemoteInfo,
   type RemoteInsight,
   type RemoteJob,
   type RemoteModel,
@@ -268,6 +269,26 @@ export class RemoteClient {
 
   get via(): 'direct' | 'relay' | null {
     return RelayTunnel.for(this.connection.relay).via
+  }
+
+  /** 当前直连用的主机名；经中继时为 null */
+  get directHost(): string | null {
+    const tunnel = RelayTunnel.for(this.connection.relay)
+    if (tunnel.via !== 'direct' || !tunnel.directUrl) return null
+    try {
+      return new URL(tunnel.directUrl).hostname.replace(/^\[|\]$/g, '') || null
+    } catch {
+      return null
+    }
+  }
+
+  info(): Promise<RemoteInfo> {
+    return this.call('info', {})
+  }
+
+  /** 桌面控制端把自己的 SSH 公钥交给被控端；被控端要自己打开开关才有用 */
+  async uploadSshKey(publicKey: string): Promise<void> {
+    await this.call('device.sshKey', { publicKey })
   }
 
   private get authHeaders(): Record<string, string> {

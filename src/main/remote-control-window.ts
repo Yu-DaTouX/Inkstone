@@ -6,8 +6,16 @@ import { extname, join, resolve, sep } from 'node:path'
 import { openableExternalUrl } from './external-url'
 import { defaultRemoteWebDir } from './remote-access'
 import { createRemoteControlSockets, type BridgePort } from './remote-control-socket'
+import { createRemoteControlSsh } from './remote-control-ssh'
 import {
   REMOTE_CONTROL_NOTIFY_CHANNEL,
+  REMOTE_CONTROL_SSH_KEY_CHANNEL,
+  REMOTE_CONTROL_SSH_OPEN_CHANNEL,
+  REMOTE_CONTROL_SSH_INSTALL_CHANNEL,
+  REMOTE_CONTROL_TUNNEL_PATH,
+  remoteControlSocketUrlAllowed,
+  type RemoteSshClientInstallResult,
+  type RemoteSshTarget,
   REMOTE_CONTROL_ORIGIN,
   REMOTE_CONTROL_PARTITION,
   REMOTE_CONTROL_SCHEME,
@@ -88,7 +96,17 @@ const HEADERS = {
 export interface RemoteControlWindowDeps {
   preloadPath: () => string
   iconPath?: () => string | undefined
+  /** 控制端 SSH 钥匙和专用 ssh 配置放在哪 */
+  sshDir: () => string
   log?: (text: string, level?: 'info' | 'error') => void
+}
+
+/** 直连隧道地址里的主机名；中继地址不算，经中继连不上 SSH */
+export function directTunnelHost(raw: unknown): string | null {
+  if (!remoteControlSocketUrlAllowed(raw)) return null
+  const url = new URL(raw as string)
+  if (url.pathname !== REMOTE_CONTROL_TUNNEL_PATH) return null
+  return url.hostname.replace(/^\[|\]$/g, '') || null
 }
 
 export interface RemoteControlWindow {
@@ -100,6 +118,12 @@ export function createRemoteControlWindow(deps: RemoteControlWindowDeps): Remote
   let win: BrowserWindow | null = null
   let registered: Session | null = null
   const sockets = createRemoteControlSockets({ log: (text) => deps.log?.(text, 'error') })
+  const directHosts = new Set<string>()
+  let ssh: ReturnType<typeof createRemoteControlSsh> | null = null
+  const sshOf = (): ReturnType<typeof createRemoteControlSsh> => {
+    ssh ??= createRemoteControlSsh({ dir: deps.sshDir(), allowedHost: (host) => directHosts.has(host) })
+    return ssh
+  }
 
   const ensureSession = (webDir: string): Session => {
     const ses = session.fromPartition(REMOTE_CONTROL_PARTITION)
@@ -156,7 +180,37 @@ export function createRemoteControlWindow(deps: RemoteControlWindowDeps): Remote
       return
     }
     const url = payload && typeof payload === 'object' ? (payload as { url?: unknown }).url : undefined
-    sockets.open(url, port)
+    if (sockets.open(url, port)) {
+      const host = directTunnelHost(url)
+      if (host) directHosts.add(host)
+    }
+  })
+
+  ipcMain.handle(REMOTE_CONTROL_SSH_KEY_CHANNEL, async (event) => {
+    if (!fromControl(event.sender)) throw new Error('forbidden')
+    return sshOf().publicKey()
+  })
+
+  ipcMain.handle(REMOTE_CONTROL_SSH_OPEN_CHANNEL, async (event, target: RemoteSshTarget) => {
+    if (!fromControl(event.sender)) return { ok: false, error: 'forbidden' }
+    try {
+      return await sshOf().open(target)
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+
+  // 装客户端要等管理员确认和下载，同一时间只跑一个
+  let installing: Promise<RemoteSshClientInstallResult> | null = null
+  ipcMain.handle(REMOTE_CONTROL_SSH_INSTALL_CHANNEL, async (event): Promise<RemoteSshClientInstallResult> => {
+    if (!fromControl(event.sender)) return { ok: false, reason: 'forbidden' }
+    if (installing) return installing
+    installing = sshOf().installClient().catch((error: unknown) => ({ ok: false, reason: 'install-failed' as const, error: error instanceof Error ? error.message : String(error) }))
+    try {
+      return await installing
+    } finally {
+      installing = null
+    }
   })
 
   ipcMain.on(REMOTE_CONTROL_NOTIFY_CHANNEL, (event, payload: unknown) => {
@@ -224,6 +278,7 @@ export function createRemoteControlWindow(deps: RemoteControlWindowDeps): Remote
     next.on('closed', () => {
       if (win === next) win = null
       sockets.closeAll()
+      directHosts.clear()
     })
     win = next
     void next.loadURL(`${REMOTE_CONTROL_ORIGIN}/index.html`).catch((error: unknown) => {

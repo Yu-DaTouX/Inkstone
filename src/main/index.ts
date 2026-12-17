@@ -2617,6 +2617,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
       remoteControl ??= createRemoteControlWindow({
         preloadPath: () => join(__dirname_, '../preload/remote-control.cjs'),
         iconPath: () => trayResources.iconPath(),
+        sshDir: () => join(app.getPath('userData'), 'remote-control', 'ssh'),
         log: (text, level) => appLog(level ?? 'info', 'remote-control', text)
       })
       return remoteControl.open()

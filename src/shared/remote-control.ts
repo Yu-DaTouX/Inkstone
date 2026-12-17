@@ -6,6 +6,9 @@ export const REMOTE_CONTROL_ORIGIN = `${REMOTE_CONTROL_SCHEME}://app`
 export const REMOTE_CONTROL_PARTITION = 'persist:inkstone-remote-control'
 export const REMOTE_CONTROL_SOCKET_CHANNEL = 'yan:remote-control:socket'
 export const REMOTE_CONTROL_NOTIFY_CHANNEL = 'yan:remote-control:notify'
+export const REMOTE_CONTROL_SSH_KEY_CHANNEL = 'yan:remote-control:sshKey'
+export const REMOTE_CONTROL_SSH_OPEN_CHANNEL = 'yan:remote-control:sshOpen'
+export const REMOTE_CONTROL_SSH_INSTALL_CHANNEL = 'yan:remote-control:sshInstallClient'
 export const REMOTE_CONTROL_MAX_SOCKETS = 8
 export const REMOTE_CONTROL_TUNNEL_PATH = '/remote/v1/tunnel'
 
@@ -29,12 +32,41 @@ export interface RemoteDesktopSocket {
   close(code?: number, reason?: string): void
 }
 
+/** 打开 SSH 终端的目标：主机是本窗口连隧道用的地址，账号、端口、主机公钥来自被控端 */
+export interface RemoteSshTarget {
+  host: string
+  user: string
+  port: number
+  hostKeys: string[]
+}
+
+export interface RemoteSshOpenResult {
+  ok: boolean
+  /** no-client：Windows 上没有 OpenSSH 客户端，可以一键装 */
+  code?: 'no-client'
+  /** 没能自动打开时给用户复制的命令 */
+  command?: string
+  error?: string
+}
+
+export interface RemoteSshClientInstallResult {
+  ok: boolean
+  /** declined：用户在管理员确认里点了「否」；not-elevated：UAC 关着、当前账户又不是管理员 */
+  reason?: 'declined' | 'not-elevated' | 'install-failed' | 'unsupported' | 'busy' | 'forbidden'
+  error?: string
+}
+
 /** 预加载挂到网页版 window 上的接口；手机和浏览器里没有它 */
 export interface RemoteDesktopBridge {
   kind: 'desktop'
   deviceName: string
   openSocket(url: string, handlers: RemoteDesktopSocketHandlers): RemoteDesktopSocket
   notify(title: string, body: string): void
+  /** 控制端的 SSH 公钥，交给被控端；被控端要自己打开开关才有用 */
+  sshPublicKey(): Promise<string>
+  openSsh(target: RemoteSshTarget): Promise<RemoteSshOpenResult>
+  /** Windows：经一次管理员确认装 OpenSSH 客户端 */
+  installSshClient(): Promise<RemoteSshClientInstallResult>
 }
 
 function stripIpv6Brackets(host: string): string {

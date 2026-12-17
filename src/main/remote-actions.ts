@@ -85,9 +85,10 @@ export function fingerprintOf(...parts: unknown[]): string {
 export interface ActionContext {
   handlers: RemoteServerHandlers
   device: RemoteDeviceSummary | null
-  info(): RemoteOperationResult
+  info(): RemoteOperationResult | Promise<RemoteOperationResult>
   renameDevice(name: string): Promise<RemoteOperationResult>
   revokeSelf(): Promise<RemoteOperationResult>
+  setSshKey(publicKey: string): Promise<RemoteOperationResult>
 }
 
 interface ActionSpec<A extends RemoteAction> {
@@ -327,6 +328,12 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
     run: (ctx, args) => ctx.renameDevice(args.name)
   },
   'device.revoke': { paired: true, parse: none, run: (ctx) => ctx.revokeSelf() },
+  // 桌面控制端交公钥；交了也不等于能 SSH，开关只在被控端设置里
+  'device.sshKey': {
+    paired: true,
+    parse: (body) => typeof body.publicKey === 'string' && body.publicKey.length <= 400 ? { publicKey: body.publicKey } : pick('SSH 公钥无效', 'Invalid SSH public key'),
+    run: (ctx, args) => ctx.setSshKey(args.publicKey)
+  },
   'push.vapidKey': {
     paired: true,
     parse: none,

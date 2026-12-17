@@ -15,6 +15,15 @@ export interface RemoteInfo {
   apiVersion: number
   device: RemoteDeviceSummary | null
   computer?: { name: string }
+  /** 只有被控端给这台设备打开了 SSH 完全控制才有；地址用控制端自己连隧道的那个 */
+  ssh?: RemoteSshInfo
+}
+
+/** SSH 完全控制：被控端系统自带的 sshd，砚只告诉控制端账号、端口和主机公钥 */
+export interface RemoteSshInfo {
+  user: string
+  port: number
+  hostKeys: string[]
 }
 
 export interface RemotePairResponse {
@@ -46,10 +55,14 @@ export interface RemoteDeviceSummary {
   lastSeenAt: number | null
   tunnelClientId?: string
   watchSessionId?: string
+  /** 被控端为这台设备打开了 SSH 完全控制（附加开关，默认关） */
+  ssh?: boolean
 }
 
 export interface RemoteDeviceRecord extends RemoteDeviceSummary {
   revokedAt: number | null
+  /** 控制端上传的 SSH 公钥（一行 ssh-ed25519 …），只有桌面控制端会有 */
+  sshPublicKey?: string
 }
 
 export type RemoteAddressKind = 'tailscale' | 'radmin' | 'lan' | 'loopback'
@@ -67,6 +80,42 @@ export interface RemoteAccessStatus {
   devices: RemoteDeviceRecord[]
   error: string | null
   relay?: RemoteRelayStatus
+  /** SSH 完全控制的一键配置状态（被控端） */
+  ssh?: RemoteSshStatus
+}
+
+/** 一键配置没成的原因：用户在 UAC 里点了「否」、拿不到管理员权限、装不上、已有的 sshd 不是砚能自动配的…… */
+export type RemoteSshJobReason =
+  | 'declined'
+  | 'not-elevated'
+  | 'install-failed'
+  | 'foreign-sshd'
+  | 'pubkey-off'
+  | 'keys-file'
+  | 'no-range'
+  | 'unsupported'
+  | 'failed'
+
+export interface RemoteSshJob {
+  deviceId: string
+  action: 'enable' | 'disable'
+  phase: 'running' | 'done' | 'failed'
+  /** detect / elevate / install / install-msi / start / key / firewall / service */
+  step?: string
+  reason?: RemoteSshJobReason
+  error?: string
+  /** listen：sshd 只监听别的地址；kept-service：还有别的钥匙在用，sshd 没停 */
+  warning?: 'listen' | 'kept-service'
+  at: number
+}
+
+export interface RemoteSshStatus {
+  /** 这台电脑能一键配置（Windows） */
+  auto: boolean
+  /** 已经写过授权行、收回时要清理的设备 */
+  provisioned: string[]
+  installedByInkstone: boolean
+  jobs: RemoteSshJob[]
 }
 
 export interface RemoteRelaySettings {
@@ -363,6 +412,7 @@ export interface RemoteActionArgs {
   'voice.transcribe': { wav: string }
   'device.rename': { name: string }
   'device.revoke': Record<string, never>
+  'device.sshKey': { publicKey: string }
   'push.vapidKey': Record<string, never>
   'push.subscribe': { subscription: RemoteWebPushSubscription }
   'push.unsubscribe': { endpoint?: string }

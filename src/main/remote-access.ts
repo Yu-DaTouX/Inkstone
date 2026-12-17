@@ -21,6 +21,34 @@ import { hostname } from 'node:os'
 import { encodeWatchInvite, type SessionShareStartResult, type SessionShareView } from '../shared/session-watch'
 import { watchProjection } from './session-watch-host'
 import { buildPushNoticeFromEvent, RemoteWebPush } from './remote-web-push'
+import { readFile } from 'node:fs/promises'
+import { userInfo } from 'node:os'
+import { parseSshdConfig, parseSshHostKey } from '../shared/remote-ssh'
+import type { RemoteSshInfo } from '../shared/remote-protocol'
+import { RemoteSshProvisioner, type RemoteSshProvisionerDeps } from './remote-ssh-provision'
+
+function sshConfigDir(): string {
+  return process.platform === 'win32' ? join(process.env.ProgramData || 'C:\\ProgramData', 'ssh') : '/etc/ssh'
+}
+
+/** sshd 主机公钥放在哪：只读 .pub，私钥不碰 */
+function sshHostKeyFiles(): string[] {
+  const names = ['ssh_host_ed25519_key.pub', 'ssh_host_ecdsa_key.pub', 'ssh_host_rsa_key.pub']
+  return names.map((name) => join(sshConfigDir(), name))
+}
+
+/** 给开了 SSH 的设备：本机账号、端口、sshd 主机公钥（经已校验过主机身份的隧道送过去，控制端用来钉住主机） */
+export async function localSshInfo(files: string[] = sshHostKeyFiles(), configFile: string = join(sshConfigDir(), 'sshd_config')): Promise<RemoteSshInfo> {
+  const hostKeys: string[] = []
+  for (const file of files) {
+    const text = await readFile(file, 'utf8').catch(() => '')
+    const key = parseSshHostKey(text)
+    if (key) hostKeys.push(key)
+  }
+  // 端口按已有 sshd 自己的配置来
+  const config = parseSshdConfig(await readFile(configFile, 'utf8').catch(() => null))
+  return { user: userInfo().username, port: config.port, hostKeys }
+}
 
 type AddressKind = RemoteAccessStatus['addresses'][number]['kind']
 
@@ -102,6 +130,7 @@ export class RemoteAccess {
   readonly devices: RemoteDeviceStore
   readonly webPush: RemoteWebPush
   private readonly staticDir?: string
+  readonly sshSetup: RemoteSshProvisioner
   private readonly serverHandlers: RemoteServerHandlers
   private server: RemoteServer | null = null
   private settings: RemoteAccessSettings = DEFAULT_REMOTE_ACCESS_SETTINGS
@@ -123,9 +152,10 @@ export class RemoteAccess {
     dataDir: string,
     handlers: RemoteServerHandlers,
     private readonly log: (text: string, level?: 'info' | 'error') => void = () => undefined,
-    opts: { staticDir?: string } = {}
+    opts: { staticDir?: string; ssh?: Partial<RemoteSshProvisionerDeps> } = {}
   ) {
     this.devices = new RemoteDeviceStore(dataDir)
+    this.sshSetup = new RemoteSshProvisioner({ dir: dataDir, log: this.log, ...opts.ssh })
     this.webPush = new RemoteWebPush(dataDir, { log: this.log })
     this.staticDir = opts.staticDir ?? defaultRemoteWebDir()
     this.serverHandlers = {
@@ -135,7 +165,8 @@ export class RemoteAccess {
         const saved = await this.webPush.subscribe(deviceId, subscription)
         return saved ? { ok: true, data: { subscribed: true } } : { ok: false, status: 400, error: pick('推送订阅无效', 'Invalid push subscription') }
       },
-      pushUnsubscribe: async (deviceId, endpoint) => ({ ok: true, data: { removed: await this.webPush.unsubscribe(deviceId, endpoint) } })
+      pushUnsubscribe: async (deviceId, endpoint) => ({ ok: true, data: { removed: await this.webPush.unsubscribe(deviceId, endpoint) } }),
+      sshInfo: () => localSshInfo()
     }
     this.outgoing = new RemotePushCoalescer((message) => this.deliver(message))
     this.relay = new RelayBridge(dataDir, {
@@ -435,6 +466,8 @@ export class RemoteAccess {
     const tunnelClientId = (await this.devices.list()).find((device) => device.id === deviceId)?.tunnelClientId
     const revoked = await this.devices.revoke(deviceId)
     if (revoked) {
+      // 写过 SSH 授权的设备：吊销时一并清理（需要时再弹一次管理员确认）
+      void this.sshSetup.disable({ deviceId })
       this.server?.disconnectDevice(deviceId)
       this.relayServer?.disconnectDevice(deviceId)
       void this.webPush.unsubscribe(deviceId).catch(() => undefined)
@@ -443,10 +476,42 @@ export class RemoteAccess {
     return revoked
   }
 
+  /**
+   * SSH 完全控制开关：只有被控端自己的设置页能调。打开时在 Windows 上一键配置（检测已有 sshd、经 UAC 提权装服务、
+   * 加授权、收紧防火墙），关掉时同样清理；其它系统和配置不成时设置页给出可复制的命令
+   */
+  async setDeviceSsh(deviceId: string, on: boolean): Promise<boolean> {
+    const changed = await this.devices.setSsh(deviceId, on)
+    if (!changed) return false
+    this.log(on
+      ? pick('已为一台设备打开 SSH 完全控制开关', 'Turned on SSH full control for a device')
+      : pick('已为一台设备关闭 SSH 完全控制开关', 'Turned off SSH full control for a device'))
+    // 任务先排上队再返回，设置页马上能看到进度；不等它跑完
+    await this.startSshSetup(deviceId)
+    return true
+  }
+
+  /** 按开关现在的状态配置或清理；失败后设置页的「重试」也走这里 */
+  async runSshSetup(deviceId: string): Promise<void> {
+    const started = await this.startSshSetup(deviceId)
+    await started?.done
+  }
+
+  private async startSshSetup(deviceId: string): Promise<{ done: Promise<unknown> } | null> {
+    const device = (await this.devices.list()).find((item) => item.id === deviceId)
+    if (!device) return null
+    if (device.ssh && device.revokedAt === null && device.sshPublicKey) {
+      const host = this.server?.info.host ?? ''
+      return { done: this.sshSetup.enable({ deviceId, publicKey: device.sshPublicKey, host }) }
+    }
+    return { done: this.sshSetup.disable({ deviceId }) }
+  }
+
   async forget(deviceId: string): Promise<boolean> {
     const tunnelClientId = (await this.devices.list()).find((device) => device.id === deviceId)?.tunnelClientId
     const forgotten = await this.devices.forget(deviceId)
     if (forgotten) {
+      void this.sshSetup.disable({ deviceId })
       void this.webPush.unsubscribe(deviceId).catch(() => undefined)
     }
     if (forgotten && tunnelClientId) {
@@ -489,7 +554,8 @@ export class RemoteAccess {
       relay: {
         ...(await this.relay.status()),
         pairing: this.relayPairing && this.relayPairing.expiresAt > Date.now() ? this.relayPairing : null
-      }
+      },
+      ssh: await this.sshSetup.status()
     }
   }
 }

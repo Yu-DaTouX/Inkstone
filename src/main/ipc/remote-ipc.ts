@@ -37,6 +37,19 @@ export function registerRemoteIpc(ipc: IpcRegistrar, deps: RemoteIpcDeps): void 
     return status()
   })
 
+  handle('yan:remote:setSsh', async (deviceId: string, on: boolean) => {
+    await deps.access()?.setDeviceSsh(String(deviceId ?? ''), on === true)
+    return status()
+  })
+
+  handle('yan:remote:sshRetry', async (deviceId: string) => {
+    const access = deps.access()
+    // 排上队就返回，进度靠设置页刷新状态看
+    if (access) void access.runSshSetup(String(deviceId ?? ''))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    return status()
+  })
+
   handle('yan:remote:relayPair', async () => {
     if (!deps.access()) await deps.ensureStarted()
     await deps.access()?.relayPair()
