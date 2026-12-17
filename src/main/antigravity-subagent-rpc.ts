@@ -1,19 +1,37 @@
 import { EventEmitter } from 'node:events'
-import { ANTIGRAVITY_APPROVAL_MODE, ANTIGRAVITY_DEFAULT_MODE, ANTIGRAVITY_PROMPT_LIMIT, ANTIGRAVITY_PROVIDER } from '../shared/antigravity'
+import { ANTIGRAVITY_APPROVAL_MODE, ANTIGRAVITY_DEFAULT_MODE, ANTIGRAVITY_PROMPT_LIMIT, ANTIGRAVITY_PROVIDER, type AntigravityContext, type AntigravityUsage } from '../shared/antigravity'
 import { THINKING_LEVELS } from '../shared/thinking-levels'
 import { continuationPrompt } from '../shared/continuation-prompt'
 import { isAuthRejected } from '../shared/model-errors'
 import { pick } from '../shared/ui-lang'
 import type { UIToolCall } from '../shared/ui-message'
-import { antigravityStopError, launchAntigravity, type AntigravitySession } from './antigravity'
+import { antigravityFileDiffs, antigravityStopError, launchAntigravity, type AntigravitySession } from './antigravity'
 import { splitAntigravityErrorLine } from './antigravity-error-line'
 import { waitAuthBlip } from './auth-blip'
 import type { SubagentRpc } from './subagents'
 
 type Approval = (request: { detail: string; title: string }, signal: AbortSignal) => Promise<boolean>
 
-type Options = { thinkingLevel?: string; readOnly?: boolean; resumeSessionId?: string; launch?: typeof launchAntigravity; authRetryDelayMs?: number }
+type Options = { thinkingLevel?: string; readOnly?: boolean; resumeSessionId?: string; forkSessionId?: string; launch?: typeof launchAntigravity; authRetryDelayMs?: number }
 type Turn = { cancelled: boolean; done?: Promise<void> }
+
+function piUsageFromAntigravity(usage: AntigravityUsage | undefined) {
+  if (!usage) return undefined
+  const input = usage.input ?? 0
+  const output = usage.output ?? 0
+  const cacheRead = usage.cacheRead ?? 0
+  const cacheWrite = usage.cacheWrite ?? 0
+  const totalTokens = usage.totalTokens ?? input + output + cacheRead + cacheWrite
+  if (input === 0 && output === 0 && cacheRead === 0 && cacheWrite === 0 && totalTokens === 0 && usage.cost === undefined) return undefined
+  return {
+    input,
+    output,
+    cacheRead,
+    cacheWrite,
+    totalTokens,
+    ...(usage.cost !== undefined ? { cost: { total: usage.cost } } : {})
+  }
+}
 
 const AUTH_RECOVERIES = 2
 
@@ -29,6 +47,7 @@ export class AntigravitySubagentRpc implements SubagentRpc {
   private exited = false
   private closePromise?: Promise<void>
   private turn?: Turn
+  private lastContext?: AntigravityContext
   private readonly model
 
   constructor(private readonly cwd: string, modelId: string, private readonly approve: Approval, private readonly options: Options = {}) {
@@ -58,7 +77,7 @@ export class AntigravitySubagentRpc implements SubagentRpc {
       const level = this.options.thinkingLevel
       if (level !== undefined && !THINKING_LEVELS.includes(level)) throw new Error(pick('无效的 Antigravity 思考档。', 'Invalid Antigravity thinking level.'))
       const session = this.session = this.attach((this.options.launch ?? launchAntigravity)(this.cwd))
-      await this.configure(session, this.options.resumeSessionId)
+      await this.configure(session, this.options.resumeSessionId, this.options.forkSessionId)
       if (this.closed || this.exited) return
       this.active = true
     })().catch(async (error: unknown) => {
@@ -80,10 +99,15 @@ export class AntigravitySubagentRpc implements SubagentRpc {
     return session
   }
 
-  private async configure(session: AntigravitySession, resumeSessionId?: string): Promise<void> {
+  private async configure(session: AntigravitySession, resumeSessionId?: string, forkSessionId?: string): Promise<void> {
     const level = this.options.thinkingLevel
-    let models = await session.start(this.cwd, undefined, { ...(this.options.readOnly ? { mode: 'plan' } : {}), ...(resumeSessionId ? { resumeSessionId } : {}) })
+    let models = await session.start(this.cwd, undefined, {
+      ...(this.options.readOnly ? { mode: 'plan' } : { defaultMode: ANTIGRAVITY_DEFAULT_MODE }),
+      ...(resumeSessionId ? { resumeSessionId } : {}),
+      ...(forkSessionId && !resumeSessionId ? { forkSessionId } : {})
+    })
     if (resumeSessionId && !session.resumed) throw new Error(pick('Antigravity 没能恢复这个子代理原来的会话；请新派任务并带上上次结论。', 'Antigravity could not restore this subagent\'s session; start a new one and include the previous result.'))
+    if (forkSessionId && !resumeSessionId && !session.forked) throw new Error(pick('Antigravity 没能从原会话 fork 子代理会话。', 'Antigravity could not fork the parent session for this subagent.'))
     if (models.current !== this.model.id) models = await session.selectModel(this.model.id)
     if (level !== undefined && models.thinking?.current !== level) models = await session.selectThinking(level)
     const mode = this.options.readOnly ? 'plan' : models.modes?.options.some(({ id }) => id === ANTIGRAVITY_DEFAULT_MODE) ? ANTIGRAVITY_DEFAULT_MODE : ANTIGRAVITY_APPROVAL_MODE
@@ -92,6 +116,7 @@ export class AntigravitySubagentRpc implements SubagentRpc {
     if (level !== undefined && models.thinking?.current !== level) throw new Error(pick('CLI 未确认指定思考档。', 'The CLI did not confirm the requested thinking level.'))
     this.thinkingLevel = models.thinking?.current
     this.mode = mode
+    if (session.context) this.lastContext = session.context
   }
 
   private async relaunch(resumeSessionId: string): Promise<AntigravitySession> {
@@ -132,7 +157,15 @@ export class AntigravitySubagentRpc implements SubagentRpc {
     if (this.failure) return { success: false, error: this.failure }
     if (type === 'get_state') return { success: this.active, data: { model: this.model, thinkingLevel: this.thinkingLevel ?? 'off' } }
     if (type === 'set_model') return { success: this.active && params?.provider === ANTIGRAVITY_PROVIDER && params?.modelId === this.model.id }
-    if (type === 'get_session_stats') return { success: true, data: {} }
+    if (type === 'get_session_stats') {
+      const ctx = this.session?.context ?? this.lastContext
+      return {
+        success: true,
+        data: ctx && ctx.size > 0
+          ? { contextUsage: { tokens: ctx.used, contextWindow: ctx.size, percent: (ctx.used / ctx.size) * 100 } }
+          : {}
+      }
+    }
     if (type !== 'prompt') return { success: false, error: pick('Antigravity 不支持这项子代理操作。', 'This subagent operation is not supported by Antigravity.') }
     const message = params?.message
     if (typeof message !== 'string' || !message.trim() || message.length > ANTIGRAVITY_PROMPT_LIMIT || !this.session || !this.active || this.turn) return { success: false, error: pick('Antigravity 正忙或任务太长。', 'Antigravity is busy or the task is too long.') }
@@ -149,7 +182,11 @@ export class AntigravitySubagentRpc implements SubagentRpc {
     const content: Array<{ type: 'text'; text: string } | { type: 'thinking'; thinking: string }> = []
     const calls = new Map<string, UIToolCall>()
     const approvals = new Map<number, AbortController>()
-    const snapshot = () => ({ ...assistant, content: content.map((block) => ({ ...block })), yanAntigravityTools: [...calls.values()] })
+    let turnUsage: AntigravityUsage | undefined
+    const snapshot = () => {
+      const usage = piUsageFromAntigravity(turnUsage)
+      return { ...assistant, content: content.map((block) => ({ ...block })), yanAntigravityTools: [...calls.values()], ...(usage ? { usage } : {}) }
+    }
     const emit = (event: Record<string, unknown>) => { if (!this.closed) this.events.emit('event', event) }
     const toolEvent = (type: string, call: UIToolCall) => emit({ type: `tool_execution_${type}`, toolCallId: call.id, toolName: call.name, ...(type === 'end' ? { isError: call.status === 'error' } : {}) })
     const update = () => emit({ type: 'message_update', message: snapshot() })
@@ -174,14 +211,29 @@ export class AntigravitySubagentRpc implements SubagentRpc {
         if (openBlock?.type === 'thinking') openBlock.thinking += event.text
         else content.push(openBlock = { type: 'thinking', thinking: event.text })
         update()
+      } else if (event.type === 'context') {
+        this.lastContext = { used: event.used, size: event.size }
+      } else if (event.type === 'usage') {
+        turnUsage = event.usage
+        update()
       } else if (event.type === 'tool') {
         openBlock = undefined
         const old = calls.get(event.id)
         const now = Date.now()
-        const status = event.status === 'completed' ? 'ok' : event.status === 'failed' ? 'error' : event.status === 'in_progress' ? 'running' : old?.status ?? 'pending'
+        const status = event.status === 'completed' ? 'ok'
+          : event.status === 'failed' ? 'error'
+            : event.status === 'in_progress' ? 'running'
+              : event.status === 'pending' && old?.status !== 'ok' && old?.status !== 'error' ? 'pending'
+                : old?.status ?? 'pending'
         const completed = status === 'ok' || status === 'error'
-        const call: UIToolCall = { id: event.id, name: event.title || old?.name || 'Antigravity', status, args: event.args ?? old?.args ?? {}, output: event.output ?? old?.output,
-          details: { antigravity: true, kind: event.kind }, startedAt: old?.startedAt ?? now, endedAt: completed ? old?.endedAt ?? now : undefined }
+        const name = event.name || event.title || old?.name || 'Antigravity'
+        const oldDetails = old?.details as { kind?: string; title?: string; antigravityDiffs?: ReturnType<typeof antigravityFileDiffs> } | undefined
+        const title = event.title && event.title !== name ? event.title : oldDetails?.title
+        const diffs = status === 'ok'
+          ? (event.diffs.length ? antigravityFileDiffs(this.cwd, event.diffs) : oldDetails?.antigravityDiffs ?? [])
+          : []
+        const call: UIToolCall = { id: event.id, name, status, args: event.args ?? old?.args ?? {}, output: event.output ?? old?.output,
+          details: { antigravity: true, kind: event.kind ?? oldDetails?.kind, ...(title ? { title } : {}), antigravityDiffs: diffs }, startedAt: old?.startedAt ?? now, endedAt: completed ? old?.endedAt ?? now : undefined }
         calls.set(event.id, call)
         if (!old) toolEvent('start', call)
         if (completed && !old?.endedAt) toolEvent('end', call)

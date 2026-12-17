@@ -739,6 +739,7 @@ export class AgentController extends EventEmitter {
       refreshState: () => agent.refreshState(),
       refreshStats: () => agent.refreshStats(),
       maybeGenerateTitle: (opts) => agent.maybeGenerateTitle(opts),
+      applyAntigravityTitle: (sessionId, title) => agent.applyAntigravityTitle(sessionId, title),
       readStreamLoopAutoContinue: () => agent.readStreamLoopAutoContinue(),
       setAgentRunning: (value) => agent.setAgentRunning(value),
       markStreaming: (value) => agent.markStreaming(value),
@@ -2082,7 +2083,7 @@ export class AgentController extends EventEmitter {
     )
     const availableThinkingLevels = acp ? acp.thinking?.options.map(({ id }) => id) ?? [] : levels.values
     const actualThinkingLevel = acp ? acp.thinking?.current ?? '' : String(data.thinkingLevel ?? 'off')
-    const thinkingLevelsStatus = acp ? acp.thinking ? 'known' : 'unknown' : levels.status
+    const thinkingLevelsStatus = acp ? acp.thinking ? 'known' : acp.thinkingKnown ? 'unsupported' : 'unknown' : levels.status
     const kept = previous?.sessionId === String(data.sessionId ?? '') ? previous.pendingModelChange : undefined
     const pendingModelChange = kept && (modelKeyOf(kept.previousModel) !== modelKeyOf(model) || kept.previousThinkingLevel !== actualThinkingLevel) ? kept : undefined
     this.state = {
@@ -4480,6 +4481,35 @@ export class AgentController extends EventEmitter {
     }
   }
 
+  private async applyAntigravityTitle(sessionId: string, rawTitle: string): Promise<void> {
+    const rpc = this.rpc
+    const titleLifecycle = this.titleLifecycle
+    const title = rawTitle.replace(/\s+/g, ' ').trim().slice(0, 80)
+    if (!title || !rpc || this.stopping || this.state?.sessionId !== sessionId || this.state.sessionName) return
+    const stillSameSession = (): boolean => !this.stopping && this.rpc === rpc && this.titleLifecycle === titleLifecycle && this.state?.sessionId === sessionId
+    try {
+      const fresh = await rpc.command('get_state').catch(() => null)
+      const data = fresh?.success ? fresh.data as { sessionId?: unknown; sessionName?: unknown } | undefined : undefined
+      if (data?.sessionId !== undefined && data.sessionId !== sessionId) return
+      const current = String(data?.sessionName ?? '').trim()
+      if (current) {
+        if (stillSameSession()) await this.adoptExternalTitle(sessionId, current)
+        return
+      }
+      if (!stillSameSession() || this.lastTitle === title) return
+      this.lastTitle = title
+      const ok = await rpc.command('set_session_name', { name: title })
+      if (!stillSameSession()) return
+      if (ok?.success) {
+        await this.adoptExternalTitle(sessionId, title)
+        await this.refreshState()
+      }
+      if (stillSameSession()) this.push({ ch: 'session-title', payload: { sessionId, title } })
+    } catch (e) {
+      console.error('[agent] 应用 Antigravity 会话标题失败：', e)
+    }
+  }
+
   private async adoptExternalTitle(sessionId: string, name: string): Promise<void> {
     const trimmed = name.trim()
     if (!trimmed) return
@@ -4506,6 +4536,25 @@ export class AgentController extends EventEmitter {
     const state = this.state
     if (!state?.sessionFile) return '来源会话还没有保存，不能派 fork 子代理'
     if (!state.model) return '来源会话没有选定模型，不能派 fork 子代理'
+    const acp = this.acp.connection
+    if (acp && state.model.provider === ANTIGRAVITY_PROVIDER) {
+      const acpSessionId = acp.session?.acpSessionId || acp.acpSessionId
+      if (!acpSessionId) return 'Antigravity 会话还没有建立对话，不能派 fork 子代理'
+      const ctx = acp.session?.context
+      const options = rpc.launchOptions
+      return {
+        cwd: options.cwd,
+        piBin: options.piBin,
+        args: [...(options.args ?? [])],
+        env: Object.fromEntries(Object.entries(options.env ?? {}).filter(([key]) => key !== 'YAN_TOOL_TOKEN')),
+        sessionFile: state.sessionFile,
+        model: `${state.model.provider}/${state.model.id}`,
+        thinkingLevel: state.thinkingLevel || undefined,
+        contextTokens: ctx?.used,
+        contextWindow: ctx?.size || undefined,
+        antigravitySessionId: acpSessionId
+      }
+    }
     const usage = [...this.messages].reverse().find((msg) => msg.role === 'assistant' && hasUsageNumbers(msg.usage))?.usage
     const options = rpc.launchOptions
     return {

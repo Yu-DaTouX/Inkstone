@@ -14,6 +14,7 @@ export interface SubagentForkSource {
   contextTokens?: number
   contextWindow?: number
   sideQuestion?: boolean
+  antigravitySessionId?: string
 }
 
 export const FORK_CONTEXT_LIMIT = 0.6

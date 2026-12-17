@@ -79,8 +79,10 @@ export type AntigravityConnection = {
   sessionId: string
   model: ModelInfo
   thinking?: AntigravityModels['thinking']
+  thinkingKnown?: boolean
   mode?: string
   modes?: AntigravityModels['modes']
+  tier?: AntigravityModels['tier']
   supportsImages?: boolean
   bridgeConfigured?: boolean
   mcpServers?: string[]
@@ -136,6 +138,7 @@ export interface AntigravityHost<Ctx extends AntigravityRunContext = Antigravity
   refreshState(): Promise<unknown>
   refreshStats(): Promise<unknown>
   maybeGenerateTitle(opts?: { prompt?: TitleSampleMessage }): Promise<unknown>
+  applyAntigravityTitle?(sessionId: string, title: string): Promise<void>
   readStreamLoopAutoContinue(): Promise<boolean>
   setAgentRunning(value: boolean): void
   markStreaming(value: boolean): void
@@ -171,6 +174,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
   private mcpRefreshTask?: Promise<void>
   private mcpWatcher?: { close(): void }
   private mcpWatchCwd?: string
+  private mcpChangeSeq = 0
   private compactHold?: { sessionId: string; untilTokens: number }
   private delegatedIds = new Map<string, Set<string>>()
 
@@ -189,7 +193,9 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
       sessionId,
       model: this.modelInfo(saved.model, saved.thinking, saved.supportsImages),
       thinking: saved.thinking,
+      thinkingKnown: saved.thinkingKnown,
       modes: saved.modes,
+      tier: saved.tier,
       supportsImages: saved.supportsImages,
       ...(saved.acpSessionId ? { acpSessionId: saved.acpSessionId } : {}),
       ...(saved.acpCwd ? { acpCwd: saved.acpCwd } : {}),
@@ -331,7 +337,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
 
   stateFields(): Pick<SessionState, 'antigravity'> {
     const acp = this.connection
-    return acp ? { antigravity: { thinking: acp.thinking, mode: acp.mode ?? acp.modes?.current, modes: acp.modes, bridgeConfigured: acp.bridgeConfigured, mcpServers: acp.session ? acp.mcpServers : undefined } } : {}
+    return acp ? { antigravity: { thinking: acp.thinking, thinkingKnown: acp.thinkingKnown, mode: acp.mode ?? acp.modes?.current, modes: acp.modes, tier: acp.tier, bridgeConfigured: acp.bridgeConfigured, mcpServers: acp.session ? acp.mcpServers : undefined } } : {}
   }
 
   async continueAfterAuthBlip(connection: AntigravityConnection, owner: RunOwner): Promise<void> {
@@ -747,8 +753,10 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
         (!connection.thinking || event.models.thinking?.current === connection.thinking.current) &&
         (!connection.mode || event.models.mode === connection.mode)) {
         connection.thinking = event.models.thinking
+        connection.thinkingKnown = event.models.thinkingKnown
         connection.mode = event.models.mode
         connection.modes = event.models.modes
+        if (event.models.tier) connection.tier = event.models.tier
         if (typeof event.models.supportsImages === 'boolean') connection.supportsImages = event.models.supportsImages
         connection.model = this.modelInfo(connection.model, connection.thinking, connection.supportsImages)
         void this.host.refreshState()
@@ -780,7 +788,9 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
     return saveAntigravityPreference(connection.sessionId, {
       model,
       thinking: connection.thinking,
+      thinkingKnown: connection.thinkingKnown,
       modes: connection.modes,
+      tier: connection.tier,
       supportsImages: connection.supportsImages,
       ...(connection.acpSessionId && connection.acpCwd
         ? {
@@ -809,7 +819,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
     return { sessionId: connection.acpSessionId, headEntryId: connection.acpHeadEntryId }
   }
 
-  async select(modelId: string, restoreThinking?: string, restoreMode?: string, options?: { allowQueued?: boolean }): Promise<{ ok: boolean; error?: string }> {
+  async select(modelId: string, restoreThinking?: string, restoreMode?: string, options?: { allowQueued?: boolean; fallbackThinking?: boolean }): Promise<{ ok: boolean; error?: string }> {
     const sessionId = this.host.state?.sessionId
     const owner = this.host.asyncOwner()
     if (!owner.rpc?.running || !sessionId || !this.host.nativeRuntime?.bridgeCapabilities.includes('append_antigravity_turn')) {
@@ -825,6 +835,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
       const proc = session
       const host = this.host.subagentHost
       const script = this.host.antigravityMcpScript
+      const mcpSeq = this.mcpChangeSeq
       const nativeMcp = !reuse && script ? (this.nativeMcp ??= new McpConnectionManager([])) : undefined
       const mcp = !reuse && script ? await antigravityMcpServices({
         agentDir: PI_AGENT_DIR,
@@ -869,13 +880,23 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
           })
             .then((options) => options.current === modelId ? options : proc.selectModel(modelId))
       const prior = previous?.sessionId === sessionId ? previous : undefined
-      const preferredThinking = restoreThinking ?? (prior?.thinking?.current &&
+      let preferredThinking = restoreThinking ?? (prior?.thinking?.current &&
         models.thinking?.options.some(({ id }) => id === prior.thinking?.current) ? prior.thinking.current : undefined)
       if (preferredThinking && models.thinking?.current !== preferredThinking) {
         if (!models.thinking?.options.some(({ id }) => id === preferredThinking)) {
-          throw new Error(pick('已保存的 Antigravity 思考档不可用。请重新选择模型或思考档。', 'The saved Antigravity effort is unavailable. Choose the model or effort again.'))
+          if (options?.fallbackThinking) {
+            const fallbackLabel = models.thinking?.options.find(({ id }) => id === models.thinking?.current)?.name ?? models.thinking?.current
+            this.host.push({ ch: 'notify', payload: { id: `acp-thinking-fallback-${Date.now()}`, method: 'notify', notifyType: 'info',
+              message: fallbackLabel
+                ? pick(`已保存的思考档「${preferredThinking}」当前不可用，已改用模型默认档位「${fallbackLabel}」。`, `Saved effort "${preferredThinking}" is unavailable; using model default "${fallbackLabel}".`)
+                : pick(`已保存的思考档「${preferredThinking}」当前不可用，该模型已按默认档位运行。`, `Saved effort "${preferredThinking}" is unavailable; using model default.`) } })
+            preferredThinking = undefined
+          } else {
+            throw new Error(pick('已保存的 Antigravity 思考档不可用。请重新选择模型或思考档。', 'The saved Antigravity effort is unavailable. Choose the model or effort again.'))
+          }
+        } else {
+          models = await proc.selectThinking(preferredThinking)
         }
-        models = await proc.selectThinking(preferredThinking)
       }
       const desiredMode = explicitMode ?? (models.modes?.options.some(({ id }) => id === ANTIGRAVITY_DEFAULT_MODE) ? ANTIGRAVITY_DEFAULT_MODE : undefined)
       models = await proc.confirmPromptMode(desiredMode)
@@ -892,8 +913,10 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
         sessionId,
         model: this.modelInfo(chosen, models.thinking, models.supportsImages),
         thinking: models.thinking,
+        thinkingKnown: models.thinkingKnown,
         mode: models.mode,
         modes: models.modes,
+        tier: models.tier ?? previous?.tier,
         supportsImages: models.supportsImages,
         bridgeConfigured: reuse ? previous?.bridgeConfigured : !!bridge && !!host,
         mcpServers: reuse ? previous?.mcpServers : mcp?.services.map(({ name }) => name),
@@ -908,6 +931,10 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
       this.connection = selected
       this.bind(selected, session)
       if (!reuse) await previous?.session?.close()
+      if (!reuse && this.mcpChangeSeq !== mcpSeq && this.connection === selected && selected.session) {
+        selected.mcpStale = true
+        this.scheduleMcpRefresh()
+      }
       await this.host.refreshState()
       await this.host.refreshStats()
       return { ok: true }
@@ -949,6 +976,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
   }
 
   markMcpChanged(kind: 'config' | 'tools'): void {
+    this.mcpChangeSeq += 1
     if (!this.connection) return
     this.connection.mcpStale = true
     if (kind === 'tools') this.connection.mcpToolsStale = true
@@ -972,8 +1000,11 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
   async refreshStale(): Promise<void> {
     if (this.mcpRefreshTask) return this.mcpRefreshTask
     const conn = this.connection
-    if (!conn?.mcpStale || !conn.session || this.host.stopping || this.turn || this.compacting ||
-      this.host.executionActive() || this.host.state?.pendingMessageCount || conn.session.busy || this.host.operations.busy().length) {
+    if (!conn?.mcpStale || !conn.session || this.host.stopping) return
+    if (this.turn || this.compacting || this.host.executionActive() || this.host.state?.pendingMessageCount) return
+    if (conn.session.busy || this.host.operations.busy().length) {
+      // Another operation (such as an in-flight reload) is finishing; retry once it settles instead of dropping the refresh.
+      this.scheduleMcpRefresh(300)
       return
     }
     let task: Promise<void>
@@ -1045,7 +1076,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
     }
     if (!initial.session || initial.mcpStale) {
       if (initial.mcpStale) await this.host.mcp.syncChanged({ immediate: true })
-      const reconnected = await this.select(initial.model.id, initial.thinking?.current, undefined, { allowQueued: true })
+      const reconnected = await this.select(initial.model.id, initial.thinking?.current, undefined, { allowQueued: true, fallbackThinking: true })
       if (!reconnected.ok) return reconnected
     }
     let connection = this.connection
@@ -1099,7 +1130,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
         const compacted = await this.runCompaction('threshold', undefined, { holdAdmission: true })
         if (!this.host.ownerCurrent(owner) || this.host.state?.sessionId !== initial.sessionId) return { ok: false, error: GENERATION_MISMATCH_ERROR }
         if (!compacted.ok) return { ok: false, error: compacted.error ?? error.message }
-        const reconnected = await this.select(connection.model.id, connection.thinking?.current, undefined, { allowQueued: true })
+        const reconnected = await this.select(connection.model.id, connection.thinking?.current, undefined, { allowQueued: true, fallbackThinking: true })
         if (!reconnected.ok) return reconnected
         connection = this.connection
         session = connection?.session
@@ -1117,9 +1148,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
     }
     if (!this.host.confirmExecutionAdmission()) return { ok: false, error: pick('会话运行许可已失效，请重新发送。', 'Execution admission expired. Send the message again.') }
     if (heldNotices.length) this.heldNotices.splice(0, heldNotices.length)
-    const titleOnSend = !this.host.state?.sessionName && !this.host.messages.some((m) => m.role === 'user')
     this.startTurn({ connection, session, native, owner, userText: text, media, prompt })
-    if (titleOnSend) void this.host.maybeGenerateTitle({ prompt: { text, images: media } })
     return { ok: true }
   }
 
@@ -1170,10 +1199,12 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
       runContext
     }
     let stepStartMono = startedMono
+    let lastToolEndedMono: number | undefined
     let firstTokenMono: number | undefined
     let lastTokenMono: number | undefined
     let firstTextAt: number | undefined
     let produced = false
+    let receivedAcpTitle = false
     let lastTextAt: number | undefined
     let continuousOutput = true
     let turnContext: NonNullable<UIMessage['antigravity']>['context']
@@ -1214,7 +1245,9 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
       steps.push(currentStep)
       stepCalls.set(currentStep.id, new Map())
       turn.messages.push(currentStep)
-      stepStartMono = performance.now()
+      // Anchor the next step's TTFT at when the prior tools finished, not when the first text chunk arrives.
+      stepStartMono = lastToolEndedMono ?? performance.now()
+      lastToolEndedMono = undefined
       firstTokenMono = undefined
       lastTokenMono = undefined
       firstTextAt = undefined
@@ -1325,6 +1358,11 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
         }
       } else if (event.type === 'usage') {
         turnUsage = event.usage
+        currentStep.antigravity = { ...currentStep.antigravity, usage: turnUsage }
+        this.host.push({ ch: 'msg-update', payload: { id: currentStep.id, patch: { antigravity: currentStep.antigravity } } })
+      } else if (event.type === 'title' && !turn.stopped) {
+        receivedAcpTitle = true
+        if (!this.host.state?.sessionName) void this.host.applyAntigravityTitle?.(connection.sessionId, event.title)
       } else if (event.type === 'plan' && !turn.stopped) {
         const todos: SessionTodo[] = event.entries.map((entry) => ({ text: entry.content, done: entry.status === 'done', status: entry.status }))
         this.todos = todos
@@ -1333,23 +1371,38 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
       } else if (event.type === 'tool') {
         continuousOutput = false
         const now = Date.now()
+        const mono = performance.now()
         const ownerStep = toolStep.get(event.id) ?? currentStep
         toolStep.set(event.id, ownerStep)
         const calls = stepCalls.get(ownerStep.id)!
         const settled = settleStepThinking(ownerStep, now)
         const id = `${ownerStep.id}:${event.id}`
         const previous = calls.get(id)
-        const status = event.status === 'completed' ? 'ok' : event.status === 'failed' ? 'error' : event.status === 'in_progress' ? 'running' : previous?.status ?? 'pending'
+        if (!previous && ownerStep === currentStep && firstTokenMono === undefined) {
+          firstTokenMono = mono
+          lastTokenMono = mono
+        }
+        const status = event.status === 'completed' ? 'ok'
+          : event.status === 'failed' ? 'error'
+            : event.status === 'in_progress' ? 'running'
+              : event.status === 'pending' && previous?.status !== 'ok' && previous?.status !== 'error' ? 'pending'
+                : previous?.status ?? 'pending'
         const completed = status === 'ok' || status === 'error'
-        const name = event.title || previous?.name || 'Antigravity'
-        const diffs = status === 'ok' ? antigravityFileDiffs(this.host.cwd, event.diffs) : []
-        calls.set(id, { id, name, args: event.args ?? previous?.args ?? {}, status, output: event.output,
-          details: { antigravity: true, kind: event.kind ?? (previous?.details as { kind?: string } | undefined)?.kind, antigravityDiffs: diffs },
+        const name = event.name || event.title || previous?.name || 'Antigravity'
+        const prevDetails = previous?.details as { kind?: string; title?: string; antigravityDiffs?: ReturnType<typeof antigravityFileDiffs> } | undefined
+        const title = event.title && event.title !== name ? event.title : prevDetails?.title
+        const diffs = status === 'ok'
+          ? (event.diffs.length ? antigravityFileDiffs(this.host.cwd, event.diffs) : prevDetails?.antigravityDiffs ?? [])
+          : []
+        calls.set(id, { id, name, args: event.args ?? previous?.args ?? {}, status, output: event.output ?? previous?.output,
+          details: { antigravity: true, kind: event.kind ?? prevDetails?.kind, ...(title ? { title } : {}), antigravityDiffs: diffs },
           startedAt: previous?.startedAt ?? (status === 'running' || completed ? now : undefined),
           endedAt: completed ? previous?.endedAt ?? now : undefined })
         if (!previous) observe({ type: 'tool-start', tool: { name, callId: id } })
-        if (completed && !previous?.endedAt) observe({ type: 'tool-end', callId: id, isError: status === 'error' })
-        else if (!completed && previous) observe({ type: 'tool-update' })
+        if (completed && !previous?.endedAt) {
+          if (ownerStep === currentStep) lastToolEndedMono = mono
+          observe({ type: 'tool-end', callId: id, isError: status === 'error' })
+        } else if (!completed && previous) observe({ type: 'tool-update' })
         ownerStep.toolCalls = [...calls.values()]
         this.host.push({ ch: 'msg-update', payload: { id: ownerStep.id, patch: { toolCalls: ownerStep.toolCalls, thinkingLive: false, ...(settled ? { thinkingMs: ownerStep.thinkingMs } : {}) } } })
         scheduleSettle()
@@ -1593,7 +1646,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
       else {
         observe({ type: 'agent-end' })
         observe({ type: 'agent-settled', aborted: false })
-        if (user) void this.host.maybeGenerateTitle()
+        if (user && !receivedAcpTitle && !this.host.state?.sessionName) void this.host.maybeGenerateTitle()
       }
       settledOutcome = outcome
       if (!handingOff && status === 'stop' && !turn.stopped && !turn.interjected && this.host.state?.autoCompactionEnabled !== false && turnContext?.used && turnContext.size > 0) {
@@ -1686,13 +1739,15 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
     try {
       const models = await (kind === 'thinking' ? session.selectThinking(value) : session.selectMode(value))
       if (!this.host.ownerCurrent(owner) || this.connection !== previous || models.current !== previous.model.id) throw new Error(GENERATION_MISMATCH_ERROR)
-      const nextPref = { ...previous, thinking: models.thinking, modes: models.modes }
+      const nextPref = { ...previous, thinking: models.thinking, thinkingKnown: models.thinkingKnown, modes: models.modes, tier: models.tier ?? previous.tier }
       await this.persistPreference(nextPref)
       if (!this.host.ownerCurrent(owner) || this.connection !== previous) throw new Error(GENERATION_MISMATCH_ERROR)
       previous.thinking = models.thinking
+      previous.thinkingKnown = models.thinkingKnown
       previous.model = this.modelInfo(previous.model, models.thinking, previous.supportsImages)
       previous.mode = models.mode
       previous.modes = models.modes
+      if (models.tier) previous.tier = models.tier
       await this.host.refreshState()
       await this.host.refreshStats()
       return { ok: true }

@@ -1240,12 +1240,20 @@ export class SubagentController {
     relocateSession?: boolean
   ): Promise<SubagentRpc> {
     if (model?.startsWith(`${ANTIGRAVITY_PROVIDER}/`)) {
-      if (fork || sessionFile) throw new Error(pick('Antigravity 子代理不支持 fork，也不能续接 Pi 会话。', 'Antigravity subagents do not support forks or resuming a Pi session.'))
+      const forkSessionId = !antigravitySessionId ? fork?.antigravitySessionId : undefined
+      if (sessionFile || (fork && !forkSessionId)) {
+        throw new Error(pick('Antigravity 子代理不能续接 Pi 会话，也不能从非 Antigravity 会话 fork。', 'Antigravity subagents cannot resume a Pi session or fork from a non-Antigravity session.'))
+      }
       return new AntigravitySubagentRpc(
         cwd,
         model.slice(ANTIGRAVITY_PROVIDER.length + 1),
         (request, signal) => ctx.approveAntigravity?.(request, cwd, { sessionId: ctx.parentSessionId, runId: ctx.parentRunId, subagentId: id }, signal) ?? Promise.resolve(false),
-        { thinkingLevel: ctx.thinkingLevel, readOnly: isolation === 'controlled-cwd', ...(antigravitySessionId ? { resumeSessionId: antigravitySessionId } : {}) }
+        {
+          thinkingLevel: ctx.thinkingLevel,
+          readOnly: isolation === 'controlled-cwd',
+          ...(antigravitySessionId ? { resumeSessionId: antigravitySessionId } : {}),
+          ...(forkSessionId ? { forkSessionId } : {})
+        }
       )
     }
     if (fork) return this.createForkRpc(ctx, id, fork, sessionFile)

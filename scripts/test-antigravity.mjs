@@ -2282,4 +2282,151 @@ await runSuite(import.meta.url, async (ok, compile) => {
       rmSync(root, { recursive: true, force: true })
     }
   }
+
+  {
+    const { normalizeAntigravityPath, antigravityFileDiffs, AntigravitySession } = await compile('src/main/antigravity.ts')
+    const { parseAntigravityQuota } = await compile('src/main/antigravity-quota.ts')
+    const { AntigravitySubagentRpc } = await compile('src/main/antigravity-subagent-rpc.ts')
+    const { readPrimaryFileDiff, editArgLines } = await compile('src/renderer/src/features/session/turn-changes.ts')
+    const { readLineRange, writeArgContent } = await compile('src/renderer/src/features/session/tool-output.ts')
+    const { estimateCallLines } = await compile('src/renderer/src/features/session/turn-process.ts')
+
+    assert.equal(normalizeAntigravityPath('/C:/Users/demo/note.txt'), 'C:/Users/demo/note.txt')
+    assert.equal(normalizeAntigravityPath('file:///C:/Users/demo/a%20b.txt'), 'C:/Users/demo/a b.txt')
+    const tmpProject = mkdtempSync(join(tmpdir(), 'inkstone-acp-winpath-'))
+    try {
+      const target = join(tmpProject, 'note.txt')
+      writeFileSync(target, 'line1\nline2\nline3\n', 'utf8')
+      const uriStyle = '/' + target.replace(/\\/g, '/')
+      const diffs = antigravityFileDiffs(tmpProject, [{ path: uriStyle, oldText: 'line1\nline2\n', newText: 'line1\nline2\nline3\n' }])
+      ok(diffs.length === 1 && diffs[0].status === 'modified' && diffs[0].added === 1 && diffs[0].removed === 0,
+        'Windows 前导斜杠 /C:/... 的 ACP diff 路径能正确归属为项目内文件改动', JSON.stringify(diffs))
+      const primary = readPrimaryFileDiff({ antigravity: true, kind: 'edit', antigravityDiffs: diffs })
+      ok(primary?.path === diffs[0].path && primary?.added === 1, 'readPrimaryFileDiff 支持从 antigravityDiffs 读取改动')
+      const est = estimateCallLines({ args: {}, details: { antigravity: true, kind: 'edit', antigravityDiffs: diffs } })
+      ok(est?.added === 1 && est?.removed === 0, 'estimateCallLines 支持读取 antigravityDiffs 行数统计')
+    } finally {
+      rmSync(tmpProject, { recursive: true, force: true })
+    }
+
+    const targetLines = editArgLines({ Target: 'old\n', Replacement: 'new1\nnew2\n' })
+    ok(targetLines?.length === 3 && targetLines[0].kind === 'del' && targetLines[1].kind === 'add', 'editArgLines 支持 agy 的 Target/Replacement 参数')
+    const editsLines = editArgLines({ Edits: [{ Target: 'a', Replacement: 'b' }] })
+    ok(editsLines?.length === 2, 'editArgLines 支持 agy 的 Edits 数组参数')
+    ok(readLineRange({ StartLine: 10, EndLine: 25 })?.from === 10 && readLineRange({ StartLine: 10, EndLine: 25 })?.to === 25, 'readLineRange 支持 agy 的 StartLine/EndLine')
+    ok(writeArgContent({ Content: 'hello' }) === 'hello', 'writeArgContent 支持 agy 的 Content 参数')
+
+    const wsQuota = parseAntigravityQuota(JSON.stringify({
+      status: 'SUCCESS', num_turns: 0, conversation_id: '',
+      command: { name: 'usage', data: { groups: [{ name: 'Workspace Shared Pool', description: 'Managed by your organization.' }] } }
+    }))
+    ok(wsQuota.length === 1 && wsQuota[0].windows.length === 0 && wsQuota[0].description === 'Managed by your organization.',
+      '无 buckets 的 Workspace 共享池说明组不再被过滤丢弃')
+
+    const { EventEmitter } = await import('node:events')
+    const { PassThrough } = await import('node:stream')
+    const makeMockChild = (onRpc) => {
+      const child = Object.assign(new EventEmitter(), {
+        pid: 999999, exitCode: null, signalCode: null,
+        stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough()
+      })
+      let buf = ''
+      child.stdin.setEncoding('utf8').on('data', (chunk) => {
+        buf += chunk
+        const lines = buf.split('\n')
+        buf = lines.pop() ?? ''
+        for (const line of lines) {
+          if (!line.trim()) continue
+          onRpc(JSON.parse(line), (msg) => child.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n'))
+        }
+      })
+      return child
+    }
+
+    let closedGracefully = false
+    let forkedFrom = ''
+    const events = []
+    const mockChild = makeMockChild((req, reply) => {
+      if (req.method === 'initialize') {
+        reply({ id: req.id, result: {
+          protocolVersion: 1,
+          agentInfo: { name: 'Antigravity ACP Server', version: '1.5.32' },
+          agentCapabilities: {
+            promptCapabilities: { image: true },
+            sessionCapabilities: { close: {}, fork: {}, resume: {} }
+          }
+        } })
+      } else if (req.method === 'session/fork') {
+        forkedFrom = req.params.sessionId
+        reply({ id: req.id, result: {
+          sessionId: 'forked-sess-1',
+          configOptions: [
+            { id: 'model', category: 'model', type: 'select', currentValue: 'gemini-pro-orchestrator-neon', options: [{ value: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' }] },
+            { id: 'mode', category: 'mode', type: 'select', currentValue: 'auto', options: [{ value: 'auto', name: 'Auto', description: 'Approve safe commands' }] }
+          ],
+          _meta: { antigravity: { tier: { id: 'g1-pro-tier', name: 'Google AI Pro', upgradeUri: 'https://antigravity.google/g1-upgrade' } } }
+        } })
+      } else if (req.method === 'session/prompt') {
+        reply({ method: 'session/update', params: { sessionId: 'forked-sess-1', update: { sessionUpdate: 'session_info_update', title: 'Audit File Changes' } } })
+        reply({ method: 'session/update', params: { sessionId: 'forked-sess-1', update: { sessionUpdate: 'usage_update', used: 12000, size: 1048576, _meta: { antigravity: { turnUsage: { inputTokens: 8000, outputTokens: 200, cachedReadTokens: 4000, thoughtTokens: 50, totalTokens: 12200 } } } } } })
+        reply({ method: 'session/update', params: { sessionId: 'forked-sess-1', update: { sessionUpdate: 'tool_call', toolCallId: 't1', name: 'run_command', title: 'Write-Output hi', status: 'in_progress', kind: 'execute', rawInput: { CommandLine: 'Write-Output hi' } } } })
+        reply({ method: 'session/update', params: { sessionId: 'forked-sess-1', update: { sessionUpdate: 'tool_call_update', toolCallId: 't1', name: 'run_command', status: 'completed', kind: 'execute', rawOutput: { output: 'hi\n', exit_code: 0 } } } })
+        reply({ method: 'session/update', params: { sessionId: 'forked-sess-1', update: { sessionUpdate: 'tool_call', toolCallId: 't2', name: 'call_mcp_tool', title: 'MCP Tool browser_run', status: 'in_progress', kind: 'execute', rawInput: { ServerName: 'inkstone-pi', ToolName: 'browser_run', Arguments: { code: 'return 1' } } } } })
+        reply({ method: 'session/update', params: { sessionId: 'forked-sess-1', update: { sessionUpdate: 'tool_call_update', toolCallId: 't2', name: 'call_mcp_tool', status: 'completed', kind: 'execute', rawOutput: { output: '{"result":"1"}' } } } })
+        reply({ id: req.id, result: { stopReason: 'end_turn' } })
+      } else if (req.method === 'session/close') {
+        closedGracefully = true
+        reply({ id: req.id, result: {} })
+      }
+    })
+    const sess = new AntigravitySession(mockChild, async () => {})
+    sess.onEvent = (e) => events.push(e)
+    const models = await sess.start(cwd, undefined, { forkSessionId: 'parent-sess-0', defaultMode: 'auto' })
+    ok(forkedFrom === 'parent-sess-0' && sess.forked && sess.acpSessionId === 'forked-sess-1', 'AntigravitySession 支持 session/fork')
+    ok(models.thinkingKnown === true && !models.thinking && models.tier?.name === 'Google AI Pro' && models.modes?.options[0]?.description === 'Approve safe commands',
+      'AntigravitySession 识别无思考档模型为 thinkingKnown=true，并解析 tier 与模式描述')
+    assert.equal(await sess.prompt('test', 'gemini-pro-orchestrator-neon', undefined, 'auto'), 'end_turn')
+    ok(events.some((e) => e.type === 'title' && e.title === 'Audit File Changes'), '解析 session_info_update 会话标题')
+    ok(events.some((e) => e.type === 'usage' && e.usage.totalTokens === 12200 && e.usage.cacheRead === 4000), '解析 usage_update._meta.antigravity.turnUsage 实时用量')
+    ok(events.some((e) => e.type === 'tool' && e.name === 'run_command' && e.output === 'hi\n'), '解析 tool_call.name 与 rawOutput.output')
+    ok(events.some((e) => e.type === 'tool' && e.name === 'mcp__inkstone-pi__browser_run' && e.kind === 'other' && e.args?.code === 'return 1'),
+      '将 agy call_mcp_tool 归一化为 mcp__<server>__<tool>、kind=other 并解包 Arguments')
+    await sess.close()
+    ok(closedGracefully, '关闭会话时先发送 session/close 优雅关闭')
+
+    const subEvents = []
+    const subChild = makeMockChild((req, reply) => {
+      if (req.method === 'initialize') {
+        reply({ id: req.id, result: { protocolVersion: 1, agentInfo: { version: '1.5.32' }, agentCapabilities: { sessionCapabilities: { close: {}, fork: {} } } } })
+      } else if (req.method === 'session/fork') {
+        reply({ id: req.id, result: {
+          sessionId: 'sub-fork-1',
+          configOptions: [
+            { id: 'model', category: 'model', type: 'select', currentValue: 'gemini-4-hydrogen', options: [{ value: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' }] },
+            { id: 'mode', category: 'mode', type: 'select', currentValue: 'auto', options: [{ value: 'auto', name: 'Auto' }] }
+          ]
+        } })
+      } else if (req.method === 'session/prompt') {
+        reply({ method: 'session/update', params: { sessionId: 'sub-fork-1', update: { sessionUpdate: 'usage_update', used: 5000, size: 100000, _meta: { antigravity: { turnUsage: { inputTokens: 3000, outputTokens: 150, cachedReadTokens: 2000, totalTokens: 5150 } } } } } })
+        reply({ method: 'session/update', params: { sessionId: 'sub-fork-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'fork done' } } } })
+        reply({ id: req.id, result: { stopReason: 'end_turn' } })
+      } else if (req.method === 'session/close') {
+        reply({ id: req.id, result: {} })
+      }
+    })
+    const subRpc = new AntigravitySubagentRpc(cwd, 'gemini-4-hydrogen', async () => false, {
+      forkSessionId: 'parent-acp-9',
+      launch: () => new AntigravitySession(subChild, async () => {})
+    })
+    subRpc.on('event', (e) => subEvents.push(e))
+    subRpc.spawn()
+    assert.equal((await subRpc.command('get_state', undefined, { timeoutMs: 5000 })).success, true)
+    assert.equal((await subRpc.command('prompt', { message: 'hello fork' })).success, true)
+    await wait(() => subEvents.some((e) => e.type === 'agent_settled'))
+    const stats = await subRpc.command('get_session_stats')
+    const ended = subEvents.find((e) => e.type === 'message_end' && e.message?.role === 'assistant')
+    ok(ended?.message?.usage?.totalTokens === 5150 && stats.data?.contextUsage?.tokens === 5000 && stats.data?.contextUsage?.contextWindow === 100000,
+      'Antigravity 子代理支持 session/fork、上报 usage 并在 get_session_stats 返回 contextUsage', JSON.stringify({ usage: ended?.message?.usage, stats }))
+    await subRpc.close()
+  }
 })
