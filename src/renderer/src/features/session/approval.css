@@ -19,12 +19,17 @@
   .ask-dock-list > .v3-approval { flex-shrink: 1; min-height: 0; }
   .v3-approval-body:empty { display: none; }
   .v3-approval-source { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-8); color: var(--fg3); font-size: var(--t-footnote); }
-  .v3-approval-why { display: flex; flex-direction: column; gap: 2px; color: var(--fg); font-size: var(--t-body); overflow-wrap: anywhere; }
+  .v3-approval-why { display: flex; flex-direction: column; gap: 2px; color: var(--fg); font-size: var(--t-prose); line-height: var(--t-prose-lh); overflow-wrap: anywhere; }
   .v3-approval-why-label { color: var(--fg3); font-size: var(--t-footnote); }
-  .v3-approval-reasons { margin: 0; padding-left: var(--s-16); color: var(--fg2); font-size: var(--t-body); line-height: var(--t-body-lh); }
+  .v3-approval-reasons { margin: 0; padding-left: var(--s-16); color: var(--fg2); font-size: var(--t-prose); line-height: var(--t-prose-lh); }
   .v3-approval-reasons:has(> li:only-child) { padding-left: 0; list-style: none; }
-  .v3-approval-cwd { color: var(--fg2); font-size: var(--t-body); line-height: var(--t-body-lh); overflow-wrap: anywhere; }
-  .v3-approval-detail { max-height: 160px; overflow: auto; }
+  .v3-approval-cwd { color: var(--fg2); font-size: var(--t-prose); line-height: var(--t-prose-lh); overflow-wrap: anywhere; }
+  /* 命令不再自带滚动条：整张卡只有正文一层滚动，读闸看命令末尾是否滚进视野。 */
+  .v3-approval-detail { font-size: var(--t-body); line-height: var(--t-body-lh); }
+  .v3-approval-body:focus-visible { outline: none; box-shadow: var(--ring-focus); border-radius: var(--r-sm); }
+  /* 和问答卡一样：状态与计时占第一行，标题独占一行，不被挤成两行截断。 */
+  .ask-dock-list .v3-approval-head > .ui-card__status { margin-inline-end: auto; }
+  .ask-dock-list .v3-approval-head > .v3-approval-title { flex: 1 1 100%; order: 1; }
   .v3-approval-dirs { color: var(--fg3); font-family: var(--font-mono); font-size: var(--t-footnote); word-break: break-all; }
   .v3-approval-kbd { margin-left: var(--s-2); border-color: currentColor; background: transparent; color: inherit; opacity: .7; }
   @media (prefers-reduced-motion: reduce) { .v3-approval { animation: none; } }
@@ -61,6 +66,9 @@
     font-size: var(--t-footnote);
     line-height: var(--t-footnote-lh);
   }
+  /* 读闸提示钉在按钮上方，正文怎么长都看得到。 */
+  .v3-approval > .v3-approval-read-hint { flex: none; display: flex; align-items: center; gap: var(--s-4); margin-top: var(--s-8); }
+  .v3-approval > .v3-approval-read-hint > svg { flex: none; }
 
   .v3-approval-feedback {
     display: flex;
