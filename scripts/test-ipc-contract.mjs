@@ -79,6 +79,12 @@ function scan() {
   const preloadUnmapped = collect(flattened, new RegExp(`(?<![\\w.])invokeUnmapped\\(${ARG}`, 'g'), constants, unresolved, 'src/preload/index.ts')
   for (const [channel, file] of [...preloadTyped, ...preloadUnmapped]) preloadSent.set(channel, file)
   for (const [channel, file] of collect(flattened, new RegExp(`ipcRenderer\\.(?:invoke|send)\\(${ARG}`, 'g'), constants, unresolved, 'src/preload/index.ts')) preloadSent.set(channel, file)
+  // 其它窗口的专用预加载（如「控制其他电脑」窗口）只直接用 ipcRenderer，同样算作 preload 发出的通道
+  for (const path of sourceFiles('src/preload').filter((file) => !file.endsWith(join('src', 'preload', 'index.ts')))) {
+    for (const [channel, file] of collect(read(path), new RegExp(`ipcRenderer\\.(?:invoke|send|postMessage)\\(${ARG}`, 'g'), constants, unresolved, path)) {
+      if (!preloadSent.has(channel)) preloadSent.set(channel, file)
+    }
+  }
   const mainRegistered = new Map()
   const registrarRegistered = new Map()
   const viaRegistrar = new RegExp(`(?:(?<![\\w.])|\\b(?:ipc|registrar)\\.)(?:handle|rawHandle)\\(${ARG}`, 'g')
