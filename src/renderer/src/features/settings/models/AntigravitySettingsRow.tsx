@@ -11,7 +11,8 @@ export function AntigravitySettingsRow() {
   const cwd = useStore((s) => s.session?.cwd ?? s.settings?.cwd)
   const { discovery, discover } = useAntigravityDiscovery(cwd)
   const count = discovery?.models?.length ?? 0
-  const tier = discovery?.tier ?? useStore((s) => s.session?.antigravity?.tier)
+  const sessionTier = useStore((s) => s.session?.antigravity?.tier)
+  const tier = discovery?.tier ?? sessionTier
   const empty = discovery?.models?.length === 0
   const loading = !!discovery?.loading
   const actionLabel = loading ? (en ? 'Checking' : '正在检测')
