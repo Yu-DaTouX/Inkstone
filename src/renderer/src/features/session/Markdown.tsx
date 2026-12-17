@@ -368,7 +368,7 @@ function InlineCodeLink({ className, children }: { className?: string; children?
     else void previewFile(candidate.path, candidate.line, sourceCwd, candidate.lineEnd)
   }
   const open = (e: React.MouseEvent): void => {
-    if (!folder && candidate.kind === 'url') { clickUrl(e, candidate.url); return }
+    if (candidate.kind === 'url') { clickUrl(e, candidate.url); return }
     e.preventDefault()
     e.stopPropagation()
     if (folder && e.detail > 1) return
@@ -376,7 +376,7 @@ function InlineCodeLink({ className, children }: { className?: string; children?
   }
   const openExternally = (e: React.MouseEvent): void => {
     window.getSelection()?.removeAllRanges()
-    if (!folder && candidate.kind === 'url') { doubleClickUrl(e, candidate.url); return }
+    if (candidate.kind === 'url') { doubleClickUrl(e, candidate.url); return }
     e.preventDefault()
     e.stopPropagation()
     if (folder) return
