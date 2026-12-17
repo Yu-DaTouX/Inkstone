@@ -1,10 +1,10 @@
 import { createContext, useContext, useMemo, type JSX, type ReactNode } from 'react'
-import { useStore } from '../../../state/store'
 import { Tooltip, TooltipTrigger } from '../../../ui'
 import type { UIToolCall, WebSearchSourceView } from '../../../../../shared/ipc'
 import { buildCitationIndex, citationFor, collectSearchDetailSources, collectSearchOperationIds, normalizeUrl, siteTone, type CitationRef } from './model'
 import { useSearchOps, type SearchOpState } from './op-store'
 import { useWebSearchText } from './text'
+import { clickUrl, doubleClickUrl } from '../link-open'
 
 const CitationIndex = createContext<Map<string, CitationRef> | null>(null)
 
@@ -56,7 +56,6 @@ function uniqueSources(sources: readonly WebSearchSourceView[]): WebSearchSource
 
 export function CitationLink({ citation }: { citation: CitationRef }): JSX.Element {
   const tt = useWebSearchText()
-  const openLink = useStore((s) => s.openLink)
   const site = citation.site || citation.domain
   const tone = siteTone(citation.domain || site || citation.title)
   return (
@@ -66,16 +65,8 @@ export function CitationLink({ citation }: { citation: CitationRef }): JSX.Eleme
         href={citation.url}
         data-citation-number={citation.n}
         aria-label={tt('citationAria', { site, n: citation.n })}
-        onClick={(event) => {
-          event.preventDefault()
-          event.stopPropagation()
-          void openLink(citation.url)
-        }}
-        onDoubleClick={(event) => {
-          event.preventDefault()
-          event.stopPropagation()
-          void window.yan.browser.openExternal(citation.url)
-        }}
+        onClick={(event) => clickUrl(event, citation.url)}
+        onDoubleClick={(event) => doubleClickUrl(event, citation.url)}
         onAuxClick={(event) => event.preventDefault()}
       >
         <span className="ws-cite-site">{site}</span>

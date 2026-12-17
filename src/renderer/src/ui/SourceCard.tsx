@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactNode } from 'react'
+import { type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import { ArrowUpRight } from './icons'
 import { Card, CardStatus, type CardStatusTone } from './Card'
 import './SourceCard.css'
@@ -15,17 +15,22 @@ export interface SourceCardProps {
   status?: ReactNode
   statusTone?: CardStatusTone
   meta?: ReactNode
-  onOpen(): void
+  onOpen(event: MouseEvent<HTMLAnchorElement>): void
+  onOpenExternal?(event: MouseEvent<HTMLAnchorElement>): void
 }
 
-export function SourceCard({ title, domain, href, icon, number, index = 0, label, hint, status, statusTone = 'muted', meta, onOpen }: SourceCardProps) {
+export function SourceCard({ title, domain, href, icon, number, index = 0, label, hint, status, statusTone = 'muted', meta, onOpen, onOpenExternal }: SourceCardProps) {
   return (
     <Card padding="none" className="ui-source-card ws-source" interactive style={{ '--source-index': Math.min(index, 6) } as CSSProperties}>
       <a className="ui-source-card__link" href={href} aria-label={label} title={hint} onClick={(event) => {
         event.preventDefault()
         event.stopPropagation()
-        onOpen()
-      }} onAuxClick={(event) => event.preventDefault()}>
+        onOpen(event)
+      }} onDoubleClick={onOpenExternal ? (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        onOpenExternal(event)
+      } : undefined} onAuxClick={(event) => event.preventDefault()}>
         <span className="ui-source-card__head">
           {icon}
           <span className="ui-source-card__domain">{domain}</span>

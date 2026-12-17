@@ -13,6 +13,7 @@ import { textArrivedWithin } from '../../state/text-arrival'
 import { classifyLink, type LinkTarget } from '../../../../shared/links'
 import { fileUrl as toFileUrl } from '../../../../shared/file-url'
 import { isVisualBlockLang } from '../../../../shared/visual-blocks'
+import { remarkCjkAutolinkBoundary } from '../../../../shared/markdown-autolink'
 import { rehypeMessageHighlight, rehypeMarkOversizedCode } from '../../lib/code-highlight'
 import { useShikiTree } from '../../lib/shiki-highlight'
 import { ShikiCode } from '../../patterns/HighlightedCode'
@@ -34,13 +35,14 @@ import { rehypeTypingCaret } from './typing-caret'
 import { openMessageMenu, type MessageMenuItem } from './message-menu'
 import { useSessionText } from './text'
 import { CitationLink, useCitation } from './web-search/citations'
+import { clickUrl, doubleClickUrl } from './link-open'
 import { fillTerminalCommand, terminalCommandOf } from '../terminal/terminal-fill'
 import { currentWorkspaceOwner } from '../workbench/use-owner'
 import '../../patterns/highlighted-code.css'
 
 type PluginList = NonNullable<Options['rehypePlugins']>
 
-const MD_REMARK: NonNullable<Options['remarkPlugins']> = [remarkGfm, remarkCjkFriendly]
+const MD_REMARK: NonNullable<Options['remarkPlugins']> = [remarkGfm, remarkCjkAutolinkBoundary, remarkCjkFriendly]
 const MD_REHYPE: PluginList = [rehypeKbd, rehypeMarkOversizedCode, rehypeMessageHighlight]
 const MD_REHYPE_PLAIN: PluginList = [rehypeKbd]
 const MD_HTML_SCHEMA = { ...defaultSchema, tagNames: (defaultSchema.tagNames ?? []).filter((tag) => tag !== 'source') }
@@ -70,10 +72,6 @@ function useMathFor(text: string): { needed: boolean; plugins: MathPlugins | nul
     if (needed) requestMath()
   }, [needed])
   return { needed, plugins: needed && state === 'ready' ? mathPlugins() : null }
-}
-
-function linksOpenExternally(): boolean {
-  return useStore.getState().settings?.linkOpenTarget === 'external'
 }
 
 function copyText(text: string): void {
@@ -242,7 +240,6 @@ function wrapsOnlyImages(node?: HastNode): boolean {
 function LinkAnchor({ href, children, ...rest }: AnchorProps): JSX.Element {
   const t = useT()
   const imageLink = useInRemoteImageGroup() && wrapsOnlyImages(rest.node as HastNode | undefined)
-  const openLink = useStore((s) => s.openLink)
   const previewFile = useStore((s) => s.previewFile)
   const citation = useCitation(href)
   const ariaLabel = typeof rest['aria-label'] === 'string' ? rest['aria-label'] : undefined
@@ -269,17 +266,17 @@ function LinkAnchor({ href, children, ...rest }: AnchorProps): JSX.Element {
   }
 
   const onClick = (e: React.MouseEvent): void => {
+    if (target.kind === 'url') { clickUrl(e, target.url); return }
     e.preventDefault()
     e.stopPropagation()
-    if (target.kind === 'url') { if (e.detail <= 1) void openLink(target.url) }
-    else if (target.kind === 'file' && isFolderPath(target.path)) { if (e.detail <= 1) void window.yan.openPath(resolveAgainstCwd(target.path, sourceCwd)) }
+    if (target.kind === 'file' && isFolderPath(target.path)) { if (e.detail <= 1) void window.yan.openPath(resolveAgainstCwd(target.path, sourceCwd)) }
     else if (target.kind === 'file') void previewFile(target.path, target.line, sourceCwd, target.lineEnd)
   }
   const onDoubleClick = (e: React.MouseEvent): void => {
+    if (target.kind === 'url') { doubleClickUrl(e, target.url); return }
     e.preventDefault()
     e.stopPropagation()
-    if (target.kind === 'url') { if (!linksOpenExternally()) void window.yan.browser.openExternal(target.url) }
-    else if (target.kind === 'file' && !isFolderPath(target.path)) void window.yan.revealPath(resolveAgainstCwd(target.path, sourceCwd))
+    if (target.kind === 'file' && !isFolderPath(target.path)) void window.yan.revealPath(resolveAgainstCwd(target.path, sourceCwd))
   }
 
   const label = textOf(children).trim()
@@ -305,7 +302,7 @@ function LinkAnchor({ href, children, ...rest }: AnchorProps): JSX.Element {
       data-github={target.kind === 'url' && GITHUB_URL.test(target.url) ? '' : undefined}
       data-line={target.kind === 'file' && target.line ? String(target.line) : undefined}
       data-line-end={target.kind === 'file' && target.lineEnd ? String(target.lineEnd) : undefined}
-      title={target.kind === 'invalid' ? title : `${title}\n${t(target.kind === 'file' && isFolderPath(target.path) ? 'link.folderHint' : 'link.dblclickHint')}`}
+      title={target.kind === 'invalid' ? title : `${title}\n${t(target.kind === 'url' ? 'link.urlHint' : isFolderPath(target.path) ? 'link.folderHint' : 'link.dblclickHint')}`}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
       onAuxClick={(e) => e.preventDefault()}
@@ -371,20 +368,21 @@ function InlineCodeLink({ className, children }: { className?: string; children?
     else void previewFile(candidate.path, candidate.line, sourceCwd, candidate.lineEnd)
   }
   const open = (e: React.MouseEvent): void => {
+    if (candidate.kind === 'url') { clickUrl(e, candidate.url); return }
     e.preventDefault()
     e.stopPropagation()
-    if ((folder || candidate.kind === 'url') && e.detail > 1) return
+    if (folder && e.detail > 1) return
     activate()
   }
   const openExternally = (e: React.MouseEvent): void => {
+    window.getSelection()?.removeAllRanges()
+    if (candidate.kind === 'url') { doubleClickUrl(e, candidate.url); return }
     e.preventDefault()
     e.stopPropagation()
-    window.getSelection()?.removeAllRanges()
     if (folder) return
-    if (candidate.kind === 'url') { if (!linksOpenExternally()) void window.yan.browser.openExternal(candidate.url) }
-    else void window.yan.revealPath(resolveAgainstCwd(candidate.path, sourceCwd))
+    void window.yan.revealPath(resolveAgainstCwd(candidate.path, sourceCwd))
   }
-  const hint = folder ? t('link.folderHint') : t('link.codeDblclickHint')
+  const hint = t(folder ? 'link.folderHint' : candidate.kind === 'url' ? 'link.urlHint' : 'link.codeDblclickHint')
   const where = folder ?? (candidate.kind === 'file' ? resolved?.abs : undefined)
   return (
     <code className="v3-md-code-link" data-link-kind={candidate.kind} data-folder={folder ? '' : undefined} role="link" tabIndex={0} title={where ? `${where}\n${hint}` : hint} onClick={open} onDoubleClick={openExternally} onContextMenu={onContextMenu} onKeyDown={(event) => {

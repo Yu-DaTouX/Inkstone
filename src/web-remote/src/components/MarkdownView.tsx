@@ -5,6 +5,7 @@ import remarkMath from 'remark-math'
 import remarkCjkFriendly from 'remark-cjk-friendly'
 import rehypeKatex from 'rehype-katex'
 import rehypeHighlight from 'rehype-highlight'
+import { remarkCjkAutolinkBoundary } from '@shared/markdown-autolink'
 import { Check, Copy, WrapText } from '@icons'
 import { Btn } from './DesktopUi'
 
@@ -51,7 +52,7 @@ export const MarkdownView = memo(function MarkdownView({ text }: { text: string 
   return (
     <div className="v3-prose">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkMath, remarkCjkFriendly]}
+        remarkPlugins={[remarkGfm, remarkCjkAutolinkBoundary, remarkMath, remarkCjkFriendly]}
         rehypePlugins={[rehypeKatex, [rehypeHighlight, { ignoreMissing: true }]]}
         components={{
           pre({ children }) {

@@ -1,6 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type JSX, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type JSX, type MouseEvent, type ReactNode } from 'react'
 import { ArrowUpRight, Globe } from '../../../ui/icons'
-import { useStore } from '../../../state/store'
 import { Button, Card, CollapsibleChevron, revealCollapsedHeader, ShimmerText, SourceCard as SourceCardFrame } from '../../../ui'
 import type { UIToolCall, WebSearchSourceView } from '../../../../../shared/ipc'
 import { Icon } from '../Icon'
@@ -10,6 +9,7 @@ import { searchExpansionKeys, searchExpansionOpen } from './expansion'
 import { citationFor, domainOf, isBlockedPage, mergeSearchSources, searchStepLabel, searchStepsOf, siteLabel, type SearchStep } from './model'
 import { useSearchOp, useSearchOps, type SearchOpState } from './op-store'
 import { useWebSearchText } from './text'
+import { clickUrl, doubleClickUrl } from '../link-open'
 import { WebsiteIcon } from './WebsiteIcon'
 import './web-search.css'
 
@@ -244,7 +244,6 @@ export function WebGroupView({ calls, glow = true, renderFallback }: { calls: re
 
 export function SourceList({ sources, showAll, onShowAll, testId }: { sources: readonly WebSearchSourceView[]; showAll: boolean; onShowAll: (value: boolean) => void; testId: string }): JSX.Element {
   const tt = useWebSearchText()
-  const openLink = useStore((s) => s.openLink)
   const turnIndex = useCitationIndex()
   const folded = !showAll && sources.length > SOURCE_PREVIEW + 1
   return (
@@ -255,7 +254,8 @@ export function SourceList({ sources, showAll, onShowAll, testId }: { sources: r
           source={source}
           index={i}
           n={citationFor(turnIndex, source.url)?.n ?? i + 1}
-          onOpen={() => void openLink(source.url)}
+          onOpen={(event) => clickUrl(event, source.url)}
+          onOpenExternal={(event) => doubleClickUrl(event, source.url)}
         />
       ))}
       {folded ? <MoreSourcesCard rest={sources.slice(SOURCE_PREVIEW)} onPress={() => onShowAll(true)} /> : null}
@@ -287,7 +287,7 @@ function MoreSourcesCard({ rest, onPress }: { rest: WebSearchSourceView[]; onPre
   )
 }
 
-function SourceCard({ source, n, index, onOpen }: { source: WebSearchSourceView; n: number; index: number; onOpen: () => void }): JSX.Element {
+function SourceCard({ source, n, index, onOpen, onOpenExternal }: { source: WebSearchSourceView; n: number; index: number; onOpen: (event: MouseEvent) => void; onOpenExternal: (event: MouseEvent) => void }): JSX.Element {
   const tt = useWebSearchText()
   const domain = domainOf(source.url) || source.domain
   const hint = [source.title, domain, source.snippet].filter(Boolean).join('\n')
@@ -309,6 +309,7 @@ function SourceCard({ source, n, index, onOpen }: { source: WebSearchSourceView;
         {source.cached ? <span>{tt('cached')}</span> : null}
       </> : undefined}
       onOpen={onOpen}
+      onOpenExternal={onOpenExternal}
     />
   )
 }
