@@ -1,6 +1,7 @@
 import { WebSocket } from 'ws'
 import { REMOTE_CONTROL_MAX_SOCKETS, remoteControlSocketUrlAllowed, type RemoteControlPortFrame } from '../shared/remote-control'
 import { pick } from '../shared/ui-lang'
+import type { TunnelSocket } from '../shared/remote-tunnel-client'
 
 // 隧道帧本身已端到端加密，主进程只转发密文，不碰密钥
 const MAX_FRAME_BYTES = 24 * 1024 * 1024 + 4096
@@ -112,4 +113,78 @@ export function createRemoteControlSockets(opts: { log?: (text: string) => void;
       return live.size
     }
   }
+}
+
+/** 主进程自己用的隧道连接（配对、交公钥、中继上的 SSH）：和网页那边一样的地址白名单、心跳和帧大小上限 */
+export function openNodeTunnelSocket(url: string, opts: { WebSocketImpl?: typeof WebSocket; log?: (text: string) => void } = {}): TunnelSocket {
+  const socket: TunnelSocket = {
+    onopen: null,
+    onmessage: null,
+    onerror: null,
+    onclose: null,
+    send() {
+      throw new Error('socket closed')
+    },
+    close() {}
+  }
+  if (!remoteControlSocketUrlAllowed(url)) {
+    setTimeout(() => {
+      socket.onerror?.()
+      socket.onclose?.({ code: 1008, reason: 'url not allowed' })
+    }, 0)
+    return socket
+  }
+  const Impl = opts.WebSocketImpl ?? WebSocket
+  const ws = new Impl(url, { handshakeTimeout: HANDSHAKE_MS, perMessageDeflate: false, maxPayload: MAX_FRAME_BYTES, followRedirects: false })
+  let closed = false
+  let alive = true
+  const ping = setInterval(() => {
+    if (ws.readyState !== ws.OPEN) return
+    if (!alive) {
+      ws.terminate()
+      return
+    }
+    alive = false
+    try { ws.ping() } catch { }
+  }, PING_MS)
+  ping.unref?.()
+  const finish = (code: number, reason: string): void => {
+    if (closed) return
+    closed = true
+    clearInterval(ping)
+    socket.onclose?.({ code, reason })
+  }
+  ws.on('open', () => {
+    if (!closed) socket.onopen?.()
+  })
+  ws.on('pong', () => { alive = true })
+  ws.on('message', (data, binary) => {
+    alive = true
+    if (closed) return
+    if (binary) {
+      ws.close(1003, 'text only')
+      return
+    }
+    const text = Buffer.isBuffer(data) ? data.toString('utf8') : Array.isArray(data) ? Buffer.concat(data).toString('utf8') : Buffer.from(data).toString('utf8')
+    socket.onmessage?.({ data: text })
+  })
+  ws.on('error', (error) => {
+    opts.log?.(pick(`远程控制隧道出错：${error.message}`, `Remote control tunnel error: ${error.message}`))
+    if (!closed) socket.onerror?.()
+  })
+  ws.on('close', (code, reason) => finish(code || 1006, reason.toString('utf8').slice(0, 120)))
+  socket.send = (text: string) => {
+    if (closed || ws.readyState !== ws.OPEN) throw new Error('socket closed')
+    ws.send(text)
+  }
+  socket.close = (code?: number, reason?: string) => {
+    if (closed) return
+    if (ws.readyState === ws.CONNECTING) ws.terminate()
+    else {
+      const safe = typeof code === 'number' && (code === 1000 || (code >= 3000 && code <= 4999)) ? code : 1000
+      ws.close(safe, typeof reason === 'string' ? reason.slice(0, 120) : '')
+    }
+    finish(code ?? 1000, reason ?? '')
+  }
+  return socket
 }

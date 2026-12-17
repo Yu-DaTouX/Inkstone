@@ -1,14 +1,16 @@
-// 「控制其他电脑」：本机打开一个独立窗口，跑随包的网页版，经被控电脑的加密隧道远程操作它。
-// 窗口里的网页不能自己开 WebSocket（内容安全策略只许同源），隧道由主进程代开，这里放两边共用的约定。
+// 「控制其他电脑」：配对、交 SSH 公钥、中继上的 SSH 隧道都由砚主进程管；想看对方进度、批准操作时，
+// 主窗口右栏里开一个面板跑随包的网页版。面板里的网页不能自己开 WebSocket（内容安全策略只许同源），隧道由主进程代开，这里放两边共用的约定。
 
 export const REMOTE_CONTROL_SCHEME = 'inkstone-remote'
 export const REMOTE_CONTROL_ORIGIN = `${REMOTE_CONTROL_SCHEME}://app`
 export const REMOTE_CONTROL_PARTITION = 'persist:inkstone-remote-control'
 export const REMOTE_CONTROL_SOCKET_CHANNEL = 'yan:remote-control:socket'
 export const REMOTE_CONTROL_NOTIFY_CHANNEL = 'yan:remote-control:notify'
-export const REMOTE_CONTROL_SSH_KEY_CHANNEL = 'yan:remote-control:sshKey'
+export const REMOTE_CONTROL_COMPUTERS_CHANNEL = 'yan:remote-control:computers'
+export const REMOTE_CONTROL_SSH_STATUS_CHANNEL = 'yan:remote-control:sshStatus'
 export const REMOTE_CONTROL_SSH_OPEN_CHANNEL = 'yan:remote-control:sshOpen'
 export const REMOTE_CONTROL_SSH_INSTALL_CHANNEL = 'yan:remote-control:sshInstallClient'
+export const REMOTE_CONTROL_FORGET_CHANNEL = 'yan:remote-control:forget'
 export const REMOTE_CONTROL_MAX_SOCKETS = 8
 export const REMOTE_CONTROL_TUNNEL_PATH = '/remote/v1/tunnel'
 
@@ -32,11 +34,51 @@ export interface RemoteDesktopSocket {
   close(code?: number, reason?: string): void
 }
 
-export const REMOTE_CONTROL_SSH_PREPARE_CHANNEL = 'yan:remote-control:sshPrepare'
-export const REMOTE_CONTROL_SSH_STREAM_CHANNEL = 'yan:remote-control:sshStream'
+/** 主程序记下的一台被控电脑：配对拿到的设备令牌和隧道钥匙，面板里的网页版拿它连对方 */
+export interface RemoteComputerConnection {
+  id: string
+  baseUrl: string
+  relay: { join?: string; direct?: string[]; hostKey: string; clientKey: string }
+  token: string
+  deviceId: string
+  computerName: string
+  deviceName: string
+  fingerprint?: string
+  pairedAt: number
+}
+
+export interface RemoteComputerSsh {
+  alias: string
+  user: string
+  /** direct：直接连对方地址；tunnel：连本机入口，主进程经加密隧道转给对方 */
+  via: 'direct' | 'tunnel'
+  pinned: boolean
+}
+
+/** 设置页和面板看到的一台电脑；不含令牌和钥匙 */
+export interface RemoteComputerView {
+  id: string
+  computerName: string
+  deviceName: string
+  fingerprint?: string
+  pairedAt: number
+  /** unknown：还没连过；revoked：被控端吊销了这台设备 */
+  state: 'unknown' | 'online' | 'offline' | 'revoked'
+  via: 'direct' | 'relay' | null
+  /** null：被控端没给这台设备打开 SSH */
+  ssh: RemoteComputerSsh | null
+  error?: string
+  checkedAt?: number
+}
+
+export interface RemoteComputerPairResult {
+  ok: boolean
+  computer?: RemoteComputerView
+  error?: string
+}
 
 /**
- * SSH 目标：host 是本窗口直连隧道用的地址，经中继连着时为空（走加密隧道）；
+ * SSH 目标：host 是直连隧道用的地址，经中继连着时为空（走加密隧道）；
  * 账号、端口、主机公钥来自被控端，computer 和 hostKey（被控端主机身份）用来起固定别名
  */
 export interface RemoteSshTarget {
@@ -53,15 +95,6 @@ export interface RemoteSshPrepareResult {
   /** agent 和终端都用：ssh -F <config> <alias> */
   alias?: string
   error?: string
-}
-
-/** 主机进程交给网页的一条 SSH 字节流：网页把它接到加密隧道里，被控端再接到本机 sshd */
-export interface RemoteDesktopSshStream {
-  alias: string
-  send(bytes: Uint8Array): void
-  end(): void
-  /** 经 contextBridge 传过来的是副本，回调只能这样交进去 */
-  listen(onData: (bytes: Uint8Array) => void, onEnd: () => void): void
 }
 
 export interface RemoteSshOpenResult {
@@ -81,21 +114,21 @@ export interface RemoteSshClientInstallResult {
   error?: string
 }
 
-/** 预加载挂到网页版 window 上的接口；手机和浏览器里没有它 */
+/** 预加载挂到面板网页版 window 上的接口；手机和浏览器里没有它 */
 export interface RemoteDesktopBridge {
   kind: 'desktop'
   deviceName: string
   openSocket(url: string, handlers: RemoteDesktopSocketHandlers): RemoteDesktopSocket
   notify(title: string, body: string): void
-  /** 控制端的 SSH 公钥，交给被控端；被控端要自己打开开关才有用 */
-  sshPublicKey(): Promise<string>
-  openSsh(target: RemoteSshTarget): Promise<RemoteSshOpenResult>
-  /** 登记这台电脑，给它一个固定别名；经中继连着时同时在本机开隧道入口 */
-  prepareSsh?(target: RemoteSshTarget): Promise<RemoteSshPrepareResult>
-  /** 有程序连上本机隧道入口时，主进程交来一条字节流 */
-  onSshStream?(handler: (stream: RemoteDesktopSshStream) => void): void
+  /** 主程序里配对过的电脑，和面板这次要显示的那台 */
+  computers(): { connections: RemoteComputerConnection[]; activeId: string | null }
+  /** 主进程重新问一次对方：交公钥、看 SSH 开没开、登记别名 */
+  sshStatus(id: string): Promise<RemoteComputerView | null>
+  openSsh(id: string): Promise<RemoteSshOpenResult>
   /** Windows：经一次管理员确认装 OpenSSH 客户端 */
   installSshClient(): Promise<RemoteSshClientInstallResult>
+  /** 解除配对：通知对方吊销，再从主程序里删掉 */
+  forget(id: string): Promise<void>
 }
 
 function stripIpv6Brackets(host: string): string {

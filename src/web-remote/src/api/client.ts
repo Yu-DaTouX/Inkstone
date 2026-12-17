@@ -27,23 +27,15 @@ import {
   type RemoteWorkflow
 } from '@shared/remote-protocol'
 import { pick } from '@shared/ui-lang'
-import { newClientKey, RelayError, RelayTunnel, type RelayConfig, type RelayPairing, type RelayTcpHandlers } from './tunnel'
+import { newClientKey, RelayError, RelayTunnel, type RelayConfig, type RelayPairing } from './tunnel'
 import { desktopBridge } from './desktop'
+import type { RemoteComputerConnection } from '@shared/remote-control'
 
 /** 本地分支；busy 表示已在别的工作树检出，不能切过去 */
 export interface RemoteBranch { name: string; current?: boolean; busy?: boolean }
 
-export interface Connection {
-  id: string
-  baseUrl: string
-  relay: RelayConfig
-  token: string
-  deviceId: string
-  computerName: string
-  deviceName: string
-  fingerprint?: string
-  pairedAt: number
-}
+/** 和砚主程序记的那份同形：面板里的网页版直接拿主程序给的记录连对方 */
+export type Connection = RemoteComputerConnection
 
 export interface SessionListItem {
   id: string
@@ -271,34 +263,8 @@ export class RemoteClient {
     return RelayTunnel.for(this.connection.relay).via
   }
 
-  /** 当前直连用的主机名；经中继时为 null */
-  get directHost(): string | null {
-    const tunnel = RelayTunnel.for(this.connection.relay)
-    if (tunnel.via !== 'direct' || !tunnel.directUrl) return null
-    try {
-      return new URL(tunnel.directUrl).hostname.replace(/^\[|\]$/g, '') || null
-    } catch {
-      return null
-    }
-  }
-
-  /** 被控电脑的名字和主机身份公钥：控制端按它给这台电脑起固定的 SSH 别名 */
-  get sshIdentity(): { computer: string; hostKey: string } {
-    return { computer: this.connection.computerName, hostKey: this.connection.relay.hostKey }
-  }
-
-  /** 经加密隧道连被控电脑本机的 sshd（字节流） */
-  openSshStream(handlers: RelayTcpHandlers): { write(bytes: Uint8Array): void; end(): void } {
-    return RelayTunnel.for(this.connection.relay).openTcp(handlers)
-  }
-
   info(): Promise<RemoteInfo> {
     return this.call('info', {})
-  }
-
-  /** 桌面控制端把自己的 SSH 公钥交给被控端；被控端要自己打开开关才有用 */
-  async uploadSshKey(publicKey: string): Promise<void> {
-    await this.call('device.sshKey', { publicKey })
   }
 
   private get authHeaders(): Record<string, string> {

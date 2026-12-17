@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parseSshHostKey } from '../shared/remote-ssh'
 import { pick } from '../shared/ui-lang'
 
 // 控制端登记过的 SSH 目标：每台被控电脑一个固定别名，写进同一份 ssh 配置，agent 和人都用 `ssh -F <配置> <别名>`。
-// 直连的目标直接写对方地址，控制窗口关了也能用；只能经加密隧道的目标写本机的隧道入口，控制窗口开着并连上时才通
+// 直连的目标直接写对方地址；只能经加密隧道的目标写本机的隧道入口，入口由砚主进程开着，有连接时才连对方
 
 export type RemoteSshVia = 'direct' | 'tunnel'
 
@@ -39,7 +39,7 @@ export function remoteControlSshDir(): string | null {
   return dir
 }
 
-/** 控制窗口经隧道连着某台电脑时，本机入口的端口；没开为 undefined */
+/** 经中继的电脑在本机的隧道入口端口；没开为 undefined */
 export function remoteSshTunnelPort(alias: string): number | undefined {
   return tunnelPorts.get(alias)
 }
@@ -179,10 +179,24 @@ export async function remoteSshAgentSummary(base: string | null): Promise<{ conf
         via: target.via === 'direct' ? 'direct' : 'relay',
         ready,
         command: `ssh -F "${config}" ${target.alias} "<command>"`,
-        ...(ready ? {} : { hint: pick('经中继的电脑要在「控制其他电脑」窗口里连着才能用', 'Relay-connected computers only work while the Control another computer window is connected') })
+        ...(ready ? {} : { hint: pick('这台经中继的电脑还没开好本机隧道入口：请在「设置 → 设备 → 控制其他电脑」里点一下刷新', 'The local tunnel entrance for this relay computer is not open. Refresh it in Settings → Devices → Control another computer') })
       }
     })
   }
+}
+
+/** 删掉一台电脑的登记和它的主机公钥文件，重写配置 */
+export async function removeRemoteSshTarget(base: string, hostKey: string): Promise<string | null> {
+  const hostId = remoteSshHostId(hostKey)
+  const targets = await readRemoteSshTargets(base)
+  const gone = targets.find((item) => item.hostId === hostId)
+  if (!gone) return null
+  setRemoteSshTunnelPort(gone.alias, null)
+  const next = targets.filter((item) => item.hostId !== hostId)
+  await writeAtomic(join(base, TARGETS_FILE), JSON.stringify(next, null, 2))
+  await rm(knownHostsFile(base, gone.alias), { force: true }).catch(() => undefined)
+  await writeRemoteSshConfig(base, next)
+  return gone.alias
 }
 
 /** 启动时：登记过中继电脑才重写一次配置（入口端口都还没开） */

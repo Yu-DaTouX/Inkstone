@@ -19,7 +19,7 @@ import { release as osRelease } from 'node:os'
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
 import { logMainEvent, mainLogDir as crashLogDir } from './main-log'
 import { appLog, appLogDir, appLogNote, captureConsoleToAppLog, consoleOnly, errorDetail, logAppStartup } from './app-log'
-import { readdir, readFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { loadModelPricing } from './model-pricing'
@@ -89,7 +89,8 @@ import { createPreviewSiteGate } from './preview-site-gate'
 import { registerTerminalIpc } from './ipc/terminal-ipc'
 import { listTerminalJobs, onTerminalJobs } from './terminal-jobs'
 import { registerRemoteIpc } from './ipc/remote-ipc'
-import { createRemoteControlWindow, type RemoteControlWindow } from './remote-control-window'
+import { createRemoteComputers, type RemoteComputers } from './remote-computers'
+import { createRemoteControlPanel, type RemoteControlPanel } from './remote-control-panel'
 import { resetRemoteSshTunnels, setRemoteControlSshDir } from './remote-control-ssh-targets'
 import { registerWatchIpc } from './ipc/watch-ipc'
 import { WatchClient } from './watch-client'
@@ -597,7 +598,8 @@ const workflowService: WorkflowService = new WorkflowService({
   push: (view) => push({ ch: 'workflow', payload: view })
 })
 let remoteAccess: RemoteAccess | null = null
-let remoteControl: RemoteControlWindow | null = null
+let remoteComputers: RemoteComputers | null = null
+let remoteControl: RemoteControlPanel | null = null
 let watchClient: WatchClient | null = null
 const watches = (): WatchClient => (watchClient ??= new WatchClient({ push: (update) => push({ ch: 'watch', payload: update }) }))
 
@@ -1214,6 +1216,7 @@ async function runShutdown(): Promise<void> {
   attention?.dispose()
   auxWindows?.dispose()
   remoteControl?.close()
+  remoteComputers?.close()
   const outcomes = await runShutdownSteps(
     [
       { name: 'remote-access', run: async () => { try { await remoteAccess?.stop() } finally { remoteAccess = null } } },
@@ -2610,23 +2613,48 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
   })
   registerAndroidIpc(ipc, () => win)
 
-  const remoteSshDir = join(app.getPath('userData'), 'remote-control', 'ssh')
+  const remoteControlDir = join(app.getPath('userData'), 'remote-control')
+  const remoteSshDir = join(remoteControlDir, 'ssh')
   setRemoteControlSshDir(remoteSshDir)
-  // 上次运行开过的中继隧道入口已经不在了，配置里的端口先换掉
-  void resetRemoteSshTunnels(remoteSshDir)
+  const remoteLog = (text: string, level?: 'info' | 'error'): void => appLog(level ?? 'info', 'remote-control', text)
+  // 只发给本机主窗口：这是控制端自己的事，不该经 push 转给连着这台电脑的手机
+  const pushComputers = (payload: { open?: string }): void => {
+    if (win && !win.isDestroyed()) win.webContents.send('yan:push', { ch: 'remote-computers', payload } satisfies MainPush)
+  }
+  remoteComputers ??= createRemoteComputers({
+    file: join(remoteControlDir, 'computers.json'),
+    sshDir: remoteSshDir,
+    log: remoteLog,
+    onChange: () => pushComputers({})
+  })
+  remoteControl ??= createRemoteControlPanel({
+    preloadPath: () => join(__dirname_, '../preload/remote-control.cjs'),
+    mainWindow: () => win,
+    computers: remoteComputers,
+    reveal: (id) => pushComputers({ open: id }),
+    log: remoteLog
+  })
+  const computers = remoteComputers
+  const panel = remoteControl
+  // 上次运行开过的中继隧道入口已经不在了，配置里的端口先换掉；再由主进程把入口重新开好、后台连上配对过的电脑
+  void resetRemoteSshTunnels(remoteSshDir).catch(() => undefined).then(async () => {
+    const flag = join(remoteControlDir, 'legacy-imported')
+    if (!existsSync(flag)) {
+      // 搬失败就留到下次启动再试，旧配对还在网页本地存储里
+      const moved = await panel.migrateLegacy((raw) => computers.importLegacy(raw)).then(() => true, (error: unknown) => {
+        remoteLog(`legacy migrate failed: ${error instanceof Error ? error.message : String(error)}`, 'error')
+        return false
+      })
+      if (moved) await mkdir(remoteControlDir, { recursive: true }).then(() => writeFile(flag, '')).catch(() => undefined)
+    }
+    await computers.start()
+  }).catch((error: unknown) => remoteLog(`remote computers start failed: ${error instanceof Error ? error.message : String(error)}`, 'error'))
   registerRemoteIpc(ipc, {
     access: () => remoteAccess,
     ensureStarted: startRemoteServer,
     saveSettings: (remote) => patchSettings({ remoteAccess: remote }),
-    openControl: () => {
-      remoteControl ??= createRemoteControlWindow({
-        preloadPath: () => join(__dirname_, '../preload/remote-control.cjs'),
-        iconPath: () => trayResources.iconPath(),
-        sshDir: () => remoteSshDir,
-        log: (text, level) => appLog(level ?? 'info', 'remote-control', text)
-      })
-      return remoteControl.open()
-    }
+    computers: () => computers,
+    panel: () => panel
   })
   registerWatchIpc(ipc, watches)
 

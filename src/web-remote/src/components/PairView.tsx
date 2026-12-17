@@ -42,6 +42,21 @@ export function PairView({ initialPairing, hasExisting, onCancel, onPaired }: Pa
     void connectPayload(parsed)
   }
 
+  // 砚主窗口里的面板：配对在主程序的设置页里做，这里只说去哪
+  if (isDesktopController()) {
+    return (
+      <div className="rw-pair-page" data-testid="remote-pair-page">
+        <div className="rw-pair-box">
+          <div className="v3w-side-brand">
+            <BrandIcon size={17} />
+            <span style={{ fontSize: 15 }}>Inkstone</span>
+          </div>
+          <div className="v3w-muted">这台电脑已不在配对列表里。请在砚的「设置 → 设备 → 控制其他电脑」里粘贴对方的配对链接，再从那里打开。</div>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="rw-pair-page" data-testid="remote-pair-page">
       <div className="rw-pair-box">
@@ -55,11 +70,7 @@ export function PairView({ initialPairing, hasExisting, onCancel, onPaired }: Pa
           ) : null}
         </div>
 
-        <div className="v3w-muted">
-          {isDesktopController()
-            ? '从这台电脑端到端加密连接另一台电脑上的 Inkstone：查看进度、回复提问、批准操作并继续对话。在被控电脑的「设置 → 远程连接」里生成配对链接，粘贴到下面。'
-            : '在 iOS / Android 手机或浏览器中端到端加密连接电脑端 Inkstone：查看进度、回复提问、批准操作并继续对话。'}
-        </div>
+        <div className="v3w-muted">在 iOS / Android 手机或浏览器中端到端加密连接电脑端 Inkstone：查看进度、回复提问、批准操作并继续对话。</div>
 
         {pending ? (
           <div className="v3w-section" style={{ borderBottom: 'none', paddingBottom: 0 }}>
@@ -85,7 +96,7 @@ export function PairView({ initialPairing, hasExisting, onCancel, onPaired }: Pa
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-              <span className="v3w-muted">{isDesktopController() ? '粘贴被控电脑生成的配对链接' : '粘贴电脑端生成的配对链接（也可直接用手机相机扫电脑端二维码打开）'}</span>
+              <span className="v3w-muted">粘贴电脑端生成的配对链接（也可直接用手机相机扫电脑端二维码打开）</span>
               <textarea
                 className="v3w-input"
                 style={{ height: 84, padding: '8px 10px', resize: 'none' }}
@@ -107,7 +118,7 @@ export function PairView({ initialPairing, hasExisting, onCancel, onPaired }: Pa
 
         {error ? <div className="v3w-msg-error" data-testid="remote-pair-error">{error}</div> : null}
 
-        {isNativeApp() || isDesktopController() ? null : (
+        {isNativeApp() ? null : (
           <div className="v3w-muted" style={{ borderTop: '1px solid var(--line)', paddingTop: 10, lineHeight: 1.6 }}>
             提示：在 iOS Safari 打开 HTTPS 入口后，点击「分享 → 添加到主屏幕」即可作为独立 App 使用并开启锁屏审批推送。
           </div>

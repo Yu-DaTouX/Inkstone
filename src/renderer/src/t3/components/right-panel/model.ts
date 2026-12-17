@@ -18,7 +18,8 @@ export type T3SurfaceKind =
   | "quota"
   | "subagent"
   | "terminalTab"
-  | "watch";
+  | "watch"
+  | "remote";
 
 export interface T3Surface {
   id: string;

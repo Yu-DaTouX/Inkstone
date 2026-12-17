@@ -107,7 +107,7 @@ export function DeviceSsh({
   if (device.kind === 'viewer') return null
   const active = device.revokedAt === null
   const key = device.sshPublicKey
-  // 手机和浏览器不会交公钥，只有砚桌面端的控制窗口会；没公钥的设备不显示这一块
+  // 手机和浏览器不会交公钥，只有砚桌面端在「控制其他电脑」里配对时会；没公钥的设备不显示这一块
   if (!key) return null
   const auto = !!ssh?.auto
   const job = ssh?.jobs.find((item) => item.deviceId === device.id) ?? null

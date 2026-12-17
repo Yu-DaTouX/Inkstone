@@ -1,7 +1,8 @@
 import type { RemoteDesktopBridge } from '@shared/remote-control'
+import type { TunnelSocket } from '@shared/remote-tunnel-client'
 
-// 砚桌面端的「控制其他电脑」窗口会加载同一份网页版，并由 preload 注入 window.inkstoneDesktop。
-// 网页本身不能直接开 WebSocket（窗口的 CSP 只放行自己），所以加密隧道的连接交给主进程代开，
+// 砚主窗口里「控制其他电脑」的面板会加载同一份网页版，并由 preload 注入 window.inkstoneDesktop。
+// 网页本身不能直接开 WebSocket（面板的 CSP 只放行自己），所以加密隧道的连接交给主进程代开，
 // 这里把它包成和浏览器 WebSocket 一样用法的小对象；密钥和明文都只留在网页里
 export function desktopBridge(): RemoteDesktopBridge | null {
   if (typeof window === 'undefined') return null
@@ -13,15 +14,6 @@ export function isDesktopController(): boolean {
   return desktopBridge() !== null
 }
 
-/** tunnel.ts 用到的那一小部分 WebSocket 接口 */
-export interface TunnelSocket {
-  onopen: ((event?: unknown) => void) | null
-  onmessage: ((event: { data: unknown }) => void) | null
-  onerror: ((event?: unknown) => void) | null
-  onclose: ((event: { code: number; reason?: string }) => void) | null
-  send(data: string): void
-  close(code?: number, reason?: string): void
-}
 
 class DesktopSocket implements TunnelSocket {
   onopen: TunnelSocket['onopen'] = null

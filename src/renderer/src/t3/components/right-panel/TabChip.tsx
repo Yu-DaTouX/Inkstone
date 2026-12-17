@@ -5,6 +5,7 @@ import {
   Gauge,
   GitBranch,
   ListTree,
+  Monitor,
   ScrollText,
   Smartphone,
   SquareStack,
@@ -45,7 +46,8 @@ const KIND_ICONS: Record<
   trace: ListTree,
   quota: Gauge,
   subagent: Bot,
-  watch: Users
+  watch: Users,
+  remote: Monitor
 }
 
 export function SurfaceIcon({ surface }: { surface: TabSurface }): ReactNode {
