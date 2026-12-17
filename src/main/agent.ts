@@ -1691,8 +1691,8 @@ export class AgentController extends EventEmitter {
         }).filter(Boolean)
       : []
     if (options.length > 3) throw new CapabilityCommandError('question_options_too_many', '问题最多提供 3 个选项')
-    if (options.some((option) => option.length > 500)) {
-      throw new CapabilityCommandError('question_option_too_long', '问题选项不能超过 500 个字符')
+    if (options.some((option) => option.length > 60)) {
+      throw new CapabilityCommandError('question_option_too_long', '问题选项不能超过 60 个字符，细节写进问题')
     }
 
     const timeout = requestedTimeout(params.timeout)
