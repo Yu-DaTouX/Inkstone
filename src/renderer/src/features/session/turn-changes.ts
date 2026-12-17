@@ -1,12 +1,29 @@
 import type { FileDiff, UIToolCall } from '../../../../shared/ipc'
 
-export function readFileDiff(details: unknown): FileDiff | null {
-  if (!details || typeof details !== 'object') return null
-  const d = (details as { fileDiff?: unknown }).fileDiff
-  if (!d || typeof d !== 'object') return null
-  const diff = d as Partial<FileDiff>
+function asFileDiff(value: unknown): FileDiff | null {
+  if (!value || typeof value !== 'object') return null
+  const diff = value as Partial<FileDiff>
   if (typeof diff.path !== 'string' || !diff.before || !diff.after || typeof diff.patch !== 'string') return null
   return diff as FileDiff
+}
+
+export function readFileDiff(details: unknown): FileDiff | null {
+  if (!details || typeof details !== 'object') return null
+  return asFileDiff((details as { fileDiff?: unknown }).fileDiff)
+}
+
+export function readAntigravityDiffs(details: unknown): FileDiff[] {
+  if (!details || typeof details !== 'object') return []
+  const acp = details as { antigravity?: boolean; antigravityDiffs?: unknown }
+  if (!acp.antigravity || !Array.isArray(acp.antigravityDiffs)) return []
+  return acp.antigravityDiffs.flatMap((entry) => {
+    const diff = asFileDiff(entry)
+    return diff ? [diff] : []
+  })
+}
+
+export function readPrimaryFileDiff(details: unknown): FileDiff | null {
+  return readFileDiff(details) ?? readAntigravityDiffs(details)[0] ?? null
 }
 
 export type CallDiffLineKind = 'add' | 'del' | 'context' | 'skip'
@@ -75,13 +92,13 @@ function splitLines(text: string): string[] {
 export function editArgLines(args: unknown): CallDiffLine[] | null {
   if (!args || typeof args !== 'object') return null
   const record = args as Record<string, unknown>
-  const pairs = Array.isArray(record.edits) ? record.edits : [record]
+  const pairs = Array.isArray(record.edits) ? record.edits : Array.isArray(record.Edits) ? record.Edits : [record]
   const lines: CallDiffLine[] = []
   for (const raw of pairs) {
     if (!raw || typeof raw !== 'object') continue
     const edit = raw as Record<string, unknown>
-    const before = stringArg(edit, ['oldText', 'old_string', 'old_str'])
-    const after = stringArg(edit, ['newText', 'new_string', 'new_str'])
+    const before = stringArg(edit, ['oldText', 'old_string', 'old_str', 'Target', 'TargetContent'])
+    const after = stringArg(edit, ['newText', 'new_string', 'new_str', 'Replacement', 'ReplacementContent'])
     if (before === null || after === null) continue
     if (lines.length) lines.push({ kind: 'skip', num: null, text: '' })
     for (const text of splitLines(before)) lines.push({ kind: 'del', num: null, text })

@@ -577,10 +577,23 @@ function useFootnoteOptions(): NonNullable<Options['remarkRehypeOptions']> {
   )
 }
 
+const MD_URL_SCHEME = /^([a-zA-Z][a-zA-Z0-9+.-]*):/
+const MD_SAFE_SCHEMES = new Set(['http', 'https', 'mailto', 'tel', 'file'])
+
+function markdownUrlTransform(url: string): string {
+  const trimmed = url.trim()
+  if (!trimmed) return ''
+  const match = MD_URL_SCHEME.exec(trimmed)
+  if (!match) return url
+  // Preserve Windows drive paths (C:\...) and safe schemes including file:// so classifyLink can validate them.
+  if (match[1].length === 1 && /^[a-zA-Z]:[\\/]/.test(trimmed)) return url
+  return MD_SAFE_SCHEMES.has(match[1].toLowerCase()) ? url : ''
+}
+
 function MarkdownBody({ remark, rehype, text }: { remark: NonNullable<Options['remarkPlugins']>; rehype: PluginList; text: string }): JSX.Element {
   const remarkRehypeOptions = useFootnoteOptions()
   return (
-    <ReactMarkdown remarkPlugins={remark} rehypePlugins={rehype} components={MD_COMPONENTS} remarkRehypeOptions={remarkRehypeOptions}>
+    <ReactMarkdown remarkPlugins={remark} rehypePlugins={rehype} components={MD_COMPONENTS} remarkRehypeOptions={remarkRehypeOptions} urlTransform={markdownUrlTransform}>
       {text}
     </ReactMarkdown>
   )
@@ -650,7 +663,7 @@ function whenIdle(callback: () => void): () => void {
 
 function parseMarkdown(text: string, math: MathPlugins | null, allowHtml: boolean, footnotes: NonNullable<Options['remarkRehypeOptions']>): React.ReactElement {
   const plugins = pluginsFor(true, math, allowHtml)
-  return <div className="v3-prose">{ReactMarkdown({ remarkPlugins: plugins.remark, rehypePlugins: plugins.rehype, components: MD_COMPONENTS, remarkRehypeOptions: footnotes, children: text })}</div>
+  return <div className="v3-prose">{ReactMarkdown({ remarkPlugins: plugins.remark, rehypePlugins: plugins.rehype, components: MD_COMPONENTS, remarkRehypeOptions: footnotes, urlTransform: markdownUrlTransform, children: text })}</div>
 }
 
 export const Markdown = memo(function Markdown({

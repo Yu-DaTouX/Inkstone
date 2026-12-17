@@ -5,7 +5,7 @@ import { ToolImagePreviews, ToolImagePreviewScope } from './ToolImagePreviews'
 import type { FileDiff, UIToolCall } from '../../../../shared/ipc'
 import { flattenToolNodes, type ToolCallNode } from '../../../../shared/tool-call-tree'
 import { useSessionText } from './text'
-import { callPath, editArgLines, readFileDiff, readPiDiff, type CallDiffLine } from './turn-changes'
+import { callPath, editArgLines, readPiDiff, readPrimaryFileDiff, type CallDiffLine } from './turn-changes'
 import { generatingArgs, summarize, toolRunningLabel } from './tool-summary'
 import { isDeniedCall, stepCategory, stepDescription, toolStepTitle, type ToolStepTitle } from './tool-title'
 import { approvalCallIds, cachedToolRows, coalesceNodes, formatToolRun, groupTally, liveToolGlowId, mcpDisplayName, summarizeToolRun, toolCategory, toolNodesEqual, toolRunParts, toolTally, toolTallyText, type ToolRow, type ToolRowsCache, type ToolTallyPart } from './tool-run-model'
@@ -336,7 +336,7 @@ function StepDetail({ call }: { call: UIToolCall }): JSX.Element {
   const cwd = useStore((s) => s.session?.cwd)
   const [copied, setCopied] = useState(false)
   const kind = detailKind(call.name, call.details)
-  const diff = readFileDiff(call.details)
+  const diff = readPrimaryFileDiff(call.details)
   const command = kind === 'command' || kind === 'code' ? commandOf(call) : ''
   const readPath = kind === 'result' && stepCategory(call.name, call.details) === 'read' ? callPath(call) : ''
   const skip = command ? COMMAND_ARG_KEYS : readPath ? READ_ARG_KEYS : []

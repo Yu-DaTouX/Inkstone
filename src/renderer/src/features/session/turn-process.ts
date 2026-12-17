@@ -1,7 +1,7 @@
 import type { UIMessage, UIToolCall } from '../../../../shared/ipc'
 import type { AssistantTurn, TurnSegment, TurnThinking } from '../../../../shared/turns'
 import { countedWorkCalls, isWebTool, normalizeToolPath, subagentStartCount, summarizeToolRun, toolCategory } from './tool-run-model'
-import { callPath, collectTurnChanges, readFileDiff, readPiDiff, type TurnChanges, type TurnFileChange } from './turn-changes'
+import { callPath, collectTurnChanges, readAntigravityDiffs, readFileDiff, readPiDiff, readPrimaryFileDiff, type TurnChanges, type TurnFileChange } from './turn-changes'
 import { isHistoryQuestionCall } from './question-receipt'
 import { searchStepOf } from './web-search/model'
 import { isSubagentNotice } from '../../../../shared/subagent-notice'
@@ -496,19 +496,27 @@ function stringField(source: Record<string, unknown>, keys: readonly string[]): 
 export function estimateCallLines(call: Pick<UIToolCall, 'args' | 'details'>): { added: number; removed: number } | null {
   const diff = readFileDiff(call.details)
   if (diff) return diff.added >= 0 && diff.removed >= 0 ? { added: diff.added, removed: diff.removed } : null
+  const acpDiffs = readAntigravityDiffs(call.details)
+  if (acpDiffs.length) {
+    if (acpDiffs.some((item) => item.added < 0 || item.removed < 0)) return null
+    return {
+      added: acpDiffs.reduce((sum, item) => sum + item.added, 0),
+      removed: acpDiffs.reduce((sum, item) => sum + item.removed, 0)
+    }
+  }
   const pi = readPiDiff(call.details)
   if (pi) return { added: pi.added, removed: pi.removed }
   const args = call.args && typeof call.args === 'object' ? call.args as Record<string, unknown> : null
   if (!args) return null
-  const pairs = Array.isArray(args.edits) ? args.edits : [args]
+  const pairs = Array.isArray(args.edits) ? args.edits : Array.isArray(args.Edits) ? args.Edits : [args]
   let added = 0
   let removed = 0
   let seen = false
   for (const raw of pairs) {
     if (!raw || typeof raw !== 'object') continue
     const edit = raw as Record<string, unknown>
-    const before = stringField(edit, ['oldText', 'old_string', 'old_str'])
-    const after = stringField(edit, ['newText', 'new_string', 'new_str'])
+    const before = stringField(edit, ['oldText', 'old_string', 'old_str', 'Target', 'TargetContent'])
+    const after = stringField(edit, ['newText', 'new_string', 'new_str', 'Replacement', 'ReplacementContent'])
     if (before !== null && after !== null) {
       const delta = lineDelta(before, after)
       added += delta.added
@@ -517,7 +525,7 @@ export function estimateCallLines(call: Pick<UIToolCall, 'args' | 'details'>): {
     }
   }
   if (seen) return { added, removed }
-  const content = stringField(args, ['content', 'contents', 'text'])
+  const content = stringField(args, ['content', 'contents', 'text', 'Content', 'CodeContent'])
   return content === null ? null : { added: textLines(content).length, removed: 0 }
 }
 
@@ -526,7 +534,7 @@ function isCodeTool(call: Pick<UIToolCall, 'name'>): boolean {
 }
 
 function addFileChange(target: Map<string, ProcessFileChange>, call: UIToolCall): void {
-  const path = readFileDiff(call.details)?.path || callPath(call)
+  const path = readPrimaryFileDiff(call.details)?.path || callPath(call)
   const key = path ? normalizeToolPath(path) : call.id
   const lines = estimateCallLines(call)
   const row = target.get(key) ?? { path: path || call.name, base: path ? baseOf(path) : call.name, added: 0, removed: 0 }
@@ -580,7 +588,7 @@ export function processSummary(process: readonly TurnSegment[]): ProcessSummary 
       reads.add(path ? normalizeToolPath(path) : call.id)
     } else if (category === 'edit' || category === 'delete' || category === 'create') {
       if (call.status === 'error') continue
-      const key = normalizeToolPath(readFileDiff(call.details)?.path || callPath(call))
+      const key = normalizeToolPath(readPrimaryFileDiff(call.details)?.path || callPath(call))
       const created = creates.has(key) || (category === 'create' && !edits.has(key))
       addFileChange(created ? creates : edits, call)
     } else {

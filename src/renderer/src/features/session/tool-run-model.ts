@@ -2,7 +2,7 @@ import type { UIToolCall } from '../../../../shared/ipc'
 import { flattenToolNodes, toolCallForest, type ToolCallNode } from '../../../../shared/tool-call-tree'
 import { mcpTarget } from '../../../../shared/mcp-approval'
 import { searchStepOf } from './web-search/model'
-import { callPath, collectTurnChanges, isInsideCwd, readFileDiff, readPiDiff } from './turn-changes'
+import { callPath, collectTurnChanges, isInsideCwd, readPiDiff, readPrimaryFileDiff } from './turn-changes'
 import type { SessionTextKey } from './text'
 import { isDeniedCall } from './tool-title'
 
@@ -87,8 +87,8 @@ function bareName(name: string): string {
 function commandOf(call: Pick<UIToolCall, 'args'>): string {
   const a = call.args
   if (!a || typeof a !== 'object') return ''
-  const { command, cmd, script, code } = a as Record<string, unknown>
-  const text = command ?? cmd ?? script ?? code
+  const { command, CommandLine, cmd, script, code } = a as Record<string, unknown>
+  const text = command ?? CommandLine ?? cmd ?? script ?? code
   return typeof text === 'string' ? text : ''
 }
 
@@ -147,7 +147,7 @@ function categoryOf(call: CategorySource): ToolCategory {
     return 'command'
   }
   if (EDIT.has(bare) || WRITE.has(bare) || DELETE.has(bare)) {
-    const diff = readFileDiff(call.details)
+    const diff = readPrimaryFileDiff(call.details)
     if (diff?.status === 'created') return 'create'
     if (WRITE.has(bare)) return diff?.status === 'modified' ? 'edit' : 'create'
     if (diff?.status === 'deleted' || DELETE.has(bare)) return 'delete'
@@ -166,7 +166,7 @@ export function normalizeToolPath(path: string): string {
 }
 
 function pathOf(call: UIToolCall): string {
-  return readFileDiff(call.details)?.path || callPath(call)
+  return readPrimaryFileDiff(call.details)?.path || callPath(call)
 }
 
 function baseName(path: string): string {
@@ -297,7 +297,7 @@ function runChanges(calls: readonly UIToolCall[], cwd?: string): { added: number
   let removed = changes ? changes.removed : 0
   let seen = !!changes
   for (const call of calls) {
-    if (readFileDiff(call.details)) continue
+    if (readPrimaryFileDiff(call.details)) continue
     const category = toolCategory(call)
     if (category !== 'edit' && category !== 'create' && category !== 'delete') continue
     const pi = readPiDiff(call.details)

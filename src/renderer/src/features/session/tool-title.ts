@@ -2,7 +2,7 @@ import type { UIToolCall } from '../../../../shared/ipc'
 import { isDangerDenial } from '../../../../shared/danger-block'
 import { mcpTarget } from '../../../../shared/mcp-approval'
 import type { SessionTextKey } from './text'
-import { readFileDiff } from './turn-changes'
+import { readPrimaryFileDiff } from './turn-changes'
 import { firstLinePreview, readLineRange, scalarArgValues } from './tool-output'
 
 type StepCategory = 'read' | 'bash' | 'edit' | 'write' | 'grep' | 'ls' | 'web' | 'other'
@@ -30,7 +30,7 @@ export function bareName(name: string): string {
 
 export function stepCategory(name: string, details?: unknown): StepCategory {
   const acp = details as { antigravity?: boolean; kind?: unknown; antigravityDiffs?: Array<{ status?: string }> } | undefined
-  if (acp?.antigravity && typeof acp.kind === 'string') {
+  if (!name.startsWith('mcp__') && acp?.antigravity && typeof acp.kind === 'string') {
     const kind = acp.kind.toLowerCase()
     if (kind === 'read') return 'read'
     if (kind === 'execute') return 'bash'
@@ -184,7 +184,7 @@ export function toolStepTitle(
   const category = stepCategory(call.name, call.details)
   const description = category === 'bash' ? stepDescription(call) : ''
   if (description) return { label: description, meta: firstLinePreview(redactCommandSecrets(commandText(call)), COMMAND_PREVIEW), code: true }
-  const overwrote = category === 'write' && stepState(call) === 'done' && readFileDiff(call.details)?.status === 'modified'
+  const overwrote = category === 'write' && stepState(call) === 'done' && readPrimaryFileDiff(call.details)?.status === 'modified'
   const verb = overwrote ? tt('stepOverwrote') : stepVerbKey(call, tt)
   const target = toolTarget(call)
   if (category === 'read') {

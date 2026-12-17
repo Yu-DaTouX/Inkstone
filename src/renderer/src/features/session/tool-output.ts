@@ -139,6 +139,12 @@ export function scalarArgValues(args: unknown, count = 2, max = 48): string[] {
 export function readLineRange(args: unknown): { from: number; to: number | null } | null {
   if (!args || typeof args !== 'object') return null
   const record = args as Record<string, unknown>
+  const startLine = typeof record.StartLine === 'number' && record.StartLine > 0 ? Math.floor(record.StartLine) : null
+  const endLine = typeof record.EndLine === 'number' && record.EndLine > 0 ? Math.floor(record.EndLine) : null
+  if (startLine !== null || endLine !== null) {
+    const from = startLine ?? 1
+    return { from, to: endLine !== null && endLine >= from ? endLine : null }
+  }
   const offset = typeof record.offset === 'number' && record.offset > 0 ? Math.floor(record.offset) : null
   const limit = typeof record.limit === 'number' && record.limit > 0 ? Math.floor(record.limit) : null
   if (offset === null && limit === null) return null
@@ -156,7 +162,7 @@ export function relativePath(path: string, cwd?: string | null): string {
 export function writeArgContent(args: unknown): string | null {
   if (!args || typeof args !== 'object') return null
   const record = args as Record<string, unknown>
-  for (const key of ['content', 'contents', 'text']) if (typeof record[key] === 'string') return record[key] as string
+  for (const key of ['content', 'contents', 'text', 'Content', 'CodeContent']) if (typeof record[key] === 'string') return record[key] as string
   return null
 }
 
