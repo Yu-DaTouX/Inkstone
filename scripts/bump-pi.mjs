@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 升级子模块 vendor/pi：检出 fork 远端已有的提交，构建、重新提取内置运行时并跑兼容测试。
-// 用法：npm run bump:pi -- [<提交或分支，默认 origin/main>] [--skip-tests]
+// 用法：npm run bump:pi -- [<提交或分支，默认 .gitmodules 里 branch 指定的 fork 分支最新>] [--skip-tests]
 //       npm run bump:pi -- --check   只核对当前指针对应的提交已推到 fork 远端
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -10,13 +10,22 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 export const PI_SUBMODULE = 'vendor/pi'
 
-export function parseBumpArgs(argv) {
+// .gitmodules 里 vendor/pi 的 branch（默认 main）；子模块指针仍是具体提交，只有 bump:pi 才会跟到这个分支的最新提交
+export function trackedBranch(appRoot = root) {
+  try {
+    return git(appRoot, ['config', '-f', '.gitmodules', `submodule.${PI_SUBMODULE}.branch`]) || 'main'
+  } catch {
+    return 'main'
+  }
+}
+
+export function parseBumpArgs(argv, branch = 'main') {
   const flags = new Set(argv.filter((arg) => arg.startsWith('--')))
   const unknown = [...flags].filter((flag) => !['--check', '--skip-tests'].includes(flag))
   if (unknown.length) throw new Error(`不认识的参数：${unknown.join(' ')}`)
   const refs = argv.filter((arg) => !arg.startsWith('--'))
   if (refs.length > 1) throw new Error('只能指定一个提交或分支')
-  return { ref: refs[0] ?? 'origin/main', check: flags.has('--check'), skipTests: flags.has('--skip-tests') }
+  return { ref: refs[0] ?? `origin/${branch}`, check: flags.has('--check'), skipTests: flags.has('--skip-tests') }
 }
 
 function git(cwd, args) {
@@ -65,7 +74,7 @@ function npm(args, cwd) {
 }
 
 async function main() {
-  const options = parseBumpArgs(process.argv.slice(2))
+  const options = parseBumpArgs(process.argv.slice(2), trackedBranch())
   const dir = join(root, PI_SUBMODULE)
   if (!existsSync(join(dir, '.git'))) run('git', ['submodule', 'update', '--init', PI_SUBMODULE])
 
@@ -93,7 +102,8 @@ async function main() {
 
   console.log('\n完成。按文件暂存并提交：')
   console.log(`  git add ${PI_SUBMODULE}`)
-  console.log('  以及 git status 里模型能力表等随之变化的文件')
+  console.log('  git add resources/pi-extensions/generated/pi-model-catalog.json（有变化时）')
+  console.log('提交后重启砚，新的 pi 才会生效。')
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

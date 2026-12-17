@@ -5,13 +5,14 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { withTestDir } from './lib/test-env.mjs'
 import { runSuite } from './lib/test-suite.mjs'
-import { assertCleanCheckout, parseBumpArgs, resolvePushedCommit } from './bump-pi.mjs'
+import { assertCleanCheckout, parseBumpArgs, resolvePushedCommit, trackedBranch } from './bump-pi.mjs'
 
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 const throwsWith = (fn, pattern) => { try { fn() } catch (error) { return pattern.test(error.message) } return false }
 
 await runSuite(import.meta.url, async (ok) => {
   ok(parseBumpArgs([]).ref === 'origin/main' && !parseBumpArgs([]).check, '缺省升级到 fork 的 origin/main')
+  ok(trackedBranch() === 'main' && parseBumpArgs([], 'release').ref === 'origin/release', '缺省分支取自 .gitmodules 的 branch')
   ok(parseBumpArgs(['abc123', '--skip-tests']).ref === 'abc123' && parseBumpArgs(['abc123', '--skip-tests']).skipTests, '可指定提交并跳过兼容测试')
   ok(parseBumpArgs(['--check']).check, '--check 只核对指针')
   ok(throwsWith(() => parseBumpArgs(['--force']), /不认识/) && throwsWith(() => parseBumpArgs(['a', 'b']), /只能指定一个/), '拒绝未知参数和多个提交')
@@ -19,7 +20,7 @@ await runSuite(import.meta.url, async (ok) => {
   const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
   ok(pkg.scripts['bump:pi'] === 'node scripts/bump-pi.mjs', 'npm run bump:pi 指向升级脚本')
   const gitmodules = readFileSync('.gitmodules', 'utf8')
-  ok(/path = vendor\/pi/.test(gitmodules) && /url = https:\/\/github\.com\/Yu-DaTouX\/pi/.test(gitmodules), 'pi fork 以子模块 vendor/pi 接入')
+  ok(/path = vendor\/pi/.test(gitmodules) && /url = https:\/\/github\.com\/Yu-DaTouX\/pi/.test(gitmodules) && /branch = main/.test(gitmodules), 'pi fork 以子模块 vendor/pi 接入')
   const workflow = readFileSync('.github/workflows/release-windows.yml', 'utf8')
   ok(!workflow.includes('PI_FORK_REF') && workflow.includes('submodule update --init --depth 1 vendor/pi'), '发布流程检出子模块记录的提交，不再另写固定提交')
 

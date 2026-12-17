@@ -70,7 +70,14 @@ npm run vendor:pi
 npm run launch
 ```
 
-已克隆的仓库先运行 `git submodule update --init vendor/pi`。升级 pi：先把改动提交并推到 fork，再运行 `npm run bump:pi [提交或分支]`（默认 fork 的 `origin/main`），它会切换子模块、构建、同步运行时与模型表并跑兼容测试，之后提交子模块指针。临时调试其他 pi 目录仍可设 `YAN_PI_SRC`。
+pi 子模块的约定：
+
+- 已克隆的仓库先运行 `git submodule update --init vendor/pi`。
+- 子模块只记录一个具体提交，不会自动跟着 fork 的 `main` 走；`.gitmodules` 里的 `branch = main` 只决定升级时取哪个分支的最新提交。
+- 升级 pi 的唯一方式：先在 fork 里提交并推送，再运行 `npm run bump:pi [提交或分支]`（默认 fork `main` 最新）。它会切换子模块、构建、同步运行时与模型表并跑兼容测试。
+- 升级后把子模块指针与它改写的 `resources/pi-extensions/generated/pi-model-catalog.json` 一起提交，并重启砚才会用上新的 pi。
+- 切到不含子模块的分支后，`vendor/pi` 目录可能残留，需要手动删掉 `vendor/` 与 `.git/modules/vendor`。
+- 临时调试其他 pi 目录仍可设 `YAN_PI_SRC`。
 
 已有工作区可直接运行 `npm run launch` 或双击 `启动-砚.cmd`（开发模式为 `npm run launch:dev` / `开发-砚.cmd`）。
 
