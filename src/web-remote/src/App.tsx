@@ -49,6 +49,7 @@ import { Sidebar } from './components/Sidebar'
 import { SidePanel, type PanelSizeMode, type SidePanelTab } from './components/SidePanel'
 import { useOverlayBack } from './useOverlayBack'
 import { desktopBridge } from './api/desktop'
+import { syncSsh } from './api/ssh'
 
 // 手机布局（侧栏是抽屉）：宽不到 600，或者横屏且高不到 500（手机横过来）。
 // 600 以上（折叠屏内屏、iPad mini 竖屏、平板）侧栏常驻。和 styles.css 里的媒体查询保持一致。
@@ -245,6 +246,12 @@ export function App(): ReactElement {
       coarseMq?.removeEventListener?.('change', onResize)
     }
   }, [])
+
+  // 桌面控制窗口：连上的电脑给这台设备开了 SSH 时，登记固定别名给控制端的 agent 用
+  useEffect(() => {
+    if (!client || !desktopBridge()) return
+    void syncSsh(client).catch(() => undefined)
+  }, [client])
 
   // 每次进入书本姿态，左栏先对齐折痕
   useEffect(() => {

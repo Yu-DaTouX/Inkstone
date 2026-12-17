@@ -27,7 +27,7 @@ import {
   type RemoteWorkflow
 } from '@shared/remote-protocol'
 import { pick } from '@shared/ui-lang'
-import { newClientKey, RelayError, RelayTunnel, type RelayConfig, type RelayPairing } from './tunnel'
+import { newClientKey, RelayError, RelayTunnel, type RelayConfig, type RelayPairing, type RelayTcpHandlers } from './tunnel'
 import { desktopBridge } from './desktop'
 
 /** 本地分支；busy 表示已在别的工作树检出，不能切过去 */
@@ -280,6 +280,16 @@ export class RemoteClient {
     } catch {
       return null
     }
+  }
+
+  /** 被控电脑的名字和主机身份公钥：控制端按它给这台电脑起固定的 SSH 别名 */
+  get sshIdentity(): { computer: string; hostKey: string } {
+    return { computer: this.connection.computerName, hostKey: this.connection.relay.hostKey }
+  }
+
+  /** 经加密隧道连被控电脑本机的 sshd（字节流） */
+  openSshStream(handlers: RelayTcpHandlers): { write(bytes: Uint8Array): void; end(): void } {
+    return RelayTunnel.for(this.connection.relay).openTcp(handlers)
   }
 
   info(): Promise<RemoteInfo> {

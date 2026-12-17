@@ -1,5 +1,6 @@
 import './lib/test-isolate.mjs'
 import { createServer } from 'node:http'
+import { createServer as createTcpServer } from 'node:net'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import { importTestBundle } from './lib/test-bundle.mjs'
@@ -20,6 +21,7 @@ const electronStub = testModulePlugin('electron-stub', {
       'export const safeStorage = { isEncryptionAvailable: () => false }',
       "export const app = { getPath: () => process.env.TEMP || '.', getAppPath: () => '.', isPackaged: false, on() {} }",
       'export const BrowserWindow = class {}',
+      'export const MessageChannelMain = class {}',
       'export const Notification = class { static isSupported() { return false } }',
       'export const ipcMain = { on() {}, handle() {} }',
       'export const session = { fromPartition() { return {} } }',
@@ -110,8 +112,15 @@ await runSuite(import.meta.url, async (ok, compile) => {
       async history() { return { ok: true, data: { messages: [{ id: 'm1', role: 'assistant', text: '你好' }] } } },
       async command(cmd) { sent.push(cmd); return { ok: true, data: { accepted: true } } },
       async questions() { return questions },
-      async answer(id, answer) { answers.push({ id, answer }); questions = questions.filter((q) => q.id !== id); return { ok: true } }
+      async answer(id, answer) { answers.push({ id, answer }); questions = questions.filter((q) => q.id !== id); return { ok: true } },
+      // 假的 sshd：回送收到的字节
+      async sshInfo() { return { user: 'tester', port: sshd.address().port, hostKeys: [] } }
     }
+    const sshd = createTcpServer((socket) => {
+      socket.on('data', (chunk) => socket.write(chunk))
+      socket.on('error', () => undefined)
+    })
+    await new Promise((resolve) => sshd.listen(0, '127.0.0.1', resolve))
     const port = await freePort()
     const env = { enable: process.env.YAN_REMOTE_ENABLE, host: process.env.YAN_REMOTE_HOST, port: process.env.YAN_REMOTE_PORT }
     process.env.YAN_REMOTE_ENABLE = '1'
@@ -127,8 +136,18 @@ await runSuite(import.meta.url, async (ok, compile) => {
       },
       send(channel, payload) {
         if (channel === S.REMOTE_CONTROL_NOTIFY_CHANNEL) notices.push(payload)
+      },
+      on(channel, handler) {
+        ipcListeners.set(channel, handler)
+      },
+      async invoke(channel, target) {
+        if (channel !== S.REMOTE_CONTROL_SSH_PREPARE_CHANNEL) throw new Error(`unexpected ${channel}`)
+        prepared.push(target)
+        return { ok: true, alias: 'inkstone-test' }
       }
     }
+    const ipcListeners = new Map()
+    const prepared = []
     const savedArgv = process.argv
     process.argv = [...process.argv, `--yan-remote-device=${encodeURIComponent('书房电脑')}`]
     try {
@@ -150,6 +169,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
             export * from './src/web-remote/src/api/tunnel'
             export * from './src/web-remote/src/api/desktop'
             export { pairViaPayload, RemoteClient, defaultBrowserDeviceName } from './src/web-remote/src/api/client'
+            export { prepareSsh } from './src/web-remote/src/api/ssh'
           `,
           resolveDir: process.cwd(),
           loader: 'ts'
@@ -190,11 +210,40 @@ await runSuite(import.meta.url, async (ok, compile) => {
       ok(!(await client.info()).ssh, '被控端没打开开关时 info 不带 SSH 目标')
       ok(await access.setDeviceSsh(conn.deviceId, true), '被控端在设置里打开这台设备的 SSH')
       const withSsh = await client.info()
-      ok(withSsh.ssh?.port === 22 && typeof withSsh.ssh.user === 'string' && Array.isArray(withSsh.ssh.hostKeys), '打开后 info 带出 SSH 用户名、端口和主机公钥')
+      ok(withSsh.ssh?.port === sshd.address().port && withSsh.ssh.user === 'tester' && Array.isArray(withSsh.ssh.hostKeys), '打开后 info 带出 SSH 用户名、端口和主机公钥')
       ok((await access.status()).devices.find((d) => d.id === conn.deviceId)?.ssh === true, '被控端设备列表显示 SSH 已开')
       await access.sshSetup.idle()
       const sshStatus = (await access.status()).ssh
       ok(sshStatus?.auto === false && sshStatus.jobs.find((j) => j.deviceId === conn.deviceId)?.reason === 'unsupported', '非 Windows 打开开关后提示手动配置，不提权')
+
+      // 经加密隧道的 SSH：控制端登记别名，ssh 连进本机入口的字节经网页加密送到被控端本机 sshd 再回来
+      const reg = await W.prepareSsh(client, withSsh.ssh)
+      ok(reg?.ok && prepared[0]?.computer && prepared[0].hostKey === conn.relay.hostKey && prepared[0].user === 'tester', '控制端按被控电脑名和主机身份登记 SSH 目标')
+      const streamHandler = ipcListeners.get(S.REMOTE_CONTROL_SSH_STREAM_CHANNEL)
+      const echoBack = await new Promise((resolve, reject) => {
+        const { port1, port2 } = new MessageChannel()
+        let got = Buffer.alloc(0)
+        const timer = setTimeout(() => reject(new Error('隧道 SSH 回送超时')), 5000)
+        port1.onmessage = (event) => {
+          if (event.data?.t !== 'data') return
+          got = Buffer.concat([got, Buffer.from(event.data.d)])
+          if (got.length >= 9) {
+            clearTimeout(timer)
+            port1.postMessage({ t: 'end' })
+            port1.close()
+            resolve(got.toString())
+          }
+        }
+        streamHandler({ ports: [port2] }, { alias: 'inkstone-test' })
+        port1.postMessage({ t: 'data', d: new Uint8Array(Buffer.from('SSH-2.0-x')) })
+      }).catch((error) => String(error))
+      ok(echoBack === 'SSH-2.0-x', '经加密隧道连到被控端本机 sshd，字节原样往返', echoBack)
+      await access.setDeviceSsh(conn.deviceId, false)
+      const refusedSsh = await new Promise((resolve) => {
+        client.openSshStream({ onOpen: () => resolve('opened'), onData: () => undefined, onEnd: (error) => resolve(error ?? 'ended') })
+        setTimeout(() => resolve('timeout'), 5000)
+      })
+      ok(refusedSsh !== 'opened' && refusedSsh !== 'timeout', '被控端关掉开关后隧道不再放行 SSH', refusedSsh)
 
       W.RelayTunnel.closeAll()
       await new Promise((r) => setTimeout(r, 100))
@@ -209,6 +258,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     } finally {
       process.argv = savedArgv
       sockets.closeAll()
+      sshd.close()
       await access.stop()
       for (const [key, name] of [['enable', 'YAN_REMOTE_ENABLE'], ['host', 'YAN_REMOTE_HOST'], ['port', 'YAN_REMOTE_PORT']]) {
         if (env[key] === undefined) delete process.env[name]

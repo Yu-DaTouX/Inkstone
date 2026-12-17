@@ -20,6 +20,7 @@ const electronStub = testModulePlugin('electron-stub', {
       'export const safeStorage = { isEncryptionAvailable: () => false }',
       "export const app = { getPath: () => process.env.TEMP || '.', getAppPath: () => '.', isPackaged: false, on() {} }",
       'export const BrowserWindow = class {}',
+      'export const MessageChannelMain = class {}',
       'export const Notification = class { static isSupported() { return false } }',
       'export const ipcMain = { on() {}, handle() {} }',
       'export const session = { fromPartition() { return {} } }',
@@ -46,6 +47,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
         export * from './src/shared/remote-ssh'
         export { createRemoteControlSsh, encodeOpenSshPrivateKey, windowsSshCandidates, windowsSshExecutable } from './src/main/remote-control-ssh'
         export { directTunnelHost } from './src/main/remote-control-window'
+        export { remoteSshAgentSummary, setRemoteSshTunnelPort, writeRemoteSshConfig } from './src/main/remote-control-ssh-targets'
         export { RemoteDeviceStore } from './src/main/remote-devices'
         export { localSshInfo } from './src/main/remote-access'
         export * from './src/main/remote-ssh-provision'
@@ -70,13 +72,17 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(S.remoteSshSourceRange('127.0.0.1') === null && S.remoteSshSourceRange('nope') === null, '本机和坏地址不给网段')
   ok(S.remoteSshSourceRange('172.25.9.193', 20) === '172.25.0.0/20' && S.remoteSshSourceRange('192.168.3.200', 23) === '192.168.2.0/23' && S.remoteSshSourceRange('10.1.2.3', 8) === '10.0.0.0/8', '局域网按网卡实际前缀算网段（WSL 是 /20，宿主 172.25.0.1 在内）')
   ok(S.remoteSshSourceRange('192.168.7.9', 32) === '192.168.7.0/24' && S.remoteSshSourceRange('192.168.7.9', 4) === '192.168.7.0/24' && S.remoteSshSourceRange('100.101.1.2', 24) === '100.64.0.0/10', '前缀不合理时退回 /24；Tailscale 等固定网段不受前缀影响')
-  ok(S.remoteSshAuthorizedLine({ publicKey: key, deviceId: DEVICE, host: '172.25.9.193', prefix: 20 }).includes('from="172.25.0.0/20"'), '授权行用实际前缀')
+  ok(S.remoteSshAuthorizedLine({ publicKey: key, deviceId: DEVICE, host: '172.25.9.193', prefix: 20 }).includes('from="172.25.0.0/20,127.0.0.1"'), '授权行用实际前缀，并放行经加密隧道从本机转进来的连接')
+  const tunnelLine = S.remoteSshAuthorizedLine({ publicKey: key, deviceId: DEVICE, host: '127.0.0.1' })
+  ok(tunnelLine === `restrict,pty,from="127.0.0.1" ${key} inkstone-${DEVICE}` && S.remoteSshAuthorizedLine({ publicKey: key, deviceId: DEVICE, host: '' }).includes('from="127.0.0.1"'), '只开中转（远程服务只听本机）时只放行本机来源')
+  const tunnelSetup = S.remoteSshSetup({ platform: 'windows', publicKey: key, deviceId: DEVICE, host: '127.0.0.1' })
+  ok(tunnelSetup?.limitedToNetwork === true && tunnelSetup.firewall === null, '只开中转时不开防火墙，来源仍算限定过')
   const posixAdd = S.remoteSshSetup({ platform: 'linux', publicKey: key, deviceId: DEVICE, host: '192.168.7.9', prefix: 16 }).addKey
-  ok(posixAdd.includes('from="192.168.0.0/16"') && posixAdd.includes('tail -c1') && posixAdd.includes('restorecon'), 'Linux 加钥匙命令：按实际前缀、补齐末尾换行、SELinux 下恢复上下文')
+  ok(posixAdd.includes('from="192.168.0.0/16,127.0.0.1"') && posixAdd.includes('tail -c1') && posixAdd.includes('restorecon'), 'Linux 加钥匙命令：按实际前缀、补齐末尾换行、SELinux 下恢复上下文')
   const posixRemove = S.remoteSshRemoveCommand('linux', DEVICE)
   ok(posixRemove.includes(`'/inkstone-${DEVICE}/d'`) && posixRemove.endsWith('&& rm -f ~/.ssh/authorized_keys.bak'), 'Linux/mac 删除命令不留下含公钥的 .bak')
   const line = S.remoteSshAuthorizedLine({ publicKey: key, deviceId: DEVICE, host: '100.101.1.2' })
-  ok(line === `restrict,pty,from="100.64.0.0/10" ${key} inkstone-${DEVICE}`, '授权行关掉转发，只开终端，并限定来源网段')
+  ok(line === `restrict,pty,from="100.64.0.0/10,127.0.0.1" ${key} inkstone-${DEVICE}`, '授权行关掉转发，只开终端，并限定来源网段和本机')
   const win = S.remoteSshSetup({ platform: 'windows', publicKey: key, deviceId: DEVICE, host: '100.101.1.2' })
   ok(win?.install?.includes('OpenSSH.Server') && win.addKey.includes('S-1-5-32-544') && win.addKey.includes(line), 'Windows 给出装服务和加钥匙的命令')
   ok(win?.firewall?.includes('-LocalAddress 100.101.1.2') && win.firewall.includes('-RemoteAddress 100.64.0.0/10'), 'Windows 防火墙命令收紧到虚拟网段')
@@ -118,36 +124,60 @@ await runSuite(import.meta.url, async (ok, compile) => {
     })
   }
 
-  // 4. 控制端打开 SSH：只连直连过的主机，写专用配置，Windows 开 cmd 窗口，其它平台给命令
+  // 4. 控制端打开 SSH：每台电脑一个固定别名，写进同一份配置；直连只连直连过的主机，经中继走本机隧道入口
   await withTestDir('inkstone-ssh-open-', async (dir) => {
     const launches = []
     const allowed = new Set(['100.101.1.2'])
+    const tunnelCalls = []
     const make = (platform, exe = 'C:\\Windows\\System32\\OpenSSH\\ssh.exe', extra = {}) => S.createRemoteControlSsh({
-      dir, platform, allowedHost: (h) => allowed.has(h), launch: (file, args, verbatim) => launches.push({ file, args, verbatim }), sshExecutable: () => exe, linuxTerminal: () => null, ...extra
+      dir, platform, allowedHost: (h) => allowed.has(h), launch: (file, args, verbatim) => launches.push({ file, args, verbatim }), sshExecutable: () => exe, linuxTerminal: () => null,
+      openTunnel: async (alias) => { tunnelCalls.push(alias); return 40123 }, ...extra
     })
-    const target = { host: '100.101.1.2', user: 'yu', port: 22, hostKeys: [key, 'garbage'] }
+    const HOST_KEY = 'A'.repeat(43)
+    const target = { host: '100.101.1.2', user: 'yu', port: 22, hostKeys: [key, 'garbage'], computer: 'Work PC', hostKey: HOST_KEY }
+    const configFile = join(dir, 'config')
     const linux = await make('linux').open(target)
-    ok(!linux.ok && linux.command?.includes(`-F "${join(dir, 'config-100.101.1.2-22')}" inkstone-target`) && launches.length === 0, '非 Windows 给出可复制的 ssh 命令，不自己开窗口')
-    const config = await readFile(join(dir, 'config-100.101.1.2-22'), 'utf8')
-    ok(config.includes('HostName 100.101.1.2') && config.includes('User yu') && config.includes('IdentitiesOnly yes') && config.includes('StrictHostKeyChecking yes'), '专用配置只用砚自己的钥匙，并核对主机公钥')
-    ok(config.includes('ForwardAgent no') && config.includes('PasswordAuthentication no'), '专用配置关掉代理转发和密码登录')
-    const known = await readFile(join(dir, 'known_hosts-100.101.1.2-22'), 'utf8')
-    ok(known.trim() === `100.101.1.2 ${key}`, 'known_hosts 只写合法的主机公钥')
+    ok(!linux.ok && linux.command === `ssh -F "${configFile}" inkstone-work-pc` && launches.length === 0, '非 Windows 给出可复制的 ssh 命令，用按电脑名起的固定别名')
+    const config = await readFile(configFile, 'utf8')
+    ok(config.includes('Host inkstone-work-pc') && config.includes('HostName 100.101.1.2') && config.includes('Port 22') && config.includes('User yu') && config.includes('IdentitiesOnly yes') && config.includes('StrictHostKeyChecking yes'), '专用配置只用砚自己的钥匙，并核对主机公钥')
+    ok(config.includes('ForwardAgent no') && config.includes('PasswordAuthentication no') && config.includes('BatchMode yes') && config.includes('HostKeyAlias inkstone-work-pc'), '专用配置关掉代理转发和密码登录，agent 用时不会停在提问上')
+    const known = await readFile(join(dir, 'known_hosts-inkstone-work-pc'), 'utf8')
+    ok(known.trim() === `inkstone-work-pc ${key}`, 'known_hosts 只写合法的主机公钥，按别名记，直连和中继共用')
     const winRes = await make('win32').open(target)
-    ok(winRes.ok && launches.length === 1 && launches[0].verbatim && launches[0].args[0].startsWith('/d /c start "Inkstone SSH" cmd /d /c ""C:\\Windows\\System32\\OpenSSH\\ssh.exe" -F ') && launches[0].args[0].endsWith(' inkstone-target || pause"'), 'Windows 经 cmd start 开一个新的 SSH 终端窗口，连不上时停住显示原因')
-    ok((await make('win32').open({ ...target, host: '26.9.9.9' })).ok === false && launches.length === 1, '没直连过的主机（中继连接）不能开 SSH')
+    ok(winRes.ok && launches.length === 1 && launches[0].verbatim && launches[0].args[0].startsWith('/d /c start "Inkstone SSH" cmd /d /c ""C:\\Windows\\System32\\OpenSSH\\ssh.exe" -F ') && launches[0].args[0].endsWith(' inkstone-work-pc || pause"'), 'Windows 经 cmd start 开一个新的 SSH 终端窗口，连不上时停住显示原因')
+    ok((await make('win32').open({ ...target, host: '26.9.9.9' })).ok === false && launches.length === 1, '没直连过的地址不能连')
     ok((await make('win32').open({ ...target, user: 'a" & calc & "' })).ok === false && launches.length === 1, '用户名带特殊字符拒绝')
     ok((await make('win32').open({ ...target, port: 70000 })).ok === false, '坏端口拒绝')
+    ok((await make('win32').open({ ...target, hostKey: 'x' })).ok === false, '没有被控端主机身份时拒绝')
     const noExe = await make('win32', null).open(target)
     ok(!noExe.ok && noExe.code === 'no-client' && !!noExe.command && launches.length === 1, '没有 OpenSSH 客户端时标出 no-client，可一键安装')
     const term = await make('linux', null, { linuxTerminal: () => '/usr/bin/x-terminal-emulator' }).open(target)
-    ok(term.ok && launches.length === 2 && launches[1].file === '/usr/bin/x-terminal-emulator' && launches[1].args.join(' ') === `-e ssh -F ${join(dir, 'config-100.101.1.2-22')} inkstone-target` && !launches[1].verbatim, 'Linux 有终端程序时直接开窗口，参数不经 shell')
+    ok(term.ok && launches.length === 2 && launches[1].file === '/usr/bin/x-terminal-emulator' && launches[1].args.join(' ') === `-e ssh -F ${configFile} inkstone-work-pc` && !launches[1].verbatim, 'Linux 有终端程序时直接开窗口，参数不经 shell')
     const macRes = await make('darwin').open(target)
-    const macFile = join(dir, 'open-100.101.1.2-22.command')
+    const macFile = join(dir, 'open-inkstone-work-pc.command')
     const macText = await readFile(macFile, 'utf8')
     ok(macRes.ok && launches.length === 3 && launches[2].file === '/usr/bin/open' && launches[2].args[0] === '-a' && launches[2].args[1] === 'Terminal' && launches[2].args[2] === macFile, 'macOS 交给「终端」打开一个 .command 文件')
-    ok(macText === `#!/bin/sh\nexec ssh -F '${join(dir, 'config-100.101.1.2-22')}' inkstone-target\n`, '.command 文件只跑这一条 ssh，路径用单引号')
+    ok(macText === `#!/bin/sh\nexec ssh -F '${configFile}' inkstone-work-pc\n`, '.command 文件只跑这一条 ssh，路径用单引号')
     if (process.platform !== 'win32') ok(((await stat(macFile)).mode & 0o077) === 0, '.command 文件只有本人能读能跑')
+
+    // 经中继：没有地址，同一台电脑别名不变，配置指向本机隧道入口
+    const relay = await make('linux').prepare({ ...target, host: '' })
+    const relayConfig = await readFile(configFile, 'utf8')
+    ok(relay.ok && relay.alias === 'inkstone-work-pc' && tunnelCalls.join() === 'inkstone-work-pc', '经中继时开本机隧道入口，别名和直连一样')
+    ok(relayConfig.includes('HostName 127.0.0.1') && relayConfig.includes('Port 40123') && relayConfig.includes('StrictHostKeyChecking yes'), '经中继的配置连本机入口，仍按别名核对主机公钥')
+    ok((await S.createRemoteControlSsh({ dir, platform: 'linux', allowedHost: () => true }).prepare({ ...target, host: '' })).ok === false, '没有隧道入口的地方不能经中继')
+    const noEntry = await make('linux', undefined, { openTunnel: async () => null }).prepare({ ...target, host: '' })
+    ok(!noEntry.ok, '入口开不出来时报错')
+    const other = await make('linux').prepare({ ...target, hostKey: 'B'.repeat(43), hostKeys: [] })
+    ok(other.ok && other.alias.startsWith('inkstone-work-pc-') && other.alias !== 'inkstone-work-pc', '同名的另一台电脑别名加主机身份摘要区分')
+    ok((await readFile(configFile, 'utf8')).includes(`Host ${other.alias}`) && (await readFile(configFile, 'utf8')).includes('Host inkstone-work-pc'), '两台电脑都留在同一份配置里')
+    const summary = await S.remoteSshAgentSummary(dir)
+    const relayEntry = summary.targets.find((t) => t.alias === 'inkstone-work-pc')
+    ok(summary.config === configFile && relayEntry?.via === 'relay' && relayEntry.ready === true && relayEntry.command.includes(`-F "${configFile}" inkstone-work-pc`), 'agent 能列出别名、配置和用法')
+    S.setRemoteSshTunnelPort('inkstone-work-pc', null)
+    await S.writeRemoteSshConfig(dir)
+    ok((await readFile(configFile, 'utf8')).includes('Port 1\n') && (await S.remoteSshAgentSummary(dir)).targets.find((t) => t.alias === 'inkstone-work-pc')?.ready === false, '控制窗口关了以后中继的别名标成不可用，配置不再指向旧入口')
+    ok((await S.remoteSshAgentSummary(null)).targets.length === 0, '没开过控制窗口时没有目标')
 
     // 装客户端：假的提权，看用户拒绝、UAC 关闭、装上、装不上
     const elevated = []
@@ -170,8 +200,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(cands[0] === join('C:\\Windows', 'System32', 'OpenSSH', 'ssh.exe') && cands[1] === join('C:\\Program Files', 'OpenSSH', 'ssh.exe') && cands[2] === join('C:\\Program Files', 'Git', 'usr', 'bin', 'ssh.exe'), '先找系统自带的，再找微软安装包和 Git 带的')
     ok(cands.includes(join('C:\\Tools', 'ssh.exe')) && cands.includes(join('C:\\Quoted', 'ssh.exe')) && !cands.some((c) => c.startsWith('relative')), 'PATH 里只认绝对路径')
     ok(S.windowsSshExecutable((f) => f === join('C:\\Program Files', 'Git', 'usr', 'bin', 'ssh.exe'), env) === join('C:\\Program Files', 'Git', 'usr', 'bin', 'ssh.exe'), '只有 Git 带的 ssh 时也能用')
-    const noKeys = await make('linux').open({ ...target, hostKeys: [] })
-    ok(!noKeys.ok && (await readFile(join(dir, 'config-100.101.1.2-22'), 'utf8')).includes('StrictHostKeyChecking accept-new'), '拿不到主机公钥时第一次连接记住对方')
+    ok((await readFile(join(dir, 'config'), 'utf8')).split('Host ').some((block) => block.includes('-work-pc-') && block.includes('StrictHostKeyChecking accept-new')), '拿不到主机公钥时第一次连接记住对方')
   })
 
   ok(S.directTunnelHost('ws://100.101.1.2:37892/remote/v1/tunnel') === '100.101.1.2' && S.directTunnelHost('wss://relay.example/v1/join/abc') === null, '只有直连隧道算作可 SSH 的主机')
@@ -271,6 +300,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(!setupExisting.includes('$lines +=') && !setupExisting.includes('sshd_config'), '用户授权文件不在提权脚本里写，也不碰 sshd_config')
   const lanScript = S.windowsSetupScript({ plan: S.planWindowsSsh(base, '192.168.7.9').plan, host: '192.168.7.9', line, tag: `inkstone-${DEVICE}`, ...files })
   ok(lanScript.includes("-RemoteAddress 'LocalSubnet'"), '局域网的来源限定本地子网')
+  const tunnelPlan = S.planWindowsSsh(base, '127.0.0.1')
+  ok(tunnelPlan.ok, '只开中转时也能一键配置')
+  const tunnelScript = S.windowsSetupScript({ plan: tunnelPlan.plan, host: '127.0.0.1', line: tunnelLine, tag: `inkstone-${DEVICE}`, ...files })
+  ok(!tunnelScript.includes('New-NetFirewallRule') && tunnelScript.includes('Disable-NetFirewallRule'), '只开中转时不新建放行规则，新装 sshd 自带的放行规则照样关掉')
   const cleanLast = S.windowsCleanupScript({ tag: `inkstone-${DEVICE}`, keyFiles: ['C:\\ProgramData\\ssh\\administrators_authorized_keys'], last: true, stopService: true, inspectFiles: ['C:\\Users\\yu\\.ssh\\authorized_keys'], ...files })
   ok(cleanLast.includes(`-notlike '*inkstone-${DEVICE}*'`) && cleanLast.includes('Remove-NetFirewallRule') && cleanLast.includes('Stop-Service'), '收回最后一台：删那一行、删防火墙规则、砚装的 sshd 没人用就停')
   ok(cleanLast.includes("-notlike '*inkstone-device-*'") && cleanLast.includes("'other-keys'"), '还有别的钥匙时不停 sshd')

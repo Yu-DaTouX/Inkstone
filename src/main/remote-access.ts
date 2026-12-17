@@ -167,11 +167,12 @@ export class RemoteAccess {
         return saved ? { ok: true, data: { subscribed: true } } : { ok: false, status: 400, error: pick('推送订阅无效', 'Invalid push subscription') }
       },
       pushUnsubscribe: async (deviceId, endpoint) => ({ ok: true, data: { removed: await this.webPush.unsubscribe(deviceId, endpoint) } }),
-      sshInfo: () => localSshInfo()
+      sshInfo: handlers.sshInfo ?? (() => localSshInfo())
     }
     this.outgoing = new RemotePushCoalescer((message) => this.deliver(message))
     this.relay = new RelayBridge(dataDir, {
       target: () => (this.relayServer?.running ? { host: '127.0.0.1', port: this.relayServer.info.port, relayToken: this.relayToken } : null),
+      sshPort: (clientId) => this.sshTunnelPort(clientId),
       startYanPairing: () => this.devices.startPairing(),
       log: this.log
     })
@@ -484,12 +485,23 @@ export class RemoteAccess {
   async setDeviceSsh(deviceId: string, on: boolean): Promise<boolean> {
     const changed = await this.devices.setSsh(deviceId, on)
     if (!changed) return false
+    if (!on) {
+      const tunnelClientId = (await this.devices.list()).find((device) => device.id === deviceId)?.tunnelClientId
+      if (tunnelClientId) this.relay.closeSshStreams(tunnelClientId)
+    }
     this.log(on
       ? pick('已为一台设备打开 SSH 完全控制开关', 'Turned on SSH full control for a device')
       : pick('已为一台设备关闭 SSH 完全控制开关', 'Turned off SSH full control for a device'))
     // 任务先排上队再返回，设置页马上能看到进度；不等它跑完
     await this.startSshSetup(deviceId)
     return true
+  }
+
+  /** 经加密隧道连本机 sshd：隧道身份对应的设备开着 SSH、没吊销、交过公钥才给端口 */
+  private async sshTunnelPort(clientId: string): Promise<number | null> {
+    const device = (await this.devices.list()).find((item) => item.tunnelClientId === clientId)
+    if (!device || !device.ssh || device.revokedAt !== null || device.kind === 'viewer' || !device.sshPublicKey) return null
+    return (await this.serverHandlers.sshInfo?.())?.port ?? null
   }
 
   /** 按开关现在的状态配置或清理；失败后设置页的「重试」也走这里 */

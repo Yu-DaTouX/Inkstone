@@ -7,12 +7,12 @@ import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { delimiter, isAbsolute, join } from 'node:path'
-import { parseSshEd25519PublicKey, parseSshHostKey, REMOTE_SSH_HOST_ALIAS } from '../shared/remote-ssh'
-import type { RemoteSshClientInstallResult, RemoteSshOpenResult, RemoteSshTarget } from '../shared/remote-control'
+import { parseSshEd25519PublicKey } from '../shared/remote-ssh'
+import type { RemoteSshClientInstallResult, RemoteSshOpenResult, RemoteSshPrepareResult, RemoteSshTarget } from '../shared/remote-control'
+import { REMOTE_SSH_CONFIG, REMOTE_SSH_KEY_FILE as KEY_FILE, saveRemoteSshTarget, setRemoteSshTunnelPort, writeRemoteSshConfig } from './remote-control-ssh-targets'
 import { EXIT_CANCELLED, EXIT_NOT_ELEVATED, runElevatedWindows, windowsClientInstallScript, type RunElevated } from './remote-ssh-provision'
 import { pick } from '../shared/ui-lang'
 
-const KEY_FILE = 'id_ed25519'
 const KEY_COMMENT = 'inkstone-controller'
 
 function sshString(data: Buffer | string): Buffer {
@@ -103,6 +103,8 @@ async function writePrivate(file: string, text: string, restrict: (file: string)
 export interface RemoteControlSsh {
   /** 控制端公钥（一行 ssh-ed25519 …），第一次用时生成 */
   publicKey(): Promise<string>
+  /** 登记这台电脑、写好 ssh 配置，经中继连着时在本机开隧道入口；返回固定别名 */
+  prepare(target: RemoteSshTarget): Promise<RemoteSshPrepareResult>
   /** 打开 SSH 终端；不能自动打开时给出可复制的命令 */
   open(target: RemoteSshTarget): Promise<RemoteSshOpenResult>
   /** Windows：经一次管理员确认装 OpenSSH 客户端 */
@@ -114,6 +116,8 @@ export interface RemoteControlSshDeps {
   platform?: NodeJS.Platform
   /** 本窗口开过直连隧道的主机；SSH 只连这些地址 */
   allowedHost(host: string): boolean
+  /** 经中继连着的电脑：在本机 127.0.0.1 开隧道入口，返回端口 */
+  openTunnel?(alias: string): Promise<number | null>
   launch?(file: string, args: string[], verbatim: boolean): void
   sshExecutable?(): string | null
   runElevated?: RunElevated
@@ -126,10 +130,6 @@ export interface RemoteControlSshDeps {
 /** cmd.exe 的 start 一行里不能出现会被 cmd 解释的字符 */
 function cmdSafe(value: string): boolean {
   return !/["%^&|<>\r\n]/.test(value)
-}
-
-function configQuote(value: string): string {
-  return `"${value.replace(/\\/g, '/')}"`
 }
 
 function hostOk(host: string): boolean {
@@ -204,42 +204,48 @@ export function createRemoteControlSsh(deps: RemoteControlSshDeps): RemoteContro
     return pending
   }
 
+  const invalid = (): RemoteSshPrepareResult => ({ ok: false, error: pick('SSH 目标无效', 'Invalid SSH target') })
+
+  const prepare = async (target: RemoteSshTarget): Promise<RemoteSshPrepareResult> => {
+    const host = String(target?.host ?? '').replace(/^\[|\]$/g, '')
+    const user = String(target?.user ?? '')
+    const port = Number(target?.port)
+    const hostKey = String(target?.hostKey ?? '')
+    if ((host && !hostOk(host)) || !userOk(user) || !Number.isInteger(port) || port < 1 || port > 65535 || !/^[A-Za-z0-9_-]{16,128}$/.test(hostKey)) return invalid()
+    // 直连的只连本窗口直连过的地址；没有地址就是经中继连着，走加密隧道
+    if (host && !deps.allowedHost(host)) {
+      return { ok: false, error: pick('只能连到本窗口直连过的电脑', 'SSH can only reach computers this window is directly connected to') }
+    }
+    if (!host && !deps.openTunnel) return { ok: false, error: pick('这里不能经中继开 SSH', 'SSH through the relay is not available here') }
+    await ensureKey()
+    const record = await saveRemoteSshTarget(deps.dir, {
+      computer: String(target?.computer ?? ''),
+      hostKey,
+      user,
+      host: host || '127.0.0.1',
+      port,
+      via: host ? 'direct' : 'tunnel',
+      hostKeys: Array.isArray(target.hostKeys) ? target.hostKeys.map(String) : []
+    })
+    if (record.via === 'tunnel') {
+      const local = await deps.openTunnel!(record.alias)
+      if (!local) return { ok: false, error: pick('没能在本机开出 SSH 隧道入口', 'Could not open the local SSH tunnel entrance') }
+      setRemoteSshTunnelPort(record.alias, local)
+      await writeRemoteSshConfig(deps.dir)
+    }
+    return { ok: true, alias: record.alias }
+  }
+
   return {
     publicKey: ensureKey,
+    prepare,
     async open(target) {
-      const host = String(target?.host ?? '').replace(/^\[|\]$/g, '')
-      const user = String(target?.user ?? '')
-      const port = Number(target?.port)
-      if (!hostOk(host) || !userOk(user) || !Number.isInteger(port) || port < 1 || port > 65535) {
-        return { ok: false, error: pick('SSH 目标无效', 'Invalid SSH target') }
-      }
-      if (!deps.allowedHost(host)) {
-        return { ok: false, error: pick('SSH 只能连到经 Tailscale、Radmin 或局域网直连的电脑，经中继连接时用不了', 'SSH only works for computers connected directly over Tailscale, Radmin or LAN, not through the relay') }
-      }
-      const hostKeys = (Array.isArray(target.hostKeys) ? target.hostKeys : []).map(parseSshHostKey).filter((key): key is string => !!key).slice(0, 6)
-      await ensureKey()
-      const stem = `${host.replace(/[^A-Za-z0-9.-]/g, '_')}-${port}`
-      const knownHosts = join(deps.dir, `known_hosts-${stem}`)
-      const config = join(deps.dir, `config-${stem}`)
-      const hostPattern = port === 22 ? host : `[${host}]:${port}`
-      // 主机公钥是经已核对主机身份的隧道拿到的，直接钉住；拿不到时第一次连接记住对方
-      if (hostKeys.length) await writeFile(knownHosts, `${hostKeys.map((key) => `${hostPattern} ${key}`).join('\n')}\n`, 'utf8')
-      await writeFile(config, [
-        `Host ${REMOTE_SSH_HOST_ALIAS}`,
-        `  HostName ${host}`,
-        `  Port ${port}`,
-        `  User ${/\s/.test(user) ? `"${user}"` : user}`,
-        `  IdentityFile ${configQuote(keyFile)}`,
-        '  IdentitiesOnly yes',
-        `  UserKnownHostsFile ${configQuote(knownHosts)}`,
-        `  StrictHostKeyChecking ${hostKeys.length ? 'yes' : 'accept-new'}`,
-        '  ForwardAgent no',
-        '  ForwardX11 no',
-        '  PasswordAuthentication no',
-        '  KbdInteractiveAuthentication no',
-        ''
-      ].join('\n'), 'utf8')
-      const command = `ssh -F "${config}" ${REMOTE_SSH_HOST_ALIAS}`
+      const prepared = await prepare(target)
+      if (!prepared.ok || !prepared.alias) return { ok: false, error: prepared.error }
+      const alias = prepared.alias
+      const config = join(deps.dir, REMOTE_SSH_CONFIG)
+      const stem = alias
+      const command = `ssh -F "${config}" ${alias}`
       const launch = deps.launch ?? ((file, args, verbatim) => {
         const child = spawn(file, args, { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: verbatim })
         child.on('error', () => undefined)
@@ -249,7 +255,7 @@ export function createRemoteControlSsh(deps: RemoteControlSshDeps): RemoteContro
       if (platform === 'darwin') {
         // macOS：写一个只有本人能跑的 .command 文件，交给「终端」打开
         const script = join(deps.dir, `open-${stem}.command`)
-        await writeFile(script, `#!/bin/sh\nexec ssh -F ${shq(config)} ${REMOTE_SSH_HOST_ALIAS}\n`, { encoding: 'utf8', mode: 0o700 })
+        await writeFile(script, `#!/bin/sh\nexec ssh -F ${shq(config)} ${alias}\n`, { encoding: 'utf8', mode: 0o700 })
         await chmod(script, 0o700).catch(() => undefined)
         launch('/usr/bin/open', ['-a', 'Terminal', script], false)
         return { ok: true, command }
@@ -257,14 +263,14 @@ export function createRemoteControlSsh(deps: RemoteControlSshDeps): RemoteContro
       if (platform !== 'win32') {
         const terminal = (deps.linuxTerminal ?? linuxTerminal)()
         if (!terminal) return { ok: false, command, error: manual }
-        launch(terminal, ['-e', 'ssh', '-F', config, REMOTE_SSH_HOST_ALIAS], false)
+        launch(terminal, ['-e', 'ssh', '-F', config, alias], false)
         return { ok: true, command }
       }
       const ssh = (deps.sshExecutable ?? (() => windowsSshExecutable()))()
       if (!ssh) return { ok: false, code: 'no-client', command, error: pick('这台电脑没有 OpenSSH 客户端', 'OpenSSH Client is not installed on this computer') }
       if (![ssh, config].every(cmdSafe)) return { ok: false, command, error: pick('路径里有特殊字符，请在终端里运行这条命令', 'The path has special characters. Run this command in a terminal') }
       // 经 cmd 的 start 开一个新控制台窗口跑 ssh，窗口关掉连接就断；连不上时停在窗口里，让人看清出错原因
-      const line = `/d /c start "Inkstone SSH" cmd /d /c ""${ssh}" -F "${config}" ${REMOTE_SSH_HOST_ALIAS} || pause"`
+      const line = `/d /c start "Inkstone SSH" cmd /d /c ""${ssh}" -F "${config}" ${alias} || pause"`
       launch(process.env.ComSpec || 'cmd.exe', [line], true)
       return { ok: true, command }
     },

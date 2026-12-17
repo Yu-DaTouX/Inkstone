@@ -37,7 +37,7 @@
   "src/main/capabilities/acquired-skills.ts": 19,
   "src/main/capabilities/acquisition-commands.ts": 43,
   "src/main/capabilities/acquisition-service.ts": 52,
-  "src/main/capabilities/catalog.ts": 69,
+  "src/main/capabilities/catalog.ts": 71,
   "src/main/capabilities/discovery/discover.ts": 33,
   "src/main/capabilities/github-skills.ts": 20,
   "src/main/capabilities/npm-acquisition.ts": 4,

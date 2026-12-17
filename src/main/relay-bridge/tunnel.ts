@@ -1,4 +1,6 @@
 import { request as httpRequest, type ClientRequest } from 'node:http'
+import { connect as tcpConnect, type Socket } from 'node:net'
+import { RELAY_TCP_CHUNK, RELAY_TCP_MAX_STREAMS, relayTcpFrame, type RelayTcpFrame } from '../../shared/relay-stream'
 import { StringDecoder } from 'node:string_decoder'
 import { fromB64u, generateKeyPair, RELAY_PROTOCOL_VERSION, serverSession, toB64u, type KeyPair, type SecureChannel } from './crypto'
 import { RELAY_UPGRADE_CLOSE_CODE, RELAY_UPGRADE_MESSAGE } from '../../shared/relay-crypto'
@@ -26,6 +28,8 @@ export interface TunnelHooks {
   hostKey: KeyPair
   authenticate(clientKey: string, name: string, pair: string | undefined, kind: RelayClientKind | undefined): Promise<{ ok: true; client: RelayClient } | { ok: false; reason: string }>
   target(): TunnelTarget | null
+  /** 这台设备能不能经隧道连本机 sshd：能就给 sshd 端口，否则 null */
+  sshPort?(client: RelayClient): Promise<number | null>
   onOpen?(session: TunnelSession): void
   onClose?(session: TunnelSession): void
   log?(text: string): void
@@ -77,6 +81,7 @@ export class TunnelSession {
   private chain: Promise<void> = Promise.resolve()
   private readonly timer: ReturnType<typeof setTimeout>
   private readonly pending = new Map<string, Pending>()
+  private readonly sockets = new Map<string, Socket>()
   private sealing = 0
   private inbound = 0
   private inboundPaused = false
@@ -157,7 +162,64 @@ export class TunnelSession {
       p.req.destroy()
     }
     this.pending.clear()
+    for (const socket of this.sockets.values()) socket.destroy()
+    this.sockets.clear()
     if (wasOpen) this.hooks.onClose?.(this)
+  }
+
+  /** 关掉经隧道开的 SSH 连接（被控端关了开关或吊销设备时） */
+  closeStreams(): void {
+    for (const [id, socket] of [...this.sockets]) {
+      this.sockets.delete(id)
+      socket.destroy()
+      this.post({ t: 'tcp', id, op: 'end', error: pick('被控电脑关掉了 SSH', 'SSH was turned off on the remote computer') })
+    }
+  }
+
+  private async tcp(frame: RelayTcpFrame): Promise<void> {
+    const { id } = frame
+    const end = (error?: string): void => this.post({ t: 'tcp', id, op: 'end', ...(error ? { error } : {}) })
+    if (frame.op === 'open') {
+      if (this.sockets.has(id)) return end(pick('连接 id 重复', 'Duplicate stream id'))
+      if (this.sockets.size >= RELAY_TCP_MAX_STREAMS) return end(pick('同时打开的 SSH 连接太多', 'Too many SSH connections'))
+      const client = this.client
+      const port = client && client.kind !== 'viewer' ? await this.hooks.sshPort?.(client).catch(() => null) : null
+      if (this.state !== 'open') return
+      if (!port) return end(pick('被控电脑没有给这台设备打开 SSH', 'SSH is not turned on for this device on the remote computer'))
+      const socket = tcpConnect({ host: '127.0.0.1', port })
+      this.sockets.set(id, socket)
+      socket.setNoDelay(true)
+      let paused = false
+      socket.on('connect', () => this.post({ t: 'tcp', id, op: 'ok' }))
+      socket.on('data', (chunk: Buffer) => {
+        for (let at = 0; at < chunk.length; at += RELAY_TCP_CHUNK) {
+          const part = chunk.subarray(at, at + RELAY_TCP_CHUNK)
+          this.post({ t: 'tcp', id, op: 'data', d: part.toString('base64') }, part.length)
+        }
+        if (paused || this.load() <= SEND_HIGH_BYTES) return
+        paused = true
+        socket.pause()
+        void this.drained().then(() => {
+          paused = false
+          if (this.sockets.get(id) === socket) socket.resume()
+        })
+      })
+      const finish = (error?: Error): void => {
+        if (this.sockets.get(id) !== socket) return
+        this.sockets.delete(id)
+        end(error ? pick(`连不上本机 sshd：${error.message}`, `Cannot reach the local sshd: ${error.message}`) : undefined)
+      }
+      socket.on('error', (error) => finish(error))
+      socket.on('close', () => finish())
+      return
+    }
+    const socket = this.sockets.get(id)
+    if (!socket) return
+    if (frame.op === 'data' && frame.d) socket.write(Buffer.from(frame.d, 'base64'))
+    else if (frame.op === 'end') {
+      this.sockets.delete(id)
+      socket.end()
+    }
   }
 
   private async handle(text: string): Promise<void> {
@@ -219,6 +281,10 @@ export class TunnelSession {
       return
     }
     if (msg.t === 'req') return void this.request(msg)
+    if (msg.t === 'tcp') {
+      const frame = relayTcpFrame(msg)
+      if (frame) return this.tcp(frame)
+    }
   }
 
   private fail(id: string, status: number, error: string): void {

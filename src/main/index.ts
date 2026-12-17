@@ -90,6 +90,7 @@ import { registerTerminalIpc } from './ipc/terminal-ipc'
 import { listTerminalJobs, onTerminalJobs } from './terminal-jobs'
 import { registerRemoteIpc } from './ipc/remote-ipc'
 import { createRemoteControlWindow, type RemoteControlWindow } from './remote-control-window'
+import { resetRemoteSshTunnels, setRemoteControlSshDir } from './remote-control-ssh-targets'
 import { registerWatchIpc } from './ipc/watch-ipc'
 import { WatchClient } from './watch-client'
 import { registerOfficeIpc } from './ipc/office-ipc'
@@ -2609,6 +2610,10 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
   })
   registerAndroidIpc(ipc, () => win)
 
+  const remoteSshDir = join(app.getPath('userData'), 'remote-control', 'ssh')
+  setRemoteControlSshDir(remoteSshDir)
+  // 上次运行开过的中继隧道入口已经不在了，配置里的端口先换掉
+  void resetRemoteSshTunnels(remoteSshDir)
   registerRemoteIpc(ipc, {
     access: () => remoteAccess,
     ensureStarted: startRemoteServer,
@@ -2617,7 +2622,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
       remoteControl ??= createRemoteControlWindow({
         preloadPath: () => join(__dirname_, '../preload/remote-control.cjs'),
         iconPath: () => trayResources.iconPath(),
-        sshDir: () => join(app.getPath('userData'), 'remote-control', 'ssh'),
+        sshDir: () => remoteSshDir,
         log: (text, level) => appLog(level ?? 'info', 'remote-control', text)
       })
       return remoteControl.open()

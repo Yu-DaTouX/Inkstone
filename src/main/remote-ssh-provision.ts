@@ -16,6 +16,7 @@ import {
   remoteSshAuthorizedLine,
   remoteSshKeyTag,
   remoteSshSourceRange,
+  remoteSshTunnelOnly,
   type RemoteSshDetected,
   type RemoteSshPlan,
   type RemoteSshServiceInfo
@@ -138,7 +139,9 @@ export interface WindowsSetupInput {
 export function windowsSetupScript(input: WindowsSetupInput): string {
   const { plan } = input
   const remoteAddress = remoteNetworkKind(input.host) === 'lan' ? 'LocalSubnet' : remoteSshSourceRange(input.host)
-  if (!remoteAddress) throw new Error('no range')
+  // 只走加密隧道时 sshd 只接本机来的连接，不开防火墙
+  const tunnelOnly = remoteSshTunnelOnly(input.host)
+  if (!remoteAddress && !tunnelOnly) throw new Error('no range')
   const install = plan.install ? opensshInstallBlock('Server') : ''
   return [
     prelude(input.progressFile, input.resultFile),
@@ -151,9 +154,11 @@ export function windowsSetupScript(input: WindowsSetupInput): string {
     "if ($svc.StartType -ne 'Automatic') { Set-Service -Name sshd -StartupType Automatic }",
     'if (-not $r.wasRunning) { Start-Service -Name sshd }',
     plan.keyFileElevated ? ["Step 'key'", keyBlock(plan.keyFile, input.tag, input.line, true), '$r.keyWritten = $true'].join('\n') : '',
-    "Step 'firewall'",
-    `Remove-NetFirewallRule -Name ${psq(INKSTONE_FIREWALL_RULE)} -ErrorAction SilentlyContinue`,
-    `New-NetFirewallRule -Name ${psq(INKSTONE_FIREWALL_RULE)} -DisplayName 'Inkstone SSH' -Direction Inbound -Protocol TCP -LocalPort ${plan.port} -LocalAddress ${psq(input.host)} -RemoteAddress ${psq(remoteAddress)} -Action Allow -Profile Any | Out-Null`,
+    remoteAddress ? [
+      "Step 'firewall'",
+      `Remove-NetFirewallRule -Name ${psq(INKSTONE_FIREWALL_RULE)} -ErrorAction SilentlyContinue`,
+      `New-NetFirewallRule -Name ${psq(INKSTONE_FIREWALL_RULE)} -DisplayName 'Inkstone SSH' -Direction Inbound -Protocol TCP -LocalPort ${plan.port} -LocalAddress ${psq(input.host)} -RemoteAddress ${psq(remoteAddress)} -Action Allow -Profile Any | Out-Null`
+    ].join('\n') : '',
     '$r.ok = $true',
     '} catch { $r.error = $_.Exception.Message }',
     'Done 0'

@@ -175,6 +175,7 @@ export const KNOWN_COMMANDS = new Set([
   'phone.type',
   'phone.key',
   'phone.launch',
+  'remote.ssh',
   'search.query',
   'search.fetch',
   'search.docs',

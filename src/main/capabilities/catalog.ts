@@ -129,6 +129,13 @@ export const BUILTIN_CAPABILITIES: readonly Capability[] = [
     'yan phone --help'
   ),
   builtin(
+    'remote.ssh',
+    '经 SSH 操作另一台电脑',
+    '用户在「控制其他电脑」里连上、且对方给这台设备打开了 SSH 的电脑，可以用 `ssh -F <配置> <别名> "<命令>"` 在那台电脑上跑命令（直连和经中继同一个别名；经中继的要控制窗口连着）。用 `yan remote ssh` 列出可用的电脑、别名和配置路径。',
+    'external-action',
+    'yan remote ssh'
+  ),
+  builtin(
     'operations.status',
     '操作状态查询',
     '传 --id 查最近 50 次内的操作记录，找不到会报错；不传则列出最近操作（默认 10 条，最多 50 条）。',

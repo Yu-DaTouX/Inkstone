@@ -17,7 +17,14 @@ import {
 } from '@shared/relay-crypto'
 import { formatHostFingerprint } from '@shared/host-identity'
 import { pick } from '@shared/ui-lang'
+import { RELAY_TCP_CHUNK, relayTcpFrame } from '@shared/relay-stream'
 import { openTunnelSocket, type TunnelSocket } from './desktop'
+
+export interface RelayTcpHandlers {
+  onOpen(): void
+  onData(bytes: Uint8Array): void
+  onEnd(error?: string): void
+}
 
 const PROTOCOL_VERSION = RELAY_PROTOCOL_VERSION
 const BASE64_WIRE = 1
@@ -297,6 +304,7 @@ export class RelayTunnel {
   private seq = 0
   private generation = 0
   private readonly pending = new Map<string, Pending>()
+  private readonly tcpStreams = new Map<string, RelayTcpHandlers>()
   via: 'direct' | 'relay' | null = null
   /** 直连成功时用的那条地址；SSH 只连这个主机 */
   directUrl: string | null = null
@@ -472,6 +480,44 @@ export class RelayTunnel {
     try { ws?.close() } catch {}
     for (const p of this.pending.values()) p.reject(error)
     this.pending.clear()
+    const streams = [...this.tcpStreams.values()]
+    this.tcpStreams.clear()
+    for (const s of streams) s.onEnd(error.message)
+  }
+
+  /** 经加密隧道连被控电脑本机的 sshd；被控端没给这台设备开 SSH 时立刻结束 */
+  openTcp(handlers: RelayTcpHandlers): { write(bytes: Uint8Array): void; end(): void } {
+    const id = `t${++this.seq}`
+    this.tcpStreams.set(id, handlers)
+    const fail = (error: unknown): void => {
+      if (this.tcpStreams.delete(id)) handlers.onEnd(error instanceof Error ? error.message : String(error))
+    }
+    void this.send({ t: 'tcp', id, op: 'open' }).catch(fail)
+    return {
+      write: (bytes) => {
+        if (!this.tcpStreams.has(id)) return
+        for (let at = 0; at < bytes.length; at += RELAY_TCP_CHUNK) {
+          const d = toB64(bytes.subarray(at, at + RELAY_TCP_CHUNK))
+          void this.send({ t: 'tcp', id, op: 'data', d }).catch(fail)
+        }
+      },
+      end: () => {
+        if (!this.tcpStreams.delete(id)) return
+        void this.send({ t: 'tcp', id, op: 'end' }).catch(() => undefined)
+      }
+    }
+  }
+
+  private tcpFrame(msg: Record<string, unknown>): void {
+    const frame = relayTcpFrame(msg)
+    const handlers = frame && this.tcpStreams.get(frame.id)
+    if (!frame || !handlers) return
+    if (frame.op === 'ok') handlers.onOpen()
+    else if (frame.op === 'data' && frame.d) handlers.onData(fromB64(frame.d))
+    else if (frame.op === 'end') {
+      this.tcpStreams.delete(frame.id)
+      handlers.onEnd(frame.error)
+    }
   }
 
   reset(): void {
@@ -484,6 +530,7 @@ export class RelayTunnel {
   }
 
   private frame(msg: Record<string, unknown>): void {
+    if (msg.t === 'tcp') return this.tcpFrame(msg)
     const id = typeof msg.id === 'string' ? msg.id : ''
     const p = this.pending.get(id)
     if (!p) return

@@ -1,16 +1,21 @@
-import { BrowserWindow, Notification, ipcMain, session, shell, type Session } from 'electron'
+import { BrowserWindow, MessageChannelMain, Notification, ipcMain, session, shell, type Session } from 'electron'
 import { createHash } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
+import { createServer, type Server } from 'node:net'
 import { hostname } from 'node:os'
 import { extname, join, resolve, sep } from 'node:path'
 import { openableExternalUrl } from './external-url'
 import { defaultRemoteWebDir } from './remote-access'
 import { createRemoteControlSockets, type BridgePort } from './remote-control-socket'
 import { createRemoteControlSsh } from './remote-control-ssh'
+import { setRemoteSshTunnelPort, writeRemoteSshConfig } from './remote-control-ssh-targets'
+import { RELAY_TCP_MAX_STREAMS } from '../shared/relay-stream'
 import {
   REMOTE_CONTROL_NOTIFY_CHANNEL,
   REMOTE_CONTROL_SSH_KEY_CHANNEL,
   REMOTE_CONTROL_SSH_OPEN_CHANNEL,
+  REMOTE_CONTROL_SSH_PREPARE_CHANNEL,
+  REMOTE_CONTROL_SSH_STREAM_CHANNEL,
   REMOTE_CONTROL_SSH_INSTALL_CHANNEL,
   REMOTE_CONTROL_TUNNEL_PATH,
   remoteControlSocketUrlAllowed,
@@ -101,7 +106,7 @@ export interface RemoteControlWindowDeps {
   log?: (text: string, level?: 'info' | 'error') => void
 }
 
-/** 直连隧道地址里的主机名；中继地址不算，经中继连不上 SSH */
+/** 直连隧道地址里的主机名；中继地址不算（经中继的 SSH 走加密隧道，不直连对方地址） */
 export function directTunnelHost(raw: unknown): string | null {
   if (!remoteControlSocketUrlAllowed(raw)) return null
   const url = new URL(raw as string)
@@ -119,9 +124,68 @@ export function createRemoteControlWindow(deps: RemoteControlWindowDeps): Remote
   let registered: Session | null = null
   const sockets = createRemoteControlSockets({ log: (text) => deps.log?.(text, 'error') })
   const directHosts = new Set<string>()
+  // 经中继连着的电脑：本机 127.0.0.1 上一个入口，ssh 连进来的每条连接交给网页，网页经加密隧道送到被控端的 sshd
+  const tunnels = new Map<string, { server: Server; port: number; open: number }>()
+  const openTunnel = async (alias: string): Promise<number | null> => {
+    const existing = tunnels.get(alias)
+    if (existing) return existing.port
+    const entry = { server: createServer(), port: 0, open: 0 }
+    entry.server.on('connection', (socket) => {
+      if (!win || win.isDestroyed() || entry.open >= RELAY_TCP_MAX_STREAMS) return void socket.destroy()
+      entry.open += 1
+      const { port1, port2 } = new MessageChannelMain()
+      let done = false
+      const finish = (): void => {
+        if (done) return
+        done = true
+        entry.open -= 1
+        port1.close()
+        socket.destroy()
+      }
+      socket.on('data', (chunk: Buffer) => port1.postMessage({ t: 'data', d: new Uint8Array(chunk) }))
+      socket.on('end', () => {
+        if (!done) port1.postMessage({ t: 'end' })
+      })
+      socket.on('close', finish)
+      socket.on('error', finish)
+      port1.on('message', (event) => {
+        const frame = event.data as { t?: unknown; d?: unknown }
+        if (frame?.t === 'data' && frame.d instanceof Uint8Array) socket.write(frame.d)
+        else if (frame?.t === 'end') socket.end()
+      })
+      port1.on('close', finish)
+      port1.start()
+      win.webContents.postMessage(REMOTE_CONTROL_SSH_STREAM_CHANNEL, { alias }, [port2])
+    })
+    const port = await new Promise<number | null>((resolve) => {
+      entry.server.once('error', () => resolve(null))
+      entry.server.listen(0, '127.0.0.1', () => {
+        const address = entry.server.address()
+        resolve(address && typeof address === 'object' ? address.port : null)
+      })
+    })
+    if (!port) {
+      entry.server.close()
+      return null
+    }
+    entry.port = port
+    tunnels.set(alias, entry)
+    return port
+  }
+  const closeTunnels = (): void => {
+    if (!tunnels.size) return
+    for (const [alias, entry] of tunnels) {
+      entry.server.close()
+      setRemoteSshTunnelPort(alias, null)
+    }
+    tunnels.clear()
+    // 入口关了，配置里对应的端口也换掉，免得连到本机别的程序
+    void writeRemoteSshConfig(deps.sshDir()).catch(() => undefined)
+  }
+
   let ssh: ReturnType<typeof createRemoteControlSsh> | null = null
   const sshOf = (): ReturnType<typeof createRemoteControlSsh> => {
-    ssh ??= createRemoteControlSsh({ dir: deps.sshDir(), allowedHost: (host) => directHosts.has(host) })
+    ssh ??= createRemoteControlSsh({ dir: deps.sshDir(), allowedHost: (host) => directHosts.has(host), openTunnel })
     return ssh
   }
 
@@ -195,6 +259,15 @@ export function createRemoteControlWindow(deps: RemoteControlWindowDeps): Remote
     if (!fromControl(event.sender)) return { ok: false, error: 'forbidden' }
     try {
       return await sshOf().open(target)
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+
+  ipcMain.handle(REMOTE_CONTROL_SSH_PREPARE_CHANNEL, async (event, target: RemoteSshTarget) => {
+    if (!fromControl(event.sender)) return { ok: false, error: 'forbidden' }
+    try {
+      return await sshOf().prepare(target)
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
@@ -279,6 +352,7 @@ export function createRemoteControlWindow(deps: RemoteControlWindowDeps): Remote
       if (win === next) win = null
       sockets.closeAll()
       directHosts.clear()
+      closeTunnels()
     })
     win = next
     void next.loadURL(`${REMOTE_CONTROL_ORIGIN}/index.html`).catch((error: unknown) => {
@@ -294,6 +368,7 @@ export function createRemoteControlWindow(deps: RemoteControlWindowDeps): Remote
       if (win && !win.isDestroyed()) win.destroy()
       win = null
       sockets.closeAll()
+      closeTunnels()
     }
   }
 }

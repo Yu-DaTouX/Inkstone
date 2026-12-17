@@ -93,16 +93,32 @@ export function remoteSshSourceRange(host: string, prefix?: number): string | nu
   return null
 }
 
+/** 被控端只开了中转（远程服务只监听本机或没有直连地址）：SSH 只经加密隧道进来 */
+export function remoteSshTunnelOnly(host: string): boolean {
+  const trimmed = host.trim()
+  return !trimmed || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(trimmed)
+}
+
+/**
+ * 允许用这把钥匙登录的来源：直连的虚拟网段，加上本机——经加密隧道来的连接由被控端的砚从本机转给 sshd，
+ * 隧道两端已经互相核对过身份。认不出网段、又不是只走隧道时不限来源（设置页会提示）
+ */
+export function remoteSshAllowedSources(host: string, prefix?: number): string | null {
+  const range = remoteSshSourceRange(host, prefix)
+  if (range) return `${range},127.0.0.1`
+  return remoteSshTunnelOnly(host) ? '127.0.0.1' : null
+}
+
 /**
  * 授权文件里的一行：restrict 关掉端口转发、代理转发、X11 等，再单独放开交互终端（pty）；
- * from= 只让虚拟网段里的机器用这把钥匙。结尾是设备标记，方便以后删
+ * from= 限定来源。结尾是设备标记，方便以后删
  */
 export function remoteSshAuthorizedLine(input: { publicKey: string; deviceId: string; host: string; prefix?: number }): string | null {
   const key = parseSshEd25519PublicKey(input.publicKey)
   const tag = remoteSshKeyTag(input.deviceId)
   if (!key || !tag) return null
-  const range = remoteSshSourceRange(input.host, input.prefix)
-  return `restrict,pty${range ? `,from="${range}"` : ''} ${key} ${tag}`
+  const sources = remoteSshAllowedSources(input.host, input.prefix)
+  return `restrict,pty${sources ? `,from="${sources}"` : ''} ${key} ${tag}`
 }
 
 export type RemoteSshPlatform = 'windows' | 'mac' | 'linux'
@@ -166,7 +182,7 @@ export function remoteSshSetup(input: { platform: RemoteSshPlatform; publicKey: 
           ].join('\n')
         : null,
       remove,
-      limitedToNetwork: !!range
+      limitedToNetwork: !!remoteSshAllowedSources(input.host, input.prefix)
     }
   }
   return {
@@ -180,7 +196,7 @@ export function remoteSshSetup(input: { platform: RemoteSshPlatform; publicKey: 
     ].join(' && '),
     firewall: null,
     remove,
-    limitedToNetwork: !!range
+    limitedToNetwork: !!remoteSshAllowedSources(input.host, input.prefix)
   }
 }
 
@@ -315,7 +331,7 @@ export interface RemoteSshPlan {
 
 /** 按检测结果定方案；Cygwin、Git 的 sshd 和关掉公钥登录的配置不自动改，交给用户手动 */
 export function planWindowsSsh(detected: RemoteSshDetected, host: string): { ok: true; plan: RemoteSshPlan } | { ok: false; reason: RemoteSshManualReason } {
-  if (!remoteSshSourceRange(host)) return { ok: false, reason: 'no-range' }
+  if (!remoteSshAllowedSources(host)) return { ok: false, reason: 'no-range' }
   const kind = detected.service ? sshServiceKind(detected.service.path) : null
   if (kind && kind !== 'capability' && kind !== 'win32-openssh') return { ok: false, reason: 'foreign-sshd' }
   const config = parseSshdConfig(detected.configText)
@@ -336,7 +352,7 @@ export function planWindowsSsh(detected: RemoteSshDetected, host: string): { ok:
       port: config.port,
       keyFile,
       keyFileElevated: keyFile.toLowerCase().startsWith(`${programData}\\`),
-      listenWarning: listen.length > 0 && !listen.some((a) => a === host.trim() || a === '0.0.0.0' || a === '::')
+      listenWarning: listen.length > 0 && !listen.some((a) => a === (remoteSshTunnelOnly(host) ? '127.0.0.1' : host.trim()) || a === '0.0.0.0' || a === '::')
     }
   }
 }

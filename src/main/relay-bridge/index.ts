@@ -23,6 +23,8 @@ export interface RelayBridgeStatus {
 
 export interface RelayBridgeOptions {
   target(): TunnelTarget | null
+  /** 经隧道连本机 sshd：按隧道身份查对应的设备是否开了 SSH，开了给 sshd 端口 */
+  sshPort?(clientId: string): Promise<number | null>
   startYanPairing(): { code: string; expiresAt: number }
   log?(text: string, level?: 'info' | 'error'): void
   WebSocket?: WsCtor
@@ -104,6 +106,7 @@ export class RelayBridge {
       hostKey,
       authenticate: (key, name, pair, kind) => this.store.authenticate(key, name, pair, kind),
       target: () => this.opts.target(),
+      sshPort: (client) => this.opts.sshPort?.(client.id) ?? Promise.resolve(null),
       onOpen: (s) => this.sessions.add(s),
       onClose: (s) => this.sessions.delete(s),
       log: (text) => this.opts.log?.(text)
@@ -218,6 +221,11 @@ export class RelayBridge {
     const base = webBaseUrl?.trim()
     const link = base ? `${base.replace(/#.*$/, '')}#p=${encoded}` : `yan://relay#p=${encoded}`
     return { link, expiresAt: Math.min(relay.expiresAt, yan.expiresAt) }
+  }
+
+  /** 被控端关掉某台设备的 SSH 后，断开它经隧道开着的 SSH 连接 */
+  closeSshStreams(clientId: string): void {
+    for (const s of this.sessions) if (s.client?.id === clientId) s.closeStreams()
   }
 
   async revoke(id: string): Promise<boolean> {

@@ -32,16 +32,41 @@ export interface RemoteDesktopSocket {
   close(code?: number, reason?: string): void
 }
 
-/** 打开 SSH 终端的目标：主机是本窗口连隧道用的地址，账号、端口、主机公钥来自被控端 */
+export const REMOTE_CONTROL_SSH_PREPARE_CHANNEL = 'yan:remote-control:sshPrepare'
+export const REMOTE_CONTROL_SSH_STREAM_CHANNEL = 'yan:remote-control:sshStream'
+
+/**
+ * SSH 目标：host 是本窗口直连隧道用的地址，经中继连着时为空（走加密隧道）；
+ * 账号、端口、主机公钥来自被控端，computer 和 hostKey（被控端主机身份）用来起固定别名
+ */
 export interface RemoteSshTarget {
   host: string
   user: string
   port: number
   hostKeys: string[]
+  computer: string
+  hostKey: string
+}
+
+export interface RemoteSshPrepareResult {
+  ok: boolean
+  /** agent 和终端都用：ssh -F <config> <alias> */
+  alias?: string
+  error?: string
+}
+
+/** 主机进程交给网页的一条 SSH 字节流：网页把它接到加密隧道里，被控端再接到本机 sshd */
+export interface RemoteDesktopSshStream {
+  alias: string
+  send(bytes: Uint8Array): void
+  end(): void
+  /** 经 contextBridge 传过来的是副本，回调只能这样交进去 */
+  listen(onData: (bytes: Uint8Array) => void, onEnd: () => void): void
 }
 
 export interface RemoteSshOpenResult {
   ok: boolean
+  alias?: string
   /** no-client：Windows 上没有 OpenSSH 客户端，可以一键装 */
   code?: 'no-client'
   /** 没能自动打开时给用户复制的命令 */
@@ -65,6 +90,10 @@ export interface RemoteDesktopBridge {
   /** 控制端的 SSH 公钥，交给被控端；被控端要自己打开开关才有用 */
   sshPublicKey(): Promise<string>
   openSsh(target: RemoteSshTarget): Promise<RemoteSshOpenResult>
+  /** 登记这台电脑，给它一个固定别名；经中继连着时同时在本机开隧道入口 */
+  prepareSsh?(target: RemoteSshTarget): Promise<RemoteSshPrepareResult>
+  /** 有程序连上本机隧道入口时，主进程交来一条字节流 */
+  onSshStream?(handler: (stream: RemoteDesktopSshStream) => void): void
   /** Windows：经一次管理员确认装 OpenSSH 客户端 */
   installSshClient(): Promise<RemoteSshClientInstallResult>
 }
