@@ -19,7 +19,7 @@ import { homedir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { builtinModules } from 'node:module'
 import { randomUUID } from 'node:crypto'
-import { selectedPiRuntime } from './lib/pi-runtime-location.mjs'
+import { selectedPiRuntime, submodulePiPackage } from './lib/pi-runtime-location.mjs'
 import { comparePiVersions, requirePiUpgrade } from './lib/pi-upgrade-policy.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -52,6 +52,12 @@ function findPiRoot() {
     const hit = push(process.env.YAN_PI_SRC) ?? push(join(process.env.YAN_PI_SRC, 'packages', 'coding-agent'))
     if (hit) return { root: hit, tried }
     throw new Error(`YAN_PI_SRC 指向的目录里没有 dist/bundle/cli.js：${process.env.YAN_PI_SRC}`)
+  }
+
+  const submodule = submodulePiPackage(root)
+  if (submodule) {
+    if (push(submodule)) return { root: submodule, tried }
+    throw new Error(`子模块 vendor/pi 还没构建：先在 vendor/pi 里运行 npm ci 与 npm run build，或用 npm run bump:pi`)
   }
 
   const roots = []

@@ -1,6 +1,6 @@
 # Inkstone（砚）· AI 协作约定
 
-个人全能 Agent 桌面端（Windows 实施与验收），远程移动端改用 Web/PWA，模型循环由独立 RPC 子进程 pi fork（`Yu-DaTouX/pi` `main`）提供。`yan`、`YAN_*`、CLI 与数据目录标识按兼容约定维护；长期取舍见 `.local-docs/DECISIONS.md`，现状见 `.local-docs/STATUS.md`，本机目录见 `.local-docs/README.md`。
+个人全能 Agent 桌面端（Windows 实施与验收），远程移动端改用 Web/PWA，模型循环由独立 RPC 子进程 pi fork 提供。`yan`、`YAN_*`、CLI 与数据目录标识按兼容约定维护；长期取舍见 `.local-docs/DECISIONS.md`，现状见 `.local-docs/STATUS.md`，本机目录见 `.local-docs/README.md`。
 
 ## 开工与边界
 
@@ -12,6 +12,7 @@
 ## 硬规则
 
 - 未经授权不提交、推送、打包、发布，不关/重启用户窗口。提交逐文件暂存（不用 `git add .`），中文说明、不加 `Co-Authored-By`；涉及 pi 须区分上游、随包扩展与宿主适配，写明版本与验证。
+- pi fork 是子模块 `vendor/pi`（先 `git submodule update --init vendor/pi`），打包用其提交；改 pi 先推到 fork，再 `npm run bump:pi`。
 - 改完跑同前缀单测（`npm run test:unit -- <前缀>`）与 `npm run typecheck`，界面改动补跑场景，交付写明命令与结果（完整 `test:unit` 依赖 `npm run build`，`test:live` 不自动构建）。先问再跑：`npm run check`、完整 `test:unit`、多场景 `test:live`、发行包验收及任何调用真实模型的场景（先确认模型与额度）。
 - 不替无关改动跑测试，既有失败只记现象与命令。不用 reset/checkout/clean/stash/删除处理无关修改；不删 `.local-docs/` 与既有证据，不强推改写历史。
 - 本机真实用户数据（`~/.pi/agent` 等）只读，手动验证用独立 `YAN_*` 目录或副本（升级测试用 `YAN_UPGRADE_SOURCE`）。

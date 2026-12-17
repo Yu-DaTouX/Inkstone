@@ -5,7 +5,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
 import { delimiter } from 'node:path'
-import { selectedPiRuntime } from './lib/pi-runtime-location.mjs'
+import { selectedPiRuntime, submodulePiPackage } from './lib/pi-runtime-location.mjs'
 import { requirePiUpgrade } from './lib/pi-upgrade-policy.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -37,6 +37,10 @@ function findSourceRoot() {
   const candidates = []
   if (process.env.YAN_PI_SRC) {
     candidates.push(process.env.YAN_PI_SRC, join(process.env.YAN_PI_SRC, 'packages', 'coding-agent'))
+  } else {
+    // 子模块已检出时只认它，没构建也不回退到全局安装的上游 pi
+    const submodule = submodulePiPackage(root)
+    if (submodule) return existsSync(join(submodule, 'dist', 'bundle', 'cli.js')) ? submodule : null
   }
   if (process.env.APPDATA) candidates.push(join(process.env.APPDATA, 'npm', 'node_modules', PKG))
   candidates.push(join(homedir(), '.npm-global', 'lib', 'node_modules', PKG))
@@ -56,6 +60,7 @@ function findSourceRoot() {
 function repairHints() {
   log('')
   log('修复清单（按顺序试）：')
+  log('  0. 用子模块 vendor/pi：git submodule update --init vendor/pi，再 npm run bump:pi')
   log('  1. 确认源 pi 完整：npm i -g @earendil-works/pi-coding-agent@latest')
   log('  2. 依赖闭包缺包时，在 pi 自己的目录补装：')
   log('     npm i -g typebox undici @silvia-odwyer/photon-node jiti   （pi 1.2.0 之前的版本另需 @earendil-works/chord）')

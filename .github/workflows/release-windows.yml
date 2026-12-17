@@ -31,10 +31,6 @@ jobs:
       contents: write
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
-    env:
-      PI_VERSION: '1.10.0'
-      PI_FORK_REPO: 'Yu-DaTouX/pi'
-      PI_FORK_REF: '9675a9ecddd9e792f07a219bdaed86ea402c4bed'
     defaults:
       run:
         shell: bash
@@ -71,16 +67,12 @@ jobs:
       - name: Bundle pi runtime
         env:
           HUSKY: '0'
+        # pi fork 的版本由子模块 vendor/pi 记录的提交决定；升级用 npm run bump:pi
         run: |
-          pi_dir="$RUNNER_TEMP/pi-src"
-          rm -rf "$pi_dir"
-          git init "$pi_dir"
-          git -C "$pi_dir" remote add origin "https://github.com/${PI_FORK_REPO}.git"
-          git -C "$pi_dir" fetch --depth 1 origin "$PI_FORK_REF"
-          git -C "$pi_dir" checkout --detach FETCH_HEAD
-          npm --prefix "$pi_dir" ci
-          (cd "$pi_dir" && npm run build)
-          YAN_PI_SRC="$pi_dir" npm run vendor:pi
+          git -c core.longpaths=true submodule update --init --depth 1 vendor/pi
+          npm --prefix vendor/pi ci
+          (cd vendor/pi && npm run build)
+          npm run vendor:pi
 
       - run: npm run vendor:search-tools
 

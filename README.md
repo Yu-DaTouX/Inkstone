@@ -58,16 +58,19 @@ Windows 安装包未签名，可能出现「未知发布者」提示，请从本
 
 技术栈：Electron、React、TypeScript；移动端为跨平台 Web / PWA（`src/web-remote/`）。
 
-准备 Git、Node.js（建议 24）和 npm，并先克隆并构建 [`Yu-DaTouX/pi`](https://github.com/Yu-DaTouX/pi) 的 `main` 分支（`YAN_PI_SRC` 指向该仓库目录），然后在 PowerShell 中执行：
+准备 Git、Node.js（建议 24）和 npm。pi fork 以子模块 `vendor/pi` 接入，固定在发布用的提交，在 PowerShell 中执行：
 
 ```powershell
-git clone https://github.com/Yu-DaTouX/Inkstone.git
+git clone --recurse-submodules https://github.com/Yu-DaTouX/Inkstone.git
 cd Inkstone
 npm install
-$env:YAN_PI_SRC = "<本地 pi fork 路径>"
+npm --prefix vendor/pi ci
+npm --prefix vendor/pi run build
 npm run vendor:pi
 npm run launch
 ```
+
+已克隆的仓库先运行 `git submodule update --init vendor/pi`。升级 pi：先把改动提交并推到 fork，再运行 `npm run bump:pi [提交或分支]`（默认 fork 的 `origin/main`），它会切换子模块、构建、同步运行时与模型表并跑兼容测试，之后提交子模块指针。临时调试其他 pi 目录仍可设 `YAN_PI_SRC`。
 
 已有工作区可直接运行 `npm run launch` 或双击 `启动-砚.cmd`（开发模式为 `npm run launch:dev` / `开发-砚.cmd`）。
 

@@ -224,7 +224,7 @@ async function runUpgradeCatalogTests() {
     let upgrade = await readFile(resolve('scripts/upgrade-pi.mjs'), 'utf8')
     for (const [original, replacement] of [
       ["import { spawnSync } from 'node:child_process'", "import { spawnSync } from './upgrade-fixture.mjs'"],
-      ["import { selectedPiRuntime } from './lib/pi-runtime-location.mjs'", "import { selectedPiRuntime } from './upgrade-fixture.mjs'"],
+      ["import { selectedPiRuntime, submodulePiPackage } from './lib/pi-runtime-location.mjs'", "import { selectedPiRuntime, submodulePiPackage } from './upgrade-fixture.mjs'"],
       ["import { requirePiUpgrade } from './lib/pi-upgrade-policy.mjs'", "import { requirePiUpgrade } from './upgrade-fixture.mjs'"]
     ]) {
       assert(upgrade.includes(original), `fixture import not found: ${original}`)
@@ -238,6 +238,7 @@ import { fileURLToPath } from 'node:url'
 const scripts = dirname(fileURLToPath(import.meta.url))
 let calls = 0
 export const selectedPiRuntime = (runtimeRoot) => runtimeRoot
+export const submodulePiPackage = () => null
 export const requirePiUpgrade = () => {}
 export function spawnSync(command, args) {
   assert.equal(command, process.execPath)

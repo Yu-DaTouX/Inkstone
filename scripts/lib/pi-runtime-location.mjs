@@ -12,6 +12,12 @@ export function selectedPiRuntime(root) {
   return join(root, generation)
 }
 
+// 子模块 vendor/pi 已检出时返回其中 coding-agent 包的目录（未必已构建）；未检出返回 null
+export function submodulePiPackage(appRoot) {
+  const dir = join(appRoot, 'vendor', 'pi', 'packages', 'coding-agent')
+  return existsSync(join(dir, 'package.json')) ? dir : null
+}
+
 export function bundledPiRuntimeForTest(label, root = resolve(process.env.YAN_TEST_PI_RUNTIME_ROOT ?? 'resources/pi-runtime')) {
   const dir = selectedPiRuntime(root)
   if (existsSync(join(dir, 'dist', 'bundle', 'cli.js'))) return dir
