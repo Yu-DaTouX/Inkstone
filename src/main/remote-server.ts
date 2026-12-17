@@ -21,7 +21,7 @@ import {
   type RemotePendingQuestion,
   type RemoteQueueOp
 } from '../shared/remote-protocol'
-import type { RemoteHumanApproval, RemoteImageInput, RemoteWebPushSubscription } from '../shared/remote-protocol'
+import type { RemoteHumanApproval, RemoteImageInput, RemoteSshInfo, RemoteWebPushSubscription } from '../shared/remote-protocol'
 import type { RemoteDeviceStore } from './remote-devices'
 import { isRecord, remoteAction, validSessionId, type ActionContext } from './remote-actions'
 import { WATCH_EVENT_BUFFER, WATCH_HISTORY_LIMIT, WATCH_MAX_VIEWERS, watchMessage, watchSessionState, type WatchEventChannel } from '../shared/session-watch'
@@ -86,6 +86,8 @@ export interface RemoteServerHandlers {
   pushVapidKey?(): Promise<RemoteOperationResult>
   pushSubscribe?(deviceId: string, subscription: RemoteWebPushSubscription): Promise<RemoteOperationResult>
   pushUnsubscribe?(deviceId: string, endpoint?: string): Promise<RemoteOperationResult>
+  /** 只对被控端打开了 SSH 开关的设备调用 */
+  sshInfo?(): Promise<RemoteSshInfo | null>
 }
 
 
@@ -102,6 +104,8 @@ export interface RemoteServerOptions {
   relayClientPaired?: (clientId: string) => void | Promise<void>
   relayClientRevoked?: (clientId: string) => void | Promise<void>
   viewersChanged?: (sessionId: string) => void
+  /** 设备表里有设备自己改的东西（比如交了 SSH 公钥），让设置页刷新 */
+  devicesChanged?: () => void
   // 新旁观者第一次凭共享邀请拿令牌前，先在电脑上问人；拒绝、超时或出错都不放行
   approveViewer?: (request: { sessionId: string; deviceName: string }) => Promise<boolean>
 }
@@ -865,10 +869,23 @@ export class RemoteServer {
     const ctx: ActionContext = {
       handlers: this.options.handlers,
       device: caller.device,
-      info: () => ({ ok: true, data: { apiVersion: REMOTE_API_VERSION, device: caller.device, computer: { name: hostname() } } }),
+      info: async () => {
+        const ssh = caller.device?.ssh && caller.device.kind !== 'viewer' ? await this.options.handlers.sshInfo?.().catch(() => null) : null
+        return { ok: true, data: { apiVersion: REMOTE_API_VERSION, device: caller.device, computer: { name: hostname() }, ...(ssh ? { ssh } : {}) } }
+      },
       renameDevice: async (deviceName) => {
         const device = caller.device && await this.options.devices?.renameDevice(caller.device.id, deviceName)
         return device ? { ok: true, data: device } : { ok: false, status: 404, error: pick('设备已撤销', 'Device revoked') }
+      },
+      setSshKey: async (publicKey) => {
+        const device = caller.device
+        if (!device || device.kind === 'viewer' || !this.options.devices) return { ok: false, status: 403, error: pick('这个操作需要配对的设备', 'This action requires a paired device') }
+        const saved = await this.options.devices.setSshKey(device.id, publicKey)
+        if (!saved.ok) return saved.error === 'invalid_key'
+          ? { ok: false, status: 400, error: pick('SSH 公钥无效', 'Invalid SSH public key') }
+          : { ok: false, status: 404, error: pick('设备已撤销', 'Device revoked') }
+        if (saved.changed) this.options.devicesChanged?.()
+        return { ok: true, data: { changed: saved.changed } }
       },
       revokeSelf: async () => {
         const device = caller.device

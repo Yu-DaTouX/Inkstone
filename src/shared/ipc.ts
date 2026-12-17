@@ -1914,6 +1914,10 @@ export interface YanBridge {
     cancelPairing(): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     revoke(deviceId: string): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     forget(deviceId: string): Promise<import('./remote-protocol').RemoteAccessStatus | null>
+    /** 配对设备的「SSH 完全控制」附加开关；只改砚记的开关，系统里的 sshd 和授权文件由用户自己动 */
+    setSsh(deviceId: string, on: boolean): Promise<import('./remote-protocol').RemoteAccessStatus | null>
+    /** 一键配置或清理失败后重试 */
+    sshRetry(deviceId: string): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     relayPair(): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     relayCancel(): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     relayRevoke(id: string): Promise<import('./remote-protocol').RemoteAccessStatus | null>

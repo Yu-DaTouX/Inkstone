@@ -2,13 +2,17 @@ import { contextBridge, ipcRenderer } from 'electron'
 import {
   REMOTE_CONTROL_NOTIFY_CHANNEL,
   REMOTE_CONTROL_SOCKET_CHANNEL,
+  REMOTE_CONTROL_SSH_KEY_CHANNEL,
+  REMOTE_CONTROL_SSH_OPEN_CHANNEL,
+  REMOTE_CONTROL_SSH_INSTALL_CHANNEL,
   type RemoteControlPortFrame,
+  type RemoteSshClientInstallResult,
   type RemoteDesktopBridge,
   type RemoteDesktopSocket,
   type RemoteDesktopSocketHandlers
 } from '../shared/remote-control'
 
-// 「控制其他电脑」窗口专用的预加载：只给网页版两样东西，开隧道和弹系统通知，别的主进程接口一个都不给
+// 「控制其他电脑」窗口专用的预加载：只给网页版开隧道、弹系统通知、交 SSH 公钥和开 SSH 终端，别的主进程接口一个都不给
 
 const DEVICE_FLAG = '--yan-remote-device='
 
@@ -66,7 +70,15 @@ const bridge: RemoteDesktopBridge = {
   openSocket,
   notify(title: string, body: string) {
     ipcRenderer.send(REMOTE_CONTROL_NOTIFY_CHANNEL, { title: String(title ?? ''), body: String(body ?? '') })
-  }
+  },
+  installSshClient: () => ipcRenderer.invoke(REMOTE_CONTROL_SSH_INSTALL_CHANNEL) as Promise<RemoteSshClientInstallResult>,
+  sshPublicKey: () => ipcRenderer.invoke(REMOTE_CONTROL_SSH_KEY_CHANNEL) as Promise<string>,
+  openSsh: (target) => ipcRenderer.invoke(REMOTE_CONTROL_SSH_OPEN_CHANNEL, {
+    host: String(target?.host ?? ''),
+    user: String(target?.user ?? ''),
+    port: Number(target?.port),
+    hostKeys: Array.isArray(target?.hostKeys) ? target.hostKeys.map(String).slice(0, 6) : []
+  })
 }
 
 contextBridge.exposeInMainWorld('inkstoneDesktop', bridge)

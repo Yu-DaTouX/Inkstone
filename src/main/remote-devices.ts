@@ -7,6 +7,7 @@ import {
   type RemoteDeviceRecord,
   type RemoteDeviceSummary
 } from '../shared/remote-protocol'
+import { parseSshEd25519PublicKey } from '../shared/remote-ssh'
 
 interface StoredDevice extends RemoteDeviceRecord {
   tokenHash: string
@@ -91,7 +92,7 @@ export class RemoteDeviceStore {
           if (document.version !== 1 || !Array.isArray(document.devices)) throw new SyntaxError('设备表格式无效')
           return document.devices
             .filter((device) => typeof device?.id === 'string' && (device.kind === undefined || device.kind === 'phone') && typeof device.tokenHash === 'string' && /^[0-9a-f]{64}$/.test(device.tokenHash))
-            .map((device) => ({ ...device, name: cleanName(device.name) }))
+            .map((device) => normalizeSsh({ ...device, name: cleanName(device.name) }))
         } catch (error) {
           await copyFile(this.file, `${this.file}.corrupt-${createHash('sha256').update(text).digest('hex').slice(0, 16)}`).catch(() => undefined)
           throw error
@@ -277,7 +278,7 @@ export class RemoteDeviceStore {
       const device = devices.find((item) => item.id === id && item.revokedAt === null)
       if (!device) return false
       const now = this.now()
-      const next = devices.map((item) => (item.id === id ? { ...item, revokedAt: now } : item))
+      const next = devices.map((item) => (item.id === id ? { ...item, revokedAt: now, ssh: false } : item))
       await this.save(next)
       this.devices = next
       return true
@@ -297,6 +298,35 @@ export class RemoteDeviceStore {
     })
   }
 
+  /** 控制端交来的公钥；换了钥匙就把 SSH 开关关掉，旧钥匙那行要用户自己删 */
+  async setSshKey(id: string, publicKey: unknown): Promise<{ ok: true; changed: boolean } | { ok: false; error: 'invalid_key' | 'not_found' }> {
+    const key = parseSshEd25519PublicKey(publicKey)
+    if (!key) return { ok: false, error: 'invalid_key' }
+    return this.enqueue(async () => {
+      const devices = await this.load()
+      const device = devices.find((item) => item.id === id && item.revokedAt === null && item.kind !== 'viewer')
+      if (!device) return { ok: false, error: 'not_found' }
+      if (device.sshPublicKey === key) return { ok: true, changed: false }
+      const next = devices.map((item) => (item.id === id ? { ...item, sshPublicKey: key, ssh: false } : item))
+      await this.save(next)
+      this.devices = next
+      return { ok: true, changed: true }
+    })
+  }
+
+  /** SSH 完全控制开关：只在被控端设置里调用；设备得有公钥、没被吊销 */
+  async setSsh(id: string, on: boolean): Promise<boolean> {
+    return this.enqueue(async () => {
+      const devices = await this.load()
+      const device = devices.find((item) => item.id === id && item.revokedAt === null)
+      if (!device || (on && !device.sshPublicKey)) return false
+      const next = devices.map((item) => (item.id === id ? { ...item, ssh: on } : item))
+      await this.save(next)
+      this.devices = next
+      return true
+    })
+  }
+
   async forget(id: string): Promise<boolean> {
     return this.enqueue(async () => {
       const devices = await this.load()
@@ -310,7 +340,13 @@ export class RemoteDeviceStore {
   }
 }
 
+function normalizeSsh(device: StoredDevice): StoredDevice {
+  const { sshPublicKey, ssh, ...rest } = device
+  const key = sshPublicKey === undefined ? null : parseSshEd25519PublicKey(sshPublicKey)
+  return key ? { ...rest, sshPublicKey: key, ssh: ssh === true && rest.revokedAt === null } : rest
+}
+
 function summaryOf(device: StoredDevice): RemoteDeviceSummary {
   if (device.kind === 'viewer') return { id: device.id, name: device.name, kind: 'viewer', createdAt: device.createdAt, lastSeenAt: device.lastSeenAt, ...(device.watchSessionId ? { watchSessionId: device.watchSessionId } : {}) }
-  return { id: device.id, name: device.name, kind: 'phone', createdAt: device.createdAt, lastSeenAt: device.lastSeenAt, ...(device.tunnelClientId ? { tunnelClientId: device.tunnelClientId } : {}) }
+  return { id: device.id, name: device.name, kind: 'phone', createdAt: device.createdAt, lastSeenAt: device.lastSeenAt, ...(device.tunnelClientId ? { tunnelClientId: device.tunnelClientId } : {}), ...(device.ssh ? { ssh: true } : {}) }
 }

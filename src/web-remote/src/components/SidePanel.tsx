@@ -1,6 +1,7 @@
 import { useEffect, useState, type PointerEvent, type ReactElement } from 'react'
 import type { RemoteArtifact, RemoteInsight, RemoteJob, RemoteQuota, RemoteUsage, RemoteWorkflow } from '@shared/remote-protocol'
 import type { Connection, RemoteClient, SubagentItem, RemoteBranch } from '../api/client'
+import { SshSection } from './SshSection'
 import { disableWebPush, enableWebPush, getPushSupportState, type PushSupportState } from '../api/push'
 import type { SidebarLayoutPref, ThemePref } from '../api/storage'
 import { BellIcon, CloseIcon, HalfSplitIcon, MaximizeIcon, RefreshIcon } from './Icons'
@@ -532,6 +533,8 @@ export function SidePanel({
                 {pushState === 'subscribed' ? '关闭后台提醒' : '开启后台提醒'}
               </button>
             </div>
+
+            <SshSection client={client} />
 
             <div className="v3w-section">
               <div className="v3w-section-head">已连接的电脑</div>

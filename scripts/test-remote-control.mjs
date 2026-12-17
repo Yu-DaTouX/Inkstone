@@ -21,7 +21,7 @@ const electronStub = testModulePlugin('electron-stub', {
       "export const app = { getPath: () => process.env.TEMP || '.', getAppPath: () => '.', isPackaged: false, on() {} }",
       'export const BrowserWindow = class {}',
       'export const Notification = class { static isSupported() { return false } }',
-      'export const ipcMain = { on() {} }',
+      'export const ipcMain = { on() {}, handle() {} }',
       'export const session = { fromPartition() { return {} } }',
       'export const shell = { openExternal() {} }',
       'export const ipcRenderer = globalThis.__remoteControlIpc',
@@ -117,7 +117,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
     process.env.YAN_REMOTE_ENABLE = '1'
     process.env.YAN_REMOTE_HOST = '127.0.0.2'
     process.env.YAN_REMOTE_PORT = String(port)
-    const access = new S.RemoteAccess(dataDir, handlers, () => undefined, { staticDir })
+    // SSH 一键配置在测试里一律按非 Windows 走，绝不在跑测试的电脑上弹管理员确认
+    const access = new S.RemoteAccess(dataDir, handlers, () => undefined, { staticDir, ssh: { platform: 'linux' } })
     const sockets = S.createRemoteControlSockets()
     const notices = []
     globalThis.__remoteControlIpc = {
@@ -175,6 +176,25 @@ await runSuite(import.meta.url, async (ok, compile) => {
       ok(pending.questions?.[0]?.id === 'q1', '被控端的审批出现在控制端')
       await client.answer('q1', { confirmed: false })
       ok(answers.some((a) => a.id === 'q1' && a.answer.confirmed === false), '控制端的审批答复回到被控端')
+
+      // SSH 附加开关：控制端交公钥，被控端打开开关前 info 不带 SSH 目标
+      const { generateKeyPairSync } = await import('node:crypto')
+      const x = Buffer.from(generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x, 'base64url')
+      const sshStr = (b) => { const l = Buffer.alloc(4); l.writeUInt32BE(b.length); return Buffer.concat([l, b]) }
+      const sshKey = `ssh-ed25519 ${Buffer.concat([sshStr(Buffer.from('ssh-ed25519')), sshStr(x)]).toString('base64')}`
+      let badKey = false
+      try { await client.uploadSshKey('ssh-rsa AAAA') } catch { badKey = true }
+      ok(badKey, '被控端拒绝不合法的 SSH 公钥')
+      await client.uploadSshKey(sshKey)
+      ok((await access.status()).devices.find((d) => d.id === conn.deviceId)?.ssh !== true, '交了公钥 SSH 仍是关的')
+      ok(!(await client.info()).ssh, '被控端没打开开关时 info 不带 SSH 目标')
+      ok(await access.setDeviceSsh(conn.deviceId, true), '被控端在设置里打开这台设备的 SSH')
+      const withSsh = await client.info()
+      ok(withSsh.ssh?.port === 22 && typeof withSsh.ssh.user === 'string' && Array.isArray(withSsh.ssh.hostKeys), '打开后 info 带出 SSH 用户名、端口和主机公钥')
+      ok((await access.status()).devices.find((d) => d.id === conn.deviceId)?.ssh === true, '被控端设备列表显示 SSH 已开')
+      await access.sshSetup.idle()
+      const sshStatus = (await access.status()).ssh
+      ok(sshStatus?.auto === false && sshStatus.jobs.find((j) => j.deviceId === conn.deviceId)?.reason === 'unsupported', '非 Windows 打开开关后提示手动配置，不提权')
 
       W.RelayTunnel.closeAll()
       await new Promise((r) => setTimeout(r, 100))

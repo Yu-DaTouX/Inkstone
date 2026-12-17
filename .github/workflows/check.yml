@@ -61,3 +61,4 @@ jobs:
           node scripts/test-remote-web-static.mjs
           node scripts/test-remote-web-tunnel.mjs
           node scripts/test-remote-web-approval-question.mjs
+          node scripts/test-remote-ssh.mjs

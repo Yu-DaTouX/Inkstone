@@ -5,7 +5,8 @@ import {
   type RemoteAccessSettings,
   type RemoteAccessStatus,
   type RemoteDeviceRecord,
-  type RemoteRelayClient
+  type RemoteRelayClient,
+  type RemoteSshStatus
 } from '../../../../../shared/remote-protocol'
 import { pairInviteAddress, pairInviteLink } from '../../../../../shared/pair-invite'
 import { useStore } from '../../../state/store'
@@ -18,6 +19,7 @@ import { settingsText } from '../settings-text'
 import { PairingPanel, RelayPairingPanel, RelayRows, relaySettingsOf } from './RelaySettings'
 import { ConfirmProvider, useConfirm } from '../capabilities/confirm'
 import { remoteFirewallCommand } from '../../../../../shared/remote-control'
+import { DeviceSsh, sshPlatformOf } from './DeviceSsh'
 
 type BindMode = 'tailscale' | 'radmin' | 'lan' | 'loopback'
 
@@ -39,6 +41,7 @@ interface PairedEntry {
   revokedAt: number | null
   revoke: () => void
   forget: () => void
+  device?: RemoteDeviceRecord
 }
 
 export interface DeviceListProps {
@@ -51,6 +54,11 @@ export interface DeviceListProps {
   onForget: (id: string) => void
   onRelayRevoke?: (id: string) => void
   onRelayForget?: (id: string) => void
+  /** 被控端监听的地址，用来给 SSH 授权行和防火墙规则限定网段 */
+  sshHost?: string
+  ssh?: RemoteSshStatus
+  onSsh?: (id: string, on: boolean) => void
+  onSshRetry?: (id: string) => void
 }
 
 export function DeviceList({
@@ -62,8 +70,13 @@ export function DeviceList({
   onRevoke,
   onForget,
   onRelayRevoke,
-  onRelayForget
+  onRelayForget,
+  sshHost = '',
+  ssh,
+  onSsh,
+  onSshRetry
 }: DeviceListProps): ReactElement {
+  const sshPlatform = sshPlatformOf(typeof navigator === 'undefined' ? '' : navigator.userAgent)
   const local = devicesDataText(lang === 'en-US' ? 'en-US' : 'zh-CN')
   const tunnelOf = new Map(relayClients.map((client) => [client.id, client]))
   const linked = new Set(devices.map((device) => device.tunnelClientId).filter((id): id is string => !!id && tunnelOf.has(id)))
@@ -85,7 +98,8 @@ export function DeviceList({
         forget: () => {
           onForget(device.id)
           if (tunnel) onRelayForget?.(tunnel.id)
-        }
+        },
+        device
       }
     }),
     ...relayClients.filter((client) => !linked.has(client.id)).map((client) => ({
@@ -111,27 +125,40 @@ export function DeviceList({
   const revoked = entries.filter((entry) => entry.revokedAt !== null)
   const row = (entry: PairedEntry, state: 'active' | 'revoked'): ReactElement => (
     <li
-      className="flex items-center gap-4 px-4 py-3"
+      className="flex flex-col gap-2 px-4 py-3"
       key={entry.key}
       data-testid={state === 'active' ? 'v3-device' : undefined}
       data-state={state === 'revoked' ? 'revoked' : undefined}
       data-via={entry.via}
     >
-      <div className={state === 'revoked' ? 'flex min-w-0 flex-1 flex-col gap-0.5 opacity-64' : 'flex min-w-0 flex-1 flex-col gap-0.5'}>
-        <span className="flex flex-wrap items-center gap-1.5 font-medium text-foreground text-sm">
-          {entry.name}
-          <Badge variant="outline">{entry.via === 'relay' ? local.viaRelay : local.viaDirect}</Badge>
-          {state === 'active' && entry.online ? <Badge variant="success">{local.online}</Badge> : null}
-        </span>
-        <span className="text-muted-foreground text-xs">
-          {state === 'active'
-            ? `${text.devicesPairedAt.replace('{time}', formatWhen(entry.pairedAt, text.devicesNever, lang))} · ${text.devicesLastSeen.replace('{time}', formatWhen(entry.lastSeenAt, text.devicesNever, lang))}`
-            : text.devicesRevokedAt.replace('{time}', formatWhen(entry.revokedAt, text.devicesNever, lang))}
-        </span>
+      <div className="flex items-center gap-4">
+        <div className={state === 'revoked' ? 'flex min-w-0 flex-1 flex-col gap-0.5 opacity-64' : 'flex min-w-0 flex-1 flex-col gap-0.5'}>
+          <span className="flex flex-wrap items-center gap-1.5 font-medium text-foreground text-sm">
+            {entry.name}
+            <Badge variant="outline">{entry.via === 'relay' ? local.viaRelay : local.viaDirect}</Badge>
+            {state === 'active' && entry.online ? <Badge variant="success">{local.online}</Badge> : null}
+          </span>
+          <span className="text-muted-foreground text-xs">
+            {state === 'active'
+              ? `${text.devicesPairedAt.replace('{time}', formatWhen(entry.pairedAt, text.devicesNever, lang))} · ${text.devicesLastSeen.replace('{time}', formatWhen(entry.lastSeenAt, text.devicesNever, lang))}`
+              : text.devicesRevokedAt.replace('{time}', formatWhen(entry.revokedAt, text.devicesNever, lang))}
+          </span>
+        </div>
+        <Button variant="destructive-outline" size="sm" disabled={busy} onClick={state === 'active' ? entry.revoke : entry.forget}>
+          {state === 'active' ? text.devicesRevoke : text.devicesForget}
+        </Button>
       </div>
-      <Button variant="destructive-outline" size="sm" disabled={busy} onClick={state === 'active' ? entry.revoke : entry.forget}>
-        {state === 'active' ? text.devicesRevoke : text.devicesForget}
-      </Button>
+      {entry.device && onSsh ? (
+        <DeviceSsh
+          device={entry.device}
+          host={sshHost}
+          platform={sshPlatform}
+          busy={busy}
+          ssh={ssh}
+          onToggle={(on) => onSsh(entry.device!.id, on)}
+          onRetry={onSshRetry ? () => onSshRetry(entry.device!.id) : undefined}
+        />
+      ) : null}
     </li>
   )
   return (
@@ -200,6 +227,14 @@ function DevicesSettingsInner(): ReactElement {
       window.clearInterval(id)
     }
   }, [refresh])
+
+  // SSH 一键配置进行中：每秒刷新一次进度
+  const sshRunning = !!status?.ssh?.jobs.some((job) => job.phase === 'running')
+  useEffect(() => {
+    if (!sshRunning) return undefined
+    const id = window.setInterval(() => void refresh(), 1000)
+    return () => window.clearInterval(id)
+  }, [sshRunning, refresh])
 
   const relayPairing = status?.relay?.pairing ?? null
   const ticking = Boolean(status?.pairing || relayPairing)
@@ -475,6 +510,10 @@ function DevicesSettingsInner(): ReactElement {
           onForget={(id) => run(() => window.yan.remote.forget(id))}
           onRelayRevoke={(id) => run(() => window.yan.remote.relayRevoke(id))}
           onRelayForget={(id) => run(() => window.yan.remote.relayForget(id))}
+          sshHost={status?.running ? status.host : ''}
+          ssh={status?.ssh}
+          onSsh={(id, on) => run(() => window.yan.remote.setSsh(id, on))}
+          onSshRetry={(id) => run(() => window.yan.remote.sshRetry(id))}
         />
       </SettingsCard>
 

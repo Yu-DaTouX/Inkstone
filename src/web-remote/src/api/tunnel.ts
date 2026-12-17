@@ -298,13 +298,16 @@ export class RelayTunnel {
   private generation = 0
   private readonly pending = new Map<string, Pending>()
   via: 'direct' | 'relay' | null = null
+  /** 直连成功时用的那条地址；SSH 只连这个主机 */
+  directUrl: string | null = null
 
   private constructor(readonly config: RelayConfig, private readonly deviceName: string) {}
 
   private openDirect(): Promise<TunnelSocket | null> {
     const urls = compatibleDirectUrls(this.config.direct)
     if (!urls.length) return Promise.resolve(null)
-    return new Promise((resolve) => {
+    const winners = new Map<TunnelSocket, string>()
+    return new Promise<TunnelSocket | null>((resolve) => {
       let settled = false
       let left = urls.length
       const sockets: TunnelSocket[] = []
@@ -329,6 +332,7 @@ export class RelayTunnel {
           continue
         }
         sockets.push(s)
+        winners.set(s, url)
         const drop = (): void => {
           if (--left === 0) finish(null)
         }
@@ -339,6 +343,9 @@ export class RelayTunnel {
         s.onerror = drop
         s.onclose = drop
       }
+    }).then((winner) => {
+      this.directUrl = winner ? winners.get(winner) ?? null : null
+      return winner
     })
   }
 
