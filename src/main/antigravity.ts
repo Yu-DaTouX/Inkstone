@@ -3,7 +3,7 @@ import { realpathSync, statSync } from 'node:fs'
 import { delimiter, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { redactDiagnosticText, redactSecretText } from '../shared/redact-diagnostic'
 import { pick } from '../shared/ui-lang'
-import { ANTIGRAVITY_APPROVAL_MODE, ANTIGRAVITY_PROMPT_LIMIT, isAntigravityMode, type AntigravityChoice, type AntigravityContext, type AntigravityElicitationField, type AntigravityElicitationOption, type AntigravityElicitationResult, type AntigravityEvent, type AntigravityImage, type AntigravityModels, type AntigravityPlanEntry, type AntigravityUsage } from '../shared/antigravity'
+import { ANTIGRAVITY_APPROVAL_MODE, ANTIGRAVITY_PROMPT_LIMIT, isAntigravityMode, type AntigravityChoice, type AntigravityContext, type AntigravityElicitationField, type AntigravityElicitationOption, type AntigravityElicitationResult, type AntigravityEvent, type AntigravityImage, type AntigravityModels, type AntigravityPlanEntry, type AntigravityTier, type AntigravityUsage } from '../shared/antigravity'
 import type { UIMessage } from '../shared/ui-message'
 import { killProcessTree } from './process-tree'
 import { reportedFileDiff, type FileDiff } from './snapshots'
@@ -24,6 +24,16 @@ export class AntigravityHandoffLimitError extends Error {
   }
 }
 
+export function normalizeAntigravityPath(raw: string): string {
+  let value = raw.trim()
+  if (/^file:\/\//i.test(value)) {
+    value = value.slice('file://'.length)
+    try { value = decodeURIComponent(value) } catch { }
+  }
+  if (/^\/[a-zA-Z]:[\\/]/.test(value)) value = value.slice(1)
+  return value
+}
+
 export function antigravityFileDiffs(cwd: string, diffs: Extract<AntigravityEvent, { type: 'tool' }>['diffs']): FileDiff[] {
   if (!diffs.length) return []
   const root = resolve(cwd)
@@ -35,7 +45,9 @@ export function antigravityFileDiffs(cwd: string, diffs: Extract<AntigravityEven
   try { realRoot = realpathSync(root) } catch { return [] }
   const changes = new Map<string, FileDiff>()
   for (const diff of diffs.slice(0, 40)) {
-    const path = resolve(root, diff.path)
+    const normalized = normalizeAntigravityPath(diff.path)
+    if (!normalized) continue
+    const path = resolve(root, normalized)
     if (!inside(root, path)) continue
     try {
       if (!inside(realRoot, realpathSync(path)) || !statSync(path).isFile()) continue
@@ -224,10 +236,25 @@ function choicesFrom(result: RecordValue): Map<string, AcpChoice> {
     const id = text(item.id) || text(item.configId)
     if (!category || !id || item.type !== 'select' || choices.has(category)) continue
     const entries = array(item.options).map(object).flatMap((option) => Array.isArray(option.options) ? option.options.map(object) : [option])
-    const options = entries.flatMap((option) => text(option.value) ? [{ id: text(option.value), name: text(option.name) || text(option.value) }] : [])
+    const options = entries.flatMap((option) => {
+      const value = text(option.value)
+      if (!value) return []
+      const description = text(option.description).trim().slice(0, 240)
+      return [{ id: value, name: text(option.name) || value, ...(description ? { description } : {}) }]
+    })
     choices.set(category, { id, current: text(item.currentValue), options: category === 'model' ? uniqueModelOptions(options) : options })
   }
   return choices
+}
+
+function tierFrom(result: RecordValue): AntigravityTier | undefined {
+  const tier = object(object(object(result._meta).antigravity).tier)
+  const name = text(tier.name).trim().slice(0, 120)
+  if (!name) return undefined
+  const id = text(tier.id).trim().slice(0, 120) || undefined
+  const rawUri = text(tier.upgradeUri).trim()
+  const upgradeUri = /^https:\/\/\S{1,400}$/i.test(rawUri) ? rawUri : undefined
+  return { name, ...(id ? { id } : {}), ...(upgradeUri ? { upgradeUri } : {}) }
 }
 
 function legacyModelsFrom(result: RecordValue): AntigravityModels | undefined {
@@ -314,6 +341,29 @@ function cleanToolValue(value: unknown): unknown {
 
 const approvalFields = ['rawInput', 'locations', 'content', 'kind'] as const
 
+function normalizeAntigravityMcpTool(
+  name: string | undefined,
+  title: string | undefined,
+  kind: string | undefined,
+  args: unknown
+): { name?: string; kind?: string; args?: unknown } {
+  const input = object(args)
+  const rawTool = text(input.ToolName ?? input.toolName).trim()
+  const rawServer = text(input.ServerName ?? input.serverName).trim()
+  const titleMatch = title ? /^MCP Tool\s+(.+)$/i.exec(title.trim()) : null
+  const isMcpCall = name === 'call_mcp_tool' || (!!rawTool && !!rawServer) || !!titleMatch
+  if (!isMcpCall) return { name, kind, args }
+  const toolName = rawTool || titleMatch?.[1]?.trim() || ''
+  const serverName = rawServer || 'antigravity'
+  const innerArgs = input.Arguments ?? input.arguments
+  const unwrappedArgs = innerArgs && typeof innerArgs === 'object' && !Array.isArray(innerArgs) ? innerArgs : args
+  return {
+    name: toolName ? `mcp__${serverName}__${toolName}` : name,
+    kind: kind === 'execute' ? 'other' : kind,
+    args: unwrappedArgs
+  }
+}
+
 function approvalFieldsOf(update: RecordValue): RecordValue {
   return Object.fromEntries(approvalFields.filter((key) => Object.hasOwn(update, key)).map((key) => {
     const value = update[key]
@@ -323,11 +373,13 @@ function approvalFieldsOf(update: RecordValue): RecordValue {
 }
 
 type ToolView = {
-  title?: string; status?: string; kind?: string; args?: unknown; locations?: unknown; rawOutput?: string; contentOutput?: string
+  name?: string; title?: string; status?: string; kind?: string; args?: unknown; locations?: unknown; rawOutput?: string; contentOutput?: string
   diffs?: Extract<AntigravityEvent, { type: 'tool' }>['diffs']
 }
 type SteerBuffer = { events: AntigravityEvent[]; buffering: boolean; done: boolean }
 export type AntigravitySteer = { attach(handler: (event: AntigravityEvent) => void): Promise<string> }
+
+const GRACEFUL_CLOSE_MS = 500
 
 export class AntigravitySession {
   onEvent: (event: AntigravityEvent) => void = () => undefined
@@ -336,11 +388,13 @@ export class AntigravitySession {
   private lineParts: string[] = []
   private lineBytes = 0
   private requests = new Map<number, { method: string; finish: RpcResponseObserver }>()
+  private closeAck?: { id: number; done: () => void }
   private permissions = new Map<number, { rpcId: RpcId; choices: Set<string> }>()
   private elicitations = new Map<number, { rpcId: RpcId }>()
   private tools = new Map<string, ToolView & { approval: RecordValue }>()
   private legacyModels: AntigravityModels = { current: null, available: [] }
   private choices = new Map<string, AcpChoice>()
+  private tier?: AntigravityTier
   private mode?: string
   private legacyMode?: string
   private legacyModes: AntigravityChoice['options'] = []
@@ -357,6 +411,9 @@ export class AntigravitySession {
   private discoverOnly = false
   private hadPrompt = false
   private resumedSession = false
+  private forkedSession = false
+  private canCloseSession = false
+  private canForkSession = false
   private contextReading?: AntigravityContext
   private openingContext = new Map<string, AntigravityContext>()
   private openingSession = false
@@ -369,6 +426,8 @@ export class AntigravitySession {
   get acpSessionId(): string { return this.sessionId }
 
   get resumed(): boolean { return this.resumedSession }
+
+  get forked(): boolean { return this.forkedSession }
 
   get canSteerWithPrompt(): boolean { return this.nativeSteering }
 
@@ -386,19 +445,32 @@ export class AntigravitySession {
 
   constructor(private child: ChildProcessWithoutNullStreams, private killTree: (pid: number) => Promise<void>) {
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-      if (this.closed) return
+      if (this.closed && !this.closeAck) return
       const parts = chunk.split('\n')
-      for (let index = 0; index < parts.length && !this.closed; index++) {
+      for (let index = 0; index < parts.length && (!this.closed || !!this.closeAck); index++) {
         const part = parts[index]
         this.lineBytes += Buffer.byteLength(part)
-        if (this.lineBytes > MAX_LINE) return this.close(new Error(pick('Antigravity 返回的数据过大。', 'Antigravity returned an oversized message.')))
+        if (this.lineBytes > MAX_LINE) {
+          if (this.closeAck) { this.closeAck.done(); return }
+          return this.close(new Error(pick('Antigravity 返回的数据过大。', 'Antigravity returned an oversized message.')))
+        }
         if (part) this.lineParts.push(part)
         if (index === parts.length - 1) break
         const line = this.lineParts.join('')
         this.lineParts = []
         this.lineBytes = 0
         if (line.trim()) {
-          try { this.receive(object(JSON.parse(line))) } catch { this.close(new Error(pick('Antigravity 返回了无效的 ACP 消息。', 'Antigravity returned an invalid ACP message.'))) }
+          try {
+            const parsed = object(JSON.parse(line))
+            if (this.closeAck) {
+              if (parsed.id === this.closeAck.id) this.closeAck.done()
+            } else {
+              this.receive(parsed)
+            }
+          } catch {
+            if (this.closeAck) { this.closeAck.done(); return }
+            this.close(new Error(pick('Antigravity 返回了无效的 ACP 消息。', 'Antigravity returned an invalid ACP message.')))
+          }
         }
       }
     })
@@ -410,9 +482,10 @@ export class AntigravitySession {
     child.once('exit', disconnected)
   }
 
-  async start(cwd: string, server?: AntigravityMcpServer | AntigravityMcpServer[] | AntigravityMcpConfigs, options?: { discoverOnly?: boolean; mode?: string; defaultMode?: string; resumeSessionId?: string }): Promise<AntigravityModels> {
+  async start(cwd: string, server?: AntigravityMcpServer | AntigravityMcpServer[] | AntigravityMcpConfigs, options?: { discoverOnly?: boolean; mode?: string; defaultMode?: string; resumeSessionId?: string; forkSessionId?: string }): Promise<AntigravityModels> {
     this.discoverOnly = options?.discoverOnly === true
     this.resumedSession = false
+    this.forkedSession = false
     const init = await this.request('initialize', { protocolVersion: 1, clientCapabilities: { elicitation: { form: {} } }, clientInfo: { name: 'inkstone', title: 'Inkstone', version: '1.0.0' } })
     if (init.protocolVersion !== 1 && init.protocolVersion !== 2) throw new Error(pick('Antigravity 的 ACP 协议版本不兼容。', 'Incompatible Antigravity ACP version.'))
     const version = /^v?(\d+)\.(\d+)\.(\d+)\b/i.exec(text(object(init.agentInfo).version).trim())
@@ -424,13 +497,33 @@ export class AntigravitySession {
     this.imageCapable = promptCaps.image === true
     this.embeddedContextCapable = promptCaps.embeddedContext === true
     const sessionCaps = object(caps.sessionCapabilities ?? caps.session_capabilities)
+    this.canCloseSession = Boolean(sessionCaps.close && typeof sessionCaps.close === 'object')
+    this.canForkSession = Boolean(sessionCaps.fork && typeof sessionCaps.fork === 'object')
     const mcpServers = Array.isArray(server) ? server : server && 'name' in server ? [server]
       : object(caps.mcpCapabilities).http === true && server?.http?.length ? server.http : server?.stdio ?? []
-    const resumeId = !this.discoverOnly && typeof options?.resumeSessionId === 'string' ? options.resumeSessionId.trim() : ''
+    const forkId = !this.discoverOnly && typeof options?.forkSessionId === 'string' ? options.forkSessionId.trim() : ''
+    const resumeId = !this.discoverOnly && !forkId && typeof options?.resumeSessionId === 'string' ? options.resumeSessionId.trim() : ''
     const canResume = !!resumeId && Boolean(sessionCaps.resume && typeof sessionCaps.resume === 'object')
     const canLoad = !!resumeId && (caps.loadSession === true || caps.load_session === true || Boolean(sessionCaps.load && typeof sessionCaps.load === 'object'))
     const fatalError = (err: unknown): boolean => this.closed || (err as { authError?: boolean } | null)?.authError === true
     let session: RecordValue | undefined
+    if (forkId) {
+      if (!this.canForkSession) {
+        throw new Error(pick('当前 Antigravity CLI 不支持 fork 会话，请更新 agy。', 'The current Antigravity CLI does not support session forking. Update agy.'))
+      }
+      this.openingSession = true
+      try {
+        const result = await this.request('session/fork', { sessionId: forkId, cwd, mcpServers })
+        if (!text(result.sessionId) || (!choicesFrom(result).has('model') && !legacyModelsFrom(result)?.available.length)) {
+          throw new Error(pick('Antigravity 未返回有效的 fork 会话。', 'Antigravity did not return a valid forked session.'))
+        }
+        session = result
+        this.forkedSession = true
+      } finally {
+        this.openingSession = false
+        if (!this.forkedSession) this.openingContext.clear()
+      }
+    }
     for (const method of [...(canResume ? ['session/resume'] : []), ...(canLoad ? ['session/load'] : [])]) {
       this.openingSession = true
       try {
@@ -461,14 +554,18 @@ export class AntigravitySession {
     }
     this.sessionId = text(session.sessionId) || (this.resumedSession ? resumeId : '')
     if (!this.sessionId) throw new Error(pick('Antigravity 未建立会话。', 'Antigravity did not create a session.'))
-    if (this.resumedSession) this.hadPrompt = true
+    if (this.resumedSession || this.forkedSession) this.hadPrompt = true
+    this.tier = tierFrom(session) ?? this.tier
     this.contextReading = this.openingContext.get(this.sessionId)
     this.openingContext.clear()
     this.legacyMode = text(object(session.modes).currentModeId) || undefined
     this.mode = this.legacyMode
     this.modeAdvertised = !!this.mode
-    this.legacyModes = array(object(session.modes).availableModes).map(object).flatMap((mode) =>
-      isAntigravityMode(mode.id) ? [{ id: mode.id, name: text(mode.name) || mode.id }] : [])
+    this.legacyModes = array(object(session.modes).availableModes).map(object).flatMap((mode) => {
+      if (!isAntigravityMode(mode.id)) return []
+      const description = text(mode.description).trim().slice(0, 240)
+      return [{ id: mode.id, name: text(mode.name) || mode.id, ...(description ? { description } : {}) }]
+    })
     this.readConfig(session)
     if (this.discoverOnly) return this.modelView()
     const initialMode = options?.mode ?? (
@@ -661,9 +758,9 @@ export class AntigravitySession {
 
   close(error?: Error): Promise<void> {
     if (this.closed) return this.closing ?? Promise.resolve()
+    const alive = !!this.child.pid && this.child.exitCode === null && this.child.signalCode === null
+    const gracefulClose = !error && !this.discoverOnly && this.canCloseSession && !!this.sessionId && alive
     this.closed = true
-    this.lineParts = []
-    this.lineBytes = 0
     this.tools.clear()
     if (this.pendingSteer) this.pendingSteer.events.length = 0
     this.pendingSteer = undefined
@@ -672,11 +769,42 @@ export class AntigravitySession {
     this.permissions.clear()
     const elicitationIds = [...this.elicitations.keys()]
     this.elicitations.clear()
-    this.closing = Promise.allSettled([
-      this.child.pid && this.child.exitCode === null && this.child.signalCode === null ? this.killTree(this.child.pid) : undefined,
-      this.cleanup?.(),
-    ]).then(() => undefined)
-    this.child.stdin.end()
+    const waitGraceful = gracefulClose
+      ? new Promise<void>((resolveWait) => {
+          const id = ++this.nextId
+          let settled = false
+          const finish = () => {
+            if (settled) return
+            settled = true
+            clearTimeout(timer)
+            if (this.closeAck?.id === id) this.closeAck = undefined
+            this.lineParts = []
+            this.lineBytes = 0
+            resolveWait()
+          }
+          const timer = setTimeout(finish, GRACEFUL_CLOSE_MS)
+          timer.unref()
+          this.closeAck = { id, done: finish }
+          this.child.once('exit', finish)
+          try {
+            this.child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method: 'session/close', params: { sessionId: this.sessionId } })}\n`)
+          } catch {
+            finish()
+          }
+        })
+      : Promise.resolve()
+    if (!gracefulClose) {
+      this.lineParts = []
+      this.lineBytes = 0
+      this.child.stdin.end()
+    }
+    this.closing = waitGraceful.then(() => {
+      if (gracefulClose) this.child.stdin.end()
+      return Promise.allSettled([
+        this.child.pid && this.child.exitCode === null && this.child.signalCode === null ? this.killTree(this.child.pid) : undefined,
+        this.cleanup?.(),
+      ])
+    }).then(() => undefined)
     const reason = error ?? new Error(pick('Antigravity 会话已关闭。', 'Antigravity session closed.'))
     for (const pending of this.requests.values()) pending.finish(reason)
     for (const id of permissionIds) this.onEvent({ type: 'permission-cleared', id })
@@ -693,8 +821,10 @@ export class AntigravitySession {
       current: model ? model.current || null : this.legacyModels.current,
       available: model?.options ?? this.legacyModels.available,
       thinking: thinking?.options.some((item) => item.id === thinking.current) ? { current: thinking.current, options: thinking.options } : undefined,
+      thinkingKnown: this.choices.has('model'),
       mode: this.mode,
       modes: this.mode && options.some(({ id }) => id === this.mode) ? { current: this.mode, options } : undefined,
+      ...(this.tier ? { tier: this.tier } : {}),
       supportsImages: this.imageCapable,
       supportsEmbeddedContext: this.embeddedContextCapable
     }
@@ -807,6 +937,13 @@ export class AntigravitySession {
         this.contextReading = context
         this.emit({ type: 'context', ...context })
       }
+      if (this.acceptsActivity) {
+        const usage = turnUsage(object(object(update._meta).antigravity).turnUsage)
+        if (Object.keys(usage).length) this.emit({ type: 'usage', usage })
+      }
+    } else if (kind === 'session_info_update' && this.acceptsActivity) {
+      const title = text(update.title).trim().slice(0, 200)
+      if (title) this.emit({ type: 'title', title })
     } else if (kind === 'config_option_update' || kind === 'model_update' || kind === 'available_models_update' || kind === 'current_mode_update') {
       if (kind === 'current_mode_update') {
         this.modeAdvertised = true
@@ -834,23 +971,37 @@ export class AntigravitySession {
       if (!id) return
       const previous = this.tools.get(id)
       const tool = { ...previous, approval: { ...previous?.approval, ...approvalFieldsOf(update) } }
-      if (Object.hasOwn(update, 'title')) tool.title = text(update.title).slice(0, 1000) || undefined
+      if (Object.hasOwn(update, 'name')) tool.name = text(update.name).trim().slice(0, 200) || undefined
+      if (Object.hasOwn(update, 'title')) {
+        const rawTitle = text(update.title).slice(0, 1000)
+        tool.title = rawTitle ? rawTitle.replace(/\bFile \/([a-zA-Z]:[\\/])/, 'File $1') : undefined
+      }
       if (Object.hasOwn(update, 'status')) tool.status = text(update.status) || undefined
       if (Object.hasOwn(update, 'kind')) tool.kind = text(update.kind) || undefined
       if (Object.hasOwn(update, 'rawInput')) tool.args = cleanToolValue(update.rawInput)
-      if (Object.hasOwn(update, 'locations')) tool.locations = cleanToolValue(update.locations)
+      else if (Object.hasOwn(update, 'args') && tool.args === undefined) tool.args = cleanToolValue(update.args)
+      if (Object.hasOwn(update, 'locations')) {
+        const cleaned = cleanToolValue(update.locations)
+        tool.locations = Array.isArray(cleaned)
+          ? cleaned.map((entry) => {
+              const loc = object(entry)
+              return typeof loc.path === 'string' ? { ...loc, path: normalizeAntigravityPath(loc.path) } : entry
+            })
+          : cleaned
+      }
       if (Object.hasOwn(update, 'rawOutput')) {
         const rawOutput = cleanToolValue(update.rawOutput)
         const output = object(rawOutput)
-        tool.rawOutput = text(rawOutput) || text(output.combinedOutput ?? output.combined_output ?? output.formattedOutput ?? output.formatted_output)
+        tool.rawOutput = text(rawOutput) || text(output.combinedOutput ?? output.combined_output ?? output.formattedOutput ?? output.formatted_output ?? output.output)
       }
       if (Object.hasOwn(update, 'content')) {
         const content = array(update.content)
-        tool.diffs = content.flatMap((entry) => {
+        const diffs = content.flatMap((entry) => {
           const item = object(entry)
           return item.type === 'diff' && typeof item.path === 'string' && typeof item.newText === 'string' && (typeof item.oldText === 'string' || item.oldText == null)
-            ? [{ path: item.path, oldText: typeof item.oldText === 'string' ? item.oldText : null, newText: item.newText }] : []
+            ? [{ path: normalizeAntigravityPath(item.path), oldText: typeof item.oldText === 'string' ? item.oldText : null, newText: item.newText }] : []
         })
+        if (diffs.length) tool.diffs = diffs
         let output = ''
         for (let index = content.length - 1; index >= 0 && output.length < MAX_TOOL_TEXT - 1; index--) {
           const item = object(content[index])
@@ -862,8 +1013,9 @@ export class AntigravitySession {
         tool.contentOutput = output
       }
       this.tools.set(id, tool)
-      this.emit({ type: 'tool', id, title: tool.title, status: tool.status, kind: tool.kind,
-        args: tool.args ?? (Array.isArray(tool.locations) ? { locations: tool.locations } : undefined),
+      const normalized = normalizeAntigravityMcpTool(tool.name, tool.title, tool.kind, tool.args)
+      this.emit({ type: 'tool', id, ...(normalized.name ? { name: normalized.name } : {}), title: tool.title, status: tool.status, kind: normalized.kind,
+        args: normalized.args ?? (Array.isArray(tool.locations) ? { locations: tool.locations } : undefined),
         output: tool.contentOutput || tool.rawOutput || undefined, diffs: tool.diffs ?? [] })
     }
   }

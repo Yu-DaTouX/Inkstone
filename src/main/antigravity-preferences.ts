@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { mkdir, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { isAntigravityMode, type AntigravityChoice, type AntigravityModel } from '../shared/antigravity'
+import { isAntigravityMode, type AntigravityChoice, type AntigravityModel, type AntigravityTier } from '../shared/antigravity'
 import { atomicWriteFile } from './atomic-write'
 import { YAN_DIR } from './paths'
 import { isSafeSessionId } from './session-id'
@@ -11,7 +11,9 @@ export const ANTIGRAVITY_PREFS_DIRNAME = 'antigravity-sessions'
 interface Preference {
   model: AntigravityModel
   thinking?: AntigravityChoice
+  thinkingKnown?: boolean
   modes?: AntigravityChoice
+  tier?: AntigravityTier
   supportsImages?: boolean
   acpSessionId?: string
   acpCwd?: string
@@ -41,14 +43,23 @@ export function readAntigravityPreference(sessionId: string): Preference | undef
     const validChoice = (choice: AntigravityChoice | undefined) => typeof choice?.current === 'string' && Array.isArray(choice.options) &&
       choice.options.every((item) => typeof item?.id === 'string' && typeof item.name === 'string') &&
       choice.options.some((item) => item.id === choice.current)
-    const { thinking, modes, supportsImages } = saved
+    const { thinking, thinkingKnown, modes, tier, supportsImages } = saved
     const acpSessionId = validToken(saved.acpSessionId, 200)
     const acpCwd = validToken(saved.acpCwd, 4096)
     const acpHeadEntryId = validToken(saved.acpHeadEntryId, 200)
+    const validTier = tier && typeof tier.name === 'string' && tier.name.trim()
+      ? {
+          name: tier.name.trim().slice(0, 120),
+          ...(typeof tier.id === 'string' && tier.id.trim() ? { id: tier.id.trim().slice(0, 120) } : {}),
+          ...(typeof tier.upgradeUri === 'string' && /^https:\/\/\S{1,400}$/i.test(tier.upgradeUri.trim()) ? { upgradeUri: tier.upgradeUri.trim() } : {})
+        }
+      : undefined
     return {
       model: saved.model,
       ...(validChoice(thinking) ? { thinking } : {}),
+      ...(typeof thinkingKnown === 'boolean' ? { thinkingKnown } : {}),
       ...(validChoice(modes) && isAntigravityMode(modes?.current) && modes?.options.every((item) => isAntigravityMode(item.id)) ? { modes } : {}),
+      ...(validTier ? { tier: validTier } : {}),
       ...(typeof supportsImages === 'boolean' ? { supportsImages } : {}),
       ...(acpSessionId && acpCwd ? { acpSessionId, acpCwd, ...(acpHeadEntryId ? { acpHeadEntryId } : {}) } : {})
     }

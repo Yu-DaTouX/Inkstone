@@ -42,6 +42,13 @@ export function antigravityQuotaFailure(previous: AntigravityQuotaSnapshot | und
 export interface AntigravityModel {
   id: string
   name: string
+  description?: string
+}
+
+export interface AntigravityTier {
+  id?: string
+  name: string
+  upgradeUri?: string
 }
 
 export interface AntigravityImage {
@@ -53,8 +60,10 @@ export interface AntigravityModels {
   current: string | null
   available: AntigravityModel[]
   thinking?: AntigravityChoice
+  thinkingKnown?: boolean
   mode?: string
   modes?: AntigravityChoice
+  tier?: AntigravityTier
   supportsImages?: boolean
   supportsEmbeddedContext?: boolean
 }
@@ -80,8 +89,10 @@ export interface AntigravityTurnData {
 
 export interface AntigravitySessionView {
   thinking?: AntigravityChoice
+  thinkingKnown?: boolean
   mode?: string
   modes?: AntigravityChoice
+  tier?: AntigravityTier
   bridgeConfigured?: boolean
   mcpServers?: string[]
 }
@@ -132,8 +143,9 @@ export type AntigravityEvent =
   | { type: 'text' | 'thought'; text: string }
   | ({ type: 'context' } & AntigravityContext)
   | { type: 'usage'; usage: AntigravityUsage }
+  | { type: 'title'; title: string }
   | { type: 'plan'; entries: AntigravityPlanEntry[] }
-  | { type: 'tool'; id: string; title?: string; status?: string; kind?: string; args?: unknown; output?: string; diffs: Array<{ path: string; oldText: string | null; newText: string }> }
+  | { type: 'tool'; id: string; name?: string; title?: string; status?: string; kind?: string; args?: unknown; output?: string; diffs: Array<{ path: string; oldText: string | null; newText: string }> }
   | { type: 'models'; models: AntigravityModels }
   | { type: 'permission'; id: number; title: string; detail: string; blocked?: string; options: Array<{ id: string; name: string; allow: boolean }> }
   | { type: 'question'; id: number; title: string; options: AntigravityModel[] }

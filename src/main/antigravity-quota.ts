@@ -101,15 +101,35 @@ function parseGroups(groups: unknown[]): AntigravityQuotaGroup[] {
       const resetAt = antigravityWindowResetAt({ remainingFraction, resetAt: parsedReset })
       return [{ id, name, period: label(bucket.window), remainingFraction, ...(resetAt !== undefined ? { resetAt } : {}) }]
     })
-    return windows.length ? [{ name, models, ...(description ? { description } : {}), windows }] : []
+    return windows.length || description ? [{ name, models, ...(description ? { description } : {}), windows }] : []
   })
 }
+
+const AUTH_DIAGNOSTIC = /authentication required|unauthenticated|unauthorized|not authenticated|not logged in|sign[ -]?in|run agy.*login|invalid.grant|(?:HTTP(?: status)?\s*[:=]?\s*|"(?:code|status)"\s*:\s*)401\b/i
+const NO_SUBSCRIPTION_DIAGNOSTIC = /no (?:account quota|subscription allowance|subscription)|subscription (?:is )?required/i
+
+let nativeUsageSupported: boolean | undefined
 
 async function readQuota(): Promise<AntigravityQuotaGroup[]> {
   const cwd = join(YAN_DIR, 'antigravity-quota')
   await mkdir(cwd, { recursive: true })
   const { executable, env } = antigravityExecutable(cwd)
   const opts = { cwd, env, timeout: 18_000 }
+  if (nativeUsageSupported !== false) {
+    try {
+      const { stdout, stderr } = await execute(executable, ['usage', '--json'], opts)
+      const groups = readAntigravityQuotaOutput(stdout, stderr)
+      nativeUsageSupported = true
+      return groups
+    } catch (error: unknown) {
+      const failure = error as { stdout?: string; stderr?: string; code?: number | string; killed?: boolean } | null
+      const diagnostic = `${failure?.stdout ?? ''}\n${failure?.stderr ?? ''}`
+      if (failure?.killed || AUTH_DIAGNOSTIC.test(diagnostic) || NO_SUBSCRIPTION_DIAGNOSTIC.test(diagnostic) ||
+        (failure?.code === 2 && /api.?key/i.test(diagnostic))) {
+        throw error
+      }
+    }
+  }
   const { stdout: version } = await execute(executable, ['--version'], { ...opts, timeout: 5000 })
   const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(version.trim())
   const [, major, minor, patch] = match?.map(Number) ?? []
@@ -120,7 +140,9 @@ async function readQuota(): Promise<AntigravityQuotaGroup[]> {
     '--sandbox', '--settings', JSON.stringify({ disableSlashCommands: false }), '--disable-slash-commands=false',
     '--print', '/usage', '--output-format', 'json', '--print-timeout', '12s'
   ], opts)
-  return readAntigravityQuotaOutput(stdout, stderr)
+  const groups = readAntigravityQuotaOutput(stdout, stderr)
+  nativeUsageSupported = false
+  return groups
 }
 
 export function readAntigravityQuotaOutput(stdout: string, stderr: string): AntigravityQuotaGroup[] {
@@ -147,10 +169,10 @@ export function createAntigravityQuota(read = readQuota, now = Date.now): (force
       const failure = error as { stdout?: string; stderr?: string; code?: number | string; killed?: boolean } | null
       const diagnostic = `${failure?.stdout ?? ''}\n${failure?.stderr ?? ''}`
       const checkedAt = now()
-      if (/authentication required|unauthenticated|unauthorized|not authenticated|not logged in|sign[ -]?in|run agy.*login|invalid.grant|(?:HTTP(?: status)?\s*[:=]?\s*|"(?:code|status)"\s*:\s*)401\b/i.test(diagnostic)) {
+      if (AUTH_DIAGNOSTIC.test(diagnostic)) {
         return { checkedAt, groups: [], error: pick('请先登录 Antigravity CLI。', 'Sign in to Antigravity CLI first.') }
       }
-      if (/no (?:account quota|subscription allowance|subscription)|subscription (?:is )?required/i.test(diagnostic) ||
+      if (NO_SUBSCRIPTION_DIAGNOSTIC.test(diagnostic) ||
         (failure?.code === 2 && /api.?key/i.test(diagnostic))) {
         return { checkedAt, groups: [], error: pick('CLI 当前登录方式没有订阅额度。', 'The current CLI authentication method has no subscription allowance.') }
       }

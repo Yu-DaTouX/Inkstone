@@ -244,7 +244,8 @@ export async function openAntigravityDelegation(script: string, active: () => De
       res.end()
     })
   })
-  server.requestTimeout = 30_000
+  // Align with the 180s host approval & MCP bridge timeout so slow browser/MCP calls are not cut at 30s.
+  server.requestTimeout = 210_000
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
     server.listen(0, '127.0.0.1', resolve)
