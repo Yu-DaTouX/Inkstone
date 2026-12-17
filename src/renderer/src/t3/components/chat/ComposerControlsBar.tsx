@@ -83,11 +83,7 @@ export function ComposerControlsBar(props: {
   }
   const formatAcpMode = (id: string, rawName?: string): string => {
     if (id === 'default') return lang === 'en-US' ? 'CLI default approval' : 'CLI 默认审批'
-    if (lang !== 'en-US') {
-      if (id === 'accept-edits' && rawName === 'Accept edits') return '自动编辑 · Accept edits'
-      if (id === 'auto' && rawName === 'Auto') return '自动 · Auto'
-      if (id === 'plan' && rawName === 'Plan') return '规划 · Plan'
-    }
+    // 其余档位直接用 CLI 给的英文名（Auto、Plan、Accept edits），不加中文
     return rawName ?? id
   }
   const activeAcpOption = acpModes?.options.find(({ id }) => id === acpMode)
