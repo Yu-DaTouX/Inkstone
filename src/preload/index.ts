@@ -522,7 +522,8 @@ const api: YanBridge = {
     relayRevoke: (id) => invoke('yan:remote:relayRevoke', id),
     relayForget: (id) => invoke('yan:remote:relayForget', id),
     resetIdentity: () => invoke('yan:remote:resetIdentity'),
-    openControl: () => invoke('yan:remote:openControl')
+    openControl: () => invoke('yan:remote:openControl'),
+    sshTargets: () => invoke('yan:remote:sshTargets')
   },
   sessionShare: {
     start: (sessionId, title) => invoke('yan:share:start', sessionId, title),

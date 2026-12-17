@@ -3,6 +3,7 @@ import type { RemoteAccessSettings, RemoteAccessStatus } from '../../shared/remo
 import type { RemoteAccess } from '../remote-access'
 import type { IpcRegistrar } from './registrar'
 import { pick } from '../../shared/ui-lang'
+import { readRemoteSshTargets, remoteControlSshDir } from '../remote-control-ssh-targets'
 
 export interface RemoteIpcDeps {
   access(): RemoteAccess | null
@@ -78,6 +79,13 @@ export function registerRemoteIpc(ipc: IpcRegistrar, deps: RemoteIpcDeps): void 
 
   // 控制端不监听任何端口，只开一个窗口；被控端的开关和配对仍在上面那几个接口里
   handle('yan:remote:openControl', async () => deps.openControl())
+
+  // 输入框 @ 菜单列出的 SSH 别名
+  handle('yan:remote:sshTargets', async () => {
+    const dir = remoteControlSshDir()
+    if (!dir) return []
+    return (await readRemoteSshTargets(dir)).map(({ alias, computer }) => ({ alias, computer }))
+  })
 
   handle('yan:share:start', async (sessionId: string, title: string) => {
     if (!deps.access()) await deps.ensureStarted()

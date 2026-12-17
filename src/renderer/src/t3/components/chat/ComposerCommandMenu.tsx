@@ -1,4 +1,4 @@
-import { ComputerUse, Folder } from "../../../ui/icons";
+import { ComputerUse, Folder, Terminal } from "../../../ui/icons";
 import { memo, useLayoutEffect, useRef } from "react";
 
 import type { SlashCommand } from "../../../../../shared/ipc";
@@ -17,7 +17,7 @@ export type ComposerCommandItem =
       path: string;
       label: string;
       description: string;
-      icon?: "computer";
+      icon?: "computer" | "ssh";
     }
   | {
       id: string;
@@ -189,6 +189,8 @@ const CommandMenuItem = memo(function CommandMenuItem(props: {
         {item.type === "path" ? (
           item.icon === "computer" ? (
             <ComputerUse aria-hidden="true" className="t3-cmd__folder t3-cmd__computer" />
+          ) : item.icon === "ssh" ? (
+            <Terminal aria-hidden="true" className="t3-cmd__folder t3-cmd__computer" />
           ) : item.path.endsWith("/") ? (
             <Folder aria-hidden="true" className="t3-cmd__folder" />
           ) : (

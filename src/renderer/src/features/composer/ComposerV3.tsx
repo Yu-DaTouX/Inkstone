@@ -474,6 +474,14 @@ export function ComposerV3(): JSX.Element {
           ...(completion.atComputer
             ? [{ id: 'computer', type: 'path' as const, path: COMPUTER_MENTION, label: `@${COMPUTER_MENTION}`, description: t('composer.atComputer'), icon: 'computer' as const }]
             : []),
+          ...completion.atSsh.map((target) => ({
+            id: `ssh:${target.alias}`,
+            type: 'path' as const,
+            path: target.alias,
+            label: `@${target.alias}`,
+            description: target.computer,
+            icon: 'ssh' as const
+          })),
           ...completion.atImages.map((option) => ({
             id: `image:${option.n}`,
             type: 'image' as const,

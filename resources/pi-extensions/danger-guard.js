@@ -1888,6 +1888,73 @@ export function detectDanger(toolName, input, cwd, options = {}) {
   return [...new Set(reasons)]
 }
 
+// 砚的远程控制给每台电脑写的 ssh 别名；只有连到这些别名的 ssh 才按远端命令判断
+const SSH_ALIAS = /^inkstone-[a-z0-9-]{1,40}$/
+const SSH_VALUED_FLAGS = new Set('BbcDEeFIiJLlmOoPpQRSWw'.split(''))
+const SSH_EXEC_OPTIONS = /^(?:proxycommand|localcommand|permitlocalcommand|remotecommand|knownhostscommand|match)\b/i
+// 远端路径不在本机；相对路径落在远端家目录里，按「项目内」看待，绝对路径和 ~ 按项目外
+const SSH_REMOTE_HOME = '/inkstone-ssh-remote-home'
+
+function sshWord(word) {
+  const text = String(word ?? '')
+  if (text.length >= 2 && text[0] === "'" && text.endsWith("'")) return text.slice(1, -1)
+  if (text.length >= 2 && text[0] === '"' && text.endsWith('"')) return text.slice(1, -1).replace(/\\(["\\$`])/g, '$1')
+  return text
+}
+
+function sshInvocation(args) {
+  const options = []
+  let i = 0
+  for (; i < args.length; i++) {
+    const arg = sshWord(args[i])
+    if (arg === '--') { i += 1; break }
+    if (!arg.startsWith('-') || arg.length < 2) break
+    for (let j = 1; j < arg.length; j++) {
+      const flag = arg[j]
+      if (!SSH_VALUED_FLAGS.has(flag)) continue
+      const value = arg.slice(j + 1) || sshWord(args[++i] ?? '')
+      options.push({ flag, value })
+      break
+    }
+  }
+  const destination = sshWord(args[i] ?? '').replace(/^ssh:\/\//i, '')
+  const host = destination.slice(destination.lastIndexOf('@') + 1).replace(/:\d+$/, '').toLowerCase()
+  return { options, host, rest: args.slice(i + 1) }
+}
+
+/** 经砚的 SSH 别名在另一台电脑上跑的命令：引号里的远端命令按本机规则判断，危险的照常问；用户在本会话 @ 过的别名只免去「看不到远端内容」的询问 */
+export function sshRemoteDanger(toolName, input, allowed = []) {
+  const name = String(toolName ?? '')
+  const out = { reasons: [], critical: [] }
+  if (name !== 'bash' && name !== 'powershell') return out
+  const segments = splitSegments(String(input?.command ?? ''), toolDialect(name))
+  segments.forEach((segment, index) => {
+    const { head, args } = commandOf(segment.text)
+    if (head !== 'ssh') return
+    const { options, host, rest } = sshInvocation(args)
+    if (!SSH_ALIAS.test(host)) return
+    for (const { flag, value } of options) {
+      if (flag === 'o' && SSH_EXEC_OPTIONS.test(value.trim())) out.reasons.push(`SSH 参数会另外执行命令：-o ${value}`)
+    }
+    const redirect = rest.findIndex((word) => /^\d*[<>]/.test(word))
+    const words = (redirect < 0 ? rest : rest.slice(0, redirect)).map(sshWord)
+    const piped = index > 0 && segments[index - 1].sep === '|'
+    const stdin = rest.slice(Math.max(redirect, 0)).some((word) => /^\d*</.test(word))
+    const remote = words.join(' ').trim()
+    if (!remote || piped || (redirect >= 0 && stdin)) {
+      if (allowed.includes(host)) return
+      out.reasons.push(`经 SSH 在 ${host} 上运行的命令看不到（交互登录，或经管道、重定向送进去的脚本）`)
+      return
+    }
+    for (const tool of ['bash', 'powershell']) {
+      const remoteInput = { command: remote }
+      for (const reason of detectDanger(tool, remoteInput, SSH_REMOTE_HOME)) out.reasons.push(`在 ${host} 上：${reason}`)
+      for (const reason of criticalDanger(tool, remoteInput, SSH_REMOTE_HOME)) out.critical.push(`在 ${host} 上：${reason}`)
+    }
+  })
+  return { reasons: [...new Set(out.reasons)], critical: [...new Set(out.critical)] }
+}
+
 export function mcpApprovalNeeded(annotations) {
   const hints = annotations && typeof annotations === 'object' ? annotations : {}
   if (hints.destructiveHint === true) return true
@@ -2545,7 +2612,7 @@ export function outsideWrites(toolName, input, cwd, prefs = {}) {
   return [...new Set(hits)]
 }
 
-const STRICT_PREFS = { mode: 'danger', outsideWrites: true, allowRoots: [], subagentUserMessages: [], subagentUserTurn: 0 }
+const STRICT_PREFS = { mode: 'danger', outsideWrites: true, allowRoots: [], subagentUserMessages: [], subagentUserTurn: 0, sshAllowed: [] }
 
 async function hostPrefs() {
   const url = process.env.YAN_CLI_URL
@@ -2573,7 +2640,8 @@ async function hostPrefs() {
       outsideWrites: summary.outsideWrites !== false,
       allowRoots: Array.isArray(summary.allowRoots) ? summary.allowRoots.filter((p) => typeof p === 'string') : [],
       subagentUserMessages,
-      subagentUserTurn
+      subagentUserTurn,
+      sshAllowed: Array.isArray(summary.sshAllowed) ? summary.sshAllowed.filter((alias) => typeof alias === 'string' && SSH_ALIAS.test(alias)) : []
     }
   } catch {
     return STRICT_PREFS
@@ -2743,8 +2811,9 @@ export default function dangerGuardExtension(pi) {
       if (answer.timedOut) criticalTimeouts += 1
       return { block: true, reason: criticalBlockReason(critical, answer.why, { timedOut: answer.timedOut === true }) }
     }
+    const remote = sshRemoteDanger(name, input, prefs.sshAllowed)
     if (prefs.mode === 'all') {
-      const critical = criticalDanger(name, input, ctx?.cwd)
+      const critical = [...criticalDanger(name, input, ctx?.cwd), ...remote.critical]
       if (critical.length === 0) return undefined
       return askCritical(critical, critical)
     }
@@ -2756,9 +2825,10 @@ export default function dangerGuardExtension(pi) {
       ...detectDanger(name, event?.input ?? {}, ctx?.cwd),
       ...delegation,
       ...mcpReasons,
-      ...outside.map((target) => `写入项目之外的路径：${target}`)
+      ...outside.map((target) => `写入项目之外的路径：${target}`),
+      ...remote.reasons
     ]
-    const critical = criticalDanger(name, input, ctx?.cwd)
+    const critical = [...criticalDanger(name, input, ctx?.cwd), ...remote.critical]
     if (critical.length) return askCritical(critical, [...new Set([...critical, ...reasons])], outside)
     if (reasons.length === 0) return undefined
     const unique = [...new Set(reasons)]

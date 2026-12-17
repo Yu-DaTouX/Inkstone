@@ -1925,6 +1925,8 @@ export interface YanBridge {
     resetIdentity(): Promise<{ ok: boolean; revokedDevices?: number; hostFingerprint?: string; error?: string }>
     /** 打开「控制其他电脑」窗口 */
     openControl(): Promise<{ ok: boolean; error?: string }>
+    /** 控制端登记过的 SSH 别名（输入框 @ 菜单用） */
+    sshTargets(): Promise<Array<{ alias: string; computer: string }>>
   }
 
   sessionShare: {

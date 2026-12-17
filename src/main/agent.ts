@@ -50,7 +50,7 @@ import { settledTurnOutcome } from '../shared/turn-outcome'
 import { isQuotaWaitError, isRateLimitError } from '../shared/quota-resume'
 import { isSubagentNotice, parseSubagentNotice } from '../shared/subagent-notice'
 import { isHostTextNotice } from '../shared/host-notice-text'
-import { mentionsComputerUse } from '../shared/computer-mention'
+import { mentionedSshAliases, mentionsComputerUse } from '../shared/computer-mention'
 import { agentOwnedPiArgs, nativePiToolsSupported } from '../shared/agent-context'
 import { piStartFailureText } from '../shared/pi-start-failure'
 import { piExtensionSkipRetryFailure, type PiExtensionSkip } from '../shared/pi-extension-skip'
@@ -556,9 +556,25 @@ export class AgentController extends EventEmitter {
     const previous = this.computerRequest
     const next = mentionsComputerUse(text) ? this.state?.sessionId : undefined
     this.computerRequest = next
+    const sessionId = this.state?.sessionId
+    const granted = sessionId ? (this.sshGrants.get(sessionId) ?? new Set<string>()) : null
+    const added = granted ? mentionedSshAliases(text).filter((alias) => !granted.has(alias)) : []
+    if (sessionId && granted && added.length) {
+      for (const alias of added) granted.add(alias)
+      this.sshGrants.set(sessionId, granted)
+    }
     return () => {
       if (this.computerRequest === next) this.computerRequest = previous
+      for (const alias of added) granted?.delete(alias)
     }
+  }
+
+  // 用户在本会话里 @ 过的 SSH 别名：经它交互登录或送脚本不再询问（危险命令照常问），直到会话结束
+  private readonly sshGrants = new Map<string, Set<string>>()
+
+  private sshAllowed(): string[] {
+    const sessionId = this.state?.sessionId
+    return sessionId ? [...(this.sshGrants.get(sessionId) ?? [])] : []
   }
 
   private readonly terminalCommands = new TerminalAgentCommands(terminalAgentHost(), {
@@ -1593,7 +1609,7 @@ export class AgentController extends EventEmitter {
     if (command === 'consent.request') return runConsentRequestCommand(this.commandHost, params)
     if (command === 'danger.confirm') return runDangerConfirmCommand(this.commandHost, params)
     if (command === 'danger.review') return runDangerReviewCommand(this.commandHost, params)
-    if (command === 'danger.prefs') return { summary: { kind: 'danger-prefs', ...(await dangerGuardPrefs()) } }
+    if (command === 'danger.prefs') return { summary: { kind: 'danger-prefs', ...(await dangerGuardPrefs()), sshAllowed: this.sshAllowed() } }
     if (command === 'session.move') return runSessionMoveCommand(this.commandHost, params)
     if (command === 'session.suggest') return runSessionSuggestCommand(params)
     if (command === 'quota.show') {

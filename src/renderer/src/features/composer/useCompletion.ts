@@ -14,6 +14,11 @@ export interface ImageRefOption {
   label: string
   attachment: Attachment
 }
+
+export interface SshTargetOption {
+  alias: string
+  computer: string
+}
 import { findSlashQuery, replaceSlashQuery } from './slash-query'
 
 export type SlashLoadStatus = 'idle' | 'loading' | 'error'
@@ -25,6 +30,7 @@ export interface CompletionState {
   retrySlash: () => void
   atQuery: string | null
   atComputer: boolean
+  atSsh: SshTargetOption[]
   atImages: ImageRefOption[]
   atMatches: string[]
   atLoading: boolean
@@ -122,6 +128,22 @@ export function useCompletion({
 
   const atComputer = atQuery !== null && !atRange?.quoted &&
     (COMPUTER_MENTION.startsWith(atQuery) || (atQuery !== '' && 'computer'.startsWith(atQuery.toLowerCase())))
+
+  const [sshTargets, setSshTargets] = useState<SshTargetOption[]>([])
+  const atOpen = atQuery !== null
+  useEffect(() => {
+    if (!atOpen) return
+    let live = true
+    void Promise.resolve(window.yan?.remote?.sshTargets?.())
+      .then((list) => { if (live && Array.isArray(list)) setSshTargets(list) })
+      .catch(() => undefined)
+    return () => { live = false }
+  }, [atOpen])
+  const atSsh = useMemo<SshTargetOption[]>(() => {
+    if (atQuery === null || atRange?.quoted) return []
+    const q = atQuery.toLowerCase()
+    return sshTargets.filter((target) => target.alias.includes(q) || target.computer.toLowerCase().includes(q))
+  }, [atQuery, atRange?.quoted, sshTargets])
 
   const slashMatches = useMemo(() => {
     if (slashQuery === null) return []
@@ -231,12 +253,12 @@ export function useCompletion({
     if (typedComposing) return
     if (slashQuery !== null && slashReady && !slashDismissed) {
       setMenu((m) => (m.open ? m : { open: true, index: 0 }))
-    } else if (atQuery !== null && slashMatches.length === 0 && !atDismissed && (atComputer || atImages.length > 0 || paths.length > 0 || atLoading || atError || atStatus === 'empty')) {
+    } else if (atQuery !== null && slashMatches.length === 0 && !atDismissed && (atComputer || atSsh.length > 0 || atImages.length > 0 || paths.length > 0 || atLoading || atError || atStatus === 'empty')) {
       setMenu((m) => (m.open ? m : { open: true, index: 0 }))
     } else {
       setMenu((m) => (m.open ? { open: false, index: 0 } : m))
     }
-  }, [atComputer, atDismissed, atError, atImages.length, atLoading, atQuery, atStatus, paths.length, slashDismissed, slashMatches.length, slashQuery, slashReady, typedComposing])
+  }, [atComputer, atSsh.length, atDismissed, atError, atImages.length, atLoading, atQuery, atStatus, paths.length, slashDismissed, slashMatches.length, slashQuery, slashReady, typedComposing])
 
   useEffect(() => {
     if (typedComposing) return
@@ -323,7 +345,8 @@ export function useCompletion({
   )
 
   const handleKey = (event: ComposerKeyEvent): boolean => {
-    const extra = atComputer ? 1 : 0
+    const computerRows = atComputer ? 1 : 0
+    const extra = computerRows + atSsh.length
     const count = slashMatches.length > 0 ? slashMatches.length : extra + atImages.length + paths.length
     if (!menu.open) return false
     if (event.key === 'Escape') {
@@ -358,7 +381,8 @@ export function useCompletion({
     if (event.key === 'Enter' || event.key === 'Tab') {
       event.preventDefault()
       if (slashMatches.length > 0) completeSlash(slashMatches[menu.index] ?? slashMatches[0])
-      else if (menu.index < extra) completeAt(COMPUTER_MENTION)
+      else if (menu.index < computerRows) completeAt(COMPUTER_MENTION)
+      else if (menu.index < extra) completeAt(atSsh[menu.index - computerRows].alias)
       else if (menu.index < extra + atImages.length) completeImage(atImages[menu.index - extra])
       else {
         const path = paths[menu.index - extra - atImages.length] ?? paths[0]
@@ -376,6 +400,7 @@ export function useCompletion({
     retrySlash,
     atQuery,
     atComputer,
+    atSsh,
     atImages,
     atMatches: paths,
     atLoading,
