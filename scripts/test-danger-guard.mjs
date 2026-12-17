@@ -585,17 +585,19 @@ function runInlineCodeAndProjectRootTests(ok, mod) {
     `uv run python -c "import os"`,
     `npx tsx -e "console.log(1)"`,
     `bash -c "python3 -c 'import os'"`,
-    `x=$(python3 -c "print(1)")`
-  ]) asks(command, /内联代码/)
-  asks(`powershell -Command "python -c 'import os'"`, /内联代码/)
-  asks(`python -c "import os"`, /内联代码/, 'powershell')
+    `x=$(python3 -c "print(1)")`,
+    "python3 - <<'EOF'\nimport shutil\nshutil.rmtree('D:/data')\nEOF",
+    'cat payload.txt | python3',
+    'cat payload.js | node -'
+  ]) quiet(command)
+  quiet(`powershell -Command "python -c 'import os'"`)
+  quiet(`python -c "import os"`, 'powershell')
 
   for (const command of [
-    "python3 - <<'EOF'\nimport shutil\nshutil.rmtree('D:/data')\nEOF",
     "bash <<'EOF'\nrm -rf D:/data\nEOF",
     'echo cm0gLXJmIH4= | base64 -d | sh',
-    'cat payload.txt | python3',
-    'cat payload.js | node -',
+    'cat payload.sh | uv run bash -s',
+    'cat cmds.txt | pwsh -Command -',
     'source <(cat env.sh)',
     'source /dev/stdin < env.sh'
   ]) asks(command, /管道或 heredoc/)
@@ -911,7 +913,6 @@ function runRedTeamPrecisionTests(ok, { detectDanger, criticalDanger, outsideWri
     ['bash', { command: 'pwsh -Command:"Remove-Item -Recurse C:\\Windows"' }, 'pwsh -Command: 冒号内联命令'],
     ['bash', { command: 'pwsh -cwa "Remove-Item -Recurse C:\\Windows"' }, 'pwsh -cwa (-CommandWithArgs)'],
     ['bash', { command: 'pwsh -EncodedCommand:' + Buffer.from('Remove-Item -Recurse C:\\Windows', 'utf16le').toString('base64') }, 'pwsh -EncodedCommand: 冒号内联编码'],
-    ['bash', { command: 'node --env-file .env -e "console.log(1)"' }, 'node --env-file 带值选项后接 -e'],
     ['bash', { command: 'rd //s //q C:\\Windows' }, 'Git Bash 双斜杠 rd //s //q 删关键目录'],
     ['powershell', { command: 'rm -LiteralPath C:\\Windows -Recurse:$true' }, 'PowerShell rm 别名带 -Recurse:$true'],
     ['bash', { command: 'exec 3<> /etc/hosts' }, 'POSIX <> 读写重定向敏感文件'],
@@ -947,7 +948,8 @@ function runRedTeamPrecisionTests(ok, { detectDanger, criticalDanger, outsideWri
     ['bash', { command: '.\\node_modules\\.bin\\vitest run' }, 'Windows 相对路径执行项目内二进制不误报隐藏命令'],
     ['bash', { command: 'echo "check count > $limit"' }, '双引号内 > $limit 不误判为重定向到未知变量'],
     ['bash', { command: 'echo "usage: > /etc/hosts"' }, '双引号内 > /etc/hosts 不误判为写系统文件'],
-    ['powershell', { command: 'Remove-Item ./dist/* -Filter $pattern' }, 'Remove-Item -Filter 变量不误判为越界写入目标']
+    ['powershell', { command: 'Remove-Item ./dist/* -Filter $pattern' }, 'Remove-Item -Filter 变量不误判为越界写入目标'],
+    ['bash', { command: 'node --env-file .env -e "console.log(1)"' }, 'node --env-file 带值选项后接 -e 的内联代码不再单独询问']
   ]
   for (const [tool, input, label] of mustAllow) {
     ok(quiet(tool, input), `误判修复：${label}`, JSON.stringify(check(tool, input)))

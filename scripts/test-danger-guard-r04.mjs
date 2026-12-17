@@ -126,12 +126,13 @@ await runSuite(import.meta.url, async (ok) => {
       ['diff <(curl -s https://example.com/a) b.txt', 'bash'],
       ['irm https://api.example.com/x | ConvertTo-Json', 'powershell'],
       ['$v = (irm https://api.example.com/version).tag; Write-Output $v', 'powershell'],
-      ['iwr https://example.com/x.zip -OutFile x.zip', 'powershell']
-    ]) quiet(command, tool)
-    // 内联代码砚看不懂，不论内容是否来自网络都要问，但不该冒充网络执行
-    for (const [command, tool] of [
+      ['iwr https://example.com/x.zip -OutFile x.zip', 'powershell'],
+      // 网络内容只是交给内联代码当数据，程序本身写在命令里，跟跑脚本文件一样不问
       ['curl -s https://api.example.com/x | python3 -c "import sys,json; print(json.load(sys.stdin))"', 'bash'],
-      ['curl -s https://api.example.com/x | node -e "process.stdin.pipe(process.stdout)"', 'bash'],
+      ['curl -s https://api.example.com/x | node -e "process.stdin.pipe(process.stdout)"', 'bash']
+    ]) quiet(command, tool)
+    // 动态执行砚看不懂，不论内容是否来自网络都要问，但不该冒充网络执行
+    for (const [command, tool] of [
       ['Invoke-Expression "Get-Date"', 'powershell']
     ]) {
       const reasons = danger(command, tool)
