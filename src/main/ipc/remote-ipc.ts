@@ -8,6 +8,7 @@ export interface RemoteIpcDeps {
   access(): RemoteAccess | null
   ensureStarted(): Promise<void>
   saveSettings(remote: RemoteAccessSettings): Promise<AppSettings>
+  openControl(): { ok: boolean; error?: string }
 }
 
 export function registerRemoteIpc(ipc: IpcRegistrar, deps: RemoteIpcDeps): void {
@@ -61,6 +62,9 @@ export function registerRemoteIpc(ipc: IpcRegistrar, deps: RemoteIpcDeps): void 
     await deps.access()?.forget(String(deviceId ?? ''))
     return status()
   })
+
+  // 控制端不监听任何端口，只开一个窗口；被控端的开关和配对仍在上面那几个接口里
+  handle('yan:remote:openControl', async () => deps.openControl())
 
   handle('yan:share:start', async (sessionId: string, title: string) => {
     if (!deps.access()) await deps.ensureStarted()

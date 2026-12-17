@@ -1919,6 +1919,8 @@ export interface YanBridge {
     relayRevoke(id: string): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     relayForget(id: string): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     resetIdentity(): Promise<{ ok: boolean; revokedDevices?: number; hostFingerprint?: string; error?: string }>
+    /** 打开「控制其他电脑」窗口 */
+    openControl(): Promise<{ ok: boolean; error?: string }>
   }
 
   sessionShare: {

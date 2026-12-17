@@ -78,7 +78,7 @@ async function resolveBindHost(bind: RemoteAccessSettings['bind']): Promise<stri
   return bind
 }
 
-function defaultRemoteWebDir(): string | undefined {
+export function defaultRemoteWebDir(): string | undefined {
   const candidates = [
     process.resourcesPath ? join(process.resourcesPath, 'remote-web') : '',
     typeof __dirname === 'string' ? resolve(__dirname, '../remote-web') : '',

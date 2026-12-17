@@ -5,9 +5,13 @@ import { HtmlArtifactPreviewStore } from './html-artifact-preview-store'
 import { HTML_ARTIFACT_CSP, HTML_ARTIFACT_SCHEME, htmlArtifactAsset, htmlArtifactToken, withPreviewRuntime } from '../shared/html-artifact-preview'
 import { withBundledLibs } from './artifact-libs'
 import { pinnedGuardStatus } from './net/pinned-network'
+import { REMOTE_CONTROL_SCHEME } from '../shared/remote-control'
 
+// Electron 只认最后一次 registerSchemesAsPrivileged，所有特权协议都要写在这一处
 protocol.registerSchemesAsPrivileged([
-  { scheme: HTML_ARTIFACT_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } }
+  { scheme: HTML_ARTIFACT_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } },
+  // 「控制其他电脑」窗口：secure 才有剪贴板和通知；不开 serviceWorkers，网页版的推送在桌面上用不到
+  { scheme: REMOTE_CONTROL_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } }
 ])
 
 export const htmlArtifactPreviews = new HtmlArtifactPreviewStore(join(YAN_DIR, 'artifacts'))

@@ -48,6 +48,7 @@ import { PairView } from './components/PairView'
 import { Sidebar } from './components/Sidebar'
 import { SidePanel, type PanelSizeMode, type SidePanelTab } from './components/SidePanel'
 import { useOverlayBack } from './useOverlayBack'
+import { desktopBridge } from './api/desktop'
 
 // 手机布局（侧栏是抽屉）：宽不到 600，或者横屏且高不到 500（手机横过来）。
 // 600 以上（折叠屏内屏、iPad mini 竖屏、平板）侧栏常驻。和 styles.css 里的媒体查询保持一致。
@@ -175,6 +176,21 @@ export function App(): ReactElement {
   const [projects, setProjects] = useState<ProjectItem[]>([])
   const [runners, setRunners] = useState<RunnerItem[]>([])
   const [questions, setQuestions] = useState<RemotePendingQuestion[]>([])
+  // 桌面端控制窗口不在前台时，新的审批和提问用系统通知提醒；首屏已有的不重复提醒
+  const notifiedQuestions = useRef<Set<string> | null>(null)
+  useEffect(() => {
+    const bridge = desktopBridge()
+    if (!bridge) return
+    const seen = notifiedQuestions.current
+    notifiedQuestions.current = new Set(questions.map((q) => q.id))
+    if (!seen) return
+    const fresh = questions.filter((q) => !seen.has(q.id))
+    if (!fresh.length) return
+    const first = fresh[0]!
+    const title = first.sensitive || first.approvalDigest ? '有操作等你批准' : '有问题等你回答'
+    const body = fresh.length > 1 ? `${first.title.slice(0, 80)} 等 ${fresh.length} 项` : first.title.slice(0, 120)
+    bridge.notify(title, body)
+  }, [questions])
   const [activeSessionId, setActiveSessionId] = useState<string | null>(() => initialSessionFromQuery())
   const [messages, setMessages] = useState<HistoryMessage[]>([])
   const [hasMore, setHasMore] = useState(false)

@@ -1,0 +1,99 @@
+// 「控制其他电脑」：本机打开一个独立窗口，跑随包的网页版，经被控电脑的加密隧道远程操作它。
+// 窗口里的网页不能自己开 WebSocket（内容安全策略只许同源），隧道由主进程代开，这里放两边共用的约定。
+
+export const REMOTE_CONTROL_SCHEME = 'inkstone-remote'
+export const REMOTE_CONTROL_ORIGIN = `${REMOTE_CONTROL_SCHEME}://app`
+export const REMOTE_CONTROL_PARTITION = 'persist:inkstone-remote-control'
+export const REMOTE_CONTROL_SOCKET_CHANNEL = 'yan:remote-control:socket'
+export const REMOTE_CONTROL_NOTIFY_CHANNEL = 'yan:remote-control:notify'
+export const REMOTE_CONTROL_MAX_SOCKETS = 8
+export const REMOTE_CONTROL_TUNNEL_PATH = '/remote/v1/tunnel'
+
+// 主进程和预加载之间每个隧道用一对 MessagePort，帧格式如下
+export type RemoteControlPortFrame =
+  | { t: 'open' }
+  | { t: 'msg'; d: string }
+  | { t: 'send'; d: string }
+  | { t: 'close'; code?: number; reason?: string }
+  | { t: 'error'; message?: string }
+
+export interface RemoteDesktopSocketHandlers {
+  open(): void
+  message(text: string): void
+  close(code: number, reason: string): void
+  error(): void
+}
+
+export interface RemoteDesktopSocket {
+  send(text: string): void
+  close(code?: number, reason?: string): void
+}
+
+/** 预加载挂到网页版 window 上的接口；手机和浏览器里没有它 */
+export interface RemoteDesktopBridge {
+  kind: 'desktop'
+  deviceName: string
+  openSocket(url: string, handlers: RemoteDesktopSocketHandlers): RemoteDesktopSocket
+  notify(title: string, body: string): void
+}
+
+function stripIpv6Brackets(host: string): string {
+  return host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host
+}
+
+/**
+ * 网页版只能让主进程代开两种隧道：
+ * - 直连：ws/wss 到被控电脑的 /remote/v1/tunnel（Tailscale、Radmin、局域网或自填的直连地址）
+ * - 中继：wss 到配对链接里写的中继服务器
+ * 地址里带账号密码、片段或怪端口的一律拒绝。
+ */
+export function remoteControlSocketUrlAllowed(raw: unknown): boolean {
+  if (typeof raw !== 'string' || raw.length > 2048) return false
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return false
+  }
+  if (url.protocol !== 'ws:' && url.protocol !== 'wss:') return false
+  if (url.username || url.password || url.hash) return false
+  const host = stripIpv6Brackets(url.hostname)
+  if (!host) return false
+  if (url.port) {
+    const port = Number(url.port)
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return false
+  }
+  if (url.pathname === REMOTE_CONTROL_TUNNEL_PATH && !url.search) return true
+  return url.protocol === 'wss:'
+}
+
+/** 按被控端监听的 IPv4 地址判断它属于哪种网络，用来收紧防火墙规则的来源范围 */
+function remoteFirewallKind(host: string): 'tailscale' | 'radmin' | 'lan' {
+  const parts = host.trim().split('.').map(Number)
+  if (parts[0] === 100 && parts[1]! >= 64 && parts[1]! <= 127) return 'tailscale'
+  if (parts[0] === 26) return 'radmin'
+  return 'lan'
+}
+
+/**
+ * 给被控端生成一条 Windows 防火墙放行命令，只放行监听地址和端口、只接受对应虚拟网段的来源。
+ * 砚不替用户执行：这一步要管理员权限，由用户自己复制到管理员终端里运行
+ */
+export function remoteFirewallCommand(input: { host: string; port: number; kind?: 'tailscale' | 'radmin' | 'lan'; program?: string }): string | null {
+  const host = input.host.trim()
+  if (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || host.split('.').some((n) => Number(n) > 255)) return null
+  if (host.startsWith('127.')) return null
+  if (!Number.isInteger(input.port) || input.port < 1 || input.port > 65535) return null
+  if (input.program !== undefined && (!input.program || /["\r\n]/.test(input.program))) return null
+  const kind = input.kind ?? remoteFirewallKind(host)
+  const remoteIp = kind === 'tailscale' ? '100.64.0.0/10' : kind === 'radmin' ? '26.0.0.0/8' : 'LocalSubnet'
+  return [
+    'netsh advfirewall firewall add rule',
+    `name="Inkstone remote (${input.port})"`,
+    'dir=in action=allow protocol=TCP',
+    `localip=${host}`,
+    `localport=${input.port}`,
+    `remoteip=${remoteIp}`,
+    ...(input.program ? [`program="${input.program}"`] : [])
+  ].join(' ')
+}

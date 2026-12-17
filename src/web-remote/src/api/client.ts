@@ -27,6 +27,7 @@ import {
 } from '@shared/remote-protocol'
 import { pick } from '@shared/ui-lang'
 import { newClientKey, RelayError, RelayTunnel, type RelayConfig, type RelayPairing } from './tunnel'
+import { desktopBridge } from './desktop'
 
 /** 本地分支；busy 表示已在别的工作树检出，不能切过去 */
 export interface RemoteBranch { name: string; current?: boolean; busy?: boolean }
@@ -170,6 +171,8 @@ export function idempotencyKey(): string {
 }
 
 export function defaultBrowserDeviceName(): string {
+  const desktop = desktopBridge()
+  if (desktop?.deviceName) return desktop.deviceName.slice(0, 60)
   if (typeof navigator === 'undefined') return 'Web Browser'
   const ua = navigator.userAgent
   if (/iPhone/i.test(ua)) return 'iPhone Safari'

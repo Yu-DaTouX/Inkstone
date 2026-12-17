@@ -17,6 +17,7 @@ import {
 } from '@shared/relay-crypto'
 import { formatHostFingerprint } from '@shared/host-identity'
 import { pick } from '@shared/ui-lang'
+import { openTunnelSocket, type TunnelSocket } from './desktop'
 
 const PROTOCOL_VERSION = RELAY_PROTOCOL_VERSION
 const BASE64_WIRE = 1
@@ -289,7 +290,7 @@ export class RelayTunnel {
     this.shared.clear()
   }
 
-  private ws: WebSocket | null = null
+  private ws: TunnelSocket | null = null
   private channel: RelayChannel | null = null
   private ready: Promise<void> | null = null
   private version = BASE64_WIRE
@@ -300,14 +301,14 @@ export class RelayTunnel {
 
   private constructor(readonly config: RelayConfig, private readonly deviceName: string) {}
 
-  private openDirect(): Promise<WebSocket | null> {
+  private openDirect(): Promise<TunnelSocket | null> {
     const urls = compatibleDirectUrls(this.config.direct)
     if (!urls.length) return Promise.resolve(null)
     return new Promise((resolve) => {
       let settled = false
       let left = urls.length
-      const sockets: WebSocket[] = []
-      const finish = (winner: WebSocket | null): void => {
+      const sockets: TunnelSocket[] = []
+      const finish = (winner: TunnelSocket | null): void => {
         if (settled) return
         settled = true
         clearTimeout(timer)
@@ -320,9 +321,9 @@ export class RelayTunnel {
       }
       const timer = setTimeout(() => finish(null), DIRECT_MS)
       for (const url of urls) {
-        let s: WebSocket
+        let s: TunnelSocket
         try {
-          s = new WebSocket(url)
+          s = openTunnelSocket(url)
         } catch {
           if (--left === 0) finish(null)
           continue
@@ -367,9 +368,9 @@ export class RelayTunnel {
 
       const clientSecret = fromB64u(this.config.clientKey)
       const ephSecret = randomBytes(RELAY_KEY_BYTES)
-      let ws: WebSocket
+      let ws: TunnelSocket
       try {
-        ws = direct ?? new WebSocket(joinUrl!)
+        ws = direct ?? openTunnelSocket(joinUrl!)
       } catch (error) {
         reject(new RelayError(error instanceof Error ? error.message : pick('无法建立加密连接', 'Failed to open encrypted connection')))
         return

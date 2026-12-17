@@ -108,7 +108,7 @@ export default defineConfig({
     plugins: [externalizeDepsPlugin()],
     build: {
       rollupOptions: {
-        input: { index: resolve('src/preload/index.ts') },
+        input: { index: resolve('src/preload/index.ts'), 'remote-control': resolve('src/preload/remote-control.ts') },
         output: { format: 'cjs', entryFileNames: '[name].cjs' }
       }
     }
