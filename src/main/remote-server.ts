@@ -83,7 +83,7 @@ export interface RemoteServerHandlers {
   humanApproval?(questionId: string, answer: RemoteHumanApproval): Promise<RemoteOperationResult>
   artifact?(sessionId: string, artifactId: string): Promise<RemoteArtifactFile | RemoteOperationResult>
   transcribe?(wav: Uint8Array): Promise<RemoteOperationResult>
-  pushVapidKey?(): Promise<RemoteOperationResult>
+  pushVapidKey?(deviceId?: string): Promise<RemoteOperationResult>
   pushSubscribe?(deviceId: string, subscription: RemoteWebPushSubscription): Promise<RemoteOperationResult>
   pushUnsubscribe?(deviceId: string, endpoint?: string): Promise<RemoteOperationResult>
   /** 只对被控端打开了 SSH 开关的设备调用 */

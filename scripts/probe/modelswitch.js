@@ -30,12 +30,14 @@
     const first = store.getState().session?.model
     const others = models.filter((m) => key(m) !== key(first))
     const pickA = others.find((m) => m.reasoning) ?? others[0]
-    const pickB = others.find((m) => key(m) !== key(pickA)) ?? others[0]
+    const pickB = models.find((m) => key(m) !== key(pickA))
+    if (!pickB) throw new Error('缺少两个不同的可选模型')
 
     out.push('')
     out.push('=== 1. 切到另一个模型 ===')
     out.push(`  切到 ${key(pickA)}`)
-    await store.getState().setModel(pickA.provider, pickA.id)
+    const initial = await store.getState().setModel(pickA.provider, pickA.id)
+    ok(initial?.ok === true, '首次切换请求成功')
     const switched = await until(() => key(store.getState().session?.model) === key(pickA), 15000)
     ok(switched, '当前模型已切换')
     await sleep(1500)
@@ -50,7 +52,8 @@
     const p1 = store.getState().setModel(pickB.provider, pickB.id)
     await sleep(60)
     const p2 = store.getState().setModel(pickA.provider, pickA.id)
-    await Promise.allSettled([p1, p2])
+    const results = await Promise.allSettled([p1, p2])
+    ok(results.every(r => r.status === 'fulfilled' && r.value?.ok === true), '两次切换均收到成功回执')
     await sleep(2500)
     const now = store.getState().session?.model
     out.push(`  最终模型 = ${key(now)}`)

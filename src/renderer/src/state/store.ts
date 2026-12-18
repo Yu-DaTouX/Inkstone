@@ -23,7 +23,6 @@ import type {
   SessionTodoSnapshot,
   SlashCommand,
   SubagentRun,
-  TerminalSessionInfo,
   UIMessage,
   UIToolCall,
   ApprovalAnswerIdentity,
@@ -166,7 +165,6 @@ export interface Store {
   browserStates: Record<string, BrowserState>
   browserNativeVisible: boolean
   browserCover: string | null
-  terminals: TerminalSessionInfo[]
   filePreview: FilePreviewState | null
   subagents: SubagentRun[]
   zoom: ZoomState | null
@@ -227,7 +225,8 @@ export interface Store {
     text: string,
     images?: { data: string; mimeType: string }[],
     mode?: 'steer' | 'followUp',
-    owner?: SendOwner
+    owner?: SendOwner,
+    heldAttachments?: Attachment[]
   ) => Promise<boolean>
   holdSend: (text: string, images?: { data: string; mimeType: string }[]) => void
   releaseSend: (id: string, mode: 'steer' | 'followUp') => Promise<void>
@@ -595,7 +594,6 @@ export const useStore = create<Store>((rawSet, get) => {
   },
   ...createCheckpointsSlice(sliceCtx),
   ...createBrowserSlice(sliceCtx),
-  terminals: [],
   ...createPreviewSlice(sliceCtx),
   ...createSubagentsSlice(sliceCtx),
   ...createComposerSlice(sliceCtx),
@@ -760,6 +758,8 @@ export const useStore = create<Store>((rawSet, get) => {
           const cached = cache[sessionId]
           if (cached) patch.sessionRuntimes = { ...cache, [sessionId]: { ...cached, queue: EMPTY_QUEUE } }
           if (sameView) patch.queue = EMPTY_QUEUE
+          const removed = new Set([...texts, ...items.map(item => item.text)].map(text => text.trim()))
+          patch.pendingSourceLinks = current.pendingSourceLinks.filter(link => link.sessionId !== sessionId || !removed.has(link.text))
         }
         set(patch)
       }
@@ -798,6 +798,15 @@ export const useStore = create<Store>((rawSet, get) => {
         pendingRuntimePushes.push(m)
         messagePatchFlush.schedule()
       } else set(route.patch)
+    }
+    if (m.ch === 'msg-add' && m.payload.role === 'user' && !m.replay && (route.project || route.patch)) {
+      const sid = m.runtime?.sessionId || (route.project ? get().session?.sessionId : undefined)
+      const text = (m.payload.text ?? '').trim()
+      const entry = sid && get().pendingSourceLinks.find(item => item.sessionId === sid && item.text === text)
+      if (entry && sid) {
+        set({ pendingSourceLinks: get().pendingSourceLinks.filter(item => item !== entry) })
+        void window.yan.sources.link({ sessionId: sid, sourceIds: entry.sourceIds, messageId: m.payload.id }).catch(() => undefined)
+      }
     }
     if (!route.project) {
       if (m.ch === 'session-title') set({ titles: { ...get().titles, [m.payload.sessionId]: m.payload.title } })
@@ -1012,17 +1021,6 @@ export const useStore = create<Store>((rawSet, get) => {
         const patch: Partial<Store> = { messages: [...s.messages, m.payload], runTail: null }
         if (s.startupPhase) patch.startupPhase = false
         set(patch)
-        if (m.payload.role === 'user') {
-          const sid = get().session?.sessionId
-          const text = (m.payload.text ?? '').trim()
-          const entry = sid ? get().pendingSourceLinks.find((item) => item.sessionId === sid && item.text === text) : undefined
-          if (entry && sid) {
-            set({ pendingSourceLinks: get().pendingSourceLinks.filter((item) => item !== entry) })
-            void window.yan.sources
-              .link({ sessionId: sid, sourceIds: entry.sourceIds, messageId: m.payload.id })
-              .catch(() => undefined)
-          }
-        }
         break
       }
       case 'stats':

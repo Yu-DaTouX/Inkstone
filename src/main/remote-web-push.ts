@@ -1,5 +1,6 @@
 import {
   createCipheriv,
+  createHash,
   createECDH,
   createPrivateKey,
   createSign,
@@ -272,6 +273,11 @@ export class RemoteWebPush {
 
   async vapidPublicKey(): Promise<string> {
     return (await this.load()).vapid.publicKey
+  }
+
+  async endpointHash(deviceId: string): Promise<string | undefined> {
+    const endpoint = (await this.load()).subscriptions[deviceId]?.endpoint
+    return endpoint ? createHash('sha256').update(endpoint).digest('hex') : undefined
   }
 
   async subscribe(deviceId: string, subscription: RemoteWebPushSubscription): Promise<boolean> {

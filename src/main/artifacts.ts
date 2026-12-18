@@ -363,7 +363,8 @@ export class ArtifactStore {
     } finally {
       await handle.close()
     }
-    const bytes = /\.html?$/i.test(filename) && usesArtifactLibs(raw.toString('utf8')) ? Buffer.from(withBundledLibs(raw.toString('utf8')), 'utf8') : raw
+    const html = /\.html?$/i.test(filename) ? raw.toString('utf8') : undefined
+    const bytes = html && usesArtifactLibs(html) ? Buffer.from(withBundledLibs(html), 'utf8') : raw
     return this.save({
       sessionFile: input.sessionFile,
       messageId: input.messageId,

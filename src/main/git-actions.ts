@@ -61,13 +61,12 @@ export { readExpected } from './git-service'
 
 type GuardLevel = "none" | "head" | "full"
 
-async function guardExpected(
-  root: string,
+function guardExpected(
+  actual: GitActionExpected,
   expected: GitActionExpected,
   level: GuardLevel = "none"
-): Promise<GitFailure | null> {
+): GitFailure | null {
   if (level === "none") return null
-  const actual = await readExpected(root)
   if (level === "head") {
     if (expected.head === actual.head) return null
     return staleFailure(["HEAD"])
@@ -230,10 +229,9 @@ async function commitChanges(request: Extract<GitActionRequest, { kind: 'commit'
   const repo = prep.repo
 
   return withRepoLock(repo.repoId, async () => {
-    const stale = await guardExpected(repo.root, request.expected, 'full')
-    if (stale) return { ok: false, failure: stale }
-
     const before = await readExpected(repo.root)
+    const stale = guardExpected(before, request.expected, 'full')
+    if (stale) return { ok: false, failure: stale }
     const res = await runWrite(repo.root, buildCommitArgs(request.message))
 
     if (!res.ok) {
@@ -397,12 +395,12 @@ async function createBranch(request: Extract<GitActionRequest, { kind: 'create-b
   }
 
   return withRepoLock(repo.repoId, async () => {
-    const stale = await guardExpected(repo.root, request.expected, startPoint ? "none" : "head")
+    const before = await readExpected(repo.root)
+    const stale = guardExpected(before, request.expected, startPoint ? "none" : "head")
     if (stale) return { ok: false, failure: stale }
 
     if (request.checkout && ctx.hasRunningTask?.(repo.root)) return { ok: false, failure: runningFailure('create') }
 
-    const before = await readExpected(repo.root)
     const res = await runWrite(repo.root, buildCreateBranchArgs(branch, startPoint, request.checkout))
     if (!res.ok) return { ok: false, failure: res.failure, headBefore: before.head, headAfter: before.head }
 
@@ -456,7 +454,7 @@ async function fetchRemote(request: Extract<GitActionRequest, { kind: 'fetch' }>
   })
 }
 
-async function pushBranch(request: Extract<GitActionRequest, { kind: 'push' }>, requiredBranch?: string): Promise<GitActionResult> {
+async function pushBranch(request: Omit<Extract<GitActionRequest, { kind: 'push' }>, 'expected'>, requiredBranch?: string): Promise<GitActionResult> {
   const prep = await prepare(request.cwd)
   if (!prep.ok) return { ok: false, failure: prep.failure }
   const repo = prep.repo
@@ -522,7 +520,7 @@ async function pushBranch(request: Extract<GitActionRequest, { kind: 'push' }>, 
 
 export async function pushCurrentBranchForPr(cwd: string, head: string, options: { remote?: string; setUpstream?: boolean }): Promise<GitActionResult> {
   try {
-    return await pushBranch({ kind: 'push', cwd, requestId: 'github-pr-push', expected: await readExpected(cwd), branch: null, remote: options.remote ?? null, setUpstream: options.setUpstream === true }, head)
+    return await pushBranch({ kind: 'push', cwd, requestId: 'github-pr-push', branch: null, remote: options.remote ?? null, setUpstream: options.setUpstream === true }, head)
   } catch (error) {
     return { ok: false, failure: classifyGitFailure(String((error as Error)?.message ?? error)) }
   }

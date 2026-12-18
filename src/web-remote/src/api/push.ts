@@ -35,7 +35,13 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
   }
 }
 
-export async function getPushSupportState(): Promise<PushSupportState> {
+function matchesKey(sub: PushSubscription, publicKey: string): boolean {
+  const actual = sub.options.applicationServerKey
+  const expected = fromB64u(publicKey)
+  return !!actual && actual.byteLength === expected.length && new Uint8Array(actual).every((b, i) => b === expected[i])
+}
+
+export async function getPushSupportState(client?: RemoteClient): Promise<PushSupportState> {
   // 套壳 App 的 WebView 没有 Web Push，原生推送还没接
   if (isNativeApp()) return 'native-app'
   if (isDesktopController()) return 'desktop'
@@ -47,7 +53,12 @@ export async function getPushSupportState(): Promise<PushSupportState> {
   const reg = await navigator.serviceWorker.getRegistration('./') ?? await registerServiceWorker()
   if (!reg?.pushManager) return 'unsupported'
   const existing = await reg.pushManager.getSubscription().catch(() => null)
-  return existing ? 'subscribed' : 'ready'
+  if (!existing || !client) return 'ready'
+  const { publicKey, endpointHash } = await client.pushRegistration()
+  if (!endpointHash || !matchesKey(existing, publicKey)) return 'ready'
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(existing.endpoint))
+  const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+  return hash === endpointHash ? 'subscribed' : 'ready'
 }
 
 export async function enableWebPush(client: RemoteClient): Promise<{ ok: boolean; error?: string }> {
@@ -66,7 +77,11 @@ export async function enableWebPush(client: RemoteClient): Promise<{ ok: boolean
   if (!reg?.pushManager) return { ok: false, error: 'Service Worker 注册失败' }
 
   const vapidPublicKey = await client.pushVapidKey()
-  let subscription = await reg.pushManager.getSubscription()
+  const subscriptionBefore = await reg.pushManager.getSubscription()
+  if (subscriptionBefore && !matchesKey(subscriptionBefore, vapidPublicKey)) {
+    return { ok: false, error: '此浏览器已绑定另一推送密钥，请先在原电脑关闭提醒或在浏览器中重置本站通知权限。' }
+  }
+  let subscription = subscriptionBefore
   if (!subscription) {
     const keyBytes = fromB64u(vapidPublicKey)
     subscription = await reg.pushManager.subscribe({
@@ -89,6 +104,6 @@ export async function disableWebPush(client: RemoteClient): Promise<void> {
   const reg = await navigator.serviceWorker.getRegistration('./').catch(() => null)
   const existing = await reg?.pushManager?.getSubscription().catch(() => null)
   const endpoint = existing?.endpoint
-  if (existing) await existing.unsubscribe().catch(() => undefined)
-  await client.pushUnsubscribe(endpoint).catch(() => undefined)
+  await client.pushUnsubscribe(endpoint)
+  if (existing) await existing.unsubscribe()
 }

@@ -262,6 +262,7 @@ async function readRangeEntries(
   scope: InspectScope,
   safety: string[],
   range: ResolvedRange,
+  status: ReturnType<typeof parseStatusV2>,
   deadline: GitDeadline
 ): Promise<GitStatusEntry[]> {
   const res = await gitRun(
@@ -279,7 +280,6 @@ async function readRangeEntries(
     unmerged: false
   }))
   if (range.kind === 'branch') {
-    const status = await readStatusReadOnly(scope.root, safety, deadline)
     const known = new Set(entries.map((entry) => entry.path))
     for (const entry of status.entries) {
       if (entry.untracked && !known.has(entry.path)) entries.push(entry)
@@ -398,7 +398,7 @@ export async function readChanges(cwd: string, authorize: AuthorizeReadCwd, opti
     }
     const range = await resolveRange(scope.root, requestedScope, deadline)
     if ('error' in range) return { ...failChanges(range.error), root: scope.root, scope: scope.scopeRel, scopeKind: requestedScope.kind }
-    const entries = await readRangeEntries(scope, safety, range, deadline)
+    const entries = await readRangeEntries(scope, safety, range, status, deadline)
     const { files, truncated } = mapEntries(entries, scope)
     const baseArgs = rangeArgs(range)
     const totals = await readLineTotals(scope, safety, files, baseArgs, deadline).catch(() => null)

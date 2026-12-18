@@ -51,7 +51,7 @@ Windows 安装包未签名，可能出现「未知发布者」提示，请从本
 
 ## 与 pi 的关系
 
-模型循环与工具执行由砚维护的 pi fork（[`Yu-DaTouX/pi`](https://github.com/Yu-DaTouX/pi)，基于 [pi-mono](https://github.com/badlogic/pi-mono)）作为独立 RPC 子进程提供，发行包内置固定版本运行时。上下文管理、压缩、技能与 MCP 均走 pi 原生能力；砚负责桌面外壳、宿主能力（审批、文件、Git、终端、浏览器、电脑操作、远程与手机）、`yan` 命令行，以及少量随包扩展（提问、危险守卫、能力引导、下一句预测等）。
+模型循环与工具执行由砚维护的 pi fork（[`Yu-DaTouX/pi`](https://github.com/Yu-DaTouX/pi)，基于 [pi-mono](https://github.com/badlogic/pi-mono)）作为独立 RPC 子进程提供，发行包内置固定版本运行时。上下文管理、技能与 MCP 均走 pi 原生能力；砚负责桌面外壳、宿主能力（审批、文件、Git、终端、浏览器、电脑操作、远程与手机）、`yan` 命令行，以及少量随包扩展（提问、危险守卫、能力引导、下一句预测等）。
 
 <details>
 <summary>开发者：从源码运行</summary>

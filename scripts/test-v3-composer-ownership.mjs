@@ -370,6 +370,18 @@ async function main() {
     useStore.getState().applyPush({ ch: 'msg-add', payload: { id: 'm-c', role: 'user', text: 'C 带附件', timestamp: 3 } })
     await flush()
     ok(calls.link.length === 1 && calls.link[0].sessionId === 'sess-b' && calls.link[0].sourceIds[0] === 'file:C:/x.txt:1', '队首是别的会话的条目时不挡住本会话的链接', calls.link)
+    useStore.getState().applyPush({
+      ch: 'msg-add', runtime: { runId: 'r-a', sessionId: 'sess-a', generation: 1 },
+      payload: { id: 'background', role: 'user', text: 'C 带附件', timestamp: 4 }
+    })
+    await flush()
+    ok(calls.link[1]?.messageId === 'background' && calls.link[1]?.sessionId === 'sess-a' &&
+      !useStore.getState().pendingSourceLinks.length, '后台消息消费原会话的来源')
+    useStore.setState({ attachments: [fileAttachment] })
+    useStore.getState().holdSend('压缩期间暂存')
+    useStore.setState({ attachments: [{ ...fileAttachment, path: 'C:/new.txt' }] })
+    await useStore.getState().releaseSend(useStore.getState().pendingSends.at(-1).id, 'followUp')
+    ok(calls.verifyFiles.at(-1)?.entries[0]?.path === 'C:/x.txt' && calls.send.at(-1)?.text === '压缩期间暂存', '暂存释放使用原附件，不取新草稿', calls.send.at(-1))
   }
 
   group('D5 setSessionDraft 显式键：读写的键由调用方指定，不再猜当前激活会话')

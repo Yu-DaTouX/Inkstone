@@ -98,8 +98,8 @@ export function isBlankAddress(url: string | undefined): boolean {
   return !url || url === 'about:blank'
 }
 
-export function nextAddressInput(committed: string, draft: string, dirty: boolean): string {
-  return dirty ? draft : committed
+export function addressField(shownUrl: string, memory: AddressMemory, tabId: string | null, typed: string | null) {
+  return { draft: typed ?? addressShown(shownUrl, memory, tabId), dirty: typed !== null }
 }
 
 export interface RequestedAddress {

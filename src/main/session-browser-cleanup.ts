@@ -8,6 +8,19 @@ export function setSessionBrowserCloser(next: BrowserSessionCloser | null): void
   closer = next
 }
 
+export function registerSessionBrowserCleanup(
+  browser: () => { closeSession(id: string, options: { keepExternal: true }): unknown } | null | undefined,
+  userBrowser: { detach(id: string): unknown }
+): void {
+  setSessionBrowserCloser(async sessionId => {
+    const [closed] = await Promise.allSettled([
+      Promise.resolve().then(() => browser()?.closeSession(sessionId, { keepExternal: true })),
+      Promise.resolve().then(() => userBrowser.detach(sessionId))
+    ])
+    if (closed.status === 'rejected') throw closed.reason
+  })
+}
+
 export async function closeBrowserForSessions(
   sessionIds: Iterable<string | null | undefined>,
   options: { skip?: (sessionId: string) => boolean } = {}

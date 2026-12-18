@@ -30,7 +30,7 @@
 
     const first = await window.yan.selectSession({ cwd })
     if (!first.ok) {
-      out.push(`  ⤺ 跳过：pi 未就绪（conn=${store.getState().conn}），无法验证主进程注册表路径`)
+      ok(false, `合法目录选择失败（conn=${store.getState().conn}），无法验证注册表路径`)
       out.push('    原因: ' + JSON.stringify(first.error))
       return out.join('\n')
     }
@@ -50,7 +50,7 @@
     if (target) {
       const hit1 = await window.yan.selectSession({ sessionFile: target.path, cwd: target.cwd || cwd })
       if (!hit1.ok) {
-        out.push('  ⤺ 跳过：切真实会话失败，无法验证命中/复用')
+        ok(false, '切真实会话失败，无法验证命中/复用')
         out.push('    原因: ' + JSON.stringify(hit1.error))
         return out.join('\n')
       }
@@ -86,7 +86,7 @@
       ok(back.ok === true, '回到当前项目，准备验证跨项目复用', back.error ?? '')
       const moved = await window.yan.selectSession({ cwd: parentCwd })
       if (!moved.ok) {
-        out.push(`  ⤺ 跳过：无法切到父目录验证跨项目 cwd（${JSON.stringify(moved.error)}）`)
+        ok(false, `无法切到父目录验证跨项目 cwd（${JSON.stringify(moved.error)}）`)
       } else {
         let reported = null
         for (let i = 0; i < 40; i++) {

@@ -14,7 +14,7 @@ export function usesArtifactLibs(html: string): boolean {
 }
 
 export function inlineArtifactLibs(html: string, readLib: (name: ArtifactLibName) => string | null): string {
-  if (!/data-yan-lib/i.test(html)) return html
+  if (!/\bdata-yan-lib\s*=/i.test(html)) return html
   return html.replace(LIB_TAG, (tag: string, _quote: string, name: string) => {
     const lowered = name.toLowerCase()
     const code = isArtifactLib(lowered) ? readLib(lowered) : null

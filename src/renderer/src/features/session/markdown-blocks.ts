@@ -208,15 +208,21 @@ function tableCells(line: string): string[] {
 }
 
 function holdPartialTable(text: string): string {
-  if (!text.includes('|')) return text
-  const lines = text.split('\n')
-  const complete = lines[lines.length - 1] === ''
-  if (complete) lines.pop()
-  let start = lines.length
-  while (start > 0 && lines[start - 1].trim()) start -= 1
-  const block = lines.slice(start)
-  if (!block.length || !block.every((line) => TABLE_ROW_START.test(line))) return text
-  const blockOffset = lines.slice(0, start).reduce((sum, line) => sum + line.length + 1, 0)
+  const complete = text.endsWith('\n')
+  let end = text.length - (complete ? 1 : 0)
+  const block: string[] = []
+  let blockOffset = end
+  while (end > 0) {
+    const start = text.lastIndexOf('\n', end - 1) + 1
+    const line = text.slice(start, end)
+    if (!line.trim()) break
+    if (!TABLE_ROW_START.test(line)) return text
+    block.push(line)
+    blockOffset = start
+    end = start - 1
+  }
+  if (!block.length) return text
+  block.reverse()
   const columns = tableCells(block[0]).length
   const delimiter = block.length >= 2 ? tableCells(block[1]) : null
   if (!delimiter || delimiter.length !== columns || !delimiter.every((cell) => DELIMITER_CELL.test(cell))) return text.slice(0, blockOffset)

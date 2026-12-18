@@ -24,7 +24,7 @@ import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, M
 import { Popover, PopoverPopup, useAnchoredPopover } from '../../ui-coss/popover'
 import { imageAttachmentFromDataUrl, sendToChat } from '../preview/canvas-share'
 import { claimResource, releaseResource, resourceOwner } from '../../state/resource-owners'
-import { addressShown, addressTarget, isBlankAddress, nextAddressInput, nextAddressMemory, type AddressMemory } from '../../../../shared/browser-navigation'
+import { addressField, addressTarget, isBlankAddress, nextAddressMemory, type AddressMemory } from '../../../../shared/browser-navigation'
 import type { BrowserPaneProps } from '../workbench/types'
 import { BROWSER_VIEWPORT_PRESETS, browserViewportPreset, isBrowserViewport, type BrowserViewport } from '../../../../shared/browser-viewport'
 import { browserText } from './browser-text'
@@ -141,13 +141,12 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
   }, [nativeVisible])
   const occludedShot = surfaceActive && !startPage && !loadFailed && (!nativeVisible || coverHeld) ? cover : null
   const shownUrl = isBlankAddress(state.url) ? '' : state.url
-  const [draft, setDraft] = useState(shownUrl)
-  const [dirty, setDirty] = useState(false)
+  const [typed, setTyped] = useState<string | null>(null)
   const activeTabId = state.activeTabId ?? null
   const hasLoadError = !!state.loadError
   const memoryRef = useRef<AddressMemory>({ requested: null, restored: null })
   const [addressMemory, setAddressMemory] = useState<AddressMemory>(memoryRef.current)
-  const addressUrl = addressShown(shownUrl, addressMemory, activeTabId)
+  const { draft, dirty } = addressField(shownUrl, addressMemory, activeTabId, typed)
   const [error, setError] = useState('')
   const [opening, setOpening] = useState(false)
   const { firefoxProfiles, importId, importPhase, importNote, busy: importBusy, dismissNote, importLogin, importFirefox } = useLoginImport(text, visible)
@@ -207,17 +206,13 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
 
 
   useEffect(() => {
-    setDraft((prev) => nextAddressInput(addressUrl, prev, dirty))
-  }, [addressUrl, dirty])
-
-  useEffect(() => {
     const next = nextAddressMemory(memoryRef.current, { loading: !!state.loading, shownUrl, tabId: activeTabId, failed: hasLoadError })
     memoryRef.current = next
     setAddressMemory((prev) => (prev.restored === next.restored ? prev : next))
   }, [state.loading, shownUrl, activeTabId, hasLoadError])
 
   useEffect(() => {
-    setDirty(false)
+    setTyped(null)
     setError('')
     dismissNote()
   }, [owner.key])
@@ -252,17 +247,16 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
       return
     }
     if (seq !== navSeq.current || !controlRef.current) return
-    setDirty(false)
+    setTyped(null)
     setError(ok ? '' : (message ?? t('browser.navigateError')))
   }
 
   const restoreAddress = (event: ReactKeyboardEvent<HTMLInputElement>): void => {
-    if (event.key !== 'Escape' || (!dirty && draft === addressUrl)) return
+    if (event.key !== 'Escape' || !dirty) return
     event.preventDefault()
     event.stopPropagation()
     navSeq.current++
-    setDirty(false)
-    setDraft(addressUrl)
+    setTyped(null)
     setError('')
   }
 
@@ -454,8 +448,7 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
             aria-label={t('browser.address')}
             value={draft}
             onChange={(value) => {
-              setDraft(value)
-              setDirty(true)
+              setTyped(value)
             }}
           >
             <InputGroup size="sm">

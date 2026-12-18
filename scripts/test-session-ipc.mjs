@@ -39,7 +39,7 @@ await writeFile(
   [
     `export { registerSessionIpc } from '${sourceOf('../src/main/ipc/session-ipc.ts')}'`,
     `export { sessionActionAgent } from '${sourceOf('../src/main/ipc/session-action-target.ts')}'`,
-    `export { setSessionBrowserCloser } from '${sourceOf('../src/main/session-browser-cleanup.ts')}'`,
+    `export { setSessionBrowserCloser, registerSessionBrowserCleanup } from '${sourceOf('../src/main/session-browser-cleanup.ts')}'`,
     `export { configureRemoteHost, remoteSetSessionFlag } from '${sourceOf('../src/main/remote-host.ts')}'`
   ].join('\n')
 )
@@ -51,7 +51,7 @@ await bundleTest({
 })
 
 try {
-  const { registerSessionIpc, configureRemoteHost, sessionActionAgent, remoteSetSessionFlag, setSessionBrowserCloser } = await import(pathToFileURL(outfile).href)
+  const { registerSessionIpc, configureRemoteHost, sessionActionAgent, remoteSetSessionFlag, setSessionBrowserCloser, registerSessionBrowserCleanup } = await import(pathToFileURL(outfile).href)
   await writeSession('old-1.jsonl', { id: 'old-1', timestamp: new Date(old).toISOString(), cwd: 'C:/layout-cwd' })
   await Promise.all(Array.from({ length: 205 }, async (_, index) => {
     const file = await writeSession(`recent-${index}.jsonl`, { id: `recent-${index}`, timestamp: new Date().toISOString(), cwd: 'C:/layout-cwd' })
@@ -75,7 +75,11 @@ try {
   }
   configureRemoteHost({ ...host, win: () => null, remoteAccess: () => null })
   const closed = []
-  setSessionBrowserCloser(async (id) => { closed.push(id) })
+  const detached = []
+  registerSessionBrowserCleanup(
+    () => ({ closeSession(id, options) { if (options.keepExternal === true) closed.push(id) } }),
+    { detach(id) { detached.push(id) } }
+  )
   const handlers = new Map()
   registerSessionIpc({ handle: (channel, fn) => handlers.set(channel, fn), rawHandle: (channel, fn) => handlers.set(channel, (...args) => fn({ sender: { id: 1 } }, ...args)) }, host)
 
@@ -116,6 +120,7 @@ try {
     host.runners = () => ({ sessionHasPendingWork: () => true })
     try { assert.equal((await archive('recent-3', true)).ok, true) } finally { host.runners = runners }
     assert.deepEqual(closed, ['old-1', 'recent-1', 'recent-2'])
+    assert.deepEqual(detached, closed)
     setSessionBrowserCloser(null)
   })
 

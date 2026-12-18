@@ -70,7 +70,7 @@ import { BrowserController, DOWNLOAD_CONFIRM_BYTES, type LargeDownload } from '.
 import { userBrowser } from './user-browser/service'
 import { shouldRegisterBridge } from './user-browser/native-host'
 import { openableExternalUrl } from './external-url'
-import { disposeTerminals, hasBlockedTerminal, hasWorkingTerminal, readTerminal, setTerminalSink, terminalProcessId } from './terminal'
+import { disposeTerminals, hasBlockedTerminal, hasWorkingTerminal, onTerminalRemoved, readTerminal, setTerminalSink, terminalProcessId } from './terminal'
 import { agentTerminalIds } from './terminal-agent'
 import { installLocalServerControl } from './browser/local-server-owner'
 import { installSessionPermissionBoundary, trustedFrameTrust } from './browser/permission-boundary'
@@ -84,7 +84,7 @@ import { registerBrowserIpc } from './ipc/browser-ipc'
 import { registerAgentIpc, type PinnedSendTarget } from './ipc/agent-ipc'
 import { registerSettingsIpc } from './ipc/settings-ipc'
 import { registerShellIpc } from './ipc/shell-ipc'
-import { setSessionBrowserCloser } from './session-browser-cleanup'
+import { registerSessionBrowserCleanup } from './session-browser-cleanup'
 import { createPreviewSiteGate } from './preview-site-gate'
 import { registerTerminalIpc } from './ipc/terminal-ipc'
 import { listTerminalJobs, onTerminalJobs } from './terminal-jobs'
@@ -3123,14 +3123,9 @@ app.whenReady().then(async () => {
     register: !HEADLESS_SPEC_FILE && !isRestoredReadonly() && shouldRegisterBridge(process.env, process.platform, YAN_DIR, DEFAULT_YAN_DIR)
   }).catch((error) => reportMainError('user-browser', error))
   setUserHandoffRelease((sessionId) => browser?.releaseUserControlFor(sessionId))
-  setSessionBrowserCloser(async (sessionId) => {
-    const [closed] = await Promise.allSettled([
-      Promise.resolve().then(() => browser?.closeSession(sessionId, { keepExternal: true })),
-      Promise.resolve().then(() => userBrowser.detach(sessionId))
-    ])
-    if (closed.status === 'rejected') throw closed.reason
-  })
+  registerSessionBrowserCleanup(() => browser, userBrowser)
   onTerminalJobs((jobs) => push({ ch: 'terminal-jobs', payload: jobs }))
+  onTerminalRemoved(id => push({ ch: 'terminal', payload: { kind: 'removed', id } }))
   setTerminalSink((event) => {
     if (event.kind === 'exit') {
       blockedTerminalNotices.delete(event.id)

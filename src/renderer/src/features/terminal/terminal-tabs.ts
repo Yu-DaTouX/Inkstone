@@ -83,6 +83,13 @@ export function nextTerminalTabIndex(index: number, count: number, key: string):
   return null
 }
 
+export function checkedTerminalKeys(
+  checked: ReadonlyMap<string, string | null>,
+  current: ReadonlyMap<string, string | null>
+): Set<string> {
+  return new Set([...checked].filter(([key, id]) => current.get(key) === id).map(([key]) => key))
+}
+
 export function pickActiveAfterClose(keys: readonly string[], removed: string, active: string | null): string | null {
   if (!keys.includes(removed)) return active
   const rest = keys.filter((key) => key !== removed)

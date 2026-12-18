@@ -338,7 +338,7 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
   'push.vapidKey': {
     paired: true,
     parse: none,
-    run: (ctx) => ctx.handlers.pushVapidKey?.() ?? unsupported()
+    run: (ctx) => ctx.handlers.pushVapidKey?.(ctx.device?.id) ?? unsupported()
   },
   'push.subscribe': {
     paired: true,

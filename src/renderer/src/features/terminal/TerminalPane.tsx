@@ -17,6 +17,7 @@ import type { TerminalAdopt, TerminalViewState } from './terminal-session'
 import {
   canAddTerminalTab,
   findTerminalTabKey,
+  checkedTerminalKeys,
   othersThan,
   pickActiveAfterClose,
   terminalTabNames
@@ -73,7 +74,7 @@ interface TabSeed {
 type PanePhase = 'idle' | 'loading' | 'inactive' | 'unavailable' | 'error' | 'ready'
 
 interface CloseRequest {
-  keys: string[]
+  checked: Map<string, string | null>
   keep: string | null
   processes: TerminalProcessEntry[]
   more: number
@@ -459,13 +460,12 @@ export function TerminalPane({ owner, visible = true, only }: TerminalPaneProps)
   )
 
   const closeOthersNow = useCallback(
-    (key: string): void => {
-      for (const tab of tabs) {
-        if (tab.key === key) continue
-        void handles.current.get(tab.key)?.session()?.kill()
-      }
-      setTabs((previous) => previous.filter((tab) => tab.key === key))
-      setStates((previous) => (previous[key] ? { [key]: previous[key] } : {}))
+    (key: string, checked: CloseRequest['checked']): void => {
+      if (!tabs.some(tab => tab.key === key)) return
+      const remove = checkedTerminalKeys(checked, new Map(tabs.map(tab => [tab.key, tabTerminalId(tab, statesRef.current)])))
+      for (const target of remove) void handles.current.get(target)?.session()?.kill()
+      setTabs(previous => previous.filter(tab => !remove.has(tab.key)))
+      setStates(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => !remove.has(id))))
       setActive(key)
     },
     [tabs]
@@ -474,26 +474,30 @@ export function TerminalPane({ owner, visible = true, only }: TerminalPaneProps)
   const closeNow = useRef({ closeTabNow, closeOthersNow })
   closeNow.current = { closeTabNow, closeOthersNow }
 
-  const commitClose = useCallback((request: Pick<CloseRequest, 'keys' | 'keep'>): void => {
-    if (request.keep) closeNow.current.closeOthersNow(request.keep)
-    else if (request.keys[0]) closeNow.current.closeTabNow(request.keys[0])
+  const commitClose = useCallback((request: Pick<CloseRequest, 'checked' | 'keep'>): void => {
+    if (request.keep) closeNow.current.closeOthersNow(request.keep, request.checked)
+    else {
+      const key = request.checked.keys().next().value
+      if (key && (statesRef.current[key]?.terminalId ?? null) === request.checked.get(key)) closeNow.current.closeTabNow(key)
+    }
   }, [])
 
   const requestClose = useCallback(
     async (keys: string[], keep: string | null): Promise<void> => {
       const seq = ++closeSeq.current
+      const checked = new Map(keys.map(key => [key, statesRef.current[key]?.terminalId ?? null]))
       const targets = keys
         .map((key) => statesRef.current[key])
         .filter((state): state is TerminalViewState => !!state?.terminalId && state.phase !== 'exited' && state.phase !== 'error')
       if (targets.length === 0) {
-        commitClose({ keys, keep })
+        commitClose({ checked, keep })
         return
       }
       const ids = new Set(targets.map((state) => state.terminalId as string))
       const knownIdle = targets.every((state) => !state.status && childProcsRef.current[state.terminalId as string] === null)
       const liveJob = useTerminalJobs.getState().jobs.some((job) => ids.has(job.terminalId) && isLiveAgentJob(job))
       if (knownIdle && !liveJob) {
-        commitClose({ keys, keep })
+        commitClose({ checked, keep })
         return
       }
       const [lists] = await Promise.all([
@@ -508,10 +512,10 @@ export function TerminalPane({ owner, visible = true, only }: TerminalPaneProps)
       const more = lists.reduce((sum, list) => sum + (list.more ?? 0), 0)
       const unknown = lists.some((list, index) => !list.ok && commandRunning(targets[index]))
       if (processes.length === 0 && more === 0 && !unknown && jobs.length === 0) {
-        commitClose({ keys, keep })
+        commitClose({ checked, keep })
         return
       }
-      setClosing({ keys, keep, processes, more, jobs })
+      setClosing({ checked, keep, processes, more, jobs })
     },
     [commitClose]
   )

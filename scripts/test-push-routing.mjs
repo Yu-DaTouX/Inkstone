@@ -15,6 +15,9 @@ export function runPushRoutingTests(ok, { routePush, viewingSessionId }) {
   }
   const msg = (runtime) => ({ ch: 'msg-add', runtime, payload: { id: 'm1', role: 'assistant', text: 'x' } })
 
+  const delta = { ch: 'msg-update', runtime: runtimeA, payload: { id: 'm1', patch: { textDelta: 'x' } } }
+  const deferred = routePush({ ...base, get sessionRuntimes() { throw Error('不应提前归约') } }, delta)
+  ok(deferred.project && deferred.patch && !deferred.patch.sessionRuntimes, '增量仍通过归属判断，运行时归约留给帧末')
   const own = routePush(base, msg(runtimeA))
   ok(own.project === true && !!own.patch?.sessionRuntimes?.['session-a'], '当前实例、当前会话的推送：写缓存并投影到视图')
 

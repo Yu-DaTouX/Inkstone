@@ -11,8 +11,16 @@ let seenSnapshot: ReadonlySet<string> = new Set()
 
 function publish(): void {
   snapshot = new Map(active)
-  seenSnapshot = new Set(seen)
   for (const listener of listeners) listener()
+}
+
+export function forgetTerminalActivity(id: string): void {
+  clearTimeout(lingering.get(id))
+  lingering.delete(id)
+  active.delete(id)
+  if (!seen.delete(id)) return
+  seenSnapshot = new Set(seen)
+  publish()
 }
 
 export function noteTerminalAgent(id: string, phase: 'start' | 'end', action: string): void {
@@ -22,7 +30,10 @@ export function noteTerminalAgent(id: string, phase: 'start' | 'end', action: st
     lingering.delete(id)
   }
   if (phase === 'start') {
-    seen.add(id)
+    if (!seen.has(id)) {
+      seen.add(id)
+      seenSnapshot = new Set(seen)
+    }
     active.set(id, action)
     publish()
     return

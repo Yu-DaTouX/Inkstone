@@ -29,6 +29,11 @@ export function routePush(s: PushRoutingView, m: MainPush): PushRoute {
       ? s.activeRunnerId === m.runtime.runId &&
         (!currentRunner || m.runtime.generation >= currentRunner.generation)
       : true
+    const viewing = viewingSessionId(s)
+    const belongs = (!s.peekedPath || !!viewing) && (!viewing || !m.runtime.sessionId || m.runtime.sessionId === viewing)
+    const project = belongs && (active || (!!viewing && m.runtime.sessionId === viewing))
+    // The frame flush reduces these pushes in arrival order, including background sessions.
+    if (m.ch === 'msg-update') return { patch: {}, project }
     let cache = migrateSessionRuntime(
       reduceSessionRuntime(s.sessionRuntimes, m.runtime, m),
       m.runtime
@@ -44,11 +49,7 @@ export function routePush(s: PushRoutingView, m: MainPush): PushRoute {
       sessionRuntimes: cache,
       ...(s.activeRunnerId ? {} : { activeRunnerId: m.runtime.runId })
     }
-    const viewing = viewingSessionId(s)
-    if (s.peekedPath && !viewing) return { patch, project: false }
-    const belongsToView = !viewing || !m.runtime.sessionId || m.runtime.sessionId === viewing
-    const viewingFrame = !!viewing && m.runtime.sessionId === viewing
-    return { patch, project: belongsToView && (active || viewingFrame) }
+    return { patch, project }
   }
   return { patch: null, project: true }
 }

@@ -15,7 +15,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
   memory = step(memory, { shownUrl: '' })
   ok(memory.restored?.url === slow && memory.requested === null, '停止首次加载后补回请求的网址')
   ok(m.addressShown('', memory, 'a') === slow, '地址栏显示补回的网址')
-  ok(m.nextAddressInput(m.addressShown('', memory, 'a'), '', false) === slow, '补回不需要标成已编辑')
+  const restored = m.addressField('', memory, 'a', null)
+  ok(restored.draft === slow && !restored.dirty, '恢复显示值而不进入编辑状态')
 
   const afterDead = step(memory, { loading: true, shownUrl: dead })
   ok(afterDead.restored === null, '任何新的加载开始时清掉补回的网址')
@@ -33,8 +34,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(committed.requested === null && committed.restored === null, '加载落到别的网址时丢掉记录')
   ok(step(empty, { loading: true, shownUrl: '' }).requested === null, '空白页加载不记录')
 
-  const restored = m.addressShown('', memory, 'a')
-  const draft = m.nextAddressInput(restored, '', false)
-  ok(m.nextAddressInput(dead, draft, false) === dead, '恢复后的地址仍跟随下一次导航')
-  ok(m.nextAddressInput(dead, 'typing', true) === 'typing', '手动输入不被导航覆盖')
+  const navigated = m.addressField(dead, afterDead, 'a', null)
+  ok(navigated.draft === dead && !navigated.dirty, '恢复后地址跟随下一次导航')
+  const editing = m.addressField('', memory, 'a', 'typing')
+  ok(editing.dirty && editing.draft === 'typing', '恢复不覆盖仍在编辑的输入')
 })

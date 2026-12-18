@@ -1,5 +1,14 @@
 import type { RemoteEventEnvelope } from '@shared/remote-protocol'
-import { RemoteHttpError } from './client'
+import { RemoteHttpError, type HistoryPage } from './client'
+
+export type LoadedHistory = Pick<HistoryPage, 'messages' | 'hasMore' | 'nextBefore'>
+
+export function mergeHistoryTail(previous: LoadedHistory, page: LoadedHistory): LoadedHistory {
+  const first = page.messages[0]
+  const overlap = page.hasMore && first ? previous.messages.findIndex(message => message.id === first.id) : -1
+  if (overlap >= 0) return { ...previous, messages: [...previous.messages.slice(0, overlap), ...page.messages] }
+  return { messages: page.messages, hasMore: page.hasMore, nextBefore: page.nextBefore }
+}
 
 // A reconnect may invalidate the first read after a resync. Never retry writes here.
 export async function readForSync<T>(read: () => Promise<T>, current: () => boolean): Promise<T> {
@@ -15,11 +24,39 @@ export async function readForSync<T>(read: () => Promise<T>, current: () => bool
 
 const messageChannels = new Set(['msg-add', 'msg-update', 'tool'])
 
+// A reply can race an event for the next question. Always replace any superseded read.
+export async function settleQuestion(
+  reply: Promise<unknown>, current: () => boolean, remove: () => void, refresh: () => void
+): Promise<void> {
+  try {
+    await reply
+    if (current()) remove()
+  } finally {
+    if (current()) refresh()
+  }
+}
+
+// Desktop broadcasts only invalidate private content. Never replay a redacted payload as data.
+function needsHistoryRead(event: RemoteEventEnvelope): boolean {
+  const p = event.payload as Record<string, unknown> | null
+  switch (event.channel) {
+    case 'queue': return !p?.items
+    case 'msg-add': return !p?.id || !p.role
+    case 'msg-update': return !p?.id || !p.patch
+    case 'tool': return !p?.msgId || !p.call
+    default: return false
+  }
+}
+
 // Live events are applied immediately. Reapply only the part overwritten by a late response.
 export class RemoteRefresh {
   private snapshot?: RemoteEventEnvelope[]
   private history?: { sid: string; events: RemoteEventEnvelope[] }
   private cursor?: { sid: string; seq: number }
+
+  reading(sid: string): boolean {
+    return this.history?.sid === sid
+  }
 
   reset(): void {
     this.snapshot = undefined
@@ -48,7 +85,11 @@ export class RemoteRefresh {
     }
   }
 
-  accept(event: RemoteEventEnvelope, sid: string | null): boolean {
+  accept(event: RemoteEventEnvelope, sid: string | null, invalidate?: () => void): boolean {
+    if (needsHistoryRead(event)) {
+      invalidate?.()
+      return false
+    }
     if (event.channel === 'session-title' || event.channel === 'runners') this.snapshot?.push(event)
     const message = messageChannels.has(event.channel)
     if (message && this.cursor?.sid === sid && event.seq <= this.cursor.seq) return false

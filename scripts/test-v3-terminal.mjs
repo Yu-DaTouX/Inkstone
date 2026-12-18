@@ -784,6 +784,15 @@ async function runTerminalLifecycle() {
 
 async function runTerminalTabs() {
   const tabs = await loadTerminalModule('terminal-tabs.ts')
+  const requests = await loadTerminalModule('terminal-requests.ts')
+  for (let i = 0; i < tabs.MAX_TERMINAL_TABS * 2; i++) requests.requestTerminalTab({ ownerKey: 'o', terminalId: String(i) })
+  requests.requestTerminalTab({ ownerKey: 'o', terminalId: String(tabs.MAX_TERMINAL_TABS) })
+  const replayed = []
+  const unsubscribe = requests.onTerminalTabRequest(req => replayed.push(req.terminalId))
+  unsubscribe()
+  assert.equal(replayed.length, tabs.MAX_TERMINAL_TABS)
+  assert.equal(new Set(replayed).size, replayed.length)
+  assert.equal(replayed.at(-1), String(tabs.MAX_TERMINAL_TABS))
   const find = await loadTerminalModule('terminal-find.ts')
   const view = await loadTerminalModule('terminal-view.ts')
 
@@ -816,6 +825,9 @@ async function runTerminalTabs() {
   assert.equal(tabs.nextTerminalTabIndex(0, 3, 'Enter'), null)
   assert.equal(tabs.nextTerminalTabIndex(-1, 3, 'ArrowRight'), null)
 
+  const checked = new Map([['a', 'old'], ['b', 'stable'], ['c', null]])
+  const current = new Map([['a', 'replaced'], ['b', 'stable'], ['c', 'started'], ['d', 'new']])
+  assert.deepEqual([...tabs.checkedTerminalKeys(checked, current)], ['b'], '确认期间新增或已换进程的终端不在关闭范围')
   assert.equal(tabs.pickActiveAfterClose(['a', 'b', 'c'], 'b', 'b'), 'c')
   assert.equal(tabs.pickActiveAfterClose(['a', 'b', 'c'], 'c', 'c'), 'b')
   assert.equal(tabs.pickActiveAfterClose(['a', 'b'], 'a', 'b'), 'b')

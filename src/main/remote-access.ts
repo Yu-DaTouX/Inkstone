@@ -161,7 +161,10 @@ export class RemoteAccess {
     this.staticDir = opts.staticDir ?? defaultRemoteWebDir()
     this.serverHandlers = {
       ...handlers,
-      pushVapidKey: async () => ({ ok: true, data: { publicKey: await this.webPush.vapidPublicKey() } }),
+      pushVapidKey: async (deviceId) => ({
+        ok: true,
+        data: { publicKey: await this.webPush.vapidPublicKey(), endpointHash: deviceId ? await this.webPush.endpointHash(deviceId) : undefined }
+      }),
       pushSubscribe: async (deviceId, subscription) => {
         const saved = await this.webPush.subscribe(deviceId, subscription)
         return saved ? { ok: true, data: { subscribed: true } } : { ok: false, status: 400, error: pick('推送订阅无效', 'Invalid push subscription') }

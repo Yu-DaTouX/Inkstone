@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { McpServerConfig } from '../../shared/mcp'
 import { YAN_DIR } from '../paths'
@@ -123,23 +123,6 @@ export function loadMcpServers(env: NodeJS.ProcessEnv = process.env): McpConfigL
   return parseMcpServersDocument(text, file)
 }
 
-let cachedLoad: { file: string; stamp: string; result: McpConfigLoadResult } | null = null
-
-export function loadMcpServersCached(env: NodeJS.ProcessEnv = process.env): McpConfigLoadResult {
-  const file = mcpServersFile(env)
-  let stamp: string
-  try {
-    const info = statSync(file)
-    stamp = [info.dev, info.ino, info.ctimeMs, info.mtimeMs, info.size].join(':')
-  } catch {
-    if (cachedLoad?.file === file) cachedLoad = null
-    return { servers: [], file }
-  }
-  if (cachedLoad && cachedLoad.file === file && cachedLoad.stamp === stamp) return cachedLoad.result
-  const result = loadMcpServers(env)
-  cachedLoad = { file, stamp, result }
-  return result
-}
 
 export function parseMcpServersDocument(text: string, file: string): McpConfigLoadResult {
   let parsed: unknown

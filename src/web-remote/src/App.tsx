@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactElement } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactElement } from 'react'
 import type {
   RemoteAnswer,
   RemoteArtifact,
@@ -21,7 +21,7 @@ import {
   type SessionListItem,
   type StreamState
 } from './api/client'
-import { readForSync, RemoteRefresh } from './api/refresh'
+import { mergeHistoryTail, readForSync, RemoteRefresh, settleQuestion, type LoadedHistory } from './api/refresh'
 import { registerServiceWorker } from './api/push'
 import {
   applyThemePref,
@@ -194,9 +194,10 @@ export function App(): ReactElement {
     bridge.notify(title, body)
   }, [questions])
   const [activeSessionId, setActiveSessionId] = useState<string | null>(() => initialSessionFromQuery())
-  const [messages, setMessages] = useState<HistoryMessage[]>([])
-  const [hasMore, setHasMore] = useState(false)
-  const [nextBefore, setNextBefore] = useState<string | undefined>(undefined)
+  const [{ messages, hasMore = false, nextBefore }, setHistory] = useState<LoadedHistory>({ messages: [] })
+  const setMessages = useCallback((update: (old: HistoryMessage[]) => HistoryMessage[]) => {
+    setHistory(previous => ({ ...previous, messages: update(previous.messages) }))
+  }, [])
   const [loadingMore, setLoadingMore] = useState(false)
   const [sessionState, setSessionState] = useState<RemoteSessionState | null>(null)
   const [queue, setQueue] = useState<RemoteQueue | null>(null)
@@ -363,20 +364,20 @@ export function App(): ReactElement {
     } catch {}
   }, [])
 
-  const loadHistory = useCallback(async (c: RemoteClient, sid: string): Promise<void> => {
+  const loadHistory = useCallback(async (c: RemoteClient, sid: string, signalOnly = false): Promise<void> => {
     const finish = refresh.beginHistory(sid)
     try {
-      const page = await readForSync(() => c.history(sid, 150), () => activeClient.current === c && activeSessionRef.current === sid)
+      const page = await readForSync(() => c.history(sid, signalOnly ? 8 : 150), () => activeClient.current === c && activeSessionRef.current === sid)
       const events = finish(page.messageSeq)
       if (!events || activeClient.current !== c || activeSessionRef.current !== sid) return
-      setMessages(page.messages ?? [])
-      setHasMore(page.hasMore === true)
-      setNextBefore(page.nextBefore)
-      if (page.state !== undefined) setSessionState(page.state ?? null)
-      if (page.queue !== undefined) setQueue(page.queue ?? null)
+      setHistory(previous => mergeHistoryTail(previous, page))
+      setSessionState(page.state ?? null)
+      setQueue(page.queue ?? null)
       events.forEach(applyDataEvent)
-      setErrorBanner('')
-      void loadModels(c, sid)
+      if (!signalOnly) {
+        setErrorBanner('')
+        void loadModels(c, sid)
+      }
     } catch (err) {
       if (finish() && activeClient.current === c && activeSessionRef.current === sid) {
         setErrorBanner(err instanceof Error ? err.message : String(err))
@@ -415,19 +416,44 @@ export function App(): ReactElement {
     }
   }, [loadHistory, refresh, applyDataEvent, refreshQuestions])
 
-  useEffect(() => {
-    if (!client || !activeSessionId) {
-      setMessages([])
-      setHasMore(false)
-      setNextBefore(undefined)
-      return
+  useLayoutEffect(() => {
+    setQuestions([])
+    setRunners([])
+    setSessions([])
+    setProjects([])
+  }, [client])
+
+  const pendingRead = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useLayoutEffect(() => {
+    setHistory({ messages: [] })
+    setSessionState(null)
+    setQueue(null)
+    setModels([])
+    setCurrentModel(null)
+    setThinkingLevel('')
+    setThinkingLevels([])
+    setPreviewArtifact(null)
+    setLightboxUrl(null)
+    if (client && activeSessionId) void loadHistory(client, activeSessionId)
+    return () => {
+      clearTimeout(pendingRead.current)
+      pendingRead.current = undefined
     }
-    void loadHistory(client, activeSessionId)
   }, [client, activeSessionId, loadHistory])
 
   const applyEvent = useCallback((event: RemoteEventEnvelope): void => {
     const sid = eventSessionId(event) ?? activeSessionRef.current
-    if (!refresh.accept(event, sid)) return
+    if (!refresh.accept(event, sid, () => {
+      if (!client || !sid || sid !== activeSessionRef.current || pendingRead.current !== undefined) return
+      // Coalesce bursts without superseding an in-flight read on every streamed token.
+      const read = (): void => {
+        pendingRead.current = undefined
+        if (activeClient.current !== client || activeSessionRef.current !== sid) return
+        if (refresh.reading(sid)) pendingRead.current = setTimeout(read, 500)
+        else void loadHistory(client, sid, true)
+      }
+      pendingRead.current = setTimeout(read, 500)
+    })) return
     switch (event.channel) {
       case 'approval':
       case 'ui-request':
@@ -619,7 +645,7 @@ export function App(): ReactElement {
     setActiveId(id)
     saveActiveConnectionId(id)
     setActiveSessionId(null)
-    setMessages([])
+    setHistory({ messages: [] })
     setSessions([])
     setQuestions([])
   }
@@ -701,9 +727,9 @@ export function App(): ReactElement {
     try {
       const page = await client.history(activeSessionId, 150, nextBefore)
       if (activeClient.current !== client || activeSessionRef.current !== activeSessionId) return
-      setMessages((prev) => [...(page.messages ?? []), ...prev])
-      setHasMore(page.hasMore === true)
-      setNextBefore(page.nextBefore)
+      setHistory(previous => previous.nextBefore !== nextBefore ? previous : {
+        messages: [...page.messages, ...previous.messages], hasMore: page.hasMore, nextBefore: page.nextBefore
+      })
     } finally {
       setLoadingMore(false)
     }
@@ -747,28 +773,20 @@ export function App(): ReactElement {
 
   const onApprove = async (q: RemotePendingQuestion, confirmed: boolean, scope?: 'session'): Promise<void> => {
     if (!client) return
-    try {
-      await client.approve(q, confirmed, scope)
-      if (activeClient.current !== client) return
-      questionVersion.current++
-      setQuestions((prev) => prev.filter((item) => item.id !== q.id))
-    } catch (err) {
-      if (activeClient.current === client) refreshQuestions(client)
-      throw err
-    }
+    await settleQuestion(
+      client.approve(q, confirmed, scope), () => activeClient.current === client,
+      () => setQuestions(prev => prev.filter(item => item.id !== q.id)),
+      () => refreshQuestions(client)
+    )
   }
 
   const onAnswer = async (questionId: string, answer: RemoteAnswer): Promise<void> => {
     if (!client) return
-    try {
-      await client.answer(questionId, answer)
-      if (activeClient.current !== client) return
-      questionVersion.current++
-      setQuestions((prev) => prev.filter((item) => item.id !== questionId))
-    } catch (err) {
-      if (activeClient.current === client) refreshQuestions(client)
-      throw err
-    }
+    await settleQuestion(
+      client.answer(questionId, answer), () => activeClient.current === client,
+      () => setQuestions(prev => prev.filter(item => item.id !== questionId)),
+      () => refreshQuestions(client)
+    )
   }
 
   const answerQuestion = freeAnswerQuestion(visibleQuestions)

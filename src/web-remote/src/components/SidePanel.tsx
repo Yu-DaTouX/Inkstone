@@ -143,7 +143,13 @@ export function SidePanel({
       void client.usage('7d').then(setUsage, () => setUsage(null))
     }
     if (tab === 'settings') {
-      void getPushSupportState().then(setPushState)
+      let current = true
+      setPushState('unsupported')
+      void getPushSupportState(client).then(
+        state => { if (current) setPushState(state) },
+        error => { if (current) setPushMsg(String(error)) }
+      )
+      return () => { current = false }
     }
   }, [tab, client, sessionId])
 
@@ -169,11 +175,11 @@ export function SidePanel({
     try {
       if (pushState === 'subscribed') {
         await disableWebPush(client)
-        setPushState(await getPushSupportState())
+        setPushState('ready')
         setPushMsg('已关闭后台推送提醒')
       } else {
         const res = await enableWebPush(client)
-        setPushState(await getPushSupportState())
+        setPushState(await getPushSupportState(client))
         setPushMsg(res.ok ? '已开启后台推送提醒（锁屏/切后台时生效）' : (res.error || '开启失败'))
       }
     } catch (error) {

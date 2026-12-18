@@ -24,6 +24,7 @@ export type PendingSend = {
   sessionId: string | null
   ownerKey?: string
   navSeq?: number
+  attachments?: Attachment[]
   text: string
   images?: { data: string; mimeType: string }[]
 }
@@ -97,10 +98,16 @@ export type SendSlice = Pick<Store, 'queue' | 'pendingSends' | 'pendingSourceLin
 
 export function createSendSlice({ set, get }: SliceContext): SendSlice {
   const releasingSends = new Set<PendingSend>()
+  const discardSources = (sid: string | undefined, texts: string[]): void => {
+    if (!sid || !texts.length || !get().pendingSourceLinks.length) return
+    const removed = new Set(texts.map(text => text.trim()))
+    set({ pendingSourceLinks: get().pendingSourceLinks.filter(link => link.sessionId !== sid || !removed.has(link.text)) })
+  }
   const settleQueueEdit = async (sessionId: string | undefined, res: QueueEditResult): Promise<boolean> => {
     if (res.ok) return true
     const dropped = res.dropped ?? []
     if (dropped.length) {
+      discardSources(sessionId, dropped.map(item => item.text))
       const current = get()
       set(applyQueueRecovery(current, {
         sessionId,
@@ -118,9 +125,9 @@ export function createSendSlice({ set, get }: SliceContext): SendSlice {
   pendingSends: [],
   pendingSourceLinks: [],
   submittingMessages: [],
-  send: async (text, images, mode, owner) => {
+  send: async (text, images, mode, owner, heldAttachments) => {
     const target = owner?.identity ?? composerSubmitIdentity(get())
-    const attachments = owner?.attachments ?? get().attachments
+    const attachments = owner?.attachments ?? heldAttachments ?? get().attachments
     const submission: SubmittingMessage = {
       identity: target,
       message: { id: `submitting-${crypto.randomUUID()}`, role: 'user', text, images, timestamp: Date.now(), sourceCwd: get().session?.cwd },
@@ -140,11 +147,11 @@ export function createSendSlice({ set, get }: SliceContext): SendSlice {
           ? await earlySourceIds
           : await collectSourceIds(attachments, sessionId)
       if (guardView && !sameComposerView(get(), target)) return false
-      if (sourceIds.length) {
-        set({ pendingSourceLinks: [...get().pendingSourceLinks, { sessionId: sessionId!, text: text.trim(), sourceIds }] })
-      }
       const expected = owner ? owner.expected : await submitRuntimeFor(get, target)
       if (guardView && !sameComposerView(get(), target)) return false
+      if (sourceIds.length && sessionId && expected !== null) {
+        set({ pendingSourceLinks: [...get().pendingSourceLinks, { sessionId, text: text.trim(), sourceIds }] })
+      }
       const res = expected === null
         ? { ok: false, error: uiText('state.error.sessionNotActivated') }
         : await piCall(() => window.yan.send(text, images, mode, expected))
@@ -171,7 +178,8 @@ export function createSendSlice({ set, get }: SliceContext): SendSlice {
           sessionId,
           ...(sessionId ? {} : { ownerKey: blankViewKey(get()), navSeq: nav.seq }),
           text,
-          images
+          images,
+          attachments: [...get().attachments]
         }
       ]
     })
@@ -182,7 +190,7 @@ export function createSendSlice({ set, get }: SliceContext): SendSlice {
     if (releasingSends.has(item)) return
     releasingSends.add(item)
     try {
-      const ok = await get().send(item.text, item.images, mode)
+      const ok = await get().send(item.text, item.images, mode, undefined, item.attachments ?? [])
       if (ok) set({ pendingSends: get().pendingSends.filter((p) => p !== item) })
     } finally {
       releasingSends.delete(item)
@@ -231,9 +239,10 @@ export function createSendSlice({ set, get }: SliceContext): SendSlice {
       set({ notices: pushNotice(get().notices, 'error', res.error ?? uiText('state.error.removeQueuedFailed')) })
       return
     }
+    discardSources(target.expected.sessionId ?? sessionId, [res.text ?? ''])
     const current = get()
     set(applyQueueRecovery(current, {
-      sessionId,
+      sessionId: target.expected.sessionId ?? sessionId,
       text: res.text ?? '',
       images: res.images,
       idPrefix: 'queue-image',
@@ -259,15 +268,29 @@ export function createSendSlice({ set, get }: SliceContext): SendSlice {
   applyQueueOrder: async (next) => {
     const sessionId = get().session?.sessionId
     const target = await sessionActionTarget(get)
-    await settleQueueEdit(sessionId, target
+    const previous = get().queue
+    const sid = target?.expected.sessionId ?? sessionId
+    const ok = await settleQueueEdit(sid, target
       ? await piCall(() => window.yan.queueEdit(next, target.expected))
       : { ok: false, error: uiText('state.error.sessionNotActivated') })
+    if (ok) {
+      const kept = new Map([...next.steering, ...next.followUp].map(item => [item.id, item.text]))
+      discardSources(sid, [...previous.steering, ...previous.followUp].filter(item => kept.get(item.id) !== item.text).map(item => item.text))
+    }
   },
   applyQueueOp: async (op) => {
     const sessionId = get().session?.sessionId
     const target = await sessionActionTarget(get)
     if (!target) return settleQueueEdit(sessionId, { ok: false, error: uiText('state.error.sessionNotActivated') })
-    return settleQueueEdit(sessionId, await piCall(() => queueEditRequest(op, target.expected)))
+    const previous = get().queue
+    const sid = target.expected.sessionId ?? sessionId
+    const ok = await settleQueueEdit(sid, await piCall(() => queueEditRequest(op, target.expected)))
+    if (ok && op.op !== 'move') {
+      const removed = [...previous.steering, ...previous.followUp].filter(item => op.op === 'clear' ||
+        (item.id === op.id && (op.op === 'remove' || item.text !== op.text)))
+      discardSources(sid, removed.map(item => item.text))
+    }
+    return ok
   },
   abort: async () => {
     const before = get()
@@ -302,6 +325,7 @@ export function createSendSlice({ set, get }: SliceContext): SendSlice {
       if (cleared.error) set({ notices: pushNotice(get().notices, 'error', cleared.error) })
       const back = [...cleared.steering, ...cleared.followUp].filter(Boolean)
       const items = [...(cleared.items?.steering ?? []), ...(cleared.items?.followUp ?? [])]
+      discardSources(sessionId, items.length ? items.map(item => item.text) : back)
       const current = get()
       const texts = items.length ? items.map((item) => item.text ?? '').filter((text) => text) : back
       if (texts.length || items.some((item) => item.images?.length)) {

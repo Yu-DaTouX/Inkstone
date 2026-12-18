@@ -127,6 +127,7 @@ export interface RemoteSessionState {
 }
 
 export interface SnapshotData {
+  agent?: { activeSessionId?: string | null; runners?: RunnerItem[] }
   activeSessionId?: string | null
   activeProjectId?: string | null
   sessions: SessionListItem[]
@@ -346,7 +347,9 @@ export class RemoteClient {
   }
 
   snapshot(): Promise<SnapshotData> {
-    return this.call('status', {})
+    return this.call<SnapshotData>('status', {}).then(snap => snap.agent ? {
+      ...snap, activeSessionId: snap.agent.activeSessionId, runners: snap.agent.runners
+    } : snap)
   }
 
   history(sessionId: string, limit = 150, before?: string): Promise<HistoryPage> {
@@ -518,8 +521,12 @@ export class RemoteClient {
     await this.call('device.revoke', {})
   }
 
+  pushRegistration(): Promise<{ publicKey: string; endpointHash?: string }> {
+    return this.call('push.vapidKey', {})
+  }
+
   async pushVapidKey(): Promise<string> {
-    return (await this.call<{ publicKey: string }>('push.vapidKey', {})).publicKey
+    return (await this.pushRegistration()).publicKey
   }
 
   async pushSubscribe(subscription: RemoteWebPushSubscription): Promise<void> {
@@ -558,7 +565,7 @@ export interface EventStreamHandlers {
 
 const EVENT_IDLE_MS = 65_000
 const EVENT_WATCH_MS = 10_000
-const EVENT_WAKE_STALE_MS = 20_000
+const EVENT_WAKE_STALE_MS = 55_000 // Allow two 25s heartbeats plus scheduling jitter.
 
 export class RemoteEventStream {
   private cancelRelay: (() => void) | null = null

@@ -4,7 +4,8 @@ import type { Notice, Store } from './store'
 import { releaseResource } from './resource-owners'
 import { pollModelsUntilChanged } from './model-refresh-poll'
 import { isNativeMcpActionResult, isNativeMcpSignInPrompt, isNativeMcpStatus } from '../lib/native-mcp-status'
-import { noteTerminalAgent } from '../features/terminal/terminal-agent-activity'
+import { forgetTerminalRequest } from '../features/terminal/terminal-requests'
+import { forgetTerminalActivity, noteTerminalAgent } from '../features/terminal/terminal-agent-activity'
 import { useTerminalJobs } from './terminal-jobs'
 import { useWorkflows } from './workflows'
 import { advanceWorktreeLaunch } from './worktree-setups'
@@ -97,21 +98,10 @@ export function consumeShellPush(m: MainPush, s: Store, ctx: PushContext): boole
       useTerminalJobs.getState().set(m.payload)
       break
     case 'terminal':
-      if (m.payload.kind === 'exit') {
-        set({
-          terminals: s.terminals.map((term) =>
-            term.id === m.payload.id ? {
-              ...term, alive: false, exitCode: m.payload.exitCode ?? null,
-              status: term.status?.state === 'working' || term.status?.state === 'blocked' ? undefined : term.status
-            } : term
-          )
-        })
-      }
-      else if (m.payload.kind === 'status') {
-        const report = m.payload
-        set({ terminals: s.terminals.map(term => term.id === report.id ? { ...term, status: report.status } : term) })
-      }
-      else if (m.payload.kind === 'agent') {
+      if (m.payload.kind === 'removed') {
+        forgetTerminalActivity(m.payload.id)
+        forgetTerminalRequest(m.payload.id)
+      } else if (m.payload.kind === 'agent') {
         const phase = m.payload.agentPhase === 'start' ? 'start' : 'end'
         noteTerminalAgent(m.payload.id, phase, m.payload.agentAction ?? '')
         if (phase === 'start' && m.payload.owner) ctx.revealTerminal(m.payload.owner, m.payload.id)

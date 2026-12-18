@@ -691,17 +691,6 @@ export class McpConnectionManager {
     throw new Error(pick(`${serverId} 的工具列表仍在变化，请稍后重试`, `The tool list of ${serverId} is still changing. Try again later`))
   }
 
-  async readResource(serverId: string, uri: string, options: McpRequestOptions = {}): Promise<unknown> {
-    this.assertRequestAllowed(options)
-    const conn = this.require(serverId)
-    if (usesCua(conn.config)) throw new Error('Computer use does not expose resources')
-    await this.connect(conn)
-    const client = conn.client
-    if (!client) throw new McpConnectionCancelledError()
-    return this.runRequest(conn, client, options, pick(`读取 ${serverId} 的资源 ${uri}`, `Reading resource ${uri} of ${serverId}`), (signal) =>
-      client.readResource({ uri }, { signal })
-    )
-  }
 
   windowsSnapshot(pin: McpConnectionPin | undefined): string | undefined {
     this.assertPinCurrent(pin)

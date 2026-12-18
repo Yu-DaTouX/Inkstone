@@ -17,9 +17,9 @@ async function check(label, fn) {
 
 try {
   const file = join(dir, 'push.mjs')
-  const { consumeShellPush } = await importTestOutput({
+  const { consumeShellPush, requestTerminalTab, onTerminalTabRequest } = await importTestOutput({
     stdin: {
-      contents: "export { consumeShellPush } from './src/renderer/src/state/push-consumers'\nexport { noteTerminalAgent } from './src/renderer/src/features/terminal/terminal-agent-activity'",
+      contents: "export { consumeShellPush } from './src/renderer/src/state/push-consumers'\nexport { requestTerminalTab, onTerminalTabRequest } from './src/renderer/src/features/terminal/terminal-requests'",
       resolveDir: process.cwd()
     },
     outfile: file,
@@ -43,7 +43,7 @@ try {
     return { ctx, reveals }
   }
   const push = (payload) => ({ ch: 'terminal', payload: { id: 't1', kind: 'agent', ...payload } })
-  state = { terminals: [] }
+  state = {}
 
   await check('agent 开始操作终端：请求打开面板并切到这个终端', () => {
     const { ctx, reveals } = makeCtx()
@@ -67,6 +67,18 @@ try {
     const { ctx, reveals } = makeCtx()
     consumeShellPush({ ch: 'terminal', payload: { id: 't1', kind: 'status', status: { state: 'working' } } }, state, ctx)
     assert.deepEqual(reveals, [])
+  })
+
+  await check('面板挂载前移除终端，不再弹出已删除标签', () => {
+    const { ctx } = makeCtx()
+    requestTerminalTab({ ownerKey: 'o', terminalId: 't1' })
+    requestTerminalTab({ ownerKey: 'o', terminalId: 't2' })
+    consumeShellPush(push({ kind: 'removed' }), state, ctx)
+    const ids = []
+    const off = onTerminalTabRequest(req => ids.push(req.terminalId))
+    off()
+    assert.deepEqual(ids, ['t2'])
+    assert.deepEqual(state, {})
   })
 
   console.log(`test-terminal-agent-reveal: ${pass} 项全部通过`)

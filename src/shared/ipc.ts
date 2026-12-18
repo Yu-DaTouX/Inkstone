@@ -1186,7 +1186,7 @@ export type MainPushBody =
   | { ch: 'ui-scale'; payload: { uiScale: number; effective: number; scaleFactor: number; autoScale: number } }
   | { ch: 'browser-state'; payload: BrowserState }
   | { ch: 'terminal-jobs'; payload: import('./terminal-jobs').TerminalJob[] }
-  | { ch: 'terminal'; payload: { id: string; kind: 'data' | 'exit' | 'status' | 'agent'; data?: string; seq?: number; exitCode?: number | null; status?: TerminalProgramStatus; owner?: string; agentPhase?: 'start' | 'end'; agentAction?: string } }
+  | { ch: 'terminal'; payload: { id: string; kind: 'data' | 'exit' | 'status' | 'agent' | 'removed'; data?: string; seq?: number; exitCode?: number | null; status?: TerminalProgramStatus; owner?: string; agentPhase?: 'start' | 'end'; agentAction?: string } }
   | { ch: 'log'; payload: { text: string; level?: 'info' | 'error' } }
   | { ch: 'search-api-hint'; payload: Record<string, never> }
   | { ch: 'runners'; payload: RunnerStatus[] }

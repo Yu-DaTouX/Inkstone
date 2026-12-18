@@ -401,6 +401,11 @@ async function runPackageAuthorizationTests(ok, shared, serviceModule) {
     await grantStore.grant({ ...input, allowLifecycleScripts: true, at: '2026-09-20T10:01:00.000Z' })
     const updated = await grantStore.find(input)
     ok(updated?.allowLifecycleScripts === true, '包授权：生命周期脚本许可是独立显式字段，可被 UI 更新')
+    const peer = new serviceModule.PackageAuthorizationService(root)
+    await Promise.all([grantStore, peer].map((store, i) =>
+      store.grant({ ...input, projectId: 'parallel-' + i, allowLifecycleScripts: false })))
+    const saved = await grantStore.list()
+    ok(['parallel-0', 'parallel-1'].every(id => saved.some(g => g.projectId === id)), '包授权：两个服务并发批准不同项目不覆盖')
     ok(await grantStore.revoke(input), '包授权：撤销返回真实变化')
     ok(!(await grantStore.find(input)), '包授权：撤销后立即不再命中')
     ok(!(await grantStore.revoke(input)), '包授权：重复撤销如实返回无变化')

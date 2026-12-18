@@ -1,6 +1,6 @@
 import { pick } from '../../shared/ui-lang'
 import { mkdir, readFile, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import {
   packageExecutionGrantCovers,
   validPackageExecutionGrant,
@@ -9,13 +9,13 @@ import {
 import { acquisitionRoot } from './acquisition-service'
 import { atomicWriteFile } from '../atomic-write'
 
+const writes = new Map<string, Promise<void>>()
 const MAX_GRANTS = 1000
 const MAX_STORE_BYTES = 512 * 1024
 
 export class PackageAuthorizationService {
   private readonly file: string
   private readonly dir: string
-  private tail: Promise<void> = Promise.resolve()
 
   constructor(root: string) {
     this.dir = acquisitionRoot(root)
@@ -86,8 +86,14 @@ export class PackageAuthorizationService {
   }
 
   private serialize<T>(work: () => Promise<T>): Promise<T> {
-    const result = this.tail.then(work, work)
-    this.tail = result.then(() => undefined, () => undefined)
+    const path = resolve(this.file)
+    const key = process.platform === 'win32' ? path.toLowerCase() : path
+    const result = (writes.get(key) ?? Promise.resolve()).then(work)
+    const done = (): void => {
+      if (writes.get(key) === tail) writes.delete(key)
+    }
+    const tail = result.then(done, done)
+    writes.set(key, tail)
     return result
   }
 }
