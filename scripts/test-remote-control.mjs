@@ -3,14 +3,15 @@ import { createServer } from 'node:http'
 import { createServer as createTcpServer } from 'node:net'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, sep } from 'node:path'
+import { randomBytes } from 'node:crypto'
 import { importTestBundle } from './lib/test-bundle.mjs'
 import { withTestDir } from './lib/test-env.mjs'
 import { testModulePlugin } from './lib/test-module-stubs.mjs'
 import { runSuite } from './lib/test-suite.mjs'
 
-// 「控制其他电脑」：本机砚打开网页版控制窗口，经主进程代开的加密隧道连到另一台电脑上的砚。
-// 这里在同一台机器上起两端：被控端监听 127.0.0.2（模拟 Tailscale / Radmin 地址），
-// 控制端走 preload 的 MessagePort 桥 → 主进程 ws 客户端，全程不开浏览器
+// 「控制其他电脑」：主进程登记被控电脑（配对、交 SSH 公钥、后台隧道），主窗口右栏的面板加载网页版，
+// 经主进程代开的加密隧道看进度、批准操作。这里在同一台机器上起两端：被控端监听 127.0.0.2（模拟 Tailscale / Radmin 地址），
+// 控制端是主进程服务 + preload 的 MessagePort 桥 → 主进程 ws 客户端，全程不开浏览器
 
 const electronStub = testModulePlugin('electron-stub', {
   namespace: 'electron-stub',
@@ -21,6 +22,9 @@ const electronStub = testModulePlugin('electron-stub', {
       'export const safeStorage = { isEncryptionAvailable: () => false }',
       "export const app = { getPath: () => process.env.TEMP || '.', getAppPath: () => '.', isPackaged: false, on() {} }",
       'export const BrowserWindow = class {}',
+      'export const WebContentsView = class {}',
+      'export const protocol = { handle() {} }',
+      'export const net = {}',
       'export const MessageChannelMain = class {}',
       'export const Notification = class { static isSupported() { return false } }',
       'export const ipcMain = { on() {}, handle() {} }',
@@ -57,8 +61,11 @@ await runSuite(import.meta.url, async (ok, compile) => {
     stdin: {
       contents: `
         export * from './src/shared/remote-control'
-        export { remoteControlAssetPath, remoteControlCsp } from './src/main/remote-control-window'
-        export { createRemoteControlSockets } from './src/main/remote-control-socket'
+        export { remoteControlAssetPath, remoteControlCsp } from './src/main/remote-control-panel'
+        export { createRemoteControlSockets, openNodeTunnelSocket } from './src/main/remote-control-socket'
+        export { createRemoteComputers } from './src/main/remote-computers'
+        export { RelayTunnel as NodeRelayTunnel } from './src/shared/remote-tunnel-client'
+        export { nodeRelayPrimitives } from './src/main/relay-bridge/crypto'
         export { RemoteAccess } from './src/main/remote-access'
       `,
       resolveDir: process.cwd(),
@@ -86,7 +93,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(S.remoteFirewallCommand({ host: '100.64.0.1', port: 37892, program: 'C:\\a"b.exe' }) === null, '程序路径带引号时不生成命令')
   ok(S.remoteFirewallCommand({ host: '999.1.1.1', port: 37892 }) === null && S.remoteFirewallCommand({ host: '100.64.0.1', port: 0 }) === null, '坏地址和坏端口不生成命令')
 
-  // 3. 控制窗口的本地文件和 CSP
+  // 3. 面板的本地文件和 CSP
   const root = join(process.cwd(), 'out', 'remote-web')
   ok(S.remoteControlAssetPath(root, 'inkstone-remote://app/assets/a.js') === join(root, 'assets', 'a.js'), '自家协议下的资源映射到网页版目录')
   const dotted = S.remoteControlAssetPath(root, 'inkstone-remote://app/%2e%2e/secret.txt')
@@ -97,7 +104,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const csp = S.remoteControlCsp('<script>console.log(1)</script><script src="/a.js"></script>')
   ok(/script-src 'self' 'sha256-[A-Za-z0-9+/=]+'/.test(csp) && csp.includes("connect-src 'self' data: blob:") && !csp.includes('ws:'), 'CSP 只放行自家脚本和内联脚本哈希，网页不能自己开网络连接')
 
-  // 4. 两端互连：被控端监听 127.0.0.2，控制端经主进程代开隧道完成配对、拉快照、发消息、回答审批
+  // 4. 两端互连：被控端监听 127.0.0.2；控制端主进程配对、交公钥、登记 SSH，面板经主进程代开的隧道拉快照、发消息、回答审批
   await withTestDir('inkstone-remote-control-', async (dataDir) => {
     const staticDir = join(dataDir, 'web')
     await mkdir(staticDir, { recursive: true })
@@ -129,25 +136,30 @@ await runSuite(import.meta.url, async (ok, compile) => {
     // SSH 一键配置在测试里一律按非 Windows 走，绝不在跑测试的电脑上弹管理员确认
     const access = new S.RemoteAccess(dataDir, handlers, () => undefined, { staticDir, ssh: { platform: 'linux' } })
     const sockets = S.createRemoteControlSockets()
-    const notices = []
+    let changes = 0
+    const computers = S.createRemoteComputers({
+      file: join(dataDir, 'control', 'computers.json'),
+      sshDir: join(dataDir, 'control', 'ssh'),
+      deviceName: () => '书房电脑',
+      onChange: () => { changes++ },
+      ssh: { platform: 'linux', launch: () => undefined, linuxTerminal: () => null, restrictFile: async () => undefined }
+    })
+    let activeId = null
+    let panelConnections = []
     globalThis.__remoteControlIpc = {
       postMessage(channel, message, ports) {
         if (channel === S.REMOTE_CONTROL_SOCKET_CHANNEL) sockets.open(message.url, mainPort(ports[0]))
       },
-      send(channel, payload) {
-        if (channel === S.REMOTE_CONTROL_NOTIFY_CHANNEL) notices.push(payload)
+      send() {},
+      sendSync(channel) {
+        if (channel !== S.REMOTE_CONTROL_COMPUTERS_CHANNEL) throw new Error(`unexpected ${channel}`)
+        return { connections: panelConnections, activeId }
       },
-      on(channel, handler) {
-        ipcListeners.set(channel, handler)
-      },
-      async invoke(channel, target) {
-        if (channel !== S.REMOTE_CONTROL_SSH_PREPARE_CHANNEL) throw new Error(`unexpected ${channel}`)
-        prepared.push(target)
-        return { ok: true, alias: 'inkstone-test' }
+      async invoke(channel, id) {
+        if (channel === S.REMOTE_CONTROL_FORGET_CHANNEL) { await computers.remove(id); return }
+        throw new Error(`unexpected ${channel}`)
       }
     }
-    const ipcListeners = new Map()
-    const prepared = []
     const savedArgv = process.argv
     process.argv = [...process.argv, `--yan-remote-device=${encodeURIComponent('书房电脑')}`]
     try {
@@ -156,106 +168,98 @@ await runSuite(import.meta.url, async (ok, compile) => {
       const link = (await access.status()).relay?.pairing?.link
       ok(typeof link === 'string' && link.includes('#p='), '被控端生成配对链接')
 
-      // preload 只在控制窗口里跑：模拟注入 window.inkstoneDesktop
+      // 主进程配对：粘贴链接 → 端到端加密配对 → 自动交 SSH 公钥
+      ok((await computers.pair('not a link')).ok === false, '坏链接配对失败')
+      const paired = await computers.pair(link)
+      ok(paired.ok && paired.computer?.state === 'online' && paired.computer.via === 'direct', '主进程经直连隧道完成配对', paired)
+      const id = paired.computer.id
+      ok(changes > 0, '配对后通知主窗口刷新列表')
+      const views = await computers.list()
+      ok(views.length === 1 && !('token' in views[0]) && !('relay' in views[0]), '主窗口拿到的列表不含令牌和隧道钥匙')
+      const conn = (await computers.connections())[0]
+      const device = (await access.status()).devices.find((d) => d.id === conn.deviceId)
+      ok(device?.name === '书房电脑', '被控端设备列表里看到控制端的名字')
+      ok(paired.computer.ssh === null, '被控端没给这台设备打开 SSH 时没有 SSH 目标')
+      ok((await computers.pair(link)).ok === false, '一次性配对链接不能再用')
+
+      ok(await access.setDeviceSsh(conn.deviceId, true), '被控端在设置里打开这台设备的 SSH')
+      await access.sshSetup.idle()
+      const refreshed = await computers.refresh(id)
+      ok(refreshed?.ssh?.alias?.startsWith('inkstone-') && refreshed.ssh.user === 'tester' && refreshed.ssh.via === 'direct', '连上后自动交了公钥，对方打开 SSH 后刷新登记了直连别名', refreshed)
+
+      // 面板：preload 注入桌面桥，网页版只看到主进程给的这一台
+      activeId = id
+      panelConnections = await computers.connections()
       await importTestBundle({
         stdin: { contents: `import './src/preload/remote-control'`, resolveDir: process.cwd(), loader: 'ts' },
         plugins: [electronStub]
       })
       ok(globalThis.inkstoneDesktop?.kind === 'desktop' && globalThis.inkstoneDesktop.deviceName === '书房电脑', 'preload 注入桌面桥并带上本机名')
+      const bridged = globalThis.inkstoneDesktop.computers()
+      ok(bridged.activeId === id && bridged.connections[0]?.token === conn.token, '面板从主进程取到这台电脑的连接')
 
       const W = await importTestBundle({
         stdin: {
           contents: `
             export * from './src/web-remote/src/api/tunnel'
             export * from './src/web-remote/src/api/desktop'
-            export { pairViaPayload, RemoteClient, defaultBrowserDeviceName } from './src/web-remote/src/api/client'
-            export { prepareSsh } from './src/web-remote/src/api/ssh'
+            export { RemoteClient, defaultBrowserDeviceName } from './src/web-remote/src/api/client'
           `,
           resolveDir: process.cwd(),
           loader: 'ts'
         },
         alias: { '@shared': `${process.cwd()}/src/shared` }
       })
-      ok(W.isDesktopController() && W.defaultBrowserDeviceName() === '书房电脑', '网页版识别出桌面控制窗口，默认设备名用本机名')
+      ok(W.isDesktopController() && W.defaultBrowserDeviceName() === '书房电脑', '网页版识别出桌面面板，默认设备名用本机名')
 
-      const pairing = W.parsePairingPayload(link)
-      ok(pairing?.direct?.[0] === `ws://127.0.0.2:${port}/remote/v1/tunnel`, '配对链接带直连隧道地址')
-      const conn = await W.pairViaPayload(pairing)
-      ok(!!conn.token && !!conn.deviceId, '控制端经主进程代开的隧道完成端到端加密配对')
-      ok(sockets.size >= 1, '隧道由主进程的 WebSocket 客户端承载')
-      const device = (await access.status()).devices.find((d) => d.id === conn.deviceId)
-      ok(device?.name === '书房电脑', '被控端设备列表里看到控制端的名字')
-
-      const client = new W.RemoteClient(conn)
+      const client = new W.RemoteClient(bridged.connections[0])
       const snap = await client.snapshot()
-      ok(snap.sessions?.[0]?.title === '被控端会话', '控制端拉到被控端的会话')
+      ok(snap.sessions?.[0]?.title === '被控端会话', '面板拉到被控端的会话')
+      ok(sockets.size >= 1, '面板的隧道由主进程的 WebSocket 客户端承载')
       await client.send('s1', '跑一下单测')
-      ok(sent.some((c) => c.action === 'send' && c.text === '跑一下单测'), '控制端发出的消息到达被控端')
-
+      ok(sent.some((c) => c.action === 'send' && c.text === '跑一下单测'), '面板发出的消息到达被控端')
       const pending = await client.questions()
-      ok(pending.questions?.[0]?.id === 'q1', '被控端的审批出现在控制端')
+      ok(pending.questions?.[0]?.id === 'q1', '被控端的审批出现在面板')
       await client.answer('q1', { confirmed: false })
-      ok(answers.some((a) => a.id === 'q1' && a.answer.confirmed === false), '控制端的审批答复回到被控端')
+      ok(answers.some((a) => a.id === 'q1' && a.answer.confirmed === false), '面板的审批答复回到被控端')
+      ok((await computers.list())[0].state === 'online', '面板和主进程各开一条隧道，互不挤掉')
 
-      // SSH 附加开关：控制端交公钥，被控端打开开关前 info 不带 SSH 目标
-      const { generateKeyPairSync } = await import('node:crypto')
-      const x = Buffer.from(generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x, 'base64url')
-      const sshStr = (b) => { const l = Buffer.alloc(4); l.writeUInt32BE(b.length); return Buffer.concat([l, b]) }
-      const sshKey = `ssh-ed25519 ${Buffer.concat([sshStr(Buffer.from('ssh-ed25519')), sshStr(x)]).toString('base64')}`
-      let badKey = false
-      try { await client.uploadSshKey('ssh-rsa AAAA') } catch { badKey = true }
-      ok(badKey, '被控端拒绝不合法的 SSH 公钥')
-      await client.uploadSshKey(sshKey)
-      ok((await access.status()).devices.find((d) => d.id === conn.deviceId)?.ssh !== true, '交了公钥 SSH 仍是关的')
-      ok(!(await client.info()).ssh, '被控端没打开开关时 info 不带 SSH 目标')
-      ok(await access.setDeviceSsh(conn.deviceId, true), '被控端在设置里打开这台设备的 SSH')
-      const withSsh = await client.info()
-      ok(withSsh.ssh?.port === sshd.address().port && withSsh.ssh.user === 'tester' && Array.isArray(withSsh.ssh.hostKeys), '打开后 info 带出 SSH 用户名、端口和主机公钥')
-      ok((await access.status()).devices.find((d) => d.id === conn.deviceId)?.ssh === true, '被控端设备列表显示 SSH 已开')
-      await access.sshSetup.idle()
-      const sshStatus = (await access.status()).ssh
-      ok(sshStatus?.auto === false && sshStatus.jobs.find((j) => j.deviceId === conn.deviceId)?.reason === 'unsupported', '非 Windows 打开开关后提示手动配置，不提权')
-
-      // 经加密隧道的 SSH：控制端登记别名，ssh 连进本机入口的字节经网页加密送到被控端本机 sshd 再回来
-      const reg = await W.prepareSsh(client, withSsh.ssh)
-      ok(reg?.ok && prepared[0]?.computer && prepared[0].hostKey === conn.relay.hostKey && prepared[0].user === 'tester', '控制端按被控电脑名和主机身份登记 SSH 目标')
-      const streamHandler = ipcListeners.get(S.REMOTE_CONTROL_SSH_STREAM_CHANNEL)
+      // 主进程这一侧的隧道也能转 TCP：SSH 入口就是用它把字节送到被控端本机 sshd
+      const nodeTunnel = new S.NodeRelayTunnel(conn.relay, '书房电脑', {
+        primitives: S.nodeRelayPrimitives,
+        randomBytes: (n) => new Uint8Array(randomBytes(n)),
+        openSocket: (url) => S.openNodeTunnelSocket(url),
+        secureOnly: () => false
+      })
       const echoBack = await new Promise((resolve, reject) => {
-        const { port1, port2 } = new MessageChannel()
         let got = Buffer.alloc(0)
         const timer = setTimeout(() => reject(new Error('隧道 SSH 回送超时')), 5000)
-        port1.onmessage = (event) => {
-          if (event.data?.t !== 'data') return
-          got = Buffer.concat([got, Buffer.from(event.data.d)])
-          if (got.length >= 9) {
-            clearTimeout(timer)
-            port1.postMessage({ t: 'end' })
-            port1.close()
-            resolve(got.toString())
-          }
-        }
-        streamHandler({ ports: [port2] }, { alias: 'inkstone-test' })
-        port1.postMessage({ t: 'data', d: new Uint8Array(Buffer.from('SSH-2.0-x')) })
+        const stream = nodeTunnel.openTcp({
+          onOpen: () => stream.write(new Uint8Array(Buffer.from('SSH-2.0-x'))),
+          onData: (bytes) => {
+            got = Buffer.concat([got, Buffer.from(bytes)])
+            if (got.length >= 9) { clearTimeout(timer); stream.end(); resolve(got.toString()) }
+          },
+          onEnd: (error) => { clearTimeout(timer); resolve(`ended ${error ?? ''}`) }
+        })
       }).catch((error) => String(error))
-      ok(echoBack === 'SSH-2.0-x', '经加密隧道连到被控端本机 sshd，字节原样往返', echoBack)
-      await access.setDeviceSsh(conn.deviceId, false)
-      const refusedSsh = await new Promise((resolve) => {
-        client.openSshStream({ onOpen: () => resolve('opened'), onData: () => undefined, onEnd: (error) => resolve(error ?? 'ended') })
-        setTimeout(() => resolve('timeout'), 5000)
-      })
-      ok(refusedSsh !== 'opened' && refusedSsh !== 'timeout', '被控端关掉开关后隧道不再放行 SSH', refusedSsh)
-
+      ok(echoBack === 'SSH-2.0-x', '主进程经加密隧道连到被控端本机 sshd，字节原样往返', echoBack)
+      nodeTunnel.close()
       W.RelayTunnel.closeAll()
       await new Promise((r) => setTimeout(r, 100))
-      ok(sockets.size === 0, '关闭后主进程的隧道连接随之释放')
+      ok(sockets.size === 0, '关闭面板后主进程代开的连接随之释放')
 
-      // 吊销后再连会被拒
-      ok(await access.revoke(conn.deviceId), '被控端吊销控制端设备')
+      // 移除：请对方吊销，再从本机删掉
+      ok(await computers.remove(id), '主进程移除这台电脑')
+      ok((await computers.list()).length === 0, '移除后列表为空')
+      const gone = (await access.status()).devices.find((d) => d.id === conn.deviceId)
+      ok(!gone || gone.revokedAt !== null, '被控端吊销了这台设备', gone)
       let refused = false
       try { await new W.RemoteClient(conn).snapshot() } catch { refused = true }
-      ok(refused, '被控端吊销后控制端不能再访问')
+      ok(refused, '吊销后旧连接不能再访问')
       W.RelayTunnel.closeAll()
     } finally {
+      computers.close()
       process.argv = savedArgv
       sockets.closeAll()
       sshd.close()

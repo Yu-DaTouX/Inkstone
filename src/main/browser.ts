@@ -60,6 +60,7 @@ import { attachPinnedNetworkGuard, pinnedGuardStatus } from './net/pinned-networ
 import { proxyErrorReason } from './net/pinned-proxy'
 import { PAGE_SCROLLBAR_CSS } from './browser/page-scrollbar'
 import { createTabFaviconLoader, tabFaviconCandidates, type FaviconResponse } from './browser/tab-favicon'
+import { REMOTE_CONTROL_PARTITION } from '../shared/remote-control'
 
 type Push = (msg: MainPush) => void
 type BrowserActionResult = { ok: boolean; error?: string; code?: string }
@@ -810,6 +811,8 @@ export class BrowserController {
       if (owned.has(child as WebContentsView)) continue
       const contents = (child as WebContentsView).webContents
       if (!contents || contents.id === win.webContents.id) continue
+      // 「控制其他电脑」面板也是挂在主窗口上的原生视图，不是浏览器留下的
+      if (contents.session === session.fromPartition(REMOTE_CONTROL_PARTITION)) continue
       win.contentView.removeChildView(child)
     }
   }

@@ -50,7 +50,6 @@ import { Sidebar } from './components/Sidebar'
 import { SidePanel, type PanelSizeMode, type SidePanelTab } from './components/SidePanel'
 import { useOverlayBack } from './useOverlayBack'
 import { desktopBridge } from './api/desktop'
-import { syncSsh } from './api/ssh'
 
 // 手机布局（侧栏是抽屉）：宽不到 600，或者横屏且高不到 500（手机横过来）。
 // 600 以上（折叠屏内屏、iPad mini 竖屏、平板）侧栏常驻。和 styles.css 里的媒体查询保持一致。
@@ -124,8 +123,13 @@ function mergeToolCall(list: readonly HistoryToolCall[] | undefined, call: Histo
 
 export function App(): ReactElement {
   const [initialPairing, setInitialPairing] = useState<RelayPairing | null>(() => consumeInitialPairing())
-  const [connections, setConnections] = useState<Connection[]>(() => loadConnections())
+  // 砚主窗口里的面板：配对记录归主程序管，面板只显示主窗口点开的那一台，不往本地存储里写
+  const [desktopComputers] = useState(() => desktopBridge()?.computers() ?? null)
+  const [connections, setConnections] = useState<Connection[]>(() =>
+    desktopComputers ? desktopComputers.connections.filter((c) => c.id === desktopComputers.activeId) : loadConnections()
+  )
   const [activeId, setActiveId] = useState<string | null>(() => {
+    if (desktopComputers) return desktopComputers.activeId
     const list = loadConnections()
     const saved = loadActiveConnectionId()
     return (saved && list.some((c) => c.id === saved) ? saved : list[0]?.id) ?? null
@@ -178,7 +182,7 @@ export function App(): ReactElement {
   const [projects, setProjects] = useState<ProjectItem[]>([])
   const [runners, setRunners] = useState<RunnerItem[]>([])
   const [questions, setQuestions] = useState<RemotePendingQuestion[]>([])
-  // 桌面端控制窗口不在前台时，新的审批和提问用系统通知提醒；首屏已有的不重复提醒
+  // 砚主窗口里的面板收起或主窗口不在前台时，新的审批和提问用系统通知提醒；首屏已有的不重复提醒
   const notifiedQuestions = useRef<Set<string> | null>(null)
   useEffect(() => {
     const bridge = desktopBridge()
@@ -248,12 +252,6 @@ export function App(): ReactElement {
       coarseMq?.removeEventListener?.('change', onResize)
     }
   }, [])
-
-  // 桌面控制窗口：连上的电脑给这台设备开了 SSH 时，登记固定别名给控制端的 agent 用
-  useEffect(() => {
-    if (!client || !desktopBridge()) return
-    void syncSsh(client).catch(() => undefined)
-  }, [client])
 
   // 每次进入书本姿态，左栏先对齐折痕
   useEffect(() => {
@@ -652,11 +650,14 @@ export function App(): ReactElement {
 
   const handleUnpair = async (): Promise<void> => {
     if (!connection || !client) return
-    await client.revokeSelf().catch(() => undefined)
+    const desktop = desktopBridge()
+    // 主程序那边负责通知对方吊销、删记录和 SSH 别名
+    if (desktop) await desktop.forget(connection.id).catch(() => undefined)
+    else await client.revokeSelf().catch(() => undefined)
     RelayTunnel.for(connection.relay).close()
     const next = connections.filter((c) => c.id !== connection.id)
     setConnections(next)
-    saveConnections(next)
+    if (!desktop) saveConnections(next)
     const nextId = next[0]?.id ?? null
     setActiveId(nextId)
     saveActiveConnectionId(nextId)

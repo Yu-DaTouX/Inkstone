@@ -1,6 +1,8 @@
 import type { AppSettings } from '../../shared/ipc'
 import type { RemoteAccessSettings, RemoteAccessStatus } from '../../shared/remote-protocol'
 import type { RemoteAccess } from '../remote-access'
+import type { RemoteComputers } from '../remote-computers'
+import type { PanelBounds, RemoteControlPanel } from '../remote-control-panel'
 import type { IpcRegistrar } from './registrar'
 import { pick } from '../../shared/ui-lang'
 import { readRemoteSshTargets, remoteControlSshDir } from '../remote-control-ssh-targets'
@@ -9,7 +11,8 @@ export interface RemoteIpcDeps {
   access(): RemoteAccess | null
   ensureStarted(): Promise<void>
   saveSettings(remote: RemoteAccessSettings): Promise<AppSettings>
-  openControl(): { ok: boolean; error?: string }
+  computers(): RemoteComputers
+  panel(): RemoteControlPanel
 }
 
 export function registerRemoteIpc(ipc: IpcRegistrar, deps: RemoteIpcDeps): void {
@@ -77,8 +80,21 @@ export function registerRemoteIpc(ipc: IpcRegistrar, deps: RemoteIpcDeps): void 
     return status()
   })
 
-  // 控制端不监听任何端口，只开一个窗口；被控端的开关和配对仍在上面那几个接口里
-  handle('yan:remote:openControl', async () => deps.openControl())
+  // 控制端不监听任何端口：配对、交公钥、中继上的 SSH 入口都在主进程里，看进度和审批用右栏面板
+  handle('yan:remote:computers', async () => deps.computers().list())
+  handle('yan:remote:pairComputer', async (link: string) => deps.computers().pair(String(link ?? '')))
+  handle('yan:remote:refreshComputer', async (id: string) => deps.computers().refresh(String(id ?? '')))
+  handle('yan:remote:removeComputer', async (id: string) => {
+    const removed = await deps.computers().remove(String(id ?? ''))
+    await deps.panel().refresh()
+    return removed
+  })
+  handle('yan:remote:openComputerSsh', async (id: string) => deps.computers().openSsh(String(id ?? '')))
+  handle('yan:remote:installSshClient', async () => deps.computers().installSshClient())
+  handle('yan:remote:showControl', async (id: string) => deps.panel().show(String(id ?? '')))
+  handle('yan:remote:controlBounds', async (bounds: PanelBounds | null) => {
+    deps.panel().setBounds(bounds && typeof bounds === 'object' ? bounds : null)
+  })
 
   // 输入框 @ 菜单列出的 SSH 别名
   handle('yan:remote:sshTargets', async () => {

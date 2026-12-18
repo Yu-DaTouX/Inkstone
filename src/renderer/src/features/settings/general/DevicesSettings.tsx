@@ -20,6 +20,7 @@ import { PairingPanel, RelayPairingPanel, RelayRows, relaySettingsOf } from './R
 import { ConfirmProvider, useConfirm } from '../capabilities/confirm'
 import { remoteFirewallCommand } from '../../../../../shared/remote-control'
 import { DeviceSsh, sshPlatformOf } from './DeviceSsh'
+import { ControlComputers } from './ControlComputers'
 
 type BindMode = 'tailscale' | 'radmin' | 'lan' | 'loopback'
 
@@ -478,29 +479,7 @@ function DevicesSettingsInner(): ReactElement {
         />
       </SettingsCard>
 
-      <SettingsCard title={t('devices.control')} settingId="devices-control">
-        <SettingsLine
-          settingId="devices-control-open"
-          label={t('devices.control')}
-          description={t('devices.controlDesc')}
-          control={(
-            <Button
-              variant="outline"
-              size="sm"
-              data-testid="v3-devices-control-open"
-              onClick={() => {
-                setError('')
-                void window.yan.remote.openControl().then(
-                  (res) => { if (!res.ok && res.error) setError(res.error) },
-                  (err: unknown) => setError(err instanceof Error ? err.message : String(err))
-                )
-              }}
-            >
-              {t('devices.controlOpen')}
-            </Button>
-          )}
-        />
-      </SettingsCard>
+      <ControlComputers />
 
       <SettingsCard title={text.devicesList} description={text.devicesListDesc} settingId="devices-list">
         <DeviceList

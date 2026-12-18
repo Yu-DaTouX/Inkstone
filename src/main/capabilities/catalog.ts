@@ -131,7 +131,7 @@ export const BUILTIN_CAPABILITIES: readonly Capability[] = [
   builtin(
     'remote.ssh',
     '经 SSH 操作另一台电脑',
-    '用户在「控制其他电脑」里连上、且对方给这台设备打开了 SSH 的电脑，可以用 `ssh -F <配置> <别名> "<命令>"` 在那台电脑上跑命令（直连和经中继同一个别名；经中继的要控制窗口连着）。用 `yan remote ssh` 列出可用的电脑、别名和配置路径。',
+    '用户在「控制其他电脑」里连上、且对方给这台设备打开了 SSH 的电脑，可以用 `ssh -F <配置> <别名> "<命令>"` 在那台电脑上跑命令（直连和经中继同一个别名；经中继的隧道由砚在后台连着）。用 `yan remote ssh` 列出可用的电脑、别名和配置路径。',
     'external-action',
     'yan remote ssh'
   ),

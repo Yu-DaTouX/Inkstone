@@ -25,7 +25,7 @@ function isStandalonePwa(): boolean {
 
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null
-  // 桌面端控制窗口不用 Service Worker：提醒走砚自己的系统通知
+  // 砚主窗口里的面板不用 Service Worker：提醒走砚自己的系统通知
   if (isDesktopController()) return null
   if (!window.isSecureContext) return null
   try {
@@ -66,7 +66,7 @@ export async function enableWebPush(client: RemoteClient): Promise<{ ok: boolean
   if (state === 'needs-https') return { ok: false, error: '当前为 HTTP 直连，浏览器仅在 HTTPS 下支持后台推送提醒（请使用中继或 Tailscale HTTPS）' }
   if (state === 'needs-ios-homescreen') return { ok: false, error: 'iOS 需先点击 Safari 底部「分享 → 添加到主屏幕」，从主屏幕打开后再开启通知' }
   if (state === 'denied') return { ok: false, error: '通知权限已被浏览器拒绝，请在系统/浏览器站点设置中重新允许通知' }
-  if (state === 'desktop') return { ok: false, error: '桌面端控制窗口在后台时会直接用系统通知提醒，不需要另外开启' }
+  if (state === 'desktop') return { ok: false, error: '面板收起或砚在后台时会直接用系统通知提醒，不需要另外开启' }
   if (state === 'native-app') return { ok: false, error: 'App 里的后台提醒还没做，暂时请在手机浏览器里打开网页版开启' }
   if (state === 'unsupported') return { ok: false, error: '当前浏览器不支持 Web Push 通知' }
 

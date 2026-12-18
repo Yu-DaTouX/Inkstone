@@ -46,8 +46,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
       contents: `
         export * from './src/shared/remote-ssh'
         export { createRemoteControlSsh, encodeOpenSshPrivateKey, windowsSshCandidates, windowsSshExecutable } from './src/main/remote-control-ssh'
-        export { directTunnelHost } from './src/main/remote-control-window'
-        export { remoteSshAgentSummary, setRemoteSshTunnelPort, writeRemoteSshConfig } from './src/main/remote-control-ssh-targets'
+        export { directTunnelHost } from './src/main/remote-computers'
+        export { remoteSshAgentSummary, removeRemoteSshTarget, setRemoteSshTunnelPort, writeRemoteSshConfig } from './src/main/remote-control-ssh-targets'
         export { RemoteDeviceStore } from './src/main/remote-devices'
         export { localSshInfo } from './src/main/remote-access'
         export * from './src/main/remote-ssh-provision'
@@ -176,8 +176,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(summary.config === configFile && relayEntry?.via === 'relay' && relayEntry.ready === true && relayEntry.command.includes(`-F "${configFile}" inkstone-work-pc`), 'agent 能列出别名、配置和用法')
     S.setRemoteSshTunnelPort('inkstone-work-pc', null)
     await S.writeRemoteSshConfig(dir)
-    ok((await readFile(configFile, 'utf8')).includes('Port 1\n') && (await S.remoteSshAgentSummary(dir)).targets.find((t) => t.alias === 'inkstone-work-pc')?.ready === false, '控制窗口关了以后中继的别名标成不可用，配置不再指向旧入口')
-    ok((await S.remoteSshAgentSummary(null)).targets.length === 0, '没开过控制窗口时没有目标')
+    ok((await readFile(configFile, 'utf8')).includes('Port 1\n') && (await S.remoteSshAgentSummary(dir)).targets.find((t) => t.alias === 'inkstone-work-pc')?.ready === false, '隧道入口关了以后中继的别名标成不可用，配置不再指向旧入口')
+    ok((await S.remoteSshAgentSummary(null)).targets.length === 0, '没配对过其他电脑时没有目标')
 
     // 装客户端：假的提权，看用户拒绝、UAC 关闭、装上、装不上
     const elevated = []
@@ -201,6 +201,9 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(cands.includes(join('C:\\Tools', 'ssh.exe')) && cands.includes(join('C:\\Quoted', 'ssh.exe')) && !cands.some((c) => c.startsWith('relative')), 'PATH 里只认绝对路径')
     ok(S.windowsSshExecutable((f) => f === join('C:\\Program Files', 'Git', 'usr', 'bin', 'ssh.exe'), env) === join('C:\\Program Files', 'Git', 'usr', 'bin', 'ssh.exe'), '只有 Git 带的 ssh 时也能用')
     ok((await readFile(join(dir, 'config'), 'utf8')).split('Host ').some((block) => block.includes('-work-pc-') && block.includes('StrictHostKeyChecking accept-new')), '拿不到主机公钥时第一次连接记住对方')
+    ok(await S.removeRemoteSshTarget(dir, 'B'.repeat(43)) === other.alias, '移除电脑时删掉它的 SSH 别名')
+    ok(!(await readFile(configFile, 'utf8')).includes(`Host ${other.alias}\n`) && (await readFile(configFile, 'utf8')).includes('Host inkstone-work-pc\n'), '只删这一台，另一台留在配置里')
+    ok(await S.removeRemoteSshTarget(dir, 'C'.repeat(43)) === null, '没登记过的电脑删不到别名')
   })
 
   ok(S.directTunnelHost('ws://100.101.1.2:37892/remote/v1/tunnel') === '100.101.1.2' && S.directTunnelHost('wss://relay.example/v1/join/abc') === null, '只有直连隧道算作可 SSH 的主机')

@@ -522,7 +522,14 @@ const api: YanBridge = {
     relayRevoke: (id) => invoke('yan:remote:relayRevoke', id),
     relayForget: (id) => invoke('yan:remote:relayForget', id),
     resetIdentity: () => invoke('yan:remote:resetIdentity'),
-    openControl: () => invoke('yan:remote:openControl'),
+    computers: () => invoke('yan:remote:computers'),
+    pairComputer: (link) => invoke('yan:remote:pairComputer', link),
+    refreshComputer: (id) => invoke('yan:remote:refreshComputer', id),
+    removeComputer: (id) => invoke('yan:remote:removeComputer', id),
+    openComputerSsh: (id) => invoke('yan:remote:openComputerSsh', id),
+    installSshClient: () => invoke('yan:remote:installSshClient'),
+    showControl: (id) => invoke('yan:remote:showControl', id),
+    controlBounds: (bounds) => invoke('yan:remote:controlBounds', bounds),
     sshTargets: () => invoke('yan:remote:sshTargets')
   },
   sessionShare: {

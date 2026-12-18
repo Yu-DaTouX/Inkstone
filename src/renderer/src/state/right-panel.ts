@@ -12,6 +12,7 @@ export type RightPanelSurface =
   | { id: `subagent:${string}`; kind: 'subagent'; runId: string }
   | { id: `term:${string}`; kind: 'terminalTab'; terminalId: string; title?: string }
   | { id: `watch:${string}`; kind: 'watch'; watchId: string; title: string }
+  | { id: `remote:${string}`; kind: 'remote'; computerId: string; title: string }
 
 export type PanelDockSide = 'left' | 'right' | 'bottom'
 export type PanelEdgeDock = Exclude<PanelDockSide, 'right'>
@@ -102,6 +103,11 @@ export function subagentSurface(runId: string): RightPanelSurface {
 
 export function watchSurface(watchId: string, title: string): RightPanelSurface {
   return { id: `watch:${watchId}`, kind: 'watch', watchId, title }
+}
+
+/** 「控制其他电脑」：右栏里看那台电脑的进度和审批；和 watch 一样不存进布局，重启后从设置页再打开 */
+export function remoteSurface(computerId: string, title: string): RightPanelSurface {
+  return { id: `remote:${computerId}`, kind: 'remote', computerId, title }
 }
 
 export function terminalTabSurface(terminalId: string, title?: string): RightPanelSurface {

@@ -1,6 +1,6 @@
 import { useEffect, useState, type RefObject } from 'react'
 import { useStore } from '../../state/store'
-import { BrowserBoundsSync } from './bounds'
+import { BrowserBoundsSync, type NativeBounds } from './bounds'
 import { BrowserSurfaceClaim } from './ownership'
 import { rectOf, findClipElement } from './layout'
 import { BLOCKING_OVERLAY_SELECTOR, blocksSurface } from './overlay'
@@ -11,6 +11,9 @@ const OVERLAY_TOKEN = 'browser-overlay'
 const BOUNDS_SETTLE_MS = 80
 
 const surfaceClaim = new BrowserSurfaceClaim()
+// 默认值放在模块里：作为 effect 依赖时引用不变
+const browserSetBounds = (bounds: NativeBounds): Promise<void> => window.yan.browser.setBounds(bounds)
+const acquireBrowserOverlay = (): (() => void) => useStore.getState().acquireOverlayBlocker(OVERLAY_TOKEN)
 
 export function useBrowserSurfaceActive(active: boolean, ownerKey: string): void {
   useEffect(() => {
@@ -22,9 +25,11 @@ export function useBrowserSurfaceActive(active: boolean, ownerKey: string): void
   }, [active, ownerKey])
 }
 
+/** setBounds：同样挂在主窗口上的其它原生视图（「控制其他电脑」面板）也用这套量法 */
 export function useBrowserBoundsSync(
   active: boolean,
-  viewportRef: RefObject<HTMLElement | null>
+  viewportRef: RefObject<HTMLElement | null>,
+  setBounds: (bounds: NativeBounds) => Promise<void> = browserSetBounds
 ): boolean {
   const [inView, setInView] = useState(true)
 
@@ -38,7 +43,7 @@ export function useBrowserBoundsSync(
 
     const sync = new BrowserBoundsSync({
       setBounds: (bounds) => {
-        void window.yan.browser.setBounds(bounds).catch(() => {
+        void setBounds(bounds).catch(() => {
         })
       }
     })
@@ -88,7 +93,7 @@ export function useBrowserBoundsSync(
       window.removeEventListener('animationend', schedule, true)
       sync.reset()
     }
-  }, [active, viewportRef])
+  }, [active, viewportRef, setBounds])
 
   return inView
 }
@@ -97,13 +102,17 @@ function shownOverlays(): Element[] {
   return [...document.querySelectorAll(BLOCKING_OVERLAY_SELECTOR)].filter((el) => !el.closest('[aria-hidden="true"]') && el.getClientRects().length > 0)
 }
 
-export function useBrowserOverlayBlocker(enabled: boolean, surfaceRef?: RefObject<HTMLElement | null>): void {
+export function useBrowserOverlayBlocker(
+  enabled: boolean,
+  surfaceRef?: RefObject<HTMLElement | null>,
+  acquire: () => () => void = acquireBrowserOverlay
+): void {
   useEffect(() => {
     if (!enabled) return
 
     const lifecycle = createOverlayBlockerLifecycle({
       hasOverlay: () => blocksSurface<Element>(shownOverlays(), surfaceRef?.current ?? null, (overlay, surface) => boxesOverlap(overlay.getBoundingClientRect(), surface.getBoundingClientRect())),
-      acquire: () => useStore.getState().acquireOverlayBlocker(OVERLAY_TOKEN)
+      acquire
     })
 
     const isRelevantNode = (node: Node): boolean =>
@@ -143,5 +152,5 @@ export function useBrowserOverlayBlocker(enabled: boolean, surfaceRef?: RefObjec
       observer.disconnect()
       lifecycle.dispose()
     }
-  }, [enabled, surfaceRef])
+  }, [enabled, surfaceRef, acquire])
 }

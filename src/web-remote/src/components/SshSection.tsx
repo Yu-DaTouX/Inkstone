@@ -1,14 +1,14 @@
 import { useEffect, useState, type ReactElement } from 'react'
-import type { RemoteSshInfo } from '@shared/remote-protocol'
+import type { RemoteComputerSsh } from '@shared/remote-control'
 import type { RemoteClient } from '../api/client'
 import { desktopBridge } from '../api/desktop'
-import { prepareSsh, syncSsh } from '../api/ssh'
 
-// 只在砚桌面端的控制窗口里出现：交 SSH 公钥、看被控端有没有给这台设备打开 SSH 完全控制、打开 SSH 终端。
-// 开关只能在被控电脑上打开，这里什么都改不了
+// 只在砚主窗口的面板里出现：看被控端有没有给这台设备打开 SSH 完全控制、打开 SSH 终端。
+// 交公钥、登记别名、中继上的隧道入口都由砚主进程做；开关只能在被控电脑上打开，这里什么都改不了
 export function SshSection({ client }: { client: RemoteClient }): ReactElement | null {
   const bridge = desktopBridge()
-  const [ssh, setSsh] = useState<RemoteSshInfo | null | undefined>(undefined)
+  const id = client.connection.id
+  const [ssh, setSsh] = useState<RemoteComputerSsh | null | undefined>(undefined)
   const [message, setMessage] = useState('')
   const [command, setCommand] = useState('')
   const [busy, setBusy] = useState(false)
@@ -22,9 +22,11 @@ export function SshSection({ client }: { client: RemoteClient }): ReactElement |
     setMessage('')
     setCommand('')
     setNeedClient(false)
-    void syncSsh(client).then(
-      ({ ssh: info }) => {
-        if (alive) setSsh(info)
+    void bridge.sshStatus(id).then(
+      (view) => {
+        if (!alive) return
+        setSsh(view?.ssh ?? null)
+        if (view && view.state !== 'online' && view.error) setMessage(view.error)
       },
       () => {
         if (alive) setSsh(null)
@@ -33,34 +35,18 @@ export function SshSection({ client }: { client: RemoteClient }): ReactElement |
     return () => {
       alive = false
     }
-  }, [bridge, client, tick])
+  }, [bridge, id, tick])
 
   if (!bridge) return null
 
   const open = async (): Promise<void> => {
-    if (!ssh) return
-    // 直连时连对方地址；经中继时 host 留空，走本机的加密隧道入口
-    const host = client.directHost ?? ''
     setBusy(true)
     setMessage('')
     setCommand('')
     setNeedClient(false)
     try {
-      // 打开前再问一次：被控端刚配好时主机公钥、端口可能才读到，开关也可能刚被关掉
-      let target = ssh
-      try {
-        const fresh = (await client.info()).ssh ?? null
-        setSsh(fresh)
-        if (!fresh) return
-        target = fresh
-      } catch {
-        // 查询失败就用已知的
-      }
-      await prepareSsh(client, target)
-      const res = await bridge.openSsh({ host, user: target.user, port: target.port, hostKeys: target.hostKeys, ...client.sshIdentity })
-      setMessage(res.ok
-        ? `已在新窗口打开 SSH 终端，关掉窗口连接就断开；连不上时窗口会停住显示原因。${host ? '' : '经中继连接时，这个控制窗口也要开着。'}`
-        : res.error ?? '没能打开 SSH 终端')
+      const res = await bridge.openSsh(id)
+      setMessage(res.ok ? '已在新窗口打开 SSH 终端，关掉窗口连接就断开；连不上时窗口会停住显示原因。' : res.error ?? '没能打开 SSH 终端')
       if (res.code === 'no-client') setNeedClient(true)
       else if (!res.ok && res.command) setCommand(res.command)
     } catch (error) {
@@ -108,7 +94,7 @@ export function SshSection({ client }: { client: RemoteClient }): ReactElement |
       {ssh ? (
         <>
           <div className="v3w-muted">
-            以 {ssh.user} 的身份登录被控电脑的系统终端，不经过砚的审批。{ssh.hostKeys.length ? '' : '被控端没读到 SSH 主机公钥，第一次连接时会记住对方。'}
+            以 {ssh.user} 的身份登录被控电脑的系统终端，不经过砚的审批。{ssh.pinned ? '' : '被控端没读到 SSH 主机公钥，第一次连接时会记住对方。'}
           </div>
           <button type="button" className="v3w-btn sm primary" disabled={busy} onClick={() => void open()} data-testid="remote-ssh-open">
             打开 SSH 终端

@@ -1177,6 +1177,8 @@ export type MainPushBody =
   | { ch: 'session-title'; payload: { sessionId: string; title: string } }
   | { ch: 'session-share'; payload: { sessionId: string; share: import('./session-watch').SessionShareView | null } }
   | { ch: 'watch'; payload: import('./session-watch').WatchPush }
+  // 控制端配对的电脑有变化；open：点了系统通知，要在右栏打开这台电脑的面板
+  | { ch: 'remote-computers'; payload: { open?: string } }
   | { ch: 'editor-text'; payload: string }
   | { ch: 'widget'; payload: { key: string; lines?: string[]; placement?: 'aboveEditor' | 'belowEditor' } }
   | { ch: 'pi-info'; payload: PiInfo }
@@ -1924,8 +1926,19 @@ export interface YanBridge {
     relayRevoke(id: string): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     relayForget(id: string): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     resetIdentity(): Promise<{ ok: boolean; revokedDevices?: number; hostFingerprint?: string; error?: string }>
-    /** 打开「控制其他电脑」窗口 */
-    openControl(): Promise<{ ok: boolean; error?: string }>
+    /** 这台电脑当控制端时配对过的电脑（不含令牌） */
+    computers(): Promise<import('./remote-control').RemoteComputerView[]>
+    /** 粘贴对方「设置 → 设备」里的配对链接；连上后自动交 SSH 公钥 */
+    pairComputer(link: string): Promise<import('./remote-control').RemoteComputerPairResult>
+    refreshComputer(id: string): Promise<import('./remote-control').RemoteComputerView | null>
+    /** 请对方吊销这台设备，再从本机删掉 */
+    removeComputer(id: string): Promise<boolean>
+    openComputerSsh(id: string): Promise<import('./remote-control').RemoteSshOpenResult>
+    installSshClient(): Promise<import('./remote-control').RemoteSshClientInstallResult>
+    /** 右栏面板显示这台电脑的进度和审批 */
+    showControl(id: string): Promise<{ ok: boolean; error?: string }>
+    /** 面板在主窗口里的位置（CSS 像素）；null 收起 */
+    controlBounds(bounds: { x: number; y: number; width: number; height: number } | null): Promise<void>
     /** 控制端登记过的 SSH 别名（输入框 @ 菜单用） */
     sshTargets(): Promise<Array<{ alias: string; computer: string }>>
   }
