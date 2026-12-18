@@ -27,14 +27,71 @@ export interface ListProcessesOptions {
 export type ListProcesses = (options?: ListProcessesOptions) => Promise<TreeProcess[]>
 
 export function killProcessTree(pid: number): Promise<void> {
+  if (process.platform !== 'win32') return killPosixTree(pid)
   return new Promise((resolve) => {
     execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => resolve())
   })
 }
 
 export function killProcessOnly(pid: number): Promise<void> {
+  if (process.platform !== 'win32') {
+    signalQuietly(pid, 'SIGKILL')
+    return Promise.resolve()
+  }
   return new Promise((resolve) => {
     execFile('taskkill', ['/PID', String(pid), '/F'], { windowsHide: true }, () => resolve())
+  })
+}
+
+export function parsePsPairs(stdout: string): Array<{ pid: number; ppid: number }> {
+  const rows: Array<{ pid: number; ppid: number }> = []
+  for (const line of stdout.split('\n')) {
+    const [pid, ppid] = line.trim().split(/\s+/).map(Number)
+    if (Number.isInteger(pid) && Number.isInteger(ppid) && pid > 0) rows.push({ pid, ppid })
+  }
+  return rows
+}
+
+export function posixDescendants(rows: ReadonlyArray<{ pid: number; ppid: number }>, rootPid: number): number[] {
+  const children = new Map<number, number[]>()
+  for (const row of rows) {
+    if (row.pid === row.ppid) continue
+    const list = children.get(row.ppid)
+    if (list) list.push(row.pid)
+    else children.set(row.ppid, [row.pid])
+  }
+  const found: number[] = []
+  const seen = new Set([rootPid])
+  const queue = [rootPid]
+  while (queue.length) {
+    for (const child of children.get(queue.shift()!) ?? []) {
+      if (seen.has(child)) continue
+      seen.add(child)
+      found.push(child)
+      queue.push(child)
+    }
+  }
+  return found
+}
+
+function signalQuietly(pid: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(pid, signal)
+  } catch {
+  }
+}
+
+// Children share Inkstone's process group (not spawned detached), so kill(-pgid) would hit Inkstone itself.
+// The root is stopped first so it cannot fork while its descendants are collected.
+function killPosixTree(pid: number): Promise<void> {
+  signalQuietly(pid, 'SIGSTOP')
+  return new Promise((resolve) => {
+    execFile('ps', ['-A', '-o', 'pid=,ppid='], { timeout: PROCESS_SCAN_TIMEOUT_MS }, (error, stdout) => {
+      const descendants = error ? [] : posixDescendants(parsePsPairs(String(stdout)), pid)
+      signalQuietly(pid, 'SIGKILL')
+      for (const child of descendants) signalQuietly(child, 'SIGKILL')
+      resolve()
+    })
   })
 }
 

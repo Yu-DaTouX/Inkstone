@@ -24,7 +24,12 @@ const waitFor = async (check, ms) => {
 }
 
 await runSuite(import.meta.url, async (ok, compile) => {
-  const { ProcessTreeWatch, PiTreeRegistry, descendantsOf, parseProcessScan, listWindowsProcesses } = await compile('src/main/process-tree.ts', { packages: 'external' })
+  const { ProcessTreeWatch, PiTreeRegistry, descendantsOf, parseProcessScan, listWindowsProcesses, parsePsPairs, posixDescendants } = await compile('src/main/process-tree.ts', { packages: 'external' })
+
+  const pairs = parsePsPairs('    1     0\n   20     1\n   21    20\n   22    21\n   30     1\n  bad\n   23    20\n   24    24\n')
+  ok(pairs.length === 7 && pairs[2].pid === 21 && pairs[2].ppid === 20, 'ps 输出解析只收合法行')
+  ok(posixDescendants(pairs, 20).sort().join(',') === '21,22,23', 'POSIX 后代按父子链收集，不含根与兄弟进程')
+  ok(posixDescendants([{ pid: 5, ppid: 6 }, { pid: 6, ppid: 5 }], 5).join(',') === '6', 'POSIX 后代遇到环不死循环')
 
   const parsed = parseProcessScan('10,1,1000\r\nbad line\r\n11,10,1500\n')
   ok(parsed.length === 2 && parsed[1].ppid === 10 && parsed[1].created === 1500, '进程表解析只收合法行')

@@ -126,11 +126,17 @@ export function safeStorageCipher(load: () => Promise<AsyncSafeStorage | null>, 
   }
 }
 
+// Linux basic_text "encrypts" with a key hardcoded in Chromium; sealing with it would only pretend.
+export function safeStorageBackendUsable(platform: NodeJS.Platform, backend: string | undefined): boolean {
+  return platform !== 'linux' || (backend !== undefined && backend !== 'basic_text' && backend !== 'unknown')
+}
+
 async function electronSafeStorage(): Promise<AsyncSafeStorage | null> {
   const { app, safeStorage } = (await import('electron')) as Partial<typeof import('electron')>
   if (!app || !safeStorage || typeof app.whenReady !== 'function') return null
   await app.whenReady()
-  return safeStorage
+  const backend = process.platform === 'linux' ? safeStorage.getSelectedStorageBackend?.() : undefined
+  return safeStorageBackendUsable(process.platform, backend) ? safeStorage : null
 }
 
 async function electronKeyId(): Promise<string | undefined> {
@@ -415,7 +421,8 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
         )
       }
       await writeFile(target, bytes, { flag: 'r+' })
-      await chmod(target, info.mode & 0o777)
+      // Owner bits only: on POSIX a 0644 original must not leave a world-readable plaintext backup.
+      await chmod(target, info.mode & 0o700)
       await deps.log(file, `backup ${file} -> ${target} (plaintext copy kept for recovery; delete it once the encrypted file works)`)
       return true
     } catch (error) {

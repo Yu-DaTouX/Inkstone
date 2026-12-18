@@ -559,6 +559,11 @@ async function vaultTests(ok, compile, root) {
   ok(v.plaintextCredentialsRequested({ YAN_PLAINTEXT_CREDENTIALS: '1' }, [], false) && !v.plaintextCredentialsRequested({}, [], false) && !v.plaintextCredentialsRequested({ YAN_PLAINTEXT_CREDENTIALS: '0' }, [], false), 'YAN_PLAINTEXT_CREDENTIALS=1 打开明文模式')
   ok(v.plaintextCredentialsRequested({}, ['electron', '.', '--yan-plaintext-credentials'], false) && v.plaintextCredentialsRequested({}, ['--yan-plaintext-credentials=1'], false) && !v.plaintextCredentialsRequested({}, ['--yan-plaintext-credentials=0'], false), '命令行参数 --yan-plaintext-credentials 同样打开明文模式')
   ok(!v.plaintextCredentialsRequested({}, []), '便携版不再默认明文：只有明确要求才用明文')
+  ok(
+    !v.safeStorageBackendUsable('linux', 'basic_text') && !v.safeStorageBackendUsable('linux', 'unknown') && !v.safeStorageBackendUsable('linux', undefined) &&
+      v.safeStorageBackendUsable('linux', 'gnome_libsecret') && v.safeStorageBackendUsable('linux', 'kwallet6') && v.safeStorageBackendUsable('win32', undefined),
+    'Linux 只认真实密钥环：basic_text/unknown 按加密不可用处理，Windows 不受影响'
+  )
 }
 
 async function portableLockTests(ok, compile, root) {
