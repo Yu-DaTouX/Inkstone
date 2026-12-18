@@ -124,6 +124,8 @@ async function routeDecision(routeFor: (url: string) => Promise<string>, request
 }
 
 export const PINNED_GUARD_TTL_MS = 30_000
+const PROXY_APPLY_POLLS = 10
+const PROXY_APPLY_POLL_MS = 100
 
 export function sharedPinResolver(): PublicPinResolver {
   if (!resolver) resolver = new PublicPinResolver({ ttlMs: PINNED_GUARD_TTL_MS, limit: 256, maxPending: 64, timeoutMs: 5_000 })
@@ -176,8 +178,14 @@ export function attachPinnedNetworkGuard(ses: Session, probeUrl = 'https://examp
         proxyRules: `http=127.0.0.1:${address.port};https=127.0.0.1:${address.port}`,
         proxyBypassRules: '<-loopback>'
       })
-      const applied = await ses.resolveProxy(probeUrl)
-      if (!applied.trim().toUpperCase().startsWith(`PROXY 127.0.0.1:${address.port}`)) {
+      // Linux Chromium applies the proxy config asynchronously; the first resolve can still answer DIRECT.
+      const expected = `PROXY 127.0.0.1:${address.port}`
+      let applied = await ses.resolveProxy(probeUrl)
+      for (let attempt = 0; attempt < PROXY_APPLY_POLLS && !applied.trim().toUpperCase().startsWith(expected); attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, PROXY_APPLY_POLL_MS))
+        applied = await ses.resolveProxy(probeUrl)
+      }
+      if (!applied.trim().toUpperCase().startsWith(expected)) {
         await ses.setProxy({ mode: 'system' })
         state.status = 'failed'
         state.reason = `proxy route mismatch: ${applied.trim()}`

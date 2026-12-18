@@ -68,6 +68,17 @@ try {
   const third = await attachPinnedNetworkGuard(ses, 'https://example.com/')
   ok(third.status === 'attached' && ses.state.calls === 2, '成功后缓存生效，不再重复附着', ses.state.calls)
 
+  console.log('▌代理配置异步生效：前几次核对仍是 DIRECT 时等它生效，期间保持 fail-closed')
+  const lagSes = fakeSession({})
+  const lagResolve = lagSes.resolveProxy
+  let lagCalls = 0
+  lagSes.resolveProxy = async (url) => (++lagCalls <= 2 ? 'DIRECT' : lagResolve(url))
+  const lagging = attachPinnedNetworkGuard(lagSes, 'https://example.com/')
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  ok(pinnedGuardStatus(lagSes).status === 'starting', '等待生效期间不是 ready', pinnedGuardStatus(lagSes))
+  const lagged = await lagging
+  ok(lagged.status === 'attached' && lagCalls === 3, '配置生效后附着成功，不报路由不匹配', { lagged, lagCalls })
+
   console.log('▌路由不匹配同样可重试')
   const badSes = fakeSession({})
   badSes.resolveProxy = async () => 'DIRECT'

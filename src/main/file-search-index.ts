@@ -1,7 +1,29 @@
 import { pick } from '../shared/ui-lang'
-import { FileFinder } from '@ff-labs/fff-node'
-import type { GrepCursor } from '@ff-labs/fff-node'
+import type { FileFinder, GrepCursor } from '@ff-labs/fff-node'
+import { existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
+import { join } from 'node:path'
+
+type FffModule = typeof import('@ff-labs/fff-node')
+
+// Loaded through app.asar, fff-node computes its native library path inside the archive (__dirname stays
+// app.asar/...), and ffi-rs hands that path to the OS loader, which cannot read asar. The unpacked copy
+// resolves the binary package and ffi-rs under app.asar.unpacked instead.
+export function fffModuleSpecifier(resourcesPath: string | undefined, exists: (path: string) => boolean = existsSync): string {
+  if (resourcesPath) {
+    const unpacked = join(resourcesPath, 'app.asar.unpacked', 'node_modules', '@ff-labs', 'fff-node')
+    if (exists(join(unpacked, 'package.json'))) return unpacked
+  }
+  return '@ff-labs/fff-node'
+}
+
+let fffModule: FffModule | null = null
+
+function fff(): FffModule {
+  fffModule ??= createRequire(import.meta.url)(fffModuleSpecifier(process.resourcesPath)) as FffModule
+  return fffModule
+}
 
 const MAX_INDEXES = 3
 const OPEN_TIMEOUT_MS = 20_000
@@ -92,7 +114,7 @@ function evictOverflow(): void {
 
 async function open(root: string): Promise<IndexEntry> {
   const atHome = normalizeRoot(root) === normalizeRoot(homedir())
-  const created = FileFinder.create({ basePath: root, ...(atHome ? { enableHomeDirScanning: true } : {}) })
+  const created = fff().FileFinder.create({ basePath: root, ...(atHome ? { enableHomeDirScanning: true } : {}) })
   if (!created.ok) throw new Error(created.error)
   const finder = created.value
   let scanned = false

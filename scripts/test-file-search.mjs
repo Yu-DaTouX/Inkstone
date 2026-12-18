@@ -34,6 +34,10 @@ function search(root, query, extra = {}) {
 }
 
 async function runNameTests(repo) {
+  const unpacked = join('R', 'app.asar.unpacked', 'node_modules', '@ff-labs', 'fff-node')
+  assert.equal(index.fffModuleSpecifier('R', (path) => path === join(unpacked, 'package.json')), unpacked, '打包版从 app.asar.unpacked 加载 fff，原生库路径才在 asar 外')
+  assert.equal(index.fffModuleSpecifier('R', () => false), '@ff-labs/fff-node', '开发版按包名加载')
+  assert.equal(index.fffModuleSpecifier(undefined), '@ff-labs/fff-node', '没有 resourcesPath 时按包名加载')
   const first = await search(repo, 'index')
   assert.equal(first.matches[0]?.path, 'src/main/index.ts', '文件名搜索按模糊匹配返回最相关路径')
   assert.equal(first.matches[0].name, 'index.ts')
