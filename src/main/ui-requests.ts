@@ -110,6 +110,12 @@ export class UiRequests {
     return { ok: true, timeout: pending.timeout, deadline }
   }
 
+  expireHostUiNow(id: string): boolean {
+    if (!this.pendingHostUi.has(id)) return false
+    this.expireHostUi(id)
+    return true
+  }
+
   private expireHostUi(id: string): void {
     const pending = this.pendingHostUi.get(id)
     if (!pending) return

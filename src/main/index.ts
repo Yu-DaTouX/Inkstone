@@ -151,6 +151,7 @@ import { activeAccountKey, switchToSpareAccount, type SpareAccountOptions } from
 import { botIconDirs, botIconFile, notificationBotMood, type NotificationBotKind } from './bot-icon'
 import type { ModelRef } from '../shared/model-brand'
 import { APPROVAL_DETAIL_MAX, DANGER_CONFIRM_TIMEOUT_MS, withDenyFeedback, type ApprovalDecision, type ApprovalRequest } from '../shared/approval'
+import { fileOutput, HEADLESS_EXIT_CODES, headlessSpecPath, loadHeadlessSpec, runHeadless } from './headless-run'
 import { configureRemoteHost, remoteSnapshot, remoteHistory, remoteModels, remoteSubagents, remoteInsight, remoteStopSubagent, remoteReviewSubagent, remoteSendSubagent, remoteQueueEdit, remoteSessionKeys, remoteSetSessionFlag, remoteDeleteSession, remoteCompact, remoteBranches, remoteSwitchBranch, remoteSearch, executeRemoteCommand, remoteQuestions, remoteAnswer, remoteHumanApproval, remoteArtifact, remoteMessageImage } from './remote-host'
 import { registerVoiceIpc, voiceTranscriber } from './ipc/voice-ipc'
 import { registerAndroidIpc } from './ipc/android-ipc'
@@ -329,9 +330,12 @@ if (DOWNLOADS_DIR) {
 
 if (app.isPackaged) delete process.env.YAN_DANGER_GUARD
 
+const HEADLESS_SPEC_FILE = headlessSpecPath(process.argv)
+
 const hasSingleInstanceLock = app.requestSingleInstanceLock()
 if (!hasSingleInstanceLock) {
-  app.exit(0)
+  if (HEADLESS_SPEC_FILE) console.error('[headless] another Inkstone instance holds this data directory; set YAN_USER_DATA and the YAN_*_DIR overrides to a fresh location')
+  app.exit(HEADLESS_SPEC_FILE ? HEADLESS_EXIT_CODES.error : 0)
 } else {
   app.on('second-instance', (_event, commandLine) => {
     const command = decodeControlCommand(commandLine)
@@ -664,6 +668,8 @@ async function runBundledPluginAction(id: string, action: string): Promise<Await
 
 setModelCallProviderExtensions(() => MODEL_CALL_PROVIDER_FILES.map(yanThinResourcePath).filter((p): p is string => !!p))
 
+const headlessPushListeners = new Set<(msg: MainPush) => void>()
+
 function push(msg: MainPush): void {
   // Info-level log pushes carry notification bodies and similar chat text, so only errors are persisted.
   if (msg.ch === 'log' && msg.payload.level === 'error') {
@@ -671,6 +677,7 @@ function push(msg: MainPush): void {
     appLog('error', tagged?.[1] ?? 'ui-log', tagged?.[2] ?? msg.payload.text)
   }
   remoteAccess?.publish(msg)
+  for (const listener of headlessPushListeners) listener(msg)
   if (msg.ch === 'runs') bundledPlugins.publishRuns(msg.payload)
   if (msg.ch === 'runs') refreshTaskbar()
   if (!win || win.isDestroyed()) return
@@ -1386,6 +1393,54 @@ async function startRemoteServer(): Promise<void> {
   } catch (error) {
     reportMainError('remote-server', error)
   }
+}
+
+// Unattended run for benchmarks: drives one session through the same guarded paths the remote client uses, then exits.
+async function runHeadlessMode(specFile: string): Promise<void> {
+  let code: number = HEADLESS_EXIT_CODES.error
+  try {
+    const spec = await loadHeadlessSpec(specFile)
+    const output = await fileOutput(spec.outDir)
+    const runnerFor = (sessionId: string): RunnerStatus | null => runners?.statuses().find((item) => item.sessionId === sessionId) ?? null
+    const commandResult = (result: { ok: boolean; error?: string }): { ok: boolean; error?: string } => (result.ok ? { ok: true } : { ok: false, error: result.error })
+    const result = await runHeadless(spec, {
+      subscribe: (listener) => {
+        headlessPushListeners.add(listener)
+        return () => { headlessPushListeners.delete(listener) }
+      },
+      prepare: async (next) => {
+        await patchSettings({ cwd: next.cwd, ...(next.permissionMode ? { permissionMode: next.permissionMode } : {}) })
+      },
+      newSession: async () => {
+        const created = await executeRemoteCommand({ action: 'new' })
+        if (!created.ok) return { ok: false, error: created.error ?? 'new session failed' }
+        const data = created.data as { id?: string; sessionId?: string } | undefined
+        const sessionId = data?.sessionId ?? runners?.statuses().find((item) => item.id === data?.id)?.sessionId
+        return sessionId ? { ok: true, sessionId } : { ok: false, error: 'new session has no id' }
+      },
+      setModel: async (sessionId, provider, modelId) => commandResult(await executeRemoteCommand({ action: 'model', sessionId, provider, modelId })),
+      setThinking: async (sessionId, level) => commandResult(await executeRemoteCommand({ action: 'thinking', sessionId, level })),
+      send: async (sessionId, text) => commandResult(await executeRemoteCommand({ action: 'send', sessionId, text })),
+      status: runnerFor,
+      activeSubagents: (sessionId) => (subagentService.current()?.list() ?? [])
+        .filter((run) => run.parentSessionId === sessionId && (run.status === 'starting' || run.status === 'running')).length,
+      expireQuestion: (id) => (runners?.agents() ?? []).some((agent) => agent.expireHostUiNow(id)),
+      abort: async (sessionId) => {
+        const status = runnerFor(sessionId)
+        if (status) await runners?.agentOf(status.id)?.abort()
+      },
+      readText: (path) => readFile(path, 'utf8'),
+      now: () => Date.now(),
+      log: (line) => console.error(line)
+    }, output)
+    console.log(JSON.stringify({ headless: result.status, outDir: spec.outDir, sessionId: result.sessionId }))
+    code = HEADLESS_EXIT_CODES[result.status]
+  } catch (error) {
+    console.error(`[headless] ${error instanceof Error ? error.message : String(error)}`)
+  }
+  exitReason = 'headless'
+  await Promise.race([shutdown(), new Promise((resolveWait) => setTimeout(resolveWait, 30_000))])
+  app.exit(code)
 }
 
 async function dispatchControlCommand(command: ControlCommand): Promise<void> {
@@ -2590,7 +2645,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
     return resolved.context.cwd
   })
 
-  if (isRestoredReadonly()) {
+  if (isRestoredReadonly() || HEADLESS_SPEC_FILE) {
     registerReadonlyAppUpdate(ipc)
     updateControl = null
   } else {
@@ -3037,7 +3092,7 @@ app.whenReady().then(async () => {
     if (!unlocked) { exitReason = 'credential-lock'; app.exit(0); return }
   }
   refreshPackageProjectRoots(await getSettings())
-  if (!IS_PORTABLE) registerDeepLinkProtocol(app, { isPackaged: app.isPackaged, execPath: process.execPath, appPath: process.argv[1] })
+  if (!IS_PORTABLE && !HEADLESS_SPEC_FILE) registerDeepLinkProtocol(app, { isPackaged: app.isPackaged, execPath: process.execPath, appPath: process.argv[1] })
   registerHtmlArtifactProtocol()
   const restoreReady = Promise.all([
     migrateLegacyPlaybooks().catch((error) => console.error('[yan] 办事模板导出失败：', error)),
@@ -3064,7 +3119,7 @@ app.whenReady().then(async () => {
     hostSource: join(resourcesRoot, 'browser-bridge-host', 'host.mjs'),
     extensionSource: join(resourcesRoot, 'browser-cookie-bridge'),
     execPath: process.execPath,
-    register: !isRestoredReadonly() && shouldRegisterBridge(process.env, process.platform, YAN_DIR, DEFAULT_YAN_DIR)
+    register: !HEADLESS_SPEC_FILE && !isRestoredReadonly() && shouldRegisterBridge(process.env, process.platform, YAN_DIR, DEFAULT_YAN_DIR)
   }).catch((error) => reportMainError('user-browser', error))
   setUserHandoffRelease((sessionId) => browser?.releaseUserControlFor(sessionId))
   setSessionBrowserCloser(async (sessionId) => {
@@ -3179,6 +3234,11 @@ app.whenReady().then(async () => {
     scheduleProviderModelAutoSync({ restartAgent, push })
   })()
   agentBoot.catch(() => undefined)
+  if (HEADLESS_SPEC_FILE) {
+    await agentBoot
+    await runHeadlessMode(HEADLESS_SPEC_FILE)
+    return
+  }
   trayLanguage = (await getSettings()).lang
   trayResources.ensureAssets()
   attention?.ensureTray()

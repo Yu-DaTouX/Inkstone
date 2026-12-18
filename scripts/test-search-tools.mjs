@@ -32,4 +32,14 @@ await writeFile(join(bundled, 'fd.exe'), '')
 await writeFile(join(bundled, 'search-tools.json'), JSON.stringify(Object.fromEntries(pins.map((pin) => [pin.binary, pin.sha256]))))
 assert.equal(vendoredUpToDate(pins, bundled), true, '清单与固定版本一致时跳过下载')
 
+const linuxPins = SEARCH_TOOL_PINS['linux-x64']
+assert.deepEqual(linuxPins.map((pin) => pin.binary), ['rg', 'fd'])
+assert(linuxPins.every((pin) => /^[0-9a-f]{64}$/.test(pin.sha256) && pin.size > 0 && /linux-musl\.tar\.gz$/.test(pin.url)), 'Linux 固定 musl 静态版')
+assert.equal(vendoredUpToDate(linuxPins, bundled), false, 'Windows 清单不冒充 Linux 已就绪')
+await writeFile(join(bundled, 'rg'), '')
+await writeFile(join(bundled, 'fd'), '')
+await writeFile(join(bundled, 'search-tools.json'), JSON.stringify(Object.fromEntries([...pins, ...linuxPins].map((pin) => [pin.binary, pin.sha256]))))
+assert.equal(vendoredUpToDate(pins, bundled) && vendoredUpToDate(linuxPins, bundled), true, '两个平台的清单可以共存')
+assert.equal(bundledSearchToolsDir([bundled], 'linux'), bundled, 'Linux 按 rg 识别随包目录')
+
 console.log('search tools ok')

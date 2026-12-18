@@ -1761,6 +1761,10 @@ export class AgentController extends EventEmitter {
     return this.ui.startHostUiTimer(id)
   }
 
+  expireHostUiNow(id: string): boolean {
+    return this.ui.expireHostUiNow(id)
+  }
+
   extendHostUi(id: string, extraMs?: unknown): { ok: boolean; timeout?: number; deadline?: number; error?: string } {
     return this.ui.extendHostUi(id, extraMs)
   }

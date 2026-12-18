@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, copyFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, copyFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -24,6 +24,22 @@ export const SEARCH_TOOL_PINS = {
       size: 1535063,
       sha256: 'a227701b8551c35a9931d9f6da75503cf86d88e182d71fb849a70864c5d57cd7'
     }
+  ],
+  'linux-x64': [
+    {
+      binary: 'rg',
+      version: '15.2.0',
+      url: 'https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-x86_64-unknown-linux-musl.tar.gz',
+      size: 2265718,
+      sha256: '33e15bcf1624b25cdd2a55813a47a2f95dbe126268203e76aa6a585d1e7b149c'
+    },
+    {
+      binary: 'fd',
+      version: '10.5.0',
+      url: 'https://github.com/sharkdp/fd/releases/download/v10.5.0/fd-v10.5.0-x86_64-unknown-linux-musl.tar.gz',
+      size: 1573549,
+      sha256: '761c72dc8e120d85b22292063be8a796e2eeb20eb3e4f38b8fa2343ccf3514a7'
+    }
   ]
 }
 
@@ -45,13 +61,18 @@ function findFile(dir, name) {
   return null
 }
 
-export function vendoredUpToDate(pins, dir = SEARCH_TOOLS_DIR) {
+function readManifest(dir) {
   try {
     const manifest = JSON.parse(readFileSync(join(dir, MANIFEST), 'utf8'))
-    return pins.every((pin) => manifest[pin.binary] === pin.sha256 && existsSync(join(dir, pin.binary)))
+    return manifest && typeof manifest === 'object' ? manifest : {}
   } catch {
-    return false
+    return {}
   }
+}
+
+export function vendoredUpToDate(pins, dir = SEARCH_TOOLS_DIR) {
+  const manifest = readManifest(dir)
+  return pins.every((pin) => manifest[pin.binary] === pin.sha256 && existsSync(join(dir, pin.binary)))
 }
 
 async function fetchPinned(pin, file) {
@@ -81,9 +102,10 @@ async function main() {
   const work = mkdtempSync(join(tmpdir(), 'inkstone-search-tools-'))
   try {
     mkdirSync(SEARCH_TOOLS_DIR, { recursive: true })
-    const manifest = {}
+    // Windows and Linux binaries share this directory, so keep the other platform's entries.
+    const manifest = readManifest(SEARCH_TOOLS_DIR)
     for (const pin of pins) {
-      const archive = join(work, `${pin.binary}.zip`)
+      const archive = join(work, `${pin.binary}.archive`)
       await fetchPinned(pin, archive)
       const extracted = join(work, pin.binary.replace(/\W/g, '_'))
       mkdirSync(extracted)
@@ -91,6 +113,7 @@ async function main() {
       const found = findFile(extracted, pin.binary)
       if (!found) throw new Error(`${pin.binary} not found in ${pin.url}`)
       copyFileSync(found, join(SEARCH_TOOLS_DIR, pin.binary))
+      if (process.platform !== 'win32') chmodSync(join(SEARCH_TOOLS_DIR, pin.binary), 0o755)
       manifest[pin.binary] = pin.sha256
       console.log(`search tools: ${pin.binary} ${pin.version}`)
     }

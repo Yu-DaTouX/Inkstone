@@ -1,0 +1,30 @@
+#!/bin/sh
+# Unattended single run: inkstone-run <task.json>
+# Task file fields and results are described in integrations/harbor/README.md.
+set -eu
+
+if [ "$#" -ne 1 ]; then
+  echo "usage: inkstone-run <task.json>" >&2
+  exit 2
+fi
+
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+app=${INKSTONE_APP:-"$here/../../inkstone"}
+task=$(CDPATH= cd -- "$(dirname -- "$1")" && pwd)/$(basename -- "$1")
+state=${INKSTONE_STATE_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/inkstone-run.XXXXXX")}
+
+# Fresh data directories per run: never touch a desktop install's data or its single-instance lock.
+export YAN_PI_DIR="${YAN_PI_DIR:-$state/pi-agent}"
+export YAN_DATA_DIR="${YAN_DATA_DIR:-$state/yan}"
+export YAN_USER_DATA="${YAN_USER_DATA:-$state/electron}"
+export YAN_DOWNLOADS_DIR="${YAN_DOWNLOADS_DIR:-$state/downloads}"
+export YAN_TELEMETRY="${YAN_TELEMETRY:-0}"
+mkdir -p "$YAN_PI_DIR" "$YAN_DATA_DIR" "$YAN_USER_DATA" "$YAN_DOWNLOADS_DIR"
+
+# Chromium's own renderer sandbox cannot start as root in containers; Inkstone's approval guards are unaffected.
+set -- --ozone-platform=headless --disable-gpu "--yan-run=$task"
+if [ "$(id -u)" = "0" ]; then
+  set -- --no-sandbox "$@"
+fi
+
+exec "$app" "$@"

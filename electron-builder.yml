@@ -115,6 +115,17 @@ asarUnpack:
   - node_modules/ffi-rs/**
   - node_modules/@yuuang/**
 
+linux:
+  executableName: inkstone
+  category: Development
+  target:
+    - target: dir
+      arch: [x64]
+  extraResources:
+    - from: resources/headless
+      to: headless
+      filter: ['inkstone-run']
+
 win:
   target:
     - target: nsis

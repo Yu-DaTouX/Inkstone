@@ -12,7 +12,8 @@ module.exports = async function beforePack(context) {
   const root = selectedPiRuntime(join(context.packager.projectDir, 'resources', 'pi-runtime'))
   if (!existsSync(join(root, 'dist', 'bundle', 'cli.js'))) throw new Error('Selected pi runtime is missing')
   const searchTools = join(context.packager.projectDir, 'resources', 'search-tools')
-  if (context.electronPlatformName === 'win32' && !['rg.exe', 'fd.exe'].every((file) => existsSync(join(searchTools, file)))) {
+  const searchBinaries = { win32: ['rg.exe', 'fd.exe'], linux: ['rg', 'fd'] }[context.electronPlatformName]
+  if (searchBinaries && !searchBinaries.every((file) => existsSync(join(searchTools, file)))) {
     throw new Error('Bundled rg/fd are missing; run npm run vendor:search-tools')
   }
   const extraResources = context.packager.config.extraResources ?? []
