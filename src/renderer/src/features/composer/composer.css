@@ -856,6 +856,7 @@
 
   .composer-model-menu__access-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--s-12);
@@ -886,9 +887,12 @@
     color: var(--fg3);
   }
 
-  .composer-model-menu__speed-icon {
-    width: 14px;
-    height: 14px;
+  .composer-model-menu__speed .ui-seg__item {
+    flex-basis: calc(2em + 48px);
+  }
+
+  .composer-model-menu__speed:lang(en) .ui-seg__item {
+    flex-basis: calc(4.5em + 48px);
   }
 
   .composer-model-menu__switch[data-unrestricted] .composer-model-menu__switch-icon {
@@ -915,11 +919,28 @@
     animation: composer-fast-strike 3.2s var(--ease) var(--dur-slow) infinite;
   }
 
+  .composer-fast-bolt:not([data-composer-fast-badge]),
+  .composer-fast-bolt:not([data-composer-fast-badge]) > * {
+    color: inherit;
+    animation: none;
+  }
+
+  .composer-fast-bolt[data-ultra][data-composer-fast-badge] {
+    color: var(--file-purple);
+    filter: saturate(1.7) drop-shadow(0 0 3px color-mix(in srgb, currentColor 65%, transparent));
+  }
+
+  .composer-fast-bolt[data-ultra][data-composer-fast-badge] .composer-fast-bolt__icon {
+    color: var(--file-purple);
+    scale: 1.32;
+    rotate: 8deg;
+  }
+
   .composer-fast-bolt__flash {
     position: absolute;
     inset: calc(var(--s-6) * -1);
     border-radius: var(--r-full);
-    background: radial-gradient(circle, color-mix(in srgb, var(--ask) 50%, transparent), transparent 68%);
+    background: radial-gradient(circle, color-mix(in srgb, currentColor 50%, transparent), transparent 68%);
     opacity: 0;
     pointer-events: none;
     animation: composer-fast-flash 3.2s var(--ease) var(--dur-slow) infinite;
@@ -933,10 +954,10 @@
 
   @keyframes composer-fast-strike {
     0%, 70%, 100% { opacity: 0.85; transform: none; filter: none; }
-    73% { opacity: 1; transform: scale(1.2) rotate(-8deg); filter: drop-shadow(0 0 3px var(--ask)); }
+    73% { opacity: 1; transform: scale(1.2) rotate(-8deg); filter: drop-shadow(0 0 3px currentColor); }
     76% { opacity: 0.45; transform: scale(1.05); }
-    79% { opacity: 1; transform: scale(1.12); filter: drop-shadow(0 0 5px var(--ask)); }
-    88% { opacity: 0.9; transform: none; filter: drop-shadow(0 0 1px var(--ask)); }
+    79% { opacity: 1; transform: scale(1.12); filter: drop-shadow(0 0 5px currentColor); }
+    88% { opacity: 0.9; transform: none; filter: drop-shadow(0 0 1px currentColor); }
   }
 
   @keyframes composer-fast-flash {

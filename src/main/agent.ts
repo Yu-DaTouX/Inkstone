@@ -1,4 +1,5 @@
 import { pick } from '../shared/ui-lang'
+import { fastModeEnv, fastModeSupported, type FastMode } from '../shared/fast-mode'
 import { resolveImageMime } from '../shared/image-mime'
 import { ANTIGRAVITY_PROVIDER } from '../shared/antigravity'
 import { AntigravityBackend, type AntigravityHost } from './antigravity-backend'
@@ -768,6 +769,7 @@ export class AgentController extends EventEmitter {
   private pendingRequestMono?: number
 
   private state: SessionState | null = null
+  private speedCheck?: { rpc: PiRpc; sessionId: string; id: string; until: number; supported: boolean }
   private compactionState: CompactionState = EMPTY_COMPACTION_STATE
   private compactionOrigin: CompactionOrigin = EMPTY_COMPACTION_ORIGIN
   private retryRun: RetryRun | null = null
@@ -1144,7 +1146,7 @@ export class AgentController extends EventEmitter {
         PI_PROVIDER_DIAGNOSTICS: '1',
         PI_PROVIDER_PARALLEL_TOOL_CALLS: '1',
         PI_PROVIDER_CACHE_POLICY: 'auto',
-        PI_PROVIDER_FAST_MODE: desktopSettings?.fastMode === true ? '1' : '0',
+        PI_PROVIDER_FAST_MODE: fastModeEnv(desktopSettings?.fastMode),
         PI_PROVIDER_THINKING_DISPLAY: desktopSettings?.thinkingDisplay === 'updates' ? 'updates' : 'summarized',
         PI_PROVIDER_NATIVE_WEB_SEARCH: desktopSettings?.nativeWebSearch === true ? '1' : '0',
         ...(shellFallback ? { YAN_SHELL: 'powershell' } : {}),
@@ -2060,6 +2062,30 @@ export class AgentController extends EventEmitter {
     }
   }
 
+  private refreshCodexSpeed(model: ModelInfo, sessionId: string): void {
+    const owner = this.asyncOwner()
+    const { rpc } = owner
+    if (!rpc || !fastModeSupported(model)) {
+      this.speedCheck = undefined
+      return
+    }
+    const last = this.speedCheck
+    if (last?.rpc === rpc && last.sessionId === sessionId && last.id === model.id && last.until > Date.now()) {
+      model.ultrafastSupported = last.supported
+      return
+    }
+    const check = { rpc, sessionId, id: model.id, until: Date.now() + 30_000, supported: false }
+    this.speedCheck = check
+    void rpc.command<{ modelId?: string; supported: boolean }>('get_codex_ultrafast').then((res) => {
+      if (!this.ownerCurrent(owner) || this.speedCheck !== check || this.state?.sessionId !== sessionId ||
+        this.state.model?.provider !== 'openai-codex' || this.state.model.id !== check.id || res.data?.modelId !== check.id) return
+      check.supported = res.success && res.data.supported === true
+      if (check.supported) check.until = Date.now() + 300_000
+      this.state = { ...this.state, model: { ...this.state.model, ultrafastSupported: check.supported } }
+      this.push({ ch: 'state', payload: this.state })
+    }).catch(() => undefined)
+  }
+
   private setStateFrom(data: Record<string, unknown>): void {
     const sessionId = String(data.sessionId ?? '')
     this.acp.syncPreference(sessionId)
@@ -2070,6 +2096,8 @@ export class AgentController extends EventEmitter {
       this.piModelLabel = `${nativeModel.provider}/${nativeModel.id}`
     }
     const model = external ?? nativeModel
+    if (model) this.refreshCodexSpeed(model, sessionId)
+    else this.speedCheck = undefined
     const acpCompacting = this.acp.compacting?.sessionId === sessionId
     const compacting = !!data.isCompacting || acpCompacting
     this.compactionState = clearStaleRunning(this.compactionState, compacting)
@@ -4197,13 +4225,18 @@ export class AgentController extends EventEmitter {
   async setProviderConfig(provider: {
     diagnostics?: boolean
     parallelToolCalls?: boolean
-    fastMode?: boolean
+    fastMode?: FastMode
     thinkingDisplay?: 'summarized' | 'updates'
     nativeWebSearch?: boolean
     cacheRetentionPolicy?: 'default' | 'auto'
   }): Promise<{ ok: boolean; error?: string }> {
     if (!this.rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
-    const res = await this.rpc.command('set_runtime_config', { provider })
+    const rpc = this.rpc
+    const res = await rpc.command('set_runtime_config', { provider })
+    // Fork launches copy the parent's environment, not its live RPC configuration.
+    if (res.success && provider.fastMode !== undefined && rpc.launchOptions.env) {
+      rpc.launchOptions.env.PI_PROVIDER_FAST_MODE = fastModeEnv(provider.fastMode)
+    }
     return res.success ? { ok: true } : { ok: false, error: res.error }
   }
 

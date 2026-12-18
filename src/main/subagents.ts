@@ -36,7 +36,7 @@ import { AUTH_BLIP_RETRY_MS, isAuthBlip, isAuthBlipRecoverable, providerOfModelL
 import { logModelEvent, modelErrorLogFields } from './main-log'
 import { redactCredentialShapes, redactDiagnosticText } from '../shared/redact-diagnostic'
 import { subagentPiArgs } from '../shared/subagent-pi-launch'
-import { fastModeSupported } from '../shared/fast-mode'
+import { fastModeEnv, fastModeFromEnv, fastModeSupported, type FastMode } from '../shared/fast-mode'
 import { THINKING_LEVELS } from '../shared/thinking-levels'
 import { confirmRegisteredModel } from './subagents/registered-model'
 import { workflowIdOfAnchor } from '../shared/workflows'
@@ -166,7 +166,7 @@ interface QuotaRecovery {
   failedAccount: Promise<string | undefined>
 }
 
-export type SubagentRun = SharedSubagentRun & { fastMode?: boolean }
+export type SubagentRun = SharedSubagentRun & { fastMode?: FastMode }
 
 function supportsFastMode(label?: string): boolean {
   const [provider, id] = modelWithoutThinking(label ?? '').split('/')
@@ -182,15 +182,15 @@ function fastModeError(model?: string): string {
 }
 
 // 历史摘要按白名单重建 run；续接元数据保存进程开关，换模型后再判断是否生效。
-function savedFastMode(record?: SubagentHistoryRecord): boolean | undefined {
-  const resume: (ResumeMeta & { fastMode?: boolean }) | undefined = record?.resume
-  return typeof resume?.fastMode === 'boolean' ? resume.fastMode : undefined
+function savedFastMode(record?: SubagentHistoryRecord): FastMode | undefined {
+  const resume: (ResumeMeta & { fastMode?: FastMode }) | undefined = record?.resume
+  return typeof resume?.fastMode === 'boolean' || resume?.fastMode === 'ultrafast' ? resume.fastMode : undefined
 }
 
 async function providerEnv(ctx: SubagentOptions, fork?: SubagentForkSource): Promise<Record<string, string>> {
   const env = fork ? {} : await ctx.providerProtocolEnv?.() ?? {}
-  const fastMode = ctx.fastMode ?? ((fork?.env ?? env).PI_PROVIDER_FAST_MODE === '1')
-  return { ...env, PI_PROVIDER_FAST_MODE: fastMode ? '1' : '0' }
+  const fastMode = ctx.fastMode ?? fastModeFromEnv((fork?.env ?? env).PI_PROVIDER_FAST_MODE)
+  return { ...env, PI_PROVIDER_FAST_MODE: fastModeEnv(fastMode) }
 }
 
 interface Run extends SubagentRun {
@@ -298,7 +298,7 @@ export interface SubagentContext {
   parentGeneration?: number
   parentMessageId?: string
   projectId?: string
-  fastMode?: boolean
+  fastMode?: FastMode
   thinkingLevel?: string
   modelPinned?: boolean
   extensionSkip?: SubagentExtensionSkip
@@ -324,7 +324,7 @@ export interface SubagentOptions {
   mcp?: boolean
   launchSignal?: AbortSignal
   piBin?: string
-  fastMode?: boolean
+  fastMode?: FastMode
   thinkingLevel?: string
   modelPinned?: boolean
   parentSessionId?: string
@@ -729,7 +729,7 @@ export class SubagentController {
       ...(run.modelPinned ? { modelPinned: true } : {}),
       ...(run.mcp ? { mcp: true } : {}),
       thinkingLevel: run.thinkingLevel,
-      fastMode: run.fastMode === true && supportsFastMode(run.model),
+      fastMode: supportsFastMode(run.model) ? run.fastMode ?? false : false,
       contextUsage: run.contextUsage,
       status: run.status,
       startedAt: run.startedAt,
@@ -934,7 +934,7 @@ export class SubagentController {
     const fastMode = savedFastMode(record)
     return {
       ...clean,
-      ...(fastMode !== undefined ? { fastMode: fastMode && supportsFastMode(run.model) } : {}),
+      ...(fastMode !== undefined ? { fastMode: supportsFastMode(run.model) ? fastMode : false } : {}),
       ...(userMessages ? { userMessages } : {}),
       resumable: subagentResumability({
         status: run.status, isolation: run.isolation, review: run.review, fork: run.fork, launchFailed: run.launchFailed,
@@ -1159,7 +1159,7 @@ export class SubagentController {
       pendingMessages: [],
       launch: { appendSystemPrompt: ctx.appendSystemPrompt, extensions: ctx.extensions, readOnlyExtension: ctx.readOnlyExtension },
       model,
-      fastMode: protocolEnv.PI_PROVIDER_FAST_MODE === '1',
+      fastMode: fastModeFromEnv(protocolEnv.PI_PROVIDER_FAST_MODE),
       ...(ctx.modelPinned ? { modelPinned: true } : {}),
       ...(ctx.mcp && !fork ? { mcp: true } : {}),
       status: 'starting',
@@ -1762,7 +1762,7 @@ export class SubagentController {
         ...(resumedIn && resumedIn !== run.parentMessageId ? { parentMessageId: resumedIn, parentMessageIds: [...new Set(earlier)].slice(-20), anchoredAt: now } : {}),
         ...(switched || rebased ? { isolation: workspace.isolation, cwd: workspace.cwd, workspace } : {}),
         ...(rebased ? { review: 'pending', savedOutputsPath: undefined, outputsOverflow: undefined, pendingOutputs: undefined } : {}),
-        fastMode: protocolEnv.PI_PROVIDER_FAST_MODE === '1',
+        fastMode: fastModeFromEnv(protocolEnv.PI_PROVIDER_FAST_MODE),
         model: nextModel, thinkingLevel: nextThinking, mcp: ctx.mcp && !snapshot.fork ? true : undefined,
         rpc, activation, status: 'starting', settled: false, resumed: true, activeSince: now, activeMs: priorActiveMs, lastProgressAt: now, followUp: text, quotaWait: undefined, queued: undefined,
         latestActivity: pick('正在续接…', 'Resuming…'), stderrTail: [], runningTools: new Set<string>(),
@@ -3071,7 +3071,7 @@ function recordDirectUserMessage(run: Run, text: string): void {
 }
 
 function resumeExtra(run: Run): { resume?: ResumeMeta } {
-  const meta: ResumeMeta & { fastMode?: boolean } = { fastMode: run.fastMode }
+  const meta: ResumeMeta & { fastMode?: FastMode } = { fastMode: run.fastMode }
   if (run.launch) {
     meta.launch = run.launch
     meta.launchDigest = launchDigest(run.launch)

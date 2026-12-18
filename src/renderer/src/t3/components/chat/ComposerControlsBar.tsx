@@ -7,7 +7,7 @@ import { useStore } from '../../../state/store'
 import { sessionActionTarget } from '../../../state/slices/runtime'
 import { trackSessionSetting } from '../../../state/session-setting-changes'
 import { ListBoxItem, Select } from '../../../ui'
-import { fastModeSupported } from '../../../../../shared/fast-mode'
+import { activeSpeed, fastModeSupported, type SpeedMode } from '../../../../../shared/fast-mode'
 import { cx } from '../../../ui/cx'
 import { ComposerControl } from './ComposerControl'
 import { ComposerFooterModeControls } from './ComposerFooterControls'
@@ -91,20 +91,22 @@ export function ComposerControlsBar(props: {
     ? formatAcpMode(acpMode, activeAcpOption?.name)
     : (lang === 'en-US' ? 'CLI approval' : 'CLI 审批')
   const fastSupported = useStore((s) => fastModeSupported(s.session?.model))
-  const fastOn = useStore((s) => s.settings?.fastMode === true)
+  const ultrafastSupported = useStore((s) => s.session?.model?.ultrafastSupported === true)
+  const speed = useStore((s) => activeSpeed(s.settings?.fastMode, ultrafastSupported))
   const patchSettings = useStore((s) => s.patchSettings)
   const notify = useStore((s) => s.notify)
   const setFast = useCallback(
-    (fast: boolean) => {
-      void patchSettings({ fastMode: fast }).catch((error) => notify('error', String(error)))
+    (value: SpeedMode) => {
+      if (value === 'ultrafast' && !ultrafastSupported) return
+      void patchSettings({ fastMode: value === 'ultrafast' ? value : value === 'fast' }).catch((error) => notify('error', String(error)))
     },
-    [notify, patchSettings]
+    [notify, patchSettings, ultrafastSupported]
   )
   const menu: ComposerModelMenu = {
     open: menuOpen,
     onOpenChange: changeMenuOpen,
     aside: traits ? <ComposerReasoningPanel traits={traits} /> : null,
-    badge: fastSupported && fastOn ? <FastBolt label={t('picker.speed.fast')} /> : null,
+    badge: fastSupported && speed !== 'standard' ? <FastBolt ultra={speed === 'ultrafast'} label={t(speed === 'ultrafast' ? 'picker.speed.ultrafast' : 'picker.speed.fast')} /> : null,
     footer: antigravity ? (
       <div className="composer-model-menu__access-row" data-testid="antigravity-permission" data-permission-mode={acpMode}>
         <span>{lang === 'en-US' ? 'Antigravity permissions' : 'Antigravity 权限'}</span>
@@ -121,7 +123,7 @@ export function ComposerControlsBar(props: {
       </div>
     ) : (
       <ComposerAccessFooter
-        speed={fastSupported ? { fast: fastOn, onChange: setFast } : null}
+        speed={fastSupported ? { value: speed, ultrafastSupported, onChange: setFast } : null}
         mode={permissions.mode}
         onModeChange={permissions.setMode}
       />

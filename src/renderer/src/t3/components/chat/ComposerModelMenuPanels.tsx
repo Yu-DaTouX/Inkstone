@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { ShieldOffIcon, ZapIcon } from '../../../ui/icons'
+import type { SpeedMode } from '../../../../../shared/fast-mode'
 import type { PermissionMode } from '../../../../../shared/approval'
 import { useT } from '../../../i18n'
 import { FluidEffortSlider } from '../../../ui/FluidEffortSlider'
@@ -28,11 +29,13 @@ export function useNarrowModelMenu(): boolean {
   return useSyncExternalStore(subscribeNarrow, narrowSnapshot)
 }
 
-export function FastBolt(props: { className?: string; label?: string }) {
+export function FastBolt(props: { className?: string; label?: string; ultra?: boolean; inactive?: boolean }) {
   return (
     <span
       className={cx('composer-fast-bolt', props.className)}
-      data-composer-fast-badge="true"
+      data-composer-fast-badge={props.inactive ? undefined : 'true'}
+      data-ultra={props.ultra || undefined}
+      title={props.label}
       role={props.label ? 'img' : undefined}
       aria-label={props.label}
       aria-hidden={props.label ? undefined : true}
@@ -101,8 +104,9 @@ export function ComposerReasoningPanel({ traits }: { traits: ComposerTraitsAdapt
 }
 
 export type ComposerSpeed = {
-  fast: boolean
-  onChange: (fast: boolean) => void
+  value: SpeedMode
+  ultrafastSupported: boolean
+  onChange: (value: SpeedMode) => void
 }
 
 export function ComposerAccessFooter(props: {
@@ -115,18 +119,26 @@ export function ComposerAccessFooter(props: {
   return (
     <div className="composer-model-menu__access-row" data-composer-permissions data-permission-mode={props.mode}>
         {props.speed ? (
-          <SegmentedControl
+          <SegmentedControl<SpeedMode>
             className="composer-model-menu__speed"
             label={t('picker.speed.label')}
-            value={props.speed.fast ? 'fast' : 'standard'}
-            onChange={(value) => props.speed?.onChange(value === 'fast')}
+            value={props.speed.value}
+            onChange={(value) => props.speed?.onChange(value)}
             options={[
               { value: 'standard', label: t('picker.speed.standard'), testId: 'speed-standard' },
               {
                 value: 'fast',
                 label: t('picker.speed.fast'),
                 testId: 'speed-fast',
-                icon: props.speed.fast ? <FastBolt /> : <ZapIcon weight="fill" className="composer-model-menu__speed-icon" aria-hidden="true" />
+                icon: <FastBolt inactive={props.speed.value !== 'fast'} />
+              },
+              {
+                value: 'ultrafast',
+                label: t('picker.speed.ultrafast'),
+                testId: 'speed-ultrafast',
+                disabled: !props.speed.ultrafastSupported,
+                title: t(props.speed.ultrafastSupported ? 'picker.speed.ultraCost' : 'picker.speed.ultraUnavailable'),
+                icon: <FastBolt ultra inactive={props.speed.value !== 'ultrafast'} />
               }
             ]}
           />

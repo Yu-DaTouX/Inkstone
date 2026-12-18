@@ -1,4 +1,5 @@
 import { pick, setUiLang } from '../shared/ui-lang'
+import { savedSpeed } from '../shared/fast-mode'
 import { readFile, mkdir, copyFile, rename } from 'node:fs/promises'
 import { statSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -256,7 +257,7 @@ function sanitizeSettings(parsed: Partial<AppSettings>): AppSettings {
   settings.browserZoom = normalizeBrowserZoom(settings.browserZoom)
   settings.linkOpenTarget = settings.linkOpenTarget === 'external' ? 'external' : undefined
   settings.nativeWebSearch = settings.nativeWebSearch === true ? true : undefined
-  settings.fastMode = settings.fastMode === true ? true : undefined
+  settings.fastMode = savedSpeed(settings.fastMode)
   settings.compressArchivedSessions = settings.compressArchivedSessions === false ? false : undefined
   settings.thinkingDisplay = settings.thinkingDisplay === 'updates' ? 'updates' : undefined
   settings.translateService = settings.translateService === 'google' || settings.translateService === 'model' ? settings.translateService : undefined
@@ -498,7 +499,7 @@ async function applyPatch(patch: Partial<AppSettings>): Promise<AppSettings> {
   next.browserZoom = normalizeBrowserZoom(next.browserZoom)
   next.linkOpenTarget = next.linkOpenTarget === 'external' ? 'external' : undefined
   next.nativeWebSearch = next.nativeWebSearch === true ? true : undefined
-  next.fastMode = next.fastMode === true ? true : undefined
+  next.fastMode = savedSpeed(next.fastMode)
   next.quotaAutoResume = next.quotaAutoResume === true ? true : undefined
   next.compressArchivedSessions = next.compressArchivedSessions === false ? false : undefined
   next.thinkingDisplay = next.thinkingDisplay === 'updates' ? 'updates' : undefined

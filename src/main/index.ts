@@ -2342,7 +2342,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
       diagnostics: true,
       parallelToolCalls: true,
       cacheRetentionPolicy: 'auto',
-      fastMode: current.fastMode === true,
+      fastMode: current.fastMode ?? false,
       thinkingDisplay: current.thinkingDisplay === 'updates' ? 'updates' : 'summarized',
       nativeWebSearch: current.nativeWebSearch === true
     })).catch((e) => reportMainError('模型协议配置', e))

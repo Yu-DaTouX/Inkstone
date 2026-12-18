@@ -62,9 +62,14 @@ export async function runSubagentForkTests(ok, fork, SubagentController) {
 
     const factory = promptRpcFactory('commandcode', 'deepseek/deepseek-v4.1-flash')
     const archive = join(scratch, 'archive')
-    const ctrl = new SubagentController({ cwd: scratch, archiveDir: archive, parentSessionId: 'parent-session-1', createRpc: factory.createRpc,
+    const speeds = []
+    const createRpc = (opts) => {
+      speeds.push(opts.protocolEnv.PI_PROVIDER_FAST_MODE)
+      return factory.createRpc(opts)
+    }
+    const ctrl = new SubagentController({ cwd: scratch, archiveDir: archive, parentSessionId: 'parent-session-1', createRpc,
       prepare: async (rootCwd, _id, isolation) => ({ isolation, rootCwd, cwd: rootCwd }), onChange: () => {} })
-    const forkSource = { cwd: scratch, args: ['--no-extensions', '--extension', 'guide.js'], env: { YAN_PROJECT_ID: 'p' }, sessionFile: source, model: 'commandcode/deepseek/deepseek-v4.1-flash', thinkingLevel: 'high' }
+    const forkSource = { cwd: scratch, args: ['--no-extensions', '--extension', 'guide.js'], env: { YAN_PROJECT_ID: 'p', PI_PROVIDER_FAST_MODE: 'ultrafast' }, sessionFile: source, model: 'commandcode/deepseek/deepseek-v4.1-flash', thinkingLevel: 'high' }
     const denied = await ctrl.start('改 b.ts', undefined, 'controlled-cwd', undefined, forkSource)
     ok(!denied.ok && /当前目录/.test(denied.error ?? ''), 'fork 控制器：只读隔离被拒', denied.error)
     const started = await ctrl.start('改 b.ts', 'other/model', 'shared-cwd', { title: '改 b' }, forkSource)
@@ -84,7 +89,7 @@ export async function runSubagentForkTests(ok, fork, SubagentController) {
     ok(saved.resume?.forkLaunch?.model === forkSource.model && saved.resume.forkLaunch.args.includes('guide.js') && saved.resume.forkLaunch.env.YAN_PROJECT_ID === 'p', 'fork 控制器：来源信息写进历史记录', JSON.stringify(saved.resume))
     ok(!JSON.stringify(saved.resume).includes('TOKEN'), 'fork 控制器：历史记录不含令牌类环境变量')
     await ctrl.stopAll?.()
-    const reopened = new SubagentController({ cwd: scratch, archiveDir: archive, parentSessionId: 'parent-session-1', createRpc: factory.createRpc,
+    const reopened = new SubagentController({ cwd: scratch, archiveDir: archive, parentSessionId: 'parent-session-1', createRpc,
       prepare: async (rootCwd, _id, isolation) => ({ isolation, rootCwd, cwd: rootCwd }), onChange: () => {} })
     await reopened.loadHistory()
     ok(reopened.get(forkId)?.resumable?.ok === true, 'fork 控制器：重启后仍标明可续派', JSON.stringify(reopened.get(forkId)?.resumable))
@@ -94,6 +99,7 @@ export async function runSubagentForkTests(ok, fork, SubagentController) {
     const savedAfterUser = JSON.parse(await readFile(join(archive, `${forkId}.json`), 'utf8'))
     ok(savedAfterUser.resume?.parentSessionFile === source && savedAfterUser.resume?.forkLaunch?.parentSessionFile === source, 'fork 控制器：重启续接后仍持久保留真正的父会话文件路径', JSON.stringify(savedAfterUser.resume))
     ok(Array.isArray(savedAfterUser.resume?.userMessages) && savedAfterUser.resume.userMessages.includes('接着改 c.ts'), 'fork 控制器：面板真人追加消息持久化记录在 resume.userMessages 供审阅鉴权', JSON.stringify(savedAfterUser.resume?.userMessages))
+    ok(speeds.join(',') === 'ultrafast,ultrafast', 'fork 启动与重启续接都继承速度偏好，实际注入仍由模型能力决定', speeds.join(','))
     const again = factory.created.at(-1)
     const atAgain = (flag) => again.args[again.args.indexOf(flag) + 1]
     ok(atAgain('--model') === forkSource.model && again.args.includes('guide.js') && atAgain('--session').startsWith(childDir), 'fork 控制器：续接沿用来源参数与自己的会话文件', again.args.join(' '))

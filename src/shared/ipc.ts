@@ -338,6 +338,7 @@ export type HtmlEditResult =
 
 export interface ModelInfo {
   id: string
+  ultrafastSupported?: boolean
   name: string
   provider: string
   api?: string
@@ -719,7 +720,7 @@ export interface AppSettings {
   browserZoom?: number
   linkOpenTarget?: 'builtin' | 'external'
   nativeWebSearch?: boolean
-  fastMode?: boolean
+  fastMode?: import('./fast-mode').FastMode
   compressArchivedSessions?: boolean
   thinkingDisplay?: 'summarized' | 'updates'
   translateService?: 'bing' | 'google' | 'model'

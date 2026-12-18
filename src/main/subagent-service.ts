@@ -12,6 +12,7 @@ import type { SubagentPatch } from '../shared/ipc'
 import type { PreservedOutputs } from './subagent-isolation'
 import { forkContextError, sideQuestionForkSource, type SubagentForkSource } from './subagent-fork'
 import { pick } from '../shared/ui-lang'
+import { fastModeEnv } from '../shared/fast-mode'
 import { memoryConfirmedParam } from './subagent-memory'
 import { normalizeSubagentId } from '../shared/subagent-id'
 import { writtenPaths } from '../shared/subagent-brief'
@@ -222,7 +223,7 @@ export class SubagentService {
       providerProtocolEnv: async () => {
         const current = await getSettings()
         return {
-          PI_PROVIDER_FAST_MODE: current.fastMode === true ? '1' : '0',
+          PI_PROVIDER_FAST_MODE: fastModeEnv(current.fastMode),
           PI_PROVIDER_THINKING_DISPLAY: current.thinkingDisplay === 'updates' ? 'updates' : 'summarized',
           PI_PROVIDER_NATIVE_WEB_SEARCH: current.nativeWebSearch === true ? '1' : '0'
         }

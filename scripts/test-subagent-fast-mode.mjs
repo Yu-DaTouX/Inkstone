@@ -22,7 +22,7 @@ let finished
 const controller = () => new SubagentController({
   ...context, archiveDir, freeMemory: () => 8 * 1024 ** 3, onChange() {},
   onFinished(run) { finished = run },
-  providerProtocolEnv: () => ({ PI_PROVIDER_FAST_MODE: globalFast ? '1' : '0', PI_PROVIDER_THINKING_DISPLAY: 'updates' }),
+  providerProtocolEnv: () => ({ PI_PROVIDER_FAST_MODE: globalFast === 'ultrafast' ? globalFast : globalFast ? '1' : '0', PI_PROVIDER_THINKING_DISPLAY: 'updates' }),
   createRpc({ protocolEnv }) {
     env = protocolEnv
     return Object.assign(new EventEmitter(), {
@@ -40,7 +40,7 @@ const send = (id, params = {}) => run('send', { id, message: 'continue', ...para
 const check = (receipt, expected) => {
   assert.equal(receipt.summary.fastMode, expected)
   assert.equal(receipt.data.fastMode, expected)
-  assert.equal(env.PI_PROVIDER_FAST_MODE, expected ? '1' : '0')
+  assert.equal(env.PI_PROVIDER_FAST_MODE, expected === 'ultrafast' ? expected : expected ? '1' : '0')
   assert.equal(env.PI_PROVIDER_THINKING_DISPLAY, 'updates')
 }
 
@@ -69,7 +69,7 @@ try {
   await assert.rejects(start({ fastMode: 'false' }), /fastMode/)
   for (const fastMode of [true, false]) await assert.rejects(start({ fastMode, fork: true }), /fork/)
   await assert.rejects(start({ model: 'other/model', fastMode: true }), /--fast/)
-  for (const [global, override, expected] of [[false, undefined, false], [false, on.fastMode, true], [true, undefined, true], [true, off.fastMode, false]]) {
+  for (const [global, override, expected] of [[false, undefined, false], [false, on.fastMode, true], [true, undefined, true], ['ultrafast', undefined, 'ultrafast'], ['ultrafast', on.fastMode, true], ['ultrafast', off.fastMode, false], [true, off.fastMode, false]]) {
     globalFast = global
     const receipt = await start({ fastMode: override })
     check(receipt, expected)
