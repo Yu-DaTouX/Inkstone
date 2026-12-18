@@ -36,7 +36,7 @@ import { approvalNoticeTitle, createAttentionNotices, noticeLang, terminalNotice
 import { RunnerVisibility } from './runner-reclaim'
 import { isBroadAllowRoot } from './guard-roots'
 import { getSettings, patchSettings } from './settings'
-import { clearOwnedNativeCompactionLines, type LineModel } from './native-compaction-line'
+import { clearOwnedNativeCompactionLines } from './native-compaction-line'
 import { AUTO_COMPACT_WINDOW_RATIO, DEFAULT_AUTO_COMPACT_TOKENS } from '../shared/context-limits'
 import { registerWorkspaceDataIpc } from './ipc/workspace-data-ipc'
 import { getSessionLayout, moveSessionLayout, rememberSession } from './session-layout'
@@ -948,8 +948,9 @@ function liveTimingRunIdOf(sessionFile: string): string | undefined {
 
 function readHistoryWithArtifacts(sessionFile: string, liveRunId?: string, leafId?: string | null) {
   const liveRun = liveRunId ?? liveTimingRunIdOf(sessionFile)
-  return readChainMessages(sessionFile, sessionChains, (file, messages) =>
-    artifactStore.hydrateMessages(file, messages), localizeHistoryImage, undefined, leafId
+  return readChainMessages(sessionFile, sessionChains, {
+    readOnly: (file, messages) => artifactStore.hydrateMessages(file, messages)
+  }, localizeHistoryImage, undefined, leafId
   ).then(async (result) => {
     if (!result) return result
     const bucket = timingKey(sessionFile)
@@ -2324,7 +2325,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
   })
 
   let ownedCompactionLinesCleared = false
-  const syncCompactionLines = async (_models: LineModel[] = []): Promise<void> => {
+  const syncCompactionLines = async (): Promise<void> => {
     const cap = (await getSettings()).autoCompactTokens ?? DEFAULT_AUTO_COMPACT_TOKENS
     if (!ownedCompactionLinesCleared) {
       ownedCompactionLinesCleared = true

@@ -29,6 +29,19 @@ function check(label, fn) {
 }
 
 const html = (text) => renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm] }, text)).replace(/\n(?=<)|(?<=>)\n/g, '')
+{
+  const tail = {}
+  const blocks = {}
+  for (const input of ['# a\n\n```ts\nconst a = 1\n```\n\n后续\n', '# a\n\n`跨行\n文本`\n\n$$\nx\n$$\n', '> ~~~\n> a\n> ~~~\n', 'a\n\n|x|\n|---|\n|a|\n']) {
+    for (let end = 0; end <= input.length; end++) {
+      const part = input.slice(0, end)
+      const rendered = prepareStreamingMarkdown(part, true, tail)
+      assert.equal(rendered, prepareStreamingMarkdown(part, true))
+      assert.deepEqual(splitMarkdownBlocks(rendered, blocks), splitMarkdownBlocks(rendered))
+    }
+  }
+}
+
 const blockHtml = (text) => splitMarkdownBlocks(text).map((b) => html(b.text)).join('')
 const texts = (text) => splitMarkdownBlocks(text).map((b) => b.text)
 const kbdHtml = (text) =>

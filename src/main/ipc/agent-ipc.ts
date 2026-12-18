@@ -3,7 +3,6 @@ import type { AgentController } from '../agent'
 import type { RunnerRegistry } from '../runners'
 import type { RunnerVisibility } from '../runner-reclaim'
 import type { ApprovalBroker } from '../approval-broker'
-import type { LineModel } from '../native-compaction-line'
 import type { ExpectedRuntimeOwner, MainPush, YanBridge, QueueEditOp, QueueMode, QueueSnapshot, QueueState } from '../../shared/ipc'
 import { writePiRuntimePref } from '../pi-runtime-prefs'
 import type { RuntimeRef } from '../../shared/runs'
@@ -49,7 +48,7 @@ export interface AgentIpcDeps {
   warnSharedCwdOnce(runnerId: string, cwd: string, registry: RunnerRegistry): void
   stopRunner(agent: AgentController | null): Promise<QueueSnapshot>
   applyToAllAgents(apply: (agent: AgentController) => Promise<{ ok: boolean; error?: string }>): Promise<{ ok: boolean; error?: string }>
-  syncCompactionLines(models: LineModel[]): Promise<void>
+  syncCompactionLines(): Promise<void>
   runnerVisibility: RunnerVisibility
   approvals: ApprovalBroker
   pendingUiReplay(): MainPush[]
@@ -224,7 +223,7 @@ export function registerAgentIpc(ipc: IpcRegistrar, deps: AgentIpcDeps): IpcHand
 
   handle('yan:listModels', async () => {
     const models = (await ac()?.listModels()) ?? []
-    if (!isRestoredReadonly()) void syncCompactionLines(models)
+    if (!isRestoredReadonly()) void syncCompactionLines()
     return models
   })
   handle(

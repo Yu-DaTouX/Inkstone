@@ -138,7 +138,7 @@ export function useFilesTree(owner: FilesOwner): FilesTreeController {
     (path: string): number => rows.findIndex((row) => row.focusable && row.path === path),
     [rows]
   )
-  const focusIndex = rowIndexOf(state.focusPath)
+  const focusIndex = useMemo(() => rowIndexOf(state.focusPath), [rowIndexOf, state.focusPath])
 
   const ensureScrollVisible = useCallback(
     (index: number): void => {

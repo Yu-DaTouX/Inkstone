@@ -43,9 +43,9 @@ export function hasUnclosedFence(text: string): boolean {
   return fence !== ''
 }
 
-export function prepareStreamingMarkdown(text: string, live: boolean): string {
+export function prepareStreamingMarkdown(text: string, live: boolean, cache?: TailCache): string {
   if (!live) return text
-  const scan = scanTail(text)
+  const scan = scanTail(text, cache)
   let out = text
   if (scan.inlineAt >= 0) {
     const tail = out.slice(scan.inlineAt)
@@ -65,15 +65,26 @@ interface TailScan {
   fenceEdgeAt: number
 }
 
-function scanTail(text: string): TailScan {
+type Fence = { char: string; size: number }
+interface TailCache {
+  checkpoint?: { prefix: string; fence: Fence | null; inline: { at: number; size: number } | null; mathAt: number }
+}
+
+// Only complete lines are stable: a trailing backtick can still become a fence.
+function scanTail(text: string, cache?: TailCache): TailScan {
   if (!text.includes('`') && !text.includes('~~~') && !text.includes('$$')) return { fenceOpen: false, inlineAt: -1, mathAt: -1, fenceEdgeAt: -1 }
-  let fence: { char: string; size: number } | null = null
-  let inline: { at: number; size: number } | null = null
-  let mathAt = -1
+  const saved = cache?.checkpoint
+  const start = saved && text.startsWith(saved.prefix) ? saved : undefined
+  let fence: Fence | null = start?.fence ?? null
+  let inline: { at: number; size: number } | null = start?.inline ?? null
+  let mathAt = start?.mathAt ?? -1
   let fenceEdgeAt = -1
-  let offset = 0
-  for (const line of text.split('\n')) {
+  let offset = start?.prefix.length ?? 0
+  for (const line of text.slice(offset).split('\n')) {
     const unterminated = offset + line.length === text.length
+    if (cache && unterminated && offset !== start?.prefix.length) {
+      cache.checkpoint = { prefix: text.slice(0, offset), fence, inline, mathAt }
+    }
     const fenceLine = line.replace(/^(?: {0,3}>[ \t]?)+/, '').replace(/^ {0,3}(?:[-*+]|\d{1,9}[.)])\s+/, '')
     const marker = FENCE_OPEN.exec(fenceLine)
     if (fence) {
@@ -215,15 +226,22 @@ function holdPartialTable(text: string): string {
   return text
 }
 
-export function splitMarkdownBlocks(text: string): MarkdownBlock[] {
-  const blocks: MarkdownBlock[] = []
-  let blockStart = 0
-  let fence: { char: string; size: number } | null = null
-  let sawBlank = false
-  let pos = 0
+interface BlockCache {
+  checkpoint?: { prefix: string; blocks: MarkdownBlock[]; blockStart: number; fence: Fence | null; sawBlank: boolean }
+}
+
+export function splitMarkdownBlocks(text: string, cache?: BlockCache): MarkdownBlock[] {
+  const saved = cache?.checkpoint
+  const start = saved && text.startsWith(saved.prefix) ? saved : undefined
+  const blocks = start?.blocks.slice() ?? []
+  let blockStart = start?.blockStart ?? 0
+  let fence: Fence | null = start?.fence ?? null
+  let sawBlank = start?.sawBlank ?? false
+  let pos = start?.prefix.length ?? 0
   while (pos < text.length) {
     const end = text.indexOf('\n', pos)
-    const lineEnd = end < 0 ? text.length : end
+    if (end < 0) break
+    const lineEnd = end
     const line = text.slice(pos, lineEnd)
     if (fence) {
       const close = FENCE_OPEN.exec(line)
@@ -231,7 +249,7 @@ export function splitMarkdownBlocks(text: string): MarkdownBlock[] {
     } else if (!line.trim()) {
       sawBlank = true
     } else {
-      if (sawBlank && end >= 0 && pos > blockStart && startsNewBlock(line)) {
+      if (sawBlank && pos > blockStart && startsNewBlock(line)) {
         blocks.push({ text: text.slice(blockStart, pos), offset: blockStart })
         blockStart = pos
       }
@@ -240,6 +258,9 @@ export function splitMarkdownBlocks(text: string): MarkdownBlock[] {
       if (open) fence = { char: open[1][0], size: open[1].length }
     }
     pos = lineEnd + 1
+  }
+  if (cache && pos !== start?.prefix.length) {
+    cache.checkpoint = { prefix: text.slice(0, pos), blocks: blocks.slice(), blockStart, fence, sawBlank }
   }
   blocks.push({ text: text.slice(blockStart), offset: blockStart })
   return blocks

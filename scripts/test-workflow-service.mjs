@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import { getEventListeners } from 'node:events'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -82,6 +83,14 @@ await runSuite(import.meta.url, async (ok, compile) => {
     pushDelayMs: 5
   })
   service = make()
+  const controller = new AbortController()
+  const pending = service.waitFinished('listener-check', 1, controller.signal)
+  const finished = { id: 'listener-check', status: 'done', endedAt: 2 }
+  service.onSubagentFinished(finished)
+  ok(await pending === finished && getEventListeners(controller.signal, 'abort').length === 0, '子代理正常完成后不残留取消监听')
+  const cancelled = service.waitFinished('abort-check', 1, controller.signal)
+  controller.abort()
+  ok(await cancelled === null, '取消等待时立即返回空结果')
   const ctx = { cwd: project, parentSessionId: 's1', parentRunId: 'run-1', parentGeneration: 1, parentMessageId: 'a7' }
   const other = { cwd: project, parentSessionId: 's2', parentRunId: 'run-2', parentGeneration: 1 }
   const waitFor = async (check, label, ms = 20000) => {
@@ -131,6 +140,18 @@ return { a, rest }
     ok(view.parentMessageId === 'a7' && view.sessionId === 's1', '运行记录挂在发起它的会话与消息上')
     ok(fake.contexts.filter((item) => item.command === 'subagent.start').every((item) => item.context.parentMessageId === `workflow:${id}` && item.context.parentSessionId === 's1'), '子代理以工作流锚点启动，归属仍是发起会话')
     ok(service.owns({ parentMessageId: `workflow:${id}` }) && !service.owns({ parentMessageId: 'a7' }), '能区分工作流的子代理')
+    const many = make()
+    await many.list()
+    const seed = many.records.get(id)
+    many.records.clear()
+    for (let i = 201; i > 0; i--) {
+      const key = 'wf-' + i.toString(16).padStart(8, '0')
+      const item = { ...seed.view, id: key, startedAt: i }
+      if (i === 1) Object.defineProperty(item, 'logs', { get() { throw Error('不应读取已截断记录的日志') } })
+      many.records.set(key, { ...seed, view: item })
+    }
+    const recent = await many.list()
+    ok(recent.length === 200 && recent[0].startedAt === 2 && recent.at(-1).startedAt === 201, '工作流列表按时间保留最新 200 项')
     const notice = sent[0]
     ok(notice.mode === 'followUp' && notice.text.startsWith('[砚宿主通知：工作流已完成]') && notice.text.includes('答:A') && notice.text.includes(runDir), '完成通知带最终答案和运行目录，投给发起它的会话')
     ok(/sub-3「/.test(notice.text) && notice.text.includes('yan subagent merge --id sub-3'), '通知列出 worktree 子代理待处置')

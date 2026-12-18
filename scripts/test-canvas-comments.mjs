@@ -285,18 +285,14 @@ try {
   assert.equal(typeof zh.selectRow(1, 'h2'), 'string')
   assert.equal(typeof en.countLabel(2, 1), 'string')
   assert.equal(text.CANVAS_COMMENT_TEXT['zh-CN'].save, zh.save, '文案表按语言查表')
-  ok(
-    Object.keys(zh).every((key) => key in en),
-    '中英文案键一致'
-  )
-  ok(
-    Object.values(zh).every((value) => (typeof value === 'function' ? value.length >= 0 : typeof value === 'string' && value.length > 0)),
-    '中文文案没有空字符串'
-  )
-  ok(
-    Object.values(en).every((value) => (typeof value === 'function' ? value.length >= 0 : typeof value === 'string' && value.length > 0)),
-    '英文文案没有空字符串'
-  )
+  assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort())
+  const samples = { selectRow: [1, 'h2'], sendDone: [2], sendPartial: [2, 1], countLabel: [2, 1], promptHeader: ['a.html'], stamp: ['12:00'], promptTime: ['10'] }
+  for (const [lang, labels] of Object.entries({ zh, en })) {
+    for (const [key, value] of Object.entries(labels)) {
+      const label = Object.hasOwn(samples, key) ? value(...samples[key]) : value
+      ok(typeof label === 'string' && !!label.trim(), lang + '.' + key + ' 有实际文案')
+    }
+  }
 } finally {
   await rm(outdir, { recursive: true, force: true })
 }

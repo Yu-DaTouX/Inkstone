@@ -1,5 +1,6 @@
 import {
   REMOTE_CALL_PREFIX,
+  REMOTE_IDEMPOTENCY_TTL_MS,
   REMOTE_PROTOCOL_VERSION,
   REMOTE_VERSION_HEADER,
   type RemoteAction,
@@ -137,6 +138,7 @@ export interface SnapshotData {
 }
 
 export interface HistoryPage {
+  messageSeq?: number
   session?: { id: string; title?: string; cwdName?: string }
   messages: HistoryMessage[]
   state?: RemoteSessionState | null
@@ -265,6 +267,22 @@ export async function pairViaPayload(pairing: RelayPairing, deviceName = default
 }
 
 export class RemoteClient {
+  private pendingNew?: { projectId?: string; worktree: boolean; key: string; at: number }
+  private pendingSend?: { sessionId: string; text: string; images?: RemoteImageInput[]; mode?: string; key: string; at: number }
+
+  // Only transport failures leave the outcome unknown. A confirmed response ends the intent.
+  private async submit<T>(kind: 'pendingNew' | 'pendingSend', key: string, run: () => Promise<T>): Promise<T> {
+    let uncertain = false
+    try {
+      return await run()
+    } catch (error) {
+      uncertain = error instanceof RemoteHttpError && error.status === 0
+      throw error
+    } finally {
+      if (!uncertain && this[kind]?.key === key) this[kind] = undefined
+    }
+  }
+
   constructor(readonly connection: Connection) {}
 
   get via(): 'direct' | 'relay' | null {
@@ -340,11 +358,25 @@ export class RemoteClient {
   }
 
   newSession(projectId?: string, worktree = false): Promise<{ sessionId?: string }> {
-    return this.call('session.new', { ...(projectId ? { projectId } : {}), ...(worktree ? { worktree: true } : {}) }, { key: idempotencyKey(), timeoutMs: worktree ? 45_000 : 20_000 })
+    const last = this.pendingNew
+    const intent = last && last.projectId === projectId && last.worktree === worktree && Date.now() - last.at < REMOTE_IDEMPOTENCY_TTL_MS
+      ? last : { projectId, worktree, key: idempotencyKey(), at: Date.now() }
+    this.pendingNew = intent
+    return this.submit('pendingNew', intent.key, () => this.call<{ sessionId?: string }>('session.new',
+      { ...(projectId ? { projectId } : {}), ...(worktree ? { worktree: true } : {}) },
+      { key: intent.key, timeoutMs: worktree ? 45_000 : 20_000 }))
   }
 
   send(sessionId: string, text: string, images?: RemoteImageInput[], mode?: 'steer' | 'followUp'): Promise<unknown> {
-    return this.call('session.send', { sessionId, text, ...(images?.length ? { images } : {}), ...(mode ? { mode } : {}) }, { key: idempotencyKey(), timeoutMs: images?.length ? 60_000 : 25_000 })
+    const last = this.pendingSend
+    const intent = last && last.sessionId === sessionId && last.text === text && last.mode === mode &&
+      Date.now() - last.at < REMOTE_IDEMPOTENCY_TTL_MS && (last.images?.length ?? 0) === (images?.length ?? 0) &&
+      (images ?? []).every((image, i) => image.mimeType === last.images?.[i].mimeType && image.data === last.images[i].data)
+      ? last : { sessionId, text, images: images?.map(image => ({ ...image })), mode, key: idempotencyKey(), at: Date.now() }
+    this.pendingSend = intent
+    return this.submit('pendingSend', intent.key, () => this.call('session.send',
+      { sessionId, text, ...(images?.length ? { images } : {}), ...(mode ? { mode } : {}) },
+      { key: intent.key, timeoutMs: images?.length ? 60_000 : 25_000 }))
   }
 
   abort(runId: string): Promise<unknown> {

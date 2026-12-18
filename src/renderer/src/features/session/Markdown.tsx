@@ -617,7 +617,8 @@ const LiveMarkdownBlock = memo(function LiveMarkdownBlock({ text, offset, highli
 })
 
 function LiveMarkdown({ text, settled = false, math = null, caret = false, throttle = false }: { text: string; settled?: boolean; math?: MathPlugins | null; caret?: boolean; throttle?: boolean }): JSX.Element {
-  const split = useMemo(() => splitMarkdownBlocks(text), [text])
+  const blockCache = useMemo(() => ({}), [])
+  const split = useMemo(() => splitMarkdownBlocks(text, blockCache), [text, blockCache])
   const hold = useRef<TailHold | null>(null)
   const [, retry] = useState(0)
   let blocks = split
@@ -697,7 +698,8 @@ export const Markdown = memo(function Markdown({
   const revealedText = useSmoothReveal(text, live, messageId ? `${sessionId ?? ''}|${messageId}` : null, fresh, startedAt, arrived)
   const draining = !live && revealedText.length < text.length
   const running = live || draining
-  const renderedText = prepareStreamingMarkdown(running ? revealedText : text, running)
+  const tailCache = useMemo(() => running ? {} : undefined, [running])
+  const renderedText = prepareStreamingMarkdown(running ? revealedText : text, running, tailCache)
   const { lang } = useI18n()
   const footnoteOptions = useFootnoteOptions()
   const math = useMathFor(renderedText)

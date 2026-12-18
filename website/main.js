@@ -139,8 +139,19 @@ const node = (tag, cls, text) => {
   if (text !== undefined) el.textContent = text
   return el
 }
+const barCells = new WeakMap()
+const barSizes = new ResizeObserver((entries) => {
+  for (const { target, contentRect } of entries) barCells.set(target, Math.floor(contentRect.width / SEG))
+  repaint()
+  onScroll()
+})
 const fill = (bar, part) => {
-  const cells = Math.floor(bar.parentNode.clientWidth / SEG)
+  const track = bar.parentNode
+  if (!barCells.has(track)) {
+    barCells.set(track, Math.floor(track.clientWidth / SEG))
+    barSizes.observe(track)
+  }
+  const cells = barCells.get(track)
   bar.style.width = `${Math.max(0, Math.round(part * cells) * SEG - 3)}px`
 }
 function spin(el, on, mark) {
@@ -385,12 +396,16 @@ function onFrame() {
   const top = scrollY
   const span = root.scrollHeight - view
   const atEnd = top >= span - 4
+  const height = hero.offsetHeight
+  const edges = reduce ? [] : scenes.map(scene => scene.el.getBoundingClientRect().top)
+  let at = -1
+  secs.forEach((sec, i) => { if (sec.getBoundingClientRect().top < view * 0.55) at = i })
   if (!reduce) {
-    const out = clamp(top / (hero.offsetHeight * 0.75))
+    const out = clamp(top / (height * 0.75))
     hero.style.setProperty('--sp', out.toFixed(3))
     if (stone) stone.setScatter(out)
-    for (const scene of scenes) {
-      const edge = scene.el.getBoundingClientRect().top
+    for (const [index, scene] of scenes.entries()) {
+      const edge = edges[index]
       const p = atEnd && edge < view ? 1 : Math.round(clamp((view * 0.86 - edge) / (view * 0.5)) * 300) / 300
       if (edge < view * 0.92) scene.el.classList.add('in')
       if (p === scene.p) continue
@@ -398,8 +413,6 @@ function onFrame() {
       scene.paint(p)
     }
   }
-  let at = -1
-  secs.forEach((sec, i) => { if (sec.getBoundingClientRect().top < view * 0.55) at = i })
   if (at !== current) {
     current = at
     secs.forEach((sec, i) => sec.classList.toggle('now', i === at))
@@ -408,7 +421,7 @@ function onFrame() {
   const done = span > 0 ? clamp(top / span) : 0
   fill($('stFill'), done)
   $('stPct').textContent = `${Math.round(done * 100)}%`
-  $('status').classList.toggle('on', top > hero.offsetHeight * 0.6)
+  $('status').classList.toggle('on', top > height * 0.6)
 }
 function onScroll() {
   if (queued) return
@@ -466,7 +479,6 @@ for (const el of $('benchPane').querySelectorAll('[data-tab]')) {
 }
 addEventListener('scroll', onScroll, { passive: true })
 addEventListener('resize', onScroll)
-new ResizeObserver(() => { repaint(); onScroll() }).observe($('lanesBody'))
 
 const marked = [...document.querySelectorAll('.rv:not(.pane)')]
 if (reduce) {

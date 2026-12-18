@@ -551,15 +551,17 @@ async function streamingMessage(sessionId: string) {
   return withLive.length > saved.length ? withLive.at(-1) ?? null : null
 }
 
-export async function remoteHistory(sessionId: string, limit: number, before?: string): Promise<RemoteOperationResult> {
+export async function remoteHistory(sessionId: string, limit: number, before?: string, sequence?: () => number): Promise<RemoteOperationResult> {
   const summary = (await remoteSessions(500)).find((item) => item.id === sessionId)
+  // Capture the cursor with the live tail, not after asynchronous history and plan reads.
+  const cursor = !before && sequence ? { messageSeq: sequence() } : {}
   const live = before ? null : await streamingMessage(sessionId).catch(() => null)
   if (!summary) {
     const unsaved = unsavedSessionSummary(sessionId)
     if (unsaved) {
       const queue = before ? undefined : sessionQueue(sessionId)
       const messages = live ? [{ ...live, images: undefined }] : []
-      return { ok: true, data: { session: remoteSessionSummary(unsaved), messages, ...(queue ? { queue } : {}), total: messages.length, returned: messages.length, hasMore: false, truncated: false, truncatedBytes: 0, bytes: 0 } }
+      return { ok: true, data: { ...cursor, session: remoteSessionSummary(unsaved), messages, ...(queue ? { queue } : {}), total: messages.length, returned: messages.length, hasMore: false, truncated: false, truncatedBytes: 0, bytes: 0 } }
     }
     return { ok: false, status: 404, error: pick('找不到目标会话，可能已被删除', 'Session not found. It may have been deleted') }
   }
@@ -581,6 +583,7 @@ export async function remoteHistory(sessionId: string, limit: number, before?: s
   return {
     ok: true,
     data: {
+      ...cursor,
       session: remoteSessionSummary(summary),
       messages,
       ...(state ? { state } : {}),

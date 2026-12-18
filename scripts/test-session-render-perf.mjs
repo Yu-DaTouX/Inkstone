@@ -108,7 +108,13 @@ async function run() {
 
     const plainList = [plain]
     assert.equal(m.withoutWrapUpMessages(plainList), plainList)
-    assert.equal(m.withoutWrapUpMessages(plainList), plainList)
+    const read = call('read', 'read')
+    const legacy = { ...plain, toolCalls: [call('old', 'wrap_up'), read] }
+    const [filtered, untouched] = m.withoutWrapUpMessages([legacy, plain])
+    assert.deepEqual(filtered.toolCalls, [read])
+    assert.equal(legacy.toolCalls.length, 2)
+    assert.equal(untouched, plain)
+    assert.equal(m.withoutWrapUpMessages([legacy])[0], filtered, '清理后的旧消息复用缓存')
 
     process.stdout.write('session-render-perf：全部通过\n')
   })

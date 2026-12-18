@@ -371,7 +371,7 @@ group('插话与排队：同一次运行内的分段')
   ok(JSON.stringify(runMessagesFrom(steered, tail.runFirstId, ['a2']).map((m) => m.id)) === '["a1","a2"]', '整次运行的助手消息合并给改动卡', runMessagesFrom(steered, tail.runFirstId, ['a2']))
   const next = turnRunPlace(steered, ['a3'])
   ok(next.continues === false && next.startedAt === null && next.runFirstId === null, '运行结束后新发的消息是新的一次运行', next)
-  ok(turnSpanMs(steered, ['a3'], []) === undefined || turnSpanMs(steered, ['a3'], []) === 1000, '新运行仍从用户消息起算', turnSpanMs(steered, ['a3'], []))
+  ok(turnSpanMs(steered, ['a3'], []) === 1000, '新运行仍从用户消息起算', turnSpanMs(steered, ['a3'], []))
   const queued = [
     { id: 'u1', role: 'user', text: '问题', timestamp: 1000 },
     { id: 'a1', role: 'assistant', text: '答复', timestamp: 2000, generationTiming: { durationMs: 46000 } },

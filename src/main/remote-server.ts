@@ -55,7 +55,7 @@ export interface RemoteArtifactFile {
 
 export interface RemoteServerHandlers {
   snapshot(): Promise<unknown>
-  history(sessionId: string, limit: number, before?: string): Promise<RemoteOperationResult>
+  history(sessionId: string, limit: number, before?: string, sequence?: () => number): Promise<RemoteOperationResult>
   models?(sessionId: string): Promise<RemoteOperationResult>
   subagents?(sessionId: string): Promise<RemoteOperationResult>
   insight?(sessionId: string): Promise<RemoteOperationResult>
@@ -868,6 +868,7 @@ export class RemoteServer {
     if (typeof args === 'string') return writeError(res, 400, args)
     const ctx: ActionContext = {
       handlers: this.options.handlers,
+      sequence: () => this.seq,
       device: caller.device,
       info: async () => {
         const ssh = caller.device?.ssh && caller.device.kind !== 'viewer' ? await this.options.handlers.sshInfo?.().catch(() => null) : null

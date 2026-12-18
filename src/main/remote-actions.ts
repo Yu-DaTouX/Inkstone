@@ -83,6 +83,7 @@ export function fingerprintOf(...parts: unknown[]): string {
 }
 
 export interface ActionContext {
+  sequence?: () => number
   handlers: RemoteServerHandlers
   device: RemoteDeviceSummary | null
   info(): RemoteOperationResult | Promise<RemoteOperationResult>
@@ -159,7 +160,7 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
       const limit = Number(body.limit ?? 200)
       return { sessionId: body.sessionId, limit: Number.isFinite(limit) ? Math.min(500, Math.max(1, Math.floor(limit))) : 200, ...(typeof body.before === 'string' ? { before: body.before } : {}) }
     },
-    run: (ctx, args) => ctx.handlers.history(args.sessionId, args.limit ?? 200, args.before)
+    run: (ctx, args) => ctx.handlers.history(args.sessionId, args.limit ?? 200, args.before, ctx.sequence)
   },
   'session.subagents': sessionRead((h) => h.subagents),
   'session.jobs': sessionRead((h) => h.jobs),

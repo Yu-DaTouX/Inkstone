@@ -25,7 +25,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(withLocalizedImage.includes('"url":"file:///a.png"') && !withLocalizedImage.includes('"data":""'), '交接历史保留本地图片 URL，不发送空 data 字段')
   assert.throws(() => antigravityPrompt('a'.repeat(100_001), []), /消息太长/)
   assert.throws(() => antigravityPrompt('继续', [{ role: 'user', text: '砚'.repeat(110_000) }]), (err) => err instanceof AntigravityHandoffLimitError && err.bytes > err.limit && /历史未裁剪/.test(err.message))
-  ok(true, '分别限制新消息字符数和冷交接安全字节数，防止触发 CLI 静默截断')
+  console.log('分别限制新消息字符数和冷交接安全字节数，防止触发 CLI 静默截断')
   const { parseAntigravityQuota, createAntigravityQuota, readAntigravityQuotaOutput } = await compile('src/main/antigravity-quota.ts')
   const quota = { status: 'SUCCESS', num_turns: 0, conversation_id: '', command: { name: 'usage', data: { groups: [{
     name: 'Gemini Models', description: 'Models within this group: Gemini 4 Neon, Gemini 3.8 Flash', buckets: [
@@ -100,7 +100,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     time = fresh.checkedAt + ANTIGRAVITY_QUOTA_STALE_MS
     assert.deepEqual((await refresh()).groups, [])
     assert.equal(reads, 5)
-    ok(true, '合并额度请求，区分手动与自动节流；超时和坏回执保留成功值但不延长旧数据寿命')
+    console.log('合并额度请求，区分手动与自动节流；超时和坏回执保留成功值但不延长旧数据寿命')
     for (const [failure, expected] of [
       [() => readAntigravityQuotaOutput('{"status":"FAILED","error":"UNAUTHENTICATED"}', ''), /先登录/],
       [() => { throw Object.assign(new Error('exit'), { code: 2, stderr: 'API key detected' }) }, /登录方式/],
@@ -118,7 +118,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       query = () => { throw Object.assign(new Error('timeout'), { killed: true }) }
       assert.deepEqual((await refresh(true)).groups, [])
     }
-    ok(true, '认证失效、API Key 无订阅和明确空额度立即清空，后续抖动不会恢复旧账号数据')
+    console.log('认证失效、API Key 无订阅和明确空额度立即清空，后续抖动不会恢复旧账号数据')
   }
 
   {
@@ -135,7 +135,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       assert.equal(await refreshAntigravityQuota(), snapshot)
       await refreshAntigravityQuota(true)
       assert.deepEqual(requests, [false, true])
-      ok(true, '额度页与概览共享缓存，自动重试不会反复调用宿主，手动仍可刷新')
+      console.log('额度页与概览共享缓存，自动重试不会反复调用宿主，手动仍可刷新')
     } finally {
       delete globalThis.window
     }
@@ -228,7 +228,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     assert.equal(launches.length, 5)
     assert.ok((await Promise.all([...others, retry])).every((value) => value instanceof Error))
     assert.ok(launches.every((item) => item.closed))
-    ok(true, '发现探针同目录合并、并发限额、完成即清退，以及退出期间不启动待解析的目录')
+    console.log('发现探针同目录合并、并发限额、完成即清退，以及退出期间不启动待解析的目录')
   }
   {
     const { createAntigravityDiscovery } = await compile('src/renderer/src/state/antigravity-discovery.ts', { packages: 'external' })
@@ -267,7 +267,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     for (const request of requests.slice(4, -1)) request.resolve(modelsFixture(null))
     await Promise.all([expired, ...fill])
     assert.equal(store.snapshot('old').models[0].id, 'latest')
-    ok(true, '发现缓存按目录隔离，失败可重试，空结果按 TTL 缓存，淘汰请求的迟到响应不能覆盖新结果')
+    console.log('发现缓存按目录隔离，失败可重试，空结果按 TTL 缓存，淘汰请求的迟到响应不能覆盖新结果')
   }
   {
     const { inheritAntigravitySelection } = await compile('src/renderer/src/features/composer/worktree-intent.ts', {
@@ -304,7 +304,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     state = null
     assert.equal((await inheritAntigravitySelection(selection, { ...ports, select: async () => { current = false; return { ok: true } } })).ok, false)
     assert.deepEqual(calls, ['model', 'mode', 'effort', 'mode'])
-    ok(true, '工作树先切模型再应用权限与思考档；任一失败、回执相互覆盖或切走时禁止继续')
+    console.log('工作树先切模型再应用权限与思考档；任一失败、回执相互覆盖或切走时禁止继续')
   }
 
   const cwd = process.cwd()
@@ -379,7 +379,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       await fixture.session.close()
     }
   }
-  ok(true, '现代和旧 ACP 模型列表按原始 ID 去重并区分同名项；不论是否声明 embeddedContext，输入框文件路径引用原样走文本块')
+  console.log('现代和旧 ACP 模型列表按原始 ID 去重并区分同名项；不论是否声明 embeddedContext，输入框文件路径引用原样走文本块')
 
   {
     const http = { type: 'http', name: 'inkstone-pi', url: 'http://127.0.0.1:1/mcp', headers: [{ name: 'Authorization', value: 'fixture' }] }
@@ -411,7 +411,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     }
     const incompatible = start('--protocol=3').session
     try { await assert.rejects(incompatible.start(cwd), /协议版本不兼容/) } finally { await incompatible.close() }
-    ok(true, 'ACP v1/v2 配置切换、拒绝其他协议版本；HTTP 按能力优先用于 new/resume/load，其余保留 stdio，按数值版本启用原生插话')
+    console.log('ACP v1/v2 配置切换、拒绝其他协议版本；HTTP 按能力优先用于 new/resume/load，其余保留 stdio，按数值版本启用原生插话')
   }
 
   {
@@ -448,7 +448,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       assert.equal(await running, 'end_turn')
       assert.ok(next.some((e) => e.type === 'permission-cleared' && e.id === question.id))
       assert.equal(next.findLast((e) => e.type === 'text').text, '提问结果 · two · cancel=0')
-      ok(true, 'Auto 不干预交互题，保留合法非审批选项；插话不取消，旧轮及新轮更新和提问按序独立分发')
+      console.log('Auto 不干预交互题，保留合法非审批选项；插话不取消，旧轮及新轮更新和提问按序独立分发')
 
       await session.selectMode('default')
       next.length = 0
@@ -525,7 +525,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
         { input: 80, output: 20, thought: 21 },
         { output: 20, thought: 9, visibleOutput: 4 }
       ])
-      ok(true, '回合输入不重复计缓存，兼容 thought 别名，安全推导可见输出并优先用显式值')
+      console.log('回合输入不重复计缓存，兼容 thought 别名，安全推导可见输出并优先用显式值')
       for (const query of ['失效思考签名', '错误思考签名']) {
         await assert.rejects(session.prompt(query), (error) => error.name === 'INVALID_THINKING_SIGNATURE' && /思考签名已失效/.test(error.message))
       }
@@ -547,9 +547,9 @@ await runSuite(import.meta.url, async (ok, compile) => {
         assert.ok(approval.blocked)
       } finally { session.reply(approval.id, 'deny') }
       assert.equal(await loaded, 'end_turn')
-      ok(true, '超过旧行上限的大载荷仍能解析；移除图像和重复输出，只存无损尾部及完整 diff，审批继续基于原始载荷拒超限')
+      console.log('超过旧行上限的大载荷仍能解析；移除图像和重复输出，只存无损尾部及完整 diff，审批继续基于原始载荷拒超限')
       await assert.rejects(session.prompt('超大 ACP 行'), /返回的数据过大/)
-      ok(true, 'ACP 输入行保留 16 MiB 字节上限，多字节字符不能绕过')
+      console.log('ACP 输入行保留 16 MiB 字节上限，多字节字符不能绕过')
     } finally { await session.close() }
   }
 
@@ -559,7 +559,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(models.current === 'flash' && models.available.map((m) => m.id).join() === 'flash,pro,third-party', '解析分组模型列表')
     ok(models.mode === 'default' && models.thinking.options.map((m) => m.id).join() === 'low,high', '确认默认审批并解析 CLI 思考档')
     await wait(() => session.context?.used === 120)
-    ok(true, '建会话回执后一行的初始上下文已接收')
+    console.log('建会话回执后一行的初始上下文已接收')
     await assert.rejects(session.selectModel('unlisted'))
     const pro = await session.selectModel('pro')
     ok(pro.current === 'pro' && pro.thinking.options.at(-1).name === 'Extra', '切换模型后读取相关档位和显示名')
@@ -567,7 +567,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const high = await session.selectThinking('xhigh')
     ok(high.thinking.current === 'xhigh', '使用模型对应的 config ID 并读取确认回执')
     await wait(() => session.context?.used === 360)
-    ok(true, '空闲时更改思考档也接收上下文')
+    console.log('空闲时更改思考档也接收上下文')
     await assert.rejects(session.selectMode('bypass'))
     ok((await session.selectMode('plan')).modes.current === 'plan', '用真实的 CLI 配置 ID 切到计划权限档')
     await assert.rejects(session.prompt('检查权限档'), /权限档/)
@@ -610,7 +610,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     assert.equal(timer.hasRef(), false)
     assert.match((await timeout.promise).message, /后台工具长时间没有更新/)
     assert.ok(!events.some((e) => e.id === 'stalled-tool' && e.status === 'completed'))
-    ok(true, '后台工具缺终态时提供可重置且不阻塞进程退出的故障超时')
+    console.log('后台工具缺终态时提供可重置且不阻塞进程退出的故障超时')
     events.length = 0
     await session.prompt('看这张图', 'pro', 'xhigh', 'default', [{ data: 'iVBORw0KGgo=', mimeType: 'image/png' }])
     ok(events.filter((e) => e.type === 'text').map((e) => e.text).join('') === '收到 1 张图 · image/png · 看这张图', '支持发送 ACP 图片内容块')
@@ -622,11 +622,11 @@ await runSuite(import.meta.url, async (ok, compile) => {
     assert.throws(() => normalizeAntigravityImages([{ data: 'iVBORw0KGgo=', mimeType: 'image/jpeg' }]), /第 1 张/)
     assert.throws(() => normalizeAntigravityImages([{ data: 'A'.repeat(32 * 1024 * 1024 + 1), mimeType: 'image/png' }]), /传输上限/)
     await assert.rejects(session.prompt('不能静默丢弃坏图', 'pro', 'xhigh', 'default', [{ data: '', mimeType: 'image/png' }]), /第 1 张/)
-    ok(true, '发布前拒绝错误编码、超限和 MIME/文件头不一致，不静默丢弃坏图')
+    console.log('发布前拒绝错误编码、超限和 MIME/文件头不一致，不静默丢弃坏图')
     await assert.rejects(session.prompt('参数诊断'), (error) => error.rpcCode === -32602 && /session\/prompt/.test(error.message) &&
       /prompt\.1\.data/.test(error.message) && /raw Base64/.test(error.message) && /Missing image bytes/.test(error.message) &&
       !/fixture-secret|原始正文/.test(error.message))
-    ok(true, 'RPC 参数错误保留方法、错误码、字段和有限说明，不回显凭据与请求原文')
+    console.log('RPC 参数错误保留方法、错误码、字段和有限说明，不回显凭据与请求原文')
     events.length = 0
     const pending = session.prompt('权限')
     await assert.rejects(session.prompt('重入'))
@@ -651,7 +651,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       session.reply(approval.id, 'deny')
       assert.equal(await full, 'end_turn')
     }
-    ok(true, 'default、accept-edits 与 plan 都保留完整审批命令、路径、参数及 BypassSandbox，并显式显示不可见字符')
+    console.log('default、accept-edits 与 plan 都保留完整审批命令、路径、参数及 BypassSandbox，并显式显示不可见字符')
     for (const request of ['详情超限', '空参数审批', '重复审批选项']) {
       events.length = 0
       const requested = session.prompt(request, 'pro', 'xhigh', 'plan')
@@ -663,7 +663,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       assert.equal(await requested, 'end_turn')
       assert.ok(events.some((e) => e.text === '审批结果 · deny'))
     }
-    ok(true, '超限、空参数或重复批准 ID 均不能获批，超限不再给出伪装成完整内容的截断片段')
+    console.log('超限、空参数或重复批准 ID 均不能获批，超限不再给出伪装成完整内容的截断片段')
     await session.selectMode('default')
     const crash = session.prompt('崩溃')
     await assert.rejects(crash, /断开连接/)
@@ -838,7 +838,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       assert.deepEqual(ag.saved[1].steps.map(({ text }) => text), ['插话首块', '提问结果 · two · cancel=0'])
       assert.equal(ag.saved[1].antigravity.context.used, 567)
       assert.equal(readAntigravityPreference(ag.connection.sessionId).acpSessionId, ag.session.acpSessionId)
-      ok(true, 'AgentController 在旧轮落盘等待期间缓冲新轮，原地接管不终止委派；远程选择重复展示名准确回填，后续插话继续排队')
+      console.log('AgentController 在旧轮落盘等待期间缓冲新轮，原地接管不终止委派；远程选择重复展示名准确回填，后续插话继续排队')
     } finally { gate.resolve(); await ag.ctl.acp.close() }
 
     const edit = await makeAgent('auto', '--version=1.5.0', 'native-steer')
@@ -860,7 +860,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       assert.equal(edit.saved[1].user, target.text)
       assert.equal(edit.saved[1].status, 'aborted')
       assert.equal(old.delegation.signal.aborted, true)
-      ok(true, '从队列提升消息使用原生插话；旧轮持久化期间停止会取消已发新轮并清理其提问')
+      console.log('从队列提升消息使用原生插话；旧轮持久化期间停止会取消已发新轮并清理其提问')
     } finally { stopGate.resolve(); await edit.ctl.acp.close() }
 
     const legacy = await makeAgent('default', '--version=1.4.9')
@@ -872,7 +872,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       await wait(() => legacy.saved.length === 2 && !legacy.ctl.acp.turn)
       assert.equal(legacy.saved[0].status, 'aborted')
       assert.equal(legacy.saved[1].user, '旧版回退消息')
-      ok(true, '旧版 CLI 继续取消旧回合后再发送排队消息')
+      console.log('旧版 CLI 继续取消旧回合后再发送排队消息')
     } finally { await legacy.ctl.acp.close() }
 
     const healing = await makeAgent('default', '--version=1.5.0', 'native-steer', 'late-steer-error')
@@ -900,7 +900,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       await healing.ctl.acp.turn?.done
       assert.notEqual(rebuilt.acpSessionId, healing.session.acpSessionId)
       assert.match(healing.saved[3].error, /Antigravity 模型额度可能已耗尽/)
-      ok(true, '已在接管前失败的插话仍正确落盘；失效签名清除持久化 ACP ID，下一次发送进入重连且 refusal 明示额度')
+      console.log('已在接管前失败的插话仍正确落盘；失效签名清除持久化 ACP ID，下一次发送进入重连且 refusal 明示额度')
     } finally { await healing.ctl.acp.close(); await rebuilt?.close() }
 
     const idle = await makeAgent('auto')
@@ -916,7 +916,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       await wait(() => idle.saved.length === 4 && !idle.ctl.acp.turn)
       assert.equal(idle.saved[3].status, 'stop')
       assert.equal(idle.saved[3].steps.map(({ text }) => text).join(''), '常驻工具已启动')
-      ok(true, '后台交互题唤醒会话，超时回取消；IsDaemon 常驻执行工具不阻塞后台回合正常收尾')
+      console.log('后台交互题唤醒会话，超时回取消；IsDaemon 常驻执行工具不阻塞后台回合正常收尾')
       await idle.prompt('思考超出输出').done
       ok(idle.saved[4].antigravity.usage.thought === 21 && idle.saved[4].antigravity.usage.visibleOutput === undefined,
         '主会话未观察到思考文本时也不会把已知含思考的无效输出用量当作可见输出')
@@ -934,13 +934,13 @@ await runSuite(import.meta.url, async (ok, compile) => {
       assert.equal(idle.saved[7].status, 'stop')
       assert.equal(idle.saved[7].continuation, true)
       assert.equal(idle.saved[7].steps.map(({ text }) => text).join(''), '已巡检进度')
-      ok(true, 'Antigravity 原生定时任务不阻塞后台回合；等待超过旧超时后仍能唤醒原会话')
+      console.log('Antigravity 原生定时任务不阻塞后台回合；等待超过旧超时后仍能唤醒原会话')
 
       await idle.prompt('后台工具无回执').done
       await wait(() => idle.saved.length === 10 && !idle.ctl.acp.turn)
       assert.equal(idle.saved[9].status, 'error')
       assert.match(idle.saved[9].error, /后台工具长时间没有更新/)
-      ok(true, '没有终态的普通后台工具仍会超时')
+      console.log('没有终态的普通后台工具仍会超时')
     } finally {
       if (previousIdle === undefined) delete process.env.YAN_ACP_UNSOLICITED_IDLE_MS
       else process.env.YAN_ACP_UNSOLICITED_IDLE_MS = previousIdle
@@ -986,7 +986,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const auth = start('auth').session
   try {
     await assert.rejects(auth.start(cwd), /agy acp --login/)
-    ok(true, '未登录时提示使用官方 CLI 登录')
+    console.log('未登录时提示使用官方 CLI 登录')
   } finally { await auth.close() }
 
   const probe = start().session
@@ -994,7 +994,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const discovered = await probe.start(cwd, undefined, { discoverOnly: true })
     ok(discovered.mode === 'auto' && discovered.available.length === 3, '发现模型时只读取 CLI 配置')
     await assert.rejects(probe.prompt('未在当前会话选定自动审批档'), /权限档/)
-    ok(true, '拒绝沿用 CLI 全局自动模式')
+    console.log('拒绝沿用 CLI 全局自动模式')
   } finally { await probe.close() }
 
   for (const [args, startOpts, checkFn, label] of [
@@ -1077,7 +1077,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const authResume = start('auth')
     try {
       await assert.rejects(authResume.session.start(cwd, undefined, { resumeSessionId: savedAcpId }), /agy acp --login/)
-      ok(true, 'session/resume 遇到登录认证错误时直接报错，不静默新建会话')
+      console.log('session/resume 遇到登录认证错误时直接报错，不静默新建会话')
     } finally {
       await authResume.session.close()
     }
@@ -1864,7 +1864,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       await wait(() => saved.length === 5 && !ctl.acp.turn)
       assert.equal(saved[4].status, 'aborted')
       assert.ok(pushed.some((event) => event.ch === 'ui-resolved' && event.payload?.id === r5.id))
-      ok(true, 'ACP ask_question (elicitation/create) 适配单选、自定义写入、多选多题表单、不支持的 URL 拒绝及取消清理')
+      console.log('ACP ask_question (elicitation/create) 适配单选、自定义写入、多选多题表单、不支持的 URL 拒绝及取消清理')
     } finally {
       await ctl.acp.close()
     }
@@ -1879,7 +1879,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       await wait(() => childEvents.some((e) => e.type === 'agent_settled'))
       const msg = childEvents.findLast((e) => e.type === 'message_end').message
       assert.ok(msg.content.some((b) => b.text === '提问表单结果 · {"action":"cancel"}'))
-      ok(true, 'Antigravity 子代理自动取消 elicitation/create 不阻塞')
+      console.log('Antigravity 子代理自动取消 elicitation/create 不阻塞')
     } finally {
       await child.close()
     }
@@ -1918,7 +1918,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     release()
     assert.equal((await left).ok, false)
     assert.deepEqual(applied, ['thinking:high', 'mode:auto'])
-    ok(true, '同一会话的 Antigravity 连接在排队期间被替换（首次拉起/重连）时仍应用思考档与权限档，离开 Antigravity 后才拒绝')
+    console.log('同一会话的 Antigravity 连接在排队期间被替换（首次拉起/重连）时仍应用思考档与权限档，离开 Antigravity 后才拒绝')
   }
 
   {
@@ -2135,7 +2135,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
           await bridge2.close()
           await secondMcp.close()
         }
-        ok(true, 'tools/list_changed 通知可穿透到 Antigravity 服务桥并保留存活的 stdio MCP 连接')
+        console.log('tools/list_changed 通知可穿透到 Antigravity 服务桥并保留存活的 stdio MCP 连接')
       } finally {
         await bridge1.close().catch(() => undefined)
         await firstMcp.close().catch(() => undefined)
@@ -2270,7 +2270,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
         assert.equal(ipcReloadCalls, 2)
         assert.equal(ipcNativeReloadCalls, 1)
         assert.equal(ipcAcpReloadCalls, 1)
-        ok(true, 'AgentController 与 capabilities-ipc 支持空闲自动刷新、发送前指纹兜底刷新及应用到当前会话')
+        console.log('AgentController 与 capabilities-ipc 支持空闲自动刷新、发送前指纹兜底刷新及应用到当前会话')
       } finally {
         await ctl.acp.close()
       }

@@ -167,8 +167,8 @@ async function runIndexTests() {
   const reopened = await index.runNameJob({ root: roots[0], query: 'marker', limit: 10, directoriesOnly: false })
   assert.ok(reopened.hits.some((hit) => hit.path === 'only0.marker'), '被淘汰的项目再次查询能重新建索引')
   index.closeAllIndexes()
-  const afterClose = await index.runGrepJob({
-    root: roots[0],
+  const grep = (root) => index.runGrepJob({
+    root,
     query: 'marker',
     mode: 'plain',
     smartCase: true,
@@ -178,7 +178,15 @@ async function runIndexTests() {
     timeBudgetMs: 5000,
     cursor: null
   })
-  assert.ok(afterClose.lines.some((line) => line.path === 'only0.marker'), '释放索引后还能重新打开')
+  const pending = roots.map(grep)
+  index.closeAllIndexes()
+  const pages = await Promise.all(pending)
+  for (const [n, page] of pages.entries()) {
+    assert.ok(page.lines.some((line) => line.path === `only${n}.marker`), '释放期间仍能完成在途搜索')
+  }
+  const concurrent = await Promise.all(roots.map(grep))
+  assert.ok(concurrent.every(page => page.lines.length > 0), '超出索引容量时并发查询不销毁正在使用的索引')
+  index.closeAllIndexes()
   for (const root of roots) rmSync(root, { recursive: true, force: true })
 }
 

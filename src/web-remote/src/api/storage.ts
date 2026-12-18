@@ -6,7 +6,6 @@ export type SidebarLayoutPref = 'grouped' | 'flat'
 const KEY_CONNECTIONS = 'inkstone.remote.connections.v1'
 const KEY_ACTIVE_ID = 'inkstone.remote.activeId.v1'
 const KEY_THEME = 'inkstone.remote.theme'
-const KEY_LANG = 'inkstone.remote.lang'
 const KEY_SIDEBAR_LAYOUT = 'inkstone.remote.sidebarLayout.v1'
 const KEY_PANE_WIDTHS = 'inkstone.remote.paneWidths.v1'
 const KEY_HALF_FOLD = 'inkstone.remote.halfFold.v1'
@@ -112,18 +111,4 @@ export function applyThemePref(pref: ThemePref): void {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
   if (pref === 'oled') document.documentElement.dataset.dark = 'oled'
   else delete document.documentElement.dataset.dark
-}
-
-export function loadLangPref(): 'zh-CN' | 'en-US' {
-  try {
-    const v = localStorage.getItem(KEY_LANG)
-    if (v === 'en-US' || v === 'zh-CN') return v
-  } catch {}
-  return typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US'
-}
-
-export function saveLangPref(lang: 'zh-CN' | 'en-US'): void {
-  try {
-    localStorage.setItem(KEY_LANG, lang)
-  } catch {}
 }

@@ -214,25 +214,30 @@ export class WorkflowService {
           } else seen = 0
         }).catch(() => undefined)
       }, this.deps.waitPollMs ?? 3000)
+      const abort = () => waiter.resolve(null)
       const waiter: FinishWaiter = {
         after,
         resolve: (run) => {
           if (settled) return
           settled = true
           clearInterval(timer)
+          signal.removeEventListener('abort', abort)
           set.delete(waiter)
           if (!set.size && this.waiters.get(id) === set) this.waiters.delete(id)
           resolveWait(run)
         }
       }
       set.add(waiter)
-      signal.addEventListener('abort', () => waiter.resolve(null), { once: true })
+      signal.addEventListener('abort', abort, { once: true })
     })
   }
 
   async list(): Promise<WorkflowRunView[]> {
     await this.ensureLoaded()
-    return [...this.records.values()].map((record) => this.viewOf(record)).sort((a, b) => a.startedAt - b.startedAt).slice(-MAX_LISTED)
+    return [...this.records.values()]
+      .sort((a, b) => a.view.startedAt - b.view.startedAt)
+      .slice(-MAX_LISTED)
+      .map((record) => this.viewOf(record))
   }
 
   async modelCall(id: string, index: number): Promise<WorkflowModelCall | null> {

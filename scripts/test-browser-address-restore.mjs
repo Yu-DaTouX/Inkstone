@@ -1,5 +1,4 @@
 import './lib/test-isolate.mjs'
-import { readFile } from 'node:fs/promises'
 import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
@@ -34,8 +33,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(committed.requested === null && committed.restored === null, '加载落到别的网址时丢掉记录')
   ok(step(empty, { loading: true, shownUrl: '' }).requested === null, '空白页加载不记录')
 
-  const pane = await readFile('src/renderer/src/features/browser/BrowserPane.tsx', 'utf8')
-  const effect = pane.slice(pane.indexOf('nextAddressMemory(memoryRef.current'), pane.indexOf('nextAddressMemory(memoryRef.current') + 400)
-  ok(!/setDirty\(true\)/.test(effect), '补回网址的副作用里不设 dirty')
-  ok(/nextAddressInput\(addressUrl, prev, dirty\)/.test(pane), '地址栏跟随「已提交网址或补回网址」')
+  const restored = m.addressShown('', memory, 'a')
+  const draft = m.nextAddressInput(restored, '', false)
+  ok(m.nextAddressInput(dead, draft, false) === dead, '恢复后的地址仍跟随下一次导航')
+  ok(m.nextAddressInput(dead, 'typing', true) === 'typing', '手动输入不被导航覆盖')
 })

@@ -8,7 +8,7 @@ import { Sheet, SheetPopup } from '../ui-coss/sheet'
 import { useTranscriptViews } from '../state/transcript-view'
 import { transcriptViewText } from '../features/session/transcript-view-text'
 import { useI18n } from '../i18n'
-import { useStore } from '../state/store'
+import { useStore, type Store } from '../state/store'
 import { useRunnerVisibility } from '../lib/use-runner-visibility'
 import { displayedSessionOf, reconcileSplit, splitColumns, useSplitView, type SplitSessionRef } from '../state/split-view'
 import { sessionViewIdentity, viewMatchesProjectedSession } from '../features/session/view-state'
@@ -69,7 +69,7 @@ import { reopenLastClosed } from '../state/right-panel-reopen'
 import { railText } from '../features/workbench/rail-text'
 import { LANE_GAP, MESSAGE_MIN_WIDTH, TILES_WIDTH_DEFAULT, TILES_WIDTH_MAX, TILES_WIDTH_MIN, TILES_WIDTH_STEP, clampTilesWidth, readTilesWidth, tilesWidthRoom, writeTilesWidth } from './tiles-width'
 import { createFrameBatch } from './frame-batch'
-import { ArtifactLibraryPage, UsagePage, scheduleIdlePreloads } from './route-pages'
+import { ArtifactLibraryPage, UsagePage } from './route-pages'
 import { TooltipProvider } from '../ui-coss/tooltip'
 import { TOOLTIP_CLOSE_DELAY_MS, TOOLTIP_OPEN_DELAY_MS } from '../ui/Tooltip'
 import './ShellV3.css'
@@ -234,17 +234,22 @@ export default function ShellV3(): ReactElement {
 
   useEffect(() => startRunSync(), [])
 
-  useEffect(() => scheduleIdlePreloads(), [])
-
-  const recentCwds = useStore((s) => {
-    const seen: string[] = []
-    for (const item of s.sessions ?? []) {
-      if (item.archivedAt || !item.cwd || seen.includes(item.cwd)) continue
-      seen.push(item.cwd)
-      if (seen.length >= 8) break
+  const selectRecentCwds = useMemo(() => {
+    let previous: Store['sessions'] | undefined
+    let result = ''
+    return ({ sessions }: Store) => {
+      if (sessions === previous) return result
+      previous = sessions
+      const seen = new Set<string>()
+      for (const item of sessions ?? []) {
+        if (!item.archivedAt && item.cwd) seen.add(item.cwd)
+        if (seen.size >= 8) break
+      }
+      result = [...seen].join('|')
+      return result
     }
-    return seen.join('|')
-  })
+  }, [])
+  const recentCwds = useStore(selectRecentCwds)
   useEffect(() => (recentCwds ? prefetchRepos(recentCwds.split('|')) : undefined), [recentCwds])
 
   useSystemPreferenceSync()

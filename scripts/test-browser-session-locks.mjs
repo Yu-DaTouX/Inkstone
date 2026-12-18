@@ -26,7 +26,26 @@ const ok = (condition, label, detail) => {
   assert.ok(condition, `${label}${detail === undefined ? '' : ` ← ${JSON.stringify(detail)}`}`)
   checks++
 }
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const nextTask = () => new Promise(resolve => setImmediate(resolve))
+function gate() {
+  const entered = Promise.withResolvers()
+  const held = Promise.withResolvers()
+  return { entered: entered.promise, release: held.resolve, hold: () => { entered.resolve(); return held.promise } }
+}
+async function timedOut(start) {
+  const { mock } = await import('node:test')
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    let result
+    void settle(start()).then(value => { result = value })
+    await nextTask()
+    assert.equal(result, undefined, '锁尚未超时时应继续等待')
+    mock.timers.tick(2000)
+    await nextTask()
+    assert.ok(result, '虚拟时钟两秒内必须结束等待')
+    return result
+  } finally { mock.timers.reset() }
+}
 const settle = async (work) => {
   try { return { value: await work } } catch (error) { return { error } }
 }
@@ -34,7 +53,7 @@ const settle = async (work) => {
 const control = new BrowserSessionControl(sharedResources)
 const observation = (tag) => ({ url: `https://${tag}.example/`, title: tag, text: tag, elements: [{ ref: 'e1', role: 'button', name: 'Go' }] })
 
-function makeBrowser({ holdMs = 150 } = {}) {
+function makeBrowser(hold = nextTask) {
   const shared = { external: false, active: new Map(), max: new Map(), log: [], downloads: [] }
   const bump = (key, delta) => {
     const next = (shared.active.get(key) ?? 0) + delta
@@ -57,7 +76,7 @@ function makeBrowser({ holdMs = 150 } = {}) {
       navigate: async () => {
         bump('all', 1); bump(sessionId, 1)
         shared.log.push(`${sessionId}:open:start`)
-        await sleep(holdMs)
+        await hold()
         shared.log.push(`${sessionId}:open:end`)
         bump('all', -1); bump(sessionId, -1)
         return { ok: true }
@@ -69,14 +88,14 @@ function makeBrowser({ holdMs = 150 } = {}) {
         const owner = control.owner(sessionId)
         control.noteDownload(sessionId, `${sessionId}.bin`)
         shared.downloads.push({ sessionId, owner })
-        await sleep(holdMs)
+        await hold()
         shared.log.push(`${sessionId}:click:end`)
         bump('all', -1); bump(sessionId, -1)
         return { ok: true, observation: observation(sessionId), receipt: { downloadStarted: control.downloadSince(sessionId, startedAt) } }
       },
       openExternalChrome: async () => {
         shared.log.push(`${sessionId}:connect:start`)
-        await sleep(20)
+        await nextTask()
         shared.external = true
         shared.log.push(`${sessionId}:connect:end`)
         return { ok: true }
@@ -143,13 +162,15 @@ function makeBrowser({ holdMs = 150 } = {}) {
 }
 
 {
-  const { shared, commands } = makeBrowser({ holdMs: 300 })
+  const block = gate()
+  const { shared, commands } = makeBrowser(block.hold)
   const a = commands('A')
   const pendingA = a.runBrowserCommand('open', { url: 'https://a.example/' })
-  await sleep(20)
+  await block.entered
   const connecting = commands('B').runBrowserCommand('connect-chrome', {})
-  await sleep(20)
+  await nextTask()
   const pendingC = commands('C').runBrowserCommand('open', { url: 'https://c.example/' })
+  block.release()
   await Promise.all([pendingA, connecting, pendingC])
   const order = shared.log
   ok(order.indexOf('B:connect:start') > order.indexOf('A:open:end'), '接入外部 Chrome 要等其他会话进行中的内置浏览器操作结束', order)
@@ -157,10 +178,12 @@ function makeBrowser({ holdMs = 150 } = {}) {
 }
 
 {
-  const { shared, commands } = makeBrowser({ holdMs: 2500 })
+  const block = gate()
+  const { shared, commands } = makeBrowser(block.hold)
   const pendingA = commands('A').runBrowserCommand('open', { url: 'https://a.example/' })
-  await sleep(20)
-  const connecting = await settle(commands('B').runBrowserCommand('connect-chrome', {}))
+  await block.entered
+  const connecting = await timedOut(() => commands('B').runBrowserCommand('connect-chrome', {}))
+  block.release()
   await pendingA
   ok(connecting.error?.code === 'waiting_resource' && !shared.external, '其他会话的内置浏览器操作迟迟不结束时，接入外部 Chrome 报 waiting_resource 且不执行', connecting.error?.code)
 }
@@ -319,27 +342,31 @@ function controller(focus) {
 }
 
 {
-  const { shared, commands } = makeBrowser({ holdMs: 300 })
+  const block = gate()
+  const { shared, commands } = makeBrowser(block.hold)
   const { host, log } = controller('U')
   const pendingA = commands('A').runBrowserCommand('open', { url: 'https://a.example/' })
-  await sleep(20)
-  const opened = await host.openExternalChromeFromUser('https://x.example/')
+  await block.entered
+  const opening = host.openExternalChromeFromUser('https://x.example/')
+  await nextTask()
+  assert.equal(log.opened, 0)
+  block.release()
+  const opened = await opening
   await pendingA
   ok(opened.ok === true && log.opened === 1 && shared.log.includes('A:open:end'), '界面接入外部 Chrome 等进行中的内置操作结束后再执行', shared.log)
 }
 
 {
-  const { commands } = makeBrowser({ holdMs: 5000 })
+  const block = gate()
+  const { commands } = makeBrowser(block.hold)
   const { host, log } = controller('U')
   const pendingA = commands('A').runBrowserCommand('open', { url: 'https://a.example/' })
-  await sleep(20)
-  const started = Date.now()
-  const opened = await host.openExternalChromeFromUser('https://x.example/')
-  const waited = Date.now() - started
-  const closed = await host.closeExternalChromeFromUser()
+  await block.entered
+  const { value: opened } = await timedOut(() => host.openExternalChromeFromUser('https://x.example/'))
+  const { value: closed } = await timedOut(() => host.closeExternalChromeFromUser())
+  block.release()
   await pendingA
   ok(opened.ok === false && opened.code === 'waiting_resource' && /Chrome/.test(opened.error) && log.opened === 0, '界面接入等不到时返回明确提示且不执行', opened)
-  ok(waited < 4000, '界面接入最多等几秒就给结果', waited)
   ok(log.closed === 0 && log.errors.length === 1 && /Chrome/.test(log.errors[0]) && Array.isArray(closed.tabs), '界面断开等不到时弹出明确提示并返回当前状态', log.errors)
 }
 

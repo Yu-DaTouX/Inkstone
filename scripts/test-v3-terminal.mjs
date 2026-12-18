@@ -530,12 +530,13 @@ async function runTerminalLifecycle() {
     await until(() => h.controller.getState().phase === 'ready')
     const starts = h.calls.start.length
     const attaches = h.calls.attach.length
+    const available = h.calls.available
 
     h.controller.setOwner(owner({ key: 'key-B', sessionId: 's2', cwd: '/w/B' }), false)
     await flush()
     assert.equal(h.calls.start.length, starts, '隐藏切 B 不 start')
     assert.equal(h.calls.attach.length, attaches, '隐藏切 B 不 attach')
-    assert.equal(h.calls.available, h.calls.available, '隐藏切 B 不额外查询能力')
+    assert.equal(h.calls.available, available, '隐藏切 B 不额外查询能力')
 
     h.controller.setVisible(true)
     await until(() => h.calls.attach.length === attaches + 1)

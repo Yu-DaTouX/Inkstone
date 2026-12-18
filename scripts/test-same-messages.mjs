@@ -40,7 +40,8 @@ export async function runSameMessagesTests(ok, { reuseIfSame }) {
 
   const sparse = [{ id: 'm0', extra: undefined }]
   ok(reuseIfSame(sparse, [{ id: 'm0', extra: undefined }]) === sparse, 'undefined 字段视为相同')
-  ok(reuseIfSame([{ id: 'm0' }], [{ id: 'm0', extra: 1 }]) !== undefined, '多出字段 → 不崩溃')
+  const extended = [{ id: 'm0', extra: 1 }]
+  ok(reuseIfSame([{ id: 'm0' }], extended)[0] === extended[0], '多出字段 → 保留新消息')
   ok(reuseIfSame(prev, prev) === prev, '同一引用直接返回')
 }
 

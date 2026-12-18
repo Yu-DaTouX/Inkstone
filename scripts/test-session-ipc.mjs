@@ -39,7 +39,8 @@ await writeFile(
   [
     `export { registerSessionIpc } from '${sourceOf('../src/main/ipc/session-ipc.ts')}'`,
     `export { sessionActionAgent } from '${sourceOf('../src/main/ipc/session-action-target.ts')}'`,
-    `export { configureRemoteHost } from '${sourceOf('../src/main/remote-host.ts')}'`
+    `export { setSessionBrowserCloser } from '${sourceOf('../src/main/session-browser-cleanup.ts')}'`,
+    `export { configureRemoteHost, remoteSetSessionFlag } from '${sourceOf('../src/main/remote-host.ts')}'`
   ].join('\n')
 )
 await bundleTest({
@@ -50,7 +51,7 @@ await bundleTest({
 })
 
 try {
-  const { registerSessionIpc, configureRemoteHost, sessionActionAgent } = await import(pathToFileURL(outfile).href)
+  const { registerSessionIpc, configureRemoteHost, sessionActionAgent, remoteSetSessionFlag, setSessionBrowserCloser } = await import(pathToFileURL(outfile).href)
   await writeSession('old-1.jsonl', { id: 'old-1', timestamp: new Date(old).toISOString(), cwd: 'C:/layout-cwd' })
   await Promise.all(Array.from({ length: 205 }, async (_, index) => {
     const file = await writeSession(`recent-${index}.jsonl`, { id: `recent-${index}`, timestamp: new Date().toISOString(), cwd: 'C:/layout-cwd' })
@@ -73,6 +74,8 @@ try {
     sessionChains
   }
   configureRemoteHost({ ...host, win: () => null, remoteAccess: () => null })
+  const closed = []
+  setSessionBrowserCloser(async (id) => { closed.push(id) })
   const handlers = new Map()
   registerSessionIpc({ handle: (channel, fn) => handlers.set(channel, fn), rawHandle: (channel, fn) => handlers.set(channel, (...args) => fn({ sender: { id: 1 } }, ...args)) }, host)
 
@@ -90,7 +93,7 @@ try {
   const deadline = Date.now() + 5000
   while (Date.now() < deadline) {
     const entry = await entryOf('old-1')
-    if (entry?.archivedAt) break
+    if (entry?.archivedAt && closed.includes('old-1')) break
     await new Promise((resolve) => setTimeout(resolve, 25))
   }
   await check('启动后自动归档一次', async () => {
@@ -101,6 +104,19 @@ try {
   await check('最新 205 个会话不会挡住更老的到期会话，近期会话保持未归档', async () => {
     assert.ok((await entryOf('old-1'))?.archivedAt)
     assert.equal((await entryOf('recent-0'))?.archivedAt, undefined)
+  })
+
+  await check('自动、本地和远程归档清理标签，取消归档和忙碌会话不清理', async () => {
+    assert.deepEqual(closed, ['old-1'])
+    const archive = handlers.get('yan:setSessionArchived')
+    assert.equal((await archive('recent-1', true)).ok, true)
+    assert.equal((await archive('recent-1', false)).ok, true)
+    assert.equal((await remoteSetSessionFlag('recent-2', { archived: true })).ok, true)
+    const runners = host.runners
+    host.runners = () => ({ sessionHasPendingWork: () => true })
+    try { assert.equal((await archive('recent-3', true)).ok, true) } finally { host.runners = runners }
+    assert.deepEqual(closed, ['old-1', 'recent-1', 'recent-2'])
+    setSessionBrowserCloser(null)
   })
 
   await writeSession('old-2.jsonl', { id: 'old-2', timestamp: new Date(old).toISOString(), cwd: 'C:/layout-cwd' })

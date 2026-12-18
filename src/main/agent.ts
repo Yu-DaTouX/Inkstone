@@ -1909,13 +1909,19 @@ export class AgentController extends EventEmitter {
 
   async capabilitySettingsSnapshot() {
     const commands = await this.rawCommands()
-    const samePath = (a: string, b: string) => resolve(a).toLowerCase() === resolve(b).toLowerCase()
+    const pathKey = (path: string) => resolve(path).toLowerCase()
+    const bundled = new Set(this.bundledSkills.map(pathKey))
     const acquiredUser = await acquiredUserSkillNames(YAN_DIR)
     const managed = await listManagedSkills().catch(() => [] as ManagedSkillEntry[])
-    const managedView = (location: string) => {
+    const byPath = new Map<string, ManagedSkillEntry>()
+    for (const entry of managed) {
+      const key = pathKey(entry.location)
+      if (!byPath.has(key)) byPath.set(key, entry)
+    }
+    const managedView = (location: string, key: string) => {
       const owner = managedSkillOf(location)
       if (!owner) return null
-      const entry = managed.find((item) => samePath(item.location, location))
+      const entry = byPath.get(key)
       return {
         origin: owner.scope === 'yan' ? 'user' as const : 'pi' as const,
         enabled: entry?.enabled ?? true,
@@ -1923,20 +1929,25 @@ export class AgentController extends EventEmitter {
         ...(owner.scope === 'yan' && acquiredUser.has(owner.dirName) ? { acquired: true } : {})
       }
     }
+    const loadedPaths = new Set<string>()
     const loadedSkills = skillsFromCommands(commands).map(({ capability, location }) => {
-      const owned = this.bundledSkills.some((path) => samePath(path, location)) ? null : managedView(location)
+      const key = pathKey(location)
+      loadedPaths.add(key)
+      const isBundled = bundled.has(key)
+      const owned = isBundled ? null : managedView(location, key)
       return {
         id: capability.id,
         title: capability.title,
         description: capability.description,
         location,
-        ...(owned ?? { origin: this.bundledSkills.some((path) => samePath(path, location)) ? 'bundled' as const : 'other' as const })
+        ...(owned ?? { origin: isBundled ? 'bundled' as const : 'other' as const })
       }
     })
     const unloadedSkills = managed
-      .filter((entry) => !loadedSkills.some((skill) => samePath(skill.location, entry.location)))
       .flatMap((entry) => {
-        const owned = managedView(entry.location)
+        const key = pathKey(entry.location)
+        if (loadedPaths.has(key)) return []
+        const owned = managedView(entry.location, key)
         return owned
           ? [{ id: `${owned.manage.scope}:${owned.manage.dir}`, title: entry.name, description: entry.description, location: entry.location, ...owned }]
           : []

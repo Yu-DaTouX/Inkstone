@@ -1,4 +1,5 @@
 import './lib/stdio-guard.mjs'
+import { probeResult } from './lib/live-result.mjs'
 import { defaultLiveCases, localProviderCases, validateSyntheticSelection, syntheticEnvironment } from './lib/live-synthetic-isolation.mjs'
 import { spawn, execFileSync } from 'node:child_process'
 import vm from 'node:vm'
@@ -2443,19 +2444,7 @@ function runProbe(
         return
       }
 
-      const body = m[1]
-      const combined = [body, driven?.text].filter(Boolean).join('\n')
-      const crashed = /探针出错|探针异常|probe threw/i.test(combined)
-      const bad = /✗/.test(combined) || crashed
-      resolvePromise({
-        ok: !bad && code === 0 && (driven?.ok ?? true),
-        text: combined + '\n',
-        hint: bad
-          ? crashed && !/✗/.test(combined)
-            ? '探针在断言前就抛错了（不算通过）'
-            : '输出里有 ✗ 的行'
-          : undefined
-      })
+      resolvePromise(probeResult(m[1], code, driven))
     })
   })
 }
@@ -2469,7 +2458,7 @@ async function main() {
   if (skippedDownloads.length) {
     console.log(`跳过需要联网下载的场景：${skippedDownloads.join(', ')}（设置 YAN_REAL_GIT_DOWNLOAD=1 才会真的下载）`)
     names = names.filter((n) => !skippedDownloads.includes(n))
-    if (!names.length) process.exit(0)
+    if (!names.length) throw new Error('请求的场景均被跳过')
   }
 
   for (const n of names) {

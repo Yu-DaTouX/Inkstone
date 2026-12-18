@@ -328,7 +328,11 @@ export class RunRegistry {
       applySignalToEntry(entry, { type: 'title', title: ctx.title }, now)
       changed = true
     }
-    if (ctx.model && JSON.stringify(ctx.model) !== JSON.stringify(entry.state.model)) {
+    const previous = entry.state.model
+    if (ctx.model && ctx.model !== previous && (
+      !previous || ctx.model.id !== previous.id || ctx.model.provider !== previous.provider ||
+      ctx.model.label !== previous.label || ctx.model.thinking !== previous.thinking
+    )) {
       applySignalToEntry(entry, { type: 'model', model: ctx.model }, now)
       changed = true
     }

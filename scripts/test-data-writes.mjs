@@ -48,16 +48,19 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const yanDir = process.env.YAN_DATA_DIR
     const recordFile = join(yanDir, 'compaction-lines.json')
     const settingsFile = join(piDir, 'settings.json')
-    const model = [{ provider: 'p', id: 'm', contextWindow: 200_000 }]
     await mkdir(piDir, { recursive: true })
     await mkdir(yanDir, { recursive: true })
-    await writeFile(settingsFile, JSON.stringify({ theme: 'dark' }), 'utf8')
-    await lines.syncNativeCompactionLines(model, 100_000)
-    ok(JSON.parse(await readFile(recordFile, 'utf8'))['p/m'] === 100_000 && JSON.parse(await readFile(settingsFile, 'utf8')).compaction.modelOverrides['p/m'].reserveTokens === 100_000, '首次同步写出压缩线，并记下哪些项是砚写的')
+    const overrides = { 'p/m': { reserveTokens: 100_000 }, 'p/user': { reserveTokens: 42 } }
+    await writeFile(settingsFile, JSON.stringify({ theme: 'dark', compaction: { modelOverrides: overrides } }))
+    await writeFile(recordFile, JSON.stringify({ 'p/m': 100_000, 'p/user': 80_000 }))
+    await lines.clearOwnedNativeCompactionLines()
+    const migrated = JSON.parse(await readFile(settingsFile, 'utf8'))
+    ok(!migrated.compaction.modelOverrides['p/m'] && migrated.compaction.modelOverrides['p/user'].reserveTokens === 42 && migrated.theme === 'dark', '只移除旧版写入且未被用户改动的覆盖项')
+    ok((await readFile(recordFile, 'utf8')).trim() === '{}', '清理完成后清空归属记录')
 
     const garbage = '{ not json ::: 里面可能有记录'
     await writeFile(recordFile, garbage, 'utf8')
-    await lines.syncNativeCompactionLines(model, 80_000)
+    await lines.clearOwnedNativeCompactionLines()
     const copies = []
     for (const name of (await readdir(yanDir)).filter((entry) => entry.startsWith('compaction-lines.json.corrupt-'))) {
       if ((await readFile(join(yanDir, name), 'utf8')) === garbage) copies.push(name)
@@ -65,7 +68,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(copies.length === 1, '记录文件损坏：先备份成 .corrupt-<时间>，原文不变')
 
     await writeFile(recordFile, '[1,2,3]', 'utf8')
-    const refused = await rejection(() => lines.syncNativeCompactionLines(model, 60_000))
+    const refused = await rejection(() => lines.clearOwnedNativeCompactionLines())
     ok(refused && (await readFile(recordFile, 'utf8')) === '[1,2,3]', '记录文件结构不对：拒绝覆盖，原文件保持原样', String(refused?.message))
     ok((await readdir(yanDir)).every((name) => !name.endsWith('.tmp')), '没有遗留 .tmp')
 
@@ -75,9 +78,9 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const realWarn = console.warn
     console.warn = (...args) => { warns.push(args.map(String).join(' ')) }
     try {
-      await lines.syncNativeCompactionLines(model, 80_000)
-      await lines.syncNativeCompactionLines(model, 80_000)
-      await lines.syncNativeCompactionLines(model, 80_000)
+      await lines.clearOwnedNativeCompactionLines()
+      await lines.clearOwnedNativeCompactionLines()
+      await lines.clearOwnedNativeCompactionLines()
     } finally {
       console.warn = realWarn
     }
@@ -85,7 +88,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     for (const name of (await readdir(yanDir)).filter((entry) => entry.startsWith('compaction-lines.json.corrupt-'))) {
       if ((await readFile(join(yanDir, name), 'utf8')) === '{ broken-again') again.push(name)
     }
-    ok(again.length === 1, '记录文件损坏且设置没变化：只备份一份，连续同步不再重复备份', String(again.length))
+    ok(again.length === 1, '记录文件损坏且设置没变化：只备份一份，连续清理不再重复备份', String(again.length))
     ok(JSON.stringify(JSON.parse(await readFile(recordFile, 'utf8'))) === '{}', '备份后立即写回一份空文档')
     ok(warns.length === 1 && warns[0].includes('lost') && warns[0].includes('left as they are'), '说明 owned 丢失后只记日志（一次）', warns.join(' | '))
     ok((await readFile(settingsFile, 'utf8')) === settingsBefore, '不猜测、不删除 settings.json 里已有的覆盖项')

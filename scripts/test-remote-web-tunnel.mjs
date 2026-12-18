@@ -1,4 +1,5 @@
 import './lib/test-isolate.mjs'
+import assert from 'node:assert/strict'
 import { createECDH, randomBytes } from 'node:crypto'
 import { importTestBundle } from './lib/test-bundle.mjs'
 import { withTestDir } from './lib/test-env.mjs'
@@ -61,13 +62,35 @@ await runSuite(import.meta.url, async (ok) => {
       stdin: {
         contents: `
           export * from './src/web-remote/src/api/tunnel'
-          export { pairViaPayload, RemoteClient, RemoteEventStream } from './src/web-remote/src/api/client'
+          export { readForSync, RemoteRefresh } from './src/web-remote/src/api/refresh'
+          export { pairViaPayload, RemoteClient, RemoteHttpError, RemoteEventStream } from './src/web-remote/src/api/client'
         `,
         resolveDir: process.cwd(),
         loader: 'ts'
       },
       alias: { '@shared': `${process.cwd()}/src/shared` }
     })
+
+    let reads = 0
+    const recovered = await W.readForSync(async () => {
+      if (!reads++) throw new W.RemoteHttpError(0, 'disconnected')
+      return 'snapshot'
+    }, () => true)
+    ok(recovered === 'snapshot' && reads === 2, '重同步仅在传输失败时补读一次')
+    const sync = new W.RemoteRefresh()
+    const stale = sync.beginHistory('s1')
+    const snapshot = sync.beginSnapshot()
+    const finish = sync.beginHistory('s1')
+    sync.accept({ channel: 'msg-update', seq: 1 }, 's1')
+    sync.accept({ channel: 'session-title', seq: 2 }, 's1')
+    sync.accept({ channel: 'msg-update', seq: 3 }, 's2')
+    sync.accept({ channel: 'msg-update', seq: 4 }, 's1')
+    ok(stale() === null && snapshot().map(e => e.seq).join() === '2', '丢弃过期响应，快照只重放列表事件')
+    ok(finish(1).map(e => e.seq).join() === '4', '历史只重放游标后的本会话增量')
+    ok(!sync.accept({ channel: 'msg-update', seq: 1 }, 's1'), '迟到的已包含增量不重复追加')
+    const old = sync.beginSnapshot()
+    sync.reset()
+    ok(old() === null && sync.accept({ channel: 'msg-update', seq: 1 }, 's1'), '重连后作废旧快照并清空游标')
 
     await withTestDir('inkstone-web-tunnel-', async (dataDir) => {
       const devices = new D.RemoteDeviceStore(dataDir)
@@ -116,6 +139,32 @@ await runSuite(import.meta.url, async (ok) => {
         await client.send('s1', '帮我跑单测')
         ok(sentMessages.some((m) => m.action === 'send' && m.text === '帮我跑单测'), '经加密隧道发送消息')
 
+        const tunnel = W.RelayTunnel.for(conn.relay)
+        const request = tunnel.request.bind(tunnel)
+        const loseReceipt = () => {
+          tunnel.request = async (...args) => {
+            await request(...args)
+            tunnel.request = request
+            throw new Error('lost response')
+          }
+        }
+        const before = sentMessages.length
+        const unavailable = { name: 'RemoteHttpError', status: 0 }
+        loseReceipt()
+        await assert.rejects(client.send('s1', '重试同一条'), unavailable)
+        await client.send('s1', '重试同一条')
+        ok(sentMessages.length === before + 1, '已执行但回执丢失时，重试不重复发送')
+        await client.send('s1', '重试同一条')
+        ok(sentMessages.length === before + 2, '收到成功回执后再次发送相同内容属于新请求')
+        loseReceipt()
+        await assert.rejects(client.newSession(), unavailable)
+        await client.newSession()
+        ok(sentMessages.length === before + 3, '创建会话丢失回执后重试不重复创建')
+
+        loseReceipt()
+        await assert.rejects(client.send('s1', '第一稿'), unavailable)
+        await client.send('s1', '第二稿')
+        ok(sentMessages.length === before + 5 && sentMessages.at(-1).text === '第二稿', '丢失回执后更改草稿必须换键')
         const vapidKey = await client.pushVapidKey()
         ok(Buffer.from(vapidKey, 'base64url').length === 65, '经加密隧道获取本机 VAPID 公钥')
 

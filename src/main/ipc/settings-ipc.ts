@@ -4,7 +4,6 @@ import { isAbsolute } from 'node:path'
 import type { IpcRegistrar } from './registrar'
 import type { AgentController } from '../agent'
 import type { RunnerRegistry } from '../runners'
-import type { LineModel } from '../native-compaction-line'
 import type { MainPush } from '../../shared/ipc'
 import { pick } from '../../shared/ui-lang'
 import { getSettings, patchSettings, updateSettings, validateRendererSettingsPatch } from '../settings'
@@ -31,7 +30,7 @@ export interface SettingsIpcDeps {
   setTrayLanguage(lang: Settings['lang']): void
   refreshTrayMenu(): void
   setResponseDetail(detail: Settings['responseDetail']): void
-  syncCompactionLines(models: LineModel[]): Promise<void>
+  syncCompactionLines(): Promise<void>
   syncProviderConfig?(): Promise<void>
   syncKeepAwake(working: boolean): Promise<void>
   setBrowserZoom?(factor: number): void
@@ -132,7 +131,7 @@ export function registerSettingsIpc(ipc: IpcRegistrar, deps: SettingsIpcDeps): v
       })
     }
     if (patch.responseDetail !== undefined) deps.setResponseDetail(next.responseDetail)
-    if ('autoCompactTokens' in patch) void syncCompactionLines([])
+    if ('autoCompactTokens' in patch) void syncCompactionLines()
     if ('fastMode' in patch || 'thinkingDisplay' in patch || 'nativeWebSearch' in patch) void deps.syncProviderConfig?.()
     if ('browserZoom' in patch) deps.setBrowserZoom?.(next.browserZoom ?? 1)
     if ('keepAwakeWhileWorking' in patch || 'keepAwakeOnBattery' in patch) void syncKeepAwake((deps.runners()?.statuses() ?? []).some((r) => r.running))

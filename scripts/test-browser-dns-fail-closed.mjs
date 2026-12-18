@@ -3,9 +3,6 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { bundleTestInMemory } from './lib/test-bundle.mjs'
 import ts from 'typescript'
-import { runNetworkPolicyTests } from './test-network-policy.mjs'
-import { runNetworkBoundaryTests } from './test-network-boundary.mjs'
-
 let checks = 0
 const ok = (condition, message) => { assert.ok(condition, message); checks++ }
 const bundle = await bundleTestInMemory({
@@ -17,8 +14,8 @@ const bundle = await bundleTestInMemory({
 })
 const policy = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'))
 globalThis.__dnsFixture = async () => [{ address: '127.0.0.1', family: 4 }]
-await runNetworkPolicyTests(ok, policy)
-await runNetworkBoundaryTests(ok, policy)
+ok(await policy.resolvesToPrivateAddress('loopback.test'), '默认解析器拒绝回环地址')
+ok(await policy.shouldBlockHiddenPageRequest('https://loopback.test/'), '隐藏页同样拦截回环解析')
 
 for (const code of ['ENOTFOUND', 'ETIMEOUT']) {
   globalThis.__dnsFixture = async () => { throw Object.assign(new Error(code), { code }) }

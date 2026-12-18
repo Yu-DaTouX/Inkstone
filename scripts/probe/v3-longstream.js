@@ -7,8 +7,8 @@
   const store = window.__yanStore
   if (!check(await until(() => q('composer-input') && store?.getState().settings), '隔离渲染器已就绪')) return out.join('\n')
 
-  const { session, messages } = store.getState()
-  const original = { session, messages }
+  const { session, messages, applyPush, runTail } = store.getState()
+  const original = { session, messages, applyPush, runTail }
   const stamp = Date.now()
   const MARK = `寻址标记${stamp.toString(36)}`
   // 38 问 38 答 = 76 轮，低于虚拟列表阈值（80 轮 / 200 条），走全量渲染路径
@@ -42,20 +42,24 @@
     }
     return list
   }
-  const probeSession = { ...session, sessionId: session?.sessionId || 'longstream-probe', isAgentRunning: true, isStreaming: true }
+  const probeSession = { ...session, sessionId: 'longstream-probe', isAgentRunning: true, isStreaming: true }
   const box = () => document.querySelector('.v3-stream')
   const turns = () => [...document.querySelectorAll('.v3-stream-inner > .v3-msg')]
-  const push = (m) => store.getState().applyPush(m)
+  const push = applyPush
+  const describe = () => {
+    const current = store.getState()
+    return `消息 ${current.messages.length}，轮次 ${turns().length}，虚拟行 ${document.querySelectorAll('.v3-stream-row').length}，容器 ${!!box()}，当前夹具 ${current.messages[0]?.id?.startsWith('ls-') ?? false}`
+  }
   const off = document.createElement('style')
   off.textContent = '.v3-stream-inner > .v3-msg { content-visibility: visible !important; }'
 
   const load = async (tag) => {
     store.setState({ session: probeSession, messages: history(tag) })
-    const ready = await until(() => turns().length >= PAIRS * 2 && !!box())
+    const ready = await until(() => turns().length >= PAIRS * 2 && turns()[0]?.dataset.turnId === `ls-${tag}-u0` && !!box())
+    if (!ready) throw new Error(`${tag} 长会话加载失败：${describe()}`)
     await frames(4)
     box().scrollTop = box().scrollHeight
     await frames(10)
-    return ready
   }
 
   // 每 16ms 推一段增量，统计主线程空闲（requestIdleCallback 给出的空闲时长）与帧间隔
@@ -81,6 +85,11 @@
     clearInterval(timer)
     alive = false
     const wall = performance.now() - start
+    await frames(2)
+    const tailMessage = store.getState().messages.at(-1)
+    if (tailMessage?.id !== id || !tailMessage.text || turns().length < PAIRS * 2) {
+      throw new Error(`${tag} 流式夹具未保持到采样结束：${describe()}，尾消息匹配 ${tailMessage?.id === id}`)
+    }
     gaps.sort((a, b) => a - b)
     return {
       busy: Math.max(0, Math.min(100, 100 * (1 - idle / wall))),
@@ -93,7 +102,11 @@
   const fmt = (r) => `主线程忙 ${r.busy.toFixed(0)}%，帧 ${r.frames}，卡顿帧(>50ms) ${r.janky}，p95 帧间隔 ${r.p95.toFixed(1)}ms，推送 ${r.sent} 段`
 
   try {
-    check(await load('warm'), `灌入 ${PAIRS * 2} 轮长会话`)
+    // The desktop's idle runner can publish an empty snapshot mid-sample. Only the fixture owns this stream.
+    const hostView = new Set(['runners', 'state', 'sync', 'sync-delta', 'msg-add', 'msg-update', 'turn-settled'])
+    store.setState({ applyPush: (message) => { if (!hostView.has(message.ch)) applyPush(message) } })
+    await load('warm')
+    check(turns().length >= PAIRS * 2, `灌入 ${PAIRS * 2} 轮长会话`)
     check(!document.querySelector('.v3-stream-row'), '未进入虚拟列表（走全量渲染路径）')
     await stream('warm', 1000)
 

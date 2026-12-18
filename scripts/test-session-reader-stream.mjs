@@ -283,6 +283,10 @@ try {
   await writeFile(toolFile, head('nested') + line({ type: 'message', id: 'tool', message: {
     role: 'assistant', content: [{ type: 'toolCall', id: 't', name: 'fixture', arguments: { nested: [{ text: '保留' }] } }]
   } }))
+  const frozen = await readSessionMessages(toolFile)
+  const readOnlyChain = await mod.readChainMessages(toolFile, null, { readOnly: async (_file, messages) => messages })
+  assert.equal(readOnlyChain.messages[0].toolCalls, frozen.messages[0].toolCalls, '只读路径共享冻结的工具参数')
+  assert.ok(Object.isFrozen(readOnlyChain.messages[0].toolCalls))
   const chain = await mod.readChainMessages(toolFile, null)
   chain.messages[0].toolCalls[0].args.nested[0].text = 'changed'
   assert.equal((await readSessionMessages(toolFile)).messages[0].toolCalls[0].args.nested[0].text, '保留')

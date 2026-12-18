@@ -77,11 +77,15 @@ export interface GrepPage {
 interface IndexEntry {
   finder: FileFinder
   git: boolean
-  usedAt: number
 }
 
-const entries = new Map<string, IndexEntry>()
-const opening = new Map<string, Promise<IndexEntry>>()
+interface IndexSlot {
+  ready: Promise<IndexEntry>
+  users: number
+}
+
+// Map order tracks last acquisition. Pin the slot before awaiting even the first open.
+const entries = new Map<string, IndexSlot>()
 
 function normalizeRoot(path: string): string {
   const slashed = path.replace(/\\/g, '/').replace(/\/+$/, '')
@@ -96,19 +100,12 @@ function destroyEntry(entry: IndexEntry): void {
 }
 
 function evictOverflow(): void {
-  while (entries.size > MAX_INDEXES) {
-    let oldestKey = ''
-    let oldestUsed = Number.POSITIVE_INFINITY
-    for (const [key, entry] of entries) {
-      if (entry.usedAt < oldestUsed) {
-        oldestUsed = entry.usedAt
-        oldestKey = key
-      }
-    }
-    const victim = entries.get(oldestKey)
-    if (!victim) return
-    entries.delete(oldestKey)
-    destroyEntry(victim)
+  if (entries.size <= MAX_INDEXES) return
+  for (const [root, slot] of entries) {
+    if (slot.users) continue
+    entries.delete(root)
+    void slot.ready.then(destroyEntry)
+    if (entries.size <= MAX_INDEXES) break
   }
 }
 
@@ -132,31 +129,24 @@ async function open(root: string): Promise<IndexEntry> {
     throw new Error(pick('索引超时', 'Indexing timed out'))
   }
   const health = finder.healthCheck(root)
-  return { finder, git: health.ok && health.value.git.repositoryFound, usedAt: Date.now() }
+  return { finder, git: health.ok && health.value.git.repositoryFound }
 }
 
-async function indexFor(root: string): Promise<IndexEntry> {
-  const existing = entries.get(root)
-  if (existing) {
-    existing.usedAt = Date.now()
-    return existing
+async function withIndex<T>(root: string, run: (entry: IndexEntry) => T | Promise<T>): Promise<T> {
+  const slot = entries.get(root) ?? { ready: open(root), users: 0 }
+  entries.delete(root)
+  entries.set(root, slot)
+  slot.users++
+  let entry: IndexEntry | undefined
+  try {
+    entry = await slot.ready
+    return await run(entry)
+  } finally {
+    slot.users--
+    if (!entry && entries.get(root) === slot) entries.delete(root)
+    if (entry && !slot.users && entries.get(root) !== slot) destroyEntry(entry)
+    evictOverflow()
   }
-  const inflight = opening.get(root)
-  if (inflight) return inflight
-  const task = open(root).then(
-    (entry) => {
-      opening.delete(root)
-      entries.set(root, entry)
-      evictOverflow()
-      return entry
-    },
-    (error: unknown) => {
-      opening.delete(root)
-      throw error
-    }
-  )
-  opening.set(root, task)
-  return task
 }
 
 function trimParentDirectories(path: string): string {
@@ -164,48 +154,50 @@ function trimParentDirectories(path: string): string {
 }
 
 export async function runNameJob(job: NameJob): Promise<NamePage> {
-  const entry = await indexFor(job.root)
-  if (job.directoriesOnly) {
-    const found = entry.finder.directorySearch(job.query, { pageSize: job.limit })
+  return withIndex(job.root, (entry) => {
+    if (job.directoriesOnly) {
+      const found = entry.finder.directorySearch(job.query, { pageSize: job.limit })
+      if (!found.ok) throw new Error(found.error)
+      const hits = found.value.items
+        .map((item) => trimParentDirectories(item.relativePath))
+        .filter((path) => path.length > 0)
+        .map((path) => ({ path, directory: true }))
+      return { hits, totalMatched: found.value.totalMatched, totalFiles: found.value.totalDirs, git: entry.git }
+    }
+    const found = entry.finder.fileSearch(job.query, { pageSize: job.limit })
     if (!found.ok) throw new Error(found.error)
-    const hits = found.value.items
-      .map((item) => trimParentDirectories(item.relativePath))
-      .filter((path) => path.length > 0)
-      .map((path) => ({ path, directory: true }))
-    return { hits, totalMatched: found.value.totalMatched, totalFiles: found.value.totalDirs, git: entry.git }
-  }
-  const found = entry.finder.fileSearch(job.query, { pageSize: job.limit })
-  if (!found.ok) throw new Error(found.error)
-  const hits = found.value.items.map((item) => ({ path: item.relativePath, directory: false }))
-  return { hits, totalMatched: found.value.totalMatched, totalFiles: found.value.totalFiles, git: entry.git }
+    const hits = found.value.items.map((item) => ({ path: item.relativePath, directory: false }))
+    return { hits, totalMatched: found.value.totalMatched, totalFiles: found.value.totalFiles, git: entry.git }
+  })
 }
 
 export async function runGrepJob(job: GrepJob): Promise<GrepPage> {
-  const entry = await indexFor(job.root)
-  await entry.finder.waitForIndexReady(OPEN_TIMEOUT_MS)
-  const found = entry.finder.grep(job.query, {
-    mode: job.mode,
-    smartCase: job.smartCase,
-    maxFileSize: job.maxFileSize,
-    pageSize: job.pageSize,
-    maxMatchesPerFile: job.maxMatchesPerFile,
-    timeBudgetMs: job.timeBudgetMs,
-    enforceTimeBudget: true,
-    cursor: job.cursor
+  return withIndex(job.root, async (entry) => {
+    await entry.finder.waitForIndexReady(OPEN_TIMEOUT_MS)
+    const found = entry.finder.grep(job.query, {
+      mode: job.mode,
+      smartCase: job.smartCase,
+      maxFileSize: job.maxFileSize,
+      pageSize: job.pageSize,
+      maxMatchesPerFile: job.maxMatchesPerFile,
+      timeBudgetMs: job.timeBudgetMs,
+      enforceTimeBudget: true,
+      cursor: job.cursor
+    })
+    if (!found.ok) throw new Error(found.error)
+    const page = found.value
+    return {
+      lines: page.items.map((item) => ({ path: item.relativePath, line: item.lineNumber, text: item.lineContent })),
+      filesSearched: page.totalFilesSearched,
+      totalFiles: page.totalFiles,
+      filteredFiles: page.filteredFileCount,
+      nextCursor: page.nextCursor,
+      ...(page.regexFallbackError ? { regexFallback: page.regexFallbackError } : {})
+    }
   })
-  if (!found.ok) throw new Error(found.error)
-  const page = found.value
-  return {
-    lines: page.items.map((item) => ({ path: item.relativePath, line: item.lineNumber, text: item.lineContent })),
-    filesSearched: page.totalFilesSearched,
-    totalFiles: page.totalFiles,
-    filteredFiles: page.filteredFileCount,
-    nextCursor: page.nextCursor,
-    ...(page.regexFallbackError ? { regexFallback: page.regexFallbackError } : {})
-  }
 }
 
 export function closeAllIndexes(): void {
-  for (const entry of entries.values()) destroyEntry(entry)
+  for (const slot of entries.values()) if (!slot.users) void slot.ready.then(destroyEntry)
   entries.clear()
 }

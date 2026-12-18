@@ -110,9 +110,11 @@ try {
   assert.equal(history.data.messages.length, 0, '未落盘会话没有历史消息')
 
   agent.live = { id: 's7', role: 'assistant', text: '正在生成的半段回复', timestamp: 3, thinkingLive: true }
-  const streaming = await host.remoteHistory('pending-2', 10)
+  const streaming = await host.remoteHistory('pending-2', 10, undefined, () => 41)
+  assert.equal(streaming.data.messageSeq, 41, '尾页附带实时消息序号')
   assert.deepEqual(streaming.data.messages.map((m) => [m.id, m.text]), [['s7', '正在生成的半段回复']], '运行中的回复追加在历史末尾，手机端能实时看到')
-  const older = await host.remoteHistory('pending-2', 10, 's7')
+  const older = await host.remoteHistory('pending-2', 10, 's7', () => 42)
+  assert.equal(older.data?.messageSeq, undefined, '旧页不能推进实时游标')
   assert.equal(older.data?.messages?.some((m) => m.id === 's7') ?? false, false, '往前翻页不带运行中的回复')
   agent.live = null
 

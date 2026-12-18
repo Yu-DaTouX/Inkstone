@@ -41,7 +41,7 @@ export async function historyFiles(headFile: string, chains: SessionChainStore |
 export async function readChainMessages(
   headFile: string,
   chains: SessionChainStore | null | undefined,
-  hydrate?: HistorySegmentHydrator,
+  hydrate?: HistorySegmentHydrator | { readOnly: HistorySegmentHydrator },
   localizeImage?: HistoryImageLocalizer,
   fullText?: boolean,
   leafId?: string | null
@@ -49,10 +49,11 @@ export async function readChainMessages(
   const readOne = async (file: string, selectedLeaf?: string | null): Promise<ReadResult | null> => {
     const result = await readSessionMessages(file, { localizeImage, fullText, leafId: selectedLeaf }).catch(() => null)
     if (!result) return null
-    const isolated = fullText || selectedLeaf !== undefined ? result.messages : mutableMessages(result.messages)
-    let messages = hydrate
-      ? await hydrate(file, isolated).catch(() => isolated)
-      : isolated
+    // Legacy hydrators and callers may mutate nested tool arguments. Only opt-in readers share snapshots.
+    const shared = typeof hydrate === 'object'
+    const prepare = shared ? hydrate.readOnly : hydrate
+    const input = shared || fullText || selectedLeaf !== undefined ? result.messages : mutableMessages(result.messages)
+    let messages = prepare ? await prepare(file, input).catch(() => input) : input
     if (result.sourceCwd) {
       messages = messages.map((message) => ({ ...message, sourceCwd: result.sourceCwd }))
     }

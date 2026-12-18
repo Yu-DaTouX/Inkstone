@@ -1,16 +1,20 @@
 import { mkdir, open, readFile, realpath, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+
+const queryProcess = promisify(execFile)
+const IMAGE_TIMEOUT_MS = 3000
 
 const ABANDONED_LOCK_MS = 5 * 60 * 1000
 const ABANDONED_GUARD_MS = 30 * 1000
 const OWN_IMAGE = basename(process.execPath).toLowerCase()
 
-function runningImage(pid: number): string | null {
+async function runningImage(pid: number): Promise<string | null> {
   if (process.platform !== 'win32') return null
   try {
-    const row = execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', timeout: 3000, windowsHide: true })
+    const { stdout: row } = await queryProcess('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', timeout: IMAGE_TIMEOUT_MS, windowsHide: true })
     const image = /^"([^"]+)","\d+"/m.exec(row)?.[1]
     return image ? image.toLowerCase() : null
   } catch {
@@ -18,7 +22,7 @@ function runningImage(pid: number): string | null {
   }
 }
 
-function ownerAlive(owner: { pid: number; image?: string }): boolean {
+async function ownerAlive(owner: { pid: number; image?: string }): Promise<boolean> {
   try {
     process.kill(owner.pid, 0)
   } catch (probeError) {
@@ -27,7 +31,7 @@ function ownerAlive(owner: { pid: number; image?: string }): boolean {
     if (code !== 'EPERM') throw probeError
   }
   const expected = typeof owner.image === 'string' ? owner.image.toLowerCase() : OWN_IMAGE
-  const actual = runningImage(owner.pid)
+  const actual = await runningImage(owner.pid)
   return actual === null || actual === expected
 }
 
@@ -55,7 +59,8 @@ export async function lockDataRoot(root: string): Promise<() => Promise<void>> {
   const guardPath = join(canonical, '.runtime-writer-guard')
   async function guard<T>(operation: () => Promise<T>): Promise<T> {
     let handle
-    for (let attempt = 0; attempt < 100; attempt++) {
+    const deadline = Date.now() + IMAGE_TIMEOUT_MS + 1000
+    while (Date.now() < deadline) {
       try { handle = await open(guardPath, 'wx'); break } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
         if (await staleGuard(guardPath)) { await unlink(guardPath).catch(() => undefined); continue }
@@ -77,7 +82,7 @@ export async function lockDataRoot(root: string): Promise<() => Promise<void>> {
         continue
       }
       if (!Number.isSafeInteger(owner.pid) || owner.pid <= 0) throw new Error('数据目录写入锁无效，拒绝启动')
-      if (ownerAlive(owner)) throw new Error(`数据目录正由进程 ${owner.pid} 使用，请先关闭正在运行的砚（包括以管理员身份运行的）后重试`)
+      if (await ownerAlive(owner)) throw new Error(`数据目录正由进程 ${owner.pid} 使用，请先关闭正在运行的砚（包括以管理员身份运行的）后重试`)
       if (attempt !== 0) throw new Error('数据目录锁竞争，请稍后重试')
       const current = JSON.parse(await readFile(join(lock, 'owner.json'), 'utf8')) as typeof owner
       if (current.nonce !== owner.nonce) throw new Error('数据目录锁已变化')

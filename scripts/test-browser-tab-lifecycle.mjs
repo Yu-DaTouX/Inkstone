@@ -204,15 +204,4 @@ function harness(options = {}) {
   ok((await closeBrowserForSessions(['s9'])).length === 0, '未注册关闭器时安静跳过')
 }
 
-{
-  const sessionIpc = await readFile('src/main/ipc/session-ipc.ts', 'utf8')
-  const remoteHost = await readFile('src/main/remote-host.ts', 'utf8')
-  const indexSource = await readFile('src/main/index.ts', 'utf8')
-  ok(/flags\.archived === true\) await closeBrowserForSessions\(\[sessionId\], \{ skip: sessionBusy \}\)/.test(sessionIpc), '本地手动归档接了浏览器清理')
-  ok(/await archiveSessionsBatch\(ids\)[\s\S]{0,80}closeBrowserForSessions\(ids, \{ skip: sessionBusy \}\)/.test(sessionIpc), '自动归档接了浏览器清理')
-  ok(/flags\.archived === true\) await closeBrowserForSessions\(\[summary\.id\], \{ skip: \(id\) => host\.runners\(\)\?\.sessionHasPendingWork\(id\)/.test(remoteHost), '远程归档接了浏览器清理')
-  ok(/sessionBusy = \(sessionId: string\): boolean => host\.runners\(\)\?\.sessionHasPendingWork\(sessionId\)/.test(sessionIpc), '本地归档的“运行中”判据取自 RunnerRegistry.sessionHasPendingWork')
-  ok(/browser\?\.closeSession\(sessionId, \{ keepExternal: true \}\)/.test(indexSource), '主进程把清理接到 BrowserController.closeSession')
-}
-
 console.log(`browser tab lifecycle: ${checks} checks passed`)

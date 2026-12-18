@@ -3,8 +3,6 @@
 // 只把用户需要自己在管理员终端里运行的命令拼出来；控制端用自己生成的密钥，经已配对的加密隧道把公钥交给被控端。
 
 export const REMOTE_SSH_PORT = 22
-/** 控制端写进专用 ssh 配置里的主机别名 */
-export const REMOTE_SSH_HOST_ALIAS = 'inkstone-target'
 
 const ED25519 = 'ssh-ed25519'
 const HOST_KEY_TYPES = new Set(['ssh-ed25519', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521', 'ssh-rsa'])

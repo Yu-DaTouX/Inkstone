@@ -21,6 +21,7 @@ import {
   type SessionListItem,
   type StreamState
 } from './api/client'
+import { readForSync, RemoteRefresh } from './api/refresh'
 import { registerServiceWorker } from './api/push'
 import {
   applyThemePref,
@@ -276,66 +277,18 @@ export function App(): ReactElement {
     return () => navigator.serviceWorker?.removeEventListener?.('message', onSwMessage)
   }, [])
 
-  const loadModels = useCallback(async (c: RemoteClient, sid: string): Promise<void> => {
-    try {
-      const res = await c.models(sid)
-      if (activeSessionRef.current !== sid) return
-      setModels(res.models ?? [])
-      setCurrentModel(res.current ?? null)
-      setThinkingLevel(res.thinking?.level ?? '')
-      setThinkingLevels(res.thinking?.levels ?? [])
-    } catch {}
+  const refresh = useMemo(() => new RemoteRefresh(), [client])
+  const activeClient = useRef(client)
+  activeClient.current = client
+  const questionVersion = useRef(0)
+  const refreshQuestions = useCallback((c: RemoteClient) => {
+    const version = ++questionVersion.current
+    void c.questions().then((q) => {
+      if (activeClient.current === c && questionVersion.current === version) setQuestions(q.questions ?? [])
+    }, () => undefined)
   }, [])
 
-  const loadHistory = useCallback(async (c: RemoteClient, sid: string): Promise<void> => {
-    try {
-      const page = await c.history(sid, 150)
-      if (activeSessionRef.current !== sid) return
-      setMessages(page.messages ?? [])
-      setHasMore(page.hasMore === true)
-      setNextBefore(page.nextBefore)
-      if (page.state !== undefined) setSessionState(page.state ?? null)
-      if (page.queue !== undefined) setQueue(page.queue ?? null)
-      setErrorBanner('')
-      void loadModels(c, sid)
-    } catch (err) {
-      if (activeSessionRef.current === sid) setErrorBanner(err instanceof Error ? err.message : String(err))
-    }
-  }, [loadModels])
-
-  const loadSnapshot = useCallback(async (c: RemoteClient, preferredSession?: string | null): Promise<void> => {
-    try {
-      const snap = await c.snapshot()
-      setSessions(snap.sessions ?? [])
-      setProjects(snap.projects ?? [])
-      setRunners(snap.runners ?? [])
-      if (snap.questions) setQuestions(snap.questions)
-      else void c.questions().then((q) => setQuestions(q.questions ?? []), () => undefined)
-
-      const target = preferredSession
-        ?? activeSessionRef.current
-        ?? snap.activeSessionId
-        ?? snap.sessions?.[0]?.id
-        ?? null
-      if (target && target !== activeSessionRef.current) setActiveSessionId(target)
-      else if (target) void loadHistory(c, target)
-      setErrorBanner('')
-    } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : String(err))
-    }
-  }, [loadHistory])
-
-  useEffect(() => {
-    if (!client || !activeSessionId) {
-      setMessages([])
-      setHasMore(false)
-      setNextBefore(undefined)
-      return
-    }
-    void loadHistory(client, activeSessionId)
-  }, [client, activeSessionId, loadHistory])
-
-  const applyEvent = useCallback((event: RemoteEventEnvelope): void => {
+  const applyDataEvent = useCallback((event: RemoteEventEnvelope): void => {
     const sid = eventSessionId(event)
     const isCurrent = !sid || sid === activeSessionRef.current
     const p = event.payload as Record<string, unknown>
@@ -396,22 +349,100 @@ export function App(): ReactElement {
         if (targetId && title) setSessions((prev) => prev.map((s) => (s.id === targetId ? { ...s, title } : s)))
         break
       }
+    }
+  }, [])
+
+  const loadModels = useCallback(async (c: RemoteClient, sid: string): Promise<void> => {
+    try {
+      const res = await c.models(sid)
+      if (activeClient.current !== c || activeSessionRef.current !== sid) return
+      setModels(res.models ?? [])
+      setCurrentModel(res.current ?? null)
+      setThinkingLevel(res.thinking?.level ?? '')
+      setThinkingLevels(res.thinking?.levels ?? [])
+    } catch {}
+  }, [])
+
+  const loadHistory = useCallback(async (c: RemoteClient, sid: string): Promise<void> => {
+    const finish = refresh.beginHistory(sid)
+    try {
+      const page = await readForSync(() => c.history(sid, 150), () => activeClient.current === c && activeSessionRef.current === sid)
+      const events = finish(page.messageSeq)
+      if (!events || activeClient.current !== c || activeSessionRef.current !== sid) return
+      setMessages(page.messages ?? [])
+      setHasMore(page.hasMore === true)
+      setNextBefore(page.nextBefore)
+      if (page.state !== undefined) setSessionState(page.state ?? null)
+      if (page.queue !== undefined) setQueue(page.queue ?? null)
+      events.forEach(applyDataEvent)
+      setErrorBanner('')
+      void loadModels(c, sid)
+    } catch (err) {
+      if (finish() && activeClient.current === c && activeSessionRef.current === sid) {
+        setErrorBanner(err instanceof Error ? err.message : String(err))
+      }
+    }
+  }, [loadModels, refresh, applyDataEvent])
+
+  const loadSnapshot = useCallback(async (c: RemoteClient, preferredSession?: string | null): Promise<void> => {
+    const finish = refresh.beginSnapshot()
+    const selected = activeSessionRef.current
+    const version = questionVersion.current
+    try {
+      const snap = await readForSync(() => c.snapshot(), () => activeClient.current === c)
+      const events = finish()
+      if (!events || activeClient.current !== c) return
+      setSessions(snap.sessions ?? [])
+      setProjects(snap.projects ?? [])
+      setRunners(snap.runners ?? [])
+      events.forEach(applyDataEvent)
+      if (version === questionVersion.current) {
+        if (snap.questions) setQuestions(snap.questions)
+        else refreshQuestions(c)
+      }
+      if (selected !== activeSessionRef.current) return
+
+      const target = preferredSession
+        ?? activeSessionRef.current
+        ?? snap.activeSessionId
+        ?? snap.sessions?.[0]?.id
+        ?? null
+      if (target && target !== activeSessionRef.current) setActiveSessionId(target)
+      else if (target) void loadHistory(c, target)
+      setErrorBanner('')
+    } catch (err) {
+      if (finish() && activeClient.current === c) setErrorBanner(err instanceof Error ? err.message : String(err))
+    }
+  }, [loadHistory, refresh, applyDataEvent, refreshQuestions])
+
+  useEffect(() => {
+    if (!client || !activeSessionId) {
+      setMessages([])
+      setHasMore(false)
+      setNextBefore(undefined)
+      return
+    }
+    void loadHistory(client, activeSessionId)
+  }, [client, activeSessionId, loadHistory])
+
+  const applyEvent = useCallback((event: RemoteEventEnvelope): void => {
+    const sid = eventSessionId(event) ?? activeSessionRef.current
+    if (!refresh.accept(event, sid)) return
+    switch (event.channel) {
       case 'approval':
       case 'ui-request':
       case 'approval-close':
-      case 'ui-resolved': {
-        if (client) void client.questions().then((q) => setQuestions(q.questions ?? []), () => undefined)
+      case 'ui-resolved':
+        if (client) refreshQuestions(client)
         break
-      }
       case 'turn-settled':
-      case 'agent-error': {
-        if (client && activeSessionRef.current && isCurrent) void loadHistory(client, activeSessionRef.current)
+      case 'agent-error':
+        if (client && sid && sid === activeSessionRef.current) void loadHistory(client, sid)
         break
-      }
       default:
-        break
+        applyDataEvent(event)
     }
-  }, [client, loadHistory])
+  }, [client, loadHistory, refresh, applyDataEvent, refreshQuestions])
 
   useEffect(() => {
     if (!connection || !client) return undefined
@@ -420,7 +451,10 @@ export function App(): ReactElement {
     void loadSnapshot(client)
     const stream = new RemoteEventStream(connection, {
       onEvent: applyEvent,
-      onResync: () => { void loadSnapshot(client) },
+      onResync: () => {
+        refresh.reset()
+        void loadSnapshot(client)
+      },
       onState: (state) => {
         setStreamState(state)
         if (state === 'open') setUnauthorized(false)
@@ -438,8 +472,9 @@ export function App(): ReactElement {
     return () => {
       document.removeEventListener('visibilitychange', onVisible)
       stream.stop()
+      refresh.reset()
     }
-  }, [connection, client, applyEvent, loadSnapshot])
+  }, [connection, client, applyEvent, loadSnapshot, refresh])
 
   const startDrag = (side: 'left' | 'right') => (e: PointerEvent<HTMLDivElement>): void => {
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -665,6 +700,7 @@ export function App(): ReactElement {
     setLoadingMore(true)
     try {
       const page = await client.history(activeSessionId, 150, nextBefore)
+      if (activeClient.current !== client || activeSessionRef.current !== activeSessionId) return
       setMessages((prev) => [...(page.messages ?? []), ...prev])
       setHasMore(page.hasMore === true)
       setNextBefore(page.nextBefore)
@@ -677,23 +713,31 @@ export function App(): ReactElement {
     if (!client) return
     try {
       const res = await client.newSession(projectId)
-      await loadSnapshot(client, res.sessionId ?? null)
+      if (activeClient.current === client) await loadSnapshot(client, res.sessionId ?? null)
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : String(err))
     }
   }
 
-  const onSend = async (text: string, images: RemoteImageInput[], mode?: 'steer' | 'followUp'): Promise<void> => {
-    if (!client) return
-    let targetId = activeSessionId
-    if (!targetId) {
-      const created = await client.newSession()
-      targetId = created.sessionId ?? null
-      if (targetId) setActiveSessionId(targetId)
+  const onSend = async (text: string, images: RemoteImageInput[], mode?: 'steer' | 'followUp'): Promise<boolean> => {
+    if (!client) return false
+    try {
+      let targetId = activeSessionId
+      if (!targetId) {
+        const created = await client.newSession()
+        if (activeClient.current !== client || activeSessionRef.current !== activeSessionId) return false
+        targetId = created.sessionId ?? null
+        if (!targetId) throw new Error('没有可用的会话')
+        setActiveSessionId(targetId)
+      }
+      await client.send(targetId, text, images, mode)
+      if (activeClient.current !== client) return false
+      void loadSnapshot(client)
+      return true
+    } catch (err) {
+      if (activeClient.current === client) setErrorBanner(err instanceof Error ? err.message : String(err))
+      return false
     }
-    if (!targetId) return
-    await client.send(targetId, text, images, mode)
-    void loadSnapshot(client, targetId)
   }
 
   const onAbort = async (): Promise<void> => {
@@ -705,9 +749,11 @@ export function App(): ReactElement {
     if (!client) return
     try {
       await client.approve(q, confirmed, scope)
+      if (activeClient.current !== client) return
+      questionVersion.current++
       setQuestions((prev) => prev.filter((item) => item.id !== q.id))
     } catch (err) {
-      void client.questions().then((res) => setQuestions(res.questions ?? []), () => undefined)
+      if (activeClient.current === client) refreshQuestions(client)
       throw err
     }
   }
@@ -716,9 +762,11 @@ export function App(): ReactElement {
     if (!client) return
     try {
       await client.answer(questionId, answer)
+      if (activeClient.current !== client) return
+      questionVersion.current++
       setQuestions((prev) => prev.filter((item) => item.id !== questionId))
     } catch (err) {
-      void client.questions().then((res) => setQuestions(res.questions ?? []), () => undefined)
+      if (activeClient.current === client) refreshQuestions(client)
       throw err
     }
   }

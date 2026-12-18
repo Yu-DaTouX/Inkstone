@@ -19,7 +19,7 @@ interface ComposerProps {
   queue: RemoteQueue | null
   dock?: ReactNode
   answer?: ComposerAnswerTarget | null
-  onSend: (text: string, images: RemoteImageInput[], mode?: 'steer' | 'followUp') => Promise<void>
+  onSend: (text: string, images: RemoteImageInput[], mode?: 'steer' | 'followUp') => Promise<boolean>
   onAbort: () => Promise<void>
   onSelectModel: (model: RemoteModel) => Promise<void>
   onSelectThinking: (level: string) => Promise<void>
@@ -122,7 +122,7 @@ export function Composer({
     setSending(true)
     try {
       if (answer) await answer.onSubmit(text.trim())
-      else await onSend(text, images, running ? sendMode : undefined)
+      else if (!await onSend(text, images, running ? sendMode : undefined)) return
       resetInput()
     } finally {
       setSending(false)

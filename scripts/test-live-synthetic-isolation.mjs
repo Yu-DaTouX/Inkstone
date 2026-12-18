@@ -2,6 +2,9 @@ import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import vm from 'node:vm'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { probeResult } from './lib/live-result.mjs'
 import { join } from 'node:path'
 import ts from 'typescript'
 import { defaultLiveCases, localProviderCases, validateSyntheticSelection, syntheticEnvironment } from './lib/live-synthetic-isolation.mjs'
@@ -51,9 +54,18 @@ assert.equal(vm.runInContext("seedSessions('temporary-sessions')", context), 5)
 assert.equal(writes, 5)
 console.log('live-synthetic-isolation: selection, credentials/environment stripping and synthetic-only session seed passed')
 
+assert.equal(probeResult('仅标题', 0).ok, false)
+assert.equal(probeResult('  ✓ 第一项\n  ✓ 第二项', 0).checks, 2)
+assert.equal(probeResult('ready', 0, { ok: true, text: '✓ 驱动断言' }).ok, true)
+assert.equal(probeResult('✓ 好\n✗ 坏', 0).ok, false)
+assert.equal(probeResult('✓ 好', 1).ok, false)
+assert.equal(probeResult('✓ 好', 0, { ok: false }).ok, false)
+
 const probeDirectory = new URL('./probe/', import.meta.url)
 const helper = readFileSync(new URL('workspace-helper.js', probeDirectory), 'utf8')
-for (const name of readdirSync(probeDirectory).filter(name => name.endsWith('.js'))) {
+for (const name of readdirSync(probeDirectory)) {
+  if (/\.[cm]js$/.test(name)) execFileSync(process.execPath, ['--check', fileURLToPath(new URL(name, probeDirectory))])
+  if (!name.endsWith('.js')) continue
   const probe = readFileSync(new URL(name, probeDirectory), 'utf8')
   new vm.Script(name === 'workspace-helper.js' ? probe : `${helper}\n${probe}`, { filename: name })
 }

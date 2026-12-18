@@ -1,4 +1,4 @@
-import { closeAllIndexes, runGrepJob, runNameJob } from './file-search-index'
+import { runGrepJob, runNameJob } from './file-search-index'
 import type { GrepJob, NameJob } from './file-search-index'
 
 interface NameRequest extends NameJob {
@@ -11,12 +11,7 @@ interface GrepRequest extends GrepJob {
   kind: 'grep'
 }
 
-interface QuitRequest {
-  id: string
-  kind: 'quit'
-}
-
-type Request = NameRequest | GrepRequest | QuitRequest
+type Request = NameRequest | GrepRequest
 
 function handle(request: NameRequest | GrepRequest): Promise<unknown> {
   return request.kind === 'name' ? runNameJob(request) : runGrepJob(request)
@@ -26,11 +21,6 @@ const port = process.parentPort
 port.on('message', (event: { data: unknown }) => {
   const request = event.data as Request | null
   if (!request || typeof request !== 'object' || typeof request.id !== 'string') return
-  if (request.kind === 'quit') {
-    closeAllIndexes()
-    port.postMessage({ id: request.id, value: true })
-    return
-  }
   if (request.kind !== 'name' && request.kind !== 'grep') return
   void handle(request).then(
     (value) => port.postMessage({ id: request.id, value }),

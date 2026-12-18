@@ -18,7 +18,6 @@ import { installWindowResizing } from './lib/windowResizing'
 import { installHairline } from './lib/hairline'
 import { installDeepLinkNavigation } from './features/deeplink/navigation'
 import { installBrowserPreloadRecovery } from './lib/preload-recovery'
-import { installIdlePrefetch } from './lib/idle-prefetch'
 import { installFrictionRecorder } from './features/friction/install'
 import { installErrorReporting } from './features/feedback/install'
 import { frameClockStatus, installFrameClock } from './lib/frame-clock'
@@ -101,8 +100,6 @@ async function mount(): Promise<void> {
     </StrictMode>
   )
 }
-
-installIdlePrefetch()
 
 installFrictionRecorder()
 

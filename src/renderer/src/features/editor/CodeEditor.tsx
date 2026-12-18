@@ -208,6 +208,7 @@ export function CodeEditor({ value, name, readOnly, settings = DEFAULT_FILE_VIEW
   readOnlyRef.current = readOnly === true
   const nameRef = useRef(name)
   nameRef.current = name
+  const editorText = useRef(value)
   const onChangeRef = useRef(onChange)
   const onSaveRef = useRef(onSave)
   onChangeRef.current = onChange
@@ -302,7 +303,10 @@ export function CodeEditor({ value, name, readOnly, settings = DEFAULT_FILE_VIEW
         indentWithTab
       ]),
       EditorView.updateListener.of((update) => {
-        if (update.docChanged) onChangeRef.current(update.state.doc.toString())
+        if (!update.docChanged) return
+        const next = update.state.doc.toString()
+        editorText.current = next
+        onChangeRef.current(next)
       }),
       THEME
     ]
@@ -317,7 +321,7 @@ export function CodeEditor({ value, name, readOnly, settings = DEFAULT_FILE_VIEW
   useEffect(() => {
     const view = viewRef.current
     if (!view) return
-    if (view.state.doc.toString() === value) return
+    if (editorText.current === value) return
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } })
   }, [value])
 
