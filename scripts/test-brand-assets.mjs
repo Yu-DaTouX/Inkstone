@@ -112,6 +112,30 @@ function pixel(png, x, y) {
   return [png.data[i], png.data[i + 1], png.data[i + 2], png.channels === 4 ? png.data[i + 3] : 255]
 }
 
+function checkSmallIcons(design) {
+  const ico = readFileSync(abs('build/icon.ico'))
+  const frames = new Map()
+  for (let i = 0; i < ico.readUInt16LE(4); i++) {
+    const entry = 6 + 16 * i
+    const start = ico.readUInt32LE(entry + 12)
+    frames.set(ico[entry] || 256, ico.subarray(start, start + ico.readUInt32LE(entry + 8)))
+  }
+  for (const size of design.outputs.icoSizes.filter((px) => px <= 32)) {
+    assert.ok(frames.has(size), `ICO 缺少 ${size}px`)
+    const png = decodePng(frames.get(size))
+    assert.deepEqual([png.width, png.height], [size, size])
+    // 只取左半边的蓝色箭头；逐格放大的点阵没有斜边过渡色。
+    const shades = new Set()
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size / 2; x++) {
+        const [r, g, b] = pixel(png, x, y)
+        if (b > r + 15) shades.add(`${r},${g},${b}`)
+      }
+    }
+    assert.ok(shades.size >= 3, `${size}px 提示符应保留抗锯齿斜边`)
+  }
+}
+
 function checkGeneratedAssets(design) {
   const manifestPath = abs(`build/tray/${MANIFEST_NAME}`)
   if (!existsSync(manifestPath)) {
@@ -139,7 +163,7 @@ function checkGeneratedAssets(design) {
       for (const state of ['running', 'waiting']) {
         const grid = grids[px]
         const frameCells = [...maskCells(design, String(grid), 'frame')]
-        const symbolCells = [...maskCells(design, String(grid), state === 'running' ? 'prompt' : 'question')]
+        const questionCells = maskCells(design, grid, 'question')
         const count = dedupedFrames(design, state).length
         const pngs = []
         for (let i = 0; i < count; i += 1) {
@@ -167,7 +191,16 @@ function checkGeneratedAssets(design) {
           const first = sample(pngs[0].png, cell).join('|')
           for (const { rel, png } of pngs.slice(1)) assert.equal(sample(png, cell).join('|'), first, `${rel} 的石框像素与首帧不同`)
         }
-        assert.equal(symbolCells.filter((cell) => frameCells.includes(cell)).length, 0, `${theme}/${px}/${state} 符号与石框相交`)
+        assert.ok(!frameCells.some((cell) => questionCells.has(cell)), `${theme}/${px} 问号与石框相交`)
+        const bright = pngs[0].png
+        const dim = pngs[manifest.timelines[state].frames.findIndex((frame) => frame.alpha255 === 115)].png
+        let fadingPixels = 0
+        for (let y = 0; y < px; y++) {
+          for (let x = 0; x < px; x++) {
+            if (pixel(bright, x, y)[3] > pixel(dim, x, y)[3]) fadingPixels++
+          }
+        }
+        assert.ok(fadingPixels > 0, `${theme}/${px}/${state} 符号应随帧变暗`)
       }
     }
   }
@@ -179,6 +212,7 @@ export function runBrandAssetTests() {
   validateDesign(design)
   checkTimeline(design)
   checkGeneratedText(design, hash)
+  checkSmallIcons(design)
   checkGeneratedAssets(design)
   console.log('brand assets：真源 / mask / 时间线 / 产物一致。')
 }

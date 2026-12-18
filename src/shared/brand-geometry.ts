@@ -1,5 +1,5 @@
 /* 由 scripts/build-icon.mjs 生成，不要手改。 */
-/* source-hash: a3a7fec96d3aa2f7ff8a78cef5b0a0ade880a407e7d510b9e47aa3b299d4627c */
+/* source-hash: 0cec6ee9c6ea089500c045b0c9f726ecdf5d26b2f53b42a79681f153f40e9927 */
 
 export const BRAND_VIEW_BOX = '0 0 100 100'
 

@@ -31,6 +31,7 @@
     "dev": "electron-vite dev",
     "dev:watch": "electron-vite dev --watch",
     "build:remote-web": "vite build --config vite.remote-web.config.ts",
+    "prebuild": "node scripts/build-icon.mjs --tray-only",
     "build": "electron-vite build && npm run build:remote-web",
     "tokens:v3": "node scripts/design/build-tokens.mjs",
     "check:tokens:v3": "node scripts/design/build-tokens.mjs --check && node scripts/design/check-v3-contrast.mjs",

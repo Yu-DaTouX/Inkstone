@@ -1,5 +1,6 @@
 #!/usr/bin/env npx electron
 import './lib/stdio-guard.mjs'
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -22,31 +23,33 @@ import { syncBootBrand } from './design/sync-boot-brand.mjs'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const checkOnly = process.argv.includes('--check')
 
-if (process.env.ELECTRON_RUN_AS_NODE) {
-  console.error('build-icon 需要真实的 Electron（离屏渲染）。请先 `unset ELECTRON_RUN_AS_NODE` 再运行。')
-  process.exit(1)
+const trayOnly = process.argv.includes('--tray-only')
+
+if (!process.versions.electron || process.env.ELECTRON_RUN_AS_NODE) {
+  const electron = process.versions.electron ? process.execPath : (await import('electron')).default
+  const env = { ...process.env }
+  delete env.ELECTRON_RUN_AS_NODE
+  execFileSync(electron, process.argv.slice(1), { env, stdio: 'inherit' })
+  process.exit(0)
 }
 
 const { design, hash } = readDesign(join(root, DESIGN_PATH))
 validateDesign(design)
 const colors = design.colors
 
-const boot = syncBootBrand({ root, design, checkOnly })
-
-const maskGrids = {}
-for (const [key, mask] of Object.entries(design.masks)) {
-  maskGrids[key] = mask
-}
+const boot = trayOnly ? null : syncBootBrand({ root, design, checkOnly })
 
 function cellsFor(gridKey, symbolLayer) {
-  const mask = maskGrids[String(gridKey)]
+  const mask = design.masks[gridKey]
   const cells = []
   mask.frame.forEach((row, y) => {
     for (let x = 0; x < row.length; x += 1) if (row[x] !== '.') cells.push({ x, y, layer: 'frame' })
   })
-  mask[symbolLayer].forEach((row, y) => {
-    for (let x = 0; x < row.length; x += 1) if (row[x] !== '.') cells.push({ x, y, layer: 'symbol' })
-  })
+  if (symbolLayer === 'question') {
+    mask.question.forEach((row, y) => {
+      for (let x = 0; x < row.length; x += 1) if (row[x] !== '.') cells.push({ x, y, layer: 'symbol' })
+    })
+  }
   return cells
 }
 
@@ -63,18 +66,8 @@ function trayJob(sizePx, theme, symbolLayer, alpha01) {
     grid,
     alpha: alpha01,
     cells: cellsFor(grid, symbolLayer),
-    fills: { frame: symbol, symbol }
-  }
-}
-
-function pixelTileJob(sizePx, grid) {
-  return {
-    kind: 'pixel-tile',
-    size: sizePx,
-    grid,
-    alpha: 1,
-    cells: cellsFor(grid, 'prompt'),
-    fills: { tile: colors.tile, rim: colors.rim, frame: colors.frame, symbol: colors.accent }
+    prompt: symbolLayer === 'prompt',
+    color: symbol
   }
 }
 
@@ -88,7 +81,6 @@ async function main() {
     await win.loadURL('data:text/html,<html><body></body></html>')
 
     const icoSizes = design.outputs.icoSizes
-    const gridOf = (size) => (size === 16 || size === 32 ? 16 : size === 24 ? 24 : 0)
 
     const jobs = []
     const targets = []
@@ -98,8 +90,7 @@ async function main() {
     }
 
     for (const size of icoSizes) {
-      const grid = gridOf(size)
-      addJob(grid ? pixelTileJob(size, grid) : { kind: 'tile', size }, { type: 'ico', size })
+      addJob({ kind: 'tile', size }, { type: 'ico', size })
     }
     addJob({ kind: 'tile', size: design.outputs.iconPng }, { type: 'iconPng' })
 
@@ -127,7 +118,8 @@ async function main() {
       'data:image/svg+xml;base64,' +
       Buffer.from(renderSvg(design, { frame: colors.frame, accent: colors.accent }), 'utf8').toString('base64')
 
-    const rendered = await win.webContents.executeJavaScript(`${RENDER}(${JSON.stringify(jobs)}, ${JSON.stringify(svgDataUrl)}, ${JSON.stringify(colors)})`)
+    const args = [jobs, svgDataUrl, colors, design.geometry, design.outputs]
+    const rendered = await win.webContents.executeJavaScript(`${RENDER}(...${JSON.stringify(args)})`)
     const pngs = rendered.map((b64) => Buffer.from(b64, 'base64'))
     if (pngs.length !== jobs.length) throw new Error(`渲染帧数不符：期望 ${jobs.length}，实际 ${pngs.length}`)
 
@@ -143,16 +135,21 @@ async function main() {
       if (target.type === 'tray') outputs.push({ rel: `build/tray/${target.rel}`, data: pngs[i] })
     })
 
-    writeOrCheck(outputs)
-    await report(outputs, boot)
+    if (trayOnly) {
+      writeOrCheck(outputs.filter(({ rel }) => rel.startsWith('build/tray/')))
+      console.log('已生成托盘图标及动画帧。')
+    } else {
+      writeOrCheck(outputs)
+      await report(outputs, boot)
+    }
   } finally {
     win.destroy()
     try {
       rmSync(userData, { recursive: true, force: true })
     } catch {
     }
-    app.exit(0)
   }
+  app.exit(0)
 }
 
 function writeOrCheck(outputs) {
@@ -209,7 +206,7 @@ function icoFromPngs(entries) {
   return Buffer.concat([header, dir, ...entries.map((e) => e.data)])
 }
 
-const RENDER = `(async (jobs, svgUrl, B) => {
+const RENDER = `(async (jobs, svgUrl, B, geometry, outputs) => {
   const img = new Image()
   img.src = svgUrl
   await img.decode()
@@ -218,27 +215,43 @@ const RENDER = `(async (jobs, svgUrl, B) => {
     const w = Math.max(1, size / 100)
     ctx.beginPath(); ctx.roundRect(w / 2, w / 2, size - w, size - w, radius - w / 2); ctx.strokeStyle = B.rim; ctx.lineWidth = w; ctx.stroke()
   }
-  const cells = (ctx, job) => {
+  // 只让符号参与托盘呼吸动画，石框始终保持像素对齐。
+  const prompt = geometry.prompt.map(part => ({ ...part, path: new Path2D(part.path) }))
+  const cells = (ctx, job, d) => {
     const k = job.size / job.grid
+    ctx.fillStyle = job.color
     for (const cell of job.cells) {
       ctx.globalAlpha = cell.layer === 'frame' ? 1 : job.alpha
-      ctx.fillStyle = cell.layer === 'frame' ? job.fills.frame : job.fills.symbol
       const x0 = Math.round(cell.x * k), y0 = Math.round(cell.y * k)
       ctx.fillRect(x0, y0, Math.round((cell.x + 1) * k) - x0, Math.round((cell.y + 1) * k) - y0)
     }
-    ctx.globalAlpha = 1
+    if (job.prompt) {
+      const [x, y, w, h] = geometry.viewBox
+      ctx.translate((job.size - d) / 2, (job.size - d) / 2)
+      ctx.scale(d / w, d / h)
+      ctx.translate(-x, -y)
+      ctx.globalAlpha = job.alpha
+      ctx.strokeStyle = job.color
+      for (const part of prompt) {
+        ctx.lineWidth = part.strokeWidth
+        ctx.lineCap = part.linecap
+        ctx.lineJoin = part.linejoin
+        ctx.stroke(part.path)
+      }
+    }
   }
   return jobs.map((job) => {
     const c = document.createElement('canvas'); c.width = c.height = job.size
     const ctx = c.getContext('2d')
+    // 按实际尺寸栅格化，避免 32px 把 16px 的斜线逐格放大。
+    const pad = outputs.smallIconPadding[job.size]
+    const d = pad == null ? job.size : (job.size - 2 * pad) / outputs.frameWidthRatio
     if (job.kind === 'tile') {
       tile(ctx, job.size, job.size * 0.22)
-      const scale = job.size <= 24 ? 75 / 56 : 1
-      const d = job.size * scale, o = (job.size - d) / 2
+      const o = (job.size - d) / 2
       ctx.drawImage(img, o, o, d, d)
     } else {
-      if (job.kind === 'pixel-tile') tile(ctx, job.size, job.size * 0.22)
-      cells(ctx, job)
+      cells(ctx, job, d)
     }
     return c.toDataURL('image/png').split(',')[1]
   })

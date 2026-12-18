@@ -51,26 +51,26 @@ export function validateDesign(design) {
     if (!/^\d+$/.test(key)) fail(`masks 的键必须是网格尺寸，实际 ${key}`)
     const grid = Number(key)
     if (!isPlainObject(mask) || mask.grid !== grid) fail(`masks.${key}.grid 必须是 ${grid}`)
-    const cells = { frame: new Set(), prompt: new Set(), question: new Set() }
-    for (const layer of ['frame', 'prompt', 'question']) {
+    const cells = { frame: new Set(), question: new Set() }
+    for (const layer of ['frame', 'question']) {
       const rows = mask[layer]
       if (!Array.isArray(rows) || rows.length !== grid) fail(`masks.${key}.${layer} 必须有 ${grid} 行`)
       rows.forEach((row, y) => {
         if (typeof row !== 'string' || row.length !== grid) fail(`masks.${key}.${layer} 第 ${y} 行必须是 ${grid} 个字符`)
         for (let x = 0; x < grid; x += 1) {
           const ch = row[x]
-          if (!'.FAQ'.includes(ch)) fail(`masks.${key}.${layer} 第 ${y} 行出现非法字符 ${JSON.stringify(ch)}`)
+          if (!'.FQ'.includes(ch)) fail(`masks.${key}.${layer} 第 ${y} 行出现非法字符 ${JSON.stringify(ch)}`)
           const mark = ch === '.' ? null : ch
-          const want = layer === 'frame' ? 'F' : layer === 'prompt' ? 'A' : 'Q'
+          const want = layer === 'frame' ? 'F' : 'Q'
           if (mark && mark !== want) fail(`masks.${key}.${layer} 第 ${y} 行应为 ${want} 或 .，实际 ${mark}`)
           if (mark) cells[layer].add(`${x},${y}`)
         }
       })
     }
     for (const a of cells.frame) {
-      if (cells.prompt.has(a) || cells.question.has(a)) fail(`masks.${key}：符号与石框在第 ${a} 格相交`)
+      if (cells.question.has(a)) fail(`masks.${key}：符号与石框在第 ${a} 格相交`)
     }
-    if (cells.prompt.size === 0) fail(`masks.${key}.prompt 为空`)
+    if (cells.frame.size === 0) fail(`masks.${key}.frame 为空`)
     if (cells.question.size === 0) fail(`masks.${key}.question 为空`)
   }
 
@@ -100,6 +100,11 @@ export function validateDesign(design) {
 
   const outputs = design.outputs
   if (!isPlainObject(outputs)) fail('缺少 outputs')
+  if (!(outputs.frameWidthRatio > 0 && outputs.frameWidthRatio <= 1)) fail('outputs.frameWidthRatio 应在 (0, 1] 内')
+  if (!isPlainObject(outputs.smallIconPadding)) fail('缺少 outputs.smallIconPadding')
+  for (const [size, pad] of Object.entries(outputs.smallIconPadding)) {
+    if (!Number.isInteger(pad) || pad < 0 || pad * 2 >= Number(size)) fail(`${size}px 图标的边距无效`)
+  }
   if (!Number.isInteger(outputs.iconPng) || outputs.iconPng <= 0) fail('outputs.iconPng 必须是正整数')
   if (!Array.isArray(outputs.icoSizes) || outputs.icoSizes.length === 0 || !outputs.icoSizes.every((n) => Number.isInteger(n) && n > 0)) fail('outputs.icoSizes 必须是正整数数组')
   if (!Array.isArray(outputs.traySizes) || outputs.traySizes.length === 0) fail('outputs.traySizes 缺失')
