@@ -50,7 +50,9 @@ export function toPiModels(entries, catalog = {}) {
     input: m.input ?? ['text'],
     cost: cleanModelCost(m.cost) ?? cleanModelCost(catalog[catalogKey(m.id)]?.cost) ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: m.contextWindow ?? 128000,
-    maxTokens: m.maxTokens ?? 16384
+    maxTokens: m.maxTokens ?? 16384,
+    // 自 2026-12-23 起 /provider/v1 的生成请求不带会话 ID 会 400 session_id_required；pi 开此项后发 x-session-affinity
+    compat: { sendSessionAffinityHeaders: true }
   }))
 }
 

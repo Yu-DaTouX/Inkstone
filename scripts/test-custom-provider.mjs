@@ -289,6 +289,7 @@ async function runCommandcodeExtensionTests(ok, catalog) {
     ok(claude?.reasoning === true && kimi?.reasoning === true, '能思考的模型被标出（有思考档位）')
     ok(unknown?.reasoning === false && unknown.contextWindow > 0 && unknown.maxTokens > 0, '不认识的模型不标思考，但定义完整')
     ok(models.every((m) => m.name && Array.isArray(m.input) && m.cost && m.contextWindow && m.maxTokens), 'pi 要求的字段（名称、输入、费用、上下文、输出上限）齐全')
+    ok(models.every((m) => m.compat?.sendSessionAffinityHeaders === true), '每个模型都开会话头，Command Code 要求带会话 ID')
 
     const failing = await ext.fetchModels(catalog, async () => ({ ok: false, status: 503 })).then(() => 'resolved', () => 'rejected')
     ok(failing === 'rejected', '端点出错时抛出，由调用方沿用缓存')
