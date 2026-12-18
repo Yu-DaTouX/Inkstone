@@ -351,7 +351,7 @@ export class SubagentService {
       }
       const fastMode = fastModeParam(params)
       if (params.fork === true && fastMode !== undefined) {
-        throw new CapabilityCommandError('subagent_fork_fast', 'fork 子代理沿用当前会话的快速模式，不能再传 --fast 或 --no-fast')
+        throw new CapabilityCommandError('subagent_fork_fast', pick('fork 子代理沿用当前会话的快速模式，不能再传 --fast 或 --no-fast', 'Forked subagents inherit the current session’s fast mode. Omit --fast and --no-fast.'))
       }
       if (params.fork === true && thinkingLevel) {
         throw new CapabilityCommandError('subagent_fork_thinking', 'fork 子代理沿用当前会话的思考档，不能再传 --thinking；需要别的档位时改派普通子代理')

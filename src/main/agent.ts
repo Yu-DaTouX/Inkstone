@@ -4554,7 +4554,7 @@ export class AgentController extends EventEmitter {
       }
       if (stillSameSession()) this.push({ ch: 'session-title', payload: { sessionId, title } })
     } catch (e) {
-      console.error('[agent] 应用 Antigravity 会话标题失败：', e)
+      console.error(pick('[agent] 应用 Antigravity 会话标题失败：', '[agent] Failed to apply the Antigravity session title:'), e)
     }
   }
 
@@ -4587,7 +4587,7 @@ export class AgentController extends EventEmitter {
     const acp = this.acp.connection
     if (acp && state.model.provider === ANTIGRAVITY_PROVIDER) {
       const acpSessionId = acp.session?.acpSessionId || acp.acpSessionId
-      if (!acpSessionId) return 'Antigravity 会话还没有建立对话，不能派 fork 子代理'
+      if (!acpSessionId) return pick('Antigravity 会话还没有建立对话，不能派 fork 子代理', 'Start a conversation in this Antigravity session before forking a subagent.')
       const ctx = acp.session?.context
       const options = rpc.launchOptions
       return {
