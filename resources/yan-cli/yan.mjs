@@ -350,7 +350,7 @@ image() 会保存临时文件；要自动挂到助手消息上用 yan image gene
   subagent: `yan subagent <动作> [选项]
 
 动作（结果都落成 JSON 文件；stdout 只回一段摘要）：
-  start --task <任务> [--title <短标题>] [--model <模型>] [--thinking <档位>] [--read-only] [--isolation worktree|none] [--fork] [--mcp] [--confirm-memory]
+  start --task <任务> [--title <短标题>] [--model <模型>] [--thinking <档位>] [--fast|--no-fast] [--read-only] [--isolation worktree|none] [--fork] [--mcp] [--confirm-memory]
        或 --request-file subagent.json
        请求文件示例：{"task":"检查当前项目的测试入口","title":"查测试入口","readOnly":true}
        带上任务输入（并行的子任务建议都带，免得跑偏）：
@@ -369,7 +369,7 @@ image() 会保存临时文件；要自动挂到助手消息上用 yan image gene
                                --final 直接把最终结论全文打到 stdout；
                                --transcript 额外附上完整转录（体积大，一般不需要）
   status --id <子代理ID>        get 的别名
-  send   --id <子代理ID> --message <信息> [--mode steer|follow-up] [--writable [--isolation worktree|none]]
+  send   --id <子代理ID> --message <信息> [--mode steer|follow-up] [--fast|--no-fast] [--writable [--isolation worktree|none]]
                                向本会话派出的子代理发信息；也可 --request-file send.json
                                运行中：steer（默认）在当前工具结束后送达，用来纠偏或补充资料；
                                        follow-up 等它做完原任务再处理
@@ -394,6 +394,9 @@ image() 会保存临时文件；要自动挂到助手消息上用 yan image gene
 说明：
   · title 是界面上显示的 2–8 字短标题，并行派多个时每个都写，互相区分；
   · --model 写完整名称「供应商/模型」（例：commandcode/deepseek/deepseek-v4.1-flash）；只写模型名时按已登录模型匹配，优先当前会话的供应商，仍有歧义会列出候选；
+  · --fast / --no-fast（请求文件 "fastMode":true 或 false）只开关该子代理的快速模式。start 默认跟随全局；
+    send 续接默认保持上次值，可显式覆盖。运行中不能切换；fork 沿用来源会话，启动和续接都不能指定；
+    仅支持快速模式的模型可用 --fast，否则会报错；
   · --thinking（请求文件 "thinkingLevel"）取 off / minimal / low / medium / high / xhigh / max；不传时由宿主按模型选默认档（DeepSeek V4.1 Flash 为 high，其余用 pi 设置里的 defaultThinkingLevel），各模型实际支持的档位以启动结果为准；fork 沿用当前会话的档位、不能再传；
   · start 默认在当前目录执行；同目录已有写入型子代理在跑时，新的写入型子代理自动进 worktree（从 HEAD 开始，看不见未提交改动，结束时由你合并），启动结果的 note 会说明；
     要用同一目录时传 --isolation none；只读任务不隔离；未指定 --model 时跟随当前会话的模型；
@@ -947,6 +950,16 @@ for (const [k, v] of Object.entries(flags)) {
 let params = { ...flagParams }
 if (typeof flags['query-file'] === 'string') params = { ...params, ...readJsonFile(flags['query-file'], '参数文件') }
 else if (typeof flags['request-file'] === 'string') params = { ...params, ...readJsonFile(flags['request-file'], '请求文件') }
+
+if ((command === 'subagent.start' || command === 'subagent.send') && (params.fast !== undefined || params['no-fast'] !== undefined)) {
+  const enabled = params.fast !== undefined
+  if (params.fastMode !== undefined || (enabled && params['no-fast'] !== undefined) || (enabled ? params.fast : params['no-fast']) !== true) {
+    fail(EXIT.usage, '请只传 --fast、--no-fast 或请求文件中的 fastMode 布尔值之一')
+  }
+  params.fastMode = enabled
+  delete params.fast
+  delete params['no-fast']
+}
 
 if (params.readOnly === undefined && params['read-only'] !== undefined) {
   params.readOnly = params['read-only']

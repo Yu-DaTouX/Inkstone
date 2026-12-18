@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { PI_AGENT_DIR, YAN_DIR } from './paths'
 import { checkSubagentMemory, subagentMemoryEstimate, subagentMemoryRoom, SUBAGENT_MEMORY_ERROR_CODE } from './subagent-memory'
 import { reserveWorkspaceMutation, workspaceMutationInProgress } from './workspace-mutation'
-import type { QuotaWindow, SubagentEndReason, SubagentPatch, SubagentRecovery, SubagentRun, SubagentStopResult, UIMessage } from '../shared/ipc'
+import type { QuotaWindow, SubagentEndReason, SubagentPatch, SubagentRecovery, SubagentRun as SharedSubagentRun, SubagentStopResult, UIMessage } from '../shared/ipc'
 import { decideQuotaResume, isQuotaWaitError, QUOTA_RESUME_POLL_MS } from '../shared/quota-resume'
 import { subagentActiveMs, subagentQuotaProvider } from '../shared/subagent-run'
 import { continuationPrompt, SUBAGENT_QUOTA_RESUME_PROMPT } from '../shared/continuation-prompt'
@@ -36,6 +36,7 @@ import { AUTH_BLIP_RETRY_MS, isAuthBlip, isAuthBlipRecoverable, providerOfModelL
 import { logModelEvent, modelErrorLogFields } from './main-log'
 import { redactCredentialShapes, redactDiagnosticText } from '../shared/redact-diagnostic'
 import { subagentPiArgs } from '../shared/subagent-pi-launch'
+import { fastModeSupported } from '../shared/fast-mode'
 import { THINKING_LEVELS } from '../shared/thinking-levels'
 import { confirmRegisteredModel } from './subagents/registered-model'
 import { workflowIdOfAnchor } from '../shared/workflows'
@@ -165,6 +166,33 @@ interface QuotaRecovery {
   failedAccount: Promise<string | undefined>
 }
 
+export type SubagentRun = SharedSubagentRun & { fastMode?: boolean }
+
+function supportsFastMode(label?: string): boolean {
+  const [provider, id] = modelWithoutThinking(label ?? '').split('/')
+  return fastModeSupported({ provider, id })
+}
+
+function forkFastModeError(): string {
+  return pick('fork 子代理沿用来源会话的快速模式，不能传 --fast 或 --no-fast。', 'Fork subagents inherit fast mode; omit --fast and --no-fast.')
+}
+
+function fastModeError(model?: string): string {
+  return pick(`模型 ${model ?? '未知'} 不支持快速模式，请去掉 --fast 或选择支持的模型。`, `Model ${model ?? 'unknown'} does not support fast mode; omit --fast or choose a supported model.`)
+}
+
+// 历史摘要按白名单重建 run；续接元数据保存进程开关，换模型后再判断是否生效。
+function savedFastMode(record?: SubagentHistoryRecord): boolean | undefined {
+  const resume: (ResumeMeta & { fastMode?: boolean }) | undefined = record?.resume
+  return typeof resume?.fastMode === 'boolean' ? resume.fastMode : undefined
+}
+
+async function providerEnv(ctx: SubagentOptions, fork?: SubagentForkSource): Promise<Record<string, string>> {
+  const env = fork ? {} : await ctx.providerProtocolEnv?.() ?? {}
+  const fastMode = ctx.fastMode ?? ((fork?.env ?? env).PI_PROVIDER_FAST_MODE === '1')
+  return { ...env, PI_PROVIDER_FAST_MODE: fastMode ? '1' : '0' }
+}
+
 interface Run extends SubagentRun {
   rpc: SubagentRpc
   antigravitySessionId?: string
@@ -270,6 +298,7 @@ export interface SubagentContext {
   parentGeneration?: number
   parentMessageId?: string
   projectId?: string
+  fastMode?: boolean
   thinkingLevel?: string
   modelPinned?: boolean
   extensionSkip?: SubagentExtensionSkip
@@ -285,7 +314,7 @@ export interface SubagentExtensionSkip {
 export type SubagentSendMode = 'steer' | 'followUp'
 export type SubagentSendFrom = 'parent' | 'user'
 interface QueuedMessage { text: string; mode: SubagentSendMode; from: SubagentSendFrom }
-export interface SubagentSendOptions { parentSessionId?: string; from?: SubagentSendFrom; model?: string; thinkingLevel?: string; memoryConfirmed?: boolean; mcp?: boolean; isolation?: 'worktree' | 'shared-cwd' }
+export interface SubagentSendOptions { fastMode?: boolean; parentSessionId?: string; from?: SubagentSendFrom; model?: string; thinkingLevel?: string; memoryConfirmed?: boolean; mcp?: boolean; isolation?: 'worktree' | 'shared-cwd' }
 export interface SubagentSendResult { ok: boolean; error?: string; code?: string; run?: SubagentRun; delivery?: 'queued' | 'started' | 'resumed' }
 export interface SubagentModelResult { ok: boolean; error?: string; run?: SubagentRun; applied?: 'live' | 'next-resume' }
 
@@ -295,6 +324,7 @@ export interface SubagentOptions {
   mcp?: boolean
   launchSignal?: AbortSignal
   piBin?: string
+  fastMode?: boolean
   thinkingLevel?: string
   modelPinned?: boolean
   parentSessionId?: string
@@ -334,7 +364,7 @@ export interface SubagentOptions {
   onRecovered?: (run: SubagentRun) => void
   onOvertime?: (run: SubagentRun, minutes: number) => void
   onEvent?: (runId: string, evt: Record<string, unknown>, run: SubagentRun) => void
-  createRpc?: (opts: { cwd: string; piBin?: string; args: string[] }) => SubagentRpc
+  createRpc?: (opts: { cwd: string; piBin?: string; args: string[]; protocolEnv: Record<string, string> }) => SubagentRpc
   resolveExtensions?: typeof resolvePiExtensions
   prepare?: (rootCwd: string, id: string, isolation: 'worktree' | 'controlled-cwd' | 'shared-cwd') => Promise<PreparedWorkspace>
 }
@@ -699,6 +729,7 @@ export class SubagentController {
       ...(run.modelPinned ? { modelPinned: true } : {}),
       ...(run.mcp ? { mcp: true } : {}),
       thinkingLevel: run.thinkingLevel,
+      fastMode: run.fastMode === true && supportsFastMode(run.model),
       contextUsage: run.contextUsage,
       status: run.status,
       startedAt: run.startedAt,
@@ -900,8 +931,10 @@ export class SubagentController {
         ? record.resume.userMessages
         : undefined
     const { pendingMessages: _pending, ...clean } = run
+    const fastMode = savedFastMode(record)
     return {
       ...clean,
+      ...(fastMode !== undefined ? { fastMode: fastMode && supportsFastMode(run.model) } : {}),
       ...(userMessages ? { userMessages } : {}),
       resumable: subagentResumability({
         status: run.status, isolation: run.isolation, review: run.review, fork: run.fork, launchFailed: run.launchFailed,
@@ -1049,6 +1082,8 @@ export class SubagentController {
       return { ok: false, error: pick(`同时最多运行 ${MAX_CONCURRENT} 个子 Agent（当前 ${this.manualRunningCount} 个），先等一个结束或停掉它`, `At most ${MAX_CONCURRENT} subagents can run at once (${this.manualRunningCount} running); wait for one to finish or stop it`) }
     }
     const ctx: SubagentOptions = context ? { ...this.opts, ...context } : this.opts
+    if (fork && ctx.fastMode !== undefined) return { ok: false, error: forkFastModeError() }
+    if (ctx.fastMode && model?.includes('/') && !supportsFastMode(model)) return { ok: false, error: fastModeError(model) }
     const mcp = !!(fork || ctx.mcp)
     const memoryError = this.memoryError(context?.memoryConfirmed, mcp)
     if (memoryError) return { ok: false, error: memoryError, code: SUBAGENT_MEMORY_ERROR_CODE }
@@ -1094,8 +1129,10 @@ export class SubagentController {
     }
 
     let rpc: SubagentRpc
+    let protocolEnv: Record<string, string>
     try {
-      rpc = await this.createRpc(ctx, workspace.cwd, model, isolation, id, undefined, fork)
+      protocolEnv = await providerEnv(ctx, fork)
+      rpc = await this.createRpc(ctx, protocolEnv, workspace.cwd, model, isolation, id, undefined, fork)
     } catch (error) {
       await cleanupWorkspace(workspace)
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
@@ -1122,6 +1159,7 @@ export class SubagentController {
       pendingMessages: [],
       launch: { appendSystemPrompt: ctx.appendSystemPrompt, extensions: ctx.extensions, readOnlyExtension: ctx.readOnlyExtension },
       model,
+      fastMode: protocolEnv.PI_PROVIDER_FAST_MODE === '1',
       ...(ctx.modelPinned ? { modelPinned: true } : {}),
       ...(ctx.mcp && !fork ? { mcp: true } : {}),
       status: 'starting',
@@ -1178,6 +1216,11 @@ export class SubagentController {
         }
       }
       if (ready.model) run.model = ready.model
+      if (ctx.fastMode && !supportsFastMode(run.model)) {
+        const error = fastModeError(run.model)
+        await this.fail(id, error, 'startup')
+        return { ok: false, error }
+      }
       if (ready.thinkingLevel) run.thinkingLevel = ready.thinkingLevel
       run.status = 'running'
       run.latestActivity = pick('已启动', 'Started')
@@ -1230,6 +1273,7 @@ export class SubagentController {
 
   private async createRpc(
     ctx: SubagentOptions,
+    protocolEnv: Record<string, string>,
     cwd: string,
     model: string | undefined,
     isolation: 'worktree' | 'controlled-cwd' | 'shared-cwd',
@@ -1259,7 +1303,7 @@ export class SubagentController {
         }
       )
     }
-    if (fork) return this.createForkRpc(ctx, id, fork, sessionFile)
+    if (fork) return this.createForkRpc(ctx, protocolEnv, id, fork, sessionFile)
     let version: string | undefined
     try { const probe = resolvePi({ override: ctx.piBin }); if (probe.home) version = JSON.parse(readFileSync(join(probe.home, 'package.json'), 'utf8')).version } catch { }
     const baseArgs = subagentPiArgs({ sessionDir: join(ctx.archiveDir ?? join(YAN_DIR, 'subagents'), 'sessions', id), sessionFile, relocateSession, native: nativePiToolsSupported(version), readOnly: isolation === 'controlled-cwd', model: model ?? process.env.YAN_TEST_MODEL, systemPrompt: ctx.appendSystemPrompt, extensions: ctx.extensions, readOnlyExtension: ctx.readOnlyExtension, thinkingLevel: ctx.thinkingLevel, mcp: ctx.mcp })
@@ -1267,19 +1311,18 @@ export class SubagentController {
     const args = skip && !baseArgs.includes('--no-extensions')
       ? reapplyPiExtensionSkip({ args: baseArgs, skip: skip.skip, resolved: await (ctx.resolveExtensions ?? resolvePiExtensions)({ cwd, piBin: ctx.piBin }), sourceCwd: skip.cwd, targetCwd: cwd })
       : baseArgs
-    if (ctx.createRpc) return ctx.createRpc({ cwd, piBin: ctx.piBin, args })
+    if (ctx.createRpc) return ctx.createRpc({ cwd, piBin: ctx.piBin, args, protocolEnv })
     const rawCap = ctx.autoCompactTokens ? await ctx.autoCompactTokens() : DEFAULT_AUTO_COMPACT_TOKENS
     const compactionCap = typeof rawCap === 'number' && Number.isFinite(rawCap) && rawCap > 0 ? Math.floor(rawCap) : DEFAULT_AUTO_COMPACT_TOKENS
-    const protocolEnv = ctx.providerProtocolEnv ? await ctx.providerProtocolEnv() : {}
     return this.spawnWithApproval(ctx, id, cwd, ctx.piBin, args, { PI_CODING_AGENT_DIR: PI_AGENT_DIR, YAN_DATA_DIR: YAN_DIR, YAN_RUNNER_KIND: 'subagent', PI_COMPACTION_STRATEGY: 'fast', PI_COMPACTION_MAX_TOKENS: String(compactionCap), PI_COMPACTION_WINDOW_RATIO: String(AUTO_COMPACT_WINDOW_RATIO), ...(process.env.YAN_COMPACT_REINJECT === '0' ? { PI_COMPACTION_REINJECT: '0' } : {}), PI_PROVIDER_DIAGNOSTICS: '1', PI_PROVIDER_PARALLEL_TOOL_CALLS: '1', PI_PROVIDER_CACHE_POLICY: 'auto', ...protocolEnv, ...(ctx.parentSessionFile ? { YAN_PARENT_SESSION_FILE: ctx.parentSessionFile } : {}), ...(isolation === 'controlled-cwd' ? { YAN_READ_ONLY_SUBAGENT: '1' } : {}) }, ctx.runReadOnlyCommand)
   }
 
-  private async createForkRpc(ctx: SubagentOptions, id: string, fork: SubagentForkSource, sessionFile?: string): Promise<SubagentRpc> {
+  private async createForkRpc(ctx: SubagentOptions, protocolEnv: Record<string, string>, id: string, fork: SubagentForkSource, sessionFile?: string): Promise<SubagentRpc> {
     const sessionDir = join(ctx.archiveDir ?? join(YAN_DIR, 'subagents'), 'sessions', id)
     const file = sessionFile ?? (await writeForkSession(fork.sessionFile, sessionDir)).file
     const args = forkPiArgs(fork.args, { sessionDir, sessionFile: file, model: fork.model, thinkingLevel: fork.thinkingLevel })
     const piBin = fork.piBin ?? ctx.piBin
-    if (ctx.createRpc) return ctx.createRpc({ cwd: fork.cwd, piBin, args })
+    if (ctx.createRpc) return ctx.createRpc({ cwd: fork.cwd, piBin, args, protocolEnv })
     let parentSessionFile = fork.parentSessionFile ?? (sessionFile ? undefined : fork.sessionFile)
     if (!parentSessionFile && sessionFile) {
       try {
@@ -1291,7 +1334,7 @@ export class SubagentController {
       } catch {
       }
     }
-    const env: Record<string, string | undefined> = { ...fork.env, YAN_RUNNER_ID: id, YAN_RUNNER_KIND: 'fork' }
+    const env: Record<string, string | undefined> = { ...fork.env, ...protocolEnv, YAN_RUNNER_ID: id, YAN_RUNNER_KIND: 'fork' }
     if (parentSessionFile) env.YAN_PARENT_SESSION_FILE = parentSessionFile
     else delete env.YAN_PARENT_SESSION_FILE
     return this.spawnWithApproval(ctx, id, fork.cwd, piBin, args, env, ctx.runReadOnlyCommand)
@@ -1503,11 +1546,16 @@ export class SubagentController {
     if (this.resuming.has(id) || live?.status === 'starting') return { ok: false, error: pick('子 Agent正在启动，稍后再发', 'Subagent is starting; send again shortly') }
     const switchError = this.validateModelSwitch(snapshot, model)
     if (switchError) return { ok: false, error: switchError }
+    if (origin.fastMode !== undefined && snapshot.fork) return { ok: false, error: forkFastModeError() }
+    if (origin.fastMode && !supportsFastMode(model ?? snapshot.model)) return { ok: false, error: fastModeError(model ?? snapshot.model) }
     if (origin.isolation) {
       if (snapshot.isolation !== 'controlled-cwd') return { ok: false, error: pick('只有只读子 Agent需要切换成可写，它已经可以修改文件', 'Only read-only subagents need switching to writable; this one can already modify files') }
       if (live && live.status === 'running' && !live.settled) return { ok: false, error: pick('运行中的只读子 Agent不能切换成可写；等它结束或先停止后再发', 'A running read-only subagent cannot switch to writable; wait for it to finish or stop it, then send again') }
     }
-    if (!live || live.status !== 'running' || live.settled) return this.resume(id, text, from, { model, thinkingLevel, memoryConfirmed: origin.memoryConfirmed, mcp: origin.mcp, isolation: origin.isolation })
+    if (!live || live.status !== 'running' || live.settled) return this.resume(id, text, from, { ...origin, model, thinkingLevel })
+    if (origin.fastMode !== undefined && origin.fastMode !== live.fastMode) {
+      return { ok: false, error: pick('快速模式在启动时生效，请等子代理结束或停止后再用 send 续接切换。', 'Fast mode is set at startup. Wait for the subagent to finish or stop it, then resume with send.') }
+    }
     if (live.wrapUp || live.settling || live.finalizing) return { ok: false, error: pick('子 Agent正在收尾，等它结束后再发即可续接', 'Subagent is wrapping up; send again after it finishes to resume it') }
     if (live.quotaRecovery) {
       if ((model && model !== live.model) || (thinkingLevel && thinkingLevel !== live.thinkingLevel)) {
@@ -1561,7 +1609,7 @@ export class SubagentController {
     id: string,
     text: string,
     from: SubagentSendFrom,
-    overrides: { model?: string; thinkingLevel?: string; memoryConfirmed?: boolean; mcp?: boolean; isolation?: 'worktree' | 'shared-cwd' } = {}
+    overrides: SubagentSendOptions = {}
   ): Promise<SubagentSendResult> {
     if (this.retiring.has(id)) return { ok: false, error: retiringError() }
     if (this.reviewing.has(id)) return { ok: false, error: pick('这个子 Agent的改动正在合并或放弃，不能同时续接；处理完再发', 'This subagent\'s changes are being merged or discarded; send again afterwards') }
@@ -1590,7 +1638,7 @@ export class SubagentController {
       if (abandoned()) return abandonedError()
       const record = previous ? this.history.get(id) : await this.history.full(id)
       if (abandoned()) return abandonedError()
-      const snapshot = previous ? this.snapshot(previous) : record?.run
+      const snapshot: SubagentRun | undefined = previous ? this.snapshot(previous) : record?.run
       if (!snapshot) return { ok: false, error: pick('找不到这个子 Agent', 'Subagent not found') }
       if (snapshot.status === 'running' || snapshot.status === 'starting') {
         if (previous) return { ok: false, error: pick('子 Agent仍在运行，请再发一次', 'Subagent is still running; send again') }
@@ -1654,13 +1702,15 @@ export class SubagentController {
       const stale = this.staleOwners.has(id)
       const parentSessionFile = previous?.parentSessionFile ?? record?.resume?.parentSessionFile ?? (snapshot.parentSessionId && snapshot.parentSessionId === this.opts.parentSessionId ? this.opts.parentSessionFile : undefined)
       const restoredUserMessages = previous?.userMessages ?? (Array.isArray(record?.resume?.userMessages) ? record.resume.userMessages.filter((item): item is string => typeof item === 'string' && !!item.trim()) : [])
-      const ctx: SubagentOptions = { ...this.opts, ...resolvedLaunch.launch, parentSessionId: snapshot.parentSessionId, parentSessionFile, parentRunId: stale ? undefined : snapshot.parentRunId, parentGeneration: stale ? undefined : snapshot.parentGeneration, parentMessageId: snapshot.parentMessageId, projectId: snapshot.projectId, thinkingLevel: nextThinking, mcp: !!(overrides.mcp || snapshot.mcp) }
+      const ctx: SubagentOptions = { ...this.opts, ...resolvedLaunch.launch, parentSessionId: snapshot.parentSessionId, parentSessionFile, parentRunId: stale ? undefined : snapshot.parentRunId, parentGeneration: stale ? undefined : snapshot.parentGeneration, parentMessageId: snapshot.parentMessageId, projectId: snapshot.projectId, thinkingLevel: nextThinking, fastMode: overrides.fastMode ?? previous?.fastMode ?? savedFastMode(record) ?? snapshot.fastMode, mcp: !!(overrides.mcp || snapshot.mcp) }
       let brief: SubagentBrief
+      let protocolEnv: Record<string, string>
       let rpc: SubagentRpc
       try {
         brief = previous?.brief ?? resumeBrief(snapshot)
         const relocate = !!sessionFile && !forkSource && sessionNeedsRelocation(sessionFile, workspace.cwd)
-        rpc = await this.createRpc(ctx, workspace.cwd, nextModel, workspace.isolation, id, sessionFile, forkSource, antigravitySessionId, relocate)
+        protocolEnv = await providerEnv(ctx, forkSource)
+        rpc = await this.createRpc(ctx, protocolEnv, workspace.cwd, nextModel, workspace.isolation, id, sessionFile, forkSource, antigravitySessionId, relocate)
       } catch (error) {
         if (switched || rebased) await cleanupWorkspace(workspace)
         return { ok: false, error: error instanceof Error ? error.message : String(error) }
@@ -1712,6 +1762,7 @@ export class SubagentController {
         ...(resumedIn && resumedIn !== run.parentMessageId ? { parentMessageId: resumedIn, parentMessageIds: [...new Set(earlier)].slice(-20), anchoredAt: now } : {}),
         ...(switched || rebased ? { isolation: workspace.isolation, cwd: workspace.cwd, workspace } : {}),
         ...(rebased ? { review: 'pending', savedOutputsPath: undefined, outputsOverflow: undefined, pendingOutputs: undefined } : {}),
+        fastMode: protocolEnv.PI_PROVIDER_FAST_MODE === '1',
         model: nextModel, thinkingLevel: nextThinking, mcp: ctx.mcp && !snapshot.fork ? true : undefined,
         rpc, activation, status: 'starting', settled: false, resumed: true, activeSince: now, activeMs: priorActiveMs, lastProgressAt: now, followUp: text, quotaWait: undefined, queued: undefined,
         latestActivity: pick('正在续接…', 'Resuming…'), stderrTail: [], runningTools: new Set<string>(),
@@ -2930,9 +2981,13 @@ function modelLabel(raw: unknown): string | undefined {
   return typeof provider === 'string' && provider ? `${provider}/${id}` : id
 }
 
-function modelMismatch(requested: string, actual: string): boolean {
+function modelWithoutThinking(requested: string): string {
   const cut = requested.lastIndexOf(':')
-  const want = (cut > 0 && THINKING_LEVELS.includes(requested.slice(cut + 1).trim().toLowerCase()) ? requested.slice(0, cut) : requested).trim()
+  return (cut > 0 && THINKING_LEVELS.includes(requested.slice(cut + 1).trim().toLowerCase()) ? requested.slice(0, cut) : requested).trim()
+}
+
+function modelMismatch(requested: string, actual: string): boolean {
+  const want = modelWithoutThinking(requested)
   if (!want.includes('/') || want.includes('*')) return false
   return want.toLowerCase() !== actual.toLowerCase()
 }
@@ -3016,7 +3071,7 @@ function recordDirectUserMessage(run: Run, text: string): void {
 }
 
 function resumeExtra(run: Run): { resume?: ResumeMeta } {
-  const meta: ResumeMeta = {}
+  const meta: ResumeMeta & { fastMode?: boolean } = { fastMode: run.fastMode }
   if (run.launch) {
     meta.launch = run.launch
     meta.launchDigest = launchDigest(run.launch)

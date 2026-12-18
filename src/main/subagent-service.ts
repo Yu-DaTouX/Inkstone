@@ -2,13 +2,13 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { findGitRoot, hasGitCommit, outputBytesText } from './subagent-isolation'
 import { outputsTreeBytes, subagentOutputsPolicy } from './subagent-prune'
-import { SubagentController, type SubagentOptions, type SubagentApprovalOrigin, type SubagentDangerAnswer, type SubagentExtensionSkip, type SubagentQuotaWatch } from './subagents'
+import { SubagentController, type SubagentRun, type SubagentOptions, type SubagentApprovalOrigin, type SubagentDangerAnswer, type SubagentExtensionSkip, type SubagentQuotaWatch } from './subagents'
 import type { ModelReviewReceiptInput } from './approval-log'
 import { dangerGuardPrefs, getSettings } from './settings'
 import { CapabilityCommandError, type CapabilityCommandResult } from './capability-server'
 import type { SubagentCommandContext, SubagentCommandHost } from './agent'
 import type { ModelLabelResolution } from './subagents/model-label'
-import type { SubagentPatch, SubagentRun } from '../shared/ipc'
+import type { SubagentPatch } from '../shared/ipc'
 import type { PreservedOutputs } from './subagent-isolation'
 import { forkContextError, sideQuestionForkSource, type SubagentForkSource } from './subagent-fork'
 import { pick } from '../shared/ui-lang'
@@ -87,6 +87,14 @@ export async function savedOutputsUsage(path: string | undefined): Promise<Recor
   }
 }
 
+function fastModeParam(params: Record<string, unknown>): boolean | undefined {
+  const { fastMode } = params
+  if (fastMode !== undefined && typeof fastMode !== 'boolean') {
+    throw new CapabilityCommandError('subagent_fast_invalid', pick('fastMode 只能是布尔值 true 或 false', 'fastMode must be a boolean (true or false)'))
+  }
+  return fastMode
+}
+
 function startSummary(run: SubagentRun, note?: string): { data: SubagentRun; summary: Record<string, unknown> } {
   return {
     data: run,
@@ -97,6 +105,7 @@ function startSummary(run: SubagentRun, note?: string): { data: SubagentRun; sum
       id: run.id,
       status: run.status,
       model: run.model,
+      fastMode: run.fastMode,
       isolation: run.isolation,
       ...(run.fork ? { fork: true } : {}),
       ...(run.brief?.title ? { title: run.brief.title } : {}),
@@ -339,6 +348,10 @@ export class SubagentService {
       if (thinkingParam !== undefined && (!thinkingLevel || !THINKING_LEVELS.includes(thinkingLevel))) {
         throw new CapabilityCommandError('subagent_thinking_invalid', pick(`thinking 只能是 ${THINKING_LEVELS.join(' / ')}`, `thinking must be one of ${THINKING_LEVELS.join(' / ')}`))
       }
+      const fastMode = fastModeParam(params)
+      if (params.fork === true && fastMode !== undefined) {
+        throw new CapabilityCommandError('subagent_fork_fast', 'fork 子代理沿用当前会话的快速模式，不能再传 --fast 或 --no-fast')
+      }
       if (params.fork === true && thinkingLevel) {
         throw new CapabilityCommandError('subagent_fork_thinking', 'fork 子代理沿用当前会话的思考档，不能再传 --thinking；需要别的档位时改派普通子代理')
       }
@@ -354,7 +367,7 @@ export class SubagentService {
       if (signal?.aborted) throw new CapabilityCommandError('cancelled', pick('父会话已停止，未派发子代理', 'The parent session stopped; no subagent was started'))
       if (context.fromAntigravity && model?.startsWith('antigravity/')) throw new CapabilityCommandError('subagent_model_invalid', pick('Antigravity 只可从此入口派发 Pi 子代理', 'Antigravity can only delegate to Pi subagents through this entry point'))
       const extensionSkip = this.deps.extensionSkip?.(context) ?? null
-      const startContext = { ...context, ...(context.fromAntigravity && signal ? { launchSignal: signal } : {}), ...(model ? { modelPinned: true } : {}), ...(thinkingLevel ? { thinkingLevel } : {}), ...(extensionSkip ? { extensionSkip } : {}), ...(memoryConfirmed ? { memoryConfirmed } : {}), ...(params.mcp === true || params.mcp === 'true' ? { mcp: true } : {}) }
+      const startContext = { ...context, ...(fastMode !== undefined ? { fastMode } : {}), ...(context.fromAntigravity && signal ? { launchSignal: signal } : {}), ...(model ? { modelPinned: true } : {}), ...(thinkingLevel ? { thinkingLevel } : {}), ...(extensionSkip ? { extensionSkip } : {}), ...(memoryConfirmed ? { memoryConfirmed } : {}), ...(params.mcp === true || params.mcp === 'true' ? { mcp: true } : {}) }
       const autoIsolate = !readOnly && !isolation && (params.isolation === undefined || params.isolation === null || params.isolation === '')
       const started = autoIsolate
         ? await this.startDefaultWriter(ctrl, context.cwd, (choice) => ctrl.start(task, model ?? (context.fromAntigravity ? undefined : context.model), choice, briefInput, undefined, startContext))
@@ -384,6 +397,7 @@ export class SubagentService {
           runs: runs.map((run) => ({
             id: run.id,
             status: run.status,
+            fastMode: run.fastMode,
             latestActivity: run.latestActivity,
             ...(run.userMessages?.length ? { userMessages: run.userMessages } : {})
           }))
@@ -424,6 +438,7 @@ export class SubagentService {
           action: 'get',
           id: run.id,
           status: run.status,
+          fastMode: run.fastMode,
           latestActivity: run.latestActivity,
           ...(run.quotaWait ? { quotaWait: run.quotaWait } : {}),
           transcript: run.transcript.length,
@@ -477,7 +492,8 @@ export class SubagentService {
       if (isolationGiven && !writable) {
         throw new CapabilityCommandError('subagent_isolation_invalid', pick('send 的 isolation 只在 --writable 时使用', 'isolation on send is only used with --writable'))
       }
-      const sendOptions = { parentSessionId: context.parentSessionId, from: 'parent' as const, ...(model ? { model } : {}), ...(thinkingLevel ? { thinkingLevel } : {}), ...(memoryConfirmedParam(params) ? { memoryConfirmed: true } : {}), ...(params.mcp === true || params.mcp === 'true' ? { mcp: true } : {}) }
+      const fastMode = fastModeParam(params)
+      const sendOptions = { ...(fastMode !== undefined ? { fastMode } : {}), parentSessionId: context.parentSessionId, from: 'parent' as const, ...(model ? { model } : {}), ...(thinkingLevel ? { thinkingLevel } : {}), ...(memoryConfirmedParam(params) ? { memoryConfirmed: true } : {}), ...(params.mcp === true || params.mcp === 'true' ? { mcp: true } : {}) }
       const sendWith = (isolation?: 'worktree' | 'shared-cwd') => ctrl.send(id, message, mode, { ...sendOptions, ...(isolation ? { isolation } : {}) })
       const sent = !writable
         ? { result: await sendWith() }
@@ -497,6 +513,7 @@ export class SubagentService {
           ...(result.run.brief?.title ? { title: result.run.brief.title } : {}),
           mode: result.delivery === 'resumed' ? 'resume' : mode === 'followUp' ? 'follow-up' : 'steer',
           delivery: result.delivery,
+          fastMode: result.run.fastMode,
           status: result.run.status,
           model: result.run.model,
           ...(result.run.thinkingLevel ? { thinkingLevel: result.run.thinkingLevel } : {}),
