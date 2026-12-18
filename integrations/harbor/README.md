@@ -47,4 +47,7 @@ PYTHONPATH=integrations/harbor harbor run --dataset terminal-bench@2.0 \
 - 主机环境里以 `_API_KEY`、`_AUTH_TOKEN`、`_BASE_URL` 结尾的变量会转发进容器，也可以用 `--ae KEY=VALUE` 传入。
 - 安装时用 apt 装 Electron 需要的共享库，镜像里没有 apt 时跳过这一步。
 
-适配器按 Harbor main 分支的 `BaseInstalledAgent`（`install` / `run` / `populate_context_post_run`）编写，还没在真实 Harbor 上跑过。
+- 砚的退出码 1（失败或停止）和 124（超时）仍交给验证器打分，只有 2（砚自身无法运行）才算 agent 异常。
+- `-m` 的值原样作为砚的 `provider/id`；Harbor 的 LiteLLM 认不出这个名字时，只会打印一条警告。
+
+已用 Harbor 0.29.0 验证：在 ubuntu:24.04 任务镜像里，安装、运行、token 回填到 AgentContext 都跑通了，用的是假模型。

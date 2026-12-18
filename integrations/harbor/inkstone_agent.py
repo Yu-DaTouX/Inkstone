@@ -57,9 +57,6 @@ class InkstoneAgent(BaseInstalledAgent):
     def name() -> str:
         return "inkstone"
 
-    def version(self) -> str | None:
-        return getattr(self, "_version", None)
-
     async def install(self, environment) -> None:
         apt = " ".join(APT_PACKAGES)
         await self.exec_as_root(
@@ -106,9 +103,8 @@ class InkstoneAgent(BaseInstalledAgent):
         return task
 
     def _forwarded_env(self) -> dict[str, str]:
-        env = {k: v for k, v in os.environ.items() if k.endswith(KEY_SUFFIXES) and v}
-        env.update(getattr(self, "_extra_env", None) or {})
-        return env
+        # --ae values are injected by Harbor's Trial for every exec; only host credentials are added here.
+        return {k: v for k, v in os.environ.items() if k.endswith(KEY_SUFFIXES) and v and k not in self._extra_env}
 
     async def run(self, instruction: str, environment, context: AgentContext) -> None:
         logs = str(self.environment_logs_dir)
@@ -119,7 +115,10 @@ class InkstoneAgent(BaseInstalledAgent):
             f"set -e; mkdir -p {task_dir}; cwd=$(pwd); "
             f"printf %s {prompt_b64} | base64 -d > {task_dir}/prompt.txt; "
             f"printf %s {shlex.quote(task_json)} | sed \"s#__CWD__#$cwd#\" > {task_dir}/task.json; "
-            f"INKSTONE_STATE_DIR={logs}/state {RUNNER} {task_dir}/task.json"
+            f"set +e; INKSTONE_STATE_DIR={logs}/state {RUNNER} {task_dir}/task.json; code=$?; "
+            # Exit 1 (model gave up) and 124 (timeout) are task outcomes for the verifier to score;
+            # only 2 means Inkstone itself could not run.
+            f"echo inkstone-exit=$code; [ $code -ne 2 ]"
         )
         await self.exec_as_agent(environment, command=command, env=self._forwarded_env())
 
