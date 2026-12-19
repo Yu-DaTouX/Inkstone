@@ -20,7 +20,7 @@ import { useSmoothHeight } from './smooth-height'
 import { SubagentBot } from './SubagentBot'
 import { SubagentStateIcon } from './SubagentState'
 import { useSessionText, type SessionTextKey } from './text'
-import { openSubagentPane, rowLang, useFocusedSubagentRun, useSubagentPaneOpen, useSubagentRow } from './subagent-actions'
+import { openSubagentPane, rowLang, useFocusedSubagentRun, useSubagentPaneActive, useSubagentRow } from './subagent-actions'
 import {
   cachedSubagentAnchors,
   orderSubagentRuns,
@@ -35,6 +35,7 @@ import { useToolExpansion } from './use-tool-run'
 import { useRunNow } from './run-clock'
 import './subagents.css'
 import { useSubagentModelName } from './subagent-model-name'
+import { findTurnModel } from './turn-model-label'
 import { Badge, Button, ProgressBar, ShimmerText } from '../../ui'
 import { Card, CardStatus, CardSummary, CardTitle, type CardStatusTone } from '../../ui/Card'
 import { ContextGauge } from '../../patterns/ContextGauge'
@@ -187,9 +188,11 @@ function useSubagentModelParts(run: SubagentRun): { name: string | null; think: 
   const t = useT()
   const sameModel = useStore((s) => sameAsSessionModel(run, s.session?.model, s.session?.thinkingLevel))
   const modelName = useSubagentModelName(run.model)
+  const noReasoning = useStore((s) => !!run.model && findTurnModel(run.model, s.models)?.reasoningStatus === 'unsupported')
   const name = !sameModel ? modelName : null
   const level = run.thinkingLevel?.trim()
-  const think = level ? thinkLevelLabel(level) : null
+  // 模型本身不支持思考时，「Off」只是噪音，输入框那里也显示「不支持」
+  const think = level && !(noReasoning && level === 'off') ? thinkLevelLabel(level) : null
   return { name, think: [think, run.sideQuestion ? t('sa.sideQuestion') : run.fork ? 'fork' : null].filter(Boolean).join(' · ') || null }
 }
 
@@ -334,7 +337,7 @@ const SubagentRow = memo(function SubagentRow({ run, snapshot, index = 0 }: { ru
   const { lang } = useI18n()
   const { model, status: phaseStatus } = useSubagentView(run, snapshot)
   const row = useSubagentRow(run)
-  const selected = useSubagentPaneOpen(run.id)
+  const selected = useSubagentPaneActive(run.id)
   const awaiting = useAwaitingApproval(run.id)
   const reviews = useModelReviews(run)
   const status = awaiting ? tt('awaitApproval') : phaseStatus
@@ -421,8 +424,9 @@ export const SubagentTile = memo(function SubagentTile({ run, snapshot, index = 
   const { lang } = useI18n()
   const { model, status: phaseStatus } = useSubagentView(run, snapshot)
   const row = useSubagentRow(run)
-  const selected = useSubagentPaneOpen(run.id)
+  const selected = useSubagentPaneActive(run.id)
   const { name: modelName, think } = useSubagentModelParts(run)
+  const reviews = useModelReviews(run)
   const live = row.state === 'starting' || row.state === 'running'
   const awaiting = useAwaitingApproval(run.id) && live
   const status = awaiting ? tt('awaitApproval') : phaseStatus
@@ -459,11 +463,22 @@ export const SubagentTile = memo(function SubagentTile({ run, snapshot, index = 
         {time ? <span className="v3-sa-time">{time}</span> : null}
       </span>
       <span className="v3-sa-tile-detail" data-warning={warning ? '' : undefined} title={detail || undefined}>{detail}</span>
-      {modelName || think || awaitingReview ? (
+      {modelName || think || awaitingReview || reviews ? (
         <span className="v3-sa-tile-foot">
           {modelName ? <span className="v3-sa-model-name">{modelName}</span> : null}
           {think ? <span className="v3-sa-model-tail" data-testid="v3-subagent-think">{modelName ? `· ${think}` : t('sa.thinkLevel', { level: think })}</span> : null}
           {awaitingReview ? <Badge tone={run.review === 'conflict' ? 'stall' : 'ask'} className="v3-sa-review">{t('sa.reviewBadge')}</Badge> : null}
+          {reviews ? (
+            <Badge
+              tone={reviews.denied ? 'stall' : 'ok'}
+              className="v3-sa-review"
+              title={reviews.detail}
+              data-testid="v3-subagent-model-review"
+              data-denied={reviews.denied || undefined}
+            >
+              {tt(reviews.denied ? 'subagentReviewDenied' : 'subagentReviewAllowed')}{reviews.allowed + reviews.denied > 1 ? ` ×${reviews.allowed + reviews.denied}` : ''}
+            </Badge>
+          ) : null}
         </span>
       ) : null}
     </button>
