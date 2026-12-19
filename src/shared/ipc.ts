@@ -1707,6 +1707,8 @@ export interface YanBridge {
   getSettings(): Promise<AppSettings>
   patchSettings(patch: Partial<AppSettings>): Promise<AppSettings>
   loginStartup(enabled?: boolean): Promise<boolean | null>
+  /** 打开系统的代理设置；没有对应页面的系统返回 ok: false */
+  openNetworkSettings(): Promise<{ ok: boolean }>
   removeGuardAllowRoot(path: string): Promise<AppSettings>
   changeProjectDirectory(request: ProjectDirectoryChange): Promise<ProjectDirectoryResult>
   pickCwd(): Promise<string | null>
