@@ -6,6 +6,7 @@ import type { PanelBounds, RemoteControlPanel } from '../remote-control-panel'
 import type { IpcRegistrar } from './registrar'
 import { pick } from '../../shared/ui-lang'
 import { readRemoteSshTargets, remoteControlSshDir } from '../remote-control-ssh-targets'
+import { allowRemoteFirewall } from '../remote-firewall'
 
 export interface RemoteIpcDeps {
   access(): RemoteAccess | null
@@ -52,6 +53,13 @@ export function registerRemoteIpc(ipc: IpcRegistrar, deps: RemoteIpcDeps): void 
     if (access) void access.runSshSetup(String(deviceId ?? ''))
     await new Promise((resolve) => setTimeout(resolve, 50))
     return status()
+  })
+
+  // 地址和端口取主进程自己的运行状态，不信渲染端传来的
+  handle('yan:remote:allowFirewall', async () => {
+    const current = await status()
+    if (!current?.running) return { ok: false, reason: 'invalid' }
+    return allowRemoteFirewall({ host: current.host, port: current.port })
   })
 
   handle('yan:remote:relayPair', async () => {

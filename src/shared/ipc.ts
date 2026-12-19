@@ -1931,6 +1931,8 @@ export interface YanBridge {
     setSsh(deviceId: string, on: boolean): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     /** 一键配置或清理失败后重试 */
     sshRetry(deviceId: string): Promise<import('./remote-protocol').RemoteAccessStatus | null>
+    /** Windows：经一次管理员确认放行当前监听地址和端口 */
+    allowFirewall(): Promise<import('./remote-protocol').RemoteFirewallResult>
     relayPair(): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     relayCancel(): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     relayRevoke(id: string): Promise<import('./remote-protocol').RemoteAccessStatus | null>

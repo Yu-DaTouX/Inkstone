@@ -5,6 +5,7 @@ import {
   type RemoteAccessSettings,
   type RemoteAccessStatus,
   type RemoteDeviceRecord,
+  type RemoteFirewallResult,
   type RemoteRelayClient,
   type RemoteSshStatus
 } from '../../../../../shared/remote-protocol'
@@ -177,6 +178,12 @@ export function DeviceList({
   )
 }
 
+function firewallFailure(t: ReturnType<typeof useT>, result: Extract<RemoteFirewallResult, { ok: false }>): string {
+  if (result.reason === 'declined') return t('devices.firewallDeclined')
+  if (result.reason === 'not-elevated') return t('devices.firewallNotElevated')
+  return t('devices.firewallFailed', { error: result.error ?? result.reason })
+}
+
 function pairingLinkOf(status: RemoteAccessStatus | null): string | null {
   if (!status?.pairing) return null
   const target = pairInviteAddress(status)
@@ -205,11 +212,14 @@ function DevicesSettingsInner(): ReactElement {
   const [notice, setNotice] = useState('')
   const [copied, setCopied] = useState(false)
   const [firewallCopied, setFirewallCopied] = useState(false)
+  const [firewall, setFirewall] = useState<'idle' | 'running' | RemoteFirewallResult>('idle')
+  const [firewallCommandShown, setFirewallCommandShown] = useState(false)
   const [directUrl, setDirectUrl] = useState(saved.directUrl ?? '')
   const [now, setNow] = useState(() => Date.now())
   const alive = useRef(true)
 
   useEffect(() => setDirectUrl(saved.directUrl ?? ''), [saved.directUrl])
+  useEffect(() => setFirewall('idle'), [status?.host, status?.port])
 
   const refresh = useCallback(async (): Promise<void> => {
     try {
@@ -514,27 +524,56 @@ function DevicesSettingsInner(): ReactElement {
           <SettingsLine
             settingId="devices-firewall"
             label={t('devices.firewall')}
+            testId="v3-devices-firewall"
+            data={{ state: typeof firewall === 'string' ? firewall : firewall.ok ? 'done' : firewall.reason }}
             description={(
               <>
-                {t('devices.firewallDesc')}
-                <code className="mt-1 block break-all font-mono text-xs" data-testid="v3-devices-firewall-command">{firewallCommand}</code>
+                {firewall === 'running' ? t('devices.sshRun.elevate') : typeof firewall === 'object' && !firewall.ok ? null : t('devices.firewallDesc')}
+                {typeof firewall === 'object' && !firewall.ok ? (
+                  <SettingsInlineAlert testId="v3-devices-firewall-error">{firewallFailure(t, firewall)}</SettingsInlineAlert>
+                ) : null}
               </>
             )}
             control={(
               <Button
                 variant="outline"
                 size="sm"
-                data-testid="v3-devices-firewall-copy"
+                disabled={busy || firewall === 'running' || (typeof firewall === 'object' && firewall.ok)}
+                data-testid="v3-devices-firewall-allow"
                 onClick={() => {
-                  void navigator.clipboard.writeText(firewallCommand).then(
-                    () => setFirewallCopied(true),
-                    () => setFirewallCopied(false)
+                  setFirewall('running')
+                  void window.yan.remote.allowFirewall().then(
+                    (result) => { if (alive.current) setFirewall(result) },
+                    (cause) => { if (alive.current) setFirewall({ ok: false, reason: 'failed', error: cause instanceof Error ? cause.message : String(cause) }) }
                   )
                 }}
               >
-                {firewallCopied ? t('devices.firewallCopied') : t('devices.firewallCopy')}
+                {typeof firewall === 'object' && firewall.ok ? t('devices.firewallDone') : t('devices.firewallAllow')}
               </Button>
             )}
+            actions={(
+              <Button variant="ghost" size="2xs" aria-expanded={firewallCommandShown} data-testid="v3-devices-firewall-show" onClick={() => setFirewallCommandShown((v) => !v)}>
+                {firewallCommandShown ? t('devices.sshHideCommands') : t('devices.sshShowCommands')}
+              </Button>
+            )}
+            body={firewallCommandShown ? (
+              <div className="flex items-start gap-2">
+                <code className="min-w-0 flex-1 break-all rounded-md bg-muted px-2 py-1.5 font-mono text-xs" data-testid="v3-devices-firewall-command">{firewallCommand}</code>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  data-testid="v3-devices-firewall-copy"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(firewallCommand).then(
+                      () => setFirewallCopied(true),
+                      () => setFirewallCopied(false)
+                    )
+                  }}
+                >
+                  {firewallCopied ? t('devices.firewallCopied') : t('devices.firewallCopy')}
+                </Button>
+              </div>
+            ) : undefined}
           />
         ) : null}
         <SettingsLine

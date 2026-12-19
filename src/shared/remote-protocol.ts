@@ -119,6 +119,9 @@ export interface RemoteSshStatus {
   jobs: RemoteSshJob[]
 }
 
+/** 防火墙一键放行的结果；invalid 是没在监听可放行的地址 */
+export type RemoteFirewallResult = { ok: true } | { ok: false; reason: 'declined' | 'not-elevated' | 'unsupported' | 'invalid' | 'failed'; error?: string }
+
 export interface RemoteRelaySettings {
   enabled: boolean
   url: string
