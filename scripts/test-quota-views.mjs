@@ -285,10 +285,10 @@ async function runQuotaCardTests() {
       ok(folded.includes('wb-quota-name-main">daniel.lyu63</span>') && folded.includes('· Plus'), '账号名去掉邮箱域名，套餐写进名字')
       ok(/2时\d+分后恢复/.test(folded) && folded.includes('aria-expanded="false"') && !folded.includes('v3-wb-quota-win-primary'), '用完的号折叠成一行：名字和恢复时间，进度条收起')
       ok(!folded.includes('已用完'), '有恢复时间时不再另挂「已用完」徽章')
-      ok(folded.includes('v3-wb-quota-switch') && folded.includes('wb-quota-switch'), '切换按钮仍在（桌面悬停显示，键盘可达，触屏常显）')
+      ok(folded.includes('wb-quota-switch-slot') && folded.includes('v3-wb-quota-switch'), '切换按钮仍在（桌面悬停显示，键盘可达，触屏常显）')
       const active = render(team)
       ok(active.includes('· Team') && (active.match(/"ui-badge /g) ?? []).length === 1 && active.includes('使用中'), '使用中的号只留一个状态徽章')
-      ok(!active.includes('余额未提供') && !active.includes('工作空间额度'), '没有内容的余额行不显示')
+      ok(active.includes('工作空间额度') && active.includes('data-missing="1">未提供<') && !active.includes('余额未提供'), '余额缺数据时照常显示一行，值用灰色「未提供」')
       ok(active.includes('v3-wb-quota-win-reset') && !active.includes('ui-meter__trailing'), '重置倒计时移出进度条')
       const twin = { ...plus, key: 'o', email: 'daniel.lyu63@outlook.com' }
       const clash = renderToStaticMarkup(createElement(mod.I18nProvider, null, createElement(mod.QuotaCard, { card: plus, siblings: [plus, twin], busy: false, locked: false, onSwitch() {}, async onRedeem() {} })))

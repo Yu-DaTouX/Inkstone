@@ -148,7 +148,7 @@ export function remoteQuotaOf(report: AccountQuotaReport): RemoteQuota {
         ...(window.resetAt ? { resetAt: window.resetAt } : {}),
         ...(window.exceeded ? { exceeded: true } : {})
       })),
-      ...(card.balance && card.balance.amount !== null ? { balance: card.balance } : {}),
+      ...(card.balance ? { balance: card.balance } : {}),
       ...(card.error || card.staleError ? { error: clip(remoteSafeText(card.error ?? card.staleError ?? ''), 300) } : {})
     }))
   }
