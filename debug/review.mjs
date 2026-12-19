@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -39,17 +39,20 @@ if (flag('cards')) { prepareCards(box); at('卡片会话就绪') }
 const realModel = value('real-model', null)
 const realEnv = {}
 args.forEach((arg, i) => { if (args[i - 1] === '--env' && arg.includes('=')) realEnv[arg.slice(0, arg.indexOf('='))] = arg.slice(arg.indexOf('=') + 1) })
-const REAL_MODELS = { 'commandcode/deepseek/deepseek-v4.1-flash': 'commandcode', 'opencode-go/deepseek-v4.1-flash': 'opencode-go', 'anthropic/claude-haiku-5-5': 'anthropic', 'anthropic/claude-opus-5-5': 'anthropic', 'openai-codex/gpt-6-luna': 'openai-codex' }
+const REAL_MODELS = { 'commandcode/deepseek/deepseek-v4.1-flash': 'commandcode', 'opencode-go/deepseek-v4.1-flash': 'opencode-go', 'anthropic/claude-haiku-5-5': 'anthropic', 'anthropic/claude-opus-5-5': 'anthropic', 'openai-codex/gpt-6-luna': 'openai-codex', 'openai-codex/gpt-6.1-terra': 'openai-codex' }
 if (realModel) {
   const provider = REAL_MODELS[realModel]
   if (!provider) { console.log('--real-model 只允许：' + Object.keys(REAL_MODELS).join('、')); process.exit(1) }
   const keyOverride = provider === 'opencode-go' ? process.env.YAN_DEBUG_OPENCODE_KEY?.trim() : ''
-  const entry = keyOverride ? { type: 'api_key', key: keyOverride } : JSON.parse(readFileSync(join(homedir(), '.pi', 'agent', 'auth.json'), 'utf8'))[provider]
+  // The running app keeps its login under ~/.inkstone; ~/.pi/agent is only the pre-migration copy and goes stale.
+  const authFile = [join(homedir(), '.inkstone', 'pi-agent', 'auth.json'), join(homedir(), '.pi', 'agent', 'auth.json')].find((file) => existsSync(file))
+  const entry = keyOverride ? { type: 'api_key', key: keyOverride } : authFile ? JSON.parse(readFileSync(authFile, 'utf8'))[provider] : undefined
   if (!entry) { console.log('本机没有 ' + provider + ' 凭据'); process.exit(1) }
-  if (provider === 'anthropic' && typeof entry.expires === 'number' && entry.expires < Date.now() + timeoutMin * 60000) { console.log('anthropic 访问令牌已过期或会在本次运行时限内过期；沙箱里不刷新，停止'); process.exit(1) }
+  const oauth = typeof entry.refresh === 'string'
+  if (oauth && (typeof entry.expires !== 'number' || entry.expires < Date.now() + timeoutMin * 60000)) { console.log(provider + ' 访问令牌已过期或会在本次运行时限内过期；沙箱里不刷新，停止'); process.exit(1) }
   if (provider === 'commandcode') realEnv.COMMANDCODE_API_KEY = entry.key
   if (keyOverride) realEnv.OPENCODE_API_KEY = keyOverride
-  else writeFileSync(join(box.piDir, 'auth.json'), JSON.stringify({ [provider]: provider === 'anthropic' ? { ...entry, refresh: 'disabled-in-sandbox' } : entry }))
+  else writeFileSync(join(box.piDir, 'auth.json'), JSON.stringify({ [provider]: oauth ? { ...entry, refresh: 'disabled-in-sandbox' } : entry }))
   realEnv.YAN_TEST_MODEL = realModel
   at(`真实模型 ${realModel}（凭据只进实例环境变量或隔离目录，结束即删）`)
 }
