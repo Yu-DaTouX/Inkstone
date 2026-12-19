@@ -114,7 +114,8 @@ export function useComposerModelAdapter(): ComposerModelAdapter {
         ).filter((entry) => entry.instanceId !== ANTIGRAVITY_PROVIDER),
         {
           instanceId: ANTIGRAVITY_PROVIDER, driverKind: ANTIGRAVITY_PROVIDER, displayName: 'Antigravity',
-          enabled: true, installed: ready, isAvailable: ready, status: ready ? 'ready' as const : 'warning' as const,
+          // 和其他服务商一样：没装 CLI、没探到模型时不常驻选择器，到 设置 → 模型 里接入
+          enabled: ready || provider === ANTIGRAVITY_PROVIDER, installed: ready, isAvailable: ready, status: ready ? 'ready' as const : 'disabled' as const,
           needsSetup: !ready,
           snapshot: { message: external?.error ?? (external?.models?.length === 0
             ? lang === 'en-US' ? 'No models returned by the CLI.' : 'CLI 没有返回可用模型。'
@@ -122,7 +123,7 @@ export function useComposerModelAdapter(): ComposerModelAdapter {
         },
       ], order)
     },
-    [models, order, providers, external, lang, t],
+    [models, order, providers, external, lang, t, provider],
   )
   const modelOptionsByInstance = useMemo(() => {
     const hiddenKeys = new Set(hidden.map(modelKey))

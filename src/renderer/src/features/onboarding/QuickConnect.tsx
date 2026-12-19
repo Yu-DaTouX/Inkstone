@@ -3,7 +3,9 @@ import type { AuthProviderInfo } from '../../../../shared/ipc'
 import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
 import { Badge, Button, ListBoxItem, Notice, Select, Spinner, TextField } from '../../ui'
-import { Check } from '../../ui/icons'
+import { Check, ExternalLink } from '../../ui/icons'
+import { providerKeyPage } from '../../../../shared/provider-key-url'
+import { openInSystemBrowser } from '../../lib/system-links'
 import { entryState } from '../settings/models/models-model'
 import { OAuthPanel, PROVIDER_HINT, PROVIDER_NAME, useProviderAuth } from '../settings/models/provider-auth'
 import { FEATURED_KEY_PROVIDERS, orderKeyProviders } from './onboarding-model'
@@ -153,6 +155,18 @@ export function QuickConnect({ text }: { text: OnboardingText }): ReactElement {
               {t('ui.cancel')}
             </Button>
           </form>
+        ) : null}
+        {editingInfo && providerKeyPage(editingInfo.id) ? (
+          <Button
+            variant="plain"
+            size="sm"
+            className="v3-ob-link v3-ob-keylink"
+            data-testid="v3-ob-key-page"
+            onPress={() => openInSystemBrowser(providerKeyPage(editingInfo.id) ?? '')}
+          >
+            {t('auth.getKey', { name: nameOf(editingInfo) })}
+            <ExternalLink size={12} aria-hidden />
+          </Button>
         ) : null}
       </section>
 

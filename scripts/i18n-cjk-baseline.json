@@ -175,7 +175,7 @@
   "src/renderer/src/features/github/pr-actions-model.ts": 1,
   "src/renderer/src/features/github/pr-detail-text.ts": 28,
   "src/renderer/src/features/onboarding/OnboardingWizard.tsx": 1,
-  "src/renderer/src/features/onboarding/onboarding-text.ts": 61,
+  "src/renderer/src/features/onboarding/onboarding-text.ts": 63,
   "src/renderer/src/features/preview/FontPreview.tsx": 1,
   "src/renderer/src/features/preview/canvas-share.ts": 6,
   "src/renderer/src/features/preview/canvas-tools/comment-store.ts": 1,
