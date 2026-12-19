@@ -1353,7 +1353,7 @@
   "artifact.reveal": "打开位置",
   "artifact.copyPathHint": "复制受控文件路径",
   "auth.saveFailed": "保存失败",
-  "conn.engineDown": "Agent 内核未连接",
+  "conn.engineDown": "砚的后台没有启动",
   "conn.retry": "重试",
   "ctx.cat.system": "系统提示与工具",
   "ctx.cat.systemSummary": "系统提示、工具与压缩摘要",

@@ -1353,7 +1353,7 @@
   "artifact.reveal": "Show location",
   "artifact.copyPathHint": "Copy the managed file path",
   "auth.saveFailed": "Save failed",
-  "conn.engineDown": "The agent engine is not connected",
+  "conn.engineDown": "Inkstone's background service is not running",
   "conn.retry": "Retry",
   "ctx.cat.system": "System prompt and tools",
   "ctx.cat.systemSummary": "System prompt, tools and compaction summary",

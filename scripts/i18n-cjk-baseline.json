@@ -153,6 +153,7 @@
   "src/renderer/src/app/ErrorBoundary.tsx": 5,
   "src/renderer/src/app/ShellV3.tsx": 4,
   "src/renderer/src/app/a11y-announcements.ts": 7,
+  "src/renderer/src/app/conn-diagnosis.ts": 3,
   "src/renderer/src/app/v3-text.ts": 17,
   "src/renderer/src/features/ambient/window-gradient.ts": 5,
   "src/renderer/src/features/artifacts/WidgetBlock.tsx": 1,

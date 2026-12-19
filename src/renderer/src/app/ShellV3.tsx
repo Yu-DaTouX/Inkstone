@@ -51,7 +51,7 @@ import { ConnBanner } from './ConnBanner'
 import { WindowGradientLayer } from '../features/ambient/WindowGradientLayer'
 import { markOnboarded, shouldAutoWizard } from '../features/onboarding/onboarding-state'
 import { NativeSessionSurfaces } from '../features/session/native'
-import { V3ErrorBoundary } from './ErrorBoundary'
+import { PanelErrorBoundary, V3ErrorBoundary } from './ErrorBoundary'
 import { RightPanelT3, requestNewPanelMenu } from '../features/workbench/RightPanelT3'
 import { WORKBENCH_PANES } from '../features/workbench/panes'
 import { filesClaimsQuickOpen } from '../features/files/FilesPane'
@@ -711,12 +711,14 @@ export default function ShellV3(): ReactElement {
             {route.name === 'chat' ? (
               <div className="v3-chat" ref={chatRef} data-single={singlePane ? '1' : undefined} data-sessionbar={sessionBarPresence.present ? '1' : undefined} data-bar-reserve={sessionBarPresence.present && !sessionBarPresence.closing ? '1' : undefined} style={{ '--size-tiles': `${shownTilesWidth}px`, '--size-chat-min': `${MESSAGE_MIN_WIDTH}px` } as CSSProperties}>
                 <ConnBanner />
-                <SideBySide split={split} narrow={splitParked} maxColumns={splitFit} />
+                <PanelErrorBoundary name="chat"><SideBySide split={split} narrow={splitParked} maxColumns={splitFit} /></PanelErrorBoundary>
                 {sessionBarPresence.present ? (
                   <aside className="v3-sessionbar" data-no-enter={sessionBarSkipEnter ? '' : undefined} data-closing={sessionBarPresence.closing ? '' : undefined} aria-label={lang === 'en-US' ? 'Session bar' : '会话栏'} data-testid="v3-sessionbar">
-                    <Suspense fallback={null}>
-                      <OverviewPane owner={owner} onOpenView={openOverviewView} />
-                    </Suspense>
+                    <PanelErrorBoundary name="sessionbar">
+                      <Suspense fallback={null}>
+                        <OverviewPane owner={owner} onOpenView={openOverviewView} />
+                      </Suspense>
+                    </PanelErrorBoundary>
                     <Splitter className="v3-tiles-resizer ui-splitter--gutter" title={railText(lang).resizeTiles} orientation="vertical" value={tilesAxis - shownTilesWidth} min={tilesAxis - tilesMaxShown} max={tilesAxis - TILES_WIDTH_MIN} step={TILES_WIDTH_STEP} aria-label={railText(lang).resizeTiles} data-testid="v3-tiles-resizer" onChange={(left) => resizeTiles(tilesAxis - left)} onReset={() => resizeTiles(TILES_WIDTH_DEFAULT)} />
                   </aside>
                 ) : null}
@@ -727,6 +729,7 @@ export default function ShellV3(): ReactElement {
           <div className="v3-dock-slot" ref={setDockBottomSlot} />
         </main>
         {route.name === 'chat' ? (
+          <PanelErrorBoundary name="panel">
           <RightPanelT3
             panelMotionMs={panelMotionMs}
             owner={owner.key ? owner : null}
@@ -740,6 +743,7 @@ export default function ShellV3(): ReactElement {
             onOpenTool={(kind) => void openWorkspaceTab(kind)}
             onRequestActivation={requestActivation}
           />
+          </PanelErrorBoundary>
         ) : null}
         <div className="v3-window-chrome" inert={drawerPresence.present}>
           <WindowControls panelOpen={panelOpen} onTogglePanel={route.name === 'chat' ? toggleWorkspace : undefined} />
