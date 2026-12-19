@@ -12,7 +12,7 @@ import { CodeEditor } from '../editor/LazyCodeEditor'
 import { preloadPdfView } from './LazyPdfView'
 import { Markdown } from '../session/Markdown'
 import { RemoteImageGroupScope, useRemoteImageGroup, useRemoteImageGroupSummary, type RemoteImageGroup } from '../session/RemoteImage'
-import { PaneTitle, PaneTools, usePaneChrome, usePaneMenu, type PaneMenuItem } from '../workbench/pane-chrome'
+import { PaneTitle, PaneTools, usePaneChrome, usePaneMenu, usePaneSubTabs, type PaneMenuItem } from '../workbench/pane-chrome'
 import { editorIsEditableKind } from '../editor/editable-kind'
 import { showPreview, takeAttachedPreviewState, usePreviewBindings, usePreviewTabs } from '../workbench/preview-bindings'
 import type { PreviewPaneProps } from '../workbench/types'
@@ -57,7 +57,7 @@ import {
   type DraftSaveFailure
 } from './preview-drafts'
 import { serializeLineComment } from './code-line-comment'
-import { movePreviewTab, previewTabDetail } from '../workbench/preview-state'
+import { movePreviewTab, previewTabDetail, previewTabLabel } from '../workbench/preview-state'
 import {
   dropPreviewSelection,
   previewBaseName,
@@ -492,6 +492,22 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
     />
   ) : null
 
+  // 在右栏里，打开的文件直接是右栏标签，这里不再画第二排
+  const pages = chrome && !standalone && previewTabs?.tabs.length ? previewTabs.tabs : null
+  usePaneSubTabs(
+    pages
+      ? {
+          items: pages.map((tab) => ({ id: tab, label: previewTabLabel(tab), detail: previewTabDetail(tab, owner.cwd), kind: 'file' as const })),
+          active: activeTab || null,
+          actions: {
+            select: selectTab,
+            close: closeTab,
+            closeOthers: (tab) => bindings().closeOthers(owner.key, tab)
+          }
+        }
+      : null
+  )
+
   const toolButtons = (
     <>
       {renderedFormat ? (
@@ -549,7 +565,7 @@ export function PreviewPane({ owner, visible = true, path, onRevealInTree, stand
   const mergedHead = !!chrome && !!tabStrip
   const remoteNoticeInBar = !!chrome && !!activeAbs
   const barNotice = remoteNoticeInBar ? <RemoteImagesNotice group={remoteImages} text={text} inBar /> : null
-  const singleTab = mergedHead && tabList.length === 1
+  const singleTab = mergedHead && (tabList.length === 1 || !!pages)
   const crumbPath = useMemo(() => {
     if (!activeAbs || !crumbs.length) return null
     return breadcrumbParent(crumbs.join('/')) ?? ''

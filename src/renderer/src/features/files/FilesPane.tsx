@@ -229,12 +229,22 @@ export function FilesPane({ owner, visible: paneVisible = true, onPreview, path:
   }, [revealRequest, revealInTree])
 
   useEffect(() => {
-    return window.yan.onHotkey((action) => {
+    const host = sectionRef.current
+    const onKeyDown = (event: globalThis.KeyboardEvent): void => {
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'p') return
+      event.preventDefault()
+      focusFilter()
+    }
+    host?.addEventListener('keydown', onKeyDown)
+    const off = window.yan.onHotkey((action) => {
       if (action !== 'cycleModel') return
-      const host = sectionRef.current
       if (!host || !document.activeElement || !host.contains(document.activeElement)) return
       focusFilter()
     })
+    return () => {
+      host?.removeEventListener('keydown', onKeyDown)
+      off()
+    }
   }, [focusFilter])
 
   const canAdd = useStore((store) => canAttachToContext(owner, store.session?.sessionId))
@@ -349,7 +359,7 @@ export function FilesPane({ owner, visible: paneVisible = true, onPreview, path:
   ])
 
   const previewChrome = useMemo<PaneChrome | null>(
-    () => (chrome ? { title: tabsHost, tools: chrome.tools, setMenu: chrome.setMenu } : null),
+    () => (chrome ? { title: tabsHost, tools: chrome.tools, setMenu: chrome.setMenu, setSubTabs: chrome.setSubTabs } : null),
     [chrome, tabsHost]
   )
 

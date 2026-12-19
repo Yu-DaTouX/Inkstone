@@ -4,8 +4,8 @@ import { isAbsolute } from 'node:path'
 import { executionBusy } from '../../core/run-state'
 import type { IpcRegistrar } from './registrar'
 import type { SessionHost } from '../session-host'
-import { assessCheckpointFit, listCheckpoints, previewCheckpoint, restoreCheckpoint } from '../checkpoints'
-import type { CheckpointPreview, CheckpointRecord, CheckpointRestoreResult, WorkspaceFit } from '../../shared/checkpoints'
+import { assessCheckpointFit, listCheckpoints, listSessionChanges, previewCheckpoint, restoreCheckpoint, revertSessionFile, sessionFileDiff } from '../checkpoints'
+import type { CheckpointPreview, CheckpointRecord, CheckpointRestoreResult, SessionChanges, SessionFileDiff, SessionFileRevert, WorkspaceFit } from '../../shared/checkpoints'
 
 export interface CheckpointIpcOptions {
   activeWriterRoots?: () => readonly string[]
@@ -63,6 +63,31 @@ export function registerCheckpointIpc(
   })
   handle('yan:checkpoints:undo', async (undoId: unknown): Promise<CheckpointRestoreResult> => {
     return restore(undoId)
+  })
+  handle('yan:checkpoints:sessionChanges', async (): Promise<SessionChanges> => {
+    const t = target()
+    return t ? listSessionChanges(t.cwd, t.key) : { ok: true, since: null, files: [], total: 0 }
+  })
+  handle('yan:checkpoints:fileDiff', async (path: unknown): Promise<SessionFileDiff> => {
+    const t = target()
+    if (!t || typeof path !== 'string') return { ok: false, error: pick('没有活动会话', 'No active session'), patch: '', truncated: false, binary: false }
+    return sessionFileDiff(t.cwd, t.key, path)
+  })
+  handle('yan:checkpoints:revertFile', async (path: unknown): Promise<SessionFileRevert> => {
+    const t = target()
+    if (!t || typeof path !== 'string') return { ok: false, error: pick('没有活动会话', 'No active session') }
+    const release = reserveWorkspaceMutation(t.cwd)
+    if (!release) return { ok: false, error: pick('项目正在回退，请稍后重试', 'The project is being rolled back. Try again shortly') }
+    try {
+      const registry = host.runners()
+      const agent = host.ac()
+      const busy = registry?.hasBusyCwd(t.cwd) || registry?.hasExecutionAdmission(t.cwd) ||
+        executionBusy(agent?.getState() ?? null, () => agent?.hasRunningBash() ?? false, () => agent?.getPendingUiCount() ?? 0) ||
+        overlappingRunnerBusy(t.cwd) || busyWorkspaceOverlap(t.cwd, options.busyRoots?.() ?? [])
+      if (hasSubagentWriter(t.cwd) || busyWorkspaceOverlap(t.cwd, options.activeWriterRoots?.() ?? [])) return { ok: false, error: pick('有子 Agent 正在这个文件夹里写文件，请等它结束再撤销', 'A subagent is writing in this folder. Wait for it before undoing.') }
+      if (busy) return { ok: false, error: pick('同一项目的会话仍在运行，请先停止再撤销', 'A session in this project is still running. Stop it before undoing.') }
+      return await revertSessionFile(t.cwd, t.key, path)
+    } finally { release() }
   })
   handle('yan:checkpoints:assess', async (cwd: unknown): Promise<WorkspaceFit | null> => {
     if (typeof cwd !== 'string' || !isAbsolute(cwd)) return null

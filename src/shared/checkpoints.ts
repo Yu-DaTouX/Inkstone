@@ -33,6 +33,35 @@ export interface CheckpointRestoreResult {
   restored: number
 }
 
+export interface SessionChangeFile {
+  path: string
+  status: CheckpointChange['status']
+  added: number | null
+  removed: number | null
+  binary: boolean
+}
+
+export interface SessionChanges {
+  ok: boolean
+  error?: string
+  since: number | null
+  files: SessionChangeFile[]
+  total: number
+}
+
+export interface SessionFileDiff {
+  ok: boolean
+  error?: string
+  patch: string
+  truncated: boolean
+  binary: boolean
+}
+
+export interface SessionFileRevert {
+  ok: boolean
+  error?: string
+}
+
 export interface WorkspaceFit {
   files: number
   tooManyFiles: boolean

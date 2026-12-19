@@ -38,7 +38,7 @@ import type {
   LocalModelServer,
   ModelsShrink
 } from './custom-provider'
-import type { CheckpointPreview, CheckpointRecord, CheckpointRestoreResult, WorkspaceFit } from './checkpoints'
+import type { CheckpointPreview, CheckpointRecord, CheckpointRestoreResult, SessionChanges, SessionFileDiff, SessionFileRevert, WorkspaceFit } from './checkpoints'
 import type { GitChangesOptions, GitChangesResult, GitDiffRequest, GitDiffResult, GitPathScreen, GitRefOption, GitRemoteIdentity, GitRepoState } from './git'
 import type { GithubBridge } from './github'
 export type {
@@ -988,9 +988,17 @@ export interface BrowserLoginImportSources {
   firefox: BrowserLoginImportProfile[]
 }
 
+export interface BrowserLoginImportStart {
+  id: string
+  url: string
+  opened: boolean
+  defaultBrowser: string
+}
+
 export interface BrowserLoginImportStatus {
   id: string
   phase: 'waiting' | 'importing' | 'done' | 'failed' | 'cancelled'
+  connected?: boolean
   error?: 'connection_failed' | 'pairing_expired' | 'read_failed' | 'invalid_payload' | 'import_failed'
   result?: BrowserLoginImport
 }
@@ -1650,6 +1658,9 @@ export interface YanBridge {
     restore(recordId: string): Promise<CheckpointRestoreResult>
     undo(undoId: string): Promise<CheckpointRestoreResult>
     assess(cwd: string): Promise<WorkspaceFit | null>
+    sessionChanges(): Promise<SessionChanges>
+    fileDiff(path: string): Promise<SessionFileDiff>
+    revertFile(path: string): Promise<SessionFileRevert>
   }
   searchSessions(query: string, limit?: number): Promise<SessionSearchResult>
   usageStats(range: UsageRange): Promise<UsageStatsResult>
@@ -1888,7 +1899,8 @@ export interface YanBridge {
     clearData(): Promise<void>
     loginImportSources(): Promise<BrowserLoginImportSources>
     importFirefoxLogin(profileId?: string): Promise<BrowserLoginImportStatus>
-    startLoginImport(): Promise<{ id: string }>
+    startLoginImport(): Promise<BrowserLoginImportStart>
+    showLoginImportExtension(): Promise<void>
     loginImportStatus(id: string): Promise<BrowserLoginImportStatus>
     cancelLoginImport(id: string): Promise<BrowserLoginImportStatus>
     userBrowserStatus(): Promise<UserBrowserStatusView>

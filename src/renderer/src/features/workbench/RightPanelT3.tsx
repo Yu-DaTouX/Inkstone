@@ -28,6 +28,10 @@ import { Launcher } from '../../t3/components/right-panel/Launcher'
 import { TabContextMenu, type TabContextMenuItem } from '../../t3/components/right-panel/TabContextMenu'
 import { closePanelMenu, useRightPanelAdapter } from '../../t3/adapters/right-panel'
 import { startPanelTabDrag } from './panel-tab-drag'
+import { panelSubTabsKey, usePanelSubTabs } from '../../state/panel-subtabs'
+import { expandPanelTabs, stepChip, subChipId, surfaceMoveIndex, type PanelChip } from '../../t3/adapters/panel-subtabs'
+import type { TabSurface } from '../../t3/components/right-panel/TabChip'
+import type { LauncherAction } from '../../t3/components/right-panel/model'
 import './right-panel.css'
 import { baseName } from '../../t3/adapters/surfaces'
 
@@ -68,7 +72,13 @@ export function requestNewPanelMenu(): void {
 }
 
 export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, bottomSlot, panelMotionMs, onOpenTool, onRequestActivation }: RightPanelProps): ReactElement | null {
-  const { lang } = useI18n()
+  const { lang, t } = useI18n()
+  const launcherHints = useMemo(() => ({
+    browser: t('panel.t3.hint.browser'),
+    terminal: t('panel.t3.hint.terminal'),
+    files: t('panel.t3.hint.files'),
+    changes: t('panel.t3.hint.changes')
+  }), [t])
   const text = workbenchText(lang)
   const panel = rightPanelText(lang)
   const reducedMotion = useReducedMotion()
@@ -118,7 +128,11 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
     if (!event.ctrlKey || event.altKey || event.metaKey) return
     if (event.key !== 'PageDown' && event.key !== 'PageUp') return
     event.preventDefault()
-    useRightPanel.getState().step(event.key === 'PageDown' ? 1 : -1)
+    const group = groups[focus]
+    const strip = group ? stripOf(group.surfaces, group.active) : null
+    const next = strip ? stepChip(strip.tabs.map((tab) => tab.id), strip.activeId, event.key === 'PageDown' ? 1 : -1) : null
+    if (next) activateChip(next)
+    else useRightPanel.getState().step(event.key === 'PageDown' ? 1 : -1)
     const scope = columnar ? `[data-rp-column="${focus}"] ` : ''
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`${scope}[data-right-panel-tab-list] [role="tab"][aria-selected="true"]`)?.focus())
   }
@@ -144,10 +158,61 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
   const closeTipOf = (surface: RightPanelSurface): string =>
     closeShortcut ? `${panel.closeTab(baseName(surface.id))} · ${closeShortcut}` : panel.closeTab(baseName(surface.id))
   const tabById = new Map(adapter.tabs.map((tab) => [tab.id, tab]))
+  const subTabs = usePanelSubTabs((state) => state.byKey)
+  const subsOf = (surfaceId: string) => {
+    const value = subTabs[panelSubTabsKey(panelKey, surfaceId)]
+    return value?.items.length ? value : undefined
+  }
+  const allChips = expandPanelTabs(adapter.tabs, entry.active, subsOf).chips
+  const chipOf = (id: string): PanelChip => allChips.get(id) ?? { surfaceId: id, subId: null }
+  const activateChip = (id: string): void => {
+    const chip = chipOf(id)
+    adapter.onActivate(chip.surfaceId)
+    if (chip.subId) subsOf(chip.surfaceId)?.actions.select(chip.subId)
+  }
+  const closeChip = (id: string): void => {
+    const chip = chipOf(id)
+    const subs = chip.subId ? subsOf(chip.surfaceId) : undefined
+    if (subs && chip.subId) subs.actions.close(chip.subId)
+    else adapter.onClose(chip.surfaceId)
+  }
+  const closeOtherChips = (id: string): void => {
+    const chip = chipOf(id)
+    closeOthers(chip.surfaceId)
+    if (chip.subId) subsOf(chip.surfaceId)?.actions.closeOthers?.(chip.subId)
+  }
+  const chipMenu = (strip: readonly TabSurface[]) => (id: string, anchor: HTMLElement | null): void => {
+    const chip = chipOf(id)
+    adapter.onContextMenu(chip.surfaceId, anchor, chip.subId ? { close: () => closeChip(id), closeOthers: () => closeOtherChips(id), single: strip.length <= 1 } : undefined)
+  }
+  const chipMove = (strip: readonly TabSurface[]) => (id: string, toIndex: number): void => {
+    adapter.onMove(chipOf(id).surfaceId, surfaceMoveIndex(strip.map((tab) => tab.id), allChips, id, toIndex))
+  }
+  const chipDragOut = (id: string, start: { button: number; pointerId: number; clientX: number; clientY: number }): void => {
+    const chip = chipOf(id)
+    const subs = chip.subId ? subsOf(chip.surfaceId) : undefined
+    if (chip.subId && subs?.actions.dragOut && subs.items.length > 1) subs.actions.dragOut(chip.subId, start)
+    else startPanelTabDrag(start, chip.surfaceId, tabById.get(chip.surfaceId)?.label ?? '', room, panel)
+  }
+  const stripActions: LauncherAction[] = adapter.actions.map((action) => {
+    const create = subsOf(action.kind)?.actions.create
+    return create
+      ? {
+          ...action,
+          onPick: () => {
+            adapter.onActivate(action.kind)
+            create()
+          }
+        }
+      : action
+  })
+  const stripOf = (surfaces: readonly RightPanelSurface[], active: string | null) =>
+    expandPanelTabs(surfaces.flatMap((surface) => tabById.get(surface.id) ?? []), active, subsOf)
   const totalSize = rightGroups.reduce((sum, group) => sum + group.size, 0) || 1
 
   const columnHead = (group: RightPanelGroup, index: number): ReactNode => {
     const last = index === rightCount - 1
+    const strip = stripOf(group.surfaces, group.active)
     return (
       <div
         data-right-panel-tabbar
@@ -155,18 +220,20 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
         data-window-controls={last ? '1' : undefined}
       >
         <TabStrip
-          tabs={group.surfaces.flatMap((surface) => tabById.get(surface.id) ?? [])}
-          activeId={group.active}
-          actions={adapter.actions}
+          tabs={strip.tabs}
+          activeId={strip.activeId}
+          actions={stripActions}
           listLabel={panel.tabs}
           addLabel={panel.newTab}
           addMenuOpen={addMenuFor === index}
           onAddMenuOpenChange={(open) => setAddMenuFor(open ? index : null)}
-          onActivate={adapter.onActivate}
-          onClose={adapter.onClose}
-          onContextMenu={adapter.onContextMenu}
-          onMove={adapter.onMove}
-          onDragOut={(id, start) => startPanelTabDrag(start, id, tabById.get(id)?.label ?? '', room, panel)}
+          onActivate={activateChip}
+          onClose={closeChip}
+          onCloseOthers={closeOtherChips}
+          onCloseAll={closeAll}
+          onContextMenu={chipMenu(strip.tabs)}
+          onMove={chipMove(strip.tabs)}
+          onDragOut={chipDragOut}
         />
         <span className="rp-tabbar-actions">
           {rightCount > 1 ? (
@@ -188,6 +255,30 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
     const surface = group.surfaces[0]
     const tab = surface ? tabById.get(surface.id) : undefined
     if (!surface || !tab) return null
+    const strip = stripOf(group.surfaces, group.active)
+    if (strip.tabs.length > 1) {
+      return (
+        <div className="rp-tile-head" data-testid={`rp-tile-head-${group.side}`}>
+          <TabStrip
+            tabs={strip.tabs}
+            activeId={strip.activeId}
+            actions={stripActions}
+            showAdd={false}
+            listLabel={panel.tabs}
+            onActivate={activateChip}
+            onClose={closeChip}
+            onCloseOthers={closeOtherChips}
+            onContextMenu={chipMenu(strip.tabs)}
+            onMove={chipMove(strip.tabs)}
+          />
+          <span className="rp-tabbar-actions">
+            <IconButton data-t3-btn size="sm" aria-label={panel.toRightPanel} data-testid={`rp-tile-back-${group.side}`} onPress={() => useRightPanel.getState().moveToRight(surface.id)}>
+              <PanelRight size={14} />
+            </IconButton>
+          </span>
+        </div>
+      )
+    }
     return (
       <div
         className="rp-tile-head"
@@ -270,20 +361,23 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
     </div>
   ) : null
 
+  const flatStrip = stripOf(entry.surfaces, adapter.activeId)
   const tabbar = (
     <>
       <TabStrip
-        tabs={adapter.tabs}
-        activeId={adapter.activeId}
-        actions={adapter.actions}
+        tabs={flatStrip.tabs}
+        activeId={flatStrip.activeId}
+        actions={stripActions}
         listLabel={panel.tabs}
         addLabel={panel.newTab}
         addMenuOpen={addMenuOpen}
         onAddMenuOpenChange={setAddMenuOpen}
-        onActivate={adapter.onActivate}
-        onClose={adapter.onClose}
-        onContextMenu={adapter.onContextMenu}
-        onMove={adapter.onMove}
+        onActivate={activateChip}
+        onClose={closeChip}
+        onCloseOthers={closeOtherChips}
+        onCloseAll={closeAll}
+        onContextMenu={chipMenu(flatStrip.tabs)}
+        onMove={chipMove(flatStrip.tabs)}
       />
       <span className="rp-tabbar-actions">
         {mode === 'inline' && adapter.maximized ? (
@@ -332,7 +426,7 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
   }
 
   const content = dockedOnly || !entry.surfaces.length ? (
-    <Launcher actions={adapter.actions} title={panel.launcherTitle} />
+    <Launcher actions={adapter.actions} title={panel.launcherTitle} primary={LAUNCHER_PRIMARY} hints={launcherHints} moreLabel={t('panel.t3.moreTools')} />
   ) : columns ? (
     columns
   ) : owner ? (
@@ -379,6 +473,9 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
   )
 }
 
+const LAUNCHER_PRIMARY = ['browser', 'terminal', 'files', 'changes'] as const
+const closeOthers = (id: string): void => useRightPanel.getState().closeOthers(id)
+const closeAll = (): void => useRightPanel.getState().closeAll()
 const COLUMN_KEY_STEP_PX = 16
 const DOCK_KEY_STEP_PX = 16
 const DOCK_CHAT_ROOM_PX = 480
@@ -596,10 +693,15 @@ function SurfaceView({ surface, panelKey, shown, live, owner, panes, text, panel
       title: titleEl,
       tools: toolsEl,
       setMenu,
-      detach: (start, seed, label) => startPanelTabDrag(start, seed.id, label, room, panel, { surface: seed, near: surface.id })
+      detach: (start, seed, label) => startPanelTabDrag(start, seed.id, label, room, panel, { surface: seed, near: surface.id }),
+      setSubTabs: (value) => usePanelSubTabs.getState().publish(panelSubTabsKey(panelKey, surface.id), value),
+      close: () => {
+        if (useRightPanel.getState().key === panelKey) useRightPanel.getState().close(surface.id)
+      }
     }),
-    [titleEl, toolsEl, setMenu, room, panel, surface.id]
+    [titleEl, toolsEl, setMenu, room, panel, surface.id, panelKey]
   )
+  const activeSub = usePanelSubTabs((s) => s.byKey[panelSubTabsKey(panelKey, surface.id)]?.active ?? null)
   const previewPath = usePreviewBindings((s) => previewPathFor(s.bindings, owner.key))
   const tool = surface.kind !== 'file' && surface.kind !== 'pullRequest' && surface.kind !== 'subagent' && surface.kind !== 'workflow' && surface.kind !== 'terminalTab' && surface.kind !== 'watch' && surface.kind !== 'remote' ? surface.kind : null
   const blocked = !!tool && !owner.active && WORKBENCH_ACTIVE_TABS.has(tool)
@@ -680,7 +782,7 @@ function SurfaceView({ surface, panelKey, shown, live, owner, panes, text, panel
       className="rp-surface"
       id={`rp-surface-${surface.id}`}
       role="tabpanel"
-      aria-labelledby={`rp-tab-${surface.id}`}
+      aria-labelledby={`rp-tab-${activeSub ? subChipId(surface.id, activeSub) : surface.id}`}
       hidden={!shown}
       data-motion={entering ? 'in' : undefined}
       data-kind={surface.kind}

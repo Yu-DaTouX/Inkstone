@@ -12,7 +12,7 @@ import { useStore, type Store } from '../state/store'
 import { useRunnerVisibility } from '../lib/use-runner-visibility'
 import { displayedSessionOf, reconcileSplit, splitColumns, useSplitView, type SplitSessionRef } from '../state/split-view'
 import { sessionViewIdentity, viewMatchesProjectedSession } from '../features/session/view-state'
-import { isModalOpen } from '../lib/modalLayer'
+import { isModalOpen, watchHotkeyFocus } from '../lib/modalLayer'
 import { dismissBootSplash } from '../lib/boot-splash'
 import { afterPanelSlide, panelSliding } from '../lib/panel-slide'
 import { useUiV3, useV3RouteSync } from '../state/ui-v3'
@@ -67,6 +67,7 @@ import { WORKBENCH_ACTIVE_TABS, WORKBENCH_TABS, type WorkbenchTabId } from '../f
 import { usePruneSubagentSurfaces } from '../features/workbench/use-subagent-surfaces'
 import { useTerminalRunning } from '../features/terminal/use-terminal-running'
 import { PANEL_WIDTH_MIN, clampPanelWidth, currentPanelEntry, panelRoom, toolSurface, useRightPanel, useRightPanelEntry, type PanelToolKind } from '../state/right-panel'
+import { panelSubTabsOf } from '../state/panel-subtabs'
 import { reopenLastClosed } from '../state/right-panel-reopen'
 import { railText } from '../features/workbench/rail-text'
 import { LANE_GAP, MESSAGE_MIN_WIDTH, TILES_WIDTH_DEFAULT, TILES_WIDTH_MAX, TILES_WIDTH_MIN, TILES_WIDTH_STEP, clampTilesWidth, readTilesWidth, tilesWidthRoom, writeTilesWidth } from './tiles-width'
@@ -76,6 +77,8 @@ import { TooltipProvider } from '../ui-coss/tooltip'
 import { TOOLTIP_CLOSE_DELAY_MS, TOOLTIP_OPEN_DELAY_MS } from '../ui/Tooltip'
 import './ShellV3.css'
 import { startBoot } from '../state/boot'
+import { newSessionHere } from '../lib/new-session-here'
+import { panelNeedsSidebarRoom, useSidebarYield } from './sidebar-yield'
 
 
 const CHAT_MIN_WIDTH_PX = 420
@@ -224,6 +227,7 @@ export default function ShellV3(): ReactElement {
   const panelRoomWidth = panelRoom(windowWidth, rowWidth, PANEL_OVERLAY_GUTTER_PX)
   const panelDockWidth = Math.max(PANEL_WIDTH_MIN, rowWidth - CHAT_MIN_WIDTH_PX)
   const panelMaximized = panelOpen && panelMode === 'inline' && panelEntry.maximized
+  useSidebarYield(panelNeedsSidebarRoom({ panelOpen, compact: sidebarCompact, windowWidth, sidebarWidth, inlineMin: SHEET_BELOW_PX }), sidebarOpen, sidebarCompact)
   const liveSessionId = useStore((s) => s.session?.sessionId ?? null)
   useEffect(() => {
     useRightPanel.getState().load(liveSessionId)
@@ -477,6 +481,8 @@ export default function ShellV3(): ReactElement {
     if (active && WORKBENCH_ACTIVE_TABS.has(active.kind)) void activateWorkspaceOwner(captureActivationTarget())
   }, [])
 
+  useEffect(() => watchHotkeyFocus(), [])
+
   useEffect(() => {
     const off = window.yan.onHotkey((action) => {
       const store = useStore.getState()
@@ -515,7 +521,7 @@ export default function ShellV3(): ReactElement {
           case 'newSession':
             event.preventDefault()
             ui.navigate({ name: 'chat' })
-            void useStore.getState().newSession({ scope: 'global' })
+            void newSessionHere()
             return
           case 'switchSessionNext':
           case 'switchSessionPrevious':
@@ -585,7 +591,9 @@ export default function ShellV3(): ReactElement {
             const entry = currentPanelEntry()
             if (useUiV3.getState().route.name !== 'chat' || !entry.open || !entry.active) return
             event.preventDefault()
-            useRightPanel.getState().close(entry.active)
+            const page = panelSubTabsOf(useRightPanel.getState().key, entry.active)
+            if (page?.active) page.actions.close(page.active)
+            else useRightPanel.getState().close(entry.active)
             return
           }
           case 'workspaceNewPanel': {

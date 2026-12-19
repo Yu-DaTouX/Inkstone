@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { BrowserLoginImportProfile } from '../../../../shared/ipc'
+import type { BrowserLoginImportProfile, BrowserLoginImportStart } from '../../../../shared/ipc'
 import type { BrowserText } from './browser-text'
 
 export interface LoginImportNote {
@@ -17,6 +17,8 @@ export interface LoginImport {
   importPhase: 'waiting' | 'importing'
   importStarting: boolean
   importNote: LoginImportNote | null
+  guide: BrowserLoginImportStart | null
+  connected: boolean
   busy: boolean
   dismissNote(): void
   importLogin(): Promise<void>
@@ -32,6 +34,8 @@ export function useLoginImport(text: BrowserText, enabled: boolean): LoginImport
   const [importNote, setImportNote] = useState<LoginImportNote | null>(null)
   const [firefoxProfiles, setFirefoxProfiles] = useState<BrowserLoginImportProfile[]>([])
   const [pendingSource, setPendingSource] = useState<LoginImportSource | null>(null)
+  const [guide, setGuide] = useState<BrowserLoginImportStart | null>(null)
+  const [connected, setConnected] = useState(false)
 
   useEffect(() => {
     if (!enabled) return
@@ -43,12 +47,6 @@ export function useLoginImport(text: BrowserText, enabled: boolean): LoginImport
   }, [enabled])
 
   useEffect(() => {
-    if (!importNote) return
-    const timer = setTimeout(() => setImportNote(null), importNote.tone === 'ok' ? 5000 : 10000)
-    return () => clearTimeout(timer)
-  }, [importNote])
-
-  useEffect(() => {
     if (!importId) return
     let active = true
     let timer: ReturnType<typeof setTimeout>
@@ -58,6 +56,7 @@ export function useLoginImport(text: BrowserText, enabled: boolean): LoginImport
         if (!active) return
         if (status.phase === 'waiting' || status.phase === 'importing') {
           setImportPhase(status.phase)
+          setConnected(status.connected === true)
           timer = setTimeout(() => void poll(), 500)
           return
         }
@@ -96,9 +95,11 @@ export function useLoginImport(text: BrowserText, enabled: boolean): LoginImport
         if (status.phase === 'cancelled') setImportId(null)
         else if (status.phase === 'importing') setImportPhase('importing')
       } else {
-        const { id } = await window.yan.browser.startLoginImport()
+        const started = await window.yan.browser.startLoginImport()
         setImportPhase('waiting')
-        setImportId(id)
+        setConnected(false)
+        setGuide(started)
+        setImportId(started.id)
       }
     } catch { setImportNote({ tone: 'fail', text: text.importFailed }) }
     finally { setImportStarting(false) }
@@ -138,7 +139,7 @@ export function useLoginImport(text: BrowserText, enabled: boolean): LoginImport
   }
 
   return {
-    firefoxProfiles, pendingSource, importId, importPhase, importStarting, importNote, busy,
+    firefoxProfiles, pendingSource, importId, importPhase, importStarting, importNote, guide: importId ? guide : null, connected, busy,
     dismissNote: () => setImportNote(null), importLogin, importFirefox, confirmImport, cancelImport: () => setPendingSource(null)
   }
 }

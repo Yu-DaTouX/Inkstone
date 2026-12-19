@@ -62,6 +62,7 @@ export const releaseResource = (resource) => { delete globalThis.__browserOwners
   'src/renderer/src/features/workbench/pane-chrome.tsx': `
 export const usePaneChrome = () => globalThis.__browserChrome
 export function PaneTitle({ children }) { globalThis.__browserTitle = children; return null }
+export function usePaneSubTabs(value) { globalThis.__browserSubTabs = value }
 `,
   'src/renderer/src/features/browser/use-browser-surface.ts': 'export const useBrowserBoundsSync = () => true; export const useBrowserSurfaceActive = () => {}; export const useBrowserOverlayBlocker = () => {}',
 }).map(([path, contents]) => [resolve(process.cwd(), path), contents]))
@@ -118,23 +119,39 @@ await withTestDir('inkstone-browser-header-', async (dir) => {
     globalThis.__browserTitle = null
     globalThis.__browserButtons = {}
     globalThis.__browserTabItems = {}
+    globalThis.__browserSubTabs = undefined
     return renderToStaticMarkup(createElement(BrowserPane, { owner, ...props }))
   }
 
-  const column = render({ title: {} })
+  let closedSelf = 0
+  const column = render({ title: {}, close: () => closedSelf++ })
   assert.equal(globalThis.__browserTitle, null, '标签不再挂到面板标题槽，避免两层标签叠在一起')
-  assert.match(column, /data-testid="browser-pane-tabs"/, '浏览器标签使用横排标签栏')
+  assert.doesNotMatch(column, /data-testid="browser-pane-tabs"/, '右栏里每个网页已是右栏标签，面板里不再画第二排')
   assert.match(column, /data-layout="horizontal"/, '浏览器仅保留横排布局')
-  assert.match(column, /Example/)
-  assert.match(column, /Second/)
-  assert.match(column, /data-testid="browser-pane-tab-tab-a" aria-selected="true"/, '当前标签标为选中')
+  assert.match(column, /browser-pane-servers-menu/, '本机服务入口挪到地址栏一行')
+  const pages = globalThis.__browserSubTabs
+  assert.deepEqual(pages.items.map((item) => item.label), ['Example', 'Second'], '每个网页交给右栏标签条画')
+  assert.equal(pages.active, 'tab-a', '当前网页对应选中的右栏标签')
+  pages.actions.create()
+  pages.actions.select('tab-b')
+  pages.actions.close('tab-a')
+  assert.deepEqual(calls, ['new', 'switch:tab-b', 'close:tab-a'], '右栏标签上新增、切换、关闭网页照常工作')
+  assert.equal(closedSelf, 0, '还有别的网页时只关这一页')
+  calls.length = 0
+
+  const standalone = render(null)
+  assert.match(standalone, /data-testid="browser-pane-tabs"/, '无标题槽的容器仍自带标签列')
+  assert.match(standalone, /data-testid="browser-pane-tab-tab-a" aria-selected="true"/, '当前标签标为选中')
   globalThis.__browserButtons['browser-pane-new-tab'].onPress()
   globalThis.__browserTabItems['tab-b'].onSelect()
   globalThis.__browserTabItems['tab-a'].onClose()
-  assert.deepEqual(calls, ['new', 'switch:tab-b', 'close:tab-a'], '横排标签栏里新增、切换、关闭标签照常工作')
+  assert.deepEqual(calls, ['new', 'switch:tab-b', 'close:tab-a'], '自带标签列里新增、切换、关闭标签照常工作')
 
-  const standalone = render(null)
-  assert.match(standalone, /data-testid="browser-pane-tabs"/, '无标题槽的容器同样显示标签列')
+  globalThis.__browserStore.browserState = { ...globalThis.__browserStore.browserState, tabs: [{ id: 'tab-a', title: 'Example' }] }
+  render({ title: {}, close: () => closedSelf++ })
+  globalThis.__browserSubTabs.actions.close('tab-a')
+  assert.equal(closedSelf, 1, '关掉最后一个网页时右栏的这个标签也一起关')
+  globalThis.__browserStore.browserState = { ...globalThis.__browserStore.browserState, tabs: [{ id: 'tab-a', title: 'Example' }, { id: 'tab-b', title: 'Second' }] }
   const drivingOwner = { ...owner, sessionId: 'sid-a' }
   globalThis.__browserOwners = { 'browser:sid-a': 'old-key' }
   globalThis.__browserStore.browserState = { ...globalThis.__browserStore.browserState, agentSessionId: 'sid-a' }
