@@ -74,6 +74,7 @@ import { TooltipProvider } from '../ui-coss/tooltip'
 import { TOOLTIP_CLOSE_DELAY_MS, TOOLTIP_OPEN_DELAY_MS } from '../ui/Tooltip'
 import './ShellV3.css'
 import { startBoot } from '../state/boot'
+import { newSessionHere } from '../lib/new-session-here'
 
 
 const CHAT_MIN_WIDTH_PX = 420
@@ -513,7 +514,7 @@ export default function ShellV3(): ReactElement {
           case 'newSession':
             event.preventDefault()
             ui.navigate({ name: 'chat' })
-            void useStore.getState().newSession({ scope: 'global' })
+            void newSessionHere()
             return
           case 'switchSessionNext':
           case 'switchSessionPrevious':
