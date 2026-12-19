@@ -379,6 +379,26 @@ async function runRegistryTests(main, shared, dir) {
   replay.observePi(restart, { type: 'agent_settled' })
   assert.equal(replay.get(third.runId).phase.kind, 'failed')
 
+  const compact = new RunRegistry({ finishedKeepMax: 0 })
+  const ended = compact.observe(a, { type: 'agent-start' })
+  compact.observe(a, { type: 'agent-settled', aborted: false })
+  assert.deepEqual(compact.list(), [], '终态快照已全部回收')
+  assert.equal(compact.observe(a, { type: 'agent-start' }), null, '回收后迟到的开跑事件不能复活旧任务')
+  const queuedB = compact.observe({ ...b, taskId: undefined }, { type: 'queued', reason: 'followup' })
+  assert.equal(compact.stop(a), null, '旧任务不能结束未绑定任务 ID 的排队记录')
+  assert.equal(compact.stop({ ...a, runId: queuedB.runId }), null, '指定排队记录也不能跳过旧任务检查')
+  assert.equal(compact.observe(a, { type: 'agent-start' }), null, '旧任务不能认领下一条排队记录')
+  assert.equal(compact.observe(b, { type: 'agent-start' }).runId, queuedB.runId)
+  assert.equal(compact.observe(a, { type: 'agent-start' }), null, '旧任务不能挤掉同代次的新任务')
+  assert.equal(compact.activeRunIdFor('same'), queuedB.runId)
+  assert.equal(compact.parentRunIdFor('same', 'A'), ended.runId, '迟到的子代理仍可找到原父运行标识')
+  assert.equal(compact.parentRunIdFor('other', 'A'), undefined)
+  compact.stop(b)
+  compact.observe(restart, { type: 'agent-start' })
+  compact.stop(restart)
+  assert.equal(compact.observe({ ...a, taskId: 'old-process' }, { type: 'agent-start' }), null,
+    '回收重启后的记录也不能重新接受旧代次')
+
   const waitCtx = { sessionId: 's2', generation: 1 }
   registry.open({ ...waitCtx, runId: 'run-wait' })
   registry.observe(waitCtx, { type: 'needs-you', request: { id: 'q1', type: 'danger', summary: '危险' } })

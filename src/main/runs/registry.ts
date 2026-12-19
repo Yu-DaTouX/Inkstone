@@ -62,6 +62,8 @@ interface RunEntry {
 
 const FINISHED_KEEP_MS = 10 * 60_000
 const FINISHED_KEEP_MAX = 200
+const RECENT_SESSIONS = 512
+const RECENT_TASKS_PER_SESSION = 32
 
 let globalRunSeq = 0
 
@@ -78,6 +80,8 @@ export class RunRegistry {
   private readonly runs = new Map<string, RunEntry>()
   private readonly active = new Map<string, string>()
   private readonly childCounts = new Map<string, number>()
+  // Snapshot eviction must not make a replayed start look new. Keep IDs only.
+  private readonly evicted = new Map<string, { generation: number; tasks: Map<string, string> }>()
   private readonly listeners = new Set<(change: RunChange) => void>()
   private disposed = false
 
@@ -224,8 +228,9 @@ export class RunRegistry {
       }
     }
 
-    if (signal.type === 'agent-start' && !entry.state.taskId && ctx.taskId) {
-      entry.state = { ...entry.state, taskId: ctx.taskId }
+    if (ctx.taskId && !entry.state.taskId) {
+      if (signal.type !== 'agent-start' || this.retired(ctx)) return null
+      entry.state = { ...entry.state, taskId: ctx.taskId, runnerId: ctx.runnerId ?? entry.state.runnerId }
     }
     if (ctx.generation !== undefined && entry.state.generation !== ctx.generation) {
       entry.state = { ...entry.state, generation: ctx.generation }
@@ -313,7 +318,7 @@ export class RunRegistry {
     for (const { state } of this.runs.values()) {
       if (state.sessionId === sessionId && state.taskId === taskId) return state.runId
     }
-    return undefined
+    return this.evicted.get(sessionId)?.tasks.get(taskId)
   }
 
   activeRunIdFor(sessionId: string): string | undefined {
@@ -336,6 +341,7 @@ export class RunRegistry {
 
   dispose(): void {
     this.disposed = true
+    this.evicted.clear()
     this.listeners.clear()
   }
 
@@ -347,7 +353,23 @@ export class RunRegistry {
       (!ctx.taskId || !state.taskId || ctx.taskId === state.taskId)
   }
 
+  private rememberEvicted({ sessionId, taskId, generation, runId }: RunState): void {
+    if (!taskId && generation === undefined) return
+    const previous = this.evicted.get(sessionId)
+    const tasks = previous?.tasks ?? new Map<string, string>()
+    if (taskId) {
+      tasks.set(taskId, runId)
+      if (tasks.size > RECENT_TASKS_PER_SESSION) tasks.delete(tasks.keys().next().value!)
+    }
+    this.evicted.delete(sessionId)
+    this.evicted.set(sessionId, { tasks, generation: Math.max(previous?.generation ?? 0, generation ?? 0) })
+    if (this.evicted.size > RECENT_SESSIONS) this.evicted.delete(this.evicted.keys().next().value!)
+  }
+
   private retired(ctx: RunContext): boolean {
+    const previous = this.evicted.get(ctx.sessionId)
+    if (ctx.taskId && previous?.tasks.has(ctx.taskId)) return true
+    if (ctx.generation !== undefined && previous?.generation !== undefined && ctx.generation < previous.generation) return true
     for (const { state } of this.runs.values()) {
       if (state.sessionId !== ctx.sessionId) continue
       if (ctx.taskId && state.taskId === ctx.taskId) return true
@@ -402,6 +424,7 @@ export class RunRegistry {
       const kept = finished.length - removed.length
       const evictable = now - (entry.endedAt ?? now) >= keepMs || kept > keepMax
       if (!evictable) continue
+      this.rememberEvicted(entry.state)
       this.runs.delete(entry.state.runId)
       removed.push(entry.state.runId)
     }
