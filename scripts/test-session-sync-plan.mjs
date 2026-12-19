@@ -19,7 +19,7 @@ const assistant = (id, text = '回答', extra = {}) => ({ id, role: 'assistant',
 
 try {
   const { planSessionSync } = await bundle('src/main/session-sync-plan.ts', 'session-sync-plan')
-  const { applySyncDelta } = await bundle('src/renderer/src/state/session-message-merge.ts', 'session-message-merge')
+  const { applySyncDelta, mergeCoveredDelta } = await bundle('src/renderer/src/state/session-message-merge.ts', 'session-message-merge')
   const { messageSyncSignature } = await bundle('src/shared/session-sync.ts', 'session-sync')
   const { projectHistory } = await bundle('src/main/session-items/projector.ts', 'projector')
 
@@ -125,6 +125,22 @@ try {
     { ...anchorOf([user('m0')], 0), messages: [assistant('m1', '回答')] }
   )
   assert.equal(fuller[1].text, '回答更完整', '同一 id 取内容更完整的一侧')
+
+  section('mergeCoveredDelta')
+  const boot = [user('m0'), assistant('m1'), assistant('m2', '完整回答')]
+  const noneDelta = { ...anchorOf(boot, 2), messages: [] }
+  assert.equal(mergeCoveredDelta(boot, noneDelta), boot, '启动快照已到位时零条增量直接复用快照数组')
+  const sameTail = { ...anchorOf(boot, 0), messages: [assistant('m1'), assistant('m2', '完整回答')] }
+  const reused = mergeCoveredDelta(boot, sameTail)
+  assert.equal(reused, boot, '增量与快照尾巴相同不复制')
+  assert.ok(reused.every((message, index) => message === boot[index]), '保留快照里的消息对象身份')
+  const longer = mergeCoveredDelta(boot, { ...anchorOf(boot, 1), messages: [assistant('m2', '完整回答，后面还多写了几句')] })
+  assert.equal(longer[2].text, '完整回答，后面还多写了几句', '同一条消息取更完整的版本')
+  assert.equal(longer[0], boot[0], '未变的消息仍是原对象')
+  assert.equal(mergeCoveredDelta(boot, { ...anchorOf(boot, 1), messages: [] }), null, '快照比增量多出消息时不猜测，交给重新拉取')
+  assert.equal(mergeCoveredDelta(boot.slice(0, 2), { ...anchorOf(boot, 1), messages: [assistant('m2')] }), null, '快照较旧时不算覆盖，改用增量补齐')
+  assert.equal(mergeCoveredDelta(boot, { ...anchorOf(boot, 1), messages: [assistant('x2')] }), null, '尾巴 id 不同不算覆盖')
+  assert.equal(mergeCoveredDelta([user('m0'), assistant('m1', '改过')], { ...anchorOf(boot, 1), messages: [] }), null, '锚点内容对不上不算覆盖')
 
   const guarded = applySyncDelta(
     [user('m0'), assistant('m1', '回答'), assistant('streaming-1', '正在流式')],

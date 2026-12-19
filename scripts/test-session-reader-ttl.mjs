@@ -14,9 +14,9 @@ await withTestDir('yan-reader-ttl-', async (dir) => {
   const line = (x) => JSON.stringify(x) + '\n'
   const head = (id) => line({ type: 'session', version: 3, id, cwd: 'C:/synthetic' })
   const msg = (text) => line({ type: 'message', id: 'a', message: { role: 'user', content: [{ type: 'text', text }] } })
-  const { readSessionMessages, clearSessionReadCache } = await importTestOutput({
+  const { readSessionMessages, clearSessionReadCache, sessionSnapshotReusable } = await importTestOutput({
     stdin: {
-      contents: "export { readSessionMessages, clearSessionReadCache } from './src/main/session-reader'",
+      contents: "export { readSessionMessages, clearSessionReadCache, sessionSnapshotReusable } from './src/main/session-reader'",
       resolveDir: process.cwd(),
       sourcefile: 'reader-ttl.ts',
       loader: 'ts'
@@ -54,5 +54,14 @@ await withTestDir('yan-reader-ttl-', async (dir) => {
     clearSessionReadCache()
     mock.timers.reset()
   }
+  assert.equal(await sessionSnapshotReusable(file), true, '能进快照缓存的文件值得启动预读')
+  const large = join(dir, 'large.jsonl')
+  await writeFile(large, '')
+  const { truncate } = await import('node:fs/promises')
+  await truncate(large, 48 * 1024 * 1024 + 1)
+  assert.equal(await sessionSnapshotReusable(large), false, '超过快照上限的文件不预读，避免启动时整份读两遍')
+  assert.equal(await sessionSnapshotReusable(join(dir, 'missing.jsonl')), false, '文件不存在时不预读')
+  process.env.YAN_HISTORY_CACHE_TTL_MS = '0'
+  assert.equal(await sessionSnapshotReusable(file), false, '关闭快照缓存时预读结果无处复用')
   console.log('session-reader-ttl: 主动过期、热命中与提前清理均通过')
 })

@@ -109,6 +109,27 @@ export function applySyncDelta(
   return out
 }
 
+// 快照与增量描述的是同一段尾巴时，只按消息取较新的版本并复用快照里的对象。
+// 快照比增量多出消息时无法判断谁更新（空增量还表示截断），返回 null 交给调用方重新拉取。
+export function mergeCoveredDelta(current: UIMessage[], delta: SessionSyncDelta): UIMessage[] | null {
+  const at = delta.anchorIndex
+  const anchor = current[at]
+  if (!anchor || anchor.id !== delta.anchorId || messageSyncSignature(anchor) !== delta.anchorSignature) return null
+  if (current.length !== at + 1 + delta.messages.length) return null
+  let out = current
+  for (let i = 0; i < delta.messages.length; i++) {
+    const index = at + 1 + i
+    const existing = current[index]
+    const incoming = delta.messages[i]
+    if (existing.id !== incoming.id) return null
+    const version = newerMessageVersion(incoming, existing)
+    if (version === existing) continue
+    if (out === current) out = current.slice()
+    out[index] = version
+  }
+  return out
+}
+
 export function adoptResyncSnapshot(snapshot: UIMessage[], live: UIMessage[]): UIMessage[] {
   return keepLocalImages(live, snapshot)
 }

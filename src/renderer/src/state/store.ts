@@ -34,7 +34,7 @@ import type { CheckpointRecord } from '../../../shared/checkpoints'
 import { attentionForOutcome } from '../../../shared/turn-outcome'
 import { playSound } from '../lib/sound'
 import type { BrowserOpenTarget } from '../features/browser/browser-open'
-import { adoptResyncSnapshot, applySyncDelta, mergePeekedHistory, mergeSyncHistory } from './session-message-merge'
+import { adoptResyncSnapshot, applySyncDelta, mergeCoveredDelta, mergePeekedHistory, mergeSyncHistory } from './session-message-merge'
 import { createViewResyncScheduler, viewResyncKey, type ViewResyncNeed } from './view-resync'
 import { MessagePatchBatch, createFrameFlush } from './push-coalesce'
 import { cancelClockFrame, requestClockFrame } from '../lib/frame-clock'
@@ -400,6 +400,8 @@ let connWatchActive = false
 
 let approvalBootstrapSeq = 0
 let bootPushes: { state: boolean; messages: boolean } | null = null
+// 启动全量读取在途时，增量对不上锚点多半只是首份快照还没落地；等它落地再核对，不另取一份同版本历史。
+let bootSnapshot: Promise<void> | null = null
 let approvalsBootstrapped = false
 let approvalChanges = new Map<string, ApprovalRequest | null>()
 
@@ -519,6 +521,36 @@ export const useStore = create<Store>((rawSet, get) => {
     })
   }
   const sliceCtx: SliceContext = { set, get }
+  // 顶层消息与运行态缓存持有同一个数组，避免两份内容相同、身份不同的历史同时常驻。
+  const adoptDeltaHistory = (prior: UIMessage[], next: UIMessage[], runtime: RuntimeEnvelope | undefined): void => {
+    const messages = reuseIfSame(prior, next) as UIMessage[]
+    set({
+      messages,
+      sessionRuntimes: seedRuntimeHistory(get().sessionRuntimes, runtime, messages),
+      peekedPath: null,
+      peekedSessionId: null,
+      peekNote: null
+    })
+    settleViewResync(runtime, false)
+  }
+  const refetchAfterDelta = (runtime: RuntimeEnvelope | undefined, incoming: string | undefined): void => {
+    const s = get()
+    const requestedFrom = { runnerId: s.activeRunnerId, sessionId: s.session?.sessionId, peeked: s.peekedSessionId }
+    const activeSessionId = s.runners.find((runner) => (runner.runId ?? runner.id) === s.activeRunnerId)?.sessionId
+    if (requestedFrom.peeked && (requestedFrom.peeked !== incoming || activeSessionId !== incoming)) return
+    void window.yan.getMessages().then((list) => {
+      const latest = get()
+      if (latest.activeRunnerId !== requestedFrom.runnerId) return
+      if (latest.session?.sessionId !== requestedFrom.sessionId) return
+      if (latest.peekedSessionId !== requestedFrom.peeked) return
+      const messages = reuseIfSame(latest.messages, mergeSyncHistory(list, latest.messages, syncProtectedTail(latest, runtime))) as UIMessage[]
+      set({
+        messages,
+        sessionRuntimes: seedRuntimeHistory(latest.sessionRuntimes, runtime, messages),
+        ...(requestedFrom.peeked ? { peekedPath: null, peekedSessionId: null, peekNote: null } : {})
+      })
+    })
+  }
   return {
   conn: 'starting',
   connDetail: '',
@@ -594,6 +626,13 @@ export const useStore = create<Store>((rawSet, get) => {
     performance.mark('yan:bootstrap-start')
     const pushed = { state: false, messages: false }
     bootPushes = pushed
+    let releaseBoot = (): void => undefined
+    const bootWait = new Promise<void>((resolve) => { releaseBoot = resolve })
+    bootSnapshot = bootWait
+    const settleBoot = (): void => {
+      if (bootSnapshot === bootWait) bootSnapshot = null
+      releaseBoot()
+    }
     if (get().bootstrapError) set({ bootstrapError: null })
     void timedBoot('listSessions', get().refreshSessions())
     void timedBoot('piInfo', api.piInfo().catch(() => null)).then((info) => {
@@ -621,6 +660,7 @@ export const useStore = create<Store>((rawSet, get) => {
       ])
     } catch (error) {
       set({ bootstrapError: error instanceof Error ? error.message : String(error) })
+      settleBoot()
       return
     } finally {
       if (bootPushes === pushed) bootPushes = null
@@ -641,6 +681,7 @@ export const useStore = create<Store>((rawSet, get) => {
       manualTitles,
       browserState
     })
+    settleBoot()
     // 旧版本整个应用只记一个「browser」归属，升级后丢掉
     releaseResource('browser')
     if (!browserState.open) releaseResource(browserResourceKey(browserState.sessionId))
@@ -826,31 +867,24 @@ export const useStore = create<Store>((rawSet, get) => {
         if (!pushBelongsToView(s, incoming)) break
         const next = applySyncDelta(s.messages, m.payload, syncProtectedTail(s, m.runtime))
         if (next) {
-          set({
-            messages: reuseIfSame(s.messages, next) as typeof s.messages,
-            sessionRuntimes: seedRuntimeHistory(get().sessionRuntimes, m.runtime, next),
-            peekedPath: null,
-            peekedSessionId: null,
-            peekNote: null
-          })
-          settleViewResync(m.runtime, false)
+          adoptDeltaHistory(s.messages, next, m.runtime)
           break
         }
-        const requestedFrom = { runnerId: s.activeRunnerId, sessionId: s.session?.sessionId, peeked: s.peekedSessionId }
-        const activeSessionId = s.runners.find((runner) => (runner.runId ?? runner.id) === s.activeRunnerId)?.sessionId
-        if (requestedFrom.peeked && (requestedFrom.peeked !== incoming || activeSessionId !== incoming)) break
-        void window.yan.getMessages().then((list) => {
-          const latest = get()
-          if (latest.activeRunnerId !== requestedFrom.runnerId) return
-          if (latest.session?.sessionId !== requestedFrom.sessionId) return
-          if (latest.peekedSessionId !== requestedFrom.peeked) return
-          const merged = mergeSyncHistory(list, latest.messages, syncProtectedTail(latest, m.runtime))
-          set({
-            messages: reuseIfSame(latest.messages, merged) as typeof latest.messages,
-            sessionRuntimes: seedRuntimeHistory(latest.sessionRuntimes, m.runtime, merged),
-            ...(requestedFrom.peeked ? { peekedPath: null, peekedSessionId: null, peekNote: null } : {})
+        const waiting = bootSnapshot
+        if (waiting) {
+          void waiting.then(() => {
+            const latest = get()
+            if (!pushBelongsToView(latest, incoming)) return
+            const at = m.payload.anchorIndex
+            const older = latest.messages.length < at + 1 + m.payload.messages.length
+            const covered = mergeCoveredDelta(latest.messages, m.payload) ??
+              (older ? applySyncDelta(latest.messages, m.payload, syncProtectedTail(latest, m.runtime)) : null)
+            if (covered) adoptDeltaHistory(latest.messages, covered, m.runtime)
+            else refetchAfterDelta(m.runtime, incoming)
           })
-        })
+          break
+        }
+        refetchAfterDelta(m.runtime, incoming)
         break
       }
       case 'runners':

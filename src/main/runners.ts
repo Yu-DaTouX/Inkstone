@@ -245,6 +245,7 @@ export class RunnerRegistry {
       launchSignature?: () => string
       prepareNewSession?: (agent: AgentController) => Promise<{ ok: boolean; error?: string }>
       onChanged?: () => void
+      onSwitchRolledBack?: (id: string) => void
       onRefreshed?: (id: string) => void
       onRefreshFailed?: (id: string, error: string) => void
       isolationOf?: (cwd: string) => { state: 'waiting' | 'ready'; branch: string } | undefined
@@ -254,6 +255,13 @@ export class RunnerRegistry {
 
   private now(): number {
     return this.opts.now?.() ?? Date.now()
+  }
+
+  // 复用闲置实例时代次先于会话切换更新；切换完成前宿主读到的仍是旧会话，不应作为新代次的快照发布。
+  private readonly switching = new Set<string>()
+
+  isSwitching(id: string): boolean {
+    return this.switching.has(id)
   }
 
   noteActivity(id: string): void {
@@ -666,7 +674,8 @@ export class RunnerRegistry {
   }
 
   private async reuseIdle(idle: Runner, target: SelectTarget): Promise<SelectResult> {
-    {
+    this.switching.add(idle.id)
+    try {
       const oldProjectId = idle.projectId
       const oldSessionFile = idle.agent.getState()?.sessionFile
       const oldQueue = idle.agent.queueSnapshot?.() ?? { steering: [], followUp: [] }
@@ -703,17 +712,23 @@ export class RunnerRegistry {
         }
         idle.projectId = oldProjectId
         if (!restored) {
+          this.switching.delete(idle.id)
           await this.stopOne(idle.id, true)
           return { ok: false, error: pick('新会话没有准备好，原来的会话也没能恢复，已经停止这个运行实例；请重新选择会话', 'The new session was not ready and the previous session could not be restored; this runtime was stopped. Select a session again') }
         }
+        this.switching.delete(idle.id)
+        this.opts.onSwitchRolledBack?.(idle.id)
         this.opts.onChanged?.()
         return { ok: false, error: res.error }
       }
       idle.cwd = target.cwd
       idle.lastActiveAt = this.now()
       if (target.activate !== false) this.activateRunner(idle.id)
+      this.switching.delete(idle.id)
       this.opts.onChanged?.()
       return this.result(idle, 'reuse')
+    } finally {
+      this.switching.delete(idle.id)
     }
   }
 

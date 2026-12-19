@@ -373,6 +373,17 @@ function hitSnapshot(key: string): ReadResult | undefined {
   return snapshot.result
 }
 
+// 超过快照上限的文件只有投影足够小时才留短暂交接，大多数情况下预读的结果会被丢掉，随后正式读取又整份重读。
+export async function sessionSnapshotReusable(path: string): Promise<boolean> {
+  if (!snapshotTtlMs()) return false
+  try {
+    const info = await stat(path)
+    return info.isFile() && info.size <= MAX_SNAPSHOT_BYTES
+  } catch {
+    return false
+  }
+}
+
 export function clearSessionReadCache(): void {
   branchIndexes.clear()
   for (const key of snapshots.keys()) dropSnapshot(key)

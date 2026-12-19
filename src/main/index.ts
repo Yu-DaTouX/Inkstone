@@ -46,7 +46,7 @@ import { rewriteSessionCwd, movedSessionContinuationPrompt, beginSessionMove, re
 import { resolveSessionOpenTarget } from './session-open-target'
 import { historyFiles, readChainMessages } from './session-history'
 import { normalizeChainKey } from '../shared/session-chain'
-import { readIndexedSessionPage } from './session-reader'
+import { readIndexedSessionPage, sessionSnapshotReusable } from './session-reader'
 import { historyPreviewVersion } from './session-preview'
 import { localizeImage } from './image-store'
 import { ArtifactStore, sessionArtifactDir } from './artifacts'
@@ -1081,6 +1081,8 @@ function scheduleEpochSnapshots(): void {
       }
       if (st.generation <= known) continue
       publishedRunnerGenerations.set(st.id, st.generation)
+      // 切换中的实例由控制器在目标会话加载后自行推送；回滚则由 onSwitchRolledBack 补发。
+      if (runners?.isSwitching(st.id)) continue
       void pushRunnerSnapshot(st.id)
     }
     for (const key of [...publishedRunnerGenerations.keys()]) if (!live.has(key)) publishedRunnerGenerations.delete(key)
@@ -1923,7 +1925,8 @@ function localModelBusy(endpoint: LocalModelEndpoint): boolean {
 
 async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: boolean; error?: string }> {
   if (runners?.active()?.running) return { ok: true }
-  if (restore?.sessionFile) void readHistoryWithArtifacts(restore.sessionFile).catch(() => undefined)
+  const prewarm = restore?.sessionFile
+  if (prewarm) void sessionSnapshotReusable(prewarm).then((reusable) => reusable ? readHistoryWithArtifacts(prewarm) : undefined).catch(() => undefined)
   const crashedId = runners?.activeRunnerId
   const crashedFile = crashedId ? runners?.agentOf(crashedId)?.getState()?.sessionFile : undefined
   const othersWorking = !!crashedId && (
@@ -2203,6 +2206,9 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
       pushRunners()
       scheduleEpochSnapshots()
       piPackageActivation.request()
+    },
+    onSwitchRolledBack: (id) => {
+      void pushRunnerSnapshot(id)
     },
     onRefreshed: (id) => {
       push({ ch: 'log', payload: { text: `[运行实例刷新] ${id} 已空闲，按最新配置重启` } })

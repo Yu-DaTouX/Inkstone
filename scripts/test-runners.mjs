@@ -480,15 +480,23 @@ export function runRunnerTests(ok, RunnerRegistry) {
         const before = reg.runtimeOf(first.id)
         agent.queue = { steering: ['旧队列一'], followUp: ['旧队列二'] }
         ok(before?.generation === first.generation, '前置：初始代次与注册表一致')
+        const switchingSeen = []
         agent.switchSession = async (p) => {
           agent.calls.switchSession.push(p)
+          switchingSeen.push(reg.isSwitching(first.id))
           if (p.endsWith('B.jsonl')) return { ok: false, error: 'isolated switch failure' }
           agent.state = { ...agent.state, sessionFile: p }
           return { ok: true }
         }
         let changes = 0
-        reg.opts.onChanged = () => { changes++ }
+        const switchingAtChange = []
+        const rolledBack = []
+        reg.opts.onChanged = () => { changes++; switchingAtChange.push(reg.isSwitching(first.id)) }
+        reg.opts.onSwitchRolledBack = (id) => { rolledBack.push([id, reg.isSwitching(id), agent.state.sessionFile]) }
         const failed = await reg.select({ cwd: 'C:/epoch', sessionFile: 'C:/epoch/B.jsonl' })
+        ok(switchingAtChange[0] === true && switchingSeen.every(Boolean), '切换与回滚期间实例标记为切换中，宿主不按新代次取旧会话快照', JSON.stringify({ switchingAtChange, switchingSeen }))
+        ok(switchingAtChange.at(-1) === false && !reg.isSwitching(first.id), '回滚结束后的通知不再处于切换中', JSON.stringify(switchingAtChange))
+        ok(rolledBack.length === 1 && rolledBack[0][0] === first.id && rolledBack[0][1] === false && rolledBack[0][2] === 'C:/epoch/A.jsonl', '回滚成功后通知宿主补发已核验的原会话快照', JSON.stringify(rolledBack))
         ok(!failed.ok && /isolated switch failure/.test(failed.error ?? ''), '复用失败明确报错', JSON.stringify(failed))
         const after = reg.runtimeOf(first.id)
         ok((after?.generation ?? 0) > (before?.generation ?? 0),
@@ -501,6 +509,10 @@ export function runRunnerTests(ok, RunnerRegistry) {
         ok(changes >= 1, '失败也要通知宿主用新代次重发权威快照')
         const hit = await reg.select({ cwd: 'C:/epoch', sessionFile: 'C:/epoch/A.jsonl' })
         ok(hit.ok && hit.id === first.id, '失败后原会话仍可命中，选择队列可继续使用', JSON.stringify(hit))
+        switchingAtChange.length = 0
+        const moved = await reg.select({ cwd: 'C:/epoch', sessionFile: 'C:/epoch/C.jsonl' })
+        ok(moved.ok && moved.via === 'reuse' && switchingAtChange[0] === true && switchingAtChange.at(-1) === false && rolledBack.length === 1,
+          '成功切换时首个通知处于切换中，完成后的通知已结束切换，且不触发回滚补发', JSON.stringify({ via: moved.via, switchingAtChange }))
         await reg.stopAll()
       }
 
