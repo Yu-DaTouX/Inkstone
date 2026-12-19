@@ -145,10 +145,10 @@ export default async function run({ cdp, box, waitFor, check, report, sleep, sho
   check('续跑时停止前已完成的前缀直接返回保存的结果', cached >= 2 && cached <= doneBefore, { cached, doneBefore })
   check('续跑是同一个运行的第 2 次尝试', finished.attempt === 2, finished.attempt)
 
-  await until('主会话收到完成通知', () => ev(`window.__yanStore.getState().messages.some((m) => JSON.stringify(m).includes('[砚宿主通知：工作流已完成]'))`), 60000, 300)
+  await until('主会话收到完成通知', () => ev(`window.__yanStore.getState().messages.some((m) => JSON.stringify(m).includes('[砚宿主通知：工作流已完成 · '))`), 60000, 300)
   check('结束时把最终答案作为通知投递给发起的主会话', true)
   await waitFor('!(s.session?.isStreaming || s.session?.isAgentRunning)', 60000)
-  const noticeText = await ev(`(() => { const m = window.__yanStore.getState().messages.find((x) => JSON.stringify(x).includes('[砚宿主通知：工作流已完成]')); return JSON.stringify(m ?? {}) })()`)
+  const noticeText = await ev(`(() => { const m = window.__yanStore.getState().messages.find((x) => JSON.stringify(x).includes('[砚宿主通知：工作流已完成 · ')); return JSON.stringify(m ?? {}) })()`)
   check('通知带最终答案与运行目录', noticeText.includes('audited') && noticeText.includes('workflows') && noticeText.includes(id), noticeText.slice(0, 300))
   const subagentNotices = await ev(`window.__yanStore.getState().messages.filter((m) => JSON.stringify(m).includes('<subagent-notification')).length`)
   check('工作流里的子代理不各自给主会话发完成通知', subagentNotices === 0, subagentNotices)

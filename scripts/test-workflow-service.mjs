@@ -153,7 +153,7 @@ return { a, rest }
     const recent = await many.list()
     ok(recent.length === 200 && recent[0].startedAt === 2 && recent.at(-1).startedAt === 201, '工作流列表按时间保留最新 200 项')
     const notice = sent[0]
-    ok(notice.mode === 'followUp' && notice.text.startsWith('[砚宿主通知：工作流已完成]') && notice.text.includes('答:A') && notice.text.includes(runDir), '完成通知带最终答案和运行目录，投给发起它的会话')
+    ok(notice.mode === 'followUp' && notice.text.startsWith('[砚宿主通知：工作流已完成 · ') && notice.text.includes('答:A') && notice.text.includes(runDir), '完成通知带最终答案和运行目录，投给发起它的会话')
     ok(/sub-3「/.test(notice.text) && notice.text.includes('yan subagent merge --id sub-3'), '通知列出 worktree 子代理待处置')
     const result = JSON.parse(await readFile(join(runDir, 'result.json'), 'utf8'))
     ok(result.ok === true && result.result.a === '答:A', 'result.json 保存最终结果')
@@ -187,7 +187,7 @@ return { a, rest }
     const slowView = (await service.list()).find((item) => item.id === slow)
     ok(slowView.status === 'stopped' && slowView.agents.every((agent) => agent.status === 'stopped'), '停止后子代理都记为停止')
     await delay(40)
-    ok(sent.length === 2, '停止的运行不发完成通知')
+    ok(sent.length === 2, '停止的运行不发完成通知', JSON.stringify(sent.map((item) => item.text.slice(0, 60))))
     ok((await service.control(slow, 'resume')).ok === false, '界面上的继续不能重启已停止的运行（交给主会话续跑）')
 
     fake.hang = false
@@ -227,6 +227,19 @@ return { a, rest }
     busy = false
     await waitFor(() => sent.length === 5, '空闲后投递')
     ok(sent[4].text.includes('答:Q'), '空闲后补投完成通知')
+
+    busy = true
+    const known = (await service.run('workflow.run', { file: 'quick.js', args: { n: 2 } }, ctx)).summary.id
+    await waitFor(async () => (await service.list()).find((item) => item.id === known)?.status === 'done', '忙时完成')
+    const read = await service.run('workflow.get', { id: known }, ctx)
+    ok(read.summary.status === 'done' && /答:Q/.test(read.summary.result), '主会话自己用 get 读到了结果')
+    busy = false
+    await delay(150)
+    ok(sent.length === 5, '模型已经读过结果的工作流不再补发完成通知', String(sent.length))
+    const again = make()
+    await again.list()
+    await delay(150)
+    ok(sent.length === 5, '重新加载后也不补发', String(sent.length))
 
     const pending = { cwd: project, parentSessionId: 'pending:run-9', parentRunId: 'run-9', parentGeneration: 2 }
     const early = (await service.run('workflow.run', { file: 'quick.js' }, pending)).summary.id

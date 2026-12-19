@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type JSX } from 'react'
-import { ChevronDown, Folder, GitBranch } from '../../ui/icons'
+import { ChevronDown, Eye, Folder, GitBranch } from '../../ui/icons'
 import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
 import { useRunsV3 } from '../../state/runs-v3'
@@ -22,6 +22,8 @@ import { knownRepo, rememberRepo } from '../workbench/repo-memory'
 import { asciiBackgroundEnabled } from '../ambient/ascii-field-model'
 import { homeBackgroundMode, useHomeBackground } from '../ambient/home-background'
 import { useTweenedNumber } from '../settings/root/use-tweened-number'
+import { useSessionWatch } from '../../state/session-watch'
+import { watchText } from '../watch/watch-text'
 import './v3-empty-state.css'
 
 const RECENT_DAYS = 14
@@ -159,6 +161,7 @@ function ProjectRow({ text, fresh, home, pickerOpen, setPickerOpen }: ProjectRow
   }, [refreshBranch])
   const { current, name } = home
   const t = useT()
+  const { lang } = useI18n()
 
   const start = async (project: ProjectRecord): Promise<void> => {
     if (busy || project.id === current?.id) return
@@ -216,6 +219,17 @@ function ProjectRow({ text, fresh, home, pickerOpen, setPickerOpen }: ProjectRow
       ) : null}
       {branch && home.cwd ? <BranchPicker cwd={home.cwd} triggerRef={branchRef} isOpen={branchOpen} onOpenChange={setBranchOpen} onChanged={refreshBranch} /> : null}
       <WorktreeToggle />
+      <Button
+        variant="ghost"
+        size="sm"
+        className="v3-home-join"
+        icon={<Eye size={14} aria-hidden />}
+        title={watchText(lang).homeJoinTip}
+        onPress={() => useSessionWatch.getState().openJoin()}
+        data-testid="v3-home-join-watch"
+      >
+        {watchText(lang).homeJoin}
+      </Button>
       <NewSessionPicker open={pickerOpen} onOpenChange={setPickerOpen} onProject={(project) => void start(project)} />
     </div>
   )

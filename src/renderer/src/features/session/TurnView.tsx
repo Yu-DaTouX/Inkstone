@@ -1,5 +1,5 @@
 import { hourCycleOption, timeFormatPreference } from '../../lib/time-format'
-import { memo, useContext, useEffect, useMemo, useState, useSyncExternalStore, type JSX } from 'react'
+import { memo, useContext, useEffect, useMemo, useState, useSyncExternalStore, type JSX, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { currentLang, useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
@@ -31,7 +31,6 @@ import { imageRefLabel, imageRefPrefix, referencedImageNumbers, stripImageLegend
 import { formatDuration } from '../../../../shared/duration'
 import { matchCheckpoint } from '../../../../shared/checkpoints'
 import { ANTIGRAVITY_PROVIDER } from '../../../../shared/antigravity'
-import { forkAt } from '../../lib/fork'
 import { StreamNotice } from '../../ui/StreamNotice'
 import { findTurnModel, turnModelLabel } from './turn-model-label'
 import { useSubagentModelName } from './subagent-model-name'
@@ -71,6 +70,17 @@ export const TurnView = memo(function TurnView({ turn, streaming, readOnly = fal
   return <ToolLocateScope.Provider value={toolTarget}><AssistantTurnView turn={turn} streaming={streaming} readOnly={readOnly} sessionId={sessionId} rewindOwner={rewindOwner} subagentScope={subagentScope} tail={tail} answer={answer} outcome={outcome} /></ToolLocateScope.Provider>
 })
 
+// 消息上的图标按钮：悬停稍久才出提示，放在按钮下方，免得扫读消息时被挡住
+const MESSAGE_TOOLTIP_DELAY_MS = 800
+
+function MessageIconButton({ label, className = 'v3-msg-btn', children, ...props }: { label: string; className?: string; children: ReactNode; onPress: () => void; isDisabled?: boolean; 'data-testid'?: string }): JSX.Element {
+  return (
+    <IconButton {...props} className={className} size="sm" aria-label={label} tooltip={label} tooltipDelay={MESSAGE_TOOLTIP_DELAY_MS} tooltipPlacement="bottom">
+      {children}
+    </IconButton>
+  )
+}
+
 const FRESH_USER_MS = 1500
 const freshUserStamps = new Set<number>()
 
@@ -93,7 +103,6 @@ function UserTurnView({ turn, readOnly, rewindOwner, branchPager }: { turn: User
     return owned.length ? (matchCheckpoint(owned, msg.text, msg.timestamp)?.id ?? null) : null
   }, [checkpoints, msg.text, msg.timestamp, readOnly, rewindOwner])
   const openRewind = useStore((s) => s.openRewind)
-  const insertIntoComposer = useStore((s) => s.insertIntoComposer)
   const tt = useSessionText()
   const [copyState, setCopyState] = useCopyState()
   const pagerModel = msg.entryId ? branchPager?.models.get(msg.entryId) ?? null : null
@@ -157,30 +166,23 @@ function UserTurnView({ turn, readOnly, rewindOwner, branchPager }: { turn: User
             />
           ) : null}
           {displayText ? (
-            <IconButton
-              className="v3-msg-btn"
-              size="sm"
-              aria-label={copyState === 'copied' ? tt('msgCopied') : copyState === 'failed' ? tt('msgCopyFailed') : tt('msgCopy')}
+            <MessageIconButton
+              label={copyState === 'copied' ? tt('msgCopied') : copyState === 'failed' ? tt('msgCopyFailed') : tt('msgCopy')}
               data-testid="v3-msg-copy"
               onPress={() => void navigator.clipboard.writeText(displayText).then(() => setCopyState('copied'), () => setCopyState('failed'))}
             >
               <Icon name={copyState === 'copied' ? 'check' : 'copy'} size={14} />
-            </IconButton>
+            </MessageIconButton>
           ) : null}
-          {!readOnly && displayText ? (
-            <IconButton className="v3-msg-btn" size="sm" aria-label={tt('msgEdit')} data-testid="v3-msg-edit" onPress={() => insertIntoComposer(displayText)}>
-              <Icon name="edit" size={14} />
-            </IconButton>
-          ) : null}
-          {checkpoint ? (
-            <IconButton className="v3-msg-btn" size="sm" aria-label={t('chat.rewind')} onPress={() => openRewind(checkpoint.id, msg.text)} data-testid="v3-msg-rewind">
+          {/* 编辑、回退代码、分支合成一个「回到这里」，在弹窗里选对话和文件怎么回 */}
+          {!readOnly && (checkpoint || msg.entryId) ? (
+            <MessageIconButton
+              label={t('chat.rewind')}
+              data-testid="v3-msg-rewind"
+              onPress={() => openRewind({ recordId: checkpoint?.id ?? null, entryId: msg.entryId ?? null, preview: msg.text ?? '', composerText: displayText })}
+            >
               <Icon name="back" size={14} />
-            </IconButton>
-          ) : null}
-          {!readOnly && msg.entryId ? (
-            <IconButton className="v3-msg-btn" size="sm" aria-label={t('chat.fork')} data-testid="v3-msg-fork" onPress={() => void forkAt(msg.entryId!)}>
-              <Icon name="branch" size={14} />
-            </IconButton>
+            </MessageIconButton>
           ) : null}
           {msg.id.startsWith('submitting-') ? <span role="status">{t('composer.sending')}</span> : msg.timestamp ? <TurnClock timestamp={msg.timestamp} /> : null}
         </div>
@@ -560,16 +562,15 @@ function TurnMeta({ turn, readOnly, segments, waitMs, elapsedMs, alertFailures }
       {turn.timestamp ? <span className="v3-msg-meta-part" title={elapsedTip}><TurnClock timestamp={turn.timestamp} /></span> : null}
       {modelDisplay ? <span className="v3-act-model" title={elapsedTip ? `${modelDisplay.identity}\n${elapsedTip}` : modelDisplay.identity}>{modelDisplay.label}</span> : null}
       {reply && !readOnly ? (
-        <IconButton
+        <MessageIconButton
           className="v3-msg-meta-copy"
-          size="sm"
-          aria-label={t(copyState === 'copied' ? 'turn.copied' : copyState === 'failed' ? 'turn.copyFailed' : 'turn.copy')}
+          label={t(copyState === 'copied' ? 'turn.copied' : copyState === 'failed' ? 'turn.copyFailed' : 'turn.copy')}
           data-testid="v3-turn-copy"
           isDisabled={turn.streaming}
           onPress={() => void navigator.clipboard.writeText(reply).then(() => setCopyState('copied'), () => setCopyState('failed'))}
         >
           <Icon name={copyState === 'copied' ? 'check' : 'copy'} size={14} />
-        </IconButton>
+        </MessageIconButton>
       ) : null}
     </div>
   )

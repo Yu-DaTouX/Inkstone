@@ -39,7 +39,7 @@ function psArray(values: string[]): string {
 }
 
 /** 提权脚本的公共开头：确认真的拿到了管理员权限，进度写一行、结果写一个 JSON */
-function prelude(progressFile: string, resultFile: string): string {
+export function prelude(progressFile: string, resultFile: string): string {
   return [
     "$ErrorActionPreference = 'Stop'",
     "$ProgressPreference = 'SilentlyContinue'",

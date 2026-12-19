@@ -128,7 +128,7 @@ export function TurnChanges({ turn, changes, deliverables = NO_DELIVERABLES, cwd
         </div>
         <div className="v3-chg-actions">
           {checkpoint && prompt ? (
-            <Button size="sm" variant="ghost" onPress={() => openRewind(checkpoint.id, prompt.text)} data-testid="v3-turn-changes-undo">
+            <Button size="sm" variant="ghost" onPress={() => openRewind({ recordId: checkpoint.id, entryId: null, preview: prompt.text, composerText: '' })} data-testid="v3-turn-changes-undo">
               {text.undo}
               <Undo2 size={13} aria-hidden />
             </Button>

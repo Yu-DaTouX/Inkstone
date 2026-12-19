@@ -26,6 +26,7 @@ import { subagentAnchorIds, useSubagentGroups } from './subagent-list'
 import { SubagentTile } from './SubagentLine'
 import { useToolExpansion } from './use-tool-run'
 import { WorkflowModelGrid } from './WorkflowModelGrid'
+import { openWorkflowPane, useWorkflowPaneShown } from './workflow-actions'
 import './workflows.css'
 
 const STATUS_KEY: Record<WorkflowStatus, MessageKey> = {
@@ -91,9 +92,9 @@ export function WorkflowCards({ turn, scope }: { turn: AssistantTurn; scope?: Tu
 
 function WorkflowCard({ run }: { run: WorkflowRunView }): JSX.Element {
   const t = useT()
-  const [storedOpen, setStoredOpen] = useToolExpansion(`workflow:${run.id}`)
   const [storedAll, setStoredAll] = useToolExpansion(`workflow-all:${run.id}`)
-  const [reopenedPhases, setReopenedPhases] = useState(() => new Map<string, number>())
+  const [openPhases, setOpenPhases] = useState(() => new Set<string>())
+  const paneOpen = useWorkflowPaneShown(run.id)
   const [busy, setBusy] = useState<'pause' | 'resume' | 'stop' | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const anchor = workflowAnchor(run.id)
@@ -115,7 +116,6 @@ function WorkflowCard({ run }: { run: WorkflowRunView }): JSX.Element {
   const live = isLiveWorkflow(run.status)
   const totals = workflowTotals(run)
   const large = isLargeWorkflow(run)
-  const open = storedOpen === true
   const showAll = storedAll === true
   const agentsByPhase = new Map<string, typeof run.agents>()
   for (const agent of run.agents) {
@@ -135,10 +135,9 @@ function WorkflowCard({ run }: { run: WorkflowRunView }): JSX.Element {
         if (tile) tiles.set(tile.id, tile)
       }
     }
-    const complete = phase.total > 0 && phase.done === phase.total
     const hasDetails = tiles.size > 0 || waiting > 0
-    const expanded = open && hasDetails && (!complete || reopenedPhases.get(phase.title) === phase.total)
-    return { ...phase, label: title, tiles, waiting, expanded, canToggle: complete && hasDetails }
+    const expanded = hasDetails && openPhases.has(phase.title)
+    return { ...phase, label: title, tiles, waiting, expanded, canToggle: hasDetails }
   })
   const expandedPhases = phases.filter((phase) => phase.expanded)
   const hasPhaseToggle = phases.some((phase) => phase.canToggle)
@@ -174,9 +173,10 @@ function WorkflowCard({ run }: { run: WorkflowRunView }): JSX.Element {
       <Card padding="none" receipt={!live} className="v3-sa-card">
         <CardSummary
           className="v3-wf-head"
-          expanded={open}
-          onPress={() => setStoredOpen(!open)}
-          title={run.description}
+          onPress={() => openWorkflowPane(run.id, run.name)}
+          title={run.description ? `${run.description} · ${t('wf.detail')}` : t('wf.detail')}
+          data-selected={paneOpen ? '' : undefined}
+          expanded={paneOpen}
           data-testid="v3-workflow-head"
         >
           <CardStatus tone={tone} icon={tone === 'fail' ? <Icon name="warn" size={14} /> : tone === 'ok' ? <Icon name="check" size={14} /> : undefined}>
@@ -202,11 +202,10 @@ function WorkflowCard({ run }: { run: WorkflowRunView }): JSX.Element {
                   <li key={phase.title} className="v3-wf-phase" data-phase={phase.title} data-state={state} data-testid="v3-workflow-phase">
                     {phase.canToggle ? (
                       <button type="button" className="v3-wf-phase-head" aria-expanded={phase.expanded} onClick={() => {
-                        if (!open) setStoredOpen(true)
-                        setReopenedPhases((previous) => {
-                          const next = new Map(previous)
+                        setOpenPhases((previous) => {
+                          const next = new Set(previous)
                           if (phase.expanded) next.delete(phase.title)
-                          else next.set(phase.title, phase.total)
+                          else next.add(phase.title)
                           return next
                         })
                       }}>{heading}</button>
@@ -222,7 +221,7 @@ function WorkflowCard({ run }: { run: WorkflowRunView }): JSX.Element {
               })}
             </ol>
           ) : null}
-          {models?.cells ? <WorkflowModelGrid runId={run.id} models={models} live={live} running={run.status === 'running'} open={open} /> : null}
+          {models?.cells ? <WorkflowModelGrid runId={run.id} name={run.name} models={models} live={live} running={run.status === 'running'} /> : null}
           {latestLog || run.error || actionError ? (
             <p className="v3-wf-note" data-tone={run.error || actionError ? 'fail' : undefined} data-testid="v3-workflow-note">{actionError ?? run.error ?? latestLog}</p>
           ) : null}

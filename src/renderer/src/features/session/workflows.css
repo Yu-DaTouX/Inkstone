@@ -1,5 +1,6 @@
 @layer features {
   .v3-wf-head { min-width: 0; }
+  .v3-wf-head:is(:hover, [data-selected]) .ui-card__title { color: var(--fg); }
   .v3-wf-large { flex: none; }
   .v3-wf-body { display: grid; gap: var(--s-4); min-width: 0; padding: 0 var(--s-10) var(--s-6); }
   .v3-wf-phases {
@@ -43,17 +44,10 @@
   .v3-wf-mgrid-swatch[data-state='stopped'] { background: var(--fg3); opacity: 0.35; }
   .v3-wf-mgrid-wrap { min-width: 0; padding-block: var(--s-2); }
   .v3-wf-mgrid-canvas { display: block; max-width: 100%; }
-  .v3-wf-mgrid-canvas[data-pointer='failed'] { cursor: pointer; }
-  .v3-wf-mgrid-probe { display: flex; gap: var(--s-6); min-width: 0; margin: 0; color: var(--fg3); font-family: var(--font-mono); font-size: var(--t-footnote); line-height: var(--t-footnote-lh); white-space: nowrap; }
+  .v3-wf-mgrid-canvas[data-pointer] { cursor: pointer; }
+  .v3-wf-mgrid-probe { display: flex; gap: var(--s-6); min-width: 0; margin: 0; color: var(--fg3); font-size: var(--t-footnote); line-height: var(--t-footnote-lh); white-space: nowrap; }
   .v3-wf-mgrid-name { color: var(--fg2); }
   .v3-wf-mgrid-probe > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .v3-wf-mgrid-probe > .v3-wf-mgrid-name { flex: 0 1 auto; max-width: 60%; }
   .v3-wf-mgrid-probe > .v3-wf-mgrid-text { flex: 1 1 0; }
-  .v3-wf-mgrid-error-text { max-height: 160px; margin: 0; overflow: auto; color: var(--fg2); font-family: var(--font-mono); font-size: var(--t-footnote); line-height: var(--t-footnote-lh); white-space: pre-wrap; overflow-wrap: anywhere; }
-  .v3-wf-mgrid-failures { display: grid; gap: var(--s-2); min-width: 0; max-height: 280px; overflow: auto; padding-top: var(--s-4); border-top: var(--hair, 1px) solid var(--line); }
-  .v3-wf-mgrid-failures-title { margin: 0; color: var(--fail-t); font-size: var(--t-footnote); font-weight: inherit; line-height: var(--t-footnote-lh); }
-  .v3-wf-mgrid-failure-list { display: grid; gap: var(--s-4); min-width: 0; margin: 0; padding: 0; list-style: none; }
-  .v3-wf-mgrid-failure { display: grid; gap: var(--s-2); min-width: 0; font-size: var(--t-footnote); line-height: var(--t-footnote-lh); }
-  .v3-wf-mgrid-failure .v3-wf-mgrid-name { font-family: var(--font-mono); }
-  .v3-wf-mgrid-more { margin: 0; color: var(--fg3); font-size: var(--t-footnote); line-height: var(--t-footnote-lh); }
 }

@@ -15,6 +15,12 @@ export interface CustomCurrency {
   base: 'CNY' | 'USD'
 }
 
+/** 从公开汇率源取到的「1 美元 = 多少」；date 是汇率源给的日期（YYYY-MM-DD） */
+export interface LiveUsdRates {
+  date: string
+  rates: Partial<Record<FiatCurrency, number>>
+}
+
 export interface UsageCurrencySettings {
   currency: UsageCurrency
   rates?: Partial<Record<FiatCurrency, number>>
@@ -55,7 +61,7 @@ export function normalizeUsageCurrency(value: unknown): UsageCurrencySettings | 
   if (raw.rates && typeof raw.rates === 'object' && !Array.isArray(raw.rates)) {
     for (const code of FIAT_CURRENCIES) {
       const rate = (raw.rates as Record<string, unknown>)[code]
-      if (code !== 'USD' && validRate(rate) && rate !== DEFAULT_USD_RATES[code]) rates[code] = rate
+      if (code !== 'USD' && validRate(rate)) rates[code] = rate
     }
   }
   if (currency === 'USD' && !Object.keys(rates).length && !custom) return undefined
@@ -68,21 +74,51 @@ function activeCurrency(settings: UsageCurrencySettings | undefined): UsageCurre
   return currency === CUSTOM_CURRENCY && !normalizeCustomCurrency(settings?.custom) ? 'USD' : currency
 }
 
-export function usdRate(settings: UsageCurrencySettings | undefined, code: FiatCurrency): number {
+// 用户自己填的汇率优先，其次是联网取到的，都没有才用内置值
+export function usdRate(settings: UsageCurrencySettings | undefined, code: FiatCurrency, live?: LiveUsdRates | null): number {
   if (code === 'USD') return 1
   const rate = settings?.rates?.[code]
-  return validRate(rate) ? rate : DEFAULT_USD_RATES[code]
+  if (validRate(rate)) return rate
+  const fetched = live?.rates[code]
+  return validRate(fetched) ? fetched : DEFAULT_USD_RATES[code]
 }
 
-export function convertUsd(usd: number, settings: UsageCurrencySettings | undefined): number {
+export function rateSource(settings: UsageCurrencySettings | undefined, code: FiatCurrency, live?: LiveUsdRates | null): 'manual' | 'live' | 'builtin' {
+  if (code === 'USD' || validRate(settings?.rates?.[code])) return code === 'USD' ? 'builtin' : 'manual'
+  return validRate(live?.rates[code]) ? 'live' : 'builtin'
+}
+
+/** 当前货币要用到哪一种汇率；美元或美元基准的自定义单位不用联网取 */
+export function neededRate(settings: UsageCurrencySettings | undefined): FiatCurrency | null {
   const currency = activeCurrency(settings)
-  if (currency === YUANSHI) return usd * usdRate(settings, 'CNY') * YUANSHI_PER_CNY
+  if (currency === YUANSHI) return 'CNY'
+  if (currency === CUSTOM_CURRENCY) return settings?.custom?.base === 'USD' ? null : 'CNY'
+  return currency === 'USD' ? null : currency
+}
+
+export function parseLiveUsdRates(value: unknown): LiveUsdRates | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const raw = value as Record<string, unknown>
+  if (raw.base !== undefined && raw.base !== 'USD') return null
+  if (typeof raw.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw.date)) return null
+  if (!raw.rates || typeof raw.rates !== 'object' || Array.isArray(raw.rates)) return null
+  const rates: Partial<Record<FiatCurrency, number>> = {}
+  for (const code of FIAT_CURRENCIES) {
+    const rate = (raw.rates as Record<string, unknown>)[code]
+    if (code !== 'USD' && validRate(rate)) rates[code] = rate
+  }
+  return Object.keys(rates).length ? { date: raw.date, rates } : null
+}
+
+export function convertUsd(usd: number, settings: UsageCurrencySettings | undefined, live?: LiveUsdRates | null): number {
+  const currency = activeCurrency(settings)
+  if (currency === YUANSHI) return usd * usdRate(settings, 'CNY', live) * YUANSHI_PER_CNY
   if (currency === CUSTOM_CURRENCY) {
     const custom = settings!.custom!
-    const unitUsd = custom.base === 'USD' ? custom.unitValue : custom.unitValue / usdRate(settings, 'CNY')
+    const unitUsd = custom.base === 'USD' ? custom.unitValue : custom.unitValue / usdRate(settings, 'CNY', live)
     return usd / unitUsd
   }
-  return usd * usdRate(settings, currency)
+  return usd * usdRate(settings, currency, live)
 }
 
 function decimals(value: number, currency: UsageCurrency): number {
@@ -91,9 +127,9 @@ function decimals(value: number, currency: UsageCurrency): number {
   return abs > 0 && abs < 1 ? 3 : 2
 }
 
-export function formatMoney(usd: number, settings: UsageCurrencySettings | undefined, lang: string = 'zh-CN', compact = false): string {
+export function formatMoney(usd: number, settings: UsageCurrencySettings | undefined, lang: string = 'zh-CN', compact = false, live?: LiveUsdRates | null): string {
   const currency = activeCurrency(settings)
-  const value = convertUsd(Number.isFinite(usd) ? usd : 0, settings)
+  const value = convertUsd(Number.isFinite(usd) ? usd : 0, settings, live)
   const locale = lang === 'en-US' ? 'en-US' : 'zh-CN'
   const digits = decimals(value, currency)
   const number = compact && Math.abs(value) >= 10_000
@@ -102,6 +138,13 @@ export function formatMoney(usd: number, settings: UsageCurrencySettings | undef
   if (currency === YUANSHI) return `${number} ${lang === 'en-US' ? 'Primogems' : '原石'}`
   if (currency === CUSTOM_CURRENCY) return `${number} ${settings!.custom!.name}`
   return `${SYMBOL[currency]}${number}`
+}
+
+/** 大数字旁小下拉里用的短名 */
+export function currencyShortLabel(currency: UsageCurrency, lang: string = 'zh-CN', custom?: CustomCurrency): string {
+  if (currency === CUSTOM_CURRENCY) return normalizeCustomCurrency(custom)?.name ?? (lang === 'en-US' ? 'Custom…' : '自定义…')
+  if (currency === YUANSHI) return lang === 'en-US' ? 'Primogems' : '原石'
+  return currency
 }
 
 export function currencyLabel(currency: UsageCurrency, lang: string = 'zh-CN', custom?: CustomCurrency): string {

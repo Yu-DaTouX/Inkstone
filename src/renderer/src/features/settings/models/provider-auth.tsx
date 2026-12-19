@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import type { AuthProviderInfo, OAuthLoginEvent } from '../../../../../shared/ipc'
 import { modelErrorText } from '../../../../../shared/model-errors'
-import { useT, type MessageKey } from '../../../i18n'
+import { wrongRegionHint } from './provider-brands'
+import { currentLang, useT, type MessageKey } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { refreshModelsAfterRestart } from '../../../state/refresh-models'
 import { Copy, ExternalLink } from '../../../ui/icons'
 import { Spinner } from '../../../ui-coss/spinner'
 import { Button, Input } from '../coss/kit'
+import { describeLoginFailure } from './login-error'
+import { LoginStuckHint } from './login-help'
+import { useModelsText } from './models-text'
 
 export const PROVIDER_NAME: Record<string, MessageKey> = {
   anthropic: 'auth.anthropicMetered',
@@ -50,6 +54,9 @@ export const authIdOf = (p: AuthProviderInfo): string => p.authKey || p.id
 export interface ProviderAuthMessage {
   kind: 'ok' | 'fail' | 'info'
   text: string
+  /** 登录失败的原文，折叠显示 */
+  detail?: string
+  network?: boolean
 }
 
 export interface ProviderAuth {
@@ -75,6 +82,8 @@ export interface ProviderAuth {
 
 export function useProviderAuth(options: { onWritten: () => Promise<void> }): ProviderAuth {
   const t = useT()
+  const modelsText = useModelsText()
+  const loginFailed = (raw: string | undefined): ProviderAuthMessage => describeLoginFailure(raw, modelsText)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<ProviderAuthMessage | null>(null)
   const [oauth, setOauth] = useState<{ provider: string; events: OAuthLoginEvent[] } | null>(null)
@@ -114,9 +123,16 @@ export function useProviderAuth(options: { onWritten: () => Promise<void> }): Pr
     setMsg(null)
     try {
       const info = useStore.getState().authProviders.find((p) => p.id === editing)
-      const r = await window.yan.addApiKey(info ? authIdOf(info) : editing, draft, labelDraft.trim() || undefined)
+      const provider = info ? authIdOf(info) : editing
+      const key = draft
+      const r = await window.yan.addApiKey(provider, key, labelDraft.trim() || undefined)
       if (r.ok) {
-        setMsg({ kind: 'ok', text: t('auth.saved') })
+        setMsg({ kind: 'info', text: t('auth.keyChecking') })
+        void window.yan.checkApiKey(provider, key).then((check) => {
+          if (check.state === 'ok') setMsg({ kind: 'ok', text: t('auth.keyWorks') })
+          else if (check.state === 'rejected') setMsg({ kind: 'fail', text: wrongRegionHint(editing, currentLang()) ?? t('auth.keyRejected') })
+          else setMsg({ kind: 'ok', text: t('auth.saved') })
+        }, () => setMsg({ kind: 'ok', text: t('auth.saved') }))
         refreshModelsAfterRestart()
         cancelEdit()
         await onWritten.current()
@@ -147,9 +163,9 @@ export function useProviderAuth(options: { onWritten: () => Promise<void> }): Pr
           await onWritten.current()
           return true
         }
-        setMsg({ kind: 'fail', text: r.error ?? t('auth.loginFail') })
+        setMsg(loginFailed(r.error))
       } catch (error) {
-        setMsg({ kind: 'fail', text: readableAuthError(error) })
+        setMsg(loginFailed(readableAuthError(error)))
       } finally {
         setCodexLogging(false)
       }
@@ -168,9 +184,9 @@ export function useProviderAuth(options: { onWritten: () => Promise<void> }): Pr
         await onWritten.current()
         return true
       }
-      if (!r.cancelled) setMsg({ kind: 'fail', text: r.error ?? t('auth.loginFail') })
+      if (!r.cancelled) setMsg(loginFailed(r.error))
     } catch (error) {
-      setMsg({ kind: 'fail', text: readableAuthError(error) })
+      setMsg(loginFailed(readableAuthError(error)))
     } finally {
       setOauth(null)
     }
@@ -304,6 +320,7 @@ export function OAuthPanel({
           )}
         </div>
       ) : null}
+      <LoginStuckHint />
     </div>
   )
 }
