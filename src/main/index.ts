@@ -65,6 +65,7 @@ import { createPiPackageActivationHostPorts } from './capabilities/pi-package-ac
 import { PiPackageActivationScheduler, createPiPackageActivationTicker } from './capabilities/pi-package-scheduler'
 import { smokeStagedPiPackage } from './capabilities/pi-package-smoke'
 import { allowTrust, trustStatus } from './project-trust'
+import { askPackageConsent } from './capabilities/package-consent'
 import { resolvePi } from './protocol'
 import { applyZoom, clampScale, peekUiScale, stepScale, zoomState } from './zoom'
 import { BrowserController, DOWNLOAD_CONFIRM_BYTES, type LargeDownload } from './browser'
@@ -1999,6 +2000,14 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
           if (!win || win.isDestroyed()) return 'deny'
           const isRemote = request.kind === 'remote-mcp'
           const trust = isRemote ? null : await trustStatus(request.cwd)
+          if (!isRemote && trust && request.ask) {
+            return askPackageConsent({ ...request, ask: request.ask, trusted: trust.trusted, allowTrust: async (cwd) => {
+              const saved = await allowTrust(cwd)
+              if (saved.ok) void runners?.reloadMcpServers().catch(() => undefined)
+              else if (win && !win.isDestroyed()) void dialog.showMessageBox(win, { type: 'error', title: pick('无法信任项目', 'Cannot trust project'), message: pick('项目包授权未保存', 'Package authorization was not saved'), detail: saved.error ?? pick('写入 Pi trust.json 失败。没有保存候选授权。', 'Failed to write Pi trust.json. The authorization was not saved.'), buttons: [pick('确定', 'OK')], noLink: true })
+              return saved
+            } })
+          }
           const buttons = isRemote
             ? [pick('拒绝', 'Deny'), pick('允许此项目连接该 host', 'Allow this project to connect to the host')]
             : trust?.trusted
