@@ -54,7 +54,6 @@ import { AboutSettings, DataSettings, DevicesSettings, NotificationsSettings, Se
 import { useUiV3 } from '../../../state/ui-v3'
 import { settingsText, type SettingsText } from '../settings-text'
 import {
-  DEFAULT_SETTINGS_SECTION,
   groupSettingsNav,
   resolveLegacyView,
   settingsNavEntries,
@@ -417,8 +416,8 @@ export function SettingsPage({ isOpen = true, onClose, onShowOnboarding }: Setti
     setLegacy(null)
     content.current?.closest('.ui-settings__content')?.scrollTo({ top: 0 })
   }, [])
-  const openDefault = useCallback((): void => {
-    setSection(DEFAULT_SETTINGS_SECTION)
+  const openAppearance = useCallback((): void => {
+    setSection('appearance')
     setLegacy(null)
   }, [])
   const chooseResult = useCallback(
@@ -530,7 +529,7 @@ export function SettingsPage({ isOpen = true, onClose, onShowOnboarding }: Setti
         >
           {legacy ? null : <h2 className="v3-visually-hidden settings-main__title">{pageTitle}</h2>}
           {legacy ? (
-            <LegacyNotice view={legacy.view} onDismiss={openDefault} onBack={onClose} />
+            <LegacyNotice view={legacy.view} onDismiss={openAppearance} onBack={onClose} />
           ) : (
             <SettingsSectionContent section={section} capsTab={capsTab} setCapsTab={setCapsTab} onShowOnboarding={onShowOnboarding} />
           )}

@@ -101,7 +101,7 @@ export function groupSettingsNav(entries: readonly SettingsNavEntry[] = settings
   )
 }
 
-export const DEFAULT_SETTINGS_SECTION: SettingsSectionId = 'models'
+export const DEFAULT_SETTINGS_SECTION: SettingsSectionId = 'appearance'
 
 export function isSettingsSectionId(value: unknown): value is SettingsSectionId {
   return (

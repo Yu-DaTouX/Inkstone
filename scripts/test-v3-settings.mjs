@@ -22,7 +22,7 @@ assert.ok(
   SETTINGS_SECTIONS.every((section) => typeof section.icon === 'string' && section.icon),
   '每个分区都有图标 id'
 )
-assert.equal(DEFAULT_SETTINGS_SECTION, 'models', '模型是默认页')
+assert.equal(DEFAULT_SETTINGS_SECTION, 'appearance', '外观是默认页，模型页只在深链时直开')
 
 const mappedCases = [
   ['appearance', 'appearance'],
