@@ -12,6 +12,7 @@ import { ProjectDeleteDialog } from '../../sidebar/ProjectDeleteDialog'
 import { shortProject } from '../../sidebar/sidebar-model'
 import { Button, Input, SettingsCard, SettingsLine, SettingsSelect, SettingsSwitch } from '../coss/kit'
 import { projectsText, type ProjectsText } from './projects-text'
+import { ProjectMemorySettings } from './ProjectMemorySettings'
 
 const AUTO = 'auto'
 
@@ -34,7 +35,8 @@ async function patchProject(id: string, patch: Partial<ProjectRecord>, extra?: (
   }
 }
 
-export function ProjectsSettings(): ReactElement {
+export function ProjectsSettings({ memory = false }: { memory?: boolean }): ReactElement {
+  const pageId = memory ? 'v3-memory-settings' : 'v3-projects-settings'
   const { lang } = useI18n()
   const text = projectsText(lang)
   const projects = useStore((s) => s.settings?.projects)
@@ -56,7 +58,7 @@ export function ProjectsSettings(): ReactElement {
 
   if (!project) {
     return (
-      <section className="flex min-w-0 flex-col gap-6" data-testid="v3-projects-settings">
+      <section className="flex min-w-0 flex-col gap-6" data-testid={pageId}>
         <SettingsCard>
           <SettingsLine
             label={text.empty}
@@ -67,24 +69,28 @@ export function ProjectsSettings(): ReactElement {
     )
   }
 
-  return (
-    <section className="flex min-w-0 flex-col gap-6" data-testid="v3-projects-settings">
-      <SettingsCard>
-        <SettingsLine
-          label={text.scope}
-          fill
-          control={(
-            <SettingsSelect
-              label={text.pickProject}
-              value={project.id}
-              testId="v3-projects-picker"
-              options={ordered.map((item) => ({ value: item.id, label: `${labelOf(item, names)}${item.archived ? text.archivedTag : ''}` }))}
-              onChange={setTarget}
-            />
-          )}
+  const picker = (
+    <SettingsLine
+      label={text.scope}
+      description={memory ? <span className="block truncate" title={project.cwd}>{project.cwd}</span> : undefined}
+      fill
+      control={(
+        <SettingsSelect
+          label={text.pickProject}
+          value={project.id}
+          testId={memory ? 'memory-project-picker' : 'v3-projects-picker'}
+          options={ordered.map(item => ({ value: item.id, label: `${labelOf(item, names)}${item.archived ? text.archivedTag : ''}`, testId: `project-option-${item.id}` }))}
+          onChange={setTarget}
         />
-      </SettingsCard>
-      <ProjectDetail key={project.id} project={project} label={labelOf(project, names)} text={text} />
+      )}
+    />
+  )
+  return (
+    <section className="flex min-w-0 flex-col gap-6" data-testid={pageId}>
+      {memory ? <ProjectMemorySettings key={project.id} project={project} picker={picker} /> : <>
+        <SettingsCard>{picker}</SettingsCard>
+        <ProjectDetail key={project.id} project={project} label={labelOf(project, names)} text={text} />
+      </>}
     </section>
   )
 }
@@ -241,6 +247,11 @@ function ProjectDetail({ project, label, text }: { project: ProjectRecord; label
             </Button>
           )}
         />
+      </SettingsCard>
+      <SettingsCard>
+        <SettingsLine label={text.memory} control={
+          <Button variant="outline" size="sm" data-testid="project-open-memory" onClick={() => useStore.getState().openSettings('memory')}>{text.manageMemory}</Button>
+        } />
       </SettingsCard>
       <SettingsCard title={text.danger}>
         <SettingsLine

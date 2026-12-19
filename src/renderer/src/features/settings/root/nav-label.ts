@@ -4,6 +4,7 @@ import { CAPABILITIES_TABS, type CapabilitiesTabId, type SettingsNavEntry, type 
 export const SECTION_LABEL: Record<SettingsSectionId, keyof SettingsText> = {
   appearance: 'sectionAppearance',
   session: 'sectionSession',
+  memory: 'sectionMemory',
   notifications: 'sectionNotifications',
   models: 'sectionModels',
   capabilities: 'sectionCapabilities',

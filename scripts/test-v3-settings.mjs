@@ -15,7 +15,7 @@ const { SETTINGS_SECTIONS, DEFAULT_SETTINGS_SECTION, isSettingsSectionId, resolv
 
 assert.deepEqual(
   [...SETTINGS_SECTIONS.map((section) => section.id)].sort(),
-  ['about', 'appearance', 'browser', 'capabilities', 'code', 'data', 'devices', 'models', 'notifications', 'projects', 'security', 'session', 'shortcuts'],
+  ['about', 'appearance', 'browser', 'capabilities', 'code', 'data', 'devices', 'memory', 'models', 'notifications', 'projects', 'security', 'session', 'shortcuts'],
   '分区清单完整，上下文并入会话分区、用量不再单列，浏览器单独成页'
 )
 assert.ok(
@@ -29,6 +29,7 @@ const mappedCases = [
   ['input', 'appearance'],
   ['sound', 'appearance'],
   ['context', 'session'],
+  ['memory', 'memory'],
   ['sync', 'data'],
   ['auth', 'models'],
   ['models', 'models'],

@@ -6,6 +6,8 @@ export type ProjectsText = typeof ZH
 const [ZH, EN] = defineLabels({
   scope: ['正在设置', 'Applying settings for'],
   pickProject: ['选择项目', 'Choose a project'],
+  memory: ['项目记忆', 'Project memory'],
+  manageMemory: ['管理记忆', 'Manage memory'],
   archivedTag: ['（已归档）', ' (archived)'],
   empty: ['还没有项目。从侧栏添加一个项目后，可以在这里管理它。', 'No projects yet. Add one from the sidebar to manage it here.'],
   addProject: ['添加项目…', 'Add project…'],

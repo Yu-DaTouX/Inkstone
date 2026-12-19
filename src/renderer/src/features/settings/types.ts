@@ -4,6 +4,7 @@ export type SettingsSectionId =
   | 'models'
   | 'appearance'
   | 'session'
+  | 'memory'
   | 'notifications'
   | 'security'
   | 'capabilities'
@@ -25,6 +26,7 @@ export const CAPABILITIES_TABS: readonly CapabilitiesTabId[] = ['skills', 'mcp',
 export type SettingsIconId =
   | 'moon'
   | 'clock'
+  | 'brain'
   | 'bell'
   | 'key'
   | 'sparkles'
@@ -51,6 +53,7 @@ export interface SettingsSectionDef {
 export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
   { id: 'appearance', icon: 'moon', group: 'general' },
   { id: 'session', icon: 'clock', group: 'general' },
+  { id: 'memory', icon: 'brain', group: 'general' },
   { id: 'notifications', icon: 'bell', group: 'general' },
   { id: 'security', icon: 'shield', group: 'general' },
   { id: 'shortcuts', icon: 'keyboard', group: 'general' },
@@ -108,6 +111,7 @@ export function isSettingsSectionId(value: unknown): value is SettingsSectionId 
     value === 'models' ||
     value === 'appearance' ||
     value === 'session' ||
+    value === 'memory' ||
     value === 'notifications' ||
     value === 'security' ||
     value === 'capabilities' ||

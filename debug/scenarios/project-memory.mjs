@@ -1,0 +1,135 @@
+import { createHash } from 'node:crypto'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { click, typeText } from '../lib/review-kit.mjs'
+
+export const meta = { description: '独立记忆设置、来源核验、搜索筛选、编辑锁定、项目隔离及遗忘' }
+
+const hash = value => createHash('sha256').update(value).digest('hex')
+
+async function seed(box, project) {
+  const path = join(box.dataDir, 'memory', hash(project.id) + '.json')
+  const book = JSON.parse(await readFile(path, 'utf8'))
+  const quote = '只运行对应模块的测试，不要运行全量测试。'
+  const file = 'memory-fixture.jsonl'
+  const source = { sessionId: 'demo-build', cwd: project.cwd, file }
+  const lines = [{ type: 'session', id: source.sessionId, cwd: source.cwd },
+    { type: 'message', id: 'u1', parentId: null, message: { role: 'user', content: quote } }]
+  await writeFile(join(box.sessionsDir, file), lines.map(l => JSON.stringify(l)).join('\n') + '\n')
+  const base = { version: 1, sessionId: source.sessionId, entryId: 'u1', pinned: false, updatedAt: Date.now(), source }
+  book.items = [
+    { ...base, id: 'n', kind: 'note', title: '界面用语', text: '面向用户的操作按钮使用简短的动词。', anchors: ['文案', 'button-copy'] },
+    { ...base, id: 'e', kind: 'episode', title: '测试范围', text: '改动后按模块运行单测，全量检查需要单独确认。', anchors: ['test:unit'], model: 'fake/fake-model', refs: [{ id: 'u1', digest: hash('user: ' + quote) }] },
+    { ...base, id: 'c', kind: 'checkpoint', title: '项目设置页改版', text: '已完成导航分组和项目选择器，下一步验证窄窗口下的布局。', anchors: [] }
+  ]
+  await writeFile(path, JSON.stringify(book))
+}
+
+export default async function run({ cdp, waitFor, check, box }) {
+  const ev = cdp.evaluate
+  const sel = id => `[data-testid="${id}"]`
+  const q = s => `document.querySelector(${JSON.stringify(s)})`
+  const count = `document.querySelectorAll('${sel('memory-item')}').length`
+  const row = kind => `${sel('memory-item')}[data-kind="${kind}"]`
+  const viewport = (width, height) => cdp.call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+  const tap = async (id, prefix = '') => {
+    const target = prefix + ' ' + sel(id)
+    await waitFor(`!!${q(target)} && !${q(target)}.disabled`)
+    await ev(`${q(target)}.scrollIntoView({ block: 'nearest', behavior: 'instant' })`)
+    await click(cdp, target, { waitMs: 220 })
+  }
+  const fill = async (s, value) => {
+    await waitFor(`!!${q(s)}`)
+    await ev(`${q(s)}.focus(); ${q(s)}.select()`)
+    await typeText(cdp, value)
+  }
+  const toggle = sel('project-memory-toggle')
+  const picker = sel('project-memory-model')
+  const second = join(box.runDir, 'other-project')
+  await mkdir(second, { recursive: true })
+  await viewport(1220, 900)
+  await waitFor('s.conn === "ready" && !!s.settings')
+  await ev(`window.__yanStore.getState().patchSettings(${JSON.stringify({ lang: 'zh-CN', theme: 'light', recentCwds: [box.project, second] })})`)
+  const getProject = cwd => ev(`window.__yanStore.getState().settings.projects.find(p => p.cwd === ${JSON.stringify(cwd)})`)
+  const project = await getProject(box.project)
+  const other = await getProject(second)
+  const inspect = () => ev(`window.yan.projectMemory(${JSON.stringify(project.id)})`)
+  const projectRow = `[data-sidebar-row="folder:${project.id}"]`
+  await waitFor(`!!${q(projectRow)}`)
+  await click(cdp, projectRow, { button: 'right' })
+  const menu = '[data-testid="v3-project-menu"] [data-key="settings"]'
+  await waitFor(`!!${q(menu)}`)
+  await click(cdp, menu)
+  await waitFor(`!!${q(sel('project-open-memory'))}`)
+  check('项目详情只保留管理入口', await ev(`!!${q(sel('v3-settings-nav-memory'))} && !${q(toggle)}`))
+  await tap('project-open-memory')
+  await waitFor(`!!${q(toggle)} && !!${q(sel('memory-empty'))}`)
+  check('跳转至独立记忆页，默认关闭', !(await inspect()).enabled && await ev(`!!${q(sel('v3-memory-settings'))}`))
+  await tap('project-memory-toggle')
+  await waitFor(`!!${q(picker)}`)
+  const view = await inspect()
+  check('开启不隐式授权额外推理', view.enabled && !view.model && view.callsToday === 0 && !view.items.length)
+  await seed(box, project)
+  await tap('memory-refresh')
+  await waitFor(`${count} === 3`)
+  await cdp.shot('memory-overview')
+  await fill(`${sel('memory-search')} input`, 'BUTTON-COPY')
+  await waitFor(`${count} === 1 && !!${q(row('note'))}`)
+  check('可按关键词搜索记忆', true)
+  await tap('memory-edit', row('note'))
+  await fill(`${sel('memory-title')} input`, '用语规范')
+  await fill(sel('memory-body'), '操作按钮使用简短动词，正文保留完整说明。')
+  await fill(sel('memory-keywords'), 'button-copy\n界面用语')
+  await cdp.shot('memory-editor')
+  await tap('memory-save')
+  await waitFor(`!!${q(sel('memory-lock'))}`)
+  const saved = (await inspect()).items.find(i => i.id === 'n')
+  check('笔记标题、正文与关键词已落盘并锁定', saved.title === '用语规范' && saved.text.includes('完整说明') && saved.anchors[1] === '界面用语' && saved.pinned)
+  await tap('memory-lock')
+  check('可解锁', !(await inspect()).items.find(i => i.id === 'n').pinned)
+  await tap('memory-edit', row('note'))
+  await fill(sel('memory-body'), '未保存的草稿')
+  await ev(`window.yan.projectMemory(${JSON.stringify(project.id)}, ${JSON.stringify({action:'edit', id:'n', version:saved.version+1, text:'另一处已修订', pinned:false})})`)
+  await tap('memory-save')
+  await waitFor(`!!${q(sel('memory-editor') + ' [role="alert"]')}`)
+  check('版本冲突保留草稿，未覆盖其他修改', await ev(`${q(sel('memory-body'))}.value === '未保存的草稿'`) && (await inspect()).items.find(i=>i.id==='n').text==='另一处已修订')
+  await tap('memory-cancel')
+  await tap('v3-settings-nav-session')
+  await tap('v3-settings-nav-memory')
+  await waitFor(`${count} === 3`)
+  check('侧栏重进仍显示更改', await ev(`${q(row('note'))}.textContent.includes('用语规范')`))
+  await tap('memory-filter')
+  await tap('memory-filter-episode')
+  await waitFor(`${count} === 1 && !!${q(row('episode'))}`)
+  await tap('memory-expand', row('episode'))
+  await waitFor(`!!${q(sel('memory-details') + ' blockquote')}`)
+  check('查看空闲摘要的来源、模型和用户原话', await ev(`['demo-build','fake/fake-model','不要运行全量测试'].every(s => ${q(sel('memory-details'))}.textContent.includes(s))`))
+  await viewport(640, 660)
+  await ev(`window.__yanStore.getState().patchSettings({theme: 'dark'})`)
+  await waitFor(`${q(sel('settings-root'))}.dataset.layout === 'stacked'`)
+  await ev(`${q(sel('memory-details'))}.scrollIntoView({block:'center'})`)
+  await cdp.shot('memory-narrow')
+  check('窄窗列表无横向溢出', await ev(`((e) => e.scrollWidth <= e.clientWidth + 1)(${q(sel('memory-library'))})`))
+  await tap('memory-edit', row('episode'))
+  await fill(sel('memory-body'), '只运行变更相关的单元测试。')
+  await tap('memory-save')
+  await waitFor(`!!${q(sel('memory-details'))}`)
+  check('摘要修订不会变成跨工作树笔记', (await inspect()).items.some(i => i.kind === 'episode' && i.text === '只运行变更相关的单元测试。'))
+  await viewport(1220, 900)
+  await tap('memory-project-picker')
+  await tap('project-option-' + other.id)
+  await waitFor(`!!${q(sel('memory-empty'))}`)
+  check('项目切换不泄露上一项目记忆', await ev(`${count} === 0 && !${q(picker)}`))
+  await tap('memory-project-picker')
+  await tap('project-option-' + project.id)
+  await waitFor(`${count} === 3`)
+  await tap('project-memory-toggle')
+  await waitFor(`!${q(picker)}`)
+  check('关闭后仍可审阅已保存的记忆', !(await inspect()).enabled && await ev(`${count} === 3`))
+  await tap('memory-expand', row('checkpoint'))
+  await tap('memory-forget')
+  check('遗忘需要二次确认', (await inspect()).items.length === 3)
+  await tap('memory-confirm')
+  await waitFor(`${count} === 1`)
+  check('遗忘移除同源摘要，保留笔记', (await inspect()).items[0].kind === 'note')
+}

@@ -28,6 +28,8 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'appearance-transcript-view', section: 'appearance', zh: '对话显示方式', en: 'Conversation display', keywords: ['简洁', '侧边推理', '思考模式', '推理', '折叠', 'concise', 'side', 'thinking', 'reasoning'] },
   { id: 'appearance-smooth-text', section: 'appearance', zh: '柔和字体渲染', en: 'Smooth text rendering', keywords: ['抗锯齿', '灰度', '彩边', 'ClearType', 'antialiasing', 'LCD', 'blurry'], more: true },
 
+  { id: 'memory-sharing', section: 'memory', zh: '跨会话记忆', en: 'Cross-chat memory', keywords: ['项目记忆', '空闲摘要', '记忆开关', 'idle summaries', 'project memory'] },
+  { id: 'memory-library', section: 'memory', zh: '已保存的记忆', en: 'Saved memories', keywords: ['编辑记忆', '笔记', '遗忘', '压缩摘要', 'edit memory', 'notes', 'forget'] },
   { id: 'session-compact-now', section: 'session', zh: '立即压缩', en: 'Compact now', keywords: ['上下文', '压缩', '已用', 'context', 'compact', 'token'] },
   { id: 'session-auto-compact', section: 'session', zh: '自动压缩', en: 'Auto-compaction', keywords: ['上下文', '压缩', 'context', 'compaction'] },
   { id: 'session-compact-at', section: 'session', zh: '自动压缩上限', en: 'Auto-compaction limit', keywords: ['阈值', '上限', '压缩点', 'threshold', 'limit'] },

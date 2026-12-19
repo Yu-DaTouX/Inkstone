@@ -14,6 +14,7 @@ const [ZH, EN] = defineLabels({
   searchIn: ['{label}，在{section}', '{label} in {section}'],
   sectionAppearance: ['外观', 'Appearance'],
   sectionSession: ['会话', 'Sessions'],
+  sectionMemory: ['记忆', 'Memory'],
   sectionNotifications: ['通知', 'Notifications'],
   sectionModels: ['模型', 'Models'],
   sectionCapabilities: ['能力', 'Capabilities'],

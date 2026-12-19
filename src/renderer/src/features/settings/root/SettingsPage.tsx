@@ -14,6 +14,7 @@ import {
 import {
   BarChart3,
   Bell,
+  Brain,
   Clock,
   Folder,
   GitBranch,
@@ -96,6 +97,7 @@ const ICON_SIZE = 16
 const SECTION_ICON: Record<SettingsIconId, ReactElement> = {
   moon: <Moon size={ICON_SIZE} aria-hidden />,
   clock: <Clock size={ICON_SIZE} aria-hidden />,
+  brain: <Brain size={ICON_SIZE} aria-hidden />,
   bell: <Bell size={ICON_SIZE} aria-hidden />,
   key: <KeyRound size={ICON_SIZE} aria-hidden />,
   sparkles: <Sparkles size={ICON_SIZE} aria-hidden />,
@@ -261,6 +263,7 @@ const SettingsSectionContent = memo(function SettingsSectionContent({ section, c
     case 'capabilities': return <SubmoduleHost component={CapabilitiesSettings} props={{ tab: capsTab, onTabChange: setCapsTab }} />
     case 'code': return <SubmoduleHost component={CodeSettings} props={{}} />
     case 'projects': return <ProjectsSettings />
+    case 'memory': return <ProjectsSettings memory />
     case 'shortcuts': return <ShortcutsSettings />
     case 'browser': return <BrowserSettings />
     case 'security': return <SecuritySettings />
