@@ -239,7 +239,7 @@
   "src/renderer/src/features/todos/TodoTileView.tsx": 1,
   "src/renderer/src/features/usage/UsageCurrency.tsx": 1,
   "src/renderer/src/features/usage/profile-text.ts": 116,
-  "src/renderer/src/features/watch/watch-text.ts": 34,
+  "src/renderer/src/features/watch/watch-text.ts": 37,
   "src/renderer/src/features/workbench/AntigravityQuota.tsx": 1,
   "src/renderer/src/features/workbench/McpConnections.tsx": 13,
   "src/renderer/src/features/workbench/OverviewPane.tsx": 4,
