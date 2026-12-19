@@ -28,7 +28,7 @@ async function runCodexAuthIpcTests(ok, build) {
     'captureActiveCodexAccount', 'clearCodexAccounts', 'listCodexAccounts', 'removeCodexAccount', 'switchCodexAccount',
     'captureActiveApiKey', 'captureActiveOAuthAccount', 'clearOAuthAccounts', 'listOAuthAccounts', 'removeOAuthAccount',
     'renameOAuthAccount', 'switchOAuthAccount', 'consumeResetCredit', 'detectLocalLauncher', 'listLocalLaunchers',
-    'renameLocalModel', 'saveLocalLauncher', 'addLocalModel', 'removeLocalModel', 'credentialBackupProgress', 'removeCredentialBackups', 'syncCustomProviderModelsNow'
+    'renameLocalModel', 'saveLocalLauncher', 'addLocalModel', 'removeLocalModel', 'credentialBackupProgress', 'removeCredentialBackups', 'syncCustomProviderModelsNow', 'checkProviderKey'
   ]
   await build({
     entryPoints: ['src/main/ipc/auth-ipc.ts'], outfile: 'out/test/codex-auth-ipc.mjs', bundle: true, platform: 'node', format: 'esm', logLevel: 'silent',
@@ -210,7 +210,7 @@ export async function runAccountQuotaTests(ok) {
       entryPoints: ['src/main/codex-accounts.ts'], outfile: 'out/test/codex-accounts.mjs', bundle: true, platform: 'node', format: 'esm', logLevel: 'silent',
       plugins: [{ name: 'electron-stub', setup(b) {
         b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'stub' }))
-        b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: `export const app = { isPackaged: false, getPath: () => ${JSON.stringify(root)}, getLocale: () => 'zh-CN', getVersion: () => 'fixture' }; export const shell = { openExternal: async () => {} };` }))
+        b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: `export const app = { isPackaged: false, getPath: () => ${JSON.stringify(root)}, getLocale: () => 'zh-CN', getVersion: () => 'fixture' }; export const shell = { openExternal: async () => {} }; export const net = { fetch: (...args) => globalThis.fetch(...args) };` }))
       } }]
     })
     const m = await import(pathToFileURL(join(process.cwd(), 'out/test/codex-accounts.mjs')).href + `?t=${Date.now()}`)

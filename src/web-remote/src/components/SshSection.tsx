@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactElement } from 'react'
 import type { RemoteComputerSsh } from '@shared/remote-control'
 import type { RemoteClient } from '../api/client'
 import { desktopBridge } from '../api/desktop'
+import { pick } from '@shared/ui-lang'
 
 // 只在砚主窗口的面板里出现：看被控端有没有给这台设备打开 SSH 完全控制、打开 SSH 终端。
 // 交公钥、登记别名、中继上的隧道入口都由砚主进程做；开关只能在被控电脑上打开，这里什么都改不了
@@ -13,6 +14,7 @@ export function SshSection({ client }: { client: RemoteClient }): ReactElement |
   const [command, setCommand] = useState('')
   const [busy, setBusy] = useState(false)
   const [needClient, setNeedClient] = useState(false)
+  const [needFeatures, setNeedFeatures] = useState(false)
   const [tick, setTick] = useState(0)
 
   useEffect(() => {
@@ -22,6 +24,7 @@ export function SshSection({ client }: { client: RemoteClient }): ReactElement |
     setMessage('')
     setCommand('')
     setNeedClient(false)
+    setNeedFeatures(false)
     void bridge.sshStatus(id).then(
       (view) => {
         if (!alive) return
@@ -68,10 +71,11 @@ export function SshSection({ client }: { client: RemoteClient }): ReactElement |
         return
       }
       setMessage(
-        res.reason === 'declined' ? '你在管理员确认里点了「否」，没有安装。'
-          : res.reason === 'not-elevated' ? '没拿到管理员权限：这台电脑关了 UAC，当前账户又不是管理员。请换管理员账户，或在「设置 → 应用 → 可选功能」里添加「OpenSSH 客户端」。'
-            : `没装上：${res.error ?? '未知错误'}。可以在「设置 → 应用 → 可选功能」里添加「OpenSSH 客户端」。`
+        res.reason === 'declined' ? pick('你在管理员确认里点了「否」，没有安装。', 'You chose No in the administrator prompt; nothing was installed.')
+          : res.reason === 'not-elevated' ? pick('没拿到管理员权限：请换管理员账户，或在 Windows 设置 → 系统 → 可选功能 里添加「OpenSSH 客户端」。', 'No administrator rights: use an administrator account, or add OpenSSH Client in Windows Settings → System → Optional features.')
+            : pick(`没装上：${res.error ?? '未知错误'}。可以在 Windows 设置 → 系统 → 可选功能 里添加「OpenSSH 客户端」。`, `Not installed: ${res.error ?? 'unknown error'}. You can add OpenSSH Client in Windows Settings → System → Optional features.`)
       )
+      if (res.reason !== 'declined' && bridge?.openOptionalFeatures) setNeedFeatures(true)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error))
     } finally {
@@ -85,7 +89,7 @@ export function SshSection({ client }: { client: RemoteClient }): ReactElement |
       {ssh === undefined ? <div className="v3w-muted">正在查询…</div> : null}
       {ssh === null ? (
         <div className="v3w-muted">
-          被控电脑没有给这台设备打开 SSH。需要时请在被控电脑的「设置 → 远程连接 → 设备」里打开，打开后点「重新查询」。
+          {pick('被控电脑没有给这台设备打开 SSH。需要时请在被控电脑的「设置 → 手机与远程 → 已配对设备」里打开，打开后点「重新查询」。', 'The other computer has not turned on SSH for this device. Turn it on there in Settings → Phone & remote → Paired devices, then check again.')}
           <div>
             <button type="button" className="v3w-btn sm" onClick={() => setTick((n) => n + 1)} data-testid="remote-ssh-refresh">重新查询</button>
           </div>
@@ -105,6 +109,11 @@ export function SshSection({ client }: { client: RemoteClient }): ReactElement |
       {needClient ? (
         <button type="button" className="v3w-btn sm primary" disabled={busy} onClick={() => void installClient()} data-testid="remote-ssh-install-client">
           安装 SSH 客户端
+        </button>
+      ) : null}
+      {needFeatures ? (
+        <button type="button" className="v3w-btn sm" onClick={() => void bridge.openOptionalFeatures?.()} data-testid="remote-ssh-optional-features">
+          {pick('打开可选功能', 'Open Optional features')}
         </button>
       ) : null}
       {command ? (

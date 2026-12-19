@@ -11,8 +11,8 @@ export const MODELS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     id: 'models-subscriptions',
     section: 'models',
-    zh: '登录与订阅',
-    en: 'Sign in & subscriptions',
+    zh: '订阅登录',
+    en: 'Subscription sign-in',
     keywords: ['登录', '订阅', 'OAuth', 'login', 'Codex', 'ChatGPT', 'Copilot', 'GitHub', '账号', 'account']
   },
   {
@@ -20,7 +20,7 @@ export const MODELS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     section: 'models',
     zh: 'API Key',
     en: 'API keys',
-    keywords: ['密钥', 'key', 'token', '凭证', 'credential', 'OpenRouter', 'Anthropic', 'DeepSeek', 'xAI', '服务商', 'provider']
+    keywords: ['密钥', 'key', 'token', '凭证', 'credential', 'OpenRouter', 'Anthropic', 'DeepSeek', 'xAI', '模型服务', '服务商', '提供商', 'provider']
   },
   {
     id: 'models-image-generation',

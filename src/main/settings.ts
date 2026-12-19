@@ -83,6 +83,10 @@ function defaultSound(): SoundSettings {
   }
 }
 
+function sanitizeCloseAction(v: unknown): AppSettings['closeAction'] {
+  return v === 'tray' || v === 'quit' ? v : undefined
+}
+
 function sanitizeSound(v: unknown): SoundSettings {
   const d = defaultSound()
   if (!v || typeof v !== 'object') return d
@@ -289,6 +293,7 @@ function sanitizeSettings(parsed: Partial<AppSettings>): AppSettings {
   settings.remoteAccess = sanitizeRemoteAccess(settings.remoteAccess)
   settings.keepAwakeWhileWorking = settings.keepAwakeWhileWorking === false ? false : undefined
   settings.keepAwakeOnBattery = settings.keepAwakeOnBattery === false ? false : undefined
+  settings.closeAction = sanitizeCloseAction(settings.closeAction)
   settings.visualAnswers = settings.visualAnswers === false ? false : undefined
   const legacyWrapUpOff = (settings as { wrapUpCard?: unknown }).wrapUpCard === false
   settings.promptSuggestions = settings.promptSuggestions === false || (settings.promptSuggestions === undefined && legacyWrapUpOff) ? false : undefined
@@ -460,7 +465,7 @@ function cleanAllowRoots(value: unknown): string[] {
   return [...new Set(roots)].slice(0, 30)
 }
 
-const RENDERER_SETTINGS_KEYS = new Set<string>(['apiKeyFailover','accountFailover','lastMainModel','modelFavorites','modelHidden','modelProviderOrder','cwd','theme','themeFollowSystem','darkStyle','timeFormat','renderMath','diffIgnoreWhitespace','titleInstructions','lang','recentCwds','projectNames','projects','providerBudgets','rightPanelOpen','alwaysOnTop','uiScale','profile','codemode','asciiBackground','guardOutsideWrites','permissionMode','checkpointsEnabled','userAddressEnabled','sendKey','responseDetail','density','sound','subagentNotify','streamLoopAutoContinue','quotaAutoResume','subagentHistoryPrune','promptSuggestions','promptSuggestionsLocal','workspaceTiles','streamPlanCard','smoothText','frictionRecorder','telemetry','usageCurrency','remoteAccess','keepAwakeWhileWorking','keepAwakeOnBattery','visualAnswers','autoCompactTokens','fontUi','fontUiCustom','fontCode','fontCodeCustom','fontSizeUi','streamWidth','composerHeight','reduceMotion','glassOpacity','sessionBarOpacity','windowGlass','windowGlassOpacity','windowGradient','contrast','codeWrap','panelMotionMs','sidebarLayout','cloneDir','autoArchiveDays','voiceInput','shortcutOverrides','browserSearchEngine','browserZoom','linkOpenTarget','nativeWebSearch','fastMode','compressArchivedSessions','thinkingDisplay','translateService','translateTarget','translateModel'])
+const RENDERER_SETTINGS_KEYS = new Set<string>(['apiKeyFailover','accountFailover','lastMainModel','modelFavorites','modelHidden','modelProviderOrder','cwd','theme','themeFollowSystem','darkStyle','timeFormat','renderMath','diffIgnoreWhitespace','titleInstructions','lang','recentCwds','projectNames','projects','providerBudgets','rightPanelOpen','alwaysOnTop','closeAction','uiScale','profile','codemode','asciiBackground','guardOutsideWrites','permissionMode','checkpointsEnabled','userAddressEnabled','sendKey','responseDetail','density','sound','subagentNotify','streamLoopAutoContinue','quotaAutoResume','subagentHistoryPrune','promptSuggestions','promptSuggestionsLocal','workspaceTiles','streamPlanCard','smoothText','frictionRecorder','telemetry','usageCurrency','remoteAccess','keepAwakeWhileWorking','keepAwakeOnBattery','visualAnswers','autoCompactTokens','fontUi','fontUiCustom','fontCode','fontCodeCustom','fontSizeUi','streamWidth','composerHeight','reduceMotion','glassOpacity','sessionBarOpacity','windowGlass','windowGlassOpacity','windowGradient','contrast','codeWrap','panelMotionMs','sidebarLayout','cloneDir','autoArchiveDays','voiceInput','shortcutOverrides','browserSearchEngine','browserZoom','linkOpenTarget','nativeWebSearch','fastMode','compressArchivedSessions','thinkingDisplay','translateService','translateTarget','translateModel'])
 export function validateRendererSettingsPatch(value: unknown): Partial<AppSettings> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(pick('设置补丁必须是对象', 'The settings patch must be an object'))
   for (const key of Object.keys(value)) if (!RENDERER_SETTINGS_KEYS.has(key) || ['__proto__','constructor','prototype'].includes(key)) throw new Error(pick(`不允许修改设置项：${key}`, `Changing this setting is not allowed: ${key}`))
@@ -536,6 +541,7 @@ async function applyPatch(patch: Partial<AppSettings>): Promise<AppSettings> {
   if ('remoteAccess' in patch) next.remoteAccess = sanitizeRemoteAccess(next.remoteAccess)
   if ('keepAwakeWhileWorking' in patch) next.keepAwakeWhileWorking = next.keepAwakeWhileWorking === false ? false : undefined
   if ('keepAwakeOnBattery' in patch) next.keepAwakeOnBattery = next.keepAwakeOnBattery === false ? false : undefined
+  if ('closeAction' in patch) next.closeAction = sanitizeCloseAction(next.closeAction)
   if ('visualAnswers' in patch) next.visualAnswers = next.visualAnswers === false ? false : undefined
   if ('promptSuggestions' in patch) next.promptSuggestions = next.promptSuggestions === false ? false : undefined
   if ('promptSuggestionsLocal' in patch) next.promptSuggestionsLocal = next.promptSuggestionsLocal === true ? true : undefined

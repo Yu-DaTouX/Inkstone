@@ -7,8 +7,12 @@ export interface LoginImportNote {
   text: string
 }
 
+/** 点了导入、还没确认的来源：Chrome / Edge 走扩展，Firefox 指定配置 */
+export type LoginImportSource = { browser: 'chrome' } | { browser: 'firefox'; profileId?: string }
+
 export interface LoginImport {
   firefoxProfiles: BrowserLoginImportProfile[]
+  pendingSource: LoginImportSource | null
   importId: string | null
   importPhase: 'waiting' | 'importing'
   importStarting: boolean
@@ -17,6 +21,8 @@ export interface LoginImport {
   dismissNote(): void
   importLogin(): Promise<void>
   importFirefox(profileId?: string): Promise<void>
+  confirmImport(): Promise<void>
+  cancelImport(): void
 }
 
 export function useLoginImport(text: BrowserText, enabled: boolean): LoginImport {
@@ -25,6 +31,7 @@ export function useLoginImport(text: BrowserText, enabled: boolean): LoginImport
   const [importPhase, setImportPhase] = useState<'waiting' | 'importing'>('waiting')
   const [importNote, setImportNote] = useState<LoginImportNote | null>(null)
   const [firefoxProfiles, setFirefoxProfiles] = useState<BrowserLoginImportProfile[]>([])
+  const [pendingSource, setPendingSource] = useState<LoginImportSource | null>(null)
 
   useEffect(() => {
     if (!enabled) return
@@ -69,7 +76,17 @@ export function useLoginImport(text: BrowserText, enabled: boolean): LoginImport
 
   const busy = importStarting || (!!importId && importPhase === 'importing')
 
+  // 登录态会让 Agent 以用户身份打开网站：开始导入前先确认一次；再次点击取消等待中的导入不用确认
   const importLogin = async (): Promise<void> => {
+    if (busy) return
+    if (!importId) {
+      setPendingSource({ browser: 'chrome' })
+      return
+    }
+    await startChromeImport()
+  }
+
+  const startChromeImport = async (): Promise<void> => {
     if (busy) return
     setImportStarting(true)
     setImportNote(null)
@@ -89,6 +106,11 @@ export function useLoginImport(text: BrowserText, enabled: boolean): LoginImport
 
   const importFirefox = async (profileId?: string): Promise<void> => {
     if (busy) return
+    setPendingSource({ browser: 'firefox', ...(profileId ? { profileId } : {}) })
+  }
+
+  const startFirefoxImport = async (profileId?: string): Promise<void> => {
+    if (busy) return
     setImportStarting(true)
     setImportNote(null)
     try {
@@ -107,5 +129,16 @@ export function useLoginImport(text: BrowserText, enabled: boolean): LoginImport
     }
   }
 
-  return { firefoxProfiles, importId, importPhase, importStarting, importNote, busy, dismissNote: () => setImportNote(null), importLogin, importFirefox }
+  const confirmImport = async (): Promise<void> => {
+    const source = pendingSource
+    setPendingSource(null)
+    if (!source) return
+    if (source.browser === 'chrome') await startChromeImport()
+    else await startFirefoxImport(source.profileId)
+  }
+
+  return {
+    firefoxProfiles, pendingSource, importId, importPhase, importStarting, importNote, busy,
+    dismissNote: () => setImportNote(null), importLogin, importFirefox, confirmImport, cancelImport: () => setPendingSource(null)
+  }
 }

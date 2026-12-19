@@ -179,7 +179,7 @@ export async function remoteSshAgentSummary(base: string | null): Promise<{ conf
         via: target.via === 'direct' ? 'direct' : 'relay',
         ready,
         command: `ssh -F "${config}" ${target.alias} "<command>"`,
-        ...(ready ? {} : { hint: pick('这台经中继的电脑还没开好本机隧道入口：请在「设置 → 设备 → 控制其他电脑」里点一下刷新', 'The local tunnel entrance for this relay computer is not open. Refresh it in Settings → Devices → Control another computer') })
+        ...(ready ? {} : { hint: pick('这台经公网中继的电脑还没开好本机隧道入口：请在「设置 → 手机与远程 → 我去连别的电脑」里点一下刷新', 'The local tunnel entrance for this relay computer is not open. Refresh it in Settings → Phone & remote → Connect to another computer') })
       }
     })
   }

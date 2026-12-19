@@ -10,6 +10,15 @@
     animation: v3-ask-in var(--dur-snap) var(--ease) both;
   }
   .v3-approval > :is(.ui-card__head, .ui-card__actions) { flex: none; }
+  /* 边缘颜色按命令预计的危险程度：低 蓝、中 黄、高 橙、最高 红（外加一圈淡红光） */
+  /* 停靠区里的卡片本来没有边框（停靠区自己是外框），审批卡单独画一圈 */
+  .v3-approval[data-risk] { --risk-edge: color-mix(in srgb, var(--accent) 40%, transparent); }
+  .v3-approval[data-risk],
+  .ask-dock-list > .v3-approval[data-risk] { box-shadow: inset 0 0 0 1.5px var(--risk-edge); }
+  .v3-approval[data-risk='medium'] { --risk-edge: color-mix(in srgb, var(--ask-edge) 75%, transparent); }
+  .v3-approval[data-risk='high'] { --risk-edge: var(--stall); }
+  .v3-approval[data-risk='critical'],
+  .ask-dock-list > .v3-approval[data-risk='critical'] { --risk-edge: var(--fail); box-shadow: inset 0 0 0 1.5px var(--risk-edge), inset 0 0 0 4px color-mix(in srgb, var(--fail) 18%, transparent); }
   .v3-approval-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .v3-approval[data-inline] { margin: var(--s-2) 0 var(--s-6); }
   .v3-approval-wait { display: inline-flex; align-items: center; gap: var(--s-4); }
@@ -46,6 +55,20 @@
   .v3-approval-foot > :is(.ui-card__actions-lead, .ui-card__actions-main) { flex: 1 1 auto; }
   .v3-approval-foot > :is(.ui-card__actions-lead, .ui-card__actions-main) > * { flex: 1 1 0; min-width: max-content; }
   .v3-approval-kbd { margin-left: var(--s-2); border-color: currentColor; background: transparent; color: inherit; opacity: .7; }
+  /* 分裂按钮：主按钮「允许这一次」和右侧下拉箭头拼成一块，中间一道细缝 */
+  .v3-approval-split { display: flex; min-width: max-content; border-radius: var(--r-md); }
+  .v3-approval-split > .ui-btn:first-child { flex: 1 1 auto; }
+  /* 两半各自的投影在接缝处会叠成一道黑线：投影交给外层，按钮只留顶部高光 */
+  .v3-approval-split[data-split] { box-shadow: var(--shadow-sm); }
+  .v3-approval-split[data-split] > .ui-btn--primary { box-shadow: inset 0 var(--hair, 1px) 0 var(--ctl-hi); }
+  .v3-approval-split[data-split] > .ui-btn:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
+  .v3-approval-more { position: relative; flex: none; width: var(--size-btn); padding: 0; border-start-start-radius: 0; border-end-start-radius: 0; }
+  .v3-approval-more::before { content: ''; position: absolute; inset-block: 25%; inset-inline-start: 0; width: var(--hair, 1px); background: color-mix(in srgb, var(--on-btn-primary) 28%, transparent); pointer-events: none; }
+  .v3-approval-more > svg { transition: rotate var(--dur-fast) var(--ease); }
+  .v3-approval-more[data-popup-open] > svg { rotate: 180deg; }
+  .v3-approval-more:focus-visible { outline: none; box-shadow: var(--ring-focus); }
+  .v3-approval-scopes { min-width: 15rem; }
+  @media (prefers-reduced-motion: reduce) { .v3-approval-more > svg { transition: none; } }
   @media (prefers-reduced-motion: reduce) { .v3-approval { animation: none; } }
   :root[data-reduce-motion='true'] .v3-approval { animation: none; }
 
@@ -80,7 +103,7 @@
     font-size: var(--t-footnote);
     line-height: var(--t-footnote-lh);
   }
-  /* 读闸提示钉在按钮上方，正文怎么长都看得到。 */
+  /* 模型审阅中的提示钉在按钮上方，正文怎么长都看得到。 */
   .v3-approval > .v3-approval-read-hint { flex: none; display: flex; align-items: center; gap: var(--s-4); margin-top: var(--s-8); }
   .v3-approval > .v3-approval-read-hint > svg { flex: none; }
 
@@ -110,10 +133,4 @@
     box-shadow: var(--ring-focus);
   }
 
-  .v3-approval-feedback-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--s-6);
-  }
 }

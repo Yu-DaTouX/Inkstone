@@ -154,6 +154,7 @@ const api: YanBridge = {
   },
   searchSessions: (query, limit) => invoke('yan:searchSessions', query, limit),
   usageStats: (range) => invoke('yan:usageStats', range),
+  usageRates: () => invoke('yan:usageRates'),
   peekSession: (path, opts) => invoke('yan:peekSession', path, opts),
 
   authProviders: (deep) => invoke('yan:authProviders', deep),
@@ -177,6 +178,7 @@ const api: YanBridge = {
   clearAuth: (provider) => invoke('yan:clearAuth', provider),
   apiKeys: () => invoke('yan:apiKeys'),
   addApiKey: (provider, key, label) => invoke('yan:addApiKey', provider, key, label),
+  checkApiKey: (provider, key) => invoke('yan:checkApiKey', provider, key),
   switchApiKey: (provider, id) => invoke('yan:switchApiKey', provider, id),
   renameApiKey: (provider, id, label) => invoke('yan:renameApiKey', provider, id, label),
   removeApiKey: (provider, id) => invoke('yan:removeApiKey', provider, id),
@@ -228,7 +230,8 @@ const api: YanBridge = {
   telemetry: {
     status: () => invoke('yan:telemetry:status'),
     reportError: (report) => invoke('yan:telemetry:reportError', report),
-    feedback: (request) => invoke('yan:telemetry:feedback', request)
+    feedback: (request) => invoke('yan:telemetry:feedback', request),
+    feedbackLog: () => invoke('yan:telemetry:feedbackLog')
   },
 
   htmlEdit: {
@@ -283,7 +286,9 @@ const api: YanBridge = {
     pause: (id) => invoke('yan:workflows:pause', id),
     resume: (id) => invoke('yan:workflows:resume', id),
     stop: (id) => invoke('yan:workflows:stop', id),
-    modelCall: (id, index) => invoke('yan:workflows:model-call', id, index)
+    modelCall: (id, index) => invoke('yan:workflows:model-call', id, index),
+    modelCalls: (id) => invoke('yan:workflows:modelCalls', id),
+    modelIo: (id, index) => invoke('yan:workflows:modelIo', id, index)
   },
 
   sources: {
@@ -376,6 +381,7 @@ const api: YanBridge = {
   getSettings: () => invoke('yan:getSettings'),
   patchSettings: (patch) => invoke('yan:patchSettings', patch),
   loginStartup: (enabled) => invoke('yan:loginStartup', enabled),
+  openNetworkSettings: () => invoke('yan:openNetworkSettings'),
   removeGuardAllowRoot: (path) => invoke('yan:removeGuardAllowRoot', path),
   changeProjectDirectory: (request) => invoke('yan:project:changeDirectory', request),
   pickCwd: () => invoke('yan:pickCwd'),
@@ -517,6 +523,8 @@ const api: YanBridge = {
     forget: (deviceId) => invoke('yan:remote:forget', deviceId),
     setSsh: (deviceId, on) => invoke('yan:remote:setSsh', deviceId, on),
     sshRetry: (deviceId) => invoke('yan:remote:sshRetry', deviceId),
+    allowFirewall: () => invoke('yan:remote:allowFirewall'),
+    openOptionalFeatures: () => invoke('yan:remote:openOptionalFeatures'),
     relayPair: () => invoke('yan:remote:relayPair'),
     relayCancel: () => invoke('yan:remote:relayCancel'),
     relayRevoke: (id) => invoke('yan:remote:relayRevoke', id),

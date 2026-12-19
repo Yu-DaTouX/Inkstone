@@ -13,7 +13,7 @@ import { peakHourText, usageModelName, type UsageDimension } from '../settings/u
 import { providerOf, tokenMillions, usageDayRows, usageModelRows } from './usage-page-data'
 import { contributionGrid, hourProfile, recentWeeks, usageStreaks, weeksThatFit, type DayPeriod } from './profile-data'
 import { fill, profileText, type ProfileText } from './profile-text'
-import { UsageCurrency } from './UsageCurrency'
+import { CurrencyPicker, UsageCurrency } from './UsageCurrency'
 import { cacheHitRate } from '../../../../shared/usage-stats'
 import { CleanModelDialog, CleanOverview, type CleanMetric } from './CleanUsage'
 import { ShareDialog } from './CleanShare'
@@ -205,6 +205,7 @@ export function UsagePage() {
           money={money}
           metric={cleanMetric}
           setMetric={setCleanMetric}
+          currencyPicker={<CurrencyPicker text={text} />}
         />
       ) : null}
 

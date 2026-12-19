@@ -216,6 +216,14 @@
     color: var(--fg3);
   }
 
+  .v3-home-join {
+    flex: none;
+    height: calc(var(--size-btn) - 2px);
+    padding: 0 var(--s-8);
+    border-radius: var(--r-md);
+    color: var(--fg3);
+  }
+
   .v3-home-branch-name {
     min-width: 0;
     overflow: hidden;
