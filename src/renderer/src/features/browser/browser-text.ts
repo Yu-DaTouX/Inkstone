@@ -78,6 +78,12 @@ const [ZH, EN] = defineLabels({
   ],
   importWaiting: ['等待来源浏览器连接；首次请按来源页面提示安装扩展。再次点击可取消。', 'Waiting for the source browser. Install the extension there on first use. Click again to cancel.'],
   importCancel: ['取消导入', 'Cancel import'],
+  importConfirmTitle: ['导入登录态？', 'Import sign-ins?'],
+  importConfirmBody: [
+    '导入后，Agent 能以你的身份打开这些网站，包括网银和邮箱。只导入 Cookie，不含密码。',
+    'After importing, the agent can open these sites as you, including banking and email. Only cookies are imported, not passwords.',
+  ],
+  importConfirmAction: ['导入', 'Import'],
   importDismiss: ['关闭提示', 'Dismiss notification'],
   importDone: [
     (copied: number, failed: number, skipped: number): string => `已导入 ${copied} 条 Cookie，失败 ${failed} 条，跳过 ${skipped} 条。刷新网页后检查登录状态；部分网站仍需重新登录。`,

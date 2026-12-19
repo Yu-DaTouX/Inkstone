@@ -17,6 +17,12 @@ export interface CheckpointPreview {
   error?: string
   changes: CheckpointChange[]
   total: number
+  /** 项目文件夹整个不见了，恢复时会按原路径重建 */
+  folderMissing?: boolean
+  /** 存档时有项目自己的 .git，现在被删了：存档不含它，提交记录找不回 */
+  gitDirLost?: boolean
+  /** 存档时超过单文件上限没存、现在又不见的文件 */
+  unsavedLost?: string[]
 }
 
 export interface CheckpointRestoreResult {

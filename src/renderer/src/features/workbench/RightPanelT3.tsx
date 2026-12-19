@@ -10,6 +10,7 @@ import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuSeparator, MenuSub, Me
 import { useI18n } from '../../i18n'
 import { useStore } from '../../state/store'
 import { DOCK_BOTTOM_DEFAULT, DOCK_BOTTOM_MIN, DOCK_LEFT_DEFAULT, DOCK_LEFT_MIN, PANEL_GROUP_MIN_WIDTH, PANEL_WIDTH_MIN, fileSurface, panelFocus, panelGroups, pullRequestSurface, rightGroupCount, toolSurface, useRightPanel, useRightPanelEntry, type PanelEdgeDock, type PanelToolKind, type RightPanelGroup, type RightPanelSurface } from '../../state/right-panel'
+import { WorkflowPane } from '../session/WorkflowPane'
 import { SubagentTranscriptPane } from '../session/SubagentTranscriptPane'
 import { WatchPane } from '../watch/WatchPane'
 import { RemoteControlPane } from '../remote-control/RemoteControlPane'
@@ -702,7 +703,7 @@ function SurfaceView({ surface, panelKey, shown, live, owner, panes, text, panel
   )
   const activeSub = usePanelSubTabs((s) => s.byKey[panelSubTabsKey(panelKey, surface.id)]?.active ?? null)
   const previewPath = usePreviewBindings((s) => previewPathFor(s.bindings, owner.key))
-  const tool = surface.kind !== 'file' && surface.kind !== 'pullRequest' && surface.kind !== 'subagent' && surface.kind !== 'terminalTab' && surface.kind !== 'watch' && surface.kind !== 'remote' ? surface.kind : null
+  const tool = surface.kind !== 'file' && surface.kind !== 'pullRequest' && surface.kind !== 'subagent' && surface.kind !== 'workflow' && surface.kind !== 'terminalTab' && surface.kind !== 'watch' && surface.kind !== 'remote' ? surface.kind : null
   const blocked = !!tool && !owner.active && WORKBENCH_ACTIVE_TABS.has(tool)
   const extraItems: PaneMenuItem[] =
     tool === 'files' && previewPath
@@ -736,6 +737,8 @@ function SurfaceView({ surface, panelKey, shown, live, owner, panes, text, panel
     )
   } else if (surface.kind === 'subagent') {
     body = <SubagentTranscriptPane runId={surface.runId} />
+  } else if (surface.kind === 'workflow') {
+    body = <WorkflowPane runId={surface.runId} />
   } else if (surface.kind === 'watch') {
     body = <WatchPane watchId={surface.watchId} />
   } else if (surface.kind === 'remote') {

@@ -10,10 +10,11 @@ async function load(relative) {
 const items = await load('../src/renderer/src/features/commands/command-items.ts')
 const search = await load('../src/renderer/src/features/commands/command-file-search.ts')
 
-assert.deepEqual(items.parsePaletteQuery('/app tsx'), { mode: 'file', term: 'app tsx' }, '/ 进入文件模式')
+assert.deepEqual(items.parsePaletteQuery('@app tsx'), { mode: 'file', term: 'app tsx' }, '@ 进入文件模式，和输入框一致')
 assert.deepEqual(items.parsePaletteQuery('％ needle'), { mode: 'content', term: 'needle' }, '全角 % 进入内容模式')
-assert.deepEqual(items.parsePaletteQuery('／x'), { mode: 'file', term: 'x' }, '全角 / 进入文件模式')
-assert.ok(items.COMMAND_PREFIXES.includes('/') && items.COMMAND_PREFIXES.includes('%'), '前缀进入 ? 帮助')
+assert.deepEqual(items.parsePaletteQuery('＠x'), { mode: 'file', term: 'x' }, '全角 @ 进入文件模式')
+assert.deepEqual(items.parsePaletteQuery('/x'), { mode: 'action', term: 'x' }, '/ 不再是文件')
+assert.ok(items.COMMAND_PREFIXES.includes('@') && items.COMMAND_PREFIXES.includes('%'), '前缀进入 ? 帮助')
 assert.ok(items.PALETTE_GROUP_ORDER.indexOf('file') < items.PALETTE_GROUP_ORDER.indexOf('help'), '帮助仍在最后')
 
 const request = { cwd: 'C:\\p', generation: 0, requestId: 'r', query: 'x' }

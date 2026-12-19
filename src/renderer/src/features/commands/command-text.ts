@@ -6,8 +6,11 @@ export interface CommandText {
   paletteLabel: string
   placeholder: string
   footRun: string
-  footPrefixes: string
+  tipLabels: Record<CommandPrefix, string>
   groupAction: string
+  groupCommon: string
+  groupRecent: string
+  groupShell: string
   groupSession: string
   groupMessage: string
   groupHelp: string
@@ -31,6 +34,10 @@ export interface CommandText {
   openSettings: string
   openSideBySide: string
   stopSession: string
+  switchModel: string
+  permissionToAll: string
+  permissionToDanger: string
+  compactSession: string
   workspaceChanges: string
   workspaceTerminal: string
   workspaceFiles: string
@@ -42,9 +49,12 @@ export interface CommandText {
   roleAssistant: string
   roleBash: string
   helpRows: Record<CommandPrefix, string>
+  helpDefault: string
+  shellHint: string
+  shellNoContext: string
+  shellNoSession: string
   messageHint: string
   empty: string
-  sessionEmpty: string
   messageEmpty: string
   failed: string
   switchFailed: string
@@ -59,8 +69,18 @@ const [ZH, EN] = defineLabels<CommandText>({
   paletteLabel: ['命令面板', 'Command palette'],
   placeholder: ['搜索命令或会话…', 'Search commands or sessions…'],
   footRun: ['执行', 'Run'],
-  footPrefixes: ['搜索前缀', 'Search prefixes'],
+  tipLabels: {
+    '/': ['命令', 'Commands'],
+    '@': ['文件', 'Files'],
+    '%': ['内容', 'Content'],
+    '#': ['消息', 'Messages'],
+    '!': ['Shell', 'Shell'],
+    '?': ['全部', 'All']
+  },
   groupAction: ['命令', 'Commands'],
+  groupCommon: ['常用', 'Common'],
+  groupRecent: ['最近', 'Recent'],
+  groupShell: ['Shell', 'Shell'],
   groupSession: ['会话', 'Sessions'],
   groupMessage: ['消息', 'Messages'],
   groupHelp: ['帮助', 'Help'],
@@ -84,6 +104,10 @@ const [ZH, EN] = defineLabels<CommandText>({
   openSettings: ['打开设置', 'Open settings'],
   openSideBySide: ['并排打开', 'Open side by side'],
   stopSession: ['停止当前会话', 'Stop current session'],
+  switchModel: ['切换模型', 'Switch model'],
+  permissionToAll: ['权限：改为全部直接执行', 'Permissions: run everything'],
+  permissionToDanger: ['权限：改为危险操作先问我', 'Permissions: ask before risky actions'],
+  compactSession: ['压缩对话，腾出空间', 'Compact the conversation to free up room'],
   workspaceChanges: ['工作区 · 改动', 'Workspace · Changes'],
   workspaceTerminal: ['工作区 · 终端', 'Workspace · Terminal'],
   workspaceFiles: ['工作区 · 文件', 'Workspace · Files'],
@@ -95,16 +119,19 @@ const [ZH, EN] = defineLabels<CommandText>({
   roleAssistant: ['助手', 'Assistant'],
   roleBash: ['命令', 'Command'],
   helpRows: {
-    '>': ['只看操作：新会话、侧栏、工作区、设置、主题', 'Actions only: new session, sidebar, workspace, settings, theme'],
-    '@': ['切换会话：按标题、项目或路径搜', 'Switch sessions by title, project or path'],
-    '#': ['搜索当前会话里的消息', 'Search messages in the current session'],
-    '/': ['跳到文件：按文件名模糊匹配项目里的文件', 'Go to file: fuzzy-match project files by name'],
-    '%': ['搜索内容：在项目文件里全文搜索，回车打开并定位到行', 'Search content: full-text search in project files, Enter opens at the line'],
-    '?': ['显示这段前缀说明', 'Show this prefix help'],
+    '/': ['只看命令：模型、权限、工作区、设置', 'Commands only: model, permissions, workspace, settings'],
+    '@': ['找文件：按文件名打开项目里的文件', 'Files: open a project file by name'],
+    '%': ['搜内容：在项目文件里全文搜索', 'Content: full-text search in project files'],
+    '#': ['搜消息：只搜当前会话', 'Messages: search this session only'],
+    '!': ['运行命令：和输入框一样，直接在电脑上执行', 'Run a command on your computer, same as the composer'],
+    '?': ['显示这段说明', 'Show this help']
   },
+  helpDefault: ['不带符号：命令和会话一起搜', 'No symbol: search commands and sessions together'],
+  shellHint: ['输入命令，回车在当前会话里运行', 'Type a command; Enter runs it in this session'],
+  shellNoContext: ['不进上下文', 'Not in context'],
+  shellNoSession: ['先打开一个会话', 'Open a session first'],
   messageHint: ['输入关键词搜索当前会话的消息', 'Type keywords to search messages in this session'],
   empty: ['没有匹配的命令', 'No matching commands'],
-  sessionEmpty: ['没有匹配的会话', 'No matching sessions'],
   messageEmpty: ['当前会话里没有匹配的消息', 'No matching messages in this session'],
   failed: ['操作失败', 'Action failed'],
   switchFailed: ['会话切换未生效', 'Session did not switch'],

@@ -8,12 +8,14 @@ import {
   interruptedModelStats,
   isLiveWorkflow,
   normalizeWorkflowId,
+  readableModelText,
   workflowAnchor,
   workflowIdOfAnchor,
   workflowPhaseStats,
   workflowTotals,
   type WorkflowModelCall,
   type WorkflowModelCellStatus,
+  type WorkflowModelIo,
   type WorkflowRunView,
   type WorkflowStatus
 } from '../../shared/workflows'
@@ -21,7 +23,7 @@ import { pick } from '../../shared/ui-lang'
 import { atomicWriteFile } from '../atomic-write'
 import { CapabilityCommandError, type CapabilityCommandResult } from '../capability-server'
 import type { NoticeTarget } from '../subagent-notify'
-import { initializeJournal, loadReplayJournal, readModelJournal, type JournalEntry } from './journal'
+import { findPromptEntry, initializeJournal, loadReplayJournal, readModelTraces, type JournalEntry } from './journal'
 import { shownModelError, type WorkflowModelHost } from './model-lane'
 import { buildWorkflowNotice, createWorkflowNotifier, type WorkflowNotifier, type WorkflowWorktree } from './notice'
 import { WorkflowRunner, type WorkflowOutcome } from './runner'
@@ -155,7 +157,16 @@ export class WorkflowService {
       find: (record) => deps.findTarget(this.viewOf(record)),
       build: (record) => this.noticeText(record),
       delivered: (record) => {
+        if (record.notified === true) return
         record.notified = true
+        void this.persist(record)
+      },
+      claim: async (record) => {
+        record.notified = true
+        await this.persist(record, true).catch(() => undefined)
+      },
+      release: (record) => {
+        record.notified = false
         void this.persist(record)
       },
       pollMs: deps.noticePollMs
@@ -250,6 +261,56 @@ export class WorkflowService {
     return table?.[index] ?? null
   }
 
+  async modelCalls(id: string): Promise<WorkflowModelCall[]> {
+    await this.ensureLoaded()
+    const record = this.records.get(id)
+    if (!record) return []
+    const runner = this.runners.get(id)
+    if (runner && !runner.done) return runner.modelCalls()
+    const table = this.finishedCalls.get(id) ?? await this.loadCallTable(record)
+    return (table ?? []).filter((call): call is WorkflowModelCall => !!call)
+  }
+
+  /** 单个 model() 调用的输入与完整输出：只在用户点开时读运行日志，不随运行视图推送 */
+  async modelIo(id: string, index: number): Promise<WorkflowModelIo | null> {
+    await this.ensureLoaded()
+    const record = this.records.get(id)
+    if (!record || !Number.isInteger(index) || index < 0) return null
+    let text: string
+    try {
+      text = await readFile(join(record.view.dir, JOURNAL_FILE), 'utf8')
+    } catch {
+      return null
+    }
+    const trace = readModelTraces(text, record.view.attempt).get(index)
+    if (!trace) return null
+    const input = trace.started ?? (trace.last?.cached ? findPromptEntry(text, trace.last.hash) : undefined)
+    const last = trace.last
+    let result: string | undefined
+    let resultJson = false
+    if (last?.status === 'done') {
+      if (typeof last.result === 'string') result = last.result
+      else {
+        resultJson = true
+        try {
+          result = JSON.stringify(last.result ?? null, null, 2)
+        } catch {
+          result = String(last.result)
+        }
+      }
+      const chars = [...result]
+      if (chars.length > WORKFLOW_LIMITS.modelResultChars) result = `${chars.slice(0, WORKFLOW_LIMITS.modelResultChars).join('')}…`
+    }
+    return {
+      index,
+      ...(input?.prompt ? { prompt: input.prompt } : {}),
+      ...(input?.promptClipped ? { promptClipped: true } : {}),
+      ...(input?.system ? { system: input.system } : {}),
+      ...(result !== undefined ? { result } : {}),
+      ...(resultJson ? { resultJson: true } : {})
+    }
+  }
+
   private keepCalls(id: string, table: (WorkflowModelCall | undefined)[]): void {
     this.finishedCalls.delete(id)
     this.finishedCalls.set(id, table)
@@ -273,13 +334,27 @@ export class WorkflowService {
       }
       const cells = record.view.models?.cells ?? ''
       const table: (WorkflowModelCall | undefined)[] = []
-      for (const entry of readModelJournal(text).values()) {
-        const at = entry.index
-        if (entry.attempt !== attempt || typeof at !== 'number' || !Number.isInteger(at) || at < 0) continue
+      for (const [at, trace] of readModelTraces(text, attempt)) {
+        const entry = trace.last ?? trace.started
+        if (!entry) continue
         const code = cells[at]
         const fromCell = (Object.entries(MODEL_CELL_CODE) as [WorkflowModelCellStatus, string][]).find(([, value]) => value === code)?.[0]
         const status: WorkflowModelCellStatus = fromCell ?? (entry.cached ? 'cached' : entry.status === 'running' ? 'stopped' : entry.status)
-        table[at] = { index: at, ...(entry.label ? { label: entry.label } : {}), status, endedAt: entry.at, ...(entry.error ? { error: shownModelError(entry.error) } : {}) }
+        const last = trace.last
+        const model = last?.model || trace.started?.model
+        table[at] = {
+          index: at,
+          ...(entry.label ? { label: entry.label } : {}),
+          ...(entry.phase ? { phase: entry.phase } : {}),
+          status,
+          ...(model ? { model } : {}),
+          ...(trace.started && !last?.cached ? { startedAt: trace.started.at } : {}),
+          ...(last ? { endedAt: last.at } : {}),
+          ...(trace.cost ? { cost: trace.cost } : {}),
+          ...(trace.tokens ? { tokens: trace.tokens } : {}),
+          ...(last?.status === 'done' ? { preview: readableModelText(last.result, WORKFLOW_LIMITS.modelPreviewChars) } : {}),
+          ...(last?.error ? { error: shownModelError(last.error) } : {})
+        }
       }
       const runner = this.runners.get(id)
       if ((runner && !runner.done) || record.view.attempt !== attempt) return null
@@ -836,6 +911,7 @@ export class WorkflowService {
     const totals = workflowTotals(view)
     const saved = view.status === 'done' && view.hasResult !== false ? await this.readResult(record) : null
     const shown = saved?.ok ? preview(saved.result) : null
+    if (record.notified === false && (saved?.ok || view.status === 'failed')) this.consumeNotice(record)
     return {
       data: { ...view, ...(saved?.ok ? { result: saved.result } : {}) },
       summary: {
@@ -858,6 +934,13 @@ export class WorkflowService {
         ...(shown ? { result: shown.text, ...(shown.truncated ? { resultTruncated: true, resultFull: `全文在 resultFile 的 result；也可用 yan workflow get --id ${view.id} --final 直接输出` } : {}) } : {})
       }
     }
+  }
+
+  /** 主会话自己用 workflow get 读到了终态与结果，就不再补发完成通知，免得模型被叫起来把同一结论再说一遍 */
+  private consumeNotice(record: WorkflowRecord): void {
+    this.notifier.cancel(record.view.id)
+    record.notified = true
+    void this.persist(record).catch(() => undefined)
   }
 
   private actionSummary(action: string, record: WorkflowRecord): CapabilityCommandResult {

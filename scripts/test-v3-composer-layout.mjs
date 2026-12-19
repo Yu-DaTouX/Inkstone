@@ -28,6 +28,22 @@ ok(layout.composerLocalCommand(' /login', []) === false, '带前导空格的 /lo
 ok(layout.composerLocalCommand('  !ls', []) === false, '带前导空格的 ! 不进直执行')
 ok(layout.composerLocalCommand('/modely', [{ source: 'yan', name: 'model' }]) === false, '命令名需完整匹配')
 
+ok(layout.composerMode('!!!急：帮我把报告改一下') === null, '!!! 后面是中文话：不进 Shell')
+ok(layout.composerMode('!急') === null && layout.composerMode('!好的，继续') === null, '! 后紧跟中文：不进 Shell')
+ok(layout.composerMode('!') === null && layout.composerMode('!!') === null, '只有 ! 时不进 Shell')
+ok(layout.composerMode('! git status') === 'bash' && layout.composerMode('!!npm test') === 'bash', '! 后是命令词（可带空格、!! 不进上下文）才进 Shell')
+ok(layout.composerMode('!ls桌面') === null, '命令词里夹中文不算命令')
+ok(layout.composerLocalCommand('!!!急', []) === false, '不像命令的 ! 开头按普通消息发送')
+{
+  const shell = layout.shellInputOf('!!  npm run dev ')
+  ok(shell?.command === 'npm run dev' && shell.excludeFromContext === true, 'shellInputOf 取出命令并标记不进上下文')
+  ok(layout.shellInputOf('!./build.sh')?.command === './build.sh' && layout.shellInputOf('!"C:/a b/x.exe"')?.excludeFromContext === false, '路径和带引号的程序也算命令')
+}
+ok(layout.slashGroupOf({ source: 'yan', name: 'compact' }) === 'common' && layout.slashGroupOf({ source: 'yan', name: 'Model' }) === 'common', '/ 菜单：常用命令归「常用」')
+ok(layout.slashGroupOf({ source: 'yan', name: 'scoped-models' }) === 'advanced' && layout.slashGroupOf({ source: 'pi', name: 'help' }) === 'advanced', '/ 菜单：术语命令和 pi 命令归「高级」')
+ok(layout.slashGroupOf({ source: 'skill', name: 'x' }) === 'skill', '/ 菜单：技能保持自己的分组')
+ok(layout.slashGroupRank({ source: 'yan', name: 'new' }) < layout.slashGroupRank({ source: 'skill', name: 'x' }) && layout.slashGroupRank({ source: 'skill', name: 'x' }) < layout.slashGroupRank({ source: 'yan', name: 'trust' }), '/ 菜单：常用在前，高级在最后')
+
 ok(layout.composerPlaceholderKey({ bash: true, session: true, firstRun: true }) === 'composer.phBash', '占位符：bash 模式优先')
 ok(layout.composerPlaceholderKey({ bash: false, session: true, firstRun: false }) === 'composer.phSession', '占位符：已有会话')
 ok(layout.composerPlaceholderKey({ bash: false, session: false, firstRun: true }) === 'composer.phFirst', '占位符：首次使用')

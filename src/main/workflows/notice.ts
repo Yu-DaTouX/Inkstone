@@ -35,7 +35,7 @@ export function buildWorkflowNotice(input: WorkflowNoticeInput): string {
   const { run } = input
   const totals = workflowTotals(run)
   const failed = run.status === 'failed'
-  const lines = [failed ? '[砚宿主通知：工作流失败]' : '[砚宿主通知：工作流已完成]']
+  const lines = [`[砚宿主通知：${failed ? '工作流失败' : '工作流已完成'} · ${clip(run.name, 24).replace(/[[\]]/g, ' ')}]`]
   const models = run.models
   const modelCounts = models?.total ? pick(`；${models.total} 个 model() 调用，完成 ${models.done + models.cached}${models.cached ? `（其中沿用上次结果 ${models.cached}）` : ''}${models.failed + models.stopped ? `，失败或停止 ${models.failed + models.stopped}` : ''}`, `; ${models.total} model() calls, ${models.done + models.cached} done${models.cached ? ` (${models.cached} reused from the previous run)` : ''}${models.failed + models.stopped ? `, ${models.failed + models.stopped} failed or stopped` : ''}`) : ''
   const counts = `共 ${totals.total} 个 agent() 调用，完成 ${totals.done}${totals.failed ? `，失败或停止 ${totals.failed}` : ''}${modelCounts}`
@@ -71,6 +71,9 @@ export interface WorkflowNotifierDeps<T> {
   find(item: T): NoticeTarget | null
   build(item: T): Promise<string>
   delivered(item: T): void
+  /** 发送前先把「已通知」落盘：发出后进程退出或另一实例读盘时不会再补发一次 */
+  claim?(item: T): Promise<void>
+  release?(item: T): void
   keyOf(item: T): string
   pollMs?: number
 }
@@ -108,14 +111,26 @@ export function createWorkflowNotifier<T>(deps: WorkflowNotifierDeps<T>): Workfl
     }
     slot.sending = true
     let ok = false
+    let claimed = false
     try {
       const text = await deps.build(slot.item)
       if (waiting.get(key) !== slot) return
+      if (deps.claim) {
+        await deps.claim(slot.item)
+        claimed = true
+        if (waiting.get(key) !== slot) return
+      }
       ok = (await target.send(text, undefined, 'followUp')).ok
     } catch {
       ok = false
     }
     slot.sending = false
+    if (!ok && claimed) {
+      try {
+        deps.release?.(slot.item)
+      } catch {
+      }
+    }
     if (waiting.get(key) !== slot) return
     if (ok) {
       waiting.delete(key)
@@ -138,6 +153,10 @@ export function createWorkflowNotifier<T>(deps: WorkflowNotifierDeps<T>): Workfl
     notify(item) {
       const key = deps.keyOf(item)
       const known = waiting.get(key)
+      if (known?.sending) {
+        known.item = item
+        return
+      }
       if (known?.timer) clearTimeout(known.timer)
       waiting.set(key, { item, attempts: 0 })
       void attempt(key)

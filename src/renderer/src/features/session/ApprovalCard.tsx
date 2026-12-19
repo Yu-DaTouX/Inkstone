@@ -8,6 +8,7 @@ import { localizeApprovalText } from './approval-reason-text'
 import { approvalBindsCommand, approvalHeadline, approvalSessionGrantable, type ApprovalAnswerIdentity, type ApprovalChoice, type ApprovalRequest } from '../../../../shared/approval'
 import { Button, Kbd } from '../../ui'
 import { Card, CardActions, CardBody, CardCode, CardHead, CardMeta, CardStatus, CardTitle } from '../../ui/Card'
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from '../../ui-coss/menu'
 import { Icon } from './Icon'
 import { useSessionText } from './text'
 import { useApprovalSlotClaimed, useClaimApprovalSlot } from './approval-slot'
@@ -19,11 +20,10 @@ import {
   createApprovalGate,
   isActivationKey,
   isApprovalCommitKey,
-  isApprovalDetailInView,
+  isApprovalMenuKey,
   isApprovingChoice,
   isEditableElement,
   ownsApproval,
-  requiresApprovalReadGate,
   revealHiddenChars,
   type ApprovalArming,
   type ApprovalGate
@@ -32,6 +32,7 @@ import { cardFocusKeysText, useTypingDeferredFocus } from './typing-guard'
 import { isMacPlatform } from '../../app/shortcuts'
 import { useTicker } from './subagent-actions'
 import { useSubagentModelName } from './subagent-model-name'
+import { approvalRisk } from './approval-risk'
 import './approval.css'
 
 function approvalFocusTarget(card: HTMLElement): HTMLElement {
@@ -90,7 +91,6 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
   )
   const childModelName = useSubagentModelName(child?.model)
   const cardRef = useRef<HTMLDivElement>(null)
-  const detailRef = useRef<HTMLPreElement>(null)
   const feedbackRef = useRef<HTMLTextAreaElement>(null)
   const [bodyMore, setBodyMore] = useState(false)
   const gateRef = useRef<ApprovalGate | null>(null)
@@ -98,16 +98,15 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
   const armingRef = useRef<ApprovalArming | null>(null)
   if (!armingRef.current) armingRef.current = createApprovalArming()
   const [armed, setArmed] = useState(false)
-  const [readId, setReadId] = useState<string | null>(null)
+  // 点「拒绝」后先在原位展开可选的理由框，再确认拒绝；键盘的 Esc / Alt+N 仍直接拒绝
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [feedback, setFeedback] = useState('')
+  const [moreOpen, setMoreOpen] = useState(false)
+  const keyStateRef = useRef({ denying: false, feedback: '', hasMore: false })
   const active = !!current
-  const gated = !!current && active && requiresApprovalReadGate(current)
-  const readThrough = !!current && readId === current.id
-  const allowBlocked = gated && !readThrough
   const visibleDetail = revealHiddenChars(current?.detail ?? '')
   const batchable = current && current.sessionGrant !== false
-    ? approvals.filter((item) => item.sessionGrant !== false && (item.id === current.id || !requiresApprovalReadGate(item)))
+    ? approvals.filter((item) => item.sessionGrant !== false)
     : []
   const deferred = useTypingDeferredFocus(cardRef, active ? current?.id : null, approvalFocusTarget, false)
   const now = useTicker(active && !!current?.createdAt)
@@ -127,7 +126,6 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
       if (!id) return
       if (!ownsApproval(useStore.getState().approvals, id)) return
       if (isApprovingChoice(choice) && !armingRef.current?.isArmed(id)) return
-      if (isApprovingChoice(choice) && requiresApprovalReadGate(request) && readId !== id) return
       const gate = gateRef.current
       if (!gate || !gate.begin(id)) return
       let result: Promise<unknown>
@@ -139,7 +137,7 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
       }
       void result.catch(() => undefined).finally(() => gate.release(id))
     },
-    [current, answerApproval, readId]
+    [current, answerApproval]
   )
 
   const allowBatch = useCallback((): void => {
@@ -147,10 +145,9 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
     const id = request?.id
     if (!id || request.sessionGrant === false) return
     const live = new Set(useStore.getState().approvals.map((item) => item.id))
-    const batch = approvals.filter((item) => live.has(item.id) && item.sessionGrant !== false && (item.id === id || !requiresApprovalReadGate(item)))
+    const batch = approvals.filter((item) => live.has(item.id) && item.sessionGrant !== false)
     if (batch.length < 2 || !ownsApproval(batch, id)) return
     if (!armingRef.current?.isArmed(id)) return
-    if (requiresApprovalReadGate(request) && readId !== id) return
     const gate = gateRef.current
     if (!gate) return
     for (const item of batch) {
@@ -159,7 +156,7 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
         .catch(() => undefined)
         .finally(() => gate.release(item.id))
     }
-  }, [current, approvals, answerApproval, readId])
+  }, [current, approvals, answerApproval])
 
   useEffect(() => {
     if (!active) return undefined
@@ -167,10 +164,20 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
       if (event.defaultPrevented) return
       const card = cardRef.current
       if (feedbackRef.current && event.target instanceof Node && feedbackRef.current.contains(event.target)) return
+      // 下拉自己处理方向键、回车和 Esc；Esc 关下拉后焦点回到卡内，不能再被当成拒绝
+      if (event.target instanceof Element && event.target.closest('[role="menu"]')) return
+      const keys = keyStateRef.current
+      const reason = keys.feedback.trim() || undefined
       if (event.key === 'Escape') {
         if (!card?.contains(document.activeElement)) return
         event.preventDefault()
-        answer('deny')
+        answer('deny', reason)
+        return
+      }
+      if (isApprovalMenuKey(event, overlayOutside(card))) {
+        if (!keys.hasMore || keys.denying) return
+        event.preventDefault()
+        setMoreOpen(true)
         return
       }
       if (isApprovalCommitKey(event, {
@@ -179,14 +186,17 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
         editableFocus: isEditableElement(document.activeElement)
       })) {
         event.preventDefault()
-        answer('once')
+        // 理由框展开时 Ctrl+Enter 是「确认拒绝」，不能变成允许
+        if (keys.denying) answer('deny', reason)
+        else answer('once')
         return
       }
       if (!event.altKey || !['y', 'n'].includes(event.key.toLowerCase())) return
       const chosen = classifyApprovalShortcut(event, overlayOutside(card))
-      if (!chosen) return
+      if (!chosen || (chosen === 'once' && keys.denying)) return
       event.preventDefault()
-      answer(chosen)
+      if (chosen === 'deny') answer('deny', reason)
+      else answer(chosen)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -197,13 +207,15 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
     const native = event.nativeEvent
     if (event.ctrlKey || event.metaKey) return
     if (isEditableElement(event.target as Element)) return
+    // 下拉（经 portal 冒泡回来）和下拉按钮可以用回车、空格：它们只打开范围列表或是用户已经点开列表后的选择
+    if ((event.target as Element).closest?.('[role="menu"], [data-approval-more]')) return
     if (!isActivationKey({ key: event.key, isComposing: native.isComposing, keyCode: native.keyCode })) return
     event.preventDefault()
     event.stopPropagation()
   }
 
   const armId = current?.id
-  // 卡片节点在审批之间复用：换下一张时正文回到顶部，免得接着上一张的滚动位置、把没看到的开头算成读过。
+  // 卡片节点在审批之间复用：换下一张时正文回到顶部，从命令开头看起。
   useLayoutEffect(() => {
     const body = cardRef.current?.querySelector<HTMLElement>('.v3-approval-body')
     if (body) body.scrollTop = 0
@@ -213,38 +225,17 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
     setArmed(false)
     setFeedbackOpen(false)
     setFeedback('')
+    setMoreOpen(false)
     if (!armId) return undefined
     const timer = setTimeout(() => setArmed(true), APPROVAL_ARM_MS + 16)
     return () => clearTimeout(timer)
   }, [armId])
-
-  // 命令与理由都在同一个滚动区里：命令的末尾滚进视野，才算读过。
-  const detailSeen = (): boolean => {
-    const body = cardRef.current?.querySelector<HTMLElement>('.v3-approval-body')
-    const detail = detailRef.current
-    if (!body || !detail) return true
-    return isApprovalDetailInView(detail.getBoundingClientRect(), body.getBoundingClientRect())
-  }
-
-  const detailKey = current?.detail ?? ''
-  useEffect(() => {
-    if (!armId) return undefined
-    if (!gated) {
-      setReadId(armId)
-      return undefined
-    }
-    const frame = requestAnimationFrame(() => {
-      if (detailSeen()) setReadId(armId)
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [gated, armId, detailKey])
 
   useEffect(() => {
     const node = cardRef.current?.querySelector<HTMLElement>('.v3-approval-body')
     if (!node) return undefined
     const measure = (): void => {
       setBodyMore(hasMoreBelow(node))
-      if (armId && detailSeen()) setReadId(armId)
     }
     measure()
     const observer = new ResizeObserver(measure)
@@ -255,7 +246,6 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
 
   const onBodyScroll = (event: React.UIEvent<HTMLDivElement>): void => {
     setBodyMore(hasMoreBelow(event.currentTarget))
-    if (armId && detailSeen()) setReadId(armId)
   }
 
   if (!current || !active) return null
@@ -275,6 +265,7 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
   }
 
   const risky = current.kind === 'danger' || current.kind === 'outside' || current.kind === 'delete'
+  const risk = approvalRisk(current)
   const rememberLabel = current.kind === 'outside' ? t('approval.rememberDirs') : ''
   const timed = current.expiresAt !== undefined && !current.held
   const waited = !timed && !current.held && current.createdAt ? formatCountdown(Math.max(0, now - current.createdAt)) : ''
@@ -294,6 +285,31 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
   const denyWithFeedback = (): void => {
     answer('deny', feedback.trim() || undefined)
   }
+  const closeFeedback = (): void => {
+    setFeedback('')
+    setFeedbackOpen(false)
+  }
+
+  // 「允许」旁下拉里的其余范围，从窄到宽
+  const scopes: { id: string; icon: 'layers' | 'message' | 'folder'; label: string; description: string; title?: string; run: () => void }[] = []
+  if (batchable.length > 1) {
+    scopes.push({ id: 'batch', icon: 'layers', label: t('approval.allowBatch'), description: t('approval.allowBatchDesc', { n: batchable.length }), title: batchable.map((item) => item.title).join('\n'), run: allowBatch })
+  }
+  if (approvalSessionGrantable(current)) {
+    const command = approvalBindsCommand(current)
+    scopes.push({
+      id: 'session',
+      icon: 'message',
+      label: t(command ? (foreign ? 'approval.sessionCommandThere' : 'approval.sessionCommand') : foreign ? 'approval.sessionThere' : 'approval.session'),
+      description: t(command ? 'approval.sessionCommandDesc' : foreign ? 'approval.sessionThereDesc' : 'approval.sessionDesc'),
+      ...(command ? { title: t('approval.sessionCommandTip') } : {}),
+      run: () => answer('session')
+    })
+  }
+  if (current.canRemember && rememberLabel) {
+    scopes.push({ id: 'remember', icon: 'folder', label: rememberLabel, description: t('approval.rememberDirsDesc'), run: () => answer('remember') })
+  }
+  keyStateRef.current = { denying: feedbackOpen, feedback, hasMore: scopes.length > 0 }
 
   // 别的会话的审批：卡片上方一行「会话名 · 等你确认」，弯线连进卡片，点一下跳过去
   const origin = foreign ? (
@@ -325,7 +341,7 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
       data-kind={current.kind}
       data-inline={inline ? '1' : undefined}
       data-armed={armed ? '1' : '0'}
-      data-read={allowBlocked ? '0' : '1'}
+      data-risk={risk}
       data-foreign={foreign ? '1' : undefined}
       onKeyDownCapture={onKeyDownCapture}
       onPointerDownCapture={holdClock}
@@ -352,8 +368,6 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
       <CardBody
         className="v3-approval-body"
         data-more={bodyMore || undefined}
-        tabIndex={allowBlocked && bodyMore ? 0 : undefined}
-        aria-label={allowBlocked && bodyMore ? t('approval.readHint') : undefined}
         onScroll={onBodyScroll}
       >
         {showSource ? (
@@ -381,7 +395,6 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
 
         {current.detail ? (
           <CardCode
-            ref={detailRef}
             tone={risky ? 'ask' : undefined}
             className="v3-approval-detail"
             data-testid="v3-approval-detail"
@@ -417,7 +430,7 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
                 if (event.key === 'Escape') {
                   event.preventDefault()
                   event.stopPropagation()
-                  setFeedbackOpen(false)
+                  closeFeedback()
                   return
                 }
                 if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
@@ -427,74 +440,75 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
                 }
               }}
             />
-            <div className="v3-approval-feedback-actions">
-              <Button data-testid="v3-approval-feedback-deny" onPress={clickOnly(denyWithFeedback)}>{t('approval.feedbackDeny')}</Button>
-              <Button
-                variant="ghost"
-                data-testid="v3-approval-feedback-cancel"
-                onPress={() => {
-                  setFeedback('')
-                  setFeedbackOpen(false)
-                }}
-              >
-                {t('approval.feedbackCancel')}
-              </Button>
-            </div>
           </div>
         ) : null}
       </CardBody>
 
-      {allowBlocked ? (
-        <p className="v3-approval-read-hint" role="status" data-testid="v3-approval-read-hint">
-          <Icon name="arrow-down" size={12} />
-          {t('approval.readHint')}
-        </p>
-      ) : null}
-
       <CardActions
         className="v3-approval-foot"
+        data-denying={feedbackOpen ? '1' : undefined}
         lead={
-          <>
-            {feedbackOpen ? null : (
-              <Button data-testid="v3-approval-deny" aria-keyshortcuts="Alt+N" onPress={clickOnly(denyWithFeedback)}>{t('approval.deny')}</Button>
-            )}
-            {feedbackOpen ? null : (
-              <Button
-                variant="ghost"
-                data-testid="v3-approval-feedback-open"
-                title={t('approval.feedbackTip')}
-                onPress={() => setFeedbackOpen(true)}
-              >
-                {t('approval.feedback')}
-              </Button>
-            )}
-          </>
+          feedbackOpen ? (
+            <Button variant="ghost" data-testid="v3-approval-feedback-cancel" onPress={closeFeedback}>{t('approval.feedbackCancel')}</Button>
+          ) : (
+            <Button
+              data-testid="v3-approval-deny"
+              aria-keyshortcuts="Alt+N Escape"
+              title={t('approval.feedbackTip')}
+              onPress={clickOnly(() => setFeedbackOpen(true))}
+            >
+              {t('approval.deny')}
+            </Button>
+          )
         }
       >
-        {current.canRemember && rememberLabel ? (
-          <Button data-testid="v3-approval-remember" isDisabled={allowBlocked} onPress={clickOnly(() => answer('remember'))}>{rememberLabel}</Button>
-        ) : null}
-        {batchable.length > 1 ? (
-          <Button
-            data-testid="v3-approval-batch"
-            title={batchable.map((item) => item.title).join('\n')}
-            isDisabled={allowBlocked}
-            onPress={clickOnly(allowBatch)}
-          >
-            {t('approval.allowBatch')}
+        {feedbackOpen ? (
+          <Button data-testid="v3-approval-feedback-deny" aria-keyshortcuts="Control+Enter Alt+N" onPress={clickOnly(denyWithFeedback)}>
+            {t(feedback.trim() ? 'approval.feedbackDeny' : 'approval.denyConfirm')}
+            <Kbd className="v3-approval-kbd">Ctrl ↵</Kbd>
           </Button>
-        ) : null}
-        {approvalSessionGrantable(current) ? (
-          approvalBindsCommand(current) ? (
-            <Button data-testid="v3-approval-session" title={t('approval.sessionCommandTip')} isDisabled={allowBlocked} onPress={clickOnly(() => answer('session'))}>{t(foreign ? 'approval.sessionCommandThere' : 'approval.sessionCommand')}</Button>
-          ) : (
-            <Button data-testid="v3-approval-session" isDisabled={allowBlocked} onPress={clickOnly(() => answer('session'))}>{t(foreign ? 'approval.sessionThere' : 'approval.session')}</Button>
-          )
-        ) : null}
-        <Button variant="primary" data-testid="v3-approval-once" aria-keyshortcuts="Control+Enter Alt+Y" isDisabled={allowBlocked} onPress={clickOnly(() => answer('once'))}>
-          {t('approval.once')}
-          <Kbd className="v3-approval-kbd">Ctrl ↵</Kbd>
-        </Button>
+        ) : (
+          <div className="v3-approval-split" role="group" aria-label={t('approval.allowGroup')} data-split={scopes.length ? '1' : undefined}>
+            <Button variant="primary" data-testid="v3-approval-once" aria-keyshortcuts="Control+Enter Alt+Y" onPress={clickOnly(() => answer('once'))}>
+              {t('approval.once')}
+              <Kbd className="v3-approval-kbd">Ctrl ↵</Kbd>
+            </Button>
+            {scopes.length ? (
+              <Menu open={moreOpen} onOpenChange={setMoreOpen}>
+                <MenuTrigger
+                  render={
+                    <button
+                      type="button"
+                      className="ui-btn ui-btn--primary v3-approval-more"
+                      data-approval-more=""
+                      data-testid="v3-approval-more"
+                      aria-label={t('approval.moreScopes')}
+                      aria-keyshortcuts="Alt+ArrowDown"
+                      title={t('approval.moreScopesTip')}
+                    />
+                  }
+                >
+                  <Icon name="chevron-down" size={14} />
+                </MenuTrigger>
+                <MenuPopup side="top" align="end" className="v3-approval-scopes" testId="v3-approval-more-menu" aria-label={t('approval.moreScopes')}>
+                  {scopes.map((scope) => (
+                    <MenuItem
+                      key={scope.id}
+                      id={scope.id}
+                      data-testid={`v3-approval-${scope.id}`}
+                      icon={<Icon name={scope.icon} size={14} />}
+                      description={scope.description}
+                      title={scope.title}
+                      onClick={scope.run}
+                    >
+                      {scope.label}
+                    </MenuItem>
+                  ))}
+                </MenuPopup>
+              </Menu>
+            ) : null}
+          </div>
+        )}
       </CardActions>
     </Card>
     </>

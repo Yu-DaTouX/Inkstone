@@ -1,3 +1,8 @@
+/** 内置浏览器按会话各开一份；界面里的归属也按会话分开记 */
+export function browserResourceKey(sessionId: string | null | undefined): string {
+  return `browser:${sessionId || 'workspace'}`
+}
+
 import type { WorkspaceOwner } from '../workbench/types'
 
 export interface BrowserSurfaceInputs {

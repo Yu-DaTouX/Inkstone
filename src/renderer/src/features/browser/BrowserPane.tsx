@@ -28,9 +28,10 @@ import { addressField, addressTarget, isBlankAddress, nextAddressMemory, type Ad
 import type { BrowserPaneProps } from '../workbench/types'
 import { BROWSER_VIEWPORT_PRESETS, browserViewportPreset, isBrowserViewport, type BrowserViewport } from '../../../../shared/browser-viewport'
 import { browserText } from './browser-text'
-import { browserControlAllowed } from './ownership'
+import { browserControlAllowed, browserResourceKey } from './ownership'
 import { BrowserStartPage } from './BrowserStartPage'
 import { useLoginImport } from './use-login-import'
+import { LoginImportConfirm } from './LoginImportConfirm'
 import { LoginImportGuide } from './LoginImportGuide'
 import { LocalServerList } from './LocalServerList'
 import { useBrowserBoundsSync, useBrowserOverlayBlocker, useBrowserSurfaceActive } from './use-browser-surface'
@@ -82,14 +83,16 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
   const openBrowser = useStore((s) => s.openBrowser)
   const viewportRef = useRef<HTMLDivElement>(null)
 
-  const browserOwnerKey = resourceOwner('browser')
+  const ownerSessionId = owner.sessionId ?? 'workspace'
+  const resource = browserResourceKey(ownerSessionId)
+  const browserOwnerKey = resourceOwner(resource)
   const adoptable = owner.active && state.open && browserOwnerKey === undefined
   const driving = owner.active && state.open && !!state.agentSessionId && state.agentSessionId === owner.sessionId
   const staleKey = browserOwnerKey !== undefined && browserOwnerKey !== owner.key && (driving || (!!owner.sessionId && browserOwnerKey === owner.sessionId))
   useEffect(() => {
-    if (staleKey) releaseResource('browser')
-    if (adoptable || staleKey) claimResource('browser', owner.key)
-  }, [adoptable, staleKey, owner.key])
+    if (staleKey) releaseResource(resource)
+    if (adoptable || staleKey) claimResource(resource, owner.key)
+  }, [adoptable, staleKey, owner.key, resource])
 
   const owns = adoptable || staleKey || browserOwnerKey === owner.key
   const control = browserControlAllowed({
@@ -152,7 +155,8 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
   const { draft, dirty } = addressField(shownUrl, addressMemory, activeTabId, typed)
   const [error, setError] = useState('')
   const [opening, setOpening] = useState(false)
-  const { firefoxProfiles, importId, importPhase, importNote, guide: importGuide, connected: importConnected, busy: importBusy, dismissNote, importLogin, importFirefox } = useLoginImport(text, visible)
+  const login = useLoginImport(text, visible)
+  const { firefoxProfiles, importId, importPhase, importNote, guide: importGuide, connected: importConnected, busy: importBusy, dismissNote, importLogin, importFirefox } = login
   const navSeq = useRef(0)
   const servers = useAnchoredPopover()
 
@@ -168,7 +172,7 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
       {onClick ? importInner : undefined}
     </CossButton>
   )
-  const importButton = !importId && firefoxProfiles.length > 0 ? (
+  const importMenu = !importId && firefoxProfiles.length > 0 ? (
     <Menu>
       <MenuTrigger render={importTriggerButton()}>{importInner}</MenuTrigger>
       <MenuPopup align="end" aria-label={text.importMenuLabel} testId="browser-pane-import-menu">
@@ -186,6 +190,7 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
       </MenuPopup>
     </Menu>
   ) : importTriggerButton(() => void importLogin())
+  const importButton = <>{importMenu}<LoginImportConfirm text={text} login={login} /></>
   const importStatus = importId || importNote ? (
     <Notice
       tone={importId ? 'info' : importNote?.tone === 'ok' ? 'ok' : 'fail'}
@@ -222,7 +227,6 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
     dismissNote()
   }, [owner.key])
 
-  const ownerSessionId = owner.sessionId ?? 'workspace'
   useEffect(() => {
     if (!owner.active) return
     let current = true
