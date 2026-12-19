@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { subscribePush } from './push-subscription'
 import type { MainPush, RuntimeEnvelope, UIMessage } from '../../../shared/ipc'
 import type { SessionShareView, WatchPush, WatchView } from '../../../shared/session-watch'
 import { reduceSessionRuntime, type SessionRuntimeMap } from './session-runtime'
@@ -94,10 +95,8 @@ let listening = false
 export function listenSessionWatch(): void {
   if (listening) return
   listening = true
-  window.yan.onPush((message) => {
-    if (message.ch === 'watch') applyWatch(message.payload)
-    else if (message.ch === 'session-share') useSessionWatch.getState().setShare(message.payload.sessionId, message.payload.share)
-  })
+  subscribePush('watch', ({ payload }) => applyWatch(payload))
+  subscribePush('session-share', ({ payload }) => useSessionWatch.getState().setShare(payload.sessionId, payload.share))
   void window.yan.watch.list().then((views) => {
     for (const view of views) useSessionWatch.getState().adopt(view)
   }, () => undefined)

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { useI18n } from '../../i18n'
 import { useStore } from '../../state/store'
+import { subscribePush } from '../../state/push-subscription'
 import { MiddleTruncate } from '../../ui'
 import { Button } from '../../ui-coss/button'
 import { FormDialog, FormDialogBody, FormDialogFooter, FormDialogText } from '../../ui-coss/form-dialogs'
@@ -22,8 +23,7 @@ export function BrowserSiteAskDialog(): ReactElement | null {
 
   useEffect(
     () =>
-      window.yan.onPush((msg) => {
-        if (msg.ch !== 'browser-site-ask') return
+      subscribePush('browser-site-ask', (msg) => {
         setAsks((prev) => (prev.some((item) => item.id === msg.payload.id) ? prev : [...prev, msg.payload]))
       }),
     []

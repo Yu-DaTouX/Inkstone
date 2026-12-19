@@ -4,6 +4,7 @@ import type { GithubAccountStatus, GithubCloneProgress, GithubCloneRequest, Gith
 import { useI18n, type MessageKey } from '../../i18n'
 import { newSessionInPickedFolder } from '../../lib/new-session-in-folder'
 import { useStore } from '../../state/store'
+import { subscribePush } from '../../state/push-subscription'
 import { useUiV3 } from '../../state/ui-v3'
 import {
   Badge,
@@ -95,9 +96,7 @@ function AddProjectBody({ isOpen }: { isOpen: boolean }): ReactElement {
 
   useEffect(
     () =>
-      window.yan.onPush((message) => {
-        if (message.ch !== 'github-clone') return
-        const progress = message.payload
+      subscribePush('github-clone', ({ payload: progress }) => {
         setBusy((current) => (current && current.id === progress.id ? { ...current, progress } : current))
       }),
     []

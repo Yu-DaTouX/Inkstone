@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import { useT } from '../../../i18n'
 import type { RemoteComputerView } from '../../../../../shared/remote-control'
 import { useStore } from '../../../state/store'
+import { subscribePush } from '../../../state/push-subscription'
 import { remoteSurface, useRightPanel } from '../../../state/right-panel'
 import { Badge, Button, Input, SettingsAlert, SettingsCard, SettingsEmpty, SettingsLine } from '../coss/kit'
 import { useConfirm } from '../capabilities/confirm'
@@ -38,9 +39,7 @@ export function ControlComputers(): ReactElement {
 
   useEffect(() => {
     void reload()
-    return window.yan.onPush((msg) => {
-      if (msg.ch === 'remote-computers') void reload()
-    })
+    return subscribePush('remote-computers', () => { void reload() })
   }, [reload])
 
   const run = async (key: string, action: () => Promise<void>): Promise<void> => {

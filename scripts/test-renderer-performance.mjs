@@ -11,6 +11,30 @@ await runSuite(import.meta.url, async (ok, compile) => {
       loader: 'ts'
     }
   })
+  const { subscribePush } = await compile('src/renderer/src/state/push-subscription.ts')
+  const oldWindow = globalThis.window
+  const listeners = new Set()
+  globalThis.window = { yan: { onPush(fn) { listeners.add(fn); return () => listeners.delete(fn) } } }
+  try {
+    const events = []
+    const offAll = subscribePush('*', msg => events.push(msg.ch))
+    const offRuns = subscribePush('runs', () => events.push('runs listener'))
+    const tabs = Array.from({ length: 12 }, () => subscribePush('terminal', () => events.push('terminal listener')))
+    ok(listeners.size === 1, '主视图、运行列表和 12 个终端标签仅注册一个跨桥回调')
+    const [dispatch] = listeners
+    dispatch({ ch: 'sync', payload: [] })
+    dispatch({ ch: 'runs', payload: {} })
+    ok(events.join(',') === 'sync,runs,runs listener', '大历史快照不会投递给无关订阅者')
+    for (const off of tabs) off()
+    offRuns()
+    dispatch({ ch: 'terminal', payload: {} })
+    ok(events.length === 4 && events.at(-1) === 'terminal', '标签关闭后不再收到推送，主视图仍在')
+    offAll()
+    ok(listeners.size === 0, '最后一位订阅者离开即释放跨桥回调')
+  } finally {
+    if (oldWindow === undefined) delete globalThis.window
+    else globalThis.window = oldWindow
+  }
   const user = { id: 'u', role: 'user', text: 'prompt' }
   const history = Array.from({ length: 2000 }, (_, i) => ({ id: `history-${i}`, role: 'assistant', text: 'old' }))
   const tail = { id: 'tail', role: 'assistant', text: 'a' }

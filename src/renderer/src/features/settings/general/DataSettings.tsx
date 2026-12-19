@@ -3,6 +3,7 @@ import { useI18n } from '../../../i18n'
 import type { AttachmentUsage, IncompleteRestoreView, StorageInfoView, SubagentStorageUsage } from '../../../../../shared/ipc'
 import { BACKUP_PART_LABELS, type AutoBackupEntry, type BackupAction, type BackupActionOptions, type BackupProgress, type BackupSummary } from '../../../../../shared/data-backup'
 import { useStore } from '../../../state/store'
+import { subscribePush } from '../../../state/push-subscription'
 import { SettingsConfirm } from '../coss/dialogs'
 import { Archive, ArchiveRestore, ArrowRightLeft, Download, Eye, FolderOpen, ShieldCheck, Trash2, Upload, X } from '../../../ui/icons'
 import { generalText, type GeneralText } from './general-text'
@@ -422,12 +423,8 @@ export function DataSettings(): ReactElement {
   const [progress, setProgress] = useState<BackupProgress | null>(null)
 
   useEffect(() => {
-    const off = window.yan.onPush?.((msg) => {
-      if (msg.ch === 'backup-progress') setProgress(msg.payload)
-    })
-    return () => {
-      off?.()
-    }
+    if (typeof window.yan.onPush !== 'function') return
+    return subscribePush('backup-progress', ({ payload }) => setProgress(payload))
   }, [])
 
   useEffect(() => {

@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { subscribePush } from './push-subscription'
 import { translate } from '../i18n'
 import { currentLang } from '../i18n/lang'
 import {
@@ -158,7 +159,7 @@ function beginRunSync(): () => void {
   let retryTimer: number | null = null
 
   const offPush = yan?.onPush
-    ? yan.onPush((msg) => {
+    ? subscribePush('runs', (msg) => {
         if (!isRunsPush(msg)) return
         useRunsV3.getState().dispatch({ type: 'push', push: msg.payload })
       })

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { resourceOwner } from '../../state/resource-owners'
+import { subscribePush } from '../../state/push-subscription'
 import { ownerTerminalRunning, type TerminalRunningEntry } from './terminal-running'
 
 export function useTerminalRunning(ownerKey: string | null, enabled: boolean): boolean {
@@ -26,8 +27,8 @@ export function useTerminalRunning(ownerKey: string | null, enabled: boolean): b
         .catch(() => recompute())
     }
     reload()
-    const off = yan.onPush((message) => {
-      if (message.ch !== 'terminal' || message.payload.kind === 'data') return
+    const off = subscribePush('terminal', (message) => {
+      if (message.payload.kind === 'data') return
       const entry = entries.get(message.payload.id)
       if (!entry) {
         reload()

@@ -9,6 +9,7 @@ import { Button as CossButton } from '../../ui-coss/button'
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from '../../ui-coss/menu'
 import { FileTypeIcon } from '../../ui/FileTypeIcon'
 import { useStore } from '../../state/store'
+import { subscribePush } from '../../state/push-subscription'
 import { useUiV3 } from '../../state/ui-v3'
 import { filePreviewUrl } from '../../lib/file-preview-url'
 import { previewFormatOf } from '../preview/preview-format'
@@ -130,7 +131,7 @@ export function ArtifactLibraryPage(): JSX.Element {
       if (timer) clearTimeout(timer)
       timer = setTimeout(load, REFRESH_DELAY_MS)
     }
-    const offPush = window.yan.onPush((msg) => { if (msg.ch === 'artifact') schedule() })
+    const offPush = subscribePush('artifact', () => schedule())
     window.addEventListener('focus', schedule)
     return () => {
       aliveRef.current = false
