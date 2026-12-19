@@ -330,8 +330,8 @@ function DevicesSettingsInner(): ReactElement {
   const canPair = directReady || (relay.enabled && relayConnected)
 
   const pairing = Boolean(directPairing || activeRelayPairing)
-  // 浏览器只在 HTTPS 下给后台推送：经中继配对，或配了内网 HTTPS 入口时，配对链接本身就是 HTTPS
-  const httpsEntry = !!activeRelayPairing || /^https:\/\//i.test(saved.directUrl ?? '')
+  // 浏览器只在 HTTPS 下给后台推送；配对链接是手机打开的网页地址，经中继或配了内网 HTTPS 入口时才是 https
+  const httpsEntry = /^https:\/\//i.test(activeRelayPairing?.link ?? link ?? '')
   const phoneNeeds = !(relay.enabled && relayConnected) && bindMode !== 'loopback' ? text[PHONE_NEEDS[bindMode]] : ''
   const pairHints = [
     !status?.running && !saved.enabled ? text.devicesPairNeedsRunning : '',
