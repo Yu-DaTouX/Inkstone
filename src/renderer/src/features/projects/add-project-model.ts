@@ -9,8 +9,8 @@ export interface AddProjectSourceItem {
 }
 
 export const ADD_PROJECT_SOURCES: readonly AddProjectSourceItem[] = [
-  { id: 'new', title: 'project.add.new', description: 'project.add.new.desc' },
   { id: 'local', title: 'project.add.local', description: 'project.add.local.desc' },
+  { id: 'new', title: 'project.add.new', description: 'project.add.new.desc' },
   { id: 'url', title: 'project.add.url', description: 'project.add.url.desc' },
   { id: 'github', title: 'project.add.github', description: 'project.add.github.desc' }
 ]
