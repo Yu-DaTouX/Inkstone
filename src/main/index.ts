@@ -2507,6 +2507,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
       }
       return restartAgent(reason)
     },
+    providerEndpoint: async (provider) => (await ac()?.providerEndpoint(provider)) ?? null,
     sendOAuthEvent: (event) => {
       if (win && !win.isDestroyed()) win.webContents.send('yan:oauth', event)
     }
