@@ -24,6 +24,18 @@ export const xaiOAuth = {
 `
 await writeFile(join(oauthDir, 'xai.js'), LOGIN_MODULE, 'utf8')
 
+// pi's flows send their login requests through LoginOptions.fetch when one is passed.
+const FETCHING_MODULE = `
+export const githubCopilotOAuth = {
+  async login(_interaction, options) {
+    const response = await options.fetch(new URL('https://github.example/login/oauth/access_token'), { method: 'POST', body: 'code=x' })
+    const body = await response.json()
+    return { access: body.access, refresh: 'r', expires: 1 }
+  }
+}
+`
+await writeFile(join(oauthDir, 'github-copilot.js'), FETCHING_MODULE, 'utf8')
+
 const originalEnv = { ...process.env }
 let checks = 0
 const ok = (condition, message, detail) => {
@@ -42,7 +54,8 @@ try {
       namespace: "oauth-stub",
       imports: [[/^electron$/, 'electron']],
       load: () => ({
-          contents: `export const shell = { openExternal: async (url) => { globalThis.__oauthOpenedUrl = url } }`,
+          contents: `export const shell = { openExternal: async (url) => { globalThis.__oauthOpenedUrl = url } }
+export const net = { fetch: async (input, init) => { globalThis.__oauthNetFetch.push({ input, body: init?.body }); return new Response(JSON.stringify({ access: 'via-net' })) } }`,
           loader: 'js'
         })
     })
@@ -111,6 +124,24 @@ try {
     const auth = JSON.parse(await readFile(join(piDir, 'auth.json'), 'utf8'))
     ok(auth.xai?.access === 'fixture-access', '取消不会覆盖已有凭证')
     ok(answerOAuthPrompt('xai', 999, 'late') === false, '取消后的迟到答复被拒绝')
+  }
+
+  {
+    globalThis.__oauthNetFetch = []
+    const nodeFetch = globalThis.fetch
+    let nodeFetchCalls = 0
+    globalThis.fetch = async () => { nodeFetchCalls++; throw new Error('test: login used Node global fetch') }
+    try {
+      const result = await startOAuthLogin({ provider: 'github-copilot', piEntry, send: () => undefined })
+      ok(result.ok, 'pi 登录模块收到 fetch 并完成登录', result.error)
+      ok(nodeFetchCalls === 0 && globalThis.__oauthNetFetch.length === 1, '登录请求走 Electron net.fetch（跟随系统代理），不走 Node 全局 fetch', `net ${globalThis.__oauthNetFetch.length} / node ${nodeFetchCalls}`)
+      ok(globalThis.__oauthNetFetch[0]?.input === 'https://github.example/login/oauth/access_token' && globalThis.__oauthNetFetch[0]?.body === 'code=x', 'URL 对象转成字符串，请求体原样交给 net.fetch')
+      const auth = JSON.parse(await readFile(join(piDir, 'auth.json'), 'utf8'))
+      ok(auth['github-copilot']?.access === 'via-net', '经 net.fetch 拿到的凭证正常写入')
+    } finally {
+      globalThis.fetch = nodeFetch
+      delete globalThis.__oauthNetFetch
+    }
   }
 
   console.log(`oauth-provider-boundary: ${checks} assertions passed (fake pi module, temp auth dir)`)

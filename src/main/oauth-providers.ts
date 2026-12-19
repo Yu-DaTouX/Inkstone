@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { shell } from 'electron'
+import { net, shell } from 'electron'
 import { mergeAuthEntry } from './credentials'
 import { openableAuthUrl } from './external-url'
 import type { OAuthLoginEvent, OAuthLoginResult } from '../shared/ipc'
@@ -22,13 +22,23 @@ interface PiOAuthPrompt {
   signal?: AbortSignal
 }
 
+type LoginFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+
 interface PiOAuthModule {
-  login(interaction: {
-    signal: AbortSignal
-    notify(event: Record<string, unknown>): void
-    prompt(prompt: PiOAuthPrompt): Promise<string>
-  }): Promise<Record<string, unknown>>
+  login(
+    interaction: {
+      signal: AbortSignal
+      notify(event: Record<string, unknown>): void
+      prompt(prompt: PiOAuthPrompt): Promise<string>
+    },
+    options: { fetch: LoginFetch }
+  ): Promise<Record<string, unknown>>
 }
+
+// Login runs in this process, where the global fetch is Node's and ignores the system proxy (users behind a
+// system proxy without TUN got "fetch failed"). pi's LoginOptions.fetch routes its requests through net.fetch,
+// which uses the default session like the app's other main-process requests. An older pi ignores the option.
+const sessionFetch: LoginFetch = (input, init) => net.fetch(input instanceof URL ? input.href : input, init)
 
 interface Running {
   provider: string
@@ -133,7 +143,7 @@ export async function startOAuthLogin(opts: {
           })
         })
       }
-    })
+    }, { fetch: sessionFetch })
     const saved = await mergeAuthEntry(provider, { type: 'oauth', ...credential })
     if (!saved.ok) return { ok: false, error: pick(`登录成功，但写入凭证失败：${saved.error ?? ''}`, `Signed in, but saving the credentials failed: ${saved.error ?? ''}`) }
     send({ provider, type: 'done' })
