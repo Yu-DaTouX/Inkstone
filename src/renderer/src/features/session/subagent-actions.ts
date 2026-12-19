@@ -45,11 +45,12 @@ export async function retrySubagent(run: SubagentRun): Promise<void> {
   await useStore.getState().loadSubagents()
 }
 
-export function useSubagentPaneOpen(runId: string): boolean {
+// 右栏可能同时开着好几个子代理标签，只有正在看的那个算选中
+export function useSubagentPaneActive(runId: string): boolean {
   const id = subagentPaneId(runId)
   return useRightPanel((s) => {
     const entry = s.byKey[s.key]
-    return !!entry?.open && entry.surfaces.some((item) => item.id === id)
+    return !!entry?.open && entry.active === id
   })
 }
 

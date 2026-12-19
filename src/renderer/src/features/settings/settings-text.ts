@@ -15,7 +15,7 @@ const [ZH, EN] = defineLabels({
   sectionAppearance: ['外观', 'Appearance'],
   sectionSession: ['会话', 'Sessions'],
   sectionNotifications: ['通知', 'Notifications'],
-  sectionModels: ['模型', 'Models'],
+  sectionModels: ['模型服务', 'Model services'],
   sectionCapabilities: ['能力', 'Capabilities'],
   sectionSecurity: ['权限', 'Permissions'],
   sectionDevices: ['手机与远程', 'Phone & remote'],

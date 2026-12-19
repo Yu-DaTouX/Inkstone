@@ -30,9 +30,11 @@ import { motionAllowed, useArrival } from '../../ui/motion-hooks'
 import { imageRefLabel, imageRefPrefix, referencedImageNumbers, stripImageLegend, usedImageRefPrefix } from '../composer/image-refs'
 import { formatDuration } from '../../../../shared/duration'
 import { matchCheckpoint } from '../../../../shared/checkpoints'
+import { ANTIGRAVITY_PROVIDER } from '../../../../shared/antigravity'
 import { forkAt } from '../../lib/fork'
 import { StreamNotice } from '../../ui/StreamNotice'
 import { findTurnModel, turnModelLabel } from './turn-model-label'
+import { useSubagentModelName } from './subagent-model-name'
 import { ErrorCard } from './ErrorCard'
 import { LiveRunNotice } from './RunNotice'
 import { QuotaResumeNotice } from './QuotaResumeNotice'
@@ -543,7 +545,9 @@ function TurnMeta({ turn, readOnly, segments, waitMs, elapsedMs, alertFailures }
   const worked = summary.actions > 0
   const spentMs = elapsedMs ?? turn.elapsedMs
   const elapsed = spentMs && spentMs > 0 ? formatDuration(spentMs) : null
-  const modelDisplay = turn.model ? turnModelLabel(turn.model, models) : null
+  // Antigravity 模型不在 pi 模型表里，跟子代理卡片一样用探测到的名字，别露出小写 id
+  const antigravityName = useSubagentModelName(turn.model?.startsWith(`${ANTIGRAVITY_PROVIDER}/`) ? turn.model : undefined)
+  const modelDisplay = turn.model ? (antigravityName ? { label: antigravityName, identity: turn.model } : turnModelLabel(turn.model, models)) : null
   const stopLabel = turn.terminalReason === 'stopped' ? t('act.stopped') : turn.terminalReason === 'interrupted' ? t('act.interrupted') : null
   if (!reply && !turn.timestamp && !turn.model && !stopLabel && !worked) return null
   const elapsedTip = elapsed ? `${elapsed} \u00b7 ${waitMs ? t('tok.elapsedWaitTip', { n: formatDuration(waitMs) }) : t('tok.elapsedTip')}` : undefined
