@@ -3,7 +3,7 @@ import type { ReactElement } from 'react'
 import { Badge, Meter, type ProgressTone } from '../ui'
 import { currentLang, useT, type MessageKey, type TFunc } from '../i18n'
 import type { QuotaWindow } from '../../../shared/ipc'
-import { quotaTone } from '../../../shared/quota-tone'
+import { QUOTA_WARN_PCT, quotaTone } from '../../../shared/quota-tone'
 import {
   windowAwaitingReset,
   windowSpan,
@@ -111,6 +111,18 @@ export function quotaWindowTone(window: QuotaWindow, stale: boolean, now: number
   if (stale || windowAwaitingReset(window, now)) return 'stale'
   if (window.informational) return 'ok'
   return quotaTone(windowUsedPct(window) ?? 0, window.exceeded)
+}
+
+// 额度页的颜色、进度条竖线和趋势箭头只回答一件事：照现在的速度，重置前会不会用完。
+// 竖线是窗口已过去的时间；用量超过竖线 5 点以上为黄，已用满为红。没有窗口时长时退回按用量估计。
+export function quotaMeterState(window: QuotaWindow, stale: boolean, now: number): { tone: QuotaWindowTone; pace: ReturnType<typeof quotaPace> } {
+  if (stale || windowAwaitingReset(window, now)) return { tone: 'stale', pace: null }
+  if (window.informational) return { tone: 'ok', pace: null }
+  const used = windowUsedPct(window) ?? 0
+  if (window.exceeded || Math.round(used) >= 100) return { tone: 'fail', pace: null }
+  const pace = quotaPace(window, now)
+  if (pace) return { tone: pace.pace === 'ahead' ? 'ask' : 'ok', pace }
+  return { tone: used >= QUOTA_WARN_PCT ? 'ask' : 'ok', pace: null }
 }
 
 export function QuotaWindowRow({

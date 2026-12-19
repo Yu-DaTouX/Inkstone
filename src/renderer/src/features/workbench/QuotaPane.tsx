@@ -1,6 +1,6 @@
 import { hourCycleOption } from '../../lib/time-format'
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
-import { RefreshCw, Settings, Ticket } from '../../ui/icons'
+import { ChevronDown, RefreshCw, Settings, Ticket } from '../../ui/icons'
 import { currentLang, useT, type MessageKey, type TFunc } from '../../i18n'
 import { useStore } from '../../state/store'
 import { LIVE_QUOTA_MIN_GAP_MS, LIVE_QUOTA_POLL_MS, publishAccountQuotaReport } from '../../state/live-quota'
@@ -9,7 +9,11 @@ import { ConfirmDialog } from '../../ui-coss/form-dialogs'
 import { money } from '../../../../shared/quota-mini'
 import { quotaReadingStale } from '../../../../shared/quota-forecast'
 import {
+  accountCardShortName,
   accountCardTitle,
+  accountPlanLabel,
+  accountRecoverAt,
+  orderAccountCardsByState,
   orderAccountCardsForProvider,
   type AccountQuotaCard,
   type AccountQuotaReport,
@@ -24,7 +28,6 @@ import { QuotaMeter } from './QuotaMeter'
 import type { QuotaPaneProps } from './types'
 
 const sourceKey = (source: AccountQuotaSource): MessageKey => `acct.source.${source}` as MessageKey
-const planLabel = (value?: string): string => (value ? value.toUpperCase().replace(/(\d)X$/, '$1x') : '')
 const GROUP_KEYS = new Set(['openai-codex', 'anthropic', 'google'])
 
 function claudeCreditLimitName(t: TFunc, id: string): string {
@@ -43,7 +46,7 @@ function groupByProvider(cards: AccountQuotaCard[]): { provider: string; cards: 
     if (group) group.cards.push(card)
     else groups.push({ provider: card.provider, cards: [card] })
   }
-  return groups
+  return groups.map((group) => ({ ...group, cards: orderAccountCardsByState(group.cards) }))
 }
 
 export function QuotaPane({ visible = true }: QuotaPaneProps): ReactElement {
@@ -114,7 +117,7 @@ export function QuotaPane({ visible = true }: QuotaPaneProps): ReactElement {
         ? await window.yan.codexAccountSwitch(card.key)
         : await window.yan.oauthAccountSwitch(card.provider, card.key)
       if (!alive.current) return
-      setNotice(result.ok ? t('acct.switched', { name: accountCardTitle(card) }) : t('acct.failed', { msg: result.error ?? '' }))
+      setNotice(result.ok ? t('acct.switched', { name: accountCardShortName(card, report?.cards) }) : t('acct.failed', { msg: result.error ?? '' }))
       if (result.ok) await load()
     } catch (cause) {
       if (alive.current) setNotice(t('acct.failed', { msg: cause instanceof Error ? cause.message : String(cause) }))
@@ -218,6 +221,7 @@ export function QuotaPane({ visible = true }: QuotaPaneProps): ReactElement {
               <QuotaCard
                 key={`${card.source}:${card.key}`}
                 card={card}
+                siblings={group.cards}
                 icon={solo ? icon : null}
                 busy={busyKey === card.key}
                 locked={!!busyKey}
@@ -254,9 +258,11 @@ export function QuotaCard({
   locked,
   onSwitch,
   onRedeem,
-  icon = null
+  icon = null,
+  siblings = []
 }: {
   card: AccountQuotaCard
+  siblings?: readonly AccountQuotaCard[]
   icon?: string | null
   busy: boolean
   locked: boolean
@@ -266,9 +272,11 @@ export function QuotaCard({
   'use no memo' // 渲染期读当前时间
   const t = useT()
   const [confirming, setConfirming] = useState<ResetCreditGroup | null>(null)
+  const [unfolded, setUnfolded] = useState(false)
   const now = Date.now()
   const stale = quotaReadingStale(card.checkedAt, now, !!card.staleError)
-  const title = accountCardTitle(card)
+  const title = accountCardShortName(card, siblings)
+  const plan = accountPlanLabel(card.plan)
   const tip = [
     card.label,
     card.email,
@@ -277,6 +285,32 @@ export function QuotaCard({
   ]
     .filter(Boolean)
     .join(' · ')
+  const limited = card.status === 'limited'
+  const recoverAt = limited ? accountRecoverAt(card, now) : undefined
+  const foldable = limited && card.windows.length > 0
+  const folded = foldable && !unfolded
+  const status = card.status === 'expired'
+    ? <Badge tone="ask">{t('quota.expiredBadge')}</Badge>
+    : limited
+      ? recoverAt === undefined ? <Badge tone="fail">{t('quota.limitReached')}</Badge> : null
+      : card.active
+        ? <Badge tone="ok" data-testid="v3-wb-quota-active">{t('acct.active')}</Badge>
+        : stale && !card.staleError && (card.windows.length || card.balance)
+          ? (
+            <span title={t('quota.staleTip')} data-testid="v3-wb-quota-stale">
+              <Badge>{quotaReadAgo(t, card.checkedAt, now, false)}</Badge>
+            </span>
+          )
+          : null
+  const nameLine = (
+    <span className="wb-quota-name" title={tip || undefined}>
+      <span className="wb-quota-name-main">{title}</span>
+      {plan ? <span className="wb-quota-name-plan" data-testid="v3-wb-quota-plan">· {plan}</span> : null}
+    </span>
+  )
+  const recover = recoverAt !== undefined ? (
+    <span className="wb-quota-recover ui-meta-num" data-testid="v3-wb-quota-recover">{t('quota.recoverIn', { t: quotaCountdown(t, recoverAt - now) })}</span>
+  ) : null
   const credits = card.resetCredits
   const shortNames = card.windows.map((window) => quotaWindowName(t, window))
   const names = shortNames.map((name, index) => (shortNames.indexOf(name) === shortNames.lastIndexOf(name) ? name : card.windows[index].label))
@@ -286,21 +320,24 @@ export function QuotaCard({
   const confirmLimits = confirming?.clears?.map((id) => claudeCreditLimitName(t, id)).join('、') || t('quota.credit.limits')
 
   return (
-    <Card as="section" padding="none" className="wb-quota-card" data-active={card.active ? '1' : undefined} data-limited={card.status === 'limited' ? '1' : undefined} data-testid={`v3-wb-quota-card-${card.source}-${card.provider}`}>
+    <Card as="section" padding="none" className="wb-quota-card" data-active={card.active ? '1' : undefined} data-limited={limited ? '1' : undefined} data-folded={folded ? '1' : undefined} data-testid={`v3-wb-quota-card-${card.source}-${card.provider}`}>
       <div className="wb-quota-id">
         {icon ? <img className="wb-quota-group-icon" src={icon} alt="" aria-hidden="true" /> : null}
-        <span className="wb-quota-name" title={tip || undefined}>{title}</span>
-        {card.plan ? <Badge tone="accent" data-testid="v3-wb-quota-plan">{planLabel(card.plan)}</Badge> : null}
-        {card.active ? <Badge tone="ok" data-testid="v3-wb-quota-active">{t('acct.active')}</Badge> : null}
-        {stale && !card.staleError && (card.windows.length || card.balance) ? (
-          <span title={[t('quota.staleTip'), card.staleError ? t('quota.readFailed', { msg: card.staleError }) : ''].filter(Boolean).join(' · ')} data-testid="v3-wb-quota-stale">
-            <Badge>{quotaReadAgo(t, card.checkedAt, now, !!card.staleError)}</Badge>
-          </span>
-        ) : null}
-        {card.status === 'expired' ? <Badge tone="ask">{t('quota.expiredBadge')}</Badge> : null}
-        {card.status === 'limited' ? <Badge tone="fail">{t('quota.limitReached')}</Badge> : null}
+        {foldable ? (
+          <button type="button" className="wb-quota-fold" aria-expanded={!folded} onClick={() => setUnfolded((value) => !value)} data-testid="v3-wb-quota-fold">
+            {nameLine}
+            {recover}
+            <ChevronDown className="wb-quota-fold-icon" size={14} aria-hidden="true" />
+          </button>
+        ) : (
+          <>
+            {nameLine}
+            {recover}
+          </>
+        )}
+        {status}
         {card.switchable && !card.active ? (
-          <Button size="sm" variant="secondary" isDisabled={locked} icon={busy && !confirming ? <Spinner size="xs" /> : undefined} onPress={onSwitch} data-testid="v3-wb-quota-switch">
+          <Button className="wb-quota-switch" size="sm" variant="secondary" isDisabled={locked} icon={busy && !confirming ? <Spinner size="xs" /> : undefined} onPress={onSwitch} data-testid="v3-wb-quota-switch">
             {t('acct.switch')}
           </Button>
         ) : null}
@@ -326,14 +363,14 @@ export function QuotaCard({
       ) : null}
       {card.staleError && card.status !== 'error' ? <p className="wb-quota-error" data-tone="ask" data-testid="v3-wb-quota-stale-error">{[t('quota.readFailed', { msg: card.staleError }), quotaReadAgo(t, card.checkedAt, now, true)].join(' · ')}</p> : null}
 
-      {card.windows.length ? (
+      {card.windows.length && !folded ? (
         <div className="wb-quota-wins">
           {card.windows.map((window, index) => (
             <QuotaMeter key={window.id} window={window} name={names[index]} stale={stale} now={now} t={t} />
           ))}
         </div>
       ) : null}
-      {card.balance ? (
+      {card.balance && card.balance.amount !== null && !folded ? (
         <div className="wb-quota-balance" data-tone={stale ? 'stale' : 'ok'}>
           <span className="wb-quota-win-label">{card.balance.label}</span>
           <span className="wb-quota-balance-value ui-meta-num">{money(card.balance.amount, card.balance.currency)}</span>

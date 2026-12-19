@@ -240,7 +240,7 @@ async function runQuotaCardTests() {
     await writeFile(
       entry,
       `export { QuotaCard } from ${JSON.stringify(posix(resolve(ROOT, 'src/renderer/src/features/workbench/QuotaPane.tsx')))}\n` +
-        `export { quotaResetLine, quotaForecastLine, quotaWindowName } from ${JSON.stringify(posix(resolve(ROOT, 'src/renderer/src/patterns/QuotaWindowRow.tsx')))}\n` +
+        `export { quotaResetLine, quotaForecastLine, quotaWindowName, quotaMeterState } from ${JSON.stringify(posix(resolve(ROOT, 'src/renderer/src/patterns/QuotaWindowRow.tsx')))}\n` +
         `export { I18nProvider } from ${JSON.stringify(posix(resolve(ROOT, 'src/renderer/src/i18n/index.tsx')))}\n`
     )
     const out = join(dir, 'bundle.mjs')
@@ -268,6 +268,32 @@ async function runQuotaCardTests() {
     const zen = renderToStaticMarkup(createElement(mod.I18nProvider, null, createElement(mod.QuotaCard, { card: { ...card, provider: 'opencode', name: 'OpenCode Zen', hint: 'Zen 余额请在 OpenCode Console 查看', windows: [], resetCredits: undefined }, busy: false, locked: false, onSwitch() {}, async onRedeem() {} })))
     ok(zen.includes('OpenCode Zen') && zen.includes('Zen 余额请在 OpenCode Console 查看') && zen.includes('v3-wb-quota-console'), 'Zen 无余额 API 时显示说明和官方控制台入口')
     ok(!zen.includes('v3-wb-quota-card-error') && !zen.includes('wb-quota-balance-value'), 'Zen 不伪造余额、不显示鉴权错误')
+    {
+      const H = 3600_000
+      const D = 24 * H
+      const w = (o) => ({ id: 'w', label: 'w', used: 0, total: 100, durationMs: 7 * D, resetAt: now + 5 * D + 15 * H, ...o })
+      ok(mod.quotaMeterState(w({ used: 49 }), false, now).tone === 'ask', '颜色：用量跑在时间前面（照这速度会提前用完）为黄')
+      ok(mod.quotaMeterState(w({ used: 67, durationMs: 5 * H, resetAt: now + 13 * 60_000 }), false, now).tone === 'ok', '颜色：用量高但快重置、用不完为灰，不再按 70% 一刀切变黄')
+      ok(mod.quotaMeterState(w({ used: 100, exceeded: true }), false, now).tone === 'fail' && mod.quotaMeterState(w({ used: 100, exceeded: true }), false, now).pace === null, '颜色：已用满为红，不再画竖线和箭头')
+      ok(mod.quotaMeterState(w({ used: 80, durationMs: undefined }), false, now).tone === 'ask', '颜色：没有窗口时长时按用量估计')
+      const ahead = mod.quotaMeterState(w({ used: 49 }), false, now)
+      ok(ahead.pace?.pace === 'ahead' && ahead.pace.timeLeftPct > 50, '颜色、竖线、箭头同源：黄色时箭头向上，竖线在已过时间处')
+      const plus = { key: 'p', source: 'yan', provider: 'openai-codex', name: 'ChatGPT', email: 'daniel.lyu63@gmail.com', plan: 'plus', switchable: true, status: 'limited', checkedAt: now, windows: [w({ id: 'primary', label: '5 小时', used: 100, exceeded: true, durationMs: 5 * H, resetAt: now + 2 * H + 8 * 60_000 }), w({ id: 'secondary', label: '本周', used: 64 })] }
+      const team = { ...plus, key: 't', plan: 'team', status: 'ok', active: true, balance: { label: '工作空间额度', amount: null, currency: 'USD' }, windows: [w({ id: 'secondary', used: 26 })] }
+      const render = (c) => renderToStaticMarkup(createElement(mod.I18nProvider, null, createElement(mod.QuotaCard, { card: c, siblings: [plus, team], busy: false, locked: false, onSwitch() {}, async onRedeem() {} })))
+      const folded = render(plus)
+      ok(folded.includes('wb-quota-name-main">daniel.lyu63</span>') && folded.includes('· Plus'), '账号名去掉邮箱域名，套餐写进名字')
+      ok(/2时\d+分后恢复/.test(folded) && folded.includes('aria-expanded="false"') && !folded.includes('v3-wb-quota-win-primary'), '用完的号折叠成一行：名字和恢复时间，进度条收起')
+      ok(!folded.includes('已用完'), '有恢复时间时不再另挂「已用完」徽章')
+      ok(folded.includes('v3-wb-quota-switch') && folded.includes('wb-quota-switch'), '切换按钮仍在（桌面悬停显示，键盘可达，触屏常显）')
+      const active = render(team)
+      ok(active.includes('· Team') && (active.match(/"ui-badge /g) ?? []).length === 1 && active.includes('使用中'), '使用中的号只留一个状态徽章')
+      ok(!active.includes('余额未提供') && !active.includes('工作空间额度'), '没有内容的余额行不显示')
+      ok(active.includes('v3-wb-quota-win-reset') && !active.includes('ui-meter__trailing'), '重置倒计时移出进度条')
+      const twin = { ...plus, key: 'o', email: 'daniel.lyu63@outlook.com' }
+      const clash = renderToStaticMarkup(createElement(mod.I18nProvider, null, createElement(mod.QuotaCard, { card: plus, siblings: [plus, twin], busy: false, locked: false, onSwitch() {}, async onRedeem() {} })))
+      ok(clash.includes('wb-quota-name-main">daniel.lyu63@gmail.com</span>'), '不同邮箱前缀相同时保留完整邮箱')
+    }
     console.log(`\nv3-quota-card: ${checks} checks passed`)
   } finally {
     await rm(dir, { recursive: true, force: true })

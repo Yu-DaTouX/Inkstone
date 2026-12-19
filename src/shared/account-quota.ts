@@ -1,5 +1,5 @@
 import type { QuotaWindow } from './ipc'
-import { WINDOW_DURATION } from './quota-forecast'
+import { WINDOW_DURATION, windowUsedPct } from './quota-forecast'
 import { pick } from './ui-lang'
 
 export type AccountQuotaSource = 'yan' | 'codex-cli' | 'claude-code' | 'gemini-cli'
@@ -72,6 +72,42 @@ export const CLAUDE_OAUTH_HEADERS: Readonly<Record<string, string>> = {
 
 export function accountCardTitle(card: Pick<AccountQuotaCard, 'label' | 'email' | 'name'>): string {
   return card.label || card.email || card.name
+}
+
+const emailLocal = (email: string): string => email.split('@')[0] || email
+
+// 去掉邮箱域名；同组里另有不同邮箱的同名前缀时保留完整邮箱，免得两个号看起来一样
+export function accountCardShortName(card: Pick<AccountQuotaCard, 'label' | 'email' | 'name'>, siblings: readonly Pick<AccountQuotaCard, 'email'>[] = []): string {
+  if (card.label) return card.label
+  if (!card.email) return card.name
+  const local = emailLocal(card.email).toLowerCase()
+  const clash = siblings.some((other) => other.email && other.email.toLowerCase() !== card.email!.toLowerCase() && emailLocal(other.email).toLowerCase() === local)
+  return clash ? card.email : emailLocal(card.email)
+}
+
+export function accountPlanLabel(plan?: string): string {
+  if (!plan) return ''
+  return plan
+    .trim()
+    .replace(/[_-]+/g, ' ')
+    .replace(/([a-z])(\d)/gi, '$1 $2')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => (/^\d+x$/i.test(word) ? word.toLowerCase() : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()))
+    .join(' ')
+}
+
+// 卡片固定顺序：使用中、还能用、已用完；同档保持原顺序
+export function orderAccountCardsByState<T extends Pick<AccountQuotaCard, 'active' | 'status'>>(cards: readonly T[]): T[] {
+  const rank = (card: T): number => (card.active ? 0 : card.status === 'limited' ? 2 : 1)
+  return cards.map((card, index) => ({ card, index })).sort((a, b) => rank(a.card) - rank(b.card) || a.index - b.index).map((entry) => entry.card)
+}
+
+// 已用完的号要等所有满额窗口都重置才能再用，取其中最晚的重置时间
+export function accountRecoverAt(card: Pick<AccountQuotaCard, 'windows'>, now: number): number | undefined {
+  const blocking = card.windows.filter((window) => !window.informational && (window.exceeded || (windowUsedPct(window) ?? 0) >= 100))
+  if (!blocking.length || blocking.some((window) => window.resetAt === undefined || window.resetAt <= now)) return undefined
+  return Math.max(...blocking.map((window) => window.resetAt!))
 }
 
 function obj(v: unknown): Record<string, unknown> | undefined {

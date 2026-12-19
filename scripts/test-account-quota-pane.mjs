@@ -340,6 +340,13 @@ export async function runAccountQuotaPaneTests(ok) {
     check(none.length === 1 && none[0].provider === 'deepseek', '选择器：没有对应卡时不新建卡、顺序不变')
     check(shared.orderAccountCardsForProvider([d, ccCard()], '').map((c) => c.provider).join(',') === 'deepseek,commandcode', '选择器：没有当前 provider 时顺序不变')
     check(shared.orderAccountCardsForProvider([d, ccCard()], 'COMMANDCODE')[0].provider === 'commandcode', '选择器：provider 大小写不敏感')
+    const states = shared.orderAccountCardsByState([{ key: 'a', status: 'limited' }, { key: 'b', status: 'ok' }, { key: 'c', status: 'ok', active: true }, { key: 'd', status: 'error' }])
+    check(states.map((c) => c.key).join('') === 'cbda', '额度页排序：使用中、还能用、已用完，同档保持原顺序')
+    check(shared.accountPlanLabel('plus') === 'Plus' && shared.accountPlanLabel('max_20x') === 'Max 20x' && shared.accountPlanLabel('max5x') === 'Max 5x', '套餐名统一首字母大写')
+    check(shared.accountCardShortName({ name: 'ChatGPT', email: 'me@gmail.com' }, []) === 'me' && shared.accountCardShortName({ name: 'C', label: '主号', email: 'me@gmail.com' }) === '主号', '账号名去掉邮箱域名，自定义名优先')
+    const later = Date.now() + 7_200_000
+    check(shared.accountRecoverAt({ windows: [{ id: 'a', label: '', used: 100, total: 100, exceeded: true, resetAt: later - 60_000 }, { id: 'b', label: '', used: 100, total: 100, resetAt: later }, { id: 'c', label: '', used: 40, total: 100, resetAt: later + 99 }] }, Date.now()) === later, '恢复时间取所有满额窗口里最晚的重置')
+    check(shared.accountRecoverAt({ windows: [{ id: 'a', label: '', used: 100, total: 100, exceeded: true }] }, Date.now()) === undefined, '满额窗口没有重置时间时不编造恢复时间')
     check(!shared.orderAccountCardsForProvider([d], 'unsupported').some((c) => c.provider === 'unsupported'), '选择器：未知 / 不支持的 provider 不伪造卡')
   }
 
