@@ -17,6 +17,7 @@ export type T3SurfaceKind =
   | "trace"
   | "quota"
   | "subagent"
+  | "workflow"
   | "terminalTab"
   | "watch"
   | "remote";

@@ -36,6 +36,7 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'session-title-instructions', section: 'session', zh: '会话标题要求', en: 'Session title instructions', keywords: ['标题', '命名', '自动标题', '起名', 'title', 'naming', 'rename'] },
   { id: 'session-user-address-enabled', section: 'session', zh: '让助手使用称呼', en: 'Let the assistant use your name', keywords: ['模型称呼', '称呼开关', 'address', 'personalization'] },
   { id: 'login-startup', section: 'about', zh: '开机自启', en: 'Launch at login', keywords: ['开机', '启动', '自动启动', '登录', 'startup', 'autostart', 'sign in'] },
+  { id: 'close-action', section: 'about', zh: '关闭窗口时', en: 'When closing the window', keywords: ['关闭', '托盘', '退出', '隐藏', '最小化', 'close', 'tray', 'quit', 'minimize'] },
   { id: 'session-keep-awake', section: 'session', zh: '运行时保持唤醒', en: 'Keep awake while running', keywords: ['保持唤醒', '睡眠', '休眠', 'sleep', 'awake'] },
   { id: 'session-keep-awake-battery', section: 'session', zh: '用电池时也保持唤醒', en: 'Also on battery', keywords: ['电池', '笔记本', 'battery'] },
   { id: 'session-auto-archive', section: 'session', zh: '自动归档闲置会话', en: 'Auto-archive idle sessions', keywords: ['归档', '闲置', 'archive'] },

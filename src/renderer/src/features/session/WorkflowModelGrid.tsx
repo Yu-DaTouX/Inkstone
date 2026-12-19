@@ -4,8 +4,9 @@ import { cancelClockFrame, requestClockFrame } from '../../lib/frame-clock'
 import { prefersReducedMotion, subscribeReducedMotion } from '../../lib/reduced-motion'
 import { canvasColor, canvasDark, subscribeCanvasTheme, subscribePixelRatio } from '../../lib/canvas-colors'
 import tokens from '../../design/tokens.json'
-import { modelCellCounts, modelThroughput, type WorkflowModelCall, type WorkflowModelStats } from '../../../../shared/workflows'
-import { Button, Notice } from '../../ui'
+import { WORKFLOW_LIMITS, modelCellCounts, modelThroughput, type WorkflowModelCall, type WorkflowModelStats } from '../../../../shared/workflows'
+import { formatWorkflowCost, formatWorkflowTime, readableLatest } from './workflow-format'
+import { openWorkflowPane } from './workflow-actions'
 import { MODEL_GRID_FRAME_MS, modelGridBreath, modelGridCellAt, modelGridGeometry, type ModelGridGeometry } from './model-grid-layout'
 
 interface GridPalette {
@@ -76,17 +77,6 @@ function paintGrid(canvas: HTMLCanvasElement, cells: string, g: ModelGridGeometr
   ctx.globalAlpha = 1
 }
 
-function formatTime(t: T, ms: number): string {
-  const seconds = Math.max(0, ms / 1000)
-  if (seconds < 60) return t('wf.grid.sec', { s: seconds < 10 ? seconds.toFixed(1) : String(Math.round(seconds)) })
-  const whole = Math.round(seconds)
-  return t('wf.grid.minSec', { m: Math.floor(whole / 60), s: whole % 60 })
-}
-
-function formatCost(cost: number): string {
-  return cost < 0.01 ? '<$0.01' : `$${cost.toFixed(2)}`
-}
-
 function useModelCall(runId: string, index: number, code: string | undefined): WorkflowModelCall | null {
   const [call, setCall] = useState<WorkflowModelCall | null>(null)
   useEffect(() => {
@@ -107,15 +97,15 @@ function useModelCall(runId: string, index: number, code: string | undefined): W
 }
 
 function cellState(t: T, code: string | undefined, call: WorkflowModelCall | null, now: number): string {
-  if (code === 'r') return call?.startedAt ? t('wf.grid.runningFor', { time: formatTime(t, now - call.startedAt) }) : t('wf.grid.running')
-  if (code === 'd') return call?.startedAt && call.endedAt ? `${t('wf.grid.done')} · ${t('wf.grid.took', { time: formatTime(t, call.endedAt - call.startedAt) })}` : t('wf.grid.done')
+  if (code === 'r') return call?.startedAt ? t('wf.grid.runningFor', { time: formatWorkflowTime(t, now - call.startedAt) }) : t('wf.grid.running')
+  if (code === 'd') return call?.startedAt && call.endedAt ? `${t('wf.grid.done')} · ${t('wf.grid.took', { time: formatWorkflowTime(t, call.endedAt - call.startedAt) })}` : t('wf.grid.done')
   if (code === 'c') return `${t('wf.grid.done')} · ${t('wf.grid.cached')}`
   if (code === 'f') return t('wf.grid.failedHint')
   if (code === 's') return t('wf.grid.stoppedHint')
   return t('wf.grid.queuedHint')
 }
 
-export function WorkflowModelGrid({ runId, models, live, running, open }: { runId: string; models: WorkflowModelStats; live: boolean; running: boolean; open: boolean }): JSX.Element | null {
+export function WorkflowModelGrid({ runId, name, models, live, running }: { runId: string; name: string; models: WorkflowModelStats; live: boolean; running: boolean }): JSX.Element | null {
   const t = useT()
   const cells = models.cells ?? ''
   const count = cells.length
@@ -127,7 +117,6 @@ export function WorkflowModelGrid({ runId, models, live, running, open }: { runI
   const [reduced, setReduced] = useState(prefersReducedMotion)
   const [visible, setVisible] = useState(true)
   const [hover, setHover] = useState(-1)
-  const [pinned, setPinned] = useState(-1)
   const geometry = useMemo(() => modelGridGeometry(count, width || 320), [count, width])
   const counts = useMemo(() => modelCellCounts(cells), [cells])
   const colors = useMemo(() => {
@@ -135,7 +124,6 @@ export function WorkflowModelGrid({ runId, models, live, running, open }: { runI
     return palette(canvasRef.current)
   }, [appearance])
   const hoverCall = useModelCall(runId, hover, hover >= 0 ? cells[hover] : undefined)
-  const pinnedCall = useModelCall(runId, pinned, pinned >= 0 ? cells[pinned] : undefined)
 
   useLayoutEffect(() => {
     const wrap = wrapRef.current
@@ -194,9 +182,6 @@ export function WorkflowModelGrid({ runId, models, live, running, open }: { runI
     }
   }, [cells, count, geometry, colors, animate, visible])
 
-  useEffect(() => {
-    if (pinned >= count) setPinned(-1)
-  }, [pinned, count])
 
   if (!count) return null
 
@@ -208,13 +193,12 @@ export function WorkflowModelGrid({ runId, models, live, running, open }: { runI
   const pace = running ? modelThroughput(models, now) : { perMinute: 0, etaMs: null }
   const rate = [
     pace.perMinute > 0 ? t('wf.grid.rate', { n: pace.perMinute < 10 ? pace.perMinute.toFixed(1) : String(Math.round(pace.perMinute)) }) : null,
-    pace.etaMs !== null ? t('wf.grid.eta', { time: formatTime(t, pace.etaMs) }) : null,
-    models.cost ? t('wf.grid.cost', { cost: formatCost(models.cost) }) : null
+    pace.etaMs !== null ? t('wf.grid.eta', { time: formatWorkflowTime(t, pace.etaMs) }) : null,
+    models.cost ? t('wf.grid.cost', { cost: formatWorkflowCost(models.cost) }) : null
   ].filter((part): part is string => !!part)
   const failures = models.failures ?? []
   const knownLabel = (index: number): string | undefined => failures.find((item) => item.index === index)?.label ?? (models.latest?.index === index ? models.latest.label : undefined)
   const nameOf = (index: number, label?: string): string => label || knownLabel(index) || t('wf.grid.cell', { n: index + 1 })
-  const pinnedError = pinned >= 0 ? pinnedCall?.error ?? failures.find((item) => item.index === pinned)?.error ?? '' : ''
   const legend: [string, string, number][] = [
     ['queued', t('wf.grid.queued'), counts.queued],
     ['running', t('wf.grid.running'), counts.running],
@@ -228,7 +212,7 @@ export function WorkflowModelGrid({ runId, models, live, running, open }: { runI
   if (hover >= 0) {
     probe = <><span className="v3-wf-mgrid-name">{nameOf(hover, hoverCall?.label)}</span><span className="v3-wf-mgrid-text">{cellState(t, cells[hover], hoverCall, now)}</span></>
   } else if (models.latest) {
-    probe = <><span className="v3-wf-mgrid-name">{nameOf(models.latest.index, models.latest.label)}</span><span className="v3-wf-mgrid-text">{models.latest.text}</span></>
+    probe = <><span className="v3-wf-mgrid-name">{nameOf(models.latest.index, models.latest.label)}</span><span className="v3-wf-mgrid-text">{readableLatest(models.latest.text, WORKFLOW_LIMITS.modelLatestChars)}</span></>
   } else if (live) {
     probe = <span className="v3-wf-mgrid-text">{t('wf.grid.waiting')}</span>
   }
@@ -254,7 +238,7 @@ export function WorkflowModelGrid({ runId, models, live, running, open }: { runI
           data-testid="v3-workflow-model-canvas"
           data-cols={geometry.cols}
           data-step={geometry.size + geometry.gap}
-          data-pointer={hover >= 0 && cells[hover] === 'f' ? 'failed' : undefined}
+          data-pointer={hover >= 0 ? 'call' : undefined}
           style={{ width: geometry.cols * (geometry.size + geometry.gap) - geometry.gap, height: geometry.height }}
           onPointerMove={(event) => {
             const index = indexAt(event)
@@ -263,39 +247,11 @@ export function WorkflowModelGrid({ runId, models, live, running, open }: { runI
           onPointerLeave={() => setHover(-1)}
           onClick={(event) => {
             const index = indexAt(event)
-            setPinned(index >= 0 && cells[index] === 'f' ? index : -1)
+            if (index >= 0) openWorkflowPane(runId, name, index)
           }}
         />
       </div>
       {probe ? <p className="v3-wf-mgrid-probe" data-testid="v3-workflow-model-probe">{probe}</p> : null}
-      {pinned >= 0 ? (
-        <Notice
-          tone="fail"
-          compact
-          icon={false}
-          role="group"
-          aria-label={t('wf.grid.errorOf', { cell: nameOf(pinned, pinnedCall?.label) })}
-          title={t('wf.grid.errorOf', { cell: nameOf(pinned, pinnedCall?.label) })}
-          action={<Button size="xs" variant="ghost" onPress={() => setPinned(-1)}>{t('wf.grid.close')}</Button>}
-          data-testid="v3-workflow-model-error"
-        >
-          <pre className="v3-wf-mgrid-error-text">{pinnedError}</pre>
-        </Notice>
-      ) : null}
-      {open && failures.length ? (
-        <section className="v3-wf-mgrid-failures" tabIndex={0} aria-label={t('wf.grid.failures')} data-testid="v3-workflow-model-failures">
-          <h4 className="v3-wf-mgrid-failures-title">{`${t('wf.grid.failures')} · ${counts.failed}`}</h4>
-          <ol className="v3-wf-mgrid-failure-list">
-            {failures.map((item) => (
-              <li key={item.index} className="v3-wf-mgrid-failure">
-                <span className="v3-wf-mgrid-name">{nameOf(item.index, item.label)}</span>
-                <pre className="v3-wf-mgrid-error-text">{item.error}</pre>
-              </li>
-            ))}
-          </ol>
-          {counts.failed > failures.length ? <p className="v3-wf-mgrid-more">{t('wf.grid.failuresMore', { n: failures.length, total: counts.failed })}</p> : null}
-        </section>
-      ) : null}
     </section>
   )
 }
