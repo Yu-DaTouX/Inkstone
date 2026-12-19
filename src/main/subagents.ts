@@ -1285,7 +1285,8 @@ export class SubagentController {
     sessionFile?: string,
     fork?: SubagentForkSource,
     antigravitySessionId?: string,
-    relocateSession?: boolean
+    relocateSession?: boolean,
+    grantWriteTools?: boolean
   ): Promise<SubagentRpc> {
     if (model?.startsWith(`${ANTIGRAVITY_PROVIDER}/`)) {
       // 续接时 antigravitySessionId 是子代理自己的会话，fork 来源只剩旁问等标记，不能再按「非 Antigravity 来源」拒绝
@@ -1310,7 +1311,7 @@ export class SubagentController {
     if (fork) return this.createForkRpc(ctx, protocolEnv, id, fork, sessionFile)
     let version: string | undefined
     try { const probe = resolvePi({ override: ctx.piBin }); if (probe.home) version = JSON.parse(readFileSync(join(probe.home, 'package.json'), 'utf8')).version } catch { }
-    const baseArgs = subagentPiArgs({ sessionDir: join(ctx.archiveDir ?? join(YAN_DIR, 'subagents'), 'sessions', id), sessionFile, relocateSession, native: nativePiToolsSupported(version), readOnly: isolation === 'controlled-cwd', model: model ?? process.env.YAN_TEST_MODEL, systemPrompt: ctx.appendSystemPrompt, extensions: ctx.extensions, readOnlyExtension: ctx.readOnlyExtension, thinkingLevel: ctx.thinkingLevel, mcp: ctx.mcp })
+    const baseArgs = subagentPiArgs({ sessionDir: join(ctx.archiveDir ?? join(YAN_DIR, 'subagents'), 'sessions', id), sessionFile, relocateSession, native: nativePiToolsSupported(version), readOnly: isolation === 'controlled-cwd', model: model ?? process.env.YAN_TEST_MODEL, systemPrompt: ctx.appendSystemPrompt, extensions: ctx.extensions, readOnlyExtension: ctx.readOnlyExtension, thinkingLevel: ctx.thinkingLevel, mcp: ctx.mcp, grantWriteTools })
     const skip = ctx.extensionSkip
     const args = skip && !baseArgs.includes('--no-extensions')
       ? reapplyPiExtensionSkip({ args: baseArgs, skip: skip.skip, resolved: await (ctx.resolveExtensions ?? resolvePiExtensions)({ cwd, piBin: ctx.piBin }), sourceCwd: skip.cwd, targetCwd: cwd })
@@ -1714,7 +1715,7 @@ export class SubagentController {
         brief = previous?.brief ?? resumeBrief(snapshot)
         const relocate = !!sessionFile && !forkSource && sessionNeedsRelocation(sessionFile, workspace.cwd)
         protocolEnv = await providerEnv(ctx, forkSource)
-        rpc = await this.createRpc(ctx, protocolEnv, workspace.cwd, nextModel, workspace.isolation, id, sessionFile, forkSource, antigravitySessionId, relocate)
+        rpc = await this.createRpc(ctx, protocolEnv, workspace.cwd, nextModel, workspace.isolation, id, sessionFile, forkSource, antigravitySessionId, relocate, switched)
       } catch (error) {
         if (switched || rebased) await cleanupWorkspace(workspace)
         return { ok: false, error: error instanceof Error ? error.message : String(error) }

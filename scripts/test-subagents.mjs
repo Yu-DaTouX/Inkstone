@@ -197,11 +197,15 @@ export async function runSubagentControllerTests(ok, SubagentController) {
       const shared = await ctrl.send(id, '按结论修改', 'steer', { ...own, isolation: 'shared-cwd' })
       const relaunched = factory.created.at(-1)
       ok(shared.ok && shared.delivery === 'resumed' && ctrl.get(id).isolation === 'shared-cwd', '可写续接：结束后切换成同目录可写', JSON.stringify(shared))
-      ok(!relaunched.args.includes('--tools') && relaunched.args.includes('--session') && !relaunched.args.includes('--fork'), '可写续接：用原会话以完整工具重新拉起 pi（目录不变不复制会话）', JSON.stringify(relaunched.args))
+      ok(relaunched.args.includes('--session') && !relaunched.args.includes('--fork'), '可写续接：用原会话重新拉起 pi（目录不变不复制会话）', JSON.stringify(relaunched.args))
+      ok(relaunched.args[relaunched.args.indexOf('--tools') + 1] === '+read,+bash,+edit,+write', '可写续接：pi 会沿用会话里记录的只读工具集，需用 +name 补回写工具', JSON.stringify(relaunched.args))
       ok(prompts.at(-1).payload.message.includes('切换为可写') && prompts.at(-1).payload.message.endsWith('按结论修改'), '可写续接：续接消息告知已可修改', prompts.at(-1).payload.message)
       ok(await finish(id), '可写续接：切换后正常结束')
       const again = await ctrl.send(id, '再切一次', 'steer', { ...own, isolation: 'worktree' })
       ok(!again.ok && again.error.includes('只有只读'), '可写续接：已可写的子代理不再切换', again.error)
+      const plain = await ctrl.send(id, '接着改', 'steer', own)
+      ok(plain.ok && !factory.created.at(-1).args.includes('--tools'), '可写续接：之后的普通续接按会话记录恢复工具，不再加 --tools', JSON.stringify(factory.created.at(-1).args))
+      ok(await finish(id), '可写续接：普通续接正常结束')
 
       const second = await ctrl.start('另一个只读', undefined, 'controlled-cwd')
       ok(await finish(second.run.id), '可写续接：第二个只读子代理结束')
@@ -212,6 +216,7 @@ export async function runSubagentControllerTests(ok, SubagentController) {
       ok(prompts.at(-1).payload.message.includes('worktree') && factory.created.at(-1).cwd === join(archive, 'wt'), '可写续接：pi 在 worktree 里启动并告知从 HEAD 开始', prompts.at(-1).payload.message)
       const treeArgs = factory.created.at(-1).args
       ok(treeArgs[treeArgs.indexOf('--fork') + 1] === join(archive, 'sessions', second.run.id, 'a.jsonl') && !treeArgs.includes('--session'), '可写续接：换到 worktree 时用 --fork 把会话复制到新目录（pi 按会话头 cwd 运行）', JSON.stringify(treeArgs))
+      ok(treeArgs[treeArgs.indexOf('--tools') + 1] === '+read,+bash,+edit,+write', '可写续接：换到 worktree 时同样补回写工具', JSON.stringify(treeArgs))
     } finally {
       await ctrl.stopAll()
       await rm(archive, { recursive: true, force: true })
