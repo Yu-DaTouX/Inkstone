@@ -3,6 +3,8 @@ export const CLIENT_ID = 'app_EMoamEEZ73f0CkXaXp7hrann'
 export const TOKEN_URL = 'https://auth.openai.com/oauth/token'
 const JWT_CLAIM_PATH = 'https://api.openai.com/auth'
 
+export type TokenFetch = (input: string, init: RequestInit) => Promise<Response>
+
 export interface CodexOAuthCredential {
   type: 'oauth'
   access: string
@@ -34,8 +36,8 @@ export function isCodexCredential(v: unknown): v is CodexOAuthCredential {
   return !!c && c.type === 'oauth' && typeof c.access === 'string' && typeof c.refresh === 'string' && typeof c.accountId === 'string'
 }
 
-export async function refreshCodexCredential(refresh: string, storedAccountId?: string): Promise<CodexOAuthCredential> {
-  const res = await fetch(TOKEN_URL, {
+export async function refreshCodexCredential(refresh: string, storedAccountId?: string, request: TokenFetch = fetch): Promise<CodexOAuthCredential> {
+  const res = await request(TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh, client_id: CLIENT_ID }),
