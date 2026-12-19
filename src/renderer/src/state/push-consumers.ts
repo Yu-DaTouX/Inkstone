@@ -77,6 +77,9 @@ export function consumeShellPush(m: MainPush, s: Store, ctx: PushContext): boole
     case 'win-state':
       set({ maximized: m.payload.maximized, alwaysOnTop: m.payload.alwaysOnTop })
       break
+    case 'fast-mode':
+      if (s.settings) set({ settings: { ...s.settings, fastMode: m.payload.fastMode } })
+      break
     case 'ui-scale':
       set({
         zoom: m.payload,

@@ -40,7 +40,13 @@ export interface RemoteImageInput {
   data: string
 }
 
+export interface RemoteSpeed {
+  value: import('./fast-mode').SpeedMode
+  ultrafastSupported: boolean
+}
+
 export interface RemoteModel {
+  ultrafastSupported?: boolean
   id: string
   provider: string
   name: string
@@ -394,6 +400,7 @@ export interface RemoteActionArgs {
   'session.select': SessionArgs
   'session.send': SessionArgs & { taskId?: string; text: string; images?: RemoteImageInput[]; mode?: 'steer' | 'followUp' }
   'session.model': SessionArgs & { provider: string; modelId: string }
+  'session.speed': SessionArgs & { provider: string; modelId: string; speed: RemoteSpeed['value'] }
   'session.thinking': SessionArgs & { level: string }
   'session.flags': SessionArgs & { pinned?: boolean; archived?: boolean }
   'session.delete': SessionArgs & { confirm: true }

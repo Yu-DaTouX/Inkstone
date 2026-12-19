@@ -3063,6 +3063,7 @@ const sessionHost: SessionHost = {
 
 configureRemoteHost({
   ...sessionHost,
+  saveFastMode: async (fastMode) => { await patchSettings({ fastMode }) },
   approvals,
   win: () => win,
   remoteAccess: () => remoteAccess

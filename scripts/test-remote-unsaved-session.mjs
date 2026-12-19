@@ -26,7 +26,9 @@ try {
 
   const sent = []
   const selections = []
+  const speeds = []
   const agent = {
+    setProviderConfig: async ({ fastMode }) => { speeds.push(fastMode); return { ok: true } },
     getState: () => ({ sessionId: 'pending-2', cwd: 'C:\\work\\fresh', model: { provider: 'p', id: 'm', name: 'M', input: ['text'] } }),
     noteUserMessage: () => () => {},
     send: async (text) => {
@@ -55,6 +57,9 @@ try {
   }
 
   const registry = {
+    agents: () => [agent],
+    admitExecute: () => ({ ok: true }),
+    releaseExecute: () => {},
     blocksConcurrentRun: () => false,
     statuses: () => [unsaved],
     select: async (target) => {
@@ -68,6 +73,7 @@ try {
 
   let worktreeFails = false
   host.configureRemoteHost({
+    saveFastMode: async mode => { speeds.push(['saved', mode]) },
     win: () => null,
     remoteAccess: () => null,
     runners: () => registry,
@@ -103,6 +109,33 @@ try {
   assert.equal(models.data.models[0].id, 'm', '模型列表来自该会话的运行实例')
   assert.deepEqual(models.data.models.map((model) => model.id), ['m', 'f'], '电脑端隐藏的模型不发给手机，正在用的除外')
   assert.deepEqual(models.data.favorites, [{ provider: 'p', id: 'f' }], '收藏随模型列表同步，只留仍可选的模型')
+
+  const originalState = agent.getState
+  const model = { provider: 'openai-codex', id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra' }
+  const speed = (speed, modelId = model.id) => host.executeRemoteCommand({
+    action: 'speed', sessionId: 'pending-2', provider: model.provider, modelId, speed
+  })
+  assert.equal(models.data.speed, null)
+  assert.equal((await speed('fast')).status, 409)
+  agent.getState = () => ({ ...originalState(), model })
+  assert.deepEqual((await host.remoteModels('pending-2')).data.speed, { value: 'standard', ultrafastSupported: false })
+  assert.equal((await speed('fast', 'stale')).status, 409)
+  assert.equal((await speed('ultrafast')).status, 409)
+  assert.deepEqual(speeds, [])
+  model.ultrafastSupported = true
+  for (const [value, mode] of [['fast', true], ['ultrafast', 'ultrafast'], ['standard', false]]) {
+    assert.equal((await speed(value)).ok, true)
+    assert.deepEqual(speeds.splice(0), [mode, ['saved', mode]])
+  }
+  const updateSpeed = agent.setProviderConfig
+  agent.setProviderConfig = async () => ({ ok: false, error: 'RPC rejected' })
+  assert.equal((await speed('fast')).status, 409)
+  assert.deepEqual(speeds, [], '运行时拒绝时不应保存')
+  agent.setProviderConfig = updateSpeed
+  const inflight = speed('fast')
+  assert.equal((await speed('standard')).status, 409, '不同的速度请求不能交错写入')
+  assert.equal((await inflight).ok, true)
+  agent.getState = originalState
 
   const history = await host.remoteHistory('pending-2', 10)
   assert.equal(history.ok, true, '未落盘的新会话历史返回空页，手机端可直接打开')

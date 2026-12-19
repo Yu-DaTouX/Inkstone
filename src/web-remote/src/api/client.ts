@@ -14,6 +14,7 @@ import {
   type RemoteInsight,
   type RemoteJob,
   type RemoteModel,
+  type RemoteSpeed,
   type RemotePairResponse,
   type RemotePendingQuestion,
   type RemoteQueue,
@@ -370,12 +371,16 @@ export class RemoteClient {
     return this.call('session.compact', { sessionId }, { key: idempotencyKey(), timeoutMs: 45_000 })
   }
 
-  models(sessionId: string): Promise<{ models: RemoteModel[]; current: RemoteModel | null; thinking?: { level: string; levels: string[] } | null; pending?: boolean; favorites?: Array<{ provider: string; id: string }> }> {
+  models(sessionId: string): Promise<{ speed?: RemoteSpeed | null; models: RemoteModel[]; current: RemoteModel | null; thinking?: { level: string; levels: string[] } | null; pending?: boolean; favorites?: Array<{ provider: string; id: string }> }> {
     return this.call('session.models', { sessionId })
   }
 
   async setModel(sessionId: string, model: RemoteModel): Promise<RemoteModel> {
     return (await this.call<{ current: RemoteModel }>('session.model', { sessionId, provider: model.provider, modelId: model.id }, { key: idempotencyKey() })).current
+  }
+
+  async setSpeed(sessionId: string, model: RemoteModel, speed: RemoteSpeed['value']): Promise<void> {
+    await this.call('session.speed', { sessionId, provider: model.provider, modelId: model.id, speed }, { key: idempotencyKey() })
   }
 
   async setThinking(sessionId: string, level: string): Promise<string> {

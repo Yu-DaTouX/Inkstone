@@ -93,7 +93,9 @@ try {
 
   const act = (action, device, body = {}, headers = {}) => call('POST', callPath(action), device, body, headers)
   const approvalBody = { sessionId: 's', runId: 'r1', digest: 'a'.repeat(64), confirmed: true }
+  const speed = { sessionId: 's', provider: 'openai-codex', modelId: 'gpt-6.3-astra', speed: 'fast' }
   const routes = [
+    ['POST', callPath('session.speed'), speed],
     ['POST', callPath('info')], ['POST', callPath('status')], ['POST', callPath('sessions')], ['POST', callPath('search'), { q: 'a' }],
     ['POST', callPath('session.insight'), { sessionId: 's' }], ['POST', callPath('session.branches'), { sessionId: 's' }], ['GET', '/remote/v1/sessions/s/images/m/0'],
     ['GET', '/remote/v1/sessions/s/artifacts/a'], ['GET', '/remote/v1/events'],
@@ -172,6 +174,10 @@ try {
   const aborted = await act('run.abort', phone, { runId: 'r1' })
   assert.ok(!/C:\\|private/.test(aborted.text), `错误里的路径被抹掉：${aborted.text}`)
 
+  const speedKey = { 'idempotency-key': 'key-speed-0001' }
+  assert.equal((await act('session.speed', phone, { ...speed, speed: 'turbo' }, speedKey)).status, 400)
+  assert.equal((await act('session.speed', phone, speed, speedKey)).status, 200)
+  assert.equal((await act('session.speed', phone, { ...speed, speed: 'standard' }, speedKey)).status, 409)
   const first = await act('session.model', phone, { sessionId: 's', provider: 'p', modelId: 'm1' }, { 'idempotency-key': 'key-model-0001' })
   assert.equal(first.status, 200)
   const swapped = await act('session.model', phone, { sessionId: 's', provider: 'p', modelId: 'm2' }, { 'idempotency-key': 'key-model-0001' })

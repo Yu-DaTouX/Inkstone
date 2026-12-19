@@ -34,6 +34,7 @@ export type RemoteCommand =
   | { action: 'new'; projectId?: string; worktree?: boolean }
   | { action: 'send'; sessionId: string; taskId?: string; text: string; images?: RemoteImageInput[]; mode?: 'steer' | 'followUp' }
   | { action: 'model'; sessionId: string; provider: string; modelId: string }
+  | ({ action: 'speed' } & import('../shared/remote-protocol').RemoteActionArgs['session.speed'])
   | { action: 'thinking'; sessionId: string; level: string }
   | { action: 'abort'; runId: string; taskId?: string }
   | { action: 'rename'; sessionId: string; name: string }

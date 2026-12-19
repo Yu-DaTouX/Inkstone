@@ -11,6 +11,7 @@ import type { ApprovalBroker } from './approval-broker'
 import { localizeImage } from './image-store'
 import { cachedTitles, manualTitles, setManualTitle } from './title'
 import { getSettings } from './settings'
+import { activeSpeed, fastModeSupported, type FastMode } from '../shared/fast-mode'
 import { autoCompactAt, DEFAULT_AUTO_COMPACT_TOKENS } from '../shared/context-limits'
 import { modelKey } from '../shared/model-selection'
 import { listSessions } from './sessions'
@@ -44,12 +45,14 @@ import type { SessionHost } from './session-host'
 import type { AgentController } from './agent'
 
 export interface RemoteHost extends SessionHost {
+  saveFastMode(mode: FastMode): Promise<void>
   win(): BrowserWindow | null
   remoteAccess(): RemoteAccess | null
   approvals?: Pick<ApprovalBroker, 'list' | 'answer'>
 }
 
 let host: RemoteHost
+let changingSpeed = false
 
 const REMOTE_SESSIONS_TTL_MS = 2000
 let sessionsCache: { at: number; limit: number; list: SessionSummary[] } | null = null
@@ -721,7 +724,9 @@ export async function remoteModels(sessionId: string): Promise<RemoteOperationRe
   const models = all.filter((model) => !hidden.has(modelKey(model)) || (current && modelKey(current) === modelKey(model)))
   const offered = new Set(models.map(modelKey))
   const favorites = (settings.modelFavorites ?? []).filter((choice) => offered.has(modelKey(choice))).map(({ provider, id }) => ({ provider, id }))
-  return { ok: true, data: { pending, favorites, models: models.map(({ id, provider, name, input }) => ({ id, provider, name, input })), current: current ? { id: current.id, provider: current.provider, name: current.name, input: current.input } : null, thinking } }
+  const ultrafastSupported = current?.ultrafastSupported === true
+  const speed = fastModeSupported(current) ? { value: activeSpeed(settings.fastMode, ultrafastSupported), ultrafastSupported } : null
+  return { ok: true, data: { pending, speed, favorites, models: models.map(({ id, provider, name, input }) => ({ id, provider, name, input })), current: current ? { id: current.id, provider: current.provider, name: current.name, input: current.input, ultrafastSupported: current.ultrafastSupported } : null, thinking } }
 }
 
 function sessionBusy(sessionId: string): boolean {
@@ -754,6 +759,38 @@ export async function executeRemoteCommand(command: RemoteCommand): Promise<Remo
       host.pushRunners()
       return result.ok ? { ok: true, data: { current: { id: model.id, provider: model.provider, name: model.name, input: model.input }, pending: !!agent.getState()?.pendingModelChange } } : { ok: false, status: 409, error: result.error }
     }, !sessionBusy(command.sessionId))
+  }
+
+  if (command.action === 'speed') {
+    // 速度是全局设置，不同会话的运行锁不会互斥。
+    if (changingSpeed) return { ok: false, status: 409, error: pick('正在切换速度，请稍后重试', 'Speed change in progress. Retry shortly') }
+    changingSpeed = true
+    try {
+      return await withRemoteSession(command.sessionId, async (agent, _runId, _summary, _generation, current) => {
+        const matches = () => {
+          const model = agent.getState()?.model
+          return current() && model?.provider === command.provider && model.id === command.modelId &&
+            fastModeSupported(model) && (command.speed !== 'ultrafast' || model.ultrafastSupported === true)
+        }
+        if (!matches()) return { ok: false, status: 409, error: pick('当前模型不支持此速度，请刷新', 'Speed unavailable. Refresh the current model') }
+        const fastMode = command.speed === 'ultrafast' ? 'ultrafast' : command.speed === 'fast'
+        const result = await agent.setProviderConfig({ fastMode })
+        if (!result.ok) return { ok: false, status: 409, error: result.error }
+        try {
+          if (!matches()) throw new Error(pick('目标模型已变化', 'Target model changed'))
+          await host.saveFastMode(fastMode)
+        } catch (error) {
+          await agent.setProviderConfig({ fastMode: (await getSettings()).fastMode ?? false }).catch(() => undefined)
+          throw error
+        }
+        host.push({ ch: 'fast-mode', payload: { fastMode } })
+        await Promise.all((host.runners()?.agents() ?? []).filter(other => other !== agent)
+          .map(other => other.setProviderConfig({ fastMode }).catch(() => undefined)))
+        return { ok: true, data: { speed: command.speed } }
+      }, !sessionBusy(command.sessionId))
+    } finally {
+      changingSpeed = false
+    }
   }
 
   if (command.action === 'thinking') {

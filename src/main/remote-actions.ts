@@ -201,6 +201,14 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
     parse: (body) => withSession(body, validText(body.provider, 200) && validText(body.modelId, 300) ? { provider: body.provider, modelId: body.modelId } : pick('模型标识无效', 'Invalid model id')),
     run: (ctx, args) => ctx.handlers.models ? ctx.handlers.command({ action: 'model', ...args }) : unsupported()
   },
+  'session.speed': {
+    paired: true,
+    idempotency: { required: true, fingerprint: (args) => fingerprintOf('speed', args.provider, args.modelId, args.speed) },
+    parse: (body) => withSession(body, validText(body.provider, 200) && validText(body.modelId, 300) &&
+      (body.speed === 'standard' || body.speed === 'fast' || body.speed === 'ultrafast')
+      ? { provider: body.provider, modelId: body.modelId, speed: body.speed } : pick('速度设置无效', 'Invalid speed')),
+    run: (ctx, args) => ctx.handlers.models ? ctx.handlers.command({ action: 'speed', ...args }) : unsupported()
+  },
   'session.thinking': {
     idempotency: { required: false, fingerprint: (args) => fingerprintOf('thinking', args.level) },
     parse: (body) => withSession(body, validText(body.level, 40) ? { level: body.level } : pick('思考档位无效', 'Invalid thinking level')),
