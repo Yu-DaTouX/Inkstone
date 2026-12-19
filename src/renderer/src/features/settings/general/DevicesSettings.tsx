@@ -14,7 +14,9 @@ import { QrCode } from '../../../ui'
 import { generalText, type GeneralText } from './general-text'
 import { devicesDataText } from './devices-data-text'
 import { formatWhen, joinDescription } from './general-model'
-import { Badge, Button, SettingsAlert, SettingsCard, SettingsEmpty, SettingsInlineAlert, SettingsLine, SettingsSelect, SettingsSubLine, SettingsSwitch, SettingsText, SettingsValue } from '../coss/kit'
+import { Badge, Button, SettingsAlert, SettingsCard, SettingsEmpty, SettingsFold, SettingsInlineAlert, SettingsLine, SettingsSelect, SettingsSubLine, SettingsSwitch, SettingsText, SettingsValue } from '../coss/kit'
+import { Bell, Eye } from '../../../ui/icons'
+import { requestSettingReveal } from '../search/search-model'
 import { settingsText } from '../settings-text'
 import { PairingPanel, RelayPairingPanel, RelayRows, relaySettingsOf } from './RelaySettings'
 import { ConfirmProvider, useConfirm } from '../capabilities/confirm'
@@ -318,6 +320,8 @@ function DevicesSettingsInner(): ReactElement {
   const canPair = directReady || (relay.enabled && relayConnected)
 
   const pairing = Boolean(directPairing || activeRelayPairing)
+  // 浏览器只在 HTTPS 下给后台推送：经中继配对，或配了内网 HTTPS 入口时，配对链接本身就是 HTTPS
+  const httpsEntry = !!activeRelayPairing || /^https:\/\//i.test(saved.directUrl ?? '')
   const phoneNeeds = !(relay.enabled && relayConnected) && bindMode !== 'loopback' ? text[PHONE_NEEDS[bindMode]] : ''
   const pairHints = [
     !status?.running && !saved.enabled ? text.devicesPairNeedsRunning : '',
@@ -405,6 +409,21 @@ function DevicesSettingsInner(): ReactElement {
           onCancel={() => run(() => window.yan.remote.relayCancel())}
         />
       ) : null}
+      <div className="flex flex-col gap-1.5" data-testid="v3-devices-pair-paths" data-push={httpsEntry ? 'ready' : 'needs-https'}>
+        <span className="flex items-start gap-2 text-muted-foreground text-xs">
+          <Eye className="mt-px size-3.5 shrink-0" aria-hidden />
+          {local.pathWatch}
+        </span>
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
+          <Bell className="size-3.5 shrink-0" aria-hidden />
+          {httpsEntry ? local.pathPushReady : local.pathPushNeedsHttps}
+          {httpsEntry ? null : (
+            <Button variant="ghost" size="2xs" data-testid="v3-devices-pair-set-https" onClick={() => requestSettingReveal({ section: 'devices', id: 'devices-direct-url' })}>
+              {local.pathSetHttps}
+            </Button>
+          )}
+        </span>
+      </div>
       {status?.hostFingerprint ? (
         <div className="flex flex-col gap-0.5" data-testid="v3-devices-host-fingerprint">
           <span className="text-foreground text-sm">
@@ -491,6 +510,33 @@ function DevicesSettingsInner(): ReactElement {
             />
           )}
         />
+        {firewallCommand ? (
+          <SettingsLine
+            settingId="devices-firewall"
+            label={t('devices.firewall')}
+            description={(
+              <>
+                {t('devices.firewallDesc')}
+                <code className="mt-1 block break-all font-mono text-xs" data-testid="v3-devices-firewall-command">{firewallCommand}</code>
+              </>
+            )}
+            control={(
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="v3-devices-firewall-copy"
+                onClick={() => {
+                  void navigator.clipboard.writeText(firewallCommand).then(
+                    () => setFirewallCopied(true),
+                    () => setFirewallCopied(false)
+                  )
+                }}
+              >
+                {firewallCopied ? t('devices.firewallCopied') : t('devices.firewallCopy')}
+              </Button>
+            )}
+          />
+        ) : null}
         <SettingsLine
           settingId="devices-pair"
           label={text.devicesPair}
@@ -550,58 +596,34 @@ function DevicesSettingsInner(): ReactElement {
         />
       </SettingsCard>
 
-      <SettingsCard title={local.network}>
-        <SettingsLine
-          settingId="devices-direct-url"
-          label={t('remote.directUrl')}
-          fill
-          control={(
-            <SettingsText
-              label={t('remote.directUrl')}
-              value={directUrl}
-              placeholder="https://my-pc.tailnet.ts.net"
-              disabled={busy}
-              testId="v3-devices-direct-url"
-              onChange={setDirectUrl}
-              onCommit={() => {
-                const next = directUrl.trim()
-                if (next !== directUrl) setDirectUrl(next)
-                if (next !== (saved.directUrl ?? '')) configure({ directUrl: next || undefined })
-              }}
-            />
-          )}
-        />
-
-        {firewallCommand ? (
+      <SettingsFold label={local.advanced} summary={relay.enabled ? `· ${relayConnected ? t('remote.relayConnected') : t('remote.relayConnecting')}` : undefined} settingId="devices-advanced" testId="v3-devices-advanced">
+        <SettingsCard>
           <SettingsLine
-            settingId="devices-firewall"
-            label={t('devices.firewall')}
-            description={(
-              <>
-                {t('devices.firewallDesc')}
-                <code className="mt-1 block break-all font-mono text-xs" data-testid="v3-devices-firewall-command">{firewallCommand}</code>
-              </>
-            )}
+            settingId="devices-direct-url"
+            label={t('remote.directUrl')}
+            description={t('remote.directUrlDesc')}
+            fill
             control={(
-              <Button
-                variant="outline"
-                size="sm"
-                data-testid="v3-devices-firewall-copy"
-                onClick={() => {
-                  void navigator.clipboard.writeText(firewallCommand).then(
-                    () => setFirewallCopied(true),
-                    () => setFirewallCopied(false)
-                  )
+              <SettingsText
+                label={t('remote.directUrl')}
+                value={directUrl}
+                placeholder="https://my-pc.tailnet.ts.net"
+                disabled={busy}
+                testId="v3-devices-direct-url"
+                onChange={setDirectUrl}
+                onCommit={() => {
+                  const next = directUrl.trim()
+                  if (next !== directUrl) setDirectUrl(next)
+                  if (next !== (saved.directUrl ?? '')) configure({ directUrl: next || undefined })
                 }}
-              >
-                {firewallCopied ? t('devices.firewallCopied') : t('devices.firewallCopy')}
-              </Button>
+              />
             )}
           />
-        ) : null}
 
-        <RelayRows saved={saved} status={status} busy={busy} configure={configure} />
-      </SettingsCard>
+
+          <RelayRows saved={saved} status={status} busy={busy} configure={configure} />
+        </SettingsCard>
+      </SettingsFold>
     </section>
   )
 }
