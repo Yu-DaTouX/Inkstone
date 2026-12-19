@@ -4,6 +4,7 @@ import { McpSection } from './McpSection'
 import { SkillsSection } from './SkillsSection'
 import { ExtensionsSection } from './ExtensionsSection'
 import { MarketSection } from './MarketSection'
+import { GlobalInstructions } from './GlobalInstructions'
 import { PromptsSection } from './PromptsSection'
 import { VoiceSetupPanel, VoiceStatusPanel, useVoiceSetup } from './VoiceSection'
 import { ComputerUseSection } from './ComputerUseSection'
@@ -61,6 +62,7 @@ export function CapabilitiesSettings({ tab, onTabChange }: CapabilitiesSettingsP
           <>
             <SkillsSection />
             <ExtensionsSection />
+            <GlobalInstructions />
             <PromptsSection />
           </>
         ) : tab === 'mcp' ? (

@@ -96,6 +96,15 @@ ok(isHostContinuation('[额度换号 · 自动继续 1/1]\n…') && !isHostConti
   const normal = subagentCapabilityGuide(commands, { readOnly: false })
   ok(/The `yan` CLI is on PATH/.test(normal) && !/read-only/i.test(normal), '普通子代理指南不变', normal)
 
+  const previousDir = process.env.PI_CODING_AGENT_DIR
+  try {
+    process.env.PI_CODING_AGENT_DIR = join(tmpdir(), 'custom agent')
+    ok(environmentGuide().includes(join(process.env.PI_CODING_AGENT_DIR, 'AGENTS.md')), '会话使用当前全局指令路径')
+    ok(!environmentGuide(undefined, undefined, undefined, false, { readOnly: true }).includes('AGENTS.md'), '只读子代理不提示编辑全局文件')
+  } finally {
+    if (previousDir === undefined) delete process.env.PI_CODING_AGENT_DIR
+    else process.env.PI_CODING_AGENT_DIR = previousDir
+  }
   const readOnlyEnv = environmentGuide(new Date(2026, 10, 10), 'win32', undefined, true, { readOnly: true })
   ok(readOnlyEnv === 'Today: 2026-11-10 (local date). OS: Windows.', '只读环境说明是一行字符串，只给日期与系统，不提 shell 与 Git Bash', readOnlyEnv)
   ok(/Git Bash/.test(environmentGuide(new Date(2026, 10, 10), 'win32', undefined, true)), '普通子代理环境说明不变')

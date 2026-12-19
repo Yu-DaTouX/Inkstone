@@ -18,6 +18,14 @@ export const CAPABILITIES_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     keywords: ['扩展', 'extension', 'pi 包', 'package', '更新扩展', '移除扩展', 'uninstall']
   },
   {
+    id: 'caps-global-instructions',
+    section: 'capabilities',
+    tab: 'skills',
+    zh: '全局指令',
+    en: 'Global instructions',
+    keywords: ['AGENTS.md', 'agent.md', '全局规则', '偏好', 'global rules']
+  },
+  {
     id: 'caps-prompts',
     section: 'capabilities',
     tab: 'skills',

@@ -5,6 +5,12 @@ type CapsTextKey = keyof typeof EN
 
 const [ZH, EN] = defineLabels({
   extensions: ['扩展', 'Extensions'],
+  instructions: ['全局指令', 'Global instructions'],
+  instructionsHint: ['适用于所有项目，新会话生效。也可以在会话中请 Agent 修改全局指令。', 'Applies to new sessions in all projects. You can also ask Agent to edit global instructions in chat.'],
+  instructionsEdit: ['编辑', 'Edit'],
+  instructionsContent: ['指令内容', 'Instructions'],
+  instructionsExample: ['例如：用中文回复，保留代码中的英文标识符。', 'For example: Keep replies concise and include test results.'],
+  instructionsSaved: ['已保存全局指令，新会话生效。', 'Global instructions saved for new sessions.'],
   prompts: ['提示词模板', 'Prompt templates'],
   sectionReload: ['重新读取', 'Reload'],
   tabSkills: ['技能与扩展', 'Skills & extensions'],

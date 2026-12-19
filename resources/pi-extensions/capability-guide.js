@@ -106,6 +106,7 @@ export function environmentGuide(now = new Date(), platform = process.platform, 
   return [
     `Today: ${day} (local date).`,
     shellLine + (platform === 'win32' && !pwsh ? ' PowerShell 5.1 reads BOM-less .ps1 with the system code page; for non-ASCII use UTF-8 with BOM or inline -Command.' : ''),
+    `Global AGENTS.md (all projects): ${join(process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), '.inkstone', 'pi-agent'), 'AGENTS.md')}. Only on explicit user request, edit or create it with normal file tools and approvals.`,
     'Each command starts in <cwd>. Use relative paths for workspace files, no initial cd. Use absolute paths for skill files.'
   ].join('\n')
 }

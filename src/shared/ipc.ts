@@ -1388,6 +1388,8 @@ export interface PromptTemplateDirectories {
 
 export interface CapabilitiesBridge {
   snapshot(): Promise<CapabilitySettingsSnapshot>
+  readGlobalInstructions(): Promise<string | null>
+  saveGlobalInstructions(content: string, original: string | null): Promise<void>
   promptDirectories(): Promise<PromptTemplateDirectories>
   openPromptDirectory(path: string): Promise<{ ok: boolean; error?: string }>
   createPromptTemplate(input: { name: string; content: string }): Promise<{ ok: boolean; path?: string; error?: string }>

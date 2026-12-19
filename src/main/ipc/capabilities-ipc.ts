@@ -19,6 +19,7 @@ import type { AppSettings, PromptTemplateDirectories } from '../../shared/ipc'
 import type { AgentController } from '../agent'
 import type { RunnerRegistry } from '../runners'
 import { PI_AGENT_DIR } from '../paths'
+import { readGlobalInstructions, saveGlobalInstructions } from '../global-instructions'
 import { mergeCommandDescriptors } from '../command-registry'
 import { changeMcpServiceSettings, listMcpServiceSettings, type McpSettingsHost } from '../mcp/service-settings'
 import { createMcpSettingsHost, mcpContextOf, type McpSettingsTarget } from '../mcp/settings-host'
@@ -164,6 +165,8 @@ export function registerCapabilitiesIpc(ipc: IpcRegistrar, deps: CapabilitiesIpc
       ...(cwd ? { project: join(cwd, '.pi', 'prompts') } : {})
     }
   }
+  handle('yan:capabilities:readGlobalInstructions', readGlobalInstructions)
+  handle('yan:capabilities:saveGlobalInstructions', saveGlobalInstructions)
   handle('yan:capabilities:promptDirectories', promptDirectories)
   handle('yan:capabilities:openPromptDirectory', async (value: unknown) => {
     if (typeof value !== 'string' || !Object.values(promptDirectories()).includes(value)) {

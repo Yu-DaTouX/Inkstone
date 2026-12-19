@@ -328,6 +328,8 @@ const api: YanBridge = {
   },
   capabilities: {
     snapshot: () => invoke('yan:capabilities:settings'),
+    readGlobalInstructions: () => invoke('yan:capabilities:readGlobalInstructions'),
+    saveGlobalInstructions: (content: string, original: string | null) => invoke('yan:capabilities:saveGlobalInstructions', content, original),
     promptDirectories: () => invoke('yan:capabilities:promptDirectories'),
     openPromptDirectory: (path: string) => invoke('yan:capabilities:openPromptDirectory', path),
     createPromptTemplate: (input: { name: string; content: string }) => invoke('yan:capabilities:createPromptTemplate', input),
