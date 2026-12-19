@@ -119,6 +119,62 @@
     min-height: 0;
   }
 
+  .v3-home-examples {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--s-8);
+    width: 100%;
+    margin-bottom: var(--s-16);
+  }
+
+  @container (max-width: 520px) {
+    .v3-home-examples {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .v3-home-example {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s-8);
+    min-width: 0;
+    padding: var(--s-12);
+    border-radius: var(--r-lg);
+    background: var(--sunken);
+    box-shadow: var(--ring-line);
+    color: var(--fg2);
+    font-size: var(--t-footnote);
+    line-height: var(--t-footnote-lh);
+    text-align: start;
+    cursor: pointer;
+    transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), translate var(--dur-fast) var(--ease);
+  }
+
+  @media (hover: hover) {
+    .v3-home-example:hover {
+      background: color-mix(in oklab, var(--fg) 6%, var(--sunken));
+      color: var(--fg);
+      translate: 0 -1px;
+    }
+  }
+
+  .v3-home-example:focus-visible {
+    box-shadow: var(--ring-selected);
+  }
+
+  .v3-home-example-icon {
+    color: var(--accent);
+  }
+
+  .v3-home-example-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+
   .v3-home-row {
     display: flex;
     align-items: center;
@@ -261,6 +317,18 @@
     animation-delay: 240ms;
   }
 
+  .v3-home-examples[data-enter] .v3-home-example {
+    animation: v3-empty-rise var(--dur-slow) var(--ease) both;
+  }
+
+  .v3-home-examples[data-enter] .v3-home-example:nth-child(2) {
+    animation-delay: 60ms;
+  }
+
+  .v3-home-examples[data-enter] .v3-home-example:nth-child(3) {
+    animation-delay: 120ms;
+  }
+
   @container (max-width: 420px) {
     .v3-home-usage-bars,
     .v3-home-branch {
@@ -318,7 +386,8 @@
     .v3-empty-waiting,
     .v3-empty-hint,
     .v3-home-sky[data-enter],
-    .v3-home-row[data-enter] {
+    .v3-home-row[data-enter],
+    .v3-home-examples[data-enter] .v3-home-example {
       animation: none;
     }
 

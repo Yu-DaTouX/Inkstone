@@ -15,7 +15,7 @@ import { forgetToolExpansion, toolExpansionScopeOf } from './tool-expansion'
 import { errorCardModel, errorTitleKey, promptForTurn, type ErrorCardAction } from './turn-lines'
 import './error-card.css'
 
-const PRIMARY_ACTIONS: ReadonlySet<ErrorCardAction> = new Set<ErrorCardAction>(['retry', 'wait', 'settings'])
+const PRIMARY_ACTIONS: ReadonlySet<ErrorCardAction> = new Set<ErrorCardAction>(['retry', 'wait', 'settings', 'continue', 'modelSettings'])
 
 const RAW_MARK = '原因：'
 
@@ -50,6 +50,11 @@ function splitErrorBody(body: string): { explanation: string; raw: string } {
   const at = body.lastIndexOf(RAW_MARK)
   if (at < 0) return { explanation: '', raw: body }
   return { explanation: body.slice(0, at).trim(), raw: body.slice(at + RAW_MARK.length).trim() }
+}
+
+function isUnknownError(error: string): boolean {
+  const raw = splitErrorBody(error.trim()).raw
+  return !!raw && modelErrorCause(raw) === 'unknown'
 }
 
 export const ErrorCardRetryContext = createContext(true)
@@ -132,7 +137,8 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
   const liveQuota = useLiveQuota((s) => (provider ? s.entries[provider]?.snapshot : undefined))
   const canRetry = useContext(ErrorCardRetryContext)
   const [detailsOpen, setDetailsOpen] = useState(false)
-  const [rawOpen, setRawOpen] = useState(false)
+  const [rawToggle, setRawToggle] = useState<boolean | null>(null)
+  const rawOpen = rawToggle ?? isUnknownError(error)
   const [copied, setCopied] = useState(false)
   const [arming, setArming] = useState(false)
 
@@ -178,6 +184,14 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
       openSettings('models')
       return
     }
+    if (action === 'continue') {
+      void send(tt('errorContinueMessage'))
+      return
+    }
+    if (action === 'modelSettings') {
+      openSettings('models')
+      return
+    }
     if (action === 'wait') {
       if (arming) return
       setArming(true)
@@ -202,7 +216,9 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
     model: tt('errorModel'),
     compact: tt('errorCompact'),
     wait: tt('errorWaitQuota'),
-    settings: tt('errorSettings')
+    settings: tt('errorSettings'),
+    continue: tt('errorContinue'),
+    modelSettings: tt('errorModelSettings')
   }
 
   const bodyParts = splitErrorBody(model.body)
@@ -261,7 +277,7 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
           icon={<Icon name={rawOpen ? 'chevron-up' : 'chevron-down'} size={14} />}
           aria-expanded={rawOpen}
           data-testid="v3-error-raw-toggle"
-          onPress={() => setRawOpen((open) => !open)}
+          onPress={() => setRawToggle(!rawOpen)}
         >
           {rawOpen ? tt('errRawHide') : tt('errRaw')}
         </Button>

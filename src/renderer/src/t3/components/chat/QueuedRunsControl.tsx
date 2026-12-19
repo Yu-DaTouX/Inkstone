@@ -2,18 +2,13 @@ import {
   ArrowUpIcon,
   ChevronDownIcon,
   CornerUpRightIcon,
-  EllipsisVerticalIcon,
   ImageIcon,
-  PencilIcon,
-  Undo2Icon,
   XIcon
 } from '../../../ui/icons'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useT } from '@/i18n'
 import { useQueueAdapter, type QueueRow } from '@/t3/adapters/composer-queue'
-import { Button, IconButton, Focusable, TooltipTrigger, Tooltip, TooltipHint } from '../../../ui'
-import { Button as CossButton } from '../../../ui-coss/button'
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from '../../../ui-coss/menu'
+import { BareButton, Button, IconButton, Focusable, TooltipTrigger, Tooltip, TooltipHint } from '../../../ui'
 import { cx } from '@/ui/cx'
 import { stripImageLegend } from '../../../features/composer/image-refs'
 import './QueuedRunsControl.css'
@@ -77,82 +72,49 @@ export function QueuedRunsControl({ className }: { className?: string }) {
   const collapsible = queue.total > QUEUE_COLLAPSED_ROWS
   const visibleRows = collapsible && !showAll ? queue.rows.slice(0, QUEUE_COLLAPSED_ROWS) : queue.rows
 
-  const rowActions = (row: QueueRow) =>
-    row.kind === 'pending' ? (
-      <>
-        <TooltipTrigger>
-          <Focusable excludeFromTabOrder><span className="t3-queue__action">
-            <Button data-t3-btn variant="ghost" onPress={() => queue.sendNow(row)} data-testid="pending-follow">
-              <ArrowUpIcon />
-              {queue.running ? t('queue.queueIt') : t('queue.sendNow')}
-            </Button>
-          </span></Focusable>
-          <Tooltip><TooltipHint label={queue.running ? t('queue.queueItTip') : t('queue.sendNowTip')} /></Tooltip>
-        </TooltipTrigger>
-        {queue.running ? (
-          <TooltipTrigger>
-            <Focusable excludeFromTabOrder><span className="t3-queue__action">
-              <IconButton data-t3-btn variant="ghost" size="md" onPress={() => queue.steer(row)} data-testid="pending-steer" aria-label={t('queue.steerNow')}>
-                <CornerUpRightIcon />
-              </IconButton>
-            </span></Focusable>
-            <Tooltip><TooltipHint label={t('queue.steerNowTip')} /></Tooltip>
-          </TooltipTrigger>
-        ) : null}
-        <TooltipTrigger>
-          <Focusable excludeFromTabOrder><span className="t3-queue__action">
-            <IconButton data-t3-btn variant="ghost" size="md" onPress={() => queue.restore(row)} data-testid="pending-restore" aria-label={t('queue.restore')}>
-              <Undo2Icon />
-            </IconButton>
-          </span></Focusable>
-          <Tooltip><TooltipHint label={t('queue.restoreTip')} /></Tooltip>
-        </TooltipTrigger>
-        <span className="t3-queue__action">
-          <IconButton data-t3-btn variant="ghost" size="md" onPress={() => queue.discard(row)} data-testid="pending-discard" aria-label={t('queue.delete')}>
-            <XIcon />
-          </IconButton>
-        </span>
-      </>
-    ) : (
-      <>
-        {row.canSteer ? (
-          <TooltipTrigger>
-            <Focusable excludeFromTabOrder><span className="t3-queue__action">
-              <Button data-t3-btn variant="ghost" onPress={() => queue.steer(row)} data-testid="queue-steer">
-                <CornerUpRightIcon />
-                {t('queue.steer')}
-              </Button>
-            </span></Focusable>
-            <Tooltip><TooltipHint label={t('queue.steerTip')} /></Tooltip>
-          </TooltipTrigger>
-        ) : null}
-        <span className="t3-queue__action">
-          <IconButton data-t3-btn variant="ghost" size="md" onPress={() => startEdit(row)} data-testid="queue-edit-start" aria-label={t('queue.edit')}>
-            <PencilIcon />
-          </IconButton>
-        </span>
-        <Menu>
-          <MenuTrigger render={<CossButton data-t3-btn variant="ghost" size="icon-xs" data-testid="queue-actions" aria-label={t('queue.actions')} />}>
-            <EllipsisVerticalIcon className="size-4" />
-          </MenuTrigger>
-          <MenuPopup side="top" align="end" aria-label={t('queue.actions')}>
-            <MenuItem id="up" disabled={!row.canMoveUp} onClick={() => queue.move(row, 'up')}>
-              {t('queue.moveUp')}
-            </MenuItem>
-            <MenuItem id="down" disabled={!row.canMoveDown} onClick={() => queue.move(row, 'down')}>
-              {t('queue.moveDown')}
-            </MenuItem>
-            <MenuSeparator />
-            <MenuItem id="retract" data-testid="queue-retract" onClick={() => queue.retract(row)}>
-              {t('queue.retract')}
-            </MenuItem>
-            <MenuItem id="delete" tone="danger" data-testid="queue-delete" onClick={() => queue.drop(row)}>
-              {t('queue.delete')}
-            </MenuItem>
-          </MenuPopup>
-        </Menu>
-      </>
+  const insertNow = (row: QueueRow) => {
+    const pendingIdle = row.kind === 'pending' && !queue.running
+    if (row.kind !== 'pending' && !row.canSteer) return null
+    return (
+      <TooltipTrigger>
+        <Focusable excludeFromTabOrder><span className="t3-queue__action">
+          <Button
+            data-t3-btn
+            variant="ghost"
+            onPress={() => (pendingIdle ? queue.sendNow(row) : queue.steer(row))}
+            data-testid={row.kind === 'pending' ? (pendingIdle ? 'pending-follow' : 'pending-steer') : 'queue-steer'}
+          >
+            {pendingIdle ? <ArrowUpIcon /> : <CornerUpRightIcon />}
+            {pendingIdle ? t('queue.sendNow') : t('queue.steerNow')}
+          </Button>
+        </span></Focusable>
+        <Tooltip><TooltipHint label={pendingIdle ? t('queue.sendNowTip') : t('queue.steerNowTip')} /></Tooltip>
+      </TooltipTrigger>
     )
+  }
+
+  const rowActions = (row: QueueRow) => (
+    <>
+      {insertNow(row)}
+      <span className="t3-queue__action">
+        <IconButton
+          data-t3-btn
+          variant="ghost"
+          size="md"
+          onPress={() => (row.kind === 'pending' ? queue.discard(row) : queue.drop(row))}
+          data-testid={row.kind === 'pending' ? 'pending-discard' : 'queue-delete'}
+          aria-label={t('queue.delete')}
+        >
+          <XIcon />
+        </IconButton>
+      </span>
+    </>
+  )
+
+  const openText = (row: QueueRow): void => {
+    if (row.kind === 'pending') queue.restore(row)
+    else startEdit(row)
+  }
 
   return (
     <section
@@ -187,7 +149,7 @@ export function QueuedRunsControl({ className }: { className?: string }) {
                   't3-queue__bubble',
                   isEditing && 't3-queue__bubble--editing'
                 )}
-                title={isEditing ? undefined : stripImageLegend(row.text)}
+                title={isEditing ? undefined : t(row.kind === 'pending' ? 'queue.restoreTip' : 'queue.openTip')}
               >
                 {isEditing && editingRow ? (
                   <>
@@ -223,7 +185,11 @@ export function QueuedRunsControl({ className }: { className?: string }) {
                     </div>
                   </>
                 ) : (
-                  <>
+                  <BareButton
+                    className="t3-queue__open"
+                    onPress={() => openText(row)}
+                    data-testid={row.kind === 'pending' ? 'pending-restore' : 'queue-edit-start'}
+                  >
                     {row.imageCount > 0 ? (
                       <span className="t3-queue__thumbs">
                         {row.images.map((image, index) => (
@@ -239,7 +205,7 @@ export function QueuedRunsControl({ className }: { className?: string }) {
                     {row.text ? (
                       <p className="t3-queue__text">{stripImageLegend(row.text)}</p>
                     ) : null}
-                  </>
+                  </BareButton>
                 )}
               </div>
               <div className="t3-queue__meta">

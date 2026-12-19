@@ -19,6 +19,8 @@ import { ComposerStashMenuV3, composerStashFrameProps } from '../../t3/component
 import { ProviderModelPicker } from '../../t3/components/chat/ProviderModelPicker'
 import { QueuedRunsControl } from '../../t3/components/chat/QueuedRunsControl'
 import { PlanCard } from './PlanCard'
+import { ShellModeTag } from './ShellModeTag'
+import { ComputerGrantBar } from './ComputerGrantBar'
 import { Badge, Kbd, KbdGroup } from '../../ui'
 import { AskDock } from '../session/AskDock'
 import { useComposerQuestionTitle } from '../session/question-composer'
@@ -55,7 +57,7 @@ import {
   type ComposerKeyEvent,
   type ComposerPasteEvent
 } from './composer-keys'
-import { composerMode, composerPlaceholderKey } from './composer-layout'
+import { composerMode, composerPlaceholderKey, slashGroupOf, type SlashGroup } from './composer-layout'
 import { appendBlock, hasComposerText, prependBlock, type ComposerAtomSpec, type TextSelection } from './composer-text'
 import {
   INITIAL_PROMPT_HISTORY,
@@ -85,16 +87,14 @@ const AttachButton = memo(ComposerAttachButton)
 const VoiceButton = memo(ComposerVoiceButton)
 const QueueControl = memo(QueuedRunsControl)
 
-function sourceLabelOf(t: ReturnType<typeof useT>, source: string): string {
-  const key = ({
-    yan: 'composer.src.yan',
-    pi: 'composer.src.pi',
+function slashGroupLabel(t: ReturnType<typeof useT>, group: SlashGroup): string {
+  return t(({
+    common: 'composer.src.common',
+    advanced: 'composer.src.advanced',
     extension: 'composer.src.extension',
     skill: 'composer.src.skill',
-    prompt: 'composer.src.prompt',
-    compatibility: 'composer.src.compatibility'
-  } as const)[source as 'yan']
-  return key ? t(key) : source
+    prompt: 'composer.src.prompt'
+  } as const)[group])
 }
 
 function baseName(path: string): string {
@@ -470,7 +470,7 @@ export function ComposerV3(): JSX.Element {
           command,
           label: `/${command.name}`,
           description: firstClause(command.description),
-          sourceLabel: sourceLabelOf(t, command.source)
+          sourceLabel: slashGroupLabel(t, slashGroupOf(command))
         }))
       : [
           ...(completion.atComputer
@@ -657,14 +657,11 @@ export function ComposerV3(): JSX.Element {
 
   const editor = (
     <div className="composer-v3__editor-row" data-composer-editor-row="true">
-      {mode ? (
-        <Badge
-          className="composer-v3__mode"
-          data-mode={mode}
-          data-testid="composer-mode"
-          title={mode === 'bash' ? t('composer.bashModeTip') : undefined}
-        >
-          {mode === 'bash' ? t('composer.bashMode') : t('composer.cmdMode')}
+      {mode === 'bash' ? (
+        <ShellModeTag onExit={() => setValue((draft) => draft.replace(/^!{1,2}/, ''))} />
+      ) : mode ? (
+        <Badge className="composer-v3__mode" data-mode={mode} data-testid="composer-mode">
+          {t('composer.cmdMode')}
         </Badge>
       ) : null}
       <div className="composer-v3__editor">
@@ -741,6 +738,7 @@ export function ComposerV3(): JSX.Element {
         banners={
           <>
             <AskDock />
+            <ComputerGrantBar value={value} />
             <PlanCard />
             {stash.isOpen ? (
               <ComposerStashMenuV3
