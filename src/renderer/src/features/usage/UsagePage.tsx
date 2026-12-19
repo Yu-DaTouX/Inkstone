@@ -215,7 +215,7 @@ export function UsagePage() {
       ) : null}
 
       {neverUsed ? (
-        <section className="profile-section usage-empty profile-rise" style={{ '--i': 1 } as CSSProperties} data-testid="usage-empty">
+        <section className="usage-empty profile-rise" style={{ '--i': 1 } as CSSProperties} data-testid="usage-empty">
           <p>{own.emptyTitle}</p>
           <Button variant="primary" onPress={startChat} data-testid="usage-empty-start">{own.emptyStart}</Button>
         </section>

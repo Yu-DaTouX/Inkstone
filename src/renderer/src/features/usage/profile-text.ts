@@ -90,7 +90,7 @@ const [zh, en] = defineLabels({
   shareIdHint: ['在 设置 › 源代码管理 连接 GitHub 后可附上。', 'Connect GitHub in Settings › Source control to include it.'],
   shareIdConnect: ['去连接', 'Connect'],
   shareWithCost: ['附上费用', 'Include cost'],
-  shareCostHint: ['按各模型 API 价估算，不是实际账单。', 'Estimated at API list prices, not your bill.'],
+  shareCostHint: ['按各模型官方价估算，不是实际账单。', 'Estimated at list prices, not your bill.'],
   shareCopy: ['复制图片', 'Copy image'],
   shareSave: ['保存图片', 'Save image'],
   shareCopied: ['已复制图片', 'Image copied'],
