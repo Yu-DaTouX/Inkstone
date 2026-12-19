@@ -327,7 +327,10 @@ const [ZH, EN] = defineLabels({
   browserHandoffHint: ['这期间 Agent 不会操作浏览器。', 'The agent will not touch the browser meanwhile.'],
   browserHandoffDone: ['我做好了', 'Done'],
   browserHandoffShow: ['查看浏览器', 'Show browser'],
-  browserHandoffMessage: ['浏览器里的操作我已经做完了，请继续。', 'I have finished the step in the browser. Please continue.']
+  browserHandoffMessage: ['浏览器里的操作我已经做完了，请继续。', 'I have finished the step in the browser. Please continue.'],
+  errorContinue: ['继续写', 'Keep writing'],
+  errorContinueMessage: ['继续', 'Continue'],
+  errorModelSettings: ['检查此模型设置', 'Check model settings']
 })
 
 export function sessionText(lang: string, key: SessionTextKey, vars?: Record<string, string | number>): string {

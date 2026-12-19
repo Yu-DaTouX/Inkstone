@@ -8,7 +8,7 @@ import { sameSessionFile } from '../../state/view-identity'
 import { messageIndex } from '../../state/message-index'
 import type { SessionTextKey } from './text'
 
-export type ErrorCardAction = 'retry' | 'model' | 'compact' | 'wait'
+export type ErrorCardAction = 'retry' | 'model' | 'compact' | 'wait' | 'continue' | 'modelSettings'
 
 interface ErrorCardModel {
   kind: ModelErrorKind
@@ -41,8 +41,13 @@ export function errorCardModel(errorText: string | undefined | null): ErrorCardM
       break
     case 'auth':
     case 'refused':
-    case 'request':
       actions.push('model')
+      break
+    case 'request':
+      actions.push('model', 'modelSettings')
+      break
+    case 'truncated':
+      actions.push('continue')
       break
     default:
       break
