@@ -1,4 +1,3 @@
-import { ShieldCheckIcon, ShieldOffIcon } from '../../../ui/icons'
 import { memo, useId, useRef, useState } from 'react'
 import type { PermissionMode } from '../../../../../shared/approval'
 import type { RuntimeModeOption } from '../../adapters/composer-permissions'
@@ -34,7 +33,7 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
   const accessDisplay = props.accessDisplay ?? 'label'
   const buttonRef = useRef<HTMLButtonElement>(null)
   const unrestricted = props.runtimeMode === 'all'
-  const Icon = unrestricted ? ShieldOffIcon : ShieldCheckIcon
+  const Icon = runtimeModeIcons[props.runtimeMode]
   const fullLabel = t(`permission.label.${props.runtimeMode}` as 'permission.label.danger')
   const toggleHint = props.onOpen ? '' : t('permission.toggle')
   const confirmOpen = !props.onOpen && props.pendingMode === 'all' && !props.hidden
@@ -76,10 +75,10 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
               <div className="t3-permission-confirm__desc">{t('permission.confirmAll.desc')}</div>
             </div>
             <div className="t3-permission-confirm__actions">
-              <Button data-t3-btn variant="ghost" onPress={props.onCancelPending}>
+              <Button data-t3-btn variant="ghost" onPress={props.onCancelPending} autoFocus>
                 {t('ui.cancel')}
               </Button>
-              <Button data-t3-btn variant="primary" onPress={props.onConfirmPending} autoFocus className="t3-permission-confirm__ok">
+              <Button data-t3-btn variant="primary" onPress={props.onConfirmPending} className="t3-permission-confirm__ok">
                 {t('permission.confirmAll.confirm')}
               </Button>
             </div>

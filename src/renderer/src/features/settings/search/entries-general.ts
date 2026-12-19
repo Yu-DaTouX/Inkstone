@@ -65,7 +65,7 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'notifications-event-question', section: 'notifications', zh: '需要你回答', en: 'Needs you', keywords: ['提问', '等你回答', '试听', 'question'] },
   { id: 'notifications-event-error', section: 'notifications', zh: '出错', en: 'Error', keywords: ['错误提醒', '失败', '试听', 'error'] },
 
-  { id: 'security-permission-mode', section: 'security', zh: '权限档', en: 'Permission tier', keywords: ['权限', '自动批准', '不受限制', '审批', 'permission', 'approve', 'unrestricted'] },
+  { id: 'security-permission-mode', section: 'security', zh: '权限档', en: 'Permission tier', keywords: ['权限', '危险操作先问我', '全部直接执行', '自动批准', '不受限制', '审批', 'permission', 'approve', 'unrestricted', 'run everything'] },
   { id: 'security-outside-writes', section: 'security', zh: '写入项目之外时确认', en: 'Confirm writes outside the project', keywords: ['项目外', '写入', '确认', 'outside', 'guard'] },
   { id: 'security-allow-roots', section: 'security', zh: '已记住的允许目录', en: 'Remembered allowed folders', keywords: ['允许目录', '白名单', 'allow', 'folders'], more: true },
   { id: 'security-project-trust', section: 'security', zh: '项目默认信任', en: 'Default project trust', keywords: ['信任', '新项目', 'trust'], more: true },
