@@ -21,6 +21,7 @@ import {
 import { FrictionSetting } from '../../friction/FrictionSetting'
 import { TelemetrySetting } from '../../feedback/TelemetrySetting'
 import { LoginStartupSetting } from './LoginStartupSetting'
+import { CloseActionSetting } from '../../window/CloseActionSetting'
 
 const PHASE_TEXT: Record<AppUpdateStatus['phase'], keyof GeneralText> = {
   idle: 'aboutPhaseIdle',
@@ -243,6 +244,7 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
           }
         />
         <LoginStartupSetting />
+        <CloseActionSetting />
       </SettingsCard>
 
       <SettingsCard title={settingsCopy.groupAboutMore}>

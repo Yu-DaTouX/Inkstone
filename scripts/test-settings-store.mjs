@@ -84,6 +84,12 @@ export async function runSettingsStoreTests(ok) {
   ok((await getSettings()).quotaAutoResume === undefined && !('quotaAutoResume' in JSON.parse(await readFile(FILE, 'utf8'))), '关闭自动续跑恢复默认值')
   ok(validateRendererSettingsPatch({ quotaAutoResume: true }).quotaAutoResume === true, '渲染补丁允许自动续跑开关')
 
+  ok((await getSettings()).closeAction === undefined, '关闭窗口时默认没选过（第一次点 × 会询问）')
+  ok(validateRendererSettingsPatch({ closeAction: 'quit' }).closeAction === 'quit', '渲染补丁允许关闭窗口时的选择')
+  ok((await patchSettings({ closeAction: 'quit' })).closeAction === 'quit' && JSON.parse(await readFile(FILE, 'utf8')).closeAction === 'quit', '选「退出」会落盘')
+  ok((await patchSettings({ closeAction: 'tray' })).closeAction === 'tray', '选「留在托盘」会落盘')
+  ok((await patchSettings({ closeAction: 'hide' })).closeAction === undefined, '无效的关闭选择回到未选')
+
   const prefs = { themeFollowSystem: true, timeFormat: 'h12', renderMath: false, diffIgnoreWhitespace: true, titleInstructions: '  用英文\u0007  ' }
   ok(Object.keys(validateRendererSettingsPatch(prefs)).length === 5, '渲染补丁允许跟随系统、时间格式、公式、空白与标题要求')
   const savedPrefs = await patchSettings(prefs)

@@ -229,7 +229,7 @@
   "src/renderer/src/features/settings/projects/projects-text.ts": 29,
   "src/renderer/src/features/settings/search/entries-capabilities.ts": 48,
   "src/renderer/src/features/settings/search/entries-data.ts": 27,
-  "src/renderer/src/features/settings/search/entries-general.ts": 84,
+  "src/renderer/src/features/settings/search/entries-general.ts": 85,
   "src/renderer/src/features/settings/search/entries-models.ts": 19,
   "src/renderer/src/features/settings/settings-text.ts": 166,
   "src/renderer/src/features/settings/shortcuts/shortcuts-text.ts": 13,

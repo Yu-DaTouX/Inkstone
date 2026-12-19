@@ -21,6 +21,7 @@ import { useCurrentRunsSeen } from '../state/use-current-runs-seen'
 import type { RunSnapshot } from '../../../shared/runs'
 import { WhatsNewDialog } from '../features/update/WhatsNewDialog'
 import { FeedbackDialog } from '../features/feedback/FeedbackDialog'
+import { CloseAskDialog } from '../features/window/CloseAskDialog'
 import { FeedbackCoachmark } from '../features/feedback/FeedbackCoachmark'
 import { Sidebar } from '../features/sidebar/Sidebar'
 import { SessionDragLayer } from '../features/sidebar/SessionDragLayer'
@@ -763,6 +764,7 @@ export default function ShellV3(): ReactElement {
       <LiveAnnouncer />
       <WhatsNewDialog />
       <FeedbackDialog />
+      <CloseAskDialog />
       <FeedbackCoachmark suppressed={onboardingOpen} />
       <SettingsPanelV3 onShowOnboarding={() => setOnboardingOpen(true)} />
       {onboardingOpen ? (

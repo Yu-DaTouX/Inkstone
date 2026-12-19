@@ -20,6 +20,7 @@ export function WindowControls({ panelOpen, onTogglePanel }: { panelOpen: boolea
   const panel = rightPanelText(lang)
   const panelLabel = panelOpen ? panel.hidePanel : panel.panel
   const maximized = useStore((s) => s.maximized)
+  const closeAction = useStore((s) => s.settings?.closeAction)
   const win = window.yan.win
   const maxLabel = maximized ? t('tb.restore') : t('tb.maximize')
   return (
@@ -37,7 +38,7 @@ export function WindowControls({ panelOpen, onTogglePanel }: { panelOpen: boolea
       <WinButton label={maxLabel} className="v3-winbtn v3-winbtn-max" testId="v3-max" onPress={() => win.maximize()}>
         {maximized ? <Copy size={13} style={{ transform: 'scaleX(-1)' }} /> : <Square size={13} />}
       </WinButton>
-      <WinButton label={t('tb.hide')} className="v3-winbtn v3-winbtn-close" testId="v3-close" onPress={() => win.close()}>
+      <WinButton label={t(closeAction === 'quit' ? 'tb.quit' : closeAction === 'tray' ? 'tb.hide' : 'tb.close')} className="v3-winbtn v3-winbtn-close" testId="v3-close" onPress={() => win.close()}>
         <X size={14} />
       </WinButton>
     </div>
