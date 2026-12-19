@@ -2,6 +2,7 @@ import type { AppSettings, ModelInfo, SoundEvent, UIMessage } from '../../../../
 import { uiText } from '../../i18n/ui-text'
 import { playSound } from '../../lib/sound'
 import { useStore } from '../store'
+import { popupOn, soundOn } from '../../../../shared/attention-policy'
 
 function attentionTitle(event: SoundEvent): string {
   switch (event) {
@@ -25,7 +26,7 @@ function questionPending(requestId: string): boolean {
 function remindQuestionLater(requestId: string, body: string | undefined, sessionId: string | undefined): void {
   window.setTimeout(() => {
     if (!questionPending(requestId) || document.hasFocus()) return
-    if (useStore.getState().settings?.sound?.notifications === false) return
+    if (!popupOn(useStore.getState().settings?.sound, 'question')) return
     void window.yan
       .notifyAttention({ kind: 'question', title: attentionTitle('question'), body, ...(sessionId ? { sessionId } : {}) })
       .catch(() => {
@@ -37,10 +38,8 @@ export function alertAttention(settings: AppSettings | null, event: SoundEvent, 
   if (event === 'question' && requestId) remindQuestionLater(requestId, body, sessionId)
   const model = source === undefined ? useStore.getState().session?.model : source
   const sound = settings?.sound
-  const audible = !!sound?.enabled && !!sound.events?.[event]
-  if (audible) playSound(event, sound.volume)
-  const notify = event === 'question' ? sound?.notifications !== false : audible && !!sound?.notifications
-  if (notify && typeof document !== 'undefined' && !document.hasFocus()) {
+  if (sound && soundOn(sound, event)) playSound(event, sound.volume)
+  if (popupOn(sound, event) && typeof document !== 'undefined' && !document.hasFocus()) {
     void window.yan
       .notifyAttention({
         kind: event,

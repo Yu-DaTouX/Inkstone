@@ -85,6 +85,7 @@ import { blankViewKey, createSendSlice, pendingSendsForView, type PendingSend } 
 import { applyQueueRecovery, heldQueueReclaims, holdQueueReclaim, takeHeldQueueReclaim, type QueueReclaim } from './slices/queue-recovery'
 import { createUiRequestsSlice } from './slices/ui-requests'
 import { alertAttention, alertTurnSettled } from './slices/attention'
+import { soundOn } from '../../../shared/attention-policy'
 import { createSessionNavSlice } from './slices/session-nav'
 import { createNoticesSlice } from './slices/notices'
 import { createCheckpointsSlice } from './slices/checkpoints'
@@ -989,7 +990,7 @@ export const useStore = create<Store>((rawSet, get) => {
       }
       case 'attention-sound': {
         const sound = s.settings?.sound
-        if (sound?.enabled && sound.events?.[m.payload.event]) playSound(m.payload.event, sound.volume)
+        if (sound && soundOn(sound, m.payload.event)) playSound(m.payload.event, sound.volume)
         break
       }
       case 'state': {

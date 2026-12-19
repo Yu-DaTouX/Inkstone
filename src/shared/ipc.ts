@@ -767,7 +767,10 @@ export interface SoundSettings {
   enabled: boolean
   volume: number
   notifications: boolean
+  /** 每个事件响不响 */
   events: Record<SoundEvent, boolean>
+  /** 每个事件弹不弹系统通知 */
+  popups: Record<SoundEvent, boolean>
 }
 
 export interface AttentionNotify {

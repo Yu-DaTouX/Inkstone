@@ -3,6 +3,7 @@ import { setUserHandoffRelease } from './browser/user-handoff'
 import { isAgentContextExtension, nativePiToolsSupported } from '../shared/agent-context'
 import { storageMoveReady } from './storage-move-boot'
 import { pick } from '../shared/ui-lang'
+import { popupOn } from '../shared/attention-policy'
 import { app, shell, BrowserWindow, crashReporter, dialog, screen, Menu, Notification, Tray, nativeImage, nativeTheme, powerMonitor, session } from 'electron'
 import { unsavedFiles } from './unsaved-files'
 import { disposeFileNameSearch } from './file-name-search'
@@ -746,7 +747,7 @@ const approvals = new ApprovalBroker({
       if (!win || win.isDestroyed() || win.isFocused()) return
       attention?.flash()
       void getSettings().then((settings) => {
-        if (settings.sound?.notifications === false || !Notification.isSupported()) return
+        if (!popupOn(settings.sound, 'question') || !Notification.isSupported()) return
         const lang = noticeLang(settings.lang)
         const subject = request.sessionId ? cachedTitlesSync()[request.sessionId] : undefined
         attentionNotices.show({
@@ -911,7 +912,7 @@ function notifyBlockedTerminal(id: string, status?: TerminalProgramStatus): void
   if (!win || win.isDestroyed() || win.isFocused()) return
   void getSettings().then((settings) => {
     if (blockedTerminalNotices.get(id)?.ticket !== ticket || !win || win.isDestroyed() || win.isFocused()) return
-    if (settings.sound?.enabled !== true || settings.sound.notifications === false || !Notification.isSupported()) return
+    if (!popupOn(settings.sound, 'question') || !Notification.isSupported()) return
     const text = terminalNoticeText(noticeLang(settings.lang), status.kind, status.title)
     attentionNotices.show({ key: `terminal:${id}`, title: text.title, body: text.body, icon: trayResources.iconPath() })
     push({ ch: 'attention-sound', payload: { event: 'question' } })

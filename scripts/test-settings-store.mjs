@@ -63,6 +63,11 @@ export async function runSettingsStoreTests(ok) {
   ok(loadedLegacy.density === 'comfortable' && loadedLegacy.sound.enabled === true && loadedLegacy.compressArchivedSessions === undefined, '新用户默认：宽松密度、提示音开、压缩已归档会话开')
   ok((await patchSettings({ compressArchivedSessions: false })).compressArchivedSessions === false && (await patchSettings({ compressArchivedSessions: true })).compressArchivedSessions === undefined, '压缩已归档会话：关闭会记住，重新打开回到默认')
   ok((await patchSettings({ sound: { enabled: false } })).sound.enabled === false && (await patchSettings({ sound: { volume: 0.7 } })).sound.enabled === false, '提示音：用户关闭后不会被默认值改回')
+  const popupPatched = await patchSettings({ sound: { popups: { question: false } } })
+  ok(popupPatched.sound.popups.question === false && popupPatched.sound.popups.done === true && popupPatched.sound.enabled === false, '弹窗开关逐项保存，不动提示音')
+  await writeFile(FILE, JSON.stringify({ cwd: temp, sound: { enabled: false, volume: 0.4, notifications: true, events: { done: true, question: true, error: false } } }))
+  const migrated = await (await import(pathToFileURL(outfile).href + '?sound-migrate')).getSettings()
+  ok(JSON.stringify(migrated.sound.popups) === JSON.stringify({ done: true, question: true, error: false }), '旧通知设置迁移：提问照旧弹，完成跟事件开关，关掉的出错保持关')
 
   const first = await patchSettings({ theme: 'light' })
   ok(first.theme === 'light', '正常写入返回新值')
