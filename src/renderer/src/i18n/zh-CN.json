@@ -1568,6 +1568,7 @@
   "state.error.modelPrefSaveFailed": "模型已切换，但偏好保存失败：{error}",
   "state.error.settingFailed": "设置失败",
   "state.error.cannotSwitchModel": "无法切换模型",
+  "state.notice.modelSwitched": "已换成 {model}",
   "state.error.cannotSwitchThinking": "无法切换强度",
   "state.error.noReplyToCopy": "还没有可复制的回复",
   "state.error.copyFailedClipboard": "复制失败（剪贴板不可用）",

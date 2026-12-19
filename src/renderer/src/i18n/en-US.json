@@ -1568,6 +1568,7 @@
   "state.error.modelPrefSaveFailed": "Model switched, but saving the preference failed: {error}",
   "state.error.settingFailed": "Failed to save the setting",
   "state.error.cannotSwitchModel": "Cannot switch model",
+  "state.notice.modelSwitched": "Switched to {model}",
   "state.error.cannotSwitchThinking": "Cannot switch thinking level",
   "state.error.noReplyToCopy": "No reply to copy yet",
   "state.error.copyFailedClipboard": "Copy failed (clipboard unavailable)",

@@ -12,7 +12,7 @@ import { useStore, type Store } from '../state/store'
 import { useRunnerVisibility } from '../lib/use-runner-visibility'
 import { displayedSessionOf, reconcileSplit, splitColumns, useSplitView, type SplitSessionRef } from '../state/split-view'
 import { sessionViewIdentity, viewMatchesProjectedSession } from '../features/session/view-state'
-import { isModalOpen } from '../lib/modalLayer'
+import { isModalOpen, watchHotkeyFocus } from '../lib/modalLayer'
 import { dismissBootSplash } from '../lib/boot-splash'
 import { afterPanelSlide, panelSliding } from '../lib/panel-slide'
 import { useUiV3, useV3RouteSync } from '../state/ui-v3'
@@ -475,6 +475,8 @@ export default function ShellV3(): ReactElement {
     const active = entry.surfaces.find((item) => item.id === entry.active)
     if (active && WORKBENCH_ACTIVE_TABS.has(active.kind)) void activateWorkspaceOwner(captureActivationTarget())
   }, [])
+
+  useEffect(() => watchHotkeyFocus(), [])
 
   useEffect(() => {
     const off = window.yan.onHotkey((action) => {
