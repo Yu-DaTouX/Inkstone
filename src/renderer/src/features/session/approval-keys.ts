@@ -65,6 +65,14 @@ export function classifyApprovalShortcut(
   return null
 }
 
+// Alt+↓ 打开「允许」旁的范围下拉（和系统下拉框的习惯一致）；下拉里的选项用方向键和回车选
+export function isApprovalMenuKey(event: ShortcutKeyEvent & { shiftKey?: boolean }, modalOpen: boolean): boolean {
+  if (modalOpen) return false
+  if (event.repeat || isComposingEvent(event)) return false
+  if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false
+  return event.key === 'ArrowDown'
+}
+
 export function isApprovalCommitKey(
   event: ShortcutKeyEvent & { shiftKey?: boolean },
   context: { modalOpen: boolean; insideCard: boolean; editableFocus: boolean }
