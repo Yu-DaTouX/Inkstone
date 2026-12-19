@@ -284,7 +284,9 @@ const api: YanBridge = {
     pause: (id) => invoke('yan:workflows:pause', id),
     resume: (id) => invoke('yan:workflows:resume', id),
     stop: (id) => invoke('yan:workflows:stop', id),
-    modelCall: (id, index) => invoke('yan:workflows:model-call', id, index)
+    modelCall: (id, index) => invoke('yan:workflows:model-call', id, index),
+    modelCalls: (id) => invoke('yan:workflows:modelCalls', id),
+    modelIo: (id, index) => invoke('yan:workflows:modelIo', id, index)
   },
 
   sources: {

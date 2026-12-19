@@ -55,10 +55,24 @@ export interface WorkflowModelFailure {
 export interface WorkflowModelCall {
   index: number
   label?: string
+  phase?: string
   status: WorkflowModelCellStatus
+  model?: string
   startedAt?: number
   endedAt?: number
+  cost?: number
+  tokens?: number
+  preview?: string
   error?: string
+}
+
+export interface WorkflowModelIo {
+  index: number
+  prompt?: string
+  promptClipped?: boolean
+  system?: string
+  result?: string
+  resultJson?: boolean
 }
 
 export interface WorkflowModelPhaseStat {
@@ -122,6 +136,9 @@ export const WORKFLOW_LIMITS = {
   defaultModelRetries: 1,
   maxModelPromptChars: 2_000_000,
   modelLatestChars: 120,
+  modelPreviewChars: 160,
+  modelPromptChars: 8000,
+  modelResultChars: 60_000,
   modelFailuresShown: 50,
   modelErrorChars: 1000
 } as const
@@ -139,6 +156,33 @@ export function clipModelText(value: unknown, max: number): string {
   const flat = text.replace(/\s+/g, ' ').trim()
   const chars = [...flat]
   return chars.length > max ? `${chars.slice(0, max).join('')}…` : flat
+}
+
+function readablePart(value: unknown, depth: number): string {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'string') return value.trim()
+  if (typeof value === 'boolean') return value ? '✓' : '✗'
+  if (typeof value === 'number' || typeof value === 'bigint') return String(value)
+  if (depth > 2) return clipModelText(value, 80)
+  if (Array.isArray(value)) {
+    const parts = value.map((item) => readablePart(item, depth + 1)).filter(Boolean)
+    return depth ? `(${parts.join(', ')})` : parts.join(' · ')
+  }
+  if (typeof value === 'object') {
+    const parts = Object.entries(value as Record<string, unknown>)
+      .map(([key, item]) => {
+        const shown = readablePart(item, depth + 1)
+        return shown ? `${key} ${shown}` : ''
+      })
+      .filter(Boolean)
+    return depth ? `(${parts.join(', ')})` : parts.join(' · ')
+  }
+  return String(value)
+}
+
+/** 结果一行摘要：数组和对象拆成「项 · 项」、布尔用 ✓/✗、空值省略，免得卡片上露出原始 JSON */
+export function readableModelText(value: unknown, max: number): string {
+  return clipModelText(readablePart(value, 0), max)
 }
 
 export function modelCellCounts(cells: string): { queued: number; running: number; done: number; failed: number; stopped: number } {
