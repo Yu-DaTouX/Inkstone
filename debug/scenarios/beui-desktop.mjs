@@ -25,8 +25,16 @@ export default async function run({ cdp, box, runDir, newSession, waitFor, check
   await kit.clip('generation-active', slot)
   await demo.show('done')
   await waitFor(shown(`${slot}[data-image-state="done"] ${open}`))
+  await waitFor(`${find(`${slot} ${open} img`)}?.naturalWidth > 0`)
   const afterHeight = await measure()
-  check('真实事件夹具让成图占用同一格，图像视窗高度不变', beforeHeight > 0 && Math.abs(beforeHeight - afterHeight) <= 1, { beforeHeight, afterHeight })
+  const preview = await ev(`(() => {
+    const img = ${find(`${slot} ${open} img`)}
+    const card = img.closest('.v3-artifact-card')
+    return { height: img.getBoundingClientRect().width * img.naturalHeight / img.naturalWidth,
+      border: getComputedStyle(card).borderTopWidth, radius: getComputedStyle(img).borderTopLeftRadius }
+  })()`)
+  check('成图在原位按图片比例显示，无边框且有圆角', beforeHeight > 0 && preview.height > 0 && Math.abs(preview.height - afterHeight) <= 1 && preview.border === '0px' && parseFloat(preview.radius) > 0, { beforeHeight, afterHeight, preview })
+  await kit.clip('generation-done', slot)
   await demo.show('error')
   await waitFor(`${find(`${slot}[data-image-state="error"]`)}?.textContent.includes('本地夹具失败回执')`)
   check('失败保留真实回执，不显示活动加载图标', await ev(`!${find(`${slot} .ui-term-spinner`)}`))
