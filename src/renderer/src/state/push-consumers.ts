@@ -8,6 +8,7 @@ import { forgetTerminalRequest } from '../features/terminal/terminal-requests'
 import { forgetTerminalActivity, noteTerminalAgent } from '../features/terminal/terminal-agent-activity'
 import { useTerminalJobs } from './terminal-jobs'
 import { useWorkflows } from './workflows'
+import { useLateQuestions } from '../features/session/late-question'
 import { advanceWorktreeLaunch } from './worktree-setups'
 import { mergeSubagentRunPush } from '../../../shared/subagent-push'
 
@@ -194,9 +195,12 @@ export function consumeQuestionPush(m: MainPush, s: Store, ctx: PushContext): bo
       if (!duplicate && !m.replay) ctx.alertAttention(s.settings, 'question', m.payload.message ?? m.payload.title, undefined, undefined, undefined, m.payload.id)
       break
     }
-    case 'ui-resolved':
+    case 'ui-resolved': {
+      const expired = m.payload.by === 'timeout' ? s.uiRequests.find((r) => r.id === m.payload.id) : undefined
+      if (expired) useLateQuestions.getState().note(expired, s.session?.sessionId)
       set({ uiRequests: s.uiRequests.filter((r) => r.id !== m.payload.id) })
       break
+    }
     case 'ui-deadline':
       set({
         uiRequests: s.uiRequests.map((r) =>
