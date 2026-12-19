@@ -14,12 +14,12 @@ import { getSettings } from '../settings'
 import { createRatesService } from '../exchange-rates'
 import { compactionInfo } from '../compaction'
 import { DEFAULT_AUTO_COMPACT_TOKENS } from '../../shared/context-limits'
-import { listSessions, readTitleSamples, restoreSession, isSessionFileInSessionsDir } from '../sessions'
+import { listSessionArchiveCandidates, listSessions, readTitleSamples, restoreSession, isSessionFileInSessionsDir } from '../sessions'
 import { searchSessionText, warmSessionSearch } from '../session-search'
 import { archiveSessionsBatch, getSessionLayout, moveSessionLayout, setSessionFlags } from '../session-layout'
 import { resolveSessionOpenTarget } from '../session-open-target'
 import { beginSessionMove, restoreSessionHeaderCwd, rewriteSessionCwd, sessionMoveInProgress } from '../session-move'
-import { AUTO_ARCHIVE_SWEEP_INTERVAL_MS, runAutoArchiveSweep } from '../session-auto-archive'
+import { AUTO_ARCHIVE_FIRST_SWEEP_MS, AUTO_ARCHIVE_SWEEP_INTERVAL_MS, runAutoArchiveSweep } from '../session-auto-archive'
 import { filterChainRepresentatives } from '../remote-host'
 import { effectiveAutoArchiveDays } from '../../shared/session-archive'
 import { translateText } from '../translate'
@@ -389,7 +389,7 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
         const days = effectiveAutoArchiveDays(settings)
         if (!days) return
         await runAutoArchiveSweep({
-          sessions: await filterChainRepresentatives(await listSessions(Number.MAX_SAFE_INTEGER, settings.projects)),
+          sessions: await filterChainRepresentatives(await listSessionArchiveCandidates(settings.projects)),
           days,
           busyFiles: (host.runners()?.statuses() ?? []).map((runner) => runner.sessionFile),
           archive: async (ids) => {
@@ -402,7 +402,9 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
         return
       }
     }
-    void sweep()
+    // 首轮避开启动时侧栏列表的首批读取
+    const first = setTimeout(() => void sweep(), AUTO_ARCHIVE_FIRST_SWEEP_MS)
+    first.unref?.()
     const timer = setInterval(() => void sweep(), AUTO_ARCHIVE_SWEEP_INTERVAL_MS)
     timer.unref?.()
   }

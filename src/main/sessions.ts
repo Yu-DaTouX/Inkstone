@@ -300,7 +300,7 @@ async function readBranchOrigin(path: string, forkTs: number): Promise<string | 
 
 const MODEL_SCAN_BYTES = 4 * 1024 * 1024
 
-async function readLastActivity(path: string, size: number): Promise<{ at?: number; reply?: SessionSummary['lastReply']; model?: string }> {
+async function readLastActivity(path: string, size: number, onlyAt = false): Promise<{ at?: number; reply?: SessionSummary['lastReply']; model?: string }> {
   const TAIL = 64 * 1024
   const fh = await open(path, 'r')
   try {
@@ -314,7 +314,7 @@ async function readLastActivity(path: string, size: number): Promise<{ at?: numb
     let at: number | undefined
     let reply: SessionSummary['lastReply']
     let model: string | undefined
-    while (end > 0 && (at === undefined || !reply || (!model && size - end < MODEL_SCAN_BYTES))) {
+    while (end > 0 && (at === undefined || (!onlyAt && (!reply || (!model && size - end < MODEL_SCAN_BYTES))))) {
       const begin = Math.max(0, end - TAIL)
       const buf = Buffer.alloc(end - begin)
       const { bytesRead } = await fh.read(buf, 0, buf.length, begin)
@@ -341,6 +341,7 @@ async function readLastActivity(path: string, size: number): Promise<{ at?: numb
           const o = JSON.parse(line) as { id?: string; timestamp?: string; message?: { role?: string; timestamp?: number; provider?: string; model?: string; content?: Array<{ type?: string; text?: string }> | string } }
           const ts = Date.parse(String(o.timestamp ?? ''))
           if (at === undefined && !Number.isNaN(ts)) at = ts
+          if (onlyAt && at !== undefined) break
           if (!model && o.message?.role === 'assistant' && typeof o.message.model === 'string' && o.message.model) {
             model = typeof o.message.provider === 'string' && o.message.provider ? `${o.message.provider}/${o.message.model}` : o.message.model
           }
@@ -454,26 +455,76 @@ export async function listSessions(limit = 200, projects?: ProjectRecord[]): Pro
     if (archived.size) picked.push(...files.slice(limit).filter((f) => archived.has(normalizeLayoutPath(f.path))))
   }
 
-  const out: Array<SessionSummary | undefined> = new Array(picked.length)
+  const summaries = await readEach(picked, summaryOf)
+  return projects ? decorateSessions(summaries, projects) : summaries
+}
+
+async function readEach<T>(files: readonly SessionFile[], read: (file: SessionFile) => Promise<T | undefined>): Promise<T[]> {
+  const out: Array<T | undefined> = new Array(files.length)
   let cursor = 0
   const worker = async (): Promise<void> => {
-    while (cursor < picked.length) {
+    while (cursor < files.length) {
       const index = cursor++
-      const f = picked[index]
-      const hit = cache.get(f.path)
-      if (hit && hit.mtimeMs === f.mtimeMs && hit.size === f.size) {
-        out[index] = hit.summary
-        continue
-      }
-      out[index] = await readSessionSummary(f)
+      out[index] = await read(files[index])
     }
   }
-  await Promise.all(
-    Array.from({ length: Math.min(LIST_READ_CONCURRENCY, picked.length) }, () => worker())
-  )
+  await Promise.all(Array.from({ length: Math.min(LIST_READ_CONCURRENCY, files.length) }, () => worker()))
+  return out.filter((item): item is T => item !== undefined)
+}
 
-  const summaries = out.filter((item): item is SessionSummary => item !== undefined)
-  return projects ? decorateSessions(summaries, projects) : summaries
+// 列表、归档、远程端可能同时要同一份摘要；同一版本只读一次，失败后不留占位
+const summaryReads = new Map<string, { key: string; read: Promise<SessionSummary | undefined> }>()
+
+function summaryOf(f: SessionFile): Promise<SessionSummary | undefined> {
+  const hit = cache.get(f.path)
+  if (hit && hit.mtimeMs === f.mtimeMs && hit.size === f.size) return Promise.resolve(hit.summary)
+  const key = `${f.mtimeMs}:${f.size}`
+  const pending = summaryReads.get(f.path)
+  if (pending?.key === key) return pending.read
+  const read = readSessionSummary(f).finally(() => {
+    if (summaryReads.get(f.path)?.read === read) summaryReads.delete(f.path)
+  })
+  summaryReads.set(f.path, { key, read })
+  return read
+}
+
+export type SessionArchiveCandidate = Pick<SessionSummary, 'id' | 'path' | 'cwd' | 'title' | 'createdAt' | 'updatedAt' | 'lastActivityAt' | 'archivedAt' | 'pinned'>
+
+const archiveReads = new Map<string, { mtimeMs: number; size: number; candidate: SessionArchiveCandidate }>()
+
+async function archiveCandidateOf(f: SessionFile): Promise<SessionArchiveCandidate | undefined> {
+  const hit = cache.get(f.path)
+  if (hit && hit.mtimeMs === f.mtimeMs && hit.size === f.size) return hit.summary
+  if (summaryReads.has(f.path)) return summaryOf(f)
+  const known = archiveReads.get(f.path)
+  if (known && known.mtimeMs === f.mtimeMs && known.size === f.size) return known.candidate
+  try {
+    const head = await readHead(f.path)
+    const activity = await readLastActivity(f.path, f.size, true)
+    const createdAt = head.createdAt || Math.round(f.mtimeMs)
+    const candidate: SessionArchiveCandidate = {
+      id: head.id ?? f.path,
+      path: f.path,
+      cwd: head.cwd ?? decodeDirName(f.path.split(/[\\/]/).slice(-2, -1)[0] ?? '') ?? '',
+      title: head.name ?? head.title ?? '',
+      createdAt,
+      updatedAt: Math.round(f.mtimeMs),
+      lastActivityAt: activity.at ?? createdAt
+    }
+    archiveReads.set(f.path, { mtimeMs: f.mtimeMs, size: f.size, candidate })
+    return candidate
+  } catch {
+    return undefined
+  }
+}
+
+// 自动归档只看 ID、路径、时间与布局标记：不计消息数、不取尾部回复与分支来源，也不写摘要缓存
+export async function listSessionArchiveCandidates(projects: ProjectRecord[]): Promise<SessionArchiveCandidate[]> {
+  if (!existsSync(SESSIONS_DIR)) return []
+  const files = await scanSessionFiles()
+  const present = new Set(files.map((file) => file.path))
+  for (const path of archiveReads.keys()) if (!present.has(path)) archiveReads.delete(path)
+  return decorateSessions(await readEach(files, archiveCandidateOf), projects)
 }
 
 const TRASH_DIR = join(YAN_DIR, 'trash', 'sessions')

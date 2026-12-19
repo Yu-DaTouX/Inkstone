@@ -109,10 +109,18 @@ export async function runSessionSearchCacheTests(ok) {
     ok(first.result.indexed * ENTRY_BYTES <= MAX_INDEX_BYTES, `首轮索引字节不超过上限（${first.result.indexed} × ${ENTRY_BYTES}）`)
     ok((first.result.indexed + 1) * ENTRY_BYTES > MAX_INDEX_BYTES, '首轮索引装满到上限附近，淘汰确实发生')
 
-    const second = await counter.round(mod, 'inkstone-hit')
+    const repeated = await counter.round(mod, 'inkstone-hit')
+    ok(repeated.opened.length === 0, `文件未变时重复同一查询不再打开任何文件（${repeated.opened.length} 个）`)
+    ok(repeated.result.hits.length === FILE_COUNT && repeated.result.hits.every((hit, i) => hit.snippet === first.result.hits[i].snippet), '重复查询的命中与摘要不变')
+    const miss = await counter.round(mod, '砚台检索')
+    ok(miss.opened.length === 0 && miss.result.hits.length === 0, `文件未变时不可能命中的新词不重读原文件（打开 ${miss.opened.length} 个）`)
+    const upper = await counter.round(mod, 'INKSTONE-HIT')
+    ok(upper.result.hits.length === FILE_COUNT, '大小写不同的查询不会被指纹误排除')
+
+    const second = await counter.round(mod, 'inkstone')
     const secondNames = new Set(second.opened.map((item) => item.path))
     const missBudget = FILE_COUNT - first.result.indexed + 1
-    ok(second.opened.length === FILE_COUNT - first.result.indexed, `次轮只重读首轮未入索引的会话（${second.opened.length} 个）`)
+    ok(second.opened.length <= FILE_COUNT - first.result.indexed, `可能命中的新词只重读未入索引的会话（${second.opened.length} 个）`)
     ok(second.bytes < first.bytes, `次轮读取字节少于首轮（${second.bytes} < ${first.bytes}）`)
     ok(secondNames.size === second.opened.length, '次轮没有重复打开同一文件')
     ok(second.result.indexed === first.result.indexed, '本轮未访问项没有被提前淘汰（索引条数不变）')
@@ -131,16 +139,41 @@ export async function runSessionSearchCacheTests(ok) {
     ok(third.opened.length <= missBudget, `变化只影响该文件（打开 ${third.opened.length} ≤ ${missBudget}）`)
     ok(third.result.indexed === first.result.indexed, '替换缓存不额外淘汰（索引条数不变）')
 
-    const thirdNames = new Set(third.opened.map((item) => item.path))
+    const [rewritten, replaced, appended] = cached.filter((path) => path !== changed)
+    // 先落在整数秒上并让索引记住这一版，恢复时才能逐位还原 mtime
+    const pinned = Math.floor(Date.now() / 1000) - 3600
+    utimesSync(rewritten, pinned, pinned)
+    await counter.round(mod, 'inkstone-hit')
+    const rewriteStat = statSync(rewritten)
+    writeFileSync(rewritten, sessionFile(String(files.indexOf(rewritten)).padStart(2, '0'), 'inkstone-xyz'))
+    utimesSync(rewritten, pinned, pinned)
+    ok(statSync(rewritten).size === rewriteStat.size && statSync(rewritten).mtimeMs === rewriteStat.mtimeMs, '夹具：同大小改写并恢复 mtime')
+    const rewriteHit = await counter.round(mod, 'inkstone-xyz')
+    ok(rewriteHit.result.hits.length === 1 && rewriteHit.result.hits[0].path === rewritten, '同大小改写并恢复 mtime 后仍按新内容命中')
+    const replaceStat = statSync(replaced)
+    const incoming = `${replaced}.incoming`
+    writeFileSync(incoming, sessionFile(String(files.indexOf(replaced)).padStart(2, '0'), 'inkstone-new'))
+    utimesSync(incoming, replaceStat.atimeMs / 1000, replaceStat.mtimeMs / 1000)
+    fs.renameSync(incoming, replaced)
+    const replaceHit = await counter.round(mod, 'inkstone-new')
+    ok(replaceHit.result.hits.length === 1 && replaceHit.result.hits[0].path === replaced, '同名替换后按新文件命中')
+    fs.appendFileSync(appended, JSON.stringify({ type: 'message', message: { role: 'user', content: 'inkstone-appended' } }) + '\n')
+    const appendHit = await counter.round(mod, 'inkstone-appended')
+    ok(appendHit.result.hits.length === 1 && appendHit.result.hits[0].path === appended, '追加写入后按新内容命中')
+
+    const thirdNames = new Set([...third.opened, ...rewriteHit.opened, ...replaceHit.opened, ...appendHit.opened].map((item) => item.path))
     const doomed = files.find((path) => !thirdNames.has(path) && !secondNames.has(path))
     ok(!!doomed, '存在仍在索引中的会话用于删除验证')
     unlinkSync(doomed)
     const fourth = await counter.round(mod, 'inkstone-hit')
     ok(fourth.result.total === FILE_COUNT - 1, '已删除文件不再计入总数')
     ok(!fourth.result.hits.some((hit) => hit.path === doomed), '已删除文件不再出现在命中里')
-    ok(fourth.result.indexed === first.result.indexed, '已删除文件从索引移除，腾出的额度被未入索引的会话复用')
-    ok(fourth.result.indexed * ENTRY_BYTES <= MAX_INDEX_BYTES, '删除后索引字节仍不超过上限')
-    ok(fourth.opened.length <= missBudget, `删除后仍只读未入索引的会话（打开 ${fourth.opened.length} ≤ ${missBudget}）`)
+    ok(fourth.result.indexed === first.result.indexed - 1, '已删除文件从索引移除')
+    ok(fourth.opened.length === 0, `删除后重复查询不重读未变化的会话（打开 ${fourth.opened.length} 个）`)
+    const refill = await counter.round(mod, 'hit')
+    ok(refill.result.indexed === first.result.indexed, '腾出的额度被未入索引的会话复用')
+    ok(refill.result.indexed * ENTRY_BYTES <= MAX_INDEX_BYTES, '删除后索引字节仍不超过上限')
+    ok(refill.opened.length <= missBudget, `删除后仍只读未入索引的会话（打开 ${refill.opened.length} ≤ ${missBudget}）`)
 
     const [stale, latest, otherWindow, anonymous] = await Promise.all([
       mod.searchSessionText('inkstone-hit', 100, 'sender:1'),
@@ -154,7 +187,7 @@ export async function runSessionSearchCacheTests(ok) {
     ok(otherWindow.hits.length === expected, `其他窗口的查询不被取消（${otherWindow.hits.length}/${expected}）`)
     ok(anonymous.hits.length === expected, `不带发起方的查询不参与取消（${anonymous.hits.length}/${expected}）`)
     const after = await mod.searchSessionText('inkstone-hit', 100, 'sender:1')
-    ok(after.hits.length === expected && after.indexed === fourth.result.indexed, '取消后共享索引完好，后续查询结果不变')
+    ok(after.hits.length === expected && after.indexed === refill.result.indexed, '取消后共享索引完好，后续查询结果不变')
   } finally {
     counter.restore()
     if (root) rmSync(root, { recursive: true, force: true })

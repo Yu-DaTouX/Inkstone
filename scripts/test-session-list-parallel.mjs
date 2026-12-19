@@ -43,6 +43,7 @@ export async function open(path, flags) {
     throw error
   }
   const fh = await real.open(path, flags)
+  probe.opens?.set(target, (probe.opens.get(target) ?? 0) + 1)
   const wrapped = Object.create(fh)
   wrapped.read = async (...args) => {
     probe.inFlight += 1
@@ -329,6 +330,41 @@ try {
     assert.equal(list.length, 24)
     assert.ok(probe.peak >= 2, `peak=${probe.peak} 说明仍是串行`)
     assert.ok(probe.peak <= 8, `peak=${probe.peak} 超过并发上限`)
+  })
+
+  await check('并发列表对同一版本的会话只读一次摘要', async () => {
+    await seed(6, 'dup')
+    const probe = resetProbe(2)
+    probe.opens = new Map()
+    const [a, b] = await Promise.all([probed.listSessions(500), probed.listSessions(500)])
+    const perFile = [...probe.opens.entries()].filter(([path]) => path.includes('dup-')).map(([, count]) => count)
+    delete probe.opens
+    assert.equal(perFile.length, 6)
+    assert.ok(perFile.every((count) => count === 3), `每个文件只开头部、尾部、计数各一次：${perFile.join(',')}`)
+    assert.deepEqual(a.map((item) => item.path), b.map((item) => item.path))
+    for (let i = 0; i < a.length; i++) assert.equal(a[i], b[i])
+  })
+
+  await check('归档候选只读头部与尾部，不计消息数也不写摘要缓存', async () => {
+    await seed(5, 'arc')
+    const probe = resetProbe(0)
+    probe.opens = new Map()
+    const candidates = await probed.listSessionArchiveCandidates([])
+    const perFile = [...probe.opens.entries()].filter(([path]) => path.includes('arc-')).map(([, count]) => count)
+    delete probe.opens
+    assert.equal(candidates.length, 5)
+    assert.ok(perFile.every((count) => count === 2), `每个文件只开两次：${perFile.join(',')}`)
+    assert.ok(candidates.every((item) => item.messageCount === undefined))
+    const summaries = await probed.listSessions(500, [])
+    for (const item of candidates) {
+      const full = summaries.find((summary) => summary.path === item.path)
+      assert.equal(full.messageCount, 3, '归档扫描没有留下缺字段的摘要')
+      assert.equal(item.id, full.id)
+      assert.equal(item.lastActivityAt, full.lastActivityAt)
+      assert.equal(item.scope, full.scope)
+    }
+    const again = await probed.listSessionArchiveCandidates([])
+    assert.deepEqual(again.map((item) => item.id).sort(), candidates.map((item) => item.id).sort())
   })
 
   await check('单个文件打开失败只跳过该条，其余顺序不变', async () => {

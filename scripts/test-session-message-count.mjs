@@ -28,6 +28,14 @@ try {
   let text = [JSON.stringify({ type: 'session', id: 's' }), message(0), other(0), message(1)].join('\n') + '\n'
   await writeFile(file, text)
   await check('首次计数与逐行算法一致', async () => assert.equal(await countSessionMessages(file), reference(text)))
+  await check('同一文件并发计数排队执行，结果一致', async () => {
+    const extra = [message(90), message(91)].join('\n') + '\n'
+    const counts = await Promise.all([countSessionMessages(file), appendFile(file, extra).then(() => countSessionMessages(file)), countSessionMessages(file)])
+    text += extra
+    assert.equal(counts[1], reference(text))
+    assert.ok(counts[0] === reference(text) || counts[0] === reference(text) - 2)
+    assert.equal(await countSessionMessages(file), reference(text))
+  })
 
   const added = [message(2), other(1), message(3)].join('\n') + '\n'
   await appendFile(file, added)

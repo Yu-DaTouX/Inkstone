@@ -1,6 +1,7 @@
 import { selectAutoArchive, type ArchiveCandidate } from '../shared/session-archive'
 
 export const AUTO_ARCHIVE_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000
+export const AUTO_ARCHIVE_FIRST_SWEEP_MS = 60 * 1000
 
 export interface AutoArchiveSweepInput<T extends ArchiveCandidate> {
   sessions: readonly T[]

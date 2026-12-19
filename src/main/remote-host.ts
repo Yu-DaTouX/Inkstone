@@ -383,12 +383,12 @@ export async function remoteSnapshot(): Promise<Record<string, unknown>> {
   }
 }
 
-export async function filterChainRepresentatives(list: SessionSummary[]): Promise<SessionSummary[]> {
+export async function filterChainRepresentatives<T extends Pick<SessionSummary, 'id' | 'path' | 'title'>>(list: T[]): Promise<T[]> {
   await host.sessionChains.load()
   await host.sessionChains.reconcileSessions(list).catch(() => false)
   const chains = host.sessionChains.chains()
   if (!chains.length) return list
-  const out: SessionSummary[] = []
+  const out: T[] = []
   for (const item of list) {
     if (!isRepresentative(chains, item.path)) continue
     const chain = chainForFile(chains, item.path)

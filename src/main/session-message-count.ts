@@ -32,7 +32,19 @@ async function tallyStillValid(fh: FileHandle, tally: MessageTally, size: number
   return (await readRange(fh, tally.lineEnd - tally.anchor.length, tally.lineEnd)).equals(tally.anchor)
 }
 
-export async function countSessionMessages(path: string): Promise<number> {
+const counting = new Map<string, Promise<number>>()
+
+// 同一文件的计数排队执行：后一次接着前一次记下的位置往后数，不再从头重复读取
+export function countSessionMessages(path: string): Promise<number> {
+  const prior = counting.get(path)
+  const run = (prior ? prior.then(() => undefined, () => undefined) : Promise.resolve()).then(() => countNow(path))
+  counting.set(path, run)
+  return run.finally(() => {
+    if (counting.get(path) === run) counting.delete(path)
+  })
+}
+
+async function countNow(path: string): Promise<number> {
   const fh = await open(path, 'r')
   try {
     const { size } = await fh.stat()

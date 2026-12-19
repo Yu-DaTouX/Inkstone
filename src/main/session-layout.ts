@@ -197,7 +197,9 @@ function projectCandidates(cwd: string, projects: ProjectRecord[]): ProjectRecor
   return projects.filter((project) => normalizeLayoutPath(project.cwd) === normalized)
 }
 
-function migratedEntry(summary: SessionSummary, projects: ProjectRecord[], at: number): SessionLayoutEntry {
+type DecoratableSession = Pick<SessionSummary, 'id' | 'path' | 'cwd' | 'createdAt'>
+
+function migratedEntry(summary: DecoratableSession, projects: ProjectRecord[], at: number): SessionLayoutEntry {
   const candidates = projectCandidates(summary.cwd, projects)
   const projectId = candidates.length === 1 ? candidates[0].id : undefined
   const scope: SessionScope = candidates.length > 1 ? 'pending' : projectId ? 'project' : 'global'
@@ -214,12 +216,12 @@ function migratedEntry(summary: SessionSummary, projects: ProjectRecord[], at: n
   }
 }
 
-export async function decorateSessions(
-  summaries: SessionSummary[],
+export async function decorateSessions<T extends DecoratableSession>(
+  summaries: T[],
   projects: ProjectRecord[]
-): Promise<SessionSummary[]> {
+): Promise<T[]> {
   if (!summaries.length) return summaries
-  let projected: SessionSummary[] = summaries
+  let projected: T[] = summaries
   await update((document) => {
     let changed = false
     const entries = [...document.entries]
