@@ -1318,7 +1318,7 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
           if (!open) setDiscard(null)
         }}
         title={t('changes.revertTitle', { name: discard ? splitChangePath(discard.path).name : '' })}
-        description={t('changes.revertGitDesc')}
+        description={discard && (discard.untracked || /A|\?/.test(discard.status)) ? t('changes.revertNewDesc') : t('changes.revertGitDesc')}
         confirmLabel={t('changes.revertConfirm')}
         tone="danger"
         onConfirm={() => {
@@ -1326,6 +1326,7 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
           setDiscard(null)
           if (item) void runner.run({ kind: 'discard', paths: unstagePaths(item) })
         }}
+        confirmTestId="changes-revert-ok"
         data-testid="changes-revert-confirm"
       />
     </section>

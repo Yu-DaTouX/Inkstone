@@ -161,11 +161,12 @@ export function SessionChanges({ cwd, tick, text, lang, mode, schedule, annotate
         isOpen={pending !== null}
         onOpenChange={(open) => { if (!open && !reverting) setPending(null) }}
         title={t('changes.revertTitle', { name: pending ? splitChangePath(pending.path).name : '' })}
-        description={t('changes.revertSessionDesc')}
+        description={pending?.status === 'A' ? t('changes.revertNewDesc') : t('changes.revertSessionDesc')}
         confirmLabel={t('changes.revertConfirm')}
         tone="danger"
         isPending={reverting}
         onConfirm={confirmRevert}
+        confirmTestId="changes-revert-ok"
         data-testid="changes-revert-confirm"
       />
     </div>

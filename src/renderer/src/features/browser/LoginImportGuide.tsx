@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import type { BrowserLoginImportStart } from '../../../../shared/ipc'
-import { ArrowRight, Check, Copy, Folder, FolderOpen, TriangleAlert } from '../../ui/icons'
+import { ArrowRight, Check, Copy, Folder, FolderOpen, Puzzle, TriangleAlert } from '../../ui/icons'
 import { Button, Spinner } from '../../ui'
 import { useT } from '../../i18n'
 
@@ -77,7 +77,7 @@ export function LoginImportGuide({ guide, connected, waitingText }: { guide: Bro
       <ol className="v3-import-guide__steps">
         <Step
           n={1}
-          figure={<span className="v3-import-guide__bar">chrome://extensions</span>}
+          figure={<Puzzle size={16} />}
           title={t('browser.importGuide.step1')}
           detail={t('browser.importGuide.step1Detail')}
           action={<CopyButton value="chrome://extensions" label={t('browser.importGuide.copy')} testId="login-import-copy-address" />}

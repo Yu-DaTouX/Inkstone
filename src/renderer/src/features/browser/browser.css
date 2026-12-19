@@ -89,7 +89,7 @@
 
   .v3-import-guide__step {
     display: grid;
-    grid-template-columns: 7.5rem minmax(0, 1fr) auto;
+    grid-template-columns: 2.75rem minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--s-10);
     animation: v3-import-guide-in var(--dur-quick) ease-out both;
@@ -109,18 +109,10 @@
     color: var(--fg2);
   }
 
-  .v3-import-guide__bar {
-    padding: 0 var(--s-6);
-    border-radius: 999px;
-    background: color-mix(in oklab, var(--fg) 8%, transparent);
-    font: var(--t-footnote) / 1.6 var(--font-mono);
-    white-space: nowrap;
-  }
-
   .v3-import-guide__switch {
     position: relative;
-    width: 1.75rem;
-    height: 1rem;
+    width: 1.5rem;
+    height: 0.875rem;
     border-radius: 999px;
     background: var(--accent);
   }
@@ -129,8 +121,8 @@
     position: absolute;
     top: 2px;
     right: 2px;
-    width: 12px;
-    height: 12px;
+    width: 10px;
+    height: 10px;
     border-radius: 50%;
     background: var(--on-accent);
     animation: v3-import-guide-flip 1.6s ease-in-out infinite alternate;
@@ -187,7 +179,7 @@
   }
 
   @keyframes v3-import-guide-flip {
-    from { right: 14px; }
+    from { right: 12px; }
     to { right: 2px; }
   }
 
