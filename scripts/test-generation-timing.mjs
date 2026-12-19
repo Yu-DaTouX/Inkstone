@@ -448,6 +448,37 @@ try {
     check(!JSON.stringify([first, second]).includes(temp) && !JSON.stringify(first).includes('modified content'), '工具观测不带路径与文件原文')
   }
 
+  {
+    const ctl = new AgentController({ push: () => {}, cwd: temp })
+    ctl.state = { sessionId: 'cancel-tools', sessionFile: join(temp, 'cancel-tools.jsonl') }
+    const emit = (type, data = {}) => ctl.handleEvent({ type, ...data })
+    emit('agent_start')
+    emit('turn_start')
+    emit('message_start', { message: { role: 'assistant' } })
+    emit('message_end', { message: { role: 'assistant', stopReason: 'toolUse', timestamp: 1 } })
+    const tool = { toolName: 'read', toolCallId: 'waiting' }
+    emit('tool_execution_start', tool)
+    const gate = Promise.withResolvers()
+    const inFlight = ctl.turn.tools.host(tool.toolCallId, () => gate.promise)
+    emit('tool_execution_start', { ...tool, toolCallId: 'finished' })
+    emit('tool_execution_end', { ...tool, toolCallId: 'finished', isError: false })
+    await wait(12)
+    const snapshot = ctl.turn.tools.snapshot()
+    check(snapshot[0].outcome === 'pending' && snapshot[0].elapsedMs > 0, '在途工具快照显示截至当前的等待时长')
+    ctl.turn.terminal = 'stopped'
+    emit('agent_end', { willRetry: false })
+    emit('agent_settled', { aborted: true })
+    gate.resolve()
+    await inFlight
+    await ctl.turn.writeTail
+    const [record] = await store.readTurnTimings(dataDir, 'cancel-tools')
+    const [pending, done] = record.observations
+    check(record.terminalReason === 'stopped' && pending.outcome === 'cancelled' && pending.elapsedMs >= snapshot[0].elapsedMs,
+      '停止时即使缺少工具结束帧也能落盘取消和实际等待时长')
+    check(done.outcome === 'ok' && pending.hostCalls === 1 && pending.hostMs === undefined && snapshot[0].outcome === 'pending',
+      '取消不覆盖已完成结果，不伪造执行证据，也不改写之前的快照')
+  }
+
   console.log('\n--- 5. TurnTimingTracker 把生成计时写进回合计时日志 ---')
   {
     const tracker = new TurnTimingTracker()
@@ -480,7 +511,7 @@ try {
     check(JSON.stringify(rec.generationTimings[0]) === JSON.stringify(g1), 'tracker 落盘的生成计时与消息一致', JSON.stringify(rec.generationTimings[0]))
     check(rec.taskId === 'offline-task' && rec.modelAttempts === 2, '计时段关联任务和模型轮次')
     const [denied, waiting, free] = rec.observations
-    check(denied.attempt === 1 && denied.approvalMs === 15 && denied.approval === 'deny' && denied.hostMs === undefined &&
+    check(denied.attempt === 1 && denied.approvalMs === 15 && denied.approval === 'deny' && !denied.hostCalls && denied.hostMs === undefined &&
       denied.outcome === 'denied' && denied.fileStatus === 'unchanged', '拒绝没有宿主执行证据，重复结束不覆盖拒绝')
     check(waiting.attempt === 2 && waiting.resourceWaitMs > 0 && waiting.hostMs >= 0 &&
       free.hostMs >= 0 && free.resourceWaitMs === undefined, '并发宿主工具只给真正排队的调用记录资源等待')

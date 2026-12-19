@@ -141,6 +141,8 @@ function parseObservations(raw: unknown[]): ToolObservation[] {
     if (typeof callId !== 'string' || !callId || !Number.isSafeInteger(attempt) || attempt < 0 ||
         !Number.isFinite(elapsedMs) || elapsedMs < 0 || !['pending', 'ok', 'error', 'cancelled', 'denied'].includes(outcome)) continue
     const call: ToolObservation = { callId, attempt, elapsedMs, outcome }
+    const { hostCalls } = item as ToolObservation
+    if (typeof hostCalls === 'number' && Number.isSafeInteger(hostCalls) && hostCalls > 0) call.hostCalls = hostCalls
     for (const key of ['hostMs', 'resourceWaitMs', 'approvalMs'] as const) {
       const ms = (item as ToolObservation)[key]
       if (typeof ms === 'number' && Number.isFinite(ms) && ms >= 0) call[key] = ms

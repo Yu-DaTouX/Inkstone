@@ -31,6 +31,7 @@ export class TurnTimingTracker {
     const sourceIds = [...this.messageIds]
     const terminalReason = this.terminal
     if (final) {
+      if (terminalReason === 'stopped') this.tools.cancelPending()
       this.messageIds = []
       this.elapsedMs = undefined
       this.outputTokens = undefined

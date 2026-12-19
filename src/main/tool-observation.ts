@@ -8,6 +8,7 @@ export interface ToolObservation {
   attempt: number
   elapsedMs: number
   outcome: 'pending' | 'ok' | 'error' | 'cancelled' | 'denied'
+  hostCalls?: number
   hostMs?: number
   resourceWaitMs?: number
   approvalMs?: number
@@ -48,6 +49,7 @@ export class ToolObservations {
   async host<T>(callId: string | undefined, run: () => Promise<T>): Promise<T> {
     const call = callId ? this.calls.get(callId)?.observation : undefined
     if (!call || call.outcome !== 'pending') return run()
+    call.hostCalls = (call.hostCalls ?? 0) + 1
     const start = performance.now()
     try {
       return await current.run(call, run)
@@ -64,7 +66,17 @@ export class ToolObservations {
     if (fileStatus) match.observation.fileStatus = fileStatus
   }
 
+  cancelPending(): void {
+    for (const { observation } of this.calls.values()) {
+      if (observation.outcome === 'pending') this.end(observation.callId, 'cancelled')
+    }
+  }
+
   snapshot(): ToolObservation[] {
-    return Array.from(this.calls.values(), ({ observation }) => ({ ...observation }))
+    const now = performance.now()
+    return Array.from(this.calls.values(), ({ start, observation }) => ({
+      ...observation,
+      elapsedMs: observation.outcome === 'pending' ? Math.round(now - start) : observation.elapsedMs
+    }))
   }
 }
