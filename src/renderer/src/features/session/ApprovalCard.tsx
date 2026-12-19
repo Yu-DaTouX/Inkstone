@@ -31,6 +31,7 @@ import {
 import { cardFocusKeysText, useTypingDeferredFocus } from './typing-guard'
 import { isMacPlatform } from '../../app/shortcuts'
 import { useTicker } from './subagent-actions'
+import { useSubagentModelName } from './subagent-model-name'
 import './approval.css'
 
 function approvalFocusTarget(card: HTMLElement): HTMLElement {
@@ -87,6 +88,7 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
       return { parentRunId: run.parentRunId, parentSessionId: run.parentSessionId, model: run.model, task: run.task }
     })
   )
+  const childModelName = useSubagentModelName(child?.model)
   const cardRef = useRef<HTMLDivElement>(null)
   const detailRef = useRef<HTMLPreElement>(null)
   const feedbackRef = useRef<HTMLTextAreaElement>(null)
@@ -357,7 +359,7 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
         {showSource ? (
           <div className="v3-approval-source" data-testid="v3-approval-source">
             <span>{t('approval.source', { name: sourceName })}</span>
-            {current.subagentId ? <span>{t('approval.childSource', { name: child?.model || current.subagentId })}</span> : null}
+            {current.subagentId ? <span>{t('approval.childSource', { name: childModelName || current.subagentId })}</span> : null}
             {sourcePath && !isCurrent ? <Button size="sm" variant="ghost" data-testid="v3-approval-view-source" onPress={() => void viewSource()}>{t('approval.viewSource')}</Button> : null}
           </div>
         ) : null}
