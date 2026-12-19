@@ -77,7 +77,8 @@ function execText(file: string, args: string[]): Promise<string> {
  * 断开继承，只给当前账户（按 SID，不受账户名语言和空格影响）完全控制
  */
 async function restrictWindowsFile(file: string): Promise<void> {
-  const csv = await execText('whoami', ['/user', '/fo', 'csv', '/nh'])
+  // 写全路径：PATH 里有 Git 的 usr/bin 时，裸 whoami 会找到不认 /user 的 GNU whoami
+  const csv = await execText(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'whoami.exe'), ['/user', '/fo', 'csv', '/nh'])
   const sid = csv.match(/"(S-1-[\d-]+)"/)?.[1]
   if (!sid) throw new Error(pick('读不到当前账户的 SID', 'Cannot read the current account SID'))
   await execText(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'icacls.exe'), [file, '/inheritance:r', '/grant:r', `*${sid}:F`])
