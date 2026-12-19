@@ -1,12 +1,11 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import { useI18n, useT } from '../../../i18n'
-import { PERMISSION_MODES, normalizePermissionMode, type PermissionMode } from '../../../../../shared/approval'
+import { PERMISSION_MODES, normalizePermissionMode } from '../../../../../shared/approval'
 import type { PinnedNetworkStatus } from '../../../../../shared/ipc'
 import type { PortablePasswordState } from '../../../../../shared/credential-vault'
 import { useStore } from '../../../state/store'
-import { SettingsConfirm } from '../coss/dialogs'
 import { generalText } from './general-text'
-import { permissionNeedsConfirm } from './general-model'
+import { requestPermissionMode } from '../../permission-confirm'
 import {
   Button,
   SettingsBlockSubLine,
@@ -106,7 +105,6 @@ export function SecuritySettings(): ReactElement {
   const mode = normalizePermissionMode(settings?.permissionMode)
   const outside = settings?.guardOutsideWrites === true
   const roots = settings?.guardAllowRoots ?? []
-  const [confirmAll, setConfirmAll] = useState(false)
   const [network, setNetwork] = useState<PinnedNetworkStatus | null>(null)
 
   useEffect(() => {
@@ -140,10 +138,6 @@ export function SecuritySettings(): ReactElement {
           ? t('security.networkUnavailable')
           : t('security.networkIdle')
 
-  const apply = (next: PermissionMode): void => {
-    void patchSettings({ permissionMode: next })
-  }
-
   return (
     <section className="flex min-w-0 flex-col gap-6" data-testid="v3-security-settings">
       <SettingsCard title={labels.groupSecurityPermissions}>
@@ -161,11 +155,7 @@ export function SecuritySettings(): ReactElement {
                 label: item === 'danger' ? text.securityModeDanger : text.securityModeAll,
                 testId: `v3-security-mode-${item}`
               }))}
-              onChange={(value) => {
-                if (value === mode) return
-                if (permissionNeedsConfirm(value)) setConfirmAll(true)
-                else apply(value)
-              }}
+              onChange={(value) => requestPermissionMode(value)}
             />
           }
         />
@@ -230,18 +220,6 @@ export function SecuritySettings(): ReactElement {
       <PiProjectTrustGroup title={labels.groupSecurityProjects} />
 
       <PortablePasswordCard text={text} />
-
-      <SettingsConfirm
-        isOpen={confirmAll}
-        onOpenChange={setConfirmAll}
-        title={text.securityAllConfirmTitle}
-        description={text.securityAllConfirmBody}
-        tone="danger"
-        cancelLabel={text.cancel}
-        confirmLabel={text.securityAllConfirmContinue}
-        confirmTestId="v3-security-all-confirm"
-        onConfirm={() => apply('all')}
-      />
     </section>
   )
 }

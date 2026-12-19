@@ -1,10 +1,10 @@
 import { useState, type ReactElement, type ReactNode } from 'react'
-import { ImagePlus, X } from '../../../ui/icons'
+import { ImagePlus, RotateCcw, X } from '../../../ui/icons'
 import { useI18n } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { asciiBackgroundEnabled, asciiBackgroundPatch } from '../../ambient/ascii-field-model'
-import { BLOSSOM_PARAMS, BUILTIN_BLOSSOM, BUILTIN_PAINTING, HOME_BLUR_MAX, updateHomeParams, homeBackgroundMode, homeImageSource, shrinkImage, updateHomeBackground, useHomeBackground, type HomeBackgroundMode } from '../../ambient/home-background'
-import { Button, SettingsCard, SettingsLine, SettingsSegmented, SettingsSelect, SettingsSlider } from '../coss/kit'
+import { BLOSSOM_PARAMS, BUILTIN_BLOSSOM, BUILTIN_PAINTING, HOME_BACKGROUND_DEFAULT, HOME_BLUR_MAX, updateHomeParams, homeBackgroundMode, homeImageSource, resetHomeBackground, shrinkImage, updateHomeBackground, useHomeBackground, type HomeBackgroundMode } from '../../ambient/home-background'
+import { Button, SettingsCard, SettingsFold, SettingsLine, SettingsSegmented, SettingsSelect, SettingsSlider } from '../coss/kit'
 import { cn } from '../../../ui-coss/cn'
 import { HomeEffectSettings } from './HomeEffectSettings'
 
@@ -60,6 +60,8 @@ interface HomeBackgroundText {
   effectNone: string
   effectDither: string
   effectHalftone: string
+  fine: string
+  reset: string
   failed: string
 }
 
@@ -94,6 +96,8 @@ const TEXT: Record<'zh-CN' | 'en-US', HomeBackgroundText> = {
     effectNone: '原图',
     effectDither: '抖动',
     effectHalftone: '网点',
+    fine: '背景细调',
+    reset: '恢复默认背景',
     failed: '图片读取失败'
   },
   'en-US': {
@@ -126,6 +130,8 @@ const TEXT: Record<'zh-CN' | 'en-US', HomeBackgroundText> = {
     effectNone: 'Original',
     effectDither: 'Dither',
     effectHalftone: 'Halftone',
+    fine: 'Fine-tune background',
+    reset: 'Reset background',
     failed: 'Could not read the image'
   }
 }
@@ -185,74 +191,88 @@ export function HomeBackgroundSettings(): ReactElement {
     setPicked(null)
   }
 
+  const resetAll = (): void => {
+    resetHomeBackground()
+    setPicked(null)
+    if (!asciiOn) void patchSettings(asciiBackgroundPatch(true)).catch(() => undefined)
+  }
+  const pristine = background === HOME_BACKGROUND_DEFAULT && asciiOn && picked === null
+
   return (
-    <SettingsCard title={text.group}>
-      <SettingsLine
-        settingId="appearance-ascii-background"
-        label={text.mode}
-        description={text.modeDesc}
-        fill
-        control={
-          <SettingsSelect
-            label={text.mode}
-            value={mode}
-            testId="v3-home-bg-mode"
-            options={[
-              { value: 'ascii', label: text.ascii, testId: 'v3-home-bg-ascii' },
-              { value: 'dither', label: text.dither, testId: 'v3-home-bg-dither' },
-              { value: 'image', label: text.image, testId: 'v3-home-bg-image' },
-              { value: 'none', label: text.none, testId: 'v3-home-bg-none' }
-            ]}
-            onChange={choose}
-          />
+    <>
+      <SettingsCard
+        title={text.group}
+        actions={
+          <Button variant="ghost" size="sm" disabled={pristine} onClick={resetAll} data-testid="v3-home-bg-reset">
+            <RotateCcw className="size-3.5" aria-hidden="true" />
+            {text.reset}
+          </Button>
         }
-      />
-      {mode === 'image' || mode === 'dither' ? (
+      >
         <SettingsLine
-          settingId={mode === 'dither' ? 'appearance-home-dither-image' : 'appearance-home-image'}
-          label={mode === 'dither' ? text.flowPicture : text.picture}
-          description={mode === 'dither' ? text.flowPictureDesc : text.pictureDesc}
-          control={
-            <div className="flex items-center gap-1.5" role="group" aria-label={mode === 'dither' ? text.flowPicture : text.picture}>
-              <ImageTile label={text.painting} src={homeImageSource(BUILTIN_PAINTING)} selected={shown === BUILTIN_PAINTING} onClick={usePainting} testId="v3-home-bg-painting" />
-              {mode === 'dither' ? <ImageTile label={text.blossom} src={homeImageSource(BUILTIN_BLOSSOM)} selected={shown === BUILTIN_BLOSSOM} onClick={useBlossom} testId="v3-home-bg-blossom" /> : null}
-              {custom ? (
-                <ImageTile label={text.replace} src={homeImageSource(custom)} selected busy={busy} onClick={() => void pickImage()} testId="v3-home-bg-choose" thumbTestId="v3-home-bg-thumb" />
-              ) : (
-                <ImageTile label={text.choose} busy={busy} onClick={() => void pickImage()} testId="v3-home-bg-choose">
-                  <ImagePlus className="size-4" aria-hidden="true" />
-                </ImageTile>
-              )}
-              <Button variant="ghost" size="icon-sm" disabled={!shown} onClick={removeImage} aria-label={text.remove} title={text.remove} data-testid="v3-home-bg-remove">
-                <X className="size-3.5" aria-hidden="true" />
-              </Button>
-            </div>
-          }
-        />
-      ) : null}
-      {flowing ? (
-        <SettingsLine
-          settingId="appearance-home-flow-style"
-          label={text.flowStyle}
-          description={text.flowStyleDesc}
+          settingId="appearance-ascii-background"
+          label={text.mode}
+          description={text.modeDesc}
           fill
           control={
-            <SettingsSegmented
-              label={text.flowStyle}
-              value={background.flowStyle}
+            <SettingsSelect
+              label={text.mode}
+              value={mode}
+              testId="v3-home-bg-mode"
               options={[
-                { value: 'dither', label: text.effectDither, testId: 'v3-home-flow-dither' },
-                { value: 'texture', label: t('settings.appearance.flowTexture'), testId: 'v3-home-flow-texture' },
-                { value: 'halftone', label: text.effectHalftone, testId: 'v3-home-flow-halftone' }
+                { value: 'ascii', label: text.ascii, testId: 'v3-home-bg-ascii' },
+                { value: 'dither', label: text.dither, testId: 'v3-home-bg-dither' },
+                { value: 'image', label: text.image, testId: 'v3-home-bg-image' },
+                { value: 'none', label: text.none, testId: 'v3-home-bg-none' }
               ]}
-              onChange={(flowStyle) => updateHomeBackground({ flowStyle })}
+              onChange={choose}
             />
           }
         />
-      ) : null}
-      {mode === 'dither' ? <HomeEffectSettings target={!flowing ? 'dither' : background.flowStyle === 'halftone' ? 'dither-halftone' : 'dither-image'} params={background.params} preset={flowing && background.image === BUILTIN_BLOSSOM ? BLOSSOM_PARAMS : undefined} /> : null}
-      {mode === 'image' && background.image ? (
-        <>
+        {mode === 'image' || mode === 'dither' ? (
+          <SettingsLine
+            settingId={mode === 'dither' ? 'appearance-home-dither-image' : 'appearance-home-image'}
+            label={mode === 'dither' ? text.flowPicture : text.picture}
+            description={mode === 'dither' ? text.flowPictureDesc : text.pictureDesc}
+            control={
+              <div className="flex items-center gap-1.5" role="group" aria-label={mode === 'dither' ? text.flowPicture : text.picture}>
+                <ImageTile label={text.painting} src={homeImageSource(BUILTIN_PAINTING)} selected={shown === BUILTIN_PAINTING} onClick={usePainting} testId="v3-home-bg-painting" />
+                {mode === 'dither' ? <ImageTile label={text.blossom} src={homeImageSource(BUILTIN_BLOSSOM)} selected={shown === BUILTIN_BLOSSOM} onClick={useBlossom} testId="v3-home-bg-blossom" /> : null}
+                {custom ? (
+                  <ImageTile label={text.replace} src={homeImageSource(custom)} selected busy={busy} onClick={() => void pickImage()} testId="v3-home-bg-choose" thumbTestId="v3-home-bg-thumb" />
+                ) : (
+                  <ImageTile label={text.choose} busy={busy} onClick={() => void pickImage()} testId="v3-home-bg-choose">
+                    <ImagePlus className="size-4" aria-hidden="true" />
+                  </ImageTile>
+                )}
+                <Button variant="ghost" size="icon-sm" disabled={!shown} onClick={removeImage} aria-label={text.remove} title={text.remove} data-testid="v3-home-bg-remove">
+                  <X className="size-3.5" aria-hidden="true" />
+                </Button>
+              </div>
+            }
+          />
+        ) : null}
+        {flowing ? (
+          <SettingsLine
+            settingId="appearance-home-flow-style"
+            label={text.flowStyle}
+            description={text.flowStyleDesc}
+            fill
+            control={
+              <SettingsSegmented
+                label={text.flowStyle}
+                value={background.flowStyle}
+                options={[
+                  { value: 'dither', label: text.effectDither, testId: 'v3-home-flow-dither' },
+                  { value: 'texture', label: t('settings.appearance.flowTexture'), testId: 'v3-home-flow-texture' },
+                  { value: 'halftone', label: text.effectHalftone, testId: 'v3-home-flow-halftone' }
+                ]}
+                onChange={(flowStyle) => updateHomeBackground({ flowStyle })}
+              />
+            }
+          />
+        ) : null}
+        {mode === 'image' && background.image ? (
           <SettingsLine
             settingId="appearance-home-image-effect"
             label={text.effect}
@@ -270,65 +290,76 @@ export function HomeBackgroundSettings(): ReactElement {
               />
             }
           />
-          {background.effect !== 'none' ? <HomeEffectSettings target={background.effect === 'dither' ? 'image-dither' : 'image-halftone'} params={background.params} /> : null}
-          {background.effect === 'none' ? (
-            <SettingsLine
-              settingId="appearance-home-image-blur"
-              label={text.blur}
-              fill
-              control={
-                <SettingsSlider
-                  label={text.blur}
-                  min={0}
-                  max={HOME_BLUR_MAX}
-                  step={2}
-                  value={background.blur}
-                  format={(value) => `${value}px`}
-                  peek
-                  onChange={(blur) => updateHomeBackground({ blur })}
-                  testId="v3-home-bg-blur"
+        ) : null}
+      </SettingsCard>
+      {mode === 'dither' || (mode === 'image' && background.image) ? (
+        <SettingsFold label={text.fine} testId="v3-home-bg-fine">
+          <SettingsCard>
+            {mode === 'dither' ? <HomeEffectSettings target={!flowing ? 'dither' : background.flowStyle === 'halftone' ? 'dither-halftone' : 'dither-image'} params={background.params} preset={flowing && background.image === BUILTIN_BLOSSOM ? BLOSSOM_PARAMS : undefined} /> : null}
+            {mode === 'image' && background.image ? (
+              <>
+                {background.effect !== 'none' ? <HomeEffectSettings target={background.effect === 'dither' ? 'image-dither' : 'image-halftone'} params={background.params} /> : null}
+                {background.effect === 'none' ? (
+                  <SettingsLine
+                    settingId="appearance-home-image-blur"
+                    label={text.blur}
+                    fill
+                    control={
+                      <SettingsSlider
+                        label={text.blur}
+                        min={0}
+                        max={HOME_BLUR_MAX}
+                        step={2}
+                        value={background.blur}
+                        format={(value) => `${value}px`}
+                        peek
+                        onChange={(blur) => updateHomeBackground({ blur })}
+                        testId="v3-home-bg-blur"
+                      />
+                    }
+                  />
+                ) : null}
+                <SettingsLine
+                  settingId="appearance-home-image-tone"
+                  label={text.tone}
+                  fill
+                  control={
+                    <SettingsSegmented
+                      label={text.tone}
+                      value={background.tone}
+                      options={[
+                        { value: 'page', label: text.tonePage, testId: 'v3-home-bg-tone-page' },
+                        { value: 'dark', label: text.toneDark, testId: 'v3-home-bg-tone-dark' },
+                        { value: 'light', label: text.toneLight, testId: 'v3-home-bg-tone-light' }
+                      ]}
+                      onChange={(tone) => updateHomeBackground({ tone })}
+                    />
+                  }
                 />
-              }
-            />
-          ) : null}
-          <SettingsLine
-            settingId="appearance-home-image-tone"
-            label={text.tone}
-            fill
-            control={
-              <SettingsSegmented
-                label={text.tone}
-                value={background.tone}
-                options={[
-                  { value: 'page', label: text.tonePage, testId: 'v3-home-bg-tone-page' },
-                  { value: 'dark', label: text.toneDark, testId: 'v3-home-bg-tone-dark' },
-                  { value: 'light', label: text.toneLight, testId: 'v3-home-bg-tone-light' }
-                ]}
-                onChange={(tone) => updateHomeBackground({ tone })}
-              />
-            }
-          />
-          <SettingsLine
-            settingId="appearance-home-image-fade"
-            label={text.fade}
-            description={text.fadeDesc}
-            fill
-            control={
-              <SettingsSlider
-                label={text.fade}
-                min={0}
-                max={0.9}
-                step={0.05}
-                value={background.fade}
-                format={(value) => `${Math.round(value * 100)}%`}
-                peek
-                onChange={(fade) => updateHomeBackground({ fade })}
-                testId="v3-home-bg-fade"
-              />
-            }
-          />
-        </>
+                <SettingsLine
+                  settingId="appearance-home-image-fade"
+                  label={text.fade}
+                  description={text.fadeDesc}
+                  fill
+                  control={
+                    <SettingsSlider
+                      label={text.fade}
+                      min={0}
+                      max={0.9}
+                      step={0.05}
+                      value={background.fade}
+                      format={(value) => `${Math.round(value * 100)}%`}
+                      peek
+                      onChange={(fade) => updateHomeBackground({ fade })}
+                      testId="v3-home-bg-fade"
+                    />
+                  }
+                />
+              </>
+            ) : null}
+          </SettingsCard>
+        </SettingsFold>
       ) : null}
-    </SettingsCard>
+    </>
   )
 }

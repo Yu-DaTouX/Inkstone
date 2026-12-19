@@ -50,14 +50,14 @@ assert.equal((await ready.enqueueCapabilityChange(async () => ({ ok: true }))).o
 
 const turnFile = 'src/renderer/src/features/session/TurnView.tsx'
 const turn = ts.createSourceFile(turnFile, readFileSync(turnFile, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
-const button = find(turn, node => ts.isJsxOpeningElement(node) && node.attributes.properties.some(prop => ts.isJsxAttribute(prop) && prop.name.getText(turn) === 'data-testid' && prop.initializer?.text === 'v3-msg-fork'))
+const button = find(turn, node => ts.isJsxOpeningElement(node) && node.attributes.properties.some(prop => ts.isJsxAttribute(prop) && prop.name.getText(turn) === 'data-testid' && prop.initializer?.text === 'v3-msg-rewind'))
 const handler = button.attributes.properties.find(prop => ts.isJsxAttribute(prop) && prop.name.getText(turn) === 'onPress').initializer.expression
 const source = ts.transpileModule('globalThis.click = ' + handler.getText(turn), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
-const forked = []
-const forkContext = vm.createContext({ forkAt: entryId => forked.push(entryId), msg: { entryId: 'first', text: '继续' } })
-vm.runInContext(source, forkContext)
-forkContext.click()
-forkContext.msg = { entryId: 'second', text: '继续' }
-forkContext.click()
-assert.deepEqual(forked, ['first', 'second'])
-console.log('PASS session actions: renderer target races, queued session/RPC/generation guards, duplicate-text fork entry IDs')
+const opened = []
+const rewindContext = vm.createContext({ openRewind: target => opened.push(target.entryId), checkpoint: null, displayText: '继续', msg: { entryId: 'first', text: '继续' } })
+vm.runInContext(source, rewindContext)
+rewindContext.click()
+rewindContext.msg = { entryId: 'second', text: '继续' }
+rewindContext.click()
+assert.deepEqual(opened, ['first', 'second'])
+console.log('PASS session actions: renderer target races, queued session/RPC/generation guards, duplicate-text rewind entry IDs')

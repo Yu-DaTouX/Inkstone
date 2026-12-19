@@ -1,16 +1,17 @@
-import { useRef, useState, type ReactElement } from 'react'
+import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { ArrowRight, BarChart3, Check, FileText, FolderOpen, Globe, Play } from '../../ui/icons'
 import { useI18n, useT } from '../../i18n'
 import { isLang } from '../../i18n/lang'
 import { useStore } from '../../state/store'
 import { previewSound } from '../../lib/sound'
 import type { AppSettings } from '../../../../shared/ipc'
-import { Button, Spinner, Switch, cx } from '../../ui'
+import { Button, CloseButton, Spinner, Switch, cx } from '../../ui'
 import { Dialog, DialogPopup, dialogScrimClassName, dialogWizardClassName } from '../../ui-coss/dialog'
 import { Slider } from '../../ui/Slider'
 import '../../ui/Slider.css'
 import { BrandMark } from '../sidebar/BrandMark'
 import { openAddProjectPalette } from '../projects'
+import { openInSystemBrowser, readToolchainStatus } from '../../lib/system-links'
 import { PROVIDER_NAME } from '../settings/models/provider-auth'
 import {
   clampStepIndex,
@@ -47,6 +48,8 @@ const STEP_LABEL: Record<OnboardingStepId, keyof OnboardingText> = {
   alerts: 'stepAlerts',
   start: 'stepStart'
 }
+
+const GIT_DOWNLOAD_URL = 'https://git-scm.com/downloads'
 
 function folderName(path: string): string {
   const parts = path.split(/[\\/]+/).filter(Boolean)
@@ -100,21 +103,28 @@ export function OnboardingWizard({ onClose, initialStep }: OnboardingWizardProps
           openAddProjectPalette()
         }}
         onPick={(prompt) => {
+          if (!(authReady || hasModels)) {
+            setIndex(stepIndexOf('auth'))
+            return
+          }
           useStore.getState().insertIntoComposer(prompt)
           onClose('done')
+        }}
+        onInstallGit={() => {
+          if (navigator.userAgent.includes('Windows')) {
+            onClose('done')
+            useStore.getState().openSettings('git')
+          } else {
+            openInSystemBrowser(GIT_DOWNLOAD_URL)
+          }
         }}
       />
     )
   }
 
   return (
-    // 点外面或按 Esc 等于跳过；打开时焦点落在窗口本身，和以前一样
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose('skip')
-      }}
-    >
+    // 跳过只认右上角的关闭按钮：误按 Esc 或点到外面不会丢掉引导；打开时焦点落在窗口本身
+    <Dialog open onOpenChange={() => undefined}>
       <DialogPopup
         ref={popupRef}
         initialFocus={popupRef}
@@ -170,9 +180,7 @@ export function OnboardingWizard({ onClose, initialStep }: OnboardingWizardProps
 
             <div className="v3-ob-pane">
               <div className="v3-ob-top">
-                <Button variant="ghost" size="sm" data-testid="v3-ob-skip" onPress={() => onClose('skip')}>
-                  {text.close}
-                </Button>
+                <CloseButton size="sm" aria-label={text.close} tooltip={text.close} data-testid="v3-ob-skip" onPress={() => onClose('skip')} />
               </div>
               <div className="v3-ob-body">
                 {ONBOARDING_STEPS.map((entry, i) => (
@@ -410,7 +418,8 @@ function StartStep({
   ready,
   onConnect,
   onChangeFolder,
-  onPick
+  onPick,
+  onInstallGit
 }: {
   text: OnboardingText
   cwd: string | undefined
@@ -418,7 +427,18 @@ function StartStep({
   onConnect: () => void
   onChangeFolder: () => void
   onPick: (prompt: string) => void
+  onInstallGit: () => void
 }): ReactElement {
+  const [gitMissing, setGitMissing] = useState(false)
+  useEffect(() => {
+    let alive = true
+    void readToolchainStatus().then((tools) => {
+      if (alive) setGitMissing(!tools.git.ok)
+    }, () => undefined)
+    return () => {
+      alive = false
+    }
+  }, [])
   const examples: Example[] = [
     { id: 'explore', icon: <FileText size={16} />, title: text.exampleExploreTitle, desc: text.exampleExploreDesc, prompt: text.exampleExplorePrompt },
     { id: 'web', icon: <Globe size={16} />, title: text.exampleWebTitle, desc: text.exampleWebDesc, prompt: text.exampleWebPrompt },
@@ -442,7 +462,7 @@ function StartStep({
       <ul className="v3-ob-examples">
         {examples.map((example) => (
           <li key={example.id}>
-            <button type="button" className="v3-ob-example" data-testid={`v3-ob-example-${example.id}`} onClick={() => onPick(example.prompt)}>
+            <button type="button" className="v3-ob-example" data-needs-model={ready ? undefined : '1'} data-testid={`v3-ob-example-${example.id}`} onClick={() => onPick(example.prompt)}>
               <span className="v3-ob-example__icon" aria-hidden="true">
                 {example.icon}
               </span>
@@ -455,6 +475,14 @@ function StartStep({
           </li>
         ))}
       </ul>
+      {gitMissing ? (
+        <p className="v3-ob-warn" data-testid="v3-ob-no-git">
+          {text.startNoGit}
+          <Button variant="plain" size="sm" className="v3-ob-link" data-testid="v3-ob-install-git" onPress={onInstallGit}>
+            {text.startInstallGit}
+          </Button>
+        </p>
+      ) : null}
       {!ready ? (
         <p className="v3-ob-warn" data-testid="v3-ob-no-model">
           {text.startNoModel}

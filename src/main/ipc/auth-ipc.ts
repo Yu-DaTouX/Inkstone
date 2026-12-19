@@ -9,6 +9,7 @@ import type { CustomProviderInput, LocalLauncherInput, LocalModelInput } from '.
 import { discoverCustomProviderModels, listCustomProviders, removeCustomProvider, saveCustomProvider, testCustomProviderBillable, testCustomProviderEndpoint } from '../custom-providers'
 import { authFileInfo, clearAuth, listAuthProviders } from '../credentials'
 import { credentialBackupProgress, portableCredentialLock, portablePasswordState, removeCredentialBackups, sweepCredentialFiles } from '../credential-vault'
+import { checkProviderKey, type ProviderEndpoint } from '../api-key-check'
 import { setPortablePasswordLater } from '../portable-unlock-window'
 import { addApiKey, captureActiveApiKey, clearApiKeys, listApiKeyPools, removeApiKey, renameApiKey, switchApiKey } from '../api-key-pool'
 import { detectToolchain } from '../toolchain'
@@ -26,6 +27,7 @@ import { isRestoredReadonly, restoredReadonlyMessage } from '../restored-readonl
 
 export interface AuthIpcDeps {
   restartAgent(reason: string): Promise<void>
+  providerEndpoint(provider: string): Promise<ProviderEndpoint | null>
   sendOAuthEvent(event: OAuthLoginEvent): void
 }
 
@@ -63,6 +65,9 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
   handle('yan:apiKeys', async () => listApiKeyPools())
   handle('yan:addApiKey', async (provider: unknown, key: unknown, label?: unknown) =>
     saveKey(String(provider ?? ''), String(key ?? ''), typeof label === 'string' ? label : undefined)
+  )
+  handle('yan:checkApiKey', async (provider: unknown, key: unknown) =>
+    checkProviderKey({ key: String(key ?? ''), endpoint: () => deps.providerEndpoint(String(provider ?? '')) })
   )
   handle('yan:switchApiKey', async (provider: unknown, id: unknown) => {
     if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }

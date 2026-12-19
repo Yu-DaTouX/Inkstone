@@ -19,6 +19,9 @@ export interface WatchText {
   viewersEmpty: string
   removeViewer(name: string): string
   openDeviceSettings: string
+  shareLoopback: string
+  homeJoin: string
+  homeJoinTip: string
   close: string
   joinTitle: string
   joinLead: string
@@ -46,13 +49,16 @@ const [ZH, EN] = defineLabels<WatchText>({
   shareStop: ['停止共享', 'Stop sharing'],
   shareStopped: ['已停止共享', 'Sharing stopped'],
   shareInviteLabel: ['邀请', 'Invite'],
-  shareInviteHint: ['对方在命令面板选「加入共享会话」粘贴；需同一 Tailscale 或 Radmin 网络，移出旁观者后旧邀请失效。', 'They paste it via “Join a shared session”; both need the same Tailscale or Radmin network. Removing a viewer voids it.'],
+  shareInviteHint: ['对方在新会话页点「加入旁观」粘贴；双方要在同一 Wi-Fi、Tailscale 或 Radmin 网络。移出旁观者后旧邀请失效。', 'They paste it via Join watching on the new-session page; both need the same Wi-Fi, Tailscale or Radmin network. Removing a viewer voids it.'],
   copy: ['复制邀请', 'Copy invite'],
   copied: ['已复制', 'Copied'],
   viewers: ['正在旁观', 'Watching now'],
   viewersEmpty: ['还没有人加入', 'Nobody has joined yet'],
   removeViewer: [(name) => `移出 ${name}`, (name) => `Remove ${name}`],
-  openDeviceSettings: ['打开设备设置', 'Open device settings'],
+  openDeviceSettings: ['打开手机与远程', 'Open Phone & remote'],
+  shareLoopback: ['现在只有这台电脑能连，别人收不到。先把监听地址改成局域网或 Tailscale。', 'Only this computer can connect right now. Switch the listen address to LAN or Tailscale first.'],
+  homeJoin: ['加入旁观', 'Join watching'],
+  homeJoinTip: ['粘贴别人发来的共享邀请，只读旁观', 'Paste a share invite to watch read-only'],
   close: ['关闭', 'Close'],
   joinTitle: ['加入共享会话', 'Join a shared session'],
   joinLead: ['粘贴对方发来的邀请；旁观只读，不能发消息。', 'Paste the invite you received; watching is read-only.'],

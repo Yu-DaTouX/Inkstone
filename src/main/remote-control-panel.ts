@@ -11,6 +11,7 @@ import {
   REMOTE_CONTROL_COMPUTERS_CHANNEL,
   REMOTE_CONTROL_FORGET_CHANNEL,
   REMOTE_CONTROL_NOTIFY_CHANNEL,
+  REMOTE_CONTROL_OPTIONAL_FEATURES_CHANNEL,
   REMOTE_CONTROL_ORIGIN,
   REMOTE_CONTROL_PARTITION,
   REMOTE_CONTROL_SCHEME,
@@ -22,6 +23,7 @@ import {
   type RemoteSshClientInstallResult
 } from '../shared/remote-control'
 import { pick } from '../shared/ui-lang'
+import { openWindowsOptionalFeatures } from './windows-optional-features'
 
 // 主窗口右栏里的「查看这台电脑」面板：随包的网页版跑在主窗口内嵌的一块原生视图里，
 // 用自家协议加载、内容安全策略只许同源、独立的会话分区；隧道由主进程代开，配对记录从主进程取，网页自己不存
@@ -121,6 +123,8 @@ export interface RemoteControlPanel {
   refresh(): Promise<void>
   /** 旧版窗口把配对存在网页本地存储里：取出来交给 take，收下了才从网页里删掉 */
   migrateLegacy(take: (raw: unknown) => Promise<unknown>): Promise<void>
+  /** Windows：打开「设置 → 系统 → 可选功能」；主窗口设置页的「已配对设备」也走这里 */
+  openOptionalFeatures(): Promise<{ ok: boolean }>
   close(): void
 }
 
@@ -229,6 +233,11 @@ export function createRemoteControlPanel(deps: RemoteControlPanelDeps): RemoteCo
   ipcMain.handle(REMOTE_CONTROL_SSH_INSTALL_CHANNEL, async (event): Promise<RemoteSshClientInstallResult> => {
     if (!fromPanel(event.sender)) return { ok: false, reason: 'forbidden' }
     return deps.computers.installSshClient()
+  })
+
+  ipcMain.handle(REMOTE_CONTROL_OPTIONAL_FEATURES_CHANNEL, async (event) => {
+    if (!fromPanel(event.sender)) return { ok: false }
+    return openWindowsOptionalFeatures()
   })
 
   ipcMain.handle(REMOTE_CONTROL_FORGET_CHANNEL, async (event, id: unknown) => {
@@ -345,6 +354,8 @@ export function createRemoteControlPanel(deps: RemoteControlPanelDeps): RemoteCo
     },
 
     refresh,
+
+    openOptionalFeatures: openWindowsOptionalFeatures,
 
     async migrateLegacy(take) {
       const webDir = defaultRemoteWebDir()

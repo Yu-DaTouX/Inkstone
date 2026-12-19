@@ -3,6 +3,7 @@ import { useT, type TFunc } from '../../i18n'
 import { useStore } from '../../state/store'
 import { showToast } from '../../ui'
 import { viewingSessionPath } from './session-advance'
+import { useUiV3 } from '../../state/ui-v3'
 import { sameSessionPathLoose } from './session-nav'
 import { canUndo, claimUndo, createUndoTicket, expireUndo, releaseUndo, SESSION_UNDO_WINDOW_MS, type SessionUndoTicket } from './session-undo'
 
@@ -67,7 +68,20 @@ async function undoDelete(ticket: SessionUndoTicket, t: TFunc): Promise<void> {
   if (sameSessionPathLoose(viewingSessionPath(), ticket.path)) await useStore.getState().switchSession(ticket.path)
 }
 
+// 删正在看的会话：先切到新建会话页（同一个项目里），再删
+async function leaveForNewSession(path: string): Promise<boolean> {
+  const store = useStore.getState()
+  const current = store.session?.sessionFile ?? store.session?.conversationFile
+  if (!sameSessionPathLoose(viewingSessionPath(), path) && !(current && sameSessionPathLoose(current, path))) return true
+  const summary = store.sessions.find((entry) => sameSessionPathLoose(entry.path, path))
+  useUiV3.getState().navigate({ name: 'chat' })
+  const target = summary?.projectId && summary.scope !== 'global' ? { projectId: summary.projectId, cwd: summary.cwd } : { scope: 'global' as const }
+  const opened = await store.newSession(target)
+  return opened.ok
+}
+
 export async function deleteSessionWithUndo(path: string, title: string, t: TFunc): Promise<void> {
+  if (!(await leaveForNewSession(path))) return
   const res = await useStore.getState().deleteSession(path)
   if (!res.ok) return
   const ticket = createUndoTicket(res.undoToken, path, title)

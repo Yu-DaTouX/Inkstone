@@ -52,6 +52,12 @@ export function registerSettingsIpc(ipc: IpcRegistrar, deps: SettingsIpcDeps): v
     routing: pinnedRoutingStatus()
   }))
   handle('yan:loginStartup', (enabled) => loginStartup(app, enabled))
+  // 砚没有自己的代理设置，网络跟随系统代理，所以「网络设置」打开系统的代理页
+  handle('yan:openNetworkSettings', async () => {
+    const page = process.platform === 'win32' ? 'ms-settings:network-proxy' : process.platform === 'darwin' ? 'x-apple.systempreferences:com.apple.Network-Settings.extension' : ''
+    if (!page) return { ok: false }
+    return shell.openExternal(page).then(() => ({ ok: true }), () => ({ ok: false }))
+  })
   handle('yan:getSettings', async () => {
     const s = await getSettings()
     return { ...s, lang: s.lang, theme: s.theme }

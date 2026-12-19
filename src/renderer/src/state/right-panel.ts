@@ -10,6 +10,7 @@ export type RightPanelSurface =
   | { id: `file:${string}`; kind: 'file'; path: string }
   | { id: `pr:${number}`; kind: 'pullRequest'; number: number; title?: string; state?: PrSurfaceState; tab?: PrDetailTab }
   | { id: `subagent:${string}`; kind: 'subagent'; runId: string }
+  | { id: `workflow:${string}`; kind: 'workflow'; runId: string; title?: string }
   | { id: `term:${string}`; kind: 'terminalTab'; terminalId: string; title?: string }
   | { id: `watch:${string}`; kind: 'watch'; watchId: string; title: string }
   | { id: `remote:${string}`; kind: 'remote'; computerId: string; title: string }
@@ -99,6 +100,10 @@ export function pullRequestSurface(number: number, meta: { title?: string; state
 
 export function subagentSurface(runId: string): RightPanelSurface {
   return { id: `subagent:${runId}`, kind: 'subagent', runId }
+}
+
+export function workflowSurface(runId: string, title?: string): RightPanelSurface {
+  return { id: `workflow:${runId}`, kind: 'workflow', runId, ...(title ? { title } : {}) }
 }
 
 export function watchSurface(watchId: string, title: string): RightPanelSurface {
@@ -519,6 +524,10 @@ export function sanitizeSurface(value: unknown): RightPanelSurface | null {
   if (kind === 'subagent') {
     const runId = text(raw.runId)
     return RUN_ID.test(runId) ? subagentSurface(runId) : null
+  }
+  if (kind === 'workflow') {
+    const runId = text(raw.runId)
+    return /^wf-[0-9a-f]{8}$/.test(runId) ? workflowSurface(runId, text(raw.title).slice(0, 200) || undefined) : null
   }
   if (kind === 'terminalTab') {
     const terminalId = text(raw.terminalId)

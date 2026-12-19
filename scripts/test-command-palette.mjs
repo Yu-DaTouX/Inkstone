@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { bundleNeutralTest } from './lib/test-bundle.mjs'
 
 const SUBMIT_ENTRY = 'src/renderer/src/lib/composer-submit.ts'
+const PALETTE_ENTRY = 'src/renderer/src/features/commands/command-items.ts'
 
 const { ok, deepEqual: eq, count: checks } = createCountingAssertions()
 
@@ -31,7 +32,7 @@ function recordingPort(over = {}) {
     models: [],
     t: (key, vars) => (vars ? `${key}:${JSON.stringify(vars)}` : key),
     actions: {
-      runBash: (cmd) => calls.push(['runBash', cmd]),
+      runBash: (cmd, options) => calls.push(['runBash', cmd, options]),
       openSessionInfo: () => calls.push(['openSessionInfo']),
       openSettings: (tab) => calls.push(['openSettings', tab]),
       newSession: () => calls.push(['newSession']),
@@ -69,8 +70,22 @@ const YAN = (name, executable = true, extra = {}) => ({ name, source: 'yan', exe
 
 async function main() {
   const submit = await load(SUBMIT_ENTRY, 'composer-submit')
+  const palette = await load(PALETTE_ENTRY, 'command-items')
   try {
     const S = submit.module
+    const P = palette.module
+
+    // 同一段 ! 输入：输入框执不执行、执行什么，Ctrl+K 面板给出同样的结果
+    for (const raw of ['!git status', '!!ls -la', '! echo hi', '!!!急：帮我把报告改一下', '!好的']) {
+      const r = recordingPort({ text: raw, attachments: [], commands: [] })
+      await S.submitComposerInput(r.port)
+      const bash = r.calls.find((c) => c[0] === 'runBash')
+      const parsed = P.parsePaletteQuery(raw)
+      eq(parsed.mode, 'shell', `${raw}：面板里 ! 也是 Shell`)
+      const item = P.paletteShellItem(parsed.term)
+      eq(item?.shellCommand, bash?.[1], `${raw}：面板与输入框运行同一条命令`)
+      eq(!!item?.shellExcludeFromContext, !!bash?.[2]?.excludeFromContext, `${raw}：是否进上下文一致`)
+    }
 
     const commands = [
       YAN('compact'),
@@ -180,6 +195,11 @@ async function main() {
     ok(r.calls.some((c) => c[0] === 'runBash' && c[1] === 'echo hi'), '! 前缀走直执行')
     ok(!r.calls.some((c) => c[0] === 'send'), '! 前缀不发给模型')
 
+    r = recordingPort({ text: '!!!急：帮我把报告改一下', attachments: [], commands })
+    await S.submitComposerInput(r.port)
+    ok(!r.calls.some((c) => c[0] === 'runBash'), '! 后是中文话：不直执行')
+    ok(r.calls.some((c) => c[0] === 'send' && c[1] === '!!!急：帮我把报告改一下'), '! 后是中文话：原样发给模型')
+
     r = recordingPort({ text: '  !echo hi', attachments: [], commands })
     await S.submitComposerInput(r.port)
     ok(!r.calls.some((c) => c[0] === 'runBash'), '前导空格不触发直执行')
@@ -196,6 +216,7 @@ async function main() {
     console.log(`command-palette 检查通过：${checks()} 项`)
   } finally {
     await rm(submit.dir, { recursive: true, force: true })
+    await rm(palette.dir, { recursive: true, force: true })
   }
 }
 

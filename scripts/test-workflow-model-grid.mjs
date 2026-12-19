@@ -20,6 +20,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const clipped = clipModelText(long, WORKFLOW_LIMITS.modelLatestChars)
     ok([...clipped].length === WORKFLOW_LIMITS.modelLatestChars + 1 && clipped.endsWith('…'), '抽查文字按字符截到 120 加省略号', String([...clipped].length))
     ok(clipModelText({ a: 1 }, 120) === '{"a":1}' && clipModelText(null, 120) === '' && clipModelText(undefined, 120) === '', '非字符串结果转成 JSON 文本')
+    const { readableModelText } = shared
+    ok(readableModelText([50, false, '离线关键词检索', null], 120) === '50 · ✗ · 离线关键词检索', '数组结果转成可读摘要：布尔用记号、空值省略', readableModelText([50, false, '离线关键词检索', null], 120))
+    ok(readableModelText({ dir: 'notes', keep: true, files: ['a.md', 'b.md'] }, 120) === 'dir notes · keep ✓ · files (a.md, b.md)', '对象结果按「键 值」拆开', readableModelText({ dir: 'notes', keep: true, files: ['a.md', 'b.md'] }, 120))
+    ok(readableModelText('  多行\n文本  ', 120) === '多行 文本' && readableModelText(null, 120) === '', '字符串折叠空白、空结果为空')
     ok(WORKFLOW_LIMITS.modelLatestChars <= 120 && WORKFLOW_LIMITS.modelFailuresShown <= 50, '视图上限：抽查 ≤120 字、失败列表 ≤50 条')
   }
 

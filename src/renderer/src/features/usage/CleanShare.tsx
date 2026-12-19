@@ -46,6 +46,7 @@ interface ShareProps {
   // 每日明细和模型名，用来算自选起始日期以来的用量。
   days: readonly UsageDayDetail[] | undefined
   modelLabel: (key: string, source: string) => string
+  onConnectGithub: () => void
   onClose: () => void
 }
 
@@ -234,10 +235,11 @@ function useFit(stage: RefObject<HTMLDivElement | null>, art: RefObject<HTMLDivE
   return fit
 }
 
-export function ShareDialog({ data, own, money, range, rangeOptions, rangeLabel, onRange, days, modelLabel, onClose }: ShareProps) {
+export function ShareDialog({ data, own, money, range, rangeOptions, rangeLabel, onRange, days, modelLabel, onConnectGithub, onClose }: ShareProps) {
   const [look, setLook] = useState<ShareLook>('receipt')
   const [withId, setWithId] = useState(Boolean(data.login))
-  const [withCost, setWithCost] = useState(true)
+  // 费用是估算，别人看了容易当成账单，默认不带
+  const [withCost, setWithCost] = useState(false)
   const [withRepo, setWithRepo] = useState(true)
   const [accentMode, setAccentMode] = useState<'avatar' | 'custom'>('avatar')
   const [customHex, setCustomHex] = useState('#7C5CFF')
@@ -370,7 +372,12 @@ export function ShareDialog({ data, own, money, range, rangeOptions, rangeLabel,
           </div>
           <div className="share-switch">
             <Switch isSelected={withId && Boolean(data.login)} isDisabled={!data.login} onChange={setWithId}>{own.shareWithId}</Switch>
-            <small>{data.login ? `@${data.login}` : own.shareIdHint}</small>
+            {data.login ? <small>@{data.login}</small> : (
+              <small className="share-id-hint">
+                {own.shareIdHint}
+                <Button size="sm" variant="ghost" onPress={onConnectGithub} data-testid="usage-share-connect-github">{own.shareIdConnect}</Button>
+              </small>
+            )}
           </div>
           <div className="share-switch">
             <Switch isSelected={withCost} onChange={setWithCost}>{own.shareWithCost}</Switch>

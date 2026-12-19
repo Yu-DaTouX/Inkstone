@@ -28,7 +28,7 @@ const TRANSLATE_TARGET_NAMES: Record<Exclude<TranslateTarget, 'auto'>, string> =
   ko: '한국어'
 }
 // 高级里的顶层设置数，折叠按钮旁显示
-const ADVANCED_COUNT = 15
+const ADVANCED_COUNT = 17
 
 export function SessionSettings(): ReactElement {
   const { lang } = useI18n()
@@ -38,8 +38,7 @@ export function SessionSettings(): ReactElement {
   const patchSettings = useStore((s) => s.patchSettings)
 
   const archiveDays = effectiveAutoArchiveDays(settings)
-  const keepAwake = settings?.keepAwakeWhileWorking !== false
-  const keepAwakeBattery = settings?.keepAwakeOnBattery !== false
+  const subagentNotify = settings?.subagentNotify !== false
   const checkpoints = settings?.checkpointsEnabled !== false
   const loopAutoContinue = settings?.streamLoopAutoContinue !== false
   const quotaAutoResume = settings?.quotaAutoResume === true
@@ -98,8 +97,6 @@ export function SessionSettings(): ReactElement {
 
   return (
     <section className="flex min-w-0 flex-col gap-6" data-testid="v3-session-settings">
-      <ContextSettings piNative={piNative} lede={text.sessionContextLede} />
-
       <SettingsCard title={labels.groupSessionGeneral}>
         <UserAddressSetting />
         <SettingsLine
@@ -129,31 +126,15 @@ export function SessionSettings(): ReactElement {
           }
         />
         <SettingsLine
-          settingId="session-keep-awake"
-          label={text.sessionKeepAwake}
-          description={text.sessionKeepAwakeDesc}
+          settingId="session-subagent-notify"
+          label={text.sessionSubagentNotify}
+          description={text.sessionSubagentNotifyDesc}
           control={
             <SettingsSwitch
-              label={text.sessionKeepAwake}
-              checked={keepAwake}
-              onChange={(on) => void patchSettings({ keepAwakeWhileWorking: on })}
-              testId="v3-session-keep-awake"
-            />
-          }
-          subOpen={keepAwake}
-          sub={
-            <SettingsSubLine
-              settingId="session-keep-awake-battery"
-              label={text.sessionKeepAwakeBattery}
-              control={
-                <SettingsSwitch
-                  label={text.sessionKeepAwakeBattery}
-                  checked={keepAwakeBattery}
-                  disabled={!keepAwake}
-                  onChange={(on) => void patchSettings({ keepAwakeOnBattery: on })}
-                  testId="v3-session-keep-awake-battery"
-                />
-              }
+              label={text.sessionSubagentNotify}
+              checked={subagentNotify}
+              onChange={(on) => void patchSettings({ subagentNotify: on })}
+              testId="v3-session-subagent-notify"
             />
           }
         />
@@ -175,6 +156,8 @@ export function SessionSettings(): ReactElement {
       </SettingsCard>
 
       <SettingsFold label={labels.advanced} summary={labels.advancedCount.replace('{n}', String(ADVANCED_COUNT))} testId="v3-session-advanced">
+        <ContextSettings piNative={piNative} lede={text.sessionContextLede} />
+
         <SettingsCard title={labels.groupSessionConversation}>
           <TitleInstructionsSetting />
           <SettingsLine

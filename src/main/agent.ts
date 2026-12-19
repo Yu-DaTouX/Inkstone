@@ -4146,6 +4146,23 @@ export class AgentController extends EventEmitter {
     }
   }
 
+  async providerEndpoint(provider: string): Promise<{ baseUrl: string; api?: string; headers?: unknown } | null> {
+    if (!this.rpc) return null
+    const res = await this.rpc.command<{ models?: unknown[] }>('get_available_models')
+    if (!res.success) return null
+    for (const raw of res.data?.models ?? []) {
+      if (!raw || typeof raw !== 'object') continue
+      const model = raw as Record<string, unknown>
+      if (model.provider !== provider || typeof model.baseUrl !== 'string' || !model.baseUrl) continue
+      return {
+        baseUrl: model.baseUrl,
+        ...(typeof model.api === 'string' ? { api: model.api } : {}),
+        ...(model.headers && typeof model.headers === 'object' ? { headers: model.headers } : {})
+      }
+    }
+    return null
+  }
+
   async listModels(): Promise<ModelInfo[]> {
     if (!this.rpc) return []
     const res = await this.rpc.command<{ models?: ModelInfo[] }>('get_available_models')

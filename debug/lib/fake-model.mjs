@@ -143,6 +143,7 @@ export const FAKE_TRIGGERS = {
   '<subagent-notification': '子代理完成回传只回一句，避免再次触发',
   WFDEMO: '用 yan workflow run 跑项目里的 wf-demo.js（场景预先放好；WFCONC<n> 改并发，默认 4），再回一句，用来看工作流运行卡',
   'WFRESUME=<运行 id>': '用 yan workflow resume 续跑指定工作流，再回一句',
+  'WFREPLY<<<文本>>>': '工作流 model() 直接调用：原样回 <<< >>> 之间的文本（含 WFSLOW<毫秒> 时先等），用来造 JSON 结果与慢调用',
   WFAGENT: '工作流里的子代理：等 WFDELAY<毫秒>（默认 2500）后回一句；含 WFJSON 时最后交一个 ```json 代码块',
   '[砚宿主通知：工作流': '工作流完成或失败通知只回一句，避免再次触发',
   '<pending-action>': '守卫超时后的模型审阅请求：含 REVIEWALLOW 时回放行 JSON，否则回拦下 JSON',
@@ -252,7 +253,11 @@ async function respond(res, text, done, requestNo) {
     else if (text.includes(SUGGESTION_MARKER)) await streamText('继续下一步', 20, 5)
     else if (text.includes('[砚宿主通知：工作流')) await streamText('工作流的结果收到了。', 20, 10)
     else if (text.includes('<subagent-notification')) await streamText('好的，收到。', 20, 10)
-    else if (/TOOLFILE=\S+/.test(text)) {
+    else if (/WFREPLY<<<[\s\S]*?>>>/.test(text)) {
+      const slow = /WFSLOW(\d+)/.exec(text)
+      if (slow) await sleep(Number(slow[1]))
+      await streamText(/WFREPLY<<<([\s\S]*?)>>>/.exec(text)[1], 24, 5)
+    } else if (/TOOLFILE=\S+/.test(text)) {
       const list = JSON.parse(readFileSync(/TOOLFILE=(\S+)/.exec(text)[1], 'utf8'))
       if (done < list.length) await callTool(list[done].name, list[done].args)
       else await streamText('工具都调用完了。', 20, 10)

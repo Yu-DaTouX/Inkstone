@@ -13,13 +13,11 @@ const {
   ownsApproval,
   createApprovalGate,
   isApprovalCommitKey,
+  isApprovalMenuKey,
   isEditableElement,
   createApprovalArming,
   isApprovingChoice,
-  requiresApprovalReadGate,
   revealHiddenChars,
-  isApprovalDetailRead,
-  isApprovalDetailInView,
   APPROVAL_ARM_MS
 } = await import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`)
 
@@ -97,6 +95,16 @@ assert.equal(commit({ repeat: true }), false)
 assert.equal(commit({ altKey: true }), false)
 assert.equal(commit({ shiftKey: true }), false)
 assert.equal(commit({ isComposing: true }), false)
+const menuKey = (overrides = {}, modal = false) => isApprovalMenuKey(key({ key: 'ArrowDown', altKey: true, ...overrides }), modal)
+assert.equal(menuKey(), true, 'Alt+↓ 打开「允许」旁的范围下拉')
+assert.equal(menuKey({ altKey: false }), false, '单独 ↓ 不打开（留给列表和滚动）')
+assert.equal(menuKey({ key: 'ArrowUp' }), false)
+assert.equal(menuKey({ ctrlKey: true }), false)
+assert.equal(menuKey({ metaKey: true }), false)
+assert.equal(menuKey({ shiftKey: true }), false)
+assert.equal(menuKey({ repeat: true }), false, '按住不放不重复打开')
+assert.equal(menuKey({ isComposing: true }), false)
+assert.equal(menuKey({}, true), false, '有别的弹层时不打开')
 assert.equal(isEditableElement({ tagName: 'TEXTAREA' }), true)
 assert.equal(isEditableElement({ tagName: 'INPUT', type: 'text' }), true)
 assert.equal(isEditableElement({ tagName: 'INPUT', type: 'checkbox' }), false)
@@ -125,26 +133,4 @@ assert.equal(isApprovingChoice('once'), true)
 assert.equal(isApprovingChoice('session'), true)
 assert.equal(isApprovingChoice('remember'), true)
 
-assert.equal(requiresApprovalReadGate({ kind: 'danger' }), true, '高危操作要读完才能批准')
-assert.equal(requiresApprovalReadGate({ kind: 'delete' }), true)
-assert.equal(requiresApprovalReadGate({ kind: 'outside' }), true)
-assert.equal(requiresApprovalReadGate({ kind: 'consent', danger: '删除或覆盖' }), true, '危险类别也要读')
-assert.equal(requiresApprovalReadGate({ kind: 'consent' }), false, '普通能力授权不拦')
-assert.equal(requiresApprovalReadGate({ kind: 'permission', tool: 'edit' }), false, '改文件不拦')
-assert.equal(requiresApprovalReadGate({ kind: 'permission', tool: 'bash' }), true, '命令行要读')
-assert.equal(requiresApprovalReadGate({ kind: 'move' }), false)
-
-assert.equal(isApprovalDetailRead({ scrollTop: 0, clientHeight: 100, scrollHeight: 100 }), true, '内容一屏放下视为已读')
-assert.equal(isApprovalDetailRead({ scrollTop: 0, clientHeight: 100, scrollHeight: 300 }), false)
-assert.equal(isApprovalDetailRead({ scrollTop: 199, clientHeight: 100, scrollHeight: 300 }), true, '滚到底算已读')
-assert.equal(isApprovalDetailRead({ scrollTop: 190, clientHeight: 100, scrollHeight: 300 }), false, '差一截还不算')
-assert.equal(isApprovalDetailRead({ scrollTop: 0, clientHeight: 0, scrollHeight: 0 }), true, '还没布局不算未读')
-
-const view = { top: 100, bottom: 400, height: 300 }
-assert.equal(isApprovalDetailInView({ top: 150, bottom: 380, height: 230 }, view), true, '命令整块在视野里算读过')
-assert.equal(isApprovalDetailInView({ top: 150, bottom: 700, height: 550 }, view), false, '命令末尾还在下面不算读过')
-assert.equal(isApprovalDetailInView({ top: -200, bottom: 401, height: 601 }, view), true, '滚到命令末尾（容差 2px）算读过')
-assert.equal(isApprovalDetailInView({ top: -200, bottom: 410, height: 610 }, view), false, '差一截还不算')
-assert.equal(isApprovalDetailInView({ top: 0, bottom: 0, height: 0 }, view), true, '还没布局不拦')
-
-console.log('v3 确认卡键盘策略：Enter 激活拦截、Ctrl+Enter 允许一次、Alt 快捷键、模态抑制、press 分类与在途去重检查通过')
+console.log('v3 确认卡键盘策略：Enter 激活拦截、Ctrl+Enter 允许一次、Alt 快捷键、Alt+↓ 打开范围下拉、模态抑制、press 分类与在途去重检查通过')

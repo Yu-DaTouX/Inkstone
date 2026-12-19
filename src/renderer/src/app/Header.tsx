@@ -10,6 +10,7 @@ import type { WorkbenchTabId } from '../features/workbench/types'
 import { v3Text, withShortcutKeys } from './v3-text'
 import { plainTitleText } from '../../../shared/title-text'
 import { sessionProjectLabel } from '../features/sidebar/sidebar-model'
+import { currentProjectOf, newSessionHere } from '../lib/new-session-here'
 
 interface Props {
   narrow: boolean
@@ -63,7 +64,11 @@ export const Header = memo(function Header({ sidebarOverlay = false, sidebarOpen
   const shortcutOverrides = shortcutOverridesFromSettings(useStore((s) => s.settings))
   const alwaysOnTop = useStore((s) => s.alwaysOnTop)
 
-  const newChatLabel = withShortcutKeys(text.newChatShortcut, shortcutKeysText('newSession', shortcutOverrides))
+  const hereName = useStore((s) => currentProjectOf(s)?.name)
+  const newChatKeys = shortcutKeysText('newSession', shortcutOverrides)
+  const newChatLabel = hereName
+    ? `${t('sidebar.t3.newThreadInProjectName', { name: hereName })}${newChatKeys ? t('sidebar.t3.newThreadInProjectWithShortcut', { keys: newChatKeys }) : ''}`
+    : withShortcutKeys(text.newChatShortcut, newChatKeys)
 
   const title = useMemo(() => {
     if (route === 'usage') return t('usage.title')
@@ -93,7 +98,7 @@ export const Header = memo(function Header({ sidebarOverlay = false, sidebarOpen
         {route === 'chat' && !sidebarOpen ? (
           <IconButton
             aria-label={newChatLabel}
-            onPress={() => void useStore.getState().newSession({ scope: 'global' })}
+            onPress={() => void newSessionHere()}
             data-testid="v3-head-new-chat"
           >
             <SquarePen size={16} />

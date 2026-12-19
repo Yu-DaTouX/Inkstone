@@ -8,6 +8,7 @@ import { settingsText } from '../settings-text'
 import { Button, SettingsBlockSubLine, SettingsCard, SettingsLine, SettingsSwitch } from '../coss/kit'
 import { CompactionLimitControl } from './CompactionLimitControl'
 import { useTweenedNumber } from '../root/use-tweened-number'
+import { requestSettingReveal } from '../search/search-model'
 import type { PiNativeSettingsState } from '../general/PiNativeSettings'
 
 const kTokens = (n: number): string => `${Math.round(n / 1000)}k`
@@ -119,6 +120,11 @@ export function ContextSettings({ piNative, lede }: { piNative: PiNativeSettings
 
   const windowText = contextWindow > 0 ? `${usage.windowAssumed ? '~' : ''}${kTokens(contextWindow)}` : text.contextUnknown
 
+  const openTrust = (): void => {
+    useStore.getState().openSettings('security')
+    requestSettingReveal({ section: 'security', id: 'security-project-trust' })
+  }
+
   const markers: UsageMarker[] = []
   if (autoEnabled) markers.push({ key: 'compact', at: actualAt, label: text.contextCompactAt })
 
@@ -155,7 +161,14 @@ export function ContextSettings({ piNative, lede }: { piNative: PiNativeSettings
       <SettingsLine
         settingId="session-auto-compact"
         label={text.contextAutoCompact}
-        description={info?.projectIgnored ? text.contextProjectIgnored : undefined}
+        description={info?.projectIgnored ? (
+          <span className="flex flex-wrap items-center gap-x-2">
+            {text.contextProjectIgnored}
+            <Button variant="outline" size="xs" data-testid="v3-ctx-open-trust" onClick={openTrust}>
+              {text.contextOpenTrust}
+            </Button>
+          </span>
+        ) : undefined}
         control={
           <SettingsSwitch
             label={text.contextAutoCompact}

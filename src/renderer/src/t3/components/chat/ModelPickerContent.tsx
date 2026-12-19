@@ -603,7 +603,22 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 })()}
               </ComboboxList>
             </div>
-            {providerSetupEntries.length > 0 ? (
+            {providerSetupEntries.length > 1 ? (
+              <div className="t3-model-picker__setup t3-model-picker__setup--none" data-testid="model-picker-no-models">
+                <p className="t3-model-picker__setup-message">{t("composer.t3.picker.noModels")}</p>
+                <Button data-t3-btn
+                  variant="secondary"
+                  size="sm"
+                  className="t3-model-picker__setup-action"
+                  onPress={() => {
+                    onRequestClose?.();
+                    onOpenProviderSetup?.(providerSetupEntries[0].instanceId);
+                  }}
+                >
+                  {t("composer.t3.picker.connectModel")}
+                </Button>
+              </div>
+            ) : providerSetupEntries.length > 0 ? (
               <div className="t3-model-picker__setup">
                 {providerSetupEntries.map((entry) => (
                   <div key={entry.instanceId} className="t3-model-picker__setup-item">
