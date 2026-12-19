@@ -747,6 +747,25 @@ await runSuite(import.meta.url, async (ok, compile) => {
       ok(!!savedId && again.ready.success && again.rpc.antigravitySessionId === savedId, '结束的 ACP 子代理按记下的会话 id 恢复原会话')
       ok(!lost.ready.success && !lost.rpc.running, '原会话恢复不了时启动失败，不悄悄换成新会话')
     } finally { await Promise.all([again.rpc.close(), lost.rpc.close()]) }
+    const planned = await child('flash', { readOnly: true }, () => assert.fail('plan 不应弹出批准'))
+    let plannedId
+    try {
+      await planned.rpc.command('prompt', { message: '续派前的一句' })
+      await wait(() => planned.events.some((e) => e.type === 'agent_settled'))
+      plannedId = planned.rpc.antigravitySessionId
+    } finally { await planned.rpc.close() }
+    const unlocked = await child('flash', { resumeSessionId: plannedId }, () => assert.fail('Auto 下不应弹出批准'))
+    try {
+      await unlocked.rpc.command('prompt', { message: '检查权限档' })
+      await wait(() => unlocked.events.some((e) => e.type === 'agent_settled'))
+      const modeText = unlocked.events.findLast((e) => e.type === 'message_end').message.content.find((block) => block.type === 'text')?.text
+      unlocked.events.length = 0
+      await unlocked.rpc.command('prompt', { message: '权限' })
+      await wait(() => unlocked.events.some((e) => e.type === 'agent_settled'))
+      ok(unlocked.rpc.antigravitySessionId === plannedId && modeText === '当前权限档 · auto' &&
+        unlocked.events.findLast((e) => e.type === 'message_end').message.content.some((block) => block.text === '审批结果 · once'),
+        '只读（Plan）ACP 子代理切成可写续接时离开 Plan、切到 Auto，工具调用能获批', JSON.stringify(modeText))
+    } finally { await unlocked.rpc.close() }
     let approvalSignal
     const cancellable = await child('flash', {}, (_request, signal) => {
       approvalSignal = signal

@@ -808,10 +808,30 @@
   }
 
   .wb-quota-win-id {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: baseline;
+    column-gap: var(--s-8);
+    min-width: 0;
+  }
+
+  .wb-quota-win-val {
+    display: inline-flex;
+    align-items: baseline;
+    justify-self: end;
     gap: var(--s-6);
     min-width: 0;
+  }
+
+  .wb-quota-win-reset {
+    grid-column: 2;
+    justify-self: end;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-4);
+    color: var(--fg3);
+    font-size: var(--t-caption);
+    white-space: nowrap;
   }
 
   .wb-quota-win-label {
@@ -891,7 +911,6 @@
   }
 
   .wb-quota-win-pct {
-    margin-left: auto;
     color: var(--fg);
     font-size: 22px;
     font-weight: var(--w-semibold);
@@ -915,17 +934,16 @@
     }
 
     .wb-quota-win-id {
-      flex-wrap: wrap;
-      column-gap: var(--s-6);
-      row-gap: 0;
+      grid-template-columns: minmax(0, 1fr);
     }
 
-    .wb-quota-win-label {
-      flex-basis: 100%;
+    .wb-quota-win-val,
+    .wb-quota-win-reset {
+      grid-column: 1;
+      justify-self: start;
     }
 
     .wb-quota-win-pct {
-      margin-left: 0;
       font-size: 26px;
       line-height: 32px;
     }
@@ -939,15 +957,15 @@
   }
 
   .wb-quota-ag-wins .wb-quota-win-id {
-    flex-wrap: nowrap;
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .wb-quota-ag-wins .wb-quota-win-label {
-    flex-basis: auto;
+  .wb-quota-ag-wins :is(.wb-quota-win-val, .wb-quota-win-reset) {
+    grid-column: 2;
+    justify-self: end;
   }
 
   .wb-quota-ag-wins .wb-quota-win-pct {
-    margin-left: auto;
     font-size: var(--t-body);
     line-height: var(--t-body-lh);
   }
@@ -1041,11 +1059,85 @@
 
   .wb-quota-name {
     flex: 1;
+    display: flex;
+    align-items: baseline;
+    gap: 0.35em;
+    min-width: 0;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+
+  .wb-quota-name-main {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .wb-quota-name-plan {
+    flex: none;
+    color: var(--fg2);
+    font-weight: var(--w-regular);
+  }
+
+  .wb-quota-fold {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: var(--s-8);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .wb-quota-fold:focus-visible {
+    outline: none;
+    border-radius: var(--r-xs);
+    box-shadow: var(--ring-focus);
+  }
+
+  .wb-quota-recover {
+    flex: none;
+    color: var(--fail-t);
+    font-size: var(--t-footnote);
     white-space: nowrap;
-    font-weight: 600;
+  }
+
+  .wb-quota-fold-icon {
+    flex: none;
+    color: var(--fg3);
+    transition: transform var(--dur-fast) var(--ease);
+  }
+
+  .wb-quota-fold[aria-expanded='false'] .wb-quota-fold-icon {
+    transform: rotate(-90deg);
+  }
+
+  /* 有鼠标时「切换」悬停整张卡才浮出，不占标题行位置；触屏常显，键盘聚焦也会显示 */
+  @media (hover: hover) and (pointer: fine) {
+    .wb-quota-card > .wb-quota-id {
+      position: relative;
+    }
+
+    .wb-quota-switch {
+      position: absolute;
+      inset-inline-end: var(--s-12);
+      top: 50%;
+      translate: 0 -50%;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity var(--dur-fast) var(--ease);
+    }
+
+    .wb-quota-card:is(:hover, :focus-within) .wb-quota-switch {
+      opacity: 1;
+      pointer-events: auto;
+    }
   }
 
   .wb-quota-stale {
@@ -1602,6 +1694,11 @@
 
   .wb-ov-qmain-plan {
     flex: none;
+  }
+
+  .wb-ov-qmain-acct {
+    flex: none;
+    color: var(--fg3);
   }
 
   .wb-ov-qmain-used,

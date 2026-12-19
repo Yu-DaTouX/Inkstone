@@ -14,8 +14,8 @@ import { LIVE_QUOTA_MIN_GAP_MS, LIVE_QUOTA_POLL_MS, liveQuotaSupported, publishA
 import { viewSubagentMetrics } from '../../state/subagent-view'
 import { useShallow } from 'zustand/react/shallow'
 import { selectOverviewSession } from './rail-selectors'
-import { quotaForecastLine, quotaPace, quotaReadAgo, quotaResetLine, quotaShortLabel, quotaWindowName, quotaWindowTone } from '../../patterns/QuotaWindowRow'
-import type { AccountQuotaCard } from '../../../../shared/account-quota'
+import { quotaCountdown, quotaForecastLine, quotaMeterState, quotaReadAgo, quotaResetLine, quotaShortLabel, quotaWindowName } from '../../patterns/QuotaWindowRow'
+import { accountPlanLabel, type AccountQuotaCard } from '../../../../shared/account-quota'
 import { money } from '../../../../shared/quota-mini'
 import { modelBrand } from '../../../../shared/model-brand'
 import { deepseekPricePeriod } from '../../../../shared/deepseek-pricing'
@@ -558,9 +558,8 @@ function RailBar({ label, used, tick, tickTitle }: { label: string; used: number
 function QuotaMain({ window, stale, now, plan, rail }: { window: QuotaWindow; stale: boolean; now: number; plan?: string; rail: RailText }): ReactElement {
   const t = useT()
   const awaiting = windowAwaitingReset(window, now)
-  const tone = quotaWindowTone(window, stale, now)
+  const { tone, pace } = quotaMeterState(window, stale, now)
   const used = Math.round(Math.min(100, Math.max(0, windowUsedPct(window) ?? 0)))
-  const pace = stale || awaiting || tone === 'fail' ? null : quotaPace(window, now)
   const reset = quotaResetLine(t, window, now)
   const forecast = stale || awaiting || used >= 100 || window.exceeded ? null : quotaForecastLine(t, window, now)
   const exhaust = forecast?.kind === 'exhaust' ? forecast : null
@@ -572,7 +571,7 @@ function QuotaMain({ window, stale, now, plan, rail }: { window: QuotaWindow; st
       <div className="wb-ov-ctx-head">
         <span className="wb-ov-qmain-name">
           <span className="wb-ov-qmain-label">{quotaWindowName(t, window)}</span>
-          {plan ? <Badge className="wb-ov-qmain-plan">{plan.charAt(0).toUpperCase() + plan.slice(1)}</Badge> : null}
+          {plan ? <span className="wb-ov-qmain-acct">· {accountPlanLabel(plan)}</span> : null}
         </span>
         {!awaiting && reset.text ? (
           <span className="wb-ov-qmain-side" title={reset.tip || undefined}>
@@ -600,7 +599,7 @@ function QuotaMain({ window, stale, now, plan, rail }: { window: QuotaWindow; st
 function QuotaMini({ window, stale, now }: { window: QuotaWindow; stale: boolean; now: number }): ReactElement {
   const t = useT()
   const awaiting = windowAwaitingReset(window, now)
-  const tone = quotaWindowTone(window, stale, now)
+  const { tone } = quotaMeterState(window, stale, now)
   const used = Math.round(Math.min(100, Math.max(0, windowUsedPct(window) ?? 0)))
   const reset = quotaResetLine(t, window, now)
   return (
@@ -617,20 +616,20 @@ function windowFull(window: QuotaWindow, now: number): boolean {
   return window.exceeded === true || (windowUsedPct(window) ?? 0) >= 100
 }
 
-// 已满的窗口折成一行：进度条只会是整条红，换成重置时间 + 此时实际在扣的余额
+// 已满的窗口折成一行（和额度页用完的号一样）：名字 + 多久后恢复，另附此时实际在扣的余额
 function QuotaFull({ window, stale, now, plan, balance }: { window: QuotaWindow; stale: boolean; now: number; plan?: string; balance?: QuotaTileModel['balance'] }): ReactElement {
   const t = useT()
   const reset = quotaResetLine(t, window, now)
-  const amount = balance ? money(balance.amount, balance.currency) : null
-  const title = [window.label, reset.text, reset.tip, balance && amount ? `${balance.label} ${amount}` : ''].filter(Boolean).join('\n')
+  const recover = window.resetAt !== undefined && window.resetAt > now ? t('quota.recoverIn', { t: quotaCountdown(t, window.resetAt - now) }) : t('quota.full')
+  const amount = balance && balance.amount !== null ? money(balance.amount, balance.currency) : null
+  const title = [window.label, t('quota.full'), reset.tip, balance && amount ? `${balance.label} ${amount}` : ''].filter(Boolean).join('\n')
   return (
     <div className="wb-ov-qfull" data-tone={stale ? 'stale' : 'fail'} title={title} data-testid={`wb-ov-quota-win-${window.id}`}>
       <span className="wb-ov-qmain-name">
         <span className="wb-ov-qmain-label">{quotaWindowName(t, window)}</span>
-        <span className="wb-ov-qfull-tag">{t('quota.full')}</span>
-        {plan ? <Badge className="wb-ov-qmain-plan">{plan.charAt(0).toUpperCase() + plan.slice(1)}</Badge> : null}
+        {plan ? <span className="wb-ov-qmain-acct">· {accountPlanLabel(plan)}</span> : null}
       </span>
-      {reset.text ? <span className="wb-ov-qmain-side">{reset.text}</span> : null}
+      <span className="wb-ov-qfull-tag">{recover}</span>
       {balance && amount ? (
         <span className="wb-ov-qfull-balance" data-testid="wb-ov-quota-balance">
           <span className="wb-ov-qmini-name">{balance.label}</span>
@@ -656,7 +655,7 @@ function QuotaDetail({ model, now, mainId, rail }: { model: QuotaTileModel; now:
       ))}
       {main ? <QuotaMain window={main} stale={stale} now={now} plan={full.length ? undefined : model.plan} rail={rail} /> : null}
       {others.length ? <ul className="wb-ov-qminis">{others.map((window) => <QuotaMini key={window.id} window={window} stale={stale} now={now} />)}</ul> : null}
-      {model.balance && !full.length ? (
+      {model.balance && model.balance.amount !== null && !full.length ? (
         <div className="wb-ov-qbalance" data-tone={stale ? 'stale' : 'ok'} data-testid="wb-ov-quota-balance">
           <span className="wb-ov-qmini-name">{model.balance.label}</span>
           <span className="wb-ov-qmini-num">{money(model.balance.amount, model.balance.currency)}</span>
@@ -960,7 +959,7 @@ export const OverviewPane = memo(function OverviewPane({ owner, onOpenView }: Ov
   const quotaWindows = quotaModel?.windows ?? []
   const binding = bindingQuotaWindow(quotaWindows.filter((w) => !windowAwaitingReset(w, quota.now))) ?? bindingQuotaWindow(quotaWindows)
   const bindingAwaiting = binding ? windowAwaitingReset(binding, quota.now) : false
-  const bindingTone = binding ? quotaWindowTone(binding, quotaStale, quota.now) : null
+  const bindingTone = binding ? quotaMeterState(binding, quotaStale, quota.now).tone : null
   const bindingPct = binding && !bindingAwaiting ? windowUsedPct(binding) : null
   const quotaSummary = binding ? (
     <RailValue
