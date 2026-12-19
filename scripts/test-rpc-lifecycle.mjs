@@ -81,6 +81,30 @@ try {
   await finalExit
   assert.equal(await lastCommand, true, '进程自然退出时先接收管道中的有效回执，再拒绝其余请求')
 
+  const burstPath = resolve(dir, 'burst-reply.mjs')
+  await writeFile(burstPath, [
+    "import { createInterface } from 'node:readline'",
+    "const input = createInterface({ input: process.stdin })",
+    "input.once('line', line => {",
+    "  const rows = Array.from({ length: 4096 }, (_, index) => JSON.stringify({ type: '中文事件😀', index }))",
+    "  rows.push(JSON.stringify({ type: 'response', id: JSON.parse(line).id, success: true }))",
+    "  process.stdout.write(rows.join('\\n') + '\\n', () => process.exit(0))",
+    "})"
+  ].join('\n'))
+  const burst = new PiRpc({ cwd: dir, piBin: burstPath })
+  const received = []
+  burst.on('event', frame => received.push(frame.type === '中文事件😀' ? frame.index : -1))
+  const burstExit = new Promise(resolve => burst.once('exit', resolve))
+  burst.spawn()
+  try {
+    const result = await burst.command('get_state', {}, { timeoutMs: 5000 })
+    assert.equal(result.success, true, '突发帧后的最终回执不能因背压或退出丢失')
+    await burstExit
+    assert.deepEqual(received, Array.from({ length: 4096 }, (_, i) => i), '真实管道持续输出时 UTF-8 字符与事件顺序保持完整')
+  } finally {
+    await burst.close()
+  }
+
   const grandchildPidFile = resolve(dir, 'grandchild.pid')
   const stubbornPath = resolve(dir, 'stubborn-pi.mjs')
   const holderPath = resolve(dir, 'mcp-holder.mjs')

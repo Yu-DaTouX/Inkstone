@@ -1,5 +1,6 @@
 import { runSuite } from './lib/test-suite.mjs'
-import { EventEmitter } from 'node:events'
+import { EventEmitter, once } from 'node:events'
+import { PassThrough } from 'node:stream'
 import assert from 'node:assert/strict'
 
 await runSuite(import.meta.url, async (ok, compile) => {
@@ -19,6 +20,24 @@ await runSuite(import.meta.url, async (ok, compile) => {
   rpc.on('event', (frame) => frames.push(frame))
   rpc.feed('null\n42\ntrue\n[1,2]\n{"type":"revision","revision":1}\r\n')
   ok(diagnostics.length === 4 && frames.length === 1 && frames[0].type === 'revision', '只丢弃非对象 JSON；同段后续合法帧仍被处理')
+  const burst = new PiRpc({ cwd: process.cwd(), piBin: process.execPath })
+  const stdout = new PassThrough()
+  stdout.setEncoding('utf8')
+  const received = []
+  burst.on('event', frame => received.push(frame.index))
+  stdout.on('data', chunk => burst.feed(chunk, stdout))
+  const ended = once(stdout, 'end')
+  const records = Array.from({ length: 2048 }, (_, index) => JSON.stringify({ type: '事件', index }) + '\r\n')
+  stdout.write(records.join('') + '{"type":"尾')
+  const firstTurn = received.length
+  stdout.end('帧","index":2048}\n')
+  await ended
+  ok(firstTurn > 0 && firstTurn < records.length, '大批量 RPC 帧主动让出事件循环')
+  assert.deepEqual(received, Array.from({ length: 2049 }, (_, i) => i), '背压期间跨块尾帧与所有事件严格有序且不重复')
+  burst.feed('x'.repeat(1024 * 1024))
+  burst.finishExit(0, null)
+  ok(burst.parts.length === 0 && burst.partsLen === 0, '进程退出立即释放未完成的 RPC 大帧')
+
   const large = 'x'.repeat(64 * 1024 * 1024)
   rpc.feed(large)
   rpc.feed('x')

@@ -257,6 +257,8 @@ export interface PiRpcEvents {
 
 const REQUEST_TIMEOUT = 30_000
 const MAX_RPC_LINE_CHARS = 64 * 1024 * 1024
+const RPC_SLICE_MS = 4
+const RPC_SLICE_LINES = 64
 
 export class PiRpc extends EventEmitter {
   private child: ChildProcessWithoutNullStreams | null = null
@@ -355,7 +357,7 @@ export class PiRpc extends EventEmitter {
     this.tree = watch
 
     child.stdout.setEncoding('utf8')
-    child.stdout.on('data', (chunk: string) => { if (current()) this.feed(chunk) })
+    child.stdout.on('data', (chunk: string) => { if (current()) this.feed(chunk, child.stdout) })
     child.stdout.on('error', () => {})
 
     child.stderr.setEncoding('utf8')
@@ -438,14 +440,19 @@ export class PiRpc extends EventEmitter {
     }
     this.closed = true
     this.child = null
+    this.parts = []
+    this.partsLen = 0
+    this.droppingLine = false
     this.flushStderr()
     this.failAll(new Error(pick(`pi 进程已退出（code=${code ?? 'null'}）`, `pi process exited (code=${code ?? 'null'})`)))
     if (this.spawnError) this.emit('spawn-error', this.spawnError)
     this.emit('exit', code, signal)
   }
 
-  private feed(chunk: string): void {
+  private feed(chunk: string, stdout?: ChildProcessWithoutNullStreams['stdout']): void {
     if (this.finished) return
+    const deadline = performance.now() + RPC_SLICE_MS
+    let lines = 0
     let start = 0
     while (start < chunk.length) {
       const newline = chunk.indexOf('\n', start)
@@ -465,13 +472,25 @@ export class PiRpc extends EventEmitter {
           this.parts.push(piece)
           this.partsLen += length
         } else {
-          const line = (this.partsLen ? this.parts.join('') + piece : piece).replace(/\r$/, '')
-          this.parts = []
-          this.partsLen = 0
+          let line = piece
+          if (this.partsLen) {
+            this.parts.push(piece)
+            line = this.parts.join('')
+            this.parts = []
+            this.partsLen = 0
+          }
+          if (line.endsWith('\r')) line = line.slice(0, -1)
           if (line.trim()) this.handleLine(line)
         }
       }
       start = end + 1
+      // 未读部分交还管道施加背压，不另建无界队列。退出宽限期内优先收完回执。
+      if (stdout && !this.sawExit && start < chunk.length && (++lines >= RPC_SLICE_LINES || performance.now() >= deadline)) {
+        stdout.pause()
+        stdout.unshift(chunk.slice(start), 'utf8')
+        setImmediate(() => stdout.resume())
+        return
+      }
     }
   }
 
@@ -480,7 +499,8 @@ export class PiRpc extends EventEmitter {
     try {
       parsed = JSON.parse(line)
     } catch {
-      this.emit('stderr', `[非 JSON 输出] ${line.slice(0, 500)}`)
+      const preview = line.length > 4096 ? Buffer.from(line.slice(0, 500), 'utf16le').toString('utf16le') : line.slice(0, 500)
+      this.emit('stderr', `[非 JSON 输出] ${preview}`)
       return
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
