@@ -10,6 +10,7 @@ export const REMOTE_CONTROL_COMPUTERS_CHANNEL = 'yan:remote-control:computers'
 export const REMOTE_CONTROL_SSH_STATUS_CHANNEL = 'yan:remote-control:sshStatus'
 export const REMOTE_CONTROL_SSH_OPEN_CHANNEL = 'yan:remote-control:sshOpen'
 export const REMOTE_CONTROL_SSH_INSTALL_CHANNEL = 'yan:remote-control:sshInstallClient'
+export const REMOTE_CONTROL_OPTIONAL_FEATURES_CHANNEL = 'yan:remote-control:optionalFeatures'
 export const REMOTE_CONTROL_FORGET_CHANNEL = 'yan:remote-control:forget'
 export const REMOTE_CONTROL_MAX_SOCKETS = 8
 export const REMOTE_CONTROL_TUNNEL_PATH = '/remote/v1/tunnel'
@@ -127,6 +128,8 @@ export interface RemoteDesktopBridge {
   openSsh(id: string): Promise<RemoteSshOpenResult>
   /** Windows：经一次管理员确认装 OpenSSH 客户端 */
   installSshClient(): Promise<RemoteSshClientInstallResult>
+  /** Windows：打开「设置 → 系统 → 可选功能」；旧版砚的面板没有 */
+  openOptionalFeatures?(): Promise<{ ok: boolean }>
   /** 解除配对：通知对方吊销，再从主程序里删掉 */
   forget(id: string): Promise<void>
 }

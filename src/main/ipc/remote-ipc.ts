@@ -7,6 +7,7 @@ import type { IpcRegistrar } from './registrar'
 import { pick } from '../../shared/ui-lang'
 import { readRemoteSshTargets, remoteControlSshDir } from '../remote-control-ssh-targets'
 import { allowRemoteFirewall } from '../remote-firewall'
+import { openWindowsOptionalFeatures } from '../windows-optional-features'
 
 export interface RemoteIpcDeps {
   access(): RemoteAccess | null
@@ -99,6 +100,7 @@ export function registerRemoteIpc(ipc: IpcRegistrar, deps: RemoteIpcDeps): void 
   })
   handle('yan:remote:openComputerSsh', async (id: string) => deps.computers().openSsh(String(id ?? '')))
   handle('yan:remote:installSshClient', async () => deps.computers().installSshClient())
+  handle('yan:remote:openOptionalFeatures', async () => openWindowsOptionalFeatures())
   handle('yan:remote:showControl', async (id: string) => deps.panel().show(String(id ?? '')))
   handle('yan:remote:controlBounds', async (bounds: PanelBounds | null) => {
     deps.panel().setBounds(bounds && typeof bounds === 'object' ? bounds : null)

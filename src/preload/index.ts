@@ -519,6 +519,7 @@ const api: YanBridge = {
     setSsh: (deviceId, on) => invoke('yan:remote:setSsh', deviceId, on),
     sshRetry: (deviceId) => invoke('yan:remote:sshRetry', deviceId),
     allowFirewall: () => invoke('yan:remote:allowFirewall'),
+    openOptionalFeatures: () => invoke('yan:remote:openOptionalFeatures'),
     relayPair: () => invoke('yan:remote:relayPair'),
     relayCancel: () => invoke('yan:remote:relayCancel'),
     relayRevoke: (id) => invoke('yan:remote:relayRevoke', id),

@@ -1933,6 +1933,8 @@ export interface YanBridge {
     sshRetry(deviceId: string): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     /** Windows：经一次管理员确认放行当前监听地址和端口 */
     allowFirewall(): Promise<import('./remote-protocol').RemoteFirewallResult>
+    /** Windows：打开「设置 → 系统 → 可选功能」，OpenSSH 装不上时手动添加 */
+    openOptionalFeatures(): Promise<{ ok: boolean }>
     relayPair(): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     relayCancel(): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     relayRevoke(id: string): Promise<import('./remote-protocol').RemoteAccessStatus | null>
