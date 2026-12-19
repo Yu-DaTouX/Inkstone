@@ -229,6 +229,11 @@
     text-wrap: pretty;
   }
 
+  .v3-ob-keylink {
+    align-self: flex-start;
+    gap: var(--s-4);
+  }
+
   .v3-ob-link {
     color: var(--accent-t);
   }

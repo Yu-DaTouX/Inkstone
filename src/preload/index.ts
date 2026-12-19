@@ -177,6 +177,7 @@ const api: YanBridge = {
   clearAuth: (provider) => invoke('yan:clearAuth', provider),
   apiKeys: () => invoke('yan:apiKeys'),
   addApiKey: (provider, key, label) => invoke('yan:addApiKey', provider, key, label),
+  checkApiKey: (provider, key) => invoke('yan:checkApiKey', provider, key),
   switchApiKey: (provider, id) => invoke('yan:switchApiKey', provider, id),
   renameApiKey: (provider, id, label) => invoke('yan:renameApiKey', provider, id, label),
   removeApiKey: (provider, id) => invoke('yan:removeApiKey', provider, id),

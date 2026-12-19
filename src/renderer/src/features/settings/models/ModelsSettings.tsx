@@ -6,7 +6,8 @@ import { useStore } from '../../../state/store'
 import { refreshModelsAfterRestart } from '../../../state/refresh-models'
 import { coalesce } from '../../../lib/coalesce'
 import { SettingsConfirm } from '../coss/dialogs'
-import { ChevronRight, Info, RefreshCw, Trash2 } from '../../../ui/icons'
+import { ChevronRight, ExternalLink, Info, RefreshCw, Trash2 } from '../../../ui/icons'
+import { providerKeyPage } from '../../../../../shared/provider-key-url'
 import { Spinner } from '../../../ui-coss/spinner'
 import { canRemoveCredential, credentialFromEnv, entryState, type ServiceState } from './models-model'
 import { Badge, Button, Input, SettingsAlert, SettingsCard, SettingsEmpty, SettingsFold, SettingsLine, SettingsPath, SettingsReveal, SettingsSwitch } from '../coss/kit'
@@ -22,6 +23,8 @@ import { CustomEndpointSettings } from './CustomEndpointSettings'
 import { LocalLaunchSettings } from './LocalLaunchSettings'
 import { ImageGenerationSettings } from './ImageGenerationSettings'
 import { ModelVisibilityGroup } from './ModelVisibilityGroup'
+import { BrandSwitch } from './BrandSwitch'
+import { brandName, brandOf, defaultVariant, detectVariant, type ProviderBrand } from './provider-brands'
 import { useModelsText } from './models-text'
 import { OAuthPanel, PROVIDER_HINT, PROVIDER_NAME, authIdOf, readableAuthError, useProviderAuth } from './provider-auth'
 import { LoginMessageBody, LoginStuckHint } from './login-help'
@@ -38,6 +41,7 @@ export function ModelsSettings(): ReactElement {
   const authProviders = useStore((s) => s.authProviders)
   const loadAuthProviders = useStore((s) => s.loadAuthProviders)
   const authRevision = useStore((s) => s.authRevision)
+  const { lang } = useI18n()
 
   const [fileInfo, setFileInfo] = useState<{ path: string; exists: boolean; count: number } | null>(null)
   const [checking, setChecking] = useState(false)
@@ -53,6 +57,8 @@ export function ModelsSettings(): ReactElement {
   const [backupInfo, setBackupInfo] = useState({ count: 0, startsLeft: 0, daysLeft: 0 })
   const backupCount = backupInfo.count
   const [confirmBackups, setConfirmBackups] = useState(false)
+  // 同一家合成一行时，用户在分段里选的那项（品牌 id → provider id）
+  const [picked, setPicked] = useState<Record<string, string>>({})
 
   const loadBackups = async (): Promise<void> => {
     const info = await window.yan.credentialBackups().catch(() => null)
@@ -256,12 +262,59 @@ export function ModelsSettings(): ReactElement {
     return supportsOAuthAccounts(provider) ? oauthAccounts[provider] ?? [] : []
   }
 
-  const serviceRow = (p: AuthProviderInfo): ReactElement => {
+  // 同一家只出一行：已连上的那项所在的列表里出现，xAI、OpenRouter 留在订阅登录卡片
+  const brandMembers = (brand: ProviderBrand): AuthProviderInfo[] => authProviders.filter((p) => brandOf(p.id) === brand)
+  const anchorOf = (brand: ProviderBrand): AuthProviderInfo | undefined => {
+    const members = brandMembers(brand)
+    return members.find((p) => p.status === 'ready' && p.kind === 'subscription') ?? members.find((p) => p.status === 'ready') ?? members.find((p) => p.kind === 'subscription') ?? members[0]
+  }
+  const readyIds = new Set(authProviders.filter((p) => p.status === 'ready').map((p) => p.id))
+  const targetOf = (brand: ProviderBrand): AuthProviderInfo | undefined => {
+    const members = brandMembers(brand)
+    let id = picked[brand.id]
+    if (!id || !members.some((p) => p.id === id)) {
+      const sub = members.find((p) => p.kind === 'subscription')
+      // 订阅和 Key 共用一个凭据位：只存了 Key、没有登录过的账号时默认显示 Key
+      const keyOnly = sub && accountsOf(sub).length === 0 && (pools[authIdOf(sub)]?.length ?? 0) > 0
+      id = sub && !keyOnly ? sub.id : defaultVariant(brand, { lang, ready: readyIds }).id
+    }
+    return members.find((p) => p.id === id) ?? members[0]
+  }
+  const switchVariant = (brand: ProviderBrand, id: string): void => {
+    setPicked((cur) => ({ ...cur, [brand.id]: id }))
+    if (!editing || brandOf(editing) !== brand) return
+    const next = authProviders.find((p) => p.id === id)
+    if (!next || (next.kind === 'subscription' && next.id !== 'anthropic')) return auth.cancelEdit()
+    const keep = { draft, labelDraft }
+    auth.beginEdit(id)
+    setDraft(keep.draft)
+    setLabelDraft(keep.labelDraft)
+  }
+  const rowName = (p: AuthProviderInfo): string => {
+    const brand = brandOf(p.id)
+    return brand ? brandName(brand, lang) : providerName(p)
+  }
+  // 粘贴的 Key 前缀能看出是哪一项时自动切过去；只在 Key 变了时判断，手动切换不被改回
+  const detectFor = useRef({ switchVariant, editing })
+  detectFor.current = { switchVariant, editing }
+  useEffect(() => {
+    const { switchVariant: change, editing: current } = detectFor.current
+    const brand = current ? brandOf(current) : undefined
+    const detected = brand ? detectVariant(brand, draft) : undefined
+    if (brand && detected && detected !== current) change(brand, detected)
+  }, [draft])
+  const rowCount = (list: AuthProviderInfo[]): number => list.filter((p) => !brandOf(p.id) || anchorOf(brandOf(p.id)!) === p).length
+
+  const serviceRow = (anchor: AuthProviderInfo): ReactElement | null => {
+    const brand = brandOf(anchor.id)
+    if (brand && anchorOf(brand) !== anchor) return null
+    const p = (brand && targetOf(brand)) || anchor
     const state = entryState(p)
     const isKey = p.kind !== 'subscription'
     const acceptsKey = isKey || p.id === 'anthropic'
     const accounts = accountsOf(p)
     const editingThis = editing === p.id
+    const keyPage = acceptsKey ? providerKeyPage(p.id) : undefined
     const fromEnv = credentialFromEnv(p)
     const activeOauth = oauth?.provider === p.id
     const locked = busy || codexLogging || !!oauth
@@ -270,11 +323,11 @@ export function ModelsSettings(): ReactElement {
     const body = editingThis || (!isKey && accounts.length > 0) || keyPool.length > 0 || activeOauth || (p.id === 'openai-codex' && codexLogging)
     return (
       <SettingsLine
-        key={p.id}
-        testId={`ms-service-${p.id}`}
+        key={brand?.id ?? p.id}
+        testId={`ms-service-${brand?.id ?? p.id}`}
         label={
           <span className="inline-flex min-w-0 items-center gap-1.5">
-            <span className="truncate">{providerName(p)}</span>
+            <span className="truncate">{rowName(p)}</span>
             {state === 'ready' ? (
               <Badge variant="success" size="sm" title={fromEnv ? `${text('envActive')}${p.envVar ? ` ${p.envVar}` : ''}` : undefined}>
                 {stateLabel(state)}
@@ -287,7 +340,13 @@ export function ModelsSettings(): ReactElement {
             ) : null}
           </span>
         }
-        description={providerHint(p) || undefined}
+        description={
+          brand ? (
+            <BrandSwitch brand={brand} value={p.id} ready={readyIds} lang={lang} name={rowName(p)} disabled={busy || codexLogging || !!oauth} testId={`ms-brand-${brand.id}`} onChange={(id) => switchVariant(brand, id)} />
+          ) : (
+            providerHint(p) || undefined
+          )
+        }
         control={
           editingThis ? undefined : (
             <>
@@ -367,6 +426,12 @@ export function ModelsSettings(): ReactElement {
                   <Button variant="ghost" size="sm" disabled={busy} onClick={auth.cancelEdit}>
                     {t('ui.cancel')}
                   </Button>
+                  {keyPage ? (
+                    <Button type="button" variant="ghost" size="sm" data-testid={`ms-key-page-${p.id}`} onClick={() => void window.yan.browser.openExternal(keyPage)}>
+                      {t('auth.getKey', { name: rowName(p) })}
+                      <ExternalLink className="size-3.5" aria-hidden="true" />
+                    </Button>
+                  ) : null}
                 </form>
               ) : null}
               {!isKey && accounts.length > 0 ? (
@@ -493,7 +558,7 @@ export function ModelsSettings(): ReactElement {
               <div className="px-2 py-1.5">
                 <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" aria-expanded={showAllKeys} data-testid="ms-toggle-keys" onClick={() => setShowAllKeys((v) => !v)}>
                   <ChevronRight className={showAllKeys ? 'size-3.5 rotate-90 transition-transform motion-reduce:transition-none' : 'size-3.5 transition-transform motion-reduce:transition-none'} aria-hidden="true" />
-                  {showAllKeys ? text('hideAllKeys') : text('showAllKeys').replace('{n}', String(otherKeys.length))}
+                  {showAllKeys ? text('hideAllKeys') : text('showAllKeys').replace('{n}', String(rowCount(otherKeys)))}
                 </Button>
               </div>
               <SettingsReveal open={showAllKeys}>
