@@ -47,7 +47,7 @@ import { apiKeyLooksUnusable, isOAuthRefreshFailure, isTransientModelError, mode
 import { accountLogId, logMainEvent, logModelEvent, modelErrorLogFields } from './main-log'
 import { isAuthBlip, providerUsesOAuth, waitAuthBlip } from './auth-blip'
 import { failoverApiKey } from './api-key-pool'
-import { settledTurnOutcome } from '../shared/turn-outcome'
+import { settledTurnOutcome, type TurnOutcome } from '../shared/turn-outcome'
 import { isQuotaWaitError, isRateLimitError } from '../shared/quota-resume'
 import { isSubagentNotice, parseSubagentNotice } from '../shared/subagent-notice'
 import { isHostTextNotice } from '../shared/host-notice-text'
@@ -2198,14 +2198,16 @@ export class AgentController extends EventEmitter {
     }
   }
 
-  private emitRunSignals(evt: Record<string, unknown>, type: string): void {
+  private emitRunSignals(evt: Record<string, unknown>, type: string, outcome?: TurnOutcome): void {
     const sink = this.runObserver
     if (!sink || this.suppressPush) return
     const ctx = this.runObserverContext()
     if (!ctx) return
     if (type === 'agent_start' || type === 'agent_settled') ctx.taskId = this.turn.taskId
     const now = Date.now()
-    for (const signal of signalsFromPiEvent(evt, now)) sink(ctx, signal)
+    for (const signal of signalsFromPiEvent(evt, now)) {
+      sink(ctx, signal.type === 'agent-settled' && outcome ? { ...signal, outcome } : signal)
+    }
     if (type === 'queue_update') {
       const queued = signalFromQueueUpdate(evt)
       if (queued) sink(ctx, queued)
@@ -2244,7 +2246,8 @@ export class AgentController extends EventEmitter {
       if (this.settledTaskId === this.turn.taskId) return
       this.settledTaskId = this.turn.taskId
     }
-    this.emitRunSignals(evt, type)
+    // Settle only after cancelApprovals has synchronously closed the outstanding requests.
+    if (type !== 'agent_settled') this.emitRunSignals(evt, type)
 
     switch (type) {
       case 'message_start': {
@@ -2436,6 +2439,7 @@ export class AgentController extends EventEmitter {
         const settledSessionId = this.state?.sessionId
         const taskId = this.turn.taskId
         const outcome = settledTurnOutcome({ aborted: evt.aborted === true, terminal: this.turn.terminal, modelError: !!modelError || this.pendingTruncated })
+        this.emitRunSignals(evt, type, outcome)
         if (evt.aborted === true || this.turn.terminal === 'stopped') {
           for (const call of this.items.cancelUnfinishedTools(Date.now())) this.stream.pushTool(call)
         }

@@ -15,9 +15,9 @@ process.env.YAN_ATTACHMENTS_DIR = join(root, 'attachments')
 
 const outfile = join(process.cwd(), 'out', 'test', 'agent-async-owner.mjs')
 await mkdir(dirname(outfile), { recursive: true })
-const { AgentController, createRunsHost } = await importTestOutput({
+const { AgentController, createRunsHost, remotePushPayload } = await importTestOutput({
   stdin: {
-    contents: "export { AgentController } from './src/main/agent'; export { createRunsHost } from './src/main/runs-host'",
+    contents: "export { AgentController } from './src/main/agent'; export { createRunsHost } from './src/main/runs-host'; export { remotePushPayload } from './src/main/remote-host'",
     resolveDir: process.cwd(),
     loader: 'ts'
   },
@@ -252,6 +252,46 @@ console.log('--- 思考档位：瞬时失败、明确空列表和迟到回执 --
   const before = pushed.length
   await pending
   check(pushed.length === before && !ctl.state.availableThinkingLevels.length, '旧运行实例的回执不能覆盖当前档位')
+}
+
+console.log('--- 同一组 pi 信号：桌面、远程投影与后台结算一致 ---')
+{
+  const host = await createRunsHost({ root: join(root, 'outcomes'), push: () => {} })
+  const { ctl, pushed } = controller({ observeRun: host.observerFor({ runnerId: 'r1', generation: 1 }) })
+  ctl.refreshState = ctl.refreshStats = ctl.attachLiveEntryIds = async () => {}
+  const emit = (type, payload = {}) => ctl.handleEvent({ type, ...payload })
+  for (const [terminal, aborted, outcome, phase] of [
+    ['completed', false, 'completed', 'done'],
+    ['completed', true, 'failed', 'failed'],
+    ['stopped', false, 'stopped', 'stopped'],
+    ['stopped', true, 'stopped', 'stopped'],
+    ['failed', false, 'failed', 'failed']
+  ]) {
+    emit('agent_start')
+    const taskId = ctl.state.taskId
+    const deadline = Date.now() + 5000
+    const current = () => host.snapshot().runs.find(r => r.taskId === taskId)
+    while (!current() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+    if (outcome === 'completed') {
+      emit('agent_end', { willRetry: true })
+      emit('auto_retry_start', { attempt: 1, maxAttempts: 2 })
+      emit('agent_start')
+      emit('compaction_start')
+      emit('compaction_end')
+      host.observeApproval({ id: 'pending', sessionId: 's', title: 'confirm', kind: 'danger' })
+      ctl.cancelApprovals = () => host.resolveApproval('pending')
+    }
+    ctl.turn.terminal = terminal
+    emit('agent_end', { willRetry: false })
+    emit('agent_settled', { aborted })
+    emit('agent_settled', { aborted })
+    const events = channels(pushed, 'turn-settled').filter(m => m.payload.taskId === taskId)
+    const remote = remotePushPayload('turn-settled', events[0]?.payload)
+    check(events.length === 1 && events[0].payload.outcome === outcome && remote.outcome === outcome &&
+      remote.taskId === taskId && current()?.phase.kind === phase,
+      `终态 ${terminal}, aborted=${aborted}：桌面和远程 ${outcome}，后台 ${phase}，只结算一次（实际 ${current()?.phase.kind}）`)
+  }
+  await host.dispose()
 }
 
 console.log('--- stop：经运行观察器补发 host 终态 ---')

@@ -1,4 +1,5 @@
 import { pick } from './ui-lang'
+import type { TurnOutcome } from './turn-outcome'
 export type RunKind = 'session' | 'subagent'
 export type StallCause = 'retry' | 'rate-limit' | 'loop'
 export type FailCause = 'model-error' | 'pi-exit' | 'tool-fatal' | 'host'
@@ -124,7 +125,7 @@ export type RunSignal =
   | { type: 'tool-fatal'; message: string }
   | { type: 'host-fail'; message: string }
   | { type: 'agent-end'; willRetry?: boolean }
-  | { type: 'agent-settled'; aborted: boolean }
+  | { type: 'agent-settled'; aborted: boolean; outcome?: TurnOutcome }
   | { type: 'stopped'; by: 'user' | 'host'; reason?: 'interrupted'; resumable?: boolean }
   | { type: 'pi-exit'; code?: number | null; signal?: string | null }
   | { type: 'seen' }
@@ -411,16 +412,19 @@ export function reduceRun(state: RunState, signal: RunSignal, now: number): RunS
       return touch(state, now)
 
     case 'agent-settled': {
-      if (signal.aborted) {
-        if (state.loopAbortMarked) {
-          return withPhase(
-            state,
-            now,
-            { kind: 'stalled', since: now, cause: 'loop', detail: pick('重复输出被中止，不再自动续接', 'Repeated output was aborted; no further auto-continue') },
-            { loopAbortMarked: false }
-          )
-        }
-        return withPhase(state, now, { kind: 'stopped', at: now, by: 'user' }, { requests: [], stallBeforeWait: undefined, pendingError: undefined })
+      if (signal.aborted && state.loopAbortMarked && signal.outcome !== 'stopped') {
+        return withPhase(
+          state,
+          now,
+          { kind: 'stalled', since: now, cause: 'loop', detail: pick('重复输出被中止，不再自动续接', 'Repeated output was aborted; no further auto-continue') },
+          { loopAbortMarked: false }
+        )
+      }
+      if (signal.outcome === 'stopped' || (signal.outcome === undefined && signal.aborted)) {
+        return reduceRun(state, { type: 'stopped', by: 'user' }, now)
+      }
+      if (signal.outcome === 'failed' && !state.pendingError) {
+        return fail(state, now, 'host', pick('本轮执行未正常完成', 'The turn did not complete normally'))
       }
       if (state.requests.length > 0) return touch(state, now)
       if (state.pendingError) return fail(state, now, 'model-error', state.pendingError.message, state.pendingError.errorKind)
