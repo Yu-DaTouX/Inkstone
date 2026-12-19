@@ -424,7 +424,7 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
 
     async pair(link) {
       const pairing = parsePairingPayloadWith(env.primitives, String(link ?? '').trim().slice(0, 8192))
-      if (!pairing) return { ok: false, error: pick('配对链接无效：请复制对方电脑「设置 → 设备」里的完整链接', 'Invalid pairing link. Copy the full link from Settings → Devices on the other computer') }
+      if (!pairing) return { ok: false, error: pick('配对链接无效：请复制对方电脑「设置 → 手机与远程」里的完整链接', 'Invalid pairing link. Copy the full link from Settings → Phone & remote on the other computer') }
       const name = deviceName()
       const relay = {
         ...(pairing.join ? { join: pairing.join } : {}),

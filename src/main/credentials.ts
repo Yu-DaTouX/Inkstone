@@ -103,6 +103,21 @@ const CATALOG: (Omit<AuthProviderInfo, 'status'> & { legacyEnvVar?: string })[] 
 
 const HOST_ONLY_PROVIDERS = new Set(['volcengine-ark'])
 
+// 已存了 API Key 的服务商（按凭据槽合并），额度页用它给没有余额接口的服务商也列一张卡
+export async function configuredApiKeyProviders(): Promise<Array<{ id: string; name: string }>> {
+  const auth = await readAuth().catch(() => ({} as Record<string, unknown>))
+  const seen = new Set<string>()
+  const out: Array<{ id: string; name: string }> = []
+  for (const item of CATALOG) {
+    if (item.kind !== 'api_key' || !item.authKey || seen.has(item.authKey)) continue
+    const entry = auth[item.authKey] as { type?: unknown; key?: unknown } | undefined
+    if (entry?.type !== 'api_key' || typeof entry.key !== 'string' || !entry.key.trim()) continue
+    seen.add(item.authKey)
+    out.push({ id: item.authKey, name: item.name })
+  }
+  return out
+}
+
 export async function readAuth(): Promise<Record<string, unknown>> {
   let raw: string
   try {

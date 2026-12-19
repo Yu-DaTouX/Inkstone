@@ -135,7 +135,9 @@ try {
     const auth = { authorization: `Bearer ${token}` }
     assert.equal((await phone.request('POST', callPath('sessions'), { headers: auth, body: {} })).status, 200)
     assert.notEqual((await phone.request('POST', callPath('hub'), { headers: auth, body: {} })).status, 200, 'Hub 动作不存在')
-    assert.equal((await bridge.status()).clients.filter((c) => c.kind === 'phone').length, 1)
+    const phones = (await bridge.status()).clients.filter((c) => c.kind === 'phone')
+    assert.equal(phones.length, 1)
+    assert.equal(phones[0].via, 'relay', '经中继连上的手机标成公网中继')
   })
 
   await check('中继接受合法 1MiB 图片与四张 2MiB 图片，其他路由和超限请求仍拒绝', async () => {

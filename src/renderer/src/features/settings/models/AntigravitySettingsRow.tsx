@@ -35,14 +35,14 @@ export function AntigravitySettingsRow() {
         <>
           {en ? 'Uses the Google account in the Antigravity CLI. ' : '用 Antigravity CLI 里登录的 Google 账号。'}
           <a
-            href="https://antigravity.google/docs/cli/acp"
+            href="https://antigravity.google/docs/getting-started?tab=cli"
             className="text-foreground underline underline-offset-2"
             onClick={(event) => {
               event.preventDefault()
-              void window.yan.browser.openExternal('https://antigravity.google/docs/cli/acp')
+              void window.yan.browser.openExternal('https://antigravity.google/docs/getting-started?tab=cli')
             }}
           >
-            {en ? 'Install or sign in' : '安装或登录'}
+            {en ? 'Install the CLI' : '安装 CLI'}
           </a>
           {error ? <SettingsInlineAlert>{error}</SettingsInlineAlert> : null}
         </>
