@@ -2,6 +2,7 @@ import type { AppSettings, MainPush, SoundEvent } from '../../../shared/ipc'
 import type { MessageKey, TVars } from '../i18n'
 import type { Notice, Store } from './store'
 import { releaseResource } from './resource-owners'
+import { browserResourceKey } from '../features/browser/ownership'
 import { pollModelsUntilChanged } from './model-refresh-poll'
 import { isNativeMcpActionResult, isNativeMcpSignInPrompt, isNativeMcpStatus } from '../lib/native-mcp-status'
 import { forgetTerminalRequest } from '../features/terminal/terminal-requests'
@@ -86,7 +87,7 @@ export function consumeShellPush(m: MainPush, s: Store, ctx: PushContext): boole
     case 'browser-state': {
       const browserStates = m.payload.sessionId ? withBrowserState(s.browserStates, m.payload.sessionId, m.payload) : s.browserStates
       if (m.payload.sessionId && m.payload.sessionId !== (s.peekedSessionId ?? s.session?.sessionId ?? 'workspace')) { set({ browserStates }); break }
-      if (!m.payload.open) releaseResource('browser')
+      if (!m.payload.open) releaseResource(browserResourceKey(m.payload.sessionId))
       const viewSessionId = s.peekedSessionId ?? s.session?.sessionId
       const agentArrived = m.payload.open && !!m.payload.agentSessionId && m.payload.agentSessionId === viewSessionId && (!s.browserState.open || s.browserState.agentSessionId !== m.payload.agentSessionId)
       set({ browserState: m.payload, browserStates })

@@ -111,7 +111,7 @@ await withTestDir('inkstone-browser-header-', async (dir) => {
     },
     openBrowser: () => {}
   }
-  globalThis.__browserOwners = { browser: 'session-a' }
+  globalThis.__browserOwners = { 'browser:workspace': 'session-a' }
   const owner = { key: 'session-a', active: true }
   function render(chrome, props = {}) {
     globalThis.__browserChrome = chrome
@@ -136,7 +136,7 @@ await withTestDir('inkstone-browser-header-', async (dir) => {
   const standalone = render(null)
   assert.match(standalone, /data-testid="browser-pane-tabs"/, '无标题槽的容器同样显示标签列')
   const drivingOwner = { ...owner, sessionId: 'sid-a' }
-  globalThis.__browserOwners = { browser: 'old-key' }
+  globalThis.__browserOwners = { 'browser:sid-a': 'old-key' }
   globalThis.__browserStore.browserState = { ...globalThis.__browserStore.browserState, agentSessionId: 'sid-a' }
   const driving = render({ title: {} }, { owner: drivingOwner })
   assert.match(driving, /browser-pane-address/, 'agent 正在本条会话里用浏览器时，即使归属键过期也显示网页，不说「归另一条会话」')
@@ -147,11 +147,16 @@ await withTestDir('inkstone-browser-header-', async (dir) => {
   assert.match(otherDriven, /browser-pane-foreign/, '别的会话在驱动时不抢过来，仍提示归另一条会话')
 
   globalThis.__browserStore.browserState = { ...globalThis.__browserStore.browserState, agentSessionId: undefined }
-  globalThis.__browserOwners = { browser: 'sid-a' }
+  globalThis.__browserOwners = { 'browser:sid-a': 'sid-a' }
   const adoptedBySessionId = render({ title: {} }, { owner: drivingOwner })
   assert.match(adoptedBySessionId, /browser-pane-address/, '归属键存成了会话 id 时也能对上本条会话')
 
-  globalThis.__browserOwners = { browser: 'session-a' }
+  globalThis.__browserOwners = { 'browser:sid-b': 'session-b' }
+  const alongside = render({ title: {} }, { owner: drivingOwner })
+  assert.match(alongside, /browser-pane-address/, '别的会话开着自己的浏览器时，本条会话照样用自己的，不再提示归另一条会话')
+  assert.equal(globalThis.__browserOwners['browser:sid-b'], 'session-b', '不改写别的会话的归属')
+
+  globalThis.__browserOwners = { 'browser:workspace': 'session-a' }
   globalThis.__browserStore.browserState = { open: false, url: '', title: '', tabs: [] }
   const gate = render({ title: {} })
   assert.match(gate, /browser-pane-import/, '未打开时提供一键导入入口')
@@ -166,7 +171,7 @@ await withTestDir('inkstone-browser-header-', async (dir) => {
     tabs: [{ id: 'tab-a', title: 'Example' }, { id: 'tab-b', title: 'Second' }]
   }
 
-  globalThis.__browserOwners = { browser: 'session-a' }
+  globalThis.__browserOwners = { 'browser:workspace': 'session-a' }
   const inactive = render({ title: {} }, { owner: { ...owner, active: false } })
   assert.match(inactive, /browser-pane-inactive/)
   const before = calls.length
