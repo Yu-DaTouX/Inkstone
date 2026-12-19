@@ -802,6 +802,39 @@ function sameOwner(left: WorkspaceOwner | null, right: WorkspaceOwner | null): b
   return left.key === right.key && left.sessionId === right.sessionId && left.sessionFile === right.sessionFile && left.cwd === right.cwd && left.runId === right.runId && left.generation === right.generation && left.active === right.active
 }
 
+// 消息数组只在这两个钩子的作用域里被闭包引用，概览本体只拿统计结果：概览给子元素的内联回调会留在
+// React 的备用 fiber 上，若与消息同处一个渲染作用域，切走会话后旧正文要等这些子元素再渲染一次才释放
+function useOverviewMessageFacts(cwd: string, running: boolean, statsEnabled: boolean): {
+  messageCount: number
+  sessionChanges: ReturnType<typeof sessionLineTotals>
+  outputPool: ReturnType<typeof outputCandidates>
+  statsModel: RailStatsModel | null
+} {
+  const messages = useStreamingThrottledStore((s) => s.messages)
+  const messageCount = useThrottledValue(messages.length, running, GIT_REFRESH_WHILE_RUNNING_MS)
+  const toolMessages = useToolStructureMessages(messages)
+  const sessionChanges = useMemo(() => sessionLineTotals(toolMessages, cwd || undefined), [toolMessages, cwd])
+  const outputPool = useMemo(() => outputCandidates(toolMessages, cwd || undefined), [toolMessages, cwd])
+  const statsModel = useRailStats(statsEnabled, messages)
+  return { messageCount, sessionChanges, outputPool, statsModel }
+}
+
+type ContextInput = Parameters<typeof contextPaneData>[0]
+
+function useOverviewContextData(
+  open: boolean,
+  session: ContextInput['session'],
+  stats: ContextInput['stats'],
+  autoCompactLimit: number | undefined,
+  rawSources: Parameters<typeof contextSourcesFromStats>[0]
+): ContextPaneData | null {
+  const messages = useStreamingThrottledStore((s) => s.messages)
+  return useMemo(
+    () => (!open ? null : contextPaneData({ session, stats, messages, autoCompactLimit, sources: contextSourcesFromStats(rawSources) })),
+    [open, session, stats, messages, autoCompactLimit, rawSources]
+  )
+}
+
 export const OverviewPane = memo(function OverviewPane({ owner, onOpenView }: OverviewPaneProps): ReactElement {
   const { lang } = useI18n()
   const t = useT()
@@ -817,7 +850,6 @@ export const OverviewPane = memo(function OverviewPane({ owner, onOpenView }: Ov
     const projectId = runner?.projectId ?? summary?.projectId
     return projectId ? s.settings?.projects.find((project) => project.id === projectId)?.cwd ?? '' : ''
   })
-  const messages = useStreamingThrottledStore((s) => s.messages)
   const { total: childTasks, live: childTasksLive } = useStore(useShallow((s) => {
     const { total, live } = viewSubagentMetrics(s)
     return { total, live }
@@ -838,13 +870,11 @@ export const OverviewPane = memo(function OverviewPane({ owner, onOpenView }: Ov
   const order = useMemo(() => resolveRailOrder(savedOrder), [savedOrder])
   const isOpen = (id: RailSectionId): boolean => isRailSectionOpen({ order: savedOrder, hidden, foldsBySession }, foldKey, id)
 
-  const gitMessageCount = useThrottledValue(messages.length, agentRunning, GIT_REFRESH_WHILE_RUNNING_MS)
+  const { messageCount: gitMessageCount, sessionChanges, outputPool, statsModel } = useOverviewMessageFacts(cwd, agentRunning, !isRailSectionHidden({ hidden }, 'stats'))
   const [gitTick, setGitTick] = useState(0)
   const gitRefresh = `${gitMessageCount}:${agentRunning ? 1 : 0}:${gitTick}:${owner?.runId ?? ''}:${owner?.active ? 1 : 0}`
   const gitRead = useGitRepo(cwd || null, gitRefresh)
   const repo = gitRead.repo
-  const toolMessages = useToolStructureMessages(messages)
-  const sessionChanges = useMemo(() => sessionLineTotals(toolMessages, cwd || undefined), [toolMessages, cwd])
   const changesCount = sessionChanges.files
   const lineTotals = sessionChanges
   const branch = repo ? (repo.detached ? text.detached : repo.branch || text.noBranch) : null
@@ -895,7 +925,6 @@ export const OverviewPane = memo(function OverviewPane({ owner, onOpenView }: Ov
     <RailValue value={rail.local} />
   )
 
-  const statsModel = useRailStats(!isRailSectionHidden({ hidden }, 'stats'), messages)
   const contextOpen = isOpen('context')
   const contextShown = !isRailSectionHidden({ hidden }, 'context')
   const autoCompactLimit = useStore((s) => contextShown ? autoCompactLimitOf(s.session, s.settings) : undefined)
@@ -905,10 +934,7 @@ export const OverviewPane = memo(function OverviewPane({ owner, onOpenView }: Ov
   const contextFrom = useStore((s) => contextOpen ? s.session?.contextFrom : undefined)
   const contextSession = useMemo(() => ({ model, lastCompaction, contextFrom, isStreaming: agentRunning }), [model, lastCompaction, contextFrom, agentRunning])
   const rawSources = useStore((s) => (contextOpen ? s.stats?.contextSources : undefined))
-  const contextData = useMemo(
-    () => (!contextOpen ? null : contextPaneData({ session: contextSession, stats, messages, autoCompactLimit, sources: contextSourcesFromStats(rawSources) })),
-    [contextOpen, contextSession, stats, messages, autoCompactLimit, rawSources]
-  )
+  const contextData = useOverviewContextData(contextOpen, contextSession, stats, autoCompactLimit, rawSources)
   const usage = useMemo(() => contextData?.usage ?? contextUsageSummary({ model, lastCompaction }, stats, autoCompactLimit), [contextData, model, lastCompaction, stats, autoCompactLimit])
   const contextKnown = usage.known && usage.percent !== null
   const contextSummary = (
@@ -920,7 +946,6 @@ export const OverviewPane = memo(function OverviewPane({ owner, onOpenView }: Ov
     />
   )
 
-  const outputPool = useMemo(() => outputCandidates(toolMessages, cwd || undefined), [toolMessages, cwd])
   const outputPaths = useMemo(() => outputPool.map((output) => output.path), [outputPool])
   const outputScreen = useOutputScreen(cwd || null, outputPaths, gitRefresh)
   const [dismissedOutputs, dismissOutput] = useDismissedOutputs(session.sessionId || session.key || '')

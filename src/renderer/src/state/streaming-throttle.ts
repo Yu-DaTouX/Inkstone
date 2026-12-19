@@ -31,7 +31,8 @@ export function useStreamingThrottledStore<T>(
   selectorRef.current = selector
   const equalsRef = useRef(equals)
   equalsRef.current = equals
-  const [value, setValue] = useState(() => selector(useStore.getState()))
+  // 初始化与订阅都只经 ref 取选择器：直接捕获参数会让常驻的订阅闭包一直留着首次渲染的选择器及其所在作用域
+  const [value, setValue] = useState(() => selectorRef.current(useStore.getState()))
   const valueRef = useRef(value)
 
   useEffect(() => {

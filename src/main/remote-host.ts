@@ -2,6 +2,7 @@ import { userMessageSent } from './browser/user-handoff'
 import type { BrowserWindow } from 'electron'
 import { nativeImage } from 'electron'
 import { join, basename } from 'node:path'
+import type { BigIntStats } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { pick } from '../shared/ui-lang'
 import { remoteHistoryPage, remoteToolCall } from '../shared/remote-history-page'
@@ -37,7 +38,8 @@ import { planQueueEditOp } from './queue-edit'
 import type { GitChangeEntry } from '../shared/git'
 import type { AssistantArtifact, QueueItem, QueueState, RunnerStatus, SessionStats, SessionState, SessionSummary, SessionTodo, SubagentRun, UIToolCall } from '../shared/ipc'
 import { SessionEntriesLite } from './session-entries-lite'
-import { readTaskPlanLog } from './task-plan-store'
+import { readTaskPlanLog, taskPlanLogPath } from './task-plan-store'
+import { sameVersion } from './session-file-version'
 import { taskPlanLogEntry } from '../shared/task-plan'
 import { todoSnapshotsFromEntries } from './todo-snapshots'
 import type { RemoteAccess } from './remote-access'
@@ -452,14 +454,59 @@ export async function remoteSessionKeys(sessionId: string): Promise<{ ok: true; 
   return { ok: true, id: resolved.summary.id, keys: [resolved.summary.id, resolved.summary.path].filter(Boolean) }
 }
 
-async function remotePlan(sessionFile: string, sessionId: string): Promise<{ todos: SessionTodo[]; stale: boolean } | undefined> {
-  const entries = await new SessionEntriesLite().entries(sessionFile).catch(() => null)
+type RemotePlan = { todos: SessionTodo[]; stale: boolean }
+
+interface PlanMemo {
+  sessionId: string
+  lite: SessionEntriesLite
+  file: BigIntStats | null
+  log: BigIntStats | null
+  plan: RemotePlan | undefined
+}
+
+const PLAN_MEMO_MAX = 8
+const planMemos = new Map<string, PlanMemo>()
+
+async function versionOf(path: string): Promise<BigIntStats | null> {
+  return stat(path, { bigint: true }).catch(() => null)
+}
+
+function sameOptionalVersion(a: BigIntStats | null, b: BigIntStats | null): boolean {
+  return a === null || b === null ? a === b : sameVersion(a, b)
+}
+
+// 手机端每次刷新都要计划：会话文件与任务日志都没变时直接复用上次结果，变了也只让轻量索引从上次读到的位置往后读
+async function remotePlan(sessionFile: string, sessionId: string): Promise<RemotePlan | undefined> {
+  const logPath = (() => {
+    try {
+      return taskPlanLogPath(sessionId)
+    } catch {
+      return null
+    }
+  })()
+  const [file, log] = await Promise.all([versionOf(sessionFile), logPath ? versionOf(logPath) : Promise.resolve(null)])
+  if (!file) return undefined
+  let memo = planMemos.get(sessionFile)
+  if (memo && memo.sessionId === sessionId && memo.file && sameVersion(memo.file, file) && sameOptionalVersion(memo.log, log)) {
+    planMemos.delete(sessionFile)
+    planMemos.set(sessionFile, memo)
+    return memo.plan
+  }
+  if (!memo || memo.sessionId !== sessionId) memo = { sessionId, lite: new SessionEntriesLite(), file: null, log: null, plan: undefined }
+  planMemos.delete(sessionFile)
+  const entries = await memo.lite.entries(sessionFile).catch(() => null)
   if (!entries) return undefined
   const logged = await readTaskPlanLog(sessionId).catch(() => [])
   const latest = todoSnapshotsFromEntries([...entries, ...logged.map(taskPlanLogEntry)]).at(-1)
-  if (!latest?.todos.length) return undefined
   const rounds = entries.filter((entry) => entry.type === 'message' && (entry.message as { role?: unknown } | undefined)?.role === 'user').length
-  return { todos: latest.todos, stale: rounds > latest.round }
+  const plan = latest?.todos.length ? { todos: latest.todos, stale: rounds > latest.round } : undefined
+  const [fileAfter, logAfter] = await Promise.all([versionOf(sessionFile), logPath ? versionOf(logPath) : Promise.resolve(null)])
+  // 读取期间有写入时这一版不作数，下次照常重算
+  const settled = !!fileAfter && sameVersion(file, fileAfter) && sameOptionalVersion(log, logAfter)
+  Object.assign(memo, settled ? { file, log, plan } : { file: null, log: null, plan: undefined })
+  planMemos.set(sessionFile, memo)
+  while (planMemos.size > PLAN_MEMO_MAX) planMemos.delete(planMemos.keys().next().value as string)
+  return plan
 }
 
 const QUEUE_ITEMS_MAX = 20

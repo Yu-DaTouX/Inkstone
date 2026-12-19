@@ -113,15 +113,28 @@ interface OutlineRailProps {
   className?: string
 }
 
-function OutlineRailView({ messages, streamingId, onJump, readActiveIndex, readRange, className }: OutlineRailProps): JSX.Element | null {
-  const t = useT()
+interface OutlineModel {
+  turns: OutlineTurn[]
+  indexById: Map<string, number>
+  tickSig: string
+}
+
+// 消息与回合只在这个作用域里被闭包引用：V8 让同一次渲染里的闭包共用一个上下文，
+// 组件里长期挂着的监听器和按钮回调若与它们同处一层，切走会话后仍会留住旧正文
+function useOutlineModel(messages: UIMessage[], streamingId: string | undefined): OutlineModel {
   const projectOutline = useMemo(() => createOutlineProjector(), [])
   const turns = useMemo(() => projectOutline(messages, streamingId), [messages, streamingId, projectOutline])
+  const indexById = useMemo(() => new Map(turns.map((turn, index) => [turn.msgId, index])), [turns])
+  const tickSig = useMemo(() => turns.map((turn) => (turn.failed ? `${turn.msgId}\u0001` : turn.msgId)).join('\u0000'), [turns])
+  return useMemo(() => ({ turns, indexById, tickSig }), [turns, indexById, tickSig])
+}
+
+function OutlineRailView({ messages, streamingId, onJump, readActiveIndex, readRange, className }: OutlineRailProps): JSX.Element | null {
+  const t = useT()
+  const { turns, indexById, tickSig } = useOutlineModel(messages, streamingId)
   const count = turns.length
   const hasTurns = count > 0
   const visible = count >= MINIMAP_MIN_TURNS
-  const indexById = useMemo(() => new Map(turns.map((turn, index) => [turn.msgId, index])), [turns])
-  const tickSig = useMemo(() => turns.map((turn) => (turn.failed ? `${turn.msgId}\u0001` : turn.msgId)).join('\u0000'), [turns])
   const pooled = count > TICK_POOL_MIN && (count - 1) * DENSE_SPACING_PX > window.innerHeight
   const pooledRef = useRef(pooled)
   pooledRef.current = pooled

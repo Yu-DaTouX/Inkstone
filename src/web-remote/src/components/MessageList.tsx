@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import type { RemoteArtifact } from '@shared/remote-protocol'
 import { AlertCircle, ArrowDown, Ban, Bot, Brain, Check, Copy, Eye, FileText, FolderOpen, Globe, ListTree, PencilLine, Search, Terminal, Wrench, X } from '@icons'
 import type { HistoryMessage, HistoryToolCall, RemoteClient } from '../api/client'
 import { MarkdownView } from './MarkdownView'
 import { BrandIcon } from './Icons'
 import { Btn, CardStatus, Chevron, Shimmer, TermSpinner, formatClock, formatDuration } from './DesktopUi'
+import { earlierRange, laterRange, windowOf, windowRange, type MessageWindow } from './message-window'
 
 function RemoteImageThumb({
   client,
@@ -512,6 +513,16 @@ interface MessageListProps {
   onOpenImage: (url: string) => void
 }
 
+function captureAnchor(el: HTMLElement | null): { id: string; offset: number } | null {
+  if (!el) return null
+  const top = el.getBoundingClientRect().top
+  for (const node of el.querySelectorAll<HTMLElement>('article[data-msg-id], article[data-turn-id]')) {
+    const rect = node.getBoundingClientRect()
+    if (rect.bottom > top) return { id: node.dataset.msgId ?? node.dataset.turnId ?? '', offset: rect.top - top }
+  }
+  return null
+}
+
 export function MessageList({
   client,
   sessionId,
@@ -526,6 +537,18 @@ export function MessageList({
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const pinnedRef = useRef(true)
   const [showJump, setShowJump] = useState(false)
+  const [windowState, setWindowState] = useState<{ sessionId: string | null; window: MessageWindow | null }>({ sessionId, window: null })
+  const messageWindow = windowState.sessionId === sessionId ? windowState.window : null
+  const ids = useMemo(() => messages.map((msg) => msg.id), [messages])
+  const { start, end } = windowRange(ids, messageWindow)
+  const trimmedEnd = end < messages.length
+  const anchorRef = useRef<{ id: string; offset: number } | null>(null)
+  const earlierRef = useRef<{ firstId: string; anchor: { id: string; offset: number } | null } | null>(null)
+
+  const moveWindow = (next: MessageWindow | null): void => {
+    anchorRef.current = captureAnchor(scrollRef.current)
+    setWindowState({ sessionId, window: next })
+  }
 
   const scrollToBottom = (smooth = false): void => {
     const el = scrollRef.current
@@ -535,17 +558,57 @@ export function MessageList({
     setShowJump(false)
   }
 
+  // 挪动窗口后按挪动前视口顶部那条消息找回位置；浏览器自带的滚动锚定不一定可用，这里自己量一遍
+  useLayoutEffect(() => {
+    const anchor = anchorRef.current
+    anchorRef.current = null
+    const el = scrollRef.current
+    if (!anchor || !el) return
+    const node = el.querySelector(`article[data-msg-id="${CSS.escape(anchor.id)}"], article[data-turn-id="${CSS.escape(anchor.id)}"]`)
+    if (node) el.scrollTop += node.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset
+  }, [start, end])
+
+  // 向服务端翻到的更早一页先挂进窗口，再按点击时的位置找回
+  useLayoutEffect(() => {
+    const pending = earlierRef.current
+    if (!pending) return
+    const at = ids.indexOf(pending.firstId)
+    if (at > 0 && ids[0] !== pending.firstId) {
+      earlierRef.current = null
+      anchorRef.current = pending.anchor
+      setWindowState({ sessionId, window: windowOf(ids, earlierRange({ start: at, end }, at)) })
+      return
+    }
+    if (!loadingMore) earlierRef.current = null
+  }, [ids, loadingMore, end, sessionId])
+
   useEffect(() => {
     if (pinnedRef.current) scrollToBottom(false)
-  }, [messages, running, sessionId])
+  }, [messages, running, sessionId, start, end])
 
   const onScroll = (): void => {
     const el = scrollRef.current
     if (!el) return
     const dist = el.scrollHeight - el.scrollTop - el.clientHeight
     const nearBottom = dist < 80
-    pinnedRef.current = nearBottom
-    setShowJump(!nearBottom && dist > 160)
+    pinnedRef.current = nearBottom && !trimmedEnd
+    setShowJump(trimmedEnd || (!nearBottom && dist > 160))
+    if (trimmedEnd && dist < 240 && !anchorRef.current) moveWindow(windowOf(ids, laterRange({ start, end }, ids.length)))
+  }
+
+  const onEarlier = (): void => {
+    if (start > 0) {
+      moveWindow(windowOf(ids, earlierRange({ start, end })))
+      return
+    }
+    earlierRef.current = { firstId: ids[0] ?? '', anchor: captureAnchor(scrollRef.current) }
+    onLoadMore()
+  }
+
+  const onJump = (): void => {
+    pinnedRef.current = true
+    if (messageWindow) setWindowState({ sessionId, window: null })
+    scrollToBottom(!messageWindow)
   }
 
   if (!sessionId) {
@@ -569,15 +632,16 @@ export function MessageList({
     <div className="rw-stream-host">
       <div className="rw-stream-scroll" ref={scrollRef} onScroll={onScroll} data-testid="remote-message-list">
         <div className="rw-stream">
-          {hasMore ? (
-            <Btn variant="ghost" size="sm" className="rw-load-more" disabled={loadingMore} onClick={onLoadMore}>
+          {hasMore || start > 0 ? (
+            <Btn variant="ghost" size="sm" className="rw-load-more" disabled={loadingMore} onClick={onEarlier}>
               {loadingMore ? '正在加载…' : '加载更早消息'}
             </Btn>
           ) : null}
 
           {!running && messages.length === 0 ? <EmptyState title="开始新对话" text="问点什么，或在电脑上让 Agent 直接动手。" /> : null}
 
-          {messages.map((msg, i) => {
+          {messages.slice(start, end).map((msg, offset) => {
+            const i = start + offset
             if (msg.role === 'user') return <UserMessage key={msg.id} msg={msg} client={client} sessionId={sessionId} onOpenImage={onOpenImage} />
             if (msg.role === 'system') {
               return msg.text ? <div key={msg.id} className="rw-system-line">{msg.text}</div> : null
@@ -609,9 +673,9 @@ export function MessageList({
         </div>
       </div>
 
-      {showJump ? (
+      {showJump || trimmedEnd ? (
         <div className="v3-jump rw-jump">
-          <Btn icon className="ui-btn--round v3-jump-btn" aria-label="回到底部" onClick={() => scrollToBottom(true)}>
+          <Btn icon className="ui-btn--round v3-jump-btn" aria-label="回到底部" onClick={onJump}>
             <ArrowDown size={16} />
           </Btn>
         </div>

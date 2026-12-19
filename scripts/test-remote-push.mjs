@@ -143,6 +143,48 @@ try {
   assert.equal(cached[0].data.truncatedBytes, 4096, '历史截断字节数单独给出')
   assert.equal(cached[1].data.truncated, true, '缓存命中的历史也返回布尔截断标记')
 
+  const planLog = join(root, 'yan', 'task-plans', 's-branch.jsonl')
+  await mkdir(join(root, 'yan', 'task-plans'), { recursive: true })
+  const planRecord = (text) => JSON.stringify({ id: `p-${text}`, round: 1, at: new Date(0).toISOString(), data: { todos: [{ text, done: false }] } }) + '\n'
+  await writeFile(planLog, planRecord('写测试'), 'utf8')
+  const fsPromises = (await import('node:fs/promises')).default
+  const { syncBuiltinESMExports } = await import('node:module')
+  const realOpen = fsPromises.open
+  const realReadFile = fsPromises.readFile
+  let sessionOpens = 0
+  let logReads = 0
+  fsPromises.open = (path, ...rest) => {
+    if (String(path) === sessionFile) sessionOpens += 1
+    return realOpen(path, ...rest)
+  }
+  fsPromises.readFile = (path, ...rest) => {
+    if (String(path) === planLog) logReads += 1
+    return realReadFile(path, ...rest)
+  }
+  syncBuiltinESMExports()
+  try {
+    const first = await host.remoteHistory('s-branch', 10)
+    assert.equal(first.data.plan?.todos[0]?.text, '写测试', '远程历史带出任务计划')
+    assert.equal(first.data.plan.stale, false, '计划轮次与用户提问数一致时不算过期')
+    assert.equal(logReads, 1, '任务日志出现后重新读取')
+    assert.equal(sessionOpens, 0, '会话文件没变时轻量索引不重读')
+    const again = await Promise.all([host.remoteHistory('s-branch', 10), host.remoteHistory('s-branch', 10)])
+    assert.deepEqual(again.map((item) => item.data.plan), [first.data.plan, first.data.plan], '版本未变时复用计划')
+    assert.equal(logReads, 1, '会话与任务日志都没变时不再读任务日志')
+    await writeFile(planLog, planRecord('写测试') + planRecord('跑类型检查'), 'utf8')
+    const logged = await host.remoteHistory('s-branch', 10)
+    assert.equal(logged.data.plan?.todos[0]?.text, '跑类型检查', '任务日志变化后重新取最新计划')
+    assert.equal(logReads, 2, '任务日志变化后只多读一次')
+    await writeFile(sessionFile, readFileSync(sessionFile, 'utf8') + JSON.stringify({ type: 'message', id: 'm3', message: { role: 'user', content: '下一轮' } }) + '\n', 'utf8')
+    const appended = await host.remoteHistory('s-branch', 10)
+    assert.equal(appended.data.plan?.stale, true, '会话追加新提问后计划标为过期')
+    assert.equal(sessionOpens, 1, '会话追加后轻量索引只打开一次')
+  } finally {
+    fsPromises.open = realOpen
+    fsPromises.readFile = realReadFile
+    syncBuiltinESMExports()
+  }
+
   const accessSource = readFileSync('src/main/remote-access.ts', 'utf8')
   assert.ok(/publish\(message: MainPush\)[\s\S]{0,200}remotePushPayload\(message\.ch/.test(accessSource), '远程广播前先投影载荷')
   assert.ok(/new RemotePushCoalescer\(\(message\) => this\.deliver\(message\)\)/.test(accessSource), '远程广播先过合并器')
