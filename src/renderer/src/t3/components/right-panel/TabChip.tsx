@@ -16,7 +16,7 @@ import {
 } from '../../../ui/icons'
 import { useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { motionAllowed, motionMs } from '../../../ui/motion-hooks'
-import { TooltipTrigger, Tooltip, TooltipHint } from '../../../ui'
+import { SiteIcon, TooltipTrigger, Tooltip, TooltipHint } from '../../../ui'
 import { cx } from '@/ui/cx'
 import { AndroidIcon, AppleIcon } from '../icons/device'
 import { PullRequestGlyph, PullRequestStateIcon } from '../pullRequest/pullRequestIcons'
@@ -27,6 +27,12 @@ import './TabChip.css'
 
 export interface TabSurface extends T3Surface {
   faviconUrl?: string
+  /** 网页自己报的图标；没有时按 faviconUrl 的站点取 /favicon.ico */
+  capturedFavicon?: string
+  /** 一页（网页、终端）画成标签时，它所在的右栏面板 */
+  panelId?: string
+  /** 网页没有图标时用站点名首字，几个网页标签收窄后还能分清 */
+  siteName?: string
   devicePlatform?: 'ios' | 'android'
   icon?: ReactNode
   muted?: boolean
@@ -56,7 +62,8 @@ export function SurfaceIcon({ surface }: { surface: TabSurface }): ReactNode {
     case 'file':
       return <FileEntryIcon pathValue={surface.detail ?? surface.label} className="t3-icon--xs" />
     case 'browser':
-      return <PreviewFaviconIcon url={surface.faviconUrl ?? null} />
+      if (surface.siteName) return <SiteIcon name={surface.siteName} src={surface.capturedFavicon ?? null} className="t3-icon--sm" />
+      return <PreviewFaviconIcon url={surface.faviconUrl ?? null} capturedUrl={surface.capturedFavicon} />
     case 'pullRequest':
       return <PullRequestStateIcon state={surface.tone} />
     case 'pullRequests':

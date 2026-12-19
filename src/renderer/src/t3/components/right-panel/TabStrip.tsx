@@ -425,7 +425,7 @@ export function TabStrip(props: TabStripProps) {
                 active={surface.id === props.activeId}
                 compact={compact}
                 focusable={props.tabs.some((tab) => tab.id === props.activeId) ? surface.id === props.activeId : surface.id === props.tabs[0]?.id}
-                controls={`rp-surface-${surface.id}`}
+                controls={`rp-surface-${surface.panelId ?? surface.id}`}
                 closeLabel={closeLabelOf(surface)}
                 dragging={drag?.id === surface.id}
                 offsetX={drag?.id === surface.id ? drag.offsetX : 0}

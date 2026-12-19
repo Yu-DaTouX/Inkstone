@@ -65,6 +65,7 @@ import { WORKBENCH_ACTIVE_TABS, WORKBENCH_TABS, type WorkbenchTabId } from '../f
 import { usePruneSubagentSurfaces } from '../features/workbench/use-subagent-surfaces'
 import { useTerminalRunning } from '../features/terminal/use-terminal-running'
 import { PANEL_WIDTH_MIN, clampPanelWidth, currentPanelEntry, panelRoom, toolSurface, useRightPanel, useRightPanelEntry, type PanelToolKind } from '../state/right-panel'
+import { panelSubTabsOf } from '../state/panel-subtabs'
 import { reopenLastClosed } from '../state/right-panel-reopen'
 import { railText } from '../features/workbench/rail-text'
 import { LANE_GAP, MESSAGE_MIN_WIDTH, TILES_WIDTH_DEFAULT, TILES_WIDTH_MAX, TILES_WIDTH_MIN, TILES_WIDTH_STEP, clampTilesWidth, readTilesWidth, tilesWidthRoom, writeTilesWidth } from './tiles-width'
@@ -588,7 +589,9 @@ export default function ShellV3(): ReactElement {
             const entry = currentPanelEntry()
             if (useUiV3.getState().route.name !== 'chat' || !entry.open || !entry.active) return
             event.preventDefault()
-            useRightPanel.getState().close(entry.active)
+            const page = panelSubTabsOf(useRightPanel.getState().key, entry.active)
+            if (page?.active) page.actions.close(page.active)
+            else useRightPanel.getState().close(entry.active)
             return
           }
           case 'workspaceNewPanel': {
