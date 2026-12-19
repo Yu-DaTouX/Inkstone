@@ -11,10 +11,14 @@
   }
   .v3-approval > :is(.ui-card__head, .ui-card__actions) { flex: none; }
   /* 边缘颜色按命令预计的危险程度：低 蓝、中 黄、高 橙、最高 红（外加一圈淡红光） */
-  .v3-approval[data-risk] { --risk-edge: color-mix(in srgb, var(--accent) 40%, transparent); box-shadow: inset 0 0 0 1.5px var(--risk-edge); }
+  /* 停靠区里的卡片本来没有边框（停靠区自己是外框），审批卡单独画一圈 */
+  .v3-approval[data-risk] { --risk-edge: color-mix(in srgb, var(--accent) 40%, transparent); }
+  .v3-approval[data-risk],
+  .ask-dock-list > .v3-approval[data-risk] { box-shadow: inset 0 0 0 1.5px var(--risk-edge); }
   .v3-approval[data-risk='medium'] { --risk-edge: color-mix(in srgb, var(--ask-edge) 75%, transparent); }
   .v3-approval[data-risk='high'] { --risk-edge: var(--stall); }
-  .v3-approval[data-risk='critical'] { --risk-edge: var(--fail); box-shadow: inset 0 0 0 1.5px var(--risk-edge), 0 0 0 3px color-mix(in srgb, var(--fail) 22%, transparent); }
+  .v3-approval[data-risk='critical'],
+  .ask-dock-list > .v3-approval[data-risk='critical'] { --risk-edge: var(--fail); box-shadow: inset 0 0 0 1.5px var(--risk-edge), inset 0 0 0 4px color-mix(in srgb, var(--fail) 18%, transparent); }
   .v3-approval-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .v3-approval[data-inline] { margin: var(--s-2) 0 var(--s-6); }
   .v3-approval-wait { display: inline-flex; align-items: center; gap: var(--s-4); }
