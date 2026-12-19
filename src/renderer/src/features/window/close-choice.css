@@ -1,0 +1,63 @@
+.cc-art {
+  display: block;
+  width: 100%;
+  height: auto;
+  fill: none;
+  stroke: var(--fg3);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+}
+.cc-desk { fill: var(--bg); stroke: var(--line2); }
+.cc-bar { stroke: var(--line2); }
+.cc-win { transform-box: view-box; transform-origin: 106px 66px; }
+.cc-win rect { fill: var(--surface); }
+.cc-tray { fill: var(--accent); stroke: none; }
+.cc-path { stroke: var(--accent); stroke-dasharray: 2 2.5; }
+.cc-off { stroke: var(--fg2); }
+
+.cc-option:is(:hover, :focus-visible, [aria-checked='true']) .cc-art[data-action='tray'] .cc-win {
+  animation: cc-to-tray 900ms cubic-bezier(.4, 0, .2, 1) both;
+}
+.cc-option:is(:hover, :focus-visible, [aria-checked='true']) .cc-art[data-action='quit'] .cc-win {
+  animation: cc-fade 700ms ease-out both;
+}
+@keyframes cc-to-tray {
+  0%, 15% { transform: scale(1); opacity: 1; }
+  85% { transform: scale(.08); opacity: .6; }
+  100% { transform: scale(.08); opacity: 0; }
+}
+@keyframes cc-fade {
+  0%, 15% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(.94); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cc-option .cc-art .cc-win { animation: none !important; }
+}
+:root[data-reduce-motion='true'] .cc-option .cc-art .cc-win { animation: none !important; }
+
+.cc-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.cc-option {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--fg2);
+  text-align: start;
+  cursor: pointer;
+  outline: none;
+  transition: box-shadow 0.15s ease;
+}
+.cc-option:hover { box-shadow: inset 0 0 0 1px var(--line-ctl); }
+.cc-option:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.cc-option[aria-checked='true'] { box-shadow: 0 0 0 2px var(--accent); color: var(--fg); }
+.cc-name { color: var(--fg); font-size: 13px; font-weight: 500; }
+.cc-desc { font-size: 12px; color: var(--fg3); }
+.cc-hint { margin-top: 10px; font-size: 12px; color: var(--fg3); }

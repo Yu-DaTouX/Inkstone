@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { cacheHitRate, type TokenParts, type UsageDayDetail, type UsageModelShare } from '../../../../shared/usage-stats'
 import { renderUsageToggle } from '../../patterns/UsagePattern'
@@ -158,6 +158,8 @@ interface OverviewProps {
   money: (usd: number, compact?: boolean) => string
   metric: CleanMetric
   setMetric: (metric: CleanMetric) => void
+  /** 大数字旁的货币小下拉，只在看费用时出现 */
+  currencyPicker?: ReactNode
 }
 
 const TREND_TITLE: Record<CleanMetric, Record<PeriodGrain, keyof ProfileText>> = {
@@ -167,7 +169,7 @@ const TREND_TITLE: Record<CleanMetric, Record<PeriodGrain, keyof ProfileText>> =
 
 const PERIODS: Record<PeriodGrain, number> = { day: 30, week: 12, month: 12 }
 
-export function CleanOverview({ days, parts, tokens, cost, sessions, providers, providerName, providerTone, own, money, metric, setMetric }: OverviewProps) {
+export function CleanOverview({ days, parts, tokens, cost, sessions, providers, providerName, providerTone, own, money, metric, setMetric, currencyPicker }: OverviewProps) {
   const [grain, setGrain] = useState<PeriodGrain>('day')
   // 开头没有用量的周、月不画，免得曲线大半是一条零线；至少留 4 个点。
   const periods = useMemo(() => {
@@ -211,7 +213,10 @@ export function CleanOverview({ days, parts, tokens, cost, sessions, providers, 
       </div>
       <div className="clean-hero">
         <div className="clean-lead">
-          <b className="clean-big ui-num">{metric === 'cost' ? money(cost) : compactNumber(tokens)}</b>
+          <span className="clean-big-row">
+            <b className="clean-big ui-num">{metric === 'cost' ? money(cost) : compactNumber(tokens)}</b>
+            {metric === 'cost' ? currencyPicker : null}
+          </span>
           <span className="clean-sub">{fill(own.cleanSessions, { n: sessions.toLocaleString() })}{metric === 'cost' ? ` · ${own.cleanEstimate}` : ''}</span>
           <ul className="clean-sources">
             {providers.map((item) => {

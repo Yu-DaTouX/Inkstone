@@ -23,6 +23,16 @@ export interface TelemetryFeedbackRequest {
   message: string
   contact?: string
   attachments?: TelemetryFeedbackAttachment[]
+  /** 用户在反馈框里看过的那段运行日志，原样作为附件发送 */
+  log?: string
+}
+
+export const FEEDBACK_LOG_MAX_LINES = 400
+export const FEEDBACK_LOG_MAX_CHARS = 200_000
+
+export interface FeedbackLogPreview {
+  text: string
+  lines: number
 }
 
 export type TelemetryFeedbackResult = { ok: true } | { ok: false; reason: 'unavailable' | 'invalid' | 'failed'; error?: string }
@@ -40,7 +50,9 @@ export function cleanFeedbackRequest(value: unknown): TelemetryFeedbackRequest |
   if (contact.length > TELEMETRY_CONTACT_MAX_CHARS) return null
   const attachments = cleanFeedbackAttachments(raw.attachments)
   if (!attachments) return null
-  return { message, ...(contact ? { contact } : {}), ...(attachments.length ? { attachments } : {}) }
+  if (raw.log !== undefined && (typeof raw.log !== 'string' || raw.log.length > FEEDBACK_LOG_MAX_CHARS)) return null
+  const log = typeof raw.log === 'string' ? raw.log.trim() : ''
+  return { message, ...(contact ? { contact } : {}), ...(attachments.length ? { attachments } : {}), ...(log ? { log } : {}) }
 }
 
 function attachmentName(value: unknown): string {

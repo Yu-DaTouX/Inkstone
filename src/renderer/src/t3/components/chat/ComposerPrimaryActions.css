@@ -60,4 +60,25 @@
   .t3-send-slot {
     display: inline-flex;
   }
+  .t3-primary-stack {
+    position: relative;
+    display: inline-flex;
+  }
+  .t3-stop--lifted {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + var(--s-6));
+    animation: t3-stop-lift var(--dur-quick) var(--ease) both;
+  }
+  @keyframes t3-stop-lift {
+    from {
+      translate: 0 calc(100% + var(--s-6));
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .t3-stop--lifted {
+      animation: none;
+    }
+  }
 }
