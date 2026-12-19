@@ -780,3 +780,23 @@
 @media (prefers-reduced-motion: reduce) {
   .v3w-panel.slide { animation: none; }
 }
+.rw-ask-list { scroll-padding-block: 10px 64px; padding-block-end: 0; }
+/* 让底栏以整张卡为定位范围，长说明和标题也能从按钮下方滚过。 */
+.rw-ask-list .v3-qbody:not([hidden]):has(.v3-qfoot), .rw-ask-list .v3-qform { display: contents; }
+.rw-ask-list .v3-qbody:has(.v3-qfoot) > .v3-qmsg,
+.rw-ask-list .v3-qfield { margin-inline: var(--s-16); }
+.rw-ask-list .v3-qhead { margin-bottom: var(--s-4); }
+.rw-ask-list .v3-qfoot {
+  margin: 0;
+  padding: 6px var(--s-16);
+  border-top: 1px solid var(--line);
+}
+.rw-ask-list .v3-qoption { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 3px 8px; }
+.rw-ask-list .v3-qoption-desc { grid-column: 2; }
+.rw-ask-list .v3-qoption.on { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.rw-ask-list .v3-qoption.on .v3-qcheck { background: var(--accent); border-color: var(--accent); }
+.rw-ask-list .v3-qoption-row kbd { display: none; }
+.rw-ask-list .v3-approval-foot, .rw-ask-list .ui-card__actions-main { flex-wrap: wrap; }
+.rw-ask-list .v3-approval-kbd { display: none; }
+.rw-ask-list .v3-qbody > .v3-qmsg { min-height: 0; }
+.rw-ask-list .v3-qfield { scroll-margin-block: 10px; }

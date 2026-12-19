@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { QUESTION_PLAIN_KEY, type QuestionField } from '@shared/question-form'
 import type { RemoteAnswer, RemotePendingQuestion } from '@shared/remote-protocol'
 import { Input } from '@coss/input'
@@ -61,6 +61,7 @@ function StructuredForm({
     Object.fromEntries(fields.map((f) => [f.name, f.kind === 'multi' ? [] : f.kind === 'range' ? String(f.min ?? 0) : '']))
   )
   const [other, setOther] = useState<Record<string, string>>({})
+  const form = useRef<HTMLDivElement>(null)
   const [missing, setMissing] = useState<string[]>([])
   const [plain, setPlain] = useState<string[]>([])
 
@@ -88,13 +89,14 @@ function StructuredForm({
       .map((f) => f.name)
     if (empty.length) {
       setMissing(empty)
+      requestAnimationFrame(() => form.current?.querySelector('.missing')?.scrollIntoView({ block: 'start' }))
       return
     }
     onSubmit(JSON.stringify(plain.length ? { ...data, [QUESTION_PLAIN_KEY]: plain } : data))
   }
 
   return (
-    <div className="v3-qform" data-testid="remote-question-form">
+    <div ref={form} className="v3-qform" data-testid="remote-question-form">
       {fields.map((f) => {
         const v = values[f.name]
         const bad = missing.includes(f.name)
@@ -366,14 +368,12 @@ function QuestionCard({
           </Btn>
         </span>
       </div>
-      {!collapsed ? (
-        <div className="v3-qbody">
-          {q.message ? <div className="v3-qmsg">{q.message}</div> : null}
-          {body}
-          {answersInComposer ? <span className="v3-qoption-desc rw-answer-below">{q.options?.length ? '都不合适就在下方输入框写' : '在下方输入框回答'}</span> : null}
-          <ErrorLine text={error} />
-        </div>
-      ) : null}
+      <div className="v3-qbody" hidden={collapsed}>
+        {q.message ? <div className="v3-qmsg">{q.message}</div> : null}
+        {body}
+        {answersInComposer ? <span className="v3-qoption-desc rw-answer-below">{q.options?.length ? '都不合适就在下方输入框写' : '在下方输入框回答'}</span> : null}
+        <ErrorLine text={error} />
+      </div>
     </div>
   )
 }

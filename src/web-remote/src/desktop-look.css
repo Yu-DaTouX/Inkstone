@@ -76,7 +76,25 @@
   }
   .rw-ctl-wrap { position: relative; display: inline-flex; min-width: 0; }
 
-  .rw-ask-list { max-height: 50dvh; overflow-y: auto; overscroll-behavior: contain; }
+  .rw-ask-list { max-height: 45dvh; overflow-y: auto; overscroll-behavior: contain; }
+  /* 手机由整个问答列表滚动，避免卡片被压缩后把表单尾部裁掉。 */
+  .rw-ask-list > .ui-card,
+  .rw-ask-list .v3-qbody,
+  .rw-ask-list .v3-qbody > :is(.v3-qmsg, .v3-qoptions-list, .v3-qform) {
+    flex: none;
+    max-height: none;
+    overflow: visible;
+    animation: none;
+  }
+  .rw-ask-list .v3-qfoot {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    background: var(--surface);
+    flex-wrap: wrap;
+  }
+  .rw-composer:has(.rw-ask-list) { --rw-editor-limit: 18dvh; }
+
 
   .rw-stream-host { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
   .rw-stream-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
