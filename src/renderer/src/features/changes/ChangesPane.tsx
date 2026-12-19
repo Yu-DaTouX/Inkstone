@@ -46,6 +46,8 @@ import {
 import { ChangesFileDiff } from './ChangesFileDiff'
 import { CreatePullRequestButton } from '../github/CreatePullRequest'
 import { ChangesBinaryGroup } from './ChangesBinaryGroup'
+import { SessionChanges } from './SessionChanges'
+import { splitChangePath } from './ChangeEntryLabel'
 import { buildFileTree, createLimitedQueue, distinctChangeDirs, flattenFileTree, isCompactPane, isLargeDiff, isLargeFile, sortChangeItems } from './file-list'
 import { useChangesFileList } from './use-file-list'
 import { useChangesAutoRefresh } from './use-changes-autorefresh'
@@ -659,6 +661,35 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
   const hasEntries = Boolean(source.changes || source.entries)
   const hasTracked = (repo?.stagedCount ?? 0) + (repo?.unstagedCount ?? 0) > 0
   const canAct = Boolean(bridge()?.action) && Boolean(expected) && owner.active
+  const discardOwner = useMemo(
+    () => ({ ownerId, sessionId: owner.sessionId, generation, root: repo?.root, worktreeId: repo?.worktreeId, active: owner.active, visible, scopeKind }),
+    [ownerId, owner.sessionId, generation, repo?.root, repo?.worktreeId, owner.active, visible, scopeKind]
+  )
+  const [pendingDiscard, setDiscard] = useState<{
+    owner: typeof discardOwner
+    item: ChangeItem
+    root: string
+    paths: string[]
+    expected: GitActionExpected
+    confirmation: string
+  } | null>(null)
+  const discard = pendingDiscard?.owner === discardOwner ? pendingDiscard : null
+  const discardDisabled = !canAct || !visible || !repo || runner.busy !== null || initRef.current !== initKey || (!!meta.pathScope && meta.pathScope !== '.')
+  const revertLabel = t('changes.revert')
+  const run = runner.run
+  const gitRevert = useMemo(() => {
+    if (scopeKind !== 'working') return undefined
+    const onPress = async (item: ChangeItem): Promise<void> => {
+      const root = discardOwner.root
+      if (discardDisabled || !expected || !root) return
+      const paths = unstagePaths(item)
+      const res = await run({ kind: 'prepare-discard', root, paths, expected })
+      if (res?.ok && res.discardConfirmation) {
+        setDiscard({ owner: discardOwner, item, root, paths, expected, confirmation: res.discardConfirmation })
+      }
+    }
+    return { label: revertLabel, disabled: discardDisabled, onPress }
+  }, [scopeKind, revertLabel, discardDisabled, discardOwner, expected, run])
   const sync = repo
     ? primaryAction({
         stagedCount: 0,
@@ -1069,6 +1100,8 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
           >
             {problem}
           </Notice>
+        ) : notRepo && owner.active ? (
+          <SessionChanges cwd={cwd} tick={tick} text={text} lang={resolvedLang} mode={mode} schedule={schedule} annotate={annotate} onRefresh={refresh} />
         ) : (
           <EmptyState size="sm" title={problem} className="changes-pane__empty" />
         )
@@ -1236,6 +1269,7 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
                     onToggle={toggleFile}
                     onRetry={refresh}
                     annotate={annotate}
+                    revert={gitRevert}
                   />
                 ))}
                 {binaryItems.length > 0 ? (
@@ -1299,6 +1333,24 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
           else if (kind) void pushNow(kind)
         }}
         data-testid="git-confirm-push"
+      />
+      <ConfirmDialog
+        isOpen={discard !== null}
+        onOpenChange={(open) => {
+          if (!open) setDiscard(null)
+        }}
+        title={t('changes.revertTitle', { name: discard ? splitChangePath(discard.item.path).name : '' })}
+        description={discard && (discard.item.untracked || /A|\?/.test(discard.item.status)) ? t('changes.revertNewDesc') : t('changes.revertGitDesc')}
+        confirmLabel={t('changes.revertConfirm')}
+        tone="danger"
+        onConfirm={() => {
+          setDiscard(null)
+          if (!discard || discardDisabled) return
+          const { root, paths, expected, confirmation } = discard
+          void runner.run({ kind: 'discard', root, paths, expected, confirmation })
+        }}
+        confirmTestId="changes-revert-ok"
+        data-testid="changes-revert-confirm"
       />
     </section>
   )

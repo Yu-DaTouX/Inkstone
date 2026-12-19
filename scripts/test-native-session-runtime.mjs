@@ -84,6 +84,14 @@ async function run() {
   const summaryCall = calls.at(-1)
   ok(navSummary.ok && summaryCall.payload.summarize === true && summaryCall.opts.timeoutMs >= 300_000, '带分支摘要的 navigateTree 放宽超时至 5 分钟')
 
+  const root = { requestedTargetId: 'first', cancelled: false, leafId: null, branchIds: [] }
+  const navigate = data => new runtime.NativeSessionRuntime({ command: async () => ({ success: true, data }) }).navigateTree('first')
+  ok((await navigate(root)).leafId === null, '明确回到根节点的回执有效')
+  for (const invalid of [{ leafId: undefined }, { requestedTargetId: 'other' }, { branchIds: ['old'] }, { cancelled: undefined }]) {
+    const rejected = await navigate({ ...root, ...invalid }).then(() => false, () => true)
+    ok(rejected, '不将缺失或不一致的回执误认为回到根节点：' + Object.keys(invalid)[0])
+  }
+
   let busyErr
   try {
     await host.navigateTree('busy-node')

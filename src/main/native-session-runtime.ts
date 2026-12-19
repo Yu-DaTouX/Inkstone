@@ -242,14 +242,20 @@ export class NativeSessionRuntime {
       summarize ? { targetId: entryId, summarize } : { targetId: entryId },
       summarize ? NAVIGATE_SUMMARY_TIMEOUT_MS : this.defaultTimeoutMs
     )
+    // A root rewind is an explicit null. A missing leaf or truncated branch is not evidence of success.
+    const { leafId, branchIds, cancelled } = result
+    if (result.requestedTargetId !== entryId || typeof cancelled !== 'boolean' ||
+        !(leafId === null || (typeof leafId === 'string' && leafId)) ||
+        !Array.isArray(branchIds) || !branchIds.every(id => typeof id === 'string' && id) ||
+        (branchIds.at(-1) ?? null) !== leafId) {
+      throw new Error('Invalid native session navigation receipt')
+    }
     return {
       ok: true,
-      cancelled: result.cancelled === true,
+      cancelled,
       entryId,
-      leafId: typeof result.leafId === 'string' ? result.leafId : null,
-      branchIds: Array.isArray(result.branchIds)
-        ? result.branchIds.filter((item): item is string => typeof item === 'string')
-        : [],
+      leafId,
+      branchIds,
       ...(result.sessionFile === undefined ? {} : { sessionFile: (result.sessionFile as string | null) ?? null })
     }
   }

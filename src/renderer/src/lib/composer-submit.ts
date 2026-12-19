@@ -1,6 +1,8 @@
 import type { HostT } from './host-actions'
 import type { Attachment } from '../../../shared/ipc'
+import { pick } from '../../../shared/ui-lang'
 import { fileReferencePath } from '../features/composer/file-refs'
+import { hasPrivateShellPrefix, shellInputOf } from '../features/composer/composer-layout'
 
 type ComposerAttachment = Attachment
 
@@ -79,10 +81,10 @@ export async function submitComposerInput(port: ComposerSubmitPort): Promise<Com
 
   if (!raw && port.attachments.length === 0) return 'empty'
 
-  if (port.text.startsWith('!')) {
-    const excludeFromContext = port.text.startsWith('!!')
-    const cmd = raw.slice(excludeFromContext ? 2 : 1).trim()
-    if (!cmd) return 'empty'
+  if (/^!\s*$/.test(port.text)) return 'empty'
+  const shell = shellInputOf(port.text)
+  if (shell) {
+    const { command: cmd, excludeFromContext } = shell
     const saved = port.readAttachments()
     port.clearText()
     let result: ComposerCommandResult
@@ -98,6 +100,13 @@ export async function submitComposerInput(port: ComposerSubmitPort): Promise<Com
       port.restoreAttachments(saved)
       port.restoreText(raw)
     }
+    return 'handled'
+  }
+
+  if (hasPrivateShellPrefix(port.text)) {
+    port.actions.notify('info', pick('未执行，也未发送。草稿已保留。请在 !! 后写明本地命令，或去掉 !! 后发给 AI。',
+      'Nothing ran or was sent. Your draft was kept. Enter a local command after !!, or remove !! to send to AI.'))
+    port.focusComposer()
     return 'handled'
   }
 

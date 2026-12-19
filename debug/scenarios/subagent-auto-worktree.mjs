@@ -1,4 +1,4 @@
-export const meta = { description: '连续派写入型子代理：第一个在当前目录，后面的自动进 worktree；同时截图 Key 故障转移开关' }
+export const meta = { description: '连续派写入型子代理：第一个在当前目录，后面的自动进 worktree；同时检查 Key 故障转移开关的显示条件' }
 
 export default async function run({ cdp, box, waitFor, check, report, sleep, shot, newSession }) {
   const ev = (expr) => cdp.evaluate(expr)
@@ -13,6 +13,7 @@ export default async function run({ cdp, box, waitFor, check, report, sleep, sho
   await sleep(800)
   await ev(`document.querySelector('[data-testid="ms-key-failover"]')?.scrollIntoView({ block: 'center' })`)
   await sleep(300)
-  check('模型页直接能看到 Key 故障转移开关', await ev(`!!document.querySelector('[data-testid="ms-key-failover"]')`))
+  const keyCount = await ev(`window.yan.apiKeys().then((pools) => Math.max(0, ...Object.values(pools).map((list) => list.length)))`)
+  check('Key 故障转移开关只在同一服务存了 2 个以上 Key 时显示', (keyCount >= 2) === await ev(`!!document.querySelector('[data-testid="ms-key-failover"]')`), keyCount)
   await shot('settings-key-failover')
 }

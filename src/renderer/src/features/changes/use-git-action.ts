@@ -2,7 +2,9 @@ import { useCallback, useRef, useState } from 'react'
 import type { GitActionExpected, GitActionKind, GitActionRequest, GitActionResult } from '../../../../shared/git-actions'
 import { failureView, type FailureView } from './git-flow'
 
-type WithoutContext<T> = T extends unknown ? Omit<T, 'requestId' | 'cwd' | 'expected'> : never
+type WithoutContext<T> = T extends { kind: 'prepare-discard' | 'discard' }
+  ? Omit<T, 'requestId' | 'cwd'>
+  : T extends unknown ? Omit<T, 'requestId' | 'cwd' | 'expected'> : never
 
 export type GitActionInput = WithoutContext<GitActionRequest>
 
@@ -44,7 +46,9 @@ export function useGitAction(cwd: string, expected: GitActionExpected | undefine
     async (input: GitActionInput): Promise<GitActionResult | null> => {
       const git = typeof window === 'undefined' ? undefined : window.yan?.git
       if (!git?.action || busyRef.current) return null
-      const current = expectedRef.current
+      // Auto-refresh must not replace the snapshot the user agreed to discard.
+      const discarding = input.kind === 'prepare-discard' || input.kind === 'discard'
+      const current = discarding ? input.expected : expectedRef.current
       if (!current && input.kind !== 'fetch') return null
       busyRef.current = true
       setBusy(input.kind)
@@ -54,10 +58,12 @@ export function useGitAction(cwd: string, expected: GitActionExpected | undefine
         const requestId = `gitflow-${input.kind}-${Date.now()}-${++requestSeq}`
         const res = await git.action({ ...input, requestId, cwd, expected: current ?? EMPTY_EXPECTED } as GitActionRequest)
         if (!res.ok) {
-          setFailure({ input, view: failureView(res) })
-          if (res.failure?.code === 'stale' || res.committed) refreshRef.current()
+          const view = failureView(res)
+          setFailure({ input, view: discarding ? { ...view, retry: 'refresh', next: null } : view })
+          if (discarding || res.failure?.code === 'stale' || res.committed) refreshRef.current()
           return res
         }
+        if (input.kind === 'prepare-discard') return res
         setDone({
           kind: input.kind,
           summary: res.summary ?? '',

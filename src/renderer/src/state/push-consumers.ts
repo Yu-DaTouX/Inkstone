@@ -2,12 +2,16 @@ import type { AppSettings, MainPush, SoundEvent } from '../../../shared/ipc'
 import type { MessageKey, TVars } from '../i18n'
 import type { Notice, Store } from './store'
 import { releaseResource } from './resource-owners'
+import { useCloseAsk } from '../features/window/close-ask'
 import { pollModelsUntilChanged } from './model-refresh-poll'
 import { isNativeMcpActionResult, isNativeMcpSignInPrompt, isNativeMcpStatus } from '../lib/native-mcp-status'
 import { forgetTerminalRequest } from '../features/terminal/terminal-requests'
 import { forgetTerminalActivity, noteTerminalAgent } from '../features/terminal/terminal-agent-activity'
 import { useTerminalJobs } from './terminal-jobs'
+import { browserResourceKey } from '../features/browser/ownership'
 import { useWorkflows } from './workflows'
+import { dropAskDraft } from '../features/session/ask-drafts'
+import { useLateQuestions } from '../features/session/late-question'
 import { advanceWorktreeLaunch } from './worktree-setups'
 import { mergeSubagentRunPush } from '../../../shared/subagent-push'
 
@@ -80,6 +84,9 @@ export function consumeShellPush(m: MainPush, s: Store, ctx: PushContext): boole
     case 'fast-mode':
       if (s.settings) set({ settings: { ...s.settings, fastMode: m.payload.fastMode } })
       break
+    case 'close-ask':
+      useCloseAsk.getState().show()
+      break
     case 'ui-scale':
       set({
         zoom: m.payload,
@@ -89,7 +96,7 @@ export function consumeShellPush(m: MainPush, s: Store, ctx: PushContext): boole
     case 'browser-state': {
       const browserStates = m.payload.sessionId ? withBrowserState(s.browserStates, m.payload.sessionId, m.payload) : s.browserStates
       if (m.payload.sessionId && m.payload.sessionId !== (s.peekedSessionId ?? s.session?.sessionId ?? 'workspace')) { set({ browserStates }); break }
-      if (!m.payload.open) releaseResource('browser')
+      if (!m.payload.open) releaseResource(browserResourceKey(m.payload.sessionId))
       const viewSessionId = s.peekedSessionId ?? s.session?.sessionId
       const agentArrived = m.payload.open && !!m.payload.agentSessionId && m.payload.agentSessionId === viewSessionId && (!s.browserState.open || s.browserState.agentSessionId !== m.payload.agentSessionId)
       set({ browserState: m.payload, browserStates })
@@ -197,9 +204,14 @@ export function consumeQuestionPush(m: MainPush, s: Store, ctx: PushContext): bo
       if (!duplicate && !m.replay) ctx.alertAttention(s.settings, 'question', m.payload.message ?? m.payload.title, undefined, undefined, undefined, m.payload.id)
       break
     }
-    case 'ui-resolved':
+    case 'ui-resolved': {
+      const expired = m.payload.by === 'timeout' ? s.uiRequests.find((r) => r.id === m.payload.id) : undefined
+      if (expired) useLateQuestions.getState().note(expired, s.session?.sessionId)
+      // 到点或在别处答了：卡片没了，填了一半的内容也一起清掉
+      dropAskDraft(m.payload.id)
       set({ uiRequests: s.uiRequests.filter((r) => r.id !== m.payload.id) })
       break
+    }
     case 'ui-deadline':
       set({
         uiRequests: s.uiRequests.map((r) =>

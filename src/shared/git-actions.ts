@@ -6,6 +6,8 @@ export type GitActionKind =
   | 'unstage'
   | 'stage-all'
   | 'unstage-all'
+  | 'prepare-discard'
+  | 'discard'
   | 'commit'
   | 'switch-branch'
   | 'create-branch'
@@ -27,6 +29,19 @@ interface BaseRequest {
 export interface GitStageRequest extends BaseRequest {
   kind: 'stage' | 'unstage'
   paths: string[]
+}
+
+export interface GitPrepareDiscardRequest extends BaseRequest {
+  kind: 'prepare-discard'
+  root: string
+  paths: string[]
+}
+
+export interface GitDiscardRequest extends BaseRequest {
+  kind: 'discard'
+  root: string
+  paths: string[]
+  confirmation: string
 }
 
 export interface GitBulkRequest extends BaseRequest {
@@ -66,6 +81,8 @@ export interface GitPushRequest extends BaseRequest {
 
 export type GitActionRequest =
   | GitStageRequest
+  | GitPrepareDiscardRequest
+  | GitDiscardRequest
   | GitBulkRequest
   | GitCommitRequest
   | GitSwitchBranchRequest
@@ -111,6 +128,7 @@ export interface GitFailure {
 export interface GitActionResult {
   ok: boolean
   state?: GitRepoState
+  discardConfirmation?: string
   summary?: string
   failure?: GitFailure
   headBefore?: string | null

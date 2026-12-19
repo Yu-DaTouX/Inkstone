@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
 
-await runSuite(import.meta.url, async (ok) => {
-  await runAppUpdateTests(ok)
+await runSuite(import.meta.url, async (ok, compile) => {
+  await runAppUpdateTests(ok, compile)
 })
 
-export async function runAppUpdateTests(ok) {
+export async function runAppUpdateTests(ok, compile) {
   const directory = await mkdtemp(join(tmpdir(), 'inkstone-update-test-'))
   const model = { directory, packaged: false, release: { tag_name: 'v0.3.0', assets: [], html_url: 'https://github.com/Yu-DaTouX/Inkstone/releases/tag/v0.3.0' }, calls: 0, installs: [], dialogResponse: 1 }
   globalThis.__inkstoneUpdateTest = model
@@ -16,7 +16,7 @@ export async function runAppUpdateTests(ok) {
     const { build } = await import('esbuild')
     await build({ entryPoints: ['src/main/app-update.ts'], outfile: 'out/test/app-update.mjs', bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', plugins: [{ name: 'updater-test-host', setup(builder) {
       builder.onResolve({ filter: /^(electron|electron-updater)$/ }, ({ path }) => ({ path, namespace: 'update-host' }))
-      builder.onLoad({ filter: /.*/, namespace: 'update-host' }, ({ path }) => ({ contents: path === 'electron' ? `const m=globalThis.__inkstoneUpdateTest;export const app={getVersion:()=> '0.3.2',getPath:()=>m.directory,get isPackaged(){return m.packaged}};export const net={fetch:async(url,init)=>{m.calls++;await new Promise(r=>setTimeout(r,10));if(m.fetch)return m.fetch(String(url),init);return {ok:true,json:async()=>m.release}}};export class BrowserWindow{static getAllWindows(){return []}};export const dialog={showMessageBox:async()=>({response:m.dialogResponse}),showErrorBox(){}}` : `import {EventEmitter} from 'node:events';const m=globalThis.__inkstoneUpdateTest;export const autoUpdater=new EventEmitter();autoUpdater.setFeedURL=()=>{};autoUpdater.checkForUpdates=async()=>{if(m.feedFails)throw new Error('no latest.yml');return {updateInfo:{version:m.release.tag_name.slice(1)}}};autoUpdater.downloadUpdate=async()=>{autoUpdater.emit('download-progress',{percent:50});autoUpdater.emit('update-downloaded')};autoUpdater.quitAndInstall=(...args)=>{m.installs.push(args);if(m.installFails)autoUpdater.emit('error',new Error('installer unavailable'))};globalThis.__inkstoneTestUpdater=autoUpdater;` }))
+      builder.onLoad({ filter: /.*/, namespace: 'update-host' }, ({ path }) => ({ contents: path === 'electron' ? `const m=globalThis.__inkstoneUpdateTest;export const app={getVersion:()=> '0.3.2',getPath:()=>m.directory,get isPackaged(){return m.packaged}};export const net={fetch:async(url,init)=>{m.calls++;await new Promise(r=>setTimeout(r,10));if(m.fetch)return m.fetch(String(url),init);return {ok:true,json:async()=>m.release}}};export class BrowserWindow{static getAllWindows(){return m.focused?[{isDestroyed:()=>false,isFocused:()=>true}]:[]}};export const dialog={showMessageBox:async()=>({response:await m.dialogResponse}),showErrorBox(){}}` : `import {EventEmitter} from 'node:events';const m=globalThis.__inkstoneUpdateTest;export const autoUpdater=new EventEmitter();autoUpdater.setFeedURL=()=>{};autoUpdater.checkForUpdates=async()=>{if(m.feedFails)throw new Error('no latest.yml');return {updateInfo:{version:m.feedVersion ?? m.release.tag_name.slice(1)}}};autoUpdater.downloadUpdate=async()=>{m.downloads=(m.downloads??0)+1;autoUpdater.emit('download-progress',{percent:50});autoUpdater.emit('update-downloaded',{version:m.missingVersion?undefined:m.downloadVersion??m.release.tag_name.slice(1)})};autoUpdater.quitAndInstall=(...args)=>{m.installs.push(args);if(m.installFails)autoUpdater.emit('error',new Error('installer unavailable'))};globalThis.__inkstoneTestUpdater=autoUpdater;` }))
     } }] })
     const { registerAppUpdate, registerReadonlyAppUpdate } = await import('../out/test/app-update.mjs')
     const readonlyHandlers = new Map()
@@ -30,6 +30,7 @@ export async function runAppUpdateTests(ok) {
     const handlers = new Map(); let busy = false
     const exits = []
     const backups = []
+    const verified = []
     const signals = []
     let backupFails = false
     const control = registerAppUpdate({ handle: (channel, fn) => handlers.set(channel, fn) }, () => busy, async (source) => {
@@ -40,7 +41,7 @@ export async function runAppUpdateTests(ok) {
       signals.push(signal)
       if (backupFails) throw new Error('disk full')
       return { path: 'fixture-backup' }
-    }, { verifyDownload: async () => null })
+    }, { verifyDownload: async ({ version }) => { verified.push(version); return null } })
     const run = (name, ...args) => handlers.get(`yan:update:${name}`)(...args)
     await new Promise((resolve) => setTimeout(resolve, 30))
     ok(globalThis.__inkstoneTestUpdater.autoDownload === false && globalThis.__inkstoneTestUpdater.autoInstallOnAppQuit === false, '开发版不会退出时自行安装')
@@ -63,15 +64,42 @@ export async function runAppUpdateTests(ok) {
     model.feedFails = false
     model.fetch = (url) => url.startsWith('https://api.github.com/') ? { ok: false, status: 500 } : { ok: true, status: 200, url: tagPage }
     const failed = await run('check')
-    ok(failed.phase === 'error' && failed.error === 'GitHub HTTP 500', '非限流错误照常报错，不走网页回退')
+    ok(failed.phase === 'error' && failed.errorDetail === 'GitHub HTTP 500' && /GitHub 暂时出错/.test(failed.error), '非限流错误照常报错（人话放 error，原文放 errorDetail），不走网页回退', JSON.stringify(failed))
     model.fetch = undefined
     model.release.assets = [{ name: 'latest.yml' }]
+    model.focused = true
+    model.release.tag_name = 'v0.3.5'
+    model.feedVersion = '0.3.4'
+    await run('automatic', true)
+    const mismatch = await run('check')
+    await run('download', '0.3.5')
+    ok(mismatch.phase === 'error' && mismatch.failedStage === 'check' && !model.downloads && !verified.length, '发布页与更新源不同步，自动和手动均不下载', JSON.stringify(mismatch))
+    ok(!(await run('installLater', '0.3.5', true)).scheduled && !control.pendingVersion() && !(await control.prepareInstallOnQuit()).install, '不同步时不预约、不产生待装版本')
+    model.feedVersion = '0.3.5+different'
+    ok((await run('check')).phase === 'error' && !model.downloads, '构建号不同也不是同一版')
+    delete model.feedVersion
+    model.downloadVersion = '0.3.4'
+    await run('check')
+    const unexpected = await run('status')
+    ok(unexpected.phase === 'error' && !control.pendingVersion() && !verified.length && !(await run('install', '0.3.5')).ok, '下载回调版本不符，拒绝当成展示版本校验或安装')
+    model.missingVersion = true
+    await run('check')
+    ok((await run('status')).phase === 'error' && !verified.length, '回调缺版本时不借用界面版本')
+    delete model.missingVersion
+    delete model.downloadVersion
+    await run('automatic', false)
+    model.release.tag_name = 'v0.3.3'
+    model.focused = false
     ok((await run('check')).phase === 'available', '安装版和更新元数据齐备时允许下载')
-    ok((await run('install')).ok === false, '未下载完成时拒绝安装')
+    ok((await run('install', '0.3.3')).ok === false, '未下载完成时拒绝安装')
+    const beforeStale = model.downloads
+    await run('download', '0.3.5')
     await run('download')
+    ok(model.downloads === beforeStale, '旧下载提示或无版本请求不改下当前版本')
+    await run('download', '0.3.3')
     ok((await run('status')).phase === 'downloaded', '下载完成进入待重启状态')
     busy = true
-    ok((await run('install')).ok === false && model.installs.length === 0, '运行任务时拒绝重启安装')
+    ok((await run('install', '0.3.3')).ok === false && model.installs.length === 0, '运行任务时拒绝重启安装')
     ok(JSON.parse(await readFile(join(directory, 'update-preferences.json'), 'utf8')).automatic === false, '启动检查偏好写入独立用户目录')
     const prefsFile = join(directory, 'update-preferences.json')
     const current = (await run('status')).current
@@ -93,23 +121,22 @@ export async function runAppUpdateTests(ok) {
     model.fetch = undefined
     ok((await readdir(directory)).every((name) => !name.endsWith('.tmp') && name !== 'update-preferences.json.tmp'), '偏好写入走原子写，不留固定名 .tmp 临时文件', (await readdir(directory)).join(','))
 
-    const updater = globalThis.__inkstoneTestUpdater
     busy = false
     ok((await control.prepareInstallOnQuit()).install && backups.length === 1, '关闭自动更新时手动选过「退出时安装」，普通退出仍备份并授权')
     control.cancelInstallPreparation()
-    await run('automatic', true)
+    const enabled = await run('automatic', true)
+    ok(enabled.scheduled && enabled.scheduledOnQuit, '打开自动更新也不扩大已确认的手动退出预约')
     backupFails = true
     ok(!(await control.prepareInstallOnQuit()).install && !control.installAfterShutdown(), '普通退出备份失败后可取消安装')
     ok(!(await control.prepareInstallOnQuit()).install, '明确取消退出安装后，不再沿用原先授权')
-    updater.emit('update-downloaded')
-    await run('status')
-    await run('automatic', true)
+    await run('installLater', '0.3.3', true)
     model.dialogResponse = 0
     const unbacked = await control.prepareInstallOnQuit()
     ok(unbacked.install && unbacked.reason === 'accepted-without-backup', '普通退出备份失败后可明确接受无备份安装')
     control.cancelInstallPreparation()
     ok(!control.installAfterShutdown() && model.installs.length === 0, '取消已准备的安装不会启动安装器')
     backupFails = false
+    const updater = globalThis.__inkstoneTestUpdater
     const ordinary = await control.prepareInstallOnQuit()
     ok(ordinary.install && updater.autoInstallOnAppQuit === false && model.installs.length === 0 && signals.at(-1) instanceof AbortSignal, '普通退出预检只授权，不开启自动退出安装，也不提前启动安装器，并透传 AbortSignal')
     ok(control.installAfterShutdown() && !control.installAfterShutdown() && JSON.stringify(model.installs) === '[[true,false]]', '普通退出显式静默安装一次，不自动重启')
@@ -117,14 +144,14 @@ export async function runAppUpdateTests(ok) {
     await run('automatic', false)
     backupFails = true
     model.dialogResponse = 1
-    ok(!(await run('install')).ok && exits.length === 0, '手动备份失败后取消，保持应用打开')
+    ok(!(await run('install', '0.3.3')).ok && exits.length === 0, '手动备份失败后取消，保持应用打开')
     backupFails = false
-    const manual = await run('install')
+    const manual = await run('install', '0.3.3')
     busy = true
     await new Promise((resolve) => setTimeout(resolve, 320))
     ok(manual.ok && exits.length === 0, '手动安装在备份后再次发现忙碌，不请求退出')
     busy = false
-    ok((await run('install')).ok, '忙碌取消后可以重试手动安装')
+    ok((await run('install', '0.3.3')).ok, '忙碌取消后可以重试手动安装')
     // requestRestart waits for the preferences file to flush after the 300 ms timer.
     const exitDeadline = Date.now() + 10_000
     while (!exits.length && Date.now() < exitDeadline) await new Promise((resolve) => setTimeout(resolve, 10))
@@ -141,8 +168,14 @@ export async function runAppUpdateTests(ok) {
     updater.removeAllListeners()
     const origDownload = updater.downloadUpdate
     const retryHandlers = new Map()
-    registerAppUpdate({ handle: (channel, fn) => retryHandlers.set(channel, fn) }, () => false, async () => false, async () => ({ path: 'fixture-backup' }), { verifyDownload: async () => null })
+    let retryBackups = 0
+    const retryControl = registerAppUpdate({ handle: (channel, fn) => retryHandlers.set(channel, fn) }, () => false, async () => false, async () => { retryBackups++; return { path: 'fixture-backup' } }, { verifyDownload: async ({ version }) => { verified.push(version); return null } })
+    const retry = (name, ...args) => retryHandlers.get(`yan:update:${name}`)(...args)
     await retryHandlers.get('yan:update:automatic')(false)
+    const launchChecked = model.calls
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    const launchStatus = await retryHandlers.get('yan:update:status')()
+    ok(launchStatus.phase === 'available' && launchStatus.latest === '0.3.4' && model.calls > launchChecked - 1, '关掉自动更新也会在启动时检查新版本，只是不自动下载', JSON.stringify(launchStatus))
     let sessionFetched = 0
     updater.netSession = {
       fetch: async () => {
@@ -154,15 +187,60 @@ export async function runAppUpdateTests(ok) {
     ok(checkedViaSession.phase === 'available' && sessionFetched === 1, '优先复用 electron-updater 独立会话发起更新检查以兼容系统代理', JSON.stringify({ checkedViaSession, sessionFetched }))
     delete updater.netSession
     updater.downloadUpdate = async () => { throw new Error('network reset') }
-    await retryHandlers.get('yan:update:download')()
+    await retryHandlers.get('yan:update:download')('0.3.4')
     await new Promise((resolve) => setTimeout(resolve, 20))
     const dlErr = await retryHandlers.get('yan:update:status')()
-    ok(dlErr.phase === 'error' && dlErr.failedStage === 'download' && dlErr.error.includes('network reset'), '下载失败标记 failedStage=download', JSON.stringify(dlErr))
+    ok(dlErr.phase === 'error' && dlErr.failedStage === 'download' && dlErr.errorDetail.includes('network reset'), '下载失败标记 failedStage=download', JSON.stringify(dlErr))
+    let answerOldDialog
+    model.dialogResponse = new Promise((resolve) => { answerOldDialog = resolve })
     updater.downloadUpdate = origDownload
-    await retryHandlers.get('yan:update:download')()
+    await retryHandlers.get('yan:update:download')('0.3.4')
     await new Promise((resolve) => setTimeout(resolve, 20))
     const dlRetry = await retryHandlers.get('yan:update:status')()
     ok(dlRetry.phase === 'downloaded' && dlRetry.failedStage === undefined, '下载失败后可直接点重试下载并恢复为 downloaded', JSON.stringify(dlRetry))
+    model.focused = true
+    await retry('automatic', true)
+    model.release.tag_name = 'v0.3.6'
+    model.feedVersion = '0.3.5'
+    const recheck = await retry('check')
+    ok(recheck.phase === 'downloaded' && recheck.latest === '0.3.4' && retryControl.pendingVersion() === '0.3.4' && verified.at(-1) === '0.3.4', '待装时遇到源差异，不用未对齐的新版本替换已校验版本')
+    delete model.feedVersion
+    await retry('check')
+    answerOldDialog(1)
+    model.dialogResponse = 2
+    await retry('automatic', true)
+    const latest = await retry('status')
+    const saved = JSON.parse(await readFile(prefsFile, 'utf8'))
+    ok(latest.phase === 'downloaded' && latest.latest === '0.3.6' && !latest.scheduled && saved.pending === latest.latest && verified.at(-1) === latest.latest, '旧系统确认框晚到不授权新版，提示、校验和待装版本一致')
+    ok(!(await retry('installLater', '0.3.4', true)).scheduled && !(await retry('installLater', '0.3.6', false)).scheduled && !(await retry('installLater')).scheduled, '旧提示、错误预约模式、缺版本均不能预约')
+    const { buildAttentionMenu } = await compile('src/main/attention/tray-menu.ts')
+    let trayClick
+    const menu = buildAttentionMenu({ zh: true, summary: { attentionCount: 0 }, statuses: [], callbacks: {
+      pendingUpdate: () => '0.3.4', installUpdate: (version) => { trayClick = retryControl.installFromTray(version) }
+    } })
+    menu.find((item) => item.label?.includes('0.3.4')).click()
+    await trayClick
+    ok(trayClick && !(await retry('install', '0.3.4')).ok && !(await retry('install')).ok && retryBackups === 0, '旧托盘菜单、旧安装提示和无版本请求都不发起新版安装')
+    const { updateNoticePhase, manualUpdateStatus } = await compile('src/renderer/src/features/update/update-watch.ts')
+    const savedWindow = globalThis.window
+    try {
+      globalThis.window = { yan: { appUpdate: { status: async () => ({ phase: 'manual', latest: '0.3.6', downloadUrl: 'new' }) } } }
+      ok(await manualUpdateStatus('0.3.4').then(() => false, () => true) && await manualUpdateStatus('0.3.6', 'old').then(() => false, () => true), '旧便携版提示不打开新版本或被替换的下载地址')
+    } finally {
+      if (savedWindow === undefined) delete globalThis.window
+      else globalThis.window = savedWindow
+    }
+    const booked = await retry('installLater', '0.3.6', true)
+    ok(updateNoticePhase(mismatch) === null && updateNoticePhase(latest) === 'downloaded' && updateNoticePhase(booked) === null, '前台仅提醒可操作的版本，不提示版本冲突或重复催装已预约更新')
+    ok(booked.scheduled && (await retry('check')).scheduled && (await retryControl.prepareInstallOnQuit()).install, '前台预约、检查与退出预检采用同一资格')
+    const disabled = await retry('automatic', false)
+    const cancelledPrefs = JSON.parse(await readFile(prefsFile, 'utf8'))
+    ok(!disabled.scheduled && !(await retry('status')).scheduled && !cancelledPrefs.approved && !retryControl.installAfterShutdown() && !(await retryControl.prepareInstallOnQuit()).install, '关自动更新立即撤销预约、持久授权与已通过的预检')
+    ok(!(await retry('automatic', true)).scheduled && !(await retryControl.prepareInstallOnQuit()).install, '重新打开自动更新不复活已取消的预约')
+    await retry('automatic', false)
+    ok((await retry('installLater', '0.3.6', false)).scheduledOnQuit && (await retryControl.prepareInstallOnQuit()).install, '关自动更新后可重新手动授权本次退出安装')
+    updater.emit('update-downloaded', { version: '0.3.7' })
+    ok(!retryControl.installAfterShutdown() && !retryControl.pendingVersion(), '预检后出现意外版本的下载回调不放行安装')
   } finally {
     delete globalThis.__inkstoneUpdateTest; delete globalThis.__inkstoneTestUpdater
     await rm(directory, { recursive: true, force: true })

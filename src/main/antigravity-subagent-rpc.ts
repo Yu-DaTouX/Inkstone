@@ -213,6 +213,8 @@ export class AntigravitySubagentRpc implements SubagentRpc {
         update()
       } else if (event.type === 'context') {
         this.lastContext = { used: event.used, size: event.size }
+        // 整个回合只有一条助手消息，宿主按 message_end 读上下文要等到回合结束，运行中改为直接推送
+        if (event.size > 0) emit({ type: 'context_usage', contextUsage: { tokens: event.used, contextWindow: event.size } })
       } else if (event.type === 'usage') {
         turnUsage = event.usage
         update()

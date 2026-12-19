@@ -32,9 +32,9 @@ export type RemoteUiAnswerResult =
   | { ok: true }
   | { ok: false; code: 'question_not_pending' | 'sensitive_confirmation_requires_desktop' | 'pi_down' }
 
-// 审批类提问可在手机上答复；只有填写凭据（密码/密钥输入）仍须在电脑上完成，保持凭据不经远程通道
-export function remoteNeedsDesktop(request: Pick<ExtensionUiRequest, 'method' | 'sensitive' | 'form'>): boolean {
-  if (request.form?.some((field) => field.kind === 'secret')) return true
+// 远程选择和文字回复共用 value，不能证明用户点选了安装或永久信任。
+export function remoteNeedsDesktop(request: Pick<ExtensionUiRequest, 'method' | 'sensitive' | 'form' | 'packageConsentIds'>): boolean {
+  if (request.packageConsentIds || request.form?.some((field) => field.kind === 'secret')) return true
   return request.sensitive === true && (request.method === 'input' || request.method === 'editor')
 }
 
@@ -55,6 +55,7 @@ export class UiRequests {
     placeholder?: string
     purpose?: 'approval'
     nativeConfirmation?: ExtensionUiRequest['nativeConfirmation']
+    packageConsentIds?: string[]
     sensitive?: boolean
     toolCallId?: string
     timeout: number
@@ -67,7 +68,7 @@ export class UiRequests {
         resolve,
         reject,
         timeout: request.timeout,
-        deadline: 0,
+        deadline: request.packageConsentIds ? Date.now() + UI_TIMEOUT_HARD : 0,
         started: false,
         timer: null,
         hardTimer: setTimeout(() => this.expireHostUi(id), UI_TIMEOUT_HARD)
@@ -87,6 +88,7 @@ export class UiRequests {
         ...(request.placeholder ? { placeholder: request.placeholder } : {}),
         ...(request.purpose ? { purpose: request.purpose } : {}),
         ...(request.nativeConfirmation ? { nativeConfirmation: request.nativeConfirmation } : {}),
+        ...(request.packageConsentIds ? { packageConsentIds: request.packageConsentIds } : {}),
         ...(request.sensitive ? { sensitive: true } : {}),
         ...(request.toolCallId ? { toolCallId: request.toolCallId } : {})
       } as unknown as ExtensionUiRequest
@@ -96,8 +98,18 @@ export class UiRequests {
     })
   }
 
-  startHostUiTimer(id: string): { ok: boolean; timeout?: number; deadline?: number; error?: string } {
+  private liveHostUi(id: string): PendingHostUi | undefined {
     const pending = this.pendingHostUi.get(id)
+    // 系统休眠或事件循环阻塞后，答复和续时可能先于超时回调到达。
+    if (pending && this.payloads.get(id)?.packageConsentIds && Date.now() >= pending.deadline) {
+      this.expireHostUi(id)
+      return undefined
+    }
+    return pending
+  }
+
+  startHostUiTimer(id: string): { ok: boolean; timeout?: number; deadline?: number; error?: string } {
+    const pending = this.liveHostUi(id)
     if (!pending) return { ok: false, error: 'question_not_pending' }
     if (pending.started) return { ok: true, timeout: pending.timeout, deadline: pending.deadline }
     const deadline = Date.now() + pending.timeout
@@ -138,7 +150,7 @@ export class UiRequests {
   }
 
   extendHostUi(id: string, extraMs?: unknown): { ok: boolean; timeout?: number; deadline?: number; error?: string } {
-    const pending = this.pendingHostUi.get(id)
+    const pending = this.liveHostUi(id)
     if (!pending) return { ok: false, error: 'question_not_pending' }
     if (!pending.started) this.startHostUiTimer(id)
     const now = Date.now()
@@ -217,7 +229,7 @@ export class UiRequests {
   ): Promise<RemoteUiAnswerResult> {
     const request = this.pendingUiRequests().find((item) => item.id === id)
     if (!request) return { ok: false, code: 'question_not_pending' }
-    if (remoteNeedsDesktop(request) && !('cancelled' in answer)) {
+    if (remoteNeedsDesktop(request) && !('cancelled' in answer && answer.cancelled === true)) {
       return { ok: false, code: 'sensitive_confirmation_requires_desktop' }
     }
     // 桌面端对 nativeConfirmation 选择题回 confirmed（首项为允许），发起方只认 confirmed
@@ -228,7 +240,7 @@ export class UiRequests {
   }
 
   async respondUi(res: HostUiResponse & { id: string }, by: 'desktop' | 'remote' = 'desktop'): Promise<UiAnswerResult> {
-    const hostPending = this.pendingHostUi.get(res.id)
+    const hostPending = this.liveHostUi(res.id)
     const wasPending = !!res.id && this.pending.has(res.id)
     if (res.id?.startsWith('yan-question-') && !hostPending) return { ok: false, code: 'not_pending' }
     if (hostPending) {

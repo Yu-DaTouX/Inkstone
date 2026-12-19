@@ -107,9 +107,14 @@ await runSuite(import.meta.url, async (ok, compile) => {
       ok(derived.startsWith(pub), 'ssh-keygen 能读私钥并推出同一把公钥')
       if (process.platform !== 'win32') ok(((await stat(join(dir, 'id_ed25519'))).mode & 0o077) === 0, '私钥文件只有本人可读')
       else {
-        const acl = execFileSync('icacls', [join(dir, 'id_ed25519')], { encoding: 'utf8' })
-        const entries = acl.split(/\r?\n/).filter((line) => line.includes(':(')).length
-        ok(!acl.includes('(I)') && entries === 1, '私钥不继承目录权限，只有本人一条授权', acl)
+        const key = join(dir, 'id_ed25519')
+        const acl = execFileSync('icacls', [key], { encoding: 'utf8' })
+        const entries = acl.split(/\r?\n/).map((line) => line.replace(key, '').trim()).filter((line) => line.includes(':('))
+        const me = execFileSync(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'whoami.exe'), { encoding: 'utf8', windowsHide: true }).trim().toLowerCase()
+        // 新建文件的默认 DACL 自带 SYSTEM 与 Administrators 两条显式授权，OpenSSH 认可这两者，同 test-credentials-vault
+        const allowed = new Set([me, 'nt authority\\system', 'builtin\\administrators'])
+        const principals = entries.map((line) => line.replace(/:(\([^)]*\))+$/, '').trim().toLowerCase())
+        ok(!acl.includes('(I)') && principals.includes(me) && principals.every((name) => allowed.has(name)), '私钥不继承目录权限，只授权本人与系统自身', `${me}\n${acl}`)
       }
     })
     await withTestDir('inkstone-ssh-key-old-', async (dir) => {

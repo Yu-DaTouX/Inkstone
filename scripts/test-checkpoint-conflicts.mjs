@@ -62,6 +62,20 @@ await withTestDir('inkstone-checkpoint-conflicts-', async (root) => {
     console.log('✓', scenario)
   }
 
+  for (const git of [true, false]) {
+    const cwd = git ? await repository('hidden-git') : join(root, 'hidden-plain')
+    await mkdir(join(cwd, 'local'), { recursive: true })
+    const rules = join(cwd, '.gitignore')
+    const local = join(cwd, 'local', 'private')
+    await writeFile(rules, 'local/\n')
+    await writeFile(local, bytes)
+    const hidden = await cp.captureCheckpoint(cwd, 's', 'ignored at baseline')
+    await unlink(rules)
+    assert.equal((await cp.previewCheckpoint(cwd, hidden.id)).ok, false)
+    assert.equal((await cp.restoreCheckpoint(cwd, hidden.id, 's')).ok, false)
+    assert.deepEqual(await readFile(local), bytes, 'unignoring a file does not make it new')
+  }
+
   const cwd = await repository('undo')
   const local = join(cwd, 'config')
   await writeFile(join(cwd, '.gitignore'), 'config\n')

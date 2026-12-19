@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { useI18n, useT } from '../../../i18n'
 import { BUILD_INFO, formatBuildTime } from '../../../../../shared/build-info'
-import type { AppUpdateStatus } from '../../../../../shared/app-update'
+import { updateChangedText, type AppUpdateStatus } from '../../../../../shared/app-update'
 import { useStore } from '../../../state/store'
+import { manualUpdateStatus } from '../../update/update-watch'
 import { SettingsConfirm } from '../coss/dialogs'
 import { ExternalLink } from '../../../ui/icons'
 import { settingsText } from '../settings-text'
@@ -20,7 +21,8 @@ import {
 } from '../coss/kit'
 import { FrictionSetting } from '../../friction/FrictionSetting'
 import { TelemetrySetting } from '../../feedback/TelemetrySetting'
-import { LoginStartupSetting } from './LoginStartupSetting'
+import { openFeedback } from '../../feedback/feedback-store'
+import { feedbackText } from '../../feedback/feedback-text'
 
 const PHASE_TEXT: Record<AppUpdateStatus['phase'], keyof GeneralText> = {
   idle: 'aboutPhaseIdle',
@@ -42,12 +44,13 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
   const text = generalText(lang)
   const t = useT()
   const settingsCopy = settingsText(lang)
+  const feedback = feedbackText(lang)
   const piInfo = useStore((s) => s.piInfo)
   const redetectPi = useStore((s) => s.redetectPi)
   const openBrowser = useStore((s) => s.openBrowser)
   const [status, setStatus] = useState<AppUpdateStatus | null>(null)
   const [detecting, setDetecting] = useState(false)
-  const [confirmInstall, setConfirmInstall] = useState(false)
+  const [confirmVersion, setConfirmVersion] = useState<string | undefined>(undefined)
   const [error, setError] = useState('')
   const [installRequested, setInstallRequested] = useState(false)
   const [logsDir, setLogsDir] = useState('')
@@ -95,12 +98,30 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
       })
   }
 
-  const act = (action: 'check' | 'download'): void => {
+  const getPortable = (): void => {
     setError('')
-    const pending = action === 'check' ? window.yan.appUpdate.check() : window.yan.appUpdate.download()
+    void manualUpdateStatus(status?.latest, status?.downloadUrl)
+      .then(async (value) => {
+        if (alive.current && value.downloadUrl) await window.yan.browser.openExternal(value.downloadUrl)
+      })
+      .catch((cause) => {
+        if (alive.current) setError(cause instanceof Error ? cause.message : String(cause))
+      })
+  }
+
+  const act = (action: 'check' | 'download' | 'later'): void => {
+    setError('')
+    const version = status?.latest
+    let pending: Promise<AppUpdateStatus>
+    if (action === 'check') pending = window.yan.appUpdate.check()
+    else if (!status || !version) return
+    else if (action === 'later') pending = window.yan.appUpdate.installLater(version, status.automatic)
+    else pending = window.yan.appUpdate.download(version)
     void pending
       .then((value) => {
-        if (alive.current) setStatus(value)
+        if (!alive.current) return
+        setStatus(value)
+        if (action !== 'check' && (value.latest !== version || (action === 'later' && !value.scheduled))) setError(updateChangedText())
       })
       .catch((cause) => {
         if (alive.current) setError(cause instanceof Error ? cause.message : String(cause))
@@ -108,12 +129,12 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
   }
 
   const install = (): void => {
-    setConfirmInstall(false)
-    if (installStage) return
+    setConfirmVersion(undefined)
+    if (installStage || !confirmVersion) return
     setError('')
     setInstallRequested(true)
     void window.yan.appUpdate
-      .install()
+      .install(confirmVersion)
       .then(async (result) => {
         if (!result.ok && alive.current) setError(result.error ?? '')
         const next = await window.yan.appUpdate.status()
@@ -142,9 +163,14 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
       ? text.aboutPhaseDownloadError
       : status.phase === 'error' && status.failedStage === 'install'
         ? text.aboutPhaseInstallError
-        : text[PHASE_TEXT[status.phase]]
+        : status.phase === 'downloaded' && status.scheduled
+          ? status.scheduledOnQuit ? text.aboutPhaseScheduledQuit : text.aboutPhaseScheduled
+          : text[PHASE_TEXT[status.phase]]
   const hasStatusError = !installStage && (status?.phase === 'error' || (status?.phase === 'downloaded' && !!status.error))
-  const retryableDownload = status?.phase === 'error' && status.failedStage === 'download' && !!status.latest
+  // 签名问题重下一遍也一样，只给发布页
+  const retryableDownload = status?.phase === 'error' && status.failedStage === 'download' && !!status.latest && !status.signature
+  const showReleases = status?.phase === 'manual' || status?.phase === 'error'
+  const rawError = hasStatusError && status?.errorDetail && status.errorDetail !== status.error ? status.errorDetail : ''
   const detail = updateStatusDetail(status)
   const percent = updatePercent(status)
   const installText = installStage === 'restart' ? t('settings.about.installRestart') : t('settings.about.installBackup')
@@ -176,6 +202,12 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
                     ? `${phase} · ${detail}`
                     : phase}
               </span>
+              {rawError ? (
+                <details className="mt-1 text-muted-foreground" data-testid="v3-about-update-raw">
+                  <summary className="cursor-pointer select-none">{text.aboutUpdateErrorDetail}</summary>
+                  <code className="block select-text break-all font-mono text-xs">{rawError}</code>
+                </details>
+              ) : null}
               {installStage ? (
                 <SettingsProgress label={installText} value={null} testId="v3-about-update-install-progress" stage={installStage} />
               ) : percent !== null ? (
@@ -185,10 +217,16 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
           }
           control={
             <>
-              {status?.phase === 'manual' ? (
+              {status?.phase === 'manual' && status.portable && status.downloadUrl ? (
+                <Button size="sm" data-testid="v3-about-update-get" onClick={getPortable}>
+                  {text.aboutUpdateGetPortable}
+                </Button>
+              ) : null}
+              {showReleases ? (
                 <Button
                   variant="outline"
                   size="sm"
+                  data-testid="v3-about-update-releases"
                   onClick={() => {
                     if (status.releaseUrl) void openBrowser(status.releaseUrl)
                   }}
@@ -201,8 +239,13 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
                   {retryableDownload ? text.aboutUpdateRetryDownload : text.aboutUpdateDownload}
                 </Button>
               ) : null}
+              {status?.phase === 'downloaded' && !installStage && !status.scheduled && !status.installStalled ? (
+                <Button variant="outline" size="sm" data-testid="v3-about-update-later" onClick={() => act('later')}>
+                  {status.automatic ? text.aboutUpdateLater : text.aboutUpdateOnQuit}
+                </Button>
+              ) : null}
               {status?.phase === 'downloaded' || installStage ? (
-                <Button size="sm" disabled={installStage !== undefined} data-testid="v3-about-update-install" onClick={() => setConfirmInstall(true)}>
+                <Button size="sm" disabled={installStage !== undefined} data-testid="v3-about-update-install" onClick={() => setConfirmVersion(status?.latest)}>
                   {installStage ? t('settings.about.installing') : text.aboutUpdateInstall}
                 </Button>
               ) : null}
@@ -242,7 +285,6 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
             />
           }
         />
-        <LoginStartupSetting />
       </SettingsCard>
 
       <SettingsCard title={settingsCopy.groupAboutMore}>
@@ -290,6 +332,17 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
         />
 
         <SettingsLine
+          settingId="about-feedback"
+          label={feedback.title}
+          description={feedback.aboutDesc}
+          control={
+            <Button variant="outline" size="sm" data-testid="v3-about-feedback" onClick={openFeedback}>
+              {feedback.aboutAction}
+            </Button>
+          }
+        />
+
+        <SettingsLine
           settingId="about-logs"
           label={text.aboutLogs}
           description={text.aboutLogsDesc}
@@ -317,9 +370,9 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
       </SettingsCard>
 
       <SettingsConfirm
-        isOpen={confirmInstall}
-        onOpenChange={setConfirmInstall}
-        title={text.aboutUpdateInstall}
+        isOpen={!!confirmVersion}
+        onOpenChange={(open) => { if (!open) setConfirmVersion(undefined) }}
+        title={`${text.aboutUpdateInstall} ${confirmVersion ?? ''}`}
         description={text.aboutUpdateInstallConfirm}
         cancelLabel={text.cancel}
         confirmLabel={text.aboutUpdateInstall}

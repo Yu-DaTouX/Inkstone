@@ -17,6 +17,12 @@ export interface CheckpointPreview {
   error?: string
   changes: CheckpointChange[]
   total: number
+  /** 项目文件夹整个不见了，恢复时会按原路径重建 */
+  folderMissing?: boolean
+  /** 存档时有项目自己的 .git，现在被删了：存档不含它，提交记录找不回 */
+  gitDirLost?: boolean
+  /** 存档时超过单文件上限没存、现在又不见的文件 */
+  unsavedLost?: string[]
 }
 
 export interface CheckpointRestoreResult {
@@ -25,6 +31,37 @@ export interface CheckpointRestoreResult {
   undoId?: string
   mayHaveChanged?: boolean
   restored: number
+}
+
+export interface SessionChangeFile {
+  path: string
+  /** 绑定项目、会话、首个检查点和此文件两侧的内容与类型。 */
+  version: string
+  status: CheckpointChange['status']
+  added: number | null
+  removed: number | null
+  binary: boolean
+}
+
+export interface SessionChanges {
+  ok: boolean
+  error?: string
+  since: number | null
+  files: SessionChangeFile[]
+  total: number
+}
+
+export interface SessionFileDiff {
+  ok: boolean
+  error?: string
+  patch: string
+  truncated: boolean
+  binary: boolean
+}
+
+export interface SessionFileRevert {
+  ok: boolean
+  error?: string
 }
 
 export interface WorkspaceFit {

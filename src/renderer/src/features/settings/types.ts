@@ -1,8 +1,10 @@
 import { GENERAL_LEGACY_MAP } from './general/general-model'
 
 export type SettingsSectionId =
+  | 'general'
   | 'models'
   | 'appearance'
+  | 'codeview'
   | 'session'
   | 'memory'
   | 'notifications'
@@ -43,6 +45,12 @@ export type SettingsIconId =
   | 'git-branch'
   | 'folder'
   | 'globe'
+  | 'sliders'
+  | 'file-code'
+  | 'settings'
+  | 'bot'
+  | 'code'
+  | 'link'
 
 export interface SettingsSectionDef {
   readonly id: SettingsSectionId
@@ -50,24 +58,36 @@ export interface SettingsSectionDef {
   readonly icon: SettingsIconId
 }
 
+// 按「我想做什么」分组：通用放语言、开机、关窗这类整机行为；会话和权限都是在管智能体怎么干活；浏览器和手机都是对外连接
 export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
+  { id: 'general', icon: 'sliders', group: 'general' },
   { id: 'appearance', icon: 'moon', group: 'general' },
-  { id: 'session', icon: 'clock', group: 'general' },
   { id: 'memory', icon: 'brain', group: 'general' },
   { id: 'notifications', icon: 'bell', group: 'general' },
-  { id: 'security', icon: 'shield', group: 'general' },
   { id: 'shortcuts', icon: 'keyboard', group: 'general' },
-  { id: 'browser', icon: 'globe', group: 'general' },
   { id: 'models', icon: 'key', group: 'agents' },
+  { id: 'session', icon: 'clock', group: 'agents' },
+  { id: 'security', icon: 'shield', group: 'agents' },
   { id: 'capabilities', icon: 'sparkles', group: 'agents' },
   { id: 'projects', icon: 'folder', group: 'code' },
+  { id: 'codeview', icon: 'file-code', group: 'code' },
   { id: 'code', icon: 'git-branch', group: 'code' },
+  { id: 'browser', icon: 'globe', group: 'connections' },
   { id: 'devices', icon: 'smartphone', group: 'connections' },
   { id: 'data', icon: 'hard-drive', group: 'maintenance' },
   { id: 'about', icon: 'info', group: 'maintenance' }
 ]
 
 export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroupId[] = ['general', 'agents', 'code', 'connections', 'maintenance']
+
+// 窄窗先选组再选页，组按钮只靠图标认
+export const SETTINGS_GROUP_ICON: Record<SettingsNavGroupId, SettingsIconId> = {
+  general: 'settings',
+  agents: 'bot',
+  code: 'code',
+  connections: 'link',
+  maintenance: 'hard-drive'
+}
 
 const CAPABILITIES_TAB_ICON: Record<CapabilitiesTabId, SettingsIconId> = {
   skills: 'scroll',
@@ -104,10 +124,12 @@ export function groupSettingsNav(entries: readonly SettingsNavEntry[] = settings
   )
 }
 
-export const DEFAULT_SETTINGS_SECTION: SettingsSectionId = 'models'
+export const DEFAULT_SETTINGS_SECTION: SettingsSectionId = 'appearance'
 
 export function isSettingsSectionId(value: unknown): value is SettingsSectionId {
   return (
+    value === 'general' ||
+    value === 'codeview' ||
     value === 'models' ||
     value === 'appearance' ||
     value === 'session' ||
@@ -128,8 +150,14 @@ export function isSettingsSectionId(value: unknown): value is SettingsSectionId 
 
 const LEGACY_VIEW_TO_SECTION: Record<string, SettingsSectionId> = {
   appearance: 'appearance',
-  input: 'appearance',
-  sound: 'appearance',
+  input: 'general',
+  language: 'general',
+  startup: 'general',
+  window: 'general',
+  sound: 'notifications',
+  viewer: 'codeview',
+  diff: 'codeview',
+  files: 'codeview',
   context: 'session',
   sync: 'data',
   auth: 'models',

@@ -50,8 +50,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     }) === "queue";
   const canOperate = true;
 
-  const renderStopGenerationButton = () => (
-    <button key="interrupt" type="button" className="t3-stop" {...pointerFocusProps} disabled={!canOperate} onClick={() => {
+  const renderStopGenerationButton = (lifted = false) => (
+    <button key="interrupt" type="button" className={lifted ? "t3-stop t3-stop--lifted" : "t3-stop"} data-testid="composer-stop" {...pointerFocusProps} disabled={!canOperate} onClick={() => {
               if (canOperate) onInterrupt();
             }} aria-label={t("composer.t3.stopAria")}>
         <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
@@ -106,10 +106,20 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     </button>
   );
 
-  return (
+  const sendSlot = (
     <TooltipTrigger key="submit">
       <Focusable excludeFromTabOrder><span className="t3-send-slot">{sendButton}</span></Focusable>
       <Tooltip><TooltipHint label={submitTooltip} /></Tooltip>
     </TooltipTrigger>
   );
+  // 运行中输入框有字：插话键占原位，停止键上移到它正上方，两个都能点
+  if (canInterrupt) {
+    return (
+      <span className="t3-primary-stack">
+        {renderStopGenerationButton(true)}
+        {sendSlot}
+      </span>
+    );
+  }
+  return sendSlot;
 });

@@ -1,6 +1,6 @@
 import { type DOMAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactElement, useEffect, useEffectEvent, useId, useState } from 'react'
 import { useOptionalT } from '@/i18n'
-import { Kbd, Tooltip, TooltipHint, TooltipTrigger } from '../../../ui'
+import { Collapsible, CollapsibleHeader, CollapsiblePanel, Kbd, Tooltip, TooltipHint, TooltipTrigger } from '../../../ui'
 import { cx } from '@/ui/cx'
 import { type LauncherAction, launcherSections } from './model'
 import './Launcher.css'
@@ -91,18 +91,49 @@ export interface LauncherProps {
   title?: string
   label?: string
   className?: string
+  /** Shown as large tiles; the other available actions go under `moreLabel`, unavailable ones are hidden. */
+  primary?: readonly string[]
+  hints?: Readonly<Record<string, string>>
+  moreLabel?: string
+}
+
+function LauncherTile(props: { action: LauncherAction; hint?: string; highlighted: boolean; onHighlight: () => void; onClearHighlight: () => void }) {
+  const { action } = props
+  return (
+    <button
+      type="button"
+      onClick={action.onPick}
+      onMouseEnter={props.onHighlight}
+      onMouseLeave={props.onClearHighlight}
+      className={cx('t3-launcher__tile', props.highlighted && 't3-launcher__tile--highlighted')}
+      data-testid={`launcher-tile-${action.kind}`}
+    >
+      <span className="t3-launcher__tile-icon">{action.icon}</span>
+      <span className="t3-launcher__tile-label">{action.label}</span>
+      {props.hint ? <span className="t3-launcher__tile-hint">{props.hint}</span> : null}
+      <Kbd className="t3-launcher__tile-key">{action.shortcut}</Kbd>
+    </button>
+  )
 }
 
 export function Launcher(props: LauncherProps) {
   const t = useOptionalT()
   const [highlight, setHighlight] = useState(-1)
   const sectionId = useId()
-  const availableActions = props.actions.filter((action) => action.available)
+  const tiered = props.primary !== undefined
+  const shownActions = tiered ? props.actions.filter((action) => action.available) : props.actions
+  const primaryActions = tiered ? shownActions.filter((action) => props.primary!.includes(action.kind)) : []
+  const moreActions = tiered ? shownActions.filter((action) => !props.primary!.includes(action.kind)) : []
+  const [moreOpen, setMoreOpen] = useState(false)
+  const availableActions = tiered
+    ? [...primaryActions, ...(moreOpen ? moreActions : [])]
+    : props.actions.filter((action) => action.available)
+  const shortcutActions = tiered ? shownActions : availableActions
   const highlightIndex =
     availableActions.length === 0 ? -1 : Math.min(highlight, availableActions.length - 1)
 
   const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
-    const action = surfaceShortcutActionForKey(availableActions, event)
+    const action = surfaceShortcutActionForKey(shortcutActions, event)
     if (!action) return
     if (document.querySelector(LAUNCHER_SHORTCUT_BLOCKING_LAYERS)) return
     const target = event.composedPath()[0] ?? event.target
@@ -155,37 +186,72 @@ export function Launcher(props: LauncherProps) {
       tabIndex={0}
       onKeyDown={onKeyDown}
       aria-label={props.label ?? title}
-      data-surface-launcher-keys={availableActions.map((action) => action.shortcut).join('')}
+      data-surface-launcher-keys={shortcutActions.map((action) => action.shortcut).join('')}
       className={cx(
         't3-launcher',
         props.className
       )}
     >
-      <div className="t3-launcher__panel">
+      <div className={cx('t3-launcher__panel', tiered && 't3-launcher__panel--tiered')}>
         <h3 className="t3-launcher__title">{title}</h3>
-        {launcherSections(props.actions).map((section, index) => {
-          const headingId = `${sectionId}-${index}`
-          const rows = section.actions.map((action) => (
-            <LauncherActionRow
-              key={action.kind}
-              action={action}
-              highlighted={isHighlighted(action)}
-              onHighlight={() => setHighlight(availableActions.indexOf(action))}
-              onClearHighlight={() =>
-                setHighlight((current) =>
-                  current === availableActions.indexOf(action) ? -1 : current
-                )
-              }
-            />
-          ))
-          if (section.reason === null) return <div key="on" className="t3-launcher__list">{rows}</div>
-          return (
-            <div key={`off:${index}`} role="group" aria-labelledby={section.reason ? headingId : undefined} className="t3-launcher__list t3-launcher__list--off">
-              {section.reason ? <p id={headingId} className="t3-launcher__reason ui-meta-text">{section.reason}</p> : null}
-              {rows}
+        {tiered ? (
+          <>
+            <div className="t3-launcher__tiles">
+              {primaryActions.map((action) => (
+                <LauncherTile
+                  key={action.kind}
+                  action={action}
+                  hint={props.hints?.[action.kind]}
+                  highlighted={isHighlighted(action)}
+                  onHighlight={() => setHighlight(availableActions.indexOf(action))}
+                  onClearHighlight={() => setHighlight((current) => (current === availableActions.indexOf(action) ? -1 : current))}
+                />
+              ))}
             </div>
-          )
-        })}
+            {moreActions.length ? (
+              <Collapsible isExpanded={moreOpen} onExpandedChange={setMoreOpen} className="t3-launcher__more">
+                <CollapsibleHeader data-testid="launcher-more">{props.moreLabel}</CollapsibleHeader>
+                <CollapsiblePanel>
+                  <div className="t3-launcher__list">
+                    {moreActions.map((action) => (
+                      <LauncherActionRow
+                        key={action.kind}
+                        action={action}
+                        highlighted={isHighlighted(action)}
+                        onHighlight={() => setHighlight(availableActions.indexOf(action))}
+                        onClearHighlight={() => setHighlight((current) => (current === availableActions.indexOf(action) ? -1 : current))}
+                      />
+                    ))}
+                  </div>
+                </CollapsiblePanel>
+              </Collapsible>
+            ) : null}
+          </>
+        ) : (
+          launcherSections(props.actions).map((section, index) => {
+            const headingId = `${sectionId}-${index}`
+            const rows = section.actions.map((action) => (
+              <LauncherActionRow
+                key={action.kind}
+                action={action}
+                highlighted={isHighlighted(action)}
+                onHighlight={() => setHighlight(availableActions.indexOf(action))}
+                onClearHighlight={() =>
+                  setHighlight((current) =>
+                    current === availableActions.indexOf(action) ? -1 : current
+                  )
+                }
+              />
+            ))
+            if (section.reason === null) return <div key="on" className="t3-launcher__list">{rows}</div>
+            return (
+              <div key={`off:${index}`} role="group" aria-labelledby={section.reason ? headingId : undefined} className="t3-launcher__list t3-launcher__list--off">
+                {section.reason ? <p id={headingId} className="t3-launcher__reason ui-meta-text">{section.reason}</p> : null}
+                {rows}
+              </div>
+            )
+          })
+        )}
       </div>
     </div>
   )

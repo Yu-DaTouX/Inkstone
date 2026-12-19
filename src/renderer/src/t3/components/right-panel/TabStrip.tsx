@@ -12,7 +12,7 @@ import {
 import { useOptionalT } from '@/i18n'
 import { Kbd, ScrollArea } from '../../../ui'
 import { Button as CossButton } from '../../../ui-coss/button'
-import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '../../../ui-coss/menu'
+import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from '../../../ui-coss/menu'
 import { cx } from '@/ui/cx'
 import {
   type LauncherAction,
@@ -93,6 +93,8 @@ export interface TabStripProps {
   className?: string
   onActivate: (id: string) => void
   onClose: (id: string) => void
+  onCloseOthers?: (id: string) => void
+  onCloseAll?: () => void
   onContextMenu: (id: string, anchor: HTMLElement) => void
   onMove?: (id: string, toIndex: number) => void
   onDragOut?: (id: string, start: { button: number; pointerId: number; clientX: number; clientY: number }) => void
@@ -423,7 +425,7 @@ export function TabStrip(props: TabStripProps) {
                 active={surface.id === props.activeId}
                 compact={compact}
                 focusable={props.tabs.some((tab) => tab.id === props.activeId) ? surface.id === props.activeId : surface.id === props.tabs[0]?.id}
-                controls={`rp-surface-${surface.id}`}
+                controls={`rp-surface-${surface.panelId ?? surface.id}`}
                 closeLabel={closeLabelOf(surface)}
                 dragging={drag?.id === surface.id}
                 offsetX={drag?.id === surface.id ? drag.offsetX : 0}
@@ -461,6 +463,17 @@ export function TabStrip(props: TabStripProps) {
                 </MenuRadioItem>
               ))}
             </MenuRadioGroup>
+            {props.onCloseOthers || props.onCloseAll ? <MenuSeparator /> : null}
+            {props.onCloseOthers && props.activeId ? (
+              <MenuItem id="close-others" disabled={props.tabs.length <= 1} data-testid="rp-all-tabs-close-others" onClick={() => props.onCloseOthers?.(props.activeId!)}>
+                {t('panel.t3.closeOthers')}
+              </MenuItem>
+            ) : null}
+            {props.onCloseAll ? (
+              <MenuItem id="close-all" data-testid="rp-all-tabs-close-all" onClick={() => props.onCloseAll?.()}>
+                {t('panel.t3.closeAll')}
+              </MenuItem>
+            ) : null}
           </MenuPopup>
         </Menu>
       ) : null}

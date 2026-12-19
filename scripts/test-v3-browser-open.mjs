@@ -33,7 +33,7 @@ globalThis.window = { addEventListener: () => {}, removeEventListener: () => {} 
 const mod = await import(
   `data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`
 )
-const { BrowserOpener, browserControlAllowed, browserText, useStore, useUiV3, useRightPanel, releaseResource, claimResource, resourceOwner } = mod
+const { BrowserOpener, browserControlAllowed, browserResourceKey, browserText, useStore, useUiV3, useRightPanel, releaseResource, claimResource, resourceOwner } = mod
 
 let pass = 0
 let fail = 0
@@ -148,6 +148,36 @@ group('打开中的 owner 占用：A 在打开，B 明确安全失败，不并�
   ok(h.state.resourceOwner === 'A', '资源仍在 A 名下，没有被误领给 B')
 }
 
+group('多开：两个会话各有一份浏览器，可以同时打开')
+{
+  const owners = new Map()
+  const calls = { open: [], blocked: [], set: [] }
+  const inflight = []
+  let current = 'A'
+  const opener = new BrowserOpener({
+    open: (url) => { calls.open.push(url); const d = deferred(); inflight.push(d); return d.promise },
+    currentOwnerKey: () => current,
+    resourceKey: () => `browser:${current}`,
+    resourceOwner: (resource) => owners.get(resource),
+    claimResource: (owner, resource) => { if (!owners.has(resource)) owners.set(resource, owner); return owners.get(resource) },
+    releaseResource: (resource) => owners.delete(resource),
+    isBrowserOpen: () => false,
+    setBrowserState: (next) => calls.set.push(next),
+    reveal: () => {},
+    blocked: (reason) => calls.blocked.push(reason),
+    failed: () => {}
+  })
+  const a = opener.open({ owner: 'A', url: 'https://a.test/', guard: true })
+  current = 'B'
+  const b = opener.open({ owner: 'B', url: 'https://b.test/', guard: true })
+  ok(calls.open.length === 2 && calls.blocked.length === 0, 'A 还在打开时 B 也能打开，不再报「另一条会话」', calls)
+  ok(owners.get('browser:A') === 'A' && owners.get('browser:B') === 'B', '各自认领自己的那份')
+  inflight[0].resolve(browserState({ url: 'https://a.test/' }))
+  inflight[1].resolve(browserState({ url: 'https://b.test/' }))
+  await Promise.all([a, b])
+  ok(calls.set.length === 2, '两份回包都写回（各自会话的状态）', calls.set.length)
+}
+
 group('旧回包不盖新意图：同会话连点时只让最后一次说话')
 {
   const h = makeHarness()
@@ -259,7 +289,8 @@ group('消息链接：成功加载后前台显示浏览器，拒绝及切换会�
     }
   }
   const reset = () => {
-    releaseResource('browser')
+    releaseResource(browserResourceKey('A'))
+    releaseResource(browserResourceKey('B'))
     calls.length = 0
     pendingOpen = null
     gate = async () => ({ decision: 'allow' })
@@ -274,11 +305,11 @@ group('消息链接：成功加载后前台显示浏览器，拒绝及切换会�
   ok(panel().open, '收起的工作区自动展开')
 
   reset()
-  claimResource('browser', 'expired-conversation')
+  claimResource(browserResourceKey('A'), 'expired-conversation')
   useStore.setState({ browserState: browserState({ agentSessionId: 'old-session' }) })
   await useStore.getState().openLink('https://new.test/')
   ok(calls.length === 1 && panel().open, '聊天链接能打开已被旧会话认领的浏览器')
-  ok(resourceOwner('browser') === 'A', '链接打开后面板归属同步到当前会话')
+  ok(resourceOwner(browserResourceKey('A')) === 'A', '链接打开后面板归属同步到当前会话')
   ok(useStore.getState().browserState.agentSessionId === undefined, '用户打开后的状态不残留旧 Agent 归属')
 
   reset()
@@ -304,7 +335,15 @@ group('消息链接：成功加载后前台显示浏览器，拒绝及切换会�
   pendingOpen.resolve(browserState())
   await loading
   ok(!panel().open, '加载期间切换会话后不抢新会话前台')
-  releaseResource('browser')
+
+  reset()
+  claimResource(browserResourceKey('A'), 'A')
+  useStore.setState({ session: { sessionId: 'B', conversationId: 'B' }, browserState: browserState({ open: false }) })
+  await useStore.getState().openLink('https://b.test/')
+  ok(calls.length === 1 && calls[0] === 'https://b.test/', '会话 A 开着浏览器时，会话 B 也能打开自己的')
+  ok(resourceOwner(browserResourceKey('A')) === 'A' && resourceOwner(browserResourceKey('B')) === 'B', '两个会话各自持有自己的浏览器，互不改写')
+  releaseResource(browserResourceKey('A'))
+  releaseResource(browserResourceKey('B'))
   useStore.setState(initial)
   useUiV3.setState(uiInitial)
   useRightPanel.setState(panelInitial)

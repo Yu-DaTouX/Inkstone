@@ -93,7 +93,7 @@ function spanText(ms: number): string {
   return pick(`${ms} 毫秒`, `${ms} ms`)
 }
 const overtimeText = (ms: number): string => pick(`已超过设定的 ${spanText(ms)}，已告知主会话，继续运行`, `Past the ${spanText(ms)} limit; the main agent was told and it keeps running`)
-const stallTimeoutText = (ms: number): string => pick(`停滞超时（超过 ${spanText(ms)} 未收到模型输出或工具事件）`, `Stalled (no model output or tool events for over ${spanText(ms)})`)
+const stallTimeoutText = (ms: number): string => pick(`停滞超时（超过 ${spanText(ms)}未收到模型输出或工具事件）`, `Stalled (no model output or tool events for over ${spanText(ms)})`)
 
 function wrapUpMessage(text: string): string {
   return `【宿主提示】${text}。不要再调用任何工具，立刻用已有的资料交出结论：先说已确认的结论，再说明哪些部分没来得及核实。`
@@ -2494,6 +2494,14 @@ export class SubagentController {
       } catch {
       }
     }
+    if (type === 'context_usage') {
+      const usage = normalizeSubagentContextUsage(evt.contextUsage)
+      if (!usage || this.closedForEvents(run)) return
+      run.contextRevision = (run.contextRevision ?? 0) + 1
+      run.contextUsage = usage
+      this.emit(run)
+      return
+    }
     if (type === 'message_start' || type === 'message_update' || type === 'message_end') {
       const raw = evt.message as PiMessage | undefined
       if (!raw) {
@@ -3153,5 +3161,7 @@ function activityOf(msg: UIMessage): string {
     if (msg.thinking) return pick('推理中…', 'Thinking…')
     return pick('生成中…', 'Generating…')
   }
+  // 任务或追加信息刚发给模型、还没有回复时，进度行别把整段任务原文再显示一遍
+  if (msg.role === 'user') return pick('等待模型回复…', 'Waiting for the model…')
   return msg.text.split('\n').find(Boolean)?.slice(0, 80) ?? pick('处理中…', 'Working…')
 }

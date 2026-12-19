@@ -3,10 +3,7 @@ import { useI18n } from '../../../i18n'
 import type { AppSettings } from '../../../../../shared/ipc'
 import { FONT_UI_DEFAULT, resolveUiDensity, sanitizeFontList, sanitizeFontName } from '../../../../../shared/appearance'
 import { useStore } from '../../../state/store'
-import { filesHiddenStore } from '../../files/files-hidden'
-import { filesText } from '../../files/files-text'
 import { settingsText } from '../settings-text'
-import { generalText } from '../general/general-text'
 import {
   Button,
   SettingsBlockSubLine,
@@ -34,7 +31,6 @@ import { revealTheme } from './theme-reveal'
 import { ThemePicker } from './ThemePicker'
 
 type FontChoice = 'sans' | 'serif' | 'maple' | 'mono' | 'custom'
-type SendKeyChoice = 'enter' | 'ctrlEnter'
 
 function fontPatch(kind: 'ui' | 'code', preset: string, custom?: string): Partial<AppSettings> {
   return (
@@ -226,23 +222,17 @@ function SwitchLine({
 }
 
 export function AppearanceSettings(): ReactElement {
-  const { lang, setLang, t } = useI18n()
+  const { lang, t } = useI18n()
   const text = settingsText(lang)
-  const general = generalText(lang)
   const settings = useStore((s) => s.settings)
   const patchSettings = useStore((s) => s.patchSettings)
   const theme = settings?.themeFollowSystem ? 'system' : settings?.theme === 'light' ? 'light' : settings?.darkStyle === 'oled' ? 'oled' : 'dark'
-  const timeFormat = settings?.timeFormat ?? 'auto'
   const renderMath = settings?.renderMath !== false
   const density = resolveUiDensity(settings?.density, settings?.fontSizeUi)
   const reduceMotion = settings?.reduceMotion === true
-  const sendKey: SendKeyChoice = settings?.sendKey === 'ctrlEnter' ? 'ctrlEnter' : 'enter'
   const tiles = settings?.workspaceTiles !== false
   const streamPlan = settings?.streamPlanCard !== false
   const smoothText = settings?.smoothText === true
-  const files = filesText(lang)
-  const hiddenStore = filesHiddenStore()
-  const showHidden = useSyncExternalStore(hiddenStore.subscribe, hiddenStore.getSnapshot, hiddenStore.getSnapshot)
   const viewText = transcriptViewText(lang)
   const transcriptView = useTranscriptViews((s) => s.defaultView)
 
@@ -252,11 +242,11 @@ export function AppearanceSettings(): ReactElement {
         <SettingsLine
           settingId="appearance-theme"
           label={text.theme}
-          description={theme === 'system' ? text.themeDesc : undefined}
           body={
             <ThemePicker
               label={text.theme}
               value={theme}
+              systemDark={settings?.darkStyle === 'oled' ? 'oled' : 'dark'}
               options={[
                 { value: 'system', label: text.themeSystem, testId: 'v3-theme-system' },
                 { value: 'light', label: text.themeLight, testId: 'v3-theme-light' },
@@ -274,6 +264,25 @@ export function AppearanceSettings(): ReactElement {
                   reportSaveFailure(error)
                 })
               }}
+            />
+          }
+          subOpen={theme === 'system'}
+          sub={
+            <SettingsSubLine
+              settingId="appearance-dark-style"
+              label={text.themeDarkStyle}
+              fill
+              control={
+                <SettingsSegmented
+                  label={text.themeDarkStyle}
+                  value={settings?.darkStyle === 'oled' ? 'oled' : 'gray'}
+                  options={[
+                    { value: 'gray', label: text.themeDarkGray, testId: 'v3-dark-style-gray' },
+                    { value: 'oled', label: text.themeDarkOled, testId: 'v3-dark-style-oled' }
+                  ]}
+                  onChange={(value) => void patchSettings({ darkStyle: value }).catch(reportSaveFailure)}
+                />
+              }
             />
           }
         />
@@ -375,76 +384,7 @@ export function AppearanceSettings(): ReactElement {
 
       <HomeBackgroundSettings />
 
-      <SettingsCard title={text.groupAppearanceInput}>
-        <SettingsLine
-          settingId="appearance-language"
-          label={text.language}
-          fill
-          control={
-            <SettingsSegmented
-              label={text.language}
-              value={lang}
-              options={[
-                { value: 'zh-CN', label: '中文' },
-                { value: 'en-US', label: 'English' }
-              ]}
-              onChange={(value) => {
-                setLang(value)
-                void patchSettings({ lang: value }).catch(reportSaveFailure)
-              }}
-            />
-          }
-        />
-
-        <SettingsLine
-          settingId="appearance-send-key"
-          label={general.appearanceSendKey}
-          description={general.appearanceSendKeyDesc}
-          fill
-          control={
-            <SettingsSegmented
-              label={general.appearanceSendKey}
-              value={sendKey}
-              options={[
-                { value: 'enter', label: general.appearanceSendKeyEnter, testId: 'v3-send-key-enter' },
-                { value: 'ctrlEnter', label: general.appearanceSendKeyCtrl, testId: 'v3-send-key-ctrl' }
-              ]}
-              onChange={(value) => void patchSettings({ sendKey: value }).catch(reportSaveFailure)}
-            />
-          }
-        />
-
-        <SettingsLine
-          settingId="appearance-time-format"
-          label={text.timeFormat}
-          fill
-          control={
-            <SettingsSegmented
-              label={text.timeFormat}
-              value={timeFormat}
-              options={[
-                { value: 'auto', label: text.timeFormatAuto, testId: 'v3-time-format-auto' },
-                { value: 'h12', label: text.timeFormat12, testId: 'v3-time-format-12' },
-                { value: 'h23', label: text.timeFormat24, testId: 'v3-time-format-24' }
-              ]}
-              onChange={(value) => void patchSettings({ timeFormat: value === 'auto' ? undefined : value }).catch(reportSaveFailure)}
-            />
-          }
-        />
-      </SettingsCard>
-
       <SettingsFold label={text.advanced} testId="v3-appearance-advanced">
-        <SettingsCard title={text.groupAppearanceFiles}>
-          <SwitchLine
-            settingId="appearance-files-show-hidden"
-            label={files.showHidden}
-            description={files.showHiddenDesc}
-            checked={showHidden}
-            onChange={(next) => hiddenStore.set(next)}
-            testId="v3-files-show-hidden-toggle"
-          />
-        </SettingsCard>
-
         <SettingsCard title={text.groupAppearanceMotion}>
           <SwitchLine
             settingId="appearance-reduce-motion"

@@ -2,6 +2,8 @@ import type { SettingsText } from '../settings-text'
 import { CAPABILITIES_TABS, type CapabilitiesTabId, type SettingsNavEntry, type SettingsSectionId } from '../types'
 
 export const SECTION_LABEL: Record<SettingsSectionId, keyof SettingsText> = {
+  general: 'sectionGeneral',
+  codeview: 'sectionCodeView',
   appearance: 'sectionAppearance',
   session: 'sectionSession',
   memory: 'sectionMemory',

@@ -604,20 +604,24 @@ export class CapabilityAcquisition {
     const scripts = files.filter((file) => SCRIPT_EXT.test(file.path))
     const exts = [...new Set(scripts.map((file) => file.path.slice(file.path.lastIndexOf('.'))))].join(' ')
     const high = input.warnings.some((finding) => finding.severity === 'high')
-    const review = input.warnings.length > 0
+    // 首屏只放用途和风险档；来源、提交、文件和命中项放到「详情」之后
+    const risk = high ? pick('高危', 'High risk') : input.warnings.length > 0 || input.truncated ? pick('需留意', 'Check first') : pick('未发现问题', 'No issues found')
+    const purpose = input.description.length > 80 ? `${input.description.slice(0, 79)}…` : input.description || pick('（没有描述）', '(no description)')
+    const findings = input.warnings.length > 0
       ? `${high
-        ? pick(`发现 ${input.warnings.length} 类需要留意的写法，其中有高危项。正常技能也可能误中，建议先让模型深度审查或自己看看原文：`, `${input.warnings.length} kinds of content to check, including high-risk ones. Normal skills can also trigger these; have the model review it or read the source first:`)
-        : pick(`发现 ${input.warnings.length} 类需要留意的写法，批准前请看一下：`, `${input.warnings.length} kinds of content to check before approving:`)}\n${skillWarningText(input.warnings)}${input.truncated ? pick('\n命中较多，只列出了一部分。', '\nMany hits; only some are listed.') : ''}`
-      : input.truncated ? pick('命中较多，已截断，请自行查看来源', 'Many hits, truncated. Check the source yourself') : pick('未发现高风险写法', 'No high-risk patterns found')
+        ? pick(`${input.warnings.length} 类需要留意的写法，含高危项；正常技能也可能误中，可先让模型深度审查：`, `${input.warnings.length} kinds of content to check, including high-risk ones; normal skills can trigger these too, so consider a model review:`)
+        : pick(`${input.warnings.length} 类需要留意的写法：`, `${input.warnings.length} kinds of content to check:`)}\n${skillWarningText(input.warnings)}${input.truncated ? pick('\n命中较多，只列出了一部分。', '\nMany hits; only some are listed.') : ''}`
+      : input.truncated ? pick('命中较多，已截断，请自行查看来源。', 'Many hits, truncated. Check the source yourself.') : ''
     return [
-      pick(`Agent 想接入技能「${input.name}」`, `Agent wants to add skill "${input.name}"`),
-      pick(`来源：${source}`, `Source: ${source}`),
-      pick(`发布方自述：${input.description.length > 240 ? `${input.description.slice(0, 239)}…` : input.description || pick('（没有描述）', '(no description)')}`, `Publisher says: ${input.description.length > 240 ? `${input.description.slice(0, 239)}…` : input.description || pick('（没有描述）', '(no description)')}`),
-      pick(`内容：${files.length} 个文件，${formatBytes(total)}${scripts.length > 0 ? `；含 ${scripts.length} 个脚本（${exts}），按技能做事时模型可能运行它们` : ''}`, `Contents: ${files.length} files, ${formatBytes(total)}${scripts.length > 0 ? `; ${scripts.length} scripts (${exts}) the model may run` : ''}`),
-      pick(`审查：${review}`, `Review: ${review}`),
+      pick(`用途：${purpose}`, `Purpose: ${purpose}`),
+      pick(`风险：${risk}${scripts.length > 0 ? `，含 ${scripts.length} 个脚本` : ''}`, `Risk: ${risk}${scripts.length > 0 ? `, ${scripts.length} scripts` : ''}`),
       ...(input.modelReview ? [formatSkillModelReview(input.modelReview)] : []),
       ...(input.userBlocked ? [input.userBlocked] : []),
-      pick('不批准就点「跳过」；到时间没有选择也会自动跳过。', 'Click Skip to decline. It is skipped automatically on timeout.')
+      '',
+      pick('详情', 'Details'),
+      pick(`来源：${source}`, `Source: ${source}`),
+      pick(`内容：${files.length} 个文件，${formatBytes(total)}${scripts.length > 0 ? `；脚本 ${exts}，按技能做事时模型可能运行它们` : ''}`, `Contents: ${files.length} files, ${formatBytes(total)}${scripts.length > 0 ? `; scripts ${exts} the model may run` : ''}`),
+      ...(findings ? [findings] : [])
     ].join('\n')
   }
 
@@ -707,7 +711,7 @@ export class CapabilityAcquisition {
       for (;;) {
         const askOptions = modelReview ? options : flagged ? [reviewOption, ...options] : [...options, reviewOption]
         answer = await this.host.requestApproval({
-          title: pick(`授权接入技能「${name}」`, `Allow skill "${name}"`),
+          title: pick(`Agent 想接入技能「${name}」`, `Agent wants to add skill "${name}"`),
           message: this.skillApprovalMessage({ name, description, candidate, files, warnings, truncated: review.truncated, userBlocked, modelReview }),
           options: askOptions,
           placeholder: pick('或告诉 Agent 换个做法（不安装）', 'Or tell the Agent to do it another way (no install)'),

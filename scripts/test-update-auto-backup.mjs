@@ -171,7 +171,7 @@ const m = globalThis.__yanUpdateModel
 export const autoUpdater = new EventEmitter()
 autoUpdater.setFeedURL = () => {}
 autoUpdater.checkForUpdates = async () => ({ updateInfo: { version: m.release.tag_name.slice(1) } })
-autoUpdater.downloadUpdate = async () => { autoUpdater.emit('download-progress', { percent: 100 }); autoUpdater.emit('update-downloaded') }
+autoUpdater.downloadUpdate = async () => { autoUpdater.emit('download-progress', { percent: 100 }); autoUpdater.emit('update-downloaded', { version: m.release.tag_name.slice(1) }) }
 autoUpdater.quitAndInstall = () => { m.installs += 1 }
 globalThis.__yanUpdater = autoUpdater
 `
@@ -211,6 +211,7 @@ const control = registerAppUpdate({ handle: (channel, fn) => handlers.set(channe
 }, backupFactory, { verifyDownload: async () => null })
 const { prepareInstallOnQuit, cancelInstallPreparation, installAfterShutdown } = control
 const run = (name, ...args) => handlers.get(`yan:update:${name}`)(...args)
+const install = () => run('install', '0.4.0')
 
 try {
   await check('下载完成后不会先备份，也不会自己打开退出时安装', async () => {
@@ -257,6 +258,7 @@ try {
     assert.equal(factory.runs, 0)
     assert.equal(installAfterShutdown(), false)
     await run('automatic', true)
+    await run('installLater', '0.4.0', true)
   })
 
   await check('备份失败且用户选择取消安装：只退出、不安装', async () => {
@@ -274,9 +276,7 @@ try {
     const prefs = JSON.parse(await readFile(join(model.directory, 'update-preferences.json'), 'utf8'))
     assert.equal(prefs.approved, undefined, '取消后下次启动也不能自动安装')
     model.answer = 1
-    globalThis.__yanUpdater.emit('update-downloaded')
-    await run('status')
-    await run('automatic', true)
+    await run('installLater', '0.4.0', true)
   })
 
   await check('备份失败但用户选择继续安装：只授权显式安装', async () => {
@@ -302,7 +302,7 @@ try {
     assert.equal(result.reason, 'no-update')
     assert.equal(factory.runs, 0)
     assert.equal(installAfterShutdown(), false)
-    globalThis.__yanUpdater.emit('update-downloaded')
+    await run('check')
     assert.equal((await run('status')).phase, 'downloaded')
   })
 
@@ -357,7 +357,7 @@ try {
     factory.mode = 'ok'
     model.installs = 0
     factory.interactive = []
-    const result = await run('install')
+    const result = await install()
     assert.equal(result.ok, true, JSON.stringify(result))
     assert.deepEqual(factory.interactive, [true], '手动重启安装走带确认弹窗的备份')
     assert.ok(result.backup, '返回备份摘要')
@@ -371,13 +371,13 @@ try {
     model.installs = 0
     model.answer = 1
     model.dialogs = []
-    const result = await run('install')
+    const result = await install()
     assert.equal(result.ok, false)
     assert.equal(model.dialogs.length, 1, '应当询问用户')
     await wait(400)
     assert.equal(model.installs, 0)
     factory.mode = 'ok'
-    const retry = await run('install')
+    const retry = await install()
     assert.equal(retry.ok, true, '失败后不应一直锁着')
     await wait(400)
     assert.deepEqual(exits.splice(0), ['manual'])
@@ -388,7 +388,7 @@ try {
     factory.mode = 'fail'
     model.installs = 0
     model.answer = 0
-    const result = await run('install')
+    const result = await install()
     assert.equal(result.ok, true)
     await wait(400)
     assert.deepEqual(exits.splice(0), ['manual'])
@@ -400,13 +400,13 @@ try {
     factory.mode = 'fail'
     model.installs = 0
     model.dialogThrows = true
-    const result = await run('install').catch((error) => ({ ok: false, error: error.message }))
+    const result = await install().catch((error) => ({ ok: false, error: error.message }))
     assert.equal(result.ok, false)
     model.dialogThrows = false
     await wait(400)
     assert.equal(model.installs, 0)
     factory.mode = 'ok'
-    const retry = await run('install')
+    const retry = await install()
     assert.equal(retry.ok, true)
     await wait(400)
     assert.deepEqual(exits.splice(0), ['manual'])
@@ -423,7 +423,7 @@ try {
       }, 10)
     }
     model.installs = 0
-    const result = await run('install')
+    const result = await install()
     factory.onRun = null
     factory.delayMs = 0
     assert.equal(result.ok, false, JSON.stringify(result))
@@ -435,7 +435,7 @@ try {
   await check('备份之后到重启之间又忙起来就不重启', async () => {
     factory.mode = 'ok'
     model.installs = 0
-    const result = await run('install')
+    const result = await install()
     assert.equal(result.ok, true)
     model.busy = true
     await wait(450)
@@ -448,7 +448,7 @@ try {
     factory.mode = 'fail'
     model.answer = 0
     model.installs = 0
-    const manual = await run('install')
+    const manual = await install()
     assert.equal(manual.ok, true)
     await wait(400)
     assert.deepEqual(exits.splice(0), ['manual'])

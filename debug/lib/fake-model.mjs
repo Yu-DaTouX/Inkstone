@@ -127,7 +127,7 @@ export const FAKE_TRIGGERS = {
   SECRETASK: '先问密码，再用 bash 读密文环境变量，最后回答模型是否收到过测试密文，用来验证密文不进上下文',
   MOBILEDEMO: '先用 read 读一张仓库里的 PNG，再发一个多字段表单提问，最后流出带长行代码块的答复，用来看手机端看图、表单与代码',
   'CMDFILE=<路径>': '按 JSON 数组里的顺序逐条用 bash 工具跑命令（每步一条），用来让场景驱动 yan 命令序列',
-  'TOOLFILE=<路径>': '按 JSON 数组里的顺序逐个调用工具（每项 { name, args }，每步一个），用来让场景给出任意内容的审批与提问',
+  'TOOLFILE=<路径>': '按 JSON 数组里的顺序逐个调用工具（每项 { name, args, text?, chunkDelay? }，每步一个；text 先作为叙述流出，chunkDelay 是每 40 字参数之间的毫秒数，用来看慢参数），用来让场景给出任意内容的审批与提问',
   BROWSERLOOP: '用 yan browser 连续导航（BROWSERURL1=<地址> BROWSERURL2=<地址> 轮流，BROWSERSTEPS<n> 步，默认 8），中间夹慢命令，用来看标签按会话归属与 agent 一轮内保持焦点',
   DEVSERVER: '在会话终端里起一个本地 http 服务（DEVSCRIPT=<脚本路径> DEVPORT=<端口>），再用 yan browser open 打开它，用来看本地服务发现与停止',
   TERMJOBS: '用 yan terminal run --background 起 5 个后台任务：长跑、约 20 秒后正常结束、约 20 秒后 exit 3、很长的只读命令、--timeout 5 超时，用来看后台任务列表与终端标签',
@@ -143,6 +143,7 @@ export const FAKE_TRIGGERS = {
   '<subagent-notification': '子代理完成回传只回一句，避免再次触发',
   WFDEMO: '用 yan workflow run 跑项目里的 wf-demo.js（场景预先放好；WFCONC<n> 改并发，默认 4），再回一句，用来看工作流运行卡',
   'WFRESUME=<运行 id>': '用 yan workflow resume 续跑指定工作流，再回一句',
+  'WFREPLY<<<文本>>>': '工作流 model() 直接调用：原样回 <<< >>> 之间的文本（含 WFSLOW<毫秒> 时先等），用来造 JSON 结果与慢调用',
   WFAGENT: '工作流里的子代理：等 WFDELAY<毫秒>（默认 2500）后回一句；含 WFJSON 时最后交一个 ```json 代码块',
   '[砚宿主通知：工作流': '工作流完成或失败通知只回一句，避免再次触发',
   '<pending-action>': '守卫超时后的模型审阅请求：含 REVIEWALLOW 时回放行 JSON，否则回拦下 JSON',
@@ -252,10 +253,16 @@ async function respond(res, text, done, requestNo) {
     else if (text.includes(SUGGESTION_MARKER)) await streamText('继续下一步', 20, 5)
     else if (text.includes('[砚宿主通知：工作流')) await streamText('工作流的结果收到了。', 20, 10)
     else if (text.includes('<subagent-notification')) await streamText('好的，收到。', 20, 10)
-    else if (/TOOLFILE=\S+/.test(text)) {
+    else if (/WFREPLY<<<[\s\S]*?>>>/.test(text)) {
+      const slow = /WFSLOW(\d+)/.exec(text)
+      if (slow) await sleep(Number(slow[1]))
+      await streamText(/WFREPLY<<<([\s\S]*?)>>>/.exec(text)[1], 24, 5)
+    } else if (/TOOLFILE=\S+/.test(text)) {
       const list = JSON.parse(readFileSync(/TOOLFILE=(\S+)/.exec(text)[1], 'utf8'))
-      if (done < list.length) await callTool(list[done].name, list[done].args)
-      else await streamText('工具都调用完了。', 20, 10)
+      if (done < list.length) {
+        if (list[done].text) await streamText(list[done].text, 12, 10)
+        await callTool(list[done].name, list[done].args, Number(list[done].chunkDelay ?? 5))
+      } else await streamText('工具都调用完了。', 20, 10)
     } else if (/CMDFILE=\S+/.test(text)) {
       const list = JSON.parse(readFileSync(/CMDFILE=(\S+)/.exec(text)[1], 'utf8'))
       if (done < list.length) await callTool('bash', { command: list[done], description: `命令 ${done + 1}` })
@@ -553,7 +560,9 @@ export function startFakeModel(port = 0) {
         res.end(JSON.stringify({ error: { message: 'fake summary failure (YAN_FAKE_SUMMARY_FAIL)' } }))
         return
       }
-      const failTag = /FAIL[A-Z0-9]+/.exec(text)?.[0]
+      // 子代理完成通知会原样带上子任务文本，里面的 FAIL 触发词不该再让主会话出错
+      const failText = text.includes('<subagent-notification') ? '' : text
+      const failTag = /FAIL[A-Z0-9]+/.exec(failText)?.[0]
       const flakyKey = text.slice(0, 40)
       if (failTag === 'FAILQUOTA') {
         res.writeHead(429, { 'content-type': 'application/json' })
@@ -609,7 +618,7 @@ export function startFakeModel(port = 0) {
         setTimeout(() => req.socket.destroy(), 600)
         return
       }
-      if (text.includes('FAIL') && failTag !== 'FAILFLAKY') {
+      if (failText.includes('FAIL') && failTag !== 'FAILFLAKY') {
         res.writeHead(502, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ error: { message: 'fake upstream failure' } }))
         return

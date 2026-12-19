@@ -321,6 +321,18 @@ function runTrayTests(mod) {
   assert.deepEqual(plain.find((n) => n.type === 'submenu').items, [
     { type: 'item', label: '暂无运行中的会话', enabled: false }
   ])
+  assert.ok(!plain.some((n) => n.type === 'item' && n.label.startsWith('重启并更新')), '没有待装更新时托盘不显示更新项')
+  let installed = 0
+  const withUpdate = buildAttentionMenu({
+    zh: true,
+    statuses: [],
+    summary: mod.summarizeAttention([]),
+    callbacks: { show() {}, newSession() {}, selectSession() {}, quit() {}, pendingUpdate: () => '0.20.4', installUpdate: () => { installed += 1 } }
+  })
+  const updateItem = withUpdate.find((n) => n.type === 'item' && n.label === '重启并更新到 0.20.4')
+  assert.ok(updateItem && withUpdate.indexOf(updateItem) === withUpdate.length - 2, '有待装更新时托盘在「退出砚」上方给「重启并更新到 x」')
+  updateItem.click()
+  assert.equal(installed, 1, '点托盘更新项走安装')
 
   const en = buildAttentionMenu({
     zh: false,

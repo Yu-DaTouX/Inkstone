@@ -319,6 +319,8 @@ export type CapabilityAuthorizationPrompt = {
   cwd: string
   digest: string
   endpoint?: string
+  // 本会话的应用内审批卡；有它时本地包授权在对话里问，不弹系统对话框
+  ask?: (request: { title: string; message: string; options: string[]; placeholder: string; timeout: number }) => Promise<HostUiResponse>
 }
 
 function stateModelKey(data: unknown): string | undefined {
@@ -451,6 +453,8 @@ export class AgentController extends EventEmitter {
   private piBin?: string
   private codemodeExtension?: string
   private questionExtension?: string
+  private branchSelectionExtension?: string
+  private branchMarkerId?: string
   private memoryExtension?: string
   private readonly memory?: MemoryRun
   private promptSuggestionExtension?: string
@@ -653,7 +657,7 @@ export class AgentController extends EventEmitter {
       const confirm = this.confirmCapabilityAuthorization
       return confirm ? async (request) => {
         await this.releaseBeforeAsking()
-        return confirm(request)
+        return confirm({ ...request, ask: (ask) => this.requestApprovalChoice(ask) })
       } : undefined
     },
     bundledSkills: () => this.bundledSkills,
@@ -661,13 +665,15 @@ export class AgentController extends EventEmitter {
     installMcp: (request) => runMcpAddFor(this.installHost, request)
   })
 
-  private async requestApprovalChoice(request: { title: string; message: string; options: string[]; placeholder: string; timeout: number }): Promise<HostUiResponse> {
+  private async requestApprovalChoice(request: { title: string; message: string; options: string[]; packageConsentIds?: string[]; placeholder: string; timeout: number }): Promise<HostUiResponse> {
     let response: HostUiResponse | undefined
     try {
       response = await this.ui.requestHostUi({ method: 'select', purpose: 'approval', ...request })
       return response
     } finally {
-      const answer = typeof response?.value === 'string' && response.value.trim() ? response.value.trim() : null
+      const answer = request.packageConsentIds
+        ? (response?.confirmed === true && !response.cancelled ? request.options[request.packageConsentIds.indexOf(response.value ?? '')] ?? null : null)
+        : typeof response?.value === 'string' && response.value.trim() ? response.value.trim() : null
       const entries = questionLog.append(this.state?.sessionId, {
         question: request.title,
         options: request.options,
@@ -850,6 +856,7 @@ export class AgentController extends EventEmitter {
     piBin?: string
     codemodeExtension?: string
     questionExtension?: string
+    branchSelectionExtension?: string
     memoryExtension?: string
     projectMemory?: ProjectMemory
     promptSuggestionExtension?: string
@@ -934,6 +941,7 @@ export class AgentController extends EventEmitter {
     this.piBin = opts.piBin
     this.codemodeExtension = opts.codemodeExtension
     this.questionExtension = opts.questionExtension
+    this.branchSelectionExtension = opts.branchSelectionExtension
     this.memoryExtension = opts.memoryExtension
     if (opts.memoryExtension && opts.projectMemory) this.memory = new MemoryRun(opts.projectMemory)
     this.promptSuggestionExtension = opts.promptSuggestionExtension
@@ -1132,6 +1140,7 @@ export class AgentController extends EventEmitter {
         ...(this.hostToolTokenExtension ? ['--extension', this.hostToolTokenExtension] : []),
         ...(nativeTools && this.codemodeExtension ? ['--extension', this.codemodeExtension] : []),
         ...(this.questionExtension ? ['--extension', this.questionExtension] : []),
+        ...(this.branchSelectionExtension ? ['--extension', this.branchSelectionExtension] : []),
         ...(this.memory && this.memoryExtension ? ['--extension', this.memoryExtension] : []),
         ...(this.shellFallbackExtension ? ['--extension', this.shellFallbackExtension] : []),
         ...(this.responseDetailExtension ? ['--extension', this.responseDetailExtension] : []),
@@ -2634,8 +2643,11 @@ export class AgentController extends EventEmitter {
       }
 
       case 'entry_appended': {
-        const entry = evt.entry as { type?: unknown } | undefined
+        const entry = evt.entry as { type?: unknown; id?: unknown; customType?: unknown } | undefined
         if (entry?.type === 'usage') void this.refreshStats()
+        if (entry?.type === 'custom' && entry.customType === 'inkstone.branch-selection' && typeof entry.id === 'string') {
+          this.branchMarkerId = entry.id
+        }
         break
       }
 
@@ -4037,16 +4049,25 @@ export class AgentController extends EventEmitter {
     const admission = this.operations.acquire('rewind', this.capabilityOpts?.runnerGeneration)
     if (!admission.ok) throw new Error(admission.error)
     try {
+      this.branchMarkerId = undefined
+      const expected = { sessionId: this.state?.sessionId, sessionFile: this.state?.sessionFile }
       const result = await this.nativeRuntime.navigateTree(entryId, options)
       if (!result.cancelled) {
         this.nativeBranchView = true
         if (this.acp.connection) await this.acp.forgetContext()
         this.queue.reset()
         this.ui.cancelPending()
-        await this.hydrate()
+        const refreshed = await this.hydrate(expected)
+        if (!refreshed.ok) throw new Error(refreshed.error ?? sessionSwitchUnconfirmed())
+        // 校验回退目标时返回逻辑叶子；磁盘与后续消息仍以刚追加的持久化标记为父节点。
+        if (result.leafId && this.branchMarkerId === result.leafId && result.branchIds.at(-1) === result.leafId) {
+          const branchIds = result.branchIds.slice(0, -1)
+          return { ...result, branchIds, leafId: branchIds.at(-1) ?? null }
+        }
       }
       return result
     } finally {
+      this.branchMarkerId = undefined
       this.operations.release(admission.lease)
     }
   }
@@ -4159,6 +4180,23 @@ export class AgentController extends EventEmitter {
       this.setStateFrom(data)
     } catch {
     }
+  }
+
+  async providerEndpoint(provider: string): Promise<{ baseUrl: string; api?: string; headers?: unknown } | null> {
+    if (!this.rpc) return null
+    const res = await this.rpc.command<{ models?: unknown[] }>('get_available_models')
+    if (!res.success) return null
+    for (const raw of res.data?.models ?? []) {
+      if (!raw || typeof raw !== 'object') continue
+      const model = raw as Record<string, unknown>
+      if (model.provider !== provider || typeof model.baseUrl !== 'string' || !model.baseUrl) continue
+      return {
+        baseUrl: model.baseUrl,
+        ...(typeof model.api === 'string' ? { api: model.api } : {}),
+        ...(model.headers && typeof model.headers === 'object' ? { headers: model.headers } : {})
+      }
+    }
+    return null
   }
 
   async listModels(): Promise<ModelInfo[]> {

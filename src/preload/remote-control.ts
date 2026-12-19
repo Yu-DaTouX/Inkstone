@@ -3,6 +3,7 @@ import {
   REMOTE_CONTROL_COMPUTERS_CHANNEL,
   REMOTE_CONTROL_FORGET_CHANNEL,
   REMOTE_CONTROL_NOTIFY_CHANNEL,
+  REMOTE_CONTROL_OPTIONAL_FEATURES_CHANNEL,
   REMOTE_CONTROL_SOCKET_CHANNEL,
   REMOTE_CONTROL_SSH_INSTALL_CHANNEL,
   REMOTE_CONTROL_SSH_OPEN_CHANNEL,
@@ -17,7 +18,7 @@ import {
   type RemoteSshOpenResult
 } from '../shared/remote-control'
 
-// 主窗口里「控制其他电脑」面板专用的预加载：只给网页版开隧道、弹系统通知、取主程序配对过的电脑、开 SSH 终端，别的主进程接口一个都不给
+// 主窗口里「我去连别的电脑」面板专用的预加载：只给网页版开隧道、弹系统通知、取主程序配对过的电脑、开 SSH 终端和 Windows 可选功能，别的主进程接口一个都不给
 
 const DEVICE_FLAG = '--yan-remote-device='
 
@@ -88,6 +89,7 @@ const bridge: RemoteDesktopBridge = {
   sshStatus: (id) => ipcRenderer.invoke(REMOTE_CONTROL_SSH_STATUS_CHANNEL, String(id ?? '')) as Promise<RemoteComputerView | null>,
   openSsh: (id) => ipcRenderer.invoke(REMOTE_CONTROL_SSH_OPEN_CHANNEL, String(id ?? '')) as Promise<RemoteSshOpenResult>,
   installSshClient: () => ipcRenderer.invoke(REMOTE_CONTROL_SSH_INSTALL_CHANNEL) as Promise<RemoteSshClientInstallResult>,
+  openOptionalFeatures: () => ipcRenderer.invoke(REMOTE_CONTROL_OPTIONAL_FEATURES_CHANNEL) as Promise<{ ok: boolean }>,
   forget: async (id) => {
     await ipcRenderer.invoke(REMOTE_CONTROL_FORGET_CHANNEL, String(id ?? ''))
   }

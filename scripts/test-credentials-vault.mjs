@@ -2,6 +2,7 @@ import './lib/test-isolate.mjs'
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile, chmod } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
@@ -36,7 +37,7 @@ const electronStub = testModulePlugin('fake-electron', {
   namespace: "fake-electron",
   imports: [[/^electron$/, 'electron']],
   load: () => ({
-      contents: 'const e = globalThis.__fakeElectron; export const app = e.app; export const safeStorage = e.safeStorage; export const net = e.net; export const shell = e.shell; export default e;'
+      contents: 'const e = globalThis.__fakeElectron; export const app = e.app; export const BrowserWindow = e.BrowserWindow; export const dialog = e.dialog; export const nativeTheme = e.nativeTheme; export const safeStorage = e.safeStorage; export const net = e.net; export const shell = e.shell; export default e;'
     })
 })
 
@@ -631,6 +632,138 @@ async function portableLockTests(ok, compile, root) {
   ok((await recovered.unlock('correct horse')).ok && (await vault3.read(join(root, 'portable-recover', 'api-keys.json'))) === '{"openai":"sk-secret-portable"}', '想起旧密码时，把移开的文件和锁文件换回来还能解开')
 }
 
+// 首启选「先不设密码」：凭据按明文存，之后能补设；有锁文件时跳过记号不起作用
+async function portableSkipTests(ok, compile, root) {
+  const dir = join(root, 'portable-skip')
+  await mkdir(dir, { recursive: true })
+  const v = await compile(null, {
+    stdin: { contents: "export * from './src/main/credential-vault'; export { CredentialLock, CREDENTIAL_LOCK_SKIPPED_FILE } from './src/main/portable-credential-lock'", resolveDir: process.cwd(), loader: 'ts' },
+    plugins: [electronStub]
+  })
+  const lock = new v.CredentialLock(dir)
+  const vault = v.createCredentialVault({ cipher: lock.cipher(), plaintext: () => v.portableCredentialsPlaintext(lock), log: () => undefined, plaintextBackups: false })
+  const apiKeys = join(dir, 'api-keys.json')
+  ok(!(await lock.restoreSkip()) && !lock.isSkipped() && (await v.portablePasswordState(lock)) !== 'set', '第一次启动：没有跳过记号，仍弹设密码窗口')
+
+  let writeDone = false
+  const pendingWrite = vault.write(join(dir, 'search-config.json'), '{"key":"search-secret"}').then(() => { writeDone = true })
+  await new Promise((done) => setTimeout(done, 50))
+  ok(!writeDone, '选择之前写入照样在等')
+  await lock.skip()
+  await pendingWrite
+  ok(lock.isSkipped() && (await v.portablePasswordState(lock)) === 'skipped' && (await exists(join(dir, v.CREDENTIAL_LOCK_SKIPPED_FILE))) && !(await lock.exists()), '先不设密码：留下跳过记号，不生成锁文件')
+  ok((await readFile(join(dir, 'search-config.json'), 'utf8')) === '{"key":"search-secret"}', '跳过后等着的写入按明文写出，不会卡住')
+  await vault.write(apiKeys, '{"openai":"sk-plain"}')
+  ok((await readFile(apiKeys, 'utf8')) === '{"openai":"sk-plain"}' && (await vault.read(apiKeys)) === '{"openai":"sk-plain"}', '跳过后凭据明文读写')
+  ok((await lock.cipher().available()) === false, '跳过时加密报不可用而不是一直等')
+
+  const restarted = new v.CredentialLock(dir)
+  ok((await restarted.restoreSkip()) && restarted.isSkipped(), '下次启动认出跳过记号，不再弹窗')
+
+  await restarted.setup('correct horse')
+  ok((await v.portablePasswordState(restarted)) === 'pending', '密码已提交不等于明文凭据已完成迁移')
+  for (const [label, cipher, write] of [
+    ['不可加密', { available: async () => false }],
+    ['缺少密钥', { keyId: async () => undefined }],
+    ['加密抛错', { encrypt: async () => { throw new Error('failed encryption') } }],
+    ['校验不符', { decrypt: async () => ({ text: 'different' }) }],
+    ['校验抛错', { decrypt: async () => { throw new Error('failed verification') } }],
+    ['写入失败', {}, async () => { throw new Error('failed write') }],
+    ['写入无效', {}, async () => undefined]
+  ]) {
+    let attempts = 0
+    const failing = v.createCredentialVault({
+      cipher: { ...restarted.cipher(), ...cipher }, plaintext: () => false, log: () => undefined, plaintextBackups: false,
+      io: { atomicWrite: async (file, text) => { attempts++; await write?.(file, text) } }
+    })
+    const error = await errorOf(() => failing.sweep([apiKeys], { countStart: false }))
+    ok(error instanceof v.CredentialVaultError && error.message.includes('api-keys.json') && !error.message.includes('sk-plain'), `${label}：迁移返回失败文件名，不暴露内容`)
+    ok(attempts === (write ? 1 : 0) && (await readFile(apiKeys, 'utf8')) === '{"openai":"sk-plain"}' && (await v.portablePasswordState(restarted)) === 'pending', `${label}：不回退写明文，原文件仍在且可重试`)
+  }
+  const vault2 = v.createCredentialVault({ cipher: restarted.cipher(), plaintext: () => v.portableCredentialsPlaintext(restarted), log: () => undefined, plaintextBackups: false })
+  await vault2.sweep(v.credentialFilesIn(dir), { countStart: false })
+  const keyId = await restarted.keyIdOnDisk()
+  const sealed = await readFile(apiKeys, 'utf8')
+  ok(!restarted.isSkipped() && (await v.portablePasswordState(restarted)) === 'set' && !(await exists(join(dir, v.CREDENTIAL_LOCK_SKIPPED_FILE))), '在设置里补设密码：跳过记号删掉，状态变成已设')
+  ok(sealed.startsWith(`inkstone-sealed:v1:${keyId}:`) && !sealed.includes('sk-plain') && !(await readdir(dir)).some((name) => name.includes('.plaintext-')), '补设后明文凭据立即加密，不留明文备份')
+
+  await writeFile(join(dir, v.CREDENTIAL_LOCK_SKIPPED_FILE), '{}')
+  const guarded = new v.CredentialLock(dir)
+  ok(!(await guarded.restoreSkip()) && !guarded.isSkipped(), '已设密码时即使放回跳过记号也照样要密码')
+  ok(await errorOf(() => guarded.skip()) !== null, '有锁文件时不能再选跳过')
+  ok((await guarded.unlock('correct horse')).ok, '已设密码的照常解锁')
+}
+
+async function portablePasswordIpcTests(ok, compile, root) {
+  const dir = join(root, 'portable-ipc')
+  const handlers = new Map()
+  let win
+  let windows = 0
+  let answer = { action: 'quit' }
+  class PasswordWindow extends EventEmitter {
+    static getFocusedWindow() { return null }
+    constructor() { super(); win = this; windows++ }
+    webContents = { on() {}, setWindowOpenHandler() {}, executeJavaScript: async () => answer }
+    async loadURL() { this.emit('page-title-updated', { preventDefault() {} }, 'inkstone-answer-1') }
+    isDestroyed() { return !!this.destroyed }
+    destroy() { this.destroyed = true; this.emit('closed') }
+    hide() {}
+  }
+  const e = globalThis.__fakeElectron
+  e.app.getLocale = () => 'zh-CN'
+  e.BrowserWindow = PasswordWindow
+  e.nativeTheme = { shouldUseDarkColors: false }
+  const v = await compile(null, {
+    stdin: { contents: "export * from './src/main/credential-vault'; export { registerAuthIpc } from './src/main/ipc/auth-ipc'; export { CredentialLock } from './src/main/portable-credential-lock'", resolveDir: process.cwd(), loader: 'ts' },
+    plugins: [electronStub, testModulePlugin('portable-paths', {
+      namespace: 'portable-paths', imports: [[/^\.\/paths$/, 'paths']],
+      load: () => ({ contents: `export const YAN_DIR = ${JSON.stringify(dir)}; export const PORTABLE_DATA_DIR = YAN_DIR` })
+    }), {
+      name: 'unrelated-auth-imports',
+      setup(builder) {
+        builder.onResolve({ filter: /^\.\.\// }, ({ importer, path }) => {
+          if (importer.endsWith('auth-ipc.ts') && !['../credential-vault', '../portable-unlock-window', '../restored-readonly', '../../shared/ui-lang'].includes(path)) return { path, namespace: 'unused-auth' }
+        })
+        builder.onLoad({ filter: /.*/, namespace: 'unused-auth' }, () => ({ contents: 'module.exports = {}' }))
+      }
+    }]
+  })
+  v.registerAuthIpc({ handle: (name, fn) => handlers.set(name, fn) }, {})
+  const set = handlers.get('yan:setPortablePassword')
+  const state = handlers.get('yan:portablePasswordState')
+  const lock = v.portableCredentialLock
+  await lock.skip()
+  const first = join(dir, 'api-keys.json')
+  const last = join(dir, 'search-config.json')
+  await writeFile(first, '{invalid')
+  await writeFile(last, '{"k":"fixture"}')
+  ok(!(await set()).ok && !(await lock.exists()) && (await state()) === 'skipped', '提交前取消不会设锁或启动迁移')
+  answer = { action: 'submit', password: 'fixture password', confirm: 'fixture password' }
+  const setup = lock.setup.bind(lock)
+  let prevented = false
+  lock.setup = async (password) => {
+    win.emit('close', { preventDefault() { prevented = true } })
+    win.destroy()
+    ok(!(await set()).ok && windows === 2, '强制销毁窗口后，正在提交的请求仍排斥并发设锁')
+    await rm(lock.skipFile)
+    await mkdir(lock.skipFile)
+    await setup(password)
+  }
+  const result = await set()
+  ok(prevented && !result.ok && result.error?.includes('api-keys.json') && (await state()) === 'pending', '提交时拦截关闭；强制销毁和清理跳过记号失败都不会把迁移结果误报为取消')
+  const sealed = await readFile(last, 'utf8')
+  ok(sealed.startsWith('inkstone-sealed:v1:') && (await readFile(first, 'utf8')) === '{invalid', '单文件失败不阻断后续文件，坏文件原样保留')
+  const restarted = new v.CredentialLock(dir)
+  ok((await restarted.unlock(answer.password)).ok && (await v.portablePasswordState(restarted)) === 'pending', '重新解锁后仍能识别未完成的迁移')
+  await writeFile(first, '{"k":"repaired"}')
+  const savedLock = join(dir, 'saved-fixture-lock')
+  await rename(lock.file, savedLock)
+  ok(!(await set()).ok && (await state()) === 'pending' && (await readFile(first, 'utf8')) === '{"k":"repaired"}', '锁文件缺失时拒绝迁移，避免仅靠内存中的密钥加密')
+  await rename(savedLock, lock.file)
+  ok((await set()).ok && windows === 2 && (await state()) === 'set' && (await readFile(last, 'utf8')) === sealed, '设置页重试复用原锁，不弹窗、不重写已成功的文件，全部验证后才显示已加密')
+  ok((await v.credentialVault.read(first)) === '{"k":"repaired"}' && (await v.credentialVault.read(last)) === '{"k":"fixture"}', '部分失败后重试，两份文件都能正常读回')
+}
+
 async function retentionTests(ok, compile, root) {
   const dir = join(root, 'retention')
   await mkdir(dir, { recursive: true })
@@ -817,4 +950,6 @@ await runSuite(import.meta.url, async (ok, compile) => {
   await vaultTests(ok, compile, root)
   await retentionTests(ok, compile, root)
   await portableLockTests(ok, compile, root)
+  await portableSkipTests(ok, compile, root)
+  await portablePasswordIpcTests(ok, compile, root)
 })

@@ -11,9 +11,10 @@ import { QuestionForm } from './QuestionForm'
 import { answersInComposer, composerFormField, releaseComposerQuestion, setComposerQuestion } from './question-composer'
 import { useSessionText } from './text'
 import { approvalSlotClaimed, useApprovalSlotVersion, useClaimApprovalSlot } from './approval-slot'
-import { claimDigitKeys, digitChoiceIndex } from './question-keys'
+import { claimDigitKeys, digitChoiceIndex, optionClickAnswer, repeatedOptionKey } from './question-keys'
 import { cardFocusKeysText, useTypingDeferredFocus } from './typing-guard'
 import { isMacPlatform } from '../../app/shortcuts'
+import { useLateQuestions } from './late-question'
 import './question.css'
 
 const INTERACTIVE = new Set(['select', 'confirm', 'input', 'editor'])
@@ -107,13 +108,15 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
       setRemaining(Math.max(0, left))
       if (left <= 0) {
         setExpired(true)
+        const state = useStore.getState()
+        useLateQuestions.getState().note(req, state.session?.sessionId)
         dismissRequest(reqId)
       }
     }
     tick()
     const id = window.setInterval(tick, 500)
     return () => window.clearInterval(id)
-  }, [deadline, reqId, dismissRequest])
+  }, [deadline, reqId, dismissRequest, req])
 
   const deferred = useTypingDeferredFocus(cardRef, reqId, questionFocusTarget, true)
   const viaComposer = answersInComposer(req)
@@ -125,9 +128,10 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
     return () => releaseComposerQuestion(reqId)
   }, [reqId, viaComposer])
 
+  const optionsOnly = !!(req.nativeConfirmation || req.packageConsentIds)
   const digitOptions = useMemo(
-    () => (!req.nativeConfirmation && !req.form?.length && (req.method === 'select' || req.method === 'input') ? req.options ?? [] : []),
-    [req.nativeConfirmation, req.form, req.method, req.options]
+    () => (!optionsOnly && !req.form?.length && (req.method === 'select' || req.method === 'input') ? req.options ?? [] : []),
+    [optionsOnly, req.form, req.method, req.options]
   )
   const pickDigit = useRef<(value: string) => void>(() => undefined)
   useEffect(() => {
@@ -166,8 +170,9 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
       setBusy(false)
     })
   }
-  const selectOption = (index: number, value: string): void => {
-    answer(req.nativeConfirmation ? { confirmed: index === 0 } : { value })
+  const selectOption = (index: number, clickCount: number): void => {
+    const response = optionClickAnswer(req, index, clickCount)
+    if (response) answer(response)
   }
   pickDigit.current = (value) => answer({ value })
 
@@ -266,6 +271,7 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
 
           {req.form?.length ? (
             <QuestionForm
+              draftId={reqId}
               fields={req.form as QuestionField[]}
               question={req.message}
               busy={busy}
@@ -279,15 +285,23 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
           {!req.form?.length && (req.method === 'select' || req.method === 'input') && req.options?.length ? (
             <div className="v3-qoptions-list">
               {req.options.map((o, i) => (
-                <button key={`${i}:${o}`} className="v3-qoption-row" disabled={busy} onClick={() => selectOption(i, o)} data-testid={`v3-question-option-${i}`}>
+                <button
+                  type="button"
+                  key={`${i}:${o}`}
+                  className="v3-qoption-row"
+                  disabled={busy}
+                  onKeyDown={(event) => { if (repeatedOptionKey(event)) event.preventDefault() }}
+                  onClick={(event) => selectOption(i, event.detail)}
+                  data-testid={`v3-question-option-${i}`}
+                >
                   <span className="v3-qoption-t">{o}</span>
-                  {!req.nativeConfirmation && i < 9 ? <Kbd className="v3-qoption-n" aria-hidden>{i + 1}</Kbd> : null}
+                  {!optionsOnly && i < 9 ? <Kbd className="v3-qoption-n" aria-hidden>{i + 1}</Kbd> : null}
                 </button>
               ))}
             </div>
           ) : null}
 
-          {!req.nativeConfirmation && !viaComposer && !req.form?.length && (req.method === 'select' || req.method === 'input') ? (
+          {!optionsOnly && !viaComposer && !req.form?.length && (req.method === 'select' || req.method === 'input') ? (
             <TextField
               data-testid={req.method === 'select' ? 'v3-question-custom' : 'v3-question-input'}
               aria-label={req.placeholder || (req.method === 'select' ? t('q.customReply') : title)}
@@ -316,7 +330,7 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
         </div>
       )}
 
-      {collapsed || req.nativeConfirmation || req.form?.length || viaComposer ? null : (
+      {collapsed || optionsOnly || req.form?.length || viaComposer ? null : (
         <CardActions
           className="v3-qfoot"
           lead={<Button isDisabled={busy} onPress={() => answer({ cancelled: true })} data-testid="v3-question-skip">{t('q.skip')}</Button>}

@@ -4,7 +4,7 @@ import { defineLabels } from '../../../i18n/define-labels'
 type CapsTextKey = keyof typeof EN
 
 const [ZH, EN] = defineLabels({
-  extensions: ['扩展', 'Extensions'],
+  extensions: ['已装插件', 'Installed plugins'],
   instructions: ['全局指令', 'Global instructions'],
   instructionsHint: ['适用于所有项目，新会话生效。也可以在会话中请 Agent 修改全局指令。', 'Applies to new sessions in all projects. You can also ask Agent to edit global instructions in chat.'],
   instructionsEdit: ['编辑', 'Edit'],
@@ -13,8 +13,8 @@ const [ZH, EN] = defineLabels({
   instructionsSaved: ['已保存全局指令，新会话生效。', 'Global instructions saved for new sessions.'],
   prompts: ['提示词模板', 'Prompt templates'],
   sectionReload: ['重新读取', 'Reload'],
-  tabSkills: ['技能与扩展', 'Skills & extensions'],
-  tabMcp: ['MCP', 'MCP'],
+  tabSkills: ['技能与插件', 'Skills & plugins'],
+  tabMcp: ['连接（MCP）', 'Connections (MCP)'],
   tabTools: ['本机工具', 'Local tools'],
   skillsLoadedNote: ['停用、启用和新装的技能对新会话生效；内置技能不列出。', 'Changes apply to new sessions; bundled skills are not listed.'],
   skillDisabled: ['已停用', 'Disabled'],
@@ -22,7 +22,7 @@ const [ZH, EN] = defineLabels({
   skillTrash: ['删除', 'Delete'],
   skillTrashConfirm: ['技能文件夹会移到回收站，可找回。', 'The skill folder moves to the Recycle Bin.'],
   skillToggleLabel: ['启用技能 {name}', 'Enable skill {name}'],
-  extensionsPackagesNote: ['扩展以你的身份运行代码，无沙箱。', 'Extensions run code as you, with no sandbox.'],
+  extensionsPackagesNote: ['插件以你的身份运行代码，无沙箱。', 'Plugins run code as you, with no sandbox.'],
   marketNoAutoNote: ['插件目录可能联网更新。', 'The plugin catalog may refresh over the network.'],
   promptsHiddenHint: ['用 /名称 调用；也可直接改目录里的 .md 文件。', 'Run with /name, or edit the .md files directly.'],
   promptsNoSession: ['打开会话后显示提示词。', 'Open a session to view prompts.'],

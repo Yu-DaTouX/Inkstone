@@ -5,8 +5,9 @@ import { createRoot } from 'react-dom/client'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const stubs = {
-    '../../i18n': 'export const useT = () => key => key',
-    '../../state/store': 'export const useStore = pick => pick(window.fixture)',
+    '../../i18n': "export const useI18n = () => ({ lang: 'en-US', t: key => key })",
+    '../../i18n/ui-text': 'export const uiText = key => key',
+    '../../state/store': 'export const useStore = pick => pick(window.fixture); useStore.getState = () => window.fixture',
     '../../ui': 'export const Badge = p => p.children, Notice = Badge, Spinner = () => null',
     '../../ui-coss/button': "import React from 'react'; export const Button = p => React.createElement('button', p, p.children)",
     '../../ui-coss/form-dialogs': 'export const FormDialog = p => p.children, FormDialogBody = FormDialog, FormDialogFooter = FormDialog',
@@ -24,6 +25,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const root = createRoot(document.getElementById('root'))
   const button = name => document.querySelector(`[data-testid="rewind-${name}"]`)
   const click = name => act(async () => button(name).click())
+  const render = () => act(async () => root.render(React.createElement(RewindDialogV3, { ownerKey: 'fixture', active: true })))
+  const shown = key => document.body.textContent.includes(key)
   const attempts = []
   const restore = async (recordId, result) => {
     window.fixture = { rewind: { recordId, preview: 'fixture' }, closeRewind() {} }
@@ -37,8 +40,45 @@ await runSuite(import.meta.url, async (ok, compile) => {
         return { ok: true, restored: 1 }
       }
     } }
-    await act(async () => root.render(React.createElement(RewindDialogV3, { ownerKey: 'fixture', active: true })))
+    await render()
     await click('confirm')
+  }
+
+  const row = (id, parentId, role) => ({ parentId, entry: { id, parentId, type: 'message', message: { role } } })
+  const marker = (id, parentId) => ({ parentId, entry: { id, parentId, type: 'custom', customType: 'inkstone.branch-selection' } })
+  const openChat = async ({ preview, treeError, recordId = 'checkpoint', entryId = 'question', leafId = 'old', original = row('old', 'question', 'assistant'), receipts = [] } = {}) => {
+    const calls = []
+    const tree = [row('root', null, 'user'), row('before', 'root', 'assistant'), row('question', 'before', 'user'), original, row('sibling', 'before', 'user')]
+    window.fixture = {
+      rewind: { entryId, recordId, preview: 'fixture', composerText: 'draft' },
+      session: { sessionId: 'session' }, runners: [], sessionRuntimes: {}, closeRewind() {},
+      refreshSessions: async () => calls.push('refresh'), insertIntoComposer: text => calls.push(`insert:${text}`)
+    }
+    window.yan = {
+      checkpoints: {
+        preview: preview ?? (async () => ({ ok: true, total: 1, changes: [{ path: 'a', status: 'M' }] })),
+        restore: async id => { calls.push(`restore:${id}`); return { ok: true, restored: 1, undoId: 'backup' } },
+        undo: async id => { calls.push(`undo:${id}`); return { ok: true, restored: 1 } }
+      },
+      nativeSession: async request => {
+        if (request.expectedSessionId !== 'session') throw new Error('wrong session')
+        if (request.action === 'tree') {
+          calls.push('tree')
+          return treeError ? { ok: false, error: treeError } : { ok: true, tree, leafId }
+        }
+        calls.push(`${request.action}:${request.entryId}`)
+        const next = receipts.shift()
+        if (next instanceof Error) throw next
+        const receipt = next ?? { ok: true, leafId: request.entryId === entryId ? tree.find(node => node.entry.id === entryId).parentId : request.entryId }
+        if (receipt.ok && !receipt.cancelled) {
+          leafId = `marker-${tree.length}`
+          tree.push(marker(leafId, receipt.leafId))
+        }
+        return receipt
+      }
+    }
+    await render()
+    return calls
   }
   try {
     await restore('normal', { ok: true, undoId: 'saved' })
@@ -58,6 +98,77 @@ await runSuite(import.meta.url, async (ok, compile) => {
     await click('undo')
     ok(attempts.join(',') === 'original,original,original', '重试始终使用回退前的快照 ID')
     ok(!button('undo') && document.body.textContent.includes('rewind.undone'), '撤销成功后隐藏操作')
+
+    for (const preview of [async () => ({ ok: false, error: 'unreadable' }), async () => { throw new Error('unreadable') }]) {
+      const calls = await openChat({ preview })
+      ok(shown('unreadable') && !button('mode-both') && button('mode-files').disabled, '预览失败或抛错不再展示完整回退')
+      ok(button('confirm').disabled && button('mode-chat').getAttribute('aria-checked') === 'false', '不能自动选择仅对话')
+      await click('mode-chat')
+      await click('confirm')
+      ok(shown('rewind.doneChat') && calls.join() === 'tree,navigate:question,refresh,insert:draft', '明确选仅对话后才导航，不改文件')
+    }
+    const noCheckpoint = await openChat({ recordId: null })
+    await click('confirm')
+    ok(shown('rewind.doneChat') && noCheckpoint.join() === 'tree,navigate:question,refresh,insert:draft', '原本无检查点时仍可直接选择对话回退')
+    const changingSession = await openChat()
+    window.fixture.pendingActivation = { sessionId: 'session' }
+    window.fixture.ensureActivated = async () => {
+      window.fixture.session.sessionId = 'other'
+      window.fixture.pendingActivation = null
+      return true
+    }
+    await click('confirm')
+    ok(shown('rewind.failed') && !changingSession.length, '激活切换到其他会话时，在读取树和改动文件前拒绝')
+    for (const [reason, options] of [
+      ['会话树加载失败', { treeError: 'unavailable' }], ['无原叶子', { leafId: null }], ['原叶子不存在', { leafId: 'missing' }],
+      ['原叶子为用户消息', { original: row('old', 'question', 'user') }],
+      ['原叶子为 custom_message', { original: { parentId: 'question', entry: { id: 'old', parentId: 'question', type: 'custom_message' } } }],
+      ['目标不在当前分支', { entryId: 'sibling' }], ['目标不是用户消息', { entryId: 'before' }]
+    ]) {
+      const calls = await openChat(options)
+      await click('confirm')
+      ok(shown('rewind.failed') && calls.join() === 'tree' && !button('undo'), `${reason}：写文件和导航前拒绝`)
+    }
+    const { navigatePagerBranch } = await compile('src/renderer/src/features/session/branch-pager-model.ts')
+    for (const receipt of [{ ok: true, cancelled: true, leafId: 'old' }, { ok: true, leafId: 'other' }, { ok: true }]) {
+      const moved = await navigatePagerBranch(async () => receipt, 'session', 'old', 'failed')
+      ok(!moved.ok && moved.error === 'failed', '普通翻页同样拒绝取消、错误叶子或缺失叶子')
+    }
+    for (const [reason, receipt] of [
+      ['取消', { ok: true, cancelled: true, leafId: 'before' }], ['错误叶子', { ok: true, leafId: 'question' }],
+      ['缺少叶子', { ok: true }], ['通信异常', new Error('IPC failure')]
+    ]) {
+      const calls = await openChat({ receipts: [receipt] })
+      await click('confirm')
+      ok(shown('rewind.failed') && !shown('rewind.done') && calls.join() === 'tree,restore:checkpoint,navigate:question', `${reason}：不报告成功、不回填草稿`)
+      await click('undo')
+      ok(calls.join() === 'tree,restore:checkpoint,navigate:question,undo:backup' && !shown('rewind.undone'), `${reason}：仅恢复文件，不盲跳旧分支或宣称对话已恢复`)
+    }
+    for (const [entryId, original] of [['question', marker('old', 'question')], ['root', row('old', 'question', 'assistant')]]) {
+      const calls = await openChat({ entryId, original })
+      await click('confirm')
+      ok(shown('rewind.doneBoth') && calls.join() === `tree,restore:checkpoint,navigate:${entryId},refresh,insert:draft`, '验证逻辑父叶子，包括首句的 null')
+      await click('undo')
+      ok(shown('rewind.undone') && calls.slice(-4).join() === 'tree,navigate:old,refresh,undo:backup', '从持久化标记精确回到原叶子，原叶子本身也可以是 custom 标记')
+    }
+    const rootMissing = await openChat({ entryId: 'root', receipts: [{ ok: true }] })
+    await click('confirm')
+    ok(shown('rewind.failed') && !rootMissing.includes('insert:draft'), '缺失的回执叶子不等同于首句的显式 null')
+    for (const receipt of [{ ok: true, cancelled: true, leafId: 'old' }, { ok: true, leafId: 'another' }]) {
+      const calls = await openChat({ receipts: [null, receipt] })
+      await click('confirm')
+      await click('undo')
+      ok(shown('rewind.failed') && !!button('undo-files') && calls.at(-1) === 'navigate:old', '撤销取消或错跳不算成功，保留单独恢复文件入口')
+      await click('undo-files')
+      ok(calls.at(-1) === 'undo:backup' && !shown('rewind.undone') && !button('undo-files'), '文件单独恢复后不误报对话已恢复')
+      await click('undo')
+      ok(calls.filter(call => call === 'undo:backup').length === 1 && (receipt.cancelled ? shown('rewind.undone') : calls.at(-1) === 'tree'), '重试不重复恢复文件，也不覆盖另一分支')
+    }
+    const switched = await openChat()
+    await click('confirm')
+    window.fixture.session.sessionId = 'other'
+    await click('undo')
+    ok(shown('rewind.failed') && switched.at(-1) === 'insert:draft', '撤销绑定原会话，切换后不得跳转或恢复文件')
   } finally {
     await act(async () => root.unmount())
   }

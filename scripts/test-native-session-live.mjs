@@ -38,8 +38,9 @@ try {
   }}] })
   const { AgentController } = await import(pathToFileURL(outfile).href)
   const { exportSessionJsonl, importSessionJsonl } = await import('../out/test/native-session-io.mjs')
-  const create = () => {
-    const controller = new AgentController({ cwd:root, piBin:join(selectedPiRuntime(resolve('resources/pi-runtime')),'dist/bundle/cli.js'), push:()=>{} })
+  const create = (persistBranch = false) => {
+    const controller = new AgentController({ cwd:root, piBin:join(selectedPiRuntime(resolve('resources/pi-runtime')),'dist/bundle/cli.js'), push:()=>{},
+      ...(persistBranch ? { branchSelectionExtension: resolve('resources/pi-extensions/branch-selection.js') } : {}) })
     controller.maybeGenerateTitle = async () => null
     return controller
   }
@@ -111,6 +112,27 @@ try {
   await writeFile(broken, 'export default () => { throw new Error("fixture factory failed") }')
   await agent.nativeReload()
   check(!(await agent.runtimePackagePaths()).includes(broken), 'extension whose factory threw is not active')
+  await agent.stop()
+  agent = create(true)
+  check((await agent.start()).ok && (await agent.switchSession(file)).ok, 'load fixture with branch persistence enabled')
+  for (const [target, expected, visible] of [['u2', 'a1', ['ROOT']], ['a2', 'a2', ['ROOT', 'ABANDONED']], ['u1', null, []]]) {
+    const moved = await agent.nativeNavigate(target)
+    check(moved.ok && !moved.cancelled, 'navigate to ' + target)
+    equal(moved.leafId, expected, 'logical navigation receipt excludes the storage marker')
+    await agent.stop()
+    agent = create(true)
+    check((await agent.start()).ok && (await agent.switchSession(file)).ok, 'reopen without appending a message')
+    equal((await agent.getMessages()).filter(m=>m.role==='user').map(m=>m.text), visible, 'reopening keeps the selected branch')
+    const snapshot = await agent.sessionEntries()
+    const branchMarker = snapshot.entries.findLast(entry=>entry.customType==='inkstone.branch-selection')
+    equal(branchMarker?.parentId, expected, 'pi persisted the selected parent, including a root rewind')
+  }
+  const sessionRpc = agent.rpc
+  const command = sessionRpc.command.bind(sessionRpc)
+  sessionRpc.command = (type, ...args) => type === 'get_state' ? Promise.resolve({ success: false }) : command(type, ...args)
+  const unconfirmed = await agent.nativeNavigate('a2').then(() => false, () => true)
+  sessionRpc.command = command
+  check(unconfirmed, 'a navigation whose session cannot be confirmed is not reported as successful')
   if (process.argv.includes('--large-branch')) {
     const large = join(sessions, 'large-branch.jsonl')
     const fh = await open(large, 'wx')

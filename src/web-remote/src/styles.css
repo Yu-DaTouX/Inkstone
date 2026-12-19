@@ -540,6 +540,55 @@
   flex-direction: column;
   gap: 14px;
 }
+.rw-fingerprint {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.rw-fingerprint span {
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.rw-checklist {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rw-checklist li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.v3w-banner.stalled { align-items: flex-start; padding-block: 10px; }
+.rw-push-prompt {
+  margin: 10px 14px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+.rw-push-prompt-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.rw-push-prompt-actions { display: flex; gap: 8px; }
 
 .v3w-scrim {
   position: fixed;

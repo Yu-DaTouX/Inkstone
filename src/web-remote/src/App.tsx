@@ -44,9 +44,11 @@ import {
 import { parsePairingPayload, RelayTunnel, type RelayPairing } from './api/tunnel'
 import { ApprovalAndQuestion, freeAnswerQuestion } from './components/ApprovalAndQuestion'
 import { Composer } from './components/Composer'
-import { BranchIcon, HalfFoldIcon, PanelLeftIcon, PanelRightIcon, PinIcon, RefreshIcon } from './components/Icons'
+import { BranchIcon, HalfFoldIcon, MonitorIcon, PanelLeftIcon, PanelRightIcon, PinIcon, RefreshIcon, ShieldIcon, WifiIcon } from './components/Icons'
 import { MessageList } from './components/MessageList'
 import { PairView } from './components/PairView'
+import { PushPrompt } from './components/PushPrompt'
+import { pick } from '@shared/ui-lang'
 import { Sidebar } from './components/Sidebar'
 import { SidePanel, type PanelSizeMode, type SidePanelTab } from './components/SidePanel'
 import { useOverlayBack } from './useOverlayBack'
@@ -79,6 +81,7 @@ const creaseX = (): number => {
   return segs && segs.length > 1 ? Math.round(segs[0].width) : Math.round(window.innerWidth / 2)
 }
 const MIN_CHAT_W = 424
+const STALL_MS = 20_000
 
 function consumeInitialPairing(): RelayPairing | null {
   if (typeof window === 'undefined') return null
@@ -177,6 +180,18 @@ export function App(): ReactElement {
   const [dragging, setDragging] = useState<'left' | 'right' | null>(null)
 
   const [streamState, setStreamState] = useState<StreamState>('connecting')
+  // 连不上超过 20 秒就不再只说「正在重连」，改成列出能自己排查的几项
+  const [stalled, setStalled] = useState(false)
+  useEffect(() => {
+    if (streamState === 'open') {
+      setStalled(false)
+      return undefined
+    }
+    const timer = window.setTimeout(() => setStalled(true), STALL_MS)
+    return () => window.clearTimeout(timer)
+  }, [streamState])
+  const [pushPrompt, setPushPrompt] = useState(false)
+  const closePushPrompt = useCallback(() => setPushPrompt(false), [])
   const [unauthorized, setUnauthorized] = useState(false)
   const [errorBanner, setErrorBanner] = useState('')
   const [sessions, setSessions] = useState<SessionListItem[]>([])
@@ -680,6 +695,7 @@ export function App(): ReactElement {
     setInitialPairing(null)
     setAddingPair(false)
     setActiveSessionId(null)
+    if (!desktopBridge()) setPushPrompt(true)
   }
 
   const handleSwitchConnection = (id: string): void => {
@@ -1007,6 +1023,24 @@ export function App(): ReactElement {
             <span>这台设备的配对授权已失效或被撤销，请重新扫码配对。</span>
             <button type="button" className="v3w-btn sm" onClick={() => setAddingPair(true)}>重新配对</button>
           </div>
+        ) : streamState !== 'open' && stalled ? (
+          <div className="v3w-banner error stalled" data-testid="remote-stalled">
+            <div>
+              <strong>{pick('连不上电脑', 'Can’t reach the computer')}</strong>
+              <ul className="rw-checklist">
+                <li><MonitorIcon size={14} />{pick('电脑醒着、砚开着吗？', 'Is the computer awake with Inkstone open?')}</li>
+                {connection.relay.direct?.length ? (
+                  <>
+                    <li><ShieldIcon size={14} />{pick('用 Tailscale 的话，手机上它打开了吗？', 'Using Tailscale? Is it turned on on this phone?')}</li>
+                    <li><WifiIcon size={14} />{pick('用局域网的话，手机和电脑连的是同一个 Wi-Fi 吗？', 'Using LAN? Are the phone and computer on the same Wi-Fi?')}</li>
+                  </>
+                ) : (
+                  <li><WifiIcon size={14} />{pick('手机现在能上网吗？', 'Is this phone online?')}</li>
+                )}
+              </ul>
+            </div>
+            <button type="button" className="v3w-btn sm" onClick={() => client && void loadSnapshot(client)} data-testid="remote-stalled-retry">{pick('重试', 'Retry')}</button>
+          </div>
         ) : streamState !== 'open' ? (
           <div className="v3w-banner warn">
             <span>{streamState === 'reconnecting' ? '正在重连电脑…' : '正在建立端到端加密连接…'}</span>
@@ -1035,6 +1069,8 @@ export function App(): ReactElement {
             </button>
           </div>
         ) : null}
+
+        {pushPrompt && client && !unauthorized ? <PushPrompt client={client} onDone={closePushPrompt} /> : null}
 
         {client ? (
           <MessageList

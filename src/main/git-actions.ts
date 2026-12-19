@@ -1,6 +1,6 @@
 import { pick } from '../shared/ui-lang'
-import { isAbsolute, resolve } from 'node:path'
-import { stat } from 'node:fs/promises'
+import { isAbsolute, join, resolve } from 'node:path'
+import { stat, unlink } from 'node:fs/promises'
 import type { GitRepoState } from '../shared/git'
 import {
   buildCommitArgs,
@@ -23,8 +23,9 @@ import {
   validateBranchName,
   validateCommitMessage
 } from '../shared/git-actions'
-import type { GitActionExpected, GitActionRequest, GitActionResult, GitFailure } from '../shared/git-actions'
+import type { GitActionExpected, GitActionRequest, GitActionResult, GitDiscardRequest, GitFailure } from '../shared/git-actions'
 import { gitRun, readExpected, readRepoState, readStatus, refExists, resolveRepo, safeRepoPath } from './git-service'
+import { discardFileVersion, discardSnapshot, validDiscardPaths } from './git-discard'
 import { checkSwitch } from './git-branch-switch'
 import { decidePrBranch, normalizeRepoKey, prBranchCandidates, pushRightsNote, type PrCheckoutOptions } from './git-pr-branch'
 import type { RepoIdentity } from './git-service'
@@ -177,6 +178,81 @@ async function stageOrUnstage(
 
     const verb = request.kind === 'stage' ? pick('已暂存', 'Staged') : pick('已取消暂存', 'Unstaged')
     return finish(repo, headBefore, summarizeFiles(verb, paths), {}, false)
+  })
+}
+
+// Paths tracked in HEAD go back to HEAD in both the index and the worktree;
+// anything else is new since HEAD, so it is dropped from the index and deleted.
+async function discardPaths(request: GitDiscardRequest): Promise<GitActionResult> {
+  const { paths, expected } = request
+  const expired = (): GitActionResult => ({ ok: false, failure: staleFailure(paths) })
+  if (!request.confirmation || !validDiscardPaths(paths)) return expired()
+  const repo = await resolveRepo(request.cwd, true).catch(() => null)
+  if (!repo || repo.root !== request.root) return expired()
+  return withRepoLock(repo.repoId, async () => {
+    if (ctx.hasRunningTask?.(repo.root)) {
+      return { ok: false, failure: { code: 'busy', message: pick('这个目录有正在运行的任务，暂时不能撤销改动', 'A task is running in this folder. Cannot undo changes now'), retrySafe: true } }
+    }
+    const current = await readExpected(repo.root, { strict: true, withStatus: true }).catch(() => null)
+    if (!current) return expired()
+    const stale = guardExpected(current.expected, expected, 'full')
+    if (stale) return { ok: false, failure: stale }
+    const headBefore = current.expected.head
+    const selected = new Set(paths)
+    const changed = new Set<string>()
+    const indexed = new Set<string>()
+    const originals = new Set<string>()
+    for (const entry of current.status.entries) {
+      // Even a literal Git pathspec can recursively match staged descendants of a missing file.
+      for (let slash = entry.path.indexOf('/'); slash >= 0; slash = entry.path.indexOf('/', slash + 1)) {
+        if (selected.has(entry.path.slice(0, slash))) return expired()
+      }
+      if (!selected.has(entry.path) && !(entry.origPath && selected.has(entry.origPath))) continue
+      if (entry.ignored || entry.unmerged) return expired()
+      changed.add(entry.path)
+      if (!entry.untracked) indexed.add(entry.path)
+      if (entry.origPath) {
+        if (entry.x !== 'R' || !selected.has(entry.path) || !selected.has(entry.origPath)) return expired()
+        originals.add(entry.origPath)
+      }
+    }
+    if (paths.some((path) => !changed.has(path) && !originals.has(path))) return expired()
+    const tracked = new Set<string>()
+    if (headBefore) {
+      const listed = await gitRun(repo.root, ['--literal-pathspecs', 'ls-tree', '-z', headBefore, '--', ...paths], { timeout: 30_000 })
+      for (const record of listed.stdout.split('\0').filter(Boolean)) {
+        const path = record.slice(record.indexOf('\t') + 1)
+        if (!record.startsWith('100') || !selected.has(path)) return expired()
+        tracked.add(path)
+      }
+    }
+    // With a commit, restore both sides of a staged rename in one Git operation.
+    const restore: string[] = []
+    const fresh: string[] = []
+    for (const path of paths) {
+      if (tracked.has(path) || (headBefore && indexed.has(path))) restore.push(path)
+      else fresh.push(path)
+    }
+    const snapshot = await discardSnapshot(repo, request).catch(() => null)
+    if (!snapshot || snapshot.digest !== request.confirmation) return expired()
+    // A recreated rename source is an independent file, not part of the rename.
+    for (const path of originals) if (snapshot.versions.get(path) !== 'missing') return expired()
+    if (restore.length) {
+      const res = await runWrite(repo.root, ['--literal-pathspecs', 'restore', `--source=${headBefore}`, '--staged', '--worktree', '--', ...restore], { timeout: 30_000 })
+      if (!res.ok) return { ok: false, failure: res.failure, headBefore, headAfter: headBefore }
+    }
+    if (fresh.length) {
+      if (!headBefore && indexed.size) {
+        const res = await runWrite(repo.root, ['--literal-pathspecs', 'rm', '--cached', '--quiet', '--ignore-unmatch', '--', ...indexed], { timeout: 30_000 })
+        if (!res.ok) return { ok: false, failure: res.failure, headBefore, headAfter: headBefore }
+      }
+      for (const path of fresh) {
+        const version = await discardFileVersion(repo.root, path).catch(() => null)
+        if (version !== snapshot.versions.get(path)) return expired()
+        if (version !== 'missing') await unlink(join(repo.root, path))
+      }
+    }
+    return finish(repo, headBefore, summarizeFiles(pick('已撤销改动', 'Undid changes'), paths), {}, false)
   })
 }
 
@@ -598,7 +674,9 @@ export async function checkoutPrHead(cwd: string, number: number, repositoryUrl:
   }
 }
 
-export async function runGitAction(request: GitActionRequest): Promise<GitActionResult> {
+type GitWriteRequest = Exclude<GitActionRequest, { kind: 'prepare-discard' }>
+
+export async function runGitAction(request: GitWriteRequest): Promise<GitActionResult> {
   const suppliedCwd = typeof request.cwd === 'string' ? request.cwd.trim() : ''
   if (!suppliedCwd) {
     return {
@@ -607,12 +685,14 @@ export async function runGitAction(request: GitActionRequest): Promise<GitAction
     }
   }
   const cwd = resolve(suppliedCwd)
-  const normalized = { ...request, cwd } as GitActionRequest
+  const normalized = { ...request, cwd } as GitWriteRequest
   try {
     switch (normalized.kind) {
       case 'stage':
       case 'unstage':
         return await stageOrUnstage(normalized)
+      case 'discard':
+        return await discardPaths(normalized)
       case 'stage-all':
       case 'unstage-all':
         return await stageOrUnstageAll(normalized)

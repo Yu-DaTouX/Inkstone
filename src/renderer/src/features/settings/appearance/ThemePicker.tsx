@@ -60,11 +60,14 @@ export function ThemePicker({
   label,
   value,
   options,
+  systemDark = 'dark',
   onChange
 }: {
   label: string
   value: ThemeChoice
   options: readonly ThemePickerOption[]
+  /** 「跟随系统」缩略图右半边画深灰还是 OLED 黑 */
+  systemDark?: 'dark' | 'oled'
   onChange: (value: ThemeChoice, from: HTMLElement) => void
 }): ReactElement {
   const refs = useRef<(HTMLButtonElement | null)[]>([])
@@ -103,7 +106,7 @@ export function ThemePicker({
               {option.value === 'system' ? (
                 <>
                   <Mock palette="light" />
-                  <Mock palette="dark" className="tp-half" />
+                  <Mock palette={systemDark} className="tp-half" />
                 </>
               ) : (
                 <Mock palette={option.value} />

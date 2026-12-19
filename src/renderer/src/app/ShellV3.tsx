@@ -12,7 +12,7 @@ import { useStore, type Store } from '../state/store'
 import { useRunnerVisibility } from '../lib/use-runner-visibility'
 import { displayedSessionOf, reconcileSplit, splitColumns, useSplitView, type SplitSessionRef } from '../state/split-view'
 import { sessionViewIdentity, viewMatchesProjectedSession } from '../features/session/view-state'
-import { isModalOpen } from '../lib/modalLayer'
+import { isModalOpen, watchHotkeyFocus } from '../lib/modalLayer'
 import { dismissBootSplash } from '../lib/boot-splash'
 import { afterPanelSlide, panelSliding } from '../lib/panel-slide'
 import { useUiV3, useV3RouteSync } from '../state/ui-v3'
@@ -21,6 +21,7 @@ import { useCurrentRunsSeen } from '../state/use-current-runs-seen'
 import type { RunSnapshot } from '../../../shared/runs'
 import { WhatsNewDialog } from '../features/update/WhatsNewDialog'
 import { FeedbackDialog } from '../features/feedback/FeedbackDialog'
+import { CloseAskDialog } from '../features/window/CloseAskDialog'
 import { FeedbackCoachmark } from '../features/feedback/FeedbackCoachmark'
 import { Sidebar } from '../features/sidebar/Sidebar'
 import { SessionDragLayer } from '../features/sidebar/SessionDragLayer'
@@ -39,6 +40,7 @@ import { useA11yAnnouncements } from './a11y-announcements'
 import { BrowserSiteAskDialog } from '../features/browser/SiteAskDialog'
 import { SessionWatchDialogs } from '../features/watch/SessionWatchDialogs'
 import { StopBackgroundDialog } from '../features/session/StopBackgroundDialog'
+import { PermissionAllConfirm } from '../features/permission-confirm'
 import { SettingsPanelV3 } from './SettingsPanelV3'
 import { useSystemPreferenceSync } from '../lib/system-preferences'
 import { openSettingsDialog } from '../features/settings/root/deep-link'
@@ -51,7 +53,7 @@ import { ConnBanner } from './ConnBanner'
 import { WindowGradientLayer } from '../features/ambient/WindowGradientLayer'
 import { markOnboarded, shouldAutoWizard } from '../features/onboarding/onboarding-state'
 import { NativeSessionSurfaces } from '../features/session/native'
-import { V3ErrorBoundary } from './ErrorBoundary'
+import { PanelErrorBoundary, V3ErrorBoundary } from './ErrorBoundary'
 import { RightPanelT3, requestNewPanelMenu } from '../features/workbench/RightPanelT3'
 import { WORKBENCH_PANES } from '../features/workbench/panes'
 import { filesClaimsQuickOpen } from '../features/files/FilesPane'
@@ -65,6 +67,7 @@ import { WORKBENCH_ACTIVE_TABS, WORKBENCH_TABS, type WorkbenchTabId } from '../f
 import { usePruneSubagentSurfaces } from '../features/workbench/use-subagent-surfaces'
 import { useTerminalRunning } from '../features/terminal/use-terminal-running'
 import { PANEL_WIDTH_MIN, clampPanelWidth, currentPanelEntry, panelRoom, toolSurface, useRightPanel, useRightPanelEntry, type PanelToolKind } from '../state/right-panel'
+import { panelSubTabsOf } from '../state/panel-subtabs'
 import { reopenLastClosed } from '../state/right-panel-reopen'
 import { railText } from '../features/workbench/rail-text'
 import { LANE_GAP, MESSAGE_MIN_WIDTH, TILES_WIDTH_DEFAULT, TILES_WIDTH_MAX, TILES_WIDTH_MIN, TILES_WIDTH_STEP, clampTilesWidth, readTilesWidth, tilesWidthRoom, writeTilesWidth } from './tiles-width'
@@ -74,6 +77,8 @@ import { TooltipProvider } from '../ui-coss/tooltip'
 import { TOOLTIP_CLOSE_DELAY_MS, TOOLTIP_OPEN_DELAY_MS } from '../ui/Tooltip'
 import './ShellV3.css'
 import { startBoot } from '../state/boot'
+import { newSessionHere } from '../lib/new-session-here'
+import { panelNeedsSidebarRoom, useSidebarYield } from './sidebar-yield'
 
 
 const CHAT_MIN_WIDTH_PX = 420
@@ -222,6 +227,7 @@ export default function ShellV3(): ReactElement {
   const panelRoomWidth = panelRoom(windowWidth, rowWidth, PANEL_OVERLAY_GUTTER_PX)
   const panelDockWidth = Math.max(PANEL_WIDTH_MIN, rowWidth - CHAT_MIN_WIDTH_PX)
   const panelMaximized = panelOpen && panelMode === 'inline' && panelEntry.maximized
+  useSidebarYield(panelNeedsSidebarRoom({ panelOpen, compact: sidebarCompact, windowWidth, sidebarWidth, inlineMin: SHEET_BELOW_PX }), sidebarOpen, sidebarCompact)
   const liveSessionId = useStore((s) => s.session?.sessionId ?? null)
   useEffect(() => {
     useRightPanel.getState().load(liveSessionId)
@@ -475,6 +481,8 @@ export default function ShellV3(): ReactElement {
     if (active && WORKBENCH_ACTIVE_TABS.has(active.kind)) void activateWorkspaceOwner(captureActivationTarget())
   }, [])
 
+  useEffect(() => watchHotkeyFocus(), [])
+
   useEffect(() => {
     const off = window.yan.onHotkey((action) => {
       const store = useStore.getState()
@@ -513,7 +521,7 @@ export default function ShellV3(): ReactElement {
           case 'newSession':
             event.preventDefault()
             ui.navigate({ name: 'chat' })
-            void useStore.getState().newSession({ scope: 'global' })
+            void newSessionHere()
             return
           case 'switchSessionNext':
           case 'switchSessionPrevious':
@@ -583,7 +591,9 @@ export default function ShellV3(): ReactElement {
             const entry = currentPanelEntry()
             if (useUiV3.getState().route.name !== 'chat' || !entry.open || !entry.active) return
             event.preventDefault()
-            useRightPanel.getState().close(entry.active)
+            const page = panelSubTabsOf(useRightPanel.getState().key, entry.active)
+            if (page?.active) page.actions.close(page.active)
+            else useRightPanel.getState().close(entry.active)
             return
           }
           case 'workspaceNewPanel': {
@@ -711,12 +721,14 @@ export default function ShellV3(): ReactElement {
             {route.name === 'chat' ? (
               <div className="v3-chat" ref={chatRef} data-single={singlePane ? '1' : undefined} data-sessionbar={sessionBarPresence.present ? '1' : undefined} data-bar-reserve={sessionBarPresence.present && !sessionBarPresence.closing ? '1' : undefined} style={{ '--size-tiles': `${shownTilesWidth}px`, '--size-chat-min': `${MESSAGE_MIN_WIDTH}px` } as CSSProperties}>
                 <ConnBanner />
-                <SideBySide split={split} narrow={splitParked} maxColumns={splitFit} />
+                <PanelErrorBoundary name="chat"><SideBySide split={split} narrow={splitParked} maxColumns={splitFit} /></PanelErrorBoundary>
                 {sessionBarPresence.present ? (
                   <aside className="v3-sessionbar" data-no-enter={sessionBarSkipEnter ? '' : undefined} data-closing={sessionBarPresence.closing ? '' : undefined} aria-label={lang === 'en-US' ? 'Session bar' : '会话栏'} data-testid="v3-sessionbar">
-                    <Suspense fallback={null}>
-                      <OverviewPane owner={owner} onOpenView={openOverviewView} />
-                    </Suspense>
+                    <PanelErrorBoundary name="sessionbar">
+                      <Suspense fallback={null}>
+                        <OverviewPane owner={owner} onOpenView={openOverviewView} />
+                      </Suspense>
+                    </PanelErrorBoundary>
                     <Splitter className="v3-tiles-resizer ui-splitter--gutter" title={railText(lang).resizeTiles} orientation="vertical" value={tilesAxis - shownTilesWidth} min={tilesAxis - tilesMaxShown} max={tilesAxis - TILES_WIDTH_MIN} step={TILES_WIDTH_STEP} aria-label={railText(lang).resizeTiles} data-testid="v3-tiles-resizer" onChange={(left) => resizeTiles(tilesAxis - left)} onReset={() => resizeTiles(TILES_WIDTH_DEFAULT)} />
                   </aside>
                 ) : null}
@@ -727,6 +739,7 @@ export default function ShellV3(): ReactElement {
           <div className="v3-dock-slot" ref={setDockBottomSlot} />
         </main>
         {route.name === 'chat' ? (
+          <PanelErrorBoundary name="panel">
           <RightPanelT3
             panelMotionMs={panelMotionMs}
             owner={owner.key ? owner : null}
@@ -740,6 +753,7 @@ export default function ShellV3(): ReactElement {
             onOpenTool={(kind) => void openWorkspaceTab(kind)}
             onRequestActivation={requestActivation}
           />
+          </PanelErrorBoundary>
         ) : null}
         <div className="v3-window-chrome" inert={drawerPresence.present}>
           <WindowControls panelOpen={panelOpen} onTogglePanel={route.name === 'chat' ? toggleWorkspace : undefined} />
@@ -763,6 +777,7 @@ export default function ShellV3(): ReactElement {
       <LiveAnnouncer />
       <WhatsNewDialog />
       <FeedbackDialog />
+      <CloseAskDialog />
       <FeedbackCoachmark suppressed={onboardingOpen} />
       <SettingsPanelV3 onShowOnboarding={() => setOnboardingOpen(true)} />
       {onboardingOpen ? (
@@ -783,6 +798,7 @@ export default function ShellV3(): ReactElement {
       <BrowserSiteAskDialog />
       <SessionWatchDialogs />
       <StopBackgroundDialog />
+      <PermissionAllConfirm />
       </TooltipProvider>
     </V3ErrorBoundary>
   )

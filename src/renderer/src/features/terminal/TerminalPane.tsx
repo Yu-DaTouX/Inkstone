@@ -3,7 +3,7 @@ import { Plus, RefreshCw, SquareTerminal } from '../../ui/icons'
 import { Badge, Button, EmptyState, KbdGroup, MiddleTruncate, Notice, PaneHeader, type BadgeTone } from '../../ui'
 import { Menu, MenuItem, MenuPopup, MenuSeparator } from '../../ui-coss/menu'
 import { ConfirmDialog } from '../../ui-coss/form-dialogs'
-import { PaneTitle, PaneTools, usePaneChrome } from '../workbench/pane-chrome'
+import { PaneTitle, PaneTools, usePaneChrome, usePaneSubTabs } from '../workbench/pane-chrome'
 import { useI18n, useT } from '../../i18n'
 import { resourceOwner } from '../../state/resource-owners'
 import { useStore } from '../../state/store'
@@ -455,6 +455,7 @@ export function TerminalPane({ owner, visible = true, only }: TerminalPaneProps)
       })
       setActive(pickActiveAfterClose(tabs.map((tab) => tab.key), key, active))
       if (onlyRef.current) dropTile()
+      else if (tabs.length <= 1 && paneChromeRef.current?.setSubTabs) paneChromeRef.current.close?.()
     },
     [active, tabs, dropTile]
   )
@@ -693,6 +694,8 @@ export function TerminalPane({ owner, visible = true, only }: TerminalPaneProps)
   const activeChild = activeTerminal && activeState?.phase === 'ready' && !activeState.status ? childProcs[activeTerminal] : undefined
   const badge = statusOf(activeState) ?? (typeof activeChild === 'string' ? { key: 'term.running' as const, tone: 'accent' as BadgeTone } : null)
   const chrome = usePaneChrome()
+  const paneChromeRef = useRef(chrome)
+  paneChromeRef.current = chrome
   const barTitle = <span className="term-pane-title" title={cwd || title}>{title || cwd || text.tabTitle}</span>
   const barActions = <TerminalViewMenu view={view} text={text} onChange={(patch) => terminalViewStore().update(patch)} />
   const barStatus = (
@@ -764,13 +767,30 @@ export function TerminalPane({ owner, visible = true, only }: TerminalPaneProps)
           detach(start, terminalTabSurface(id, label), label)
         }
       : undefined
+  const canAdd = canAddTerminalTab(tabs.length) && !inactive && !unavailable && !loadFailed
+  // 右栏里每个终端直接是一个右栏标签，面板里不再画第二排
+  usePaneSubTabs(
+    chrome && items.length && !inactive && !unavailable && !loadFailed
+      ? {
+          items: items.map((item) => ({ id: item.key, label: item.label, detail: item.detail || item.label, busy: item.busy || !!item.agent })),
+          active,
+          actions: {
+            select: selectTab,
+            close: closeTab,
+            ...(only ? {} : { closeOthers }),
+            ...(canAdd && !only ? { create: newTab } : {}),
+            ...(dragOut ? { dragOut } : {})
+          }
+        }
+      : null
+  )
   const strip =
-    tabs.length > 0 ? (
+    tabs.length > 0 && !chrome ? (
       <TerminalTabStrip
         tabs={items}
         active={active}
         bell={bell}
-        canAdd={canAddTerminalTab(tabs.length) && !inactive && !unavailable && !loadFailed}
+        canAdd={canAdd}
         inline={!!chrome}
         text={text}
         onSelect={selectTab}

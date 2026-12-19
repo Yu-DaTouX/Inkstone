@@ -10,6 +10,7 @@ export const REMOTE_CONTROL_COMPUTERS_CHANNEL = 'yan:remote-control:computers'
 export const REMOTE_CONTROL_SSH_STATUS_CHANNEL = 'yan:remote-control:sshStatus'
 export const REMOTE_CONTROL_SSH_OPEN_CHANNEL = 'yan:remote-control:sshOpen'
 export const REMOTE_CONTROL_SSH_INSTALL_CHANNEL = 'yan:remote-control:sshInstallClient'
+export const REMOTE_CONTROL_OPTIONAL_FEATURES_CHANNEL = 'yan:remote-control:optionalFeatures'
 export const REMOTE_CONTROL_FORGET_CHANNEL = 'yan:remote-control:forget'
 export const REMOTE_CONTROL_MAX_SOCKETS = 8
 export const REMOTE_CONTROL_TUNNEL_PATH = '/remote/v1/tunnel'
@@ -127,6 +128,8 @@ export interface RemoteDesktopBridge {
   openSsh(id: string): Promise<RemoteSshOpenResult>
   /** Windows：经一次管理员确认装 OpenSSH 客户端 */
   installSshClient(): Promise<RemoteSshClientInstallResult>
+  /** Windows：打开「设置 → 系统 → 可选功能」；旧版砚的面板没有 */
+  openOptionalFeatures?(): Promise<{ ok: boolean }>
   /** 解除配对：通知对方吊销，再从主程序里删掉 */
   forget(id: string): Promise<void>
 }
@@ -169,25 +172,37 @@ function remoteFirewallKind(host: string): 'tailscale' | 'radmin' | 'lan' {
   return 'lan'
 }
 
-/**
- * 给被控端生成一条 Windows 防火墙放行命令，只放行监听地址和端口、只接受对应虚拟网段的来源。
- * 砚不替用户执行：这一步要管理员权限，由用户自己复制到管理员终端里运行
- */
-export function remoteFirewallCommand(input: { host: string; port: number; kind?: 'tailscale' | 'radmin' | 'lan'; program?: string }): string | null {
+export interface RemoteFirewallRule {
+  name: string
+  host: string
+  port: number
+  /** netsh 和 New-NetFirewallRule 都认的来源写法：网段或 LocalSubnet */
+  remoteIp: string
+}
+
+/** 被控端的入站放行规则：只放行监听地址和端口、只接受对应虚拟网段的来源；只监听本机或地址不对时没有 */
+export function remoteFirewallRule(input: { host: string; port: number; kind?: 'tailscale' | 'radmin' | 'lan' }): RemoteFirewallRule | null {
   const host = input.host.trim()
   if (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || host.split('.').some((n) => Number(n) > 255)) return null
   if (host.startsWith('127.')) return null
   if (!Number.isInteger(input.port) || input.port < 1 || input.port > 65535) return null
-  if (input.program !== undefined && (!input.program || /["\r\n]/.test(input.program))) return null
   const kind = input.kind ?? remoteFirewallKind(host)
   const remoteIp = kind === 'tailscale' ? '100.64.0.0/10' : kind === 'radmin' ? '26.0.0.0/8' : 'LocalSubnet'
+  return { name: `Inkstone remote (${input.port})`, host, port: input.port, remoteIp }
+}
+
+/** 同一条规则写成 netsh 命令，给一键放行不成或想自己运行的人复制到管理员终端里 */
+export function remoteFirewallCommand(input: { host: string; port: number; kind?: 'tailscale' | 'radmin' | 'lan'; program?: string }): string | null {
+  const rule = remoteFirewallRule(input)
+  if (!rule) return null
+  if (input.program !== undefined && (!input.program || /["\r\n]/.test(input.program))) return null
   return [
     'netsh advfirewall firewall add rule',
-    `name="Inkstone remote (${input.port})"`,
+    `name="${rule.name}"`,
     'dir=in action=allow protocol=TCP',
-    `localip=${host}`,
-    `localport=${input.port}`,
-    `remoteip=${remoteIp}`,
+    `localip=${rule.host}`,
+    `localport=${rule.port}`,
+    `remoteip=${rule.remoteIp}`,
     ...(input.program ? [`program="${input.program}"`] : [])
   ].join(' ')
 }

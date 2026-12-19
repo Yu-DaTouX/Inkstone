@@ -1,6 +1,7 @@
 import { resolve } from 'node:path'
 import { pick } from '../shared/ui-lang'
-import type { GitActionExpected } from '../shared/git-actions'
+import type { GitActionExpected, GitActionResult, GitPrepareDiscardRequest } from '../shared/git-actions'
+import { prepareDiscard } from './git-discard'
 import type { GitChangesOptions, GitChangesResult, GitDiffResult, GitRefOption, GitRepoState } from '../shared/git'
 import { findGitMarker, forgetRepo, gitRun, listRefs, readRepoSnapshot, readRepoState, readRepoStatusState, resolveRepo } from './git-service'
 import { listRemotes } from './git-actions'
@@ -12,6 +13,7 @@ export type GitReadRequest =
   | { op: 'refs'; cwd: string }
   | { op: 'changes'; cwd: string; options: GitChangesOptions }
   | { op: 'diff'; cwd: string; path: string; options: FileDiffOptions }
+  | { op: 'prepare-discard'; request: GitPrepareDiscardRequest }
   | { op: 'remotes'; cwd: string }
 
 export interface GitReadReplies {
@@ -19,6 +21,7 @@ export interface GitReadReplies {
   refs: { ok: boolean; refs: GitRefOption[]; busyBranches: string[]; error?: string }
   changes: GitChangesResult
   diff: GitDiffResult
+  'prepare-discard': GitActionResult
   remotes: string[]
 }
 
@@ -92,6 +95,9 @@ const handlers: GitReadHandlers = {
   },
   diff({ cwd, path, options }, authorize) {
     return readFileDiff(cwd, path, authorize, options)
+  },
+  'prepare-discard'({ request }) {
+    return prepareDiscard(request)
   },
   async remotes({ cwd }) {
     const repo = await resolveRepo(cwd)

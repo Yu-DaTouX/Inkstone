@@ -16,7 +16,7 @@ export function createCheckpointsSlice({ set, get }: SliceContext): CheckpointsS
     } catch {
     }
   },
-  openRewind: (recordId, preview) => set({ rewind: { recordId, preview } }),
+  openRewind: (target) => set({ rewind: target }),
   closeRewind: () => set({ rewind: null }),
   }
 }

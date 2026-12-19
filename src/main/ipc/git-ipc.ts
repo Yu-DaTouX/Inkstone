@@ -128,6 +128,18 @@ export function registerGitIpc(ipc: IpcRegistrar, deps: GitIpcDeps): void {
       case 'unstage':
         action = { ...base, kind, paths }
         break
+      case 'prepare-discard':
+      case 'discard': {
+        const root = typeof raw.root === 'string' ? raw.root : ''
+        if (!root || !(await authorizeReadCwd(root)).ok) {
+          return { ok: false, failure: { code: 'path-rejected', message: pick('仓库超出授权范围', 'Repository is outside the authorized scope'), retrySafe: false } }
+        }
+        if (kind === 'prepare-discard') {
+          return runGitRead({ op: kind, request: { ...base, kind, root, paths } }, authorizeReadCwd)
+        }
+        action = { ...base, kind, root, paths, confirmation: typeof raw.confirmation === 'string' ? raw.confirmation : '' }
+        break
+      }
       case 'stage-all':
       case 'unstage-all':
         action = { ...base, kind }

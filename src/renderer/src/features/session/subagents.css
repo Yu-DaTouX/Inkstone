@@ -25,13 +25,14 @@
   .v3-sa-badges { display: inline-flex; flex: none; gap: var(--s-4); }
   .v3-sa-sub .ui-badge { padding-block: 0; line-height: calc(var(--t-footnote-lh) - 2px); }
   .v3-sa-model, .v3-sa-usage { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .v3-sa-model { grid-column: model; display: inline-flex; max-width: 18em; }
+  .v3-sa-model { grid-column: model; display: inline-flex; gap: var(--s-4); max-width: 18em; }
   .v3-sa-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .v3-sa-model-tail { flex: none; }
   .v3-sa-usage { grid-column: usage; max-width: 13em; }
   /* subgrid 的 auto 列取各行最宽值，一位变两位会整列变宽挤动左侧，固定最小宽度 */
   .v3-sa-time { grid-column: time; justify-self: end; min-width: 7.5ch; text-align: end; white-space: nowrap; }
-  .v3-sa-usage .ctx-gauge-text { display: inline-block; min-width: 4.5ch; text-align: end; font-variant-numeric: tabular-nums; }
+  /* 留宽防列宽跳动，但数字贴着圆环左对齐，空位留在右侧 */
+  .v3-sa-usage .ctx-gauge-text { display: inline-block; min-width: 4.5ch; text-align: start; font-variant-numeric: tabular-nums; }
   .v3-sa-row .v3-chev { grid-column: chev; }
   .v3-sa-more { grid-column: title / end; justify-self: start; }
   .v3-sa-totals { grid-column: title / end; min-width: 0; margin: 0; padding: var(--s-4) 0 var(--s-2); overflow-wrap: anywhere; font-size: var(--t-footnote); line-height: var(--t-footnote-lh); font-variant-numeric: tabular-nums; }

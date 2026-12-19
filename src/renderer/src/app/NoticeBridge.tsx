@@ -1,11 +1,13 @@
 import { useEffect, useRef } from 'react'
 import { subagentQuotaAttentionProviders, type SubagentRun } from '../../../shared/subagent-run'
+import { updateChangedText } from '../../../shared/app-update'
 import { toastHeadline } from '../../../shared/toast-text'
 import { pick } from '../../../shared/ui-lang'
 import { useT, type TFunc } from '../i18n'
 import { useStore, type Notice } from '../state/store'
 import { showToast, showToastDetails, toastQueue, ToastRegion, type ToastContent, type ToastSource } from '../ui'
 import { boxesOverlap } from '../ui/toast-layout'
+import { manualUpdateStatus } from '../features/update/update-watch'
 import { useUiV3 } from '../state/ui-v3'
 
 const NATIVE_GUARD_TOKEN = 'toast-region'
@@ -81,11 +83,34 @@ function noticeSource(notice: Notice, t: TFunc): ToastSource | undefined {
 
 function noticeTitle(notice: Notice, t: TFunc): string {
   if (notice.action === 'search-api-hint') return t('search.apiHint')
-  if (notice.action === 'app-update') return notice.text ? t('update.notice', { v: notice.text }) : t('update.available')
+  if (notice.action === 'app-update') return !notice.text ? t('update.available') : notice.actionValue === 'downloaded' ? t('update.noticeDownloaded', { v: notice.text }) : t('update.notice', { v: notice.text })
   return toastHeadline(notice.text)
 }
 
+function updateAction(phase: string | undefined, version: string, t: TFunc): ToastContent['action'] {
+  const fail = (error?: string): void => { if (error) useStore.getState().notify('error', error) }
+  if (!version) return undefined
+  const onError = (error: unknown): void => fail(error instanceof Error ? error.message : String(error))
+  if (phase === 'downloaded') return { label: t('update.restartNow'), onAction: () => {
+    void window.yan.appUpdate.install(version).then((result) => { if (!result.ok) fail(result.error) }).catch(onError)
+  } }
+  if (phase === 'available') return { label: t('update.download'), onAction: () => {
+    void window.yan.appUpdate.download(version).then((status) => {
+      if (status.latest !== version) fail(updateChangedText())
+      else if (status.phase === 'error') fail(status.error)
+    }).catch(onError)
+  } }
+  if (phase === 'manual') return { label: t('update.getPortable'), onAction: () => {
+    void manualUpdateStatus(version).then(async (status) => {
+      if (status.downloadUrl) await window.yan.browser.openExternal(status.downloadUrl)
+      else await useStore.getState().openBrowser(status.releaseUrl)
+    }).catch(onError)
+  } }
+  return undefined
+}
+
 function noticeAction(notice: Notice, t: TFunc): ToastContent['action'] {
+  if (notice.action === 'app-update') return updateAction(notice.actionValue, notice.text, t)
   if (notice.action === 'copy-share-link' && notice.actionValue) {
     const url = notice.actionValue
     return { label: t('state.native.copyShareLink'), onAction: () => {
@@ -167,14 +192,18 @@ export function NoticeBridge() {
   const t = useT()
   const notices = useStore((state) => state.notices)
   const forwarded = useRef(new Set<string>())
+  const updateToast = useRef<string | undefined>(undefined)
   useToastNativeViewGuard()
   useSubagentQuotaToasts()
   useEffect(() => {
     for (const notice of notices) {
-      if (forwarded.current.has(notice.id)) continue
-      forwarded.current.add(notice.id)
+      const update = notice.action === 'app-update'
+      const key = update ? `${notice.id}:${notice.actionValue}:${notice.text}` : notice.id
+      if (forwarded.current.has(key)) continue
+      forwarded.current.add(key)
+      if (update && updateToast.current) toastQueue.close(updateToast.current)
       const title = noticeTitle(notice, t)
-      showToast(title, {
+      const toast = showToast(title, {
         tone: notice.type === 'error' ? 'danger' : notice.type,
         description: notice.action === 'pwsh-install' ? t('notice.pwshRecommendation') : undefined,
         action: noticeAction(notice, t),
@@ -182,6 +211,7 @@ export function NoticeBridge() {
         source: noticeSource(notice, t),
         timeout: notice.action ? undefined : notice.type === 'error' || notice.type === 'warning' ? 10000 : undefined
       })
+      if (update) updateToast.current = toast
       useStore.getState().dismissNotice(notice.id)
     }
     if (forwarded.current.size > 256) {

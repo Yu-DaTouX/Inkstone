@@ -20,7 +20,10 @@ const OFFICIAL_ENDPOINTS: Readonly<Record<string, OfficialQuotaEndpoint>> = {
   openrouter: { hosts: ['openrouter.ai'], nativeDefaultBaseUrl: 'https://openrouter.ai/api/v1' },
   openai: { hosts: ['api.openai.com'], nativeDefaultBaseUrl: 'https://api.openai.com/v1' },
   opencode: { hosts: ['opencode.ai'], nativeDefaultBaseUrl: 'https://opencode.ai/zen/v1' },
-  'opencode-go': { hosts: ['opencode.ai'], nativeDefaultBaseUrl: 'https://opencode.ai/zen/go/v1' }
+  'opencode-go': { hosts: ['opencode.ai'], nativeDefaultBaseUrl: 'https://opencode.ai/zen/go/v1' },
+  'moonshotai-cn': { hosts: ['api.moonshot.cn'], nativeDefaultBaseUrl: 'https://api.moonshot.cn/v1' },
+  moonshotai: { hosts: ['api.moonshot.ai'], nativeDefaultBaseUrl: 'https://api.moonshot.ai/v1' },
+  'vercel-ai-gateway': { hosts: ['ai-gateway.vercel.sh'], nativeDefaultBaseUrl: 'https://ai-gateway.vercel.sh/v1' }
 }
 
 const NATIVE_ENV_NAMES: Readonly<Record<string, string>> = {
@@ -29,7 +32,8 @@ const NATIVE_ENV_NAMES: Readonly<Record<string, string>> = {
   openrouter: 'OPENROUTER_API_KEY',
   openai: 'OPENAI_API_KEY',
   opencode: 'OPENCODE_API_KEY',
-  'opencode-go': 'OPENCODE_API_KEY'
+  'opencode-go': 'OPENCODE_API_KEY',
+  'vercel-ai-gateway': 'AI_GATEWAY_API_KEY'
 }
 
 const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/

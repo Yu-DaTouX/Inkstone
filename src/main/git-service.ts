@@ -258,14 +258,14 @@ function hashId(input: string): string {
 export async function resolveRepo(cwd: string, strict = false): Promise<RepoIdentity | null> {
   const dir = resolve(cwd)
   const cached = repoCache.get(dir)
-  if (cached && Date.now() - cached.at < REPO_TTL) {
+  if (!strict && cached && Date.now() - cached.at < REPO_TTL) {
     if (cached.value) {
       const mtime = await stat(cached.value.gitDir).then(
         (s) => s.mtimeMs,
         () => -1
       )
       if (mtime === cached.gitDirMtime) return cached.value
-    } else if (!strict && (cached.marker !== false || !(await findGitMarker(dir)))) {
+    } else if (cached.marker !== false || !(await findGitMarker(dir))) {
       return null
     }
   }
@@ -352,12 +352,12 @@ export async function repoFilterGuard(root: string): Promise<Record<string, stri
   return env
 }
 
-async function readStatusSnapshot(root: string, timeout?: number): Promise<StatusSnapshot> {
+async function readStatusSnapshot(root: string, timeout?: number, strict = false): Promise<StatusSnapshot> {
   const env = await repoFilterGuard(root)
   const res = await gitRun(root, STATUS_ARGS, { allowFailure: true, env, timeout })
-  if (res.ok || res.stdout) return { status: parseStatusV2(res.stdout), stdout: res.stdout }
+  if (res.ok || (!strict && res.stdout)) return { status: parseStatusV2(res.stdout), stdout: res.stdout }
   const fallback = await gitRun(root, STATUS_FALLBACK_ARGS, { allowFailure: true, env, timeout })
-  if (!fallback.ok && !fallback.stdout) {
+  if (!fallback.ok && (strict || !fallback.stdout)) {
     throw new Error(res.error ?? fallback.error ?? pick('git status 失败', 'git status failed'))
   }
   return { status: parseStatusV2(fallback.stdout), stdout: fallback.stdout }
@@ -440,21 +440,9 @@ const snapshotsInFlight = new Map<string, Promise<{ repo: GitRepoState; expected
 export function readRepoSnapshot(repo: RepoIdentity): Promise<{ repo: GitRepoState; expected: GitActionExpected }> {
   const running = snapshotsInFlight.get(repo.root)
   if (running) return running
-  const task = (async () => {
-    const [headRes, indexRes, snapshot] = await Promise.all([
-      gitRun(repo.root, ['rev-parse', '--verify', '--quiet', 'HEAD'], { allowFailure: true, timeout: 8000 }),
-      gitRun(repo.root, ['ls-files', '-s', '-z'], { allowFailure: true }),
-      readStatusSnapshot(repo.root)
-    ])
-    return {
-      repo: repoStateFrom(repo, snapshot.status, null),
-      expected: {
-        head: headRes.ok ? headRes.stdout.trim() || null : null,
-        indexDigest: digestOf([indexRes.stdout]),
-        statusDigest: digestOf([snapshot.stdout])
-      }
-    }
-  })().finally(() => snapshotsInFlight.delete(repo.root))
+  const task = readExpectedSnapshot(repo.root)
+    .then(({ expected, status }) => ({ repo: repoStateFrom(repo, status, null), expected }))
+    .finally(() => snapshotsInFlight.delete(repo.root))
   snapshotsInFlight.set(repo.root, task)
   return task
 }
@@ -509,18 +497,33 @@ function repoStateFrom(repo: RepoIdentity, status: GitStatusParse, refs: RefList
   }
 }
 
-export async function readExpected(root: string): Promise<GitActionExpected> {
+interface ExpectedSnapshot {
+  expected: GitActionExpected
+  status: GitStatusParse
+}
+
+async function readExpectedSnapshot(root: string, strict = false): Promise<ExpectedSnapshot> {
   const [headRes, indexRes, snapshot] = await Promise.all([
     gitRun(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], { allowFailure: true, timeout: 8000 }),
-    gitRun(root, ['ls-files', '-s', '-z'], { allowFailure: true }),
-    readStatusSnapshot(root)
+    gitRun(root, ['ls-files', '-s', '-z'], { allowFailure: !strict }),
+    readStatusSnapshot(root, undefined, strict)
   ])
   const head = headRes.ok ? headRes.stdout.trim() || null : null
-  return {
-    head,
-    indexDigest: digestOf([indexRes.stdout]),
-    statusDigest: digestOf([snapshot.stdout])
+  const { status } = snapshot
+  if (strict && (head !== status.head || (head ? !/^[0-9a-f]{40,64}$/.test(head) : !status.unborn || headRes.timedOut))) {
+    throw new Error(pick('无法确认当前提交', 'Cannot verify the current commit'))
   }
+  return {
+    expected: { head, indexDigest: digestOf([indexRes.stdout]), statusDigest: digestOf([snapshot.stdout]) },
+    status
+  }
+}
+
+export function readExpected(root: string): Promise<GitActionExpected>
+export function readExpected(root: string, options: { strict: true; withStatus: true }): Promise<ExpectedSnapshot>
+export async function readExpected(root: string, options?: { strict: true; withStatus: true }): Promise<GitActionExpected | ExpectedSnapshot> {
+  const snapshot = await readExpectedSnapshot(root, options?.strict)
+  return options?.withStatus ? snapshot : snapshot.expected
 }
 
 export function refLooksSafe(ref: string): boolean {

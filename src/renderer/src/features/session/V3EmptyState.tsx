@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type JSX } from 'react'
-import { ChevronDown, Folder, GitBranch } from '../../ui/icons'
+import { ChevronDown, Eye, Folder, GitBranch } from '../../ui/icons'
 import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
 import { useRunsV3 } from '../../state/runs-v3'
@@ -22,6 +22,9 @@ import { knownRepo, rememberRepo } from '../workbench/repo-memory'
 import { asciiBackgroundEnabled } from '../ambient/ascii-field-model'
 import { homeBackgroundMode, useHomeBackground } from '../ambient/home-background'
 import { useTweenedNumber } from '../settings/root/use-tweened-number'
+import { useSessionWatch } from '../../state/session-watch'
+import { watchText } from '../watch/watch-text'
+import { HomeExamples } from './HomeExamples'
 import './v3-empty-state.css'
 
 const RECENT_DAYS = 14
@@ -159,6 +162,7 @@ function ProjectRow({ text, fresh, home, pickerOpen, setPickerOpen }: ProjectRow
   }, [refreshBranch])
   const { current, name } = home
   const t = useT()
+  const { lang } = useI18n()
 
   const start = async (project: ProjectRecord): Promise<void> => {
     if (busy || project.id === current?.id) return
@@ -216,6 +220,17 @@ function ProjectRow({ text, fresh, home, pickerOpen, setPickerOpen }: ProjectRow
       ) : null}
       {branch && home.cwd ? <BranchPicker cwd={home.cwd} triggerRef={branchRef} isOpen={branchOpen} onOpenChange={setBranchOpen} onChanged={refreshBranch} /> : null}
       <WorktreeToggle />
+      <Button
+        variant="ghost"
+        size="sm"
+        className="v3-home-join"
+        icon={<Eye size={14} aria-hidden />}
+        title={watchText(lang).homeJoinTip}
+        onPress={() => useSessionWatch.getState().openJoin()}
+        data-testid="v3-home-join-watch"
+      >
+        {watchText(lang).homeJoin}
+      </Button>
       <NewSessionPicker open={pickerOpen} onOpenChange={setPickerOpen} onProject={(project) => void start(project)} />
     </div>
   )
@@ -226,10 +241,11 @@ interface HomeTitleProps {
   name: string
   bars: boolean
   fresh: boolean
+  showUsage: boolean
   onPickProject: () => void
 }
 
-function HomeTitle({ text, name, bars, fresh, onPickProject }: HomeTitleProps): JSX.Element {
+function HomeTitle({ text, name, bars, fresh, showUsage, onPickProject }: HomeTitleProps): JSX.Element {
   const stats = useUsageStats('all')
   const recent = stats?.heat.slice(-RECENT_DAYS) ?? []
   const values = Array.from({ length: RECENT_DAYS }, (_, i) => recent[i - (RECENT_DAYS - recent.length)]?.tokens ?? 0)
@@ -250,13 +266,13 @@ function HomeTitle({ text, name, bars, fresh, onPickProject }: HomeTitleProps): 
           text.titleBare
         )}
       </h1>
-      <BareButton className="v3-home-usage" aria-label={text.usage} onPress={() => useUiV3.getState().navigate({ name: 'usage' })} data-testid="usage-strip">
+      {showUsage ? <BareButton className="v3-home-usage" aria-label={text.usage} onPress={() => useUiV3.getState().navigate({ name: 'usage' })} data-testid="usage-strip">
         {bars ? <MiniBars className="v3-home-usage-bars" values={values} slots={RECENT_DAYS} stretch /> : null}
         <span className="v3-home-usage-label" title={stats ? text.meta(stats.sessions.toLocaleString(), String(stats.activeDays)) : undefined}>
           <span className="v3-home-usage-num">{stats ? compactNumber(Math.round(fresh ? tweened : total)) : '—'}</span>
           {` · ${text.recentTokens}`}
         </span>
-      </BareButton>
+      </BareButton> : null}
     </section>
   )
 }
@@ -268,6 +284,7 @@ export function V3EmptyState(): JSX.Element {
   const waiting = WAITING_TEXT[lang === 'en-US' ? 'en-US' : 'zh-CN']
   const runs = useRunsV3((s) => s.runs)
   const sessions = useStore((s) => s.sessions)
+  const neverUsed = sessions.length === 0
   const titles = useStore((s) => s.titles)
   const manualTitles = useStore((s) => s.manualTitles)
   const settings = useStore((s) => s.settings)
@@ -322,8 +339,9 @@ export function V3EmptyState(): JSX.Element {
     <div className="v3-empty v3-empty-page" data-testid="v3-empty" data-dropping={dropping || undefined} data-bundle-drop onDragEnterCapture={onDragOver} onDragOverCapture={onDragOver} onDragLeaveCapture={onDragLeave} onDropCapture={onDrop}>
       {dropping ? <div className="v3-empty-drop" role="status" data-testid="v3-empty-drop">{home.dropImport}</div> : null}
       <div className="v3-home-gap" data-edge="top" aria-hidden="true" />
-      <HomeTitle text={home} name={project.name} bars={!landscape} fresh={fresh} onPickProject={() => setPickerOpen(true)} />
+      <HomeTitle text={home} name={project.name} bars={!landscape} fresh={fresh} showUsage={!neverUsed} onPickProject={() => setPickerOpen(true)} />
       <div className="v3-home-gap" aria-hidden="true" />
+      {neverUsed ? <HomeExamples lang={lang === 'en-US' ? 'en-US' : 'zh-CN'} fresh={fresh} /> : null}
       {awaiting.length > 0 ? (
         <section className="v3-empty-waiting" data-landscape-floor="" aria-label={waiting.waiting} data-testid="v3-empty-waiting">
           <h2 className="v3-empty-waiting-head">{waiting.waiting}</h2>

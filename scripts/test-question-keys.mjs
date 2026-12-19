@@ -10,7 +10,7 @@ const bundled = await bundleTest({
   stdin: { contents: `export * from ${JSON.stringify(source.replace(/\\/g, '/'))}\n`, resolveDir: root, loader: 'ts' },
   write: false
 })
-const { claimDigitKeys, digitChoiceIndex } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`)
+const { claimDigitKeys, digitChoiceIndex, optionClickAnswer, repeatedOptionKey } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`)
 
 const plain = { closest: () => null, isContentEditable: false }
 const field = { closest: (sel) => (sel.includes('input') ? {} : null), isContentEditable: false }
@@ -30,10 +30,21 @@ assert.equal(digitChoiceIndex(ev('1', { isComposing: true }), 3), null, '输入�
 assert.equal(digitChoiceIndex(ev('1', { defaultPrevented: true }), 3), null, '已被处理的事件忽略')
 assert.equal(digitChoiceIndex(ev('1', { target: null }), 3), 0, '无目标时可用')
 
+const question = { options: ['yes', 'no'] }
+assert.deepEqual(optionClickAnswer(question, 0, 1), { value: 'yes' }, '普通选项仍只传回复文本')
+const native = { ...question, nativeConfirmation: 'inline' }
+assert.deepEqual(optionClickAnswer(native, 0, 0), { confirmed: true }, '原生确认首项仍然是同意')
+assert.deepEqual(optionClickAnswer(native, 1, 1), { confirmed: false }, '原生确认其他项仍然是取消')
+
 const a = claimDigitKeys()
 const b = claimDigitKeys()
 assert.equal(b.owns(), true, '后挂载的卡拥有数字键')
 assert.equal(a.owns(), false, '先挂载的卡让出')
+assert.equal(digitChoiceIndex(ev('1', { repeat: true }), 2), null, '新卡不响应上一张卡按住的数字键')
+for (const key of ['Enter', ' ']) {
+  assert.equal(repeatedOptionKey(ev(key, { repeat: true })), true, '阻止长按激活新卡上的原生按钮')
+  assert.equal(repeatedOptionKey(ev(key, { repeat: false })), false, '仍允许重新按键激活焦点按钮')
+}
 b.release()
 assert.equal(a.owns(), true, '后者卸载后交还')
 a.release()

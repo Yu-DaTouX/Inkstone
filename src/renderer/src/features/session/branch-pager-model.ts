@@ -35,7 +35,7 @@ export async function loadPagerTree(
 ): Promise<BranchPagerTreeLoad> {
   try {
     const result = await transport({ action: 'tree', expectedSessionId })
-    if (!result || !result.ok) return { ok: false, error: result?.error || fallbackError }
+    if (!result?.ok || result.cancelled) return { ok: false, error: result?.error || fallbackError }
     const { tree, leafId } = parseTreePayload(result)
     return { ok: true, tree, leafId }
   } catch (error) {
@@ -47,11 +47,14 @@ export async function navigatePagerBranch(
   transport: BranchPagerRequest,
   expectedSessionId: string,
   entryId: string,
-  fallbackError: string
+  fallbackError: string,
+  expectedLeafId: string | null = entryId
 ): Promise<BranchPagerActionResult> {
   try {
     const result = await transport({ action: 'navigate', expectedSessionId, entryId })
-    if (!result || !result.ok) return { ok: false, error: result?.error || fallbackError }
+    if (!result?.ok || result.cancelled || result.leafId !== expectedLeafId) {
+      return { ok: false, error: result?.error || fallbackError }
+    }
     return { ok: true }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }

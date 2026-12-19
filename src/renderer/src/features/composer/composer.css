@@ -791,7 +791,7 @@
 
 @layer features {
   .composer-v3 {
-    --chat-content-max-width: var(--size-chat, 46rem);
+    --chat-content-max-width: calc(var(--size-chat, 46rem) + 2 * var(--composer-bleed, 0px));
   }
 
   .composer-v3 .composer-text {
@@ -1083,7 +1083,7 @@
   }
 
   .composer-v3 {
-    --chat-content-max-width: var(--size-chat, 46rem);
+    --chat-content-max-width: calc(var(--size-chat, 46rem) + 2 * var(--composer-bleed, 0px));
   }
 
   .composer-v3 .composer-text {

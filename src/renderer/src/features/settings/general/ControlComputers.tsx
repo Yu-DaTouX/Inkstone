@@ -6,6 +6,7 @@ import { subscribePush } from '../../../state/push-subscription'
 import { remoteSurface, useRightPanel } from '../../../state/right-panel'
 import { Badge, Button, Input, SettingsAlert, SettingsCard, SettingsEmpty, SettingsLine } from '../coss/kit'
 import { useConfirm } from '../capabilities/confirm'
+import { LearnMore } from './LearnMore'
 
 export function openRemoteComputer(computer: Pick<RemoteComputerView, 'id' | 'computerName'>): void {
   useRightPanel.getState().open(remoteSurface(computer.id, computer.computerName))
@@ -96,7 +97,7 @@ export function ControlComputers(): ReactElement {
   }
 
   return (
-    <SettingsCard title={t('devices.control')} description={t('devices.controlDesc')} settingId="devices-control">
+    <SettingsCard title={t('devices.control')} description={<>{t('devices.controlDesc')}<LearnMore testId="v3-devices-control-more">{t('devices.controlDescMore')}</LearnMore></>} settingId="devices-control">
       <SettingsLine
         settingId="devices-control-pair"
         label={t('devices.controlPair')}

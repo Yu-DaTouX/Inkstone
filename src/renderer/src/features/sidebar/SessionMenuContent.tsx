@@ -11,7 +11,7 @@ import { effectiveView, TRANSCRIPT_VIEWS, type TranscriptView } from '../session
 import { transcriptViewText } from '../session/transcript-view-text'
 import type { MenuKey, SessionMenuProps } from './SessionMenu'
 
-export function SessionMenuContent({ item, anchor, pointAnchor, isCurrent, onOpenChange, onAction }: SessionMenuProps & { onAction: (key: MenuKey) => void }): JSX.Element {
+export function SessionMenuContent({ item, anchor, pointAnchor, onOpenChange, onAction }: SessionMenuProps & { onAction: (key: MenuKey) => void }): JSX.Element {
   const t = useT()
   const { lang } = useI18n()
   const text = v3Text(lang)
@@ -127,8 +127,6 @@ export function SessionMenuContent({ item, anchor, pointAnchor, isCurrent, onOpe
         id="delete"
         tone="danger"
         icon={<Trash2 size={14} />}
-        disabled={isCurrent}
-        disabledReason={isCurrent ? t('rail.cantDeleteCurrent') : undefined}
         onClick={() => act('delete')}
       >
         {t('rail.delete')}

@@ -8,13 +8,14 @@ import { composerStoreActions } from '../../lib/composer-store-send'
 import { submitComposerInput } from '../../lib/composer-submit'
 import { attachmentsAfterSubmit, runLocalCommandGuarded } from '../../lib/v3-submit-ownership'
 import { holdsSendDuringCompaction, roundRunningOf, viewRunnerRunning } from '../../features/composer/composer-keys'
-import { composerLocalCommand } from '../../features/composer/composer-layout'
+import { composerLocalCommand, hasPrivateShellPrefix } from '../../features/composer/composer-layout'
 import { hasComposerText } from '../../features/composer/composer-text'
 import { fileReferencePath } from '../../features/composer/file-refs'
 import { imageRefPrefix, withImageLegend } from '../../features/composer/image-refs'
 import { loadDraft, saveDraft } from '../../features/composer/draft-store'
 import { materializeWorktreeIntent, setWorktreeIntent, type WorktreeOutcome } from '../../features/composer/worktree-intent'
 import { answerComposerForm, composerQuestion, setComposerTextPort } from '../../features/session/question-composer'
+import { useNoUsableModel } from './composer-no-model'
 
 export type ComposerSubmitMode = 'steer' | 'followUp'
 
@@ -72,6 +73,7 @@ export function useComposerSubmitAdapter(ports: ComposerSubmitPorts): ComposerSu
   const attachmentCount = useStore((s) => s.attachments.length)
   const hasImages = useStore((s) => s.attachments.some((attachment) => attachment.kind !== 'file'))
   const send = useStore((s) => s.send)
+  const noModel = useNoUsableModel()
 
   const restoreAttachments = useCallback((saved: Attachment[]): void => {
     useStore.setState((state) => ({
@@ -82,10 +84,15 @@ export function useComposerSubmitAdapter(ports: ComposerSubmitPorts): ComposerSu
     }))
   }, [])
 
-  const runCommandPath = useCallback(async (): Promise<void> => {
+  const runCommandPath = useCallback(async (text: string): Promise<void> => {
     const state = useStore.getState()
+    // 激活会话期间用户可能已修改草稿，不能把新内容当成刚提交的命令执行或发送。
+    if (portsRef.current.value !== text) {
+      state.notify('info', t('composer.localCommandBlocked'))
+      return
+    }
     await submitComposerInput({
-      text: portsRef.current.value,
+      text,
       attachments: state.attachments,
       commands: state.commands,
       models: state.models,
@@ -115,7 +122,7 @@ export function useComposerSubmitAdapter(ports: ComposerSubmitPorts): ComposerSu
       const raw = value.trim()
       const attachments = useStore.getState().attachments
       if (!raw && attachments.length === 0) return
-      if (antigravityNoImage && attachments.some((attachment) => attachment.kind !== 'file')) return
+      if (antigravityNoImage && !hasPrivateShellPrefix(value) && attachments.some((attachment) => attachment.kind !== 'file')) return
       if (submittingRef.current) return
       submittingRef.current = true
       setBusy(true)
@@ -126,9 +133,13 @@ export function useComposerSubmitAdapter(ports: ComposerSubmitPorts): ComposerSu
           await runLocalCommandGuarded({
             raw: value,
             ensureActivated: () => useStore.getState().ensureActivated(),
-            run: runCommandPath,
+            run: () => runCommandPath(value),
             notifyBlocked: () => useStore.getState().notify('error', t('composer.localCommandBlocked'))
           })
+          return
+        }
+        if (noModel) {
+          useStore.getState().notify('info', t('composer.noModel'))
           return
         }
         const sentIds = attachments.map((a) => a.id)
@@ -230,19 +241,25 @@ export function useComposerSubmitAdapter(ports: ComposerSubmitPorts): ComposerSu
         setBusy(false)
       }
     },
-    [t, lang, antigravityNoImage, roundRunning, hasImages, runCommandPath, send]
+    [t, lang, antigravityNoImage, noModel, roundRunning, hasImages, runCommandPath, send]
   )
 
   const interrupt = useCallback((): void => {
     void useStore.getState().abort()
   }, [])
 
+  const modelDisabledReason = noModel
+    ? t('composer.noModel')
+    : antigravityNoImage && hasImages
+      ? lang === 'en-US' ? 'Remove images to send with Antigravity' : '移除图片后可用 Antigravity 发送'
+      : null
+
   return {
     isRunning: roundRunning,
     canInterrupt: roundRunning,
     isSendBusy: busy,
     hasSendableContent: hasComposerText(ports.value) || attachmentCount > 0,
-    sendDisabledReason: antigravityNoImage && hasImages ? lang === 'en-US' ? 'Remove images to send with Antigravity' : '移除图片后可用 Antigravity 发送' : null,
+    sendDisabledReason: hasPrivateShellPrefix(ports.value) ? null : modelDisabledReason,
     submit,
     interrupt
   }

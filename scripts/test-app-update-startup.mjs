@@ -113,7 +113,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok((await prefsWhen((prefs) => prefs.installTried?.notified === true)).installTried?.notified === true, '停止后只提示一次')
     const quitPrepared = await stalled.control.prepareInstallOnQuit()
     ok(!quitPrepared.install, '停止后普通退出也不再自动运行安装器')
-    ok((await stalled.call('status')).phase === 'downloaded', '停止后仍可在设置里手动点安装')
+    const stalledStatus = await stalled.call('status')
+    ok(stalledStatus.phase === 'downloaded' && !stalledStatus.scheduled && stalledStatus.installStalled, '停止后不显示预约，仍可在设置里手动点安装')
 
     exits.splice(0, exits.length, 'startup')
     model.installs = []
@@ -138,7 +139,9 @@ await runSuite(import.meta.url, async (ok, compile) => {
     await wait(20)
     ok(exits.length === 1 && model.installs.length === 0, '启动备份期间关闭自动更新，备份完成后不请求安装退出')
 
-    await handlers.get('yan:update:automatic')(true)
+    const reenabled = await handlers.get('yan:update:automatic')(true)
+    ok(!reenabled.scheduled && !(await control.prepareInstallOnQuit()).install, '启动备份期间取消的自动预约不会被重新打开开关恢复')
+    await handlers.get('yan:update:installLater')('0.3.4', true)
     finishBackup = undefined
     const preparing = control.prepareInstallOnQuit()
     if (!finishBackup) throw Error('quit backup did not begin')
@@ -148,6 +151,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(!prepared.install && prepared.reason === 'disabled', '退出备份期间关闭自动更新，不授权退出安装')
 
     await handlers.get('yan:update:automatic')(true)
+    await handlers.get('yan:update:installLater')('0.3.4', true)
     const preparingAgain = control.prepareInstallOnQuit()
     finishBackup({ file: 'b.zip' })
     ok((await preparingAgain).install, '自动退出安装已完成预检')
@@ -158,7 +162,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     model.release = { ...model.release, tag_name: 'v0.3.4' }
     model.installs = []
     const { call } = await launch()
-    await call('download')
+    await call('download', '0.3.4')
     ok(model.installs.length === 0, '关了自动更新时启动不安装')
 
     // A failed one-shot restart must not silently become an install on quit or on next start.
@@ -181,7 +185,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const onQuit = await launch()
     model.dialogResponses = [1]
     await onQuit.call('check')
-    await onQuit.call('download')
+    await onQuit.call('download', '0.3.4')
     await onQuit.call('automatic', false)
     const manualPrefs = JSON.parse(await readFile(prefsFile, 'utf8'))
     ok(!manualPrefs.approved && !manualPrefs.automatic && !model.dialogResponses.length, '关闭自动更新后手动选「退出时安装」不记成启动续装授权')

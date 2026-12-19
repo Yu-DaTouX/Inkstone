@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process'
 import { basename, dirname, join } from 'node:path'
 import { escapeRegExp } from '../shared/escape'
 import { pick } from '../shared/ui-lang'
-import { CREDENTIAL_VAULT_ERROR } from '../shared/credential-vault'
+import { CREDENTIAL_VAULT_ERROR, type PortablePasswordState } from '../shared/credential-vault'
 import { atomicWriteFile } from './atomic-write'
 import { PORTABLE_DATA_DIR, YAN_DIR } from './paths'
 import { CredentialLock } from './portable-credential-lock'
@@ -57,7 +57,7 @@ export interface CredentialVaultDeps {
   restrict?: (file: string) => Promise<void>
   io?: Partial<CredentialVaultIo>
   now?: () => number
-  // false：迁移时不留明文备份，改为写入前先解一遍核对（便携版密码锁用，免得 U 盘上留着明文副本）
+  // false：便携版密码锁不留明文备份；除非用户明确选择明文，否则必须加密、核对成功。
   plaintextBackups?: boolean
 }
 
@@ -294,9 +294,10 @@ type SealPlan = { seal: false } | { seal: true; keyId?: string }
 
 export function createCredentialVault(deps: CredentialVaultDeps): CredentialVault {
   const locked = lockedBy(new Map())
+  const portable = deps.plaintextBackups === false
   const held = new Map<string, string>()
   const io: CredentialVaultIo = {
-    atomicWrite: deps.io?.atomicWrite ?? ((file, content) => atomicWriteFile(file, content, { mode: 0o600, durable: true })),
+    atomicWrite: deps.io?.atomicWrite ?? ((file, content) => atomicWriteFile(file, content, { mode: 0o600, durable: true, strictReplace: portable })),
     createEmpty: deps.io?.createEmpty ?? createEmptyFile
   }
   let warnedUnavailable = false
@@ -381,7 +382,7 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
   const plan = async (file: string, plaintext: boolean, sealed: boolean): Promise<SealPlan> => {
     if (plaintext) return { seal: false }
     if (!(await deps.cipher.available())) {
-      if (!sealed && !warnedUnavailable) {
+      if (!portable && !sealed && !warnedUnavailable) {
         warnedUnavailable = true
         await deps.log(file, 'plaintext-fallback safeStorage is not available; credentials stay in plaintext')
       }
@@ -390,7 +391,7 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
     if (!deps.cipher.keyId) return { seal: true }
     const keyId = await deps.cipher.keyId()
     if (keyId) return { seal: true, keyId }
-    if (!sealed && !warnedKeyPending) {
+    if (!portable && !sealed && !warnedKeyPending) {
       warnedKeyPending = true
       await deps.log(file, 'plaintext-pending Local State on disk has no os_crypt.encrypted_key yet; credentials stay in plaintext until a later write or restart')
     }
@@ -452,9 +453,15 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
     let content = target.seal ? await encode(file, text, target.keyId) : null
     if (content === null && current !== null && isSealed(current) && !plaintext) await refuseDowngrade(file)
     const migrating = content !== null && current !== null && !isSealed(current)
-    if (migrating && content !== null && !(deps.plaintextBackups === false ? await verifies(file, content, text) : await backup(file))) content = null
+    if (migrating && content !== null && !(portable ? await verifies(file, content, text) : await backup(file))) content = null
+    // 首启时 plan 可能等到用户选择「先不设密码」才返回，须按此刻的选择决定能否写明文。
+    if (portable && content === null && !deps.plaintext()) {
+      await deps.log(file, `write-refused ${file} (portable encryption or verification failed)`)
+      throw new CredentialRewriteError(pick(`凭据加密或校验失败，未写入：${file}`, `Credential encryption or verification failed. File not written: ${file}`), file, [])
+    }
     await io.atomicWrite(file, content ?? text)
     if (content === null || !migrating) return
+    if (portable && (await readRaw(file)) !== content) throw new Error('portable credential read-back mismatch')
     await deps.log(file, `sealed ${file}`)
     for (const copy of await legacyCopiesOf(file)) await deps.log(file, `legacy-copy ${copy} (older copy that may hold plaintext credentials; left in place)`)
   }
@@ -479,7 +486,9 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
     }
     const plaintext = deps.plaintext() === true
     const target = await plan(file, plaintext, current !== null && isSealed(current))
-    const sameForm = current !== null && (isSealed(current) ? target.seal && existing?.keyId === target.keyId : !target.seal)
+    const sameForm = current !== null && (isSealed(current)
+      ? target.seal && existing?.keyId === target.keyId
+      : !target.seal && (!portable || deps.plaintext()))
     if (!force && existing && existing.text === text && !existing.stale && sameForm) {
       held.delete(fileKey(file))
       return
@@ -527,6 +536,8 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
     },
     async sweep(files, options = {}) {
       const countStarts = options.countStart !== false
+      const strict = portable && !deps.plaintext()
+      const failed: string[] = []
       let rewriteError: CredentialRewriteError | undefined
       for (const file of files) {
         const decrypted = await locked(file, async (): Promise<boolean> => {
@@ -539,7 +550,7 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
               await deps.log(file, `unsealed ${file} (plaintext mode: YAN_PLAINTEXT_CREDENTIALS, ${PLAINTEXT_ARG} or portable build)`)
               return false
             }
-            if (!opened.stale) return true
+            if (!opened.stale && !(strict && deps.cipher.keyId && !opened.keyId)) return true
             const target = await plan(file, false, true)
             await store(file, current, opened.text, target, false)
             await deps.log(file, `resealed ${file}`)
@@ -548,6 +559,7 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
           try {
             JSON.parse(current)
           } catch {
+            if (strict) throw new Error('invalid credential JSON')
             await deps.log(file, `skipped ${file} (not JSON)`)
             return false
           }
@@ -555,6 +567,7 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
           await store(file, current, current, await plan(file, plaintext, false), plaintext)
           return false
         }).catch(async (error) => {
+          if (strict) failed.push(file)
           if (error instanceof CredentialRewriteError) rewriteError ??= error
           if (!(error instanceof CredentialVaultError)) await deps.log(file, `sweep-failed ${file} ${error instanceof Error ? error.message : String(error)}`)
           return null
@@ -564,6 +577,10 @@ export function createCredentialVault(deps: CredentialVaultDeps): CredentialVaul
           ? await countStart(file, decrypted).catch(() => 0)
           : decrypted ? ((await readState(dirname(file))).files[basename(file)]?.okStarts ?? 0) : 0
         if (decrypted) await pruneBackups(file, okStarts)
+      }
+      if (failed.length) {
+        const names = failed.map((file) => basename(file)).join(', ')
+        throw new CredentialVaultError(pick(`密码已设，但以下凭据文件未能确认加密，可能仍是明文。请检查文件后重试：${names}`, `Password set, but encryption could not be verified for these files. They may still be in plain text. Check the files and retry: ${names}`), failed[0], [])
       }
       if (rewriteError) throw rewriteError
     },
@@ -649,10 +666,37 @@ export const portableCredentialLock: CredentialLock | null = PORTABLE_DATA_DIR ?
 export const credentialVault = createCredentialVault({
   cipher: portableCredentialLock ? portableCredentialLock.cipher() : safeStorageCipher(electronSafeStorage, electronKeyId),
   restrict: restrictToCurrentUser,
-  plaintext: () => plaintextCredentialsRequested(),
+  plaintext: () => portableCredentialsPlaintext(),
   log: logLine,
   plaintextBackups: !portableCredentialLock
 })
+
+// 明文：启动参数或环境变量要求，或便携版首启选了「先不设密码」
+export function portableCredentialsPlaintext(lock: CredentialLock | null = portableCredentialLock): boolean {
+  return plaintextCredentialsRequested() || lock?.isSkipped() === true
+}
+
+// 锁已提交不代表迁移完成；重启或中途退出后也以凭据文件的实际内容为准。
+export async function portablePasswordState(lock: CredentialLock | null = portableCredentialLock): Promise<PortablePasswordState> {
+  if (!lock) return 'not-portable'
+  if (plaintextCredentialsRequested()) return 'forced-plaintext'
+  if (!lock.isUnlocked()) return 'skipped'
+  const cipher = lock.cipher()
+  try {
+    const keyId = await lock.confirmedKeyId()
+    if (!keyId) return 'pending'
+    for (const file of credentialFilesIn(dirname(lock.file))) {
+      const raw = await readRaw(file)
+      if (raw === null) continue
+      const parsed = raw.startsWith(SEALED_V1) && parseSealed(raw)
+      if (!parsed || parsed.keyId !== keyId) return 'pending'
+      await cipher.decrypt(parsed.data)
+    }
+    return 'set'
+  } catch {
+    return 'pending'
+  }
+}
 
 // 忘记便携版密码：用旧密码加密的凭据文件改名移到一边（不删除），锁文件也改名留着，之后重设密码、重新填写凭据
 export async function setAsideLockedCredentials(lock: CredentialLock, dir: string = YAN_DIR): Promise<string[]> {
@@ -695,7 +739,10 @@ export function credentialBackupProgress(dir: string = YAN_DIR): Promise<BackupP
 }
 
 export async function sweepCredentialFiles(dir: string = YAN_DIR, options: { countStart?: boolean } = {}): Promise<void> {
-  if (PORTABLE_DATA_DIR && options.countStart !== false) await logLine(join(dir, LOG_FILE), plaintextCredentialsRequested() ? 'portable build: plaintext requested explicitly; credentials stay in plaintext' : 'portable build: credentials are encrypted with the portable password')
+  if (PORTABLE_DATA_DIR && options.countStart !== false) await logLine(join(dir, LOG_FILE), plaintextCredentialsRequested() ? 'portable build: plaintext requested explicitly; credentials stay in plaintext' : portableCredentialLock?.isSkipped() ? 'portable build: no password set yet (skipped at first start); credentials stay in plaintext' : 'portable build: checking credential encryption with the portable password')
+  if (portableCredentialLock?.isUnlocked() && !plaintextCredentialsRequested() && !(await portableCredentialLock.confirmedKeyId())) {
+    throw new Error(pick('无法确认便携版密码锁，未迁移凭据。请检查锁文件后重试。', 'Cannot verify the portable password lock. Check the lock file and retry migration.'))
+  }
   await credentialVault.sweep(credentialFilesIn(dir), options)
 }
 

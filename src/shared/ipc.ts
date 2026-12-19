@@ -1,6 +1,7 @@
 import type { BrowserViewport } from './browser-viewport'
 import type { WindowGradient } from './appearance'
 import type { ApiKeyPools } from './api-keys'
+import type { PortablePasswordState } from './credential-vault'
 import type { FileNameSearchRequest, FileNameSearchResult } from './file-name-search'
 import type { HtmlArtifactPreviewResult } from './html-artifact-preview'
 import type { HtmlEditPatch } from './html-edit-patch'
@@ -38,7 +39,7 @@ import type {
   LocalModelServer,
   ModelsShrink
 } from './custom-provider'
-import type { CheckpointPreview, CheckpointRecord, CheckpointRestoreResult, WorkspaceFit } from './checkpoints'
+import type { CheckpointPreview, CheckpointRecord, CheckpointRestoreResult, SessionChanges, SessionFileDiff, SessionFileRevert, WorkspaceFit } from './checkpoints'
 import type { GitChangesOptions, GitChangesResult, GitDiffRequest, GitDiffResult, GitPathScreen, GitRefOption, GitRemoteIdentity, GitRepoState } from './git'
 import type { GithubBridge } from './github'
 export type {
@@ -640,6 +641,10 @@ export interface ToolchainStatus {
   pwsh?: ToolStatus
 }
 
+export interface ApiKeyCheck {
+  state: 'ok' | 'rejected' | 'unknown'
+}
+
 export interface AuthProviderInfo {
   id: string
   name: string
@@ -736,6 +741,7 @@ export interface AppSettings {
   providerBudgets: Record<string, number>
   rightPanelOpen: boolean
   alwaysOnTop: boolean
+  closeAction?: 'tray' | 'quit'
   uiScale: number
   profile: UserProfile
   subagentNotify?: boolean
@@ -767,7 +773,10 @@ export interface SoundSettings {
   enabled: boolean
   volume: number
   notifications: boolean
+  /** 每个事件响不响 */
   events: Record<SoundEvent, boolean>
+  /** 每个事件弹不弹系统通知 */
+  popups: Record<SoundEvent, boolean>
 }
 
 export interface AttentionNotify {
@@ -983,9 +992,17 @@ export interface BrowserLoginImportSources {
   firefox: BrowserLoginImportProfile[]
 }
 
+export interface BrowserLoginImportStart {
+  id: string
+  url: string
+  opened: boolean
+  defaultBrowser: string
+}
+
 export interface BrowserLoginImportStatus {
   id: string
   phase: 'waiting' | 'importing' | 'done' | 'failed' | 'cancelled'
+  connected?: boolean
   error?: 'connection_failed' | 'pairing_expired' | 'read_failed' | 'invalid_payload' | 'import_failed'
   result?: BrowserLoginImport
 }
@@ -1067,6 +1084,7 @@ export interface ExtensionUiRequest {
   sensitive?: boolean
   purpose?: 'approval'
   nativeConfirmation?: 'inline' | 'trust'
+  packageConsentIds?: string[]
   toolCallId?: string
   title?: string
   message?: string
@@ -1130,6 +1148,8 @@ export interface WorkflowBridge {
   resume(id: string): Promise<{ ok: boolean; error?: string }>
   stop(id: string): Promise<{ ok: boolean; error?: string }>
   modelCall(id: string, index: number): Promise<import('./workflows').WorkflowModelCall | null>
+  modelCalls(id: string): Promise<import('./workflows').WorkflowModelCall[]>
+  modelIo(id: string, index: number): Promise<import('./workflows').WorkflowModelIo | null>
 }
 
 export type BrowserSiteAddResult = 'ok' | 'invalid' | 'exists' | 'blocked' | 'unavailable'
@@ -1179,6 +1199,7 @@ export type MainPushBody =
   | { ch: 'status'; payload: { key: string; text?: string } }
   | { ch: 'title'; payload: string }
   | { ch: 'win-state'; payload: { maximized: boolean; alwaysOnTop: boolean } }
+  | { ch: 'close-ask'; payload: null }
   | { ch: 'session-title'; payload: { sessionId: string; title: string } }
   | { ch: 'session-share'; payload: { sessionId: string; share: import('./session-watch').SessionShareView | null } }
   | { ch: 'watch'; payload: import('./session-watch').WatchPush }
@@ -1520,10 +1541,11 @@ export interface YanBridge {
     status(): Promise<import('./app-update').AppUpdateStatus>
     check(): Promise<import('./app-update').AppUpdateStatus>
     automatic(enabled: boolean): Promise<import('./app-update').AppUpdateStatus>
-    download(): Promise<import('./app-update').AppUpdateStatus>
+    download(version: string): Promise<import('./app-update').AppUpdateStatus>
     whatsNew(): Promise<import('./app-update').AppUpdateWhatsNew | null>
     whatsNewSeen(version: string): Promise<void>
-    install(): Promise<{ ok: boolean; error?: string }>
+    install(version: string): Promise<{ ok: boolean; error?: string }>
+    installLater(version: string, automatic: boolean): Promise<import('./app-update').AppUpdateStatus>
   }
   selectSession(target: {
     sessionFile?: string
@@ -1645,9 +1667,13 @@ export interface YanBridge {
     restore(recordId: string): Promise<CheckpointRestoreResult>
     undo(undoId: string): Promise<CheckpointRestoreResult>
     assess(cwd: string): Promise<WorkspaceFit | null>
+    sessionChanges(): Promise<SessionChanges>
+    fileDiff(path: string, version: string): Promise<SessionFileDiff>
+    revertFile(path: string, version: string): Promise<SessionFileRevert>
   }
   searchSessions(query: string, limit?: number): Promise<SessionSearchResult>
   usageStats(range: UsageRange): Promise<UsageStatsResult>
+  usageRates(): Promise<import('./currency').LiveUsdRates | null>
 
   peekSession(path: string, opts?: PeekOptions): Promise<PeekResult | { unchanged: true } | null>
 
@@ -1666,12 +1692,15 @@ export interface YanBridge {
   clearAuth(provider: string): Promise<{ ok: boolean; error?: string }>
   apiKeys(): Promise<ApiKeyPools>
   addApiKey(provider: string, key: string, label?: string): Promise<{ ok: boolean; error?: string }>
+  checkApiKey(provider: string, key: string): Promise<ApiKeyCheck>
   switchApiKey(provider: string, id: string): Promise<{ ok: boolean; error?: string }>
   renameApiKey(provider: string, id: string, label: string): Promise<{ ok: boolean; error?: string }>
   removeApiKey(provider: string, id: string): Promise<{ ok: boolean; wasActive: boolean; error?: string }>
   authFileInfo(): Promise<{ path: string; exists: boolean; count: number }>
   credentialBackups(): Promise<{ count: number; startsLeft: number; daysLeft: number }>
   removeCredentialBackups(): Promise<{ ok: boolean; removed: number; failed: number; skipped: number; error?: string }>
+  portablePasswordState(): Promise<PortablePasswordState>
+  setPortablePassword(): Promise<{ ok: boolean; error?: string }>
   accountQuota(): Promise<AccountQuotaReport>
   accountResetCredit(provider: string, key: string, creditId: string): Promise<ResetCreditResult>
   codexAccounts(): Promise<CodexAccountView[]>
@@ -1711,6 +1740,8 @@ export interface YanBridge {
   getSettings(): Promise<AppSettings>
   patchSettings(patch: Partial<AppSettings>): Promise<AppSettings>
   loginStartup(enabled?: boolean): Promise<boolean | null>
+  /** 打开系统的代理设置；没有对应页面的系统返回 ok: false */
+  openNetworkSettings(): Promise<{ ok: boolean }>
   removeGuardAllowRoot(path: string): Promise<AppSettings>
   changeProjectDirectory(request: ProjectDirectoryChange): Promise<ProjectDirectoryResult>
   pickCwd(): Promise<string | null>
@@ -1811,6 +1842,7 @@ export interface YanBridge {
     status(): Promise<import('./telemetry').TelemetryStatus>
     reportError(report: import('./telemetry').TelemetryRendererError): Promise<void>
     feedback(request: import('./telemetry').TelemetryFeedbackRequest): Promise<import('./telemetry').TelemetryFeedbackResult>
+    feedbackLog(): Promise<import('./telemetry').FeedbackLogPreview>
   }
 
   htmlEdit: {
@@ -1879,7 +1911,8 @@ export interface YanBridge {
     clearData(): Promise<void>
     loginImportSources(): Promise<BrowserLoginImportSources>
     importFirefoxLogin(profileId?: string): Promise<BrowserLoginImportStatus>
-    startLoginImport(): Promise<{ id: string }>
+    startLoginImport(): Promise<BrowserLoginImportStart>
+    showLoginImportExtension(): Promise<void>
     loginImportStatus(id: string): Promise<BrowserLoginImportStatus>
     cancelLoginImport(id: string): Promise<BrowserLoginImportStatus>
     userBrowserStatus(): Promise<UserBrowserStatusView>
@@ -1930,6 +1963,10 @@ export interface YanBridge {
     setSsh(deviceId: string, on: boolean): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     /** 一键配置或清理失败后重试 */
     sshRetry(deviceId: string): Promise<import('./remote-protocol').RemoteAccessStatus | null>
+    /** Windows：经一次管理员确认放行当前监听地址和端口 */
+    allowFirewall(): Promise<import('./remote-protocol').RemoteFirewallResult>
+    /** Windows：打开「设置 → 系统 → 可选功能」，OpenSSH 装不上时手动添加 */
+    openOptionalFeatures(): Promise<{ ok: boolean }>
     relayPair(): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     relayCancel(): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     relayRevoke(id: string): Promise<import('./remote-protocol').RemoteAccessStatus | null>
@@ -1937,7 +1974,7 @@ export interface YanBridge {
     resetIdentity(): Promise<{ ok: boolean; revokedDevices?: number; hostFingerprint?: string; error?: string }>
     /** 这台电脑当控制端时配对过的电脑（不含令牌） */
     computers(): Promise<import('./remote-control').RemoteComputerView[]>
-    /** 粘贴对方「设置 → 设备」里的配对链接；连上后自动交 SSH 公钥 */
+    /** 粘贴对方「设置 → 手机与远程」里的配对链接；连上后自动交 SSH 公钥 */
     pairComputer(link: string): Promise<import('./remote-control').RemoteComputerPairResult>
     refreshComputer(id: string): Promise<import('./remote-control').RemoteComputerView | null>
     /** 请对方吊销这台设备，再从本机删掉 */
