@@ -229,7 +229,8 @@ const api: YanBridge = {
   telemetry: {
     status: () => invoke('yan:telemetry:status'),
     reportError: (report) => invoke('yan:telemetry:reportError', report),
-    feedback: (request) => invoke('yan:telemetry:feedback', request)
+    feedback: (request) => invoke('yan:telemetry:feedback', request),
+    feedbackLog: () => invoke('yan:telemetry:feedbackLog')
   },
 
   htmlEdit: {

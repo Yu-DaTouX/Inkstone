@@ -86,6 +86,7 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'about-update-check', section: 'about', zh: '应用更新', en: 'App updates', keywords: ['检查更新', 'check for updates', '升级', '下载', 'update', 'upgrade'] },
   { id: 'about-update-auto', section: 'about', zh: '启动时检查更新', en: 'Check for updates on start', keywords: ['自动更新', 'auto update'] },
   { id: 'about-repository', section: 'about', zh: '开源与仓库', en: 'Open source & repository', keywords: ['GitHub', '主页', '源码', 'repository'], more: true },
+  { id: 'about-feedback', section: 'about', zh: '反馈问题与建议', en: 'Send feedback', keywords: ['反馈', '建议', '问题', 'bug', 'issue', 'feedback', 'report'] },
   { id: 'about-logs', section: 'about', zh: '运行日志', en: 'Logs', keywords: ['日志', 'log', '排查', '反馈', '报错', 'diagnostics'], more: true },
   { id: 'about-friction', section: 'about', zh: '记录界面问题', en: 'Record UI friction', keywords: ['录制', '回放', '反馈', 'bug', 'rrweb', 'replay', 'Ctrl+Alt+F'] },
   { id: 'about-telemetry', section: 'about', zh: '发送诊断数据', en: 'Send diagnostics', keywords: ['遥测', '隐私', '崩溃', '报错', '使用统计', '统计', 'telemetry', 'privacy', 'crash', 'usage', 'analytics', 'Sentry'], more: true },
