@@ -1885,7 +1885,7 @@ export class AgentController extends EventEmitter {
       checkCancelled()
       const resolved = resolveImageProvider(request.provider, availability)
       provider = resolved === 'unavailable' ? undefined : resolved
-      model = typeof request.model === 'string' && request.model.trim() ? request.model.trim() : defaultImageModel(resolved, availability)
+      model = typeof request.model === 'string' && request.model.trim() ? request.model.trim() : defaultImageModel(resolved, availability, request)
       if (resolved !== 'unavailable' && resolved !== 'codex' && resolved !== 'mock' && imageProviderNeedsConfirmation(resolved, availability)) {
         publishProgress('confirming', pick('等待确认外部图像 API 请求', 'Waiting for approval of the external image API request'))
         const allowed = await waitForImage(Promise.resolve(this.confirmExternalApi?.({
@@ -1901,6 +1901,7 @@ export class AgentController extends EventEmitter {
         onProgress: (stage, detail) => { if (stage !== 'done') publishProgress(stage, detail) }
       })
       checkCancelled()
+      model = result.model
       publishProgress('saving', undefined, result.artifact.id)
       await this.attachArtifact(result.artifact, messageId, sessionFile)
       publishProgress('done', `${result.artifact.filename} · ${result.artifact.bytes} bytes`, result.artifact.id)

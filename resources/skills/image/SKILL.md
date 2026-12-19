@@ -13,6 +13,7 @@ description: Generate/edit images or remove backgrounds. Read before prompts or 
 | --- | --- |
 | `prompt` | 必填。写清主体、文字、风格和用户指定的尺寸 |
 | `provider` / `model` | 仅用户明确指定时填写（`provider`: `codex`/`openai`/`compatible`/`google`/`doubao`/`local`），否则省略按设置自动选 |
+| `transport` | GPT 订阅默认直连 `images` 生成和编辑 PNG，不经聊天模型、不自动重试。JPEG、WebP 或指定聊天模型时沿用原路径。可用 `"provider":"codex","transport":"responses"` 显式选择原路径。直连的返回模型以服务端报告为准，`unknown` 表示未报告。 |
 | `size` | 示例：正方形 `1024x1024`、竖图 `1024x1536`、横图 `1536x1024`。`codex` 会传递此字段，实际尺寸以返回图片为准 |
 | `quality` / `background` / `format` | `quality`: `auto`\|`low`\|`medium`\|`high`；`background`: `auto`\|`transparent`\|`opaque`；`format`: `png`\|`jpeg`\|`webp` |
 | `mode` + `sourcePaths` | 改图填 `"mode": "edit"`，`sourcePaths` 填项目或砚产物目录内的参考图（PNG/JPEG/WebP，≤4 张、每张 ≤20 MB） |

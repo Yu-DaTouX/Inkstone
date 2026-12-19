@@ -19,6 +19,7 @@ const AUTO_ORDER = ['codex', 'compatible', 'openai', 'google', 'doubao', 'local'
 export interface ImageGenerationRequest {
   prompt: string
   provider?: ImageProvider
+  transport?: 'responses' | 'images'
   model?: string
   size?: string
   quality?: string
@@ -93,13 +94,20 @@ function envOr(name: string, fallback: string): string {
 
 const OPENAI_IMAGE_MODEL = 'gpt-image-2.6-flare'
 const CODEX_IMAGE_MODEL = 'gpt-image-2-codex'
+const CODEX_DIRECT_MODEL = 'gpt-image-2'
+
+function useCodexImages(req: Partial<ImageGenerationRequest>): boolean {
+  if (req.transport) return req.transport === 'images'
+  const model = stringParam(req.model, '')
+  return formatOf(req.format) === 'png' && (!model || /^gpt-image/i.test(model))
+}
 const GOOGLE_IMAGE_MODEL = 'gemini-3.1-flash-image'
 const DOUBAO_IMAGE_MODEL = 'doubao-seedream-5-0-flash-260915'
 const COMPATIBLE_IMAGE_MODEL = 'gpt-image-2'
 
 export const IMAGE_MODEL_DEFAULTS = { compatible: COMPATIBLE_IMAGE_MODEL, openai: OPENAI_IMAGE_MODEL, google: GOOGLE_IMAGE_MODEL, doubao: DOUBAO_IMAGE_MODEL } as const
 
-export function defaultImageModel(provider: ResolvedImageProvider, available?: ImageAvailability): string {
+export function defaultImageModel(provider: ResolvedImageProvider, available?: ImageAvailability, request: Partial<ImageGenerationRequest> = {}): string {
   switch (provider) {
     case 'google':
       return envOr('YAN_IMAGE_GOOGLE_MODEL', GOOGLE_IMAGE_MODEL)
@@ -110,7 +118,7 @@ export function defaultImageModel(provider: ResolvedImageProvider, available?: I
     case 'mock':
       return 'yan-mock-svg'
     case 'codex':
-      return CODEX_IMAGE_MODEL
+      return useCodexImages(request) ? CODEX_DIRECT_MODEL : CODEX_IMAGE_MODEL
     case 'unavailable':
       return ''
     case 'compatible':
@@ -319,8 +327,38 @@ const CODEX_RELAY_FALLBACK = 'gpt-5.6-sol'
 async function codexImage(req: ImageGenerationRequest, sources: SourceImage[], credentials: ImageCredentialSource, report?: ImageProgressReporter, signal?: AbortSignal): Promise<Generated> {
   const auth = await credentials.codex()
   if (!auth) throw new ImageProviderError('codex_auth_missing')
+  const headers = {
+    Authorization: `Bearer ${auth.access}`,
+    ...(auth.accountId ? { 'chatgpt-account-id': auth.accountId } : {}),
+    originator: auth.source === 'yan' ? 'pi' : 'codex_desktop',
+    'Content-Type': 'application/json'
+  }
   const requested = stringParam(req.model, '')
-  let imageModel = /^gpt-image/i.test(requested) ? requested : defaultImageModel('codex')
+  if (useCodexImages(req)) {
+    if (requested && !/^gpt-image/i.test(requested)) throw new ImageProviderError('codex_image_model_required')
+    if (formatOf(req.format) !== 'png') throw new ImageProviderError('codex_images_png_only')
+    const action = sources.length ? 'edits' : 'generations'
+    report?.('requesting', `Codex Images · ${action}`)
+    const response = await fetch(`https://chatgpt.com/backend-api/codex/images/${action}`, {
+      method: 'POST', redirect: 'error', headers: { ...headers, Accept: 'application/json' },
+      signal: imageSignal(REQUEST_TIMEOUT_MS, signal),
+      body: JSON.stringify({
+        prompt: req.prompt, model: requested || CODEX_DIRECT_MODEL,
+        size: stringParam(req.size, '1024x1024'), quality: stringParam(req.quality, 'auto'),
+        background: stringParam(req.background, 'auto'),
+        ...(sources.length ? { images: sources.map(source => ({ image_url: dataUrl(source) })) } : {})
+      })
+    })
+    if (!response.ok) throw await httpError('codex', response)
+    report?.('generating')
+    const json = await responseJson<{ model?: string; data?: Array<{ b64_json?: string; revised_prompt?: string }> }>(response, 'codex')
+    const item = json?.data?.[0]
+    if (typeof item?.b64_json !== 'string' || !item.b64_json) throw new ImageProviderError('codex_image_result_missing')
+    const bytes = Buffer.from(item.b64_json, 'base64')
+    if (!sniffFormat(bytes)) throw new ImageProviderError('codex_invalid_image')
+    return { bytes, model: stringParam(json.model, 'unknown'), revisedPrompt: item.revised_prompt }
+  }
+  let imageModel = /^gpt-image/i.test(requested) ? requested : CODEX_IMAGE_MODEL
   let chatModel = requested && !/^gpt-image/i.test(requested) ? requested : envOr('YAN_IMAGE_CODEX_MODEL', CODEX_RELAY_MODEL)
   let pinModel = true
   const payload = (): Record<string, unknown> => ({
@@ -350,13 +388,7 @@ async function codexImage(req: ImageGenerationRequest, sources: SourceImage[], c
   })
   const send = (): Promise<Response> => fetch('https://chatgpt.com/backend-api/codex/responses', {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${auth.access}`,
-      ...(auth.accountId ? { 'chatgpt-account-id': auth.accountId } : {}),
-      originator: auth.source === 'yan' ? 'pi' : 'codex_desktop',
-      'Content-Type': 'application/json',
-      Accept: 'text/event-stream'
-    },
+    headers: { ...headers, Accept: 'text/event-stream' },
     body: JSON.stringify(payload()),
     signal: imageSignal(REQUEST_TIMEOUT_MS, signal)
   })
@@ -671,6 +703,9 @@ async function generateImageImpl(request: ImageGenerationRequest, context: Image
   const prompt = stringParam(request.prompt, '')
   if (!prompt) throw new ImageProviderError('image_prompt_missing')
   if (request.provider !== undefined && !isImageProvider(request.provider)) throw new ImageProviderError('image_provider_unknown', String(request.provider))
+  if (request.transport !== undefined && (request.provider !== 'codex' || !['responses', 'images'].includes(request.transport))) {
+    throw new ImageProviderError('image_transport_invalid', 'transport requires provider=codex and responses or images')
+  }
   const credentials = context.credentials ?? hostImageCredentials
   await refreshImageConfig()
   const availability = context.availability ?? await detectImageProviders(credentials)

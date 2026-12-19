@@ -313,7 +313,10 @@ task-update.json：
      "background":"auto|transparent|opaque","format":"png"}
   编辑已有图片：加 "mode":"edit","sourcePaths":["项目内的图片.png"]（最多 4 张，
   只能是当前项目或砚产物目录里的 PNG/JPEG/WebP）。
-  model 一般不填，由所选通道决定默认值（codex 默认 gpt-image-2-codex，openai 默认
+  GPT 订阅直连：{"prompt":"…","provider":"codex","transport":"images"}，支持 PNG 生成和编辑。
+  直连默认请求 gpt-image-2，不经聊天模型，不自动重试；返回 model 为服务端报告，缺失时为 unknown。
+  GPT 订阅默认直连。JPEG、WebP、指定聊天模型或 transport="responses" 走原路径。指定模型不保证生效。
+  model 一般不填，由所选通道决定默认值（codex 原路径默认 gpt-image-2-codex，openai 默认
   gpt-image-2.6-flare，compatible 默认 gpt-image-2）。provider=local 用本机或设置里添加的
   SD WebUI 系服务。google / doubao 不填 model 时自动用服务商列表里最新的一档。
 

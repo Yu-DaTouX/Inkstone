@@ -213,8 +213,38 @@ try {
       return new Response('data: ' + JSON.stringify({ type: 'response.completed', response: { output: [{ type: 'image_generation_call', result: PNG.toString('base64') }] } }) + '\n\n', { headers: { 'Content-Type': 'text/event-stream' } })
     }
     const codexContext = { ...context, sessionFile: join(project, 'codex-effort.jsonl'), credentials: { ...credentials, hasCodex: async () => true, codex: async () => ({ access: 'fixture', source: 'yan' }) } }
-    await generateImage({ provider: 'codex', prompt: 'x' }, codexContext)
+    await generateImage({ provider: 'codex', transport: 'responses', prompt: 'x' }, codexContext)
     ok(bodies.length === 1 && !('reasoning' in bodies[0]), 'codex image requests carry no reasoning effort, which the image tool rejects')
+
+    await generateImage({ provider: 'codex', prompt: 'x', format: 'webp' }, codexContext)
+    await generateImage({ provider: 'codex', prompt: 'x', model: 'gpt-6-luna' }, codexContext)
+    ok(bodies[1].tools[0].output_format === 'webp' && bodies[2].model === 'gpt-6-luna' && bodies[2].tools[0].model === 'gpt-image-2-codex', 'non-PNG formats and explicit chat models retain the relay')
+    const direct = { provider: 'codex', transport: 'images', prompt: 'sheep', model: 'gpt-image-2.5-flare', quality: 'low' }
+    const sent = []
+    globalThis.fetch = async (url, init) => {
+      sent.push({ url, body: JSON.parse(init.body), headers: init.headers, redirect: init.redirect })
+      return Response.json({ model: 'gpt-image-2-codex', data: [{ b64_json: PNG.toString('base64') }] })
+    }
+    const generated = await generateImage(direct, codexContext)
+    const first = sent[0]
+    ok(first.url === 'https://chatgpt.com/backend-api/codex/images/generations' && first.redirect === 'error' && first.headers.Authorization === 'Bearer fixture', 'direct transport uses only the subscription endpoint and credentials')
+    ok(first.body.model === direct.model && first.body.prompt === direct.prompt && first.body.quality === 'low' && !first.body.tools && !first.body.images, 'direct generation sends image parameters without a chat relay')
+    ok(generated.model === 'gpt-image-2-codex' && generated.artifact.model === generated.model, 'direct generation records the server model rather than the requested model')
+    await generateImage({ provider: 'codex', prompt: 'edit', mode: 'edit', sourcePaths: ['normal.png'] }, codexContext)
+    ok(sent.length === 2 && sent[1].url === 'https://chatgpt.com/backend-api/codex/images/edits' && sent[1].body.images[0].image_url === `data:image/png;base64,${PNG.toString('base64')}`, 'direct edits send validated source data')
+    await assert.rejects(generateImage({ ...direct, sourcePaths: ['escape/secret.png'] }, codexContext), { code: 'image_source_outside_project' }); checks++
+    await assert.rejects(generateImage({ ...direct, provider: 'compatible' }, codexContext), { code: 'image_transport_invalid' }); checks++
+    await assert.rejects(generateImage({ ...direct, model: 'gpt-6-luna' }, codexContext), { code: 'codex_image_model_required' }); checks++
+    await assert.rejects(generateImage({ ...direct, format: 'webp' }, codexContext), { code: 'codex_images_png_only' }); checks++
+    ok(sent.length === 2, 'invalid direct requests are stopped before sending')
+    await generateImage({ provider: 'codex', prompt: 'sheep' }, codexContext)
+    ok(sent.length === 3 && sent[2].url === first.url && sent[2].body.model === 'gpt-image-2' && sent[1].body.model === sent[2].body.model, 'default subscription generation and editing both use direct Images')
+    globalThis.fetch = async () => response()
+    ok((await generateImage(direct, codexContext)).model === 'unknown', 'missing server model is not inferred from the request')
+    let failures = 0
+    globalThis.fetch = async () => { failures++; return Response.json({ error: { message: 'invalid model' } }, { status: 400 }) }
+    await assert.rejects(generateImage(direct, codexContext), { code: 'codex_http_400' }); checks++
+    ok(failures === 1, 'direct transport never retries or falls back')
   }
 
   {
@@ -244,7 +274,7 @@ try {
     ok(!(await mod.setImageKey('compatible', 'has space')).ok, 'a key with whitespace is rejected')
     ok((await mod.clearImageKey('compatible')).ok && !(await mod.hostImageCredentials.secret('compatible')), 'a cleared key is gone')
     await mod.updateImageConfig({ provider: 'auto', model: { service: 'openai', value: '' }, baseUrl: '' })
-    ok(mod.defaultImageModel('openai') === 'gpt-image-2.6-flare' && mod.defaultImageModel('codex') === 'gpt-image-2-codex' && mod.resolveImageProvider(undefined, { ...none, codex: true }) === 'codex', 'clearing settings returns to the defaults')
+    ok(mod.defaultImageModel('openai') === 'gpt-image-2.6-flare' && mod.defaultImageModel('codex') === 'gpt-image-2' && mod.resolveImageProvider(undefined, { ...none, codex: true }) === 'codex', 'clearing settings returns to the defaults')
   }
 
   console.log(`image-generation-boundaries: ${checks} checks passed (no real network/model, no app build)`)
