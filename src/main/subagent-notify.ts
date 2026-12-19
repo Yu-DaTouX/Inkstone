@@ -289,6 +289,8 @@ export function createSubagentNotifier(deps: SubagentNotifierDeps): SubagentNoti
         holdUntilIdle(key, runs)
         return
       }
+      // 先把「已取出待发」落盘再发：发出后进程退出也不会在下次启动时补发同一条
+      persist()
       if (await deliver(target, runs)) {
         failedAttempts.delete(key)
         persist()
@@ -409,10 +411,8 @@ export function createSubagentNotifier(deps: SubagentNotifierDeps): SubagentNoti
         if (!target || target.holdsNotices?.() || targetBusy(target)) continue
         undelivered.delete(key)
         const runs = takeUnread(held)
-        if (runs.length === 0) {
-          persist()
-          continue
-        }
+        persist()
+        if (runs.length === 0) continue
         if (await deliver(target, runs)) {
           failedAttempts.delete(key)
           persist()
