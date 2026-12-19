@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { cacheHitRate, type TokenParts, type UsageDayDetail, type UsageModelShare } from '../../../../shared/usage-stats'
+import { cacheHitRate, type TokenParts, type UsageDayDetail, type UsageModelShare, type UsageRange } from '../../../../shared/usage-stats'
 import { renderUsageToggle } from '../../patterns/UsagePattern'
 import { providerFavicon } from '../../patterns/provider-favicon'
 import { CloseButton } from '../../ui'
 import { compactNumber, shareText } from './usage-format'
 import { fill, type ProfileText } from './profile-text'
-import { changeRatio, isPartial, previousValue, usagePeriods, type PeriodGrain, type UsagePeriod } from './token-periods'
+import { RANGE_GRAINS, changeRatio, isPartial, overviewPeriods, previousValue, usagePeriods, type PeriodGrain, type UsagePeriod } from './token-periods'
 import { providerOf, tokenMillions } from './usage-page-data'
 
 type PartKey = 'cr' | 'i' | 'cw' | 'o'
@@ -146,6 +146,7 @@ export function CleanTypeBar({ title, parts, pick, own, money, aside }: TypeBarP
 }
 
 interface OverviewProps {
+  range: UsageRange
   days: readonly UsageDayDetail[] | undefined
   parts: TokenParts | undefined
   tokens: number
@@ -165,18 +166,15 @@ const TREND_TITLE: Record<CleanMetric, Record<PeriodGrain, keyof ProfileText>> =
   cost: { day: 'cleanTrendCostDay', week: 'cleanTrendCostWeek', month: 'cleanTrendCostMonth' }
 }
 
-const PERIODS: Record<PeriodGrain, number> = { day: 30, week: 12, month: 12 }
+const GRAIN_LABEL: Record<PeriodGrain, 'grainDay' | 'grainWeek' | 'grainMonth'> = { day: 'grainDay', week: 'grainWeek', month: 'grainMonth' }
 
-export function CleanOverview({ days, parts, tokens, cost, sessions, providers, providerName, providerTone, own, money, metric, setMetric }: OverviewProps) {
-  const [grain, setGrain] = useState<PeriodGrain>('day')
-  // 开头没有用量的周、月不画，免得曲线大半是一条零线；至少留 4 个点。
-  const periods = useMemo(() => {
-    const all = days?.length ? usagePeriods(days, grain, PERIODS[grain]) : []
-    const first = all.findIndex((p) => p.tokens > 0)
-    return first > 0 ? all.slice(Math.min(first, Math.max(0, all.length - 4))) : all
-  }, [days, grain])
+export function CleanOverview({ range, days, parts, tokens, cost, sessions, providers, providerName, providerTone, own, money, metric, setMetric }: OverviewProps) {
+  const [pickedGrain, setGrain] = useState<PeriodGrain>('day')
+  const grains = RANGE_GRAINS[range]
+  const grain = grains.includes(pickedGrain) ? pickedGrain : 'day'
+  const periods = useMemo(() => overviewPeriods(days, grain, range), [days, grain, range])
   const [picked, setPicked] = useState<number | null>(null)
-  useEffect(() => setPicked(null), [grain])
+  useEffect(() => setPicked(null), [grain, range])
   const valueOf = (v: { tokens: number; cost: number }): number => (metric === 'cost' ? v.cost : v.tokens)
   const format = (n: number): string => (metric === 'cost' ? money(n, true) : tokenMillions(n))
   const series: Series[] = providers.map((item) => ({
@@ -206,7 +204,7 @@ export function CleanOverview({ days, parts, tokens, cost, sessions, providers, 
   return (
     <section className="clean-overview profile-rise" style={{ '--i': 1 } as CSSProperties} data-testid="profile-periods">
       <div className="clean-bar">
-        {renderUsageToggle({ kind: 'range', value: grain, label: own.periodGrain, options: [{ value: 'day', label: own.grainDay }, { value: 'week', label: own.grainWeek }, { value: 'month', label: own.grainMonth }], onChange: (value) => setGrain(value as PeriodGrain) })}
+        {grains.length > 1 ? renderUsageToggle({ kind: 'range', value: grain, label: own.periodGrain, options: grains.map((value) => ({ value, label: own[GRAIN_LABEL[value]] })), onChange: (value) => setGrain(value as PeriodGrain) }) : null}
         {renderUsageToggle({ kind: 'range', value: metric, label: own.trendMetric, options: [{ value: 'tokens', label: 'Token' }, { value: 'cost', label: own.cost }], onChange: (value) => setMetric(value as CleanMetric) })}
       </div>
       <div className="clean-hero">

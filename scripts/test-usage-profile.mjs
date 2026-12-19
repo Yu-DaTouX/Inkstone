@@ -88,4 +88,13 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const px = new Uint8ClampedArray([40, 160, 90, 255, 40, 160, 90, 255, 240, 240, 240, 255, 200, 30, 30, 0])
   ok(dominantHex(px) === '#28a05a', '头像主色：略过灰色和透明像素，取最重的色相')
   ok(dominantHex(new Uint8ClampedArray([200, 200, 200, 255])) === null, '头像全是灰色时没有主色，名片退回主题色')
+
+  const { overviewPeriods, RANGE_GRAINS } = await compile('src/renderer/src/features/usage/token-periods.ts')
+  const detail = Array.from({ length: 90 }, (_, i) => ({ date: day(i), tokens: i % 3 === 0 ? 100 : 0, cost: 0, messages: 1, models: {} }))
+  ok(overviewPeriods(detail, 'day', '7d').length === 7 && overviewPeriods(detail, 'day', '7d').at(-1).to === day(89), '选 7 天时按日曲线正好 7 个点，截到今天')
+  ok(overviewPeriods(detail, 'day', '30d').length === 30, '选 30 天时按日曲线 30 个点')
+  const weeks30 = overviewPeriods(detail, 'week', '30d')
+  ok(weeks30.length <= 5 && weeks30[0].from >= day(60), '选 30 天按周时只算范围内的天')
+  ok(overviewPeriods(detail, 'day', 'all').length === 30, '全部时按日仍画最近 30 天')
+  ok(RANGE_GRAINS['7d'].join() === 'day' && RANGE_GRAINS['30d'].join() === 'day,week' && RANGE_GRAINS.all.length === 3, '范围短时不给选周、月')
 })

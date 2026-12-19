@@ -143,7 +143,7 @@ const [ZH, EN] = defineLabels({
   backToAppearance: ['返回外观', 'Back to Appearance'],
   backToChat: ['返回会话', 'Back to chat'],
 
-  usageNote: ['费用按模型报价换算。', 'Cost uses model prices.'],
+  usageNote: ['费用是按各模型官方价估算的约数，不是账单；订阅内的用量不另收费。', 'Costs are list-price estimates, not a bill; subscription usage is not charged extra.'],
   rangeAll: ['全部', 'All'],
   range30: ['近 30 天', 'Last 30 days'],
   range7: ['近 7 天', 'Last 7 days'],

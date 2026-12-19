@@ -1,4 +1,4 @@
-import { addParts, emptyParts, type TokenParts, type UsageDayDetail, type UsageDayModel } from '../../../../shared/usage-stats'
+import { addParts, emptyParts, type TokenParts, type UsageDayDetail, type UsageDayModel, type UsageRange } from '../../../../shared/usage-stats'
 
 export type PeriodGrain = 'day' | 'week' | 'month'
 
@@ -80,4 +80,20 @@ export function previousValue(previous: UsagePeriod | undefined, current: UsageP
 export function changeRatio(current: number, previous: number | undefined): number | null {
   if (previous === undefined || !(previous > 0)) return null
   return current / previous - 1
+}
+
+const OVERVIEW_PERIODS: Record<PeriodGrain, number> = { day: 30, week: 12, month: 12 }
+const RANGE_DAYS: Record<UsageRange, number> = { '7d': 7, '30d': 30, all: 0 }
+// 范围太短时周、月只剩一两个点，干脆不给选
+export const RANGE_GRAINS: Record<UsageRange, readonly PeriodGrain[]> = { '7d': ['day'], '30d': ['day', 'week'], all: ['day', 'week', 'month'] }
+
+/** 曲线跟着顶部范围走：只取范围内的天，按日时点数等于天数 */
+export function overviewPeriods(days: readonly UsageDayDetail[] | undefined, grain: PeriodGrain, range: UsageRange): UsagePeriod[] {
+  if (!days?.length) return []
+  const span = RANGE_DAYS[range]
+  if (span) return usagePeriods(days.slice(-span), grain, grain === 'day' ? span : OVERVIEW_PERIODS[grain])
+  // 开头没有用量的周、月不画，免得曲线大半是一条零线；至少留 4 个点。
+  const all = usagePeriods(days, grain, OVERVIEW_PERIODS[grain])
+  const first = all.findIndex((p) => p.tokens > 0)
+  return first > 0 ? all.slice(Math.min(first, Math.max(0, all.length - 4))) : all
 }
