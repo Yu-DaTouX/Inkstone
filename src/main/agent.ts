@@ -317,6 +317,8 @@ export type CapabilityAuthorizationPrompt = {
   cwd: string
   digest: string
   endpoint?: string
+  // 本会话的应用内审批卡；有它时本地包授权在对话里问，不弹系统对话框
+  ask?: (request: { title: string; message: string; options: string[]; placeholder: string; timeout: number }) => Promise<HostUiResponse>
 }
 
 function stateModelKey(data: unknown): string | undefined {
@@ -649,7 +651,7 @@ export class AgentController extends EventEmitter {
       const confirm = this.confirmCapabilityAuthorization
       return confirm ? async (request) => {
         await this.releaseBeforeAsking()
-        return confirm(request)
+        return confirm({ ...request, ask: (ask) => this.requestApprovalChoice(ask) })
       } : undefined
     },
     bundledSkills: () => this.bundledSkills,
@@ -4142,6 +4144,23 @@ export class AgentController extends EventEmitter {
       this.setStateFrom(data)
     } catch {
     }
+  }
+
+  async providerEndpoint(provider: string): Promise<{ baseUrl: string; api?: string; headers?: unknown } | null> {
+    if (!this.rpc) return null
+    const res = await this.rpc.command<{ models?: unknown[] }>('get_available_models')
+    if (!res.success) return null
+    for (const raw of res.data?.models ?? []) {
+      if (!raw || typeof raw !== 'object') continue
+      const model = raw as Record<string, unknown>
+      if (model.provider !== provider || typeof model.baseUrl !== 'string' || !model.baseUrl) continue
+      return {
+        baseUrl: model.baseUrl,
+        ...(typeof model.api === 'string' ? { api: model.api } : {}),
+        ...(model.headers && typeof model.headers === 'object' ? { headers: model.headers } : {})
+      }
+    }
+    return null
   }
 
   async listModels(): Promise<ModelInfo[]> {

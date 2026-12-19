@@ -1,6 +1,5 @@
 import type { AppUpdateStatus } from '../../../../../shared/app-update'
 import type { SoundSettings } from '../../../../../shared/ipc'
-import type { PermissionMode } from '../../../../../shared/approval'
 
 export type GeneralSectionId = 'session' | 'notifications' | 'security' | 'devices' | 'data' | 'about'
 
@@ -17,7 +16,8 @@ export const DEFAULT_SOUND_SETTINGS: SoundSettings = {
   enabled: false,
   volume: 0.4,
   notifications: true,
-  events: { done: true, question: true, error: true }
+  events: { done: true, question: true, error: true },
+  popups: { done: true, question: true, error: true }
 }
 
 export function bytesText(bytes: number | null | undefined): string {
@@ -39,12 +39,9 @@ export function mergeSound(base: SoundSettings, patch: Partial<SoundSettings>): 
   return {
     ...base,
     ...patch,
-    events: { ...base.events, ...(patch.events ?? {}) }
+    events: { ...base.events, ...(patch.events ?? {}) },
+    popups: { ...base.popups, ...(patch.popups ?? {}) }
   }
-}
-
-export function permissionNeedsConfirm(next: PermissionMode): boolean {
-  return next === 'all'
 }
 
 export function piSourceLabel(source: string | undefined): string {

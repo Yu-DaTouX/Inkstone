@@ -263,7 +263,7 @@ async function main() {
     reset()
     const { seen } = collect()
     openSettingsDialog()
-    ok(seen.at(-1).view === 'models', '首次无分区打开落到默认模型页', seen.at(-1))
+    ok(seen.at(-1).view === 'appearance', '首次无分区打开落到外观页', seen.at(-1))
     rememberSettingsSection('usage')
     closeSettings()
     openSettingsDialog()

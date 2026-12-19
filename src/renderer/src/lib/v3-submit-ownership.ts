@@ -1,3 +1,4 @@
+import { shellInputOf } from '../features/composer/composer-layout'
 import { viewIdentityOf } from '../state/view-identity'
 
 export interface SubmitOwnershipState {
@@ -28,7 +29,7 @@ const INSTANCE_COMMANDS = new Set(['model', 'thinking', 'compact', 'clone', 'exp
 
 export function localCommandNeedsActivatedTarget(raw: string): boolean {
   const text = raw.trimStart()
-  if (text.startsWith('!')) return true
+  if (shellInputOf(text)) return true
   const name = /^\/([^\s]+)/.exec(text)?.[1]?.toLowerCase()
   return !!name && INSTANCE_COMMANDS.has(name)
 }

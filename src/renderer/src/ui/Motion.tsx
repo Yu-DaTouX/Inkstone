@@ -47,8 +47,11 @@ export function AnimatedHeight({ holdHeight = false, className, style, children,
     let first = 0
     let second = 0
     const measure = (): void => {
-      const next = Math.ceil(element.scrollHeight || element.getBoundingClientRect().height)
-      setBox((current) => (current.height === next ? current : { height: next, clipping: current.height !== null && motionAllowed() }))
+      // 取排版里的实际小数高度，不向上取整：首测写进去的高度必须等于自然高度，否则虚拟列表重挂这一行时会先多后少地变高，
+      // 触发滚动补偿，滚动又让列表卸下、停下后再挂上，在底部形成每两百毫秒一次的上下抖动。内容溢出时才用 scrollHeight。
+      const exact = parseFloat(getComputedStyle(element).height) || 0
+      const next = element.scrollHeight > exact + 1 ? element.scrollHeight : exact
+      setBox((current) => (current.height !== null && Math.abs(current.height - next) < 0.01 ? current : { height: next, clipping: current.height !== null && motionAllowed() }))
     }
     const measureAfterPaint = (): void => {
       cancelClockFrame(first)

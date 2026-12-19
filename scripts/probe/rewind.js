@@ -9,7 +9,7 @@
   if (!store) return '  ⤺ 跳过：没有 window.__yanStore（探针没被注入）'
 
   ok(!q('[data-testid="rewind-dialog"]'), '默认没有回退确认框')
-  store.getState().openRewind('no-such-checkpoint', '把登录页的按钮改成蓝色')
+  store.getState().openRewind({ recordId: 'no-such-checkpoint', entryId: null, preview: '把登录页的按钮改成蓝色', composerText: '' })
   await sleep(700)
   const dialog = q('[data-testid="rewind-dialog"]')
   ok(!!dialog, 'openRewind 打开确认框')

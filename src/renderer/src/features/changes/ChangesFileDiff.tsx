@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import type { GitChangePatch, GitChangesScope } from '../../../../shared/git'
-import { Button, Collapsible, CollapsibleHeader, CollapsiblePanel, DiffStat, Notice, Spinner, cx } from '../../ui'
+import { Button, Collapsible, CollapsibleHeader, CollapsiblePanel, DiffStat, IconButton, Notice, Spinner, cx } from '../../ui'
+import { Undo2 } from '../../ui/icons'
 import { DiffView, type DiffContents, type DiffViewMode } from '../diff'
 import { ImageCompare } from './ImageCompare'
 import { ChangePathLabel, ChangeStatusMark } from './ChangeEntryLabel'
@@ -25,6 +26,8 @@ export interface ChangesFileDiffProps {
   onToggle: (path: string) => void
   onRetry: () => void
   annotate?: ChangesAnnotate
+  revert?: { label: string; disabled?: boolean; onPress: (item: ChangeItem) => void }
+  testId?: string
 }
 
 type PatchState =
@@ -43,7 +46,7 @@ function samePatchText(patch: string): string {
 }
 
 export const ChangesFileDiff = memo(function ChangesFileDiff(props: ChangesFileDiffProps): ReactElement {
-  const { item, dir, entry, cwd, request, loader, schedule, tick, lang, text, mode, expanded, onToggle, onRetry, annotate } = props
+  const { item, dir, entry, cwd, request, loader, schedule, tick, lang, text, mode, expanded, onToggle, onRetry, annotate, revert, testId } = props
   const [state, setState] = useState<PatchState>({ kind: 'idle' })
   const origin = useMemo(() => resolvePatchSource(item.path, entry), [item.path, entry])
   const hasBody = origin.kind !== 'binary' && origin.kind !== 'too-large'
@@ -172,6 +175,7 @@ export const ChangesFileDiff = memo(function ChangesFileDiff(props: ChangesFileD
       className={cx('changes-file', !hasBody && 'changes-file--fixed')}
       data-path={item.path}
       data-collapsed={hasBody && !expanded ? '' : undefined}
+      data-testid={testId}
     >
       <Collapsible
         isExpanded={open}
@@ -185,6 +189,20 @@ export const ChangesFileDiff = memo(function ChangesFileDiff(props: ChangesFileD
           tone="emphasized"
           rowHover
           accessory={counts && lineCounts ? <DiffStat added={lineCounts.added} removed={lineCounts.removed} hideZero /> : undefined}
+          actions={
+            revert ? (
+              <IconButton
+                size="sm"
+                aria-label={revert.label}
+                tooltip={revert.label}
+                isDisabled={revert.disabled}
+                onPress={() => revert.onPress(item)}
+                data-testid="changes-revert"
+              >
+                <Undo2 size={14} aria-hidden="true" />
+              </IconButton>
+            ) : undefined
+          }
         >
           <ChangePathLabel path={item.path} dir={dir} mark={<ChangeStatusMark item={item} lang={lang} text={text} />} />
         </CollapsibleHeader>

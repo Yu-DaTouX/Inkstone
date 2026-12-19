@@ -15,7 +15,7 @@ import { forgetToolExpansion, toolExpansionScopeOf } from './tool-expansion'
 import { errorCardModel, errorTitleKey, promptForTurn, type ErrorCardAction } from './turn-lines'
 import './error-card.css'
 
-const PRIMARY_ACTIONS: ReadonlySet<ErrorCardAction> = new Set<ErrorCardAction>(['retry', 'wait'])
+const PRIMARY_ACTIONS: ReadonlySet<ErrorCardAction> = new Set<ErrorCardAction>(['retry', 'wait', 'settings', 'continue', 'modelSettings'])
 
 const RAW_MARK = '原因：'
 
@@ -27,13 +27,17 @@ const CAUSE_HINT: Record<ModelErrorCause, SessionTextKey> = {
   quotaUsage: 'errHintQuotaUsage',
   auth: 'errHintAuth',
   authExpired: 'errHintAuthExpired',
+  permission: 'errHintPermission',
+  region: 'errHintRegion',
   context: 'errHintContext',
+  tooLarge: 'errHintTooLarge',
   aborted: 'errHintAborted',
   request: 'errHintRequest',
   notInPlan: 'errHintNotInPlan',
   truncated: 'errHintTruncated',
   restart: 'errHintRestart',
   stream: 'errHintStream',
+  serverTimeout: 'errHintServerTimeout',
   timeout: 'errHintTimeout',
   overload: 'errHintOverload',
   unreachable: 'errHintUnreachable',
@@ -46,6 +50,11 @@ function splitErrorBody(body: string): { explanation: string; raw: string } {
   const at = body.lastIndexOf(RAW_MARK)
   if (at < 0) return { explanation: '', raw: body }
   return { explanation: body.slice(0, at).trim(), raw: body.slice(at + RAW_MARK.length).trim() }
+}
+
+function isUnknownError(error: string): boolean {
+  const raw = splitErrorBody(error.trim()).raw
+  return !!raw && modelErrorCause(raw) === 'unknown'
 }
 
 export const ErrorCardRetryContext = createContext(true)
@@ -65,6 +74,11 @@ function AutoQuotaResume({ enabled, active, windowFull, onArm }: { enabled: bool
     void armQuotaResume(windowFull).finally(() => onArm(false))
   }, [active, windowFull, armQuotaResume, onArm])
   return null
+}
+
+const CAUSE_TITLE: Partial<Record<ModelErrorCause, SessionTextKey>> = {
+  region: 'errorTitleRegion',
+  tooLarge: 'errorTitleTooLarge'
 }
 
 const FOLLOW_UP_HINT: Partial<Record<ModelErrorCause, SessionTextKey>> = {
@@ -108,6 +122,7 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
   const zh = useI18n().lang !== 'en-US'
   const send = useStore((s) => s.send)
   const cycleModel = useStore((s) => s.cycleModel)
+  const openSettings = useStore((s) => s.openSettings)
   const compact = useStore((s) => s.compact)
   const hasPrompt = useStore((s) => promptForTurn(sourceIds, s.messages) !== null)
   const latest = useStore((s) => isLatestTurn(sourceIds, s.messages))
@@ -122,7 +137,8 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
   const liveQuota = useLiveQuota((s) => (provider ? s.entries[provider]?.snapshot : undefined))
   const canRetry = useContext(ErrorCardRetryContext)
   const [detailsOpen, setDetailsOpen] = useState(false)
-  const [rawOpen, setRawOpen] = useState(false)
+  const [rawToggle, setRawToggle] = useState<boolean | null>(null)
+  const rawOpen = rawToggle ?? isUnknownError(error)
   const [copied, setCopied] = useState(false)
   const [arming, setArming] = useState(false)
 
@@ -164,6 +180,18 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
       void cycleModel()
       return
     }
+    if (action === 'settings') {
+      openSettings('models')
+      return
+    }
+    if (action === 'continue') {
+      void send(tt('errorContinueMessage'))
+      return
+    }
+    if (action === 'modelSettings') {
+      openSettings('models')
+      return
+    }
     if (action === 'wait') {
       if (arming) return
       setArming(true)
@@ -187,11 +215,15 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
     retry: tt('errorRetry'),
     model: tt('errorModel'),
     compact: tt('errorCompact'),
-    wait: tt('errorWaitQuota')
+    wait: tt('errorWaitQuota'),
+    settings: tt('errorSettings'),
+    continue: tt('errorContinue'),
+    modelSettings: tt('errorModelSettings')
   }
 
-  const title = tt(errorTitleKey(model))
   const bodyParts = splitErrorBody(model.body)
+  const titleKey = bodyParts.raw ? CAUSE_TITLE[modelErrorCause(bodyParts.raw)] : undefined
+  const title = tt(titleKey ?? errorTitleKey(model))
   const hint = windowFull ? tt('errorQuotaWindowFull') : model.kind === 'truncated' ? tt(CAUSE_HINT.truncated) : errorHint(bodyParts.raw, tt, canRetry)
   const hintTip = zh && bodyParts.explanation ? bodyParts.explanation : undefined
   const explanation = <p className="v3-errorcard-body" data-testid="v3-error-explanation" title={hintTip}>{hint}</p>
@@ -245,7 +277,7 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
           icon={<Icon name={rawOpen ? 'chevron-up' : 'chevron-down'} size={14} />}
           aria-expanded={rawOpen}
           data-testid="v3-error-raw-toggle"
-          onPress={() => setRawOpen((open) => !open)}
+          onPress={() => setRawToggle(!rawOpen)}
         >
           {rawOpen ? tt('errRawHide') : tt('errRaw')}
         </Button>

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { copyFile, lstat, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, join, parse, resolve } from 'node:path'
+import { dirname, isAbsolute, join, parse, resolve, sep } from 'node:path'
 import { YAN_DIR } from './paths'
 import { atomicWriteFile } from './atomic-write'
 import { gitRun } from './git-service'
@@ -13,6 +13,10 @@ import {
   type CheckpointPreview,
   type CheckpointRecord,
   type CheckpointRestoreResult,
+  type SessionChangeFile,
+  type SessionChanges,
+  type SessionFileDiff,
+  type SessionFileRevert,
   type WorkspaceFit
 } from '../shared/checkpoints'
 import { pick } from '../shared/ui-lang'
@@ -33,6 +37,10 @@ const EXTRA_EXCLUDES = ['node_modules/', '.venv/', 'venv/', '__pycache__/', '.gr
 
 interface StoredRecord extends CheckpointRecord {
   sha: string
+  /** 存档时项目里有 .git：之后 .git 没了要告诉用户，存档里没有它 */
+  gitDir?: boolean
+  /** 存档时因为超过单文件上限没存进去的大文件（最多记 20 个） */
+  oversized?: string[]
 }
 
 interface Index {
@@ -53,12 +61,15 @@ function projectDir(cwd: string): string {
   return join(ROOT, hash)
 }
 
-export function isCheckpointableDir(cwd: string): boolean {
+function isCheckpointablePath(cwd: string): boolean {
   if (!cwd) return false
   const abs = resolve(cwd)
   const root = parse(abs).root
-  if (abs === root || normalizeCwd(abs) === normalizeCwd(homedir())) return false
-  return existsSync(abs)
+  return abs !== root && normalizeCwd(abs) !== normalizeCwd(homedir())
+}
+
+export function isCheckpointableDir(cwd: string): boolean {
+  return isCheckpointablePath(cwd) && existsSync(resolve(cwd))
 }
 
 const locks = new Map<string, Promise<unknown>>()
@@ -357,7 +368,9 @@ async function takeSnapshot(cwd: string, sessionKey: string, text: string, kind:
     textHash: textFingerprint(text),
     preview: text.replace(/\s+/g, ' ').trim().slice(0, 80),
     kind,
-    sha
+    sha,
+    ...(existsSync(join(cwd, '.git')) ? { gitDir: true } : {}),
+    ...(snapshot.oversized.length ? { oversized: snapshot.oversized.slice(0, 20) } : {})
   }
   if (deadline?.expired()) return null
   index.records.push(record)
@@ -382,7 +395,8 @@ function shaOf(record: StoredRecord | undefined): string | null {
 }
 
 export async function listCheckpoints(cwd: string, sessionKey: string): Promise<CheckpointRecord[]> {
-  if (!isCheckpointableDir(cwd) || !sessionKey) return []
+  // 整个项目文件夹被删掉时也要列出来，才能从存档里把它找回
+  if (!isCheckpointablePath(cwd) || !sessionKey) return []
   const index = await readIndex(projectDir(cwd), cwd, 'throw').catch(() => null)
   return index ? index.records.filter((r) => r.sessionKey === sessionKey).map(viewOf) : []
 }
@@ -453,17 +467,38 @@ async function restorePlan(cwd: string, dir: string, sha: string): Promise<{ err
   return { changes: changes.filter(change => !oversized.has(change.path)), oversized: [...oversized] }
 }
 
+async function savedPaths(dir: string, sha: string): Promise<string[] | null> {
+  const listed = await gitRun(dir, ['--git-dir', join(dir, 'repo.git'), 'ls-tree', '-r', '-z', '--name-only', sha], { allowFailure: true, timeout: 60_000 })
+  return listed.ok ? listed.stdout.split('\0').filter(Boolean) : null
+}
+
+/** 存档找不回的东西：项目的 .git 已被删掉、当时没存的大文件已经不见 */
+function previewLosses(cwd: string, record: StoredRecord): Pick<CheckpointPreview, 'gitDirLost' | 'unsavedLost'> {
+  const gitDirLost = record.gitDir === true && !existsSync(join(cwd, '.git'))
+  const unsavedLost = (record.oversized ?? []).filter((path) => !existsSync(join(cwd, path)))
+  return { ...(gitDirLost ? { gitDirLost } : {}), ...(unsavedLost.length ? { unsavedLost } : {}) }
+}
+
 export function previewCheckpoint(cwd: string, recordId: string): Promise<CheckpointPreview> {
   return serialized(normalizeCwd(cwd), async () => {
     const dir = projectDir(cwd)
     const index = await readIndex(dir, cwd)
-    const sha = shaOf(index.records.find((r) => r.id === recordId))
-    if (!sha) return { ok: false, error: pick('找不到这个检查点（可能已过期被清理）', 'Checkpoint not found (it may have expired)'), changes: [], total: 0 }
+    const record = index.records.find((r) => r.id === recordId)
+    const sha = shaOf(record)
+    if (!record || !sha) return { ok: false, error: pick('找不到这个检查点（可能已过期被清理）', 'Checkpoint not found (it may have expired)'), changes: [], total: 0 }
+    const losses = previewLosses(cwd, record)
+    if (!existsSync(cwd)) {
+      // 整个文件夹没了：存档里的文件全部要恢复
+      const paths = await savedPaths(dir, sha)
+      if (!paths) return { ok: false, error: pick('没能读取存档', 'Cannot read the checkpoint'), changes: [], total: 0 }
+      const changes = paths.map((path) => ({ path, status: 'D' as const }))
+      return { ok: true, folderMissing: true, ...losses, changes: changes.slice(0, MAX_LISTED_CHANGES), total: changes.length }
+    }
     const snapshot = await snapshotWithLockRecovery(cwd, dir)
     if (!snapshot) return { ok: false, error: pick('没能读取项目文件当前的状态', 'Cannot read the current state of the project files'), changes: [], total: 0 }
     const plan = await restorePlan(cwd, dir, sha)
     if ('error' in plan) return { ok: false, error: plan.error, changes: [], total: 0 }
-    return { ok: true, changes: plan.changes.slice(0, MAX_LISTED_CHANGES), total: plan.changes.length }
+    return { ok: true, ...losses, changes: plan.changes.slice(0, MAX_LISTED_CHANGES), total: plan.changes.length }
   })
 }
 
@@ -485,6 +520,14 @@ export function restoreCheckpoint(cwd: string, recordId: string, sessionKey: str
     const target = index.records.find((r) => r.id === recordId)
     const sha = shaOf(target)
     if (!target || !sha) return { ok: false, error: pick('找不到这个检查点（可能已过期被清理）', 'Checkpoint not found (it may have expired)'), restored: 0 }
+    if (!existsSync(cwd)) {
+      // 项目文件夹整个被删：先按原路径建回空文件夹，后面照常存一份「回退前」再恢复
+      try {
+        await mkdir(cwd, { recursive: true })
+      } catch (error) {
+        return { ok: false, error: pick(`没能重建项目文件夹：${error instanceof Error ? error.message : String(error)}`, `Could not recreate the project folder: ${error instanceof Error ? error.message : String(error)}`), restored: 0 }
+      }
+    }
     const before = await takeSnapshot(cwd, sessionKey || target.sessionKey, `回退前：${target.preview}`, 'restore', undefined, true)
     if (!before) return { ok: false, error: pick('回退前没能完整存下现在的状态（可能有文件被占用），已取消，文件没有改动', 'Could not save a complete snapshot before rollback (a file may be locked); canceled, files unchanged'), restored: 0 }
     const beforeSha = shaOf((await readIndex(dir, cwd)).records.find((r) => r.id === before.id))
@@ -505,6 +548,113 @@ export function restoreCheckpoint(cwd: string, recordId: string, sessionKey: str
       restored: 0
     }
     return { ok: true, undoId: before.id, restored: plan.changes.length }
+  })
+}
+
+const MAX_SESSION_PATCH_BYTES = 512 * 1024
+
+function sessionBaseline(index: Index, sessionKey: string): { sha: string; at: number } | null {
+  let first: StoredRecord | null = null
+  for (const record of index.records) {
+    if (record.sessionKey !== sessionKey || record.kind !== 'turn' || !shaOf(record)) continue
+    if (!first || record.at < first.at) first = record
+  }
+  const sha = shaOf(first ?? undefined)
+  return first && sha ? { sha, at: first.at } : null
+}
+
+function literal(path: string): string {
+  return `:(literal)${path}`
+}
+
+function safeSessionPath(cwd: string, path: unknown): string | null {
+  if (typeof path !== 'string' || !path || path.includes('\0') || isAbsolute(path)) return null
+  const parts = path.split('/')
+  if (parts.some((part) => !part || part === '.' || part === '..')) return null
+  const abs = resolve(cwd, path)
+  return abs.startsWith(resolve(cwd) + sep) ? path : null
+}
+
+async function sessionChangeList(cwd: string, dir: string, sha: string): Promise<SessionChangeFile[] | null> {
+  const [names, counts] = await Promise.all([
+    shadowGit(cwd, dir, ['diff-index', '--cached', '--name-status', '--no-renames', '-z', sha, '--'], { allowFailure: true }),
+    shadowGit(cwd, dir, ['diff-index', '--cached', '--numstat', '--no-renames', '-z', sha, '--'], { allowFailure: true })
+  ])
+  if (!names.ok || !counts.ok) return null
+  const parts = names.stdout.split('\0')
+  parts.pop()
+  const stats = new Map<string, { added: number | null; removed: number | null; binary: boolean }>()
+  for (const row of counts.stdout.split('\0')) {
+    const match = /^(-|\d+)\t(-|\d+)\t([\s\S]+)$/.exec(row)
+    if (!match) continue
+    const binary = match[1] === '-' && match[2] === '-'
+    stats.set(match[3], { added: binary ? null : Number(match[1]), removed: binary ? null : Number(match[2]), binary })
+  }
+  const files: SessionChangeFile[] = []
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const status = parts[i], path = parts[i + 1]
+    if (!path || !/^[MADT]$/.test(status)) return null
+    const stat = stats.get(path) ?? { added: null, removed: null, binary: false }
+    files.push({ path, status: status === 'T' ? 'M' : status as SessionChangeFile['status'], ...stat })
+  }
+  return files
+}
+
+// Compares the files now against the snapshot taken before this session's first
+// message. Only the shadow index is refreshed; no checkpoint record is written.
+export function listSessionChanges(cwd: string, sessionKey: string): Promise<SessionChanges> {
+  if (!isCheckpointableDir(cwd) || !sessionKey) return Promise.resolve({ ok: true, since: null, files: [], total: 0 })
+  return serialized(normalizeCwd(cwd), async () => {
+    const dir = projectDir(cwd)
+    const index = await readIndex(dir, cwd, 'throw').catch(() => null)
+    const base = index ? sessionBaseline(index, sessionKey) : null
+    if (!base) return { ok: true, since: null, files: [], total: 0 }
+    if (!(await snapshotWithLockRecovery(cwd, dir))) return { ok: false, error: pick('没能读取项目文件当前的状态', 'Cannot read the current state of the project files'), since: base.at, files: [], total: 0 }
+    const files = await sessionChangeList(cwd, dir, base.sha)
+    if (!files) return { ok: false, error: pick('没能比较这次会话的改动', 'Could not compare the changes from this session'), since: base.at, files: [], total: 0 }
+    return { ok: true, since: base.at, files: files.slice(0, MAX_LISTED_CHANGES), total: files.length }
+  })
+}
+
+export function sessionFileDiff(cwd: string, sessionKey: string, path: string): Promise<SessionFileDiff> {
+  const failed = (error: string): SessionFileDiff => ({ ok: false, error, patch: '', truncated: false, binary: false })
+  const safe = isCheckpointableDir(cwd) ? safeSessionPath(cwd, path) : null
+  if (!safe || !sessionKey) return Promise.resolve(failed(pick('路径不合法', 'Invalid path')))
+  return serialized(normalizeCwd(cwd), async () => {
+    const dir = projectDir(cwd)
+    const index = await readIndex(dir, cwd, 'throw').catch(() => null)
+    const base = index ? sessionBaseline(index, sessionKey) : null
+    if (!base) return failed(pick('这次会话没有存档', 'This session has no checkpoint'))
+    const res = await shadowGit(cwd, dir, ['diff', '--cached', '--no-renames', '--no-color', '--no-ext-diff', base.sha, '--', literal(safe)], { allowFailure: true })
+    if (!res.ok) return failed(res.error || pick('没能读取改动', 'Could not read the change'))
+    const binary = /^Binary files /m.test(res.stdout)
+    const truncated = res.stdout.length > MAX_SESSION_PATCH_BYTES
+    return { ok: true, patch: binary ? '' : res.stdout.slice(0, MAX_SESSION_PATCH_BYTES), truncated, binary }
+  })
+}
+
+// Puts one file back to how it was before this session's first message.
+export function revertSessionFile(cwd: string, sessionKey: string, path: string): Promise<SessionFileRevert> {
+  const safe = isCheckpointableDir(cwd) ? safeSessionPath(cwd, path) : null
+  if (!safe || !sessionKey) return Promise.resolve({ ok: false, error: pick('路径不合法', 'Invalid path') })
+  return serialized(normalizeCwd(cwd), async () => {
+    const dir = projectDir(cwd)
+    const index = await readIndex(dir, cwd, 'throw').catch(() => null)
+    const base = index ? sessionBaseline(index, sessionKey) : null
+    if (!base) return { ok: false, error: pick('这次会话没有存档', 'This session has no checkpoint') }
+    if (!(await snapshotWithLockRecovery(cwd, dir))) return { ok: false, error: pick('没能读取项目文件当前的状态，文件没有改动', 'Cannot read the current state of the project files; nothing changed') }
+    const files = await sessionChangeList(cwd, dir, base.sha)
+    const change = files?.find((file) => file.path === safe)
+    if (!change) return { ok: false, error: pick('这个文件已经和会话开始时一样了', 'This file already matches the start of the session') }
+    if (change.status === 'A') {
+      const target = join(cwd, safe)
+      const info = await lstat(target).catch(() => null)
+      if (info?.isDirectory()) return { ok: false, error: pick('这里现在是一个文件夹，没有删除', 'This path is now a folder; nothing was deleted') }
+      if (info) await rm(target, { force: true })
+      return { ok: true }
+    }
+    const res = await shadowGit(cwd, dir, ['checkout', base.sha, '--', literal(safe)], { allowFailure: true })
+    return res.ok ? { ok: true } : { ok: false, error: res.stderr.trim() || res.error || pick('还原失败', 'Restore failed') }
   })
 }
 

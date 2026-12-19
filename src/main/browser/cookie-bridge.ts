@@ -104,6 +104,7 @@ export async function createCookieBridge(options: {
   const id = randomUUID()
   const expiresAt = Date.now() + (options.timeoutMs ?? 300_000)
   let status: BrowserLoginImportStatus = { id, phase: 'waiting' }
+  let connected = false
   const json = (response: ServerResponse, code: number, body: unknown): void => {
     if (response.destroyed || response.writableEnded) return
     response.writeHead(code, { 'Content-Type': 'application/json' })
@@ -182,6 +183,7 @@ export async function createCookieBridge(options: {
       return
     }
     if (request.method === 'GET' && request.url === '/v1/status') {
+      connected = true
       json(response, 200, { runId: id, sourceBrowser: request.headers['x-sync-browser'], sourceNeeded: true, imports: { cookies: true, history: false } }); return
     }
     if (request.method !== 'POST' || request.url !== '/v1/source') { json(response, 404, { error: 'not_found' }); return }
@@ -244,5 +246,5 @@ export async function createCookieBridge(options: {
       throw new Error(pick('导入桥接启动失败', 'Failed to start the import bridge'))
     }
   }
-  return { id, url: `http://127.0.0.1:${address.port}/connect#${address.port}.${token}`, expiresAt, status: () => ({ ...status }), cancel }
+  return { id, url: `http://127.0.0.1:${address.port}/connect#${address.port}.${token}`, expiresAt, status: (): BrowserLoginImportStatus => ({ ...status, ...(connected ? { connected } : {}) }), cancel }
 }

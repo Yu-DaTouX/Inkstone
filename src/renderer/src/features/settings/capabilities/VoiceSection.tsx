@@ -124,7 +124,94 @@ export function useVoiceSetup() {
     }
   }
 
-  return { saved, status, plan, setPlan, error, busy, downloading, refresh, save, askPlan, confirmDownload, pick }
+  // 一键装好：推荐模型加它需要的转写程序，先一起确认大小，再依次下载
+  const quickTargets = (current: VoiceInputStatus | null): VoiceDownloadPlan['target'][] => {
+    const pick = current?.candidates.find((candidate) => candidate.recommended) ?? current?.candidates[0]
+    if (!current || current.ready || !pick) return []
+    const engine: VoiceDownloadPlan['target'][] = pick.spec.engine === 'transcribe'
+      ? (current.runtime ? [] : [{ kind: 'runtime' }])
+      : (current.binary ? [] : [{ kind: 'binary' }])
+    return [...engine, ...(pick.installed ? [] : [{ kind: 'model' as const, id: pick.spec.id }])]
+  }
+  const [bundle, setBundle] = useState<VoiceDownloadPlan[] | null>(null)
+  const [installing, setInstalling] = useState(false)
+  const askBundle = async (): Promise<void> => {
+    setBusy(true)
+    setError('')
+    try {
+      const plans: VoiceDownloadPlan[] = []
+      for (const target of quickTargets(status)) {
+        const result = await window.yan.voice.plan(target)
+        if (!result.ok) throw new Error(result.error)
+        plans.push(result.plan)
+      }
+      if (alive.current) setBundle(plans.length ? plans : null)
+    } catch (cause) {
+      if (alive.current) setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      if (alive.current) setBusy(false)
+    }
+  }
+  const runBundle = async (): Promise<void> => {
+    const targets = (bundle ?? []).map((item) => item.target)
+    setBundle(null)
+    setInstalling(true)
+    setError('')
+    try {
+      for (const target of targets) {
+        // 每一项下载前重新取计划：前一项可能下很久，确认时的计划会过期
+        const planned = await window.yan.voice.plan(target)
+        if (!planned.ok) throw new Error(planned.error)
+        const started = await window.yan.voice.download(planned.plan.planId)
+        if (!started.ok) throw new Error(started.error ?? t('voice.downloadFailed'))
+        let next = await window.yan.voice.status()
+        while (next?.download?.state === 'running') {
+          if (alive.current) setStatus(next)
+          await new Promise((resolve) => window.setTimeout(resolve, 1000))
+          next = await window.yan.voice.status()
+        }
+        if (alive.current) setStatus(next)
+        if (next?.download?.state !== 'done') throw new Error(next?.download?.error ?? t('voice.downloadFailed'))
+        if (target.kind === 'model') await save({ ...(useStore.getState().settings?.voiceInput ?? {}), model: { kind: 'catalog', id: target.id } })
+      }
+    } catch (cause) {
+      if (alive.current) setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      if (alive.current) setInstalling(false)
+      await refresh()
+    }
+  }
+
+  return { saved, status, plan, setPlan, error, busy, downloading, refresh, save, askPlan, confirmDownload, pick, quickTargets, bundle, setBundle, installing, askBundle, runBundle }
+}
+
+export function VoiceQuickSetup({ voice }: { voice: VoiceSetup }): ReactElement | null {
+  const t = useT()
+  const { status, bundle, setBundle, installing, busy, downloading, askBundle, runBundle, quickTargets } = voice
+  const targets = quickTargets(status)
+  if (!installing && !bundle && targets.length === 0) return null
+  const model = status?.candidates.find((candidate) => candidate.recommended) ?? status?.candidates[0]
+  const total = bundle?.reduce((sum, item) => sum + item.bytes, 0) ?? 0
+  const names = bundle?.map((item) => item.target.kind === 'model' ? item.label : t('voice.quickEngine')).join(t('voice.quickJoin'))
+  return (
+    <Entry
+      testId="voice-quick"
+      name={bundle ? t('voice.confirmTitle') : t('voice.quickTitle')}
+      meta={[bundle ? t('voice.quickConfirm', { items: names ?? '', size: fmtBytes(total) }) : model ? t('voice.quickMeta', { model: model.spec.name ?? model.spec.file, size: fmtBytes(model.spec.approxBytes) }) : null]}
+      actions={
+        bundle ? (
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setBundle(null)}>{t('voice.confirmNo')}</Button>
+            <Button size="sm" onClick={() => void runBundle()} data-testid="voice-quick-yes">{t('voice.confirmYes')}</Button>
+          </>
+        ) : (
+          <MainAction icon={Download} loading={busy || installing} disabled={busy || installing || downloading} onClick={() => void askBundle()} testId="voice-quick-download">
+            {t('voice.quickDownload')}
+          </MainAction>
+        )
+      }
+    />
+  )
 }
 
 export function VoiceStatusPanel({ voice }: { voice: VoiceSetup }): ReactElement {
@@ -136,12 +223,13 @@ export function VoiceStatusPanel({ voice }: { voice: VoiceSetup }): ReactElement
     <Panel label={t('voice.title')}>
       <div data-testid="settings-voice" data-setting-id="caps-tools-voice">
         <Group title={t('voice.title')} desc={t('voice.desc')}>
+          <VoiceQuickSetup voice={voice} />
           <Entry
             name={status?.model?.label ?? t('voice.status')}
             badge={<StatusBadge tone={status?.ready ? 'ok' : 'warn'} testId="voice-state">{status?.ready ? t('voice.ready') : t('voice.notReady')}</StatusBadge>}
             meta={[
               status?.backend && status.backend !== 'unknown' ? (status.backend === 'cuda' ? 'CUDA · GPU' : 'CPU') : null,
-              status && !status.ready ? text('voiceSetupHint') : null
+              status && !status.ready && voice.quickTargets(status).length === 0 ? text('voiceSetupHint') : null
             ]}
           />
 

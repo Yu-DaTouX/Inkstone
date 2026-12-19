@@ -63,7 +63,7 @@ export async function runAppUpdateTests(ok) {
     model.feedFails = false
     model.fetch = (url) => url.startsWith('https://api.github.com/') ? { ok: false, status: 500 } : { ok: true, status: 200, url: tagPage }
     const failed = await run('check')
-    ok(failed.phase === 'error' && failed.error === 'GitHub HTTP 500', '非限流错误照常报错，不走网页回退')
+    ok(failed.phase === 'error' && failed.errorDetail === 'GitHub HTTP 500' && /GitHub 暂时出错/.test(failed.error), '非限流错误照常报错（人话放 error，原文放 errorDetail），不走网页回退', JSON.stringify(failed))
     model.fetch = undefined
     model.release.assets = [{ name: 'latest.yml' }]
     ok((await run('check')).phase === 'available', '安装版和更新元数据齐备时允许下载')
@@ -143,6 +143,10 @@ export async function runAppUpdateTests(ok) {
     const retryHandlers = new Map()
     registerAppUpdate({ handle: (channel, fn) => retryHandlers.set(channel, fn) }, () => false, async () => false, async () => ({ path: 'fixture-backup' }), { verifyDownload: async () => null })
     await retryHandlers.get('yan:update:automatic')(false)
+    const launchChecked = model.calls
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    const launchStatus = await retryHandlers.get('yan:update:status')()
+    ok(launchStatus.phase === 'available' && launchStatus.latest === '0.3.4' && model.calls > launchChecked - 1, '关掉自动更新也会在启动时检查新版本，只是不自动下载', JSON.stringify(launchStatus))
     let sessionFetched = 0
     updater.netSession = {
       fetch: async () => {
@@ -157,7 +161,7 @@ export async function runAppUpdateTests(ok) {
     await retryHandlers.get('yan:update:download')()
     await new Promise((resolve) => setTimeout(resolve, 20))
     const dlErr = await retryHandlers.get('yan:update:status')()
-    ok(dlErr.phase === 'error' && dlErr.failedStage === 'download' && dlErr.error.includes('network reset'), '下载失败标记 failedStage=download', JSON.stringify(dlErr))
+    ok(dlErr.phase === 'error' && dlErr.failedStage === 'download' && dlErr.errorDetail.includes('network reset'), '下载失败标记 failedStage=download', JSON.stringify(dlErr))
     updater.downloadUpdate = origDownload
     await retryHandlers.get('yan:update:download')()
     await new Promise((resolve) => setTimeout(resolve, 20))

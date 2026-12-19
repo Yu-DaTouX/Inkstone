@@ -62,6 +62,7 @@ export const releaseResource = (resource) => { delete globalThis.__browserOwners
   'src/renderer/src/features/workbench/pane-chrome.tsx': `
 export const usePaneChrome = () => globalThis.__browserChrome
 export function PaneTitle({ children }) { globalThis.__browserTitle = children; return null }
+export function usePaneSubTabs(value) { globalThis.__browserSubTabs = value }
 `,
   'src/renderer/src/features/browser/use-browser-surface.ts': 'export const useBrowserBoundsSync = () => true; export const useBrowserSurfaceActive = () => {}; export const useBrowserOverlayBlocker = () => {}',
 }).map(([path, contents]) => [resolve(process.cwd(), path), contents]))
@@ -111,32 +112,48 @@ await withTestDir('inkstone-browser-header-', async (dir) => {
     },
     openBrowser: () => {}
   }
-  globalThis.__browserOwners = { browser: 'session-a' }
+  globalThis.__browserOwners = { 'browser:workspace': 'session-a' }
   const owner = { key: 'session-a', active: true }
   function render(chrome, props = {}) {
     globalThis.__browserChrome = chrome
     globalThis.__browserTitle = null
     globalThis.__browserButtons = {}
     globalThis.__browserTabItems = {}
+    globalThis.__browserSubTabs = undefined
     return renderToStaticMarkup(createElement(BrowserPane, { owner, ...props }))
   }
 
-  const column = render({ title: {} })
+  let closedSelf = 0
+  const column = render({ title: {}, close: () => closedSelf++ })
   assert.equal(globalThis.__browserTitle, null, '标签不再挂到面板标题槽，避免两层标签叠在一起')
-  assert.match(column, /data-testid="browser-pane-tabs"/, '浏览器标签使用横排标签栏')
+  assert.doesNotMatch(column, /data-testid="browser-pane-tabs"/, '右栏里每个网页已是右栏标签，面板里不再画第二排')
   assert.match(column, /data-layout="horizontal"/, '浏览器仅保留横排布局')
-  assert.match(column, /Example/)
-  assert.match(column, /Second/)
-  assert.match(column, /data-testid="browser-pane-tab-tab-a" aria-selected="true"/, '当前标签标为选中')
+  assert.match(column, /browser-pane-servers-menu/, '本机服务入口挪到地址栏一行')
+  const pages = globalThis.__browserSubTabs
+  assert.deepEqual(pages.items.map((item) => item.label), ['Example', 'Second'], '每个网页交给右栏标签条画')
+  assert.equal(pages.active, 'tab-a', '当前网页对应选中的右栏标签')
+  pages.actions.create()
+  pages.actions.select('tab-b')
+  pages.actions.close('tab-a')
+  assert.deepEqual(calls, ['new', 'switch:tab-b', 'close:tab-a'], '右栏标签上新增、切换、关闭网页照常工作')
+  assert.equal(closedSelf, 0, '还有别的网页时只关这一页')
+  calls.length = 0
+
+  const standalone = render(null)
+  assert.match(standalone, /data-testid="browser-pane-tabs"/, '无标题槽的容器仍自带标签列')
+  assert.match(standalone, /data-testid="browser-pane-tab-tab-a" aria-selected="true"/, '当前标签标为选中')
   globalThis.__browserButtons['browser-pane-new-tab'].onPress()
   globalThis.__browserTabItems['tab-b'].onSelect()
   globalThis.__browserTabItems['tab-a'].onClose()
-  assert.deepEqual(calls, ['new', 'switch:tab-b', 'close:tab-a'], '横排标签栏里新增、切换、关闭标签照常工作')
+  assert.deepEqual(calls, ['new', 'switch:tab-b', 'close:tab-a'], '自带标签列里新增、切换、关闭标签照常工作')
 
-  const standalone = render(null)
-  assert.match(standalone, /data-testid="browser-pane-tabs"/, '无标题槽的容器同样显示标签列')
+  globalThis.__browserStore.browserState = { ...globalThis.__browserStore.browserState, tabs: [{ id: 'tab-a', title: 'Example' }] }
+  render({ title: {}, close: () => closedSelf++ })
+  globalThis.__browserSubTabs.actions.close('tab-a')
+  assert.equal(closedSelf, 1, '关掉最后一个网页时右栏的这个标签也一起关')
+  globalThis.__browserStore.browserState = { ...globalThis.__browserStore.browserState, tabs: [{ id: 'tab-a', title: 'Example' }, { id: 'tab-b', title: 'Second' }] }
   const drivingOwner = { ...owner, sessionId: 'sid-a' }
-  globalThis.__browserOwners = { browser: 'old-key' }
+  globalThis.__browserOwners = { 'browser:sid-a': 'old-key' }
   globalThis.__browserStore.browserState = { ...globalThis.__browserStore.browserState, agentSessionId: 'sid-a' }
   const driving = render({ title: {} }, { owner: drivingOwner })
   assert.match(driving, /browser-pane-address/, 'agent 正在本条会话里用浏览器时，即使归属键过期也显示网页，不说「归另一条会话」')
@@ -147,18 +164,23 @@ await withTestDir('inkstone-browser-header-', async (dir) => {
   assert.match(otherDriven, /browser-pane-foreign/, '别的会话在驱动时不抢过来，仍提示归另一条会话')
 
   globalThis.__browserStore.browserState = { ...globalThis.__browserStore.browserState, agentSessionId: undefined }
-  globalThis.__browserOwners = { browser: 'sid-a' }
+  globalThis.__browserOwners = { 'browser:sid-a': 'sid-a' }
   const adoptedBySessionId = render({ title: {} }, { owner: drivingOwner })
   assert.match(adoptedBySessionId, /browser-pane-address/, '归属键存成了会话 id 时也能对上本条会话')
 
-  globalThis.__browserOwners = { browser: 'session-a' }
+  globalThis.__browserOwners = { 'browser:sid-b': 'session-b' }
+  const alongside = render({ title: {} }, { owner: drivingOwner })
+  assert.match(alongside, /browser-pane-address/, '别的会话开着自己的浏览器时，本条会话照样用自己的，不再提示归另一条会话')
+  assert.equal(globalThis.__browserOwners['browser:sid-b'], 'session-b', '不改写别的会话的归属')
+
+  globalThis.__browserOwners = { 'browser:workspace': 'session-a' }
   globalThis.__browserStore.browserState = { open: false, url: '', title: '', tabs: [] }
   const gate = render({ title: {} })
   assert.match(gate, /browser-pane-import/, '未打开时提供一键导入入口')
   const importButton = globalThis.__browserButtons['browser-pane-import']
   ;(importButton.onPress ?? importButton.onClick)()
   await Promise.resolve()
-  assert.equal(calls.filter(call => call === 'import').length, 1, '点击一次直接启动导入')
+  assert.equal(calls.filter(call => call === 'import').length, 0, '点击后先弹确认，不直接启动导入')
   globalThis.__browserStore.browserState = {
     open: true,
     url: 'https://example.com/',
@@ -166,7 +188,7 @@ await withTestDir('inkstone-browser-header-', async (dir) => {
     tabs: [{ id: 'tab-a', title: 'Example' }, { id: 'tab-b', title: 'Second' }]
   }
 
-  globalThis.__browserOwners = { browser: 'session-a' }
+  globalThis.__browserOwners = { 'browser:workspace': 'session-a' }
   const inactive = render({ title: {} }, { owner: { ...owner, active: false } })
   assert.match(inactive, /browser-pane-inactive/)
   const before = calls.length

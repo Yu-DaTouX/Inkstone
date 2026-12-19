@@ -75,6 +75,9 @@ export function BranchPager({
         size="sm"
         isDisabled={blocked}
         aria-label={text.prev}
+        tooltip={text.prev}
+        tooltipDelay={800}
+        tooltipPlacement="bottom"
         data-testid="v3-branch-prev"
         onPress={() => onNavigate(model.prevTargetId)}
       >
@@ -87,6 +90,9 @@ export function BranchPager({
         size="sm"
         isDisabled={blocked}
         aria-label={text.next}
+        tooltip={text.next}
+        tooltipDelay={800}
+        tooltipPlacement="bottom"
         data-testid="v3-branch-next"
         onPress={() => onNavigate(model.nextTargetId)}
       >

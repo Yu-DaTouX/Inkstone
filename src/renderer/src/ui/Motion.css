@@ -6,6 +6,10 @@
   .ui-height[data-clipping] {
     overflow: clip;
   }
+  /* 子元素的外边距收在内容里，量到的高度才等于外层的自然高度。 */
+  .ui-height__content {
+    display: flow-root;
+  }
 
   .ui-width {
     display: inline-block;

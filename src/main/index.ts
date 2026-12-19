@@ -3,6 +3,7 @@ import { setUserHandoffRelease } from './browser/user-handoff'
 import { isAgentContextExtension, nativePiToolsSupported } from '../shared/agent-context'
 import { storageMoveReady } from './storage-move-boot'
 import { pick } from '../shared/ui-lang'
+import { popupOn } from '../shared/attention-policy'
 import { app, shell, BrowserWindow, crashReporter, dialog, screen, Menu, Notification, Tray, nativeImage, nativeTheme, powerMonitor, session } from 'electron'
 import { unsavedFiles } from './unsaved-files'
 import { disposeFileNameSearch } from './file-name-search'
@@ -65,6 +66,7 @@ import { createPiPackageActivationHostPorts } from './capabilities/pi-package-ac
 import { PiPackageActivationScheduler, createPiPackageActivationTicker } from './capabilities/pi-package-scheduler'
 import { smokeStagedPiPackage } from './capabilities/pi-package-smoke'
 import { allowTrust, trustStatus } from './project-trust'
+import { askPackageConsent } from './capabilities/package-consent'
 import { resolvePi } from './protocol'
 import { applyZoom, clampScale, peekUiScale, stepScale, zoomState } from './zoom'
 import { BrowserController, DOWNLOAD_CONFIRM_BYTES, type LargeDownload } from './browser'
@@ -171,6 +173,7 @@ import { installStdioGuard } from './stdio-guard'
 import { controlCommandsEnabled, createControlExecutor, decodeControlCommand, writeControlResponse, type ControlCommand } from './control-protocol'
 import { smoothTextEnabledSync } from './early-switches'
 import { DEFAULT_YAN_DIR, DOWNLOADS_DIR, ELECTRON_CRASH_DUMPS_DIR, INKSTONE_ROOT, IS_PORTABLE, LEGACY_PI_AGENT_DIR, PI_AGENT_DIR, YAN_DIR } from './paths'
+import { placeWindow, readWindowState, trackWindowState, WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH } from './window-bounds'
 import { refreshComputerUseEntry } from './computer-use'
 import { fillNativeMcpDescriptions } from './mcp/native-describe'
 import { migrateLegacyMcpServers } from './mcp/legacy-migration'
@@ -746,7 +749,7 @@ const approvals = new ApprovalBroker({
       if (!win || win.isDestroyed() || win.isFocused()) return
       attention?.flash()
       void getSettings().then((settings) => {
-        if (settings.sound?.notifications === false || !Notification.isSupported()) return
+        if (!popupOn(settings.sound, 'question') || !Notification.isSupported()) return
         const lang = noticeLang(settings.lang)
         const subject = request.sessionId ? cachedTitlesSync()[request.sessionId] : undefined
         attentionNotices.show({
@@ -870,6 +873,8 @@ attention = createAttentionService({
     push({ ch: 'tray-select-session', payload: target })
   },
   quit: () => void requestExit({ source: 'tray' }),
+  pendingUpdate: () => updateControl?.pendingVersion(),
+  installUpdate: () => void updateControl?.installFromTray(),
   onThemeChange: (listener) => {
     nativeTheme.on('updated', listener)
     return () => nativeTheme.removeListener('updated', listener)
@@ -911,7 +916,7 @@ function notifyBlockedTerminal(id: string, status?: TerminalProgramStatus): void
   if (!win || win.isDestroyed() || win.isFocused()) return
   void getSettings().then((settings) => {
     if (blockedTerminalNotices.get(id)?.ticket !== ticket || !win || win.isDestroyed() || win.isFocused()) return
-    if (settings.sound?.enabled !== true || settings.sound.notifications === false || !Notification.isSupported()) return
+    if (!popupOn(settings.sound, 'question') || !Notification.isSupported()) return
     const text = terminalNoticeText(noticeLang(settings.lang), status.kind, status.title)
     attentionNotices.show({ key: `terminal:${id}`, title: text.title, body: text.body, icon: trayResources.iconPath() })
     push({ ch: 'attention-sound', payload: { event: 'question' } })
@@ -1997,6 +2002,14 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
           if (!win || win.isDestroyed()) return 'deny'
           const isRemote = request.kind === 'remote-mcp'
           const trust = isRemote ? null : await trustStatus(request.cwd)
+          if (!isRemote && trust && request.ask) {
+            return askPackageConsent({ ...request, ask: request.ask, trusted: trust.trusted, allowTrust: async (cwd) => {
+              const saved = await allowTrust(cwd)
+              if (saved.ok) void runners?.reloadMcpServers().catch(() => undefined)
+              else if (win && !win.isDestroyed()) void dialog.showMessageBox(win, { type: 'error', title: pick('无法信任项目', 'Cannot trust project'), message: pick('项目包授权未保存', 'Package authorization was not saved'), detail: saved.error ?? pick('写入 Pi trust.json 失败。没有保存候选授权。', 'Failed to write Pi trust.json. The authorization was not saved.'), buttons: [pick('确定', 'OK')], noLink: true })
+              return saved
+            } })
+          }
           const buttons = isRemote
             ? [pick('拒绝', 'Deny'), pick('允许此项目连接该 host', 'Allow this project to connect to the host')]
             : trust?.trusted
@@ -2507,6 +2520,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
       }
       return restartAgent(reason)
     },
+    providerEndpoint: async (provider) => (await ac()?.providerEndpoint(provider)) ?? null,
     sendOAuthEvent: (event) => {
       if (win && !win.isDestroyed()) win.webContents.send('yan:oauth', event)
     }
@@ -2664,7 +2678,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
       if (isQuitting || shuttingDown || exitRequestInFlight) return false
       const exit = await requestExit({ source: `update-${source}`, installUpdate: true })
       return exit.action === 'save-and-exit' || exit.action === 'interrupt-exit'
-    })
+    }, undefined, { onChange: refreshTrayMenu })
   }
   registerVoiceIpc(ipc, {
     plugins: bundledPlugins,
@@ -2769,17 +2783,18 @@ function createWindow(): void {
   const [winW, winH] = (process.env.YAN_WIN ?? '')
     .split("x")
     .map((x) => Number(x))
-  const useW = Number.isFinite(winW) && winW > 0 ? winW : 1440
-  const useH = Number.isFinite(winH) && winH > 0 ? winH : 900
+  const sized = Number.isFinite(winW) && winW > 0 && Number.isFinite(winH) && winH > 0
+  // Debug probes keep the old fixed size so their screenshots stay comparable.
+  const fixedSize = sized || !!process.env.YAN_PROBE
+  const placed = placeWindow(fixedSize ? null : readWindowState(), screen.getAllDisplays().map((display) => display.workArea), screen.getPrimaryDisplay().workArea)
   const material = resolveWindowMaterial()
   windowMaterialActive = material !== 'none'
 
   win = new BrowserWindow({
     icon: trayResources.iconPath(),
-    width: useW,
-    height: useH,
-    minWidth: 600,
-    minHeight: 600,
+    ...(fixedSize ? { width: sized ? winW : 1440, height: sized ? winH : 900 } : placed.bounds),
+    minWidth: WINDOW_MIN_WIDTH,
+    minHeight: WINDOW_MIN_HEIGHT,
     show: false,
     frame: false,
     roundedCorners: true,
@@ -2797,6 +2812,10 @@ function createWindow(): void {
     }
   })
   if (windowMaterialActive) win.setBackgroundMaterial(material)
+  if (!fixedSize) {
+    trackWindowState(win)
+    if (placed.maximized) win.once('ready-to-show', () => win?.maximize())
+  }
   guardHtmlArtifactFrames(win.webContents)
   win.webContents.once('did-finish-load', () => {
     const notice = pendingPinnedGuardNotice
@@ -2820,10 +2839,26 @@ function createWindow(): void {
     })
   }
 
+  // 没选过「关闭窗口时」就先在窗口里问一次；问的 30 秒内再点 × 按老规矩藏到托盘，渲染端卡死也关得掉
+  let closeAskAt = 0
   win.on('close', (event) => {
     if (isQuitting) return
     event.preventDefault()
-    win?.hide()
+    void getSettings().then((s) => s.closeAction, () => undefined).then((action) => {
+      if (!win || win.isDestroyed()) return
+      const asking = Date.now() - closeAskAt < 30_000
+      closeAskAt = 0
+      if (action === 'quit') {
+        void requestExit({ source: 'window-close' })
+        return
+      }
+      if (action === 'tray' || asking || osSessionEnding || !win.isVisible()) {
+        win.hide()
+        return
+      }
+      closeAskAt = Date.now()
+      push({ ch: 'close-ask', payload: null })
+    })
   })
 
   // 窗口隐藏到托盘或最小化超过 15 秒后释放缓存并触发空闲 runner 扫描，降低后台常驻内存
@@ -3111,10 +3146,10 @@ app.whenReady().then(async () => {
   })
   await storageMoveReady
   try { releaseDesktopDataRoot = await lockDataRoot(YAN_DIR); ownsDataRoot = true } catch (error) { exitReason = 'data-root-lock'; reportMainError('data-root-writer', error); dialog.showErrorBox(pick('砚无法启动', 'Inkstone failed to start'), `${error instanceof Error ? error.message : String(error)}\n\n${appLogNote()}`); app.exit(1); return }
-  // 便携版：凭据用密码加密，先解锁（第一次设密码）再启动其余部分；没解锁前读写凭据都会等着，不会写明文
+  // 便携版：凭据用密码加密，先解锁（第一次设密码，可先不设）再启动其余部分；没解锁前读写凭据都会等着，不会写明文
   const credentialLock = portableCredentialLock
   let disposeUnlockWindow = (): void => undefined
-  if (credentialLock && (!plaintextCredentialsRequested() || await credentialLock.exists())) {
+  if (credentialLock && !(await credentialLock.restoreSkip()) && (!plaintextCredentialsRequested() || await credentialLock.exists())) {
     let unlocked = false
     try {
       const outcome = await unlockPortableCredentials(credentialLock, () => setAsideLockedCredentials(credentialLock))

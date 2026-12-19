@@ -61,6 +61,7 @@ import { useSplitView } from './split-view'
 import { pushBelongsToView, viewIdentityOf } from './view-identity'
 import { consumeQuestionPush, consumeShellPush, consumeSubagentPush, consumeTaskStatePush } from './push-consumers'
 import { releaseResource } from './resource-owners'
+import { browserResourceKey } from '../features/browser/ownership'
 import type { SubmittingMessage } from './submitting-messages'
 import { compactionErrorText } from './compaction-view'
 import { uiText } from '../i18n/ui-text'
@@ -85,6 +86,7 @@ import { blankViewKey, createSendSlice, pendingSendsForView, type PendingSend } 
 import { applyQueueRecovery, heldQueueReclaims, holdQueueReclaim, takeHeldQueueReclaim, type QueueReclaim } from './slices/queue-recovery'
 import { createUiRequestsSlice } from './slices/ui-requests'
 import { alertAttention, alertTurnSettled } from './slices/attention'
+import { soundOn } from '../../../shared/attention-policy'
 import { createSessionNavSlice } from './slices/session-nav'
 import { createNoticesSlice } from './slices/notices'
 import { createCheckpointsSlice } from './slices/checkpoints'
@@ -93,6 +95,7 @@ import { createSubagentsSlice } from './slices/subagents'
 import { createModelSlice } from './slices/model'
 import { createQuotaResumeSlice, stopRetryWhenQuotaWindowFull } from './slices/quota-resume'
 import { noteTextArrival } from './text-arrival'
+import { watchAppUpdates } from '../features/update/update-watch'
 
 export { pushNotice }
 export { blankViewKey, pendingSendsForView }
@@ -101,6 +104,8 @@ export type { PendingSend, FilePreviewState }
 export type ConnState = 'starting' | 'ready' | 'exited' | 'error'
 
 export type WidgetPlacement = 'aboveEditor' | 'belowEditor'
+
+let stopUpdateWatch: (() => void) | null = null
 
 export interface Notice {
   id: string
@@ -111,6 +116,15 @@ export interface Notice {
   actionValue?: string
   sessionScoped?: boolean
   sessionId?: string
+}
+
+export interface RewindTarget {
+  recordId: string | null
+  entryId: string | null
+  /** 弹窗里引用的那句话 */
+  preview: string
+  /** 回到这句之前后放回输入框的文字 */
+  composerText: string
 }
 
 export interface Store {
@@ -151,9 +165,10 @@ export interface Store {
   settingsTab: string
   settingsRequestRevision: number
   checkpoints: CheckpointRecord[]
-  rewind: { recordId: string; preview: string } | null
+  /** 回到某句话之前：recordId 是文件存档（没有就只能回退对话），entryId 是会话树里那条用户消息（没有就只能恢复文件） */
+  rewind: RewindTarget | null
   refreshCheckpoints: () => Promise<void>
-  openRewind: (recordId: string, preview: string) => void
+  openRewind: (target: RewindTarget) => void
   closeRewind: () => void
   titles: Record<string, string>
   manualTitles: Record<string, string>
@@ -658,7 +673,9 @@ export const useStore = create<Store>((rawSet, get) => {
       manualTitles,
       browserState
     })
-    if (!browserState.open) releaseResource('browser')
+    // 旧版本整个应用只记一个「browser」归属，升级后丢掉
+    releaseResource('browser')
+    if (!browserState.open) releaseResource(browserResourceKey(browserState.sessionId))
 
     performance.mark('yan:bootstrap-set')
     void get().reloadModels()
@@ -674,37 +691,14 @@ export const useStore = create<Store>((rawSet, get) => {
       approvalChanges.clear()
       approvalsBootstrapped = true
     }).catch(() => undefined)
-    const pushUpdateNotice = (status: { phase: string; latest?: string }): void => {
-      if (status.phase !== 'available' && status.phase !== 'manual' && status.phase !== 'downloaded') return
+    stopUpdateWatch ??= watchAppUpdates((phase, version) => {
       set({
         notices: [
           ...get().notices.filter((n) => n.id !== 'app-update'),
-          { id: 'app-update', type: 'info', text: status.latest ?? '', at: Date.now(), action: 'app-update' }
+          { id: 'app-update', type: 'info', text: version, at: Date.now(), action: 'app-update', actionValue: phase }
         ]
       })
-    }
-    const watchDownloadingUpdate = (attempts = 0): void => {
-      if (attempts >= 60) return
-      window.setTimeout(() => {
-        void window.yan.appUpdate
-          .status()
-          .then((next) => {
-            if (next.phase === 'downloading') watchDownloadingUpdate(attempts + 1)
-            else pushUpdateNotice(next)
-          })
-          .catch(() => undefined)
-      }, 5000)
-    }
-    void window.yan.appUpdate
-      .status()
-      .then((status) => status.automatic && status.packaged && (status.phase === 'checking' || status.phase === 'idle')
-        ? window.yan.appUpdate.check()
-        : status)
-      .then((status) => {
-        if (status.phase === 'downloading') watchDownloadingUpdate()
-        else pushUpdateNotice(status)
-      })
-      .catch(() => undefined)
+    })
     void get().loadZoom()
     void get().reloadCommands()
     void get().loadSubagents()
@@ -989,7 +983,7 @@ export const useStore = create<Store>((rawSet, get) => {
       }
       case 'attention-sound': {
         const sound = s.settings?.sound
-        if (sound?.enabled && sound.events?.[m.payload.event]) playSound(m.payload.event, sound.volume)
+        if (sound && soundOn(sound, m.payload.event)) playSound(m.payload.event, sound.volume)
         break
       }
       case 'state': {

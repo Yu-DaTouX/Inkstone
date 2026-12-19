@@ -16,38 +16,6 @@
       width: 1.5rem;
     }
   }
-  .t3-permission-confirm {
-    display: grid;
-    gap: 0.625rem;
-    width: 15rem;
-    outline: none;
-  }
-  .t3-permission-confirm__text {
-    display: grid;
-    gap: 0.125rem;
-  }
-  .t3-permission-confirm__title {
-    font-size: 0.875rem;
-    line-height: 1.429;
-    font-weight: 500;
-  }
-  .t3-permission-confirm__desc {
-    color: var(--root-fg2);
-    font-size: 0.75rem;
-    line-height: 1.333;
-  }
-  .t3-permission-confirm__actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.375rem;
-  }
-  .t3-permission-confirm__ok {
-    background: var(--stall);
-    color: var(--on-fill);
-  }
-  .t3-permission-confirm__ok:hover {
-    background: color-mix(in oklab, var(--stall) 90%, transparent);
-  }
   .t3-permissions {
     display: grid;
     gap: 0.375rem;

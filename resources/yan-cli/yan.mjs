@@ -42,11 +42,7 @@ const USAGE = `yan — 砚宿主能力 CLI
   yan session suggest --title <标题> --task <说明>   与当前任务无关的事，建议用户开新会话去做
   yan quota show [--provider <供应商>]   查看已登录账号的额度用量与重置时间（如 --provider openai-codex）
   yan consent request --capability <能力> --action <操作> [--resource <资源>] [--purpose <用途>]
-  yan subagent start --request-file subagent.json
-  yan subagent list
-  yan subagent get --id <子代理ID>
-  yan subagent send --id <子代理ID> --message "追加信息"
-  yan subagent stop --id <子代理ID>
+  yan subagent start|list|get|send|stop …   派子代理与续接（先读 subagent 技能，选项见 yan subagent --help）
   yan workflow run --file <脚本.js> [--args <JSON>]   后台运行编排脚本，每个 agent() 是一个子代理（yan workflow --help）
   yan workflow get --id <运行ID> [--final]
   yan model ask --request-file req.json   不经子代理直接调一次模型（翻译一段、第二意见；不带工具），见 yan model --help
@@ -349,77 +345,41 @@ image() 会保存临时文件；要自动挂到助手消息上用 yan image gene
 `,
   subagent: `yan subagent <动作> [选项]
 
-动作（结果都落成 JSON 文件；stdout 只回一段摘要）：
+动作（结果落成 JSON 文件，stdout 只回摘要）：
   start --task <任务> [--title <短标题>] [--model <模型>] [--thinking <档位>] [--fast|--no-fast] [--read-only] [--isolation worktree|none] [--fork] [--mcp] [--confirm-memory]
-       或 --request-file subagent.json
-       请求文件示例：{"task":"检查当前项目的测试入口","title":"查测试入口","readOnly":true}
-       带上任务输入（并行的子任务建议都带，免得跑偏）：
-       {"task":"查一下这两个模块的错误处理","title":"对比错误处理",
-        "brief":{"goal":"摸清两个模块的错误处理是否一致",
-                  "deliverables":["一段结论","不一致的具体位置"],
-                  "sources":["src/main/agent.ts","src/main/index.ts"],
-                  "boundary":"只读，不要改代码",
-                  "timeoutMinutes":10}}
-  models [--query <模型名>]       只读：列出可派的已登录模型（完整名称 · 是否支持思考档）与当前会话模型；
-                               --query 用与 start 相同的规则预先核对会命中哪个完整名称（match）或有歧义（error），不派出子代理；
-                               不确定 --model 写法时先查这个，再照抄完整名称 start
-  list   [--transcript]          stdout 每个子代理一行 id / 状态 / 最新活动；结果文件默认不含转录
-  get    --id <子代理ID> [--final] [--transcript]
-                               查看状态、最终结论、改动过的文件与审阅状态；stdout 摘要里的结论只取前 400 字，
-                               --final 直接把最终结论全文打到 stdout；
-                               --transcript 额外附上完整转录（体积大，一般不需要）
-  status --id <子代理ID>        get 的别名
-  send   --id <子代理ID> --message <信息> [--mode steer|follow-up] [--fast|--no-fast] [--writable [--isolation worktree|none]]
-                               向本会话派出的子代理发信息；也可 --request-file send.json
-                               运行中：steer（默认）在当前工具结束后送达，用来纠偏或补充资料；
-                                       follow-up 等它做完原任务再处理
-                               等额度时：先收下排队，额度恢复或换号后与原任务一起处理
-                               已结束：用它原来的会话续接，它记得之前做过的事（追问不用重派、不用重讲背景）
-                               worktree 子代理在合并或放弃前续接，会在原工作树继续修改；
-                               已合并的也能续接：原工作树已清理，会从项目目录当前状态（HEAD + 未提交改动，不含被忽略的产物）新建工作树，
-                               之后的 merge 只应用这次续接新增的改动，状态回到待审阅
-                               --writable 把已结束的只读子代理切换成可写再续接，保留它读过的上下文（运行中不能切换）；
-                               不写 --isolation 时同新派写入型子代理的规则（同目录已有写入者就进 worktree），worktree 从 HEAD 开始
-                               没启动成功、或 worktree 已放弃/归档清理的，不能续接；完成通知和 get 会标明能否续接
-  merge  --id <子代理ID>        worktree 子代理的改动由你审阅处置：把补丁应用到当前项目目录；有冲突时报错、工作树保留，可 send 让它继续解决
-  discard --id <子代理ID> [--drop-outputs]
-                               放弃 worktree 子代理尚未合并的改动并清理工作树；已合并的只清理保留下来的工作树
-                               merge / discard 删工作树前，把里面被 .gitignore 忽略的产物（报告、截图等）按原相对路径另存，
-                               位置见摘要 savedOutputs（通常是 <数据目录>/subagents/<ID>-outputs）；超出 200MB 的部分整体搬过去（savedOutputsMoved），
-                               搬不走时（多半跨盘）工作树保留、列在 savedOutputsSkipped；先把这些路径和大小告诉用户，
-                               用户明确同意丢弃这些产物后才加 --drop-outputs（用户只说「放弃改动」不算）
-                               另存目录从最近一次另存起保留 30 天、合计上限 5GB，超出按最旧先删（只删另存目录）；回执里 savedOutputsSize 是这次的占用
-  stop   --id <子代理ID>        停止一个仍在运行的子代理
+       或 --request-file subagent.json，例：
+       {"task":"对比两个模块的错误处理","title":"对比错误处理","readOnly":true,
+        "brief":{"goal":"错误处理是否一致","deliverables":["结论","不一致的位置"],"sources":["src/a.ts","src/b.ts"],"boundary":"不改代码","timeoutMinutes":10}}
+  models [--query <模型名>]       只读，不派子代理：列出可派模型；--query 核对 --model 会命中哪个完整名称（match）或有歧义
+  list [--transcript]            每个子代理一行 id / 状态 / 最新活动，摘要含 memory.room
+  get --id <ID> [--final] [--transcript]
+                               状态、结论（摘要只取前 400 字，--final 输出全文）、改动文件、审阅状态、能否续接
+  send --id <ID> --message <信息> [--mode steer|follow-up] [--fast|--no-fast] [--mcp] [--writable [--isolation worktree|none]]
+                               运行中：steer（默认）当前工具结束后送达，follow-up 等原任务做完；等额度时先排队
+                               已结束：在原会话续接，保留上下文，不用重讲背景；没启动成功或工作树已放弃/归档的不能续接
+                               worktree 子代理：未合并时在原工作树继续；已合并的从项目当前状态新建工作树，再 merge 只应用新增改动
+                               --writable：把已结束的只读子代理改成可写再续接（隔离规则同新派写入型子代理）
+  merge --id <ID>               把 worktree 子代理的补丁应用到当前项目；冲突时报错并保留工作树，可 send 让它解决
+  discard --id <ID> [--drop-outputs]
+                               放弃未合并的改动并清理工作树；工作树里被 .gitignore 忽略的产物先另存（回执 savedOutputs），
+                               搬不走的列在 savedOutputsSkipped 并保留工作树。--drop-outputs 只在用户明确同意丢弃这些产物后才加（「放弃改动」不算）
+  stop --id <ID>                停止运行中的子代理
 
-说明：
-  · title 是界面上显示的 2–8 字短标题，并行派多个时每个都写，互相区分；
-  · --model 写完整名称「供应商/模型」（例：commandcode/deepseek/deepseek-v4.1-flash）；只写模型名时按已登录模型匹配，优先当前会话的供应商，仍有歧义会列出候选；
-  · --fast / --no-fast（请求文件 "fastMode":true 或 false）只开关该子代理的快速模式。start 默认跟随全局；
-    send 续接默认保持上次值，可显式覆盖。运行中不能切换；fork 沿用来源会话，启动和续接都不能指定；
-    仅支持快速模式的模型可用 --fast，否则会报错；
-  · --thinking（请求文件 "thinkingLevel"）取 off / minimal / low / medium / high / xhigh / max；不传时由宿主按模型选默认档（DeepSeek V4.1 Flash 为 high，其余用 pi 设置里的 defaultThinkingLevel），各模型实际支持的档位以启动结果为准；fork 沿用当前会话的档位、不能再传；
-  · start 默认在当前目录执行；同目录已有写入型子代理在跑时，新的写入型子代理自动进 worktree（从 HEAD 开始，看不见未提交改动，结束时由你合并），启动结果的 note 会说明；
-    要用同一目录时传 --isolation none；只读任务不隔离；未指定 --model 时跟随当前会话的模型；
-    readOnly=true 开放 read/grep/find/ls/git_inspect/web_search/web_fetch/web_docs；只读不代表离线，联网搜索可能使用已配置的付费来源；代码修改要隔离时传 --isolation worktree（要求 Git）；
-  · --fork（请求文件 "fork":true）让子代理继承当前上下文、模型与推理档位，首个请求可复用当前会话的提示缓存；
-    任务依赖对话里已有的讨论或读过的文件时用 fork，能几句话讲清时用普通子代理；fork 只在当前目录运行，
-    不能与 --read-only、--isolation worktree 或其他 --model 同用，当前上下文已用超过 60% 时会被拒绝；
-  · 任务要窄（一个文件或一个问题，结论几行说完）；
-  · 任务输入里的 goal 决定它做什么，deliverables / sources / boundary 决定它交回什么与不碰什么；
-    工具调用次数由执行模型自主决定，宿主只统计次数；手动派的子代理全应用最多同时 24 个（工作流里的不计入）。
-    普通子代理默认不启动 MCP 服务，任务要用 MCP 工具时加 --mcp（请求文件 "mcp": true）；续接沿用上次设置，send 带 --mcp 可在续接时打开；fork 沿用当前会话。
-    每个子代理按约 150 MB（带 MCP 约 300 MB）估算；可用内存不够时 start 和续接用的 send 报 subagent_memory_low，先用提问工具问用户，
-    用户同意后才带 --confirm-memory（请求文件 "memoryConfirmed": true）重试；一次要开多个时先看 list 摘要里的 memory.room（还能容纳几个，带 MCP 看 roomWithMcp），
-    打算开的数量超过它就先问用户；
-    默认连续10分钟没有模型输出或工具事件才超时（有工具或后台命令在跑时放宽到 60 分钟）；timeoutMinutes（1–60）可选，到点时宿主只通知你、不会停止子代理，不设置则不提醒，写在 task 正文中不会设置宿主提醒。
-    超时先让它收尾交结论，75秒宽限内仍不结束才停止；
-  · 派出后不要 sleep 或轮询；继续做不依赖它的事，或结束本轮并说明子代理仍在运行。
-    宿主默认在结束时通知；关闭通知时稍后用 list / get 查一次。
-  · 完成通知包含子代理的最终报告（最后一条消息）；失败或中断时先核对状态和已完成范围；
-    界面只显示短摘要；报告末尾另给「yan subagent get --id <ID> --final」全文入口，不附带全部思考与工具转录；
-    「未决问题」不自动猜：那要主 agent 判断，宿主不替它下结论；
-  · 启动后对话里以卡组显示子代理进度，用户点开后在右侧工作区查看转录、工具活动、耗时与变更；
-  · 子代理的 worktree 变更不会自动合并：由你（主会话）审阅后 merge 或 discard，界面上也可以由用户操作。
+选项要点：
+  · --title：界面上的 2–8 字短标题，并行派多个时互相区分
+  · --model：写完整「供应商/模型」（例 commandcode/deepseek/deepseek-v4.1-flash）；只写模型名时按已登录模型匹配，有歧义会列出候选
+  · --thinking：off / minimal / low / medium / high / xhigh / max；不传时 DeepSeek V4.1 Flash 用 high，其余用 pi 的 defaultThinkingLevel
+  · --fast / --no-fast（请求文件 "fastMode"）：只影响该子代理；start 默认跟随全局，send 默认保持上次值；运行中不能切换，模型不支持时报错
+  · 目录与隔离：默认在当前目录；同目录已有写入型子代理在跑时，新的写入型自动进 worktree（从 HEAD 开始，看不到未提交改动；需 Git）；
+    --isolation none 强制同目录。--read-only 只给读文件、git 查看和联网搜索工具（搜索可能用付费来源）
+  · --fork：继承当前对话上下文、模型和思考档，只在当前目录运行；不能与 --read-only、--isolation worktree、--thinking、其他 --model、--fast 同用；
+    上下文已用超过 60% 时被拒绝。任务依赖对话里的讨论或已读文件时用，几句话讲得清时用普通子代理
+  · --mcp（请求文件 "mcp"）：默认不启动 MCP 服务，要用 MCP 工具时加；续接沿用上次设置
+  · brief：goal 定做什么，deliverables / sources / boundary 定交回什么、看哪些、不碰什么；任务要窄（一个文件或一个问题）
+  · timeoutMinutes（1–60）：到点只提醒你、不停止子代理；写在 task 正文里不算。另外连续 10 分钟没有输出（有工具在跑时 60 分钟）宿主会让它收尾，75 秒后仍未结束则停止
+  · 名额与内存：手动派的最多同时 24 个（工作流不计）。内存不够时 start / send 报 subagent_memory_low：先用提问工具问用户，同意后才加 --confirm-memory（请求文件 "memoryConfirmed"）；
+    一次开多个前看 list 的 memory.room（带 MCP 看 roomWithMcp），超过就先问用户
+  · 完成通知带最终报告；失败或中断时先用 get 核对状态和已完成范围
 `,
   workflow: `yan workflow <动作> [选项]
 

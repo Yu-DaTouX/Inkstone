@@ -143,6 +143,32 @@ try {
   const mentions = staleSent.filter((text) => text.includes('sub-gggg0002')).length
   check(mentions === 1, `retry 的旧快照不会让同一条通知重复投递（实际 ${mentions} 次）`)
 
+  const claimLog = []
+  const claimGate = { release: undefined }
+  const claimStore = { load: () => ({ 'sess-c': [finished('sub-hhhh0001', { parentSessionId: 'sess-c', endedAt: 2001 })] }), save: (state) => claimLog.push(Object.keys(state).length ? 'held' : 'cleared') }
+  const claiming = createSubagentNotifier({
+    enabled: () => true, runningSiblings: () => 0,
+    find: () => ({ send: async () => { claimLog.push('send'); await new Promise((resolve) => { claimGate.release = resolve }); return { ok: true } } }),
+    store: claimStore
+  })
+  claiming.retry()
+  await sleep(100)
+  check(claimLog.join() === 'cleared,send', `发送前先把取出的通知从落盘记录里清掉，发出后进程退出也不会下次启动再补发（实际 ${claimLog.join()}）`)
+  claimGate.release?.()
+  await sleep(50)
+
+  const handledSent = []
+  const handled = createSubagentNotifier({
+    enabled: () => true, runningSiblings: () => 0,
+    find: () => ({ send: async (text) => { handledSent.push(text); return { ok: true } } }),
+    store: { load: () => ({}), save: () => {} }
+  })
+  handled(finished('sub-iiii0001', { status: 'done', error: undefined, isolation: 'worktree', review: 'pending', worktreeNeedsReview: true, resultPath: 'C:/fixture/wt', endedAt: 3001 }))
+  await sleep(50)
+  markSubagentResultRead('sub-iiii0001')
+  await sleep(NOTICE_COALESCE_WINDOW_MS + 600)
+  check(handledSent.length === 0, '主会话已经合并或放弃了 worktree 子代理的改动，完成通知不再把它叫起来')
+
   console.log(`Subagent notice persistence: ${checks()} passed`)
 } finally {
   await rm(work, { recursive: true, force: true })

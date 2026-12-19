@@ -71,6 +71,7 @@ import {
 import { SidebarDraftBlock } from '../components/sidebar/SidebarDraftBlock'
 import { SidebarSearchContentMatches, SidebarThreadHeader } from '../components/sidebar/SidebarThreadHeader'
 import { SidebarThreadUndoNotice } from '../components/sidebar/SidebarThreadUndoNotice'
+import { SidebarOpenFolder } from './SidebarOpenFolder'
 import type { SidebarThreadRowView } from '../components/sidebar/SidebarThreadRow'
 import type { SidebarProjectFolderView } from '../components/sidebar/SidebarProjectFolderHeader'
 import './T3SidebarShell.css'
@@ -695,9 +696,7 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
               draftKey={looseDraftIds.join('|')}
               undoNotice={undoNotice === null ? null : <SidebarThreadUndoNotice notice={undoNotice} />}
               emptyState={
-                allViews.length === 0 ? (
-                  <p className="t3-sidebar-shell__empty">{t('rail.empty')}</p>
-                ) : null
+                allViews.length === 0 ? <SidebarOpenFolder /> : null
               }
               renderRow={renderRow}
               onDropPlan={onDropPlan}

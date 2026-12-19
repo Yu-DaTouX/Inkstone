@@ -125,7 +125,7 @@ export function ComposerControlsBar(props: {
       <ComposerAccessFooter
         speed={fastSupported ? { value: speed, ultrafastSupported, onChange: setFast } : null}
         mode={permissions.mode}
-        onModeChange={permissions.setMode}
+        onModeChange={permissions.requestMode}
       />
     )
   }
@@ -179,10 +179,7 @@ export function ComposerControlsBar(props: {
                 size={size}
                 hidden={props.hidden || restingHiddenBlockCount > 0}
                 accessDisplay={accessDisplay}
-                pendingMode={permissions.pendingMode}
                 onRuntimeModeChange={permissions.requestMode}
-                onConfirmPending={permissions.confirmPending}
-                onCancelPending={permissions.cancelPending}
                 onOpen={openMenu}
               />
             )

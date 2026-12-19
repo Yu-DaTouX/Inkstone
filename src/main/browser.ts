@@ -15,6 +15,7 @@ import type {
   BrowserTabState,
   BrowserLoginImport,
   BrowserLoginImportSources,
+  BrowserLoginImportStart,
   BrowserLoginImportStatus,
   MainPush
 } from '../shared/ipc'
@@ -396,12 +397,12 @@ export class BrowserController {
     return join(YAN_DIR, 'browser-cookie-bridge')
   }
 
-  private async showLoginImportExtension(): Promise<void> {
+  async showLoginImportExtension(): Promise<void> {
     const error = await shell.openPath(this.loginImportExtensionPath())
     if (error) throw new Error(pick('无法打开扩展目录', 'Cannot open the extensions folder'))
   }
 
-  async startLoginImport(): Promise<{ id: string }> {
+  async startLoginImport(): Promise<BrowserLoginImportStart> {
     if (this.loginImportStarting || this.loginImport?.status().phase === 'importing') throw new Error(pick('登录态正在写入，请稍后再试', 'Sign-in data is being written; try again shortly'))
     this.loginImportStarting = true
     try {
@@ -417,8 +418,10 @@ export class BrowserController {
           importFirefox: (profileId) => this.readAndReceiveFirefoxCookies(profileId)
         })
       }
-      try { await shell.openExternal(this.loginImport.url) } catch { this.loginImport.cancel(); throw new Error(pick('无法打开来源浏览器', 'Cannot open the source browser')) }
-      return { id: this.loginImport.id }
+      // The pairing page has to open in Chrome or Edge; when the default browser
+      // is something else, or opening fails, the guide offers the link to copy.
+      const opened = await shell.openExternal(this.loginImport.url).then(() => true, () => false)
+      return { id: this.loginImport.id, url: this.loginImport.url, opened, defaultBrowser: app.getApplicationNameForProtocol('https://') }
     } finally { this.loginImportStarting = false }
   }
 

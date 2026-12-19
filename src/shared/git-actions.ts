@@ -6,6 +6,7 @@ export type GitActionKind =
   | 'unstage'
   | 'stage-all'
   | 'unstage-all'
+  | 'discard'
   | 'commit'
   | 'switch-branch'
   | 'create-branch'
@@ -25,7 +26,7 @@ interface BaseRequest {
 }
 
 export interface GitStageRequest extends BaseRequest {
-  kind: 'stage' | 'unstage'
+  kind: 'stage' | 'unstage' | 'discard'
   paths: string[]
 }
 
