@@ -4,8 +4,8 @@ import type { Lang } from '../../../i18n'
 export type DevicesDataText = typeof ZH
 
 const [ZH, EN] = defineLabels({
-  viaDirect: ['直连', 'Direct'],
-  viaRelay: ['加密通道', 'Encrypted'],
+  viaDirect: ['内网', 'Private network'],
+  viaRelay: ['公网中继', 'Public relay'],
   pairRelayWaiting: ['中继未连接，暂不能经中继配对。', 'Relay not connected yet; relay pairing is unavailable.'],
   online: ['在线', 'Online'],
   network: ['网络', 'Network'],

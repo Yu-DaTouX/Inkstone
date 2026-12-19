@@ -108,7 +108,7 @@ const [ZH, EN] = defineLabels({
   devicesEnable: ['手机接入', 'Phone access'],
   devicesEnableDesc: ['任务仍在本机运行。', 'Tasks still run here.'],
   devicesRunning: ['运行中', 'Running'],
-  devicesPair: ['配对新手机', 'Pair a new phone'],
+  devicesPair: ['配对手机或电脑', 'Pair a phone or computer'],
   devicesPairDesc: ['扫码或复制链接。', 'Scan or copy the link.'],
   devicesPairStart: ['生成配对码', 'Generate pairing code'],
   devicesPairCancel: ['取消配对', 'Cancel pairing'],

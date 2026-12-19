@@ -5,8 +5,8 @@ export const DATA_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     id: 'devices-pair',
     section: 'devices',
-    zh: '配对新手机',
-    en: 'Pair a new phone',
+    zh: '配对手机或电脑',
+    en: 'Pair a phone or computer',
     keywords: ['配对码', '二维码', '生成配对码', '经中继配对', '连接手机', 'pairing code', 'QR', 'relay pairing']
   },
   {

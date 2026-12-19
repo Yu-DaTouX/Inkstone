@@ -58,7 +58,7 @@ const [ZH, EN] = defineLabels({
   groupNotifEvents: ['提醒事件', 'Events'],
   groupSecurityPermissions: ['权限', 'Permissions'],
   groupSecurityProjects: ['项目', 'Projects'],
-  groupDevicesAccess: ['远程连接', 'Remote access'],
+  groupDevicesAccess: ['让别的设备连我', 'Let devices connect to me'],
   groupDataBackup: ['备份', 'Backup'],
   groupDataStorage: ['存储位置', 'Storage'],
   groupDataShare: ['分享', 'Sharing'],

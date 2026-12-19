@@ -141,6 +141,8 @@ export interface RemoteRelayClient {
   lastSeenAt: number | null
   revokedAt: number | null
   online: boolean
+  /** 最近一次连上时实际走的路；这次启动后还没连过时没有 */
+  via?: 'direct' | 'relay'
 }
 
 export interface RemoteRelayStatus {

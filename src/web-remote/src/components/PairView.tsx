@@ -4,6 +4,8 @@ import { parsePairingPayload, type RelayPairing } from '../api/tunnel'
 import { BrandIcon } from './Icons'
 import { isNativeApp } from '../api/native'
 import { isDesktopController } from '../api/desktop'
+import { channelLabel } from '../api/channel-label'
+import { pick } from '@shared/ui-lang'
 
 interface PairViewProps {
   initialPairing: RelayPairing | null
@@ -35,7 +37,7 @@ export function PairView({ initialPairing, hasExisting, onCancel, onPaired }: Pa
   const onSubmitLink = (): void => {
     const parsed = parsePairingPayload(linkText)
     if (!parsed) {
-      setError('配对链接格式不正确，请从电脑端「设置 → 设备连接」复制完整配对链接或直接扫码打开')
+      setError(pick('配对链接不完整：请在电脑上「设置 → 手机与远程」重新复制，或直接扫码打开', 'Incomplete pairing link: copy it again from Settings → Phone & remote on the computer, or scan the code'))
       return
     }
     setPending(parsed)
@@ -51,7 +53,7 @@ export function PairView({ initialPairing, hasExisting, onCancel, onPaired }: Pa
             <BrandIcon size={17} />
             <span style={{ fontSize: 15 }}>Inkstone</span>
           </div>
-          <div className="v3w-muted">这台电脑已不在配对列表里。请在砚的「设置 → 设备 → 控制其他电脑」里粘贴对方的配对链接，再从那里打开。</div>
+          <div className="v3w-muted">{pick('这台电脑已不在配对列表里。请在砚的「设置 → 手机与远程 → 我去连别的电脑」里粘贴对方的配对链接，再从那里打开。', 'This computer is no longer paired. Paste its pairing link in Settings → Phone & remote → Connect to another computer, then open it from there.')}</div>
         </div>
       </div>
     )
@@ -79,9 +81,7 @@ export function PairView({ initialPairing, hasExisting, onCancel, onPaired }: Pa
             {pending.fingerprint ? (
               <div className="v3w-muted">主机指纹：<strong style={{ fontFamily: 'monospace', color: 'var(--fg)' }}>{pending.fingerprint}</strong></div>
             ) : null}
-            <div className="v3w-muted">
-              通道：{pending.direct?.length ? 'Tailscale / Radmin 直连' : ''}{pending.direct?.length && pending.join ? ' + ' : ''}{pending.join ? '公网加密中继' : ''}
-            </div>
+            <div className="v3w-muted">{channelLabel(Boolean(pending.direct?.length), Boolean(pending.join))}</div>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
               <span className="v3w-muted">这台设备的显示名称</span>
               <input className="v3w-input" value={deviceName} onChange={(e) => setDeviceName(e.target.value)} maxLength={60} />

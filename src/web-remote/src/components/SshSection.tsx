@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactElement } from 'react'
 import type { RemoteComputerSsh } from '@shared/remote-control'
 import type { RemoteClient } from '../api/client'
 import { desktopBridge } from '../api/desktop'
+import { pick } from '@shared/ui-lang'
 
 // 只在砚主窗口的面板里出现：看被控端有没有给这台设备打开 SSH 完全控制、打开 SSH 终端。
 // 交公钥、登记别名、中继上的隧道入口都由砚主进程做；开关只能在被控电脑上打开，这里什么都改不了
@@ -85,7 +86,7 @@ export function SshSection({ client }: { client: RemoteClient }): ReactElement |
       {ssh === undefined ? <div className="v3w-muted">正在查询…</div> : null}
       {ssh === null ? (
         <div className="v3w-muted">
-          被控电脑没有给这台设备打开 SSH。需要时请在被控电脑的「设置 → 远程连接 → 设备」里打开，打开后点「重新查询」。
+          {pick('被控电脑没有给这台设备打开 SSH。需要时请在被控电脑的「设置 → 手机与远程 → 已配对设备」里打开，打开后点「重新查询」。', 'The other computer has not turned on SSH for this device. Turn it on there in Settings → Phone & remote → Paired devices, then check again.')}
           <div>
             <button type="button" className="v3w-btn sm" onClick={() => setTick((n) => n + 1)} data-testid="remote-ssh-refresh">重新查询</button>
           </div>

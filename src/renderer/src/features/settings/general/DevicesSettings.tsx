@@ -37,7 +37,7 @@ function secondsUntil(expiresAt: number | undefined, now: number): number {
 interface PairedEntry {
   key: string
   name: string
-  via: 'direct' | 'relay'
+  via: 'direct' | 'relay' | null
   online: boolean
   pairedAt: number
   lastSeenAt: number | null
@@ -91,7 +91,7 @@ export function DeviceList({
       return {
         key: `direct:${device.id}`,
         name: device.name,
-        via: tunnel ? ('relay' as const) : ('direct' as const),
+        via: tunnel ? tunnel.via ?? null : ('direct' as const),
         online: !!tunnel?.online,
         pairedAt: device.createdAt,
         lastSeenAt: Math.max(device.lastSeenAt ?? 0, tunnel?.lastSeenAt ?? 0) || null,
@@ -110,7 +110,7 @@ export function DeviceList({
     ...relayClients.filter((client) => !linked.has(client.id)).map((client) => ({
       key: `relay:${client.id}`,
       name: client.name,
-      via: 'relay' as const,
+      via: client.via ?? null,
       online: client.online,
       pairedAt: client.addedAt,
       lastSeenAt: client.lastSeenAt,
@@ -134,13 +134,13 @@ export function DeviceList({
       key={entry.key}
       data-testid={state === 'active' ? 'v3-device' : undefined}
       data-state={state === 'revoked' ? 'revoked' : undefined}
-      data-via={entry.via}
+      data-via={entry.via ?? undefined}
     >
       <div className="flex items-center gap-4">
         <div className={state === 'revoked' ? 'flex min-w-0 flex-1 flex-col gap-0.5 opacity-64' : 'flex min-w-0 flex-1 flex-col gap-0.5'}>
           <span className="flex flex-wrap items-center gap-1.5 font-medium text-foreground text-sm">
             {entry.name}
-            <Badge variant="outline">{entry.via === 'relay' ? local.viaRelay : local.viaDirect}</Badge>
+            {entry.via ? <Badge variant="outline">{entry.via === 'relay' ? local.viaRelay : local.viaDirect}</Badge> : null}
             {state === 'active' && entry.online ? <Badge variant="success">{local.online}</Badge> : null}
           </span>
           <span className="text-muted-foreground text-xs">

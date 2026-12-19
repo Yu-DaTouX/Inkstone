@@ -1938,7 +1938,7 @@ export interface YanBridge {
     resetIdentity(): Promise<{ ok: boolean; revokedDevices?: number; hostFingerprint?: string; error?: string }>
     /** 这台电脑当控制端时配对过的电脑（不含令牌） */
     computers(): Promise<import('./remote-control').RemoteComputerView[]>
-    /** 粘贴对方「设置 → 设备」里的配对链接；连上后自动交 SSH 公钥 */
+    /** 粘贴对方「设置 → 手机与远程」里的配对链接；连上后自动交 SSH 公钥 */
     pairComputer(link: string): Promise<import('./remote-control').RemoteComputerPairResult>
     refreshComputer(id: string): Promise<import('./remote-control').RemoteComputerView | null>
     /** 请对方吊销这台设备，再从本机删掉 */
