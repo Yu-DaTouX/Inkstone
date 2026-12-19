@@ -359,7 +359,7 @@ export function FilesPane({ owner, visible: paneVisible = true, onPreview, path:
   ])
 
   const previewChrome = useMemo<PaneChrome | null>(
-    () => (chrome ? { title: tabsHost, tools: chrome.tools, setMenu: chrome.setMenu } : null),
+    () => (chrome ? { title: tabsHost, tools: chrome.tools, setMenu: chrome.setMenu, setSubTabs: chrome.setSubTabs } : null),
     [chrome, tabsHost]
   )
 
