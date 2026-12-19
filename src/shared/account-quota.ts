@@ -44,7 +44,7 @@ export interface AccountQuotaCard {
   hint?: string
   error?: string
   windows: QuotaWindow[]
-  balance?: { label: string; amount: number; currency: string }
+  balance?: { label: string; amount: number | null; currency: string }
   resetCredits?: ResetCredits
   staleError?: string
   checkedAt: number
@@ -169,7 +169,7 @@ export interface CodexUsagePayload {
 
 export interface CodexCredits {
   unlimited: boolean
-  amount: number
+  amount: number | null
 }
 
 // 与 Codex CLI 一致：has_credits 为假时不显示；balance 是字符串数字
@@ -177,7 +177,8 @@ export function codexCredits(payload: CodexUsagePayload): CodexCredits | undefin
   const c = payload?.credits
   if (!c || c.has_credits !== true) return undefined
   if (c.unlimited === true) return { unlimited: true, amount: 0 }
-  const amount = c.balance === null || c.balance === undefined || c.balance === '' ? NaN : Number(c.balance)
+  if (c.balance === null) return { unlimited: false, amount: null }
+  const amount = typeof c.balance === 'string' && !c.balance.trim() ? NaN : Number(c.balance)
   return Number.isFinite(amount) ? { unlimited: false, amount } : undefined
 }
 

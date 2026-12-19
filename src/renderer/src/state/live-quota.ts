@@ -55,7 +55,7 @@ export function publishAccountQuotaReport(report: AccountQuotaReport): void {
         supported: true,
         windows: card.windows,
         checkedAt: card.checkedAt,
-        ...(card.balance ? { remaining: card.balance.amount, currency: card.balance.currency, label: card.balance.label } : {}),
+        ...(card.balance ? { balance: card.balance, remaining: card.balance.amount ?? undefined, currency: card.balance.currency, label: card.balance.label } : {}),
         ...(card.status === 'error' || card.status === 'expired' ? { error: card.error ?? card.hint ?? card.status } : {}),
         ...(card.staleError ? { staleError: card.staleError } : {})
       },

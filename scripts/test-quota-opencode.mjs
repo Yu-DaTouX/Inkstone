@@ -53,6 +53,13 @@ await runSuite(import.meta.url, async (ok, compile) => {
   let calls = 0
   try {
     globalThis.__opencodeQuotaFetch = async (url, init) => {
+      ok(url === 'https://chatgpt.com/backend-api/wham/usage' && init.headers['chatgpt-account-id'] === 'team-a' && init.headers.Authorization === 'Bearer team-fixture', 'Codex 用量请求绑定所选工作空间')
+      ok(init.credentials === 'omit' && init.redirect === 'error' && init.cache === 'no-store', '多账号查询不使用浏览器登录态、缓存或重定向')
+      return Response.json({ plan_type: 'team', credits: { has_credits: true, unlimited: false, balance: null }, spend_control: { individual_limit: { limit: 5000, used: 295 } } })
+    }
+    const team = await quota.fetchCodexUsage('team-fixture', 'team-a')
+    ok(team.credits?.amount === null && !team.credits.unlimited, '工作空间余额未披露时不得用个人消费限额推算')
+    globalThis.__opencodeQuotaFetch = async (url, init) => {
       calls++
       ok(url === 'https://opencode.ai/zen/go/v1/usage', '只请求官方 Go 用量 GET 端点')
       ok(init.headers.Authorization === 'Bearer go-fixture' && init.redirect === 'error' && !init.body, '只发当前 Key，禁止重定向且不发推理请求')

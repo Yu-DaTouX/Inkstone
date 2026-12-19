@@ -482,7 +482,7 @@ export function SidePanel({
                   {card.windows.map((w, i) => (
                     <div key={i} className="v3w-muted">{w.label}：{formatCleanNum(w.used)} / {formatCleanNum(w.total)}</div>
                   ))}
-                  {card.balance ? <div className="v3w-muted">{card.balance.label}：{card.balance.amount} {card.balance.currency}</div> : null}
+                  {card.balance ? <div className="v3w-muted">{card.balance.label}：{card.balance.amount === null ? '余额未提供' : `${card.balance.amount} ${card.balance.currency}`}</div> : null}
                 </div>
               )) : <div className="v3w-muted">暂无配额信息</div>}
             </div>

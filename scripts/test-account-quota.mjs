@@ -169,6 +169,8 @@ export async function runAccountQuotaTests(ok) {
   ok(s.codexUsageWindows({ rate_limit: null }).windows.length === 0, 'Codex：没有 rate_limit 时没有窗口（调用方报错，不编数字）')
   ok(codex.credits === undefined, 'Codex：没有 credits 字段时不显示工作空间额度')
   const wc = s.codexUsageWindows({ rate_limit: null, credits: { has_credits: true, unlimited: false, balance: '4705' } }).credits
+  ok(s.codexUsageWindows({ plan_type: 'team', credits: { has_credits: true, unlimited: false, balance: null } }).credits?.amount === null, 'Codex：TEAM 明确有额度但未披露余额时保留该行')
+  ok(s.codexCredits({ credits: { has_credits: true, balance: '0' } })?.amount === 0, 'Codex：真实 0 余额与未知余额不同')
   ok(wc?.amount === 4705 && wc.unlimited === false, 'Codex：工作空间额度从字符串 balance 解出')
   ok(s.codexCredits({ credits: { has_credits: true, unlimited: true, balance: null } })?.unlimited === true, 'Codex：不限额度')
   ok(s.codexCredits({ credits: { has_credits: false, balance: '0' } }) === undefined, 'Codex：has_credits 为假时不显示')

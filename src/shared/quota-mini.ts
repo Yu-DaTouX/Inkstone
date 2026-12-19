@@ -8,7 +8,8 @@ export const CURRENCY_SYMBOL: Record<string, string> = {
   JPY: '¥'
 }
 
-export function money(v: number, cur?: string): string {
+export function money(v: number | null, cur?: string): string {
+  if (v === null) return pick('余额未提供', 'Balance not provided')
   const code = (cur ?? 'USD').toUpperCase()
   if (code === 'PERCENT') return `${v.toFixed(1)}%`
   if (code === 'UNLIMITED') return pick('不限', 'Unlimited')

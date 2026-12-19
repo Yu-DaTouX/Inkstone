@@ -124,7 +124,7 @@ function useGitRepo(cwd: string | null, refreshKey: string): GitRead {
 
 interface QuotaTileModel {
   windows: QuotaWindow[]
-  balance?: { label: string; amount: number; currency: string }
+  balance?: { label: string; amount: number | null; currency: string }
   plan?: string
   checkedAt: number
   staleError?: string

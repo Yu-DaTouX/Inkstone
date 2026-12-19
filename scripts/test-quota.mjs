@@ -145,6 +145,7 @@ export async function runQuotaResumeTests(report, m) {
 export async function runQuotaMiniTests(ok, mod) {
   const { money, CURRENCY_SYMBOL } = mod
 
+  ok(['余额未提供', 'Balance not provided'].includes(money(null, 'CREDITS')), 'money：工作空间余额未披露时不显示为 0 或不限')
   ok(money(9.92, 'USD') === '$9.92', 'money：美元用 $ 前缀')
   ok(money(9.92, 'CNY') === '¥9.92', 'money：人民币用 ¥（DeepSeek 余额的真实场景）')
   ok(money(28, 'PERCENT') === '28.0%', 'money：PERCENT 伪币种渲染成百分比而不是 $28.00')

@@ -215,13 +215,14 @@ export async function providerQuotaWithFallback(rawProvider: string, monthlyBudg
 }
 
 export async function fetchCodexUsage(accessToken: string, accountId: string): Promise<{ plan?: string; windows: QuotaWindow[]; limited: boolean; credits?: CodexCredits }> {
-  const r = await http('https://chatgpt.com/backend-api/codex/usage', {
+  const r = await http('https://chatgpt.com/backend-api/wham/usage', {
+    cache: 'no-store',
+    credentials: 'omit',
+    redirect: 'error',
     headers: {
       Authorization: `Bearer ${accessToken}`,
       'chatgpt-account-id': accountId,
-      'Content-Type': 'application/json',
-      originator: 'codex_cli_rs',
-      'User-Agent': 'codex_cli_rs/0.1.0'
+      Accept: 'application/json'
     },
     signal: AbortSignal.timeout(10_000)
   })

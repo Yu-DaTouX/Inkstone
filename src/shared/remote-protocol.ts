@@ -351,7 +351,7 @@ export interface RemoteQuotaCard {
   active?: boolean
   status: 'ok' | 'limited' | 'expired' | 'error'
   windows: RemoteQuotaWindow[]
-  balance?: { label: string; amount: number; currency: string }
+  balance?: { label: string; amount: number | null; currency: string }
   error?: string
 }
 
