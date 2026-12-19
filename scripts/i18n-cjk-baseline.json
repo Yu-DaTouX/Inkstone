@@ -162,7 +162,7 @@
   "src/renderer/src/features/changes/text.ts": 55,
   "src/renderer/src/features/commands/CommandPalette.tsx": 20,
   "src/renderer/src/features/commands/SessionSwitcher.tsx": 3,
-  "src/renderer/src/features/commands/command-text.ts": 60,
+  "src/renderer/src/features/commands/command-text.ts": 68,
   "src/renderer/src/features/commands/shortcut-text.ts": 46,
   "src/renderer/src/features/composer/composer-text.ts": 2,
   "src/renderer/src/features/composer/file-refs.ts": 1,

@@ -1,8 +1,10 @@
-export type CommandGroupId = 'common' | 'action' | 'session' | 'message' | 'file' | 'content' | 'help'
+import { shellInputOf } from '../composer/composer-layout'
+
+export type CommandGroupId = 'common' | 'recent' | 'action' | 'session' | 'message' | 'file' | 'content' | 'shell' | 'help'
 
 export const COMMAND_GROUP_ORDER: readonly CommandGroupId[] = ['action', 'session']
 
-export const PALETTE_GROUP_ORDER: readonly CommandGroupId[] = ['common', 'action', 'session', 'message', 'file', 'content', 'help']
+export const PALETTE_GROUP_ORDER: readonly CommandGroupId[] = ['common', 'recent', 'action', 'session', 'message', 'file', 'content', 'shell', 'help']
 
 export const COMMAND_ACTION_IDS = {
   newSession: 'newSession',
@@ -26,46 +28,66 @@ export const COMMAND_ACTION_IDS = {
   joinWatch: 'joinWatch'
 } as const
 
-export type CommandPrefix = '>' | '@' | '#' | '/' | '%' | '?'
+// 和输入框同义：@ 文件、/ 命令、! Shell；输入框没有的 % # ? 才是面板独有
+export type CommandPrefix = '/' | '@' | '%' | '#' | '!' | '?'
 
-export const COMMAND_PREFIXES: readonly CommandPrefix[] = ['>', '@', '#', '/', '%', '?']
+export const COMMAND_PREFIXES: readonly CommandPrefix[] = ['/', '@', '%', '#', '!', '?']
 
-export type PaletteMode = 'default' | 'action' | 'session' | 'message' | 'file' | 'content' | 'help'
+/** 面板底部常驻的前缀提示，其余在 ? 里 */
+export const PALETTE_TIP_PREFIXES: readonly CommandPrefix[] = ['@', '/', '#', '!']
+
+export type PaletteMode = 'default' | 'action' | 'message' | 'file' | 'content' | 'shell' | 'help'
 
 export interface ParsedPaletteQuery {
   mode: PaletteMode
   term: string
 }
 
-const FULLWIDTH_PREFIXES: Readonly<Record<string, CommandPrefix>> = {
-  '》': '>',
-  '＞': '>',
+// > 是旧版和 VS Code 的「只看命令」，留作 / 的别名；旧版 @ 切换会话改为不带前缀直接搜
+const PREFIX_ALIASES: Readonly<Record<string, CommandPrefix>> = {
+  '>': '/',
+  '》': '/',
+  '＞': '/',
   '＠': '@',
   '＃': '#',
   '／': '/',
   '％': '%',
+  '！': '!',
   '？': '?'
+}
+
+const PREFIX_MODES: Readonly<Record<CommandPrefix, PaletteMode>> = {
+  '/': 'action',
+  '@': 'file',
+  '%': 'content',
+  '#': 'message',
+  '!': 'shell',
+  '?': 'help'
 }
 
 export function parsePaletteQuery(query: string): ParsedPaletteQuery {
   const first = query.slice(0, 1)
-  const head = FULLWIDTH_PREFIXES[first] ?? first
-  const rest = query.slice(1).replace(/^\s+/, '')
-  switch (head) {
-    case '>':
-      return { mode: 'action', term: rest }
-    case '@':
-      return { mode: 'session', term: rest }
-    case '#':
-      return { mode: 'message', term: rest }
-    case '/':
-      return { mode: 'file', term: rest }
-    case '%':
-      return { mode: 'content', term: rest }
-    case '?':
-      return { mode: 'help', term: rest }
-    default:
-      return { mode: 'default', term: query }
+  const head = PREFIX_ALIASES[first] ?? first
+  const mode = PREFIX_MODES[head as CommandPrefix]
+  if (!mode) return { mode: 'default', term: query }
+  return { mode, term: query.slice(1).replace(/^\s+/, '') }
+}
+
+export function prefixMode(prefix: CommandPrefix): PaletteMode {
+  return PREFIX_MODES[prefix]
+}
+
+/** ! 后的命令按输入框同一规则判断：!! 不进上下文，像中文句子的不当命令 */
+export function paletteShellItem(term: string): CommandItem | null {
+  const shell = shellInputOf(`!${term.replace(/^！/, '!')}`)
+  if (!shell?.command) return null
+  return {
+    id: 'shell',
+    group: 'shell',
+    label: shell.command,
+    keywords: '',
+    shellCommand: shell.command,
+    shellExcludeFromContext: shell.excludeFromContext || undefined
   }
 }
 
@@ -79,7 +101,10 @@ export interface CommandItem {
   reason?: string
   sessionPath?: string
   messageId?: string
-  helpPrefix?: CommandPrefix
+  /** 空串表示「不带前缀」那一行 */
+  helpPrefix?: CommandPrefix | ''
+  shellCommand?: string
+  shellExcludeFromContext?: boolean
   meta?: string
   filePath?: string
   line?: number
@@ -158,6 +183,14 @@ export function commonCommands(actions: readonly CommandItem[]): CommandItem[] {
     const found = actions.find((item) => item.id === id)
     return found ? [{ ...found, group: 'common' as const }] : []
   })
+}
+
+/** 空查询时在常用操作下面给几条最近会话，不用记前缀也能切换 */
+export function recentSessionCommands(sessions: readonly CommandItem[], currentPath: string | null, limit = 3): CommandItem[] {
+  return sessions
+    .filter((item) => item.sessionPath && item.sessionPath !== currentPath)
+    .slice(0, limit)
+    .map((item) => ({ ...item, id: `recent:${item.sessionPath}`, group: 'recent' as const }))
 }
 
 export function messageSnippet(text: string, max = 72): string {

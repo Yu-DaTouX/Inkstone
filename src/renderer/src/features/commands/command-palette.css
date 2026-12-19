@@ -77,7 +77,27 @@
     gap: var(--s-6);
   }
 
-  .cmd-foot__help {
+  .cmd-foot__tips {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-12);
     margin-inline-start: auto;
+  }
+
+  .cmd-foot__tip {
+    transition: color var(--dur-quick), background-color var(--dur-quick);
+  }
+
+  .cmd-foot__tip[data-active='true'] {
+    color: var(--fg);
+  }
+
+  .cmd-foot__tip .ui-kbd {
+    transition: color var(--dur-quick), background-color var(--dur-quick);
+  }
+
+  .cmd-foot__tip[data-active='true'] .ui-kbd {
+    color: var(--fg);
+    background: var(--sel);
   }
 }
