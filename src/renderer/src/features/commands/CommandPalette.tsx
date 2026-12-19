@@ -91,6 +91,7 @@ import { settingsNavLabel } from '../settings/root/nav-label'
 import './command-palette.css'
 import { shortProject as shortPath } from '../sidebar/sidebar-model'
 import { normalizePermissionMode } from '../../../../shared/approval'
+import { requestPermissionMode } from '../permission-confirm'
 
 const SESSION_LIMIT = 8
 const MESSAGE_LIMIT = 12
@@ -580,15 +581,9 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
         }, 80)
         return { ok: true }
       }
-      case COMMAND_ACTION_IDS.permissionMode: {
-        if (permission === 'all') {
-          await store.patchSettings({ permissionMode: 'danger' })
-          return { ok: true }
-        }
-        // 放宽权限要走设置页里的二次确认
-        openSettingsDialog('security')
+      case COMMAND_ACTION_IDS.permissionMode:
+        requestPermissionMode(permission === 'all' ? 'danger' : 'all')
         return { ok: true }
-      }
       case COMMAND_ACTION_IDS.compactSession: {
         onNavigate?.('chat')
         if (!(await store.ensureActivated())) return { ok: false, error: text.activationFailed }

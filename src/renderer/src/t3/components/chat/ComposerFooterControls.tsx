@@ -2,10 +2,8 @@ import { memo, useId, useRef, useState } from 'react'
 import type { PermissionMode } from '../../../../../shared/approval'
 import type { RuntimeModeOption } from '../../adapters/composer-permissions'
 import { useT } from '../../../i18n'
-import { Button, Toggle, ToggleGroup, TooltipTrigger, Tooltip, TooltipHint } from '../../../ui'
-import { Popover, PopoverPopup, keepOpenForAnchor } from '../../../ui-coss/popover'
+import { Toggle, ToggleGroup, TooltipTrigger, Tooltip, TooltipHint } from '../../../ui'
 import { ComposerControl, ComposerControlIcon, type ComposerControlSize } from './ComposerControl'
-import { composerFloatingLayerProps } from './composerEventScope'
 import { runtimeModeIcons } from './runtimeModeConfig'
 import { cx } from '../../../ui/cx'
 import './ComposerFooterControls.css'
@@ -22,10 +20,7 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
   size?: ComposerControlSize
   hidden?: boolean
   accessDisplay?: 'label' | 'icon' | 'hidden'
-  pendingMode: PermissionMode | null
   onRuntimeModeChange: (mode: PermissionMode) => void
-  onConfirmPending: () => void
-  onCancelPending: () => void
   onOpen?: () => void
 }) {
   const t = useT()
@@ -36,56 +31,19 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
   const Icon = runtimeModeIcons[props.runtimeMode]
   const fullLabel = t(`permission.label.${props.runtimeMode}` as 'permission.label.danger')
   const toggleHint = props.onOpen ? '' : t('permission.toggle')
-  const confirmOpen = !props.onOpen && props.pendingMode === 'all' && !props.hidden
 
   if (accessDisplay === 'hidden') return null
 
   return (
-    <>
-      <TooltipTrigger>
-        <ComposerControl ref={buttonRef} data-composer-shortcut="composer.mode" data-composer-permission-trigger="true" data-permission-mode={props.runtimeMode} size={size} className={cx(
+    <TooltipTrigger>
+      <ComposerControl ref={buttonRef} data-composer-shortcut="composer.mode" data-composer-permission-trigger="true" data-permission-mode={props.runtimeMode} size={size} className={cx(
                 't3-permission-toggle',
                 size === 'xs' && 't3-permission-toggle--xs'
               )} aria-label={toggleHint ? `${t('permission.title')}: ${fullLabel}. ${toggleHint}` : `${t('permission.title')}: ${fullLabel}`} onPress={() => (props.onOpen ? props.onOpen() : props.onRuntimeModeChange(unrestricted ? 'danger' : 'all'))}>
-          <ComposerControlIcon icon={Icon} size={size} />
-        </ComposerControl>
-        <Tooltip><TooltipHint label={toggleHint ? `${t('permission.title')}: ${fullLabel} · ${toggleHint}` : `${t('permission.title')}: ${fullLabel}`} /></Tooltip>
-      </TooltipTrigger>
-      <Popover
-        open={confirmOpen}
-        onOpenChange={(next, details) => {
-          if (next) return
-          // 点触发按钮由按钮自己处理，避免先关后开
-          if (keepOpenForAnchor(buttonRef, next, details)) return
-          props.onCancelPending()
-        }}
-      >
-        <PopoverPopup
-          anchor={buttonRef}
-          side="top"
-          align="start"
-          sideOffset={8}
-          aria-label={t('permission.confirmAll.title')}
-          data-composer-permission-confirm="true"
-          {...composerFloatingLayerProps}
-        >
-          <div className="t3-permission-confirm">
-            <div className="t3-permission-confirm__text">
-              <div className="t3-permission-confirm__title">{t('permission.confirmAll.title')}</div>
-              <div className="t3-permission-confirm__desc">{t('permission.confirmAll.desc')}</div>
-            </div>
-            <div className="t3-permission-confirm__actions">
-              <Button data-t3-btn variant="ghost" onPress={props.onCancelPending} autoFocus>
-                {t('ui.cancel')}
-              </Button>
-              <Button data-t3-btn variant="primary" onPress={props.onConfirmPending} className="t3-permission-confirm__ok">
-                {t('permission.confirmAll.confirm')}
-              </Button>
-            </div>
-          </div>
-        </PopoverPopup>
-      </Popover>
-    </>
+        <ComposerControlIcon icon={Icon} size={size} />
+      </ComposerControl>
+      <Tooltip><TooltipHint label={toggleHint ? `${t('permission.title')}: ${fullLabel} · ${toggleHint}` : `${t('permission.title')}: ${fullLabel}`} /></Tooltip>
+    </TooltipTrigger>
   )
 })
 

@@ -10,7 +10,6 @@ export {
   bytesText,
   formatWhen,
   mergeSound,
-  permissionNeedsConfirm,
   piSourceLabel,
   type GeneralSectionId
 } from './general-model'

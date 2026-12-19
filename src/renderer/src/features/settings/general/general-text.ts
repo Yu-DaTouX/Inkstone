@@ -95,7 +95,7 @@ const [ZH, EN] = defineLabels({
   securityModeAll: ['全部直接执行', 'Run everything'],
   securityModeAllDesc: ['不审批也不拦截；切换前需确认。', 'No approvals or blocks; confirm before switching.'],
   securityAllConfirmTitle: ['切到「全部直接执行」？', 'Switch to “Run everything”?'],
-  securityAllConfirmBody: ['高危命令和项目外写入将不再询问，对所有会话生效。', 'Risky commands and outside writes will no longer ask, in every session.'],
+  securityAllConfirmBody: ['所有会话里的危险操作都不再问你。删盘根、格式化磁盘这类关键操作仍会确认。', 'Risky actions in every session will run without asking. Only critical ones, like deleting a drive root or formatting a disk, still ask.'],
   securityAllConfirmContinue: ['仍然切换', 'Switch anyway'],
   securityOutside: ['写入项目之外时确认', 'Confirm writes outside the project'],
   securityOutsideDesc: ['「危险操作先问我」下也先问。', 'Asks even in “Ask before risky actions”.'],
