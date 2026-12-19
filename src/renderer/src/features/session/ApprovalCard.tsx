@@ -33,6 +33,7 @@ import { isMacPlatform } from '../../app/shortcuts'
 import { useTicker } from './subagent-actions'
 import { useSubagentModelName } from './subagent-model-name'
 import { approvalRisk } from './approval-risk'
+import { dropAskDraft, useAskDrafts } from './ask-drafts'
 import './approval.css'
 
 function approvalFocusTarget(card: HTMLElement): HTMLElement {
@@ -223,8 +224,10 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
   useEffect(() => {
     armingRef.current?.arm(armId)
     setArmed(false)
-    setFeedbackOpen(false)
-    setFeedback('')
+    // 切会话回来，填了一半的拒绝理由还在
+    const saved = armId ? useAskDrafts.getState().feedback[armId] : undefined
+    setFeedbackOpen(saved?.open ?? false)
+    setFeedback(saved?.text ?? '')
     setMoreOpen(false)
     if (!armId) return undefined
     const timer = setTimeout(() => setArmed(true), APPROVAL_ARM_MS + 16)
@@ -285,9 +288,17 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
   const denyWithFeedback = (): void => {
     answer('deny', feedback.trim() || undefined)
   }
+  const rememberFeedback = (next: { open: boolean; text: string }): void => {
+    if (current?.id) useAskDrafts.getState().saveFeedback(current.id, next)
+  }
+  const openFeedback = (): void => {
+    setFeedbackOpen(true)
+    rememberFeedback({ open: true, text: feedback })
+  }
   const closeFeedback = (): void => {
     setFeedback('')
     setFeedbackOpen(false)
+    if (current?.id) dropAskDraft(current.id)
   }
 
   // 「允许」旁下拉里的其余范围，从窄到宽
@@ -424,7 +435,10 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
               aria-label={t('approval.feedbackLabel')}
               placeholder={t('approval.feedbackPh')}
               data-testid="v3-approval-feedback-input"
-              onChange={(event) => setFeedback(event.target.value)}
+              onChange={(event) => {
+                setFeedback(event.target.value)
+                rememberFeedback({ open: true, text: event.target.value })
+              }}
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
                 if (event.key === 'Escape') {
@@ -455,7 +469,7 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
               data-testid="v3-approval-deny"
               aria-keyshortcuts="Alt+N Escape"
               title={t('approval.feedbackTip')}
-              onPress={clickOnly(() => setFeedbackOpen(true))}
+              onPress={clickOnly(openFeedback)}
             >
               {t('approval.deny')}
             </Button>

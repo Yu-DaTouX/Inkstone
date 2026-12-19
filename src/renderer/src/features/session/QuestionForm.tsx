@@ -5,10 +5,13 @@ import { Button, Slider, TextArea, TextField } from '../../ui'
 import { CardActions } from '../../ui/Card'
 import { CheckIcon } from '../../ui/icons'
 import { clearComposerText, readComposerText, setComposerFormAnswer } from './question-composer'
+import { useAskDrafts, type FormValue } from './ask-drafts'
 
-type Value = string | string[]
+type Value = FormValue
 
-export function QuestionForm({ fields, question, busy, submitLabel, onSubmit, onSkip, composer }: {
+export function QuestionForm({ draftId, fields, question, busy, submitLabel, onSubmit, onSkip, composer }: {
+  /** 填了一半的内容按它存，切会话回来还在 */
+  draftId?: string
   fields: QuestionField[]
   question?: string
   busy: boolean
@@ -18,14 +21,25 @@ export function QuestionForm({ fields, question, busy, submitLabel, onSubmit, on
   composer?: { requestId: string; field: string }
 }): JSX.Element {
   const t = useT()
-  const [values, setValues] = useState<Record<string, Value>>(() =>
-    Object.fromEntries(fields.map((f) => [f.name, f.kind === 'multi' ? [] : f.kind === 'range' ? String(f.min ?? 0) : '']))
-  )
-  const [other, setOther] = useState<Record<string, string>>({})
+  const saved = draftId ? useAskDrafts.getState().forms[draftId] : undefined
+  const [values, setValues] = useState<Record<string, Value>>(() => ({
+    ...Object.fromEntries(fields.map((f) => [f.name, f.kind === 'multi' ? [] : f.kind === 'range' ? String(f.min ?? 0) : ''])),
+    ...saved?.values
+  }))
+  const [other, setOther] = useState<Record<string, string>>(() => saved?.other ?? {})
   const [missing, setMissing] = useState<string[]>([])
-  const [plain, setPlain] = useState<string[]>([])
+  const [plain, setPlain] = useState<string[]>(() => saved?.plain ?? [])
+  const edited = useRef(!!saved)
+
+  useEffect(() => {
+    if (!draftId || !edited.current) return
+    // 密文不进草稿：切回来要重新输入
+    const kept = Object.fromEntries(Object.entries(values).filter(([name]) => !fields.some((f) => f.name === name && f.kind === 'secret' && !plain.includes(name))))
+    useAskDrafts.getState().saveForm(draftId, { values: kept, other, plain })
+  }, [draftId, fields, values, other, plain])
 
   const set = (name: string, value: Value): void => {
+    edited.current = true
     setValues((prev) => ({ ...prev, [name]: value }))
     setMissing((prev) => prev.filter((n) => n !== name))
   }
@@ -119,6 +133,7 @@ export function QuestionForm({ fields, question, busy, submitLabel, onSubmit, on
                     value={other[f.name] ?? ''}
                     isDisabled={busy}
                     onChange={(text) => {
+                      edited.current = true
                       setOther((prev) => ({ ...prev, [f.name]: text }))
                       if (f.kind === 'choice' && text.trim()) set(f.name, '')
                       else setMissing((prev) => prev.filter((n) => n !== f.name))
@@ -157,7 +172,10 @@ export function QuestionForm({ fields, question, busy, submitLabel, onSubmit, on
                   />
                   <div className="v3-qsecret-foot">
                     <span>{t('qf.secretHint')}</span>
-                    {f.detected ? <Button size="xs" variant="ghost" isDisabled={busy} onPress={() => setPlain((prev) => [...prev, f.name])} data-testid="v3-question-secret-plain">{t('qf.secretPlain')}</Button> : null}
+                    {f.detected ? <Button size="xs" variant="ghost" isDisabled={busy} onPress={() => {
+                      edited.current = true
+                      setPlain((prev) => [...prev, f.name])
+                    }} data-testid="v3-question-secret-plain">{t('qf.secretPlain')}</Button> : null}
                   </div>
                 </div>
               ) : f.kind === 'text' && f.name === composer?.field ? (
