@@ -757,7 +757,7 @@ export function App(): ReactElement {
         if (!targetId) throw new Error('没有可用的会话')
         setActiveSessionId(targetId)
       }
-      await client.send(targetId, text, images, mode)
+      await client.send(targetId, text, images, mode, activeRunner?.taskId)
       if (activeClient.current !== client) return false
       void loadSnapshot(client)
       return true
@@ -769,7 +769,7 @@ export function App(): ReactElement {
 
   const onAbort = async (): Promise<void> => {
     if (!client || !activeRunner) return
-    await client.abort(activeRunner.runId)
+    await client.abort(activeRunner.runId, activeRunner.taskId)
   }
 
   const onApprove = async (q: RemotePendingQuestion, confirmed: boolean, scope?: 'session'): Promise<void> => {

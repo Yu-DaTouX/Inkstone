@@ -60,6 +60,7 @@ export interface ProjectItem {
 }
 
 export interface RunnerItem {
+  taskId?: string
   id: string
   runId: string
   sessionId?: string
@@ -104,6 +105,7 @@ export interface HistoryMessage {
 }
 
 export interface RemoteSessionState {
+  taskId?: string
   sessionId?: string
   sessionName?: string
   model?: RemoteModel | null
@@ -261,7 +263,7 @@ export async function pairViaPayload(pairing: RelayPairing, deviceName = default
 
 export class RemoteClient {
   private pendingNew?: { projectId?: string; worktree: boolean; key: string; at: number }
-  private pendingSend?: { sessionId: string; text: string; images?: RemoteImageInput[]; mode?: string; key: string; at: number }
+  private pendingSend?: { taskId?: string; sessionId: string; text: string; images?: RemoteImageInput[]; mode?: string; key: string; at: number }
 
   // Only transport failures leave the outcome unknown. A confirmed response ends the intent.
   private async submit<T>(kind: 'pendingNew' | 'pendingSend', key: string, run: () => Promise<T>): Promise<T> {
@@ -336,20 +338,20 @@ export class RemoteClient {
       { key: intent.key, timeoutMs: worktree ? 45_000 : 20_000 }))
   }
 
-  send(sessionId: string, text: string, images?: RemoteImageInput[], mode?: 'steer' | 'followUp'): Promise<unknown> {
+  send(sessionId: string, text: string, images?: RemoteImageInput[], mode?: 'steer' | 'followUp', taskId?: string): Promise<unknown> {
     const last = this.pendingSend
-    const intent = last && last.sessionId === sessionId && last.text === text && last.mode === mode &&
+    const intent = last && last.sessionId === sessionId && last.text === text && last.mode === mode && last.taskId === taskId &&
       Date.now() - last.at < REMOTE_IDEMPOTENCY_TTL_MS && (last.images?.length ?? 0) === (images?.length ?? 0) &&
       (images ?? []).every((image, i) => image.mimeType === last.images?.[i].mimeType && image.data === last.images[i].data)
-      ? last : { sessionId, text, images: images?.map(image => ({ ...image })), mode, key: idempotencyKey(), at: Date.now() }
+      ? last : { sessionId, taskId, text, images: images?.map(image => ({ ...image })), mode, key: idempotencyKey(), at: Date.now() }
     this.pendingSend = intent
     return this.submit('pendingSend', intent.key, () => this.call('session.send',
-      { sessionId, text, ...(images?.length ? { images } : {}), ...(mode ? { mode } : {}) },
+      { sessionId, text, ...(taskId ? { taskId } : {}), ...(images?.length ? { images } : {}), ...(mode ? { mode } : {}) },
       { key: intent.key, timeoutMs: images?.length ? 60_000 : 25_000 }))
   }
 
-  abort(runId: string): Promise<unknown> {
-    return this.call('run.abort', { runId }, { key: idempotencyKey() })
+  abort(runId: string, taskId?: string): Promise<unknown> {
+    return this.call('run.abort', { runId, ...(taskId ? { taskId } : {}) }, { key: idempotencyKey() })
   }
 
   renameSession(sessionId: string, name: string): Promise<unknown> {

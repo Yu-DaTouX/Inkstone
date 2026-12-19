@@ -190,6 +190,10 @@ export async function runRemoteServerTests(ok, { RemoteServer }) {
     ok(noRunId.response.status === 400, '远程 abort 缺少目标 runId 时在协议层拒绝')
     const badRunId = await act('run.abort', { runId: 'active' })
     ok(badRunId.response.status === 400, '远程 abort 拒绝不属于 RunnerRegistry 的 runId 形状')
+    const stale = await act('run.abort', { runId: 'r2', taskId: '' })
+    ok(stale.response.status === 400, '无效 taskId 不能降级成未绑定的停止')
+    const pinned = await act('run.abort', { runId: 'r2', taskId: 'A' })
+    ok(pinned.response.status === 200 && calls.at(-1).taskId === 'A', '远程停止保留任务身份')
     const aborted = await act('run.abort', { runId: 'r2' })
     ok(
       aborted.response.status === 200 && calls.at(-1).action === 'abort' && calls.at(-1).runId === 'r2',
@@ -228,6 +232,30 @@ export async function runRemoteServerTests(ok, { RemoteServer }) {
     )
 
     await reader.cancel()
+
+    const lastId = /^id: (\d+)/m.exec(errorFrame)?.[1]
+    const replay = [
+      { ch: 'turn-settled', payload: { sessionId: 's-1', taskId: 'A', outcome: 'stopped' } },
+      { ch: 'runners', payload: [{ sessionId: 's-1', runId: 'r2', taskId: 'B', running: true }] },
+      { ch: 'approval', payload: { sessionId: 's-1' } },
+      { ch: 'subagent', payload: { sessionId: 's-1' } }
+    ]
+    for (const message of replay) server.publish(message)
+    const resumed = await fetch(base + '/remote/v1/events', {
+      headers: { ...headers, 'Last-Event-ID': lastId }, signal: AbortSignal.timeout(3000)
+    })
+    const stream = resumed.body.pipeThrough(new TextDecoderStream()).getReader()
+    let data = ''
+    while (data.split('\n\n').length < replay.length + 2) {
+      const part = await stream.read()
+      if (part.done) break
+      data += part.value
+    }
+    await stream.cancel()
+    const frames = data.split('\n\n').filter(s => s.startsWith('id:')).map(s => JSON.parse(s.split('data: ')[1]))
+    ok(frames.length === replay.length && frames.every((f, i) => f.seq === Number(lastId) + 1 + i &&
+      f.channel === replay[i].ch && JSON.stringify(f.payload) === JSON.stringify(replay[i].payload)),
+      '断线重连只补发缺失事件，保留 A 的终态、B 的任务身份与审批和子代理刷新信号')
 
     const slowBody = await openSlowBody(`${base}${callPath('session.send')}`, headers)
     ok(slowBody !== null, '远程服务接受未发完的请求体（慢连接已建立）')

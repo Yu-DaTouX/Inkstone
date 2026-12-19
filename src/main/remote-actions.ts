@@ -181,7 +181,7 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
     maxBytes: REMOTE_MESSAGE_MAX_BYTES,
     idempotency: {
       required: (args) => !!args.images?.length,
-      fingerprint: (args) => fingerprintOf('send', args.text, args.mode ?? null, args.images?.map((image) => [image.mimeType, image.data.length, createHash('sha256').update(image.data).digest('hex')]) ?? [])
+      fingerprint: (args) => fingerprintOf('send', args.taskId ?? null, args.text, args.mode ?? null, args.images?.map((image) => [image.mimeType, image.data.length, createHash('sha256').update(image.data).digest('hex')]) ?? [])
     },
     parse: (body) => {
       let images: RemoteImageInput[] | undefined
@@ -191,9 +191,10 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
       }
       if (typeof body.text !== 'string' || body.text.length > MAX_MESSAGE_CHARS || (!body.text.trim() && !images?.length)) return BAD_MESSAGE
       const mode = body.mode === 'steer' || body.mode === 'followUp' ? body.mode : undefined
-      return withSession(body, { text: body.text, ...(images ? { images } : {}), ...(mode ? { mode } : {}) })
+      if (body.taskId !== undefined && !validText(body.taskId, 128)) return pick('任务标识无效', 'Invalid task id')
+      return withSession(body, { text: body.text, ...(body.taskId ? { taskId: body.taskId } : {}), ...(images ? { images } : {}), ...(mode ? { mode } : {}) })
     },
-    run: (ctx, args) => ctx.handlers.command({ action: 'send', sessionId: args.sessionId, text: args.text, images: args.images, mode: args.mode })
+    run: (ctx, args) => ctx.handlers.command({ action: 'send', ...args })
   },
   'session.model': {
     idempotency: { required: true, fingerprint: (args) => fingerprintOf('model', args.provider, args.modelId) },
@@ -313,9 +314,13 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
     run: (ctx, { questionId, ...answer }) => ctx.handlers.humanApproval?.(questionId, answer) ?? unsupported()
   },
   'run.abort': {
-    idempotency: { required: false, fingerprint: (args) => fingerprintOf('abort', args.runId) },
-    parse: (body) => validRunId(body.runId) ? { runId: body.runId } : pick('中止操作必须提供有效的目标 runId', 'Abort requires a valid target runId'),
-    run: (ctx, args) => ctx.handlers.command({ action: 'abort', runId: args.runId })
+    idempotency: { required: false, fingerprint: (args) => fingerprintOf('abort', args.runId, args.taskId ?? null) },
+    parse: (body) => {
+      if (!validRunId(body.runId)) return pick('中止操作必须提供有效的目标 runId', 'Abort requires a valid target runId')
+      if (body.taskId !== undefined && !validText(body.taskId, 128)) return pick('任务标识无效', 'Invalid task id')
+      return { runId: body.runId, ...(body.taskId ? { taskId: body.taskId } : {}) }
+    },
+    run: (ctx, args) => ctx.handlers.command({ action: 'abort', ...args })
   },
   'voice.transcribe': {
     paired: true,

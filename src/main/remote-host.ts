@@ -105,6 +105,7 @@ export function remoteSessionState(state: SessionState | null): Record<string, u
   if (!state) return null
   return {
     sessionId: state.sessionId,
+    ...(state.taskId ? { taskId: state.taskId } : {}),
     ...(state.sessionName ? { sessionName: state.sessionName } : {}),
     ...(state.model ? { model: state.model } : {}),
     thinkingLevel: state.thinkingLevel,
@@ -132,6 +133,7 @@ export function remoteRunnerStatus(status: RunnerStatus): Record<string, unknown
   return {
     id: status.id,
     runId: status.runId,
+    ...(status.taskId ? { taskId: status.taskId } : {}),
     ...(status.sessionId ? { sessionId: status.sessionId } : {}),
     ...(status.projectId ? { projectId: status.projectId } : {}),
     generation: status.generation,
@@ -159,6 +161,7 @@ function remoteTurnSettled(payload: unknown): Record<string, unknown> {
   const outcome = box.outcome === 'failed' || box.outcome === 'stopped' || box.outcome === 'completed' ? box.outcome : 'completed'
   return {
     outcome,
+    ...(typeof box.taskId === 'string' ? { taskId: box.taskId } : {}),
     ...(typeof box.sessionId === 'string' ? { sessionId: box.sessionId } : {})
   }
 }
@@ -732,11 +735,12 @@ export async function executeRemoteCommand(command: RemoteCommand): Promise<Remo
   if (command.action === 'send') {
     if (command.images?.some((image) => nativeImage.createFromBuffer(Buffer.from(image.data, 'base64')).isEmpty())) return { ok: false, status: 400, error: pick('图片无法解码，请重新选择', 'Cannot decode the image. Choose another') }
     return withRemoteSession(command.sessionId, async (agent, runId, summary, generation) => {
+      if (command.taskId && agent.getState()?.taskId !== command.taskId) return { ok: false, status: 409, error: pick('目标任务已变化', 'Target task changed') }
       const model = agent.getState()?.model
       if (command.images?.length && model?.input && !model.input.includes('image')) return { ok: false, status: 409, error: pick('当前模型不支持图片，请选择支持图片的模型', 'This model does not support images. Choose one that does') }
       userMessageSent(agent.getState()?.sessionId)
       const undoComputerRequest = agent.noteUserMessage(command.text)
-      const result = await agent.send(command.text, command.images, command.mode, undefined, generation)
+      const result = await agent.send(command.text, command.images, command.mode, undefined, generation, command.taskId)
       if (!result.ok) undoComputerRequest()
       return result.ok ? { ok: true, data: { ...result, runId, sessionId: summary.id } } : { ok: false, status: 409, error: result.error ?? pick('目标会话未能接收消息', 'The session could not accept the message') }
     })
@@ -770,7 +774,10 @@ export async function executeRemoteCommand(command: RemoteCommand): Promise<Remo
     if (!state?.isAgentRunning && !state?.isStreaming && !state?.isCompacting && !agent.hasRunningBash()) {
       return { ok: false, status: 409, error: pick('目标 runId 当前没有正在运行的任务', 'The target runId has no running task') }
     }
-    return { ok: true, data: { runId: command.runId, ...(await agent.abort()) } }
+    if (command.taskId && state?.taskId !== command.taskId) return { ok: false, status: 409, error: pick('目标任务已变化', 'Target task changed') }
+    const result = await agent.abort(undefined, command.taskId)
+    if (result.error) return { ok: false, status: 409, error: result.error }
+    return { ok: true, data: { runId: command.runId, ...result } }
   }
 
   const resolved = await resolveChainSession(command.sessionId)

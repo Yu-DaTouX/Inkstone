@@ -32,10 +32,10 @@ export const REMOTE_API_VERSION = REMOTE_PROTOCOL_VERSION
 export type RemoteCommand =
   | { action: 'select'; sessionId: string }
   | { action: 'new'; projectId?: string; worktree?: boolean }
-  | { action: 'send'; sessionId: string; text: string; images?: RemoteImageInput[]; mode?: 'steer' | 'followUp' }
+  | { action: 'send'; sessionId: string; taskId?: string; text: string; images?: RemoteImageInput[]; mode?: 'steer' | 'followUp' }
   | { action: 'model'; sessionId: string; provider: string; modelId: string }
   | { action: 'thinking'; sessionId: string; level: string }
-  | { action: 'abort'; runId: string }
+  | { action: 'abort'; runId: string; taskId?: string }
   | { action: 'rename'; sessionId: string; name: string }
 
 export interface RemoteOperationResult {

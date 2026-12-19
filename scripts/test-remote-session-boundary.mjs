@@ -118,6 +118,18 @@ try {
   }
   assert.equal(modelWrites + thinkingWrites, 0)
 
+  const stops = []
+  const previousState = agent.getState
+  agent.getState = () => ({ ...previousState(), isAgentRunning: true, taskId: 'B' })
+  agent.abort = async (_, taskId) => { stops.push(taskId); return { steering: [], followUp: [] } }
+  const abort = taskId => remote.executeRemoteCommand({ action: 'abort', runId: 'r1', taskId })
+  assert.equal((await abort('A')).status, 409)
+  assert.equal((await send({ mode: 'steer', taskId: 'A' })).status, 409)
+  assert.equal(sends.length, 1)
+  assert.deepEqual(stops, [])
+  assert.equal((await abort('B')).ok, true)
+  assert.deepEqual(stops, ['B'])
+
   console.log('远程会话边界隔离回归通过：错投/ABA、模型与思考调用、热缓存移动')
 } finally {
   delete globalThis.__boundary

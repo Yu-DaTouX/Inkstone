@@ -392,7 +392,7 @@ export interface RemoteActionArgs {
   'session.models': SessionArgs
   'session.new': { projectId?: string; worktree?: boolean }
   'session.select': SessionArgs
-  'session.send': SessionArgs & { text: string; images?: RemoteImageInput[]; mode?: 'steer' | 'followUp' }
+  'session.send': SessionArgs & { taskId?: string; text: string; images?: RemoteImageInput[]; mode?: 'steer' | 'followUp' }
   'session.model': SessionArgs & { provider: string; modelId: string }
   'session.thinking': SessionArgs & { level: string }
   'session.flags': SessionArgs & { pinned?: boolean; archived?: boolean }
@@ -409,7 +409,7 @@ export interface RemoteActionArgs {
   'workflow.control': SessionArgs & { workflowId: string; action: 'pause' | 'resume' | 'stop' }
   'question.answer': { questionId: string; answer: RemoteAnswer }
   'question.approval': RemoteHumanApproval & { questionId: string }
-  'run.abort': { runId: string }
+  'run.abort': { runId: string; taskId?: string }
   'voice.transcribe': { wav: string }
   'device.rename': { name: string }
   'device.revoke': Record<string, never>

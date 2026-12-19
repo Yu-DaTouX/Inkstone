@@ -44,7 +44,11 @@ try {
     sessionChains: { load: async () => undefined, chains: () => [], representativeOf: () => null }
   })
 
-  const projectedRunner = host.remotePushPayload('runners', [runner])
+  const projectedRunner = host.remotePushPayload('runners', [{ ...runner, taskId: 'task-A' }])
+  assert.equal(projectedRunner[0].taskId, 'task-A')
+  assert.equal(host.remotePushPayload('state', { ...state, taskId: 'task-A' }).taskId, 'task-A')
+  assert.deepEqual(host.remotePushPayload('turn-settled', { sessionId: 's-branch', taskId: 'task-A', outcome: 'stopped', secret: 'hidden' }),
+    { sessionId: 's-branch', taskId: 'task-A', outcome: 'stopped' })
   assert.ok(Array.isArray(projectedRunner), 'runners 事件按数组投影')
   assert.equal(projectedRunner[0].cwd, undefined, 'runners 事件不带绝对 cwd')
   assert.equal(projectedRunner[0].sessionFile, undefined, 'runners 事件不带会话文件路径')
