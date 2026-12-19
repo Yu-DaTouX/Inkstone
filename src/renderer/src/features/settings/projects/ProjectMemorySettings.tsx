@@ -3,7 +3,7 @@ import { shortProject } from '../../sidebar/sidebar-model'
 import type { MemoryItem, ProjectMemoryAction, ProjectMemoryView } from '../../../../../shared/project-memory'
 import { useI18n } from '../../../i18n'
 import { useStore } from '../../../state/store'
-import { BookOpen, ChevronDown, ChevronRight, Globe, Lock, Pencil, Pin, RefreshCw, Search } from '../../../ui/icons'
+import { BookOpen, ChevronDown, ChevronRight, Folder, Globe, Lock, Pin, RefreshCw, Search } from '../../../ui/icons'
 import { Badge, Button, Input, SettingsCard, SettingsLine, SettingsSelect, SettingsSwitch } from '../coss/kit'
 import { memoryText, type MemoryText } from './memory-text'
 import { MemoryDetails, MemoryEditor } from './MemoryDetails'
@@ -48,20 +48,14 @@ export function MemorySettings(): ReactElement {
               onChange={enabled => void change({ action: 'configure', enabled })} />
           } />
           {view.readOnly && <p className="m-0 px-4 py-3 text-muted-foreground text-xs">{text.readonly}</p>}
+          {view.enabled && <Resident profile={view.profile} text={text} />}
         </>}
       </SettingsCard>
-      {view?.enabled && <SettingsCard settingId="memory-resident" testId="memory-resident" title={text.resident}
-        description={view.profile ? `${text.residentHint} · ${view.profile.length} ${text.chars}` : undefined}>
-        {view.profile
-          ? <p data-testid="memory-profile" className="m-0 max-h-72 select-text overflow-y-auto whitespace-pre-wrap break-words px-4 py-3 text-muted-foreground text-xs leading-relaxed">{view.profile}</p>
-          : <p className="m-0 px-4 py-3 text-muted-foreground text-xs">{text.residentEmpty}</p>}
-      </SettingsCard>}
       <SettingsCard settingId="memory-library" testId="memory-library"
         title={<span className="flex items-center gap-2">{text.library}{view && <Badge size="sm" variant="secondary">{view.items.length}</Badge>}</span>}
         description={view?.pending ? `${text.pending} ${view.pending}` : undefined}
-        actions={<Button variant="ghost" size="sm" disabled={busy} data-testid="memory-refresh" onClick={() => void change()}>
-          <RefreshCw size={14} aria-hidden />{text.refresh}
-        </Button>}>
+        actions={<Button variant="ghost" size="icon-sm" disabled={busy} data-testid="memory-refresh" aria-label={text.refresh} title={text.refresh}
+          onClick={() => void change()}><RefreshCw size={14} aria-hidden /></Button>}>
         {error && <p className="m-0 px-4 py-3 text-destructive text-sm" role="alert">{text[error]}</p>}
         {!view && busy && <p role="status" className="m-0 p-4 text-muted-foreground text-sm">{text.loading}</p>}
         {view && <MemoryLibrary view={view} text={text} disabled={disabled} change={change} />}
@@ -69,6 +63,24 @@ export function MemorySettings(): ReactElement {
     </section>
   )
 }
+
+// The raw prompt text is for checking, not reading; keep it folded under one line.
+function Resident({ profile, text }: { profile: string; text: MemoryText }): ReactElement {
+  if (!profile) return <p data-testid="memory-resident" className="m-0 px-4 py-3 text-muted-foreground text-xs">{text.residentEmpty}</p>
+  return (
+    <details data-testid="memory-resident" className="group px-4 py-3">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 text-muted-foreground text-xs [&::-webkit-details-marker]:hidden">
+        <ChevronRight size={13} className="shrink-0 transition-transform group-open:rotate-90" aria-hidden />
+        <span className="text-foreground">{text.resident}</span>
+        <span>· {profile.length} {text.chars}</span>
+      </summary>
+      <p className="m-0 mt-2 text-muted-foreground text-xs">{text.residentHint}</p>
+      <p data-testid="memory-profile" className="m-0 mt-2 max-h-60 select-text overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-muted/40 px-3 py-2 text-muted-foreground text-xs leading-relaxed">{profile}</p>
+    </details>
+  )
+}
+
+const stamp = (at: number): string => new Date(at).toLocaleString(undefined, { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 function MemoryLibrary({ view, text, disabled, change }: {
   view: ProjectMemoryView; text: MemoryText; disabled: boolean; change: Change
@@ -124,36 +136,34 @@ function MemoryLibrary({ view, text, disabled, change }: {
         const summary = item.kind === 'checkpoint' || item.kind === 'episode'
         return (
           <article key={item.id} data-testid="memory-item" data-kind={item.kind} className="min-w-0 px-4 py-3">
-            <div className="flex items-start gap-2">
-              <button type="button" data-testid="memory-expand" aria-expanded={expanded} disabled={searchDisabled}
-                className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 rounded-sm text-start disabled:cursor-default"
-                onClick={() => setOpen(expanded ? undefined : item.id)}>
-                <Chevron size={15} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden />
-                <span className="flex min-w-0 flex-1 flex-col gap-1">
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
-                    <Badge size="sm" variant="secondary">{text[item.kind]}</Badge>
-                    {item.resident && <span data-testid="memory-resident-tag" className="inline-flex items-center gap-1" title={text.residentTip}><Pin size={12} aria-hidden />{text.residentTag}</span>}
-                    {!summary && item.scope === 'global' && <span className="inline-flex items-center gap-1"><Globe size={12} aria-hidden />{text.global}</span>}
-                    {item.pinned && <span className="inline-flex items-center gap-1"><Lock size={12} aria-hidden />{text.locked}</span>}
-                    {summary && item.version > 1 && <span>{text.edited}</span>}
-                    <time dateTime={new Date(item.updatedAt).toISOString()}>{new Date(item.updatedAt).toLocaleString()}</time>
+            <button type="button" data-testid="memory-expand" aria-expanded={expanded} disabled={searchDisabled}
+              className="flex w-full min-w-0 cursor-pointer items-start gap-2 rounded-sm text-start disabled:cursor-default"
+              onClick={() => { setOpen(expanded ? undefined : item.id); if (expanded) setEditing(undefined) }}>
+              <Chevron size={15} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden />
+              <span className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className={`w-full font-medium text-foreground text-sm ${expanded ? 'break-words' : 'truncate'}`} title={item.title}>{item.title}</span>
+                {!edit && <span className={`select-text whitespace-pre-wrap break-words text-muted-foreground text-sm ${expanded ? 'text-foreground' : 'line-clamp-2'}`}>
+                  {expanded ? item.text : item.text.slice(0, 240)}
+                </span>}
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
+                  <Badge size="sm" variant="secondary">{text[item.kind]}</Badge>
+                  {item.resident && <span data-testid="memory-resident-tag" className="inline-flex items-center gap-1" title={text.residentTip}><Pin size={12} aria-hidden />{text.residentTag}</span>}
+                  {!summary && item.scope === 'global' && <span className="inline-flex items-center gap-1"><Globe size={12} aria-hidden />{text.global}</span>}
+                  {item.pinned && <span className="inline-flex items-center gap-1"><Lock size={12} aria-hidden />{text.locked}</span>}
+                  {summary && item.version > 1 && <span>{text.edited}</span>}
+                  <span data-testid="memory-source" className="inline-flex min-w-0 items-center gap-1" title={item.sourceCwd}>
+                    <Folder size={12} className="shrink-0" aria-hidden /><span className="truncate">{sourceName(item)}</span>
                   </span>
-                  <span className={`w-full font-medium text-foreground text-sm ${expanded ? 'break-words' : 'truncate'}`} title={item.title}>{item.title}</span>
-                  {!expanded && <span className="line-clamp-2 break-words text-muted-foreground text-sm">{item.text.slice(0, 240)}</span>}
-                  <span data-testid="memory-source" className="w-full truncate text-muted-foreground text-xs" title={item.sourceCwd}>
-                    {text.project} · {sourceName(item)}　/　{names.get(item.sessionId) || item.sessionId}
-                  </span>
+                  <time dateTime={new Date(item.updatedAt).toISOString()}>{stamp(item.updatedAt)}</time>
                 </span>
-              </button>
-              {!edit && <Button size="sm" variant="ghost" data-testid="memory-edit" disabled={disabled || searchDisabled}
-                onClick={() => { setOpen(item.id); setEditing(item) }}><Pencil size={13} aria-hidden />{text.edit}</Button>}
-            </div>
+              </span>
+            </button>
             {edit ? <MemoryEditor item={editing} text={text} disabled={disabled} onCancel={() => setEditing(undefined)}
               onSave={async (fields, report) => {
-                const ok = await change({ action: 'edit', id: editing.id, version: editing.version, pinned: !summary, ...fields }, report)
+                const ok = await change({ action: 'edit', id: editing.id, version: editing.version, ...fields }, report)
                 if (ok) setEditing(undefined)
               }} /> : expanded && <MemoryDetails key={item.version} item={item} sourceCwd={item.sourceCwd} sessionTitle={names.get(item.sessionId)}
-                text={text} disabled={disabled} change={change} />}
+                text={text} disabled={disabled || searchDisabled} change={change} onEdit={() => setEditing(item)} />}
           </article>
         )
       })}
