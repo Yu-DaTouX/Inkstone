@@ -27,7 +27,7 @@ function tokens(text: string): string[] {
 }
 
 // A directory without a query lets a different model choose by meaning rather than guessing the original words.
-export function searchMemory(items: MemoryItem[], query: string, page = 0) {
+export function searchMemory(items: (MemoryItem & { sourceProject?: string; sameWorkspace?: boolean })[], query: string, page = 0) {
   const q = normalize(query.slice(0, 240))
   const terms = tokens(q)
   const docs = items.map(item => ({ item, name: normalize(item.title), keys: item.anchors.map(normalize), body: normalize(item.text) }))
@@ -46,8 +46,8 @@ export function searchMemory(items: MemoryItem[], query: string, page = 0) {
   }).filter(h => !q || h.score > 0).sort((a, b) => b.score - a.score || Number(b.item.pinned) - Number(a.item.pinned) || b.item.updatedAt - a.item.updatedAt)
   const size = q ? 6 : 16
   const offset = Number.isSafeInteger(page) && page > 0 ? page * size : 0
-  const card = ({ id, version, kind, title, anchors, updatedAt, pinned }: MemoryItem) =>
-    ({ id, version, kind, title, anchors: anchors.slice(0, 4), updatedAt, pinned })
+  const card = ({ id, version, kind, title, anchors, updatedAt, pinned, sourceProject, sameWorkspace }: typeof items[number]) =>
+    ({ id, version, kind, title, anchors: anchors.slice(0, 4), updatedAt, pinned, sourceProject, sameWorkspace })
   const fallback = q && !hits.length && !offset && items.length ? {
     hint: 'No literal match. This is a topic directory, NOT matches. Select by meaning, read to verify, or return no answer. For more, search without query and page forward.',
     directory: [...items].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt).slice(0, 16).map(card)

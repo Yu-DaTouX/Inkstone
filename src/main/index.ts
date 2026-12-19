@@ -2542,11 +2542,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
 
   registerFilesIpc(ipc, { resolveFileContext, trash: (path) => shell.trashItem(path), isSessionBusy: () => !runners || runners.statuses().some((runner) => runner.running || runner.waiting) })
 
-  ipc.handle('yan:projectMemory', async (id, change) => {
-    const project = (await getSettings()).projects.find(p => p.id === id)
-    if (!project || (project.archived && change?.action === 'configure' && change.enabled)) throw new Error('Project unavailable')
-    return projectMemory.manage(id, change)
-  })
+  ipc.handle('yan:projectMemory', (change) => projectMemory.manage(change))
 
   registerSettingsIpc(ipc, {
     win: () => win,

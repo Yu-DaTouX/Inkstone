@@ -3,10 +3,13 @@ import { open, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { createHash } from 'node:crypto'
+import type { MemoryOrigin } from '../../shared/project-memory'
 import { nativeActiveBranch } from '../native-session-history'
 import { usableText } from './memory-index'
 
 export interface MemorySource {
+  projectId?: string
+  anchorId?: string
   sessionId: string
   cwd: string
   file: string
@@ -90,6 +93,44 @@ const decision = /(?:不要|不可|禁止|不允许|不得|改为|改用|放弃|
 const hash = (text: string): string => createHash('sha256').update(text).digest('hex')
 
 export interface EvidenceRef { id: string; digest: string }
+
+// A tool write points at the active leaf, not necessarily the user message. Follow parents, not file order.
+export async function memoryOrigin(file: string, entryId: string | null): Promise<MemoryOrigin> {
+  const origin: MemoryOrigin = { file }
+  if (!entryId) return origin
+  const input = createReadStream(file, { encoding: 'utf8' })
+  const reader = createInterface({ input, crlfDelay: Infinity })
+  const entries = new Map<string, { parentId: string | null; user: boolean; excerpt?: string }>()
+  let firstKept: string | undefined
+  try {
+    for await (const line of reader) {
+      if (!line.trim()) continue
+      const raw = JSON.parse(line)
+      if (raw.type === 'session_info' && usableText(raw.name)) origin.sessionTitle = raw.name.slice(0, 160)
+      if (raw.type === 'session' || typeof raw.id !== 'string') continue
+      if (entries.has(raw.id)) throw new Error('Ambiguous source')
+      if (raw.id === entryId && raw.type === 'compaction') {
+        if (typeof raw.firstKeptEntryId !== 'string') return origin
+        firstKept = raw.firstKeptEntryId
+      }
+      const user = raw.type === 'message' && raw.message?.role === 'user'
+      const excerpt = user ? projectEntry(raw).line?.slice(6, 406) : undefined
+      entries.set(raw.id, { parentId: raw.parentId, user, excerpt })
+    }
+  } finally { reader.close(); input.destroy() }
+  let id: string | null = entryId
+  while (id) {
+    const entry = entries.get(id)
+    if (!entry) break
+    // A compaction is appended after the retained tail, which is not its source.
+    if (firstKept !== undefined) {
+      if (id === firstKept) firstKept = undefined
+    } else if (entry.user) return entry.excerpt ? { ...origin, entryId: id, excerpt: entry.excerpt } : origin
+    entries.delete(id)
+    id = entry.parentId
+  }
+  return origin
+}
 
 // Resolve only the short user statements actually selected during extraction. Never store a second transcript.
 export async function userEvidence(file: string, refs: EvidenceRef[]) {
@@ -187,7 +228,7 @@ export async function projectHistory(file: string, job: MemoryJob) {
   }
   const partial = through !== chunks.at(-1)?.end
   const digest = hash(JSON.stringify(branch))
-  return { digest, text, refs: refs.slice(-3), partial, through, checkpoint: eligible ? checkpoint?.summary : undefined, cut: eligible ? checkpoint?.firstKeptEntryId : undefined }
+  return { digest, text, refs: refs.slice(-3), anchorId: chunks[0]?.user.id, partial, through, checkpoint: eligible ? checkpoint?.summary : undefined, cut: eligible ? checkpoint?.firstKeptEntryId : undefined }
 }
 
 export function memoryPrompt(text: string): string {

@@ -12,10 +12,18 @@ export interface MemoryItem {
   model?: string
 }
 
+export interface MemoryOrigin {
+  file: string
+  entryId?: string
+  excerpt?: string
+  sessionTitle?: string
+}
+
 export interface ProjectMemoryView {
   enabled: boolean
   model: string
-  items: MemoryItem[]
+  items: (MemoryItem & { sourceCwd: string; sourceProjectId?: string })[]
+  origin?: MemoryOrigin
   pending: number
   failed: number
   callsToday: number

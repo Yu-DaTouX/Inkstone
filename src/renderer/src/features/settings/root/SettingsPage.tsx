@@ -51,6 +51,7 @@ import { AppearanceSettings } from '../appearance/AppearanceSettings'
 import { ShortcutsSettings } from '../shortcuts/ShortcutsSettings'
 import { BrowserSettings } from '../browser/BrowserSettings'
 import { ProjectsSettings } from '../projects/ProjectsSettings'
+import { MemorySettings } from '../projects/ProjectMemorySettings'
 import { AboutSettings, DataSettings, DevicesSettings, NotificationsSettings, SecuritySettings, SessionSettings } from '../general'
 import { useUiV3 } from '../../../state/ui-v3'
 import { settingsText, type SettingsText } from '../settings-text'
@@ -263,7 +264,7 @@ const SettingsSectionContent = memo(function SettingsSectionContent({ section, c
     case 'capabilities': return <SubmoduleHost component={CapabilitiesSettings} props={{ tab: capsTab, onTabChange: setCapsTab }} />
     case 'code': return <SubmoduleHost component={CodeSettings} props={{}} />
     case 'projects': return <ProjectsSettings />
-    case 'memory': return <ProjectsSettings memory />
+    case 'memory': return <MemorySettings />
     case 'shortcuts': return <ShortcutsSettings />
     case 'browser': return <BrowserSettings />
     case 'security': return <SecuritySettings />

@@ -3,22 +3,31 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { click, typeText } from '../lib/review-kit.mjs'
 
-export const meta = { description: '独立记忆设置、来源核验、搜索筛选、编辑锁定、项目隔离及遗忘' }
+export const meta = { description: '全局记忆、跨项目搜索与共享、来源核验和原文定位、编辑锁定及遗忘' }
 
 const hash = value => createHash('sha256').update(value).digest('hex')
 
-async function seed(box, project) {
-  const path = join(box.dataDir, 'memory', hash(project.id) + '.json')
+async function seed(box, project, other) {
+  const path = join(box.dataDir, 'memory', hash('inkstone:global-memory:v1') + '.json')
   const book = JSON.parse(await readFile(path, 'utf8'))
   const quote = '只运行对应模块的测试，不要运行全量测试。'
-  const file = 'memory-fixture.jsonl'
-  const source = { sessionId: 'demo-build', cwd: project.cwd, file }
-  const lines = [{ type: 'session', id: source.sessionId, cwd: source.cwd },
-    { type: 'message', id: 'u1', parentId: null, message: { role: 'user', content: quote } }]
-  await writeFile(join(box.sessionsDir, file), lines.map(l => JSON.stringify(l)).join('\n') + '\n')
+  const session = async (owner, sessionId, title, prompt) => {
+    const timestamp = new Date().toISOString()
+    const bucket = `--${owner.cwd.replace(/[:\\/]/g, '-')}--`
+    const file = join(bucket, `${timestamp.replace(/[:.]/g, '-')}_${sessionId}.jsonl`)
+    const lines = [{ type: 'session', version: 3, id: sessionId, cwd: owner.cwd, timestamp },
+      { type: 'session_info', id: 'info', parentId: null, name: title, timestamp },
+      { type: 'message', id: 'u1', parentId: 'info', timestamp, message: { role: 'user', content: [{ type: 'text', text: prompt }], timestamp: Date.now() } },
+      { type: 'message', id: 'a1', parentId: 'u1', timestamp, message: { role: 'assistant', content: [{type:'text', text:'收到。'}], stopReason:'stop', provider:'fake', model:'fake-model', timestamp:Date.now()+1000 } }]
+    await mkdir(join(box.sessionsDir, bucket), { recursive: true })
+    await writeFile(join(box.sessionsDir, file), lines.map(l => JSON.stringify(l)).join('\n') + '\n')
+    return { sessionId, projectId: owner.id, cwd: owner.cwd, file }
+  }
+  const source = await session(other, 'demo-build', '单测范围讨论', quote)
+  const copy = await session(project, 'demo-copy', '界面用语讨论', '按钮文案要简洁。')
   const base = { version: 1, sessionId: source.sessionId, entryId: 'u1', pinned: false, updatedAt: Date.now(), source }
   book.items = [
-    { ...base, id: 'n', kind: 'note', title: '界面用语', text: '面向用户的操作按钮使用简短的动词。', anchors: ['文案', 'button-copy'] },
+    { ...base, source: copy, sessionId: copy.sessionId, entryId: 'a1', id: 'n', kind: 'note', title: '界面用语', text: '面向用户的操作按钮使用简短的动词。', anchors: ['文案', 'button-copy'] },
     { ...base, id: 'e', kind: 'episode', title: '测试范围', text: '改动后按模块运行单测，全量检查需要单独确认。', anchors: ['test:unit'], model: 'fake/fake-model', refs: [{ id: 'u1', digest: hash('user: ' + quote) }] },
     { ...base, id: 'c', kind: 'checkpoint', title: '项目设置页改版', text: '已完成导航分组和项目选择器，下一步验证窄窗口下的布局。', anchors: [] }
   ]
@@ -53,7 +62,7 @@ export default async function run({ cdp, waitFor, check, box }) {
   const getProject = cwd => ev(`window.__yanStore.getState().settings.projects.find(p => p.cwd === ${JSON.stringify(cwd)})`)
   const project = await getProject(box.project)
   const other = await getProject(second)
-  const inspect = () => ev(`window.yan.projectMemory(${JSON.stringify(project.id)})`)
+  const inspect = () => ev('window.yan.projectMemory()')
   const projectRow = `[data-sidebar-row="folder:${project.id}"]`
   await waitFor(`!!${q(projectRow)}`)
   await click(cdp, projectRow, { button: 'right' })
@@ -69,9 +78,11 @@ export default async function run({ cdp, waitFor, check, box }) {
   await waitFor(`!!${q(picker)}`)
   const view = await inspect()
   check('开启不隐式授权额外推理', view.enabled && !view.model && view.callsToday === 0 && !view.items.length)
-  await seed(box, project)
+  await seed(box, project, other)
+  await ev('window.__yanStore.getState().refreshSessions()')
   await tap('memory-refresh')
   await waitFor(`${count} === 3`)
+  check('无项目选择器，同一页显示两个来源项目', await ev(`!${q(sel('memory-project-picker'))} && ${q(row('episode'))}.textContent.includes('other-project') && !!${q(row('note') + ' ' + sel('memory-source'))}`))
   await cdp.shot('memory-overview')
   await fill(`${sel('memory-search')} input`, 'BUTTON-COPY')
   await waitFor(`${count} === 1 && !!${q(row('note'))}`)
@@ -89,7 +100,7 @@ export default async function run({ cdp, waitFor, check, box }) {
   check('可解锁', !(await inspect()).items.find(i => i.id === 'n').pinned)
   await tap('memory-edit', row('note'))
   await fill(sel('memory-body'), '未保存的草稿')
-  await ev(`window.yan.projectMemory(${JSON.stringify(project.id)}, ${JSON.stringify({action:'edit', id:'n', version:saved.version+1, text:'另一处已修订', pinned:false})})`)
+  await ev(`window.yan.projectMemory(${JSON.stringify({action:'edit', id:'n', version:saved.version+1, text:'另一处已修订', pinned:false})})`)
   await tap('memory-save')
   await waitFor(`!!${q(sel('memory-editor') + ' [role="alert"]')}`)
   check('版本冲突保留草稿，未覆盖其他修改', await ev(`${q(sel('memory-body'))}.value === '未保存的草稿'`) && (await inspect()).items.find(i=>i.id==='n').text==='另一处已修订')
@@ -114,14 +125,13 @@ export default async function run({ cdp, waitFor, check, box }) {
   await fill(sel('memory-body'), '只运行变更相关的单元测试。')
   await tap('memory-save')
   await waitFor(`!!${q(sel('memory-details'))}`)
-  check('摘要修订不会变成跨工作树笔记', (await inspect()).items.some(i => i.kind === 'episode' && i.text === '只运行变更相关的单元测试。'))
+  check('修订后保留全局摘要的来源类型', (await inspect()).items.some(i => i.kind === 'episode' && i.text === '只运行变更相关的单元测试。'))
   await viewport(1220, 900)
-  await tap('memory-project-picker')
-  await tap('project-option-' + other.id)
-  await waitFor(`!!${q(sel('memory-empty'))}`)
-  check('项目切换不泄露上一项目记忆', await ev(`${count} === 0 && !${q(picker)}`))
-  await tap('memory-project-picker')
-  await tap('project-option-' + project.id)
+  await tap('memory-origin')
+  await waitFor(`!!document.querySelector('.msg-located')`, 6000)
+  check('跨项目打开来源会话并高亮原文', await ev(`document.querySelector('.msg-located').textContent.includes('不要运行全量测试')`))
+  await cdp.shot('memory-jump')
+  await ev(`window.__yanStore.getState().openSettings('memory')`)
   await waitFor(`${count} === 3`)
   await tap('project-memory-toggle')
   await waitFor(`!${q(picker)}`)
@@ -131,5 +141,5 @@ export default async function run({ cdp, waitFor, check, box }) {
   check('遗忘需要二次确认', (await inspect()).items.length === 3)
   await tap('memory-confirm')
   await waitFor(`${count} === 1`)
-  check('遗忘移除同源摘要，保留笔记', (await inspect()).items[0].kind === 'note')
+  check('遗忘移除同源摘要，保留其他来源的笔记', (await inspect()).items[0].kind === 'note')
 }

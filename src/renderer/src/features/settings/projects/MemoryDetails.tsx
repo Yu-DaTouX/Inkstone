@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
-import type { MemoryItem, ProjectMemoryAction } from '../../../../../shared/project-memory'
+import type { MemoryItem, MemoryOrigin, ProjectMemoryAction } from '../../../../../shared/project-memory'
+import { useStore } from '../../../state/store'
+import { locateMessageInView } from '../../../state/message-locator'
 import { Badge, Button, Input } from '../coss/kit'
 import type { MemoryText } from './memory-text'
 
@@ -9,40 +11,70 @@ interface ItemProps {
   disabled: boolean
 }
 
-export function MemoryDetails({ item, text, disabled, projectId, sessionTitle, change }: ItemProps & {
-  projectId: string
+async function showOrigin(sessionId: string, origin: MemoryOrigin, text: MemoryText): Promise<void> {
+  const state = useStore.getState
+  const current = () => state().peekedPath ? state().peekedSessionId : state().session?.sessionId
+  state().closeSettings()
+  try {
+    if (current() !== sessionId) await state().switchSession(origin.file)
+    if (current() !== sessionId) return
+    if (!origin.entryId) return
+    for (let frame = 0; frame < 24; frame++) {
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+      if (current() !== sessionId) return
+      const message = state().messages.find(m => m.entryId === origin.entryId && m.role === 'user')
+      if (!message || state().switchLoading) continue
+      if (await locateMessageInView(message.id, undefined, { sessionId, sessionFile: origin.file })) return
+      if (frame > 2) break
+    }
+    if (current() === sessionId) state().notify('info', text.missed)
+  } catch { state().notify('error', text.evidenceError) }
+}
+
+export function MemoryDetails({ item, text, disabled, sourceCwd, sessionTitle, change }: ItemProps & {
+  sourceCwd: string
   sessionTitle?: string
   change: (action: Extract<ProjectMemoryAction, { action: 'forget' | 'edit' }>) => Promise<boolean>
 }): ReactElement {
   const [confirm, setConfirm] = useState(false)
-  const [quotes, setQuotes] = useState<string[] | null>([])
+  const [quotes, setQuotes] = useState<string[]>([])
+  const [origin, setOrigin] = useState<MemoryOrigin | null>()
   const { id, version, kind } = item
   useEffect(() => {
-    if (kind !== 'episode') return
     let cancelled = false
-    void window.yan.projectMemory(projectId, { action: 'inspect', id, version }).then(
-      result => { if (!cancelled) setQuotes(result.statements ?? []) },
-      () => { if (!cancelled) setQuotes(null) }
+    void window.yan.projectMemory({ action: 'inspect', id, version }).then(
+      result => {
+        if (cancelled) return
+        setQuotes(result.statements ?? [])
+        setOrigin(result.origin ?? null)
+      },
+      () => { if (!cancelled) setOrigin(null) }
     )
     return () => { cancelled = true }
-  }, [projectId, id, version, kind])
+  }, [id, version])
+  const title = sessionTitle || origin?.sessionTitle
   return (
     <div className="ms-6 mt-2 flex min-w-0 flex-col gap-3 text-sm" data-testid="memory-details">
       <p className="m-0 select-text whitespace-pre-wrap break-words leading-relaxed text-foreground">{item.text}</p>
       {!!item.anchors.length && <div className="flex flex-wrap gap-1.5" aria-label={text.keywords}>
         {item.anchors.map(a => <Badge variant="outline" className="h-auto max-w-full whitespace-normal break-all" key={a}>{a}</Badge>)}
       </div>}
-      {quotes === null && <span role="alert" className="text-destructive text-xs">{text.evidenceError}</span>}
-      {!!quotes?.length && <div className="flex flex-col gap-1.5 border-border border-s-2 ps-3 text-xs">
+      {origin === null && <span role="alert" className="text-destructive text-xs">{text.evidenceError}</span>}
+      {!!quotes.length && <div className="flex flex-col gap-1.5 border-border border-s-2 ps-3 text-xs">
         <span className="text-muted-foreground">{text.evidence}</span>
         {quotes.map((quote, index) => <blockquote key={index} className="m-0 select-text whitespace-pre-wrap break-words">{quote}</blockquote>)}
       </div>}
       <div className="flex select-text flex-col gap-1 break-all text-muted-foreground text-xs">
-        <span>{text.source} · {sessionTitle ? `${sessionTitle} · ` : ''}{item.sessionId}</span>
-        {item.entryId && <span>{text.entry} · {item.entryId}</span>}
+        <span>{text.project} · {sourceCwd}</span>
+        <span>{text.source} · {title ? `${title} · ` : ''}{item.sessionId}</span>
         {item.model && <span>{text.generatedBy} · {item.model}</span>}
+        {origin && (origin.entryId ? <span>{text.sourceTurn} · {origin.entryId}</span> : <span>{text.missingTurn}</span>)}
+        {origin?.excerpt && !quotes.includes(origin.excerpt) && <blockquote className="m-0 mt-1 whitespace-pre-wrap break-words border-s-2 border-border ps-3 text-foreground">{origin.excerpt}</blockquote>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
+        {origin && !confirm && <Button size="sm" variant="outline" data-testid="memory-origin" onClick={() => void showOrigin(item.sessionId, origin, text)}>
+          {origin.entryId ? text.goTo : text.openChat}
+        </Button>}
         {confirm ? <>
           <span className="w-full text-muted-foreground text-xs">{text.forgetHint}</span>
           <Button size="sm" variant="outline" disabled={disabled} onClick={() => setConfirm(false)}>{text.cancel}</Button>
