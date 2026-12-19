@@ -356,7 +356,6 @@
   "approval.feedbackPh": "Optional: tell the model what to do instead, e.g. “use a path inside the project”",
   "approval.feedbackDeny": "Deny and send the reason",
   "approval.feedbackCancel": "Cancel",
-  "approval.readHint": "Read the command and reasons above before allowing; denying is always available.",
   "permission.confirmAll.confirm": "Switch",
   "permission.confirmAll.desc": "Tools run without approval; only deleting a critical location (a drive root, your home folder, the project folder) or formatting a disk still asks, and is blocked after 1 minute without an answer",
   "permission.confirmAll.title": "Switch to unrestricted?",

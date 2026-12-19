@@ -19,11 +19,9 @@ import {
   createApprovalGate,
   isActivationKey,
   isApprovalCommitKey,
-  isApprovalDetailInView,
   isApprovingChoice,
   isEditableElement,
   ownsApproval,
-  requiresApprovalReadGate,
   revealHiddenChars,
   type ApprovalArming,
   type ApprovalGate
@@ -32,6 +30,7 @@ import { cardFocusKeysText, useTypingDeferredFocus } from './typing-guard'
 import { isMacPlatform } from '../../app/shortcuts'
 import { useTicker } from './subagent-actions'
 import { useSubagentModelName } from './subagent-model-name'
+import { approvalRisk } from './approval-risk'
 import './approval.css'
 
 function approvalFocusTarget(card: HTMLElement): HTMLElement {
@@ -90,7 +89,6 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
   )
   const childModelName = useSubagentModelName(child?.model)
   const cardRef = useRef<HTMLDivElement>(null)
-  const detailRef = useRef<HTMLPreElement>(null)
   const feedbackRef = useRef<HTMLTextAreaElement>(null)
   const [bodyMore, setBodyMore] = useState(false)
   const gateRef = useRef<ApprovalGate | null>(null)
@@ -98,16 +96,12 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
   const armingRef = useRef<ApprovalArming | null>(null)
   if (!armingRef.current) armingRef.current = createApprovalArming()
   const [armed, setArmed] = useState(false)
-  const [readId, setReadId] = useState<string | null>(null)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [feedback, setFeedback] = useState('')
   const active = !!current
-  const gated = !!current && active && requiresApprovalReadGate(current)
-  const readThrough = !!current && readId === current.id
-  const allowBlocked = gated && !readThrough
   const visibleDetail = revealHiddenChars(current?.detail ?? '')
   const batchable = current && current.sessionGrant !== false
-    ? approvals.filter((item) => item.sessionGrant !== false && (item.id === current.id || !requiresApprovalReadGate(item)))
+    ? approvals.filter((item) => item.sessionGrant !== false)
     : []
   const deferred = useTypingDeferredFocus(cardRef, active ? current?.id : null, approvalFocusTarget, false)
   const now = useTicker(active && !!current?.createdAt)
@@ -127,7 +121,6 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
       if (!id) return
       if (!ownsApproval(useStore.getState().approvals, id)) return
       if (isApprovingChoice(choice) && !armingRef.current?.isArmed(id)) return
-      if (isApprovingChoice(choice) && requiresApprovalReadGate(request) && readId !== id) return
       const gate = gateRef.current
       if (!gate || !gate.begin(id)) return
       let result: Promise<unknown>
@@ -139,7 +132,7 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
       }
       void result.catch(() => undefined).finally(() => gate.release(id))
     },
-    [current, answerApproval, readId]
+    [current, answerApproval]
   )
 
   const allowBatch = useCallback((): void => {
@@ -147,10 +140,9 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
     const id = request?.id
     if (!id || request.sessionGrant === false) return
     const live = new Set(useStore.getState().approvals.map((item) => item.id))
-    const batch = approvals.filter((item) => live.has(item.id) && item.sessionGrant !== false && (item.id === id || !requiresApprovalReadGate(item)))
+    const batch = approvals.filter((item) => live.has(item.id) && item.sessionGrant !== false)
     if (batch.length < 2 || !ownsApproval(batch, id)) return
     if (!armingRef.current?.isArmed(id)) return
-    if (requiresApprovalReadGate(request) && readId !== id) return
     const gate = gateRef.current
     if (!gate) return
     for (const item of batch) {
@@ -159,7 +151,7 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
         .catch(() => undefined)
         .finally(() => gate.release(item.id))
     }
-  }, [current, approvals, answerApproval, readId])
+  }, [current, approvals, answerApproval])
 
   useEffect(() => {
     if (!active) return undefined
@@ -203,7 +195,7 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
   }
 
   const armId = current?.id
-  // 卡片节点在审批之间复用：换下一张时正文回到顶部，免得接着上一张的滚动位置、把没看到的开头算成读过。
+  // 卡片节点在审批之间复用：换下一张时正文回到顶部，从命令开头看起。
   useLayoutEffect(() => {
     const body = cardRef.current?.querySelector<HTMLElement>('.v3-approval-body')
     if (body) body.scrollTop = 0
@@ -218,33 +210,11 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
     return () => clearTimeout(timer)
   }, [armId])
 
-  // 命令与理由都在同一个滚动区里：命令的末尾滚进视野，才算读过。
-  const detailSeen = (): boolean => {
-    const body = cardRef.current?.querySelector<HTMLElement>('.v3-approval-body')
-    const detail = detailRef.current
-    if (!body || !detail) return true
-    return isApprovalDetailInView(detail.getBoundingClientRect(), body.getBoundingClientRect())
-  }
-
-  const detailKey = current?.detail ?? ''
-  useEffect(() => {
-    if (!armId) return undefined
-    if (!gated) {
-      setReadId(armId)
-      return undefined
-    }
-    const frame = requestAnimationFrame(() => {
-      if (detailSeen()) setReadId(armId)
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [gated, armId, detailKey])
-
   useEffect(() => {
     const node = cardRef.current?.querySelector<HTMLElement>('.v3-approval-body')
     if (!node) return undefined
     const measure = (): void => {
       setBodyMore(hasMoreBelow(node))
-      if (armId && detailSeen()) setReadId(armId)
     }
     measure()
     const observer = new ResizeObserver(measure)
@@ -255,7 +225,6 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
 
   const onBodyScroll = (event: React.UIEvent<HTMLDivElement>): void => {
     setBodyMore(hasMoreBelow(event.currentTarget))
-    if (armId && detailSeen()) setReadId(armId)
   }
 
   if (!current || !active) return null
@@ -275,6 +244,7 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
   }
 
   const risky = current.kind === 'danger' || current.kind === 'outside' || current.kind === 'delete'
+  const risk = approvalRisk(current)
   const rememberLabel = current.kind === 'outside' ? t('approval.rememberDirs') : ''
   const timed = current.expiresAt !== undefined && !current.held
   const waited = !timed && !current.held && current.createdAt ? formatCountdown(Math.max(0, now - current.createdAt)) : ''
@@ -325,7 +295,7 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
       data-kind={current.kind}
       data-inline={inline ? '1' : undefined}
       data-armed={armed ? '1' : '0'}
-      data-read={allowBlocked ? '0' : '1'}
+      data-risk={risk}
       data-foreign={foreign ? '1' : undefined}
       onKeyDownCapture={onKeyDownCapture}
       onPointerDownCapture={holdClock}
@@ -352,8 +322,6 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
       <CardBody
         className="v3-approval-body"
         data-more={bodyMore || undefined}
-        tabIndex={allowBlocked && bodyMore ? 0 : undefined}
-        aria-label={allowBlocked && bodyMore ? t('approval.readHint') : undefined}
         onScroll={onBodyScroll}
       >
         {showSource ? (
@@ -381,7 +349,6 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
 
         {current.detail ? (
           <CardCode
-            ref={detailRef}
             tone={risky ? 'ask' : undefined}
             className="v3-approval-detail"
             data-testid="v3-approval-detail"
@@ -444,13 +411,6 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
         ) : null}
       </CardBody>
 
-      {allowBlocked ? (
-        <p className="v3-approval-read-hint" role="status" data-testid="v3-approval-read-hint">
-          <Icon name="arrow-down" size={12} />
-          {t('approval.readHint')}
-        </p>
-      ) : null}
-
       <CardActions
         className="v3-approval-foot"
         lead={
@@ -472,13 +432,13 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
         }
       >
         {current.canRemember && rememberLabel ? (
-          <Button data-testid="v3-approval-remember" isDisabled={allowBlocked} onPress={clickOnly(() => answer('remember'))}>{rememberLabel}</Button>
+          <Button data-testid="v3-approval-remember" onPress={clickOnly(() => answer('remember'))}>{rememberLabel}</Button>
         ) : null}
         {batchable.length > 1 ? (
           <Button
             data-testid="v3-approval-batch"
             title={batchable.map((item) => item.title).join('\n')}
-            isDisabled={allowBlocked}
+           
             onPress={clickOnly(allowBatch)}
           >
             {t('approval.allowBatch')}
@@ -486,12 +446,12 @@ function ApprovalCardBody({ inline }: { inline: boolean }): JSX.Element | null {
         ) : null}
         {approvalSessionGrantable(current) ? (
           approvalBindsCommand(current) ? (
-            <Button data-testid="v3-approval-session" title={t('approval.sessionCommandTip')} isDisabled={allowBlocked} onPress={clickOnly(() => answer('session'))}>{t(foreign ? 'approval.sessionCommandThere' : 'approval.sessionCommand')}</Button>
+            <Button data-testid="v3-approval-session" title={t('approval.sessionCommandTip')} onPress={clickOnly(() => answer('session'))}>{t(foreign ? 'approval.sessionCommandThere' : 'approval.sessionCommand')}</Button>
           ) : (
-            <Button data-testid="v3-approval-session" isDisabled={allowBlocked} onPress={clickOnly(() => answer('session'))}>{t(foreign ? 'approval.sessionThere' : 'approval.session')}</Button>
+            <Button data-testid="v3-approval-session" onPress={clickOnly(() => answer('session'))}>{t(foreign ? 'approval.sessionThere' : 'approval.session')}</Button>
           )
         ) : null}
-        <Button variant="primary" data-testid="v3-approval-once" aria-keyshortcuts="Control+Enter Alt+Y" isDisabled={allowBlocked} onPress={clickOnly(() => answer('once'))}>
+        <Button variant="primary" data-testid="v3-approval-once" aria-keyshortcuts="Control+Enter Alt+Y" onPress={clickOnly(() => answer('once'))}>
           {t('approval.once')}
           <Kbd className="v3-approval-kbd">Ctrl ↵</Kbd>
         </Button>
