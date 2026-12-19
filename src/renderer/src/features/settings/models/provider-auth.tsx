@@ -114,9 +114,16 @@ export function useProviderAuth(options: { onWritten: () => Promise<void> }): Pr
     setMsg(null)
     try {
       const info = useStore.getState().authProviders.find((p) => p.id === editing)
-      const r = await window.yan.addApiKey(info ? authIdOf(info) : editing, draft, labelDraft.trim() || undefined)
+      const provider = info ? authIdOf(info) : editing
+      const key = draft
+      const r = await window.yan.addApiKey(provider, key, labelDraft.trim() || undefined)
       if (r.ok) {
-        setMsg({ kind: 'ok', text: t('auth.saved') })
+        setMsg({ kind: 'info', text: t('auth.keyChecking') })
+        void window.yan.checkApiKey(provider, key).then((check) => {
+          if (check.state === 'ok') setMsg({ kind: 'ok', text: t('auth.keyWorks') })
+          else if (check.state === 'rejected') setMsg({ kind: 'fail', text: t('auth.keyRejected') })
+          else setMsg({ kind: 'ok', text: t('auth.saved') })
+        }, () => setMsg({ kind: 'ok', text: t('auth.saved') }))
         refreshModelsAfterRestart()
         cancelEdit()
         await onWritten.current()
