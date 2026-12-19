@@ -103,6 +103,7 @@ export function registerBrowserIpc(
     browserOf()?.importFirefoxLogin(typeof profileId === 'string' ? profileId : undefined) ?? Promise.reject(new Error(notReady().error))
   )
   rawHandle('yan:browser:startLoginImport', () => browserOf()?.startLoginImport() ?? Promise.reject(new Error('浏览器未初始化')))
+  rawHandle('yan:browser:showLoginImportExtension', () => browserOf()?.showLoginImportExtension() ?? Promise.reject(new Error(pick('浏览器未初始化', 'Browser is not initialized'))))
   rawHandle('yan:browser:loginImportStatus', (_event, id: string) => browserOf()?.loginImportStatus(id) ?? { id, phase: 'cancelled' })
   rawHandle('yan:browser:cancelLoginImport', (_event, id: string) => browserOf()?.cancelLoginImport(id) ?? { id, phase: 'cancelled' })
   rawHandle('yan:browser:syncPageStorage', () => browserOf()?.syncPageStorage() ?? Promise.reject(new Error('浏览器未初始化')))

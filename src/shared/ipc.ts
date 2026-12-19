@@ -983,9 +983,17 @@ export interface BrowserLoginImportSources {
   firefox: BrowserLoginImportProfile[]
 }
 
+export interface BrowserLoginImportStart {
+  id: string
+  url: string
+  opened: boolean
+  defaultBrowser: string
+}
+
 export interface BrowserLoginImportStatus {
   id: string
   phase: 'waiting' | 'importing' | 'done' | 'failed' | 'cancelled'
+  connected?: boolean
   error?: 'connection_failed' | 'pairing_expired' | 'read_failed' | 'invalid_payload' | 'import_failed'
   result?: BrowserLoginImport
 }
@@ -1878,7 +1886,8 @@ export interface YanBridge {
     clearData(): Promise<void>
     loginImportSources(): Promise<BrowserLoginImportSources>
     importFirefoxLogin(profileId?: string): Promise<BrowserLoginImportStatus>
-    startLoginImport(): Promise<{ id: string }>
+    startLoginImport(): Promise<BrowserLoginImportStart>
+    showLoginImportExtension(): Promise<void>
     loginImportStatus(id: string): Promise<BrowserLoginImportStatus>
     cancelLoginImport(id: string): Promise<BrowserLoginImportStatus>
     userBrowserStatus(): Promise<UserBrowserStatusView>

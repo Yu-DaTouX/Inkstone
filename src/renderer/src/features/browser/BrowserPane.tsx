@@ -31,6 +31,7 @@ import { browserText } from './browser-text'
 import { browserControlAllowed } from './ownership'
 import { BrowserStartPage } from './BrowserStartPage'
 import { useLoginImport } from './use-login-import'
+import { LoginImportGuide } from './LoginImportGuide'
 import { LocalServerList } from './LocalServerList'
 import { useBrowserBoundsSync, useBrowserOverlayBlocker, useBrowserSurfaceActive } from './use-browser-surface'
 import './browser.css'
@@ -149,7 +150,7 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
   const { draft, dirty } = addressField(shownUrl, addressMemory, activeTabId, typed)
   const [error, setError] = useState('')
   const [opening, setOpening] = useState(false)
-  const { firefoxProfiles, importId, importPhase, importNote, busy: importBusy, dismissNote, importLogin, importFirefox } = useLoginImport(text, visible)
+  const { firefoxProfiles, importId, importPhase, importNote, guide: importGuide, connected: importConnected, busy: importBusy, dismissNote, importLogin, importFirefox } = useLoginImport(text, visible)
   const navSeq = useRef(0)
   const servers = useAnchoredPopover()
 
@@ -194,7 +195,9 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
       ) : undefined}
     >
       {importId ? (
-        importPhase === 'waiting' ? (
+        importPhase === 'waiting' && importGuide ? (
+          <LoginImportGuide guide={importGuide} connected={importConnected} waitingText={text.importWaiting} />
+        ) : importPhase === 'waiting' ? (
           <span className="v3-browser__import-text">
             <span>{text.importWaiting}</span>
             <span className="v3-browser__import-detail">{text.importHint}</span>

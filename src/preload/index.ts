@@ -466,6 +466,7 @@ const api: YanBridge = {
     loginImportSources: () => invoke('yan:browser:loginImportSources'),
     importFirefoxLogin: (profileId) => invoke('yan:browser:importFirefoxLogin', profileId),
     startLoginImport: () => invoke('yan:browser:startLoginImport'),
+    showLoginImportExtension: () => invoke('yan:browser:showLoginImportExtension'),
     loginImportStatus: (id) => invoke('yan:browser:loginImportStatus', id),
     cancelLoginImport: (id) => invoke('yan:browser:cancelLoginImport', id),
     userBrowserStatus: () => invoke('yan:browser:userBrowserStatus'),
