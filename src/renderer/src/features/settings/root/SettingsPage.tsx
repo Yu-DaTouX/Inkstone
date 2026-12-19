@@ -123,6 +123,9 @@ const GROUP_LABEL: Partial<Record<SettingsNavGroupId, keyof SettingsText>> = {
 
 const NAV_ENTRIES = settingsNavEntries()
 const NAV_GROUPS = groupSettingsNav(NAV_ENTRIES)
+// 个人主页不在侧栏里，只在搜索结果中出现
+const USAGE_NAV: SettingsNavEntry = { key: 'usage', section: 'usage', group: 'maintenance', icon: 'chart' }
+const SUGGESTED_ENTRIES = ['appearance-theme', 'appearance-language', 'notifications-system'] as const
 
 const REVEAL_FRAMES = 90
 const REVEAL_SETTLE_MS = 240
@@ -300,8 +303,9 @@ export function SettingsPage({ isOpen = true, onClose, onShowOnboarding }: Setti
   const search = useMemo(() => {
     const targets = new Map<string, SearchTarget>()
     const results: SettingsSearchResult[] = []
+    const suggestions: SettingsSearchResult[] = []
     const needle = query.trim().toLowerCase()
-    if (!needle) return { results, targets }
+    if (!needle) return { results, targets, suggestions }
     const hits = matchSettings(searchEntries, query, lang, sectionLabel, 60)
     const order: string[] = []
     const byNav = new Map<string, SettingsSearchEntry[]>()
@@ -320,7 +324,7 @@ export function SettingsPage({ isOpen = true, onClose, onShowOnboarding }: Setti
       byNav.get(key)?.push(hit)
     }
     for (const key of order) {
-      const nav = NAV_ENTRIES.find((entry) => entry.key === key)
+      const nav = NAV_ENTRIES.find((entry) => entry.key === key) ?? (key === USAGE_NAV.key ? USAGE_NAV : undefined)
       if (!nav) continue
       const entries = byNav.get(key) ?? []
       const heading = navLabel(nav)
@@ -358,7 +362,26 @@ export function SettingsPage({ isOpen = true, onClose, onShowOnboarding }: Setti
         results.push({ key: moreKey, kind: 'more', primary: moreText, label: `${moreText} · ${heading}` })
       }
     }
-    return { results, targets }
+    if (results.length === 0) {
+      for (const id of SUGGESTED_ENTRIES) {
+        const entry = searchEntries.find((item) => item.id === id)
+        const nav = entry && NAV_ENTRIES.find((item) => item.key === entryKeyOf(entry.section, entry.tab))
+        if (!entry || !nav) continue
+        const label = lang === 'en-US' ? entry.en : entry.zh
+        const key = `suggest:${id}`
+        targets.set(key, { entry, nav })
+        suggestions.push({
+          key,
+          kind: 'hit',
+          icon: SECTION_ICON[nav.icon],
+          primary: label,
+          secondary: navLabel(nav),
+          label: text.searchIn.replace('{label}', label).replace('{section}', navLabel(nav)),
+          'data-testid': `settings-suggest-${id}`
+        })
+      }
+    }
+    return { results, targets, suggestions }
   }, [query, lang, sectionLabel, navLabel, text, searchEntries])
 
   useEffect(() => {
@@ -425,6 +448,11 @@ export function SettingsPage({ isOpen = true, onClose, onShowOnboarding }: Setti
       const target = search.targets.get(result.key)
       if (!target) return
       setQuery('')
+      if (target.nav.section === 'usage') {
+        useStore.getState().closeSettings()
+        useUiV3.getState().navigate({ name: 'usage' })
+        return
+      }
       setLegacy(null)
       setSection(target.nav.section)
       if (target.nav.tab) setCapsTab(target.nav.tab)
@@ -477,6 +505,8 @@ export function SettingsPage({ isOpen = true, onClose, onShowOnboarding }: Setti
       placeholder={text.searchPlaceholder}
       resultsLabel={text.searchResults}
       emptyLabel={text.searchEmpty}
+      emptyHint={text.searchEmptyHint}
+      suggestions={search.suggestions}
       data-testid="settings-search"
     />
   )

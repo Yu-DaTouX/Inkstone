@@ -59,11 +59,11 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'session-images-block', section: 'session', zh: '不向模型发送图片', en: 'Never send images to the model', keywords: ['图片', '屏蔽', 'image', 'block'], more: true },
 
   { id: 'notifications-sound', section: 'notifications', zh: '提示音', en: 'Sound', keywords: ['声音', '提示音', '响铃', 'sound', 'chime'] },
-  { id: 'notifications-system', section: 'notifications', zh: '系统通知', en: 'System notifications', keywords: ['通知', '弹窗', 'notification'] },
+  { id: 'notifications-system', section: 'notifications', zh: '系统通知', en: 'System notifications', keywords: ['通知', '弹窗', '提醒', 'notification', 'popup'] },
   { id: 'notifications-volume', section: 'notifications', zh: '音量', en: 'Volume', keywords: ['声音大小', '试听', 'volume'] },
-  { id: 'notifications-event-done', section: 'notifications', zh: '回合完成', en: 'Turn done', keywords: ['完成提醒', '试听', 'done'] },
-  { id: 'notifications-event-question', section: 'notifications', zh: '需要你回答', en: 'Needs you', keywords: ['提问', '等你回答', '试听', 'question'] },
-  { id: 'notifications-event-error', section: 'notifications', zh: '出错', en: 'Error', keywords: ['错误提醒', '失败', '试听', 'error'] },
+  { id: 'notifications-event-done', section: 'notifications', zh: '回合完成', en: 'Turn done', keywords: ['完成提醒', '提醒', '弹窗', '试听', 'done'] },
+  { id: 'notifications-event-question', section: 'notifications', zh: '需要你回答', en: 'Needs you', keywords: ['提问', '审批', '等你回答', '提醒', '弹窗', '试听', 'question', 'approval'] },
+  { id: 'notifications-event-error', section: 'notifications', zh: '出错', en: 'Error', keywords: ['错误提醒', '提醒', '弹窗', '失败', '试听', 'error'] },
 
   { id: 'security-permission-mode', section: 'security', zh: '权限档', en: 'Permission tier', keywords: ['权限', '自动批准', '不受限制', '审批', 'permission', 'approve', 'unrestricted'] },
   { id: 'security-outside-writes', section: 'security', zh: '写入项目之外时确认', en: 'Confirm writes outside the project', keywords: ['项目外', '写入', '确认', 'outside', 'guard'] },

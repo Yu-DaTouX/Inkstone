@@ -388,14 +388,19 @@ export interface SettingsSearchProps {
   placeholder?: string
   resultsLabel: string
   emptyLabel: string
+  /** 没有结果时的下一步提示，和可直接选的常用项 */
+  emptyHint?: string
+  suggestions?: readonly SettingsSearchResult[]
   isDisabled?: boolean
   'data-testid'?: string
 }
 
 export const SettingsSearch = forwardRef<HTMLInputElement, SettingsSearchProps>(function SettingsSearch(
-  { value, onChange, results, onSelect, label, placeholder, resultsLabel, emptyLabel, isDisabled, 'data-testid': testId },
+  { value, onChange, results: found, onSelect, label, placeholder, resultsLabel, emptyLabel, emptyHint, suggestions, isDisabled, 'data-testid': testId },
   ref
 ) {
+  const empty = found.length === 0
+  const results = empty ? suggestions ?? [] : found
   const listId = useId()
   const [active, setActive] = useState(0)
   const [focused, setFocused] = useState(false)
@@ -444,6 +449,48 @@ export const SettingsSearch = forwardRef<HTMLInputElement, SettingsSearchProps>(
     }
   }
 
+  const renderRow = (result: SettingsSearchResult, index: number): ReactElement => (
+    <div
+      key={result.key}
+      id={`${listId}-${index}`}
+      role="option"
+      aria-selected={index === safeActive}
+      aria-label={result.label}
+      className="ui-settings-search__result"
+      data-kind={result.kind}
+      data-index={index}
+      data-highlighted={index === safeActive ? '' : undefined}
+      data-testid={result['data-testid']}
+      onMouseDown={(event) => event.preventDefault()}
+      onMouseMove={() => setActive(index)}
+      onClick={() => {
+        const input = list.current?.parentElement?.querySelector('input')
+        onSelect(result)
+        input?.blur()
+      }}
+    >
+      {result.kind === 'hit' ? (
+        <span className="ui-settings-search__hit">
+          <span className="ui-settings-search__heading">
+            {result.icon != null ? <span className="ui-settings-search__glyph">{result.icon}</span> : null}
+            <span className="ui-settings-search__primary">
+              <SettingsSearchMatch text={result.primary} query={value} />
+            </span>
+          </span>
+          {result.secondary ? (
+            <span className="ui-settings-search__via">
+              <SettingsSearchMatch text={result.secondary} query={value} />
+            </span>
+          ) : null}
+        </span>
+      ) : (
+        <span className="ui-settings-search__child">
+          {result.kind === 'child' ? <SettingsSearchMatch text={result.primary} query={value} /> : result.primary}
+        </span>
+      )}
+    </div>
+  )
+
   return (
     <div
       className="ui-settings-search"
@@ -486,57 +533,18 @@ export const SettingsSearch = forwardRef<HTMLInputElement, SettingsSearchProps>(
           ref={list}
           id={listId}
           className="ui-settings-search__results ui-float"
-          role={results.length > 0 ? 'listbox' : undefined}
+          role={empty ? undefined : 'listbox'}
+          data-empty={empty ? '' : undefined}
           aria-label={resultsLabel}
         >
-          {results.length > 0 ? (
-            results.map((result, index) => (
-              <div
-                key={result.key}
-                id={`${listId}-${index}`}
-                role="option"
-                aria-selected={index === safeActive}
-                aria-label={result.label}
-                className="ui-settings-search__result"
-                data-kind={result.kind}
-                data-index={index}
-                data-highlighted={index === safeActive ? '' : undefined}
-                data-testid={result['data-testid']}
-                onMouseDown={(event) => event.preventDefault()}
-                onMouseMove={() => setActive(index)}
-                onClick={() => {
-                  const input = list.current?.parentElement?.querySelector('input')
-                  onSelect(result)
-                  input?.blur()
-                }}
-              >
-                {result.kind === 'hit' ? (
-                  <span className="ui-settings-search__hit">
-                    <span className="ui-settings-search__heading">
-                      {result.icon != null ? <span className="ui-settings-search__glyph">{result.icon}</span> : null}
-                      <span className="ui-settings-search__primary">
-                        <SettingsSearchMatch text={result.primary} query={value} />
-                      </span>
-                    </span>
-                    {result.secondary ? (
-                      <span className="ui-settings-search__via">
-                        <SettingsSearchMatch text={result.secondary} query={value} />
-                      </span>
-                    ) : null}
-                  </span>
-                ) : (
-                  <span className="ui-settings-search__child">
-                    {result.kind === 'child' ? <SettingsSearchMatch text={result.primary} query={value} /> : result.primary}
-                  </span>
-                )}
-              </div>
-            ))
-          ) : (
+          {empty ? (
             <div className="ui-settings-search__empty" role="status">
               <SearchX size={28} aria-hidden="true" />
               <span>{emptyLabel}</span>
+              {emptyHint ? <small className="ui-settings-search__empty-hint">{emptyHint}</small> : null}
             </div>
-          )}
+          ) : null}
+          {empty ? (results.length > 0 ? <div role="listbox" aria-label={resultsLabel}>{results.map(renderRow)}</div> : null) : results.map(renderRow)}
         </div>
       ) : null}
     </div>

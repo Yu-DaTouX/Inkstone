@@ -9,6 +9,7 @@ const [ZH, EN] = defineLabels({
   searchLabel: ['搜索设置', 'Search settings'],
   searchPlaceholder: ['搜索', 'Search'],
   searchEmpty: ['没有匹配的设置', 'No matching settings'],
+  searchEmptyHint: ['可以试试这些，或按 Ctrl+K 打开命令面板', 'Try one of these, or press Ctrl+K for commands'],
   searchResults: ['设置搜索结果', 'Settings search results'],
   searchMore: ['另有 {count} 项', '{count} more'],
   searchIn: ['{label}，在{section}', '{label} in {section}'],

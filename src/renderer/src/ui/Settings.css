@@ -366,6 +366,16 @@
     text-align: center;
   }
 
+  .ui-settings-search__results[data-empty] .ui-settings-search__empty {
+    min-height: 0;
+    padding-block: var(--s-12) var(--s-8);
+  }
+
+  .ui-settings-search__empty-hint {
+    font-size: var(--t-footnote);
+    line-height: var(--t-footnote-lh);
+  }
+
   .ui-settings__pane {
     position: relative;
     display: flex;
