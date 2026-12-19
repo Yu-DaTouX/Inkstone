@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import {
   CircleHelp,
+  Bot,
+  ChevronsDownUp,
   Columns2,
   Eye,
   FileDiff,
@@ -14,6 +16,8 @@ import {
   PanelRight,
   Search,
   Settings,
+  ShieldCheckIcon,
+  ShieldOffIcon,
   SlidersHorizontal,
   Square,
   SquarePen,
@@ -63,6 +67,7 @@ import {
   COMMAND_ACTION_IDS,
   COMMAND_PREFIXES,
   PALETTE_GROUP_ORDER,
+  commonCommands,
   groupCommands,
   limitCommandGroup,
   limitCommands,
@@ -80,6 +85,7 @@ import { settingsNavEntries } from '../settings/types'
 import { settingsNavLabel } from '../settings/root/nav-label'
 import './command-palette.css'
 import { shortProject as shortPath } from '../sidebar/sidebar-model'
+import { normalizePermissionMode } from '../../../../shared/approval'
 
 const SESSION_LIMIT = 8
 const MESSAGE_LIMIT = 12
@@ -122,16 +128,19 @@ const ACTION_ICONS: Record<string, LucideIcon> = {
   [COMMAND_ACTION_IDS.settingsUsage]: UserRound,
   [COMMAND_ACTION_IDS.stopSession]: Square,
   [COMMAND_ACTION_IDS.shareSession]: Users,
-  [COMMAND_ACTION_IDS.joinWatch]: Users
+  [COMMAND_ACTION_IDS.joinWatch]: Users,
+  [COMMAND_ACTION_IDS.switchModel]: Bot,
+  [COMMAND_ACTION_IDS.compactSession]: ChevronsDownUp
 }
 
-function commandIcon(item: CommandItem, theme: string): LucideIcon {
+function commandIcon(item: CommandItem, theme: string, permission: string): LucideIcon {
   if (item.group === 'session') return MessageSquare
   if (item.group === 'message') return MessageSquareText
   if (item.group === 'help') return CircleHelp
   if (item.group === 'file') return FileText
   if (item.group === 'content') return TextSearch
   if (item.id === COMMAND_ACTION_IDS.toggleTheme) return theme === 'dark' ? Sun : Moon
+  if (item.id === COMMAND_ACTION_IDS.permissionMode) return permission === 'all' ? ShieldCheckIcon : ShieldOffIcon
   if (item.id.startsWith(SETTINGS_COMMAND_PREFIX)) return SlidersHorizontal
   return ACTION_ICONS[item.id] ?? SquarePen
 }
@@ -169,6 +178,8 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
   const searchMessages = isOpen && parsed.mode === 'message' && !!trimmedTerm
   const searchActions = parsed.mode === 'default' || parsed.mode === 'action'
   const theme = useStore((s) => s.settings?.theme ?? 'dark')
+  const permission = useStore((s) => normalizePermissionMode(s.settings?.permissionMode))
+  const hasSession = useStore((s) => !!s.session?.sessionId)
   const sessions = useStore((s) => searchSessions ? s.sessions : NO_SESSIONS)
   const titles = useStore((s) => searchSessions ? s.titles : NO_TITLES)
   const manualTitles = useStore((s) => searchSessions ? s.manualTitles : NO_TITLES)
@@ -197,6 +208,18 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
         label: text.newSession,
         keywords: 'new chat session 新建 新对话 新会话',
         shortcut: shortcutKeys('newSession')
+      },
+      {
+        id: COMMAND_ACTION_IDS.switchModel,
+        group: 'action',
+        label: text.switchModel,
+        keywords: 'model switch provider 模型 切换 换模型'
+      },
+      {
+        id: COMMAND_ACTION_IDS.permissionMode,
+        group: 'action',
+        label: permission === 'all' ? text.permissionToDanger : text.permissionToAll,
+        keywords: 'permission approve unrestricted mode 权限 审批 危险 直接执行 档位'
       },
       {
         id: COMMAND_ACTION_IDS.focusSearch,
@@ -301,6 +324,14 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
         keywords: 'join watch viewer invite 加入 旁观 共享 邀请 多人'
       }
     ]
+    if (hasSession && !running) {
+      items.push({
+        id: COMMAND_ACTION_IDS.compactSession,
+        group: 'action',
+        label: text.compactSession,
+        keywords: 'compact context summarize 压缩 上下文 整理 概括'
+      })
+    }
     if (running) {
       items.push({
         id: COMMAND_ACTION_IDS.stopSession,
@@ -311,7 +342,7 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
       })
     }
     return items
-  }, [text, settingsCopy, theme, running, lang])
+  }, [text, settingsCopy, theme, running, lang, permission, hasSession])
 
   const sessionItemsOf = useCallback(
     (archived: boolean): CommandItem[] =>
@@ -373,7 +404,7 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
       case 'help':
         return rankCommands(helpItems, parsed.term)
       default: {
-        if (!trimmedTerm) return limitCommands(rankCommands(actionItems, parsed.term), SESSION_LIMIT)
+        if (!trimmedTerm) return commonCommands(actionItems)
         return limitCommands([...rankCommands([...actionItems, ...sessionItems], parsed.term), ...rankCommands(archivedSessionItems, parsed.term)], SESSION_LIMIT)
       }
     }
@@ -515,6 +546,31 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
       case COMMAND_ACTION_IDS.stopSession:
         await store.abort()
         return { ok: true }
+      case COMMAND_ACTION_IDS.switchModel: {
+        onNavigate?.('chat')
+        // 等面板关掉、焦点回到主界面后再点输入框底栏的模型按钮，否则弹层会被面板关闭时的焦点归还收起
+        window.setTimeout(() => {
+          const trigger = document.querySelector<HTMLElement>('[data-testid="composer-v3"] [data-chat-provider-model-picker="true"]')
+          if (trigger) trigger.click()
+          else openSettingsDialog('models')
+        }, 80)
+        return { ok: true }
+      }
+      case COMMAND_ACTION_IDS.permissionMode: {
+        if (permission === 'all') {
+          await store.patchSettings({ permissionMode: 'danger' })
+          return { ok: true }
+        }
+        // 放宽权限要走设置页里的二次确认
+        openSettingsDialog('security')
+        return { ok: true }
+      }
+      case COMMAND_ACTION_IDS.compactSession: {
+        onNavigate?.('chat')
+        if (!(await store.ensureActivated())) return { ok: false, error: text.activationFailed }
+        const result = await useStore.getState().compact()
+        return result.ok ? { ok: true } : { ok: false, error: result.error ?? text.failed }
+      }
       default: {
         if (item.messageId) {
           const messageId = item.messageId
@@ -632,7 +688,7 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
                   const index = optionIndex.get(item.id) ?? -1
                   const active = index === safeIndex
                   const aside = item.disabled && item.reason ? item.reason : item.meta
-                  const ItemIcon = commandIcon(item, theme)
+                  const ItemIcon = commandIcon(item, theme, permission)
                   return (
                     <ListRow
                       key={item.id}
@@ -719,6 +775,8 @@ function emptyTitle(mode: PaletteMode, term: string, text: ReturnType<typeof com
 
 function groupLabel(group: CommandItem['group'], text: ReturnType<typeof commandText>): string {
   switch (group) {
+    case 'common':
+      return text.groupCommon
     case 'session':
       return text.groupSession
     case 'message':

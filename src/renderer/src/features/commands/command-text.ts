@@ -8,6 +8,7 @@ export interface CommandText {
   footRun: string
   footPrefixes: string
   groupAction: string
+  groupCommon: string
   groupSession: string
   groupMessage: string
   groupHelp: string
@@ -31,6 +32,10 @@ export interface CommandText {
   openSettings: string
   openSideBySide: string
   stopSession: string
+  switchModel: string
+  permissionToAll: string
+  permissionToDanger: string
+  compactSession: string
   workspaceChanges: string
   workspaceTerminal: string
   workspaceFiles: string
@@ -61,6 +66,7 @@ const [ZH, EN] = defineLabels<CommandText>({
   footRun: ['执行', 'Run'],
   footPrefixes: ['搜索前缀', 'Search prefixes'],
   groupAction: ['命令', 'Commands'],
+  groupCommon: ['常用', 'Common'],
   groupSession: ['会话', 'Sessions'],
   groupMessage: ['消息', 'Messages'],
   groupHelp: ['帮助', 'Help'],
@@ -84,6 +90,10 @@ const [ZH, EN] = defineLabels<CommandText>({
   openSettings: ['打开设置', 'Open settings'],
   openSideBySide: ['并排打开', 'Open side by side'],
   stopSession: ['停止当前会话', 'Stop current session'],
+  switchModel: ['切换模型', 'Switch model'],
+  permissionToAll: ['权限：改为全部直接执行', 'Permissions: run everything'],
+  permissionToDanger: ['权限：改为危险操作先问我', 'Permissions: ask before risky actions'],
+  compactSession: ['压缩对话，腾出空间', 'Compact the conversation to free up room'],
   workspaceChanges: ['工作区 · 改动', 'Workspace · Changes'],
   workspaceTerminal: ['工作区 · 终端', 'Workspace · Terminal'],
   workspaceFiles: ['工作区 · 文件', 'Workspace · Files'],
@@ -95,7 +105,7 @@ const [ZH, EN] = defineLabels<CommandText>({
   roleAssistant: ['助手', 'Assistant'],
   roleBash: ['命令', 'Command'],
   helpRows: {
-    '>': ['只看操作：新会话、侧栏、工作区、设置、主题', 'Actions only: new session, sidebar, workspace, settings, theme'],
+    '>': ['只看操作：新会话、模型、权限、侧栏、工作区、设置', 'Actions only: new session, model, permissions, sidebar, workspace, settings'],
     '@': ['切换会话：按标题、项目或路径搜', 'Switch sessions by title, project or path'],
     '#': ['搜索当前会话里的消息', 'Search messages in the current session'],
     '/': ['跳到文件：按文件名模糊匹配项目里的文件', 'Go to file: fuzzy-match project files by name'],

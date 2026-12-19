@@ -1,8 +1,8 @@
-export type CommandGroupId = 'action' | 'session' | 'message' | 'file' | 'content' | 'help'
+export type CommandGroupId = 'common' | 'action' | 'session' | 'message' | 'file' | 'content' | 'help'
 
 export const COMMAND_GROUP_ORDER: readonly CommandGroupId[] = ['action', 'session']
 
-export const PALETTE_GROUP_ORDER: readonly CommandGroupId[] = ['action', 'session', 'message', 'file', 'content', 'help']
+export const PALETTE_GROUP_ORDER: readonly CommandGroupId[] = ['common', 'action', 'session', 'message', 'file', 'content', 'help']
 
 export const COMMAND_ACTION_IDS = {
   newSession: 'newSession',
@@ -13,6 +13,9 @@ export const COMMAND_ACTION_IDS = {
   openSettings: 'openSettings',
   openSideBySide: 'openSideBySide',
   stopSession: 'stopSession',
+  switchModel: 'switchModel',
+  permissionMode: 'permissionMode',
+  compactSession: 'compactSession',
   workspaceChanges: 'workspaceChanges',
   workspaceTerminal: 'workspaceTerminal',
   workspaceFiles: 'workspaceFiles',
@@ -138,6 +141,22 @@ export function limitCommandGroup(
     if (seen >= limit) return false
     seen += 1
     return true
+  })
+}
+
+const COMMON_ACTION_ORDER: readonly string[] = [
+  COMMAND_ACTION_IDS.stopSession,
+  COMMAND_ACTION_IDS.newSession,
+  COMMAND_ACTION_IDS.switchModel,
+  COMMAND_ACTION_IDS.permissionMode,
+  COMMAND_ACTION_IDS.compactSession,
+  COMMAND_ACTION_IDS.openSettings
+]
+
+export function commonCommands(actions: readonly CommandItem[]): CommandItem[] {
+  return COMMON_ACTION_ORDER.flatMap((id) => {
+    const found = actions.find((item) => item.id === id)
+    return found ? [{ ...found, group: 'common' as const }] : []
   })
 }
 
