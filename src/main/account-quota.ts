@@ -34,7 +34,8 @@ const KEY_PROVIDERS: Array<{ id: string; name: string }> = [
   { id: 'opencode', name: 'OpenCode Zen' },
   { id: 'opencode-go', name: 'OpenCode Go' },
   { id: 'moonshotai-cn', get name() { return pick('Kimi（国内）', 'Kimi (China)') } },
-  { id: 'moonshotai', get name() { return pick('Kimi（国际）', 'Kimi (Global)') } }
+  { id: 'moonshotai', get name() { return pick('Kimi（国际）', 'Kimi (Global)') } },
+  { id: 'vercel-ai-gateway', name: 'Vercel AI Gateway' }
 ]
 
 async function getJson(url: string, init: RequestInit): Promise<unknown> {
@@ -113,7 +114,7 @@ async function yanKeyCard(provider: { id: string; name: string; quotaProvider?: 
     if (q.supported === false) return { hint: q.error }
     const hasData = windows.length > 0 || q.remaining !== undefined
     if (q.error && !hasData) return { status: 'error', error: q.error }
-    const balance = !windows.length && q.remaining !== undefined ? { label: pick('余额', 'Balance'), amount: q.remaining, currency: q.currency ?? 'USD' } : undefined
+    const balance = q.balance ?? (!windows.length && q.remaining !== undefined ? { label: pick('余额', 'Balance'), amount: q.remaining, currency: q.currency ?? 'USD' } : undefined)
     return { windows, balance, status: limitedIf(windows) }
   })
 }

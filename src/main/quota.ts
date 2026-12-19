@@ -33,6 +33,29 @@ async function claudeSubscriptionQuota(
   }
 }
 
+function finite(value: unknown): number | undefined {
+  if (value === null || value === undefined || value === '') return undefined
+  const n = Number(value)
+  return Number.isFinite(n) ? n : undefined
+}
+
+export function openRouterKeyWindows(data: { limit?: number | null; limit_remaining?: number | null; limit_reset?: string | null } | undefined): QuotaWindow[] {
+  const total = finite(data?.limit)
+  const left = finite(data?.limit_remaining)
+  if (total === undefined || total <= 0 || left === undefined) return []
+  const reset = data?.limit_reset
+  const label = reset === 'daily' ? pick('Key 每日限额', 'Key daily limit') : reset === 'weekly' ? pick('Key 每周限额', 'Key weekly limit') : reset === 'monthly' ? pick('Key 每月限额', 'Key monthly limit') : pick('Key 限额', 'Key limit')
+  return [{ id: 'key-limit', label, used: Math.max(0, total - left), total }]
+}
+
+export function vercelTokenPassWindows(pass: { granted?: string | null; remaining?: string | null; resets_at?: string } | null | undefined): QuotaWindow[] {
+  const total = finite(pass?.granted)
+  const left = finite(pass?.remaining)
+  if (total === undefined || total <= 0 || left === undefined) return []
+  const resetAt = Date.parse(pass?.resets_at ?? '')
+  return [{ id: 'token-pass', label: 'Token Pass', used: Math.max(0, total - left), total, ...(Number.isFinite(resetAt) ? { resetAt } : {}) }]
+}
+
 export async function providerQuota(rawProvider: string, monthlyBudget?: number, resolvedSecret?: string): Promise<ProviderQuota> {
   const provider = rawProvider.trim().toLowerCase()
   const checkedAt = Date.now()
@@ -63,7 +86,7 @@ export async function providerQuota(rawProvider: string, monthlyBudget?: number,
   const codexCredential = isCodex ? await hostImageCredentials.codex() : null
   const key = isCodex ? codexCredential?.access : openai ? (process.env.OPENAI_ADMIN_KEY || await resolveQuotaProviderSecret(provider)) : (resolvedSecret ?? await resolveQuotaProviderSecret(provider))
   const moonshotHost = provider === 'moonshotai-cn' ? 'api.moonshot.cn' : provider === 'moonshotai' ? 'api.moonshot.ai' : ''
-  const known = !!moonshotHost || provider === 'openrouter' || provider === 'deepseek' || provider === 'commandcode' || provider === 'opencode-go' || isCodex || openai
+  const known = !!moonshotHost || provider === 'openrouter' || provider === 'vercel-ai-gateway' || provider === 'deepseek' || provider === 'commandcode' || provider === 'opencode-go' || isCodex || openai
   if (!key) return { provider, supported: known, error: openai ? pick('请设置 OPENAI_ADMIN_KEY 以查询组织费用', 'Set OPENAI_ADMIN_KEY to query organization costs') : pick('未找到该供应商的 API Key', 'No API key found for this provider'), checkedAt }
   if (provider === 'opencode') return { provider, supported: false, error: pick('Zen 余额暂不支持 API 查询，请在 OpenCode Console 查看。', 'Zen balance is not available through the API. Check OpenCode Console.'), checkedAt }
   try {
@@ -104,11 +127,36 @@ export async function providerQuota(rawProvider: string, monthlyBudget?: number,
       }
     }
     if (provider === 'openrouter') {
-      const r = await fetch('https://openrouter.ai/api/v1/credits', { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10_000) })
+      // /credits 是账户余额；/key 是这把 Key 自己的花费上限。组织成员的普通 Key 查不了 /credits，只要有一个成功就展示
+      const auth = { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10_000) }
+      const [credits, limit] = await Promise.all([
+        fetch('https://openrouter.ai/api/v1/credits', auth).then(async (r) => r.ok ? await r.json() as { data?: { total_credits?: number; total_usage?: number } } : Promise.reject(new Error(`HTTP ${r.status}`))).catch((e: unknown) => e as Error),
+        fetch('https://openrouter.ai/api/v1/key', auth).then(async (r) => r.ok ? await r.json() as { data?: { limit?: number | null; limit_remaining?: number | null; limit_reset?: string | null } } : Promise.reject(new Error(`HTTP ${r.status}`))).catch((e: unknown) => e as Error)
+      ])
+      const windows = limit instanceof Error ? [] : openRouterKeyWindows(limit.data)
+      if (credits instanceof Error) {
+        if (!windows.length) throw credits
+        const w = windows[0]
+        return { provider, supported: true, windows, used: w.used, total: w.total, remaining: Math.max(0, w.total - w.used), currency: 'USD', checkedAt }
+      }
+      const total = Number(credits.data?.total_credits ?? 0), used = Number(credits.data?.total_usage ?? 0)
+      const remaining = Math.max(0, total - used)
+      return {
+        provider, supported: true, total, used, remaining, currency: 'USD', checkedAt,
+        ...(windows.length ? { windows, balance: { label: pick('余额', 'Balance'), amount: remaining, currency: 'USD' } } : {})
+      }
+    }
+    if (provider === 'vercel-ai-gateway') {
+      const r = await fetch('https://ai-gateway.vercel.sh/v1/credits', { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, signal: AbortSignal.timeout(10_000) })
       if (!r.ok) throw new Error(`HTTP ${r.status}`)
-      const j = await r.json() as { data?: { total_credits?: number; total_usage?: number } }
-      const total = Number(j.data?.total_credits ?? 0), used = Number(j.data?.total_usage ?? 0)
-      return { provider, supported: true, total, used, remaining: Math.max(0, total - used), currency: 'USD', checkedAt }
+      const j = await r.json() as { balance?: string; token_pass?: { granted?: string | null; remaining?: string | null; resets_at?: string } | null }
+      const amount = Number(j.balance)
+      if (j.balance === undefined || !Number.isFinite(amount)) return { provider, supported: true, error: pick('余额接口未返回数据', 'Balance API returned no data'), checkedAt }
+      const windows = vercelTokenPassWindows(j.token_pass)
+      return {
+        provider, supported: true, remaining: amount, currency: 'USD', checkedAt,
+        ...(windows.length ? { windows, balance: { label: pick('余额', 'Balance'), amount, currency: 'USD' } } : {})
+      }
     }
     if (openai) {
       const now = new Date()
