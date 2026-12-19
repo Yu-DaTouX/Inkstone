@@ -79,7 +79,7 @@ const [ZH, EN] = defineLabels({
   timeFormat12: ['12 小时', '12-hour'],
   timeFormat24: ['24 小时', '24-hour'],
   renderMath: ['渲染数学公式', 'Render math'],
-  renderMathDesc: ['关闭后显示 LaTeX 原文。', 'Off shows raw LaTeX.'],
+  renderMathDesc: ['公式排版显示，关掉看原文。', 'Typesets formulas; off shows the source.'],
   density: ['字号与密度', 'Text size & density'],
   densityDesc: ['紧凑 13px，舒适 14px。', 'Compact 13px, comfortable 14px.'],
   densityCompact: ['紧凑', 'Compact'],
