@@ -59,23 +59,19 @@
   .rw-composer .composer-text {
     display: block;
     width: 100%;
-    min-height: calc(var(--s-24) * 2);
-    max-height: 40dvh;
+    min-height: 1lh;
+    max-height: 1lh;
+    overflow-y: hidden;
     resize: none;
     border: 0;
     background: transparent;
     outline: none;
   }
-  .rw-composer .composer-text::placeholder { color: var(--fg3); }
-  .rw-composer select.rw-native-select {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    opacity: 0;
-    cursor: pointer;
+  .rw-composer .composer-text[data-expanded] {
+    max-height: var(--rw-editor-limit, 40dvh);
+    overflow-y: auto;
   }
-  .rw-ctl-wrap { position: relative; display: inline-flex; min-width: 0; }
-
+  .rw-composer .composer-text::placeholder { color: var(--fg3); }
   .rw-ask-list { max-height: 45dvh; overflow-y: auto; overscroll-behavior: contain; }
   /* 手机由整个问答列表滚动，避免卡片被压缩后把表单尾部裁掉。 */
   .rw-ask-list > .ui-card,
@@ -94,7 +90,6 @@
     flex-wrap: wrap;
   }
   .rw-composer:has(.rw-ask-list) { --rw-editor-limit: 18dvh; }
-
 
   .rw-stream-host { position: relative; display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
   .rw-stream-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
@@ -165,7 +160,6 @@
     .v3-qoption-row, .v3-qoption { min-height: 2.75rem; }
     .rw-composer :is(input:not([type]), input[type='text'], input[type='number']) { min-height: 2.75rem; }
     /* 输入框下方：附件、模型、思考强度、插话/排队 */
-    .rw-composer .rw-ctl-wrap,
     .rw-composer .t3-ctl--sm,
     .rw-composer .t3-attach-btn { min-height: 2.75rem; min-width: 2.75rem; }
     /* 发送、停止：桌面端写死 1.75rem，触屏改用 --size-send（44px） */

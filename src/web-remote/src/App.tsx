@@ -5,6 +5,7 @@ import type {
   RemoteEventEnvelope,
   RemoteImageInput,
   RemoteModel,
+  RemoteSpeed,
   RemotePendingQuestion,
   RemoteQueue,
   RemoteQueueOp
@@ -205,6 +206,10 @@ export function App(): ReactElement {
   const [loadingMore, setLoadingMore] = useState(false)
   const [sessionState, setSessionState] = useState<RemoteSessionState | null>(null)
   const [queue, setQueue] = useState<RemoteQueue | null>(null)
+  const [speed, setSpeed] = useState<RemoteSpeed | null>(null)
+  const [changing, setChanging] = useState(false)
+  const [pendingModel, setPendingModel] = useState(false)
+  const modelsRead = useRef(0)
   const [models, setModels] = useState<RemoteModel[]>([])
   const [currentModel, setCurrentModel] = useState<RemoteModel | null>(null)
   const [thinkingLevel, setThinkingLevel] = useState('')
@@ -287,6 +292,24 @@ export function App(): ReactElement {
     }, () => undefined)
   }, [])
 
+  const lastModel = useRef<RemoteModel | null>(null)
+  const loadModels = useCallback(async (c: RemoteClient, sid: string): Promise<void> => {
+    const read = ++modelsRead.current
+    try {
+      const res = await c.models(sid)
+      if (read !== modelsRead.current || activeClient.current !== c || activeSessionRef.current !== sid) return
+      setSpeed(res.speed ?? null)
+      setPendingModel(!!res.pending)
+      setModels(res.models ?? [])
+      lastModel.current = res.current ?? null
+      setCurrentModel(lastModel.current)
+      setThinkingLevel(res.thinking?.level ?? '')
+      setThinkingLevels(res.thinking?.levels ?? [])
+    } catch (err) {
+      if (read === modelsRead.current && activeClient.current === c && activeSessionRef.current === sid) setErrorBanner(err instanceof Error ? err.message : String(err))
+    }
+  }, [])
+
   const applyDataEvent = useCallback((event: RemoteEventEnvelope): void => {
     const sid = eventSessionId(event)
     const isCurrent = !sid || sid === activeSessionRef.current
@@ -327,7 +350,19 @@ export function App(): ReactElement {
         if (!isCurrent || !p) break
         const nextState = p as unknown as RemoteSessionState
         setSessionState(nextState)
-        if (nextState.model) setCurrentModel(nextState.model)
+        setPendingModel(!!nextState.pendingModelChange)
+        const model = nextState.model
+        if (model) {
+          const previous = lastModel.current
+          lastModel.current = model
+          setCurrentModel(model)
+          if (previous?.id !== model.id || previous.provider !== model.provider || previous.ultrafastSupported !== model.ultrafastSupported) {
+            setSpeed(null)
+            const c = activeClient.current
+            const id = activeSessionRef.current
+            if (c && id) void loadModels(c, id)
+          }
+        }
         if (typeof nextState.thinkingLevel === 'string') setThinkingLevel(nextState.thinkingLevel)
         if (Array.isArray(nextState.availableThinkingLevels)) setThinkingLevels(nextState.availableThinkingLevels)
         break
@@ -349,18 +384,22 @@ export function App(): ReactElement {
         break
       }
     }
-  }, [])
+  }, [loadModels])
 
-  const loadModels = useCallback(async (c: RemoteClient, sid: string): Promise<void> => {
+  const changeControl = async (change: (c: RemoteClient, sid: string) => Promise<unknown>): Promise<void> => {
+    if (!client || !activeSessionId || changing) return
+    const current = () => activeClient.current === client && activeSessionRef.current === activeSessionId
+    setChanging(true)
+    setErrorBanner('')
     try {
-      const res = await c.models(sid)
-      if (activeClient.current !== c || activeSessionRef.current !== sid) return
-      setModels(res.models ?? [])
-      setCurrentModel(res.current ?? null)
-      setThinkingLevel(res.thinking?.level ?? '')
-      setThinkingLevels(res.thinking?.levels ?? [])
-    } catch {}
-  }, [])
+      await change(client, activeSessionId)
+    } catch (err) {
+      if (current()) setErrorBanner(err instanceof Error ? err.message : String(err))
+    } finally {
+      if (current()) await loadModels(client, activeSessionId)
+      if (current()) setChanging(false)
+    }
+  }
 
   const loadHistory = useCallback(async (c: RemoteClient, sid: string, signalOnly = false): Promise<void> => {
     const finish = refresh.beginHistory(sid)
@@ -426,7 +465,11 @@ export function App(): ReactElement {
     setHistory({ messages: [] })
     setSessionState(null)
     setQueue(null)
+    setChanging(false)
+    setSpeed(null)
+    setPendingModel(false)
     setModels([])
+    lastModel.current = null
     setCurrentModel(null)
     setThinkingLevel('')
     setThinkingLevels([])
@@ -746,7 +789,7 @@ export function App(): ReactElement {
     }
   }
 
-  const onSend = async (text: string, images: RemoteImageInput[], mode?: 'steer' | 'followUp'): Promise<boolean> => {
+  const onSend = async (text: string, images: RemoteImageInput[], mode: 'steer' | 'followUp' | undefined, onCreated: (id: string) => void): Promise<boolean> => {
     if (!client) return false
     try {
       let targetId = activeSessionId
@@ -755,6 +798,7 @@ export function App(): ReactElement {
         if (activeClient.current !== client || activeSessionRef.current !== activeSessionId) return false
         targetId = created.sessionId ?? null
         if (!targetId) throw new Error('没有可用的会话')
+        onCreated(targetId)
         setActiveSessionId(targetId)
       }
       await client.send(targetId, text, images, mode, activeRunner?.taskId)
@@ -769,7 +813,12 @@ export function App(): ReactElement {
 
   const onAbort = async (): Promise<void> => {
     if (!client || !activeRunner) return
-    await client.abort(activeRunner.runId, activeRunner.taskId)
+    setErrorBanner('')
+    try {
+      await client.abort(activeRunner.runId, activeRunner.taskId)
+    } catch (err) {
+      if (activeClient.current === client && activeSessionRef.current === activeSessionId) setErrorBanner(err instanceof Error ? err.message : String(err))
+    }
   }
 
   const onApprove = async (q: RemotePendingQuestion, confirmed: boolean, scope?: 'session'): Promise<void> => {
@@ -792,7 +841,20 @@ export function App(): ReactElement {
 
   const answerQuestion = freeAnswerQuestion(visibleQuestions)
   const answerTarget = answerQuestion
-    ? { placeholder: answerQuestion.placeholder || '输入回答', onSubmit: (text: string) => onAnswer(answerQuestion.id, { value: text }) }
+    ? {
+      id: answerQuestion.id,
+      placeholder: answerQuestion.placeholder || '输入回答',
+      onSubmit: async (text: string) => {
+        setErrorBanner('')
+        try {
+          await onAnswer(answerQuestion.id, { value: text })
+          return true
+        } catch (err) {
+          if (activeClient.current === client && activeSessionRef.current === activeSessionId) setErrorBanner(err instanceof Error ? err.message : String(err))
+          return false
+        }
+      }
+    }
     : null
 
   // 顶栏右侧的按钮：竖屏放顶栏，横屏触屏放右侧竖栏
@@ -951,7 +1013,7 @@ export function App(): ReactElement {
             <button type="button" className="v3w-btn sm" onClick={() => client && void loadSnapshot(client)}>重试</button>
           </div>
         ) : errorBanner ? (
-          <div className="v3w-banner error">
+          <div className="v3w-banner error" role="alert">
             <span>{errorBanner}</span>
             <button type="button" className="v3w-btn sm" onClick={() => setErrorBanner('')}>关闭</button>
           </div>
@@ -988,7 +1050,10 @@ export function App(): ReactElement {
           />
         ) : null}
 
+        {pendingModel && <div className="rw-pending-model" role="status">模型设置待生效</div>}
         <Composer
+          key={connection.id}
+          sessionId={activeSessionId}
           dock={<ApprovalAndQuestion questions={visibleQuestions} onApprove={onApprove} onAnswer={onAnswer} />}
           answer={answerTarget}
           disabled={unauthorized || !client}
@@ -1000,19 +1065,19 @@ export function App(): ReactElement {
           queue={queue}
           onSend={onSend}
           onAbort={onAbort}
-          onSelectModel={async (m) => {
-            if (!client || !activeSessionId) return
-            const updated = await client.setModel(activeSessionId, m)
-            setCurrentModel(updated)
-          }}
-          onSelectThinking={async (lvl) => {
-            if (!client || !activeSessionId) return
-            const updated = await client.setThinking(activeSessionId, lvl)
-            setThinkingLevel(updated)
-          }}
+          speed={speed}
+          changing={changing}
+          onSelectModel={m => changeControl((c, sid) => c.setModel(sid, m))}
+          onSelectThinking={level => changeControl((c, sid) => c.setThinking(sid, level))}
+          onSelectSpeed={value => changeControl((c, sid) => currentModel ? c.setSpeed(sid, currentModel, value) : Promise.resolve())}
           onQueueOp={async (op: RemoteQueueOp) => {
             if (!client || !activeSessionId) return
-            await client.queueOp(activeSessionId, op)
+            setErrorBanner('')
+            try {
+              await client.queueOp(activeSessionId, op)
+            } catch (err) {
+              if (activeClient.current === client && activeSessionRef.current === activeSessionId) setErrorBanner(err instanceof Error ? err.message : String(err))
+            }
           }}
         />
         {railMode ? (
