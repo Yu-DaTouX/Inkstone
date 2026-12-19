@@ -22,11 +22,11 @@
 
 | 平台 | 下载位置 | 如何开始 |
 | --- | --- | --- |
-| Windows x64 | [最新发布页](https://github.com/Yu-DaTouX/Inkstone/releases/latest)：安装版 `*-setup.exe`；便携版 `*-portable.exe` 或 `*-portable-fast.zip`（附 `SHA256SUMS.txt`） | 安装或解压后启动，在 **设置 → 模型** 登录或填入 API Key 即可使用。 |
-| iOS / Android（Web / PWA） | 无需安装 App；随桌面端内置，或部署 `out/remote-web/` 至自建中继的 `/r/` | 在电脑端 **设置 → 设备连接** 开启 Tailscale/Radmin 直连或配置公网 WSS 中继，手机相机扫二维码直接打开，支持添加到主屏幕与后台 Web Push 审批提醒。 |
-| Android / iOS App（测试中） | Actions 里「Mobile packages」运行页的 Artifacts：`yan-android`（APK）、`yan-ios`（未签名 ipa） | 安卓直接安装；iOS 用 Sideloadly 或 AltStore 以自己的 Apple ID 签名安装（免费 ID 每 7 天重签）。打开后粘贴电脑端 **设置 → 设备连接** 的配对链接。App 内暂无后台提醒。 |
+| Windows x64 | [最新发布页](https://github.com/Yu-DaTouX/Inkstone/releases/latest)：安装版 `Inkstone-<版本>-win-1-setup.exe`（推荐，可自动更新）；便携版 `Inkstone-<版本>-win-2-portable.exe`；校验和在 `SHA256SUMS.txt` | 安装或直接运行便携版，在 **设置 → 模型** 登录或填入 API Key 即可使用。 |
+| iOS / Android（Web / PWA） | 无需安装 App；随桌面端内置，或部署 `out/remote-web/` 至自建中继的 `/r/` | 在电脑端 **设置 → 手机与远程** 开启 Tailscale/Radmin 直连或配置公网 WSS 中继，手机相机扫二维码直接打开，支持添加到主屏幕与后台 Web Push 审批提醒。 |
+| Android / iOS App（测试中） | 安卓：发布页的 `Inkstone-mobile-<版本>.apk`；iOS：Actions 里「Mobile packages」运行页的 Artifacts `yan-ios`（未签名 ipa） | 安卓直接安装；iOS 用 Sideloadly 或 AltStore 以自己的 Apple ID 签名安装（免费 ID 每 7 天重签）。打开后粘贴电脑端 **设置 → 手机与远程** 的配对链接。App 内暂无后台提醒。 |
 
-Windows 安装包未签名，可能出现「未知发布者」提示，请从本仓库 [Releases](https://github.com/Yu-DaTouX/Inkstone/releases) 下载并核对校验和。各版本更新内容见 [更新日志](https://github.com/Yu-DaTouX/Inkstone/releases)。
+Windows 安装包未签名，可能出现「未知发布者」提示，请从本仓库 [Releases](https://github.com/Yu-DaTouX/Inkstone/releases) 下载并核对校验和：在 PowerShell 里运行 `Get-FileHash .\Inkstone-<版本>-win-1-setup.exe`，结果应与 `SHA256SUMS.txt` 里同名那一行一致（大小写不同不影响）。各版本更新内容见 [更新日志](https://github.com/Yu-DaTouX/Inkstone/releases)。
 
 ## 怎么用
 
