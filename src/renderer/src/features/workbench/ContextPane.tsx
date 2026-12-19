@@ -169,6 +169,7 @@ function ToolCallRows({ rows, text }: { rows: ContextToolCall[]; text: ContextPa
 const SOURCE_PREVIEW = 5
 
 function SourceList({ id, label, items, text, deferredLabel }: { id: string; label: string; items: ContextSourceItem[]; text: ContextPaneText; deferredLabel: string }): ReactElement {
+  const t = useT()
   const [all, setAll] = useState(false)
   const total = items.reduce((sum, item) => sum + (item.deferred ? 0 : item.tokens), 0)
   const shown = all ? items : items.slice(0, SOURCE_PREVIEW)
@@ -182,7 +183,7 @@ function SourceList({ id, label, items, text, deferredLabel }: { id: string; lab
       <ul className="wb-ctx-table">
         {shown.map((item) => (
           <li key={item.name} title={item.name} data-deferred={item.deferred ? '1' : undefined}>
-            <span className="wb-ctx-table-name">{sourceItemLabel(item.name, id)}</span>
+            <span className="wb-ctx-table-name">{sourceItemLabel(item.name, id, t('ctx.item.memoryProfile'))}</span>
             <span className="wb-ctx-table-num">{`${item.deferred ? `${deferredLabel} ` : ''}${shortTokens(item.tokens)}`}</span>
           </li>
         ))}
@@ -318,6 +319,7 @@ export function ContextPane({ visible = true }: ContextPaneProps): ReactElement 
   const sourceLists = sources
     ? [
         { id: 'memory', label: t('ctx.cat.memory'), items: scaled('memory', sources.memoryFiles) },
+        { id: 'globalMemory', label: t('ctx.cat.globalMemory'), items: scaled('globalMemory', sources.globalMemory) },
         { id: 'mcpInfo', label: t('ctx.cat.mcpInfo'), items: scaled('mcpInfo', sources.mcpServers) },
         { id: 'mcp', label: t('ctx.cat.mcp'), items: scaled('mcp', sources.mcpTools) },
         { id: 'builtin', label: t('ctx.cat.builtin'), items: scaled('builtin', sources.builtinTools) },

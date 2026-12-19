@@ -417,6 +417,7 @@ function ContextName({ label, hint }: { label: string; hint?: string }): ReactEl
 const ITEMS_PREVIEW = 8
 
 function ContextItems({ id, items, rail }: { id: string; items: ContextSourceItem[]; rail: RailText }): ReactElement {
+  const t = useT()
   const [all, setAll] = useState(false)
   const shown = all ? items : items.slice(0, ITEMS_PREVIEW)
   return (
@@ -424,7 +425,7 @@ function ContextItems({ id, items, rail }: { id: string; items: ContextSourceIte
       <ul>
         {shown.map((item) => (
           <li key={item.name} title={item.name}>
-            <span className="wb-ctx-legend-name">{sourceItemLabel(item.name, id)}</span>
+            <span className="wb-ctx-legend-name">{sourceItemLabel(item.name, id, t('ctx.item.memoryProfile'))}</span>
             <span className="wb-ctx-legend-num">{shortTokens(item.tokens)}</span>
           </li>
         ))}

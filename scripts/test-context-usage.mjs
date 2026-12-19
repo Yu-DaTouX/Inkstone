@@ -53,6 +53,14 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const half = sourcesMod.scaledSourceItems(sources, 'memory', 150)
   ok(half.length === 2 && Math.abs(half.reduce((n, item) => n + item.tokens, 0) - 140) <= 2, '条目按类别显示值同比例折算', JSON.stringify(half))
   ok(sourcesMod.scaledSourceItems(sources, 'deferredBuiltin', 1)[0].tokens === 70, '延迟加载条目不折算')
+  const recall = sourcesMod.contextSourcesFromStats({
+    sections: [{ name: 'preamble', tokens: 100 }, { name: 'inkstone_memory', tokens: 110 }],
+    tools: [{ name: 'memory', tokens: 170, mcp: false, declared: true }, { name: 'read', tokens: 200, mcp: false, declared: true }]
+  })
+  ok(recall.parts.globalMemory === 280 && recall.parts.prompt === 100 && recall.parts.builtin === 200 && recall.globalMemory.map((item) => item.name).join() === 'memory,inkstone_memory', '全局记忆单列：常驻段与已发出的 memory 工具', JSON.stringify(recall.parts))
+  ok(sourcesMod.sourceItemLabel('inkstone_memory', 'globalMemory', '常驻内容') === '常驻内容' && sourcesMod.sourceItemLabel('memory', 'globalMemory', '常驻内容') === 'memory', '常驻段显示为本地化名称，工具保留原名')
+  const memoryOff = sourcesMod.contextSourcesFromStats({ sections: [{ name: 'preamble', tokens: 100 }], tools: [{ name: 'memory', tokens: 170, mcp: false, declared: false }] })
+  ok(memoryOff.parts.globalMemory === 0 && memoryOff.deferred.builtin === 170, '关闭时 memory 工具未发出，不计入全局记忆')
   ok(sourcesMod.sourceItemLabel('E:\\proj\\sub\\AGENTS.md', 'memory') === 'sub/AGENTS.md' && sourcesMod.sourceItemLabel('mcp__figma__get_file', 'deferredMcp') === 'figma › get_file' && sourcesMod.sourceItemLabel('mcp__codegraph', 'mcpInfo') === 'codegraph' && sourcesMod.sourceItemLabel('read', 'builtin') === 'read', '条目显示名：路径取末两段，MCP 去前缀并分隔')
 
   const total = sourcesMod.sourcesTotal(sources)

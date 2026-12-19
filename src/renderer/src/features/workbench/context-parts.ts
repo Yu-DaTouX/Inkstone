@@ -15,6 +15,7 @@ const LABEL: Record<ContextRowId, MessageKey> = {
   skills: 'ctx.cat.skills',
   mcpInfo: 'ctx.cat.mcpInfo',
   memory: 'ctx.cat.memory',
+  globalMemory: 'ctx.cat.globalMemory',
   summary: 'ctx.cat.summary',
   buffer: 'ctx.cat.buffer',
   free: 'ctx.cat.free'
@@ -24,6 +25,7 @@ const HINT: Partial<Record<ContextRowId, MessageKey>> = {
   skills: 'ctx.hint.skills',
   mcpInfo: 'ctx.hint.mcpInfo',
   memory: 'ctx.hint.memory',
+  globalMemory: 'ctx.hint.globalMemory',
   summary: 'ctx.hint.summary',
   buffer: 'ctx.hint.buffer'
 }

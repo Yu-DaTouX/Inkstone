@@ -82,6 +82,13 @@
     background: color-mix(in oklab, var(--data-7) 55%, var(--fg3));
   }
 
+  .wb-ctx-seg.c-globalMemory,
+  .wb-ctxw-cell.c-globalMemory,
+  .wb-ctxw-swatch.c-globalMemory,
+  .wb-ctx-swatch.c-globalMemory {
+    background: color-mix(in oklab, var(--data-4) 50%, var(--fg3));
+  }
+
   .wb-ctx-seg.c-summary,
   .wb-ctxw-cell.c-summary,
   .wb-ctxw-swatch.c-summary,
