@@ -45,8 +45,10 @@ export async function getPushSupportState(client?: RemoteClient): Promise<PushSu
   // 套壳 App 的 WebView 没有 Web Push，原生推送还没接
   if (isNativeApp()) return 'native-app'
   if (isDesktopController()) return 'desktop'
-  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return 'unsupported'
+  if (typeof window === 'undefined') return 'unsupported'
+  // HTTP 页面里浏览器连 serviceWorker 都不给，先判断这一条，才能告诉人缺的是 HTTPS 而不是浏览器不行
   if (!window.isSecureContext) return 'needs-https'
+  if (!('serviceWorker' in navigator)) return 'unsupported'
   if (isIos() && !isStandalonePwa()) return 'needs-ios-homescreen'
   if (!('PushManager' in window) || !('Notification' in window)) return 'unsupported'
   if (Notification.permission === 'denied') return 'denied'
