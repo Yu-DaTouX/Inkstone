@@ -11,7 +11,7 @@ export interface RelayBridgeSettings {
   url: string
 }
 
-export type RelayClientView = Omit<RelayClient, 'key' | 'kind'> & { kind: 'phone'; online: boolean }
+export type RelayClientView = Omit<RelayClient, 'key' | 'kind'> & { kind: 'phone'; online: boolean; via?: 'direct' | 'relay' }
 
 export interface RelayBridgeStatus {
   enabled: boolean
@@ -37,6 +37,8 @@ export class RelayBridge {
   private detail: string | null = null
   private readonly sessions = new Set<TunnelSession>()
   private readonly relaySessions = new WeakSet<TunnelSession>()
+  // 手机配对一律走这条加密隧道，只看隧道本身分不出是内网直连还是公网中继；记下每个身份最近一次实际走的路
+  private readonly lastVia = new Map<string, 'direct' | 'relay'>()
   private key: KeyPair | null = null
 
   private readonly expirer: ReturnType<typeof setInterval>
@@ -107,7 +109,10 @@ export class RelayBridge {
       authenticate: (key, name, pair, kind) => this.store.authenticate(key, name, pair, kind),
       target: () => this.opts.target(),
       sshPort: (client) => this.opts.sshPort?.(client.id) ?? Promise.resolve(null),
-      onOpen: (s) => this.sessions.add(s),
+      onOpen: (s) => {
+        this.sessions.add(s)
+        if (s.client?.id) this.lastVia.set(s.client.id, viaRelay ? 'relay' : 'direct')
+      },
       onClose: (s) => this.sessions.delete(s),
       log: (text) => this.opts.log?.(text)
     })
@@ -194,13 +199,17 @@ export class RelayBridge {
       url: this.settings.url,
       connected: !!this.link?.connected,
       detail: this.detail,
-      clients: (await this.store.list()).flatMap(({ key: _key, ...c }) => (c.kind === 'viewer' ? [] : [{ ...c, kind: 'phone' as const, online: online.has(c.id) }]))
+      clients: (await this.store.list()).flatMap(({ key: _key, ...c }) => {
+        if (c.kind === 'viewer') return []
+        const via = this.lastVia.get(c.id)
+        return [{ ...c, kind: 'phone' as const, online: online.has(c.id), ...(via ? { via } : {}) }]
+      })
     }
   }
 
   async pairLink(kind: RelayClientKind, direct: string[] = [], webBaseUrl?: string): Promise<{ link: string; expiresAt: number }> {
     const viaRelay = this.settings.enabled && !!this.settings.url
-    if (!viaRelay && !direct.length) throw new Error(pick('先开启设备连接或中继接入', 'Turn on device access or relay access first'))
+    if (!viaRelay && !direct.length) throw new Error(pick('先打开手机接入或自建中继', 'Turn on phone access or the self-hosted relay first'))
     const hostKey = await this.store.hostKey()
     const room = viaRelay ? await roomIdFor(await this.store.secret()) : ''
     const relay = this.store.startPairing(kind)

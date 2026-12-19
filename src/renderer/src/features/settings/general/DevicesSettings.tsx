@@ -5,6 +5,7 @@ import {
   type RemoteAccessSettings,
   type RemoteAccessStatus,
   type RemoteDeviceRecord,
+  type RemoteFirewallResult,
   type RemoteRelayClient,
   type RemoteSshStatus
 } from '../../../../../shared/remote-protocol'
@@ -14,7 +15,9 @@ import { QrCode } from '../../../ui'
 import { generalText, type GeneralText } from './general-text'
 import { devicesDataText } from './devices-data-text'
 import { formatWhen, joinDescription } from './general-model'
-import { Badge, Button, SettingsAlert, SettingsCard, SettingsEmpty, SettingsInlineAlert, SettingsLine, SettingsSelect, SettingsSubLine, SettingsSwitch, SettingsText, SettingsValue } from '../coss/kit'
+import { Badge, Button, SettingsAlert, SettingsCard, SettingsEmpty, SettingsFold, SettingsInlineAlert, SettingsLine, SettingsSelect, SettingsSubLine, SettingsSwitch, SettingsText, SettingsValue } from '../coss/kit'
+import { Bell, Eye } from '../../../ui/icons'
+import { requestSettingReveal } from '../search/search-model'
 import { settingsText } from '../settings-text'
 import { PairingPanel, RelayPairingPanel, RelayRows, relaySettingsOf } from './RelaySettings'
 import { ConfirmProvider, useConfirm } from '../capabilities/confirm'
@@ -37,7 +40,7 @@ function secondsUntil(expiresAt: number | undefined, now: number): number {
 interface PairedEntry {
   key: string
   name: string
-  via: 'direct' | 'relay'
+  via: 'direct' | 'relay' | null
   online: boolean
   pairedAt: number
   lastSeenAt: number | null
@@ -91,7 +94,7 @@ export function DeviceList({
       return {
         key: `direct:${device.id}`,
         name: device.name,
-        via: tunnel ? ('relay' as const) : ('direct' as const),
+        via: tunnel ? tunnel.via ?? null : ('direct' as const),
         online: !!tunnel?.online,
         pairedAt: device.createdAt,
         lastSeenAt: Math.max(device.lastSeenAt ?? 0, tunnel?.lastSeenAt ?? 0) || null,
@@ -110,7 +113,7 @@ export function DeviceList({
     ...relayClients.filter((client) => !linked.has(client.id)).map((client) => ({
       key: `relay:${client.id}`,
       name: client.name,
-      via: 'relay' as const,
+      via: client.via ?? null,
       online: client.online,
       pairedAt: client.addedAt,
       lastSeenAt: client.lastSeenAt,
@@ -134,13 +137,13 @@ export function DeviceList({
       key={entry.key}
       data-testid={state === 'active' ? 'v3-device' : undefined}
       data-state={state === 'revoked' ? 'revoked' : undefined}
-      data-via={entry.via}
+      data-via={entry.via ?? undefined}
     >
       <div className="flex items-center gap-4">
         <div className={state === 'revoked' ? 'flex min-w-0 flex-1 flex-col gap-0.5 opacity-64' : 'flex min-w-0 flex-1 flex-col gap-0.5'}>
           <span className="flex flex-wrap items-center gap-1.5 font-medium text-foreground text-sm">
             {entry.name}
-            <Badge variant="outline">{entry.via === 'relay' ? local.viaRelay : local.viaDirect}</Badge>
+            {entry.via ? <Badge variant="outline">{entry.via === 'relay' ? local.viaRelay : local.viaDirect}</Badge> : null}
             {state === 'active' && entry.online ? <Badge variant="success">{local.online}</Badge> : null}
           </span>
           <span className="text-muted-foreground text-xs">
@@ -175,6 +178,12 @@ export function DeviceList({
   )
 }
 
+function firewallFailure(t: ReturnType<typeof useT>, result: Extract<RemoteFirewallResult, { ok: false }>): string {
+  if (result.reason === 'declined') return t('devices.firewallDeclined')
+  if (result.reason === 'not-elevated') return t('devices.firewallNotElevated')
+  return t('devices.firewallFailed', { error: result.error ?? result.reason })
+}
+
 function pairingLinkOf(status: RemoteAccessStatus | null): string | null {
   if (!status?.pairing) return null
   const target = pairInviteAddress(status)
@@ -203,11 +212,14 @@ function DevicesSettingsInner(): ReactElement {
   const [notice, setNotice] = useState('')
   const [copied, setCopied] = useState(false)
   const [firewallCopied, setFirewallCopied] = useState(false)
+  const [firewall, setFirewall] = useState<'idle' | 'running' | RemoteFirewallResult>('idle')
+  const [firewallCommandShown, setFirewallCommandShown] = useState(false)
   const [directUrl, setDirectUrl] = useState(saved.directUrl ?? '')
   const [now, setNow] = useState(() => Date.now())
   const alive = useRef(true)
 
   useEffect(() => setDirectUrl(saved.directUrl ?? ''), [saved.directUrl])
+  useEffect(() => setFirewall('idle'), [status?.host, status?.port])
 
   const refresh = useCallback(async (): Promise<void> => {
     try {
@@ -318,6 +330,8 @@ function DevicesSettingsInner(): ReactElement {
   const canPair = directReady || (relay.enabled && relayConnected)
 
   const pairing = Boolean(directPairing || activeRelayPairing)
+  // 浏览器只在 HTTPS 下给后台推送；配对链接是手机打开的网页地址，经中继或配了内网 HTTPS 入口时才是 https
+  const httpsEntry = /^https:\/\//i.test(activeRelayPairing?.link ?? link ?? '')
   const phoneNeeds = !(relay.enabled && relayConnected) && bindMode !== 'loopback' ? text[PHONE_NEEDS[bindMode]] : ''
   const pairHints = [
     !status?.running && !saved.enabled ? text.devicesPairNeedsRunning : '',
@@ -405,6 +419,21 @@ function DevicesSettingsInner(): ReactElement {
           onCancel={() => run(() => window.yan.remote.relayCancel())}
         />
       ) : null}
+      <div className="flex flex-col gap-1.5" data-testid="v3-devices-pair-paths" data-push={httpsEntry ? 'ready' : 'needs-https'}>
+        <span className="flex items-start gap-2 text-muted-foreground text-xs">
+          <Eye className="mt-px size-3.5 shrink-0" aria-hidden />
+          {local.pathWatch}
+        </span>
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
+          <Bell className="size-3.5 shrink-0" aria-hidden />
+          {httpsEntry ? local.pathPushReady : local.pathPushNeedsHttps}
+          {httpsEntry ? null : (
+            <Button variant="ghost" size="2xs" data-testid="v3-devices-pair-set-https" onClick={() => requestSettingReveal({ section: 'devices', id: 'devices-direct-url' })}>
+              {local.pathSetHttps}
+            </Button>
+          )}
+        </span>
+      </div>
       {status?.hostFingerprint ? (
         <div className="flex flex-col gap-0.5" data-testid="v3-devices-host-fingerprint">
           <span className="text-foreground text-sm">
@@ -491,6 +520,62 @@ function DevicesSettingsInner(): ReactElement {
             />
           )}
         />
+        {firewallCommand ? (
+          <SettingsLine
+            settingId="devices-firewall"
+            label={t('devices.firewall')}
+            testId="v3-devices-firewall"
+            data={{ state: typeof firewall === 'string' ? firewall : firewall.ok ? 'done' : firewall.reason }}
+            description={(
+              <>
+                {firewall === 'running' ? t('devices.sshRun.elevate') : typeof firewall === 'object' && !firewall.ok ? null : t('devices.firewallDesc')}
+                {typeof firewall === 'object' && !firewall.ok ? (
+                  <SettingsInlineAlert testId="v3-devices-firewall-error">{firewallFailure(t, firewall)}</SettingsInlineAlert>
+                ) : null}
+              </>
+            )}
+            control={(
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy || firewall === 'running' || (typeof firewall === 'object' && firewall.ok)}
+                data-testid="v3-devices-firewall-allow"
+                onClick={() => {
+                  setFirewall('running')
+                  void window.yan.remote.allowFirewall().then(
+                    (result) => { if (alive.current) setFirewall(result) },
+                    (cause) => { if (alive.current) setFirewall({ ok: false, reason: 'failed', error: cause instanceof Error ? cause.message : String(cause) }) }
+                  )
+                }}
+              >
+                {typeof firewall === 'object' && firewall.ok ? t('devices.firewallDone') : t('devices.firewallAllow')}
+              </Button>
+            )}
+            actions={(
+              <Button variant="ghost" size="2xs" aria-expanded={firewallCommandShown} data-testid="v3-devices-firewall-show" onClick={() => setFirewallCommandShown((v) => !v)}>
+                {firewallCommandShown ? t('devices.sshHideCommands') : t('devices.sshShowCommands')}
+              </Button>
+            )}
+            body={firewallCommandShown ? (
+              <div className="flex items-start gap-2">
+                <code className="min-w-0 flex-1 break-all rounded-md bg-muted px-2 py-1.5 font-mono text-xs" data-testid="v3-devices-firewall-command">{firewallCommand}</code>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  data-testid="v3-devices-firewall-copy"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(firewallCommand).then(
+                      () => setFirewallCopied(true),
+                      () => setFirewallCopied(false)
+                    )
+                  }}
+                >
+                  {firewallCopied ? t('devices.firewallCopied') : t('devices.firewallCopy')}
+                </Button>
+              </div>
+            ) : undefined}
+          />
+        ) : null}
         <SettingsLine
           settingId="devices-pair"
           label={text.devicesPair}
@@ -550,58 +635,34 @@ function DevicesSettingsInner(): ReactElement {
         />
       </SettingsCard>
 
-      <SettingsCard title={local.network}>
-        <SettingsLine
-          settingId="devices-direct-url"
-          label={t('remote.directUrl')}
-          fill
-          control={(
-            <SettingsText
-              label={t('remote.directUrl')}
-              value={directUrl}
-              placeholder="https://my-pc.tailnet.ts.net"
-              disabled={busy}
-              testId="v3-devices-direct-url"
-              onChange={setDirectUrl}
-              onCommit={() => {
-                const next = directUrl.trim()
-                if (next !== directUrl) setDirectUrl(next)
-                if (next !== (saved.directUrl ?? '')) configure({ directUrl: next || undefined })
-              }}
-            />
-          )}
-        />
-
-        {firewallCommand ? (
+      <SettingsFold label={local.advanced} summary={relay.enabled ? `· ${relayConnected ? t('remote.relayConnected') : t('remote.relayConnecting')}` : undefined} settingId="devices-advanced" testId="v3-devices-advanced">
+        <SettingsCard>
           <SettingsLine
-            settingId="devices-firewall"
-            label={t('devices.firewall')}
-            description={(
-              <>
-                {t('devices.firewallDesc')}
-                <code className="mt-1 block break-all font-mono text-xs" data-testid="v3-devices-firewall-command">{firewallCommand}</code>
-              </>
-            )}
+            settingId="devices-direct-url"
+            label={t('remote.directUrl')}
+            description={t('remote.directUrlDesc')}
+            fill
             control={(
-              <Button
-                variant="outline"
-                size="sm"
-                data-testid="v3-devices-firewall-copy"
-                onClick={() => {
-                  void navigator.clipboard.writeText(firewallCommand).then(
-                    () => setFirewallCopied(true),
-                    () => setFirewallCopied(false)
-                  )
+              <SettingsText
+                label={t('remote.directUrl')}
+                value={directUrl}
+                placeholder="https://my-pc.tailnet.ts.net"
+                disabled={busy}
+                testId="v3-devices-direct-url"
+                onChange={setDirectUrl}
+                onCommit={() => {
+                  const next = directUrl.trim()
+                  if (next !== directUrl) setDirectUrl(next)
+                  if (next !== (saved.directUrl ?? '')) configure({ directUrl: next || undefined })
                 }}
-              >
-                {firewallCopied ? t('devices.firewallCopied') : t('devices.firewallCopy')}
-              </Button>
+              />
             )}
           />
-        ) : null}
 
-        <RelayRows saved={saved} status={status} busy={busy} configure={configure} />
-      </SettingsCard>
+
+          <RelayRows saved={saved} status={status} busy={busy} configure={configure} />
+        </SettingsCard>
+      </SettingsFold>
     </section>
   )
 }

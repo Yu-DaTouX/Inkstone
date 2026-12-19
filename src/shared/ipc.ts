@@ -1933,6 +1933,10 @@ export interface YanBridge {
     setSsh(deviceId: string, on: boolean): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     /** 一键配置或清理失败后重试 */
     sshRetry(deviceId: string): Promise<import('./remote-protocol').RemoteAccessStatus | null>
+    /** Windows：经一次管理员确认放行当前监听地址和端口 */
+    allowFirewall(): Promise<import('./remote-protocol').RemoteFirewallResult>
+    /** Windows：打开「设置 → 系统 → 可选功能」，OpenSSH 装不上时手动添加 */
+    openOptionalFeatures(): Promise<{ ok: boolean }>
     relayPair(): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     relayCancel(): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     relayRevoke(id: string): Promise<import('./remote-protocol').RemoteAccessStatus | null>
@@ -1940,7 +1944,7 @@ export interface YanBridge {
     resetIdentity(): Promise<{ ok: boolean; revokedDevices?: number; hostFingerprint?: string; error?: string }>
     /** 这台电脑当控制端时配对过的电脑（不含令牌） */
     computers(): Promise<import('./remote-control').RemoteComputerView[]>
-    /** 粘贴对方「设置 → 设备」里的配对链接；连上后自动交 SSH 公钥 */
+    /** 粘贴对方「设置 → 手机与远程」里的配对链接；连上后自动交 SSH 公钥 */
     pairComputer(link: string): Promise<import('./remote-control').RemoteComputerPairResult>
     refreshComputer(id: string): Promise<import('./remote-control').RemoteComputerView | null>
     /** 请对方吊销这台设备，再从本机删掉 */

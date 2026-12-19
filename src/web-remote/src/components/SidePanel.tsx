@@ -2,6 +2,7 @@ import { useEffect, useState, type PointerEvent, type ReactElement } from 'react
 import type { RemoteArtifact, RemoteInsight, RemoteJob, RemoteQuota, RemoteUsage, RemoteWorkflow } from '@shared/remote-protocol'
 import type { Connection, RemoteClient, SubagentItem, RemoteBranch } from '../api/client'
 import { SshSection } from './SshSection'
+import { channelLabel } from '../api/channel-label'
 import { disableWebPush, enableWebPush, getPushSupportState, type PushSupportState } from '../api/push'
 import type { SidebarLayoutPref, ThemePref } from '../api/storage'
 import { BellIcon, CloseIcon, HalfSplitIcon, MaximizeIcon, RefreshIcon } from './Icons'
@@ -549,7 +550,7 @@ export function SidePanel({
                 {connection.fingerprint ? `（指纹 ${connection.fingerprint}）` : ''}
               </div>
               <div className="v3w-muted">
-                通道：{connection.relay.direct?.length ? 'Tailscale / Radmin 直连' : ''}{connection.relay.direct?.length && connection.relay.join ? ' + ' : ''}{connection.relay.join ? '公网中继' : ''}
+                {channelLabel(Boolean(connection.relay.direct?.length), Boolean(connection.relay.join))}
               </div>
               {connections.length > 1 ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
