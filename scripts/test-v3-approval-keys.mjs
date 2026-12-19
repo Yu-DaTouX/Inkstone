@@ -13,6 +13,7 @@ const {
   ownsApproval,
   createApprovalGate,
   isApprovalCommitKey,
+  isApprovalMenuKey,
   isEditableElement,
   createApprovalArming,
   isApprovingChoice,
@@ -94,6 +95,16 @@ assert.equal(commit({ repeat: true }), false)
 assert.equal(commit({ altKey: true }), false)
 assert.equal(commit({ shiftKey: true }), false)
 assert.equal(commit({ isComposing: true }), false)
+const menuKey = (overrides = {}, modal = false) => isApprovalMenuKey(key({ key: 'ArrowDown', altKey: true, ...overrides }), modal)
+assert.equal(menuKey(), true, 'Alt+↓ 打开「允许」旁的范围下拉')
+assert.equal(menuKey({ altKey: false }), false, '单独 ↓ 不打开（留给列表和滚动）')
+assert.equal(menuKey({ key: 'ArrowUp' }), false)
+assert.equal(menuKey({ ctrlKey: true }), false)
+assert.equal(menuKey({ metaKey: true }), false)
+assert.equal(menuKey({ shiftKey: true }), false)
+assert.equal(menuKey({ repeat: true }), false, '按住不放不重复打开')
+assert.equal(menuKey({ isComposing: true }), false)
+assert.equal(menuKey({}, true), false, '有别的弹层时不打开')
 assert.equal(isEditableElement({ tagName: 'TEXTAREA' }), true)
 assert.equal(isEditableElement({ tagName: 'INPUT', type: 'text' }), true)
 assert.equal(isEditableElement({ tagName: 'INPUT', type: 'checkbox' }), false)
@@ -122,4 +133,4 @@ assert.equal(isApprovingChoice('once'), true)
 assert.equal(isApprovingChoice('session'), true)
 assert.equal(isApprovingChoice('remember'), true)
 
-console.log('v3 确认卡键盘策略：Enter 激活拦截、Ctrl+Enter 允许一次、Alt 快捷键、模态抑制、press 分类与在途去重检查通过')
+console.log('v3 确认卡键盘策略：Enter 激活拦截、Ctrl+Enter 允许一次、Alt 快捷键、Alt+↓ 打开范围下拉、模态抑制、press 分类与在途去重检查通过')

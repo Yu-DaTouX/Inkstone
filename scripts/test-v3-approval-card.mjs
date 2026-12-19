@@ -5,8 +5,15 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { importTestOutput } from './lib/test-bundle.mjs'
-import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
+import { createRequire } from 'node:module'
+
+// 服务端渲染要求 useSyncExternalStore 带第三个参数，有的 hook（Antigravity 发现）只给了两个；
+// 在任何 ESM 导入 react 之前补上，只影响本测试
+const reactCjs = createRequire(import.meta.url)('react')
+const syncStore = reactCjs.useSyncExternalStore
+reactCjs.useSyncExternalStore = (subscribe, get, server) => syncStore(subscribe, get, server ?? get)
+const { createElement } = await import('react')
+const { renderToStaticMarkup } = await import('react-dom/server')
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const posix = (p) => p.replace(/\\/g, '/')
@@ -95,20 +102,27 @@ try {
   ok(!html.includes('v3-approval-read-hint'), '危险命令的审批卡不再要求读完才能批准')
   ok(!/data-testid="v3-approval-once"[^>]*disabled/.test(html), '危险命令的「允许这一次」直接可点')
   ok(html.includes('data-risk="high"'), 'Git 强制推送标为高危（边缘橙色）')
-  ok(html.includes('data-testid="v3-approval-feedback-open"'), '审批卡提供「拒绝并反馈」入口')
+  ok(html.includes('data-testid="v3-approval-deny"') && !html.includes('v3-approval-feedback-open'), '审批卡底栏只有「拒绝」，理由在拒绝后原位填写，不再单独一个「说明理由」')
+  ok(html.includes('data-testid="v3-approval-more"') && html.includes('data-split="1"'), '能放宽范围时「允许这一次」带下拉箭头，拼成分裂按钮')
+  ok(!/data-testid="v3-approval-(session|batch|remember)"/.test(html), '其余范围收进下拉，不再平铺在底栏')
+  const footButtons = (markup) => (markup.slice(markup.indexOf('v3-approval-foot')).match(/<button/g) ?? []).length
+  ok(footButtons(html) === 3, '底栏只剩拒绝、允许这一次和下拉箭头三个按钮')
   ok(html.includes('data-armed="0"'), '刚出现的审批卡标记为未武装（400ms 防误触）')
 
-  const safe = render(request({ kind: 'consent', detail: 'image.local', title: 'Agent 想使用「image.local」' }))
+  const safe = render(request({ kind: 'consent', tool: 'image', detail: 'image.local', title: 'Agent 想使用「image.local」', reasons: [] }))
   ok(safe.includes('data-risk="low"'), '普通能力授权标为低危')
-  ok(safe.includes('data-testid="v3-approval-feedback-open"'), '能力授权的审批卡提供「拒绝并反馈」入口')
+  const single = render(request({ kind: 'consent', tool: 'image', detail: 'image.local', title: 'Agent 想使用「image.local」', reasons: [], sessionGrant: false }))
+  ok(!single.includes('data-testid="v3-approval-more"') && !single.includes('data-split'), '没有可放宽的范围时只有「拒绝」和「允许这一次」，不画下拉箭头')
 
-  const harmless = render(request({ kind: 'move', tool: 'session' }))
+  const harmless = render(request({ kind: 'move', tool: 'session', reasons: [] }))
   ok(harmless.includes('data-risk="medium"'), '移动会话标为中等')
   const wipe = render(request({ reasons: ['删除关键位置（用户目录）：C:/Users/me'] }))
   ok(wipe.includes('data-risk="critical"'), '删除关键位置标为最高危（边缘红色）')
-  ok(harmless.includes('data-testid="v3-approval-feedback-open"'), '移动会话的审批卡提供「拒绝并反馈」入口')
+  ok(!harmless.includes('data-testid="v3-approval-more"'), '移动会话不能按会话放行，不画下拉箭头')
+  const outside = render(request({ kind: 'outside', tool: 'write', detail: 'D:/notes/a.txt', reasons: ['写入项目之外的路径：D:/notes/a.txt'], rememberDirs: ['D:/notes'], canRemember: true }))
+  ok(outside.includes('data-testid="v3-approval-more"') && footButtons(outside) === 3, '项目外写入有记住目录、此会话两种范围，底栏仍只有三个按钮')
 } finally {
   await rm(dir, { recursive: true, force: true })
 }
 
-console.log(`审批卡危险程度与防误触：${out.length} 项通过`)
+console.log(`审批卡危险程度、按钮组织与防误触：${out.length} 项通过`)
