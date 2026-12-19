@@ -59,6 +59,41 @@ export async function runSubagentForkTests(ok, fork, SubagentController) {
     let rejected = ''
     try { await fork.writeForkSession(join(scratch, 'broken.jsonl'), join(scratch, 'three')) } catch (error) { rejected = error.message }
     ok(/会话头/.test(rejected), 'fork 会话：缺会话头时拒绝', rejected)
+    ok((await readdir(scratch)).every((name) => name !== 'three') || (await readdir(join(scratch, 'three'))).length === 0, 'fork 会话：拒绝时不留半成品')
+
+    const lateHeader = join(scratch, 'late-header.jsonl')
+    const lateLines = original.trim().split('\n')
+    await writeFile(lateHeader, [lateLines[1], lateLines[0], ...lateLines.slice(2)].join('\n') + '\n')
+    const late = await fork.writeForkSession(lateHeader, join(scratch, 'late'), new Date('2026-10-21T01:00:00Z'))
+    const lateOut = (await readFile(late.file, 'utf8')).trim().split('\n')
+    ok(JSON.parse(lateOut[0]).type === 'session' && lateOut[1] === lateLines[1] && late.placeholders === 1, 'fork 会话：会话头不在首行时仍写在最前，之前的记录跟在后面')
+
+    const bigSource = join(scratch, 'big.jsonl')
+    const filler = Array.from({ length: 400 }, (_, i) => JSON.stringify(message(`f${i}`, i ? `f${i - 1}` : 'r2', { role: 'user', content: [{ type: 'text', text: `第${i}段 ${'长'.repeat(8_000)}` }] })))
+    const bigTail = JSON.stringify(message('a9', 'f399', { role: 'assistant', content: [{ type: 'toolCall', id: 'call-big', name: 'bash', arguments: {} }] }))
+    const bigLines = [...lateLines, ...filler, bigTail]
+    await writeFile(bigSource, bigLines.join('\r\n') + '\r\n')
+    const big = await fork.writeForkSession(bigSource, join(scratch, 'big'), new Date('2026-10-21T01:00:00Z'))
+    const bigOut = (await readFile(big.file, 'utf8')).split('\n')
+    ok(bigOut.length === bigLines.length + 2 && bigOut.slice(1, bigLines.length).join('\n') === bigLines.slice(1).join('\n'), 'fork 会话：多块流式复制后正文逐行一致（CRLF 归一为 LF）', String(bigOut.length))
+    ok(big.placeholders === 1 && JSON.parse(bigOut.at(-2)).parentId === 'a9', 'fork 会话：大会话的占位接在叶子后面')
+    ok((await readdir(join(scratch, 'big'))).length === 1, 'fork 会话：只留最终文件，不留临时文件')
+
+    const parallel = await Promise.all([1, 2, 3].map((n) => fork.writeForkSession(bigSource, join(scratch, `par-${n}`), new Date('2026-10-21T01:00:00Z'))))
+    ok(parallel.every((result) => result.placeholders === 1), 'fork 会话：并发复制排队后都能完成')
+
+    const aborted = new AbortController()
+    aborted.abort()
+    let abortName = ''
+    try { await fork.writeForkSession(bigSource, join(scratch, 'abort-early'), new Date(), { signal: aborted.signal }) } catch (error) { abortName = error.name }
+    ok(abortName === 'AbortError', 'fork 会话：已取消的信号直接拒绝', abortName)
+    const midway = new AbortController()
+    const pendingCopy = fork.writeForkSession(bigSource, join(scratch, 'abort-mid'), new Date(), { signal: midway.signal })
+    setImmediate(() => midway.abort())
+    let midName = ''
+    try { await pendingCopy } catch (error) { midName = error.name }
+    const leftovers = await readdir(join(scratch, 'abort-mid')).catch(() => [])
+    ok(midName === 'AbortError' && leftovers.length === 0, 'fork 会话：复制中途取消后不留半成品', `${midName} ${leftovers.join(',')}`)
 
     const factory = promptRpcFactory('commandcode', 'deepseek/deepseek-v4.1-flash')
     const archive = join(scratch, 'archive')

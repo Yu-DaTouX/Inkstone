@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { readFile, readdir, rm, stat } from 'node:fs/promises'
 import { SubagentHistory, type SubagentHistoryRecord } from './subagent-history'
-import { launchDigest, persistableForkLaunch, resolveResumeLaunch, restoreForkSource, sessionNeedsRelocation, subagentResumability, type ResumeLaunch, type ResumeMeta } from './subagent-resume'
+import { launchDigest, persistableForkLaunch, readSessionHeader, resolveResumeLaunch, restoreForkSource, sessionNeedsRelocation, subagentResumability, type ResumeLaunch, type ResumeMeta } from './subagent-resume'
 import { pruneSubagentArchive, pruneSubagentOutputs } from './subagent-prune'
 import { delimiter, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -1324,19 +1324,15 @@ export class SubagentController {
 
   private async createForkRpc(ctx: SubagentOptions, protocolEnv: Record<string, string>, id: string, fork: SubagentForkSource, sessionFile?: string): Promise<SubagentRpc> {
     const sessionDir = join(ctx.archiveDir ?? join(YAN_DIR, 'subagents'), 'sessions', id)
-    const file = sessionFile ?? (await writeForkSession(fork.sessionFile, sessionDir)).file
+    const file = sessionFile ?? (await writeForkSession(fork.sessionFile, sessionDir, new Date(), { signal: ctx.launchSignal })).file
     const args = forkPiArgs(fork.args, { sessionDir, sessionFile: file, model: fork.model, thinkingLevel: fork.thinkingLevel })
     const piBin = fork.piBin ?? ctx.piBin
     if (ctx.createRpc) return ctx.createRpc({ cwd: fork.cwd, piBin, args, protocolEnv })
     let parentSessionFile = fork.parentSessionFile ?? (sessionFile ? undefined : fork.sessionFile)
     if (!parentSessionFile && sessionFile) {
-      try {
-        const firstLine = readFileSync(sessionFile, 'utf8').split('\n', 1)[0]
-        const header = JSON.parse(firstLine) as { type?: unknown; id?: unknown; parentSession?: unknown }
-        if (header?.type === 'session' && typeof header.parentSession === 'string' && header.parentSession && header.parentSession !== sessionFile && (!ctx.parentSessionId || header.id === ctx.parentSessionId)) {
-          parentSessionFile = header.parentSession
-        }
-      } catch {
+      const header = readSessionHeader(sessionFile)
+      if (header && typeof header.parentSession === 'string' && header.parentSession && header.parentSession !== sessionFile && (!ctx.parentSessionId || header.id === ctx.parentSessionId)) {
+        parentSessionFile = header.parentSession
       }
     }
     const env: Record<string, string | undefined> = { ...fork.env, ...protocolEnv, YAN_RUNNER_ID: id, YAN_RUNNER_KIND: 'fork' }

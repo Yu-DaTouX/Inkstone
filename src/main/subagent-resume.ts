@@ -115,19 +115,24 @@ export function restoreForkSource(saved: PersistedForkLaunch, sessionFile: strin
   return { ...saved, sessionFile }
 }
 
-export function sessionHeaderCwd(sessionFile: string): string | undefined {
+export function readSessionHeader(sessionFile: string): Record<string, unknown> | undefined {
   let fd: number | undefined
   try {
     fd = openSync(sessionFile, 'r')
     const buf = Buffer.alloc(64 * 1024)
     const n = readSync(fd, buf, 0, buf.length, 0)
-    const header = JSON.parse(buf.subarray(0, n).toString('utf8').split('\n', 1)[0]) as { type?: unknown; cwd?: unknown }
-    return header?.type === 'session' && typeof header.cwd === 'string' && header.cwd ? header.cwd : undefined
+    const header = JSON.parse(buf.subarray(0, n).toString('utf8').split('\n', 1)[0]) as Record<string, unknown> | null
+    return header && typeof header === 'object' && header.type === 'session' ? header : undefined
   } catch {
     return undefined
   } finally {
     if (fd !== undefined) closeSync(fd)
   }
+}
+
+export function sessionHeaderCwd(sessionFile: string): string | undefined {
+  const cwd = readSessionHeader(sessionFile)?.cwd
+  return typeof cwd === 'string' && cwd ? cwd : undefined
 }
 
 // pi 用 --session 打开会话时以会话头的 cwd 作运行目录（1.8.0 起该目录不存在就直接退出）；

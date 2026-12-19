@@ -138,6 +138,53 @@ try {
     assert.equal(await readFile(target, 'utf8'), '保留原文件')
   })
 
+  section('分块编码与解码')
+  const dense = (n) => Array.from({ length: n }, (_, i) => JSON.stringify({ type: 'message', id: `d${i}`, message: { role: 'user', content: `"\\\t😀\u0001中${'\\u'.repeat(i % 7)}${'"'.repeat(i % 5)}` + 'x'.repeat(i % 13) } })).join('\n')
+  const denseSession = join(root, 'sessions-src', 'dense.jsonl')
+  const denseText = JSON.stringify({ type: 'session', id: 'sess-dense', version: 3 }) + '\n' + dense(12_000) + '\n'
+  await put(denseSession, denseText)
+  await check('跨块的转义、代理对与多字节字符逐字节等同整份 JSON.stringify', async () => {
+    const exported = await exportSession(denseSession, join(root, 'export', 'dense.json'), { now: () => 123 })
+    assert.equal(exported.ok, true, exported.error)
+    const expected = JSON.stringify({ v: 1, kind: 'inkstone-session', exportedAt: 123, fileName: 'dense.jsonl', sourceSessionId: 'sess-dense', content: denseText }, null, 2)
+    assert.equal(await readFile(exported.path, 'utf8'), expected)
+    assert.equal(exported.bytes, Buffer.byteLength(denseText))
+  })
+  await check('不同对齐的会话包都能还原正文', async () => {
+    for (let pad = 0; pad < 8; pad++) {
+      const file = join(root, `dense-${pad}.json`)
+      await writeFile(file, JSON.stringify({ v: 1, kind: 'inkstone-session', fileName: 'p'.repeat(pad), content: denseText }))
+      const imported = await importSession(file, join(root, 'sessions-dense'), { newId: () => `sess-dense-${pad}` })
+      assert.equal(imported.ok, true, imported.error)
+      assert.equal(await readFile(imported.path, 'utf8'), denseText.replace('"sess-dense"', `"sess-dense-${pad}"`), `pad=${pad}`)
+    }
+  })
+  await check('content 不在最后、其他字段里出现 "content": 字样也能导入', async () => {
+    const file = join(root, 'shuffled.json')
+    const content = '{"type":"session","id":"orig-shuffled"}\n{"type":"message","id":"m","text":"\\"content\\": \\"x\\""}\n'
+    await writeFile(file, JSON.stringify({ fileName: '"content": "fake"', v: 1, content, kind: 'inkstone-session', extra: { content: [1, '"content":"y"'] } }, null, 1))
+    const imported = await importSession(file, join(root, 'sessions-shuffled'), { newId: () => 'sess-shuffled' })
+    assert.equal(imported.ok, true, imported.error)
+    assert.equal(await readFile(imported.path, 'utf8'), content.replace('orig-shuffled', 'sess-shuffled'))
+  })
+  for (const [name, text] of [
+    ['结尾有多余内容', JSON.stringify({ v: 1, kind: 'inkstone-session', content: '{"type":"session","id":"a"}' }) + 'x'],
+    ['重复的 content 键', '{"v":1,"kind":"inkstone-session","content":"{\\"type\\":\\"session\\",\\"id\\":\\"a\\"}","content":"x"}'],
+    ['正文中途截断', JSON.stringify({ v: 1, kind: 'inkstone-session', content: denseText }).slice(0, 300_000)],
+    ['正文里有未转义的控制字符', '{"v":1,"kind":"inkstone-session","content":"{\\"type\\":\\"session\\",\\"id\\":\\"a\\"}\n"}'],
+    ['版本不对', JSON.stringify({ v: 2, kind: 'inkstone-session', content: '{"type":"session","id":"a"}' })]
+  ]) {
+    await check(`损坏的会话包拒绝导入：${name}`, async () => {
+      const file = join(root, `bad-${randomUUID()}.json`)
+      await writeFile(file, text)
+      const target = join(root, 'sessions-bad')
+      const imported = await importSession(file, target, { newId: () => randomUUID() })
+      assert.equal(imported.ok, false)
+      assert.ok(imported.error.length > 0)
+      assert.deepEqual(existsSync(target) ? await readdir(target) : [], [])
+    })
+  }
+
   section('会话头改写')
   const sessionRoot = join(root, 'sessions')
   const original = join(sessionRoot, 'original.jsonl')
