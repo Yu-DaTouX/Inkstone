@@ -4,6 +4,7 @@ import {
   Files,
   Gauge,
   GitBranch,
+  LayoutGrid,
   ListTree,
   Monitor,
   ScrollText,
@@ -46,6 +47,7 @@ const KIND_ICONS: Record<
   trace: ListTree,
   quota: Gauge,
   subagent: Bot,
+  workflow: LayoutGrid,
   watch: Users,
   remote: Monitor
 }

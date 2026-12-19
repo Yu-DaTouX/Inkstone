@@ -2,6 +2,7 @@ import { stripIpcErrorPrefix } from '../../../../shared/ipc-error'
 import { uiText } from '../../i18n/ui-text'
 import { OverlayBlockers, shouldShowBrowser } from '../browser-visibility'
 import { BrowserOpener } from '../../features/browser/browser-open'
+import { browserResourceKey } from '../../features/browser/ownership'
 import { toolSurface, useRightPanel } from '../right-panel'
 import { useUiV3 } from '../ui-v3'
 import { requestTerminalTab } from '../../features/terminal/terminal-requests'
@@ -90,9 +91,10 @@ export function createBrowserSlice({ set, get }: SliceContext): BrowserSlice {
   const browserOpener = new BrowserOpener({
     open: (url) => window.yan.browser.open(url, get().peekedSessionId ?? get().session?.sessionId ?? 'workspace'),
     currentOwnerKey: () => currentViewOwnerKey(get()),
-    resourceOwner: () => resourceOwner('browser'),
-    claimResource: (owner) => claimResource('browser', owner),
-    releaseResource: () => releaseResource('browser'),
+    resourceKey: () => browserResourceKey(get().peekedSessionId ?? get().session?.sessionId),
+    resourceOwner: (resource) => resourceOwner(resource),
+    claimResource: (owner, resource) => claimResource(resource, owner),
+    releaseResource: (resource) => releaseResource(resource),
     isBrowserOpen: () => get().browserState.open,
     setBrowserState: (browserState) => {
       if (browserState.sessionId && browserState.sessionId !== (get().peekedSessionId ?? get().session?.sessionId ?? 'workspace')) return

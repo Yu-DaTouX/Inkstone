@@ -2507,6 +2507,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
       }
       return restartAgent(reason)
     },
+    providerEndpoint: async (provider) => (await ac()?.providerEndpoint(provider)) ?? null,
     sendOAuthEvent: (event) => {
       if (win && !win.isDestroyed()) win.webContents.send('yan:oauth', event)
     }
@@ -2820,10 +2821,26 @@ function createWindow(): void {
     })
   }
 
+  // 没选过「关闭窗口时」就先在窗口里问一次；问的 30 秒内再点 × 按老规矩藏到托盘，渲染端卡死也关得掉
+  let closeAskAt = 0
   win.on('close', (event) => {
     if (isQuitting) return
     event.preventDefault()
-    win?.hide()
+    void getSettings().then((s) => s.closeAction, () => undefined).then((action) => {
+      if (!win || win.isDestroyed()) return
+      const asking = Date.now() - closeAskAt < 30_000
+      closeAskAt = 0
+      if (action === 'quit') {
+        void requestExit({ source: 'window-close' })
+        return
+      }
+      if (action === 'tray' || asking || osSessionEnding || !win.isVisible()) {
+        win.hide()
+        return
+      }
+      closeAskAt = Date.now()
+      push({ ch: 'close-ask', payload: null })
+    })
   })
 
   // 窗口隐藏到托盘或最小化超过 15 秒后释放缓存并触发空闲 runner 扫描，降低后台常驻内存

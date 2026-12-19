@@ -4,6 +4,8 @@ import type { RemoteDeviceRecord, RemoteSshJob, RemoteSshJobReason, RemoteSshSta
 import { remoteSshRemoveCommand, remoteSshSetup, type RemoteSshPlatform } from '../../../../../shared/remote-ssh'
 import { Button, SettingsSwitch } from '../coss/kit'
 import { useConfirm } from '../capabilities/confirm'
+import { ShieldAlert } from '../../../ui/icons'
+import { LearnMore } from './LearnMore'
 
 // 配对设备的「SSH 完全控制」附加开关。Windows 上打开后一键配置（经一次管理员确认），关掉或吊销时同样清理；
 // 一键配置不成、或不是 Windows 时，给出可复制的命令让用户自己运行
@@ -157,8 +159,14 @@ export function DeviceSsh({
     <div className="flex flex-col gap-2 rounded-md border border-border px-3 py-2" data-testid="v3-device-ssh" data-on={device.ssh ? 'true' : 'false'}>
       <div className="flex items-start gap-3">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="font-medium text-foreground text-sm">{t('devices.ssh')}</span>
-          <span className="text-muted-foreground text-xs">{t('devices.sshDesc')}</span>
+          <span className="flex items-center gap-1.5 font-medium text-foreground text-sm">
+            <ShieldAlert className="size-3.5 text-destructive" aria-hidden />
+            {t('devices.ssh')}
+          </span>
+          <span className="text-muted-foreground text-xs">
+            {t('devices.sshDesc')}
+            <LearnMore testId="v3-device-ssh-more">{t('devices.sshDescMore')}</LearnMore>
+          </span>
         </div>
         <SettingsSwitch
           label={t('devices.ssh')}
@@ -176,6 +184,11 @@ export function DeviceSsh({
       {failed ? (
         <div className="flex gap-2">
           {retry}
+          {job?.reason === 'install-failed' && platform === 'windows' ? (
+            <Button variant="outline" size="sm" onClick={() => void window.yan.remote.openOptionalFeatures()} data-testid="v3-device-ssh-optional-features">
+              {t('devices.sshOpenOptionalFeatures')}
+            </Button>
+          ) : null}
           <Button variant="ghost" size="sm" onClick={() => setShowCommands((v) => !v)} data-testid="v3-device-ssh-show-commands">
             {showCommands ? t('devices.sshHideCommands') : t('devices.sshShowCommands')}
           </Button>
