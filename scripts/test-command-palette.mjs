@@ -180,6 +180,11 @@ async function main() {
     ok(r.calls.some((c) => c[0] === 'runBash' && c[1] === 'echo hi'), '! 前缀走直执行')
     ok(!r.calls.some((c) => c[0] === 'send'), '! 前缀不发给模型')
 
+    r = recordingPort({ text: '!!!急：帮我把报告改一下', attachments: [], commands })
+    await S.submitComposerInput(r.port)
+    ok(!r.calls.some((c) => c[0] === 'runBash'), '! 后是中文话：不直执行')
+    ok(r.calls.some((c) => c[0] === 'send' && c[1] === '!!!急：帮我把报告改一下'), '! 后是中文话：原样发给模型')
+
     r = recordingPort({ text: '  !echo hi', attachments: [], commands })
     await S.submitComposerInput(r.port)
     ok(!r.calls.some((c) => c[0] === 'runBash'), '前导空格不触发直执行')
