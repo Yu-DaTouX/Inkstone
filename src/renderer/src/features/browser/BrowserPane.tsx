@@ -31,6 +31,7 @@ import { browserText } from './browser-text'
 import { browserControlAllowed, browserResourceKey } from './ownership'
 import { BrowserStartPage } from './BrowserStartPage'
 import { useLoginImport } from './use-login-import'
+import { LoginImportConfirm } from './LoginImportConfirm'
 import { LocalServerList } from './LocalServerList'
 import { useBrowserBoundsSync, useBrowserOverlayBlocker, useBrowserSurfaceActive } from './use-browser-surface'
 import './browser.css'
@@ -151,7 +152,8 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
   const { draft, dirty } = addressField(shownUrl, addressMemory, activeTabId, typed)
   const [error, setError] = useState('')
   const [opening, setOpening] = useState(false)
-  const { firefoxProfiles, importId, importPhase, importNote, busy: importBusy, dismissNote, importLogin, importFirefox } = useLoginImport(text, visible)
+  const login = useLoginImport(text, visible)
+  const { firefoxProfiles, importId, importPhase, importNote, busy: importBusy, dismissNote, importLogin, importFirefox } = login
   const navSeq = useRef(0)
   const servers = useAnchoredPopover()
 
@@ -167,7 +169,7 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
       {onClick ? importInner : undefined}
     </CossButton>
   )
-  const importButton = !importId && firefoxProfiles.length > 0 ? (
+  const importMenu = !importId && firefoxProfiles.length > 0 ? (
     <Menu>
       <MenuTrigger render={importTriggerButton()}>{importInner}</MenuTrigger>
       <MenuPopup align="end" aria-label={text.importMenuLabel} testId="browser-pane-import-menu">
@@ -185,6 +187,7 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
       </MenuPopup>
     </Menu>
   ) : importTriggerButton(() => void importLogin())
+  const importButton = <>{importMenu}<LoginImportConfirm text={text} login={login} /></>
   const importStatus = importId || importNote ? (
     <Notice
       tone={importId ? 'info' : importNote?.tone === 'ok' ? 'ok' : 'fail'}

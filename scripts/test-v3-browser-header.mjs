@@ -163,7 +163,7 @@ await withTestDir('inkstone-browser-header-', async (dir) => {
   const importButton = globalThis.__browserButtons['browser-pane-import']
   ;(importButton.onPress ?? importButton.onClick)()
   await Promise.resolve()
-  assert.equal(calls.filter(call => call === 'import').length, 1, '点击一次直接启动导入')
+  assert.equal(calls.filter(call => call === 'import').length, 0, '点击后先弹确认，不直接启动导入')
   globalThis.__browserStore.browserState = {
     open: true,
     url: 'https://example.com/',

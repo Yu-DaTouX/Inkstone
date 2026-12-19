@@ -92,23 +92,23 @@ try {
   }
 
   const html = render(request())
-  ok(html.includes('data-testid="v3-approval-read-hint"'), '危险命令的审批卡显示「读完才能批准」提示')
-  ok(html.includes('data-read="0"'), '刚出现的危险审批卡标记为未读完')
-  ok(/data-testid="v3-approval-once"[^>]*disabled/.test(html), '未读完时允许按钮禁用')
-  ok(!/data-testid="v3-approval-deny"[^>]*disabled/.test(html), '未读完时拒绝按钮仍可用')
+  ok(!html.includes('v3-approval-read-hint'), '危险命令的审批卡不再要求读完才能批准')
+  ok(!/data-testid="v3-approval-once"[^>]*disabled/.test(html), '危险命令的「允许这一次」直接可点')
+  ok(html.includes('data-risk="high"'), 'Git 强制推送标为高危（边缘橙色）')
   ok(html.includes('data-testid="v3-approval-feedback-open"'), '审批卡提供「拒绝并反馈」入口')
   ok(html.includes('data-armed="0"'), '刚出现的审批卡标记为未武装（400ms 防误触）')
 
   const safe = render(request({ kind: 'consent', detail: 'image.local', title: 'Agent 想使用「image.local」' }))
-  ok(!safe.includes('data-testid="v3-approval-read-hint"'), '普通能力授权不出现读闸提示')
-  ok(safe.includes('data-read="1"'), '普通能力授权直接可批准')
+  ok(safe.includes('data-risk="low"'), '普通能力授权标为低危')
   ok(safe.includes('data-testid="v3-approval-feedback-open"'), '能力授权的审批卡提供「拒绝并反馈」入口')
 
   const harmless = render(request({ kind: 'move', tool: 'session' }))
-  ok(!harmless.includes('data-testid="v3-approval-read-hint"'), '移动会话的确认不出现读闸提示')
+  ok(harmless.includes('data-risk="medium"'), '移动会话标为中等')
+  const wipe = render(request({ reasons: ['删除关键位置（用户目录）：C:/Users/me'] }))
+  ok(wipe.includes('data-risk="critical"'), '删除关键位置标为最高危（边缘红色）')
   ok(harmless.includes('data-testid="v3-approval-feedback-open"'), '移动会话的审批卡提供「拒绝并反馈」入口')
 } finally {
   await rm(dir, { recursive: true, force: true })
 }
 
-console.log(`审批卡读闸与防误触：${out.length} 项通过`)
+console.log(`审批卡危险程度与防误触：${out.length} 项通过`)

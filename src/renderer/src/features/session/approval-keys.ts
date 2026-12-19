@@ -29,36 +29,6 @@ export function isApprovingChoice(choice: string): boolean {
   return choice !== 'deny'
 }
 
-export interface ReadGateRequest {
-  kind: string
-  tool?: string
-  danger?: string
-}
-
-const DANGEROUS_KINDS: ReadonlySet<string> = new Set(['danger', 'delete', 'outside'])
-const DANGEROUS_TOOLS: ReadonlySet<string> = new Set(['bash', 'powershell'])
-
-export function requiresApprovalReadGate(request: ReadGateRequest): boolean {
-  if (request.danger) return true
-  if (DANGEROUS_KINDS.has(request.kind)) return true
-  return request.kind === 'permission' && !!request.tool && DANGEROUS_TOOLS.has(request.tool)
-}
-
-export function isApprovalDetailRead(metrics: { scrollTop: number; clientHeight: number; scrollHeight: number }): boolean {
-  if (!(metrics.scrollHeight > 0)) return true
-  if (metrics.scrollHeight <= metrics.clientHeight) return true
-  return metrics.scrollHeight - metrics.scrollTop - metrics.clientHeight <= 2
-}
-
-/** 命令块的底边进到正文可视区里（容差 2px）就算读过；还没排版时不拦。 */
-export function isApprovalDetailInView(
-  detail: { top: number; bottom: number; height: number },
-  view: { top: number; bottom: number; height: number }
-): boolean {
-  if (!(detail.height > 0) || !(view.height > 0)) return true
-  return detail.bottom <= view.bottom + 2
-}
-
 export interface KeyLike {
   key: string
   isComposing?: boolean
