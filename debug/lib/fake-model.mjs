@@ -553,7 +553,9 @@ export function startFakeModel(port = 0) {
         res.end(JSON.stringify({ error: { message: 'fake summary failure (YAN_FAKE_SUMMARY_FAIL)' } }))
         return
       }
-      const failTag = /FAIL[A-Z0-9]+/.exec(text)?.[0]
+      // 子代理完成通知会原样带上子任务文本，里面的 FAIL 触发词不该再让主会话出错
+      const failText = text.includes('<subagent-notification') ? '' : text
+      const failTag = /FAIL[A-Z0-9]+/.exec(failText)?.[0]
       const flakyKey = text.slice(0, 40)
       if (failTag === 'FAILQUOTA') {
         res.writeHead(429, { 'content-type': 'application/json' })
@@ -609,7 +611,7 @@ export function startFakeModel(port = 0) {
         setTimeout(() => req.socket.destroy(), 600)
         return
       }
-      if (text.includes('FAIL') && failTag !== 'FAILFLAKY') {
+      if (failText.includes('FAIL') && failTag !== 'FAILFLAKY') {
         res.writeHead(502, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ error: { message: 'fake upstream failure' } }))
         return
