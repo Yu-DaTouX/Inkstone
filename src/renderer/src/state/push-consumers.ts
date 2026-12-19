@@ -8,6 +8,7 @@ import { isNativeMcpActionResult, isNativeMcpSignInPrompt, isNativeMcpStatus } f
 import { forgetTerminalRequest } from '../features/terminal/terminal-requests'
 import { forgetTerminalActivity, noteTerminalAgent } from '../features/terminal/terminal-agent-activity'
 import { useTerminalJobs } from './terminal-jobs'
+import { browserResourceKey } from '../features/browser/ownership'
 import { useWorkflows } from './workflows'
 import { advanceWorktreeLaunch } from './worktree-setups'
 import { mergeSubagentRunPush } from '../../../shared/subagent-push'
@@ -90,7 +91,7 @@ export function consumeShellPush(m: MainPush, s: Store, ctx: PushContext): boole
     case 'browser-state': {
       const browserStates = m.payload.sessionId ? withBrowserState(s.browserStates, m.payload.sessionId, m.payload) : s.browserStates
       if (m.payload.sessionId && m.payload.sessionId !== (s.peekedSessionId ?? s.session?.sessionId ?? 'workspace')) { set({ browserStates }); break }
-      if (!m.payload.open) releaseResource('browser')
+      if (!m.payload.open) releaseResource(browserResourceKey(m.payload.sessionId))
       const viewSessionId = s.peekedSessionId ?? s.session?.sessionId
       const agentArrived = m.payload.open && !!m.payload.agentSessionId && m.payload.agentSessionId === viewSessionId && (!s.browserState.open || s.browserState.agentSessionId !== m.payload.agentSessionId)
       set({ browserState: m.payload, browserStates })

@@ -61,6 +61,7 @@ import { useSplitView } from './split-view'
 import { pushBelongsToView, viewIdentityOf } from './view-identity'
 import { consumeQuestionPush, consumeShellPush, consumeSubagentPush, consumeTaskStatePush } from './push-consumers'
 import { releaseResource } from './resource-owners'
+import { browserResourceKey } from '../features/browser/ownership'
 import type { SubmittingMessage } from './submitting-messages'
 import { compactionErrorText } from './compaction-view'
 import { uiText } from '../i18n/ui-text'
@@ -658,7 +659,9 @@ export const useStore = create<Store>((rawSet, get) => {
       manualTitles,
       browserState
     })
-    if (!browserState.open) releaseResource('browser')
+    // 旧版本整个应用只记一个「browser」归属，升级后丢掉
+    releaseResource('browser')
+    if (!browserState.open) releaseResource(browserResourceKey(browserState.sessionId))
 
     performance.mark('yan:bootstrap-set')
     void get().reloadModels()
