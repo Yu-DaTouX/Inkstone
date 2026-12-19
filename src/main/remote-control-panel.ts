@@ -123,6 +123,8 @@ export interface RemoteControlPanel {
   refresh(): Promise<void>
   /** 旧版窗口把配对存在网页本地存储里：取出来交给 take，收下了才从网页里删掉 */
   migrateLegacy(take: (raw: unknown) => Promise<unknown>): Promise<void>
+  /** Windows：打开「设置 → 系统 → 可选功能」；主窗口设置页的「已配对设备」也走这里 */
+  openOptionalFeatures(): Promise<{ ok: boolean }>
   close(): void
 }
 
@@ -352,6 +354,8 @@ export function createRemoteControlPanel(deps: RemoteControlPanelDeps): RemoteCo
     },
 
     refresh,
+
+    openOptionalFeatures: openWindowsOptionalFeatures,
 
     async migrateLegacy(take) {
       const webDir = defaultRemoteWebDir()
