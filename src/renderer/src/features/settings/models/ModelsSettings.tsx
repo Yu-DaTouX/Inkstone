@@ -6,7 +6,8 @@ import { useStore } from '../../../state/store'
 import { refreshModelsAfterRestart } from '../../../state/refresh-models'
 import { coalesce } from '../../../lib/coalesce'
 import { SettingsConfirm } from '../coss/dialogs'
-import { ChevronRight, KeyRound, Info, RefreshCw, Trash2 } from '../../../ui/icons'
+import { ChevronRight, ExternalLink, KeyRound, Info, RefreshCw, Trash2 } from '../../../ui/icons'
+import { providerKeyPage } from '../../../../../shared/provider-key-url'
 import { Spinner } from '../../../ui-coss/spinner'
 import { canRemoveCredential, credentialFromEnv, entryState, type ServiceState } from './models-model'
 import { Badge, Button, Input, SettingsAlert, SettingsCard, SettingsEmpty, SettingsFold, SettingsKeys, SettingsLine, SettingsPath, SettingsReveal, SettingsSwitch } from '../coss/kit'
@@ -263,6 +264,7 @@ export function ModelsSettings(): ReactElement {
     const acceptsKey = isKey || p.id === 'anthropic'
     const accounts = accountsOf(p)
     const editingThis = editing === p.id
+    const keyPage = acceptsKey ? providerKeyPage(p.id) : undefined
     const fromEnv = credentialFromEnv(p)
     const activeOauth = oauth?.provider === p.id
     const locked = busy || codexLogging || !!oauth
@@ -367,6 +369,12 @@ export function ModelsSettings(): ReactElement {
                   <Button variant="ghost" size="sm" disabled={busy} onClick={auth.cancelEdit}>
                     {t('ui.cancel')}
                   </Button>
+                  {keyPage ? (
+                    <Button type="button" variant="ghost" size="sm" data-testid={`ms-key-page-${p.id}`} onClick={() => void window.yan.browser.openExternal(keyPage)}>
+                      {t('auth.getKey', { name: providerName(p) })}
+                      <ExternalLink className="size-3.5" aria-hidden="true" />
+                    </Button>
+                  ) : null}
                 </form>
               ) : null}
               {!isKey && accounts.length > 0 ? (

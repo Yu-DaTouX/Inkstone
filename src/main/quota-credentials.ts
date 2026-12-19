@@ -20,7 +20,9 @@ const OFFICIAL_ENDPOINTS: Readonly<Record<string, OfficialQuotaEndpoint>> = {
   openrouter: { hosts: ['openrouter.ai'], nativeDefaultBaseUrl: 'https://openrouter.ai/api/v1' },
   openai: { hosts: ['api.openai.com'], nativeDefaultBaseUrl: 'https://api.openai.com/v1' },
   opencode: { hosts: ['opencode.ai'], nativeDefaultBaseUrl: 'https://opencode.ai/zen/v1' },
-  'opencode-go': { hosts: ['opencode.ai'], nativeDefaultBaseUrl: 'https://opencode.ai/zen/go/v1' }
+  'opencode-go': { hosts: ['opencode.ai'], nativeDefaultBaseUrl: 'https://opencode.ai/zen/go/v1' },
+  'moonshotai-cn': { hosts: ['api.moonshot.cn'], nativeDefaultBaseUrl: 'https://api.moonshot.cn/v1' },
+  moonshotai: { hosts: ['api.moonshot.ai'], nativeDefaultBaseUrl: 'https://api.moonshot.ai/v1' }
 }
 
 const NATIVE_ENV_NAMES: Readonly<Record<string, string>> = {

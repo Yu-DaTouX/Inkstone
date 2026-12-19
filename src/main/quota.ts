@@ -62,7 +62,8 @@ export async function providerQuota(rawProvider: string, monthlyBudget?: number,
   const openai = provider === 'openai'
   const codexCredential = isCodex ? await hostImageCredentials.codex() : null
   const key = isCodex ? codexCredential?.access : openai ? (process.env.OPENAI_ADMIN_KEY || await resolveQuotaProviderSecret(provider)) : (resolvedSecret ?? await resolveQuotaProviderSecret(provider))
-  const known = provider === 'openrouter' || provider === 'deepseek' || provider === 'commandcode' || provider === 'opencode-go' || isCodex || openai
+  const moonshotHost = provider === 'moonshotai-cn' ? 'api.moonshot.cn' : provider === 'moonshotai' ? 'api.moonshot.ai' : ''
+  const known = !!moonshotHost || provider === 'openrouter' || provider === 'deepseek' || provider === 'commandcode' || provider === 'opencode-go' || isCodex || openai
   if (!key) return { provider, supported: known, error: openai ? pick('请设置 OPENAI_ADMIN_KEY 以查询组织费用', 'Set OPENAI_ADMIN_KEY to query organization costs') : pick('未找到该供应商的 API Key', 'No API key found for this provider'), checkedAt }
   if (provider === 'opencode') return { provider, supported: false, error: pick('Zen 余额暂不支持 API 查询，请在 OpenCode Console 查看。', 'Zen balance is not available through the API. Check OpenCode Console.'), checkedAt }
   try {
@@ -137,6 +138,15 @@ export async function providerQuota(rawProvider: string, monthlyBudget?: number,
       const info = infos.find((x) => Number(x.total_balance) > 0) ?? infos[0]
       if (!info) return { provider, supported: true, error: pick('余额接口未返回数据', 'Balance API returned no data'), checkedAt }
       return { provider, supported: true, remaining: Number(info.total_balance ?? 0), currency: info.currency ?? 'USD', checkedAt }
+    }
+    if (moonshotHost) {
+      // 国内站余额单位是人民币，国际站是美元；available_balance = 现金 + 代金券
+      const r = await fetch(`https://${moonshotHost}/v1/users/me/balance`, { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, signal: AbortSignal.timeout(10_000) })
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      const j = await r.json() as { data?: { available_balance?: number } }
+      const amount = Number(j.data?.available_balance)
+      if (!Number.isFinite(amount)) return { provider, supported: true, error: pick('余额接口未返回数据', 'Balance API returned no data'), checkedAt }
+      return { provider, supported: true, remaining: amount, currency: moonshotHost.endsWith('.cn') ? 'CNY' : 'USD', checkedAt }
     }
     if (provider === 'commandcode') {
       const cr = await fetch('https://api.commandcode.ai/alpha/billing/credits', {

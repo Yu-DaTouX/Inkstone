@@ -3,6 +3,7 @@ import { net } from 'electron'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { customCommandCodeQuotaProviders, resolveQuotaProviderCredential } from './quota-credentials'
+import { configuredApiKeyProviders } from './credentials'
 import { fetchCodexUsage, providerQuota } from './quota'
 import { claudeUsage, forgetClaudeUsage } from './claude-usage'
 import { quotaSamples } from './quota-samples'
@@ -31,7 +32,9 @@ const KEY_PROVIDERS: Array<{ id: string; name: string }> = [
   { id: 'deepseek', name: 'DeepSeek' },
   { id: 'openrouter', name: 'OpenRouter' },
   { id: 'opencode', name: 'OpenCode Zen' },
-  { id: 'opencode-go', name: 'OpenCode Go' }
+  { id: 'opencode-go', name: 'OpenCode Go' },
+  { id: 'moonshotai-cn', get name() { return pick('Kimi（国内）', 'Kimi (China)') } },
+  { id: 'moonshotai', get name() { return pick('Kimi（国际）', 'Kimi (Global)') } }
 ]
 
 async function getJson(url: string, init: RequestInit): Promise<unknown> {
@@ -113,6 +116,13 @@ async function yanKeyCard(provider: { id: string; name: string; quotaProvider?: 
     const balance = !windows.length && q.remaining !== undefined ? { label: pick('余额', 'Balance'), amount: q.remaining, currency: q.currency ?? 'USD' } : undefined
     return { windows, balance, status: limitedIf(windows) }
   })
+}
+
+function noBalanceCard(provider: { id: string; name: string }): AccountQuotaCard {
+  return {
+    key: `yan:${provider.id}:key`, source: 'yan', provider: provider.id, name: provider.name, status: 'ok', windows: [], checkedAt: Date.now(),
+    hint: pick('已接入 API Key。这家没有公开的余额接口，余额请到官网查看。', 'API key connected. This provider has no public balance API; check the balance on its website.')
+  }
 }
 
 const CODEX_CREDIT_URL = 'https://chatgpt.com/backend-api/wham/rate-limit-reset-credits'
@@ -256,7 +266,9 @@ async function buildReport(): Promise<AccountQuotaReport> {
     ...KEY_PROVIDERS.filter((p) => p.id !== 'openrouter' || !openrouter.some((a) => a.active)),
     ...commandCodeAliases.map((id) => ({ id, name: `Command Code · ${id}`, quotaProvider: 'commandcode' }))
   ]
-  const jobs: Array<Promise<AccountQuotaCard | null>> = [...targets.map(yanCodexCard), ...claude.map(yanClaudeCard), ...openrouter.map(yanOpenRouterCard), ...keyProviders.map(yanKeyCard)]
+  const covered = new Set<string>([...KEY_PROVIDERS.map((p) => p.id), 'openrouter'])
+  const keyOnly = (await configuredApiKeyProviders()).filter((p) => !covered.has(p.id)).map(noBalanceCard)
+  const jobs: Array<Promise<AccountQuotaCard | null>> = [...targets.map(yanCodexCard), ...claude.map(yanClaudeCard), ...openrouter.map(yanOpenRouterCard), ...keyProviders.map(yanKeyCard), ...keyOnly.map((card) => Promise.resolve(card))]
   const settled = await Promise.all(jobs.map((job) => job.catch(() => null)))
   const merged = mergeDuplicateCards([...settled.filter((c): c is AccountQuotaCard => !!c), ...(await debugQuotaCards())])
   const cards = await Promise.all(merged.map(withLastGood))
