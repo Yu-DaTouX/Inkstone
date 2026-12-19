@@ -30,7 +30,8 @@ import { StreamWidthSetting } from './StreamWidthSetting'
 import { HomeBackgroundSettings } from './HomeBackgroundSettings'
 import { InterfaceTuningSettings } from './InterfaceTuningSettings'
 import { FontPreview } from './FontPreview'
-import { revealTheme, type ThemeChoice } from './theme-reveal'
+import { revealTheme } from './theme-reveal'
+import { ThemePicker } from './ThemePicker'
 
 type FontChoice = 'sans' | 'serif' | 'maple' | 'mono' | 'custom'
 type SendKeyChoice = 'enter' | 'ctrlEnter'
@@ -43,10 +44,8 @@ function fontPatch(kind: 'ui' | 'code', preset: string, custom?: string): Partia
   ) as Partial<AppSettings>
 }
 
-function centerOf(element: HTMLElement | null): { x: number; y: number } | null {
-  const target = element?.firstElementChild ?? element
-  if (!target) return null
-  const box = target.getBoundingClientRect()
+function centerOf(element: HTMLElement): { x: number; y: number } {
+  const box = element.getBoundingClientRect()
   return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
 }
 
@@ -237,7 +236,6 @@ export function AppearanceSettings(): ReactElement {
   const renderMath = settings?.renderMath !== false
   const density = resolveUiDensity(settings?.density, settings?.fontSizeUi)
   const reduceMotion = settings?.reduceMotion === true
-  const themeSelect = useRef<HTMLSpanElement>(null)
   const sendKey: SendKeyChoice = settings?.sendKey === 'ctrlEnter' ? 'ctrlEnter' : 'enter'
   const tiles = settings?.workspaceTiles !== false
   const streamPlan = settings?.streamPlanCard !== false
@@ -255,32 +253,28 @@ export function AppearanceSettings(): ReactElement {
           settingId="appearance-theme"
           label={text.theme}
           description={theme === 'system' ? text.themeDesc : undefined}
-          fill
-          control={
-            <span className="flex" ref={themeSelect}>
-              <SettingsSelect
-                label={text.theme}
-                value={theme}
-                testId="v3-theme"
-                options={[
-                  { value: 'system', label: text.themeSystem, testId: 'v3-theme-system' },
-                  { value: 'light', label: text.themeLight, testId: 'v3-theme-light' },
-                  { value: 'dark', label: text.themeDark, testId: 'v3-theme-dark' },
-                  { value: 'oled', label: text.themeOled, testId: 'v3-theme-oled' }
-                ]}
-                onChange={(value) => {
-                  const revert = revealTheme(value as ThemeChoice, centerOf(themeSelect.current))
-                  void patchSettings(
-                    value === 'system' ? { themeFollowSystem: true }
-                      : value === 'light' ? { theme: 'light', themeFollowSystem: false }
-                        : { theme: 'dark', darkStyle: value === 'oled' ? 'oled' : 'gray', themeFollowSystem: false }
-                  ).catch((error: unknown) => {
-                    revert()
-                    reportSaveFailure(error)
-                  })
-                }}
-              />
-            </span>
+          body={
+            <ThemePicker
+              label={text.theme}
+              value={theme}
+              options={[
+                { value: 'system', label: text.themeSystem, testId: 'v3-theme-system' },
+                { value: 'light', label: text.themeLight, testId: 'v3-theme-light' },
+                { value: 'dark', label: text.themeDark, testId: 'v3-theme-dark' },
+                { value: 'oled', label: text.themeOled, testId: 'v3-theme-oled' }
+              ]}
+              onChange={(value, from) => {
+                const revert = revealTheme(value, centerOf(from))
+                void patchSettings(
+                  value === 'system' ? { themeFollowSystem: true }
+                    : value === 'light' ? { theme: 'light', themeFollowSystem: false }
+                      : { theme: 'dark', darkStyle: value === 'oled' ? 'oled' : 'gray', themeFollowSystem: false }
+                ).catch((error: unknown) => {
+                  revert()
+                  reportSaveFailure(error)
+                })
+              }}
+            />
           }
         />
 

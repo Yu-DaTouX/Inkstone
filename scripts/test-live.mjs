@@ -95,6 +95,7 @@ const CASES = {
   'v3-switch-slashpath': { probe: 'scripts/probe/v3-switch-slashpath.js', delay: 9000, cost: 0 },
   'v3-workspacefit': { probe: 'scripts/probe/v3-workspacefit.js', fixture: true, bigFileFixture: true, delay: 9000, cost: 0 },
   'v3-voicecu': { probe: 'scripts/probe/v3-voicecu.js', delay: 9000, cost: 0 },
+  'v3-theme-picker': { probe: 'scripts/probe/v3-theme-picker.js', delay: 9000, cost: 0 },
   'v3-queuestack': { probe: 'scripts/probe/v3-queuestack.js', delay: 9000, cost: 0 },
   'v3-real-send': { probe: 'scripts/probe/v3-real-send.js', fixture: true, delay: 12000, cost: 1, budget: 300000 },
   'v3-context-compact-inline': { probe: 'scripts/probe/v3-context-compact-inline.js', delay: 9000, cost: 0 },
