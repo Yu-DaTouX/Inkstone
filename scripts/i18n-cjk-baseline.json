@@ -259,7 +259,7 @@
   "src/renderer/src/t3/adapters/composer-model.ts": 2,
   "src/renderer/src/t3/adapters/composer-submit.ts": 1,
   "src/renderer/src/t3/adapters/sidebar/snooze.ts": 1,
-  "src/renderer/src/t3/components/chat/ComposerControlsBar.tsx": 5,
+  "src/renderer/src/t3/components/chat/ComposerControlsBar.tsx": 4,
   "src/renderer/src/ui/Card.tsx": 1,
   "src/renderer/src/ui/GridReveal.tsx": 1,
   "src/renderer/src/ui/motion-hooks.ts": 1,
