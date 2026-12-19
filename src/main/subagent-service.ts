@@ -591,6 +591,8 @@ export class SubagentService {
         )
       }
       const run = ctrl.get(id)
+      // 主会话已经亲手合并或放弃了这个子代理的改动，等着发的完成通知没必要再把它叫起来
+      markSubagentResultRead(id)
       const outputs = { ...subagentOutputsSummary(run, result.outputs, !merging && dropOutputs), ...(await savedOutputsUsage(run?.savedOutputsPath)) }
       return {
         data: run ? { ...run, ...(result.outputs ? { savedOutputs: result.outputs } : {}) } : run,
