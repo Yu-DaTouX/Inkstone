@@ -45,7 +45,7 @@ function formatHost(host: string): string {
   return isIP(host) === 6 ? `[${host}]` : host
 }
 
-async function systemRoute(url: string): Promise<string> {
+export async function systemRoute(url: string): Promise<string> {
   if (!probeReady) {
     probeSession = electronSession.fromPartition('yan-pinned-probe', { cache: false })
     const session = probeSession

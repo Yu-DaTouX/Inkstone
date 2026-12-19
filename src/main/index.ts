@@ -50,7 +50,8 @@ import { historyPreviewVersion } from './session-preview'
 import { localizeImage } from './image-store'
 import { ArtifactStore, sessionArtifactDir } from './artifacts'
 import { registerHtmlArtifactProtocol, guardHtmlArtifactFrames, htmlArtifactPreviews } from './html-artifact-preview'
-import { attachPinnedNetworkGuard, shutdownPinnedNetworkGuard } from './net/pinned-network'
+import { attachPinnedNetworkGuard, shutdownPinnedNetworkGuard, systemRoute } from './net/pinned-network'
+import { configurePiSystemProxy } from './net/pi-system-proxy'
 import { pinnedGuardNotice, type PinnedGuardNotice } from './pinned-guard-notice'
 import { captureHtmlPreviewShots } from './artifact-preview-shots'
 import { exportVideo } from './video-export'
@@ -3103,6 +3104,7 @@ function isKnownPackageProject(cwd: string): boolean {
 }
 
 app.whenReady().then(async () => {
+  if (process.platform === 'win32') configurePiSystemProxy(yanThinResourcePath('system-proxy.js'), systemRoute)
   powerMonitor.on('shutdown', () => {
     osSessionEnding = true
     updateControl?.cancelInstallPreparation()

@@ -11,6 +11,7 @@ import { killPidTree } from './git-service'
 import { piTreeRegistry, PI_TREE_FRESH_MS, PI_TREE_SNAPSHOT_CAP_MS, type ProcessTreeWatch } from './process-tree'
 import { nativeMcpSelector } from './mcp/native-process-match'
 import { PI_AGENT_DIR } from './paths'
+import { piSystemProxy, servePiProxy } from './net/pi-system-proxy'
 import { ignoresElectronRunAsNode, runtimeProbe, type PiRpcRuntime } from './pi-runtime-launch'
 
 export type { PiRpcRuntime }
@@ -328,12 +329,16 @@ export class PiRpc extends EventEmitter {
     delete env.ELECTRON_FORCE_IS_PACKAGED
     delete env.YAN_REMOTE_TOKEN
 
+    const proxy = this.probe.source === 'bundled' && this.opts.inheritEnv !== false ? piSystemProxy() : undefined
+    if (proxy) rpcArgs.push('--extension', proxy.extension)
     const spawnedAt = Date.now()
-    const child: ChildProcessWithoutNullStreams = spawn(this.probe.cmd, rpcArgs, {
+    const child = spawn(this.probe.cmd, rpcArgs, {
       cwd: this.opts.cwd,
       env,
+      stdio: proxy ? ['pipe', 'pipe', 'pipe', 'ipc'] : 'pipe',
       windowsHide: true
-    })
+    }) as ChildProcessWithoutNullStreams
+    if (proxy) servePiProxy(child, proxy.resolve)
 
     this.child = child
     const epoch = ++this.childEpoch

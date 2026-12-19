@@ -173,6 +173,7 @@ export function classifyModelError(text: unknown): ModelErrorInfo {
 }
 
 const STREAM_BROKEN_RE = /\bterminated\b|websocket|socket hang up|econnreset|epipe|stream.{0,20}(closed|ended)|connection.{0,20}(closed|reset)/i
+export const CONNECT_TIMEOUT_RE = /UND_ERR_CONNECT_TIMEOUT|connect timeout error|connect ETIMEDOUT/i
 const TIMEOUT_RE = /timeout|timed out|etimedout|超时/i
 const OVERLOAD_RE = /\b5\d\d\b|overloaded|overload|server error|service unavailable/i
 const UNREACHABLE_RE = /fetch failed|connect|network|enotfound|econn[a-z]+|eai_again|ehostunreach|enetunreach|und_err_[a-z_]+|dns|tls|certificate/i
@@ -277,11 +278,11 @@ export function modelErrorNotice(errorText: unknown): string {
           ? '模型连接被关闭（WebSocket 1012：服务重启）。可稍后重试，继续前先核对已执行的工具。'
           : '模型连接或响应流意外中断。现有信息无法确认中断源，可检查网络后重试；继续前先核对已执行的工具。'
       } else if (TIMEOUT_RE.test(info.text)) {
-        explanation = '等待模型响应超时。请检查网络、代理与服务商状态后重试。'
+        explanation = '等待模型响应超时。请检查网络、代理或 VPN 连接及服务商状态后重试。'
       } else if (OVERLOAD_RE.test(info.text)) {
         explanation = '模型服务暂时故障或过载。可稍后重试，或选择其他可用模型。'
       } else if (UNREACHABLE_RE.test(info.text)) {
-        explanation = '无法连接模型服务。请检查网络、代理、接口地址及证书。'
+        explanation = '无法连接模型服务。请检查网络、代理或 VPN 连接、接口地址及证书。'
       } else explanation = '模型请求失败，服务商返回了以下原因。请根据原文检查配置或服务状态。'
   }
   return `${explanation} 原因：${info.text}`

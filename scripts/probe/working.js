@@ -16,7 +16,7 @@
   const user = { id: 'working-probe-u', role: 'user', text: '跑一下', timestamp: Date.now() - 3000 }
   const setState = (sessionPatch, assistant) => {
     store.setState({
-      session: { ...(store.getState().session ?? {}), isAgentRunning: false, isStreaming: false, ...sessionPatch },
+      session: { ...(store.getState().session ?? {}), sessionId: 'working-probe', isAgentRunning: false, isStreaming: false, ...sessionPatch },
       messages: assistant ? [user, { id: 'working-probe-a', role: 'assistant', text: '', timestamp: Date.now(), ...assistant }] : [user]
     })
   }
@@ -61,8 +61,10 @@
     ok(await until(() => /\d+s/.test(thinkingText())), '过程行仍带用时', thinkingText())
     ok(await until(() => (q('[data-testid="v3-thinking"]')?.textContent ?? '').includes('再想想')), '思考内容在消息里仍可见', q('[data-testid="v3-thinking"]')?.textContent ?? '')
 
-    setState({ isStreaming: false, isAgentRunning: true, retry: { attempt: 1, maxAttempts: 3, at: Date.now(), delayMs: 30000, error: 'probe' } }, { text: '' })
+    setState({ isStreaming: false, isAgentRunning: true, retry: { attempt: 1, maxAttempts: 3, at: Date.now(), delayMs: 30000, error: 'fetch failed: Connect Timeout Error (UND_ERR_CONNECT_TIMEOUT)' } }, { text: '' })
     ok(await until(() => !!retrying()), '重试等待时显示活动行')
+    const reason = q('[data-testid="v3-retry-reason"]')
+    ok(reason?.textContent.includes('VPN') && reason.title.includes('UND_ERR_CONNECT_TIMEOUT'), '连接超时提示检查 VPN，保留原始错误')
     ok(!!q('[data-testid="v3-stop-retry"]'), '重试时有停止重试按钮')
 
     setState({ isStreaming: false, isAgentRunning: false, retry: undefined }, { text: '完成' })

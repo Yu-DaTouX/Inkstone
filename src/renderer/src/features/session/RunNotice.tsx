@@ -2,6 +2,7 @@ import type { JSX } from 'react'
 import { useT } from '../../i18n'
 import { useStore } from '../../state/store'
 import { Button, ScrambleText, ShimmerText, StatusDot, TermSpinner } from '../../ui'
+import { CONNECT_TIMEOUT_RE } from '../../../../shared/model-errors'
 import { formatDuration } from '../../../../shared/duration'
 import { compactionRunningText } from '../../state/compaction-view'
 import { useSessionText } from './text'
@@ -49,7 +50,7 @@ export function LiveRunNotice({ hasProcess = false, preReply }: { hasProcess?: b
         {scramble ? <ScrambleText text={text} /> : <ShimmerText active={!line.quiet && SHIMMER.has(line.kind)}>{text}</ShimmerText>}
       </span>
       {line.elapsedMs !== null ? <span className="v3-act-time" data-testid="v3-working-elapsed">{formatDuration(line.elapsedMs)}</span> : null}
-      {line.kind === 'retrying' && line.error ? <span className="v3-act-time" data-testid="v3-retry-reason">{line.error}</span> : null}
+      {line.kind === 'retrying' && line.error ? <span className="v3-act-time" data-testid="v3-retry-reason" title={line.error}>{CONNECT_TIMEOUT_RE.test(line.error) ? tt('errHintConnectTimeout') : line.error}</span> : null}
       {line.kind === 'retrying' ? (
         <Button size="sm" variant="ghost" onPress={() => void abortRetry()} data-testid="v3-stop-retry">
           {t('chat.stopRetry')}

@@ -5,7 +5,7 @@ import { refreshLiveQuota, useLiveQuota } from '../../state/live-quota'
 import { quotaAutoBlocked } from '../../state/slices/quota-resume'
 import { QuotaResumeNotice } from './QuotaResumeNotice'
 import { blockedQuotaWindows, isQuotaWaitError } from '../../../../shared/quota-resume'
-import { EMPTY_MODEL_ERROR_NOTICE, modelErrorCause, modelErrorResetTime, TRUNCATED_OUTPUT_NOTICE, type ModelErrorCause } from '../../../../shared/model-errors'
+import { CONNECT_TIMEOUT_RE, EMPTY_MODEL_ERROR_NOTICE, modelErrorCause, modelErrorResetTime, TRUNCATED_OUTPUT_NOTICE, type ModelErrorCause } from '../../../../shared/model-errors'
 import { viewMatchesProjectedSession, sessionViewIdentity } from './view-state'
 import { Button } from '../../ui'
 import { Card, CardActions, CardBody, CardCode, CardHead, CardStatus, CardSummary, CardTitle } from '../../ui/Card'
@@ -75,6 +75,7 @@ const FOLLOW_UP_HINT: Partial<Record<ModelErrorCause, SessionTextKey>> = {
 
 function errorHint(raw: string, tt: (key: SessionTextKey, vars?: Record<string, string | number>) => string, canRetry = true): string {
   const cause = raw ? modelErrorCause(raw) : 'empty'
+  if (cause === 'timeout' && CONNECT_TIMEOUT_RE.test(raw)) return tt('errHintConnectTimeout')
   const followUp = canRetry ? undefined : FOLLOW_UP_HINT[cause]
   if (followUp) return tt(followUp)
   const reset = cause === 'quotaUsage' ? modelErrorResetTime(raw) : ''
