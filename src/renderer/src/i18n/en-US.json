@@ -959,7 +959,7 @@
   "remote.relayCopied": "Copied",
   "remote.pairCancel": "Cancel pairing",
   "devices.hostFingerprint": "Host fingerprint",
-  "devices.hostFingerprintHint": "A phone pairing by address is asked to compare this fingerprint; do not connect if it differs.",
+  "devices.hostFingerprintHint": "The phone shows this fingerprint when pairing; confirm only if it matches this one.",
   "devices.identity": "This computer's identity",
   "devices.resetIdentity": "Reset pairing identity",
   "devices.resetIdentityDesc": "All paired devices must pair again.",

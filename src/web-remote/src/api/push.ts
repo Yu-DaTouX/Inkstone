@@ -18,7 +18,7 @@ function isIos(): boolean {
   return /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 }
 
-function isStandalonePwa(): boolean {
+export function isStandalonePwa(): boolean {
   if (typeof window === 'undefined') return false
   return window.matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
 }

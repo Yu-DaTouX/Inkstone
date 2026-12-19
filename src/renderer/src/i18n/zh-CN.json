@@ -959,7 +959,7 @@
   "remote.relayCopied": "已复制",
   "remote.pairCancel": "取消配对",
   "devices.hostFingerprint": "主机指纹",
-  "devices.hostFingerprintHint": "手机手输配对时会要求核对这串指纹；对不上就不要连接。",
+  "devices.hostFingerprintHint": "手机配对时会显示这串指纹，和这里一致再确认。",
   "devices.identity": "本机身份",
   "devices.resetIdentity": "重置本机配对身份",
   "devices.resetIdentityDesc": "已配对设备都要重新配对。",

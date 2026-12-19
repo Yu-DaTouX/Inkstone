@@ -4,6 +4,7 @@ import { parsePairingPayload, type RelayPairing } from '../api/tunnel'
 import { BrandIcon } from './Icons'
 import { isNativeApp } from '../api/native'
 import { isDesktopController } from '../api/desktop'
+import { isStandalonePwa } from '../api/push'
 import { channelLabel } from '../api/channel-label'
 import { pick } from '@shared/ui-lang'
 
@@ -40,8 +41,9 @@ export function PairView({ initialPairing, hasExisting, onCancel, onPaired }: Pa
       setError(pick('配对链接不完整：请在电脑上「设置 → 手机与远程」重新复制，或直接扫码打开', 'Incomplete pairing link: copy it again from Settings → Phone & remote on the computer, or scan the code'))
       return
     }
+    // 粘贴和扫码一样先停在确认页：主机指纹要人和电脑屏幕对过才连
+    setError('')
     setPending(parsed)
-    void connectPayload(parsed)
   }
 
   // 砚主窗口里的面板：配对在主程序的设置页里做，这里只说去哪
@@ -76,11 +78,18 @@ export function PairView({ initialPairing, hasExisting, onCancel, onPaired }: Pa
 
         {pending ? (
           <div className="v3w-section" style={{ borderBottom: 'none', paddingBottom: 0 }}>
-            <div className="v3w-section-head">确认连接到电脑</div>
+            <div className="v3w-section-head">{pick('确认连接到电脑', 'Confirm the computer')}</div>
             <div style={{ fontSize: 14, fontWeight: 600 }}>{pending.computerName}</div>
             {pending.fingerprint ? (
-              <div className="v3w-muted">主机指纹：<strong style={{ fontFamily: 'monospace', color: 'var(--fg)' }}>{pending.fingerprint}</strong></div>
-            ) : null}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }} data-testid="remote-pair-fingerprint">
+                <span className="v3w-muted">{pick('和电脑上「主机指纹」一致吗？', 'Does it match the host fingerprint on the computer?')}</span>
+                <div className="rw-fingerprint">
+                  {pending.fingerprint.split('-').map((group, index) => <span key={index}>{group}</span>)}
+                </div>
+              </div>
+            ) : (
+              <div className="v3w-msg-error" data-testid="remote-pair-no-fingerprint">{pick('这个链接没带主机指纹，没法核对；只在确定是自己电脑给的链接时继续。', 'This link has no host fingerprint to check. Continue only if you are sure it came from your computer.')}</div>
+            )}
             <div className="v3w-muted">{channelLabel(Boolean(pending.direct?.length), Boolean(pending.join))}</div>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
               <span className="v3w-muted">这台设备的显示名称</span>
@@ -88,9 +97,9 @@ export function PairView({ initialPairing, hasExisting, onCancel, onPaired }: Pa
             </label>
             <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
               <button type="button" className="v3w-btn primary" style={{ flex: 1 }} disabled={busy} onClick={() => void connectPayload(pending)} data-testid="remote-pair-confirm">
-                {busy ? '正在建立加密连接…' : '确认并配对'}
+                {busy ? pick('正在建立加密连接…', 'Connecting securely…') : pending.fingerprint ? pick('一致，配对', 'It matches, pair') : pick('确认并配对', 'Confirm and pair')}
               </button>
-              <button type="button" className="v3w-btn" disabled={busy} onClick={() => setPending(null)}>取消</button>
+              <button type="button" className="v3w-btn" disabled={busy} onClick={() => setPending(null)}>{pick('不一致', 'No match')}</button>
             </div>
           </div>
         ) : (
@@ -118,11 +127,13 @@ export function PairView({ initialPairing, hasExisting, onCancel, onPaired }: Pa
 
         {error ? <div className="v3w-msg-error" data-testid="remote-pair-error">{error}</div> : null}
 
-        {isNativeApp() ? null : (
-          <div className="v3w-muted" style={{ borderTop: '1px solid var(--line)', paddingTop: 10, lineHeight: 1.6 }}>
-            提示：在 iOS Safari 打开 HTTPS 入口后，点击「分享 → 添加到主屏幕」即可作为独立 App 使用并开启锁屏审批推送。
-          </div>
-        )}
+        <div className="v3w-muted" style={{ borderTop: '1px solid var(--line)', paddingTop: 10, lineHeight: 1.6 }} data-testid="remote-pair-tip">
+          {isNativeApp()
+            ? pick('推荐直接用手机浏览器打开网页版：能扫码，也能开锁屏提醒。', 'The web version in your phone browser is recommended: it can scan codes and show lock-screen alerts.')
+            : isStandalonePwa() && !hasExisting
+              ? pick('从主屏幕图标打开要重新配对：在电脑上点「生成配对码」，再从这里扫一次。', 'Opened from the Home Screen, so pair again: generate a code on the computer and scan it from here.')
+              : pick('要锁屏提醒：iPhone 先在 Safari「分享 → 添加到主屏幕」，从主屏幕图标打开后再扫码配对。', 'For lock-screen alerts on iPhone: tap Share → Add to Home Screen in Safari first, then pair from that icon.')}
+        </div>
       </div>
     </div>
   )
