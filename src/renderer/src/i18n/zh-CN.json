@@ -1227,6 +1227,7 @@
   "update.startupBackup": "先备份数据，完成后自动重启",
   "quota.resetIn": "{t}后重置",
   "quota.recoverIn": "{t}后恢复",
+  "quota.balanceMissing": "未提供",
   "quota.outlook.ahead": "照这个速度，重置前会用完",
   "quota.outlook.on": "照这个速度，重置时刚好用完",
   "quota.outlook.under": "照这个速度，重置前用不完",

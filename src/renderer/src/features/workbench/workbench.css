@@ -1017,6 +1017,12 @@
     font-weight: var(--w-medium);
   }
 
+  .wb-quota-balance-value[data-missing] {
+    color: var(--fg3);
+    font-size: var(--t-footnote);
+    font-weight: var(--w-regular);
+  }
+
   .wb-quota-credits {
     display: flex;
     align-items: center;
@@ -1118,25 +1124,28 @@
     transform: rotate(-90deg);
   }
 
-  /* 有鼠标时「切换」悬停整张卡才浮出，不占标题行位置；触屏常显，键盘聚焦也会显示 */
+  .wb-quota-switch-slot {
+    display: inline-flex;
+    flex: none;
+  }
+
+  /* 有鼠标时「切换」悬停整张卡才展开，把右侧文字往左推而不是盖住；触屏常显，键盘聚焦也会展开 */
   @media (hover: hover) and (pointer: fine) {
-    .wb-quota-card > .wb-quota-id {
-      position: relative;
-    }
-
-    .wb-quota-switch {
-      position: absolute;
-      inset-inline-end: var(--s-12);
-      top: 50%;
-      translate: 0 -50%;
+    .wb-quota-switch-slot {
+      max-width: 0;
+      margin-inline-start: calc(-1 * var(--s-8));
+      overflow: hidden;
       opacity: 0;
-      pointer-events: none;
-      transition: opacity var(--dur-fast) var(--ease);
+      transition:
+        max-width var(--dur-fast) var(--ease),
+        margin-inline-start var(--dur-fast) var(--ease),
+        opacity var(--dur-fast) var(--ease);
     }
 
-    .wb-quota-card:is(:hover, :focus-within) .wb-quota-switch {
+    .wb-quota-card:is(:hover, :focus-within) .wb-quota-switch-slot {
+      max-width: 8em;
+      margin-inline-start: 0;
       opacity: 1;
-      pointer-events: auto;
     }
   }
 
@@ -1787,6 +1796,11 @@
     text-align: right;
     white-space: nowrap;
     font-variant-numeric: tabular-nums;
+  }
+
+  .wb-ov-qmini-num[data-missing] {
+    color: var(--fg3);
+    font-weight: var(--w-regular);
   }
 
   .wb-ov-ag-row {

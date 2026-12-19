@@ -1227,6 +1227,7 @@
   "update.startupBackup": "Backing up your data first, then restarting",
   "quota.resetIn": "resets in {t}",
   "quota.recoverIn": "back in {t}",
+  "quota.balanceMissing": "Not provided",
   "quota.outlook.ahead": "At this pace it runs out before reset",
   "quota.outlook.on": "At this pace it just lasts until reset",
   "quota.outlook.under": "At this pace it lasts until reset",

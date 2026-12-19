@@ -337,9 +337,11 @@ export function QuotaCard({
         )}
         {status}
         {card.switchable && !card.active ? (
-          <Button className="wb-quota-switch" size="sm" variant="secondary" isDisabled={locked} icon={busy && !confirming ? <Spinner size="xs" /> : undefined} onPress={onSwitch} data-testid="v3-wb-quota-switch">
-            {t('acct.switch')}
-          </Button>
+          <span className="wb-quota-switch-slot">
+            <Button className="wb-quota-switch" size="sm" variant="secondary" isDisabled={locked} icon={busy && !confirming ? <Spinner size="xs" /> : undefined} onPress={onSwitch} data-testid="v3-wb-quota-switch">
+              {t('acct.switch')}
+            </Button>
+          </span>
         ) : null}
       </div>
 
@@ -370,10 +372,14 @@ export function QuotaCard({
           ))}
         </div>
       ) : null}
-      {card.balance && card.balance.amount !== null && !folded ? (
+      {card.balance && !folded ? (
         <div className="wb-quota-balance" data-tone={stale ? 'stale' : 'ok'}>
           <span className="wb-quota-win-label">{card.balance.label}</span>
-          <span className="wb-quota-balance-value ui-meta-num">{money(card.balance.amount, card.balance.currency)}</span>
+          {card.balance.amount === null ? (
+            <span className="wb-quota-balance-value" data-missing="1">{t('quota.balanceMissing')}</span>
+          ) : (
+            <span className="wb-quota-balance-value ui-meta-num">{money(card.balance.amount, card.balance.currency)}</span>
+          )}
         </div>
       ) : null}
 

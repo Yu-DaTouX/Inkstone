@@ -621,7 +621,7 @@ function QuotaFull({ window, stale, now, plan, balance }: { window: QuotaWindow;
   const t = useT()
   const reset = quotaResetLine(t, window, now)
   const recover = window.resetAt !== undefined && window.resetAt > now ? t('quota.recoverIn', { t: quotaCountdown(t, window.resetAt - now) }) : t('quota.full')
-  const amount = balance && balance.amount !== null ? money(balance.amount, balance.currency) : null
+  const amount = balance ? (balance.amount === null ? t('quota.balanceMissing') : money(balance.amount, balance.currency)) : null
   const title = [window.label, t('quota.full'), reset.tip, balance && amount ? `${balance.label} ${amount}` : ''].filter(Boolean).join('\n')
   return (
     <div className="wb-ov-qfull" data-tone={stale ? 'stale' : 'fail'} title={title} data-testid={`wb-ov-quota-win-${window.id}`}>
@@ -633,7 +633,7 @@ function QuotaFull({ window, stale, now, plan, balance }: { window: QuotaWindow;
       {balance && amount ? (
         <span className="wb-ov-qfull-balance" data-testid="wb-ov-quota-balance">
           <span className="wb-ov-qmini-name">{balance.label}</span>
-          <span className="wb-ov-qmini-num">{amount}</span>
+          <span className="wb-ov-qmini-num" data-missing={balance.amount === null ? '1' : undefined}>{amount}</span>
         </span>
       ) : null}
     </div>
@@ -655,10 +655,10 @@ function QuotaDetail({ model, now, mainId, rail }: { model: QuotaTileModel; now:
       ))}
       {main ? <QuotaMain window={main} stale={stale} now={now} plan={full.length ? undefined : model.plan} rail={rail} /> : null}
       {others.length ? <ul className="wb-ov-qminis">{others.map((window) => <QuotaMini key={window.id} window={window} stale={stale} now={now} />)}</ul> : null}
-      {model.balance && model.balance.amount !== null && !full.length ? (
+      {model.balance && !full.length ? (
         <div className="wb-ov-qbalance" data-tone={stale ? 'stale' : 'ok'} data-testid="wb-ov-quota-balance">
           <span className="wb-ov-qmini-name">{model.balance.label}</span>
-          <span className="wb-ov-qmini-num">{money(model.balance.amount, model.balance.currency)}</span>
+          <span className="wb-ov-qmini-num" data-missing={model.balance.amount === null ? '1' : undefined}>{model.balance.amount === null ? t('quota.balanceMissing') : money(model.balance.amount, model.balance.currency)}</span>
         </div>
       ) : null}
       {stale && hasData ? (
