@@ -58,6 +58,24 @@ await withTestDir('yan-push-coalesce-', async (dir) => {
   assert.equal(batch.size, 0, 'drain 之后清空')
   assert.deepEqual(batch.drain(), [], '空批次 drain 得到空数组')
 
+  const owner = { sessionId: 'a', runId: 'r', generation: 1 }
+  const scoped = new MessagePatchBatch()
+  scoped.add('tail', { textDelta: 'A' }, owner)
+  scoped.add('tail', { textDelta: 'B' }, { ...owner, sessionId: 'b' }, false)
+  scoped.add('tail', { textDelta: 'C' }, { ...owner })
+  scoped.add('tail', { textDelta: 'D' }, { ...owner, generation: 2 })
+  scoped.add('tail', { textDelta: 'E' }, { ...owner, generation: 2, runId: 'other' })
+  assert.deepEqual(scoped.drain().map(p => [p.patch.textDelta, !!p.background]), [
+    ['B', true], ['AC', false], ['D', false], ['E', false]
+  ], '交错增量按最后活动顺序归约，不跨实例、代次或投影身份')
+  scoped.add('tail', { textDelta: 'old' }, owner)
+  scoped.add('tail', { textDelta: 'pending' }, { ...owner, sessionId: 'pending:r' }, false)
+  scoped.add('tail', { textDelta: 'new' }, owner)
+  assert.deepEqual(scoped.drain().map(p => p.patch.textDelta), ['old', 'pending', 'new'], '不能越过临时身份迁移')
+  scoped.add('tail', { textDelta: 'visible' }, owner)
+  scoped.add('tail', { textDelta: 'hidden' }, owner, false)
+  assert.equal(scoped.drain().length, 2, '投影状态发生变化时不合并')
+
   const lateFull = new MessagePatchBatch()
   lateFull.add('m9', { textDelta: '你' })
   lateFull.add('m9', { thinkingDelta: '想' })

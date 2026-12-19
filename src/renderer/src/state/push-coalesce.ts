@@ -1,8 +1,10 @@
-import type { MessagePatch } from '../../../shared/ipc'
+import type { MessagePatch, RuntimeEnvelope } from '../../../shared/ipc'
 
 export interface PendingMessagePatch {
   id: string
   patch: MessagePatch
+  runtime?: RuntimeEnvelope
+  background?: boolean
 }
 
 export function mergeMessagePatch(previous: MessagePatch | undefined, next: MessagePatch): MessagePatch {
@@ -31,20 +33,51 @@ export function mergeMessagePatch(previous: MessagePatch | undefined, next: Mess
 }
 
 export class MessagePatchBatch {
-  private readonly pending = new Map<string, MessagePatch>()
+  private readonly pending = new Map<string, PendingMessagePatch>()
+  private sealed: PendingMessagePatch[] = []
+  private projectedSession: string | null | undefined
 
-  add(id: string, patch: MessagePatch): void {
-    this.pending.set(id, mergeMessagePatch(this.pending.get(id), patch))
+  add(id: string, patch: MessagePatch, runtime?: RuntimeEnvelope, project = true): void {
+    const session = runtime?.sessionId
+    const key = runtime ? 'runtime:' + session : 'view:' + id
+    let item = this.pending.get(key)
+    const owner = item?.runtime
+    const temporary = runtime && (!session || session.startsWith('pending:') || session.startsWith('run:'))
+    const changedView = project && this.projectedSession !== undefined && this.projectedSession !== (session ?? null)
+    const changedOwner = item && (item.id !== id || Boolean(item.background) === project ||
+      owner?.runId !== runtime?.runId || owner?.generation !== runtime?.generation ||
+      owner?.taskId !== runtime?.taskId || owner?.projectId !== runtime?.projectId)
+    // 临时键会被稳定身份迁移；换代、换投影视图也必须保留先后顺序。
+    if (changedView || changedOwner || (temporary && (!item || this.pending.size > 1))) {
+      this.seal()
+      item = undefined
+    }
+    if (project) this.projectedSession = session ?? null
+    if (item) {
+      item.patch = mergeMessagePatch(item.patch, patch)
+      if (runtime) {
+        this.pending.delete(key)
+        this.pending.set(key, item)
+      }
+    } else {
+      this.pending.set(key, { id, patch, ...(runtime && { runtime }), ...(!project && { background: true }) })
+    }
   }
 
   get size(): number {
-    return this.pending.size
+    return this.sealed.length + this.pending.size
+  }
+
+  private seal(): void {
+    for (const item of this.pending.values()) this.sealed.push(item)
+    this.pending.clear()
+    this.projectedSession = undefined
   }
 
   drain(): PendingMessagePatch[] {
-    if (this.pending.size === 0) return []
-    const out = [...this.pending].map(([id, patch]) => ({ id, patch }))
-    this.pending.clear()
+    this.seal()
+    const out = this.sealed
+    this.sealed = []
     return out
   }
 }

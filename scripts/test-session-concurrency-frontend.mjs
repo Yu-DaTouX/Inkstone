@@ -169,6 +169,52 @@ export async function runSessionConcurrencyFrontendTests(ok) {
       useStore.setState(sessionStoreState([sessionA, sessionB], EMPTY_QUEUE, overrides))
     }
 
+    section('同一帧交错流：按会话合并，不随增量次数复制历史')
+    {
+      const a = { sessionId: 'sess-a', runId: 'r1', generation: 2 }
+      const b = { sessionId: 'sess-b', runId: 'r2', generation: 1 }
+      let copies = 0
+      class History extends Array {
+        slice(...args) { copies++; return super.slice(...args) }
+      }
+      const history = () => History.from([...Array.from({ length: 1000 }, (_, i) => msg(`h${i}`)), msg('tail', '')])
+      const messages = history()
+      resetView({
+        session: statePayload(a.sessionId, true, 'A'), activeRunnerId: a.runId, messages,
+        sessionRuntimes: {
+          'sess-a': snapshot(a.sessionId, { ...a, messages }),
+          'sess-b': snapshot(b.sessionId, { ...b, messages: history() })
+        }
+      })
+      const push = useStore.getState().applyPush
+      const send = (runtime, patch) => push({ ch: 'msg-update', runtime, payload: { id: 'tail', patch } })
+      const raf = globalThis.requestAnimationFrame
+      globalThis.requestAnimationFrame = () => 0
+      try {
+        for (let i = 0; i < 200; i++) {
+          send(a, { textDelta: '甲' })
+          send(b, i === 99 ? { text: '重置' } : { textDelta: '乙' })
+        }
+        push({ ch: 'log', payload: { level: 'info', text: 'flush' } })
+        const view = useStore.getState()
+        ok(view.messages.at(-1).text === '甲'.repeat(200) && view.sessionRuntimes['sess-a'].messages.at(-1).text === view.messages.at(-1).text, '当前视图和缓存都仅追加本会话文本')
+        ok(view.sessionRuntimes['sess-b'].messages.at(-1).text === '重置' + '乙'.repeat(100), '后台同名消息的全量覆盖与后续增量顺序正确')
+        ok(copies <= 2, `400 次交错增量最多复制 2 次历史数组，实测 ${copies} 次`)
+        ok(view.messages === view.sessionRuntimes['sess-a'].messages && messages.at(-1).text === '', '同源历史只投影一次，不改写旧快照')
+        push({ ch: 'msg-add', runtime: a, payload: msg('tool-msg', '') })
+        push({ ch: 'tool', runtime: a, payload: { msgId: 'tool-msg', call: { id: 'tool', name: 'bash', output: 'first' } } })
+        const afterTool = useStore.getState()
+        ok(afterTool.messages === afterTool.sessionRuntimes['sess-a'].messages && afterTool.messages.at(-1).toolCalls[0].output === 'first', '追加助手消息与工具输出后仍复用同源历史')
+        useStore.setState({ messages: [msg('tail', '独立视图')] })
+        send(a, { textDelta: '!' })
+        push({ ch: 'log', payload: { text: 'flush' } })
+        const separate = useStore.getState()
+        ok(separate.messages[0].text === '独立视图!' && separate.sessionRuntimes['sess-a'].messages.at(-2).text === '甲'.repeat(200) + '!', '不同来源的视图和历史不能互相覆盖')
+      } finally {
+        globalThis.requestAnimationFrame = raf
+      }
+    }
+
     section('运行 A → 新建 B：旧身份/旧状态必须一起清掉')
     {
       resetView({

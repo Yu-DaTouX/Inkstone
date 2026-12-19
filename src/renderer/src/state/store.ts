@@ -9,7 +9,6 @@ import type {
   QuestionLogEntry,
   ApprovalReceipt,
   MainPush,
-  MessagePatch,
   ModelInfo,
   PiInfo,
   QueueMode,
@@ -44,7 +43,6 @@ import { cssQuoted, highlightMessageElement, locateMessageInView } from './messa
 import { composerSubmitIdentity, sameComposerView, type ComposerSubmitIdentity } from './composer-recovery'
 import type { SendOwner } from './slices/send'
 import type { QueueOp } from '../features/composer/queue-plan'
-import { replaceIndexedMessage } from './message-index'
 import { reuseIfSame } from './same-messages'
 import { keepRef } from './stable-ref'
 import {
@@ -53,7 +51,9 @@ import {
   pruneSessionRuntimes,
   reduceSessionRuntime,
   patchArtifact,
+  patchMessage,
   seedRuntimeHistory,
+  sessionRuntimeKey,
   type SessionRuntimeMap
 } from './session-runtime'
 import { routePush, viewingSessionId } from './push-routing'
@@ -92,7 +92,6 @@ import { createPreviewSlice, type FilePreviewState } from './slices/preview'
 import { createSubagentsSlice } from './slices/subagents'
 import { createModelSlice } from './slices/model'
 import { createQuotaResumeSlice, stopRetryWhenQuotaWindowFull } from './slices/quota-resume'
-import { noteTextArrival } from './text-arrival'
 
 export { pushNotice }
 export { blankViewKey, pendingSendsForView }
@@ -384,33 +383,12 @@ export { mergePeekedHistory }
 
 let connWatchActive = false
 
-function patchMessage(list: UIMessage[], id: string, patch: MessagePatch): UIMessage[] {
-  const i = list.findLastIndex((m) => m.id === id)
-  if (i < 0) return list
-
-  const cur = list[i]
-  if (patch.textDelta === undefined && patch.thinkingDelta === undefined) {
-    return replaceIndexedMessage(list, i, { ...cur, ...patch })
-  }
-
-  const { textDelta, thinkingDelta, ...rest } = patch
-  const next = {
-    ...cur,
-    ...rest,
-    ...(textDelta ? { text: (cur.text ?? '') + textDelta } : null),
-    ...(thinkingDelta ? { thinking: (cur.thinking ?? '') + thinkingDelta } : null)
-  }
-  noteTextArrival(id, cur.text, next.text)
-  return replaceIndexedMessage(list, i, next)
-}
-
 let approvalBootstrapSeq = 0
 let bootPushes: { state: boolean; messages: boolean } | null = null
 let approvalsBootstrapped = false
 let approvalChanges = new Map<string, ApprovalRequest | null>()
 
 const pendingMessagePatches = new MessagePatchBatch()
-const pendingRuntimePushes: MainPush[] = []
 const clockFrames = { request: requestClockFrame, cancel: cancelClockFrame }
 const messagePatchFlush = createFrameFlush(() => flushPendingMessagePatches(), clockFrames)
 const pendingSubagentPatches = new SubagentPatchBatch()
@@ -435,7 +413,6 @@ function resyncSubagents(): void {
 }
 
 const VIEW_RESYNC_GAP_MS = 3000
-const pendingPatchRuntimes = new Map<string, RuntimeEnvelope | undefined>()
 const viewResync = createViewResyncScheduler({
   send: (request) => {
     const sent = window.yan.resyncView(request)
@@ -445,46 +422,37 @@ const viewResync = createViewResyncScheduler({
 })
 let uiRestoreAt = 0
 
-function reduceRuntimePushes(map: SessionRuntimeMap, pushes: readonly MainPush[]): SessionRuntimeMap {
-  let next = map
-  for (const push of pushes) {
-    if (push.runtime) next = migrateSessionRuntime(reduceSessionRuntime(next, push.runtime, push), push.runtime)
-  }
-  return next
-}
-
-function flushPendingMessagePatches(): void {
+function flushPendingMessagePatches(project = true): void {
   messagePatchFlush.cancel()
+  if (!pendingMessagePatches.size) return
   const drained = pendingMessagePatches.drain()
-  const patchRuntimes = new Map(pendingPatchRuntimes)
-  pendingPatchRuntimes.clear()
-  const runtimePushes = pendingRuntimePushes.splice(0)
-  if (drained.length === 0 && runtimePushes.length === 0) return
   const missing: ViewResyncNeed[] = []
   useStore.setState((state) => {
-    const patch: Partial<Store> = {}
-    if (runtimePushes.length) patch.sessionRuntimes = reduceRuntimePushes(state.sessionRuntimes, runtimePushes)
-    if (drained.length) {
-      let messages = state.messages
-      for (const item of drained) {
-        const before = messages
-        messages = patchMessage(messages, item.id, item.patch) as typeof state.messages
-        if (messages === before) missing.push({ reason: 'patch-target-missing', runtime: patchRuntimes.get(item.id), missing: [{ kind: 'msg-update', messageId: item.id, fields: Object.keys(item.patch) }] })
+    let messages = state.messages
+    let sessionRuntimes = state.sessionRuntimes
+    for (const { id, patch, runtime, background } of drained) {
+      const before = messages
+      let shared: UIMessage[] | undefined
+      if (runtime) {
+        const key = sessionRuntimeKey(runtime)
+        const cached = sessionRuntimes[key]
+        if (cached && runtime.generation < cached.runtime.generation) continue
+        const next = reduceSessionRuntime(sessionRuntimes, runtime, { ch: 'msg-update', payload: { id, patch } })
+        if (cached?.messages === before) shared = next[key].messages
+        sessionRuntimes = migrateSessionRuntime(next, runtime)
       }
-      patch.messages = messages
+      if (!project || background) continue
+      messages = shared ?? patchMessage(before, id, patch)
+      if (messages === before) missing.push({ reason: 'patch-target-missing', runtime, missing: [{ kind: 'msg-update', messageId: id, fields: Object.keys(patch) }] })
     }
-    return patch
+    return messages === state.messages && sessionRuntimes === state.sessionRuntimes ? state : { messages, sessionRuntimes }
   })
   for (const need of missing) requestViewResync(need)
 }
 
 export function discardPendingMessagePatches(): void {
-  pendingMessagePatches.drain()
-  pendingPatchRuntimes.clear()
   viewResync.reset()
-  messagePatchFlush.cancel()
-  const runtimePushes = pendingRuntimePushes.splice(0)
-  if (runtimePushes.length) useStore.setState((state) => ({ sessionRuntimes: reduceRuntimePushes(state.sessionRuntimes, runtimePushes) }))
+  flushPendingMessagePatches(false)
 }
 
 function settleViewResync(runtime: RuntimeEnvelope | undefined, adopted: boolean): void {
@@ -789,15 +757,17 @@ export const useStore = create<Store>((rawSet, get) => {
         peekedSessionId: expectedNewView ?? s.peekedSessionId,
         peekedPath: s.peekedPath,
         session: s.session,
-        visibleSessionIds: useSplitView.getState().split?.tiles.flatMap((tile) => tile.sessionId ? [tile.sessionId] : [])
+        visibleSessionIds: m.ch === 'sync' || m.ch === 'sync-delta' || m.ch === 'state'
+          ? useSplitView.getState().split?.tiles.flatMap((tile) => tile.sessionId ? [tile.sessionId] : []) : undefined
       },
       m
     )
-    if (route.patch) {
-      if (m.ch === 'msg-update' && m.runtime) {
-        pendingRuntimePushes.push(m)
+    if (m.ch === 'msg-update') {
+      if (route.project || route.patch) {
+        pendingMessagePatches.add(m.payload.id, m.payload.patch, m.runtime, route.project)
         messagePatchFlush.schedule()
-      } else set(route.patch)
+      }
+      return
     }
     if (m.ch === 'msg-add' && m.payload.role === 'user' && !m.replay && (route.project || route.patch)) {
       const sid = m.runtime?.sessionId || (route.project ? get().session?.sessionId : undefined)
@@ -808,6 +778,18 @@ export const useStore = create<Store>((rawSet, get) => {
         void window.yan.sources.link({ sessionId: sid, sourceIds: entry.sourceIds, messageId: m.payload.id }).catch(() => undefined)
       }
     }
+    if (route.project && m.runtime && route.patch?.sessionRuntimes &&
+        (m.ch === 'tool' || m.ch === 'artifact' || m.ch === 'msg-add')) {
+      const key = sessionRuntimeKey(m.runtime)
+      const prior = s.sessionRuntimes[key]?.messages
+      const messages = route.patch.sessionRuntimes[key]?.messages
+      const aligned = prior === s.messages || (m.ch === 'msg-add' && !prior?.length && !s.messages.length)
+      if (aligned && messages && messages !== prior) {
+        set({ ...route.patch, messages, ...(m.ch === 'msg-add' && { runTail: null, startupPhase: false }) })
+        return
+      }
+    }
+    if (route.patch) set(route.patch)
     if (!route.project) {
       if (m.ch === 'session-title') set({ titles: { ...get().titles, [m.payload.sessionId]: m.payload.title } })
       if (m.ch === 'ui-request' && route.patch && !m.replay) alertAttention(s.settings, 'question', m.payload.message ?? m.payload.title, undefined, null, m.runtime?.sessionId || undefined, m.payload.id)
@@ -947,11 +929,6 @@ export const useStore = create<Store>((rawSet, get) => {
       }
       case 'session-title':
         set({ titles: { ...s.titles, [m.payload.sessionId]: m.payload.title } })
-        break
-      case 'msg-update':
-        pendingMessagePatches.add(m.payload.id, m.payload.patch)
-        pendingPatchRuntimes.set(m.payload.id, m.runtime)
-        messagePatchFlush.schedule()
         break
       case 'artifact':
         set({ messages: patchArtifact(s.messages, m.payload.messageId, m.payload.artifact) })

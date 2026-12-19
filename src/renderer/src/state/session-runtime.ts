@@ -161,7 +161,7 @@ export function migrateSessionRuntime(
   return out
 }
 
-function patchMessage(list: UIMessage[], id: string, patch: MessagePatch): UIMessage[] {
+export function patchMessage(list: UIMessage[], id: string, patch: MessagePatch): UIMessage[] {
   const index = list.findLastIndex((message) => message.id === id)
   if (index < 0) return list
   const current = list[index]
@@ -169,7 +169,7 @@ function patchMessage(list: UIMessage[], id: string, patch: MessagePatch): UIMes
   const next: UIMessage = {
     ...current,
     ...fields,
-    ...(textDelta === undefined ? {} : { text: current.text + textDelta }),
+    ...(textDelta === undefined ? {} : { text: (current.text ?? '') + textDelta }),
     ...(thinkingDelta === undefined
       ? {}
       : { thinking: (current.thinking ?? '') + thinkingDelta })
@@ -321,6 +321,9 @@ export function reduceSessionRuntime(
   return { ...map, [key]: { ...next, touchedAt: touch() } }
 }
 
+const COLD_SESSION_LIMIT = 4
+const COLD_HISTORY_BYTES_LIMIT = 8 * 1024 * 1024
+const slimDrafts = new WeakSet<SessionRuntimeSnapshot>()
 const messageSizes = new WeakMap<UIMessage[], number>()
 const individualSizes = new WeakMap<UIMessage, number>()
 function historyBytes(messages: UIMessage[]): number {
@@ -333,19 +336,24 @@ function historyBytes(messages: UIMessage[]): number {
       size = 0
       const pending: unknown[] = [message]
       const seen = new Set<object>()
-      while (pending.length && size <= 32 * 1024 * 1024) {
+      while (pending.length && size <= COLD_HISTORY_BYTES_LIMIT) {
         const value = pending.pop()
         if (typeof value === 'string') size += value.length * 2
         else if (value && typeof value === 'object' && !seen.has(value)) {
           seen.add(value)
           size += 64
-          for (const item of Object.values(value)) pending.push(item)
+          if (Array.isArray(value)) {
+            size += value.length * 8
+            if (size <= COLD_HISTORY_BYTES_LIMIT) for (const item of value) pending.push(item)
+          } else {
+            for (const item of Object.values(value)) pending.push(item)
+          }
         }
       }
       individualSizes.set(message, size)
     }
     bytes += size
-    if (bytes > 32 * 1024 * 1024) break
+    if (bytes > COLD_HISTORY_BYTES_LIMIT) break
   }
   messageSizes.set(messages, bytes)
   return bytes
@@ -379,9 +387,6 @@ export function migratePathDraft(
   return out
 }
 
-const COLD_SESSION_LIMIT = 4
-const COLD_HISTORY_BYTES_LIMIT = 8 * 1024 * 1024
-
 export function pruneSessionRuntimes(map: SessionRuntimeMap, protectedKeys: ReadonlySet<string>): SessionRuntimeMap {
   const cold = Object.entries(map).filter(([key, value]) => !protectedKeys.has(key) &&
     !value.session?.isAgentRunning && !value.session?.isStreaming && !value.session?.isCompacting &&
@@ -392,18 +397,29 @@ export function pruneSessionRuntimes(map: SessionRuntimeMap, protectedKeys: Read
   let bytes = 0
   let out = map
   for (const [key, value] of cold) {
-    const size = historyBytes(value.messages)
-    if (!(value.draft && value.messages.length === 0) && count < COLD_SESSION_LIMIT && bytes + size <= COLD_HISTORY_BYTES_LIMIT) { count += 1; bytes += size; continue }
-    if (out === map) out = { ...map }
+    if (count < COLD_SESSION_LIMIT && !(value.draft && value.messages.length === 0)) {
+      const size = historyBytes(value.messages)
+      if (bytes + size <= COLD_HISTORY_BYTES_LIMIT) {
+        count++
+        bytes += size
+        continue
+      }
+    }
     if (value.draft && draftCount < 16) {
-      draftCount += 1
+      draftCount++
+      if (slimDrafts.has(value)) continue
+      if (out === map) out = { ...map }
       out[key] = {
         ...emptyRuntime(value.runtime),
         draft: value.draft,
         draftAttachments: (value.draftAttachments ?? []).slice(0, 20),
         touchedAt: value.touchedAt
       }
-    } else delete out[key]
+      slimDrafts.add(out[key])
+    } else {
+      if (out === map) out = { ...map }
+      delete out[key]
+    }
   }
   return out
 }

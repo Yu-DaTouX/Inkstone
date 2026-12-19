@@ -3,6 +3,23 @@ import { runSuite } from './lib/test-suite.mjs'
 await runSuite(import.meta.url, async (ok, compile) => {
   const runtime = await compile('src/renderer/src/state/session-runtime.ts', { platform: 'neutral' })
   runSessionRuntimeTests(ok, runtime.reduceSessionRuntime, runtime.sessionRuntimeKey, runtime.updateSessionRuntime, runtime.migrateSessionRuntime)
+
+  const map = {}
+  let inspected = false
+  for (let i = 0; i < 6; i++) {
+    const sessionId = `cold-${i}`
+    const owner = { sessionId, runId: sessionId, generation: 1 }
+    const entry = runtime.updateSessionRuntime({}, owner, { draft: i === 0 ? '待发送' : '' })[sessionId]
+    const message = { id: sessionId, role: 'assistant', get text() { if (i < 2) inspected = true; return 'ok' } }
+    map[sessionId] = { ...entry, messages: [message], touchedAt: i }
+  }
+  const cold = runtime.pruneSessionRuntimes(map, new Set())
+  ok(!inspected && !cold['cold-1'], '冷缓存名额已满时不再遍历待淘汰历史的内容')
+  ok(cold['cold-0'].draft === '待发送' && !cold['cold-0'].messages.length, '过期历史释放后仍保留草稿')
+  ok(runtime.pruneSessionRuntimes(cold, new Set()) === cold, '反复裁剪不重建已瘦身的草稿和整个缓存')
+  const large = { ...map['cold-5'], messages: [{ id: 'big', text: 'x'.repeat(5 * 1024 * 1024) }] }
+  ok(!runtime.pruneSessionRuntimes({ large }, new Set()).large, '超预算的冷历史被释放')
+  ok(runtime.pruneSessionRuntimes({ large }, new Set(['large'])).large === large, '受保护的前台历史不会因预算被裁掉')
 })
 
 export function runSessionRuntimeTests(ok, reduceSessionRuntime, sessionRuntimeKey, updateSessionRuntime, migrateSessionRuntime) {
