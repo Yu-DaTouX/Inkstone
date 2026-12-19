@@ -1689,6 +1689,11 @@
     flex: none;
   }
 
+  .wb-ov-qmain-acct {
+    flex: none;
+    color: var(--fg3);
+  }
+
   .wb-ov-qmain-used,
   .wb-ov-qmain-side {
     white-space: nowrap;
