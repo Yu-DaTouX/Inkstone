@@ -34,6 +34,8 @@ import { useLoginImport } from './use-login-import'
 import { LoginImportGuide } from './LoginImportGuide'
 import { LocalServerList } from './LocalServerList'
 import { useBrowserBoundsSync, useBrowserOverlayBlocker, useBrowserSurfaceActive } from './use-browser-surface'
+import { useBrowserSubTabs } from './use-browser-subtabs'
+import { usePaneChrome } from '../workbench/pane-chrome'
 import './browser.css'
 
 export type { BrowserPaneProps }
@@ -232,6 +234,9 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
     }
   }, [owner.active, ownerSessionId])
 
+  const chrome = usePaneChrome()
+  useBrowserSubTabs(state, owner.active && state.open && owns, t('browser.newTab'))
+
   const navigate = async (target?: string): Promise<void> => {
     if (!controlRef.current) return
     const value = addressTarget(target ?? draft, useStore.getState().settings?.browserSearchEngine)
@@ -342,25 +347,8 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
       icon: host ? <SiteIcon name={tabMarkName(tab.url, host, title)} src={tab.favicon ?? null} className="v3-browser__tab-mark" /> : <Globe size={14} aria-hidden="true" />
     }
   })
-  const tabRow = (
-    <nav className="v3-browser__tabrow" aria-label={text.tabLabel} data-testid="browser-pane-tabs">
-      <PanelTabList label={text.tabLabel} className="v3-browser__htabs" data-testid="browser-pane-htabs" onCloseFocused={closeBrowserTab}>
-        {tabEntries.map((tab) => (
-          <PanelTab
-            key={tab.id}
-            id={tab.id}
-            label={tab.label}
-            title={tab.title}
-            icon={tab.icon}
-            active={tab.id === state.activeTabId}
-            closeLabel={t('browser.closeTab')}
-            testId={`browser-pane-tab-${tab.id}`}
-            onSelect={() => selectBrowserTab(tab.id)}
-            onClose={() => closeBrowserTab(tab.id)}
-          />
-        ))}
-      </PanelTabList>
-      {newTabButton}
+  const serversMenu = (
+    <>
       <IconButton
         ref={servers.anchorRef}
         aria-label={t('browser.localServers')}
@@ -390,6 +378,29 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
           />
         </PopoverPopup>
       </Popover>
+    </>
+  )
+  // 右栏里网页已经是右栏标签，这里不再画第二排；单独嵌在别处时仍自带标签行
+  const tabRow = chrome ? null : (
+    <nav className="v3-browser__tabrow" aria-label={text.tabLabel} data-testid="browser-pane-tabs">
+      <PanelTabList label={text.tabLabel} className="v3-browser__htabs" data-testid="browser-pane-htabs" onCloseFocused={closeBrowserTab}>
+        {tabEntries.map((tab) => (
+          <PanelTab
+            key={tab.id}
+            id={tab.id}
+            label={tab.label}
+            title={tab.title}
+            icon={tab.icon}
+            active={tab.id === state.activeTabId}
+            closeLabel={t('browser.closeTab')}
+            testId={`browser-pane-tab-${tab.id}`}
+            onSelect={() => selectBrowserTab(tab.id)}
+            onClose={() => closeBrowserTab(tab.id)}
+          />
+        ))}
+      </PanelTabList>
+      {newTabButton}
+      {serversMenu}
       {importButton}
     </nav>
   )
@@ -522,6 +533,12 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
             </MenuGroup>
           </MenuPopup>
         </Menu>
+        {chrome ? (
+          <>
+            {serversMenu}
+            {importButton}
+          </>
+        ) : null}
       </div>
 
       {importStatus ? <div className="v3-browser__status">{importStatus}</div> : null}

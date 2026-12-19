@@ -231,7 +231,8 @@
     min-width: 0;
   }
 
-  .v3-browser__tabrow .v3-browser__import-label {
+  .v3-browser__tabrow .v3-browser__import-label,
+  .v3-browser__toolbar .v3-browser__import-label {
     display: none;
   }
 
