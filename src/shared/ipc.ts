@@ -736,6 +736,7 @@ export interface AppSettings {
   providerBudgets: Record<string, number>
   rightPanelOpen: boolean
   alwaysOnTop: boolean
+  closeAction?: 'tray' | 'quit'
   uiScale: number
   profile: UserProfile
   subagentNotify?: boolean
@@ -1179,6 +1180,7 @@ export type MainPushBody =
   | { ch: 'status'; payload: { key: string; text?: string } }
   | { ch: 'title'; payload: string }
   | { ch: 'win-state'; payload: { maximized: boolean; alwaysOnTop: boolean } }
+  | { ch: 'close-ask'; payload: null }
   | { ch: 'session-title'; payload: { sessionId: string; title: string } }
   | { ch: 'session-share'; payload: { sessionId: string; share: import('./session-watch').SessionShareView | null } }
   | { ch: 'watch'; payload: import('./session-watch').WatchPush }

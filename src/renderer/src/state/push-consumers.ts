@@ -2,6 +2,7 @@ import type { AppSettings, MainPush, SoundEvent } from '../../../shared/ipc'
 import type { MessageKey, TVars } from '../i18n'
 import type { Notice, Store } from './store'
 import { releaseResource } from './resource-owners'
+import { useCloseAsk } from '../features/window/close-ask'
 import { pollModelsUntilChanged } from './model-refresh-poll'
 import { isNativeMcpActionResult, isNativeMcpSignInPrompt, isNativeMcpStatus } from '../lib/native-mcp-status'
 import { forgetTerminalRequest } from '../features/terminal/terminal-requests'
@@ -76,6 +77,9 @@ export function consumeShellPush(m: MainPush, s: Store, ctx: PushContext): boole
     }
     case 'win-state':
       set({ maximized: m.payload.maximized, alwaysOnTop: m.payload.alwaysOnTop })
+      break
+    case 'close-ask':
+      useCloseAsk.getState().show()
       break
     case 'ui-scale':
       set({
