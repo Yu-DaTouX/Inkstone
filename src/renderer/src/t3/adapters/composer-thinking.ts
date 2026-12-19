@@ -2,6 +2,7 @@ import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useT } from '../../i18n'
 import { currentThinkingLevels, useStore } from '../../state/store'
+import { thinkLevelLabel } from '../../state/think-label'
 import {
   buildLockedReasoningDescriptor,
   buildReasoningDescriptor,
@@ -11,16 +12,6 @@ import {
 } from './model-traits'
 
 const LOCKED_LEVELS = ['off'] as const
-
-const EFFORT_LABELS: Record<string, string> = {
-  off: 'Off',
-  minimal: 'Minimal',
-  low: 'Low',
-  medium: 'Medium',
-  high: 'High',
-  xhigh: 'XHigh',
-  max: 'Max'
-}
 
 const EFFORT_HINT_LEVELS = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
 
@@ -82,10 +73,6 @@ export function requestThinkingLevel(sessionId: string, level: string): void {
   void sendThinking(request)
 }
 
-function effortLabel(level: string): string {
-  return EFFORT_LABELS[level] ?? level
-}
-
 export function effortHint(t: ReturnType<typeof useT>, level: string): string {
   return EFFORT_HINT_LEVELS.has(level) ? t(`picker.effortHint.${level}` as 'picker.effortHint.off') : ''
 }
@@ -137,7 +124,7 @@ export function useComposerTraits(): ComposerTraitsAdapter | null {
         : t('picker.thinkUnsupportedShort')
   const descriptor = useMemo(() => {
     const labelOf = (value: string) => options?.find((option) => option.id === value)?.name ??
-      (antigravity && !levels.length && !explicitlyUnsupported ? t('picker.thinkUnknownShort') : effortLabel(value))
+      (antigravity && !levels.length && !explicitlyUnsupported ? t('picker.thinkUnknownShort') : thinkLevelLabel(value))
     return buildReasoningDescriptor({
       levels,
       current: level,

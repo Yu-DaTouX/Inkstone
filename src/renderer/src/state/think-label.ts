@@ -1,11 +1,13 @@
-import type { MessageKey } from '../i18n'
+const THINK_LABEL: Readonly<Record<string, string>> = {
+  off: 'Off',
+  minimal: 'Minimal',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'XHigh',
+  max: 'Max'
+}
 
-export const THINK_LABEL: Record<string, MessageKey> = {
-  off: 'state.think.off',
-  minimal: 'state.think.minimal',
-  low: 'state.think.low',
-  medium: 'state.think.medium',
-  high: 'state.think.high',
-  xhigh: 'state.think.xhigh',
-  max: 'state.think.max'
+export function thinkLevelLabel(level: string): string {
+  return THINK_LABEL[level] ?? level
 }

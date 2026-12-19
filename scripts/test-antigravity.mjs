@@ -2427,6 +2427,9 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const ended = subEvents.find((e) => e.type === 'message_end' && e.message?.role === 'assistant')
     ok(ended?.message?.usage?.totalTokens === 5150 && stats.data?.contextUsage?.tokens === 5000 && stats.data?.contextUsage?.contextWindow === 100000,
       'Antigravity 子代理支持 session/fork、上报 usage 并在 get_session_stats 返回 contextUsage', JSON.stringify({ usage: ended?.message?.usage, stats }))
+    const pushed = subEvents.find((e) => e.type === 'context_usage')
+    ok(pushed?.contextUsage?.tokens === 5000 && pushed.contextUsage.contextWindow === 100000 &&
+      subEvents.indexOf(pushed) < subEvents.indexOf(ended), 'Antigravity 子代理收到上下文用量时立即推送，不等回合结束', JSON.stringify(pushed))
     await subRpc.close()
   }
 })

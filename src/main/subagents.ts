@@ -2494,6 +2494,14 @@ export class SubagentController {
       } catch {
       }
     }
+    if (type === 'context_usage') {
+      const usage = normalizeSubagentContextUsage(evt.contextUsage)
+      if (!usage || this.closedForEvents(run)) return
+      run.contextRevision = (run.contextRevision ?? 0) + 1
+      run.contextUsage = usage
+      this.emit(run)
+      return
+    }
     if (type === 'message_start' || type === 'message_update' || type === 'message_end') {
       const raw = evt.message as PiMessage | undefined
       if (!raw) {

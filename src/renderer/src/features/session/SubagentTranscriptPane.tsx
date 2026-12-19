@@ -28,7 +28,7 @@ import { foldBrief } from './subagent-brief-fold'
 import { SUBAGENT_CARD_BOT, compactTaskPaths, subagentTitle, useSubagentView } from './SubagentLine'
 import { retrySubagent, rowLang, stopSubagentChecked, switchSubagentPane, useSubagentRow } from './subagent-actions'
 import { subagentNeighbor, subagentSessionPeers } from './subagent-list'
-import { turnModelLabel } from './turn-model-label'
+import { useSubagentModelName } from './subagent-model-name'
 import { TurnView } from './TurnView'
 import { ErrorCardRetryContext } from './ErrorCard'
 import { TurnScopeContext, subagentTurnScope } from './turn-scope'
@@ -159,7 +159,6 @@ function PaneBody({ run }: { run: SubagentRun }): JSX.Element {
   const snapshot = useRunsV3((s) => findSubagentSnapshot(s.runs, run.id))
   const { model } = useSubagentView(run, snapshot)
   const row = useSubagentRow(run)
-  const models = useStore((s) => s.models)
   const currentSessionId = useStore((s) => s.session?.sessionId ?? null)
   const approvalLog = useStore((s) => (run.parentSessionId ? s.approvalLogs[run.parentSessionId] : undefined) ?? NO_APPROVAL_RECEIPTS)
   const [retrying, setRetrying] = useState(false)
@@ -168,7 +167,7 @@ function PaneBody({ run }: { run: SubagentRun }): JSX.Element {
   const [dismissError, setDismissError] = useState('')
   const [openOutputsError, setOpenOutputsError] = useState('')
 
-  const modelName = run.model ? turnModelLabel(run.model, models).label : null
+  const modelName = useSubagentModelName(run.model)
   const role = run.sideQuestion
     ? null
     : run.fork
