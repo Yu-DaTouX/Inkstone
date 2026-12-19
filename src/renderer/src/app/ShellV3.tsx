@@ -75,6 +75,7 @@ import { TOOLTIP_CLOSE_DELAY_MS, TOOLTIP_OPEN_DELAY_MS } from '../ui/Tooltip'
 import './ShellV3.css'
 import { startBoot } from '../state/boot'
 import { newSessionHere } from '../lib/new-session-here'
+import { panelNeedsSidebarRoom, useSidebarYield } from './sidebar-yield'
 
 
 const CHAT_MIN_WIDTH_PX = 420
@@ -223,6 +224,7 @@ export default function ShellV3(): ReactElement {
   const panelRoomWidth = panelRoom(windowWidth, rowWidth, PANEL_OVERLAY_GUTTER_PX)
   const panelDockWidth = Math.max(PANEL_WIDTH_MIN, rowWidth - CHAT_MIN_WIDTH_PX)
   const panelMaximized = panelOpen && panelMode === 'inline' && panelEntry.maximized
+  useSidebarYield(panelNeedsSidebarRoom({ panelOpen, compact: sidebarCompact, windowWidth, sidebarWidth, inlineMin: SHEET_BELOW_PX }), sidebarOpen, sidebarCompact)
   const liveSessionId = useStore((s) => s.session?.sessionId ?? null)
   useEffect(() => {
     useRightPanel.getState().load(liveSessionId)
