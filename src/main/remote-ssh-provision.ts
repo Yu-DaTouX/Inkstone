@@ -324,7 +324,7 @@ export async function detectWindowsSsh(): Promise<RemoteSshDetected> {
   const json = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Get-CimInstance Win32_Service | Where-Object { $_.Name -like '*sshd*' -or $_.PathName -like '*sshd*' } | Select-Object Name,PathName,State,StartMode | ConvertTo-Json -Compress"])
   const service = pickSshService(json)
   const configText = await readFile(join(programData, 'ssh', 'sshd_config'), 'utf8').catch(() => null)
-  const groups = await run('whoami', ['/groups', '/fo', 'csv', '/nh'])
+  const groups = await run(join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'whoami.exe'), ['/groups', '/fo', 'csv', '/nh'])
   return {
     service,
     configText,
