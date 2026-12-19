@@ -284,7 +284,12 @@ function syncTabOverflow(bar: HTMLElement): void {
   bar.toggleAttribute('data-more-end', max > 1 && start < max - 1)
 }
 
-export function SettingsTabBar({ label, children }: { label: string; children: ReactNode }): ReactElement {
+export function SettingsTabBar({ label, kind = 'pages', children }: {
+  label: string
+  /** groups：窄窗第一级，几个组等宽排开、图标在上 */
+  kind?: 'pages' | 'groups'
+  children: ReactNode
+}): ReactElement {
   const bar = useRef<HTMLDivElement>(null)
   const shownTab = useRef<HTMLElement | null>(null)
   useEffect(() => {
@@ -317,7 +322,7 @@ export function SettingsTabBar({ label, children }: { label: string; children: R
     }
   }, [])
   return (
-    <div ref={bar} className="ui-settings-tabs" role="tablist" aria-label={label} onKeyDown={moveTabFocus}>
+    <div ref={bar} className="ui-settings-tabs" data-kind={kind} role="tablist" aria-label={label} onKeyDown={moveTabFocus}>
       {children}
     </div>
   )
@@ -325,12 +330,13 @@ export function SettingsTabBar({ label, children }: { label: string; children: R
 
 export interface SettingsTabProps {
   label: ReactNode
+  icon?: ReactNode
   selected?: boolean
   onPress: () => void
   'data-testid'?: string
 }
 
-export function SettingsTab({ label, selected, onPress, 'data-testid': testId }: SettingsTabProps): ReactElement {
+export function SettingsTab({ label, icon, selected, onPress, 'data-testid': testId }: SettingsTabProps): ReactElement {
   return (
     <button
       type="button"
@@ -341,7 +347,8 @@ export function SettingsTab({ label, selected, onPress, 'data-testid': testId }:
       data-testid={testId}
       onClick={onPress}
     >
-      {label}
+      {icon != null ? <span className="ui-settings-tab__icon">{icon}</span> : null}
+      <span className="ui-settings-tab__label">{label}</span>
     </button>
   )
 }

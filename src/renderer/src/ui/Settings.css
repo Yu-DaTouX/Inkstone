@@ -541,6 +541,49 @@
     box-shadow: var(--ring-focus-inset);
   }
 
+  .ui-settings-tabs[data-kind='groups'] {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+    gap: var(--s-4);
+    overflow: visible;
+    mask-image: none;
+  }
+
+  .ui-settings-tabs[data-kind='groups'] .ui-settings-tab {
+    flex-direction: column;
+    gap: var(--s-2);
+    height: auto;
+    min-width: 0;
+    padding: var(--s-6) var(--s-4);
+    font-size: var(--t-caption);
+  }
+
+  .ui-settings-tab__icon {
+    display: inline-flex;
+    transition: transform var(--dur-quick) var(--ease);
+  }
+
+  .ui-settings-tabs[data-kind='groups'] .ui-settings-tab[aria-selected='true'] .ui-settings-tab__icon {
+    transform: translateY(-1px) scale(1.08);
+  }
+
+  .ui-settings-tab__label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ui-settings-tabs[data-kind='pages'] {
+    animation: ui-settings-pages-in var(--dur-base) var(--ease);
+  }
+
+  @keyframes ui-settings-pages-in {
+    from {
+      opacity: 0;
+      translate: 0 -4px;
+    }
+  }
+
   @media (hover: hover) {
     .ui-settings-tab:hover {
       background: var(--hover);
@@ -728,8 +771,17 @@
   @media (prefers-reduced-motion: reduce) {
     .ui-settings-nav__item,
     .ui-settings-tab,
+    .ui-settings-tab__icon,
     .ui-settings-search {
       transition: none;
     }
+
+    .ui-settings-tabs[data-kind='pages'] {
+      animation: none;
+    }
+  }
+
+  :root[data-reduce-motion='true'] .ui-settings-tabs[data-kind='pages'] {
+    animation: none;
   }
 }
