@@ -1677,7 +1677,7 @@
   }
 
   .wb-ov-quota {
-    gap: var(--s-10);
+    gap: var(--s-16);
   }
 
   .wb-ov-qmain {
@@ -1753,9 +1753,11 @@
   .wb-ov-qfull {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--s-2) var(--s-8);
+    align-items: baseline;
+    gap: var(--s-6) var(--s-8);
     min-width: 0;
+    font-size: var(--t-footnote);
+    font-variant-numeric: tabular-nums;
   }
 
   .wb-ov-qfull-tag {
@@ -1779,10 +1781,10 @@
   .wb-ov-qbalance {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
+    align-items: baseline;
     gap: var(--s-8);
     min-width: 0;
-    min-height: var(--size-btn-sm);
+    font-size: var(--t-footnote);
   }
 
   .wb-ov-qmini-name {
