@@ -251,12 +251,14 @@
     min-width: 0;
   }
 
+  /* 输入框左右各比消息列多出 --composer-bleed，保持对称居中；里面的最大宽度在 composer.css 同步加上两倍。 */
   .v3-composer {
+    --composer-bleed: var(--s-12);
     position: absolute;
     inset: auto 0 0 0;
     z-index: 4;
     width: 100%;
-    padding: 0 var(--col-pad-r) var(--s-24) var(--col-pad-l);
+    padding: 0 calc(var(--col-pad-r) - var(--composer-bleed)) var(--s-24) calc(var(--col-pad-l) - var(--composer-bleed));
     pointer-events: none;
   }
 
@@ -271,14 +273,14 @@
 
   @container v3-lane (max-width: 808px) {
     .v3-composer {
-      padding-left: calc(var(--s-20) + var(--rail-gutter));
+      padding-left: calc(var(--s-20) + var(--rail-gutter) - var(--composer-bleed));
     }
   }
 
   @media (max-width: 720px) {
     @container v3-lane (max-width: 808px) {
       .v3-composer {
-        padding-left: calc(var(--s-12) + var(--rail-gutter));
+        padding-left: calc(var(--s-12) + var(--rail-gutter) - var(--composer-bleed));
       }
     }
   }
