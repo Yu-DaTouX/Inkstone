@@ -56,6 +56,7 @@
     "measure:design": "electron scripts/design/measure-design.mjs",
     "vendor:pi": "node scripts/vendor-pi.mjs",
     "vendor:pi:check": "node scripts/vendor-pi.mjs --check",
+    "version": "node scripts/sync-website-version.mjs && git add website/index.html",
     "upgrade:pi": "node scripts/upgrade-pi.mjs",
     "bump:pi": "node scripts/bump-pi.mjs",
     "vendor:search-tools": "node scripts/vendor-search-tools.mjs",

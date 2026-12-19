@@ -101,6 +101,13 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const failedCall = await service.modelCall(id, failedAt)
     ok(failedCall?.status === 'failed' && /401/.test(failedCall.error ?? '') && typeof failedCall.startedAt === 'number' && typeof failedCall.endedAt === 'number', '结束后按序号查单次调用（内存保留）', JSON.stringify(failedCall))
     ok(await service.modelCall(id, 3) === null && await service.modelCall('wf-00000000', 0) === null, '越界序号与未知运行返回空')
+    const table = await service.modelCalls(id)
+    const okCall = table.find((call) => call.status === 'done')
+    ok(table.length === 3 && okCall?.model === 'fake/session' && okCall.tokens === 2 && okCall.preview?.startsWith('EN 段') && typeof okCall.startedAt === 'number', '逐次调用表带模型、token、结果摘要与起止时间', JSON.stringify(table))
+    const okIo = await service.modelIo(id, okCall.index)
+    ok(/^段\d$/.test(okIo?.prompt ?? '') && okIo.result?.startsWith('EN 段') && !okIo.resultJson, '按序号读回单次调用的输入与完整输出', JSON.stringify(okIo))
+    const failIo = await service.modelIo(id, failedAt)
+    ok(failIo?.prompt === '段2' && failIo.result === undefined, '失败的调用也能看到输入，没有输出', JSON.stringify(failIo))
 
     fail = false
     const before = calls.length
@@ -118,6 +125,11 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const reloaded = new WorkflowService({ root: join(dir, 'runs'), workerPath, subagentCommand: async () => { throw new Error('不应派子代理') }, getSubagent: async () => undefined, runningSubagents: () => 0, push: () => undefined, findTarget: () => null })
     const fromJournal = await reloaded.modelCall(id, failedAt)
     ok(fromJournal?.status === 'done' && typeof fromJournal.endedAt === 'number', '重启后从 journal 查单次调用', JSON.stringify(fromJournal))
+    const reloadedTable = await reloaded.modelCalls(id)
+    const cachedRow = reloadedTable.find((call) => call.status === 'cached')
+    ok(reloadedTable.length === 3 && cachedRow?.preview?.startsWith('EN 段') && cachedRow.startedAt === undefined, '重启后逐次调用表从 journal 重建，沿用的调用带结果摘要', JSON.stringify(reloadedTable))
+    const cachedIo = await reloaded.modelIo(id, cachedRow.index)
+    ok(/^段\d$/.test(cachedIo?.prompt ?? '') && cachedIo.result?.startsWith('EN 段'), '沿用上次结果的调用按提示词哈希找回上次的输入', JSON.stringify(cachedIo))
     const journal = (await readFile(join(again.dir, 'journal.jsonl'), 'utf8')).split('\n').filter(Boolean).map((line) => JSON.parse(line))
     ok(journal.filter((line) => line.kind === 'io' && line.op === 'write').length === 5, 'journal 记了两次运行的写入（2 + 3）')
 

@@ -2,6 +2,7 @@
 // SidebarThreadRow / SidebarProjectFolderHeader），样式来自 desktop-look.css 引入的桌面端样式文件。
 // 手机上必须不同的地方：抽屉式打开、半屏模式、触屏下行操作常驻在当前行，写在 desktop-look.css 和 styles.css。
 import { useMemo, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
+import { pick } from '@shared/ui-lang'
 import {
   Archive,
   Check,
@@ -477,7 +478,7 @@ export function Sidebar({
   else listItems = [...pinnedSection(), ...groups.flatMap(renderFolder)]
 
   const sideClass = ['v3w-side', !open ? 'closed' : '', narrow ? (halfMode ? 'mobile-half' : 'mobile-wide') : ''].filter(Boolean).join(' ')
-  const viaLabel = via === 'direct' ? '直连' : via === 'relay' ? '中继' : ''
+  const viaLabel = via === 'direct' ? pick('内网', 'Private network') : via === 'relay' ? pick('公网中继', 'Public relay') : ''
   const hostTitle = `${connection.computerName}${viaLabel ? ` · ${viaLabel}` : ''}`
   const connectionLabel = `${CONNECTION_LABEL[streamState]}${viaLabel ? ` · ${viaLabel}` : ''}`
 

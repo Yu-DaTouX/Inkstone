@@ -5,8 +5,8 @@ export const DATA_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     id: 'devices-pair',
     section: 'devices',
-    zh: '配对新手机',
-    en: 'Pair a new phone',
+    zh: '配对手机或电脑',
+    en: 'Pair a phone or computer',
     keywords: ['配对码', '二维码', '生成配对码', '经中继配对', '连接手机', 'pairing code', 'QR', 'relay pairing']
   },
   {
@@ -27,12 +27,13 @@ export const DATA_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     id: 'devices-relay',
     section: 'devices',
-    zh: '中继接入',
-    en: 'Relay access',
-    keywords: ['中继', 'relay', '礁石', 'reef'],
+    zh: '自建中继',
+    en: 'Self-hosted relay',
+    keywords: ['中继', '公网中继', '中继接入', 'relay', '礁石', 'reef'],
     more: true
   },
   { id: 'devices-relay-url', section: 'devices', zh: '中继地址', en: 'Relay URL', keywords: ['relay url', '中继服务器'], more: true },
+  { id: 'devices-direct-url', section: 'devices', zh: '内网 HTTPS 入口', en: 'Direct HTTPS URL', keywords: ['HTTPS', 'Tailscale Serve', '锁屏提醒', '推送', 'push'], more: true },
   { id: 'data-backup-create', section: 'data', zh: '创建备份', en: 'Create backup', keywords: ['备份', 'backup', '换机'] },
   { id: 'data-backup-apply', section: 'data', zh: '换机导入 / 应用备份', en: 'Migrate / apply backup', keywords: ['换机', '导入', '回滚', '应用备份', 'migrate', 'apply'] },
   { id: 'data-backup-restore', section: 'data', zh: '只读恢复预览', en: 'Read-only preview restore', keywords: ['恢复', '还原', '只读', 'restore', 'recovery', 'preview'] },

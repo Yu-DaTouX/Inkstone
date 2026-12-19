@@ -8,8 +8,18 @@ import { Notice } from '../../ui'
 import { Button } from '../../ui-coss/button'
 import { FormDialog, FormDialogBody, FormDialogFooter, FormField } from '../../ui-coss/form-dialogs'
 import { openSettingsDialog } from '../settings/root/deep-link'
+import { requestSettingReveal } from '../settings/search/search-model'
 import { watchText } from './watch-text'
 import './watch.css'
+
+const LOOPBACK = /^(127\.|localhost$|::1$)/
+
+// 邀请只带直连地址：服务只监听本机时，别的电脑拿到邀请也连不上，不生成，直接带去改监听地址
+function openListenAddress(onClose: () => void): void {
+  onClose()
+  openSettingsDialog('devices')
+  requestSettingReveal({ section: 'devices', id: 'devices-bind' })
+}
 
 function ShareBody({ sessionId, title, onClose }: { sessionId: string; title: string; onClose: () => void }): JSX.Element {
   const { lang } = useI18n()
@@ -19,9 +29,13 @@ function ShareBody({ sessionId, title, onClose }: { sessionId: string; title: st
   const [error, setError] = useState('')
   const [remoteOff, setRemoteOff] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [loopback, setLoopback] = useState(false)
 
   useEffect(() => {
     let alive = true
+    void window.yan.remote.status().then((status) => {
+      if (alive) setLoopback(!!status?.running && LOOPBACK.test(status.host))
+    }, () => undefined)
     void window.yan.sessionShare.get(sessionId).then((view) => {
       if (alive) useSessionWatch.getState().setShare(sessionId, view)
     }, () => undefined)
@@ -73,8 +87,13 @@ function ShareBody({ sessionId, title, onClose }: { sessionId: string; title: st
 
   return (
     <>
-      {share || error ? (
+      {share || error || (loopback && !share) ? (
         <FormDialogBody>
+          {loopback && !share ? (
+            <Notice tone="ask" compact data-testid="watch-share-loopback">
+              {text.shareLoopback}
+            </Notice>
+          ) : null}
           {share ? (
             <>
               <FormField
@@ -122,7 +141,11 @@ function ShareBody({ sessionId, title, onClose }: { sessionId: string; title: st
             {text.openDeviceSettings}
           </Button>
         ) : null}
-        {share ? (
+        {!share && loopback ? (
+          <Button onClick={() => openListenAddress(onClose)} data-testid="watch-share-open-settings">
+            {text.openDeviceSettings}
+          </Button>
+        ) : share ? (
           <Button onClick={copy} data-testid="watch-share-copy">
             {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
             {copied ? text.copied : text.copy}

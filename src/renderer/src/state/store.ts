@@ -61,6 +61,7 @@ import { useSplitView } from './split-view'
 import { pushBelongsToView, viewIdentityOf } from './view-identity'
 import { consumeQuestionPush, consumeShellPush, consumeSubagentPush, consumeTaskStatePush } from './push-consumers'
 import { releaseResource } from './resource-owners'
+import { browserResourceKey } from '../features/browser/ownership'
 import type { SubmittingMessage } from './submitting-messages'
 import { compactionErrorText } from './compaction-view'
 import { uiText } from '../i18n/ui-text'
@@ -113,6 +114,15 @@ export interface Notice {
   sessionId?: string
 }
 
+export interface RewindTarget {
+  recordId: string | null
+  entryId: string | null
+  /** 弹窗里引用的那句话 */
+  preview: string
+  /** 回到这句之前后放回输入框的文字 */
+  composerText: string
+}
+
 export interface Store {
   conn: ConnState
   connDetail: string
@@ -151,9 +161,10 @@ export interface Store {
   settingsTab: string
   settingsRequestRevision: number
   checkpoints: CheckpointRecord[]
-  rewind: { recordId: string; preview: string } | null
+  /** 回到某句话之前：recordId 是文件存档（没有就只能回退对话），entryId 是会话树里那条用户消息（没有就只能恢复文件） */
+  rewind: RewindTarget | null
   refreshCheckpoints: () => Promise<void>
-  openRewind: (recordId: string, preview: string) => void
+  openRewind: (target: RewindTarget) => void
   closeRewind: () => void
   titles: Record<string, string>
   manualTitles: Record<string, string>
@@ -658,7 +669,9 @@ export const useStore = create<Store>((rawSet, get) => {
       manualTitles,
       browserState
     })
-    if (!browserState.open) releaseResource('browser')
+    // 旧版本整个应用只记一个「browser」归属，升级后丢掉
+    releaseResource('browser')
+    if (!browserState.open) releaseResource(browserResourceKey(browserState.sessionId))
 
     performance.mark('yan:bootstrap-set')
     void get().reloadModels()

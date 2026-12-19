@@ -22,6 +22,9 @@ export interface JournalEntry {
   model?: string
   usage?: unknown
   stopReason?: string
+  prompt?: string
+  promptClipped?: boolean
+  system?: string
 }
 
 export interface DivergedMark {
@@ -98,6 +101,52 @@ export function readModelJournal(input: string | unknown[]): Map<number, Journal
     if (isEntry(line) && line.kind === 'model') entries.set(line.seq, line)
   }
   return entries
+}
+
+export interface ModelCallTrace {
+  started?: JournalEntry
+  last?: JournalEntry
+  cost: number
+  tokens: number
+}
+
+function usageNumber(usage: unknown, key: 'cost' | 'totalTokens'): number {
+  const value = (usage as Record<string, unknown> | null | undefined)?.[key]
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
+}
+
+/** 某一次运行（attempt）里每个 model() 调用的首次开始记录与最后一条结果；同一调用重试时花费累加 */
+export function readModelTraces(text: string, attempt: number): Map<number, ModelCallTrace> {
+  const traces = new Map<number, ModelCallTrace>()
+  for (const line of parseLines(text)) {
+    if (!isEntry(line) || line.kind !== 'model' || line.attempt !== attempt) continue
+    const at = line.index
+    if (typeof at !== 'number' || !Number.isInteger(at) || at < 0) continue
+    let trace = traces.get(at)
+    if (!trace) {
+      trace = { cost: 0, tokens: 0 }
+      traces.set(at, trace)
+    }
+    if (line.status === 'running') {
+      trace.started ??= line
+      continue
+    }
+    trace.last = line
+    if (!line.cached) {
+      trace.cost += usageNumber(line.usage, 'cost')
+      trace.tokens += usageNumber(line.usage, 'totalTokens')
+    }
+  }
+  return traces
+}
+
+/** 沿用上次结果的调用没有本次的开始记录：按提示词哈希找之前那次的输入 */
+export function findPromptEntry(text: string, hash: string): JournalEntry | undefined {
+  let found: JournalEntry | undefined
+  for (const line of parseLines(text)) {
+    if (isEntry(line) && line.kind === 'model' && line.status === 'running' && line.hash === hash && typeof line.prompt === 'string') found = line
+  }
+  return found
 }
 
 function checkpointFile(file: string): string {

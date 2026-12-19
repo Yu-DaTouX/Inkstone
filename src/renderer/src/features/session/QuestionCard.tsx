@@ -14,6 +14,7 @@ import { approvalSlotClaimed, useApprovalSlotVersion, useClaimApprovalSlot } fro
 import { claimDigitKeys, digitChoiceIndex } from './question-keys'
 import { cardFocusKeysText, useTypingDeferredFocus } from './typing-guard'
 import { isMacPlatform } from '../../app/shortcuts'
+import { useLateQuestions } from './late-question'
 import './question.css'
 
 const INTERACTIVE = new Set(['select', 'confirm', 'input', 'editor'])
@@ -107,13 +108,15 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
       setRemaining(Math.max(0, left))
       if (left <= 0) {
         setExpired(true)
+        const state = useStore.getState()
+        useLateQuestions.getState().note(req, state.session?.sessionId)
         dismissRequest(reqId)
       }
     }
     tick()
     const id = window.setInterval(tick, 500)
     return () => window.clearInterval(id)
-  }, [deadline, reqId, dismissRequest])
+  }, [deadline, reqId, dismissRequest, req])
 
   const deferred = useTypingDeferredFocus(cardRef, reqId, questionFocusTarget, true)
   const viaComposer = answersInComposer(req)
