@@ -17,7 +17,9 @@ const ZH = {
   hostNote: '由砚连接', piNote: '由 pi 连接', source: '配置位置', connection: '连接信息',
   busy: '有任务在运行，结束后再调整。', untrusted: '项目未受信任，项目配置不生效也不能改，可在「权限」里调整。',
   conflict: '有重复的连接配置，请在配置文件里删掉一份。', computer: '电脑操作', openTools: '前往本机工具',
-  failed: '操作失败，请重试。', envInvalid: '环境变量需要填写 JSON 字符串键值对象。', scopeLabel: '管理范围'
+  failed: '操作失败，请重试。', envInvalid: '环境变量需要填写 JSON 字符串键值对象。', scopeLabel: '管理范围',
+  paste: '粘贴配置', pastePrompt: '把项目说明里的 JSON 配置粘贴到这里', pasted: '已按配置填好「{name}」，核对后保存。', pastedMany: '配置里有 {n} 个服务，先填了「{name}」。',
+  pasteInvalid: '没认出 MCP 配置：需要含 command 或 url 的 JSON。', emptyChat: '也可以在对话里说「帮我连上 xx」。'
 }
 type Labels = typeof ZH
 const EN: Labels = {
@@ -39,6 +41,8 @@ const EN: Labels = {
   hostNote: 'Connected by Inkstone', piNote: 'Connected by pi', source: 'Configuration file', connection: 'Connection details',
   busy: 'A task is running. Adjust after it finishes.', untrusted: 'Project not trusted: its config is inactive and read-only. Change this in Permissions.',
   conflict: 'Duplicate connection config. Remove one from its file.', computer: 'Computer use', openTools: 'Open local tools',
-  failed: 'Operation failed. Please retry.', envInvalid: 'Enter environment variables as a JSON object with string values.', scopeLabel: 'Scope'
+  failed: 'Operation failed. Please retry.', envInvalid: 'Enter environment variables as a JSON object with string values.', scopeLabel: 'Scope',
+  paste: 'Paste config', pastePrompt: 'Paste the JSON config from the project README here', pasted: 'Filled in “{name}” from the config. Check it, then save.', pastedMany: 'The config has {n} services; filled in “{name}” first.',
+  pasteInvalid: 'No MCP config found: paste JSON with a command or url.', emptyChat: 'You can also ask in a chat: “connect me to …”.'
 }
 export const mcpServicesText = (lang: string): Labels => lang === 'en-US' ? EN : ZH

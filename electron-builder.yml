@@ -148,3 +148,4 @@ nsis:
 
 portable:
   artifactName: ${productName}-${version}-portable.${ext}
+  splashImage: build/portableSplash.bmp

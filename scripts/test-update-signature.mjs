@@ -103,7 +103,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     }
 
     const noKeys = await launch()
-    ok(noKeys.status.phase === 'error' && noKeys.status.failedStage === 'download' && /签名校验/.test(noKeys.status.error) && model.dialogs.length === 0, '没有内置公钥的版本拒绝安装自动下载的更新，也不弹安装提示', JSON.stringify(noKeys.status))
+    ok(noKeys.status.phase === 'error' && noKeys.status.failedStage === 'download' && ['nokey', 'mismatch'].includes(noKeys.status.signature) && model.dialogs.length === 0, '没有内置公钥的版本拒绝安装自动下载的更新，也不弹安装提示', JSON.stringify(noKeys.status))
     ok(!(await noKeys.control.prepareInstallOnQuit()).install && model.installs.length === 0, '校验没通过时退出也不安装')
     ok((await noKeys.call('install')).ok === false, '校验没通过时设置里也不能安装')
 
@@ -117,10 +117,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
 
     model.sig = Buffer.alloc(64, 1).toString('base64')
     const forged = await launch({ publicKeys })
-    ok(forged.status.phase === 'error' && model.dialogs.length === 0, '签名对不上时拒绝安装，不弹安装提示')
+    ok(forged.status.phase === 'error' && forged.status.signature === 'mismatch' && /对不上/.test(forged.status.error) && model.dialogs.length === 0, '签名对不上时拒绝安装，说明可能被改动，不弹安装提示')
     model.sigResponse = { ok: false, status: 404, text: async () => '' }
     const missing = await launch({ publicKeys })
-    ok(missing.status.phase === 'error' && /404/.test(missing.status.error), '发布页没有 .sig 时拒绝安装')
+    ok(missing.status.phase === 'error' && missing.status.signature === 'missing' && /还没发布/.test(missing.status.error) && /404/.test(missing.status.errorDetail), '发布页没有 .sig 时拒绝安装，说明是校验文件还没发布', JSON.stringify(missing.status))
     delete model.sigResponse
     model.sig = await readFile(join(release, `${name}.sig`), 'utf8')
 

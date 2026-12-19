@@ -631,6 +631,49 @@ async function portableLockTests(ok, compile, root) {
   ok((await recovered.unlock('correct horse')).ok && (await vault3.read(join(root, 'portable-recover', 'api-keys.json'))) === '{"openai":"sk-secret-portable"}', '想起旧密码时，把移开的文件和锁文件换回来还能解开')
 }
 
+// 首启选「先不设密码」：凭据按明文存，之后能补设；有锁文件时跳过记号不起作用
+async function portableSkipTests(ok, compile, root) {
+  const dir = join(root, 'portable-skip')
+  await mkdir(dir, { recursive: true })
+  const v = await compile(null, {
+    stdin: { contents: "export * from './src/main/credential-vault'; export { CredentialLock, CREDENTIAL_LOCK_SKIPPED_FILE } from './src/main/portable-credential-lock'", resolveDir: process.cwd(), loader: 'ts' },
+    plugins: [electronStub]
+  })
+  const lock = new v.CredentialLock(dir)
+  const vault = v.createCredentialVault({ cipher: lock.cipher(), plaintext: () => v.portableCredentialsPlaintext(lock), log: () => undefined, plaintextBackups: false })
+  const apiKeys = join(dir, 'api-keys.json')
+  ok(!(await lock.restoreSkip()) && !lock.isSkipped() && v.portablePasswordState(lock) !== 'set', '第一次启动：没有跳过记号，仍弹设密码窗口')
+
+  let writeDone = false
+  const pendingWrite = vault.write(join(dir, 'search-config.json'), '{"key":"search-secret"}').then(() => { writeDone = true })
+  await new Promise((done) => setTimeout(done, 50))
+  ok(!writeDone, '选择之前写入照样在等')
+  await lock.skip()
+  await pendingWrite
+  ok(lock.isSkipped() && v.portablePasswordState(lock) === 'skipped' && (await exists(join(dir, v.CREDENTIAL_LOCK_SKIPPED_FILE))) && !(await lock.exists()), '先不设密码：留下跳过记号，不生成锁文件')
+  ok((await readFile(join(dir, 'search-config.json'), 'utf8')) === '{"key":"search-secret"}', '跳过后等着的写入按明文写出，不会卡住')
+  await vault.write(apiKeys, '{"openai":"sk-plain"}')
+  ok((await readFile(apiKeys, 'utf8')) === '{"openai":"sk-plain"}' && (await vault.read(apiKeys)) === '{"openai":"sk-plain"}', '跳过后凭据明文读写')
+  ok((await lock.cipher().available()) === false, '跳过时加密报不可用而不是一直等')
+
+  const restarted = new v.CredentialLock(dir)
+  ok((await restarted.restoreSkip()) && restarted.isSkipped(), '下次启动认出跳过记号，不再弹窗')
+
+  await restarted.setup('correct horse')
+  const vault2 = v.createCredentialVault({ cipher: restarted.cipher(), plaintext: () => v.portableCredentialsPlaintext(restarted), log: () => undefined, plaintextBackups: false })
+  await vault2.sweep(v.credentialFilesIn(dir), { countStart: false })
+  const keyId = await restarted.keyIdOnDisk()
+  const sealed = await readFile(apiKeys, 'utf8')
+  ok(!restarted.isSkipped() && v.portablePasswordState(restarted) === 'set' && !(await exists(join(dir, v.CREDENTIAL_LOCK_SKIPPED_FILE))), '在设置里补设密码：跳过记号删掉，状态变成已设')
+  ok(sealed.startsWith(`inkstone-sealed:v1:${keyId}:`) && !sealed.includes('sk-plain') && !(await readdir(dir)).some((name) => name.includes('.plaintext-')), '补设后明文凭据立即加密，不留明文备份')
+
+  await writeFile(join(dir, v.CREDENTIAL_LOCK_SKIPPED_FILE), '{}')
+  const guarded = new v.CredentialLock(dir)
+  ok(!(await guarded.restoreSkip()) && !guarded.isSkipped(), '已设密码时即使放回跳过记号也照样要密码')
+  ok(await errorOf(() => guarded.skip()) !== null, '有锁文件时不能再选跳过')
+  ok((await guarded.unlock('correct horse')).ok, '已设密码的照常解锁')
+}
+
 async function retentionTests(ok, compile, root) {
   const dir = join(root, 'retention')
   await mkdir(dir, { recursive: true })
@@ -817,4 +860,5 @@ await runSuite(import.meta.url, async (ok, compile) => {
   await vaultTests(ok, compile, root)
   await retentionTests(ok, compile, root)
   await portableLockTests(ok, compile, root)
+  await portableSkipTests(ok, compile, root)
 })

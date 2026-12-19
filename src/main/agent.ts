@@ -317,6 +317,8 @@ export type CapabilityAuthorizationPrompt = {
   cwd: string
   digest: string
   endpoint?: string
+  // 本会话的应用内审批卡；有它时本地包授权在对话里问，不弹系统对话框
+  ask?: (request: { title: string; message: string; options: string[]; placeholder: string; timeout: number }) => Promise<HostUiResponse>
 }
 
 function stateModelKey(data: unknown): string | undefined {
@@ -649,7 +651,7 @@ export class AgentController extends EventEmitter {
       const confirm = this.confirmCapabilityAuthorization
       return confirm ? async (request) => {
         await this.releaseBeforeAsking()
-        return confirm(request)
+        return confirm({ ...request, ask: (ask) => this.requestApprovalChoice(ask) })
       } : undefined
     },
     bundledSkills: () => this.bundledSkills,

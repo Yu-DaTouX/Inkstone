@@ -97,9 +97,9 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
       })
   }
 
-  const act = (action: 'check' | 'download'): void => {
+  const act = (action: 'check' | 'download' | 'later'): void => {
     setError('')
-    const pending = action === 'check' ? window.yan.appUpdate.check() : window.yan.appUpdate.download()
+    const pending = action === 'check' ? window.yan.appUpdate.check() : action === 'later' ? window.yan.appUpdate.installLater() : window.yan.appUpdate.download()
     void pending
       .then((value) => {
         if (alive.current) setStatus(value)
@@ -144,9 +144,14 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
       ? text.aboutPhaseDownloadError
       : status.phase === 'error' && status.failedStage === 'install'
         ? text.aboutPhaseInstallError
-        : text[PHASE_TEXT[status.phase]]
+        : status.phase === 'downloaded' && status.scheduled
+          ? status.automatic ? text.aboutPhaseScheduled : text.aboutPhaseScheduledQuit
+          : text[PHASE_TEXT[status.phase]]
   const hasStatusError = !installStage && (status?.phase === 'error' || (status?.phase === 'downloaded' && !!status.error))
-  const retryableDownload = status?.phase === 'error' && status.failedStage === 'download' && !!status.latest
+  // 签名问题重下一遍也一样，只给发布页
+  const retryableDownload = status?.phase === 'error' && status.failedStage === 'download' && !!status.latest && !status.signature
+  const showReleases = status?.phase === 'manual' || status?.phase === 'error'
+  const rawError = hasStatusError && status?.errorDetail && status.errorDetail !== status.error ? status.errorDetail : ''
   const detail = updateStatusDetail(status)
   const percent = updatePercent(status)
   const installText = installStage === 'restart' ? t('settings.about.installRestart') : t('settings.about.installBackup')
@@ -178,6 +183,12 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
                     ? `${phase} · ${detail}`
                     : phase}
               </span>
+              {rawError ? (
+                <details className="mt-1 text-muted-foreground" data-testid="v3-about-update-raw">
+                  <summary className="cursor-pointer select-none">{text.aboutUpdateErrorDetail}</summary>
+                  <code className="block select-text break-all font-mono text-xs">{rawError}</code>
+                </details>
+              ) : null}
               {installStage ? (
                 <SettingsProgress label={installText} value={null} testId="v3-about-update-install-progress" stage={installStage} />
               ) : percent !== null ? (
@@ -187,10 +198,16 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
           }
           control={
             <>
-              {status?.phase === 'manual' ? (
+              {status?.phase === 'manual' && status.portable && status.downloadUrl ? (
+                <Button size="sm" data-testid="v3-about-update-get" onClick={() => { void window.yan.browser.openExternal(status.downloadUrl) }}>
+                  {text.aboutUpdateGetPortable}
+                </Button>
+              ) : null}
+              {showReleases ? (
                 <Button
                   variant="outline"
                   size="sm"
+                  data-testid="v3-about-update-releases"
                   onClick={() => {
                     if (status.releaseUrl) void openBrowser(status.releaseUrl)
                   }}
@@ -201,6 +218,11 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
               {status?.phase === 'available' || retryableDownload ? (
                 <Button variant="outline" size="sm" onClick={() => act('download')}>
                   {retryableDownload ? text.aboutUpdateRetryDownload : text.aboutUpdateDownload}
+                </Button>
+              ) : null}
+              {status?.phase === 'downloaded' && !installStage && !status.scheduled ? (
+                <Button variant="outline" size="sm" data-testid="v3-about-update-later" onClick={() => act('later')}>
+                  {status.automatic ? text.aboutUpdateLater : text.aboutUpdateOnQuit}
                 </Button>
               ) : null}
               {status?.phase === 'downloaded' || installStage ? (

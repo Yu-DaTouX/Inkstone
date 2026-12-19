@@ -537,6 +537,43 @@
     max-width: 48ch;
   }
 
+  .v3-panel-fatal {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s-8);
+    min-width: 0;
+    padding: var(--s-16);
+    color: var(--fg2);
+    text-align: center;
+  }
+  .v3-panel-fatal[data-testid="v3-panel-fatal-panel"] {
+    position: absolute;
+    inset-block-start: calc(var(--size-head) + var(--s-8));
+    inset-inline-end: var(--s-8);
+    z-index: var(--z-rail);
+    max-width: 320px;
+    border-radius: var(--r-md);
+    background: var(--surface, var(--bg));
+    box-shadow: var(--shadow-pop);
+  }
+  .v3-panel-fatal-title {
+    color: var(--fg);
+  }
+  .v3-panel-fatal-detail {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    font-size: var(--t-footnote);
+  }
+  .v3-panel-fatal-actions {
+    display: flex;
+    gap: var(--s-4);
+  }
+
   .v3-fatal-detail {
     max-width: 80ch;
     max-height: 30vh;
@@ -587,6 +624,11 @@
   .v3-extension-skip-detail {
     white-space: pre-line;
     overflow-wrap: anywhere;
+  }
+  .v3-conn-detail-toggle {
+    color: var(--fg2);
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
 }
 

@@ -89,12 +89,14 @@
         "zh-CN": {
           "desc": "在本机把 Command Code 转成 OpenAI / Anthropic 兼容接口。",
           "target": "安装后自动添加自定义服务 yan-commandcode-proxy：到「设置 → 模型 → 自定义服务」编辑它，填入 Command Code 的 user_ 开头的 Key 并保存即可用。代理在独立进程运行，只监听 http://127.0.0.1:3050/v1，砚启动时自动运行。",
+          "risk": "代理会模拟官方客户端和设备指纹，可能违反 Command Code 服务条款或触发风控封号，风险自担。",
           "hint": "社区项目 MAXeaglet/commandcode-proxy，许可 MIT。YAN_COMMANDCODE_PROXY_PORT 可换端口。卸载插件不删除该自定义服务。代理按官方 CLI 协议请求并模拟设备指纹，可能违反服务条款或触发风控，风险自担。不保存密钥；有系统代理时上游请求经系统代理。"
         },
         "en-US": {
           "name": "Command Code proxy",
           "desc": "Exposes Command Code locally as OpenAI / Anthropic compatible endpoints.",
           "target": "Installing adds the custom service yan-commandcode-proxy: edit it in Settings → Models → Custom services, enter your Command Code key starting with user_ and save. The proxy runs in a separate process, listens only on http://127.0.0.1:3050/v1 and starts with Inkstone.",
+          "risk": "The proxy imitates the official client and device fingerprint. It may break the Command Code terms of service or get the account flagged; use at your own risk.",
           "hint": "Community project MAXeaglet/commandcode-proxy, MIT licensed. Change the port with YAN_COMMANDCODE_PROXY_PORT. Removing the plugin keeps the custom service. The proxy replays the official CLI protocol with a simulated device fingerprint, which may break the terms of service or trigger risk controls; use at your own risk. Keys are not stored; upstream requests use the system proxy when one is set."
         }
       }

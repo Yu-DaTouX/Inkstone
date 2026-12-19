@@ -13,6 +13,8 @@ export interface PluginCatalogText {
   desc: string
   target?: string
   hint?: string
+  // 安装前必须让人看到的风险，确认框里单独醒目显示
+  risk?: string
 }
 
 export interface PluginCatalogEntry {
@@ -66,7 +68,8 @@ function normalizeText(value: unknown): PluginCatalogText | undefined {
   const name = shortText(raw.name, 80)
   const target = shortText(raw.target, 400)
   const hint = shortText(raw.hint, 400)
-  return { desc, ...(name ? { name } : {}), ...(target ? { target } : {}), ...(hint ? { hint } : {}) }
+  const risk = shortText(raw.risk, 200)
+  return { desc, ...(name ? { name } : {}), ...(target ? { target } : {}), ...(hint ? { hint } : {}), ...(risk ? { risk } : {}) }
 }
 
 function normalizeEntry(value: unknown): PluginCatalogEntry | null {
@@ -116,5 +119,10 @@ export const BUILTIN_PLUGIN_CATALOG: PluginCatalogView = {
 export function pluginText(entry: PluginCatalogEntry, lang: string): PluginCatalogText {
   const primary: PluginCatalogLang = lang === 'en-US' ? 'en-US' : 'zh-CN'
   const fallback: PluginCatalogLang = primary === 'en-US' ? 'zh-CN' : 'en-US'
-  return entry.text[primary] ?? entry.text[fallback] ?? { desc: '' }
+  const text = entry.text[primary] ?? entry.text[fallback] ?? { desc: '' }
+  if (text.risk) return text
+  // 远端目录比本机旧、还没写风险时，用随包目录里同一插件的风险说明兜底
+  const builtin = (builtinCatalog as { plugins?: unknown[] }).plugins?.map(normalizeEntry).find((item) => item?.id === entry.id)
+  const risk = builtin ? (builtin.text[primary] ?? builtin.text[fallback])?.risk : undefined
+  return risk ? { ...text, risk } : text
 }

@@ -58,6 +58,7 @@ const api: YanBridge = {
     automatic: (enabled) => invoke('yan:update:automatic', enabled),
     download: () => invoke('yan:update:download'),
     install: () => invoke('yan:update:install'),
+    installLater: () => invoke('yan:update:installLater'),
     whatsNew: () => invoke('yan:update:whatsNew'),
     whatsNewSeen: (version) => invoke('yan:update:whatsNewSeen', version)
   },
@@ -188,6 +189,8 @@ const api: YanBridge = {
   authFileInfo: () => invoke('yan:authFileInfo'),
   credentialBackups: () => invoke('yan:credentialBackups'),
   removeCredentialBackups: () => invoke('yan:removeCredentialBackups'),
+  portablePasswordState: () => invoke('yan:portablePasswordState'),
+  setPortablePassword: () => invoke('yan:setPortablePassword'),
   accountQuota: () => invoke('yan:accountQuota'),
   accountResetCredit: (provider, key, creditId) => invoke('yan:accountResetCredit', provider, key, creditId),
   codexAccounts: () => invoke('yan:codexAccounts'),

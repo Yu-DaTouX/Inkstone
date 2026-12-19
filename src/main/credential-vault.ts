@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process'
 import { basename, dirname, join } from 'node:path'
 import { escapeRegExp } from '../shared/escape'
 import { pick } from '../shared/ui-lang'
-import { CREDENTIAL_VAULT_ERROR } from '../shared/credential-vault'
+import { CREDENTIAL_VAULT_ERROR, type PortablePasswordState } from '../shared/credential-vault'
 import { atomicWriteFile } from './atomic-write'
 import { PORTABLE_DATA_DIR, YAN_DIR } from './paths'
 import { CredentialLock } from './portable-credential-lock'
@@ -649,10 +649,21 @@ export const portableCredentialLock: CredentialLock | null = PORTABLE_DATA_DIR ?
 export const credentialVault = createCredentialVault({
   cipher: portableCredentialLock ? portableCredentialLock.cipher() : safeStorageCipher(electronSafeStorage, electronKeyId),
   restrict: restrictToCurrentUser,
-  plaintext: () => plaintextCredentialsRequested(),
+  plaintext: () => portableCredentialsPlaintext(),
   log: logLine,
   plaintextBackups: !portableCredentialLock
 })
+
+// 明文：启动参数或环境变量要求，或便携版首启选了「先不设密码」
+export function portableCredentialsPlaintext(lock: CredentialLock | null = portableCredentialLock): boolean {
+  return plaintextCredentialsRequested() || lock?.isSkipped() === true
+}
+
+export function portablePasswordState(lock: CredentialLock | null = portableCredentialLock): PortablePasswordState {
+  if (!lock) return 'not-portable'
+  if (lock.isUnlocked()) return 'set'
+  return plaintextCredentialsRequested() ? 'forced-plaintext' : 'skipped'
+}
 
 // 忘记便携版密码：用旧密码加密的凭据文件改名移到一边（不删除），锁文件也改名留着，之后重设密码、重新填写凭据
 export async function setAsideLockedCredentials(lock: CredentialLock, dir: string = YAN_DIR): Promise<string[]> {
@@ -695,7 +706,7 @@ export function credentialBackupProgress(dir: string = YAN_DIR): Promise<BackupP
 }
 
 export async function sweepCredentialFiles(dir: string = YAN_DIR, options: { countStart?: boolean } = {}): Promise<void> {
-  if (PORTABLE_DATA_DIR && options.countStart !== false) await logLine(join(dir, LOG_FILE), plaintextCredentialsRequested() ? 'portable build: plaintext requested explicitly; credentials stay in plaintext' : 'portable build: credentials are encrypted with the portable password')
+  if (PORTABLE_DATA_DIR && options.countStart !== false) await logLine(join(dir, LOG_FILE), plaintextCredentialsRequested() ? 'portable build: plaintext requested explicitly; credentials stay in plaintext' : portableCredentialLock?.isSkipped() ? 'portable build: no password set yet (skipped at first start); credentials stay in plaintext' : 'portable build: credentials are encrypted with the portable password')
   await credentialVault.sweep(credentialFilesIn(dir), options)
 }
 

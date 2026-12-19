@@ -66,6 +66,7 @@ import { createPiPackageActivationHostPorts } from './capabilities/pi-package-ac
 import { PiPackageActivationScheduler, createPiPackageActivationTicker } from './capabilities/pi-package-scheduler'
 import { smokeStagedPiPackage } from './capabilities/pi-package-smoke'
 import { allowTrust, trustStatus } from './project-trust'
+import { askPackageConsent } from './capabilities/package-consent'
 import { resolvePi } from './protocol'
 import { applyZoom, clampScale, peekUiScale, stepScale, zoomState } from './zoom'
 import { BrowserController, DOWNLOAD_CONFIRM_BYTES, type LargeDownload } from './browser'
@@ -872,6 +873,8 @@ attention = createAttentionService({
     push({ ch: 'tray-select-session', payload: target })
   },
   quit: () => void requestExit({ source: 'tray' }),
+  pendingUpdate: () => updateControl?.pendingVersion(),
+  installUpdate: () => void updateControl?.installFromTray(),
   onThemeChange: (listener) => {
     nativeTheme.on('updated', listener)
     return () => nativeTheme.removeListener('updated', listener)
@@ -1999,6 +2002,14 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
           if (!win || win.isDestroyed()) return 'deny'
           const isRemote = request.kind === 'remote-mcp'
           const trust = isRemote ? null : await trustStatus(request.cwd)
+          if (!isRemote && trust && request.ask) {
+            return askPackageConsent({ ...request, ask: request.ask, trusted: trust.trusted, allowTrust: async (cwd) => {
+              const saved = await allowTrust(cwd)
+              if (saved.ok) void runners?.reloadMcpServers().catch(() => undefined)
+              else if (win && !win.isDestroyed()) void dialog.showMessageBox(win, { type: 'error', title: pick('无法信任项目', 'Cannot trust project'), message: pick('项目包授权未保存', 'Package authorization was not saved'), detail: saved.error ?? pick('写入 Pi trust.json 失败。没有保存候选授权。', 'Failed to write Pi trust.json. The authorization was not saved.'), buttons: [pick('确定', 'OK')], noLink: true })
+              return saved
+            } })
+          }
           const buttons = isRemote
             ? [pick('拒绝', 'Deny'), pick('允许此项目连接该 host', 'Allow this project to connect to the host')]
             : trust?.trusted
@@ -2667,7 +2678,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
       if (isQuitting || shuttingDown || exitRequestInFlight) return false
       const exit = await requestExit({ source: `update-${source}`, installUpdate: true })
       return exit.action === 'save-and-exit' || exit.action === 'interrupt-exit'
-    })
+    }, undefined, { onChange: refreshTrayMenu })
   }
   registerVoiceIpc(ipc, {
     plugins: bundledPlugins,
@@ -3135,10 +3146,10 @@ app.whenReady().then(async () => {
   })
   await storageMoveReady
   try { releaseDesktopDataRoot = await lockDataRoot(YAN_DIR); ownsDataRoot = true } catch (error) { exitReason = 'data-root-lock'; reportMainError('data-root-writer', error); dialog.showErrorBox(pick('砚无法启动', 'Inkstone failed to start'), `${error instanceof Error ? error.message : String(error)}\n\n${appLogNote()}`); app.exit(1); return }
-  // 便携版：凭据用密码加密，先解锁（第一次设密码）再启动其余部分；没解锁前读写凭据都会等着，不会写明文
+  // 便携版：凭据用密码加密，先解锁（第一次设密码，可先不设）再启动其余部分；没解锁前读写凭据都会等着，不会写明文
   const credentialLock = portableCredentialLock
   let disposeUnlockWindow = (): void => undefined
-  if (credentialLock && (!plaintextCredentialsRequested() || await credentialLock.exists())) {
+  if (credentialLock && !(await credentialLock.restoreSkip()) && (!plaintextCredentialsRequested() || await credentialLock.exists())) {
     let unlocked = false
     try {
       const outcome = await unlockPortableCredentials(credentialLock, () => setAsideLockedCredentials(credentialLock))

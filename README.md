@@ -26,14 +26,21 @@
 | iOS / Android（Web / PWA） | 无需安装 App；随桌面端内置，或部署 `out/remote-web/` 至自建中继的 `/r/` | 在电脑端 **设置 → 手机与远程** 打开手机接入（内网：Tailscale、局域网）或配置自建公网中继，手机相机扫二维码直接打开，支持添加到主屏幕与后台 Web Push 审批提醒。 |
 | Android / iOS App（测试中） | 安卓：发布页的 `Inkstone-mobile-<版本>.apk`；iOS：Actions 里「Mobile packages」运行页的 Artifacts `yan-ios`（未签名 ipa） | 安卓直接安装；iOS 用 Sideloadly 或 AltStore 以自己的 Apple ID 签名安装（免费 ID 每 7 天重签）。打开后粘贴电脑端 **设置 → 手机与远程** 的配对链接。App 内暂无后台提醒。 |
 
-Windows 安装包未签名，可能出现「未知发布者」提示，请从本仓库 [Releases](https://github.com/Yu-DaTouX/Inkstone/releases) 下载并核对校验和：在 PowerShell 里运行 `Get-FileHash .\Inkstone-<版本>-win-1-setup.exe`，结果应与 `SHA256SUMS.txt` 里同名那一行一致（大小写不同不影响）。各版本更新内容见 [更新日志](https://github.com/Yu-DaTouX/Inkstone/releases)。
+第一次用选安装版：在发布页 **Assets** 里下载以 `-setup.exe` 结尾的文件（会自动更新）；`.blockmap`、`latest.yml`、`.sig` 是更新器用的，不用下载。
+
+安装包还没有数字签名，双击后 Windows 会弹出蓝色的「Windows 已保护你的电脑」，只有「不运行」一个按钮。这是 SmartScreen 对未签名程序的提示，不是查到了病毒：
+
+1. 点提示里的小字 **更多信息**；
+2. 再点出现的 **仍要运行**。
+
+请只从本仓库 [Releases](https://github.com/Yu-DaTouX/Inkstone/releases) 下载，并核对校验和：在 PowerShell 里运行 `Get-FileHash .\Inkstone-<版本>-win-1-setup.exe`，结果应与 `SHA256SUMS.txt` 里同名那一行一致（大小写不同不影响）。各版本更新内容见 [更新日志](https://github.com/Yu-DaTouX/Inkstone/releases)。
 
 ## 怎么用
 
 - **在项目里做事**：选定文件夹后，用 `@` 引用文件、拖入图片或文档，`/` 调命令，`Ctrl+K` 搜会话与命令；回复结束后输入框会预测下一句，按 `Tab` 填入。
 - **边做边看成果**：改动、文件、PDF、办公文档、内置浏览器、终端和生成的 HTML 成果页都在右栏打开，支持分列与四周停靠。
 - **多任务并行**：多会话左右分屏；Git 项目支持在独立工作树中并行任务；复杂任务可派子 Agent 或工作流后台分工，运行中随时插话。
-- **装扩展、存模板**：缺技能、MCP 或插件（语音输入、ComfyUI 生图、Command Code 代理、桌宠、[Minecraft 模组开发](https://github.com/Yu-DaTouX/inkstone-minecraft-plugin)）可在对话里审查并安装；常用流程可存为办事模板复用。
+- **装插件、存技能**：缺技能、MCP 或插件（语音输入、ComfyUI 生图、Command Code 代理、桌宠、[Minecraft 模组开发](https://github.com/Yu-DaTouX/inkstone-minecraft-plugin)）可在对话里审查并安装；常用流程可存成自己的技能复用。
 - **手机与旁观**：iOS / Android 浏览器（PWA）经 X25519 + AES-256-GCM 端到端加密通道直连（Tailscale / Radmin）或经自配 WSS 中继连接后，可看进度、答问题、批操作并接收后台 Web Push 提醒；也可生成只读邀请让另一台砚旁观当前会话。
 
 ## 核心设计
