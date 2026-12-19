@@ -365,13 +365,6 @@ export function QuotaCard({
       ) : null}
       {card.staleError && card.status !== 'error' ? <p className="wb-quota-error" data-tone="ask" data-testid="v3-wb-quota-stale-error">{[t('quota.readFailed', { msg: card.staleError }), quotaReadAgo(t, card.checkedAt, now, true)].join(' · ')}</p> : null}
 
-      {card.windows.length && !folded ? (
-        <div className="wb-quota-wins">
-          {card.windows.map((window, index) => (
-            <QuotaMeter key={window.id} window={window} name={names[index]} stale={stale} now={now} t={t} />
-          ))}
-        </div>
-      ) : null}
       {card.balance && !folded ? (
         <div className="wb-quota-balance" data-tone={stale ? 'stale' : 'ok'}>
           <span className="wb-quota-win-label">{card.balance.label}</span>
@@ -380,6 +373,13 @@ export function QuotaCard({
           ) : (
             <span className="wb-quota-balance-value ui-meta-num">{money(card.balance.amount, card.balance.currency)}</span>
           )}
+        </div>
+      ) : null}
+      {card.windows.length && !folded ? (
+        <div className="wb-quota-wins">
+          {card.windows.map((window, index) => (
+            <QuotaMeter key={window.id} window={window} name={names[index]} stale={stale} now={now} t={t} />
+          ))}
         </div>
       ) : null}
 
