@@ -135,7 +135,7 @@
     content-visibility: auto;
     overflow-clip-margin: var(--s-16);
   }
-  .v3-msg.v3-msg-nav {
+  .v3-msg.v3-msg-nav:where(:not(.user)) {
     border-radius: var(--r-md);
     animation: v3-msg-nav-flash calc(var(--dur-slow) * 2) var(--ease-glide) both;
   }

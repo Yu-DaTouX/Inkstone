@@ -139,7 +139,19 @@
     border-radius: var(--r-md);
     background: var(--sunken);
   }
-  :is(.v3-msg, [data-tool-call-id]).msg-located { border-radius: var(--r-md); animation: v3-msg-nav-flash calc(var(--dur-slow) * 2) var(--ease-glide) both; }
+  /* 用户消息整行还包含悬停工具栏；定位只照亮内容，不向下一轮扩散。 */
+  @media (prefers-reduced-motion: no-preference) {
+    :root:not([data-reduce-motion='true']) .v3-msg.user:is(.msg-located, .v3-msg-nav) > .v3-user-body > :is(.v3-bubble, .v3-qa, .v3-user-images, .v3-user-files) {
+      animation: v3-user-nav-flash calc(var(--dur-slow) * 2) var(--ease-glide);
+    }
+  }
+  @keyframes v3-user-nav-flash {
+    from {
+      background-color: color-mix(in srgb, var(--accent) 16%, transparent);
+      box-shadow: inset 0 0 0 var(--hair, 1px) color-mix(in srgb, var(--accent) 52%, transparent);
+    }
+  }
+  :is(.v3-msg:where(:not(.user)), [data-tool-call-id]).msg-located { border-radius: var(--r-md); animation: v3-msg-nav-flash calc(var(--dur-slow) * 2) var(--ease-glide) both; }
   [data-tool-call-id].msg-located { outline: 1px solid var(--accent); outline-offset: var(--s-4); }
   @media (prefers-reduced-motion: reduce) { :is(.v3-msg, [data-tool-call-id]).msg-located { animation: none; } }
   :root[data-reduce-motion='true'] :is(.v3-msg, [data-tool-call-id]).msg-located { animation: none; }
