@@ -2,7 +2,7 @@ import { memo, useEffect, useState, type CSSProperties, type JSX, type KeyboardE
 import { useShallow } from 'zustand/react/shallow'
 import { useI18n, useT, type MessageKey } from '../../i18n'
 import { useStore } from '../../state/store'
-import { THINK_LABEL } from '../../state/think-label'
+import { thinkLevelLabel } from '../../state/think-label'
 import { useRunsV3, phaseWord, runTone } from '../../state/runs-v3'
 import { findSubagentSnapshot, subagentLineModel, type SubagentLineModel } from './turn-lines'
 import { selectSubagentRuns, subagentRunsForTurnScope, type TurnSubagentScope } from '../../state/subagent-view'
@@ -34,7 +34,7 @@ import {
 import { useToolExpansion } from './use-tool-run'
 import { useRunNow } from './run-clock'
 import './subagents.css'
-import { turnModelLabel } from './turn-model-label'
+import { useSubagentModelName } from './subagent-model-name'
 import { Badge, Button, ProgressBar, ShimmerText } from '../../ui'
 import { Card, CardStatus, CardSummary, CardTitle, type CardStatusTone } from '../../ui/Card'
 import { ContextGauge } from '../../patterns/ContextGauge'
@@ -185,11 +185,11 @@ function subagentContextUsage(
 
 function useSubagentModelParts(run: SubagentRun): { name: string | null; think: string | null } {
   const t = useT()
-  const models = useStore((s) => s.models)
   const sameModel = useStore((s) => sameAsSessionModel(run, s.session?.model, s.session?.thinkingLevel))
-  const name = run.model && !sameModel ? turnModelLabel(run.model, models).label : null
+  const modelName = useSubagentModelName(run.model)
+  const name = !sameModel ? modelName : null
   const level = run.thinkingLevel?.trim()
-  const think = level ? (THINK_LABEL[level] ? t(THINK_LABEL[level]) : level) : null
+  const think = level ? thinkLevelLabel(level) : null
   return { name, think: [think, run.sideQuestion ? t('sa.sideQuestion') : run.fork ? 'fork' : null].filter(Boolean).join(' · ') || null }
 }
 
@@ -402,7 +402,7 @@ const SubagentRow = memo(function SubagentRow({ run, snapshot, index = 0 }: { ru
       {modelName || modelTail ? (
         <span className="v3-sa-model" data-testid="v3-subagent-model" title={run.model}>
           {modelName ? <span className="v3-sa-model-name">{modelName}</span> : null}
-          {modelTail ? <span className="v3-sa-model-tail" data-testid="v3-subagent-think">{modelName ? ` · ${modelTail}` : t('sa.thinkLevel', { level: modelTail })}</span> : null}
+          {modelTail ? <span className="v3-sa-model-tail" data-testid="v3-subagent-think">{modelName ? `· ${modelTail}` : t('sa.thinkLevel', { level: modelTail })}</span> : null}
         </span>
       ) : null}
       {context ? <ContextGauge usage={context} className="v3-sa-usage" data-testid="v3-subagent-context" /> : null}
