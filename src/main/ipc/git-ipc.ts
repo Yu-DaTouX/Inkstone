@@ -126,6 +126,7 @@ export function registerGitIpc(ipc: IpcRegistrar, deps: GitIpcDeps): void {
     switch (kind) {
       case 'stage':
       case 'unstage':
+      case 'discard':
         action = { ...base, kind, paths }
         break
       case 'stage-all':

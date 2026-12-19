@@ -150,7 +150,10 @@ const api: YanBridge = {
     preview: (recordId) => invoke('yan:checkpoints:preview', recordId),
     restore: (recordId) => invoke('yan:checkpoints:restore', recordId),
     undo: (undoId) => invoke('yan:checkpoints:undo', undoId),
-    assess: (cwd) => invoke('yan:checkpoints:assess', cwd)
+    assess: (cwd) => invoke('yan:checkpoints:assess', cwd),
+    sessionChanges: () => invoke('yan:checkpoints:sessionChanges'),
+    fileDiff: (path) => invoke('yan:checkpoints:fileDiff', path),
+    revertFile: (path) => invoke('yan:checkpoints:revertFile', path)
   },
   searchSessions: (query, limit) => invoke('yan:searchSessions', query, limit),
   usageStats: (range) => invoke('yan:usageStats', range),

@@ -38,7 +38,7 @@ import type {
   LocalModelServer,
   ModelsShrink
 } from './custom-provider'
-import type { CheckpointPreview, CheckpointRecord, CheckpointRestoreResult, WorkspaceFit } from './checkpoints'
+import type { CheckpointPreview, CheckpointRecord, CheckpointRestoreResult, SessionChanges, SessionFileDiff, SessionFileRevert, WorkspaceFit } from './checkpoints'
 import type { GitChangesOptions, GitChangesResult, GitDiffRequest, GitDiffResult, GitPathScreen, GitRefOption, GitRemoteIdentity, GitRepoState } from './git'
 import type { GithubBridge } from './github'
 export type {
@@ -1642,6 +1642,9 @@ export interface YanBridge {
     restore(recordId: string): Promise<CheckpointRestoreResult>
     undo(undoId: string): Promise<CheckpointRestoreResult>
     assess(cwd: string): Promise<WorkspaceFit | null>
+    sessionChanges(): Promise<SessionChanges>
+    fileDiff(path: string): Promise<SessionFileDiff>
+    revertFile(path: string): Promise<SessionFileRevert>
   }
   searchSessions(query: string, limit?: number): Promise<SessionSearchResult>
   usageStats(range: UsageRange): Promise<UsageStatsResult>

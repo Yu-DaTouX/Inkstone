@@ -46,6 +46,8 @@ import {
 import { ChangesFileDiff } from './ChangesFileDiff'
 import { CreatePullRequestButton } from '../github/CreatePullRequest'
 import { ChangesBinaryGroup } from './ChangesBinaryGroup'
+import { SessionChanges } from './SessionChanges'
+import { splitChangePath } from './ChangeEntryLabel'
 import { buildFileTree, createLimitedQueue, distinctChangeDirs, flattenFileTree, isCompactPane, isLargeDiff, isLargeFile, sortChangeItems } from './file-list'
 import { useChangesFileList } from './use-file-list'
 import { useChangesAutoRefresh } from './use-changes-autorefresh'
@@ -659,6 +661,13 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
   const hasEntries = Boolean(source.changes || source.entries)
   const hasTracked = (repo?.stagedCount ?? 0) + (repo?.unstagedCount ?? 0) > 0
   const canAct = Boolean(bridge()?.action) && Boolean(expected) && owner.active
+  const [discard, setDiscard] = useState<ChangeItem | null>(null)
+  const discardDisabled = !canAct || runner.busy !== null
+  const revertLabel = t('changes.revert')
+  const gitRevert = useMemo(
+    () => (scope.kind === 'working' ? { label: revertLabel, disabled: discardDisabled, onPress: setDiscard } : undefined),
+    [scope.kind, revertLabel, discardDisabled]
+  )
   const sync = repo
     ? primaryAction({
         stagedCount: 0,
@@ -1069,6 +1078,8 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
           >
             {problem}
           </Notice>
+        ) : notRepo && owner.active ? (
+          <SessionChanges cwd={cwd} tick={tick} text={text} lang={resolvedLang} mode={mode} schedule={schedule} annotate={annotate} onRefresh={refresh} />
         ) : (
           <EmptyState size="sm" title={problem} className="changes-pane__empty" />
         )
@@ -1236,6 +1247,7 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
                     onToggle={toggleFile}
                     onRetry={refresh}
                     annotate={annotate}
+                    revert={gitRevert}
                   />
                 ))}
                 {binaryItems.length > 0 ? (
@@ -1299,6 +1311,22 @@ export function ChangesPane({ owner, gitSource, loadPatch, lang, className, visi
           else if (kind) void pushNow(kind)
         }}
         data-testid="git-confirm-push"
+      />
+      <ConfirmDialog
+        isOpen={discard !== null}
+        onOpenChange={(open) => {
+          if (!open) setDiscard(null)
+        }}
+        title={t('changes.revertTitle', { name: discard ? splitChangePath(discard.path).name : '' })}
+        description={t('changes.revertGitDesc')}
+        confirmLabel={t('changes.revertConfirm')}
+        tone="danger"
+        onConfirm={() => {
+          const item = discard
+          setDiscard(null)
+          if (item) void runner.run({ kind: 'discard', paths: unstagePaths(item) })
+        }}
+        data-testid="changes-revert-confirm"
       />
     </section>
   )

@@ -1,6 +1,6 @@
 import { pick } from '../shared/ui-lang'
-import { isAbsolute, resolve } from 'node:path'
-import { stat } from 'node:fs/promises'
+import { isAbsolute, join, resolve, sep } from 'node:path'
+import { lstat, rm, stat } from 'node:fs/promises'
 import type { GitRepoState } from '../shared/git'
 import {
   buildCommitArgs,
@@ -147,7 +147,7 @@ function normalizePaths(paths: unknown): { paths: string[]; rejected: string[] }
 }
 
 async function stageOrUnstage(
-  request: Extract<GitActionRequest, { kind: 'stage' | 'unstage' }>
+  request: Extract<GitActionRequest, { kind: 'stage' | 'unstage' | 'discard' }>
 ): Promise<GitActionResult> {
   const prep = await prepare(request.cwd)
   if (!prep.ok) return { ok: false, failure: prep.failure }
@@ -166,6 +166,8 @@ async function stageOrUnstage(
     }
   }
 
+  if (request.kind === 'discard') return discardPaths(repo, request.expected, paths)
+
   return withRepoLock(repo.repoId, async () => {
 
     const state = await readRepoState(repo.root, { withRefs: false })
@@ -177,6 +179,43 @@ async function stageOrUnstage(
 
     const verb = request.kind === 'stage' ? pick('已暂存', 'Staged') : pick('已取消暂存', 'Unstaged')
     return finish(repo, headBefore, summarizeFiles(verb, paths), {}, false)
+  })
+}
+
+// Paths tracked in HEAD go back to HEAD in both the index and the worktree;
+// anything else is new since HEAD, so it is dropped from the index and deleted.
+function discardPaths(repo: RepoIdentity, expected: GitActionExpected, paths: string[]): Promise<GitActionResult> {
+  return withRepoLock(repo.repoId, async () => {
+    if (ctx.hasRunningTask?.(repo.root)) {
+      return { ok: false, failure: { code: 'busy', message: pick('这个目录有正在运行的任务，暂时不能撤销改动', 'A task is running in this folder. Cannot undo changes now'), retrySafe: true } }
+    }
+    const stale = guardExpected(await readExpected(repo.root), expected, 'full')
+    if (stale) return { ok: false, failure: stale }
+    const state = await readRepoState(repo.root, { withRefs: false })
+    const headBefore = state?.head ?? null
+    const listed = state?.hasCommit
+      ? await gitRun(repo.root, ['--literal-pathspecs', 'ls-tree', '-r', '-z', '--name-only', 'HEAD', '--', ...paths], { allowFailure: true, timeout: 30_000 })
+      : { ok: true, stdout: '', stderr: '' }
+    if (!listed.ok) return { ok: false, failure: classifyGitFailure(listed.stderr), headBefore, headAfter: headBefore }
+    const tracked = new Set(listed.stdout.split('\0').filter(Boolean))
+    const restore = paths.filter((path) => tracked.has(path))
+    const fresh = paths.filter((path) => !tracked.has(path))
+    if (restore.length) {
+      const res = await runWrite(repo.root, ['--literal-pathspecs', 'restore', '--source=HEAD', '--staged', '--worktree', '--', ...restore], { timeout: 30_000 })
+      if (!res.ok) return { ok: false, failure: res.failure, headBefore, headAfter: headBefore }
+    }
+    if (fresh.length) {
+      const res = await runWrite(repo.root, ['--literal-pathspecs', 'rm', '--cached', '--quiet', '--ignore-unmatch', '--', ...fresh], { timeout: 30_000 })
+      if (!res.ok) return { ok: false, failure: res.failure, headBefore, headAfter: headBefore }
+      const root = resolve(repo.root)
+      for (const path of fresh) {
+        const target = resolve(join(root, path))
+        if (!target.startsWith(root + sep)) continue
+        const info = await lstat(target).catch(() => null)
+        if (info && !info.isDirectory()) await rm(target, { force: true })
+      }
+    }
+    return finish(repo, headBefore, summarizeFiles(pick('已撤销改动', 'Undid changes'), paths), {}, false)
   })
 }
 
@@ -612,6 +651,7 @@ export async function runGitAction(request: GitActionRequest): Promise<GitAction
     switch (normalized.kind) {
       case 'stage':
       case 'unstage':
+      case 'discard':
         return await stageOrUnstage(normalized)
       case 'stage-all':
       case 'unstage-all':
