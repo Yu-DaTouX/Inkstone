@@ -4,7 +4,7 @@ import { useT } from '../../i18n'
 import { CONTROL_ICON_SIZE, IconButton } from '../../ui'
 import type { UIMessage } from '../../../../shared/ipc'
 import { createOutlineProjector, type OutlineTurn } from '../../../../shared/outline-turns'
-import { clampTurn, MINIMAP_MIN_TURNS, MINIMAP_PAGE_STEP, minimapIndexAt, minimapTopPercent, turnLine, turnPreview, valueTextLine, type TurnPreview, type TurnRange } from './outline-minimap'
+import { clampTurn, failedTickIndices, MINIMAP_MIN_TURNS, MINIMAP_PAGE_STEP, minimapIndexAt, pooledTickIndices, TICK_POOL_MIN, minimapTopPercent, turnLine, turnPreview, valueTextLine, type TurnPreview, type TurnRange } from './outline-minimap'
 import { cancelClockFrame, requestClockFrame } from '../../lib/frame-clock'
 import { afterPanelSlide, panelSliding } from '../../lib/panel-slide'
 import './rail.css'
@@ -77,8 +77,9 @@ function scanStream(stream: HTMLElement, indexById: ReadonlyMap<string, number>)
   return { current, range: { first, last: Math.max(first, last) } }
 }
 
-function tickAt(box: HTMLElement | null, index: number): Element | null {
-  return index >= 0 ? box?.children.item(index) ?? null : null
+function tickAt(box: HTMLElement | null, index: number, pooled: boolean): Element | null {
+  if (index < 0 || !box) return null
+  return pooled ? box.querySelector(`[data-index="${index}"]`) : box.children.item(index)
 }
 
 type Edge = 'none' | 'start' | 'end' | 'both'
@@ -121,6 +122,10 @@ function OutlineRailView({ messages, streamingId, onJump, readActiveIndex, readR
   const visible = count >= MINIMAP_MIN_TURNS
   const indexById = useMemo(() => new Map(turns.map((turn, index) => [turn.msgId, index])), [turns])
   const tickSig = useMemo(() => turns.map((turn) => (turn.failed ? `${turn.msgId}\u0001` : turn.msgId)).join('\u0000'), [turns])
+  const pooled = count > TICK_POOL_MIN && (count - 1) * DENSE_SPACING_PX > window.innerHeight
+  const pooledRef = useRef(pooled)
+  pooledRef.current = pooled
+  const [poolCurrent, setPoolCurrent] = useState(-1)
 
   const [preview, setPreview] = useState<Preview>(CLOSED)
   const [edge, setEdge] = useState<Edge>('end')
@@ -173,12 +178,20 @@ function OutlineRailView({ messages, streamingId, onJump, readActiveIndex, readR
     const last = valid ? clampTurn(range.last, total) : -2
     const prior = bandRef.current
     if (repaintRef.current || first !== prior.first || last !== prior.last) {
-      const from = repaintRef.current ? 0 : Math.max(0, Math.min(prior.first, first))
-      const to = repaintRef.current ? total - 1 : Math.min(total - 1, Math.max(prior.last, last))
-      for (let i = from; i <= to; i++) {
-        const tick = box.children.item(i)
-        const on = i >= first && i <= last
-        if (tick && tick.hasAttribute('data-in-view') !== on) tick.toggleAttribute('data-in-view', on)
+      if (pooledRef.current) {
+        for (const tick of box.children) {
+          const i = Number((tick as HTMLElement).dataset.index)
+          const on = i >= first && i <= last
+          if (tick.hasAttribute('data-in-view') !== on) tick.toggleAttribute('data-in-view', on)
+        }
+      } else {
+        const from = repaintRef.current ? 0 : Math.max(0, Math.min(prior.first, first))
+        const to = repaintRef.current ? total - 1 : Math.min(total - 1, Math.max(prior.last, last))
+        for (let i = from; i <= to; i++) {
+          const tick = box.children.item(i)
+          const on = i >= first && i <= last
+          if (tick && tick.hasAttribute('data-in-view') !== on) tick.toggleAttribute('data-in-view', on)
+        }
       }
       bandRef.current = { first, last }
       repaintRef.current = false
@@ -190,7 +203,8 @@ function OutlineRailView({ messages, streamingId, onJump, readActiveIndex, readR
       }
     }
     const at = current >= 0 ? clampTurn(current, total) : -1
-    const el = tickAt(box, at)
+    if (pooledRef.current) setPoolCurrent(at)
+    const el = tickAt(box, at, pooledRef.current)
     if (currentElRef.current !== el || (el && !el.hasAttribute('data-current'))) {
       currentElRef.current?.removeAttribute('data-current')
       el?.setAttribute('data-current', '')
@@ -342,7 +356,7 @@ function OutlineRailView({ messages, streamingId, onJump, readActiveIndex, readR
   useEffect(() => {
     repaintRef.current = true
     scheduleRef.current?.()
-  }, [tickSig])
+  }, [tickSig, pooled])
 
   useEffect(() => {
     scheduleRef.current?.()
@@ -357,7 +371,7 @@ function OutlineRailView({ messages, streamingId, onJump, readActiveIndex, readR
         if (center < 0 || Math.abs(Number(tick.dataset.index) - center) > 2) tick.removeAttribute('data-near')
       }
       for (let i = center - 2; center >= 0 && i <= center + 2; i++) {
-        const tick = tickAt(box, i)
+        const tick = tickAt(box, i, pooledRef.current)
         const near = String(Math.abs(i - center))
         if (tick && tick.getAttribute('data-near') !== near) tick.setAttribute('data-near', near)
       }
@@ -438,10 +452,12 @@ function OutlineRailView({ messages, streamingId, onJump, readActiveIndex, readR
     show(clampTurn(target, total))
   }, [preview, hide, show, jump])
 
+  const nearIndex = preview.open ? preview.index : -1
+  const entries = useMemo(() => (tickSig ? tickSig.split('\u0000') : []), [tickSig])
+  const failedTicks = useMemo(() => (pooled ? failedTickIndices(entries) : []), [entries, pooled])
   const ticks = useMemo(() => {
-    if (!tickSig) return []
-    const entries = tickSig.split('\u0000')
-    return entries.map((entry, index) => {
+    const tick = (index: number): JSX.Element => {
+      const entry = entries[index]
       const failed = entry.endsWith('\u0001')
       const id = failed ? entry.slice(0, -1) : entry
       return (
@@ -451,6 +467,7 @@ function OutlineRailView({ messages, streamingId, onJump, readActiveIndex, readR
           data-testid="v3-outline-tick"
           data-index={index}
           data-failed={failed ? '' : undefined}
+          data-current={pooled && index === poolCurrent ? '' : undefined}
           aria-hidden
           style={{ top: `${minimapTopPercent(index, entries.length)}%` }}
           onClick={(event) => {
@@ -459,8 +476,10 @@ function OutlineRailView({ messages, streamingId, onJump, readActiveIndex, readR
           }}
         />
       )
-    })
-  }, [tickSig, jump])
+    }
+    if (!pooled) return entries.map((_, index) => tick(index))
+    return pooledTickIndices(entries.length, failedTicks, poolCurrent, nearIndex).map(tick)
+  }, [entries, failedTicks, jump, pooled, poolCurrent, nearIndex])
 
   if (!hasTurns) return null
   if (!visible) return <div ref={rootRef} hidden />

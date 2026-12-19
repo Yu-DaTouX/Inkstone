@@ -10,7 +10,7 @@ await withTestDir('inkstone-virtual-cache-', async (dir) => {
   const check = (name, fn) => { fn(); passed++; console.log(`  ✓ ${name}`) }
   const outfile = join(dir, 'cache.mjs')
   await build({ entryPoints: [resolve('src/renderer/src/features/session/virtual-cache.ts')], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'error' })
-  const { readVirtualCache, saveVirtualCache, virtualizeSession } = await import(pathToFileURL(outfile).href)
+  const { CONTENT_WEIGHT_LIMIT, readVirtualCache, saveVirtualCache, sessionWeight, turnWeight, virtualizeSession } = await import(pathToFileURL(outfile).href)
   const ids = ['a', 'b', 'c']
   const cache = [[100, 240, 300], 240]
   const read = (identity, ids, width) => readVirtualCache(identity, () => ({ ids, width }))
@@ -45,6 +45,44 @@ await withTestDir('inkstone-virtual-cache-', async (dir) => {
     assert.equal(virtualizeSession(true, 80, 200), true)
     assert.equal(virtualizeSession(true, 65, 160), true)
     assert.equal(virtualizeSession(true, 64, 160), false)
+  })
+  const user = (id, text) => ({ kind: 'user', id, msg: { id, role: 'user', text } })
+  const reply = (id, text, extra = {}) => ({ kind: 'assistant', id, response: { id, text, hasTools: false }, commentary: [], tools: [], streaming: false, ...extra })
+  check('条数少但正文很长时按内容量进入窗口化', () => {
+    const light = Array.from({ length: 80 }, (_, i) => i % 2 ? reply(`a${i}`, 'x'.repeat(400)) : user(`u${i}`, 'q'.repeat(400)))
+    const heavy = Array.from({ length: 80 }, (_, i) => i % 2 ? reply(`a${i}`, 'x'.repeat(35_000)) : user(`u${i}`, 'q'))
+    assert.equal(virtualizeSession(false, 80, 80, sessionWeight(light)), false)
+    assert.equal(virtualizeSession(false, 80, 80, sessionWeight(heavy)), true)
+    assert.equal(virtualizeSession(true, 40, 40, CONTENT_WEIGHT_LIMIT * 0.85), true)
+    assert.equal(virtualizeSession(true, 40, 40, CONTENT_WEIGHT_LIMIT * 0.75), false)
+  })
+  check('代码块、表格和工具行比同长度正文更重', () => {
+    const plain = turnWeight(reply('p', 'a'.repeat(200)))
+    const code = turnWeight(reply('c', '```ts\n' + 'a'.repeat(190) + '\n```'))
+    const table = turnWeight(reply('t', '| a |\n| - |\n| b |\n| c |'))
+    const tools = turnWeight(reply('w', '', { tools: [{ id: '1' }, { id: '2' }] }))
+    assert.ok(code > plain + 1000)
+    assert.ok(table > 20 + 100)
+    assert.ok(tools >= 1600)
+  })
+  check('流式回合只计长度，完成的回合按身份缓存', () => {
+    const live = reply('s', '```\n' + 'a'.repeat(100), { streaming: true })
+    assert.equal(turnWeight(live), live.response.text.length)
+    const done = reply('d', 'a'.repeat(50))
+    const first = turnWeight(done)
+    done.response.text = 'a'.repeat(5000)
+    assert.equal(turnWeight(done), first)
+  })
+  check('累计超过上限即停止', () => {
+    let reads = 0
+    const turns = Array.from({ length: 10 }, (_, i) => {
+      const turn = reply(`r${i}`, '')
+      Object.defineProperty(turn, 'tools', { get: () => { reads++; return [] } })
+      turn.response.text = 'a'.repeat(100)
+      return turn
+    })
+    assert.ok(sessionWeight(turns, 250) > 250)
+    assert.equal(reads, 3)
   })
   console.log(`virtual-cache: ${passed} 项通过`)
 })

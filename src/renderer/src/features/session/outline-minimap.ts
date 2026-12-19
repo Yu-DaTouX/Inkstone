@@ -31,6 +31,31 @@ export function clampTurn(index: number, count: number): number {
   return Math.max(0, Math.min(count - 1, index))
 }
 
+// 密集模式下 CSS 只显示失败、当前和预览附近的刻度；超过这个数量时只挂载这些刻度，导航仍按全部记录计算。
+export const TICK_POOL_MIN = 1000
+const FAILED_BUCKETS = 480
+
+// 同一像素区间内的失败标记合并为一个，失败很多时挂载数量也有上限。
+export function failedTickIndices(entries: readonly string[]): number[] {
+  const kept: number[] = []
+  let bucket = -1
+  entries.forEach((entry, index) => {
+    if (!entry.endsWith('\u0001')) return
+    const at = Math.floor((index / entries.length) * FAILED_BUCKETS)
+    if (at === bucket) return
+    bucket = at
+    kept.push(index)
+  })
+  return kept
+}
+
+export function pooledTickIndices(total: number, failed: readonly number[], current: number, near: number): number[] {
+  const keep = new Set(failed)
+  if (current >= 0 && total > 0) keep.add(clampTurn(current, total))
+  for (let i = near - 2; near >= 0 && i <= near + 2; i++) if (i >= 0 && i < total) keep.add(i)
+  return [...keep].sort((a, b) => a - b)
+}
+
 export function firstLine(text: string): string {
   let start = 0
   while (start <= text.length) {

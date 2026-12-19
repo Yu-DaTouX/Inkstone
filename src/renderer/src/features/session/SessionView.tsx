@@ -48,7 +48,7 @@ import { domAnchor, domMetrics, domReadingAnchors, glideSettle, keepSettleAnchor
 import { FLIGHT_FRAME_CAP_MS, FLIGHT_INSET_PX, FLIGHT_SETTLE_FRAMES, FLIGHT_SETTLE_STILL, flightPhase, flightTravel, ghostRows, landingIndices, planFlight } from './timeline-flight'
 import { createGhostLayer, type GhostLayer } from './flight-ghosts'
 import './session.css'
-import { readVirtualCache, saveVirtualCache, virtualizeSession } from './virtual-cache'
+import { CONTENT_WEIGHT_LIMIT, readVirtualCache, saveVirtualCache, sessionWeight, virtualizeSession } from './virtual-cache'
 import { withSubmittingMessages } from '../../state/submitting-messages'
 import { cssQuoted, highlightMessageElement, nextFrame, registerMessageLocator, type MessageLocator } from '../../state/message-locator'
 
@@ -337,7 +337,10 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     return (id: string): string => state.aliases.get(id) ?? id
   }, [renderTurns, view.key])
   const virtualModeRef = useRef({ identity: view.key, active: false })
-  const virtual = source.partialTail || virtualizeSession(virtualModeRef.current.identity === view.key && virtualModeRef.current.active, turns.length, messages.length)
+  const wasVirtual = virtualModeRef.current.identity === view.key && virtualModeRef.current.active
+  const weightNeeded = !source.partialTail && !virtualizeSession(wasVirtual, turns.length, messages.length)
+  const contentWeight = weightNeeded ? sessionWeight(turns, CONTENT_WEIGHT_LIMIT) : 0
+  const virtual = source.partialTail || virtualizeSession(wasVirtual, turns.length, messages.length, contentWeight)
   virtualModeRef.current = { identity: view.key, active: virtual }
   const tailRunning = viewActive && !!(session?.isAgentRunning || session?.isStreaming)
   const tailRunningRef = useRef(tailRunning)

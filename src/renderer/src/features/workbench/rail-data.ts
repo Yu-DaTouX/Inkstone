@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { GitPathScreen } from '../../../../shared/git'
 import type { UIMessage, UIToolCall } from '../../../../shared/ipc'
 import { callPath, callFileDiffs, isInsideCwd, scopedPathKey } from '../session/turn-changes'
-import { groupIntoTurns } from '../../../../shared/turns'
+import { createTurnProjector, type AssistantTurn } from '../../../../shared/turns'
 import { countedProcessCalls } from '../session/tool-run-model'
 import { turnChangeSet } from '../session/turn-process'
 
@@ -44,21 +44,44 @@ export function useToolStructureMessages(messages: readonly UIMessage[]): readon
   return ref.current
 }
 
+// 投影器按消息对象身份逐组校验，结果只取决于传入的消息，跨会话共用不会串数据；已完成回合的统计随回合对象缓存。
+const projectRailTurns = createTurnProjector()
+const stepCounts = new WeakMap<AssistantTurn, number>()
+const changeSets = new WeakMap<AssistantTurn, { root: string | undefined; changes: ReturnType<typeof turnChangeSet> }>()
+
+function assistantTurns(messages: readonly UIMessage[]): AssistantTurn[] {
+  return projectRailTurns([...messages]).filter((turn): turn is AssistantTurn => turn.kind === 'assistant')
+}
+
+function stepCount(turn: AssistantTurn): number {
+  let steps = stepCounts.get(turn)
+  if (steps === undefined) stepCounts.set(turn, steps = countedProcessCalls(turn.tools).length)
+  return steps
+}
+
+function changeSet(turn: AssistantTurn, root: string | undefined): ReturnType<typeof turnChangeSet> {
+  const saved = changeSets.get(turn)
+  if (saved && saved.root === root) return saved.changes
+  const changes = turnChangeSet(turn, root)
+  changeSets.set(turn, { root, changes })
+  return changes
+}
+
 export function railOperationCounts(messages: readonly UIMessage[]): { turns: number; steps: number } {
-  const turns = groupIntoTurns([...messages]).filter((turn) => turn.kind === 'assistant')
+  const turns = assistantTurns(messages)
   return {
     turns: turns.length,
-    steps: turns.reduce((sum, turn) => sum + countedProcessCalls(turn.tools).length, 0)
+    steps: turns.reduce((sum, turn) => sum + stepCount(turn), 0)
   }
 }
 
 export function sessionLineTotals(messages: readonly UIMessage[], cwd?: string): RailLineTotals {
-  const turns = groupIntoTurns([...messages]).filter((turn) => turn.kind === 'assistant')
+  const turns = assistantTurns(messages)
   const files = new Map<string, RailChangedFile>()
   let countable = true
   for (const turn of turns) {
     const root = turn.response?.sourceCwd || cwd
-    const changes = turnChangeSet(turn, root)
+    const changes = changeSet(turn, root)
     if (!changes) continue
     if (changes.added < 0 || changes.removed < 0) countable = false
     for (const file of changes.files) {
