@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactElement } from 'react'
 import { useI18n, useT } from '../../../i18n'
 import { PERMISSION_MODES, normalizePermissionMode, type PermissionMode } from '../../../../../shared/approval'
 import type { PinnedNetworkStatus } from '../../../../../shared/ipc'
+import type { PortablePasswordState } from '../../../../../shared/credential-vault'
 import { useStore } from '../../../state/store'
 import { SettingsConfirm } from '../coss/dialogs'
 import { generalText } from './general-text'
@@ -45,6 +46,52 @@ export function AllowRootsList({ roots, emptyText, removeText, onRemove }: Allow
         />
       ))}
     </SettingsList>
+  )
+}
+
+// 只在便携版出现：首启跳过密码的人在这里补设；已设的只显示状态，不提供撤销
+function PortablePasswordCard({ text }: { text: ReturnType<typeof generalText> }): ReactElement | null {
+  const [state, setState] = useState<PortablePasswordState | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let alive = true
+    void window.yan.portablePasswordState().then((value) => {
+      if (alive) setState(value)
+    }).catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [])
+  if (!state || state === 'not-portable') return null
+  const set = async (): Promise<void> => {
+    setBusy(true)
+    setError('')
+    const result = await window.yan.setPortablePassword().catch((reason: unknown) => ({ ok: false, error: String(reason) }))
+    if (result.error) setError(result.error)
+    setState(await window.yan.portablePasswordState().catch(() => state))
+    setBusy(false)
+  }
+  const description = state === 'set' ? text.portablePasswordSetDesc : state === 'skipped' ? text.portablePasswordSkippedDesc : text.portablePasswordForcedDesc
+  return (
+    <SettingsCard title={text.portablePasswordGroup} settingId="security-portable-password">
+      <SettingsLine
+        settingId="security-portable-password-line"
+        label={text.portablePassword}
+        description={error || description}
+        control={
+          state === 'skipped' ? (
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void set()} data-testid="v3-security-portable-password-set">
+              {text.portablePasswordAction}
+            </Button>
+          ) : (
+            <SettingsValue testId="v3-security-portable-password" status={state}>
+              {state === 'set' ? text.portablePasswordOn : text.portablePasswordOff}
+            </SettingsValue>
+          )
+        }
+      />
+    </SettingsCard>
   )
 }
 
@@ -181,6 +228,8 @@ export function SecuritySettings(): ReactElement {
       </SettingsCard>
 
       <PiProjectTrustGroup title={labels.groupSecurityProjects} />
+
+      <PortablePasswordCard text={text} />
 
       <SettingsConfirm
         isOpen={confirmAll}

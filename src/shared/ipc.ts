@@ -1,6 +1,7 @@
 import type { BrowserViewport } from './browser-viewport'
 import type { WindowGradient } from './appearance'
 import type { ApiKeyPools } from './api-keys'
+import type { PortablePasswordState } from './credential-vault'
 import type { FileNameSearchRequest, FileNameSearchResult } from './file-name-search'
 import type { HtmlArtifactPreviewResult } from './html-artifact-preview'
 import type { HtmlEditPatch } from './html-edit-patch'
@@ -1670,6 +1671,8 @@ export interface YanBridge {
   authFileInfo(): Promise<{ path: string; exists: boolean; count: number }>
   credentialBackups(): Promise<{ count: number; startsLeft: number; daysLeft: number }>
   removeCredentialBackups(): Promise<{ ok: boolean; removed: number; failed: number; skipped: number; error?: string }>
+  portablePasswordState(): Promise<PortablePasswordState>
+  setPortablePassword(): Promise<{ ok: boolean; error?: string }>
   accountQuota(): Promise<AccountQuotaReport>
   accountResetCredit(provider: string, key: string, creditId: string): Promise<ResetCreditResult>
   codexAccounts(): Promise<CodexAccountView[]>

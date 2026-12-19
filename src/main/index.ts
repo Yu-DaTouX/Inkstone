@@ -3122,10 +3122,10 @@ app.whenReady().then(async () => {
   })
   await storageMoveReady
   try { releaseDesktopDataRoot = await lockDataRoot(YAN_DIR); ownsDataRoot = true } catch (error) { exitReason = 'data-root-lock'; reportMainError('data-root-writer', error); dialog.showErrorBox(pick('砚无法启动', 'Inkstone failed to start'), `${error instanceof Error ? error.message : String(error)}\n\n${appLogNote()}`); app.exit(1); return }
-  // 便携版：凭据用密码加密，先解锁（第一次设密码）再启动其余部分；没解锁前读写凭据都会等着，不会写明文
+  // 便携版：凭据用密码加密，先解锁（第一次设密码，可先不设）再启动其余部分；没解锁前读写凭据都会等着，不会写明文
   const credentialLock = portableCredentialLock
   let disposeUnlockWindow = (): void => undefined
-  if (credentialLock && (!plaintextCredentialsRequested() || await credentialLock.exists())) {
+  if (credentialLock && !(await credentialLock.restoreSkip()) && (!plaintextCredentialsRequested() || await credentialLock.exists())) {
     let unlocked = false
     try {
       const outcome = await unlockPortableCredentials(credentialLock, () => setAsideLockedCredentials(credentialLock))
