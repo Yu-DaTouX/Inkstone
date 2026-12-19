@@ -3,6 +3,7 @@ import { updateSessionRuntime } from '../session-runtime'
 import type { Store } from '../store'
 import { runtimeForState } from './runtime'
 import { pushNotice, type SliceContext } from './shared'
+import { dropAskDraft } from '../../features/session/ask-drafts'
 
 export type UiRequestsSlice = Pick<Store, 'approvals' | 'approvalReviews' | 'uiRequests' | 'questionLogs' | 'approvalLogs' | 'uiCollapsed' | 'uiDrafts' | 'answerApproval' | 'answerUi' | 'setUiCollapsed' | 'setUiDraft' | 'extendUi' | 'startUiTimer' | 'dismissRequest'>
 
@@ -37,6 +38,7 @@ export function createUiRequestsSlice({ set, get }: SliceContext): UiRequestsSli
     try {
       const res = await window.yan.answerApproval(id, choice, identity, feedback)
       if (!res || res.ok !== true) return await failed()
+      dropAskDraft(id)
       return true
     } catch {
       return await failed()
@@ -50,6 +52,7 @@ export function createUiRequestsSlice({ set, get }: SliceContext): UiRequestsSli
     }
     const drafts = { ...get().uiDrafts }
     delete drafts[res.id]
+    dropAskDraft(res.id)
     const next = get().uiRequests.filter((r) => r.id !== res.id)
     const runtime = runtimeForState(get())
     set({
@@ -88,6 +91,7 @@ export function createUiRequestsSlice({ set, get }: SliceContext): UiRequestsSli
   dismissRequest: (id) => {
     const drafts = { ...get().uiDrafts }
     delete drafts[id]
+    dropAskDraft(id)
     const next = get().uiRequests.filter((r) => r.id !== id)
     const runtime = runtimeForState(get())
     set({

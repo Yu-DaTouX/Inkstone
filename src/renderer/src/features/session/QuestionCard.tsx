@@ -269,6 +269,7 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
 
           {req.form?.length ? (
             <QuestionForm
+              draftId={reqId}
               fields={req.form as QuestionField[]}
               question={req.message}
               busy={busy}

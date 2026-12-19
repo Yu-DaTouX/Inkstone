@@ -10,6 +10,7 @@ import { forgetTerminalActivity, noteTerminalAgent } from '../features/terminal/
 import { useTerminalJobs } from './terminal-jobs'
 import { browserResourceKey } from '../features/browser/ownership'
 import { useWorkflows } from './workflows'
+import { dropAskDraft } from '../features/session/ask-drafts'
 import { useLateQuestions } from '../features/session/late-question'
 import { advanceWorktreeLaunch } from './worktree-setups'
 import { mergeSubagentRunPush } from '../../../shared/subagent-push'
@@ -203,6 +204,8 @@ export function consumeQuestionPush(m: MainPush, s: Store, ctx: PushContext): bo
     case 'ui-resolved': {
       const expired = m.payload.by === 'timeout' ? s.uiRequests.find((r) => r.id === m.payload.id) : undefined
       if (expired) useLateQuestions.getState().note(expired, s.session?.sessionId)
+      // 到点或在别处答了：卡片没了，填了一半的内容也一起清掉
+      dropAskDraft(m.payload.id)
       set({ uiRequests: s.uiRequests.filter((r) => r.id !== m.payload.id) })
       break
     }
