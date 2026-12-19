@@ -26,7 +26,14 @@
 | iOS / Android（Web / PWA） | 无需安装 App；随桌面端内置，或部署 `out/remote-web/` 至自建中继的 `/r/` | 在电脑端 **设置 → 设备连接** 开启 Tailscale/Radmin 直连或配置公网 WSS 中继，手机相机扫二维码直接打开，支持添加到主屏幕与后台 Web Push 审批提醒。 |
 | Android / iOS App（测试中） | Actions 里「Mobile packages」运行页的 Artifacts：`yan-android`（APK）、`yan-ios`（未签名 ipa） | 安卓直接安装；iOS 用 Sideloadly 或 AltStore 以自己的 Apple ID 签名安装（免费 ID 每 7 天重签）。打开后粘贴电脑端 **设置 → 设备连接** 的配对链接。App 内暂无后台提醒。 |
 
-Windows 安装包未签名，可能出现「未知发布者」提示，请从本仓库 [Releases](https://github.com/Yu-DaTouX/Inkstone/releases) 下载并核对校验和。各版本更新内容见 [更新日志](https://github.com/Yu-DaTouX/Inkstone/releases)。
+第一次用选安装版：在发布页 **Assets** 里下载以 `-setup.exe` 结尾的文件（会自动更新）；`.blockmap`、`latest.yml`、`.sig` 是更新器用的，不用下载。
+
+安装包还没有数字签名，双击后 Windows 会弹出蓝色的「Windows 已保护你的电脑」，只有「不运行」一个按钮。这是 SmartScreen 对未签名程序的提示，不是查到了病毒：
+
+1. 点提示里的小字 **更多信息**；
+2. 再点出现的 **仍要运行**。
+
+请只从本仓库 [Releases](https://github.com/Yu-DaTouX/Inkstone/releases) 下载，并核对校验和。各版本更新内容见 [更新日志](https://github.com/Yu-DaTouX/Inkstone/releases)。
 
 ## 怎么用
 
