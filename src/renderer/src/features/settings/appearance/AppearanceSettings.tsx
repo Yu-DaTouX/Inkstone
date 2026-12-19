@@ -366,15 +366,6 @@ export function AppearanceSettings(): ReactElement {
         />
       </SettingsCard>
 
-      <SettingsCard title={text.groupAppearanceFonts}>
-        <FontRow kind="ui" />
-        <FontRow kind="code" />
-      </SettingsCard>
-
-      <InterfaceTuningSettings />
-
-      <HomeBackgroundSettings />
-
       <SettingsCard title={text.groupAppearanceInput}>
         <SettingsLine
           settingId="appearance-language"
@@ -432,6 +423,15 @@ export function AppearanceSettings(): ReactElement {
           }
         />
       </SettingsCard>
+
+      <SettingsCard title={text.groupAppearanceFonts}>
+        <FontRow kind="ui" />
+        <FontRow kind="code" />
+      </SettingsCard>
+
+      <InterfaceTuningSettings />
+
+      <HomeBackgroundSettings />
 
       <SettingsFold label={text.advanced} testId="v3-appearance-advanced">
         <SettingsCard title={text.groupAppearanceFiles}>

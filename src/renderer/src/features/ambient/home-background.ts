@@ -104,6 +104,9 @@ const DEFAULT_FADE = 0.35
 export const HOME_BLUR_MAX = 40
 const EMPTY: HomeBackground = { mode: 'dither', image: BUILTIN_BLOSSOM, fade: 0, blur: 30, tone: 'dark', effect: 'dither', flowImage: true, flowStyle: 'dither', params: HOME_PARAM_DEFAULTS }
 
+/** 新装时的背景；没改过时 useHomeBackground 返回的就是这个对象 */
+export const HOME_BACKGROUND_DEFAULT = EMPTY
+
 let cached: HomeBackground | null = null
 const listeners = new Set<() => void>()
 
@@ -136,6 +139,12 @@ export function updateHomeBackground(patch: Partial<HomeBackground>): void {
   const next = { ...read(), ...patch }
   localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
   cached = next
+  for (const listener of listeners) listener()
+}
+
+export function resetHomeBackground(): void {
+  localStorage.removeItem(STORAGE_KEY)
+  cached = EMPTY
   for (const listener of listeners) listener()
 }
 
