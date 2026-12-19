@@ -9,17 +9,16 @@ const MAX_OWNER_LENGTH = 4096
 
 export function safeTerminalCut(buffer: string, desired: number): number {
   let cut = Math.max(0, desired)
-  const newline = buffer.indexOf('\n', cut)
-  if (newline >= 0 && newline - cut < 4096) cut = newline + 1
-  const esc = buffer.lastIndexOf('\x1b', cut)
+  const newline = buffer.slice(cut, cut + 4096).indexOf('\n')
+  if (newline >= 0) cut += newline + 1
+  // 只为切口附近未闭合的控制序列回退，异常长的 OSC 不能钉住整个回放。
+  const window = buffer.slice(Math.max(0, cut - 4096), cut)
+  const esc = window.lastIndexOf('\x1b')
   if (esc >= 0) {
-    const sequence = buffer.slice(esc + 1, cut)
-    const complete = sequence.startsWith('[')
-      ? /[\x40-\x7e]$/.test(sequence.slice(1))
-      : sequence.startsWith(']')
-        ? /\x07$|\x1b\\$/.test(sequence.slice(1))
-        : sequence.length >= 1
-    if (!complete) cut = esc
+    const sequence = window.slice(esc + 1)
+    const incomplete = !sequence || (sequence.startsWith('[') && !/[\x40-\x7e]/.test(sequence.slice(1))) ||
+      (sequence.startsWith(']') && !sequence.includes('\x07'))
+    if (incomplete) cut -= window.length - esc
   }
   const code = buffer.charCodeAt(cut)
   if (code >= 0xdc00 && code <= 0xdfff) cut += 1
@@ -29,7 +28,9 @@ export function safeTerminalCut(buffer: string, desired: number): number {
 export function appendReplay(buffer: string, data: string, limit = REPLAY_BUFFER_CHARS, slack = REPLAY_SLACK_CHARS): string {
   const next = buffer + data
   if (next.length <= limit + slack) return next
-  return next.slice(safeTerminalCut(next, next.length - limit))
+  const tail = next.slice(safeTerminalCut(next, next.length - limit))
+  // V8 的短切片仍引用原字符串；退出缩容或巨块截尾时才付出复制成本。
+  return next.length > tail.length * 2 ? Buffer.from(tail, 'utf16le').toString('utf16le') : tail
 }
 
 export function normalizeOwner(raw: unknown): string | undefined {
@@ -89,7 +90,7 @@ export class OutputBatcher {
       return
     }
     if (next.length > this.thresholdChars) {
-      next = next.slice(safeTerminalCut(next, next.length - this.thresholdChars))
+      next = appendReplay('', next, this.thresholdChars, 0)
     }
     this.pending.set(id, next)
     if (this.handle === null) this.handle = this.schedule(() => this.flushAll(), this.intervalMs)
