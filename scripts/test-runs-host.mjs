@@ -115,6 +115,31 @@ async function runV3RunsHostTests() {
     host.observeSubagentEvent({ id: 'sub-1', parentSessionId: 's2' }, { type: 'agent_settled', aborted: false })
     assert.equal(host.snapshot().runs.find((r) => r.kind === 'subagent').phase.kind, 'done', 'agent_settled 才是子代理终态')
 
+    const bound = host.observerFor({ runnerId: 'r1', generation: 2 })
+    const a = { sessionId: 's1', taskId: 'A' }
+    const b = { sessionId: 's1', taskId: 'B' }
+    bound(a, { type: 'agent-start' })
+    host.observeApproval({ id: 'old', sessionId: 's1', kind: 'danger', title: 'A' })
+    bound(a, { type: 'agent-settled', aborted: true })
+    bound(b, { type: 'agent-start' })
+    host.observeApproval({ id: 'new', sessionId: 's1', kind: 'danger', title: 'B' })
+    const waiting = host.snapshot()
+    host.resolveApproval('old')
+    bound(a, { type: 'stopped', by: 'user' })
+    assert.deepEqual(host.snapshot(), waiting, '迟到的审批回复和停止不能改变 B')
+    host.observeSubagentEvent({ id: 'late', parentSessionId: 's1', parentTaskId: 'A' }, { type: 'agent_start' })
+    const runs = host.snapshot().runs
+    assert.equal(runs.find(r => r.sessionId === 'subagent:late').parentRunId, runs.find(r => r.taskId === 'A').runId)
+    const child = { id: 'quota-child', parentSessionId: 's1', parentTaskId: 'B', activation: 4, activeSince: 10 }
+    host.observeSubagentEvent(child, { type: 'agent_start' })
+    host.observeSubagentEvent({ ...child, activeSince: 20 }, { type: 'subagent_quota_resumed' })
+    host.settleSubagent({ ...child, activeSince: 20 }, 'done')
+    host.observeSubagentEvent(child, { type: 'agent_start' })
+    assert.deepEqual(host.snapshot().runs.filter(r => r.sessionId === 'subagent:quota-child').map(r => r.phase.kind), ['done'])
+    host.resolveApproval('new')
+    bound(b, { type: 'agent-settled', aborted: false })
+    assert.equal(host.snapshot().runs.find(r => r.taskId === 'B').phase.kind, 'done')
+
     await host.dispose()
     const beforeCount = host.snapshot().runs.length
     observe(ctx1, { type: 'agent-start' })
@@ -216,6 +241,8 @@ async function runV3RunsSubagentTests() {
       assert.equal(host.snapshot().runs.filter((r) => r.kind === 'subagent').length, 2)
 
       host.observeSubagentEvent({ id: 'sub-a', parentSessionId: 's1', activeSince: 3_000 }, messageEvent('text_delta'))
+      host.settleSubagent({ id: 'sub-a', parentSessionId: 's1' }, 'failed')
+      host.observeSubagentEvent({ id: 'sub-a', parentSessionId: 's1' }, { type: 'agent_settled', aborted: true })
       const resumed = host.snapshot().runs.filter((r) => r.kind === 'subagent' && r.sessionId === 'subagent:sub-a')
       assert.ok(resumed.some((r) => r.runId !== childRunId && r.phase.kind === 'running'), '\u7eed\u63a5\u540e\u7684\u65b0\u6fc0\u6d3b\u91cd\u65b0\u5f00\u4e00\u6bb5\u8fd0\u884c')
       host.observeSubagentEvent({ id: 'sub-a', parentSessionId: 's1', activeSince: 3_000 }, { type: 'agent_settled', aborted: false })

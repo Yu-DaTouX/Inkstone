@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { resourceWaitTimer } from './tool-observation'
 
 export class ResourceBusyError extends Error {
   readonly code = 'waiting_resource'
@@ -43,14 +44,19 @@ export class ResourceCoordinator {
     if (!r.owner && !r.uncertain) return this.grant(r, owner)
     if (r.queue.length >= 32 || r.uncertain) throw new ResourceBusyError(resourceId, r.owner ?? '结果待核实的操作')
     const resource = r
-    return new Promise((resolve, reject) => {
-      const pending: Pending = { owner, resolve, reject, timer: setTimeout(() => {
-        const index = resource.queue.indexOf(pending)
-        if (index >= 0) resource.queue.splice(index, 1)
-        reject(new ResourceBusyError(resourceId, resource.owner ?? '其他操作'))
-      }, waitMs) }
-      resource.queue.push(pending)
-    })
+    const stopWait = resourceWaitTimer()
+    try {
+      return await new Promise<() => void>((resolve, reject) => {
+        const pending: Pending = { owner, resolve, reject, timer: setTimeout(() => {
+          const index = resource.queue.indexOf(pending)
+          if (index >= 0) resource.queue.splice(index, 1)
+          reject(new ResourceBusyError(resourceId, resource.owner ?? '其他操作'))
+        }, waitMs) }
+        resource.queue.push(pending)
+      })
+    } finally {
+      stopWait?.()
+    }
   }
 
   private grant(r: Resource, owner: string): () => void {

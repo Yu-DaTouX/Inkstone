@@ -340,6 +340,45 @@ async function runRegistryTests(main, shared, dir) {
   registry.open({ ...genCtx, runId: 'run-gen' })
   assert.equal(registry.observe({ ...ctx, generation: 1 }, { type: 'activity', activity: 'thinking' }), null)
 
+  const replay = new RunRegistry()
+  const a = { sessionId: 'same', code: 'S1', runnerId: 'r1', generation: 1, taskId: 'A' }
+  const b = { ...a, taskId: 'B' }
+  const [first] = replay.observePi(a, { type: 'agent_start' })
+  replay.observePi(a, { type: 'agent_end', willRetry: true })
+  replay.observePi(a, { type: 'auto_retry_start', attempt: 1 })
+  assert.equal(replay.observePi(a, { type: 'agent_start' })[0].runId, first.runId)
+  replay.observePi(a, { type: 'compaction_start' })
+  replay.observePi(a, { type: 'compaction_end' })
+  replay.observePi(a, { type: 'agent_settled' })
+  const [second] = replay.observePi(b, { type: 'agent_start' })
+  assert.notEqual(first.runId, second.runId)
+  assert.equal(second.taskId, 'B')
+  assert.equal(second.runnerId, 'r1')
+  replay.observeDangerConfirmation(b, { id: 'q' })
+  const before = replay.list()
+  assert.equal(replay.observeUiResolved(a, 'q'), null)
+  assert.equal(replay.stop(a), null)
+  assert.deepEqual(replay.observePi(a, { type: 'agent_start' }), [])
+  assert.deepEqual(replay.observePi(a, { type: 'agent_settled' }), [])
+  assert.deepEqual(replay.list(), before)
+  replay.observeUiResolved(b, 'q')
+  for (const [id, result] of [['fail', { isError: true }], ['cancel', { cancelled: true }]]) {
+    const tool = { toolName: 'write', toolCallId: id }
+    for (let i = 0; i < 2; i++) replay.observePi(b, { type: 'tool_execution_start', ...tool })
+    for (let i = 0; i < 2; i++) replay.observePi(b, { type: 'tool_execution_end', ...tool, ...result })
+  }
+  assert.deepEqual(replay.get(second.runId).counts, { tools: 2, edits: 0, errors: 1 })
+  replay.observePi(b, { type: 'agent_settled', aborted: true })
+  assert.equal(replay.get(second.runId).phase.kind, 'stopped')
+  assert.deepEqual(replay.observePi(b, { type: 'agent_settled' }), [])
+  const restart = { ...b, taskId: 'C', generation: 2 }
+  const [third] = replay.observePi(restart, { type: 'agent_start' })
+  assert.deepEqual(replay.observePi({ ...a, taskId: 'stale' }, { type: 'agent_start' }), [])
+  assert.equal(replay.observePi({ ...restart, generation: 1 }, { type: 'agent_settled' }).length, 0)
+  replay.observePi(restart, { type: 'message_end', message: { role: 'assistant', stopReason: 'error', errorMessage: '503' } })
+  replay.observePi(restart, { type: 'agent_settled' })
+  assert.equal(replay.get(third.runId).phase.kind, 'failed')
+
   const waitCtx = { sessionId: 's2', generation: 1 }
   registry.open({ ...waitCtx, runId: 'run-wait' })
   registry.observe(waitCtx, { type: 'needs-you', request: { id: 'q1', type: 'danger', summary: '危险' } })
@@ -662,6 +701,7 @@ function runRunsRegistryTests({ RunRegistry }) {
     assert.ok(registry.observe({ sessionId: 's1', generation: 3 }, { type: 'activity', activity: 'streaming' }))
     assert.ok(registry.observe({ sessionId: 's1' }, { type: 'activity', activity: 'thinking' }), '未声明 generation 的事件仍然接受')
 
+    assert.equal(registry.observe({ sessionId: 's1', generation: 2 }, { type: 'agent-settled', aborted: false }), null)
     const late = new RunRegistry({ codes: codes({ s2: 'S2' }), now: () => clock })
     late.open({ sessionId: 's2', runId: 'l1' })
     const accepted = late.observe({ sessionId: 's2', generation: 5 }, { type: 'activity', activity: 'thinking' })

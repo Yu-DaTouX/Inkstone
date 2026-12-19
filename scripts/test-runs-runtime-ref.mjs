@@ -36,6 +36,10 @@ function refs() {
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { RuntimeRef } = await compile('src/shared/runs.ts')
+  const a = { sessionId: 's', runId: 'r1', generation: 1, taskId: 'A' }
+  const b = { ...a, taskId: 'B' }
+  ok(!RuntimeRef.matches(b, a, 'expected'), '同一实例和代次的旧任务不匹配')
+  ok(RuntimeRef.matches(b, { runId: 'r1', generation: 1 }, 'expected'), '兼容未指定任务的实例操作')
   const all = refs()
   let envelopeDiff = 0
   let expectedDiff = 0

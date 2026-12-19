@@ -39,6 +39,11 @@ await runSuite(import.meta.url, async (ok) => {
     const delivered = await live.agent.steerIntoUserRun('<subagent-notification id="sub-1" status="interrupted">\nx\n</subagent-notification>')
     ok(delivered.ok && live.submitted.length === 1 && live.submitted[0].command === 'steer', '用户发起的一轮正在运行：用 steer 命令插话（pi 的 steer 只排队，不开新一轮）', JSON.stringify(live.submitted))
 
+    const swapped = make({ beforeCommit: (agent) => { agent.state.taskId = 'B' } })
+    swapped.agent.state.taskId = 'A'
+    const stale = await swapped.agent.steerIntoUserRun('notice')
+    ok(stale.idle && !swapped.submitted.length, '同一会话从 A 切到 B：不把 A 正在排队的通知插入 B')
+
     const ended = make({ beforeCommit: (agent) => { agent.agentRunning = false } })
     const raced = await ended.agent.steerIntoUserRun('notice')
     ok(!raced.ok && raced.idle === true && ended.submitted.length === 0, '排队等待期间这一轮结束：提交前再查一次，空闲就失败、不提交', JSON.stringify(raced))

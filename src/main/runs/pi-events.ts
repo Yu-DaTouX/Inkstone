@@ -76,6 +76,7 @@ export function signalsFromPiEvent(evt: Record<string, unknown>, now: number = D
           type: 'tool-end',
           ...(str(evt.toolCallId) ? { callId: str(evt.toolCallId) } : {}),
           isError: evt.isError === true && !cancelled,
+          ...(cancelled ? { cancelled } : {}),
           isWrite: isWriteTool(name)
         }
       ]

@@ -30,6 +30,7 @@ try {
         export { toolWaitSpans, waitSpansMs } from './src/shared/turns'
         export * as store from './src/main/turn-timing-store'
         export { TurnTimingTracker } from './src/main/turn-timing-tracker'
+        export { ResourceCoordinator } from './src/main/interactive-resources'
         export { AgentController } from './src/main/agent'
         export { buildSubagentNotice, isSubagentNotice } from './src/shared/subagent-notice'
       `,
@@ -423,10 +424,52 @@ try {
     )
   }
 
+  {
+    const begin = async (sessionId) => {
+      const ctl = new AgentController({ push: () => {}, cwd: temp })
+      ctl.state = { sessionId }
+      const path = join(temp, `${sessionId}.txt`)
+      await writeFile(path, 'original')
+      ctl.handleEvent({ type: 'agent_start' })
+      ctl.handleEvent({ type: 'turn_start' })
+      ctl.handleEvent({ type: 'tool_execution_start', toolName: 'write', toolCallId: 'shared-id', args: { path } })
+      return { ctl, path }
+    }
+    const changed = await begin('changed')
+    const same = await begin('same')
+    await writeFile(changed.path, 'modified content')
+    for (const { ctl } of [changed, same]) {
+      ctl.handleEvent({ type: 'tool_execution_end', toolName: 'write', toolCallId: 'shared-id', isError: false })
+    }
+    const [first] = changed.ctl.turn.tools.snapshot()
+    const [second] = same.ctl.turn.tools.snapshot()
+    check(first.outcome === 'ok' && first.fileStatus === 'modified' && second.outcome === 'ok' && second.fileStatus === 'unchanged',
+      '两个任务复用工具 ID：同为成功返回，文件快照分别核实修改和未变')
+    check(!JSON.stringify([first, second]).includes(temp) && !JSON.stringify(first).includes('modified content'), '工具观测不带路径与文件原文')
+  }
+
   console.log('\n--- 5. TurnTimingTracker 把生成计时写进回合计时日志 ---')
   {
     const tracker = new TurnTimingTracker()
     tracker.elapsedMs = 2000
+    tracker.taskId = 'offline-task'
+    tracker.tools.attempt = 1
+    tracker.tools.start('denied')
+    tracker.tools.approval('denied', 'deny', 15)
+    tracker.tools.end('denied', 'denied', 'unchanged')
+    tracker.tools.end('denied', 'ok', 'modified')
+    tracker.tools.attempt++
+    tracker.tools.start('waiting')
+    tracker.tools.start('free')
+    const resources = new mod.ResourceCoordinator()
+    const unlock = await resources.acquire('screen', 'owner')
+    const blocked = tracker.tools.host('waiting', () => resources.acquire('screen', 'other'))
+    await tracker.tools.host('free', async () => 'private tool output')
+    await wait(10)
+    unlock()
+    ;(await blocked)()
+    tracker.tools.end('waiting', 'ok')
+    tracker.tools.end('free', 'error', 'unknown')
     tracker.runId = 'run-1'
     tracker.terminal = 'completed'
     tracker.messageIds = ['m1', 'm2']
@@ -435,6 +478,13 @@ try {
     const [rec] = await store.readTurnTimings(dataDir, 'tracker')
     check(rec?.generationTimings?.length === 2, 'tracker 落盘带上两条请求的生成计时', String(rec?.generationTimings?.length))
     check(JSON.stringify(rec.generationTimings[0]) === JSON.stringify(g1), 'tracker 落盘的生成计时与消息一致', JSON.stringify(rec.generationTimings[0]))
+    check(rec.taskId === 'offline-task' && rec.modelAttempts === 2, '计时段关联任务和模型轮次')
+    const [denied, waiting, free] = rec.observations
+    check(denied.attempt === 1 && denied.approvalMs === 15 && denied.approval === 'deny' && denied.hostMs === undefined &&
+      denied.outcome === 'denied' && denied.fileStatus === 'unchanged', '拒绝没有宿主执行证据，重复结束不覆盖拒绝')
+    check(waiting.attempt === 2 && waiting.resourceWaitMs > 0 && waiting.hostMs >= 0 &&
+      free.hostMs >= 0 && free.resourceWaitMs === undefined, '并发宿主工具只给真正排队的调用记录资源等待')
+    check(!JSON.stringify(rec).includes('private tool output'), '不保存调用原文')
     check(rec.anchorId === 'm0', '锚定用户消息（恢复时按它的回合找回次序）')
 
     const tracker2 = new TurnTimingTracker()
@@ -704,10 +754,12 @@ try {
     check(ctl3.turn.runId === runA, '普通用户 steer 不切段（runId 不变）')
     check(ctl3.turn.messageIds.length === 1, '普通用户 steer 不重置段内归属')
 
-    const ctl4 = new AgentController({ push: () => {}, cwd: process.cwd() })
+    const settled = []
+    const ctl4 = new AgentController({ push: m => { if (m.ch === 'turn-settled') settled.push(m.payload) }, cwd: process.cwd() })
     ctl4.state = { sessionFile: join(temp, 'native-retry.jsonl') }
     const emit4 = (e) => ctl4.handleEvent(e)
     emit4({ type: 'agent_start' })
+    const retryTask = ctl4.state.taskId
     const retryRun = ctl4.turn.runId
     const retryStart = ctl4.turn.startedMono
     emit4({ type: 'turn_start' })
@@ -716,13 +768,21 @@ try {
     check(ctl4.turn.terminal === 'failed', '失败的尝试先记为 failed')
     emit4({ type: 'agent_end', willRetry: true, messages: [] })
     emit4({ type: 'agent_start' })
+    check(retryTask && retryTask === ctl4.state.taskId, '同一任务重试不换任务标识')
     check(ctl4.turn.runId === retryRun, '自动重试不换 runId（本轮用时不被重置）')
     check(ctl4.turn.startedMono === retryStart, '自动重试保留本轮起点')
     check(ctl4.turn.messageIds.length === 1, '自动重试保留失败尝试的归属')
     check(ctl4.turn.terminal === 'completed', '重试继续后不残留 failed')
     emit4({ type: 'agent_end', messages: [] })
     emit4({ type: 'agent_settled' })
+    emit4({ type: 'agent_settled' })
+    check(settled.length === 1 && settled[0].taskId === retryTask, '重复终态不会再次结算，通知保留原任务身份')
     emit4({ type: 'agent_start' })
+    const currentTask = ctl4.state.taskId
+    check(currentTask && currentTask !== retryTask, '下一次开始分配新的任务标识')
+    const rejected = await ctl4.abort(undefined, retryTask)
+    check(rejected.error && ctl4.state.taskId === currentTask && ctl4.agentRunning, '旧停止请求不能结束下一任务')
+    check(!(await ctl4.steer('late', undefined, undefined, retryTask)).ok, '旧插话不能进入下一任务')
     check(ctl4.turn.runId !== retryRun, '新的一轮仍换 runId')
   }
 

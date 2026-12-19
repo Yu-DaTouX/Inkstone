@@ -1,4 +1,5 @@
 export interface ExecutionState {
+  taskId?: string
   sessionId?: string
   sessionFile?: string
   cwd?: string
@@ -36,6 +37,7 @@ export function runEnvelope(run: RunIdentity, state: ExecutionState | null) {
   return {
     sessionId: state?.sessionId || `pending:${run.id}`,
     runId: run.id,
+    ...(state?.taskId ? { taskId: state.taskId } : {}),
     ...(run.projectId ? { projectId: run.projectId } : {}),
     generation: run.generation
   }
@@ -46,6 +48,7 @@ export function runStatus(run: RunObservation) {
     id: run.id,
     runId: run.id,
     sessionFile: run.state?.sessionFile,
+    ...(run.state?.taskId ? { taskId: run.state.taskId } : {}),
     sessionId: run.state?.sessionId,
     projectId: run.projectId,
     generation: run.generation,

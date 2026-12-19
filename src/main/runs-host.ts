@@ -14,7 +14,7 @@ export interface RunsSnapshot {
 }
 
 export interface RunsHost {
-  observerFor(options?: { generation?: number }): RunObserver
+  observerFor(options?: { runnerId?: string; generation?: number }): RunObserver
   observeSubagentEvent(run: SubagentRunIdentity, evt: Record<string, unknown>): void
   settleSubagent(run: SubagentRunIdentity, outcome: 'done' | 'failed' | 'stopped' | 'interrupted', message?: string): void
   refreshSubagent(run: SubagentRunIdentity): void
@@ -77,8 +77,10 @@ export async function createRunsHost(options: RunsHostOptions): Promise<RunsHost
   const codeKeyOf = (ctx: RunContext): string =>
     ctx.kind === 'subagent' ? (ctx.parentSessionId ?? '') : ctx.sessionId
 
-  const toContext = (ctx: RunObserverContext, generation?: number): RunContext => ({
+  const toContext = (ctx: RunObserverContext, runnerId?: string, generation = ctx.generation): RunContext => ({
     sessionId: ctx.sessionId,
+    runnerId,
+    taskId: ctx.taskId,
     ...(ctx.sessionPath ? { sessionPath: ctx.sessionPath } : {}),
     ...(ctx.title ? { title: ctx.title } : {}),
     ...(ctx.model ? { model: ctx.model as RunModel } : {}),
@@ -87,6 +89,12 @@ export async function createRunsHost(options: RunsHostOptions): Promise<RunsHost
 
   const observe = (ctx: RunContext, signal: RunSignal): void => {
     try {
+      if (signal.type === 'agent-start' && ctx.parentSessionId && !ctx.parentRunId) {
+        ctx.parentRunId = pipeline.registry.parentRunIdFor(ctx.parentSessionId, ctx.parentTaskId)
+      }
+      if (signal.type === 'needs-you' && pendingApprovals.get(signal.request.id) === ctx && !ctx.runId) {
+        ctx.runId = pipeline.registry.activeRunIdFor(ctx.sessionId)
+      }
       pipeline.registry.observe(ctx, signal)
     } catch (error) {
       log(`运行信号处理失败（${signal.type}）：${error instanceof Error ? error.message : String(error)}`)
@@ -170,20 +178,19 @@ export async function createRunsHost(options: RunsHostOptions): Promise<RunsHost
     queue.push({ ctx, signal })
   }
 
-  const activeParentRunId = (parentSessionId: string): string | undefined =>
-    pipeline.registry.activeRunIdFor(parentSessionId)
-
   return {
     observerFor(observerOptions = {}) {
-      return (ctx, signal) => feed(toContext(ctx, observerOptions.generation), signal)
+      return (ctx, signal) => feed(toContext(ctx, observerOptions.runnerId, ctx.generation ?? observerOptions.generation), signal)
     },
     observeSubagentEvent(run, evt) {
       if (disposed) return
-      const parentRunId = run.parentSessionId ? activeParentRunId(run.parentSessionId) : undefined
-      const ctx = subagentRunContext(run, parentRunId ? { parentRunId } : {})
+      const ctx = subagentRunContext(run)
       if (!ctx) return
-      const activation = run.activeSince ?? 0
-      if (openedSubagents.get(run.id) !== activation) {
+      // Quota waits move activeSince; the controller's activation stays stable.
+      const activation = run.activation ?? run.activeSince ?? 0
+      const previous = openedSubagents.get(run.id)
+      if (previous !== undefined && activation < previous) return
+      if (previous !== activation) {
         openedSubagents.delete(run.id)
         openedSubagents.set(run.id, activation)
         if (openedSubagents.size > MAX_OPENED_SUBAGENTS) openedSubagents.delete(openedSubagents.keys().next().value!)
@@ -193,7 +200,7 @@ export async function createRunsHost(options: RunsHostOptions): Promise<RunsHost
       for (const signal of signals) feed(ctx, signal)
     },
     settleSubagent(run, outcome, message) {
-      if (disposed || !openedSubagents.has(run.id)) return
+      if (disposed || openedSubagents.get(run.id) !== (run.activation ?? run.activeSince ?? 0)) return
       const ctx = subagentRunContext(run)
       if (!ctx) return
       const signal: RunSignal =
@@ -221,7 +228,9 @@ export async function createRunsHost(options: RunsHostOptions): Promise<RunsHost
     },
     observeApproval(request) {
       if (disposed || !request.sessionId) return
-      const ctx: RunContext = { sessionId: request.sessionId }
+      const sessionId = request.sessionId
+      const runId = pipeline.registry.activeRunIdFor(sessionId)
+      const ctx: RunContext = { sessionId, runId, runnerId: request.runId, generation: request.subagentId ? undefined : request.owner?.generation }
       pendingApprovals.set(request.id, ctx)
       const risky = request.kind === 'danger' || request.kind === 'outside' || request.kind === 'delete'
       feed(ctx, risky

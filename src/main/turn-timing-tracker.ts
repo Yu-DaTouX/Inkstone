@@ -1,5 +1,6 @@
 import type { UIMessage } from '../shared/ipc'
 import { YAN_DIR } from './paths'
+import { ToolObservations } from './tool-observation'
 import { toolWaitSpans } from '../shared/turns'
 import { appendTurnTiming, timingKey, TURN_TIMING_VERSION } from './turn-timing-store'
 import type { ResponseDetail, TurnTerminalReason } from '../shared/ipc'
@@ -13,9 +14,15 @@ export class TurnTimingTracker {
   outputTokens?: number
   persisted = false
   writeTail: Promise<void> = Promise.resolve()
+  taskId?: string
+  tools = new ToolObservations()
   runSeq = 0
   runId?: string
   responseDetail: ResponseDetail = 'unknown'
+
+  resetTools(): void {
+    this.tools = new ToolObservations()
+  }
 
   async persist(final: boolean, sessionFile: string | undefined, messages: UIMessage[]): Promise<void> {
     const bucket = timingKey(sessionFile)
@@ -46,11 +53,13 @@ export class TurnTimingTracker {
     const sourceMessages = messages.filter((m) => sourceSet.has(m.id))
     const generationTimings = sourceMessages.map((m) => m.generationTiming ?? null)
     const generationStamps = sourceMessages.map((m) => (typeof m.timestamp === 'number' ? m.timestamp : null))
+    const observations = this.tools.snapshot()
     const runIdAtWrite = this.runId
     const endedAt = Date.now()
     const record = {
       v: TURN_TIMING_VERSION,
       logicalTurnId,
+      ...(this.taskId ? { taskId: this.taskId } : {}),
       ...(this.runId ? { runId: this.runId } : {}),
       startedAt: endedAt - elapsedMs,
       endedAt,
@@ -60,6 +69,8 @@ export class TurnTimingTracker {
       ...(anchorId ? { anchorId } : {}),
       ...(anchorEntryId ? { anchorEntryId } : {}),
       sourceIds,
+      ...(this.tools.attempt ? { modelAttempts: this.tools.attempt } : {}),
+      ...(observations.length ? { observations } : {}),
       ...(waitSpans.length ? { waitSpans } : {}),
       ...(generationTimings.some(Boolean) ? { generationTimings, generationStamps } : {}),
       ...(outputTokens ? { outputTokens } : {}),

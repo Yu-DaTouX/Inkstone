@@ -148,6 +148,7 @@ export interface SessionState {
   isStreaming: boolean
   isAgentRunning?: boolean
   runStartedAt?: number
+  taskId?: string
   isCompacting: boolean
   compaction?: CompactionRun
   retry?: RetryRun
@@ -170,6 +171,7 @@ export interface RetryRun {
 }
 
 export interface RuntimeEnvelope {
+  taskId?: string
   sessionId: string
   runId: string
   projectId?: string
@@ -177,6 +179,7 @@ export interface RuntimeEnvelope {
 }
 
 export type ExpectedRuntimeOwner = {
+  taskId?: string
   sessionId?: string
   runId: string
   projectId?: string
@@ -184,6 +187,7 @@ export type ExpectedRuntimeOwner = {
 }
 
 export interface RunnerStatus {
+  taskId?: string
   id: string
   runId: string
   sessionFile?: string
@@ -1170,7 +1174,7 @@ export type MainPushBody =
   | { ch: 'notify'; payload: ExtensionUiRequest }
   | { ch: 'agent-error'; payload: { message: string; text: string; source: 'auto-retry' | 'stop-reason' } }
   | { ch: 'quota-wait'; payload: { provider?: string } }
-  | { ch: 'turn-settled'; payload: { sessionId?: string; outcome: TurnOutcome } }
+  | { ch: 'turn-settled'; payload: { sessionId?: string; taskId?: string; outcome: TurnOutcome } }
   | { ch: 'attention-sound'; payload: { event: SoundEvent } }
   | { ch: 'status'; payload: { key: string; text?: string } }
   | { ch: 'title'; payload: string }

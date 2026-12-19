@@ -14,6 +14,7 @@ export interface SubagentParentContext {
   parentSessionId?: string
   parentRunId?: string
   parentGeneration?: number
+  parentTaskId?: string
   projectId?: string
 }
 

@@ -44,6 +44,7 @@ export interface SubagentRun {
   parentSessionId?: string
   parentRunId?: string
   parentGeneration?: number
+  parentTaskId?: string
   parentMessageId?: string
   parentMessageIds?: string[]
   anchoredAt?: number

@@ -24,6 +24,7 @@ const RUN_FIELDS: readonly (keyof SubagentRun)[] = [
   'parentSessionId',
   'parentRunId',
   'parentGeneration',
+  'parentTaskId',
   'parentMessageId',
   'parentMessageIds',
   'anchoredAt',

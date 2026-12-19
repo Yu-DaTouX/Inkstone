@@ -9,6 +9,7 @@ import {
   type RunKind,
   type RunModel,
   type RunPhase,
+  type RunOrigin,
   type RunSignal,
   type RunSnapshot,
   type RunState
@@ -16,7 +17,7 @@ import {
 import { runSignalFromDangerConfirmation, runSignalFromPiExit, runSignalFromUiRequest, runSignalFromUiResolved, signalsFromPiEvent } from './pi-events'
 import type { SessionCodeStore } from './session-codes'
 
-export interface RunContext {
+export interface RunContext extends RunOrigin {
   sessionId: string
   sessionPath?: string
   projectId?: string
@@ -27,8 +28,8 @@ export interface RunContext {
   runId?: string
   parentRunId?: string
   parentSessionId?: string
+  parentTaskId?: string
   scopeId?: string
-  generation?: number
 }
 
 export interface RunChange {
@@ -56,7 +57,6 @@ export interface RunRegistryOptions {
 
 interface RunEntry {
   state: RunState
-  generation?: number
   endedAt?: number
 }
 
@@ -126,6 +126,9 @@ export class RunRegistry {
     const state = createRunState(
       {
         runId,
+        runnerId: ctx.runnerId,
+        generation: ctx.generation,
+        taskId: ctx.taskId,
         code,
         kind: ctx.kind ?? 'session',
         sessionId: ctx.sessionId,
@@ -138,7 +141,7 @@ export class RunRegistry {
       },
       now
     )
-    const entry: RunEntry = { state, ...(ctx.generation !== undefined ? { generation: ctx.generation } : {}) }
+    const entry: RunEntry = { state }
     this.runs.set(runId, entry)
     if (!isTerminalPhase(state.phase)) this.active.set(ctx.sessionId, runId)
     return entry
@@ -163,7 +166,8 @@ export class RunRegistry {
     const now = this.now()
     const runId = ctx.runId ?? this.nextRunId()
     const sameRun = ctx.runId ? this.runs.get(ctx.runId) : undefined
-    if (sameRun && !isTerminalPhase(sameRun.state.phase)) {
+    if (sameRun && (!this.matchesOrigin(sameRun, ctx) || isTerminalPhase(sameRun.state.phase))) return null
+    if (sameRun) {
       const metaChanged = this.applyMeta(sameRun, ctx, now)
       if (phase) {
         this.setPhase(sameRun, phase)
@@ -176,6 +180,7 @@ export class RunRegistry {
       }
       return snapshotOf(sameRun.state)
     }
+    if (this.retired(ctx)) return null
     const activeId = this.active.get(ctx.sessionId)
     if (activeId && activeId !== runId) {
       const active = this.runs.get(activeId)
@@ -197,7 +202,7 @@ export class RunRegistry {
       entry = this.runs.get(ctx.runId)
       if (!entry) return null
       if (isTerminalPhase(entry.state.phase)) return null
-      if (!this.generationAcceptable(entry, ctx)) return null
+      if (!this.matchesOrigin(entry, ctx)) return null
     } else {
       const activeId = this.active.get(ctx.sessionId)
       const active = activeId ? this.runs.get(activeId) : undefined
@@ -207,15 +212,24 @@ export class RunRegistry {
       } else {
         entry = active
       }
-      if (entry && !this.generationAcceptable(entry, ctx)) return null
+      if (entry && !this.matchesOrigin(entry, ctx)) {
+        if (signal.type !== 'agent-start' || !ctx.taskId || this.retired(ctx)) return null
+        this.apply(entry, { type: 'stopped', by: 'host' }, now)
+        entry = undefined
+      }
       if (!entry) {
-        if (!isOpeningSignal(signal)) return null
+        if (!isOpeningSignal(signal) || this.retired(ctx)) return null
         entry = this.ensureEntry(ctx, openingPhase(signal, now), now) ?? undefined
         if (!entry) return null
       }
     }
 
-    if (ctx.generation !== undefined && entry.generation === undefined) entry.generation = ctx.generation
+    if (signal.type === 'agent-start' && !entry.state.taskId && ctx.taskId) {
+      entry.state = { ...entry.state, taskId: ctx.taskId }
+    }
+    if (ctx.generation !== undefined && entry.state.generation !== ctx.generation) {
+      entry.state = { ...entry.state, generation: ctx.generation }
+    }
     const metaChanged = this.applyMeta(entry, ctx, now)
     const changed = this.apply(entry, signal, now)
     if (changed) return changed
@@ -294,6 +308,14 @@ export class RunRegistry {
     return entry ? snapshotOf(entry.state) : undefined
   }
 
+  parentRunIdFor(sessionId: string, taskId?: string): string | undefined {
+    if (!taskId) return this.activeRunIdFor(sessionId)
+    for (const { state } of this.runs.values()) {
+      if (state.sessionId === sessionId && state.taskId === taskId) return state.runId
+    }
+    return undefined
+  }
+
   activeRunIdFor(sessionId: string): string | undefined {
     const id = this.active.get(sessionId)
     if (!id) return undefined
@@ -317,9 +339,21 @@ export class RunRegistry {
     this.listeners.clear()
   }
 
-  private generationAcceptable(entry: RunEntry, ctx: RunContext): boolean {
-    if (ctx.generation === undefined || entry.generation === undefined) return true
-    return ctx.generation >= entry.generation
+  private matchesOrigin({ state }: RunEntry, ctx: RunContext): boolean {
+    return state.sessionId === ctx.sessionId &&
+      (!ctx.runnerId || !state.runnerId || state.runnerId === ctx.runnerId) &&
+      (ctx.generation === undefined || state.generation === undefined || ctx.generation === state.generation ||
+        (!state.taskId && !ctx.taskId && ctx.generation > state.generation)) &&
+      (!ctx.taskId || !state.taskId || ctx.taskId === state.taskId)
+  }
+
+  private retired(ctx: RunContext): boolean {
+    for (const { state } of this.runs.values()) {
+      if (state.sessionId !== ctx.sessionId) continue
+      if (ctx.taskId && state.taskId === ctx.taskId) return true
+      if (ctx.generation !== undefined && state.generation !== undefined && ctx.generation < state.generation) return true
+    }
+    return false
   }
 
   private applyMeta(entry: RunEntry, ctx: RunContext, now: number): boolean {

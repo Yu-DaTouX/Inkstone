@@ -41,12 +41,20 @@ export type RunPhase =
   | { kind: 'done'; at: number; seen: boolean }
 
 export interface RunCounts {
+  /** Attempts, including preflight refusals. */
   tools: number
+  /** Successful write results, not verified file changes. */
   edits: number
   errors: number
 }
 
-export interface RunSnapshot {
+export interface RunOrigin {
+  runnerId?: string
+  generation?: number
+  taskId?: string
+}
+
+export interface RunSnapshot extends RunOrigin {
   runId: string
   code: string
   kind: RunKind
@@ -81,7 +89,7 @@ export interface RunState extends RunSnapshot {
   loopAbortMarked: boolean
 }
 
-export interface RunInit {
+export interface RunInit extends RunOrigin {
   runId: string
   code: string
   kind: RunKind
@@ -100,7 +108,7 @@ export type RunSignal =
   | { type: 'activity'; activity: Extract<RunActivity, 'waiting-model' | 'thinking' | 'streaming'> }
   | { type: 'tool-start'; tool: { name: string; label?: string; callId: string }; isWrite?: boolean }
   | { type: 'tool-update' }
-  | { type: 'tool-end'; callId?: string; isError?: boolean; isWrite?: boolean }
+  | { type: 'tool-end'; callId?: string; isError?: boolean; isWrite?: boolean; cancelled?: boolean }
   | { type: 'compaction-start' }
   | { type: 'compaction-end' }
   | { type: 'retry-start'; attempt: number; max: number; resumeAt?: number; detail?: string }
@@ -147,6 +155,9 @@ export function createRunState(init: RunInit, now: number): RunState {
   const phase: RunPhase = init.phase ?? { kind: 'running', since: now, activity: 'waiting-model' }
   return {
     runId: init.runId,
+    ...(init.runnerId ? { runnerId: init.runnerId } : {}),
+    ...(init.generation !== undefined ? { generation: init.generation } : {}),
+    ...(init.taskId ? { taskId: init.taskId } : {}),
     code: init.code,
     kind: init.kind,
     sessionId: init.sessionId,
@@ -171,6 +182,9 @@ export function createRunState(init: RunInit, now: number): RunState {
 export function snapshotOf(state: RunState): RunSnapshot {
   return {
     runId: state.runId,
+    ...(state.runnerId ? { runnerId: state.runnerId } : {}),
+    ...(state.generation !== undefined ? { generation: state.generation } : {}),
+    ...(state.taskId ? { taskId: state.taskId } : {}),
     code: state.code,
     kind: state.kind,
     sessionId: state.sessionId,
@@ -258,6 +272,7 @@ export function reduceRun(state: RunState, signal: RunSignal, now: number): RunS
     }
 
     case 'tool-start': {
+      if (signal.tool.callId && state.activeTools.some(t => t.callId === signal.tool.callId)) return state
       const tool = { name: signal.tool.name, label: signal.tool.label ?? signal.tool.name, callId: signal.tool.callId }
       const counts = { ...state.counts, tools: state.counts.tools + 1 }
       const activeTools = [...state.activeTools.filter((t) => t.callId !== tool.callId), tool]
@@ -270,9 +285,10 @@ export function reduceRun(state: RunState, signal: RunSignal, now: number): RunS
       return touch(state, now)
 
     case 'tool-end': {
+      if (!state.activeTools.length || (signal.callId && !state.activeTools.some(t => t.callId === signal.callId))) return state
       const counts = {
         tools: state.counts.tools,
-        edits: state.counts.edits + (signal.isWrite ? 1 : 0),
+        edits: state.counts.edits + (signal.isWrite && !signal.isError && !signal.cancelled ? 1 : 0),
         errors: state.counts.errors + (signal.isError ? 1 : 0)
       }
       const activeTools = signal.callId ? state.activeTools.filter((t) => t.callId !== signal.callId) : state.activeTools.slice(1)
@@ -351,9 +367,9 @@ export function reduceRun(state: RunState, signal: RunSignal, now: number): RunS
     }
 
     case 'request-answered': {
-      if (state.requests.length === 0) return touch(state, now)
+      if (state.requests.length === 0) return state
       const requests = signal.requestId ? state.requests.filter((r) => r.id !== signal.requestId) : state.requests.slice(1)
-      if (requests.length === state.requests.length) return touch(state, now)
+      if (requests.length === state.requests.length) return state
       if (requests.length > 0) {
         return withPhase(state, now, { kind: 'needs-you', since: requests[0].since, request: requestOf(requests[0]) }, { requests })
       }
@@ -479,6 +495,7 @@ export function compareRuns(a: RunSnapshot, b: RunSnapshot): number {
 }
 
 export interface RuntimeRef {
+  readonly taskId?: string
   readonly runId?: string
   readonly sessionId?: string
   readonly generation?: number
@@ -504,6 +521,7 @@ export const RuntimeRef = {
       if (actual.sessionId === expected.sessionId) return true
       return !actual.sessionId || isPendingSessionId(actual.sessionId) || !expected.sessionId || isPendingSessionId(expected.sessionId)
     }
+    if (expected.taskId !== undefined && actual.taskId !== expected.taskId) return false
     if (expected.runId !== undefined && actual.runId !== expected.runId) return false
     if (expected.generation !== undefined && actual.generation !== expected.generation) return false
     if (expected.sessionId !== undefined && actual.sessionId !== expected.sessionId && !isPendingSessionId(expected.sessionId)) return false

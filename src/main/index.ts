@@ -569,11 +569,13 @@ const subagentService: SubagentService = new SubagentService({
       if ((await getSettings()).subagentNotify === false || !runners || workflowService.owns(run)) return
       const target = findNoticeTarget(subagentService.current()?.get(run.id) ?? run, runners)
       if (!target || target.holdsNotices()) return
-      await target.send(buildSubagentOvertimeNotice(run, minutes), undefined, 'followUp')
+      const taskId = target.getState()?.taskId
+      if (taskId && run.parentTaskId && taskId !== run.parentTaskId) return
+      await target.send(buildSubagentOvertimeNotice(run, minutes), undefined, 'followUp', undefined, run.parentGeneration, taskId)
     })().catch(() => undefined)
   },
-  onFinished: (run) => {
-    runsHost?.settleSubagent(run, run.status === 'done' ? 'done' : run.status === 'cancelled' ? (run.endReason === 'interrupted' ? 'interrupted' : 'stopped') : 'failed', run.error)
+  onFinished: (run, activation) => {
+    runsHost?.settleSubagent({ ...run, activation }, run.status === 'done' ? 'done' : run.status === 'cancelled' ? (run.endReason === 'interrupted' ? 'interrupted' : 'stopped') : 'failed', run.error)
     if (workflowService.owns(run)) {
       workflowService.onSubagentFinished(run)
       if (!run.worktreeNeedsReview || (run.status !== 'cancelled' && !run.launchFailed)) return
@@ -1093,11 +1095,13 @@ function parentContextFromOwner(owner: unknown, settings: Awaited<ReturnType<typ
     parentSessionId: state.sessionId || runtime.sessionId,
     parentRunId: id,
     parentGeneration: runtime.generation,
+    parentTaskId: runtime.taskId,
     projectId: state.cwd ? projectIdForCwd(settings, state.cwd) : undefined
   }
 }
 
 interface CapturedParent {
+  taskId?: string
   runId: string
   generation: number
   sessionId?: string
@@ -1116,6 +1120,7 @@ function captureDefaultParent(): CapturedParent | null {
   return {
     runId: runtime.runId,
     generation: runtime.generation,
+    taskId: runtime.taskId,
     sessionId: runtime.sessionId,
     cwd: state?.cwd ?? active?.cwd,
     agent
@@ -1126,13 +1131,14 @@ function parentContextFromCapture(captured: CapturedParent | null, settings: Awa
   if (!captured) return { cwd: settings.cwd }
   if (runners?.agentOf(captured.runId) !== captured.agent) throw new Error('子代理父会话已不可用，未派发')
   const runtime = runners?.runtimeOf(captured.runId)
-  if (!runtime || !RuntimeRef.matches(runtime, captured, 'envelope')) throw new Error('子代理父会话已不可用，未派发')
+  if (!runtime || runtime.taskId !== captured.taskId || !RuntimeRef.matches(runtime, captured, 'envelope')) throw new Error('子代理父会话已不可用，未派发')
   const state = captured.agent.getState()
   return {
     cwd: captured.cwd ?? state?.cwd ?? settings.cwd,
     parentSessionId: state?.sessionId || runtime.sessionId,
     parentRunId: captured.runId,
     parentGeneration: captured.generation,
+    parentTaskId: captured.taskId,
     projectId: state?.cwd ? projectIdForCwd(settings, state.cwd) : undefined
   }
 }
@@ -1931,7 +1937,7 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
         push: (m) => {
           if (runners?.agentOf(id) === agent) pushFrom(id, m)
         },
-        observeRun: runsHost?.observerFor({ generation }) ?? undefined,
+        observeRun: runsHost?.observerFor({ runnerId: id, generation }) ?? undefined,
         cwd,
         piBin: (launchSettings ?? settings).piBin,
         ...yanThinExtensions(),

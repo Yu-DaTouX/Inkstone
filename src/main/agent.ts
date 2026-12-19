@@ -209,6 +209,8 @@ function extUiRemoval(msg: ExtUiPush): ExtUiPush {
 }
 
 export interface RunObserverContext {
+  generation?: number
+  taskId?: string
   sessionId: string
   sessionPath?: string
   title?: string
@@ -260,6 +262,7 @@ export interface SubagentCommandContext {
   parentSessionFile?: string
   parentRunId?: string
   parentGeneration?: number
+  parentTaskId?: string
   parentMessageId?: string
   projectId?: string
 }
@@ -519,8 +522,14 @@ export class AgentController extends EventEmitter {
       },
       confirmDanger: async (request: DangerConfirmPrompt) => {
         if (!this.confirmDanger) return null
+        const tools = this.turn.tools
+        const taskId = this.state?.taskId
         await this.releaseBeforeAsking()
-        return this.confirmDanger(request)
+        if (taskId && taskId !== this.state?.taskId) return null
+        const start = performance.now()
+        const decision = await this.confirmDanger(request)
+        if (request.toolCallId) tools.approval(request.toolCallId, decision?.decision ?? 'cancelled', Math.round(performance.now() - start))
+        return decision
       },
       approvalOwner: () => this.approvalOwner(),
       computerUseRequested: () => !!this.computerRequest && this.computerRequest === this.state?.sessionId,
@@ -752,6 +761,7 @@ export class AgentController extends EventEmitter {
   }
   private piModelLabel?: string
   private agentRunning = false
+  private settledTaskId?: string
   private runFromUser = false
   private liveItemEdits = 0
   private hydrateDeferred: { sessionId?: string; sessionFile?: string } | null = null
@@ -967,7 +977,9 @@ export class AgentController extends EventEmitter {
     let server: CapabilityServer | undefined
     try {
       const handlers: CapabilityHandlers = {
-        run: (command, params, _ctx, signal) => this.runCapabilityCommand(command, params, signal)
+        run: (command, params, _ctx, signal) => this.turn.tools.host(
+          questionToolCallId(params), () => this.runCapabilityCommand(command, params, signal)
+        )
       }
       server = new CapabilityServer({
         opsDir: opts.opsDir,
@@ -1176,6 +1188,7 @@ export class AgentController extends EventEmitter {
     })
     this.rpc = rpc
     this.rpcInstanceId = randomUUID()
+    this.turn.taskId = undefined
     this.activateApprovals?.(this.approvalOwner())
     this.nativeRuntime = new NativeSessionRuntime({
       command: (type, payload, options) => rpc.command(type, payload, options)
@@ -1227,7 +1240,7 @@ export class AgentController extends EventEmitter {
       this.retireApprovals?.(this.approvalOwner())
       this.releaseComputerControl()
       if (this.state) {
-        this.state = { ...this.state, isAgentRunning: false, isStreaming: false, isCompacting: false, pendingMessageCount: 0 }
+        this.state = { ...this.state, isAgentRunning: false, taskId: undefined, isStreaming: false, isCompacting: false, pendingMessageCount: 0 }
         this.push({ ch: 'state', payload: this.state })
       }
       if (this.startupReady) this.setConn('exited', pick(`pi 已退出（code=${code ?? 'null'}）`, `pi exited (code=${code ?? 'null'})`))
@@ -1570,6 +1583,7 @@ export class AgentController extends EventEmitter {
         ...(this.state?.sessionFile ? { parentSessionFile: this.state.sessionFile } : {}),
         parentRunId: this.capabilityOpts?.sessionId,
         parentGeneration: this.capabilityOpts?.runnerGeneration,
+        parentTaskId: this.state?.taskId,
         parentMessageId: this.latestAssistantMessageId(),
         projectId: this.capabilityOpts?.projectId
       }, signal)
@@ -2142,6 +2156,7 @@ export class AgentController extends EventEmitter {
       capabilities: capabilitySnapshot(model, availableThinkingLevels, thinkingLevelsStatus),
       isStreaming: !!this.acp.turn || !!data.isStreaming || compacting,
       isAgentRunning: this.agentRunning,
+      taskId: this.agentRunning && !this.acp.turn ? this.turn.taskId : undefined,
       runStartedAt: this.agentRunning ? this.acp.turn?.startedAt ?? this.turn.startedAt : undefined,
       isCompacting: compacting,
       compaction: this.compactionState.running ?? undefined,
@@ -2166,6 +2181,8 @@ export class AgentController extends EventEmitter {
     const model = this.state?.model
     return {
       sessionId,
+      generation: this.capabilityOpts?.runnerGeneration,
+      ...(this.agentRunning && !this.acp.turn ? { taskId: this.turn.taskId } : {}),
       ...(this.state?.sessionFile ? { sessionPath: this.state.sessionFile } : {}),
       ...(this.state?.sessionName ? { title: this.state.sessionName } : {}),
       ...(model
@@ -2186,6 +2203,7 @@ export class AgentController extends EventEmitter {
     if (!sink || this.suppressPush) return
     const ctx = this.runObserverContext()
     if (!ctx) return
+    if (type === 'agent_start' || type === 'agent_settled') ctx.taskId = this.turn.taskId
     const now = Date.now()
     for (const signal of signalsFromPiEvent(evt, now)) sink(ctx, signal)
     if (type === 'queue_update') {
@@ -2220,6 +2238,12 @@ export class AgentController extends EventEmitter {
   private handleEvent(evt: Record<string, unknown>): void {
     const type = String(evt.type ?? '')
     if (type.startsWith('message_') || type.startsWith('tool_execution_')) this.liveItemEdits += 1
+    // pi retries emit another agent_start before the same agent_settled.
+    if (type === 'agent_start' && !this.agentRunning) this.turn.taskId = randomUUID()
+    if (type === 'agent_settled' && this.turn.taskId) {
+      if (this.settledTaskId === this.turn.taskId) return
+      this.settledTaskId = this.turn.taskId
+    }
     this.emitRunSignals(evt, type)
 
     switch (type) {
@@ -2350,9 +2374,10 @@ export class AgentController extends EventEmitter {
         if (!started) break
         if (started.created) this.push({ ch: 'msg-add', payload: started.created })
         const call = started.call
+        this.turn.tools.start(call.id)
         if (isWriteTool(call.name)) {
           const path = writePathOf(call.args)
-          if (path) snapshotBefore(call.id, path, isAbsolute(path) ? path : resolve(this.cwd, path))
+          if (path) snapshotBefore(`${this.turn.taskId}:${call.id}`, path, isAbsolute(path) ? path : resolve(this.cwd, path))
         } else if (isShellTool(call.name)) {
           void beginTreeSnapshot(call.id, this.cwd, this.state?.sessionId)
         }
@@ -2374,16 +2399,17 @@ export class AgentController extends EventEmitter {
           cancelled: (evt as { cancelled?: boolean }).cancelled
         }, Date.now())
         if (!call) break
-        if (isWriteTool(call.name)) {
-          const diff = snapshotAfter(call.id)
-          if (diff) mergeToolDetails(call, { fileDiff: diff })
-        }
+        const diff = isWriteTool(call.name) ? snapshotAfter(`${this.turn.taskId}:${call.id}`) : null
+        if (diff) mergeToolDetails(call, { fileDiff: diff })
+        const outcome = call.cancelled ? 'cancelled' : call.denied ? 'denied' : call.status === 'error' ? 'error' : 'ok'
+        this.turn.tools.end(call.id, outcome, diff?.status)
         this.stream.pushTool(call)
         if (isShellTool(call.name)) this.attachWorkspaceChanges(call)
         break
       }
 
       case 'turn_start':
+        this.turn.tools.attempt += 1
         this.clearPendingModelChange()
         this.pendingRequestMono = performance.now()
         this.noteRequestAccount()
@@ -2408,6 +2434,7 @@ export class AgentController extends EventEmitter {
           : null
         const modelError = this.pendingModelError
         const settledSessionId = this.state?.sessionId
+        const taskId = this.turn.taskId
         const outcome = settledTurnOutcome({ aborted: evt.aborted === true, terminal: this.turn.terminal, modelError: !!modelError || this.pendingTruncated })
         if (evt.aborted === true || this.turn.terminal === 'stopped') {
           for (const call of this.items.cancelUnfinishedTools(Date.now())) this.stream.pushTool(call)
@@ -2470,15 +2497,19 @@ export class AgentController extends EventEmitter {
           : errorContinuation ? this.continueAfterModelError(errorContinuation)
             : authBlip && failedProvider ? this.continueAfterAuthBlip(authBlip, failedProvider, !!modelError && isOAuthRefreshFailure(modelError.text), modelError?.failedAccount).then((ok) => ok || !failover ? ok : failover())
               : failover ? failover() : undefined
+        const publishOutcome = (): void => {
+          if (this.turn.taskId !== taskId || this.state?.sessionId !== settledSessionId) return
+          this.push({ ch: 'turn-settled', payload: { sessionId: settledSessionId, taskId, outcome } })
+        }
         if (task) {
           this.loopGuard.continueTask = task
           void task.then((resumed) => {
-            if (!resumed) this.push({ ch: 'turn-settled', payload: { sessionId: settledSessionId, outcome } })
+            if (!resumed) publishOutcome()
           }).finally(() => {
             if (this.loopGuard.continueTask === task) this.loopGuard.continueTask = undefined
           }).catch(() => undefined)
         } else {
-          this.push({ ch: 'turn-settled', payload: { sessionId: settledSessionId, outcome } })
+          publishOutcome()
         }
         break
       }
@@ -2711,6 +2742,7 @@ export class AgentController extends EventEmitter {
     this.turn.elapsedMs = undefined
     this.turn.outputTokens = undefined
     this.turn.persisted = false
+    this.turn.resetTools()
     this.turn.runSeq += 1
     this.turn.runId = `run-${this.turn.runSeq}-${Date.now().toString(36)}`
   }
@@ -2744,7 +2776,7 @@ export class AgentController extends EventEmitter {
     if (!v) this.runFromUser = false
     if (v) this.executionRunObserved = true
     if (!this.state) return
-    this.state = { ...this.state, isAgentRunning: v, runStartedAt: v ? this.acp.turn?.startedAt ?? this.turn.startedAt : undefined }
+    this.state = { ...this.state, isAgentRunning: v, taskId: v && !this.acp.turn ? this.turn.taskId : undefined, runStartedAt: v ? this.acp.turn?.startedAt ?? this.turn.startedAt : undefined }
     this.push({ ch: 'state', payload: this.state })
     if (!v && this.pendingAborts === 0 && this.state.isStreaming !== true && this.state.isCompacting !== true &&
       this.queue.isEmpty()) {
@@ -3145,15 +3177,17 @@ export class AgentController extends EventEmitter {
     images?: { data: string; mimeType: string }[],
     mode?: 'steer' | 'followUp',
     autoContinue?: AutoContinueScope,
-    expectGeneration?: number
+    expectGeneration?: number,
+    expectedTaskId?: string
   ): Promise<{ ok: boolean; error?: string }> {
+    if (expectedTaskId && this.state?.taskId !== expectedTaskId) return { ok: false, error: GENERATION_MISMATCH_ERROR }
     if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
     if (!autoContinue) this.autoContinue.invalidate()
     const normalizedImages = images?.map((i) => ({ data: i.data, mimeType: resolveImageMime(i.mimeType, i.data) }))
     const sendToPi = (): Promise<{ ok: boolean; error?: string }> => {
       const sessionId = this.state?.sessionId
       return this.withOperation('send', expectGeneration, () => this.withReadyLocalModel(sessionId,
-        () => this.withExecutionAdmission(() => this.sendAdmitted(text, normalizedImages, mode, autoContinue))))
+        () => this.withExecutionAdmission(() => this.sendAdmitted(text, normalizedImages, mode, autoContinue, expectedTaskId))))
     }
     if (this.acp.connection) {
       if (autoContinue) return { ok: false, error: pick('Antigravity 不支持流式自动续跑。', 'Antigravity does not support automatic stream continuation.') }
@@ -3207,7 +3241,8 @@ export class AgentController extends EventEmitter {
     text: string,
     images?: { data: string; mimeType: string }[],
     mode?: 'steer' | 'followUp',
-    autoContinue?: AutoContinueScope
+    autoContinue?: AutoContinueScope,
+    expectedTaskId?: string
   ): Promise<{ ok: boolean; error?: string }> {
     if (this.acp.connection) return { ok: false, error: pick('会话模型已切换，请重新发送。', 'The session model changed. Send the message again.') }
     if (!autoContinue) {
@@ -3244,6 +3279,8 @@ export class AgentController extends EventEmitter {
         }
       }
       await this.terminalNotices.flushHeld()
+      if (expectedTaskId && this.state?.taskId !== expectedTaskId) return { ok: false, error: GENERATION_MISMATCH_ERROR }
+      if (isSubagentNotice(text) && this.agentRunning && !expectedTaskId) return { ok: false, error: GENERATION_MISMATCH_ERROR }
       if (!this.executionActive()) this.runFromUser = !autoContinue && !isSubagentNotice(text) && !isHostTextNotice(text)
       const res = await this.queue.submit('prompt', text, images, mode === 'steer' ? 'steering' : 'followUp', payload)
       if (!res.success) return { ok: false, error: res.error }
@@ -3291,9 +3328,10 @@ export class AgentController extends EventEmitter {
   }
 
   private steerIntoUserRunQueued(text: string, enter: () => void): Promise<{ ok: boolean; idle?: boolean; error?: string }> {
+    const taskId = this.state?.taskId
     return this.queue.run(async () => {
       enter()
-      if (!this.userRunActive()) return { ok: false, idle: true }
+      if (taskId !== this.state?.taskId || !this.userRunActive()) return { ok: false, idle: true }
       if (this.acp.connection) {
         if (!this.acp.turn) return { ok: false, idle: true }
         const res = this.acp.enqueue('steering', text)
@@ -3308,20 +3346,22 @@ export class AgentController extends EventEmitter {
     })
   }
 
-  async steer(text: string, images?: QueueItem['images'], expectGeneration?: number): Promise<{ ok: boolean; error?: string }> {
+  async steer(text: string, images?: QueueItem['images'], expectGeneration?: number, expectedTaskId?: string): Promise<{ ok: boolean; error?: string }> {
+    if (expectedTaskId && this.state?.taskId !== expectedTaskId) return { ok: false, error: GENERATION_MISMATCH_ERROR }
     if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
-    const steerPi = () => this.withOperation('send', expectGeneration, () => this.withExecutionAdmission(() => this.steerAdmitted(text, images)))
+    const steerPi = () => this.withOperation('send', expectGeneration, () => this.withExecutionAdmission(() => this.steerAdmitted(text, images, expectedTaskId)))
     if (this.acp.connection) return this.acp.route('steering', text, images, expectGeneration, steerPi)
     return steerPi()
   }
 
-  private async steerAdmitted(text: string, images?: QueueItem['images']): Promise<{ ok: boolean; error?: string }> {
+  private async steerAdmitted(text: string, images?: QueueItem['images'], expectedTaskId?: string): Promise<{ ok: boolean; error?: string }> {
     this.autoContinue.restart()
     if (this.loopGuard.blocking) return { ok: false, error: pick('正在按流式防护终止本次生成，请稍候再插话', 'Stream guard is stopping generation. Try interjecting again shortly') }
     return this.queue.run(async () => {
       if (workspaceMutationInProgress(this.cwd)) return { ok: false, error: pick('项目正在回退代码，请稍后插话', 'The project is reverting code. Try interjecting again shortly') }
       const rpc = this.rpc, sessionId = this.state?.sessionId, generation = this.capabilityOpts?.runnerGeneration
       if (!rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
+      if (expectedTaskId && this.state?.taskId !== expectedTaskId) return { ok: false, error: GENERATION_MISMATCH_ERROR }
       const res = await this.queue.submit('steer', text, images, 'steering', this.queue.payload({ text, images }))
       if (!res.success) return { ok: false, error: res.error }
       if (this.rpc !== rpc || this.state?.sessionId !== sessionId || this.capabilityOpts?.runnerGeneration !== generation) return { ok: false, error: pick('会话已切换，插话结果未应用到当前会话', 'Session changed; the interjection was not applied to the current session') }
@@ -3330,19 +3370,21 @@ export class AgentController extends EventEmitter {
     })
   }
 
-  async followUp(text: string, images?: QueueItem['images']): Promise<{ ok: boolean; error?: string }> {
+  async followUp(text: string, images?: QueueItem['images'], expectedTaskId?: string): Promise<{ ok: boolean; error?: string }> {
+    if (expectedTaskId && this.state?.taskId !== expectedTaskId) return { ok: false, error: GENERATION_MISMATCH_ERROR }
     if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
     if (this.acp.connection) return this.acp.turn ? this.acp.enqueue('followUp', text, images) : this.acp.admitSend(text, images)
-    return this.withOperation('send', undefined, () => this.withExecutionAdmission(() => this.followUpAdmitted(text, images)))
+    return this.withOperation('send', undefined, () => this.withExecutionAdmission(() => this.followUpAdmitted(text, images, expectedTaskId)))
   }
 
-  private async followUpAdmitted(text: string, images?: QueueItem['images']): Promise<{ ok: boolean; error?: string }> {
+  private async followUpAdmitted(text: string, images?: QueueItem['images'], expectedTaskId?: string): Promise<{ ok: boolean; error?: string }> {
     this.autoContinue.restart()
     if (this.loopGuard.blocking) return { ok: false, error: pick('正在按流式防护终止本次生成，请稍候再排队', 'Stream guard is stopping generation. Try queueing again shortly') }
     return this.queue.run(async () => {
       if (workspaceMutationInProgress(this.cwd)) return { ok: false, error: pick('项目正在回退代码，请稍后排队', 'The project is reverting code. Try queueing again shortly') }
       const rpc = this.rpc, sessionId = this.state?.sessionId, generation = this.capabilityOpts?.runnerGeneration
       if (!rpc) return { ok: false, error: pick('pi 尚未就绪', 'pi is not ready') }
+      if (expectedTaskId && this.state?.taskId !== expectedTaskId) return { ok: false, error: GENERATION_MISMATCH_ERROR }
       const res = await this.queue.submit('follow_up', text, images, 'followUp', this.queue.payload({ text, images }))
       if (!res.success) return { ok: false, error: res.error }
       if (this.rpc !== rpc || this.state?.sessionId !== sessionId || this.capabilityOpts?.runnerGeneration !== generation) return { ok: false, error: pick('会话已切换，排队结果未应用到当前会话', 'Session changed; the queued message was not applied to the current session') }
@@ -3405,7 +3447,8 @@ export class AgentController extends EventEmitter {
     return this.queue.edit(op)
   }
 
-  async abort(expectGeneration?: number): Promise<QueueSnapshot & { error?: string }> {
+  async abort(expectGeneration?: number, expectedTaskId?: string): Promise<QueueSnapshot & { error?: string }> {
+    if (expectedTaskId && this.state?.taskId !== expectedTaskId) return { steering: [], followUp: [], error: GENERATION_MISMATCH_ERROR }
     if (!generationMatches(expectGeneration, this.capabilityOpts?.runnerGeneration)) return { steering: [], followUp: [], error: GENERATION_MISMATCH_ERROR }
     if (this.acp.stopTarget) return this.acp.abort()
     this.pendingAborts += 1
@@ -3418,9 +3461,11 @@ export class AgentController extends EventEmitter {
   }
 
   private async abortCurrent(): Promise<QueueSnapshot & { error?: string }> {
+    const taskId = this.turn.taskId
     this.autoContinue.invalidate()
     if (this.loopGuard.blocking) {
       await this.loopGuard.stopTask
+      if (this.turn.taskId !== taskId) return { steering: [], followUp: [], error: GENERATION_MISMATCH_ERROR }
       if (this.loopGuard.abortSent || !this.agentRunning) return { steering: [], followUp: [] }
     }
     this.cancelImages()
@@ -3445,7 +3490,7 @@ export class AgentController extends EventEmitter {
     const rpc = this.rpc
     const generation = this.capabilityOpts?.runnerGeneration
     const sessionId = this.state?.sessionId
-    const current = () => this.rpc === rpc && this.capabilityOpts?.runnerGeneration === generation && this.state?.sessionId === sessionId
+    const current = () => this.rpc === rpc && this.capabilityOpts?.runnerGeneration === generation && this.state?.sessionId === sessionId && this.turn.taskId === taskId
     let cleared: QueueSnapshot = { steering: [], followUp: [] }
     try {
       cleared = await this.queue.clearForStop()

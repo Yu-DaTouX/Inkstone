@@ -1,12 +1,17 @@
 import { appendFile, mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { GenerationTiming, TurnTerminalReason, TurnTimingMeta, UIMessage } from '../shared/ipc'
+import type { ToolObservation } from './tool-observation'
 import type { WaitSpan } from '../shared/turns'
 
 export const TURN_TIMING_VERSION = 1
 
 interface TurnTimingRecord extends TurnTimingMeta {
   v: number
+  taskId?: string
+  observations?: ToolObservation[]
+  modelAttempts?: number
+  segments?: Pick<TurnTimingRecord, 'taskId' | 'runId' | 'observations' | 'modelAttempts'>[]
   runId?: string
   waitSpans?: WaitSpan[]
   anchorId?: string
@@ -93,6 +98,10 @@ function parseRecord(line: string): TurnTimingRecord | null {
       ? { outputTokens: Math.round(item.outputTokens) }
       : {}),
     ...(typeof item.final === 'boolean' ? { final: item.final } : {}),
+    ...(Array.isArray(item.observations) ? { observations: parseObservations(item.observations) } : {}),
+    ...(typeof item.modelAttempts === 'number' && Number.isSafeInteger(item.modelAttempts) && item.modelAttempts > 0
+      ? { modelAttempts: item.modelAttempts } : {}),
+    ...(typeof item.taskId === 'string' && item.taskId ? { taskId: item.taskId } : {}),
     ...(typeof item.runId === 'string' && item.runId ? { runId: item.runId } : {}),
     ...(Array.isArray(item.waitSpans) ? { waitSpans: parseWaitSpans(item.waitSpans) } : {}),
     ...(Array.isArray(item.generationTimings)
@@ -122,6 +131,25 @@ function parseGenerationTimings(raw: unknown[]): (GenerationTiming | null)[] {
     }
     return out
   })
+}
+
+function parseObservations(raw: unknown[]): ToolObservation[] {
+  const calls: ToolObservation[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const { callId, attempt, elapsedMs, outcome, approval, fileStatus } = item as ToolObservation
+    if (typeof callId !== 'string' || !callId || !Number.isSafeInteger(attempt) || attempt < 0 ||
+        !Number.isFinite(elapsedMs) || elapsedMs < 0 || !['pending', 'ok', 'error', 'cancelled', 'denied'].includes(outcome)) continue
+    const call: ToolObservation = { callId, attempt, elapsedMs, outcome }
+    for (const key of ['hostMs', 'resourceWaitMs', 'approvalMs'] as const) {
+      const ms = (item as ToolObservation)[key]
+      if (typeof ms === 'number' && Number.isFinite(ms) && ms >= 0) call[key] = ms
+    }
+    if (approval && ['deny', 'allow', 'timeout', 'cancelled'].includes(approval)) call.approval = approval
+    if (fileStatus && ['created', 'deleted', 'modified', 'unchanged', 'unknown'].includes(fileStatus)) call.fileStatus = fileStatus
+    calls.push(call)
+  }
+  return calls
 }
 
 function parseWaitSpans(raw: unknown[]): WaitSpan[] {
@@ -171,6 +199,12 @@ function mergeTurnRecords(id: string, list: TurnTimingRecord[]): TurnTimingRecor
     : undefined
   return {
     ...last,
+    ...(runs.some(r => r.taskId || r.observations || r.modelAttempts) ? {
+      segments: runs.map(({ taskId, runId, observations, modelAttempts }) => ({ taskId, runId, observations, modelAttempts })),
+      taskId: runs.every(r => r.taskId === last.taskId) ? last.taskId : undefined,
+      observations: undefined,
+      modelAttempts: runs.reduce((total, r) => total + (r.modelAttempts ?? 0), 0)
+    } : {}),
     logicalTurnId: id,
     elapsedMs: Math.max(1, runs.reduce((n, r) => n + r.elapsedMs, 0)),
     startedAt: Math.min(...runs.map((r) => r.startedAt)),

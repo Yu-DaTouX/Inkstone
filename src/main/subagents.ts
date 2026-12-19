@@ -296,6 +296,7 @@ export interface SubagentContext {
   parentSessionFile?: string
   parentRunId?: string
   parentGeneration?: number
+  parentTaskId?: string
   parentMessageId?: string
   projectId?: string
   fastMode?: FastMode
@@ -331,6 +332,7 @@ export interface SubagentOptions {
   parentSessionFile?: string
   parentRunId?: string
   parentGeneration?: number
+  parentTaskId?: string
   parentMessageId?: string
   projectId?: string
   extensionSkip?: SubagentExtensionSkip
@@ -360,7 +362,7 @@ export interface SubagentOptions {
   onChange: (run: SubagentRun, patch?: SubagentPatch) => void
   onPatch?: (payload: SubagentPatch) => void
   onRemove?: (id: string) => void
-  onFinished?: (run: SubagentRun) => void
+  onFinished?: (run: SubagentRun, activation: number) => void
   onRecovered?: (run: SubagentRun) => void
   onOvertime?: (run: SubagentRun, minutes: number) => void
   onEvent?: (runId: string, evt: Record<string, unknown>, run: SubagentRun) => void
@@ -674,8 +676,8 @@ export class SubagentController {
   }
 
   setContext(context: SubagentContext): void {
-    const { cwd, parentSessionId, parentSessionFile, parentRunId, parentGeneration, parentMessageId, projectId } = context
-    this.opts = { ...this.opts, cwd, parentSessionId, parentSessionFile, parentRunId, parentGeneration, parentMessageId, projectId }
+    const { cwd, parentSessionId, parentSessionFile, parentRunId, parentGeneration, parentTaskId, parentMessageId, projectId } = context
+    this.opts = { ...this.opts, cwd, parentSessionId, parentSessionFile, parentRunId, parentGeneration, parentTaskId, parentMessageId, projectId }
   }
 
   adoptParentSession(input: {
@@ -715,6 +717,7 @@ export class SubagentController {
       parentSessionId: run.parentSessionId,
       parentRunId: run.parentRunId,
       parentGeneration: run.parentGeneration,
+      parentTaskId: run.parentTaskId,
       parentMessageId: run.parentMessageId,
       ...(run.parentMessageIds?.length ? { parentMessageIds: run.parentMessageIds } : {}),
       ...(run.anchoredAt ? { anchoredAt: run.anchoredAt } : {}),
@@ -1150,6 +1153,7 @@ export class SubagentController {
       parentSessionId: ctx.parentSessionId,
       parentRunId: ctx.parentRunId,
       parentGeneration: ctx.parentGeneration,
+      parentTaskId: ctx.parentTaskId,
       parentMessageId: ctx.parentMessageId,
       projectId: ctx.projectId,
       isolation: workspace.isolation,
@@ -1759,6 +1763,7 @@ export class SubagentController {
       const priorActiveMs = subagentActiveMs(snapshot, now)
       Object.assign(run, {
         resumeRollback,
+        ...(resumedIn ? { parentTaskId: this.opts.parentTaskId } : {}),
         ...(resumedIn && resumedIn !== run.parentMessageId ? { parentMessageId: resumedIn, parentMessageIds: [...new Set(earlier)].slice(-20), anchoredAt: now } : {}),
         ...(switched || rebased ? { isolation: workspace.isolation, cwd: workspace.cwd, workspace } : {}),
         ...(rebased ? { review: 'pending', savedOutputsPath: undefined, outputsOverflow: undefined, pendingOutputs: undefined } : {}),
@@ -2003,7 +2008,7 @@ export class SubagentController {
     if (!run.notified) {
       run.notified = true
       try {
-        this.opts.onFinished?.(this.snapshot(run))
+        this.opts.onFinished?.(this.snapshot(run), run.activation)
       } catch {
       }
     }
