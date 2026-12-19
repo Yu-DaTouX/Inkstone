@@ -27,13 +27,17 @@ const CAUSE_HINT: Record<ModelErrorCause, SessionTextKey> = {
   quotaUsage: 'errHintQuotaUsage',
   auth: 'errHintAuth',
   authExpired: 'errHintAuthExpired',
+  permission: 'errHintPermission',
+  region: 'errHintRegion',
   context: 'errHintContext',
+  tooLarge: 'errHintTooLarge',
   aborted: 'errHintAborted',
   request: 'errHintRequest',
   notInPlan: 'errHintNotInPlan',
   truncated: 'errHintTruncated',
   restart: 'errHintRestart',
   stream: 'errHintStream',
+  serverTimeout: 'errHintServerTimeout',
   timeout: 'errHintTimeout',
   overload: 'errHintOverload',
   unreachable: 'errHintUnreachable',
@@ -65,6 +69,11 @@ function AutoQuotaResume({ enabled, active, windowFull, onArm }: { enabled: bool
     void armQuotaResume(windowFull).finally(() => onArm(false))
   }, [active, windowFull, armQuotaResume, onArm])
   return null
+}
+
+const CAUSE_TITLE: Partial<Record<ModelErrorCause, SessionTextKey>> = {
+  region: 'errorTitleRegion',
+  tooLarge: 'errorTitleTooLarge'
 }
 
 const FOLLOW_UP_HINT: Partial<Record<ModelErrorCause, SessionTextKey>> = {
@@ -190,8 +199,9 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
     wait: tt('errorWaitQuota')
   }
 
-  const title = tt(errorTitleKey(model))
   const bodyParts = splitErrorBody(model.body)
+  const titleKey = bodyParts.raw ? CAUSE_TITLE[modelErrorCause(bodyParts.raw)] : undefined
+  const title = tt(titleKey ?? errorTitleKey(model))
   const hint = windowFull ? tt('errorQuotaWindowFull') : model.kind === 'truncated' ? tt(CAUSE_HINT.truncated) : errorHint(bodyParts.raw, tt, canRetry)
   const hintTip = zh && bodyParts.explanation ? bodyParts.explanation : undefined
   const explanation = <p className="v3-errorcard-body" data-testid="v3-error-explanation" title={hintTip}>{hint}</p>

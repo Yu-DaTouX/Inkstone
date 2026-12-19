@@ -124,6 +124,60 @@ export async function runModelErrorTests(ok, modules) {
     const result = shared.modelErrorNotice(raw)
     ok(expected.test(result) && result.includes(raw), `错误保留原因与处理建议：${raw}`)
   }
+
+  // 各家官方文档里的状态码与报错原文（见 inkstone-error-copy 对照表），逐条锁定归因
+  for (const [raw, cause] of [
+    ["403: {\"message\":\"Country, region, or territory not supported\",\"type\":\"request_forbidden\",\"param\":null,\"code\":\"unsupported_country_region_territory\"}", "region"],
+    ["429: {\"message\":\"Your project reached its enforced spend limit.\",\"code\":\"project_spend_limit_exceeded\"}", "quotaBalance"],
+    ["429: {\"message\":\"Your project API key reached its monthly hard spend limit.\",\"code\":\"api_key_spend_limit_exceeded\"}", "quotaBalance"],
+    ["429: {\"message\":\"Your request rate increased too quickly. Please slow down.\",\"type\":\"rate_limit_error\",\"code\":\"slow_down\"}", "quotaRate"],
+    ["400: {\"message\":\"Invalid 'tools[0].function.description': string too long. Expected a string with maximum length 1024, but got a string with length 2000 instead.\",\"type\":\"invalid_request_error\",\"code\":\"string_above_max_length\"}", "request"],
+    ["402 {\"type\":\"error\",\"error\":{\"type\":\"billing_error\",\"message\":\"There is an issue with your billing or payment information.\"}}", "quotaBalance"],
+    ["403 {\"type\":\"error\",\"error\":{\"type\":\"permission_error\",\"message\":\"Your API key does not have permission to use the specified resource.\"}}", "permission"],
+    ["413 {\"type\":\"error\",\"error\":{\"type\":\"request_too_large\",\"message\":\"Request exceeds the maximum allowed number of bytes.\"}}", "tooLarge"],
+    ["400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.\"}}", "quotaBalance"],
+    ["504 {\"type\":\"error\",\"error\":{\"type\":\"timeout_error\",\"message\":\"Request timed out\"}}", "serverTimeout"],
+    ["{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid x-api-key\"}}", "auth"],
+    ["{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"messages.1.content.0: unexpected tool_use_id\"}}", "request"],
+    ["400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"`max_tokens` must be greater than `thinking.budget_tokens`\"}}", "request"],
+    ["{\"error\":{\"code\":403,\"message\":\"Your API key was reported as leaked. Please use another API key.\",\"status\":\"PERMISSION_DENIED\"}}", "auth"],
+    ["{\"error\":{\"code\":400,\"message\":\"User location is not supported for the API use.\",\"status\":\"FAILED_PRECONDITION\"}}", "region"],
+    ["{\"error\":{\"code\":400,\"message\":\"Gemini API free tier is not available in your country. Please enable billing on your project in Google AI Studio.\",\"status\":\"FAILED_PRECONDITION\"}}", "region"],
+    ["{\"error\":{\"code\":429,\"message\":\"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits.\\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 5, model: gemini-2.5-pro\\nPlease retry in 32.5s.\",\"status\":\"RESOURCE_EXHAUSTED\"}}", "quotaRate"],
+    ["{\"error\":{\"code\":429,\"message\":\"You exceeded your current quota, please check your plan and billing details.\\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 100, model: gemini-2.5-pro, quotaId: GenerateRequestsPerDayPerProjectPerModel-FreeTier\",\"status\":\"RESOURCE_EXHAUSTED\"}}", "quotaUsage"],
+    ["{\"error\":{\"code\":400,\"message\":\"The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).\",\"status\":\"INVALID_ARGUMENT\"}}", "context"],
+    ["{\"error\":{\"code\":504,\"message\":\"Deadline expired before operation could complete.\",\"status\":\"DEADLINE_EXCEEDED\"}}", "serverTimeout"],
+    ["RESOURCE_EXHAUSTED (code 429): You have exhausted your capacity on this model. Your quota will reset after 2h30m5s.", "quotaUsage"],
+    ["RESOURCE_EXHAUSTED (code 429): Quota exceeded for quota metric 'Gemini 2.5 Pro Requests' and limit 'Gemini 2.5 Pro Requests per day per user per tier'", "quotaUsage"],
+    ["DEADLINE_EXCEEDED (code 504): Deadline exceeded", "serverTimeout"],
+    ["Provided authentication token is expired. Please try signing in again.", "authExpired"],
+    ["The 'gpt-5.5-pro' model is not supported when using Codex with a ChatGPT account.", "notInPlan"],
+    ["Codex error: An error occurred while processing your request. You can retry your request, or contact us through our help center at help.openai.com if the error persists.", "overload"],
+    ["Codex SSE response headers timed out after 60000ms", "timeout"],
+    ["403: {\"message\":\"Key limit exceeded (total limit). Manage it using https://openrouter.ai/settings/keys\",\"code\":403}", "quotaBalance"],
+    ["408: {\"message\":\"Request timed out\",\"code\":408}", "serverTimeout"],
+    ["429: {\"error\":{\"message\":\"The engine is currently overloaded, please try again later\",\"type\":\"engine_overloaded_error\"}}", "overload"],
+    ["429: {\"error\":{\"message\":\"Your account org-x request reached organization max RPM: 3, please try again after 1 seconds\",\"type\":\"rate_limit_reached_error\"}}", "quotaRate"],
+    ["429: {\"error\":{\"code\":\"1302\",\"message\":\"您的账户已达到速率限制，请您控制请求频率\"}}", "quotaRate"],
+    ["429: {\"error\":{\"code\":\"1308\",\"message\":\"已达到 5 小时的使用上限。您的限额将在 2026-12-20 03:00:00 重置。\"}}", "quotaUsage"],
+    ["429: {\"error\":{\"code\":\"1310\",\"message\":\"已达到每周/每月使用上限。您的限额将在 2026-12-27 00:00:00 重置。\"}}", "quotaUsage"],
+    ["400: {\"error\":{\"code\":\"1261\",\"message\":\"Prompt 超长\"}}", "context"],
+    ["429: {\"error\":{\"code\":\"1112\",\"message\":\"您的账户已欠费，请充值后重试。\"}}", "quotaBalance"],
+    ["400: {\"error\":{\"code\":\"Arrearage\",\"message\":\"Access denied, please make sure your account is in good standing.\"}}", "quotaBalance"],
+    ["403: {\"error\":{\"code\":\"AllocationQuota.FreeTierOnly\",\"message\":\"The free tier of the model has been exhausted.\"}}", "quotaBalance"],
+    ["502 Bad Gateway: upstream load balancer error", "overload"],
+    ["401: {\"message\":\"Incorrect API key provided: sk-abc. You can find your API key at https://platform.openai.com/account/api-keys.\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_api_key\"}", "auth"],
+    ["402: {\"error\":{\"message\":\"Insufficient Balance\",\"type\":\"unknown_error\"}}", "quotaBalance"],
+  ]) {
+    ok(shared.modelErrorCause(raw) === cause, `供应商原文归因：${raw.slice(0, 60)} → ${cause}`, shared.modelErrorCause(raw))
+  }
+  ok(!shared.isTransientModelError('429: {"error":{"message":"Your project reached its enforced spend limit.","code":"project_spend_limit_exceeded"}}'), '花费上限不当作限流反复重试')
+  ok(shared.isTransientModelError('429: {"error":{"message":"The engine is currently overloaded, please try again later","type":"engine_overloaded_error"}}'), '月之暗面引擎过载按瞬时错误续跑')
+  ok(!shared.isAuthRejected('403: {"message":"Country, region, or territory not supported","code":"unsupported_country_region_territory"}') && !shared.apiKeyLooksUnusable('403: {"message":"Country, region, or territory not supported","code":"unsupported_country_region_territory"}'), '地区限制不触发认证闪断续跑或换 Key')
+  ok(shared.modelErrorResetTime('RESOURCE_EXHAUSTED (code 429): You have exhausted your capacity on this model. Your quota will reset after 2h30m5s.') === '2h30m5s', '读出 Antigravity 额度恢复时长')
+  ok(shared.modelErrorResetTime('429: {"error":{"code":"1308","message":"已达到 5 小时的使用上限。您的限额将在 2026-12-20 03:00:00 重置。"}}') === '2026-12-20 03:00:00', '读出智谱套餐额度重置时间')
+  ok(/代理节点/.test(shared.modelErrorNotice('{"error":{"code":400,"message":"User location is not supported for the API use.","status":"FAILED_PRECONDITION"}}')), '地区限制提示换代理节点，不提示核对参数')
+  ok(!/网络、代理或 VPN/.test(shared.modelErrorNotice('504 {"type":"error","error":{"type":"timeout_error","message":"Request timed out"}}')), '服务端超时不让人查本机网络')
   ok(shared.classifyModelError('You have hit your ChatGPT usage limit').kind === 'quota', 'ChatGPT 套餐上限识别为额度错误')
   ok(shared.classifyModelError('400 unsupported parameter').kind === 'request', '参数错误不当成网络错误反复重试')
   ok(shared.classifyModelError('403 insufficient permissions').kind === 'auth', '权限不足不误判成额度不足')
@@ -142,7 +196,7 @@ export async function runModelErrorTests(ok, modules) {
   for (const text of ['503 credential validation failed', '503 {"error":{"message":"Credential validation failed"}}', 'invalid credentials', 'failed to validate credentials', 'credentials expired']) {
     const info = shared.classifyModelError(text)
     ok(info.kind === 'auth', `credential 校验失败归入认证类：${text.slice(0, 40)}`, info.kind)
-    ok(shared.modelErrorCause(text) === 'auth' && /重新登录、检查凭证/.test(shared.modelErrorNotice(text)) && !/过载/.test(shared.modelErrorNotice(text)), `提示认证问题而不是服务过载：${text.slice(0, 40)}`)
+    ok(shared.modelErrorCause(text) === 'auth' && /换 Key 或重新登录/.test(shared.modelErrorNotice(text)) && !/过载/.test(shared.modelErrorNotice(text)), `提示认证问题而不是服务过载：${text.slice(0, 40)}`)
     ok(!shared.isTransientModelError(text), `认证类不当作临时错误续跑：${text.slice(0, 40)}`)
     ok(!shared.isAuthRejected(text) && !shared.apiKeyLooksUnusable(text), `只改提示归类，不触发 401 补救或换 Key：${text.slice(0, 40)}`)
   }
