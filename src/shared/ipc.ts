@@ -640,6 +640,10 @@ export interface ToolchainStatus {
   pwsh?: ToolStatus
 }
 
+export interface ApiKeyCheck {
+  state: 'ok' | 'rejected' | 'unknown'
+}
+
 export interface AuthProviderInfo {
   id: string
   name: string
@@ -1663,6 +1667,7 @@ export interface YanBridge {
   clearAuth(provider: string): Promise<{ ok: boolean; error?: string }>
   apiKeys(): Promise<ApiKeyPools>
   addApiKey(provider: string, key: string, label?: string): Promise<{ ok: boolean; error?: string }>
+  checkApiKey(provider: string, key: string): Promise<ApiKeyCheck>
   switchApiKey(provider: string, id: string): Promise<{ ok: boolean; error?: string }>
   renameApiKey(provider: string, id: string, label: string): Promise<{ ok: boolean; error?: string }>
   removeApiKey(provider: string, id: string): Promise<{ ok: boolean; wasActive: boolean; error?: string }>

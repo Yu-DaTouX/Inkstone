@@ -100,6 +100,7 @@ const [ZH, EN] = defineLabels({
   errStoppedStatus: ['已停止', 'Stopped'],
   errorRetry: ['重试', 'Retry'],
   errorModel: ['换模型', 'Switch model'],
+  errorSettings: ['去设置', 'Open settings'],
   errorCompact: ['压缩上下文', 'Compact context'],
   runRead1: ['读取 1 个文件', 'read a file'],
   runRead: ['读取 {n} 个文件', 'read {n} files'],

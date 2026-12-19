@@ -24,6 +24,8 @@ import { ControlComputers } from './ControlComputers'
 
 type BindMode = 'tailscale' | 'radmin' | 'lan' | 'loopback'
 
+const PHONE_NEEDS = { tailscale: 'devicesPhoneTailscale', radmin: 'devicesPhoneRadmin', lan: 'devicesPhoneLan' } as const satisfies Record<Exclude<BindMode, 'loopback'>, keyof GeneralText>
+
 function bindModeOf(bind: string): BindMode {
   return bind === 'tailscale' || bind === 'radmin' || bind === 'loopback' ? bind : 'lan'
 }
@@ -316,6 +318,7 @@ function DevicesSettingsInner(): ReactElement {
   const canPair = directReady || (relay.enabled && relayConnected)
 
   const pairing = Boolean(directPairing || activeRelayPairing)
+  const phoneNeeds = !(relay.enabled && relayConnected) && bindMode !== 'loopback' ? text[PHONE_NEEDS[bindMode]] : ''
   const pairHints = [
     !status?.running && !saved.enabled ? text.devicesPairNeedsRunning : '',
     loopbackOnly && !(relay.enabled && relayConnected) ? text.devicesPairLoopback : '',
@@ -433,8 +436,8 @@ function DevicesSettingsInner(): ReactElement {
           control={
             <>
               {status?.running ? (
-                <Badge variant="success" className="min-w-0 truncate" title={`${text.devicesRunning} · ${status.host}:${status.port}`} data-testid="v3-devices-running">
-                  {status.host}:{status.port}
+                <Badge variant={loopbackOnly ? 'warning' : 'success'} className="min-w-0 truncate" title={`${loopbackOnly ? text.devicesLocalOnly : text.devicesRunning} · ${status.host}:${status.port}`} data-testid="v3-devices-running" data-local-only={loopbackOnly || undefined}>
+                  {loopbackOnly ? text.devicesBindLoopback : `${status.host}:${status.port}`}
                 </Badge>
               ) : null}
               <SettingsSwitch label={text.devicesEnable} checked={saved.enabled} disabled={busy} testId="v3-devices-enable" onChange={(on) => configure({ enabled: on })} />
@@ -442,9 +445,56 @@ function DevicesSettingsInner(): ReactElement {
           }
         />
         <SettingsLine
+          settingId="devices-bind"
+          label={text.devicesBind}
+          description={(
+            <>
+              {text.devicesBindDesc}
+              {radminMissing ? <SettingsInlineAlert>{text.devicesBindRadminNone}</SettingsInlineAlert> : null}
+            </>
+          )}
+          testId="v3-devices-bind"
+          data={{ mode: bindMode }}
+          fill
+          control={(
+            <SettingsSelect<BindMode>
+              label={text.devicesBind}
+              value={bindMode}
+              disabled={busy}
+              testId="v3-devices-bind-mode"
+              onChange={chooseBind}
+              options={[
+                { value: 'loopback', label: text.devicesBindLoopback, testId: 'v3-devices-bind-loopback' },
+                { value: 'tailscale', label: text.devicesBindTailscale, testId: 'v3-devices-bind-tailscale' },
+                { value: 'radmin', label: text.devicesBindRadmin, testId: 'v3-devices-bind-radmin' },
+                { value: 'lan', label: text.devicesBindLan, testId: 'v3-devices-bind-lan' }
+              ]}
+            />
+          )}
+          subOpen={bindMode === 'lan'}
+          sub={(
+            <SettingsSubLine
+              label={text.devicesBindLanAddress}
+              fill={lanChoices.length > 1}
+              control={lanChoices.length > 1 ? (
+                <SettingsSelect
+                  label={text.devicesBindLanAddress}
+                  value={saved.bind}
+                  disabled={busy}
+                  testId="v3-devices-bind-lan-address"
+                  options={lanChoices.map((address) => ({ value: address, label: address }))}
+                  onChange={(address) => { if (address !== saved.bind) configure({ bind: address }) }}
+                />
+              ) : (
+                <SettingsValue>{bindMode === 'lan' ? saved.bind : ''}</SettingsValue>
+              )}
+            />
+          )}
+        />
+        <SettingsLine
           settingId="devices-pair"
           label={text.devicesPair}
-          description={joinDescription([text.devicesPairDesc, ...(pairing ? [] : pairHints)])}
+          description={joinDescription([text.devicesPairDesc, ...(phoneNeeds ? [phoneNeeds] : []), ...(pairing ? [] : pairHints)])}
           control={pairing ? undefined : (
             <Button
               variant="outline"
@@ -501,54 +551,6 @@ function DevicesSettingsInner(): ReactElement {
       </SettingsCard>
 
       <SettingsCard title={local.network}>
-        <SettingsLine
-          settingId="devices-bind"
-          label={text.devicesBind}
-          description={(
-            <>
-              {text.devicesBindDesc}
-              {radminMissing ? <SettingsInlineAlert>{text.devicesBindRadminNone}</SettingsInlineAlert> : null}
-            </>
-          )}
-          testId="v3-devices-bind"
-          data={{ mode: bindMode }}
-          fill
-          control={(
-            <SettingsSelect<BindMode>
-              label={text.devicesBind}
-              value={bindMode}
-              disabled={busy}
-              testId="v3-devices-bind-mode"
-              onChange={chooseBind}
-              options={[
-                { value: 'loopback', label: text.devicesBindLoopback, testId: 'v3-devices-bind-loopback' },
-                { value: 'tailscale', label: text.devicesBindTailscale, testId: 'v3-devices-bind-tailscale' },
-                { value: 'radmin', label: text.devicesBindRadmin, testId: 'v3-devices-bind-radmin' },
-                { value: 'lan', label: text.devicesBindLan, testId: 'v3-devices-bind-lan' }
-              ]}
-            />
-          )}
-          subOpen={bindMode === 'lan'}
-          sub={(
-            <SettingsSubLine
-              label={text.devicesBindLanAddress}
-              fill={lanChoices.length > 1}
-              control={lanChoices.length > 1 ? (
-                <SettingsSelect
-                  label={text.devicesBindLanAddress}
-                  value={saved.bind}
-                  disabled={busy}
-                  testId="v3-devices-bind-lan-address"
-                  options={lanChoices.map((address) => ({ value: address, label: address }))}
-                  onChange={(address) => { if (address !== saved.bind) configure({ bind: address }) }}
-                />
-              ) : (
-                <SettingsValue>{bindMode === 'lan' ? saved.bind : ''}</SettingsValue>
-              )}
-            />
-          )}
-        />
-
         <SettingsLine
           settingId="devices-direct-url"
           label={t('remote.directUrl')}
