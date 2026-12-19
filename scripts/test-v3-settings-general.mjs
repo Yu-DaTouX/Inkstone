@@ -120,8 +120,6 @@ async function main() {
     assert.deepEqual(Policy.migratePopups(undefined, { done: true, question: false, error: false }), { done: true, question: true, error: false }, '旧设置迁移：提问照旧能弹，完成和出错跟事件开关')
     assert.deepEqual(Policy.migratePopups({ done: false }, { done: true, question: true, error: true }), { done: false, question: true, error: true }, '已有的弹窗开关原样保留')
 
-    assert.equal(Model.permissionNeedsConfirm('all'), true)
-    assert.equal(Model.permissionNeedsConfirm('danger'), false)
     assert.equal(Model.piSourceLabel('bundled'), 'bundled')
     assert.equal(Model.piSourceLabel(undefined), '—')
     const base = { current: '0.10.0', automatic: true, packaged: true, releaseUrl: '' }

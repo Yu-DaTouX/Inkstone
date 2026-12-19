@@ -1,3 +1,4 @@
+import { networkInterfaces } from 'node:os'
 import { freePort } from '../lib/env.mjs'
 
 export const meta = { description: '会话旁观：在会话菜单里共享，经命令面板用邀请加入，右栏只读窗格实时跟随流式输出，停止共享后显示已结束；深浅主题截图' }
@@ -23,8 +24,11 @@ export default async function run({ cdp, check, waitFor, turn, sleep, shot, log 
   await waitFor(`s.messages.some((m) => m.role === 'assistant' && (m.text ?? '').trim())`, 20000)
 
   const port = await freePort()
-  const status = await ev(`window.yan.remote.configure({ enabled: true, bind: 'loopback', port: ${port} })`)
-  check('远程服务在本机回环地址启动', !!status?.running, { running: status?.running, error: status?.error })
+  // 只监听本机时共享对话框不生成邀请（别的电脑连不上），这里用本机任一张非回环网卡的 IPv4 地址
+  const lan = Object.values(networkInterfaces()).flat().find((item) => item && item.family === 'IPv4' && !item.internal && !item.address.startsWith('169.254.'))?.address ?? ''
+  check('本机有非回环 IPv4 地址', !!lan, lan)
+  const status = await ev(`window.yan.remote.configure({ enabled: true, bind: ${JSON.stringify(lan)}, port: ${port} })`)
+  check('远程服务在局域网地址启动', !!status?.running, { running: status?.running, error: status?.error })
 
   const sessionFile = await ev(`window.__yanStore.getState().session?.sessionFile`)
   await waitFor(`!!document.querySelector('[data-session-path]')`, 10000)

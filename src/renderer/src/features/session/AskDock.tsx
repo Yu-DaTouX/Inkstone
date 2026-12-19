@@ -9,6 +9,8 @@ import { ApprovalCard } from './ApprovalCard'
 import { ApprovalReviewCard } from './ApprovalReviewCard'
 import { BrowserHandoffCard } from './BrowserHandoffCard'
 import { QuestionCard } from './QuestionCard'
+import { LateQuestionCard } from './LateQuestionCard'
+import { useLateQuestions } from './late-question'
 import { approvalMatchesView, sessionViewIdentity, viewMatchesProjectedSession } from './view-state'
 
 export const ASK_DOCK_SELECTOR = '[data-ask-dock]'
@@ -71,9 +73,11 @@ export function AskDock(): JSX.Element | null {
       ))
   const review = useStore((s) => s.approvalReviews.find((item) => viewActive || approvalMatchesView(item, item.subagentId ? s.subagents.map((run) => ({ id: run.id, parentSessionId: run.parentSessionId ?? undefined })) : [], view)))
   const showQuestion = viewActive && asking
+  const late = useLateQuestions((s) => (view.sessionId ? s.items.find((item) => item.sessionId === view.sessionId) : undefined))
+  const showLate = viewActive && !!late && !showQuestion
   const showHandoff = viewActive && handoff
   const showReview = !showApproval && !!review
-  const shown = showApproval || showReview || showQuestion || showHandoff
+  const shown = showApproval || showReview || showQuestion || showHandoff || showLate
   const lastHeight = useRef(0)
   const wasShown = useRef(false)
   const [leaving, setLeaving] = useState<number | null>(null)
@@ -135,6 +139,7 @@ export function AskDock(): JSX.Element | null {
         {showApproval ? <ApprovalCard /> : null}
         {showReview && review ? <ApprovalReviewCard request={review} /> : null}
         {showQuestion ? <QuestionCard /> : null}
+        {showLate && late ? <LateQuestionCard key={late.id} item={late} /> : null}
         {showHandoff ? <BrowserHandoffCard sessionId={view.sessionId} /> : null}
       </div>
     </ComposerBanner.Root>

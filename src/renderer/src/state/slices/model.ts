@@ -201,6 +201,7 @@ export function createModelSlice({ set, get }: SliceContext): ModelSlice {
     const res = await piCall(() => window.yan.cycleModel(target.expected))
     if (!target.current()) return
     if (!res.ok) set({ notices: pushNotice(get().notices, 'info', res.error ?? uiText('state.error.cannotSwitchModel')) })
+    else if (res.to) set({ notices: pushNotice(get().notices, 'info', uiText('state.notice.modelSwitched', { model: res.to })) })
   },
   cycleModelBack: async () => {
     const target = await sessionActionTarget(get)
@@ -208,6 +209,7 @@ export function createModelSlice({ set, get }: SliceContext): ModelSlice {
     const res = await piCall(() => window.yan.cycleModelBack(target.expected))
     if (!target.current()) return
     if (!res.ok) set({ notices: pushNotice(get().notices, 'info', res.error ?? uiText('state.error.cannotSwitchModel')) })
+    else if (res.to) set({ notices: pushNotice(get().notices, 'info', uiText('state.notice.modelSwitched', { model: res.to })) })
   },
   cycleThinking: async () => {
     const target = await sessionActionTarget(get)

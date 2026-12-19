@@ -5,6 +5,7 @@ import { SettingsCard, SettingsLine, SettingsSegmented, SettingsSubLine, Setting
 import { settingsText } from '../settings-text'
 import { generalText } from './general-text'
 import { LoginStartupSetting } from './LoginStartupSetting'
+import { CloseActionSetting } from '../../window/CloseActionSetting'
 
 type SendKeyChoice = 'enter' | 'ctrlEnter'
 
@@ -85,6 +86,7 @@ export function GeneralSettings(): ReactElement {
 
       <SettingsCard title={text.groupGeneralSystem}>
         <LoginStartupSetting />
+        <CloseActionSetting />
         <SettingsLine
           settingId="session-keep-awake"
           label={general.sessionKeepAwake}

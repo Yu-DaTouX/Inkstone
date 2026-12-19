@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { DragStart } from '../sidebar/session-drag'
 import type { RightPanelSurface } from '../../state/right-panel'
+import type { PanelSubTab, PanelSubTabActions, PanelSubTabs } from '../../state/panel-subtabs'
 
 export interface PaneMenuItem {
   id: string
@@ -18,6 +19,10 @@ export interface PaneChrome {
   tools: HTMLElement | null
   setMenu: (source: string, items: readonly PaneMenuItem[]) => void
   detach?: (start: DragStart, surface: RightPanelSurface, label: string) => void
+  /** 面板把自己的几页交给右栏标签条去画 */
+  setSubTabs?: (value: PanelSubTabs | null) => void
+  /** 关掉这个面板所在的右栏标签 */
+  close?: () => void
 }
 
 export const PaneChromeContext = createContext<PaneChrome | null>(null)
@@ -74,4 +79,40 @@ export function usePaneMenu(source: string, items: readonly PaneMenuItem[]): voi
     if (!setMenu) return undefined
     return () => setMenu(source, [])
   }, [setMenu, source])
+}
+
+export interface PaneSubTabsInput {
+  items: readonly PanelSubTab[]
+  active: string | null
+  actions: PanelSubTabActions
+}
+
+export function usePaneSubTabs(value: PaneSubTabsInput | null): void {
+  const chrome = usePaneChrome()
+  const publish = chrome?.setSubTabs
+  const latest = useRef(value)
+  latest.current = value
+  const has = value
+    ? `${value.actions.closeOthers ? 'o' : ''}${value.actions.create ? 'c' : ''}${value.actions.dragOut ? 'd' : ''}`
+    : '-'
+  const actions = useMemo<PanelSubTabActions>(() => {
+    const now = (): PanelSubTabActions | undefined => latest.current?.actions
+    return {
+      select: (id) => now()?.select(id),
+      close: (id) => now()?.close(id),
+      ...(has.includes('o') ? { closeOthers: (id: string) => now()?.closeOthers?.(id) } : {}),
+      ...(has.includes('c') ? { create: () => now()?.create?.() } : {}),
+      ...(has.includes('d') ? { dragOut: (id: string, start: DragStart) => now()?.dragOut?.(id, start) } : {})
+    }
+  }, [has])
+  const signature = value ? JSON.stringify([value.items, value.active]) : ''
+  useEffect(() => {
+    if (!publish) return
+    const current = latest.current
+    publish(current ? { items: current.items, active: current.active, actions } : null)
+  }, [publish, signature, actions])
+  useEffect(() => {
+    if (!publish) return undefined
+    return () => publish(null)
+  }, [publish])
 }

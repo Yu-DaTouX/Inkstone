@@ -22,6 +22,9 @@
   .clean-hero { display: grid; grid-template-columns: minmax(0, 20rem) minmax(0, 1fr); gap: var(--s-32); align-items: start; }
   .clean-lead { display: flex; flex-direction: column; min-width: 0; }
   .clean-big { font-size: 44px; line-height: 52px; font-weight: var(--w-semibold); letter-spacing: -0.025em; }
+  .clean-big-row { display: flex; align-items: center; gap: var(--s-8); min-width: 0; }
+  .clean-big-row .usage-currency-pick { flex: none; width: auto; }
+  .clean-big-row .usage-currency-pick button { min-width: 0; color: var(--fg2); }
   .clean-sub { color: var(--fg2); font-size: var(--t-footnote); }
   .clean-sources { display: flex; flex-direction: column; gap: var(--s-16); margin: var(--s-24) 0 0; padding: 0; list-style: none; }
   .clean-sources li { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s-12); row-gap: 2px; align-items: baseline; }

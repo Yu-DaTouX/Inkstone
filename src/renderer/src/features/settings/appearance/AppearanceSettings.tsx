@@ -242,11 +242,11 @@ export function AppearanceSettings(): ReactElement {
         <SettingsLine
           settingId="appearance-theme"
           label={text.theme}
-          description={theme === 'system' ? text.themeDesc : undefined}
           body={
             <ThemePicker
               label={text.theme}
               value={theme}
+              systemDark={settings?.darkStyle === 'oled' ? 'oled' : 'dark'}
               options={[
                 { value: 'system', label: text.themeSystem, testId: 'v3-theme-system' },
                 { value: 'light', label: text.themeLight, testId: 'v3-theme-light' },
@@ -264,6 +264,25 @@ export function AppearanceSettings(): ReactElement {
                   reportSaveFailure(error)
                 })
               }}
+            />
+          }
+          subOpen={theme === 'system'}
+          sub={
+            <SettingsSubLine
+              settingId="appearance-dark-style"
+              label={text.themeDarkStyle}
+              fill
+              control={
+                <SettingsSegmented
+                  label={text.themeDarkStyle}
+                  value={settings?.darkStyle === 'oled' ? 'oled' : 'gray'}
+                  options={[
+                    { value: 'gray', label: text.themeDarkGray, testId: 'v3-dark-style-gray' },
+                    { value: 'oled', label: text.themeDarkOled, testId: 'v3-dark-style-oled' }
+                  ]}
+                  onChange={(value) => void patchSettings({ darkStyle: value }).catch(reportSaveFailure)}
+                />
+              }
             />
           }
         />

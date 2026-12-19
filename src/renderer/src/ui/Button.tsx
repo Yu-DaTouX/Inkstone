@@ -24,6 +24,8 @@ export interface ButtonProps extends RACButtonProps {
   tooltip?: ReactNode
   tooltipShortcut?: ReactNode
   tooltipPlacement?: RACTooltipProps['placement']
+  /** 悬停多久后出现提示（毫秒），默认与其他提示一致 */
+  tooltipDelay?: number
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
@@ -40,6 +42,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     tooltip,
     tooltipShortcut,
     tooltipPlacement,
+    tooltipDelay,
     className,
     children,
     ...props
@@ -92,7 +95,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   )
   if (tooltip == null || tooltip === false) return button
   return (
-    <TooltipTrigger>
+    <TooltipTrigger delay={tooltipDelay}>
       {button}
       <Tooltip placement={tooltipPlacement}>
         <TooltipHint label={tooltip} shortcut={tooltipShortcut} />

@@ -5,18 +5,21 @@ import {
   FEEDBACK_ATTACHMENTS_MAX_TOTAL_BYTES,
   TELEMETRY_CONTACT_MAX_CHARS,
   TELEMETRY_FEEDBACK_MAX_CHARS,
+  type FeedbackLogPreview,
   type TelemetryFeedbackAttachment
 } from '../../../../shared/telemetry'
+import { BUILD_INFO } from '../../../../shared/build-info'
+import { feedbackIssueUrl, feedbackPlainText } from './feedback-fallback'
 import { useI18n } from '../../i18n'
-import { Notice } from '../../ui'
-import { FileText, PaperclipIcon, X } from '../../ui/icons'
+import { Notice, showToast } from '../../ui'
+import { ChevronDown, FileText, PaperclipIcon, X } from '../../ui/icons'
 import { Button } from '../../ui-coss/button'
-import { FormDialog, FormDialogBody, FormDialogFooter, FormField } from '../../ui-coss/form-dialogs'
+import { FormDialog, FormDialogBody, FormDialogFooter, FormField, SwitchField } from '../../ui-coss/form-dialogs'
 import { feedbackText, type FeedbackText } from './feedback-text'
 import { useFeedback } from './feedback-store'
 import './feedback-dialog.css'
 
-type Phase = { kind: 'edit'; error?: string } | { kind: 'sending' } | { kind: 'sent' }
+type Phase = { kind: 'edit'; error?: string; fallback?: boolean } | { kind: 'sending' } | { kind: 'sent' }
 
 interface Picked {
   id: number
@@ -67,6 +70,10 @@ function FeedbackForm(): ReactElement {
   const [attachError, setAttachError] = useState('')
   const [dragging, setDragging] = useState(false)
   const [phase, setPhase] = useState<Phase>({ kind: 'edit' })
+  const [log, setLog] = useState<FeedbackLogPreview | null>(null)
+  const [includeLog, setIncludeLog] = useState(true)
+  const [showLog, setShowLog] = useState(false)
+  const [available, setAvailable] = useState(true)
   const inputRef = useRef<HTMLInputElement>(null)
   const idRef = useRef(0)
   const pickedRef = useRef(picked)
@@ -76,6 +83,43 @@ function FeedbackForm(): ReactElement {
   useEffect(() => () => {
     for (const item of pickedRef.current) if (item.preview) URL.revokeObjectURL(item.preview)
   }, [])
+
+  useEffect(() => {
+    let alive = true
+    void window.yan.telemetry.status().then((status) => { if (alive) setAvailable(status.available) }).catch(() => undefined)
+    void window.yan.telemetry.feedbackLog().then((preview) => { if (alive) setLog(preview) }).catch(() => { if (alive) setLog({ text: '', lines: 0 }) })
+    return () => { alive = false }
+  }, [])
+
+  const attachLog = includeLog && !!log?.text
+  const fallback = !available || (phase.kind === 'edit' && phase.fallback === true)
+  const plain = (): string => feedbackPlainText({
+    message,
+    contact,
+    env: text.envLine.replace('{version}', BUILD_INFO.version || '—').replace('{platform}', navigator.platform || '—'),
+    logHeading: text.logHeading,
+    log: attachLog ? log?.text : undefined
+  })
+  const copyAll = async (): Promise<boolean> => {
+    try {
+      await navigator.clipboard.writeText(plain())
+      return true
+    } catch {
+      showToast(text.copyFailed, { tone: 'danger' })
+      return false
+    }
+  }
+  const copy = (): void => {
+    void copyAll().then((ok) => { if (ok) showToast(text.copied, { tone: 'success' }) })
+  }
+  const fileOnGithub = (): void => {
+    const url = feedbackIssueUrl(BUILD_INFO.repositoryUrl, message, text.envLine.replace('{version}', BUILD_INFO.version || '—').replace('{platform}', navigator.platform || '—'))
+    if (!url) return
+    void copyAll().then((ok) => {
+      void window.yan.browser.openExternal(url).catch(() => undefined)
+      if (ok) showToast(text.githubOpened, { tone: 'success' })
+    })
+  }
 
   const add = (files: File[]): void => {
     if (busy || files.length === 0) return
@@ -118,13 +162,15 @@ function FeedbackForm(): ReactElement {
       .then((attachments) => window.yan.telemetry.feedback({
         message,
         ...(contact.trim() ? { contact } : {}),
-        ...(attachments.length ? { attachments } : {})
+        ...(attachments.length ? { attachments } : {}),
+        ...(attachLog && log ? { log: log.text } : {})
       }))
       .then((result) => {
         if (result.ok) setPhase({ kind: 'sent' })
-        else setPhase({ kind: 'edit', error: text[result.reason] })
+        else if (result.reason === 'unavailable') { setAvailable(false); setPhase({ kind: 'edit' }) }
+        else setPhase({ kind: 'edit', error: text[result.reason], fallback: result.reason === 'failed' })
       })
-      .catch(() => setPhase({ kind: 'edit', error: text.failed }))
+      .catch(() => setPhase({ kind: 'edit', error: text.failed, fallback: true }))
   }
 
   if (phase.kind === 'sent') {
@@ -218,6 +264,21 @@ function FeedbackForm(): ReactElement {
             />
             {attachError ? <Notice tone="ask" compact data-testid="feedback-attach-error">{attachError}</Notice> : null}
           </div>
+          <div className="v3-feedback-log" data-testid="feedback-log">
+            <div className="v3-feedback-log__bar">
+              <SwitchField checked={attachLog} disabled={busy || !log?.text} onChange={setIncludeLog} testId="feedback-log-include">
+                <span className="v3-feedback-log__label">{text.logLabel}</span>
+                <span className="v3-feedback-log__meta">{log === null ? '…' : log.text ? text.logDesc.replace('{n}', String(log.lines)) : text.logEmpty}</span>
+              </SwitchField>
+              {log?.text ? (
+                <Button variant="ghost" size="xs" aria-expanded={showLog} onClick={() => setShowLog(!showLog)} data-testid="feedback-log-view">
+                  {showLog ? text.logHide : text.logView}
+                  <ChevronDown aria-hidden className="v3-feedback-log__caret" data-open={showLog ? '1' : undefined} />
+                </Button>
+              ) : null}
+            </div>
+            {showLog && log?.text ? <pre className="v3-feedback-log__text" tabIndex={0} data-testid="feedback-log-text">{log.text}</pre> : null}
+          </div>
           <FormField
             label={text.contact}
             placeholder={text.contactPlaceholder}
@@ -229,11 +290,18 @@ function FeedbackForm(): ReactElement {
             data-testid="feedback-contact"
           />
           {phase.kind === 'edit' && phase.error ? <Notice tone="fail" compact data-testid="feedback-error">{phase.error}</Notice> : null}
+          {!available ? <Notice tone="ask" compact data-testid="feedback-fallback">{text.fallback}</Notice> : null}
         </div>
       </FormDialogBody>
       <FormDialogFooter>
         <Button variant="ghost" onClick={hide} disabled={busy}>{text.cancel}</Button>
-        <Button loading={busy} disabled={!message.trim()} onClick={submit} data-testid="feedback-send">{text.send}</Button>
+        {fallback ? (
+          <>
+            <Button variant="outline" disabled={!message.trim()} onClick={copy} data-testid="feedback-copy">{text.copy}</Button>
+            {BUILD_INFO.repositoryUrl ? <Button disabled={!message.trim()} onClick={fileOnGithub} data-testid="feedback-github">{text.github}</Button> : null}
+          </>
+        ) : null}
+        {available ? <Button variant={fallback ? 'outline' : 'default'} loading={busy} disabled={!message.trim()} onClick={submit} data-testid="feedback-send">{text.send}</Button> : null}
       </FormDialogFooter>
     </FormDialog>
   )

@@ -3,14 +3,16 @@ import { useI18n } from '../../i18n'
 import { useStore } from '../../state/store'
 import type { UsageRange } from '../../../../shared/usage-stats'
 import type { UsageStatsResult } from '../../../../shared/ipc'
-import { formatMoney } from '../../../../shared/currency'
+import { formatMoney, neededRate } from '../../../../shared/currency'
+import { useLiveRates } from './live-rates'
 
 export { compactNumber, shareText } from './usage-format'
 
 export function useMoney(): (usd: number, compact?: boolean) => string {
   const { lang } = useI18n()
   const currency = useStore((s) => s.settings?.usageCurrency)
-  return useCallback((usd: number, compact = false) => formatMoney(usd, currency, lang, compact), [currency, lang])
+  const live = useLiveRates(neededRate(currency) !== null)
+  return useCallback((usd: number, compact = false) => formatMoney(usd, currency, lang, compact, live), [currency, lang, live])
 }
 
 const usageMemory = new Map<UsageRange, UsageStatsResult>()

@@ -1,14 +1,21 @@
 import { createServer, type Server } from 'node:http'
 import { randomBytes, createHash } from 'node:crypto'
-import { shell } from 'electron'
+import { net, shell } from 'electron'
 import type { CodexLoginResult } from '../shared/ipc'
 import { encodeBase64Url } from '../shared/base64url'
 import { escapeHtml } from '../shared/escape'
 import { mergeAuthEntry } from './credentials'
-import { CLIENT_ID, TOKEN_URL, extractAccountId } from './codex-token'
+import { CLIENT_ID, TOKEN_URL, extractAccountId, refreshCodexCredential as refreshWith, type CodexOAuthCredential, type TokenFetch } from './codex-token'
 import { pick } from '../shared/ui-lang'
 
-export { refreshCodexCredential, type CodexOAuthCredential } from './codex-token'
+export type { CodexOAuthCredential } from './codex-token'
+
+// Node's global fetch ignores the system proxy; net.fetch goes through the default session like the app's other main-process requests.
+const sessionFetch: TokenFetch = (input, init) => net.fetch(input, init)
+
+export function refreshCodexCredential(refresh: string, storedAccountId?: string): Promise<CodexOAuthCredential> {
+  return refreshWith(refresh, storedAccountId, sessionFetch)
+}
 
 const AUTH_BASE_URL = 'https://auth.openai.com'
 const AUTHORIZE_URL = `${AUTH_BASE_URL}/oauth/authorize`
@@ -68,10 +75,10 @@ function resultPage(heading: string, message: string, details?: string): string 
 </html>`
 }
 
-async function exchangeCode(code: string, verifier: string, signal: AbortSignal): Promise<CodexLoginResult> {
+async function exchangeCode(code: string, verifier: string, signal: AbortSignal, request: TokenFetch): Promise<CodexLoginResult> {
   let tokenRes: Response
   try {
-    tokenRes = await fetch(TOKEN_URL, {
+    tokenRes = await request(TOKEN_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
@@ -123,7 +130,7 @@ export function cancelCodexLogin(): void {
   active?.cancel()
 }
 
-export async function startCodexLogin(): Promise<CodexLoginResult> {
+export async function startCodexLogin(options: { fetch?: TokenFetch } = {}): Promise<CodexLoginResult> {
   if (active) return { ok: false, error: pick('已有一次登录在进行中', 'A sign-in is already in progress') }
 
   const { verifier, challenge } = createPkce()
@@ -193,7 +200,7 @@ export async function startCodexLogin(): Promise<CodexLoginResult> {
       return
     }
     void (async () => {
-      const r = await exchangeCode(code, verifier, controller.signal)
+      const r = await exchangeCode(code, verifier, controller.signal, options.fetch ?? sessionFetch)
       if (r.ok) reply(200, resultPage(pick('登录成功', 'Signed in'), pick('ChatGPT 已接入，可以关闭这个页面回到砚。', 'ChatGPT is connected. You can close this page and return to Inkstone.')))
       else reply(500, resultPage(pick('登录失败', 'Sign-in failed'), pick('换取凭证失败。', 'Credential exchange failed.'), r.error))
       settle(r)

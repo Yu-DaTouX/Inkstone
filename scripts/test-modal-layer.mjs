@@ -1,7 +1,8 @@
 import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
-  globalThis.window = { yan: { setHotkeyGuard() {} } }
+  const guard = []
+  globalThis.window = { yan: { setHotkeyGuard(paused) { guard.push(paused) } } }
   const layer = await compile('src/renderer/src/lib/modalLayer.ts')
   const palette = Symbol('palette')
   const settings = Symbol('settings')
@@ -18,4 +19,28 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(layer.modalsAbove(settings) === 0 && layer.isModalOpen(), '下方弹窗关闭不影响设置')
   layer.popModal(settings)
   ok(layer.modalsAbove(settings) === 0 && !layer.isModalOpen(), '未登记的层上方计数为 0')
+
+  const listeners = new Map()
+  const inComposer = { closest: (selector) => (selector === '.composer-v3' ? {} : null) }
+  const inTerminal = { closest: () => null }
+  const doc = {
+    activeElement: inTerminal,
+    addEventListener: (type, fn) => listeners.set(type, fn),
+    removeEventListener: (type) => listeners.delete(type)
+  }
+  guard.length = 0
+  const stop = layer.watchHotkeyFocus(doc)
+  ok(guard.at(-1) === true, '焦点不在输入框时让宿主放行 Ctrl+P 和 Shift+Tab')
+  doc.activeElement = inComposer
+  listeners.get('focusin')()
+  ok(guard.at(-1) === false, '焦点回到输入框时恢复换模型、换思考热键')
+  layer.pushModal(palette)
+  ok(guard.at(-1) === true, '输入框里打开弹窗时仍然放行')
+  layer.popModal(palette)
+  ok(guard.at(-1) === false, '弹窗关掉后输入框热键恢复')
+  doc.activeElement = inTerminal
+  listeners.get('focusin')()
+  ok(guard.at(-1) === true, '切到终端后放行')
+  stop()
+  ok(guard.at(-1) === false && listeners.size === 0, '停止监听后回到只按弹窗判断')
 })

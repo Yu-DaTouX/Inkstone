@@ -4,7 +4,7 @@ const TEXT = {
   'zh-CN': {
     brandLabel: '反馈问题与建议',
     title: '反馈问题与建议',
-    description: '会一起发送版本、系统与硬件信息；除你添加的附件外，不包含对话、文件或密钥。',
+    description: '会一起发送版本、系统与硬件信息；不含对话和文件，日志由你决定是否附带。',
     message: '想告诉我们什么？',
     messagePlaceholder: '遇到的问题、期望的功能，或任何想法…',
     attachAdd: '添加图片或文件',
@@ -28,12 +28,27 @@ const TEXT = {
     telemetryDetail: '会发送版本、系统、硬件、错误堆栈、启动次数、出错前的操作步骤与各功能的使用次数（含所用内置模型名），不含对话、文件与密钥。',
     coachTitle: '有问题或想法？',
     coachBody: '点左上角的「Inkstone」就能直接告诉我们。',
-    coachOk: '知道了'
+    coachOk: '知道了',
+    logLabel: '附带运行日志',
+    logDesc: '最近 {n} 行，密钥已遮挡',
+    logEmpty: '还没有日志',
+    logView: '查看日志',
+    logHide: '收起日志',
+    fallback: '这个版本不能直接发送，可以去 GitHub 提交，或复制下来发给作者。',
+    github: '去 GitHub 提交',
+    copy: '复制',
+    copied: '已复制，可以粘贴到任意地方。',
+    githubOpened: '已打开 GitHub，完整内容和日志已复制，粘贴到正文即可。',
+    copyFailed: '没能复制到剪贴板。',
+    envLine: '版本 {version} · {platform}',
+    logHeading: '运行日志',
+    aboutDesc: '遇到问题或有想法，直接告诉我们。',
+    aboutAction: '写反馈'
   },
   'en-US': {
     brandLabel: 'Send feedback',
     title: 'Send feedback',
-    description: 'Your app version, OS and hardware info are included. Chats, files and keys are not, except attachments you add.',
+    description: 'Your app version, OS and hardware info are included. No chats or files; you decide whether to add the log.',
     message: 'What would you like to tell us?',
     messagePlaceholder: 'A problem, a feature you want, or any idea…',
     attachAdd: 'Add images or files',
@@ -57,7 +72,22 @@ const TEXT = {
     telemetryDetail: 'Sends version, OS, hardware, error stacks, app launches, the steps before an error, and how often each feature is used (including built-in model names). No chats, files or keys.',
     coachTitle: 'Got a problem or an idea?',
     coachBody: 'Click “Inkstone” in the top-left corner to tell us.',
-    coachOk: 'Got it'
+    coachOk: 'Got it',
+    logLabel: 'Include app log',
+    logDesc: 'Last {n} lines, keys masked',
+    logEmpty: 'No log yet',
+    logView: 'View log',
+    logHide: 'Hide log',
+    fallback: 'This build can’t send directly. File it on GitHub, or copy it and send it to the author.',
+    github: 'File on GitHub',
+    copy: 'Copy',
+    copied: 'Copied. Paste it anywhere.',
+    githubOpened: 'GitHub is open. The full text and log are copied; paste them into the issue.',
+    copyFailed: 'Could not copy to the clipboard.',
+    envLine: 'Version {version} · {platform}',
+    logHeading: 'App log',
+    aboutDesc: 'Tell us about a problem or an idea.',
+    aboutAction: 'Write feedback'
   }
 } as const
 

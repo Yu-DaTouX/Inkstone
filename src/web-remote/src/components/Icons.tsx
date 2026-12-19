@@ -124,3 +124,12 @@ export function ListFlatIcon({ size = 14 }: IconProps): ReactElement {
 export function FoldersIcon({ size = 14 }: IconProps): ReactElement {
   return <svg {...base(size)}><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></svg>
 }
+export function MonitorIcon({ size = 14 }: IconProps): ReactElement {
+  return <svg {...base(size)}><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></svg>
+}
+export function ShieldIcon({ size = 14 }: IconProps): ReactElement {
+  return <svg {...base(size)}><path d="M12 3 4.5 6v5.5c0 4.5 3.2 8 7.5 9.5 4.3-1.5 7.5-5 7.5-9.5V6Z" /></svg>
+}
+export function WifiIcon({ size = 14 }: IconProps): ReactElement {
+  return <svg {...base(size)}><path d="M2 8.8a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0" /><path d="M12 19.5h.01" /></svg>
+}

@@ -51,4 +51,90 @@
     align-items: center;
     gap: var(--s-6);
   }
+
+  /* 三种回法排成一列卡片：图标在左，标题一行、说明一行 */
+  .rewind-options {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-6);
+    margin-bottom: var(--s-12);
+  }
+
+  .rewind-option {
+    display: flex;
+    align-items: center;
+    gap: var(--s-10);
+    width: 100%;
+    padding: var(--s-8) var(--s-10);
+    border: var(--hair, 1px) solid var(--line);
+    border-radius: var(--r-md);
+    background: transparent;
+    color: var(--fg);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--dur-quick), border-color var(--dur-quick);
+  }
+
+  .rewind-option:hover:enabled {
+    background: var(--alpha-1);
+  }
+
+  .rewind-option:focus-visible {
+    outline: none;
+    box-shadow: var(--ring-focus);
+  }
+
+  .rewind-option[aria-checked='true'] {
+    border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+
+  .rewind-option:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  .rewind-option-icon {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--r-full);
+    background: var(--alpha-1);
+    color: var(--fg2);
+  }
+
+  .rewind-option[aria-checked='true'] .rewind-option-icon {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .rewind-option-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .rewind-option-title {
+    color: var(--fg);
+    font-size: var(--t-prose);
+    line-height: var(--t-prose-lh);
+  }
+
+  .rewind-option-desc {
+    color: var(--fg3);
+    font-size: var(--t-footnote);
+    line-height: var(--t-footnote-lh);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .rewind-files-block {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-8);
+  }
 }

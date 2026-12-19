@@ -172,6 +172,7 @@ import { installStdioGuard } from './stdio-guard'
 import { controlCommandsEnabled, createControlExecutor, decodeControlCommand, writeControlResponse, type ControlCommand } from './control-protocol'
 import { smoothTextEnabledSync } from './early-switches'
 import { DEFAULT_YAN_DIR, DOWNLOADS_DIR, ELECTRON_CRASH_DUMPS_DIR, INKSTONE_ROOT, IS_PORTABLE, LEGACY_PI_AGENT_DIR, PI_AGENT_DIR, YAN_DIR } from './paths'
+import { placeWindow, readWindowState, trackWindowState, WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH } from './window-bounds'
 import { refreshComputerUseEntry } from './computer-use'
 import { fillNativeMcpDescriptions } from './mcp/native-describe'
 import { migrateLegacyMcpServers } from './mcp/legacy-migration'
@@ -2508,6 +2509,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
       }
       return restartAgent(reason)
     },
+    providerEndpoint: async (provider) => (await ac()?.providerEndpoint(provider)) ?? null,
     sendOAuthEvent: (event) => {
       if (win && !win.isDestroyed()) win.webContents.send('yan:oauth', event)
     }
@@ -2770,17 +2772,18 @@ function createWindow(): void {
   const [winW, winH] = (process.env.YAN_WIN ?? '')
     .split("x")
     .map((x) => Number(x))
-  const useW = Number.isFinite(winW) && winW > 0 ? winW : 1440
-  const useH = Number.isFinite(winH) && winH > 0 ? winH : 900
+  const sized = Number.isFinite(winW) && winW > 0 && Number.isFinite(winH) && winH > 0
+  // Debug probes keep the old fixed size so their screenshots stay comparable.
+  const fixedSize = sized || !!process.env.YAN_PROBE
+  const placed = placeWindow(fixedSize ? null : readWindowState(), screen.getAllDisplays().map((display) => display.workArea), screen.getPrimaryDisplay().workArea)
   const material = resolveWindowMaterial()
   windowMaterialActive = material !== 'none'
 
   win = new BrowserWindow({
     icon: trayResources.iconPath(),
-    width: useW,
-    height: useH,
-    minWidth: 600,
-    minHeight: 600,
+    ...(fixedSize ? { width: sized ? winW : 1440, height: sized ? winH : 900 } : placed.bounds),
+    minWidth: WINDOW_MIN_WIDTH,
+    minHeight: WINDOW_MIN_HEIGHT,
     show: false,
     frame: false,
     roundedCorners: true,
@@ -2798,6 +2801,10 @@ function createWindow(): void {
     }
   })
   if (windowMaterialActive) win.setBackgroundMaterial(material)
+  if (!fixedSize) {
+    trackWindowState(win)
+    if (placed.maximized) win.once('ready-to-show', () => win?.maximize())
+  }
   guardHtmlArtifactFrames(win.webContents)
   win.webContents.once('did-finish-load', () => {
     const notice = pendingPinnedGuardNotice
@@ -2821,10 +2828,26 @@ function createWindow(): void {
     })
   }
 
+  // 没选过「关闭窗口时」就先在窗口里问一次；问的 30 秒内再点 × 按老规矩藏到托盘，渲染端卡死也关得掉
+  let closeAskAt = 0
   win.on('close', (event) => {
     if (isQuitting) return
     event.preventDefault()
-    win?.hide()
+    void getSettings().then((s) => s.closeAction, () => undefined).then((action) => {
+      if (!win || win.isDestroyed()) return
+      const asking = Date.now() - closeAskAt < 30_000
+      closeAskAt = 0
+      if (action === 'quit') {
+        void requestExit({ source: 'window-close' })
+        return
+      }
+      if (action === 'tray' || asking || osSessionEnding || !win.isVisible()) {
+        win.hide()
+        return
+      }
+      closeAskAt = Date.now()
+      push({ ch: 'close-ask', payload: null })
+    })
   })
 
   // 窗口隐藏到托盘或最小化超过 15 秒后释放缓存并触发空闲 runner 扫描，降低后台常驻内存
