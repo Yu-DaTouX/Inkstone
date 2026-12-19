@@ -29,7 +29,7 @@ const [zh, en] = defineLabels({
   periodAfternoon: ['下午', 'Afternoon'],
   periodEvening: ['晚上', 'Evening'],
   periodShare: ['{period}占 {share}', '{period} {share}'],
-  byProvider: ['按供应商', 'By provider'],
+  byProvider: ['按模型服务', 'By model service'],
   other: ['其他', 'Other'],
   cellTitle: ['{tokens} Token', '{tokens} tokens'],
   cellMessages: ['{n} 条消息', '{n} messages'],
