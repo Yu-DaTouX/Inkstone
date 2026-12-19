@@ -154,6 +154,7 @@ const api: YanBridge = {
   },
   searchSessions: (query, limit) => invoke('yan:searchSessions', query, limit),
   usageStats: (range) => invoke('yan:usageStats', range),
+  usageRates: () => invoke('yan:usageRates'),
   peekSession: (path, opts) => invoke('yan:peekSession', path, opts),
 
   authProviders: (deep) => invoke('yan:authProviders', deep),

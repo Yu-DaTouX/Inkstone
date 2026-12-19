@@ -178,6 +178,7 @@
   .usage-page-footnote { margin: var(--s-12) 0 0; }
 
   .usage-page-currency-control { width: 12rem; max-width: 100%; }
+  .usage-page-rate { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-6); max-width: 100%; }
   .usage-page-custom-rate { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: var(--s-6) var(--s-8); max-width: 100%; }
   .usage-page-custom-eq { max-width: 10rem; overflow: hidden; color: var(--fg2); font-size: var(--t-body); line-height: 32px; text-overflow: ellipsis; white-space: nowrap; }
   .usage-page-custom-value { width: 6.5rem; }

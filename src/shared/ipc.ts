@@ -1645,6 +1645,7 @@ export interface YanBridge {
   }
   searchSessions(query: string, limit?: number): Promise<SessionSearchResult>
   usageStats(range: UsageRange): Promise<UsageStatsResult>
+  usageRates(): Promise<import('./currency').LiveUsdRates | null>
 
   peekSession(path: string, opts?: PeekOptions): Promise<PeekResult | { unchanged: true } | null>
 
