@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import type { AuthProviderInfo, OAuthLoginEvent } from '../../../../../shared/ipc'
 import { modelErrorText } from '../../../../../shared/model-errors'
-import { useT, type MessageKey } from '../../../i18n'
+import { wrongRegionHint } from './provider-brands'
+import { currentLang, useT, type MessageKey } from '../../../i18n'
 import { useStore } from '../../../state/store'
 import { refreshModelsAfterRestart } from '../../../state/refresh-models'
 import { Copy, ExternalLink } from '../../../ui/icons'
@@ -121,7 +122,7 @@ export function useProviderAuth(options: { onWritten: () => Promise<void> }): Pr
         setMsg({ kind: 'info', text: t('auth.keyChecking') })
         void window.yan.checkApiKey(provider, key).then((check) => {
           if (check.state === 'ok') setMsg({ kind: 'ok', text: t('auth.keyWorks') })
-          else if (check.state === 'rejected') setMsg({ kind: 'fail', text: t('auth.keyRejected') })
+          else if (check.state === 'rejected') setMsg({ kind: 'fail', text: wrongRegionHint(editing, currentLang()) ?? t('auth.keyRejected') })
           else setMsg({ kind: 'ok', text: t('auth.saved') })
         }, () => setMsg({ kind: 'ok', text: t('auth.saved') }))
         refreshModelsAfterRestart()

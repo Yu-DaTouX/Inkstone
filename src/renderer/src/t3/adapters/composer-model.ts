@@ -9,6 +9,7 @@ import {
 import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
 import { useAntigravityDiscovery } from '../../state/antigravity-discovery'
+import { brandedName } from '../../features/settings/models/provider-brands'
 import type { ProviderInstanceEntry, ProviderInstanceId } from './contracts'
 import { providerInstanceEntries } from './providers'
 import type { ModelEsque } from '../components/chat/providerIconUtils'
@@ -105,11 +106,19 @@ export function useComposerModelAdapter(): ComposerModelAdapter {
   const [pendingOrder, setPendingOrder] = useState<ReadonlyArray<string> | null>(null)
   const order = pendingOrder ?? savedOrder
 
+  // 同一家几项各自显示品牌名加区域，不再带「订阅」「API key」这类括号
+  const namedProviders = useMemo(
+    () => providers.map((info) => {
+      const name = brandedName(info.id, lang)
+      return name ? { ...info, name } : info
+    }),
+    [providers, lang],
+  )
   const instanceEntries = useMemo(
     () => {
       const ready = !!external?.models?.length
       return sortByProviderOrder([
-        ...instanceEntriesFromModels(models, order, providers, (kind) =>
+        ...instanceEntriesFromModels(models, order, namedProviders, (kind) =>
           t(kind === 'signIn' ? 'composer.t3.picker.needsSignIn' : 'composer.t3.picker.needsApiKey'),
         ).filter((entry) => entry.instanceId !== ANTIGRAVITY_PROVIDER),
         {
@@ -123,7 +132,7 @@ export function useComposerModelAdapter(): ComposerModelAdapter {
         },
       ], order)
     },
-    [models, order, providers, external, lang, t, provider],
+    [models, order, namedProviders, external, lang, t, provider],
   )
   const modelOptionsByInstance = useMemo(() => {
     const hiddenKeys = new Set(hidden.map(modelKey))
