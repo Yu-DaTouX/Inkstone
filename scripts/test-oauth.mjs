@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import { mkdtemp, writeFile, readFile, mkdir } from 'node:fs/promises'
+import { mkdtemp, writeFile, readFile, mkdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -25,7 +25,8 @@ export async function runOAuthTests(ok) {
       '  async openExternal(url) {',
       '    writeFileSync(process.env.YAN_TEST_OAUTH_URL_FILE, url)',
       '  }',
-      '}'
+      '}',
+      "export const net = { fetch: async () => { throw new Error('test: token exchange must use the injected fetch') } }"
     ].join('\n')
   )
 
@@ -45,11 +46,8 @@ export async function runOAuthTests(ok) {
   const realFetch = globalThis.fetch
   const tokenCalls = []
   const ACCOUNT_ID = 'acc-test-123'
-  globalThis.fetch = async (input, init) => {
+  const fetch = async (input, init) => {
     const url = String(input)
-    if (!url.startsWith('https://auth.openai.com/')) {
-      return realFetch(input, init)
-    }
     tokenCalls.push({ url, init })
     return new Response(
       JSON.stringify({ access_token: fakeAccessToken(ACCOUNT_ID), refresh_token: 'rt-test', expires_in: 3600 }),
@@ -70,7 +68,7 @@ export async function runOAuthTests(ok) {
   }
 
   {
-    let login = startCodexLogin()
+    let login = startCodexLogin({ fetch })
     const raw = await waitForFile(urlFile)
     if (!raw) {
       ok(false, '登录流程把授权 URL 交给了浏览器（openExternal 被调用）')
@@ -85,7 +83,7 @@ export async function runOAuthTests(ok) {
   }
 
   tokenCalls.length = 0
-  const login = startCodexLogin()
+  const login = startCodexLogin({ fetch })
   const raw = await waitForFile(urlFile)
   const authUrl = new URL(raw ?? 'http://invalid')
   const state = authUrl.searchParams.get('state')
@@ -143,7 +141,7 @@ export async function runOAuthTests(ok) {
   ok(cred?.accountId === ACCOUNT_ID, 'accountId 一并存下（额度查询要用）')
 
   {
-    const again = startCodexLogin()
+    const again = startCodexLogin({ fetch })
     const raw2 = await waitForFile(urlFile)
     const url2 = new URL(raw2 ?? 'http://invalid')
     ok(url2.searchParams.get('state') !== state, '第二次登录用新的 state（不复用）')
@@ -152,7 +150,16 @@ export async function runOAuthTests(ok) {
     ok(r2.ok === false, '取消登录返回失败而不是挂住', r2.error)
   }
 
-  globalThis.fetch = realFetch
+  {
+    await rm(urlFile, { force: true })
+    const plain = startCodexLogin()
+    const raw3 = await waitForFile(urlFile)
+    const state3 = new URL(raw3 ?? 'http://invalid').searchParams.get('state')
+    await realFetch(`http://127.0.0.1:1455/auth/callback?code=auth-code-3&state=${state3}`)
+    const r3 = await plain
+    ok(r3.ok === false && /injected fetch/.test(r3.error ?? ''), '不注入时换 token 走 Electron net.fetch（跟随系统代理），不走 Node 全局 fetch', r3.error)
+  }
+
   await mkdir(join(dir, 'done'), { recursive: true })
 }
 
