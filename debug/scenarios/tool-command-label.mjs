@@ -117,4 +117,15 @@ export default async function run({ cdp, newSession, waitFor, check, shot }) {
   await waitFor(`document.querySelector('${writeToggle}')?.getAttribute('aria-expanded')==='true'`, 5000)
   check('键盘展开后可读完整写入内容', await ev(`document.querySelector('${writeContent}').textContent===${JSON.stringify(writtenLine)}`))
   await shot('single-line-write-expanded')
+
+  const pending = { id: 'pending-code', name: 'codemode', startedAt: Date.now() - 2000, status: 'running' }
+  await ev(`window.__yanStore.setState(s=>({messages:[{id:'args-user',role:'user',text:'生成参数'},{id:'args-assistant',role:'assistant',text:'',toolCalls:${JSON.stringify([pending])}}],session:{...s.session,isStreaming:true,isAgentRunning:true}}))`)
+  const argsRow = '[data-tool-call-id="pending-code"]'
+  await waitFor(`document.querySelector('${argsRow} .v3-step-target')?.textContent.includes('生成参数中')`, 6000)
+  check('生成参数提示沿用界面字体', await ev(`(() => {
+    const row = document.querySelector('${argsRow}')
+    const target = row.querySelector('.v3-step-target')
+    return !target.hasAttribute('data-code') && getComputedStyle(target).fontFamily === getComputedStyle(row.querySelector('.v3-step-label')).fontFamily
+  })()`))
+  await shot('pending-args-font')
 }

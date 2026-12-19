@@ -222,7 +222,8 @@ function StepNode({ node, depth, glowId, blocked = false, repeat = 1, asking = f
   const nestedTitle = nestedStepTitle(call, node.children, tt, tallied)
   const title = nestedTitle ?? toolStepTitle(call, tt)
   const selfContained = !!nestedTitle || (stepCategory(call.name, call.details) === 'bash' && !!stepDescription(call))
-  const meta = generatingArgs(call) ? t('tool2.generatingArgs') : title.meta || (selfContained ? '' : t('tool2.noTarget'))
+  const pendingArgs = generatingArgs(call)
+  const meta = pendingArgs ? t('tool2.generatingArgs') : title.meta || (selfContained ? '' : t('tool2.noTarget'))
   const nested = collapsedNest(visibleNestedNodes(children, nestAll === true), children, open, running)
   const searches = located || nestedTitle || blocked || asking ? [] : searchStepsOf(call)
   const failed = call.status === 'error' && !call.cancelled && !denied
@@ -244,7 +245,7 @@ function StepNode({ node, depth, glowId, blocked = false, repeat = 1, asking = f
           </span>
           {denied ? <Icon name="deny" size={13} className="v3-step-deny" /> : null}
           {meta ? (
-            <span className="v3-step-target" data-code={title.code || undefined}>
+            <span className="v3-step-target" data-code={(!pendingArgs && title.meta && title.code) || undefined}>
               {meta}
             </span>
           ) : null}
