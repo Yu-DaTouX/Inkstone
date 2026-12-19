@@ -4,6 +4,7 @@ import { join } from 'node:path'
 export const YAN_THIN_EXTENSION_FILES = {
   codemodeExtension: 'codemode-policy.js',
   questionExtension: 'question.js',
+  memoryExtension: 'memory.js',
   promptSuggestionExtension: 'prompt-suggestion.js',
   shellFallbackExtension: 'shell-fallback.js',
   responseDetailExtension: 'response-detail.js',

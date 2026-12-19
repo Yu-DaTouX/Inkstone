@@ -110,6 +110,7 @@ export async function runExtensionInventoryTests(ok, { readUserExtensions, exten
           /const template = core\.createPowerShellToolDefinition\(process\.cwd\(\)\)\s*pi\.registerTool\(\{\s*\.\.\.template,\s*execute:[\s\S]*?createPowerShellToolDefinition\([\s\S]*?\{ spawnHook \}\)/.test(source) &&
           /\.registerTool\(\{\s*\.\.\.template,\s*parameters: withDescriptionParameter\(template\.parameters\),\s*execute:/.test(source)
         const hostTool =
+          (file === 'memory.js' && toolCalls === 1 && source.includes('pi.registerTool(createMemoryTool(request))')) ||
           (file === 'question.js' && toolCalls === 1 && /\.registerTool\(createQuestionTool\(callHostTool, store\)\)/.test(source)) ||
           (file === 'capability-guide.js' && toolCalls === 2 && /\.registerTool\(createTodosTool\(\)\)/.test(source) && /createWebTools\(\)/.test(source))
         const phoneTools = (file === 'phone-tools.js' || file === 'computer-tools.js') && toolCalls === 1 && /\.registerTool\(tool\)/.test(source)

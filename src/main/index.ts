@@ -108,6 +108,8 @@ import { installServicesFor } from './install-services'
 import { loadPluginCatalog } from './plugin-catalog'
 import { appModelRuntime, completePluginText, setModelCallProviderExtensions } from './plugin-completion'
 import { callModel } from './model-call'
+import { ProjectMemory } from './memory/project-memory'
+import { cwdKey } from './memory/memory-history'
 import { runModelAsk } from './model-ask'
 import { decideQuotaResume } from '../shared/quota-resume'
 import { configurePluginCommands } from './plugin-commands'
@@ -925,6 +927,7 @@ const artifactStore = new ArtifactStore(join(YAN_DIR, 'artifacts'))
 setSessionSystemTrash((path) => shell.trashItem(path))
 
 onSessionPurged(async (sessionId, fileName) => {
+  await projectMemory.removeSource(sessionId)
   const dir = sessionArtifactDir(join(YAN_DIR, 'artifacts'), sessionId)
   if (dir && existsSync(dir)) await shell.trashItem(dir)
   const side = await purgeSessionSideData({
@@ -973,6 +976,24 @@ const isolation = createIsolationView({
   sessionsDir: SESSIONS_DIR,
   publishStatus: (text) => push({ ch: 'status', payload: { key: 'isolation', text } }),
   onChange: () => pushRunners()
+})
+
+const projectMemory = new ProjectMemory({
+  root: join(YAN_DIR, 'memory'),
+  sessions: SESSIONS_DIR,
+  readonly: isRestoredReadonly(),
+  resolveProject: async (cwd) => {
+    const projects = (await getSettings()).projects
+    const exact = projects.find(p => cwdKey(p.cwd) === cwdKey(cwd))
+    if (exact) return exact.archived ? undefined : exact.id
+    const record = await isolation.recordFor(cwd)
+    return record ? projects.find(p => !p.archived && cwdKey(p.cwd) === cwdKey(record.mainCwd))?.id : undefined
+  },
+  summarize: async (model, prompt, signal) => {
+    const result = await callModel({ model, prompt, signal, timeoutMs: 90_000, maxOutputChars: 4096 }, await appModelRuntime())
+    if (result.model !== model) throw new Error('Unexpected summary model')
+    return result.text
+  }
 })
 
 function piDown(): string {
@@ -1942,6 +1963,7 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
         cwd,
         piBin: (launchSettings ?? settings).piBin,
         ...yanThinExtensions(),
+        projectMemory,
         antigravityMcpScript: yanThinResourcePath('antigravity-pi-mcp.mjs'),
         getResponseDetail: () => agentResponseDetail,
         browserHost: () => browser,
@@ -2519,6 +2541,12 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
   })
 
   registerFilesIpc(ipc, { resolveFileContext, trash: (path) => shell.trashItem(path), isSessionBusy: () => !runners || runners.statuses().some((runner) => runner.running || runner.waiting) })
+
+  ipc.handle('yan:projectMemory', async (id, change) => {
+    const project = (await getSettings()).projects.find(p => p.id === id)
+    if (!project || (project.archived && change?.action === 'configure' && change.enabled)) throw new Error('Project unavailable')
+    return projectMemory.manage(id, change)
+  })
 
   registerSettingsIpc(ipc, {
     win: () => win,
@@ -3184,7 +3212,16 @@ app.whenReady().then(async () => {
     })
   })
   const send = registerIpc()
-  if (!isRestoredReadonly()) stopMaintenance.push(startSessionPurgeSweep())
+  if (!isRestoredReadonly()) {
+    stopMaintenance.push(startSessionPurgeSweep())
+    const timer = setInterval(() => {
+      if (!runners?.statuses().some(r => r.running || r.waiting)) {
+        void projectMemory.tick().catch(() => logMainEvent('memory', 'Memory queue unavailable', 'warn'))
+      }
+    }, 30_000)
+    timer.unref()
+    stopMaintenance.push(() => { clearInterval(timer); projectMemory.stop() })
+  }
   setPersistedNoticeSink((message) => push({ ch: 'notify', payload: { id: `persisted-newer-${Date.now()}`, method: 'notify', notifyType: 'warning', message } }))
   installDefaultSessionPermissions()
   void primeCachedTitles().catch(() => undefined)

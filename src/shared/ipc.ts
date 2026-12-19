@@ -1707,6 +1707,7 @@ export interface YanBridge {
   pickImages(): Promise<Attachment[]>
   pickFilePaths(): Promise<string[]>
 
+  projectMemory(projectId: string, change?: import('./project-memory').ProjectMemoryAction): Promise<import('./project-memory').ProjectMemoryView>
   getSettings(): Promise<AppSettings>
   patchSettings(patch: Partial<AppSettings>): Promise<AppSettings>
   loginStartup(enabled?: boolean): Promise<boolean | null>

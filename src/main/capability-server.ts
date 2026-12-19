@@ -106,6 +106,10 @@ export const KNOWN_COMMANDS = new Set([
   'image.local.start',
   'image.local.stop',
   'question.ask',
+  'memory.scope',
+  'memory.use',
+  'memory.checkpoint',
+  'memory.rewind',
   'office.read',
   'file.trash',
   'consent.request',
@@ -431,6 +435,10 @@ export class CapabilityServer {
     }
 
     const fromTool = this.checkToolToken(req.headers['x-yan-tool-token'])
+    if (command.startsWith('memory.') && !fromTool) {
+      reply(403, { ok: false, error: 'memory_requires_host_tool' })
+      return
+    }
     const rawParams =
       body.params && typeof body.params === 'object'
         ? (body.params as Record<string, unknown>)

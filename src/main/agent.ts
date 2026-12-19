@@ -48,6 +48,8 @@ import { accountLogId, logMainEvent, logModelEvent, modelErrorLogFields } from '
 import { isAuthBlip, providerUsesOAuth, waitAuthBlip } from './auth-blip'
 import { failoverApiKey } from './api-key-pool'
 import { settledTurnOutcome, type TurnOutcome } from '../shared/turn-outcome'
+import { MemoryRun } from './memory/memory-run'
+import type { ProjectMemory } from './memory/project-memory'
 import { isQuotaWaitError, isRateLimitError } from '../shared/quota-resume'
 import { isSubagentNotice, parseSubagentNotice } from '../shared/subagent-notice'
 import { isHostTextNotice } from '../shared/host-notice-text'
@@ -449,6 +451,8 @@ export class AgentController extends EventEmitter {
   private piBin?: string
   private codemodeExtension?: string
   private questionExtension?: string
+  private memoryExtension?: string
+  private readonly memory?: MemoryRun
   private promptSuggestionExtension?: string
   private shellFallbackExtension?: string
   private responseDetailExtension?: string
@@ -846,6 +850,8 @@ export class AgentController extends EventEmitter {
     piBin?: string
     codemodeExtension?: string
     questionExtension?: string
+    memoryExtension?: string
+    projectMemory?: ProjectMemory
     promptSuggestionExtension?: string
     shellFallbackExtension?: string
     responseDetailExtension?: string
@@ -928,6 +934,8 @@ export class AgentController extends EventEmitter {
     this.piBin = opts.piBin
     this.codemodeExtension = opts.codemodeExtension
     this.questionExtension = opts.questionExtension
+    this.memoryExtension = opts.memoryExtension
+    if (opts.memoryExtension && opts.projectMemory) this.memory = new MemoryRun(opts.projectMemory)
     this.promptSuggestionExtension = opts.promptSuggestionExtension
     this.shellFallbackExtension = opts.shellFallbackExtension
     this.responseDetailExtension = opts.responseDetailExtension
@@ -977,9 +985,11 @@ export class AgentController extends EventEmitter {
     let server: CapabilityServer | undefined
     try {
       const handlers: CapabilityHandlers = {
-        run: (command, params, _ctx, signal) => this.turn.tools.host(
-          questionToolCallId(params), () => this.runCapabilityCommand(command, params, signal)
-        )
+        run: (command, params, _ctx, signal) => command.startsWith('memory.') && this.memory
+          ? this.memory.command(command, params, {
+              cwd: this.cwd, file: this.state?.sessionFile, sessionId: this.state?.sessionId, current: this.sessionReadCurrent()
+            }, this.agentRunning, signal)
+          : this.turn.tools.host(questionToolCallId(params), () => this.runCapabilityCommand(command, params, signal))
       }
       server = new CapabilityServer({
         opsDir: opts.opsDir,
@@ -1020,6 +1030,7 @@ export class AgentController extends EventEmitter {
 
   private toolBackedCommands(): Record<string, string> {
     return {
+      ...(this.memory ? { 'memory.use': 'Use the memory tool.' } : {}),
       ...(this.capabilityGuideExtension ? { 'tasks.apply': 'This session has the todos tool: call it to update the to-do list instead of yan tasks.' } : {}),
       ...(this.questionExtension ? { 'question.ask': 'This session has the question tool: call it to ask the user instead of yan question.' } : {})
     }
@@ -1121,6 +1132,7 @@ export class AgentController extends EventEmitter {
         ...(this.hostToolTokenExtension ? ['--extension', this.hostToolTokenExtension] : []),
         ...(nativeTools && this.codemodeExtension ? ['--extension', this.codemodeExtension] : []),
         ...(this.questionExtension ? ['--extension', this.questionExtension] : []),
+        ...(this.memory && this.memoryExtension ? ['--extension', this.memoryExtension] : []),
         ...(this.shellFallbackExtension ? ['--extension', this.shellFallbackExtension] : []),
         ...(this.responseDetailExtension ? ['--extension', this.responseDetailExtension] : []),
         ...(this.preambleExtension ? ['--extension', this.preambleExtension] : []),
@@ -2369,6 +2381,7 @@ export class AgentController extends EventEmitter {
       }
 
       case 'tool_execution_start': {
+        if (evt.toolName === 'memory') this.memory?.tool(String(evt.toolCallId ?? ''), true)
         const started = this.items.liveToolStart({
           toolCallId: String(evt.toolCallId ?? ''),
           toolName: String(evt.toolName ?? 'tool'),
@@ -2397,6 +2410,7 @@ export class AgentController extends EventEmitter {
       }
 
       case 'tool_execution_end': {
+        this.memory?.tool(String(evt.toolCallId ?? ''), false)
         const call = this.items.liveToolEnd(String(evt.toolCallId ?? ''), {
           result: evt.result as ToolResultPayload | undefined,
           isError: evt.isError,
@@ -2504,6 +2518,7 @@ export class AgentController extends EventEmitter {
               : failover ? failover() : undefined
         const publishOutcome = (): void => {
           if (this.turn.taskId !== taskId || this.state?.sessionId !== settledSessionId) return
+          if (outcome === 'completed') this.memory?.finish(async () => (await this.sessionEntries(undefined, 'leaf')).leafId)
           this.push({ ch: 'turn-settled', payload: { sessionId: settledSessionId, taskId, outcome } })
         }
         if (task) {
@@ -3729,6 +3744,7 @@ export class AgentController extends EventEmitter {
   }
 
   private resetSessionScope(): void {
+    this.memory?.reset()
     this.installHost.privateInputs.clear()
     this.acp.resetScope()
     this.releaseComputerControl()
@@ -4694,7 +4710,10 @@ export class AgentController extends EventEmitter {
   setRunnerGeneration(generation: number): void {
     if (this.capabilityOpts && Number.isSafeInteger(generation) && generation > 0) {
       const changed = this.capabilityOpts.runnerGeneration !== generation
-      if (changed) this.releaseExecutionAdmission()
+      if (changed) {
+        this.memory?.reset()
+        this.releaseExecutionAdmission()
+      }
       this.capabilityOpts.runnerGeneration = generation
       if (changed && this.rpc) this.activateApprovals?.(this.approvalOwner())
     }

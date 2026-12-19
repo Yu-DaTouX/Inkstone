@@ -375,6 +375,7 @@ const api: YanBridge = {
     defaultCloneDir: () => invoke('yan:github:defaultCloneDir')
   },
 
+  projectMemory: (id, change) => invoke('yan:projectMemory', id, change),
   getSettings: () => invoke('yan:getSettings'),
   patchSettings: (patch) => invoke('yan:patchSettings', patch),
   loginStartup: (enabled) => invoke('yan:loginStartup', enabled),

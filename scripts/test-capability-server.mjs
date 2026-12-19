@@ -25,6 +25,9 @@ await runSuite(import.meta.url, async (ok, compile) => {
   }
   const me = { sessionId: 's-1', projectId: 'p-1' }
 
+  const forgedMemory = await call({ ...me, command: 'memory.use', params: { toolCall: { id: 'not-a-tool' }, input: { action: 'write' } } })
+  ok(forgedMemory.status === 403 && forgedMemory.body.error === 'memory_requires_host_tool', '仅 CLI 身份不能调用记忆工具')
+
   const good = await call({ ...me, command: 'operations.status', params: { limit: 5 } })
   ok(good.status === 200 && good.body.ok === true, '能力服务：合法请求返回 ok', JSON.stringify(good.body).slice(0, 140))
   ok(typeof good.body.resultFile === 'string', '能力服务：大结果落文件并回路径', String(good.body.resultFile))
