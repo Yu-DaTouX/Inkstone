@@ -1,4 +1,5 @@
 import { useStore } from '../../state/store'
+import { composerDraftKey } from '../../state/composer-recovery'
 import { uiText } from '../../i18n/ui-text'
 import { loadPagerTree, navigatePagerBranch, type BranchPagerRequest } from './branch-pager-model'
 
@@ -36,4 +37,14 @@ export async function returnConversationTo(leafId: string): Promise<{ ok: boolea
   const moved = await navigatePagerBranch(request, sessionId, leafId, uiText('state.error.branchSwitchFailed'))
   if (moved.ok) await useStore.getState().refreshSessions()
   return moved
+}
+
+/** 把这句放回输入框；撤销后又回来一次时输入框里已经有了，不再重复放 */
+export function returnTextToComposer(text: string): void {
+  if (!text) return
+  const state = useStore.getState()
+  const key = composerDraftKey(state)
+  const draft = key ? state.sessionRuntimes[key]?.draft ?? '' : ''
+  if (draft.includes(text)) return
+  state.insertIntoComposer(text)
 }

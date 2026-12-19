@@ -7,7 +7,7 @@ import { Badge, Notice, Spinner, type BadgeTone } from '../../ui'
 import { Button } from '../../ui-coss/button'
 import { FormDialog, FormDialogBody, FormDialogFooter } from '../../ui-coss/form-dialogs'
 import { Icon } from './Icon'
-import { moveConversationBefore, returnConversationTo } from './rewind-actions'
+import { moveConversationBefore, returnConversationTo, returnTextToComposer } from './rewind-actions'
 import './rewind-dialog.css'
 
 const CHANGE_TONE: Record<'A' | 'D' | 'M', BadgeTone> = { A: 'fail', D: 'ok', M: 'stall' }
@@ -132,7 +132,7 @@ export function RewindDialogV3({ ownerKey, active }: { ownerKey: string; active:
       setPhase('failed')
       return
     }
-    if (rewind.composerText) useStore.getState().insertIntoComposer(rewind.composerText)
+    returnTextToComposer(rewind.composerText)
     setOutcome({ undoId, previousLeaf: moved.previousLeaf })
     setMessage(touchesFiles ? t('rewind.doneBoth', { n: restored }) : t('rewind.doneChat'))
     setPhase('done')
