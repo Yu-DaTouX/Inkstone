@@ -46,6 +46,8 @@ interface AdaptedChannels {
   'win:requestExit': Contract<B['win']['requestExit']>
   'win:lifecycle': Contract<B['win']['lifecycle']>
   'yan:workflows:model-call': Contract<B['workflows']['modelCall']>
+  'yan:workflows:model-calls': Contract<B['workflows']['modelCalls']>
+  'yan:workflows:model-io': Contract<B['workflows']['modelIo']>
 
   'yan:terminal:jobStop': Contract<B['terminal']['stopJob']>
   'yan:terminal:jobsClear': Contract<B['terminal']['clearJobs']>

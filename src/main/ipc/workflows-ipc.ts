@@ -11,6 +11,15 @@ export function registerWorkflowsIpc(ipc: IpcRegistrar, service: WorkflowService
     if (!runId || typeof index !== 'number' || !Number.isInteger(index) || index < 0) return null
     return service.modelCall(runId, index)
   })
+  handle('yan:workflows:model-calls', async (id: unknown) => {
+    const runId = normalizeWorkflowId(id)
+    return runId ? service.modelCalls(runId) : []
+  })
+  handle('yan:workflows:model-io', async (id: unknown, index: unknown) => {
+    const runId = normalizeWorkflowId(id)
+    if (!runId || typeof index !== 'number' || !Number.isInteger(index) || index < 0) return null
+    return service.modelIo(runId, index)
+  })
   for (const action of ['pause', 'resume', 'stop'] as const) {
     handle(`yan:workflows:${action}`, async (id: unknown) => {
       const runId = normalizeWorkflowId(id)

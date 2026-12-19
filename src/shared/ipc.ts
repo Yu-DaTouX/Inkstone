@@ -1130,6 +1130,8 @@ export interface WorkflowBridge {
   resume(id: string): Promise<{ ok: boolean; error?: string }>
   stop(id: string): Promise<{ ok: boolean; error?: string }>
   modelCall(id: string, index: number): Promise<import('./workflows').WorkflowModelCall | null>
+  modelCalls(id: string): Promise<import('./workflows').WorkflowModelCall[]>
+  modelIo(id: string, index: number): Promise<import('./workflows').WorkflowModelIo | null>
 }
 
 export type BrowserSiteAddResult = 'ok' | 'invalid' | 'exists' | 'blocked' | 'unavailable'

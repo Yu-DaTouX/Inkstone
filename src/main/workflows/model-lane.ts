@@ -1,7 +1,7 @@
 import { pick } from '../../shared/ui-lang'
 import { isRateLimitError, isQuotaWaitError } from '../../shared/quota-resume'
 import { isTransientModelError } from '../../shared/model-errors'
-import { MODEL_CELL_CODE, WORKFLOW_LIMITS, clipModelText, emptyModelStats, type WorkflowModelCall, type WorkflowModelCellStatus, type WorkflowModelFailure, type WorkflowModelLatest, type WorkflowModelPhaseStat, type WorkflowModelStats } from '../../shared/workflows'
+import { MODEL_CELL_CODE, WORKFLOW_LIMITS, emptyModelStats, readableModelText, type WorkflowModelCall, type WorkflowModelCellStatus, type WorkflowModelFailure, type WorkflowModelLatest, type WorkflowModelPhaseStat, type WorkflowModelStats } from '../../shared/workflows'
 import { redactSecretText } from '../../shared/redact-diagnostic'
 import type { ModelCallRequest, ModelCallResult } from '../model-call'
 import type { JournalEntry, JournalWriter, ModelReplay } from './journal'
@@ -57,6 +57,11 @@ const STOP_GRACE_MS = 5000
 function costOf(usage: unknown): number {
   const cost = (usage as { cost?: unknown } | null | undefined)?.cost
   return typeof cost === 'number' && Number.isFinite(cost) && cost > 0 ? cost : 0
+}
+
+function tokensOf(usage: unknown): number {
+  const total = (usage as { totalTokens?: unknown } | null | undefined)?.totalTokens
+  return typeof total === 'number' && Number.isFinite(total) && total > 0 ? total : 0
 }
 
 function cutChars(text: string, max: number): string {
@@ -168,11 +173,15 @@ export class WorkflowModelLane {
     const phase = this.opts.phase()
     this.counts.total += 1
     const index = this.calls.length
-    this.calls.push({ ...(options.label ? { label: options.label } : {}), status: 'queued' })
+    const model = options.model ?? this.opts.defaultModel ?? ''
+    this.calls.push({ ...(options.label ? { label: options.label } : {}), ...(phase ? { phase } : {}), ...(model ? { model } : {}), status: 'queued' })
     this.cells.push(MODEL_CELL_CODE.queued)
     if (this.since === undefined) this.since = this.opts.now()
     const hit = this.opts.replay.take(seq, hash)
     if (hit) {
+      const call = this.calls[index]!
+      if (hit.model) call.model = hit.model
+      call.preview = readableModelText(hit.result, WORKFLOW_LIMITS.modelPreviewChars)
       this.mark(index, 'cached')
       this.counts.cached += 1
       this.move({ phase }, null, 'done')
@@ -182,7 +191,6 @@ export class WorkflowModelLane {
       this.opts.onChange()
       return
     }
-    const model = options.model ?? this.opts.defaultModel ?? ''
     const job: ModelJob = { index, seq, prompt, options, hash, model, ...(phase ? { phase } : {}), status: 'queued' }
     this.counts.queued += 1
     this.move(job, null, 'queued')
@@ -259,6 +267,17 @@ export class WorkflowModelLane {
     }
   }
 
+  private started(job: ModelJob): JournalEntry {
+    const chars = [...job.prompt]
+    const clipped = chars.length > WORKFLOW_LIMITS.modelPromptChars
+    return this.entry(job, {
+      status: 'running',
+      prompt: redactSecretText(clipped ? chars.slice(0, WORKFLOW_LIMITS.modelPromptChars).join('') : job.prompt),
+      ...(clipped ? { promptClipped: true } : {}),
+      ...(job.options.system ? { system: redactSecretText(cutChars(job.options.system, WORKFLOW_LIMITS.modelPromptChars)) } : {})
+    })
+  }
+
   private async settle(job: ModelJob, status: 'done' | 'failed' | 'stopped', detail: { result?: unknown; error?: string; usage?: unknown; stopReason?: string; model?: string }): Promise<void> {
     if (job.status === 'done' || job.status === 'failed' || job.status === 'stopped') return
     if (job.status === 'running') this.counts.running -= 1
@@ -267,11 +286,19 @@ export class WorkflowModelLane {
     job.status = status
     this.counts[status] += 1
     this.mark(job.index, status)
-    this.cost += costOf(detail.usage)
+    const spent = costOf(detail.usage)
+    this.cost += spent
     const call = this.calls[job.index]
     const shown = detail.error ? shownModelError(detail.error) : undefined
-    if (call && shown) call.error = shown
-    if (status === 'done') this.latest = { index: job.index, ...(job.options.label ? { label: job.options.label } : {}), text: clipModelText(detail.result, WORKFLOW_LIMITS.modelLatestChars), at: this.opts.now() }
+    if (call) {
+      if (shown) call.error = shown
+      if (detail.model) call.model = detail.model
+      if (spent) call.cost = (call.cost ?? 0) + spent
+      const tokens = tokensOf(detail.usage)
+      if (tokens) call.tokens = (call.tokens ?? 0) + tokens
+      if (status === 'done') call.preview = readableModelText(detail.result, WORKFLOW_LIMITS.modelPreviewChars)
+    }
+    if (status === 'done') this.latest = { index: job.index, ...(job.options.label ? { label: job.options.label } : {}), text: readableModelText(detail.result, WORKFLOW_LIMITS.modelLatestChars), at: this.opts.now() }
     else if (status === 'failed' && this.failures.length < WORKFLOW_LIMITS.modelFailuresShown) this.failures.push({ index: job.index, ...(job.options.label ? { label: job.options.label } : {}), error: shown ?? '' })
     const where = job.options.label ? `"${job.options.label}"` : `#${job.seq}`
     const error = detail.error ? (status === 'failed' ? pick(`model() 调用 ${where} 失败：${detail.error}`, `model() call ${where} failed: ${detail.error}`) : detail.error) : undefined
@@ -335,7 +362,7 @@ export class WorkflowModelLane {
     for (;;) {
       await this.holdFor(job.model)
       if (signal.aborted) return this.settle(job, 'stopped', { error: pick('已停止', 'Stopped') })
-      if (!await this.opts.journal.append(this.entry(job, { status: 'running' })) || signal.aborted) return
+      if (!await this.opts.journal.append(this.started(job)) || signal.aborted) return
       let result: ModelCallResult
       try {
         result = await host.call({
