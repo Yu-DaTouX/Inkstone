@@ -1495,7 +1495,7 @@
   "sa.composer.continue": "继续",
   "sa.composer.blocked": "不能继续：{reason}",
   "sa.composer.ended": "已结束 · 不能续派",
-  "sa.composer.busy": "子 Agent正在启动或收尾，稍后再发",
+  "sa.composer.busy": "子 Agent 正在启动或收尾，稍后再发",
   "sa.composer.send": "发送给子 Agent",
   "sa.composer.failed": "没有送达",
   "usage.cost": "费用",
