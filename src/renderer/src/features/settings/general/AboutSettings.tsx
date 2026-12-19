@@ -20,6 +20,8 @@ import {
 } from '../coss/kit'
 import { FrictionSetting } from '../../friction/FrictionSetting'
 import { TelemetrySetting } from '../../feedback/TelemetrySetting'
+import { openFeedback } from '../../feedback/feedback-store'
+import { feedbackText } from '../../feedback/feedback-text'
 import { LoginStartupSetting } from './LoginStartupSetting'
 
 const PHASE_TEXT: Record<AppUpdateStatus['phase'], keyof GeneralText> = {
@@ -42,6 +44,7 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
   const text = generalText(lang)
   const t = useT()
   const settingsCopy = settingsText(lang)
+  const feedback = feedbackText(lang)
   const piInfo = useStore((s) => s.piInfo)
   const redetectPi = useStore((s) => s.redetectPi)
   const openBrowser = useStore((s) => s.openBrowser)
@@ -286,6 +289,17 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
             ) : (
               '—'
             )
+          }
+        />
+
+        <SettingsLine
+          settingId="about-feedback"
+          label={feedback.title}
+          description={feedback.aboutDesc}
+          control={
+            <Button variant="outline" size="sm" data-testid="v3-about-feedback" onClick={openFeedback}>
+              {feedback.aboutAction}
+            </Button>
           }
         />
 

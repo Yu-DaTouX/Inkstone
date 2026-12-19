@@ -1807,6 +1807,7 @@ export interface YanBridge {
     status(): Promise<import('./telemetry').TelemetryStatus>
     reportError(report: import('./telemetry').TelemetryRendererError): Promise<void>
     feedback(request: import('./telemetry').TelemetryFeedbackRequest): Promise<import('./telemetry').TelemetryFeedbackResult>
+    feedbackLog(): Promise<import('./telemetry').FeedbackLogPreview>
   }
 
   htmlEdit: {

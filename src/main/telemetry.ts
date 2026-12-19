@@ -247,6 +247,7 @@ export async function sendFeedback(request: TelemetryFeedbackRequest): Promise<T
   const name = request.contact && !email ? request.contact : undefined
   try {
     const attachments = (request.attachments ?? []).map((item) => ({ filename: item.name, data: item.data, contentType: item.type }))
+    if (request.log) attachments.push({ filename: 'inkstone-log.txt', data: new TextEncoder().encode(redactSecretText(request.log)), contentType: 'text/plain' })
     Sentry.captureFeedback({ message: request.message, ...(email ? { email } : {}), ...(name ? { name } : {}) }, attachments.length ? { attachments } : {})
     const flushed = await Sentry.flush(attachments.length ? 45_000 : 8000)
     return flushed ? { ok: true } : { ok: false, reason: 'failed' }
