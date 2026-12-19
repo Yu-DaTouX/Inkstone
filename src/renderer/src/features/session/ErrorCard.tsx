@@ -15,7 +15,7 @@ import { forgetToolExpansion, toolExpansionScopeOf } from './tool-expansion'
 import { errorCardModel, errorTitleKey, promptForTurn, type ErrorCardAction } from './turn-lines'
 import './error-card.css'
 
-const PRIMARY_ACTIONS: ReadonlySet<ErrorCardAction> = new Set<ErrorCardAction>(['retry', 'wait'])
+const PRIMARY_ACTIONS: ReadonlySet<ErrorCardAction> = new Set<ErrorCardAction>(['retry', 'wait', 'settings'])
 
 const RAW_MARK = '原因：'
 
@@ -108,6 +108,7 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
   const zh = useI18n().lang !== 'en-US'
   const send = useStore((s) => s.send)
   const cycleModel = useStore((s) => s.cycleModel)
+  const openSettings = useStore((s) => s.openSettings)
   const compact = useStore((s) => s.compact)
   const hasPrompt = useStore((s) => promptForTurn(sourceIds, s.messages) !== null)
   const latest = useStore((s) => isLatestTurn(sourceIds, s.messages))
@@ -164,6 +165,10 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
       void cycleModel()
       return
     }
+    if (action === 'settings') {
+      openSettings('models')
+      return
+    }
     if (action === 'wait') {
       if (arming) return
       setArming(true)
@@ -187,7 +192,8 @@ export function ErrorCard({ sourceIds, error, readOnly = false, recovered = fals
     retry: tt('errorRetry'),
     model: tt('errorModel'),
     compact: tt('errorCompact'),
-    wait: tt('errorWaitQuota')
+    wait: tt('errorWaitQuota'),
+    settings: tt('errorSettings')
   }
 
   const title = tt(errorTitleKey(model))
