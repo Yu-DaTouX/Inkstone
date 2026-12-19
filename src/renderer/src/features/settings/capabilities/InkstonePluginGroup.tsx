@@ -17,6 +17,7 @@ import { useConfirm } from './confirm'
 import { useInstalledPlugins } from '../../../state/installed-plugins'
 import { useStore } from '../../../state/store'
 import { requestSettingReveal } from '../search/search-model'
+import { SettingsAlert } from '../coss/kit'
 import { CUSTOM_ROW_SETTING_PREFIX } from '../models/CustomEndpointSettings'
 
 type ProxyService = 'missing' | 'no-key' | 'ready'
@@ -68,6 +69,7 @@ function BundledPluginRow({ entry }: { entry: PluginCatalogEntry }): ReactElemen
     void confirm({
       title: t(action === 'install' ? 'pet.install' : 'pet.uninstall'),
       body: copy.desc, detail: copy.target ?? '', confirmLabel: t(action === 'install' ? 'pet.install' : 'pet.uninstall'),
+      extra: action === 'install' && copy.risk ? <SettingsAlert tone="warning" testId={`caps-market-${entry.id}-risk`}>{copy.risk}</SettingsAlert> : undefined,
       tone: action === 'remove' ? 'danger' : 'default', action: () => run(action)
     })
   }
@@ -79,7 +81,7 @@ function BundledPluginRow({ entry }: { entry: PluginCatalogEntry }): ReactElemen
       <StatusBadge tone={installed ? 'ok' : 'neutral'}>{statusLabel}</StatusBadge>
       {needsKey ? <StatusBadge tone="warn">{t('market.ccproxyKeyMissing')}</StatusBadge> : null}
     </>}
-    meta={[serviceNote || note || copy.desc]} metaTitle={[copy.desc, copy.target, copy.hint, serviceNote || note].filter(Boolean).join('\n')} testId={`caps-market-${entry.id}`}
+    meta={[serviceNote || note || copy.desc]} metaTitle={[copy.desc, copy.risk, copy.target, copy.hint, serviceNote || note].filter(Boolean).join('\n')} testId={`caps-market-${entry.id}`}
     actions={<>
       {installed ? <IconAction label={t('pet.reinstall')} icon={RotateCw} busy={busy} disabled={busy} onClick={() => choose('install')} /> : null}
       {installed ? <IconAction label={t('pet.uninstall')} icon={Trash2} danger disabled={busy} onClick={() => choose('remove')} /> : null}
