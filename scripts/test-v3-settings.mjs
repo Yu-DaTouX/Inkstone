@@ -15,19 +15,24 @@ const { SETTINGS_SECTIONS, DEFAULT_SETTINGS_SECTION, isSettingsSectionId, resolv
 
 assert.deepEqual(
   [...SETTINGS_SECTIONS.map((section) => section.id)].sort(),
-  ['about', 'appearance', 'browser', 'capabilities', 'code', 'data', 'devices', 'models', 'notifications', 'projects', 'security', 'session', 'shortcuts'],
-  '分区清单完整，上下文并入会话分区、用量不再单列，浏览器单独成页'
+  ['about', 'appearance', 'browser', 'capabilities', 'code', 'codeview', 'data', 'devices', 'general', 'models', 'notifications', 'projects', 'security', 'session', 'shortcuts'],
+  '分区清单完整，上下文并入会话分区、用量不再单列，浏览器单独成页，通用和代码查看各自成页'
 )
 assert.ok(
   SETTINGS_SECTIONS.every((section) => typeof section.icon === 'string' && section.icon),
   '每个分区都有图标 id'
 )
-assert.equal(DEFAULT_SETTINGS_SECTION, 'models', '模型是默认页')
+assert.equal(DEFAULT_SETTINGS_SECTION, 'appearance', '外观是默认页，模型页只在深链时直开')
 
 const mappedCases = [
   ['appearance', 'appearance'],
-  ['input', 'appearance'],
-  ['sound', 'appearance'],
+  ['input', 'general'],
+  ['language', 'general'],
+  ['startup', 'general'],
+  ['sound', 'notifications'],
+  ['diff', 'codeview'],
+  ['general', 'general'],
+  ['codeview', 'codeview'],
   ['context', 'session'],
   ['sync', 'data'],
   ['auth', 'models'],
@@ -72,6 +77,14 @@ assert.deepEqual(
   '分组后不丢条目'
 )
 assert.ok([...SETTINGS_NAV_GROUPS].every((group) => settingsNavEntries().some((entry) => entry.group === group)), '每个导航分组都有条目')
+const groupOf = (section) => SETTINGS_SECTIONS.find((item) => item.id === section)?.group
+assert.equal(groupOf('general'), 'general', '通用页在通用组')
+assert.equal(groupOf('codeview'), 'code', '代码查看并入代码组')
+assert.equal(groupOf('session'), 'agents', '会话归智能体组')
+assert.equal(groupOf('security'), 'agents', '权限归智能体组')
+assert.deepEqual(['browser', 'devices'].map(groupOf), ['connections', 'connections'], '浏览器和手机都算连接')
+assert.ok(groupSettingsNav().every((group) => group.entries.length <= 7), '窄窗每组页签不超过七个')
+assert.ok(SETTINGS_NAV_GROUPS.every((group) => typeof types.SETTINGS_GROUP_ICON[group] === 'string'), '每个组都有图标')
 assert.equal(settingsViewFromHash('#/settings'), '', '#/settings 打开弹层不指定分区')
 assert.equal(settingsViewFromHash('#settings'), '')
 assert.equal(settingsViewFromHash('#/settings/models'), 'models', '#/settings/<分区> 定位分区')

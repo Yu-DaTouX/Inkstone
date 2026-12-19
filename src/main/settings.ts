@@ -26,6 +26,7 @@ import { isTranslateTarget } from '../shared/translate'
 import { normalizeAutoCompactTokens } from '../shared/context-limits'
 import { normalizeAutoArchiveDays } from '../shared/session-archive'
 import { normalizeUsageCurrency } from '../shared/currency'
+import { migratePopups } from '../shared/attention-policy'
 import { FONT_UI_DEFAULT, FONT_UI_MAX, FONT_UI_MIN, sanitizeFontCodePreset, sanitizeFontList, sanitizeFontName, sanitizeFontSize, sanitizeFontUiPreset, sanitizeComposerHeight, sanitizeStreamWidth, sanitizeGlassOpacity, sanitizeSessionBarOpacity, sanitizeWindowGlass, sanitizeWindowGlassOpacity, sanitizeWindowGradient, sanitizeContrast, sanitizePanelMotion, sanitizeDarkStyle } from '../shared/appearance'
 import { allowedSiteList } from './preview-site-access'
 import { normalizeBrowserZoom, normalizeSearchEngine } from '../shared/browser-navigation'
@@ -79,7 +80,8 @@ function defaultSound(): SoundSettings {
     enabled: true,
     volume: 0.4,
     notifications: true,
-    events: { done: true, question: true, error: true }
+    events: { done: true, question: true, error: true },
+    popups: { done: true, question: true, error: true }
   }
 }
 
@@ -101,7 +103,7 @@ function sanitizeSound(v: unknown): SoundSettings {
     question: ev.question === undefined ? d.events.question : ev.question === true,
     error: ev.error === undefined ? d.events.error : ev.error === true
   }
-  return { enabled: o.enabled === undefined ? d.enabled : o.enabled === true, volume, notifications: o.notifications !== false, events }
+  return { enabled: o.enabled === undefined ? d.enabled : o.enabled === true, volume, notifications: o.notifications !== false, events, popups: migratePopups(o.popups, events) }
 }
 
 function defaultProfile(): UserProfile {
@@ -532,7 +534,8 @@ async function applyPatch(patch: Partial<AppSettings>): Promise<AppSettings> {
     next.sound = sanitizeSound({
       ...base,
       ...incoming,
-      events: { ...base.events, ...(incoming.events ?? {}) }
+      events: { ...base.events, ...(incoming.events ?? {}) },
+      popups: { ...base.popups, ...(incoming.popups ?? {}) }
     })
   }
   if (next.cwd && next.cwd !== cur.cwd) {

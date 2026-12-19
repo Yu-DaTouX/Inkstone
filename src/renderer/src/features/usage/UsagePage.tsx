@@ -6,6 +6,7 @@ import type { ModelInfo } from '../../../../shared/ipc'
 import { renderUsageToggle } from '../../patterns/UsagePattern'
 import { providerFavicon } from '../../patterns/provider-favicon'
 import { useStore } from '../../state/store'
+import { useUiV3 } from '../../state/ui-v3'
 import { refreshGithubAccount, useGithubAccount } from '../../state/github-account'
 import { Avatar, Button, Notice } from '../../ui'
 import { settingsText } from '../settings/settings-text'
@@ -70,12 +71,19 @@ export function UsagePage() {
   const [detailKey, setDetailKey] = useState<string | null>(null)
   const [shareOpen, setShareOpen] = useState(false)
   const [range, setRange] = useState<UsageRange>('all')
+  // 分享弹窗里的范围只管弹窗，关掉回来主页不变
+  const [shareRange, setShareRange] = useState<UsageRange>('all')
   const [dimension, setDimension] = useState<UsageDimension>('model')
   const { stats, failed, retry } = useUsageStatsState(range)
+  const shareLoaded = useUsageStatsState(shareOpen ? shareRange : range).stats
+  // 弹窗里换范围时新数据还没回来，先留着上一份，免得弹窗被卸掉重置
+  const lastShare = useRef<typeof shareLoaded>(null)
+  if (shareLoaded) lastShare.current = shareLoaded
+  const shareStats = shareLoaded ?? lastShare.current ?? stats
   const entries = stats?.models ?? EMPTY_ENTRIES
   const heat = stats?.heat ?? EMPTY_HEAT
   const showModels = dimension === 'model' && entries.length > 0
-  const models = useStore((s) => entries.length > 0 ? s.models : EMPTY_MODELS)
+  const models = useStore((s) => entries.length > 0 || shareOpen ? s.models : EMPTY_MODELS)
   const money = useMoney()
   const streaks = useMemo(() => usageStreaks(heat), [heat])
   const grid = useMemo(() => contributionGrid(heat), [heat])
@@ -129,6 +137,8 @@ export function UsagePage() {
   const shareTotal = providers.listed.reduce((sum, item) => sum + item.tokens, 0) + providers.rest
 
   const allModelRows = useMemo(() => entries.length ? usageModelRows(entries, models) : [], [entries, models])
+  const shareModelRows = useMemo(() => shareStats?.models.length ? usageModelRows(shareStats.models, models) : [], [shareStats, models])
+  const subscribed = useMemo(() => new Set(authProviders.filter((info) => info.kind === 'subscription').map((info) => info.id)), [authProviders])
   const shareModelLabel = useCallback((key: string, source: string) => usageModelName({ key, sources: [source] }, models), [models])
   const modelRows = showModels ? allModelRows : []
   const dayRows = useMemo(() => usageDayRows(heat, range), [heat, range])
@@ -136,7 +146,7 @@ export function UsagePage() {
 
   const name = profileName?.trim() || github?.login || stats?.userName?.trim() || own.localUser
   const rangeOptions = [{ value: '7d', label: t('usage.days', { n: 7 }) }, { value: '30d', label: t('usage.days', { n: 30 }) }, { value: 'all', label: t('usage.all') }]
-  const rangeLabel = range === '7d' ? own.shareLast7 : range === '30d' ? own.shareLast30 : own.shareAllTime
+  const rangeLabelOf = (value: UsageRange): string => value === '7d' ? own.shareLast7 : value === '30d' ? own.shareLast30 : own.shareAllTime
   const systemUser = stats?.userName?.trim()
   const favorite = allModelRows[0]?.label
   const accounts = authProviders.filter((info) => info.status === 'ready')
@@ -145,6 +155,11 @@ export function UsagePage() {
   const weekdayNames = own.weekdays.split(',')
   const today = heat.length ? heat[heat.length - 1].date : ''
   const activityNote = stats ? fill(own.activitySummary, { days: streaks.activeDays }) : ''
+  const neverUsed = !!stats && stats.tokens === 0 && heat.every((day) => day.tokens === 0)
+  const startChat = (): void => {
+    useUiV3.getState().navigate({ name: 'chat' })
+    void useStore.getState().newSession()
+  }
   const tipDay = heatTip ? heatDays.get(heatTip.date) ?? null : null
 
   return (
@@ -179,7 +194,7 @@ export function UsagePage() {
           </div>
           <div className="usage-page-head">
             {renderUsageToggle({ kind: 'range', value: range, label: t('usage.range'), options: rangeOptions, onChange: (value) => setRange(value as UsageRange) })}
-            <Button variant="ghost" className="usage-share-open" icon={<Upload />} isDisabled={!stats} onPress={() => setShareOpen(true)} data-testid="usage-share-open">{own.share}</Button>
+            <Button variant="ghost" className="usage-share-open" icon={<Upload />} isDisabled={!stats || neverUsed} onPress={() => { setShareRange(range); setShareOpen(true) }} data-testid="usage-share-open">{own.share}</Button>
           </div>
         </div>
 
@@ -191,8 +206,22 @@ export function UsagePage() {
         </Notice>
       ) : null}
 
-      {stats ? (
+      {!stats && !failed ? (
+        <section className="clean-overview usage-skeleton" aria-hidden="true" data-testid="usage-skeleton">
+          <span className="usage-skeleton-bar" data-w="lg" />
+          <span className="usage-skeleton-bar" data-w="sm" />
+          <span className="usage-skeleton-block" />
+        </section>
+      ) : null}
+
+      {neverUsed ? (
+        <section className="usage-empty profile-rise" style={{ '--i': 1 } as CSSProperties} data-testid="usage-empty">
+          <p>{own.emptyTitle}</p>
+          <Button variant="primary" onPress={startChat} data-testid="usage-empty-start">{own.emptyStart}</Button>
+        </section>
+      ) : stats ? (
         <CleanOverview
+          range={range}
           days={stats.days}
           parts={stats.parts}
           tokens={stats.tokens}
@@ -212,9 +241,10 @@ export function UsagePage() {
       <section className="profile-section profile-heat profile-rise" style={{ '--i': 3 } as CSSProperties} data-testid="profile-activity">
         <div className="profile-section-head">
           <h2>{own.activity}</h2>
+          <span className="usage-page-note" data-testid="profile-activity-fixed">{own.activityFixed}</span>
         </div>
         {stats && streaks.activeDays === 0 ? <p className="usage-page-note">{own.activityNone}</p> : null}
-        <div className="profile-heat-grid" style={{ '--weeks': Math.max(1, shownGrid.weeks.length || weekCount) } as CSSProperties} data-weeks={shownGrid.weeks.length}>
+        <div className="profile-heat-grid" style={{ '--weeks': Math.max(1, shownGrid.weeks.length || weekCount) } as CSSProperties} data-weeks={shownGrid.weeks.length} data-loading={stats ? undefined : ''}>
           <div className="profile-heat-months" aria-hidden="true">
             {shownGrid.months.map((item) => <span key={`${item.col}-${item.month}`} style={{ gridColumnStart: item.col + 1 }}>{monthNames[item.month]}</span>)}
           </div>
@@ -327,7 +357,7 @@ export function UsagePage() {
             <li className="usage-page-row" data-head="1" role="row">
               <span role="columnheader">#</span>
               <span role="columnheader">{dimension === 'day' ? text.usageByDay : text.usageByModel}</span>
-              {dimension === 'day' ? null : <span role="columnheader">{t('usage.cost')}</span>}
+              {dimension === 'day' ? null : <span role="columnheader">{own.colCostEstimate}</span>}
               {dimension === 'day' ? null : <span role="columnheader">{own.colHitRate}</span>}
               {dimension === 'day' ? null : <span role="columnheader">{own.colOutput}</span>}
               {dimension === 'day' ? <span role="columnheader">%</span> : null}
@@ -345,7 +375,12 @@ export function UsagePage() {
                     </span>
                     <span className="usage-page-row-bar" style={{ width: `${Math.max(2, row.ratio * 100)}%` }} aria-hidden="true" />
                   </span>
-                  {dimension === 'day' ? null : <span className="ui-num" role="cell">{row.cost != null && (row.cost > 0 || row.free) ? money(row.cost) : '—'}</span>}
+                  {dimension === 'day' ? null : (
+                    <span className="ui-num" role="cell">
+                      {row.cost != null && (row.cost > 0 || row.free) ? `≈${money(row.cost)}` : '—'}
+                      {row.provider && subscribed.has(row.provider) ? <em className="usage-page-sub" title={own.subscribedHint}>{own.subscribed}</em> : null}
+                    </span>
+                  )}
                   {dimension === 'day' ? null : <span className="ui-meta-num" role="cell">{(() => { const hit = cacheHitRate(entries.find((e) => e.key === row.key)?.parts); return hit === null ? '—' : shareText(hit) })()}</span>}
                   {dimension === 'day' ? null : <span className="ui-num" role="cell">{(() => { const p = entries.find((e) => e.key === row.key)?.parts; return p ? compactNumber(p.o) : '—' })()}</span>}
                   {dimension === 'day' ? <span className="ui-meta-num" role="cell">{row.value > 0 ? shareText(row.share) : ''}</span> : null}
@@ -361,29 +396,33 @@ export function UsagePage() {
       <div className="profile-section profile-rise" style={{ '--i': 4 } as CSSProperties}>
         <UsageCurrency text={text} />
       </div>
-      {shareOpen && stats ? (
+      {shareOpen && shareStats ? (
         <ShareDialog
           data={{
             name,
             login: github?.login ?? null,
             avatarUrl: github?.avatarUrl,
-            rangeLabel,
-            rangeKey: range === 'all' ? 'all' : `last ${range}`,
-            tokens: stats.tokens,
-            cost: stats.cost,
-            savings: stats.parts?.sv ?? 0,
-            sessions: stats.sessions,
-            activeDays: stats.activeDays,
-            hitRate: stats.parts ? cacheHitRate(stats.parts) : null,
-            models: allModelRows.map((row) => ({ key: row.key, label: row.label, tokens: row.value, cost: row.cost }))
+            rangeLabel: rangeLabelOf(shareRange),
+            rangeKey: shareRange === 'all' ? 'all' : `last ${shareRange}`,
+            tokens: shareStats.tokens,
+            cost: shareStats.cost,
+            savings: shareStats.parts?.sv ?? 0,
+            sessions: shareStats.sessions,
+            activeDays: shareStats.activeDays,
+            hitRate: shareStats.parts ? cacheHitRate(shareStats.parts) : null,
+            models: shareModelRows.map((row) => ({ key: row.key, label: row.label, tokens: row.value, cost: row.cost }))
           }}
           own={own}
           money={money}
-          range={range}
+          range={shareRange}
           rangeOptions={rangeOptions}
-          rangeLabel={rangeLabel}
-          onRange={(value) => setRange(value as UsageRange)}
-          days={stats.days}
+          rangeLabel={rangeLabelOf(shareRange)}
+          onRange={(value) => setShareRange(value as UsageRange)}
+          onConnectGithub={() => {
+            setShareOpen(false)
+            useStore.getState().openSettings('github')
+          }}
+          days={shareStats.days}
           modelLabel={shareModelLabel}
           onClose={() => setShareOpen(false)}
         />

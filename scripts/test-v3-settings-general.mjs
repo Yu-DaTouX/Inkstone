@@ -56,8 +56,9 @@ async function buildBundle(outdir) {
     "import { renderToStaticMarkup } from 'react-dom/server'",
     `import * as General from '${p('src/renderer/src/features/settings/general/index.ts')}'`,
     `import * as Model from '${p('src/renderer/src/features/settings/general/general-model.ts')}'`,
+    `import * as Policy from '${p('src/shared/attention-policy.ts')}'`,
     `import * as i18n from '${p('src/renderer/src/i18n/index.tsx')}'`,
-    'export { React, renderToStaticMarkup, General, Model, i18n }'
+    'export { React, renderToStaticMarkup, General, Model, Policy, i18n }'
   ].join('\n')
   const outfile = join(outdir, 'v3-settings-general.bundle.cjs')
   await build({
@@ -105,6 +106,19 @@ async function main() {
     assert.equal(merged.enabled, true)
     assert.equal(merged.volume, 0.4, '未给的事件与音量保持原值')
     assert.deepEqual(merged.events, { done: false, question: true, error: false }, '事件开关逐项合并')
+    const mergedPopups = Model.mergeSound(Model.DEFAULT_SOUND_SETTINGS, { popups: { done: false } })
+    assert.deepEqual(mergedPopups.popups, { done: false, question: true, error: true }, '弹窗开关逐项合并')
+    assert.deepEqual(mergedPopups.events, Model.DEFAULT_SOUND_SETTINGS.events, '改弹窗不动声音开关')
+
+    const { Policy } = bundle
+    const quiet = { enabled: false, notifications: true, events: { done: true, question: true, error: true }, popups: { done: true, question: false, error: true } }
+    ok(Policy.popupOn(quiet, 'done') && Policy.popupOn(quiet, 'error'), '提示音关着时完成和出错照样弹窗')
+    ok(!Policy.popupOn(quiet, 'question'), '关掉「需要你回答」的弹窗就不再弹')
+    ok(!Policy.soundOn(quiet, 'done'), '提示音总开关关着时不响')
+    ok(!Policy.popupOn({ ...quiet, notifications: false }, 'done'), '系统通知总开关关着时都不弹')
+    ok(Policy.soundOn({ ...quiet, enabled: true, events: { done: false, question: true, error: true } }, 'question') && !Policy.soundOn({ ...quiet, enabled: true, events: { done: false, question: true, error: true } }, 'done'), '声音按事件开关')
+    assert.deepEqual(Policy.migratePopups(undefined, { done: true, question: false, error: false }), { done: true, question: true, error: false }, '旧设置迁移：提问照旧能弹，完成和出错跟事件开关')
+    assert.deepEqual(Policy.migratePopups({ done: false }, { done: true, question: true, error: true }), { done: false, question: true, error: true }, '已有的弹窗开关原样保留')
 
     assert.equal(Model.piSourceLabel('bundled'), 'bundled')
     assert.equal(Model.piSourceLabel(undefined), '—')
@@ -152,6 +166,14 @@ async function main() {
     )
     ok(devicesHtml2.includes('data-testid="v3-device"') && devicesHtml2.includes('Pixel'), '设备列表渲染有效设备')
     ok(devicesHtml2.includes('data-state="revoked"') && devicesHtml2.includes('Old'), '已撤销设备单独渲染')
+
+    const notifHtml = render(createElement(i18n.I18nProvider, null, createElement(General.NotificationsSettings)))
+    ok(notifHtml.includes('data-testid="v3-notif-turn-on"') && notifHtml.includes('先打开上面的提示音'), '提示音关着时提醒先打开并给按钮')
+    ok(notifHtml.includes('data-testid="v3-notif-popup-done"') && notifHtml.includes('data-testid="v3-notif-popup-question"'), '每个事件有独立的弹窗开关')
+    const doneSound = /<button[^>]*data-testid="v3-notif-event-done"[^>]*>/.exec(notifHtml)?.[0] ?? ''
+    ok(doneSound.includes('disabled') && !doneSound.includes('data-selected'), '提示音关着时声音开关灰掉且显示为未勾选')
+    const donePopup = /<button[^>]*data-testid="v3-notif-popup-done"[^>]*>/.exec(notifHtml)?.[0] ?? ''
+    ok(donePopup.includes('data-selected') && !donePopup.includes('disabled'), '提示音关着时完成弹窗开关照常可用')
 
     const factsHtml = render(createElement(General.StorageFacts, { info: null, text: zh }))
     ok(factsHtml.includes('data-testid="v3-data-location-loading"'), '数据位置为空时显示加载')

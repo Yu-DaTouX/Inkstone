@@ -127,6 +127,7 @@
   .share-accent { display: flex; align-items: center; gap: var(--s-8); }
   .share-hint { color: var(--fg3); font-size: var(--t-caption); line-height: 1.45; }
   .share-switch small { padding-left: 42px; color: var(--fg3); font-size: var(--t-caption); line-height: 1.45; }
+  .share-switch .share-id-hint { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-4) var(--s-8); }
   .share-actions { display: flex; flex-direction: column; gap: var(--s-8); margin-top: auto; }
 
   /* 小票：热敏纸、等宽字、上下锯齿边。 */

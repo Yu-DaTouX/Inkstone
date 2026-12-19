@@ -16,7 +16,8 @@ export const DEFAULT_SOUND_SETTINGS: SoundSettings = {
   enabled: false,
   volume: 0.4,
   notifications: true,
-  events: { done: true, question: true, error: true }
+  events: { done: true, question: true, error: true },
+  popups: { done: true, question: true, error: true }
 }
 
 export function bytesText(bytes: number | null | undefined): string {
@@ -38,7 +39,8 @@ export function mergeSound(base: SoundSettings, patch: Partial<SoundSettings>): 
   return {
     ...base,
     ...patch,
-    events: { ...base.events, ...(patch.events ?? {}) }
+    events: { ...base.events, ...(patch.events ?? {}) },
+    popups: { ...base.popups, ...(patch.popups ?? {}) }
   }
 }
 
