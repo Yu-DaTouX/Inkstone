@@ -67,7 +67,13 @@ export function requestNewPanelMenu(): void {
 }
 
 export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, bottomSlot, panelMotionMs, onOpenTool, onRequestActivation }: RightPanelProps): ReactElement | null {
-  const { lang } = useI18n()
+  const { lang, t } = useI18n()
+  const launcherHints = useMemo(() => ({
+    browser: t('panel.t3.hint.browser'),
+    terminal: t('panel.t3.hint.terminal'),
+    files: t('panel.t3.hint.files'),
+    changes: t('panel.t3.hint.changes')
+  }), [t])
   const text = workbenchText(lang)
   const panel = rightPanelText(lang)
   const reducedMotion = useReducedMotion()
@@ -163,6 +169,8 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
           onAddMenuOpenChange={(open) => setAddMenuFor(open ? index : null)}
           onActivate={adapter.onActivate}
           onClose={adapter.onClose}
+          onCloseOthers={closeOthers}
+          onCloseAll={closeAll}
           onContextMenu={adapter.onContextMenu}
           onMove={adapter.onMove}
           onDragOut={(id, start) => startPanelTabDrag(start, id, tabById.get(id)?.label ?? '', room, panel)}
@@ -281,6 +289,8 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
         onAddMenuOpenChange={setAddMenuOpen}
         onActivate={adapter.onActivate}
         onClose={adapter.onClose}
+        onCloseOthers={closeOthers}
+        onCloseAll={closeAll}
         onContextMenu={adapter.onContextMenu}
         onMove={adapter.onMove}
       />
@@ -331,7 +341,7 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
   }
 
   const content = dockedOnly || !entry.surfaces.length ? (
-    <Launcher actions={adapter.actions} title={panel.launcherTitle} />
+    <Launcher actions={adapter.actions} title={panel.launcherTitle} primary={LAUNCHER_PRIMARY} hints={launcherHints} moreLabel={t('panel.t3.moreTools')} />
   ) : columns ? (
     columns
   ) : owner ? (
@@ -378,6 +388,9 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
   )
 }
 
+const LAUNCHER_PRIMARY = ['browser', 'terminal', 'files', 'changes'] as const
+const closeOthers = (id: string): void => useRightPanel.getState().closeOthers(id)
+const closeAll = (): void => useRightPanel.getState().closeAll()
 const COLUMN_KEY_STEP_PX = 16
 const DOCK_KEY_STEP_PX = 16
 const DOCK_CHAT_ROOM_PX = 480
