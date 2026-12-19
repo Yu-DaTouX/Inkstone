@@ -1,0 +1,46 @@
+import { create } from 'zustand'
+import type { AppUpdateStatus } from '../../../../shared/app-update'
+
+const IDLE_POLL_MS = 60_000
+const BUSY_POLL_MS = 3_000
+
+export type UpdateNoticePhase = 'available' | 'manual' | 'downloaded'
+
+export const useAppUpdateStatus = create<{ status: AppUpdateStatus | null }>(() => ({ status: null }))
+
+export function updateNoticePhase(status: AppUpdateStatus | null): UpdateNoticePhase | null {
+  if (!status?.latest || status.installing) return null
+  if (status.phase === 'available' || status.phase === 'manual' || status.phase === 'downloaded') return status.phase
+  return null
+}
+
+// 主进程每 3 小时自己检查；这里只读本地状态，同一版本同一状态只提醒一次（关掉后不再冒出来）
+export function watchAppUpdates(onNotice: (phase: UpdateNoticePhase, version: string) => void): () => void {
+  const shown = new Set<string>()
+  let timer = 0
+  let stopped = false
+  const tick = (): void => {
+    void window.yan.appUpdate
+      .status()
+      .then((status) => {
+        if (stopped) return
+        useAppUpdateStatus.setState({ status })
+        const phase = updateNoticePhase(status)
+        const key = phase ? `${phase}:${status.latest}` : ''
+        if (phase && status.latest && !shown.has(key)) {
+          shown.add(key)
+          onNotice(phase, status.latest)
+        }
+        const busy = status.phase === 'checking' || status.phase === 'downloading' || !!status.installing
+        timer = window.setTimeout(tick, busy ? BUSY_POLL_MS : IDLE_POLL_MS)
+      })
+      .catch(() => {
+        if (!stopped) timer = window.setTimeout(tick, IDLE_POLL_MS)
+      })
+  }
+  tick()
+  return () => {
+    stopped = true
+    window.clearTimeout(timer)
+  }
+}

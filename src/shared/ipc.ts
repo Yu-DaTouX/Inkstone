@@ -1521,6 +1521,7 @@ export interface YanBridge {
     whatsNew(): Promise<import('./app-update').AppUpdateWhatsNew | null>
     whatsNewSeen(version: string): Promise<void>
     install(): Promise<{ ok: boolean; error?: string }>
+    installLater(): Promise<import('./app-update').AppUpdateStatus>
   }
   selectSession(target: {
     sessionFile?: string

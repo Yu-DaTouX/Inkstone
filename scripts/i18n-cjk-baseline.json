@@ -218,7 +218,7 @@
   "src/renderer/src/features/settings/general/DataSettings.tsx": 1,
   "src/renderer/src/features/settings/general/SessionSettings.tsx": 3,
   "src/renderer/src/features/settings/general/devices-data-text.ts": 56,
-  "src/renderer/src/features/settings/general/general-text.ts": 177,
+  "src/renderer/src/features/settings/general/general-text.ts": 183,
   "src/renderer/src/features/settings/general/pi-native-text.ts": 39,
   "src/renderer/src/features/settings/models/AntigravitySettingsRow.tsx": 7,
   "src/renderer/src/features/settings/models/image-text.ts": 42,

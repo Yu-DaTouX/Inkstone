@@ -58,6 +58,7 @@ const api: YanBridge = {
     automatic: (enabled) => invoke('yan:update:automatic', enabled),
     download: () => invoke('yan:update:download'),
     install: () => invoke('yan:update:install'),
+    installLater: () => invoke('yan:update:installLater'),
     whatsNew: () => invoke('yan:update:whatsNew'),
     whatsNewSeen: (version) => invoke('yan:update:whatsNewSeen', version)
   },

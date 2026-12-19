@@ -870,6 +870,8 @@ attention = createAttentionService({
     push({ ch: 'tray-select-session', payload: target })
   },
   quit: () => void requestExit({ source: 'tray' }),
+  pendingUpdate: () => updateControl?.pendingVersion(),
+  installUpdate: () => void updateControl?.installFromTray(),
   onThemeChange: (listener) => {
     nativeTheme.on('updated', listener)
     return () => nativeTheme.removeListener('updated', listener)
@@ -2664,7 +2666,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
       if (isQuitting || shuttingDown || exitRequestInFlight) return false
       const exit = await requestExit({ source: `update-${source}`, installUpdate: true })
       return exit.action === 'save-and-exit' || exit.action === 'interrupt-exit'
-    })
+    }, undefined, { onChange: refreshTrayMenu })
   }
   registerVoiceIpc(ipc, {
     plugins: bundledPlugins,
