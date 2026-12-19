@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
 import { runSuite } from './lib/test-suite.mjs'
+import { readFileSync } from 'node:fs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const b = await compile('src/renderer/src/features/settings/models/provider-brands.ts')
