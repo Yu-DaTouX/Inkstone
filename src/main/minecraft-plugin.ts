@@ -136,9 +136,20 @@ export async function refreshMinecraftPlugin(paths: MinecraftPluginPaths): Promi
       servers[name] = { ...entry, command: paths.runtime }
       changed = true
     }
-    if (!changed) return 'current'
-    await writeMcp(path, { ...(document ?? {}), mcpServers: servers })
-    return 'updated'
+    if (changed) await writeMcp(path, { ...document, mcpServers: servers })
+    const main = servers[MINECRAFT_PLUGIN_ID] as { enabled?: boolean } | undefined
+    const dev = servers[MINECRAFT_DEV_ID] as { enabled?: boolean } | undefined
+    const runningDev = owned.includes(MINECRAFT_DEV_ID) && dev?.enabled !== false
+    const staleSkill = existsSync(join(paths.skillsDir, MINECRAFT_SKILL)) && await skillIsOurs(paths)
+    if (owned.includes(MINECRAFT_PLUGIN_ID) && main?.enabled === false && (runningDev || staleSkill)) {
+      const result = await setMinecraftEnabled(paths, false)
+      return result.ok ? 'updated' : result
+    }
+    if (owned.includes(MINECRAFT_PLUGIN_ID) && existsSync(devScript(paths.pluginDir)) && !runningDev && staleSkill && !dev?.enabled && (!dev || owned.includes(MINECRAFT_DEV_ID))) {
+      const result = await setMinecraftDevEnabled(paths, false)
+      return result.ok ? 'updated' : result
+    }
+    return changed ? 'updated' : 'current'
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
   }
@@ -328,16 +339,16 @@ export async function installMinecraftPlugin(paths: MinecraftPluginPaths, deps: 
       if (!existsSync(join(shippedSkill, 'SKILL.md'))) throw new Error(pick('插件包缺少开发技能，未改动', 'Plugin is missing its development skill; left unchanged'))
       const fresh = (await readMcp(paths.agentDir)).document
       const servers = { ...fresh?.mcpServers }
-      const entry = servers[MINECRAFT_PLUGIN_ID] as { env?: Record<string, unknown>; description?: unknown } | undefined
+      const entry = servers[MINECRAFT_PLUGIN_ID] as { env?: Record<string, unknown>; description?: unknown; enabled?: boolean } | undefined
       const existingDev = servers[MINECRAFT_DEV_ID] as { env?: Record<string, unknown>; enabled?: boolean } | undefined
       const split = existsSync(devScript(plugin.staging))
       const ownedDev = isOurs(existingDev, paths.pluginDir, true)
       const migrate = split && entry !== undefined && !existsSync(devScript(paths.pluginDir))
-      const enableDev = split && (ownedDev ? existingDev?.enabled !== false : migrate && deps.keepDev === true && (entry as { enabled?: boolean } | undefined)?.enabled !== false)
+      const enableDev = split && entry?.enabled !== false && (ownedDev ? existingDev?.enabled !== false : migrate && deps.keepDev === true)
       if ((entry !== undefined && !isOurs(entry, paths.pluginDir)) || !(await skillIsOurs(paths)) || (enableDev && existingDev !== undefined && !ownedDev)) {
         throw new Error(pick('安装期间插件配置发生冲突，未改动', 'Plugin configuration conflicted during installation; left unchanged'))
       }
-      if (!split || enableDev) {
+      if ((!split && entry?.enabled !== false) || enableDev) {
         await cp(shippedSkill, skill.staging, { recursive: true })
         await writeFile(join(skill.staging, SKILL_STAMP), '', 'utf8')
       }
@@ -381,21 +392,34 @@ export async function installMinecraftPlugin(paths: MinecraftPluginPaths, deps: 
   }
 }
 
-export async function setMinecraftDevEnabled(paths: MinecraftPluginPaths, enabled: boolean): Promise<MinecraftPluginResult> {
+export function setMinecraftDevEnabled(paths: MinecraftPluginPaths, enabled: boolean): Promise<MinecraftPluginResult> {
+  return setMinecraftEnabled(paths, enabled, 'dev')
+}
+
+export async function setMinecraftEnabled(paths: MinecraftPluginPaths, enabled: boolean, scope: 'plugin' | 'dev' = 'plugin'): Promise<MinecraftPluginResult> {
   const target = join(paths.skillsDir, MINECRAFT_SKILL)
   const staging = `${target}.${randomBytes(6).toString('hex')}.new`
   const previous = `${staging}.old`
   let moved = false
   let copied = false
   try {
-    if (!existsSync(devScript(paths.pluginDir))) throw new Error(pick('这个插件版本不支持单独开启 Fabric 开发工具', 'This plugin version has no separate Fabric development entry'))
+    const split = existsSync(devScript(paths.pluginDir))
+    if (scope === 'dev' && !split) throw new Error(pick('这个插件版本不支持单独开启 Fabric 开发工具', 'This plugin version has no separate Fabric development entry'))
     const { path, document } = await readMcp(paths.agentDir)
     const servers = { ...document?.mcpServers }
-    const entry = servers[MINECRAFT_DEV_ID] as { env?: Record<string, unknown> } | undefined
-    if ((entry !== undefined && !isOurs(entry, paths.pluginDir, true)) || !(await skillIsOurs(paths))) {
+    const main = servers[MINECRAFT_PLUGIN_ID] as { enabled?: boolean } | undefined
+    if (!main || !isInstalledMinecraftService(MINECRAFT_PLUGIN_ID, main, paths.pluginDir) || (scope === 'dev' && main.enabled === false)) {
+      throw new Error(pick('请先安装并启用 Minecraft 插件', 'Install and enable the Minecraft plugin first'))
+    }
+    const entry = servers[MINECRAFT_DEV_ID] as { env?: Record<string, unknown>; enabled?: boolean; inkstoneResumeDev?: boolean } | undefined
+    const ownedDev = isOurs(entry, paths.pluginDir, true)
+    const wantsDev = scope === 'dev' ? enabled : ownedDev && (entry?.enabled !== false || entry.inkstoneResumeDev === true)
+    const useDev = split && wantsDev && (scope === 'dev' || enabled)
+    const useSkill = split ? useDev : enabled
+    if ((scope === 'dev' && entry !== undefined && !ownedDev) || !(await skillIsOurs(paths))) {
       throw new Error(pick('已有同名 Fabric 服务或技能，不是砚安装的，未修改', 'A Fabric service or skill with the same name is not owned by Inkstone; left unchanged'))
     }
-    if (enabled) {
+    if (useSkill) {
       const shipped = join(paths.pluginDir, 'skills', MINECRAFT_SKILL)
       if (!existsSync(join(shipped, 'SKILL.md'))) throw new Error(pick('插件缺少 Fabric 开发技能，请修复安装', 'Fabric development skill missing; repair the installation'))
       await mkdir(paths.skillsDir, { recursive: true })
@@ -403,11 +427,13 @@ export async function setMinecraftDevEnabled(paths: MinecraftPluginPaths, enable
       await writeFile(join(staging, SKILL_STAMP), '', 'utf8')
     }
     if (existsSync(target)) { await rename(target, previous); moved = true }
-    if (enabled) { await rename(staging, target); copied = true }
-    if (enabled || entry) {
-      servers[MINECRAFT_DEV_ID] = { ...entry, ...minecraftMcpServer(paths, true), env: { ...entry?.env, ELECTRON_RUN_AS_NODE: '1' }, enabled }
-      await writeMcp(path, { ...document, mcpServers: servers })
+    if (useSkill) { await rename(staging, target); copied = true }
+    if (scope === 'plugin') servers[MINECRAFT_PLUGIN_ID] = { ...main, enabled }
+    if (ownedDev || useDev) {
+      const dev = entry ?? minecraftMcpServer(paths, true)
+      servers[MINECRAFT_DEV_ID] = { ...dev, enabled: useDev, inkstoneResumeDev: wantsDev && !useDev || undefined }
     }
+    await writeMcp(path, { ...document, mcpServers: servers })
   } catch (error) {
     try {
       if (copied) await rename(target, staging)

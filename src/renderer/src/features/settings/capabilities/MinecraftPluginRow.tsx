@@ -15,7 +15,7 @@ function errorText(error: unknown): string {
 }
 
 function incomplete(status: MinecraftPluginStatus): boolean {
-  return !status.registered || ((!status.split || status.devEnabled === true) && !status.skill)
+  return !status.registered || (status.configured && (!status.split || status.devEnabled === true) && !status.skill)
 }
 
 function statusKey(status: MinecraftPluginStatus | null): MessageKey | null {
@@ -32,7 +32,7 @@ export function MinecraftPluginRow({ entry, copy }: { entry: PluginCatalogEntry;
   const t = useT()
   const confirm = useConfirm()
   const [status, setStatus] = useState<MinecraftPluginStatus | null>(lastMinecraftStatus)
-  const [busy, setBusy] = useState<'status' | 'install' | 'remove' | 'enable-dev' | 'disable-dev' | 'toggle' | ''>('status')
+  const [busy, setBusy] = useState<'status' | 'install' | 'remove' | 'enable-dev' | 'disable-dev' | 'enable' | 'disable' | ''>('status')
   const [note, setNote] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
   const alive = useRef(true)
 
@@ -63,14 +63,14 @@ export function MinecraftPluginRow({ entry, copy }: { entry: PluginCatalogEntry;
     }
   }, [load])
 
-  const run = async (kind: 'install' | 'remove' | 'enable-dev' | 'disable-dev', okKey: MessageKey, releaseKey?: string, keepDev?: boolean): Promise<void> => {
+  const run = async (kind: 'install' | 'remove' | 'enable-dev' | 'disable-dev' | 'enable' | 'disable', okKey: MessageKey, releaseKey?: string, keepDev?: boolean): Promise<void> => {
     setBusy(kind)
     setNote(null)
     try {
       const result: MinecraftPluginResult = await window.yan.packages.minecraft(kind, releaseKey, keepDev)
       if (!alive.current) return
       if (result.status) {
-        lastMinecraftStatus = kind === 'enable-dev' || kind === 'disable-dev' ? { ...status, ...result.status } : result.status
+        lastMinecraftStatus = kind !== 'install' && kind !== 'remove' ? { ...status, ...result.status } : result.status
         setStatus(lastMinecraftStatus)
       }
       if (result.ok) notifyMcpSettingsChanged()
@@ -110,29 +110,6 @@ export function MinecraftPluginRow({ entry, copy }: { entry: PluginCatalogEntry;
     })
   }
 
-  const setEnabled = async (enabled: boolean): Promise<void> => {
-    if (!status?.registered || busy) return
-    setBusy('toggle')
-    setNote(null)
-    try {
-      const snapshot = await window.yan.capabilities.mcpServices()
-      const service = snapshot.global.find((item) => item.name === 'inkstone-minecraft' && item.pluginManaged && !item.conflict)
-      if (!service) throw new Error(t('mcPlugin.serviceUnavailable'))
-      const result = await window.yan.capabilities.changeMcpService({ scope: 'global', context: snapshot.context, revision: snapshot.revision, key: service.key, action: enabled ? 'enable' : 'disable' })
-      if (!result.ok) throw new Error(result.error ?? t('pkg.failed'))
-      notifyMcpSettingsChanged()
-      if (alive.current) {
-        lastMinecraftStatus = { ...status, configured: enabled }
-        setStatus(lastMinecraftStatus)
-        setNote({ kind: 'ok', text: t('mcPlugin.switchSaved') })
-      }
-    } catch (error) {
-      if (alive.current) setNote({ kind: 'err', text: errorText(error) })
-    } finally {
-      if (alive.current) setBusy('')
-    }
-  }
-
   const label = statusKey(status)
   const installedVersion = status?.installedVersion
   const latestVersion = status?.latestVersion
@@ -147,7 +124,7 @@ export function MinecraftPluginRow({ entry, copy }: { entry: PluginCatalogEntry;
       name={status?.split ? t('mcPlugin.mapName') : copy.name ?? entry.name}
       href={entry.url}
       hrefTestId="caps-minecraft-source"
-      control={installed && status?.registered && !status.conflict ? <SettingsSwitch label={t('mcPlugin.enableGlobal')} checked={status.configured} disabled={!!busy} onChange={(enabled) => void setEnabled(enabled)} testId="caps-minecraft-toggle" /> : undefined}
+      control={installed && status?.registered && !status.conflict ? <SettingsSwitch label={t('mcPlugin.enableGlobal')} checked={status.configured} disabled={!!busy} onChange={(enabled) => void run(enabled ? 'enable' : 'disable', 'mcPlugin.switchSaved')} testId="caps-minecraft-toggle" /> : undefined}
       badge={label ? <StatusBadge tone={label === 'mcPlugin.statusReady' ? 'ok' : label === 'mcPlugin.statusConflict' ? 'fail' : 'neutral'}>{t(label)}</StatusBadge> : undefined}
       meta={[
         installedVersion ? t('mcPlugin.installedVersion', { version: installedVersion }) : null,
@@ -174,7 +151,7 @@ export function MinecraftPluginRow({ entry, copy }: { entry: PluginCatalogEntry;
         <div className="ms-0.5 flex flex-col gap-3 border-border border-s-2 ps-4">
           <SettingsSubLine
             label={t('mcPlugin.enableDev')}
-            control={<SettingsSwitch label={t('mcPlugin.enableDev')} checked={status.devEnabled === true} disabled={!!busy || status.devConflict} onChange={(enabled) => void run(enabled ? 'enable-dev' : 'disable-dev', 'mcPlugin.switchSaved')} testId="caps-minecraft-dev-toggle" />}
+            control={<SettingsSwitch label={t('mcPlugin.enableDev')} checked={status.devEnabled === true} disabled={!!busy || !status.configured || status.devConflict} onChange={(enabled) => void run(enabled ? 'enable-dev' : 'disable-dev', 'mcPlugin.switchSaved')} testId="caps-minecraft-dev-toggle" />}
           />
         </div>
       ) : null}

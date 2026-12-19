@@ -110,11 +110,16 @@ export async function listManagedSkills(paths: SkillManagerPaths = defaultPaths(
   return [...yan, ...pi]
 }
 
+function isPluginSkill(dir: string): boolean {
+  return basename(dir).toLowerCase() === 'inkstone-fabric-dev' && existsSync(join(dir, '.installed-by-inkstone'))
+}
+
 export function managedSkillDir(scope: SkillManageScope, dirName: string, paths: SkillManagerPaths = defaultPaths()): string | null {
   if (!isManagedSkillDirName(dirName)) return null
   const roots = scope === 'yan' ? [join(paths.yanRoot, 'skills')] : piSkillRoots(paths)
   for (const root of roots) {
     const dir = join(root, dirName)
+    if (scope === 'yan' && isPluginSkill(dir)) continue
     if (resolve(dir).startsWith(resolve(root) + sep) && existsSync(join(dir, 'SKILL.md'))) return dir
   }
   return null
@@ -124,7 +129,7 @@ export function managedSkillOf(location: string, paths: SkillManagerPaths = defa
   if (basename(location).toLowerCase() !== 'skill.md') return null
   const dir = dirname(location)
   const dirName = basename(dir)
-  if (samePath(dirname(dir), join(paths.yanRoot, 'skills'))) return { scope: 'yan', dirName }
+  if (samePath(dirname(dir), join(paths.yanRoot, 'skills'))) return isPluginSkill(dir) ? null : { scope: 'yan', dirName }
   if (piSkillRoots(paths).some((root) => samePath(dirname(dir), root))) return { scope: 'pi', dirName }
   return null
 }

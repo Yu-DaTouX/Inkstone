@@ -28,6 +28,13 @@ export default async function run({ box, cdp, sleep, check, shot }) {
   await until(() => cdp.evaluate(`!!document.querySelector('${toggle} input:not(:disabled):checked')`))
   check('打开 Fabric 后独立注册，并启用开发技能', (await names())[server].args.at(-1) === join(dir, 'mcp', 'dev-server.ts'))
   await shot('minecraft-dev-enabled')
+  const master = '[data-testid="caps-minecraft-toggle"] input'
+  await cdp.evaluate(`document.querySelector('${master}').click()`)
+  await until(() => cdp.evaluate(`!!document.querySelector('${toggle} input:disabled') && !!document.querySelector('${master}:not(:disabled):not(:checked)')`))
+  check('关闭总开关同时停用建图、开发和技能', (await names())['inkstone-minecraft'].enabled === false && (await names())[server].enabled === false && !(await skill()))
+  await cdp.evaluate(`document.querySelector('${master}').click()`)
+  await until(() => cdp.evaluate(`!!document.querySelector('${toggle} input:not(:disabled):checked')`))
+  check('重开总开关恢复之前选择的开发服务及技能', (await names())[server].enabled === true && await skill())
   await cdp.evaluate(`document.querySelector('${toggle} input').click()`)
   await until(async () => (await names())[server]?.enabled === false && !(await skill()))
   check('关闭 Fabric 不关闭建图', (await names())['inkstone-minecraft'].enabled !== false)

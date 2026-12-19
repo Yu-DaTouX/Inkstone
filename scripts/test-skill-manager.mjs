@@ -183,6 +183,12 @@ async function run() {
     result = await trashManagedSkill('yan', unicodeName, trash, paths)
     assert.equal(result.ok, true)
     assert.equal(trashed.at(-1), join(yanRoot, 'skills', unicodeName))
+    const fabric = join(yanRoot, 'skills', 'inkstone-fabric-dev')
+    await writeSkill(fabric, '# Fabric')
+    assert.equal(managedSkillDir('yan', 'inkstone-fabric-dev', paths), fabric)
+    await writeFile(join(fabric, '.installed-by-inkstone'), '')
+    assert.equal(managedSkillDir('yan', 'inkstone-fabric-dev', paths), null)
+    assert.equal(managedSkillOf(join(fabric, 'SKILL.md'), paths), null)
     assert.deepEqual(managedSkillOf(join(agentDir, 'skills', 'caf\u00e9', 'SKILL.md'), paths), { scope: 'pi', dirName: 'caf\u00e9' })
   })
 }

@@ -7,7 +7,7 @@ import { smokeInstalledPiPackage } from '../capabilities/pi-package-smoke'
 import { PI_AGENT_DIR, YAN_DIR } from '../paths'
 import { searchPiPackages, exportHermesPlugin, HERMES_PLUGIN_FILES, addCodegraphMcp, codegraphStatus, indexCodegraphProject } from '../plugin-market'
 import { loadPluginCatalog } from '../plugin-catalog'
-import { compareMinecraftVersions, installMinecraftPlugin, latestMinecraftPlugin, minecraftReleaseKey, minecraftPluginStatus, refreshMinecraftPlugin, removeMinecraftPlugin, setMinecraftDevEnabled, type FetchLike, type MinecraftPluginPaths } from '../minecraft-plugin'
+import { compareMinecraftVersions, installMinecraftPlugin, latestMinecraftPlugin, minecraftReleaseKey, minecraftPluginStatus, refreshMinecraftPlugin, removeMinecraftPlugin, setMinecraftDevEnabled, setMinecraftEnabled, type FetchLike, type MinecraftPluginPaths } from '../minecraft-plugin'
 import { ensureNodeLauncher, nodeLauncherPath } from '../yan-cli'
 import type { MinecraftPluginResult, MinecraftPluginStatus } from '../../shared/plugin-market'
 import { app, BrowserWindow, dialog, net } from 'electron'
@@ -168,8 +168,9 @@ export function registerPackagesIpc(ipc: IpcRegistrar, deps: PackagesIpcDeps): v
   handle('yan:packages:minecraft', async (action: unknown, expectedRelease: unknown, keepDev: unknown) => {
     const paths = await minecraftPaths()
     if (action === 'status') return checkMinecraftUpdate(await minecraftPluginStatus(paths))
-    if (action === 'remove' || action === 'enable-dev' || action === 'disable-dev') return queueMinecraft(() => {
+    if (action === 'remove' || action === 'enable' || action === 'disable' || action === 'enable-dev' || action === 'disable-dev') return queueMinecraft(() => {
       if (hasAnyBusy?.()) return Promise.resolve({ ok: false, error: pick('请等待当前任务结束再修改 Minecraft 插件', 'Wait for running tasks before changing the Minecraft plugin') })
+      if (action === 'enable' || action === 'disable') return setMinecraftEnabled(paths, action === 'enable')
       return action === 'remove' ? removeMinecraftPlugin(paths) : setMinecraftDevEnabled(paths, action === 'enable-dev')
     })
     if (action !== 'install' || typeof expectedRelease !== 'string' || expectedRelease.length > 120) {

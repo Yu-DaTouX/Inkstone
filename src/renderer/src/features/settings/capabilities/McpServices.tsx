@@ -167,7 +167,7 @@ export function McpServices() {
     } catch (cause) { if (view === viewKey()) setError(cause instanceof Error ? cause.message : text.failed) }
     finally { if (view === viewKey()) setBusy(false) }
   }
-  const services = snapshot ? scope === 'global' ? snapshot.global.filter((service) => !service.pluginManaged || service.conflict) : snapshot.projectServices : []
+  const services = snapshot ? (scope === 'global' ? snapshot.global : snapshot.projectServices).filter((service) => !service.pluginManaged || service.conflict || service.overridden) : []
   const session = useStore.getState().session
   const antigravitySession = useStore((s) => s.session?.model?.provider === ANTIGRAVITY_PROVIDER)
   const previewing = !!useStore.getState().peekedPath || !!useStore.getState().peekedSessionId
@@ -246,7 +246,7 @@ function McpServiceRow({ service, snapshot, scope, runtime, busy, onMutate, onCh
   }
   return <Entry testId="mcp-service" name={service.title}
     badge={scope === 'global' ? undefined : <StatusBadge tone="neutral">{service.scope === 'project' ? text.projectOnly : service.inherited ? text.inherited : text.allSessions}</StatusBadge>}
-    control={<SettingsSwitch label={`${service.title} · ${scope === 'global' ? text.allSessions : text.projectOnly}`} checked={service.enabled} disabled={locked} onChange={(value) => void onMutate(service, value ? 'enable' : 'disable')} testId="mcp-service-toggle" />}
+    control={service.pluginManaged ? undefined : <SettingsSwitch label={`${service.title} · ${scope === 'global' ? text.allSessions : text.projectOnly}`} checked={service.enabled} disabled={locked} onChange={(value) => void onMutate(service, value ? 'enable' : 'disable')} testId="mcp-service-toggle" />}
     meta={[owner, service.overridden ? service.enabled ? text.projectOn : text.projectOff : null, service.conflict ? text.conflict : status]}
     metaTitle={[owner, service.source, service.connection || service.transport].filter(Boolean).join(' · ')}
     actions={<>
