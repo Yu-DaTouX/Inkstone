@@ -81,6 +81,9 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const forkRpc = globalThis.__agCreated.at(-1)
     ok(forkRpc.options.readOnly === false && forkRpc.options.forkSessionId === 'parent-acp', '普通 fork 不是只读，从父会话 fork')
     ok(await forkRpc.approve({ title: '写文件', detail: 'a.ts' }, new AbortController().signal) === true && approvals.length === 1, '普通 fork 的审批照常交给用户')
+    forkRpc.emit('event', { type: 'context_usage', contextUsage: { tokens: 3000, contextWindow: 100000 } })
+    const live = first.get(forked.run.id)?.contextUsage
+    ok(live?.tokens === 3000 && live.contextWindow === 100000 && Math.round(live.percent) === 3, '运行中收到 Antigravity 上下文用量即更新子代理上下文', JSON.stringify(live))
     const childId = forkRpc.antigravitySessionId
     await settle(first, forked.run.id, forkRpc)
     ok(first.get(forked.run.id)?.status === 'done', 'fork 子代理跑完一轮')

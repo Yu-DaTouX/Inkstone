@@ -14,7 +14,7 @@ import type { SubagentRun } from '../../../../shared/ipc'
 import { SubagentStateIcon } from '../session/SubagentState'
 import { compactTaskPaths } from '../session/SubagentLine'
 import { openSubagentPane, rowLang, stopSubagentChecked, useTicker } from '../session/subagent-actions'
-import { turnModelLabel } from '../session/turn-model-label'
+import { useSubagentModelName } from '../session/subagent-model-name'
 import {
   isLiveTaskRow,
   isNearBottom,
@@ -154,7 +154,7 @@ const TaskRow = memo(
 
 function TaskRowView({ entry, text, onGone }: TaskRowProps): ReactElement {
   const [open, setOpen] = useState(false)
-  const models = useStore((s) => s.models)
+  const modelName = useSubagentModelName(entry.run.model) ?? ''
 
   const { run, row } = entry
   if (!entry.live) {
@@ -171,7 +171,6 @@ function TaskRowView({ entry, text, onGone }: TaskRowProps): ReactElement {
   }
   const label = compactTaskPaths(row.description || row.label)
   const time = row.durationMs === null ? '' : formatDuration(row.durationMs, { minSeconds: 1 })
-  const modelName = run.model ? turnModelLabel(run.model, models).label : ''
   const detail = entry.live ? [row.latestActivity, modelName].filter(Boolean).join(' · ') : row.summaryLine ?? modelName
   const output = subagentOutputText(run)
   const stop = async (): Promise<void> => {
