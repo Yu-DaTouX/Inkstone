@@ -320,9 +320,9 @@ const verifyImages = async (expected, openViewer = false) => evaluate(`(async ()
     const width = enlarged.naturalWidth
     const height = enlarged.naturalHeight
     if (!width || !height) throw new Error('Viewer image did not decode')
-    const close = enlarged.closest('.ui-dialog')?.querySelector('.ui-dialog__close')
-    if (!close) throw new Error('Viewer close button not found')
-    close.click()
+    const viewerBody = enlarged.closest('[data-testid="image-viewer"]')
+    if (!viewerBody) throw new Error('Viewer backdrop not found')
+    viewerBody.click()
     await wait(() => !document.querySelector('.imgv-image'), 'viewer close')
     await wait(() => !window.__memorySoakUrlTracker.active.has(viewerUrl), 'viewer URL release')
     if (!window.__memorySoakUrlTracker.active.has(thumbnailUrl)) throw new Error('Closing viewer revoked its thumbnail')
