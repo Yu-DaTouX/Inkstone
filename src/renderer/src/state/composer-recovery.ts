@@ -4,6 +4,7 @@ import type { SessionRuntimeMap } from './session-runtime'
 
 export interface ComposerSubmitIdentity {
   draftKey: string
+  taskId?: string
   sessionId?: string
   path?: string
   runId?: string
@@ -17,6 +18,7 @@ export interface ComposerRecoveryView {
   activeRunnerId?: string | null
   runners: {
     id: string
+    taskId?: string
     runId?: string
     sessionId?: string
     sessionFile?: string
@@ -61,6 +63,7 @@ export function composerSubmitIdentity(view: ComposerRecoveryView): ComposerSubm
     sessionId: sessionId || undefined,
     path: path || undefined,
     runId: runner?.runId ?? runner?.id,
+    ...(runner?.taskId ? { taskId: runner.taskId } : {}),
     generation: runner?.generation
   }
 }

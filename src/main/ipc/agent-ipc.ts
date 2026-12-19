@@ -154,7 +154,7 @@ export function registerAgentIpc(ipc: IpcRegistrar, deps: AgentIpcDeps): IpcHand
       }
       console.log(`[发送准备] ${JSON.stringify({ runnerId: id, elapsedMs: Math.max(0, Date.now() - preparationStartedAt), checkpointMs, checkpointSaved })}`)
       const undoComputerRequest = agent.noteUserMessage(text)
-      const result = await agent.send(text, images, mode, undefined, pin?.generation)
+      const result = await agent.send(text, images, mode, undefined, pin?.generation, expected?.taskId)
       if (!result.ok) undoComputerRequest()
       handedOff = result.ok
       if (result.ok) noteMessageSent(agent.getState()?.model)
@@ -170,7 +170,7 @@ export function registerAgentIpc(ipc: IpcRegistrar, deps: AgentIpcDeps): IpcHand
     const agent = runnerForExpected(expected)
     if (!agent) return { ok: false, error: pick('目标会话已不在或运行实例已更换，插话未发送', 'Target session is gone or its runtime changed; steer not sent') }
     const undoComputerRequest = agent.noteUserMessage(text)
-    const result = await agent.steer(text, undefined, expected.generation)
+    const result = await agent.steer(text, undefined, expected.generation, expected.taskId)
     if (!result.ok) undoComputerRequest()
     return result
   })
@@ -180,7 +180,7 @@ export function registerAgentIpc(ipc: IpcRegistrar, deps: AgentIpcDeps): IpcHand
     const agent = runnerForExpected(expected)
     if (!agent) return { ok: false, error: pick('目标会话已不在或运行实例已更换，追加未发送', 'Target session is gone or its runtime changed; follow-up not sent') }
     const undoComputerRequest = agent.noteUserMessage(text)
-    const result = await agent.followUp(text)
+    const result = await agent.followUp(text, undefined, expected.taskId)
     if (!result.ok) undoComputerRequest()
     return result
   })
@@ -199,7 +199,7 @@ export function registerAgentIpc(ipc: IpcRegistrar, deps: AgentIpcDeps): IpcHand
     if (!expected) return stopRunner(ac())
     const agent = runnerForExpected(expected)
     if (!agent) return { steering: [], followUp: [], error: pick('目标会话已不在或运行实例已更换，未停止', 'Target session is gone or its runtime changed; not stopped') }
-    return (await agent.abort(expected.generation))
+    return (await agent.abort(expected.generation, expected.taskId))
   })
 
   handle('yan:runBash', async (command: string, options?: { excludeFromContext?: boolean }, expectedInput?: unknown) => {

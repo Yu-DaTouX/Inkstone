@@ -77,9 +77,12 @@ export function expectedRuntimeFor(state: Store, id: ComposerSubmitIdentity): Ex
 export async function submitRuntimeFor(get: () => Store, id: ComposerSubmitIdentity): Promise<ExpectedRuntimeOwner | null | undefined> {
   const found = expectedRuntimeFor(get(), id)
   const saved = (!!id.sessionId && !id.sessionId.startsWith('pending:')) || !!id.path
-  if (found || !saved) return found
+  const pinned = (owner?: ExpectedRuntimeOwner) => id.taskId
+    ? owner ? { ...owner, taskId: id.taskId } : null
+    : owner
+  if (found || !saved) return pinned(found)
   await get().syncRunners()
-  return expectedRuntimeFor(get(), id) ?? (get().runners.length ? null : undefined)
+  return pinned(expectedRuntimeFor(get(), id)) ?? (id.taskId || get().runners.length ? null : undefined)
 }
 
 export async function sessionActionTarget(get: () => Store) {

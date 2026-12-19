@@ -147,7 +147,9 @@ export function createSendSlice({ set, get }: SliceContext): SendSlice {
           ? await earlySourceIds
           : await collectSourceIds(attachments, sessionId)
       if (guardView && !sameComposerView(get(), target)) return false
-      const expected = owner ? owner.expected : await submitRuntimeFor(get, target)
+      const expected = owner
+        ? { ...owner.expected, ...(target.taskId ? { taskId: target.taskId } : {}) }
+        : await submitRuntimeFor(get, target)
       if (guardView && !sameComposerView(get(), target)) return false
       if (sourceIds.length && sessionId && expected !== null) {
         set({ pendingSourceLinks: [...get().pendingSourceLinks, { sessionId, text: text.trim(), sourceIds }] })
@@ -313,6 +315,7 @@ export function createSendSlice({ set, get }: SliceContext): SendSlice {
     const stillHere = () => {
       const current = composerSubmitIdentity(get())
       return sameComposerView(get(), identity) &&
+        identity.taskId === current.taskId &&
         (!identity.runId || (identity.runId === current.runId && identity.generation === current.generation))
     }
     if (!stillHere()) return
