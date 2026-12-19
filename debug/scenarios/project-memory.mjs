@@ -130,6 +130,21 @@ export default async function run({ cdp, waitFor, check, box }) {
   await tap('memory-origin')
   await waitFor(`!!document.querySelector('.msg-located')`, 6000)
   check('跨项目打开来源会话并高亮原文', await ev(`document.querySelector('.msg-located').textContent.includes('不要运行全量测试')`))
+  const bounds = await ev(`(() => {
+    const row = document.querySelector('.v3-msg.user.msg-located')
+    const bubble = row.querySelector('.v3-bubble')
+    const toolbar = row.querySelector('.v3-user-actions')
+    const reply = document.querySelector('.v3-msg.assistant')
+    const style = getComputedStyle(bubble)
+    return {
+      flash: style.animationName,
+      inset: style.boxShadow.includes('inset'),
+      bounded: getComputedStyle(row).animationName === 'none' && getComputedStyle(toolbar).animationName === 'none',
+      gap: reply.getBoundingClientRect().top - bubble.getBoundingClientRect().bottom
+    }
+  })()`)
+  check('定位仅高亮气泡，内描边不侵入工具栏或下一条回复',
+    bounds.flash === 'v3-user-nav-flash' && bounds.inset && bounds.bounded && bounds.gap > 0, bounds)
   await cdp.shot('memory-jump')
   await ev(`window.__yanStore.getState().openSettings('memory')`)
   await waitFor(`${count} === 3`)
