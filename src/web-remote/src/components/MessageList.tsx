@@ -575,7 +575,7 @@ export function MessageList({
             </Btn>
           ) : null}
 
-          {messages.length === 0 ? <EmptyState title="开始新对话" text="问点什么，或在电脑上让 Agent 直接动手。" /> : null}
+          {!running && messages.length === 0 ? <EmptyState title="开始新对话" text="问点什么，或在电脑上让 Agent 直接动手。" /> : null}
 
           {messages.map((msg, i) => {
             if (msg.role === 'user') return <UserMessage key={msg.id} msg={msg} client={client} sessionId={sessionId} onOpenImage={onOpenImage} />

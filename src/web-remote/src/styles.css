@@ -194,6 +194,7 @@
 
 /* Main Column */
 .v3w-main {
+  container: chat / inline-size;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -388,6 +389,7 @@
    Right Workbench Panel (Resizable + 50% Half-Screen + Full)
    ========================================================= */
 .v3w-panel {
+  container: workbench / inline-size;
   flex: none;
   border-left: 1px solid var(--line);
   background: var(--side);
@@ -779,6 +781,52 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .v3w-panel.slide { animation: none; }
+}
+
+@media (max-width: 400px) {
+  .v3w-panel:not(.slide) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  .v3w-panel-head { display: contents; }
+  .v3w-panel-dragbar { height: 44px; }
+  .v3w-panel-controls { grid-column: 2; padding-right: 6px; }
+  .v3w-panel-tabs {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    gap: 0;
+    padding: 0 6px 4px;
+    border-bottom: 1px solid var(--line);
+  }
+  .v3w-panel-tabs .v3w-tab { display: grid; place-items: center; flex: 1; min-height: 44px; padding: 0; }
+  .v3w-panel-body { grid-column: 1 / -1; min-height: 0; }
+}
+@container workbench (width < 460px) {
+  .v3w-panel-head { padding-inline: 4px; gap: 2px; }
+  .v3w-panel-controls, .v3w-panel-tabs { gap: 0; }
+  .v3w-panel-tabs { flex: 1; }
+  .v3w-panel-tabs .v3w-tab { display: grid; place-items: center; flex: 1; padding-inline: 0; }
+}
+@container workbench (width < 355px) {
+  .v3w-panel-head { height: auto; flex-direction: column-reverse; align-items: stretch; }
+  .v3w-panel-controls { justify-content: flex-end; }
+  .v3w-panel-tabs { flex: auto; }
+}
+@container chat (width < 470px) {
+  .rw-composer, .rw-stream { --col-pl: 12px; --col-pr: 12px; }
+  .v3w-head-crumb :is(.v3w-head-proj, .v3w-head-sep) { display: none; }
+  .v3w-head { gap: 2px; padding-inline: 6px; }
+  .v3w-head-left, .v3w-head-right { gap: 0; }
+}
+@container chat (width > 800px) {
+  .v3w-shell:not([data-rail]) .v3w-head { width: 100%; max-width: calc(var(--size-chat) + 24px); margin-inline: auto; }
+}
+@container (height < 210px) {
+  .rw-stream-host .rw-empty { padding-block: 8px; }
+}
+@container (height < 135px) {
+  .rw-stream-host .rw-empty { display: none; }
 }
 .rw-ask-list { scroll-padding-block: 10px 64px; padding-block-end: 0; }
 /* 让底栏以整张卡为定位范围，长说明和标题也能从按钮下方滚过。 */

@@ -77,7 +77,7 @@ const creaseX = (): number => {
   const segs = (window as unknown as { viewport?: { segments?: Array<{ width: number }> } }).viewport?.segments
   return segs && segs.length > 1 ? Math.round(segs[0].width) : Math.round(window.innerWidth / 2)
 }
-const MIN_CHAT_W = 360
+const MIN_CHAT_W = 424
 
 function consumeInitialPairing(): RelayPairing | null {
   if (typeof window === 'undefined') return null
@@ -152,8 +152,8 @@ export function App(): ReactElement {
   // 'seg'：浏览器报了上下两块屏；'manual'：用户手动打开的半折模式，按屏幕正中当折痕
   const halfFold: 'seg' | 'manual' | null = segTabletop ? 'seg' : manualHalfFold && halfFoldScreen(vw, vh, coarse) ? 'manual' : null
   const narrow = computeNarrow(vw, vh, bookPosture, halfFold !== null)
-  // 横屏触屏：顶栏按钮放进右侧竖栏，顶部不占高度；竖屏保留顶栏
-  const railMode = coarse && vw > vh
+  // 短横屏和悬停模式用竖栏节省高度，宽屏平板保留顶栏，避免挤压会话列
+  const railMode = coarse && vw > vh && (narrow || halfFold !== null)
   // 手机横屏：右栏改成从右侧滑出的抽屉，盖在消息上，消息区保持整屏高度（半折上下分屏时仍走底部）
   const panelSlide = narrow && vw > vh && halfFold === null
   // 手动半折开关只给触屏的大屏（折叠屏内屏、平板）；浏览器已经报了折痕时不需要
@@ -610,7 +610,7 @@ export function App(): ReactElement {
       setPanelSize('max')
       return
     }
-    // 中等宽度（折叠屏内屏、iPad 竖屏分屏）放不下侧栏、会话、右栏三列时，先收起侧栏，给会话留出至少 360
+    // 中等宽度（折叠屏内屏、iPad 竖屏分屏）放不下侧栏、会话、右栏三列时，先收起侧栏，给会话留出至少 MIN_CHAT_W
     if (!narrow && !bookPosture && sidebarOpen && vw - SIDE_MIN_W - PANEL_MIN_W < MIN_CHAT_W) setSidebarOpen(false)
   }
 
