@@ -1,3 +1,4 @@
+export { GeneralSettings } from './GeneralSettings'
 export { SessionSettings } from './SessionSettings'
 export { NotificationsSettings } from './NotificationsSettings'
 export { SecuritySettings, AllowRootsList } from './SecuritySettings'

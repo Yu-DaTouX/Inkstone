@@ -38,8 +38,7 @@ export function SessionSettings(): ReactElement {
   const patchSettings = useStore((s) => s.patchSettings)
 
   const archiveDays = effectiveAutoArchiveDays(settings)
-  const keepAwake = settings?.keepAwakeWhileWorking !== false
-  const keepAwakeBattery = settings?.keepAwakeOnBattery !== false
+  const subagentNotify = settings?.subagentNotify !== false
   const checkpoints = settings?.checkpointsEnabled !== false
   const loopAutoContinue = settings?.streamLoopAutoContinue !== false
   const quotaAutoResume = settings?.quotaAutoResume === true
@@ -127,31 +126,15 @@ export function SessionSettings(): ReactElement {
           }
         />
         <SettingsLine
-          settingId="session-keep-awake"
-          label={text.sessionKeepAwake}
-          description={text.sessionKeepAwakeDesc}
+          settingId="session-subagent-notify"
+          label={text.sessionSubagentNotify}
+          description={text.sessionSubagentNotifyDesc}
           control={
             <SettingsSwitch
-              label={text.sessionKeepAwake}
-              checked={keepAwake}
-              onChange={(on) => void patchSettings({ keepAwakeWhileWorking: on })}
-              testId="v3-session-keep-awake"
-            />
-          }
-          subOpen={keepAwake}
-          sub={
-            <SettingsSubLine
-              settingId="session-keep-awake-battery"
-              label={text.sessionKeepAwakeBattery}
-              control={
-                <SettingsSwitch
-                  label={text.sessionKeepAwakeBattery}
-                  checked={keepAwakeBattery}
-                  disabled={!keepAwake}
-                  onChange={(on) => void patchSettings({ keepAwakeOnBattery: on })}
-                  testId="v3-session-keep-awake-battery"
-                />
-              }
+              label={text.sessionSubagentNotify}
+              checked={subagentNotify}
+              onChange={(on) => void patchSettings({ subagentNotify: on })}
+              testId="v3-session-subagent-notify"
             />
           }
         />

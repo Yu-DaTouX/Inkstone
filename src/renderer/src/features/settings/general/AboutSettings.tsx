@@ -20,7 +20,6 @@ import {
 } from '../coss/kit'
 import { FrictionSetting } from '../../friction/FrictionSetting'
 import { TelemetrySetting } from '../../feedback/TelemetrySetting'
-import { LoginStartupSetting } from './LoginStartupSetting'
 
 const PHASE_TEXT: Record<AppUpdateStatus['phase'], keyof GeneralText> = {
   idle: 'aboutPhaseIdle',
@@ -242,7 +241,6 @@ export function AboutSettings({ onShowOnboarding }: AboutSettingsProps = {}): Re
             />
           }
         />
-        <LoginStartupSetting />
       </SettingsCard>
 
       <SettingsCard title={settingsCopy.groupAboutMore}>

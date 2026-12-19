@@ -46,6 +46,11 @@ ok(ids(search.matchSettings(SETTINGS_SEARCH_ENTRIES, '黑色主题', 'zh-CN', se
 ok(ids(search.matchSettings(SETTINGS_SEARCH_ENTRIES, 'turn off notifications', 'en-US', sectionLabel, 60)).includes('notifications-system'), '英文整句去掉停用词后能搜到')
 ok(ids(search.matchSettings(SETTINGS_SEARCH_ENTRIES, '主题', 'zh-CN', sectionLabel, 60))[0] === 'appearance-theme', '整词能搜到时不走拆词')
 ok(search.searchTerms('怎么把语言改成英文').terms.join() === '语言,英文', '停用词切开后得到要找的词')
+const sectionOf = (id) => SETTINGS_SEARCH_ENTRIES.find((entry) => entry.id === id)?.section
+ok(['appearance-language', 'appearance-send-key', 'appearance-time-format', 'login-startup', 'session-keep-awake'].every((id) => sectionOf(id) === 'general'), '语言、发送键、时间格式、开机自启、保持唤醒都在通用页')
+ok(['appearance-code-wrap', 'appearance-diff-whitespace', 'appearance-files-show-hidden'].every((id) => sectionOf(id) === 'codeview'), '换行、diff、隐藏文件都在代码查看页')
+ok(sectionOf('session-subagent-notify') === 'session', '子 Agent 通知在会话页')
+ok(ids(search.matchSettings(SETTINGS_SEARCH_ENTRIES, '开机', 'zh-CN', sectionLabel, 60))[0] === 'login-startup', '搜「开机」先给开机自启')
 
 ok(search.settingSelector('session-compact-at') === '[data-setting-id="session-compact-at"]', '选择器按 id 生成属性选择器')
 ok(search.settingSelector('a"b') === '[data-setting-id="ab"]', '引号被剔除，不破坏选择器')

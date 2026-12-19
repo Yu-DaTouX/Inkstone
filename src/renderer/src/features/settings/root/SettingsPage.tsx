@@ -14,7 +14,10 @@ import {
 import {
   BarChart3,
   Bell,
+  Bot,
   Clock,
+  Code2,
+  FileCode,
   Folder,
   GitBranch,
   Globe,
@@ -22,11 +25,14 @@ import {
   Info,
   KeyRound,
   Keyboard,
+  Link2,
   Moon,
   Plug,
   Puzzle,
   ScrollText,
+  Settings2,
   Shield,
+  SlidersHorizontal,
   Smartphone,
   Sparkles,
   Wrench
@@ -50,10 +56,12 @@ import { AppearanceSettings } from '../appearance/AppearanceSettings'
 import { ShortcutsSettings } from '../shortcuts/ShortcutsSettings'
 import { BrowserSettings } from '../browser/BrowserSettings'
 import { ProjectsSettings } from '../projects/ProjectsSettings'
-import { AboutSettings, DataSettings, DevicesSettings, NotificationsSettings, SecuritySettings, SessionSettings } from '../general'
+import { AboutSettings, DataSettings, DevicesSettings, GeneralSettings, NotificationsSettings, SecuritySettings, SessionSettings } from '../general'
+import { CodeViewSettings } from '../codeview/CodeViewSettings'
 import { useUiV3 } from '../../../state/ui-v3'
 import { settingsText, type SettingsText } from '../settings-text'
 import {
+  SETTINGS_GROUP_ICON,
   groupSettingsNav,
   resolveLegacyView,
   settingsNavEntries,
@@ -70,6 +78,7 @@ import {
   getSettingReveal,
   isSettingRevealPending,
   markSettingRevealHandled,
+  type SettingsRevealTarget,
   matchSettings,
   requestSettingReveal,
   settingSelector,
@@ -110,7 +119,13 @@ const SECTION_ICON: Record<SettingsIconId, ReactElement> = {
   puzzle: <Puzzle size={ICON_SIZE} aria-hidden />,
   'git-branch': <GitBranch size={ICON_SIZE} aria-hidden />,
   folder: <Folder size={ICON_SIZE} aria-hidden />,
-  globe: <Globe size={ICON_SIZE} aria-hidden />
+  globe: <Globe size={ICON_SIZE} aria-hidden />,
+  sliders: <SlidersHorizontal size={ICON_SIZE} aria-hidden />,
+  'file-code': <FileCode size={ICON_SIZE} aria-hidden />,
+  settings: <Settings2 size={ICON_SIZE} aria-hidden />,
+  bot: <Bot size={ICON_SIZE} aria-hidden />,
+  code: <Code2 size={ICON_SIZE} aria-hidden />,
+  link: <Link2 size={ICON_SIZE} aria-hidden />
 }
 
 const GROUP_LABEL: Partial<Record<SettingsNavGroupId, keyof SettingsText>> = {
@@ -126,6 +141,10 @@ const NAV_GROUPS = groupSettingsNav(NAV_ENTRIES)
 // 个人主页不在侧栏里，只在搜索结果中出现
 const USAGE_NAV: SettingsNavEntry = { key: 'usage', section: 'usage', group: 'maintenance', icon: 'chart' }
 const SUGGESTED_ENTRIES = ['appearance-theme', 'appearance-language', 'notifications-system'] as const
+// 设置项搬过页后，按旧页名发来的定位请求（openSettings('about') + 定位开机自启）照样落到新页
+const SETTING_HOME = new Map<string, SettingsSearchEntry>(SETTINGS_SEARCH_ENTRIES.map((entry) => [entry.id, entry]))
+// 窄窗按组切换时回到这组上次看的那页
+const lastEntryOfGroup = new Map<SettingsNavGroupId, string>()
 
 const REVEAL_FRAMES = 90
 const REVEAL_SETTLE_MS = 240
@@ -155,6 +174,13 @@ function revealAnchor(node: HTMLElement): { anchor: HTMLElement; folded: boolean
     if (!row.closest('[inert]')) anchor = row
   }
   return { anchor: anchor ?? node, folded: true }
+}
+
+function movedRevealHome(target: SettingsRevealTarget | null): SettingsSearchEntry | null {
+  if (!target || !isSettingRevealPending(target)) return null
+  const home = SETTING_HOME.get(target.id)
+  if (!home || home.section === 'usage' || (home.section === target.section && (home.tab ?? undefined) === target.tab)) return null
+  return home
 }
 
 function useRevealScroll(foldedHint: string): void {
@@ -256,7 +282,9 @@ const SettingsSectionContent = memo(function SettingsSectionContent({ section, c
   onShowOnboarding?: () => void
 }): ReactElement | null {
   switch (section) {
+    case 'general': return <GeneralSettings />
     case 'appearance': return <AppearanceSettings />
+    case 'codeview': return <CodeViewSettings />
     case 'session': return <SessionSettings />
     case 'notifications': return <NotificationsSettings />
     case 'models': return <SubmoduleHost component={ModelsSettings} props={{}} />
@@ -405,6 +433,15 @@ export function SettingsPage({ isOpen = true, onClose, onShowOnboarding }: Setti
     }
   }, [request])
 
+  const revealTarget = useSyncExternalStore(subscribeSettingReveal, getSettingReveal, getSettingReveal)
+  useEffect(() => {
+    const home = movedRevealHome(revealTarget)
+    if (!home) return
+    setSection(home.section)
+    if (home.tab) setCapsTab(home.tab as CapabilitiesTabId)
+    setLegacy(null)
+  }, [revealTarget, request])
+
   useEffect(() => {
     if (narrow) return
     const focusSearch = (): void => {
@@ -517,21 +554,51 @@ export function SettingsPage({ isOpen = true, onClose, onShowOnboarding }: Setti
     </SettingsNav>
   )
 
-  const narrowNav = useMemo(() => (
-    <SettingsTabBar label={text.navLabel}>
-      {NAV_ENTRIES.map((entry) => (
-        <SettingsTab
-          key={entry.key}
-          label={navLabel(entry)}
-          selected={isCurrent(entry)}
-          onPress={() => selectEntry(entry)}
-          data-testid={navTestId(entry)}
-        />
-      ))}
-    </SettingsTabBar>
-  ), [text, navLabel, isCurrent, selectEntry])
-
   const currentEntry = NAV_ENTRIES.find((entry) => isCurrent(entry))
+  const currentGroup: SettingsNavGroupId = currentEntry?.group ?? NAV_ENTRIES.find((entry) => entry.section === section)?.group ?? 'general'
+  useEffect(() => {
+    if (currentEntry) lastEntryOfGroup.set(currentEntry.group, currentEntry.key)
+  }, [currentEntry])
+
+  // 窄窗两级：先选组（图标），再在组内页签里选页；一组最多七页，不用横滚找
+  const narrowNav = useMemo(() => {
+    const pages = NAV_GROUPS.find((item) => item.group === currentGroup)?.entries ?? []
+    return (
+      <>
+        <SettingsTabBar label={text.navGroupsLabel} kind="groups">
+          {NAV_GROUPS.map(({ group, entries }) => {
+            const labelKey = GROUP_LABEL[group]
+            return (
+              <SettingsTab
+                key={group}
+                icon={SECTION_ICON[SETTINGS_GROUP_ICON[group]]}
+                label={labelKey ? text[labelKey] : group}
+                selected={!legacy && group === currentGroup}
+                onPress={() => {
+                  const remembered = lastEntryOfGroup.get(group)
+                  const entry = entries.find((item) => item.key === remembered) ?? entries[0]
+                  if (entry) selectEntry(entry)
+                }}
+                data-testid={`v3-settings-group-${group}`}
+              />
+            )
+          })}
+        </SettingsTabBar>
+        <SettingsTabBar key={currentGroup} label={text.navLabel}>
+          {pages.map((entry) => (
+            <SettingsTab
+              key={entry.key}
+              label={navLabel(entry)}
+              selected={isCurrent(entry)}
+              onPress={() => selectEntry(entry)}
+              data-testid={navTestId(entry)}
+            />
+          ))}
+        </SettingsTabBar>
+      </>
+    )
+  }, [text, navLabel, isCurrent, selectEntry, currentGroup, legacy])
+
   const pageTitle = currentEntry ? navLabel(currentEntry) : sectionLabel(section)
 
   return (

@@ -30,7 +30,6 @@ export function NotificationsSettings(): ReactElement {
   const text = generalText(lang)
   const labels = settingsText(lang)
   const sound = useStore((s) => s.settings?.sound) ?? DEFAULT_SOUND_SETTINGS
-  const subagentNotify = useStore((s) => s.settings?.subagentNotify !== false)
   const patchSettings = useStore((s) => s.patchSettings)
   const notify = useStore((s) => s.notify)
   const [draft, setDraft] = useState<number | null>(null)
@@ -195,19 +194,6 @@ export function NotificationsSettings(): ReactElement {
             />
           )
         })}
-        <SettingsLine
-          settingId="session-subagent-notify"
-          label={text.sessionSubagentNotify}
-          description={text.sessionSubagentNotifyDesc}
-          control={
-            <SettingsSwitch
-              label={text.sessionSubagentNotify}
-              checked={subagentNotify}
-              onChange={(on) => void patchSettings({ subagentNotify: on })}
-              testId="v3-session-subagent-notify"
-            />
-          }
-        />
       </SettingsCard>
     </section>
   )

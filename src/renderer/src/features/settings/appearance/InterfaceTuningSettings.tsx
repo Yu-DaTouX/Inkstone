@@ -21,8 +21,7 @@ import {
   type WindowGlass
 } from '../../../../../shared/appearance'
 import { useStore } from '../../../state/store'
-import { fileViewSettingsStore } from '../../preview/use-file-view-settings'
-import { SettingsCard, SettingsLine, SettingsSelect, SettingsSlider, SettingsSubLine, SettingsSwitch } from '../coss/kit'
+import { SettingsCard, SettingsLine, SettingsSelect, SettingsSlider, SettingsSubLine } from '../coss/kit'
 import { WindowGradientSettings } from './WindowGradientSettings'
 import { applyAppearanceV3 } from '../../../lib/appearance-v3'
 
@@ -39,10 +38,6 @@ interface TuningText {
   sessionBar: string
   contrast: string
   contrastDesc: string
-  wrap: string
-  wrapDesc: string
-  whitespace: string
-  whitespaceDesc: string
   panel: string
   panelDesc: string
   instant: string
@@ -63,10 +58,6 @@ const TEXT: Record<'zh-CN' | 'en-US', TuningText> = {
     sessionBar: '会话栏底色不透明度',
     contrast: '对比度',
     contrastDesc: '次要文字和边框。',
-    wrap: '代码自动换行',
-    wrapDesc: '每块可单独切换。',
-    whitespace: 'diff 忽略空白变更',
-    whitespaceDesc: '只动了空格缩进的行不算改动。',
     panel: '面板动画时长',
     panelDesc: '侧栏和会话栏开合。',
     instant: '立即',
@@ -85,10 +76,6 @@ const TEXT: Record<'zh-CN' | 'en-US', TuningText> = {
     sessionBar: 'Session bar backing',
     contrast: 'Contrast',
     contrastDesc: 'Secondary text and borders.',
-    wrap: 'Word wrap',
-    wrapDesc: 'Toggle per block.',
-    whitespace: 'Hide whitespace changes',
-    whitespaceDesc: 'Lines that only change spacing are hidden.',
     panel: 'Panel animations',
     panelDesc: 'Sidebar and session bar.',
     instant: 'Instant',
@@ -159,15 +146,9 @@ function SliderRow({ settingKey, label, description, min, max, step, fallback, f
 export function InterfaceTuningSettings(): ReactElement {
   const { lang } = useI18n()
   const text = TEXT[lang === 'en-US' ? 'en-US' : 'zh-CN']
-  const codeWrap = useStore((s) => s.settings?.codeWrap !== false)
-  const ignoreWhitespace = useStore((s) => s.settings?.diffIgnoreWhitespace === true)
   const patchSettings = useStore((s) => s.patchSettings)
   const windowGlass: WindowGlass = useStore((s) => s.settings?.windowGlass ?? WINDOW_GLASS_DEFAULT)
   const light = useStore((s) => s.settings?.theme === 'light')
-  const setWrap = (next: boolean): void => {
-    fileViewSettingsStore().set('wordWrap', next)
-    void patchSettings({ codeWrap: next ? undefined : false }).catch(reportSaveFailure)
-  }
   return (
     <SettingsCard title={text.group}>
       <SettingsLine
@@ -237,25 +218,6 @@ export function InterfaceTuningSettings(): ReactElement {
         fallback={CONTRAST_DEFAULT}
         format={(value) => `${value}%`}
         resetLabel={text.reset(text.contrast)}
-      />
-      <SettingsLine
-        settingId="appearance-code-wrap"
-        label={text.wrap}
-        description={text.wrapDesc}
-        control={<SettingsSwitch label={text.wrap} checked={codeWrap} onChange={setWrap} testId="v3-code-wrap-toggle" />}
-      />
-      <SettingsLine
-        settingId="appearance-diff-whitespace"
-        label={text.whitespace}
-        description={text.whitespaceDesc}
-        control={
-          <SettingsSwitch
-            label={text.whitespace}
-            checked={ignoreWhitespace}
-            onChange={(next) => void patchSettings({ diffIgnoreWhitespace: next }).catch(reportSaveFailure)}
-            testId="v3-diff-whitespace-toggle"
-          />
-        }
       />
       <SliderRow
         settingKey="panelMotionMs"
