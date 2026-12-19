@@ -11,11 +11,11 @@ export function registerWorkflowsIpc(ipc: IpcRegistrar, service: WorkflowService
     if (!runId || typeof index !== 'number' || !Number.isInteger(index) || index < 0) return null
     return service.modelCall(runId, index)
   })
-  handle('yan:workflows:model-calls', async (id: unknown) => {
+  handle('yan:workflows:modelCalls', async (id: unknown) => {
     const runId = normalizeWorkflowId(id)
     return runId ? service.modelCalls(runId) : []
   })
-  handle('yan:workflows:model-io', async (id: unknown, index: unknown) => {
+  handle('yan:workflows:modelIo', async (id: unknown, index: unknown) => {
     const runId = normalizeWorkflowId(id)
     if (!runId || typeof index !== 'number' || !Number.isInteger(index) || index < 0) return null
     return service.modelIo(runId, index)
