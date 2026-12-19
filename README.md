@@ -40,7 +40,7 @@
 - **在项目里做事**：选定文件夹后，用 `@` 引用文件、拖入图片或文档，`/` 调命令，`Ctrl+K` 搜会话与命令；回复结束后输入框会预测下一句，按 `Tab` 填入。
 - **边做边看成果**：改动、文件、PDF、办公文档、内置浏览器、终端和生成的 HTML 成果页都在右栏打开，支持分列与四周停靠。
 - **多任务并行**：多会话左右分屏；Git 项目支持在独立工作树中并行任务；复杂任务可派子 Agent 或工作流后台分工，运行中随时插话。
-- **装扩展、存模板**：缺技能、MCP 或插件（语音输入、ComfyUI 生图、Command Code 代理、桌宠、[Minecraft 模组开发](https://github.com/Yu-DaTouX/inkstone-minecraft-plugin)）可在对话里审查并安装；常用流程可存为办事模板复用。
+- **装插件、存技能**：缺技能、MCP 或插件（语音输入、ComfyUI 生图、Command Code 代理、桌宠、[Minecraft 模组开发](https://github.com/Yu-DaTouX/inkstone-minecraft-plugin)）可在对话里审查并安装；常用流程可存成自己的技能复用。
 - **手机与旁观**：iOS / Android 浏览器（PWA）经 X25519 + AES-256-GCM 端到端加密通道直连（Tailscale / Radmin）或经自配 WSS 中继连接后，可看进度、答问题、批操作并接收后台 Web Push 提醒；也可生成只读邀请让另一台砚旁观当前会话。
 
 ## 核心设计

@@ -25,8 +25,8 @@ function ExtensionSkipBanner(): ReactElement | null {
   const key = `${runnerId}\n${skip.mode}\n${skip.extensions.map((item) => item.path).join('\n')}`
   if (dismissedSkips.has(key)) return null
   const title = skip.extensions.length === 1
-    ? pick(`扩展「${skip.extensions[0].name}」坏了，这次先关掉了`, `The extension "${skip.extensions[0].name}" broke and is off for now`)
-    : pick('有扩展坏了，这次先关掉了', 'An extension broke and is off for now')
+    ? pick(`插件「${skip.extensions[0].name}」坏了，这次先关掉了`, `The plugin "${skip.extensions[0].name}" broke and is off for now`)
+    : pick('有插件坏了，这次先关掉了', 'A plugin broke and is off for now')
   return (
     <Notice
       tone="stall"
@@ -37,7 +37,7 @@ function ExtensionSkipBanner(): ReactElement | null {
       action={
         <div className="v3-extension-skip-actions">
           <Button size="sm" variant="secondary" data-testid="v3-extension-skip-manage" onPress={() => useStore.getState().openSettings('skills')}>
-            {pick('去扩展管理', 'Manage extensions')}
+            {pick('去插件管理', 'Manage plugins')}
           </Button>
           <Button size="sm" variant="ghost" aria-expanded={expanded} onPress={() => setExpanded((open) => !open)}>
             {expanded ? pick('收起', 'Hide details') : pick('详情', 'Details')}

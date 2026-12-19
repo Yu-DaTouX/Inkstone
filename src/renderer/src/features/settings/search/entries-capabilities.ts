@@ -13,9 +13,9 @@ export const CAPABILITIES_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     id: 'caps-extensions',
     section: 'capabilities',
     tab: 'skills',
-    zh: '已安装的扩展',
-    en: 'Installed extensions',
-    keywords: ['扩展', 'extension', 'pi 包', 'package', '更新扩展', '移除扩展', 'uninstall']
+    zh: '已装插件',
+    en: 'Installed plugins',
+    keywords: ['扩展', '插件', 'extension', 'plugin', 'pi 包', 'package', '更新扩展', '移除扩展', 'uninstall']
   },
   {
     id: 'caps-prompts',
@@ -175,8 +175,8 @@ export const CAPABILITIES_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     id: 'caps-market-pi',
     section: 'capabilities',
     tab: 'market',
-    zh: 'pi 插件',
-    en: 'pi plugins',
+    zh: '社区插件（pi）',
+    en: 'Community plugins (pi)',
     keywords: ['搜索插件', 'npm', 'pi.dev', '浏览目录', 'package search']
   },
   {
