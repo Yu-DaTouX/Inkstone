@@ -39,14 +39,17 @@ export function MemoryDetails({ item, text, disabled, sourceCwd, sessionTitle, c
   const [confirm, setConfirm] = useState(false)
   const [quotes, setQuotes] = useState<string[]>([])
   const [origin, setOrigin] = useState<MemoryOrigin | null>()
+  const [gone, setGone] = useState(false)
   const { id, version, kind } = item
+  const saved = kind === 'note' || kind === 'preference' || kind === 'correction'
   useEffect(() => {
     let cancelled = false
     void window.yan.projectMemory({ action: 'inspect', id, version }).then(
       result => {
         if (cancelled) return
         setQuotes(result.statements ?? [])
-        setOrigin(result.origin ?? null)
+        setGone(!!result.sourceMissing)
+        setOrigin(result.origin ?? (result.sourceMissing ? undefined : null))
       },
       () => { if (!cancelled) setOrigin(null) }
     )
@@ -60,6 +63,7 @@ export function MemoryDetails({ item, text, disabled, sourceCwd, sessionTitle, c
         {item.anchors.map(a => <Badge variant="outline" className="h-auto max-w-full whitespace-normal break-all" key={a}>{a}</Badge>)}
       </div>}
       {origin === null && <span role="alert" className="text-destructive text-xs">{text.evidenceError}</span>}
+      {gone && <span data-testid="memory-source-gone" className="text-muted-foreground text-xs">{text.sourceGone}</span>}
       {!!quotes.length && <div className="flex flex-col gap-1.5 border-border border-s-2 ps-3 text-xs">
         <span className="text-muted-foreground">{text.evidence}</span>
         {quotes.map((quote, index) => <blockquote key={index} className="m-0 select-text whitespace-pre-wrap break-words">{quote}</blockquote>)}
@@ -78,8 +82,14 @@ export function MemoryDetails({ item, text, disabled, sourceCwd, sessionTitle, c
         {confirm ? <>
           <span className="w-full text-muted-foreground text-xs">{text.forgetHint}</span>
           <Button size="sm" variant="outline" disabled={disabled} onClick={() => setConfirm(false)}>{text.cancel}</Button>
-        </> : kind === 'note' && <Button size="sm" variant="outline" data-testid="memory-lock" disabled={disabled}
-          onClick={() => void change({ action: 'edit', id, version, text: item.text, pinned: !item.pinned })}>{item.pinned ? text.unlock : text.lock}</Button>}
+        </> : saved && <>
+          <Button size="sm" variant="outline" data-testid="memory-lock" disabled={disabled}
+            onClick={() => void change({ action: 'edit', id, version, text: item.text, pinned: !item.pinned })}>{item.pinned ? text.unlock : text.lock}</Button>
+          <Button size="sm" variant="outline" data-testid="memory-scope" disabled={disabled}
+            onClick={() => void change({ action: 'edit', id, version, text: item.text, pinned: item.pinned, scope: item.scope === 'global' ? 'project' : 'global' })}>
+            {item.scope === 'global' ? text.makeProject : text.makeGlobal}
+          </Button>
+        </>}
         <Button size="sm" variant="destructive-outline" data-testid={confirm ? 'memory-confirm' : 'memory-forget'} disabled={disabled}
           onClick={() => confirm ? void change({ action: 'forget', id, version }) : setConfirm(true)}>{confirm ? text.confirm : text.forget}</Button>
       </div>
@@ -102,8 +112,8 @@ export function MemoryEditor({ item, text, disabled, onCancel, onSave }: ItemPro
   const anchors = keywords.split('\n').map(s => s.trim()).filter(Boolean)
   const invalid = anchors.length > 8 || anchors.some(a => a.length > 96)
   const unchanged = title.trim() === item.title && body.trim() === item.text && anchors.join('\n') === item.anchors.join('\n')
-  const max = item.kind === 'checkpoint' ? 6000 : 2000
-  const note = item.kind === 'note'
+  const max = item.kind === 'checkpoint' ? 6000 : item.kind === 'note' || item.kind === 'episode' ? 2000 : 400
+  const note = item.kind === 'note' || item.kind === 'preference' || item.kind === 'correction'
   return (
     <div ref={editor} data-testid="memory-editor" className="ms-6 mt-3 flex min-w-0 flex-col gap-3 text-foreground text-sm">
       <label className="flex flex-col gap-1.5" data-testid="memory-title">

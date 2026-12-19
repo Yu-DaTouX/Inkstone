@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, rm, readdir, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:http'
@@ -37,12 +37,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       b.onResolve({filter:/^electron$/},()=>({path:'electron',namespace:'fixture'}))
       b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:`export const app={getLocale:()=> 'zh-CN',getPath:()=> ${JSON.stringify(dir)}};export class BrowserWindow{};export const session={};export const net={fetch:globalThis.fetch};export const shell={};export const safeStorage={isEncryptionAvailable:()=>false};`,loader:'js'}))
     }}]})
-    let clock=Date.now()
-    const prompts=[]
-    const memory = new ProjectMemory({root:join(data,'memory'),sessions,now:()=>clock,resolveProject:async cwd=>cwd===dir?'A':undefined,summarize:async(_m,prompt)=>{
-      prompts.push(prompt)
-      return JSON.stringify({title:'Fixture task',text:'Reviewed'})
-    }})
+    const memory = new ProjectMemory({root:join(data,'memory'),sessions,resolveProject:async cwd=>cwd===dir?'A':undefined})
     const events = []
     const fixture = {sessionId:'runner-A',projectId:'A',opsDir:join(data,'ops'),binDir:join(data,'bin'),artifactDir:join(data,'artifacts'),devResourcesDir:resolve('resources')}
     agent = new AgentController({cwd:dir,piBin:join(selectedPiRuntime(resolve('resources/pi-runtime')),'dist/bundle/cli.js'),capability:fixture,
@@ -63,26 +58,32 @@ await runSuite(import.meta.url, async (ok, compile) => {
       } finally {clearTimeout(timer)}
     }
     const exposed=body=>body.tools?.some(t=>t.function?.name==='memory')
+    const SECTION='<inkstone_memory>\nSaved from'
+    const system=body=>body.messages.filter(m=>m.role==='system'||m.role==='developer').map(m=>typeof m.content==='string'?m.content:JSON.stringify(m.content)).join('\n')
     await turn('Baseline')
-    ok(!exposed(requests[0]),'未启用时不发记忆工具定义')
-    await memory.manage({action:'configure',enabled:true,model:'fixture/one'})
-    await turn('Record pref',{action:'write',title:'编译方式',text:'Only use narrow builds',anchors:['scoped build']})
-    ok(exposed(requests[1]),'开启后下一轮出现工具',JSON.stringify(events).slice(-500))
+    ok(!exposed(requests[0]) && !system(requests[0]).includes('long-term memory'),'未启用时不发记忆工具和指引')
+    await memory.manage({action:'configure',enabled:true})
+    await turn('以后都用中文回复',{action:'write',kind:'preference',scope:'global',title:'回复语言',text:'回复一律使用中文'})
+    ok(exposed(requests[1]) && system(requests[1]).includes("Keep the user's long-term memory current"),'开启后下一轮出现工具和自动记忆指引',JSON.stringify(events).slice(-500))
     const view=await memory.manage()
-    ok(view.items[0]?.text==='Only use narrow builds','工具经鉴权写入真实项目笔记',JSON.stringify(requests.at(-1)?.messages.at(-1)).slice(-380))
-    const id=view.items[0].id
-    const origin=(await memory.manage({action:'inspect',id,version:1})).origin
-    ok(origin.entryId && origin.excerpt==='Record pref','真实 pi 写入的笔记可追溯至对应用户原文',JSON.stringify(origin))
+    const saved=view.items[0]
+    ok(saved?.text==='回复一律使用中文' && saved.kind==='preference' && saved.scope==='global','模型按语义经鉴权写入偏好',JSON.stringify(requests.at(-1)?.messages.at(-1)).slice(-380))
+    const origin=(await memory.manage({action:'inspect',id:saved.id,version:1})).origin
+    const files=(await readdir(sessions,{recursive:true})).filter(f=>f.endsWith('.jsonl'))
+    const lines=(await Promise.all(files.map(f=>readFile(join(sessions,f),'utf8')))).join('\n').split('\n').filter(Boolean).map(l=>JSON.parse(l))
+    const stored=lines.find(l=>l.message?.role==='toolResult' && l.message.toolName==='memory')
+    ok(stored?.message.details?.action==='write','会话文件保留记忆写入的 action，压缩摘要据此放行',JSON.stringify(stored?.message).slice(0,300))
+    ok(origin.entryId && origin.excerpt==='以后都用中文回复','真实 pi 写入的偏好可追溯至对应用户原文',JSON.stringify(origin))
+    const before=system(requests.at(-1))
+    await turn('Same chat again')
+    ok(system(requests.at(-1))===before && !before.includes(SECTION),'同一会话内系统提示保持不变，不因新记忆中途改写')
     const next=await agent.newSession()
     ok(next.ok,'切换会话',next.error)
-    await turn('How to compile?',{action:'read',id})
-    ok(JSON.stringify(requests.at(-1).messages.at(-1)).includes('Only use narrow builds'),'另一会话通过记忆工具读回')
-    await turn('Summarize the new request')
-    const until=Date.now()+4000
-    while((await memory.manage()).pending < 2 && Date.now()<until) await new Promise(resolve=>setTimeout(resolve,20))
-    clock+=50*60_000
-    await memory.tick(); await memory.tick()
-    ok(prompts.length===1 && prompts[0].includes('Summarize the new request') && !prompts[0].includes('Only use narrow builds') && !prompts[0].includes('Baseline'),'真实回合落定入队且不回流召回内容和启用前对话',JSON.stringify({count:prompts.length,pending:(await memory.manage()).pending}))
+    await turn('How should you reply?')
+    const fresh=system(requests.at(-1))
+    ok(fresh.includes(SECTION) && fresh.includes('回复一律使用中文') && fresh.includes('Preferences:'),'新会话系统提示自动带上偏好',fresh.slice(-600))
+    await turn('Read it',{action:'read',id:saved.id})
+    ok(JSON.stringify(requests.at(-1).messages.at(-1)).includes('回复一律使用中文') && system(requests.at(-1))===fresh,'另一会话通过记忆工具读回，系统提示不变')
     ok((await agent.newSession()).ok,'新建独立会话测试真实压缩事件')
     await turn('First clean conversation. '.repeat(300))
     await turn('Second clean conversation. '.repeat(200))
@@ -92,9 +93,9 @@ await runSuite(import.meta.url, async (ok, compile) => {
     while(!(await memory.manage()).items.some(i=>i.kind==='checkpoint') && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,20))
     const checkpoint=(await memory.manage()).items.find(i=>i.kind==='checkpoint')
     ok(!!checkpoint && !checkpoint.text.includes('<user-messages>'),'真实压缩事件记录可复用正文、不落入附录',JSON.stringify(events).slice(-350))
-    await memory.manage({action:'configure',enabled:false,model:''})
+    await memory.manage({action:'configure',enabled:false})
     await turn('Disabled')
-    ok(!exposed(requests.at(-1)),'关闭后不再提供工具')
+    ok(!exposed(requests.at(-1)) && !system(requests.at(-1)).includes(SECTION),'关闭后不再提供工具和常驻记忆')
   } finally {
     await agent?.stop()
     server.closeAllConnections(); server.close()

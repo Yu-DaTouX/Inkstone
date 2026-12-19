@@ -48,7 +48,7 @@ ok(
 )
 const uniqueIds = new Set()
 ok(ids(search.matchSettings(SETTINGS_SEARCH_ENTRIES, '编辑记忆', 'zh-CN', sectionLabel)).includes('memory-library'), '设置搜索可直接定位记忆列表')
-ok(ids(search.matchSettings(SETTINGS_SEARCH_ENTRIES, 'idle summaries', 'en-US', sectionLabel)).includes('memory-sharing'), '英文设置搜索可定位空闲摘要')
+ok(ids(search.matchSettings(SETTINGS_SEARCH_ENTRIES, 'preferences', 'en-US', sectionLabel)).includes('memory-sharing'), '英文设置搜索可定位记忆偏好')
 let duplicated = null
 for (const entry of SETTINGS_SEARCH_ENTRIES) {
   if (uniqueIds.has(entry.id)) duplicated = entry.id

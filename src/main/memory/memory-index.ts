@@ -20,6 +20,21 @@ function normalize(text: string): string {
   return text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
 }
 
+function grams(text: string): Set<string> {
+  const parts = normalize(text).match(/[\p{Script=Han}]+|[\p{L}\p{N}_./-]+/gu) ?? []
+  return new Set(parts.flatMap(p => /\p{Script=Han}/u.test(p) && p.length > 1 ? Array.from({ length: p.length - 1 }, (_, i) => p.slice(i, i + 2)) : [p]))
+}
+
+/** Catches the same lesson saved twice in slightly different words; distinct rules on one topic stay apart. */
+export function similarText(a: string, b: string): boolean {
+  const x = grams(a)
+  const y = grams(b)
+  if (!x.size || !y.size) return false
+  let shared = 0
+  for (const g of x) if (y.has(g)) shared++
+  return shared / (x.size + y.size - shared) >= 0.6
+}
+
 function tokens(text: string): string[] {
   const parts = text.match(/[\p{Script=Han}]+|[\p{L}\p{N}_./-]+/gu) ?? []
   return [...new Set(parts.flatMap(p => /\p{Script=Han}/u.test(p) && p.length > 2
@@ -27,7 +42,8 @@ function tokens(text: string): string[] {
 }
 
 // A directory without a query lets a different model choose by meaning rather than guessing the original words.
-export function searchMemory(items: (MemoryItem & { sourceProject?: string; sameWorkspace?: boolean })[], query: string, page = 0) {
+export function searchMemory(items: (MemoryItem & { sourceProject?: string; sameWorkspace?: boolean })[], query: string, requested?: unknown) {
+  const page = typeof requested === 'number' && Number.isSafeInteger(requested) && requested > 0 ? requested : 0
   const q = normalize(query.slice(0, 240))
   const terms = tokens(q)
   const docs = items.map(item => ({ item, name: normalize(item.title), keys: item.anchors.map(normalize), body: normalize(item.text) }))
@@ -45,9 +61,9 @@ export function searchMemory(items: (MemoryItem & { sourceProject?: string; same
     return { item, score }
   }).filter(h => !q || h.score > 0).sort((a, b) => b.score - a.score || Number(b.item.pinned) - Number(a.item.pinned) || b.item.updatedAt - a.item.updatedAt)
   const size = q ? 6 : 16
-  const offset = Number.isSafeInteger(page) && page > 0 ? page * size : 0
-  const card = ({ id, version, kind, title, anchors, updatedAt, pinned, sourceProject, sameWorkspace }: typeof items[number]) =>
-    ({ id, version, kind, title, anchors: anchors.slice(0, 4), updatedAt, pinned, sourceProject, sameWorkspace })
+  const offset = page * size
+  const card = ({ id, version, kind, title, anchors, updatedAt, pinned, scope, sourceProject, sameWorkspace }: typeof items[number]) =>
+    ({ id, version, kind, title, anchors: anchors.slice(0, 4), updatedAt, pinned, scope, sourceProject, sameWorkspace })
   const fallback = q && !hits.length && !offset && items.length ? {
     hint: 'No literal match. This is a topic directory, NOT matches. Select by meaning, read to verify, or return no answer. For more, search without query and page forward.',
     directory: [...items].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt).slice(0, 16).map(card)

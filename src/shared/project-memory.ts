@@ -1,7 +1,10 @@
+export type MemoryKind = 'note' | 'preference' | 'correction' | 'checkpoint' | 'episode'
+export type MemoryScope = 'global' | 'project'
+
 export interface MemoryItem {
   id: string
   version: number
-  kind: 'note' | 'checkpoint' | 'episode'
+  kind: MemoryKind
   title: string
   text: string
   anchors: string[]
@@ -9,6 +12,7 @@ export interface MemoryItem {
   sessionId: string
   entryId: string | null
   pinned: boolean
+  scope: MemoryScope
   model?: string
 }
 
@@ -21,18 +25,18 @@ export interface MemoryOrigin {
 
 export interface ProjectMemoryView {
   enabled: boolean
-  model: string
-  items: (MemoryItem & { sourceCwd: string; sourceProjectId?: string })[]
+  items: (MemoryItem & { sourceCwd: string; sourceProjectId?: string; resident: boolean })[]
+  /** What a chat outside any project starts with; project items are added only inside their project. */
+  profile: string
   origin?: MemoryOrigin
+  sourceMissing?: boolean
   pending: number
-  failed: number
-  callsToday: number
   readOnly: boolean
   statements?: string[]
 }
 
 export type ProjectMemoryAction =
-  | { action: 'configure'; enabled: boolean; model: string }
+  | { action: 'configure'; enabled: boolean }
   | { action: 'forget'; id: string; version: number }
   | { action: 'inspect'; id: string; version: number }
-  | { action: 'edit'; id: string; version: number; title?: string; text: string; anchors?: string[]; pinned: boolean }
+  | { action: 'edit'; id: string; version: number; title?: string; text: string; anchors?: string[]; pinned: boolean; scope?: MemoryScope }

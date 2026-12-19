@@ -12,7 +12,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const sessions = join(base, 'sessions')
   const root = join(base, 'memory')
   const path = id => join(root, createHash('sha256').update(id).digest('hex') + '.json')
-  const opts = { root, sessions, resolveProject: async () => undefined, summarize: async () => { throw Error('Must not infer') } }
+  const opts = { root, sessions, resolveProject: async () => undefined }
   try {
     await mkdir(root); await mkdir(sessions)
     for (const project of ['A', 'B']) {
@@ -34,10 +34,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
     }
     const readonly = new ProjectMemory({ ...opts, readonly: true })
     const preview = await readonly.manage()
-    ok(preview.items.length === 6 && !preview.enabled && !preview.model && (await readdir(root)).length === 2, '只读预览合并所有旧记录，不回写或沿用项目级付费授权')
+    ok(preview.items.length === 6 && !preview.enabled && (await readdir(root)).length === 2, '只读预览合并所有旧记录，不回写或沿用项目级开关')
     const memory = new ProjectMemory(opts)
-    const view = await memory.manage({action:'configure', enabled:true, model:''})
-    ok(view.callsToday === 4 && !view.pending && !view.model && view.items.length === 6, '共享全部笔记和摘要，汇总当日用量，不重放旧队列')
+    const view = await memory.manage({action:'configure', enabled:true})
+    ok(!view.pending && view.items.length === 6 && view.items.every(i => i.scope === 'project'), '共享全部笔记和摘要，旧条目默认仅限来源项目，不重放旧队列')
     const inspect = await memory.manage({action:'inspect', id:'Bnote', version:1})
     ok(inspect.origin.entryId === 'u1' && inspect.origin.excerpt === 'B 对应的原文' && inspect.items.find(i=>i.id==='Bnote').sourceProjectId === 'B', '迁移保留项目、会话与关联原文，不误选文件相邻旁支')
     const ctx = await memory.begin('C', 'C', join(sessions, 'C.jsonl'), null, () => true)
@@ -52,8 +52,9 @@ await runSuite(import.meta.url, async (ok, compile) => {
     }
     await memory.manage({action:'forget', id:'Bnote', version:1})
     const reopened = new ProjectMemory(opts)
-    ok((await reopened.manage()).items.every(i=>i.sessionId==='session-A') && !(await readFile(path('B'),'utf8')).includes('Bnote'), '重启不重复导入已遗忘条目，未遗忘项目仍在')
-    await reopened.manage({action:'configure',enabled:false,model:''})
+    const left = (await reopened.manage()).items
+    ok(left.length === 5 && !left.some(i=>i.id==='Bnote') && !(await readFile(path('B'),'utf8')).includes('Bnote'), '重启不重复导入已遗忘条目，遗忘只删除这一条')
+    await reopened.manage({action:'configure',enabled:false})
     await assert.rejects(memory.use(ctx,{action:'search'},null),/scope/)
     ok(!(await reopened.begin('A','session-A',join(sessions,'session-A.jsonl'),null,()=>true)), '关闭全局开关后，任意来源会话和存量授权均不能调用')
   } finally { await rm(base,{recursive:true,force:true}) }

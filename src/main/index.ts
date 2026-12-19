@@ -988,11 +988,6 @@ const projectMemory = new ProjectMemory({
     if (exact) return exact.archived ? undefined : exact.id
     const record = await isolation.recordFor(cwd)
     return record ? projects.find(p => !p.archived && cwdKey(p.cwd) === cwdKey(record.mainCwd))?.id : undefined
-  },
-  summarize: async (model, prompt, signal) => {
-    const result = await callModel({ model, prompt, signal, timeoutMs: 90_000, maxOutputChars: 4096 }, await appModelRuntime())
-    if (result.model !== model) throw new Error('Unexpected summary model')
-    return result.text
   }
 })
 

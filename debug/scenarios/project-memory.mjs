@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { click, typeText } from '../lib/review-kit.mjs'
 
-export const meta = { description: '全局记忆、跨项目搜索与共享、来源核验和原文定位、编辑锁定及遗忘' }
+export const meta = { description: '全局记忆、新会话常驻预览、跨项目来源与原文定位、编辑锁定、范围切换及遗忘' }
 
 const hash = value => createHash('sha256').update(value).digest('hex')
 
@@ -26,8 +26,10 @@ async function seed(box, project, other) {
   const source = await session(other, 'demo-build', '单测范围讨论', quote)
   const copy = await session(project, 'demo-copy', '界面用语讨论', '按钮文案要简洁。')
   const base = { version: 1, sessionId: source.sessionId, entryId: 'u1', pinned: false, updatedAt: Date.now(), source }
+  const copied = { ...base, source: copy, sessionId: copy.sessionId, entryId: 'a1' }
   book.items = [
-    { ...base, source: copy, sessionId: copy.sessionId, entryId: 'a1', id: 'n', kind: 'note', title: '界面用语', text: '面向用户的操作按钮使用简短的动词。', anchors: ['文案', 'button-copy'] },
+    { ...copied, id: 'p', kind: 'preference', scope: 'global', title: '回复语言', text: '和用户沟通一律使用中文。', anchors: [] },
+    { ...copied, id: 'n', kind: 'note', scope: 'project', title: '界面用语', text: '面向用户的操作按钮使用简短的动词。', anchors: ['文案', 'button-copy'] },
     { ...base, id: 'e', kind: 'episode', title: '测试范围', text: '改动后按模块运行单测，全量检查需要单独确认。', anchors: ['test:unit'], model: 'fake/fake-model', refs: [{ id: 'u1', digest: hash('user: ' + quote) }] },
     { ...base, id: 'c', kind: 'checkpoint', title: '项目设置页改版', text: '已完成导航分组和项目选择器，下一步验证窄窗口下的布局。', anchors: [] }
   ]
@@ -53,7 +55,7 @@ export default async function run({ cdp, waitFor, check, box }) {
     await typeText(cdp, value)
   }
   const toggle = sel('project-memory-toggle')
-  const picker = sel('project-memory-model')
+  const resident = sel('memory-resident')
   const second = join(box.runDir, 'other-project')
   await mkdir(second, { recursive: true })
   await viewport(1220, 900)
@@ -75,13 +77,14 @@ export default async function run({ cdp, waitFor, check, box }) {
   await waitFor(`!!${q(toggle)} && !!${q(sel('memory-empty'))}`)
   check('跳转至独立记忆页，默认关闭', !(await inspect()).enabled && await ev(`!!${q(sel('v3-memory-settings'))}`))
   await tap('project-memory-toggle')
-  await waitFor(`!!${q(picker)}`)
+  await waitFor(`!!${q(resident)}`)
   const view = await inspect()
-  check('开启不隐式授权额外推理', view.enabled && !view.model && view.callsToday === 0 && !view.items.length)
+  check('开启后无摘要模型选项，常驻内容为空', view.enabled && !('model' in view) && view.profile === '' && !view.items.length && !await ev(`!!${q('[data-testid="project-memory-model"]')}`))
   await seed(box, project, other)
   await ev('window.__yanStore.getState().refreshSessions()')
   await tap('memory-refresh')
-  await waitFor(`${count} === 3`)
+  await waitFor(`${count} === 4`)
+  check('新会话常驻预览只含全局偏好，项目笔记在其项目内常驻', await ev(`${q(sel('memory-profile'))}.textContent.includes('一律使用中文') && !${q(sel('memory-profile'))}.textContent.includes('按钮') && !!${q(row('note') + ' ' + sel('memory-resident-tag'))} && !${q(row('checkpoint') + ' ' + sel('memory-resident-tag'))}`))
   check('无项目选择器，同一页显示两个来源项目', await ev(`!${q(sel('memory-project-picker'))} && ${q(row('episode'))}.textContent.includes('other-project') && !!${q(row('note') + ' ' + sel('memory-source'))}`))
   await cdp.shot('memory-overview')
   await fill(`${sel('memory-search')} input`, 'BUTTON-COPY')
@@ -107,7 +110,7 @@ export default async function run({ cdp, waitFor, check, box }) {
   await tap('memory-cancel')
   await tap('v3-settings-nav-session')
   await tap('v3-settings-nav-memory')
-  await waitFor(`${count} === 3`)
+  await waitFor(`${count} === 4`)
   check('侧栏重进仍显示更改', await ev(`${q(row('note'))}.textContent.includes('用语规范')`))
   await tap('memory-filter')
   await tap('memory-filter-episode')
@@ -147,14 +150,19 @@ export default async function run({ cdp, waitFor, check, box }) {
     bounds.flash === 'v3-user-nav-flash' && bounds.inset && bounds.bounded && bounds.gap > 0, bounds)
   await cdp.shot('memory-jump')
   await ev(`window.__yanStore.getState().openSettings('memory')`)
-  await waitFor(`${count} === 3`)
+  await waitFor(`${count} === 4`)
+  await tap('memory-expand', row('note'))
+  await tap('memory-scope', row('note'))
+  await waitFor(`${q(sel('memory-profile'))}.textContent.includes('用语规范')`)
+  check('笔记设为全局后进入项目外常驻预览', (await inspect()).items.find(i => i.id === 'n').scope === 'global')
+  await cdp.shot('memory-resident')
   await tap('project-memory-toggle')
-  await waitFor(`!${q(picker)}`)
-  check('关闭后仍可审阅已保存的记忆', !(await inspect()).enabled && await ev(`${count} === 3`))
+  await waitFor(`!${q(resident)}`)
+  check('关闭后隐藏常驻预览，仍可审阅已保存的记忆', !(await inspect()).enabled && await ev(`${count} === 4`))
   await tap('memory-expand', row('checkpoint'))
   await tap('memory-forget')
-  check('遗忘需要二次确认', (await inspect()).items.length === 3)
+  check('遗忘需要二次确认', (await inspect()).items.length === 4)
   await tap('memory-confirm')
-  await waitFor(`${count} === 1`)
-  check('遗忘移除同源摘要，保留其他来源的笔记', (await inspect()).items[0].kind === 'note')
+  await waitFor(`${count} === 3`)
+  check('遗忘只删除这一条，同源摘要与其他记忆保留', (await inspect()).items.map(i => i.id).sort().join() === 'e,n,p')
 }
