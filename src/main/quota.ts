@@ -8,7 +8,7 @@ import { resolveQuotaProviderSecret } from './quota-credentials'
 import { commandCodeWindows, type CommandCodeCredits } from './quota-commandcode'
 import { openCodeGoWindows } from './quota-opencode'
 import { hostImageCredentials } from './image-credentials'
-import { chatGptIdentity, claudeUsageWindows, codexUsageWindows, type CodexUsagePayload } from '../shared/account-quota'
+import { chatGptIdentity, claudeUsageWindows, codexUsageWindows, type CodexCredits, type CodexUsagePayload } from '../shared/account-quota'
 import { quotaSamples } from './quota-samples'
 import { claudeUsage } from './claude-usage'
 
@@ -98,6 +98,7 @@ export async function providerQuota(rawProvider: string, monthlyBudget?: number,
         currency: 'PERCENT',
         label: plan,
         windows,
+        ...(usage.credits ? { balance: { label: pick('工作空间额度', 'Workspace credits'), amount: usage.credits.amount, currency: usage.credits.unlimited ? 'UNLIMITED' : 'CREDITS' } } : {}),
         checkedAt
       }
     }
@@ -213,7 +214,7 @@ export async function providerQuotaWithFallback(rawProvider: string, monthlyBudg
   return { ...prior, error: undefined, staleError: fresh.error }
 }
 
-export async function fetchCodexUsage(accessToken: string, accountId: string): Promise<{ plan?: string; windows: QuotaWindow[]; limited: boolean }> {
+export async function fetchCodexUsage(accessToken: string, accountId: string): Promise<{ plan?: string; windows: QuotaWindow[]; limited: boolean; credits?: CodexCredits }> {
   const r = await http('https://chatgpt.com/backend-api/codex/usage', {
     headers: {
       Authorization: `Bearer ${accessToken}`,

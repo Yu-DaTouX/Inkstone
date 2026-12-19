@@ -1152,6 +1152,7 @@
   "quota.emptyAction": "去设置登录",
   "quota.price.peak": "峰价",
   "quota.resetDue": "已重置",
+  "quota.full": "已满",
   "quota.resetAtTip": "重置于 {time}",
   "quota.durDH": "{d}天{h}时",
   "quota.credit.count": "重置卡 ×{n}",

@@ -788,6 +788,7 @@ export interface ProviderQuota {
   error?: string
   staleError?: string
   windows?: QuotaWindow[]
+  balance?: { label: string; amount: number; currency: string }
   checkedAt: number
 }
 

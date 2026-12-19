@@ -167,6 +167,12 @@ export async function runAccountQuotaTests(ok) {
   ok(codex.windows[0].used === 38 && codex.windows[0].total === 100 && codex.windows[0].resetAt === 1_800_000_000_000, 'Codex：百分比口径、秒级重置时间转毫秒')
   ok(s.codexUsageWindows({ rate_limit: { limit_reached: true } }).limited, 'Codex：limit_reached 标成已达上限')
   ok(s.codexUsageWindows({ rate_limit: null }).windows.length === 0, 'Codex：没有 rate_limit 时没有窗口（调用方报错，不编数字）')
+  ok(codex.credits === undefined, 'Codex：没有 credits 字段时不显示工作空间额度')
+  const wc = s.codexUsageWindows({ rate_limit: null, credits: { has_credits: true, unlimited: false, balance: '4705' } }).credits
+  ok(wc?.amount === 4705 && wc.unlimited === false, 'Codex：工作空间额度从字符串 balance 解出')
+  ok(s.codexCredits({ credits: { has_credits: true, unlimited: true, balance: null } })?.unlimited === true, 'Codex：不限额度')
+  ok(s.codexCredits({ credits: { has_credits: false, balance: '0' } }) === undefined, 'Codex：has_credits 为假时不显示')
+  ok(s.codexCredits({ credits: { has_credits: true, balance: '' } }) === undefined, 'Codex：空 balance 不编数字')
 
   const claude = s.claudeUsageWindows({
     five_hour: { utilization: 12, resets_at: '2026-10-07T15:00:00+00:00' },

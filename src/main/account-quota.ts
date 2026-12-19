@@ -72,7 +72,10 @@ function yanCodexCard(t: CodexAccountTarget): Promise<AccountQuotaCard> {
       fetchCodexUsage(t.credential.access, t.credential.accountId),
       codexCredits(t.credential.access, t.credential.accountId)
     ])
-    return { plan: usage.plan ?? t.plan, windows: usage.windows, status: usage.limited ? 'limited' : 'ok', ...(resetCredits ? { resetCredits } : {}) }
+    const balance = usage.credits
+      ? { label: pick('工作空间额度', 'Workspace credits'), amount: usage.credits.amount, currency: usage.credits.unlimited ? 'UNLIMITED' : 'CREDITS' }
+      : undefined
+    return { plan: usage.plan ?? t.plan, windows: usage.windows, status: usage.limited ? 'limited' : 'ok', ...(balance ? { balance } : {}), ...(resetCredits ? { resetCredits } : {}) }
   })
 }
 

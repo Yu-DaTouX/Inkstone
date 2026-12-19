@@ -160,9 +160,28 @@ export interface CodexUsagePayload {
     primary_window?: CodexUsageWindow
     secondary_window?: CodexUsageWindow
   } | null
+  credits?: {
+    has_credits?: boolean
+    unlimited?: boolean
+    balance?: string | number | null
+  } | null
 }
 
-export function codexUsageWindows(payload: CodexUsagePayload): { plan?: string; windows: QuotaWindow[]; limited: boolean } {
+export interface CodexCredits {
+  unlimited: boolean
+  amount: number
+}
+
+// 与 Codex CLI 一致：has_credits 为假时不显示；balance 是字符串数字
+export function codexCredits(payload: CodexUsagePayload): CodexCredits | undefined {
+  const c = payload?.credits
+  if (!c || c.has_credits !== true) return undefined
+  if (c.unlimited === true) return { unlimited: true, amount: 0 }
+  const amount = c.balance === null || c.balance === undefined || c.balance === '' ? NaN : Number(c.balance)
+  return Number.isFinite(amount) ? { unlimited: false, amount } : undefined
+}
+
+export function codexUsageWindows(payload: CodexUsagePayload): { plan?: string; windows: QuotaWindow[]; limited: boolean; credits?: CodexCredits } {
   const rl = payload?.rate_limit
   const windows: QuotaWindow[] = []
   const add = (id: string, w?: CodexUsageWindow): void => {
@@ -186,7 +205,8 @@ export function codexUsageWindows(payload: CodexUsagePayload): { plan?: string; 
   return {
     plan: typeof payload?.plan_type === 'string' && payload.plan_type ? payload.plan_type : undefined,
     windows,
-    limited: !!rl && (rl.limit_reached === true || rl.allowed === false)
+    limited: !!rl && (rl.limit_reached === true || rl.allowed === false),
+    credits: codexCredits(payload)
   }
 }
 

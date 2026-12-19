@@ -1635,6 +1635,32 @@
     margin-top: 0;
   }
 
+  .wb-ov-qfull {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--s-2) var(--s-8);
+    min-width: 0;
+  }
+
+  .wb-ov-qfull-tag {
+    flex: none;
+    color: var(--fail-t);
+  }
+
+  .wb-ov-qfull[data-tone='stale'] :is(.wb-ov-qfull-tag, .wb-ov-qmini-num) {
+    color: var(--fg3);
+  }
+
+  .wb-ov-qfull-balance {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--s-8);
+    min-width: 0;
+  }
+
   .wb-ov-qbalance {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;

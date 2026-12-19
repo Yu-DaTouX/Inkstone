@@ -198,9 +198,10 @@ function liveQuotaModel(snapshot: ProviderQuota | null | undefined, t: TFunc, te
   if (!snapshot?.supported) return null
   const windows = snapshot.windows ?? []
   const balance =
-    !windows.length && typeof snapshot.remaining === 'number' && snapshot.currency && snapshot.currency !== 'PERCENT'
+    snapshot.balance ??
+    (!windows.length && typeof snapshot.remaining === 'number' && snapshot.currency && snapshot.currency !== 'PERCENT'
       ? { label: snapshot.label || text.balance, amount: snapshot.remaining, currency: snapshot.currency }
-      : undefined
+      : undefined)
   const problem = snapshot.error && !windows.length && !balance ? { tone: 'fail' as const, text: t('acct.failed', { msg: snapshot.error }) } : undefined
   if (!windows.length && !balance && !problem) return null
   return { windows, balance, checkedAt: snapshot.checkedAt, staleError: snapshot.staleError, problem }
@@ -610,17 +611,51 @@ function QuotaMini({ window, stale, now }: { window: QuotaWindow; stale: boolean
   )
 }
 
+function windowFull(window: QuotaWindow, now: number): boolean {
+  if (window.informational || windowAwaitingReset(window, now)) return false
+  return window.exceeded === true || (windowUsedPct(window) ?? 0) >= 100
+}
+
+// 已满的窗口折成一行：进度条只会是整条红，换成重置时间 + 此时实际在扣的余额
+function QuotaFull({ window, stale, now, plan, balance }: { window: QuotaWindow; stale: boolean; now: number; plan?: string; balance?: QuotaTileModel['balance'] }): ReactElement {
+  const t = useT()
+  const reset = quotaResetLine(t, window, now)
+  const amount = balance ? money(balance.amount, balance.currency) : null
+  const title = [window.label, reset.text, reset.tip, balance && amount ? `${balance.label} ${amount}` : ''].filter(Boolean).join('\n')
+  return (
+    <div className="wb-ov-qfull" data-tone={stale ? 'stale' : 'fail'} title={title} data-testid={`wb-ov-quota-win-${window.id}`}>
+      <span className="wb-ov-qmain-name">
+        <span className="wb-ov-qmain-label">{quotaWindowName(t, window)}</span>
+        <span className="wb-ov-qfull-tag">{t('quota.full')}</span>
+        {plan ? <Badge className="wb-ov-qmain-plan">{plan.charAt(0).toUpperCase() + plan.slice(1)}</Badge> : null}
+      </span>
+      {reset.text ? <span className="wb-ov-qmain-side">{reset.text}</span> : null}
+      {balance && amount ? (
+        <span className="wb-ov-qfull-balance" data-testid="wb-ov-quota-balance">
+          <span className="wb-ov-qmini-name">{balance.label}</span>
+          <span className="wb-ov-qmini-num">{amount}</span>
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
 function QuotaDetail({ model, now, mainId, rail }: { model: QuotaTileModel; now: number; mainId: string | null; rail: RailText }): ReactElement {
   const t = useT()
   const stale = quotaReadingStale(model.checkedAt, now, !!model.staleError)
   const hasData = model.windows.length > 0 || !!model.balance
-  const main = model.windows.find((window) => window.id === mainId) ?? model.windows[0] ?? null
-  const others = model.windows.filter((window) => window !== main)
+  const full = model.windows.filter((window) => windowFull(window, now))
+  const open = model.windows.filter((window) => !full.includes(window))
+  const main = open.find((window) => window.id === mainId) ?? open[0] ?? null
+  const others = open.filter((window) => window !== main)
   return (
     <div className="wb-ov-quota" data-testid="wb-ov-quota">
-      {main ? <QuotaMain window={main} stale={stale} now={now} plan={model.plan} rail={rail} /> : null}
+      {full.map((window, i) => (
+        <QuotaFull key={window.id} window={window} stale={stale} now={now} plan={i === 0 ? model.plan : undefined} balance={i === 0 ? model.balance : undefined} />
+      ))}
+      {main ? <QuotaMain window={main} stale={stale} now={now} plan={full.length ? undefined : model.plan} rail={rail} /> : null}
       {others.length ? <ul className="wb-ov-qminis">{others.map((window) => <QuotaMini key={window.id} window={window} stale={stale} now={now} />)}</ul> : null}
-      {model.balance ? (
+      {model.balance && !full.length ? (
         <div className="wb-ov-qbalance" data-tone={stale ? 'stale' : 'ok'} data-testid="wb-ov-quota-balance">
           <span className="wb-ov-qmini-name">{model.balance.label}</span>
           <span className="wb-ov-qmini-num">{money(model.balance.amount, model.balance.currency)}</span>

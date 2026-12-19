@@ -1152,6 +1152,7 @@
   "quota.emptyAction": "Sign in from settings",
   "quota.price.peak": "Peak",
   "quota.resetDue": "reset",
+  "quota.full": "full",
   "quota.resetAtTip": "Resets at {time}",
   "quota.durDH": "{d}d {h}h",
   "quota.credit.count": "Reset credits ×{n}",
