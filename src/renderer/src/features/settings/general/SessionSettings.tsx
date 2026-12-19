@@ -28,7 +28,7 @@ const TRANSLATE_TARGET_NAMES: Record<Exclude<TranslateTarget, 'auto'>, string> =
   ko: '한국어'
 }
 // 高级里的顶层设置数，折叠按钮旁显示
-const ADVANCED_COUNT = 15
+const ADVANCED_COUNT = 17
 
 export function SessionSettings(): ReactElement {
   const { lang } = useI18n()
@@ -98,8 +98,6 @@ export function SessionSettings(): ReactElement {
 
   return (
     <section className="flex min-w-0 flex-col gap-6" data-testid="v3-session-settings">
-      <ContextSettings piNative={piNative} lede={text.sessionContextLede} />
-
       <SettingsCard title={labels.groupSessionGeneral}>
         <UserAddressSetting />
         <SettingsLine
@@ -175,6 +173,8 @@ export function SessionSettings(): ReactElement {
       </SettingsCard>
 
       <SettingsFold label={labels.advanced} summary={labels.advancedCount.replace('{n}', String(ADVANCED_COUNT))} testId="v3-session-advanced">
+        <ContextSettings piNative={piNative} lede={text.sessionContextLede} />
+
         <SettingsCard title={labels.groupSessionConversation}>
           <TitleInstructionsSetting />
           <SettingsLine
