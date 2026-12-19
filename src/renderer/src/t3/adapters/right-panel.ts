@@ -21,6 +21,13 @@ export interface PanelMenuItem {
   onSelect: () => void
 }
 
+/** 右键的是面板里的一页（网页、终端）时，「关闭」「关闭其他」作用在这一页上 */
+export interface PanelPageMenu {
+  close: () => void
+  closeOthers: () => void
+  single: boolean
+}
+
 export interface PanelMenu {
   id: string
   anchor: HTMLElement | null
@@ -55,7 +62,7 @@ export interface RightPanelAdapterProps {
   onCloseAll: () => void
   onMove: (id: string, toIndex: number) => void
   onPick: (action: LauncherAction) => void
-  onContextMenu: (id: string, anchor: HTMLElement | null) => void
+  onContextMenu: (id: string, anchor: HTMLElement | null, page?: PanelPageMenu) => void
   onCloseMenu: () => void
   onCopyPath: (id: string) => void
   onReopenLast: () => void
@@ -166,7 +173,7 @@ export function useRightPanelAdapter(input: RightPanelAdapterInput): RightPanelA
   }, [overrides, texts, shortcutText])
 
   const onContextMenu = useCallback(
-    (id: string, anchor: HTMLElement | null) => {
+    (id: string, anchor: HTMLElement | null, page?: PanelPageMenu) => {
       const entry = currentPanelEntry()
       const groups = panelGroups(entry)
       const column = groups.findIndex((group) => group.surfaces.some((item) => item.id === id))
@@ -186,8 +193,8 @@ export function useRightPanelAdapter(input: RightPanelAdapterInput): RightPanelA
         ...(mode === 'inline' && canMoveSurfaceToDock(entry, id, 'left') ? [{ id: 'dock-left', label: text.toDockLeft, onSelect: () => panel.moveToDock(id, 'left') }] : []),
         ...(mode === 'inline' && canMoveSurfaceToDock(entry, id, 'bottom') ? [{ id: 'dock-bottom', label: text.toDockBottom, onSelect: () => panel.moveToDock(id, 'bottom') }] : []),
         ...(mode === 'inline' && docked ? [{ id: 'dock-right', label: text.toRightPanel, onSelect: () => panel.moveToRight(id) }] : []),
-        { id: 'close', label: text.close, onSelect: () => useRightPanel.getState().close(id) },
-        { id: 'close-others', label: text.closeOthers, disabled: surfaces.length <= 1, onSelect: () => useRightPanel.getState().closeOthers(id) },
+        { id: 'close', label: text.close, onSelect: page ? page.close : () => useRightPanel.getState().close(id) },
+        { id: 'close-others', label: text.closeOthers, disabled: page ? page.single : surfaces.length <= 1, onSelect: page ? page.closeOthers : () => useRightPanel.getState().closeOthers(id) },
         { id: 'close-right', label: text.closeRight, disabled: index >= surfaces.length - 1, onSelect: () => useRightPanel.getState().closeRight(id) },
         ...(mode === 'inline' && groups.length > 1 ? [{ id: 'close-column', label: text.closeColumn, onSelect: () => useRightPanel.getState().closeGroup(column) }] : []),
         { id: 'close-all', label: text.closeAll, danger: true, onSelect: () => useRightPanel.getState().closeAll() }

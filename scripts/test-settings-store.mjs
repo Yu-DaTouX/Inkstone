@@ -63,6 +63,11 @@ export async function runSettingsStoreTests(ok) {
   ok(loadedLegacy.density === 'comfortable' && loadedLegacy.sound.enabled === true && loadedLegacy.compressArchivedSessions === undefined, '新用户默认：宽松密度、提示音开、压缩已归档会话开')
   ok((await patchSettings({ compressArchivedSessions: false })).compressArchivedSessions === false && (await patchSettings({ compressArchivedSessions: true })).compressArchivedSessions === undefined, '压缩已归档会话：关闭会记住，重新打开回到默认')
   ok((await patchSettings({ sound: { enabled: false } })).sound.enabled === false && (await patchSettings({ sound: { volume: 0.7 } })).sound.enabled === false, '提示音：用户关闭后不会被默认值改回')
+  const popupPatched = await patchSettings({ sound: { popups: { question: false } } })
+  ok(popupPatched.sound.popups.question === false && popupPatched.sound.popups.done === true && popupPatched.sound.enabled === false, '弹窗开关逐项保存，不动提示音')
+  await writeFile(FILE, JSON.stringify({ cwd: temp, sound: { enabled: false, volume: 0.4, notifications: true, events: { done: true, question: true, error: false } } }))
+  const migrated = await (await import(pathToFileURL(outfile).href + '?sound-migrate')).getSettings()
+  ok(JSON.stringify(migrated.sound.popups) === JSON.stringify({ done: true, question: true, error: false }), '旧通知设置迁移：提问照旧弹，完成跟事件开关，关掉的出错保持关')
 
   const first = await patchSettings({ theme: 'light' })
   ok(first.theme === 'light', '正常写入返回新值')
@@ -83,6 +88,12 @@ export async function runSettingsStoreTests(ok) {
   await patchSettings({ quotaAutoResume: false })
   ok((await getSettings()).quotaAutoResume === undefined && !('quotaAutoResume' in JSON.parse(await readFile(FILE, 'utf8'))), '关闭自动续跑恢复默认值')
   ok(validateRendererSettingsPatch({ quotaAutoResume: true }).quotaAutoResume === true, '渲染补丁允许自动续跑开关')
+
+  ok((await getSettings()).closeAction === undefined, '关闭窗口时默认没选过（第一次点 × 会询问）')
+  ok(validateRendererSettingsPatch({ closeAction: 'quit' }).closeAction === 'quit', '渲染补丁允许关闭窗口时的选择')
+  ok((await patchSettings({ closeAction: 'quit' })).closeAction === 'quit' && JSON.parse(await readFile(FILE, 'utf8')).closeAction === 'quit', '选「退出」会落盘')
+  ok((await patchSettings({ closeAction: 'tray' })).closeAction === 'tray', '选「留在托盘」会落盘')
+  ok((await patchSettings({ closeAction: 'hide' })).closeAction === undefined, '无效的关闭选择回到未选')
 
   const prefs = { themeFollowSystem: true, timeFormat: 'h12', renderMath: false, diffIgnoreWhitespace: true, titleInstructions: '  用英文\u0007  ' }
   ok(Object.keys(validateRendererSettingsPatch(prefs)).length === 5, '渲染补丁允许跟随系统、时间格式、公式、空白与标题要求')

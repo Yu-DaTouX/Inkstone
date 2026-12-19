@@ -14,9 +14,11 @@ import { DesktopPetRow } from './DesktopPetRow'
 import { MinecraftPluginRow } from './MinecraftPluginRow'
 import { Done, Entry, Group, IconAction, MainAction, StatusBadge } from './rows'
 import { useConfirm } from './confirm'
-import { useInstalledPlugins } from '../../../state/installed-plugins'
+import { useInstalledPlugins, VOICE_PLUGIN } from '../../../state/installed-plugins'
+import { useVoiceSetup, VoiceQuickSetup } from './VoiceSection'
 import { useStore } from '../../../state/store'
 import { requestSettingReveal } from '../search/search-model'
+import { SettingsAlert } from '../coss/kit'
 import { CUSTOM_ROW_SETTING_PREFIX } from '../models/CustomEndpointSettings'
 
 type ProxyService = 'missing' | 'no-key' | 'ready'
@@ -31,6 +33,12 @@ function openProxyService(): void {
   requestSettingReveal({ section: 'models', id: CUSTOM_ROW_SETTING_PREFIX + COMMANDCODE_PROXY_PROVIDER })
 }
 
+// 语音插件装完还差模型：就地给出「下载推荐」，不用再去本机工具页找
+function VoiceAfterInstall(): ReactElement | null {
+  const voice = useVoiceSetup()
+  return <VoiceQuickSetup voice={voice} />
+}
+
 function BundledPluginRow({ entry }: { entry: PluginCatalogEntry }): ReactElement {
   const { t, lang } = useI18n()
   const confirm = useConfirm()
@@ -43,6 +51,7 @@ function BundledPluginRow({ entry }: { entry: PluginCatalogEntry }): ReactElemen
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [service, setService] = useState<ProxyService | null>(null)
+  const [justInstalled, setJustInstalled] = useState(false)
   const proxy = entry.id === COMMANDCODE_PROXY_PLUGIN
   useEffect(() => {
     let alive = true
@@ -59,6 +68,7 @@ function BundledPluginRow({ entry }: { entry: PluginCatalogEntry }): ReactElemen
     try {
       const result = await window.yan.plugins.action(entry.id, action)
       if (result.ok) setInstalled(result.installed === true)
+      setJustInstalled(action === 'install' && result.ok && result.installed === true && entry.id === VOICE_PLUGIN)
       setService(proxy && result.ok && result.installed ? await proxyService() : null)
       setNote(result.ok ? copy.target ?? '' : result.error ?? t('pkg.failed'))
     } catch (error) { setNote(String(error)) }
@@ -68,6 +78,7 @@ function BundledPluginRow({ entry }: { entry: PluginCatalogEntry }): ReactElemen
     void confirm({
       title: t(action === 'install' ? 'pet.install' : 'pet.uninstall'),
       body: copy.desc, detail: copy.target ?? '', confirmLabel: t(action === 'install' ? 'pet.install' : 'pet.uninstall'),
+      extra: action === 'install' && copy.risk ? <SettingsAlert tone="warning" testId={`caps-market-${entry.id}-risk`}>{copy.risk}</SettingsAlert> : undefined,
       tone: action === 'remove' ? 'danger' : 'default', action: () => run(action)
     })
   }
@@ -79,13 +90,15 @@ function BundledPluginRow({ entry }: { entry: PluginCatalogEntry }): ReactElemen
       <StatusBadge tone={installed ? 'ok' : 'neutral'}>{statusLabel}</StatusBadge>
       {needsKey ? <StatusBadge tone="warn">{t('market.ccproxyKeyMissing')}</StatusBadge> : null}
     </>}
-    meta={[serviceNote || note || copy.desc]} metaTitle={[copy.desc, copy.target, copy.hint, serviceNote || note].filter(Boolean).join('\n')} testId={`caps-market-${entry.id}`}
+    meta={[serviceNote || note || copy.desc]} metaTitle={[copy.desc, copy.risk, copy.target, copy.hint, serviceNote || note].filter(Boolean).join('\n')} testId={`caps-market-${entry.id}`}
     actions={<>
       {installed ? <IconAction label={t('pet.reinstall')} icon={RotateCw} busy={busy} disabled={busy} onClick={() => choose('install')} /> : null}
       {installed ? <IconAction label={t('pet.uninstall')} icon={Trash2} danger disabled={busy} onClick={() => choose('remove')} /> : null}
       {needsKey ? <MainAction icon={KeyRound} disabled={busy} testId="caps-market-ccproxy-fill-key" onClick={openProxyService}>{t('market.ccproxyFillKey')}</MainAction> : null}
       {!installed ? <MainAction icon={Download} loading={busy} onClick={() => choose('install')}>{t('pet.install')}</MainAction> : null}
-    </>} />
+    </>}>
+    {justInstalled && installed ? <VoiceAfterInstall /> : null}
+  </Entry>
 }
 
 function catalogDate(timestamp: number | null, lang: string): string {

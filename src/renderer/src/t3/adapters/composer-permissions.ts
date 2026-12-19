@@ -1,4 +1,3 @@
-import { useCallback, useState } from 'react'
 import type { LucideIcon } from '../../ui/icons'
 import {
   DEFAULT_PERMISSION_MODE,
@@ -7,6 +6,7 @@ import {
 } from '../../../../shared/approval'
 import { useT } from '../../i18n'
 import { useStore } from '../../state/store'
+import { requestPermissionMode } from '../../features/permission-confirm'
 import { runtimeModeIcons, runtimeModeOrder } from '../components/chat/runtimeModeConfig'
 
 export type RuntimeModeOption = {
@@ -20,17 +20,10 @@ export function usePermissionAdapter(): {
   mode: PermissionMode
   matchesDefault: boolean
   options: readonly RuntimeModeOption[]
-  pendingMode: PermissionMode | null
-  setMode: (mode: PermissionMode) => void
   requestMode: (mode: PermissionMode) => void
-  confirmPending: () => void
-  cancelPending: () => void
 } {
   const t = useT()
   const stored = useStore((s) => s.settings?.permissionMode)
-  const patchSettings = useStore((s) => s.patchSettings)
-  const notify = useStore((s) => s.notify)
-  const [pendingMode, setPendingMode] = useState<PermissionMode | null>(null)
   const mode = normalizePermissionMode(stored)
 
   const options: RuntimeModeOption[] = runtimeModeOrder.map((entry) => ({
@@ -40,42 +33,10 @@ export function usePermissionAdapter(): {
     icon: runtimeModeIcons[entry]
   }))
 
-  const apply = useCallback(
-    (next: PermissionMode) => {
-      void patchSettings({ permissionMode: next }).catch((error) =>
-        notify('error', String(error))
-      )
-    },
-    [notify, patchSettings]
-  )
-
-  const requestMode = useCallback(
-    (next: PermissionMode) => {
-      if (next === mode) return
-      if (next === 'all') {
-        setPendingMode(next)
-        return
-      }
-      apply(next)
-    },
-    [apply, mode]
-  )
-
-  const confirmPending = useCallback(() => {
-    if (pendingMode) apply(pendingMode)
-    setPendingMode(null)
-  }, [apply, pendingMode])
-
-  const cancelPending = useCallback(() => setPendingMode(null), [])
-
   return {
     mode,
     matchesDefault: mode === DEFAULT_PERMISSION_MODE,
     options,
-    pendingMode,
-    setMode: apply,
-    requestMode,
-    confirmPending,
-    cancelPending
+    requestMode: requestPermissionMode
   }
 }

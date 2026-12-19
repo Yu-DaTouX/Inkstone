@@ -90,6 +90,21 @@
     height: 100%;
     object-fit: cover;
   }
+  .t3-queue__open {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    color: inherit;
+    text-align: start;
+    cursor: text;
+  }
+  .t3-queue__open:hover .t3-queue__text {
+    color: var(--fg);
+  }
+  .t3-queue__open:focus-visible {
+    border-radius: var(--r-md);
+    box-shadow: var(--ring-selected);
+  }
   .t3-queue__text {
     display: -webkit-box;
     -webkit-box-orient: vertical;

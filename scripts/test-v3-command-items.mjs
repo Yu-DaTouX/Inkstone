@@ -16,7 +16,12 @@ const {
   groupCommands,
   limitCommands,
   navigableCommands,
+  PALETTE_TIP_PREFIXES,
+  paletteShellItem,
+  parsePaletteQuery,
+  prefixMode,
   rankCommands,
+  recentSessionCommands,
   shouldExecuteOnEnter
 } = mod
 
@@ -141,5 +146,40 @@ assert.deepEqual(
 
 const sessionOnly = limitCommands(rankCommands([...actionItems, ...sessionItems], '登录'), 8)
 assert.deepEqual(sessionOnly.map((e) => e.id), ['session:/a'], '只搜到会话时只有会话组')
+
+// 面板前缀与输入框同义：@ 文件、/ 命令、! Shell
+const composerSymbols = { '@': 'file', '/': 'action', '!': 'shell' }
+for (const [symbol, mode] of Object.entries(composerSymbols)) {
+  assert.equal(parsePaletteQuery(`${symbol}x`).mode, mode, `${symbol} 和输入框含义一致`)
+  assert.equal(prefixMode(symbol), mode, `${symbol} 的提示指向同一模式`)
+}
+assert.notEqual(parsePaletteQuery('@登录').mode, 'session', '@ 不再切换会话')
+assert.deepEqual(PALETTE_TIP_PREFIXES, ['@', '/', '#', '!'], '底部提示只放四个常用前缀')
+
+assert.deepEqual(
+  paletteShellItem('git status'),
+  { id: 'shell', group: 'shell', label: 'git status', keywords: '', shellCommand: 'git status', shellExcludeFromContext: undefined },
+  '! 后的命令变成一条可执行项'
+)
+assert.equal(paletteShellItem('!ls -la')?.shellExcludeFromContext, true, '!! 不进上下文，同输入框')
+assert.equal(paletteShellItem('！ls')?.shellExcludeFromContext, true, '全角 ！！ 也算 !!')
+assert.equal(paletteShellItem(''), null, '空命令没有可执行项')
+assert.equal(paletteShellItem('急：帮我改一下'), null, '像中文句子的不当命令，同输入框')
+
+const recentPool = [
+  item({ id: 'session:/a', group: 'session', label: 'A', sessionPath: '/a' }),
+  item({ id: 'session:/b', group: 'session', label: 'B', sessionPath: '/b' }),
+  item({ id: 'session:/c', group: 'session', label: 'C', sessionPath: '/c' }),
+  item({ id: 'session:/d', group: 'session', label: 'D', sessionPath: '/d' })
+]
+assert.deepEqual(
+  recentSessionCommands(recentPool, '/b').map((e) => [e.id, e.group, e.sessionPath]),
+  [['recent:/a', 'recent', '/a'], ['recent:/c', 'recent', '/c'], ['recent:/d', 'recent', '/d']],
+  '空查询列最近 3 个会话，跳过正在看的那个，id 不和搜索结果撞'
+)
+assert.equal(recentSessionCommands(recentPool, null, 2).length, 2, '可限条数')
+
+const defaultPool = limitCommands(rankCommands([...actionItems, ...sessionItems], '登录 app'), 8)
+assert.deepEqual(defaultPool.map((e) => e.id), ['session:/a'], '不带前缀也能按项目路径找到会话')
 
 console.log('v3 命令面板纯逻辑：分词 / 打分 / 排序 / 分组 / 上限 / 禁用 / IME 检查通过')

@@ -81,11 +81,22 @@ function noticeSource(notice: Notice, t: TFunc): ToastSource | undefined {
 
 function noticeTitle(notice: Notice, t: TFunc): string {
   if (notice.action === 'search-api-hint') return t('search.apiHint')
-  if (notice.action === 'app-update') return notice.text ? t('update.notice', { v: notice.text }) : t('update.available')
+  if (notice.action === 'app-update') return !notice.text ? t('update.available') : notice.actionValue === 'downloaded' ? t('update.noticeDownloaded', { v: notice.text }) : t('update.notice', { v: notice.text })
   return toastHeadline(notice.text)
 }
 
+function updateAction(phase: string | undefined, t: TFunc): ToastContent['action'] {
+  const fail = (error?: string): void => { if (error) useStore.getState().notify('error', error) }
+  if (phase === 'downloaded') return { label: t('update.restartNow'), onAction: () => { void window.yan.appUpdate.install().then((result) => { if (!result.ok) fail(result.error) }).catch((error) => fail(String(error))) } }
+  if (phase === 'available') return { label: t('update.download'), onAction: () => { void window.yan.appUpdate.download().catch((error) => fail(String(error))) } }
+  if (phase === 'manual') return { label: t('update.getPortable'), onAction: () => {
+    void window.yan.appUpdate.status().then((status) => status.downloadUrl ? window.yan.browser.openExternal(status.downloadUrl).then(() => undefined) : useStore.getState().openBrowser(status.releaseUrl)).catch((error) => fail(String(error)))
+  } }
+  return undefined
+}
+
 function noticeAction(notice: Notice, t: TFunc): ToastContent['action'] {
+  if (notice.action === 'app-update') return updateAction(notice.actionValue, t)
   if (notice.action === 'copy-share-link' && notice.actionValue) {
     const url = notice.actionValue
     return { label: t('state.native.copyShareLink'), onAction: () => {

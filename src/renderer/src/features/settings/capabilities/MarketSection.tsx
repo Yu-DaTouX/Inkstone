@@ -2,7 +2,7 @@ import { useRef, useState, type ReactElement } from 'react'
 import { useT } from '../../../i18n'
 import type { MarketPackage, MarketSearchResult } from '../../../../../shared/plugin-market'
 import { ChevronLeft, ChevronRight, ExternalLink, Package, Search } from '../../../ui/icons'
-import { Button, Input, SettingsLine } from '../coss/kit'
+import { Button, Input, SettingsFold, SettingsLine } from '../coss/kit'
 import { useCapsText } from './text'
 import { PackagesPanel } from './PackagesPanel'
 import { InkstonePluginGroup } from './InkstonePluginGroup'
@@ -71,6 +71,7 @@ export function MarketSection(): ReactElement {
     <Panel label={t('market.title')}>
       <InkstonePluginGroup />
 
+      <SettingsFold label={t('market.developer')} settingId="caps-market-developer" testId="caps-market-developer">
       <Group
         title={t('market.pi')}
         desc={t('market.piDesc')}
@@ -161,6 +162,7 @@ export function MarketSection(): ReactElement {
       </Group>
 
       <PackagesPanel mode="install" initialSource={selected} selectionKey={selectionKey} note={text('extensionsPackagesNote')} />
+      </SettingsFold>
     </Panel>
   )
 }

@@ -31,6 +31,9 @@ export interface AttentionMenuCallbacks {
   newSession(): void
   selectSession(target: TraySelectTarget): void
   quit(): void
+  // 已下载、校验过、待安装的版本
+  pendingUpdate?(): string | undefined
+  installUpdate?(): void
 }
 
 export interface AttentionMenuInput {
@@ -78,12 +81,17 @@ export function buildAttentionMenu(input: AttentionMenuInput): AttentionMenuNode
     submenu.push({ type: 'separator' })
   }
   submenu.push(...liveItems(zh, input.statuses, callbacks))
+  const update = callbacks.pendingUpdate?.()
+  const updateItems: AttentionMenuNode[] = update && callbacks.installUpdate
+    ? [{ type: 'item', label: zh ? `重启并更新到 ${update}` : `Restart to update to ${update}`, click: callbacks.installUpdate }]
+    : []
 
   return [
     { type: 'item', label: zh ? '显示砚' : 'Show Yan', click: callbacks.show },
     { type: 'item', label: zh ? '新建会话' : 'New session', click: callbacks.newSession },
     { type: 'submenu', label: zh ? '运行中的会话' : 'Running sessions', items: submenu },
     { type: 'separator' },
+    ...updateItems,
     { type: 'item', label: zh ? '退出砚' : 'Quit Yan', click: callbacks.quit }
   ]
 }

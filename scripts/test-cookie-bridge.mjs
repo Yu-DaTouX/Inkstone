@@ -60,8 +60,10 @@ const call = (path, extra = {}) => fetch(`${url.origin}${path}`, { headers, ...e
 try {
   assert.equal((await fetch(`${url.origin}/v1/status`)).status, 401)
   assert.equal((await call('/v1/status', { headers: { ...headers, Origin: '' } })).status, 403)
+  assert.equal(bridge.status().connected, undefined, '没通过校验的请求不算扩展已连上')
   const withoutOrigin = { ...headers }; delete withoutOrigin.Origin
   assert.equal((await call('/v1/status', { headers: withoutOrigin })).status, 200)
+  assert.equal(bridge.status().connected, true, '扩展查过状态后标记已连上，引导可以收起')
   assert.equal((await call('/v1/status', { headers: { ...headers, Origin: 'https://evil.test' } })).status, 403)
   assert.equal((await call('/v1/status', { headers: { ...headers, Authorization: 'Bearer wrong' } })).status, 401)
   assert.equal((await call('/v1/status', { headers: { ...headers, 'X-Sync-Role': 'target' } })).status, 401)

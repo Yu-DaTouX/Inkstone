@@ -33,7 +33,7 @@ export default async function run({ cdp, box, waitFor, check, report, sleep, new
   await sleep(600)
   report.scrolled = await look(); log('第一张滚到底', report.scrolled)
   await shot('first-scrolled')
-  await ev(`document.querySelector('[data-testid="v3-approval-feedback-open"]')?.click()`)
+  await ev(`document.querySelector('[data-testid="v3-approval-deny"]')?.click()`)
   await sleep(400)
   await ev(`(() => { const t = document.querySelector('[data-ask-dock] .v3-approval textarea'); if (!t) return; const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, '只给第一张的理由'); t.dispatchEvent(new Event('input', { bubbles: true })) })()`)
   await sleep(300)

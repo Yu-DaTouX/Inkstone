@@ -8,7 +8,9 @@ import { resolvePi } from '../protocol'
 import type { CustomProviderInput, LocalLauncherInput, LocalModelInput } from '../../shared/custom-provider'
 import { discoverCustomProviderModels, listCustomProviders, removeCustomProvider, saveCustomProvider, testCustomProviderBillable, testCustomProviderEndpoint } from '../custom-providers'
 import { authFileInfo, clearAuth, listAuthProviders } from '../credentials'
-import { credentialBackupProgress, removeCredentialBackups } from '../credential-vault'
+import { credentialBackupProgress, portableCredentialLock, portablePasswordState, removeCredentialBackups, sweepCredentialFiles } from '../credential-vault'
+import { checkProviderKey, type ProviderEndpoint } from '../api-key-check'
+import { setPortablePasswordLater } from '../portable-unlock-window'
 import { addApiKey, captureActiveApiKey, clearApiKeys, listApiKeyPools, removeApiKey, renameApiKey, switchApiKey } from '../api-key-pool'
 import { detectToolchain } from '../toolchain'
 import { syncCustomProviderModelsNow } from '../provider-model-sync-host'
@@ -25,6 +27,7 @@ import { isRestoredReadonly, restoredReadonlyMessage } from '../restored-readonl
 
 export interface AuthIpcDeps {
   restartAgent(reason: string): Promise<void>
+  providerEndpoint(provider: string): Promise<ProviderEndpoint | null>
   sendOAuthEvent(event: OAuthLoginEvent): void
 }
 
@@ -63,6 +66,9 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
   handle('yan:addApiKey', async (provider: unknown, key: unknown, label?: unknown) =>
     saveKey(String(provider ?? ''), String(key ?? ''), typeof label === 'string' ? label : undefined)
   )
+  handle('yan:checkApiKey', async (provider: unknown, key: unknown) =>
+    checkProviderKey({ key: String(key ?? ''), endpoint: () => deps.providerEndpoint(String(provider ?? '')) })
+  )
   handle('yan:switchApiKey', async (provider: unknown, id: unknown) => {
     if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
     const saved = await captureActiveOAuthAccount(String(provider ?? ''))
@@ -93,6 +99,19 @@ export function registerAuthIpc(ipc: IpcRegistrar, deps: AuthIpcDeps): void {
       return { ok: failed.length === 0, removed: removed.length, failed: failed.length, skipped: skipped.length }
     } catch (error) {
       return { ok: false, removed: 0, failed: 0, skipped: 0, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+  handle('yan:portablePasswordState', async () => portablePasswordState())
+  // 首启跳过的便携版补设密码：设好后立刻把明文凭据加密（不留明文备份）
+  handle('yan:setPortablePassword', async () => {
+    const lock = portableCredentialLock
+    if (!lock || portablePasswordState(lock) !== 'skipped') return { ok: false, error: pick('当前不能设置便携版密码', 'A portable password cannot be set right now') }
+    try {
+      if (!(await setPortablePasswordLater(lock, BrowserWindow.getFocusedWindow()))) return { ok: false }
+      await sweepCredentialFiles(undefined, { countStart: false })
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
   })
   handle('yan:toolchainStatus', async () => detectToolchain())

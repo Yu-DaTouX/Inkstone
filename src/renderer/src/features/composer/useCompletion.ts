@@ -20,6 +20,7 @@ export interface SshTargetOption {
   computer: string
 }
 import { findSlashQuery, replaceSlashQuery } from './slash-query'
+import { slashGroupRank } from './composer-layout'
 
 export type SlashLoadStatus = 'idle' | 'loading' | 'error'
 
@@ -56,10 +57,6 @@ interface Options {
   caretAfterMention?: () => boolean
   isComposing?: () => boolean
   composing?: boolean
-}
-
-function commandSourceRank(command: SlashCommand): number {
-  return { yan: 0, pi: 1, extension: 2, skill: 3, prompt: 4, compatibility: 5 }[command.source]
 }
 
 export function firstClause(text?: string): string {
@@ -149,11 +146,11 @@ export function useCompletion({
     if (slashQuery === null) return []
     const q = slashQuery.toLowerCase()
     return commands
-      .filter((c) => !c.hiddenInMenu)
+      .filter((c) => !c.hiddenInMenu && c.source !== 'compatibility')
       .filter((c) => c.name.toLowerCase().includes(q) || (c.description ?? '').toLowerCase().includes(q))
       .sort((a, b) => {
-        const sa = commandSourceRank(a)
-        const sb = commandSourceRank(b)
+        const sa = slashGroupRank(a)
+        const sb = slashGroupRank(b)
         if (sa !== sb) return sa - sb
         const ua = commandUse[a.name] ?? 0
         const ub = commandUse[b.name] ?? 0

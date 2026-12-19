@@ -1,6 +1,7 @@
 import type { HostT } from './host-actions'
 import type { Attachment } from '../../../shared/ipc'
 import { fileReferencePath } from '../features/composer/file-refs'
+import { shellInputOf } from '../features/composer/composer-layout'
 
 type ComposerAttachment = Attachment
 
@@ -79,10 +80,10 @@ export async function submitComposerInput(port: ComposerSubmitPort): Promise<Com
 
   if (!raw && port.attachments.length === 0) return 'empty'
 
-  if (port.text.startsWith('!')) {
-    const excludeFromContext = port.text.startsWith('!!')
-    const cmd = raw.slice(excludeFromContext ? 2 : 1).trim()
-    if (!cmd) return 'empty'
+  if (/^!{1,2}\s*$/.test(port.text)) return 'empty'
+  const shell = shellInputOf(port.text)
+  if (shell) {
+    const { command: cmd, excludeFromContext } = shell
     const saved = port.readAttachments()
     port.clearText()
     let result: ComposerCommandResult

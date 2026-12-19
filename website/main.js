@@ -52,7 +52,7 @@ const EN = {
   'compact.lead': 'Near the context limit you set, the session compacts itself: a summary stays, and the original snapshot can still be looked up.',
   'compact.pane': 'context',
   'phone.title': 'Pick it up on your phone',
-  'phone.lead': 'Pair the Android client with your computer to follow progress, reply, approve and switch models. Still in testing.',
+  'phone.lead': 'Scan a code and follow progress, reply, approve and switch models right in your phone’s browser, no app needed. The Android and iOS apps are still in testing.',
   'phone.paired': 'paired',
   'phone.session': 'Dark theme for login',
   'phone.l1': '2 files edited',
@@ -76,8 +76,8 @@ const EN = {
   'start.s1': 'Download the installer and run it. Updates arrive in the background.',
   'start.s2': 'Sign in under Settings → Models, or paste an API key.',
   'start.s3': 'Start a session, pick a project folder, say what you need.',
-  'start.all': 'Portable build, Android and changelog',
-  'start.note': 'The installer is not code-signed yet, so Windows may warn about an unknown publisher; download only from the GitHub releases page. Desktop ships for Windows x64 today; the Android client is in testing.',
+  'start.all': 'Portable build, Android package and changelog',
+  'start.note': 'The installer is not code-signed yet, so Windows shows “Windows protected your PC”: click “More info”, then “Run anyway”. Download only from the GitHub releases page. Desktop ships for Windows x64 today; on a phone the browser is enough, and the Android and iOS apps are still in testing.',
   'foot.pi': 'built on pi',
   'foot.issues': 'Feedback',
   'st.get': 'Download'
@@ -501,10 +501,24 @@ if (reduce) {
   setTimeout(() => typeIn(document.querySelector('h1 [data-i18n]'), 72), 520)
 }
 
+// 发布页附带更新器用的文件，直接把下载按钮指向安装版，免得点错
+function pointDownloads(release) {
+  const setup = (release.assets || []).find((asset) => /-setup\.exe$/i.test(asset.name || '') && /^https:\/\/github\.com\//.test(asset.browser_download_url || ''))
+  if (!setup) return
+  const mb = setup.size > 0 ? Math.round(setup.size / 1048576) : 0
+  for (const el of document.querySelectorAll('a[data-setup]')) {
+    el.href = setup.browser_download_url
+    if (!mb || !el.classList.contains('btn')) continue
+    const size = el.querySelector('.size') || el.appendChild(Object.assign(document.createElement('span'), { className: 'ver size' }))
+    size.textContent = `${mb} MB`
+  }
+}
+
 fetch('https://api.github.com/repos/Yu-DaTouX/Inkstone/releases/latest', { headers: { accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(6000) })
   .then((response) => (response.ok ? response.json() : null))
   .then((release) => {
     if (!release || !/^v\d/.test(release.tag_name || '')) return
     for (const el of document.querySelectorAll('[data-version]')) el.textContent = release.tag_name
+    pointDownloads(release)
   })
   .catch(() => {})

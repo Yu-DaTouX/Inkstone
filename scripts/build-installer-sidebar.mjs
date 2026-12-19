@@ -57,6 +57,20 @@ const headerHtml = `<!doctype html>
 <div class="txt"><span class="name">砚</span><span class="en">Inkstone</span></div>
 ${tileMark(32)}`
 
+// 便携版每次启动都要先解压，期间没有窗口；NSIS 在解压时显示这张图
+const portableSplashHtml = `<!doctype html>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; width: 360px; height: 200px; overflow: hidden; background: ${DARK.bg}; }
+  body { display: flex; align-items: center; gap: 22px; padding: 0 36px; box-sizing: border-box; font-family: ${FONT}; -webkit-font-smoothing: antialiased; }
+  .txt { display: flex; flex-direction: column; gap: 6px; }
+  .name { color: ${DARK.fg}; font-size: 26px; font-weight: 600; letter-spacing: 0.02em; }
+  .en { color: ${DARK.mute}; font-size: 10px; letter-spacing: 0.24em; text-transform: uppercase; }
+  .note { margin-top: 10px; color: ${DARK.dim}; font-size: 12px; letter-spacing: 0.04em; }
+</style>
+${mark(72, DARK.fg, DARK.accent)}
+<div class="txt"><span class="name">砚</span><span class="en">Inkstone</span><span class="note">正在解压，马上就好…</span></div>`
+
 const DRAW_FRAMES = 12
 const animFrameHtml = (index) => {
   const t = Math.min(1, index / (DRAW_FRAMES - 1))
@@ -103,15 +117,21 @@ function toBmp(pngPath, bmpPath) {
 
 app.whenReady().then(async () => {
   mkdirSync(buildDir, { recursive: true })
+  const only = process.argv.find((arg) => arg.startsWith('--only='))?.slice('--only='.length)
   const outputs = [
     { html: sidebarHtml, w: 164, h: 314, name: 'installer-sidebar', bmp: 'installerSidebar.bmp' },
-    { html: headerHtml, w: 150, h: 57, name: 'installer-header', bmp: 'installerHeader.bmp' }
-  ]
+    { html: headerHtml, w: 150, h: 57, name: 'installer-header', bmp: 'installerHeader.bmp' },
+    { html: portableSplashHtml, w: 360, h: 200, name: 'portable-splash', bmp: 'portableSplash.bmp' }
+  ].filter((item) => !only || item.name === only)
   for (const item of outputs) {
     const png = await render(item.html, item.w, item.h, item.name)
     const bmp = join(buildDir, item.bmp)
     if (toBmp(png, bmp)) console.log(`写入 build/${item.bmp}（${item.w}×${item.h}，24-bit）`)
     else console.log(`写入 ${png}；未找到 ffmpeg，请手动转换为 24-bit BMP：build/${item.bmp}`)
+  }
+  if (only) {
+    app.exit(0)
+    return
   }
   const animDir = join(buildDir, 'installer-anim')
   mkdirSync(animDir, { recursive: true })

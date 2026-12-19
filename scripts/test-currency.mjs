@@ -33,6 +33,18 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(remembered.currency === 'EUR' && remembered.custom.name === '奶茶', '切到其他货币后保留自定义定义，切回时不用重填')
   ok(c.normalizeUsageCurrency({ currency: 'YUANSHI' }).currency === 'YUANSHI' && c.normalizeUsageCurrency({ currency: 'EUR', rates: { EUR: 0.9 } }).rates.EUR === 0.9, '旧设置保持兼容')
 
+  const live = c.parseLiveUsdRates({ amount: 1, base: 'USD', date: '2026-12-18', rates: { CNY: 7.25, EUR: 0.95, JPY: 'x', XYZ: 3 } })
+  ok(live?.date === '2026-12-18' && live.rates.CNY === 7.25 && live.rates.EUR === 0.95 && !('JPY' in live.rates) && !('XYZ' in live.rates), '联网汇率只收已知货币的有效数字')
+  ok(c.parseLiveUsdRates({ base: 'EUR', date: '2026-12-18', rates: { CNY: 7 } }) === null && c.parseLiveUsdRates({ date: 'yesterday', rates: { CNY: 7 } }) === null && c.parseLiveUsdRates({ date: '2026-12-18', rates: {} }) === null, '基准不是美元、日期不对或没有汇率时不用')
+  ok(c.usdRate({ currency: 'CNY' }, 'CNY', live) === 7.25 && c.rateSource({ currency: 'CNY' }, 'CNY', live) === 'live', '没手填时用联网汇率')
+  ok(c.usdRate({ currency: 'CNY', rates: { CNY: 7 } }, 'CNY', live) === 7 && c.rateSource({ currency: 'CNY', rates: { CNY: 7 } }, 'CNY', live) === 'manual', '手填的汇率优先')
+  ok(c.usdRate({ currency: 'CNY' }, 'CNY', null) === 7.1 && c.rateSource({ currency: 'CNY' }, 'CNY', null) === 'builtin', '取不到时用内置值')
+  ok(c.formatMoney(2, { currency: 'CNY' }, 'zh-CN', false, live) === '¥14.50', '显示金额跟着联网汇率')
+  ok(c.normalizeUsageCurrency({ currency: 'CNY', rates: { CNY: 7.1 } }).rates.CNY === 7.1, '手填值等于内置值也保留，不会被联网汇率盖掉')
+  ok(c.neededRate(undefined) === null && c.neededRate({ currency: 'JPY' }) === 'JPY' && c.neededRate({ currency: 'YUANSHI' }) === 'CNY'
+    && c.neededRate({ currency: 'CUSTOM', custom: { name: '咖啡', unitValue: 4, base: 'USD' } }) === null && c.neededRate(boba) === 'CNY', '只有要换算时才需要取汇率')
+  ok(c.currencyShortLabel('CNY') === 'CNY' && c.currencyShortLabel('YUANSHI') === '原石' && c.currencyShortLabel('CUSTOM', 'zh-CN', boba.custom) === '奶茶' && c.currencyShortLabel('CUSTOM') === '自定义…', '小下拉用短名')
+
   ok(c.convertUsd(1, boba) === 0.5, '人民币基准：$1 × 7.5 ÷ 15 元 = 0.5 杯')
   ok(c.convertUsd(1, { currency: 'CUSTOM', custom: { name: '奶茶', unitValue: 14.2, base: 'CNY' } }) === 0.5, '未自定义汇率时用默认人民币汇率 7.1')
   ok(c.convertUsd(10, { currency: 'CUSTOM', custom: { name: '咖啡', unitValue: 4, base: 'USD' } }) === 2.5, '美元基准直接相除')

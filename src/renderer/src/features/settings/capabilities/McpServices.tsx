@@ -204,7 +204,7 @@ export function McpServices() {
       {loading && !snapshot ? <ListSkeleton rows={3} /> : <div className="flex flex-col divide-y divide-border" data-testid="mcp-services">
         {services.map((service) => <McpServiceRow key={`${scope}:${service.key}`} service={service} snapshot={snapshot!} scope={scope} runtime={runtime} busy={busy || loading} onMutate={mutate} onCheck={check} />)}
       </div>}
-      {snapshot && !services.length ? <Empty>{text.noServices}</Empty> : null}
+      {snapshot && !services.length ? <Empty>{`${text.noServices}${text.emptyChat}`}</Empty> : null}
       {sessionStatus ? <Item><div className="flex flex-col gap-1" role="status" data-testid="mcp-session-result"><Meta>{text.checkResult}</Meta>
         {sessionStatus.pending ? <Meta>{text.checking}</Meta> : <Raw>{sessionStatus.text}</Raw>}</div></Item> : null}
     </Group>

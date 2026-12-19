@@ -36,7 +36,25 @@ const latestSha512 = /^sha512: (.+)$/m.exec(latest)?.[1]?.trim()
 const latestSize = Number(/size: (\d+)/.exec(latest)?.[1])
 if (hash(setup, 'sha512', 'base64') !== latestSha512 || statSync(setup).size !== latestSize) throw new Error('latest.yml 的 sha512 或大小与安装包不一致')
 
-const names = [...pairs.map(([, to]) => to), 'latest.yml']
+// 安卓 App：本机用正式签名打的 release APK 也放进发布页（文件名与 README 一致）。
+// 默认取 gradle assembleRelease 的产物，YAN_RELEASE_APK 可指定别的路径；云端打包没有签名密钥，用 YAN_RELEASE_SKIP_APK=1 跳过
+const apkName = `Inkstone-mobile-${version}.apk`
+const apkSource = process.env.YAN_RELEASE_APK?.trim() || join('mobile', 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk')
+const withApk = process.env.YAN_RELEASE_SKIP_APK !== '1'
+if (withApk) {
+  if (!existsSync(apkSource)) throw new Error(`缺少签名 APK：${apkSource}（在 mobile/android 设好 YAN_ANDROID_KEYSTORE 等环境变量后运行 gradlew assembleRelease；只发 Windows 包时设 YAN_RELEASE_SKIP_APK=1）`)
+  if (/(?:-debug|-unsigned)\.apk$/i.test(apkSource)) throw new Error(`不是正式签名的 APK：${apkSource}`)
+  // 只看 v2 签名块（以魔数结尾，魔数前 8 字节是块长）：调试密钥的证书带 CN=Android Debug，装新版时会和正式签名冲突
+  const apk = readFileSync(apkSource)
+  const magic = apk.lastIndexOf('APK Sig Block 42')
+  const blockSize = magic >= 8 ? Number(apk.readBigUInt64LE(magic - 8)) : -1
+  const blockStart = magic + 16 - blockSize - 8
+  if (magic < 8 || blockStart < 0) throw new Error(`APK 没有 v2 签名：${apkSource}`)
+  if (apk.subarray(blockStart, magic).includes('Android Debug')) throw new Error(`APK 用的是调试密钥签名：${apkSource}`)
+  copyFileSync(apkSource, join(out, apkName))
+}
+
+const names = [...pairs.map(([, to]) => to), ...(withApk ? [apkName] : []), 'latest.yml']
 const assets = names.map((name) => ({ name, size: statSync(join(out, name)).size, sha256: hash(join(out, name), 'sha256', 'hex') }))
 writeFileSync(join(out, 'SHA256SUMS.txt'), assets.map((asset) => `${asset.sha256}  ${asset.name}`).join('\n') + '\n')
 console.log(JSON.stringify({ version, out, assets }, null, 2))

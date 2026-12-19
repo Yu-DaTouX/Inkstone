@@ -44,6 +44,7 @@ const MAIN_STUBS = {
   electron: `export const net = { fetch: (...args) => globalThis.__acctScenario.fetch ? globalThis.__acctScenario.fetch(...args) : Promise.reject(new Error('test: no network')) }`,
   credentials: `
 export const readAuthEntry = async (p) => globalThis.__acctScenario?.authEntry?.[p]
+export const configuredApiKeyProviders = async () => globalThis.__acctScenario?.keyProviders ?? []
 `,
   quota: `
 export const providerQuota = async (p, budget, secret) => globalThis.__acctScenario.quota(p, budget, secret)

@@ -15,66 +15,66 @@ type RuntimeCommand = {
 const localCommands = (): readonly CommandDescriptor[] => [
   {
     name: 'login',
-    description: pick('打开模型设置', 'Open model settings'),
+    description: pick('连接或登录模型', 'Connect or sign in to a model'),
     source: 'yan',
     executable: true,
     usage: '/login'
   },
   {
     name: 'new',
-    description: pick('创建一个全局新会话', 'Create a new global session'),
+    description: pick('开一个新会话', 'Start a new session'),
     source: 'yan',
     executable: true,
     usage: '/new'
   },
   {
     name: 'compact',
-    description: pick('压缩当前会话上下文', 'Compact the session context'),
+    description: pick('概括较早的对话，腾出空间', 'Summarize earlier messages to free up room'),
     source: 'yan',
     executable: true,
     usage: '/compact'
   },
   {
     name: 'model',
-    description: pick('打开模型选择与能力状态', 'Open model picker and capability status'),
+    description: pick('换一个模型', 'Switch model'),
     source: 'yan',
     executable: true,
     usage: '/model [provider/model]'
   },
   {
     name: 'browser',
-    description: pick('打开内置浏览器，可选带 URL', 'Open the built-in browser, optionally with a URL'),
+    description: pick('打开内置浏览器', 'Open the built-in browser'),
     source: 'yan',
     executable: true,
     usage: '/browser [url]'
   },
   { name: 'settings', description: pick('打开设置', 'Open settings'), source: 'yan', executable: true, usage: '/settings' },
-  { name: 'ultracode', description: pick('本条消息用 Ultracode：分阶段并行派子 Agent 并复核（耗额度、耗时）', 'Use Ultracode for this message: phased parallel subagents with review (uses quota and time)'), source: 'yan', executable: true, usage: pick('/ultracode <任务>', '/ultracode <task>') },
-  { name: 'btw', description: pick('旁路快问：继承当前上下文，只凭已有内容回答，不执行工具，不进入主会话', 'Side question: inherits the context, answers from it without running tools, stays out of the main conversation'), source: 'yan', executable: true, usage: pick('/btw <问题>', '/btw <question>') },
+  { name: 'ultracode', description: pick('派多个子 Agent 分工并复核，较慢较耗额度', 'Several subagents split the work and review it; slower and costlier'), source: 'yan', executable: true, usage: pick('/ultracode <任务>', '/ultracode <task>') },
+  { name: 'btw', description: pick('顺便问一句，不打断也不进主对话', 'Ask a side question without touching the main thread'), source: 'yan', executable: true, usage: pick('/btw <问题>', '/btw <question>') },
   {
     name: 'thinking',
-    description: pick('查看或设置思考档位', 'View or set the thinking level'),
+    description: pick('调整想得多深', 'Adjust how hard it thinks'),
     source: 'yan',
     executable: true,
     usage: pick('/thinking [档位]', '/thinking [level]')
   },
   {
     name: 'export',
-    description: pick('导出当前会话（.jsonl 路由 JSONL，其余为 HTML）', 'Export the session (.jsonl as JSONL, otherwise HTML)'),
+    description: pick('把会话存成文件', 'Save the session to a file'),
     source: 'yan',
     executable: true,
     usage: pick('/export [路径]', '/export [path]')
   },
-  { name: 'tree', description: pick('浏览并切换当前会话的分支树', 'Browse and switch the session branch tree'), source: 'yan', executable: true, usage: '/tree' },
-  { name: 'import', description: pick('导入并继续一个 JSONL 会话', 'Import and continue a JSONL session'), source: 'yan', executable: true, usage: pick('/import <路径>', '/import <path>') },
-  { name: 'reload', description: pick('重新加载键位、扩展、技能、模板、主题与上下文文件', 'Reload keybindings, extensions, skills, templates, themes and context files'), source: 'yan', executable: true, usage: '/reload' },
-  { name: 'scoped-models', description: pick('配置交互式切换所用的模型范围', 'Configure the model scope for interactive switching'), source: 'yan', executable: true, usage: '/scoped-models' },
-  { name: 'trust', description: pick('保存当前项目的信任决定', 'Save the trust decision for this project'), source: 'yan', executable: true, usage: '/trust' },
-  { name: 'share', description: pick('上传当前会话并取得查看链接', 'Upload the session and get a view link'), source: 'yan', executable: true, usage: '/share' },
-  { name: 'copy', description: pick('复制最近一条回复', 'Copy the latest reply'), source: 'yan', executable: true, usage: '/copy' },
-  { name: 'name', description: pick('重命名当前会话', 'Rename the session'), source: 'yan', executable: true, usage: pick('/name <名称>', '/name <name>') },
-  { name: 'session', description: pick('查看当前会话信息', 'View session info'), source: 'yan', executable: true, usage: '/session' },
-  { name: 'clone', description: pick('复制当前会话到新会话', 'Clone the session into a new one'), source: 'yan', executable: true, usage: '/clone' },
+  { name: 'tree', description: pick('查看并切换对话的分支', 'Browse and switch conversation branches'), source: 'yan', executable: true, usage: '/tree' },
+  { name: 'import', description: pick('打开之前导出的会话文件接着聊', 'Open an exported session file and continue'), source: 'yan', executable: true, usage: pick('/import <路径>', '/import <path>') },
+  { name: 'reload', description: pick('重新载入技能、扩展和项目说明', 'Reload skills, extensions and project notes'), source: 'yan', executable: true, usage: '/reload' },
+  { name: 'scoped-models', description: pick('选哪些模型参与快速切换', 'Choose models for quick switching'), source: 'yan', executable: true, usage: '/scoped-models' },
+  { name: 'trust', description: pick('记住是否信任这个项目', 'Remember whether you trust this project'), source: 'yan', executable: true, usage: '/trust' },
+  { name: 'share', description: pick('上传会话，拿到分享链接', 'Upload the session and get a share link'), source: 'yan', executable: true, usage: '/share' },
+  { name: 'copy', description: pick('复制最后一条回复', 'Copy the latest reply'), source: 'yan', executable: true, usage: '/copy' },
+  { name: 'name', description: pick('给会话改名', 'Rename the session'), source: 'yan', executable: true, usage: pick('/name <名称>', '/name <name>') },
+  { name: 'session', description: pick('查看会话信息', 'View session info'), source: 'yan', executable: true, usage: '/session' },
+  { name: 'clone', description: pick('复制成一个新会话', 'Copy into a new session'), source: 'yan', executable: true, usage: '/clone' },
   ...(
     [
       ['fork', pick('在要分叉的那条消息上点「分叉」。', 'Click "Fork" on the message to fork from.')],
@@ -120,6 +120,7 @@ const localCommands = (): readonly CommandDescriptor[] => [
     source: 'compatibility',
     executable: false,
     usage: '/footer',
+    hiddenInMenu: true,
     availability: pick('仅终端界面有效；桌面端不会伪造无效果按钮', 'Terminal UI only')
   }
 ]

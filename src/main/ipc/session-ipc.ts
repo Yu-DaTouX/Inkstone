@@ -2,7 +2,7 @@ import type { IpcRegistrar } from './registrar'
 import type { SessionHost } from '../session-host'
 import type { ExpectedRuntimeOwner, PeekOptions } from '../../shared/ipc'
 import { requiredSessionActionAgent, sessionActionChanged } from './session-action-target'
-import { shell } from 'electron'
+import { net, shell } from 'electron'
 import { createSessionPreview } from '../session-preview'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -11,6 +11,7 @@ import { listArtifactLibrary } from '../artifact-library'
 import { INLINE_ARTIFACT_MAX_BYTES, inlineArtifactFilename, type SaveInlineArtifactInput } from '../../shared/artifact-library'
 import { cachedTitles, generateTitle, manualTitles, setManualTitle } from '../title'
 import { getSettings } from '../settings'
+import { createRatesService } from '../exchange-rates'
 import { compactionInfo } from '../compaction'
 import { DEFAULT_AUTO_COMPACT_TOKENS } from '../../shared/context-limits'
 import { listSessions, readTitleSamples, restoreSession, isSessionFileInSessionsDir } from '../sessions'
@@ -97,6 +98,8 @@ export async function selectSessionWithHost(host: SessionHost, target: SelectedS
 export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
   const { handle } = ipc
   handle('yan:usageStats', async (range: 'all' | '30d' | '7d') => readUsageStatsOffThread(range))
+  const usageRates = createRatesService({ fetch: (url, init) => net.fetch(url, init) })
+  handle('yan:usageRates', async () => usageRates.get())
   handle('yan:fork', async (entryId: string, expected: ExpectedRuntimeOwner) => requiredSessionActionAgent(host, expected)?.fork(entryId) ?? { ok: false, error: sessionActionChanged() })
   handle('yan:clone', async (expected: ExpectedRuntimeOwner) => requiredSessionActionAgent(host, expected)?.clone() ?? { ok: false, error: sessionActionChanged() })
   handle('yan:exportHtml', async (outputPath: string | undefined, expected: ExpectedRuntimeOwner) => {

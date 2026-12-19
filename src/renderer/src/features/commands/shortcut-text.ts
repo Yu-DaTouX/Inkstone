@@ -49,7 +49,7 @@ const [ZH, EN] = defineLabels<ShortcutText>({
     workspaceTab4: ['打开浏览器页签', 'Open the browser tab'],
     workspaceTab5: ['打开预览页签', 'Open the preview tab'],
     workspaceTab6: ['打开上下文页签', 'Open the context tab'],
-    workspaceClosePane: ['关闭当前面板', 'Close the focused panel'],
+    workspaceClosePane: ['关闭右栏当前标签', 'Close the current right-panel tab'],
     workspaceToggleMaximize: ['最大化或还原当前面板', 'Maximize or restore the focused panel'],
     workspaceNewPanel: ['新建面板标签', 'New panel tab'],
     workspaceReopenPanel: ['重新打开关闭的面板', 'Reopen the last closed panel'],

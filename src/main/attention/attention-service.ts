@@ -50,6 +50,8 @@ export interface AttentionServiceDeps {
   newSession(): void
   selectSession(target: TraySelectTarget): void
   quit(): void
+  pendingUpdate?(): string | undefined
+  installUpdate?(): void
   onThemeChange(listener: () => void): () => void
 }
 
@@ -175,7 +177,9 @@ export function createAttentionService(deps: AttentionServiceDeps): AttentionSer
           show: deps.showMainWindow,
           newSession: deps.newSession,
           selectSession: deps.selectSession,
-          quit: deps.quit
+          quit: deps.quit,
+          pendingUpdate: deps.pendingUpdate,
+          installUpdate: deps.installUpdate
         }
       })
     )

@@ -1,3 +1,5 @@
+import { pick } from './ui-lang'
+
 export const STARTUP_INSTALL_WINDOW_MS = 2 * 60 * 1000
 
 export function compareAppVersions(a: string, b: string): number {
@@ -115,8 +117,48 @@ export interface AppUpdateStatus {
   error?: string
   failedStage?: AppUpdateFailedStage
   installing?: AppUpdateInstallStage
+  // 原始报错；error 是给人看的说法
+  errorDetail?: string
+  // 签名校验没过的原因：发布页还没有 .sig、对不上、本版本没内置公钥
+  signature?: AppUpdateSignatureProblem
+  // 便携版和没有更新元数据的发布：直接下载这个文件
+  downloadUrl?: string
+  // 启动时正在自动安装的版本
+  startupInstall?: string
+  // 已安排下次打开或退出时安装
+  scheduled?: boolean
   automatic: boolean
   packaged: boolean
   portable?: boolean
   releaseUrl: string
+}
+
+export type AppUpdateSignatureProblem = 'missing' | 'mismatch' | 'nokey'
+
+export function signatureProblemKind(problem: string): AppUpdateSignatureProblem {
+  if (/no update signing key/i.test(problem)) return 'nokey'
+  if (/could not download the signature|has no signature file/i.test(problem)) return 'missing'
+  return 'mismatch'
+}
+
+export function signatureProblemText(kind: AppUpdateSignatureProblem): string {
+  if (kind === 'missing') return pick('这次更新的校验文件还没发布，先不安装，稍后会自动再查。', 'The check file for this update is not published yet. Not installed; it will be checked again later.')
+  if (kind === 'nokey') return pick('这个版本没法校验更新包，不能自动安装，请到发布页下载新版。', 'This version cannot verify updates. Download the new version from the releases page.')
+  return pick('安装包和发布页的签名对不上，可能被改动过，已删除，没有安装。', 'The installer does not match its signature and may have been altered. It was deleted and not installed.')
+}
+
+// 国内访问 GitHub 失败很常见，把常见原始报错说成人话；原文留在 errorDetail
+export function friendlyUpdateError(raw: string, stage: AppUpdateFailedStage): string {
+  const text = raw || ''
+  if (/HTTP (403|429)\b|rate limit/i.test(text)) return pick('GitHub 暂时限制了访问，稍后再试，或直接到发布页下载。', 'GitHub is limiting requests. Try later, or download from the releases page.')
+  if (/ERR_CERT|certificate|self[- ]signed/i.test(text)) return pick('连 GitHub 时证书校验失败，检查代理设置或电脑时间。', 'Certificate check failed when reaching GitHub. Check your proxy or system clock.')
+  if (/ERR_(CONNECTION|TIMED_OUT|NAME_NOT_RESOLVED|INTERNET_DISCONNECTED|NETWORK|PROXY|TUNNEL|ADDRESS_UNREACHABLE|EMPTY_RESPONSE)|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up|timed? ?out|TimeoutError|aborted|fetch failed/i.test(text)) return pick('连不上 GitHub，可能需要代理，或稍后再试。', 'Cannot reach GitHub. You may need a proxy, or try again later.')
+  if (/HTTP 5\d\d\b/.test(text)) return pick('GitHub 暂时出错，稍后再试。', 'GitHub returned an error. Try again later.')
+  if (/HTTP 404\b/.test(text)) return pick('发布页上暂时找不到这个版本的文件，稍后再试。', 'The release files are not on GitHub yet. Try again later.')
+  if (/ENOSPC|no space/i.test(text)) return pick('磁盘空间不够，清理后再下载。', 'Not enough disk space. Free some space and download again.')
+  if (/EPERM|EACCES|EBUSY|operation not permitted|access is denied/i.test(text)) return pick('没法写入更新文件，可能被杀毒软件拦截。', 'Could not write the update file. Antivirus software may be blocking it.')
+  if (/sha512 checksum mismatch|checksum/i.test(text)) return pick('下载的文件不完整，再下载一次。', 'The download was incomplete. Download it again.')
+  if (stage === 'install') return pick('没能启动安装程序，可以到发布页手动下载安装。', 'The installer did not start. You can install manually from the releases page.')
+  if (stage === 'download') return pick('下载没有完成，稍后再试。', 'The download did not finish. Try again later.')
+  return pick('没能检查更新，稍后再试。', 'Could not check for updates. Try again later.')
 }

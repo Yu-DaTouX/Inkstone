@@ -348,7 +348,7 @@ export class RemoteAccess {
   async startShare(sessionId: string, title: string): Promise<SessionShareStartResult> {
     const direct = this.directTunnelUrl()
     if (!direct || !this.relayServer?.running) {
-      return { ok: false, reason: 'remote-off', error: pick('先在「设置 › 设备」里开启设备连接（Tailscale 或 Radmin）', 'Turn on device access (Tailscale or Radmin) in Settings › Devices first') }
+      return { ok: false, reason: 'remote-off', error: pick('先在「设置 → 手机与远程」里打开手机接入', 'Turn on phone access in Settings → Phone & remote first') }
     }
     const existing = this.shares.get(sessionId)
     if (existing) return { ok: true, share: this.shareView(sessionId)! }

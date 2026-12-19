@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import {
   CircleHelp,
+  Bot,
+  ChevronsDownUp,
   Columns2,
   Eye,
   FileDiff,
@@ -14,6 +16,8 @@ import {
   PanelRight,
   Search,
   Settings,
+  ShieldCheckIcon,
+  ShieldOffIcon,
   SlidersHorizontal,
   Square,
   SquarePen,
@@ -63,15 +67,21 @@ import {
   COMMAND_ACTION_IDS,
   COMMAND_PREFIXES,
   PALETTE_GROUP_ORDER,
+  PALETTE_TIP_PREFIXES,
+  commonCommands,
   groupCommands,
   limitCommandGroup,
   limitCommands,
   messageSnippet,
   navigableCommands,
+  paletteShellItem,
   parsePaletteQuery,
+  prefixMode,
   rankCommands,
+  recentSessionCommands,
   shouldExecuteOnEnter,
   type CommandItem,
+  type CommandPrefix,
   type PaletteMode
 } from './command-items'
 import { commandText } from './command-text'
@@ -80,6 +90,8 @@ import { settingsNavEntries } from '../settings/types'
 import { settingsNavLabel } from '../settings/root/nav-label'
 import './command-palette.css'
 import { shortProject as shortPath } from '../sidebar/sidebar-model'
+import { normalizePermissionMode } from '../../../../shared/approval'
+import { requestPermissionMode } from '../permission-confirm'
 
 const SESSION_LIMIT = 8
 const MESSAGE_LIMIT = 12
@@ -122,16 +134,20 @@ const ACTION_ICONS: Record<string, LucideIcon> = {
   [COMMAND_ACTION_IDS.settingsUsage]: UserRound,
   [COMMAND_ACTION_IDS.stopSession]: Square,
   [COMMAND_ACTION_IDS.shareSession]: Users,
-  [COMMAND_ACTION_IDS.joinWatch]: Users
+  [COMMAND_ACTION_IDS.joinWatch]: Users,
+  [COMMAND_ACTION_IDS.switchModel]: Bot,
+  [COMMAND_ACTION_IDS.compactSession]: ChevronsDownUp
 }
 
-function commandIcon(item: CommandItem, theme: string): LucideIcon {
-  if (item.group === 'session') return MessageSquare
+function commandIcon(item: CommandItem, theme: string, permission: string): LucideIcon {
+  if (item.group === 'session' || item.group === 'recent') return MessageSquare
+  if (item.group === 'shell') return SquareTerminal
   if (item.group === 'message') return MessageSquareText
   if (item.group === 'help') return CircleHelp
   if (item.group === 'file') return FileText
   if (item.group === 'content') return TextSearch
   if (item.id === COMMAND_ACTION_IDS.toggleTheme) return theme === 'dark' ? Sun : Moon
+  if (item.id === COMMAND_ACTION_IDS.permissionMode) return permission === 'all' ? ShieldCheckIcon : ShieldOffIcon
   if (item.id.startsWith(SETTINGS_COMMAND_PREFIX)) return SlidersHorizontal
   return ACTION_ICONS[item.id] ?? SquarePen
 }
@@ -164,11 +180,15 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
 
   const parsed = useMemo(() => parsePaletteQuery(query), [query])
   const trimmedTerm = parsed.term.trim()
-  const searchSessions = parsed.mode === 'session' || (parsed.mode === 'default' && !!trimmedTerm)
+  const searchSessions = parsed.mode === 'default'
   const searchArchived = searchSessions && !!trimmedTerm
   const searchMessages = isOpen && parsed.mode === 'message' && !!trimmedTerm
   const searchActions = parsed.mode === 'default' || parsed.mode === 'action'
   const theme = useStore((s) => s.settings?.theme ?? 'dark')
+  const permission = useStore((s) => normalizePermissionMode(s.settings?.permissionMode))
+  const hasSession = useStore((s) => !!s.session?.sessionId)
+  const viewPath = useStore((s) => searchSessions ? (s.peekedPath ?? s.session?.sessionFile ?? null) : null)
+  const canRunShell = useStore((s) => !!(s.session?.sessionId || s.peekedPath))
   const sessions = useStore((s) => searchSessions ? s.sessions : NO_SESSIONS)
   const titles = useStore((s) => searchSessions ? s.titles : NO_TITLES)
   const manualTitles = useStore((s) => searchSessions ? s.manualTitles : NO_TITLES)
@@ -197,6 +217,18 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
         label: text.newSession,
         keywords: 'new chat session 新建 新对话 新会话',
         shortcut: shortcutKeys('newSession')
+      },
+      {
+        id: COMMAND_ACTION_IDS.switchModel,
+        group: 'action',
+        label: text.switchModel,
+        keywords: 'model switch provider 模型 切换 换模型'
+      },
+      {
+        id: COMMAND_ACTION_IDS.permissionMode,
+        group: 'action',
+        label: permission === 'all' ? text.permissionToDanger : text.permissionToAll,
+        keywords: 'permission approve unrestricted mode 权限 审批 危险 直接执行 档位'
       },
       {
         id: COMMAND_ACTION_IDS.focusSearch,
@@ -301,6 +333,14 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
         keywords: 'join watch viewer invite 加入 旁观 共享 邀请 多人'
       }
     ]
+    if (hasSession && !running) {
+      items.push({
+        id: COMMAND_ACTION_IDS.compactSession,
+        group: 'action',
+        label: text.compactSession,
+        keywords: 'compact context summarize 压缩 上下文 整理 概括'
+      })
+    }
     if (running) {
       items.push({
         id: COMMAND_ACTION_IDS.stopSession,
@@ -311,7 +351,7 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
       })
     }
     return items
-  }, [text, settingsCopy, theme, running, lang])
+  }, [text, settingsCopy, theme, running, lang, permission, hasSession])
 
   const sessionItemsOf = useCallback(
     (archived: boolean): CommandItem[] =>
@@ -346,38 +386,48 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
   }, [messages, text])
 
   const helpItems = useMemo<CommandItem[]>(
-    () =>
-      COMMAND_PREFIXES.map((prefix) => ({
+    () => [
+      { id: 'help:none', group: 'help' as const, label: text.helpDefault, keywords: 'help prefix default', helpPrefix: '' as const },
+      ...COMMAND_PREFIXES.map((prefix) => ({
         id: `help:${prefix}`,
         group: 'help' as const,
         label: text.helpRows[prefix],
         keywords: `help prefix ${prefix}`,
         helpPrefix: prefix,
         meta: prefix
-      })),
+      }))
+    ],
     [text]
   )
+
+  const shellItem = useMemo<CommandItem | null>(() => {
+    if (parsed.mode !== 'shell') return null
+    const item = paletteShellItem(parsed.term)
+    if (!item) return null
+    if (!canRunShell) return { ...item, disabled: true, reason: text.shellNoSession }
+    return item.shellExcludeFromContext ? { ...item, meta: text.shellNoContext } : item
+  }, [parsed.mode, parsed.term, canRunShell, text])
 
   const visible = useMemo(() => {
     switch (parsed.mode) {
       case 'action':
         return rankCommands(actionItems, parsed.term)
-      case 'session':
-        return limitCommands(trimmedTerm ? [...rankCommands(sessionItems, parsed.term), ...rankCommands(archivedSessionItems, parsed.term)] : rankCommands(sessionItems, parsed.term), SESSION_LIMIT)
       case 'message':
         if (!trimmedTerm) return []
         return limitCommandGroup(rankCommands(messageItems, parsed.term), 'message', MESSAGE_LIMIT)
       case 'file':
       case 'content':
         return trimmedTerm ? fileSearch.items : []
+      case 'shell':
+        return shellItem ? [shellItem] : []
       case 'help':
         return rankCommands(helpItems, parsed.term)
       default: {
-        if (!trimmedTerm) return limitCommands(rankCommands(actionItems, parsed.term), SESSION_LIMIT)
+        if (!trimmedTerm) return [...commonCommands(actionItems), ...recentSessionCommands(sessionItems, viewPath)]
         return limitCommands([...rankCommands([...actionItems, ...sessionItems], parsed.term), ...rankCommands(archivedSessionItems, parsed.term)], SESSION_LIMIT)
       }
     }
-  }, [parsed.mode, parsed.term, trimmedTerm, actionItems, sessionItems, archivedSessionItems, messageItems, helpItems, fileSearch.items])
+  }, [parsed.mode, parsed.term, trimmedTerm, actionItems, sessionItems, archivedSessionItems, messageItems, helpItems, fileSearch.items, shellItem, viewPath])
 
   const groups = useMemo(() => groupCommands(visible, PALETTE_GROUP_ORDER), [visible])
   const options = useMemo(() => navigableCommands(visible), [visible])
@@ -439,9 +489,15 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
   const runItem = async (item: CommandItem): Promise<RunResult> => {
     const store = useStore.getState()
 
-    if (item.helpPrefix) {
+    if (item.helpPrefix !== undefined) {
       setQuery(item.helpPrefix)
       return { ok: true, keepOpen: true }
+    }
+
+    if (item.shellCommand) {
+      onNavigate?.('chat')
+      const result = await store.runBash(item.shellCommand, item.shellExcludeFromContext ? { excludeFromContext: true } : undefined)
+      return result.ok ? { ok: true } : { ok: false, error: result.error ?? text.failed }
     }
 
     if (item.filePath) {
@@ -515,6 +571,25 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
       case COMMAND_ACTION_IDS.stopSession:
         await store.abort()
         return { ok: true }
+      case COMMAND_ACTION_IDS.switchModel: {
+        onNavigate?.('chat')
+        // 等面板关掉、焦点回到主界面后再点输入框底栏的模型按钮，否则弹层会被面板关闭时的焦点归还收起
+        window.setTimeout(() => {
+          const trigger = document.querySelector<HTMLElement>('[data-testid="composer-v3"] [data-chat-provider-model-picker="true"]')
+          if (trigger) trigger.click()
+          else openSettingsDialog('models')
+        }, 80)
+        return { ok: true }
+      }
+      case COMMAND_ACTION_IDS.permissionMode:
+        requestPermissionMode(permission === 'all' ? 'danger' : 'all')
+        return { ok: true }
+      case COMMAND_ACTION_IDS.compactSession: {
+        onNavigate?.('chat')
+        if (!(await store.ensureActivated())) return { ok: false, error: text.activationFailed }
+        const result = await useStore.getState().compact()
+        return result.ok ? { ok: true } : { ok: false, error: result.error ?? text.failed }
+      }
       default: {
         if (item.messageId) {
           const messageId = item.messageId
@@ -621,7 +696,7 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
       <CommandSurfaceBody>
         <div ref={listRef} id="cmd-list" className="cmd-list" role="listbox" aria-label={text.paletteLabel}>
           {options.length === 0 ? (
-            <EmptyState size="sm" title={emptyTitle(parsed.mode, trimmedTerm, text, fileSearch, !!owner?.cwd)} data-testid="v3-command-empty" />
+            <EmptyState size="sm" title={emptyTitle(parsed.mode, trimmedTerm, text, fileSearch, !!owner?.cwd, canRunShell)} data-testid="v3-command-empty" />
           ) : (
             groups.map((section) => (
               <div key={section.group} className="cmd-group" role="group" aria-label={groupLabel(section.group, text)}>
@@ -632,7 +707,7 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
                   const index = optionIndex.get(item.id) ?? -1
                   const active = index === safeIndex
                   const aside = item.disabled && item.reason ? item.reason : item.meta
-                  const ItemIcon = commandIcon(item, theme)
+                  const ItemIcon = commandIcon(item, theme, permission)
                   return (
                     <ListRow
                       key={item.id}
@@ -688,12 +763,23 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
           <Kbd>Enter</Kbd>
           {text.footRun}
         </span>
-        <span className="cmd-foot__item cmd-foot__help">
-          <Kbd>?</Kbd>
-          {text.footPrefixes}
+        <span className="cmd-foot__tips" data-testid="v3-command-tips">
+          {PALETTE_TIP_PREFIXES.map((prefix) => (
+            <PrefixTip key={prefix} prefix={prefix} label={text.tipLabels[prefix]} active={parsed.mode === prefixMode(prefix)} />
+          ))}
+          <PrefixTip prefix="?" label={text.tipLabels['?']} active={parsed.mode === 'help'} />
         </span>
       </CommandSurfaceFooter>
     </CommandSurface>
+  )
+}
+
+function PrefixTip({ prefix, label, active }: { prefix: CommandPrefix; label: string; active: boolean }): ReactElement {
+  return (
+    <span className="cmd-foot__item cmd-foot__tip" data-active={active ? 'true' : undefined}>
+      <Kbd>{prefix}</Kbd>
+      {label}
+    </span>
   )
 }
 
@@ -703,7 +789,8 @@ function roleLabel(role: string, text: ReturnType<typeof commandText>): string {
   return text.roleUser
 }
 
-function emptyTitle(mode: PaletteMode, term: string, text: ReturnType<typeof commandText>, search: PaletteFileSearch, hasProject: boolean): string {
+function emptyTitle(mode: PaletteMode, term: string, text: ReturnType<typeof commandText>, search: PaletteFileSearch, hasProject: boolean, canRunShell: boolean): string {
+  if (mode === 'shell') return canRunShell ? text.shellHint : text.shellNoSession
   if (mode === 'file' || mode === 'content') {
     if (!hasProject) return text.fileNoProject
     if (!term) return mode === 'file' ? text.fileHint : text.contentHint
@@ -713,12 +800,17 @@ function emptyTitle(mode: PaletteMode, term: string, text: ReturnType<typeof com
     return mode === 'file' ? text.fileEmpty : text.contentEmpty
   }
   if (mode === 'message') return term ? text.messageEmpty : text.messageHint
-  if (mode === 'session') return text.sessionEmpty
   return text.empty
 }
 
 function groupLabel(group: CommandItem['group'], text: ReturnType<typeof commandText>): string {
   switch (group) {
+    case 'common':
+      return text.groupCommon
+    case 'recent':
+      return text.groupRecent
+    case 'shell':
+      return text.groupShell
     case 'session':
       return text.groupSession
     case 'message':
