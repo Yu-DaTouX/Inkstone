@@ -722,7 +722,6 @@
   "quota.credentialsUnreadable": "Saved account credentials could not be read; some accounts are hidden. See Settings › Models",
   "quota.usedInline": "{pct}% used",
   "quota.usedMain": "used",
-  "rail.cantDeleteCurrent": "In use",
   "rail.copyPath": "Copy path",
   "rail.delete": "Delete",
   "rail.empty": "No sessions yet. Say something and it will show up here.",

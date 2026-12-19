@@ -722,7 +722,6 @@
   "quota.credentialsUnreadable": "账号凭据读取失败，部分账号未显示，见「设置 › 模型」",
   "quota.usedInline": "已用 {pct}%",
   "quota.usedMain": "已用",
-  "rail.cantDeleteCurrent": "使用中",
   "rail.copyPath": "复制路径",
   "rail.delete": "删除",
   "rail.empty": "还没有会话。开始聊一句，它就会出现在这里。",

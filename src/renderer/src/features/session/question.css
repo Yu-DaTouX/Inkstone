@@ -35,6 +35,15 @@
   .v3-qtitle { font-weight: var(--w-medium); }
   .v3-qoption-t { min-width: 0; flex: 1; overflow-wrap: anywhere; }
   .v3-qcard > .v3-qfoot { margin: 0; padding: 0 var(--s-16) var(--s-12); }
+  /* 超时后的补答卡：比原卡矮一截，题目一行，选项排成一排小按钮，最多两行字 */
+  .v3-qlate { animation: none; }
+  .v3-qlate.collapsed > .v3-qhead { padding-bottom: var(--s-12); }
+  .v3-qlate-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; color: var(--fg2); }
+  .v3-qlate-body { display: flex; flex-direction: column; gap: var(--s-6); padding: var(--s-6) var(--s-16) var(--s-12); }
+  .v3-qlate-hint { margin: 0; color: var(--fg3); font-size: var(--t-footnote); line-height: var(--t-footnote-lh); }
+  .v3-qlate-options { display: flex; flex-wrap: wrap; gap: var(--s-6); }
+  .v3-qlate-options > .ui-btn { max-width: 100%; height: auto; min-height: var(--size-btn-sm); font-size: var(--t-footnote); font-weight: var(--w-regular); }
+  .v3-qlate-option { font-weight: var(--w-regular); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; white-space: normal; text-align: left; }
 
   .v3-qfield { margin-bottom: var(--s-10); }
   .v3-qfield-label { display: block; margin-bottom: var(--s-4); color: var(--fg); font-size: var(--t-prose); line-height: var(--t-prose-lh); overflow-wrap: anywhere; }
