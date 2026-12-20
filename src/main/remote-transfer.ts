@@ -28,6 +28,12 @@ export function planTransfer(cwd: string, params: Record<string, unknown>): Tran
   return { direction, local, remote }
 }
 
+export function sftpEnvironment(): NodeJS.ProcessEnv {
+  // Windows OpenSSH exits with code 255 and no stderr if ProgramData is missing.
+  const allowed = /^(?:SystemRoot|Windir|ProgramData|UserProfile|Home|Path|Tmp|Temp|SSH_AUTH_SOCK|LANG|LC_CTYPE)$/i
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) => allowed.test(key)))
+}
+
 export function sftpBatch(host: string, config?: string): Batch {
   if (!/^[a-z0-9][a-z0-9._-]{0,127}$/i.test(host)) throw new Error('Invalid host alias')
   const ssh = process.platform === 'win32' ? windowsSshExecutable() : '/usr/bin/ssh'
@@ -37,8 +43,7 @@ export function sftpBatch(host: string, config?: string): Batch {
   const opts = [...linuxSshOptions, 'ServerAliveInterval=15', 'ServerAliveCountMax=3', 'PermitLocalCommand=no']
   const args = ['-q', '-b', '-', '-S', ssh, ...(config ? ['-F', config] : []), ...opts.flatMap(v => ['-o', v]), host]
   return (cwd, commands, signal) => new Promise<void>((done, fail) => {
-    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(?:SystemRoot|Windir|UserProfile|Home|Path|Tmp|Temp|SSH_AUTH_SOCK|LANG|LC_CTYPE)$/i.test(k)))
-    const child = spawn(client, args, { cwd, env, windowsHide: true, timeout: 300_000, signal })
+    const child = spawn(client, args, { cwd, env: sftpEnvironment(), windowsHide: true, timeout: 300_000, signal })
     let error = ''
     child.stdout.resume()
     child.stderr.on('data', chunk => { error = (error + chunk).slice(-800) })
