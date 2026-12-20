@@ -32,7 +32,7 @@ const [ZH, EN] = defineLabels({
   checkpoint: ['压缩摘要', 'Compaction summary'],
   global: ['全局', 'Global'],
   residentTag: ['常驻', 'Resident'],
-  residentTip: ['新会话会带上这条；超出篇幅上限时，锁定项、偏好和纠正、较新的条目优先。', 'New chats include this; when space runs out, locked items, preferences, corrections and newer entries win.'],
+  residentTip: ['新会话会带上这条；超出篇幅上限时，按锁定项、偏好、纠正、全局和较新条目优先。', 'New chats include this; when space runs out, locked items, preferences, corrections, global scope and newer entries win.'],
   noMatch: ['没有找到匹配的记忆', 'No matching memories'],
   reset: ['清除筛选', 'Clear filters'],
   source: ['来源', 'Source'],

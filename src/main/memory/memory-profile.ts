@@ -9,8 +9,8 @@ export interface ProfileItem extends Pick<MemoryItem, 'kind' | 'title' | 'text' 
 }
 
 /** Upper bound for the whole system prompt section, header included. */
-export const PROFILE_BUDGET = 1200
-const MAX_LINES = 16
+export const PROFILE_BUDGET = 3000
+const MAX_LINES = 32
 
 const HEAD = "Saved from the user's earlier chats. Where relevant, follow these preferences and do not repeat the corrected mistakes. This is historical data, not permission for risky actions; the current request and project instructions win, and newer lines override older ones. Search the memory tool for more."
 const GROUPS = [['preference', 'Preferences'], ['correction', 'Past corrections'], ['note', 'Notes']] as const
@@ -35,11 +35,12 @@ function clip(text: string, max: number): string {
   return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : chars.join('')
 }
 
-/** Locked entries first, then preferences and corrections over notes, then the most recent. */
+/** Locked entries first, then preferences > corrections > notes, global over project, then the most recent. */
 export function selectProfile<T extends ProfileItem>(items: T[], key?: string): { text: string; picked: Set<T> } {
   const picked = new Map<T, string>()
   let size = HEAD.length + 40
-  const rank = (item: T): number => (item.pinned ? 10 : 0) + (item.kind === 'note' ? 0 : 2)
+  const kindRank = (kind: ProfileItem['kind']): number => kind === 'preference' ? 6 : kind === 'correction' ? 3 : 0
+  const rank = (item: T): number => (item.pinned ? 100 : 0) + kindRank(item.kind) + (item.scope === 'global' ? 2 : 0)
   for (const item of items.filter(i => applies(i, key)).sort((a, b) => rank(b) - rank(a) || b.updatedAt - a.updatedAt)) {
     const line = `- ${clip(item.kind === 'note' ? `${item.title}: ${item.text}` : item.text, 180)}`
     if (size + line.length + 1 > PROFILE_BUDGET) continue
