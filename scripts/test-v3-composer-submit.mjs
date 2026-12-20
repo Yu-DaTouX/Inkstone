@@ -16,7 +16,7 @@ await withTestDir('inkstone-composer-submit-', async (dir) => {
         export { I18nProvider } from './src/renderer/src/i18n'
         export { useStore } from './src/renderer/src/state/store'
         export { useComposerSubmitAdapter } from './src/renderer/src/t3/adapters/composer-submit'
-        export { setComposerQuestion } from './src/renderer/src/features/session/question-composer'
+        export { setComposerFormAnswer, setComposerQuestion } from './src/renderer/src/features/session/question-composer'
       `,
       resolveDir: process.cwd()
     },
@@ -27,7 +27,7 @@ await withTestDir('inkstone-composer-submit-', async (dir) => {
     const calls = []
     const record = (name) => (...args) => { calls.push([name, ...args]) }
     globalThis.window = storeWindow({ stashImages: record('stashImages') })
-    const { React, renderToStaticMarkup, I18nProvider, useStore, useComposerSubmitAdapter, setComposerQuestion } = createRequire(import.meta.url)(outfile)
+    const { React, renderToStaticMarkup, I18nProvider, useStore, useComposerSubmitAdapter, setComposerFormAnswer, setComposerQuestion } = createRequire(import.meta.url)(outfile)
     // SSR 用本次测试的 store 快照，包含没有提供 getServerSnapshot 的模型探测 hook。
     const sync = React.useSyncExternalStore
     React.useSyncExternalStore = (subscribe, get) => sync(subscribe, get, get)
@@ -42,7 +42,7 @@ await withTestDir('inkstone-composer-submit-', async (dir) => {
       useStore.setState({
         session: { sessionId: 'a', model: { provider: 'fixture' }, ...session },
         models: [], commands: [], runners: [], attachments: files,
-        uiRequests: question ? [{ id: 'question', method: 'input' }] : [],
+        uiRequests: question ? [question === true ? { id: 'question', method: 'input' } : question] : [],
         ensureActivated: async () => {
           calls.push(['activate'])
           if (editDuringActivation) ports.value = editDuringActivation
@@ -90,7 +90,16 @@ await withTestDir('inkstone-composer-submit-', async (dir) => {
       assert.deepEqual(await submit(value, { files: [] }), ['send', 'clear', 'drop'], value)
       assert.equal(calls[0][1], value)
     }
-    console.log('提交适配器：!! 本地执行、歧义留稿、附件隔离、激活期间改稿与普通消息分流通过')
+    // 只在卡片上勾了选项、输入框没写字：照样交给表单提交；普通问题空着回车什么也不做
+    const typed = []
+    const release = setComposerFormAnswer('question', (text) => { typed.push(text); return true })
+    const form = { id: 'question', method: 'input', form: [{ name: 'keys', label: '按键', kind: 'multi', options: ['甲', '乙'] }] }
+    assert.deepEqual(await submit('', { question: form, files: [] }), [])
+    assert.deepEqual(typed, [''])
+    assert.deepEqual(await submit('  ', { question: true, files: [] }), [])
+    assert.deepEqual(typed, [''])
+    release()
+    console.log('提交适配器：只勾选项也能提交表单题，!! 本地执行、歧义留稿、附件隔离、激活期间改稿与普通消息分流通过')
   } finally {
     restore()
   }

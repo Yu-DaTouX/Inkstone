@@ -35,6 +35,13 @@
   .v3-qtitle { font-weight: var(--w-medium); }
   .v3-qoption-t { min-width: 0; flex: 1; overflow-wrap: anywhere; }
   .v3-qcard > .v3-qfoot { margin: 0; padding: 0 var(--s-16) var(--s-12); }
+  /* 回答写在主输入框：卡片底部一行指引接到输入框，不再隔一排按钮 */
+  .v3-qcard:has(> .v3-qbridge) > .v3-qbody { padding-bottom: var(--s-6); }
+  .v3-qcard:has(> .v3-qbridge) .v3-qfield:last-child { margin-bottom: 0; }
+  .v3-qbridge { display: flex; align-items: center; gap: var(--s-6); margin: 0; padding: 0 var(--s-16) var(--s-6); color: var(--fg3); font-size: var(--t-footnote); line-height: var(--t-footnote-lh); }
+  .v3-qbridge > svg { flex: none; color: var(--ask-t, var(--fg3)); }
+  .v3-qbridge > span { min-width: 0; overflow-wrap: anywhere; }
+  .v3-qoption > .v3-qoption-n { flex: none; margin-inline-start: auto; }
   /* 超时后的补答卡：比原卡矮一截，题目一行，选项排成一排小按钮，最多两行字 */
   .v3-qlate { animation: none; }
   .v3-qlate.collapsed > .v3-qhead { padding-bottom: var(--s-12); }

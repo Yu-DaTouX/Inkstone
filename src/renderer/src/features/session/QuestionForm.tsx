@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
 import { useT } from '../../i18n'
 import { QUESTION_PLAIN_KEY, type QuestionField } from '../../../../shared/question-form'
-import { Button, Slider, TextArea, TextField } from '../../ui'
+import { Button, Kbd, Slider, TextArea, TextField } from '../../ui'
 import { CardActions } from '../../ui/Card'
 import { CheckIcon } from '../../ui/icons'
-import { clearComposerText, readComposerText, setComposerFormAnswer } from './question-composer'
+import { clearComposerText, focusComposerEditor, onComposerText, readComposerText, setComposerFormAnswer, setComposerFormPicks } from './question-composer'
+import { claimDigitKeys, digitChoiceIndex } from './question-keys'
+import { isTypingKey } from './typing-guard'
 import { useAskDrafts, type FormValue } from './ask-drafts'
 
 type Value = FormValue
@@ -74,6 +76,62 @@ export function QuestionForm({ draftId, fields, question, busy, submitLabel, onS
   const composerId = composer?.requestId
   useEffect(() => composerId ? setComposerFormAnswer(composerId, (text) => latest.current(text)) : undefined, [composerId])
 
+  // 在输入框里写了字，就收起这一项的「请先填写」
+  const composerField = composer?.field
+  useEffect(() => composerField ? onComposerText((hasText) => {
+    if (hasText) setMissing((prev) => (prev.includes(composerField) ? prev.filter((n) => n !== composerField) : prev))
+  }) : undefined, [composerField])
+
+  // 走主输入框时卡片不放按钮：勾选数报给输入框的「提交回答」，数字键勾选，回车提交，直接打字转到输入框
+  const pickField = composer ? fields.find((f) => f.name === composer.field && (f.kind === 'choice' || f.kind === 'multi')) : undefined
+  const picked = pickField ? values[pickField.name] : undefined
+  const pickCount = Array.isArray(picked) ? picked.length : picked ? 1 : 0
+  useEffect(() => composerId ? setComposerFormPicks(composerId, pickCount) : undefined, [composerId, pickCount])
+  // 按上一次状态翻转：连点、数字键连按都不会丢勾选
+  const flip = (f: QuestionField, label: string): void => {
+    edited.current = true
+    if (f.kind !== 'multi') setOther((prev) => ({ ...prev, [f.name]: '' }))
+    setValues((prev) => {
+      const v = prev[f.name]
+      if (f.kind !== 'multi') return { ...prev, [f.name]: v === label ? '' : label }
+      const list = v as string[]
+      return { ...prev, [f.name]: list.includes(label) ? list.filter((x) => x !== label) : [...list, label] }
+    })
+    setMissing((prev) => prev.filter((n) => n !== f.name))
+  }
+  const toggle = useRef<(index: number) => void>(() => undefined)
+  toggle.current = (index) => {
+    const raw = pickField?.options?.[index]
+    if (pickField && raw !== undefined) flip(pickField, typeof raw === 'string' ? raw : raw.label)
+  }
+  const pickOptions = pickField?.options?.length ?? 0
+  useEffect(() => {
+    if (!pickOptions || busy) return undefined
+    const claim = claimDigitKeys()
+    const onKey = (event: KeyboardEvent): void => {
+      if (!claim.owns()) return
+      const index = digitChoiceIndex(event, pickOptions)
+      if (index === null) return
+      event.preventDefault()
+      toggle.current(index)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      claim.release()
+    }
+  }, [pickOptions, busy])
+  const optionKey = (event: React.KeyboardEvent<HTMLButtonElement>): void => {
+    if (!composer || event.nativeEvent.isComposing) return
+    if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
+      event.preventDefault()
+      if (!event.repeat && !busy) submit()
+      return
+    }
+    if (event.key.length !== 1 || event.key === ' ' || /^[1-9]$/.test(event.key) || !isTypingKey(event)) return
+    focusComposerEditor()
+  }
+
   return (
     <div className="v3-qform" data-testid="v3-question-form">
       <div className="v3-qform-fields">
@@ -97,9 +155,10 @@ export function QuestionForm({ draftId, fields, question, busy, submitLabel, onS
               {f.kind === 'choice' || f.kind === 'multi' ? (
                 <>
                   <div className="v3-qoptions" role="group" aria-label={f.label} aria-describedby={bad ? errId : undefined}>
-                    {f.options!.map((raw) => {
+                    {f.options!.map((raw, i) => {
                       const o = typeof raw === 'string' ? { label: raw, description: undefined } : raw
                       const on = f.kind === 'multi' ? (v as string[]).includes(o.label) : v === o.label
+                      const viaComposer = f === pickField
                       return (
                         <button
                           key={o.label}
@@ -108,17 +167,15 @@ export function QuestionForm({ draftId, fields, question, busy, submitLabel, onS
                           data-kind={f.kind}
                           aria-pressed={on}
                           disabled={busy}
-                          onClick={() => {
-                            if (f.kind === 'multi') set(f.name, on ? (v as string[]).filter((x) => x !== o.label) : [...(v as string[]), o.label])
-                            else {
-                              setOther((prev) => ({ ...prev, [f.name]: '' }))
-                              set(f.name, on ? '' : o.label)
-                            }
-                          }}
+                          // 鼠标点选不抢走输入框的焦点，点完接着打字或回车
+                          onPointerDown={viaComposer ? (event) => { if (event.pointerType === 'mouse' && document.activeElement?.closest('[data-testid="composer-input"]')) event.preventDefault() } : undefined}
+                          onKeyDown={viaComposer ? optionKey : undefined}
+                          onClick={() => flip(f, o.label)}
                         >
                           <span className="v3-qcheck" aria-hidden>{on && f.kind === 'multi' ? <CheckIcon size={10} /> : null}</span>
                           <span className="v3-qoption-label">{o.label}</span>
                           {o.description ? <span className="v3-qoption-desc">{o.description}</span> : null}
+                          {viaComposer && i < 9 ? <Kbd className="v3-qoption-n" aria-hidden>{i + 1}</Kbd> : null}
                         </button>
                       )
                     })}
@@ -178,9 +235,7 @@ export function QuestionForm({ draftId, fields, question, busy, submitLabel, onS
                     }} data-testid="v3-question-secret-plain">{t('qf.secretPlain')}</Button> : null}
                   </div>
                 </div>
-              ) : f.kind === 'text' && f.name === composer?.field ? (
-                <span className="v3-qoption-desc" data-testid="v3-question-answer-below">{t('q.answerBelow')}</span>
-              ) : f.kind === 'text' || f.kind === 'secret' ? (
+              ) : f.kind === 'text' && f.name === composer?.field ? null : f.kind === 'text' || f.kind === 'secret' ? (
                 <TextArea id={`v3qf-${f.name}`} aria-label={f.label} rows={2} placeholder={f.placeholder} value={v as string} isDisabled={busy} isInvalid={bad} aria-describedby={describedBy} onChange={(text) => set(f.name, text)} />
               ) : (
                 <TextField
@@ -201,9 +256,11 @@ export function QuestionForm({ draftId, fields, question, busy, submitLabel, onS
           )
         })}
       </div>
-      <CardActions className="v3-qfoot" lead={<Button isDisabled={busy} onPress={onSkip} data-testid="v3-question-form-skip">{t('q.skip')}</Button>}>
-        <Button variant="primary" isDisabled={busy} onPress={submit} data-testid="v3-question-form-submit">{submitLabel}</Button>
-      </CardActions>
+      {composer ? null : (
+        <CardActions className="v3-qfoot" lead={<Button isDisabled={busy} onPress={onSkip} data-testid="v3-question-form-skip">{t('q.skip')}</Button>}>
+          <Button variant="primary" isDisabled={busy} onPress={submit} data-testid="v3-question-form-submit">{submitLabel}</Button>
+        </CardActions>
+      )}
     </div>
   )
 }
