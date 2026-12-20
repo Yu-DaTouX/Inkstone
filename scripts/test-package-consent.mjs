@@ -1,5 +1,5 @@
-import { mock } from 'node:test'
 import { runSuite } from './lib/test-suite.mjs'
+import { mock } from 'node:test'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { askPackageConsent } = await compile('src/main/capabilities/package-consent.ts', { external: ['electron'] })
