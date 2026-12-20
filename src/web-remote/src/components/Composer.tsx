@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type Re
 import type { RemoteImageInput, RemoteModel, RemoteSpeed, RemoteQueue, RemoteQueueOp } from '@shared/remote-protocol'
 import { changeDraft, draftKey, emptyDraft, finishSend, moveDraft, type Draft } from '../api/composer-drafts'
 import { useOverlayBack } from '../useOverlayBack'
-import { SearchIcon, CheckIcon, ZapIcon, CornerUpRight, PaperclipIcon, Trash2, X } from '@icons'
+import { ModelPicker } from './ModelPicker'
+import { CheckIcon, ZapIcon, CornerUpRight, PaperclipIcon, Trash2, X } from '@icons'
 import { Btn } from './DesktopUi'
 
 // 有提问在等时，输入框改成回答框：和桌面端一样，自由回答走主输入框
@@ -17,6 +18,7 @@ interface ComposerProps {
   disabled: boolean
   running: boolean
   models: readonly RemoteModel[]
+  favorites: readonly Pick<RemoteModel, 'provider' | 'id'>[]
   currentModel: RemoteModel | null
   speed: RemoteSpeed | null
   onSelectSpeed: (speed: RemoteSpeed['value']) => Promise<void>
@@ -63,7 +65,6 @@ function levelLabel(level: string): string {
 interface Choice {
   value: string
   label: string
-  provider?: string
   detail?: string
   disabled?: boolean
 }
@@ -79,11 +80,9 @@ function TextSelect({ className, title, onChange, value, children, options, disa
   note?: string
 }): ReactElement {
   const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
-  const searchable = options.some(option => option.provider)
   const selected = options.find(option => option.value === value)
-  const close = (): void => { setOpen(false); setQuery('') }
+  const close = (): void => setOpen(false)
   useOverlayBack([{ open, close }])
   useEffect(() => {
     if (!open) return
@@ -93,55 +92,30 @@ function TextSelect({ className, title, onChange, value, children, options, disa
     return () => el.close()
   }, [open])
 
-  const groups = new Map<string, Choice[]>()
-  if (open) {
-    const normalize = (text: string) => text.toLowerCase().replace(/[\s._/-]+/g, '')
-    const terms = query.trim().split(/\s+/).map(normalize)
-    for (const option of options) {
-      const key = option.provider ?? ''
-      const text = normalize([key, option.label, option.detail].join(' '))
-      if (!terms.every(term => text.includes(term))) continue
-      if (!groups.has(key)) groups.set(key, [])
-      groups.get(key)!.push(option)
-    }
-  }
   return (
     <>
       <button type="button" className={`ui-bare-btn t3-ctl t3-ctl--sm ${className}`} aria-label={title}
-        aria-description={[selected?.provider, selected?.label].filter(Boolean).join(' ')}
+        aria-description={selected?.label}
         aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={() => setOpen(true)}>
         {children}
       </button>
       {open && (
-        <dialog ref={dialog} className="rw-picker" data-searchable={searchable || undefined} aria-label={title} onCancel={close}
+        <dialog ref={dialog} className="rw-picker" aria-label={title} onCancel={close}
           onClick={e => { if (e.target === e.currentTarget) close() }}>
           <div className="rw-picker-body">
             <header><strong>{title}</strong><button type="button" aria-label="关闭" onClick={close}><X size={18} /></button></header>
             {note && <p>{note}</p>}
-            {searchable && (
-              <label className="rw-picker-search">
-                <SearchIcon size={16} />
-                <input type="search" aria-label="搜索供应商或模型" placeholder="搜索供应商或模型" value={query}
-                  onChange={e => setQuery(e.target.value)} />
-              </label>
-            )}
             <div className="rw-picker-list">
-              {[...groups].map(([provider, items]) => (
-                <section key={provider} aria-label={provider || undefined}>
-                  {provider && <h3>{provider}</h3>}
-                  {items.map(item => (
-                    <button type="button" key={item.value} aria-pressed={item.value === value}
-                      disabled={disabled || item.disabled} onClick={() => {
-                        close()
-                        if (item.value !== value) onChange(item.value)
-                      }}>
-                      <span>{item.label}{item.detail && item.detail !== item.label && <small>{item.detail}</small>}</span>
-                      {item.value === value && <CheckIcon size={16} />}
-                    </button>
-                  ))}
-                </section>
+              {options.map(item => (
+                <button type="button" key={item.value} aria-pressed={item.value === value}
+                  disabled={disabled || item.disabled} onClick={() => {
+                    close()
+                    if (item.value !== value) onChange(item.value)
+                  }}>
+                  <span>{item.label}{item.detail && <small>{item.detail}</small>}</span>
+                  {item.value === value && <CheckIcon size={16} />}
+                </button>
               ))}
-              {!groups.size && <p role="status">没有匹配的模型，请换个关键词</p>}
             </div>
           </div>
         </dialog>
@@ -155,6 +129,7 @@ export function Composer({
   disabled,
   running,
   models,
+  favorites,
   currentModel,
   changing,
   speed,
@@ -268,8 +243,6 @@ export function Composer({
     ...(queue?.items?.followUp ?? []).map((item) => ({ ...item, kind: 'followUp' as const }))
   ]
 
-  const modelKey = (m: RemoteModel): string => `${m.provider}::${m.id}`
-  const modelLabel = currentModel?.name || currentModel?.id || '模型'
   const placeholder = answer?.placeholder ?? (running ? (sendMode === 'steer' ? '插话，读到后接着做' : '排队，本轮结束后发送') : '问点什么')
   const showStop = running && !hasContent && !answer
 
@@ -374,21 +347,8 @@ export function Composer({
                         <div data-chat-composer-actions="right" className="t3-frame__actions">
                           <div key={key} data-chat-composer-controls="footer" className="t3-frame__controls">
                             {models.length > 0 ? (
-                              <TextSelect
-                                className="t3-model-trigger t3-model-trigger--owned"
-                                title="选择模型"
-                                disabled={disabled || changing || sending}
-                                value={currentModel ? modelKey(currentModel) : ''}
-                                options={models.map((m) => ({ value: modelKey(m), label: m.name || m.id, provider: m.provider, detail: m.id }))}
-                                onChange={(v) => {
-                                  const found = models.find((m) => modelKey(m) === v)
-                                  if (found) void onSelectModel(found)
-                                }}
-                              >
-                                <span className="t3-model-trigger__row">
-                                  <span className="t3-model-trigger__label">{modelLabel}</span>
-                                </span>
-                              </TextSelect>
+                              <ModelPicker models={models} currentModel={currentModel} favorites={favorites}
+                                disabled={disabled || changing || !!sending} onSelectModel={onSelectModel} />
                             ) : null}
                             {thinkingLevels.length > 1 ? (
                               <div className="t3-controls-bar__block t3-controls-bar__block--traits">

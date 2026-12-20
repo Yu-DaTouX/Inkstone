@@ -18,29 +18,6 @@ export function credentialFromEnv(info: AuthProviderInfo | undefined): boolean {
   return !!info && info.status === 'ready' && info.source === 'env'
 }
 
-function newestFirst(a: Pick<ModelChoice, 'provider' | 'id' | 'name'>, b: Pick<ModelChoice, 'provider' | 'id' | 'name'>): number {
-  const family = (m: Pick<ModelChoice, 'id'>): string => m.id.match(/^[a-z]+/i)?.[0] ?? m.id
-  const group = a.provider.localeCompare(b.provider) || family(a).localeCompare(family(b))
-  if (group) return group
-  const version = (m: Pick<ModelChoice, 'id'>): number[] =>
-    (m.id.match(/\d+(?:[.-]\d+)*/)?.[0] ?? '').split(/[.-]/).map(Number)
-  const av = version(a)
-  const bv = version(b)
-  for (let i = 0; i < Math.max(av.length, bv.length); i++) {
-    const difference = (bv[i] ?? 0) - (av[i] ?? 0)
-    if (difference) return difference
-  }
-  return (
-    (a.name || a.id).localeCompare(b.name || b.id, undefined, { numeric: true }) ||
-    modelKey(a).localeCompare(modelKey(b))
-  )
-}
-
-function providerRank(provider: string, order: readonly string[]): number {
-  const i = order.indexOf(provider)
-  return i < 0 ? order.length : i
-}
-
 export function isFavorite(favorites: readonly ModelChoice[], model: Pick<ModelChoice, 'provider' | 'id'>): boolean {
   const key = modelKey(model)
   return favorites.some((m) => modelKey(m) === key)
@@ -99,9 +76,4 @@ export function priceLabel(cost: ModelCost | undefined): string {
   return `${fmt(cost.input)} / ${fmt(cost.output)}`
 }
 
-export function sortByProviderThenNewest(models: readonly ModelInfo[], providerOrder: readonly string[]): ModelInfo[] {
-  return [...models].sort(
-    (a, b) =>
-      providerRank(a.provider, providerOrder) - providerRank(b.provider, providerOrder) || newestFirst(a, b)
-  )
-}
+export { sortByProviderThenNewest } from '../../../../../shared/model-selection'

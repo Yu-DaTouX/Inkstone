@@ -371,7 +371,7 @@ export class RemoteClient {
     return this.call('session.compact', { sessionId }, { key: idempotencyKey(), timeoutMs: 45_000 })
   }
 
-  models(sessionId: string): Promise<{ speed?: RemoteSpeed | null; models: RemoteModel[]; current: RemoteModel | null; thinking?: { level: string; levels: string[] } | null; pending?: boolean; favorites?: Array<{ provider: string; id: string }> }> {
+  models(sessionId: string): Promise<{ providerOrder?: string[]; speed?: RemoteSpeed | null; models: RemoteModel[]; current: RemoteModel | null; thinking?: { level: string; levels: string[] } | null; pending?: boolean; favorites?: Array<{ provider: string; id: string }> }> {
     return this.call('session.models', { sessionId })
   }
 

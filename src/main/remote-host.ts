@@ -770,11 +770,24 @@ export async function remoteModels(sessionId: string): Promise<RemoteOperationRe
   // Same list the desktop picker shows: hidden models drop out unless in use; favorites only for models still offered.
   const hidden = new Set((settings.modelHidden ?? []).map(modelKey))
   const models = all.filter((model) => !hidden.has(modelKey(model)) || (current && modelKey(current) === modelKey(model)))
+  const providers = new Set(models.map(model => model.provider))
+  const providerOrder = (settings.modelProviderOrder ?? []).filter(id => providers.has(id))
   const offered = new Set(models.map(modelKey))
   const favorites = (settings.modelFavorites ?? []).filter((choice) => offered.has(modelKey(choice))).map(({ provider, id }) => ({ provider, id }))
   const ultrafastSupported = current?.ultrafastSupported === true
   const speed = fastModeSupported(current) ? { value: activeSpeed(sessionSpeed(settings.sessionSpeeds, summary.id), ultrafastSupported), ultrafastSupported } : null
-  return { ok: true, data: { pending, speed, favorites, models: models.map(({ id, provider, name, input }) => ({ id, provider, name, input })), current: current ? { id: current.id, provider: current.provider, name: current.name, input: current.input, ultrafastSupported: current.ultrafastSupported } : null, thinking } }
+  return {
+    ok: true,
+    data: {
+      pending, speed, favorites, providerOrder, thinking,
+      models: models.map(({ id, provider, name, input, contextWindow, contextWindowAssumed, reasoning }) => ({
+        id, provider, name, input,
+        ...(contextWindow > 0 && !contextWindowAssumed ? { contextWindow } : {}),
+        ...(reasoning ? { reasoning: true } : {})
+      })),
+      current: current ? { id: current.id, provider: current.provider, name: current.name, input: current.input, ultrafastSupported: current.ultrafastSupported } : null
+    }
+  }
 }
 
 function sessionBusy(sessionId: string): boolean {

@@ -46,6 +46,8 @@ export interface RemoteSpeed {
 }
 
 export interface RemoteModel {
+  contextWindow?: number
+  reasoning?: boolean
   ultrafastSupported?: boolean
   id: string
   provider: string

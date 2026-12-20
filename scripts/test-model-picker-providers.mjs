@@ -22,7 +22,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(xai?.isAvailable === true && xai.displayName === 'xAI', '只配了 key 时归并后的供应商仍可用，名称取订阅项', JSON.stringify(xai))
   ok(ids.includes('openai-codex'), '没有 authKey 的订阅按自身 id 保留')
 
-  const groups = await compile('src/renderer/src/t3/components/chat/modelPickerGroups.ts')
+  const groups = await compile('src/shared/model-picker-groups.ts')
   const vendor = groups.modelVendor('~anthropic/claude-opus-latest')
   ok(vendor?.key === 'anthropic' && vendor.label === 'Anthropic', 'OpenRouter 的 ~ 别名归到正确厂商', JSON.stringify(vendor))
   ok(groups.modelVendor('~deepseek/deepseek-flash-latest')?.key === 'deepseek', '~deepseek 归到 DeepSeek')

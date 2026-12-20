@@ -1,4 +1,4 @@
-import { modelBrand } from "../../../../../shared/model-brand";
+import { modelBrand } from "./model-brand";
 
 export type ModelVendor = { key: string; label: string };
 
@@ -96,4 +96,78 @@ export function legacyModelSlugs(
     if (info.major < (newest.get(info.family) ?? info.major)) legacy.add(slug);
   }
   return legacy;
+}
+
+const OTHERS_GROUP_KEY = "__others__";
+
+export type ModelPickerListEntry<T> =
+  | { kind: "header"; key: string; label: string; vendorKey: string | null; favorites?: boolean; local?: boolean }
+  | { kind: "model"; model: T }
+  | { kind: "legacy"; count: number };
+
+export function buildGroupedEntries<T extends { slug: string; instanceDisplayName: string; local?: boolean | undefined }>(input: {
+  models: ReadonlyArray<T>;
+  isFavorite: (model: T) => boolean;
+  isActive: (model: T) => boolean;
+  legacyExpanded: boolean;
+  favoritesLabel: string;
+  othersLabel: string;
+}): ModelPickerListEntry<T>[] {
+  const favorites = input.models.filter(input.isFavorite);
+  const rest = input.models.filter((model) => !input.isFavorite(model));
+  const legacy = legacyModelSlugs(
+    rest.map((model) => model.slug),
+    (slug) => rest.some((model) => model.slug === slug && input.isActive(model)),
+  );
+  const current = rest.filter((model) => !legacy.has(model.slug));
+  const allLocal = current.length > 0 && current.every((model) => model.local);
+  const groups = new Map<string, { label: string; vendorKey: string | null; local?: boolean; models: T[] }>();
+  if (allLocal && current.length <= 6) {
+    groups.set("", {
+      label: current[0]!.instanceDisplayName,
+      vendorKey: null,
+      local: true,
+      models: [...current],
+    });
+  } else {
+    for (const model of current) {
+      const vendor = modelVendor(model.slug);
+      const key = vendor?.key ?? "";
+      const group = groups.get(key);
+      if (group) group.models.push(model);
+      else
+        groups.set(key, {
+          label: vendor?.label ?? model.instanceDisplayName,
+          vendorKey: vendor?.key ?? null,
+          ...(model.local ? { local: true } : {}),
+          models: [model],
+        });
+    }
+    const singles = [...groups].filter(([, group]) => group.models.length === 1);
+    if (singles.length > 1 && singles.length < groups.size) {
+      for (const [key] of singles) groups.delete(key);
+      groups.set(OTHERS_GROUP_KEY, {
+        label: input.othersLabel,
+        vendorKey: null,
+        models: singles.flatMap(([, group]) => group.models),
+      });
+    }
+  }
+  const withHeaders = groups.size > 1;
+  const entries: ModelPickerListEntry<T>[] = [];
+  if (favorites.length > 0) {
+    if (withHeaders)
+      entries.push({ kind: "header", key: "favorites", label: input.favoritesLabel, vendorKey: null, favorites: true });
+    for (const model of favorites) entries.push({ kind: "model", model });
+  }
+  for (const [key, group] of groups) {
+    if (withHeaders) entries.push({ kind: "header", key, label: group.label, vendorKey: group.vendorKey, ...(group.local ? { local: true } : {}) });
+    for (const model of group.models) entries.push({ kind: "model", model });
+  }
+  const legacyModels = rest.filter((model) => legacy.has(model.slug));
+  if (legacyModels.length > 0) {
+    entries.push({ kind: "legacy", count: legacyModels.length });
+    if (input.legacyExpanded) for (const model of legacyModels) entries.push({ kind: "model", model });
+  }
+  return entries;
 }

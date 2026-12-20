@@ -43,6 +43,7 @@ import {
 } from './api/storage'
 import { parsePairingPayload, RelayTunnel, type RelayPairing } from './api/tunnel'
 import { ApprovalAndQuestion, freeAnswerQuestion } from './components/ApprovalAndQuestion'
+import { sortByProviderThenNewest } from '@shared/model-selection'
 import { Composer } from './components/Composer'
 import { BranchIcon, HalfFoldIcon, MonitorIcon, PanelLeftIcon, PanelRightIcon, PinIcon, RefreshIcon, ShieldIcon, WifiIcon } from './components/Icons'
 import { MessageList } from './components/MessageList'
@@ -226,6 +227,7 @@ export function App(): ReactElement {
   const [pendingModel, setPendingModel] = useState(false)
   const modelsRead = useRef(0)
   const [models, setModels] = useState<RemoteModel[]>([])
+  const [favorites, setFavorites] = useState<Pick<RemoteModel, 'provider' | 'id'>[]>([])
   const [currentModel, setCurrentModel] = useState<RemoteModel | null>(null)
   const [thinkingLevel, setThinkingLevel] = useState('')
   const [thinkingLevels, setThinkingLevels] = useState<string[]>([])
@@ -315,7 +317,8 @@ export function App(): ReactElement {
       if (read !== modelsRead.current || activeClient.current !== c || activeSessionRef.current !== sid) return
       setSpeed(res.speed ?? null)
       setPendingModel(!!res.pending)
-      setModels(res.models ?? [])
+      setModels(sortByProviderThenNewest(res.models ?? [], res.providerOrder ?? []))
+      setFavorites(res.favorites ?? [])
       lastModel.current = res.current ?? null
       setCurrentModel(lastModel.current)
       setThinkingLevel(res.thinking?.level ?? '')
@@ -484,6 +487,7 @@ export function App(): ReactElement {
     setSpeed(null)
     setPendingModel(false)
     setModels([])
+    setFavorites([])
     lastModel.current = null
     setCurrentModel(null)
     setThinkingLevel('')
@@ -1095,6 +1099,7 @@ export function App(): ReactElement {
           disabled={unauthorized || !client}
           running={isRunning}
           models={models}
+          favorites={favorites}
           currentModel={currentModel}
           thinkingLevel={thinkingLevel}
           thinkingLevels={thinkingLevels}

@@ -10,10 +10,7 @@ import { useT } from "../../../i18n";
 import type { ProviderDriverKind, ProviderInstanceId } from "../../adapters/contracts";
 import "./ModelListRow.css";
 
-export function formatContextWindow(tokens: number): string {
-  if (tokens >= 1_000_000) return `${String(Math.round(tokens / 100_000) / 10)}M`;
-  return `${Math.round(tokens / 1000)}K`;
-}
+import { formatContextWindow } from "../../../../../shared/model-selection";
 
 export const ModelListRow = memo(function ModelListRow(props: {
   slug: string;

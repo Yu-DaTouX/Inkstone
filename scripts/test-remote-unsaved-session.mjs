@@ -18,6 +18,7 @@ await mkdir(join(root, 'yan'), { recursive: true })
 await writeFile(join(root, 'yan', 'desktop.json'), JSON.stringify({
   fastMode: true, sessionSpeeds: { other: 'ultrafast' },
   modelFavorites: [{ provider: 'p', id: 'f', name: 'F' }, { provider: 'p', id: 'gone' }, { provider: 'p', id: 'h' }],
+  modelProviderOrder: ['not-configured', 'p'],
   modelHidden: [{ provider: 'p', id: 'h' }, { provider: 'p', id: 'm' }]
 }), 'utf8')
 
@@ -36,7 +37,7 @@ try {
       sent.push(text)
       return { ok: true }
     },
-    listModels: async () => [{ id: 'm', provider: 'p', name: 'M', input: ['text'] }, { id: 'h', provider: 'p', name: 'H' }, { id: 'f', provider: 'p', name: 'F' }],
+    listModels: async () => [{ id: 'm', provider: 'p', name: 'M', input: ['text'] }, { id: 'h', provider: 'p', name: 'H' }, { id: 'f', provider: 'p', name: 'F', contextWindow: 128000, reasoning: true }],
     listThinkingLevels: async () => ['off'],
     live: null,
     getMessages: async (opts = {}) => (opts.includeStreaming && agent.live ? [agent.live] : [])
@@ -109,6 +110,10 @@ try {
   assert.equal(models.data.models[0].id, 'm', '模型列表来自该会话的运行实例')
   assert.deepEqual(models.data.models.map((model) => model.id), ['m', 'f'], '电脑端隐藏的模型不发给手机，正在用的除外')
   assert.deepEqual(models.data.favorites, [{ provider: 'p', id: 'f' }], '收藏随模型列表同步，只留仍可选的模型')
+
+  assert.deepEqual(models.data.providerOrder, ['p'], '只传可见服务商的顺序')
+  assert.equal(models.data.models[1].contextWindow, 128000)
+  assert.equal(models.data.models[1].reasoning, true)
 
   const originalState = agent.getState
   const model = { provider: 'openai-codex', id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra' }

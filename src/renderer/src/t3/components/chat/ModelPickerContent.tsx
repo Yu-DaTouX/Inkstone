@@ -2,10 +2,10 @@ import { memo, useState, useEffect, useEffectEvent, useRef, type RefObject } fro
 import { ChevronRightIcon, StarIcon } from "../../../ui/icons";
 import { ModelListRow } from "./ModelListRow";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
-import { legacyModelSlugs, modelVendor } from "./modelPickerGroups";
+import { buildGroupedEntries, type ModelPickerListEntry } from "../../../../../shared/model-picker-groups";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
 import { modelPickerModelKey, parseModelPickerModelKey } from "./modelPickerKeys";
-import { rankModelPickerSearch } from "./modelPickerSearch";
+import { rankModelPickerSearch } from "../../../../../shared/model-picker-search";
 import { Button, Combobox, ComboboxEmpty, ComboboxItem, ComboboxList, ComboboxSearchInput, Toggle } from "../../../ui";
 import type { ModelEsque } from "./providerIconUtils";
 import { cx } from "../../../ui/cx";
@@ -45,82 +45,8 @@ const SIDEBAR_CHROME_UNITS = 2;
 // 模型少时列表也至少留出约 6 行的高度，避免菜单被压扁。
 const MIN_LIST_UNITS = 6 * ONE_LINE_ROW_UNITS + 5 * ROW_SEPARATOR_UNITS;
 const LEGACY_ROW_KEY = "__legacy__";
-const OTHERS_GROUP_KEY = "__others__";
-
-type ModelPickerListEntry =
-  | { kind: "header"; key: string; label: string; vendorKey: string | null; favorites?: boolean; local?: boolean }
-  | { kind: "model"; model: ModelPickerItem }
-  | { kind: "legacy"; count: number };
-
-function buildGroupedEntries(input: {
-  models: ReadonlyArray<ModelPickerItem>;
-  isFavorite: (model: ModelPickerItem) => boolean;
-  isActive: (model: ModelPickerItem) => boolean;
-  legacyExpanded: boolean;
-  favoritesLabel: string;
-  othersLabel: string;
-}): ModelPickerListEntry[] {
-  const favorites = input.models.filter(input.isFavorite);
-  const rest = input.models.filter((model) => !input.isFavorite(model));
-  const legacy = legacyModelSlugs(
-    rest.map((model) => model.slug),
-    (slug) => rest.some((model) => model.slug === slug && input.isActive(model)),
-  );
-  const current = rest.filter((model) => !legacy.has(model.slug));
-  const allLocal = current.length > 0 && current.every((model) => model.local);
-  const groups = new Map<string, { label: string; vendorKey: string | null; local?: boolean; models: ModelPickerItem[] }>();
-  if (allLocal && current.length <= 6) {
-    groups.set("", {
-      label: current[0]!.instanceDisplayName,
-      vendorKey: null,
-      local: true,
-      models: [...current],
-    });
-  } else {
-    for (const model of current) {
-      const vendor = modelVendor(model.slug);
-      const key = vendor?.key ?? "";
-      const group = groups.get(key);
-      if (group) group.models.push(model);
-      else
-        groups.set(key, {
-          label: vendor?.label ?? model.instanceDisplayName,
-          vendorKey: vendor?.key ?? null,
-          ...(model.local ? { local: true } : {}),
-          models: [model],
-        });
-    }
-    const singles = [...groups].filter(([, group]) => group.models.length === 1);
-    if (singles.length > 1 && singles.length < groups.size) {
-      for (const [key] of singles) groups.delete(key);
-      groups.set(OTHERS_GROUP_KEY, {
-        label: input.othersLabel,
-        vendorKey: null,
-        models: singles.flatMap(([, group]) => group.models),
-      });
-    }
-  }
-  const withHeaders = groups.size > 1;
-  const entries: ModelPickerListEntry[] = [];
-  if (favorites.length > 0) {
-    if (withHeaders)
-      entries.push({ kind: "header", key: "favorites", label: input.favoritesLabel, vendorKey: null, favorites: true });
-    for (const model of favorites) entries.push({ kind: "model", model });
-  }
-  for (const [key, group] of groups) {
-    if (withHeaders) entries.push({ kind: "header", key, label: group.label, vendorKey: group.vendorKey, ...(group.local ? { local: true } : {}) });
-    for (const model of group.models) entries.push({ kind: "model", model });
-  }
-  const legacyModels = rest.filter((model) => legacy.has(model.slug));
-  if (legacyModels.length > 0) {
-    entries.push({ kind: "legacy", count: legacyModels.length });
-    if (input.legacyExpanded) for (const model of legacyModels) entries.push({ kind: "model", model });
-  }
-  return entries;
-}
-
 function entryUnits(
-  entries: ReadonlyArray<ModelPickerListEntry>,
+  entries: ReadonlyArray<ModelPickerListEntry<ModelPickerItem>>,
   isTwoLine: (model: ModelPickerItem) => boolean,
 ): number {
   let units = 0;
@@ -366,7 +292,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     .slice(0, MODEL_JUMP_LIMIT)
     .map((model) => modelPickerModelKey(model.instanceId, model.slug));
 
-  const listEntries: ModelPickerListEntry[] =
+  const listEntries: ModelPickerListEntry<ModelPickerItem>[] =
     isSearching || selectedInstanceId === "favorites"
       ? filteredModels.map((model) => ({ kind: "model", model }) as const)
       : groupedEntriesFor(filteredModels, legacyExpanded);
