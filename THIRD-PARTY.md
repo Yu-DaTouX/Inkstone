@@ -95,6 +95,6 @@
 | --- | --- |
 | React Native / Hermes、`@noble/ciphers` / `@noble/curves` / `@noble/hashes`、`react-native-keychain`、`react-native-svg`、`react-native-webview`、`react-native-safe-area-context`、`react-native-get-random-values` | MIT |
 | AndroidX（`window` / `activity` / `camera:*`） | Apache-2.0 |
-| ML Kit 条码扫描（`com.google.mlkit:barcode-scanning`） | Google ML Kit 条款（见包内声明） |
+| [ZXing Android Embedded](https://github.com/journeyapps/zxing-android-embedded) / [ZXing Core](https://github.com/zxing/zxing)（配对扫码） | Apache-2.0 |
 
 完整许可文本随各自分发包一起保留；升级或增删依赖时同步核对本表。

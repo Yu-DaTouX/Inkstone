@@ -526,9 +526,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px 16px;
+  padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
   background: var(--bg);
+  align-items: safe center;
 }
+.rw-pair-scan.v3w-btn { min-height: 46px; gap: 8px; font-size: 15px; }
+.rw-pair-or { display: flex; align-items: center; gap: 12px; margin-block: 2px; }
+.rw-pair-or::before, .rw-pair-or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 .rw-pair-box {
   width: 100%;
   max-width: 420px;

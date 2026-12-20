@@ -1,7 +1,37 @@
-// 网页版也被打包进安卓 / iOS 套壳 App（mobile/，Capacitor）。壳里会注入 window.Capacitor，
-// 用它区分「浏览器里打开」和「装在手机上的 App」，两边的提示和推送能力不一样
+interface PairScanner {
+  scan: () => Promise<{ text?: string }>
+}
+
+interface NativeBridge {
+  isNativePlatform?: () => boolean
+  getPlatform?: () => string
+  Plugins?: { InkstonePairScanner?: PairScanner }
+}
+
+function bridge(): NativeBridge | undefined {
+  if (typeof window === 'undefined') return undefined
+  return (window as { Capacitor?: NativeBridge }).Capacitor
+}
+
 export function isNativeApp(): boolean {
-  if (typeof window === 'undefined') return false
-  const cap = (window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor
-  return Boolean(cap?.isNativePlatform?.())
+  return Boolean(bridge()?.isNativePlatform?.())
+}
+
+export function pairScanner(): PairScanner | null {
+  const cap = bridge()
+  if (!cap?.isNativePlatform?.() || cap.getPlatform?.() !== 'android') return null
+  const scanner = cap.Plugins?.InkstonePairScanner
+  return typeof scanner?.scan === 'function' ? scanner : null
+}
+
+export async function scanPairingCode(scanner: PairScanner): Promise<
+  { kind: 'scanned'; text: string } | { kind: 'cancelled' | 'denied' | 'unavailable' }
+> {
+  try {
+    const { text } = await scanner.scan()
+    return typeof text === 'string' ? { kind: 'scanned', text } : { kind: 'cancelled' }
+  } catch (error) {
+    const denied = error && typeof error === 'object' && 'code' in error && error.code === 'PERMISSION_DENIED'
+    return { kind: denied ? 'denied' : 'unavailable' }
+  }
 }

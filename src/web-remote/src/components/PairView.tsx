@@ -2,7 +2,8 @@ import { useState, type ReactElement } from 'react'
 import { defaultBrowserDeviceName, pairViaPayload, type Connection } from '../api/client'
 import { parsePairingPayload, type RelayPairing } from '../api/tunnel'
 import { BrandIcon } from './Icons'
-import { isNativeApp } from '../api/native'
+import { Camera } from '@icons'
+import { isNativeApp, pairScanner, scanPairingCode } from '../api/native'
 import { isDesktopController } from '../api/desktop'
 import { isStandalonePwa } from '../api/push'
 import { channelLabel } from '../api/channel-label'
@@ -18,6 +19,8 @@ interface PairViewProps {
 export function PairView({ initialPairing, hasExisting, onCancel, onPaired }: PairViewProps): ReactElement {
   const [linkText, setLinkText] = useState('')
   const [deviceName, setDeviceName] = useState(() => defaultBrowserDeviceName())
+  const scanner = pairScanner()
+  const [scanning, setScanning] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [pending, setPending] = useState<RelayPairing | null>(initialPairing)
@@ -35,15 +38,33 @@ export function PairView({ initialPairing, hasExisting, onCancel, onPaired }: Pa
     }
   }
 
-  const onSubmitLink = (): void => {
-    const parsed = parsePairingPayload(linkText)
+  const reviewLink = (link: string, scanned = false): void => {
+    const parsed = parsePairingPayload(link)
     if (!parsed) {
-      setError(pick('配对链接不完整：请在电脑上「设置 → 手机与远程」重新复制，或直接扫码打开', 'Incomplete pairing link: copy it again from Settings → Phone & remote on the computer, or scan the code'))
+      setError(scanned
+        ? pick('这不是有效的砚配对码。请扫描电脑端「设置 → 手机与远程」里生成的二维码。', 'Invalid pairing code. Scan the code in Settings → Phone & remote on the computer.')
+        : pick('配对链接不完整，请在电脑端「设置 → 手机与远程」重新复制。', 'Incomplete pairing link. Copy it again from Settings → Phone & remote on the computer.'))
       return
     }
     // 粘贴和扫码一样先停在确认页：主机指纹要人和电脑屏幕对过才连
     setError('')
+    setLinkText('')
     setPending(parsed)
+  }
+
+  const scan = async (): Promise<void> => {
+    if (!scanner || scanning || busy) return
+    setScanning(true)
+    setError('')
+    const result = await scanPairingCode(scanner)
+    setScanning(false)
+    if (result.kind === 'scanned') reviewLink(result.text, true)
+    if (result.kind === 'denied') {
+      setError(pick('未获得相机权限。请在系统设置里允许砚使用相机，或粘贴配对链接。', 'Allow camera access for Inkstone in system settings, or paste the pairing link.'))
+    }
+    if (result.kind === 'unavailable') {
+      setError(pick('无法打开相机，请重试或粘贴配对链接。', 'Camera unavailable. Try again or paste the pairing link.'))
+    }
   }
 
   // 砚主窗口里的面板：配对在主程序的设置页里做，这里只说去哪
@@ -70,11 +91,13 @@ export function PairView({ initialPairing, hasExisting, onCancel, onPaired }: Pa
             <span style={{ fontSize: 15 }}>Inkstone</span>
           </div>
           {hasExisting && onCancel ? (
-            <button type="button" className="v3w-btn sm" onClick={onCancel}>返回</button>
+            <button type="button" className="v3w-btn sm" disabled={busy || scanning} onClick={onCancel}>返回</button>
           ) : null}
         </div>
 
-        <div className="v3w-muted">在 iOS / Android 手机或浏览器中端到端加密连接电脑端 Inkstone：查看进度、回复提问、批准操作并继续对话。</div>
+        {scanner ? !pending && (
+          <div className="v3w-muted">{pick('在电脑端打开「设置 → 手机与远程」，点击「生成配对码」。', 'On the computer, open Settings → Phone & remote and select Generate pairing code.')}</div>
+        ) : <div className="v3w-muted">在 iOS / Android 手机或浏览器中端到端加密连接电脑端 Inkstone：查看进度、回复提问、批准操作并继续对话。</div>}
 
         {pending ? (
           <div className="v3w-section" style={{ borderBottom: 'none', paddingBottom: 0 }}>
@@ -104,8 +127,15 @@ export function PairView({ initialPairing, hasExisting, onCancel, onPaired }: Pa
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {scanner && <>
+              <button type="button" className="v3w-btn primary rw-pair-scan" data-testid="remote-pair-scan"
+                disabled={busy || scanning} onClick={() => void scan()}>
+                <Camera size={18} />{scanning ? pick('正在扫码…', 'Scanning…') : pick('扫一扫', 'Scan QR code')}
+              </button>
+              <div className="rw-pair-or v3w-muted">{pick('或', 'or')}</div>
+            </>}
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-              <span className="v3w-muted">粘贴电脑端生成的配对链接（也可直接用手机相机扫电脑端二维码打开）</span>
+              <span className="v3w-muted">{isNativeApp() ? pick('粘贴电脑端生成的配对链接', 'Paste the pairing link from the computer') : '粘贴电脑端生成的配对链接（也可直接用手机相机扫电脑端二维码打开）'}</span>
               <textarea
                 className="v3w-input"
                 style={{ height: 84, padding: '8px 10px', resize: 'none' }}
@@ -119,17 +149,17 @@ export function PairView({ initialPairing, hasExisting, onCancel, onPaired }: Pa
               <span className="v3w-muted">设备名称</span>
               <input className="v3w-input" value={deviceName} onChange={(e) => setDeviceName(e.target.value)} maxLength={60} />
             </label>
-            <button type="button" className="v3w-btn primary" disabled={busy || !linkText.trim()} onClick={onSubmitLink} data-testid="remote-pair-submit">
+            <button type="button" className={scanner ? 'v3w-btn' : 'v3w-btn primary'} disabled={busy || scanning || !linkText.trim()} onClick={() => reviewLink(linkText)} data-testid="remote-pair-submit">
               {busy ? '正在配对…' : '配对连接'}
             </button>
           </div>
         )}
 
-        {error ? <div className="v3w-msg-error" data-testid="remote-pair-error">{error}</div> : null}
+        {error ? <div role="alert" className="v3w-msg-error" data-testid="remote-pair-error">{error}</div> : null}
 
         <div className="v3w-muted" style={{ borderTop: '1px solid var(--line)', paddingTop: 10, lineHeight: 1.6 }} data-testid="remote-pair-tip">
           {isNativeApp()
-            ? pick('推荐直接用手机浏览器打开网页版：能扫码，也能开锁屏提醒。', 'The web version in your phone browser is recommended: it can scan codes and show lock-screen alerts.')
+            ? pick('配对后，任务仍在电脑上运行。请勿分享配对码或链接。', 'Tasks run on your computer. Keep the pairing code and link private.')
             : isStandalonePwa() && !hasExisting
               ? pick('从主屏幕图标打开要重新配对：在电脑上点「生成配对码」，再从这里扫一次。', 'Opened from the Home Screen, so pair again: generate a code on the computer and scan it from here.')
               : pick('要锁屏提醒：iPhone 先在 Safari「分享 → 添加到主屏幕」，从主屏幕图标打开后再扫码配对。', 'For lock-screen alerts on iPhone: tap Share → Add to Home Screen in Safari first, then pair from that icon.')}
