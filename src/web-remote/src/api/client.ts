@@ -400,6 +400,17 @@ export class RemoteClient {
     return this.call('question.answer', { questionId, answer }, { key: idempotencyKey() })
   }
 
+  preferences(change?: RemoteActionArgs['preferences.set']): Promise<import('@shared/remote-preferences').RemotePreferences> {
+    return change ? this.call('preferences.set', change, { key: idempotencyKey() }) : this.call('preferences.get', {})
+  }
+
+  protectedAnswer(q: RemotePendingQuestion, reply: import('@shared/remote-protocol').ProtectedReply): Promise<unknown> {
+    if (!q.approvalDigest || !q.protectedKind || q.protectedKind !== reply.kind) throw new Error('请更新电脑端并刷新当前问题。')
+    return this.call('question.protected', {
+      questionId: q.id, runId: q.runId, sessionId: q.sessionId, digest: q.approvalDigest, ...reply
+    }, { key: idempotencyKey() })
+  }
+
   approve(question: RemotePendingQuestion, confirmed: boolean, scope?: 'session'): Promise<unknown> {
     return this.call('question.approval', {
       questionId: question.id,

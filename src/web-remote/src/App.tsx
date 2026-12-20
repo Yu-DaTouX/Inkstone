@@ -853,6 +853,15 @@ export function App(): ReactElement {
     )
   }
 
+  const onProtected = async (q: RemotePendingQuestion, reply: import('@shared/remote-protocol').ProtectedReply): Promise<void> => {
+    if (!client) return
+    await settleQuestion(
+      client.protectedAnswer(q, reply), () => activeClient.current === client,
+      () => setQuestions(prev => prev.filter(item => item.id !== q.id)),
+      () => refreshQuestions(client)
+    )
+  }
+
   const onAnswer = async (questionId: string, answer: RemoteAnswer): Promise<void> => {
     if (!client) return
     await settleQuestion(
@@ -1098,7 +1107,7 @@ export function App(): ReactElement {
         <Composer
           key={connection.id}
           sessionId={activeSessionId}
-          dock={<ApprovalAndQuestion questions={visibleQuestions} onApprove={onApprove} onAnswer={onAnswer} />}
+          dock={<ApprovalAndQuestion questions={visibleQuestions} onApprove={onApprove} onAnswer={onAnswer} onProtected={onProtected} />}
           answer={answerTarget}
           disabled={unauthorized || !client}
           running={isRunning}

@@ -207,6 +207,7 @@ export interface RemotePendingQuestion {
   placeholder?: string
   sensitive: boolean
   approvalDigest?: string
+  protectedKind?: 'input' | 'package'
   deadline: number
 }
 
@@ -214,6 +215,14 @@ export type RemoteAnswer =
   | { value: string }
   | { confirmed: boolean }
   | { cancelled: true }
+
+export type ProtectedReply = { kind: 'input'; value: string } | { kind: 'package'; index: number; confirmed: true }
+export type RemoteProtectedAnswer = ProtectedReply & {
+  questionId: string
+  sessionId: string | null
+  runId: string
+  digest: string
+}
 
 export interface RemoteHumanApproval {
   sessionId: string | null
@@ -430,6 +439,9 @@ export interface RemoteActionArgs {
   'subagent.send': SubagentArgs & { text: string }
   'job.stop': SessionArgs & { jobId: string }
   'workflow.control': SessionArgs & { workflowId: string; action: 'pause' | 'resume' | 'stop' }
+  'preferences.get': Record<string, never>
+  'preferences.set': import('./remote-preferences').PreferenceChange
+  'question.protected': RemoteProtectedAnswer
   'question.answer': { questionId: string; answer: RemoteAnswer }
   'question.approval': RemoteHumanApproval & { questionId: string }
   'run.abort': { runId: string; taskId?: string }

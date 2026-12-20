@@ -266,7 +266,8 @@ try {
     assert.equal(paired.status, 200)
     const bad = await call(scoped.port, 'POST', '/remote/v1/pair', { body: { kind: 'viewer', code: 'w'.repeat(32) } })
     assert.equal(bad.status, 403)
-    for (const [method, path, body] of [['GET', '/remote/v1/sessions'], ['GET', '/remote/v1/status'], ['GET', '/remote/v1/questions'], ['POST', '/remote/v1/sessions/sess-1/messages', { text: 'hi' }], ['POST', '/remote/v1/new', {}]]) {
+    for (const [method, path, body] of [['GET', '/remote/v1/sessions'], ['GET', '/remote/v1/status'], ['GET', '/remote/v1/questions'], ['POST', '/remote/v1/sessions/sess-1/messages', { text: 'hi' }], ['POST', '/remote/v1/new', {}],
+      ...['preferences.get', 'preferences.set', 'question.protected'].map(action => ['POST', '/remote/v1/call/' + action, {}])]) {
       const reply = await call(scoped.port, method, path, { token: paired.body.token, body })
       assert.equal(reply.status, 403, `${method} ${path}`)
       assert.equal(reply.body.code, 'viewer_scope', `${method} ${path}`)

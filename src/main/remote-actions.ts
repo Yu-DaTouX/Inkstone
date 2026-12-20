@@ -10,6 +10,7 @@ import {
   type RemoteQueueOp
 } from '../shared/remote-protocol'
 import type { RemoteOperationResult, RemoteServerHandlers } from './remote-server'
+import { isPreferenceChange } from '../shared/remote-preferences'
 import { validatePushSubscription } from './remote-web-push'
 
 export const VOICE_MAX_BODY_BYTES = 6 * 1024 * 1024
@@ -95,6 +96,7 @@ export interface ActionContext {
 interface ActionSpec<A extends RemoteAction> {
   maxBytes?: number
   paired?: boolean
+  pairedTunnel?: boolean
   idempotency?: { required: boolean | ((args: RemoteActionArgs[A]) => boolean); fingerprint?: (args: RemoteActionArgs[A]) => string }
   parse(body: Record<string, unknown>): RemoteActionArgs[A] | string
   run(ctx: ActionContext, args: RemoteActionArgs[A]): Promise<RemoteOperationResult> | RemoteOperationResult
@@ -292,6 +294,34 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
       ? { sessionId: body.sessionId, workflowId: body.workflowId, action: body.action }
       : pick('工作流标识无效', 'Invalid workflow id'),
     run: (ctx, args) => ctx.handlers.workflowControl?.(args.sessionId, args.workflowId, args.action) ?? unsupported()
+  },
+  'preferences.get': {
+    paired: true, pairedTunnel: true, parse: none,
+    run: ctx => ctx.handlers.preferences?.() ?? unsupported()
+  },
+  'preferences.set': {
+    paired: true, pairedTunnel: true,
+    idempotency: { required: true, fingerprint: args => fingerprintOf('preferences', args) },
+    parse: body => isPreferenceChange(body) ? body : pick('请检查设置值并确认权限变更', 'Check the setting and confirm permission changes'),
+    run: (ctx, change) => ctx.handlers.preferences?.(change) ?? unsupported()
+  },
+  'question.protected': {
+    paired: true, pairedTunnel: true,
+    idempotency: { required: true, fingerprint: args => fingerprintOf('protected', args.questionId, args.runId, args.digest, args.kind, args.kind === 'package' ? args.index : null) },
+    parse: body => {
+      const invalid = pick('请重新查看当前问题', 'Review the pending question again')
+      if (!validQuestionId(body.questionId) || !(body.sessionId === null || validSessionId(body.sessionId)) ||
+          !validRunId(body.runId) || typeof body.digest !== 'string' || !/^[0-9a-f]{64}$/.test(body.digest)) return invalid
+      const target = { questionId: body.questionId, sessionId: body.sessionId, runId: body.runId, digest: body.digest }
+      if (body.kind === 'package' && body.confirmed === true && typeof body.index === 'number' &&
+          Number.isSafeInteger(body.index) && body.index >= 0 && !('value' in body)) {
+        return { ...target, kind: 'package', index: body.index, confirmed: true }
+      }
+      if (body.kind === 'input' && typeof body.value === 'string' && body.value.length <= MAX_MESSAGE_CHARS &&
+          !('confirmed' in body) && !('index' in body)) return { ...target, kind: 'input', value: body.value }
+      return invalid
+    },
+    run: (ctx, answer) => ctx.handlers.protectedAnswer?.(answer) ?? unsupported()
   },
   'question.answer': {
     idempotency: { required: true },

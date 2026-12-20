@@ -1201,6 +1201,7 @@ export type MainPushBody =
   | { ch: 'win-state'; payload: { maximized: boolean; alwaysOnTop: boolean } }
   | { ch: 'close-ask'; payload: null }
   | { ch: 'session-title'; payload: { sessionId: string; title: string } }
+  | { ch: 'remote-preferences'; payload: import('./remote-preferences').RemotePreferences }
   | { ch: 'session-share'; payload: { sessionId: string; share: import('./session-watch').SessionShareView | null } }
   | { ch: 'watch'; payload: import('./session-watch').WatchPush }
   // 控制端配对的电脑有变化；open：点了系统通知，要在右栏打开这台电脑的面板

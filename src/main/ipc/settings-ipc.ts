@@ -6,6 +6,8 @@ import type { AgentController } from '../agent'
 import { setSessionSpeed } from '../session-speed'
 import type { RunnerRegistry } from '../runners'
 import type { MainPush } from '../../shared/ipc'
+import { isPreferenceChange, projectPreferences, type PreferenceChange } from '../../shared/remote-preferences'
+import type { RemoteOperationResult } from '../remote-server'
 import { pick } from '../../shared/ui-lang'
 import { getSettings, patchSettings, updateSettings, validateRendererSettingsPatch } from '../settings'
 import { readPiNativeSettings, readPiRuntimePrefs, writePiNativeSettings } from '../pi-runtime-prefs'
@@ -38,7 +40,7 @@ export interface SettingsIpcDeps {
   requestExit(options: { relaunch?: boolean; source?: string }): Promise<{ action: 'cancelled' | 'save-and-exit' | 'interrupt-exit' | 'already-exiting' }>
 }
 
-export function registerSettingsIpc(ipc: IpcRegistrar, deps: SettingsIpcDeps): void {
+export function registerSettingsIpc(ipc: IpcRegistrar, deps: SettingsIpcDeps): (change?: PreferenceChange) => Promise<RemoteOperationResult> {
   const { handle } = ipc
   const {
     push, isObject, validateCwd, normalizeCwdForIdentity, reportMainError, refreshPackageProjectRoots, syncNativeThemeSource,
@@ -71,7 +73,8 @@ export function registerSettingsIpc(ipc: IpcRegistrar, deps: SettingsIpcDeps): v
     if (next.length === roots.length) return current
     return patchSettings({ guardAllowRoots: next })
   })
-  handle('yan:patchSettings', async (rawPatch: unknown) => {
+  const conflict = new Error('settings_changed')
+  const applySettings = async (rawPatch: unknown, remote?: PreferenceChange): Promise<Settings> => {
     const patch = validateRendererSettingsPatch(rawPatch)
     if ('sessionSpeeds' in patch) {
       const entries = isObject(patch.sessionSpeeds) ? Object.entries(patch.sessionSpeeds) : []
@@ -82,7 +85,7 @@ export function registerSettingsIpc(ipc: IpcRegistrar, deps: SettingsIpcDeps): v
       const agent = deps.runners()?.agents().find((item) => item.getState()?.sessionId === id)
       return setSessionSpeed(id, mode, agent)
     }
-    const before = await getSettings()
+    let before = await getSettings()
     if ('cwd' in patch) {
       const checked = await validateCwd(patch.cwd)
       if (!checked.ok) throw new Error(checked.error)
@@ -106,6 +109,8 @@ export function registerSettingsIpc(ipc: IpcRegistrar, deps: SettingsIpcDeps): v
     let next: Awaited<ReturnType<typeof patchSettings>>
     try {
       next = await updateSettings((current) => {
+        if (remote && projectPreferences(current)[remote.key] !== remote.expected) throw conflict
+        before = current
         for (const project of patch.projects ?? []) {
           const previous = current.projects.find((item) => item.id === project.id)
           if (previous && normalizeCwdForIdentity(previous.cwd) !== normalizeCwdForIdentity(project.cwd)) {
@@ -115,7 +120,7 @@ export function registerSettingsIpc(ipc: IpcRegistrar, deps: SettingsIpcDeps): v
         return patch as never
       })
     } catch (e) {
-      reportMainError('设置', e)
+      if (e !== conflict) reportMainError('设置', e)
       throw e
     }
     refreshPackageProjectRoots(next)
@@ -152,7 +157,8 @@ export function registerSettingsIpc(ipc: IpcRegistrar, deps: SettingsIpcDeps): v
     if ('browserZoom' in patch) deps.setBrowserZoom?.(next.browserZoom ?? 1)
     if ('keepAwakeWhileWorking' in patch || 'keepAwakeOnBattery' in patch) void syncKeepAwake((deps.runners()?.statuses() ?? []).some((r) => r.running))
     return next
-  })
+  }
+  handle('yan:patchSettings', (rawPatch: unknown) => applySettings(rawPatch))
   handle('yan:storage:info', async () => {
     const { oldCopy, ...info } = storageInfo()
     return { ...info, bytes: await storageSize(info.realDir), ...(oldCopy ? { oldCopy: { path: oldCopy, bytes: await storageSize(oldCopy) } } : {}) }
@@ -196,4 +202,18 @@ export function registerSettingsIpc(ipc: IpcRegistrar, deps: SettingsIpcDeps): v
     if (deps.starting()) await deps.starting()
     return { ok: true, cwd: cwdResult.cwd }
   })
+
+  return async change => {
+    if (change === undefined) return { ok: true, data: projectPreferences(await getSettings()) }
+    if (!isPreferenceChange(change)) return { ok: false, status: 400, error: pick('无效设置', 'Invalid setting') }
+    try {
+      const next = await applySettings({ [change.key]: change.value }, change)
+      const data = projectPreferences(next)
+      push({ ch: 'remote-preferences', payload: data })
+      return { ok: true, data }
+    } catch (error) {
+      if (error === conflict) return { ok: false, status: 409, code: 'settings_changed', error: pick('电脑端设置已变化，请刷新后重试', 'Settings changed. Refresh and retry.') }
+      return { ok: false, status: 500, error: pick('电脑端未能保存设置', 'Could not save preferences on the computer') }
+    }
+  }
 }

@@ -12,6 +12,10 @@ export function startBoot(): void {
     if (m.ch === 'terminal' && m.payload.kind !== 'agent' && m.payload.kind !== 'removed') return
     if (m.ch === 'runs' || m.ch === 'watch' || m.ch === 'session-share' || m.ch === 'backup-progress' ||
         m.ch === 'github-clone' || m.ch === 'browser-site-ask') return
+    if (m.ch === 'remote-preferences') {
+      useStore.setState(({ settings }) => settings ? { settings: { ...settings, ...m.payload } } : {})
+      return
+    }
     if (m.ch === 'remote-computers') {
       // 点了另一台电脑的通知：在右栏打开它
       const id = m.payload.open

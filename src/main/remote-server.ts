@@ -83,6 +83,8 @@ export interface RemoteServerHandlers {
   command(command: RemoteCommand): Promise<RemoteOperationResult>
   questions?(): Promise<RemotePendingQuestion[]>
   answer?(questionId: string, answer: RemoteAnswer): Promise<RemoteOperationResult>
+  preferences?(change?: import('../shared/remote-preferences').PreferenceChange): Promise<RemoteOperationResult>
+  protectedAnswer?(answer: import('../shared/remote-protocol').RemoteProtectedAnswer): Promise<RemoteOperationResult>
   humanApproval?(questionId: string, answer: RemoteHumanApproval): Promise<RemoteOperationResult>
   artifact?(sessionId: string, artifactId: string): Promise<RemoteArtifactFile | RemoteOperationResult>
   transcribe?(wav: Uint8Array): Promise<RemoteOperationResult>
@@ -867,6 +869,10 @@ export class RemoteServer {
     const spec = remoteAction(name)
     if (!spec) return writeError(res, 404, pick('远程操作不存在', 'Unknown remote action'), 'unknown_action')
     if (spec.paired && (!caller.device || !this.options.devices)) return writeError(res, 403, pick('这个操作需要配对的手机', 'This action requires a paired phone'), 'paired_user_required')
+    if (spec.pairedTunnel && (!this.options.relayToken || !caller.device || !relayHeaderSource(req) ||
+        (caller.device.tunnelClientId && relayHeaderSource(req) !== `relay:${caller.device.tunnelClientId}`))) {
+      return writeError(res, 403, pick('请通过已配对设备的加密通道操作', 'Use the paired device’s encrypted tunnel'), 'tunnel_required')
+    }
     if (name === 'desktop.call' && (!this.options.relayToken || !caller.device?.tunnelClientId ||
       relayHeaderSource(req) !== `relay:${caller.device.tunnelClientId}` || !caller.device.ssh || !caller.device.desktop)) {
       return writeError(res, 403, 'Desktop assistance not granted for this connection')

@@ -31,7 +31,7 @@ export function isApprovalQuestion(q: RemotePendingQuestion): boolean {
 
 // 自由回答和桌面端一样走主输入框：选择题、填空题都算，确认题和表单题不算
 export function freeAnswerQuestion(questions: readonly RemotePendingQuestion[]): RemotePendingQuestion | null {
-  return questions.find((q) => !isApprovalQuestion(q) && !q.form?.length && q.method !== 'confirm') ?? null
+  return questions.find((q) => !q.sensitive && !q.protectedKind && !q.form?.length && q.method !== 'confirm') ?? null
 }
 
 // 工作目录只留最后两段，和桌面端审批卡一致
@@ -300,6 +300,7 @@ function QuestionCard({
   error,
   run,
   onAnswer,
+  onProtected,
   answersInComposer
 }: {
   q: RemotePendingQuestion
@@ -308,18 +309,37 @@ function QuestionCard({
   error?: string
   run: (fn: () => Promise<void>) => void
   onAnswer: ApprovalAndQuestionProps['onAnswer']
+  onProtected: ApprovalAndQuestionProps['onProtected']
   answersInComposer: boolean
 }): ReactElement {
   const [collapsed, setCollapsed] = useState(false)
   const title = q.title || 'Agent 提问'
+  const secret = useRef<HTMLInputElement>(null)
   let body: ReactNode = null
-  if (q.form?.length) {
+  if (q.sensitive && (!q.approvalDigest || !q.protectedKind)) {
+    body = <div className="v3-qmsg">请在电脑上处理，或更新电脑端后重试。</div>
+  } else if (q.protectedKind === 'input' && !q.form?.length) {
+    body = (
+      <div className="v3-qfield">
+        <Input ref={secret} type="password" aria-label={title} autoComplete="off" spellCheck={false} disabled={busy}
+          placeholder={q.placeholder} data-testid="remote-sensitive-input" />
+        <Btn variant="primary" disabled={busy} onClick={() => {
+          if (!secret.current) return
+          const value = secret.current.value
+          secret.current.value = ''
+          run(() => onProtected(q, { kind: 'input', value }))
+        }}>提交</Btn>
+      </div>
+    )
+  } else if (q.form?.length) {
     body = (
       <StructuredForm
         fields={q.form}
         question={q.message || q.title}
         busy={busy}
-        onSubmit={(json) => run(() => onAnswer(q.id, { value: json }))}
+        onSubmit={(json) => run(() => q.protectedKind === 'input'
+          ? onProtected(q, { kind: 'input', value: json })
+          : onAnswer(q.id, { value: json }))}
         onCancel={() => run(() => onAnswer(q.id, { cancelled: true }))}
       />
     )
@@ -338,7 +358,13 @@ function QuestionCard({
     body = (
       <div className="v3-qoptions-list">
         {q.options.map((opt, i) => (
-          <button key={opt} type="button" className="v3-qoption-row" disabled={busy} onClick={() => run(() => onAnswer(q.id, { value: opt }))}>
+          <button key={i} type="button" className="v3-qoption-row" disabled={busy}
+            onKeyDown={event => { if (q.protectedKind && event.repeat) event.preventDefault() }}
+            onClick={event => {
+              if (q.protectedKind === 'package') {
+                if (event.detail <= 1) run(() => onProtected(q, { kind: 'package', index: i, confirmed: true }))
+              } else run(() => onAnswer(q.id, { value: opt }))
+            }}>
             <span className="v3-qoption-t">{opt}</span>
             <kbd aria-hidden="true" className="ui-kbd v3-qoption-n">{i + 1}</kbd>
           </button>
@@ -358,7 +384,7 @@ function QuestionCard({
               <span className="ui-num">{clock(left)}</span>
             </span>
           ) : null}
-          {!q.form?.length && q.method !== 'confirm' ? (
+          {(!q.form?.length || (q.sensitive && !q.protectedKind)) && q.method !== 'confirm' ? (
             <Btn variant="ghost" size="xs" disabled={busy} onClick={() => run(() => onAnswer(q.id, { cancelled: true }))}>跳过</Btn>
           ) : null}
         </span>
@@ -382,10 +408,11 @@ interface ApprovalAndQuestionProps {
   questions: readonly RemotePendingQuestion[]
   onApprove: (question: RemotePendingQuestion, confirmed: boolean, scope?: 'session') => Promise<void>
   onAnswer: (questionId: string, answer: RemoteAnswer) => Promise<void>
+  onProtected: (question: RemotePendingQuestion, reply: import('@shared/remote-protocol').ProtectedReply) => Promise<void>
 }
 
 // 桌面端的“问答坞”：挂在输入框上方、和输入框连成一体
-export function ApprovalAndQuestion({ questions, onApprove, onAnswer }: ApprovalAndQuestionProps): ReactElement | null {
+export function ApprovalAndQuestion({ questions, onApprove, onAnswer, onProtected }: ApprovalAndQuestionProps): ReactElement | null {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [now, setNow] = useState(() => Date.now())
@@ -429,7 +456,7 @@ export function ApprovalAndQuestion({ questions, onApprove, onAnswer }: Approval
           return isApprovalQuestion(q) ? (
             <ApprovalCard key={q.id} q={q} left={left} busy={busy} error={errors[q.id]} run={run} onApprove={onApprove} />
           ) : (
-            <QuestionCard key={q.id} q={q} left={left} busy={busy} error={errors[q.id]} run={run} onAnswer={onAnswer} answersInComposer={composerTarget?.id === q.id} />
+            <QuestionCard key={JSON.stringify([q.runId, q.id, q.approvalDigest])} q={q} left={left} busy={busy} error={errors[q.id]} run={run} onAnswer={onAnswer} onProtected={onProtected} answersInComposer={composerTarget?.id === q.id} />
           )
         })}
       </div>

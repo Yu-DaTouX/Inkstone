@@ -112,6 +112,12 @@ try {
   }
   assert.equal(calls.length, 0, '未授权请求没有到达任何处理器')
 
+  for (const action of ['question.protected', 'preferences.get', 'preferences.set']) {
+    assert.equal((await act(action, phone, {})).body.code, 'tunnel_required', '普通 HTTP 不接收敏感操作')
+    assert.equal((await act(action, legacy, {})).body.code, 'paired_user_required', '静态令牌不是配对设备')
+    assert.equal((await act(action, null, {})).status, 401)
+  }
+
   for (const [action, body] of [['question.approval', { questionId: 'q', ...approvalBody }], ['voice.transcribe', { wav: 'AAAA' }], ['session.delete', { sessionId: 's', confirm: true }], ['device.rename', { name: '改名' }], ['device.revoke', {}]]) {
     const result = await act(action, legacy, body)
     assert.deepEqual([result.status, result.body?.code], [403, 'paired_user_required'], `未配对的静态令牌 ${action}`)

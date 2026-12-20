@@ -2,6 +2,7 @@ import { useEffect, useState, type PointerEvent, type ReactElement } from 'react
 import type { RemoteArtifact, RemoteInsight, RemoteJob, RemoteQuota, RemoteUsage, RemoteWorkflow } from '@shared/remote-protocol'
 import type { Connection, RemoteClient, SubagentItem, RemoteBranch } from '../api/client'
 import { PrivateText } from '@coss/private-mask'
+import { HostPreferences } from './HostPreferences'
 import { SshSection } from './SshSection'
 import { channelLabel } from '../api/channel-label'
 import { disableWebPush, enableWebPush, getPushSupportState, type PushSupportState } from '../api/push'
@@ -493,6 +494,7 @@ export function SidePanel({
 
         {tab === 'settings' ? (
           <>
+            <HostPreferences key={connection.deviceId} client={client} />
             <div className="v3w-section">
               <div className="v3w-section-head">外观与侧栏</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 6 }}>

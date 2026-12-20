@@ -32,7 +32,7 @@ export type RemoteUiAnswerResult =
   | { ok: true }
   | { ok: false; code: 'question_not_pending' | 'sensitive_confirmation_requires_desktop' | 'pi_down' }
 
-// 远程选择和文字回复共用 value，不能证明用户点选了安装或永久信任。
+// 普通 answer 共用 value，不能证明用户点选了安装或永久信任。专用配对通道须先核对卡片摘要。
 export function remoteNeedsDesktop(request: Pick<ExtensionUiRequest, 'method' | 'sensitive' | 'form' | 'packageConsentIds'>): boolean {
   if (request.packageConsentIds || request.form?.some((field) => field.kind === 'secret')) return true
   return request.sensitive === true && (request.method === 'input' || request.method === 'editor')

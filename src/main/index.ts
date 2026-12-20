@@ -160,7 +160,7 @@ import { botIconDirs, botIconFile, notificationBotMood, type NotificationBotKind
 import type { ModelRef } from '../shared/model-brand'
 import { APPROVAL_DETAIL_MAX, DANGER_CONFIRM_TIMEOUT_MS, withDenyFeedback, type ApprovalDecision, type ApprovalRequest } from '../shared/approval'
 import { fileOutput, HEADLESS_EXIT_CODES, headlessSpecPath, loadHeadlessSpec, runHeadless } from './headless-run'
-import { configureRemoteHost, remoteSnapshot, remoteHistory, remoteModels, remoteSubagents, remoteInsight, remoteStopSubagent, remoteReviewSubagent, remoteSendSubagent, remoteQueueEdit, remoteSessionKeys, remoteSetSessionFlag, remoteDeleteSession, remoteCompact, remoteBranches, remoteSwitchBranch, remoteSearch, executeRemoteCommand, remoteQuestions, remoteAnswer, remoteHumanApproval, remoteArtifact, remoteMessageImage } from './remote-host'
+import { configureRemoteHost, remoteSnapshot, remoteHistory, remoteModels, remoteSubagents, remoteInsight, remoteStopSubagent, remoteReviewSubagent, remoteSendSubagent, remoteQueueEdit, remoteSessionKeys, remoteSetSessionFlag, remoteDeleteSession, remoteCompact, remoteBranches, remoteSwitchBranch, remoteSearch, executeRemoteCommand, remoteQuestions, remoteAnswer, remoteHumanApproval, remoteProtectedAnswer, remoteArtifact, remoteMessageImage } from './remote-host'
 import { registerVoiceIpc, voiceTranscriber } from './ipc/voice-ipc'
 import { registerAndroidIpc } from './ipc/android-ipc'
 import { registerAppUpdate, registerReadonlyAppUpdate } from './app-update'
@@ -612,6 +612,7 @@ const workflowService: WorkflowService = new WorkflowService({
   push: (view) => push({ ch: 'workflow', payload: view })
 })
 let remoteAccess: RemoteAccess | null = null
+let remotePreferences: ReturnType<typeof registerSettingsIpc>
 let remoteComputers: RemoteComputers | null = null
 let remoteControl: RemoteControlPanel | null = null
 let watchClient: WatchClient | null = null
@@ -1414,6 +1415,8 @@ async function startRemoteServer(): Promise<void> {
         questions: remoteQuestions,
         answer: remoteAnswer,
         humanApproval: remoteHumanApproval,
+        protectedAnswer: remoteProtectedAnswer,
+        preferences: remotePreferences,
         artifact: remoteArtifact,
         transcribe: async (wav) => {
           const result = await transcribeVoice(wav)
@@ -2570,7 +2573,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
 
   ipc.handle('yan:projectMemory', (change) => projectMemory.manage(change))
 
-  registerSettingsIpc(ipc, {
+  remotePreferences = registerSettingsIpc(ipc, {
     win: () => win,
     runners: () => runners,
     ac,

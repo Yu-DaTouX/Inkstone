@@ -518,6 +518,15 @@
 .v3w-diff-del { color: var(--del); font-variant-numeric: tabular-nums; font-size: 12px; }
 .v3w-muted { color: var(--fg3); font-size: 12px; }
 
+.rw-pref-group { display: flex; flex-wrap: wrap; gap: 6px; }
+.rw-pref-group .v3w-btn { flex: 1 1 auto; min-height: 36px; }
+.rw-pref-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; cursor: pointer; }
+.rw-pref-toggle:has(:disabled) { color: var(--fg3); cursor: default; }
+.rw-pref-toggle input { width: 18px; height: 18px; accent-color: var(--fg); }
+.rw-pref-confirm { display: grid; gap: 10px; padding: 12px; background: var(--sunken); border-radius: 10px; }
+.rw-host-prefs summary { cursor: pointer; padding-block: 8px; }
+.rw-host-prefs details .v3w-muted { margin-block: 10px 6px; }
+
 /* Pair Page */
 .rw-pair-page {
   width: 100%;

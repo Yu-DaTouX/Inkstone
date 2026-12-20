@@ -8,7 +8,7 @@ import { stat } from 'node:fs/promises'
 import { pick } from '../shared/ui-lang'
 import { remoteHistoryPage, remoteToolCall } from '../shared/remote-history-page'
 import { approvalDigest, applyHumanApproval, remoteApprovalQuestion } from './remote-approval'
-import { remoteNeedsDesktop } from './ui-requests'
+import { deliverProtectedAnswer, remoteUiQuestion } from './remote-protected-question'
 import type { ApprovalBroker } from './approval-broker'
 import { localizeImage } from './image-store'
 import { cachedTitles, manualTitles, setManualTitle } from './title'
@@ -22,7 +22,7 @@ import { scrubRemoteError, type RemoteArtifactFile, type RemoteCommand, type Rem
 import { subagentReviewGate } from '../shared/subagent-review-gate'
 import { remoteNoticeOf } from './remote-activity'
 import { REMOTE_ARTIFACT_MAX_BYTES, REMOTE_INSIGHT_MAX_FILES } from '../shared/remote-protocol'
-import type { RemoteChangedFile, RemoteInsight, RemoteSessionChanges, RemoteSessionStats, RemoteAnswer, RemoteArtifact, RemotePendingQuestion, RemoteHumanApproval, RemoteQueue, RemoteQueueOp } from '../shared/remote-protocol'
+import type { RemoteChangedFile, RemoteInsight, RemoteSessionChanges, RemoteSessionStats, RemoteAnswer, RemoteArtifact, RemotePendingQuestion, RemoteHumanApproval, RemoteProtectedAnswer, RemoteQueue, RemoteQueueOp } from '../shared/remote-protocol'
 import { normalizeChainKey, isRepresentative, chainForFile } from '../shared/session-chain'
 import { YAN_DIR } from './paths'
 import { managedAttachment } from './attachment-file'
@@ -906,19 +906,7 @@ function pendingRemoteQuestions(): RemotePendingQuestion[] {
     if (!agent) continue
     for (const request of agent.pendingUiRequests()) {
       if (!['select', 'input', 'confirm', 'editor'].includes(request.method)) continue
-      questions.push({
-        id: request.id,
-        sessionId: status.sessionId ?? null,
-        runId: status.runId,
-        method: request.method as RemotePendingQuestion['method'],
-        title: request.title ?? '',
-        message: request.message ?? '',
-        ...(request.options ? { options: request.options } : {}),
-        ...(request.form?.length ? { form: request.form } : {}),
-        ...(request.placeholder ? { placeholder: request.placeholder } : {}),
-        sensitive: remoteNeedsDesktop(request),
-        deadline: typeof (request as { deadline?: unknown }).deadline === 'number' ? (request as { deadline: number }).deadline : 0
-      })
+      questions.push(remoteUiQuestion(request, status.sessionId ?? null, status.runId))
     }
   }
   questions.push(...(host.approvals?.list() ?? []).map(remoteApprovalQuestion))
@@ -929,6 +917,15 @@ function pendingRemoteQuestions(): RemotePendingQuestion[] {
 
 export async function remoteQuestions(): Promise<RemotePendingQuestion[]> {
   return pendingRemoteQuestions()
+}
+
+export async function remoteProtectedAnswer(answer: RemoteProtectedAnswer): Promise<RemoteOperationResult> {
+  const runners = host.runners()
+  const status = runners?.statuses().find(item => item.runId === answer.runId)
+  const agent = runners?.agentOf(answer.runId)
+  const request = agent?.pendingUiRequests().find(item => item.id === answer.questionId)
+  if (!status || !agent || !request) return { ok: false, status: 409, code: 'question_not_pending', error: pick('问题已处理或过期', 'Question already handled or expired') }
+  return deliverProtectedAnswer(request, status.sessionId ?? null, answer, (response, by) => agent.respondUiResult(response, by))
 }
 
 export async function remoteHumanApproval(questionId: string, answer: RemoteHumanApproval): Promise<RemoteOperationResult> {

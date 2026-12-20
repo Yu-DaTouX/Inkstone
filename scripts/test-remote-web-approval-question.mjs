@@ -11,7 +11,10 @@ await runSuite(import.meta.url, async (ok) => {
         export { RemoteServer } from './src/main/remote-server'
         export { RemoteDeviceStore } from './src/main/remote-devices'
         export { remoteApprovalQuestion, applyHumanApproval } from './src/main/remote-approval'
-        export { parseQuestionAnswers, QUESTION_PLAIN_KEY } from './src/shared/question-form'
+        export { parseQuestionAnswers, separateSecrets, QUESTION_PLAIN_KEY } from './src/shared/question-form'
+        export { remoteUiQuestion, deliverProtectedAnswer } from './src/main/remote-protected-question'
+        export { projectPreferences } from './src/shared/remote-preferences'
+        export { UiRequests } from './src/main/ui-requests'
       `,
       resolveDir: process.cwd(),
       loader: 'ts'
@@ -98,11 +101,22 @@ await runSuite(import.meta.url, async (ok) => {
         { name: 'apiToken', label: '部署令牌', kind: 'secret' }
       ]
 
+      const ui = new D.UiRequests({ push() {}, respondToPi: async () => false })
+      const prefs = { permissionMode: 'danger', guardOutsideWrites: true, projects: [{ cwd: 'private' }] }
       const handlers = {
+        async preferences(change) {
+          if (change) prefs[change.key] = change.value
+          return { ok: true, data: D.projectPreferences(prefs) }
+        },
+        async protectedAnswer(answer) {
+          const request = ui.pendingUiRequests().find(r => r.id === answer.questionId)
+          if (!request) return { ok: false, status: 409, code: 'question_not_pending' }
+          return D.deliverProtectedAnswer(request, 's1', answer, ui.respondUi.bind(ui))
+        },
         async snapshot() { return { activeSessionId: 's1', sessions: [{ id: 's1', title: '审批测试', updatedAt: Date.now(), messageCount: 1 }] } },
         async history() { return { ok: true, data: { messages: [] } } },
         async command() { return { ok: true } },
-        async questions() { return [...pendingApprovals.values()].map((e) => e.q) },
+        async questions() { return [...pendingApprovals.values()].map((e) => e.q).concat(ui.pendingUiRequests().map(r => D.remoteUiQuestion(r, 's1', 'r1'))) },
         async humanApproval(questionId, answer) {
           const entry = pendingApprovals.get(questionId)
           return D.applyHumanApproval(entry?.q, answer, (confirmed) => {
@@ -118,7 +132,8 @@ await runSuite(import.meta.url, async (ok) => {
       }
 
       const relayToken = 'approval-q-test-token-0123456789'
-      const server = new D.RemoteServer({ host: '127.0.0.1', port: 0, devices, handlers, relayToken })
+      const serverOptions = { host: '127.0.0.1', port: 0, devices, handlers, relayToken }
+      const server = new D.RemoteServer(serverOptions)
       await server.start()
       const bridge = new D.RelayBridge(dataDir, {
         target: () => ({ host: '127.0.0.1', port: server.info.port, relayToken }),
@@ -132,6 +147,8 @@ await runSuite(import.meta.url, async (ok) => {
         const { link } = await bridge.pairLink('phone', [], 'https://relay.example.test/r/')
         const conn = await W.pairViaPayload(W.parsePairingPayload(link), 'iPhone Safari')
         const client = new W.RemoteClient(conn)
+        serverOptions.devices = new D.RemoteDeviceStore(dataDir)
+        ok((await client.preferences()).permissionMode === 'danger', '重新从磁盘加载既有配对设备后可直接读取设置，无需重新配对')
 
         // 1. Allow once
         const q1 = makeApproval('a1')
@@ -179,9 +196,24 @@ await runSuite(import.meta.url, async (ok) => {
           releaseDate: '2026-12-15',
           apiToken: 'tok_live_secret_xyz'
         })
-        await client.answer('ui-form-1', { value: formPayload })
-        const submitted = questionDecisions.at(-1)
-        const parsed = D.parseQuestionAnswers(formFields, submitted.answer.value)
+        const next = async () => (await client.questions()).questions.find(q => q.protectedKind)
+        const rejected = async (task, status) => {
+          try { await task } catch (error) { return error.status === status }
+          return false
+        }
+        const form = ui.requestHostUi({ method: 'input', message: '部署', form: formFields, timeout: 30_000 })
+        const question = await next()
+        const reply = { kind: 'input', value: formPayload }
+        ok(await rejected(client.protectedAnswer({ ...question, sessionId: 'other' }, reply), 409), '不能串会话填写敏感表单')
+        ok(await rejected(client.protectedAnswer({ ...question, approvalDigest: '0'.repeat(64) }, reply), 409), '问题内容变更时拒绝提交')
+        ok(!(await ui.answerUiRemotely(question.id, { value: formPayload })).ok, '普通回答不能填写敏感表单')
+        const receipt = await client.protectedAnswer(question, reply)
+        const submitted = await form
+        ok(!JSON.stringify(receipt).includes('tok_live') && questionDecisions.length === 3, '敏感值不进入回执或普通回答通道')
+        ok(await rejected(client.protectedAnswer(question, reply), 409), '同一张卡不能重复提交')
+        const parsed = D.parseQuestionAnswers(formFields, submitted.value)
+        const separated = D.separateSecrets(formFields, parsed, submitted.value)
+        ok(separated.secrets.YAN_SECRET_APITOKEN === parsed.apiToken && !JSON.stringify(separated.answers).includes('tok_live'), '密钥仍由宿主分离，不进可见回答')
         ok(
           parsed &&
           parsed.env === 'staging' &&
@@ -193,8 +225,36 @@ await runSuite(import.meta.url, async (ok) => {
           '结构化多字段提问卡 JSON 与桌面端 parseQuestionAnswers 100% 兼容'
         )
 
+        for (const id of ['allow', 'trust']) {
+          const card = ui.requestHostUi({ method: 'select', purpose: 'approval', options: ['拒绝', '同意'], packageConsentIds: ['deny', id], message: id, timeout: 30_000 })
+          const q = await next()
+          ok(q.protectedKind === 'package' && !q.packageConsentIds, '客户端只获得显示文字与卡片摘要')
+          ok(!(await ui.answerUiRemotely(q.id, { value: '同意' })).ok, '手打同名选项不能授权')
+          ok(await rejected(client.protectedAnswer(q, { kind: 'package', index: 1 }), 400), '选择必须显式确认')
+          ok(await rejected(client.protectedAnswer(q, { kind: 'package', index: 8, confirmed: true }), 400), '越界选项被拒绝')
+          await client.protectedAnswer(q, { kind: 'package', index: 1, confirmed: true })
+          const response = await card
+          ok(response.confirmed === true && response.value === id, '安装与信任分别绑定各自卡片的选项 ID')
+        }
+
+        const input = ui.requestHostUi({ method: 'input', message: '输入', sensitive: true, timeout: 30_000 })
+        const sensitive = await next()
+        ok(await rejected(client.protectedAnswer(sensitive, { kind: 'input', value: 'fixture', confirmed: true }), 400), '敏感输入不能兼作确认')
+        await client.protectedAnswer(sensitive, { kind: 'input', value: 'fixture' })
+        ok((await input).value === 'fixture', '敏感输入框独立送达')
+        const current = await client.preferences()
+        ok(current.permissionMode === 'danger' && !('projects' in current), '已配对客户端只能读取投影后的设置')
+        const change = { key: 'permissionMode', expected: 'danger', value: 'all' }
+        ok(await rejected(client.preferences(change), 400), '放宽权限必须明确确认')
+        ok(await rejected(client.preferences({ ...change, confirmed: true, guardAllowRoots: ['/'] }), 400), '不能夹带其他设置')
+        ok(await rejected(client.preferences({ key: 'remoteAccess', value: true, expected: false }), 400), '不能开远程接入')
+        ok((await client.preferences({ ...change, confirmed: true })).permissionMode === 'all', '明确确认后可切换权限')
+        ok((await client.preferences({ key: 'permissionMode', expected: 'all', value: 'danger' })).permissionMode === 'danger', '收紧权限无需再次确认')
+        await serverOptions.devices.revoke(conn.deviceId)
+        ok(await rejected(client.preferences(), 401), '配对撤销后原设备不能再读取全局设置')
         W.RelayTunnel.closeAll()
       } finally {
+        ui.cancelPending()
         bridge.stop()
         await server.stop()
       }
