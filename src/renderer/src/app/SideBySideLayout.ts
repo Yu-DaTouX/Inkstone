@@ -106,18 +106,20 @@ function sameCwdBusy(state: SplitRunnerState, sessionId: string | undefined, cwd
 
 export function createSplitPeerComposerSelector(target: SplitSessionRef) {
   const path = target.path ? normalizePath(target.path) : undefined
-  let previous = { title: '', draft: '', running: false, model: '', cwdBusy: false }
+  let previous = { sessionId: undefined as string | undefined, title: '', draft: '', attachmentCount: 0, running: false, model: '', cwdBusy: false }
   return (state: SplitSummaries & SplitRunnerState) => {
     const summary = splitSummary(state.sessions, target, path)
-    const runtime = target.sessionId ? state.sessionRuntimes[target.sessionId] : undefined
+    const sessionId = target.sessionId ?? summary?.id
+    const runtime = sessionId ? state.sessionRuntimes[sessionId] : undefined
+    const attachmentCount = runtime?.draftAttachments?.length ?? 0
     const session = runtime?.session
     const title = splitTitle(state, target, summary)
     const draft = runtime?.draft ?? ''
     const busy = running(session)
     const model = session?.model?.name ?? ''
-    const cwdBusy = !busy && sameCwdBusy(state, target.sessionId, session?.cwd ?? summary?.cwd)
-    if (title !== previous.title || draft !== previous.draft || busy !== previous.running || model !== previous.model || cwdBusy !== previous.cwdBusy) {
-      previous = { title, draft, running: busy, model, cwdBusy }
+    const cwdBusy = !busy && sameCwdBusy(state, sessionId, session?.cwd ?? summary?.cwd)
+    if (sessionId !== previous.sessionId || attachmentCount !== previous.attachmentCount || title !== previous.title || draft !== previous.draft || busy !== previous.running || model !== previous.model || cwdBusy !== previous.cwdBusy) {
+      previous = { sessionId, title, draft, attachmentCount, running: busy, model, cwdBusy }
     }
     return previous
   }

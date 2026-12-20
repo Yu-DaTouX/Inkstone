@@ -1,5 +1,5 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type JSX, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { ChevronLeft, ChevronRight, GripVertical } from '../ui/icons'
+import { ChevronLeft, ChevronRight, GripVertical, PaperclipIcon } from '../ui/icons'
 import { useI18n, useT } from '../i18n'
 import { useStore } from '../state/store'
 import { splitColumns, splitTileKey, useSplitView, type SplitLayout, type SplitSessionRef } from '../state/split-view'
@@ -7,6 +7,9 @@ import { Icon } from '../features/session/Icon'
 import { Badge, Button, IconButton, Splitter } from '../ui'
 import { ChatMain } from './ChatMain'
 import { SessionView } from '../features/session/SessionView'
+import { composerSubmitIdentity } from '../state/composer-recovery'
+import { FileDropOverlay, useFileDropZone } from '../features/composer/FileDropZone'
+import { attachDroppedFiles, captureDroppedFiles } from '../features/composer/drop-attach'
 import { ComposerV3 } from '../features/composer/ComposerV3'
 import { collapsedPanes, createSplitHeaderSelector, createSplitPeerComposerSelector } from './SideBySideLayout'
 import { closeSplitPane, focusSplitSession, runSplitCommand } from '../features/split/split-actions'
@@ -304,11 +307,24 @@ function PeerComposer({ target }: { target: SplitSessionRef }): JSX.Element {
   const t = useT()
   const { lang } = useI18n()
   const text = splitText(lang)
-  const { title: paneTitle, draft, running, model, cwdBusy } = useStore(useMemo(() => createSplitPeerComposerSelector(target), [target]))
+  const { sessionId, title: paneTitle, draft, attachmentCount, running, model, cwdBusy } = useStore(useMemo(() => createSplitPeerComposerSelector(target), [target]))
   const ask = usePeerAsk(target)
+  const anchor = useRef<HTMLDivElement>(null)
+  const [stopping, setStopping] = useState(false)
+  const dropZone = useFileDropZone(anchor, (data) => {
+    const dropped = captureDroppedFiles(data)
+    if (!dropped || (!sessionId && !target.path)) return
+    const identity = composerSubmitIdentity({
+      peekedSessionId: sessionId, peekedPath: target.path, runners: useStore.getState().runners
+    })
+    attachDroppedFiles(dropped, identity, (names) =>
+      useStore.getState().notify('error', t('attachment.skipped', { names: names.join(', ') }))
+    )
+  })
 
   return ask ? (
-    <div className="v3-split-peer-ask" role="group" aria-label={ask.kind === 'approval' ? t('split.waitingApproval') : t('split.waiting')} data-testid="v3-split-peer-ask">
+    <div ref={anchor} className="v3-split-peer-ask" role="group" aria-label={ask.kind === 'approval' ? t('split.waitingApproval') : t('split.waiting')} data-testid="v3-split-peer-ask">
+      <FileDropOverlay state={dropZone} />
       <div className="v3-split-peer-bar">
         <Badge tone="ask">{ask.kind === 'approval' ? t('split.waitingApproval') : t('split.waiting')}</Badge>
         {model ? <span className="v3-split-model">{model}</span> : null}
@@ -321,26 +337,43 @@ function PeerComposer({ target }: { target: SplitSessionRef }): JSX.Element {
       </div>
     </div>
   ) : (
-    <div className="v3-split-peer-composer" data-testid="v3-split-peer-composer">
-      <textarea
-        className="v3-split-peer-input"
-        rows={1}
-        readOnly
-        value={draft}
-        placeholder={text.activate(paneTitle || t('split.untitled'))}
-        aria-label={text.activate(paneTitle || t('split.untitled'))}
-        onFocus={() => focusSplitSession(target)}
-        data-testid="v3-split-peer-input"
-      />
-      <div className="v3-split-peer-bar">
-        <div className="v3-split-peer-state">
-          {running ? (
-            <span className="v3-split-state" data-tone="run">{t('split.running')}</span>
-          ) : cwdBusy ? (
-            <span className="v3-split-state" data-testid="v3-split-peer-cwd-busy">{text.sameCwdRunning}</span>
-          ) : null}
-        </div>
-        {model ? <span className="v3-split-model">{model}</span> : null}
+    <div ref={anchor} className="t3-composer-shell v3-split-peer-composer" data-testid="v3-split-peer-composer" title={model || undefined}>
+      <FileDropOverlay state={dropZone} />
+      <div className="t3-composer-host">
+        <input
+          className="v3-split-peer-input"
+          readOnly
+          value={draft.replace(/[\r\n]+/g, ' ')}
+          placeholder={text.activate(paneTitle || t('split.untitled'))}
+          aria-label={text.activate(paneTitle || t('split.untitled'))}
+          onFocus={() => focusSplitSession(target)}
+          data-testid="v3-split-peer-input"
+        />
+        {attachmentCount > 0 ? (
+          <span className="v3-split-attachments"><PaperclipIcon size={14} />{attachmentCount}</span>
+        ) : null}
+        {running && sessionId ? (
+          <button
+            type="button"
+            className="t3-stop"
+            data-tile-action
+            data-testid="v3-split-peer-stop"
+            aria-label={t('composer.t3.stopAria')}
+            title={t('composer.t3.stopAria')}
+            disabled={stopping}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              setStopping(true)
+              void useStore.getState().abort(sessionId).finally(() => setStopping(false))
+            }}
+          >
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+              <rect x="2" y="2" width="8" height="8" rx="1.5" />
+            </svg>
+          </button>
+        ) : cwdBusy ? (
+          <span className="v3-split-state" title={text.sameCwdRunning} data-testid="v3-split-peer-cwd-busy">{text.sameCwdRunning}</span>
+        ) : null}
       </div>
     </div>
   )

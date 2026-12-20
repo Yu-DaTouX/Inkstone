@@ -167,42 +167,45 @@
   }
 
   .v3-split-peer-composer {
-    box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-4);
-    width: 100%;
+    --r-2xl: var(--r-full);
     max-width: var(--size-chat);
-    margin: 0 auto;
-    padding: var(--s-8) var(--s-12);
-    border: 1px dashed var(--line2);
-    border-radius: var(--r-lg);
-    background: color-mix(in srgb, var(--bg) var(--glass-opacity), transparent);
-    -webkit-backdrop-filter: blur(var(--glass-blur));
-    backdrop-filter: blur(var(--glass-blur));
+    cursor: pointer;
+  }
+
+  .v3-split-peer-composer::before,
+  .v3-split-peer-composer .t3-composer-host,
+  .v3-split-peer-composer .t3-composer-host::after {
+    corner-shape: round;
+  }
+
+  .v3-split-peer-composer .t3-composer-host {
+    display: flex;
+    align-items: center;
+    gap: var(--s-8);
+    min-height: calc(var(--s-48) + var(--s-6));
+    padding-inline: var(--s-20) var(--s-12);
+  }
+
+  .v3-split-attachments {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-4);
+    color: var(--fg2);
+    font-size: var(--t-footnote);
   }
 
   .v3-split-peer-input {
-    box-sizing: border-box;
-    width: 100%;
-    min-height: var(--s-24);
-    max-height: calc(var(--t-body-lh) * 4);
-    field-sizing: content;
-    overflow: hidden;
+    flex: 1;
+    min-width: 0;
     padding: 0;
     border: 0;
     outline: none;
-    resize: none;
     background: transparent;
     color: var(--fg);
     font: inherit;
     font-size: var(--t-body);
     line-height: var(--t-body-lh);
-    cursor: pointer;
-  }
-
-  .v3-split-peer-input:placeholder-shown {
-    max-height: var(--s-24);
+    text-overflow: ellipsis;
   }
 
   .v3-split-peer-input::placeholder {
@@ -217,10 +220,11 @@
     min-height: var(--s-20);
   }
 
-  .v3-split-peer-state {
-    display: flex;
-    align-items: center;
-    min-width: 0;
+  .v3-split-peer-composer .v3-split-state {
+    max-width: 50%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .v3-split-state {
@@ -228,10 +232,6 @@
     font-size: var(--t-footnote);
     line-height: var(--t-footnote-lh);
     color: var(--fg2);
-  }
-
-  .v3-split-state[data-tone='run'] {
-    color: var(--run-t);
   }
 
   .v3-split-state[data-tone='ask'] {

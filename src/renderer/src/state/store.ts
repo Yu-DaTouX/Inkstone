@@ -259,7 +259,7 @@ export interface Store {
   applyQueueOp: (op: QueueOp) => Promise<boolean>
   armQuotaResume: (ifWindowFull?: boolean) => Promise<boolean>
   cancelQuotaResume: () => void
-  abort: () => Promise<void>
+  abort: (peerSessionId?: string) => Promise<void>
   abortTurn: (identity?: ComposerSubmitIdentity) => Promise<void>
   runBash: (command: string, options?: { excludeFromContext?: boolean }) => Promise<{ ok: boolean; error?: string }>
   abortBash: () => Promise<void>

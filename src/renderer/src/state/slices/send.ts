@@ -103,6 +103,33 @@ export function createSendSlice({ set, get }: SliceContext): SendSlice {
     const removed = new Set(texts.map(text => text.trim()))
     set({ pendingSourceLinks: get().pendingSourceLinks.filter(link => link.sessionId !== sid || !removed.has(link.text)) })
   }
+  const abortRuntime = async (identity: ComposerSubmitIdentity, stillHere: () => boolean, peer?: ExpectedRuntimeOwner): Promise<void> => {
+    const { sessionId } = identity
+    markStopRequested(sessionId)
+    try {
+      const expected = peer ?? await submitRuntimeFor(get, identity)
+      if (expected === null || !stillHere()) return
+      const cleared = await window.yan.abort(expected)
+      if (cleared.error) set({ notices: pushNotice(get().notices, 'error', cleared.error) })
+      const back = [...cleared.steering, ...cleared.followUp].filter(Boolean)
+      const items = [...(cleared.items?.steering ?? []), ...(cleared.items?.followUp ?? [])]
+      discardSources(sessionId, items.length ? items.map(item => item.text) : back)
+      const current = get()
+      const texts = items.length ? items.map((item) => item.text ?? '').filter((text) => text) : back
+      if (texts.length || items.some((item) => item.images?.length)) {
+        set(applyQueueRecovery(current, {
+          sessionId,
+          sameSession: peer ? sameComposerView(current, identity) : undefined,
+          text: texts.join('\n'),
+          images: items.flatMap((item) => item.images ?? []),
+          idPrefix: 'queue-image',
+          notice: uiText('state.queue.restored', { count: texts.length })
+        }))
+      }
+    } catch (error) {
+      set({ notices: pushNotice(get().notices, 'error', error instanceof Error && error.message ? stripIpcErrorPrefix(error.message) : uiText('state.error.unknownError')) })
+    }
+  }
   const settleQueueEdit = async (sessionId: string | undefined, res: QueueEditResult): Promise<boolean> => {
     if (res.ok) return true
     const dropped = res.dropped ?? []
@@ -294,18 +321,32 @@ export function createSendSlice({ set, get }: SliceContext): SendSlice {
     }
     return ok
   },
-  abort: async () => {
+  abort: async (peerSessionId) => {
     const before = get()
-    const identity = composerSubmitIdentity(before)
+    const peer = peerSessionId === undefined ? undefined : before.sessionRuntimes[peerSessionId]
+    // 非焦点会话必须绑定运行实例，绝不走无参数停止当前会话的分支。
+    if (peerSessionId !== undefined && (!peer?.runtime.runId || peer.runtime.sessionId !== peerSessionId)) return
+    const view = peer ? { peekedSessionId: peer.runtime.sessionId, peekedPath: peer.session?.sessionFile ?? null, session: null, runners: before.runners } : before
+    const identity = composerSubmitIdentity(view)
     const gate = nav.gate
-    const stillHere = () => gate === nav.gate && sameComposerView(get(), identity)
+    const stillHere = () => {
+      if (!peer) return gate === nav.gate && sameComposerView(get(), identity)
+      const current = get().sessionRuntimes[peer.runtime.sessionId]
+      const owner = current?.runtime
+      return !!(current?.session?.isAgentRunning || current?.session?.isStreaming) &&
+        owner?.runId === peer.runtime.runId && owner.generation === peer.runtime.generation && owner.taskId === peer.runtime.taskId
+    }
     await runStopFlow({
       jobs: async () => {
         await useTerminalJobs.getState().load().catch(() => undefined)
-        return terminalJobsForView(useTerminalJobs.getState().jobs, before)
+        return terminalJobsForView(useTerminalJobs.getState().jobs, view)
       },
       confirm: (summary) => stillHere() ? requestStopConfirm(summary) : Promise.resolve('cancel'),
-      abortTurn: async () => { if (stillHere()) await get().abortTurn(identity) },
+      abortTurn: async () => {
+        if (!stillHere()) return
+        if (peer) await abortRuntime(identity, stillHere, peer.runtime)
+        else await get().abortTurn(identity)
+      },
       stopJob: async (id) => {
         if (stillHere()) await window.yan.terminal.stopJob(id)
       }
@@ -319,30 +360,7 @@ export function createSendSlice({ set, get }: SliceContext): SendSlice {
         (!identity.runId || (identity.runId === current.runId && identity.generation === current.generation))
     }
     if (!stillHere()) return
-    const sessionId = identity.sessionId
-    markStopRequested(sessionId)
-    try {
-      const expected = await submitRuntimeFor(get, identity)
-      if (expected === null || !stillHere()) return
-      const cleared = await window.yan.abort(expected)
-      if (cleared.error) set({ notices: pushNotice(get().notices, 'error', cleared.error) })
-      const back = [...cleared.steering, ...cleared.followUp].filter(Boolean)
-      const items = [...(cleared.items?.steering ?? []), ...(cleared.items?.followUp ?? [])]
-      discardSources(sessionId, items.length ? items.map(item => item.text) : back)
-      const current = get()
-      const texts = items.length ? items.map((item) => item.text ?? '').filter((text) => text) : back
-      if (texts.length || items.some((item) => item.images?.length)) {
-        set(applyQueueRecovery(current, {
-          sessionId,
-          text: texts.join('\n'),
-          images: items.flatMap((item) => item.images ?? []),
-          idPrefix: 'queue-image',
-          notice: uiText('state.queue.restored', { count: texts.length })
-        }))
-      }
-    } catch (error) {
-      set({ notices: pushNotice(get().notices, 'error', error instanceof Error && error.message ? stripIpcErrorPrefix(error.message) : uiText('state.error.unknownError')) })
-    }
+    await abortRuntime(identity, stillHere)
   },
   runBash: async (command, options) => {
     const target = composerSubmitIdentity(get())
