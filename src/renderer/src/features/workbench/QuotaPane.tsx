@@ -9,7 +9,6 @@ import { ConfirmDialog } from '../../ui-coss/form-dialogs'
 import { money } from '../../../../shared/quota-mini'
 import { quotaReadingStale } from '../../../../shared/quota-forecast'
 import {
-  accountCardShortName,
   accountCardTitle,
   accountPlanLabel,
   accountRecoverAt,
@@ -24,6 +23,7 @@ import { providerFavicon } from '../../patterns/provider-favicon'
 import { quotaCountdown, quotaReadAgo, quotaWindowName } from '../../patterns/QuotaWindowRow'
 import { refreshAntigravityQuota, useAntigravityQuotaStore } from '../../state/antigravity-quota'
 import { AntigravityQuotaPaneSection } from './AntigravityQuota'
+import { QuotaEmail } from './QuotaEmail'
 import { QuotaMeter } from './QuotaMeter'
 import type { QuotaPaneProps } from './types'
 
@@ -47,6 +47,14 @@ function groupByProvider(cards: AccountQuotaCard[]): { provider: string; cards: 
     else groups.push({ provider: card.provider, cards: [card] })
   }
   return groups.map((group) => ({ ...group, cards: orderAccountCardsByState(group.cards) }))
+}
+
+function quotaIdentity(card: AccountQuotaCard) {
+  const title = accountCardTitle(card)
+  const email = card.email || (title.includes('@') ? title : undefined)
+  const alias = card.label && !card.label.includes('@') && card.label.toLowerCase() !== email?.split('@')[0].toLowerCase() ? card.label : undefined
+  const publicName = alias || (email && card.name.includes('@') ? card.provider : card.name)
+  return { email, alias, publicName }
 }
 
 export function QuotaPane({ visible = true }: QuotaPaneProps): ReactElement {
@@ -117,7 +125,7 @@ export function QuotaPane({ visible = true }: QuotaPaneProps): ReactElement {
         ? await window.yan.codexAccountSwitch(card.key)
         : await window.yan.oauthAccountSwitch(card.provider, card.key)
       if (!alive.current) return
-      setNotice(result.ok ? t('acct.switched', { name: accountCardShortName(card, report?.cards) }) : t('acct.failed', { msg: result.error ?? '' }))
+      setNotice(result.ok ? t('acct.switched', { name: quotaIdentity(card).publicName }) : t('acct.failed', { msg: result.error ?? '' }))
       if (result.ok) await load()
     } catch (cause) {
       if (alive.current) setNotice(t('acct.failed', { msg: cause instanceof Error ? cause.message : String(cause) }))
@@ -221,7 +229,7 @@ export function QuotaPane({ visible = true }: QuotaPaneProps): ReactElement {
               <QuotaCard
                 key={`${card.source}:${card.key}`}
                 card={card}
-                siblings={group.cards}
+                visible={visible}
                 icon={solo ? icon : null}
                 busy={busyKey === card.key}
                 locked={!!busyKey}
@@ -259,10 +267,10 @@ export function QuotaCard({
   onSwitch,
   onRedeem,
   icon = null,
-  siblings = []
+  visible = true
 }: {
   card: AccountQuotaCard
-  siblings?: readonly AccountQuotaCard[]
+  visible?: boolean
   icon?: string | null
   busy: boolean
   locked: boolean
@@ -275,11 +283,9 @@ export function QuotaCard({
   const [unfolded, setUnfolded] = useState(false)
   const now = Date.now()
   const stale = quotaReadingStale(card.checkedAt, now, !!card.staleError)
-  const title = accountCardShortName(card, siblings)
+  const { email, alias, publicName } = quotaIdentity(card)
   const plan = accountPlanLabel(card.plan)
   const tip = [
-    card.label,
-    card.email,
     card.source !== 'yan' ? t(sourceKey(card.source)) : '',
     card.alsoIn?.length ? t('acct.alsoIn', { list: card.alsoIn.map((source) => t(sourceKey(source))).join('、') }) : ''
   ]
@@ -304,8 +310,12 @@ export function QuotaCard({
           : null
   const nameLine = (
     <span className="wb-quota-name" title={tip || undefined}>
-      <span className="wb-quota-name-main">{title}</span>
-      {plan ? <span className="wb-quota-name-plan" data-testid="v3-wb-quota-plan">· {plan}</span> : null}
+      {email ? (
+        <QuotaEmail key={visible ? email : ''} email={email} alias={alias} />
+      ) : (
+        <span className="wb-quota-name-main">{publicName}</span>
+      )}
+      {plan ? <span className="wb-quota-name-plan" data-testid="v3-wb-quota-plan">{plan}</span> : null}
     </span>
   )
   const recover = recoverAt !== undefined ? (
@@ -323,18 +333,14 @@ export function QuotaCard({
     <Card as="section" padding="none" className="wb-quota-card" data-active={card.active ? '1' : undefined} data-limited={limited ? '1' : undefined} data-folded={folded ? '1' : undefined} data-testid={`v3-wb-quota-card-${card.source}-${card.provider}`}>
       <div className="wb-quota-id">
         {icon ? <img className="wb-quota-group-icon" src={icon} alt="" aria-hidden="true" /> : null}
+        {!foldable || email ? nameLine : null}
         {foldable ? (
-          <button type="button" className="wb-quota-fold" aria-expanded={!folded} onClick={() => setUnfolded((value) => !value)} data-testid="v3-wb-quota-fold">
-            {nameLine}
+          <button type="button" className="wb-quota-fold" aria-label={email ? t('quota.details') : undefined} aria-expanded={!folded} onClick={() => setUnfolded((value) => !value)} data-testid="v3-wb-quota-fold">
+            {!email ? nameLine : null}
             {recover}
             <ChevronDown className="wb-quota-fold-icon" size={14} aria-hidden="true" />
           </button>
-        ) : (
-          <>
-            {nameLine}
-            {recover}
-          </>
-        )}
+        ) : recover}
         {status}
         {card.switchable && !card.active ? (
           <span className="wb-quota-switch-slot">
@@ -403,7 +409,7 @@ export function QuotaCard({
         isOpen={confirming !== null}
         onOpenChange={(open) => { if (!open) setConfirming(null) }}
         title={t('quota.credit.confirmTitle', { kind: confirming ? creditName(confirming) : '' })}
-        description={t(confirming?.kind === 'fable' ? 'quota.credit.confirmFableDesc' : 'quota.credit.confirmDesc', { name: title, limits: confirmLimits })}
+        description={t(confirming?.kind === 'fable' ? 'quota.credit.confirmFableDesc' : 'quota.credit.confirmDesc', { name: publicName, limits: confirmLimits })}
         confirmLabel={t('quota.credit.confirmUse')}
         tone="danger"
         isConfirmDisabled={locked || stale || !confirmedGroup || (confirmedGroup.nextExpiresAt !== undefined && confirmedGroup.nextExpiresAt <= now)}

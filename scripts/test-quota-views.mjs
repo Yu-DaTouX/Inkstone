@@ -282,17 +282,20 @@ async function runQuotaCardTests() {
       const team = { ...plus, key: 't', plan: 'team', status: 'ok', active: true, balance: { label: '工作空间额度', amount: null, currency: 'USD' }, windows: [w({ id: 'secondary', used: 26 })] }
       const render = (c) => renderToStaticMarkup(createElement(mod.I18nProvider, null, createElement(mod.QuotaCard, { card: c, siblings: [plus, team], busy: false, locked: false, onSwitch() {}, async onRedeem() {} })))
       const folded = render(plus)
-      ok(folded.includes('wb-quota-name-main">daniel.lyu63</span>') && folded.includes('· Plus'), '账号名去掉邮箱域名，套餐写进名字')
+      ok(!folded.includes('daniel.lyu63') && folded.includes('wb-quota-email') && folded.includes('wb-quota-mask') && !folded.includes('<canvas') && folded.includes('data-testid="v3-wb-quota-plan">Plus</span>'), '折叠时邮箱和前缀均不进页面或提示，保留套餐')
       ok(/2时\d+分后恢复/.test(folded) && folded.includes('aria-expanded="false"') && !folded.includes('v3-wb-quota-win-primary'), '用完的号折叠成一行：名字和恢复时间，进度条收起')
       ok(!folded.includes('已用完'), '有恢复时间时不再另挂「已用完」徽章')
       ok(folded.includes('wb-quota-switch-slot') && folded.includes('v3-wb-quota-switch'), '切换按钮仍在（桌面悬停显示，键盘可达，触屏常显）')
       const active = render(team)
-      ok(active.includes('· Team') && (active.match(/"ui-badge /g) ?? []).length === 1 && active.includes('使用中'), '使用中的号只留一个状态徽章')
+      ok(active.includes('data-testid="v3-wb-quota-plan">Team</span>') && (active.match(/"ui-badge /g) ?? []).length === 1 && active.includes('使用中'), '使用中的号只留一个状态徽章')
       ok(active.includes('工作空间额度') && active.includes('data-missing="1">未提供<') && !active.includes('余额未提供'), '余额缺数据时照常显示一行，值用灰色「未提供」')
       ok(active.includes('v3-wb-quota-win-reset') && !active.includes('ui-meter__trailing'), '重置倒计时移出进度条')
       const twin = { ...plus, key: 'o', email: 'daniel.lyu63@outlook.com' }
       const clash = renderToStaticMarkup(createElement(mod.I18nProvider, null, createElement(mod.QuotaCard, { card: plus, siblings: [plus, twin], busy: false, locked: false, onSwitch() {}, async onRedeem() {} })))
-      ok(clash.includes('wb-quota-name-main">daniel.lyu63@gmail.com</span>'), '不同邮箱前缀相同时保留完整邮箱')
+      ok(!clash.includes('daniel.lyu63') && clash.includes('显示邮箱'), '前缀冲突时也不暴露完整邮箱')
+      const alias = render({ ...team, label: '工作号' })
+      ok(alias.includes('工作号') && !alias.includes('daniel.lyu63'), '保留自定义名称，悬停不泄露邮箱')
+      ok(!render({ ...team, label: team.email }).includes('daniel.lyu63'), '别名是邮箱时同样遮罩')
     }
     console.log(`\nv3-quota-card: ${checks} checks passed`)
   } finally {

@@ -1079,10 +1079,72 @@
     text-overflow: ellipsis;
   }
 
+  .wb-quota-email {
+    display: grid;
+    min-height: var(--s-20);
+    align-items: center;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    cursor: pointer;
+  }
+
+  .wb-quota-mask,
+  .wb-quota-address {
+    grid-area: 1 / 1;
+    min-width: 0;
+    transition: opacity var(--dur-base) var(--ease);
+  }
+
+  .wb-quota-email[data-shown] .wb-quota-mask {
+    opacity: 0;
+  }
+
+  @starting-style {
+    .wb-quota-address {
+      opacity: 0;
+    }
+  }
+
+  .wb-quota-mask:empty {
+    width: 7em;
+    max-width: 100%;
+    height: 0.8em;
+    border-radius: var(--r-full);
+    corner-shape: round;
+    background: color-mix(in srgb, var(--fg) 15%, transparent);
+  }
+
+  .wb-quota-name:has(.wb-quota-email) {
+    align-items: center;
+  }
+
+  .wb-quota-name + .wb-quota-fold {
+    flex: none;
+  }
+
   .wb-quota-name-plan {
     flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
     color: var(--fg2);
     font-weight: var(--w-regular);
+  }
+
+  .wb-quota-name-plan::before {
+    content: '';
+    width: 0.14em;
+    height: 0.14em;
+    border-radius: var(--r-full);
+    corner-shape: round;
+    background: currentColor;
   }
 
   .wb-quota-fold {
@@ -1101,6 +1163,7 @@
     cursor: pointer;
   }
 
+  .wb-quota-email:focus-visible,
   .wb-quota-fold:focus-visible {
     outline: none;
     border-radius: var(--r-xs);
