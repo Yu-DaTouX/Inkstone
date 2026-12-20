@@ -1,6 +1,7 @@
 import { useEffect, useState, type PointerEvent, type ReactElement } from 'react'
 import type { RemoteArtifact, RemoteInsight, RemoteJob, RemoteQuota, RemoteUsage, RemoteWorkflow } from '@shared/remote-protocol'
 import type { Connection, RemoteClient, SubagentItem, RemoteBranch } from '../api/client'
+import { PrivateText } from '@coss/private-mask'
 import { SshSection } from './SshSection'
 import { channelLabel } from '../api/channel-label'
 import { disableWebPush, enableWebPush, getPushSupportState, type PushSupportState } from '../api/push'
@@ -479,7 +480,7 @@ export function SidePanel({
               <div className="v3w-section-head">订阅配额</div>
               {quota?.cards?.length ? quota.cards.map((card) => (
                 <div key={card.key} style={{ paddingTop: 6, borderTop: '1px solid var(--line)' }}>
-                  <div style={{ fontWeight: 500, fontSize: 12.5 }}>{card.title}</div>
+                  <div style={{ fontWeight: 500, fontSize: 12.5 }}>{card.title.includes('@') ? <PrivateText value={card.title} showLabel="显示邮箱" hideLabel="隐藏邮箱" /> : card.title}</div>
                   {card.windows.map((w, i) => (
                     <div key={i} className="v3w-muted">{w.label}：{formatCleanNum(w.used)} / {formatCleanNum(w.total)}</div>
                   ))}

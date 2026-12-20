@@ -86,13 +86,14 @@ const accounts = [
 const renderAccounts = (rows, disabled = false) => renderToStaticMarkup(createElement(ui.I18nProvider, null,
   createElement(ui.SubscriptionAccountList, { provider: 'codex', name: 'ChatGPT', accounts: rows, disabled, onSwitch() {}, onRemove() {} })))
 const single = renderAccounts(accounts.slice(0, 1))
-assert.ok(single.includes('a@example.com') && single.includes('当前'), '只有一个账号时也显示账号信息和当前状态')
+assert.ok(!single.includes('a@example.com') && single.includes('显示邮箱') && single.includes('当前'), '只有一个账号时邮箱默认打马赛克，仍显示当前状态')
 assert.ok(!single.includes('ms-codex-use'), '当前账号不显示切换到自己')
 assert.ok(single.includes('ms-codex-remove'), '当前账号也能通过确认步骤删除')
 const multiple = renderAccounts(accounts)
 assert.equal((multiple.match(/data-testid="ms-codex-use"/g) ?? []).length, 1, '只有未激活的账号显示使用按钮')
 assert.equal((multiple.match(/data-testid="ms-codex-remove"/g) ?? []).length, 2, '两个账号都能单独删除')
-assert.ok(multiple.includes('a@example.com') && multiple.includes('b@example.com'), '已保存账号按邮箱区分')
+assert.ok(!multiple.includes('@example.com') && (multiple.match(/data-private-cover/g) ?? []).length === 2, '多个账号的邮箱都默认打马赛克，页面和提示里不出现邮箱')
+assert.ok(renderAccounts([{ ...accounts[0], label: 'a@example.com' }]).includes('显示邮箱') && !renderAccounts([{ ...accounts[0], label: 'a@example.com' }]).includes('a@example.com'), '备注本身是邮箱时同样遮挡')
 assert.ok(/<button(?=[^>]*data-testid="ms-codex-use")[^>]*\sdisabled=""/.test(renderAccounts(accounts, true)), '登录或操作中禁止再次切换')
 assert.ok(renderAccounts([{ key: 'unknown', active: false }]).includes('ChatGPT · 1'), '缺邮箱的旧账号仍能显示并管理')
 

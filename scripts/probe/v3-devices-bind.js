@@ -58,8 +58,11 @@
     check(lanUp, `改为局域网后监听局域网地址（徽标=${badgeText()}）`)
     if (lanUp) {
       await press('v3-devices-pair')
-      check(await until(() => q('v3-devices-pairing-qr')?.querySelector('svg'), 6000), '生成配对码后显示二维码')
-      check(/^\d{6}$/.test(q('v3-devices-pairing-code')?.querySelector('strong')?.textContent ?? ''), '显示 6 位配对码')
+      check(await until(() => q('v3-devices-pairing-qr'), 6000) && !q('v3-devices-pairing-qr')?.querySelector('.ui-qr') && !/\d/.test(q('v3-devices-pairing-code')?.textContent ?? ''), '生成配对码后二维码和配对码默认打马赛克')
+      q('v3-devices-pairing-qr')?.click()
+      q('v3-devices-pairing-code')?.querySelector('button')?.click()
+      check(await until(() => q('v3-devices-pairing-qr')?.querySelector('.ui-qr svg'), 3000), '点击后显示二维码')
+      check(await until(() => /^\d{6}$/.test(q('v3-devices-pairing-code')?.querySelector('[data-private-value]')?.textContent ?? ''), 3000), '点击后显示 6 位配对码')
       q('v3-devices-pairing')?.scrollIntoView({ block: 'center' })
       await wait(4500)
       const cancel = [...(q('v3-devices-pairing')?.querySelectorAll('button') ?? [])].find((b) => /取消|Cancel/.test(b.textContent ?? ''))

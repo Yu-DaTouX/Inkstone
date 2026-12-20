@@ -1080,45 +1080,8 @@
   }
 
   .wb-quota-email {
-    display: grid;
     min-height: var(--s-20);
-    align-items: center;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    text-align: start;
-    overflow-wrap: anywhere;
     white-space: normal;
-    cursor: pointer;
-  }
-
-  .wb-quota-mask,
-  .wb-quota-address {
-    grid-area: 1 / 1;
-    min-width: 0;
-    transition: opacity var(--dur-base) var(--ease);
-  }
-
-  .wb-quota-email[data-shown] .wb-quota-mask {
-    opacity: 0;
-  }
-
-  @starting-style {
-    .wb-quota-address {
-      opacity: 0;
-    }
-  }
-
-  .wb-quota-mask:empty {
-    width: 7em;
-    max-width: 100%;
-    height: 0.8em;
-    border-radius: var(--r-full);
-    corner-shape: round;
-    background: color-mix(in srgb, var(--fg) 15%, transparent);
   }
 
   .wb-quota-name:has(.wb-quota-email) {

@@ -12,6 +12,7 @@ import {
 import { pairInviteAddress, pairInviteLink } from '../../../../../shared/pair-invite'
 import { useStore } from '../../../state/store'
 import { QrCode } from '../../../ui'
+import { PrivateBlock, PrivateText } from '../../../ui-coss/private-mask'
 import { generalText, type GeneralText } from './general-text'
 import { devicesDataText } from './devices-data-text'
 import { formatWhen, joinDescription } from './general-model'
@@ -386,10 +387,14 @@ function DevicesSettingsInner(): ReactElement {
       {directPairing ? (
         <PairingPanel
           testId="v3-devices-pairing"
-          qr={link ? <span className="flex" data-testid="v3-devices-pairing-qr"><QrCode value={link} title={text.devicesPairQr} /></span> : null}
+          qr={link ? (
+            <PrivateBlock key={link} size={144} testId="v3-devices-pairing-qr" showLabel={t('devices.showPairQr')} hideLabel={t('devices.hidePairQr')}>
+              <QrCode value={link} title={text.devicesPairQr} />
+            </PrivateBlock>
+          ) : null}
         >
           <span className="text-foreground text-sm" data-testid="v3-devices-pairing-code">
-            {text.devicesPairCode}: <strong className="tabular-nums">{directPairing.code}</strong>
+            {text.devicesPairCode}: <strong className="tabular-nums"><PrivateText key={directPairing.code} value={directPairing.code} showLabel={t('devices.showPairCode')} hideLabel={t('devices.hidePairCode')} /></strong>
           </span>
           <span className="text-muted-foreground text-xs">{text.devicesPairExpires.replace('{seconds}', String(directSeconds))}</span>
           <div className="mt-1.5 flex flex-wrap gap-2">

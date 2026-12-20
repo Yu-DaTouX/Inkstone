@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactElement, type ReactNode } from 'react'
 import { useI18n, useT } from '../../../i18n'
 import type { RemoteAccessSettings, RemoteAccessStatus, RemoteRelaySettings } from '../../../../../shared/remote-protocol'
 import { QrCode } from '../../../ui'
+import { PrivateBlock } from '../../../ui-coss/private-mask'
 import { Badge, Button, SettingsLine, SettingsSubLine, SettingsSwitch, SettingsText } from '../coss/kit'
 import { devicesDataText } from './devices-data-text'
 import { joinDescription } from './general-model'
@@ -121,7 +122,11 @@ export function RelayPairingPanel({ pairing, secondsLeft, busy, onCancel }: Rela
   return (
     <PairingPanel
       testId="v3-relay-pairing"
-      qr={<span className="flex" data-testid="v3-relay-qr"><QrCode value={pairing.link} title={t('remote.relayQr')} /></span>}
+      qr={(
+        <PrivateBlock key={pairing.link} size={144} testId="v3-relay-qr" showLabel={t('devices.showPairQr')} hideLabel={t('devices.hidePairQr')}>
+          <QrCode value={pairing.link} title={t('remote.relayQr')} />
+        </PrivateBlock>
+      )}
     >
       <span className="text-muted-foreground text-xs">{t('remote.relayPhoneHint')}</span>
       <span className="text-muted-foreground text-xs">{t('remote.relayExpires', { seconds: secondsLeft })}</span>

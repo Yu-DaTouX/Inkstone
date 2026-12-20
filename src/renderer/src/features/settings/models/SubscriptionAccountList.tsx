@@ -4,6 +4,7 @@ import { useT } from '../../../i18n'
 import { Badge, Button } from '../coss/kit'
 import { CredentialList, CredentialRename, CredentialRow, CredentialRowActions } from './credential-list'
 import { useModelsText } from './models-text'
+import { PrivateText } from '../../../ui-coss/private-mask'
 
 interface Account extends OAuthAccountView {
   plan?: string
@@ -17,6 +18,10 @@ interface SubscriptionAccountListProps {
   onSwitch(account: Account): void
   onRemove(account: Account): void
   onRename?(account: Account, label: string): void
+}
+
+function accountAlias(account: Account): string {
+  return account.label && !account.label.includes('@') ? account.label : ''
 }
 
 export function SubscriptionAccountList({ provider, name, accounts, disabled, onSwitch, onRemove, onRename }: SubscriptionAccountListProps): ReactElement {
@@ -45,8 +50,10 @@ export function SubscriptionAccountList({ provider, name, accounts, disabled, on
             />
           ) : (
             <>
-              <span className="min-w-0 truncate text-foreground text-sm" title={account.email || undefined}>
-                {account.label || account.email || `${name} · ${index + 1}`}
+              <span className="min-w-0 truncate text-foreground text-sm">
+                {accountAlias(account) || (account.email
+                  ? <PrivateText value={account.email} showLabel={t('quota.showEmail')} hideLabel={t('quota.hideEmail')} />
+                  : `${name} · ${index + 1}`)}
               </span>
               {account.plan ? <Badge variant="info" size="sm">{account.plan.toUpperCase()}</Badge> : null}
               <CredentialRowActions
@@ -59,7 +66,7 @@ export function SubscriptionAccountList({ provider, name, accounts, disabled, on
                 disabled={disabled}
                 removeTestId={`ms-${provider}-remove`}
                 confirmTestId={`ms-${provider}-remove-confirm`}
-                onRename={() => { setDeleting(null); setRenaming({ key: account.key, draft: account.label || account.email || '' }) }}
+                onRename={() => { setDeleting(null); setRenaming({ key: account.key, draft: accountAlias(account) }) }}
                 onRemove={() => setDeleting(account.key)}
                 onConfirm={() => { setDeleting(null); onRemove(account) }}
                 use={

@@ -282,7 +282,7 @@ async function runQuotaCardTests() {
       const team = { ...plus, key: 't', plan: 'team', status: 'ok', active: true, balance: { label: '工作空间额度', amount: null, currency: 'USD' }, windows: [w({ id: 'secondary', used: 26 })] }
       const render = (c) => renderToStaticMarkup(createElement(mod.I18nProvider, null, createElement(mod.QuotaCard, { card: c, siblings: [plus, team], busy: false, locked: false, onSwitch() {}, async onRedeem() {} })))
       const folded = render(plus)
-      ok(!folded.includes('daniel.lyu63') && folded.includes('wb-quota-email') && folded.includes('wb-quota-mask') && !folded.includes('<canvas') && folded.includes('data-testid="v3-wb-quota-plan">Plus</span>'), '折叠时邮箱和前缀均不进页面或提示，保留套餐')
+      ok(!folded.includes('daniel.lyu63') && folded.includes('wb-quota-email') && folded.includes('data-private-cover') && folded.includes('<rect') && !folded.includes('<canvas') && folded.includes('data-testid="v3-wb-quota-plan">Plus</span>'), '折叠时邮箱和前缀均不进页面或提示，保留套餐')
       ok(/2时\d+分后恢复/.test(folded) && folded.includes('aria-expanded="false"') && !folded.includes('v3-wb-quota-win-primary'), '用完的号折叠成一行：名字和恢复时间，进度条收起')
       ok(!folded.includes('已用完'), '有恢复时间时不再另挂「已用完」徽章')
       ok(folded.includes('wb-quota-switch-slot') && folded.includes('v3-wb-quota-switch'), '切换按钮仍在（桌面悬停显示，键盘可达，触屏常显）')

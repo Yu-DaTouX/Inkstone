@@ -204,7 +204,7 @@ export function ModelsSettings(): ReactElement {
         : await window.yan.oauthAccountRemove(provider, account.key)
       if (r.ok) {
         setMsg({ kind: 'ok', text: action === 'switch'
-          ? text('keySwitched').replace('{label}', account.label || account.email || provider)
+          ? text('keySwitched').replace('{label}', (account.label && !account.label.includes('@') ? account.label : provider))
           : t('auth.cleared') })
         refreshModelsAfterRestart()
         await refreshAfterWrite()
