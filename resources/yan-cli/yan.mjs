@@ -633,7 +633,10 @@ GROUP_USAGE.phone = `yan phone <动作> [选项]
 GROUP_USAGE.remote = `yan remote ssh
 
 列出已授权的配对电脑和登记过的 Linux 主机。--target 一律填返回的 alias，不用备注名。
-  配对电脑：按返回的 command 用 ssh -F <config> <alias> "<命令>"。
+  当前会话绑定时还会返回 project。用户输入 @inkstone-pc D:/work 或 @ssh:devbox /srv/work 可绑定项目（带空格的目录用双引号）。
+  已绑定时直接用 read/write/edit/bash 和项目相对路径，不要再套 ssh。只有用户以 @本机 开头发消息才能切回本地。
+  Windows 远端需 PowerShell 7，bash 需 Git Bash；Linux 远端需 Python 3 和 Bash。文件超过 2 MiB 请用 transfer。
+  未绑定时，配对电脑按返回的 command 用 ssh -F <config> <alias> "<命令>"。
   Linux：ssh:<Host> 使用本机 OpenSSH 配置，ready=null 表示未探测，按返回的 command 连接，不传密码或私钥。
 
 yan remote transfer --target <alias> --direction upload|download --local <项目内文件> --remote <远端绝对文件路径>

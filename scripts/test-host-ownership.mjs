@@ -2,7 +2,7 @@ import './lib/test-isolate.mjs'
 import fs from 'node:fs/promises'
 import vm from 'node:vm'
 import ts from 'typescript'
-import { bundleTest } from './lib/test-bundle.mjs'
+import { bundleTest, importTestBundle } from './lib/test-bundle.mjs'
 import { fileURLToPath } from 'node:url'
 import { runSuite } from './lib/test-suite.mjs'
 
@@ -155,6 +155,7 @@ export async function runHostOwnershipTests(ok) {
     noteUserMessage() { return () => {} },
     get workingDirectory() { return this.state.cwd }
   })
+  const { sendProjectMessage } = await importTestBundle({ entryPoints: ['src/main/remote-project.ts'] })
   const makeSendEnv = () => {
     const deliveries = []
     const checkpoints = []
@@ -168,6 +169,7 @@ export async function runHostOwnershipTests(ok) {
       runners: registry,
       deps: { runners: () => registry },
       startAgent: async () => ({ ok: true }),
+      sendProjectMessage,
       getSettings: () => gate.promise,
       captureCheckpoint: (...args) => { checkpoints.push(args) },
       reserveWorkspaceMutation: () => () => {},
@@ -268,6 +270,7 @@ export async function runHostOwnershipTests(ok) {
       runners: registry,
       deps: { runners: () => registry },
       startAgent: async () => ({ ok: true }),
+      sendProjectMessage,
       getSettings: () => Promise.resolve({ checkpointsEnabled: true }),
       captureCheckpoint: () => {},
       reserveWorkspaceMutation: () => () => {},

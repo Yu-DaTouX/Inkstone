@@ -112,6 +112,7 @@ import { BackgroundBashCommands } from './background-bash'
 import { TerminalNoticeDelivery } from './terminal-notice-delivery'
 import { PhoneAgentCommands } from './phone-agent'
 import { runRemoteCommand } from './agent-commands/remote-command'
+import { projectForSession, sendProjectMessage } from './remote-project'
 import { terminalAgentHost } from './terminal-agent-host'
 import { LookupCommands } from './lookup-commands'
 import { TurnTimingTracker } from './turn-timing-tracker'
@@ -1037,8 +1038,15 @@ export class AgentController extends EventEmitter {
     }
   }
 
+  private projectRouter?: string
+
+  remoteProjectReady(): boolean {
+    return !!this.projectRouter && this.projectRouter === this.rpcInstanceId && !this.acp.connection
+  }
+
   private toolBackedCommands(): Record<string, string> {
     return {
+      ...(this.shellFallbackExtension && this.hostToolTokenExtension ? { 'remote.project': 'Use the native project tools.' } : {}),
       ...(this.memory ? { 'memory.use': 'Use the memory tool.' } : {}),
       ...(this.capabilityGuideExtension ? { 'tasks.apply': 'This session has the todos tool: call it to update the to-do list instead of yan tasks.' } : {}),
       ...(this.questionExtension ? { 'question.ask': 'This session has the question tool: call it to ask the user instead of yan question.' } : {})
@@ -1131,6 +1139,8 @@ export class AgentController extends EventEmitter {
     const nativeTools = nativePiToolsSupported(version)
     const projectPackageArgs = nativeTools ? [] : await projectPiPackageArgs(this.cwd)
     const shellFallback = !bashAvailable
+    const instanceId = randomUUID()
+    this.projectRouter = undefined
     const androidEnv = androidAgentEnv()
     const rpc = new PiRpc({
       cwd: this.cwd,
@@ -1184,6 +1194,8 @@ export class AgentController extends EventEmitter {
         PI_PROVIDER_THINKING_DISPLAY: desktopSettings?.thinkingDisplay === 'updates' ? 'updates' : 'summarized',
         PI_PROVIDER_NATIVE_WEB_SEARCH: desktopSettings?.nativeWebSearch === true ? '1' : '0',
         ...(shellFallback ? { YAN_SHELL: 'powershell' } : {}),
+        ...(this.yanCliEnv && this.hostToolTokenExtension && this.shellFallbackExtension && this.dangerGuardExtension
+          ? { YAN_REMOTE_PROJECTS: instanceId } : {}),
         ...(this.capabilityOpts?.sessionId
           ? { YAN_SESSION_ID: this.capabilityOpts.sessionId }
           : {}),
@@ -1209,7 +1221,7 @@ export class AgentController extends EventEmitter {
       }
     })
     this.rpc = rpc
-    this.rpcInstanceId = randomUUID()
+    this.rpcInstanceId = instanceId
     this.turn.taskId = undefined
     this.activateApprovals?.(this.approvalOwner())
     this.nativeRuntime = new NativeSessionRuntime({
@@ -1600,6 +1612,11 @@ export class AgentController extends EventEmitter {
     }
     if (command.startsWith('phone.')) {
       return this.phoneCommands.run(command.slice('phone.'.length), params, signal)
+    }
+    if (command === 'remote.project' && params.action === 'ready') {
+      if (!this.rpcInstanceId || params.instance !== this.rpcInstanceId) throw new Error('Remote project runner changed')
+      this.projectRouter = this.rpcInstanceId
+      return { summary: { ready: true } }
     }
     if (command.startsWith('remote.')) return runRemoteCommand(this.commandHost, command, params, signal)
     if (command.startsWith('subagent.') || command.startsWith('workflow.') || command.startsWith('model.')) {
@@ -3213,6 +3230,10 @@ export class AgentController extends EventEmitter {
     return this.operations.run<T | { ok: false; error: string }>(op, this.capabilityOpts?.runnerGeneration, task, (error) => ({ ok: false, error }))
   }
 
+  sendQuickAsk(text: string): Promise<{ ok: boolean; error?: string }> {
+    return sendProjectMessage(this, text, () => this.send(text))
+  }
+
   async send(
     text: string,
     images?: { data: string; mimeType: string }[],
@@ -3224,6 +3245,10 @@ export class AgentController extends EventEmitter {
     if (expectedTaskId && this.state?.taskId !== expectedTaskId) return { ok: false, error: GENERATION_MISMATCH_ERROR }
     if (isRestoredReadonly()) return { ok: false, error: restoredReadonlyMessage() }
     if (!autoContinue) this.autoContinue.invalidate()
+    const session = this.state?.sessionId
+    if (session && !this.remoteProjectReady() && projectForSession(session)) {
+      return { ok: false, error: pick('远程项目工具不可用，已阻止本地执行。', 'Remote project tools unavailable. Local execution blocked.') }
+    }
     const normalizedImages = images?.map((i) => ({ data: i.data, mimeType: resolveImageMime(i.mimeType, i.data) }))
     const sendToPi = (): Promise<{ ok: boolean; error?: string }> => {
       const sessionId = this.state?.sessionId

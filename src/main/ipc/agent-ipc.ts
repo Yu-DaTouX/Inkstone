@@ -1,5 +1,6 @@
 import type { IpcHandler, IpcRegistrar } from './registrar'
 import type { AgentController } from '../agent'
+import { sendProjectMessage } from '../remote-project'
 import type { RunnerRegistry } from '../runners'
 import type { RunnerVisibility } from '../runner-reclaim'
 import type { ApprovalBroker } from '../approval-broker'
@@ -153,9 +154,7 @@ export function registerAgentIpc(ipc: IpcRegistrar, deps: AgentIpcDeps): IpcHand
         return { ok: false, error: pick('目标会话已不在或已切换，消息未发送；草稿已保留', 'Target session is gone or changed; message not sent, draft kept') }
       }
       console.log(`[发送准备] ${JSON.stringify({ runnerId: id, elapsedMs: Math.max(0, Date.now() - preparationStartedAt), checkpointMs, checkpointSaved })}`)
-      const undoComputerRequest = agent.noteUserMessage(text)
-      const result = await agent.send(text, images, mode, undefined, pin?.generation, expected?.taskId)
-      if (!result.ok) undoComputerRequest()
+      const result = await sendProjectMessage(agent, text, () => agent.send(text, images, mode, undefined, pin?.generation, expected?.taskId))
       handedOff = result.ok
       if (result.ok) noteMessageSent(agent.getState()?.model)
       return result
@@ -169,20 +168,14 @@ export function registerAgentIpc(ipc: IpcRegistrar, deps: AgentIpcDeps): IpcHand
     if (expected === 'invalid' || !expected) return { ok: false, error: pick('插话目标身份无效', 'Invalid steer target') }
     const agent = runnerForExpected(expected)
     if (!agent) return { ok: false, error: pick('目标会话已不在或运行实例已更换，插话未发送', 'Target session is gone or its runtime changed; steer not sent') }
-    const undoComputerRequest = agent.noteUserMessage(text)
-    const result = await agent.steer(text, undefined, expected.generation, expected.taskId)
-    if (!result.ok) undoComputerRequest()
-    return result
+    return sendProjectMessage(agent, text, () => agent.steer(text, undefined, expected.generation, expected.taskId), true)
   })
   handle('yan:followUp', async (text: string, expectedInput: unknown) => {
     const expected = normalizeExpectedRuntime(expectedInput)
     if (expected === 'invalid' || !expected) return { ok: false, error: pick('追加目标身份无效', 'Invalid follow-up target') }
     const agent = runnerForExpected(expected)
     if (!agent) return { ok: false, error: pick('目标会话已不在或运行实例已更换，追加未发送', 'Target session is gone or its runtime changed; follow-up not sent') }
-    const undoComputerRequest = agent.noteUserMessage(text)
-    const result = await agent.followUp(text, undefined, expected.taskId)
-    if (!result.ok) undoComputerRequest()
-    return result
+    return sendProjectMessage(agent, text, () => agent.followUp(text, undefined, expected.taskId), true)
   })
   const queueAgent = (expected: ExpectedRuntimeOwner) => requiredSessionActionAgent({ ac, runners: () => deps.runners() }, expected)
   const queueMissing = () => ({ ok: false, error: sessionActionChanged() })

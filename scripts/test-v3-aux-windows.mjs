@@ -69,7 +69,7 @@ await withTestDir('v3-aux-windows-', async (dir) => {
   const fake = (overrides = {}) => {
     const calls = []
     const agent = {
-      send: async (text) => {
+      sendQuickAsk: async (text) => {
         calls.push(`send:${text}`)
         return overrides.sendResult ?? { ok: true }
       },

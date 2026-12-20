@@ -1,4 +1,5 @@
 import { userMessageSent } from './browser/user-handoff'
+import { sendProjectMessage } from './remote-project'
 import type { BrowserWindow } from 'electron'
 import { nativeImage } from 'electron'
 import { join, basename } from 'node:path'
@@ -791,9 +792,7 @@ export async function executeRemoteCommand(command: RemoteCommand): Promise<Remo
       const model = agent.getState()?.model
       if (command.images?.length && model?.input && !model.input.includes('image')) return { ok: false, status: 409, error: pick('当前模型不支持图片，请选择支持图片的模型', 'This model does not support images. Choose one that does') }
       userMessageSent(agent.getState()?.sessionId)
-      const undoComputerRequest = agent.noteUserMessage(command.text)
-      const result = await agent.send(command.text, command.images, command.mode, undefined, generation, command.taskId)
-      if (!result.ok) undoComputerRequest()
+      const result = await sendProjectMessage(agent, command.text, () => agent.send(command.text, command.images, command.mode, undefined, generation, command.taskId))
       return result.ok ? { ok: true, data: { ...result, runId, sessionId: summary.id } } : { ok: false, status: 409, error: result.error ?? pick('目标会话未能接收消息', 'The session could not accept the message') }
     })
   }

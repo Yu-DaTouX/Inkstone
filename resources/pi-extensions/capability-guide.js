@@ -23,7 +23,7 @@ export function capabilityGuide(tools = false, { codemode = true, phoneTools = f
     '- browser: built-in (`browser run --code -` for scripts). User Chrome/Edge/Firefox: `browser connect-user` only after approval.',
     !modelSeesImages(model) && 'This model cannot view images. Use `observe` and `text`, not `screenshot`.',
     '- terminal: visible, interactive or long jobs',
-    '- remote: For `@inkstone-…` or `@ssh:…`, inspect associated paths (including drive letters) there, not locally. Match the alias without `@` in `yan remote ssh`; use its command (`ssh -F` for paired hosts). Use `yan remote transfer` for files and `yan remote desktop` for remote Windows UI, never local computer tools. Report missing or unready targets. Keep explicitly local destinations local.',
+    '- remote: For `@inkstone-…` or `@ssh:…`, inspect associated paths (including drive letters) there, not locally. In a bound remote project use native read/write/edit and shell tools directly. Otherwise match the alias without `@` in `yan remote ssh`; use its command (`ssh -F` for paired hosts). Use `yan remote transfer` for files and `yan remote desktop` for remote Windows UI, never local computer tools. Report missing or unready targets. Keep explicitly local destinations local.',
     tools && phoneTools ? '- phone: Android phone (`tool_search` "phone")' : '- phone: Android phone over adb',
     tools ? '- search: library docs (`yan search docs --library <name> --query-text "..."`)' : '- search: web search, page text, library docs',
     '- workflow: batch agents/model() (subagent skill, workflow.md). model: one tool-free call.',

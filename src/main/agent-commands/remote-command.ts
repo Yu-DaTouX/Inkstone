@@ -12,6 +12,8 @@ import { YAN_DIR } from '../paths'
 import { remoteController, remoteTargets, remoteTargetSummary } from '../remote-targets'
 import { REMOTE_SSH_CONFIG, remoteControlSshDir } from '../remote-control-ssh-targets'
 import { planTransfer, sftpBatch, transferFile } from '../remote-transfer'
+import { projectForSession } from '../remote-project'
+import { projectOperation, runProjectSsh } from '../remote-project-ssh'
 
 interface RemoteCommandHost {
   cwd(): string
@@ -21,14 +23,22 @@ interface RemoteCommandHost {
 }
 
 export async function runRemoteCommand(host: RemoteCommandHost, command: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<CapabilityCommandResult> {
+  const session = host.session().sessionId
+  const project = session && (command === 'remote.project' || command === 'remote.ssh') ? projectForSession(session) : null
   if (command === 'remote.ssh') {
-    const data = await remoteTargetSummary()
+    const data = { ...await remoteTargetSummary(), ...(project ? { project: { alias: project.alias, root: project.root } } : {}) }
     return { data, summary: data }
   }
-  const session = host.session().sessionId
+  if (command === 'remote.project') {
+    if (!session || session !== params.sessionId) throw new CapabilityCommandError('remote_changed', 'Remote project session changed')
+    if (params.action === 'scope') return { summary: project
+      ? { route: 'remote', alias: project.alias, root: project.root, revision: project.revision }
+      : { route: 'local' } }
+    if (!project || params.revision !== project.revision || params.action !== 'execute') throw new CapabilityCommandError('remote_changed', 'Remote project changed')
+  }
   const owner = host.approvalOwner()
   const cwd = host.cwd()
-  const alias = typeof params.target === 'string' ? params.target.replace(/^@/, '') : ''
+  const alias = project?.alias ?? (typeof params.target === 'string' ? params.target.replace(/^@/, '') : '')
   const computers = remoteController()
   const targets = (await remoteTargets(computers)).filter(entry => entry.alias === alias)
   const target = targets[0]
@@ -37,6 +47,7 @@ export async function runRemoteCommand(host: RemoteCommandHost, command: string,
     const current = (await remoteTargets(computers)).find(entry => entry.id === target.id)
     const now = host.approvalOwner()
     activeSignal?.throwIfAborted()
+    if (project && (target.id !== project.id || projectForSession(session)?.revision !== project.revision)) throw new CapabilityCommandError('remote_changed', 'Remote project binding changed')
     if (session !== host.session().sessionId || now.instanceId !== owner.instanceId || now.generation !== owner.generation || cwd !== host.cwd() || current?.alias !== alias || (!current.online && !current.linuxHost)) throw new CapabilityCommandError('remote_changed', 'Session or remote computer changed')
   }
   const approve = async (operation: object, foreground = false) => {
@@ -45,12 +56,21 @@ export async function runRemoteCommand(host: RemoteCommandHost, command: string,
     await check()
     const answer = await host.confirmDanger({
       tool: command, owner, cwd, detail, signal, sessionGrant: false, ...(foreground ? { kind: 'foreground' as const } : {}),
-      reasons: [command === 'remote.transfer'
+      reasons: [project
+        ? pick(`在 @${alias} 的项目 ${project.root} 中执行 ${params.tool}，请核对远程操作。`, `Run ${params.tool} in @${alias}:${project.root}. Check the remote operation.`)
+        : command === 'remote.transfer'
         ? pick(`与 @${alias} 传输文件。请核对方向及两端路径。`, `Transfer a file with @${alias}. Check direction and both paths.`)
         : pick(`操作 @${alias} 的桌面，窗口内容可能包含隐私。`, `Use the desktop of @${alias}. Window contents may be private.`)]
     })
     if (answer?.decision !== 'allow') throw new CapabilityCommandError('remote_denied', 'Remote operation denied. Do not retry or substitute another tool.')
     await check()
+  }
+  if (project) {
+    const operation = projectOperation(project, params)
+    await approve({ root: project.root, ...operation })
+    const data = await runProjectSsh(project, operation, signal)
+    await check()
+    return { data, summary: { target: alias, tool: operation.tool } }
   }
   if (command === 'remote.transfer') {
     const plan = planTransfer(cwd, params)

@@ -15,7 +15,7 @@ const { registerAgentIpc, submitQuickAsk } = await importTestBundle({
     resolveDir: process.cwd(), loader: 'ts'
   },
   plugins: [{ name: 'send-fixture', setup(b) {
-    b.onResolve({ filter: /.*/ }, args => args.importer.endsWith('agent-ipc.ts') ? { path: args.path, namespace: 'fixture' } : null)
+    b.onResolve({ filter: /.*/ }, args => args.importer.endsWith('agent-ipc.ts') && args.path !== '../remote-project' ? { path: args.path, namespace: 'fixture' } : null)
     b.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: 'module.exports = globalThis.sendFixture' }))
   } }]
 })
@@ -27,6 +27,7 @@ for (const mode of ['new', 'current', 'global', 'pending', 'busy', 'disabled', '
     workingDirectory: 'project', running: true, hasRunningBash: () => false,
     getState: () => ({ sessionId: target.sessionId, isStreaming: mode === 'busy' }),
     noteUserMessage: () => () => {},
+    sendQuickAsk: text => agent.send(text),
     send: async (text, images, kind, scope, generation) => {
       events.push(['send', text, generation])
       return { ok: true }

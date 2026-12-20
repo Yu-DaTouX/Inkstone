@@ -181,6 +181,7 @@ export const KNOWN_COMMANDS = new Set([
   'phone.launch',
   'remote.ssh',
   'remote.transfer',
+  'remote.project',
   'remote.desktop',
   'search.query',
   'search.fetch',
@@ -437,6 +438,10 @@ export class CapabilityServer {
     }
 
     const fromTool = this.checkToolToken(req.headers['x-yan-tool-token'])
+    if (command === 'remote.project' && !fromTool) {
+      reply(403, { ok: false, error: 'remote_project_requires_host_tool' })
+      return
+    }
     if (command.startsWith('memory.') && !fromTool) {
       reply(403, { ok: false, error: 'memory_requires_host_tool' })
       return

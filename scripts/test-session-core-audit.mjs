@@ -226,7 +226,7 @@ console.log('--- A4 快捷提问：新建会话失败时清理创建结果 ---')
   const abandons = []
   const previous = { sessionId: 'prev-session', sessionFile: '/work/prev.jsonl' }
   const fakeAgent = (state, sent) => ({
-    send: async () => sent,
+    sendQuickAsk: async () => sent,
     getState: () => state
   })
   const deps = (applyModel, sent) => ({
@@ -263,7 +263,7 @@ console.log('--- A4 快捷提问：新建会话失败时清理创建结果 ---')
   const running = await submitQuickAsk({
     activeRunId: () => 'r1',
     agentOf: (id) => (id === 'r1'
-      ? { send: async (text) => { sends.push(text); return { ok: true } }, getState: () => previous }
+      ? { sendQuickAsk: async (text) => { sends.push(text); return { ok: true } }, getState: () => previous }
       : fakeAgent({ sessionId: 'created' }, { ok: true })),
     start: async () => ({ ok: true }),
     createSession: async () => ({ ok: true, id: 'r2' }),

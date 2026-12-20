@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { loadPiCore } from './pi-core.js'
+import { registerProjectTools } from './remote-project.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileTransportOperations } from './shell-transport.js'
@@ -275,7 +276,18 @@ export function registerPowerShellEnvFix(pi, core, { fixEnv = createPythonEnvFix
 }
 
 export default async function shellFallback(pi) {
-  if (process.env.YAN_SHELL === 'powershell') {
+  const powershell = process.env.YAN_SHELL === 'powershell'
+  const instance = !['subagent', 'fork'].includes(process.env.YAN_RUNNER_KIND) && process.env.YAN_REMOTE_PROJECTS
+  if (instance) {
+    const core = await loadPiCore()
+    let shell
+    const capture = { registerTool: tool => { shell = tool }, sendUserMessage: (...args) => pi.sendUserMessage(...args) }
+    if (powershell) registerPowerShellEnvFix(capture, core)
+    else if (process.platform === 'win32') registerBashFileTransport(capture, core)
+    else shell = core.createBashToolDefinition(process.cwd())
+    await registerProjectTools(pi, core, shell, instance)
+  }
+  if (powershell) {
     pi.on('before_agent_start', () => {
       try {
         const names = (pi.getActiveTools?.() ?? []).map(toolName).filter(Boolean)
@@ -286,7 +298,7 @@ export default async function shellFallback(pi) {
       } catch {
       }
     })
-    if (typeof pi.registerTool === 'function') {
+    if (!instance && typeof pi.registerTool === 'function') {
       try {
         registerPowerShellEnvFix(pi, await loadPiCore())
       } catch {
@@ -295,9 +307,11 @@ export default async function shellFallback(pi) {
     return
   }
   if (process.platform !== 'win32') return
-  try {
-    registerBashFileTransport(pi, await loadPiCore())
-  } catch {
+  if (!instance) {
+    try {
+      registerBashFileTransport(pi, await loadPiCore())
+    } catch {
+    }
   }
   pi.on('tool_call', (event) => {
     if (event?.toolName !== 'bash') return undefined

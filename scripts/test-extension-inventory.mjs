@@ -109,6 +109,9 @@ export async function runExtensionInventoryTests(ok, { readUserExtensions, exten
           /const template = core\.createBashToolDefinition\(/.test(source) &&
           /const template = core\.createPowerShellToolDefinition\(process\.cwd\(\)\)\s*pi\.registerTool\(\{\s*\.\.\.template,\s*execute:[\s\S]*?createPowerShellToolDefinition\([\s\S]*?\{ spawnHook \}\)/.test(source) &&
           /\.registerTool\(\{\s*\.\.\.template,\s*parameters: withDescriptionParameter\(template\.parameters\),\s*execute:/.test(source)
+        const projectTools = file === 'remote-project.js' && toolCalls === 1 &&
+          source.includes('const tools = [core.createReadToolDefinition(cwd), core.createWriteToolDefinition(cwd), core.createEditToolDefinition(cwd), shell]') &&
+          source.includes("command: 'remote.project'") && source.includes('...tool,')
         const hostTool =
           (file === 'memory.js' && toolCalls === 1 && source.includes('pi.registerTool(createMemoryTool(request))')) ||
           (file === 'question.js' && toolCalls === 1 && /\.registerTool\(createQuestionTool\(callHostTool, store\)\)/.test(source)) ||
@@ -118,7 +121,7 @@ export async function runExtensionInventoryTests(ok, { readUserExtensions, exten
           file === 'readonly-tools.js' &&
           toolCalls === 4 &&
           ['GIT_INSPECT_TOOL', 'WEB_SEARCH_TOOL', 'WEB_FETCH_TOOL', 'WEB_DOCS_TOOL'].every((name) => source.includes(`.registerTool(${name})`))
-        if (toolCalls && !bashOverride && !hostTool && !phoneTools && !readOnlyTools) offenders.push(`${file}:registerTool`)
+        if (toolCalls && !bashOverride && !projectTools && !hostTool && !phoneTools && !readOnlyTools) offenders.push(`${file}:registerTool`)
 
         const commandCalls = source.match(/\.registerCommand\s*\(/g)?.length ?? 0
         if (commandCalls > 0) offenders.push(`${file}:registerCommand`)
@@ -134,7 +137,7 @@ export async function runExtensionInventoryTests(ok, { readUserExtensions, exten
     const offenders = scanThinLayerSources(sources)
     ok(
       offenders.length === 0,
-      `薄层只注册经批准的模型工具（shell-fallback / phone-tools / computer-tools / question / todos / 只读子代理工具），不注册任何 pi 命令（扫了 ${files.length} 个文件）`,
+      `薄层只注册经批准的模型工具（shell-fallback / remote-project / phone-tools / computer-tools / question / todos / 只读子代理工具），不注册任何 pi 命令（扫了 ${files.length} 个文件）`,
       offenders.join('、')
     )
     ok(!files.includes('native-session-bridge.js'), 'native-session-bridge.js 已退役，改由 pi 原生 RPC 承载')

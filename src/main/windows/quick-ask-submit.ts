@@ -4,7 +4,7 @@ import type { QuickAskResult, QuickAskSubmit } from './aux-types'
 import { validateQuickAsk } from './aux-state'
 
 export interface QuickAskAgentPort {
-  send(text: string): Promise<{ ok: boolean; error?: string }>
+  sendQuickAsk(text: string): Promise<{ ok: boolean; error?: string }>
   getState(): { sessionId?: string; sessionFile?: string } | null
 }
 
@@ -97,7 +97,7 @@ export async function submitQuickAsk(deps: QuickAskSubmitDeps, payload: QuickAsk
   }
 
   const text = payload.prompt.trim()
-  const sent = project && deps.sendProject ? await deps.sendProject(text, project) : await agent.send(text)
+  const sent = project && deps.sendProject ? await deps.sendProject(text, project) : await agent.sendQuickAsk(text)
   if (!sent.ok) {
     await abandonCreated()
     return { ok: false, code: 'send-failed', message: sent.error }
