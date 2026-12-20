@@ -41,23 +41,19 @@ export async function confirmComputerCall(
   signal?.throwIfAborted()
   if (PASSIVE.has(tool)) return { foregroundApproved: false }
   if (mode === 'all' && host.computerUseRequested?.()) return { foregroundApproved: true }
-  const reads = host.computerReadApps?.()
   // Grants key on the reason text, so the first name shown for an app (launch name or executable) is reused for later prompts.
   const names = host.computerAppNames?.()
   const shown = (name: string) => names?.get(appStem(name)) ?? name
-  const readable = (name?: string) => !!name && !!reads?.has(appStem(name))
   const foreground = computerForeground(tool, args)
-  const observe = OBSERVE.has(tool)
+  if (OBSERVE.has(tool)) {
+    const observed = await manager.cuaObserveTarget(connection, tool, args, { signal })
+    signal?.throwIfAborted()
+    return { foregroundApproved: false, ...(observed?.app ? { expectApp: observed.app } : {}) }
+  }
   let target: string
   let app: string | undefined
   let windowInfo = ''
-  if (observe) {
-    const observed = await manager.cuaObserveTarget(connection, tool, args, { signal })
-    if (!observed) return { foregroundApproved: false }
-    if (readable(observed.app)) return { foregroundApproved: false, expectApp: observed.app }
-    target = observed.app ? shown(observed.app) : observed.label
-    app = observed.app
-  } else if (tool === 'App' && (String(args.mode).startsWith('launch') || args.mode === 'show')) {
+  if (tool === 'App' && (String(args.mode).startsWith('launch') || args.mode === 'show')) {
     target = shown(launchTarget(args))
   } else {
     windowInfo = manager.cuaApproval(connection, tool, args) ?? ''
@@ -73,20 +69,15 @@ export async function confirmComputerCall(
         `Agent 主动请求操作「${target}」（你没有在消息里用 @电脑）。选「本会话允许」后，本会话对它的电脑操作（含前台）不再询问。`,
         `Agent wants to operate "${target}" on its own (you did not use @computer). "Allow for session" covers all computer actions on it, including foreground.`
       )
-    : observe
+    : foreground
       ? pick(
-          `Agent 想读取「${target}」的窗口内容，可能包含隐私信息。`,
-          `Agent wants to read the contents of "${target}", which may include private information.`
+          `Agent 请求在「${target}」上前台操作，可能打断你的鼠标或键盘输入。`,
+          `Agent requests foreground control of "${target}", which may interrupt your mouse or keyboard input.`
         )
-      : foreground
-        ? pick(
-            `Agent 请求在「${target}」上前台操作，可能打断你的鼠标或键盘输入。`,
-            `Agent requests foreground control of "${target}", which may interrupt your mouse or keyboard input.`
-          )
-        : pick(
-            `Agent 想在「${target}」上执行后台操作（点击、输入、滚动等）。`,
-            `Agent wants to run background actions (click, type, scroll) in "${target}".`
-          )
+      : pick(
+          `Agent 想在「${target}」上执行后台操作（点击、输入、滚动等）。`,
+          `Agent wants to run background actions (click, type, scroll) in "${target}".`
+        )
   const detail = `Cua Driver / ${tool}\n${windowInfo ? windowInfo + '\n' : ''}${JSON.stringify(args)}`
   if (detail.length > APPROVAL_DETAIL_MAX) {
     throw new CapabilityCommandError('mcp_call_too_long', `MCP 调用参数有 ${detail.length} 字，超过 ${APPROVAL_DETAIL_MAX} 字，无法完整展示给用户确认。请缩短参数后重试`)
@@ -107,7 +98,5 @@ export async function confirmComputerCall(
       answer?.feedback ? `用户拒绝了这次电脑操作：${answer.feedback}。${DENIED_WITH_FEEDBACK_GUIDANCE}` : `没有得到用户确认，已拒绝这次电脑操作。${DENIED_ACTION_GUIDANCE}`
     )
   }
-  // Approving an action on an app implies the agent may look at that app to check the result.
-  if (app && (byModel || !observe)) reads?.add(appStem(app))
-  return { foregroundApproved: foreground, ...(app && observe ? { expectApp: app } : {}) }
+  return { foregroundApproved: foreground }
 }

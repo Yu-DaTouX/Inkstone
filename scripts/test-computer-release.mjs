@@ -237,6 +237,7 @@ try {
     agent.cwd = root
     agent.rpcInstanceId = 'fixture'
     agent.capabilityOpts = { runnerGeneration: 1 }
+    agent.turn = { tools: { approval() {} } }
     agent.getPermissionMode = async () => 'danger'
     const seenAtApproval = []
     const asked = []
@@ -286,6 +287,7 @@ try {
     agent.cwd = root
     agent.rpcInstanceId = 'fixture'
     agent.capabilityOpts = { runnerGeneration: 1 }
+    agent.turn = { tools: { approval() {} } }
     agent.getPermissionMode = async () => 'danger'
     const seen = []
     agent.confirmDanger = async () => { seen.push(await calls()); return { decision: 'deny' } }

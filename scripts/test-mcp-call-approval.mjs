@@ -43,6 +43,7 @@ function fakeManager(tool) {
 
 function makeAgent({ permissionMode = 'danger', confirmDanger = null } = {}) {
   const agent = Object.create(AgentController.prototype)
+  agent.turn = { tools: { approval() {} } }
   const asked = []
   agent.cwd = 'C:/proj'
   agent.rpcInstanceId = 'fixture-instance'
@@ -95,17 +96,16 @@ await check('服务自报只读（readOnlyHint）不问', async () => {
   assert.equal(asked.length, 0, '只读工具不应弹审批')
 })
 
-await check('电脑操作读屏工具在「危险时询问」档审批，「不受限制」档不问', async () => {
-  for (const [permissionMode, expected] of [['danger', 3], ['all', 0]]) {
+await check('兼容入口的只读读屏工具不审批，带破坏性标记仍审批', async () => {
+  for (const permissionMode of ['danger', 'all']) {
     const { agent, asked } = makeAgent({ permissionMode, confirmDanger: async () => ({ decision: 'allow' }) })
     for (const name of ['Snapshot', 'Screenshot', 'WaitFor']) {
       assert.equal(await describeCall(agent, fakeManager({ name, annotations: { readOnlyHint: true } }), name, { arguments: {} }), false)
     }
-    assert.equal(asked.length, expected)
-    assert(asked.every((request) => request.kind === undefined && /隐私|private/.test(request.reasons.join(''))))
+    assert.equal(asked.length, 0)
   }
   const { agent } = makeAgent({ confirmDanger: async () => ({ decision: 'deny' }) })
-  await assert.rejects(describeCall(agent, fakeManager({ name: 'Snapshot', annotations: { readOnlyHint: true } }), 'Snapshot', {}),
+  await assert.rejects(describeCall(agent, fakeManager({ name: 'Snapshot', annotations: { readOnlyHint: true, destructiveHint: true } }), 'Snapshot', {}),
     { code: 'mcp_call_denied' })
 })
 
@@ -245,7 +245,6 @@ process.stdout.write('\n▌Cua 电脑操作审批：@电脑 免审批、模型�
 function cuaHost({ permissionMode = 'danger', requested = false, decision = 'allow', target = { label: 'Panel.exe', app: 'Panel.exe' }, launched } = {}) {
   const calls = []
   const asked = []
-  const reads = new Set()
   const names = new Map()
   const pin = { serverId: 'windows-mcp', conn: {}, epoch: 0 }
   const manager = {
@@ -268,20 +267,18 @@ function cuaHost({ permissionMode = 'danger', requested = false, decision = 'all
     confirmDanger: async (request) => { asked.push(request); return { decision } },
     approvalOwner: () => ({ instanceId: 'fixture', generation: 1 }),
     computerUseRequested: () => requested,
-    computerReadApps: () => reads,
     computerAppNames: () => names
   }
   const call = (tool, args = {}) => runMcpCommand(host, 'call', { server: 'windows-mcp', tool, arguments: args })
-  return { call, calls, asked, reads, names }
+  return { call, calls, asked, names }
 }
 
 await check('启动审批用的名字沿用到该应用窗口：启动后读屏放行，写操作原因仍写启动名，便于会话授权一次覆盖', async () => {
-  const { call, asked, reads, names } = cuaHost({ permissionMode: 'all', launched: 'panel', target: { label: 'Panel.exe', app: 'Panel.exe' } })
+  const { call, asked, names } = cuaHost({ permissionMode: 'all', launched: 'panel', target: { label: 'Panel.exe', app: 'Panel.exe' } })
   await call('App', { mode: 'launch', name: '面板' })
   assert.equal(asked.length, 1)
   assert.match(asked[0].reasons[0], /「面板」|"面板"/)
   assert.equal(names.get('panel'), '面板')
-  assert(reads.has('panel'))
   await call('WaitFor', { window_name: 'Panel' })
   assert.equal(asked.length, 1, '启动后的读屏不再询问')
   await call('Click', { label: 1 })
@@ -290,23 +287,21 @@ await check('启动审批用的名字沿用到该应用窗口：启动后读屏�
 })
 
 await check('显示托盘里的应用按应用名审批，显示后读该应用不再询问', async () => {
-  const { call, asked, reads } = cuaHost({ permissionMode: 'all', launched: 'qq', target: { label: 'QQ.exe', app: 'QQ.exe' } })
+  const { call, asked } = cuaHost({ permissionMode: 'all', launched: 'qq', target: { label: 'QQ.exe', app: 'QQ.exe' } })
   await call('App', { mode: 'show', name: 'QQ' })
   assert.equal(asked.length, 1)
   assert.match(asked[0].reasons[0], /「QQ」/)
-  assert(reads.has('qq'))
   await call('Snapshot', { window: 'QQ' })
   assert.equal(asked.length, 1)
 })
 
-await check('先读已在运行的窗口再启动同一应用，启动审批沿用读窗口时的名字', async () => {
-  const { call, asked, names } = cuaHost({ permissionMode: 'all', launched: 'panel', target: { label: 'Panel.exe', app: 'Panel.exe' } })
+await check('只读观察不会预先登记控制授权的应用名', async () => {
+  const { call, asked, names } = cuaHost({ permissionMode: 'all', launched: 'panel' })
   await call('Snapshot', { window: 'Panel' })
-  assert.equal(names.get('panel'), 'Panel.exe')
+  assert.equal(names.size, 0)
   await call('App', { mode: 'launch', name: 'Panel' })
-  assert.equal(asked.length, 2)
-  assert.equal(asked[1].reasons[0], asked[0].reasons[0], '「本会话允许」一次覆盖读窗口和启动')
-  assert.equal(names.get('panel'), 'Panel.exe', '启动后不改写已记录的名字')
+  assert.equal(asked.length, 1)
+  assert.equal(names.get('panel'), 'Panel')
 })
 
 await check('不受限制档 + 本轮 @电脑：所有电脑操作（含前台）都不审批，前台标志直接放行', async () => {
@@ -318,15 +313,14 @@ await check('不受限制档 + 本轮 @电脑：所有电脑操作（含前台�
   assert.deepEqual(calls.map((c) => c.options.foregroundApproved), [true, true, true])
 })
 
-await check('不受限制档 + 模型自发：按应用审批，同一应用的读与写共用一类原因，批准后读屏放行', async () => {
-  const { call, calls, asked, reads } = cuaHost({ permissionMode: 'all' })
+await check('不受限制档 + 模型自发：前台操作按应用审批，读屏不审批', async () => {
+  const { call, calls, asked } = cuaHost({ permissionMode: 'all' })
   await call('Click', { label: 1, foreground: true })
   assert.equal(asked.length, 1)
   assert.equal(asked[0].kind, undefined, '模型自发的前台操作与其他操作同一类，便于「本会话允许」一次覆盖')
   assert.equal(asked[0].tool, 'computer')
   assert.match(asked[0].reasons[0], /Panel\.exe/)
   assert.equal(calls[0].options.foregroundApproved, true)
-  assert(reads.has('panel'))
   await call('Snapshot', { window: 'Panel' })
   assert.equal(asked.length, 1, '已批准应用上的读屏不再询问')
   assert.equal(calls[1].options.cuaExpectApp, 'Panel.exe', '执行时核对仍是同一应用')
@@ -334,18 +328,19 @@ await check('不受限制档 + 模型自发：按应用审批，同一应用的�
   assert.equal(asked.length, 1)
 })
 
-await check('危险时询问档：读屏原因写明应用；只读批准不放行后续读；后台写批准后同应用读放行', async () => {
-  const { call, asked, reads } = cuaHost()
-  await call('Snapshot', { window: 'Panel' })
-  await call('Snapshot', { window: 'Panel' })
-  assert.equal(asked.length, 2, '单次批准读屏不扩大授权（会话授权由审批卡片的「本会话允许」负责）')
-  assert.match(asked[0].reasons[0], /读取「Panel\.exe」|read the contents of "Panel\.exe"/)
-  assert.equal(reads.size, 0)
-  await call('Click', { label: 1 })
-  assert.equal(asked.length, 3)
-  assert.match(asked[2].reasons[0], /后台操作|background actions/)
-  await call('Snapshot', { window: 'Panel' })
-  assert.equal(asked.length, 3, '批准写操作后读同一应用不再询问')
+await check('两档均可只读查看窗口，不授予后台或前台控制权', async () => {
+  for (const permissionMode of ['danger', 'all']) {
+    const { call, calls, asked } = cuaHost({ permissionMode, decision: 'deny' })
+    await call('Snapshot', { window: 'Panel', use_vision: true })
+    await call('Screenshot', { window: 'Panel' })
+    await call('WaitFor', { window_name: 'Panel' })
+    assert.equal(asked.length, 0)
+    assert(calls.every(({ options }) => options.cuaExpectApp === 'Panel.exe' && !options.foregroundApproved))
+    await assert.rejects(call('Click', { label: 1 }), { code: 'mcp_call_denied' })
+    assert.equal(asked.length, 1)
+    if (permissionMode === 'danger') assert.match(asked[0].reasons[0], /后台操作|background actions/)
+    assert.equal(calls.length, 3)
+  }
 })
 
 await check('危险时询问档：前台操作按应用给出原因，不再写「仅批准这一次」', async () => {
@@ -357,13 +352,13 @@ await check('危险时询问档：前台操作按应用给出原因，不再写�
   assert.equal(calls[0].options.foregroundApproved, true)
 })
 
-await check('只列窗口的 Snapshot 不审批；整桌面截图要审批且不核对应用；拒绝时不执行', async () => {
+await check('只列窗口的 Snapshot 不审批；整桌面截图免审批且不核对应用；拒绝时不执行', async () => {
   const listing = cuaHost({ target: null })
   await listing.call('Snapshot')
   assert.equal(listing.asked.length, 0)
   const desktop = cuaHost({ target: { label: '整个桌面' } })
   await desktop.call('Screenshot')
-  assert.equal(desktop.asked.length, 1)
+  assert.equal(desktop.asked.length, 0)
   assert.equal(desktop.calls[0].options.cuaExpectApp, undefined)
   const denied = cuaHost({ decision: 'deny' })
   await assert.rejects(denied.call('Click', { label: 1 }), { code: 'mcp_call_denied' })

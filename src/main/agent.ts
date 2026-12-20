@@ -543,8 +543,7 @@ export class AgentController extends EventEmitter {
       },
       approvalOwner: () => this.approvalOwner(),
       computerUseRequested: () => !!this.computerRequest && this.computerRequest === this.state?.sessionId,
-      computerReadApps: () => this.computerScope().apps,
-      computerAppNames: () => this.computerScope().names,
+      computerAppNames: () => this.computerAppNames(),
       recordDangerReview: (review: ModelReviewReceiptInput) => this.recordDangerReview?.(this.state?.sessionId, review),
       trashItem: () => this.capabilityOpts?.trashItem,
       session: () => ({ sessionId: this.state?.sessionId, sessionFile: this.state?.sessionFile }),
@@ -563,12 +562,12 @@ export class AgentController extends EventEmitter {
 
   private terminalTurnStop = new AbortController()
   private computerRequest?: string
-  private computerReads = { sessionId: '', apps: new Set<string>(), names: new Map<string, string>() }
+  private computerApps = { sessionId: '', names: new Map<string, string>() }
 
-  private computerScope(): { apps: Set<string>; names: Map<string, string> } {
+  private computerAppNames(): Map<string, string> {
     const sessionId = this.state?.sessionId ?? ''
-    if (this.computerReads.sessionId !== sessionId) this.computerReads = { sessionId, apps: new Set(), names: new Map() }
-    return this.computerReads
+    if (this.computerApps.sessionId !== sessionId) this.computerApps = { sessionId, names: new Map() }
+    return this.computerApps.names
   }
 
   // Only called from user-facing send paths; host notices and model output never reach it.
