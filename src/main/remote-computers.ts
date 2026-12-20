@@ -154,7 +154,8 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
   }
   const deviceName = (): string => cleanText(deps.deviceName?.() ?? hostname(), 60) || 'Inkstone'
   let records: RemoteComputerConnection[] | null = null
-  const linux = new Map<string, string>()
+  // The same OpenSSH alias can be registered again for a different machine.
+  const linux = new Map<string, { id: string; nickname: string }>()
   let loading: Promise<RemoteComputerConnection[]> | null = null
   let saving: Promise<void> = Promise.resolve()
   const runtimes = new Map<string, Runtime>()
@@ -174,7 +175,9 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
         const raw = JSON.parse(text)
         if (Array.isArray(raw?.linux)) {
           for (const entry of raw.linux.slice(0, MAX_COMPUTERS)) {
-            if (validHost(entry?.host)) linux.set(entry.host, localName(entry.nickname))
+            if (!validHost(entry?.host)) continue
+            const id = typeof entry.id === 'string' && /^ssh:[a-f0-9-]{36}$/.test(entry.id) ? entry.id : `ssh:${entry.host}`
+            linux.set(entry.host, { id, nickname: localName(entry.nickname) })
           }
         }
         return parseRemoteComputers(raw)
@@ -189,7 +192,7 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
       if (!records) return
       await mkdir(dirname(deps.file), { recursive: true })
       const temporary = `${deps.file}.${process.pid}.tmp`
-      await writeFile(temporary, JSON.stringify({ v: FILE_VERSION, computers: records, linux: Array.from(linux, ([host, nickname]) => ({ host, nickname })) }, null, 2), { encoding: 'utf8', mode: 0o600 })
+      await writeFile(temporary, JSON.stringify({ v: FILE_VERSION, computers: records, linux: Array.from(linux, ([host, record]) => ({ host, ...record })) }, null, 2), { encoding: 'utf8', mode: 0o600 })
       await rename(temporary, deps.file)
     })
     saving = pending.catch((error: unknown) => {
@@ -438,8 +441,8 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
 
     async list() {
       const paired = (await load()).map(view)
-      for (const [host, nickname] of linux) {
-        paired.push({ id: `ssh:${host}`, linuxHost: host, nickname, computerName: host, deviceName: '', pairedAt: 0, state: 'unknown', via: null, ssh: null })
+      for (const [host, { id, nickname }] of linux) {
+        paired.push({ id, linuxHost: host, nickname, computerName: host, deviceName: '', pairedAt: 0, state: 'unknown', via: null, ssh: null })
       }
       return paired
     },
@@ -450,12 +453,12 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
       if (linuxHost !== undefined) {
         if (!validHost(linuxHost)) throw new Error(pick('OpenSSH Host 别名格式无效', 'Invalid OpenSSH Host alias'))
         const conflict = id
-          ? id !== `ssh:${linuxHost}` || !linux.has(linuxHost)
+          ? id !== linux.get(linuxHost)?.id
           : linux.size >= MAX_COMPUTERS || [...linux.keys()].some(h => h.toLowerCase() === linuxHost.toLowerCase())
         if (conflict) {
           throw new Error(pick('请使用未重复的 OpenSSH Host 别名（字母、数字、点、短横线、下划线）', 'Use a unique OpenSSH Host alias (letters, numbers, dots, hyphens or underscores)'))
         }
-        linux.set(linuxHost, name)
+        linux.set(linuxHost, { id: id || `ssh:${randomUUID()}`, nickname: name })
       } else {
         const record = list.find(item => item.id === id)
         if (!record) throw new Error(pick('没有这台电脑', 'Unknown computer'))
@@ -533,7 +536,8 @@ export function createRemoteComputers(deps: RemoteComputersDeps): RemoteComputer
     async remove(id) {
       if (id.startsWith('ssh:')) {
         await load()
-        if (!linux.delete(id.slice(4))) return false
+        const found = [...linux].find(([, record]) => record.id === id)
+        if (!found || !linux.delete(found[0])) return false
         await save()
         changed()
         return true

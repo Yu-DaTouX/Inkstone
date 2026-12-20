@@ -212,7 +212,13 @@ await runSuite(import.meta.url, async (ok, compile) => {
       const reopened = S.createRemoteComputers({ file: join(dataDir, 'control', 'computers.json'), sshDir: join(dataDir, 'control', 'ssh') })
       const restored = await reopened.list()
       ok(restored.find(t => t.id === id)?.nickname === '设计电脑' && restored.find(t => t.linuxHost === 'my-devbox')?.nickname === '云主机', '重开后保留本机备注名和 Linux 主机')
-      await computers.remove('ssh:my-devbox')
+      const linuxId = targets.find(t => t.alias === 'ssh:my-devbox').id
+      ok(restored.some(t => t.id === linuxId), 'Linux 主机登记身份重启后保持不变')
+      await computers.remove(linuxId)
+      await computers.saveComputer('', '重新登记', 'my-devbox')
+      const replacement = (await computers.list()).find(t => t.linuxHost === 'my-devbox')
+      ok(replacement && replacement.id !== linuxId && !await computers.remove(linuxId), '删除后同名重建的主机不能继承旧项目绑定')
+      await computers.remove(replacement.id)
       const request = { channel: 'a'.repeat(32), tool: 'Snapshot', args: {} }
       await assert.rejects(computers.desktop(id, refreshed.ssh.alias, request))
       ok(await access.setDeviceDesktop(conn.deviceId, true), '已配对设备额外开启桌面协助')
