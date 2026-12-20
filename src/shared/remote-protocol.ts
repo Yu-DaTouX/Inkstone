@@ -109,6 +109,8 @@ export interface RemoteSshJob {
   phase: 'running' | 'done' | 'failed'
   /** detect / elevate / install / install-msi / start / key / firewall / service */
   step?: string
+  /** 授权行已清除；后面的防火墙或服务恢复仍可能失败。 */
+  keyRemoved?: boolean
   reason?: RemoteSshJobReason
   error?: string
   /** listen：sshd 只监听别的地址；kept-service：还有别的钥匙在用，sshd 没停 */

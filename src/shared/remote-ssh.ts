@@ -1,5 +1,5 @@
 // SSH 完全控制：配对设备的附加开关，默认关，只能在被控端打开。
-// 走的是被控电脑系统自带的 OpenSSH 服务（sshd）。砚不装 sshd、不改 sshd 配置、不写授权文件、不动防火墙，
+// 走的是被控电脑系统自带的 OpenSSH 服务（sshd）。Windows 的一键配置在主进程里，这里
 // 只把用户需要自己在管理员终端里运行的命令拼出来；控制端用自己生成的密钥，经已配对的加密隧道把公钥交给被控端。
 
 export const REMOTE_SSH_PORT = 22
@@ -134,14 +134,32 @@ export interface RemoteSshSetup {
   limitedToNetwork: boolean
 }
 
+/** 自动清理与手动命令共用；调用方设置 $f 和 Stop，读失败不能拿空内容覆盖授权文件。 */
+export function windowsRemoveKeyBlock(tag: string): string {
+  if (remoteSshKeyTag(tag.slice('inkstone-'.length)) !== tag) throw new Error('invalid device tag')
+  return [
+    'if (Test-Path -LiteralPath $f) {',
+    '  $original = [IO.File]::ReadAllText($f, [Text.UTF8Encoding]::new($false, $true))',
+    `  $kept = $original -creplace '(?m)^[^\\r\\n]*[ \\t]${tag}[ \\t]*(?:\\r?\\n|\\z)', ''`,
+    '  if ($kept.Length -ne $original.Length) { [IO.File]::WriteAllText($f, $kept) }',
+    '}'
+  ].join('\n')
+}
+
 /** 关掉 SSH 或吊销设备时用：只需要设备 id */
 export function remoteSshRemoveCommand(platform: RemoteSshPlatform, deviceId: string): string | null {
   const tag = remoteSshKeyTag(deviceId)
   if (!tag) return null
   if (platform === 'windows') {
     return [
-      `foreach ($f in "$env:ProgramData\\ssh\\administrators_authorized_keys", "$env:USERPROFILE\\.ssh\\authorized_keys") {`,
-      `  if (Test-Path $f) { Set-Content -Path $f -Encoding ascii -Value (Get-Content $f | Where-Object { $_ -notlike '*${tag}*' }) }`,
+      '& {',
+      "$ErrorActionPreference = 'Stop'",
+      'if (whoami /groups | Select-String \'S-1-5-32-544\') {',
+      '  $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()',
+      `  if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run PowerShell as administrator.' }`,
+      '  $f = "$env:ProgramData\\ssh\\administrators_authorized_keys"',
+      '} else { $f = "$env:USERPROFILE\\.ssh\\authorized_keys" }',
+      windowsRemoveKeyBlock(tag),
       '}'
     ].join('\n')
   }

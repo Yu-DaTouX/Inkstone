@@ -17,6 +17,7 @@ import {
   remoteSshKeyTag,
   remoteSshSourceRange,
   remoteSshTunnelOnly,
+  windowsRemoveKeyBlock,
   type RemoteSshDetected,
   type RemoteSshPlan,
   type RemoteSshServiceInfo
@@ -54,16 +55,16 @@ export function prelude(progressFile: string, resultFile: string): string {
   ].join('\n')
 }
 
-/** 授权文件只留这台设备以外的行，再按需加上新的一行；ProgramData 下的管理员授权文件按 sshd 的要求收紧权限 */
-function keyBlock(file: string, tag: string, line: string | null, adminFile: boolean): string {
+/** 写入 ProgramData 下的管理员授权文件时按 sshd 的要求收紧权限。 */
+function keyBlock(file: string, tag: string, line: string): string {
   return [
     `$f = ${psq(file)}`,
     'New-Item -ItemType Directory -Force -Path (Split-Path -Parent $f) | Out-Null',
     '$lines = @()',
     `if (Test-Path -LiteralPath $f) { $lines = @(Get-Content -LiteralPath $f | Where-Object { $_ -notlike ${psq(`*${tag}*`)} }) }`,
-    line ? `$lines += ${psq(line)}` : '',
-    line ? 'Set-Content -LiteralPath $f -Value $lines -Encoding ascii' : 'if (Test-Path -LiteralPath $f) { Set-Content -LiteralPath $f -Value $lines -Encoding ascii }',
-    adminFile ? "if (Test-Path -LiteralPath $f) { icacls $f /inheritance:r /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null }" : ''
+    `$lines += ${psq(line)}`,
+    'Set-Content -LiteralPath $f -Value $lines -Encoding ascii',
+    "icacls $f /inheritance:r /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null"
   ].filter(Boolean).join('\n')
 }
 
@@ -153,7 +154,7 @@ export function windowsSetupScript(input: WindowsSetupInput): string {
     "$r.wasRunning = ($svc.Status -eq 'Running')",
     "if ($svc.StartType -ne 'Automatic') { Set-Service -Name sshd -StartupType Automatic }",
     'if (-not $r.wasRunning) { Start-Service -Name sshd }',
-    plan.keyFileElevated ? ["Step 'key'", keyBlock(plan.keyFile, input.tag, input.line, true), '$r.keyWritten = $true'].join('\n') : '',
+    plan.keyFileElevated ? ["Step 'key'", keyBlock(plan.keyFile, input.tag, input.line), '$r.keyWritten = $true'].join('\n') : '',
     remoteAddress ? [
       "Step 'firewall'",
       `Remove-NetFirewallRule -Name ${psq(INKSTONE_FIREWALL_RULE)} -ErrorAction SilentlyContinue`,
@@ -181,25 +182,41 @@ export interface WindowsCleanupInput {
   resultFile: string
 }
 
+/** 已经是目标状态时不申请服务写权限；确实要改启动方式时只要求更改配置的权限。 */
+function restoreSshService({ startType, running }: SshServiceBefore): string {
+  const mode = { Automatic: 'auto', Manual: 'demand', Disabled: 'disabled' }[startType]
+  return [
+    '$svc = Get-Service -Name sshd',
+    running ? '' : "if ($svc.Status -ne 'Stopped') { Stop-Service -Name sshd -Force -ErrorAction Stop }",
+    `if ($svc.StartType -ne ${psq(startType)}) {`,
+    `  $output = & ([IO.Path]::Combine([Environment]::SystemDirectory, 'sc.exe')) config sshd start= ${mode}`,
+    '  if ($LASTEXITCODE -ne 0) { throw "sc.exe config sshd ($LASTEXITCODE): $output" }',
+    '}'
+  ].filter(Boolean).join('\n')
+}
+
 /** 关开关、吊销设备时在提权后运行的脚本 */
 export function windowsCleanupScript(input: WindowsCleanupInput): string {
-  const keys = input.keyFiles.map((file) => keyBlock(file, input.tag, null, file.toLowerCase().includes('administrators_authorized_keys'))).join('\n')
+  const keys = input.keyFiles.map((file) => `$f = ${psq(file)}\n${windowsRemoveKeyBlock(input.tag)}`).join('\n')
   return [
     prelude(input.progressFile, input.resultFile),
     'try {',
     "Step 'key'",
     keys,
-    input.last ? ["Step 'firewall'", `Remove-NetFirewallRule -Name ${psq(INKSTONE_FIREWALL_RULE)} -ErrorAction SilentlyContinue`].join('\n') : '',
+    '$r.keyRemoved = $true',
+    input.last ? ["Step 'firewall'", `Get-NetFirewallRule -Name '${INKSTONE_FIREWALL_RULE}*' | Where-Object { $_.Name -eq '${INKSTONE_FIREWALL_RULE}' } | Remove-NetFirewallRule`].join('\n') : '',
     input.last && input.stopService ? [
       "Step 'service'",
       '$foreign = $false',
       `foreach ($k in ${psArray(input.inspectFiles)}) { if (Test-Path -LiteralPath $k) { if (@(Get-Content -LiteralPath $k | Where-Object { $_.Trim() -and -not $_.Trim().StartsWith('#') -and $_ -notlike '*inkstone-device-*' }).Count -gt 0) { $foreign = $true } } }`,
-      "if ($foreign) { $r.keptService = 'other-keys' } else { Stop-Service -Name sshd -Force -ErrorAction SilentlyContinue; Set-Service -Name sshd -StartupType Manual; $r.stopped = $true }"
+      "if ($foreign) { $r.keptService = 'other-keys' } else {",
+      restoreSshService({ startType: 'Manual', running: false }),
+      '$r.stopped = $true',
+      '}'
     ].join('\n') : '',
     input.last && !input.stopService && input.restoreService ? [
       "Step 'service'",
-      input.restoreService.running ? '' : 'Stop-Service -Name sshd -Force -ErrorAction SilentlyContinue',
-      `Set-Service -Name sshd -StartupType ${psq(input.restoreService.startType)}`,
+      restoreSshService(input.restoreService),
       '$r.restored = $true'
     ].filter(Boolean).join('\n') : '',
     '$r.ok = $true',
@@ -341,12 +358,15 @@ export async function editUserKeyFile(file: string, tag: string, line: string | 
     if (error.code === 'ENOENT') return null
     throw error
   })
-  if (current === null && !line) return
-  const kept = (current ?? '').split(/\r?\n/).filter((l) => l && !l.includes(tag))
-  if (line) kept.push(line)
+  const kept = (current ?? '').split(/(?<=\n)/).filter((row) => {
+    const text = row.trimEnd()
+    return !text.endsWith(` ${tag}`) && !text.endsWith(`\t${tag}`)
+  }).join('')
+  if (!line && (current === null || current === kept)) return
+  const next = line ? `${kept}${kept && !kept.endsWith('\n') ? '\n' : ''}${line}\n` : kept
   await mkdir(dirname(file), { recursive: true })
   const temporary = `${file}.${process.pid}.tmp`
-  await writeFile(temporary, kept.length ? `${kept.join('\n')}\n` : '', 'utf8')
+  await writeFile(temporary, next, 'utf8')
   await rename(temporary, file)
 }
 
@@ -530,6 +550,7 @@ export class RemoteSshProvisioner {
       if (!entry.elevated) {
         job.step = 'key'
         await (this.deps.editUserKey ?? editUserKeyFile)(entry.keyFile, tag, null)
+        job.keyRemoved = true
       }
       if (entry.elevated || last) {
         const detected = await (this.deps.detect ?? detectWindowsSsh)().catch(() => null)
@@ -543,6 +564,7 @@ export class RemoteSshProvisioner {
           inspectFiles: [...new Set([entry.keyFile, ...(userFile ? [userFile] : []), ...Object.values(state.devices).map((d) => d.keyFile)])],
           ...files
         }))
+        if (result?.keyRemoved === true) job.keyRemoved = true
         if (result?.ok !== true) return
         if (result.stopped === true) state.installedByInkstone = false
         if (result.restored === true) delete state.serviceBefore

@@ -55,6 +55,8 @@ async function buildBundle(outdir) {
     "import * as React from 'react'",
     "import { renderToStaticMarkup } from 'react-dom/server'",
     `import * as General from '${p('src/renderer/src/features/settings/general/index.ts')}'`,
+    `export { DeviceSsh } from '${p('src/renderer/src/features/settings/general/DeviceSsh.tsx')}'`,
+    `export { ConfirmProvider } from '${p('src/renderer/src/features/settings/capabilities/confirm.tsx')}'`,
     `import * as Model from '${p('src/renderer/src/features/settings/general/general-model.ts')}'`,
     `import * as Policy from '${p('src/shared/attention-policy.ts')}'`,
     `import * as i18n from '${p('src/renderer/src/i18n/index.tsx')}'`,
@@ -166,6 +168,18 @@ async function main() {
     )
     ok(devicesHtml2.includes('data-testid="v3-device"') && devicesHtml2.includes('Pixel'), '设备列表渲染有效设备')
     ok(devicesHtml2.includes('data-state="revoked"') && devicesHtml2.includes('Old'), '已撤销设备单独渲染')
+
+    const deviceId = 'device-0123abcd-4567-89ab-cdef-0123456789ab'
+    const cleanupHtml = (revokedAt, keyRemoved) => render(createElement(i18n.I18nProvider, null,
+      createElement(bundle.ConfirmProvider, null, createElement(bundle.DeviceSsh, {
+        device: { id: deviceId, sshPublicKey: 'fixture', revokedAt, ssh: false },
+        platform: 'windows', host: '127.0.0.1', onRetry: () => {},
+        ssh: { auto: true, provisioned: [deviceId], jobs: keyRemoved === undefined ? [] : [{ deviceId, action: 'disable', phase: 'failed', step: keyRemoved ? 'service' : 'key', keyRemoved, error: 'Access denied' }] }
+      }))))
+    ok([null, 1].every((at) => cleanupHtml(at).includes('v3-device-ssh-retry')), '应用重启后，已关闭和已撤销的设备仍能重试未完成的清理')
+    const partial = cleanupHtml(null, true)
+    ok(partial.includes('已删除这台设备的 SSH 授权') && partial.includes('sshd') && partial.includes('Access denied') && partial.includes('v3-device-ssh-retry') && !partial.includes('v3-device-ssh-show-commands'), '授权已删但服务恢复失败：保留重试，不再提示重复删钥匙')
+    ok(!cleanupHtml(1, true).includes('v3-device-ssh-remove') && cleanupHtml(1, false).includes('以管理员身份运行'), '已撤销的设备仅在删除未完成时显示手动命令和权限说明')
 
     const notifHtml = render(createElement(i18n.I18nProvider, null, createElement(General.NotificationsSettings)))
     ok(notifHtml.includes('data-testid="v3-notif-turn-on"') && notifHtml.includes('先打开上面的提示音'), '提示音关着时提醒先打开并给按钮')

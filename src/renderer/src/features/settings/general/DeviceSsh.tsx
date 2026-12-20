@@ -75,9 +75,12 @@ function JobLine({ job }: { job: RemoteSshJob }): ReactElement | null {
   if (job.phase === 'failed') {
     const reason = job.reason ?? 'failed'
     const lead = job.action === 'disable' ? t('devices.sshCleanupFailed') : ''
+    const message = job.keyRemoved
+      ? [job.step === 'service' ? t('devices.sshCleanupService') : t('devices.sshCleanupSystem'), job.error]
+      : [lead, t(FAIL_KEYS[reason], { error: job.error ?? '' })]
     return (
       <span className="text-destructive text-xs" data-testid="v3-device-ssh-error" data-reason={reason}>
-        {[lead, t(FAIL_KEYS[reason], { error: job.error ?? '' })].filter(Boolean).join(' ')}
+        {message.filter(Boolean).join(' ')}
       </span>
     )
   }
@@ -116,8 +119,14 @@ export function DeviceSsh({
   const provisioned = !!ssh?.provisioned.includes(device.id)
   const running = job?.phase === 'running'
   const failed = job?.phase === 'failed'
-  const remove = remoteSshRemoveCommand(platform, device.id)
-  const removeBlock = remove ? <CommandBlock label={t('devices.sshRemove')} note={auto ? undefined : t('devices.sshRemoveDesc')} command={remove} testId="v3-device-ssh-remove" /> : null
+  // 重启后任务已丢失，但关掉开关的设备仍有清理记录；重试不能要求用户重新授权。
+  const pendingCleanup = auto && provisioned && !job && (!active || !device.ssh)
+  const statusLine = job ? <JobLine job={job} /> : pendingCleanup ? (
+    <span className="text-destructive text-xs">{t('devices.sshCleanupPending')}</span>
+  ) : null
+  const remove = job?.keyRemoved ? null : remoteSshRemoveCommand(platform, device.id)
+  const removeNote = platform === 'windows' ? t('devices.sshRemoveWindows') : t('devices.sshRemoveDesc')
+  const removeBlock = remove ? <CommandBlock label={t('devices.sshRemove')} note={removeNote} command={remove} testId="v3-device-ssh-remove" /> : null
   const retry = onRetry ? (
     <Button variant="outline" size="sm" disabled={busy || running} onClick={onRetry} data-testid="v3-device-ssh-retry">
       {t('devices.sshRetry')}
@@ -129,8 +138,8 @@ export function DeviceSsh({
     if (auto && !provisioned && !job) return null
     return (
       <div className="flex flex-col gap-2" data-testid="v3-device-ssh-revoked">
-        {job ? <JobLine job={job} /> : null}
-        {failed ? <div className="flex gap-2">{retry}</div> : null}
+        {statusLine}
+        {failed || pendingCleanup ? <div className="flex gap-2">{retry}</div> : null}
         {!auto || failed ? removeBlock : null}
       </div>
     )
@@ -176,7 +185,8 @@ export function DeviceSsh({
           onChange={(on) => void toggle(on)}
         />
       </div>
-      {job ? <JobLine job={job} /> : null}
+      {statusLine}
+      {pendingCleanup ? <div className="flex gap-2">{retry}</div> : null}
       {auto && device.ssh && provisioned && !running && !failed ? (
         <span className="text-foreground text-xs" data-testid="v3-device-ssh-ready">{t('devices.sshReady')}</span>
       ) : null}
@@ -189,9 +199,11 @@ export function DeviceSsh({
               {t('devices.sshOpenOptionalFeatures')}
             </Button>
           ) : null}
-          <Button variant="ghost" size="sm" onClick={() => setShowCommands((v) => !v)} data-testid="v3-device-ssh-show-commands">
-            {showCommands ? t('devices.sshHideCommands') : t('devices.sshShowCommands')}
-          </Button>
+          {!job.keyRemoved ? (
+            <Button variant="ghost" size="sm" onClick={() => setShowCommands((v) => !v)} data-testid="v3-device-ssh-show-commands">
+              {showCommands ? t('devices.sshHideCommands') : t('devices.sshShowCommands')}
+            </Button>
+          ) : null}
         </div>
       ) : null}
       {manual && device.ssh && setup ? (

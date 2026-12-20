@@ -2,13 +2,13 @@ import './lib/test-isolate.mjs'
 import { execFileSync } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { readFile, stat } from 'node:fs/promises'
+import { readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { withTestDir } from './lib/test-env.mjs'
 import { testModulePlugin } from './lib/test-module-stubs.mjs'
 import { runSuite } from './lib/test-suite.mjs'
 
-// SSH 完全控制：配对设备的附加开关。砚不装 sshd、不写授权文件、不动防火墙，只拼命令；
+// SSH 完全控制：配对设备的附加开关。测试只用临时目录和模拟提权，不改系统服务或防火墙；
 // 控制端自己生成钥匙，经已配对的隧道把公钥交给被控端，被控端打开开关后 info 才带出 SSH 目标
 
 const electronStub = testModulePlugin('electron-stub', {
@@ -87,6 +87,17 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(win?.install?.includes('OpenSSH.Server') && win.addKey.includes('S-1-5-32-544') && win.addKey.includes(line), 'Windows 给出装服务和加钥匙的命令')
   ok(win?.firewall?.includes('-LocalAddress 100.101.1.2') && win.firewall.includes('-RemoteAddress 100.64.0.0/10'), 'Windows 防火墙命令收紧到虚拟网段')
   ok(win?.remove.includes(`inkstone-${DEVICE}`) && win.limitedToNetwork, '删除命令按设备标记找那一行')
+  ok(win.remove.includes('IsInRole') && win.remove.includes('Run PowerShell as administrator') && win.remove.includes("$ErrorActionPreference = 'Stop'"), 'Windows 手动清理先检查管理员权限，读取失败时停止')
+  const tag = `inkstone-${DEVICE}`
+  const unrelated = `# 其他设备\r\n\r\n${line}-other\r\n`
+  await withTestDir('inkstone-ssh-user-clean-', async (dir) => {
+    const file = join(dir, 'fixture.txt')
+    await writeFile(file, `${line}\r\n${unrelated}${line}`)
+    await S.editUserKeyFile(file, tag, null)
+    ok(await readFile(file, 'utf8') === unrelated, '删除用户授权时保留相似标记、中文和空行')
+    await S.editUserKeyFile(file, tag, null)
+    ok(await readFile(file, 'utf8') === unrelated, '再次清理已删除的授权不改变文件')
+  })
   const lan = S.remoteSshSetup({ platform: 'windows', publicKey: key, deviceId: DEVICE, host: '192.168.7.9' })
   ok(lan?.firewall?.includes('-RemoteAddress LocalSubnet'), '局域网的防火墙来源用本地子网')
   const mac = S.remoteSshSetup({ platform: 'mac', publicKey: key, deviceId: DEVICE, host: '26.3.4.5' })
@@ -313,15 +324,16 @@ await runSuite(import.meta.url, async (ok, compile) => {
   const tunnelScript = S.windowsSetupScript({ plan: tunnelPlan.plan, host: '127.0.0.1', line: tunnelLine, tag: `inkstone-${DEVICE}`, ...files })
   ok(!tunnelScript.includes('New-NetFirewallRule') && tunnelScript.includes('Disable-NetFirewallRule'), '只开中转时不新建放行规则，新装 sshd 自带的放行规则照样关掉')
   const cleanLast = S.windowsCleanupScript({ tag: `inkstone-${DEVICE}`, keyFiles: ['C:\\ProgramData\\ssh\\administrators_authorized_keys'], last: true, stopService: true, inspectFiles: ['C:\\Users\\yu\\.ssh\\authorized_keys'], ...files })
-  ok(cleanLast.includes(`-notlike '*inkstone-${DEVICE}*'`) && cleanLast.includes('Remove-NetFirewallRule') && cleanLast.includes('Stop-Service'), '收回最后一台：删那一行、删防火墙规则、砚装的 sshd 没人用就停')
+  ok(cleanLast.includes(S.windowsRemoveKeyBlock(tag)) && cleanLast.includes('Remove-NetFirewallRule') && cleanLast.includes('Stop-Service'), '收回最后一台：删那一行、删防火墙规则、砚装的 sshd 没人用就停')
+  ok(!cleanLast.includes('icacls') && cleanLast.indexOf('$r.keyRemoved = $true') > cleanLast.indexOf('WriteAllText') && cleanLast.indexOf('$r.keyRemoved = $true') < cleanLast.indexOf("Step 'firewall'"), '清理不改 ACL，先确认撤销再收尾')
   ok(cleanLast.includes("-notlike '*inkstone-device-*'") && cleanLast.includes("'other-keys'"), '还有别的钥匙时不停 sshd')
   const cleanForeign = S.windowsCleanupScript({ tag: `inkstone-${DEVICE}`, keyFiles: [], last: true, stopService: false, inspectFiles: [], ...files })
   ok(!cleanForeign.includes('Stop-Service') && cleanForeign.includes('Remove-NetFirewallRule'), '不是砚装的 sshd、又没记下原状态时不动服务')
   const cleanRestore = S.windowsCleanupScript({ tag: `inkstone-${DEVICE}`, keyFiles: [], last: true, stopService: false, restoreService: { startType: 'Manual', running: false }, inspectFiles: [], ...files })
-  ok(cleanRestore.includes('Stop-Service') && cleanRestore.includes("-StartupType 'Manual'") && cleanRestore.includes('$r.restored = $true') && !cleanRestore.includes("'other-keys'"), '原来停着、手动启动的 sshd：收回最后一台时恢复成停止加手动')
+  ok(cleanRestore.includes("if ($svc.Status -ne 'Stopped') { Stop-Service") && cleanRestore.includes("if ($svc.StartType -ne 'Manual')") && cleanRestore.includes('config sshd start= demand') && cleanRestore.includes('$r.restored = $true'), '原来停着、手动启动的 sshd：只在状态不符时停服务、改启动类型')
   const cleanKeepRunning = S.windowsCleanupScript({ tag: `inkstone-${DEVICE}`, keyFiles: [], last: true, stopService: false, restoreService: { startType: 'Automatic', running: true }, inspectFiles: [], ...files })
-  ok(!cleanKeepRunning.includes('Stop-Service') && cleanKeepRunning.includes("-StartupType 'Automatic'"), '原来就在跑的 sshd 不停')
-  ok(!S.windowsCleanupScript({ tag: `inkstone-${DEVICE}`, keyFiles: [], last: false, stopService: false, restoreService: { startType: 'Manual', running: false }, inspectFiles: [], ...files }).includes('Set-Service'), '还有别的设备开着时不恢复服务')
+  ok(!cleanKeepRunning.includes('Stop-Service') && cleanKeepRunning.includes("if ($svc.StartType -ne 'Automatic')") && cleanKeepRunning.includes('$LASTEXITCODE -ne 0'), '原来就在跑的 sshd 不停，启动方式相同不写，修改失败不报成功')
+  ok(!S.windowsCleanupScript({ tag: `inkstone-${DEVICE}`, keyFiles: [], last: false, stopService: false, restoreService: { startType: 'Manual', running: false }, inspectFiles: [], ...files }).includes("Step 'service'"), '还有别的设备开着时不恢复服务')
   ok(S.serviceBeforeOf({ previousStartType: 'Manual', wasRunning: false })?.startType === 'Manual' && S.serviceBeforeOf({ previousStartType: 'Boot', wasRunning: false }) === null && S.serviceBeforeOf({ previousStartType: 'Manual' }) === null, '只认得出的启动方式才恢复')
   const cleanOne = S.windowsCleanupScript({ tag: `inkstone-${DEVICE}`, keyFiles: ['C:\\ProgramData\\ssh\\administrators_authorized_keys'], last: false, stopService: true, inspectFiles: [], ...files })
   ok(!cleanOne.includes('Remove-NetFirewallRule') && !cleanOne.includes('Stop-Service'), '还有别的设备开着时只删这一行')
@@ -388,10 +400,16 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(saved.serviceBefore?.startType === 'Manual' && saved.serviceBefore.running === false, '只记第一次打开前的 sshd 状态', saved.serviceBefore)
     outcome = { exitCode: 0, result: { ok: true } }
     await p.disable({ deviceId: DEVICE })
-    ok(!calls.at(-1).includes('Set-Service'), '还剩一台时不恢复')
+    ok(!calls.at(-1).includes("Step 'service'"), '还剩一台时不恢复')
+    outcome = { exitCode: 0, result: { ok: false, step: 'key', error: 'access denied' } }
+    const keyFailure = await p.disable({ deviceId: other })
+    ok(keyFailure.phase === 'failed' && !keyFailure.keyRemoved, '读授权文件失败不能误报已删除')
+    outcome = { exitCode: 0, result: { ok: false, step: 'service', keyRemoved: true, error: 'access denied' } }
+    const partial = await p.disable({ deviceId: other })
+    ok(partial.phase === 'failed' && partial.keyRemoved && partial.step === 'service' && partial.error === 'access denied', '服务恢复被拒时单独报告授权已删除，保留失败原因')
     outcome = { exitCode: 0, result: { ok: true, restored: true } }
     await make().disable({ deviceId: other })
-    ok(calls.at(-1).includes("-StartupType 'Manual'") && calls.at(-1).includes('Stop-Service'), '重启后收回最后一台：按记下的原状态恢复')
+    ok(calls.at(-1).includes('config sshd start= demand') && calls.at(-1).includes('Stop-Service'), '重启后可重试收尾：按记下的原状态恢复')
     ok(!JSON.parse(await readFile(join(dir, 'remote-ssh-state.json'), 'utf8')).serviceBefore, '恢复后清掉记录')
 
     detected = { ...base, service: { ...running, path: 'C:\\Program Files\\Git\\usr\\bin\\sshd.exe' } }
@@ -402,11 +420,19 @@ await runSuite(import.meta.url, async (ok, compile) => {
     ok(mac.reason === 'unsupported' && calls.length === m, '非 Windows 不一键配置')
   })
 
-  // 10. 在 Windows 上（CI 用 windows-latest）用 PowerShell 自己的解析器检查拼出来的脚本没有语法错误；只解析，不运行
+  // 10. 在临时文件上执行纯文本删除片段；含提权或系统操作的脚本只解析，不运行。
   if (process.platform === 'win32') {
     await withTestDir('inkstone-ssh-ps-', async (dir) => {
-      const { writeFile } = await import('node:fs/promises')
-      const scripts = { setupFresh, setupExisting, lanScript, cleanLast, cleanForeign, cleanRestore, cleanKeepRunning, cleanOne, boot, client: S.windowsClientInstallScript('C:\\d\\p.txt', 'C:\\d\\r.json') }
+      const fixture = join(dir, 'fixture.txt')
+      const cleanFixture = () => execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command',
+        `& { $ErrorActionPreference = 'Stop'; $f = ${S.psq(fixture)}; ${S.windowsRemoveKeyBlock(tag)} }`], { encoding: 'utf8' })
+      await writeFile(fixture, `${line}\r\n${unrelated}${line}`)
+      cleanFixture()
+      ok(await readFile(fixture, 'utf8') === unrelated, 'PowerShell 清理只移除完整设备标记对应的行')
+      await writeFile(fixture, line)
+      cleanFixture()
+      ok((await stat(fixture)).size === 0, 'PowerShell 删除最后一行后文件为空')
+      const scripts = { remove: win.remove, setupFresh, setupExisting, lanScript, cleanLast, cleanForeign, cleanRestore, cleanKeepRunning, cleanOne, boot, client: S.windowsClientInstallScript('C:\\d\\p.txt', 'C:\\d\\r.json') }
       for (const [name, text] of Object.entries(scripts)) {
         const file = join(dir, `${name}.ps1`)
         await writeFile(file, text, 'utf8')
