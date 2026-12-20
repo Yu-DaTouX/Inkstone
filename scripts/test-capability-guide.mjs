@@ -6,6 +6,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   for (const tools of [false, true]) {
     const remote = mod.capabilityGuide(tools).split('\n').find(line => line.startsWith('- remote:')) ?? ''
     ok(remote.includes('@inkstone-') && remote.includes('drive letters') && remote.includes('not locally') && remote.includes('local destinations'), '远程 @：盘符路径默认查远端，明确的本机目标仍在本机')
+    ok(remote.includes('@ssh:') && remote.includes('yan remote transfer') && remote.includes('yan remote desktop'), '远程 @：Linux、文件传输和远端桌面都有专用入口')
     ok(remote.includes('yan remote ssh') && remote.includes('ssh -F') && remote.includes('missing or unready'), '远程 @：按别名查询 SSH 用法，目标缺失或未就绪时说明情况')
   }
 

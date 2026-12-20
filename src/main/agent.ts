@@ -111,7 +111,7 @@ import { TerminalAgentCommands } from './terminal-agent'
 import { BackgroundBashCommands } from './background-bash'
 import { TerminalNoticeDelivery } from './terminal-notice-delivery'
 import { PhoneAgentCommands } from './phone-agent'
-import { remoteControlSshDir, remoteSshAgentSummary } from './remote-control-ssh-targets'
+import { runRemoteCommand } from './agent-commands/remote-command'
 import { terminalAgentHost } from './terminal-agent-host'
 import { LookupCommands } from './lookup-commands'
 import { TurnTimingTracker } from './turn-timing-tracker'
@@ -289,6 +289,7 @@ export interface ExternalApiConfirmationRequest {
 
 export type CapabilityAuthorizationChoice = 'deny' | 'allow' | 'allow-with-lifecycle-scripts'
 export interface DangerConfirmPrompt {
+  sessionGrant?: false
   tool: string
   detail: string
   reasons: string[]
@@ -1589,10 +1590,7 @@ export class AgentController extends EventEmitter {
     if (command.startsWith('phone.')) {
       return this.phoneCommands.run(command.slice('phone.'.length), params, signal)
     }
-    if (command === 'remote.ssh') {
-      const data = await remoteSshAgentSummary(remoteControlSshDir())
-      return { data, summary: { config: data.config, targets: data.targets } }
-    }
+    if (command.startsWith('remote.')) return runRemoteCommand(this.commandHost, command, params, signal)
     if (command.startsWith('subagent.') || command.startsWith('workflow.') || command.startsWith('model.')) {
       if (!this.subagentHost) {
         throw new CapabilityCommandError('subagent_unavailable', '子代理宿主入口当前不可用')

@@ -137,7 +137,7 @@ function imageFailedText(mimeType: string, reason: string): string {
   return `[Image ${mimeType || 'unknown type'} could not be saved: ${reason}]`
 }
 
-async function saveResultImages(
+export async function saveResultImages(
   raw: unknown,
   serverId: string,
   toolName: string,

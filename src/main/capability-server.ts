@@ -180,6 +180,8 @@ export const KNOWN_COMMANDS = new Set([
   'phone.key',
   'phone.launch',
   'remote.ssh',
+  'remote.transfer',
+  'remote.desktop',
   'search.query',
   'search.fetch',
   'search.docs',

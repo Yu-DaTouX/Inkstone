@@ -94,6 +94,8 @@ import { listTerminalJobs, onTerminalJobs } from './terminal-jobs'
 import { registerRemoteIpc } from './ipc/remote-ipc'
 import { createRemoteComputers, type RemoteComputers } from './remote-computers'
 import { createRemoteControlPanel, type RemoteControlPanel } from './remote-control-panel'
+import { setRemoteController } from './remote-targets'
+import { RemoteDesktopHost } from './remote-desktop-host'
 import { resetRemoteSshTunnels, setRemoteControlSshDir } from './remote-control-ssh-targets'
 import { registerWatchIpc } from './ipc/watch-ipc'
 import { WatchClient } from './watch-client'
@@ -1353,9 +1355,13 @@ const remoteQuota = createQuotaCache(async () => remoteQuotaOf(await accountQuot
 
 async function startRemoteServer(): Promise<void> {
   if (!remoteAccess) {
+    const desktop = new RemoteDesktopHost()
     remoteAccess = new RemoteAccess(
       YAN_DIR,
       {
+        desktop: (id, request) => desktop.call(id, request, async () =>
+          !!(await remoteAccess?.devices.list())?.some(device => device.id === id && device.revokedAt === null && device.ssh && device.desktop)),
+        stopDesktop: id => desktop.stop(id),
         snapshot: remoteSnapshot,
         history: remoteHistory,
         models: remoteModels,
@@ -2158,6 +2164,7 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
             cwd: request.cwd,
             ...(rememberDirs.length ? { rememberDirs } : {}),
             canRemember: rememberDirs.length > 0,
+            ...(request.sessionGrant === false ? { sessionGrant: false as const } : {}),
             ...(request.timeoutMs && request.onTimeout ? { onTimeout: request.onTimeout } : {})
           })
           if (choice === 'timeout') return { decision: 'timeout' }
@@ -2734,6 +2741,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
     log: remoteLog,
     onChange: () => pushComputers({})
   })
+  setRemoteController(remoteComputers)
   remoteControl ??= createRemoteControlPanel({
     preloadPath: () => join(__dirname_, '../preload/remote-control.cjs'),
     mainWindow: () => win,
