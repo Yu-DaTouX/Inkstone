@@ -1961,6 +1961,7 @@ export interface YanBridge {
     forget(deviceId: string): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     /** 配对设备的「SSH 完全控制」附加开关；只改砚记的开关，系统里的 sshd 和授权文件由用户自己动 */
     setSsh(deviceId: string, on: boolean): Promise<import('./remote-protocol').RemoteAccessStatus | null>
+    setDesktop(deviceId: string, on: boolean): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     /** 一键配置或清理失败后重试 */
     sshRetry(deviceId: string): Promise<import('./remote-protocol').RemoteAccessStatus | null>
     /** Windows：经一次管理员确认放行当前监听地址和端口 */
@@ -1976,6 +1977,7 @@ export interface YanBridge {
     computers(): Promise<import('./remote-control').RemoteComputerView[]>
     /** 粘贴对方「设置 → 手机与远程」里的配对链接；连上后自动交 SSH 公钥 */
     pairComputer(link: string): Promise<import('./remote-control').RemoteComputerPairResult>
+    saveComputer(id: string, nickname: string, linuxHost?: string): Promise<void>
     refreshComputer(id: string): Promise<import('./remote-control').RemoteComputerView | null>
     /** 请对方吊销这台设备，再从本机删掉 */
     removeComputer(id: string): Promise<boolean>
@@ -1986,7 +1988,7 @@ export interface YanBridge {
     /** 面板在主窗口里的位置（CSS 像素）；null 收起 */
     controlBounds(bounds: { x: number; y: number; width: number; height: number } | null): Promise<void>
     /** 控制端登记过的 SSH 别名（输入框 @ 菜单用） */
-    sshTargets(): Promise<Array<{ alias: string; computer: string }>>
+    sshTargets(): Promise<Array<{ alias: string; computer: string; nickname?: string }>>
   }
 
   sessionShare: {

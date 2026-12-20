@@ -16,6 +16,7 @@ export interface ImageRefOption {
 }
 
 export interface SshTargetOption {
+  nickname?: string
   alias: string
   computer: string
 }
@@ -139,7 +140,7 @@ export function useCompletion({
   const atSsh = useMemo<SshTargetOption[]>(() => {
     if (atQuery === null || atRange?.quoted) return []
     const q = atQuery.toLowerCase()
-    return sshTargets.filter((target) => target.alias.includes(q) || target.computer.toLowerCase().includes(q))
+    return sshTargets.filter((target) => target.alias.toLowerCase().includes(q) || target.computer.toLowerCase().includes(q) || target.nickname?.toLowerCase().includes(q))
   }, [atQuery, atRange?.quoted, sshTargets])
 
   const slashMatches = useMemo(() => {
@@ -301,7 +302,8 @@ export function useCompletion({
       if (!range) return
       const next = replaceAtQuery(value, range, path)
       const raw = `@${next.value.slice(range.start, next.cursor)}`
-      const spec: ComposerAtomSpec = { kind: 'mention', raw, path }
+      const nickname = atSsh.find(target => target.alias === path)?.nickname
+      const spec: ComposerAtomSpec = { kind: 'mention', raw, path, ...(nickname ? { label: nickname } : {}) }
       const trailing = path.endsWith('/') || /^\s/.test(value.slice(range.end)) ? '' : ' '
       if (!insertAtom?.({ start: range.start - 1, end: range.end }, spec, trailing)) {
         setValue(next.value)
@@ -314,7 +316,7 @@ export function useCompletion({
         setAtDismissed(false)
       }
     },
-    [cursor, insertAtom, placeCursor, setValue, value]
+    [atSsh, cursor, insertAtom, placeCursor, setValue, value]
   )
 
   const completeImage = useCallback(

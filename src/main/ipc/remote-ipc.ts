@@ -5,7 +5,7 @@ import type { RemoteComputers } from '../remote-computers'
 import type { PanelBounds, RemoteControlPanel } from '../remote-control-panel'
 import type { IpcRegistrar } from './registrar'
 import { pick } from '../../shared/ui-lang'
-import { readRemoteSshTargets, remoteControlSshDir } from '../remote-control-ssh-targets'
+import { remoteTargets } from '../remote-targets'
 import { allowRemoteFirewall } from '../remote-firewall'
 
 export interface RemoteIpcDeps {
@@ -44,6 +44,14 @@ export function registerRemoteIpc(ipc: IpcRegistrar, deps: RemoteIpcDeps): void 
 
   handle('yan:remote:setSsh', async (deviceId: string, on: boolean) => {
     await deps.access()?.setDeviceSsh(String(deviceId ?? ''), on === true)
+    return status()
+  })
+
+  handle('yan:remote:setDesktop', async (deviceId: string, on: boolean) => {
+    const access = deps.access()
+    if (!access || !await access.setDeviceDesktop(String(deviceId ?? ''), on === true)) {
+      throw new Error(pick('请先确认设备已连接并打开 SSH 完全控制', 'Pair the device and enable SSH full control first'))
+    }
     return status()
   })
 
@@ -91,6 +99,10 @@ export function registerRemoteIpc(ipc: IpcRegistrar, deps: RemoteIpcDeps): void 
   // 控制端不监听任何端口：配对、交公钥、中继上的 SSH 入口都在主进程里，看进度和审批用右栏面板
   handle('yan:remote:computers', async () => deps.computers().list())
   handle('yan:remote:pairComputer', async (link: string) => deps.computers().pair(String(link ?? '')))
+  handle('yan:remote:saveComputer', async (id: string, nickname: string, linuxHost?: string) => {
+    await deps.computers().saveComputer(String(id ?? ''), nickname, linuxHost)
+    await deps.panel().refresh()
+  })
   handle('yan:remote:refreshComputer', async (id: string) => deps.computers().refresh(String(id ?? '')))
   handle('yan:remote:removeComputer', async (id: string) => {
     const removed = await deps.computers().remove(String(id ?? ''))
@@ -107,9 +119,7 @@ export function registerRemoteIpc(ipc: IpcRegistrar, deps: RemoteIpcDeps): void 
 
   // 输入框 @ 菜单列出的 SSH 别名
   handle('yan:remote:sshTargets', async () => {
-    const dir = remoteControlSshDir()
-    if (!dir) return []
-    return (await readRemoteSshTargets(dir)).map(({ alias, computer }) => ({ alias, computer }))
+    return (await remoteTargets(deps.computers())).map(({ alias, computer, nickname }) => ({ alias, computer, nickname }))
   })
 
   handle('yan:share:start', async (sessionId: string, title: string) => {

@@ -95,6 +95,7 @@ export function DeviceSsh({
   busy,
   ssh,
   onToggle,
+  onDesktop,
   onRetry
 }: {
   device: RemoteDeviceRecord
@@ -104,6 +105,7 @@ export function DeviceSsh({
   busy: boolean
   ssh?: RemoteSshStatus
   onToggle: (on: boolean) => void
+  onDesktop?: (on: boolean) => void
   onRetry?: () => void
 }): ReactElement | null {
   const t = useT()
@@ -185,6 +187,18 @@ export function DeviceSsh({
           onChange={(on) => void toggle(on)}
         />
       </div>
+      {platform === 'windows' && device.ssh && device.tunnelClientId && onDesktop ? (
+        <div className="flex items-center gap-3 border-t border-border pt-2">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <span className="text-sm font-medium">{t('devices.desktop')}</span>
+            <span className="text-muted-foreground text-xs">{t('devices.desktopHint')}</span>
+          </div>
+          <SettingsSwitch label={t('devices.desktop')} checked={!!device.desktop} disabled={busy} testId="v3-device-desktop-switch"
+            onChange={async (on) => {
+              if (!on || await confirm({ title: t('devices.desktop'), body: t('devices.desktopBody', { name: device.name }), confirmLabel: t('devices.sshConfirmAction'), tone: 'danger' })) onDesktop(on)
+            }} />
+        </div>
+      ) : null}
       {statusLine}
       {pendingCleanup ? <div className="flex gap-2">{retry}</div> : null}
       {auto && device.ssh && provisioned && !running && !failed ? (

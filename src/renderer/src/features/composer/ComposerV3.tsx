@@ -485,8 +485,8 @@ export function ComposerV3(): JSX.Element {
             id: `ssh:${target.alias}`,
             type: 'path' as const,
             path: target.alias,
-            label: `@${target.alias}`,
-            description: target.computer,
+            label: `@${target.nickname || target.alias}`,
+            description: target.nickname ? `${target.computer} · @${target.alias}` : target.computer,
             icon: 'ssh' as const
           })),
           ...completion.atImages.map((option) => ({

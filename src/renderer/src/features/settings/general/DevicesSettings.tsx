@@ -64,6 +64,7 @@ export interface DeviceListProps {
   sshHost?: string
   sshPrefix?: number
   ssh?: RemoteSshStatus
+  onDesktop?: (id: string, on: boolean) => void
   onSsh?: (id: string, on: boolean) => void
   onSshRetry?: (id: string) => void
 }
@@ -82,6 +83,7 @@ export function DeviceList({
   sshPrefix,
   ssh,
   onSsh,
+  onDesktop,
   onSshRetry
 }: DeviceListProps): ReactElement {
   const sshPlatform = sshPlatformOf(typeof navigator === 'undefined' ? '' : navigator.userAgent)
@@ -165,6 +167,7 @@ export function DeviceList({
           busy={busy}
           ssh={ssh}
           onToggle={(on) => onSsh(entry.device!.id, on)}
+          onDesktop={onDesktop ? (on) => onDesktop(entry.device!.id, on) : undefined}
           onRetry={onSshRetry ? () => onSshRetry(entry.device!.id) : undefined}
         />
       ) : null}
@@ -631,6 +634,7 @@ function DevicesSettingsInner(): ReactElement {
           sshPrefix={status?.addresses.find((entry) => entry.address === status.host)?.prefix}
           ssh={status?.ssh}
           onSsh={(id, on) => run(() => window.yan.remote.setSsh(id, on))}
+          onDesktop={(id, on) => run(() => window.yan.remote.setDesktop(id, on))}
           onSshRetry={(id) => run(() => window.yan.remote.sshRetry(id))}
         />
       </SettingsCard>

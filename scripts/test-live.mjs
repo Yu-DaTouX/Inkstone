@@ -91,6 +91,7 @@ const CASES = {
   deltas: { probe: 'scripts/probe/deltas.js', delay: 12000, cost: 0 },
   pending: { probe: 'scripts/probe/pending.js', delay: 9000, cost: 0 },
   pendingreal: { probe: 'scripts/probe/pending-real.js', delay: 15000, cost: 1 },
+  'v3-remote-computers': { probe: 'scripts/probe/v3-remote-computers.js', delay: 9000, cost: 0 },
   'v3-devices-bind': { probe: 'scripts/probe/v3-devices-bind.js', delay: 9000, cost: 0, budget: 90000, freeRemotePort: true },
   'v3-switch-slashpath': { probe: 'scripts/probe/v3-switch-slashpath.js', delay: 9000, cost: 0 },
   'v3-workspacefit': { probe: 'scripts/probe/v3-workspacefit.js', fixture: true, bigFileFixture: true, delay: 9000, cost: 0 },
@@ -2492,6 +2493,7 @@ async function main() {
   const ISOLATED = process.env.YAN_TEST_ISOLATED !== '0'
   if (SYNTHETIC_ONLY) validateSyntheticSelection(names, CASES, ISOLATED)
   const sandboxRoot = ISOLATED ? mkdtempSync(join(tmpdir(), 'yan-test-')) : null
+  if (names.includes('v3-remote-computers') && !sandboxRoot) throw new Error('远程电脑登记测试要求隔离目录')
   if ((names.includes('remoteroutes') || names.includes('turntimingkill')) && !sandboxRoot) {
     console.error('✗ remoteroutes / turntimingkill 必须运行在隔离 sandbox 中；拒绝触碰真实用户数据。')
     process.exit(2)
