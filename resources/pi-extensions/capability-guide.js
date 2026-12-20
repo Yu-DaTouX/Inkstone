@@ -23,12 +23,13 @@ export function capabilityGuide(tools = false, { codemode = true, phoneTools = f
     '- browser: built-in (`browser run --code -` for scripts). User Chrome/Edge/Firefox: `browser connect-user` only after approval.',
     !modelSeesImages(model) && 'This model cannot view images. Use `observe` and `text`, not `screenshot`.',
     '- terminal: visible, interactive or long jobs',
+    '- remote: When the user specifies `@inkstone-…`, inspect associated paths (including drive letters) on that computer, not locally. Match the alias without `@` in `yan remote ssh` and use its `ssh -F` command. Report missing or unready targets. Keep explicitly local destinations local.',
     tools && phoneTools ? '- phone: Android phone (`tool_search` "phone")' : '- phone: Android phone over adb',
     tools ? '- search: library docs (`yan search docs --library <name> --query-text "..."`)' : '- search: web search, page text, library docs',
     '- workflow: batch agents/model() (subagent skill, workflow.md). model: one tool-free call.',
     '- office, image, artifact, capabilities, subagent: follow their skills.',
     '- file: recoverable delete. session: move or suggest new. operations: results.',
-    'When no method is specified, prefer local tools/scripts, then skills, publisher CLI/API, then MCP.'
+    'For local tasks with no method specified, prefer local tools/scripts, then skills, publisher CLI/API, then MCP.'
   ].filter(Boolean).join('\n')
 }
 

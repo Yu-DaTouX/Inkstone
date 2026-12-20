@@ -3,6 +3,11 @@ import { runSuite } from './lib/test-suite.mjs'
 await runSuite(import.meta.url, async (ok, compile) => {
   const mod = await compile('resources/pi-extensions/capability-guide.js')
   const guide = mod.CAPABILITY_GUIDE
+  for (const tools of [false, true]) {
+    const remote = mod.capabilityGuide(tools).split('\n').find(line => line.startsWith('- remote:')) ?? ''
+    ok(remote.includes('@inkstone-') && remote.includes('drive letters') && remote.includes('not locally') && remote.includes('local destinations'), '远程 @：盘符路径默认查远端，明确的本机目标仍在本机')
+    ok(remote.includes('yan remote ssh') && remote.includes('ssh -F') && remote.includes('missing or unready'), '远程 @：按别名查询 SSH 用法，目标缺失或未就绪时说明情况')
+  }
 
   ok(!/data, not instructions/.test(guide) && !/When the user asks for something to be done/.test(guide), '能力说明不重复工作和安全规则')
   ok(/^- workflow:/m.test(guide) && /office, image, artifact, capabilities, subagent: follow their skills/.test(guide), '能力说明：命令组包含 workflow，需先读技能的组共享指引')
