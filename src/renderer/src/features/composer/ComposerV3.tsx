@@ -23,7 +23,7 @@ import { ShellModeTag } from './ShellModeTag'
 import { ComputerGrantBar } from './ComputerGrantBar'
 import { Badge, Kbd, KbdGroup } from '../../ui'
 import { AskDock } from '../session/AskDock'
-import { useComposerQuestionTitle } from '../session/question-composer'
+import { noteComposerText, useComposerFormPicks, useComposerQuestionTitle } from '../session/question-composer'
 import { usePastedTextAttach } from './use-pasted-text'
 import { PROMPT_SUGGESTION_STATUS_KEY, suggestionKeyAction, takesOutsideTab, visibleSuggestion } from './prompt-suggestion'
 import { ComposerVoiceButton } from '../../t3/components/chat/ComposerVoiceButton'
@@ -422,6 +422,11 @@ export function ComposerV3(): JSX.Element {
 
   const mode = composerMode(value)
   const answering = useComposerQuestionTitle()
+  const answerPicks = useComposerFormPicks()
+  const answerHasText = answering !== null && hasComposerText(value)
+  useEffect(() => {
+    if (answering !== null) noteComposerText(answerHasText)
+  }, [answering, answerHasText])
   const suggestionStatus = useStore((s) => s.statuses[PROMPT_SUGGESTION_STATUS_KEY])
   const suggestionsEnabled = useStore((s) => s.settings?.promptSuggestions !== false)
   const [dismissedSuggestion, setDismissedSuggestion] = useState<string | null>(null)
@@ -768,16 +773,31 @@ export function ComposerV3(): JSX.Element {
         primaryActions={
           <>
             <ComposerContextMeter />
-            <ComposerPrimaryActions
-              isRunning={submitAdapter.isRunning}
-              canInterrupt={submitAdapter.canInterrupt}
-              isSendBusy={submitAdapter.isSendBusy}
-              sendDisabledReason={submitAdapter.sendDisabledReason}
-              hasSendableContent={submitAdapter.hasSendableContent}
-              preserveComposerFocusOnPointerDown
-              onSubmitMessage={submitMessage}
-              onInterrupt={submitAdapter.interrupt}
-            />
+            {/* 有问题等回答时，回车提交的是回答而不是插话：发送键换成「提交回答」，停止键留在原位 */}
+            {answering !== null ? (
+              <button
+                type="button"
+                className="t3-answer"
+                data-testid="composer-answer-submit"
+                onPointerDown={(event) => event.preventDefault()}
+                disabled={submitAdapter.isSendBusy || !(submitAdapter.hasSendableContent || answerPicks > 0)}
+                onClick={() => void submitMessage('steer')}
+              >
+                {t('q.submit')}
+              </button>
+            ) : null}
+            {answering !== null && !submitAdapter.canInterrupt ? null : (
+              <ComposerPrimaryActions
+                isRunning={submitAdapter.isRunning}
+                canInterrupt={submitAdapter.canInterrupt}
+                isSendBusy={submitAdapter.isSendBusy}
+                sendDisabledReason={submitAdapter.sendDisabledReason}
+                hasSendableContent={answering === null && submitAdapter.hasSendableContent}
+                preserveComposerFocusOnPointerDown
+                onSubmitMessage={submitMessage}
+                onInterrupt={submitAdapter.interrupt}
+              />
+            )}
           </>
         }
         edgeHandles={

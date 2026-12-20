@@ -8,11 +8,11 @@ import { Button, IconButton, Kbd, TextArea, TextField } from '../../ui'
 import { Card, CardActions, CardChevron, CardControl, CardHead, CardMeta, CardStatus, CardTitle } from '../../ui/Card'
 import { Icon } from './Icon'
 import { QuestionForm } from './QuestionForm'
-import { answersInComposer, composerFormField, releaseComposerQuestion, setComposerQuestion } from './question-composer'
+import { answersInComposer, composerFormField, focusComposerEditor, releaseComposerQuestion, setComposerQuestion, useComposerFormPicks } from './question-composer'
 import { useSessionText } from './text'
 import { approvalSlotClaimed, useApprovalSlotVersion, useClaimApprovalSlot } from './approval-slot'
 import { claimDigitKeys, digitChoiceIndex, optionClickAnswer, repeatedOptionKey } from './question-keys'
-import { cardFocusKeysText, useTypingDeferredFocus } from './typing-guard'
+import { cardFocusKeysText, isTypingKey, useTypingDeferredFocus } from './typing-guard'
 import { isMacPlatform } from '../../app/shortcuts'
 import { useLateQuestions } from './late-question'
 import './question.css'
@@ -21,6 +21,17 @@ const INTERACTIVE = new Set(['select', 'confirm', 'input', 'editor'])
 
 function questionFocusTarget(card: HTMLElement): HTMLElement {
   return card.querySelector<HTMLElement>('.v3-qoption-row, .v3-qoption, input, textarea, select') ?? card
+}
+
+// 回答写在主输入框的题：没有选项可点时直接把焦点交给输入框
+function composerFocusTarget(card: HTMLElement): HTMLElement {
+  return card.querySelector<HTMLElement>('.v3-qoption-row, .v3-qoption') ?? document.querySelector<HTMLElement>('[data-testid="composer-input"]') ?? card
+}
+
+// 选项上直接打字：转到输入框接着写（数字键留给选项）
+function typeIntoComposer(event: React.KeyboardEvent): void {
+  if (event.nativeEvent.isComposing || event.key.length !== 1 || event.key === ' ' || /^[1-9]$/.test(event.key) || event.altKey || !isTypingKey(event)) return
+  focusComposerEditor()
 }
 
 export function QuestionCard({ requestId }: { requestId?: string } = {}): JSX.Element | null {
@@ -118,9 +129,10 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
     return () => window.clearInterval(id)
   }, [deadline, reqId, dismissRequest, req])
 
-  const deferred = useTypingDeferredFocus(cardRef, reqId, questionFocusTarget, true)
   const viaComposer = answersInComposer(req)
   const formField = viaComposer ? composerFormField(req) : null
+  const deferred = useTypingDeferredFocus(cardRef, reqId, viaComposer ? composerFocusTarget : questionFocusTarget, true)
+  const picks = useComposerFormPicks()
 
   useEffect(() => {
     if (!viaComposer) return undefined
@@ -192,6 +204,15 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
     if (canSubmit) answer({ value: trimmed })
   }
 
+  // 卡片和下面的输入框之间只留一行指引，不再隔一排按钮；提交在输入框右下角
+  const bridgeText = (): string => {
+    const kind = formField ? req.form?.find((f) => f.name === formField)?.kind : req.options?.length ? 'select' : 'text'
+    if (kind === 'select') return t('q.bridgeSelect')
+    if (kind === 'choice') return t('q.bridgeChoice')
+    if (kind === 'multi') return picks ? t('q.bridgeMultiPicked', { n: picks }) : t('q.bridgeMulti')
+    return t('q.answerBelow')
+  }
+
   const needsApproval = req.purpose === 'approval' || (req.sensitive === true && !req.form?.length)
 
   return (
@@ -216,9 +237,9 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
           {needsApproval ? tt('awaitApproval') : tt('awaitAnswer')}
         </CardStatus>
         <CardTitle className="v3-qtitle" id={titleId}>{title}</CardTitle>
-        {deadline || page.total > 1 || (viaComposer && !formField) ? (
+        {deadline || page.total > 1 || viaComposer ? (
           <CardMeta>
-            {viaComposer && !formField && !collapsed ? (
+            {viaComposer && !collapsed ? (
               <Button size="xs" variant="ghost" isDisabled={busy} onPress={() => answer({ cancelled: true })} data-testid="v3-question-skip">{t('q.skip')}</Button>
             ) : null}
             {deadline ? (
@@ -290,7 +311,10 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
                   key={`${i}:${o}`}
                   className="v3-qoption-row"
                   disabled={busy}
-                  onKeyDown={(event) => { if (repeatedOptionKey(event)) event.preventDefault() }}
+                  onKeyDown={(event) => {
+                    if (repeatedOptionKey(event)) event.preventDefault()
+                    else if (viaComposer) typeIntoComposer(event)
+                  }}
                   onClick={(event) => selectOption(i, event.detail)}
                   data-testid={`v3-question-option-${i}`}
                 >
@@ -329,6 +353,13 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
           {!known ? <div className="v3-qmsg" data-testid="v3-question-unknown">{t('q.input')}</div> : null}
         </div>
       )}
+
+      {viaComposer && !collapsed ? (
+        <p className="v3-qbridge" data-testid="v3-question-answer-below">
+          <Icon name="arrow-down" size={12} />
+          <span>{bridgeText()}</span>
+        </p>
+      ) : null}
 
       {collapsed || optionsOnly || req.form?.length || viaComposer ? null : (
         <CardActions

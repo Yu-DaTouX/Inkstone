@@ -121,7 +121,12 @@ export function useComposerSubmitAdapter(ports: ComposerSubmitPorts): ComposerSu
       const value = portsRef.current.value
       const raw = value.trim()
       const attachments = useStore.getState().attachments
-      if (!raw && attachments.length === 0) return
+      if (!raw && attachments.length === 0) {
+        // 只勾了选项、输入框没写字：照样提交卡片上的勾选
+        const question = composerQuestion()
+        if (question?.form?.length) answerComposerForm(question.id, '')
+        return
+      }
       if (antigravityNoImage && !hasPrivateShellPrefix(value) && attachments.some((attachment) => attachment.kind !== 'file')) return
       if (submittingRef.current) return
       submittingRef.current = true

@@ -38,4 +38,38 @@
     font-size: 0.625rem;
     font-variant-numeric: tabular-nums;
   }
+  /* 回答问题时占发送键的位置：带字的药丸，和发送键同高同色 */
+  .t3-answer {
+    flex-shrink: 0;
+    height: 1.75rem;
+    padding-inline: 0.75rem;
+    border-radius: var(--r-full);
+    corner-shape: round;
+    background: var(--accent);
+    color: var(--on-accent);
+    font: inherit;
+    font-size: var(--t-footnote);
+    font-weight: var(--w-medium);
+    white-space: nowrap;
+    box-shadow: 0 1px var(--ctl-hi);
+    cursor: pointer;
+    transition: background-color var(--dur-quick), opacity var(--dur-quick);
+  }
+  .t3-answer:hover {
+    background: var(--message-action-hover);
+  }
+  .t3-answer:active {
+    box-shadow: 0 1px var(--ctl-press);
+  }
+  .t3-answer:focus-visible {
+    outline: none;
+    box-shadow: var(--ring-focus);
+  }
+  .t3-answer:disabled {
+    background: color-mix(in oklab, var(--fg) 12%, transparent);
+    color: var(--root-fg2);
+    box-shadow: none;
+    opacity: 0.5;
+    cursor: default;
+  }
 }
