@@ -63,6 +63,7 @@ export interface RemoteDeviceSummary {
   watchSessionId?: string
   /** 被控端为这台设备打开了 SSH 完全控制（附加开关，默认关） */
   ssh?: boolean
+  desktop?: boolean
 }
 
 export interface RemoteDeviceRecord extends RemoteDeviceSummary {
@@ -388,6 +389,12 @@ export type RemoteSubagentReview = 'pending' | 'conflict' | 'merged' | 'discarde
 type SessionArgs = { sessionId: string }
 type SubagentArgs = { sessionId: string; runId: string }
 
+export interface RemoteDesktopCall {
+  channel: string
+  tool: string
+  args: Record<string, unknown>
+}
+
 export interface RemoteActionArgs {
   info: Record<string, never>
   status: Record<string, never>
@@ -428,6 +435,7 @@ export interface RemoteActionArgs {
   'device.rename': { name: string }
   'device.revoke': Record<string, never>
   'device.sshKey': { publicKey: string }
+  'desktop.call': RemoteDesktopCall
   'push.vapidKey': Record<string, never>
   'push.subscribe': { subscription: RemoteWebPushSubscription }
   'push.unsubscribe': { endpoint?: string }

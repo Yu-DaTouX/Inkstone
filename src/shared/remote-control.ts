@@ -42,6 +42,7 @@ export interface RemoteComputerConnection {
   relay: { join?: string; direct?: string[]; hostKey: string; clientKey: string }
   token: string
   deviceId: string
+  nickname?: string
   computerName: string
   deviceName: string
   fingerprint?: string
@@ -59,6 +60,9 @@ export interface RemoteComputerSsh {
 /** 设置页和面板看到的一台电脑；不含令牌和钥匙 */
 export interface RemoteComputerView {
   id: string
+  nickname?: string
+  linuxHost?: string
+  desktop?: boolean
   computerName: string
   deviceName: string
   fingerprint?: string

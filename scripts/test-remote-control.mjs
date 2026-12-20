@@ -1,5 +1,6 @@
 import './lib/test-isolate.mjs'
 import { createServer } from 'node:http'
+import assert from 'node:assert/strict'
 import { createServer as createTcpServer } from 'node:net'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, sep } from 'node:path'
@@ -64,6 +65,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
         export { remoteControlAssetPath, remoteControlCsp } from './src/main/remote-control-panel'
         export { createRemoteControlSockets, openNodeTunnelSocket } from './src/main/remote-control-socket'
         export { createRemoteComputers } from './src/main/remote-computers'
+        export { remoteTargets } from './src/main/remote-targets'
+        export { saveRemoteSshTarget, readRemoteSshTargets, removeRemoteSshTarget } from './src/main/remote-control-ssh-targets'
         export { RelayTunnel as NodeRelayTunnel } from './src/shared/remote-tunnel-client'
         export { nodeRelayPrimitives } from './src/main/relay-bridge/crypto'
         export { RemoteAccess } from './src/main/remote-access'
@@ -106,6 +109,15 @@ await runSuite(import.meta.url, async (ok, compile) => {
 
   // 4. 两端互连：被控端监听 127.0.0.2；控制端主进程配对、交公钥、登记 SSH，面板经主进程代开的隧道拉快照、发消息、回答审批
   await withTestDir('inkstone-remote-control-', async (dataDir) => {
+    const registry = join(dataDir, 'registry')
+    const machines = ['a', 'b', 'c'].map(letter => ({
+      computer: 'PC', hostKey: letter.repeat(43), user: 'test', host: '127.0.0.1', port: 22, via: 'direct', hostKeys: []
+    }))
+    await Promise.all(machines.map(machine => S.saveRemoteSshTarget(registry, machine)))
+    const entries = await S.readRemoteSshTargets(registry)
+    ok(new Set(entries.map(entry => entry.alias)).size === 3, '并发刷新同名主机保留各自的 SSH 别名')
+    await Promise.all([S.removeRemoteSshTarget(registry, machines[0].hostKey), S.saveRemoteSshTarget(registry, machines[1])])
+    ok((await S.readRemoteSshTargets(registry)).length === 2, '刷新与移除同时进行不会复活已移除的记录')
     const staticDir = join(dataDir, 'web')
     await mkdir(staticDir, { recursive: true })
     await writeFile(join(staticDir, 'index.html'), '<!doctype html><title>Inkstone</title>', 'utf8')
@@ -114,7 +126,9 @@ await runSuite(import.meta.url, async (ok, compile) => {
     let questions = [{
       id: 'q1', sessionId: 's1', runId: 'r1', method: 'confirm', title: '允许执行 npm test？', message: 'npm test', sensitive: true, deadline: Date.now() + 60_000
     }]
+    const desktop = []
     const handlers = {
+      async desktop(device, args) { desktop.push({ device, args }); return { ok: true, data: { result: 'observed' } } },
       async snapshot() { return { activeSessionId: 's1', sessions: [{ id: 's1', title: '被控端会话', updatedAt: Date.now(), messageCount: 1 }] } },
       async history() { return { ok: true, data: { messages: [{ id: 'm1', role: 'assistant', text: '你好' }] } } },
       async command(cmd) { sent.push(cmd); return { ok: true, data: { accepted: true } } },
@@ -187,6 +201,28 @@ await runSuite(import.meta.url, async (ok, compile) => {
       const refreshed = await computers.refresh(id)
       ok(refreshed?.ssh?.alias?.startsWith('inkstone-') && refreshed.ssh.user === 'tester' && refreshed.ssh.via === 'direct', '连上后自动交了公钥，对方打开 SSH 后刷新登记了直连别名', refreshed)
 
+      await computers.saveComputer(id, '设计电脑')
+      const renamed = await computers.refresh(id)
+      ok(renamed.nickname === '设计电脑' && renamed.ssh.alias === refreshed.ssh.alias, '刷新后备注名保留，SSH 标识不变')
+      await computers.saveComputer('', '云主机', 'my-devbox')
+      await assert.rejects(computers.saveComputer('', '', '-oProxyCommand=bad'))
+      await assert.rejects(computers.saveComputer('', '', 'MY-DEVBOX'))
+      const targets = await S.remoteTargets(computers)
+      ok(targets.some(t => t.alias === 'ssh:my-devbox' && t.nickname === '云主机') && targets.some(t => t.nickname === '设计电脑'), '配对主机和 Linux 别名都可用备注搜索')
+      const reopened = S.createRemoteComputers({ file: join(dataDir, 'control', 'computers.json'), sshDir: join(dataDir, 'control', 'ssh') })
+      const restored = await reopened.list()
+      ok(restored.find(t => t.id === id)?.nickname === '设计电脑' && restored.find(t => t.linuxHost === 'my-devbox')?.nickname === '云主机', '重开后保留本机备注名和 Linux 主机')
+      await computers.remove('ssh:my-devbox')
+      const request = { channel: 'a'.repeat(32), tool: 'Snapshot', args: {} }
+      await assert.rejects(computers.desktop(id, refreshed.ssh.alias, request))
+      ok(await access.setDeviceDesktop(conn.deviceId, true), '已配对设备额外开启桌面协助')
+      await computers.refresh(id)
+      await assert.rejects(computers.desktop(id, 'inkstone-wrong', request))
+      const result = await computers.desktop(id, refreshed.ssh.alias, request)
+      ok(result.result === 'observed' && desktop.length === 1 && desktop[0].device === conn.deviceId, '桌面请求经配对隧道发给该设备，错误别名不能调用')
+      await access.setDeviceDesktop(conn.deviceId, false)
+      await assert.rejects(computers.desktop(id, refreshed.ssh.alias, request))
+      ok(desktop.length === 1, '被控端撤销立即生效，即使控制端仍有旧状态')
       // 面板：preload 注入桌面桥，网页版只看到主进程给的这一台
       activeId = id
       panelConnections = await computers.connections()

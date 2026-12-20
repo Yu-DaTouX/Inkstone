@@ -1,0 +1,38 @@
+import type { RemoteComputers } from './remote-computers'
+import { remoteControlSshDir, remoteSshAgentSummary } from './remote-control-ssh-targets'
+import { pick } from '../shared/ui-lang'
+
+let controller: RemoteComputers | undefined
+export function setRemoteController(computers: RemoteComputers): void {
+  controller = computers
+}
+
+export function remoteController(): RemoteComputers {
+  if (!controller) throw new Error(pick('远程连接尚未就绪', 'Remote connections are not ready'))
+  return controller
+}
+
+export const linuxSshOptions = ['BatchMode=yes', 'StrictHostKeyChecking=yes', 'ForwardAgent=no', 'ForwardX11=no', 'ClearAllForwardings=yes', 'ControlMaster=no', 'ControlPath=none', 'ConnectTimeout=15']
+
+export async function remoteTargets(computers = remoteController()) {
+  const views = await computers.list()
+  return views.flatMap(view => {
+    const alias = view.linuxHost ? `ssh:${view.linuxHost}` : view.ssh?.alias
+    if (!alias || view.state === 'revoked') return []
+    return [{ id: view.id, alias, computer: view.computerName, nickname: view.nickname, desktop: !!view.desktop,
+      linuxHost: view.linuxHost, online: view.state === 'online' }]
+  })
+}
+
+export async function remoteTargetSummary() {
+  const ssh = await remoteSshAgentSummary(remoteControlSshDir())
+  const targets = (await remoteTargets()).map(({ id: _id, online, linuxHost, ...target }) => {
+    if (linuxHost) {
+      const options = linuxSshOptions.map(option => `-o ${option}`).join(' ')
+      return { ...target, via: 'openssh', ready: null, command: `ssh ${options} ${linuxHost} "<command>"` }
+    }
+    const saved = ssh.targets.find(entry => entry.alias === target.alias)
+    return { ...saved, ...target, ready: online && saved?.ready === true }
+  })
+  return { config: ssh.config, targets }
+}

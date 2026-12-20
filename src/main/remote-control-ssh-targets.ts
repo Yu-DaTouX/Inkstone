@@ -136,8 +136,20 @@ export interface RemoteSshTargetInput {
   hostKeys: string[]
 }
 
-/** 登记或更新一台电脑，重写 ssh 配置，返回它的别名 */
-export async function saveRemoteSshTarget(base: string, input: RemoteSshTargetInput): Promise<RemoteSshTargetRecord> {
+// Parallel device refreshes share one target registry and config. Serialize
+// the whole read/modify/write, not just the final rename.
+let writes: Promise<unknown> = Promise.resolve()
+function updateRegistry<T>(work: () => Promise<T>): Promise<T> {
+  const pending = writes.then(work, work)
+  writes = pending.catch(() => undefined)
+  return pending
+}
+
+export function saveRemoteSshTarget(base: string, input: RemoteSshTargetInput): Promise<RemoteSshTargetRecord> {
+  return updateRegistry(() => saveTarget(base, input))
+}
+
+async function saveTarget(base: string, input: RemoteSshTargetInput): Promise<RemoteSshTargetRecord> {
   await mkdir(base, { recursive: true })
   const targets = await readRemoteSshTargets(base)
   const hostId = remoteSshHostId(input.hostKey)
@@ -159,7 +171,7 @@ export async function saveRemoteSshTarget(base: string, input: RemoteSshTargetIn
   if (hostKeys.length) await writeAtomic(knownHostsFile(base, alias), `${hostKeys.map((key) => `${alias} ${key}`).join('\n')}\n`)
   const next = [record, ...targets.filter((item) => item.hostId !== hostId)].slice(0, MAX_TARGETS)
   await writeAtomic(join(base, TARGETS_FILE), JSON.stringify(next, null, 2))
-  await writeRemoteSshConfig(base, next)
+  await writeConfig(base, next)
   return record
 }
 
@@ -186,7 +198,11 @@ export async function remoteSshAgentSummary(base: string | null): Promise<{ conf
 }
 
 /** 删掉一台电脑的登记和它的主机公钥文件，重写配置 */
-export async function removeRemoteSshTarget(base: string, hostKey: string): Promise<string | null> {
+export function removeRemoteSshTarget(base: string, hostKey: string): Promise<string | null> {
+  return updateRegistry(() => removeTarget(base, hostKey))
+}
+
+async function removeTarget(base: string, hostKey: string): Promise<string | null> {
   const hostId = remoteSshHostId(hostKey)
   const targets = await readRemoteSshTargets(base)
   const gone = targets.find((item) => item.hostId === hostId)
@@ -195,18 +211,21 @@ export async function removeRemoteSshTarget(base: string, hostKey: string): Prom
   const next = targets.filter((item) => item.hostId !== hostId)
   await writeAtomic(join(base, TARGETS_FILE), JSON.stringify(next, null, 2))
   await rm(knownHostsFile(base, gone.alias), { force: true }).catch(() => undefined)
-  await writeRemoteSshConfig(base, next)
+  await writeConfig(base, next)
   return gone.alias
 }
 
 /** 启动时：登记过中继电脑才重写一次配置（入口端口都还没开） */
 export async function resetRemoteSshTunnels(base: string): Promise<void> {
   const targets = await readRemoteSshTargets(base)
-  if (targets.some((target) => target.via === 'tunnel')) await writeRemoteSshConfig(base, targets).catch(() => undefined)
+  if (targets.some((target) => target.via === 'tunnel')) await writeRemoteSshConfig(base).catch(() => undefined)
 }
 
-export async function writeRemoteSshConfig(base: string, targets?: readonly RemoteSshTargetRecord[]): Promise<void> {
-  const list = targets ?? (await readRemoteSshTargets(base))
+export function writeRemoteSshConfig(base: string): Promise<void> {
+  return updateRegistry(async () => writeConfig(base, await readRemoteSshTargets(base)))
+}
+
+async function writeConfig(base: string, list: readonly RemoteSshTargetRecord[]): Promise<void> {
   await mkdir(base, { recursive: true })
   await writeAtomic(join(base, REMOTE_SSH_CONFIG), remoteSshConfigText(base, list, remoteSshTunnelPort))
 }

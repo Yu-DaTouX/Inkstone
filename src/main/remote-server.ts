@@ -21,7 +21,7 @@ import {
   type RemotePendingQuestion,
   type RemoteQueueOp
 } from '../shared/remote-protocol'
-import type { RemoteHumanApproval, RemoteImageInput, RemoteSshInfo, RemoteWebPushSubscription } from '../shared/remote-protocol'
+import type { RemoteDesktopCall, RemoteHumanApproval, RemoteImageInput, RemoteSshInfo, RemoteWebPushSubscription } from '../shared/remote-protocol'
 import type { RemoteDeviceStore } from './remote-devices'
 import { isRecord, remoteAction, validSessionId, type ActionContext } from './remote-actions'
 import { WATCH_EVENT_BUFFER, WATCH_HISTORY_LIMIT, WATCH_MAX_VIEWERS, watchMessage, watchSessionState, type WatchEventChannel } from '../shared/session-watch'
@@ -55,6 +55,8 @@ export interface RemoteArtifactFile {
 }
 
 export interface RemoteServerHandlers {
+  desktop?(deviceId: string, request: RemoteDesktopCall): Promise<RemoteOperationResult>
+  stopDesktop?(deviceId?: string): void
   snapshot(): Promise<unknown>
   history(sessionId: string, limit: number, before?: string, sequence?: () => number): Promise<RemoteOperationResult>
   models?(sessionId: string): Promise<RemoteOperationResult>
@@ -865,6 +867,10 @@ export class RemoteServer {
     const spec = remoteAction(name)
     if (!spec) return writeError(res, 404, pick('远程操作不存在', 'Unknown remote action'), 'unknown_action')
     if (spec.paired && (!caller.device || !this.options.devices)) return writeError(res, 403, pick('这个操作需要配对的手机', 'This action requires a paired phone'), 'paired_user_required')
+    if (name === 'desktop.call' && (!this.options.relayToken || !caller.device?.tunnelClientId ||
+      relayHeaderSource(req) !== `relay:${caller.device.tunnelClientId}` || !caller.device.ssh || !caller.device.desktop)) {
+      return writeError(res, 403, 'Desktop assistance not granted for this connection')
+    }
     const args = spec.parse(await this.readJson(req, spec.maxBytes ?? MAX_BODY_BYTES))
     if (typeof args === 'string') return writeError(res, 400, args)
     const ctx: ActionContext = {
@@ -886,12 +892,16 @@ export class RemoteServer {
         if (!saved.ok) return saved.error === 'invalid_key'
           ? { ok: false, status: 400, error: pick('SSH 公钥无效', 'Invalid SSH public key') }
           : { ok: false, status: 404, error: pick('设备已撤销', 'Device revoked') }
-        if (saved.changed) this.options.devicesChanged?.()
+        if (saved.changed) {
+          this.options.handlers.stopDesktop?.(device.id)
+          this.options.devicesChanged?.()
+        }
         return { ok: true, data: { changed: saved.changed } }
       },
       revokeSelf: async () => {
         const device = caller.device
         if (!device || !this.options.devices || !(await this.options.devices.revoke(device.id))) return { ok: false, status: 404, error: pick('设备已撤销', 'Device revoked') }
+        this.options.handlers.stopDesktop?.(device.id)
         setImmediate(() => {
           this.disconnectDevice(device.id)
           if (device.tunnelClientId) void Promise.resolve(this.options.relayClientRevoked?.(device.tunnelClientId)).catch(() => undefined)

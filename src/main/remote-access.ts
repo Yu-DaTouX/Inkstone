@@ -325,6 +325,7 @@ export class RemoteAccess {
   }
 
   async relayRevoke(id: string): Promise<boolean> {
+    this.serverHandlers.stopDesktop?.()
     return this.relay.revoke(id)
   }
 
@@ -433,6 +434,7 @@ export class RemoteAccess {
   async stop(): Promise<void> {
     this.stopped = true
     await this.applying.catch(() => undefined)
+    this.serverHandlers.stopDesktop?.()
     this.outgoing.dispose()
     this.relay.stop()
     this.direct.dispose()
@@ -473,6 +475,7 @@ export class RemoteAccess {
     if (revoked) {
       // 写过 SSH 授权的设备：吊销时一并清理（需要时再弹一次管理员确认）
       void this.sshSetup.disable({ deviceId })
+      this.serverHandlers.stopDesktop?.(deviceId)
       this.server?.disconnectDevice(deviceId)
       this.relayServer?.disconnectDevice(deviceId)
       void this.webPush.unsubscribe(deviceId).catch(() => undefined)
@@ -489,6 +492,7 @@ export class RemoteAccess {
     const changed = await this.devices.setSsh(deviceId, on)
     if (!changed) return false
     if (!on) {
+      this.serverHandlers.stopDesktop?.(deviceId)
       const tunnelClientId = (await this.devices.list()).find((device) => device.id === deviceId)?.tunnelClientId
       if (tunnelClientId) this.relay.closeSshStreams(tunnelClientId)
     }
@@ -505,6 +509,14 @@ export class RemoteAccess {
     const device = (await this.devices.list()).find((item) => item.tunnelClientId === clientId)
     if (!device || !device.ssh || device.revokedAt !== null || device.kind === 'viewer' || !device.sshPublicKey) return null
     return (await this.serverHandlers.sshInfo?.())?.port ?? null
+  }
+
+  async setDeviceDesktop(deviceId: string, on: boolean): Promise<boolean> {
+    if (on && !this.serverHandlers.desktop) return false
+    const saved = await this.devices.setDesktop(deviceId, on)
+    if (!on) this.serverHandlers.stopDesktop?.(deviceId)
+    if (saved) this.log(on ? 'Desktop assistance enabled for a paired device' : 'Desktop assistance revoked')
+    return saved
   }
 
   /** 按开关现在的状态配置或清理；失败后设置页的「重试」也走这里 */
@@ -543,6 +555,7 @@ export class RemoteAccess {
   }
 
   async resetIdentity(): Promise<{ revokedDevices: number; hostFingerprint: string }> {
+    this.serverHandlers.stopDesktop?.()
     let revokedDevices = 0
     for (const device of await this.devices.list()) {
       if (device.revokedAt !== null) continue

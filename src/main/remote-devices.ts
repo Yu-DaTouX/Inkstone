@@ -278,7 +278,7 @@ export class RemoteDeviceStore {
       const device = devices.find((item) => item.id === id && item.revokedAt === null)
       if (!device) return false
       const now = this.now()
-      const next = devices.map((item) => (item.id === id ? { ...item, revokedAt: now, ssh: false } : item))
+      const next = devices.map((item) => (item.id === id ? { ...item, revokedAt: now, ssh: false, desktop: false } : item))
       await this.save(next)
       this.devices = next
       return true
@@ -307,7 +307,7 @@ export class RemoteDeviceStore {
       const device = devices.find((item) => item.id === id && item.revokedAt === null && item.kind !== 'viewer')
       if (!device) return { ok: false, error: 'not_found' }
       if (device.sshPublicKey === key) return { ok: true, changed: false }
-      const next = devices.map((item) => (item.id === id ? { ...item, sshPublicKey: key, ssh: false } : item))
+      const next = devices.map((item) => (item.id === id ? { ...item, sshPublicKey: key, ssh: false, desktop: false } : item))
       await this.save(next)
       this.devices = next
       return { ok: true, changed: true }
@@ -320,7 +320,19 @@ export class RemoteDeviceStore {
       const devices = await this.load()
       const device = devices.find((item) => item.id === id && item.revokedAt === null)
       if (!device || (on && !device.sshPublicKey)) return false
-      const next = devices.map((item) => (item.id === id ? { ...item, ssh: on } : item))
+      const next = devices.map((item) => (item.id === id ? { ...item, ssh: on, desktop: on && item.desktop === true } : item))
+      await this.save(next)
+      this.devices = next
+      return true
+    })
+  }
+
+  async setDesktop(id: string, on: boolean): Promise<boolean> {
+    return this.enqueue(async () => {
+      const devices = await this.load()
+      const device = devices.find(item => item.id === id && item.revokedAt === null && item.kind !== 'viewer')
+      if (!device || (on && (!device.ssh || !device.sshPublicKey || !device.tunnelClientId))) return false
+      const next = devices.map(item => item.id === id ? { ...item, desktop: on } : item)
       await this.save(next)
       this.devices = next
       return true
@@ -341,12 +353,12 @@ export class RemoteDeviceStore {
 }
 
 function normalizeSsh(device: StoredDevice): StoredDevice {
-  const { sshPublicKey, ssh, ...rest } = device
+  const { sshPublicKey, ssh, desktop, ...rest } = device
   const key = sshPublicKey === undefined ? null : parseSshEd25519PublicKey(sshPublicKey)
-  return key ? { ...rest, sshPublicKey: key, ssh: ssh === true && rest.revokedAt === null } : rest
+  return key ? { ...rest, sshPublicKey: key, ssh: ssh === true && rest.revokedAt === null, ...(desktop === true && ssh === true && rest.tunnelClientId && rest.revokedAt === null ? { desktop: true } : {}) } : rest
 }
 
 function summaryOf(device: StoredDevice): RemoteDeviceSummary {
   if (device.kind === 'viewer') return { id: device.id, name: device.name, kind: 'viewer', createdAt: device.createdAt, lastSeenAt: device.lastSeenAt, ...(device.watchSessionId ? { watchSessionId: device.watchSessionId } : {}) }
-  return { id: device.id, name: device.name, kind: 'phone', createdAt: device.createdAt, lastSeenAt: device.lastSeenAt, ...(device.tunnelClientId ? { tunnelClientId: device.tunnelClientId } : {}), ...(device.ssh ? { ssh: true } : {}) }
+  return { id: device.id, name: device.name, kind: 'phone', createdAt: device.createdAt, lastSeenAt: device.lastSeenAt, ...(device.tunnelClientId ? { tunnelClientId: device.tunnelClientId } : {}), ...(device.ssh ? { ssh: true } : {}), ...(device.ssh && device.desktop ? { desktop: true } : {}) }
 }

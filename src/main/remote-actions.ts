@@ -336,6 +336,16 @@ export const REMOTE_ACTIONS: { [A in RemoteAction]: ActionSpec<A> } = {
     parse: (body) => typeof body.wav === 'string' && body.wav ? { wav: body.wav } : pick('录音为空', 'Recording is empty'),
     run: (ctx, args) => ctx.handlers.transcribe?.(new Uint8Array(Buffer.from(args.wav, 'base64'))) ?? unsupported()
   },
+  'desktop.call': {
+    paired: true,
+    maxBytes: 16_384,
+    idempotency: { required: true, fingerprint: args => fingerprintOf(args) },
+    parse: body => typeof body.channel === 'string' && /^[a-f0-9]{32}$/.test(body.channel) &&
+      typeof body.tool === 'string' && /^[A-Za-z]{1,32}$/.test(body.tool) && isRecord(body.args)
+      ? { channel: body.channel, tool: body.tool, args: body.args } : 'Invalid desktop request',
+    run: (ctx, args) => ctx.device?.desktop && ctx.device.ssh && ctx.device.kind !== 'viewer' && ctx.handlers.desktop
+      ? ctx.handlers.desktop(ctx.device.id, args) : { ok: false, status: 403, error: 'Desktop assistance not granted' }
+  },
   'device.rename': {
     paired: true,
     parse: (body) => validText(body.name, 60) ? { name: body.name } : pick('设备名称需要 1–60 个字符', 'Device name must be 1–60 characters'),
