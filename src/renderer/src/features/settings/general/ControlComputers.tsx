@@ -128,10 +128,12 @@ export function ControlComputers(): ReactElement {
           </div>
         )}
       />
-      {error ? <SettingsAlert tone="error"><span className="whitespace-pre-wrap">{error}</span></SettingsAlert> : null}
-      {notice ? <SettingsAlert tone="success">{notice}</SettingsAlert> : null}
+      {error ? <div className="px-4 py-3"><SettingsAlert tone="error"><span className="whitespace-pre-wrap">{error}</span></SettingsAlert></div> : null}
+      {notice ? <div className="px-4 py-3"><SettingsAlert tone="success">{notice}</SettingsAlert></div> : null}
       {computers.length === 0 ? (
-        <SettingsEmpty testId="v3-devices-control-empty">{t('devices.controlEmpty')}</SettingsEmpty>
+        <div className="px-4 py-3">
+          <SettingsEmpty testId="v3-devices-control-empty">{t('devices.controlEmpty')}</SettingsEmpty>
+        </div>
       ) : computers.map((computer) => (
         <SettingsLine
           key={computer.id}
