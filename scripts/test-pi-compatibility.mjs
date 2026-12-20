@@ -139,7 +139,8 @@ async function runBundledRuntimeTests() {
   const extArgs = agent.match(/args: skipLaunch \? skipLaunch\.args : agentOwnedPiArgs\(\[([\s\S]*?)\], nativeTools\)/)?.[1] ?? ''
   const ordered = [...extArgs.matchAll(/this\.(\w+Extension|providerExtensions)\s*(?:\?|\.flatMap)/g)]
     .flatMap(([, key]) => key === 'providerExtensions' ? providers : desktop[key] ? [desktop[key]] : [])
-  const alternates = ['readonly-tools.js', 'side-question.js', 'subagent-guide.js']
+  // system-proxy.js 由 protocol.ts 在启动随包 pi 时单独追加（需 IPC 通道），不在 agent.ts 的参数里
+  const alternates = ['readonly-tools.js', 'side-question.js', 'subagent-guide.js', 'system-proxy.js']
   const entrypoints = []
   for (const name of await readdir(extensionDir)) {
     if (name.endsWith('.js') && /^export default /m.test(await readFile(join(extensionDir, name), 'utf8'))) entrypoints.push(name)
@@ -158,7 +159,7 @@ async function runBundledRuntimeTests() {
   const registry = join(root, 'registry.json')
   const probe = join(root, 'registry.mjs')
   await writeFile(probe, `import { writeFileSync } from 'node:fs'\nexport default (pi) => pi.on('session_start', (_event, ctx) => writeFileSync(${JSON.stringify(registry)}, JSON.stringify(ctx.modelRegistry.getAll())))\n`)
-  const groups = [[...ordered, probe], ['subagent-guide.js'], ['readonly-tools.js'], ['side-question.js'], ['shell-fallback.js']]
+  const groups = [[...ordered, probe], ['subagent-guide.js'], ['readonly-tools.js'], ['side-question.js'], ['shell-fallback.js'], ['system-proxy.js']]
   for (const [index, group] of groups.entries()) {
     const piDir = join(root, `pi-${index}`)
     const yanDir = join(root, `yan-${index}`)
