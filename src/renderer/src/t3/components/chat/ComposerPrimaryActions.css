@@ -61,6 +61,8 @@
     display: inline-flex;
   }
   .t3-primary-stack {
+    --t3-split-dur: calc(var(--dur-slow) * 1.2);
+    --t3-split-gap: calc(100% + var(--s-6));
     position: relative;
     display: inline-flex;
   }
@@ -68,17 +70,148 @@
     position: absolute;
     left: 0;
     bottom: calc(100% + var(--s-6));
-    animation: t3-stop-lift var(--dur-quick) var(--ease) both;
+    animation:
+      t3-split-stop var(--t3-split-dur) both,
+      t3-split-bare var(--t3-split-dur) step-end backwards;
   }
-  @keyframes t3-stop-lift {
-    from {
-      translate: 0 calc(100% + var(--s-6));
+  .t3-primary-stack > .t3-send-slot {
+    animation:
+      t3-split-send var(--t3-split-dur) both,
+      t3-split-reveal var(--t3-split-dur) linear both;
+  }
+  .t3-split__defs {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+  }
+  .t3-split {
+    position: absolute;
+    inset: calc(-100% - var(--s-6)) 0 0;
+    pointer-events: none;
+    animation: t3-split-fade var(--t3-split-dur) step-end both;
+  }
+  .t3-split__cell {
+    position: absolute;
+    left: 0;
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: var(--r-full);
+    corner-shape: round;
+  }
+  .t3-split__cell--stop {
+    top: 0;
+    background: var(--fail);
+    animation: t3-split-stop var(--t3-split-dur) both;
+  }
+  .t3-split__cell--send {
+    bottom: 0;
+    animation:
+      t3-split-send var(--t3-split-dur) both,
+      t3-split-tint var(--t3-split-dur) linear both;
+  }
+  /* 母细胞先被拉长，颈部收细，上半带着停止键离开，回弹定位 */
+  @keyframes t3-split-stop {
+    0% {
+      animation-timing-function: var(--ease);
+      translate: 0 var(--t3-split-gap);
+      scale: 1;
+    }
+    14% {
+      animation-timing-function: var(--ease-inout);
+      translate: 0 calc(var(--t3-split-gap) * 0.9);
+      scale: 1.04 0.96;
+    }
+    62% {
+      animation-timing-function: var(--ease);
+      translate: 0 calc(var(--t3-split-gap) * 0.18);
+      scale: 0.92 1.08;
+    }
+    82% {
+      animation-timing-function: var(--ease-inout);
+      translate: 0 calc(var(--t3-split-gap) * -0.06);
+      scale: 1.04 0.96;
+    }
+    100% {
+      translate: 0 0;
+      scale: 1;
+    }
+  }
+  @keyframes t3-split-send {
+    0% {
+      animation-timing-function: var(--ease);
+      translate: 0 0;
+      scale: 1;
+    }
+    14% {
+      animation-timing-function: var(--ease-inout);
+      translate: 0 4%;
+      scale: 1.04 0.96;
+    }
+    62% {
+      animation-timing-function: var(--ease);
+      translate: 0 -4%;
+      scale: 0.92 1.08;
+    }
+    82% {
+      animation-timing-function: var(--ease-inout);
+      translate: 0 2%;
+      scale: 1.04 0.96;
+    }
+    100% {
+      translate: 0 0;
+      scale: 1;
+    }
+  }
+  /* 下半先保留母细胞的颜色，分开后才变成发送色 */
+  @keyframes t3-split-tint {
+    0%,
+    55% {
+      background: var(--fail);
+    }
+    90%,
+    100% {
+      background: var(--accent);
+    }
+  }
+  @keyframes t3-split-reveal {
+    0%,
+    70% {
       opacity: 0;
+    }
+    100% {
+      opacity: 1;
+    }
+  }
+  /* 滤镜把透明度收成不透明，整层压到 90% 才和停止键的底色一致；动画期间停止键只留图标，结束时一帧换回真底色 */
+  @keyframes t3-split-fade {
+    0% {
+      opacity: 0.9;
+    }
+    100% {
+      opacity: 0;
+      visibility: hidden;
+    }
+  }
+  @keyframes t3-split-bare {
+    0% {
+      background-color: transparent;
+      box-shadow: none;
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .t3-stop--lifted {
+    .t3-split {
+      display: none;
+    }
+    .t3-stop--lifted,
+    .t3-primary-stack > .t3-send-slot {
       animation: none;
     }
+  }
+  :root[data-reduce-motion='true'] .t3-split {
+    display: none;
+  }
+  :root[data-reduce-motion='true'] :is(.t3-stop--lifted, .t3-primary-stack > .t3-send-slot) {
+    animation: none;
   }
 }
