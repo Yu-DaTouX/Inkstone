@@ -2,6 +2,8 @@
 import { useEffect, useState, type ButtonHTMLAttributes, type ReactElement, type ReactNode } from 'react'
 import { Check, ChevronRight, Copy, X } from '@icons'
 import { BRAND_FRAME, BRAND_PROMPT, BRAND_VIEW_BOX } from '@shared/brand-geometry'
+import { pixelGrid, type PixelVariant } from '@shared/pixel-animations'
+import { installPixelSnap } from '@shared/pixel-snap'
 
 type BtnVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
 type BtnSize = 'md' | 'sm' | 'xs'
@@ -64,11 +66,12 @@ export function Chevron({ expanded }: { expanded?: boolean }): ReactElement {
   )
 }
 
-export function TermSpinner(): ReactElement {
+export function TermSpinner({ variant = 'orbit' }: { variant?: PixelVariant }): ReactElement {
+  installPixelSnap()
   return (
-    <span aria-hidden="true" className="ui-term-spinner" data-variant="orbit">
-      {Array.from({ length: 9 }, (_, i) => (
-        <span key={i} className="ui-term-spinner__pixel" />
+    <span aria-hidden="true" className="ui-term-spinner" data-variant={variant} data-grid={pixelGrid(variant).size}>
+      {pixelGrid(variant).cells.map((cell, i) => (
+        <span key={i} className="ui-term-spinner__pixel" data-px={cell.state} style={cell.animation ? { animation: cell.animation } : undefined} />
       ))}
     </span>
   )

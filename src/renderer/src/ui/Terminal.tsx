@@ -1,5 +1,7 @@
 import type { CSSProperties, HTMLAttributes, ReactNode } from 'react'
 import { cx } from './cx'
+import { pixelGrid, type PixelVariant } from '../../../shared/pixel-animations'
+import { installPixelSnap } from '../../../shared/pixel-snap'
 
 export type AsciiGlyph = '·' | '─' | '┄' | '═' | '-' | '~'
 export type AsciiTone = 'dim' | 'ink'
@@ -7,7 +9,6 @@ export type AsciiTone = 'dim' | 'ink'
 const RULE_LENGTH = 240
 const SPARK_LEVELS = ' ▁▂▃▄▅▆▇█'
 const SPINNER_FRAMES = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
-const ORBIT_PHASES = [0, 1, 2, 7, null, 3, 6, 5, 4] as const
 
 export interface AsciiRuleProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
   glyph?: AsciiGlyph
@@ -70,15 +71,16 @@ export function AsciiSpark({ values, max, tone = 'ink', label, markPeak = true, 
 
 export interface TermSpinnerProps extends Omit<HTMLAttributes<HTMLSpanElement>, 'children'> {
   label?: string
-  variant?: 'orbit'
+  variant?: PixelVariant
 }
 
 export function TermSpinner({ label, className, variant, ...rest }: TermSpinnerProps) {
+  if (variant) installPixelSnap()
   return (
-    <span {...rest} role={label ? 'status' : undefined} aria-label={label} aria-hidden={label ? undefined : true} className={cx('ui-term-spinner', className)} data-variant={variant}>
-      {variant === 'orbit' ? (
-        ORBIT_PHASES.map((phase, index) => (
-          <span key={index} className="ui-term-spinner__pixel" style={phase === null ? undefined : { '--orbit-phase': phase } as CSSProperties} />
+    <span {...rest} role={label ? 'status' : undefined} aria-label={label} aria-hidden={label ? undefined : true} className={cx('ui-term-spinner', className)} data-variant={variant} data-grid={variant ? pixelGrid(variant).size : undefined}>
+      {variant ? (
+        pixelGrid(variant).cells.map((cell, index) => (
+          <span key={index} className="ui-term-spinner__pixel" data-px={cell.state} style={cell.animation ? { animation: cell.animation } : undefined} />
         ))
       ) : (
         <span className="ui-term-spinner__strip">

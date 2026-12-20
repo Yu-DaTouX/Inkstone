@@ -17,7 +17,7 @@ export function liveToolGlowId(tools: readonly UIToolCall[]): string | null {
   return active.at(-1)?.id ?? null
 }
 
-type ToolCategory =
+export type ToolCategory =
   | 'read'
   | 'edit'
   | 'create'

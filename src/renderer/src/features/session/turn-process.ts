@@ -529,7 +529,7 @@ export function estimateCallLines(call: Pick<UIToolCall, 'args' | 'details'>): {
   return content === null ? null : { added: textLines(content).length, removed: 0 }
 }
 
-function isCodeTool(call: Pick<UIToolCall, 'name'>): boolean {
+export function isCodeTool(call: Pick<UIToolCall, 'name'>): boolean {
   return /(^|__|\.)codemode$/i.test(call.name)
 }
 

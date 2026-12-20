@@ -5,7 +5,9 @@ import type { TurnSegment } from '../../../../shared/turns'
 import { Markdown } from './Markdown'
 import { ToolSteps, ToolTallyScope } from './ToolSteps'
 import { ThinkingLine } from './Thinking'
-import { AnimatedHeight, Button, Collapsible, CollapsibleHeader, DiffStat, Expand, TermSpinner } from '../../ui'
+import { AnimatedHeight, Button, Collapsible, CollapsibleHeader, DiffStat, Expand, ShimmerText, TermSpinner } from '../../ui'
+import { activityKey, liveActivity, useHeldActivity, useStatusCopy, type LiveActivity } from './live-activity'
+import { GROUP_ANIMATION } from '../../../../shared/pixel-animations'
 import { CirclePause } from '../../ui/icons'
 import { formatDuration } from '../../../../shared/duration'
 import { useSessionText } from './text'
@@ -275,6 +277,8 @@ function ProcessGroup({ segments, groupKey, live, openByDefault, alertFailures, 
   const reveal = target && segments.some((segment) => segment.tools.some((call) => call.id === target.callId)) ? target : null
   const [manual, setManual] = useToolExpansion(key, reveal)
   const summary = useMemo(() => processSummary(segments), [segments])
+  const activity = useHeldActivity(live ? liveActivity({ calls: segments.flatMap((segment) => segment.tools), thinking: segments.some((segment) => segment.thinkingLive) }) : null)
+  const copy = useStatusCopy(activity?.group ?? null, activity?.vars, activityKey(activity))
   const headless = (!summary.thinking && !summary.actions) || (summary.actions > 0 && segments.every((segment) => segment.tools.every(isWebTool)))
   const open = headless || (manual ?? (view === 'thinking' || (openByDefault && !live)))
   const stage = !open && live && manual !== false
@@ -324,12 +328,14 @@ function ProcessGroup({ segments, groupKey, live, openByDefault, alertFailures, 
           size="compact"
           chevron="end"
           aria-controls={panelId}
-          icon={live ? <LiveProcessIcon /> : undefined}
+          icon={live ? <LiveProcessIcon activity={activity} /> : undefined}
           actions={open ? undefined : <ToolImagePreviews calls={segments.flatMap((segment) => segment.tools)} />}
           data-testid="v3-process-toggle"
         >
           <span className="v3-process-line" data-testid="v3-process-line">
-            <span className="v3-process-count" data-kind={summary.actions ? 'actions' : 'thinking'}>{groupLabel(summary, tt)}</span>
+            <span className="v3-process-count" data-kind={summary.actions ? 'actions' : 'thinking'} data-activity={activity?.kind}>
+              {copy ? <ShimmerText active>{copy.text}</ShimmerText> : groupLabel(summary, tt)}
+            </span>
             {lines ? <DiffStat className="v3-process-diff" added={lines.added} removed={lines.removed} /> : null}
             {live ? <LiveElapsed /> : null}
             {summary.failed && showFailures && !live ? <span className={alertFailures ? 'v3-steps-stats err' : 'v3-steps-stats'} data-kind="failed" data-testid="v3-process-failed">{t('tool.wsFailed', { n: summary.failed })}</span> : null}
@@ -422,9 +428,9 @@ function totalLines(list: readonly ProcessFileChange[]): { added: number; remove
   return added + removed > 0 ? { added, removed } : null
 }
 
-function LiveProcessIcon(): JSX.Element {
+function LiveProcessIcon({ activity }: { activity: LiveActivity | null }): JSX.Element {
   const line = useWorkingLine()
-  return line?.kind === 'waiting' ? <CirclePause size={13} className="v3-process-wait" /> : <TermSpinner variant="orbit" />
+  return line?.kind === 'waiting' ? <CirclePause size={13} className="v3-process-wait" /> : <TermSpinner variant={activity ? GROUP_ANIMATION[activity.group] : 'orbit'} />
 }
 
 function LiveElapsed(): JSX.Element | null {

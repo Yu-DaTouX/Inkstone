@@ -6,6 +6,7 @@ import { isStopRequested, stopIntent, subscribeStopIntent } from './stop-intent'
 import { trackThinking, turnOutputTokens, workingLine, type ThinkingClock, type WorkingLine } from './working-line-model'
 import { useTurnScope } from './turn-scope'
 import { useRunNow } from './run-clock'
+import { liveActivity, useHeldActivity, type LiveActivity } from './live-activity'
 
 const ASKING_METHODS = new Set(['select', 'confirm', 'input', 'editor'])
 const NO_MESSAGES: readonly UIMessage[] = []
@@ -69,6 +70,28 @@ export function useWorkingLine(): WorkingLine | null {
     tokens: turnOutputTokens(messages, userId),
     quiet: messages.slice(lastUser + 1).some((message) => message.role === 'assistant' && message.toolCalls?.some((call) => call.status === 'running' || call.status === 'pending')) || !!assistant?.thinkingLive && !!assistant.thinking?.trim()
   })
+}
+
+export function useTurnActivity(): LiveActivity | null {
+  const scope = useTurnScope()
+  const ownSession = useStore((s) => (scope ? null : s.session))
+  const ownMessages = useStore((s) => (scope ? NO_MESSAGES : s.messages))
+  const session = scope ? scope.session : ownSession
+  const messages = scope ? scope.messages : ownMessages
+  const running = !!session?.isAgentRunning || !!session?.isStreaming
+  let next: LiveActivity | null = null
+  if (running) {
+    let lastUser = messages.length - 1
+    while (lastUser >= 0 && messages[lastUser].role !== 'user') lastUser -= 1
+    const turn = messages.slice(lastUser + 1).filter((message) => message.role === 'assistant')
+    const assistant = turn.at(-1)
+    next = liveActivity({
+      calls: turn.flatMap((message) => message.toolCalls ?? []),
+      thinking: !!assistant?.thinkingLive,
+      replying: !!session?.isStreaming && !!assistant?.text?.trim()
+    })
+  }
+  return useHeldActivity(next)
 }
 
 export function useRunProgress(): RunProgress | null {

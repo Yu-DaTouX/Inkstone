@@ -6,6 +6,9 @@ import { MarkdownView } from './MarkdownView'
 import { BrandIcon } from './Icons'
 import { assistantRows, modelLabel } from './message-turns'
 import { Btn, CardStatus, Chevron, CopyButton, Shimmer, TermSpinner, formatClock, formatDuration } from './DesktopUi'
+import { CATEGORY_GROUP, callCopyVars, specialGroup, type LiveActivityKind } from '@shared/live-activity'
+import { GROUP_ANIMATION } from '@shared/pixel-animations'
+import { copyUsesClock, renderCopy, rotateCopy, STATUS_COPY_ROTATE_MS, type RotationState, type StatusCopyGroup, type StatusCopyVars } from '@shared/status-copy'
 import { earlierRange, laterRange, windowOf, windowRange, type MessageWindow } from './message-window'
 
 function RemoteImageThumb({
@@ -154,6 +157,81 @@ function processSummary(calls: readonly HistoryToolCall[], thinking: boolean): s
   return parts.join('、')
 }
 
+interface LiveActivity {
+  kind: LiveActivityKind
+  group: StatusCopyGroup
+  vars: StatusCopyVars
+}
+
+function liveActivity(msg: HistoryMessage): LiveActivity | null {
+  const calls = msg.toolCalls ?? []
+  const call = [...calls].reverse().find((item) => callState(item) === 'running')
+  if (call) {
+    const vars = callCopyVars(call.name, call.args)
+    const special = specialGroup(call.name, call.args)
+    if (special?.startsWith('mem')) return { kind: 'memory', group: special, vars }
+    if (call.status === 'pending') return { kind: 'tool', group: 'pending', vars: {} }
+    if (special) return { kind: 'tool', group: special, vars }
+    const group = call.name.toLowerCase() === 'codemode' ? 'code' : CATEGORY_GROUP[categoryOf(call.name)] ?? 'other'
+    return { kind: 'tool', group, vars }
+  }
+  if (msg.thinking?.trim() && !calls.length && !msg.text?.trim()) return { kind: 'think', group: 'think', vars: {} }
+  return null
+}
+
+function activityKey(activity: LiveActivity | null): string {
+  if (!activity) return ''
+  return activity.group === 'other' || activity.group === 'mcp' ? `${activity.group}:${activity.vars.server ?? ''}:${activity.vars.tool ?? ''}` : activity.group
+}
+
+// 与桌面端同一停留时长：阶段快速来回切换时每个提示至少停留 650ms，避免闪烁
+function useHeldActivity(next: LiveActivity | null): LiveActivity | null {
+  const [shown, setShown] = useState(next)
+  const since = useRef(Date.now())
+  const key = activityKey(next)
+  const shownKey = activityKey(shown)
+  useEffect(() => {
+    if (key === shownKey) return undefined
+    const wait = shown ? Math.max(0, since.current + 650 - Date.now()) : 0
+    const timer = window.setTimeout(() => {
+      since.current = Date.now()
+      setShown(next)
+    }, wait)
+    return () => window.clearTimeout(timer)
+  }, [key, shownKey])
+  return shown && key === shownKey ? next : shown
+}
+
+// 同一状态每 3 秒换一条文案（最近 3 条不重复），与桌面端共用文案库与抽取规则
+function useStatusCopy(group: StatusCopyGroup | null, vars: StatusCopyVars, key: string | null = group): string | null {
+  'use no memo'
+  const ref = useRef<RotationState | null>(null)
+  const [, setTick] = useState(0)
+  const now = Date.now()
+  const prior = ref.current?.key === key ? ref.current : null
+  const elapsed = prior ? now - prior.since : 0
+  const all = { ...vars, seconds: elapsed >= 5000 ? Math.floor(elapsed / 1000) : undefined }
+  const state = group && key ? rotateCopy(ref.current, { key, group, vars: all, now }) : null
+  ref.current = state
+  const wait = state && group ? (copyUsesClock(group, state.index) ? 1000 - (now % 1000) : state.at + STATUS_COPY_ROTATE_MS - now) : null
+  useEffect(() => {
+    if (wait === null) return undefined
+    const timer = window.setTimeout(() => setTick((n) => n + 1), Math.max(0, wait))
+    return () => window.clearTimeout(timer)
+  })
+  return group && state ? renderCopy(group, state.index, 'zh', all) : null
+}
+
+function PendingReply({ plain = false }: { plain?: boolean }): ReactElement {
+  const text = useStatusCopy('awaitReply', {})
+  return (
+    <div className={plain ? 'rw-pending' : 'v3-process-head rw-pending'} role="status" aria-label={renderCopy('awaitReply', 0, 'zh')}>
+      <TermSpinner variant="await" />
+      <span className={plain ? undefined : 'v3-process-count'} aria-hidden="true"><Shimmer active>{text ?? ''}</Shimmer></span>
+    </div>
+  )
+}
+
 function useNow(active: boolean): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -289,18 +367,22 @@ function TurnProcess({
   const starts = calls.map((c) => c.startedAt).filter((v): v is number => typeof v === 'number')
   const now = useNow(live && starts.length > 0)
   const elapsed = live && starts.length ? formatDuration(now - Math.min(...starts)) : null
+  const activity = useHeldActivity(live ? liveActivity(msg) : null)
+  const copy = useStatusCopy(activity?.group ?? null, activity?.vars ?? {}, activity ? activityKey(activity) : null)
   return (
     <div className="ui-collapsible v3-process" data-live={live || undefined} data-expanded={open || undefined} data-testid="remote-process">
       <div className="ui-collapsible__head v3-process-head" data-tone="muted" data-size="compact">
         <button type="button" className="ui-collapsible__trigger" aria-expanded={open} onClick={() => setToggled(!open)}>
           {live ? (
             <span className="ui-collapsible__icon" aria-hidden="true">
-              <TermSpinner />
+              <TermSpinner variant={activity ? GROUP_ANIMATION[activity.group] : 'orbit'} />
             </span>
           ) : null}
           <span className="ui-collapsible__label">
             <span className="v3-process-line">
-              <span className="v3-process-count" data-kind="actions">{processSummary(calls, !!msg.thinking?.trim()) || `${calls.length} 次操作`}</span>
+              <span className="v3-process-count" data-kind="actions" data-activity={activity?.kind}>
+                {copy ? <Shimmer active>{copy}</Shimmer> : processSummary(calls, !!msg.thinking?.trim()) || `${calls.length} 次操作`}
+              </span>
               {failed ? <span className="v3-steps-stats" data-kind="failed">{failed} 个失败</span> : null}
               {elapsed ? <span className="v3-process-count ui-num" data-kind="elapsed" aria-hidden="true">{elapsed}</span> : null}
             </span>
@@ -461,7 +543,7 @@ function AssistantMessage({
           {msg.toolCalls?.length ? prose : null}
           {process}
           {!msg.toolCalls?.length ? prose : null}
-          {live && !prose && !process && !error && <div className="rw-pending" role="status"><TermSpinner />正在作答…</div>}
+          {live && !prose && !process && !error && <PendingReply plain />}
         </div>
         {error ? (
           <div className="ui-card ui-card--pad-md" data-tone="fail" role="alert">
@@ -680,10 +762,7 @@ export function MessageList({
           {!trimmedEnd && running && liveIndex < 0 ? (
             <article className="v3-msg assistant streaming" data-tail="">
               <div className="v3-assistant-body">
-                <div className="v3-process-head rw-pending" role="status">
-                  <TermSpinner />
-                  <span className="v3-process-count">正在作答…</span>
-                </div>
+                <PendingReply />
               </div>
             </article>
           ) : null}
