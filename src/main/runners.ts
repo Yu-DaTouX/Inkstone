@@ -8,6 +8,7 @@ import type { RunnerMcpSyncOptions } from './mcp/runner-connections'
 import { executionBusy, runEnvelope, runStatus } from '../core/run-state'
 import { RuntimeRef } from '../shared/runs'
 import { freemem } from 'node:os'
+import { existsSync } from 'node:fs'
 import { canReclaimIdle, idleReclaimAfterMs, IDLE_RECLAIM_SCAN_MS } from './runner-reclaim'
 import {
   admissionClaimedBy,
@@ -244,6 +245,7 @@ export class RunnerRegistry {
       createAgent: (id: string, cwd: string, generation?: number) => AgentController
       launchSignature?: () => string
       prepareNewSession?: (agent: AgentController) => Promise<{ ok: boolean; error?: string }>
+      afterReload?: (agent: AgentController, before: { unsaved: boolean; model?: { provider: string; id: string }; thinkingLevel?: string }) => Promise<void>
       onChanged?: () => void
       onRefreshed?: (id: string) => void
       onRefreshFailed?: (id: string, error: string) => void
@@ -904,6 +906,8 @@ export class RunnerRegistry {
     const previous = runner.agent
     const previousGeneration = runner.generation
     const queue = previous.queueSnapshot()
+    const shown = previous.getState()
+    const carry = { unsaved: !existsSync(sessionFile), model: shown?.model, thinkingLevel: shown?.thinkingLevel }
     const generation = nextGeneration()
     const replacement = this.spawnAgent(runner.id, runner.cwd, generation)
     runner.agent = replacement
@@ -944,6 +948,11 @@ export class RunnerRegistry {
       return { ok: false, error: failure }
     }
 
+    try {
+      await this.opts.afterReload?.(replacement, carry)
+    } catch (error) {
+      console.warn('[runners] after reload', error)
+    }
     try {
       await previous.stop({ keepDescendants: true })
     } catch {

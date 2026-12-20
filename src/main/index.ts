@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { loadModelPricing } from './model-pricing'
 import { AgentController, type CapabilityAuthorizationChoice, type CapabilityAuthorizationPrompt, type ExternalApiConfirmationRequest, type ToolConsentPrompt } from './agent'
-import { applyRememberedModel } from './model-default'
+import { applyRememberedModel, restoreUnsavedSelection } from './model-default'
 import { applyTurnTimings, readTurnTimings, timingKey, turnTimingFile } from './turn-timing-store'
 import { RunnerRegistry } from './runners'
 import { createRunsHost, type RunsHost } from './runs-host'
@@ -1951,6 +1951,11 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
     },
     prepareNewSession: async agent => {
       return applyRememberedModel(agent, (await getSettings()).lastMainModel)
+    },
+    // 刷新时的 switch_session 在会话作用域里，状态推送被压住；补推一次，界面才拿到新实例的状态（空会话这时已换了 id）
+    afterReload: async (agent, before) => {
+      await restoreUnsavedSelection(agent, before, ANTIGRAVITY_PROVIDER)
+      await agent.refreshState()
     },
     isolationOf: (cwd) => isolation.of(cwd),
     launchSignature: () => launchResources().signature,
