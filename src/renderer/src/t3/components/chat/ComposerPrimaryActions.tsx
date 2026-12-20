@@ -1,4 +1,4 @@
-import { memo, type PointerEventHandler } from "react";
+import { memo, useId, type PointerEventHandler } from "react";
 import { CornerUpRight, ListPlus } from "../../../ui/icons";
 import { MorphIcon } from "../MorphIcon";
 import { useT } from "../../../i18n";
@@ -37,6 +37,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   onInterrupt,
 }: ComposerPrimaryActionsProps) {
   const t = useT();
+  const splitFilterId = `t3-split-goo-${useId().replace(/[^\w-]/g, "")}`;
   const pointerFocusProps = preserveComposerFocusOnPointerDown
     ? { onPointerDown: preventPointerFocus }
     : undefined;
@@ -116,6 +117,17 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   if (canInterrupt) {
     return (
       <span className="t3-primary-stack">
+        {/* 分裂过渡：两颗底色圆经模糊再收紧透明度，靠近时粘成一体、拉开时颈部变细断开，真按钮叠在上面 */}
+        <svg className="t3-split__defs" width="0" height="0" aria-hidden="true">
+          <filter id={splitFilterId} x="-50%" y="-50%" width="200%" height="200%" colorInterpolationFilters="sRGB">
+            <feGaussianBlur stdDeviation="3" />
+            <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -9" />
+          </filter>
+        </svg>
+        <span className="t3-split" aria-hidden="true" style={{ filter: `url(#${splitFilterId})` }}>
+          <span className="t3-split__cell t3-split__cell--stop" />
+          <span className="t3-split__cell t3-split__cell--send" />
+        </span>
         {renderStopGenerationButton(true)}
         {sendSlot}
       </span>
