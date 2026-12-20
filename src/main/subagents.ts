@@ -188,7 +188,7 @@ function savedFastMode(record?: SubagentHistoryRecord): FastMode | undefined {
 }
 
 async function providerEnv(ctx: SubagentOptions, fork?: SubagentForkSource): Promise<Record<string, string>> {
-  const env = fork ? {} : await ctx.providerProtocolEnv?.() ?? {}
+  const env = fork ? {} : await ctx.providerProtocolEnv?.(ctx.parentSessionId) ?? {}
   const fastMode = ctx.fastMode ?? fastModeFromEnv((fork?.env ?? env).PI_PROVIDER_FAST_MODE)
   return { ...env, PI_PROVIDER_FAST_MODE: fastModeEnv(fastMode) }
 }
@@ -352,7 +352,7 @@ export interface SubagentOptions {
   resolveModelApi?(label: string, origin: { sessionId?: string; runId?: string }): Promise<string | undefined>
   pruneHistory?(): boolean | Promise<boolean>
   autoCompactTokens?(): number | Promise<number>
-  providerProtocolEnv?(): Record<string, string> | Promise<Record<string, string>>
+  providerProtocolEnv?(parentSessionId?: string): Record<string, string> | Promise<Record<string, string>>
   extensions?: string[]
   readOnlyExtension?: string
   runReadOnlyCommand?(command: string, params: Record<string, unknown>, cwd: string, signal?: AbortSignal, ownerId?: string): Promise<CapabilityCommandResult>

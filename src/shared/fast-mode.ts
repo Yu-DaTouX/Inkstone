@@ -5,6 +5,24 @@ export function savedSpeed(value: unknown): true | 'ultrafast' | undefined {
   return value === true || value === 'ultrafast' ? value : undefined
 }
 
+export type SessionSpeeds = Record<string, FastMode>
+
+export function sessionSpeed(speeds: SessionSpeeds | undefined, id?: string): FastMode {
+  return (id && speeds && Object.hasOwn(speeds, id) && savedSpeed(speeds[id])) || false
+}
+
+export function cleanSessionSpeeds(value: unknown): SessionSpeeds | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const entries = Object.entries(value).filter(([id, mode]) => id && savedSpeed(mode))
+  return entries.length ? Object.fromEntries(entries) : undefined
+}
+
+export function withSessionSpeed(speeds: SessionSpeeds | undefined, id: string, mode: FastMode): SessionSpeeds {
+  const next = { ...speeds, [id]: mode }
+  if (!mode) delete next[id]
+  return next
+}
+
 export function fastModeEnv(mode?: FastMode): string {
   return mode === 'ultrafast' ? mode : mode === true ? '1' : '0'
 }

@@ -1,5 +1,5 @@
 import { pick } from '../shared/ui-lang'
-import { fastModeEnv, fastModeSupported, type FastMode } from '../shared/fast-mode'
+import { fastModeEnv, fastModeSupported, sessionSpeed, type FastMode } from '../shared/fast-mode'
 import { resolveImageMime } from '../shared/image-mime'
 import { ANTIGRAVITY_PROVIDER } from '../shared/antigravity'
 import { AntigravityBackend, type AntigravityHost } from './antigravity-backend'
@@ -1180,7 +1180,7 @@ export class AgentController extends EventEmitter {
         PI_PROVIDER_DIAGNOSTICS: '1',
         PI_PROVIDER_PARALLEL_TOOL_CALLS: '1',
         PI_PROVIDER_CACHE_POLICY: 'auto',
-        PI_PROVIDER_FAST_MODE: fastModeEnv(desktopSettings?.fastMode),
+        PI_PROVIDER_FAST_MODE: fastModeEnv(sessionSpeed(desktopSettings?.sessionSpeeds, this.capabilityOpts?.sessionId)),
         PI_PROVIDER_THINKING_DISPLAY: desktopSettings?.thinkingDisplay === 'updates' ? 'updates' : 'summarized',
         PI_PROVIDER_NATIVE_WEB_SEARCH: desktopSettings?.nativeWebSearch === true ? '1' : '0',
         ...(shellFallback ? { YAN_SHELL: 'powershell' } : {}),
@@ -1406,6 +1406,17 @@ export class AgentController extends EventEmitter {
     if (state?.success) this.setStateFrom(state.data as Record<string, unknown>)
     if (outsideExpected()) {
       return { ok: false, changed: true, error: pick('会话状态与预期不一致，请重新打开这个会话', 'Session state does not match what was expected; reopen this session') }
+    }
+    // 同一个 pi 进程可以切换会话，必须在恢复队列前按实际会话重设速度。
+    const speedId = this.state?.sessionId
+    if (speedId && (speedId !== scopeBefore.sessionId || !expected)) {
+      const mode = sessionSpeed((await getSettings()).sessionSpeeds, speedId)
+      if (!this.ownerCurrent(owner) || this.state?.sessionId !== speedId) return superseded()
+      if (fastModeEnv(mode) !== (rpc.launchOptions?.env?.PI_PROVIDER_FAST_MODE ?? '0')) {
+        const result = await this.setProviderConfig({ fastMode: mode })
+        if (!this.ownerCurrent(owner) || this.state?.sessionId !== speedId) return superseded()
+        if (!result.ok) throw new Error(result.error || pick('切换速度失败', 'Speed change failed'))
+      }
     }
     if (this.state?.sessionId && this.state.sessionId !== scopeBefore.sessionId) await this.reclaimSavedQueue().catch(() => undefined)
     const sessionFile = this.state?.sessionFile

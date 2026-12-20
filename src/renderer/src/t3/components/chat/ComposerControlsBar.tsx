@@ -7,7 +7,7 @@ import { useStore } from '../../../state/store'
 import { sessionActionTarget } from '../../../state/slices/runtime'
 import { trackSessionSetting } from '../../../state/session-setting-changes'
 import { ListBoxItem, Select } from '../../../ui'
-import { activeSpeed, fastModeSupported, type SpeedMode } from '../../../../../shared/fast-mode'
+import { activeSpeed, fastModeSupported, sessionSpeed, type SpeedMode } from '../../../../../shared/fast-mode'
 import { cx } from '../../../ui/cx'
 import { ComposerControl } from './ComposerControl'
 import { ComposerFooterModeControls } from './ComposerFooterControls'
@@ -90,17 +90,21 @@ export function ComposerControlsBar(props: {
   const approvalLabel = acpMode
     ? formatAcpMode(acpMode, activeAcpOption?.name)
     : (lang === 'en-US' ? 'CLI approval' : 'CLI 审批')
-  const fastSupported = useStore((s) => fastModeSupported(s.session?.model))
+  const sessionId = useStore((s) => s.peekedSessionId ?? (s.peekedPath ? undefined : s.session?.sessionId))
+  const supportsSpeed = useStore((s) => fastModeSupported(s.session?.model))
+  const fastSupported = supportsSpeed && !!sessionId && !sessionId.startsWith('pending:')
   const ultrafastSupported = useStore((s) => s.session?.model?.ultrafastSupported === true)
-  const speed = useStore((s) => activeSpeed(s.settings?.fastMode, ultrafastSupported))
+  const speed = useStore((s) => activeSpeed(sessionSpeed(s.settings?.sessionSpeeds, sessionId), ultrafastSupported))
   const patchSettings = useStore((s) => s.patchSettings)
   const notify = useStore((s) => s.notify)
   const setFast = useCallback(
     (value: SpeedMode) => {
-      if (value === 'ultrafast' && !ultrafastSupported) return
-      void patchSettings({ fastMode: value === 'ultrafast' ? value : value === 'fast' }).catch((error) => notify('error', String(error)))
+      if (!sessionId || (value === 'ultrafast' && !ultrafastSupported)) return
+      const mode = value === 'ultrafast' ? value : value === 'fast'
+      void trackSessionSetting(useStore.getState().activeRunnerId, patchSettings({ sessionSpeeds: { [sessionId]: mode } }))
+        .catch((error) => notify('error', String(error)))
     },
-    [notify, patchSettings, ultrafastSupported]
+    [notify, patchSettings, sessionId, ultrafastSupported]
   )
   const menu: ComposerModelMenu = {
     open: menuOpen,

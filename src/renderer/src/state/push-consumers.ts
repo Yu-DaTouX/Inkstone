@@ -1,3 +1,4 @@
+import { withSessionSpeed } from '../../../shared/fast-mode'
 import type { AppSettings, MainPush, SoundEvent } from '../../../shared/ipc'
 import type { MessageKey, TVars } from '../i18n'
 import type { Notice, Store } from './store'
@@ -82,7 +83,7 @@ export function consumeShellPush(m: MainPush, s: Store, ctx: PushContext): boole
       set({ maximized: m.payload.maximized, alwaysOnTop: m.payload.alwaysOnTop })
       break
     case 'fast-mode':
-      if (s.settings) set({ settings: { ...s.settings, fastMode: m.payload.fastMode } })
+      if (s.settings) set({ settings: { ...s.settings, sessionSpeeds: withSessionSpeed(s.settings.sessionSpeeds, m.payload.sessionId, m.payload.fastMode) } })
       break
     case 'close-ask':
       useCloseAsk.getState().show()

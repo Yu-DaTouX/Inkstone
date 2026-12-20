@@ -1,7 +1,7 @@
 import './lib/test-isolate.mjs'
 import { importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { remoteHostElectronStub } from './lib/electron-test-fixtures.mjs'
@@ -16,6 +16,7 @@ process.env.YAN_SESSIONS_DIR = sessionsDir
 process.env.YAN_USER_DATA = join(root, 'electron')
 await mkdir(join(root, 'yan'), { recursive: true })
 await writeFile(join(root, 'yan', 'desktop.json'), JSON.stringify({
+  fastMode: true, sessionSpeeds: { other: 'ultrafast' },
   modelFavorites: [{ provider: 'p', id: 'f', name: 'F' }, { provider: 'p', id: 'gone' }, { provider: 'p', id: 'h' }],
   modelHidden: [{ provider: 'p', id: 'h' }, { provider: 'p', id: 'm' }]
 }), 'utf8')
@@ -57,7 +58,7 @@ try {
   }
 
   const registry = {
-    agents: () => [agent],
+    agents: () => [agent, { setProviderConfig: async () => { speeds.push('wrong-session') } }],
     admitExecute: () => ({ ok: true }),
     releaseExecute: () => {},
     blocksConcurrentRun: () => false,
@@ -73,7 +74,6 @@ try {
 
   let worktreeFails = false
   host.configureRemoteHost({
-    saveFastMode: async mode => { speeds.push(['saved', mode]) },
     win: () => null,
     remoteAccess: () => null,
     runners: () => registry,
@@ -81,7 +81,7 @@ try {
     readHistoryWithArtifacts: async () => null,
     validateCwd: async (cwd) => ({ ok: true, cwd: String(cwd) }),
     rememberRunnerSession: async () => undefined,
-    push: () => undefined,
+    push: (msg) => { if (msg.ch === 'fast-mode') speeds.push(msg.payload) },
     pushRunners: () => undefined,
     pushRunnerSnapshot: async () => undefined,
     startAgent: async () => ({ ok: true }),
@@ -125,7 +125,11 @@ try {
   model.ultrafastSupported = true
   for (const [value, mode] of [['fast', true], ['ultrafast', 'ultrafast'], ['standard', false]]) {
     assert.equal((await speed(value)).ok, true)
-    assert.deepEqual(speeds.splice(0), [mode, ['saved', mode]])
+    assert.deepEqual(speeds.splice(0), [mode, { sessionId: 'pending-2', fastMode: mode }])
+    const settings = JSON.parse(await readFile(join(root, 'yan', 'desktop.json'), 'utf8'))
+    assert.equal(settings.fastMode, undefined)
+    assert.deepEqual(settings.sessionSpeeds, { other: 'ultrafast', ...(mode ? { 'pending-2': mode } : {}) })
+    assert.equal((await host.remoteModels('pending-2')).data.speed.value, value)
   }
   const updateSpeed = agent.setProviderConfig
   agent.setProviderConfig = async () => ({ ok: false, error: 'RPC rejected' })

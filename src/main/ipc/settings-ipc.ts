@@ -3,6 +3,7 @@ import { app, dialog, session, shell } from 'electron'
 import { isAbsolute } from 'node:path'
 import type { IpcRegistrar } from './registrar'
 import type { AgentController } from '../agent'
+import { setSessionSpeed } from '../session-speed'
 import type { RunnerRegistry } from '../runners'
 import type { MainPush } from '../../shared/ipc'
 import { pick } from '../../shared/ui-lang'
@@ -72,6 +73,15 @@ export function registerSettingsIpc(ipc: IpcRegistrar, deps: SettingsIpcDeps): v
   })
   handle('yan:patchSettings', async (rawPatch: unknown) => {
     const patch = validateRendererSettingsPatch(rawPatch)
+    if ('sessionSpeeds' in patch) {
+      const entries = isObject(patch.sessionSpeeds) ? Object.entries(patch.sessionSpeeds) : []
+      const [id, mode] = entries[0] ?? []
+      if (Object.keys(patch).length !== 1 || entries.length !== 1 || !id || (typeof mode !== 'boolean' && mode !== 'ultrafast')) {
+        throw new Error(pick('会话速度设置无效', 'Invalid session speed setting'))
+      }
+      const agent = deps.runners()?.agents().find((item) => item.getState()?.sessionId === id)
+      return setSessionSpeed(id, mode, agent)
+    }
     const before = await getSettings()
     if ('cwd' in patch) {
       const checked = await validateCwd(patch.cwd)
@@ -138,7 +148,7 @@ export function registerSettingsIpc(ipc: IpcRegistrar, deps: SettingsIpcDeps): v
     }
     if (patch.responseDetail !== undefined) deps.setResponseDetail(next.responseDetail)
     if ('autoCompactTokens' in patch) void syncCompactionLines()
-    if ('fastMode' in patch || 'thinkingDisplay' in patch || 'nativeWebSearch' in patch) void deps.syncProviderConfig?.()
+    if ('thinkingDisplay' in patch || 'nativeWebSearch' in patch) void deps.syncProviderConfig?.()
     if ('browserZoom' in patch) deps.setBrowserZoom?.(next.browserZoom ?? 1)
     if ('keepAwakeWhileWorking' in patch || 'keepAwakeOnBattery' in patch) void syncKeepAwake((deps.runners()?.statuses() ?? []).some((r) => r.running))
     return next

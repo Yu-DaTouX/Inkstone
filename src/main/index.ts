@@ -2401,7 +2401,6 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
       diagnostics: true,
       parallelToolCalls: true,
       cacheRetentionPolicy: 'auto',
-      fastMode: current.fastMode ?? false,
       thinkingDisplay: current.thinkingDisplay === 'updates' ? 'updates' : 'summarized',
       nativeWebSearch: current.nativeWebSearch === true
     })).catch((e) => reportMainError('模型协议配置', e))
@@ -3136,7 +3135,6 @@ const sessionHost: SessionHost = {
 
 configureRemoteHost({
   ...sessionHost,
-  saveFastMode: async (fastMode) => { await patchSettings({ fastMode }) },
   approvals,
   win: () => win,
   remoteAccess: () => remoteAccess

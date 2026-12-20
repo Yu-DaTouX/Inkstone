@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -12,6 +12,8 @@ process.env.YAN_DATA_DIR = join(root, 'data')
 process.env.YAN_PI_DIR = join(root, 'pi')
 process.env.YAN_ATTACHMENTS_DIR = join(root, 'attachments')
 
+await mkdir(process.env.YAN_DATA_DIR, { recursive: true })
+await writeFile(join(process.env.YAN_DATA_DIR, 'desktop.json'), JSON.stringify({ sessionSpeeds: { fast: true } }))
 const outfile = join(process.cwd(), 'out', 'test', 'agent-hydrate-live.mjs')
 await mkdir(dirname(outfile), { recursive: true })
 await build({
@@ -88,6 +90,22 @@ console.log('--- 压缩后历史刷新期间有新的工具事件：不回写旧
   ctl.setAgentRunning(false)
   await ctl.hydrate(ctl.hydrateDeferred)
   check(loads > 0, '回合结束后补做刷新')
+}
+
+{
+  const ctl = controller()
+  const modes = []
+  ctl.rpc.launchOptions = { env: { PI_PROVIDER_FAST_MODE: '0' } }
+  ctl.readHistoryOf = async () => ({ messages: [], total: 0, truncated: 0, bytes: 0 })
+  for (const sessionId of ['fast', 'new', 'fast']) {
+    ctl.rpc.command = async (command, args) => {
+      if (command === 'set_runtime_config') modes.push(args.provider.fastMode)
+      return { success: true, data: { sessionId, sessionFile: join(root, sessionId + '.jsonl') } }
+    }
+    await ctl.hydrate({ sessionId })
+    check(ctl.rpc.launchOptions.env.PI_PROVIDER_FAST_MODE === (sessionId === 'fast' ? '1' : '0'), '子进程环境随会话恢复速度：' + sessionId)
+  }
+  assert.deepEqual(modes, [true, false, true])
 }
 
 await rm(root, { recursive: true, force: true })
