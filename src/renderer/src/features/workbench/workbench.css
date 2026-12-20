@@ -1095,7 +1095,7 @@
   .wb-quota-name-plan {
     flex: none;
     display: inline-flex;
-    align-items: center;
+    align-items: baseline;
     gap: 0.35em;
     color: var(--fg2);
     font-weight: var(--w-regular);
@@ -1103,6 +1103,7 @@
 
   .wb-quota-name-plan::before {
     content: '';
+    align-self: center;
     width: 0.14em;
     height: 0.14em;
     border-radius: var(--r-full);
