@@ -33,6 +33,15 @@ export function runPushRoutingTests(ok, { routePush, viewingSessionId }) {
   const first = routePush({ ...base, activeRunnerId: null, runners: [] }, msg(runtimeA))
   ok(first.project === true && first.patch?.activeRunnerId === 'r1', '还没对齐身份时以第一条推送的实例为当前视图')
 
+  const file = 'C:\\Users\\me\\.pi\\sessions\\a.jsonl'
+  const unsaved = { ...base, runners: [{ id: 'r1', runId: 'r1', generation: 3 }], session: { sessionId: 'session-a', sessionFile: file } }
+  const reloaded = { ch: 'state', runtime: { sessionId: 'session-a2', runId: 'r1', projectId: 'p', generation: 3 }, payload: { sessionId: 'session-a2', sessionFile: file.replace(/\\/g, '/').toUpperCase() } }
+  ok(routePush(unsaved, reloaded).project === true, '当前实例刷新后同一路径的空会话换了 id：状态推送投影到视图，视图跟着换')
+  ok(routePush({ ...unsaved, activeRunnerId: 'r2' }, reloaded).project === false, '不是当前实例的同路径推送不接管视图')
+  ok(routePush({ ...unsaved, peekedSessionId: 'session-a' }, reloaded).project === false, '正在 peek 时不按路径接管')
+  ok(routePush(unsaved, { ...reloaded, payload: { ...reloaded.payload, sessionFile: 'C:/other.jsonl' } }).project === false, '路径不同的新会话不接管视图')
+  ok(routePush(unsaved, { ch: 'msg-add', runtime: reloaded.runtime, payload: { id: 'm1', role: 'assistant', text: 'x' } }).project === false, '只有状态推送能按路径接管，其它推送等视图换好后再投影')
+
   const global = routePush(base, { ch: 'runners', payload: [] })
   ok(global.project === true && global.patch === null, '不带身份的全局推送直接投影')
 

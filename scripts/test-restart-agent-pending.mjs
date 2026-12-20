@@ -13,6 +13,7 @@ const agents = []
 let subagents = new Set()
 const refreshed = []
 const failed = []
+const reloaded = []
 const makeAgent = (id) => {
   if (!controls.has(id)) controls.set(id, { sessionId: `session-${id}`, file: undefined, running: false, terminal: false, queue: { steering: [], followUp: [] } })
   const ctl = controls.get(id)
@@ -39,7 +40,8 @@ const registry = new RunnerRegistry({
   createAgent: (id) => makeAgent(id),
   hasRunningSubagents: (sessionId) => subagents.has(sessionId),
   onRefreshed: (id) => refreshed.push(id),
-  onRefreshFailed: (id, error) => failed.push({ id, error })
+  onRefreshFailed: (id, error) => failed.push({ id, error }),
+  afterReload: async (agent, before) => { reloaded.push({ agent, before }) }
 })
 const a = await registry.select({ cwd: 'C:/proj/a', sessionFile: 'C:/s/a.jsonl' })
 const b = await registry.select({ cwd: 'C:/proj/b', sessionFile: 'C:/s/b.jsonl', activate: false })
@@ -61,6 +63,7 @@ check(agentOf(a.id) === a0 && !a0.calls.includes('stop'), '后台终端待办的
 check(agentOf(b.id) !== b0 && b0.calls.includes('stop') && agentOf(b.id).calls.includes('switch:C:/s/b.jsonl'), '无待办的实例立即重启并接回原会话')
 check(agentOf(c.id) !== c0 && agentOf(c.id).calls.includes('newSession'), '无待办且未保存的实例原地重建')
 check(outcome.restarted.length === 2 && outcome.failed.length === 0 && spawned() === before + 2, '结果：重启 2 个，没有失败')
+check(reloaded.length === 1 && reloaded[0].agent === agentOf(b.id) && reloaded[0].before.unsaved === true, '接回原会话后交给 afterReload 补推状态；文件还没落盘时标记为空会话')
 check(registry.size === 3 && registry.activeRunnerId === a.id, '实例身份与当前会话保持不变')
 check(registry.pendingRefreshIds().length === 1 && registry.pendingRefreshIds()[0] === a.id, '待刷新实例已登记')
 

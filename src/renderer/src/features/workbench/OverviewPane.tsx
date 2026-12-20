@@ -561,6 +561,7 @@ function QuotaMain({ window, stale, now, plan, rail }: { window: QuotaWindow; st
   const { tone, pace } = quotaMeterState(window, stale, now)
   const used = Math.round(Math.min(100, Math.max(0, windowUsedPct(window) ?? 0)))
   const reset = quotaResetLine(t, window, now)
+  const full = windowFull(window, now)
   const forecast = stale || awaiting || used >= 100 || window.exceeded ? null : quotaForecastLine(t, window, now)
   const exhaust = forecast?.kind === 'exhaust' ? forecast : null
   const steady = forecast?.kind === 'steady' ? forecast : null
@@ -573,7 +574,11 @@ function QuotaMain({ window, stale, now, plan, rail }: { window: QuotaWindow; st
           <span className="wb-ov-qmain-label">{quotaWindowName(t, window)}</span>
           {plan ? <span className="wb-ov-qmain-acct">· {accountPlanLabel(plan)}</span> : null}
         </span>
-        {!awaiting && reset.text ? (
+        {full && window.resetAt !== undefined && window.resetAt > now ? (
+          <span className="wb-ov-qmain-side" data-kind="recover" title={reset.tip || undefined}>
+            {t('quota.recoverIn', { t: quotaCountdown(t, window.resetAt - now) })}
+          </span>
+        ) : !awaiting && reset.text ? (
           <span className="wb-ov-qmain-side" title={reset.tip || undefined}>
             {reset.text}
           </span>
@@ -616,30 +621,6 @@ function windowFull(window: QuotaWindow, now: number): boolean {
   return window.exceeded === true || (windowUsedPct(window) ?? 0) >= 100
 }
 
-// 已满的窗口折成一行（和额度页用完的号一样）：名字 + 多久后恢复，另附此时实际在扣的余额
-function QuotaFull({ window, stale, now, plan, balance }: { window: QuotaWindow; stale: boolean; now: number; plan?: string; balance?: QuotaTileModel['balance'] }): ReactElement {
-  const t = useT()
-  const reset = quotaResetLine(t, window, now)
-  const recover = window.resetAt !== undefined && window.resetAt > now ? t('quota.recoverIn', { t: quotaCountdown(t, window.resetAt - now) }) : t('quota.full')
-  const amount = balance && balance.amount !== null ? money(balance.amount, balance.currency) : null
-  const title = [window.label, t('quota.full'), reset.tip, balance && amount ? `${balance.label} ${amount}` : ''].filter(Boolean).join('\n')
-  return (
-    <div className="wb-ov-qfull" data-tone={stale ? 'stale' : 'fail'} title={title} data-testid={`wb-ov-quota-win-${window.id}`}>
-      <span className="wb-ov-qmain-name">
-        <span className="wb-ov-qmain-label">{quotaWindowName(t, window)}</span>
-        {plan ? <span className="wb-ov-qmain-acct">· {accountPlanLabel(plan)}</span> : null}
-      </span>
-      <span className="wb-ov-qfull-tag">{recover}</span>
-      {balance && amount ? (
-        <span className="wb-ov-qfull-balance" data-testid="wb-ov-quota-balance">
-          <span className="wb-ov-qmini-name">{balance.label}</span>
-          <span className="wb-ov-qmini-num">{amount}</span>
-        </span>
-      ) : null}
-    </div>
-  )
-}
-
 function QuotaDetail({ model, now, mainId, rail }: { model: QuotaTileModel; now: number; mainId: string | null; rail: RailText }): ReactElement {
   const t = useT()
   const stale = quotaReadingStale(model.checkedAt, now, !!model.staleError)
@@ -648,19 +629,18 @@ function QuotaDetail({ model, now, mainId, rail }: { model: QuotaTileModel; now:
   const open = model.windows.filter((window) => !full.includes(window))
   const main = open.find((window) => window.id === mainId) ?? open[0] ?? null
   const others = open.filter((window) => window !== main)
+  // 工作空间额度在任一窗口用完后自动顶上，放在最上面；已满的窗口照样画满条（红），排在当前主窗口前面
+  const wide = [...full, ...(main ? [main] : [])]
   return (
     <div className="wb-ov-quota" data-testid="wb-ov-quota">
-      {full.map((window, i) => (
-        <QuotaFull key={window.id} window={window} stale={stale} now={now} plan={i === 0 ? model.plan : undefined} balance={i === 0 ? model.balance : undefined} />
-      ))}
-      {main ? <QuotaMain window={main} stale={stale} now={now} plan={full.length ? undefined : model.plan} rail={rail} /> : null}
-      {others.length ? <ul className="wb-ov-qminis">{others.map((window) => <QuotaMini key={window.id} window={window} stale={stale} now={now} />)}</ul> : null}
-      {model.balance && model.balance.amount !== null && !full.length ? (
+      {model.balance ? (
         <div className="wb-ov-qbalance" data-tone={stale ? 'stale' : 'ok'} data-testid="wb-ov-quota-balance">
           <span className="wb-ov-qmini-name">{model.balance.label}</span>
-          <span className="wb-ov-qmini-num">{money(model.balance.amount, model.balance.currency)}</span>
+          <span className="wb-ov-qmini-num" data-missing={model.balance.amount === null ? '1' : undefined}>{model.balance.amount === null ? t('quota.balanceMissing') : money(model.balance.amount, model.balance.currency)}</span>
         </div>
       ) : null}
+      {wide.map((window, i) => <QuotaMain key={window.id} window={window} stale={stale} now={now} plan={i === 0 ? model.plan : undefined} rail={rail} />)}
+      {others.length ? <ul className="wb-ov-qminis">{others.map((window) => <QuotaMini key={window.id} window={window} stale={stale} now={now} />)}</ul> : null}
       {stale && hasData ? (
         <p className="wb-quota-stale" title={t('quota.staleTip')} data-error={model.staleError ? '1' : undefined} data-testid="wb-ov-quota-stale">
           {(model.staleError ? [t('quota.readFailed', { msg: model.staleError }), quotaReadAgo(t, model.checkedAt, now, true)] : [quotaReadAgo(t, model.checkedAt, now)]).join(' · ')}

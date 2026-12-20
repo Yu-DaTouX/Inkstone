@@ -20,6 +20,17 @@ export function viewingSessionId(s: Pick<PushRoutingView, 'peekedSessionId' | 's
   return s.peekedSessionId ?? s.session?.sessionId ?? undefined
 }
 
+const normPath = (p: string): string => p.replace(/\\/g, '/').toLowerCase()
+
+// 还没落盘的空会话在运行实例刷新（换凭据、改模型配置等）后，pi 按同一路径重开会给它新的会话 id；
+// 视图要跟着换，否则之后的切档、换模型等操作都按旧 id 找不到运行实例而被丢掉。
+function reloadedUnsavedSession(s: PushRoutingView, m: MainPush): boolean {
+  if (m.ch !== 'state' || s.peekedPath || s.peekedSessionId) return false
+  const viewed = s.session?.sessionFile
+  const next = m.payload.sessionFile
+  return !!viewed && !!next && m.payload.sessionId === m.runtime?.sessionId && normPath(viewed) === normPath(next)
+}
+
 export function routePush(s: PushRoutingView, m: MainPush): PushRoute {
   if (m.runtime) {
     const currentRunner = s.runners.find((runner) => (runner.runId ?? runner.id) === m.runtime!.runId)
@@ -30,7 +41,7 @@ export function routePush(s: PushRoutingView, m: MainPush): PushRoute {
         (!currentRunner || m.runtime.generation >= currentRunner.generation)
       : true
     const viewing = viewingSessionId(s)
-    const belongs = (!s.peekedPath || !!viewing) && (!viewing || !m.runtime.sessionId || m.runtime.sessionId === viewing)
+    const belongs = (!s.peekedPath || !!viewing) && (!viewing || !m.runtime.sessionId || m.runtime.sessionId === viewing || (active && reloadedUnsavedSession(s, m)))
     const project = belongs && (active || (!!viewing && m.runtime.sessionId === viewing))
     // The frame flush reduces these pushes in arrival order, including background sessions.
     if (m.ch === 'msg-update') return { patch: {}, project }
