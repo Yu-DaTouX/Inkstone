@@ -16,7 +16,7 @@ async function load(name, entry, external = []) {
   return import(pathToFileURL(outfile).href)
 }
 
-const caret = await load('typing-caret', 'src/renderer/src/features/session/typing-caret.ts')
+const caret = await load('typing-caret', 'src/shared/typing-caret.ts')
 const follow = await load('scroll-follow', 'src/renderer/src/features/session/scroll-follow.ts')
 const position = await load('scroll-position', 'src/renderer/src/features/session/scroll-position.ts')
 const disclosure = await load('disclosure-scroll', 'src/renderer/src/ui/disclosure-scroll.ts')

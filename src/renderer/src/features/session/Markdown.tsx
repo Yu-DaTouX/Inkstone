@@ -29,10 +29,11 @@ import { createMarkdownPathCache } from './markdown-path-cache'
 import { MarkdownTable } from './MarkdownTable'
 import { throttleTail, type TailHold } from './markdown-tail-throttle'
 import { rehypeKbd } from './markdown-kbd'
-import { rehypeListMarkers } from './markdown-list-markers'
+import { rehypeListMarkers } from '../../../../shared/markdown-list-markers'
 import { FRESH_ARRIVAL_MS, useSmoothReveal } from './smooth-reveal'
 import { mathLoadState, mathPlugins, needsMath, requestMath, subscribeMath, type MathPlugins } from './markdown-math'
-import { rehypeTypingCaret } from './typing-caret'
+import { rehypeTypingCaret } from '../../../../shared/typing-caret'
+import { isLeadParagraph, hastText } from '../../../../shared/markdown-paragraph'
 import { openMessageMenu, type MessageMenuItem } from './message-menu'
 import { useSessionText } from './text'
 import { CitationLink, useCitation } from './web-search/citations'
@@ -404,9 +405,6 @@ function codeLang(node?: HastNode): string | undefined {
   return classes.find((c) => c.startsWith('language-'))?.slice('language-'.length)
 }
 
-const hastText = (node: HastNode): string =>
-  node.type === 'text' ? node.value ?? '' : (node.children ?? []).map(hastText).join('')
-
 function CodeBlock({ lang, source, children }: { lang?: string; source: string; children?: ReactNode }): JSX.Element {
   const t = useT()
   const tt = useSessionText()
@@ -523,15 +521,6 @@ function MarkdownPre({ node, children }: { node?: HastNode; children?: ReactNode
   }
   return <CodeBlock lang={lang} source={source}>{children}</CodeBlock>
 }
-
-function isLeadParagraph(node?: HastNode): boolean {
-  const kids = (node?.children ?? []).filter((child) => !(child.type === 'text' && !(child.value ?? '').trim()))
-  if (kids.length !== 1 || kids[0].type !== 'element' || kids[0].tagName !== 'strong') return false
-  const label = hastText(kids[0]).trim()
-  return label.length > 0 && label.length <= LEAD_MAX_CHARS && !/[\u3002\uff01\uff1f.!?]$/.test(label)
-}
-
-const LEAD_MAX_CHARS = 32
 
 function MarkdownParagraph({ node, children, align }: { node?: HastNode; children?: ReactNode; align?: string }): JSX.Element {
   const textAlign = align === 'center' || align === 'right' || align === 'left' ? align : undefined

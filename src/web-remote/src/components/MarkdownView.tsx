@@ -6,8 +6,11 @@ import remarkCjkFriendly from 'remark-cjk-friendly'
 import rehypeKatex from 'rehype-katex'
 import rehypeHighlight from 'rehype-highlight'
 import { remarkCjkAutolinkBoundary } from '@shared/markdown-autolink'
-import { Check, Copy, WrapText } from '@icons'
-import { Btn } from './DesktopUi'
+import { rehypeListMarkers } from '@shared/markdown-list-markers'
+import { isLeadParagraph } from '@shared/markdown-paragraph'
+import { rehypeTypingCaret } from '@shared/typing-caret'
+import { WrapText } from '@icons'
+import { Btn, CopyButton } from './DesktopUi'
 
 function extractText(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node)
@@ -20,15 +23,8 @@ function extractText(node: ReactNode): string {
 
 // 结构照桌面端 .v3-code：语言名、自动换行、复制代码
 function CodeBlock({ className, children }: { className?: string; children?: ReactNode }): ReactElement {
-  const [copied, setCopied] = useState(false)
   const [wrap, setWrap] = useState(true)
   const lang = /language-([\w+-]+)/.exec(className ?? '')?.[1] ?? 'text'
-  const onCopy = (): void => {
-    void navigator.clipboard?.writeText(extractText(children)).then(() => {
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    })
-  }
   return (
     <div className="v3-code" data-lang={lang}>
       <div className="v3-code-head">
@@ -37,9 +33,7 @@ function CodeBlock({ className, children }: { className?: string; children?: Rea
         <Btn variant="ghost" size="sm" icon className="v3-code-act" aria-label="自动换行" aria-pressed={wrap} onClick={() => setWrap((v) => !v)}>
           <WrapText size={14} />
         </Btn>
-        <Btn variant="ghost" size="sm" icon className="v3-code-act" aria-label={copied ? '已复制' : '复制代码'} onClick={onCopy}>
-          {copied ? <Check size={14} /> : <Copy size={14} />}
-        </Btn>
+        <CopyButton className="v3-code-act" text={extractText(children)} label="复制代码" />
       </div>
       <pre className={wrap ? 'wrap' : undefined}>
         <code className={className}>{children}</code>
@@ -48,13 +42,19 @@ function CodeBlock({ className, children }: { className?: string; children?: Rea
   )
 }
 
-export const MarkdownView = memo(function MarkdownView({ text }: { text: string }): ReactElement {
+export const MarkdownView = memo(function MarkdownView({ text, live = false }: { text: string; live?: boolean }): ReactElement {
   return (
     <div className="v3-prose">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkCjkAutolinkBoundary, remarkMath, remarkCjkFriendly]}
-        rehypePlugins={[rehypeKatex, [rehypeHighlight, { ignoreMissing: true }]]}
+        rehypePlugins={[rehypeListMarkers, rehypeKatex, [rehypeHighlight, { ignoreMissing: true }], ...(live ? [rehypeTypingCaret] : [])]}
         components={{
+          p({ node, children }) {
+            return <p data-lead={isLeadParagraph(node) ? '' : undefined}>{children}</p>
+          },
+          img({ src, alt }) {
+            return <img className="v3-md-image" loading="lazy" referrerPolicy="no-referrer" src={src} alt={alt ?? ''} />
+          },
           pre({ children }) {
             const first = Array.isArray(children) ? children[0] : children
             if (first && typeof first === 'object' && 'props' in first) {
@@ -73,7 +73,7 @@ export const MarkdownView = memo(function MarkdownView({ text }: { text: string 
           a({ href, children }) {
             const safe = href && /^(https?:|mailto:)/i.test(href) ? href : undefined
             return (
-              <a href={safe} target="_blank" rel="noopener noreferrer">
+              <a className="v3-md-link" data-link-kind={safe ? 'url' : undefined} href={safe} target="_blank" rel="noopener noreferrer">
                 {children}
               </a>
             )

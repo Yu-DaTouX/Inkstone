@@ -49,7 +49,7 @@ const kbdHtml = (text) =>
   renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm], rehypePlugins: [rehypeKbd] }, text)).replace(/\n(?=<)|(?<=>)\n/g, '')
 const footnoteHtml = kbdHtml('脚注[^1]。\n\n[^1]: 定义内容。\n')
 
-const { rehypeListMarkers } = await importTestBundle({ entryPoints: ['src/renderer/src/features/session/markdown-list-markers.ts'] })
+const { rehypeListMarkers } = await importTestBundle({ entryPoints: ['src/shared/markdown-list-markers.ts'] })
 const listHtml = text => renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm], rehypePlugins: [rehypeListMarkers] }, text))
 check('有序列表编号是可选文字，保留起始值、连续编号和正文前的空格', () => {
   const list = listHtml('9. **甲**\n1. 乙')

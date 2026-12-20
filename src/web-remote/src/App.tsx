@@ -351,6 +351,9 @@ export function App(): ReactElement {
           if (typeof patch.thinkingDelta === 'string') next.thinking = `${next.thinking ?? ''}${patch.thinkingDelta}`
           else if (typeof patch.thinking === 'string') next.thinking = patch.thinking
           if (typeof patch.isError === 'boolean') next.isError = patch.isError
+          if ('error' in patch) next.error = typeof patch.error === 'string' ? patch.error : undefined
+          if (typeof patch.elapsedMs === 'number') next.elapsedMs = patch.elapsedMs
+          if (typeof patch.model === 'string') next.model = patch.model
           if (typeof patch.errorMessage === 'string') next.errorMessage = patch.errorMessage
           if (Array.isArray(patch.artifacts)) next.artifacts = patch.artifacts as RemoteArtifact[]
           return next
@@ -1081,6 +1084,7 @@ export function App(): ReactElement {
             client={client}
             sessionId={activeSessionId}
             messages={messages}
+            models={models}
             hasMore={hasMore}
             loadingMore={loadingMore}
             running={isRunning}

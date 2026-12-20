@@ -985,6 +985,21 @@
   .rw-speed span svg { display: none; }
 }
 .rw-stream-host { overflow: hidden; container-type: size; }
+.rw-stream .v3-bubble { flex-direction: column; min-width: 0; }
+.rw-stream .v3-prose :not(pre) > code { overflow-wrap: anywhere; }
+.rw-stream .v3-turn-meta { min-width: 0; white-space: nowrap; }
+.rw-stream .v3-turn-meta > .v3-operation-trigger { flex-shrink: 3; }
+.rw-stream .v3-turn-meta > :is(.v3-turn-receipt, .v3-msg-meta-part, .v3-msg-meta-copy) { flex: none; }
+@container (width < 600px) {
+  .rw-stream .v3-process-strip { width: clamp(24px, 10cqw, 56px); }
+  .rw-stream .v3-msg-meta .v3-act-model { max-width: 34cqw; }
+  .rw-stream .v3-turn-meta { flex-wrap: wrap; row-gap: 0; }
+  .rw-stream .v3-prose :is(h1, h2, h3):not(:first-child) { margin-top: var(--s-8); }
+  .rw-stream .v3-msg.user .v3-user-body { max-width: 92%; }
+}
+@container (width < 355px) {
+  .rw-stream .v3-process-strip { display: none; }
+}
 @container (height < 210px) {
   .rw-stream-host .rw-empty { padding-block: 8px; }
 }

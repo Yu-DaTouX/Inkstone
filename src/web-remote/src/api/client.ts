@@ -87,12 +87,17 @@ export interface HistoryToolCall {
   cancelled?: boolean
   startedAt?: number
   endedAt?: number
+  imageIndexes?: number[]
   images?: Array<{ mimeType: string; index: number }>
 }
 
 export interface HistoryMessage {
   id: string
-  role: 'user' | 'assistant' | 'system' | 'toolResult'
+  role: 'user' | 'assistant' | 'system' | 'toolResult' | 'note' | 'bash'
+  error?: string
+  elapsedMs?: number
+  qa?: { question: string; answer?: string }[]
+  bash?: { command: string; exitCode: number | null; cancelled: boolean }
   text?: string
   thinking?: string
   model?: string

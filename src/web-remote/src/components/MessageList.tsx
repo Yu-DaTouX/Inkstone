@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
-import type { RemoteArtifact } from '@shared/remote-protocol'
-import { AlertCircle, ArrowDown, Ban, Bot, Brain, Check, Copy, Eye, FileText, FolderOpen, Globe, ListTree, PencilLine, Search, Terminal, Wrench, X } from '@icons'
+import type { RemoteArtifact, RemoteModel } from '@shared/remote-protocol'
+import { AlertCircle, ArrowDown, Ban, Bot, Brain, Check, Eye, FileText, FolderOpen, Globe, ListTree, PencilLine, Search, Terminal, Wrench, X } from '@icons'
 import type { HistoryMessage, HistoryToolCall, RemoteClient } from '../api/client'
 import { MarkdownView } from './MarkdownView'
 import { BrandIcon } from './Icons'
-import { Btn, CardStatus, Chevron, Shimmer, TermSpinner, formatClock, formatDuration } from './DesktopUi'
+import { assistantRows, modelLabel } from './message-turns'
+import { Btn, CardStatus, Chevron, CopyButton, Shimmer, TermSpinner, formatClock, formatDuration } from './DesktopUi'
 import { earlierRange, laterRange, windowOf, windowRange, type MessageWindow } from './message-window'
 
 function RemoteImageThumb({
@@ -185,6 +186,7 @@ function StepRow({
   const label =
     category === 'other' ? call.name : state === 'error' ? failed : running ? active : done
   const target = stepTarget(call, category)
+  const imageIndexes = call.imageIndexes ?? call.images?.map(img => img.index)
   return (
     <div className="ui-collapsible v3-step" data-state={state} data-tool={call.name} data-depth="0">
       <div className="ui-collapsible__head v3-step-head" data-tone="muted" data-size="compact" data-row-hover="">
@@ -232,10 +234,10 @@ function StepRow({
                 <pre className="v3-step-pre out" data-error={state === 'error' || undefined}>{call.output}</pre>
               </section>
             ) : state === 'ok' ? <div className="v3-step-note">没有输出</div> : null}
-            {call.images?.length ? (
+            {imageIndexes?.length ? (
               <div className="v3-step-images">
-                {call.images.map((img) => (
-                  <RemoteImageThumb key={img.index} client={client} sessionId={sessionId} messageId={messageId} index={img.index} onOpen={onOpenImage} />
+                {imageIndexes.map(index => (
+                  <RemoteImageThumb key={index} client={client} sessionId={sessionId} messageId={messageId} index={index} onOpen={onOpenImage} />
                 ))}
               </div>
             ) : null}
@@ -298,12 +300,12 @@ function TurnProcess({
           ) : null}
           <span className="ui-collapsible__label">
             <span className="v3-process-line">
-              <span className="v3-process-count" data-kind="actions">{processSummary(calls, !!msg.thinking?.trim())}</span>
+              <span className="v3-process-count" data-kind="actions">{processSummary(calls, !!msg.thinking?.trim()) || `${calls.length} 次操作`}</span>
               {failed ? <span className="v3-steps-stats" data-kind="failed">{failed} 个失败</span> : null}
               {elapsed ? <span className="v3-process-count ui-num" data-kind="elapsed" aria-hidden="true">{elapsed}</span> : null}
             </span>
           </span>
-          <Chevron />
+          <Chevron expanded={open} />
         </button>
       </div>
       {open ? (
@@ -321,7 +323,7 @@ function TurnProcess({
   )
 }
 
-function TurnMeta({ msg }: { msg: HistoryMessage }): ReactElement | null {
+function TurnMeta({ msg, models }: { msg: HistoryMessage; models: readonly RemoteModel[] }): ReactElement | null {
   const calls = msg.toolCalls ?? []
   const failed = calls.filter((c) => callState(c) === 'error').length
   const parts: Array<'think' | 'tool' | 'fail'> = []
@@ -332,9 +334,10 @@ function TurnMeta({ msg }: { msg: HistoryMessage }): ReactElement | null {
   }
   const starts = calls.map((c) => c.startedAt).filter((v): v is number => typeof v === 'number')
   const ends = calls.map((c) => c.endedAt).filter((v): v is number => typeof v === 'number')
-  const took = starts.length && ends.length ? formatDuration(Math.max(...ends) - Math.min(...starts)) : null
-  const model = msg.model?.trim()
-  if (!calls.length && !msg.timestamp && !model) return null
+  const elapsed = msg.elapsedMs || (starts.length && ends.length ? Math.max(...ends) - Math.min(...starts) : 0)
+  const took = elapsed > 0 ? formatDuration(elapsed) : null
+  const model = modelLabel(msg, models)
+  if (!msg.text && !calls.length && !msg.timestamp && !model) return null
   return (
     <div className="v3-msg-meta v3-turn-meta" data-testid="remote-turn-meta">
       {calls.length ? (
@@ -349,13 +352,14 @@ function TurnMeta({ msg }: { msg: HistoryMessage }): ReactElement | null {
       ) : null}
       {took ? <span className="v3-turn-receipt" data-sum="">{took}</span> : null}
       {failed ? <span className="v3-turn-sum v3-operation-failure" data-sum="">{failed} 个失败</span> : null}
-      <i className="v3-turn-meta-gap" aria-hidden="true" />
+      {calls.length ? <i className="v3-turn-meta-gap" aria-hidden="true" /> : null}
       {msg.timestamp ? (
         <span className="v3-msg-meta-part">
           <time className="v3-time ui-num" dateTime={new Date(msg.timestamp).toISOString()}>{formatClock(msg.timestamp)}</time>
         </span>
       ) : null}
-      {model ? <span className="v3-act-model" title={model}>{model}</span> : null}
+      {model ? <span className="v3-act-model" title={msg.model}>{model}</span> : null}
+      {msg.text?.trim() && <CopyButton className="v3-msg-btn v3-msg-meta-copy" label="复制回复" text={msg.text} />}
     </div>
   )
 }
@@ -371,12 +375,20 @@ function UserMessage({
   sessionId: string
   onOpenImage: (url: string) => void
 }): ReactElement {
-  const [copied, setCopied] = useState(false)
   const paragraphs = (msg.text ?? '').split(/\n{2,}/)
   return (
     <article className="v3-msg user" data-msg-id={msg.id}>
       <div className="v3-user-body">
-        <div className="v3-bubble">
+        {msg.qa?.length ? (
+          <div className="v3-qa">
+            {msg.qa.map((item, i) => (
+              <div className="v3-qa-item" key={i}>
+                <div className="v3-qa-q">{item.question}</div>
+                {item.answer && <div className="v3-qa-a">{item.answer}</div>}
+              </div>
+            ))}
+          </div>
+        ) : <div className="v3-bubble">
           {msg.text ? (
             <div className="v3-user-text" data-user-text="">
               {paragraphs.map((p, i) => (
@@ -391,25 +403,9 @@ function UserMessage({
               ))}
             </div>
           ) : null}
-        </div>
+        </div>}
         <div className="v3-msg-meta v3-user-actions" role="toolbar" aria-label="消息操作">
-          {msg.text ? (
-            <Btn
-              variant="ghost"
-              size="sm"
-              icon
-              className="v3-msg-btn"
-              aria-label={copied ? '已复制' : '复制'}
-              onClick={() => {
-                void navigator.clipboard?.writeText(msg.text ?? '').then(() => {
-                  setCopied(true)
-                  setTimeout(() => setCopied(false), 1500)
-                })
-              }}
-            >
-              {copied ? <Check size={14} /> : <Copy size={14} />}
-            </Btn>
-          ) : null}
+          {msg.text ? <CopyButton className="v3-msg-btn" text={msg.text} /> : null}
           {msg.timestamp ? (
             <time className="v3-time ui-num" dateTime={new Date(msg.timestamp).toISOString()}>{formatClock(msg.timestamp)}</time>
           ) : null}
@@ -421,6 +417,9 @@ function UserMessage({
 
 function AssistantMessage({
   msg,
+  receipt,
+  models,
+  tail,
   live,
   client,
   sessionId,
@@ -428,18 +427,22 @@ function AssistantMessage({
   onOpenImage
 }: {
   msg: HistoryMessage
+  receipt?: HistoryMessage
+  models: readonly RemoteModel[]
+  tail: boolean
   live: boolean
   client: RemoteClient
   sessionId: string
   onOpenArtifact: (artifact: RemoteArtifact) => void
   onOpenImage: (url: string) => void
 }): ReactElement {
+  const error = msg.error || (msg.isError ? msg.errorMessage : undefined)
   const thinking = msg.thinking?.trim()
   const hasProcess = !!thinking || !!msg.toolCalls?.length
   const prose = msg.text?.trim() ? (
     <div className="v3-process-notes">
       <div className="v3-para">
-        <MarkdownView text={msg.text} />
+        <MarkdownView text={msg.text} live={live && !msg.toolCalls?.length} />
       </div>
     </div>
   ) : null
@@ -452,27 +455,20 @@ function AssistantMessage({
     </TurnProcess>
   ) : null
   return (
-    <article className={`v3-msg assistant${live ? ' streaming' : ''}`} data-turn-id={msg.id} data-tail={live || undefined} data-transcript-view="concise">
+    <article className={`v3-msg assistant${live ? ' streaming' : ''}`} data-turn-id={msg.id} data-tail={tail || undefined} data-transcript-view="concise">
       <div className="v3-assistant-body">
         <div className="v3-spread" data-live={live || undefined}>
-          {live ? (
-            <>
-              {process}
-              {prose}
-            </>
-          ) : (
-            <>
-              {prose}
-              {process}
-            </>
-          )}
+          {msg.toolCalls?.length ? prose : null}
+          {process}
+          {!msg.toolCalls?.length ? prose : null}
+          {live && !prose && !process && !error && <div className="rw-pending" role="status"><TermSpinner />正在作答…</div>}
         </div>
-        {msg.isError && msg.errorMessage ? (
+        {error ? (
           <div className="ui-card ui-card--pad-md" data-tone="fail" role="alert">
             <div className="ui-card__head">
               <CardStatus tone="fail" icon={<AlertCircle size={14} />}>出错了</CardStatus>
             </div>
-            <div className="ui-card__body">{msg.errorMessage}</div>
+            <div className="ui-card__body">{error}</div>
           </div>
         ) : null}
         {msg.artifacts?.length ? (
@@ -485,7 +481,7 @@ function AssistantMessage({
             ))}
           </div>
         ) : null}
-        {!live ? <TurnMeta msg={msg} /> : null}
+        {!live && receipt ? <TurnMeta msg={receipt} models={models} /> : null}
       </div>
     </article>
   )
@@ -505,6 +501,7 @@ interface MessageListProps {
   client: RemoteClient
   sessionId: string | null
   messages: readonly HistoryMessage[]
+  models: readonly RemoteModel[]
   hasMore: boolean
   loadingMore: boolean
   running: boolean
@@ -527,6 +524,7 @@ export function MessageList({
   client,
   sessionId,
   messages,
+  models,
   hasMore,
   loadingMore,
   running,
@@ -542,8 +540,17 @@ export function MessageList({
   const ids = useMemo(() => messages.map((msg) => msg.id), [messages])
   const { start, end } = windowRange(ids, messageWindow)
   const trimmedEnd = end < messages.length
+  const visible = useMemo(() => messages.slice(start, end), [messages, start, end])
+  const receipts = useMemo(() => assistantRows(visible), [visible])
   const anchorRef = useRef<{ id: string; offset: number } | null>(null)
   const earlierRef = useRef<{ firstId: string; anchor: { id: string; offset: number } | null } | null>(null)
+
+  useLayoutEffect(() => {
+    pinnedRef.current = true
+    earlierRef.current = null
+    anchorRef.current = null
+    setShowJump(false)
+  }, [sessionId])
 
   const moveWindow = (next: MessageWindow | null): void => {
     anchorRef.current = captureAnchor(scrollRef.current)
@@ -630,7 +637,7 @@ export function MessageList({
 
   return (
     <div className="rw-stream-host">
-      <div className="rw-stream-scroll" ref={scrollRef} onScroll={onScroll} data-testid="remote-message-list">
+      <div className="rw-stream-scroll v3-stream" ref={scrollRef} onScroll={onScroll} data-testid="remote-message-list">
         <div className="rw-stream">
           {hasMore || start > 0 ? (
             <Btn variant="ghost" size="sm" className="rw-load-more" disabled={loadingMore} onClick={onEarlier}>
@@ -640,10 +647,17 @@ export function MessageList({
 
           {!running && messages.length === 0 ? <EmptyState title="开始新对话" text="问点什么，或在电脑上让 Agent 直接动手。" /> : null}
 
-          {messages.slice(start, end).map((msg, offset) => {
+          {visible.map((msg, offset) => {
             const i = start + offset
             if (msg.role === 'user') return <UserMessage key={msg.id} msg={msg} client={client} sessionId={sessionId} onOpenImage={onOpenImage} />
-            if (msg.role === 'system') {
+            if (msg.role === 'bash' && msg.bash) {
+              return <article key={msg.id} className="v3-msg bash" data-msg-id={msg.id}>
+                <StepRow client={client} sessionId={sessionId} messageId={msg.id} onOpenImage={onOpenImage}
+                  call={{ id: msg.id, name: 'bash', args: { command: msg.bash.command }, output: msg.text,
+                    cancelled: msg.bash.cancelled, status: msg.bash.exitCode ? 'error' : 'ok' }} />
+              </article>
+            }
+            if (msg.role === 'system' || msg.role === 'note') {
               return msg.text ? <div key={msg.id} className="rw-system-line">{msg.text}</div> : null
             }
             if (msg.role !== 'assistant' && msg.role !== 'toolResult') return null
@@ -651,6 +665,9 @@ export function MessageList({
               <AssistantMessage
                 key={msg.id}
                 msg={msg}
+                receipt={receipts.get(msg.id)}
+                models={models}
+                tail={i === messages.length - 1}
                 live={i === liveIndex}
                 client={client}
                 sessionId={sessionId}
@@ -660,7 +677,7 @@ export function MessageList({
             )
           })}
 
-          {running && liveIndex < 0 ? (
+          {!trimmedEnd && running && liveIndex < 0 ? (
             <article className="v3-msg assistant streaming" data-tail="">
               <div className="v3-assistant-body">
                 <div className="v3-process-head rw-pending" role="status">

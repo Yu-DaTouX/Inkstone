@@ -1,6 +1,6 @@
 // 桌面端 ui 组件在网页版的轻量对应：输出和桌面端一样的类名与结构，样式来自 desktop-look.css 引入的桌面端样式文件
-import type { ButtonHTMLAttributes, ReactElement, ReactNode } from 'react'
-import { ChevronRight } from '@icons'
+import { useEffect, useState, type ButtonHTMLAttributes, type ReactElement, type ReactNode } from 'react'
+import { Check, ChevronRight, Copy, X } from '@icons'
 import { BRAND_FRAME, BRAND_PROMPT, BRAND_VIEW_BOX } from '@shared/brand-geometry'
 
 type BtnVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
@@ -20,6 +20,39 @@ export function Btn({ variant = 'secondary', size = 'md', icon = false, classNam
     <button {...rest} type={type} className={cls}>
       <span className="ui-btn__label">{children}</span>
     </button>
+  )
+}
+
+async function copyText(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text)
+  // 局域网 HTTP 没有 Clipboard API，但浏览器仍允许在点击事件中复制选区。
+  const field = document.createElement('textarea')
+  field.value = text
+  field.readOnly = true
+  field.style.cssText = 'position:fixed;inset:0 auto auto 0;opacity:0'
+  const previous = document.activeElement
+  document.body.append(field)
+  try {
+    field.select()
+    if (!document.execCommand('copy')) throw new Error('copy')
+  } finally {
+    field.remove()
+    if (previous instanceof HTMLElement) previous.focus({ preventScroll: true })
+  }
+}
+
+export function CopyButton({ text, label = '复制', className }: { text: string; label?: string; className: string }): ReactElement {
+  const [result, setResult] = useState<'已复制' | '复制失败' | null>(null)
+  useEffect(() => {
+    if (!result) return
+    const timer = window.setTimeout(() => setResult(null), 1500)
+    return () => window.clearTimeout(timer)
+  }, [result])
+  return (
+    <Btn variant="ghost" size="sm" icon className={className} aria-label={result ?? label} title={result ?? label}
+      onClick={() => void copyText(text).then(() => setResult('已复制'), () => setResult('复制失败'))}>
+      {result === '已复制' ? <Check size={14} /> : result ? <X size={14} /> : <Copy size={14} />}
+    </Btn>
   )
 }
 
