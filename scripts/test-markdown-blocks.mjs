@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { build } from 'esbuild'
+import { importTestBundle } from './lib/test-bundle.mjs'
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const dir = await mkdtemp(join(tmpdir(), 'yan-md-blocks-'))
@@ -47,6 +48,22 @@ const texts = (text) => splitMarkdownBlocks(text).map((b) => b.text)
 const kbdHtml = (text) =>
   renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm], rehypePlugins: [rehypeKbd] }, text)).replace(/\n(?=<)|(?<=>)\n/g, '')
 const footnoteHtml = kbdHtml('脚注[^1]。\n\n[^1]: 定义内容。\n')
+
+const { rehypeListMarkers } = await importTestBundle({ entryPoints: ['src/renderer/src/features/session/markdown-list-markers.ts'] })
+const listHtml = text => renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm], rehypePlugins: [rehypeListMarkers] }, text))
+check('有序列表编号是可选文字，保留起始值、连续编号和正文前的空格', () => {
+  const list = listHtml('9. **甲**\n1. 乙')
+  assert.match(list, /<li data-numbered=""><span class="v3-list-number" aria-hidden="true">9\. <\/span><strong>甲/)
+  assert.match(list, />10\. <\/span>乙/)
+  assert.match(listHtml('0. 甲\n\n1. 乙'), /<p><span [^>]*>0\. <\/span>甲<\/p>/)
+})
+check('嵌套序号保持字母和罗马数字，任务项不额外显示编号', () => {
+  const list = listHtml('1. 甲\n\n   27. 乙\n\n       4. 丙')
+  assert.deepEqual([...list.matchAll(/class="v3-list-number"[^>]*>([^<]+)/g)].map(m => m[1]), ['1. ', 'aa. ', 'iv. '])
+  const tasks = listHtml('1. [x] 完成\n2. 正文\n\n- 无序')
+  assert.equal(tasks.match(/v3-list-number/g)?.length, 1)
+  assert.match(tasks, />2\. <\/span>正文/)
+})
 
 const answer = [
   '## 结论', '', '可以，按下面三步走：', '', '1. 先确认输入格式', '2. 写分帧函数', '3. 补边界测试', '',

@@ -29,6 +29,7 @@ import { createMarkdownPathCache } from './markdown-path-cache'
 import { MarkdownTable } from './MarkdownTable'
 import { throttleTail, type TailHold } from './markdown-tail-throttle'
 import { rehypeKbd } from './markdown-kbd'
+import { rehypeListMarkers } from './markdown-list-markers'
 import { FRESH_ARRIVAL_MS, useSmoothReveal } from './smooth-reveal'
 import { mathLoadState, mathPlugins, needsMath, requestMath, subscribeMath, type MathPlugins } from './markdown-math'
 import { rehypeTypingCaret } from './typing-caret'
@@ -43,8 +44,8 @@ import '../../patterns/highlighted-code.css'
 type PluginList = NonNullable<Options['rehypePlugins']>
 
 const MD_REMARK: NonNullable<Options['remarkPlugins']> = [remarkGfm, remarkCjkAutolinkBoundary, remarkCjkFriendly]
-const MD_REHYPE: PluginList = [rehypeKbd, rehypeMarkOversizedCode, rehypeMessageHighlight]
-const MD_REHYPE_PLAIN: PluginList = [rehypeKbd]
+const MD_REHYPE_PLAIN: PluginList = [rehypeKbd, rehypeListMarkers]
+const MD_REHYPE: PluginList = [...MD_REHYPE_PLAIN, rehypeMarkOversizedCode, rehypeMessageHighlight]
 const MD_HTML_SCHEMA = { ...defaultSchema, tagNames: (defaultSchema.tagNames ?? []).filter((tag) => tag !== 'source') }
 const MD_REHYPE_HTML: PluginList = [rehypeRaw, [rehypeSanitize, MD_HTML_SCHEMA]]
 

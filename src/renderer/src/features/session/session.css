@@ -333,7 +333,14 @@
   .v3-prose :is(ul, ol) ol { list-style-type: lower-alpha; }
   .v3-prose :is(ul, ol) :is(ul, ol) ul { list-style-type: square; }
   .v3-prose :is(ul, ol) :is(ul, ol) ol { list-style-type: lower-roman; }
-  .v3-prose li.task-list-item { list-style: none; }
+  .v3-prose li.task-list-item, .v3-prose li[data-numbered] { list-style: none; }
+  .v3-prose .v3-list-number {
+    display: inline-flex;
+    justify-content: flex-end;
+    width: var(--s-20);
+    margin-inline-start: calc(-1 * var(--s-20));
+    white-space: pre;
+  }
 
   .ask-dock { position: relative; }
   .ask-dock-leave { flex: none; overflow: hidden; transition: height var(--dur-base) var(--ease); }
