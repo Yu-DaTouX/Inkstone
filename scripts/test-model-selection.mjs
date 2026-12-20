@@ -32,6 +32,13 @@ try {
  current={model:null}
  api.setModel=async()=>({ok:false,error:'provider unavailable'})
  assert.deepEqual(await applyRememberedModel(api,a),{ok:false,error:'provider unavailable'})
+ const {restoreUnsavedSelection}=await load('src/main/model-default.ts','default-restore')
+ const restoreApi=(state)=>{const log=[];return{log,getState:()=>state,listModels:async()=>[a,b],setModel:async(provider,id)=>{log.push(['model',provider,id]);state={...state,model:{provider,id}};return{ok:true}},setThinking:async(level)=>{log.push(['thinking',level]);state={...state,thinkingLevel:level};return{ok:true}}}}
+ let r=restoreApi({model:a,thinkingLevel:'medium',availableThinkingLevels:[]});await restoreUnsavedSelection(r,{unsaved:true,model:a,thinkingLevel:'high'});assert.deepEqual(r.log,[['thinking','high']],'Unsaved session keeps its effort after a refresh even before levels are known')
+ r=restoreApi({model:a,thinkingLevel:'medium',availableThinkingLevels:['low','medium','high']});await restoreUnsavedSelection(r,{unsaved:true,model:b,thinkingLevel:'high'});assert.deepEqual(r.log,[['model','two','same'],['thinking','high']],'Unsaved session keeps its model, then its effort')
+ r=restoreApi({model:a,thinkingLevel:'medium',availableThinkingLevels:['low','medium']});await restoreUnsavedSelection(r,{unsaved:true,model:a,thinkingLevel:'max'});assert.deepEqual(r.log,[],'An effort the model does not list is left to pi')
+ r=restoreApi({model:a,thinkingLevel:'medium'});await restoreUnsavedSelection(r,{unsaved:false,model:b,thinkingLevel:'high'});assert.deepEqual(r.log,[],'Saved sessions keep what pi restored from the file')
+ r=restoreApi({model:a,thinkingLevel:'medium'});await restoreUnsavedSelection(r,{unsaved:true,model:{provider:'antigravity',id:'x'},thinkingLevel:'high'},'antigravity');assert.deepEqual(r.log,[],'Antigravity sessions are skipped')
  const {RunnerRegistry}=await load('src/main/runners.ts','runners')
  let applied=0,stopped=0,allowed=true
  const make=()=>({state:{sessionId:'fixture',isAgentRunning:false,isStreaming:false,cwd:'C:/fixture'},getState(){return this.state},getConn:()=>({state:'ready'}),hasRunningBash:()=>false,getPendingUiCount:()=>0,setRunnerGeneration(){},start:async()=>({ok:true}),stop:async()=>{stopped++},initializeContextBudgetV1Default:async()=>({ok:true}),async newSession(){this.state={...this.state,sessionFile:undefined};return{ok:true}},async switchSession(path){this.state={...this.state,sessionFile:path};return{ok:true}}})
