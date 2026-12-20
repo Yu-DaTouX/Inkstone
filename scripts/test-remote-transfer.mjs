@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { importTestBundle } from './lib/test-bundle.mjs'
 import { withTestDir } from './lib/test-env.mjs'
 
-const { planTransfer, transferFile } = await importTestBundle({ entryPoints: ['src/main/remote-transfer.ts'] })
+const { planTransfer, sftpEnvironment, transferFile } = await importTestBundle({ entryPoints: ['src/main/remote-transfer.ts'] })
 await withTestDir('remote-transfer-', async root => {
   const local = join(root, 'local')
   const remote = join(root, '远端 files')
@@ -69,12 +69,17 @@ await withTestDir('remote-transfer-', async root => {
   const dir = join(process.env.SystemRoot || 'C:/Windows', 'System32', 'OpenSSH')
   const client = win ? join(dir, 'sftp.exe') : '/usr/bin/sftp'
   const server = win ? join(dir, 'sftp-server.exe') : '/usr/lib/openssh/sftp-server'
+  const env = sftpEnvironment()
+  if (win && process.env.ProgramData) {
+    const key = Object.keys(env).find(name => name.toLowerCase() === 'programdata')
+    assert.equal(env[key], process.env.ProgramData, 'Windows OpenSSH 启动需要 ProgramData')
+  }
   if (!existsSync(client) || !existsSync(server)) {
     console.log('跳过本机 SFTP 子系统：未安装')
     return
   }
   const batch = (cwd, commands) => new Promise((done, fail) => {
-    const child = spawn(client, ['-q', '-b', '-', '-D', server.replaceAll('\\', '/')], { cwd, windowsHide: true, timeout: 15000 })
+    const child = spawn(client, ['-q', '-b', '-', '-D', server.replaceAll('\\', '/')], { cwd, env, windowsHide: true, timeout: 15000 })
     let stderr = ''
     child.stdout.resume()
     child.stderr.on('data', c => { stderr += c })
