@@ -4,7 +4,11 @@ import { useI18n, useT } from '../i18n'
 import { useStore } from '../state/store'
 import { splitColumns, splitTileKey, useSplitView, type SplitLayout, type SplitSessionRef } from '../state/split-view'
 import { Icon } from '../features/session/Icon'
-import { Badge, Button, IconButton, Splitter } from '../ui'
+import { Button, IconButton, Splitter } from '../ui'
+import { Card, CardActions, CardHead, CardMeta, CardTitle } from '../ui/Card'
+import { localizeApprovalText } from '../features/session/approval-reason-text'
+import { useSessionText } from '../features/session/text'
+import '../features/session/approval.css'
 import { ChatMain } from './ChatMain'
 import { SessionView } from '../features/session/SessionView'
 import { composerSubmitIdentity } from '../state/composer-recovery'
@@ -308,6 +312,7 @@ function PeerComposer({ target }: { target: SplitSessionRef }): JSX.Element {
   const { lang } = useI18n()
   const text = splitText(lang)
   const { sessionId, title: paneTitle, draft, attachmentCount, running, model, cwdBusy } = useStore(useMemo(() => createSplitPeerComposerSelector(target), [target]))
+  const tt = useSessionText()
   const ask = usePeerAsk(target)
   const anchor = useRef<HTMLDivElement>(null)
   const [stopping, setStopping] = useState(false)
@@ -322,19 +327,43 @@ function PeerComposer({ target }: { target: SplitSessionRef }): JSX.Element {
     )
   })
 
+  const name = paneTitle || t('split.untitled')
+  const state = ask?.kind === 'approval' ? tt('awaitApproval') : t('split.waiting')
+  const headline = ask?.kind === 'approval' ? localizeApprovalText(ask.text, lang) : ask?.text
+
+  // 与跨会话审批卡同一套外观：来源行写明会话，下面是只读的迷你卡，审批本身到该会话里做
   return ask ? (
-    <div ref={anchor} className="v3-split-peer-ask" role="group" aria-label={ask.kind === 'approval' ? t('split.waitingApproval') : t('split.waiting')} data-testid="v3-split-peer-ask">
+    <div ref={anchor} className="v3-split-peer-ask" role="group" aria-label={`${name} · ${state}`} data-testid="v3-split-peer-ask">
       <FileDropOverlay state={dropZone} />
-      <div className="v3-split-peer-bar">
-        <Badge tone="ask">{ask.kind === 'approval' ? t('split.waitingApproval') : t('split.waiting')}</Badge>
-        {model ? <span className="v3-split-model">{model}</span> : null}
-      </div>
-      {ask.text ? <p className="v3-split-peer-ask-text">{ask.text}</p> : null}
-      <div className="v3-split-peer-bar">
-        <Button size="sm" variant="secondary" onPress={() => answerSplitSession(target)} data-testid="v3-split-peer-answer">
-          {ask.kind === 'approval' ? t('split.handle') : t('split.answer')}
-        </Button>
-      </div>
+      <button
+        type="button"
+        className="v3-approval-origin"
+        data-testid="v3-split-peer-origin"
+        title={name}
+        onClick={() => answerSplitSession(target)}
+      >
+        <Icon name="message" size={14} />
+        <span className="v3-approval-origin-name">{name}</span>
+        <span className="v3-approval-origin-state">· {state}</span>
+      </button>
+      <Card
+        padding="sm"
+        tone="ask"
+        className="v3-approval v3-approval-mini"
+        data-foreign="1"
+        data-risk={ask.risk}
+        data-testid="v3-split-peer-card"
+      >
+        <CardHead className="v3-approval-head">
+          <CardTitle className="v3-approval-title" title={headline || undefined}>{headline || state}</CardTitle>
+          {model ? <CardMeta className="v3-split-model">{model}</CardMeta> : null}
+        </CardHead>
+        <CardActions className="v3-approval-foot">
+          <Button size="sm" variant="primary" onPress={() => answerSplitSession(target)} data-testid="v3-split-peer-answer">
+            {ask.kind === 'approval' ? t('split.handle') : t('split.answer')}
+          </Button>
+        </CardActions>
+      </Card>
     </div>
   ) : (
     <div ref={anchor} className="t3-composer-shell v3-split-peer-composer" data-testid="v3-split-peer-composer" title={model || undefined}>
