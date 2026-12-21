@@ -47,7 +47,7 @@ const SEARCH_MIN_LENGTH = 2
 
 export function AddProjectPalette(): ReactElement | null {
   const isOpen = useAddProjectPalette((s) => s.isOpen)
-  const presence = usePresence(isOpen, { exit: 'snap' })
+  const presence = usePresence(isOpen, { exit: '3' })
   return presence.present ? <AddProjectBody isOpen={isOpen} /> : null
 }
 
@@ -285,7 +285,7 @@ function AddProjectBody({ isOpen }: { isOpen: boolean }): ReactElement {
   }
 
   const confirm = (): void => {
-    if (busy) return
+    if (busy || !isOpen) return
     if (view === 'root') {
       const item = sources[safeActive]
       if (item) pickSource(item.id)

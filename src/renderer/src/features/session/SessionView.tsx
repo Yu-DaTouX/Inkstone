@@ -15,7 +15,7 @@ import { OutlineRail, userTurnRenderIndex } from './OutlineRail'
 import { HomeBackdrop } from '../ambient/HomeBackdrop'
 import { asciiBackgroundEnabled } from '../ambient/ascii-field-model'
 import { Button } from '../../ui'
-import { motionAllowed } from '../../ui/motion-hooks'
+import { motionAllowed, usePresence } from '../../ui/motion-hooks'
 import { cancelClockFrame, requestClockFrame } from '../../lib/frame-clock'
 import { ChevronDown } from '../../ui/icons'
 import { sameViewPath, sessionViewIdentity, viewMatchesProjectedSession } from './view-state'
@@ -48,6 +48,7 @@ import { domAnchor, domMetrics, domReadingAnchors, glideSettle, keepSettleAnchor
 import { FLIGHT_FRAME_CAP_MS, FLIGHT_INSET_PX, FLIGHT_SETTLE_FRAMES, FLIGHT_SETTLE_STILL, flightPhase, flightTravel, ghostRows, landingIndices, planFlight } from './timeline-flight'
 import { createGhostLayer, type GhostLayer } from './flight-ghosts'
 import './session.css'
+import { focusComposerEditor } from './question-composer'
 import { CONTENT_WEIGHT_LIMIT, readVirtualCache, saveVirtualCache, sessionWeight, virtualizeSession } from './virtual-cache'
 import { withSubmittingMessages } from '../../state/submitting-messages'
 import { cssQuoted, highlightMessageElement, nextFrame, registerMessageLocator, type MessageLocator } from '../../state/message-locator'
@@ -356,6 +357,10 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
   const [stick, setStick] = useState(true)
   const [showJump, setShowJump] = useState(false)
   const stickRef = useRef(true)
+  const jumpVisible = showJump && !stick
+  const jumpPresence = usePresence(jumpVisible, { exit: '2' })
+  const jumpRef = useRef<HTMLDivElement | null>(null)
+  const jumpFocused = useRef(false)
   const emptyRef = useRef(false)
   const intentRef = useRef<number | null>(null)
   const streamRef = useRef<HTMLDivElement | null>(null)
@@ -1212,7 +1217,18 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     }
   }), [findTexts, setStickNow, turnNode, flyToRow])
 
+  // 按钮退场（变 inert）或减少动效时直接卸载，持有的焦点都会掉到 body：交给输入框
+  useLayoutEffect(() => {
+    if (jumpVisible) return
+    const active = document.activeElement
+    const held = jumpRef.current?.contains(active) || (jumpFocused.current && (!active || active === document.body))
+    jumpFocused.current = false
+    if (held) focusComposerEditor()
+  }, [jumpVisible])
+
   const jumpToBottom = useCallback(() => {
+    // 键盘按下按钮：按钮马上要退场或卸载，先把焦点交给输入框
+    if (jumpRef.current?.contains(document.activeElement)) focusComposerEditor()
     setStickNow(true)
     setShowJump(false)
     intentRef.current = null
@@ -1302,9 +1318,19 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
         )}
 
         {readOnly ? null : (
-          <div className="v3-jump">
-            {showJump && !stick ? (
-              <Button className="v3-jump-btn" data-testid="v3-jump" variant="glass" size="sm" icon={<ChevronDown size={14} />} aria-label={t('chat.jumpToBottom')} title={t('chat.jumpToBottom')} onPress={jumpToBottom}>
+          <div
+            className="v3-jump"
+            ref={jumpRef}
+            inert={jumpPresence.closing || undefined}
+            onFocus={() => { jumpFocused.current = true }}
+            onBlur={(event) => {
+              // 卸载导致的失焦不算移走：按钮已不在文档里时保留标记，交给上面的 layout effect
+              const button = event.target
+              window.setTimeout(() => { if (button.isConnected) jumpFocused.current = false }, 0)
+            }}
+          >
+            {jumpPresence.present ? (
+              <Button className="v3-jump-btn" data-testid="v3-jump" data-closing={jumpPresence.closing ? '' : undefined} variant="glass" size="sm" icon={<ChevronDown size={14} />} aria-label={t('chat.jumpToBottom')} title={t('chat.jumpToBottom')} onPress={jumpToBottom}>
                 {t('chat.jumpToBottom')}
               </Button>
             ) : null}

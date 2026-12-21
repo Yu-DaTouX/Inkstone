@@ -20,6 +20,36 @@ await runSuite(import.meta.url, async (ok, compile) => {
   layer.popModal(settings)
   ok(layer.modalsAbove(settings) === 0 && !layer.isModalOpen(), '未登记的层上方计数为 0')
 
+  layer.pushModal(palette)
+  ok(!layer.modalAllowsReopen('commandPalette'), '打开中的面板不放行任何全局快捷键')
+  layer.setModalClosing(palette, 'commandPalette')
+  ok(layer.isModalOpen() && layer.modalAllowsReopen('commandPalette'), '退场中仍算模态，只放行它自己的重开快捷键')
+  ok(!layer.modalAllowsReopen('newSession') && !layer.modalAllowsReopen('stopRun'), '退场中其他全局快捷键仍被挡住')
+  layer.pushModal(settings)
+  ok(!layer.modalAllowsReopen('commandPalette'), '上面还有别的模态时不放行重开')
+  layer.popModal(settings)
+  layer.setModalClosing(palette, null)
+  ok(!layer.modalAllowsReopen('commandPalette'), '没有重开快捷键的面板退场中一律挡住')
+  layer.setModalClosing(palette, false)
+  ok(!layer.modalAllowsReopen('commandPalette'), '重新打开后回到普通模态')
+  layer.setModalClosing(palette, 'commandPalette')
+  layer.popModal(palette)
+  ok(!layer.isModalOpen() && !layer.modalAllowsReopen('commandPalette'), '卸载后登记与退场标记一起清掉')
+
+  const sheet = { id: 'sheet' }
+  const other = { id: 'other' }
+  const inLayer = (layer) => ({ closest: (selector) => (selector.includes('dialog') ? layer : null) })
+  ok(!layer.keyYieldsToModal(), '没有模态时页面级按键照常')
+  layer.pushModal(palette)
+  ok(layer.keyYieldsToModal(), '模态打开时页面级按键（问答数字键、卡片聚焦键）让位')
+  layer.setModalClosing(palette, 'commandPalette')
+  ok(layer.keyYieldsToModal(inLayer(null), inLayer(null)), '退场期间仍让位（如第二次 Esc 不退出底层全屏）')
+  ok(!layer.keyYieldsToModal(inLayer(sheet), inLayer(sheet)), '监听器自己就在对话框里、焦点也在同一层时不让位')
+  ok(!layer.keyYieldsToModal(inLayer(sheet), inLayer(null)), '监听器在对话框里、焦点不在任何对话框时不让位')
+  ok(layer.keyYieldsToModal(inLayer(sheet), inLayer(other)), '焦点在另一个对话框里时让位')
+  layer.popModal(palette)
+  ok(!layer.keyYieldsToModal(inLayer(null), inLayer(other)), '模态卸载后恢复')
+
   const listeners = new Map()
   const inComposer = { closest: (selector) => (selector === '.composer-v3' ? {} : null) }
   const inTerminal = { closest: () => null }

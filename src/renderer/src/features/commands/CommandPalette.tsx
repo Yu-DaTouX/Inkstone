@@ -114,6 +114,8 @@ interface RunResult {
   ok: boolean
   error?: string
   keepOpen?: boolean
+  /** 面板退场完成、焦点归还之后再做的事 */
+  afterClose?: () => void
 }
 
 const SETTINGS_COMMAND_PREFIX = 'settings:'
@@ -157,15 +159,25 @@ function shortcutKeys(id: ShortcutId): readonly string[] | undefined {
 }
 
 export function CommandPalette(props: CommandPaletteProps): ReactElement | null {
-  const presence = usePresence(props.isOpen, { exit: 'snap' })
-  return presence.present ? <CommandPaletteBody {...props} /> : null
+  const presence = usePresence(props.isOpen, { exit: '3' })
+  const afterClose = useRef<(() => void) | null>(null)
+  useEffect(() => {
+    // 重新打开就作废；真正卸载（焦点已归还）后才执行
+    if (props.isOpen) afterClose.current = null
+    if (presence.present) return
+    const run = afterClose.current
+    afterClose.current = null
+    run?.()
+  }, [presence.present, props.isOpen])
+  const onAfterClose = useCallback((run: () => void) => { afterClose.current = run }, [])
+  return presence.present ? <CommandPaletteBody {...props} onAfterClose={onAfterClose} /> : null
 }
 
 const NO_MESSAGES: readonly UIMessage[] = []
 const NO_SESSIONS: readonly SessionSummary[] = []
 const NO_TITLES: Readonly<Record<string, string>> = {}
 
-function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPaletteProps): ReactElement | null {
+function CommandPaletteBody({ isOpen, onOpenChange, onNavigate, onAfterClose }: CommandPaletteProps & { onAfterClose: (run: () => void) => void }): ReactElement | null {
   const { lang } = useI18n()
   const text = commandText(lang)
   const settingsCopy = settingsText(lang)
@@ -175,6 +187,9 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
+  // 每次打开、关闭、卸载都换代；异步命令返回时代号不符就只丢弃结果，不动新一代的 busy、错误和开关
+  const generation = useRef(0)
+  useEffect(() => () => { generation.current += 1 }, [])
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -199,6 +214,7 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
   })
 
   useEffect(() => {
+    generation.current += 1
     if (!isOpen) return
     setQuery('')
     setActiveIndex(0)
@@ -522,10 +538,9 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
         const result = await store.newSession({ scope: 'global' })
         return result.ok ? { ok: true } : { ok: false, error: result.error ?? text.failed }
       }
-      case COMMAND_ACTION_IDS.focusSearch: {
-        window.setTimeout(() => window.dispatchEvent(new CustomEvent('yan-v3-focus-search')), 0)
-        return { ok: true }
-      }
+      case COMMAND_ACTION_IDS.focusSearch:
+        // 同切换模型：等面板卸载、焦点归还之后再聚焦，否则会被归还的焦点抢走
+        return { ok: true, afterClose: () => window.dispatchEvent(new CustomEvent('yan-v3-focus-search')) }
       case COMMAND_ACTION_IDS.toggleSidebar:
         useUiV3.getState().toggleSidebar()
         return { ok: true }
@@ -573,13 +588,15 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
         return { ok: true }
       case COMMAND_ACTION_IDS.switchModel: {
         onNavigate?.('chat')
-        // 等面板关掉、焦点回到主界面后再点输入框底栏的模型按钮，否则弹层会被面板关闭时的焦点归还收起
-        window.setTimeout(() => {
-          const trigger = document.querySelector<HTMLElement>('[data-testid="composer-v3"] [data-chat-provider-model-picker="true"]')
-          if (trigger) trigger.click()
-          else openSettingsDialog('models')
-        }, 80)
-        return { ok: true }
+        // 面板卸载、焦点归还之后再点输入框底栏的模型按钮，否则弹层会被面板关闭时的焦点归还收起
+        return {
+          ok: true,
+          afterClose: () => {
+            const trigger = document.querySelector<HTMLElement>('[data-testid="composer-v3"] [data-chat-provider-model-picker="true"]')
+            if (trigger) trigger.click()
+            else openSettingsDialog('models')
+          }
+        }
       }
       case COMMAND_ACTION_IDS.permissionMode:
         requestPermissionMode(permission === 'all' ? 'danger' : 'all')
@@ -613,7 +630,8 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
   }
 
   const execute = async (item: CommandItem): Promise<void> => {
-    if (item.disabled || busyRef.current) return
+    if (item.disabled || busyRef.current || !isOpen) return
+    const run = generation.current
     busyRef.current = true
     setBusy(true)
     setError(null)
@@ -623,13 +641,16 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
     } catch (caught) {
       result = { ok: false, error: caught instanceof Error ? caught.message : String(caught) }
     }
-    busyRef.current = false
-    setBusy(false)
-    if (result.ok) {
-      if (!result.keepOpen) onOpenChange(false)
+    if (run !== generation.current) return
+    if (result.ok && !result.keepOpen) {
+      // 保持 busy 直到卸载：退场期间不再接受第二次执行
+      if (result.afterClose) onAfterClose(result.afterClose)
+      onOpenChange(false)
       return
     }
-    setError(result.error ?? text.failed)
+    busyRef.current = false
+    setBusy(false)
+    if (!result.ok) setError(result.error ?? text.failed)
   }
 
   const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
@@ -657,7 +678,7 @@ function CommandPaletteBody({ isOpen, onOpenChange, onNavigate }: CommandPalette
   }
 
   return (
-    <CommandSurface isOpen={isOpen} onOpenChange={onOpenChange} aria-label={text.paletteLabel} className="cmd-surface">
+    <CommandSurface isOpen={isOpen} onOpenChange={onOpenChange} aria-label={text.paletteLabel} className="cmd-surface" reopenShortcut="commandPalette">
       <CommandSurfaceHeader>
         <InputGroup>
           <InputGroupAddon align="start">

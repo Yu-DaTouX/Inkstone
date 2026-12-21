@@ -31,6 +31,7 @@ import {
 } from './model'
 import { useArtifactText } from './text'
 import './artifacts.css'
+import { keyYieldsToModal } from '../../lib/modalLayer'
 
 const frameRecords = new Map<string, FrameRecord>()
 const frameListeners = new Set<() => void>()
@@ -285,7 +286,7 @@ export function ArtifactFrame({
   useEffect(() => {
     if (form !== 'fullscreen') return undefined
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (event.key !== 'Escape' || event.defaultPrevented || keyYieldsToModal(rootRef.current, event.target)) return
       event.preventDefault()
       event.stopPropagation()
       exitToInline()

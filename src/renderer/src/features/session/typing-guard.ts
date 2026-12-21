@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import { keyYieldsToModal } from '../../lib/modalLayer'
 
 export const TYPING_IDLE_MS = 1500
 
@@ -105,7 +106,7 @@ startTypingTracker()
 const owners: Array<{ token: symbol; focus: () => void }> = []
 
 function onCardFocusKey(event: KeyboardEvent): void {
-  if (!owners.length || !isCardFocusKey(event)) return
+  if (!owners.length || !isCardFocusKey(event) || keyYieldsToModal()) return
   event.preventDefault()
   event.stopPropagation()
   owners[owners.length - 1].focus()

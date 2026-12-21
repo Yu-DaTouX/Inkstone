@@ -1,6 +1,6 @@
 import { useEffect, useRef, type HTMLAttributes, type ReactNode } from 'react'
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
-import { popModal, pushModal } from '../lib/modalLayer'
+import { popModal, pushModal, setModalClosing } from '../lib/modalLayer'
 import { cx } from './cx'
 import { InputGroupVariantProvider } from './InputGroup'
 
@@ -13,15 +13,18 @@ export interface CommandSurfaceProps {
   className?: string
   children: ReactNode
   'data-testid'?: string
+  /** 退场中仍可用来重开本面板的全局快捷键 id（如 commandPalette），其余全局快捷键在卸载前一律挡住 */
+  reopenShortcut?: string
 }
 
-function ModalToken() {
+function ModalToken({ isOpen, reopenShortcut }: { isOpen: boolean; reopenShortcut?: string }) {
   const token = useRef(Symbol('ui-command'))
   useEffect(() => {
     const current = token.current
     pushModal(current)
     return () => popModal(current)
   }, [])
+  useEffect(() => setModalClosing(token.current, isOpen ? false : reopenShortcut ?? null), [isOpen, reopenShortcut])
   return null
 }
 
@@ -35,7 +38,8 @@ export function CommandSurface({
   isDismissable = true,
   className,
   children,
-  'data-testid': testId
+  'data-testid': testId,
+  reopenShortcut
 }: CommandSurfaceProps) {
   const popupRef = useRef<HTMLDivElement>(null)
   return (
@@ -53,8 +57,9 @@ export function CommandSurface({
               return popup && active instanceof HTMLElement && popup.contains(active) ? active : popup
             }}
           >
-            <ModalToken />
-            <div className="ui-command__dialog">{children}</div>
+            {/* 退场动画期间内容仍挂着：inert 让它既不能点也不能再收回车；模态登记随 Popup 卸载才撤销 */}
+            <ModalToken isOpen={isOpen} reopenShortcut={reopenShortcut} />
+            <div className="ui-command__dialog" inert={!isOpen || undefined}>{children}</div>
           </DialogPrimitive.Popup>
         </DialogPrimitive.Viewport>
       </DialogPrimitive.Portal>

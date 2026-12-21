@@ -12,7 +12,7 @@ import { useStore, type Store } from '../state/store'
 import { useRunnerVisibility } from '../lib/use-runner-visibility'
 import { displayedSessionOf, reconcileSplit, splitColumns, useSplitView, type SplitSessionRef } from '../state/split-view'
 import { sessionViewIdentity, viewMatchesProjectedSession } from '../features/session/view-state'
-import { isModalOpen, watchHotkeyFocus } from '../lib/modalLayer'
+import { isModalOpen, modalAllowsReopen, watchHotkeyFocus } from '../lib/modalLayer'
 import { dismissBootSplash } from '../lib/boot-splash'
 import { afterPanelSlide, panelSliding } from '../lib/panel-slide'
 import { useUiV3, useV3RouteSync } from '../state/ui-v3'
@@ -209,6 +209,11 @@ export default function ShellV3(): ReactElement {
   }, [])
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [shortcutSheetOpen, setShortcutSheetOpen] = useState(false)
+  // 第一次打开后常驻，关闭时由组件自己的 presence 播完退场再卸载内容
+  const [paletteMounted, setPaletteMounted] = useState(false)
+  const [shortcutSheetMounted, setShortcutSheetMounted] = useState(false)
+  if (paletteOpen && !paletteMounted) setPaletteMounted(true)
+  if (shortcutSheetOpen && !shortcutSheetMounted) setShortcutSheetMounted(true)
   const sessionSwitcher = useSessionSwitcher()
   useA11yAnnouncements()
   const stepSessionSwitcher = sessionSwitcher.step
@@ -497,7 +502,7 @@ export default function ShellV3(): ReactElement {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || event.isComposing || paletteOpen || isModalOpen()) return
+      if (event.defaultPrevented || event.isComposing || paletteOpen) return
       const target = event.target as HTMLElement | null
       const typing = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
       const shortcut = resolveV3Shortcut({
@@ -512,6 +517,7 @@ export default function ShellV3(): ReactElement {
         inTerminal: !!target?.closest?.('.xterm'),
         editing: typing
       }, shortcutOverridesFromSettings(useStore.getState().settings))
+      if (isModalOpen() && !(shortcut && modalAllowsReopen(shortcut))) return
       if (shortcut) {
         const ui = useUiV3.getState()
         switch (shortcut) {
@@ -760,7 +766,7 @@ export default function ShellV3(): ReactElement {
           <WindowControls panelOpen={panelOpen} onTogglePanel={route.name === 'chat' ? toggleWorkspace : undefined} />
         </div>
       </div>
-      {paletteOpen ? (
+      {paletteMounted ? (
         <Suspense fallback={null}>
           <CommandPalette
             isOpen={paletteOpen}
@@ -769,7 +775,7 @@ export default function ShellV3(): ReactElement {
           />
         </Suspense>
       ) : null}
-      {shortcutSheetOpen ? (
+      {shortcutSheetMounted ? (
         <Suspense fallback={null}>
           <ShortcutSheet isOpen={shortcutSheetOpen} onOpenChange={setShortcutSheetOpen} />
         </Suspense>

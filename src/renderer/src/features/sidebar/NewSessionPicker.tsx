@@ -41,7 +41,7 @@ interface Props {
 const samePath = (a: string | undefined, b: string): boolean => !!a && a.replace(/[\\/]+$/, '').toLowerCase() === b.replace(/[\\/]+$/, '').toLowerCase()
 
 export function NewSessionPicker({ open, onOpenChange, ...rest }: Props): ReactElement | null {
-  const presence = usePresence(open, { exit: 'snap' })
+  const presence = usePresence(open, { exit: '3' })
   return presence.present ? <PickerBody open={open} onOpenChange={onOpenChange} {...rest} /> : null
 }
 
@@ -78,7 +78,7 @@ function PickerBody({ open, onOpenChange, onProject, onNoProject }: Props): Reac
   }, [safeActive])
 
   const run = (option: PickerOption | undefined): void => {
-    if (!option) return
+    if (!option || !open) return
     close()
     if (option.kind === 'project') onProject(option.project)
     else if (option.kind === 'global') onNoProject?.()

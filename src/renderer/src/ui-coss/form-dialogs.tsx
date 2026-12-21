@@ -44,6 +44,7 @@ export function ConfirmDialog({
   tone = 'default',
   onConfirm,
   onCancel,
+  onCloseComplete,
   isConfirmDisabled = false,
   isPending: isPendingProp,
   closeOnConfirm = true,
@@ -63,6 +64,8 @@ export function ConfirmDialog({
   tone?: 'default' | 'danger'
   onConfirm: () => void | Promise<unknown>
   onCancel?: () => void
+  /** 关闭动画播完（底座已归还焦点）后调用，用来交接焦点 */
+  onCloseComplete?: () => void
   isConfirmDisabled?: boolean
   isPending?: boolean
   /** 确认后自动关闭；为 false 时由调用方关 */
@@ -99,7 +102,7 @@ export function ConfirmDialog({
     onOpenChange(false)
   }
   return (
-    <AlertDialog open={isOpen} onOpenChange={(open) => (open ? onOpenChange(true) : cancel())}>
+    <AlertDialog open={isOpen} onOpenChange={(open) => (open ? onOpenChange(true) : cancel())} onOpenChangeComplete={(open) => { if (!open) onCloseComplete?.() }}>
       <AlertDialogPopup className={SIZE[size]} backdropClassName={scrim ? SCRIM : undefined} data-testid={testId} initialFocus={tone === 'danger' ? cancelRef : confirmRef}>
         <div className="flex flex-col gap-2 p-6 pb-3">
           <AlertDialogTitle>{title}</AlertDialogTitle>

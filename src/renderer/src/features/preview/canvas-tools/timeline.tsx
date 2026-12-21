@@ -15,6 +15,7 @@ import {
 } from './timeline-model'
 import { timelineText } from './timeline-text'
 import './timeline.css'
+import { keyYieldsToModal } from '../../../lib/modalLayer'
 import { baseName as fileNameOf } from '../../../t3/adapters/surfaces'
 
 const EDITABLE_TARGET = 'input, textarea, select, [role="textbox"], [contenteditable="true"]'
@@ -112,12 +113,13 @@ export function TimelinePanel({ context }: CanvasToolPanelProps): ReactElement |
   const tracks = useMemo(() => timelineTracks(clips), [clips])
   const ticks = useMemo(() => timelineTicks(total), [total])
   const live = useRef({ total, time, playing, context })
+  const rootRef = useRef<HTMLElement>(null)
   live.current = { total, time, playing, context }
   const exporter = useVideoExport(context.abs, context.cwd)
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || keyYieldsToModal(rootRef.current, event.target)) return
       const target = event.target as HTMLElement | null
       if (target && (target.isContentEditable || target.closest(EDITABLE_TARGET))) return
       const current = live.current
@@ -165,6 +167,7 @@ export function TimelinePanel({ context }: CanvasToolPanelProps): ReactElement |
 
   return (
     <footer
+      ref={rootRef}
       className="v3-canvas-timeline"
       data-canvas-interactive
       data-canvas-timeline

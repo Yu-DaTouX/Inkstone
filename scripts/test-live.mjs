@@ -97,6 +97,9 @@ const CASES = {
   'v3-workspacefit': { probe: 'scripts/probe/v3-workspacefit.js', fixture: true, bigFileFixture: true, delay: 9000, cost: 0 },
   'v3-voicecu': { probe: 'scripts/probe/v3-voicecu.js', delay: 9000, cost: 0 },
   'v3-theme-picker': { probe: 'scripts/probe/v3-theme-picker.js', delay: 9000, cost: 0 },
+  // 隐藏窗口里退场动画会被跳过，测不到“退场期间”的按键，所以要可见窗口
+  // YAN_TEST_SYNTHETIC_ONLY=1 运行：会显示窗口（隐藏窗口里退场动画常被跳过），只用合成数据与桩函数，不需要个人凭据
+  'v3-command-surface-race': { probe: 'scripts/probe/v3-command-surface-race.js', delay: 9000, cost: 0, visible: true },
   'v3-queuestack': { probe: 'scripts/probe/v3-queuestack.js', delay: 9000, cost: 0 },
   'v3-real-send': { probe: 'scripts/probe/v3-real-send.js', fixture: true, delay: 12000, cost: 1, budget: 300000 },
   'v3-context-compact-inline': { probe: 'scripts/probe/v3-context-compact-inline.js', delay: 9000, cost: 0 },

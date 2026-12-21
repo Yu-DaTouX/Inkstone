@@ -12,22 +12,13 @@ import { SessionMenuContent } from './SessionMenuContent'
 import { exportSessionFromMenu } from './session-transfer-actions'
 import { isSessionExportFormat } from '../../../../shared/session-transfer'
 import { useSessionWatch } from '../../state/session-watch'
+import { usePresence } from '../../ui/motion-hooks'
 
-// 菜单和子菜单收起动画结束前不弹确认框、不还焦点
-const MENU_LAYERS = '.ui-popover, [data-slot="menu-popup"]'
-
-// 菜单收起时会把焦点还给会话行；改名框若先拿到焦点会被立刻夺走并按失焦提交
-function afterMenuLayers(run: () => void): void {
-  let idle = 0
-  const settle = (): void => {
-    idle = document.querySelector(MENU_LAYERS) ? 0 : idle + 1
-    if (idle < 2) {
-      requestAnimationFrame(settle)
-      return
-    }
-    run()
-  }
-  requestAnimationFrame(settle)
+interface PendingAction {
+  kind: 'rename' | 'delete'
+  id: string
+  generation: number
+  row: HTMLElement | null
 }
 
 export type MenuKey = `move:${string}` | `export:${string}` | 'rename' | 'pin' | 'archive' | 'title' | 'reveal' | 'delete' | 'unread' | 'share'
@@ -47,43 +38,46 @@ export function SessionMenu({ item, title, isCurrent, anchor, pointAnchor, open,
   const { lang } = useI18n()
   const text = v3Text(lang)
   const t = useT()
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const dialogOpen = confirmDelete
-  const [dialogReady, setDialogReady] = useState(false)
+  // 菜单内容等退场播完再卸载；每行都有一个菜单，关着时不挂载内容
+  const menuPresence = usePresence(open, { exit: '2' })
+  // 菜单（含子菜单）退场播完、内容卸载后才弹确认框或进入改名：否则菜单收起时的焦点归还会夺走它们的焦点
+  const menuSettled = !open && !menuPresence.present
+  // 改名与删除互斥，只留一个待执行动作；每次打开菜单换代，旧一代的动作和焦点目标一并作废
+  const generation = useRef(0)
+  const [pending, setPending] = useState<PendingAction | null>(null)
   useEffect(() => {
-    setDialogReady(false)
-    if (!dialogOpen || open) return
-    let frame = 0
-    let idle = 0
-    const settle = (): void => {
-      idle = document.querySelector(MENU_LAYERS) ? 0 : idle + 1
-      if (idle < 2) {
-        frame = requestAnimationFrame(settle)
-        return
-      }
-      setDialogReady(true)
-    }
-    frame = requestAnimationFrame(settle)
-    return () => cancelAnimationFrame(frame)
-  }, [dialogOpen, open])
-  const hadDialog = useRef(false)
+    if (!open) return
+    generation.current += 1
+    setPending(null)
+  }, [open])
+  const live = (action: PendingAction | null): action is PendingAction => !!action && action.generation === generation.current && action.id === item.id
+  const renameRef = useRef(onRename)
+  renameRef.current = onRename
   useEffect(() => {
-    const restore = hadDialog.current && !dialogOpen
-    hadDialog.current = dialogOpen
-    if (!restore) return
-    let frame = 0
-    let idle = 0
-    const focus = (): void => {
-      idle = document.querySelector(`[role="dialog"], ${MENU_LAYERS}`) ? 0 : idle + 1
-      if (idle < 2) {
-        frame = requestAnimationFrame(focus)
-        return
-      }
-      anchor.current?.querySelector<HTMLElement>('.v3-row')?.focus()
-    }
-    frame = requestAnimationFrame(focus)
+    if (!menuSettled || pending?.kind !== 'rename') return
+    // 等一帧让底座把焦点还完；卸载、重开菜单或换了会话就作废
+    const action = pending
+    const frame = requestAnimationFrame(() => {
+      setPending(null)
+      if (live(action)) renameRef.current()
+    })
     return () => cancelAnimationFrame(frame)
-  }, [dialogOpen, anchor])
+  }, [menuSettled, pending])
+  const deleting = live(pending) && pending.kind === 'delete' ? pending : null
+  // 确认框关闭动画结束后把焦点交回这一代菜单对应的会话行（删掉了、或期间又开过菜单就不还）
+  const closingDelete = useRef<PendingAction | null>(null)
+  const closeDelete = (next: boolean): void => {
+    if (next) return
+    closingDelete.current = deleting
+    setPending(null)
+  }
+  const restoreFocus = (): void => {
+    const action = closingDelete.current
+    closingDelete.current = null
+    if (!action || action.generation !== generation.current) return
+    const row = action.row
+    if (row?.isConnected && row.closest('[data-sidebar-row]') === row) row.focus({ preventScroll: true })
+  }
 
   const run = (key: MenuKey): void => {
     const store = useStore.getState()
@@ -107,7 +101,7 @@ export function SessionMenu({ item, title, isCurrent, anchor, pointAnchor, open,
         }
         return
       case 'rename':
-        afterMenuLayers(onRename)
+        setPending({ kind: 'rename', id: item.id, generation: generation.current, row: null })
         return
       case 'pin':
         void store.setSessionPinned(item.id, !item.pinned)
@@ -126,19 +120,20 @@ export function SessionMenu({ item, title, isCurrent, anchor, pointAnchor, open,
         useSessionWatch.getState().openShare(item.id, title)
         return
       case 'delete':
-        setConfirmDelete(true)
+        setPending({ kind: 'delete', id: item.id, generation: generation.current, row: anchor.current?.closest<HTMLElement>('[data-sidebar-row]') ?? null })
     }
   }
 
   return (
     <>
       <Menu open={open} onOpenChange={onOpenChange}>
-        {open ? <SessionMenuContent item={item} title={title} isCurrent={isCurrent} anchor={anchor} pointAnchor={pointAnchor} open={open} onOpenChange={onOpenChange} onRename={onRename} onAction={run} /> : null}
+        {menuPresence.present ? <SessionMenuContent item={item} title={title} isCurrent={isCurrent} anchor={anchor} pointAnchor={pointAnchor} open={open} onOpenChange={onOpenChange} onRename={onRename} onAction={run} /> : null}
       </Menu>
 
       <ConfirmDialog
-        isOpen={confirmDelete && dialogReady}
-        onOpenChange={setConfirmDelete}
+        isOpen={!!deleting && menuSettled}
+        onOpenChange={closeDelete}
+        onCloseComplete={restoreFocus}
         title={text.deleteConfirmTitle}
         description={text.deleteConfirmBody.replace('{name}', title)}
         cancelLabel={text.cancel}

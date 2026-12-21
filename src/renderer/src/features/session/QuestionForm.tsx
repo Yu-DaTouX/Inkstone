@@ -8,6 +8,7 @@ import { clearComposerText, focusComposerEditor, onComposerText, readComposerTex
 import { claimDigitKeys, digitChoiceIndex } from './question-keys'
 import { isTypingKey } from './typing-guard'
 import { useAskDrafts, type FormValue } from './ask-drafts'
+import { keyYieldsToModal } from '../../lib/modalLayer'
 
 type Value = FormValue
 
@@ -109,7 +110,7 @@ export function QuestionForm({ draftId, fields, question, busy, submitLabel, onS
     if (!pickOptions || busy) return undefined
     const claim = claimDigitKeys()
     const onKey = (event: KeyboardEvent): void => {
-      if (!claim.owns()) return
+      if (!claim.owns() || keyYieldsToModal()) return
       const index = digitChoiceIndex(event, pickOptions)
       if (index === null) return
       event.preventDefault()

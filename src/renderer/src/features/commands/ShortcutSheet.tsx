@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react'
 import { useI18n, useT, type MessageKey } from '../../i18n'
 import { SHORTCUT_NOTE_GROUPS, type ShortcutNote } from '../../lib/host-actions'
-import { CloseButton, CommandSurface, CommandSurfaceBody, CommandSurfaceFooter, CommandSurfaceHeader, KbdGroup } from '../../ui'
+import { CloseButton, CommandSurface, CommandSurfaceBody, CommandSurfaceFooter, CommandSurfaceHeader, KbdGroup, usePresence } from '../../ui'
 import { useStore } from '../../state/store'
 import { applyShortcutOverrides, shortcutOverridesFromSettings } from '../../app/shortcuts'
 import { shortcutText } from './shortcut-text'
@@ -40,12 +40,13 @@ export function ShortcutSheet({ isOpen, onOpenChange }: ShortcutSheetProps): Rea
   const t = useT()
   const text = shortcutText(lang)
 
-  if (!isOpen) return null
+  const presence = usePresence(isOpen, { exit: '3' })
+  if (!presence.present) return null
 
   const defs = applyShortcutOverrides(shortcutOverridesFromSettings(useStore.getState().settings))
 
   return (
-    <CommandSurface isOpen onOpenChange={onOpenChange} aria-label={text.title} className="sheet-surface">
+    <CommandSurface isOpen={isOpen} onOpenChange={onOpenChange} aria-label={text.title} className="sheet-surface" reopenShortcut="shortcutSheet">
       <CommandSurfaceHeader>
         <h2 className="sheet-title">{text.title}</h2>
         <CloseButton aria-label={text.close} onPress={() => onOpenChange(false)} />

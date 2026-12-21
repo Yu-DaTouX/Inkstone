@@ -15,6 +15,7 @@ import { claimDigitKeys, digitChoiceIndex, optionClickAnswer, repeatedOptionKey 
 import { cardFocusKeysText, isTypingKey, useTypingDeferredFocus } from './typing-guard'
 import { isMacPlatform } from '../../app/shortcuts'
 import { useLateQuestions } from './late-question'
+import { keyYieldsToModal } from '../../lib/modalLayer'
 import './question.css'
 
 const INTERACTIVE = new Set(['select', 'confirm', 'input', 'editor'])
@@ -150,7 +151,7 @@ function PanelBody({ req, fallbackStart, collapsed, setCollapsed, page, onPrev, 
     if (collapsed || busy || expired || digitOptions.length === 0) return undefined
     const claim = claimDigitKeys()
     const onKey = (event: KeyboardEvent): void => {
-      if (!claim.owns()) return
+      if (!claim.owns() || keyYieldsToModal()) return
       const index = digitChoiceIndex(event, digitOptions.length)
       if (index === null) return
       event.preventDefault()
