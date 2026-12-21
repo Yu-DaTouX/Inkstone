@@ -88,8 +88,14 @@ await runSuite(import.meta.url, async (ok, compile) => {
 
   const box = drag.predictedDockBox(layout, { kind: 'dock', side: 'bottom' }, { left: 360, bottom: 280, right: 720 })
   ok(box.top === 50 + 600 - 280 + 8 && box.width === 800 - 16, '下方停靠预览贴在对话区底部', JSON.stringify(box))
-  const half = drag.predictedDockBox(layout, { kind: 'dock', side: 'left' }, { left: 2000, bottom: 280, right: 720 })
-  ok(half.width === 400 - 16, '左侧停靠预览最多占对话区一半', JSON.stringify(half))
+  // 左、右停靠的宽度改由目标布局给出（已保证聊天不低于最小宽），预览不再按对话区一半封顶，只防越过对话区
+  const leftBox = drag.predictedDockBox({ ...layout, chat: { left: 0, top: 50, width: 420, height: 600 } }, { kind: 'dock', side: 'left' }, { left: 260, bottom: 280, right: 360 })
+  ok(leftBox.left === 8 && leftBox.width === 260 - 16, '左侧停靠预览取目标布局的磁贴宽（1100 宽例：260 而不是对话区一半 210）', JSON.stringify(leftBox))
+  const wide = drag.predictedDockBox(layout, { kind: 'dock', side: 'left' }, { left: 2000, bottom: 280, right: 720 })
+  ok(wide.width === 800 - 16, '左侧停靠预览不越过对话区', JSON.stringify(wide))
+  ok(drag.predictedDockBox(layout, { kind: 'dock', side: 'left' }, { left: 0, bottom: 280, right: 720 }) === null, '目标布局不显示左磁贴时不给预览')
+  const backBox = drag.predictedDockBox({ ...layout, columns: [] }, { kind: 'right' }, { left: 0, bottom: 280, right: 360 })
+  ok(backBox.left === 300 + 800 - 360 + 8 && backBox.width === 360 - 16, '磁贴回右栏（右栏未显示）：预览贴对话区右缘、宽取目标右栏宽', JSON.stringify(backBox))
   ok(drag.droppedEntry(entry, 'terminal', { kind: 'dock', side: 'left' }).groups.length === 2, '落点执行与状态函数一致')
 
   const termOnly = rp.upsertSurface(rp.EMPTY_PANEL, rp.toolSurface('terminal'))

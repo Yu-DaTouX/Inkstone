@@ -2,9 +2,8 @@ import { trackPointerDrag, type DragStart } from '../sidebar/session-drag'
 import { labelGhost, setSplitBadge } from '../split/split-drag'
 import type { DropBadge, DropRect } from '../split/split-drop-model'
 import { useStore } from '../../state/store'
+import type { PanelLayout } from '../../state/panel-layout'
 import {
-  PANEL_WIDTH_MIN,
-  clampPanelWidth,
   currentPanelEntry,
   insertSurfaceNear,
   moveSurfaceToDock,
@@ -112,21 +111,14 @@ export interface PanelFrame {
   right: number
   top: number
   height: number
-  width: number
-  room: number
 }
 
-export function predictedPanelWidth(frame: PanelFrame, columns: number): number {
-  const minimum = columns > 1 ? Math.min(frame.room, PANEL_WIDTH_MIN * columns) : 0
-  return Math.max(frame.width, minimum)
-}
-
-export function predictedColumnBox(next: RightPanelEntry, id: string, frame: PanelFrame): DropRect | null {
+/** 放下后右栏的宽度取自与外壳相同的布局函数，预览和结果一致 */
+export function predictedColumnBox(next: RightPanelEntry, id: string, frame: PanelFrame, width: number): DropRect | null {
   const groups = panelGroups(next)
   const rights = rightGroupCount(groups)
   const at = groups.findIndex((group) => group.surfaces.some((surface) => surface.id === id))
-  if (at < 0 || at >= rights) return null
-  const width = predictedPanelWidth(frame, rights)
+  if (at < 0 || at >= rights || width <= 0) return null
   const shown = groups.slice(0, rights)
   const total = shown.reduce((sum, group) => sum + group.size, 0) || 1
   const before = shown.slice(0, at).reduce((sum, group) => sum + group.size, 0)
@@ -145,12 +137,13 @@ const inset = (rect: DropRect): DropRect => ({
   height: Math.max(0, rect.height - 2 * INSET_PX)
 })
 
+/** sizes.left、sizes.right 取放下后的目标布局（panelLayout），预览与放下结果同宽；下磁贴高度不归布局函数管，仍按对话区一半封顶 */
 export function predictedDockBox(layout: PanelDropLayout, drop: PanelTabDrop, sizes: { left: number; bottom: number; right: number }): DropRect | null {
   const chat = layout.chat
   if (drop.kind === 'dock' && drop.side === 'left') {
     if (layout.left) return inset(layout.left)
-    if (!chat) return null
-    return inset({ left: chat.left, top: chat.top, width: Math.min(sizes.left, chat.width * DOCK_PREVIEW_SHARE), height: chat.height })
+    if (!chat || sizes.left <= 0) return null
+    return inset({ left: chat.left, top: chat.top, width: Math.min(sizes.left, chat.width), height: chat.height })
   }
   if (drop.kind === 'dock' && drop.side === 'bottom') {
     if (layout.bottom) return inset(layout.bottom)
@@ -164,7 +157,8 @@ export function predictedDockBox(layout: PanelDropLayout, drop: PanelTabDrop, si
     return inset({ left: first.left, top: first.top, width: last.left + last.width - first.left, height: first.height })
   }
   if (drop.kind === 'right' && chat) {
-    const width = Math.min(sizes.right, chat.width * DOCK_PREVIEW_SHARE)
+    if (sizes.right <= 0) return null
+    const width = Math.min(sizes.right, chat.width)
     return inset({ left: chat.left + chat.width - width, top: chat.top, width, height: chat.height })
   }
   return null
@@ -185,7 +179,14 @@ export function seededPanelEntry(entry: RightPanelEntry, seed?: PanelTabSeed): R
   return seed ? insertSurfaceNear(entry, seed.surface, seed.near) : entry
 }
 
-export function startPanelTabDrag(start: DragStart, id: string, label: string, room: number, text: PanelTabDragText, seed?: PanelTabSeed): void {
+export type PanelFit = (entry: RightPanelEntry) => PanelLayout
+
+/** 放下后会让右栏放不下、被迫改成 sheet 的落点不提供 */
+export function dropFits(fit: PanelFit, before: RightPanelEntry, next: RightPanelEntry): boolean {
+  return fit(before).mode === 'sheet' || fit(next).mode === 'inline'
+}
+
+export function startPanelTabDrag(start: DragStart, id: string, label: string, fit: PanelFit, text: PanelTabDragText, seed?: PanelTabSeed): void {
   let release: (() => void) | null = null
   const panelEntry = (): RightPanelEntry => seededPanelEntry(currentPanelEntry(), seed)
   trackPointerDrag(start, () => {
@@ -206,20 +207,20 @@ export function startPanelTabDrag(start: DragStart, id: string, label: string, r
     const headEl = source >= 0 && source < columnEls.length ? columnEls[source].querySelector<HTMLElement>('.rp-column-head') : null
     const sourceHead = headEl ? toRect(headEl.getBoundingClientRect()) : null
     const box = host?.getBoundingClientRect()
-    const frame: PanelFrame | null = box ? { right: box.right, top: box.top, height: box.height, width: box.width, room } : null
-    const panel = useRightPanel.getState()
-    const sizes = { left: panel.dockLeft, bottom: panel.dockBottom, right: clampPanelWidth(panel.width, room) }
+    const frame: PanelFrame | null = box ? { right: box.right, top: box.top, height: box.height } : null
+    const dockBottom = useRightPanel.getState().dockBottom
     release = useStore.getState().acquireOverlayBlocker(OVERLAY_TOKEN)
     let target: PanelTabDrop | null = null
     const badgeFor = (drop: PanelTabDrop): DropBadge | null => {
       const next = droppedEntry(entry, id, drop)
-      if (next === entry) return null
+      if (next === entry || !dropFits(fit, entry, next)) return null
       if (drop.kind === 'dock' || drop.kind === 'right') {
-        const rect = predictedDockBox(layout, drop, sizes)
+        const after = fit(next)
+        const rect = predictedDockBox(layout, drop, { left: after.left, bottom: dockBottom, right: after.right })
         if (!rect) return null
         return { box: rect, label: 'split', hint: false, text: drop.kind === 'right' ? text.toRightPanel : drop.side === 'left' ? text.toDockLeft : text.toDockBottom }
       }
-      const rect = frame ? predictedColumnBox(next, id, frame) : null
+      const rect = frame ? predictedColumnBox(next, id, frame, fit(next).right) : null
       if (!rect) return null
       return {
         box: rect,

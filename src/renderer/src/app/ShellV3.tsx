@@ -66,7 +66,8 @@ import { activateWorkspaceOwner, captureActivationTarget } from '../features/wor
 import { WORKBENCH_ACTIVE_TABS, WORKBENCH_TABS, type WorkbenchTabId } from '../features/workbench/types'
 import { usePruneSubagentSurfaces } from '../features/workbench/use-subagent-surfaces'
 import { useTerminalRunning } from '../features/terminal/use-terminal-running'
-import { PANEL_WIDTH_MIN, clampPanelWidth, currentPanelEntry, panelRoom, toolSurface, useRightPanel, useRightPanelEntry, type PanelToolKind } from '../state/right-panel'
+import { EMPTY_PANEL, currentPanelEntry, panelGroups, toolSurface, useRightPanel, useRightPanelEntry, type PanelToolKind } from '../state/right-panel'
+import { panelLayoutOf } from '../state/panel-layout'
 import { panelSubTabsOf } from '../state/panel-subtabs'
 import { reopenLastClosed } from '../state/right-panel-reopen'
 import { railText } from '../features/workbench/rail-text'
@@ -81,9 +82,6 @@ import { newSessionHere } from '../lib/new-session-here'
 import { panelNeedsSidebarRoom, useSidebarYield } from './sidebar-yield'
 
 
-const CHAT_MIN_WIDTH_PX = 420
-const SHEET_BELOW_PX = CHAT_MIN_WIDTH_PX + PANEL_WIDTH_MIN
-const PANEL_OVERLAY_GUTTER_PX = 120
 
 const CommandPalette = lazy(() => import('../features/commands/CommandPalette').then((m) => ({ default: m.CommandPalette })))
 const ShortcutSheet = lazy(() => import('../features/commands/ShortcutSheet').then((m) => ({ default: m.ShortcutSheet })))
@@ -223,11 +221,14 @@ export default function ShellV3(): ReactElement {
   useLiveHtmlFollow()
   const sidebarReserves = sidebarOpen && !sidebarCompact
   const rowWidth = Math.max(0, windowWidth - (sidebarReserves ? sidebarWidth + 1 : 0))
-  const panelMode: 'inline' | 'sheet' = rowWidth > 0 && rowWidth < SHEET_BELOW_PX ? 'sheet' : 'inline'
-  const panelRoomWidth = panelRoom(windowWidth, rowWidth, PANEL_OVERLAY_GUTTER_PX)
-  const panelDockWidth = Math.max(PANEL_WIDTH_MIN, rowWidth - CHAT_MIN_WIDTH_PX)
+  const panelDockLeftWidth = useRightPanel((s) => s.dockLeft)
+  const panelSpace = useMemo(() => ({ row: rowWidth, viewport: windowWidth }), [rowWidth, windowWidth])
+  const panelShownEntry = route.name === 'chat' ? panelEntry : EMPTY_PANEL
+  const panelLayout = panelLayoutOf(panelShownEntry, panelOpen, panelSpace, { width: panelStoredWidth, leftWidth: panelDockLeftWidth })
+  const panelMode = panelLayout.mode
   const panelMaximized = panelOpen && panelMode === 'inline' && panelEntry.maximized
-  useSidebarYield(panelNeedsSidebarRoom({ panelOpen, compact: sidebarCompact, windowWidth, sidebarWidth, inlineMin: SHEET_BELOW_PX }), sidebarOpen, sidebarCompact)
+  const panelDocked = panelGroups(panelShownEntry).some((group) => !!group.side)
+  useSidebarYield(panelNeedsSidebarRoom({ panelOpen: panelOpen || panelDocked, compact: sidebarCompact, windowWidth, sidebarWidth, inlineMin: panelLayout.need }), sidebarOpen, sidebarCompact)
   const liveSessionId = useStore((s) => s.session?.sessionId ?? null)
   useEffect(() => {
     useRightPanel.getState().load(liveSessionId)
@@ -352,7 +353,7 @@ export default function ShellV3(): ReactElement {
     }
   }, [route.name])
   const chatWidth = route.name === 'chat' ? measuredChatWidth : bodyWidth
-  const toastInset = panelOpen && panelMode === 'inline' && !panelMaximized ? Math.max(0, Math.min(panelDockWidth, clampPanelWidth(panelStoredWidth, panelRoomWidth))) : 0
+  const toastInset = panelOpen && panelMode === 'inline' && !panelMaximized ? panelLayout.right : 0
   useEffect(() => {
     document.documentElement.style.setProperty('--toast-inset-right', `${toastInset}px`)
   }, [toastInset])
@@ -744,8 +745,8 @@ export default function ShellV3(): ReactElement {
             panelMotionMs={panelMotionMs}
             owner={owner.key ? owner : null}
             mode={panelMode}
-            room={panelRoomWidth}
-            dock={panelDockWidth}
+            layout={panelLayout}
+            space={panelSpace}
             span={rowWidth}
             panes={WORKBENCH_PANES}
             leftSlot={dockLeftSlot}

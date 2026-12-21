@@ -26,6 +26,10 @@ export interface RightPanelText {
   moveLeft: string
   moveRight: string
   closeColumn: string
+  columnN: (n: number) => string
+  columnOf: (n: number, total: number) => string
+  sheetColumns: string
+  sheetColumnsHint: string
   resizeColumns: string
   dockLeft: string
   dockBottom: string
@@ -64,6 +68,10 @@ const [ZH, EN] = defineLabels<RightPanelText>({
   moveLeft: ['移到左侧列', 'Move to left column'],
   moveRight: ['移到右侧列', 'Move to right column'],
   closeColumn: ['关闭此列', 'Close column'],
+  columnN: [(n) => `第 ${n} 列`, (n) => `Column ${n}`],
+  columnOf: [(n, total) => `${n}/${total} 列`, (n, total) => `Column ${n}/${total}`],
+  sheetColumns: ['切换分栏', 'Switch column'],
+  sheetColumnsHint: ['窗口够宽时恢复分栏', 'Columns return when the window is wide enough'],
   resizeColumns: ['调整列宽', 'Resize columns'],
   dockLeft: ['左侧磁贴', 'Left tile'],
   dockBottom: ['下方磁贴', 'Bottom tile'],

@@ -197,7 +197,8 @@ export function useRightPanelAdapter(input: RightPanelAdapterInput): RightPanelA
         { id: 'close-others', label: text.closeOthers, disabled: page ? page.single : surfaces.length <= 1, onSelect: page ? page.closeOthers : () => useRightPanel.getState().closeOthers(id) },
         { id: 'close-right', label: text.closeRight, disabled: index >= surfaces.length - 1, onSelect: () => useRightPanel.getState().closeRight(id) },
         ...(mode === 'inline' && groups.length > 1 ? [{ id: 'close-column', label: text.closeColumn, onSelect: () => useRightPanel.getState().closeGroup(column) }] : []),
-        { id: 'close-all', label: text.closeAll, danger: true, onSelect: () => useRightPanel.getState().closeAll() }
+        // sheet 里只显示当前列的标签，“全部”只指看得见的这些
+        { id: 'close-all', label: text.closeAll, danger: true, onSelect: () => (mode === 'sheet' && groups.length > 1 ? useRightPanel.getState().closeGroup(column) : useRightPanel.getState().closeAll()) }
       ]
       usePanelMenuStore.getState().open({ id, anchor, items })
     },

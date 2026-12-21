@@ -293,6 +293,10 @@
     gap: var(--s-2);
     -webkit-app-region: no-drag;
   }
+  .rp-sheet-columns {
+    white-space: nowrap;
+    color: var(--fg2);
+  }
   .rp-tabbar-actions .ui-icon-btn {
     width: var(--s-24);
     height: var(--s-24);

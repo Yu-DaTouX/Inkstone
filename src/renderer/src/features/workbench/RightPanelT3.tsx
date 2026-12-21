@@ -9,7 +9,8 @@ import { Button as CossButton } from '../../ui-coss/button'
 import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger, MenuTrigger } from '../../ui-coss/menu'
 import { useI18n } from '../../i18n'
 import { useStore } from '../../state/store'
-import { DOCK_BOTTOM_DEFAULT, DOCK_BOTTOM_MIN, DOCK_LEFT_DEFAULT, DOCK_LEFT_MIN, PANEL_GROUP_MIN_WIDTH, PANEL_WIDTH_MIN, fileSurface, panelFocus, panelGroups, pullRequestSurface, rightGroupCount, toolSurface, useRightPanel, useRightPanelEntry, type PanelEdgeDock, type PanelToolKind, type RightPanelGroup, type RightPanelSurface } from '../../state/right-panel'
+import { DOCK_BOTTOM_DEFAULT, DOCK_BOTTOM_MIN, DOCK_LEFT_DEFAULT, DOCK_LEFT_MIN, PANEL_GROUP_MIN_WIDTH, fileSurface, panelFocus, panelGroups, pullRequestSurface, rightGroupCount, toolSurface, useRightPanel, useRightPanelEntry, type PanelEdgeDock, type PanelToolKind, type RightPanelEntry, type RightPanelGroup, type RightPanelSurface } from '../../state/right-panel'
+import { panelLayoutOf, type PanelLayout, type PanelSpace } from '../../state/panel-layout'
 import { WorkflowPane } from '../session/WorkflowPane'
 import { SubagentTranscriptPane } from '../session/SubagentTranscriptPane'
 import { WatchPane } from '../watch/WatchPane'
@@ -41,8 +42,8 @@ export interface RightPanelProps {
   panelMotionMs: number
   owner: WorkspaceOwner | null
   mode: RightPanelMode
-  room: number
-  dock?: number
+  layout: PanelLayout
+  space: PanelSpace
   span?: number
   panes: WorkbenchPaneComponents
   leftSlot?: HTMLElement | null
@@ -71,7 +72,7 @@ export function requestNewPanelMenu(): void {
   useNewPanelRequest.getState().request()
 }
 
-export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, bottomSlot, panelMotionMs, onOpenTool, onRequestActivation }: RightPanelProps): ReactElement | null {
+export function RightPanelT3({ owner, mode, layout, space, span, panes, leftSlot, bottomSlot, panelMotionMs, onOpenTool, onRequestActivation }: RightPanelProps): ReactElement | null {
   const { lang, t } = useI18n()
   const launcherHints = useMemo(() => ({
     browser: t('panel.t3.hint.browser'),
@@ -84,8 +85,12 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
   const reducedMotion = useReducedMotion()
   const entry = useRightPanelEntry()
   const panelKey = useRightPanel((state) => state.key)
+  const room = layout.room
   const adapter = useRightPanelAdapter({ owner, mode, room, onPick: onOpenTool })
-  const dockLeftStored = useRightPanel((state) => state.dockLeft)
+  const fit = useCallback((next: RightPanelEntry): PanelLayout => {
+    const state = useRightPanel.getState()
+    return panelLayoutOf(next, next.open, space, { width: state.width, leftWidth: state.dockLeft })
+  }, [space])
   const [addMenuFor, setAddMenuFor] = useState<number | null>(null)
   const addMenuOpen = addMenuFor !== null
   const setAddMenuOpen = (open: boolean): void => setAddMenuFor(open ? 0 : null)
@@ -192,7 +197,7 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
     const chip = chipOf(id)
     const subs = chip.subId ? subsOf(chip.surfaceId) : undefined
     if (chip.subId && subs?.actions.dragOut && subs.items.length > 1) subs.actions.dragOut(chip.subId, start)
-    else startPanelTabDrag(start, chip.surfaceId, tabById.get(chip.surfaceId)?.label ?? '', room, panel)
+    else startPanelTabDrag(start, chip.surfaceId, tabById.get(chip.surfaceId)?.label ?? '', fit, panel)
   }
   const stripActions: LauncherAction[] = adapter.actions.map((action) => {
     const create = subsOf(action.kind)?.actions.create
@@ -285,7 +290,7 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
         data-testid={`rp-tile-head-${group.side}`}
         onPointerDown={(event) => {
           if (event.button !== 0 || (event.target as HTMLElement).closest('button')) return
-          startPanelTabDrag({ button: 0, pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY }, surface.id, tab.label, room, panel)
+          startPanelTabDrag({ button: 0, pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY }, surface.id, tab.label, fit, panel)
         }}
         onContextMenu={(event) => {
           event.preventDefault()
@@ -330,7 +335,7 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
         panes={panes}
         text={text}
         panel={panel}
-        room={room}
+        fit={fit}
         closeTip={closeTipOf(surface)}
         onRequestActivation={onRequestActivation}
       />
@@ -361,7 +366,37 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
     </div>
   ) : null
 
-  const flatStrip = stripOf(entry.surfaces, adapter.activeId)
+  // sheet 放不下分栏时只显示当前列的标签，切换、关闭、排序都只作用于这一列，与可见标签一致；
+  // 分组结构不动，窗口够宽时自动恢复分栏
+  const sheetGroups = mode === 'sheet' && groups.length > 1
+  const flatStrip = sheetGroups ? stripOf(groups[focus].surfaces, groups[focus].active) : stripOf(entry.surfaces, adapter.activeId)
+  const groupLabel = (group: RightPanelGroup, index: number): string => {
+    const name = group.side === 'left' ? panel.dockLeft : group.side === 'bottom' ? panel.dockBottom : panel.columnN(index + 1)
+    const tab = group.active ? tabById.get(group.active) : undefined
+    return tab ? `${name} · ${tab.label}` : name
+  }
+  const columnSwitch = sheetGroups ? (
+    <Menu>
+      <MenuTrigger
+        render={
+          <CossButton data-t3-btn variant="ghost" size="xs" className="rp-sheet-columns" aria-label={panel.sheetColumns} title={panel.sheetColumnsHint} data-testid="rp-sheet-columns" />
+        }
+      >
+        {panel.columnOf(focus + 1, groups.length)}
+      </MenuTrigger>
+      <MenuPopup align="end" sideOffset={6} aria-label={panel.sheetColumns}>
+        {groups.map((group, index) => (
+          <MenuCheckboxItem key={index} id={`rp-sheet-column-${index}`} label={groupLabel(group, index)} checked={index === focus} onCheckedChange={() => useRightPanel.getState().focusGroup(index)}>
+            {groupLabel(group, index)}
+          </MenuCheckboxItem>
+        ))}
+        <MenuSeparator />
+        <MenuItem id="rp-sheet-columns-hint" label={panel.sheetColumnsHint} disabled>
+          {panel.sheetColumnsHint}
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
+  ) : null
   const tabbar = (
     <>
       <TabStrip
@@ -375,11 +410,12 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
         onActivate={activateChip}
         onClose={closeChip}
         onCloseOthers={closeOtherChips}
-        onCloseAll={closeAll}
+        onCloseAll={sheetGroups ? () => useRightPanel.getState().closeGroup(focus) : closeAll}
         onContextMenu={chipMenu(flatStrip.tabs)}
         onMove={chipMove(flatStrip.tabs)}
       />
       <span className="rp-tabbar-actions">
+        {columnSwitch}
         {mode === 'inline' && adapter.maximized ? (
           <IconButton data-t3-btn size="sm" aria-label={panel.restore} aria-pressed data-testid="rp-maximize" onPress={adapter.onToggleMaximized}>
             <Minimize2 size={14} />
@@ -395,15 +431,12 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
   )
 
   const dockShown = mode === 'inline' && !adapter.maximized && !!owner
-  const rightShownWidth = columnar && entry.open && !adapter.maximized ? Math.min(adapter.width, dock ?? Number.POSITIVE_INFINITY) : 0
-  const leftRoom = (span ?? window.innerWidth) - rightShownWidth - DOCK_CHAT_ROOM_PX
-  const leftWidth = dockShown && groups.some((group) => group.side === 'left') && leftSlot ? Math.max(DOCK_LEFT_MIN, Math.min(dockLeftStored, leftRoom)) : 0
   const dockArea = (side: PanelEdgeDock, slot: HTMLElement | null | undefined): ReactNode => {
     const index = groups.findIndex((group) => group.side === side)
-    if (!dockShown || index < 0 || !slot) return null
+    if (!dockShown || index < 0 || !slot || (side === 'left' && !layout.left)) return null
     const group = groups[index]
     return createPortal(
-      <DockFrame key={`${owner!.key}:${side}`} side={side} room={side === 'left' ? leftRoom : window.innerHeight * DOCK_HEIGHT_FRACTION} label={side === 'left' ? panel.dockLeft : panel.dockBottom} resizeLabel={panel.resizeDock} onKeyDown={onPanelKey}>
+      <DockFrame key={`${owner!.key}:${side}`} side={side} room={side === 'left' ? layout.leftMax : window.innerHeight * DOCK_HEIGHT_FRACTION} label={side === 'left' ? panel.dockLeft : panel.dockBottom} resizeLabel={panel.resizeDock} onKeyDown={onPanelKey}>
         <section
           className="rp-column rp-tile"
           data-rp-column={index}
@@ -444,11 +477,11 @@ export function RightPanelT3({ owner, mode, room, dock, span, panes, leftSlot, b
         maximized={adapter.maximized}
         width={adapter.width}
         room={room}
-        dock={dock !== undefined && leftWidth ? Math.max(PANEL_WIDTH_MIN, dock - leftWidth) : dock}
+        dock={layout.rightDock || undefined}
         span={span}
         label={panel.panel}
         onWidth={adapter.onWidth}
-        minWidth={columns && rightCount > 1 ? Math.min(room, PANEL_WIDTH_MIN * rightCount) : undefined}
+        minWidth={mode === 'inline' ? layout.rightMin : undefined}
         tabbar={columns ? null : tabbar}
         tabbarClassName={mode === 'inline' ? 't3-rp-frame__tabbar--desktop' : undefined}
         toggleSelector='[data-right-panel-toggle]'
@@ -478,7 +511,6 @@ const closeOthers = (id: string): void => useRightPanel.getState().closeOthers(i
 const closeAll = (): void => useRightPanel.getState().closeAll()
 const COLUMN_KEY_STEP_PX = 16
 const DOCK_KEY_STEP_PX = 16
-const DOCK_CHAT_ROOM_PX = 480
 const DOCK_HEIGHT_FRACTION = 0.6
 
 interface DockFrameProps {
@@ -662,12 +694,12 @@ interface SurfaceViewProps {
   panes: WorkbenchPaneComponents
   text: WorkbenchText
   panel: RightPanelText
-  room: number
+  fit: (entry: RightPanelEntry) => PanelLayout
   closeTip: string
   onRequestActivation: (tab: WorkbenchTabId) => Promise<boolean>
 }
 
-function SurfaceView({ surface, panelKey, shown, live, owner, panes, text, panel, room, onRequestActivation }: SurfaceViewProps): ReactElement {
+function SurfaceView({ surface, panelKey, shown, live, owner, panes, text, panel, fit, onRequestActivation }: SurfaceViewProps): ReactElement {
   const [titleEl, setTitleEl] = useState<HTMLElement | null>(null)
   const [toolsEl, setToolsEl] = useState<HTMLElement | null>(null)
   const [menuGroups, setMenuGroups] = useState<ReadonlyMap<string, readonly PaneMenuItem[]>>(() => new Map())
@@ -693,13 +725,13 @@ function SurfaceView({ surface, panelKey, shown, live, owner, panes, text, panel
       title: titleEl,
       tools: toolsEl,
       setMenu,
-      detach: (start, seed, label) => startPanelTabDrag(start, seed.id, label, room, panel, { surface: seed, near: surface.id }),
+      detach: (start, seed, label) => startPanelTabDrag(start, seed.id, label, fit, panel, { surface: seed, near: surface.id }),
       setSubTabs: (value) => usePanelSubTabs.getState().publish(panelSubTabsKey(panelKey, surface.id), value),
       close: () => {
         if (useRightPanel.getState().key === panelKey) useRightPanel.getState().close(surface.id)
       }
     }),
-    [titleEl, toolsEl, setMenu, room, panel, surface.id, panelKey]
+    [titleEl, toolsEl, setMenu, fit, panel, surface.id, panelKey]
   )
   const activeSub = usePanelSubTabs((s) => s.byKey[panelSubTabsKey(panelKey, surface.id)]?.active ?? null)
   const previewPath = usePreviewBindings((s) => previewPathFor(s.bindings, owner.key))
