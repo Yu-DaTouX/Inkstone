@@ -78,7 +78,7 @@ function SidebarBrand({
       </span>
     );
   }
-  return (
+  const button = (
     <button
       type="button"
       aria-label={homeLabel ?? brandLabel}
@@ -88,6 +88,13 @@ function SidebarBrand({
     >
       {content}
     </button>
+  );
+  if (!homeLabel) return button;
+  return (
+    <TooltipTrigger>
+      {button}
+      <Tooltip placement="bottom"><TooltipHint label={homeLabel} /></Tooltip>
+    </TooltipTrigger>
   );
 }
 
@@ -191,6 +198,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
       >
         <li className="t3-sidebar-footer__item t3-sidebar-footer__item--user" data-footer-fixed>
           {onUserSelect ? (
+            <TooltipTrigger>
             <BareButton
               aria-label={userLabel ? `${userName} · ${userLabel}` : userName}
               aria-current={userActive ? "page" : undefined}
@@ -204,6 +212,8 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
               </span>
               <span className="t3-sidebar-user__name">{userName}</span>
             </BareButton>
+              <Tooltip placement="top"><TooltipHint label={userLabel ? `${userName} · ${userLabel}` : userName} /></Tooltip>
+            </TooltipTrigger>
           ) : (
             <span
               title={userName}
@@ -264,6 +274,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
               variant="ghost"
               size="md"
               aria-label={entry.label}
+              tooltip={entry.label}
               aria-current={entry.active ? "page" : undefined}
               data-active={entry.active ? "true" : undefined}
               onPress={() => entry.onSelect()}
@@ -285,7 +296,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
               variant="ghost"
               size="md"
               aria-label={t("sidebar.t3.moreUtilities")}
-              title={t("sidebar.t3.moreUtilities")}
+              tooltip={t("sidebar.t3.moreUtilities")}
               aria-haspopup="menu"
               aria-expanded={moreOpen}
               data-active={moreOpen ? "true" : undefined}

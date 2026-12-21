@@ -5,12 +5,12 @@ import { useI18n } from '../../i18n'
 import { Button } from '../../ui-coss/button'
 import { feedbackText } from './feedback-text'
 import { useFeedback } from './feedback-store'
+import { hasVisibleBlocker, isAnchorVisible } from './coach-blocker'
 import './feedback-coach.css'
 
 const SEEN_KEY = 'yan.feedbackCoach.v1'
 const POLL_MS = 1500
 const BRAND_SELECTOR = '[data-testid="t3-sidebar-brand"]'
-const BLOCKING_SELECTOR = '[role="dialog"], [role="alertdialog"]'
 // 吉祥物手指在图里约 (9%, 8%) 处，按这个点对准品牌字样下沿。
 const MASCOT_WIDTH = 112
 const FINGER_X = 0.09 * MASCOT_WIDTH
@@ -33,9 +33,7 @@ function markSeen(): void {
 
 function brandAnchor(): DOMRect | null {
   const brand = document.querySelector<HTMLElement>(BRAND_SELECTOR)
-  if (!brand) return null
-  const rect = brand.getBoundingClientRect()
-  return rect.width > 0 && rect.height > 0 ? rect : null
+  return brand && isAnchorVisible(brand) ? brand.getBoundingClientRect() : null
 }
 
 export function FeedbackCoachmark({ suppressed }: { suppressed: boolean }): ReactElement | null {
@@ -60,7 +58,7 @@ export function FeedbackCoachmark({ suppressed }: { suppressed: boolean }): Reac
       return
     }
     const check = (): void => {
-      const blocked = document.querySelector(BLOCKING_SELECTOR) !== null
+      const blocked = hasVisibleBlocker(document)
       setAnchor(blocked ? null : brandAnchor())
     }
     check()

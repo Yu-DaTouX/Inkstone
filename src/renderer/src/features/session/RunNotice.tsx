@@ -1,7 +1,7 @@
 import type { JSX } from 'react'
 import { useT } from '../../i18n'
 import { useStore } from '../../state/store'
-import { Button, ScrambleText, ShimmerText, StatusDot, TermSpinner } from '../../ui'
+import { Button, ShimmerText, StatusDot, TermSpinner } from '../../ui'
 import { CONNECT_TIMEOUT_RE } from '../../../../shared/model-errors'
 import { formatDuration } from '../../../../shared/duration'
 import { compactionRunningText } from '../../state/compaction-view'
@@ -77,7 +77,7 @@ export function LiveRunNotice({ hasProcess = false, preReply }: { hasProcess?: b
       <span className="v3-act-text" role="status" aria-live="polite" title={line.error}>
         <span className="sr-only">{copy?.label ?? text}</span>
         <span aria-hidden="true">
-          {scramble ? <ScrambleText text={text} /> : <ShimmerText active={!quiet && SHIMMER.has(line.kind)}>{text}</ShimmerText>}
+          <ShimmerText active={!quiet && SHIMMER.has(line.kind)}>{text}</ShimmerText>
         </span>
       </span>
       {elapsed && !text.includes(elapsed) ? <span className="v3-act-time" data-testid="v3-working-elapsed">{elapsed}</span> : null}

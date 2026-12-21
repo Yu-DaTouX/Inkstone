@@ -126,7 +126,7 @@ export function ComposerAttachButton({
           if (files.length > 0) onFiles(files);
         }}
       />
-      <IconButton data-t3-btn variant="ghost" size="md" preventFocusOnPress onPress={() => inputRef.current?.click()} className={cx("t3-attach-btn", className)} aria-label={label}>
+      <IconButton data-t3-btn variant="ghost" size="md" preventFocusOnPress onPress={() => inputRef.current?.click()} className={cx("t3-attach-btn", className)} aria-label={label} tooltip={label}>
         <PaperclipIcon className="t3-attach-icon" />
       </IconButton>
     </>

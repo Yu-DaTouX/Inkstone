@@ -3,6 +3,7 @@ import { EllipsisIcon } from '../../../ui/icons'
 import type { PermissionMode } from '../../../../../shared/approval'
 import type { RuntimeModeOption } from '../../adapters/composer-permissions'
 import { useT } from '../../../i18n'
+import { Tooltip, TooltipHint, TooltipTrigger } from '../../../ui'
 import { Popover, PopoverPopup, keepOpenForAnchor } from '../../../ui-coss/popover'
 import { ComposerControl, ComposerControlIcon, type ComposerControlSize } from './ComposerControl'
 import { ComposerPermissionsSection } from './ComposerFooterControls'
@@ -31,25 +32,28 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
 
   return (
     <>
-      <ComposerControl
-        ref={triggerRef}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onPress={() => changeOpen(!open)}
-        size={size}
-        className="t3-compact-menu__trigger"
-        aria-label={t('composer.t3.moreControls')}
-        data-composer-shortcut={
-          [
-            props.showPermissions !== false ? 'composer.mode' : null,
-            props.traitsMenuContent ? 'composer.effort' : null
-          ]
-            .filter(Boolean)
-            .join(' ') || undefined
-        }
-      >
-        <ComposerControlIcon icon={EllipsisIcon} size={size} />
-      </ComposerControl>
+      <TooltipTrigger>
+        <ComposerControl
+          ref={triggerRef}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onPress={() => changeOpen(!open)}
+          size={size}
+          className="t3-compact-menu__trigger"
+          aria-label={t('composer.t3.moreControls')}
+          data-composer-shortcut={
+            [
+              props.showPermissions !== false ? 'composer.mode' : null,
+              props.traitsMenuContent ? 'composer.effort' : null
+            ]
+              .filter(Boolean)
+              .join(' ') || undefined
+          }
+        >
+          <ComposerControlIcon icon={EllipsisIcon} size={size} />
+        </ComposerControl>
+        <Tooltip><TooltipHint label={t('composer.t3.moreControls')} /></Tooltip>
+      </TooltipTrigger>
       <Popover
         open={open}
         onOpenChange={(next, details) => {

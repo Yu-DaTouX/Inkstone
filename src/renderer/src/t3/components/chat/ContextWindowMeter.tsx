@@ -39,16 +39,13 @@ export function ContextWindowMeter(props: {
     ? "var(--fail)"
     : "color-mix(in oklab, var(--fg3) 72%, transparent)";
   const pop = useAnchoredPopover();
+  const meterLabel = usage.maxTokens !== null && usedPercentage
+    ? t("composer.t3.contextUsageAria", { pct: usedPercentage })
+    : t("composer.t3.contextTokensAria", { n: usedTokens });
 
   return (
     <>
-          <IconButton ref={pop.anchorRef} aria-haspopup="dialog" aria-expanded={pop.open} onPress={pop.toggle} data-t3-btn variant="ghost" size="md" className="t3-ctx-meter" data-testid="composer-context-meter" aria-label={
-              usage.maxTokens !== null && usedPercentage
-                ? t("composer.t3.contextUsageAria", { pct: usedPercentage })
-                : t("composer.t3.contextTokensAria", {
-                    n: usedTokens,
-                  })
-            }>
+          <IconButton ref={pop.anchorRef} aria-haspopup="dialog" aria-expanded={pop.open} onPress={pop.toggle} data-t3-btn variant="ghost" size="md" className="t3-ctx-meter" data-testid="composer-context-meter" aria-label={meterLabel} tooltip={meterLabel}>
             <span className="t3-ctx-meter__ring">
               <svg
                 viewBox="0 0 24 24"

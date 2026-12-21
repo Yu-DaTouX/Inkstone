@@ -34,6 +34,7 @@ import { Menu, MenuItem, MenuPopup } from "../../../ui-coss/menu";
 import { useAnchoredPopover } from "../../../ui-coss/popover";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { THREAD_HOVER_OPEN_DELAY_MS, ThreadHoverCard, ThreadHoverCardPopup } from "../ThreadHoverCard";
+import { createRowTipArbiter, isRowAction } from "./row-tip";
 import {
   ThreadDiffCount,
   ThreadWorktreeIndicator,
@@ -428,6 +429,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const pinIndicator = !view.pinned ? null : renaming ? (
     <Pin aria-label={t("sidebar.t3.pinned")} role="img" className="t3-icon--xs t3-thread-row__pinned" />
   ) : (
+    <TooltipTrigger>
     <button type="button" aria-label={t("sidebar.t3.unpin")} onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
@@ -442,6 +444,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           className="t3-icon--xs t3-thread-row__unpin-icon"
         />
     </button>
+      <Tooltip><TooltipHint label={t("sidebar.t3.unpin")} /></Tooltip>
+    </TooltipTrigger>
   );
 
   const wokeButton = (
@@ -455,12 +459,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     </button>
   );
 
+  // 行内按钮（操作、取消置顶、关闭唤醒提示）与休眠菜单上只留它们自己的提示，见 row-tip.ts
+  const [tipBlocked, setTipBlocked] = useState(false);
+  const [rowTip, setRowTip] = useState(false);
+  const [rowTipArbiter] = useState(() => createRowTipArbiter({ delay: THREAD_HOVER_OPEN_DELAY_MS, onBlocked: setTipBlocked, reopen: () => setRowTip(true), close: () => setRowTip(false) }));
+  useEffect(() => () => rowTipArbiter.dispose(), [rowTipArbiter]);
+  const withTip = (label: string, button: ReactElement) => (
+    <TooltipTrigger>
+      {button}
+      <Tooltip><TooltipHint label={label} /></Tooltip>
+    </TooltipTrigger>
+  );
+
   const snoozeMenu =
     snoozePresets.length > 0 && onSnooze ? (
-      <SnoozeMenu presets={snoozePresets} onSnooze={onSnooze} label={t("sidebar.t3.snooze")} />
+      <SnoozeMenu presets={snoozePresets} onSnooze={onSnooze} label={t("sidebar.t3.snooze")} onOpenChange={rowTipArbiter.menu} />
     ) : null;
 
-  const archiveButton = onArchive ? (
+  const archiveButton = onArchive ? withTip(t("sidebar.t3.archive"),
     <button type="button" aria-label={t("sidebar.t3.archive")} onClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
@@ -470,7 +486,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     </button>
   ) : null;
 
-  const unarchiveButton = onUnarchive ? (
+  const unarchiveButton = onUnarchive ? withTip(t("sidebar.t3.unarchive"),
     <button type="button" aria-label={t("sidebar.t3.unarchive")} onClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
@@ -480,7 +496,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     </button>
   ) : null;
 
-  const unsnoozeButton = onUnsnooze ? (
+  const unsnoozeButton = onUnsnooze ? withTip(t("sidebar.t3.wake"),
     <button type="button" aria-label={t("sidebar.t3.wake")} onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
@@ -491,7 +507,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   ) : null;
 
   const discardDraftButton =
-    view.hasUnsentDraft && onDiscardDraft ? (
+    view.hasUnsentDraft && onDiscardDraft ? withTip(t("sidebar.t3.discardDraft"),
       <button type="button" aria-label={t("sidebar.t3.discardDraft")} onClick={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
@@ -515,6 +531,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const dragDestination = dropVerb !== null ? <DragDestination verb={dropVerb} t={t} /> : null;
   // No detail popup for whichever row the pointer passes over while a row is dragged.
   const rowDragging = useSessionDrag((state) => state.rowDragging);
+  useEffect(() => {
+    if (isDragging || rowDragging) rowTipArbiter.cancel();
+  }, [isDragging, rowDragging, rowTipArbiter]);
 
   const metaLine = metaLineEmpty ? null : (
     <div className="t3-thread-row__meta">
@@ -579,7 +598,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         isDragging && "t3-thread-row--dragging",
       )}
     >
-      <TooltipTrigger isDisabled={isDragging || rowDragging} delay={THREAD_HOVER_OPEN_DELAY_MS}>
+      <TooltipTrigger isDisabled={isDragging || rowDragging} isOpen={rowTip && !tipBlocked && !isDragging && !rowDragging} onOpenChange={(open) => setRowTip(open && rowTipArbiter.allowOpen())} delay={THREAD_HOVER_OPEN_DELAY_MS}>
             <div
               role="treeitem"
               tabIndex={-1}
@@ -612,10 +631,23 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 onRenameStart?.();
               }}
               onKeyDown={handleKeyDown}
-              onPointerEnter={(event) => startTitleMarquee(event.currentTarget)}
-              onPointerLeave={(event) => stopTitleMarquee(event.currentTarget)}
-              onFocus={(event) => startTitleMarquee(event.currentTarget)}
-              onBlur={(event) => stopTitleMarquee(event.currentTarget)}
+              onPointerEnter={(event) => {
+                rowTipArbiter.enter(event.currentTarget);
+                startTitleMarquee(event.currentTarget);
+              }}
+              onPointerOver={(event) => rowTipArbiter.pointer(isRowAction(event.target, event.currentTarget))}
+              onPointerLeave={(event) => {
+                stopTitleMarquee(event.currentTarget);
+                rowTipArbiter.leave();
+              }}
+              onFocus={(event) => {
+                startTitleMarquee(event.currentTarget);
+                rowTipArbiter.focus(isRowAction(event.target, event.currentTarget), event.currentTarget);
+              }}
+              onBlur={(event) => {
+                stopTitleMarquee(event.currentTarget);
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) rowTipArbiter.focus(false, event.currentTarget);
+              }}
               onContextMenu={(event) => {
                 event.preventDefault();
                 onContextMenu?.(event.button === 2 ? { x: event.clientX, y: event.clientY } : null);
@@ -771,25 +803,36 @@ function SnoozeMenu({
   presets,
   onSnooze,
   label,
+  onOpenChange,
 }: {
   presets: readonly SnoozePresetView[];
   onSnooze: (until: number) => void;
   label: string;
+  onOpenChange: (open: boolean) => void;
 }): ReactElement {
   const menu = useAnchoredPopover();
+  useEffect(() => {
+    onOpenChange(menu.open);
+    return () => {
+      if (menu.open) onOpenChange(false);
+    };
+  }, [menu.open, onOpenChange]);
   return (
     <>
-      <BareButton
-        ref={menu.anchorRef}
-        aria-label={label}
-        aria-haspopup="menu"
-        aria-expanded={menu.open}
-        onPress={menu.toggle}
-        onDoubleClick={(event) => event.stopPropagation()}
-        className="t3-thread-row__action"
-      >
-        <Clock aria-hidden className="t3-icon--xs" />
-      </BareButton>
+      <TooltipTrigger isDisabled={menu.open}>
+        <BareButton
+          ref={menu.anchorRef}
+          aria-label={label}
+          aria-haspopup="menu"
+          aria-expanded={menu.open}
+          onPress={menu.toggle}
+          onDoubleClick={(event) => event.stopPropagation()}
+          className="t3-thread-row__action"
+        >
+          <Clock aria-hidden className="t3-icon--xs" />
+        </BareButton>
+        <Tooltip><TooltipHint label={label} /></Tooltip>
+      </TooltipTrigger>
       <Menu open={menu.open} onOpenChange={menu.onOpenChange}>
         <MenuPopup anchor={menu.anchorRef} align="end" aria-label={label} className="t3-thread-row__snooze-menu">
           {presets.map((preset) => (

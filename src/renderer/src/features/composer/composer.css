@@ -144,14 +144,12 @@
 
   .composer-effort-trigger:is(:hover, [aria-expanded='true']):not([aria-disabled='true'], [data-effort-level='off']) .composer-effort-sheen,
   [data-chat-provider-model-picker]:is(:hover, [data-popup-open]) + [data-resting-block] > .composer-effort-trigger:not([aria-disabled='true'], [data-effort-level='off']) .composer-effort-sheen,
-  :where([data-empty]) .composer-effort-trigger:not([aria-disabled='true'], [data-effort-level='off']) .composer-effort-sheen,
   .composer-effort-column .composer-effort-text:not([data-effort-level='off']) .composer-effort-sheen {
     opacity: 1;
   }
 
   .composer-effort-trigger:is(:hover, [aria-expanded='true']):not([aria-disabled='true'], [data-effort-level='off']) :is(.composer-effort-sheen, .composer-effort-sheen-text),
   [data-chat-provider-model-picker]:is(:hover, [data-popup-open]) + [data-resting-block] > .composer-effort-trigger:not([aria-disabled='true'], [data-effort-level='off']) :is(.composer-effort-sheen, .composer-effort-sheen-text),
-  :where([data-empty]) .composer-effort-trigger:not([aria-disabled='true'], [data-effort-level='off']) :is(.composer-effort-sheen, .composer-effort-sheen-text),
   .composer-effort-column .composer-effort-text:not([data-effort-level='off']) :is(.composer-effort-sheen, .composer-effort-sheen-text) {
     animation-play-state: running;
   }
