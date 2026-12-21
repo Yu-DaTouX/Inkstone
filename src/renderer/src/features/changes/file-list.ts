@@ -1,7 +1,9 @@
 import type { ChangeItem } from './types'
 
 export const FILE_LIST_WIDTH = { DEFAULT: 240, MIN: 160, MAX: 640 } as const
-export const FILE_LIST_MIN_PANE = FILE_LIST_WIDTH.DEFAULT + 160
+// diff 少于这个宽度时代码几乎每十来个字符就折行，文件列表让出位置
+export const DIFF_MIN_WIDTH = 360
+export const FILE_LIST_MIN_PANE = FILE_LIST_WIDTH.MIN + DIFF_MIN_WIDTH
 export const COMPACT_PANE_WIDTH = 900
 export const LARGE_DIFF_LINES = 5000
 export const LARGE_DIFF_FILES = 300
@@ -13,7 +15,7 @@ export function clampFileListWidth(value: number, limit: number = FILE_LIST_WIDT
 }
 
 export function fileListLimit(paneWidth: number): number {
-  return Math.max(FILE_LIST_WIDTH.MIN, Math.min(FILE_LIST_WIDTH.MAX, (paneWidth || 0) - 160))
+  return Math.max(FILE_LIST_WIDTH.MIN, Math.min(FILE_LIST_WIDTH.MAX, (paneWidth || 0) - DIFF_MIN_WIDTH))
 }
 
 export function canFitFileList(paneWidth: number): boolean {

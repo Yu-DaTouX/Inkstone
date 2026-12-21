@@ -6,10 +6,10 @@ export const TREE_WIDTH_DEFAULT = 220
 export const TREE_AUTO_WIDTH = 760
 export const TREE_WIDTH_MIN = 160
 export const TREE_WIDTH_MAX = 640
-export const PREVIEW_MIN_WIDTH = 160
+export const PREVIEW_MIN_WIDTH = 320
 export const TREE_MAX_SHARE = 0.35
 export const SEARCH_TREE_SHARE = 0.5
-export const SPLIT_FIT_WIDTH = 400
+export const SPLIT_FIT_WIDTH = 560
 const KEY_STEP = 16
 
 export function clampTreeWidth(width: number, paneWidth: number): number {

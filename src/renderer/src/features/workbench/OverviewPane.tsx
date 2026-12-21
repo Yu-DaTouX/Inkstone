@@ -415,6 +415,19 @@ function ContextName({ label, hint }: { label: string; hint?: string }): ReactEl
 }
 
 const ITEMS_PREVIEW = 8
+const SCOPE_SEP = ' › '
+
+// 「服务 › 工具」放不下时先省略重复的服务名，工具名留到最后才省略
+function ItemName({ label }: { label: string }): ReactElement {
+  const cut = label.lastIndexOf(SCOPE_SEP)
+  if (cut < 0) return <span className="wb-ctx-legend-name">{label}</span>
+  return (
+    <span className="wb-ctx-legend-name wb-ctx-legend-name--scoped">
+      <span className="wb-ctx-legend-scope">{label.slice(0, cut + SCOPE_SEP.length)}</span>
+      <span className="wb-ctx-legend-leaf">{label.slice(cut + SCOPE_SEP.length)}</span>
+    </span>
+  )
+}
 
 function ContextItems({ id, items, rail }: { id: string; items: ContextSourceItem[]; rail: RailText }): ReactElement {
   const t = useT()
@@ -425,7 +438,7 @@ function ContextItems({ id, items, rail }: { id: string; items: ContextSourceIte
       <ul>
         {shown.map((item) => (
           <li key={item.name} title={item.name}>
-            <span className="wb-ctx-legend-name">{sourceItemLabel(item.name, id, t('ctx.item.memoryProfile'))}</span>
+            <ItemName label={sourceItemLabel(item.name, id, t('ctx.item.memoryProfile'))} />
             <span className="wb-ctx-legend-num">{shortTokens(item.tokens)}</span>
           </li>
         ))}
