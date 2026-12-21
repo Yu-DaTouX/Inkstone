@@ -55,6 +55,11 @@
     visibility: hidden;
   }
 
+  /* 侧栏钮固定浮在左上角，面板最大化时会压在首列第一个标签上；此时切侧栏也看不到效果 */
+  .v3-root[data-panel='maximized'] > .v3-head-rail-toggle {
+    visibility: hidden;
+  }
+
   .t3-rp [data-right-panel-tabbar] {
     -webkit-app-region: drag;
     user-select: none;
@@ -471,8 +476,8 @@
     place-items: center;
     color: var(--fg2);
     transition:
-      background-color var(--dur-fast) var(--ease),
-      color var(--dur-fast) var(--ease);
+      background-color var(--dur-1) var(--ease-linear),
+      color var(--dur-1) var(--ease-linear);
   }
 
   .v3-winbtn:focus-visible {

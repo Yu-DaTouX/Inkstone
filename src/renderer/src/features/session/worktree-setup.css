@@ -52,7 +52,7 @@
   .v3-worktree-setup-caret {
     flex: none;
     color: var(--fg3);
-    transition: rotate var(--dur-quick) var(--ease);
+    transition: rotate var(--dur-2) var(--ease-linear);
   }
 
   .v3-worktree-setup[open] .v3-worktree-setup-caret {

@@ -6,7 +6,7 @@
     color: var(--root-fg2);
     font-size: 0.6875rem;
     line-height: 1.5rem;
-    transition: opacity var(--dur-base);
+    transition: opacity var(--dur-2) var(--ease-linear);
   }
   .t3-undo-notice--hidden {
     opacity: 0;

@@ -124,7 +124,7 @@
   .rp-column-head .rp-close-column {
     opacity: 0;
     pointer-events: none;
-    transition: opacity var(--dur-fast) var(--ease);
+    transition: opacity var(--dur-1) var(--ease-linear);
   }
   .rp-column-head:hover .rp-close-column,
   .rp-column-head:focus-within .rp-close-column {
@@ -159,11 +159,11 @@
   .rp-tab-chip {
     animation: rp-tab-in var(--dur-quick) var(--ease) both;
     transition:
-      background-color var(--dur-fast) var(--ease),
-      color var(--dur-fast) var(--ease),
-      max-width var(--dur-quick) var(--ease-exit),
-      padding-inline var(--dur-quick) var(--ease-exit),
-      opacity var(--dur-quick) var(--ease-exit);
+      background-color var(--dur-1) var(--ease-linear),
+      color var(--dur-1) var(--ease-linear),
+      max-width var(--dur-quick) var(--ease-linear),
+      padding-inline var(--dur-quick) var(--ease-linear),
+      opacity var(--dur-2) var(--ease-linear);
   }
   @keyframes rp-tab-in {
     from {
@@ -182,6 +182,7 @@
     padding: 0 var(--s-12);
     color: var(--fg2);
     font: var(--t-footnote) / 1 var(--font-ui);
+    container: rp-sub / inline-size;
   }
   [data-preview-panel-mode='sheet'] .rp-sub {
     height: var(--size-head);

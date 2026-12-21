@@ -1,5 +1,5 @@
 // 改编自 coss ui（https://github.com/cosscom/coss，commit 30e2d2bc，MIT 许可，见同目录 LICENSE）
-// 去掉了切换触发器时的视口尺寸动画；加了 card 版式（悬停卡片）和 testId。
+// 去掉了切换触发器时的视口尺寸动画；加了 card 版式（悬停卡片）和 testId；去掉立体边与阴影，圆角 --r-ctl、--line2 细边。
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 import type React from "react";
 import { cn } from "./cn";
@@ -56,7 +56,7 @@ export function TooltipPopup({
       >
         <TooltipPrimitive.Popup
           className={cn(
-            "relative origin-(--transform-origin) text-balance rounded-md border bg-popover not-dark:bg-clip-padding text-popover-foreground shadow-md/5 transition-[scale,opacity] duration-100 before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-md)-1px)] before:shadow-(--shadow-bevel) data-ending-style:scale-98 data-starting-style:scale-98 data-ending-style:opacity-0 data-starting-style:opacity-0 data-instant:duration-0 motion-reduce:transition-none",
+            "relative origin-(--transform-origin) text-balance rounded-(--r-ctl) border-[length:var(--hair,1px)] border-(--line2) bg-popover not-dark:bg-clip-padding text-popover-foreground transition-opacity duration-(--dur-1) ease-linear data-ending-style:opacity-0 data-starting-style:opacity-0 data-instant:duration-0 motion-reduce:transition-none",
             variantClass[variant],
             className,
           )}

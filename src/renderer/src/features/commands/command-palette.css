@@ -85,7 +85,7 @@
   }
 
   .cmd-foot__tip {
-    transition: color var(--dur-quick), background-color var(--dur-quick);
+    transition: color var(--dur-1) var(--ease-linear), background-color var(--dur-1) var(--ease-linear);
   }
 
   .cmd-foot__tip[data-active='true'] {
@@ -93,7 +93,7 @@
   }
 
   .cmd-foot__tip .ui-kbd {
-    transition: color var(--dur-quick), background-color var(--dur-quick);
+    transition: color var(--dur-1) var(--ease-linear), background-color var(--dur-1) var(--ease-linear);
   }
 
   .cmd-foot__tip[data-active='true'] .ui-kbd {

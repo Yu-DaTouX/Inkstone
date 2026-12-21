@@ -73,7 +73,7 @@
     font: inherit;
     text-align: left;
     cursor: pointer;
-    transition: background-color var(--dur-quick), border-color var(--dur-quick);
+    transition: background-color var(--dur-1) var(--ease-linear), border-color var(--dur-1) var(--ease-linear);
   }
 
   .rewind-option:hover:enabled {

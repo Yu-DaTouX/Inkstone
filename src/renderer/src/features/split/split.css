@@ -21,12 +21,12 @@
     line-height: var(--t-body-lh);
     font-weight: var(--w-medium);
     transition:
-      left var(--dur-snap) var(--ease),
-      top var(--dur-snap) var(--ease),
-      width var(--dur-snap) var(--ease),
-      height var(--dur-snap) var(--ease),
-      opacity var(--dur-snap) var(--ease);
-    animation: v3-split-drop-in var(--dur-snap) var(--ease);
+      left var(--dur-snap) var(--ease-linear),
+      top var(--dur-snap) var(--ease-linear),
+      width var(--dur-snap) var(--ease-linear),
+      height var(--dur-snap) var(--ease-linear),
+      opacity var(--dur-1) var(--ease-linear);
+    animation: v3-split-drop-in var(--dur-1) var(--ease-linear);
   }
 
   .v3-split-drop-badge::before {
@@ -47,8 +47,8 @@
     color: var(--on-accent);
     white-space: nowrap;
     transition:
-      background-color var(--dur-snap) var(--ease),
-      color var(--dur-snap) var(--ease);
+      background-color var(--dur-1) var(--ease-linear),
+      color var(--dur-1) var(--ease-linear);
   }
 
   .v3-split-drop-badge[data-hint] {

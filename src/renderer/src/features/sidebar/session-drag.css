@@ -22,10 +22,10 @@
     box-shadow: var(--shadow-pop);
     opacity: 0.9;
     transition:
-      opacity var(--dur-snap) var(--ease),
-      width var(--dur-snap) var(--ease),
-      left var(--dur-snap) var(--ease),
-      top var(--dur-snap) var(--ease);
+      opacity var(--dur-1) var(--ease-linear),
+      width var(--dur-snap) var(--ease-linear),
+      left var(--dur-snap) var(--ease-linear),
+      top var(--dur-snap) var(--ease-linear);
   }
 
   .v3-session-ghost[data-kind='label'] .v3-session-ghost-row {
@@ -36,7 +36,7 @@
   .v3-session-ghost-clone {
     position: absolute;
     inset: 0;
-    transition: opacity var(--dur-snap) var(--ease);
+    transition: opacity var(--dur-1) var(--ease-linear);
   }
 
   .v3-session-ghost-clone > .v3-srow {
@@ -54,7 +54,7 @@
     font-size: var(--t-body);
     font-weight: var(--w-medium);
     opacity: 0;
-    transition: opacity var(--dur-snap) var(--ease);
+    transition: opacity var(--dur-1) var(--ease-linear);
   }
 
   .v3-session-ghost-label > span {

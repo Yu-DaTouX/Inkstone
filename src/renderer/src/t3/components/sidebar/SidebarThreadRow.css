@@ -31,7 +31,7 @@
     cursor: pointer;
     user-select: none;
     outline: none;
-    transition: color var(--dur-quick), background-color var(--dur-quick);
+    transition: color var(--dur-1) var(--ease-linear), background-color var(--dur-1) var(--ease-linear);
   }
   .t3-thread-row__surface:focus-visible {
     box-shadow: var(--ring-selected);
@@ -109,7 +109,7 @@
     text-align: start;
     white-space: nowrap;
     mask-image: linear-gradient(to right, black calc(100% - var(--title-fade)), transparent);
-    transition: opacity var(--dur-quick), color var(--dur-quick);
+    transition: opacity var(--dur-2) var(--ease-linear), color var(--dur-1) var(--ease-linear);
   }
   .t3-thread-row__title-text {
     display: inline-block;
@@ -160,7 +160,7 @@
   }
 
   .t3-thread-row__spin {
-    animation: ui-spin 3s linear infinite;
+    animation: ui-spin var(--dur-spin) linear infinite;
   }
   .t3-thread-row__draft-mark {
     display: inline-flex;
@@ -183,7 +183,7 @@
     color: var(--root-fg2);
     cursor: pointer;
     outline: none;
-    transition: color var(--dur-quick);
+    transition: color var(--dur-1) var(--ease-linear);
   }
   .t3-thread-row__unpin:focus-visible {
     box-shadow: var(--ring-selected);
@@ -239,19 +239,15 @@
     margin-right: -0.25rem;
   }
   .t3-thread-row__action--reveal {
-    position: absolute;
-    inset-block: 0;
-    right: 0;
     opacity: 0;
     pointer-events: none;
-    transition: opacity var(--dur-quick);
+    transition: opacity var(--dur-2) var(--ease-linear);
   }
   .t3-g-sidebar-row:hover .t3-thread-row__action--reveal {
-    position: static;
     opacity: 1;
     pointer-events: auto;
   }
-  .t3-thread-row__action--reveal:focus-visible {
+  .t3-thread-row__action--reveal:is(:focus-visible, [aria-expanded="true"]) {
     opacity: 1;
     pointer-events: auto;
   }
@@ -259,22 +255,20 @@
     min-width: 10rem;
   }
   .t3-thread-row__actions {
-    position: absolute;
-    inset-block: 0;
-    right: 0;
+    grid-column: 2;
+    align-self: stretch;
     display: flex;
     align-items: stretch;
     opacity: 0;
     pointer-events: none;
+    transition: opacity var(--dur-2) var(--ease-linear);
   }
   .t3-g-sidebar-row:hover .t3-thread-row__actions {
-    position: static;
     opacity: 1;
     pointer-events: auto;
   }
   .t3-thread-row__actions:has(:focus-visible),
   .t3-thread-row__actions:has([aria-expanded="true"]) {
-    position: static;
     opacity: 1;
     pointer-events: auto;
   }
@@ -355,11 +349,27 @@
     padding-inline-start: var(--sidebar-thread-indent);
   }
 
+  /* 时间/状态与行内按钮叠在同一行网格里：宽度取两者较大者（不累加），悬停只切透明度，标题宽度不跳 */
+  .t3-thread-row__status-slot,
+  .t3-thread-row__trailing {
+    display: grid;
+    grid-template-columns: auto auto;
+    grid-template-rows: 100%;
+    justify-content: end;
+    align-items: center;
+  }
+  :is(.t3-thread-row__status-slot, .t3-thread-row__trailing) > * {
+    grid-row: 1;
+  }
+  .t3-thread-row__status--passive,
+  .t3-thread-row__trailing-info--fading {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+  .t3-thread-row__trailing > .t3-thread-row__action--reveal {
+    grid-column: 1;
+  }
   .t3-thread-row__status-slot {
-    position: relative;
-    display: flex;
-    align-items: stretch;
-    justify-content: flex-end;
     flex-shrink: 0;
     min-width: 2rem;
     height: 1.25rem;
@@ -374,14 +384,14 @@
     justify-self: flex-end;
     color: var(--root-fg3);
     font-variant-numeric: tabular-nums;
+    transition: opacity var(--dur-2) var(--ease-linear);
   }
   .t3-thread-row__status--passive {
     pointer-events: none;
   }
-  .t3-g-sidebar-status-slot:has(:focus-visible) .t3-thread-row__status--passive,
+  /* 与按钮组的显示条件对称：菜单展开后指针移进弹层、焦点进菜单，按钮仍显示，时间也要继续让位 */
+  .t3-g-sidebar-status-slot:is(:has(:focus-visible), :has([aria-expanded="true"])) .t3-thread-row__status--passive,
   .t3-g-sidebar-row:hover .t3-thread-row__status--passive {
-    position: absolute;
-    right: 0;
     opacity: 0;
   }
 
@@ -399,7 +409,7 @@
     display: flex;
     flex-shrink: 0;
     align-items: center;
-    transition: opacity var(--dur-quick);
+    transition: opacity var(--dur-2) var(--ease-linear), filter var(--dur-2) var(--ease-linear);
   }
   .t3-thread-row__favicon--dimmed {
     opacity: 0.7;
@@ -411,10 +421,6 @@
     filter: none;
   }
   .t3-thread-row__trailing {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
     flex-shrink: 0;
     min-width: 2rem;
     height: 1.5rem;
@@ -425,12 +431,10 @@
     justify-content: flex-end;
     color: var(--root-fg3);
     font-variant-numeric: tabular-nums;
-    transition: opacity var(--dur-quick);
+    transition: opacity var(--dur-2) var(--ease-linear);
   }
-  .t3-thread-row__trailing:has(:focus-visible) .t3-thread-row__trailing-info--fading,
+  .t3-thread-row__trailing:is(:has(:focus-visible), :has([aria-expanded="true"])) .t3-thread-row__trailing-info--fading,
   .t3-g-sidebar-row:hover .t3-thread-row__trailing-info--fading {
-    position: absolute;
-    right: 0;
     opacity: 0;
     pointer-events: none;
   }

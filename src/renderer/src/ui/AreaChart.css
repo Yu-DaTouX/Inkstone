@@ -85,10 +85,10 @@
     pointer-events: none;
   }
   .ui-area-chart__readout.ui-tip-surface {
-    border-radius: var(--r-lg);
+    border-radius: var(--r-ctl);
     background: var(--surface-3);
     color: var(--fg);
-    box-shadow: 0 0 0 1px var(--line), var(--shadow-md);
+    box-shadow: var(--ring-line2);
   }
   .ui-area-chart__readout:empty {
     display: none;

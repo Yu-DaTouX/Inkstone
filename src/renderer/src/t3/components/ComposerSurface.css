@@ -21,7 +21,7 @@
     position: absolute;
     inset: 0;
     z-index: 0;
-    border-radius: var(--r-2xl);
+    border-radius: var(--r-composer, var(--r-box));
     background: var(--glass-noise-image), color-mix(in oklab, var(--chat-composer-glass-surface) var(--glass-opacity), transparent);
     box-shadow: inset 0 1px 0 var(--glass-rim);
     backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
@@ -50,7 +50,7 @@
   .t3-composer-main {
     position: relative;
     z-index: 10;
-    border-radius: var(--r-2xl);
+    border-radius: var(--r-composer, var(--r-box));
   }
   .t3-composer-host::after,
   .t3-composer-main::after {

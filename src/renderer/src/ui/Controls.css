@@ -17,14 +17,14 @@
     width: 100%;
     min-width: 0;
     height: var(--size-btn);
-    border: 1px solid transparent;
-    border-radius: var(--r-md);
+    border: var(--hair, 1px) solid transparent;
+    border-radius: var(--r-ctl);
     background: transparent;
     color: var(--fg);
     font: var(--t-body) / var(--t-body-lh) var(--font-ui);
     transition:
-      border-color var(--dur-fast) var(--ease),
-      background-color var(--dur-fast) var(--ease);
+      border-color var(--dur-1) var(--ease-linear),
+      background-color var(--dur-1) var(--ease-linear);
   }
   .ui-input-group--bare.ui-input-group--sm {
     font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
@@ -133,9 +133,9 @@
     user-select: none;
     outline: none;
     transition:
-      background-color var(--dur-fast) var(--ease),
-      color var(--dur-fast) var(--ease),
-      box-shadow var(--dur-fast) var(--ease);
+      background-color var(--dur-1) var(--ease-linear),
+      color var(--dur-1) var(--ease-linear),
+      box-shadow var(--dur-1) var(--ease-linear);
   }
   .ui-toggle svg {
     display: block;
@@ -230,7 +230,7 @@
   }
   .ui-chevron > svg {
     display: block;
-    transition: transform var(--dur-base) var(--ease);
+    transition: transform var(--dur-2) var(--ease-linear);
   }
   .ui-chevron[data-expanded='true'] > svg,
   .ui-collapsible__trigger[aria-expanded='true'] .ui-chevron > svg {
@@ -263,13 +263,13 @@
     text-align: start;
     cursor: default;
     outline: none;
-    transition: color var(--dur-fast) var(--ease);
+    transition: color var(--dur-1) var(--ease-linear);
   }
   .ui-collapsible__head[data-tone='emphasized'] .ui-collapsible__trigger {
     color: var(--fg2);
   }
   .ui-collapsible__head[data-row-hover] .ui-collapsible__trigger {
-    transition: background-color var(--dur-fast) var(--ease-snap);
+    transition: background-color var(--dur-1) var(--ease-linear);
   }
   .ui-collapsible__head[data-size='compact'] .ui-collapsible__trigger {
     gap: var(--s-6);
@@ -340,8 +340,8 @@
   }
   .ui-collapsible__panel[data-animated] > * {
     transition:
-      opacity var(--dur-quick) var(--ease) var(--dur-lag),
-      translate var(--dur-base) var(--ease) var(--dur-lag);
+      opacity var(--dur-2) var(--ease-linear) var(--dur-lag),
+      translate var(--dur-2) var(--ease-linear) var(--dur-lag);
   }
   .ui-collapsible__panel[data-animated]:is([data-starting-style], [data-ending-style]) {
     height: 0;
@@ -350,8 +350,8 @@
     opacity: 0;
     translate: 0 calc(-1 * var(--s-4));
     transition:
-      opacity var(--dur-snap) var(--ease-exit),
-      translate var(--dur-snap) var(--ease-exit);
+      opacity var(--dur-1) var(--ease-linear),
+      translate var(--dur-1) var(--ease-linear);
   }
   /* 打开时只淡入：起始位移会让 Base UI 量到的内容高度偏小，结尾跳一下 */
   .ui-collapsible__panel[data-animated][data-starting-style] > * {
@@ -487,10 +487,10 @@
     backdrop-filter: blur(3px);
   }
   .ui-command-overlay[data-open] {
-    animation: ui-fade-in var(--dur-snap) var(--ease);
+    animation: ui-fade-in var(--dur-3) var(--ease-linear);
   }
   .ui-command-overlay[data-ending-style] {
-    animation: ui-fade-out var(--dur-snap) var(--ease-exit) forwards;
+    animation: ui-fade-out var(--dur-3) var(--ease-linear) forwards;
   }
   .ui-command {
     display: flex;
@@ -499,10 +499,10 @@
     max-height: min(480px, 76vh);
     min-height: 0;
     overflow: hidden;
-    border: var(--hair, 1px) solid var(--line);
-    border-radius: var(--r-xl);
+    border: var(--hair, 1px) solid var(--line2);
+    border-radius: var(--r-box);
     background: var(--surface-0);
-    box-shadow: var(--shadow-pop);
+    box-shadow: var(--shadow-pop-drop);
     color: var(--fg);
     font: var(--t-body) / var(--t-body-lh) var(--font-ui);
     outline: none;
@@ -518,10 +518,10 @@
     transform-origin: 50% 0;
   }
   .ui-command[data-open] {
-    animation: ui-command-in var(--dur-quick) var(--ease);
+    animation: ui-command-in var(--dur-3) var(--ease-linear);
   }
   .ui-command[data-ending-style] {
-    animation: ui-command-out var(--dur-snap) var(--ease-exit) forwards;
+    animation: ui-command-out var(--dur-3) var(--ease-linear) forwards;
   }
   .ui-command__dialog {
     display: flex;

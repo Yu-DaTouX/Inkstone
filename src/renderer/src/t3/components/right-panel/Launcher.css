@@ -45,7 +45,7 @@
     font-size: var(--t-body);
     text-align: left;
     cursor: pointer;
-    transition: background-color var(--dur-quick);
+    transition: background-color var(--dur-1) var(--ease-linear);
   }
   .t3-launcher__row--highlighted,
   .t3-launcher__row:hover {
@@ -78,15 +78,12 @@
     border-radius: var(--r-lg);
     text-align: left;
     cursor: pointer;
-    transition: background-color var(--dur-quick), border-color var(--dur-quick), transform var(--dur-quick);
+    transition: background-color var(--dur-1) var(--ease-linear), border-color var(--dur-1) var(--ease-linear), transform var(--dur-2) var(--ease-linear);
   }
   .t3-launcher__tile:hover,
   .t3-launcher__tile--highlighted {
     border-color: color-mix(in oklab, var(--accent) 45%, var(--line));
     background: color-mix(in oklab, var(--hover) 60%, transparent);
-  }
-  .t3-launcher__tile:active {
-    transform: scale(0.98);
   }
   .t3-launcher__tile-icon {
     display: inline-flex;

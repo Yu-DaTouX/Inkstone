@@ -92,7 +92,7 @@
     grid-template-columns: 2.75rem minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--s-10);
-    animation: v3-import-guide-in var(--dur-quick) ease-out both;
+    animation: v3-import-guide-in var(--dur-2) var(--ease-linear) both;
   }
 
   .v3-import-guide__step:nth-child(2) { animation-delay: 60ms; }
@@ -125,7 +125,7 @@
     height: 10px;
     border-radius: 50%;
     background: var(--on-accent);
-    animation: v3-import-guide-flip 1.6s ease-in-out infinite alternate;
+    animation: v3-import-guide-flip 1.6s var(--ease-linear) infinite alternate;
   }
 
   .v3-import-guide__drag {
@@ -136,7 +136,7 @@
   }
 
   .v3-import-guide__drag > :first-child {
-    animation: v3-import-guide-nudge 1.6s ease-in-out infinite;
+    animation: v3-import-guide-nudge 1.6s var(--ease-linear) infinite;
   }
 
   .v3-import-guide__text {

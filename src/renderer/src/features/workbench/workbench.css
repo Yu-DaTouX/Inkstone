@@ -254,7 +254,7 @@
     display: block;
     aspect-ratio: 1;
     border-radius: var(--r-2xs);
-    transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+    transition: opacity var(--dur-1) var(--ease-linear), transform var(--dur-1) var(--ease-linear);
   }
 
   .wb-ctxw-cell.c-free {
@@ -271,7 +271,7 @@
   }
 
   .wb-ctxw-field[data-compacting] .wb-ctxw-cell:not(.c-free) {
-    animation: wb-ctxw-shimmer 1.4s ease-in-out infinite;
+    animation: wb-ctxw-shimmer 1.4s var(--ease-linear) infinite;
     animation-delay: calc(var(--cell-step) * 18ms);
   }
 
@@ -312,7 +312,7 @@
     color: var(--fg2);
     font-size: var(--t-body);
     cursor: default;
-    transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+    transition: background-color var(--dur-1) var(--ease-linear), color var(--dur-1) var(--ease-linear);
   }
 
   .wb-ctxw-part[data-active] {
@@ -571,6 +571,28 @@
 
   .wb-ctx-legend-num {
     text-align: right;
+  }
+
+  .wb-ctx-legend-name--scoped {
+    display: flex;
+  }
+
+  .wb-ctx-legend-scope,
+  .wb-ctx-legend-leaf {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: pre;
+  }
+
+  .wb-ctx-legend-scope {
+    flex: 0 1 auto;
+  }
+
+  /* 不参与收缩：按比例分负空间时工具名也会被削掉零点几像素而出现省略号 */
+  .wb-ctx-legend-leaf {
+    flex: none;
+    max-width: 100%;
   }
 
   .wb-ctx-rows li {
@@ -1145,7 +1167,7 @@
   .wb-quota-fold-icon {
     flex: none;
     color: var(--fg3);
-    transition: transform var(--dur-fast) var(--ease);
+    transition: transform var(--dur-2) var(--ease-linear);
   }
 
   .wb-quota-fold[aria-expanded='false'] .wb-quota-fold-icon {
@@ -1165,9 +1187,9 @@
       overflow: hidden;
       opacity: 0;
       transition:
-        max-width var(--dur-fast) var(--ease),
-        margin-inline-start var(--dur-fast) var(--ease),
-        opacity var(--dur-fast) var(--ease);
+        max-width var(--dur-fast) var(--ease-linear),
+        margin-inline-start var(--dur-fast) var(--ease-linear),
+        opacity var(--dur-1) var(--ease-linear);
     }
 
     .wb-quota-card:is(:hover, :focus-within) .wb-quota-switch-slot {
@@ -1230,7 +1252,7 @@
   }
 
   .wb-overview[data-sorting='1'] .wb-tile:not([data-dragging='1']) {
-    transition: transform var(--dur-base) var(--ease);
+    transition: transform var(--dur-2) var(--ease-linear);
   }
 
   .wb-tile[data-dragging='1'] {
@@ -1239,7 +1261,7 @@
   }
 
   .wb-tile[data-settling='1'] {
-    transition: transform var(--dur-snap) var(--ease);
+    transition: transform var(--dur-1) var(--ease-linear);
   }
 
   .wb-tile[data-folded='1'] {
@@ -1402,7 +1424,7 @@
     :is(.wb-rail-grip, .wb-tile-open) {
       opacity: 0;
       pointer-events: none;
-      transition: opacity var(--dur-fast) ease;
+      transition: opacity var(--dur-1) var(--ease-linear);
     }
     .wb-tile-head:is(:hover, :has(:focus-visible)) :is(.wb-rail-grip, .wb-tile-open),
     .wb-tile:is([data-picked='1'], [data-dragging='1']) .wb-rail-grip {
@@ -1567,7 +1589,7 @@
   .wb-ov-ctx-chevron {
     flex: none;
     color: var(--fg3);
-    transition: transform var(--dur-fast) var(--ease);
+    transition: transform var(--dur-2) var(--ease-linear);
   }
 
   .wb-ov-ctx .wb-ctx-legend li[role='button'] {

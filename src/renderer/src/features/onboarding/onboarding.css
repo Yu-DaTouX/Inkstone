@@ -97,7 +97,7 @@
     text-align: start;
     cursor: default;
     outline: none;
-    transition: background-color var(--dur-quick) var(--ease), color var(--dur-quick) var(--ease);
+    transition: background-color var(--dur-1) var(--ease-linear), color var(--dur-1) var(--ease-linear);
   }
 
   .v3-ob-step:focus-visible {
@@ -182,7 +182,7 @@
   }
 
   .v3-ob-stage[data-active='1'] .v3-ob-step-body {
-    animation: v3-ob-enter var(--dur-sheet) var(--ease-glide) both;
+    animation: v3-ob-enter var(--dur-sheet) var(--ease-linear) both;
   }
 
   .v3-ob-step-body {
@@ -264,7 +264,7 @@
     height: var(--s-6);
     border-radius: var(--r-full);
     background: var(--line2);
-    transition: width var(--dur-base) var(--ease), background-color var(--dur-base) var(--ease);
+    transition: width var(--dur-base) var(--ease-linear), background-color var(--dur-1) var(--ease-linear);
   }
 
   .v3-ob-progress__dot[data-active='1'] {
@@ -351,7 +351,7 @@
     background: var(--pv-bg);
     box-shadow: 0 0 0 var(--hair, 1px) var(--line2);
     overflow: hidden;
-    transition: box-shadow var(--dur-quick) var(--ease), translate var(--dur-quick) var(--ease);
+    transition: box-shadow var(--dur-1) var(--ease-linear), translate var(--dur-2) var(--ease-linear);
   }
 
   .v3-ob-theme__preview[data-scheme='light'] {
@@ -569,7 +569,7 @@
     display: flex;
     align-items: center;
     gap: var(--s-8);
-    animation: v3-ob-enter var(--dur-base) var(--ease-glide) both;
+    animation: v3-ob-enter var(--dur-base) var(--ease-linear) both;
   }
 
   .v3-ob-keyform__input {
@@ -694,7 +694,7 @@
     text-align: start;
     cursor: default;
     outline: none;
-    transition: box-shadow var(--dur-quick) var(--ease), translate var(--dur-quick) var(--ease);
+    transition: box-shadow var(--dur-1) var(--ease-linear), translate var(--dur-2) var(--ease-linear);
   }
 
   .v3-ob-example:focus-visible {
@@ -744,7 +744,7 @@
   .v3-ob-example__go {
     flex: none;
     color: var(--fg3);
-    transition: color var(--dur-quick) var(--ease), translate var(--dur-quick) var(--ease);
+    transition: color var(--dur-1) var(--ease-linear), translate var(--dur-2) var(--ease-linear);
   }
 
   .v3-ob-warn {
@@ -771,9 +771,9 @@
     stroke-width: 1.75;
     stroke-linejoin: round;
     transition:
-      fill var(--dur-sheet) var(--ease),
-      stroke var(--dur-sheet) var(--ease),
-      stroke-width var(--dur-sheet) var(--ease);
+      fill var(--dur-1) var(--ease-linear),
+      stroke var(--dur-1) var(--ease-linear),
+      stroke-width var(--dur-3) var(--ease-linear);
   }
 
   .v3-ob-art-actor[data-kind='accent'] {
@@ -843,12 +843,12 @@
 
   .v3-ob-art-scene {
     opacity: 0;
-    transition: opacity var(--dur-base) var(--ease);
+    transition: opacity var(--dur-2) var(--ease-linear);
   }
 
   .v3-ob-art-scene[data-on='1'] {
     opacity: 1;
-    transition: opacity var(--dur-slow) var(--ease) var(--dur-sheet);
+    transition: opacity var(--dur-3) var(--ease-linear) var(--dur-3);
   }
 
   .v3-ob-art-scene :is(path, circle) {
@@ -902,7 +902,7 @@
   }
 
   .v3-ob-art-wave[data-live='1'] {
-    animation: v3-ob-wave 1.5s ease-out infinite;
+    animation: v3-ob-wave 1.5s var(--ease-linear) infinite;
   }
 
   .v3-ob-art-wave:nth-child(2) {
@@ -917,7 +917,7 @@
     stroke: var(--fg3);
     stroke-width: 2.5;
     opacity: 0;
-    transition: opacity var(--dur-sheet) var(--ease);
+    transition: opacity var(--dur-3) var(--ease-linear);
   }
 
   .v3-ob-art-mute[data-on='1'] {
@@ -926,7 +926,7 @@
 
   .v3-ob-art-flow {
     opacity: 0;
-    transition: opacity var(--dur-sheet) var(--ease);
+    transition: opacity var(--dur-3) var(--ease-linear);
   }
 
   .v3-ob-art-flow[data-on='1'] {
@@ -960,7 +960,7 @@
   .v3-ob-art-scene .v3-ob-art-spark {
     fill: var(--fg3);
     stroke: none;
-    transition: fill var(--dur-sheet) var(--ease);
+    transition: fill var(--dur-1) var(--ease-linear);
   }
 
   .v3-ob-art-scene .v3-ob-art-spark[data-on='1'] {
@@ -975,7 +975,7 @@
   }
 
   .v3-ob-art-pulse[data-live='1'] {
-    animation: v3-ob-pulse 2.2s ease-out infinite;
+    animation: v3-ob-pulse 2.2s var(--ease-linear) infinite;
   }
 
   .v3-ob-art-scene .v3-ob-art-check {
@@ -985,13 +985,13 @@
   }
 
   .v3-ob-art-marker {
-    transition: transform 550ms var(--ease-overshoot);
+    transition: transform 550ms var(--ease-linear);
   }
 
   .v3-ob-art-scene .v3-ob-art-threshold {
     stroke: var(--accent);
     stroke-dasharray: 4 4;
-    transition: stroke-width var(--dur-base) var(--ease);
+    transition: stroke-width var(--dur-2) var(--ease-linear);
   }
 
   .v3-ob-art-scene .v3-ob-art-threshold[data-hit] {
@@ -1010,7 +1010,7 @@
 
   .v3-ob-art-zip {
     opacity: 0;
-    transition: opacity var(--dur-sheet) var(--ease);
+    transition: opacity var(--dur-3) var(--ease-linear);
   }
 
   .v3-ob-art-zip[data-on] {

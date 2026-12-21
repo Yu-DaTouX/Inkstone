@@ -14,7 +14,7 @@
     font-variant-numeric: tabular-nums;
     cursor: pointer;
     outline: none;
-    transition: background-color var(--dur-fast) var(--ease);
+    transition: background-color var(--dur-1) var(--ease-linear);
   }
   .ui-color-well:focus-visible {
     box-shadow: var(--ring-focus);

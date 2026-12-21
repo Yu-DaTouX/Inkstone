@@ -26,7 +26,7 @@
     box-shadow: var(--ring-line);
     color: var(--fg3);
   }
-  .ui-site-icon__fallback { transition: opacity var(--dur-base) var(--ease); }
+  .ui-site-icon__fallback { transition: opacity var(--dur-2) var(--ease-linear); }
   .ui-site-icon > img {
     position: absolute;
     inset: 3px;
@@ -35,7 +35,7 @@
     object-fit: contain;
     opacity: 0;
     transform: scale(0.75);
-    transition: opacity var(--dur-base) var(--ease), transform var(--dur-sheet) var(--ease-spring);
+    transition: opacity var(--dur-2) var(--ease-linear), transform var(--dur-3) var(--ease-linear);
   }
   .ui-site-icon[data-loaded='true'] { color-scheme: light; background: var(--surface); box-shadow: var(--ring-line); }
   .ui-site-icon[data-loaded='true'] > img { opacity: 1; transform: none; }

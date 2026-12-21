@@ -63,7 +63,7 @@ export function TabsList({
       </TabsListContext.Provider>
       <TabsPrimitive.Indicator
         className={cn(
-          "absolute bottom-0 left-0 h-(--active-tab-height) w-(--active-tab-width) translate-x-(--active-tab-left) -translate-y-(--active-tab-bottom) transition-[width,translate] duration-(--dur-base) ease-(--ease) motion-reduce:transition-none",
+          "absolute bottom-0 left-0 h-(--active-tab-height) w-(--active-tab-width) translate-x-(--active-tab-left) -translate-y-(--active-tab-bottom) transition-[width,translate] duration-(--dur-2) ease-linear motion-reduce:transition-none",
           variant === "underline"
             ? "z-10 rounded-full bg-foreground data-[orientation=horizontal]:h-0.5 data-[orientation=vertical]:w-0.5 data-[orientation=vertical]:-translate-x-px data-[orientation=horizontal]:translate-y-px"
             : cn("-z-1", segmentedControlIndicatorSurfaceClassName),
@@ -87,7 +87,7 @@ export function TabsTab({
   return (
     <TabsPrimitive.Tab
       className={cn(
-        "relative flex shrink-0 grow items-center justify-center whitespace-nowrap rounded-md border border-transparent font-medium text-base outline-none transition-[color,background-color,box-shadow] hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring data-disabled:pointer-events-none data-[orientation=vertical]:w-full data-[orientation=vertical]:justify-start data-active:text-foreground data-disabled:opacity-64 sm:text-sm",
+        "relative flex shrink-0 grow items-center justify-center whitespace-nowrap rounded-md border border-transparent font-medium outline-none transition-[color,background-color,box-shadow] hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring data-disabled:pointer-events-none data-[orientation=vertical]:w-full data-[orientation=vertical]:justify-start data-active:text-foreground data-disabled:opacity-64 text-sm",
         segmentedControlItemLayoutClassName,
         segmentedControlItemSizeClassNames[resolvedSize],
         className,
@@ -126,4 +126,4 @@ export const tabsCompactRootClassName = "min-w-0 gap-3";
 export const tabsCompactListClassName =
   "w-auto max-w-full min-w-0 justify-start gap-x-0.5 overflow-x-auto [scrollbar-width:none] data-[orientation=horizontal]:border-b data-[orientation=horizontal]:border-border data-[orientation=horizontal]:py-0 data-[orientation=vertical]:border-e data-[orientation=vertical]:border-border data-[orientation=vertical]:px-0";
 export const tabsCompactTabClassName =
-  "h-(--size-btn) grow-0 rounded-b-none px-2 font-normal text-[length:var(--t-body)] text-muted-foreground data-active:font-medium sm:h-(--size-btn) sm:text-[length:var(--t-body)] [&_svg:not([class*='size-'])]:size-3.5 sm:[&_svg:not([class*='size-'])]:size-3.5";
+  "grow-0 rounded-b-none px-2 font-normal text-muted-foreground data-active:font-medium h-(--size-btn) text-[length:var(--t-body)] [&_svg:not([class*='size-'])]:size-3.5";

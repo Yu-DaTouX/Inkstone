@@ -69,7 +69,10 @@
 
 /* 不确定进度：一段指示条来回滑动（Base UI 在不确定时给指示条加 data-indeterminate） */
 @theme {
-  --animate-progress-indeterminate: coss-progress-indeterminate 1.4s var(--ease-inout) infinite;
+  /* 未写时长/缓动的 transition-* 工具类走设计系统：第一档、匀速 */
+  --default-transition-duration: var(--dur-1);
+  --default-transition-timing-function: linear;
+  --animate-progress-indeterminate: coss-progress-indeterminate 1.4s linear infinite;
 
   @keyframes coss-progress-indeterminate {
     from {

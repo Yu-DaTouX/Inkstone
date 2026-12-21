@@ -9,7 +9,7 @@
     z-index: 0;
     overflow: hidden;
     pointer-events: none;
-    transition: opacity var(--dur-base) var(--ease);
+    transition: opacity var(--dur-2) var(--ease-linear);
   }
   .v3-ascii-field[data-closing='1'] { opacity: 0; }
 
@@ -48,7 +48,7 @@
     z-index: -1;
     overflow: hidden;
     pointer-events: none;
-    animation: v3-home-image-in var(--dur-slow) var(--ease) both;
+    animation: v3-home-image-in var(--dur-3) var(--ease-linear) both;
   }
 
   .v3-home-image::before {
@@ -67,8 +67,10 @@
     content: none;
   }
 
+  /* 首页↔会话只切强度，节点不卸载，用同一档交叉淡化 */
   .v3-home-image[data-kind='dither'] > .v3-home-shader {
     opacity: var(--home-strength, .42);
+    transition: opacity var(--dur-3) var(--ease-linear);
   }
 
   :root[data-theme='light'] .v3-home-image[data-kind='dither'] > .v3-home-shader {
@@ -81,7 +83,22 @@
     inset: 0;
     background: var(--home-mask, var(--bg));
     opacity: var(--home-fade, 0.35);
-    transition: opacity var(--dur-base) var(--ease);
+    transition: opacity var(--dur-3) var(--ease-linear);
+  }
+
+  /* 标题安全区：背景图位置由用户和图片决定，标题后垫一圈渐隐底色，花纹不压住标题尾字 */
+  :is(.v3-session:has(> .v3-home-image), .v3-main:has(> .v3-home-layer)) .v3-home-sky {
+    position: relative;
+    isolation: isolate;
+  }
+
+  :is(.v3-session:has(> .v3-home-image), .v3-main:has(> .v3-home-layer)) .v3-home-sky::before {
+    content: '';
+    position: absolute;
+    inset: calc(-1 * var(--s-24)) calc(-1 * var(--s-32));
+    z-index: -1;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--bg) 88%, transparent) 55%, transparent);
+    pointer-events: none;
   }
 
   @keyframes v3-home-image-in {

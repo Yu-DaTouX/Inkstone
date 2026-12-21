@@ -24,7 +24,7 @@
     line-height: var(--t-body-lh);
     font-weight: 600;
     text-align: end;
-    transition: color var(--dur-base) var(--ease), opacity var(--dur-base) var(--ease);
+    transition: color var(--dur-1) var(--ease-linear), opacity var(--dur-2) var(--ease-linear);
   }
 
   .ui-fluid-effort[data-previewing] .ui-fluid-effort__value {
@@ -70,7 +70,7 @@
     border-radius: var(--r-xs);
     background: var(--fluid-tone);
     box-shadow: 0 0 12px color-mix(in srgb, var(--fluid-tone) 55%, transparent);
-    transition: background-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease), scale var(--dur-base) var(--ease);
+    transition: background-color var(--dur-1) var(--ease-linear), box-shadow var(--dur-1) var(--ease-linear), scale var(--dur-2) var(--ease-linear);
   }
 
   .ui-fluid-effort .ui-fluid-effort__thumb:has(:focus-visible) {
@@ -112,7 +112,7 @@
     border-radius: var(--r-2xs);
     background: var(--fg3);
     translate: -50% -50%;
-    transition: background-color var(--dur-fast) var(--ease), height var(--dur-fast) var(--ease), width var(--dur-fast) var(--ease);
+    transition: background-color var(--dur-1) var(--ease-linear), height var(--dur-fast) var(--ease-linear), width var(--dur-fast) var(--ease-linear);
   }
 
   .ui-fluid-effort__stop[data-stop-state='below']::before {

@@ -42,6 +42,7 @@
 
   .v3-preview-reading {
     padding: var(--s-12) var(--s-16);
+    container-type: inline-size;
   }
 
   .v3-preview-doc {
@@ -53,6 +54,13 @@
     grid-column: 2;
     grid-row: 1;
     min-width: 0;
+  }
+
+  /* 窄列（如双列里的文件列）两侧 40px 沟槽会把正文挤到不足 200px；只留大纲刻度那一列 */
+  @container (max-width: 360px) {
+    .v3-preview-doc {
+      grid-template-columns: var(--s-24) minmax(0, 1fr) 0;
+    }
   }
 
   .v3-preview-md {
@@ -269,6 +277,13 @@
   .v3-preview-headrow > .v3-files-crumbs {
     flex: 1 1 0;
     padding: 0;
+  }
+
+  /* 窄文件列里预览/源码分段和菜单钮占去大半行，收紧面包屑内距，短项目名不被省略 */
+  @container rp-sub (max-width: 399px) {
+    .v3-preview-headrow > .v3-files-crumbs .v3-files-crumb {
+      padding-inline: var(--s-2);
+    }
   }
 
   .v3-preview-pathfold {

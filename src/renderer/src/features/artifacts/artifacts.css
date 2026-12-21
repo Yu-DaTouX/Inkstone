@@ -872,7 +872,7 @@
     min-height: var(--size-btn-sm);
     margin-top: var(--s-2);
     opacity: 0;
-    transition: opacity var(--dur-fast) var(--ease);
+    transition: opacity var(--dur-1) var(--ease-linear);
   }
 
   .v3-visual-widget {
@@ -897,7 +897,7 @@
     min-height: var(--size-btn-sm);
     margin-top: var(--s-2);
     opacity: 0;
-    transition: opacity var(--dur-fast) var(--ease);
+    transition: opacity var(--dur-1) var(--ease-linear);
   }
 
   .v3-visual-actions:empty {
@@ -1081,7 +1081,7 @@
     bottom: var(--s-8);
     z-index: 1;
     opacity: 0;
-    transition: opacity var(--dur-fast) var(--ease);
+    transition: opacity var(--dur-1) var(--ease-linear);
   }
 
   .v3-artifact-thumb:hover .v3-artifact-thumb-open,

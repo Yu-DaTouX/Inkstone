@@ -17,7 +17,7 @@
     border-radius: var(--r-md);
     text-align: left;
     outline: none;
-    transition: background-color var(--dur-quick);
+    transition: background-color var(--dur-1) var(--ease-linear);
   }
   .t3-folder__header:hover {
     background: var(--hover);
@@ -39,7 +39,7 @@
     letter-spacing: 0.01em;
     mask-image: linear-gradient(to right, black calc(100% - var(--s-20)), transparent);
     white-space: nowrap;
-    transition: color var(--dur-quick);
+    transition: color var(--dur-1) var(--ease-linear);
   }
   .t3-folder__name--empty {
     color: var(--root-fg3);

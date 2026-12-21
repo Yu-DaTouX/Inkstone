@@ -4,7 +4,7 @@
   }
   .t3-stash-badge__row {
     color: var(--root-fg2);
-    transition: color var(--dur-base), background-color var(--dur-base), border-color var(--dur-base);
+    transition: color var(--dur-1) var(--ease-linear), background-color var(--dur-1) var(--ease-linear), border-color var(--dur-1) var(--ease-linear);
   }
   .t3-stash-badge__row:hover,
   .t3-stash-badge__row[aria-expanded="true"] {
@@ -14,17 +14,17 @@
     pointer-events: none;
   }
   .t3-stash-badge__row--pulse-a {
-    animation: t3-stash-pulse-row 1400ms;
+    animation: t3-stash-pulse-row 1400ms var(--ease-linear);
   }
   .t3-stash-badge__row--pulse-b {
-    animation: t3-stash-pulse-row-alt 1400ms;
+    animation: t3-stash-pulse-row-alt 1400ms var(--ease-linear);
   }
   .t3-stash-badge__count {
     color: var(--root-fg2);
   }
   .t3-stash-badge__count--pulse {
     animation: t3-stash-pulse-count 1400ms step-start;
-    transition: opacity 180ms, translate 180ms;
+    transition: opacity var(--dur-2) var(--ease-linear), translate var(--dur-2) var(--ease-linear);
   }
   @keyframes t3-stash-pulse-row {
     from,

@@ -53,7 +53,7 @@
     white-space: nowrap;
     box-shadow: 0 1px var(--ctl-hi);
     cursor: pointer;
-    transition: background-color var(--dur-quick), opacity var(--dur-quick);
+    transition: background-color var(--dur-1) var(--ease-linear), opacity var(--dur-2) var(--ease-linear);
   }
   .t3-answer:hover {
     background: var(--message-action-hover);

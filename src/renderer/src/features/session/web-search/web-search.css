@@ -19,7 +19,7 @@
     font-size: var(--t-body);
     line-height: var(--t-body-lh);
     text-align: left;
-    transition: color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+    transition: color var(--dur-1) var(--ease-linear), box-shadow var(--dur-1) var(--ease-linear), background-color var(--dur-1) var(--ease-linear);
   }
   button.ws-cap { cursor: pointer; }
   button.ws-cap:hover { color: var(--fg); box-shadow: var(--ring-line2); }
@@ -30,7 +30,7 @@
   .ws-cap-icon { position: relative; display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; color: var(--fg3); }
   .ws-cap[data-tone='warn'] :is(.ws-cap-icon, .ws-cap-target) { color: var(--ask-t); }
   .ws-cap[data-state='running'] .ws-cap-icon { color: var(--run-t); }
-  .ws-cap[data-state='running'] .ws-cap-icon > svg { animation: ws-globe var(--dur-breathe) var(--ease-inout) infinite; }
+  .ws-cap[data-state='running'] .ws-cap-icon > svg { animation: ws-globe var(--dur-breathe) var(--ease-linear) infinite; }
   .ws-orbit { position: absolute; inset: -2px; animation: ws-spin var(--dur-shimmer) linear infinite; }
   .ws-orbit > span {
     position: absolute;
@@ -59,12 +59,12 @@
   .ws-cap-target { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--fg); }
   .ws-cap[data-empty] .ws-cap-target { color: inherit; }
   .ws-tick { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ws-tick[data-cycling] { animation: ws-tick var(--dur-slow) var(--ease-glide) both; }
+  .ws-tick[data-cycling] { animation: ws-tick var(--dur-slow) var(--ease-linear) both; }
   .ws-cap-more, .ws-cap-count { flex: none; white-space: nowrap; color: var(--fg3); font-size: var(--t-footnote); font-variant-numeric: tabular-nums; }
   .ws-cap-count::before { content: '\00b7'; margin-inline-end: var(--s-6); }
   .ws-cap-sites { min-height: 18px; margin-inline-start: var(--s-2); }
-  .ws-cap[data-fresh] .ws-cap-count { animation: ws-pop var(--dur-sheet) var(--ease-spring) both; }
-  .ws-cap[data-fresh] .ws-cap-sites > .ui-site-icon { animation: ws-pop var(--dur-slow) var(--ease-spring) both; }
+  .ws-cap[data-fresh] .ws-cap-count { animation: ws-pop var(--dur-sheet) var(--ease-linear) both; }
+  .ws-cap[data-fresh] .ws-cap-sites > .ui-site-icon { animation: ws-pop var(--dur-slow) var(--ease-linear) both; }
   .ws-cap[data-fresh] .ws-cap-sites > .ui-site-icon:nth-child(2) { animation-delay: 70ms; }
   .ws-cap[data-fresh] .ws-cap-sites > .ui-site-icon:nth-child(3) { animation-delay: 140ms; }
   @keyframes ws-spin { to { transform: rotate(360deg); } }
@@ -105,7 +105,7 @@
     border-radius: var(--r-md);
     background: var(--surface);
     box-shadow: var(--shadow-ring);
-    animation: ui-source-arrive var(--dur-slow) var(--ease) both;
+    animation: ui-source-arrive var(--dur-3) var(--ease-linear) both;
     animation-delay: calc(var(--source-index, 0) * 90ms);
   }
   .ws-ghost :is(i, b) { display: block; height: 9px; border-radius: var(--r-xs); background: var(--alpha-2); }
@@ -119,7 +119,7 @@
     inset: 0;
     background: linear-gradient(105deg, transparent 32%, var(--alpha-2) 50%, transparent 68%);
     translate: -100% 0;
-    animation: ws-ghost-sweep var(--dur-flash) var(--ease-inout) infinite;
+    animation: ws-ghost-sweep var(--dur-flash) var(--ease-linear) infinite;
     animation-delay: calc(var(--source-index, 0) * 180ms);
   }
   @keyframes ws-ghost-sweep { to { translate: 100% 0; } }
@@ -137,7 +137,7 @@
     line-height: 1.5;
     text-decoration: none;
     white-space: nowrap;
-    transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+    transition: background-color var(--dur-1) var(--ease-linear), color var(--dur-1) var(--ease-linear);
   }
   .ws-cite:hover { background: var(--alpha-2); color: var(--fg); text-decoration: none; }
   .ws-cite:focus-visible { outline: none; box-shadow: var(--ring-focus); }

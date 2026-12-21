@@ -13,7 +13,7 @@
     flex: none;
     height: 100%;
     min-width: 2px;
-    transition: width var(--dur-base) var(--ease);
+    transition: width var(--dur-base) var(--ease-linear);
   }
 
   .ui-segbar__seg[data-empty='1'] {

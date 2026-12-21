@@ -28,7 +28,7 @@
   .artifact-library-filename { min-width: 0; }
   .artifact-library-pin { flex: none; color: var(--accent); }
   .artifact-library-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: var(--s-16); margin-top: 0; margin-bottom: 0; padding: 0; list-style: none; }
-  .artifact-library-card { display: grid; grid-template-rows: max-content max-content max-content; gap: var(--s-8); min-width: 0; padding: var(--s-8); border: var(--hair, 1px) solid var(--line); border-radius: var(--r-md); background: var(--bg); transition: border-color var(--dur-base) var(--ease); }
+  .artifact-library-card { display: grid; grid-template-rows: max-content max-content max-content; gap: var(--s-8); min-width: 0; padding: var(--s-8); border: var(--hair, 1px) solid var(--line); border-radius: var(--r-md); background: var(--bg); transition: border-color var(--dur-1) var(--ease-linear); }
   .artifact-library-card:hover { border-color: var(--line2); }
   .artifact-library-card[data-unavailable] { opacity: 0.6; }
   .artifact-library-card { container: artifact-card / inline-size; }

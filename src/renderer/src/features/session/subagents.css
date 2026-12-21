@@ -73,7 +73,7 @@
     border-radius: inherit;
     background: color-mix(in srgb, var(--bg) 28%, transparent);
     pointer-events: none;
-    transition: opacity var(--dur-fast, 120ms) var(--ease);
+    transition: opacity var(--dur-fast, var(--dur-1)) var(--ease-linear);
   }
   :is(.v3-sa-row, .v3-sa-tile):is([data-state='done'], [data-state='stopped']):is(:hover, :focus-visible, [data-selected])::after { opacity: 0; }
   .v3-sa-model, .v3-sa-usage, .v3-sa-time { color: var(--fg3); font-size: var(--t-footnote); }
@@ -83,7 +83,7 @@
   .v3-sa-row .v3-chev { color: var(--fg3); }
   :is(.v3-sa-row, .v3-sa-tile):is([data-state='running'], [data-state='starting']) .ui-status__dot[data-kind='running'] {
     opacity: 0.35;
-    animation: v3-sa-wave calc(var(--dur-breathe) * 0.75) ease-in-out infinite;
+    animation: v3-sa-wave calc(var(--dur-breathe) * 0.75) var(--ease-linear) infinite;
     animation-delay: calc(var(--sa-index, 0) * var(--dur-base));
   }
   @keyframes v3-sa-wave {

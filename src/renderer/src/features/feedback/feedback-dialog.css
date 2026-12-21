@@ -136,7 +136,7 @@
   }
 
   .v3-feedback-log__caret {
-    transition: transform 0.15s ease;
+    transition: transform var(--dur-2) var(--ease-linear);
   }
 
   .v3-feedback-log__caret[data-open='1'] {

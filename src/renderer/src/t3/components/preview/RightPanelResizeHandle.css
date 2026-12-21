@@ -17,7 +17,7 @@
     translate: -50% 0;
     border-radius: var(--r-full);
     pointer-events: none;
-    transition: background-color var(--dur-quick);
+    transition: background-color var(--dur-1) var(--ease-linear);
   }
   .t3-rp-handle:hover .t3-rp-handle__grip {
     background: var(--line2);

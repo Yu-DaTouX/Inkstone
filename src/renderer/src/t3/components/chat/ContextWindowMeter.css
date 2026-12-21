@@ -24,7 +24,7 @@
     stroke: color-mix(in oklab, var(--root-fg2) 40%, transparent);
   }
   .t3-ctx-meter__arc {
-    transition: stroke-dashoffset 500ms, stroke 500ms;
+    transition: stroke-dashoffset var(--dur-3) var(--ease-linear), stroke var(--dur-1) var(--ease-linear);
   }
   .t3-ctx-meter__placeholder {
     flex-shrink: 0;
@@ -71,9 +71,10 @@
     background: color-mix(in oklab, var(--hover-main) 60%, transparent);
   }
   .t3-ctx-popover__fill {
+    width: 100%;
     height: 100%;
-    border-radius: var(--r-full);
-    transition: width 500ms, background-color 500ms;
+    transform-origin: left;
+    transition: transform var(--dur-3) var(--ease-linear), background-color var(--dur-1) var(--ease-linear);
   }
   .t3-ctx-popover__row {
     display: flex;

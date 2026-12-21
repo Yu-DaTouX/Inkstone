@@ -72,7 +72,7 @@
   .clean-type-head h3 { margin: 0; font-size: 15px; font-weight: var(--w-semibold); }
   .clean-type-head span { color: var(--fg2); font-size: var(--t-footnote); }
   .clean-type-bar { display: flex; gap: 2px; height: 8px; margin-top: var(--s-12); }
-  .clean-type-bar i { min-width: 4px; border-radius: var(--r-full); background: var(--tone); transform-origin: left; animation: profile-grow-x var(--dur-slow) var(--ease-glide) both; }
+  .clean-type-bar i { min-width: 4px; border-radius: var(--r-full); background: var(--tone); transform-origin: left; animation: profile-grow-x var(--dur-slow) var(--ease-linear) both; }
   .clean-type-legend { display: flex; flex-wrap: wrap; gap: var(--s-4) var(--s-16); margin: var(--s-10) 0 0; padding: 0; list-style: none; color: var(--fg2); font-size: var(--t-footnote); }
   .clean-type-legend li { display: inline-flex; align-items: center; gap: var(--s-6); }
   .clean-type-legend i { width: 8px; height: 8px; border-radius: 2px; background: var(--tone); }
@@ -83,8 +83,8 @@
   .clean-type [data-part='x'] { --tone: var(--alpha-1); }
   .clean-type-legend b { color: var(--fg); font-weight: var(--w-medium, 500); }
 
-  .clean-modal { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: var(--s-24); background: color-mix(in oklab, var(--surface-0) 55%, transparent); backdrop-filter: blur(10px); animation: clean-fade var(--dur-base) var(--ease) both; }
-  .clean-modal-card { position: relative; width: min(100%, 46rem); max-height: 100%; overflow: auto; padding: var(--s-24) var(--s-24) var(--s-20); border-radius: 18px; background: var(--surface-raised); box-shadow: 0 0 0 1px var(--line), 0 24px 60px -16px rgb(0 0 0 / 0.35); animation: clean-pop var(--dur-sheet) var(--ease-glide) both; }
+  .clean-modal { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: var(--s-24); background: color-mix(in oklab, var(--surface-0) 55%, transparent); backdrop-filter: blur(10px); animation: clean-fade var(--dur-2) var(--ease-linear) both; }
+  .clean-modal-card { position: relative; width: min(100%, 46rem); max-height: 100%; overflow: auto; padding: var(--s-24) var(--s-24) var(--s-20); border-radius: 18px; background: var(--surface-raised); box-shadow: 0 0 0 1px var(--line), 0 24px 60px -16px rgb(0 0 0 / 0.35); animation: clean-pop var(--dur-sheet) var(--ease-linear) both; }
   .clean-modal-close { position: absolute; top: var(--s-12); right: var(--s-12); }
   .clean-modal-head h2 { display: flex; align-items: center; gap: var(--s-8); margin: 0; font-size: 20px !important; }
   .clean-modal-head h2 img { width: 20px; height: 20px; border-radius: var(--r-xs); }

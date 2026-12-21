@@ -149,7 +149,7 @@
   }
 
   .wf-call-swatch[data-state='running'] {
-    animation: wf-call-breathe 1.4s ease-in-out infinite;
+    animation: wf-call-breathe 1.4s var(--ease-linear) infinite;
   }
 
   .wf-call-name {

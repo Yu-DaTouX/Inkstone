@@ -55,7 +55,7 @@
 
   .ui-ascii-spark__cell {
     display: inline-block;
-    animation: ui-ascii-rise var(--dur-slow) var(--ease-spring) both;
+    animation: ui-ascii-rise var(--dur-slow) var(--ease-linear) both;
     animation-delay: calc(var(--i, 0) * var(--dur-stagger));
   }
 

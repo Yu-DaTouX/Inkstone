@@ -58,7 +58,7 @@
     right: 0.25rem;
     display: flex;
     opacity: 0;
-    transition: opacity var(--dur-quick);
+    transition: opacity var(--dur-2) var(--ease-linear);
   }
   .t3-attachment:hover .t3-attachment__remove,
   .t3-attachment__remove:focus-within {

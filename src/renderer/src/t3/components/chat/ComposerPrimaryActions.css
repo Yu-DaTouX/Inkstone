@@ -20,10 +20,9 @@
     background: var(--accent);
     color: var(--on-accent);
     box-shadow: var(--shadow-lift);
-    transition: scale var(--dur-quick), box-shadow var(--dur-quick), background-color var(--dur-quick);
+    transition: opacity var(--dur-1) var(--ease-linear), box-shadow var(--dur-1) var(--ease-linear), background-color var(--dur-1) var(--ease-linear);
   }
   .t3-send:hover {
-    scale: 1.05;
     background: var(--message-action-hover);
   }
   .t3-send:enabled {
@@ -40,16 +39,13 @@
     opacity: 0.4;
     pointer-events: none;
   }
-  .t3-send:disabled:hover {
-    scale: 1;
-  }
   .t3-stop {
     flex-shrink: 0;
     background: color-mix(in oklab, var(--fail) 90%, transparent);
     color: var(--on-fill);
     box-shadow: 0 1px var(--ctl-hi), 0 1px 2px color-mix(in oklab, var(--fail) 24%, transparent);
     cursor: pointer;
-    transition: background-color var(--dur-quick);
+    transition: background-color var(--dur-1) var(--ease-linear);
   }
   .t3-stop:hover {
     background: var(--fail);
@@ -113,22 +109,22 @@
   /* 母细胞先被拉长，颈部收细，上半带着停止键离开，回弹定位 */
   @keyframes t3-split-stop {
     0% {
-      animation-timing-function: var(--ease);
+      animation-timing-function: var(--ease-linear);
       translate: 0 var(--t3-split-gap);
       scale: 1;
     }
     14% {
-      animation-timing-function: var(--ease-inout);
+      animation-timing-function: var(--ease-linear);
       translate: 0 calc(var(--t3-split-gap) * 0.9);
       scale: 1.04 0.96;
     }
     62% {
-      animation-timing-function: var(--ease);
+      animation-timing-function: var(--ease-linear);
       translate: 0 calc(var(--t3-split-gap) * 0.18);
       scale: 0.92 1.08;
     }
     82% {
-      animation-timing-function: var(--ease-inout);
+      animation-timing-function: var(--ease-linear);
       translate: 0 calc(var(--t3-split-gap) * -0.06);
       scale: 1.04 0.96;
     }
@@ -139,22 +135,22 @@
   }
   @keyframes t3-split-send {
     0% {
-      animation-timing-function: var(--ease);
+      animation-timing-function: var(--ease-linear);
       translate: 0 0;
       scale: 1;
     }
     14% {
-      animation-timing-function: var(--ease-inout);
+      animation-timing-function: var(--ease-linear);
       translate: 0 4%;
       scale: 1.04 0.96;
     }
     62% {
-      animation-timing-function: var(--ease);
+      animation-timing-function: var(--ease-linear);
       translate: 0 -4%;
       scale: 0.92 1.08;
     }
     82% {
-      animation-timing-function: var(--ease-inout);
+      animation-timing-function: var(--ease-linear);
       translate: 0 2%;
       scale: 1.04 0.96;
     }

@@ -81,7 +81,7 @@
     max-width: var(--size-chat);
     margin: 0 auto;
     opacity: 0;
-    animation: v3-switch-skeleton-in var(--dur-base) var(--ease) 180ms forwards;
+    animation: v3-switch-skeleton-in var(--dur-2) var(--ease-linear) var(--dur-2) forwards;
   }
 
   .v3-switch-skeleton__round {
@@ -137,7 +137,7 @@
   }
   .v3-msg.v3-msg-nav:where(:not(.user)) {
     border-radius: var(--r-md);
-    animation: v3-msg-nav-flash calc(var(--dur-slow) * 2) var(--ease-glide) both;
+    animation: v3-msg-nav-flash calc(var(--dur-slow) * 2) var(--ease-linear) both;
   }
 
   @keyframes v3-msg-nav-flash {
@@ -162,7 +162,7 @@
   .v3-stream-host[data-arrive='b'] > :is(.v3-stream) { animation: v3-stream-arrive-b var(--dur-quick) var(--ease) both; }
   @keyframes v3-stream-arrive-a { from { opacity: 0; } }
   @keyframes v3-stream-arrive-b { from { opacity: 0; } }
-  .v3-msg.user[data-fresh] .v3-user-body { animation: v3-user-in var(--dur-base) var(--ease-glide) both; }
+  .v3-msg.user[data-fresh] .v3-user-body { animation: v3-user-in var(--dur-2) var(--ease-linear) both; }
   @keyframes v3-user-in { from { opacity: 0; translate: 0 var(--s-8); } }
   .v3-msg.user .v3-user-actions { position: relative; z-index: 1; margin-bottom: var(--s-8); }
   .v3-msg.user .v3-user-actions:has(> .branch-pager) { margin-bottom: var(--s-6); padding-top: var(--s-2); }
@@ -343,7 +343,7 @@
   }
 
   .ask-dock { position: relative; }
-  .ask-dock-leave { flex: none; overflow: hidden; transition: height var(--dur-base) var(--ease); }
+  .ask-dock-leave { flex: none; overflow: hidden; transition: height var(--dur-base) var(--ease-linear); }
   .ask-dock-list { display: flex; flex-direction: column; gap: var(--s-8); max-height: min(60vh, 40rem); overflow-y: auto; padding: var(--s-2) var(--s-2) var(--s-8); scrollbar-width: thin; scrollbar-color: var(--line2) transparent; scroll-padding-block-end: var(--s-8); font-size: var(--t-body); line-height: var(--t-body-lh); }
   .ask-dock-list > * { flex-shrink: 0; }
   /* 卡片可以在停靠区里收窄，由卡片自己的正文滚动，不再叠一层外滚动。 */
@@ -371,7 +371,8 @@
     justify-content: flex-end;
     pointer-events: none;
   }
-  .v3-jump-btn { pointer-events: auto; animation: v3-fade-in var(--dur-base) var(--ease) both; }
+  .v3-jump-btn { pointer-events: auto; animation: v3-fade-in var(--dur-2) var(--ease-linear) both; }
+  .v3-jump-btn[data-closing] { pointer-events: none; animation: ui-fade-out var(--dur-2) var(--ease-linear) forwards; }
 
   @media (max-width: 720px) {
     .v3-stream-host { --stream-px: var(--s-12); }

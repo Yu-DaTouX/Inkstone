@@ -91,7 +91,7 @@ export function CompactionLimitControl({ label, describedBy, value, onSave }: {
           onPointerEnter={(event) => { if (event.buttons === 0) setReplay((n) => n + 1) }}
         >
           <Slider.Track className="group/track relative h-1 w-full rounded-full bg-input" data-testid="v3-ctx-compact-track">
-            <Slider.Indicator className="rounded-full bg-primary transition-[width] duration-(--dur-base) ease-(--ease-spring) data-dragging:transition-none" />
+            <Slider.Indicator className="rounded-full bg-primary transition-[width] duration-(--dur-2) ease-linear data-dragging:transition-none" />
             {COMPACTION_LIMIT_MINOR_STOPS.map((stop) => (
               <span
                 key={stop}
@@ -121,13 +121,13 @@ export function CompactionLimitControl({ label, describedBy, value, onSave }: {
               data-play={demoPlays || undefined}
               style={at(saved)}
             >
-              <span className="absolute top-1/2 left-0 -mt-[3px] h-1.5 w-0 rounded-full bg-info opacity-0 in-data-play:animate-[settings-compact-demo-fill_var(--dur-breathe)_var(--ease-inout)_both] motion-reduce:animate-none!" />
-              <span className="absolute top-1/2 left-(--at) -mt-2 -ml-2 size-4 rounded-full border-2 border-info opacity-0 in-data-play:animate-[settings-compact-demo-hit_var(--dur-breathe)_var(--ease)_both] motion-reduce:animate-none!" />
+              <span className="absolute top-1/2 left-0 -mt-[3px] h-1.5 w-0 rounded-full bg-info opacity-0 in-data-play:animate-[settings-compact-demo-fill_var(--dur-breathe)_linear_both] motion-reduce:animate-none!" />
+              <span className="absolute top-1/2 left-(--at) -mt-2 -ml-2 size-4 rounded-full border-2 border-info opacity-0 in-data-play:animate-[settings-compact-demo-hit_var(--dur-breathe)_linear_both] motion-reduce:animate-none!" />
             </span>
             <Slider.Thumb
               aria-label={label}
               aria-describedby={describedBy}
-              className="block size-4 shrink-0 cursor-grab select-none rounded-full border border-input bg-popover not-dark:bg-clip-padding shadow-xs/5 outline-none transition-[inset-inline-start,scale,box-shadow] duration-(--dur-base) ease-(--ease-spring) before:absolute before:inset-0 before:rounded-full before:shadow-(--shadow-bevel) has-focus-visible:ring-[3px] has-focus-visible:ring-ring/24 data-dragging:scale-120 data-dragging:cursor-grabbing data-dragging:transition-[scale,box-shadow] dark:border-background dark:bg-(--ink) dark:has-focus-visible:ring-ring/48 [:has(*:focus-visible),[data-dragging]]:shadow-none"
+              className="block size-4 shrink-0 cursor-grab select-none rounded-full border border-(--line-ctl) bg-popover not-dark:bg-clip-padding outline-none transition-[inset-inline-start,scale,box-shadow] duration-(--dur-2) ease-linear has-focus-visible:ring-[3px] has-focus-visible:ring-ring/24 data-dragging:scale-120 data-dragging:cursor-grabbing data-dragging:transition-[scale,box-shadow] dark:border-background dark:bg-(--ink) dark:has-focus-visible:ring-ring/48"
             />
           </Slider.Track>
         </Slider.Control>

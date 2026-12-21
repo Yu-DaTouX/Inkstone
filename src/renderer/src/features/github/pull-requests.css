@@ -78,7 +78,7 @@
     text-align: start;
     cursor: default;
     outline: none;
-    transition: background-color var(--dur-fast) var(--ease);
+    transition: background-color var(--dur-1) var(--ease-linear);
   }
 
   .gh-pr-row:hover {

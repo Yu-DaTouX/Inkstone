@@ -1,7 +1,7 @@
 // 源自 coss ui（https://github.com/cosscom/ui，提交 30e2d2bc，MIT 许可，Copyright (c) 2025 coss.com and Origin UI）。
-// 砚的改动：导入路径改为本地；立体边改用 --shadow-bevel 令牌；弹层层级改用 --z-pop，容器带 data-coss 与
+// 砚的改动：导入路径改为本地；弹层 --r-box、--line2 边、--shadow-pop-drop；弹层层级改用 --z-pop，容器带 data-coss 与
 // data-react-aria-top-layer（旧的 react-aria 弹窗打开时不会把它设成 inert）；去掉 Viewport（砚不在多个触发器间切换内容），
-// 滚动放在内层，立体边不跟着滚；内边距用 padding 选（面板 12px、紧凑 6px、无）；弹出只做淡入，减少动效时关掉。
+// 滚动放在内层，边框不跟着滚；内边距用 padding 选（面板 12px、紧凑 6px、无）；弹出只做淡入，减少动效时关掉。
 
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import type * as React from "react";
@@ -83,7 +83,7 @@ export function PopoverPopup({
       >
         <PopoverPrimitive.Popup
           className={cn(
-            "relative flex max-w-[calc(100vw-1rem)] origin-(--transform-origin) rounded-lg border bg-popover not-dark:bg-clip-padding text-popover-foreground shadow-lg/5 outline-none transition-[scale,opacity] duration-100 before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-(--shadow-bevel) focus:outline-none data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0 motion-reduce:transition-none",
+            "relative flex max-w-[calc(100vw-1rem)] origin-(--transform-origin) rounded-(--r-box) border-[length:var(--hair,1px)] border-(--line2) bg-popover not-dark:bg-clip-padding text-popover-foreground shadow-(--shadow-pop-drop) outline-none transition-[translate,opacity] duration-(--dur-2) ease-linear focus:outline-none data-starting-style:opacity-0 data-ending-style:opacity-0 data-[side=bottom]:data-starting-style:-translate-y-1 data-[side=bottom]:data-ending-style:-translate-y-1 data-[side=top]:data-starting-style:translate-y-1 data-[side=top]:data-ending-style:translate-y-1 data-[side=right]:data-starting-style:-translate-x-1 data-[side=right]:data-ending-style:-translate-x-1 data-[side=left]:data-starting-style:translate-x-1 data-[side=left]:data-ending-style:translate-x-1 motion-reduce:transition-none",
             className,
           )}
           data-slot="popover-popup"

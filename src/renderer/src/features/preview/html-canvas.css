@@ -96,11 +96,11 @@
     pointer-events: none;
     transform: scale(calc(1 / var(--canvas-zoom, 1)));
     transform-origin: 0 0;
-    transition: left var(--dur-slow) var(--ease), top var(--dur-slow) var(--ease);
+    transition: left var(--dur-slow) var(--ease-linear), top var(--dur-slow) var(--ease-linear);
   }
 
   .v3-canvas-agent:not([data-placed]) {
-    animation: v3-canvas-agent-drift var(--dur-breathe) ease-in-out infinite alternate;
+    animation: v3-canvas-agent-drift var(--dur-breathe) var(--ease-linear) infinite alternate;
   }
 
   .v3-canvas-agent-badge {

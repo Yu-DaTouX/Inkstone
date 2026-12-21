@@ -158,7 +158,10 @@
     /* 会话：工具步骤的折叠行、提问的选项、表单输入框 */
     .ui-collapsible__head { min-height: 2.75rem; }
     .v3-qoption-row, .v3-qoption { min-height: 2.75rem; }
-    .rw-composer :is(input:not([type]), input[type='text'], input[type='number']) { min-height: 2.75rem; }
+    /* 问答与授权卡里的输入（text、number、password、date 与多行）：本体 42px + 上下各 1px 外框 = 44px；字号 16px 起，iOS 聚焦时不放大 */
+    :is(.v3-qform, .v3-qfield, .v3-approval) :is([data-slot='input-control'], [data-slot='textarea-control']) { font-size: 16px; }
+    :is(.v3-qform, .v3-qfield, .v3-approval) [data-slot='input']:not([type='range'], [type='checkbox'], [type='radio']) { height: calc(2.75rem - 2px); line-height: calc(2.75rem - 2px); font-size: 16px; }
+    :is(.v3-qform, .v3-qfield, .v3-approval) textarea[data-slot='textarea'] { min-height: calc(2.75rem - 2px); font-size: 16px; }
     /* 输入框下方：附件、模型、思考强度、插话/排队 */
     .rw-composer .t3-ctl--sm,
     .rw-composer .t3-attach-btn { min-height: 2.75rem; min-width: 2.75rem; }
@@ -178,9 +181,9 @@
 
   @media (pointer: coarse) {
     /* 侧栏行：桌面端悬停才出现的置顶、归档按钮，触屏上在当前打开的会话那一行常驻 */
-    .t3-g-sidebar-row[aria-current='true'] .t3-thread-row__actions { position: static; opacity: 1; pointer-events: auto; }
+    .t3-g-sidebar-row[aria-current='true'] .t3-thread-row__actions { opacity: 1; pointer-events: auto; }
     .t3-g-sidebar-row[aria-current='true'] .t3-thread-row__trailing-info--fading,
-    .t3-g-sidebar-row[aria-current='true'] .t3-thread-row__status--passive { position: absolute; right: 0; opacity: 0; }
+    .t3-g-sidebar-row[aria-current='true'] .t3-thread-row__status--passive { opacity: 0; }
     .t3-sidebar-search__input { font-size: 16px; }
     /* 手机没有键盘快捷键，隐去快捷键提示 */
     .v3-approval-kbd { display: none; }

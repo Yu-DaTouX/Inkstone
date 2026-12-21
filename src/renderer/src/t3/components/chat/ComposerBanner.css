@@ -25,7 +25,7 @@
     inset: 0;
     z-index: -1;
     border: 1px solid var(--chat-composer-attached-outline);
-    border-radius: var(--r-2xl) var(--r-2xl) 0 0;
+    border-radius: var(--r-composer, var(--r-box)) var(--r-composer, var(--r-box)) 0 0;
     background: linear-gradient(var(--chat-composer-attached-tint), var(--chat-composer-attached-tint)), color-mix(in oklab, var(--chat-composer-attached-surface) var(--glass-opacity), transparent);
     box-shadow: var(--shadow-lift);
     backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
@@ -269,7 +269,7 @@
     max-width: none;
     margin-inline: calc(-1 * var(--s-4));
     padding: 0 var(--s-4) var(--s-4);
-    border-radius: calc(var(--r-2xl) + var(--s-4));
+    border-radius: calc(var(--r-composer, var(--r-box)) + var(--s-4));
   }
   .t3-frame__form:has(> .t3-banner-dock [data-composer-banner-surface="attached"]) > .t3-banner-attachment {
     margin-bottom: 0;
@@ -279,7 +279,7 @@
   }
   .t3-frame__form:has(> .t3-banner-dock [data-composer-banner-surface="attached"]) .t3-banner-surface::before {
     border: 0;
-    border-radius: calc(var(--r-2xl) + var(--s-4)) calc(var(--r-2xl) + var(--s-4)) 0 0;
+    border-radius: calc(var(--r-composer, var(--r-box)) + var(--s-4)) calc(var(--r-composer, var(--r-box)) + var(--s-4)) 0 0;
     background: var(--chat-composer-attached-tint);
     box-shadow: none;
     backdrop-filter: none;

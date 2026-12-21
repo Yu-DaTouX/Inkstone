@@ -8,7 +8,7 @@
     max-width: calc(var(--t-footnote) * 12);
     height: calc(var(--size-btn-sm) + var(--s-4));
     padding: 0 var(--s-8) 0 var(--s-2);
-    border-radius: var(--r-sm);
+    border-radius: var(--r-ctl);
     font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
     cursor: pointer;
   }
@@ -41,7 +41,7 @@
     flex-shrink: 0;
     width: var(--size-btn-xs);
     height: var(--size-btn-xs);
-    border-radius: var(--r-xs);
+    border-radius: var(--r-mark);
     cursor: pointer;
   }
   .t3-tab-chip__close:hover {
@@ -87,7 +87,7 @@
     content: "";
     position: absolute;
     inset: 0;
-    border-radius: var(--r-sm);
+    border-radius: var(--r-ctl);
   }
   .t3-tab-chip__label {
     overflow: hidden;
@@ -122,6 +122,6 @@
     display: none;
   }
   .t3-tab-strip[data-compact] .t3-tab-chip--active {
-    max-width: min(calc(var(--t-footnote) * 8), var(--t3-tab-room, 100vw));
+    max-width: min(calc(var(--t-footnote) * 12), var(--t3-tab-room, 100vw));
   }
 }

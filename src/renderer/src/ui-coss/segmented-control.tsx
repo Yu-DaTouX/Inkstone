@@ -14,24 +14,24 @@ export const segmentedControlItemSizeClassNames: Record<
   SegmentedControlSize,
   string
 > = {
-  default: "h-8.5 px-[calc(--spacing(2.5)-1px)] sm:h-7.5",
-  lg: "h-9.5 px-[calc(--spacing(3)-1px)] sm:h-8.5",
-  sm: "h-7.5 px-[calc(--spacing(2)-1px)] sm:h-6.5",
+  default: "h-[calc(var(--size-ctl-lg)-4px)] px-[calc(--spacing(2.5)-1px)]",
+  lg: "h-(--size-ctl-lg) px-[calc(--spacing(3)-1px)]",
+  sm: "h-[calc(var(--size-ctl-md)-4px)] px-[calc(--spacing(2)-1px)]",
 };
 
 export const segmentedControlItemLayoutClassName =
-  "gap-1.5 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0";
+  "gap-1.5 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0";
 
 // 工具栏用的紧凑尺寸：总高跟砚的按钮一样（--size-btn），字号用正文字号，图标 14px。
 export const segmentedControlCompactClassName = "gap-px p-px";
 export const segmentedControlCompactItemClassName =
-  "h-[calc(var(--size-btn)-2px)] min-w-10 px-2 text-[length:var(--t-body)] tabular-nums sm:h-[calc(var(--size-btn)-2px)] sm:text-[length:var(--t-body)] [&_svg:not([class*='size-'])]:size-3.5 sm:[&_svg:not([class*='size-'])]:size-3.5";
+  "min-w-10 px-2 tabular-nums h-[calc(var(--size-btn)-2px)] text-[length:var(--t-body)] [&_svg:not([class*='size-'])]:size-3.5";
 // 无底槽样式：只留选中块，未选中项悬停时浅底。
 export const segmentedControlPlainClassName = "gap-0.5 bg-transparent p-0.5 ring-0";
 export const segmentedControlPlainItemClassName = "px-2.5 hover:not-data-checked:bg-accent";
 
 export const segmentedControlIndicatorSurfaceClassName =
-  "rounded-md bg-popover shadow-sm/10 ring-1 ring-border dark:bg-input dark:shadow-none";
+  "rounded-[calc(var(--r-ctl)-2px)] bg-popover ring-1 ring-border dark:bg-input";
 
 const SegmentedControlContext: React.Context<SegmentedControlSize> =
   React.createContext<SegmentedControlSize>("default");
@@ -53,7 +53,7 @@ export function SegmentedControl({
       </>
     ),
     className: cn(
-      "relative z-0 flex w-fit items-center justify-center gap-0.5 rounded-lg bg-muted p-0.5 ring-1 ring-border ring-inset",
+      "relative z-0 flex w-fit items-center justify-center gap-0.5 rounded-(--r-ctl) bg-muted p-0.5 ring-1 ring-border ring-inset",
       className,
     ),
     "data-size": size,
@@ -86,10 +86,10 @@ export function SegmentedControlItem({
 
   const defaultProps = {
     className: cn(
-      "relative inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-md border border-transparent font-normal text-base text-muted-foreground outline-2 outline-transparent transition-[color,outline-color] hover:bg-transparent hover:text-foreground focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-64 data-disabled:pointer-events-none data-disabled:opacity-64 sm:text-sm",
-      "data-checked:bg-popover data-checked:font-medium data-checked:text-foreground data-checked:shadow-sm/10 data-checked:ring-1 data-checked:ring-border dark:data-checked:bg-input dark:data-checked:shadow-none",
-      "aria-[current=page]:bg-popover aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-[current=page]:shadow-sm/10 aria-[current=page]:ring-1 aria-[current=page]:ring-border dark:aria-[current=page]:bg-input dark:aria-[current=page]:shadow-none",
-      "data-pressed:bg-popover data-pressed:font-medium data-pressed:text-foreground data-pressed:shadow-sm/10 data-pressed:ring-1 data-pressed:ring-border dark:data-pressed:bg-input dark:data-pressed:shadow-none",
+      "relative inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-[calc(var(--r-ctl)-2px)] border border-transparent font-normal text-muted-foreground outline-2 outline-transparent transition-[color,outline-color] hover:bg-transparent hover:text-foreground focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-64 data-disabled:pointer-events-none data-disabled:opacity-64 text-sm",
+      "data-checked:bg-popover data-checked:font-medium data-checked:text-foreground data-checked:ring-1 data-checked:ring-border dark:data-checked:bg-input",
+      "aria-[current=page]:bg-popover aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-[current=page]:ring-1 aria-[current=page]:ring-border dark:aria-[current=page]:bg-input",
+      "data-pressed:bg-popover data-pressed:font-medium data-pressed:text-foreground data-pressed:ring-1 data-pressed:ring-border dark:data-pressed:bg-input",
       "[:has(>[data-slot=segmented-control-indicator]:not([hidden]))>&]:bg-transparent! [:has(>[data-slot=segmented-control-indicator]:not([hidden]))>&]:shadow-none!",
       segmentedControlItemLayoutClassName,
       segmentedControlItemSizeClassNames[resolvedSize],
@@ -226,7 +226,7 @@ function SegmentedControlIndicator(): React.ReactElement {
     <span
       aria-hidden="true"
       className={cn(
-        "pointer-events-none absolute top-0 left-0 -z-1 h-(--active-item-height) w-(--active-item-width) translate-x-(--active-item-left) translate-y-(--active-item-top) transition-[width,height,translate] duration-(--dur-base) ease-(--ease-spring) motion-reduce:transition-none",
+        "pointer-events-none absolute top-0 left-0 -z-1 h-(--active-item-height) w-(--active-item-width) translate-x-(--active-item-left) translate-y-(--active-item-top) transition-[width,height,translate] duration-(--dur-2) ease-linear motion-reduce:transition-none",
         segmentedControlIndicatorSurfaceClassName,
       )}
       data-slot="segmented-control-indicator"

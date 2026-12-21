@@ -123,7 +123,7 @@ export function SettingsLine({
     <div
       {...dataAttrs}
       data-testid={testId}
-      className="px-4 py-3 first:rounded-t-[inherit] last:rounded-b-[inherit] data-peek:visible data-peek:rounded-lg data-peek:border-transparent data-peek:bg-card data-peek:shadow-(--shadow-dialog)"
+      className="px-4 py-3 first:rounded-t-[inherit] last:rounded-b-[inherit] data-peek:visible data-peek:rounded-(--r-box) data-peek:border-transparent data-peek:bg-card data-peek:shadow-(--shadow-pop-drop)"
       data-setting-id={settingId}
       data-setting-row=""
     >
@@ -161,7 +161,7 @@ export function SettingsSubLine({
 }): ReactElement {
   return (
     <div
-      className="settings-subline__grid min-h-9.5 items-center gap-x-6 gap-y-2 rounded-md data-peek:visible data-peek:-mx-3 data-peek:-my-2 data-peek:rounded-lg data-peek:bg-card data-peek:px-3 data-peek:py-2 data-peek:shadow-(--shadow-dialog)"
+      className="settings-subline__grid min-h-9.5 items-center gap-x-6 gap-y-2 rounded-md data-peek:visible data-peek:-mx-3 data-peek:-my-2 data-peek:rounded-(--r-box) data-peek:bg-card data-peek:px-3 data-peek:py-2 data-peek:shadow-(--shadow-pop-drop)"
       data-setting-id={settingId}
       data-setting-row=""
     >

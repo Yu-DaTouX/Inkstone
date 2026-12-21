@@ -50,8 +50,8 @@
     background: var(--line2);
     opacity: 0;
     transition:
-      opacity var(--dur-fast) var(--ease),
-      background var(--dur-fast) var(--ease);
+      opacity var(--dur-1) var(--ease-linear),
+      background var(--dur-1) var(--ease-linear);
   }
 
   .ui-splitter[aria-orientation='vertical']::after {

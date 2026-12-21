@@ -11,7 +11,7 @@
     width: 112px;
     height: auto;
     filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.18));
-    animation: v3-feedback-coach-in var(--dur-slow) var(--ease-overshoot) both;
+    animation: v3-feedback-coach-in var(--dur-3) var(--ease-linear) both;
     transform-origin: 10% 8%;
     user-select: none;
   }
@@ -31,7 +31,7 @@
     font-size: var(--t-footnote);
     line-height: var(--t-footnote-lh);
     pointer-events: auto;
-    animation: v3-feedback-coach-in var(--dur-slow) var(--ease-overshoot) var(--dur-fast) both;
+    animation: v3-feedback-coach-in var(--dur-3) var(--ease-linear) var(--dur-1) both;
   }
 
   .v3-feedback-coach__title {

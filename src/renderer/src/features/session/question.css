@@ -1,6 +1,6 @@
 @layer features {
   @keyframes v3-ask-in { from { opacity: 0; } }
-  .v3-qcard { display: flex; flex-direction: column; width: 100%; max-height: 60vh; overflow: hidden; container-type: inline-size; animation: v3-ask-in var(--dur-snap) var(--ease) both; }
+  .v3-qcard { display: flex; flex-direction: column; width: 100%; max-height: 60vh; overflow: hidden; container-type: inline-size; animation: v3-ask-in var(--dur-1) var(--ease-linear) both; }
   .v3-qcard > * { flex: none; }
   .v3-qhead { padding: var(--s-12) var(--s-12) 0 var(--s-16); }
   .v3-qmini { padding: var(--s-4) var(--s-16) var(--s-12); color: var(--fg3); font-size: var(--t-footnote); }
@@ -86,7 +86,7 @@
   .v3-qrow[data-state='failed'] .ui-collapsible__icon { color: var(--fail-t); }
   .v3-qrow[data-open] .v3-qrow-q { max-width: none; color: var(--fg2); }
   .v3-qrow[data-open] .v3-qrow-a { display: none; }
-  .v3-qrow-time {font-size: var(--t-footnote); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+  .v3-qrow-time {font-size: var(--t-footnote); opacity: 0; transition: opacity var(--dur-1) var(--ease-linear); }
   .v3-qrow > .v3-step-head:is(:hover, :focus-within) .v3-qrow-time { opacity: 1; }
 
   .v3-qrow-detail { display: flex; flex-direction: column; gap: var(--s-10); min-width: 0; margin: var(--s-2) 0 var(--s-6); padding-left: calc(var(--s-6) + 13px + var(--s-6)); color: var(--fg2); font-size: var(--t-body); line-height: var(--t-body-lh); }

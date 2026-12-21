@@ -76,7 +76,7 @@
   }
 
   .composer-effort-slot[data-effort-settling] {
-    transition: width var(--dur-base) var(--ease-glide);
+    transition: width var(--dur-base) var(--ease-linear);
   }
 
   .composer-effort-slot > * {
@@ -114,8 +114,8 @@
     display: inline-block;
     color: var(--effort-flow-base);
     transition:
-      --effort-flow-base var(--dur-quick) var(--ease-glide),
-      --effort-flow-hi var(--dur-quick) var(--ease-glide);
+      --effort-flow-base var(--dur-2) var(--ease-linear),
+      --effort-flow-hi var(--dur-2) var(--ease-linear);
   }
 
   .composer-effort-sheen {
@@ -128,7 +128,7 @@
     opacity: 0;
     transform: translateX(-100%);
     mask-image: linear-gradient(90deg, transparent, var(--fg) 50%, transparent);
-    transition: opacity var(--dur-quick) var(--ease-glide);
+    transition: opacity var(--dur-2) var(--ease-linear);
     animation: composer-effort-sheen var(--effort-flow-period, var(--dur-breathe)) linear infinite paused;
     will-change: transform;
   }
@@ -199,7 +199,7 @@
     background: var(--fg3);
     opacity: 0;
     transform: translateY(-50%) scaleY(0.6);
-    transition: opacity var(--dur-quick, 120ms) ease, transform var(--dur-quick, 120ms) ease, background-color var(--dur-quick, 120ms) ease;
+    transition: opacity var(--dur-quick, var(--dur-1)) var(--ease-linear), transform var(--dur-quick, var(--dur-1)) var(--ease-linear), background-color var(--dur-quick, var(--dur-1)) var(--ease-linear);
   }
 
   .composer-width-handle:hover::after,
@@ -237,7 +237,7 @@
     background: var(--fg3);
     opacity: 0;
     transform: translateX(-50%) scaleX(0.6);
-    transition: opacity var(--dur-quick, 120ms) ease, transform var(--dur-quick, 120ms) ease, background-color var(--dur-quick, 120ms) ease;
+    transition: opacity var(--dur-quick, var(--dur-1)) var(--ease-linear), transform var(--dur-quick, var(--dur-1)) var(--ease-linear), background-color var(--dur-quick, var(--dur-1)) var(--ease-linear);
   }
 
   .composer-height-handle:hover::after,
@@ -266,7 +266,7 @@
   }
 
   .composer {
-    --cborder-fade: calc(2 * var(--r-2xl));
+    --cborder-fade: calc(2 * var(--r-composer, var(--r-box)));
     position: relative;
     display: flex;
     flex-direction: column;
@@ -275,7 +275,7 @@
     container-type: inline-size;
     padding: var(--s-8);
     border: 1px solid transparent;
-    border-radius: var(--r-2xl);
+    border-radius: var(--r-composer, var(--r-box));
     background: var(--surface-3);
     box-shadow: var(--shadow-comp-float);
     color: var(--fg);
@@ -295,7 +295,7 @@
   }
 
   .composer:has(> .plan-card + .composer-queue) {
-    --cborder-fade: calc(2 * var(--r-2xl) + var(--t-footnote-lh) + 2 * var(--s-6) + 1px);
+    --cborder-fade: calc(2 * var(--r-composer, var(--r-box)) + var(--t-footnote-lh) + 2 * var(--s-6) + 1px);
   }
 
   .composer:has(.composer-text:focus) {
@@ -333,8 +333,8 @@
     mask-image: linear-gradient(to bottom, black, black var(--s-2), transparent var(--cborder-fade));
     -webkit-mask-image: linear-gradient(to bottom, black, black var(--s-2), transparent var(--cborder-fade));
     transition:
-      opacity var(--dur-base) var(--ease),
-      border-color var(--dur-base) var(--ease);
+      opacity var(--dur-2) var(--ease-linear),
+      border-color var(--dur-1) var(--ease-linear);
   }
 
   .cborder[data-state='working'] {
@@ -587,7 +587,7 @@
   .ui-model-change-notice,
   [data-chat-composer-media-row] {
     interpolate-size: allow-keywords;
-    animation: composer-block-in var(--dur-base) var(--ease-glide) backwards;
+    animation: composer-block-in var(--dur-2) var(--ease-linear) backwards;
   }
 
   @keyframes composer-block-in {
@@ -688,7 +688,7 @@
     border-radius: var(--r-full);
     corner-shape: round;
     background: var(--fail);
-    animation: v3-voice-pulse var(--dur-breathe) var(--ease) infinite;
+    animation: v3-voice-pulse var(--dur-breathe) var(--ease-linear) infinite;
   }
 
   .composer-voice-time,
@@ -906,7 +906,7 @@
     width: 14px;
     height: 14px;
     color: var(--ask);
-    animation: composer-fast-in var(--dur-slow) var(--ease-glide) both;
+    animation: composer-fast-in var(--dur-slow) var(--ease-linear) both;
   }
 
   .composer-fast-bolt__icon {
@@ -914,7 +914,7 @@
     z-index: 1;
     width: 100%;
     height: 100%;
-    animation: composer-fast-strike 3.2s var(--ease) var(--dur-slow) infinite;
+    animation: composer-fast-strike 3.2s var(--ease-linear) var(--dur-slow) infinite;
   }
 
   .composer-fast-bolt:not([data-composer-fast-badge]),
@@ -941,7 +941,7 @@
     background: radial-gradient(circle, color-mix(in srgb, currentColor 50%, transparent), transparent 68%);
     opacity: 0;
     pointer-events: none;
-    animation: composer-fast-flash 3.2s var(--ease) var(--dur-slow) infinite;
+    animation: composer-fast-flash 3.2s var(--ease-linear) var(--dur-slow) infinite;
   }
 
   @keyframes composer-fast-in {
@@ -997,11 +997,11 @@
     place-items: center;
     pointer-events: none;
     background: color-mix(in srgb, var(--bg) 45%, transparent);
-    animation: file-drop-in var(--dur-base) var(--ease) both;
+    animation: file-drop-in var(--dur-base) var(--ease-linear) both;
   }
 
   .file-drop[data-state='drop'] {
-    animation: file-drop-out var(--dur-base) var(--ease) both;
+    animation: file-drop-out var(--dur-base) var(--ease-linear) both;
   }
 
   .file-drop-card {
@@ -1015,11 +1015,11 @@
     background: var(--surface-3);
     box-shadow: var(--shadow-pop);
     color: var(--accent);
-    animation: file-drop-card-in var(--dur-sheet) var(--ease-overshoot) both;
+    animation: file-drop-card-in var(--dur-sheet) var(--ease-linear) both;
   }
 
   .file-drop[data-state='drop'] .file-drop-card {
-    animation: file-drop-card-out var(--dur-base) var(--ease) both;
+    animation: file-drop-card-out var(--dur-base) var(--ease-linear) both;
   }
 
   .file-drop-icons {
@@ -1036,7 +1036,7 @@
     place-items: center;
     width: 32px;
     height: 32px;
-    transition: scale var(--dur-base) var(--ease-overshoot), opacity var(--dur-base) var(--ease);
+    transition: scale var(--dur-2) var(--ease-linear), opacity var(--dur-2) var(--ease-linear);
   }
 
   .file-drop-icon svg {
@@ -1045,15 +1045,15 @@
   }
 
   .file-drop-icon[data-icon='image'] {
-    animation: file-drop-fan-left var(--dur-sheet) var(--ease-overshoot) both, file-drop-float var(--dur-breathe) var(--ease) var(--dur-sheet) infinite;
+    animation: file-drop-fan-left var(--dur-sheet) var(--ease-linear) both, file-drop-float var(--dur-breathe) var(--ease-linear) var(--dur-sheet) infinite;
   }
 
   .file-drop-icon[data-icon='file'] {
-    animation: file-drop-fan-mid var(--dur-sheet) var(--ease-overshoot) both, file-drop-float var(--dur-breathe) var(--ease) calc(var(--dur-sheet) + 400ms) infinite;
+    animation: file-drop-fan-mid var(--dur-sheet) var(--ease-linear) both, file-drop-float var(--dur-breathe) var(--ease-linear) calc(var(--dur-sheet) + 400ms) infinite;
   }
 
   .file-drop-icon[data-icon='folder'] {
-    animation: file-drop-fan-right var(--dur-sheet) var(--ease-overshoot) both, file-drop-float var(--dur-breathe) var(--ease) calc(var(--dur-sheet) + 800ms) infinite;
+    animation: file-drop-fan-right var(--dur-sheet) var(--ease-linear) both, file-drop-float var(--dur-breathe) var(--ease-linear) calc(var(--dur-sheet) + 800ms) infinite;
   }
 
   .file-drop[data-kind='image'] .file-drop-icon:not([data-icon='image']),

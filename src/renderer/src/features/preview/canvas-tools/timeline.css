@@ -158,7 +158,7 @@
     font-size: var(--t-caption);
     text-align: left;
     cursor: pointer;
-    transition: background var(--dur-fast) var(--ease);
+    transition: background var(--dur-1) var(--ease-linear);
   }
 
   .v3-canvas-timeline-clip:hover {

@@ -7,13 +7,6 @@
     width: 100%;
     min-width: 0;
     max-width: var(--settings-col);
-    animation: settings-page-in var(--dur-quick) var(--ease) both;
-  }
-  @keyframes settings-page-in {
-    from {
-      opacity: 0;
-      translate: 0 var(--s-4);
-    }
   }
 
   .settings-main__title {
@@ -58,7 +51,7 @@
 
   [data-setting-id][data-flash='1']::before {
     background: color-mix(in srgb, var(--ask) 22%, transparent);
-    animation: settings-flash-wash var(--dur-flash) ease-out forwards;
+    animation: settings-flash-wash var(--dur-flash) var(--ease-linear) forwards;
   }
 
   /* 整张卡片命中：焦点环和光圈都描在卡片外框上，不铺到标题 */
@@ -73,7 +66,7 @@
   [data-setting-id][data-flash='1']:has(> [data-slot='frame']) > [data-slot='frame'] {
     outline: 2px solid var(--ask);
     outline-offset: 2px;
-    animation: settings-flash-ring var(--dur-flash) ease-out forwards;
+    animation: settings-flash-ring var(--dur-flash) var(--ease-linear) forwards;
   }
 
   /* 上下文页的两段演示动画（组件里用 Tailwind 的 animate-[…] 引用）：

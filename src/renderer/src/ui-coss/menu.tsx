@@ -1,5 +1,5 @@
 // 源自 coss ui（https://github.com/cosscom/ui，提交 30e2d2bc，MIT 许可，Copyright (c) 2025 coss.com and Origin UI）。
-// 砚的改动：导入路径改为本地；图标换成 ui/icons；立体边改用 --shadow-bevel 令牌；行高跟随 --size-menu-row（紧凑/舒适密度）；
+// 砚的改动：导入路径改为本地；图标换成 ui/icons；弹层 --r-box、--line2 边、--shadow-pop-drop，项 --r-ctl；行高跟随 --size-menu-row（紧凑/舒适密度）；
 // 弹层层级改用 --z-pop，容器带 data-coss 与 data-react-aria-top-layer（旧的 react-aria 弹窗打开时不会把菜单设成 inert）；
 // 菜单项沿用砚的写法：图标、说明、右侧取值、快捷键、危险色、禁用原因；id 写进 data-key，调试场景靠它点菜单项；
 // 勾选项和单选项默认点完就关，和原来的菜单一致；弹出只做淡入，减少动效时关掉。
@@ -59,7 +59,7 @@ export function MenuPopup({
       >
         <MenuPrimitive.Popup
           className={cn(
-            "relative flex max-w-80 not-[class*='w-']:min-w-32 origin-(--transform-origin) rounded-lg border bg-popover not-dark:bg-clip-padding text-foreground shadow-lg/5 outline-none transition-[scale,opacity] duration-100 before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-(--shadow-bevel) focus:outline-none data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0 motion-reduce:transition-none",
+            "relative flex max-w-80 not-[class*='w-']:min-w-32 origin-(--transform-origin) rounded-(--r-box) border-[length:var(--hair,1px)] border-(--line2) bg-popover not-dark:bg-clip-padding text-foreground shadow-(--shadow-pop-drop) outline-none transition-[translate,opacity] duration-(--dur-2) ease-linear focus:outline-none data-starting-style:opacity-0 data-ending-style:opacity-0 data-[side=bottom]:data-starting-style:-translate-y-1 data-[side=bottom]:data-ending-style:-translate-y-1 data-[side=top]:data-starting-style:translate-y-1 data-[side=top]:data-ending-style:translate-y-1 data-[side=right]:data-starting-style:-translate-x-1 data-[side=right]:data-ending-style:-translate-x-1 data-[side=left]:data-starting-style:translate-x-1 data-[side=left]:data-ending-style:translate-x-1 motion-reduce:transition-none",
             className,
           )}
           data-slot="menu-popup"
@@ -82,7 +82,7 @@ export function MenuGroup(
 }
 
 const itemClassName =
-  "flex min-h-(--size-menu-row) w-full cursor-default select-none items-center gap-2 rounded-md px-2 py-1 text-sm text-foreground outline-none data-disabled:pointer-events-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-[tone=danger]:text-destructive-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0";
+  "flex min-h-(--size-menu-row) w-full cursor-default select-none items-center gap-2 rounded-(--r-ctl) px-2 py-1 text-sm text-foreground outline-none data-disabled:pointer-events-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-[tone=danger]:text-destructive-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0";
 
 export interface MenuItemSlots {
   /** 写进 data-key，调试场景按它找菜单项 */

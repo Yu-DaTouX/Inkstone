@@ -17,7 +17,7 @@
     justify-content: space-between;
     height: clamp(var(--s-24), calc(var(--n) * 10px), 60vh);
     padding-block: var(--s-4);
-    transition: opacity var(--dur-base) var(--ease);
+    transition: opacity var(--dur-2) var(--ease-linear);
   }
 
   .v3-docnav-tick {
@@ -29,8 +29,8 @@
     background: color-mix(in oklab, var(--fg) 26%, transparent);
     cursor: pointer;
     transition:
-      width var(--dur-sheet) var(--ease-glide),
-      background-color var(--dur-base) var(--ease);
+      width var(--dur-sheet) var(--ease-linear),
+      background-color var(--dur-1) var(--ease-linear);
   }
 
   .v3-docnav-tick::before {
@@ -53,18 +53,18 @@
     max-height: min(70vh, 480px);
     overflow: hidden auto;
     padding: var(--s-6) var(--s-4) var(--s-6) var(--s-6);
-    border-radius: var(--r-md);
+    border-radius: var(--r-box);
     background: color-mix(in oklab, var(--surface-3) 72%, transparent);
     -webkit-backdrop-filter: blur(var(--glass-blur, 16px)) saturate(1.4);
     backdrop-filter: blur(var(--glass-blur, 16px)) saturate(1.4);
-    box-shadow: var(--shadow-lg);
+    box-shadow: var(--ring-line2), var(--shadow-pop-drop);
     opacity: 0;
     pointer-events: none;
     transform: translateX(-6px) scale(0.97);
     transform-origin: left top;
     transition:
-      opacity var(--dur-base) var(--ease),
-      transform var(--dur-sheet) var(--ease-glide);
+      opacity var(--dur-2) var(--ease-linear),
+      transform var(--dur-3) var(--ease-linear);
   }
 
   .v3-docnav:is(:hover, :focus-within) .v3-docnav-card {
@@ -92,7 +92,7 @@
     text-align: start;
     overflow-wrap: anywhere;
     cursor: pointer;
-    transition: color var(--dur-base) var(--ease);
+    transition: color var(--dur-1) var(--ease-linear);
   }
 
   .v3-docnav-item[data-active] {
@@ -116,7 +116,7 @@
     color: var(--accent);
     opacity: 0;
     pointer-events: none;
-    transition: opacity var(--dur-base) var(--ease);
+    transition: opacity var(--dur-2) var(--ease-linear);
   }
 
   .v3-docnav-rail[data-tone='hover'] {
@@ -144,11 +144,11 @@
 
   .v3-docnav[data-ready] .v3-docnav-rail-line {
     transition:
-      top var(--dur-sheet) var(--ease-glide),
-      height var(--dur-sheet) var(--ease-glide);
+      top var(--dur-sheet) var(--ease-linear),
+      height var(--dur-sheet) var(--ease-linear);
   }
 
   .v3-docnav[data-ready] .v3-docnav-rail-corner {
-    transition: top var(--dur-sheet) var(--ease-glide);
+    transition: top var(--dur-sheet) var(--ease-linear);
   }
 }

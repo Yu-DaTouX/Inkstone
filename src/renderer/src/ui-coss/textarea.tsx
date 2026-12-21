@@ -1,5 +1,5 @@
 // 源自 coss ui（https://github.com/cosscom/ui，提交 30e2d2bc，MIT 许可，Copyright (c) 2025 coss.com and Origin UI）。
-// 砚的改动：立体边改用 --shadow-bevel 令牌；加 textareaClassName，用来给内部 textarea 追加类名；导入路径改为本地。
+// 砚的改动：去掉立体边、小阴影与聚焦光晕（聚焦换 accent 边，外壳另画 --ring-focus 键盘焦点环、强制颜色模式用 Highlight 轮廓，错误态边色不变；悬停 --line-ctl 边），圆角 --r-ctl；加 textareaClassName，用来给内部 textarea 追加类名；导入路径改为本地。
 
 import { Field as FieldPrimitive } from "@base-ui/react/field";
 import { mergeProps } from "@base-ui/react/merge-props";
@@ -26,7 +26,7 @@ export function Textarea({
       className={
         cn(
           !unstyled &&
-            "relative inline-grid w-full rounded-lg border border-input bg-background not-dark:bg-clip-padding text-base shadow-xs/5 ring-ring/24 transition-shadow before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] has-focus-visible:has-aria-invalid:border-destructive/64 has-focus-visible:has-aria-invalid:ring-destructive/16 has-aria-invalid:border-destructive/36 has-focus-visible:border-ring has-disabled:opacity-64 has-[:disabled,:focus-visible,[aria-invalid]]:shadow-none has-focus-visible:ring-[3px] not-has-disabled:has-not-focus-visible:not-has-aria-invalid:before:shadow-(--shadow-bevel) sm:text-sm dark:bg-input/32 dark:has-aria-invalid:ring-destructive/24",
+            "relative inline-grid w-full rounded-(--r-ctl) border-[length:var(--hair,1px)] border-input bg-background not-dark:bg-clip-padding transition-shadow before:pointer-events-none before:absolute before:inset-0 before:rounded-[inherit] has-focus-visible:has-aria-invalid:border-destructive has-aria-invalid:border-destructive has-focus-visible:border-ring has-disabled:opacity-64 has-focus-visible:shadow-(--ring-focus) forced-colors:has-focus-visible:outline-2 forced-colors:has-focus-visible:outline-offset-1 forced-colors:has-focus-visible:outline-[Highlight] not-has-disabled:not-has-focus-visible:not-has-aria-invalid:hover:border-(--line-ctl) text-sm dark:bg-input/32",
           className,
         ) || undefined
       }
@@ -43,11 +43,11 @@ export function Textarea({
         render={(defaultProps: React.ComponentProps<"textarea">) => (
           <textarea
             className={cn(
-              "field-sizing-content min-h-17.5 w-full rounded-[inherit] px-[calc(--spacing(3)-1px)] py-[calc(--spacing(1.5)-1px)] text-foreground outline-none placeholder:text-muted-foreground/72 max-sm:min-h-20.5",
+              "field-sizing-content min-h-17.5 w-full rounded-[inherit] px-[calc(--spacing(3)-1px)] py-[calc(--spacing(1.5)-1px)] text-foreground outline-none placeholder:text-muted-foreground/72",
               size === "sm" &&
-                "min-h-16.5 px-[calc(--spacing(2.5)-1px)] py-[calc(--spacing(1)-1px)] max-sm:min-h-19.5",
+                "min-h-16.5 px-[calc(--spacing(2.5)-1px)] py-[calc(--spacing(1)-1px)]",
               size === "lg" &&
-                "min-h-18.5 py-[calc(--spacing(2)-1px)] max-sm:min-h-21.5",
+                "min-h-18.5 py-[calc(--spacing(2)-1px)]",
               textareaClassName,
             )}
             data-slot="textarea"
@@ -61,4 +61,4 @@ export function Textarea({
 
 /** 旧 TextArea 适配层用：最小高度改读 --ui-textarea-min-h，业务样式可以只改这个变量；不允许拖拽改尺寸。 */
 export const textareaAdapterClass =
-  "min-h-(--ui-textarea-min-h) max-sm:min-h-(--ui-textarea-min-h) resize-none";
+  "min-h-(--ui-textarea-min-h) resize-none";

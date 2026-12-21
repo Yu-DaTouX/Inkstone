@@ -161,9 +161,9 @@
     z-index: 6;
     width: var(--size-tiles);
     max-width: calc(100% - var(--s-24));
-    border-radius: var(--r-md);
+    border-radius: var(--r-box);
     background: var(--surface);
-    box-shadow: var(--shadow-lg);
+    box-shadow: var(--ring-line2), var(--shadow-pop-drop);
   }
 
   .term-menu-anchor {

@@ -79,7 +79,7 @@
     font-weight: 500;
   }
   .t3-cmd__item {
-    border-radius: calc(var(--r-2xl) - 0.5rem);
+    border-radius: calc(var(--r-composer, var(--r-box)) - 0.5rem);
   }
   .t3-cmd__folder {
     flex-shrink: 0;

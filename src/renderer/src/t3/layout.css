@@ -41,7 +41,7 @@
     height: 1rem;
   }
   .t3-chevron {
-    transition: rotate var(--dur-quick);
+    transition: rotate var(--dur-2) var(--ease-linear);
   }
   .t3-chevron--collapsed {
     rotate: -90deg;

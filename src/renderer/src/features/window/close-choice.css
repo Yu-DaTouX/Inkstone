@@ -16,10 +16,10 @@
 .cc-off { stroke: var(--fg2); }
 
 .cc-option:is(:hover, :focus-visible, [aria-checked='true']) .cc-art[data-action='tray'] .cc-win {
-  animation: cc-to-tray 900ms cubic-bezier(.4, 0, .2, 1) both;
+  animation: cc-to-tray 900ms var(--ease-linear) both;
 }
 .cc-option:is(:hover, :focus-visible, [aria-checked='true']) .cc-art[data-action='quit'] .cc-win {
-  animation: cc-fade 700ms ease-out both;
+  animation: cc-fade 700ms var(--ease-linear) both;
 }
 @keyframes cc-to-tray {
   0%, 15% { transform: scale(1); opacity: 1; }
@@ -53,7 +53,7 @@
   text-align: start;
   cursor: pointer;
   outline: none;
-  transition: box-shadow 0.15s ease;
+  transition: box-shadow var(--dur-1) var(--ease-linear);
 }
 .cc-option:hover { box-shadow: inset 0 0 0 1px var(--line-ctl); }
 .cc-option:focus-visible { box-shadow: 0 0 0 2px var(--accent); }

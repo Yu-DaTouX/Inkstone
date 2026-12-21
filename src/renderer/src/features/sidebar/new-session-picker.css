@@ -179,7 +179,7 @@
   }
 
   .nsp__chevron {
-    transition: rotate var(--dur-quick) var(--ease);
+    transition: rotate var(--dur-2) var(--ease-linear);
   }
 
   .nsp__group-toggle[aria-expanded='true'] .nsp__chevron {

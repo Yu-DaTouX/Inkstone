@@ -7,7 +7,7 @@
     max-height: 60vh;
     overflow: hidden;
     box-sizing: border-box;
-    animation: v3-ask-in var(--dur-snap) var(--ease) both;
+    animation: v3-ask-in var(--dur-1) var(--ease-linear) both;
   }
   .v3-approval > :is(.ui-card__head, .ui-card__actions) { flex: none; }
   /* 边缘颜色按命令预计的危险程度：低 蓝、中 黄、高 橙、最高 红（外加一圈淡红光） */
@@ -58,22 +58,20 @@
   /* 分裂按钮：主按钮「允许这一次」和右侧下拉箭头拼成一块，中间一道细缝 */
   .v3-approval-split { display: flex; min-width: max-content; border-radius: var(--r-md); }
   .v3-approval-split > .ui-btn:first-child { flex: 1 1 auto; }
-  /* 两半各自的投影在接缝处会叠成一道黑线：投影交给外层，按钮只留顶部高光 */
-  .v3-approval-split[data-split] { box-shadow: var(--shadow-sm); }
-  .v3-approval-split[data-split] > .ui-btn--primary { box-shadow: inset 0 var(--hair, 1px) 0 var(--ctl-hi); }
+  /* 两半的焦点环抬到兄弟之上，接缝处不被另一半盖住 */
+  .v3-approval-split > .ui-btn:is(:focus-visible, [data-focus-visible]) { position: relative; z-index: 1; outline: none; box-shadow: var(--ring-focus); }
   .v3-approval-split[data-split] > .ui-btn:first-child { border-start-end-radius: 0; border-end-end-radius: 0; }
   .v3-approval-more { position: relative; flex: none; width: var(--size-btn); padding: 0; border-start-start-radius: 0; border-end-start-radius: 0; }
   .v3-approval-more::before { content: ''; position: absolute; inset-block: 25%; inset-inline-start: 0; width: var(--hair, 1px); background: color-mix(in srgb, var(--on-btn-primary) 28%, transparent); pointer-events: none; }
-  .v3-approval-more > svg { transition: rotate var(--dur-fast) var(--ease); }
+  .v3-approval-more > svg { transition: rotate var(--dur-1) var(--ease-linear); }
   .v3-approval-more[data-popup-open] > svg { rotate: 180deg; }
-  .v3-approval-more:focus-visible { outline: none; box-shadow: var(--ring-focus); }
   .v3-approval-scopes { min-width: 15rem; }
   @media (prefers-reduced-motion: reduce) { .v3-approval-more > svg { transition: none; } }
   @media (prefers-reduced-motion: reduce) { .v3-approval { animation: none; } }
   :root[data-reduce-motion='true'] .v3-approval { animation: none; }
 
   .v3-approval-receipt { width: 100%; margin: 0 0 var(--s-2); }
-  .v3-approval-receipt[data-fresh] { animation: v3-receipt-in var(--dur-base) var(--ease-glide) both; }
+  .v3-approval-receipt[data-fresh] { animation: v3-receipt-in var(--dur-2) var(--ease-linear) both; }
   @keyframes v3-receipt-in { from { opacity: 0; translate: 0 calc(-1 * var(--s-6)); } }
   .v3-step > .v3-approval-receipt { padding-inline-start: var(--s-6); box-sizing: border-box; }
   .v3-approval-receipt-body,
@@ -85,7 +83,7 @@
   .v3-approval-receipt-reasons:has(> li:only-child) { padding-left: 0; list-style: none; }
   .v3-approval-receipt-feedback { white-space: pre-wrap; }
   .v3-approval-line-wrap { min-width: 0; }
-  .v3-approval-line { appearance: none; display: flex; align-items: center; gap: var(--s-8); width: 100%; min-width: 0; min-height: var(--size-btn-sm); margin: 0; padding: 0; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--fg3); font: inherit; font-size: var(--t-footnote); text-align: start; transition: color var(--dur-fast) var(--ease); }
+  .v3-approval-line { appearance: none; display: flex; align-items: center; gap: var(--s-8); width: 100%; min-width: 0; min-height: var(--size-btn-sm); margin: 0; padding: 0; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--fg3); font: inherit; font-size: var(--t-footnote); text-align: start; transition: color var(--dur-1) var(--ease-linear); }
   button.v3-approval-line { cursor: pointer; }
   @media (hover: hover) { button.v3-approval-line:hover { color: var(--fg2); } }
   .v3-approval-line:focus-visible { outline: none; box-shadow: var(--ring-focus); }

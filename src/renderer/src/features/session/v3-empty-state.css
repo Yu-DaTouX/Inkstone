@@ -66,7 +66,7 @@
     text-decoration-color: transparent;
     text-decoration-thickness: 2px;
     text-underline-offset: 6px;
-    transition: text-decoration-color var(--dur-fast) var(--ease);
+    transition: text-decoration-color var(--dur-1) var(--ease-linear);
   }
 
   @media (hover: hover) {
@@ -94,7 +94,7 @@
     color: var(--fg3);
     font-size: var(--t-footnote);
     line-height: var(--t-footnote-lh);
-    transition: color var(--dur-fast) var(--ease);
+    transition: color var(--dur-1) var(--ease-linear);
   }
 
   @media (hover: hover) {
@@ -156,7 +156,7 @@
     line-height: var(--t-footnote-lh);
     text-align: start;
     cursor: pointer;
-    transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), translate var(--dur-fast) var(--ease);
+    transition: color var(--dur-1) var(--ease-linear), background var(--dur-1) var(--ease-linear), translate var(--dur-1) var(--ease-linear);
   }
 
   @media (hover: hover) {
@@ -259,14 +259,14 @@
     font: var(--t-body) / var(--t-body-lh) var(--font-ui);
     cursor: pointer;
     transition:
-      background-color var(--dur-fast) var(--ease),
-      color var(--dur-fast) var(--ease),
-      box-shadow var(--dur-fast) var(--ease);
+      background-color var(--dur-1) var(--ease-linear),
+      color var(--dur-1) var(--ease-linear),
+      box-shadow var(--dur-1) var(--ease-linear);
   }
 
   .v3-home-worktree-icon {
     color: var(--fg3);
-    transition: color var(--dur-fast) var(--ease);
+    transition: color var(--dur-1) var(--ease-linear);
   }
 
   .v3-home-worktree-btn:hover:not([data-disabled]):not([data-selected]) {
@@ -301,9 +301,9 @@
     opacity: 0;
     margin-inline-start: calc(-1 * var(--s-6));
     transition:
-      width var(--dur-fast) var(--ease),
-      opacity var(--dur-fast) var(--ease),
-      margin-inline-start var(--dur-fast) var(--ease);
+      width var(--dur-fast) var(--ease-linear),
+      opacity var(--dur-1) var(--ease-linear),
+      margin-inline-start var(--dur-fast) var(--ease-linear);
   }
 
   .v3-home-worktree-btn[data-selected] .v3-home-worktree-dot {
@@ -318,7 +318,7 @@
 
   .v3-home-sky[data-enter],
   .v3-home-row[data-enter] {
-    animation: v3-home-fade var(--dur-slow) var(--ease) both;
+    animation: v3-home-fade var(--dur-3) var(--ease-linear) both;
   }
 
   .v3-home-row[data-enter] {
@@ -326,7 +326,7 @@
   }
 
   .v3-home-examples[data-enter] .v3-home-example {
-    animation: v3-empty-rise var(--dur-slow) var(--ease) both;
+    animation: v3-empty-rise var(--dur-3) var(--ease-linear) both;
   }
 
   .v3-home-examples[data-enter] .v3-home-example:nth-child(2) {
@@ -355,7 +355,7 @@
     gap: var(--s-2);
     margin-bottom: var(--s-12);
     text-align: start;
-    animation: v3-empty-rise var(--dur-base) var(--ease) both;
+    animation: v3-empty-rise var(--dur-2) var(--ease-linear) both;
   }
 
   .v3-empty-waiting-head {
@@ -374,7 +374,7 @@
   }
 
   .v3-empty-hint {
-    animation: v3-empty-rise var(--dur-slow) var(--ease) var(--dur-base) both;
+    animation: v3-empty-rise var(--dur-3) var(--ease-linear) var(--dur-2) both;
   }
 
   @keyframes v3-empty-rise {

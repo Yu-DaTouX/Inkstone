@@ -60,7 +60,7 @@
     height: 4px;
     border-radius: var(--r-2xs);
     background: var(--veffort-tone);
-    transition: bottom var(--dur-snap) var(--ease), background-color var(--dur-snap) var(--ease), height var(--dur-fast) var(--ease);
+    transition: bottom var(--dur-snap) var(--ease-linear), background-color var(--dur-1) var(--ease-linear), height var(--dur-fast) var(--ease-linear);
   }
 
   .ui-veffort__thumb[data-dragging] {
@@ -95,6 +95,7 @@
     text-align: start;
     white-space: nowrap;
     cursor: pointer;
+    transition: background-color var(--dur-1) var(--ease-linear), color var(--dur-1) var(--ease-linear);
   }
 
   .ui-veffort__stop[data-stop-state='current'] {

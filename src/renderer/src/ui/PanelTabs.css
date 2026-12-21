@@ -28,7 +28,7 @@
     pointer-events: none;
   }
   .ui-ptabs[data-ink='settled'] > .ui-ptabs__ink {
-    transition: translate var(--dur-base) var(--ease);
+    transition: translate var(--dur-2) var(--ease-linear);
   }
 
   .ui-ptab {
@@ -43,7 +43,7 @@
     border-radius: var(--r-sm);
     color: var(--fg3);
     font: var(--t-footnote) / normal var(--font-ui);
-    transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+    transition: background-color var(--dur-1) var(--ease-linear), color var(--dur-1) var(--ease-linear);
   }
   @media (hover: hover) {
     .ui-ptab:hover {
@@ -66,7 +66,7 @@
     font-style: italic;
   }
   .ui-ptab[data-attention] {
-    animation: ui-ptab-attention calc(var(--dur-base) * 3) var(--ease) 2;
+    animation: ui-ptab-attention calc(var(--dur-base) * 3) var(--ease-linear) 2;
   }
   @keyframes ui-ptab-attention {
     50% {
@@ -197,7 +197,7 @@
     min-width: 0;
     background: var(--surface-0);
     color: var(--fg);
-    box-shadow: var(--shadow-lg);
+    box-shadow: var(--ring-line2), var(--shadow-pop-drop);
     outline: none;
   }
   .ui-sheet:not(.ui-sheet--retained)[data-open] {

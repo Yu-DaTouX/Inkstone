@@ -1,5 +1,5 @@
 // 源自 coss ui（https://github.com/cosscom/ui，提交 30e2d2bc，MIT 许可，Copyright (c) 2025 coss.com and Origin UI）。
-// 砚的改动：立体边改用 --shadow-bevel 令牌；导入路径改为本地。
+// 砚的改动：去掉立体边与小阴影，未选轮廓用 --line-ctl；导入路径改为本地。
 
 import { Checkbox as CheckboxPrimitive } from "@base-ui/react/checkbox";
 import { cn } from "./cn";
@@ -12,7 +12,7 @@ export function Checkbox({
   return (
     <CheckboxPrimitive.Root
       className={cn(
-        "relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-[.25rem] border border-input bg-background not-dark:bg-clip-padding shadow-xs/5 outline-none ring-ring transition-shadow before:pointer-events-none before:absolute before:inset-0 before:rounded-[3px] not-data-disabled:not-data-checked:not-aria-invalid:before:shadow-(--shadow-bevel) focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-offset-background aria-invalid:border-destructive/36 focus-visible:aria-invalid:border-destructive/64 focus-visible:aria-invalid:ring-destructive/48 data-disabled:cursor-not-allowed data-disabled:opacity-64 sm:size-4 dark:not-data-checked:bg-input/32 dark:aria-invalid:ring-destructive/24 [[data-disabled],[data-checked],[aria-invalid]]:shadow-none",
+        "relative inline-flex shrink-0 items-center justify-center rounded-[.25rem] border border-(--line-ctl) bg-background not-dark:bg-clip-padding outline-none ring-ring transition-shadow focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-offset-background aria-invalid:border-destructive/36 focus-visible:aria-invalid:border-destructive/64 focus-visible:aria-invalid:ring-destructive/48 data-disabled:cursor-not-allowed data-disabled:opacity-64 size-4 dark:not-data-checked:bg-input/32 dark:aria-invalid:ring-destructive/24",
         className,
       )}
       data-slot="checkbox"
@@ -29,7 +29,7 @@ export function Checkbox({
             {state.indeterminate ? (
               <svg
                 aria-hidden="true"
-                className="size-3.5 sm:size-3"
+                className="size-3"
                 fill="none"
                 height="24"
                 stroke="currentColor"
@@ -45,7 +45,7 @@ export function Checkbox({
             ) : (
               <svg
                 aria-hidden="true"
-                className="size-3.5 sm:size-3"
+                className="size-3"
                 fill="none"
                 height="24"
                 stroke="currentColor"

@@ -6,11 +6,11 @@
     justify-content: center;
     flex-shrink: 0;
     border: 1px solid transparent;
-    border-radius: calc(var(--r-2xl) - var(--s-8));
+    border-radius: calc(var(--r-composer, var(--r-box)) - var(--s-8));
     white-space: nowrap;
     cursor: pointer;
     outline: none;
-    transition: color var(--dur-quick), background-color var(--dur-quick);
+    transition: color var(--dur-1) var(--ease-linear), background-color var(--dur-1) var(--ease-linear);
   }
   .t3-ctl:hover,
   .t3-ctl[data-pressed] {
@@ -22,9 +22,6 @@
   .t3-ctl[data-disabled] {
     opacity: 0.64;
     pointer-events: none;
-  }
-  .t3-ctl:active:not([aria-haspopup]) {
-    scale: var(--press-scale);
   }
   .t3-ctl[aria-pressed="true"] {
     background: var(--hover);

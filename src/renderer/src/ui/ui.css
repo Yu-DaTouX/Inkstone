@@ -7,14 +7,10 @@
 @import './Terminal.css';
 
 @layer primitives {
-  .ui-btn[data-focus-visible],
-.ui-icon-btn[data-focus-visible] {
+  .ui-btn:is([data-focus-visible], :focus-visible),
+  .ui-icon-btn[data-focus-visible] {
     outline: none;
     box-shadow: var(--ring-focus);
-  }
-  .ui-btn:is([data-focus-visible], :focus-visible):not([data-invalid], [aria-invalid='true']) {
-    border-color: var(--accent);
-    box-shadow: var(--ring-field);
   }
 
   .ui-btn {
@@ -24,8 +20,8 @@
     gap: var(--s-6);
     height: var(--size-btn);
     padding: 0 var(--s-8);
-    border: 1px solid transparent;
-    border-radius: var(--r-md);
+    border: var(--hair, 1px) solid transparent;
+    border-radius: var(--r-ctl);
     background: transparent;
     color: var(--fg);
     font: var(--w-medium) var(--t-body) / var(--t-body-lh) var(--font-ui);
@@ -33,18 +29,9 @@
     cursor: default;
     user-select: none;
     transition:
-      background-color var(--dur-fast) var(--ease),
-      box-shadow var(--dur-fast) var(--ease),
-      color var(--dur-fast) var(--ease),
-      transform var(--dur-slow) var(--ease-spring);
-  }
-  .ui-btn[data-pressed]:not([data-disabled]):not([data-pending]) {
-    transform: scale(var(--press-scale));
-    transition:
-      background-color var(--dur-fast) var(--ease),
-      box-shadow var(--dur-fast) var(--ease),
-      color var(--dur-fast) var(--ease),
-      transform var(--dur-fast) var(--ease);
+      background-color var(--dur-1) var(--ease-linear),
+      box-shadow var(--dur-1) var(--ease-linear),
+      color var(--dur-1) var(--ease-linear);
   }
   .ui-btn__label {
     display: inline-flex;
@@ -64,14 +51,14 @@
     height: var(--size-btn-xs);
     gap: var(--s-4);
     padding: 0 var(--s-6);
-    border-radius: var(--r-xs);
+    border-radius: var(--r-mark);
     font: var(--w-medium) var(--t-caption) / var(--t-caption-lh) var(--font-ui);
   }
   .ui-btn--micro {
     height: var(--size-btn-micro);
     gap: var(--s-2);
     padding: 0 var(--s-4);
-    border-radius: var(--r-xs);
+    border-radius: var(--r-mark);
     font: var(--w-medium) var(--t-caption) / var(--t-caption-lh) var(--font-ui);
   }
   .ui-btn:is(.ui-btn--xs, .ui-btn--micro) :is(.ui-btn__icon, .ui-btn__label) > svg,
@@ -104,7 +91,6 @@
   .ui-btn--secondary {
     border-color: var(--line2);
     background: var(--surface);
-    box-shadow: var(--shadow-sm);
   }
   .ui-btn--primary {
     background: var(--btn-primary);
@@ -117,7 +103,6 @@
   }
   .ui-btn--primary:not([data-disabled]) {
     border-color: transparent;
-    box-shadow: inset 0 var(--hair, 1px) 0 var(--ctl-hi), var(--shadow-sm);
   }
   .ui-btn--ghost {
     color: var(--fg2);
@@ -125,7 +110,6 @@
   .ui-btn--glass {
     border: var(--hair, 1px) solid var(--line);
     background: var(--surface-3);
-    box-shadow: var(--shadow-sm);
     color: var(--fg);
     corner-shape: round;
   }
@@ -151,7 +135,7 @@
     font-weight: inherit;
   }
   .ui-btn--plain:where(:not(.ui-btn--round, .ui-btn--micro, .ui-btn--xs)) {
-    border-radius: var(--r-sm);
+    border-radius: var(--r-ctl);
   }
   .ui-btn[data-disabled] {
     opacity: 0.4;
@@ -252,7 +236,7 @@
     background: var(--fg);
     opacity: 0;
     transform: scaleX(0.4);
-    transition: opacity var(--dur-snap) var(--ease), transform var(--dur-base) var(--ease-snap);
+    transition: opacity var(--dur-1) var(--ease-linear), transform var(--dur-2) var(--ease-linear);
     pointer-events: none;
   }
   .ui-btn.ui-icon-btn--mark-on:is([aria-pressed='true']:not([data-active]), [data-active='1']):not([data-disabled])::after {
@@ -360,7 +344,7 @@
 
   .ui-float {
     border: var(--hair, 1px) solid var(--float-edge);
-    border-radius: var(--r-lg);
+    border-radius: var(--r-box);
     background: var(--glass-noise-image), color-mix(in srgb, var(--surface-3) 18%, color-mix(in srgb, var(--surface-3) var(--glass-opacity), transparent));
     box-shadow: inset 0 var(--hair, 1px) 0 var(--glass-rim), var(--shadow-float);
     -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
@@ -377,19 +361,19 @@
     backdrop-filter: none;
   }
   .ui-float:not(.ui-popover) {
-    border-color: var(--line);
+    border-color: var(--line2);
     background: var(--surface-3);
     color: var(--fg);
-    box-shadow: var(--shadow-pop);
+    box-shadow: var(--shadow-pop-drop);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
   .ui-tip-surface {
-    border-radius: var(--r-sm);
+    border-radius: var(--r-ctl);
     background: var(--tip);
     color: var(--on-tip);
     font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
-    box-shadow: var(--ring-line), var(--shadow-md);
+    box-shadow: var(--ring-line2);
   }
   .ui-popover {
     min-width: 128px;
@@ -412,14 +396,10 @@
     --pop-shift-y: 0px;
   }
   .ui-popover[data-entering]:where(:not([data-instant-enter])) {
-    animation: ui-popover-in var(--dur-quick) var(--ease);
+    animation: ui-popover-in var(--dur-2) var(--ease-linear);
   }
   .ui-popover[data-exiting] {
-    animation: ui-popover-out var(--dur-snap) var(--ease-exit) forwards;
-  }
-  .ui-popover[data-entering] .ui-menu > :is(.ui-menu__item, .ui-menu__section) {
-    animation: ui-item-in var(--dur-quick) var(--ease) both;
-    animation-delay: calc(min(sibling-index() - 1, 6) * var(--dur-stagger) / 2);
+    animation: ui-popover-out var(--dur-2) var(--ease-linear) forwards;
   }
   .ui-popover--panel {
     max-width: none;
@@ -449,12 +429,13 @@
     gap: var(--s-8);
     min-height: var(--size-menu-row);
     padding: calc((var(--size-menu-row) - var(--t-body-lh)) / 2) var(--s-8);
-    border-radius: var(--r-sm);
+    border-radius: var(--r-ctl);
     cursor: default;
     outline: none;
+    transition: background-color var(--dur-1) var(--ease-linear), color var(--dur-1) var(--ease-linear);
   }
   .ui-popover :is(.ui-menu__item, .ui-listbox__item) {
-    border-radius: calc(var(--r-lg) - var(--s-4));
+    border-radius: calc(var(--r-box) - var(--s-4));
   }
   .ui-menu__item:is([data-tone='danger'], .ui-menu__item--checkable)[data-focused]:not([data-disabled], [data-selected]),
   .ui-listbox__item[data-tone='danger'][data-focused]:not([data-disabled], [data-selected]),
@@ -601,20 +582,21 @@
     backdrop-filter: blur(2px);
   }
   .ui-modal-overlay:is([data-entering], [data-open]) {
-    animation: ui-fade-in var(--dur-base) var(--ease);
+    animation: ui-fade-in var(--dur-3) var(--ease-linear);
   }
   .ui-modal-overlay:is([data-exiting], [data-ending-style]) {
-    animation: ui-fade-out var(--dur-quick) var(--ease-exit) forwards;
+    animation: ui-fade-out var(--dur-3) var(--ease-linear) forwards;
   }
   .ui-modal {
     display: flex;
     flex-direction: column;
     width: min(520px, 100%);
     max-height: calc(100vh - 48px);
-    border-radius: var(--r-xl);
+    border: var(--hair, 1px) solid var(--line2);
+    border-radius: var(--r-box);
     background: var(--surface-0);
     color: var(--fg);
-    box-shadow: var(--shadow-dialog);
+    box-shadow: var(--shadow-pop-drop);
     outline: none;
   }
   .ui-modal[data-dialog-size='sm'] {
@@ -630,10 +612,10 @@
     max-width: 880px;
   }
   .ui-modal:is([data-entering], [data-open]) {
-    animation: ui-modal-in var(--dur-base) var(--ease);
+    animation: ui-modal-in var(--dur-3) var(--ease-linear);
   }
   .ui-modal:is([data-exiting], [data-ending-style]) {
-    animation: ui-modal-out var(--dur-quick) var(--ease-exit) forwards;
+    animation: ui-modal-out var(--dur-3) var(--ease-linear) forwards;
   }
   .ui-dialog {
     display: flex;
@@ -711,8 +693,7 @@
     padding: var(--s-12) var(--s-24);
     border-color: var(--line);
     border-top: var(--hair, 1px) solid var(--line);
-    border-radius: 0 0 var(--r-xl) var(--r-xl);
-    background: var(--sunken);
+    border-radius: 0 0 var(--r-box) var(--r-box);
   }
   .ui-dialog__body--flush > .ui-dialog__footer--bar {
     margin: 0;
@@ -814,13 +795,13 @@
     height: calc(var(--toast-lines) + var(--s-8) * 2);
     padding: var(--s-8) var(--s-12);
     overflow: hidden;
-    border-radius: var(--r-lg);
+    border-radius: var(--r-box);
     background: var(--surface-3);
     color: var(--fg);
-    box-shadow: 0 0 0 1px var(--line), var(--shadow-md);
+    box-shadow: 0 0 0 var(--hair, 1px) var(--line2), var(--shadow-pop-drop);
     transition:
-      transform var(--dur-slow) var(--ease-glide),
-      opacity var(--dur-slow) var(--ease-glide);
+      transform var(--dur-3) var(--ease-linear),
+      opacity var(--dur-3) var(--ease-linear);
     pointer-events: auto;
   }
   /* 超过三条时旧的先藏起来，前面的关掉后再露出来 */
@@ -830,15 +811,13 @@
   .ui-toast[data-ending-style] {
     opacity: 0;
     pointer-events: none;
-    transform: translateX(var(--s-16));
-    transition:
-      transform var(--dur-quick) var(--ease-exit),
-      opacity var(--dur-quick) var(--ease-exit);
+    transform: translateY(calc(-1 * var(--s-4)));
   }
+  /* 进出同向同长：都从/往上方 4px 淡入淡出 */
   @starting-style {
     .ui-toast {
       opacity: 0;
-      transform: translateY(calc(-1 * var(--s-12)));
+      transform: translateY(calc(-1 * var(--s-4)));
     }
   }
   .ui-toast__content {
@@ -903,6 +882,7 @@
     color: var(--fg);
     overflow: hidden;
     overflow-wrap: anywhere;
+    text-wrap: balance;
   }
   .ui-toast[data-has-desc] .ui-toast__title,
   .ui-toast__source + .ui-toast__title {
@@ -1084,7 +1064,7 @@
     height: 100%;
     background: var(--ink);
     transform-origin: left center;
-    transition: transform var(--dur-base) var(--ease);
+    transition: transform var(--dur-2) var(--ease-linear);
   }
   .ui-progress--run .ui-progress__fill {
     background: var(--run);
@@ -1111,7 +1091,7 @@
     background: var(--ui-meter-projection, var(--ink));
     opacity: 0.32;
     transform-origin: left center;
-    transition: transform var(--dur-base) var(--ease);
+    transition: transform var(--dur-2) var(--ease-linear);
   }
   .ui-meter--gauge .ui-progress__track {
     height: 22px;
@@ -1128,7 +1108,7 @@
     inset: 0 auto 0 0;
     border-radius: inherit;
     transform: none;
-    transition: width var(--dur-base) var(--ease);
+    transition: width var(--dur-base) var(--ease-linear);
   }
   .ui-meter__mark {
     position: absolute;
@@ -1161,7 +1141,7 @@
   .ui-progress:not([aria-valuenow]) .ui-progress__fill {
     width: 40%;
     transform: none;
-    animation: ui-progress-indeterminate 1.2s var(--ease) infinite;
+    animation: ui-progress-indeterminate 1.2s var(--ease-linear) infinite;
   }
   .ui-meter-ring {
     display: inline-flex;
@@ -1175,7 +1155,7 @@
   }
   .ui-meter-ring__fill {
     stroke: var(--ink);
-    transition: stroke-dashoffset var(--dur-base) var(--ease);
+    transition: stroke-dashoffset var(--dur-2) var(--ease-linear);
   }
   .ui-spinner {
     display: inline-block;
@@ -1188,7 +1168,7 @@
   .ui-skeleton {
     display: block;
     background: var(--hover);
-    animation: ui-shimmer var(--dur-shimmer) ease-in-out infinite;
+    animation: ui-shimmer var(--dur-shimmer) var(--ease-linear) infinite;
   }
   .ui-skeleton--text {
     width: 100%;
@@ -1231,31 +1211,25 @@
   @keyframes ui-popover-in {
     from {
       opacity: 0;
-      transform: translate(var(--pop-shift-x), var(--pop-shift-y)) scale(0.98);
+      transform: translate(var(--pop-shift-x), var(--pop-shift-y));
     }
   }
   @keyframes ui-popover-out {
     to {
       opacity: 0;
-      transform: translate(calc(var(--pop-shift-x) / 2), calc(var(--pop-shift-y) / 2)) scale(0.98);
-    }
-  }
-  @keyframes ui-item-in {
-    from {
-      opacity: 0;
-      translate: 0 -2px;
+      transform: translate(var(--pop-shift-x), var(--pop-shift-y));
     }
   }
   @keyframes ui-command-in {
     from {
       opacity: 0;
-      transform: translateY(-8px) scale(0.98);
+      transform: translateY(-4px);
     }
   }
   @keyframes ui-command-out {
     to {
       opacity: 0;
-      transform: translateY(-4px) scale(0.98);
+      transform: translateY(-4px);
     }
   }
   @keyframes ui-fade-in {
@@ -1277,7 +1251,7 @@
   @keyframes ui-modal-in {
     from {
       opacity: 0;
-      transform: translateY(6px) scale(0.98);
+      transform: translateY(4px);
     }
     to {
       opacity: 1;
@@ -1291,7 +1265,7 @@
     }
     to {
       opacity: 0;
-      transform: translateY(4px) scale(0.98);
+      transform: translateY(4px);
     }
   }
 
@@ -1431,47 +1405,19 @@
     margin-bottom: var(--s-4);
     color: var(--fg3);
   }
+  /* 空态图标不画方框底：非交互图标不能长得像按钮 */
   .ui-empty__media {
-    position: relative;
     display: inline-flex;
-    margin-bottom: var(--s-12);
-  }
-  .ui-empty__media::before,
-  .ui-empty__media::after,
-  .ui-empty__tile {
-    width: calc(var(--s-32) + var(--s-4));
-    height: calc(var(--s-32) + var(--s-4));
-    border-radius: var(--r-md);
-    background: var(--surface);
-    box-shadow: var(--shadow-card);
-  }
-  .ui-empty__media::before,
-  .ui-empty__media::after {
-    content: '';
-    position: absolute;
-    bottom: 1px;
-    box-shadow: var(--ring-line);
-    opacity: 0.8;
-    pointer-events: none;
-  }
-  .ui-empty__media::before {
-    transform-origin: bottom left;
-    transform: translateX(-2px) rotate(-10deg) scale(0.84);
-  }
-  .ui-empty__media::after {
-    transform-origin: bottom right;
-    transform: translateX(2px) rotate(10deg) scale(0.84);
+    margin-bottom: var(--s-6);
   }
   .ui-empty__tile {
-    position: relative;
-    z-index: 1;
     display: inline-grid;
     place-items: center;
-    color: var(--fg2);
+    color: var(--fg3);
   }
   .ui-empty__tile svg {
-    width: calc(var(--size-icon) + var(--s-2));
-    height: calc(var(--size-icon) + var(--s-2));
+    width: calc(var(--size-icon) + var(--s-4));
+    height: calc(var(--size-icon) + var(--s-4));
   }
   .ui-empty__title {
     margin: 0;
@@ -1588,7 +1534,7 @@
 
   .ui-card {
     min-width: 0;
-    border-radius: var(--r-md);
+    border-radius: var(--r-box);
     background: var(--surface);
     box-shadow: var(--shadow-ring);
     color: var(--fg);
@@ -1597,7 +1543,7 @@
   .ui-card--pad-sm { padding: var(--s-8) var(--s-10); }
   .ui-card--pad-md { padding: var(--s-12) var(--s-16); }
   .ui-card--interactive {
-    transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+    transition: background-color var(--dur-1) var(--ease-linear), box-shadow var(--dur-1) var(--ease-linear);
   }
   @media (hover: hover) {
     .ui-card--interactive:hover {
@@ -1638,9 +1584,9 @@
 
 @layer patterns {
   .ui-setting-card {
-    border-radius: var(--r-lg);
+    border-radius: var(--r-box);
     background: var(--surface);
-    box-shadow: 0 0 0 1px var(--line), var(--shadow-sm);
+    box-shadow: 0 0 0 var(--hair, 1px) var(--line);
   }
   .ui-setting-card.ui-setting-card--rows {
     padding-inline: var(--s-16);

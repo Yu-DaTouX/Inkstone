@@ -2,7 +2,7 @@
   ::view-transition-old(root),
   ::view-transition-new(root) {
     animation-duration: var(--dur-quick);
-    animation-timing-function: var(--ease);
+    animation-timing-function: var(--ease-linear);
   }
 
   :root[data-split-layout-vt]::view-transition-old(root),
@@ -36,7 +36,11 @@
     flex: 1 1 0;
     min-width: 0;
     min-height: 0;
-    transition: filter var(--dur-snap) var(--ease);
+  }
+
+  /* 过渡挂在真正改 filter 的子元素上（旧版挂在列上不生效）；:where 让子元素自己的 transition 优先 */
+  :where(.v3-split-col > :not(.v3-split-head, .v3-split-peer), .v3-split-col > .v3-split-peer > .v3-conv, .v3-split-col .v3-split-peer-composer > *) {
+    transition: filter var(--dur-2) var(--ease-linear);
   }
 
   .v3-split-column[data-stacked='1'] > .v3-split-col:first-child {
@@ -56,7 +60,7 @@
 
   .v3-split-col[data-split-inactive] .v3-split-action {
     opacity: 0;
-    transition: opacity var(--dur-snap) var(--ease);
+    transition: opacity var(--dur-1) var(--ease-linear);
   }
 
   .v3-split-col[data-split-inactive]:hover .v3-split-action,
@@ -167,7 +171,7 @@
   }
 
   .v3-split-peer-composer {
-    --r-2xl: var(--r-full);
+    --r-composer: var(--r-full);
     max-width: var(--size-chat);
     cursor: pointer;
   }
@@ -283,11 +287,11 @@
     border-radius: var(--r-full);
     background: var(--ask);
     vertical-align: middle;
-    animation: v3-split-ask-breathe 1.6s var(--ease) infinite;
+    animation: v3-split-ask-breathe var(--dur-breathe) var(--ease-linear) infinite;
   }
 
   @keyframes v3-split-ask-breathe {
-    50% { opacity: 0.35; transform: scale(0.8); }
+    50% { opacity: 0.35; }
   }
 
   .v3-split-resizer {
@@ -303,7 +307,7 @@
       animation: none;
     }
 
-    .v3-split-col,
+    :where(.v3-split-col > :not(.v3-split-head, .v3-split-peer), .v3-split-col > .v3-split-peer > .v3-conv, .v3-split-col .v3-split-peer-composer > *),
     .v3-split-col[data-split-inactive] .v3-split-action {
       transition: none;
     }

@@ -38,7 +38,7 @@
     padding-inline: 0.25rem;
     opacity: 0;
     pointer-events: none;
-    transition: opacity var(--dur-quick);
+    transition: opacity var(--dur-2) var(--ease-linear);
   }
   .t3-g-sidebar-row:hover .t3-draft-row__discard,
   .t3-draft-row__discard:focus-visible {

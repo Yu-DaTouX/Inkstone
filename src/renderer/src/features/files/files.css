@@ -163,7 +163,7 @@
     width: var(--s-2);
     height: var(--size-bar);
     border-radius: var(--r-2xs);
-    transition: background-color var(--dur-fast) var(--ease);
+    transition: background-color var(--dur-1) var(--ease-linear);
   }
 
   .v3-files-edge {

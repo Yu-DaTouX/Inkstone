@@ -1,5 +1,5 @@
 @layer features {
-  .v3-rail-dock { animation: v3-rail-in var(--dur-base) var(--ease); }
+  .v3-rail-dock { animation: v3-rail-in var(--dur-2) var(--ease-linear); }
   @keyframes v3-rail-in { from { opacity: 0; transform: translateX(-6px); } }
 
   .v3-rail-track { border-radius: var(--r-sm); outline: none; }
@@ -12,7 +12,7 @@
     border-radius: var(--r-full);
     transform-origin: left center;
     transform: scaleX(var(--k));
-    transition: transform var(--dur-quick) var(--ease);
+    transition: transform var(--dur-2) var(--ease-linear);
   }
   .v3-rail-tick::before {
     background: var(--fg3);
@@ -49,7 +49,7 @@
   .v3-rail-step {
     opacity: 0;
     pointer-events: none;
-    transition: opacity var(--dur-quick) var(--ease);
+    transition: opacity var(--dur-2) var(--ease-linear);
   }
   .v3-rail:is(:hover, :focus-within) .v3-rail-step {
     opacity: 1;
@@ -68,16 +68,16 @@
     visibility: hidden;
     translate: calc(-1 * var(--s-4)) 0;
     transform: translateY(var(--card-y, 0px));
-    transition: opacity var(--dur-snap) var(--ease), translate var(--dur-snap) var(--ease), visibility 0s linear var(--dur-snap);
+    transition: opacity var(--dur-1) var(--ease-linear), translate var(--dur-1) var(--ease-linear), visibility 0s linear var(--dur-1);
   }
   .v3-rail[data-preview] .v3-rail-card {
     opacity: 1;
     visibility: visible;
     translate: 0 0;
-    transition: opacity var(--dur-snap) var(--ease), translate var(--dur-snap) var(--ease), visibility 0s;
+    transition: opacity var(--dur-1) var(--ease-linear), translate var(--dur-1) var(--ease-linear), visibility 0s var(--ease-linear);
   }
   .v3-rail[data-preview] .v3-rail-card[data-follow] {
-    transition: opacity var(--dur-snap) var(--ease), translate var(--dur-snap) var(--ease), transform var(--dur-snap) var(--ease), visibility 0s;
+    transition: opacity var(--dur-1) var(--ease-linear), translate var(--dur-1) var(--ease-linear), transform var(--dur-1) var(--ease-linear), visibility 0s var(--ease-linear);
   }
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     .v3-rail-card { background: var(--surface-3); }
@@ -105,7 +105,7 @@
   @container (max-width: 720px) {
     .v3-rail-dock {
       opacity: .55;
-      transition: opacity var(--dur-quick) var(--ease);
+      transition: opacity var(--dur-2) var(--ease-linear);
     }
     .v3-rail:is(:hover, :focus-within) .v3-rail-dock { opacity: 1; }
   }

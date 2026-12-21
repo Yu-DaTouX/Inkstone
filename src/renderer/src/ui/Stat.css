@@ -203,7 +203,7 @@
     flex: 1 1 0;
     min-width: 0;
     border-radius: 0;
-    transition: height var(--dur-base) var(--ease);
+    transition: height var(--dur-base) var(--ease-linear);
   }
 
   .ui-minibars__bar[data-slot='1'] {
@@ -216,7 +216,7 @@
     border: 1px dashed var(--fg3);
     border-bottom: 0;
     background: transparent;
-    animation: ui-minibars-live 1.6s var(--ease) infinite;
+    animation: ui-minibars-live 1.6s var(--ease-linear) infinite;
   }
 
   @keyframes ui-minibars-live {

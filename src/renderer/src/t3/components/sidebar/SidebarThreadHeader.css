@@ -53,7 +53,7 @@
     font-size: 0.875rem;
     line-height: 1.429;
     font-weight: 500;
-    transition: color var(--dur-quick), background-color var(--dur-quick);
+    transition: color var(--dur-1) var(--ease-linear), background-color var(--dur-1) var(--ease-linear);
   }
   .t3-sidebar-search:hover {
     background: var(--hover);
@@ -152,7 +152,7 @@
     text-align: left;
     cursor: pointer;
     outline: none;
-    transition: background-color var(--dur-quick), color var(--dur-quick);
+    transition: background-color var(--dur-1) var(--ease-linear), color var(--dur-1) var(--ease-linear);
   }
   .t3-sidebar-match:hover {
     background: var(--hover);

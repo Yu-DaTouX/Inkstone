@@ -188,8 +188,8 @@
     resize: none;
     field-sizing: content;
     transition:
-      border-color var(--dur-fast) var(--ease),
-      box-shadow var(--dur-fast) var(--ease);
+      border-color var(--dur-1) var(--ease-linear),
+      box-shadow var(--dur-1) var(--ease-linear);
   }
 
   .sa-composer-input::placeholder {

@@ -132,7 +132,7 @@
     border-radius: var(--r-md);
     cursor: default;
     outline: none;
-    transition: background-color var(--dur-quick) var(--ease), color var(--dur-quick) var(--ease);
+    transition: background-color var(--dur-1) var(--ease-linear), color var(--dur-1) var(--ease-linear);
   }
   .t3-sidebar-user--button[data-hovered] {
     background: var(--hover);

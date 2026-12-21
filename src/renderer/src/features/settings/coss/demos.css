@@ -45,7 +45,7 @@
     opacity: 0;
     transition:
       grid-template-rows var(--dur-slow) var(--ease-glide),
-      opacity var(--dur-base) var(--ease);
+      opacity var(--dur-2) var(--ease-linear);
   }
 
   .settings-detail-preview__part[data-open] {
@@ -53,7 +53,7 @@
     opacity: 1;
     transition:
       grid-template-rows var(--dur-slow) var(--ease-glide),
-      opacity var(--dur-base) var(--ease) var(--dur-quick);
+      opacity var(--dur-2) var(--ease-linear) var(--dur-2);
   }
 
   .settings-detail-preview__sentence {

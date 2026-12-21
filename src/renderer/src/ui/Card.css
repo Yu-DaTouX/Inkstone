@@ -71,7 +71,7 @@
     font: inherit;
     text-align: start;
     cursor: pointer;
-    transition: background-color var(--dur-fast) var(--ease);
+    transition: background-color var(--dur-1) var(--ease-linear);
   }
   @media (hover: hover) {
     .ui-card__summary:hover { background: var(--alpha-1); }
@@ -148,7 +148,7 @@
     width: var(--size-btn-sm);
     height: var(--size-btn-sm);
   }
-  .ui-card__chev { transition: transform var(--dur-fast) var(--ease); }
+  .ui-card__chev { transition: transform var(--dur-2) var(--ease-linear); }
   [aria-expanded='true'] .ui-card__chev { transform: rotate(90deg); }
 
   .ui-card__body {

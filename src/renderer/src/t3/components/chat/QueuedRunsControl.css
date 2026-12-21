@@ -22,7 +22,7 @@
     align-items: flex-end;
     gap: 0.25rem;
     width: 100%;
-    transition: opacity var(--dur-quick);
+    transition: opacity var(--dur-2) var(--ease-linear);
   }
   .t3-queue__bubble {
     display: flex;
@@ -154,7 +154,7 @@
     line-height: 1.333;
   }
   .t3-queue__chevron {
-    transition: rotate var(--dur-quick);
+    transition: rotate var(--dur-2) var(--ease-linear);
   }
   .t3-queue__chevron--open {
     rotate: 180deg;
