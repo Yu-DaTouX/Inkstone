@@ -115,7 +115,7 @@ export function ContextWindowMeter(props: {
             >
               <div
                 className="t3-ctx-popover__fill"
-                style={{ width: `${normalizedPercentage}%`, backgroundColor: usageColor }}
+                style={{ transform: `scaleX(${normalizedPercentage / 100})`, backgroundColor: usageColor }}
               />
             </div>
           ) : null}

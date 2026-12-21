@@ -5,7 +5,7 @@ export const SHIMMER_WINDOW_PX = 44
 const SWEEP_MS = 1100
 const REST_MS = 1200
 const HIDDEN_RECHECK_MS = 500
-const EASING = 'cubic-bezier(.4,0,.2,1)'
+const EASING = 'linear'
 
 const members = new Set<HTMLElement>()
 const owned = new WeakMap<HTMLElement, Animation[]>()

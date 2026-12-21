@@ -1,4 +1,6 @@
-const motionTiming = { duration: 150, easing: 'ease-out' }
+import { MOTION_EASE, motionMs } from '../../ui/motion-hooks'
+
+const motionTiming = (): KeyframeAnimationOptions => ({ duration: motionMs('2'), easing: MOTION_EASE })
 const rowTravel = (height: number) => Math.min(height, 40)
 const MAX_FADED_ROWS_PER_UPDATE = 40
 
@@ -78,7 +80,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
         { opacity: entryProgress, transform: 'translateY(0px)' },
         { opacity: 0, transform: `translateY(${travel}px)` }
       ],
-      motionTiming
+      motionTiming()
     )
     exiting.set(clone, animation)
     animation.addEventListener(
@@ -108,7 +110,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
     if (offset === 0 && !entry) return
     const animation = node.animate(
       [{ transform: `translateY(${offset}px)` }, { transform: 'translateY(0px)' }],
-      motionTiming
+      motionTiming()
     )
     running.set(node, { animation, offset })
     animation.addEventListener(
@@ -229,7 +231,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
                   { opacity: 0, transform: `translateY(${travel}px)` },
                   { opacity: 1, transform: 'translateY(0px)' }
                 ],
-                motionTiming
+                motionTiming()
               )
               entering.set(node, { animation, travel })
               animation.addEventListener(

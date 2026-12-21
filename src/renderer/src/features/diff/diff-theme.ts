@@ -150,7 +150,7 @@ export const DIFF_UNSAFE_CSS = `
 
 [data-diff],
 [data-file] {
-  transition: opacity var(--dur-base) var(--ease);
+  transition: opacity var(--dur-2) linear;
 }
 
 @starting-style {

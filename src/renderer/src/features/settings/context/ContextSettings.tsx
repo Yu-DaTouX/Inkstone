@@ -69,11 +69,11 @@ function ContextUsageMeter({
           aria-valuenow={tokens ?? 0}
           aria-valuetext={tokens !== null ? `${estimated ? '≈' : ''}${shortTokens(tokens)} / ${windowText}` : unknownText}
         >
-          <span className="absolute inset-y-0 start-0 animate-[settings-fill-in_var(--dur-slow)_var(--ease)] rounded-[inherit] bg-(--ink) transition-[width,background-color] duration-(--dur-slow) ease-(--ease) group-data-[level=ask]/usage:bg-(--ask) motion-reduce:animate-none motion-reduce:transition-none" style={{ width: `${percent}%` }} />
+          <span className="absolute inset-y-0 start-0 animate-[settings-fill-in_var(--dur-3)_linear] rounded-[inherit] bg-(--ink) transition-[width,background-color] duration-(--dur-3) ease-linear group-data-[level=ask]/usage:bg-(--ask) motion-reduce:animate-none motion-reduce:transition-none" style={{ width: `${percent}%` }} />
           {markers.map((marker) => (
             <span
               key={marker.key}
-              className="absolute -top-[3px] -bottom-[3px] left-(--at) -ml-px w-0.5 rounded-full bg-(--ask) shadow-[0_0_0_2px_var(--surface)] transition-[left] duration-(--dur-base) ease-(--ease) motion-reduce:transition-none"
+              className="absolute -top-[3px] -bottom-[3px] left-(--at) -ml-px w-0.5 rounded-full bg-(--ask) shadow-[0_0_0_2px_var(--surface)] transition-[left] duration-(--dur-2) ease-linear motion-reduce:transition-none"
               data-mark={marker.key}
               style={{ '--at': `${percentOf(marker.at, windowSize)}%` } as CSSProperties}
               title={`${marker.label} · ${kTokens(marker.at)}`}

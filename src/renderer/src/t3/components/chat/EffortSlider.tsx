@@ -5,6 +5,7 @@ import { FluidEffortSlider } from '../../../ui/FluidEffortSlider'
 import { EFFORT_TITLE, effortHint, type ComposerTraitsAdapter } from '../../adapters/composer-thinking'
 import { cx } from '../../../ui/cx'
 import { prefersReducedMotion } from '../../../lib/reduced-motion'
+import { MOTION_EASE } from '../../../ui/motion-hooks'
 import { Tooltip, TooltipTrigger } from '../../../ui'
 import { ComposerControl, type ComposerControlSize } from './ComposerControl'
 import { composerFloatingLayerProps } from './composerEventScope'
@@ -29,7 +30,7 @@ type Anchor = {
 }
 
 const VIEWPORT_MARGIN = 8
-const FLIP_DURATION_MS = 180
+const FLIP_DURATION_MS = 160
 
 function readAnchor(trigger: HTMLElement): Anchor {
   const triggerRect = trigger.getBoundingClientRect()
@@ -40,11 +41,6 @@ function readAnchor(trigger: HTMLElement): Anchor {
     viewportHeight: window.innerHeight,
     viewportWidth: window.innerWidth
   }
-}
-
-function readEasing(): string {
-  const value = getComputedStyle(document.documentElement).getPropertyValue('--ease-glide').trim()
-  return value || 'cubic-bezier(.22,1,.36,1)'
 }
 
 function EffortTextContent(props: { text: string }) {
@@ -200,7 +196,7 @@ export function EffortSlider(props: {
     if (!label || !slot) return
     if (prefersReducedMotion()) return
     const direction = index > previous.index ? -1 : 1
-    const easing = readEasing()
+    const easing = MOTION_EASE
     const computed = getComputedStyle(label)
     const inFlight = flipRef.current !== null
     const fromTransform =
@@ -335,7 +331,7 @@ export function EffortSlider(props: {
 
   return (
     <>
-      <TooltipTrigger delay={150}>
+      <TooltipTrigger>
               <ComposerControl
                 ref={triggerRef}
                 aria-disabled={blocked || undefined}

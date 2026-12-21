@@ -21,7 +21,7 @@ function closeSettings(): void {
 
 export function SettingsPanelV3({ onShowOnboarding }: SettingsPanelV3Props = {}): ReactElement | null {
   const open = useStore((s) => s.settingsOpen)
-  const presence = usePresence(open)
+  const presence = usePresence(open, { exit: '3' })
 
   useEffect(() => {
     if (!open) return undefined

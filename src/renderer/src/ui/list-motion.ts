@@ -1,5 +1,5 @@
 import { prefersReducedMotion } from '../lib/reduced-motion'
-import { motionHeld, motionMs } from './motion-hooks'
+import { MOTION_EASE, motionHeld, motionMs } from './motion-hooks'
 import { flipOffset, listChurn, listMotionAllowed, remainingShare, ridingDelta, rowTravel } from './motion-model'
 
 interface RowBox {
@@ -16,12 +16,6 @@ function progressOf(animation: Animation): number {
   return Number(animation.effect?.getComputedTiming().progress ?? 0)
 }
 
-function easing(parent: HTMLElement): string {
-  const view = parent.ownerDocument.defaultView
-  const value = view ? view.getComputedStyle(parent).getPropertyValue('--ease').trim() : ''
-  return value || 'ease-out'
-}
-
 export interface ListMotion {
   update: (animate: boolean) => void
   suspend: () => void
@@ -34,7 +28,7 @@ export function createListMotion(parent: HTMLElement): ListMotion {
   const running = new Map<HTMLElement, { animation: Animation; offset: number }>()
   const entering = new Map<HTMLElement, { animation: Animation; travel: number }>()
   const exiting = new Map<HTMLElement, Animation>()
-  const timing = (): KeyframeAnimationOptions => ({ duration: motionMs('quick'), easing: easing(parent) })
+  const timing = (): KeyframeAnimationOptions => ({ duration: motionMs('2'), easing: MOTION_EASE })
 
   const remaining = (node: HTMLElement): number => {
     const run = running.get(node)

@@ -19,7 +19,8 @@ import { Focusable, type TooltipProps as RACTooltipProps } from 'react-aria-comp
 import { Tooltip as TooltipRoot, TooltipPopup, TooltipTrigger as TooltipTriggerPart } from '../ui-coss/tooltip'
 import { cx } from './cx'
 
-export const TOOLTIP_OPEN_DELAY_MS = 300
+// 规范：鼠标首次 500–600ms；键盘聚焦由底座 useFocus 即时打开，不受此值影响
+export const TOOLTIP_OPEN_DELAY_MS = 500
 export const TOOLTIP_CLOSE_DELAY_MS = 200
 
 /** 与以前一致的位置写法：'top'、'top start'、'right top'、'left' 等 */

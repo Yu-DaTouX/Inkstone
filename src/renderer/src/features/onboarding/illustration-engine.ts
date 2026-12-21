@@ -187,7 +187,7 @@ function idleOffset(s: IllustrationState, i: number, t: number, x: number, y: nu
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
-const DRAW_EASE = 'cubic-bezier(.165,.84,.44,1)'
+const DRAW_EASE = 'linear'
 const fixed = (n: number): string => n.toFixed(2)
 
 export function startIllustration(svg: SVGSVGElement, box: HTMLElement, initial: IllustrationState): IllustrationEngine {

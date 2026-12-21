@@ -96,7 +96,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
             <div
               data-model-picker-selected-indicator="true"
               className="t3-model-sidebar__indicator"
-              style={{ top: selectedIndicatorTop }}
+              style={{ transform: `translateY(${selectedIndicatorTop}px)` }}
             />
           ) : null}
           {showFavorites ? (

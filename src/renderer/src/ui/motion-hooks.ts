@@ -2,16 +2,20 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { prefersReducedMotion, subscribeReducedMotion } from '../lib/reduced-motion'
 import { createMotionHold, parseDuration, presenceNext, type PresenceState } from './motion-model'
 
-export type MotionDuration = 'fast' | 'snap' | 'quick' | 'lag' | 'base' | 'sheet' | 'slow' | 'stagger'
+export type MotionDuration = 'fast' | 'snap' | 'quick' | 'lag' | 'base' | 'sheet' | 'slow' | 'stagger' | '1' | '2' | '3'
 
-const FALLBACK_MS: Record<MotionDuration, number> = { fast: 60, snap: 120, quick: 150, lag: 50, base: 200, sheet: 300, slow: 450, stagger: 40 }
+const FALLBACK_MS: Record<MotionDuration, number> = { fast: 60, snap: 120, quick: 150, lag: 50, base: 200, sheet: 300, slow: 450, stagger: 40, 1: 100, 2: 160, 3: 240 }
+
+export const MOTION_EASE = 'linear'
 
 function hasDocumentRoot(): boolean {
   return typeof document !== 'undefined' && !!document.documentElement && typeof getComputedStyle === 'function'
 }
 
+// 减少动效时返回 0：CSS 那边由 base.css 压到近 0，JS 计时与 WAAPI 必须同步，否则卸载仍等完整时长
 export function motionMs(name: MotionDuration): number {
   if (!hasDocumentRoot()) return FALLBACK_MS[name]
+  if (prefersReducedMotion()) return 0
   return parseDuration(getComputedStyle(document.documentElement).getPropertyValue(`--dur-${name}`), FALLBACK_MS[name])
 }
 

@@ -6,7 +6,7 @@ import { cx } from './cx'
 import { Button } from './Button'
 import { FormDialog, FormDialogBody, FormDialogFooter } from '../ui-coss/form-dialogs'
 import { Button as CossButton } from '../ui-coss/button'
-import { motionAllowed, motionMs } from './motion-hooks'
+import { MOTION_EASE, motionAllowed, motionMs } from './motion-hooks'
 import { CloseButton } from './IconButton'
 import { toastShiftDeltas, toastTextClipped } from './toast-layout'
 
@@ -181,11 +181,10 @@ function playToastShift(): void {
   const deltas = motionAllowed() ? toastShiftDeltas(lastToastTops, next) : new Map<string, number>()
   lastToastTops = next
   if (!deltas.size) return
-  const easing = getComputedStyle(document.documentElement).getPropertyValue('--ease-glide').trim() || 'ease-out'
   for (const node of nodes) {
     const delta = deltas.get(node.dataset.toastKey ?? '')
     if (!delta || typeof node.animate !== 'function') continue
-    node.animate([{ translate: `0 ${delta}px` }, { translate: '0 0' }], { duration: motionMs('base'), easing })
+    node.animate([{ translate: `0 ${delta}px` }, { translate: '0 0' }], { duration: motionMs('3'), easing: MOTION_EASE })
   }
 }
 

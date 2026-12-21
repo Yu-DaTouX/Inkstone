@@ -1,4 +1,5 @@
 import type { ReadingAnchor, ScrollMetrics } from './scroll-follow'
+import { parseDuration } from '../../ui/motion-model'
 
 export interface ScrollSnapshot {
   top: number
@@ -209,6 +210,7 @@ export function glideSettle(anchor: SettleAnchor, shift: number): void {
       if (next instanceof HTMLElement) nodes.push(next)
     }
   }
-  const duration = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dur-sheet')) || 300
-  for (const target of nodes) target.animate([{ transform: `translateY(${-shift}px)` }, { transform: 'none' }], { duration, easing: 'ease-in-out' })
+  const duration = parseDuration(getComputedStyle(document.documentElement).getPropertyValue('--dur-sheet'), 300)
+  if (duration <= 0) return
+  for (const target of nodes) target.animate([{ transform: `translateY(${-shift}px)` }, { transform: 'none' }], { duration, easing: 'linear' })
 }
