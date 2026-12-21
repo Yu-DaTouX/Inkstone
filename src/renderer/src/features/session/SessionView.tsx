@@ -44,7 +44,7 @@ import { SessionFindBar, type VirtualFindSource } from './SessionFindBar'
 import { createTurnFindTexts } from './session-find'
 import { decideFollow, distanceFromBottom, isScrollIntentKey, JUMP_THRESHOLD_PX, SCROLL_INTENT_EVENT, userScrollActive, wheelReachesBottom, type FollowDecision, type ReadingAnchor, type ScrollMetrics } from './scroll-follow'
 import { holdStreamTail } from './stream-tail-hold'
-import { domAnchor, domMetrics, domReadingAnchors, glideSettle, keepSettleAnchor, resolveAnchorPoint, readScrollSnapshot, pinnedBottomTop, restoreDomScroll, saveScrollSnapshot, settleAnchor, settleShift, tailGap, type SettleAnchor } from './scroll-position'
+import { captureAbove, domAnchor, domMetrics, domReadingAnchors, glideAbove, glideSettle, keepSettleAnchor, resolveAnchorPoint, readScrollSnapshot, pinnedBottomTop, restoreDomScroll, saveScrollSnapshot, settleAnchor, settleShift, tailGap, type SettleAnchor } from './scroll-position'
 import { FLIGHT_FRAME_CAP_MS, FLIGHT_INSET_PX, FLIGHT_SETTLE_FRAMES, FLIGHT_SETTLE_STILL, flightPhase, flightTravel, ghostRows, landingIndices, planFlight } from './timeline-flight'
 import { createGhostLayer, type GhostLayer } from './flight-ghosts'
 import './session.css'
@@ -486,7 +486,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     const settleBox = hostRef.current?.querySelector<HTMLElement>('.v3-stream')
     if (seen.identity === identity && (seen.streamingId && !streamingId || seen.tailRunning && !tailRunning) && settleBox) {
       const anchor = settleAnchor(settleBox, stickRef.current)
-      settleRef.current = anchor && { ...anchor, tailGap: tailGap(settleBox) }
+      settleRef.current = anchor && { ...anchor, tailGap: tailGap(settleBox), above: captureAbove(settleBox, anchor) }
     }
     streamingSeenRef.current = { identity, streamingId, tailRunning }
   }
@@ -499,10 +499,12 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     if (stickRef.current) {
       if (!userScrollActive(intentRef.current, performance.now())) box.scrollTop = pinnedBottomTop(box, anchor.tailGap)
       glideSettle(anchor, settleShift(box, anchor))
+      glideAbove(box, anchor)
       return undefined
     }
     keepSettleAnchor(box, anchor)
     glideSettle(anchor, settleShift(box, anchor))
+    glideAbove(box, anchor)
     const settled = box.scrollTop
     const raf = requestAnimationFrame(() => {
       if (stickRef.current || Math.abs(box.scrollTop - settled) > 1) return

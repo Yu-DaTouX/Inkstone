@@ -69,6 +69,7 @@
     -webkit-app-region: no-drag;
   }
   .v3-chat {
+    --composer-bleed: var(--s-12);
     --tiles-reserve: var(--bar-reserve, 0px);
     --rail-gutter: calc(var(--s-8) + 28px + var(--s-8));
     --stream-scrollbar: 10px;
@@ -256,9 +257,8 @@
     min-width: 0;
   }
 
-  /* 输入框左右各比消息列多出 --composer-bleed，保持对称居中；里面的最大宽度在 composer.css 同步加上两倍。 */
+  /* 输入框左右各比消息列多出 --composer-bleed，保持对称居中；里面的最大宽度在 composer.css 同步加上两倍，“回到最新”按钮也按它对齐输入框右缘。 */
   .v3-composer {
-    --composer-bleed: var(--s-12);
     position: absolute;
     inset: auto 0 0 0;
     z-index: 4;

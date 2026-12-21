@@ -359,7 +359,7 @@
 
   .v3-jump {
     position: absolute;
-    right: var(--col-pad-r, var(--col-pr, var(--s-20)));
+    right: calc(var(--col-pad-r, var(--col-pr, var(--s-20))) - var(--composer-bleed, 0px));
     bottom: calc(var(--composer-h, 0px) + var(--s-24) + var(--s-8));
     left: var(--col-pl, var(--s-20));
     z-index: var(--z-rail);

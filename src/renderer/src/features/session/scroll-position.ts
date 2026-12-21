@@ -144,6 +144,7 @@ export interface SettleAnchor {
   node: HTMLElement
   top: number
   tailGap?: number | null
+  above?: Map<HTMLElement, number>
 }
 
 const TAIL_ROW = '.v3-stream-row--tail'
@@ -200,6 +201,60 @@ export function keepSettleAnchor(box: HTMLElement, anchor: SettleAnchor): boolea
 function motionReduced(): boolean {
   if (document.documentElement.dataset.reduceMotion === 'true') return true
   return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+// 锚点上方、视口内及上方一屏内的兄弟元素（逐层往上直到消息流），各层互不嵌套
+function precedingNodes(box: HTMLElement, from: HTMLElement): HTMLElement[] {
+  const rect = box.getBoundingClientRect()
+  const reach = rect.top - box.clientHeight
+  const nodes: HTMLElement[] = []
+  for (let node: Element | null = from; node && node !== box; node = node.parentElement) {
+    for (let prev = node.previousElementSibling; prev; prev = prev.previousElementSibling) {
+      if (!(prev instanceof HTMLElement)) continue
+      const r = prev.getBoundingClientRect()
+      if (r.height <= 0) continue
+      if (r.bottom < reach) break
+      if (r.top < rect.bottom) nodes.push(prev)
+    }
+  }
+  return nodes
+}
+
+export function captureAbove(box: HTMLElement, anchor: SettleAnchor): Map<HTMLElement, number> {
+  const base = box.getBoundingClientRect().top
+  return new Map(precedingNodes(box, anchor.node).map((node) => [node, node.getBoundingClientRect().top - base]))
+}
+
+function glideMs(shift: number): number {
+  const duration = parseDuration(getComputedStyle(document.documentElement).getPropertyValue('--dur-sheet'), 300)
+  // 位移很大时拉长时长，匀速不超过每 16.7ms 10px
+  return duration <= 0 ? 0 : Math.max(duration, Math.abs(shift) * 1.67)
+}
+
+// 回合结束时过程卡换成折叠行、叙述收起，锚点上方的内容在布局上一帧换位；按提交前的屏上位置反向补偿后匀速归位。
+// 新出现的元素（折叠行）没有旧位置，沿用紧邻其上方、提交前就在的元素的位移。
+export function glideAbove(box: HTMLElement, anchor: SettleAnchor): void {
+  const before = anchor.above
+  if (!before?.size || !anchor.node.isConnected || motionReduced() || typeof anchor.node.animate !== 'function') return
+  const base = box.getBoundingClientRect().top
+  const nodes = new Set(precedingNodes(box, anchor.node))
+  for (const node of before.keys()) if (node.isConnected) nodes.add(node)
+  const placed = [...nodes].map((node) => {
+    const top = node.getBoundingClientRect().top - base
+    const old = before.get(node)
+    return { node, top, shift: old === undefined ? null : top - old }
+  }).sort((a, b) => a.top - b.top)
+  let inherited: number | null = null
+  for (const item of placed) {
+    if (item.shift === null) item.shift = inherited
+    else inherited = item.shift
+  }
+  for (const { node, shift } of placed) {
+    if (shift === null || Math.abs(shift) < 1) continue
+    const duration = glideMs(shift)
+    if (duration <= 0) return
+    node.animate([{ transform: `translateY(${-shift}px)` }, { transform: 'translateY(0px)' }], { duration, easing: 'linear', composite: 'add' })
+  }
 }
 
 export function glideSettle(anchor: SettleAnchor, shift: number): void {

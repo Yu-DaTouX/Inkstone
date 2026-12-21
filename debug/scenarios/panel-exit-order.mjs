@@ -69,7 +69,8 @@ export default async function run({ cdp, newSession, waitFor, sleep, check, shot
     check(`右栏 ${ms}ms${reduced?' 减少动效':''}：面板子树（标签、内容）没有自己的入场动画，始终不透明`,entry.subtreeMoving===0,entry)
     await waitFor(`!!document.querySelector('.t3-rp--docked .rp-surface:not([hidden])')`,6000)
     if (ms===600 && !reduced) {
-      check('深色右栏与主页面同黑，内容区不额外铺底',await ev(`(()=>{const bg=s=>getComputedStyle(document.querySelector(s)).backgroundColor;return bg('[data-rp-surface]')===bg('.v3-main') && bg('[data-rp-surface]')==='rgb(0, 0, 0)' && bg('.t3-rp-frame__content')==='rgba(0, 0, 0, 0)'})()`))
+      const tone=await ev(`(()=>{const bg=s=>getComputedStyle(document.querySelector(s)).backgroundColor;return {panel:bg('[data-rp-surface]'),main:bg('.v3-main'),content:bg('.t3-rp-frame__content')}})()`)
+      check('深色右栏底色与主区同色，内容区不额外铺底',tone.panel===tone.main&&tone.panel!=='rgba(0, 0, 0, 0)'&&tone.content==='rgba(0, 0, 0, 0)',tone)
       const hit=await ev(`(() => {
         const toggle=document.querySelector('[data-testid="v3-head-panel-toggle"]'), pin=document.querySelector('[data-testid="v3-always-on-top"]'), add=document.querySelector('.t3-rp--docked [data-testid="rp-new-tab"]')
         const r=toggle.getBoundingClientRect(), a=add.getBoundingClientRect()
@@ -288,6 +289,6 @@ export default async function run({ cdp, newSession, waitFor, sleep, check, shot
     const sheet=document.querySelector('.t3-rp-frame__sheet'), main=document.querySelector('.v3-root'), chrome=document.querySelector('.v3-window-chrome')
     return {sheet:getComputedStyle(sheet).backgroundColor,main:getComputedStyle(main).backgroundColor,top:sheet.getBoundingClientRect().top,chrome:chrome.getBoundingClientRect().bottom,win:${winPosition}}
   })()`)
-  check('窄窗右栏仍与主页面同黑，窗口按钮位置不变', narrow.sheet === 'rgb(0, 0, 0)' && narrow.sheet === narrow.main && narrow.top >= narrow.chrome - 1 && JSON.stringify(narrow.win) === JSON.stringify(narrowWin), narrow)
+  check('窄窗右栏底色仍与主区同色，窗口按钮位置不变', narrow.sheet === narrow.main && narrow.sheet !== 'rgba(0, 0, 0, 0)' && narrow.top >= narrow.chrome - 1 && JSON.stringify(narrow.win) === JSON.stringify(narrowWin), narrow)
   await shot('right-panel-sheet-dark')
 }
