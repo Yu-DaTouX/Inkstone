@@ -2,7 +2,7 @@ import { runSuite } from './lib/test-suite.mjs'
 import { parseHTML } from 'linkedom'
 
 await runSuite(import.meta.url, async (ok, compile) => {
-  const { structural } = await compile('src/renderer/src/app/column-glide.ts', { packages: 'external' })
+  const { structural, glideAllowed } = await compile('src/renderer/src/app/column-glide.ts', { packages: 'external' })
   const { document, window } = parseHTML(`<html><body><div id="chat">
     <div class="v3-stream"><div class="v3-stream-inner">
       <div class="v3-msg assistant"><div class="v3-prose"><p id="para">正文</p></div></div>
@@ -23,4 +23,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(structural(at('.v3-composer')) === true, '输入框外层替换要重新记录位置')
   ok(structural(at('#chat')) === true, '聊天区本身增删要重新记录位置')
   ok(structural([...at('#para'), { target: inner }]) === true, '一批里只要有一条结构变化就要重新记录')
+
+  const view = { left: 0, right: 1000 }
+  ok(glideAllowed({ left: 300, right: 1100 }, { left: 100, right: 900 }, view, 200) === false, '起点越出可见区右缘（会被裁）不补位移')
+  ok(glideAllowed({ left: 0, right: 800 }, { left: 100, right: 900 }, view, -100) === true, '列宽不变、全程在可见区内才补位移')
+  ok(glideAllowed({ left: 100, right: 700 }, { left: 100, right: 800 }, view, 0) === false, '列宽变了直接到位')
+  ok(glideAllowed({ left: -50, right: 750 }, { left: 100, right: 900 }, view, -150) === false, '起点在可见区左边外（压在侧栏占位上）不补位移')
 })

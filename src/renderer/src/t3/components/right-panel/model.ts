@@ -50,6 +50,8 @@ export interface PanelFrameProps {
   inlineExitMs?: number;
   mode: PanelMode;
   open: boolean;
+  // 显示的是主进程原生视图（浏览器、远程控制）：开合只淡不移
+  native?: boolean;
   maximized?: boolean;
   width: number;
   room?: number;

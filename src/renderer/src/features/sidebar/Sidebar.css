@@ -14,10 +14,14 @@
     color: var(--fg);
   }
 
-  /* 只用左外边距滑出：侧栏和消息区在同一次布局里定位，逐帧重合；位移走合成线程，主线程排版慢时会跑在消息区前面，露出底下的窗口材质 */
+  /* 侧栏只在自己的占位里沿左边短位移加淡入淡出，从不盖到正文上：展开时占位当帧给出再淡入；
+     收起时（data-side-leaving，ShellV3 按面板时长保持）先在原位淡出，播完才退出文档流，正文只在那一刻换一次位置 */
   .v3-side {
     overflow: hidden;
-    transition: margin-left var(--panel-dur, var(--dur-sheet)) var(--ease-inout), visibility 0s var(--ease-linear);
+    transition:
+      opacity var(--panel-dur, var(--dur-2)) var(--ease-linear),
+      translate var(--panel-dur, var(--dur-2)) var(--ease-linear),
+      visibility 0s var(--ease-linear);
   }
   .v3-side > * { min-width: var(--side-panel-w); }
 
@@ -43,8 +47,6 @@
       background-color: transparent;
       box-shadow: 0 0 0 200vmax var(--bg);
       pointer-events: none;
-      /* 透出窗口材质的区域和侧栏同曲线收放，材质始终只在侧栏底下，不再原地淡成底色 */
-      transition: width var(--panel-dur, var(--dur-sheet)) var(--ease-inout);
     }
     :root[data-material] .v3-root[data-narrow='0'][data-side='closed']::after {
       width: 0;
@@ -83,22 +85,26 @@
     :root:is([data-material][data-glass='full'], [data-glass='gradient']) .v3-root[data-narrow='0'] > .v3-side {
       border-right-color: color-mix(in srgb, var(--line) 60%, transparent);
     }
-    :root[data-material][data-splitter-dragging] .v3-root::after { transition: none; }
     :root[data-material][data-splitter-dragging] .v3-root[data-narrow='0']:not([data-side='closed'])::after { width: calc(100vw - 48px); }
   }
-  @media (prefers-reduced-transparency: no-preference) and (prefers-reduced-motion: reduce) {
-    :root[data-material] .v3-root[data-narrow='0']::after { transition: none; }
+  .v3-root[data-narrow='0'][data-side-leaving] .v3-side {
+    opacity: 0;
+    translate: calc(-1 * var(--s-16)) 0;
+    pointer-events: none;
   }
   .v3-root[data-narrow='0'][data-side='closed'] .v3-side {
-    margin-left: calc(-1 * var(--side-panel-w));
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    opacity: 0;
+    translate: calc(-1 * var(--s-16)) 0;
     visibility: hidden;
     pointer-events: none;
-    transition: margin-left var(--panel-dur, var(--dur-sheet)) var(--ease-inout), visibility 0s linear var(--panel-dur, var(--dur-sheet));
   }
   @media (prefers-reduced-motion: reduce) {
-    .v3-side, .v3-root[data-narrow='0'][data-side='closed'] .v3-side { transition: none; }
+    .v3-side { transition: none; }
   }
-  /* 与 column-glide.ts 的 motion() 关掉滑动的条件相同，免得拖动时只有侧栏在滑 */
+  /* 与 column-glide.ts 的 motion() 关掉补位的条件相同，拖动时侧栏直接到位 */
   html:is([data-window-resizing], [data-rp-dragging], [data-splitter-dragging]) .v3-root[data-narrow='0'] .v3-side { transition: none; }
   .v3-root[data-narrow='1'] .v3-side {
     --side-panel-w: min(var(--sidebar-width, var(--size-side)), calc(100vw - 64px));

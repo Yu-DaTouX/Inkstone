@@ -11,6 +11,7 @@ import {
   PANEL_MOTION_DEFAULT,
   PANEL_MOTION_MAX,
   PANEL_MOTION_MIN,
+  PANEL_MOTION_STEP,
   SESSIONBAR_OPACITY_DEFAULT,
   SESSIONBAR_OPACITY_MAX,
   SESSIONBAR_OPACITY_MIN,
@@ -225,7 +226,7 @@ export function InterfaceTuningSettings(): ReactElement {
         description={text.panelDesc}
         min={PANEL_MOTION_MIN}
         max={PANEL_MOTION_MAX}
-        step={50}
+        step={PANEL_MOTION_STEP}
         fallback={PANEL_MOTION_DEFAULT}
         format={(value) => (value === 0 ? text.instant : `${value}ms`)}
         resetLabel={text.reset(text.panel)}

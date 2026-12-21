@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useUiV3 } from '../state/ui-v3'
 
 export interface SidebarYieldState {
@@ -24,11 +24,29 @@ export function panelNeedsSidebarRoom(input: { panelOpen: boolean; compact: bool
   return panelOpen && !compact && windowWidth >= inlineMin && windowWidth - sidebarWidth - 1 < inlineMin
 }
 
-export function useSidebarYield(needed: boolean, sidebarOpen: boolean, compact: boolean): void {
-  const state = useRef<SidebarYieldState>({ needed: false, yielded: false })
+// 右栏等侧栏让完位才挂：侧栏开着、马上要为右栏收起，或已经收起（自动让位或手动收）但还在淡出占位时先不挂，
+// 否则侧栏淡出期间行宽不够，右栏会先开成 Sheet、淡出结束再换成 inline。needed 已包含“侧栏退完能并排”。
+// 只延迟右栏本身，已有的左、下磁贴照常显示
+export function sidebarYieldHolds(state: SidebarYieldState, needed: boolean, sidebarOpen: boolean, sidebarLaidOut: boolean): boolean {
+  if (!needed || !sidebarLaidOut) return false
+  return sidebarOpen ? !state.needed : true
+}
+
+const IDLE: SidebarYieldState = { needed: false, yielded: false }
+
+// 渲染期要读让位状态（判断是否先不挂右栏），状态放在 useState；实际推进在 useSidebarYield 的副作用里
+export function useSidebarYieldState(): [SidebarYieldState, (state: SidebarYieldState) => void] {
+  const [state, setState] = useState<SidebarYieldState>(IDLE)
+  const publish = useCallback((next: SidebarYieldState) => setState((prev) => (prev.needed === next.needed && prev.yielded === next.yielded ? prev : next)), [])
+  return [state, publish]
+}
+
+export function useSidebarYield(needed: boolean, sidebarOpen: boolean, compact: boolean, publish: (state: SidebarYieldState) => void): void {
+  const state = useRef<SidebarYieldState>(IDLE)
   useEffect(() => {
     const step = stepSidebarYield(state.current, needed, sidebarOpen, compact)
     state.current = step.state
+    publish(step.state)
     if (step.open !== undefined) useUiV3.getState().setSidebarOpen(step.open)
-  }, [needed, sidebarOpen, compact])
+  }, [needed, sidebarOpen, compact, publish])
 }

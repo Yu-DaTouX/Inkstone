@@ -147,29 +147,11 @@
   .rp-surface[hidden] {
     display: none;
   }
-  .rp-surface[data-motion='in']:not([hidden]) {
-    animation: rp-surface-in var(--dur-quick) var(--ease);
-  }
-  @keyframes rp-surface-in {
-    from {
-      opacity: 0;
-      translate: 0 var(--s-4);
-    }
-  }
+  /* 切标签、增删标签双向瞬切：只有入场没有对称退场的淡入会在面板整体开合时叠在面板动画上，面板设 0ms 时也还在淡 */
   .rp-tab-chip {
-    animation: rp-tab-in var(--dur-quick) var(--ease) both;
     transition:
       background-color var(--dur-1) var(--ease-linear),
-      color var(--dur-1) var(--ease-linear),
-      max-width var(--dur-quick) var(--ease-linear),
-      padding-inline var(--dur-quick) var(--ease-linear),
-      opacity var(--dur-2) var(--ease-linear);
-  }
-  @keyframes rp-tab-in {
-    from {
-      opacity: 0;
-      scale: 0.9;
-    }
+      color var(--dur-1) var(--ease-linear);
   }
   .rp-sub {
     display: flex;

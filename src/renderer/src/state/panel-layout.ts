@@ -64,6 +64,15 @@ export function panelLayout(input: PanelLayoutInput): PanelLayout {
   return { mode, need, chatMin, left, leftMax, bottom: hasBottom, right, rightMin, rightDock, room }
 }
 
+/**
+ * 右栏退场沿用打开时的布局快照；当前行宽放不下快照里的磁贴和右栏（聊天列会小于最小宽），
+ * 或左、下磁贴已经增删时，快照作废，退场当帧结束、按当前状态重算
+ */
+export function panelExitFits(snapshot: PanelLayout, row: number, tiles: { left: boolean; bottom: boolean }): boolean {
+  if (snapshot.mode !== 'inline' || snapshot.left > 0 !== tiles.left || snapshot.bottom !== tiles.bottom) return false
+  return row - snapshot.left - snapshot.right >= snapshot.chatMin
+}
+
 export interface PanelSpace {
   row: number
   viewport: number

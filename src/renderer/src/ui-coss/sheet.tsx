@@ -10,7 +10,7 @@ import { cn } from "./cn";
 
 export const Sheet: typeof SheetPrimitive.Root = SheetPrimitive.Root;
 
-const sheetDuration = "duration-(--panel-dur,var(--dur-sheet)) ease-(--ease)";
+const sheetDuration = "duration-(--panel-dur,var(--dur-3)) ease-linear";
 
 export function SheetPopup({
   className,

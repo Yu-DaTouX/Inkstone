@@ -15,8 +15,7 @@ import {
   X,
   type LucideIcon
 } from '../../../ui/icons'
-import { useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
-import { motionAllowed, motionMs } from '../../../ui/motion-hooks'
+import type { MouseEvent, PointerEvent, ReactNode } from 'react'
 import { SiteIcon, TooltipTrigger, Tooltip, TooltipHint } from '../../../ui'
 import { cx } from '@/ui/cx'
 import { AndroidIcon, AppleIcon } from '../icons/device'
@@ -99,16 +98,8 @@ export interface TabChipProps {
 export function TabChip(props: TabChipProps) {
   const { surface, active } = props
   const title = surface.detail ?? surface.label
-  const [leaving, setLeaving] = useState(false)
-  const requestClose = () => {
-    if (leaving) return
-    if (!motionAllowed()) {
-      props.onClose()
-      return
-    }
-    setLeaving(true)
-    window.setTimeout(props.onClose, motionMs('quick'))
-  }
+  // 关闭直接撤掉，不压缩宽度和内边距（规范：标签关闭不走 max-width/padding 收缩）
+  const requestClose = () => props.onClose()
 
   const preventMiddleButtonDefault = (event: MouseEvent<HTMLDivElement>) => {
     if (event.button !== 1) return
@@ -134,11 +125,9 @@ export function TabChip(props: TabChipProps) {
       }}
       onPointerDown={props.onPointerDown}
       style={
-        leaving
-          ? { maxWidth: 0, opacity: 0, paddingInline: 0, pointerEvents: 'none' }
-          : props.dragging && props.offsetX
-            ? { transform: `translateX(${props.offsetX}px)` }
-            : undefined
+        props.dragging && props.offsetX
+          ? { transform: `translateX(${props.offsetX}px)` }
+          : undefined
       }
       className={cx(
         'rp-tab-chip t3-tab-chip',

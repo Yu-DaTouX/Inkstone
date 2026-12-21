@@ -58,7 +58,7 @@
     border-radius: var(--r-md);
     background: var(--side-glass);
     box-shadow: var(--shadow-rise);
-    animation: t3-sidebar-archive-in var(--dur-base) var(--ease-linear) both;
+    animation: t3-sidebar-archive-in var(--dur-2) var(--ease-linear) both;
   }
   .t3-sidebar-archive__head {
     display: flex;
@@ -94,10 +94,10 @@
     justify-content: center;
     padding: 0.25rem 0;
   }
+  /* 和折叠同一规则：占位一次到位，内容短淡入；收起直接撤掉 */
   @keyframes t3-sidebar-archive-in {
     from {
       opacity: 0;
-      transform: translateY(0.75rem);
     }
   }
   @media (prefers-reduced-motion: reduce) {

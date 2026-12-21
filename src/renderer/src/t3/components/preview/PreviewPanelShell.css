@@ -27,22 +27,9 @@
   .t3-rp--collapsed {
     pointer-events: none;
   }
-  .t3-rp--docked.t3-rp--collapsed {
-    width: 0;
-  }
-  /* 外层占位和面板可见部分同曲线逐帧变宽：占位当帧到终点的话，消息流当场变窄，正文靠平移补回旧位置，右边就被消息流裁掉一截 */
-  .t3-rp--slides:not([data-preview-panel-maximized='true']) {
-    transition: width var(--panel-dur, var(--dur-sheet)) var(--ease-inout);
-  }
-  :root[data-rp-dragging] .t3-rp--slides {
-    transition: none;
-  }
-  @starting-style {
-    .t3-rp--slides:not(.t3-rp--collapsed, [data-preview-panel-maximized='true']) {
-      width: 0;
-    }
-  }
-  :root[data-rp-dragging] .t3-rp__surface--slides:not(.t3-rp__surface--maximized) {
+  /* 面板只在自己的占位里沿右边短位移加淡入淡出，从不盖到正文上：打开时占位当帧给出再淡入；
+     收起（t3-rp--collapsed）时占位保持原宽，面板原位淡出，播完与占位一起卸载，正文只在那一刻换一次位置 */
+  :root:is([data-rp-dragging], [data-window-resizing]) .t3-rp__surface--slides:not(.t3-rp__surface--maximized) {
     transition: none;
   }
   .t3-rp > .t3-rp__resize {
@@ -74,7 +61,10 @@
   }
   .t3-rp__surface--slides:not(.t3-rp__surface--maximized) {
     overflow: clip;
-    transition: width var(--panel-dur, var(--dur-sheet)) var(--ease-inout);
+    transition:
+      opacity var(--panel-dur, var(--dur-2)) var(--ease-linear),
+      translate var(--panel-dur, var(--dur-2)) var(--ease-linear),
+      visibility 0s linear;
   }
   .t3-rp__surface--slides:not(.t3-rp__surface--maximized) > .t3-rp__body {
     position: absolute;
@@ -82,12 +72,38 @@
     right: 0;
     width: calc(var(--rp-w) - 1px);
   }
-  .t3-rp__surface--docked.t3-rp__surface--closed:not(.t3-rp__surface--maximized) {
-    width: 0;
+  .t3-rp__surface--slides.t3-rp__surface--closed:not(.t3-rp__surface--maximized) {
+    opacity: 0;
+    translate: var(--s-16) 0;
+    visibility: hidden;
+    transition:
+      opacity var(--panel-dur, var(--dur-2)) var(--ease-linear),
+      translate var(--panel-dur, var(--dur-2)) var(--ease-linear),
+      visibility 0s linear var(--panel-dur, var(--dur-2));
   }
   @starting-style {
     .t3-rp__surface--slides.t3-rp__surface--open:not(.t3-rp__surface--maximized) {
-      width: 0;
+      opacity: 0;
+      translate: var(--s-16) 0;
+    }
+  }
+  /* 浏览器、远程控制是主进程叠上来的原生视图，跟不上 DOM 位移：显示它们时只淡入淡出，不位移（标志由 RightPanelFrame 保留到退场播完）。
+     transition 里不列 translate：普通面板入场中途切到原生标签时，进行中的位移当帧归零，不再滑完剩下一段 */
+  .t3-rp__surface--native.t3-rp__surface--slides:not(.t3-rp__surface--maximized) {
+    translate: none;
+    transition:
+      opacity var(--panel-dur, var(--dur-2)) var(--ease-linear),
+      visibility 0s linear;
+  }
+  .t3-rp__surface--native.t3-rp__surface--slides.t3-rp__surface--closed:not(.t3-rp__surface--maximized) {
+    translate: none;
+    transition:
+      opacity var(--panel-dur, var(--dur-2)) var(--ease-linear),
+      visibility 0s linear var(--panel-dur, var(--dur-2));
+  }
+  @starting-style {
+    .t3-rp__surface--native.t3-rp__surface--slides.t3-rp__surface--open:not(.t3-rp__surface--maximized) {
+      translate: none;
     }
   }
   .t3-rp__body {

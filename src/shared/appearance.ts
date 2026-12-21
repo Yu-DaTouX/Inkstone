@@ -96,7 +96,9 @@ export const CONTRAST_DEFAULT = 50
 
 export const PANEL_MOTION_MIN = 0
 export const PANEL_MOTION_MAX = 600
-export const PANEL_MOTION_DEFAULT = 300
+export const PANEL_MOTION_STEP = 10
+export const PANEL_MOTION_DEFAULT = 160
+export const PANEL_SHEET_MOTION_DEFAULT = 240
 
 function steppedNumber(value: unknown, min: number, max: number, fallback: number, step: number): number | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
@@ -196,5 +198,5 @@ export function sanitizeContrast(value: unknown): number | undefined {
 }
 
 export function sanitizePanelMotion(value: unknown): number | undefined {
-  return steppedNumber(value, PANEL_MOTION_MIN, PANEL_MOTION_MAX, Number.NaN, 50)
+  return steppedNumber(value, PANEL_MOTION_MIN, PANEL_MOTION_MAX, Number.NaN, PANEL_MOTION_STEP)
 }
