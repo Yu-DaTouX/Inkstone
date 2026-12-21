@@ -25,6 +25,7 @@ import { effectiveAutoArchiveDays } from '../../shared/session-archive'
 import { translateText } from '../translate'
 import { archivedCompressionStatus, compressArchivedSessions, COMPRESS_SWEEP_INTERVAL_MS } from '../session-compress'
 import { readUsageStatsOffThread } from '../usage-stats-host'
+import { launchMagpie } from '../magpie'
 import { deleteSessionChain } from '../session-delete'
 import { closeBrowserForSessions } from '../session-browser-cleanup'
 import { isolationCwdKey } from '../session-isolation'
@@ -98,6 +99,7 @@ export async function selectSessionWithHost(host: SessionHost, target: SelectedS
 export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
   const { handle } = ipc
   handle('yan:usageStats', async (range: 'all' | '30d' | '7d') => readUsageStatsOffThread(range))
+  handle('yan:launchMagpie', launchMagpie)
   const usageRates = createRatesService({ fetch: (url, init) => net.fetch(url, init) })
   handle('yan:usageRates', async () => usageRates.get())
   handle('yan:fork', async (entryId: string, expected: ExpectedRuntimeOwner) => requiredSessionActionAgent(host, expected)?.fork(entryId) ?? { ok: false, error: sessionActionChanged() })

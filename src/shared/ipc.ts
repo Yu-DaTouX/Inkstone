@@ -60,6 +60,7 @@ import type { LocalServerSnapshot, LocalServerStopResult } from './local-servers
 export type { LocalServerInfo, LocalServerSnapshot, LocalServerStopResult } from './local-servers'
 import type { UsageRange, UsageStatsView } from './usage-stats'
 export type UsageStatsResult = UsageStatsView & { userName: string }
+export type MagpieResult = 'started' | 'active' | 'running' | 'missing' | 'failed'
 import type { SearchBackendStatus, SearchApiConfigView, SearchProviderId } from './search'
 import type { TranslateResult } from './translate'
 import type { ImageConfigPatch, ImageConfigView, ImageKeyService } from './image-config'
@@ -1674,6 +1675,7 @@ export interface YanBridge {
   }
   searchSessions(query: string, limit?: number): Promise<SessionSearchResult>
   usageStats(range: UsageRange): Promise<UsageStatsResult>
+  launchMagpie(): Promise<MagpieResult>
   usageRates(): Promise<import('./currency').LiveUsdRates | null>
 
   peekSession(path: string, opts?: PeekOptions): Promise<PeekResult | { unchanged: true } | null>

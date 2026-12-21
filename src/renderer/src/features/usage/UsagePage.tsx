@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useI18n, useT, type MessageKey } from '../../i18n'
 import { compactNumber, shareText, useMoney, useUsageStatsState } from './UsageOverview'
 import { type UsageRange, type UsageStatsView } from '../../../../shared/usage-stats'
-import type { ModelInfo } from '../../../../shared/ipc'
+import type { MagpieResult, ModelInfo } from '../../../../shared/ipc'
 import { renderUsageToggle } from '../../patterns/UsagePattern'
 import { providerFavicon } from '../../patterns/provider-favicon'
 import { useStore } from '../../state/store'
@@ -70,6 +70,12 @@ export function UsagePage() {
   const [cleanMetric, setCleanMetric] = useState<CleanMetric>('tokens')
   const [detailKey, setDetailKey] = useState<string | null>(null)
   const [shareOpen, setShareOpen] = useState(false)
+  const [magpie, setMagpie] = useState<MagpieResult | 'busy'>()
+  const launchMagpie = async () => {
+    setMagpie('busy')
+    try { setMagpie(await window.yan.launchMagpie()) }
+    catch { setMagpie('failed') }
+  }
   const [range, setRange] = useState<UsageRange>('all')
   // 分享弹窗里的范围只管弹窗，关掉回来主页不变
   const [shareRange, setShareRange] = useState<UsageRange>('all')
@@ -193,12 +199,19 @@ export function UsagePage() {
             )}
           </div>
           <div className="usage-page-head">
+            <Button variant="ghost" className="usage-share-open" isDisabled={magpie === 'busy'} onPress={launchMagpie} title={own.magpieHint} data-testid="usage-magpie">{magpie === 'busy' ? own.magpieBusy : own.magpie}</Button>
             {renderUsageToggle({ kind: 'range', value: range, label: t('usage.range'), options: rangeOptions, onChange: (value) => setRange(value as UsageRange) })}
             <Button variant="ghost" className="usage-share-open" icon={<Upload />} isDisabled={!stats || neverUsed} onPress={() => { setShareRange(range); setShareOpen(true) }} data-testid="usage-share-open">{own.share}</Button>
           </div>
         </div>
 
       </header>
+
+      {magpie && magpie !== 'busy' ? (
+        <Notice tone={magpie === 'failed' || magpie === 'missing' ? 'fail' : 'info'} data-testid="usage-magpie-status">
+          {magpie === 'missing' ? own.magpieMissing : magpie === 'running' ? own.magpieRunning : magpie === 'failed' ? own.magpieFailed : own.magpieStarted}
+        </Notice>
+      ) : null}
 
       {failed && !stats ? (
         <Notice className="usage-page-error" tone="fail" action={<Button size="sm" variant="secondary" onPress={retry}>{t('usage.retry')}</Button>} data-testid="usage-page-error">

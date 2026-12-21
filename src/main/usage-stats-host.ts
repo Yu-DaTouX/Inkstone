@@ -14,6 +14,7 @@ const FALLBACK_MIN_INTERVAL_MS = 15_000
 class WorkerExitError extends Error {}
 
 const pending = createWorkerRequests<UsageReply>()
+const exportsPending = createWorkerRequests<void>()
 const lastGood = new Map<UsageRange, UsageReply>()
 const fallbackFlights = new Map<UsageRange, Promise<UsageReply>>()
 const fallbackFinishedAt = new Map<UsageRange, number>()
@@ -29,9 +30,16 @@ const worker = createUtilityWorker({
   serviceName: 'Inkstone usage stats',
   exitedMessage,
   idleMs: 5_000,
-  hasPending: pending.hasPending,
-  onMessage(_proc, message: { id?: unknown; value?: unknown; error?: unknown } | null) {
+  hasPending: () => pending.hasPending() || exportsPending.hasPending(),
+  onMessage(proc, message: { id?: unknown; value?: unknown; error?: unknown } | null) {
     if (!message) return
+    const job = exportsPending.take(message.id, proc)
+    if (job) {
+      if (message.error) job.fail(new Error(String(message.error)))
+      else job.settle()
+      worker.armIdle()
+      return
+    }
     const entry = pending.take(message.id)
     if (!entry) return
     if (typeof message.error === 'string' && message.error) entry.fail(new Error(message.error))
@@ -39,9 +47,26 @@ const worker = createUtilityWorker({
     worker.armIdle()
   },
   onExit(proc) {
+    exportsPending.fail(proc, () => new WorkerExitError(exitedMessage()))
     pending.fail(proc, () => new WorkerExitError(exitedMessage()))
   }
 })
+
+export async function exportMagpieUsage(roots: string[], out: string): Promise<void> {
+  const proc = await worker.ensure()
+  worker.cancelIdle()
+  return new Promise<void>((settle, fail) => {
+    const id = randomUUID()
+    exportsPending.add(id, { owner: proc, settle, fail })
+    try {
+      proc.postMessage({ id, magpie: { roots, out } })
+    } catch (error) {
+      exportsPending.take(id)
+      worker.armIdle()
+      fail(error as Error)
+    }
+  })
+}
 
 function requestFromWorker(proc: UtilityProcess, range: UsageRange): Promise<UsageReply> {
   return new Promise<UsageReply>((resolve, reject) => {
@@ -102,5 +127,6 @@ export async function readUsageStatsOffThread(range: UsageRange): Promise<UsageR
 
 export function disposeUsageStatsWorker(): void {
   worker.dispose()
+  exportsPending.fail(undefined, () => new Error(exitedMessage()))
   pending.fail(undefined, () => new Error(exitedMessage()))
 }
