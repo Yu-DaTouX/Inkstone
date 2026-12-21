@@ -174,6 +174,8 @@
   .usage-page-row-label { display: flex; align-items: center; gap: var(--s-8); min-width: 0; }
   .usage-page-row-label img, .usage-page-row-icon { flex: none; width: 14px; height: 14px; border-radius: var(--r-xs); }
   .usage-page-row-label span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* 模型名是短标识，列窄时换到第二行而不是省略 */
+  .usage-page-breakdown[data-dimension='model'] .usage-page-row-label span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; text-wrap: balance; }
   .usage-page-row-bar { height: 2px; border-radius: var(--r-full); background: var(--tone); transition: width var(--dur-sheet) var(--ease-glide); }
   .usage-page-footnote { margin: var(--s-12) 0 0; }
 

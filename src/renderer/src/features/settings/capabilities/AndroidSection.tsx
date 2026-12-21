@@ -141,6 +141,7 @@ export function AndroidSection(): ReactElement {
           {status ? (
             <Entry
               testId="android-sdk-root"
+              full
               name={t('android.sdkRoot')}
               badge={<StatusBadge tone="neutral">{t(`android.source.${status.sdkSource}` as 'android.source.managed')}</StatusBadge>}
               meta={[status.sdkRoot, status.avds.length ? t('android.avds', { list: status.avds.join('、') }) : t('android.noAvds')]}

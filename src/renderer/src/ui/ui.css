@@ -1392,6 +1392,11 @@
   }
   .ui-notice__text {
     color: var(--notice-text);
+    text-wrap: pretty;
+  }
+  /* 紧凑提示多是一两句话，pretty 在中文里只挪一个字，第二行仍可能只剩两三个字 */
+  .ui-notice--compact .ui-notice__text {
+    text-wrap: balance;
   }
   .ui-notice__action {
     display: flex;

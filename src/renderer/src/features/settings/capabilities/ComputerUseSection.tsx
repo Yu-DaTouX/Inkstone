@@ -71,6 +71,7 @@ export function ComputerUseSection(): ReactElement | null {
   return (
     <Entry
       testId="cap-computer-use"
+      full
       settingId="caps-tools-computer-use"
       name={t('cu.title')}
       href={REPO}

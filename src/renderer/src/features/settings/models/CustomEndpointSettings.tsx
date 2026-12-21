@@ -401,8 +401,8 @@ export function CustomEndpointSettings(): ReactElement {
               testId={`ms-custom-row-${item.id}`}
               settingId={CUSTOM_ROW_SETTING_PREFIX + item.id}
               label={
-                <span className="flex items-center gap-2">
-                  {item.id}
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="min-w-0 max-w-full truncate" title={item.id}>{item.id}</span>
                   <Badge variant="outline" size="sm">{apiLabel(item.api)}</Badge>
                 </span>
               }

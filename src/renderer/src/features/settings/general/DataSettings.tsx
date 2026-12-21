@@ -214,6 +214,7 @@ function IncompleteRestoresRows({ reload }: { reload: number }): ReactElement | 
           key={item.path}
           settingId="data-restore-incomplete"
           testId="v3-data-restore-incomplete"
+          full
           name={local.restoreIncompleteTitle}
           meta={[local.restoreIncompleteDesc.replace('{path}', item.path).replace('{size}', bytesText(item.bytes))]}
           actions={
@@ -255,6 +256,7 @@ function OldCopyRow({ info, onChanged }: { info: StorageInfoView | null; onChang
     <Entry
       settingId="data-old-copy"
       testId="v3-data-old-copy"
+      full
       name={local.oldCopyTitle}
       meta={[local.oldCopyDesc.replace('{path}', oldCopy.path).replace('{size}', bytesText(oldCopy.bytes))]}
       actions={
@@ -684,6 +686,7 @@ export function DataSettings(): ReactElement {
         />
         <Entry
           settingId="data-backup-apply"
+          full
           name={local.dataBackupApply}
           meta={[local.dataBackupApplyDesc]}
           actions={
@@ -746,6 +749,7 @@ export function DataSettings(): ReactElement {
         </Entry>
         <Entry
           settingId="data-backup-restore"
+          full
           name={local.dataBackupRestore}
           meta={[local.dataBackupRestoreDesc]}
           actions={
@@ -789,6 +793,7 @@ export function DataSettings(): ReactElement {
             />
             <Entry
               settingId="data-move"
+              full
               name={text.dataMove}
               meta={[target ? text.dataTarget.replace('{path}', target) : info && !info.movable ? text.dataNotMovable : local.dataMoveDesc]}
               actions={

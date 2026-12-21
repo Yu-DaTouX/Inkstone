@@ -55,8 +55,8 @@
   }
 
   .sheet-row__note {
-    max-width: 60%;
     color: var(--fg3);
+    text-wrap: pretty;
     text-align: right;
     font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
   }

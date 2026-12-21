@@ -67,6 +67,33 @@
     overflow-wrap: anywhere;
   }
 
+  /* 路径单行：目录先省略，文件名和扩展名保持完整；全路径在 title 里 */
+  .ui-btn.v3-chg-path {
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
+
+  .v3-chg-path > .ui-btn__label {
+    overflow: hidden;
+  }
+
+  .v3-chg-path .v3-chg-name {
+    display: flex;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .v3-chg-path .v3-chg-dir {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .v3-chg-path .v3-chg-base {
+    flex: none;
+  }
+
   :is(.v3-chg-path, .v3-chg-file) > .ui-btn__label {
     display: block;
   }

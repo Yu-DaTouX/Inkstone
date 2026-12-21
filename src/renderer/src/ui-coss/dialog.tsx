@@ -64,7 +64,7 @@ export function DialogPopup({
 export function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props): React.ReactElement {
   return (
     <DialogPrimitive.Title
-      className={cn("m-0 font-semibold text-lg leading-tight", className)}
+      className={cn("m-0 font-semibold text-lg leading-tight text-balance", className)}
       data-slot="dialog-title"
       {...props}
     />
@@ -74,7 +74,7 @@ export function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props
 export function DialogDescription({ className, ...props }: DialogPrimitive.Description.Props): React.ReactElement {
   return (
     <DialogPrimitive.Description
-      className={cn("m-0 text-muted-foreground text-sm", className)}
+      className={cn("m-0 text-muted-foreground text-sm text-balance", className)}
       data-slot="dialog-description"
       {...props}
     />
@@ -109,7 +109,7 @@ export function AlertDialogPopup({
 export function AlertDialogTitle({ className, ...props }: AlertDialogPrimitive.Title.Props): React.ReactElement {
   return (
     <AlertDialogPrimitive.Title
-      className={cn("m-0 font-semibold text-lg leading-tight", className)}
+      className={cn("m-0 font-semibold text-lg leading-tight text-balance", className)}
       data-slot="alert-dialog-title"
       {...props}
     />
@@ -119,7 +119,7 @@ export function AlertDialogTitle({ className, ...props }: AlertDialogPrimitive.T
 export function AlertDialogDescription({ className, ...props }: AlertDialogPrimitive.Description.Props): React.ReactElement {
   return (
     <AlertDialogPrimitive.Description
-      className={cn("m-0 whitespace-pre-line text-muted-foreground text-sm", className)}
+      className={cn("m-0 whitespace-pre-line text-muted-foreground text-sm text-pretty", className)}
       data-slot="alert-dialog-description"
       {...props}
     />

@@ -141,7 +141,7 @@ export function SidebarHeaderIconButton({
       variant="ghost"
       size="md"
       aria-label={label}
-      tooltip={tooltip}
+      tooltip={tooltip ?? label}
       className={cx("t3-sidebar-icon-btn t3-sidebar-icon-btn--header", className)}
     />
   );

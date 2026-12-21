@@ -233,12 +233,11 @@
     border-top: var(--hair, 1px) solid var(--line);
   }
 
+  /* 提示是操作说明，放不下时换行（.branch-foot 已 wrap），不截断 */
   .branch-foot__hint {
-    flex: 1 1 0;
+    flex: 1 1 12em;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    text-wrap: pretty;
     color: var(--fg3);
     font-size: var(--t-footnote);
   }

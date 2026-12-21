@@ -378,5 +378,5 @@ export function FormField({
 
 /** 对话框正文里的一段次要文字（和说明同色同号）；mono 用于路径、网址、命令 */
 export function FormDialogText({ className, mono, ...props }: ComponentProps<'p'> & { mono?: boolean }): ReactElement {
-  return <p className={cn('m-0 min-w-0 text-muted-foreground text-sm [overflow-wrap:anywhere]', mono && 'font-mono text-xs', className)} {...props} />
+  return <p className={cn('m-0 min-w-0 text-muted-foreground text-sm text-balance [overflow-wrap:anywhere]', mono && 'font-mono text-xs', className)} {...props} />
 }

@@ -196,6 +196,7 @@ export function VoiceQuickSetup({ voice }: { voice: VoiceSetup }): ReactElement 
   return (
     <Entry
       testId="voice-quick"
+      full
       name={bundle ? t('voice.confirmTitle') : t('voice.quickTitle')}
       meta={[bundle ? t('voice.quickConfirm', { items: names ?? '', size: fmtBytes(total) }) : model ? t('voice.quickMeta', { model: model.spec.name ?? model.spec.file, size: fmtBytes(model.spec.approxBytes) }) : null]}
       actions={
@@ -293,6 +294,7 @@ export function VoiceSetupPanel({ voice }: { voice: VoiceSetup }): ReactElement 
           <SettingsCard testId="voice-confirm-card">
             <Entry
               testId="voice-confirm"
+              full
               name={t('voice.confirmTitle')}
               meta={[planLine, t('voice.confirmWhere', { path: plan.destination })]}
               metaTitle={[planLine, t('voice.confirmWhere', { path: plan.destination }), plan.url].join('\n')}

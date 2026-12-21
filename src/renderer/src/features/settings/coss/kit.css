@@ -1,0 +1,71 @@
+@layer features {
+  /* 填充型控件（输入、下拉、分段、滑块）占 240px 控件列；只有开关、按钮、键帽这类紧凑控件时，
+     控件列按内容宽，说明列拿到剩余宽度，避免说明被挤出孤字。 */
+  .settings-line__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 240px;
+  }
+  .settings-subline__grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 222px;
+  }
+  .settings-line__grid:not(:has(> [data-setting-control] :is(
+    [data-fill],
+    [data-slot='input-control'],
+    [data-slot='input'],
+    [data-slot='input-group'],
+    [data-slot='textarea-control'],
+    [data-slot='select-trigger'],
+    [data-slot='slider-control'],
+    [data-slot='autocomplete-input-group'],
+    [role='radiogroup'],
+    [role='combobox'],
+    [role='slider'],
+    [role='group'],
+    select,
+    textarea,
+    input:not([type='checkbox'], [type='radio'], [type='hidden'])
+  ))):not(:has(> [data-setting-control][data-fill])) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .settings-line__grid > [data-setting-control] {
+    max-width: 240px;
+  }
+
+  /* 窄容器改成可换行的 flex：说明至少留 14rem，放不下时控件整行换到说明下方（多个按钮、长分段都一样），
+     填充型控件总是独占一行。容器设在设置行上，子设置行跟随所在设置行的宽度。 */
+  [data-setting-row]:has(> .settings-line__grid) {
+    container: settings-line / inline-size;
+  }
+  @container settings-line (max-width: 480px) {
+    .settings-line__grid,
+    .settings-subline__grid {
+      display: flex;
+      flex-wrap: wrap;
+    }
+    :is(.settings-line__grid, .settings-subline__grid) > :first-child {
+      flex: 1 1 14rem;
+    }
+    :is(.settings-line__grid, .settings-subline__grid) > [data-setting-control] {
+      flex: 0 1 auto;
+      max-width: none;
+    }
+    :is(.settings-line__grid, .settings-subline__grid) > [data-setting-control]:is([data-fill], :has(:is(
+      [data-slot='input-control'],
+      [data-slot='input'],
+      [data-slot='input-group'],
+      [data-slot='textarea-control'],
+      [data-slot='select-trigger'],
+      [data-slot='slider-control'],
+      [data-slot='autocomplete-input-group'],
+      [role='radiogroup'],
+      [role='combobox'],
+      [role='slider'],
+      select,
+      textarea,
+      input:not([type='checkbox'], [type='radio'], [type='hidden'])
+    ))) {
+      flex-basis: 100%;
+    }
+  }
+}

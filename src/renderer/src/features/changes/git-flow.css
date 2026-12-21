@@ -93,8 +93,10 @@
       display: inline-flex;
     }
 
+    /* 短标签（如 main）不再参与收缩，优先压缩 scope/计数；过长的分支名仍在一半宽度内从头省略 */
     .changes-pane__branch {
-      flex: 0 1 auto;
+      flex: 0 0 auto;
+      max-width: 50%;
     }
 
     .changes-pane__title > .changes-pane__scope {
@@ -112,7 +114,8 @@
 
   }
 
-  @container changes-head (max-width: 250px) {
+  /* 分支短名不再收缩后，增删合计先让位（每个文件仍有自己的增删数） */
+  @container changes-head (max-width: 290px) {
     .changes-pane__totals {
       display: none;
     }

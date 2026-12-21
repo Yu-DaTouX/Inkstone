@@ -529,7 +529,7 @@ export function LocalLaunchSettings(): ReactElement | null {
                   </div>
                 ) : null}
 
-                <div className="flex flex-col gap-2.5 rounded-lg bg-muted/50 p-3">
+                <div className="flex flex-col gap-2.5 rounded-lg border border-transparent bg-muted/50 p-3">
                   <span className="font-medium text-foreground text-xs">{t('localLaunch.sharedTitle')}</span>
                   {field(
                     t('localLaunch.stopCommand'),

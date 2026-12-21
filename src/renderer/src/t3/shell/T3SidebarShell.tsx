@@ -696,7 +696,14 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
               draftKey={looseDraftIds.join('|')}
               undoNotice={undoNotice === null ? null : <SidebarThreadUndoNotice notice={undoNotice} />}
               emptyState={
-                allViews.length === 0 ? <SidebarOpenFolder /> : null
+                allViews.length === 0 ? (
+                  (projectFilter !== null || statusFilter !== null) && Object.values(allSections).some((list) => list.length > 0) ? (
+                    <div className="t3-sidebar-shell__filtered-empty" data-testid="sidebar-filtered-empty">
+                      <p role="status" className="t3-sidebar-shell__empty">{t('sidebar.t3.filterEmpty')}</p>
+                      <Button variant="ghost" size="sm" onPress={() => { setStatusFilter(null); setProjectFilter(null) }}>{t('sidebar.t3.statusFilter.all')}</Button>
+                    </div>
+                  ) : <SidebarOpenFolder />
+                ) : null
               }
               renderRow={renderRow}
               onDropPlan={onDropPlan}

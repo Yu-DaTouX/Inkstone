@@ -79,6 +79,12 @@
   .t3-sidebar-search__input::placeholder {
     color: var(--root-fg2);
   }
+  /* 旁边已有自绘清除钮，原生取消钮会变成第二个 × */
+  .t3-sidebar-search__input::-webkit-search-cancel-button,
+  .t3-sidebar-search__input::-webkit-search-decoration {
+    appearance: none;
+    display: none;
+  }
   .t3-sidebar-search__clear {
     flex-shrink: 0;
   }

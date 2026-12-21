@@ -107,6 +107,7 @@
     overflow: hidden;
     color: var(--fg2);
     font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
+    text-wrap: balance;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
   }

@@ -20,7 +20,7 @@
 
   .changes-pane__summary {
     flex: 0 0 auto;
-    padding: var(--s-8) var(--s-10);
+    padding: var(--s-8) var(--s-12);
     border-bottom: 1px solid var(--line);
   }
 

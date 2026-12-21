@@ -158,6 +158,16 @@
     line-height: 1.333;
     text-align: center;
   }
+  .t3-sidebar-shell__filtered-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--s-8);
+    padding-bottom: var(--s-16);
+  }
+  .t3-sidebar-shell__filtered-empty > .t3-sidebar-shell__empty {
+    padding-bottom: 0;
+  }
   .t3-sidebar-shell__open-folder {
     display: flex;
     flex-direction: column;

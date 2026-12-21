@@ -900,6 +900,7 @@
   .wb-quota-expired > span {
     flex: 1;
     min-width: 0;
+    text-wrap: balance;
   }
 
   .wb-quota-expired > .ui-btn {

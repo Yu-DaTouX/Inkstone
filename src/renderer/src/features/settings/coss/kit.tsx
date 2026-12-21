@@ -1,4 +1,5 @@
 import '../../../ui-coss/coss.css'
+import './kit.css'
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FocusEvent, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
 import { Radio } from '@base-ui/react/radio'
 import { RadioGroup } from '@base-ui/react/radio-group'
@@ -17,8 +18,7 @@ import { cn } from '../../../ui-coss/cn'
 import { ChevronRight, RotateCcw } from '../../../ui/icons'
 import { getSettingReveal, isSettingRevealPending, settingSelector, subscribeSettingReveal } from '../search/search-model'
 
-// 设置页统一版式（coss ui）：一组设置 = 一个 Frame；一行 = 左侧标签和说明 + 右侧固定 240px 控件列。
-// 每项最多两行：标签 + 一句短说明（只复述标签的说明不写）；有无说明的行一样高。
+// 设置页统一版式（coss ui）：一组设置 = 一个 Frame；一行 = 左侧标签和说明 + 右侧控件列（列宽规则见 kit.css）。
 // 开关和按钮靠右；下拉、分段、输入框、滑块占满控件列。子选项跟在父行里，父项关闭时收起（inert，搜索仍能定位）。
 
 export { Badge, Button, Input }
@@ -127,12 +127,12 @@ export function SettingsLine({
       data-setting-id={settingId}
       data-setting-row=""
     >
-      <div className={cn('grid min-h-9.5 items-center gap-x-6 gap-y-2', block ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_240px]')}>
+      <div className={cn('min-h-9.5 items-center gap-x-6 gap-y-2', block ? 'grid grid-cols-1' : 'settings-line__grid')}>
         <div className="flex min-w-0 flex-col gap-0.5">
-          <div className="font-medium text-foreground text-sm">{label}</div>
-          {description != null ? <div className="text-muted-foreground text-xs">{description}</div> : null}
+          <div className="font-medium text-foreground text-sm text-balance">{label}</div>
+          {description != null ? <div className="text-muted-foreground text-xs text-balance">{description}</div> : null}
         </div>
-        {control != null ? <div className={cn('flex min-w-0 items-center', fill || block ? '*:w-full' : 'justify-end gap-2')}>{control}</div> : null}
+        {control != null ? <div className={cn('flex min-w-0 items-center', fill || block ? '*:w-full' : 'justify-end gap-2')} data-setting-control="" data-fill={fill || undefined}>{control}</div> : null}
       </div>
       {actions != null ? <div className="mt-2.5 flex flex-wrap items-center gap-2">{actions}</div> : null}
       {body != null ? <div className="mt-3 flex flex-col gap-3">{body}</div> : null}
@@ -161,7 +161,7 @@ export function SettingsSubLine({
 }): ReactElement {
   return (
     <div
-      className="grid min-h-9.5 grid-cols-[minmax(0,1fr)_222px] items-center gap-x-6 rounded-md data-peek:visible data-peek:-mx-3 data-peek:-my-2 data-peek:rounded-lg data-peek:bg-card data-peek:px-3 data-peek:py-2 data-peek:shadow-(--shadow-dialog)"
+      className="settings-subline__grid min-h-9.5 items-center gap-x-6 gap-y-2 rounded-md data-peek:visible data-peek:-mx-3 data-peek:-my-2 data-peek:rounded-lg data-peek:bg-card data-peek:px-3 data-peek:py-2 data-peek:shadow-(--shadow-dialog)"
       data-setting-id={settingId}
       data-setting-row=""
     >
@@ -169,7 +169,7 @@ export function SettingsSubLine({
         <div className="text-foreground text-sm">{label}</div>
         {description != null ? <div className="text-muted-foreground text-xs">{description}</div> : null}
       </div>
-      <div className={cn('flex min-w-0 items-center', fill ? '*:w-full' : 'justify-end gap-2')}>{control}</div>
+      <div className={cn('flex min-w-0 items-center', fill ? '*:w-full' : 'justify-end gap-2')} data-setting-control="" data-fill={fill || undefined}>{control}</div>
     </div>
   )
 }

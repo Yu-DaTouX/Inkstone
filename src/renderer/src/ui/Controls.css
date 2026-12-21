@@ -536,7 +536,7 @@
     align-items: center;
     gap: var(--s-8);
     min-height: calc(var(--size-bar) + var(--s-8));
-    padding: var(--s-4) var(--s-12);
+    padding: var(--s-4) var(--s-16) var(--s-4) var(--s-12);
     border-bottom: var(--hair, 1px) solid var(--line);
   }
   .ui-command__head .ui-input-group {
@@ -545,11 +545,14 @@
     height: auto;
     font: var(--t-prose) / var(--t-prose-lh) var(--font-ui);
   }
+  /* 列表始终预留 base.css 的 10px 滚动条槽，滚动与否右缘不变；
+     左 s-6 + 选项内边距 s-12 让列表图标对齐搜索图标，头部右侧 s-16 = 槽 10 + s-6 让两边右缘对齐 */
   .ui-command__body {
     flex: 1;
     min-height: 0;
-    padding: var(--s-4);
+    padding: var(--s-4) var(--s-6);
     overflow: auto;
+    scrollbar-gutter: stable;
   }
   /* 内容超高时浏览器让滚动区能用 Tab 聚焦（方向键、翻页键滚动），焦点环换成内嵌样式 */
   .ui-command__body:focus-visible {

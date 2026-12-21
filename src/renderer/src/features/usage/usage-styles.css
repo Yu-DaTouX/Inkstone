@@ -120,7 +120,7 @@
   }
   .share-side { display: flex; flex-direction: column; gap: var(--s-16); padding-top: var(--s-8); }
   .share-side h2 { margin: 0; font-size: 20px; font-weight: var(--w-semibold); }
-  .share-side-note { margin: calc(var(--s-12) * -1) 0 0; color: var(--fg2); font-size: var(--t-footnote); line-height: 1.5; }
+  .share-side-note { margin: calc(var(--s-12) * -1) 0 0; color: var(--fg2); font-size: var(--t-footnote); line-height: 1.5; text-wrap: balance; }
   .share-field { display: flex; flex-direction: column; gap: var(--s-6); }
   .share-field > span { color: var(--fg2); font-size: var(--t-footnote); }
   .share-switch { display: flex; flex-direction: column; gap: var(--s-4); }

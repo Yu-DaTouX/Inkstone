@@ -326,8 +326,8 @@ export function ModelsSettings(): ReactElement {
         key={brand?.id ?? p.id}
         testId={`ms-service-${brand?.id ?? p.id}`}
         label={
-          <span className="inline-flex min-w-0 items-center gap-1.5">
-            <span className="truncate">{rowName(p)}</span>
+          <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
+            <span className="truncate" title={rowName(p)}>{rowName(p)}</span>
             {state === 'ready' ? (
               <Badge variant="success" size="sm" title={fromEnv ? `${text('envActive')}${p.envVar ? ` ${p.envVar}` : ''}` : undefined}>
                 {stateLabel(state)}

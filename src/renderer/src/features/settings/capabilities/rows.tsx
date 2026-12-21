@@ -69,7 +69,8 @@ export function Entry({
   actions,
   children,
   testId,
-  settingId
+  settingId,
+  full
 }: {
   name: ReactNode
   nameTitle?: string
@@ -84,13 +85,15 @@ export function Entry({
   children?: ReactNode
   testId?: string
   settingId?: string
+  /** 下载确认、权限、隐私、落盘路径等必须读完的说明：完整显示，长路径可断行 */
+  full?: boolean
 }): ReactElement {
   const parts = (meta ?? []).filter((part) => part !== false && part !== null && part !== undefined && part !== '')
   const title = metaTitle ?? (parts.every((part) => typeof part === 'string')
     ? parts.map((part, index) => (index < parts.length - 1 ? trimSentenceEnd(part as string) : part)).join(' · ')
     : undefined)
   const description = parts.length > 0 ? (
-    <span className="block truncate" title={title}>
+    <span className={full ? 'block text-pretty [overflow-wrap:anywhere]' : 'line-clamp-2 text-pretty'} title={title}>
       {parts.map((part, index) => (
         <Fragment key={index}>
           {index > 0 && !joinsWithoutSeparator(part) ? <span aria-hidden="true"> · </span> : null}
@@ -138,6 +141,7 @@ export function Entry({
       }
       description={description}
       control={side}
+      fill={hasBadge}
       body={body}
       data={{ meta: parts.length > 0 ? '1' : '0' }}
     />

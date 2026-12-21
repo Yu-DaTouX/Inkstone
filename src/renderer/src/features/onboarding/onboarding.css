@@ -524,10 +524,12 @@
     border-top: var(--hair, 1px) solid var(--line);
   }
 
+  /* 提示放不下时整段换到名字下方，不截断 */
   .v3-ob-sub__main {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--s-8);
+    gap: 0 var(--s-8);
     min-width: 0;
   }
 
@@ -540,11 +542,9 @@
 
   .v3-ob-sub__hint {
     min-width: 0;
-    overflow: hidden;
     font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
     color: var(--fg3);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    text-wrap: pretty;
   }
 
   .v3-ob-sub__panel {

@@ -20,7 +20,7 @@ function incomplete(status: MinecraftPluginStatus): boolean {
 
 function statusKey(status: MinecraftPluginStatus | null): MessageKey | null {
   if (!status) return null
-  if (status.conflict) return 'mcPlugin.statusConflict'
+  if (status.conflict) return 'mcPlugin.statusConflictShort'
   if (!status.installed) return 'ocp.statusMissing'
   if (incomplete(status)) return 'mcPlugin.statusNoSkill'
   return status.configured ? 'mcPlugin.statusReady' : 'mcPlugin.statusDisabled'
@@ -125,7 +125,7 @@ export function MinecraftPluginRow({ entry, copy }: { entry: PluginCatalogEntry;
       href={entry.url}
       hrefTestId="caps-minecraft-source"
       control={installed && status?.registered && !status.conflict ? <SettingsSwitch label={t('mcPlugin.enableGlobal')} checked={status.configured} disabled={!!busy} onChange={(enabled) => void run(enabled ? 'enable' : 'disable', 'mcPlugin.switchSaved')} testId="caps-minecraft-toggle" /> : undefined}
-      badge={label ? <StatusBadge tone={label === 'mcPlugin.statusReady' ? 'ok' : label === 'mcPlugin.statusConflict' ? 'fail' : 'neutral'}>{t(label)}</StatusBadge> : undefined}
+      badge={label ? <StatusBadge tone={label === 'mcPlugin.statusReady' ? 'ok' : label === 'mcPlugin.statusConflictShort' ? 'fail' : 'neutral'}>{t(label)}</StatusBadge> : undefined}
       meta={[
         installedVersion ? t('mcPlugin.installedVersion', { version: installedVersion }) : null,
         updatable ? t('mcPlugin.latestVersion', { version: latestVersion }) : null,
@@ -155,6 +155,7 @@ export function MinecraftPluginRow({ entry, copy }: { entry: PluginCatalogEntry;
           />
         </div>
       ) : null}
+      {status?.conflict ? <Warn>{t('mcPlugin.statusConflict')}</Warn> : null}
       {status?.devConflict ? <Warn>{t('mcPlugin.devConflict')}</Warn> : null}
       {note ? note.kind === 'err' ? <Warn>{note.text}</Warn> : <Done testId="caps-minecraft-note">{note.text}</Done> : null}
     </Entry>

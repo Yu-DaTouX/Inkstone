@@ -37,6 +37,7 @@
     max-height: min(360px, 50vh);
     overflow-y: auto;
     scroll-padding-block: var(--s-4);
+    scrollbar-gutter: stable;
   }
 
   .nsp__actions {
@@ -47,6 +48,8 @@
     margin-inline: calc(var(--s-6) * -1);
     margin-bottom: calc(var(--s-6) * -1);
     padding: var(--s-6);
+    /* 上方列表始终预留滚动条槽（base.css 的 10px），底部按钮右缘跟着内收 */
+    padding-inline-end: calc(var(--s-6) + 10px);
     border-top: var(--hair, 1px) solid var(--line);
   }
 
