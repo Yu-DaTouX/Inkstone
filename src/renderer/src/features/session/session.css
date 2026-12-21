@@ -158,8 +158,8 @@
   }
   .v3-msg.user { position: relative; align-items: flex-end; padding-top: 0; margin-bottom: 0; }
   .v3-msg.user::before { content: ''; position: absolute; inset-inline: 0; bottom: 100%; height: var(--s-16); }
-  .v3-stream-host[data-arrive='a'] > :is(.v3-stream) { animation: v3-stream-arrive-a var(--dur-quick) var(--ease) both; }
-  .v3-stream-host[data-arrive='b'] > :is(.v3-stream) { animation: v3-stream-arrive-b var(--dur-quick) var(--ease) both; }
+  .v3-stream-host[data-arrive='a'] > :is(.v3-stream) { animation: v3-stream-arrive-a var(--dur-2) var(--ease-linear) both; }
+  .v3-stream-host[data-arrive='b'] > :is(.v3-stream) { animation: v3-stream-arrive-b var(--dur-2) var(--ease-linear) both; }
   @keyframes v3-stream-arrive-a { from { opacity: 0; } }
   @keyframes v3-stream-arrive-b { from { opacity: 0; } }
   .v3-msg.user[data-fresh] .v3-user-body { animation: v3-user-in var(--dur-2) var(--ease-linear) both; }
@@ -169,7 +169,7 @@
   .v3-assistant-body > .ui-card:first-child { margin-top: var(--s-8); }
   :is(.v3-stream-inner > .v3-msg.user:first-child, .v3-stream-row--head > .v3-msg.user) { padding-top: 0; }
   .v3-msg.user .v3-user-body { display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-4); max-width: 85%; }
-  .v3-result-shell:has(> .ui-height__content:empty), .v3-result-shell:has(> .ui-height__content > .v3-result:empty) { display: none; }
+  .v3-result-shell:empty, .v3-result-shell:has(> .v3-result:empty) { display: none; }
   .v3-msg.assistant .v3-assistant-body { display: flex; flex-direction: column; gap: var(--s-10); min-width: 0; }
   .v3-turn-receipt { display: inline-flex; align-items: center; gap: var(--s-4); }
   .v3-msg.bash { gap: var(--s-6); }
@@ -209,7 +209,6 @@
   .v3-process-head .ui-collapsible__icon { inline-size: var(--s-16); justify-content: center; }
   .v3-process-line { display: flex; flex-wrap: nowrap; align-items: center; column-gap: var(--s-6); min-width: 0; }
   .v3-step-panel[hidden]:not([data-animated]) { display: none; }
-  .v3-process > .v3-step-panel:not([data-open]) { transition-duration: var(--dur-sheet); transition-timing-function: linear; }
   .v3-process-count { display: block; flex: 0 1 auto; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .v3-process-count[data-kind='elapsed'], .v3-process-diff { flex: none; }
   .v3-process-head .ui-collapsible__label { flex: 0 1 auto; }
@@ -234,9 +233,6 @@
   .v3-operation-tip-body > [data-failed] { color: var(--fail-t); }
   .v3-qhistory-list { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
   .v3-process-count + .v3-process-count::before { content: '·'; margin-inline-end: var(--s-6); }
-  .v3-process-leave { display: none; flex: none; overflow: hidden; }
-  .v3-process-leave[data-leaving] { display: block; animation: v3-process-leave var(--dur-sheet) var(--ease-inout) forwards; }
-  @keyframes v3-process-leave { to { height: 0; margin-top: calc(var(--s-6) * -1); } }
   .v3-fold-body { display: flex; flex-direction: column; gap: var(--s-8); min-width: 0; margin-left: var(--s-4); padding: var(--s-4) 0 var(--s-4) var(--s-10); border-left: var(--hair, 1px) solid var(--line); }
   .v3-process-body { display: flex; flex-direction: column; gap: var(--s-16); min-width: 0; margin-left: var(--s-4); padding-left: var(--s-10); border-left: var(--hair, 1px) solid var(--line); }
   .v3-process[data-headless] .v3-process-body { margin-left: 0; padding-left: 0; border-left: 0; }

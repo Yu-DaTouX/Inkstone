@@ -1,11 +1,12 @@
 // 源自 coss ui（https://github.com/cosscom/ui，提交 30e2d2bc，MIT 许可，Copyright (c) 2025 coss.com and Origin UI）。
-// 砚的改动：去掉手形光标；导入路径改为本地；选中块滑动改用砚的时长与缓动令牌；
+// 砚的改动：去掉手形光标；导入路径改为本地；选中块尺寸一次到位，滑动只用 transform（indicator-flip）；
 // 选中块改用不透明的浮起底色加细边（砚的 --bg 半透明，浅色下原来的选中块和底槽几乎一样），未选中项用常规字重。
 // 另加 ui/SegmentedControl 用的紧凑尺寸和无底槽样式（类名须写在本目录，Tailwind 才会扫到）。
 
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { cn } from "./cn";
+import { createIndicatorFlip, type IndicatorFlip } from "./indicator-flip";
 import * as React from "react";
 
 export type SegmentedControlSize = "default" | "lg" | "sm";
@@ -180,6 +181,16 @@ function measureItem(item: HTMLElement, root: HTMLElement): ActiveItemRect {
 function SegmentedControlIndicator(): React.ReactElement {
   const ref = React.useRef<HTMLSpanElement>(null);
   const [rect, setRect] = React.useState<ActiveItemRect | null>(null);
+  const flip = React.useRef<IndicatorFlip | null>(null);
+
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    flip.current ??= createIndicatorFlip();
+    flip.current.update(el);
+  }, [rect]);
+
+  React.useEffect(() => () => flip.current?.dispose(), []);
 
   React.useLayoutEffect(() => {
     const root = ref.current?.parentElement;
@@ -226,7 +237,7 @@ function SegmentedControlIndicator(): React.ReactElement {
     <span
       aria-hidden="true"
       className={cn(
-        "pointer-events-none absolute top-0 left-0 -z-1 h-(--active-item-height) w-(--active-item-width) translate-x-(--active-item-left) translate-y-(--active-item-top) transition-[width,height,translate] duration-(--dur-2) ease-linear motion-reduce:transition-none",
+        "pointer-events-none absolute top-0 left-0 -z-1 h-(--active-item-height) w-(--active-item-width) translate-x-(--active-item-left) translate-y-(--active-item-top)",
         segmentedControlIndicatorSurfaceClassName,
       )}
       data-slot="segmented-control-indicator"

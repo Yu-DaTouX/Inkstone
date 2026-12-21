@@ -7,8 +7,8 @@ import { currentPanelEntry, useRightPanel } from '../../state/right-panel'
 import { useStore } from '../../state/store'
 import { viewIdentityOf } from '../../state/view-identity'
 import { workspaceKeyFor } from '../../state/workspace-key'
-import { AlertCircle, Brain, ChevronDown, ChevronRight, Loader, MessageSquare, Sparkles, UserRound, Wrench } from '../../ui/icons'
-import { BareButton, Button, EmptyState, SearchField } from '../../ui'
+import { AlertCircle, Brain, ChevronRight, Loader, MessageSquare, Sparkles, UserRound, Wrench } from '../../ui/icons'
+import { BareButton, Button, EmptyState, SearchField, motionMs } from '../../ui'
 import { operationDuration, useOperationStatus } from '../session/TurnOperations'
 import { useSessionText } from '../session/text'
 import { stepState, toolStepTitle } from '../session/tool-title'
@@ -66,6 +66,12 @@ function VisibleTrace({ owner }: { owner: WorkspaceOwner }) {
   const needle = useDeferredValue(query.trim().toLowerCase())
   const list = useRef<LegendListRef>(null)
   const [toggled, setToggled] = useState<ReadonlySet<string>>(() => new Set())
+  const [turning, setTurning] = useState<string | null>(null)
+  useEffect(() => {
+    if (!turning) return undefined
+    const timer = window.setTimeout(() => setTurning(null), motionMs('2'))
+    return () => window.clearTimeout(timer)
+  }, [turning])
   const targetRound = anchor ? all.find((round) => round.messageIds.includes(anchor.messageId)) : undefined
   const lastId = all.at(-1)?.id
   const filtering = mode !== 'all' || needle !== ''
@@ -112,10 +118,13 @@ function VisibleTrace({ owner }: { owner: WorkspaceOwner }) {
           getItemType={(line) => (line.event ? 'event' : 'round')}
           estimatedItemSize={32}
           drawDistance={320}
-          extraData={`${targetRound?.id ?? ''}|${filtering ? 1 : 0}`}
-          renderItem={({ item: line }) => line.event ? <TraceRow event={line.event} text={text} onReveal={reveal} /> : (
-            <RoundHeader round={line.round} text={text} open={line.open} locked={filtering} selected={line.round.id === targetRound?.id}
-              onToggle={() => setToggled((prev) => { const next = new Set(prev); if (!next.delete(line.round.id)) next.add(line.round.id); return next })} />
+          extraData={`${targetRound?.id ?? ''}|${filtering ? 1 : 0}|${turning ?? ''}`}
+          renderItem={({ item: line }) => line.event ? <TraceRow event={line.event} text={text} arriving={line.round.id === turning} onReveal={reveal} /> : (
+            <RoundHeader round={line.round} text={text} open={line.open} locked={filtering} selected={line.round.id === targetRound?.id} turning={line.round.id === turning}
+              onToggle={() => {
+                setTurning(line.round.id)
+                setToggled((prev) => { const next = new Set(prev); if (!next.delete(line.round.id)) next.add(line.round.id); return next })
+              }} />
           )}
         />
       ) : <EmptyState size="sm" className="rp-trace-empty" title={all.length ? text.noMatches : text.empty} />}
@@ -123,13 +132,13 @@ function VisibleTrace({ owner }: { owner: WorkspaceOwner }) {
   )
 }
 
-function RoundHeader({ round, text, open, locked, selected, onToggle }: { round: TraceRound; text: TraceText; open: boolean; locked: boolean; selected: boolean; onToggle: () => void }) {
+function RoundHeader({ round, text, open, locked, selected, turning, onToggle }: { round: TraceRound; text: TraceText; open: boolean; locked: boolean; selected: boolean; turning: boolean; onToggle: () => void }) {
   const stats = traceRoundStats(round)
   const label = round.number ? text.round(round.number) : text.first
   const meta = [stats.steps ? text.steps(stats.steps) : '', stats.ms !== null && stats.ms > 0 ? operationDuration(stats.ms) : ''].filter(Boolean).join(' · ')
   return (
-    <button type="button" className="rp-trace-round" data-testid="trace-round" data-round={round.number} data-selected={selected || undefined} data-failed={stats.failed > 0 || undefined} aria-expanded={open} disabled={locked} title={stats.question || label} onClick={onToggle}>
-      {open ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
+    <button type="button" className="rp-trace-round" data-testid="trace-round" data-round={round.number} data-selected={selected || undefined} data-failed={stats.failed > 0 || undefined} data-turning={turning || undefined} aria-expanded={open} disabled={locked} title={stats.question || label} onClick={onToggle}>
+      <ChevronRight className="rp-trace-chevron" size={12} aria-hidden="true" />
       <span className="rp-trace-round-no">{label}</span>
       <span className="rp-trace-round-q">{stats.question || (round.number ? text.attachment : '')}</span>
       {stats.failed ? <span className="rp-trace-round-fail"><AlertCircle size={12} aria-hidden="true" />{text.failedCount(stats.failed)}</span> : null}
@@ -163,7 +172,7 @@ function TraceOverview({ rounds, target, text, choose }: { rounds: TraceRound[];
   )
 }
 
-function TraceRow({ event, text, onReveal }: { event: TraceEvent; text: TraceText; onReveal: (event: TraceEvent) => void }) {
+function TraceRow({ event, text, arriving, onReveal }: { event: TraceEvent; text: TraceText; arriving: boolean; onReveal: (event: TraceEvent) => void }) {
   const tt = useSessionText()
   const status = useOperationStatus(event.call)
   const state = event.call ? stepState(event.call) : undefined
@@ -172,7 +181,7 @@ function TraceRow({ event, text, onReveal }: { event: TraceEvent; text: TraceTex
   const Icon = event.failed ? AlertCircle : state === 'running' ? Loader : KIND_ICON[event.kind]
   const notable = event.failed || state === 'running' || state === 'denied' || event.call?.cancelled ? status : undefined
   return (
-    <Button size="sm" variant="ghost" block flush justify="start" className="rp-trace-row" data-testid="trace-event" data-kind={event.kind} data-depth={event.depth || undefined} data-failed={event.failed || undefined} data-state={state} title={title} onPress={() => onReveal(event)}>
+    <Button size="sm" variant="ghost" block flush justify="start" className="rp-trace-row" data-testid="trace-event" data-kind={event.kind} data-depth={event.depth || undefined} data-failed={event.failed || undefined} data-state={state} data-arrive={arriving || undefined} title={title} onPress={() => onReveal(event)}>
       <span className="rp-trace-row-inner">
         <Icon className="rp-trace-icon" size={14} aria-label={text.row[event.kind]} />
         <span className="rp-trace-line">{event.kind === 'thinking' ? text.thinking : tool ? <>{tool.label}{tool.meta ? <span className="rp-trace-meta"> {tool.meta}</span> : null}</> : title}</span>

@@ -332,29 +332,19 @@
   .ui-collapsible__panel {
     min-width: 0;
   }
+  /* 开合时高度（Base UI 量好的 --collapsible-panel-height）与内容透明度同步线性变化，进出对称；Base UI 等过渡结束才隐藏 */
   .ui-collapsible__panel[data-animated] {
     height: var(--collapsible-panel-height);
-    overflow: clip;
-    overflow-clip-margin: var(--s-4);
-    transition: height var(--dur-base) var(--ease);
+    overflow: hidden;
+    transition: height var(--dur-2) var(--ease-linear);
   }
   .ui-collapsible__panel[data-animated] > * {
-    transition:
-      opacity var(--dur-2) var(--ease-linear) var(--dur-lag),
-      translate var(--dur-2) var(--ease-linear) var(--dur-lag);
+    transition: opacity var(--dur-2) var(--ease-linear);
   }
   .ui-collapsible__panel[data-animated]:is([data-starting-style], [data-ending-style]) {
     height: 0;
   }
-  .ui-collapsible__panel[data-animated]:is([data-closed], [data-ending-style]) > * {
-    opacity: 0;
-    translate: 0 calc(-1 * var(--s-4));
-    transition:
-      opacity var(--dur-1) var(--ease-linear),
-      translate var(--dur-1) var(--ease-linear);
-  }
-  /* 打开时只淡入：起始位移会让 Base UI 量到的内容高度偏小，结尾跳一下 */
-  .ui-collapsible__panel[data-animated][data-starting-style] > * {
+  .ui-collapsible__panel[data-animated]:is([data-starting-style], [data-ending-style], [data-closed]) > * {
     opacity: 0;
   }
   @media (hover: hover) {

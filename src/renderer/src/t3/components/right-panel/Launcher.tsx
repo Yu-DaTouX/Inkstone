@@ -211,7 +211,7 @@ export function Launcher(props: LauncherProps) {
             {moreActions.length ? (
               <Collapsible isExpanded={moreOpen} onExpandedChange={setMoreOpen} className="t3-launcher__more">
                 <CollapsibleHeader data-testid="launcher-more">{props.moreLabel}</CollapsibleHeader>
-                <CollapsiblePanel>
+                <CollapsiblePanel animated>
                   <div className="t3-launcher__list">
                     {moreActions.map((action) => (
                       <LauncherActionRow

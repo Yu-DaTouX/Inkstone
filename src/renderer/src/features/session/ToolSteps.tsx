@@ -25,7 +25,7 @@ import { toolExpansion } from './tool-expansion'
 import { useRunNow } from './run-clock'
 import { formatDuration } from '../../../../shared/duration'
 import { Icon, type SessionIconName } from './Icon'
-import { AnimatedHeight, Badge, Button, Collapsible, CollapsibleHeader, CollapsiblePanel, CompletionSweep, DiffStat, Expand, IconButton, ShimmerText } from '../../ui'
+import { Badge, Button, Collapsible, CollapsibleHeader, CollapsiblePanel, CompletionSweep, DiffStat, Expand, IconButton, ShimmerText } from '../../ui'
 import { SearchStepView, WebGroupView } from './web-search/SearchStep'
 import { searchStepsOf } from './web-search/model'
 
@@ -263,16 +263,16 @@ function StepNode({ node, depth, glowId, blocked = false, repeat = 1, asking = f
       {asking ? <AskPill kind="approval" /> : call.approval ? <ApprovalReceipt approval={call.approval} /> : null}
       {running && !blocked && !open && call.output ? <div className="v3-step-live-output" data-testid="v3-step-live-output">{lastOutputLine(call.output)}</div> : null}
       <CollapsiblePanel animated className="v3-step-panel">{open ? <StepDetail call={call} /> : null}</CollapsiblePanel>
-      <Expand open={open || running} aria-hidden={!open && !running || undefined}>
+      <Expand open={open || running} glide={stored === undefined} aria-hidden={!open && !running || undefined}>
       {nested.shown.length ? (
-        <AnimatedHeight><div className="v3-step-nest" role="group" aria-label={t('tool2.nestLabel', { n: children.length })}>
+        <div className="ui-flow-root"><div className="v3-step-nest" role="group" aria-label={t('tool2.nestLabel', { n: children.length })}>
           {open && children.length > NEST_VISIBLE ? (
             <Button variant="ghost" size="sm" className="v3-step-earlier" aria-expanded={nestAll === true} onPress={() => setNestAll(nestAll !== true)} data-testid="v3-step-earlier">
               {nestAll === true ? tt('outputLess') : t('tool2.nestEarlier', { n: nested.earlier })}
             </Button>
           ) : null}
           {nested.shown.map((child) => <MemoStepNode key={child.call.id} node={child} glowId={glowId} depth={depth + 1} />)}
-        </div></AnimatedHeight>
+        </div></div>
       ) : null}
       </Expand>
     </>
@@ -508,14 +508,14 @@ function StepOutput({ text, error = false, tail = false, lang = null }: { text: 
         </Button>
       ) : null}
       {preview.hidden > 0 && !expanded && tail ? <div className="v3-step-note" data-testid="v3-step-output-earlier">{tt('outputEarlier', { n: preview.hidden })}</div> : null}
-      <AnimatedHeight><pre ref={preRef} className="v3-step-pre out" data-testid="v3-step-output" data-error={error || undefined} role="group">
+      <div className="ui-flow-root"><pre ref={preRef} className="v3-step-pre out" data-testid="v3-step-output" data-error={error || undefined} role="group">
         {leadShown ? (
           <>
             <span className="v3-step-out-lead">{cut < 0 ? shown : shown.slice(0, cut)}</span>
             {cut < 0 ? null : shown.slice(cut)}
           </>
         ) : lang ? <HighlightedCode code={shown} lang={lang} /> : shown}
-      </pre></AnimatedHeight>
+      </pre></div>
     </>
   )
 }

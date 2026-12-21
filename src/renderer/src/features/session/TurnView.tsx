@@ -25,7 +25,7 @@ import { UserText } from './UserText'
 import { MessageFiles } from './MessageFiles'
 import { splitFileReferences } from '../composer/file-refs'
 import { Icon } from './Icon'
-import { AnimatedHeight, Badge, IconButton, Notice } from '../../ui'
+import { Badge, IconButton, Notice } from '../../ui'
 import { motionAllowed, useArrival } from '../../ui/motion-hooks'
 import { imageRefLabel, imageRefPrefix, referencedImageNumbers, stripImageLegend, usedImageRefPrefix } from '../composer/image-refs'
 import { formatDuration } from '../../../../shared/duration'
@@ -478,9 +478,9 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
             />
           ) : null}
           {streaming && !turn.response && !commentary.length && !turn.tools.length && !turn.thinking ? <span className="v3-caret" aria-hidden>▍</span> : null}
-          <AnimatedHeight className="v3-result-shell">
+          <div className="v3-result-shell ui-flow-root">
             {runEnded ? <TurnResult turn={runTurn} changes={changes} cwd={changeCwd} readOnly={readOnly} rewindOwner={rewindOwner} text={replyText(sourceTurn)} sourceCwd={sourceTurn.response?.sourceCwd} arrive={arrived} /> : null}
-          </AnimatedHeight>
+          </div>
           {decision && split?.reply && answer !== undefined ? <DecisionBlock arrive={arrived} question={decision.question} sourceCwd={split.reply.response?.sourceCwd} sessionId={sessionId} messageId={split.reply.response?.id ?? split.reply.id} answer={answer} outcome={outcome} readOnly={readOnly} /> : null}
           {streaming ? null : errorCard}
           {tail && !streaming && !readOnly && !turn.error ? <QuotaResumeNotice sessionId={sessionId} /> : null}

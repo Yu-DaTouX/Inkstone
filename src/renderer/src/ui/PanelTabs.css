@@ -27,9 +27,6 @@
     translate: var(--ink-x) -50%;
     pointer-events: none;
   }
-  .ui-ptabs[data-ink='settled'] > .ui-ptabs__ink {
-    transition: translate var(--dur-2) var(--ease-linear);
-  }
 
   .ui-ptab {
     position: relative;
@@ -181,10 +178,10 @@
     background: var(--scrim);
   }
   .ui-sheet-overlay:not(.ui-sheet-overlay--retained)[data-open] {
-    animation: ui-fade-in var(--dur-sheet) var(--ease);
+    animation: ui-fade-in var(--panel-dur, var(--dur-3)) var(--ease-linear);
   }
   .ui-sheet-overlay:not(.ui-sheet-overlay--retained)[data-ending-style] {
-    animation: ui-fade-out var(--dur-sheet) var(--ease);
+    animation: ui-fade-out var(--panel-dur, var(--dur-3)) var(--ease-linear);
   }
   .ui-sheet {
     position: fixed;
@@ -201,10 +198,10 @@
     outline: none;
   }
   .ui-sheet:not(.ui-sheet--retained)[data-open] {
-    animation: ui-sheet-in var(--dur-sheet) var(--ease);
+    animation: ui-sheet-in var(--panel-dur, var(--dur-3)) var(--ease-linear);
   }
   .ui-sheet:not(.ui-sheet--retained)[data-ending-style] {
-    animation: ui-sheet-out var(--dur-sheet) var(--ease);
+    animation: ui-sheet-out var(--panel-dur, var(--dur-3)) var(--ease-linear);
   }
   .ui-sheet__dialog {
     display: flex;
@@ -221,22 +218,22 @@
     display: flex;
   }
   .ui-sheet-overlay--retained {
-    --ui-sheet-ms: var(--dur-sheet);
+    --ui-sheet-ms: var(--panel-dur, var(--dur-3));
     visibility: hidden;
     opacity: 0;
     pointer-events: none;
-    transition: opacity var(--ui-sheet-ms) var(--ease), visibility 0s linear var(--ui-sheet-ms);
+    transition: opacity var(--ui-sheet-ms) var(--ease-linear), visibility 0s linear var(--ui-sheet-ms);
   }
   .ui-sheet-overlay--retained[data-open] {
     visibility: visible;
     opacity: 1;
     pointer-events: auto;
-    transition: opacity var(--ui-sheet-ms) var(--ease);
+    transition: opacity var(--ui-sheet-ms) var(--ease-linear);
   }
   .ui-sheet--retained {
     position: absolute;
     transform: translateX(100%);
-    transition: transform var(--ui-sheet-ms) var(--ease);
+    transition: transform var(--ui-sheet-ms) var(--ease-linear);
   }
   .ui-sheet-overlay--retained[data-open] .ui-sheet--retained {
     transform: none;

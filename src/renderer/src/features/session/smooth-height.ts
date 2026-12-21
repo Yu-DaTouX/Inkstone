@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
+import { motionMs } from '../../ui/motion-hooks'
 
-const HEIGHT_MS = 160
 const MIN_STEP_PX = 6
 
 function motionReduced(): boolean {
@@ -35,8 +35,8 @@ export function useSmoothHeight(el: HTMLElement | null, key?: string): void {
       el.style.overflow = 'clip'
       target = to
       const running = el.animate([{ height: `${from}px` }, { height: `${to}px` }], {
-        duration: HEIGHT_MS,
-        easing: 'ease-out'
+        duration: motionMs('2'),
+        easing: 'linear'
       })
       animation = running
       const done = (): void => {

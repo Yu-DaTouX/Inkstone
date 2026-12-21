@@ -37,15 +37,11 @@ export {
 } from './Collapsible'
 export { MiddleTruncate, type MiddleTruncateProps } from './MiddleTruncate'
 export {
-  AnimatedHeight,
-  AnimatedWidth,
   CondensingHeader,
   Expand,
   MorphIcon,
   MotionList,
   useCondensingHeader,
-  type AnimatedHeightProps,
-  type AnimatedWidthProps,
   type CondensingHeaderOptions,
   type CondensingHeaderProps,
   type CondensingHeaderState,

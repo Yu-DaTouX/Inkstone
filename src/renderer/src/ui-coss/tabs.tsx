@@ -1,10 +1,11 @@
 // 源自 coss ui（https://github.com/cosscom/ui，提交 30e2d2bc，MIT 许可，Copyright (c) 2025 coss.com and Origin UI）。
-// 砚的改动：去掉手形光标；导入路径改为本地；指示条滑动改用砚的时长与缓动令牌；下划线指示条用前景色（和砚原来的墨线一致）并改圆头。
+// 砚的改动：去掉手形光标；导入路径改为本地；指示条尺寸一次到位，滑动只用 transform（indicator-flip）；下划线指示条用前景色（和砚原来的墨线一致）并改圆头。
 // 另加 ui/Tabs 用的紧凑尺寸类名（须写在本目录，Tailwind 才会扫到）。
 
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
 import * as React from "react";
 import { cn } from "./cn";
+import { createIndicatorFlip } from "./indicator-flip";
 import {
   type SegmentedControlSize,
   segmentedControlIndicatorSurfaceClassName,
@@ -61,9 +62,9 @@ export function TabsList({
       <TabsListContext.Provider value={size}>
         {children}
       </TabsListContext.Provider>
-      <TabsPrimitive.Indicator
+      <TabsIndicator
         className={cn(
-          "absolute bottom-0 left-0 h-(--active-tab-height) w-(--active-tab-width) translate-x-(--active-tab-left) -translate-y-(--active-tab-bottom) transition-[width,translate] duration-(--dur-2) ease-linear motion-reduce:transition-none",
+          "absolute bottom-0 left-0 h-(--active-tab-height) w-(--active-tab-width) translate-x-(--active-tab-left) -translate-y-(--active-tab-bottom)",
           variant === "underline"
             ? "z-10 rounded-full bg-foreground data-[orientation=horizontal]:h-0.5 data-[orientation=vertical]:w-0.5 data-[orientation=vertical]:-translate-x-px data-[orientation=horizontal]:translate-y-px"
             : cn("-z-1", segmentedControlIndicatorSurfaceClassName),
@@ -72,6 +73,24 @@ export function TabsList({
       />
     </TabsPrimitive.List>
   );
+}
+
+// Base UI 直接改指示条的 style（几何变量），在那之后、绘制之前补位移动画
+function TabsIndicator(
+  props: TabsPrimitive.Indicator.Props,
+): React.ReactElement {
+  const attach = React.useCallback((el: HTMLSpanElement | null) => {
+    if (!el) return undefined;
+    const flip = createIndicatorFlip();
+    flip.place(el);
+    const observer = new MutationObserver(() => flip.update(el));
+    observer.observe(el, { attributeFilter: ["style", "hidden"], attributes: true });
+    return () => {
+      observer.disconnect();
+      flip.dispose();
+    };
+  }, []);
+  return <TabsPrimitive.Indicator ref={attach} {...props} />;
 }
 
 export function TabsTab({

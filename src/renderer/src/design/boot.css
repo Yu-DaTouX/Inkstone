@@ -34,7 +34,7 @@
   stroke: var(--fg, light-dark(#1f1e1c, #f5f5f5));
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  animation: v3-boot-draw var(--boot-ms) var(--ease, cubic-bezier(.165, .84, .44, 1)) forwards;
+  animation: v3-boot-draw var(--boot-ms) linear forwards;
 }
 
 .boot-prompt,
@@ -44,18 +44,18 @@
 }
 
 .boot-prompt {
-  animation: v3-boot-show var(--dur-snap, 120ms) var(--ease, cubic-bezier(.165, .84, .44, 1)) calc(var(--boot-ms) * .75) forwards;
+  animation: v3-boot-show var(--dur-snap, 120ms) linear calc(var(--boot-ms) * .75) forwards;
 }
 
 .boot-cursor {
   animation:
-    v3-boot-show var(--dur-snap, 120ms) var(--ease, cubic-bezier(.165, .84, .44, 1)) var(--boot-ms) forwards,
-    v3-boot-breathe calc(var(--dur-breathe, 2.4s) / 2) var(--ease, cubic-bezier(.165, .84, .44, 1)) calc(var(--boot-ms) + var(--dur-snap, 120ms)) infinite;
+    v3-boot-show var(--dur-snap, 120ms) linear var(--boot-ms) forwards,
+    v3-boot-breathe calc(var(--dur-breathe, 2.4s) / 2) linear calc(var(--boot-ms) + var(--dur-snap, 120ms)) infinite;
 }
 
 .boot.out {
   pointer-events: none;
-  animation: v3-boot-out 240ms var(--ease, cubic-bezier(.165, .84, .44, 1)) forwards;
+  animation: v3-boot-out 240ms linear forwards;
 }
 
 @keyframes v3-boot-draw {

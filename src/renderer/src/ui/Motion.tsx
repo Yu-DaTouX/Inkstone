@@ -16,7 +16,6 @@ import { cx } from './cx'
 import { createListMotion, type ListMotion } from './list-motion'
 import { motionAllowed, motionMs, usePresence } from './motion-hooks'
 import { compensatedScrollTop, condenseStep } from './motion-model'
-import { cancelClockFrame, requestClockFrame } from '../lib/frame-clock'
 import './Motion.css'
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
@@ -25,113 +24,21 @@ function assignRef<T>(ref: Ref<T> | undefined, value: T | null): void {
   else (ref as { current: T | null }).current = value
 }
 
-export interface AnimatedHeightProps extends HTMLAttributes<HTMLDivElement> {
-  holdHeight?: boolean
-  children: ReactNode
-}
-
-export function AnimatedHeight({ holdHeight = false, className, style, children, ...rest }: AnimatedHeightProps): ReactElement {
-  const content = useRef<HTMLDivElement>(null)
-  const [box, setBox] = useState<{ height: number | null; clipping: boolean }>({ height: null, clipping: false })
-
-  useEffect(() => {
-    if (!box.clipping) return
-    const timer = window.setTimeout(() => setBox((current) => (current.clipping ? { ...current, clipping: false } : current)), motionMs('base') + 50)
-    return () => window.clearTimeout(timer)
-  }, [box.height, box.clipping])
-
-  useLayoutEffect(() => {
-    if (holdHeight) return
-    const element = content.current
-    if (!element) return
-    let first = 0
-    let second = 0
-    const measure = (): void => {
-      // 取排版里的实际小数高度，不向上取整：首测写进去的高度必须等于自然高度，否则虚拟列表重挂这一行时会先多后少地变高，
-      // 触发滚动补偿，滚动又让列表卸下、停下后再挂上，在底部形成每两百毫秒一次的上下抖动。内容溢出时才用 scrollHeight。
-      const exact = parseFloat(getComputedStyle(element).height) || 0
-      const next = element.scrollHeight > exact + 1 ? element.scrollHeight : exact
-      setBox((current) => (current.height !== null && Math.abs(current.height - next) < 0.01 ? current : { height: next, clipping: current.height !== null && motionAllowed() }))
-    }
-    const measureAfterPaint = (): void => {
-      cancelClockFrame(first)
-      cancelClockFrame(second)
-      measure()
-      first = requestClockFrame(() => {
-        measure()
-        second = requestClockFrame(measure)
-      })
-    }
-    // The initial ResizeObserver delivery measures after layout. A synchronous
-    // read on every row mount forces layout of the whole transcript first.
-    const observer = new ResizeObserver(measureAfterPaint)
-    observer.observe(element)
-    return () => {
-      observer.disconnect()
-      cancelClockFrame(first)
-      cancelClockFrame(second)
-    }
-  }, [holdHeight])
-
-  return (
-    <div
-      {...rest}
-      className={cx('ui-height', className)}
-      data-clipping={holdHeight || box.clipping ? '' : undefined}
-      style={box.height === null ? style : { ...style, height: box.height }}
-      onTransitionEnd={(event) => {
-        rest.onTransitionEnd?.(event)
-        if (event.target !== event.currentTarget || event.propertyName !== 'height') return
-        setBox((current) => (current.clipping ? { ...current, clipping: false } : current))
-      }}
-    >
-      <div ref={content} className="ui-height__content" style={holdHeight ? { height: '100%' } : undefined}>
-        {children}
-      </div>
-    </div>
-  )
-}
-
-export interface AnimatedWidthProps extends HTMLAttributes<HTMLSpanElement> {
-  children: ReactNode
-}
-
-export function AnimatedWidth({ className, style, children, ...rest }: AnimatedWidthProps): ReactElement {
-  const content = useRef<HTMLSpanElement>(null)
-  const [width, setWidth] = useState<number | null>(null)
-  useLayoutEffect(() => {
-    const element = content.current
-    if (!element) return
-    const observer = new ResizeObserver((entries) => {
-      const next = Math.ceil(entries[entries.length - 1]?.contentRect.width ?? 0)
-      if (next > 0) setWidth(next)
-    })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-  return (
-    <span {...rest} className={cx('ui-width', className)} style={width === null ? style : { ...style, width }}>
-      <span ref={content} className="ui-width__content">
-        {children}
-      </span>
-    </span>
-  )
-}
-
 export interface ExpandProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
   open: boolean
   children?: ReactNode
   keepMounted?: boolean
-  exit?: 'base' | 'sheet'
+  // 开合由运行状态驱动（不是用户点的）时为 true，高度与透明度按 dur-3 线性滑过；用户点击的开合用 dur-2，两者都进出对称
+  glide?: boolean
 }
 
-export const Expand = forwardRef<HTMLDivElement, ExpandProps>(function Expand({ open, keepMounted = false, exit = 'base', className, children, ...rest }, ref) {
-  const presence = usePresence(open, { exit })
+export const Expand = forwardRef<HTMLDivElement, ExpandProps>(function Expand({ open, keepMounted = false, glide = false, className, children, ...rest }, ref) {
+  const presence = usePresence(open, { exit: glide ? '3' : '2' })
   const kept = useRef<ReactNode>(children)
   if (open) kept.current = children
   const content = open ? children : presence.present || keepMounted ? kept.current : null
   return (
-    <div {...rest} ref={ref} className={cx('ui-expand', className)} data-open={open ? '' : undefined} inert={!open}>
+    <div {...rest} ref={ref} className={cx('ui-expand', className)} data-open={open ? '' : undefined} data-glide={glide ? '' : undefined} inert={!open}>
       <div className="ui-expand__clip">{content}</div>
     </div>
   )
@@ -259,7 +166,7 @@ export function MorphIcon({ icon, iconKey, className }: MorphIconProps): ReactEl
     const timer = window.setTimeout(() => {
       setLeaving(null)
       setArriving(false)
-    }, motionMs('base'))
+    }, motionMs('2'))
     return () => window.clearTimeout(timer)
   }, [arriving, leaving])
   return (

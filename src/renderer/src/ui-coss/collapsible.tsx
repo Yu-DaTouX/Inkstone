@@ -1,5 +1,5 @@
 // 源自 coss ui（https://github.com/cosscom/ui，提交 30e2d2bc，MIT 许可，Copyright (c) 2025 coss.com and Origin UI）。
-// 砚的改动：导入路径改为本地；展开动画用设计令牌的时长与缓动。
+// 砚的改动：导入路径改为本地；面板不做高度过渡（设计规范：折叠高度一次到位）。
 
 import { Collapsible as CollapsiblePrimitive } from "@base-ui/react/collapsible";
 import type React from "react";
@@ -31,7 +31,7 @@ export function CollapsiblePanel({
   return (
     <CollapsiblePrimitive.Panel
       className={cn(
-        "h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-(--dur-base) ease-(--ease) data-ending-style:h-0 data-starting-style:h-0",
+        "overflow-hidden",
         className,
       )}
       data-slot="collapsible-panel"

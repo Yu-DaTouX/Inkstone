@@ -2,8 +2,6 @@ import { useState, type CSSProperties, type ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { matrixParameters } from './story-matrix'
 import {
-  AnimatedHeight,
-  AnimatedWidth,
   AsciiRule,
   AsciiSpark,
   Badge,
@@ -227,9 +225,9 @@ export const Motion: Story = {
 }
 
 export const MotionPrimitives: Story = {
-  name: '动效基元 · 高度 / 宽度 / 展开 / 收缩头部 / 图标形变 / 列表进出',
+  name: '动效基元 · 展开 / 收缩头部 / 图标形变 / 列表进出',
   parameters: matrixParameters(
-    ['AnimatedHeight', 'AnimatedWidth', 'Expand', 'CondensingHeader', 'MorphIcon', 'MotionList'],
+    ['Expand', 'CondensingHeader', 'MorphIcon', 'MotionList'],
     ['default', 'open', 'theme-light', 'theme-dark']
   ),
   render: () => <MotionPrimitivesDemo />
@@ -238,8 +236,6 @@ export const MotionPrimitives: Story = {
 const MOTION_ROWS = ['重构侧栏', '右栏分区折叠', '过程块展开', '改动卡抵达', '设置弹窗入场', '命令面板下落']
 
 function MotionPrimitivesDemo() {
-  const [lines, setLines] = useState(2)
-  const [wide, setWide] = useState(false)
   const [open, setOpen] = useState(true)
   const [morph, setMorph] = useState(false)
   const [rows, setRows] = useState(MOTION_ROWS.slice(0, 4))
@@ -247,31 +243,12 @@ function MotionPrimitivesDemo() {
   const shuffle = () => setRows((prev) => (prev.length > 3 ? [...prev.slice(1), prev[0]].slice(0, prev.length - 1) : MOTION_ROWS.slice(0, prev.length + 2)))
   return (
     <ThemePair>
-      <Section title="AnimatedHeight · 内容增减时高度过渡">
-        <div style={metaRowStyle}>
-          <Button size="sm" variant="secondary" onPress={() => setLines((n) => (n >= 5 ? 1 : n + 1))}>
-            {`行数 ${lines}`}
-          </Button>
-        </div>
-        <AnimatedHeight>
-          <div style={{ display: 'grid', gap: 'var(--s-4)', padding: 'var(--s-8)', borderRadius: 'var(--r-md)', boxShadow: 'var(--ring-line)' }}>
-            {Array.from({ length: lines }, (_, index) => (
-              <span key={index} style={{ color: 'var(--fg2)' }}>{`第 ${index + 1} 行 · 只动高度，不挤压文字`}</span>
-            ))}
-          </div>
-        </AnimatedHeight>
-      </Section>
-      <Section title="AnimatedWidth · 文字按钮换词时宽度过渡">
-        <Button size="sm" variant="secondary" onPress={() => setWide((value) => !value)}>
-          <AnimatedWidth>{wide ? '发布分支到远端' : '推送'}</AnimatedWidth>
-        </Button>
-      </Section>
-      <Section title="Expand · grid 0fr↔1fr 展开收起，内容延后淡入">
+      <Section title="Expand · 高度一次到位，内容淡入">
         <Button size="sm" variant="secondary" onPress={() => setOpen((value) => !value)}>
           {open ? '收起' : '展开'}
         </Button>
         <Expand open={open}>
-          <p style={{ margin: 0, padding: 'var(--s-8) 0', color: 'var(--fg2)' }}>右栏分区、侧栏分段和休眠列表共用这一种展开：先让行高过渡，再让内容淡入；收起时内容先淡出，行高随后归零。</p>
+          <p style={{ margin: 0, padding: 'var(--s-8) 0', color: 'var(--fg2)' }}>用户点开时高度一次到位、内容淡入；收起一次到位。运行状态驱动的开合传 glide，高度线性滑过去。</p>
         </Expand>
       </Section>
       <Section title="CondensingHeader · 滚动收缩头部（滞回 + scrollTop 补偿）">

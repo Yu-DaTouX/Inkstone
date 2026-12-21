@@ -74,9 +74,24 @@ export default async function run({ cdp, box, check, report, sleep, newSession, 
   const hasty = shrinks.filter(({ i }) => steadyFor(i) < 1000)
   report.liveShrinks = shrinks.map(({ f, i }) => ({ t: f.t, by: fr[i - 1].procH - f.procH, steadyMs: steadyFor(i) }))
   check('直播期过程区不来回抖：高度稳定 1 秒以上才收回留白', hasty.length === 0, report.liveShrinks.slice(0, 5))
-  const endAt = fr.findIndex((f, i) => i && fr[i - 1].live === true && f.live === false)
+  // 回合真正结束以状态订阅记到的最后一个 done 为准（中途过程区 live 翻转、换段不算）；取其前 200ms 到后 1.2s 的逐帧样本
+  const doneMark = data.marks.filter((m) => m.kind === 'done').at(-1)
+  const endAt = doneMark ? fr.findIndex((f) => f.t >= doneMark.t - 200) : -1
+  const endFrames = endAt < 0 ? [] : fr.slice(Math.max(1, endAt)).filter((f) => f.t <= doneMark.t + 1200)
+  const pairs = endFrames.map((f) => ({ f, p: fr[fr.indexOf(f) - 1] })).filter(({ f, p }) => p && f.seg !== null && p.seg !== null)
+  const steady = pairs.filter(({ f, p }) => f.st === p.st)
   let maxStep = 0
-  for (let i = Math.max(1, endAt); i < Math.min(fr.length, endAt + 60); i += 1) if (fr[i].seg !== null && fr[i - 1].seg !== null && fr[i].st === fr[i - 1].st) maxStep = Math.max(maxStep, Math.abs(fr[i].seg - fr[i - 1].seg))
+  for (const { f, p } of steady) maxStep = Math.max(maxStep, Math.abs(f.seg - p.seg))
+  // 答复首段相对消息流顶部的位置就是屏上位置：贴底跟随带来的滚动也计入（用户看到的就是它）
+  const screen = pairs.map(({ f, p }) => ({ t: f.t, d: f.seg - p.seg, st: f.st - p.st, sh: f.sh - p.sh }))
+  const screenMaxStep = Math.max(0, ...screen.map((x) => Math.abs(x.d)))
   report.collapseMaxStepPx = maxStep
-  check('回合结束过程区收起时答复首段逐帧位移不超过 12px', endAt < 0 || maxStep <= 12, { maxStep })
+  report.collapseScreenMaxStepPx = screenMaxStep
+  report.collapseSamples = { all: pairs.length, steadyScroll: steady.length, doneMark: doneMark?.t ?? null, liveEnd: fr.findLast((f, i) => i && fr[i - 1].live === true && f.live === false)?.t ?? null }
+  console.log('DONE-WINDOW ' + screen.filter((x) => x.d || x.st || x.sh).map((x) => x.t + 'ms seg' + x.d + ' st' + x.st + ' sh' + x.sh).join(' | '))
+  check('捕获到真实的回合结束（状态订阅记到 done）', !!doneMark && endAt >= 0, report.collapseSamples)
+  check('回合结束前后有足够的答复首段有效样本（≥ 20 帧）', pairs.length >= 20, report.collapseSamples)
+  check('回合结束过程区收起时答复首段逐帧位移不超过 12px（滚动不变的帧）', pairs.length >= 20 && steady.length > 0 && maxStep <= 12, { maxStep, samples: report.collapseSamples })
+  report.collapseScreenTop = screen.filter((x) => Math.abs(x.d) > 12).slice(0, 8)
+  check('回合结束时答复首段屏上位移（含贴底跟随的滚动）不超过 12px', pairs.length >= 20 && screenMaxStep <= 12, { screenMaxStep, big: report.collapseScreenTop })
 }

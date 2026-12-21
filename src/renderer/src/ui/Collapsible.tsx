@@ -1,13 +1,14 @@
-import { createContext, forwardRef, useContext, useEffect, useImperativeHandle, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react'
+import { createContext, forwardRef, useContext, useImperativeHandle, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react'
 import { CollapsiblePrimitive } from '../ui-coss/collapsible'
 import { ChevronRight } from './icons'
 import { cx } from './cx'
 import { CHEVRON_ICON_SIZE } from './sizes'
-import { motionAllowed, motionMs } from './motion-hooks'
 import { revealCollapsedHeader } from './disclosure-scroll'
+import { usePresence } from './motion-hooks'
 
 // 折叠面板：底层是 coss / Base UI Collapsible，对外仍是原来的 isExpanded / onExpandedChange 接口。
-const ExpandedContext = createContext(true)
+
+const ExpandedContext = createContext(false)
 
 export interface CollapsibleProps {
   isExpanded?: boolean
@@ -62,32 +63,22 @@ export const CollapsiblePanel = forwardRef<HTMLDivElement, CollapsiblePanelProps
   { className, animated, children, role = 'group', ...props },
   ref
 ) {
+  // 调用方常在收起时把内容换成 null；收起过渡期间留住上一份内容，高度才从展开的样子收回去
   const expanded = useContext(ExpandedContext)
+  const presence = usePresence(expanded, { animate: !!animated, exit: '2' })
   const kept = useRef<ReactNode>(children)
-  const [closing, setClosing] = useState(false)
-  const [seen, setSeen] = useState(expanded)
-  if (seen !== expanded) {
-    setSeen(expanded)
-    setClosing(!expanded && !!animated && motionAllowed())
-  }
   if (expanded) kept.current = children
-  useEffect(() => {
-    if (!closing) return
-    const timer = window.setTimeout(() => setClosing(false), motionMs('base') + 50)
-    return () => window.clearTimeout(timer)
-  }, [closing])
-  const shown = animated && !expanded && closing && children == null ? kept.current : children
+  const content = !expanded && presence.closing ? kept.current : children
   return (
     <CollapsiblePrimitive.Panel
       {...props}
       ref={ref}
       role={role}
       hiddenUntilFound
-      inert={closing && !expanded ? true : undefined}
       data-animated={animated ? 'true' : undefined}
       className={cx('ui-collapsible__panel', className)}
     >
-      {shown}
+      {content}
     </CollapsiblePrimitive.Panel>
   )
 })

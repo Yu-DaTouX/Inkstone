@@ -76,9 +76,10 @@
     grid-template-rows: minmax(0, 0fr);
     opacity: 0;
     visibility: hidden;
-    transition: grid-template-rows var(--dur-sheet) var(--ease-snap), opacity var(--dur-2) var(--ease-linear), visibility var(--dur-3) var(--ease-linear);
+    transition: grid-template-rows var(--dur-2) var(--ease-linear), opacity var(--dur-2) var(--ease-linear), visibility 0s linear var(--dur-2);
   }
-  .ui-source-reveal[data-open='true'] { grid-template-rows: minmax(0, 1fr); opacity: 1; visibility: visible; }
+  /* 折叠规则：行高与透明度同步线性变化，进出对称；收起播完再隐藏 */
+  .ui-source-reveal[data-open='true'] { grid-template-rows: minmax(0, 1fr); opacity: 1; visibility: visible; transition: grid-template-rows var(--dur-2) var(--ease-linear), opacity var(--dur-2) var(--ease-linear), visibility 0s linear; }
   .ui-source-reveal__inner { min-height: 0; overflow: clip; padding-inline: var(--s-4); margin-inline: calc(-1 * var(--s-4)); }
   .ui-source-reveal[data-open='true'] .ui-source-card {
     animation: ui-source-arrive var(--dur-3) var(--ease-linear) both;

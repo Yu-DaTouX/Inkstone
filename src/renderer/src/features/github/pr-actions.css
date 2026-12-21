@@ -291,35 +291,17 @@
     grid-template-rows: 1fr;
   }
 
-  .gh-prd__fold:not(.gh-prd__fold--condensed)[data-open='1'],
-  .gh-prd__fold--condensed:not([data-open]) {
-    transition: grid-template-rows var(--dur-base) var(--ease);
-  }
-
+  /* 折叠规则：行高一次到位，展开的一侧内容短淡入，收起的一侧直接消失 */
   .gh-prd__fold-inner {
     min-height: 0;
     min-width: 0;
     overflow: hidden;
     opacity: 0;
-    transition:
-      opacity var(--dur-fold-out) var(--ease),
-      transform var(--dur-fold-out) var(--ease);
-  }
-
-  .gh-prd__fold:not(.gh-prd__fold--condensed) > .gh-prd__fold-inner {
-    transform: translateY(-4px);
-  }
-
-  .gh-prd__fold--condensed > .gh-prd__fold-inner {
-    transform: translateY(4px);
   }
 
   .gh-prd__fold[data-open='1'] > .gh-prd__fold-inner {
     opacity: 1;
-    transform: none;
-    transition:
-      opacity var(--dur-fold-fade) var(--ease) var(--dur-fold-delay),
-      transform var(--dur-fold-fade) var(--ease) var(--dur-fold-delay);
+    transition: opacity var(--dur-2) var(--ease-linear);
   }
 
   .gh-prd__expanded {

@@ -26,6 +26,10 @@
   .rp-trace-round:disabled { cursor: default; }
   .rp-trace-round:focus-visible { box-shadow: var(--ring-focus); }
   .rp-trace-round > svg { flex: none; color: var(--fg3); }
+  /* 只在用户刚点的那一轮上过渡：虚拟列表复用行元素，滚动时换数据不该转箭头、不该淡入 */
+  .rp-trace-round[aria-expanded='true'] > .rp-trace-chevron { transform: rotate(90deg); }
+  .rp-trace-round[data-turning] > .rp-trace-chevron { transition: transform var(--dur-2) var(--ease-linear); }
+  .rp-trace-row[data-arrive] { animation: ui-fade-in var(--dur-2) var(--ease-linear) both; }
   .rp-trace-round-no { flex: none; font-weight: var(--w-medium); }
   .rp-trace-round-q { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg3); }
   .rp-trace-round-fail { flex: none; display: inline-flex; align-items: center; gap: var(--s-2); color: var(--fail-t); }

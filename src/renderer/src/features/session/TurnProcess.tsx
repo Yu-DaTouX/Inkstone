@@ -5,7 +5,7 @@ import type { TurnSegment } from '../../../../shared/turns'
 import { Markdown } from './Markdown'
 import { ToolSteps, ToolTallyScope } from './ToolSteps'
 import { ThinkingLine } from './Thinking'
-import { AnimatedHeight, Button, Collapsible, CollapsibleHeader, DiffStat, Expand, ShimmerText, TermSpinner } from '../../ui'
+import { Button, Collapsible, CollapsibleHeader, DiffStat, Expand, ShimmerText, TermSpinner } from '../../ui'
 import { activityKey, liveActivity, useHeldActivity, useStatusCopy, type LiveActivity } from './live-activity'
 import { GROUP_ANIMATION } from '../../../../shared/pixel-animations'
 import { CirclePause } from '../../ui/icons'
@@ -342,8 +342,8 @@ function ProcessGroup({ segments, groupKey, live, openByDefault, alertFailures, 
           </span>
         </CollapsibleHeader>
       )}
-      <Expand id={panelId} className="v3-step-panel" open={visible} exit="sheet" role="group" aria-label={t('proc.title')} aria-hidden={!visible || undefined}>
-        {visible ? <AnimatedHeight>{body}</AnimatedHeight> : null}
+      <Expand id={panelId} className="v3-step-panel" open={visible} glide={manual === undefined} role="group" aria-label={t('proc.title')} aria-hidden={!visible || undefined}>
+        {visible ? <div className="ui-flow-root">{body}</div> : null}
       </Expand>
       {compactionAfter && !open && !stage ? <CompactionMarker /> : null}
     </Collapsible>
@@ -392,8 +392,8 @@ export function TurnFold({ turnId, segments, elapsedMs, children }: {
             {summary.failed ? <span className="v3-steps-stats" data-kind="failed">{t('tool.wsFailed', { n: summary.failed })}</span> : null}
           </span>
         </CollapsibleHeader>
-        <Expand id={panelId} className="v3-step-panel" open={open} exit="sheet" role="group" aria-label={t('proc.title')} aria-hidden={!open || undefined}>
-          {open ? <AnimatedHeight><div className="v3-fold-body" data-testid="v3-turn-fold-body">{children}</div></AnimatedHeight> : null}
+        <Expand id={panelId} className="v3-step-panel" open={open} role="group" aria-label={t('proc.title')} aria-hidden={!open || undefined}>
+          {open ? <div className="ui-flow-root"><div className="v3-fold-body" data-testid="v3-turn-fold-body">{children}</div></div> : null}
         </Expand>
       </Collapsible>
       {foldedQuestions.length ? (

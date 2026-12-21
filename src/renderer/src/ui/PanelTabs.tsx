@@ -16,6 +16,7 @@ import {
 import { X } from './icons'
 import { cx } from './cx'
 import { inkGeometry } from './motion-model'
+import { createIndicatorFlip, type IndicatorFlip } from '../ui-coss/indicator-flip'
 import './PanelTabs.css'
 
 export interface PanelTabCloseButtonProps {
@@ -297,6 +298,16 @@ export const PanelTabList = forwardRef<HTMLDivElement, PanelTabListProps>(functi
   ref
 ) {
   const { listRef, ink } = usePanelTabInk(plain)
+  const inkRef = useRef<HTMLSpanElement | null>(null)
+  const inkFlip = useRef<IndicatorFlip | null>(null)
+  useLayoutEffect(() => {
+    const el = inkRef.current
+    if (!el || !ink) return
+    inkFlip.current ??= createIndicatorFlip()
+    if (ink.settled) inkFlip.current.update(el)
+    else inkFlip.current.place(el)
+  }, [ink])
+  useLayoutEffect(() => () => inkFlip.current?.dispose(), [])
   const own = useRef<HTMLDivElement | null>(null)
   const closedFocus = useRef<string | null>(null)
   useLayoutEffect(() => {
@@ -375,7 +386,7 @@ export const PanelTabList = forwardRef<HTMLDivElement, PanelTabListProps>(functi
         list.scrollLeft += delta
       }}
     >
-      {ink ? <span className="ui-ptabs__ink" aria-hidden /> : null}
+      {ink ? <span ref={inkRef} className="ui-ptabs__ink" aria-hidden /> : null}
       {children}
     </div>
   )

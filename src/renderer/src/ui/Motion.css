@@ -1,33 +1,14 @@
 @layer primitives {
-  .ui-height {
-    transition: height var(--dur-base) var(--ease);
-    overflow-clip-margin: 2px;
-  }
-  .ui-height[data-clipping] {
-    overflow: clip;
-  }
-  /* 子元素的外边距收在内容里，量到的高度才等于外层的自然高度。 */
-  .ui-height__content {
-    display: flow-root;
-  }
-
-  .ui-width {
-    display: inline-block;
-    overflow: hidden;
-    vertical-align: bottom;
-    transition: width var(--dur-quick) var(--ease);
-  }
-  .ui-width__content {
-    display: block;
-    width: max-content;
-    white-space: nowrap;
-  }
-
+  /* 开合时高度与内容透明度同步线性变化，进出对称：用户点击 --dur-2，运行状态驱动的开合（data-glide）--dur-3 */
   .ui-expand {
+    --expand-dur: var(--dur-2);
     display: grid;
     grid-template-rows: 0fr;
     grid-template-columns: minmax(0, 1fr);
-    transition: grid-template-rows var(--dur-base) var(--ease);
+    transition: grid-template-rows var(--expand-dur) var(--ease-linear);
+  }
+  .ui-expand[data-glide] {
+    --expand-dur: var(--dur-3);
   }
   .ui-expand[data-open] {
     grid-template-rows: 1fr;
@@ -37,19 +18,13 @@
     overflow: clip;
     overflow-clip-margin: var(--s-4);
     opacity: 0;
-    translate: 0 calc(-1 * var(--s-4));
-    transition:
-      opacity var(--dur-snap) var(--ease-exit),
-      translate var(--dur-snap) var(--ease-exit);
+    transition: opacity var(--expand-dur) var(--ease-linear);
   }
   .ui-expand[data-open] > .ui-expand__clip {
     opacity: 1;
-    translate: none;
-    transition:
-      opacity var(--dur-quick) var(--ease) var(--dur-lag),
-      translate var(--dur-base) var(--ease) var(--dur-lag);
   }
 
+  /* 头部收缩跟着滚动走：行高一次到位（滚动位置另行补偿），两行内容同档交叉淡化 */
   .ui-condense {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -60,44 +35,38 @@
   }
   .ui-condense__row[data-part='compact'] {
     grid-template-rows: 0fr;
-    transition: grid-template-rows var(--dur-base) var(--ease);
   }
   .ui-condense[data-condensed] > .ui-condense__row[data-part='compact'] {
     grid-template-rows: 1fr;
-    transition: none;
   }
   .ui-condense__row[data-part='full'] {
     grid-template-rows: 1fr;
-    transition: grid-template-rows var(--dur-base) var(--ease);
   }
   .ui-condense[data-condensed] > .ui-condense__row[data-part='full'] {
     grid-template-rows: 0fr;
-    transition: none;
   }
   .ui-condense__clip {
     min-height: 0;
     overflow: hidden;
     transition:
-      opacity var(--dur-quick) var(--ease) var(--dur-lag),
-      translate var(--dur-quick) var(--ease) var(--dur-lag);
+      opacity var(--dur-2) var(--ease-linear),
+      translate var(--dur-2) var(--ease-linear);
   }
   .ui-condense__row[data-part='compact'] > .ui-condense__clip {
     opacity: 0;
     translate: 0 var(--s-4);
-    transition-duration: var(--dur-snap);
-    transition-delay: 0s;
   }
   .ui-condense[data-condensed] > .ui-condense__row[data-part='compact'] > .ui-condense__clip {
     opacity: 1;
     translate: none;
-    transition-duration: var(--dur-quick);
-    transition-delay: var(--dur-lag);
   }
   .ui-condense[data-condensed] > .ui-condense__row[data-part='full'] > .ui-condense__clip {
     opacity: 0;
     translate: 0 calc(-1 * var(--s-4));
-    transition-duration: var(--dur-snap);
-    transition-delay: 0s;
+  }
+
+  .ui-flow-root {
+    display: flow-root;
   }
 
   .ui-morph {
@@ -111,34 +80,18 @@
     grid-area: 1 / 1;
   }
   .ui-morph__glyph[data-state='in'] {
-    animation: ui-morph-in var(--dur-base) var(--ease) both;
+    animation: ui-fade-in var(--dur-2) var(--ease-linear) both;
   }
   .ui-morph__glyph[data-state='out'] {
-    animation: ui-morph-out var(--dur-quick) var(--ease-exit) both;
+    animation: ui-fade-out var(--dur-2) var(--ease-linear) both;
     pointer-events: none;
-  }
-  @keyframes ui-morph-in {
-    from {
-      opacity: 0;
-      scale: 0.4;
-      rotate: -60deg;
-      filter: blur(2px);
-    }
-  }
-  @keyframes ui-morph-out {
-    to {
-      opacity: 0;
-      scale: 0.4;
-      rotate: 60deg;
-      filter: blur(2px);
-    }
   }
 
   .ui-motion-list {
     position: relative;
   }
 
-  :root[data-motion-hold] :is(.ui-height, .ui-width, .ui-expand, .ui-expand__clip, .ui-condense__row, .ui-condense__clip, .ui-ptabs__ink, .ui-collapsible__panel, .ui-chevron > svg) {
+  :root[data-motion-hold] :is(.ui-expand, .ui-expand__clip, .ui-condense__clip, .ui-collapsible__panel, .ui-collapsible__panel > *, .ui-chevron > svg) {
     transition: none !important;
   }
 }

@@ -1,11 +1,23 @@
-import type { CSSProperties } from 'react'
+import { useLayoutEffect, useRef, type CSSProperties } from 'react'
 import { Slider } from '@base-ui/react/slider'
 import { useEffortSlider, type EffortSliderProps } from './useEffortSlider'
+import { createIndicatorFlip, type IndicatorFlip } from '../ui-coss/indicator-flip'
 import './VerticalEffortSlider.css'
 
 export function VerticalEffortSlider(props: EffortSliderProps) {
   const { levels, disabled } = props
   const { current, index, last, description, trackRef, canvasRef, probeRef, inputRef, setHovered, previewIndex, commitIndex, chooseLevel } = useEffortSlider(props, true)
+  const thumbRef = useRef<HTMLDivElement>(null)
+  const flip = useRef<IndicatorFlip | null>(null)
+  // Base UI 用 bottom 定位滑块：位置一次到位，再用 transform 从旧位置滑过去；拖动中跟手不补
+  useLayoutEffect(() => {
+    const el = thumbRef.current
+    if (!el) return
+    flip.current ??= createIndicatorFlip()
+    if (el.hasAttribute('data-dragging')) flip.current.place(el)
+    else flip.current.update(el, { resize: false })
+  }, [index])
+  useLayoutEffect(() => () => flip.current?.dispose(), [])
 
   return (
     <div
@@ -35,6 +47,7 @@ export function VerticalEffortSlider(props: EffortSliderProps) {
           <Slider.Control ref={trackRef} className="ui-veffort__track" data-composer-effort-slider="true">
             <canvas ref={canvasRef} className="ui-veffort__field" aria-hidden="true" />
             <Slider.Thumb
+              ref={thumbRef}
               index={0}
               inputRef={inputRef}
               aria-label={props.label}

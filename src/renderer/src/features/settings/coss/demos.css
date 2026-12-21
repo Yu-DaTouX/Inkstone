@@ -44,7 +44,7 @@
     grid-template-rows: 0fr;
     opacity: 0;
     transition:
-      grid-template-rows var(--dur-slow) var(--ease-glide),
+      grid-template-rows var(--dur-3) var(--ease-linear),
       opacity var(--dur-2) var(--ease-linear);
   }
 
@@ -52,7 +52,7 @@
     grid-template-rows: 1fr;
     opacity: 1;
     transition:
-      grid-template-rows var(--dur-slow) var(--ease-glide),
+      grid-template-rows var(--dur-3) var(--ease-linear),
       opacity var(--dur-2) var(--ease-linear) var(--dur-2);
   }
 
