@@ -122,8 +122,18 @@ export async function runRightPanelTests(ok) {
     store.getState().setOpen(false)
     ok(!rp.currentPanelEntry().open && !rp.currentPanelEntry().maximized, '右栏：收起面板同时取消最大化')
 
+    store.getState().load('closed-home')
+    ok(rp.currentPanelEntry().surfaces.length === 0 && !rp.currentPanelEntry().open, '右栏：首页面板已收起时，新会话不带入它的标签', rp.currentPanelEntry())
+    store.getState().load(null)
+    store.getState().setOpen(true)
+
     store.getState().load('s1')
     ok(store.getState().key === 's:s1' && rp.currentPanelEntry().surfaces.length === 2, '右栏：首个会话继承首页面板')
+    ok(rp.currentPanelEntry().open && !store.getState().byKey.home, '右栏：首页面板展开时随新会话移走，首页不留副本', store.getState().byKey.home)
+    store.getState().load(null)
+    store.getState().load('s1-next')
+    ok(rp.currentPanelEntry().surfaces.length === 0, '右栏：下一个新会话不再重复带入同一批标签', rp.currentPanelEntry())
+    store.getState().load('s1')
     store.getState().closeAll()
     ok(rp.currentPanelEntry().surfaces.length === 0 && !rp.currentPanelEntry().open, '右栏：关闭全部后收起')
     store.getState().load('s2')
@@ -157,6 +167,14 @@ export async function runRightPanelTests(ok) {
     ok(saved.width === 512 && saved.order.join() === 's:a', '存档：空面板丢弃', saved)
     ok(saved.byKey['s:a'].surfaces.map((s) => s.id).join() === 'changes,file:C:/x/a.md' && saved.byKey['s:a'].active === 'file:C:/x/a.md', '存档：非法标签丢弃，活动标签回退到最后一个', saved.byKey['s:a'])
     ok(rp.sanitizeRightPanel({ version: 2, byKey: { home: {} } }).order.length === 0, '存档：版本不符整体丢弃')
+    const tabs = [{ kind: 'files' }, { kind: 'browser' }]
+    const bootWith = async (open) => {
+      memory.set(rp.RIGHT_PANEL_STORAGE_KEY, JSON.stringify({ version: 1, width: 720, order: ['home', 's:kept'], byKey: { home: { open, active: 'browser', surfaces: tabs }, 's:kept': { open: false, active: 'files', surfaces: tabs } } }))
+      return (await import(`${pathToFileURL(outfile).href}?home-open=${open}`)).useRightPanel.getState()
+    }
+    const residue = await bootWith(false)
+    ok(!residue.byKey.home && !residue.order.includes('home') && residue.byKey['s:kept']?.surfaces.length === 2, '存档：启动时丢弃已收起的首页残留，会话自己的标签保留', residue.byKey)
+    ok((await bootWith(true)).byKey.home?.surfaces.length === 2, '存档：仍展开的首页面板照常恢复')
     const many = { version: 1, width: 400, byKey: {}, order: [] }
     for (let i = 0; i < 130; i++) many.byKey[`s:${i}`] = { open: true, active: 'files', surfaces: [{ kind: 'files' }] }
     ok(rp.sanitizeRightPanel(many).order.length === rp.RIGHT_PANEL_MAX_SESSIONS, '存档：会话数量有上限')

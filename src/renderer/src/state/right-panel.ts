@@ -682,7 +682,12 @@ function entryKeyed(state: Pick<RightPanelState, 'byKey' | 'order'>, key: string
   return { byKey: capped.byKey, order: capped.order }
 }
 
-const initial = readRightPanel()
+function withoutClosedHome(snapshot: RightPanelSnapshot): RightPanelSnapshot {
+  const home = snapshot.byKey[HOME_PANEL_KEY]
+  return home && !home.open ? { ...snapshot, ...entryKeyed(snapshot, HOME_PANEL_KEY, EMPTY_PANEL) } : snapshot
+}
+
+const initial = withoutClosedHome(readRightPanel())
 
 export const useRightPanel = create<RightPanelState>((set, get) => {
   const update = (fn: (entry: RightPanelEntry) => RightPanelEntry, key = get().key): void => {
@@ -704,8 +709,8 @@ export const useRightPanel = create<RightPanelState>((set, get) => {
       const state = get()
       if (state.key === key) return
       const home = state.byKey[HOME_PANEL_KEY]
-      if (!state.byKey[key] && state.key === HOME_PANEL_KEY && key !== HOME_PANEL_KEY && home?.surfaces.length) {
-        set({ key, ...entryKeyed(entryKeyed(state, key, home), HOME_PANEL_KEY, { ...home, open: false, maximized: false }) })
+      if (!state.byKey[key] && state.key === HOME_PANEL_KEY && key !== HOME_PANEL_KEY && home?.open && home.surfaces.length) {
+        set({ key, ...entryKeyed(entryKeyed(state, HOME_PANEL_KEY, EMPTY_PANEL), key, home) })
         return
       }
       set({ key })

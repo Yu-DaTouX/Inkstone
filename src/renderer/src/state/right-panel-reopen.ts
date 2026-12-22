@@ -125,7 +125,8 @@ export function trackClosedPanels(): void {
   if (tracked) return
   tracked = true
   useRightPanel.subscribe((state, previous) => {
-    if (state.byKey === previous.byKey) return
+    // 切换会话时首页标签是移交给新会话，不算关闭
+    if (state.byKey === previous.byKey || state.key !== previous.key) return
     for (const key of new Set([...Object.keys(state.byKey), ...Object.keys(previous.byKey)])) {
       const before = previous.byKey[key]?.surfaces
       const after = state.byKey[key]?.surfaces
