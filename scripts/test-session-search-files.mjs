@@ -54,9 +54,17 @@ try {
   ok((await mod.searchSessionText('zebra')).hits.length === 1, '文件变了索引会更新')
   ok((await mod.searchSessionText('空指针')).hits.length === 0, '旧内容不再命中')
 
+  const [stale, latest, other] = await Promise.all([
+    mod.searchSessionText('zebra', 30, 'sender:1'),
+    mod.searchSessionText('zebra', 30, 'sender:1'),
+    mod.searchSessionText('zebra', 30, 'sender:2')
+  ])
+  ok(stale.hits.length === 0 && latest.hits.length === 1 && other.hits.length === 1, '同一窗口被新查询取代的旧查询返回空，其他窗口不受影响')
+
   await rm(b)
   ok((await mod.searchSessionText('zebra')).hits.length === 0, '文件被删了结果里就没有了')
 } finally {
+  await mod.disposeSessionSearch()
   await rm(sessions, { recursive: true, force: true }).catch(() => undefined)
   await rm(data, { recursive: true, force: true }).catch(() => undefined)
 }

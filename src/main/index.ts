@@ -8,6 +8,7 @@ import { app, shell, BrowserWindow, crashReporter, dialog, screen, Menu, Notific
 import { unsavedFiles } from './unsaved-files'
 import { disposeFileNameSearch } from './file-name-search'
 import { disposeUsageStatsWorker, readUsageStatsOffThread } from './usage-stats-host'
+import { disposeSessionSearch } from './session-search'
 import { accountQuotaReport } from './account-quota'
 import { noteClaudeRuns } from './claude-usage'
 import { providerQuotaWithFallback } from './quota'
@@ -1274,6 +1275,7 @@ async function runShutdown(): Promise<void> {
       { name: 'pinned-network', run: () => shutdownPinnedNetworkGuard() },
       { name: 'file-name-search', run: () => disposeFileNameSearch() },
       { name: 'usage-stats-worker', run: () => disposeUsageStatsWorker() },
+      { name: 'session-search', run: () => disposeSessionSearch() },
       { name: 'git-read-host', run: () => disposeGitReadHost() },
       { name: 'content-search', run: () => disposeContentSearch() }
     ],

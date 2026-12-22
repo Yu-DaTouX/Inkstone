@@ -1,7 +1,8 @@
 import { readdir, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { YAN_DIR } from './paths'
-import { listSessionFiles } from './session-search'
+import { listSessionFiles } from './session-files'
+import { SESSIONS_DIR } from './sessions'
 
 export type UsageSourceKind = 'main' | 'subagent'
 
@@ -50,7 +51,7 @@ export async function listRawSessionFiles(root: string, maxDepth = 1): Promise<U
 }
 
 export async function listMainUsageFiles(): Promise<UsageFileRef[]> {
-  return (await listSessionFiles()).map((file) => ({ path: file.path, size: file.size, mtimeMs: file.mtimeMs }))
+  return (await listSessionFiles(SESSIONS_DIR)).map((file) => ({ path: file.path, size: file.size, mtimeMs: file.mtimeMs }))
 }
 
 export function defaultUsageSources(): UsageSources {

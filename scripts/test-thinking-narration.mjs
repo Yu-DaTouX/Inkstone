@@ -40,7 +40,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
         "export { normalizeMessage } from './src/main/normalize'",
         "export { setThinkingDisplayMode } from './src/shared/thinking-display'",
         "export { groupIntoTurns } from './src/shared/turns'",
-        "export { extractSearchText } from './src/shared/session-search-text'",
+        "export { visibleMessage } from './src/shared/session-search-text'",
         "export { describeEntry } from './src/shared/native-session'",
         "export { sessionMarkdown } from './src/shared/session-markdown'"
       ].join('\n'),
@@ -185,8 +185,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   }
 
   {
-    const jsonl = fixture.map((message) => JSON.stringify({ type: 'message', message: clean(message) })).join('\n')
-    const text = m.extractSearchText(jsonl)
+    const text = fixture.map((message) => m.visibleMessage(JSON.stringify({ type: 'message', message: clean(message) }))?.text ?? '').join('\n')
     ok(text.includes(narration.thinking.trim().replace(/\s+/g, ' ').slice(0, 30)), '会话搜索能搜到旁白')
     ok(!text.includes(plainThinking.thinking.slice(0, 30)), '会话搜索仍不收普通思考')
     const described = m.describeEntry({ type: 'message', message: clean(narrationTurn) })
