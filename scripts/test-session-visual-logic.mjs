@@ -419,6 +419,108 @@ check('纯文字收尾也记录正文锚点，不依赖过程区', () => {
   } finally { globalThis.HTMLElement = saved }
 })
 
+function settleStage() {
+  const saved = Object.fromEntries(['HTMLElement', 'document', 'getComputedStyle', 'matchMedia'].map((key) => [key, globalThis[key]]))
+  class Element {
+    constructor(cls, top, height, children = []) {
+      Object.assign(this, { cls, top, height, children: [], parentElement: null, anims: [], isConnected: true })
+      this.append(...children)
+    }
+    append(...nodes) { for (const node of nodes) { node.parentElement = this; this.children.push(node) } }
+    replace(old, ...nodes) { this.children.splice(this.children.indexOf(old), 1, ...nodes); for (const node of nodes) node.parentElement = this; old.drop() }
+    drop() { this.isConnected = false; for (const node of this.children) node.drop() }
+    get classList() { return { contains: (name) => this.cls.split(' ').includes(name) } }
+    get previousElementSibling() { const list = this.parentElement?.children ?? []; return list[list.indexOf(this) - 1] ?? null }
+    get nextElementSibling() { const list = this.parentElement?.children ?? []; return list[list.indexOf(this) + 1] ?? null }
+    getBoundingClientRect() { return { top: this.top, bottom: this.top + this.height, height: this.height } }
+    contains(node) { for (let n = node; n; n = n.parentElement) if (n === this) return true; return false }
+    all() { return this.children.flatMap((node) => [node, ...node.all()]) }
+    matches(selector) { return selector.startsWith('[data-testid=') ? this.cls.split(' ').includes(selector.slice(14, -2)) : selector.slice(1).replace('[data-turn-id]', '').split('.').every((name) => this.cls.split(' ').includes(name)) }
+    closest(selector) { for (let n = this; n; n = n.parentElement) if (n.matches(selector)) return n; return null }
+    querySelector(selector) { return this.all().find((node) => node.matches(selector)) ?? null }
+    querySelectorAll(selector) { return this.all().filter((node) => node.matches(selector)) }
+    animate(frames, options) { this.anims.push({ frames, options }) }
+    get slide() { const y = this.anims.find((a) => a.frames[0].transform)?.frames[0].transform; return y ? Number(/-?[\d.]+/.exec(y)[0]) : 0 }
+    get fades() { return this.anims.some((a) => a.frames[0].opacity === 0) }
+  }
+  globalThis.HTMLElement = Element
+  globalThis.document = { documentElement: { dataset: {} } }
+  globalThis.getComputedStyle = () => ({ getPropertyValue: () => '300ms' })
+  globalThis.matchMedia = () => ({ matches: false })
+  const el = (cls, top, height, ...children) => new Element(cls, top, height, children)
+  const stage = (...rows) => Object.assign(el('v3-stream', 0, 800, ...rows), { clientHeight: 800 })
+  const capture = (box) => { const anchor = position.settleAnchor(box); return anchor && { ...anchor, above: position.captureAbove(box, anchor) } }
+  return { el, stage, capture, restore: () => { for (const [key, value] of Object.entries(saved)) if (value === undefined) delete globalThis[key]; else globalThis[key] = value } }
+}
+
+check('回合结束归位：答复没显示过时锚点落到整个回合，原有内容平移、新内容就地淡入', () => {
+  const { el, stage, capture, restore } = settleStage()
+  try {
+    const user = el('v3-msg user', 20, 60)
+    const spread = el('v3-spread', 100, 600, el('v3-process-notes', 100, 40, el('v3-para', 100, 40)), el('v3-process', 150, 550))
+    const shell = el('v3-result-shell', 0, 0)
+    const body = el('v3-assistant-body', 100, 600, spread, shell)
+    const turn = el('v3-msg assistant', 100, 600, body)
+    const box = stage(user, turn)
+    const anchor = capture(box)
+    assert.equal(anchor.node, spread, '过程叙述与没有尺寸的结果区都不能当锚点')
+    body.replace(spread, el('v3-fold', 500, 30), el('v3-seg', 550, 60, el('v3-para', 550, 60)))
+    Object.assign(turn, { top: 500, height: 200 })
+    user.top = 420
+    const live = position.connectedAnchor(anchor)
+    assert.equal(live.node, turn)
+    position.glideTurnEnd(box, live)
+    assert.deepEqual([user.slide, user.fades], [-400, false], '原本在屏上的用户气泡滑完全程，不闪')
+    assert.deepEqual([turn.slide, turn.fades], [-16, true])
+    assert.ok([user, turn].every((node) => node.anims.every((a) => a.options.duration === 300)), '时长不随位移变长')
+  } finally { restore() }
+})
+
+check('回合结束归位：过程区没有折叠时跟着过程区平移，不淡入', () => {
+  const { el, stage, capture, restore } = settleStage()
+  try {
+    const user = el('v3-msg user', 20, 60)
+    const spread = el('v3-spread', 100, 600)
+    const notice = el('v3-live-notice', 710, 24)
+    const body = el('v3-assistant-body', 100, 634, spread, notice)
+    const box = stage(user, el('v3-msg assistant', 100, 634, body))
+    const anchor = capture(box)
+    assert.equal(anchor.node, notice)
+    const reply = el('v3-seg', 460, 300, el('v3-para', 460, 300))
+    body.replace(notice, reply)
+    spread.top = -150
+    user.top = -230
+    const live = position.connectedAnchor(anchor)
+    assert.equal(live.node, spread)
+    position.glideTurnEnd(box, live)
+    assert.deepEqual([user, spread, reply].map((node) => [node.slide, node.fades, node.anims.length]), [[250, false, 1], [250, false, 1], [250, false, 1]])
+  } finally { restore() }
+})
+
+check('回合结束归位：有答复锚点时短位移平移，视口外进来的内容跟着答复淡入', () => {
+  const { el, stage, capture, restore } = settleStage()
+  const run = (processHeight) => {
+    const user = el('v3-msg user', 600 - processHeight - 80, 60)
+    const spread = el('v3-spread', 600 - processHeight, processHeight)
+    const para = el('v3-para', 620, 60)
+    const body = el('v3-assistant-body', 0, 0, spread, el('v3-seg', 620, 60, para))
+    const box = stage(user, el('v3-msg assistant', 600 - processHeight, processHeight + 80, body))
+    const anchor = capture(box)
+    assert.equal(anchor.node, para)
+    const fold = el('v3-fold', 510, 30)
+    body.replace(spread, fold)
+    para.top = 560
+    user.top = 430
+    position.glideTurnEnd(box, position.connectedAnchor(anchor))
+    return [para, fold, user].map((node) => [node.slide, node.fades])
+  }
+  try {
+    assert.deepEqual(run(240), [[60, false], [-150, false], [-150, false]], '位移不大：全部平移')
+    assert.deepEqual(run(400), [[60, false], [44, true], [-310, false]], '用户气泡原本在屏上：平移；折叠行是新的：淡入')
+    assert.deepEqual(run(1300), [[60, false], [44, true], [44, true]], '都在视口外：与答复同向滑最后一段并淡入')
+  } finally { restore() }
+})
+
 check('分屏：共享滚动记录有界，不无限保留历史会话', () => {
   for (let i = 0; i < 33; i += 1) position.saveScrollSnapshot(`bounded-${i}`, { top: i, bottom: false, anchor: null })
   assert.equal(position.readScrollSnapshot('bounded-0'), undefined)

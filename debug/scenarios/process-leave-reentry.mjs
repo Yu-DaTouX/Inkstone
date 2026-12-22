@@ -1,4 +1,4 @@
-export const meta = { description: '过程区收起动画未结束时同一回合重新进入运行态，再结束且高度差不足 2px：不应残留旧高度的占位块' }
+export const meta = { description: '回合结束归位动画未播完时同一回合重新进入运行态，再结束：归位后不残留动画、旧高度或半透明' }
 
 export default async function run({ cdp, box, sleep, check, report, log, autoApprove, newSession, turn }) {
   const ev = (expression) => cdp.evaluate(expression)
@@ -7,29 +7,35 @@ export default async function run({ cdp, box, sleep, check, report, log, autoApp
   await turn('MANYTOOLS 先跑一批工具', { timeout: 120000 })
   await sleep(1500)
   const setRunning = (value) => ev(`window.__yanStore.setState((s) => ({ session: { ...s.session, isAgentRunning: ${value}, isStreaming: false } }))`)
-  const leaves = () => ev(`[...document.querySelectorAll('.v3-process-leave')].map((el) => Math.round(el.getBoundingClientRect().height))`)
-  const processState = () => ev(`(() => { const el = [...document.querySelectorAll('[data-testid="v3-process"]')].pop(); return el ? { live: el.dataset.live === '1' || el.hasAttribute('data-live'), open: el.hasAttribute('data-open'), h: Math.round(el.getBoundingClientRect().height) } : null })()`)
+  const state = () => ev(`(() => {
+    const stream = document.querySelector('.v3-stream')
+    const msg = [...stream.querySelectorAll('.v3-msg.assistant')].at(-1)
+    const fold = msg.querySelector('[data-testid="v3-turn-fold"]')
+    const area = fold ?? msg.querySelector('[data-testid="v3-spread"]')
+    const rect = area.getBoundingClientRect()
+    const glides = stream.getAnimations({ subtree: true }).filter((a) => !a.animationName && !a.transitionProperty && a.effect?.getComputedTiming().iterations === 1)
+    return { fold: !!fold, top: Math.round(rect.top - stream.getBoundingClientRect().top), h: Math.round(rect.height), msgH: Math.round(msg.getBoundingClientRect().height), alpha: Number(getComputedStyle(area).opacity) * Number(getComputedStyle(msg).opacity), glides: glides.length }
+  })()`)
 
+  const settled = await state()
   await setRunning(true)
   await sleep(500)
-  const live = await processState()
+  const live = await state()
   await setRunning(false)
   await sleep(40)
-  const firstLeave = await leaves()
+  const firstEnd = await state()
   await setRunning(true)
   await sleep(120)
-  await ev(`[...document.querySelectorAll('[data-testid="v3-process-toggle"]')].pop().click()`)
-  await sleep(400)
-  const opened = await processState()
+  const reentered = await state()
   await setRunning(false)
-  const samples = []
-  for (let i = 0; i < 12; i += 1) {
-    samples.push(await leaves())
-    await sleep(60)
-  }
-  const stale = samples.flat().filter((h) => h > 2)
-  report.case = { live, firstLeave, opened, samples, stale }
+  await sleep(40)
+  const secondEnd = await state()
+  await sleep(1200)
+  const final = await state()
+  report.case = { settled, live, firstEnd, reentered, secondEnd, final }
   log('leave-reentry', report.case)
-  check('第一次结束产生收起占位（场景前提）', firstLeave.length > 0 && firstLeave[0] > 2, report.case)
-  check('重新进入运行态再结束后没有残留旧高度占位', stale.length === 0, report.case)
+  check('进入运行态时过程区展开，结束后换回折叠行（场景前提）', settled.fold && !live.fold && live.h > settled.h + 100 && firstEnd.fold, report.case)
+  check('第一次结束 40ms 时归位动画仍在播（场景前提）', firstEnd.glides > 0, report.case)
+  check('重新进入运行态后过程区重新展开，高度与第一次一致', !reentered.fold && Math.abs(reentered.h - live.h) <= 2, report.case)
+  check('再次结束后没有残留动画、旧高度或半透明', final.fold && final.glides === 0 && final.alpha === 1 && Math.abs(final.h - settled.h) <= 2 && Math.abs(final.msgH - settled.msgH) <= 2 && Math.abs(final.top - settled.top) <= 2, report.case)
 }

@@ -127,7 +127,7 @@ export const FAKE_TRIGGERS = {
   SECRETASK: '先问密码，再用 bash 读密文环境变量，最后回答模型是否收到过测试密文，用来验证密文不进上下文',
   MOBILEDEMO: '先用 read 读一张仓库里的 PNG，再发一个多字段表单提问，最后流出带长行代码块的答复，用来看手机端看图、表单与代码',
   'CMDFILE=<路径>': '按 JSON 数组里的顺序逐条用 bash 工具跑命令（每步一条），用来让场景驱动 yan 命令序列',
-  'TOOLFILE=<路径>': '按 JSON 数组里的顺序逐个调用工具（每项 { name, args, text?, chunkDelay? }，每步一个；text 先作为叙述流出，chunkDelay 是每 40 字参数之间的毫秒数，用来看慢参数），用来让场景给出任意内容的审批与提问',
+  'TOOLFILE=<路径>': '按 JSON 数组里的顺序逐个调用工具（每项 { name, args, text?, chunkDelay? }，每步一个；text 先作为叙述流出，chunkDelay 是每 40 字参数之间的毫秒数，用来看慢参数），用来让场景给出任意内容的审批与提问；含 SLOWREPLY 时收尾答复改为慢速流出几行',
   BROWSERLOOP: '用 yan browser 连续导航（BROWSERURL1=<地址> BROWSERURL2=<地址> 轮流，BROWSERSTEPS<n> 步，默认 8），中间夹慢命令，用来看标签按会话归属与 agent 一轮内保持焦点',
   DEVSERVER: '在会话终端里起一个本地 http 服务（DEVSCRIPT=<脚本路径> DEVPORT=<端口>），再用 yan browser open 打开它，用来看本地服务发现与停止',
   TERMJOBS: '用 yan terminal run --background 起 5 个后台任务：长跑、约 20 秒后正常结束、约 20 秒后 exit 3、很长的只读命令、--timeout 5 超时，用来看后台任务列表与终端标签',
@@ -262,7 +262,8 @@ async function respond(res, text, done, requestNo) {
       if (done < list.length) {
         if (list[done].text) await streamText(list[done].text, 12, 10)
         await callTool(list[done].name, list[done].args, Number(list[done].chunkDelay ?? 5))
-      } else await streamText('工具都调用完了。', 20, 10)
+      } else if (text.includes('SLOWREPLY')) await streamText(flowAnswer(true), 16, 25)
+      else await streamText('工具都调用完了。', 20, 10)
     } else if (/CMDFILE=\S+/.test(text)) {
       const list = JSON.parse(readFileSync(/CMDFILE=(\S+)/.exec(text)[1], 'utf8'))
       if (done < list.length) await callTool('bash', { command: list[done], description: `命令 ${done + 1}` })

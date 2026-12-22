@@ -1,4 +1,6 @@
-export const meta = { description: '流式回合的跳动与闪烁：假模型 FLOW，逐帧记录过程区高度、思考行/活动行位置与存在、答复首段位置、滚动位置，并列出布局位移来源，不调用模型' }
+export const meta = { description: '流式回合的跳动与闪烁：假模型 FLOW，逐帧记录过程区高度、思考行/活动行位置与存在、答复首段位置、滚动位置，并列出布局位移来源；另测短答复与 6/16 步过程区的回合结束归位，不调用模型' }
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 const PROBE = `(() => {
   const f = window.__jit = { t0: performance.now(), frames: [], shifts: [], marks: [] }
@@ -38,13 +40,14 @@ const SHORT_PROBE = `(() => {
     const stream = document.querySelector('.v3-stream')
     const base = stream ? stream.getBoundingClientRect().top : 0
     const rel = (el) => el ? Math.round(el.getBoundingClientRect().top - base) : null
+    const alpha = (el) => { let v = 1; for (let n = el; n && n !== stream; n = n.parentElement) v *= Number(getComputedStyle(n).opacity); return el ? Math.round(v * 100) / 100 : null }
     const msg = stream ? [...stream.querySelectorAll('.v3-msg.assistant')].at(-1) : null
     const user = stream ? [...stream.querySelectorAll('.v3-msg.user')].at(-1) : null
     const fold = msg ? msg.querySelector('[data-testid="v3-turn-fold"]') : null
     const area = fold ?? (msg ? msg.querySelector('[data-testid="v3-spread"]') : null)
     const seg = msg ? [...msg.querySelectorAll('.v3-seg')].at(-1) : null
     const vis = seg ? seg.querySelector(':scope > .v3-para') ?? seg.firstElementChild : null
-    f.frames.push({ t: now(), st: stream ? Math.round(stream.scrollTop) : null, sh: stream ? stream.scrollHeight : null, ch: stream ? stream.clientHeight : null, user: rel(user), area: rel(area), fold: !!fold, vis: rel(vis), segH: seg ? Math.round(seg.getBoundingClientRect().height) : null })
+    f.frames.push({ t: now(), st: stream ? Math.round(stream.scrollTop) : null, sh: stream ? stream.scrollHeight : null, ch: stream ? stream.clientHeight : null, user: rel(user), userA: alpha(user), userH: user ? Math.round(user.getBoundingClientRect().height) : 0, area: rel(area), areaA: alpha(area), fold: !!fold, vis: rel(vis), segH: seg ? Math.round(seg.getBoundingClientRect().height) : null })
     if (!f.stop) requestAnimationFrame(tick)
   }
   requestAnimationFrame(tick)
@@ -57,7 +60,7 @@ function rate(a, b, key) {
   return Math.abs(b[key] - a[key]) / Math.max(b.t - a.t, 16.7) * 16.7
 }
 
-export default async function run({ cdp, box, check, report, sleep, newSession, turn, autoApprove, log }) {
+export default async function run({ cdp, box, check, report, sleep, newSession, turn, autoApprove, runDir }) {
   const ev = (expr) => cdp.evaluate(expr)
   await cdp.call('Emulation.setDeviceMetricsOverride', { width: 1500, height: 940, deviceScaleFactor: 1, mobile: false })
   await autoApprove()
@@ -150,4 +153,42 @@ export default async function run({ cdp, box, check, report, sleep, newSession, 
   check('短答复：捕获到回合结束，内容不满一屏且过程卡换成了折叠行', !!sDone && sWin.length >= 20 && fitted && folded, report.shortEnd)
   check('短答复回合结束：用户气泡与过程区（折叠行）屏上逐帧位移不超过 12px（每 16.7ms，答复逐行增高的帧除外）', still.length >= 10 && screenRate <= 12, report.shortEnd)
   check('短答复回合结束：用户气泡与过程区相对答复正文逐帧位移不超过 12px（每 16.7ms）', sWin.length >= 20 && relRate <= 12, report.shortEnd)
+
+  // 过程区较高时换成一行，位移可达一两屏：都要在归位时长内到位，看得见的内容不能一帧换位；答复瞬间给完时还没显示过，也走同一套
+  for (const { name, steps, reply } of [
+    { name: '6 步、答复瞬间给完', steps: 6, reply: '' },
+    { name: '6 步、答复逐字流出', steps: 6, reply: 'SLOWREPLY ' },
+    { name: '16 步、答复瞬间给完', steps: 16, reply: '' },
+    { name: '16 步、答复逐字流出', steps: 16, reply: 'SLOWREPLY ' }
+  ]) {
+    const tools = join(runDir, 'jitter-steps-' + steps + '.json')
+    writeFileSync(tools, JSON.stringify(Array.from({ length: steps }, (_, i) => ({ name: 'bash', args: { command: 'echo step ' + (i + 1), description: '第 ' + (i + 1) + ' 步' }, text: '第 ' + (i + 1) + ' 步，核对一处金额。' }))))
+    await newSession(box.projects[0] ?? box.project)
+    await ev(SHORT_PROBE)
+    await turn(reply + 'TOOLFILE=' + tools.replaceAll('\\', '/') + ' 跑工具', { timeout: 120000 })
+    await sleep(2600)
+    const data = await ev('(() => { const f = window.__jitShort; f.stop = true; return f })()')
+    const flip = data.frames.findIndex((f, i) => i && f.fold && !data.frames[i - 1].fold)
+    const before = data.frames[flip - 1]
+    const after = flip > 0 ? data.frames.slice(flip) : []
+    const last = after.at(-1)
+    // 答复显示后仍会逐行增高、把上方整体上推，到位时间按相对答复正文的位置算
+    const offset = (f, key) => f.vis === null || f[key] === null ? null : f[key] - f.vis
+    const settledMs = Math.max(0, ...['user', 'area'].map((key) => { const i = after.findLastIndex((f) => offset(f, key) === null || Math.abs(offset(f, key) - offset(last, key)) > 1); return i < 0 ? 0 : (after[i + 1] ?? last).t - after[0].t }))
+    const jumps = !before ? [] : ['user', 'area'].flatMap((key) => [before, ...after].flatMap((f, i, all) => {
+      const p = all[i - 1]
+      if (!p || f.t - after[0].t > 600 || p[key] === null || f[key] === null || key === 'area' && !p.fold) return []
+      const total = Math.abs(last[key] - before[key])
+      const onScreen = f[key] < f.ch && f[key] + (key === 'user' ? f.userH : 20) > 0
+      return onScreen && f[key + 'A'] > 0.2 && rate(p, f, key) > Math.max(12, total / 4) ? [{ key, t: f.t - after[0].t, by: f[key] - p[key], alpha: f[key + 'A'] }] : []
+    }))
+    const hiddenMs = after.length ? (after.find((f) => f.areaA > 0.5 && f.area > 0 && f.area < f.ch) ?? last).t - after[0].t : null
+    const result = { samples: after.length, before: before && { user: before.user, area: before.area, vis: before.vis }, last: last && { user: last.user, area: last.area, vis: last.vis, userA: last.userA, areaA: last.areaA }, settledMs, hiddenMs, jumps: jumps.slice(0, 6) }
+    ;(report.longEnd ??= {})[name] = result
+    console.log('LONG-END ' + name + ' ' + JSON.stringify(result))
+    check(name + '：过程区换成折叠行，前后样本足够', !!before && after.length >= 60 && last.userA === 1 && last.areaA === 1, result)
+    check(name + '：用户气泡与折叠行 450ms 内到位', after.length >= 60 && settledMs <= 450, result)
+    check(name + '：折叠行 250ms 内已在视口内看得清', hiddenMs !== null && hiddenMs <= 250, result)
+    check(name + '：看得见的内容不在一帧内换位', after.length >= 60 && jumps.length === 0, result)
+  }
 }

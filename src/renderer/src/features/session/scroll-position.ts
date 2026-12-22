@@ -143,11 +143,14 @@ export function restoreDomScroll(box: HTMLElement, snapshot: ScrollSnapshot | un
 export interface SettleAnchor {
   node: HTMLElement
   top: number
+  // 答复还没显示就结束的回合，node 取过程区或它后面的内容，可能随折叠一起卸载；提交后依次改用这里还在的那个
+  fallback?: { node: HTMLElement; top: number }[]
   tailGap?: number | null
   above?: Map<HTMLElement, number>
 }
 
 const TAIL_ROW = '.v3-stream-row--tail'
+const PROCESS_AREA = '[data-testid="v3-spread"]'
 
 export function tailGap(box: HTMLElement): number | null {
   const tail = box.querySelector<HTMLElement>(TAIL_ROW)
@@ -178,15 +181,26 @@ export function settleAnchor(box: HTMLElement, following = true): SettleAnchor |
   }
   const turns = box.querySelectorAll<HTMLElement>('.v3-msg.assistant[data-turn-id]')
   const turn = turns[turns.length - 1]
-  const process = turn?.querySelector<HTMLElement>('[data-testid="v3-process"]')
-  const reply = [...(turn?.querySelectorAll<HTMLElement>('.v3-para') ?? [])].findLast((node) => !node.closest('[data-testid="v3-process"]'))
-  const node = reply ?? process?.nextElementSibling
-  if (!(node instanceof HTMLElement)) return null
-  const top = node.getBoundingClientRect().top - box.getBoundingClientRect().top
-  return top < box.clientHeight ? { node, top } : null
+  const process = turn?.querySelector<HTMLElement>(PROCESS_AREA)
+  const reply = [...(turn?.querySelectorAll<HTMLElement>('.v3-para') ?? [])].findLast((node) => !node.closest(PROCESS_AREA))
+  // 空的结果区是 display: none，量不到位置
+  const after = process?.nextElementSibling
+  const node = reply ?? (after instanceof HTMLElement && after.getBoundingClientRect().height > 0 ? after : process)
+  if (!turn || !node) return null
+  const base = box.getBoundingClientRect().top
+  const place = (target: HTMLElement): { node: HTMLElement; top: number } => ({ node: target, top: target.getBoundingClientRect().top - base })
+  const anchor = place(node)
+  if (anchor.top >= box.clientHeight) return null
+  return process && !reply ? { ...anchor, fallback: [place(process), place(turn)] } : anchor
 }
 
-export function settleShift(box: HTMLElement, anchor: SettleAnchor): number {
+export function connectedAnchor(anchor: SettleAnchor): SettleAnchor {
+  if (anchor.node.isConnected) return anchor
+  const next = anchor.fallback?.find(({ node }) => node.isConnected)
+  return next ? { ...anchor, ...next } : anchor
+}
+
+function settleShift(box: HTMLElement, anchor: SettleAnchor): number {
   if (!anchor.node.isConnected) return 0
   return anchor.node.getBoundingClientRect().top - box.getBoundingClientRect().top - anchor.top
 }
@@ -225,47 +239,53 @@ export function captureAbove(box: HTMLElement, anchor: SettleAnchor): Map<HTMLEl
   return new Map(precedingNodes(box, anchor.node).map((node) => [node, node.getBoundingClientRect().top - base]))
 }
 
-function glideMs(shift: number): number {
-  const duration = parseDuration(getComputedStyle(document.documentElement).getPropertyValue('--dur-sheet'), 300)
-  // 位移很大时拉长时长，匀速不超过每 16.7ms 10px
-  return duration <= 0 ? 0 : Math.max(duration, Math.abs(shift) * 1.67)
-}
+// 归位时长固定；超过这个距离，匀速滑完全程每 16.7ms 会超过 10px
+const GLIDE_SLIDE_MAX = 180
+const GLIDE_FADE_PX = 16
 
-// 回合结束时过程卡换成折叠行、叙述收起，锚点上方的内容在布局上一帧换位；按提交前的屏上位置反向补偿后匀速归位。
-// 新出现的元素（折叠行）没有旧位置，沿用紧邻其上方、提交前就在的元素的位移。
-export function glideAbove(box: HTMLElement, anchor: SettleAnchor): void {
-  const before = anchor.above
-  if (!before?.size || !anchor.node.isConnected || motionReduced() || typeof anchor.node.animate !== 'function') return
-  const base = box.getBoundingClientRect().top
-  const nodes = new Set(precedingNodes(box, anchor.node))
-  for (const node of before.keys()) if (node.isConnected) nodes.add(node)
-  const placed = [...nodes].map((node) => {
-    const top = node.getBoundingClientRect().top - base
-    const old = before.get(node)
-    return { node, top, shift: old === undefined ? null : top - old }
-  }).sort((a, b) => a.top - b.top)
-  let inherited: number | null = null
-  for (const item of placed) {
-    if (item.shift === null) item.shift = inherited
-    else inherited = item.shift
-  }
-  for (const { node, shift } of placed) {
-    if (shift === null || Math.abs(shift) < 1) continue
-    const duration = glideMs(shift)
-    if (duration <= 0) return
-    node.animate([{ transform: `translateY(${-shift}px)` }, { transform: 'translateY(0px)' }], { duration, easing: 'linear', composite: 'add' })
-  }
-}
-
-export function glideSettle(anchor: SettleAnchor, shift: number): void {
-  if (Math.abs(shift) < 1 || motionReduced() || typeof anchor.node.animate !== 'function') return
-  const nodes: HTMLElement[] = [anchor.node]
-  for (let node: Element | null = anchor.node; node && !node.classList.contains('v3-msg'); node = node.parentElement) {
-    for (let next = node.nextElementSibling; next; next = next.nextElementSibling) {
-      if (next instanceof HTMLElement) nodes.push(next)
-    }
-  }
+// 回合结束时过程区换成一行折叠行，上下内容在布局上一帧换位；按提交前的屏上位置反向补偿后匀速归位，所有元素同时到位。
+// 新出现的元素（折叠行、刚显示的答复）没有旧位置，沿用紧邻其上方元素的位移。
+// 位移很大时：原本就在屏上、往下移的内容整组平移（逐个决定会互相重叠）；新出现的、从视口外进来的只滑最后一小段并就地淡入。
+export function glideTurnEnd(box: HTMLElement, anchor: SettleAnchor): void {
+  const host = anchor.node
+  if (!host.isConnected || motionReduced() || typeof host.animate !== 'function') return
   const duration = parseDuration(getComputedStyle(document.documentElement).getPropertyValue('--dur-sheet'), 300)
   if (duration <= 0) return
-  for (const target of nodes) target.animate([{ transform: `translateY(${-shift}px)` }, { transform: 'none' }], { duration, easing: 'linear' })
+  const wholeTurn = host.classList.contains('v3-msg')
+  const hostShift = settleShift(box, anchor)
+  const base = wholeTurn ? 0 : hostShift
+  const own: HTMLElement[] = [host]
+  for (let node: Element | null = host; node && !node.classList.contains('v3-msg'); node = node.parentElement) {
+    for (let next = node.nextElementSibling; next; next = next.nextElementSibling) {
+      if (next instanceof HTMLElement) own.push(next)
+    }
+  }
+
+  const frameTop = box.getBoundingClientRect().top
+  const nodes = new Set(precedingNodes(box, host))
+  for (const node of anchor.above?.keys() ?? []) if (node.isConnected && !own.some((item) => item.contains(node))) nodes.add(node)
+  const placed = [...nodes].map((node) => {
+    const rect = node.getBoundingClientRect()
+    const top = rect.top - frameTop
+    const old = anchor.above?.get(node)
+    return { node, top, bottom: top + rect.height, shift: old === undefined ? null : top - old }
+  }).sort((a, b) => a.top - b.top)
+
+  const far = (shift: number): boolean => Math.abs(shift) > GLIDE_SLIDE_MAX && Math.abs(shift - base) > GLIDE_SLIDE_MAX
+  const slideGroup = placed.some(({ top, bottom, shift }) => shift !== null && shift > 0 && far(shift) && bottom - shift > 0 && top - shift < box.clientHeight)
+  const glide = (node: HTMLElement, shift: number, fade: boolean): void => {
+    const distance = fade ? base + Math.sign(shift - base) * GLIDE_FADE_PX : shift
+    if (Math.abs(distance) >= 1) node.animate([{ transform: `translateY(${-distance}px)` }, { transform: 'translateY(0px)' }], { duration, easing: 'linear', composite: 'add' })
+    if (fade) node.animate([{ opacity: 0, offset: 0 }], { duration, easing: 'linear' })
+  }
+
+  for (const node of own) glide(node, hostShift, far(hostShift))
+  // 上方一屏内没记到旧位置的，提交前在更远处
+  let shift = placed.find((item) => item.shift !== null)?.shift ?? Infinity
+  for (const item of placed) {
+    shift = item.shift ?? shift
+    const fade = far(shift) && (item.shift === null || !slideGroup)
+    if (fade && (item.bottom <= 0 || item.top >= box.clientHeight)) continue
+    glide(item.node, shift, fade)
+  }
 }
