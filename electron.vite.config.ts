@@ -80,7 +80,7 @@ export default defineConfig({
           '@modelcontextprotocol/node',
           'linkedom',
           '@mozilla/readability',
-          'node-html-markdown',
+          'turndown',
           'tar',
           'electron-updater',
           'proper-lockfile',

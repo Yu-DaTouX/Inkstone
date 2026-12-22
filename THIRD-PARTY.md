@@ -64,7 +64,7 @@
 | 组件 | 许可 |
 | --- | --- |
 | 内置 pi 运行时（`resources/pi-runtime/`，基于 [pi-mono](https://github.com/badlogic/pi-mono) / [`Yu-DaTouX/pi`](https://github.com/Yu-DaTouX/pi)） | MIT |
-| Electron、React、Zustand、CodeMirror 6、xterm.js、ProseMirror、`@dnd-kit/*`、`virtua`、`proper-lockfile`、`react-markdown`、`remark-*`、`rehype-*`、`node-html-markdown`、`dequal`、`ws`、`electron-updater`、`node-pty` | MIT（各见包内声明） |
+| Electron、React、Zustand、CodeMirror 6、xterm.js、ProseMirror、`@dnd-kit/*`、`virtua`、`proper-lockfile`、`react-markdown`、`remark-*`、`rehype-*`、`turndown`、`dequal`、`ws`、`electron-updater`、`node-pty` | MIT（各见包内声明） |
 | `@modelcontextprotocol/client` / `server` / `node` | Apache-2.0（早期代码为 MIT） |
 | `@ff-labs/fff-node` 及原生绑定 `ffi-rs` / `@yuuang/ffi-rs-*`（文件与内容搜索） | MIT |
 | `react-aria` / `react-aria-components`、`@pierre/diffs`、`pdfjs-dist`（PDF.js）、`@mozilla/readability` | Apache-2.0 |

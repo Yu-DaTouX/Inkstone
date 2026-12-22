@@ -62,6 +62,18 @@ export async function runWebResearchTests() {
     )
     check(structured.text.includes('```\nraw <block>\n  indented\n```'), '没有 code 子元素的 pre 仍输出代码围栏')
     check(structured.text.includes('````\na ``` b\n````'), '代码自带三反引号时围栏加长')
+    const messy = mod.extractHtml(`<html><body><main><h2>Messy</h2><template><style>.leak{color:red}</style></template><pre><code><span>const a = 1<br></span><span>const b = 2<br></span></code></pre>
+<table><thead><tr><th>Old<th>New<tbody><tr><td>a<td>b<tr><td>c<td>d</table>
+<table><tr><td>one</td><td>two</td></tr><tr class="spacer"></tr><tr><td colspan="2">wide</td></tr><tr><td>x<br>y</td><td><pre>p\nq</pre></td></tr></table>
+<table><tr><td>side</td><td><table><tr><td>inner</td><td>cell</td></tr></table></td></tr></table>
+<ol start="3"><li>three<ul><li>nested</li></ul></li><li>four</li></ol><p><a href="/x">snake_case [1]</a> <a href="/y"></a></p></main></body></html>`, 'https://example.com/')
+    check(messy.text.includes('```\nconst a = 1\nconst b = 2\n```'), '用 <br> 换行的代码块保留换行')
+    check(!messy.text.includes('leak'), 'template 里的内容不进正文')
+    check(messy.text.includes('| Old | New |\n| --- | --- |\n| a | b |\n| c | d |'), '省略结束标签的表格按行拆开')
+    check(messy.text.includes('| one | two |\n| --- | --- |\n| wide |  |\n| x<br>y | ```<br>p<br>q<br>``` |'), '空行不打断表格，合并单元格补齐列，单元格内换行写成 <br>')
+    check(messy.text.includes('side\n\n| inner | cell |\n| --- | --- |'), '套着表格的排版表格按正文输出，里层表格保留')
+    check(messy.text.includes('3. three\n   - nested\n4. four'), '有序列表沿用起始编号，子列表按编号宽度缩进')
+    check(messy.text.includes('[snake_case [1]](<https://example.com/x>)') && !messy.text.includes('example.com/y'), '链接文字不加转义，空链接不输出')
     let now = 1000
     const store = new mod.PageStore(() => now)
     const text = `${'intro line\n'.repeat(3000)}exception clause at the end\n`
