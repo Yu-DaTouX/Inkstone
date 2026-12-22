@@ -131,7 +131,7 @@
   .v3-flight-ghost__body {
     flex: 1 1 auto;
     min-width: 0;
-    color: var(--fg3);
+    color: var(--fg);
     font-size: var(--d-prose);
     line-height: var(--d-prose-lh);
     white-space: pre-wrap;
