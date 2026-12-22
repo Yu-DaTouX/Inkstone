@@ -271,6 +271,17 @@
     pointer-events: auto;
   }
 
+  /* 输入框右缘到会话栏（或窗口边）之间的留白，底边与输入框对齐 */
+  .v3-queue-lane {
+    position: absolute;
+    right: calc(var(--bar-reserve, 0px) + var(--s-8));
+    bottom: var(--s-24);
+    z-index: 4;
+    width: max(0px, var(--col-pad-r) - var(--composer-bleed) - var(--bar-reserve, 0px) - var(--s-8) * 2);
+    container: queue-lane / inline-size;
+    pointer-events: none;
+  }
+
   .v3-chat,
   .v3-split-col {
     container: v3-lane / inline-size;

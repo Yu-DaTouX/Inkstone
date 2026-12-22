@@ -734,7 +734,6 @@ export function ComposerV3(): JSX.Element {
 
   return (
     <div className="composer-v3" ref={rootRef} data-testid="composer-v3" data-session-quote-drop data-quote-label={t('composer.quoteDrop')}>
-      <QueueControl />
       <PendingModelChange />
       <ComposerFrame
         editor={editor}
@@ -744,6 +743,7 @@ export function ComposerV3(): JSX.Element {
             <AskDock />
             <ComputerGrantBar value={value} />
             <PlanCard />
+            <QueueControl />
             {stash.isOpen ? (
               <ComposerStashMenuV3
                 entries={stash.entries}

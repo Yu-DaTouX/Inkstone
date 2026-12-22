@@ -1,7 +1,8 @@
-import { observeHeight } from '../features/split/split-measure'
-import { memo, useCallback, useRef, type JSX } from 'react'
+import { observeHeight, observeWidth } from '../features/split/split-measure'
+import { memo, useCallback, useRef, useState, type JSX } from 'react'
 import { SessionView } from '../features/session/SessionView'
 import { ComposerV3 } from '../features/composer/ComposerV3'
+import { QUEUE_LANE_MIN, QueueLaneContext } from '../features/composer/queue-lane'
 
 export const ChatMain = memo(function ChatMain(): JSX.Element {
   const convRef = useRef<HTMLDivElement | null>(null)
@@ -11,10 +12,15 @@ export const ChatMain = memo(function ChatMain(): JSX.Element {
       convRef.current?.style.setProperty('--composer-h', `${Math.max(0, height - planList)}px`)
     })
   }, [])
+  const [lane, setLane] = useState<HTMLElement | null>(null)
+  const laneRef = useCallback((element: HTMLDivElement | null) => {
+    return observeWidth(element, (width) => setLane(width >= QUEUE_LANE_MIN ? element : null))
+  }, [])
   return (
-    <>
+    <QueueLaneContext.Provider value={lane}>
       <div className="v3-conv" ref={convRef}><SessionView /></div>
       <div className="v3-composer" ref={composerRef}><ComposerV3 /></div>
-    </>
+      <div className="v3-queue-lane" ref={laneRef} />
+    </QueueLaneContext.Provider>
   )
 })

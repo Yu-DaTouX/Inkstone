@@ -2,7 +2,7 @@
   .v3-composer > .composer-v3 {
     pointer-events: none;
   }
-  .composer-v3 > :not(.t3-queue) {
+  .composer-v3 > * {
     pointer-events: auto;
   }
   .composer-v3__editor-row {
