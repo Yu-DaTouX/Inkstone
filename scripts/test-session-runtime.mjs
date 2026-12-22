@@ -18,6 +18,20 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(cold['cold-0'].draft === '待发送' && !cold['cold-0'].messages.length, '过期历史释放后仍保留草稿')
   ok(runtime.pruneSessionRuntimes(cold, new Set()) === cold, '反复裁剪不重建已瘦身的草稿和整个缓存')
   const large = { ...map['cold-5'], messages: [{ id: 'big', text: 'x'.repeat(5 * 1024 * 1024) }] }
+  const image = { id: 'img', name: 'a.png', mimeType: 'image/png', size: 1, data: 'x', preview: 'x' }
+  const imageOnly = { ...map['cold-5'], messages: [], draft: '', draftAttachments: [image] }
+  ok(runtime.pruneSessionRuntimes({ imageOnly }, new Set()).imageOnly?.draftAttachments[0].id === 'img', '只有图片的草稿不会被当成空会话裁掉')
+  ok(runtime.hasDraftContent(imageOnly) && !runtime.hasDraftContent({ draft: ' ', draftAttachments: [] }), '只有图片也算草稿，空白不算')
+
+  const owner = { sessionId: 'sent', runId: 'r', generation: 1 }
+  const early = { 'run:r': { ...imageOnly, runtime: { ...owner, sessionId: '' }, draft: '先写的' } }
+  const moved = runtime.migrateSessionRuntime(early, owner)
+  ok(moved.sent.draft === '先写的' && moved.sent.draftAttachments.length === 1, '会话编号到位后草稿和图片一起迁过去')
+  const cleared = runtime.updateSessionRuntime(moved, owner, { draft: '', draftAttachments: [] })
+  const again = runtime.migrateSessionRuntime(cleared, owner)
+  ok(!runtime.hasDraftContent(again.sent), '发送清空后，再次推送不会把旧草稿拷回来')
+  ok(!runtime.hasDraftContent(runtime.migrateSessionRuntime(again, { ...owner, sessionId: 'next' }).next), '同一进程换到新会话也不带上旧草稿')
+
   ok(!runtime.pruneSessionRuntimes({ large }, new Set()).large, '超预算的冷历史被释放')
   ok(runtime.pruneSessionRuntimes({ large }, new Set(['large'])).large === large, '受保护的前台历史不会因预算被裁掉')
 })

@@ -28,6 +28,7 @@ const WORK_RULES = [
   `${EXTERNAL_DATA} ${CREDENTIAL_RULE} unless the user explicitly authorizes that specific action in their own message. Required approvals still apply.`
 ]
 const REPORT_RULES = [
+  'The user is one person. Address them in the singular (Chinese: 你, not 你们), also when discussing their project, its code or past decisions.',
   'State results plainly. Never claim unverified success. Note uncertainty and scope limits. Skip unsolicited recaps and closing offers.',
   'Follow requested format, length and style exactly. Otherwise use *supporting detail* (except code/paths), **bold** only for 1–2 nonadjacent decisions, actions, risks or failures, ### for multi-part replies.'
 ]

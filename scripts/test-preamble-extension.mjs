@@ -20,6 +20,8 @@ export async function runPreambleExtensionTests(ok, mod) {
   ok(/Never claim unverified success/.test(REPORT_GUIDANCE) && /scope limits/.test(REPORT_GUIDANCE), '汇报标明未验证和范围限制')
   ok(/Follow requested format, length and style/.test(REPORT_GUIDANCE), '用户要求的格式优先')
 
+  ok(/one person.*singular.*你, not 你们/.test(REPORT_GUIDANCE), '用户是一个人，用“你”称呼')
+
   const handlers = {}
   extension({ on: (name, fn) => (handlers[name] = fn) })
   ok(typeof handlers.before_agent_start === 'function', '扩展注册了 before_agent_start')

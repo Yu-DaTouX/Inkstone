@@ -4,7 +4,8 @@ import { useStore } from '../../../state/store'
 import { useTerminalJobs } from '../../../state/terminal-jobs'
 import { isLiveTerminalJob, type TerminalJob } from '../../../../../shared/terminal-jobs'
 import type { RunSnapshot } from '../../../../../shared/runs'
-import type { SessionSummary, SubagentRun } from '../../../../../shared/ipc'
+import type { RunnerStatus, SessionSummary, SubagentRun } from '../../../../../shared/ipc'
+import type { SubmittingMessage } from '../../../state/submitting-messages'
 import { memoByReference } from '../../lib/memoByReference'
 import { scopedKeyOf } from './types'
 import { buildSidebarSections, type SidebarSections } from './sections'
@@ -120,7 +121,41 @@ const firstUserLine = memoByReference((messages: ReadonlyArray<{ role: string; t
 
 const unlistedMemory = new Map<string, { name: string; cwd: string }>()
 
-export function withUnlistedRuns(sessions: readonly SessionSummary[], runs: readonly RunSnapshot[], current?: { sessionId: string; name: string; cwd?: string }): readonly SessionSummary[] {
+type RunnerOwner = Pick<RunnerStatus, 'sessionId' | 'sessionFile' | 'projectId' | 'isolationBranch' | 'cwd'>
+
+const runnerOwnerSignature = memoByReference((runners: readonly RunnerStatus[]): string =>
+  JSON.stringify(runners.map(({ sessionId, sessionFile, projectId, isolationBranch, cwd }) => ({ sessionId, sessionFile, projectId, isolationBranch, cwd })))
+)
+
+/** 消息已提交、运行还没开始（建工作树、等 pi 接收）时，先给左栏一条运行中的占位。 */
+export function submittingRuns(submissions: readonly SubmittingMessage[], sessions: readonly SessionSummary[], runs: readonly RunSnapshot[], owners: readonly RunnerOwner[]): RunSnapshot[] {
+  if (submissions.length === 0) return []
+  const known = new Set(sessions.map((session) => session.id))
+  for (const run of runs) if (run.phase.kind !== 'done' && run.phase.kind !== 'failed' && run.phase.kind !== 'stopped') known.add(run.sessionId)
+  const out: RunSnapshot[] = []
+  for (const { identity, message } of submissions) {
+    const owner = owners.find((item) => !!item.sessionId && item.sessionId === (identity.sessionId ?? identity.draftKey))
+    const sessionId = identity.sessionId ?? owner?.sessionId
+    const sessionPath = identity.path ?? owner?.sessionFile
+    const startedAt = message.timestamp ?? Date.now()
+    if (!sessionId || !sessionPath || known.has(sessionId) || runs.some((run) => run.sessionId === sessionId && run.startedAt >= startedAt)) continue
+    known.add(sessionId)
+    out.push({
+      runId: message.id,
+      code: '',
+      kind: 'session',
+      sessionId,
+      sessionPath,
+      title: (message.text ?? '').trim().split('\n', 1)[0].slice(0, 80),
+      startedAt,
+      phase: { kind: 'running', since: startedAt, activity: 'waiting-model' },
+      counts: { tools: 0, edits: 0, errors: 0 }
+    })
+  }
+  return out
+}
+
+export function withUnlistedRuns(sessions: readonly SessionSummary[], runs: readonly RunSnapshot[], current?: { sessionId: string; name: string; cwd?: string }, owners: readonly RunnerOwner[] = []): readonly SessionSummary[] {
   const ids = new Set(sessions.map((session) => session.id))
   const paths = new Set(sessions.map((session) => session.path))
   for (const id of ids) unlistedMemory.delete(id)
@@ -131,21 +166,37 @@ export function withUnlistedRuns(sessions: readonly SessionSummary[], runs: read
     ids.add(run.sessionId)
     paths.add(run.sessionPath)
     if (current?.sessionId === run.sessionId) unlistedMemory.set(run.sessionId, { name: current.name, cwd: current.cwd ?? '' })
+    const owner = owners.find((item) => item.sessionId === run.sessionId)
+    const projectId = run.projectId ?? owner?.projectId
     const known = unlistedMemory.get(run.sessionId)
     pending.push({
       id: run.sessionId,
       path: run.sessionPath,
-      cwd: known?.cwd ?? '',
+      cwd: known?.cwd || owner?.cwd || '',
       title: run.title || known?.name || '',
       named: false,
       createdAt: run.startedAt,
       updatedAt: run.startedAt,
       lastActivityAt: run.startedAt,
       messageCount: 0,
-      ...(run.projectId ? { projectId: run.projectId } : {})
+      ...(projectId ? { projectId } : {}),
+      ...(owner?.isolationBranch ? { worktreeBranch: owner.isolationBranch } : {})
     })
   }
   return pending.length === 0 ? sessions : [...sessions, ...pending]
+}
+
+const SUBMITTING_HOLD_MS = 1000
+
+// 提交结束到运行快照推到界面有约 0.1 秒空档；多留一会，免得这一行退场又进场。
+function useHeldSubmissions(): readonly SubmittingMessage[] {
+  const submissions = useStore((s) => s.submittingMessages)
+  const [held, setHeld] = useState(submissions)
+  useEffect(() => {
+    const id = window.setTimeout(() => setHeld(submissions), submissions.length ? 0 : SUBMITTING_HOLD_MS)
+    return () => window.clearTimeout(id)
+  }, [submissions])
+  return submissions.length ? submissions : held
 }
 
 export function useSidebarSections(): SidebarSections {
@@ -154,7 +205,9 @@ export function useSidebarSections(): SidebarSections {
   const manualTitles = useStore((s) => s.manualTitles)
   const projects = useStore((s) => s.settings?.projects)
   const projectNames = useStore((s) => s.settings?.projectNames)
-  const runs = useSidebarRuns()
+  const startedRuns = useSidebarRuns()
+  const submissions = useHeldSubmissions()
+  const ownerSignature = useStore((s) => runnerOwnerSignature(s.runners))
   const currentId = useStore((s) => s.session?.sessionId)
   const currentName = useStore((s) => s.session?.sessionName || firstUserLine(s.messages))
   const currentCwd = useStore((s) => s.session?.cwd)
@@ -165,7 +218,12 @@ export function useSidebarSections(): SidebarSections {
     void useTerminalJobs.getState().load()
   }, [])
   return useMemo(() => {
-    const listed = withUnlistedRuns(sessions, runs, currentId && currentName ? { sessionId: currentId, name: currentName, cwd: currentCwd } : undefined)
+    const owners = JSON.parse(ownerSignature) as RunnerOwner[]
+    const submitting = submittingRuns(submissions, sessions, startedRuns, owners)
+    // 真正的运行快照没有标题；记下提交时的首行，接手后标题不会变空。
+    for (const run of submitting) unlistedMemory.set(run.sessionId, { name: run.title, cwd: '' })
+    const runs = submitting.length ? [...startedRuns, ...submitting] : startedRuns
+    const listed = withUnlistedRuns(sessions, runs, currentId && currentName ? { sessionId: currentId, name: currentName, cwd: currentCwd } : undefined, owners)
     return buildSidebarSections({
       sessions: listed,
       runs,
@@ -176,7 +234,7 @@ export function useSidebarSections(): SidebarSections {
       now,
       subagentsSince: backgroundSinceOf(listed, subagentSignature, jobSignature)
     })
-  }, [sessions, runs, currentId, currentName, currentCwd, projects, projectNames, titles, manualTitles, now, subagentSignature, jobSignature])
+  }, [sessions, startedRuns, submissions, ownerSignature, currentId, currentName, currentCwd, projects, projectNames, titles, manualTitles, now, subagentSignature, jobSignature])
 }
 
 export function useActiveThreadKey(): string | null {

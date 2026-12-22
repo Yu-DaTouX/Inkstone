@@ -5,6 +5,7 @@ import { currentLang } from '../../../i18n/lang'
 import { deleteSessionWithUndo } from '../../../features/sidebar/session-undo-toast'
 import { leaveSessionAfter, openSidebarSession } from '../../../features/sidebar/session-advance'
 import { ensureProjectForCwd, setProjectArchived } from '../../../features/sidebar/ProjectHeader'
+import { discardSidebarDraft } from './draft'
 import type { ThreadRef } from './types'
 
 function sessionOf(ref: ThreadRef) {
@@ -95,7 +96,7 @@ export const sidebarActions: SidebarActions = {
     await deleteSessionWithUndo(item.path, titleOf(ref), (key, vars) => translate(lang, key, vars))
   },
   discardDraft(ref) {
-    useStore.getState().setSessionDraft('', ref.threadId)
+    discardSidebarDraft(ref.threadId)
   },
   async copyPath(ref) {
     await copyText(sessionOf(ref)?.cwd ?? '')

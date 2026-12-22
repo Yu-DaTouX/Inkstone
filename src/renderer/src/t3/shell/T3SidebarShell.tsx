@@ -42,6 +42,7 @@ import { useSessionJump } from '../../features/sidebar/use-session-jump'
 import {
   NO_PROJECT_ID,
   discardSidebarDraft,
+  reopenDraftInNewSession,
   resolveRowStatus,
   rowIsReceded,
   scopedKeyOf,
@@ -677,11 +678,7 @@ export const T3SidebarShell = memo(function T3SidebarShell(props: T3SidebarShell
                         void openSidebarSession({ path: runner.sessionFile })
                         return
                       }
-                      const text = state.sessionRuntimes[draftId]?.draft ?? ''
-                      void state.newSession(runner?.cwd ? { cwd: runner.cwd } : undefined).then(() => {
-                        useStore.setState({ editorInject: { text, mode: 'replace' } })
-                        discardSidebarDraft(draftId)
-                      })
+                      void reopenDraftInNewSession(draftId, runner?.cwd)
                     }}
                     onDiscardDraft={(draftId) => discardSidebarDraft(draftId)}
                     onDraftContextMenu={(draftId) => {

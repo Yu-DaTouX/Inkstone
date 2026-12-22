@@ -194,6 +194,12 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
   ok(cleanSuggestion('验证码：123456') === '' && cleanSuggestion('👌') === '' && cleanSuggestion('】【。') === '', '凭据形状、只有符号或表情的预测丢弃')
   ok(cleanSuggestion('继续推进吧。', '继续推进吧') === '' && cleanSuggestion('继续推进吧', '先别动') === '继续推进吧', '和用户上一句一样的预测丢弃')
 
+  const asked = '其余升级都没试装。\n\n要不要我先做第一部分，外加 `settings-guard-seal.ts` 的异步改造？这两件改动小。\n\n1. 先跑测试\n2. 直接提交'
+  ok(cleanSuggestion('要不要我先做第一部分，外加 settings-guard-seal.ts 的异步改造？', '', asked) === '', '照抄助手的提问不显示，忽略反引号差异')
+  ok(cleanSuggestion('要提交吗？', '', '改好了，要提交吗？') === '' && cleanSuggestion('Want me to commit this?', '', 'Done. Want me to commit this?') === '', '抄提问的后半句或英文提问同样不显示')
+  ok(cleanSuggestion('先跑测试', '', asked) === '先跑测试' && cleanSuggestion('先测试', '', '要提交还是先测试？') === '先测试', '选助手给的选项照常显示')
+  ok(cleanSuggestion('先做第一部分', '', asked) === '先做第一部分' && cleanSuggestion('为什么要异步？', '', asked) === '为什么要异步？', '回答提问或自己发问照常显示')
+
   const registry = { find: (provider, id) => ({ provider, id, api: id.startsWith('claude') ? 'anthropic-messages' : 'openai-codex-responses' }), streamSimple: () => ({}) }
   const opus = predictionRoute({ provider: 'anthropic', id: 'claude-opus-5-5', api: 'anthropic-messages' }, registry)
   ok(opus?.model.id === 'claude-haiku-5-5' && opus.model.provider === 'anthropic' && opus.reasoning === undefined, 'Claude 主会话用同一登录下的 Haiku 5.5，不开思考')

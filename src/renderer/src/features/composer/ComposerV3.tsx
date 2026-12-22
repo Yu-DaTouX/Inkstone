@@ -72,6 +72,7 @@ import { ImageViewer } from './image-viewer'
 import { ComposerHeightHandle } from './ComposerHeightHandle'
 import { PendingModelChange } from './PendingModelChange'
 import { ComposerWidthHandles } from './ComposerWidthHandles'
+import { writeDraftAttachments } from '../../state/slices/queue-recovery'
 import { loadDraft, restoreDraft, saveDraft } from './draft-store'
 import { COMPUTER_MENTION } from '../../../../shared/computer-mention'
 import './composer.css'
@@ -323,6 +324,9 @@ export function ComposerV3(): JSX.Element {
     setCursor(draftKey ? restored.text.length : null)
     if ((leavingConversation || restored.attachments.length) && restored.attachments !== state.attachments && (restored.attachments.length || state.attachments.length)) {
       useStore.setState({ attachments: restored.attachments })
+    }
+    if (draftKey && restored.attachments.length && !state.sessionRuntimes[draftKey]?.draftAttachments?.length) {
+      useStore.setState((s) => ({ sessionRuntimes: writeDraftAttachments(s, draftKey, restored.attachments) }))
     }
   }, [conversationKey, draftKey])
   const draftReady = !!draftKey && hydratedDraftKey === draftKey && hydratedConversation.current === conversationKey

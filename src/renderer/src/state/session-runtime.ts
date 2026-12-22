@@ -125,11 +125,12 @@ function mergeMigratedRuntime(
   runtime: RuntimeEnvelope
 ): SessionRuntimeSnapshot {
   if (!target) return { ...source, runtime }
+  const targetAttachments = target.draftAttachments ?? []
   return {
     ...target,
     runtime: target.runtime.generation >= runtime.generation ? target.runtime : runtime,
-    draft: target.draft || source.draft,
-    draftAttachments: (target.draftAttachments ?? []).length ? target.draftAttachments : source.draftAttachments ?? [],
+    draft: target.draftInitialized ? target.draft : target.draft || source.draft,
+    draftAttachments: target.draftAttachmentsInitialized || targetAttachments.length ? targetAttachments : source.draftAttachments ?? [],
     models: target.models.length ? target.models : source.models,
     thinkingLevels: target.thinkingLevels.length ? target.thinkingLevels : source.thinkingLevels,
     commands: target.commands.length ? target.commands : source.commands
@@ -157,6 +158,8 @@ export function migrateSessionRuntime(
       continue
     }
     out = { ...out, [targetKey]: mergeMigratedRuntime(out[targetKey], source, runtime) }
+    // 源键会留着，每次推送都再迁一遍；草稿不清掉就会在发送后又被拷回来。
+    if (source.draft || source.draftAttachments?.length) out[sourceKey] = { ...source, draft: '', draftAttachments: [] }
   }
   return out
 }
@@ -387,6 +390,10 @@ export function migratePathDraft(
   return out
 }
 
+export function hasDraftContent(entry: Pick<SessionRuntimeSnapshot, 'draft' | 'draftAttachments'>): boolean {
+  return !!entry.draft?.trim() || !!entry.draftAttachments?.length
+}
+
 export function pruneSessionRuntimes(map: SessionRuntimeMap, protectedKeys: ReadonlySet<string>): SessionRuntimeMap {
   const cold = Object.entries(map).filter(([key, value]) => !protectedKeys.has(key) &&
     !value.session?.isAgentRunning && !value.session?.isStreaming && !value.session?.isCompacting &&
@@ -397,7 +404,7 @@ export function pruneSessionRuntimes(map: SessionRuntimeMap, protectedKeys: Read
   let bytes = 0
   let out = map
   for (const [key, value] of cold) {
-    if (count < COLD_SESSION_LIMIT && !(value.draft && value.messages.length === 0)) {
+    if (count < COLD_SESSION_LIMIT && !(hasDraftContent(value) && value.messages.length === 0)) {
       const size = historyBytes(value.messages)
       if (bytes + size <= COLD_HISTORY_BYTES_LIMIT) {
         count++
@@ -405,7 +412,7 @@ export function pruneSessionRuntimes(map: SessionRuntimeMap, protectedKeys: Read
         continue
       }
     }
-    if (value.draft && draftCount < 16) {
+    if (hasDraftContent(value) && draftCount < 16) {
       draftCount++
       if (slimDrafts.has(value)) continue
       if (out === map) out = { ...map }
