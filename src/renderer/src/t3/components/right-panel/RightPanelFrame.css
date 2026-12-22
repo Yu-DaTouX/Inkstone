@@ -32,7 +32,6 @@
   }
   .t3-rp-frame__sheet.ui-sheet--retained {
     transform: translateX(calc(100% + var(--float-panel-gap)));
-    transition-timing-function: var(--ease);
   }
   .ui-sheet-overlay--retained[data-open] .t3-rp-frame__sheet.ui-sheet--retained {
     transform: none;
