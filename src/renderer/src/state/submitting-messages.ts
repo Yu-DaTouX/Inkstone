@@ -3,7 +3,7 @@ import type { ComposerSubmitIdentity } from './composer-recovery'
 
 export interface SubmittingMessage {
   identity: ComposerSubmitIdentity
-  message: UIMessage
+  message: UIMessage & { timestamp: number }
   previousIds: string[]
 }
 

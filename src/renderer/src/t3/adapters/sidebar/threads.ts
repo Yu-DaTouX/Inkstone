@@ -137,7 +137,7 @@ export function submittingRuns(submissions: readonly SubmittingMessage[], sessio
     const owner = owners.find((item) => !!item.sessionId && item.sessionId === (identity.sessionId ?? identity.draftKey))
     const sessionId = identity.sessionId ?? owner?.sessionId
     const sessionPath = identity.path ?? owner?.sessionFile
-    const startedAt = message.timestamp ?? Date.now()
+    const startedAt = message.timestamp
     if (!sessionId || !sessionPath || known.has(sessionId) || runs.some((run) => run.sessionId === sessionId && run.startedAt >= startedAt)) continue
     known.add(sessionId)
     out.push({
