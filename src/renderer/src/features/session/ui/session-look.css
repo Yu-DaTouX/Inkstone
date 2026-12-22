@@ -204,11 +204,14 @@
   .v3-act-time, .v3-act-model { color: var(--fg3); font-size: var(--t-footnote); font-variant-numeric: tabular-nums; }
   .v3-msg-meta > * { flex-shrink: 0; white-space: nowrap; }
   .v3-msg-meta > .v3-act-model { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  /* 收缩顺序：操作进度条先缩（计数保留），缩到头后才省略模型名；时间、耗时、失败数、复制钮不缩。
-     模型名保持系数 1：可收缩项的系数和小于 1 时负空间分不完，没有进度条的回复会把复制钮挤出去。
-     进度条按钮系数 1000，收缩量按“系数 × 基准宽”分摊，它缩到头之前模型名几乎不丢宽度。
-     网格轨道 minmax(0, 192px)：按钮的最大内容宽含整条进度条，最小内容宽只剩计数，进度条可一直缩到 0 */
-  .v3-msg-meta.v3-turn-meta > .v3-operation-trigger:has(> .v3-process-strip) { display: grid; grid-template-columns: minmax(0, calc(var(--s-48) * 4)) auto; flex-shrink: 1000; min-width: min-content; }
+  /* 先给计数和模型名留位，再让进度条吃剩余宽度。条满后空隙交给 gap 的 auto 外边距，
+     避免进度条和模型名一起收缩，导致模型名只差零点几像素就触发省略。 */
+  .v3-msg-meta.v3-turn-meta > .v3-operation-trigger:has(> .v3-process-strip) {
+    display: grid;
+    grid-template-columns: minmax(0, calc(var(--s-48) * 4)) auto;
+    flex: 1 0 min-content;
+    max-width: max-content;
+  }
   .v3-msg-meta.v3-turn-meta > .v3-operation-trigger > .v3-process-strip { width: auto; }
   .v3-turn-meta { gap: var(--s-6); min-height: var(--size-btn-sm); margin-top: calc(-1 * var(--s-4)); }
   .v3-turn-meta > :is(span, [data-sum]) + :is(span, [data-sum])::before { content: '\00b7'; margin-inline-end: var(--s-6); color: var(--fg3); }

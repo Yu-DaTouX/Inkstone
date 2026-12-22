@@ -219,7 +219,7 @@
   .v3-operation-trigger:is([data-hovered], [data-focus-visible], [aria-expanded='true']) > .v3-operation-count,
   .v3-operation-failure:is([data-hovered], [data-focus-visible]) { text-decoration: underline; text-underline-offset: var(--s-2); }
   .v3-process-strip { display: flex; align-items: stretch; width: calc(var(--s-48) * 4); gap: var(--s-2); height: var(--size-btn-sm); min-width: 0; overflow: hidden; }
-  .v3-turn-meta > .v3-turn-meta-gap { flex: 1 1 0; min-width: 0; }
+  .v3-turn-meta > .v3-turn-meta-gap { flex: none; margin-inline-start: auto; }
   .v3-process-strip > i { --strip-color: var(--fg3); display: flex; align-items: center; flex: 1 1 0; min-width: var(--hair, 1px); }
   .v3-process-strip > i::before { content: ''; width: 100%; height: var(--s-6); border-radius: var(--r-2xs); background: var(--strip-color); }
   .v3-process-strip > i[data-kind='think'] { --strip-color: var(--line-ctl); }
