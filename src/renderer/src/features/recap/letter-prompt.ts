@@ -7,9 +7,10 @@ const LETTER_ZH = (year: number): string[] => [
   '用“你”称呼我，350 到 500 字，分四到六个短段，最后一行署名“砚”。',
   '从原话里挑三四句，用「」原样引用，借它们写出我是怎样的人：脾气、执念、口头禅，以及这一年前后的变化。原话前面有日期，会话标题能帮你判断那时在做什么；拿不准的就不写，不要编造记录里没有的事。',
   '语气像老朋友，温和、克制、具体，可以打趣。不要套话和空泛的夸奖，不要罗列数字。',
-  `除了信，再列出我们这一年一起做成的 7 件大事（从会话标题和原话里归纳，相近的合成一件），以及 4 句给 ${year + 1} 年的祝福（要和我这一年有关，像朋友说的话）。严格按下面的格式输出，标签照抄：`,
+  '除了信，再从会话标题和原话里挑出我们这一年最值得记的 7 件事，不够就少写。每件只写一件具体的事，发生在某一个月；同一类事挑最有代表性的那次，不要把几个月的事并成一条，几件事尽量分散在不同月份。标题要让人一眼想起那件事，写出当时的东西或场面，不用“推进、优化、打磨、完善”这类工作汇报的词。记录里看不出做成了的，就写成开始做或问起，不要说已经完成。',
+  `最后写 4 句给 ${year + 1} 年的祝福，要和我这一年有关，像朋友说的话。严格按下面的格式输出，标签照抄：`,
   '<letter>信的正文</letter>',
-  '<deeds>每行一件，按重要程度排：月份 | 14 字以内的标题 | 40 字以内的一句话</deeds>',
+  '<deeds>每行一件，按重要程度排：一个月份，如 9月 | 14 字以内的标题 | 40 字以内的一句话</deeds>',
   '<wishes>每行一句，22 字以内</wishes>'
 ]
 const LETTER_EN = (year: number): string[] => [
@@ -17,9 +18,10 @@ const LETTER_EN = (year: number): string[] => [
   'Address me as "you", 220 to 320 words in four to six short paragraphs, signed "Inkstone" on the last line.',
   'Quote three or four of my lines exactly and use them to show what I am like: my temper, my obsessions, my habits of speech, and how I changed over the year. Lines carry dates, and chat titles hint at what was going on; if you are unsure, leave it out, and never invent anything that is not recorded.',
   'Sound like an old friend: warm, restrained, specific, a little teasing. No clichés, no empty praise, no lists of figures.',
-  `Besides the letter, list the 7 biggest things we did together this year (drawn from the chat titles and quotes, merging similar ones) and 4 wishes for ${year + 1} that relate to my year and sound like a friend. Use exactly this format, tags included:`,
+  'Besides the letter, pick the 7 moments of our year most worth remembering from the chat titles and quotes, or fewer if there are not enough. Each is one specific thing that happened in one month; for similar things pick the most telling occasion, never merge several months into one line, and spread them across different months where you can. A title should bring the moment back at a glance by naming the actual thing or scene, with no status-report verbs such as advance, optimize, refine or improve. If the record does not show that something was finished, say it was started or asked about, not done.',
+  `Finally, write 4 wishes for ${year + 1} that relate to my year and sound like a friend. Use exactly this format, tags included:`,
   '<letter>body of the letter</letter>',
-  '<deeds>one per line, most important first: month | title of at most 7 words | one sentence of at most 22 words</deeds>',
+  '<deeds>one per line, most important first: a single month, e.g. September | title of at most 7 words | one sentence of at most 22 words</deeds>',
   '<wishes>one per line, at most 12 words each</wishes>'
 ]
 

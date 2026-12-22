@@ -3,7 +3,7 @@ import { hasVisibleBlocker } from '../feedback/coach-blocker'
 import { loadRecapData, type RecapData } from './recap-data'
 import { recapYear } from './recap-format'
 
-const STORE_KEY = 'yan.recap.invite'
+const STORE_KEY = 'yan.recap.card'
 const MIN_ACTIVE_DAYS = 7
 const QUIET_MS = 2500
 const POLL_MS = 500
