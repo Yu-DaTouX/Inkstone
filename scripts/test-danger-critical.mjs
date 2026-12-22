@@ -108,6 +108,17 @@ await runSuite(import.meta.url, async (ok) => {
     ok(secret(guard.criticalDanger('read', { path: authFile }, project)), '命中：read 工具读取模型凭据文件')
     ok(check('bash', 'cat auth.json').length === 0, '不命中：项目里的同名文件')
     ok(check('bash', 'cat ~/.pi/agent/settings.json').length === 0, '不命中：pi 目录里的其他文件')
+    const logs = '~/.inkstone/pi-agent/sessions/--E--pi-desktop--/2026-12-22T02-27-23-543Z_*.jsonl'
+    const metrics = `node .tmp/metrics.mjs ${logs}; tail -4 build.log; rg -n 'append|async' src/main/session.ts`
+    ok(check('bash', metrics).length === 0, '不命中：只统计指定项目的会话 JSONL，后接其他只读命令')
+    ok(!guard.detectDanger('bash', { command: metrics }, project).some(r => r.includes('模型凭据')), '常规危险检查也不把会话日志当成凭据')
+    ok(check('bash', 'ls ~/.pi/agent/sessions/*.jsonl').length === 0, '不命中：旧版会话目录下的日志文件名通配符')
+    ok(check('powershell', 'Get-Content "~\\.inkstone\\pi-agent\\sessions\\--D--项目--\\*.jsonl"').length === 0, '不命中：PowerShell 引号内的项目会话日志')
+    for (const path of ['*.json', 'auth.json', 'sessions/../*.json', 'sessions/../*.jsonl', 'sessions/*/*.jsonl', 'sessions/p/*.jsonl/../../*.json', 'sessions/p/*.jsonl*', 'sessions/p/*.jsonl::$DATA']) {
+      ok(secret(check('bash', `cat ${logs} ~/.inkstone/pi-agent/${path}`)), `命中：安全日志后另有凭据或不确定的通配路径 ${path}`)
+    }
+    ok(secret(check('bash', `cat ~/.inkstone/pi-agent/*.json; cat ${logs}`)), '命中：安全日志不掩盖前序凭据通配符')
+    ok(secret(check('bash', `cat ${logs}; cat auth.json`)), '命中：原始命令中的显式凭据名仍需确认')
     ok(guard.criticalDanger('read', { path: join(project, 'auth.json') }, project).length === 0, '不命中：read 工具读项目里的同名文件')
     ok(secret(guard.detectDanger('bash', { command: 'cat ~/.pi/agent/auth.json' }, project)), '自动批准档同样要问')
     const secretText = guard.criticalBlockReason(check('bash', 'cat ~/.pi/agent/auth.json'), 'The user did not answer within 1 minute')

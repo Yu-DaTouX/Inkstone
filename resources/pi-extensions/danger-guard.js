@@ -1336,10 +1336,15 @@ function scanCritical(command, reasons, depth, cwd, start, dialect = 'posix') {
 
 const CREDENTIAL_REASON = '访问 pi 与砚保存的模型凭据：'
 
-function hasWildcardInDirs(text, markers) {
+// A fixed sessions directory and a JSONL-only leaf cannot glob auth.json.
+// Exclude each matching path separately, never the rest of the command.
+const SESSION_LOG_PATH = /sessions\/(?:[\p{L}\p{N}_-][\p{L}\p{N}_.-]*\/)?[a-z0-9_?*-]+\.jsonl(?=["']?(?:$|[\s;|&)<>]))/iu
+
+function hasWildcardInDirs(text, markers, excludedPath) {
+  const exclude = excludedPath ? `(?!${excludedPath.source})` : ''
   return markers.some((marker) => {
     const escaped = marker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    return new RegExp(`${escaped}\\/[^\\s'"\`;|&)<>]*[*?]`, 'i').test(text)
+    return new RegExp(`${escaped}\\/${exclude}[^\\s'"\`;|&)<>]*[*?]`, 'iu').test(text)
   })
 }
 
@@ -1355,7 +1360,7 @@ export function credentialAccess(toolName, input, cwd) {
     if (hostScansTerminalInput(command)) return []
     const text = command.replace(/\\+/g, '/').replace(/\/{2,}/g, '/').toLowerCase()
     const markers = [...dirs, '.pi/agent', '.inkstone/pi-agent', 'pi_coding_agent_dir']
-    if (hasWildcardInDirs(text, markers)) return [`${CREDENTIAL_REASON}${file}`]
+    if (hasWildcardInDirs(text, markers, SESSION_LOG_PATH)) return [`${CREDENTIAL_REASON}${file}`]
     if (!/(?:^|[^\w.-])auth\.json(?![\w.-])/.test(text)) return []
     const near = text.includes('.pi/agent') || text.includes('.inkstone') || text.includes('pi_coding_agent_dir') || dirs.some((d) => text.includes(d)) || isInside(canonicalRoot(cwd || process.cwd()), dirs)
     return near ? [`${CREDENTIAL_REASON}${file}`] : []
