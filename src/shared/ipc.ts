@@ -772,6 +772,7 @@ export interface AppSettings {
   remoteAccess?: import('./remote-protocol').RemoteAccessSettings
   voiceInput?: import('./voice-input').VoiceInputSettings
   sendKey: 'auto' | 'enter' | 'ctrlEnter'
+  queuePlacement?: 'side' | 'above'
   responseDetail: 'brief' | 'standard' | 'detailed'
   density: 'compact' | 'standard' | 'comfortable'
   sound: SoundSettings

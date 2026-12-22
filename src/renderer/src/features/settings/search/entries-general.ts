@@ -51,6 +51,7 @@ export const GENERAL_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { id: 'session-retry-delay', section: 'session', zh: '首次重试等待', en: 'First retry delay', keywords: ['重试等待', '退避', 'backoff', 'delay'], more: true },
   { id: 'session-steering-mode', section: 'session', zh: '运行中插话', en: 'Steering while running', keywords: ['插话', '消息投递', 'steer', 'steering'], more: true },
   { id: 'session-follow-up-mode', section: 'session', zh: '排队消息', en: 'Queued messages', keywords: ['排队', '队列', 'follow-up', 'queue'], more: true },
+  { id: 'session-queue-placement', section: 'session', zh: '排队显示位置', en: 'Queue position', keywords: ['排队', '插话', '侧边', '输入框上方', '位置', 'queue', 'position', 'side'], more: true },
   { id: 'session-subagent-notify', section: 'session', zh: '子 Agent 结束时通知主会话', en: 'Notify parent when a subagent ends', keywords: ['子代理', '子 Agent', 'subagent', '父会话'] },
   { id: 'session-prompt-suggestions', section: 'session', zh: '预测下一句', en: 'Suggest next message', keywords: ['预测', '下一句', '建议', '灰字', 'Tab', 'suggestion', 'next message', 'prompt'], more: true },
   { id: 'session-prompt-suggestions-local', section: 'session', zh: '本地模型也预测', en: 'Local models too', keywords: ['本地模型', '本地', '预测', '显存', '显卡', 'local', 'gpu', 'suggestion'], more: true },

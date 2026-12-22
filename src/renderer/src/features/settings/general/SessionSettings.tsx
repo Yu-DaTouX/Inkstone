@@ -29,7 +29,7 @@ const TRANSLATE_TARGET_NAMES: Record<Exclude<TranslateTarget, 'auto'>, string> =
   ko: '한국어'
 }
 // 高级里的顶层设置数，折叠按钮旁显示
-const ADVANCED_COUNT = 17
+const ADVANCED_COUNT = 18
 
 export function SessionSettings(): ReactElement {
   const { lang } = useI18n()
@@ -317,6 +317,23 @@ export function SessionSettings(): ReactElement {
                 value={followUpMode}
                 options={queueOptions('v3-session-follow-up')}
                 onChange={(value) => void setFollowUpMode(value)}
+              />
+            }
+          />
+          <SettingsLine
+            settingId="session-queue-placement"
+            label={text.sessionQueuePlacement}
+            description={text.sessionQueuePlacementDesc}
+            fill
+            control={
+              <SettingsSegmented
+                label={text.sessionQueuePlacement}
+                value={settings?.queuePlacement ?? 'side'}
+                options={[
+                  { value: 'side', label: text.queuePlacementSide, testId: 'v3-session-queue-placement-side' },
+                  { value: 'above', label: text.queuePlacementAbove, testId: 'v3-session-queue-placement-above' }
+                ]}
+                onChange={(value) => void patchSettings({ queuePlacement: value })}
               />
             }
           />

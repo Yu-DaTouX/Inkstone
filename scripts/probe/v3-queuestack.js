@@ -144,7 +144,21 @@
     check(opCalls.filter((op) => op.op === 'edit').length === 1, '只提交了一次编辑')
 
     out.push('')
-    out.push('--- 7. 全部清除 ---')
+    out.push('--- 7. 显示位置 ---')
+    const laneEl = document.querySelector('.v3-queue-lane')
+    const inLane = () => !!laneEl?.contains(q('queue-stack'))
+    const attached = () => !!q('queue-stack')?.closest('[data-composer-banner-surface="attached"]')
+    if (laneEl) laneEl.style.width = '240px'
+    check(await until(inLane), '默认：侧边放得下时排队显示在侧边')
+    await store.getState().patchSettings({ queuePlacement: 'above' })
+    check(await until(() => attached() && !inLane()), '设为输入框上方后，侧边放得下也贴在输入框上沿')
+    await store.getState().patchSettings({ queuePlacement: 'side' })
+    check(await until(inLane), '改回侧边立即生效')
+    laneEl?.style.removeProperty('width')
+    check(await until(attached), '侧边放不下时退回输入框上方')
+
+    out.push('')
+    out.push('--- 8. 全部清除 ---')
     q('queue-clear-all')?.click()
     check(await until(() => opCalls.some((op) => op.op === 'clear')), '全部清除走 applyQueueOp clear')
     check(await until(() => [...document.querySelectorAll('.ui-toast')].some((el) => /已清除 4 条排队消息/.test(el.textContent ?? ''))), '清除后有可撤销提示')

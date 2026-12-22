@@ -82,6 +82,9 @@ export async function runSettingsStoreTests(ok) {
   await patchSettings({ streamWidth: undefined })
   ok((await getSettings()).streamWidth === undefined && !('streamWidth' in JSON.parse(await readFile(FILE, 'utf8'))), '恢复默认移除宽度覆盖')
 
+  ok(validateRendererSettingsPatch({ queuePlacement: 'above' }).queuePlacement === 'above' && (await patchSettings({ queuePlacement: 'above' })).queuePlacement === 'above' && JSON.parse(await readFile(FILE, 'utf8')).queuePlacement === 'above', '排队显示位置可改到输入框上方并落盘')
+  ok((await patchSettings({ queuePlacement: 'side' })).queuePlacement === undefined && (await patchSettings({ queuePlacement: 'x' })).queuePlacement === undefined, '排队显示位置改回侧边或写入无效值时恢复默认')
+
   ok((await getSettings()).quotaAutoResume === undefined, '额度用完自动续跑默认关闭')
   ok((await patchSettings({ quotaAutoResume: true })).quotaAutoResume === true, '打开额度用完自动续跑会落盘')
   ok(JSON.parse(await readFile(FILE, 'utf8')).quotaAutoResume === true, '磁盘上保存了自动续跑开关')
