@@ -86,21 +86,6 @@
     transition: opacity var(--dur-3) var(--ease-linear);
   }
 
-  /* 标题安全区：背景图位置由用户和图片决定，标题后垫一圈渐隐底色，花纹不压住标题尾字 */
-  :is(.v3-session:has(> .v3-home-image), .v3-main:has(> .v3-home-layer)) .v3-home-sky {
-    position: relative;
-    isolation: isolate;
-  }
-
-  :is(.v3-session:has(> .v3-home-image), .v3-main:has(> .v3-home-layer)) .v3-home-sky::before {
-    content: '';
-    position: absolute;
-    inset: calc(-1 * var(--s-24)) calc(-1 * var(--s-32));
-    z-index: -1;
-    background: radial-gradient(closest-side, color-mix(in srgb, var(--bg) 88%, transparent) 55%, transparent);
-    pointer-events: none;
-  }
-
   @keyframes v3-home-image-in {
     from {
       opacity: 0;
