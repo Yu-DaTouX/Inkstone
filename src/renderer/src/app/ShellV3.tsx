@@ -699,7 +699,7 @@ export default function ShellV3(): ReactElement {
         {!sidebarCompact ? <Sidebar {...sidebarActions} inert={!sidebarOpen || sidebarDragHidden} /> : shellRoot ? (
           <Sheet open={drawerOpen} onOpenChange={(open) => useUiV3.getState().setSidebarOpen(open)}>
             <SheetPopup container={shellRoot} keepMounted finalFocus={drawerFinalFocus} style={{ top: 'calc(var(--size-head) + var(--s-6))', left: 'var(--s-8)', bottom: 'var(--s-8)' }} aria-label={lang === 'en-US' ? 'Sidebar' : '侧栏'} data-testid="v3-sidebar-drawer">
-              <Sidebar {...sidebarActions} inert={!sidebarOpen} />
+              <Sidebar {...sidebarActions} inert={!sidebarOpen} drawer />
             </SheetPopup>
           </Sheet>
         ) : null}

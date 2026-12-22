@@ -1,5 +1,6 @@
 import {
   memo,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -33,7 +34,7 @@ import { BareButton, Badge, Kbd, TooltipTrigger, Tooltip, TooltipHint } from "..
 import { Menu, MenuItem, MenuPopup } from "../../../ui-coss/menu";
 import { useAnchoredPopover } from "../../../ui-coss/popover";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
-import { THREAD_HOVER_OPEN_DELAY_MS, ThreadHoverCard, ThreadHoverCardPopup } from "../ThreadHoverCard";
+import { THREAD_HOVER_OPEN_DELAY_MS, ThreadHoverCard, ThreadHoverCardOff, ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { createRowTipArbiter, isRowAction } from "./row-tip";
 import {
   ThreadDiffCount,
@@ -462,6 +463,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // 行内按钮（操作、取消置顶、关闭唤醒提示）与休眠菜单上只留它们自己的提示，见 row-tip.ts
   const [tipBlocked, setTipBlocked] = useState(false);
   const [rowTip, setRowTip] = useState(false);
+  const hoverCardOff = useContext(ThreadHoverCardOff);
   const [rowTipArbiter] = useState(() => createRowTipArbiter({ delay: THREAD_HOVER_OPEN_DELAY_MS, onBlocked: setTipBlocked, reopen: () => setRowTip(true), close: () => setRowTip(false) }));
   useEffect(() => () => rowTipArbiter.dispose(), [rowTipArbiter]);
   const withTip = (label: string, button: ReactElement) => (
@@ -598,7 +600,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         isDragging && "t3-thread-row--dragging",
       )}
     >
-      <TooltipTrigger isDisabled={isDragging || rowDragging} isOpen={rowTip && !tipBlocked && !isDragging && !rowDragging} onOpenChange={(open) => setRowTip(open && rowTipArbiter.allowOpen())} delay={THREAD_HOVER_OPEN_DELAY_MS}>
+      <TooltipTrigger isDisabled={hoverCardOff || isDragging || rowDragging} isOpen={rowTip && !hoverCardOff && !tipBlocked && !isDragging && !rowDragging} onOpenChange={(open) => setRowTip(open && rowTipArbiter.allowOpen())} delay={THREAD_HOVER_OPEN_DELAY_MS}>
             <div
               role="treeitem"
               tabIndex={-1}

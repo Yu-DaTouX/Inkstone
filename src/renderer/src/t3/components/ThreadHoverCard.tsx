@@ -1,10 +1,13 @@
-import type { ReactNode } from "react";
+import { createContext, type ReactNode } from "react";
 
 import { Tooltip } from "../../ui";
 import "./ThreadHoverCard.css";
 
 /** A row detail is a big card: it waits longer than a button hint so passing over rows does not raise one. */
 export const THREAD_HOVER_OPEN_DELAY_MS = 700;
+
+/** 窄窗抽屉右侧放不下详情卡，卡片会翻到列表上盖住下面的行，抽屉里干脆不弹 */
+export const ThreadHoverCardOff = createContext(false);
 
 export function ThreadHoverCardPopup({ children }: { children: ReactNode }) {
   return (
