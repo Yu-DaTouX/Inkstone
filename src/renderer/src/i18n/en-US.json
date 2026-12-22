@@ -557,7 +557,7 @@
   "picker.thinkUnknownShort": "unknown",
   "picker.thinkUnsupported": "This model does not support thinking levels",
   "picker.thinkUnsupportedShort": "unsupported",
-  "picker.thinkBusyAntigravity": "Antigravity can't change thinking level mid-turn. Switch after this turn finishes.",
+  "picker.thinkBusyAntigravity": "Available after this turn",
   "picker.effortHint.off": "Answers right away without reasoning.",
   "picker.effortHint.minimal": "A quick glance before answering.",
   "picker.effortHint.low": "Light reasoning for simple tasks.",
