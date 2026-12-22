@@ -384,7 +384,7 @@ export function UsagePage() {
                   <span className="usage-page-row-name" role="cell">
                     <span className="usage-page-row-label">
                       {icon ? <img src={icon} alt="" aria-hidden="true" /> : dimension === 'day' ? null : <i className="usage-page-row-icon" aria-hidden="true" />}
-                      <span>{row.label}</span>
+                      <span title={row.label}>{row.label}</span>
                     </span>
                     <span className="usage-page-row-bar" style={{ width: `${Math.max(2, row.ratio * 100)}%` }} aria-hidden="true" />
                   </span>
