@@ -4,6 +4,7 @@ export const PROMPT_SUGGESTION_STATUS_KEY = 'inkstone_prompt_suggestion'
 
 export interface SuggestionView {
   suggestion: string | undefined
+  lastUser?: string
   dismissed: string | null
   enabled: boolean
   running: boolean
@@ -13,10 +14,13 @@ export interface SuggestionView {
   composing?: boolean
 }
 
+const normalized = (text: string): string => text.replace(/[\u200B\u2060\uFEFF]/g, '').replace(/\s+/g, ' ').trim().replace(/[。.!！?？~～]+$/, '')
+
 export function visibleSuggestion(view: SuggestionView): string | null {
   const text = view.suggestion?.trim()
   if (!text || /^[!/]/.test(text) || !view.enabled || view.running || view.answering || view.composing) return null
   if (view.value !== '' || view.attachmentCount > 0 || text === view.dismissed) return null
+  if (view.lastUser && normalized(text) === normalized(view.lastUser)) return null
   return text
 }
 

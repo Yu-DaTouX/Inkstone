@@ -7,7 +7,7 @@ import { piCompactionRules } from './lib/pi-compaction-rules.mjs'
 
 const { hostMessageKind, isHostAutomatedMessage, isHostContinuation } = await import('../resources/pi-extensions/host-message.js')
 const { requestSlice } = await import('../resources/pi-extensions/ultracode.js')
-const { visibleTurns } = await import('../resources/pi-extensions/prompt-suggestion.js')
+const { lastUserText } = await import('../resources/pi-extensions/prompt-suggestion.js')
 const { subagentCapabilityGuide, default: subagentGuideExtension } = await import('../resources/pi-extensions/subagent-guide.js')
 const { environmentGuide } = await import('../resources/pi-extensions/capability-guide.js')
 const { runnerPrompt, SUBAGENT_WORK_GUIDANCE, SUBAGENT_READ_ONLY_WORK_GUIDANCE } = await import('../resources/pi-extensions/preamble.js')
@@ -74,16 +74,14 @@ ok(isHostContinuation('[额度换号 · 自动继续 1/1]\n…') && !isHostConti
   ]
   const slice = requestSlice(branch)
   ok(slice.prompt === '第一轮真实问题', 'ultracode 把续跑句排除在用户回合之外', slice.prompt)
-  const turns = visibleTurns(branch)
-  ok(turns.length === 1 && turns[0].includes('第一轮真实问题') && turns[0].includes('继续'), '提示建议只按真实用户回合建模，续跑回答归入原回合', JSON.stringify(turns))
+  ok(lastUserText(branch) === '第一轮真实问题', '预测去重跳过额度续跑指令')
   const forkBranch = [
     { type: 'message', message: { role: 'user', content: [{ type: 'text', text: '父会话问题' }] } },
     { type: 'message', message: { role: 'assistant', content: [{ type: 'text', text: '父会话回答' }] } },
     { type: 'message', message: { role: 'user', content: [{ type: 'text', text: '<fork-directive>\nYou are a forked worker.\n\n子任务\n</fork-directive>' }] } },
     { type: 'message', message: { role: 'assistant', content: [{ type: 'text', text: '子任务独立结果' }] } }
   ]
-  const forkTurns = visibleTurns(forkBranch)
-  ok(forkTurns.length === 1 && !forkTurns[0].includes('子任务独立结果'), '非续跑的 fork 指令后，子任务回答不拼到父会话上一真人回合', JSON.stringify(forkTurns))
+  ok(lastUserText(forkBranch) === '父会话问题', '预测去重跳过 fork 指令')
 }
 
 {

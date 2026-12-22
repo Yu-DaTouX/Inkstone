@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { appendInstruction } from './payload-instruction.js'
 import { loadUserPhrases } from './user-phrases.js'
-import { hostMessageKind, isHostAutomatedMessage } from './host-message.js'
+import { isHostAutomatedMessage } from './host-message.js'
 
 export const SUGGESTION_STATUS_KEY = 'inkstone_prompt_suggestion'
 export const SUGGESTION_MARKER = '[Inkstone: predict the user\'s next message]'
@@ -21,13 +21,8 @@ export const SUGGESTION_MIN_CHANCE = 30
 const FAILURE_LIMIT = 3
 const FAILURE_RETRY_EVERY = 10
 const REASONING_REJECTED = /reasoning|effort|unsupported|not supported|unknown (?:parameter|field)|invalid (?:parameter|value)/i
-export const EVIDENCE_HIGH_CHARS = 140_000
-export const EVIDENCE_LOW_CHARS = 80_000
-
 const COMPLETIONS_APIS = new Set(['openai-completions'])
 const RESPONSES_APIS = new Set(['openai-responses', 'azure-openai-responses', 'openai-codex-responses'])
-
-const KEEP_ASSISTANT_HOST_KINDS = new Set(['continuation', 'quota-resume', 'subagent-notice', 'host-notice'])
 
 const PREDICT_RULES = [
   'Write the message this user is already about to send: what they would really type, not what would be most useful to do next. If they would not recognize it as their own next message, output NONE. Showing nothing is fine; a wrong guess is a distraction.',
@@ -42,15 +37,7 @@ const PREDICT_RULES = [
   'Output one plain line and nothing else: the message, then " | ", then a whole number from 0 to 100 for how likely their next message is to ask for the same thing. Be honest and go low when their recent messages are mostly questions, corrections or long new requests. Format: 提交吧 | 55. Otherwise output only NONE.'
 ].join('\n')
 
-export const SEPARATE_SYSTEM_PROMPT = [
-  'You predict the next message a USER will type to their AI agent in Inkstone. Each message below is one past exchange between them, oldest first: `[user]` is what the user typed and `[assistant]` is what the agent replied. The last exchange ends with the agent\'s latest reply. Predict what the USER will type next.',
-  PREDICT_RULES
-].join('\n\n')
-
-const SEPARATE_ROUTES = [
-  { matches: (model) => /^gpt-/.test(model.id), id: 'gpt-6-luna', reasoning: 'low' }
-]
-
+const isGpt = (model) => /^gpt-/.test(model.id) && (RESPONSES_APIS.has(model.api) || COMPLETIONS_APIS.has(model.api))
 const isClaude = (model) => model.api === 'anthropic-messages' && /^claude-/.test(model.id)
 
 /** 上一次主请求没用上缓存，或已过缓存有效期：重发会按全价计费 */
@@ -88,7 +75,7 @@ export function isCredentialLike(text) {
   return CREDENTIAL_LIKE.some((pattern) => pattern.test(text))
 }
 
-const normalized = (text) => String(text ?? '').replace(/\s+/g, ' ').trim().replace(/[。.!！?？~～]+$/, '')
+const normalized = (text) => String(text ?? '').replace(/[\u200B\u2060\uFEFF]/g, '').replace(/\s+/g, ' ').trim().replace(/[。.!！?？~～]+$/, '')
 
 const compact = (text) => normalized(text).replace(/[\s`*_]+/g, '').toLowerCase()
 const ASKS = /[?？]\s*$|[吗呢]\s*$/
@@ -162,54 +149,12 @@ export function finalReply(messages) {
   return content.filter((block) => block?.type === 'text').map((block) => String(block.text ?? '')).join('\n').trim()
 }
 
-export function predictionRoute(model, registry) {
-  const route = SEPARATE_ROUTES.find((item) => item.matches(model))
-  if (!route) return null
-  let target = model.id === route.id ? model : null
-  try {
-    target ??= registry?.find?.(model.provider, route.id) ?? null
-  } catch {
-    target = null
-  }
-  if (!target || typeof registry?.streamSimple !== 'function') return null
-  return { model: target, reasoning: route.reasoning }
-}
-
 function textOf(content) {
   if (typeof content === 'string') return content
   return Array.isArray(content) ? content.filter((block) => block?.type === 'text').map((block) => String(block.text ?? '')).join('\n') : ''
 }
 
-export function visibleTurns(entries) {
-  const turns = []
-  let acceptAssistant = false
-  for (const entry of Array.isArray(entries) ? entries : []) {
-    const message = entry?.type === 'message' ? entry.message : null
-    if (!message) continue
-    const text = textOf(message.content).trim()
-    if (!text) continue
-    if (message.role === 'user') {
-      const hostKind = hostMessageKind(text)
-      if (hostKind !== null) {
-        if (!KEEP_ASSISTANT_HOST_KINDS.has(hostKind)) acceptAssistant = false
-        continue
-      }
-      turns.push({ user: text, assistant: [] })
-      acceptAssistant = true
-    } else if (message.role === 'assistant' && turns.length && acceptAssistant) turns.at(-1).assistant.push(text)
-  }
-  return turns.map((turn) => `[user]\n${turn.user}\n\n[assistant]\n${turn.assistant.join('\n\n')}`)
-}
-
-export function evidenceStart(turns, start = 0) {
-  let from = Math.min(Math.max(0, start), Math.max(0, turns.length - 1))
-  const size = (index) => turns.slice(index).reduce((sum, turn) => sum + turn.length, 0)
-  if (size(from) <= EVIDENCE_HIGH_CHARS) return from
-  while (from < turns.length - 1 && size(from) > EVIDENCE_LOW_CHARS) from += 1
-  return from
-}
-
-function lastUserText(entries) {
+export function lastUserText(entries) {
   for (const entry of [...(Array.isArray(entries) ? entries : [])].reverse()) {
     const message = entry?.type === 'message' ? entry.message : null
     if (message?.role !== 'user') continue
@@ -267,10 +212,9 @@ export function createPromptSuggestion({ enabled = suggestionsEnabled, localEnab
   let failures = 0
   let failureSkips = 0
   let lowerReasoningWorks = true
-  let evidenceFrom = { sessionId: null, start: 0 }
   let habits = { sessionId: null, phrases: null }
 
-  // 每个会话只读一次：独立请求把它放在系统提示里，中途变了会丢缓存
+  // 每个会话只读一次，避免每轮收尾扫描历史。
   const phrasesFor = (ctx, sessionId) => {
     if (!habitsEnabled()) return Promise.resolve([])
     if (habits.sessionId !== sessionId || !habits.phrases) {
@@ -308,29 +252,18 @@ export function createPromptSuggestion({ enabled = suggestionsEnabled, localEnab
     shown = null
   }
 
-  const separateRequest = (route, branch, sessionId, phrases) => {
-    const turns = visibleTurns(branch)
-    if (!turns.length) return null
-    const start = evidenceStart(turns, evidenceFrom.sessionId === sessionId ? evidenceFrom.start : 0)
-    evidenceFrom = { sessionId, start }
-    const messages = turns.slice(start).map((text) => ({ role: 'user', content: [{ type: 'text', text }], timestamp: 0 }))
-    return { model: route.model, context: { systemPrompt: [SEPARATE_SYSTEM_PROMPT, habitSection(phrases)].filter(Boolean).join('\n\n'), messages }, reasoning: route.reasoning }
-  }
-
   const request = async ({ registry, model, plan, sessionId, signal }) => {
-    if (plan.separate) {
-      return registry.streamSimple(plan.separate.model, plan.separate.context, {
-        maxTokens: MAX_TOKENS,
-        signal,
-        ...(sessionId ? { sessionId: `${sessionId}:prompt-suggestion` } : {}),
-        ...(plan.separate.reasoning ? { reasoning: plan.separate.reasoning } : {})
-      }).result()
-    }
     // 不设 disableContinuation 会顶掉主会话在服务端的续传状态（Anthropic message threads），主会话下一次请求就得整份重发
     return registry.complete(model, {
       systemPrompt: '',
       messages: [{ role: 'user', content: [{ type: 'text', text: '.' }], timestamp: Date.now() }]
-    }, { maxTokens: MAX_TOKENS, signal, disableContinuation: true, ...(sessionId ? { sessionId } : {}), onPayload: () => plan.payload })
+    }, {
+      maxTokens: MAX_TOKENS, signal, disableContinuation: true,
+      // Codex 的 WebSocket 续传按会话复用，不受 disableContinuation 控制；保留缓存键，预测单走 SSE。
+      ...(model.api === 'openai-codex-responses' ? { transport: 'sse' } : {}),
+      ...(sessionId ? { sessionId } : {}),
+      onPayload: () => plan.payload
+    })
   }
 
   const suggest = async ({ registry, model, ui, sessionOf, sessionId, plan, lastUser, reply, signal }) => {
@@ -358,7 +291,6 @@ export function createPromptSuggestion({ enabled = suggestionsEnabled, localEnab
   }
 
   const samePlan = (model, request, reply, phrases) => {
-    if (!request || request.provider !== model.provider || request.id !== model.id) return null
     const maxTokens = request.payload.thinking?.type === 'adaptive' ? ADAPTIVE_MAX_TOKENS : MAX_TOKENS
     const base = appendInstruction(model.api, request.payload, suggestionInstruction(reply, phrases), maxTokens, { keepPrefix: isClaude(model) })
     if (!base) return null
@@ -376,7 +308,11 @@ export function createPromptSuggestion({ enabled = suggestionsEnabled, localEnab
     if (!model || !registry || (isLocalModel(model) && !localEnabled())) return
     const reply = finalReply(event?.messages)
     if (!reply) return
-    if (isClaude(model) && captured && cacheIsCold(event.messages.findLast((message) => message?.role === 'assistant')?.usage, captured.at)) return
+    if (!captured || captured.provider !== model.provider || captured.id !== model.id) return
+    const usage = event.messages.findLast((message) => message?.role === 'assistant')?.usage
+    if (isClaude(model) && cacheIsCold(usage, captured.at)) return
+    // pi 已从 GPT 的 input 扣除缓存命中量；不沿用 Anthropic 的一小时缓存标记。
+    if (isGpt(model) && cacheIsCold({ input: usage?.input }, captured.at)) return
     const sessionOf = () => {
       try {
         return ctx.sessionManager?.getSessionId?.()
@@ -386,14 +322,12 @@ export function createPromptSuggestion({ enabled = suggestionsEnabled, localEnab
     }
     const sessionId = sessionOf()
     const branch = branchOf(ctx)
-    const route = predictionRoute(model, registry)
     controller?.abort()
     const current = new AbortController()
     controller = current
     const phrases = await phrasesFor(ctx, sessionId)
     if (current.signal.aborted) return
-    const separate = route ? separateRequest(route, branch, sessionId, phrases) : null
-    const plan = separate ? { separate } : samePlan(model, captured, reply, phrases)
+    const plan = samePlan(model, captured, reply, phrases)
     if (!plan) return
     void suggest({ registry, model, ui: ctx.ui, sessionOf, sessionId, plan, lastUser: lastUserText(branch), reply, signal: current.signal })
   }
@@ -402,10 +336,9 @@ export function createPromptSuggestion({ enabled = suggestionsEnabled, localEnab
     cancel(ui)
     lastRequest = null
     shown = null
-    evidenceFrom = { sessionId: null, start: 0 }
   }
 
-  return { onRequest, onAgentStart, onAgentEnd, cancel, reset, state: () => ({ shown, failures, lowerReasoningWorks, evidenceFrom }) }
+  return { onRequest, onAgentStart, onAgentEnd, cancel, reset, state: () => ({ shown, failures, lowerReasoningWorks }) }
 }
 
 export default function promptSuggestionExtension(pi) {
