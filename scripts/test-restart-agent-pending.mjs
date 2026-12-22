@@ -45,7 +45,10 @@ const registry = new RunnerRegistry({
 })
 const a = await registry.select({ cwd: 'C:/proj/a', sessionFile: 'C:/s/a.jsonl' })
 const b = await registry.select({ cwd: 'C:/proj/b', sessionFile: 'C:/s/b.jsonl', activate: false })
+// 后台空闲实例会被下一次选择复用；让 b 暂时有待办，才会另起第三个。
+controls.get(b.id).terminal = true
 const c = await registry.select({ cwd: 'C:/proj/c', activate: false })
+controls.get(b.id).terminal = false
 check(a.ok && b.ok && c.ok && registry.size === 3, '前置：三个运行实例')
 const agentOf = (id) => registry.agentOf(id)
 const [a0, b0, c0] = [agentOf(a.id), agentOf(b.id), agentOf(c.id)]

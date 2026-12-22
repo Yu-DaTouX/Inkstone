@@ -73,7 +73,7 @@ async function runImageAdapterTests({ generateImage, root, project, sessionFile 
     { type: 'response.image_generation_call.partial_image' },
     { type: 'response.output_item.done', item: { type: 'image_generation_call', result: PNG.toString('base64'), revised_prompt: 'revised' } }
   ])]], () => generateImage(
-    { prompt: '印章', provider: 'codex', model: 'gpt-image-2.5-sunburst' },
+    { prompt: '印章', provider: 'codex', transport: 'responses', model: 'gpt-image-2.5-sunburst' },
     ctx({ credentials: credentials({}, codexAuth), availability: { ...NO_PROVIDERS, codex: true } })
   ))
   const codexCall = codex.calls[0]
@@ -87,7 +87,7 @@ async function runImageAdapterTests({ generateImage, root, project, sessionFile 
   const codexFallback = await withFetch([['/codex/responses', async () => (++codexTries === 1
     ? new Response('{"error":{"message":"Unsupported model for image_generation"}}', { status: 400 })
     : sse([{ type: 'response.output_item.done', item: { type: 'image_generation_call', result: PNG.toString('base64') } }]))]], () => generateImage(
-    { prompt: '印章', provider: 'codex' },
+    { prompt: '印章', provider: 'codex', transport: 'responses' },
     ctx({ credentials: credentials({}, codexAuth), availability: { ...NO_PROVIDERS, codex: true } })
   ))
   assert(codexFallback.calls[0].body.tools[0].model === 'gpt-image-2-codex', 'Codex should default to the built-in GPT Image model')
@@ -98,29 +98,29 @@ async function runImageAdapterTests({ generateImage, root, project, sessionFile 
   const relayFallback = await withFetch([['/codex/responses', async () => (++relayTries === 1
     ? new Response('{"detail":"The \'gpt-6-luna\' model is not supported when using Codex with a ChatGPT account."}', { status: 400 })
     : sse([{ type: 'response.output_item.done', item: { type: 'image_generation_call', result: PNG.toString('base64') } }]))]], () => generateImage(
-    { prompt: '印章', provider: 'codex' },
+    { prompt: '印章', provider: 'codex', transport: 'responses' },
     ctx({ credentials: credentials({}, codexAuth), availability: { ...NO_PROVIDERS, codex: true } })
   ))
   assert(relayFallback.calls[1].body.model === 'gpt-5.6-sol' && relayFallback.calls[1].body.tools[0].model === 'gpt-image-2-codex', 'an unavailable relay model should fall back to gpt-5.6-sol')
   assert(relayFallback.result.model === 'gpt-image-2-codex', 'relay fallback keeps the pinned image model label')
 
   await withFetch([['/codex/responses', async () => sse([{ type: 'response.failed', response: { error: { message: 'quota' } } }])]], () => expectCode(
-    () => generateImage({ prompt: 'x', provider: 'codex' }, ctx({ credentials: credentials({}, codexAuth), availability: { ...NO_PROVIDERS, codex: true } })),
+    () => generateImage({ prompt: 'x', provider: 'codex', transport: 'responses' }, ctx({ credentials: credentials({}, codexAuth), availability: { ...NO_PROVIDERS, codex: true } })),
     'codex_response_failed',
     'Codex failure events should surface as codex_response_failed'
   ))
   await withFetch([['/codex/responses', async () => sse([{ type: 'response.output_text.delta', delta: 'I cannot edit this image.' }, { type: 'response.completed', response: { output: [] } }])]], () => expectCode(
-    () => generateImage({ prompt: 'x', provider: 'codex' }, ctx({ credentials: credentials({}, codexAuth), availability: { ...NO_PROVIDERS, codex: true } })),
+    () => generateImage({ prompt: 'x', provider: 'codex', transport: 'responses' }, ctx({ credentials: credentials({}, codexAuth), availability: { ...NO_PROVIDERS, codex: true } })),
     'codex_image_tool_not_called',
     'a text-only Codex reply should say the image tool was not called'
   ))
   const completedOnly = await withFetch([['/codex/responses', async () => sse([{ type: 'response.completed', response: { output: [{ type: 'image_generation_call', result: PNG.toString('base64') }] } }])]], () => generateImage(
-    { prompt: '印章', provider: 'codex' },
+    { prompt: '印章', provider: 'codex', transport: 'responses' },
     ctx({ credentials: credentials({}, codexAuth), availability: { ...NO_PROVIDERS, codex: true } })
   ))
   assert(completedOnly.result.model === 'gpt-image-2-codex', 'an image carried only in response.completed output should still be used')
   await withFetch([['/codex/responses', async () => new Response('{"error":{"message":"expired"}}', { status: 401 })]], () => expectCode(
-    () => generateImage({ prompt: 'x', provider: 'codex' }, ctx({ credentials: credentials({}, codexAuth), availability: { ...NO_PROVIDERS, codex: true } })),
+    () => generateImage({ prompt: 'x', provider: 'codex', transport: 'responses' }, ctx({ credentials: credentials({}, codexAuth), availability: { ...NO_PROVIDERS, codex: true } })),
     'codex_auth_rejected',
     'Codex 401 should map to codex_auth_rejected'
   ))

@@ -57,7 +57,7 @@ await runSuite(import.meta.url, async (ok) => {
       agent.queue = { reset: () => order.push('reset-queue') }
       agent.operations = { acquire: () => ({ ok: true, lease: 1 }), release: () => order.push('release') }
       agent.acp = { compacting: null, forgetContext: async () => { order.push('forget') } }
-      agent.hydrate = async () => { order.push('hydrate') }
+      agent.hydrate = async () => { order.push('hydrate'); return { ok: true } }
       await agent.nativeNavigate('e1')
       ok(order.join(',') === 'reset-queue,cancel-ui,hydrate,release', '纯 Pi 导航不经 ACP 清理，直接重置队列和问题请求', order.join(','))
     }

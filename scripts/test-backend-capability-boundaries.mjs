@@ -148,6 +148,7 @@ function agentWith(manager, permissionMode = 'all') {
   agent.cwd = project
   agent.rpcInstanceId = 'fixture-owner'
   agent.capabilityOpts = { runnerGeneration: 1 }
+  agent.turn = { tools: { approval() {} } }
   agent.getPermissionMode = async () => permissionMode
   agent.mcp = { connectionManager: () => manager, configError: () => undefined, current: () => undefined }
   return agent

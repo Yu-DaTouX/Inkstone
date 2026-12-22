@@ -1,8 +1,8 @@
+import { runSuite } from './lib/test-suite.mjs'
 import fsp from 'node:fs/promises'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { withTestDir } from './lib/test-env.mjs'
-import { runSuite } from './lib/test-suite.mjs'
 
 const line = (text, role = 'user') => JSON.stringify({ type: 'message', timestamp: '2026-12-01T00:00:00.000Z', message: { role, content: text } })
 const filler = Array.from({ length: 200 }, (_, i) => line(`填充 ${i} ${'abcdefghij'.repeat(20)}`, i % 2 ? 'assistant' : 'user')).join('\n')

@@ -5,22 +5,37 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
+import ts from 'typescript'
 
 const source = readFileSync('src/main/index.ts', 'utf8')
-const calls = ['startDataMaintenance(', 'startSessionPurgeSweep(', 'sweepCredentialFiles(', 'startDailyCredentialSweep(', 'sweepStaleTemps(', 'moveLegacyState(']
-for (const call of calls) {
-  const count = source.split(call).length - 1
-  assert.equal(count, 1, `index.ts 里 ${call} 只启动一处，便于核对只读判断（实际 ${count} 处）`)
+const tree = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true)
+const callsOf = (name) => {
+  const found = []
+  const visit = (node) => {
+    if (ts.isCallExpression(node) && node.expression.getText(tree) === name) found.push(node)
+    ts.forEachChild(node, visit)
+  }
+  visit(tree)
+  return found
 }
-assert.match(source, /if \(!isRestoredReadonly\(\)\) stopMaintenance\.push\(startDataMaintenance\(/, '只读恢复实例不启动数据维护（检查点清理、附件进回收站等）')
-assert.match(source, /if \(!isRestoredReadonly\(\)\) stopMaintenance\.push\(startSessionPurgeSweep\(\)\)/, '只读恢复实例不清理回收站与会话旁路数据')
-const block = /if \(!isRestoredReadonly\(\)\) \{\n([\s\S]*?)\n {2}\}/.exec(source.slice(source.indexOf('sweepCredentialFiles(') - 200))
-assert.ok(block, '凭据扫描、过期临时文件清扫与旧状态迁移在同一个只读判断块里')
-for (const call of ['sweepCredentialFiles(', 'startDailyCredentialSweep(', 'sweepStaleTemps(', 'moveLegacyState(']) {
-  assert.ok(block[1].includes(call), `只读恢复实例不执行 ${call.slice(0, -1)}`)
+const guarded = (node) => {
+  for (let child = node, parent = node.parent; parent; child = parent, parent = parent.parent) {
+    if (ts.isIfStatement(parent) && parent.thenStatement === child && parent.expression.getText(tree) === '!isRestoredReadonly()') return true
+  }
+  return false
+}
+const stoppedOnExit = (node) => ts.isCallExpression(node.parent) && node.parent.expression.getText(tree) === 'stopMaintenance.push'
+for (const [name, label] of [
+  ['startDataMaintenance', '数据维护（检查点清理、附件进回收站等）'], ['startSessionPurgeSweep', '回收站与会话旁路数据清理'],
+  ['sweepCredentialFiles', '凭据扫描'], ['startDailyCredentialSweep', '每日凭据扫描'],
+  ['sweepStaleTemps', '过期临时文件清扫'], ['moveLegacyState', '旧状态迁移']
+]) {
+  const calls = callsOf(name)
+  assert.equal(calls.length, 1, `index.ts 里 ${name} 只启动一处，便于核对只读判断（实际 ${calls.length} 处）`)
+  assert.ok(guarded(calls[0]), `只读恢复实例不启动${label}`)
+  if (name.startsWith('start')) assert.ok(stoppedOnExit(calls[0]), `退出时停止${label}`)
 }
 assert.match(source, /async function runShutdown\(\): Promise<void> \{\s*shuttingDown = true\s*for \(const stop of stopMaintenance\.splice\(0\)\) stop\(\)/, '退出先停止周期维护，再执行清理步骤')
-assert.match(block[1], /stopMaintenance\.push\(startDailyCredentialSweep\(/, '退出时也取消每日凭据扫描')
 await mkdir('out/test', { recursive: true })
 const root = await mkdtemp(resolve('out/test/restored-readonly-'))
 try {

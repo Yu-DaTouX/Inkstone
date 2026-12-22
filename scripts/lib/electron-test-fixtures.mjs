@@ -32,7 +32,9 @@ export const remoteElectronStub = electronStub("fixture", [
   "export default {}",
 ])
 
-export const sessionElectronStub = electronStub("fixture", sessionExports)
+export const sessionElectronStub = electronStub("fixture", [...sessionExports,
+  "export const net = { fetch: async () => { throw new Error(\"unexpected network request\") } }",
+])
 
 export const pinnedNetworkElectronStub = electronStub("stub", [
   "export const session = { fromPartition: () => ({ setProxy: async () => {}, resolveProxy: async () => 'DIRECT' }) }",

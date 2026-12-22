@@ -38,6 +38,7 @@ await writeFile(
   entry,
   [
     `export { registerSessionIpc } from '${sourceOf('../src/main/ipc/session-ipc.ts')}'`,
+    `export { AUTO_ARCHIVE_FIRST_SWEEP_MS } from '${sourceOf('../src/main/session-auto-archive.ts')}'`,
     `export { sessionActionAgent } from '${sourceOf('../src/main/ipc/session-action-target.ts')}'`,
     `export { setSessionBrowserCloser, registerSessionBrowserCleanup } from '${sourceOf('../src/main/session-browser-cleanup.ts')}'`,
     `export { configureRemoteHost, remoteSetSessionFlag } from '${sourceOf('../src/main/remote-host.ts')}'`
@@ -51,7 +52,7 @@ await bundleTest({
 })
 
 try {
-  const { registerSessionIpc, configureRemoteHost, sessionActionAgent, remoteSetSessionFlag, setSessionBrowserCloser, registerSessionBrowserCleanup } = await import(pathToFileURL(outfile).href)
+  const { registerSessionIpc, AUTO_ARCHIVE_FIRST_SWEEP_MS, configureRemoteHost, sessionActionAgent, remoteSetSessionFlag, setSessionBrowserCloser, registerSessionBrowserCleanup } = await import(pathToFileURL(outfile).href)
   await writeSession('old-1.jsonl', { id: 'old-1', timestamp: new Date(old).toISOString(), cwd: 'C:/layout-cwd' })
   await Promise.all(Array.from({ length: 205 }, async (_, index) => {
     const file = await writeSession(`recent-${index}.jsonl`, { id: `recent-${index}`, timestamp: new Date().toISOString(), cwd: 'C:/layout-cwd' })
@@ -81,7 +82,12 @@ try {
     { detach(id) { detached.push(id) } }
   )
   const handlers = new Map()
-  registerSessionIpc({ handle: (channel, fn) => handlers.set(channel, fn), rawHandle: (channel, fn) => handlers.set(channel, (...args) => fn({ sender: { id: 1 } }, ...args)) }, host)
+  // 首轮归档特意推迟到启动之后；这里只缩短这一个等待，归档流程照常走。
+  const realSetTimeout = globalThis.setTimeout
+  globalThis.setTimeout = (fn, ms, ...args) => realSetTimeout(fn, ms === AUTO_ARCHIVE_FIRST_SWEEP_MS ? 0 : ms, ...args)
+  try {
+    registerSessionIpc({ handle: (channel, fn) => handlers.set(channel, fn), rawHandle: (channel, fn) => handlers.set(channel, (...args) => fn({ sender: { id: 1 } }, ...args)) }, host)
+  } finally { globalThis.setTimeout = realSetTimeout }
 
   const layoutFile = join(dataDir, 'session-layout.json')
   const readLayout = async () => {

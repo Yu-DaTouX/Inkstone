@@ -1,8 +1,8 @@
+import { runSuite } from './lib/test-suite.mjs'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { testModulePlugin } from './lib/test-module-stubs.mjs'
-import { runSuite } from './lib/test-suite.mjs'
 
 const electronStub = testModulePlugin('electron-stub', {
   namespace: 'stub',

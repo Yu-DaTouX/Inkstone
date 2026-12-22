@@ -136,7 +136,7 @@ async function runBundledRuntimeTests() {
   const desktop = Object.fromEntries([...desktopBlock.matchAll(/(\w+Extension): '([^']+\.js)'/g)].map(([, key, file]) => [key, file]))
   const providerLine = app.match(/^export const PROVIDER_EXTENSION_FILES = .*$/m)?.[0] ?? ''
   const providers = [...providerLine.matchAll(/'([^']+\.js)'/g)].map(([, file]) => file)
-  const extArgs = agent.match(/args: skipLaunch \? skipLaunch\.args : agentOwnedPiArgs\(\[([\s\S]*?)\], nativeTools\)/)?.[1] ?? ''
+  const extArgs = agent.match(/const baseArgs = skipLaunch \? skipLaunch\.args : agentOwnedPiArgs\(\[([\s\S]*?)\], nativeTools\)/)?.[1] ?? ''
   const ordered = [...extArgs.matchAll(/this\.(\w+Extension|providerExtensions)\s*(?:\?|\.flatMap)/g)]
     .flatMap(([, key]) => key === 'providerExtensions' ? providers : desktop[key] ? [desktop[key]] : [])
   // system-proxy.js 由 protocol.ts 在启动随包 pi 时单独追加（需 IPC 通道），不在 agent.ts 的参数里

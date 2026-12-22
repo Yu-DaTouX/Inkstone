@@ -31,7 +31,7 @@ await build({
     load: ({ path }) => ({
         contents: path === 'electron'
           ? `export const app = { getLocale: () => 'zh-CN', getPath: () => process.env.YAN_DATA_DIR, getVersion: () => '0', isPackaged: false }; export const nativeImage = {}; export const safeStorage = { isEncryptionAvailable: () => false }; export class BrowserWindow {}; export const session = {};`
-          : `export const assessCheckpointFit = async () => null; export const listCheckpoints = async () => []; export const previewCheckpoint = async () => null; export const restoreCheckpoint = (...args) => globalThis.__executionRestore(...args);`,
+          : `export const assessCheckpointFit = async () => null; export const listCheckpoints = async () => []; export const previewCheckpoint = async () => null; export const listSessionChanges = async () => ({ ok: true, since: null, files: [], total: 0 }); export const revertSessionFile = async () => ({ ok: false }); export const sessionFileDiff = async () => ({ ok: false }); export const restoreCheckpoint = (...args) => globalThis.__executionRestore(...args);`,
         loader: 'js'
       })
   })]
@@ -91,7 +91,7 @@ for (const changed of [false, true]) {
     handle: (_channel, fn) => { handler = fn }, deps: { runners: () => registry },
     normalizeExpectedRuntime: (input) => input, resolveExpectedTarget: () => 'r1', targetMatchesExpected: () => current,
     pinSendTarget: () => ({ ...target, agent }), pinnedTargetMatches: () => current,
-    getSettings: async () => ({ checkpointsEnabled: true }), reserveWorkspaceMutation, warnSharedCwdOnce: () => {}, userMessageSent: () => {}, noteMessageSent: () => {},
+    getSettings: async () => ({ checkpointsEnabled: true }), reserveWorkspaceMutation, warnSharedCwdOnce: () => {}, userMessageSent: () => {}, noteMessageSent: () => {}, sendProjectMessage: (_agent, _text, deliver) => deliver(),
     captureCheckpoint: async () => { events.push('capture-start'); await captured.promise; events.push('capture-finished'); return { id: 'fixture-checkpoint' } },
     console: { log: (text) => preparationLogs.push(text) }
   })

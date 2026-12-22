@@ -26,8 +26,9 @@ export async function runEpochSnapshotTests(ok) {
 
   const statuses = []
   const pushed = []
+  const switching = new Set()
   const context = {
-    runners: { statuses: () => statuses.map((s) => ({ id: s.id, generation: s.generation })) },
+    runners: { statuses: () => statuses.map((s) => ({ id: s.id, generation: s.generation })), isSwitching: (id) => switching.has(id) },
     pushRunnerSnapshot: (id) => pushed.push(id),
     queueMicrotask
   }
@@ -70,6 +71,17 @@ export async function runEpochSnapshotTests(ok) {
   await tick()
   await tick()
   ok(pushed.length === 2 && pushed[1] === 'r3', '同一轮多次通知合并为一次快照', JSON.stringify(pushed))
+
+  switching.add('r3')
+  statuses[0].generation = 3
+  context.testScheduleEpochSnapshots()
+  await tick()
+  await tick()
+  switching.clear()
+  context.testScheduleEpochSnapshots()
+  await tick()
+  await tick()
+  ok(pushed.length === 2, '切换中的实例不在这里补快照，切换结束后也不重复推', JSON.stringify(pushed))
 }
 
 await runSuite(import.meta.url, async (ok) => {

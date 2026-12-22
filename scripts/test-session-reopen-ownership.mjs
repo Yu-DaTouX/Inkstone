@@ -51,6 +51,7 @@ const electronStub = testModulePlugin('electron-stub', {
         'export const dialog = { showMessageBox: async () => ({ response: 1 }), showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: true }) }',
         'export const ipcMain = { handle: () => undefined }',
         'export const BrowserWindow = class {}',
+        'export const net = { fetch: async () => { throw new Error("unexpected network request") } }',
         'export const safeStorage = { isEncryptionAvailable: () => false, encryptString: (value) => Buffer.from(String(value)), decryptString: (value) => Buffer.from(value).toString() }',
         'export const nativeImage = { createFromBuffer: () => ({ isEmpty: () => true, resize: () => ({}) }) }'
       ].join('\n')

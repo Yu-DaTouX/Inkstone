@@ -1,5 +1,5 @@
-import { DatabaseSync } from 'node:sqlite'
 import { runSuite } from './lib/test-suite.mjs'
+import { DatabaseSync } from 'node:sqlite'
 
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 

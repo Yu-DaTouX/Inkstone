@@ -166,7 +166,7 @@ try {
       fixture.view = { ...previous, subagents: [...previous.subagents.filter((other) => other.id !== run.id), run] }
       fixture.render?.(fixture.view, previous)
     },
-    onFinished: (run) => host.settleSubagent(run, run.status === 'done' ? 'done' : run.status === 'error' ? 'failed' : 'stopped', run.error)
+    onFinished: (run, activation) => host.settleSubagent({ ...run, activation }, run.status === 'done' ? 'done' : run.status === 'error' ? 'failed' : 'stopped', run.error)
   })
   const start = async (model = 'openai-codex/test') => {
     const result = await controller.start('额度测试', model, 'shared-cwd')

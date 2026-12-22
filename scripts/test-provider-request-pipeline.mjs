@@ -277,6 +277,7 @@ function stable(records, root) {
     for (const form of rootForms(REPO)) raw = raw.split(form).join('<repo>')
     if (record.kind === 'status') raw = raw.replace(/\\"prompt\\":\d+/, '\\"prompt\\":<n>')
     raw = raw.replace(/\b\d{4}-\d{2}-\d{2}\b/g, '<date>')
+    raw = raw.replace(/(pi-runtime[\\/]+versions[\\/]+)\d+\.\d+\.\d+(?=-)/g, '$1<version>')
     return { ...record, raw }
   })
 }

@@ -1,3 +1,4 @@
+import { runSuite } from './lib/test-suite.mjs'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -5,7 +6,6 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { agentTestBuildOptions } from './lib/agent-test-bundle.mjs'
-import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const root = await mkdtemp(join(tmpdir(), 'inkstone-title-test-'))

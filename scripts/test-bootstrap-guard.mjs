@@ -13,7 +13,7 @@ globalThis.localStorage = { getItem: (k) => storage.get(k) ?? null, setItem: (k,
 globalThis.document = { documentElement: { lang: 'zh-CN' }, addEventListener() {}, querySelector: () => null, hasFocus: () => true }
 globalThis.requestAnimationFrame = () => 1
 globalThis.cancelAnimationFrame = () => {}
-globalThis.window = { addEventListener() {}, removeEventListener() {}, location: { href: 'http://localhost/' }, yan: {} }
+globalThis.window = { addEventListener() {}, removeEventListener() {}, setTimeout: () => 0, clearTimeout() {}, location: { href: 'http://localhost/' }, yan: {} }
 await bundleNeutralTest({
   entryPoints: ['src/renderer/src/state/store.ts'],
   outfile: resolve(output, 'store.mjs'),

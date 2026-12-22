@@ -12,7 +12,7 @@ globalThis.localStorage = { getItem: k => storage.get(k) ?? null, setItem: (k, v
 globalThis.document = { documentElement: { lang: 'zh-CN' }, addEventListener() {}, querySelector: () => null, hasFocus: () => true }
 globalThis.requestAnimationFrame = () => 1
 globalThis.cancelAnimationFrame = () => {}
-globalThis.window = { addEventListener() {}, removeEventListener() {}, location: { href: 'http://localhost/' }, yan: {} }
+globalThis.window = { addEventListener() {}, removeEventListener() {}, setTimeout: () => 0, clearTimeout() {}, location: { href: 'http://localhost/' }, yan: {} }
 await build({ entryPoints: ['src/renderer/src/state/store.ts'], outfile: resolve(output, 'store.mjs'), bundle: true, format: 'esm', platform: 'neutral', logLevel: 'silent', define: { 'import.meta.env.DEV': 'false', 'import.meta.env.PROD': 'true' } })
 const { useStore } = await import(pathToFileURL(resolve(output, 'store.mjs')).href + '?' + Date.now())
 const get = useStore.getState

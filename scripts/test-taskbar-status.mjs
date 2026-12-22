@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import { importTestOutput } from './lib/test-bundle.mjs'
+import { importTestBundle, importTestOutput } from './lib/test-bundle.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -40,7 +40,9 @@ const noticeDir = await mkdtemp(join(tmpdir(), 'yan-taskbar-notice-'))
 const noticeFile = join(noticeDir, 'attention-notice.mjs')
 const { terminalNoticeText } = await importTestOutput({ entryPoints: ['src/main/attention-notice.ts'], outfile: noticeFile, logLevel: 'silent' })
 await rm(noticeDir, { recursive: true, force: true })
+const { popupOn } = await importTestBundle({ entryPoints: ['src/shared/attention-policy.ts'] })
 const context = vm.createContext({
+  popupOn,
   terminalNoticeText,
   noticeLang: () => 'zh-CN',
   attentionNotices: { show: (options) => notices.push(options) },
@@ -134,7 +136,10 @@ await notify('terminal-c', { state: 'blocked' })
 check(notices.length === 3, '遵守现有系统通知开关')
 settings = { sound: { enabled: false, notifications: true } }
 await notify('terminal-f', { state: 'blocked' })
-check(notices.length === 3, '提示音总开关关闭时不发系统通知')
+check(notices.length === 4, '系统通知与提示音分开：提示音关闭时照常通知')
+settings = { sound: { enabled: true, notifications: true, popups: { question: false } } }
+await notify('terminal-g', { state: 'blocked' })
+check(notices.length === 4, '单独关掉提问弹窗后不通知')
 settings = { sound: { enabled: true, notifications: true } }
 let resolveSettings
 deferred = new Promise((resolve) => { resolveSettings = resolve })
@@ -142,10 +147,10 @@ context.notifyBlockedTerminal('terminal-d', { state: 'blocked' })
 context.notifyBlockedTerminal('terminal-d', undefined)
 resolveSettings(settings)
 await Promise.resolve(); await Promise.resolve()
-check(notices.length === 3, '异步设置迟到后不通知已解除的等待')
+check(notices.length === 4, '异步设置迟到后不通知已解除的等待')
 deferred = undefined
 await notify('terminal-e', { state: 'done' })
-check(notices.length === 3, 'done 默认不通知')
+check(notices.length === 4, 'done 默认不通知')
 mainBusy = false
 context.hasWorkingTerminal = () => true
 refresh()

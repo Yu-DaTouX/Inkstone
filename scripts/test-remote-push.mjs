@@ -23,10 +23,12 @@ process.env.YAN_PI_DIR = join(root, 'pi')
 process.env.YAN_SESSIONS_DIR = sessionsDir
 process.env.YAN_USER_DATA = join(root, 'electron')
 
+let disposeSessionSearch
 try {
   const outfile = join(root, 'remote-host.mjs')
-  const host = await importTestOutput({ entryPoints: ['src/main/remote-host.ts'], outfile, logLevel: 'silent', plugins: [remoteHostElectronStub()] })
+  const host = await importTestOutput({ stdin: { contents: "export * from './src/main/remote-host'; export { disposeSessionSearch } from './src/main/session-search'", resolveDir: process.cwd(), loader: 'ts' }, outfile, logLevel: 'silent', plugins: [remoteHostElectronStub()] })
 
+  disposeSessionSearch = host.disposeSessionSearch
   const runner = { id: 'run-1', runId: 'r1', sessionId: 's-branch', projectId: 'p1', generation: 1, cwd: 'C:\\Users\\someone\\private-project', running: true, waiting: false, failed: false, conn: 'connected', createdAt: 1, lastActiveAt: 2, isActive: true, sessionFile: 'C:\\Users\\someone\\sessions\\s-branch.jsonl' }
   const state = { sessionId: 's-branch', cwd: 'C:\\Users\\someone\\private-project', sessionFile: 'C:\\Users\\someone\\sessions\\s-branch.jsonl', thinkingLevel: 'off', availableThinkingLevels: ['off'], isStreaming: false, isCompacting: false, messageCount: 2, pendingMessageCount: 0 }
 
@@ -192,5 +194,6 @@ try {
 
   console.log('remote-push: 远程事件与摘要降敏、历史截断口径通过')
 } finally {
+  disposeSessionSearch?.()
   await rm(root, { recursive: true, force: true })
 }
