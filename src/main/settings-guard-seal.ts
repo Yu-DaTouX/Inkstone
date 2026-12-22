@@ -52,9 +52,10 @@ function parseGuardFields(value: unknown): GuardFields | null {
 export async function electronGuardSealStore(): Promise<GuardSealStore | null> {
   if (process.env.PORTABLE_EXECUTABLE_DIR?.trim() || process.env.PORTABLE_EXECUTABLE_FILE?.trim()) return null
   const { app, safeStorage } = electron as Partial<typeof electron>
-  if (!app || !safeStorage || typeof app.whenReady !== 'function' || typeof safeStorage.encryptString !== 'function') return null
+  // 只用异步接口：同步的 encryptString / decryptString 在 Electron 46 被移除，旧封签用异步接口照样能解
+  if (!app || !safeStorage || typeof app.whenReady !== 'function' || typeof safeStorage.encryptStringAsync !== 'function') return null
   await app.whenReady()
-  if (!safeStorage.isEncryptionAvailable()) return null
+  if (!(await safeStorage.isAsyncEncryptionAvailable().catch(() => false))) return null
   const file = join(app.getPath('userData'), 'guard-seal.bin')
   return {
     async read() {
@@ -65,7 +66,8 @@ export async function electronGuardSealStore(): Promise<GuardSealStore | null> {
         return null
       }
       try {
-        return parseGuardFields(JSON.parse(safeStorage.decryptString(Buffer.from(text.trim(), 'base64'))))
+        const { result } = await safeStorage.decryptStringAsync(Buffer.from(text.trim(), 'base64'))
+        return parseGuardFields(JSON.parse(result))
       } catch {
         return null
       }
@@ -73,7 +75,7 @@ export async function electronGuardSealStore(): Promise<GuardSealStore | null> {
     async write(fields) {
       await mkdir(dirname(file), { recursive: true })
       const temp = `${file}.${process.pid}.${randomUUID()}.tmp`
-      await writeFile(temp, safeStorage.encryptString(JSON.stringify(fields)).toString('base64'), 'utf8')
+      await writeFile(temp, (await safeStorage.encryptStringAsync(JSON.stringify(fields))).toString('base64'), 'utf8')
       try {
         await rename(temp, file)
       } catch (error) {

@@ -186,6 +186,38 @@ export async function runSettingsStoreTests(ok) {
   const unsealed = trustedGuardFields({ permissionMode: 'all', guardOutsideWrites: false, guardAllowRoots: ['/a'] }, null)
   ok(unsealed.permissionMode === 'danger' && unsealed.guardOutsideWrites === true && unsealed.guardAllowRoots.length === 0, '封签缺失或解不开时三项都回到默认，不接受文件里放宽的值')
   ok(await electronGuardSealStore() === null, '没有系统加密时不启用封签')
+
+  // 桩里故意不给同步接口：Electron 46 起它们不存在，封签不能因此悄悄失效
+  const cipher = globalThis.__sealCipher = {
+    available: async () => true,
+    encrypt: async (text) => Buffer.from([...Buffer.from(text, 'utf8')].map((byte) => byte ^ 0x5a)),
+    decrypt: async (data) => ({ shouldReEncrypt: false, result: Buffer.from([...data].map((byte) => byte ^ 0x5a)).toString('utf8') })
+  }
+  const asyncStub = `export const app = { whenReady: async () => undefined, getPath: () => ${JSON.stringify(temp)} }
+    const c = globalThis.__sealCipher
+    export const safeStorage = { isAsyncEncryptionAvailable: () => c.available(), encryptStringAsync: (text) => c.encrypt(text), decryptStringAsync: (data) => c.decrypt(data) }`
+  const asyncOut = join(temp, 'guard-seal-async.mjs')
+  await build({ entryPoints: ['src/main/settings-guard-seal.ts'], outfile: asyncOut, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent', plugins: [{ name: 'seal-async-stub', setup(b) { b.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'seal-async' })); b.onLoad({ filter: /.*/, namespace: 'seal-async' }, () => ({ contents: asyncStub, loader: 'js' })) } }] })
+  const portable = { dir: process.env.PORTABLE_EXECUTABLE_DIR, file: process.env.PORTABLE_EXECUTABLE_FILE }
+  delete process.env.PORTABLE_EXECUTABLE_DIR
+  delete process.env.PORTABLE_EXECUTABLE_FILE
+  try {
+    const asyncSeal = await import(pathToFileURL(asyncOut).href)
+    const store = await asyncSeal.electronGuardSealStore()
+    ok(store !== null, '只有异步加密接口时仍启用封签')
+    ok(await store.read() === null, '封签文件不存在时读出空')
+    await store.write(sealed)
+    ok(!(await readFile(join(temp, 'guard-seal.bin'), 'utf8')).includes('permissionMode'), '封签落盘的是密文')
+    ok(JSON.stringify(await store.read()) === JSON.stringify(sealed), '封签写入后原样读回')
+    cipher.decrypt = async () => { throw new Error('key changed') }
+    ok(await store.read() === null, '封签解不开时读出空，由调用方退回默认')
+    cipher.available = async () => { throw new Error('keyring offline') }
+    ok(await asyncSeal.electronGuardSealStore() === null, '查询加密可用性失败按不可用处理')
+  } finally {
+    delete globalThis.__sealCipher
+    if (portable.dir !== undefined) process.env.PORTABLE_EXECUTABLE_DIR = portable.dir
+    if (portable.file !== undefined) process.env.PORTABLE_EXECUTABLE_FILE = portable.file
+  }
   await rm(temp, { recursive: true, force: true })
 }
 
