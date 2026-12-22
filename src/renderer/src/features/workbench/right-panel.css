@@ -212,8 +212,11 @@
   .rp-sheet-overlay {
     top: var(--size-head);
     z-index: var(--z-sheet);
-    -webkit-backdrop-filter: blur(4px);
-    backdrop-filter: blur(4px);
+    overflow: hidden;
+  }
+  /* 网页是系统原生视图，不受圆角裁切；往里收 4px，直角才不会盖住面板的圆角 */
+  .t3-rp-frame__sheet .v3-browser__viewport {
+    margin: 0 var(--s-4) var(--s-4);
   }
   :root[data-rp-sheet-open] .v3-window-chrome {
     z-index: calc(var(--z-sheet) + 1);

@@ -104,7 +104,7 @@
     --side-panel-w: min(var(--sidebar-width, var(--size-side)), calc(100vw - 64px));
     border: var(--hair, 1px) solid var(--line);
     border-radius: var(--r-lg);
-    box-shadow: var(--shadow-pop);
+    box-shadow: var(--shadow-pop-drop);
   }
   .v3-root[data-narrow='1'] .v3-side,
   .v3-root[data-narrow='1'] .v3-side * { -webkit-app-region: no-drag; }
@@ -113,6 +113,9 @@
   }
   .v3-root[data-narrow='1'] .t3-sidebar-shell__header { padding-top: var(--sidebar-content-inset); }
   .v3-root[data-narrow='1'] .v3-side-close { display: none; }
+  /* 抽屉里没有固定在左上角的收起按钮，不留空位；标志与下面的搜索图标左对齐 */
+  .v3-root[data-narrow='1'] .t3-sidebar-chrome__leading { display: none; }
+  .v3-root[data-narrow='1'] .t3-sidebar-chrome__title { margin-left: calc(2 * var(--sidebar-content-inset)); }
   .v3-side-menu-point { position: fixed; width: 0; height: 0; pointer-events: none; }
   .v3-sidebar-reveal { position: absolute; inset: var(--size-head) auto 0 0; width: var(--s-4); z-index: calc(var(--z-drawer) - 1); padding: 0; border: 0; background: transparent; -webkit-app-region: no-drag; }
   .v3-sidebar-reveal::before { content: ''; position: absolute; top: 50%; left: 0; width: var(--s-2); height: var(--s-32); border-radius: var(--r-full); corner-shape: round; background: var(--fg3); opacity: 0.55; transform: translateY(-50%); transition: background-color var(--dur-1) var(--ease-linear), opacity var(--dur-2) var(--ease-linear); }

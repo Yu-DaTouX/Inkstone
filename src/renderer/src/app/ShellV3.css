@@ -343,6 +343,22 @@
     gap: 8px;
   }
 
+  .v3-head-left > button {
+    flex: none;
+  }
+
+  /* 最窄时标题只剩几十像素：省掉项目名和会话栏开关（这个宽度放不下会话栏），留给会话标题 */
+  @media (max-width: 480px) {
+    .v3-head-crumb,
+    .v3-head-crumb-sep,
+    .v3-head-actions > [data-testid='v3-head-sessionbar-toggle'] {
+      display: none;
+    }
+    .v3-head[data-chat] {
+      --head-actions-space: calc(var(--size-btn) + var(--s-8));
+    }
+  }
+
   .v3-head-rail-toggle {
     position: fixed;
     inset-block-start: calc((var(--size-head) - var(--size-btn)) / 2);
@@ -442,6 +458,10 @@
     inset-inline-end: 0;
     z-index: calc(var(--z-panel) + 2);
     -webkit-app-region: no-drag;
+  }
+
+  .v3-window-chrome[data-over-drawer] {
+    z-index: calc(var(--z-drawer) + 1);
   }
 
   .v3-win,

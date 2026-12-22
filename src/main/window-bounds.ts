@@ -12,7 +12,7 @@ export interface SavedWindowState {
   maximized: boolean
 }
 
-export const WINDOW_MIN_WIDTH = 600
+export const WINDOW_MIN_WIDTH = 400
 export const WINDOW_MIN_HEIGHT = 600
 const FIRST_FRACTION = 0.9
 // Keeps the first window reasonable on 4K screens at 100% scaling.

@@ -22,7 +22,6 @@ import { usePreviewBindings } from './preview-bindings'
 import { rightPanelText, type RightPanelText } from './right-panel-text'
 import { workbenchText, type WorkbenchText } from './workbench-text'
 import { WORKBENCH_ACTIVE_TABS, type PreviewPaneProps, type WorkbenchPaneComponents, type WorkbenchTabId, type WorkspaceOwner } from './types'
-import { motionMs } from '../../ui/motion-hooks'
 import { RightPanelFrame } from '../../t3/components/right-panel/RightPanelFrame'
 import { TabStrip } from '../../t3/components/right-panel/TabStrip'
 import { Launcher } from '../../t3/components/right-panel/Launcher'
@@ -485,7 +484,7 @@ export function RightPanelT3({ owner, mode, layout, space, span, panes, leftSlot
         tabbar={columns ? null : tabbar}
         tabbarClassName={mode === 'inline' ? 't3-rp-frame__tabbar--desktop' : undefined}
         toggleSelector='[data-right-panel-toggle]'
-        sheet={{ onClose: adapter.onHide, transitionMs: reducedMotion || mode !== 'sheet' ? 0 : motionMs('sheet') }}
+        sheet={{ onClose: adapter.onHide, transitionMs: reducedMotion || mode !== 'sheet' ? 0 : panelMotionMs }}
         onKeyDown={onPanelKey}
         testId="rp"
       >

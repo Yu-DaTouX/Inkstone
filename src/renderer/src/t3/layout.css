@@ -9,6 +9,9 @@
     --sidebar-thread-indent: 0.5rem;
     --floating-content-inset: 0.75rem;
     --z-sheet: 46;
+    /* 窄窗口下左右两侧浮出的面板共用同一套留边 */
+    --float-panel-gap-top: var(--s-6);
+    --float-panel-gap: var(--s-8);
     --workspace-topbar-height: 52px;
     --workspace-controls-top: 0px;
     --workspace-controls-left: calc(env(safe-area-inset-left) + 0.75rem);

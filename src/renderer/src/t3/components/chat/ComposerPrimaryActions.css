@@ -106,6 +106,44 @@
       t3-split-send var(--t3-split-dur) both,
       t3-split-tint var(--t3-split-dur) linear both;
   }
+  /* 收回：同一组关键帧倒放。并回停止键时发送键先淡出、底色转红；并回发送键时上面那颗转成发送色落到它后面 */
+  .t3-primary-stack[data-merge] :is(.t3-stop--lifted, .t3-split, .t3-split__cell),
+  .t3-primary-stack[data-merge='stop'] > .t3-send-slot {
+    animation-direction: reverse;
+  }
+  .t3-primary-stack[data-merge='stop'] > .t3-send-slot {
+    pointer-events: none;
+  }
+  .t3-primary-stack[data-merge='stop'] .t3-send:disabled {
+    background: transparent;
+    color: var(--on-accent);
+    opacity: 1;
+  }
+  .t3-primary-stack[data-merge='send'] > .t3-send-slot {
+    animation: none;
+  }
+  .t3-primary-stack[data-merge='send'] .t3-split__cell--send {
+    background: var(--accent);
+    animation-name: t3-split-send, none;
+  }
+  .t3-primary-stack[data-merge='send'] .t3-split__cell--stop {
+    animation:
+      t3-split-stop var(--t3-split-dur) reverse both,
+      t3-split-turn var(--t3-split-dur) linear both;
+  }
+  .t3-primary-stack[data-merge='send'] .t3-stop--lifted svg {
+    opacity: 0;
+    transition: opacity var(--dur-1) var(--ease-linear);
+  }
+  @keyframes t3-split-turn {
+    0% {
+      background: var(--fail);
+    }
+    60%,
+    100% {
+      background: var(--accent);
+    }
+  }
   /* 母细胞先被拉长，颈部收细，上半带着停止键离开，回弹定位 */
   @keyframes t3-split-stop {
     0% {

@@ -669,6 +669,11 @@ export default function ShellV3(): ReactElement {
   const [shellRoot, setShellRoot] = useState<HTMLDivElement | null>(null)
   const drawerFinalFocus = useCallback(() => document.querySelector<HTMLElement>('[data-testid="v3-rail-toggle"]') ?? true, [])
 
+  const toggleWorkspaceFromChrome = useCallback((): void => {
+    if (drawerOpen) useUiV3.getState().setSidebarOpen(false)
+    toggleWorkspace()
+  }, [drawerOpen, toggleWorkspace])
+
   const sidebarActions = useMemo(() => ({
     onClose: () => useUiV3.getState().setSidebarOpen(false),
     onArtifacts: () => useUiV3.getState().navigate({ name: 'artifacts' }),
@@ -691,7 +696,7 @@ export default function ShellV3(): ReactElement {
         {!sidebarCompact && (route.name === 'chat' || sidebarOpen) ? <RailToggle open={sidebarOpen} onToggle={toggleSidebarFromHeader} /> : null}
         {!sidebarCompact ? <Sidebar {...sidebarActions} inert={!sidebarOpen || sidebarDragHidden} /> : shellRoot ? (
           <Sheet open={drawerOpen} onOpenChange={(open) => useUiV3.getState().setSidebarOpen(open)}>
-            <SheetPopup container={shellRoot} keepMounted finalFocus={drawerFinalFocus} style={{ top: 'calc(var(--size-head) + var(--s-6))', left: 'var(--s-8)', bottom: 'var(--s-8)' }} aria-label={lang === 'en-US' ? 'Sidebar' : '侧栏'} data-testid="v3-sidebar-drawer">
+            <SheetPopup container={shellRoot} keepMounted finalFocus={drawerFinalFocus} style={{ top: 'calc(var(--size-head) + var(--float-panel-gap-top))', left: 'var(--float-panel-gap)', bottom: 'var(--float-panel-gap)' }} aria-label={lang === 'en-US' ? 'Sidebar' : '侧栏'} data-testid="v3-sidebar-drawer">
               <Sidebar {...sidebarActions} inert={!sidebarOpen} drawer />
             </SheetPopup>
           </Sheet>
@@ -771,8 +776,8 @@ export default function ShellV3(): ReactElement {
           />
           </PanelErrorBoundary>
         ) : null}
-        <div className="v3-window-chrome" inert={drawerPresence.present}>
-          <WindowControls panelOpen={panelOpen} onTogglePanel={route.name === 'chat' ? toggleWorkspace : undefined} />
+        <div className="v3-window-chrome" data-over-drawer={drawerPresence.present || undefined}>
+          <WindowControls panelOpen={panelOpen} onTogglePanel={route.name === 'chat' ? toggleWorkspaceFromChrome : undefined} />
         </div>
       </div>
       {paletteMounted ? (

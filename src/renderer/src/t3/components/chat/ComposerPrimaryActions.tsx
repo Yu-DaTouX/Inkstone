@@ -1,7 +1,8 @@
-import { memo, useId, type PointerEventHandler } from "react";
+import { memo, useEffect, useId, useState, type PointerEventHandler } from "react";
 import { CornerUpRight, ListPlus } from "../../../ui/icons";
 import { MorphIcon } from "../MorphIcon";
 import { useT } from "../../../i18n";
+import { motionMs, useReducedMotion } from "../../../ui/motion-hooks";
 import { useShortcutModifierState } from "../../adapters/shortcut-modifier";
 import { resolveComposerDispatchMode } from "../../adapters/composer-dispatch";
 import { Focusable, Spinner, TooltipTrigger, Tooltip, TooltipHint } from "../../../ui";
@@ -23,6 +24,23 @@ interface ComposerPrimaryActionsProps {
 const preventPointerFocus: PointerEventHandler<HTMLElement> = (event) => {
   event.preventDefault();
 };
+
+/** 停止键刚从插话键上方撤下时，留一段时间把分裂过程倒放完。 */
+function useMerging(split: boolean): boolean {
+  const reduced = useReducedMotion();
+  const [wasSplit, setWasSplit] = useState(split);
+  const [merging, setMerging] = useState(false);
+  if (split !== wasSplit) {
+    setWasSplit(split);
+    setMerging(!split && !reduced);
+  }
+  useEffect(() => {
+    if (!merging) return undefined;
+    const id = window.setTimeout(() => setMerging(false), motionMs("slow") * 1.2);
+    return () => window.clearTimeout(id);
+  }, [merging]);
+  return merging && !split;
+}
 
 export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   isRunning,
@@ -50,9 +68,11 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       alternateModifier: shortcutModifiers.altKey,
     }) === "queue";
   const canOperate = true;
+  const merging = useMerging(canInterrupt && hasSendableContent);
+  const mergeInto = !merging ? undefined : canInterrupt ? "stop" : "send";
 
   const renderStopGenerationButton = (lifted = false) => (
-    <button key="interrupt" type="button" className={lifted ? "t3-stop t3-stop--lifted" : "t3-stop"} data-testid="composer-stop" {...pointerFocusProps} disabled={!canOperate} onClick={() => {
+    <button key="interrupt" type="button" className={lifted ? "t3-stop t3-stop--lifted" : "t3-stop"} data-testid="composer-stop" {...pointerFocusProps} disabled={!canOperate || mergeInto === "send"} onClick={() => {
               if (canOperate) onInterrupt();
             }} aria-label={t("composer.t3.stopAria")}>
         <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
@@ -61,7 +81,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     </button>
   );
 
-  if (canInterrupt && !hasSendableContent) return renderStopGenerationButton();
+  if (canInterrupt && !hasSendableContent && !merging) return renderStopGenerationButton();
 
   const submitLabel = isQueuing
     ? t("composer.t3.queue")
@@ -114,9 +134,9 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     </TooltipTrigger>
   );
   // 运行中输入框有字：插话键占原位，停止键上移到它正上方，两个都能点
-  if (canInterrupt) {
+  if (canInterrupt || merging) {
     return (
-      <span className="t3-primary-stack">
+      <span key={mergeInto ?? "split"} className="t3-primary-stack" data-merge={mergeInto}>
         {/* 分裂过渡：两颗底色圆经模糊再收紧透明度，靠近时粘成一体、拉开时颈部变细断开，真按钮叠在上面 */}
         <svg className="t3-split__defs" width="0" height="0" aria-hidden="true">
           <filter id={splitFilterId} x="-50%" y="-50%" width="200%" height="200%" colorInterpolationFilters="sRGB">
