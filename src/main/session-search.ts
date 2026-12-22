@@ -11,8 +11,7 @@ import type { SessionIndexRequest } from './session-index-worker'
 import { SESSIONS_DIR } from './sessions'
 import { createUtilityWorker, createWorkerRequests } from './utility-worker'
 
-const WARM_DELAY_MS = 4000
-const WORKER_IDLE_MS = 30_000
+const WORKER_IDLE_MS = 10_000
 
 class WorkerExitError extends Error {}
 
@@ -75,13 +74,6 @@ async function run(job: SessionIndexJob): Promise<unknown> {
       if (attempt > 0 || !(error instanceof WorkerExitError)) throw error
     }
   }
-}
-
-let warmed = false
-export function warmSessionSearch(): void {
-  if (warmed) return
-  warmed = true
-  setTimeout(() => void run({ kind: 'warm' }).catch(() => undefined), WARM_DELAY_MS).unref?.()
 }
 
 let searchSerial = 0

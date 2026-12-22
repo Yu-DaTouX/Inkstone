@@ -29,12 +29,15 @@ function onMessage(proc: UtilityProcess, message: { id?: unknown; value?: unknow
   if (!entry) return
   if (typeof message.error === 'string' && message.error) entry.fail(new Error(message.error))
   else entry.settle(message.value)
+  worker.armIdle()
 }
 
 const worker = createUtilityWorker({
   path: workerPath,
   serviceName: 'Inkstone file search',
   exitedMessage: () => EXITED,
+  idleMs: 10_000,
+  hasPending: pending.hasPending,
   onMessage,
   onExit: failPending
 })
@@ -44,6 +47,7 @@ export async function runFileSearchJob<K extends keyof FileSearchReply>(
   signal: AbortSignal
 ): Promise<FileSearchReply[K]> {
   const proc = await worker.ensure()
+  worker.cancelIdle()
   return new Promise<FileSearchReply[K]>((resolve, reject) => {
     const id = randomUUID()
     const onAbort = (): void => {
@@ -52,6 +56,8 @@ export async function runFileSearchJob<K extends keyof FileSearchReply>(
       if (reason === 'timeout' || reason === 'disposed') {
         worker.stopIfCurrent(proc)
         failPending(proc)
+      } else {
+        worker.armIdle()
       }
       reject(new Error(reason))
     }
@@ -75,6 +81,7 @@ export async function runFileSearchJob<K extends keyof FileSearchReply>(
       proc.postMessage({ ...job, id })
     } catch (error) {
       pending.take(id)
+      worker.armIdle()
       reject(error)
     }
   })

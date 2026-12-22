@@ -15,7 +15,7 @@ import { createRatesService } from '../exchange-rates'
 import { compactionInfo } from '../compaction'
 import { DEFAULT_AUTO_COMPACT_TOKENS } from '../../shared/context-limits'
 import { listSessionArchiveCandidates, listSessions, readTitleSamples, restoreSession, isSessionFileInSessionsDir } from '../sessions'
-import { searchSessionText, warmSessionSearch, yearIndexMaterial, yearRecap } from '../session-search'
+import { searchSessionText, yearIndexMaterial, yearRecap } from '../session-search'
 import { joinMaterial } from '../year-material'
 import { cancelYearLetter, writeYearLetter } from '../year-letter'
 import { archiveSessionsBatch, getSessionLayout, moveSessionLayout, setSessionFlags } from '../session-layout'
@@ -367,7 +367,6 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
   ipc.rawHandle('yan:searchSessions', async (event, query: unknown, limit?: unknown) =>
     searchSessionText(typeof query === 'string' ? query.slice(0, 200) : '', typeof limit === 'number' ? limit : 30, `sender:${event.sender.id}`))
   handle('yan:listSessions', async () => {
-    warmSessionSearch()
     const settings = await getSettings()
     const requested = Number(process.env.YAN_TEST_SESSION_LIST_LIMIT)
     const limit = Number.isInteger(requested) && requested > 200 && requested <= 1000 ? requested : 200
