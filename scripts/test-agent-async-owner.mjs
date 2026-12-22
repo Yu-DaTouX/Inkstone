@@ -22,7 +22,7 @@ const { AgentController, createRunsHost, remotePushPayload } = await importTestO
     loader: 'ts'
   },
   outfile,
-  external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
+  external: ['@modelcontextprotocol/*'],
   plugins: [testModulePlugin('async-owner-electron-boundary', {
     namespace: "owner-electron",
     imports: [[/^electron$/, 'electron']],

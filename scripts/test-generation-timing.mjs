@@ -38,7 +38,7 @@ try {
       loader: 'ts'
     },
     outfile,
-    external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
+    external: ['@modelcontextprotocol/*'],
     plugins: [
       testModulePlugin('generation-timing-electron-boundary', {
         namespace: "gt-electron",

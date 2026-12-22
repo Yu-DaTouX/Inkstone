@@ -34,7 +34,7 @@ try {
       loader: 'ts'
     },
     outfile,
-    external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
+    external: ['@modelcontextprotocol/*'],
     plugins: [
       testModulePlugin('rpc-options-electron-boundary', {
         namespace: "rpc-electron",

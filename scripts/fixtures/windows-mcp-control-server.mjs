@@ -1,7 +1,6 @@
 import { appendFileSync } from 'node:fs'
-import { Server } from '@modelcontextprotocol/sdk/server/index.js'
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
+import { Server } from '@modelcontextprotocol/server'
+import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
 
 const MARKER = process.env.WINDOWS_MCP_FIXTURE_LOG ?? ''
 const FAIL_RELEASE = process.env.WINDOWS_MCP_FIXTURE_FAIL_RELEASE === '1'
@@ -15,10 +14,10 @@ let focusReads = 0
 const TOOLS = ['Snapshot', 'Screenshot', 'Wait', 'WaitFor', 'Click', 'Type', 'Shortcut', 'App', 'ControlStatus']
 
 const server = new Server({ name: 'windows-mcp-control-fixture', version: '1.0.0' }, { capabilities: { tools: {} } })
-server.setRequestHandler(ListToolsRequestSchema, async () => ({
+server.setRequestHandler('tools/list', async () => ({
   tools: TOOLS.map((name) => ({ name, inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: ['Snapshot', 'Screenshot', 'Wait', 'WaitFor'].includes(name) } }))
 }))
-server.setRequestHandler(CallToolRequestSchema, async (request) => {
+server.setRequestHandler('tools/call', async (request) => {
   const name = String(request.params?.name ?? '')
   const args = request.params?.arguments ?? {}
   if (MARKER) appendFileSync(MARKER, `${name} ${JSON.stringify(args)}\n`)

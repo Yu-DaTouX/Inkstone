@@ -24,7 +24,7 @@ await runSuite(import.meta.url, async (ok) => {
       `export { AntigravityBackend } from '${main('antigravity-backend.ts')}'`,
       `export { StreamLoopGuard, AutoContinueBudget } from '${main('stream-loop-guard.ts')}'`
     ].join('\n'))
-    await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'], plugins: [agentElectronStub] })
+    await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', external: ['@modelcontextprotocol/*'], plugins: [agentElectronStub] })
     const { AgentController, AntigravityBackend, StreamLoopGuard, AutoContinueBudget } = await import(pathToFileURL(outfile).href)
 
     {

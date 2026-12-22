@@ -89,7 +89,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
   process.env.YAN_PI_DIR = join(work, 'pi')
   process.env.YAN_ATTACHMENTS_DIR = join(work, 'attachments')
   const { AgentController } = await compile('src/main/agent.ts', {
-    external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
+    external: ['@modelcontextprotocol/*'],
     plugins: [testModulePlugin('electron-stub', {
       namespace: "electron-stub",
       imports: [[/^electron$/, 'electron']],

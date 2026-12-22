@@ -24,7 +24,7 @@ await build({
     resolveDir: process.cwd(), loader: 'ts'
   },
   outfile: bundle, bundle: true, format: 'esm', platform: 'node', logLevel: 'silent',
-  external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
+  external: ['@modelcontextprotocol/*'],
   plugins: [testModulePlugin('execution-fixtures', {
     namespace: "fixture",
     imports: [[/^electron$/, 'electron'], [/^\.\.\/checkpoints$/, 'checkpoints']],

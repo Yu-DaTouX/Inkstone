@@ -2255,7 +2255,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
         assert.equal(selects, 4)
 
         const { registerCapabilitiesIpc } = await compile('src/main/ipc/capabilities-ipc.ts', {
-          external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
+          external: ['@modelcontextprotocol/*'],
           plugins: [testModulePlugin('caps-ipc-electron', {
             namespace: "caps-electron",
             imports: [[/^electron$/, 'electron']],

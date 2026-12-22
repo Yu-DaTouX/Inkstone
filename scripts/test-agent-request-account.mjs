@@ -24,7 +24,7 @@ await mkdir(dirname(outfile), { recursive: true })
 const { AgentController } = await importTestOutput({
   stdin: { contents: "export { AgentController } from './src/main/agent'", resolveDir: process.cwd(), loader: 'ts' },
   outfile,
-  external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
+  external: ['@modelcontextprotocol/*'],
   plugins: [testModulePlugin('electron-boundary', {
     namespace: "stub-electron",
     imports: [[/^electron$/, 'electron']],

@@ -36,7 +36,7 @@ const { AgentController, buildSubagentNotice, QUEUE_RECOVERY_DIR } = await impor
     loader: 'ts'
   },
   outfile,
-  external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
+  external: ['@modelcontextprotocol/*'],
   plugins: [
     testModulePlugin('agent-stop-electron-boundary', {
       namespace: "stop-electron",

@@ -24,7 +24,7 @@ const { AgentController, confirmMcpCall, runMcpCommand } = await importTestOutpu
   entryPoints: [entry],
   outfile,
   logLevel: 'warning',
-  external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
+  external: ['@modelcontextprotocol/*'],
   plugins: [agentElectronStub]
 })
 

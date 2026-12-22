@@ -1,5 +1,5 @@
 export const agentTestBuildOptions = {
-  external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
+  external: ['@modelcontextprotocol/*'],
   plugins: [{
     name: 'unit-electron-boundary',
     setup(builder) {

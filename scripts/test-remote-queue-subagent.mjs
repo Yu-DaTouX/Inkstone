@@ -3,7 +3,7 @@ import { remoteCall } from './lib/remote-call.mjs'
 import { remoteElectronStub } from './lib/electron-test-fixtures.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
-  const host = await compile('src/main/remote-host.ts', { plugins: [remoteElectronStub], external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'] })
+  const host = await compile('src/main/remote-host.ts', { plugins: [remoteElectronStub], external: ['@modelcontextprotocol/*'] })
   const { RemoteServer } = await compile('src/main/remote-server.ts')
   const { parseRemoteQueueOp } = await compile('src/main/remote-actions.ts')
 

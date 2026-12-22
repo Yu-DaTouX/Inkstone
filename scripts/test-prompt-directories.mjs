@@ -23,7 +23,7 @@ try {
     },
     outfile,
     logLevel: 'silent',
-    external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
+    external: ['@modelcontextprotocol/*'],
     banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
     plugins: [testModulePlugin('electron-fixture', {
       namespace: "fixture",

@@ -13,7 +13,7 @@ const outfile = join(root, 'fixture.mjs')
 await build({
   stdin: { contents: "export { AgentController } from './src/main/agent.ts'", resolveDir: process.cwd(), loader: 'ts' },
   outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent',
-  external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
+  external: ['@modelcontextprotocol/*'],
   plugins: [{ name: 'electron-fixture', setup(builder) {
     builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'fixture' }))
     builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ loader: 'js', contents: `

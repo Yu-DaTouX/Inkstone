@@ -1,6 +1,5 @@
-import { Server } from '@modelcontextprotocol/sdk/server/index.js'
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
+import { Server } from '@modelcontextprotocol/server'
+import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
 import { appendFileSync } from 'node:fs'
 
 const MARKER = process.env.YAN_MCP_FIXTURE_MARKER ?? ''
@@ -79,11 +78,11 @@ const SLOW_TOOL = {
   inputSchema: { type: 'object', properties: { ms: { type: 'number' } }, required: [] }
 }
 
-server.setRequestHandler(ListToolsRequestSchema, async () => ({
+server.setRequestHandler('tools/list', async () => ({
   tools: process.env.YAN_MCP_FIXTURE_SLOW ? [...TOOLS, SLOW_TOOL] : TOOLS
 }))
 
-server.setRequestHandler(CallToolRequestSchema, async (request) => {
+server.setRequestHandler('tools/call', async (request) => {
   const name = request.params?.name
   const args = request.params?.arguments ?? {}
 

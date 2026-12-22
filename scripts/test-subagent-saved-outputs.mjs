@@ -60,8 +60,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
   try {
     const isolation = await compile('src/main/subagent-isolation.ts')
     const notice = await compile('src/shared/subagent-notice.ts')
-    const service = await compile('src/main/subagent-service.ts', { plugins: [electronFixture], external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'] })
-    const { SubagentController } = await compile('src/main/subagents.ts', { plugins: [electronFixture], external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'] })
+    const service = await compile('src/main/subagent-service.ts', { plugins: [electronFixture], external: ['@modelcontextprotocol/*'] })
+    const { SubagentController } = await compile('src/main/subagents.ts', { plugins: [electronFixture], external: ['@modelcontextprotocol/*'] })
 
     const picked = isolation.pickIgnoredOutputs([
       { rel: 'runs/cache.bin', size: 5, rank: isolation.ignoredOutputRank('runs/cache.bin') },

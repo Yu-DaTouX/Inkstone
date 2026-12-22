@@ -8,7 +8,7 @@ import { remoteElectronStub } from './lib/electron-test-fixtures.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const A = await compile('src/main/remote-activity.ts')
-  const host = await compile('src/main/remote-host.ts', { plugins: [remoteElectronStub], external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'] })
+  const host = await compile('src/main/remote-host.ts', { plugins: [remoteElectronStub], external: ['@modelcontextprotocol/*'] })
   const { RemoteServer } = await compile('src/main/remote-server.ts')
 
   const notice = A.remoteNoticeOf({ id: 'n1', method: 'notify', notifyType: 'warning', message: '读取 C:\\Users\\u\\secret.txt 失败' }, { sessionId: 's-1' })

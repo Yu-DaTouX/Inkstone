@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process'
-import { StdioClientTransport, type StdioServerParameters } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { StdioClientTransport, type StdioServerParameters } from '@modelcontextprotocol/client/stdio'
 import { redactSecretText } from '../../shared/redact-diagnostic'
 import { decodeProcessOutput } from './stderr-decode'
 import { killProcessTree, ProcessTreeWatch, type ListProcesses, type TreeProcess } from '../process-tree'
@@ -9,6 +9,8 @@ export { killProcessTree }
 export const STDIO_TREE_KILL_AFTER_MS = 1800
 export const STDIO_STDERR_TAIL_CHARS = 4096
 export const STDIO_TREE_SCAN_CAP_MS = 2500
+// SDK 默认单条消息超过 10 MB 就断开连接，几张截图的 base64 就能碰到
+export const STDIO_MAX_MESSAGE_BYTES = 256 * 1024 * 1024
 const STDERR_RAW_KEEP_BYTES = STDIO_STDERR_TAIL_CHARS * 4
 
 export interface StdioTreeOptions {
@@ -42,7 +44,7 @@ export class StdioTreeClientTransport extends StdioClientTransport {
     private readonly platform: NodeJS.Platform = process.platform,
     options: StdioTreeOptions = {}
   ) {
-    super({ ...params, stderr: 'pipe' })
+    super({ maxBufferSize: STDIO_MAX_MESSAGE_BYTES, ...params, stderr: 'pipe' })
     this.listProcesses = options.listProcesses
     this.isAlive = options.isAlive
     this.scanCapMs = options.scanCapMs ?? STDIO_TREE_SCAN_CAP_MS

@@ -75,7 +75,9 @@ export default defineConfig({
       },
       externalizeDepsPlugin({
         exclude: [
-          '@modelcontextprotocol/sdk',
+          '@modelcontextprotocol/client',
+          '@modelcontextprotocol/server',
+          '@modelcontextprotocol/node',
           'linkedom',
           '@mozilla/readability',
           'node-html-markdown',

@@ -42,7 +42,7 @@ async function bundle(entry, outName, platform, plugins = []) {
     bundle: true,
     format: 'esm',
     platform,
-    external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
+    external: ['@modelcontextprotocol/*'],
     plugins,
     logLevel: 'silent',
     ...(platform === 'node' ? { banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" } } : {})

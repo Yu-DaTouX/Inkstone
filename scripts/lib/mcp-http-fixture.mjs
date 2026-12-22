@@ -1,7 +1,6 @@
 import { createServer } from 'node:http'
-import { Server } from '@modelcontextprotocol/sdk/server/index.js'
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
+import { Server } from '@modelcontextprotocol/server'
+import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node'
 
 const PORT = Number(process.env.YAN_MCP_HTTP_PORT ?? 39321)
 
@@ -23,8 +22,8 @@ function createServerInstance() {
     { name: 'yan-mcp-http-fixture', version: '1.0.0' },
     { capabilities: { tools: {} } }
   )
-  instance.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }))
-  instance.setRequestHandler(CallToolRequestSchema, async (request) => {
+  instance.setRequestHandler('tools/list', async () => ({ tools: TOOLS }))
+  instance.setRequestHandler('tools/call', async (request) => {
     const name = request.params?.name
     const args = request.params?.arguments ?? {}
     if (name === 'echo') return { content: [{ type: 'text', text: `http:${String(args.text ?? '')}` }] }
@@ -42,7 +41,7 @@ const http = createServer((req, res) => {
   }
   void (async () => {
     const instance = createServerInstance()
-    const transport = new StreamableHTTPServerTransport({
+    const transport = new NodeStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true
     })

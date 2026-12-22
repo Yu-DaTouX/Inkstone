@@ -14,7 +14,7 @@ await runSuite(import.meta.url, async (ok) => {
     const outfile = join(process.cwd(), 'out', 'test', 'subagent-notice-steer.mjs')
     const source = fileURLToPath(new URL('../src/main/agent.ts', import.meta.url)).replace(/\\/g, '/')
     await writeFile(entry, `export { AgentController } from '${source}'\nexport { StreamLoopGuard } from '${source.replace(/agent\.ts$/, 'stream-loop-guard.ts')}'`)
-    await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'], plugins: [agentElectronStub] })
+    await build({ entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent', external: ['@modelcontextprotocol/*'], plugins: [agentElectronStub] })
     const { AgentController, StreamLoopGuard } = await import(pathToFileURL(outfile).href)
 
     const make = ({ running = true, fromUser = true, beforeCommit } = {}) => {

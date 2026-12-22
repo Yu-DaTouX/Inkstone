@@ -20,7 +20,7 @@ await withTestDir('yan-mcp-image-', async (root) => {
   await bundleTest({
     entryPoints: ['src/main/mcp/tool-service.ts'],
     outfile: 'out/test/mcp-image-tool.mjs',
-    external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
+    external: ['@modelcontextprotocol/*'],
     logLevel: 'silent'
   })
   await build({

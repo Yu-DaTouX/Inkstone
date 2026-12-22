@@ -1,8 +1,6 @@
 import { pick } from '../../shared/ui-lang'
-import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import type { Client, ClientCapabilities, StreamableHTTPClientTransport, Tool } from '@modelcontextprotocol/client'
 import type { StdioTreeClientTransport } from './stdio-tree-transport'
-import type { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import type { ClientCapabilities } from '@modelcontextprotocol/sdk/types.js'
 import { classifyMcpResult, type McpServerConfig, type McpServerStatus, type McpToolDescriptor } from '../../shared/mcp'
 import { sharedResources, INTERACTIVE_RESOURCE } from '../interactive-resources'
 import { WINDOWS_MCP_SERVER_ID } from '../../shared/mcp-native'
@@ -144,6 +142,7 @@ function debugDesktopEnv(): Record<string, string> {
 
 export class McpConnectionManager {
   private readonly connections = new Map<string, Connection>()
+  private readonly outputTools = new WeakMap<Client, Map<string, Tool>>()
   private heldControl = false
   private get computerControlHeld(): boolean {
     return this.heldControl
@@ -327,7 +326,7 @@ export class McpConnectionManager {
       const client = conn.client
       try {
         return await this.runRequest(conn, client, { signal: options.signal, timeoutMs: 10_000 }, name, signal =>
-          client.callTool({ name, arguments: params }, undefined, { signal }))
+          client.callTool({ name, arguments: params }, { signal }))
       } catch (error) {
         if (write) sharedResources.markUncertain(INTERACTIVE_RESOURCE)
         throw error
@@ -437,7 +436,7 @@ export class McpConnectionManager {
       })
     }
     if (!config.url) throw new Error(pick(`MCP 服务 ${config.id} 缺少 url`, `MCP service ${config.id} is missing url`))
-    const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js')
+    const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/client')
     return new StreamableHTTPClientTransport(new URL(config.url), config.headers ? { requestInit: { headers: config.headers, redirect: 'error' } } : undefined)
   }
 
@@ -496,10 +495,7 @@ export class McpConnectionManager {
           throw new McpConnectionCancelledError()
         }
         conn.transport = transport
-        const [{ Client }, { ToolListChangedNotificationSchema }] = await Promise.all([
-          import('@modelcontextprotocol/sdk/client/index.js'),
-          import('@modelcontextprotocol/sdk/types.js')
-        ])
+        const { Client } = await import('@modelcontextprotocol/client')
         if (generation !== conn.generation) {
           await transport.close().catch(() => undefined)
           throw new McpConnectionCancelledError()
@@ -508,7 +504,7 @@ export class McpConnectionManager {
         client.onerror = (error) => {
           if (conn.client === client) conn.transportError = error
         }
-        client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
+        client.setNotificationHandler('notifications/tools/list_changed', () => {
           if (conn.transport === transport) this.handleToolsListChanged(conn, generation)
         })
         client.onclose = () => {
@@ -676,12 +672,14 @@ export class McpConnectionManager {
     attempts: for (let attempt = 0; attempt < MAX_TOOL_LIST_ATTEMPTS; attempt++) {
       const revision = conn.toolListRevision
       const tools: McpRawToolDescriptor[] = []
+      const withOutput = new Map<string, Tool>()
       let cursor: string | undefined
       const seenCursors = new Set<string>()
       let pages = 0
       do {
         if (++pages > MAX_TOOL_LIST_PAGES) throw new Error(pick(`${serverId} 的工具列表超过 ${MAX_TOOL_LIST_PAGES} 页，已停止读取`, `The tool list of ${serverId} exceeds ${MAX_TOOL_LIST_PAGES} pages. Stopped reading`))
-        const page = await this.runRequest(conn, client, options, what, (signal) => client.listTools(cursor ? { cursor } : undefined, { signal })).catch((error: unknown) => {
+        // client.listTools() 不带游标时会自己翻完所有页，页数、条数和变更重读的限制就都管不到了
+        const page = await this.runRequest(conn, client, options, what, (signal) => client.request({ method: 'tools/list', ...(cursor ? { params: { cursor } } : {}) }, { signal })).catch((error: unknown) => {
           if (error instanceof McpRequestCancelledError || options.signal?.aborted || !sameConnection() || revision === conn.toolListRevision) throw error
           return null
         })
@@ -689,6 +687,7 @@ export class McpConnectionManager {
         if (!sameConnection()) throw new McpConnectionCancelledError()
         if (!page || revision !== conn.toolListRevision) continue attempts
         for (const tool of page.tools ?? []) {
+          if (tool.outputSchema) withOutput.set(tool.name, tool)
           tools.push({
             name: tool.name,
             ...(tool.description ? { description: tool.description } : {}),
@@ -702,6 +701,7 @@ export class McpConnectionManager {
         if (cursor && seenCursors.has(cursor)) throw new Error(pick(`${serverId} 的工具列表翻页游标重复，已停止读取`, `The tool list cursor of ${serverId} repeats. Stopped reading`))
         if (cursor) seenCursors.add(cursor)
       } while (cursor)
+      this.outputTools.set(client, withOutput)
       return accept(tools, conn)
     }
     throw new Error(pick(`${serverId} 的工具列表仍在变化，请稍后重试`, `The tool list of ${serverId} is still changing. Try again later`))
@@ -802,15 +802,17 @@ export class McpConnectionManager {
     const client = conn.client
     if (!client) throw new McpConnectionCancelledError()
     const what = pick(`调用 ${serverId}/${toolName}`, `Calling ${serverId}/${toolName}`)
+    const toolDefinition = this.outputTools.get(client)?.get(toolName)
     if (!options.longRunning) {
       return this.runRequest(conn, client, options, what, (signal) =>
-        client.callTool({ name: toolName, arguments: args }, undefined, { signal })
+        client.callTool({ name: toolName, arguments: args }, { signal, toolDefinition })
       )
     }
     const idleMs = options.timeoutMs ?? MCP_LONG_CALL_IDLE_TIMEOUT_MS
     return this.runRequest(conn, client, { ...options, timeoutMs: options.timeoutMs ?? Infinity }, what, (signal) =>
-      client.callTool({ name: toolName, arguments: args }, undefined, {
+      client.callTool({ name: toolName, arguments: args }, {
         signal,
+        toolDefinition,
         timeout: idleMs,
         resetTimeoutOnProgress: true,
         maxTotalTimeout: Math.max(idleMs, MCP_LONG_CALL_TOTAL_TIMEOUT_MS),
@@ -870,7 +872,7 @@ export class McpConnectionManager {
     let timer: NodeJS.Timeout | undefined
     try {
       const request = this.runRequest(conn, client, { timeoutMs: WINDOWS_MCP_RELEASE_TIMEOUT_MS }, `${WINDOWS_MCP_SERVER_ID}/${WINDOWS_MCP_CONTROL_TOOL}`, (signal) =>
-        client.callTool({ name: WINDOWS_MCP_CONTROL_TOOL, arguments: { release: true } }, undefined, { signal })
+        client.callTool({ name: WINDOWS_MCP_CONTROL_TOOL, arguments: { release: true } }, { signal })
       )
       request.catch(() => undefined)
       const deadline = new Promise<never>((_, reject) => {

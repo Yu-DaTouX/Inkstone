@@ -481,7 +481,7 @@ try {
   const agentFile = join(process.cwd(), 'out', 'test', 'session-items-agent.mjs')
   await build({
     entryPoints: ['src/main/agent.ts'], outfile: agentFile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent',
-    external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
+    external: ['@modelcontextprotocol/*'],
     plugins: [{ name: 'items-electron-boundary', setup(builder) {
       builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'items-electron' }))
       builder.onLoad({ filter: /.*/, namespace: 'items-electron' }, () => ({ contents: [

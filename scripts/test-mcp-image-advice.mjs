@@ -14,7 +14,7 @@ const ok = (condition, message, detail) => {
 const toolService = await importTestBundle({
   entryPoints: ['src/main/mcp/tool-service.ts'],
   packages: 'external',
-  external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*']
+  external: ['@modelcontextprotocol/*']
 })
 
 const root = await mkdtemp(join(tmpdir(), 'yan-mcp-image-advice-'))

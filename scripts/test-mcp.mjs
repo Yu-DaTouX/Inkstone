@@ -1,7 +1,7 @@
 import { runSuite } from './lib/test-suite.mjs'
 
 await runSuite(import.meta.url, async (ok, compile) => {
-  const sdk = { external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'] }
+  const sdk = { external: ['@modelcontextprotocol/*'] }
   await runMcpTests(ok, {
     mcp: await compile('src/shared/mcp.ts', { platform: 'neutral' }),
     config: await compile('src/main/mcp/config.ts'),

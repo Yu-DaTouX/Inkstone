@@ -29,7 +29,7 @@ const { AgentController, submitQuickAsk, move, RunnerRegistry, addTerminalJob, r
     loader: 'ts'
   },
   outfile,
-  external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
+  external: ['@modelcontextprotocol/*'],
   plugins: [
     testModulePlugin('session-core-electron-boundary', {
       namespace: "session-core-electron",

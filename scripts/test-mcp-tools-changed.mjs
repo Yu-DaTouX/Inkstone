@@ -13,7 +13,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       resolveDir: process.cwd(),
       loader: 'ts'
     },
-    external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*', 'electron']
+    external: ['@modelcontextprotocol/*', 'electron']
   })
   const fixture = resolve('scripts/fixtures/mcp-list-changed-server.mjs')
   const waitFor = async (condition, label) => {
@@ -32,6 +32,25 @@ await runSuite(import.meta.url, async (ok, compile) => {
       const failure = await attempt.then(() => null, (error) => error)
       ok(failure && manager.statusOf('bad').status === 'error', '同步初始化失败仍返回错误状态')
       ok(!manager.isBusy() && idle, '同步初始化失败后不残留连接任务，并唤醒空闲等待者')
+    } finally {
+      await manager.close()
+    }
+  }
+
+  {
+    const manager = new mod.McpConnectionManager([
+      stdioConfig('results', { args: [fixture, '--results'] }),
+      stdioConfig('loop', { args: [fixture, '--repeating-cursor'] })
+    ])
+    try {
+      ok((await manager.listToolsRaw('results')).map((tool) => tool.name).join() === 'checked,large', '分页的工具清单逐页读全')
+      const large = await manager.callTool('results', 'large', {})
+      ok(large.content[0].data.length === 12 * 1024 * 1024 && manager.statusOf('results').status === 'ready', '超过 10 MB 的单条结果完整返回，连接不断')
+      ok((await manager.callTool('results', 'checked', { n: 1 })).structuredContent.n === 1, '符合输出约定的结构化结果照常返回')
+      const mismatch = await manager.callTool('results', 'checked', { n: 'x' }).then(() => null, (error) => error)
+      ok(/output schema/.test(mismatch?.message ?? ''), '结构化结果不符合工具声明的输出约定时报错')
+      const loop = await manager.listToolsRaw('loop').then(() => null, (error) => error)
+      ok(/游标重复|cursor .* repeats/.test(loop?.message ?? ''), '翻页游标重复时停止读取')
     } finally {
       await manager.close()
     }

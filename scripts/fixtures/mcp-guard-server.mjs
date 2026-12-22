@@ -1,8 +1,7 @@
 import { appendFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { Server } from '@modelcontextprotocol/sdk/server/index.js'
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
+import { Server } from '@modelcontextprotocol/server'
+import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
 
 export const GUARD_TOOLS = [
   { name: 'read_ok', annotations: { readOnlyHint: true } },
@@ -28,8 +27,8 @@ async function main() {
     { name: 'yan-mcp-guard-fixture', version: '1.0.0' },
     { capabilities: { tools: {} } }
   )
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listedTools() }))
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  server.setRequestHandler('tools/list', async () => ({ tools: listedTools() }))
+  server.setRequestHandler('tools/call', async (request) => {
     const name = String(request.params?.name ?? '')
     if (MARKER) appendFileSync(MARKER, `invoked:${name}\n`)
     return { content: [{ type: 'text', text: `ok:${name}` }] }

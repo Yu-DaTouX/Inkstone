@@ -204,7 +204,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       const agentFile = join(process.cwd(), 'out', 'test', 'thinking-narration-agent.mjs')
       await build({
         entryPoints: ['src/main/agent.ts'], outfile: agentFile, bundle: true, platform: 'node', format: 'esm', logLevel: 'silent',
-        external: ['@modelcontextprotocol/sdk', '@modelcontextprotocol/sdk/*'],
+        external: ['@modelcontextprotocol/*'],
         plugins: [{ name: 'narration-electron-boundary', setup(builder) {
           builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'narration-electron' }))
           builder.onLoad({ filter: /.*/, namespace: 'narration-electron' }, () => ({ contents: [
