@@ -830,6 +830,12 @@ await runSuite(import.meta.url, async (ok, compile) => {
       await ag.prompt('分段进度计时').done
       assert.equal(ag.saved.at(-1).steps[0].genTiming.outputContinuous, false, '进度消息之间的长等待不能当作连续解码')
       assert.equal(ag.connection.acpHeadEntryId, 'a-2', '连续发送后保留最新回复的 ACP 续接锚点')
+      ag.pushed.length = 0
+      await ag.prompt('思考步骤用量').done
+      const sampled = ag.saved.at(-1).steps.slice(0, 2).map((step) => step.genTiming)
+      assert.deepEqual(sampled.map((timing) => timing.usageTokens), [100, 100], '每步只记回合累计用量的增量')
+      assert.ok(sampled.every((timing) => timing.usageMs >= 350 && timing.usageMs < 1300), '生成时间不含工具执行：' + JSON.stringify(sampled))
+      assert.equal(ag.pushed.filter((event) => event.ch === 'msg-update' && event.payload.patch.antigravity && event.payload.patch.generationTiming?.usageTokens).length, 2, '用量到达时立即推送速度样本')
       ag.saved.length = 0
       ag.holdAppend(gate.promise)
       const old = ag.prompt('原生插话阻塞')
@@ -1559,6 +1565,10 @@ await runSuite(import.meta.url, async (ok, compile) => {
       toolCalls: [{ ...progress.toolCalls[0], args: { patch: 'a'.repeat(5000) } }],
       generationTiming: { decodeMs: 500, outputDecodeMs: 500, durationMs: 500, outputContinuous: true }
     }
+    const sampledStep = { ...summaryOnlyStep, id: 'sampled', generationTiming: { ...summaryOnlyStep.generationTiming, usageTokens: 300, usageMs: 3000 } }
+    assert.deepEqual(liveStepSpeed(sampledStep), { speed: 100, estimated: true }, '没有正文的进行中步骤按用量增量显示速度')
+    assert.deepEqual(stepSpeeds([{ ...summaryOnlyStep, toolCalls: [{ ...summaryOnlyStep.toolCalls[0], endedAt: 17000 }] }, { ...sampledStep, timestamp: 1000 }], 12), [100])
+    assert.deepEqual(windowSpeed([sampledStep], null, 1000), { speed: 150, estimated: true }, '用量样本扣除首字等待')
     const runningTool = { ...summaryOnlyStep, toolCalls: [{ ...summaryOnlyStep.toolCalls[0], endedAt: 17000 }] }
     const interleaved = { ...progress, id: 'interleaved', thinking: '思考', thinkingMs: 800 }
     const timingHistory = [runningTool, progress, interleaved, sample, interrupted]

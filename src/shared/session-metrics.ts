@@ -111,6 +111,15 @@ export function latencyFloor(messages: readonly UIMessage[]): number | null {
   return seen.size >= FLOOR_MIN_SAMPLES ? floor : null
 }
 
+function usageSample(m: UIMessage, floor: number | null): StepDecode | null {
+  const gt = m.generationTiming
+  const tokens = gt?.usageTokens
+  if (!isNonNegative(tokens) || tokens <= 0 || !isNonNegative(gt?.usageMs)) return null
+  const ms = gt.usageMs - (floor ?? 0) >= MIN_DECODE_MS ? gt.usageMs - (floor ?? 0) : gt.usageMs
+  if (ms < MIN_DECODE_MS || tokens / (ms / 1000) > MAX_PLAUSIBLE_TPS) return null
+  return { tokens, ms, estimated: true }
+}
+
 const ANTIGRAVITY_SINGLE_STEP_USAGE_RATIO = 4
 const ANTIGRAVITY_SINGLE_STEP_USAGE_SLACK = 64
 
@@ -118,7 +127,8 @@ export function stepDecode(m: UIMessage, floor: number | null = null, multiStepT
   if (m.role !== 'assistant') return null
   if (m.model?.startsWith(ANTIGRAVITY_PROVIDER + '/')) {
     const gt = m.generationTiming
-    if (gt?.outputContinuous === false) return null
+    const sample = usageSample(m, floor)
+    if (gt?.outputContinuous === false) return sample
     const tokens = m.antigravity?.usage?.visibleOutput
     const ms = m.antigravity?.outputSpanMs
     const textTokens = estimateTextTokens(m.text)
@@ -130,6 +140,7 @@ export function stepDecode(m: UIMessage, floor: number | null = null, multiStepT
       tokens <= Math.max(ANTIGRAVITY_SINGLE_STEP_USAGE_SLACK, textTokens * ANTIGRAVITY_SINGLE_STEP_USAGE_RATIO)
     if (singleStepUsage && isNonNegative(ms) && ms >= MIN_DECODE_MS &&
       tokens / (ms / 1000) <= MAX_PLAUSIBLE_TPS) return { tokens, ms }
+    if (sample) return sample
     const estMs = isNonNegative(gt?.outputDecodeMs) && gt.outputDecodeMs >= MIN_DECODE_MS
       ? gt.outputDecodeMs
       : !m.thinking && isNonNegative(gt?.decodeMs) && gt.decodeMs >= MIN_DECODE_MS
@@ -167,7 +178,7 @@ function historyDecode(messages: readonly UIMessage[], index: number, floor: num
   // the previous tool finished and resume after the wait, all in one step.
   const start = m.timestamp
   if (m.model?.startsWith(ANTIGRAVITY_PROVIDER + '/') && m.generationTiming?.outputContinuous === undefined &&
-      previous?.role === 'assistant' && isNonNegative(start) &&
+      !m.generationTiming?.usageTokens && previous?.role === 'assistant' && isNonNegative(start) &&
       previous.toolCalls?.some((call) => call.endedAt !== undefined && call.endedAt > start)) return null
   return stepDecode(m, floor, previous?.role === 'assistant')
 }
@@ -263,9 +274,9 @@ export function windowSpeed(settled: readonly UIMessage[], live: UIMessage | nul
 function liveDecode(m: UIMessage | null | undefined, floor: number | null, visibility: ThinkingVisibility | null): (StepDecode & { estimated: boolean }) | null {
   if (!m || m.role !== 'assistant') return null
   if (m.model?.startsWith(ANTIGRAVITY_PROVIDER + '/')) {
-    // ACP reports usage for the whole turn, not the live step. Its tool
-    // arguments also arrive separately, outside the measured text interval.
-    const decode = stepDecode(m, null, true)
+    // ACP reports usage for the whole turn, not the live step; the host turns
+    // its increments into per-step samples.
+    const decode = stepDecode(m, floor, true)
     return decode ? { ...decode, estimated: true } : null
   }
   const output = estimateTextTokens(outputContent(m))

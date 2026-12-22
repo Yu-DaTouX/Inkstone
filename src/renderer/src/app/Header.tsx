@@ -1,10 +1,11 @@
 import { memo, useMemo, type ReactElement } from 'react'
-import { ArrowLeft, Columns3, Pin, SquarePen } from '../ui/icons'
+import { ArrowLeft, Columns3, Languages, Pin, SquarePen } from '../ui/icons'
 import { PanelToggleIcon } from '../ui/PanelToggleIcon'
 import { useI18n, useT } from '../i18n'
 import { useStore } from '../state/store'
 import { shortcutKeysText, shortcutOverridesFromSettings } from './shortcuts'
-import { IconButton, TooltipText } from '../ui'
+import { IconButton, Spinner, TooltipText } from '../ui'
+import { useSessionTranslate } from '../features/session/session-translate'
 import type { V3RouteName } from '../state/ui-v3'
 import type { WorkbenchTabId } from '../features/workbench/types'
 import { v3Text, withShortcutKeys } from './v3-text'
@@ -62,6 +63,10 @@ export const Header = memo(function Header({ sidebarOverlay = false, sidebarOpen
   })
   const shortcutOverrides = shortcutOverridesFromSettings(useStore((s) => s.settings))
   const alwaysOnTop = useStore((s) => s.alwaysOnTop)
+  const translateId = useStore((s) => s.peekedSessionId ?? s.session?.sessionId)
+  const translating = useSessionTranslate((s) => !!translateId && !!s.sessions[translateId])
+  const translateBusy = useSessionTranslate((s) => translating && s.pending > 0)
+  const translateLabel = translateBusy ? text.translateSessionBusy : translating ? text.translateSessionOff : text.translateSession
 
   const hereName = useStore((s) => currentProjectOf(s)?.name)
   const newChatKeys = shortcutKeysText('newSession', shortcutOverrides)
@@ -125,6 +130,18 @@ export const Header = memo(function Header({ sidebarOverlay = false, sidebarOpen
       <div className="v3-head-drag" aria-hidden />
 
       <div className="v3-head-actions">
+        {route === 'chat' && translateId && (hasMessages || peekedSessionId) ? (
+          <IconButton
+            aria-label={translateLabel}
+            tooltip={translateLabel}
+            tooltipPlacement="bottom"
+            aria-pressed={translating}
+            onPress={() => useSessionTranslate.getState().toggle(translateId)}
+            data-testid="v3-head-translate"
+          >
+            {translateBusy ? <Spinner label={translateLabel} /> : <Languages size={16} />}
+          </IconButton>
+        ) : null}
         <IconButton
           aria-label={text.keepOnTop}
           tooltip={text.keepOnTop}

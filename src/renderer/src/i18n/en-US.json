@@ -1231,7 +1231,7 @@
   "sm.ttftShort": "First token",
   "sm.latestSpeed": "Recent avg",
   "sm.liveStep": "In progress",
-  "sm.liveSpeedEstimate": "≈ includes estimates based on received content when per-step output tokens are unavailable. Antigravity measures continuous text only, excluding tool arguments and waits.",
+  "sm.liveSpeedEstimate": "≈ includes estimates based on received content when per-step output tokens are unavailable. Antigravity divides increments of the turn's output tokens by model generation time, including reasoning and tool arguments but not tool execution or waiting for you; without increments it estimates from continuous text.",
   "update.available": "New release available",
   "update.whatsNewTitle": "What's new in Inkstone {v}",
   "update.whatsNewDone": "Got it",

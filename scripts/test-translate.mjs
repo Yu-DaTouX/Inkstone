@@ -27,6 +27,18 @@ try {
   ok(parts[1].text.includes('const a = 1'), 'fenced code keeps its text')
   ok(parts.map((p) => p.text).join('') === 'First paragraph.\n```js\nconst a = 1\n```\nSecond paragraph.', 'pieces rejoin to the original text')
 
+  for (const [text, target, expected] of [
+    ['Targeting configuration files and streaming code.', 'zh-Hans', true],
+    ['已修改 src/main/agent.ts，并跑过 typecheck 和 unit tests。', 'zh-Hans', false],
+    ['```js\nconst a = 1\n```', 'zh-Hans', false],
+    ['設定ファイルを確認しています。', 'zh-Hans', true],
+    ['설정 파일을 확인합니다.', 'zh-Hans', true],
+    ['正在检查配置。', 'en', true],
+    ['Checking the config.', 'en', false],
+    ['設定ファイルを確認しています。', 'ja', false],
+    ['正在检查配置。', 'ja', true]
+  ]) ok(m.needsTranslation(text, target) === expected, `needsTranslation(${target}): ${text.slice(0, 20)}`)
+
   const prot = m.protectSpans('Run `yan image generate` on C:\\Users\\me\\a.txt and https://x.io/a/b now.')
   ok(prot.spans.length === 3 && !prot.text.includes('yan image'), 'inline code, windows paths and urls are protected')
   ok(m.restoreSpans(prot.text.replace(/Run/, '运行'), prot.spans)?.includes('`yan image generate`'), 'protected spans restore verbatim')

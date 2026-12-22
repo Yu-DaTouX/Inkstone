@@ -620,6 +620,22 @@ for await (const line of input) {
       reply(id, { stopReason: 'end_turn' })
       continue
     }
+    if (text === '思考步骤用量') {
+      const usage = (outputTokens) => update({ sessionUpdate: 'usage_update', used: 100, size: 20000, _meta: { antigravity: { turnUsage: { inputTokens: 10, outputTokens, totalTokens: 10 + outputTokens } } } })
+      const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms))
+      for (const step of [1, 2]) {
+        await wait(300)
+        update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Checking the layout.' } })
+        await wait(100)
+        update({ sessionUpdate: 'tool_call', toolCallId: 'usage-' + step, title: 'Read', kind: 'read', status: 'in_progress' })
+        usage(step * 100)
+        await wait(1500)
+        update({ sessionUpdate: 'tool_call_update', toolCallId: 'usage-' + step, status: 'completed' })
+      }
+      chunk('完成。')
+      reply(id, { stopReason: 'end_turn' })
+      continue
+    }
     if (text === '分段进度计时') {
       chunk('等待任务。')
       await new Promise(resolve => setTimeout(resolve, 2100))

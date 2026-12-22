@@ -1,11 +1,13 @@
-import { useMemo, useState, type JSX } from 'react'
+import { useContext, useMemo, useState, type JSX } from 'react'
 import { Badge, Button } from '../../ui'
 import { Card, CardActions, CardHead, CardTitle } from '../../ui/Card'
 import type { AssistantTurn } from '../../../../shared/turns'
 import { TurnChanges } from './TurnChanges'
 import { useStore } from '../../state/store'
-import { Markdown } from './Markdown'
+import { TranslatedMarkdown } from './TranslatedMarkdown'
+import { AutoTranslateScope } from './session-translate'
 import { useSessionText } from './text'
+import { useThinkingTranslation } from './thinking-translate'
 import { decisionTitle, isYesNoQuestion, outcomeFiles, replyFileLinks, type DecisionOutcome } from './turn-outcome'
 import { parseUserInline } from './user-text'
 import type { TurnChanges as TurnChangeSet } from './turn-changes'
@@ -28,7 +30,9 @@ export function DecisionBlock({ question, sourceCwd, sessionId, messageId, answe
   const answered = answer !== null
   const status = answered ? tt('decisionReplied') : tt('wrapUpDecide')
   const { title, rest } = useMemo(() => decisionTitle(question), [question])
-  const heading = title ? plainTitle(title) : ''
+  const original = title ? plainTitle(title) : ''
+  const translation = useThinkingTranslation(original, useContext(AutoTranslateScope))
+  const heading = translation.showing && translation.translated ? translation.translated : original
   const [sending, setSending] = useState(false)
   const suggestionsOn = useStore((s) => s.settings?.promptSuggestions !== false)
   const quick = !answered && !readOnly && !suggestionsOn && !!title && isYesNoQuestion(title)
@@ -45,7 +49,7 @@ export function DecisionBlock({ question, sourceCwd, sessionId, messageId, answe
       </CardHead>
       {rest ? (
         <div className="v3-para v3-decision-body">
-          <Markdown text={rest} sourceCwd={sourceCwd} sessionId={sessionId} messageId={`${messageId}:decision`} />
+          <TranslatedMarkdown text={rest} sourceCwd={sourceCwd} sessionId={sessionId} messageId={`${messageId}:decision`} />
         </div>
       ) : null}
       {quick ? (
