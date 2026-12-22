@@ -40,7 +40,17 @@ export default async function run({ cdp, newSession, waitFor, check, shot }) {
     const el = document.querySelector(${JSON.stringify(selector)}), r = el?.getBoundingClientRect()
     return !!r && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
   })()`
-  const bring = (selector) => ev(`document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({ block: 'center' })`)
+  // 会话区还在滚动时点击会落空，等目标连续 10 帧不动
+  const bring = (selector) => ev(`(async () => {
+    const el = document.querySelector(${JSON.stringify(selector)})
+    el?.scrollIntoView({ block: 'center' })
+    for (let still = 0, frame = 0, last = null; el && still < 10 && frame < 240; frame++) {
+      await new Promise((done) => requestAnimationFrame(done))
+      const { top } = el.getBoundingClientRect()
+      still = top === last ? still + 1 : 0
+      last = top
+    }
+  })()`)
 
   await waitFor(hittable(red), 8000)
   await click(cdp, composer)
@@ -63,8 +73,8 @@ export default async function run({ cdp, newSession, waitFor, check, shot }) {
   const thinkingRow = `${rail} ${row}[data-kind="thinking"]`
   await waitFor(`document.querySelectorAll(${JSON.stringify(thinkingRow)}).length === 2`, 3000)
   const times = await ev(`[...document.querySelectorAll(${JSON.stringify(thinkingRow)})].map(el => el.querySelector('.rp-trace-duration').textContent)`)
-  check('思考行显示单步耗时 3s；没记录的显示横线，不用 13 分钟累计值', times.join() === '3s,—', times)
-  check('同一消息的正文不显示思考耗时或回合累计时长', await ev(`[...document.querySelectorAll(${JSON.stringify(`${rail} ${row}[data-kind="assistant"]`)})].some(el => el.textContent.includes('操作结束。') && el.querySelector('.rp-trace-duration').textContent === '—')`))
+  check('思考行显示单步耗时 3s；没记录的留空，不用 13 分钟累计值', times.join() === '3s,', times)
+  check('同一消息的正文不显示思考耗时或回合累计时长', await ev(`[...document.querySelectorAll(${JSON.stringify(`${rail} ${row}[data-kind="assistant"]`)})].some(el => el.textContent.includes('操作结束。') && el.querySelector('.rp-trace-duration').textContent === '')`))
   await shot('session-trace-dark')
   await click(cdp, search)
   await typeText(cdp, '历史回答 9')
