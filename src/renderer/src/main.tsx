@@ -11,7 +11,8 @@ import { useRightPanel } from './state/right-panel'
 import { useSplitView } from './state/split-view'
 import { useUiV3 } from './state/ui-v3'
 import { useWorkflows } from './state/workflows'
-import { installAudioUnlock, prepareSound } from './lib/sound'
+import { installAudioUnlock } from './lib/sound'
+import { installRendererMemoryTrim } from './lib/memory-trim'
 import { installMotionPreferenceReporter } from './lib/motionPreference'
 import { installFocusModality } from './lib/focusModality'
 import { installWindowResizing } from './lib/windowResizing'
@@ -54,15 +55,7 @@ installErrorReporting()
 startBoot()
 
 installAudioUnlock()
-
-let soundPrepared = false
-const prepareSoundOnce = (): void => {
-  if (soundPrepared || !useStore.getState().settings?.sound?.enabled) return
-  soundPrepared = true
-  prepareSound()
-}
-prepareSoundOnce()
-useStore.subscribe(prepareSoundOnce)
+installRendererMemoryTrim()
 
 installBrowserPreloadRecovery()
 

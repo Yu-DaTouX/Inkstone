@@ -1,5 +1,6 @@
 import type { CacheSnapshot } from 'virtua'
 import type { Turn } from '../../../../shared/turns'
+import { registerMemoryTrimmer } from '../../lib/memory-trim'
 
 // 单位约等于一个可见字符；代码块、表格行和工具行的排版成本远高于同长度正文。
 export const CONTENT_WEIGHT_LIMIT = 250_000
@@ -59,6 +60,10 @@ interface Measurements {
   cache: CacheSnapshot
 }
 const measurements = new Map<string, Measurements>()
+
+registerMemoryTrimmer(() => {
+  measurements.clear()
+})
 
 export function readVirtualCache(identity: string, readLayout: () => { ids: readonly string[]; width: number }): CacheSnapshot | undefined {
   const saved = measurements.get(identity)

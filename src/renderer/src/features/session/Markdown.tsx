@@ -15,6 +15,7 @@ import { fileUrl as toFileUrl } from '../../../../shared/file-url'
 import { isVisualBlockLang } from '../../../../shared/visual-blocks'
 import { remarkCjkAutolinkBoundary } from '../../../../shared/markdown-autolink'
 import { rehypeMessageHighlight, rehypeMarkOversizedCode } from '../../lib/code-highlight'
+import { registerMemoryTrimmer } from '../../lib/memory-trim'
 import { useShikiTree } from '../../lib/shiki-highlight'
 import { ShikiCode } from '../../patterns/HighlightedCode'
 import { MessageImage } from './Image'
@@ -80,11 +81,16 @@ function copyText(text: string): void {
   void navigator.clipboard.writeText(text).catch(() => undefined)
 }
 
-const MD_CACHE_LIMIT = 200
-const MD_CACHE_TOTAL_CHARS = 1_000_000
+const MD_CACHE_LIMIT = 120
+const MD_CACHE_TOTAL_CHARS = 600_000
 const MD_CACHE_ENTRY_CHARS = 200_000
 const mdCache = new Map<string, React.ReactElement>()
 let mdCacheChars = 0
+
+registerMemoryTrimmer(() => {
+  mdCache.clear()
+  mdCacheChars = 0
+})
 function mdCacheSet(text: string, element: React.ReactElement): void {
   const previous = mdCache.get(text)
   if (previous !== undefined) {

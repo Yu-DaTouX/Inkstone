@@ -30,6 +30,8 @@ const THROTTLE: Record<SoundEvent, number> = {
   error: 800
 }
 
+const IDLE_CLOSE_MS = 15_000
+
 let ctx: AudioContext | null = null
 let installed = false
 let idleTimer = 0
@@ -49,20 +51,18 @@ function audioContext(): AudioContext | null {
   return ctx
 }
 
-function suspendWhenIdle(c: AudioContext, afterMs: number): void {
+function closeWhenIdle(c: AudioContext, afterMs = IDLE_CLOSE_MS): void {
   window.clearTimeout(idleTimer)
   idleTimer = window.setTimeout(() => {
-    if (c.state === 'running') void c.suspend()
+    idleTimer = 0
+    if (ctx !== c) return
+    ctx = null
+    try {
+      if (typeof c.close === 'function') void c.close().catch(() => undefined)
+      else if (c.state === 'running' && typeof c.suspend === 'function') void c.suspend().catch(() => undefined)
+    } catch {
+    }
   }, afterMs)
-}
-
-export function prepareSound(): void {
-  const warm = (): void => {
-    const c = audioContext()
-    if (c) suspendWhenIdle(c, 300)
-  }
-  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(warm, { timeout: 4000 })
-  else window.setTimeout(warm, 2000)
 }
 
 export function installAudioUnlock(): void {
@@ -73,7 +73,7 @@ export function installAudioUnlock(): void {
     for (const ev of events) window.removeEventListener(ev, unlock, { capture: true })
     if (ctx && ctx.state === 'suspended') {
       void ctx.resume()
-      suspendWhenIdle(ctx, 1000)
+      closeWhenIdle(ctx, IDLE_CLOSE_MS)
     }
   }
   for (const ev of events) window.addEventListener(ev, unlock, { capture: true })
@@ -91,7 +91,7 @@ export function playSound(event: SoundEvent, volume = 0.4): void {
 
   const v = Math.min(1, Math.max(0, volume))
   if (v <= 0) {
-    suspendWhenIdle(c, 300)
+    closeWhenIdle(c, 500)
     return
   }
 
@@ -121,7 +121,7 @@ export function playSound(event: SoundEvent, volume = 0.4): void {
   const end = now + Math.max(...RECIPES[event].map((n) => n.t + n.d)) + 0.1
   const tailMs = Math.ceil((end - now) * 1000) + 200
   window.setTimeout(() => master.disconnect(), tailMs)
-  suspendWhenIdle(c, tailMs + 300)
+  closeWhenIdle(c, tailMs + IDLE_CLOSE_MS)
 }
 
 export function previewSound(event: SoundEvent, volume = 0.4): void {

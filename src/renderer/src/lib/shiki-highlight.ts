@@ -2,6 +2,7 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { DiffsHighlighter, ThemedToken } from '@pierre/diffs'
 import type { ElementContent, Root } from 'hast'
 import { exceedsHighlightLimits, MESSAGE_HIGHLIGHT_LIMITS } from './code-highlight'
+import { registerMemoryTrimmer } from './memory-trim'
 
 type DiffsModule = typeof import('@pierre/diffs')
 
@@ -41,9 +42,6 @@ export const YAN_SYNTAX_THEME = {
 }
 
 const PLAIN = new Set(['', 'text', 'txt', 'plain', 'plaintext', 'log', 'output'])
-
-// 常用语言在空闲时先载入，首屏历史消息大多能直接出 Shiki 结果，不经过 highlight.js 回退。
-const PRELOAD = ['typescript', 'tsx', 'javascript', 'json', 'bash', 'python', 'powershell', 'css', 'html', 'markdown', 'yaml', 'diff', 'rust', 'go']
 
 let modulePromise: Promise<DiffsModule> | null = null
 let resolvedModule: DiffsModule | null = null
@@ -90,14 +88,6 @@ export function loadShikiLanguage(lang: string): Promise<void> {
   return task
 }
 
-export function preloadShiki(): void {
-  void PRELOAD.reduce<Promise<void>>((chain, lang) => chain.then(() => loadShikiLanguage(lang)), Promise.resolve())
-}
-
-if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
-  window.requestIdleCallback(preloadShiki, { timeout: 5000 })
-}
-
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
@@ -113,10 +103,15 @@ function documentOf(lines: Line[]): Root {
   return { type: 'root', children: lines.flatMap((line, i) => (i === 0 ? [line] : [{ type: 'text' as const, value: '\n' }, line])) }
 }
 
-const CACHE_MAX_ENTRIES = 400
-const CACHE_MAX_CHARS = 4_000_000
+const CACHE_MAX_ENTRIES = 160
+const CACHE_MAX_CHARS = 1_200_000
 const cache = new Map<string, Root>()
 let cachedChars = 0
+
+registerMemoryTrimmer(() => {
+  cache.clear()
+  cachedChars = 0
+})
 
 function cacheGet(key: string): Root | undefined {
   const hit = cache.get(key)

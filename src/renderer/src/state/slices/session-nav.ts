@@ -7,6 +7,7 @@ import { migratePathDraft } from '../session-runtime'
 import { sameSessionFile } from '../view-identity'
 import { rememberWorktreeSetup } from '../worktree-setups'
 import { discardPendingMessagePatches, type Store } from '../store'
+import { registerMemoryTrimmer, runMemoryTrim } from '../../lib/memory-trim'
 import {
   EMPTY_QUEUE,
   findNewSessionSnapshot,
@@ -55,13 +56,15 @@ export type SessionNavSlice = Pick<Store, 'compactCommand' | 'peekedPath' | 'pee
 
 export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSlice {
   let rollbackView: Partial<Store> | undefined
+  const PREVIEW_CACHE_MAX_BYTES = 16 * 1024 * 1024
   const previews = new Map<string, PeekResult>()
+  registerMemoryTrimmer(() => { previews.clear() })
   const keepPreview = (path: string, peek: PeekResult | null): void => {
     previews.delete(path)
-    if (!peek?.version || !peek.messages.length || peek.bytes > 48 * 1024 * 1024) return
+    if (!peek?.version || !peek.messages.length || peek.bytes > PREVIEW_CACHE_MAX_BYTES) return
     previews.set(path, peek)
     let bytes = [...previews.values()].reduce((sum, value) => sum + value.bytes, 0)
-    while (previews.size > 6 || bytes > 48 * 1024 * 1024) {
+    while (previews.size > 4 || bytes > PREVIEW_CACHE_MAX_BYTES) {
       const oldest = previews.keys().next().value!
       bytes -= previews.get(oldest)!.bytes
       previews.delete(oldest)
@@ -77,6 +80,7 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
   newSession: async (target) => {
     nav.seq += 1
     discardPendingMessagePatches()
+    runMemoryTrim()
     const gate = ++nav.gate
     const finishNewSession = beginNewSession()
     try {

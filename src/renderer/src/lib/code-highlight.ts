@@ -105,8 +105,15 @@ const EXTRA_LANGUAGES: Readonly<Record<string, LanguageFn>> = {
 }
 
 const HIGHLIGHT_LANGUAGES: Readonly<Record<string, LanguageFn>> = { ...common, ...EXTRA_LANGUAGES }
-const engine = createLowlight(HIGHLIGHT_LANGUAGES)
-engine.registerAlias(LANGUAGE_ALIASES)
+let engine: ReturnType<typeof createLowlight> | null = null
+
+function getEngine(): ReturnType<typeof createLowlight> {
+  if (!engine) {
+    engine = createLowlight(HIGHLIGHT_LANGUAGES)
+    engine.registerAlias(LANGUAGE_ALIASES)
+  }
+  return engine
+}
 
 export interface HighlightLimits {
   maxChars: number
@@ -139,14 +146,14 @@ export function exceedsHighlightLimits(code: string, limits: HighlightLimits = M
 export function highlightLanguage(lang: string | null | undefined): string | null {
   const name = (lang ?? '').trim().toLowerCase()
   if (!name) return null
-  return engine.registered(name) ? name : null
+  return getEngine().registered(name) ? name : null
 }
 
 export function highlightTree(code: string, lang: string | null | undefined, limits: HighlightLimits = MESSAGE_HIGHLIGHT_LIMITS): Root | null {
   const name = highlightLanguage(lang)
   if (!name || exceedsHighlightLimits(code, limits)) return null
   try {
-    return engine.highlight(name, code, { prefix: 'hljs-' })
+    return getEngine().highlight(name, code, { prefix: 'hljs-' })
   } catch {
     return null
   }
@@ -173,9 +180,10 @@ export function rehypeMarkOversizedCode() {
 
 export const highlightOptions = { detect: false, languages: HIGHLIGHT_LANGUAGES, aliases: LANGUAGE_ALIASES }
 
-const messageHighlight = rehypeHighlight(highlightOptions)
+let messageHighlight: ReturnType<typeof rehypeHighlight> | null = null
 
 export function rehypeMessageHighlight(): ReturnType<typeof rehypeHighlight> {
+  messageHighlight ??= rehypeHighlight(highlightOptions)
   return messageHighlight
 }
 
