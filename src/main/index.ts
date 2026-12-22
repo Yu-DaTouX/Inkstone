@@ -47,7 +47,7 @@ import { rewriteSessionCwd, movedSessionContinuationPrompt, beginSessionMove, re
 import { resolveSessionOpenTarget } from './session-open-target'
 import { historyFiles, readChainMessages } from './session-history'
 import { normalizeChainKey } from '../shared/session-chain'
-import { readIndexedSessionPage, sessionSnapshotReusable } from './session-reader'
+import { clearSessionReaderCaches, readIndexedSessionPage, sessionSnapshotReusable } from './session-reader'
 import { historyPreviewVersion } from './session-preview'
 import { localizeImage } from './image-store'
 import { ArtifactStore, sessionArtifactDir } from './artifacts'
@@ -2918,6 +2918,7 @@ function createWindow(): void {
       hiddenTrimTimer = null
       if (!win || win.isDestroyed() || (win.isVisible() && !win.isMinimized())) return
       void win.webContents.session.clearCache().catch(() => undefined)
+      clearSessionReaderCaches()
       void runners?.reclaimIdle().catch(() => undefined)
     }, 15_000)
     hiddenTrimTimer.unref?.()
