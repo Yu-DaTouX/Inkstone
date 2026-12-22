@@ -1,3 +1,6 @@
+import { registerImageLimit } from './image-limit.js'
+import { partInfo } from './image-split.js'
+
 const LEGEND_EN = /\(Images are numbered in attachment order: [^\n]*\)/
 const LEGEND_ZH = /（附图按添加顺序编号：[^\n]*）/
 
@@ -50,7 +53,8 @@ function messageText(content) {
 
 function labelImageContent(content) {
   if (!Array.isArray(content)) return null
-  const imageCount = content.filter((part) => part?.type === 'image').length
+  const numbered = (part) => part?.type === 'image' && !partInfo(part)
+  const imageCount = content.filter(numbered).length
   if (imageCount === 0) return null
   const text = messageText(content)
   const english = LEGEND_EN.test(text)
@@ -58,7 +62,7 @@ function labelImageContent(content) {
   let n = 0
   const labeled = []
   for (const part of content) {
-    if (part?.type === 'image') {
+    if (numbered(part)) {
       n += 1
       labeled.push({ type: 'text', text: english ? `img${n}:` : `图${n}：` })
     }
@@ -83,6 +87,7 @@ function labelImageMessages(messages) {
 }
 
 export default function imageLabelsExtension(pi) {
+  registerImageLimit(pi)
   pi.on('context', (event) => {
     const messages = labelImageMessages(event?.messages)
     return messages ? { messages } : undefined

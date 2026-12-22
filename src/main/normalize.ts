@@ -72,6 +72,11 @@ export function toUsage(u: PiMessage['usage'], model?: string): Usage | undefine
   return estimate && estimate > 0 ? { ...usage, cost: estimate, costEstimated: true } : usage
 }
 
+/** 长图切段只给模型看，标记由 resources/pi-extensions/image-split.js 写在 JPEG 注释里 */
+function isImagePart(block: PiContentBlock): boolean {
+  return !!block.data && Buffer.from(block.data.slice(0, 64), 'base64').indexOf('inkstone-part ', 0, 'latin1') === 24
+}
+
 export function imagesOf(
   content: unknown,
   localizeImage?: (mimeType: string, data: string) => string
@@ -79,7 +84,7 @@ export function imagesOf(
   if (!Array.isArray(content)) return undefined
   const out: UIMessageImage[] = []
   for (const c of content as PiContentBlock[]) {
-    if (c?.type !== 'image') continue
+    if (c?.type !== 'image' || isImagePart(c)) continue
     const mimeType = c.mimeType ?? 'image/png'
     let url = ''
     if (localizeImage && c.data) {

@@ -1,4 +1,5 @@
 import { environmentGuide } from './capability-guide.js'
+import { registerImageLimit } from './image-limit.js'
 
 const GROUPS = [
   {
@@ -45,6 +46,7 @@ export function subagentCapabilityGuide(commands, { readOnly = false } = {}) {
 }
 
 export default function subagentGuideExtension(pi) {
+  registerImageLimit(pi)
   const commands = allowedCommands()
   const readOnly = isReadOnlySubagent()
   const guide = subagentCapabilityGuide(commands, { readOnly })
