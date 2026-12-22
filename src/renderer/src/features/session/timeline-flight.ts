@@ -56,24 +56,63 @@ export interface GhostGeometry {
   size(index: number): number
 }
 
-export interface GhostRow {
-  index: number
-  top: number
+/** 一段首尾相接的残影：start 从 at 往下排，end 贴着 at 往上排 */
+export interface GhostRun {
+  align: 'start' | 'end'
+  at: number
   height: number
+  rows: number[]
 }
 
-export function ghostRows(geometry: GhostGeometry, top: number, viewport: number, skip: (index: number) => boolean): GhostRow[] {
-  const rows: GhostRow[] = []
-  if (geometry.count <= 0 || viewport <= 0) return rows
-  const bottom = top + viewport
-  for (let index = Math.max(0, geometry.findIndex(top)); index < geometry.count && rows.length < GHOST_ROWS_MAX; index += 1) {
-    const start = geometry.offset(index)
-    if (start >= bottom) break
-    const height = geometry.size(index)
-    if (height <= 0 || start + height <= top || skip(index)) continue
-    rows.push({ index, top: start - top, height })
+// 没渲染过的行只有统一的估算高度，照着摆会在短消息后面、没有文字的回合处留出大片空白。
+// 所以残影只管首尾相接地铺满视口，只在贴着真实行的地方对齐边缘。
+// minHeight 是文字高度的下限（没有文字为 0）：估小只会多排一条被裁掉，估大才会露白。
+export function ghostRuns(geometry: GhostGeometry, top: number, viewport: number, isReal: (index: number) => boolean, minHeight: (index: number) => number): GhostRun[] {
+  const { count } = geometry
+  if (count <= 0 || viewport <= 0) return []
+  const fill = (from: number, end: number, room: number): { rows: number[]; full: boolean } => {
+    const rows: number[] = []
+    const step = from < end ? 1 : -1
+    let used = 0
+    for (let index = from; index !== end && used < room && rows.length < GHOST_ROWS_MAX; index += step) {
+      const height = minHeight(index)
+      if (height <= 0) continue
+      rows.push(index)
+      used += height
+    }
+    return { rows, full: used >= room }
   }
-  return rows
+
+  const first = Math.min(count - 1, Math.max(0, geometry.findIndex(top)))
+  const real: Array<{ first: number; last: number; top: number; bottom: number }> = []
+  for (let index = first; index < count; index += 1) {
+    const start = geometry.offset(index) - top
+    if (start >= viewport) break
+    const end = start + geometry.size(index)
+    if (end <= 0 || !isReal(index)) continue
+    const run = real.at(-1)
+    if (run?.last === index - 1) {
+      run.last = index
+      run.bottom = end
+    } else real.push({ first: index, last: index, top: start, bottom: end })
+  }
+
+  const runs: GhostRun[] = []
+  if (!real.length) {
+    const size = geometry.size(first)
+    const at = size > 0 ? -clamp01((top - geometry.offset(first)) / size) * minHeight(first) : 0
+    const below = fill(first, count, viewport - at)
+    if (below.full) runs.push({ align: 'start', at, height: viewport - at, rows: below.rows })
+    else runs.push({ align: 'end', at: viewport, height: viewport, rows: fill(count - 1, -1, viewport).rows })
+  } else {
+    if (real[0].top > 0 && real[0].first > 0) runs.push({ align: 'end', at: real[0].top, height: viewport, rows: fill(real[0].first - 1, -1, real[0].top).rows })
+    real.forEach((run, order) => {
+      const next = real[order + 1]
+      const room = (next?.top ?? viewport) - run.bottom
+      if (room > 0 && run.last + 1 < count) runs.push({ align: 'start', at: run.bottom, height: room, rows: fill(run.last + 1, next?.first ?? count, room).rows })
+    })
+  }
+  return runs.filter((run) => run.rows.length > 0)
 }
 
 function clamp01(value: number): number {

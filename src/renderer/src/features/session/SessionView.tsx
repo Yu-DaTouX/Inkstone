@@ -45,7 +45,7 @@ import { createTurnFindTexts } from './session-find'
 import { decideFollow, distanceFromBottom, isScrollIntentKey, JUMP_THRESHOLD_PX, SCROLL_INTENT_EVENT, userScrollActive, wheelReachesBottom, type FollowDecision, type ReadingAnchor, type ScrollMetrics } from './scroll-follow'
 import { holdStreamTail } from './stream-tail-hold'
 import { captureAbove, connectedAnchor, domAnchor, domMetrics, domReadingAnchors, glideTurnEnd, keepSettleAnchor, resolveAnchorPoint, readScrollSnapshot, pinnedBottomTop, restoreDomScroll, saveScrollSnapshot, settleAnchor, tailGap, type SettleAnchor } from './scroll-position'
-import { FLIGHT_FRAME_CAP_MS, FLIGHT_INSET_PX, FLIGHT_SETTLE_FRAMES, FLIGHT_SETTLE_STILL, flightPhase, flightTravel, ghostRows, landingIndices, planFlight } from './timeline-flight'
+import { FLIGHT_FRAME_CAP_MS, FLIGHT_INSET_PX, FLIGHT_SETTLE_FRAMES, FLIGHT_SETTLE_STILL, flightPhase, flightTravel, ghostRuns, landingIndices, planFlight } from './timeline-flight'
 import { createGhostLayer, type GhostLayer } from './flight-ghosts'
 import './session.css'
 import { focusComposerEditor } from './question-composer'
@@ -111,9 +111,12 @@ function pinBottom(box: HTMLElement): void {
   box.scrollTop = box.scrollHeight
 }
 
-function mountedRows(box: HTMLElement): Set<number> {
+function mountedRows(box: HTMLElement, shownOnly = false): Set<number> {
   const rows = new Set<number>()
-  for (const node of box.querySelectorAll<HTMLElement>('.v3-stream-row[data-row]')) rows.add(Number(node.dataset.row))
+  for (const node of box.querySelectorAll<HTMLElement>('.v3-stream-row[data-row]')) {
+    // virtua 在量到高度之前把行设为 hidden，这时屏上还是空的
+    if (!shownOnly || node.parentElement?.style.visibility !== 'hidden') rows.add(Number(node.dataset.row))
+  }
   return rows
 }
 
@@ -600,19 +603,17 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     const host = hostRef.current
     if (!handle || !host) return 0
     const items = renderTurnsRef.current
-    const real = mountedRows(box)
-    const rows = ghostRows({
+    const real = mountedRows(box, true)
+    const layer = ghostRef.current ?? (ghostRef.current = createGhostLayer(host))
+    return layer.paint(box, (index) => {
+      const item = items[index]
+      return item && !isPending(item) ? item : null
+    }, (minHeight) => ghostRuns({
       count: items.length,
       findIndex: (offset) => handle.findItemIndex(offset),
       offset: (index) => handle.getItemOffset(index),
       size: (index) => handle.getItemSize(index)
-    }, box.scrollTop, box.clientHeight, (index) => real.has(index))
-    const layer = ghostRef.current ?? (ghostRef.current = createGhostLayer(host))
-    layer.paint(box, rows, (index) => {
-      const item = items[index]
-      return item && !isPending(item) ? item : null
-    })
-    return rows.length
+    }, box.scrollTop, box.clientHeight, (index) => real.has(index), minHeight))
   }, [])
 
   const readVirtualScroll = useCallback(() => {

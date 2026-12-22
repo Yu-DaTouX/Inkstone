@@ -106,14 +106,21 @@
     pointer-events: none;
     contain: strict;
   }
-  .v3-flight-ghosts[hidden], .v3-flight-ghost[hidden] { display: none; }
-  .v3-flight-ghost {
+  .v3-flight-ghosts[hidden], .v3-flight-ghosts__run[hidden], .v3-flight-ghost[hidden] { display: none; }
+  .v3-flight-ghosts__run {
     position: absolute;
     inset: 0 0 auto 0;
+    display: flex;
+    flex-direction: column;
     overflow: hidden;
+    contain: strict;
+    will-change: transform;
+  }
+  .v3-flight-ghosts__run[data-align='end'] { justify-content: flex-end; }
+  .v3-flight-ghost {
+    flex: none;
     padding: 0 var(--col-pr, var(--s-20)) 0 var(--col-pl, var(--s-20));
     contain: layout paint style;
-    will-change: transform;
   }
   .v3-flight-ghost__frame {
     display: flex;

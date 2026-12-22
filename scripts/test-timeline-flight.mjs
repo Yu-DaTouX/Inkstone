@@ -11,7 +11,7 @@ const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const dir = await mkdtemp(join(tmpdir(), 'yan-timeline-flight-'))
 const outfile = join(dir, 'timeline-flight.mjs')
 await build({ entryPoints: [join(ROOT, 'src/renderer/src/features/session/timeline-flight.ts')], bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'error' })
-const { planFlight, flightTravel, flightPhase, landingIndices, ghostRows, FLIGHT_INSET_PX } = await import(pathToFileURL(outfile).href)
+const { planFlight, flightTravel, flightPhase, landingIndices, ghostRuns, FLIGHT_INSET_PX } = await import(pathToFileURL(outfile).href)
 
 let pass = 0
 function check(label, fn) {
@@ -34,26 +34,56 @@ try {
     assert.ok(after > before)
   })
 
-  check('残影行只取视口内、未挂载的行，按偏移排好', () => {
-    const sizes = [100, 50, 300, 80, 120, 400, 60]
-    const offsets = sizes.reduce((acc, size, index) => (acc.push(index ? acc[index - 1] + sizes[index - 1] : 0), acc), [])
-    const geometry = {
-      count: sizes.length,
-      findIndex: (offset) => Math.max(0, offsets.findLastIndex((start) => start <= offset)),
-      offset: (index) => offsets[index],
-      size: (index) => sizes[index]
-    }
-    const rows = ghostRows(geometry, 120, 450, (index) => index === 3)
-    assert.deepEqual(rows.map((row) => row.index), [1, 2, 4])
-    assert.deepEqual(rows.map((row) => row.top), [-20, 30, 410])
-    assert.deepEqual(rows.map((row) => row.height), [50, 300, 120])
-    assert.deepEqual(ghostRows(geometry, 0, 0, () => false), [])
-    assert.deepEqual(ghostRows({ ...geometry, count: 0 }, 0, 400, () => false), [])
+  // 每行都按同一个估算高度占位，文字高度各不相同，0 表示没有文字的回合
+  const even = (count, size) => ({ count, findIndex: (offset) => Math.min(count - 1, Math.floor(offset / size)), offset: (index) => index * size, size: () => size })
+  const total = (run, heights) => run.rows.reduce((sum, index) => sum + heights[index], 0)
+
+  check('没有真实行时残影从首行往下铺满视口，短消息和没有文字的回合不留空', () => {
+    const heights = [300, 34, 0, 34, 200, 0, 0, 34, 34, 400, 300, 300]
+    const [run, ...rest] = ghostRuns(even(12, 240), 240, 600, () => false, (index) => heights[index])
+    assert.equal(rest.length, 0)
+    assert.equal(run.align, 'start')
+    assert.deepEqual(run.rows, [1, 3, 4, 7, 8, 9])
+    assert.ok(run.at <= 0 && run.at + total(run, heights) >= 600)
+  })
+
+  check('首行按滚过的比例起排，不会露出顶部', () => {
+    const [run] = ghostRuns(even(20, 240), 240 * 3 + 120, 500, () => false, () => 80)
+    assert.equal(run.rows[0], 3)
+    assert.equal(run.at, -40)
+    assert.ok(run.at + run.rows.length * 80 >= 500)
+  })
+
+  check('列表末尾剩下的文字不够一屏时，改为贴底往上铺', () => {
+    const [run] = ghostRuns(even(20, 240), 240 * 18, 480, () => false, () => 34)
+    assert.deepEqual([run.align, run.at, run.rows[0]], ['end', 480, 19])
+    assert.ok(run.rows.length * 34 >= 480)
+  })
+
+  check('有真实行时残影贴着它的上下边缘排，不与它重叠', () => {
+    const real = new Set([14, 15])
+    const runs = ghostRuns(even(30, 100), 1200, 600, (index) => real.has(index), () => 40)
+    assert.deepEqual(runs.map((run) => [run.align, run.at, run.rows[0]]), [['end', 200, 13], ['start', 400, 16]])
+    assert.ok(runs[0].rows.length * 40 >= 200 && runs[1].rows.length * 40 >= 200)
+    assert.equal(runs[1].height, 200)
+    assert.ok(runs.every((run) => run.rows.every((index) => !real.has(index))))
+  })
+
+  check('两段真实行之间只排中间那几行，高度止于下一段', () => {
+    const real = new Set([2, 5])
+    const runs = ghostRuns(even(20, 100), 200, 400, (index) => real.has(index), () => 60)
+    assert.deepEqual(runs, [{ align: 'start', at: 100, height: 200, rows: [3, 4] }])
+  })
+
+  check('视口已被真实行占满或没有内容时不画残影', () => {
+    assert.deepEqual(ghostRuns(even(20, 100), 200, 400, () => true, () => 60), [])
+    assert.deepEqual(ghostRuns(even(20, 100), 0, 0, () => false, () => 60), [])
+    assert.deepEqual(ghostRuns(even(0, 100), 0, 400, () => false, () => 60), [])
+    assert.deepEqual(ghostRuns(even(20, 100), 0, 400, () => false, () => 0), [])
   })
 
   check('残影行数有上限，极小行也不会无限铺', () => {
-    const geometry = { count: 10_000, findIndex: (offset) => Math.floor(offset), offset: (index) => index, size: () => 1 }
-    assert.equal(ghostRows(geometry, 0, 5000, () => false).length, 64)
+    assert.equal(ghostRuns(even(10_000, 1), 0, 5000, () => false, () => 1)[0].rows.length, 64)
   })
 
   check('零距离不动', () => {
