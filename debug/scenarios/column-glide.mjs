@@ -112,4 +112,56 @@ export default async function run({ cdp, check, waitFor, sleep, newSession, repo
     return stream.scrollHeight - stream.clientHeight - stream.scrollTop <= 2 && !document.querySelector('[data-testid="v3-jump"]')
   })()`, 5000)
   check('点击按钮回到最新消息后按钮隐藏', true)
+
+  // 回归：空会话切进虚拟列表长会话时，行尚未挂出前不得拿 0 边距外层算位移，消息流每帧与输入框对齐且不起横向滑入动画
+  await ev(`window.__yanStore.getState().patchSettings({ reduceMotion: false, panelMotionMs: 300, workspaceTiles: true })`)
+  await waitFor(`!document.documentElement.matches('[data-reduce-motion]')`, 5000)
+  await newSession()
+  await waitFor(`window.__yanStore.getState().messages.length === 0 && !document.querySelector('.v3-sessionbar')`, 5000)
+  await sleep(250)
+  const vSwitch = await ev(`(async () => {
+    const msgs = Array.from({ length: 120 }, (_, i) => ({
+      id: 'vs-' + i,
+      role: i % 2 === 0 ? 'user' : 'assistant',
+      text: i % 2 === 0 ? '第 ' + i + ' 轮问题' : '第 ' + i + ' 轮答复：检查切换虚拟列表长会话时的水平列对齐情况。'
+    }))
+    const samples = []
+    let sawSlide = false
+    const t0 = performance.now()
+    const tick = () => {
+      const inner = document.querySelector('.v3-stream > :first-child')
+      if (inner && inner.getAnimations().length > 0) sawSlide = true
+      const msg = document.querySelector('.v3-stream-row .v3-msg')
+      const comp = document.querySelector('.v3-composer > :first-child')
+      if (msg && comp) {
+        const mr = msg.getBoundingClientRect()
+        const cr = comp.getBoundingClientRect()
+        if (mr.width > 0 && cr.width > 0) {
+          samples.push({ t: Math.round(performance.now() - t0), mLeft: Math.round(mr.left), gap: Math.round(Math.abs((mr.left + mr.right) / 2 - (cr.left + cr.right) / 2)) })
+        }
+      }
+      if (performance.now() - t0 < 550) requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+    window.__yanStore.setState(s => ({
+      messages: msgs,
+      session: { ...s.session, sessionId: 'vs-session', isAgentRunning: false, isStreaming: false },
+      historyLoading: false,
+      switchLoading: false
+    }))
+    await new Promise(r => setTimeout(r, 650))
+    const lefts = samples.map(s => s.mLeft)
+    const lastComp = document.querySelector('.v3-composer > :first-child')?.getBoundingClientRect()
+    const lastMsg = document.querySelector('.v3-stream-row .v3-msg')?.getBoundingClientRect()
+    const finalGap = lastComp && lastMsg ? Math.round(Math.abs((lastMsg.left + lastMsg.right) / 2 - (lastComp.left + lastComp.right) / 2)) : null
+    return {
+      count: samples.length,
+      sawSlide,
+      finalGap,
+      leftRange: lefts.length ? Math.max(...lefts) - Math.min(...lefts) : null,
+      first: samples.slice(0, 6)
+    }
+  })()`)
+  report.virtualSwitch = vSwitch
+  check('空会话切进长虚拟列表：首帧起消息列即在最终居中位置、不从左侧滑入', vSwitch.count >= 5 && !vSwitch.sawSlide && vSwitch.finalGap !== null && vSwitch.finalGap <= 2 && vSwitch.leftRange <= 2, vSwitch)
 }

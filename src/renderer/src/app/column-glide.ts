@@ -19,8 +19,16 @@ function shiftOf(el: HTMLElement): number {
   return value && value !== 'none' ? Number.parseFloat(value) || 0 : 0
 }
 
-function layoutLeft(el: HTMLElement): number {
-  const probe = el.parentElement?.classList.contains('v3-composer') || el.classList.contains('v3-sessionbar') ? el : el.querySelector<HTMLElement>('.v3-stream-row') ?? el
+export function measureProbe(el: HTMLElement): HTMLElement | null {
+  if (!el.parentElement?.classList.contains('v3-stream') || el.classList.contains('v3-stream-inner')) return el
+  // 虚拟列表外层自身没有列边距，padding 在 .v3-stream-row 上；行未挂载时退回外层会记成 0 边距，
+  // 导致首帧行出现时误算为整列右移、把消息流从最左边滑到中间。
+  return el.querySelector<HTMLElement>('.v3-stream-row')
+}
+
+function layoutLeft(el: HTMLElement): number | null {
+  const probe = measureProbe(el)
+  if (!probe) return null
   const padding = Number.parseFloat(getComputedStyle(probe).paddingLeft) || 0
   return probe.getBoundingClientRect().left - shiftOf(el) + padding
 }
@@ -41,6 +49,7 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
     const chat = ref.current
     if (!active || !chat) return undefined
     const last = new WeakMap<HTMLElement, number>()
+    const lastView = new WeakMap<HTMLElement, string>()
     const running = new WeakMap<HTMLElement, Animation>()
     let idle = 0
     const record = (): void => {
@@ -68,10 +77,20 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
       watchScrollers()
       const glide = animate ? motion() : null
       for (const el of chat.querySelectorAll<HTMLElement>(TARGETS)) {
+        const now = layoutLeft(el)
+        if (now === null) continue
         const before = last.get(el)
         const shift = shiftOf(el)
-        const now = layoutLeft(el)
         last.set(el, now)
+        if (el.parentElement?.classList.contains('v3-stream')) {
+          const viewKey = el.closest<HTMLElement>('.v3-session')?.dataset.viewKey ?? ''
+          const prevView = lastView.get(el)
+          lastView.set(el, viewKey)
+          if (prevView !== undefined && prevView !== viewKey) {
+            running.get(el)?.cancel()
+            continue
+          }
+        }
         if (!glide || before === undefined) continue
         const dx = before + shift - now
         if (Math.abs(dx) < MIN_SHIFT) continue

@@ -223,6 +223,13 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
   const turns = visibleTurns(branch)
   ok(turns.length === 2 && turns[0] === '[user]\n修一下测试\n\n[assistant]\n我先看看。\n\n修好了，要提交吗？', '只留用户和助手的文字，按轮合并，工具结果不带')
   ok(!turns.join('').includes('子代理完成') && !turns.join('').includes('模型错误恢复') && !turns.join('').includes('摘要'), '宿主注入的通知、续跑与压缩摘要不算用户发言')
+  const afterSubagent = visibleTurns([
+    entry('user', '派子代理跑一下测试'),
+    entry('assistant', '已派出子代理。'),
+    entry('user', '<subagent-notification id="s1" status="done">\n通过\n</subagent-notification>'),
+    entry('assistant', '子代理跑完了，全部通过，要提交吗？')
+  ])
+  ok(afterSubagent.length === 1 && afterSubagent[0].includes('子代理跑完了，全部通过，要提交吗？') && !afterSubagent[0].includes('subagent-notification'), '主会话收到子代理通知后的助手汇报保留在当前轮，通知本身不拼进用户发言')
 
   const big = Array.from({ length: 30 }, (_, i) => `t${i}` + 'x'.repeat(9000))
   const first = evidenceStart(big)
