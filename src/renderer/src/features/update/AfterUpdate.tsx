@@ -5,8 +5,8 @@ import { WhatsNewDialog } from './WhatsNewDialog'
 const RecapInvite = lazy(() => import('../recap/RecapInvite').then((m) => ({ default: m.RecapInvite })))
 
 function YearCard(): ReactElement | null {
-  const { recap, seen, close } = useRecapInvite()
-  return recap ? <Suspense fallback={null}><RecapInvite recap={recap} onSeen={seen} onClose={close} /></Suspense> : null
+  const { data, seen, close } = useRecapInvite()
+  return data ? <Suspense fallback={null}><RecapInvite data={data} onSeen={seen} onClose={close} /></Suspense> : null
 }
 
 // 更新后先看更新说明，看完（或没有说明）再送年度贺卡

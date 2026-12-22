@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import type { YearRecap } from '../../../../shared/year-recap'
 import { fill } from '../usage/profile-text'
 import { clock, dayName, monthName, peakHour, recapMonths, roughNumber } from './recap-format'
@@ -12,49 +12,30 @@ export interface PosterParts {
   letter: boolean
 }
 
-const DRIP_WIDTH = 1040
-const DRIP_HEIGHT = 168
-const DIAL_INNER = 48
-const DIAL_ROW = 7.4
+const BARS_WIDTH = 1000
+const BARS_HEIGHT = 150
 
-export function Drips({ recap, lang }: { recap: YearRecap; lang: string }) {
-  const max = Math.max(1, ...recap.days.map((day) => day.count))
-  const step = DRIP_WIDTH / recap.days.length
-  const wide = Math.min(5, step * 0.56)
+function DayBars({ recap, lang }: { recap: YearRecap; lang: string }) {
+  const most = Math.max(1, ...recap.days.map((day) => day.count))
+  const step = BARS_WIDTH / recap.days.length
   return (
-    <svg className="recap-poster-drips" viewBox={`0 -26 ${DRIP_WIDTH} ${DRIP_HEIGHT + 34}`} aria-hidden="true">
-      {recapMonths(recap.days).map((month) => <text key={month.month} x={month.start * step} y={-12}>{monthName(month.month, lang)}</text>)}
-      <line x1="0" y1="0" x2={DRIP_WIDTH} y2="0" />
+    <svg className="recap-poster-days" viewBox={`0 0 ${BARS_WIDTH} ${BARS_HEIGHT + 24}`} aria-hidden="true">
       {recap.days.map((day, i) => {
-        if (!day.count) return null
-        const x = (i + 0.5) * step
-        const y = (0.04 + 0.96 * (day.count / max) ** 0.8) * DRIP_HEIGHT
-        return (
-          <g key={day.date} data-seal={day.date === recap.busiest?.date || undefined}>
-            <path d={`M${x - wide / 2} 0 L${x - wide / 5} ${y} L${x + wide / 5} ${y} L${x + wide / 2} 0Z`} />
-            <ellipse cx={x} cy={y} rx={wide * 0.62} ry={wide * 0.86} />
-          </g>
-        )
+        const tall = day.count ? 3 + (day.count / most) * (BARS_HEIGHT - 3) : 1
+        return <rect key={day.date} data-seal={day.date === recap.busiest?.date || undefined} x={i * step} y={BARS_HEIGHT - tall} width={step * 0.66} height={tall} />
       })}
+      {recapMonths(recap.days).map((month) => <text key={month.month} x={month.start * step} y={BARS_HEIGHT + 20}>{monthName(month.month, lang)}</text>)}
     </svg>
   )
 }
 
-function Dial({ hours }: { hours: readonly number[] }) {
-  const max = Math.max(1, ...hours)
+function HourBars({ hours }: { hours: readonly number[] }) {
+  const most = Math.max(1, ...hours)
   const peak = peakHour(hours)
   return (
-    <svg className="recap-poster-dial" viewBox="-122 -122 244 244" aria-hidden="true">
-      <defs><mask id="recap-poster-moon"><circle r="34" fill="white" /><circle cx="16" cy="-6" r="29" fill="black" /></mask></defs>
-      <circle r="34" mask="url(#recap-poster-moon)" />
-      {hours.flatMap((value, hour) => {
-        const turn = (hour / 24) * Math.PI * 2
-        return Array.from({ length: Math.max(1, Math.round((value / max) * 8)) }, (_, i) => {
-          const reach = DIAL_INNER + i * DIAL_ROW
-          return <circle key={`${hour}-${i}`} data-seal={hour === peak || undefined} cx={Math.sin(turn) * reach} cy={-Math.cos(turn) * reach} r={2.5 + i * 0.14} />
-        })
-      })}
-      {[0, 6, 12, 18].map((hour) => <text key={hour} x={Math.sin((hour / 24) * Math.PI * 2) * 114} y={-Math.cos((hour / 24) * Math.PI * 2) * 114}>{hour}</text>)}
+    <svg className="recap-poster-clock" viewBox="0 0 240 92" aria-hidden="true">
+      {hours.map((count, hour) => <rect key={hour} data-seal={hour === peak || undefined} x={hour * 10} y={70 - (count / most) * 68} width="7" height={2 + (count / most) * 68} />)}
+      {[0, 6, 12, 18].map((hour) => <text key={hour} x={hour * 10} y={88}>{hour}</text>)}
     </svg>
   )
 }
@@ -98,36 +79,47 @@ export function RecapPoster({ recap, letter, parts, text, lang, art }: PosterPro
   const frame = useRef<HTMLDivElement>(null)
   const fit = useFit(frame, art)
   const most = recap.words[0]?.count ?? 1
+  const facts: Array<readonly [string, string]> = [
+    [recap.sessions.toLocaleString(lang), text.slotSessions],
+    [roughNumber(recap.chars, lang), text.slotChars],
+    [String(recap.activeDays), text.slotDays],
+    [String(recap.longestStreak), text.slotStreak]
+  ]
   return (
     <div ref={frame} className="recap-poster-frame">
       <div className="recap-poster-slot" style={{ width: fit.width * fit.scale, height: fit.height * fit.scale }}>
         <div ref={art} className="recap-poster" data-testid="recap-poster" style={{ transform: `scale(${fit.scale})` }}>
-          {parts.days ? <Drips recap={recap} lang={lang} /> : null}
-          <div className="recap-poster-body">
-            <div className="recap-poster-main">
-              <p className="recap-poster-year">{recap.year}</p>
-              {parts.totals ? (
-                <>
-                  <p className="recap-poster-lead"><b>{recap.messages.toLocaleString(lang)}</b> {fill(text.messages, { days: recap.activeDays })}</p>
-                  <p>{fill(text.totals, { sessions: recap.sessions.toLocaleString(lang), chars: roughNumber(recap.chars, lang), streak: recap.longestStreak })}</p>
-                </>
-              ) : null}
-              {parts.days && recap.busiest ? <p>{fill(text.busiest, { date: dayName(recap.busiest.date, lang), n: recap.busiest.count })}</p> : null}
-            </div>
-            {parts.letter && letter ? <div className="recap-poster-letter">{letter.split(/\n+/).map((line, i) => <p key={i}>{line}</p>)}</div> : null}
-            {parts.hours ? (
-              <div className="recap-poster-hours">
-                <Dial hours={recap.hours} />
-                <p>{fill(text.peak, { hour: peakHour(recap.hours) })}</p>
-                {recap.latest ? <p>{fill(text.latest, { date: dayName(recap.latest.date, lang), time: clock(recap.latest.minutes, lang) })}</p> : null}
+          <header>
+            <p className="recap-poster-year">{recap.year}</p>
+            {parts.totals ? (
+              <div className="recap-poster-said">
+                <b>{recap.messages.toLocaleString(lang)}</b>
+                <p>{text.posterSaid}</p>
               </div>
             ) : null}
-          </div>
+          </header>
+          {parts.totals ? <dl className="recap-poster-facts">{facts.map(([value, label]) => <div key={label}><dd>{value}</dd><dt>{label}</dt></div>)}</dl> : null}
+          {parts.days ? (
+            <section>
+              <DayBars recap={recap} lang={lang} />
+              {recap.busiest ? <p>{fill(text.busiest, { date: dayName(recap.busiest.date, lang), n: recap.busiest.count })}</p> : null}
+            </section>
+          ) : null}
+          {(parts.letter && letter) || parts.hours ? (
+            <section className="recap-poster-body">
+              {parts.letter && letter ? <div className="recap-poster-letter">{letter.split(/\n+/).map((line, i) => <p key={i}>{line}</p>)}</div> : null}
+              {parts.hours ? (
+                <div className="recap-poster-hours">
+                  <HourBars hours={recap.hours} />
+                  <p>{fill(text.peak, { hour: peakHour(recap.hours) })}</p>
+                  {recap.latest ? <p>{fill(text.latest, { date: dayName(recap.latest.date, lang), time: clock(recap.latest.minutes, lang) })}</p> : null}
+                </div>
+              ) : null}
+            </section>
+          ) : null}
           <footer>
-            <p className="recap-poster-words">
-              {parts.words ? recap.words.map((word) => <span key={word.text} style={{ fontSize: `${15 + 17 * (word.count / most)}px` }}>{word.text}</span>) : null}
-            </p>
-            <span className="recap-seal">砚</span>
+            <p>{parts.words ? recap.words.map((word) => <span key={word.text} style={{ '--weight': word.count / most } as CSSProperties}>{word.text}</span>) : null}</p>
+            <b>砚</b>
           </footer>
         </div>
       </div>

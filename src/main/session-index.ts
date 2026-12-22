@@ -8,6 +8,7 @@ import { queryTokens, snippetAround, visibleMessage, type VisibleMessage } from 
 import { buildYearRecap, type RecapMessage, type YearRecap } from '../shared/year-recap'
 import { listSessionFiles, versionOf, type SessionFile } from './session-files'
 import { indexTerms, matchExpression } from './session-index-terms'
+import { indexMaterial, type IndexedMaterial } from './year-material'
 
 const SCHEMA_VERSION = 2
 // 消息行号 = 会话编号 × MESSAGES_PER_FILE + 会话内序号，命中后不必回表就知道属于哪个会话
@@ -40,12 +41,15 @@ interface Scanned {
   messages: VisibleMessage[]
 }
 
-export type SessionIndexJob = { kind: 'warm' } | { kind: 'search'; query: string; limit: number } | { kind: 'recap'; year: number }
+export type SessionIndexJob = { kind: 'warm' } | { kind: 'search'; query: string; limit: number } | { kind: 'recap' | 'material'; year: number }
+
+export type YearIndexMaterial = IndexedMaterial & { paths: Record<number, string> }
 
 export interface SessionIndex {
   refresh(): Promise<void>
   search(query: string, limit: number): Promise<SessionSearchResult>
   recap(year: number): Promise<YearRecap | null>
+  material(year: number): Promise<YearIndexMaterial | null>
   close(): void
 }
 
@@ -163,6 +167,7 @@ async function grewByAppend(handle: FileHandle, row: FileRow, size: number): Pro
 
 export function runSessionIndexJob(index: SessionIndex, job: SessionIndexJob): Promise<unknown> {
   if (job.kind === 'search') return index.search(job.query, job.limit)
+  if (job.kind === 'material') return index.material(job.year)
   return job.kind === 'recap' ? index.recap(job.year) : index.refresh()
 }
 
@@ -322,11 +327,14 @@ export function createSessionIndex(options: { sessionsDir: string; indexFile: st
     })
   }
 
-  function recapOf(year: number): YearRecap | null {
-    const range = [new Date(year, 0, 1).getTime(), new Date(year + 1, 0, 1).getTime()]
-    const current = database()
-    const messages = current.prepare(`select at, text, id / ${MESSAGES_PER_FILE} as session from message where role = 'user' and at >= ? and at < ?`).all(...range) as unknown as RecapMessage[]
-    const replies = current.prepare("select count(*) as count from (select 1 from message where role = 'assistant' and at >= ? and at < ? group by at, substr(text, 1, 64))").get(...range) as { count: number }
+  const rangeOf = (year: number): [number, number] => [new Date(year, 0, 1).getTime(), new Date(year + 1, 0, 1).getTime()]
+
+  function saidIn(year: number): RecapMessage[] {
+    return database().prepare(`select at, text, id / ${MESSAGES_PER_FILE} as session from message where role = 'user' and at >= ? and at < ?`).all(...rangeOf(year)) as unknown as RecapMessage[]
+  }
+
+  function recapOf(year: number, messages = saidIn(year)): YearRecap | null {
+    const replies = database().prepare("select count(*) as count from (select 1 from message where role = 'assistant' and at >= ? and at < ? group by at, substr(text, 1, 64))").get(...rangeOf(year)) as { count: number }
     return buildYearRecap({ year, messages, replies: replies.count })
   }
 
@@ -341,6 +349,14 @@ export function createSessionIndex(options: { sessionsDir: string; indexFile: st
     recap: (year) => rebuildIfDamaged(async () => {
       await refresh()
       return recapOf(year)
+    }),
+    material: (year) => rebuildIfDamaged(async () => {
+      await refresh()
+      const messages = saidIn(year)
+      const recap = recapOf(year, messages)
+      if (!recap) return null
+      const indexed = indexMaterial(messages, recap)
+      return { ...indexed, paths: Object.fromEntries(indexed.sessions.flatMap(({ id }) => (files.has(id) ? [[id, files.get(id)!.path]] : []))) }
     }),
     close
   }

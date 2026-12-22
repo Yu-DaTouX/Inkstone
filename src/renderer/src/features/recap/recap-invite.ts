@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { YearRecap } from '../../../../shared/year-recap'
 import { hasVisibleBlocker } from '../feedback/coach-blocker'
+import { loadRecapData, type RecapData } from './recap-data'
 import { recapYear } from './recap-format'
 
 const STORE_KEY = 'yan.recap.invite'
@@ -59,8 +59,8 @@ function whenQuiet(done: () => void): () => void {
   return stop
 }
 
-export function useRecapInvite(): { recap: YearRecap | null; seen: () => void; close: () => void } {
-  const [invite, setInvite] = useState<{ recap: YearRecap; version: string } | null>(null)
+export function useRecapInvite(): { data: RecapData | null; seen: () => void; close: () => void } {
+  const [invite, setInvite] = useState<{ data: RecapData; version: string } | null>(null)
   useEffect(() => {
     let live = true
     let stop = (): void => undefined
@@ -68,13 +68,13 @@ export function useRecapInvite(): { recap: YearRecap | null; seen: () => void; c
       const { current: version } = await window.yan.appUpdate.status()
       const saved = readRecord()
       const year = inviteYear(new Date(), version, saved)
-      const recap = year === null ? null : await window.yan.yearRecap(year)
+      const data = year === null ? null : await loadRecapData(year)
       if (!live) return
-      if (!recap || recap.activeDays < MIN_ACTIVE_DAYS) {
+      if (!data || data.recap.activeDays < MIN_ACTIVE_DAYS) {
         writeRecord({ ...saved, version })
         return
       }
-      stop = whenQuiet(() => setInvite({ recap, version }))
+      stop = whenQuiet(() => setInvite({ data, version }))
     }
     void prepare().catch(() => undefined)
     return () => {
@@ -83,8 +83,8 @@ export function useRecapInvite(): { recap: YearRecap | null; seen: () => void; c
     }
   }, [])
   const seen = useCallback(() => {
-    if (invite) writeRecord({ version: invite.version, year: invite.recap.year })
+    if (invite) writeRecord({ version: invite.version, year: invite.data.recap.year })
   }, [invite])
   const close = useCallback(() => setInvite(null), [])
-  return { recap: invite?.recap ?? null, seen, close }
+  return { data: invite?.data ?? null, seen, close }
 }

@@ -19,8 +19,26 @@ export interface YearRecap {
   hours: number[]
   busiest: { date: string; count: number } | null
   latest: { date: string; minutes: number } | null
+  /** 周日在前，与 Date#getDay 一致 */
+  weekdays: number[]
   words: RecapWord[]
   phrases: RecapWord[]
+  monthWords: Array<{ month: string; text: string; count: number }>
+}
+
+export interface RecapQuote {
+  at: number
+  text: string
+}
+
+/** 写信的素材：用户自己的话和各会话的信息，每个人都不一样 */
+export interface YearMaterial {
+  quotes: RecapQuote[]
+  moments: { first: RecapQuote | null; busiest: RecapQuote | null; latest: RecapQuote | null }
+  sessions: Array<{ title: string; project: string; date: string; messages: number }>
+  projects: Array<{ name: string; sessions: number; messages: number }>
+  /** `provider/model`，用得最多的在前 */
+  models: string[]
 }
 
 export interface YearLetterRequest {
@@ -113,6 +131,28 @@ export function recapPhrases(texts: readonly string[]): RecapWord[] {
   return top(counts, PHRASE_LIMIT)
 }
 
+// 每月挑一个当月特别多、别的月份没用过的词，而不是月月都是同一个
+function wordsByMonth(messages: readonly RecapMessage[], overall: readonly RecapWord[]): YearRecap['monthWords'] {
+  const months = new Map<string, string[]>()
+  for (const { at, text } of messages) {
+    const month = localDay(at).slice(0, 7)
+    const texts = months.get(month) ?? []
+    months.set(month, texts)
+    texts.push(text)
+  }
+  const totals = new Map(overall.map((word) => [word.text, word.count]))
+  const used = new Set<string>()
+  return [...months].flatMap(([month, texts]) => {
+    const special = recapWords(texts)
+      .filter((word) => !used.has(word.text))
+      .map((word) => ({ ...word, score: word.count / Math.sqrt((totals.get(word.text) ?? 0) + word.count) }))
+      .sort((a, b) => b.score - a.score)[0]
+    if (!special) return []
+    used.add(special.text)
+    return [{ month, text: special.text, count: special.count }]
+  })
+}
+
 function nextDay(date: string): string {
   const d = new Date(`${date}T12:00:00`)
   d.setDate(d.getDate() + 1)
@@ -133,21 +173,29 @@ function latestNight(times: readonly number[]): YearRecap['latest'] {
   return latest
 }
 
-export function buildYearRecap(input: { year: number; messages: readonly RecapMessage[]; replies: number }): YearRecap | null {
+// 分叉会话会原样带走历史消息，同一时刻的同一句只算一次
+export function ownMessages(messages: readonly RecapMessage[]): RecapMessage[] {
   const seen = new Set<string>()
-  const own: RecapMessage[] = []
-  for (const message of [...input.messages].sort((a, b) => a.at - b.at)) {
-    // 分叉会话会原样带走历史消息
-    const key = `${message.at}\u0000${message.text}`
-    if (seen.has(key)) continue
+  return [...messages].sort((a, b) => a.at - b.at).filter(({ at, text }) => {
+    const key = `${at}\u0000${text}`
+    if (seen.has(key)) return false
     seen.add(key)
-    own.push(message)
-  }
+    return true
+  })
+}
+
+export function buildYearRecap(input: { year: number; messages: readonly RecapMessage[]; replies: number }): YearRecap | null {
+  const own = ownMessages(input.messages)
   if (!own.length) return null
   const perDay = new Map<string, number>()
   const hours = new Array<number>(24).fill(0)
+  const weekdays = new Array<number>(7).fill(0)
   countInto(perDay, own.map((message) => localDay(message.at)))
-  for (const message of own) hours[new Date(message.at).getHours()]++
+  for (const message of own) {
+    const time = new Date(message.at)
+    hours[time.getHours()]++
+    weekdays[time.getDay()]++
+  }
   const from = localDay(own[0].at)
   const to = localDay(own[own.length - 1].at)
   const days: YearRecap['days'] = []
@@ -158,7 +206,9 @@ export function buildYearRecap(input: { year: number; messages: readonly RecapMe
     streak = day.count ? streak + 1 : 0
     longestStreak = Math.max(longestStreak, streak)
   }
-  const typed = own.map((message) => message.text).filter((text) => text.length <= PASTE_CHARS)
+  const spoken = own.filter((message) => message.text.length <= PASTE_CHARS)
+  const typed = spoken.map((message) => message.text)
+  const words = recapWords(typed)
   return {
     year: input.year,
     from,
@@ -173,7 +223,9 @@ export function buildYearRecap(input: { year: number; messages: readonly RecapMe
     hours,
     busiest: days.reduce((best, day) => (day.count > best.count ? day : best)),
     latest: latestNight(own.map((message) => message.at)),
-    words: recapWords(typed),
-    phrases: recapPhrases(typed)
+    weekdays,
+    words,
+    phrases: recapPhrases(typed),
+    monthWords: wordsByMonth(spoken, words)
   }
 }

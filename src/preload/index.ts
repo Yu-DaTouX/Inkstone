@@ -160,6 +160,7 @@ const api: YanBridge = {
   usageStats: (range) => invoke('yan:usageStats', range),
   launchMagpie: () => invoke('yan:launchMagpie'),
   yearRecap: (year) => invoke('yan:yearRecap', year),
+  yearMaterial: (year) => invoke('yan:yearMaterial', year),
   writeYearLetter: (request) => invoke('yan:writeYearLetter', request),
   cancelYearLetter: () => invoke('yan:cancelYearLetter'),
   usageRates: () => invoke('yan:usageRates'),

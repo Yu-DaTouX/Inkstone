@@ -59,7 +59,7 @@ import type { BrowserLoadFailure } from './browser-navigation'
 import type { LocalServerSnapshot, LocalServerStopResult } from './local-servers'
 export type { LocalServerInfo, LocalServerSnapshot, LocalServerStopResult } from './local-servers'
 import type { UsageRange, UsageStatsView } from './usage-stats'
-import type { YearLetterRequest, YearLetterResult, YearRecap } from './year-recap'
+import type { YearLetterRequest, YearLetterResult, YearMaterial, YearRecap } from './year-recap'
 export type UsageStatsResult = UsageStatsView & { userName: string }
 export type MagpieResult = 'started' | 'active' | 'running' | 'missing' | 'failed'
 import type { SearchBackendStatus, SearchApiConfigView, SearchProviderId } from './search'
@@ -1679,6 +1679,7 @@ export interface YanBridge {
   usageStats(range: UsageRange): Promise<UsageStatsResult>
   launchMagpie(): Promise<MagpieResult>
   yearRecap(year: number): Promise<YearRecap | null>
+  yearMaterial(year: number): Promise<YearMaterial | null>
   writeYearLetter(request: YearLetterRequest): Promise<YearLetterResult>
   cancelYearLetter(): Promise<void>
   usageRates(): Promise<import('./currency').LiveUsdRates | null>

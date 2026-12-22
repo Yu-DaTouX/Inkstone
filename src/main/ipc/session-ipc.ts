@@ -15,7 +15,8 @@ import { createRatesService } from '../exchange-rates'
 import { compactionInfo } from '../compaction'
 import { DEFAULT_AUTO_COMPACT_TOKENS } from '../../shared/context-limits'
 import { listSessionArchiveCandidates, listSessions, readTitleSamples, restoreSession, isSessionFileInSessionsDir } from '../sessions'
-import { searchSessionText, warmSessionSearch, yearRecap } from '../session-search'
+import { searchSessionText, warmSessionSearch, yearIndexMaterial, yearRecap } from '../session-search'
+import { joinMaterial } from '../year-material'
 import { cancelYearLetter, writeYearLetter } from '../year-letter'
 import { archiveSessionsBatch, getSessionLayout, moveSessionLayout, setSessionFlags } from '../session-layout'
 import { resolveSessionOpenTarget } from '../session-open-target'
@@ -102,6 +103,11 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
   handle('yan:usageStats', async (range: 'all' | '30d' | '7d') => readUsageStatsOffThread(range))
   handle('yan:launchMagpie', launchMagpie)
   handle('yan:yearRecap', async (year) => yearRecap(Number(year)))
+  handle('yan:yearMaterial', async (year) => {
+    const settings = await getSettings()
+    const [indexed, listed] = await Promise.all([yearIndexMaterial(Number(year)), listSessions(Number.MAX_SAFE_INTEGER, settings.projects)])
+    return indexed && joinMaterial(indexed, listed, settings.projects)
+  })
   handle('yan:writeYearLetter', async (request) => writeYearLetter(request))
   handle('yan:cancelYearLetter', async () => cancelYearLetter())
   const usageRates = createRatesService({ fetch: (url, init) => net.fetch(url, init) })

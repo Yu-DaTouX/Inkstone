@@ -13,7 +13,8 @@ const electronStub = testModulePlugin('electron-stub', {
 await runSuite(import.meta.url, async (ok, compile) => {
   const { buildYearRecap, recapWords, recapPhrases } = await compile('src/shared/year-recap.ts')
   const { visibleMessage } = await compile('src/shared/session-search-text.ts')
-  const { recapYear, recapMonths, letterPrompt, clock } = await compile('src/renderer/src/features/recap/recap-format.ts')
+  const { recapYear, recapMonths, clock } = await compile('src/renderer/src/features/recap/recap-format.ts')
+  const { letterPrompt, splitLetter, deedsOf } = await compile('src/renderer/src/features/recap/letter-prompt.ts')
   const at = (month, day, hour, minute = 0) => new Date(2026, month - 1, day, hour, minute).getTime()
   const say = (time, text, session = 1) => ({ at: time, text, session })
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -64,8 +65,39 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(recapYear(new Date(2027, 0, 3)) === 2026 && recapYear(new Date(2026, 11, 22)) === 2026, '一月回望上一年')
   ok(same(recapMonths(nights.days.concat({ date: '2026-06-01', count: 5 })).map((m) => [m.month, m.count]), [['2026-05', 6], ['2026-06', 5]]), '按月合计')
   ok(clock(545, 'zh-CN') === '早上 9:05' && clock(220, 'zh-CN') === '凌晨 3:40' && clock(220, 'en-US') === '3:40 am', '时刻补零并带上凌晨或早上')
-  const prompt = letterPrompt({ ...recap, words: [{ text: '提交', count: 6 }] }, 'zh-CN')
-  ok(prompt.includes('提交 6') && prompt.includes('写下 4 句话') && !prompt.includes('第二天又一句') && !/undefined|null|false/.test(prompt), '提示词只带统计数字与常用词，不带原文')
+  const { joinMaterial, indexMaterial, pickQuotes, spokenQuote } = await compile('src/main/year-material.ts')
+  ok(spokenQuote('看看 E:\\work\\a.ts 和 https://x.dev/y 吧\n```js\nlet a\n```') === '看看 和 吧', '原句去掉路径、网址和代码')
+  ok(spokenQuote('/compact') === null && spokenQuote('api_key=sk-abcdefghijklmnopqrstuvwxyz0123456789') === null, '命令和疑似密钥整句不要')
+  const crowd = Array.from({ length: 90 }, (_, i) => say(at(5, 1 + (i % 20), 10, i % 60), `五月里说的第 ${i} 句话`))
+  const quotes = pickQuotes([say(at(3, 1, 10), '三月只说过这一句'), ...crowd], 12)
+  const perDay = Math.max(...Object.values(Object.groupBy(quotes, (quote) => new Date(quote.at).toDateString())).map((list) => list.length))
+  ok(quotes[0].text === '三月只说过这一句' && quotes.length >= 11 && quotes.length <= 13 && perDay <= 3, '冷清的月份也留得下原句，忙的日子不独占')
+  const spoken = [say(at(3, 1, 10), '第一天就开始写了'), say(at(3, 2, 10), '第二天终于好了！', 2), say(at(3, 2, 11), '再看一眼', 2)]
+  const listed = [
+    { path: 'a', cwd: 'E:/w/alpha', title: '起步', model: 'x/one', projectId: 'p1' },
+    { path: 'b', cwd: 'E:/w/beta', title: '收尾', model: 'x/two' }
+  ]
+  const material = joinMaterial({ ...indexMaterial(spoken, buildYearRecap({ year: 2026, replies: 0, messages: spoken })), paths: { 1: 'a', 2: 'b' } }, listed, [{ id: 'p1', name: '甲' }])
+  ok(same(material.projects.map((p) => [p.name, p.messages]), [['beta', 2], ['甲', 1]]) && material.moments.first.text === '第一天就开始写了', '会话接上项目名，按句数排')
+
+  const prompt = letterPrompt({ recap: { ...recap, words: [{ text: '提交', count: 6 }] }, material, memory: ['喜欢短句'] }, 'zh-CN')
+  ok(['提交 6', '写下 4 句话', '第二天终于好了！', '收尾 · beta · 2', '- 喜欢短句'].every((part) => prompt.includes(part)) && !/undefined|null|false/.test(prompt), '写信的提示词带上统计、原句、会话和记忆')
+
+  const parts = splitLetter('<letter>\n你好\n\n砚\n</letter>\n<deeds>\n1. 9月 | 起步 | 写下第一句\n- 10月｜搬家｜换了新窗口\n收尾 | 只有两格\n</deeds>\n<wishes>\n- 早点睡\n慢慢写</wishes>')
+  ok(parts.letter === '你好\n\n砚' && same(parts.deeds.map((deed) => deed.title), ['起步', '搬家', '收尾']) && parts.deeds[0].when === '9月' && same(parts.wishes, ['早点睡', '慢慢写']), '一次回答拆成信、大事和祝福')
+  ok(same(splitLetter('只写了信'), { letter: '只写了信', deeds: [], wishes: [] }) && splitLetter('<letter>没写完就断了').letter === '没写完就断了', '没按格式写时整段都当信')
+  ok(same(deedsOf([], material, 'zh-CN', '聊了 {n} 句').map((deed) => [deed.title, deed.note]), [['收尾', 'beta · 聊了 2 句'], ['起步', '甲 · 聊了 1 句']]), '没有模型写的大事时用聊得最久的会话')
+
+  const { treemap } = await compile('src/renderer/src/features/recap/recap-format.ts')
+  const cells = treemap([500, 120, 60, 3, 1])
+  ok(cells.length === 5 && Math.abs(cells.reduce((sum, cell) => sum + cell.width * cell.height, 0) - 1) < 1e-9 && treemap([]).length === 0, '色块铺满整张图')
+
+  const { createWheelTurner } = await compile('src/renderer/src/features/recap/recap-wheel.ts')
+  const spin = (events) => { const turner = createWheelTurner(); return events.map(([now, delta]) => turner(delta, now)).filter(Boolean) }
+  ok(same(spin([[1000, 100], [1100, 100], [2000, 100], [3000, -100]]), [1, 1, -1]), '滚轮一格翻一页，锁定期内多滚的不算')
+  const glide = Array.from({ length: 140 }, (_, i) => [1000 + i * 16, 60 * 0.97 ** i])
+  ok(same(spin(glide), [1]), '触控板一次甩动的惯性只翻一页')
+  ok(same(spin([[1000, 5], [1016, 6], [1032, 5]]), []), '轻轻蹭到不翻页')
 
   const { inviteYear } = await compile('src/renderer/src/features/recap/recap-invite.ts')
   const december = new Date(2026, 11, 24)

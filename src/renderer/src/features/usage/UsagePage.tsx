@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
 import { useI18n, useT, type MessageKey } from '../../i18n'
 import { compactNumber, shareText, useMoney, useUsageStatsState } from './UsageOverview'
 import { type UsageRange, type UsageStatsView } from '../../../../shared/usage-stats'
@@ -18,12 +18,12 @@ import { CurrencyPicker, UsageCurrency } from './UsageCurrency'
 import { cacheHitRate } from '../../../../shared/usage-stats'
 import { CleanModelDialog, CleanOverview, type CleanMetric } from './CleanUsage'
 import { ShareDialog } from './CleanShare'
-import { YearRecap } from '../recap/YearRecap'
 import { recapText } from '../recap/recap-text'
 import { Upload } from '../../ui/icons'
 import './usage-page.css'
 import './usage-styles.css'
 
+const YearRecap = lazy(() => import('../recap/YearRecap').then((module) => ({ default: module.YearRecap })))
 const GROUP_KEYS = new Set(['openai-codex', 'anthropic', 'google'])
 const PALETTE = 4
 const EMPTY_HEAT: UsageStatsView['heat'] = []
@@ -414,7 +414,7 @@ export function UsagePage() {
       <div className="profile-section profile-rise" style={{ '--i': 4 } as CSSProperties}>
         <UsageCurrency text={text} />
       </div>
-      {recapOpen ? <YearRecap onClose={closeRecap} /> : null}
+      {recapOpen ? <Suspense fallback={null}><YearRecap onClose={closeRecap} /></Suspense> : null}
       {shareOpen && shareStats ? (
         <ShareDialog
           data={{

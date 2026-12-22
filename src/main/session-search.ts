@@ -6,7 +6,7 @@ import type { SessionSearchResult } from '../shared/ipc'
 import { pick } from '../shared/ui-lang'
 import { YAN_DIR } from './paths'
 import type { YearRecap } from '../shared/year-recap'
-import type { SessionIndex, SessionIndexJob } from './session-index'
+import type { SessionIndex, SessionIndexJob, YearIndexMaterial } from './session-index'
 import type { SessionIndexRequest } from './session-index-worker'
 import { SESSIONS_DIR } from './sessions'
 import { createUtilityWorker, createWorkerRequests } from './utility-worker'
@@ -97,6 +97,10 @@ export async function searchSessionText(query: string, limit = 30, requester?: s
 
 export function yearRecap(year: number): Promise<YearRecap | null> {
   return run({ kind: 'recap', year }) as Promise<YearRecap | null>
+}
+
+export function yearIndexMaterial(year: number): Promise<YearIndexMaterial | null> {
+  return run({ kind: 'material', year }) as Promise<YearIndexMaterial | null>
 }
 
 export function disposeSessionSearch(): void {

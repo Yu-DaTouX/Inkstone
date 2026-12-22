@@ -46,39 +46,44 @@ export function recapYear(now: Date): number {
   return now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear()
 }
 
-export function letterPrompt(recap: YearRecap, lang: string): string {
-  const months = recapMonths(recap.days).map((m) => `${monthName(m.month, lang)} ${m.count}`)
-  const words = recap.words.map((w) => `${w.text} ${w.count}`)
-  const phrases = recap.phrases.map((p) => `${p.text} ${p.count}`)
-  const ask = lang === 'en-US'
-    ? [
-        `Write me a letter for the end of ${recap.year}. The facts below are my year of working with an AI agent.`,
-        'Address me as "you". About 120 words in two or three short paragraphs. Pick two or three details and say what they reveal about the year, rather than listing numbers. Be warm, restrained and specific, with a little humour. No clichés, no empty praise, and do not invent anything that is not in the facts. End with one line for next year.'
-      ]
-    : [
-        `请为我写一段 ${recap.year} 年的年度寄语。下面是我这一年和 AI 智能体一起工作的记录。`,
-        '用“你”称呼我，200 字左右，分两三个短段。挑两三处细节，写出它们透露了怎样的一年，不要逐条复述数字。语气温和、克制、具体，可以有一点幽默。不要套话和空泛的夸奖，不要编造记录里没有的事。最后一句留给明年。'
-      ]
-  const facts = lang === 'en-US'
-    ? [
-        `Period: ${dayName(recap.from, lang)} to ${dayName(recap.to, lang)}`,
-        `Messages written: ${recap.messages}; conversations: ${recap.sessions}; active days: ${recap.activeDays}; longest streak: ${recap.longestStreak} days`,
-        `Messages by month: ${months.join(', ')}`,
-        recap.busiest && `Busiest day: ${dayName(recap.busiest.date, lang)}, ${recap.busiest.count} messages`,
-        `Most active hour: ${peakHour(recap.hours)}:00`,
-        recap.latest && `Latest night: ${dayName(recap.latest.date, lang)}, until ${clock(recap.latest.minutes, lang)}`,
-        words.length > 0 && `Frequent words: ${words.join(', ')}`,
-        phrases.length > 0 && `Frequent phrases: ${phrases.join(', ')}`
-      ]
-    : [
-        `时间：${dayName(recap.from, lang)}至${dayName(recap.to, lang)}`,
-        `写下 ${recap.messages} 句话，${recap.sessions} 场对话，活跃 ${recap.activeDays} 天，最长连续 ${recap.longestStreak} 天`,
-        `每月句数：${months.join('、')}`,
-        recap.busiest && `最忙的一天：${dayName(recap.busiest.date, lang)}，${recap.busiest.count} 句`,
-        `话最多的时段：${peakHour(recap.hours)} 点`,
-        recap.latest && `最晚的一次：${dayName(recap.latest.date, lang)}，聊到${clock(recap.latest.minutes, lang)}`,
-        words.length > 0 && `常说的词：${words.join('、')}`,
-        phrases.length > 0 && `常说的话：${phrases.join('、')}`
-      ]
-  return `${ask.join('\n\n')}\n\n${facts.filter(Boolean).join('\n')}`
+export function weekdayName(day: number, lang: string, style: 'narrow' | 'long' = 'narrow'): string {
+  // 2026-02-01 是周日
+  return at(`2026-02-0${day + 1}`).toLocaleDateString(lang, { weekday: style })
+}
+
+export interface Cell {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+const NARROWEST = 0.14
+
+/** 单位正方形按份额切块：每次把份额分成最接近的两半，沿长边切开；太小的份额撑到还放得下字 */
+export function treemap(values: readonly number[]): Cell[] {
+  const sum = values.reduce((total, value) => total + value, 0) || 1
+  const shares = values.map((value) => Math.max(0.035, value / sum))
+  const cells: Cell[] = new Array(values.length)
+  const cut = (from: number, to: number, cell: Cell): void => {
+    if (to - from <= 1) {
+      if (to > from) cells[from] = cell
+      return
+    }
+    const total = shares.slice(from, to).reduce((a, b) => a + b, 0)
+    let split = from + 1
+    let part = shares[from]
+    while (split < to - 1 && Math.abs(part + shares[split] - total / 2) < Math.abs(part - total / 2)) part += shares[split++]
+    const share = Math.min(1 - NARROWEST, Math.max(NARROWEST, part / total))
+    // 画面偏宽，竖切从宽一些才开始算长边
+    if (cell.width * 1.25 >= cell.height) {
+      cut(from, split, { ...cell, width: cell.width * share })
+      cut(split, to, { ...cell, x: cell.x + cell.width * share, width: cell.width * (1 - share) })
+    } else {
+      cut(from, split, { ...cell, height: cell.height * share })
+      cut(split, to, { ...cell, y: cell.y + cell.height * share, height: cell.height * (1 - share) })
+    }
+  }
+  cut(0, values.length, { x: 0, y: 0, width: 1, height: 1 })
+  return cells
 }

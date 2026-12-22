@@ -1,4 +1,5 @@
 import { prefersReducedMotion, subscribeReducedMotion } from '../../lib/reduced-motion'
+import { FULLSCREEN_VERTEX, linkProgram, NOISE_GLSL } from './scenes/gl-kit'
 
 // 每颗墨点一组目标值：x、y（CSS 像素）、朱砂程度 0–1、浓淡。位置插值全在顶点着色器里做，主线程只在换形时算一次。
 export const INK_STRIDE = 4
@@ -82,15 +83,6 @@ void main() {
   color = vec4(mix(uInk, uSeal, vTone) * a, a);
 }`
 
-const QUAD_VERTEX = `#version 300 es
-const vec2 corners[3] = vec2[](vec2(-1., -1.), vec2(3., -1.), vec2(-1., 3.));
-out vec2 vUv;
-void main() {
-  vec2 p = corners[gl_VertexID];
-  vUv = p * .5 + .5;
-  gl_Position = vec4(p, 0., 1.);
-}`
-
 // 底层的水墨晕染：两次扭曲的分形噪声，翻页时从落点晕开一圈
 const WASH_FRAGMENT = `#version 300 es
 precision highp float;
@@ -100,17 +92,7 @@ uniform vec3 uDrop;
 uniform vec3 uInk;
 uniform float uTime;
 out vec4 color;
-float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3. - 2. * f);
-  return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1., 1.)), f.x), f.y);
-}
-float fbm(vec2 p) {
-  float sum = 0., amp = .5;
-  for (int i = 0; i < 5; i++) { sum += amp * noise(p); p = p * 2.03 + vec2(17.1, 9.2); amp *= .5; }
-  return sum;
-}
+${NOISE_GLSL}
 void main() {
   vec2 px = vec2(vUv.x, 1. - vUv.y) * uSize;
   vec2 p = px / 520.;
@@ -138,22 +120,6 @@ function ease(x: number): number {
   return (1 - (1 - x) ** 3.2) * s * s * (3 - 2 * s)
 }
 
-function program(gl: WebGL2RenderingContext, vertex: string, fragment: string): WebGLProgram | null {
-  const linked = gl.createProgram()
-  for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
-    const shader = gl.createShader(type)
-    if (!shader) return null
-    gl.shaderSource(shader, source)
-    gl.compileShader(shader)
-    gl.attachShader(linked, shader)
-    gl.deleteShader(shader)
-  }
-  gl.linkProgram(linked)
-  if (gl.getProgramParameter(linked, gl.LINK_STATUS)) return linked
-  if (!gl.isContextLost()) console.warn('[recap] shader failed', gl.getProgramInfoLog(linked))
-  return null
-}
-
 function tokenColor(token: string): [number, number, number] {
   const probe = document.createElement('canvas')
   probe.width = probe.height = 1
@@ -177,18 +143,10 @@ export function inkCount(width: number, height: number): number {
 export function createInkStage(canvas: HTMLCanvasElement, count: number, onLost: () => void): InkStage | null {
   const gl = canvas.getContext('webgl2', { alpha: true, antialias: false, premultipliedAlpha: true })
   if (!gl) return null
-  const points = program(gl, POINT_VERTEX, POINT_FRAGMENT)
-  const wash = program(gl, QUAD_VERTEX, WASH_FRAGMENT)
-  const copy = program(gl, QUAD_VERTEX, COPY_FRAGMENT)
+  const points = linkProgram(gl, POINT_VERTEX, POINT_FRAGMENT)
+  const wash = linkProgram(gl, FULLSCREEN_VERTEX, WASH_FRAGMENT)
+  const copy = linkProgram(gl, FULLSCREEN_VERTEX, COPY_FRAGMENT)
   if (!points || !wash || !copy) return null
-
-  const uniforms = new Map<WebGLProgram, Map<string, WebGLUniformLocation | null>>()
-  const at = (owner: WebGLProgram, name: string): WebGLUniformLocation | null => {
-    const known = uniforms.get(owner) ?? new Map<string, WebGLUniformLocation | null>()
-    uniforms.set(owner, known)
-    if (!known.has(name)) known.set(name, gl.getUniformLocation(owner, name))
-    return known.get(name) ?? null
-  }
 
   const seeds = new Float32Array(count * 2).map(() => Math.random())
   let from = new Float32Array(count * INK_STRIDE)
@@ -198,7 +156,7 @@ export function createInkStage(canvas: HTMLCanvasElement, count: number, onLost:
   gl.bindVertexArray(layout)
   const buffer = (name: string, size: number, data: Float32Array): WebGLBuffer | null => {
     const created = gl.createBuffer()
-    const slot = gl.getAttribLocation(points, name)
+    const slot = gl.getAttribLocation(points.handle, name)
     gl.bindBuffer(gl.ARRAY_BUFFER, created)
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW)
     gl.enableVertexAttribArray(slot)
@@ -254,33 +212,33 @@ export function createInkStage(canvas: HTMLCanvasElement, count: number, onLost:
     gl.bindVertexArray(empty)
     gl.bindFramebuffer(gl.FRAMEBUFFER, frameBuffer)
     gl.viewport(0, 0, washWidth, washHeight)
-    gl.useProgram(wash)
-    gl.uniform2f(at(wash, 'uSize'), width, height)
-    gl.uniform3f(at(wash, 'uDrop'), drop.x, drop.y, dropAge)
-    gl.uniform3f(at(wash, 'uInk'), ...ink)
-    gl.uniform1f(at(wash, 'uTime'), time)
+    gl.useProgram(wash.handle)
+    gl.uniform2f(wash.at('uSize'), width, height)
+    gl.uniform3f(wash.at('uDrop'), drop.x, drop.y, dropAge)
+    gl.uniform3f(wash.at('uInk'), ...ink)
+    gl.uniform1f(wash.at('uTime'), time)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.viewport(0, 0, canvas.width, canvas.height)
-    gl.useProgram(copy)
+    gl.useProgram(copy.handle)
     gl.bindTexture(gl.TEXTURE_2D, image)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
 
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     gl.bindVertexArray(layout)
-    gl.useProgram(points)
-    gl.uniform2f(at(points, 'uSize'), width, height)
-    gl.uniform2f(at(points, 'uCenter'), center.x, center.y)
-    gl.uniform2f(at(points, 'uPointer'), pointer.x, pointer.y)
-    gl.uniform3f(at(points, 'uDrop'), drop.x, drop.y, dropAge)
-    gl.uniform3f(at(points, 'uInk'), ...ink)
-    gl.uniform3f(at(points, 'uSeal'), ...seal)
-    gl.uniform1f(at(points, 'uTime'), time)
-    gl.uniform1f(at(points, 'uProgress'), progress)
-    gl.uniform1f(at(points, 'uSpin'), spin)
-    gl.uniform1f(at(points, 'uDpr'), dpr)
+    gl.useProgram(points.handle)
+    gl.uniform2f(points.at('uSize'), width, height)
+    gl.uniform2f(points.at('uCenter'), center.x, center.y)
+    gl.uniform2f(points.at('uPointer'), pointer.x, pointer.y)
+    gl.uniform3f(points.at('uDrop'), drop.x, drop.y, dropAge)
+    gl.uniform3f(points.at('uInk'), ...ink)
+    gl.uniform3f(points.at('uSeal'), ...seal)
+    gl.uniform1f(points.at('uTime'), time)
+    gl.uniform1f(points.at('uProgress'), progress)
+    gl.uniform1f(points.at('uSpin'), spin)
+    gl.uniform1f(points.at('uDpr'), dpr)
     gl.drawArrays(gl.POINTS, 0, count)
   }
 
