@@ -79,6 +79,7 @@ export interface GenerationTiming {
   ttftMs?: number
   decodeMs?: number
   outputDecodeMs?: number
+  outputContinuous?: boolean
   startEvent?: 'turn_start'
 }
 

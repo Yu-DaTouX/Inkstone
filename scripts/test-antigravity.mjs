@@ -827,6 +827,9 @@ await runSuite(import.meta.url, async (ok, compile) => {
     try {
       await ag.prompt('检查能力声明').done
       assert.equal(ag.saved[0].steps[0].text, 'elicitation=true')
+      await ag.prompt('分段进度计时').done
+      assert.equal(ag.saved.at(-1).steps[0].genTiming.outputContinuous, false, '进度消息之间的长等待不能当作连续解码')
+      assert.equal(ag.connection.acpHeadEntryId, 'a-2', '连续发送后保留最新回复的 ACP 续接锚点')
       ag.saved.length = 0
       ag.holdAppend(gate.promise)
       const old = ag.prompt('原生插话阻塞')
@@ -1486,7 +1489,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
     const acpProgress = withGeminiProgressNotes(acpWithNote.process, turn.model)
     ok(acpProgress[0].commentary.length === 1 && acpProgress[0].commentary[0].text === '正在检查配置。', 'Gemini 已有正文进度句时不重复叠加思考标题')
 
-    const { stepDecode, stepSpeeds, windowSpeed } = await compile('src/shared/session-metrics.ts')
+    const { stepDecode, stepSpeeds, windowSpeed, liveStepSpeed } = await compile('src/shared/session-metrics.ts')
     const thinkingStep = {
       id: 'a-speed',
       role: 'assistant',
@@ -1542,6 +1545,30 @@ await runSuite(import.meta.url, async (ok, compile) => {
       JSON.stringify({ tailSingle, multiSpeeds, multiWin, tps: multiMetrics.tps })
     )
 
+    const progress = {
+      ...multiStepTurn[2], timestamp: 1000,
+      text: '正在等待。\n\n任务完成。',
+      generationTiming: { decodeMs: 30383, outputDecodeMs: 30383, durationMs: 30383 }
+    }
+    const interrupted = {
+      ...progress, id: 'interrupted', text: '正在等待。任务完成。',
+      generationTiming: { ...progress.generationTiming, outputContinuous: false }
+    }
+    const sample = {
+      ...progress, id: 'continuous', text: '字'.repeat(75),
+      toolCalls: [{ ...progress.toolCalls[0], args: { patch: 'a'.repeat(5000) } }],
+      generationTiming: { decodeMs: 500, outputDecodeMs: 500, durationMs: 500, outputContinuous: true }
+    }
+    const runningTool = { ...summaryOnlyStep, toolCalls: [{ ...summaryOnlyStep.toolCalls[0], endedAt: 17000 }] }
+    const interleaved = { ...progress, id: 'interleaved', thinking: '思考', thinkingMs: 800 }
+    const timingHistory = [runningTool, progress, interleaved, sample, interrupted]
+    assert.deepEqual(stepSpeeds(timingHistory, 12), [150], '旧记录的工具、思考重叠段和新记录的断流段均不产生低速柱')
+    assert.deepEqual(windowSpeed(timingHistory, null), { speed: 150, estimated: true }, '等待不拉低均速，估算标识在结束后保留')
+    assert.equal(projectSessionMetrics(timingHistory, null, { antigravity: true }).tps, 150)
+    assert.equal(stepSpeeds([progress], 12).length, 1, '不能仅凭换行或速度低排除旧记录')
+    assert.equal(liveStepSpeed(interrupted), null, '流式断流同样不展示虚假低速')
+    assert.deepEqual(liveStepSpeed(sample), { speed: 150, estimated: true }, '流式工具参数不混入正文速度')
+    assert.ok(stepDecode({ ...progress, generationTiming: { ...progress.generationTiming, outputContinuous: true } }), '连续的慢速多段正文仍可计入')
     const cleanSingleTurn = {
       id: 'a-clean-single',
       role: 'assistant',
@@ -1551,6 +1578,7 @@ await runSuite(import.meta.url, async (ok, compile) => {
       generationTiming: { startEvent: 'turn_start', ttftMs: 120, decodeMs: 2000, outputDecodeMs: 2000, durationMs: 2120 }
     }
     const cleanDecoded = stepDecode(cleanSingleTurn)
+    assert.deepEqual(windowSpeed([cleanSingleTurn], null), { speed: 70, estimated: false })
     ok(cleanDecoded?.tokens === 140 && cleanDecoded?.ms === 2000, 'Antigravity 真正单步纯文本回合仍沿用精确 visibleOutput / outputSpanMs', JSON.stringify(cleanDecoded))
 
     const { classifyModelError, modelErrorCause } = await compile('src/shared/model-errors.ts')

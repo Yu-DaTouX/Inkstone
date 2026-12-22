@@ -241,5 +241,6 @@ assert.equal(heldModel.speed.value, '52.0', '展开和折叠保留同一速度')
 const settledEstimate = build1({}, { latestSpeed: 48, latestSpeedEstimated: true })
 assert.equal(settledEstimate.speed.value, '≈48.0', '结束瞬间缺真实采样时保留估算标识')
 assert.equal(settledEstimate.glance.metric.value, '≈48.0')
+assert.equal(settledEstimate.speed.latest.text, '≈48.0 tok.perSec', '展开后的最近均速也须标明估算值')
 
 console.log('rail-stats ok')

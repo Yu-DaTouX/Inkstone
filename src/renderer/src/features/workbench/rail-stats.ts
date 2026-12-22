@@ -299,7 +299,7 @@ function buildSpeed(metrics: SessionMetrics, input: RailStatsInput): RailSpeed |
     liveLabel: live === undefined ? undefined : `${t('sm.liveStep')} · ${estimated ? '≈' : ''}${tpsText(live, perSec)}`,
     live,
     estimated,
-    latest: latest === null ? null : { label: t('sm.latestSpeed'), text: tpsText(latest, perSec) },
+    latest: latest === null ? null : { label: t('sm.latestSpeed'), text: `${input.latestSpeedEstimated ? '≈' : ''}${tpsText(latest, perSec)}` },
     caption: '',
     title: joinNotes([
       ...(metrics.tpsPartial ? [t('sm.timingPartialTip')] : []),

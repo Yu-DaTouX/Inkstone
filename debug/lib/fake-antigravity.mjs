@@ -608,6 +608,13 @@ for await (const line of input) {
       reply(id, { stopReason: 'end_turn' })
       continue
     }
+    if (text === '分段进度计时') {
+      chunk('等待任务。')
+      await new Promise(resolve => setTimeout(resolve, 2100))
+      chunk('任务完成。')
+      reply(id, { stopReason: 'end_turn' })
+      continue
+    }
     if (text === '检查能力声明') {
       chunk(`elicitation=${clientSupportsElicitation}`)
       reply(id, { stopReason: 'end_turn' })

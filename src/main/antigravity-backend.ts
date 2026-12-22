@@ -64,6 +64,8 @@ import type {
 } from '../shared/ipc'
 
 const ANTIGRAVITY_SILENT_STALL_MS = 20_000
+// ACP can send a progress message, wait for a job, then resume in the same step.
+const MAX_TEXT_CHUNK_GAP_MS = 2_000
 
 type Result = { ok: boolean; error?: string }
 
@@ -1207,6 +1209,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
     let receivedAcpTitle = false
     let lastTextAt: number | undefined
     let continuousOutput = true
+    let textInterrupted = false
     let turnContext: NonNullable<UIMessage['antigravity']>['context']
     let turnUsage: NonNullable<UIMessage['antigravity']>['usage']
     const buildStepGenTiming = (): UIMessage['generationTiming'] | undefined => {
@@ -1221,7 +1224,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
         startEvent: 'turn_start',
         ttftMs,
         decodeMs,
-        ...(outputDecodeMs !== undefined ? { outputDecodeMs } : {}),
+        ...(outputDecodeMs !== undefined ? { outputDecodeMs, outputContinuous: !textInterrupted } : {}),
         durationMs
       }
     }
@@ -1253,6 +1256,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
       firstTextAt = undefined
       lastTextAt = undefined
       continuousOutput = true
+      textInterrupted = false
       this.host.push({ ch: 'msg-add', payload: { ...currentStep } })
       return currentStep
     }
@@ -1324,6 +1328,9 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
         const mono = performance.now()
         firstTokenMono ??= mono
         lastTokenMono = mono
+        if (lastTextAt !== undefined && (!continuousOutput || mono - lastTextAt > MAX_TEXT_CHUNK_GAP_MS)) {
+          textInterrupted = true
+        }
         lastTextAt = mono
         firstTextAt ??= mono
         step.text += event.text
@@ -1572,7 +1579,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
         ...(turnUsage ? { usage: turnUsage } : {})
       }
       const usage = lastStep.antigravity.usage
-      if (status === 'stop' && steps.length === 1 && continuousOutput && !lastStep.toolCalls?.length && usage && firstTextAt !== undefined && lastTextAt !== undefined && lastTextAt > firstTextAt) {
+      if (status === 'stop' && steps.length === 1 && continuousOutput && !textInterrupted && !lastStep.toolCalls?.length && usage && firstTextAt !== undefined && lastTextAt !== undefined && lastTextAt > firstTextAt) {
         const visible = usage.visibleOutput ?? (!lastStep.thinking && usage.thought === undefined ? usage.output : undefined)
         if (visible !== undefined && (usage.output === undefined || visible <= usage.output)) {
           lastStep.antigravity = { ...lastStep.antigravity, usage: { ...usage, visibleOutput: visible }, outputSpanMs: lastTextAt - firstTextAt }
