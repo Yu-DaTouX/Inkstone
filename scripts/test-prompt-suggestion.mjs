@@ -79,7 +79,7 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
   ok(h.statuses.at(-1)?.[0] === SUGGESTION_STATUS_KEY && h.statuses.at(-1)?.[1] === '\u63d0\u4ea4\u5427', '\u7ed3\u679c\u5199\u8fdb\u4f1a\u8bdd\u72b6\u6001\uff0c\u7531\u5bbf\u4e3b\u63a8\u5230\u8f93\u5165\u6846')
   h.start('\u63d0\u4ea4\u5427')
   ok(h.statuses.at(-1)?.[1] === undefined, '\u4e0b\u4e00\u8f6e\u5f00\u59cb\u65f6\u6e05\u6389\u5efa\u8bae')
-  ok(h.suggestion.state().ignored === 0, '\u7528\u4e86\u5efa\u8bae\u4e0d\u7b97\u5ffd\u7565')
+  ok(h.suggestion.state().shown === null, '开始下一轮后不保留旧预测')
 }
 
 {
@@ -94,21 +94,13 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
 
 {
   const h = harness()
-  for (let round = 0; round < 3; round += 1) {
+  for (let round = 0; round < 9; round += 1) {
     h.request()
     h.end()
     await settle()
-    h.start(`\u522b\u7684\u8bdd ${round}`)
+    h.start(`其他内容 ${round}`)
   }
-  ok(h.suggestion.state().ignored === 3, '\u8fde\u7eed\u4e09\u6b21\u6ca1\u7528\u8bb0\u4e3a\u5ffd\u7565')
-  const before = h.calls.length
-  for (let round = 0; round < 3; round += 1) {
-    h.request()
-    h.end()
-    await settle()
-    h.start(`\u8fd8\u662f\u522b\u7684 ${round}`)
-  }
-  ok(h.calls.length - before === 1, '\u5ffd\u7565\u591a\u4e86\u4ee5\u540e\u6bcf\u4e09\u8f6e\u53ea\u9884\u6d4b\u4e00\u6b21')
+  ok(h.calls.length === 9, '连续忽略预测也每轮请求一次')
 }
 
 {
@@ -118,7 +110,7 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
   h.end()
   await settle()
   h.start('<subagent-notification id="y" status="done">')
-  ok(h.suggestion.state().ignored === 0, '\u5b50\u4ee3\u7406\u901a\u77e5\u4e0d\u7b97\u7528\u6237\u5ffd\u7565\u4e86\u5efa\u8bae')
+  ok(h.suggestion.state().shown === null && h.statuses.at(-1)?.[1] === undefined, '子代理通知开启新一轮时清除旧建议')
 }
 
 {

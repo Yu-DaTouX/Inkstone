@@ -9,8 +9,6 @@ export const SUGGESTION_MARKER = '[Inkstone: predict the user\'s next message]'
 const MAX_TOKENS = 1024
 const REPLY_MAX_CHARS = 4000
 const SUGGESTION_MAX_CHARS = 200
-const IGNORED_BEFORE_BACKOFF = 3
-const BACKOFF_EVERY = 3
 const FAILURE_LIMIT = 3
 const FAILURE_RETRY_EVERY = 10
 const REASONING_REJECTED = /reasoning|effort|unsupported|not supported|unknown (?:parameter|field)|invalid (?:parameter|value)/i
@@ -180,8 +178,6 @@ export function createPromptSuggestion({ enabled = suggestionsEnabled, localEnab
   let lastRequest = null
   let controller = null
   let shown = null
-  let ignored = 0
-  let backoff = 0
   let failures = 0
   let failureSkips = 0
   let lowerReasoningWorks = true
@@ -206,14 +202,7 @@ export function createPromptSuggestion({ enabled = suggestionsEnabled, localEnab
     lastRequest = payload && typeof payload === 'object' && model ? { payload, provider: model.provider, id: model.id } : null
   }
 
-  const onAgentStart = (event, ctx) => {
-    const prompt = String(event?.prompt ?? '').trim()
-    if (shown !== null && prompt && !isHostAutomatedMessage(prompt)) {
-      if (prompt === shown || prompt.startsWith(shown)) {
-        ignored = 0
-        backoff = 0
-      } else ignored += 1
-    }
+  const onAgentStart = (_event, ctx) => {
     cancel(ctx?.ui)
     shown = null
   }
@@ -281,7 +270,6 @@ export function createPromptSuggestion({ enabled = suggestionsEnabled, localEnab
     if (!model || !registry || (isLocalModel(model) && !localEnabled())) return
     const reply = finalReply(event?.messages)
     if (!reply) return
-    if (ignored >= IGNORED_BEFORE_BACKOFF && (backoff++ % BACKOFF_EVERY) !== 0) return
     const sessionOf = () => {
       try {
         return ctx.sessionManager?.getSessionId?.()
@@ -307,7 +295,7 @@ export function createPromptSuggestion({ enabled = suggestionsEnabled, localEnab
     evidenceFrom = { sessionId: null, start: 0 }
   }
 
-  return { onRequest, onAgentStart, onAgentEnd, cancel, reset, state: () => ({ shown, ignored, failures, lowerReasoningWorks, evidenceFrom }) }
+  return { onRequest, onAgentStart, onAgentEnd, cancel, reset, state: () => ({ shown, failures, lowerReasoningWorks, evidenceFrom }) }
 }
 
 export default function promptSuggestionExtension(pi) {
