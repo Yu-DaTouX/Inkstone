@@ -435,12 +435,13 @@ function runAssetStoreTests(mod) {
     const h = makeDeps()
     const store = mod.createTrayAssetStore(h.deps)
     assert.equal(store.load(), true)
-    const afterLoad = h.created.length
-    assert.ok(afterLoad >= 2 * (RUNNING.length + WAITING.length), '预载两主题的全部帧')
-    for (let i = 0; i < 100; i += 1) store.set('running', 'on-light')
-    assert.equal(h.created.length, afterLoad, 'set() 不新建图片')
-    assert.equal(h.reads(), 1, 'manifest 只读一次')
+    assert.equal(h.created.length, 0, 'load() 仅校验清单，不预解码全部动画帧')
     const runSet = store.set('running', 'on-light')
+    const afterFirstSet = h.created.length
+    assert.ok(afterFirstSet >= RUNNING.length, '首次 set() 按需解码当前主题帧')
+    for (let i = 0; i < 100; i += 1) store.set('running', 'on-light')
+    assert.equal(h.created.length, afterFirstSet, '重复 set() 复用缓存不新建图片')
+    assert.equal(h.reads(), 1, 'manifest 只读一次')
     assert.deepEqual(runSet.frames.map((f) => f.durationMs), RUNNING)
     assert.equal(runSet.static, 'img:/brand/tray/tray-on-light.png')
     const idle = store.set('idle', 'on-light')

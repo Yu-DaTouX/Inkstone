@@ -101,10 +101,50 @@ export function createTrayAssetStore(deps: TrayAssetDeps): TrayAssetStore {
     return value
   }
 
+  const failedSets = new Set<string>()
+
+  const buildSet = (state: TrayAnimationState, theme: TrayTheme): TrayFrameSet | undefined => {
+    if (!manifest || !dir) return undefined
+    const key = `${theme}:${state}`
+    if (cache.has(key)) return cache.get(key)
+    if (failedSets.has(key)) return undefined
+    if (state === 'idle') {
+      const idle = staticFor(theme, 'idle')
+      if (idle === undefined) {
+        failedSets.add(key)
+        return undefined
+      }
+      const entry: TrayFrameSet = { frames: [{ image: idle, durationMs: 1 }], static: idle }
+      cache.set(key, entry)
+      return entry
+    }
+    const durations = manifest.timelines[state].frames
+    const files = manifest.themes[theme][state]
+    const frames: TrayFrame[] = []
+    let ok = files.length === durations.length
+    for (let i = 0; ok && i < files.length; i += 1) {
+      const img = image(files[i])
+      if (img === undefined) {
+        ok = false
+        break
+      }
+      frames.push({ image: img, durationMs: durations[i].durationMs })
+    }
+    if (!ok) {
+      failedSets.add(key)
+      warn(`托盘 ${theme}/${state} 帧不全，退回静态`)
+      return undefined
+    }
+    const entry: TrayFrameSet = { frames, static: staticFor(theme, state) }
+    cache.set(key, entry)
+    return entry
+  }
+
   return {
     load() {
       cache.clear()
       statics.clear()
+      failedSets.clear()
       manifest = null
       dir = null
       const found = deps.dirs.find((candidate) => deps.exists(`${candidate}/manifest.json`))
@@ -120,43 +160,17 @@ export function createTrayAssetStore(deps: TrayAssetDeps): TrayAssetStore {
         return false
       }
       dir = found
-      for (const theme of THEMES) {
-        for (const state of STATE_KEYS) {
-          if (state === 'idle') {
-            const idle = staticFor(theme, 'idle')
-            if (idle === undefined) continue
-            cache.set(`${theme}:idle`, { frames: [{ image: idle, durationMs: 1 }], static: idle })
-            continue
-          }
-          const durations = manifest.timelines[state].frames
-          const files = manifest.themes[theme][state]
-          const frames: TrayFrame[] = []
-          let ok = files.length === durations.length
-          for (let i = 0; ok && i < files.length; i += 1) {
-            const img = image(files[i])
-            if (img === undefined) {
-              ok = false
-              break
-            }
-            frames.push({ image: img, durationMs: durations[i].durationMs })
-          }
-          if (!ok) {
-            warn(`托盘 ${theme}/${state} 帧不全，退回静态`)
-            continue
-          }
-          cache.set(`${theme}:${state}`, { frames, static: staticFor(theme, state) })
-        }
-      }
-      return cache.size > 0
+      return true
     },
     set(state, theme) {
-      return cache.get(`${theme}:${state}`)
+      return buildSet(state, theme)
     },
-    ready: () => manifest !== null && cache.size > 0,
+    ready: () => manifest !== null && dir !== null,
     sourceHash: () => manifest?.sourceHash,
     dispose() {
       cache.clear()
       statics.clear()
+      failedSets.clear()
       manifest = null
       dir = null
     }
