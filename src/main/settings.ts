@@ -31,6 +31,7 @@ import { FONT_UI_DEFAULT, FONT_UI_MAX, FONT_UI_MIN, sanitizeFontCodePreset, sani
 import { allowedSiteList } from './preview-site-access'
 import { normalizeBrowserZoom, normalizeSearchEngine } from '../shared/browser-navigation'
 import { electronGuardSealStore, guardFieldsOf, sameGuardFields, trustedGuardFields, type GuardFields } from './settings-guard-seal'
+import { subscriptionSchedule } from '../shared/subscription-schedule'
 import { atomicWriteFile } from './atomic-write'
 
 const DIR = YAN_DIR
@@ -271,6 +272,7 @@ function sanitizeSettings(parsed: Partial<AppSettings>): AppSettings {
   settings.translateModel = typeof settings.translateModel === 'string' && /^[^/\s]+\/\S+$/.test(settings.translateModel) && settings.translateModel.length <= 200 ? settings.translateModel : undefined
   settings.subagentNotify = settings.subagentNotify === false ? false : undefined
   settings.streamLoopAutoContinue = settings.streamLoopAutoContinue === false ? false : undefined
+  if (settings.subscriptionSchedule !== undefined) settings.subscriptionSchedule = subscriptionSchedule(settings.subscriptionSchedule)
   settings.quotaAutoResume = settings.quotaAutoResume === true ? true : undefined
   settings.apiKeyFailover = settings.apiKeyFailover === true ? true : undefined
   settings.accountFailover = settings.accountFailover === true ? true : undefined
@@ -467,7 +469,7 @@ function cleanAllowRoots(value: unknown): string[] {
   return [...new Set(roots)].slice(0, 30)
 }
 
-const RENDERER_SETTINGS_KEYS = new Set<string>(['apiKeyFailover','accountFailover','lastMainModel','modelFavorites','modelHidden','modelProviderOrder','cwd','theme','themeFollowSystem','darkStyle','timeFormat','renderMath','diffIgnoreWhitespace','titleInstructions','lang','recentCwds','projectNames','projects','providerBudgets','rightPanelOpen','alwaysOnTop','closeAction','uiScale','profile','codemode','asciiBackground','guardOutsideWrites','permissionMode','checkpointsEnabled','userAddressEnabled','sendKey','responseDetail','density','sound','subagentNotify','streamLoopAutoContinue','quotaAutoResume','subagentHistoryPrune','promptSuggestions','promptSuggestionsLocal','workspaceTiles','streamPlanCard','smoothText','frictionRecorder','telemetry','usageCurrency','remoteAccess','keepAwakeWhileWorking','keepAwakeOnBattery','visualAnswers','autoCompactTokens','fontUi','fontUiCustom','fontCode','fontCodeCustom','fontSizeUi','streamWidth','composerHeight','reduceMotion','glassOpacity','sessionBarOpacity','windowGlass','windowGlassOpacity','windowGradient','contrast','codeWrap','panelMotionMs','sidebarLayout','cloneDir','autoArchiveDays','voiceInput','shortcutOverrides','browserSearchEngine','browserZoom','linkOpenTarget','nativeWebSearch','sessionSpeeds','compressArchivedSessions','thinkingDisplay','translateService','translateTarget','translateModel'])
+const RENDERER_SETTINGS_KEYS = new Set<string>(['apiKeyFailover','accountFailover','lastMainModel','modelFavorites','modelHidden','modelProviderOrder','cwd','theme','themeFollowSystem','darkStyle','timeFormat','renderMath','diffIgnoreWhitespace','titleInstructions','lang','recentCwds','projectNames','projects','providerBudgets','rightPanelOpen','alwaysOnTop','closeAction','uiScale','profile','codemode','asciiBackground','guardOutsideWrites','permissionMode','checkpointsEnabled','userAddressEnabled','sendKey','responseDetail','density','sound','subagentNotify','streamLoopAutoContinue','quotaAutoResume','subscriptionSchedule','subagentHistoryPrune','promptSuggestions','promptSuggestionsLocal','workspaceTiles','streamPlanCard','smoothText','frictionRecorder','telemetry','usageCurrency','remoteAccess','keepAwakeWhileWorking','keepAwakeOnBattery','visualAnswers','autoCompactTokens','fontUi','fontUiCustom','fontCode','fontCodeCustom','fontSizeUi','streamWidth','composerHeight','reduceMotion','glassOpacity','sessionBarOpacity','windowGlass','windowGlassOpacity','windowGradient','contrast','codeWrap','panelMotionMs','sidebarLayout','cloneDir','autoArchiveDays','voiceInput','shortcutOverrides','browserSearchEngine','browserZoom','linkOpenTarget','nativeWebSearch','sessionSpeeds','compressArchivedSessions','thinkingDisplay','translateService','translateTarget','translateModel'])
 export function validateRendererSettingsPatch(value: unknown): Partial<AppSettings> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(pick('设置补丁必须是对象', 'The settings patch must be an object'))
   for (const key of Object.keys(value)) if (!RENDERER_SETTINGS_KEYS.has(key) || ['__proto__','constructor','prototype'].includes(key)) throw new Error(pick(`不允许修改设置项：${key}`, `Changing this setting is not allowed: ${key}`))

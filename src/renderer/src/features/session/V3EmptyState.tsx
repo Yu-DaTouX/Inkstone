@@ -24,6 +24,7 @@ import { homeBackgroundMode, useHomeBackground } from '../ambient/home-backgroun
 import { useTweenedNumber } from '../settings/root/use-tweened-number'
 import { useSessionWatch } from '../../state/session-watch'
 import { watchText } from '../watch/watch-text'
+import { hasOtherRunningSession } from './home-running'
 import { HomeExamples } from './HomeExamples'
 import './v3-empty-state.css'
 
@@ -34,6 +35,8 @@ interface HomeText {
   allProjects: string
   titleBefore: string
   titleAfter: string
+  running: string
+  enableWorktree: string
   titleBare: string
   titleTight: boolean
   usage: string
@@ -43,8 +46,8 @@ interface HomeText {
 }
 
 const HOME_TEXT: Record<'zh-CN' | 'en-US', HomeText> = {
-  'zh-CN': { project: '项目', allProjects: '选择项目', titleBefore: '在', titleAfter: '里做什么？', titleBare: '今天做什么？', titleTight: true, usage: '本机用量', recentTokens: '近 14 天', meta: (sessions, days) => `${sessions} 个会话 · 活跃 ${days} 天`, dropImport: '松开即可导入会话包' },
-  'en-US': { project: 'Project', allProjects: 'Choose a project', titleBefore: 'What should we build in ', titleAfter: '?', titleBare: 'What should we build?', titleTight: false, usage: 'Usage on this device', recentTokens: 'last 14 days', meta: (sessions, days) => `${sessions} sessions · ${days} active days`, dropImport: 'Drop to import a session bundle' }
+  'zh-CN': { project: '项目', allProjects: '选择项目', titleBefore: '在', titleAfter: '里做什么？', running: '此文件夹已有会话在运行', enableWorktree: '开启工作树', titleBare: '今天做什么？', titleTight: true, usage: '本机用量', recentTokens: '近 14 天', meta: (sessions, days) => `${sessions} 个会话 · 活跃 ${days} 天`, dropImport: '松开即可导入会话包' },
+  'en-US': { project: 'Project', allProjects: 'Choose a project', titleBefore: 'What should we build in ', titleAfter: '?', running: 'Another session is running in this folder', enableWorktree: 'Enable worktree', titleBare: 'What should we build?', titleTight: false, usage: 'Usage on this device', recentTokens: 'last 14 days', meta: (sessions, days) => `${sessions} sessions · ${days} active days`, dropImport: 'Drop to import a session bundle' }
 }
 
 const normPath = (path: string): string => path.replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase()
@@ -274,6 +277,7 @@ function useSingleLineFit(ref: RefObject<HTMLElement | null>, text: string): voi
 }
 
 function HomeTitle({ text, name, bars, fresh, showUsage, onPickProject }: HomeTitleProps): JSX.Element {
+  const running = useStore((s) => !s.peekedSessionId && hasOtherRunningSession(s.session?.cwd ?? s.settings?.cwd ?? '', s.runners, s.activeRunnerId) ? s.activeRunnerId : null)
   const titleRef = useRef<HTMLHeadingElement | null>(null)
   useSingleLineFit(titleRef, name ? `${text.titleBefore}${name}${text.titleAfter}` : text.titleBare)
   const stats = useUsageStats('all')
@@ -296,6 +300,7 @@ function HomeTitle({ text, name, bars, fresh, showUsage, onPickProject }: HomeTi
           text.titleBare
         )}
       </h1>
+      {running ? <WorktreeToggle key={running} hint={{ message: text.running, action: text.enableWorktree }} /> : null}
       {showUsage ? <BareButton className="v3-home-usage" aria-label={text.usage} onPress={() => useUiV3.getState().navigate({ name: 'usage' })} data-testid="usage-strip">
         {bars ? <MiniBars className="v3-home-usage-bars" values={values} slots={RECENT_DAYS} stretch /> : null}
         <span className="v3-home-usage-label" title={stats ? text.meta(stats.sessions.toLocaleString(), String(stats.activeDays)) : undefined}>

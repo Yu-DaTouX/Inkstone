@@ -11,6 +11,7 @@ import { ContextSettings } from '../context/ContextSettings'
 import { PiRetryDetailRows, PiSessionGroups, PiShareDestinationGroup, usePiNativeSettings } from './PiNativeSettings'
 import { piNativeText } from './pi-native-text'
 import { UserAddressSetting } from './UserAddressSetting'
+import { SubscriptionRequests } from './SubscriptionRequests'
 import { TitleInstructionsSetting } from './TitleInstructionsSetting'
 
 const ARCHIVE_OPTIONS = [0, 3, 7, 14, 30] as const
@@ -154,6 +155,8 @@ export function SessionSettings(): ReactElement {
           }
         />
       </SettingsCard>
+
+      <SubscriptionRequests />
 
       <SettingsFold label={labels.advanced} summary={labels.advancedCount.replace('{n}', String(ADVANCED_COUNT))} testId="v3-session-advanced">
         <ContextSettings piNative={piNative} lede={text.sessionContextLede} />

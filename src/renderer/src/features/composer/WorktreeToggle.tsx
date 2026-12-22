@@ -1,16 +1,17 @@
 import { useState, type ReactElement } from 'react'
-import { GitBranch } from '../../ui/icons'
+import { GitBranch, X } from '../../ui/icons'
 import { useT } from '../../i18n'
 import { useGitFolder } from '../../lib/git-folder'
 import { useStore } from '../../state/store'
-import { Toggle } from '../../ui'
+import { BareButton, Toggle } from '../../ui'
 import { composerDraftForView, composerDraftKey } from '../../state/composer-recovery'
 import { saveDraft } from './draft-store'
 import { nav } from '../../state/slices/runtime'
 import { isCreatedWorktreeView, setWorktreeIntent, useWorktreeIntended, useWorktreeStarting } from './worktree-intent'
 
-export function WorktreeToggle({ text }: { text?: string } = {}): ReactElement | null {
+export function WorktreeToggle({ text, hint }: { text?: string; hint?: { message: string; action: string } } = {}): ReactElement | null {
   const t = useT()
+  const [dismissed, setDismissed] = useState(false)
   const [busy, setBusy] = useState(false)
   const runner = useStore((s) => (s.peekedSessionId ? undefined : s.runners.find((item) => (item.runId ?? item.id) === s.activeRunnerId)))
   const fresh = useStore(
@@ -26,7 +27,7 @@ export function WorktreeToggle({ text }: { text?: string } = {}): ReactElement |
   const runKey = runner ? runner.runId ?? runner.id : undefined
   const intended = useWorktreeIntended(runKey)
   const starting = useWorktreeStarting(runKey)
-  if (!runner || !fresh || (!branch && !git)) return null
+  if (!runner || !fresh || (!hint && !branch && !git)) return null
 
   const activeBusy = busy || starting
   const selected = !!branch || intended || starting
@@ -56,6 +57,24 @@ export function WorktreeToggle({ text }: { text?: string } = {}): ReactElement |
     } finally {
       setBusy(false)
     }
+  }
+
+  if (hint) {
+    if (selected || dismissed) return null
+    return (
+      <div className="v3-home-running" role="status" data-testid="v3-home-running">
+        <span>{hint.message}</span>
+        {git && home ? (
+          <BareButton className="v3-home-running-action" onPress={() => void change(true)} data-testid="v3-home-enable-worktree">
+            <GitBranch size={14} aria-hidden />
+            {hint.action}
+          </BareButton>
+        ) : null}
+        <BareButton className="v3-home-running-close" aria-label={t('ui.close')} onPress={() => setDismissed(true)}>
+          <X size={14} aria-hidden />
+        </BareButton>
+      </div>
+    )
   }
 
   return (

@@ -111,6 +111,8 @@ import { BundledPlugins } from './bundled-plugins'
 import { COMMANDCODE_PROXY_PLUGIN, ensureCommandCodeProxyProvider } from './commandcode-proxy-provider'
 import { installServicesFor } from './install-services'
 import { loadPluginCatalog } from './plugin-catalog'
+import { dailyRequests } from './subscription-schedule'
+import { providerUsesOAuth } from './auth-blip'
 import { appModelRuntime, completePluginText, setModelCallProviderExtensions } from './plugin-completion'
 import { callModel } from './model-call'
 import { ProjectMemory } from './memory/project-memory'
@@ -3468,6 +3470,16 @@ app.whenReady().then(async () => {
   else win?.webContents.once('did-finish-load', deliverStartupDeepLinks)
 
   await agentBoot
+
+  if (!isRestoredReadonly()) {
+    const stop = dailyRequests({
+      dir: YAN_DIR,
+      load: async () => (await getSettings()).subscriptionSchedule,
+      signedIn: providerUsesOAuth,
+      send: (model, signal) => completePluginText(model, 'Reply only with OK.', 'ping', signal)
+    }).start()
+    app.once('will-quit', stop)
+  }
 
   const initialControl = decodeControlCommand(process.argv)
   if (initialControl) void dispatchControlCommand(initialControl)

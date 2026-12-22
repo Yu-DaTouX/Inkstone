@@ -749,6 +749,7 @@ export interface AppSettings {
   subagentNotify?: boolean
   streamLoopAutoContinue?: boolean
   quotaAutoResume?: boolean
+  subscriptionSchedule?: import('./subscription-schedule').SubscriptionSchedule
   apiKeyFailover?: boolean
   accountFailover?: boolean
   subagentHistoryPrune?: boolean

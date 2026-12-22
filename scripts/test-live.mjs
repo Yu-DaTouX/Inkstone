@@ -102,6 +102,7 @@ const CASES = {
   'v3-command-surface-race': { probe: 'scripts/probe/v3-command-surface-race.js', delay: 9000, cost: 0, visible: true },
   'v3-queuestack': { probe: 'scripts/probe/v3-queuestack.js', delay: 9000, cost: 0 },
   'v3-real-send': { probe: 'scripts/probe/v3-real-send.js', fixture: true, delay: 12000, cost: 1, budget: 300000 },
+  'v3-subscription-schedule': { probe: 'scripts/probe/v3-subscription-schedule.js', fixture: true, fixtureSub: 'repo', delay: 9000, cost: 0 },
   'v3-context-compact-inline': { probe: 'scripts/probe/v3-context-compact-inline.js', delay: 9000, cost: 0 },
   'v3-plan-rounds': { probe: 'scripts/probe/v3-plan-rounds.js', delay: 9000, cost: 0 },
   // 要真实出帧：隐藏窗口不渲染，content-visibility 的视口判断和帧统计都会失真
