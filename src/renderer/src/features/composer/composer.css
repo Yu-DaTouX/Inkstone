@@ -583,6 +583,11 @@
     vertical-align: text-bottom;
   }
 
+  .composer-suggestion__keys .ui-kbd {
+    background: color-mix(in srgb, var(--fg) 10%, transparent);
+    box-shadow: inset 0 0 0 var(--hair) color-mix(in srgb, var(--fg) 16%, transparent);
+  }
+
   .ask-dock,
   .ui-model-change-notice,
   [data-chat-composer-media-row] {
