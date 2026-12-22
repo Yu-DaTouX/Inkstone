@@ -139,7 +139,7 @@
   }
   /* 栏因放不下被直接撤掉时没有元素可对齐，让位跟着一步到位 */
   .v3-chat:has(> .v3-sessionbar) {
-    transition: --bar-open var(--panel-dur, var(--dur-2)) var(--ease-linear);
+    transition: --bar-open var(--panel-dur, var(--dur-sheet)) var(--ease-inout);
   }
   .v3-chat[data-bar-reserve] {
     --bar-open: 1;
@@ -428,8 +428,12 @@
     align-items: center;
     gap: var(--s-4);
     padding-inline-end: var(--s-8);
-    /* 跟右栏占位同一时刻一次到位，不滑：滑动途中会从右栏标签栏上面扫过去 */
     translate: calc(-1 * max(var(--v3-win-space), var(--rp-head-offset, 0px))) 0;
+    transition: translate var(--panel-dur, var(--dur-sheet)) var(--ease-inout);
+  }
+
+  html:is([data-rp-dragging], [data-window-resizing], [data-splitter-dragging]) .v3-head-actions {
+    transition: none;
   }
 
   .v3-window-chrome {

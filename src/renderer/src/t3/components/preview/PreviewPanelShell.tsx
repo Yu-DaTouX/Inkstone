@@ -15,6 +15,7 @@ import {
   usePreviewPanelInlineSize,
 } from "../../hooks/usePreviewPanelInlineSize";
 import { cx } from "../../../ui/cx";
+import { markRightPanelSliding } from "../../../lib/panel-slide";
 import { RightPanelResizeHandle } from "./RightPanelResizeHandle";
 import "./PreviewPanelShell.css";
 
@@ -24,7 +25,6 @@ export interface PreviewPanelShellProps {
   mode: PreviewPanelMode;
   maximized?: boolean;
   open?: boolean;
-  native?: boolean;
   width: number;
   room?: number;
   dock?: number;
@@ -138,8 +138,15 @@ function PreviewPanelShellFrame(props: PreviewPanelShellProps & { inlineSize: Pr
   const floating = isInline && !maximized;
   const docked = isInline && (!maximized || props.span !== undefined);
   const overlay = floating && props.dock !== undefined && width > props.dock;
-  // 收起淡出期间占位还在，顶栏按钮也留在原处，与占位一起在卸载时归位
-  const chromeWidth = isInline && !maximized ? width : 0;
+  const slides = docked && collapsible && !maximized;
+  const slidOpen = useRef<boolean | null>(null);
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    if (!host || !slides || slidOpen.current === open) return undefined;
+    slidOpen.current = open;
+    return markRightPanelSliding(host);
+  }, [open, slides]);
+  const chromeWidth = isInline && open && !maximized ? width : 0;
   useLayoutEffect(() => {
     const dock = props.dock;
     syncRightPanelChrome(chromeWidth, dock);
@@ -196,7 +203,6 @@ function PreviewPanelShellFrame(props: PreviewPanelShellProps & { inlineSize: Pr
           docked && "t3-rp__surface--docked",
           docked && maximized && "t3-rp__surface--maximized",
           docked && collapsible && "t3-rp__surface--slides",
-          docked && collapsible && props.native && "t3-rp__surface--native",
           docked && collapsible && (open ? "t3-rp__surface--open" : "t3-rp__surface--closed"),
         )}
         style={maximized && docked && props.span !== undefined ? { width: `${Math.floor(props.span)}px` } : undefined}

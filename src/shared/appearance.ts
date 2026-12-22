@@ -97,8 +97,7 @@ export const CONTRAST_DEFAULT = 50
 export const PANEL_MOTION_MIN = 0
 export const PANEL_MOTION_MAX = 600
 export const PANEL_MOTION_STEP = 10
-export const PANEL_MOTION_DEFAULT = 160
-export const PANEL_SHEET_MOTION_DEFAULT = 240
+export const PANEL_MOTION_DEFAULT = 300
 
 function steppedNumber(value: unknown, min: number, max: number, fallback: number, step: number): number | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value)) return undefined

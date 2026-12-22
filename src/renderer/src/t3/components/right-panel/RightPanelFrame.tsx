@@ -1,11 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 
 import { usePresence } from "../../../ui/motion-hooks";
 import { cx } from "../../../ui/cx";
 import { PreviewPanelShell } from "../preview/PreviewPanelShell";
 import { Sheet } from "../../../ui";
 import type { PanelFrameProps, PanelMode } from "./model";
-import { PANEL_EXIT_SLACK_MS } from "../../../lib/panel-slide";
 import "./RightPanelFrame.css";
 
 export function RightPanelFrame(props: PanelFrameProps): ReactNode {
@@ -28,11 +27,8 @@ export function RightPanelFrame(props: PanelFrameProps): ReactNode {
     sheet,
     testId = "rp",
   } = props;
-  const presence = usePresence(open, { animate: mode === "inline" && !maximized && props.inlineExitMs !== 0, exit: props.inlineExitMs == null ? "sheet" : props.inlineExitMs + PANEL_EXIT_SLACK_MS });
+  const presence = usePresence(open, { animate: mode === "inline" && !maximized && props.inlineExitMs !== 0, exit: props.inlineExitMs ?? "sheet" });
   const sheetOpen = mode === "sheet" && open;
-  // 关闭时页面会立刻撤掉 live/active，原生标志按打开期间的值保留到退场播完
-  const [native, setNative] = useState(!!props.native);
-  if (open && native !== !!props.native) setNative(!!props.native);
 
   useEffect(() => {
     if (!sheetOpen) return undefined;
@@ -47,7 +43,6 @@ export function RightPanelFrame(props: PanelFrameProps): ReactNode {
     <PreviewPanelShell
       mode={panelMode}
       open={open}
-      native={native}
       maximized={panelMode === "inline" && maximized}
       width={width}
       room={room}

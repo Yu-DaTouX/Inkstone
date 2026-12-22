@@ -19,32 +19,10 @@ function shiftOf(el: HTMLElement): number {
   return value && value !== 'none' ? Number.parseFloat(value) || 0 : 0
 }
 
-interface Span {
-  left: number
-  right: number
-}
-
-// 列内容所占的横向范围（去掉正在补的位移）：消息行取去掉左右留白后的内容区，输入框和会话栏取自身
-function columnSpan(el: HTMLElement): Span {
-  const shift = shiftOf(el)
-  const row = el.parentElement?.classList.contains('v3-composer') || el.classList.contains('v3-sessionbar') ? null : el.querySelector<HTMLElement>('.v3-stream-row')
-  const rect = (row ?? el).getBoundingClientRect()
-  if (!row) return { left: rect.left - shift, right: rect.right - shift }
-  const style = getComputedStyle(row)
-  return { left: rect.left - shift + (Number.parseFloat(style.paddingLeft) || 0), right: rect.right - shift - (Number.parseFloat(style.paddingRight) || 0) }
-}
-
-// 列能露出来的范围：消息列以滚动容器可见宽度为界，输入框和会话栏以聊天区为界
-function viewSpan(el: HTMLElement, chat: HTMLElement): Span {
-  const box = el.closest<HTMLElement>('.v3-stream') ?? chat
-  const rect = box.getBoundingClientRect()
-  return { left: rect.left, right: rect.left + (box.clientWidth || rect.width) }
-}
-
-// 只补纯平移：列宽没变，且从起点滑到终点的每一帧都在可见范围内（不裁切、不压到让位的面板上）；否则直接到新位置
-export function glideAllowed(before: Span, now: Span, view: Span, dx: number): boolean {
-  if (Math.abs(before.right - before.left - (now.right - now.left)) > 1) return false
-  return now.left + Math.min(0, dx) >= view.left - 1 && now.right + Math.max(0, dx) <= view.right + 1
+function layoutLeft(el: HTMLElement): number {
+  const probe = el.parentElement?.classList.contains('v3-composer') || el.classList.contains('v3-sessionbar') ? el : el.querySelector<HTMLElement>('.v3-stream-row') ?? el
+  const padding = Number.parseFloat(getComputedStyle(probe).paddingLeft) || 0
+  return probe.getBoundingClientRect().left - shiftOf(el) + padding
 }
 
 function motion(): { duration: number; easing: string } | null {
@@ -52,17 +30,17 @@ function motion(): { duration: number; easing: string } | null {
   if (root.dataset.reduceMotion === 'true' || matchMedia('(prefers-reduced-motion: reduce)').matches) return null
   if (root.matches('[data-window-resizing], [data-rp-dragging], [data-splitter-dragging]')) return null
   const style = getComputedStyle(root)
-  const raw = style.getPropertyValue('--panel-dur').trim() || style.getPropertyValue('--dur-2').trim()
+  const raw = style.getPropertyValue('--panel-dur').trim() || style.getPropertyValue('--dur-sheet').trim()
   const duration = raw.endsWith('ms') ? Number.parseFloat(raw) : raw.endsWith('s') ? Number.parseFloat(raw) * 1000 : Number.NaN
   if (!(duration > 0)) return null
-  return { duration, easing: 'linear' }
+  return { duration, easing: style.getPropertyValue('--ease-inout').trim() || 'ease-in-out' }
 }
 
 export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boolean): void {
   useEffect(() => {
     const chat = ref.current
     if (!active || !chat) return undefined
-    const last = new WeakMap<HTMLElement, Span>()
+    const last = new WeakMap<HTMLElement, number>()
     const running = new WeakMap<HTMLElement, Animation>()
     let idle = 0
     const record = (): void => {
@@ -92,38 +70,41 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
       for (const el of chat.querySelectorAll<HTMLElement>(TARGETS)) {
         const before = last.get(el)
         const shift = shiftOf(el)
-        const now = columnSpan(el)
+        const now = layoutLeft(el)
         last.set(el, now)
-        if (!animate || before === undefined) continue
-        const composer = el.parentElement?.classList.contains('v3-composer') ? el.parentElement : null
-        const jump = composer?.previousElementSibling?.querySelector<HTMLElement>('.v3-jump') ?? null
-        const settle = (): void => {
+        if (!glide || before === undefined) continue
+        const dx = before + shift - now
+        if (Math.abs(dx) < MIN_SHIFT) continue
+        if (el.classList.contains('v3-sessionbar') && el.hasAttribute('data-closing')) {
           running.get(el)?.cancel()
-          if (jump) running.get(jump)?.cancel()
-        }
-        // 位置又变了但这次不补（减少动效、拖动中、位移太小）：旧的补位也不再对，一并取消，直接停在新位置
-        const dx = before.left + shift - now.left
-        if (!glide || Math.abs(dx) < MIN_SHIFT) {
-          settle()
-          continue
-        }
-        if ((el.classList.contains('v3-sessionbar') && el.hasAttribute('data-closing')) || !glideAllowed(before, now, viewSpan(el, chat), dx)) {
-          settle()
           continue
         }
         const keyframes = [{ translate: `${dx}px 0` }, { translate: '0 0' }]
-        settle()
+        running.get(el)?.cancel()
         running.set(el, el.animate(keyframes, glide))
-        if (jump) running.set(jump, jump.animate(keyframes, glide))
+        const composer = el.parentElement
+        if (composer?.classList.contains('v3-composer')) {
+          const jump = composer.previousElementSibling?.querySelector<HTMLElement>('.v3-jump')
+          if (jump) {
+            running.get(jump)?.cancel()
+            running.set(jump, jump.animate(keyframes, glide))
+          }
+        }
       }
     }
     sync(false)
-    // 侧栏、右栏让位一次到位，消息区宽度只变一次；列宽不变的纯平移由这里补一次位移
-    const resize = new ResizeObserver(() => sync(true))
+    // 侧栏、右栏开合期间消息区宽度逐帧跟着栏变，列本身就在走，再补位移会和布局叠加；上一次量到的位置也已过时，属性变化同样不补
+    const sliding = (): boolean => document.documentElement.dataset.sidebarSliding !== undefined || document.documentElement.dataset.rpSliding !== undefined
+    // 滑动期间每帧记位置没有用，开合结束再记一次终点
+    let stale = false
+    const resize = new ResizeObserver(() => {
+      if (sliding()) stale = true
+      else sync(true)
+    })
     resize.observe(chat)
     // 会话栏预留随 --bar-open 逐帧过渡，列本身就在走，不再补位移，只记下位置
     const PER_FRAME = new Set(['data-bar-reserve', 'data-sessionbar'])
-    const attributes = new MutationObserver((records) => sync(records.some((record) => !PER_FRAME.has(record.attributeName ?? ''))))
+    const attributes = new MutationObserver((records) => sync(!sliding() && records.some((record) => !PER_FRAME.has(record.attributeName ?? ''))))
     attributes.observe(chat, { attributes: true, attributeFilter: ['style', 'data-bar-reserve', 'data-sessionbar', 'data-outline', 'data-single'] })
     const children = new MutationObserver((records) => {
       if (structural(records)) record()
@@ -159,6 +140,10 @@ export function useColumnGlide(ref: RefObject<HTMLElement | null>, active: boole
       freezeFrame = 0
       thaw?.()
       thaw = null
+      if (stale) {
+        stale = false
+        sync(false)
+      }
     })
     freeze.observe(root, { attributes: true, attributeFilter: PANEL_SLIDE_FLAGS })
     chat.addEventListener('transitionrun', started)

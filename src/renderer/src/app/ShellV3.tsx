@@ -1,6 +1,6 @@
 import '../design/fonts'
 import '../design/index.css'
-import { PANEL_MOTION_DEFAULT, PANEL_SHEET_MOTION_DEFAULT, sanitizePanelMotion } from '../../../shared/appearance'
+import { PANEL_MOTION_DEFAULT, sanitizePanelMotion } from '../../../shared/appearance'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type CSSProperties } from 'react'
 import { flushSync } from 'react-dom'
 import { LiveAnnouncer, showToast, Splitter, useScrollbarReveal, usePresence } from '../ui'
@@ -14,7 +14,7 @@ import { displayedSessionOf, reconcileSplit, splitColumns, useSplitView, type Sp
 import { sessionViewIdentity, viewMatchesProjectedSession } from '../features/session/view-state'
 import { isModalOpen, modalAllowsReopen, watchHotkeyFocus } from '../lib/modalLayer'
 import { dismissBootSplash } from '../lib/boot-splash'
-import { afterPanelSlide, PANEL_EXIT_SLACK_MS, panelSliding } from '../lib/panel-slide'
+import { afterPanelSlide, panelSliding } from '../lib/panel-slide'
 import { useUiV3, useV3RouteSync } from '../state/ui-v3'
 import { startRunSync } from '../state/runs-v3'
 import { useCurrentRunsSeen } from '../state/use-current-runs-seen'
@@ -67,7 +67,7 @@ import { WORKBENCH_ACTIVE_TABS, WORKBENCH_TABS, type WorkbenchTabId } from '../f
 import { usePruneSubagentSurfaces } from '../features/workbench/use-subagent-surfaces'
 import { useTerminalRunning } from '../features/terminal/use-terminal-running'
 import { EMPTY_PANEL, currentPanelEntry, panelGroups, toolSurface, useRightPanel, useRightPanelEntry, type PanelToolKind } from '../state/right-panel'
-import { panelExitFits, panelLayoutOf, type PanelLayout, type PanelSpace } from '../state/panel-layout'
+import { panelLayoutOf } from '../state/panel-layout'
 import { panelSubTabsOf } from '../state/panel-subtabs'
 import { reopenLastClosed } from '../state/right-panel-reopen'
 import { railText } from '../features/workbench/rail-text'
@@ -79,7 +79,7 @@ import { TOOLTIP_CLOSE_DELAY_MS, TOOLTIP_OPEN_DELAY_MS } from '../ui/Tooltip'
 import './ShellV3.css'
 import { startBoot } from '../state/boot'
 import { newSessionHere } from '../lib/new-session-here'
-import { panelNeedsSidebarRoom, sidebarYieldHolds, useSidebarYield, useSidebarYieldState } from './sidebar-yield'
+import { panelNeedsSidebarRoom, useSidebarYield } from './sidebar-yield'
 
 
 
@@ -224,48 +224,16 @@ export default function ShellV3(): ReactElement {
   const owner = useWorkspaceOwner()
   useChatFilePreview(owner.key)
   useLiveHtmlFollow()
-  // 用户调过“面板动画”才覆盖默认档：贴边面板 dur-2，覆盖式抽屉与 Sheet dur-3（与 --panel-dur 的 CSS 回退一致）
-  const panelMotionCustom = useStore((s) => sanitizePanelMotion(s.settings?.panelMotionMs))
-  const panelMotionMs = panelMotionCustom ?? PANEL_MOTION_DEFAULT
-  const sheetMotionMs = panelMotionCustom ?? PANEL_SHEET_MOTION_DEFAULT
-  // 贴边侧栏收起时先在原位淡出，播完才让出占位：正文、顶栏只在结束时换一次位置，淡出中的侧栏下面不会露出已经挪过来的内容
-  const sideShown = sidebarOpen && !sidebarDragHidden
-  // 拖过折叠阈值时侧栏当帧藏起、不播退场：否则松手时退场计时还没走完，侧栏会重新占回宽度一两帧
-  const sideLeave = usePresence(sideShown, { animate: !sidebarCompact && panelMotionMs > 0 && !sidebarDragHidden, exit: panelMotionMs + PANEL_EXIT_SLACK_MS })
-  const sideLeaving = sideLeave.closing && !sidebarCompact && !sidebarDragHidden
-  const sideLaidOut = sidebarOpen || sideLeaving
-  const sidebarReserves = sideLaidOut && !sidebarCompact
-  const panelDockLeftWidth = useRightPanel((s) => s.dockLeft)
-  const panelShownEntry = route.name === 'chat' ? panelEntry : EMPTY_PANEL
-  const panelSizes = { width: panelStoredWidth, leftWidth: panelDockLeftWidth }
-  const panelShownGroups = panelGroups(panelShownEntry)
-  const panelDocked = panelShownGroups.some((group) => !!group.side)
-  // 侧栏自动让位与右栏开合串成先后两步：侧栏淡出、让完位，右栏才挂成 inline；右栏淡出、卸载后，侧栏才回来。
-  // 门槛只看列数和磁贴，与行宽无关，先按整窗宽算
-  const panelNeed = panelLayoutOf(panelShownEntry, panelOpen, { row: windowWidth, viewport: windowWidth }, panelSizes).need
-  const yieldWanted = panelNeedsSidebarRoom({ panelOpen: panelOpen || panelDocked, compact: sidebarCompact, windowWidth, sidebarWidth, inlineMin: panelNeed })
-  const [yieldState, publishYield] = useSidebarYieldState()
-  const panelHeld = sidebarYieldHolds(yieldState, panelOpen && yieldWanted, sidebarOpen, sidebarReserves)
-  const panelOpenShown = panelOpen && !panelHeld
-  // 等让位期间右栏不算进布局：已有磁贴按侧栏仍占宽时的行宽排，节点不卸载
+  const sidebarReserves = sidebarOpen && !sidebarCompact
   const rowWidth = Math.max(0, windowWidth - (sidebarReserves ? sidebarWidth + 1 : 0))
-  const liveSpace = useMemo(() => ({ row: rowWidth, viewport: windowWidth }), [rowWidth, windowWidth])
-  const liveLayout = panelLayoutOf(panelShownEntry, panelOpenShown, liveSpace, panelSizes)
-  const panelMaximized = panelOpenShown && liveLayout.mode === 'inline' && panelEntry.maximized
-  // 淡出期间沿用打开时的整套布局（模式、宽度、磁贴分配、行宽），占位和根上的 data-panel 与 RightPanelFrame 卸载同时撤掉
-  const panelInline = panelOpenShown && liveLayout.mode === 'inline' && !panelMaximized
-  const panelExitRef = useRef<{ layout: PanelLayout; space: PanelSpace; row: number; wanted: boolean } | null>(null)
-  if (panelInline) panelExitRef.current = { layout: liveLayout, space: liveSpace, row: rowWidth, wanted: yieldWanted }
-  // 退场中手动展开侧栏、缩窗或增删磁贴，快照放不下：不按动画走，当帧结束旧退场（连同占位计时）、按当前状态重算
-  const panelExitStale = !panelInline && !!panelExitRef.current && !panelExitFits(panelExitRef.current.layout, rowWidth, { left: panelShownGroups.some((group) => group.side === 'left'), bottom: panelShownGroups.some((group) => group.side === 'bottom') })
-  const panelLeave = usePresence(panelInline, { animate: panelMotionMs > 0 && !panelExitStale, exit: panelMotionMs + PANEL_EXIT_SLACK_MS })
-  const panelExit = !panelOpenShown && panelLeave.closing ? panelExitRef.current : null
-  const panelLayout = panelExit?.layout ?? liveLayout
-  const panelSpace = panelExit?.space ?? liveSpace
-  const panelRow = panelExit?.row ?? rowWidth
-  const panelMode = panelHeld ? 'inline' : panelLayout.mode
-  const panelState = panelMaximized ? 'maximized' : panelOpenShown ? panelMode : panelLeave.closing ? 'inline' : 'closed'
-  useSidebarYield(yieldWanted || !!panelExit?.wanted, sidebarOpen, sidebarCompact, publishYield)
+  const panelDockLeftWidth = useRightPanel((s) => s.dockLeft)
+  const panelSpace = useMemo(() => ({ row: rowWidth, viewport: windowWidth }), [rowWidth, windowWidth])
+  const panelShownEntry = route.name === 'chat' ? panelEntry : EMPTY_PANEL
+  const panelLayout = panelLayoutOf(panelShownEntry, panelOpen, panelSpace, { width: panelStoredWidth, leftWidth: panelDockLeftWidth })
+  const panelMode = panelLayout.mode
+  const panelMaximized = panelOpen && panelMode === 'inline' && panelEntry.maximized
+  const panelDocked = panelGroups(panelShownEntry).some((group) => !!group.side)
+  useSidebarYield(panelNeedsSidebarRoom({ panelOpen: panelOpen || panelDocked, compact: sidebarCompact, windowWidth, sidebarWidth, inlineMin: panelLayout.need }), sidebarOpen, sidebarCompact)
   const liveSessionId = useStore((s) => s.session?.sessionId ?? null)
   useEffect(() => {
     useRightPanel.getState().load(liveSessionId)
@@ -390,7 +358,7 @@ export default function ShellV3(): ReactElement {
     }
   }, [route.name])
   const chatWidth = route.name === 'chat' ? measuredChatWidth : bodyWidth
-  const toastInset = panelOpenShown && panelMode === 'inline' && !panelMaximized ? panelLayout.right : 0
+  const toastInset = panelOpen && panelMode === 'inline' && !panelMaximized ? panelLayout.right : 0
   useEffect(() => {
     document.documentElement.style.setProperty('--toast-inset-right', `${toastInset}px`)
   }, [toastInset])
@@ -412,7 +380,22 @@ export default function ShellV3(): ReactElement {
     prevSessionBarRef.current = { shown: sessionBarShown, fits: sessionBarFits }
   }
   const sessionBarSkipEnter = sessionBarSkipEnterRef.current
+  const panelMotionMs = useStore((s) => sanitizePanelMotion(s.settings?.panelMotionMs) ?? PANEL_MOTION_DEFAULT)
   const sessionBarPresence = usePresence(sessionBarShown, { animate: panelMotionMs > 0 && sessionBarFits, exit: panelMotionMs })
+  const sideShown = sidebarOpen && !sidebarDragHidden
+  const sideShownRef = useRef(sideShown)
+  useLayoutEffect(() => {
+    if (sideShownRef.current === sideShown) return undefined
+    sideShownRef.current = sideShown
+    if (sidebarCompact || panelMotionMs <= 0) return undefined
+    const root = document.documentElement
+    root.dataset.sidebarSliding = ''
+    const timer = window.setTimeout(() => delete root.dataset.sidebarSliding, panelMotionMs + 50)
+    return () => {
+      window.clearTimeout(timer)
+      delete root.dataset.sidebarSliding
+    }
+  }, [sideShown, sidebarCompact, panelMotionMs])
   const tilesRoom = tilesWidthRoom(chatWidth, LANE_GAP, laneMinWidth)
   const shownTilesWidthNow = clampTilesWidth(tilesWidth, tilesRoom)
   const shownTilesWidthRef = useRef(shownTilesWidthNow)
@@ -659,7 +642,7 @@ export default function ShellV3(): ReactElement {
   }, [sidebarCompact, paletteOpen, panelMode, toggleWorkspace, openWorkspaceTab, lang, stepSessionSwitcher])
 
   const drawerOpen = sidebarCompact && sidebarOpen
-  const drawerPresence = usePresence(drawerOpen, { animate: sidebarCompact && sheetMotionMs > 0, exit: sheetMotionMs })
+  const drawerPresence = usePresence(drawerOpen, { animate: sidebarCompact && panelMotionMs > 0, exit: panelMotionMs })
   const sideState = drawerOpen ? 'drawer' : sidebarOpen ? 'docked' : drawerPresence.present ? 'closing' : 'closed'
   const lastSideState = useRef(sideState)
   useLayoutEffect(() => {
@@ -693,8 +676,8 @@ export default function ShellV3(): ReactElement {
   return (
     <V3ErrorBoundary>
       <TooltipProvider delay={TOOLTIP_OPEN_DELAY_MS} closeDelay={TOOLTIP_CLOSE_DELAY_MS}>
-      <div ref={setShellRoot} className="v3-root" style={{ '--sidebar-width': `${sidebarWidth}px` } as CSSProperties} data-narrow={sidebarCompact ? '1' : '0'} data-side={sideShown || sideLeaving ? 'open' : 'closed'} data-side-leaving={sideLeaving ? '' : undefined} data-side-drag={sidebarDragHidden ? '1' : undefined} data-panel={panelState}>
-        {!sideLaidOut && !drawerPresence.present ? <button type="button" className="v3-sidebar-reveal" aria-label={lang === 'en-US' ? 'Show sessions' : '展开会话列表'} data-testid="v3-sidebar-reveal" onClick={() => useUiV3.getState().setSidebarOpen(true)} /> : null}
+      <div ref={setShellRoot} className="v3-root" style={{ '--sidebar-width': `${sidebarWidth}px` } as CSSProperties} data-narrow={sidebarCompact ? '1' : '0'} data-side={sidebarOpen && !sidebarDragHidden ? 'open' : 'closed'} data-side-drag={sidebarDragHidden ? '1' : undefined} data-panel={panelMaximized ? 'maximized' : panelOpen ? panelMode : 'closed'}>
+        {!sidebarOpen && !drawerPresence.present ? <button type="button" className="v3-sidebar-reveal" aria-label={lang === 'en-US' ? 'Show sessions' : '展开会话列表'} data-testid="v3-sidebar-reveal" onClick={() => useUiV3.getState().setSidebarOpen(true)} /> : null}
         {!sidebarCompact && (route.name === 'chat' || sidebarOpen) ? <RailToggle open={sidebarOpen} onToggle={toggleSidebarFromHeader} /> : null}
         {!sidebarCompact ? <Sidebar {...sidebarActions} inert={!sidebarOpen || sidebarDragHidden} /> : shellRoot ? (
           <Sheet open={drawerOpen} onOpenChange={(open) => useUiV3.getState().setSidebarOpen(open)}>
@@ -708,7 +691,7 @@ export default function ShellV3(): ReactElement {
           <Header
             narrow={narrow}
             sidebarOverlay={sidebarCompact}
-            sidebarOpen={sideLaidOut}
+            sidebarOpen={sidebarOpen}
             route={route.name}
             onToggleSidebar={toggleSidebarFromHeader}
             onSettings={openSettingsFromHeader}
@@ -731,7 +714,7 @@ export default function ShellV3(): ReactElement {
           <div
             className="v3-body"
             ref={bodyRef}
-            data-panel={panelState}
+            data-panel={panelMaximized ? 'maximized' : panelOpen ? panelMode : 'closed'}
           >
             {route.name === 'usage' ? (
               <Suspense fallback={null}>
@@ -765,14 +748,12 @@ export default function ShellV3(): ReactElement {
         {route.name === 'chat' ? (
           <PanelErrorBoundary name="panel">
           <RightPanelT3
-            panelMotionMs={panelExitStale ? 0 : panelMotionMs}
-            sheetMotionMs={sheetMotionMs}
+            panelMotionMs={panelMotionMs}
             owner={owner.key ? owner : null}
             mode={panelMode}
             layout={panelLayout}
             space={panelSpace}
-            span={panelRow}
-            held={panelHeld}
+            span={rowWidth}
             panes={WORKBENCH_PANES}
             leftSlot={dockLeftSlot}
             bottomSlot={dockBottomSlot}

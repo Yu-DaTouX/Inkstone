@@ -1,6 +1,10 @@
 {
   "ease": {
-    "src/renderer/src/features/settings/appearance/theme-reveal.css": 1
+    "src/renderer/src/app/column-glide.ts": 1,
+    "src/renderer/src/app/ShellV3.css": 2,
+    "src/renderer/src/features/settings/appearance/theme-reveal.css": 1,
+    "src/renderer/src/features/sidebar/Sidebar.css": 3,
+    "src/renderer/src/t3/components/preview/PreviewPanelShell.css": 2
   },
   "icon-size": {
     "src/renderer/src/app/WindowControls.tsx": 2,
@@ -53,9 +57,11 @@
     "src/renderer/src/features/settings/coss/demos.css": 2,
     "src/renderer/src/features/settings/coss/kit.tsx": 1,
     "src/renderer/src/features/sidebar/session-drag.css": 3,
+    "src/renderer/src/features/sidebar/Sidebar.css": 3,
     "src/renderer/src/features/split/split.css": 4,
     "src/renderer/src/features/usage/usage-page.css": 2,
     "src/renderer/src/features/workbench/workbench.css": 2,
+    "src/renderer/src/t3/components/preview/PreviewPanelShell.css": 2,
     "src/renderer/src/ui-coss/meter.tsx": 1,
     "src/renderer/src/ui-coss/progress.tsx": 1,
     "src/renderer/src/ui/Controls.css": 1,

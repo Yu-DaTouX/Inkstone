@@ -22,6 +22,7 @@ import { usePreviewBindings } from './preview-bindings'
 import { rightPanelText, type RightPanelText } from './right-panel-text'
 import { workbenchText, type WorkbenchText } from './workbench-text'
 import { WORKBENCH_ACTIVE_TABS, type PreviewPaneProps, type WorkbenchPaneComponents, type WorkbenchTabId, type WorkspaceOwner } from './types'
+import { motionMs } from '../../ui/motion-hooks'
 import { RightPanelFrame } from '../../t3/components/right-panel/RightPanelFrame'
 import { TabStrip } from '../../t3/components/right-panel/TabStrip'
 import { Launcher } from '../../t3/components/right-panel/Launcher'
@@ -39,14 +40,11 @@ export type RightPanelMode = 'inline' | 'sheet'
 
 export interface RightPanelProps {
   panelMotionMs: number
-  sheetMotionMs: number
   owner: WorkspaceOwner | null
   mode: RightPanelMode
   layout: PanelLayout
   space: PanelSpace
   span?: number
-  // 侧栏正在为右栏让位：先不挂，让完位再按 inline 打开
-  held?: boolean
   panes: WorkbenchPaneComponents
   leftSlot?: HTMLElement | null
   bottomSlot?: HTMLElement | null
@@ -74,7 +72,7 @@ export function requestNewPanelMenu(): void {
   useNewPanelRequest.getState().request()
 }
 
-export function RightPanelT3({ owner, mode, layout, space, span, held = false, panes, leftSlot, bottomSlot, panelMotionMs, sheetMotionMs, onOpenTool, onRequestActivation }: RightPanelProps): ReactElement | null {
+export function RightPanelT3({ owner, mode, layout, space, span, panes, leftSlot, bottomSlot, panelMotionMs, onOpenTool, onRequestActivation }: RightPanelProps): ReactElement | null {
   const { lang, t } = useI18n()
   const launcherHints = useMemo(() => ({
     browser: t('panel.t3.hint.browser'),
@@ -108,9 +106,6 @@ export function RightPanelT3({ owner, mode, layout, space, span, held = false, p
   const columnar = mode === 'inline' && rightCount > 0 && !!owner
   const dockedOnly = mode === 'inline' && !!owner && entry.surfaces.length > 0 && rightCount === 0
   const groupActives = groups.map((group) => group.active ?? '').join('\n')
-  // 主进程叠上来的原生视图（浏览器、远程控制）跟不上 DOM 位移：按实际显示的标签判断，面板开合时只淡不移
-  const shownIds = columnar ? rightGroups.map((group) => group.active) : [entry.active]
-  const nativeShown = entry.surfaces.some((item) => shownIds.includes(item.id) && NATIVE_KINDS.has(item.kind))
 
   useEffect(() => {
     if (!pendingNewPanel) return
@@ -328,9 +323,7 @@ export function RightPanelT3({ owner, mode, layout, space, span, held = false, p
     />
   )
 
-  // 右侧列的原生视图是否在线与右栏实际展示同一条件；等让位（held）只延迟右栏，左、下磁贴各自在线
-  const panelLive = entry.open && !held
-  const renderSurface = (surface: RightPanelSurface, shown: boolean, live = panelLive): ReactNode =>
+  const renderSurface = (surface: RightPanelSurface, shown: boolean, live = entry.open): ReactNode =>
     owner ? (
       <SurfaceView
         key={surface.id}
@@ -471,7 +464,7 @@ export function RightPanelT3({ owner, mode, layout, space, span, held = false, p
     columns
   ) : owner ? (
     <div className="rp-surfaces" key={owner.key}>
-      {mounted.map((surface) => renderSurface(surface, (mode === 'inline' || panelLive) && surface.id === entry.active))}
+      {mounted.map((surface) => renderSurface(surface, (mode === 'inline' || entry.open) && surface.id === entry.active))}
     </div>
   ) : null
 
@@ -480,8 +473,7 @@ export function RightPanelT3({ owner, mode, layout, space, span, held = false, p
       <RightPanelFrame
         inlineExitMs={panelMotionMs}
         mode={mode}
-        open={panelLive}
-        native={nativeShown}
+        open={entry.open}
         maximized={adapter.maximized}
         width={adapter.width}
         room={room}
@@ -493,7 +485,7 @@ export function RightPanelT3({ owner, mode, layout, space, span, held = false, p
         tabbar={columns ? null : tabbar}
         tabbarClassName={mode === 'inline' ? 't3-rp-frame__tabbar--desktop' : undefined}
         toggleSelector='[data-right-panel-toggle]'
-        sheet={{ onClose: adapter.onHide, transitionMs: reducedMotion || mode !== 'sheet' ? 0 : sheetMotionMs }}
+        sheet={{ onClose: adapter.onHide, transitionMs: reducedMotion || mode !== 'sheet' ? 0 : motionMs('sheet') }}
         onKeyDown={onPanelKey}
         testId="rp"
       >
@@ -515,7 +507,6 @@ export function RightPanelT3({ owner, mode, layout, space, span, held = false, p
 }
 
 const LAUNCHER_PRIMARY = ['browser', 'terminal', 'files', 'changes'] as const
-const NATIVE_KINDS: ReadonlySet<string> = new Set(['browser', 'remote'])
 const closeOthers = (id: string): void => useRightPanel.getState().closeOthers(id)
 const closeAll = (): void => useRightPanel.getState().closeAll()
 const COLUMN_KEY_STEP_PX = 16
