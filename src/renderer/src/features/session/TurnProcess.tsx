@@ -2,7 +2,7 @@ import { Fragment, memo, useCallback, useContext, useEffect, useId, useLayoutEff
 import { CompactionMarker } from './CompactionMarker'
 import { useT } from '../../i18n'
 import type { TurnSegment } from '../../../../shared/turns'
-import { Markdown } from './Markdown'
+import { TranslatedMarkdown } from './TranslatedMarkdown'
 import { ToolSteps, ToolTallyScope } from './ToolSteps'
 import { ThinkingLine } from './Thinking'
 import { Button, Collapsible, CollapsibleHeader, DiffStat, Expand, ShimmerText, TermSpinner } from '../../ui'
@@ -226,7 +226,7 @@ export function TurnProcess({ process, live, openByDefault = false, alertFailure
               <div key={item.key} className="v3-process-notes" data-testid="v3-process-notes">
                 {item.notes.map((part) => (
                   <div key={part.id} className="v3-para">
-                    <Markdown text={part.text} sourceCwd={part.sourceCwd} live={false} fresh={index === lastNotes} sessionId={sessionId} messageId={part.id} />
+                    <TranslatedMarkdown text={part.text} sourceCwd={part.sourceCwd} live={false} fresh={index === lastNotes} sessionId={sessionId} messageId={part.id} />
                   </div>
                 ))}
               </div>

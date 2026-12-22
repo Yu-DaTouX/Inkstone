@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react'
 import { useT } from '../../i18n'
 import { formatDuration } from '../../../../shared/duration'
 import { Collapsible, CollapsibleChevron, CollapsibleHeader, CollapsiblePanel, ShimmerText } from '../../ui'
@@ -8,6 +8,7 @@ import { useSessionText } from './text'
 import { showsThinkingInline } from './transcript-view-model'
 import { useToolExpansion, useTranscriptViewScope } from './use-tool-run'
 import { TranslateButton, useThinkingTranslation } from './thinking-translate'
+import { AutoTranslateScope } from './session-translate'
 import { livePeekText, peekText } from './thinking-peek'
 
 export function ThinkingAside({ text, ms, live, stacked = false }: { text: string; ms?: number; live?: boolean; stacked?: boolean }): JSX.Element | null {
@@ -15,7 +16,7 @@ export function ThinkingAside({ text, ms, live, stacked = false }: { text: strin
   const tt = useSessionText()
   const followRef = useRef(true)
   const bodyRef = useRef<HTMLDivElement>(null)
-  const translation = useThinkingTranslation(text)
+  const translation = useThinkingTranslation(text, useContext(AutoTranslateScope) && !live)
 
   useLayoutEffect(() => {
     const el = bodyRef.current
@@ -79,7 +80,7 @@ export function ThinkingLine({ text, ms, live, startedAt, defaultOpen = false, s
   const rootRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const elapsed = useLiveElapsed(!!live, startedAt)
-  const translation = useThinkingTranslation(text)
+  const translation = useThinkingTranslation(text, useContext(AutoTranslateScope) && !live)
 
   useEffect(() => {
     if (!touchedRef.current) setOpen(defaultOpen && !liveRef.current)

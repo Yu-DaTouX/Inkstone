@@ -4,7 +4,8 @@ import { useShallow } from 'zustand/react/shallow'
 import { currentLang, useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
 import { useSessionText } from './text'
-import { Markdown } from './Markdown'
+import { TranslatedMarkdown } from './TranslatedMarkdown'
+import { AutoTranslateScope, useSessionTranslate } from './session-translate'
 import { useAppearDelay } from './reply-appear'
 import { TurnArtifacts } from './MessageParts'
 import { SuggestedTaskCards } from './SuggestedTaskCard'
@@ -63,11 +64,12 @@ const NO_RUN_MESSAGES: UIMessage[] = []
 const REPLY_APPEAR_MS = 160
 
 export const TurnView = memo(function TurnView({ turn, streaming, readOnly = false, sessionId = null, rewindOwner = null, branchPager, subagentScope, tail, answer, outcome = null, toolTarget = null }: { turn: Turn; toolTarget?: ToolLocateTarget | null; streaming?: boolean; readOnly?: boolean; sessionId?: string | null; rewindOwner?: string | null; branchPager?: BranchPagerBinding; subagentScope?: TurnSubagentScope; tail?: boolean; answer?: string | null; outcome?: DecisionOutcome | null }): JSX.Element | null {
+  const translate = useSessionTranslate((s) => !!sessionId && !!s.sessions[sessionId])
   if (turn.kind === 'user') return <UserTurnView turn={turn} readOnly={readOnly || turn.msg.id.startsWith('submitting-')} rewindOwner={rewindOwner} branchPager={branchPager} />
   if (turn.kind === 'host') return <HostTurnView turn={turn} />
   if (turn.kind === 'bash') return <BashTurnView turn={turn} />
-  if (turn.kind === 'note') return <NoteTurnView turn={turn} sessionId={sessionId} />
-  return <ToolLocateScope.Provider value={toolTarget}><AssistantTurnView turn={turn} streaming={streaming} readOnly={readOnly} sessionId={sessionId} rewindOwner={rewindOwner} subagentScope={subagentScope} tail={tail} answer={answer} outcome={outcome} /></ToolLocateScope.Provider>
+  if (turn.kind === 'note') return <AutoTranslateScope.Provider value={translate}><NoteTurnView turn={turn} sessionId={sessionId} /></AutoTranslateScope.Provider>
+  return <AutoTranslateScope.Provider value={translate}><ToolLocateScope.Provider value={toolTarget}><AssistantTurnView turn={turn} streaming={streaming} readOnly={readOnly} sessionId={sessionId} rewindOwner={rewindOwner} subagentScope={subagentScope} tail={tail} answer={answer} outcome={outcome} /></ToolLocateScope.Provider></AutoTranslateScope.Provider>
 })
 
 // 消息上的图标按钮：悬停稍久才出提示，放在按钮下方，免得扫读消息时被挡住
@@ -244,7 +246,7 @@ function NoteTurnView({ turn, sessionId }: { turn: NoteTurn; sessionId: string |
   )
   const body = (
     <div className="v3-note-body">
-      {msg.text ? <div className="v3-para"><Markdown text={msg.text} sessionId={sessionId} messageId={msg.id} /></div> : null}
+      {msg.text ? <div className="v3-para"><TranslatedMarkdown text={msg.text} sessionId={sessionId} messageId={msg.id} /></div> : null}
       {msg.images?.length ? (
         <div className="v3-note-images">
           {msg.images.map((im, i) =>
@@ -375,7 +377,7 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
               {split.leadReplies.filter((segment) => replyReady(segment.id)).map((segment) => (
                 <div key={segment.id} className="v3-seg" data-testid="v3-seg">
                   <div className="v3-para" data-citation-reply>
-                    <Markdown text={segment.response?.text ?? ''} sourceCwd={segment.response?.sourceCwd} sessionId={sessionId} messageId={segment.response?.id ?? segment.id} />
+                    <TranslatedMarkdown text={segment.response?.text ?? ''} sourceCwd={segment.response?.sourceCwd} sessionId={sessionId} messageId={segment.response?.id ?? segment.id} />
                   </div>
                 </div>
               ))}
@@ -401,7 +403,7 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
               {split.earlierReplies.filter((segment) => replyReady(segment.id)).map((segment) => (
                 <div key={segment.id} className="v3-seg" data-testid="v3-seg">
                   <div className="v3-para" data-citation-reply>
-                    <Markdown text={segment.response?.text ?? ''} sourceCwd={segment.response?.sourceCwd} sessionId={sessionId} messageId={segment.response?.id ?? segment.id} />
+                    <TranslatedMarkdown text={segment.response?.text ?? ''} sourceCwd={segment.response?.sourceCwd} sessionId={sessionId} messageId={segment.response?.id ?? segment.id} />
                   </div>
                 </div>
               ))}
@@ -409,7 +411,7 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
                 <div className="v3-seg" data-testid="v3-seg">
                   {decision?.body !== '' ? (
                     <div className="v3-para" data-citation-reply>
-                      <Markdown text={decision ? decision.body : split.reply.response?.text ?? ''} sourceCwd={split.reply.response?.sourceCwd} live={liveText(split.reply.response?.id)} sessionId={sessionId} messageId={split.reply.response?.id ?? split.reply.id} />
+                      <TranslatedMarkdown text={decision ? decision.body : split.reply.response?.text ?? ''} sourceCwd={split.reply.response?.sourceCwd} live={liveText(split.reply.response?.id)} sessionId={sessionId} messageId={split.reply.response?.id ?? split.reply.id} />
                     </div>
                   ) : null}
                 </div>
@@ -423,7 +425,7 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
                       <div className="v3-commentary">
                         {seg.commentary.map((part, i) => (
                           <div key={part.id} className="v3-para dim">
-                            <Markdown text={part.text} sourceCwd={part.sourceCwd} live={!!streaming && last && !seg.response && i === seg.commentary.length - 1} sessionId={sessionId} messageId={part.id} />
+                            <TranslatedMarkdown text={part.text} sourceCwd={part.sourceCwd} live={!!streaming && last && !seg.response && i === seg.commentary.length - 1} sessionId={sessionId} messageId={part.id} />
                           </div>
                         ))}
                       </div>
@@ -431,7 +433,7 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
                     <ToolSteps tools={seg.tools} approvalIds={approvalIds} glowId={glowId} />
                     {seg.response && replyReady(seg.id) ? (
                       <div className="v3-para" data-citation-reply>
-                        <Markdown text={seg.response.text} sourceCwd={seg.response.sourceCwd} live={liveText(seg.response.id)} sessionId={sessionId} messageId={seg.response.id} />
+                        <TranslatedMarkdown text={seg.response.text} sourceCwd={seg.response.sourceCwd} live={liveText(seg.response.id)} sessionId={sessionId} messageId={seg.response.id} />
                       </div>
                     ) : null}
                   </div>
@@ -444,7 +446,7 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
                 <div className="v3-commentary">
                   {commentary.map((part, i) => (
                     <div key={part.id} className="v3-para dim">
-                      <Markdown text={part.text} sourceCwd={part.sourceCwd} live={!!streaming && i === commentary.length - 1} sessionId={sessionId} messageId={part.id} />
+                      <TranslatedMarkdown text={part.text} sourceCwd={part.sourceCwd} live={!!streaming && i === commentary.length - 1} sessionId={sessionId} messageId={part.id} />
                     </div>
                   ))}
                 </div>
@@ -452,11 +454,11 @@ function AssistantTurnView({ turn: rawTurn, streaming, readOnly, sessionId, rewi
               {turn.segments.length
                 ? turn.segments.map((segment) => segment.response ? (
                     <div key={segment.id} className="v3-para" data-citation-reply>
-                      <Markdown text={segment.response.text} sourceCwd={segment.response.sourceCwd} live={liveText(segment.response.id)} sessionId={sessionId} messageId={segment.response.id} />
+                      <TranslatedMarkdown text={segment.response.text} sourceCwd={segment.response.sourceCwd} live={liveText(segment.response.id)} sessionId={sessionId} messageId={segment.response.id} />
                     </div>
                   ) : null)
                 : turn.response && !turn.response.hasTools
-                  ? <div className="v3-para" data-citation-reply><Markdown text={turn.response.text} sourceCwd={turn.response.sourceCwd} live={!!streaming} sessionId={sessionId} messageId={turn.response.id} /></div>
+                  ? <div className="v3-para" data-citation-reply><TranslatedMarkdown text={turn.response.text} sourceCwd={turn.response.sourceCwd} live={!!streaming} sessionId={sessionId} messageId={turn.response.id} /></div>
                   : null}
               <ToolSteps tools={turn.tools} approvalIds={approvalIds} glowId={glowId} />
             </>

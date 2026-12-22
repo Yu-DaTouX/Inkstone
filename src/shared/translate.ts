@@ -88,6 +88,20 @@ export function restoreSpans(translated: string, spans: readonly string[]): stri
   return /<x\d+\/>/.test(result) ? null : result
 }
 
+export function needsTranslation(text: string, target: Exclude<TranslateTarget, 'auto'>): boolean {
+  const prose = splitForTranslation(text).filter((piece) => piece.translate).map((piece) => piece.text.replace(PROTECTED, ' ')).join(' ')
+  const count = (pattern: RegExp): number => prose.match(pattern)?.length ?? 0
+  const words = count(/[A-Za-z\u00c0-\u024f\u0400-\u04ff]{2,}/g)
+  const han = count(/\p{Script=Han}/gu)
+  const kana = count(/[\p{Script=Hiragana}\p{Script=Katakana}]/gu)
+  const hangul = count(/\p{Script=Hangul}/gu)
+  if (words + han + kana + hangul === 0) return false
+  if (target === 'en') return han + kana + hangul > words * 0.1 || count(/[\u0400-\u04ff]/g) > 0
+  if (target === 'ja') return kana === 0 || words > han + kana
+  if (target === 'ko') return hangul <= Math.max(words, han, kana)
+  return kana > han * 0.2 || hangul > han || words > han
+}
+
 export function chunkProse(text: string, limit = 1800): string[] {
   const parts = text.split(/(\n{2,})/)
   const out: string[] = []

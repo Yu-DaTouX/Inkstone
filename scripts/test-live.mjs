@@ -150,6 +150,7 @@ const CASES = {
   conn: { probe: 'scripts/probe/conn.js', delay: 9000, cost: 1 },
   sessionlayout: { probe: 'scripts/probe/sessionlayout.js', delay: 9000, cost: 0 },
   'rail-speed': { probe: 'scripts/probe/rail-speed.js', delay: 9000, cost: 0 },
+  'session-translate': { probe: 'scripts/probe/session-translate.js', delay: 9000, cost: 0 },
   sidebararchive: { probe: 'scripts/probe/sidebar-archive.js', delay: 9000, cost: 0 },
   tray: { probe: 'scripts/probe/tray.js', delay: 9000, cost: 0, visible: true, env: { YAN_EXIT_CHOICE: 'cancel' } },
   exitsave: { probe: 'scripts/probe/exit-save.js', delay: 9000, cost: 0, afterExit: 'exitSnapshot', env: { YAN_EXIT_CHOICE: 'save' } },
@@ -2632,6 +2633,12 @@ async function main() {
       JSON.stringify({ cwd: root, lang: 'zh-CN' }, null, 2),
       'utf8'
     )
+    if (names.includes('session-translate')) {
+      // Seeded translations keep the case offline.
+      const fixture = JSON.parse(readFileSync(join(root, 'scripts/probe/session-translate.json'), 'utf8'))
+      writeFileSync(join(data, 'translation-cache.json'), JSON.stringify(Object.fromEntries(Object.entries(fixture).map(([text, translated]) =>
+        [createHash('sha256').update(`bing\n\nzh-Hans\n${text}`).digest('hex'), translated]))), 'utf8')
+    }
 
     env = {
       ...env,

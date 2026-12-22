@@ -157,6 +157,7 @@ export const GitPullRequestClosedIcon = icon('git-pull-request', 'GitPullRequest
 export const GitPullRequestCreate = icon('git-pull-request', 'GitPullRequestCreate')
 export const GitPullRequestDraftIcon = icon('git-pull-request', 'GitPullRequestDraftIcon')
 export const Globe = icon('globe', 'Globe')
+export const Languages = icon('translate', 'Languages')
 export const Globe2 = icon('globe-simple', 'Globe2')
 export const GripVertical = icon('grip', 'GripVertical')
 export const Hand = icon('hand', 'Hand')

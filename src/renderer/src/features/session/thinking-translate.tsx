@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
-import { resolveTranslateTarget } from '../../../../shared/translate'
+import { needsTranslation, resolveTranslateTarget } from '../../../../shared/translate'
 import { useStore } from '../../state/store'
 import { Button, Spinner } from '../../ui'
+import { queueTranslation } from './session-translate'
 import { useSessionText } from './text'
 
 type Phase = 'idle' | 'loading' | 'done' | 'failed'
 
 const finished = new Map<string, string>()
-const FINISHED_MAX = 200
+const FINISHED_MAX = 1000
+const AUTO_SETTLE_MS = 400
 
 export interface ThinkingTranslation {
   phase: Phase
@@ -18,7 +20,9 @@ export interface ThinkingTranslation {
   toggle: () => void
 }
 
-export function useThinkingTranslation(text: string): ThinkingTranslation {
+export function useThinkingTranslation(text: string, auto = false): ThinkingTranslation {
+  const service = useStore((s) => s.settings?.translateService ?? 'bing')
+  const target = useStore((s) => resolveTranslateTarget(s.settings?.translateTarget, s.settings?.lang ?? 'zh-CN'))
   const settingsKey = useStore((s) => JSON.stringify([
     s.settings?.translateService ?? 'bing',
     resolveTranslateTarget(s.settings?.translateTarget, s.settings?.lang ?? 'zh-CN'),
@@ -47,8 +51,9 @@ export function useThinkingTranslation(text: string): ThinkingTranslation {
     }
     const asked = current.current
     setState({ ...initial, phase: 'loading' })
-    void window.yan.translateText(text).then((result) => {
-      if (current.current !== asked) return
+    const answer = auto ? queueTranslation(text, service, () => current.current === asked) : window.yan.translateText(text)
+    void answer.then((result) => {
+      if (current.current !== asked || !result) return
       if (result.ok) {
         finished.delete(key)
         finished.set(key, result.text)
@@ -62,6 +67,27 @@ export function useThinkingTranslation(text: string): ThinkingTranslation {
       setState({ ...initial, error: reason instanceof Error ? reason.message : String(reason), phase: 'failed' })
     })
   }
+
+  const wantsAuto = auto && needsTranslation(text, target)
+  useEffect(() => {
+    if (!wantsAuto) return undefined
+    if (finished.has(key)) {
+      request()
+      return undefined
+    }
+    // Progress text can still be growing; wait until it stops changing.
+    const timer = setTimeout(request, AUTO_SETTLE_MS)
+    return () => clearTimeout(timer)
+  }, [wantsAuto, key])
+
+  const wasAuto = useRef(auto)
+  useEffect(() => {
+    if (wasAuto.current && !auto) {
+      current.current = { key: current.current.key }
+      setState(initial)
+    }
+    wasAuto.current = auto
+  }, [auto])
 
   const toggle = (): void => {
     if (phase === 'done') setState((value) => ({ ...value, showing: !value.showing }))

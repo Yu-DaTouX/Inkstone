@@ -14,7 +14,7 @@ const { ok, count: checks } = createCountingAssertions()
 try {
   const outfile = join(dir, 'hook.mjs')
   await build({
-    stdin: { contents: "export { useThinkingTranslation } from './src/renderer/src/features/session/thinking-translate'; export { useStore } from './src/renderer/src/state/store'", resolveDir: process.cwd(), loader: 'ts' },
+    stdin: { contents: "export { useThinkingTranslation } from './src/renderer/src/features/session/thinking-translate'; export { useSessionTranslate } from './src/renderer/src/features/session/session-translate'; export { useStore } from './src/renderer/src/state/store'", resolveDir: process.cwd(), loader: 'ts' },
     outfile, bundle: true, format: 'esm', platform: 'node', packages: 'external', logLevel: 'silent',
     plugins: [{ name: 'translation-deps', setup(b) {
       b.onResolve({ filter: /state\/store$/ }, () => ({ path: 'store', namespace: 'stub' }))
@@ -24,7 +24,7 @@ try {
         : 'export const Button = () => null; export const Spinner = () => null; export const useSessionText = () => () => ""' }))
     } }]
   })
-  const { useThinkingTranslation, useStore } = await import(pathToFileURL(outfile).href)
+  const { useThinkingTranslation, useSessionTranslate, useStore } = await import(pathToFileURL(outfile).href)
   const { window } = parseHTML('<html><body><div id="root"></div></body></html>')
   globalThis.window = window
   globalThis.document = window.document
@@ -33,7 +33,8 @@ try {
   window.yan = { translateText: (text) => new Promise((resolve, reject) => requests.push({ text, resolve, reject })) }
   let state
   let text = 'Same reasoning text'
-  function Probe() { state = useThinkingTranslation(text); return null }
+  let auto = false
+  function Probe() { state = useThinkingTranslation(text, auto); return null }
   root = createRoot(document.getElementById('root'))
   const render = () => root.render(React.createElement(React.StrictMode, null, React.createElement(Probe)))
   const patch = async (settings) => act(async () => useStore.setState({ settings: { ...useStore.getState().settings, ...settings } }))
@@ -125,6 +126,37 @@ try {
   root = createRoot(document.getElementById('root'))
   await act(async () => render())
   ok(state.phase === 'idle' && state.translated === null, 'unmounted responses do not pollute the shared cache')
+
+  const settle = () => act(async () => new Promise((done) => setTimeout(done, 450)))
+  const mark = requests.length
+  auto = true
+  text = 'Growing progress'
+  await act(async () => render())
+  text = 'Growing progress text is complete.'
+  await act(async () => render())
+  await settle()
+  ok(requests.length === mark + 1 && requests.at(-1).text === text, 'auto mode waits until streamed text stops changing')
+  ok(useSessionTranslate.getState().pending === 1, 'auto mode reports pending work')
+  await resolveRequest(requests.at(-1), '进度已完成。')
+  ok(state.showing && state.translated === '进度已完成。' && useSessionTranslate.getState().pending === 0, 'auto mode shows the translation')
+  await act(async () => state.toggle())
+  await settle()
+  ok(!state.showing, 'a manual switch back to the original is kept')
+  auto = false
+  await act(async () => render())
+  auto = true
+  await act(async () => render())
+  ok(state.showing && requests.length === mark + 1, 'turning auto mode on again uses the cache')
+  auto = false
+  await act(async () => render())
+  ok(!state.showing, 'turning auto mode off restores the original')
+  auto = true
+  text = '这段已经是中文。'
+  await act(async () => render())
+  await settle()
+  ok(requests.length === mark + 1 && !state.showing, 'text already in the target language is skipped')
+  useSessionTranslate.getState().toggle('s1')
+  ok(useSessionTranslate.getState().sessions.s1 && !useSessionTranslate.getState().sessions.s2, 'the switch is per session')
   console.log(`translate-renderer: ${checks()} checks passed (React hooks, no network, no model)`)
 } finally {
   if (root) await act(async () => root.unmount())
