@@ -27,7 +27,7 @@ export function takesOutsideTab(event: Pick<KeyboardEvent, 'key' | 'shiftKey' | 
   return !target?.closest(OWNS_TAB)
 }
 
-export type SuggestionKeyAction = 'fill' | 'send' | 'dismiss' | null
+export type SuggestionKeyAction = 'fill' | 'dismiss' | null
 
 export function suggestionKeyAction(event: ComposerKeyEvent, sendKey: string): SuggestionKeyAction {
   if (event.defaultPrevented || isComposingKey(event)) return null
@@ -35,8 +35,7 @@ export function suggestionKeyAction(event: ComposerKeyEvent, sendKey: string): S
   if (plain && (event.key === 'Tab' || event.key === 'ArrowRight')) return 'fill'
   if (plain && event.key === 'Escape') return 'dismiss'
   if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
-    const wantsSend = event.ctrlKey || event.metaKey ? true : sendKey !== 'ctrlEnter'
-    return wantsSend ? 'send' : null
+    return event.ctrlKey || event.metaKey || sendKey !== 'ctrlEnter' ? 'fill' : null
   }
   return null
 }

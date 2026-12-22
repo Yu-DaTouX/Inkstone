@@ -254,6 +254,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
           })
         },
         blur() {
+          if (composingRef.current) propsRef.current.onCompositionChange?.(false)
           composingRef.current = false
         }
       },
@@ -403,7 +404,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       aria-expanded={props.expanded}
       aria-activedescendant={props.activeOptionId}
       data-testid={props['data-testid']}
-      data-placeholder={props.placeholder}
+      data-placeholder={props.suggestion ? undefined : props.placeholder}
       data-placeholder-visible={props.value === '' || props.value === '!' ? 'true' : 'false'}
       data-suggestion={props.suggestion ? 'true' : undefined}
       data-empty="true"

@@ -565,10 +565,10 @@
     position: absolute;
     inset-inline: 0;
     top: 0;
-    color: transparent;
+    color: var(--fg3);
     font-family: var(--font-ui);
     font-size: var(--t-prose);
-    line-height: var(--t-prose-lh);
+    line-height: 1.625;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     pointer-events: none;

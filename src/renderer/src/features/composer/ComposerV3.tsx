@@ -1,5 +1,4 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react'
-import { flushSync } from 'react-dom'
 import { useI18n, useT } from '../../i18n'
 import { pendingSendsForView, useStore } from '../../state/store'
 import { ComposerFrame } from '../../t3/components/chat/ComposerFrame'
@@ -462,7 +461,7 @@ export function ComposerV3(): JSX.Element {
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [])
-  const placeholder = escArmed && roundRunning ? t('composer.phEscArmed') : suggestion ?? (mode === 'bash' ? t('composer.phBash') : answering !== null ? t('composer.phAnswerPlain') : roundRunning || submitAdapter.isSendBusy ? t('composer.phRunning') : t(composerPlaceholderKey({ bash: false, session: !!sessionId, firstRun: false })))
+  const placeholder = escArmed && roundRunning ? t('composer.phEscArmed') : (mode === 'bash' ? t('composer.phBash') : answering !== null ? t('composer.phAnswerPlain') : roundRunning || submitAdapter.isSendBusy ? t('composer.phRunning') : t(composerPlaceholderKey({ bash: false, session: !!sessionId, firstRun: false })))
   const slashMode =
     completion.slashQuery !== null &&
     (completion.slashMatches.length > 0 || (completion.atQuery === null && completion.slashStatus !== 'idle'))
@@ -579,11 +578,7 @@ export function ComposerV3(): JSX.Element {
     if (suggestion && suggestionAction) {
       event.preventDefault()
       if (suggestionAction === 'dismiss') setDismissedSuggestion(suggestion)
-      else if (suggestionAction === 'fill') setValue(suggestion)
-      else {
-        flushSync(() => setValue(suggestion))
-        void submitMessage('steer')
-      }
+      else setValue(suggestion)
       return
     }
     const completionHandled = completion.handleKey(event)
@@ -704,7 +699,7 @@ export function ComposerV3(): JSX.Element {
           onPaste={onPaste}
           onCompositionChange={setComposing}
         />
-        {suggestion && value === '' ? (
+        {suggestion ? (
           <div className="composer-suggestion" aria-hidden="true" data-testid="composer-suggestion">
             {suggestion}
             <span className="composer-suggestion__keys">
