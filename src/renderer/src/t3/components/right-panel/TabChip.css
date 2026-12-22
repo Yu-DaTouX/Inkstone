@@ -4,19 +4,26 @@
     display: flex;
     align-items: center;
     gap: var(--s-2);
+    --t3-tab-max: calc(var(--t-footnote) * 12);
     flex-shrink: 0;
-    max-width: calc(var(--t-footnote) * 12);
+    max-width: var(--t3-tab-max);
     height: calc(var(--size-btn-sm) + var(--s-4));
     padding: 0 var(--s-8) 0 var(--s-2);
     border-radius: var(--r-ctl);
     font: var(--t-footnote) / var(--t-footnote-lh) var(--font-ui);
     cursor: pointer;
   }
+  /* 右栏最大化或拉得很宽时标签条有余宽，常见长文件名不必按 12em 截断 */
+  @container t3-tab-strip (min-width: 600px) {
+    .t3-tab-chip {
+      --t3-tab-max: calc(var(--t-footnote) * 20);
+    }
+  }
   .t3-tab-chip:has([role="tab"]:focus-visible) {
     box-shadow: var(--ring-selected);
   }
   .t3-tab-chip--active {
-    max-width: min(calc(var(--t-footnote) * 12), var(--t3-tab-room, 100vw));
+    max-width: min(var(--t3-tab-max), var(--t3-tab-room, 100vw));
     background: var(--sel);
     color: var(--fg);
   }
@@ -122,6 +129,6 @@
     display: none;
   }
   .t3-tab-strip[data-compact] .t3-tab-chip--active {
-    max-width: min(calc(var(--t-footnote) * 12), var(--t3-tab-room, 100vw));
+    max-width: min(var(--t3-tab-max), var(--t3-tab-room, 100vw));
   }
 }

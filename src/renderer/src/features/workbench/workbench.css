@@ -1187,8 +1187,8 @@
       overflow: hidden;
       opacity: 0;
       transition:
-        max-width var(--dur-fast) var(--ease-linear),
-        margin-inline-start var(--dur-fast) var(--ease-linear),
+        max-width var(--dur-1) var(--ease-linear),
+        margin-inline-start var(--dur-1) var(--ease-linear),
         opacity var(--dur-1) var(--ease-linear);
     }
 

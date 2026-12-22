@@ -167,14 +167,15 @@ export function BrowserPane({ owner, visible = true }: BrowserPaneProps): ReactE
       <span className="v3-browser__import-label">{importLabel}</span>
     </>
   )
+  // 作菜单触发器时图标和文字也要放在这个元素上：base-ui 合并 render 元素时它自己的 children 会盖掉 MenuTrigger 的 children
   const importTriggerButton = (onClick?: () => void): ReactElement => (
     <CossButton variant="ghost" size="2xs" className="v3-browser__import" aria-label={importLabel} title={importLabel} data-testid="browser-pane-import" loading={importBusy} onClick={onClick}>
-      {onClick ? importInner : undefined}
+      {importInner}
     </CossButton>
   )
   const importMenu = !importId && firefoxProfiles.length > 0 ? (
     <Menu>
-      <MenuTrigger render={importTriggerButton()}>{importInner}</MenuTrigger>
+      <MenuTrigger render={importTriggerButton()} />
       <MenuPopup align="end" aria-label={text.importMenuLabel} testId="browser-pane-import-menu">
         <MenuItem id="chrome" label={text.importFromChrome} data-testid="browser-import-chrome" onClick={() => void importLogin()}>
           {text.importFromChrome}
