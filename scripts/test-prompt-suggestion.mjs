@@ -1,6 +1,6 @@
 import './lib/test-isolate.mjs'
 import { createCountingAssertions } from './lib/test-report.mjs'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -23,6 +23,7 @@ import {
   suggestionInstruction,
   visibleTurns
 } from '../resources/pi-extensions/prompt-suggestion.js'
+import { habitPhrase, loadUserPhrases, projectFamily } from '../resources/pi-extensions/user-phrases.js'
 
 const { ok, count: checks } = createCountingAssertions()
 const settle = () => new Promise((done) => setTimeout(done, 0))
@@ -349,6 +350,54 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
   ok((await claudeRun({ usage: { ...warm, input: 10_001 } })).calls.length === 0, '上次请求有大量输入没走缓存时不预测')
   ok((await claudeRun({ usage: warm, at: 5 * 60_000 })).calls.length === 0 && (await claudeRun({ usage: { ...warm, cacheWrite1h: 20_000 }, at: 5 * 60_000 })).calls.length === 1, '距上次请求超过缓存有效期不预测；一小时缓存按一小时算')
   ok(cacheIsCold({ cacheWrite1h: 1 }, 0, 60 * 60_000) && !cacheIsCold(undefined, 0, 1000), '一小时缓存也会过期；没有用量时只看时间')
+}
+
+{
+  const root = await mkdtemp(resolve('node_modules/.prompt-suggestion-phrases-'))
+  try {
+    const line = (role, text, extra = {}) => JSON.stringify({ type: 'message', id: 'i', parentId: null, timestamp: '2026-12-01T00:00:00.000Z', message: { role, content: [{ type: 'text', text }], ...extra } })
+    const done = line('assistant', '做完了', { stopReason: 'stop' })
+    const session = async (dir, name, lines) => { await mkdir(join(root, dir), { recursive: true }); await writeFile(join(root, dir, name), [JSON.stringify({ type: 'session', id: name }), ...lines].join('\n')) }
+    const said = (...texts) => texts.flatMap((text) => [done, line('user', text)])
+    await session('--E--app--', 'a.jsonl', [line('user', '开场白'), ...said('提交吧', '提交吧。', '验证码：123456', '/compact', '看 https://x.y', '<subagent-notification>', '这是一条很长很长很长很长很长很长很长很长的需求说明')])
+    await session('--E--app-worktrees-Inkstone-1--', 'b.jsonl', [...said('提交吧', '合入主线吧'), line('assistant', '先看看', { stopReason: 'toolUse' }), line('user', '插一句')])
+    await session('--E--app--', 'current.jsonl', said('当前会话说的'))
+    await session('--E--other--', 'c.jsonl', said('推上去吧', '别的项目的私事'))
+    await session('--E--third--', 'd.jsonl', said('推上去吧'))
+    const current = join(root, '--E--app--', 'current.jsonl')
+    const phrases = await loadUserPhrases(current, isCredentialLike)
+    ok(phrases[0].phrase === '提交吧' && phrases[0].count === 3 && phrases.some((item) => item.phrase === '合入主线吧'), '同项目和它的工作树一起统计，句尾标点不同算同一句，最常用的排前面')
+    ok(phrases.length === 3 && phrases[2].phrase === '推上去吧', '开场、插话、长消息、命令、网址、宿主消息、凭据和当前会话都不收；不够时只补两个以上项目都说过的')
+    ok((await loadUserPhrases(undefined)).length === 0 && (await loadUserPhrases(join(root, 'none', 'x', 'y.jsonl'))).length === 0, '没有会话文件或目录不存在时为空')
+    ok(projectFamily('--E--app-worktrees-Inkstone-1--') === projectFamily('--E--app--') && projectFamily('--E--app2--') !== projectFamily('--E--app--') && habitPhrase('多行\n内容') === '', '工作树归到原项目，名字相近的项目不混')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+
+  const run = async ({ model, habitsEnabled, sessionId = () => 'p1', rounds = 1 }) => {
+    const calls = []
+    let loads = 0
+    const suggestion = createPromptSuggestion({ enabled: () => true, localEnabled: () => false, habitsEnabled, loadPhrases: async () => { loads += 1; return [{ phrase: '提交吧', count: 7 }, { phrase: '修了吧', count: 1 }] } })
+    const answer = { stopReason: 'stop', content: [{ type: 'text', text: 'NONE' }] }
+    const ctx = {
+      model, ui: { setStatus: () => {} },
+      modelRegistry: { find: () => ({ provider: 'openai-codex', id: 'gpt-6-luna', api: 'openai-codex-responses' }), complete: async (_m, _c, options) => { calls.push(JSON.stringify(options.onPayload())); return answer }, streamSimple: (_m, context) => { calls.push(context.systemPrompt); return { result: async () => answer } } },
+      sessionManager: { getSessionId: sessionId, getSessionFile: () => 'x', getBranch: () => [{ type: 'message', message: { role: 'user', content: '改一下' } }] }
+    }
+    for (let i = 0; i < rounds; i += 1) {
+      suggestion.onRequest({ payload: { messages: [{ role: 'user', content: 'hi' }] } }, ctx)
+      await suggestion.onAgentEnd({ messages: [reply('改好了')] }, ctx)
+    }
+    return { calls, loads }
+  }
+  const claude = { provider: 'anthropic', id: 'claude-opus-5-6', api: 'anthropic-messages' }
+  const gpt = { provider: 'openai-codex', id: 'gpt-6', api: 'openai-codex-responses' }
+  const same = await run({ model: claude, habitsEnabled: () => true, rounds: 2 })
+  ok(same.calls.length === 2 && same.loads === 1 && same.calls[0].includes('- 提交吧 ×7') && same.calls[0].includes('- 修了吧') && !same.calls[0].includes('修了吧 ×'), '常用短句随指令附在末尾，每个会话只读一次')
+  const separate = await run({ model: gpt, habitsEnabled: () => true, rounds: 2 })
+  ok(separate.calls[0].startsWith(SEPARATE_SYSTEM_PROMPT) && separate.calls[0].includes('- 提交吧 ×7') && separate.calls[0] === separate.calls[1], '独立请求放在系统提示末尾，各轮不变')
+  const off = await run({ model: gpt, habitsEnabled: () => false })
+  ok(off.loads === 0 && off.calls[0] === SEPARATE_SYSTEM_PROMPT, '记忆关掉的会话不读也不带历史短句')
 }
 
 {

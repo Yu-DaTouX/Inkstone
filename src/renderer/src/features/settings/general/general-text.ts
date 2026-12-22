@@ -48,7 +48,7 @@ const [ZH, EN] = defineLabels({
   sessionCheckpoints: ['发送前存检查点', 'Save checkpoints before sending'],
   sessionCheckpointsDesc: ['关闭后无法回退。', 'Off disables rewind.'],
   sessionPromptSuggestions: ['预测下一句', 'Suggest next message'],
-  sessionPromptSuggestionsDesc: ['回复后用灰字猜你下一句，略多花额度。', 'Suggests your next message in grey; costs a little extra.'],
+  sessionPromptSuggestionsDesc: ['回复后用灰字猜你下一句，略多花额度。开着记忆时会参考你常说的短句。', 'Suggests your next message in grey; costs a little extra. With memory on, it also uses short messages you often send.'],
   sessionPromptSuggestionsLocal: ['本地模型也预测', 'Local models too'],
   sessionPromptSuggestionsLocalDesc: ['会占用本机显卡。', 'Uses your GPU.'],
   sessionResponseDetail: ['回复详细程度', 'Response detail'],

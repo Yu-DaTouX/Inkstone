@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { appendInstruction } from './payload-instruction.js'
+import { loadUserPhrases } from './user-phrases.js'
 import { hostMessageKind, isHostAutomatedMessage } from './host-message.js'
 
 export const SUGGESTION_STATUS_KEY = 'inkstone_prompt_suggestion'
@@ -58,13 +59,23 @@ export function cacheIsCold(usage, requestedAt, now = Date.now()) {
   return now - requestedAt >= ((usage?.cacheWrite1h ?? 0) > 0 ? LONG_CACHE_TTL_MS : CACHE_TTL_MS)
 }
 
-export function suggestionInstruction(reply) {
+/** 用户在别的会话里收尾时常说的话，只当语气和习惯的参考 */
+export function habitSection(phrases) {
+  if (!phrases?.length) return ''
+  return [
+    'Short messages this user has sent in earlier conversations right after a reply, most used first (×N is how often). Use them only for their wording and for how much they ask for at once: if they usually ask for one step at a time, do not merge steps. They say nothing about what is pending now, so never pick one unless this conversation supports it.',
+    ...phrases.map(({ phrase, count }) => `- ${phrase}${count > 1 ? ` ×${count}` : ''}`)
+  ].join('\n')
+}
+
+export function suggestionInstruction(reply, phrases) {
   const text = reply.length > REPLY_MAX_CHARS ? reply.slice(-REPLY_MAX_CHARS) : reply
   return [
     `${SUGGESTION_MARKER} This request comes from Inkstone, not from the user. The assistant has just finished its turn with this reply:`,
     `<assistant-reply>\n${text}\n</assistant-reply>`,
-    PREDICT_RULES
-  ].join('\n\n')
+    PREDICT_RULES,
+    habitSection(phrases)
+  ].filter(Boolean).join('\n\n')
 }
 
 const CREDENTIAL_LIKE = [
@@ -249,7 +260,7 @@ function isLocalModel(model) {
   }
 }
 
-export function createPromptSuggestion({ enabled = suggestionsEnabled, localEnabled = localSuggestionsEnabled } = {}) {
+export function createPromptSuggestion({ enabled = suggestionsEnabled, localEnabled = localSuggestionsEnabled, habitsEnabled = () => false, loadPhrases = loadUserPhrases } = {}) {
   let lastRequest = null
   let controller = null
   let shown = null
@@ -257,6 +268,21 @@ export function createPromptSuggestion({ enabled = suggestionsEnabled, localEnab
   let failureSkips = 0
   let lowerReasoningWorks = true
   let evidenceFrom = { sessionId: null, start: 0 }
+  let habits = { sessionId: null, phrases: null }
+
+  // 每个会话只读一次：独立请求把它放在系统提示里，中途变了会丢缓存
+  const phrasesFor = (ctx, sessionId) => {
+    if (!habitsEnabled()) return Promise.resolve([])
+    if (habits.sessionId !== sessionId || !habits.phrases) {
+      let file
+      try {
+        file = ctx?.sessionManager?.getSessionFile?.()
+      } catch {
+      }
+      habits = { sessionId, phrases: Promise.resolve(loadPhrases(file, isCredentialLike)).catch(() => []) }
+    }
+    return habits.phrases
+  }
 
   const setStatus = (ui, text) => {
     try {
@@ -282,13 +308,13 @@ export function createPromptSuggestion({ enabled = suggestionsEnabled, localEnab
     shown = null
   }
 
-  const separateRequest = (route, branch, sessionId) => {
+  const separateRequest = (route, branch, sessionId, phrases) => {
     const turns = visibleTurns(branch)
     if (!turns.length) return null
     const start = evidenceStart(turns, evidenceFrom.sessionId === sessionId ? evidenceFrom.start : 0)
     evidenceFrom = { sessionId, start }
     const messages = turns.slice(start).map((text) => ({ role: 'user', content: [{ type: 'text', text }], timestamp: 0 }))
-    return { model: route.model, context: { systemPrompt: SEPARATE_SYSTEM_PROMPT, messages }, reasoning: route.reasoning }
+    return { model: route.model, context: { systemPrompt: [SEPARATE_SYSTEM_PROMPT, habitSection(phrases)].filter(Boolean).join('\n\n'), messages }, reasoning: route.reasoning }
   }
 
   const request = async ({ registry, model, plan, sessionId, signal }) => {
@@ -331,16 +357,16 @@ export function createPromptSuggestion({ enabled = suggestionsEnabled, localEnab
     setStatus(ui, text)
   }
 
-  const samePlan = (model, request, reply) => {
+  const samePlan = (model, request, reply, phrases) => {
     if (!request || request.provider !== model.provider || request.id !== model.id) return null
     const maxTokens = request.payload.thinking?.type === 'adaptive' ? ADAPTIVE_MAX_TOKENS : MAX_TOKENS
-    const base = appendInstruction(model.api, request.payload, suggestionInstruction(reply), maxTokens, { keepPrefix: isClaude(model) })
+    const base = appendInstruction(model.api, request.payload, suggestionInstruction(reply, phrases), maxTokens, { keepPrefix: isClaude(model) })
     if (!base) return null
     const payload = lowerReasoningWorks ? lowerReasoning(model.api, base) : base
     return { payload, lowered: payload !== base }
   }
 
-  const onAgentEnd = (event, ctx) => {
+  const onAgentEnd = async (event, ctx) => {
     if (!enabled()) return
     if (failures >= FAILURE_LIMIT && (failureSkips++ % FAILURE_RETRY_EVERY) !== 0) return
     const model = ctx?.model
@@ -361,12 +387,15 @@ export function createPromptSuggestion({ enabled = suggestionsEnabled, localEnab
     const sessionId = sessionOf()
     const branch = branchOf(ctx)
     const route = predictionRoute(model, registry)
-    const separate = route ? separateRequest(route, branch, sessionId) : null
-    const plan = separate ? { separate } : samePlan(model, captured, reply)
-    if (!plan) return
     controller?.abort()
-    controller = new AbortController()
-    void suggest({ registry, model, ui: ctx.ui, sessionOf, sessionId, plan, lastUser: lastUserText(branch), reply, signal: controller.signal })
+    const current = new AbortController()
+    controller = current
+    const phrases = await phrasesFor(ctx, sessionId)
+    if (current.signal.aborted) return
+    const separate = route ? separateRequest(route, branch, sessionId, phrases) : null
+    const plan = separate ? { separate } : samePlan(model, captured, reply, phrases)
+    if (!plan) return
+    void suggest({ registry, model, ui: ctx.ui, sessionOf, sessionId, plan, lastUser: lastUserText(branch), reply, signal: current.signal })
   }
 
   const reset = (ui) => {
@@ -381,10 +410,13 @@ export function createPromptSuggestion({ enabled = suggestionsEnabled, localEnab
 
 export default function promptSuggestionExtension(pi) {
   if (process.env.YAN_RUNNER_KIND === 'fork' || process.env.YAN_RUNNER_KIND === 'subagent' || process.env.YAN_SIDE_QUESTION === '1') return
-  const suggestion = createPromptSuggestion()
+  // 记忆关掉的会话里没有 memory 工具；用户不想跨会话带内容时，历史短句也不带
+  const habitsEnabled = () => pi.getActiveTools().some((tool) => (typeof tool === 'string' ? tool : tool.name) === 'memory')
+  const suggestion = createPromptSuggestion({ habitsEnabled })
   pi.on('before_provider_request', (event, ctx) => suggestion.onRequest(event, ctx))
   pi.on('before_agent_start', suggestion.onAgentStart)
-  pi.on('agent_end', suggestion.onAgentEnd)
+  // 不等预测：agent_end 的处理函数会被等待，拖住会话收尾
+  pi.on('agent_end', (event, ctx) => { void suggestion.onAgentEnd(event, ctx).catch(() => {}) })
   for (const event of ['session_before_switch', 'session_before_fork', 'session_before_tree', 'session_shutdown']) {
     pi.on(event, (_event, ctx) => suggestion.reset(ctx?.ui))
   }
