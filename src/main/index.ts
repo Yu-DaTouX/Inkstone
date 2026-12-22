@@ -18,6 +18,7 @@ import { disposeGitReadHost } from './git-read-host'
 import { disposeContentSearch } from './file-content-search'
 import { join, dirname, isAbsolute, resolve } from 'node:path'
 import { release as osRelease } from 'node:os'
+import { identifyAppRequests } from './net-identity'
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
 import { logMainEvent, mainLogDir as crashLogDir } from './main-log'
 import { appLog, appLogDir, appLogNote, captureConsoleToAppLog, consoleOnly, errorDetail, logAppStartup } from './app-log'
@@ -3221,7 +3222,19 @@ function isKnownPackageProject(cwd: string): boolean {
 }
 
 app.whenReady().then(async () => {
+  identifyAppRequests(app, session.defaultSession)
   if (process.platform === 'win32') configurePiSystemProxy(yanThinResourcePath('system-proxy.js'), systemRoute)
+  // 尽早并行启动固定网络代理防护，避免在窗口创建前额外串行等待
+  const pinnedGuardReady = attachPinnedNetworkGuard(session.defaultSession).then((guard) => {
+    const notice = pinnedGuardNotice(guard)
+    if (notice) {
+      pendingPinnedGuardNotice = notice
+      reportMainError('pinned-network-guard', new Error(notice.message))
+    }
+  }, (error: unknown) => {
+    pendingPinnedGuardNotice = { message: error instanceof Error ? error.message : String(error) }
+    reportMainError('pinned-network-guard', error)
+  })
   powerMonitor.on('shutdown', () => {
     osSessionEnding = true
     updateControl?.cancelInstallPreparation()

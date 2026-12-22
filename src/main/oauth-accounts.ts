@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { net } from 'electron'
 import { YAN_DIR } from './paths'
+import { electronUserAgentHeader } from './net-identity'
 import { readAuth, readAuthEntry, updateAuthFile } from './credentials'
 import { readCredentialFile, writeCredentialFile } from './credential-vault'
 import { decodeJwtClaims } from '../shared/account-quota'
@@ -78,7 +79,7 @@ async function identity(provider: OAuthAccountProvider, credential: Credential):
   if (subject) return { identity: `${provider}:${domain}:${subject}`, email }
   try {
     if (provider === 'anthropic') {
-      const data = await profile('https://api.anthropic.com/api/oauth/profile', credential.access, { 'anthropic-beta': 'oauth-2025-04-20' })
+      const data = await profile('https://api.anthropic.com/api/oauth/profile', credential.access, { 'anthropic-beta': 'oauth-2025-04-20', ...electronUserAgentHeader() })
       const account = data.account as Record<string, unknown> | undefined
       const organization = data.organization as Record<string, unknown> | undefined
       if (string(account?.uuid)) return { identity: `anthropic:${string(organization?.uuid) ?? ''}:${account!.uuid}`, email: string(account?.email_address) }

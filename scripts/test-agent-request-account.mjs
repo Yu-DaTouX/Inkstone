@@ -1,6 +1,6 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -87,6 +87,37 @@ console.log('\n--- 反例 ---')
   bare.state = { sessionId: 's', model: { provider: 'anthropic', id: 'm' } }
   bare.handleEvent({ type: 'turn_start' })
   check(bare.failedAccountOf(REFRESH_FAILED) === undefined, '宿主没有提供账号查询时不报错也不标记')
+}
+
+console.log('\n--- 刷新失败后只在有别的账号可用时续跑 ---')
+{
+  await mkdir(process.env.YAN_PI_DIR, { recursive: true })
+  await writeFile(join(process.env.YAN_PI_DIR, 'auth.json'), JSON.stringify({ anthropic: { type: 'oauth', access: 'a', refresh: 'r', expires: 1 } }))
+  const run = async (refreshFailed, account, failedKey = 'anthropic:X') => {
+    const ctl = controller({ key: 'X' })
+    let continued = 0
+    ctl.switchSpareAccount = async () => account
+    ctl.canAutoContinue = () => true
+    ctl.continueAfterModelError = async () => { continued += 1; return true }
+    const realSetTimeout = globalThis.setTimeout
+    globalThis.setTimeout = (fn, _ms, ...args) => realSetTimeout(fn, 0, ...args)
+    try {
+      const resumed = await ctl.continueAfterAuthBlip({ sessionId: 'session-account' }, 'anthropic', refreshFailed, Promise.resolve(failedKey))
+      return { resumed, continued }
+    } finally {
+      globalThis.setTimeout = realSetTimeout
+    }
+  }
+  const none = await run(true, null)
+  check(none.resumed === false && none.continued === 0, '登录过期且没有备用账号时不自动续跑')
+  const unknown = await run(true, null, undefined)
+  check(unknown.resumed === false && unknown.continued === 0, '认不出失败账号时也不续跑')
+  const switched = await run(true, { key: 'anthropic:Y', label: 'Y', switched: true })
+  check(switched.resumed && switched.continued === 1, '换到备用账号后续跑一次')
+  const recent = await run(true, { key: 'anthropic:Y', label: 'Y', switched: false })
+  check(recent.resumed && recent.continued === 1, '别处已换过账号时照常续跑')
+  const blip = await run(false, null)
+  check(blip.resumed && blip.continued === 1, '普通 401 闪断仍续跑一次')
 }
 
 console.log(`\n${checks} 项通过`)

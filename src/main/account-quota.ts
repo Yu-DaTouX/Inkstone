@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { customCommandCodeQuotaProviders, resolveQuotaProviderCredential } from './quota-credentials'
 import { configuredApiKeyProviders } from './credentials'
 import { fetchCodexUsage, providerQuota } from './quota'
+import { electronUserAgentHeader } from './net-identity'
 import { claudeUsage, forgetClaudeUsage } from './claude-usage'
 import { quotaSamples } from './quota-samples'
 import { codexAccountTargets, type CodexAccountTarget } from './codex-accounts'
@@ -149,6 +150,7 @@ function codexHeaders(accessToken: string, accountId: string): Record<string, st
   return {
     Authorization: `Bearer ${accessToken}`,
     'Chatgpt-Account-Id': accountId,
+    ...electronUserAgentHeader(),
     'Content-Type': 'application/json',
     Accept: 'application/json',
     'OpenAI-Beta': 'codex-1',

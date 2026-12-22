@@ -35,6 +35,14 @@ export const githubCopilotOAuth = {
 }
 `
 await writeFile(join(oauthDir, 'github-copilot.js'), FETCHING_MODULE, 'utf8')
+const ANTHROPIC_MODULE = `
+export const anthropicOAuth = {
+  async login(_interaction, options) {
+    await options.fetch('https://claude.example/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    return { access: 'a', refresh: 'r', expires: 1 }
+  }
+}
+`
 
 const originalEnv = { ...process.env }
 let checks = 0
@@ -55,7 +63,7 @@ try {
       imports: [[/^electron$/, 'electron']],
       load: () => ({
           contents: `export const shell = { openExternal: async (url) => { globalThis.__oauthOpenedUrl = url } }
-export const net = { fetch: async (input, init) => { globalThis.__oauthNetFetch.push({ input, body: init?.body }); return new Response(JSON.stringify({ access: 'via-net' })) } }`,
+export const net = { fetch: async (input, init) => { globalThis.__oauthNetFetch.push({ input, body: init?.body, headers: new Headers(init?.headers) }); return new Response(JSON.stringify({ access: 'via-net' })) } }`,
           loader: 'js'
         })
     })
@@ -138,6 +146,11 @@ export const net = { fetch: async (input, init) => { globalThis.__oauthNetFetch.
       ok(globalThis.__oauthNetFetch[0]?.input === 'https://github.example/login/oauth/access_token' && globalThis.__oauthNetFetch[0]?.body === 'code=x', 'URL 对象转成字符串，请求体原样交给 net.fetch')
       const auth = JSON.parse(await readFile(join(piDir, 'auth.json'), 'utf8'))
       ok(auth['github-copilot']?.access === 'via-net', '经 net.fetch 拿到的凭证正常写入')
+      ok(!globalThis.__oauthNetFetch[0].headers.has('user-agent'), '其他服务的登录请求不改标识')
+      await writeFile(join(oauthDir, 'anthropic.js'), ANTHROPIC_MODULE, 'utf8')
+      const claude = await startOAuthLogin({ provider: 'anthropic', piEntry, send: () => undefined })
+      const sent = globalThis.__oauthNetFetch[1]
+      ok(claude.ok && sent?.headers.get('user-agent') === 'node' && sent.headers.get('content-type') === 'application/json', 'Claude 登录用 node 标识并保留原请求头', claude.error)
     } finally {
       globalThis.fetch = nodeFetch
       delete globalThis.__oauthNetFetch

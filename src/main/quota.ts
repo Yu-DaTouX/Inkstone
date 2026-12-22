@@ -280,7 +280,8 @@ export async function fetchCodexUsage(accessToken: string, accountId: string): P
     headers: {
       Authorization: `Bearer ${accessToken}`,
       'chatgpt-account-id': accountId,
-      Accept: 'application/json'
+      Accept: 'application/json',
+      'User-Agent': 'codex_cli_rs/0.1.0'
     },
     signal: AbortSignal.timeout(10_000)
   })

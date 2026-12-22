@@ -6,12 +6,13 @@ import { encodeBase64Url } from '../shared/base64url'
 import { escapeHtml } from '../shared/escape'
 import { mergeAuthEntry } from './credentials'
 import { CLIENT_ID, TOKEN_URL, extractAccountId, refreshCodexCredential as refreshWith, type CodexOAuthCredential, type TokenFetch } from './codex-token'
+import { NODE_USER_AGENT } from './net-identity'
 import { pick } from '../shared/ui-lang'
 
 export type { CodexOAuthCredential } from './codex-token'
 
 // Node's global fetch ignores the system proxy; net.fetch goes through the default session like the app's other main-process requests.
-const sessionFetch: TokenFetch = (input, init) => net.fetch(input, init)
+const sessionFetch: TokenFetch = (input, init) => net.fetch(input, { ...init, headers: { ...(init.headers as Record<string, string>), 'User-Agent': NODE_USER_AGENT } })
 
 export function refreshCodexCredential(refresh: string, storedAccountId?: string): Promise<CodexOAuthCredential> {
   return refreshWith(refresh, storedAccountId, sessionFetch)

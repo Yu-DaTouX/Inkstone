@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { net, shell } from 'electron'
 import { mergeAuthEntry } from './credentials'
 import { openableAuthUrl } from './external-url'
+import { NODE_USER_AGENT } from './net-identity'
 import type { OAuthLoginEvent, OAuthLoginResult } from '../shared/ipc'
 import { pick } from '../shared/ui-lang'
 
@@ -39,6 +40,13 @@ interface PiOAuthModule {
 // system proxy without TUN got "fetch failed"). pi's LoginOptions.fetch routes its requests through net.fetch,
 // which uses the default session like the app's other main-process requests. An older pi ignores the option.
 const sessionFetch: LoginFetch = (input, init) => net.fetch(input instanceof URL ? input.href : input, init)
+
+// Anthropic's token endpoint answers a browser-like User-Agent with 429 rate_limit_error.
+const anthropicFetch: LoginFetch = (input, init) => {
+  const headers = new Headers(init?.headers)
+  headers.set('User-Agent', NODE_USER_AGENT)
+  return sessionFetch(input, { ...init, headers })
+}
 
 interface Running {
   provider: string
@@ -143,7 +151,7 @@ export async function startOAuthLogin(opts: {
           })
         })
       }
-    }, { fetch: sessionFetch })
+    }, { fetch: provider === 'anthropic' ? anthropicFetch : sessionFetch })
     const saved = await mergeAuthEntry(provider, { type: 'oauth', ...credential })
     if (!saved.ok) return { ok: false, error: pick(`登录成功，但写入凭证失败：${saved.error ?? ''}`, `Signed in, but saving the credentials failed: ${saved.error ?? ''}`) }
     send({ provider, type: 'done' })

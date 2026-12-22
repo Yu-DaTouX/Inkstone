@@ -26,7 +26,7 @@ export async function runOAuthTests(ok) {
       '    writeFileSync(process.env.YAN_TEST_OAUTH_URL_FILE, url)',
       '  }',
       '}',
-      "export const net = { fetch: async () => { throw new Error('test: token exchange must use the injected fetch') } }"
+      "export const net = { fetch: async (_url, init) => { globalThis.__codexLoginHeaders = init.headers; throw new Error('test: token exchange must use the injected fetch') } }"
     ].join('\n')
   )
 
@@ -158,6 +158,7 @@ export async function runOAuthTests(ok) {
     await realFetch(`http://127.0.0.1:1455/auth/callback?code=auth-code-3&state=${state3}`)
     const r3 = await plain
     ok(r3.ok === false && /injected fetch/.test(r3.error ?? ''), '不注入时换 token 走 Electron net.fetch（跟随系统代理），不走 Node 全局 fetch', r3.error)
+    ok(globalThis.__codexLoginHeaders?.['User-Agent'] === 'node' && /urlencoded/.test(globalThis.__codexLoginHeaders?.['Content-Type']), 'Codex 登录用 node 标识并保留原请求头')
   }
 
   await mkdir(join(dir, 'done'), { recursive: true })
