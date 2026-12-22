@@ -760,7 +760,6 @@ export class AgentController extends EventEmitter {
       refreshState: () => agent.refreshState(),
       refreshStats: () => agent.refreshStats(),
       maybeGenerateTitle: (opts) => agent.maybeGenerateTitle(opts),
-      applyAntigravityTitle: (sessionId, title) => agent.applyAntigravityTitle(sessionId, title),
       readStreamLoopAutoContinue: () => agent.readStreamLoopAutoContinue(),
       setAgentRunning: (value) => agent.setAgentRunning(value),
       markStreaming: (value) => agent.markStreaming(value),
@@ -770,7 +769,6 @@ export class AgentController extends EventEmitter {
       localizeHistoryImage: (mimeType, data) => agent.localizeHistoryImage(mimeType, data)
     }
   }
-  private piModelLabel?: string
   private agentRunning = false
   private settledTaskId?: string
   private runFromUser = false
@@ -1087,6 +1085,7 @@ export class AgentController extends EventEmitter {
     confirmAdmission: () => this.confirmExecutionAdmission()
   })
   private titleLifecycle = 0
+  private titleAbort = new AbortController()
   private stopping = false
   private spawnFailure: string | undefined
   private startupStderr: string[] = []
@@ -2164,9 +2163,6 @@ export class AgentController extends EventEmitter {
     const acp = this.acp.connection
     const external = acp?.model
     const nativeModel = this.withAssumedWindow(normalizeModelInfo(data.model))
-    if (nativeModel && nativeModel.provider !== ANTIGRAVITY_PROVIDER) {
-      this.piModelLabel = `${nativeModel.provider}/${nativeModel.id}`
-    }
     const model = external ?? nativeModel
     if (model) this.refreshCodexSpeed(model, sessionId)
     else this.speedCheck = undefined
@@ -4608,7 +4604,9 @@ export class AgentController extends EventEmitter {
     const users: TitleSampleMessage[] = this.messages.filter(
       (m) => m.role === 'user' && (m.text.trim() || m.images?.length)
     )
-    if (users.length === 0 && opts.prompt && titleSampleText(opts.prompt)) users.push(opts.prompt)
+    const titleModel = this.acp.connection?.sessionId === st.sessionId ? this.acp.connection.model : st.model
+    const agy = titleModel?.provider === ANTIGRAVITY_PROVIDER
+    if ((agy || !users.length) && opts.prompt && titleSampleText(opts.prompt)) users.push(opts.prompt)
     if (users.length === 0) return null
 
     const samples = titleSamples(users)
@@ -4617,9 +4615,7 @@ export class AgentController extends EventEmitter {
     if (!opts.lockHeld) this.titleTried.add(st.sessionId)
     const sessionId = st.sessionId
 
-    const titleModel = st.model && st.model.provider !== ANTIGRAVITY_PROVIDER
-      ? `${st.model.provider}/${st.model.id}`
-      : this.piModelLabel
+    const signal = this.titleAbort.signal
     try {
       const generated = await generateTitle({
         sessionId,
@@ -4627,13 +4623,16 @@ export class AgentController extends EventEmitter {
         images: titleImages,
         cwd: this.cwd,
         piBin: this.piBin,
-        ...(titleModel ? { model: titleModel } : {}),
+        ...(titleModel ? { model: `${titleModel.provider}/${titleModel.id}` } : {}),
+        signal,
         extensions: this.providerExtensions,
         force: opts.force,
         allowManual: opts.candidate,
         persist: !opts.candidate,
         instructions: (await getSettings().catch(() => null))?.titleInstructions
       })
+      if (agy && (signal.aborted || this.state?.sessionId !== sessionId || this.rpc !== rpc || this.stopping)) return null
+      if (agy && automatic && await manualTitleOf(sessionId)) return null
       const res = generated ?? (opts.prompt && !this.stopping ? await fallbackTitle(sessionId, samples[0]) : null)
       if (!res?.title || this.stopping || this.rpc !== rpc || this.titleLifecycle !== titleLifecycle) return null
 
@@ -4663,35 +4662,6 @@ export class AgentController extends EventEmitter {
       return null
     } finally {
       if (!opts.lockHeld) this.titleTried.delete(sessionId)
-    }
-  }
-
-  private async applyAntigravityTitle(sessionId: string, rawTitle: string): Promise<void> {
-    const rpc = this.rpc
-    const titleLifecycle = this.titleLifecycle
-    const title = rawTitle.replace(/\s+/g, ' ').trim().slice(0, 80)
-    if (!title || !rpc || this.stopping || this.state?.sessionId !== sessionId || this.state.sessionName) return
-    const stillSameSession = (): boolean => !this.stopping && this.rpc === rpc && this.titleLifecycle === titleLifecycle && this.state?.sessionId === sessionId
-    try {
-      const fresh = await rpc.command('get_state').catch(() => null)
-      const data = fresh?.success ? fresh.data as { sessionId?: unknown; sessionName?: unknown } | undefined : undefined
-      if (data?.sessionId !== undefined && data.sessionId !== sessionId) return
-      const current = String(data?.sessionName ?? '').trim()
-      if (current) {
-        if (stillSameSession()) await this.adoptExternalTitle(sessionId, current)
-        return
-      }
-      if (!stillSameSession() || this.lastTitle === title) return
-      this.lastTitle = title
-      const ok = await rpc.command('set_session_name', { name: title })
-      if (!stillSameSession()) return
-      if (ok?.success) {
-        await this.adoptExternalTitle(sessionId, title)
-        await this.refreshState()
-      }
-      if (stillSameSession()) this.push({ ch: 'session-title', payload: { sessionId, title } })
-    } catch (e) {
-      console.error(pick('[agent] 应用 Antigravity 会话标题失败：', '[agent] Failed to apply the Antigravity session title:'), e)
     }
   }
 
@@ -4890,6 +4860,8 @@ export class AgentController extends EventEmitter {
     this.nativeRuntime?.dispose()
     this.nativeRuntime = null
     this.titleLifecycle += 1
+    this.titleAbort.abort()
+    this.titleAbort = new AbortController()
     this.cancelImages()
     this.backgroundBash.dispose()
     this.capabilityServer?.stop()

@@ -217,6 +217,18 @@ for await (const line of input) {
     const blocks = Array.isArray(params.prompt) ? params.prompt : []
     const raw = blocks.filter((block) => block?.type === 'text').map((block) => String(block.text ?? '')).join('\n')
     const images = blocks.filter((block) => block?.type === 'image')
+    if (raw.startsWith('你只负责给对话起标题。')) {
+      if (raw.includes('等待超时')) continue
+      if (raw.includes('请求权限')) {
+        call('title-permission', 'session/request_permission', { sessionId: sid, toolCall: { toolCallId: 'title', title: 'Write', kind: 'edit' }, options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }] })
+        continue
+      }
+      update({ sessionUpdate: 'session_info_update', title: 'Ignore This Native Title' })
+      chunk('标题：')
+      chunk(raw.includes('没有话题') ? 'NONE' : `${model}/${mode} ${raw.includes('用简体中文') ? '中文' : '更新'} Pi`)
+      reply(id, { stopReason: 'end_turn' })
+      continue
+    }
     if (raw.startsWith('检查文件引用\n')) {
       chunk(JSON.stringify({ model, blocks }))
       reply(id, { stopReason: 'end_turn' })

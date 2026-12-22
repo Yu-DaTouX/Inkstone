@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { PiRpc } from './protocol'
 import { PI_AGENT_DIR, YAN_DIR } from './paths'
 import { ANTIGRAVITY_PROVIDER } from '../shared/antigravity'
+import { readAntigravityPreference } from './antigravity-preferences'
+import { requestAntigravityTitle } from './antigravity-title'
 import { stripTitleMarkdown } from '../shared/title-text'
 import { resolveImageMime } from '../shared/image-mime'
 
@@ -202,6 +204,7 @@ export async function generateTitle(opts: {
   extensions?: string[]
   images?: { data: string; mimeType: string }[]
   timeoutMs?: number
+  signal?: AbortSignal
   force?: boolean
   allowManual?: boolean
   persist?: boolean
@@ -223,8 +226,27 @@ export async function generateTitle(opts: {
 
   if (!opts.images?.length && isSmallTalk(samples)) return { title: '', noTopic: true }
 
-  const model = opts.model && !opts.model.startsWith(`${ANTIGRAVITY_PROVIDER}/`) ? opts.model : undefined
+  const model = opts.model
   const instructions = opts.instructions?.trim() || undefined
+  // Regenerating an inactive session has no live model; use its saved selection.
+  const prefix = `${ANTIGRAVITY_PROVIDER}/`
+  const agyModel = model?.startsWith(prefix) ? model.slice(prefix.length)
+    : !model && opts.force ? readAntigravityPreference(sessionId)?.model.id : undefined
+  if (agyModel !== undefined) {
+    const deadline = AbortSignal.timeout(timeout)
+    const signal = opts.signal ? AbortSignal.any([deadline, opts.signal]) : deadline
+    const raw = await requestAntigravityTitle({
+      cwd, modelId: agyModel, signal,
+      prompt: `${TITLE_SYSTEM_PROMPT}\n不要调用工具、读写文件或提问。\n${buildPrompt(samples, instructions)}`,
+      images: opts.images?.filter((image) => image.data)
+    }).catch(() => null)
+    if (!raw || signal.aborted) return null
+    const title = cleanTitle(raw)
+    if (!title) return null
+    if (isNoTopic(title)) return { title: '', noTopic: true }
+    if (opts.persist !== false && !await manualTitleOf(sessionId) && !signal.aborted) await saveTitle(sessionId, title)
+    return { title }
+  }
   const rpc = new PiRpc({
     cwd,
     piBin,

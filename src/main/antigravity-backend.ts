@@ -140,7 +140,6 @@ export interface AntigravityHost<Ctx extends AntigravityRunContext = Antigravity
   refreshState(): Promise<unknown>
   refreshStats(): Promise<unknown>
   maybeGenerateTitle(opts?: { prompt?: TitleSampleMessage }): Promise<unknown>
-  applyAntigravityTitle?(sessionId: string, title: string): Promise<void>
   readStreamLoopAutoContinue(): Promise<boolean>
   setAgentRunning(value: boolean): void
   markStreaming(value: boolean): void
@@ -1206,7 +1205,6 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
     let lastTokenMono: number | undefined
     let firstTextAt: number | undefined
     let produced = false
-    let receivedAcpTitle = false
     let lastTextAt: number | undefined
     let continuousOutput = true
     let textInterrupted = false
@@ -1367,9 +1365,6 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
         turnUsage = event.usage
         currentStep.antigravity = { ...currentStep.antigravity, usage: turnUsage }
         this.host.push({ ch: 'msg-update', payload: { id: currentStep.id, patch: { antigravity: currentStep.antigravity } } })
-      } else if (event.type === 'title' && !turn.stopped) {
-        receivedAcpTitle = true
-        if (!this.host.state?.sessionName) void this.host.applyAntigravityTitle?.(connection.sessionId, event.title)
       } else if (event.type === 'plan' && !turn.stopped) {
         const todos: SessionTodo[] = event.entries.map((entry) => ({ text: entry.content, done: entry.status === 'done', status: entry.status }))
         this.todos = todos
@@ -1494,6 +1489,10 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
           }
           turn.cancel = () => finishUnsolicited?.('cancelled')
         })
+    // ACP's session_info_update is an automatic label, not a user rename.
+    if (user && this.host.runFromUser && !this.host.state?.sessionName) {
+      void this.host.maybeGenerateTitle({ prompt: { text: user.text, images: media } })
+    }
     if (options.firstEvent) handleEvent(options.firstEvent)
     let nextQueued: QueueItem | undefined
     let handingOff = false
@@ -1653,7 +1652,6 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
       else {
         observe({ type: 'agent-end' })
         observe({ type: 'agent-settled', aborted: false })
-        if (user && !receivedAcpTitle && !this.host.state?.sessionName) void this.host.maybeGenerateTitle()
       }
       settledOutcome = outcome
       if (!handingOff && status === 'stop' && !turn.stopped && !turn.interjected && this.host.state?.autoCompactionEnabled !== false && turnContext?.used && turnContext.size > 0) {

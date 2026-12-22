@@ -206,9 +206,11 @@ export function antigravityExecutable(cwd: string) {
   return { executable, env: { ...env, AGY_CLI_DISABLE_AUTO_UPDATE: '1', PYTHONUNBUFFERED: '1' } }
 }
 
-export function launchAntigravity(cwd: string): AntigravitySession {
+export function launchAntigravity(cwd: string, isolatedWorkspace?: string): AntigravitySession {
   const { executable, env } = antigravityExecutable(cwd)
-  return new AntigravitySession(spawn(executable, ['acp', '--sandbox'], { cwd, env, windowsHide: true }), killProcessTree)
+  const args = ['acp', '--sandbox']
+  if (isolatedWorkspace) args.push('--include-default-customizations=false')
+  return new AntigravitySession(spawn(executable, args, { cwd: isolatedWorkspace ?? cwd, env, windowsHide: true }), killProcessTree)
 }
 
 type AcpChoice = AntigravityChoice & { id: string }
