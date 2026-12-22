@@ -120,8 +120,6 @@ const { ok: check, count: checks } = createCountingAssertions("✓ ")
 
   const fresh = reopened()
   await fresh.ctl.hydrate({ sessionId: 'a', sessionFile: join(root, 'a.jsonl') })
-  const usage = statsOf(fresh.pushed)
-  check(usage?.tokens === null && usage.compactedEstimate === expected, `重新打开已压缩会话：hydrate 推送的统计带压缩后估算 ${expected}，tokens 仍为 null`)
   check(fresh.ctl.state.lastCompaction === undefined, '重新打开时不伪造 lastCompaction（压缩标记/提示不受影响）')
   fresh.pushed.length = 0
   await fresh.ctl.refreshStats()

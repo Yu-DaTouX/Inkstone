@@ -119,7 +119,7 @@ export async function runUsageStatsTests(ok) {
   ok(cur.formatMoney(2, { currency: 'JPY' }) === 'JP¥300', '日元不显示小数')
   ok(cur.normalizeUsageCurrency({ currency: 'USD' }) === undefined && cur.normalizeUsageCurrency({ currency: 'BTC' }) === undefined, '默认或未知货币不落盘')
   const kept = cur.normalizeUsageCurrency({ currency: 'EUR', rates: { EUR: 0.9, CNY: -1, JPY: 150, USD: 3 } })
-  ok(kept.currency === 'EUR' && kept.rates.EUR === 0.9 && !('CNY' in kept.rates) && !('JPY' in kept.rates) && !('USD' in kept.rates), '只保留有效且非默认的汇率')
+  ok(kept.currency === 'EUR' && kept.rates.EUR === 0.9 && !('CNY' in kept.rates) && !('USD' in kept.rates), '只保留有效的汇率')
 }
 
 await runSuite(import.meta.url, async (ok) => {

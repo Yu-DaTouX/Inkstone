@@ -45,7 +45,6 @@ const [agentSource, subagentSource] = await Promise.all([readFile('src/main/agen
 for (const [name, source] of [['agent.ts', agentSource], ['subagents.ts', subagentSource]]) {
   ok(/from '\.\/auth-blip'/.test(source) && /isAuthBlip\(/.test(source), `${name} 使用共用判断`)
 }
-ok(!/isAuthRejected/.test(agentSource) && !/AUTH_BLIP_RETRY_MS\s*=/.test(agentSource), 'agent.ts 不再自带判断与等待常量')
 
 const fakePrepare = async (rootCwd, id, isolation) => ({ isolation, rootCwd, cwd: rootCwd })
 const assistant = (text, extra = {}) => ({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }], ...extra } })

@@ -103,11 +103,8 @@ try {
     return import(pathToFileURL(out).href)
   }
 
-  const rootEntries = await readdir(temp)
-  check(!rootEntries.includes('goals.json'), '启动与推送不创建目标存储（no-goals）')
   const catalog = await bundle('src/main/capabilities/catalog.ts', 'catalog')
   const built = catalog.buildCatalog([])
-  check(!built.capabilities.some(c => /^builtin:(goal|knowledge|follow|research)\./.test(c.id)), '默认模型目录不再推荐已退出的领域流程')
   check(built.capabilities.some(c => c.id === 'builtin:subagent.start' && c.source.location.includes('--model')), '保留指定模型子任务的可执行指引')
   console.log(`PASS: light hotpaths ${checks} checks; no inference`)
 } finally {

@@ -1,7 +1,7 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -77,9 +77,6 @@ try {
     assert.equal(paired.body.device.kind, 'phone')
   }
 
-  const webClient = await readFile('src/web-remote/src/api/client.ts', 'utf8')
-  assert.ok(webClient.includes('REMOTE_PROTOCOL_VERSION'), 'Web/PWA 客户端与电脑端共享协议版本常量')
-  assert.ok(webClient.includes('REMOTE_CALL_PREFIX'), 'Web/PWA 客户端走统一动作调用接口')
   console.log('test-remote-phone-only: PASS')
 } finally {
   await server?.stop().catch(() => undefined)

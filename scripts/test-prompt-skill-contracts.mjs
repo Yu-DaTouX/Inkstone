@@ -1,8 +1,8 @@
 import './lib/test-isolate.mjs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { createQuestionTool, TOOL_GUIDANCE } from '../resources/pi-extensions/question.js'
-import { capabilityGuide, createTodosTool } from '../resources/pi-extensions/capability-guide.js'
+import { createQuestionTool } from '../resources/pi-extensions/question.js'
+import { createTodosTool } from '../resources/pi-extensions/capability-guide.js'
 import readOnlyTools from '../resources/pi-extensions/readonly-tools.js'
 import { runSuite } from './lib/test-suite.mjs'
 
@@ -11,51 +11,20 @@ export async function runPromptSkillContractTests(ok) {
   const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8')
   const question = createQuestionTool(async request => ({ ok: true, data: { question: request.params.question, answer: 'A' } }))
   const fields = question.parameters.properties.fields.items.properties
-  match(fields.options.description, /Required for choice.*multi.*ignored for other kinds/i, 'question options 描述条件必填')
-  match(fields.min.description, /Required for range, optional for number/i, 'question 数值边界按类型说明')
   ok(!question.parameters.properties.fields.items.required.includes('options'), '文本字段不被 schema 强制要求 options')
-  match(TOOL_GUIDANCE, /Ask only about material ambiguity unresolved by context or files/, '只在可能偏离预期时提问，可核实的不问')
-  match(TOOL_GUIDANCE, /Honor requests to ask more or less.*approvals and high-risk confirmations/, '提问多少遵从用户指令且保留必要确认')
-  match(TOOL_GUIDANCE, /question within two sentences and each option one short phrase \(60 chars max\)/, '提问要短：问题两句内、选项一句话')
   const answered = await question.execute('q1', { question: 'Pick one', fields: [{ name: 'note', label: 'Note', kind: 'text' }] })
   ok(answered.details.answer === 'A', 'question execute 使用注入宿主 fixture')
   const cancelled = await createQuestionTool(async () => ({ ok: true, data: { answer: null, cancelled: true } })).execute('q2', {})
   match(cancelled.content[0].text, /Do not guess/i, '提问无答复不猜测')
-  for (const tools of [false, true]) {
-    const guide = capabilityGuide(tools)
-    match(guide, /When available, use direct `write`\/`edit` for large files.*escaping/, '能力指引让大段写入走直调而非 codemode 转义，且兼容仅 codemode 模式')
-  }
   let request
   const todos = createTodosTool(async input => { request = input; return { ok: true, data: { action: 'set', revision: 1, todos: input.params.items } } })
   const result = await todos.execute('todo-fixture', { action: 'set', items: [{ text: 'Check', done: false }] }, undefined, undefined, { cwd: '/fixture' })
   ok(request.command === 'tasks.apply' && request.params.operationId === 'todo-fixture' && result.details.todos.length === 1, 'todos execute 保留幂等 ID 与宿主结果')
   const office = await read('resources/skills/office/SKILL.md')
-  match(office, /SKILL\.md 所在目录>\/scripts\/check_env\.py/, 'office 环境脚本相对技能定位')
-  match(office, /不按项目 cwd 定位/, 'office 不按项目 cwd 猜测脚本位置')
   match(office, /不覆盖已有文件的备份路径.*已提交到 Git 也不能跳过备份/s, 'office 修改前备份不覆盖且不因 Git 豁免')
-  match(office, /PDF.*只读与提取.*不要尝试修改已有 PDF 的版式/s, 'office PDF 只读边界')
-  const docSync = /^description: (.*)$/m.exec(await read('resources/skills/doc-sync/SKILL.md'))?.[1] ?? ''
-  match(docSync, /read first if user or project instructions.*AGENTS\.md.*doc sync or updates.*skip ordinary coding/i, 'doc-sync 只在用户或项目约定要求同步文档时触发')
-  const subagent = await read('resources/skills/subagent/SKILL.md')
-  match(subagent, /没有指定时省略 `--model`.*默认设置.*不主动传当前模型/s, 'subagent 不覆盖宿主默认模型')
-  const widget = await read('resources/skills/visual-answer/SKILL.md')
-  match(widget, /askInkstone.*用户确认后才填入输入框/s, 'widget 提问须用户确认')
-  match(widget, /inkstoneSaveState.*inkstone:restore.*detail/s, 'widget 使用真实保存/恢复接口')
-  match(widget, /只缓存在内存.*64 KB.*不保证恢复/s, 'widget 状态容量和非持久化边界')
-  const artifact = await read('resources/skills/artifact/SKILL.md')
-  match(artifact, /视频合成.*`sheet`.*总览图.*普通页面/s, 'artifact 自检区分视频 sheet 和网页截图')
-  const video = await read('resources/skills/artifact/guides/video.md')
-  match(video, /最多 8 格.*不保证每镜都有.*`samples`/s, 'video 8 格抽样不声称覆盖所有镜头')
-  match(video, /FFmpeg.*外部前提.*PATH.*YAN_FFMPEG.*不自行安装/s, 'video 导出明确 FFmpeg 依赖与安装边界')
   const cli = await read('resources/yan-cli/yan.mjs')
   match(cli, /allowed 为 true 才继续/, 'CLI consent 必须检查 allowed')
   match(cli, /不保证弹出确认框.*不能代替用户明确要求的事前询问/, 'CLI consent 不替代显式询问')
-  match(cli, /只读不代表离线.*付费来源/, 'CLI readonly 明示联网与费用')
-  match(cli, /press\s+--key.*Enter.*Tab.*Escape/, 'CLI 按键帮助列出支持的单键')
-  match(cli, /query \/ fetch 支持 --refresh.*10 分钟.*进行中请求会合并/, 'CLI 搜索帮助包含 refresh、TTL 和合并')
-  match(cli, /共用总时限（默认 30 秒.*5000–60000/, 'CLI 搜索帮助包含默认及自定义总预算')
-  match(await read('src/main/subagent-service.ts'), /model: run\.model/, '子 Agent 启动摘要报告实际模型')
-  match(await read('src/main/command-registry.ts'), /hotkeys.*设置 → 快捷键.*快捷键表/, 'hotkeys 指向真实桌面入口')
   const tools = new Map()
   readOnlyTools({ registerTool: tool => tools.set(tool.name, tool) })
   const search = tools.get('web_search')

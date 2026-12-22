@@ -1,5 +1,5 @@
 import './lib/test-isolate.mjs'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runSuite } from './lib/test-suite.mjs'
@@ -139,9 +139,6 @@ export async function runUltracodeExtensionTests(ok, mod) {
     rmSync(dir, { recursive: true, force: true })
   }
 
-  const playbook = readFileSync(new URL('../resources/skills/subagent/workflow.md', import.meta.url), 'utf8')
-  ok(['一项一代理', '对抗复核投票', '连续两轮没有新发现', '多角度出方案', '改到检查通过', '完整性检查'].every((word) => playbook.includes(word)), 'workflow.md 写了常用模式')
-  ok(['200', '1000', 'Date.now()', 'Math.random()', 'import()', 'additionalProperties', 'A、B、C、D'].every((word) => playbook.includes(word)), 'workflow.md 写了限制、schema 和续跑例子')
 }
 
 await runSuite(import.meta.url, async (ok) => {

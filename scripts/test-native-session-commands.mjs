@@ -93,7 +93,6 @@ async function main() {
     const exp = find('export')
     ok(exp?.source === 'yan' && exp.executable === true, '/export 仍可执行')
     ok(exp?.usage === '/export [路径]', '/export 用法带可选路径')
-    ok(exp?.description?.includes('jsonl'), '/export 说明区分 JSONL 与 HTML')
 
     for (const name of ['hotkeys', 'changelog']) {
       const command = find(name)

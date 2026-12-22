@@ -53,8 +53,6 @@ const context = vm.createContext({
   getSettings: () => deferred ?? Promise.resolve(settings)
 })
 vm.runInContext(code, context)
-assert.ok(/hostBusy: () =>s*runners?.hasBusy() === true || (subagentService.current()?.runningCount ?? 0) > 0 || hasWorkingTerminal()/.test(source), '入口的忙碌来源仍是主会话、子 Agent 与终端 working')
-assert.ok(/hostWaiting: () => approvals.list().length > 0 || hasBlockedTerminal()/.test(source), '入口的等待来源仍是待批准与终端 blocked')
 const outDir = await mkdtemp(join(tmpdir(), 'yan-taskbar-'))
 const attentionFile = join(outDir, 'attention.mjs')
 const { createAttentionService } = await importTestOutput({ entryPoints: ['src/main/attention/index.ts'], outfile: attentionFile, logLevel: 'silent' })

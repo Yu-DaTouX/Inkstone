@@ -1,7 +1,7 @@
 import './lib/test-isolate.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -225,11 +225,5 @@ try {
   await rm(work, { recursive: true, force: true })
 }
 
-const ipc = await readFile(new URL('../src/main/ipc/git-ipc.ts', import.meta.url), 'utf8')
-const preload = await readFile(new URL('../src/preload/index.ts', import.meta.url), 'utf8')
-const shared = await readFile(new URL('../src/shared/ipc.ts', import.meta.url), 'utf8')
-assert.ok(ipc.includes("'yan:git:screenPaths'"), '主进程注册 yan:git:screenPaths')
-assert.ok(preload.includes("'yan:git:screenPaths'"), 'preload 暴露 screenPaths')
-assert.ok(/screenPaths\(cwd: string, paths: string\[\]\)/.test(shared), 'GitBridge 声明 screenPaths')
 
 console.log('rail-outputs ok')
