@@ -124,7 +124,6 @@
     "@fontsource-variable/inter": "^5.3.2",
     "@fontsource-variable/noto-sans-sc": "^5.3.2",
     "@fontsource/lxgw-wenkai": "^5.3.1",
-    "@legendapp/list": "3.9.4",
     "@lezer/highlight": "^1.2.5",
     "@modelcontextprotocol/client": "2.6.0",
     "@modelcontextprotocol/node": "2.1.3",
@@ -185,10 +184,15 @@
   },
   "allowScripts": {
     "esbuild@0.25.12": true,
-    "esbuild@0.28.2": true
+    "esbuild@0.28.2": true,
+    "node-pty@1.1.0": true,
+    "electron-winstaller": false
   },
   "overrides": {
     "hono": "^4.13.13",
-    "katex": "^0.19.1"
+    "katex": "^0.19.1",
+    "electron-updater": {
+      "semver": "^7.8.6"
+    }
   }
 }
