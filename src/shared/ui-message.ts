@@ -80,6 +80,8 @@ export interface GenerationTiming {
   decodeMs?: number
   outputDecodeMs?: number
   outputContinuous?: boolean
+  usageTokens?: number
+  usageMs?: number
   startEvent?: 'turn_start'
 }
 

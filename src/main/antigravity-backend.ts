@@ -66,6 +66,7 @@ import type {
 const ANTIGRAVITY_SILENT_STALL_MS = 20_000
 // ACP can send a progress message, wait for a job, then resume in the same step.
 const MAX_TEXT_CHUNK_GAP_MS = 2_000
+const MIN_USAGE_SAMPLE_MS = 150
 
 type Result = { ok: boolean; error?: string }
 
@@ -1208,6 +1209,19 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
     let lastTextAt: number | undefined
     let continuousOutput = true
     let textInterrupted = false
+    // Most Gemini steps carry only a thinking summary and tool calls, so speed is
+    // sampled from the turn's cumulative output usage over model-active time.
+    let modelMark = startedMono
+    let modelActiveMs = 0
+    let awaitingUser = false
+    let sampledOutput = 0
+    let stepUsageTokens = 0
+    let stepUsageMs = 0
+    const markModelActive = (mono: number): void => {
+      if (!awaitingUser) modelActiveMs += Math.max(0, mono - modelMark)
+      awaitingUser = false
+      modelMark = mono
+    }
     let turnContext: NonNullable<UIMessage['antigravity']>['context']
     let turnUsage: NonNullable<UIMessage['antigravity']>['usage']
     const buildStepGenTiming = (): UIMessage['generationTiming'] | undefined => {
@@ -1223,6 +1237,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
         ttftMs,
         decodeMs,
         ...(outputDecodeMs !== undefined ? { outputDecodeMs, outputContinuous: !textInterrupted } : {}),
+        ...(stepUsageTokens > 0 ? { usageTokens: stepUsageTokens, usageMs: Math.round(stepUsageMs) } : {}),
         durationMs
       }
     }
@@ -1255,6 +1270,8 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
       lastTextAt = undefined
       continuousOutput = true
       textInterrupted = false
+      stepUsageTokens = 0
+      stepUsageMs = 0
       this.host.push({ ch: 'msg-add', payload: { ...currentStep } })
       return currentStep
     }
@@ -1318,12 +1335,17 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
     const handleEvent = (event: AntigravityEvent): void => {
       if (!ownsTurn()) return
       if (event.type === 'text' || event.type === 'thought' || event.type === 'tool' || event.type === 'plan') produced = true
+      if ((event.type === 'permission' || event.type === 'question' || event.type === 'elicitation') && !awaitingUser) {
+        markModelActive(performance.now())
+        awaitingUser = true
+      }
       if (event.type === 'text' && !turn.stopped && !turn.interjected) {
         if (!event.text) return
         const now = Date.now()
         const step = advanceStep(now)
         const settled = settleStepThinking(step, now)
         const mono = performance.now()
+        markModelActive(mono)
         firstTokenMono ??= mono
         lastTokenMono = mono
         if (lastTextAt !== undefined && (!continuousOutput || mono - lastTextAt > MAX_TEXT_CHUNK_GAP_MS)) {
@@ -1342,6 +1364,7 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
         const step = advanceStep(now)
         if (firstTextAt !== undefined) continuousOutput = false
         const mono = performance.now()
+        markModelActive(mono)
         firstTokenMono ??= mono
         lastTokenMono = mono
         if (!step.thinkingLive) step.thinkingStartedAt = now
@@ -1364,7 +1387,17 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
       } else if (event.type === 'usage') {
         turnUsage = event.usage
         currentStep.antigravity = { ...currentStep.antigravity, usage: turnUsage }
-        this.host.push({ ch: 'msg-update', payload: { id: currentStep.id, patch: { antigravity: currentStep.antigravity } } })
+        const fresh = (turnUsage.output ?? 0) - sampledOutput
+        let timing: UIMessage['generationTiming']
+        if (fresh > 0 && modelActiveMs >= MIN_USAGE_SAMPLE_MS && firstTokenMono !== undefined) {
+          sampledOutput += fresh
+          stepUsageTokens += fresh
+          stepUsageMs += modelActiveMs
+          modelActiveMs = 0
+          timing = buildStepGenTiming()
+          if (timing) currentStep.generationTiming = timing
+        }
+        this.host.push({ ch: 'msg-update', payload: { id: currentStep.id, patch: { antigravity: currentStep.antigravity, ...(timing ? { generationTiming: timing } : {}) } } })
       } else if (event.type === 'plan' && !turn.stopped) {
         const todos: SessionTodo[] = event.entries.map((entry) => ({ text: entry.content, done: entry.status === 'done', status: entry.status }))
         this.todos = todos
@@ -1390,6 +1423,11 @@ export class AntigravityBackend<Ctx extends AntigravityRunContext = AntigravityR
               : event.status === 'pending' && previous?.status !== 'ok' && previous?.status !== 'error' ? 'pending'
                 : previous?.status ?? 'pending'
         const completed = status === 'ok' || status === 'error'
+        if (!previous || (previous.status === 'pending' && status === 'running')) markModelActive(mono)
+        if (completed && !previous?.endedAt) {
+          modelMark = mono
+          awaitingUser = false
+        }
         const name = event.name || event.title || previous?.name || 'Antigravity'
         const prevDetails = previous?.details as { kind?: string; title?: string; antigravityDiffs?: ReturnType<typeof antigravityFileDiffs> } | undefined
         const title = event.title && event.title !== name ? event.title : prevDetails?.title

@@ -1231,7 +1231,7 @@
   "sm.ttftShort": "首字",
   "sm.latestSpeed": "最近均速",
   "sm.liveStep": "进行中",
-  "sm.liveSpeedEstimate": "≈ 表示含估算值。缺少逐步输出 Token 时按已收到的内容估算；Antigravity 只计连续正文，不计工具参数和等待时间。",
+  "sm.liveSpeedEstimate": "≈ 表示含估算值。缺少逐步输出 Token 时按已收到的内容估算；Antigravity 按回合累计输出 Token 的增量除以模型生成时间计算，含思考与工具参数，不含工具执行和等你确认的时间；没有增量时才按连续正文估算。",
   "update.available": "有新版本可下载",
   "update.whatsNewTitle": "砚 {v} 更新内容",
   "update.whatsNewDone": "知道了",
