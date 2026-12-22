@@ -44,6 +44,8 @@ function SheetModalToken() {
 // 只靠 data-open 切换显隐和滑动；打开时焦点落到 data-autofocus、选中的页签或第一个可聚焦元素，关上后回到原处。
 export function Sheet({ isOpen, onOpenChange, label, className, overlayClassName, testId, keepMounted = false, transitionMs, children }: SheetProps) {
   const popupRef = useRef<HTMLDivElement | null>(null)
+  // Base UI 收起后会加 hidden，而全局 [hidden] 是最早一层的 !important，后面的样式盖不过，会整块不排版、打开时没有滑入起点
+  const retained = keepMounted ? { hidden: false } : undefined
   const style = transitionMs === undefined ? undefined : ({ '--ui-sheet-ms': `${transitionMs}ms` } as CSSProperties)
   return (
     <DialogPrimitive.Root open={isOpen} onOpenChange={(open) => onOpenChange(open)}>
@@ -52,8 +54,10 @@ export function Sheet({ isOpen, onOpenChange, label, className, overlayClassName
           className={cx('ui-sheet-overlay', keepMounted && 'ui-sheet-overlay--retained', overlayClassName)}
           aria-hidden={keepMounted && !isOpen ? true : undefined}
           style={style}
+          {...retained}
         >
           <DialogPrimitive.Popup
+            {...retained}
             ref={popupRef}
             aria-label={label}
             aria-modal={isOpen ? true : undefined}

@@ -143,4 +143,19 @@ export default async function run({ cdp, newSession, waitFor, sleep, check, shot
   })()`)
   check('窄窗右栏底色仍与主区同色，窗口按钮位置不变', narrow.sheet === narrow.main && narrow.sheet !== 'rgba(0, 0, 0, 0)' && narrow.top >= narrow.chrome - 1 && JSON.stringify(narrow.win) === JSON.stringify(narrowWin), narrow)
   await shot('right-panel-sheet-dark')
+  // 收起后要保留布局、但不能聚焦；再打开要匀速滑入，不能因为没有起点或遮罩被焦点滚动而一步到位
+  await ev(`document.querySelector('[data-testid="v3-head-panel-toggle"]').click()`)
+  await waitFor(`getComputedStyle(document.querySelector('.t3-rp-frame__sheet')).visibility==='hidden'`)
+  await patch({panelMotionMs:600})
+  await waitFor(`document.documentElement.style.getPropertyValue('--panel-dur')==='600ms'`)
+  report.sheetReopen = await ev(`new Promise(resolve=>{
+    const sheet=document.querySelector('.t3-rp-frame__sheet'), left=()=>Math.round(sheet.getBoundingClientRect().left)
+    sheet.querySelector('button')?.focus()
+    const closed={width:Math.round(sheet.getBoundingClientRect().width),focusable:sheet.contains(document.activeElement)}, frames=[], t=performance.now()
+    document.querySelector('[data-testid="v3-head-panel-toggle"]').click()
+    const tick=()=>{frames.push([Math.round(performance.now()-t),left()]);if(performance.now()-t<900)requestAnimationFrame(tick);else{const end=left(),mid=frames.find(f=>f[0]>=300);resolve({closed,end,mid,shown:(mid[1]-end)/closed.width,steps:new Set(frames.map(f=>f[1])).size,focusIn:sheet.contains(document.activeElement)})}}
+    requestAnimationFrame(tick)
+  })`)
+  check('窄窗右栏收起后保留布局且不可聚焦', report.sheetReopen.closed.width > 200 && !report.sheetReopen.closed.focusable, report.sheetReopen)
+  check('窄窗右栏再打开时匀速滑入，半程约露出一半，焦点进入面板', report.sheetReopen.steps > 10 && report.sheetReopen.shown > 0.3 && report.sheetReopen.shown < 0.7 && report.sheetReopen.focusIn, report.sheetReopen)
 }

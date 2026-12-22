@@ -57,7 +57,8 @@ function hasMoreBelow(node: HTMLElement): boolean {
 
 function overlayOutside(card: HTMLElement | null): boolean {
   return isModalOpen() || [...document.querySelectorAll<HTMLElement>('[role="dialog"], [role="menu"], [role="listbox"]')]
-    .some((element) => element.getClientRects().length > 0 && !card?.contains(element))
+    // 窄窗口的右侧浮层收起后仍有排版，只是 visibility: hidden，不能算挡着
+    .some((element) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden' && !card?.contains(element))
 }
 
 export function ApprovalCard({ inline = false }: { inline?: boolean } = {}): JSX.Element | null {

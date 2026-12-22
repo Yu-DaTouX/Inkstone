@@ -15,6 +15,12 @@ const surfaceClaim = new BrowserSurfaceClaim()
 const browserSetBounds = (bounds: NativeBounds): Promise<void> => window.yan.browser.setBounds(bounds)
 const acquireBrowserOverlay = (): (() => void) => useStore.getState().acquireOverlayBlocker(OVERLAY_TOKEN)
 
+/** 窄窗口的右侧浮层还没打开或正在滑动；网页是系统原生视图，跟不上滑动，要等停稳再摆放 */
+function sheetMoving(el: Element): boolean {
+  const sheet = el.closest('.ui-sheet--retained')
+  return !!sheet && (!sheet.hasAttribute('data-open') || sheet.getAnimations().length > 0)
+}
+
 export function useBrowserSurfaceActive(active: boolean, ownerKey: string): void {
   useEffect(() => {
     if (!active) return
@@ -31,11 +37,12 @@ export function useBrowserBoundsSync(
   viewportRef: RefObject<HTMLElement | null>,
   setBounds: (bounds: NativeBounds) => Promise<void> = browserSetBounds
 ): boolean {
-  const [inView, setInView] = useState(true)
+  // 量过位置才算在视野里，否则浮层滑动时网页会先在旧位置闪一下
+  const [inView, setInView] = useState(false)
 
   useEffect(() => {
     if (!active) {
-      setInView(true)
+      setInView(false)
       return
     }
     const el = viewportRef.current
@@ -53,6 +60,11 @@ export function useBrowserBoundsSync(
 
     const measure = (): void => {
       if (disposed) return
+      if (sheetMoving(el)) {
+        setInView(false)
+        schedule()
+        return
+      }
       const bounds = sync.sync(rectOf(el), clip ? rectOf(clip) : null)
       const visible = bounds ? bounds.width > 0 && bounds.height > 0 : false
       setInView((prev) => (prev === visible ? prev : visible))

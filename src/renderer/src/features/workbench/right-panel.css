@@ -212,7 +212,8 @@
   .rp-sheet-overlay {
     top: var(--size-head);
     z-index: var(--z-sheet);
-    overflow: hidden;
+    /* 不能用 hidden：打开时焦点移进还在屏幕外的面板，浏览器会滚动遮罩去够它，滑入就变成一步到位 */
+    overflow: clip;
   }
   /* 网页是系统原生视图，不受圆角裁切；往里收 4px，直角才不会盖住面板的圆角 */
   .t3-rp-frame__sheet .v3-browser__viewport {

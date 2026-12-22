@@ -210,13 +210,7 @@
     min-height: 0;
     outline: none;
   }
-  /* 收起后 Base UI 会加 hidden，这里仍保持布局，只用 visibility 藏起来，里面的预览和终端不受影响 */
-  .ui-sheet-overlay--retained[hidden] {
-    display: block;
-  }
-  .ui-sheet--retained[hidden] {
-    display: flex;
-  }
+  /* 收起后仍保持布局，只用 visibility 藏起来，里面的预览和终端不受影响 */
   .ui-sheet-overlay--retained {
     --ui-sheet-ms: var(--panel-dur, var(--dur-3));
     visibility: hidden;
