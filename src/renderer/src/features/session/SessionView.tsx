@@ -512,11 +512,12 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
   }, [streamingId, tailRunning])
 
   const followGlideRef = useRef(0)
+  // 虚拟列表的总高度晚一帧才更新：尾行刚收起时按尾行的实际底部追，否则会冲过头再被截回来
   const followBottom = useCallback((box: HTMLElement, instant = false) => {
     if (instant || !tailRunningRef.current && performance.now() - followRunRef.current.endedAt > END_GLIDE_MS || prefersReducedMotion()) {
       cancelClockFrame(followGlideRef.current)
       followGlideRef.current = 0
-      pinBottom(box)
+      box.scrollTop = pinnedBottomTop(box, 0)
       return
     }
     if (followGlideRef.current) return
@@ -524,7 +525,7 @@ export function SessionView({ pane }: { pane?: SessionPaneBinding } = {}): JSX.E
     const step = (now: number): void => {
       followGlideRef.current = 0
       if (!stickRef.current || settlingRef.current || !box.isConnected) return
-      const gap = box.scrollHeight - box.clientHeight - box.scrollTop
+      const gap = pinnedBottomTop(box, 0) - box.scrollTop
       if (gap <= 0.5) return
       const dt = Math.min(FOLLOW_FRAME_CAP_MS, Math.max(0, now - last))
       last = now
