@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type JSX } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type JSX, type RefObject } from 'react'
 import { ChevronDown, Eye, Folder, GitBranch } from '../../ui/icons'
 import { useI18n, useT } from '../../i18n'
 import { useStore } from '../../state/store'
@@ -245,7 +245,37 @@ interface HomeTitleProps {
   onPickProject: () => void
 }
 
+/** 字号下限 = --t-title / --t-display（20/32），再窄才省略 */
+const HOME_TITLE_MIN_FIT = 0.625
+
+// 标题长短随项目名变，按实际可用宽度把字号整体缩到单行放下
+function useSingleLineFit(ref: RefObject<HTMLElement | null>, text: string): void {
+  useLayoutEffect(() => {
+    const el = ref.current
+    const box = el?.parentElement
+    if (!el || !box) return
+    const fit = (): void => {
+      el.style.removeProperty('--home-title-fit')
+      const natural = el.scrollWidth
+      const room = el.clientWidth
+      if (natural <= room + 0.5 || natural === 0) return
+      el.style.setProperty('--home-title-fit', String(Math.max(HOME_TITLE_MIN_FIT, Math.floor(((room - 1) / natural) * 1000) / 1000)))
+    }
+    fit()
+    let live = true
+    void document.fonts?.ready.then(() => { if (live) fit() })
+    const observer = new ResizeObserver(fit)
+    observer.observe(box)
+    return () => {
+      live = false
+      observer.disconnect()
+    }
+  }, [ref, text])
+}
+
 function HomeTitle({ text, name, bars, fresh, showUsage, onPickProject }: HomeTitleProps): JSX.Element {
+  const titleRef = useRef<HTMLHeadingElement | null>(null)
+  useSingleLineFit(titleRef, name ? `${text.titleBefore}${name}${text.titleAfter}` : text.titleBare)
   const stats = useUsageStats('all')
   const recent = stats?.heat.slice(-RECENT_DAYS) ?? []
   const values = Array.from({ length: RECENT_DAYS }, (_, i) => recent[i - (RECENT_DAYS - recent.length)]?.tokens ?? 0)
@@ -253,7 +283,7 @@ function HomeTitle({ text, name, bars, fresh, showUsage, onPickProject }: HomeTi
   const tweened = useTweenedNumber(fresh ? total : 0)
   return (
     <section className="v3-home-sky" data-landscape-sky="" data-enter={fresh ? '' : undefined} aria-busy={!stats || undefined}>
-      <h1 className="v3-home-title" data-tight={text.titleTight || undefined} data-testid="v3-home-title">
+      <h1 ref={titleRef} className="v3-home-title" data-tight={text.titleTight || undefined} data-testid="v3-home-title">
         {name ? (
           <>
             {text.titleBefore}

@@ -52,6 +52,7 @@
     overflow: hidden;
     color: var(--fg);
     font: var(--t-display-w) var(--t-display) / var(--t-display-lh) var(--font-ui);
+    font-size: calc(var(--t-display) * var(--home-title-fit, 1));
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -130,14 +131,6 @@
   @container (max-width: 520px) {
     .v3-home-examples {
       grid-template-columns: minmax(0, 1fr);
-    }
-    /* 窄主区里单行标题会把末字硬裁掉，改为均衡的两行 */
-    .v3-home-title {
-      display: -webkit-box;
-      -webkit-box-orient: vertical;
-      -webkit-line-clamp: 2;
-      white-space: normal;
-      text-wrap: balance;
     }
   }
 
