@@ -159,6 +159,9 @@ const api: YanBridge = {
   searchSessions: (query, limit) => invoke('yan:searchSessions', query, limit),
   usageStats: (range) => invoke('yan:usageStats', range),
   launchMagpie: () => invoke('yan:launchMagpie'),
+  yearRecap: (year) => invoke('yan:yearRecap', year),
+  writeYearLetter: (request) => invoke('yan:writeYearLetter', request),
+  cancelYearLetter: () => invoke('yan:cancelYearLetter'),
   usageRates: () => invoke('yan:usageRates'),
   peekSession: (path, opts) => invoke('yan:peekSession', path, opts),
 

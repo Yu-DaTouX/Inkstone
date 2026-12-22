@@ -1,0 +1,54 @@
+@layer features {
+  .recap-invite {
+    --paper: var(--home-print-ink);
+    position: fixed; inset: 0; z-index: var(--z-overlay); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-32); overflow: hidden; perspective: 1400px; color: var(--fg); font-family: var(--font-read); -webkit-app-region: no-drag;
+  }
+  .recap-invite::before { content: ''; position: absolute; inset: 0; background: var(--surface-0); opacity: 0.9; transition: opacity 500ms var(--ease-linear); animation: recap-invite-veil 500ms var(--ease-linear) both; }
+  .recap-invite:is([data-stage='growing'], [data-stage='show'])::before { opacity: 1; }
+  .recap-invite-close { position: absolute; top: var(--s-12); right: var(--s-12); }
+  .recap-invite-hint { position: relative; color: var(--fg2); font-size: 17px; letter-spacing: 0.3em; text-indent: 0.3em; transition: opacity var(--dur-3) var(--ease-linear); animation: recap-invite-veil 700ms var(--ease-linear) 1.1s both; }
+  .recap-invite:not([data-stage='sealed']) .recap-invite-hint { opacity: 0; animation: none; }
+
+  /* 封舌翻过一半时层级从最上落到信纸后面；不用 3D 深度，透明度动画会把它压平 */
+  .recap-envelope { position: relative; width: 480px; height: 310px; transform: rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)); transition: transform 500ms var(--ease-glide); animation: recap-invite-arrive 1.3s var(--ease-glide) both; }
+  .recap-envelope > * { position: absolute; }
+  .recap-envelope p { margin: 0; }
+  .recap-envelope-back { inset: 0; border-radius: var(--r-ctl); background: color-mix(in oklab, var(--paper) 72%, black); box-shadow: var(--shadow-dialog); }
+  .recap-envelope-front { inset: 0; width: 100%; height: 100%; overflow: hidden; border-radius: var(--r-ctl); z-index: 2; }
+  .recap-envelope-front [data-fold='side'] { fill: color-mix(in oklab, var(--paper) 90%, black); }
+  .recap-envelope-front [data-fold='bottom'] { fill: var(--paper); stroke: color-mix(in oklab, var(--paper) 78%, black); stroke-width: 1; }
+  .recap-envelope-to { right: 0; bottom: 26px; left: 0; color: var(--on-media); font-size: 20px; text-align: center; z-index: 3; }
+
+  .recap-envelope-flap { inset: 0 0 auto; z-index: 4; transform-origin: 50% 0; transform: perspective(1200px) rotateX(0deg); transition: transform 760ms var(--ease-inout) 160ms, z-index 0s 540ms; }
+  .recap-envelope-flap svg { display: block; width: 100%; overflow: visible; }
+  .recap-envelope-flap path { fill: color-mix(in oklab, var(--paper) 94%, white); stroke: color-mix(in oklab, var(--paper) 74%, black); stroke-width: 1; }
+  .recap-envelope-seal { position: absolute; left: 50%; bottom: -24px; display: grid; place-items: center; width: 68px; height: 68px; margin-left: -34px; border-radius: 47% 53% 50% 50% / 52% 48% 53% 47%; background: var(--on-media); color: var(--paper); font-size: 34px; line-height: 1; transition: transform 180ms var(--ease-linear), visibility 0s 540ms; }
+
+  .recap-envelope-card { inset: 14px 18px auto; display: flex; flex-direction: column; align-items: center; height: 282px; padding: var(--s-20) var(--s-24); box-sizing: border-box; border-radius: var(--r-xs); background: var(--surface); box-shadow: var(--ring-line); color: var(--fg2); font-size: 17px; z-index: 1; transition: transform 1s var(--ease-glide) 820ms; }
+  .recap-envelope-card .recap-poster-drips { width: 100%; }
+  .recap-envelope-card .recap-poster-drips text { display: none; }
+  .recap-envelope-card [data-seal] { fill: var(--paper); }
+  .recap-envelope-year { margin-top: auto !important; color: var(--fg); font-size: 76px; font-weight: var(--w-semibold); line-height: 1.1; }
+  .recap-envelope-card p:last-child { margin-bottom: var(--s-8); }
+
+  .recap-envelope-open { inset: 0; z-index: 5; padding: 0; border: 0; border-radius: var(--r-ctl); background: none; cursor: pointer; }
+  .recap-envelope-open:focus-visible { outline: none; box-shadow: var(--ring-focus); }
+  @media (hover: hover) {
+    .recap-envelope:has(.recap-envelope-open:hover:enabled) .recap-envelope-seal { transform: scale(1.08) rotate(-4deg); }
+  }
+
+  .recap-invite:not([data-stage='sealed']) .recap-envelope { transform: translateY(70px); }
+  .recap-invite:not([data-stage='sealed']) .recap-envelope-flap { z-index: 0; transform: perspective(1200px) rotateX(-180deg); }
+  .recap-invite:not([data-stage='sealed']) .recap-envelope-seal { visibility: hidden; }
+  .recap-invite:not([data-stage='sealed']) .recap-envelope-card { transform: translateY(-196px); }
+  .recap-invite:is([data-stage='growing'], [data-stage='show']) .recap-envelope-card { z-index: 6; transform: translateY(-40px) scale(4); opacity: 0; transition: transform 620ms var(--ease-exit), opacity 420ms var(--ease-linear) 160ms; }
+  .recap-invite:is([data-stage='growing'], [data-stage='show']) .recap-envelope > :not(.recap-envelope-card) { opacity: 0; transition: opacity 320ms var(--ease-linear); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .recap-invite, .recap-invite *, .recap-invite::before { animation: none !important; transition: none !important; }
+  }
+  :root[data-reduce-motion='true'] :is(.recap-invite, .recap-invite *, .recap-invite::before) { animation: none !important; transition: none !important; }
+
+  @keyframes recap-invite-veil { from { opacity: 0; } }
+  @keyframes recap-invite-arrive { from { opacity: 0; transform: translateY(-46vh) rotateX(38deg) rotateZ(-14deg); } }
+}

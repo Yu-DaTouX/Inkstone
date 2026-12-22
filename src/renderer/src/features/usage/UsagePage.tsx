@@ -18,6 +18,8 @@ import { CurrencyPicker, UsageCurrency } from './UsageCurrency'
 import { cacheHitRate } from '../../../../shared/usage-stats'
 import { CleanModelDialog, CleanOverview, type CleanMetric } from './CleanUsage'
 import { ShareDialog } from './CleanShare'
+import { YearRecap } from '../recap/YearRecap'
+import { recapText } from '../recap/recap-text'
 import { Upload } from '../../ui/icons'
 import './usage-page.css'
 import './usage-styles.css'
@@ -70,6 +72,8 @@ export function UsagePage() {
   const [cleanMetric, setCleanMetric] = useState<CleanMetric>('tokens')
   const [detailKey, setDetailKey] = useState<string | null>(null)
   const [shareOpen, setShareOpen] = useState(false)
+  const [recapOpen, setRecapOpen] = useState(false)
+  const closeRecap = useCallback(() => setRecapOpen(false), [])
   const [magpie, setMagpie] = useState<MagpieResult | 'busy'>()
   const launchMagpie = async () => {
     setMagpie('busy')
@@ -201,6 +205,7 @@ export function UsagePage() {
           <div className="usage-page-head">
             <Button variant="ghost" className="usage-share-open" isDisabled={magpie === 'busy'} onPress={launchMagpie} title={own.magpieHint} data-testid="usage-magpie">{magpie === 'busy' ? own.magpieBusy : own.magpie}</Button>
             {renderUsageToggle({ kind: 'range', value: range, label: t('usage.range'), options: rangeOptions, onChange: (value) => setRange(value as UsageRange) })}
+            <Button variant="ghost" className="usage-share-open" onPress={() => setRecapOpen(true)} data-testid="usage-recap-open">{recapText(lang).open}</Button>
             <Button variant="ghost" className="usage-share-open" icon={<Upload />} isDisabled={!stats || neverUsed} onPress={() => { setShareRange(range); setShareOpen(true) }} data-testid="usage-share-open">{own.share}</Button>
           </div>
         </div>
@@ -409,6 +414,7 @@ export function UsagePage() {
       <div className="profile-section profile-rise" style={{ '--i': 4 } as CSSProperties}>
         <UsageCurrency text={text} />
       </div>
+      {recapOpen ? <YearRecap onClose={closeRecap} /> : null}
       {shareOpen && shareStats ? (
         <ShareDialog
           data={{

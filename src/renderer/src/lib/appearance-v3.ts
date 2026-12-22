@@ -41,7 +41,7 @@ function loadMaple(): Promise<unknown> {
   return mapleRequested
 }
 
-function loadSerif(): Promise<unknown> {
+export function loadSerif(): Promise<unknown> {
   serifRequested ??= import('../design/fonts-serif').catch(() => {
     serifRequested = null
   })

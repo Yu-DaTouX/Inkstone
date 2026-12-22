@@ -15,7 +15,8 @@ import { createRatesService } from '../exchange-rates'
 import { compactionInfo } from '../compaction'
 import { DEFAULT_AUTO_COMPACT_TOKENS } from '../../shared/context-limits'
 import { listSessionArchiveCandidates, listSessions, readTitleSamples, restoreSession, isSessionFileInSessionsDir } from '../sessions'
-import { searchSessionText, warmSessionSearch } from '../session-search'
+import { searchSessionText, warmSessionSearch, yearRecap } from '../session-search'
+import { cancelYearLetter, writeYearLetter } from '../year-letter'
 import { archiveSessionsBatch, getSessionLayout, moveSessionLayout, setSessionFlags } from '../session-layout'
 import { resolveSessionOpenTarget } from '../session-open-target'
 import { beginSessionMove, restoreSessionHeaderCwd, rewriteSessionCwd, sessionMoveInProgress } from '../session-move'
@@ -100,6 +101,9 @@ export function registerSessionIpc(ipc: IpcRegistrar, host: SessionHost): void {
   const { handle } = ipc
   handle('yan:usageStats', async (range: 'all' | '30d' | '7d') => readUsageStatsOffThread(range))
   handle('yan:launchMagpie', launchMagpie)
+  handle('yan:yearRecap', async (year) => yearRecap(Number(year)))
+  handle('yan:writeYearLetter', async (request) => writeYearLetter(request))
+  handle('yan:cancelYearLetter', async () => cancelYearLetter())
   const usageRates = createRatesService({ fetch: (url, init) => net.fetch(url, init) })
   handle('yan:usageRates', async () => usageRates.get())
   handle('yan:fork', async (entryId: string, expected: ExpectedRuntimeOwner) => requiredSessionActionAgent(host, expected)?.fork(entryId) ?? { ok: false, error: sessionActionChanged() })

@@ -2,6 +2,8 @@
   "ease": {
     "src/renderer/src/app/column-glide.ts": 1,
     "src/renderer/src/app/ShellV3.css": 2,
+    "src/renderer/src/features/recap/recap-invite.css": 5,
+    "src/renderer/src/features/recap/recap.css": 3,
     "src/renderer/src/features/settings/appearance/theme-reveal.css": 1,
     "src/renderer/src/features/sidebar/Sidebar.css": 3,
     "src/renderer/src/t3/components/preview/PreviewPanelShell.css": 2

@@ -5,10 +5,11 @@ import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { SessionSearchHit, SessionSearchResult } from '../shared/ipc'
 import { queryTokens, snippetAround, visibleMessage, type VisibleMessage } from '../shared/session-search-text'
+import { buildYearRecap, type RecapMessage, type YearRecap } from '../shared/year-recap'
 import { listSessionFiles, versionOf, type SessionFile } from './session-files'
 import { indexTerms, matchExpression } from './session-index-terms'
 
-const SCHEMA_VERSION = 1
+const SCHEMA_VERSION = 2
 // 消息行号 = 会话编号 × MESSAGES_PER_FILE + 会话内序号，命中后不必回表就知道属于哪个会话
 const MESSAGES_PER_FILE = 2 ** 20
 const FINGERPRINT_BYTES = 4096
@@ -39,9 +40,12 @@ interface Scanned {
   messages: VisibleMessage[]
 }
 
+export type SessionIndexJob = { kind: 'warm' } | { kind: 'search'; query: string; limit: number } | { kind: 'recap'; year: number }
+
 export interface SessionIndex {
   refresh(): Promise<void>
   search(query: string, limit: number): Promise<SessionSearchResult>
+  recap(year: number): Promise<YearRecap | null>
   close(): void
 }
 
@@ -155,6 +159,11 @@ async function scanFile(handle: FileHandle, from: number, listed: string): Promi
 
 async function grewByAppend(handle: FileHandle, row: FileRow, size: number): Promise<boolean> {
   return size > row.offset && row.offset > 0 && (await headOf(handle, row.offset)) === row.head && (await tailOf(handle, row.offset)) === row.tail
+}
+
+export function runSessionIndexJob(index: SessionIndex, job: SessionIndexJob): Promise<unknown> {
+  if (job.kind === 'search') return index.search(job.query, job.limit)
+  return job.kind === 'recap' ? index.recap(job.year) : index.refresh()
 }
 
 export function createSessionIndex(options: { sessionsDir: string; indexFile: string }): SessionIndex {
@@ -313,6 +322,14 @@ export function createSessionIndex(options: { sessionsDir: string; indexFile: st
     })
   }
 
+  function recapOf(year: number): YearRecap | null {
+    const range = [new Date(year, 0, 1).getTime(), new Date(year + 1, 0, 1).getTime()]
+    const current = database()
+    const messages = current.prepare(`select at, text, id / ${MESSAGES_PER_FILE} as session from message where role = 'user' and at >= ? and at < ?`).all(...range) as unknown as RecapMessage[]
+    const replies = current.prepare("select count(*) as count from (select 1 from message where role = 'assistant' and at >= ? and at < ? group by at, substr(text, 1, 64))").get(...range) as { count: number }
+    return buildYearRecap({ year, messages, replies: replies.count })
+  }
+
   return {
     refresh,
     search: (query, limit) => rebuildIfDamaged(async () => {
@@ -320,6 +337,10 @@ export function createSessionIndex(options: { sessionsDir: string; indexFile: st
       if (!tokens.length) return { hits: [], indexed: files.size, total: files.size }
       await refresh()
       return { hits: find(tokens, limit), indexed: files.size, total: files.size }
+    }),
+    recap: (year) => rebuildIfDamaged(async () => {
+      await refresh()
+      return recapOf(year)
     }),
     close
   }

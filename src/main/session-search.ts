@@ -5,7 +5,8 @@ import type { UtilityProcess } from 'electron'
 import type { SessionSearchResult } from '../shared/ipc'
 import { pick } from '../shared/ui-lang'
 import { YAN_DIR } from './paths'
-import type { SessionIndex } from './session-index'
+import type { YearRecap } from '../shared/year-recap'
+import type { SessionIndex, SessionIndexJob } from './session-index'
 import type { SessionIndexRequest } from './session-index-worker'
 import { SESSIONS_DIR } from './sessions'
 import { createUtilityWorker, createWorkerRequests } from './utility-worker'
@@ -17,7 +18,7 @@ class WorkerExitError extends Error {}
 
 const target = { sessionsDir: SESSIONS_DIR, indexFile: join(YAN_DIR, 'session-index.db') }
 const exitedMessage = (): string => pick('会话检索进程已退出', 'Session search process exited')
-const pending = createWorkerRequests<SessionSearchResult | undefined>()
+const pending = createWorkerRequests<unknown>()
 
 const worker = createUtilityWorker({
   path: () => join(dirname(fileURLToPath(import.meta.url)), 'session-index-worker.js'),
@@ -29,7 +30,7 @@ const worker = createUtilityWorker({
     const entry = pending.take(message?.id)
     if (!entry) return
     if (typeof message?.error === 'string' && message.error) entry.fail(new Error(message.error))
-    else entry.settle(message?.value as SessionSearchResult | undefined)
+    else entry.settle(message?.value)
     worker.armIdle()
   },
   onExit(proc) {
@@ -37,13 +38,13 @@ const worker = createUtilityWorker({
   }
 })
 
-function requestFromWorker(proc: UtilityProcess, query: string | null, limit: number): Promise<SessionSearchResult | undefined> {
+function requestFromWorker(proc: UtilityProcess, job: SessionIndexJob): Promise<unknown> {
   return new Promise((settle, fail) => {
     const id = randomUUID()
     worker.cancelIdle()
     pending.add(id, { owner: proc, settle, fail })
     try {
-      proc.postMessage({ id, ...target, query, limit } satisfies SessionIndexRequest)
+      proc.postMessage({ id, ...target, job } satisfies SessionIndexRequest)
     } catch (error) {
       pending.take(id)
       worker.armIdle()
@@ -52,25 +53,24 @@ function requestFromWorker(proc: UtilityProcess, query: string | null, limit: nu
   })
 }
 
-let local: Promise<SessionIndex> | null = null
+let local: SessionIndex | null = null
 
-async function runInMainProcess(query: string | null, limit: number): Promise<SessionSearchResult | undefined> {
-  local ??= import('./session-index').then(({ createSessionIndex }) => createSessionIndex(target))
-  const index = await local
-  if (query !== null) return index.search(query, limit)
-  await index.refresh()
+async function runInMainProcess(job: SessionIndexJob): Promise<unknown> {
+  const { createSessionIndex, runSessionIndexJob } = await import('./session-index')
+  local ??= createSessionIndex(target)
+  return runSessionIndexJob(local, job)
 }
 
-async function run(query: string | null, limit: number): Promise<SessionSearchResult | undefined> {
+async function run(job: SessionIndexJob): Promise<unknown> {
   for (let attempt = 0; ; attempt += 1) {
     let proc: UtilityProcess
     try {
       proc = await worker.ensure()
     } catch {
-      return runInMainProcess(query, limit)
+      return runInMainProcess(job)
     }
     try {
-      return await requestFromWorker(proc, query, limit)
+      return await requestFromWorker(proc, job)
     } catch (error) {
       if (attempt > 0 || !(error instanceof WorkerExitError)) throw error
     }
@@ -81,7 +81,7 @@ let warmed = false
 export function warmSessionSearch(): void {
   if (warmed) return
   warmed = true
-  setTimeout(() => void run(null, 0).catch(() => undefined), WARM_DELAY_MS).unref?.()
+  setTimeout(() => void run({ kind: 'warm' }).catch(() => undefined), WARM_DELAY_MS).unref?.()
 }
 
 let searchSerial = 0
@@ -90,15 +90,18 @@ const latestSearchOf = new Map<string, number>()
 export async function searchSessionText(query: string, limit = 30, requester?: string): Promise<SessionSearchResult> {
   const serial = ++searchSerial
   if (requester !== undefined) latestSearchOf.set(requester, serial)
-  const result = await run(query, limit)
+  const result = (await run({ kind: 'search', query, limit })) as SessionSearchResult
   const superseded = requester !== undefined && latestSearchOf.get(requester) !== serial
-  return result && !superseded ? result : { hits: [], indexed: result?.indexed ?? 0, total: result?.total ?? 0 }
+  return superseded ? { hits: [], indexed: result.indexed, total: result.total } : result
 }
 
-export async function disposeSessionSearch(): Promise<void> {
+export function yearRecap(year: number): Promise<YearRecap | null> {
+  return run({ kind: 'recap', year }) as Promise<YearRecap | null>
+}
+
+export function disposeSessionSearch(): void {
   worker.dispose()
   pending.fail(undefined, () => new Error(exitedMessage()))
-  const index = await local
+  local?.close()
   local = null
-  index?.close()
 }

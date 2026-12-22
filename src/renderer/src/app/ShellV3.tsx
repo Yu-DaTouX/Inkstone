@@ -19,7 +19,7 @@ import { useUiV3, useV3RouteSync } from '../state/ui-v3'
 import { startRunSync } from '../state/runs-v3'
 import { useCurrentRunsSeen } from '../state/use-current-runs-seen'
 import type { RunSnapshot } from '../../../shared/runs'
-import { WhatsNewDialog } from '../features/update/WhatsNewDialog'
+import { AfterUpdate } from '../features/update/AfterUpdate'
 import { FeedbackDialog } from '../features/feedback/FeedbackDialog'
 import { CloseAskDialog } from '../features/window/CloseAskDialog'
 import { FeedbackCoachmark } from '../features/feedback/FeedbackCoachmark'
@@ -782,7 +782,7 @@ export default function ShellV3(): ReactElement {
       ) : null}
       <SessionSwitcher control={sessionSwitcher} />
       <LiveAnnouncer />
-      <WhatsNewDialog />
+      <AfterUpdate suppressed={onboardingOpen} />
       <FeedbackDialog />
       <CloseAskDialog />
       <FeedbackCoachmark suppressed={onboardingOpen} />
