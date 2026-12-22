@@ -173,6 +173,13 @@
     padding: 0 var(--s-12);
     border-bottom: var(--hair, 1px) solid color-mix(in srgb, var(--line) 60%, transparent);
   }
+  /* 终端正文与工具栏同底色且顶着边排字，靠留白分不开 */
+  .rp-surface:is([data-kind='terminal'], [data-kind='terminalTab']) > .rp-sub {
+    height: var(--size-head);
+    min-height: var(--size-head);
+    margin-bottom: var(--s-4);
+    border-bottom: var(--hair, 1px) solid var(--line);
+  }
   .rp-sub:not(:has(.rp-sub-title > *, .rp-sub-tools > *, .rp-sub-menu)) {
     display: none;
   }
