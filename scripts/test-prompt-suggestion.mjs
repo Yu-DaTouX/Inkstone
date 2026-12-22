@@ -12,16 +12,10 @@ import {
   parseSuggestion,
   SUGGESTION_MIN_CHANCE,
   finalReply,
-  EVIDENCE_HIGH_CHARS,
-  EVIDENCE_LOW_CHARS,
-  SEPARATE_SYSTEM_PROMPT,
   cacheIsCold,
-  evidenceStart,
   isCredentialLike,
   lowerReasoning,
-  predictionRoute,
-  suggestionInstruction,
-  visibleTurns
+  suggestionInstruction
 } from '../resources/pi-extensions/prompt-suggestion.js'
 import { habitPhrase, loadUserPhrases, projectFamily } from '../resources/pi-extensions/user-phrases.js'
 
@@ -223,73 +217,33 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
   ok(cleanSuggestion('先跑测试', '', asked) === '先跑测试' && cleanSuggestion('先测试', '', '要提交还是先测试？') === '先测试', '选助手给的选项照常显示')
   ok(cleanSuggestion('先做第一部分', '', asked) === '先做第一部分' && cleanSuggestion('为什么要异步？', '', asked) === '为什么要异步？', '回答提问或自己发问照常显示')
 
-  const registry = { find: (provider, id) => ({ provider, id, api: id.startsWith('claude') ? 'anthropic-messages' : 'openai-codex-responses' }), streamSimple: () => ({}) }
-  const opus = predictionRoute({ provider: 'anthropic', id: 'claude-opus-5-5', api: 'anthropic-messages' }, registry)
-  ok(opus === null, 'Claude 主会话用同一模型重发主请求，不另派小模型')
-  const gpt = predictionRoute({ provider: 'openai-codex', id: 'gpt-6', api: 'openai-codex-responses' }, registry)
-  ok(gpt?.model.id === 'gpt-6-luna' && gpt.reasoning === 'low', 'GPT 主会话用 GPT-6 Luna，思考 low')
-  ok(predictionRoute({ provider: 'commandcode', id: 'deepseek/deepseek-v4.1-flash', api: 'openai-completions' }, registry) === null, 'DeepSeek 等其他模型仍用同一模型重发主请求')
-  ok(predictionRoute({ provider: 'openai-codex', id: 'gpt-6', api: 'openai-codex-responses' }, { find: () => undefined, streamSimple: () => ({}) }) === null, '找不到 Luna（比如没登录）时退回同模型')
-
-  const entry = (role, text) => ({ type: 'message', message: { role, content: [{ type: 'text', text }] } })
-  const branch = [
-    entry('user', '修一下测试'),
-    { type: 'message', message: { role: 'assistant', content: [{ type: 'text', text: '我先看看。' }, { type: 'toolCall', name: 'read' }] } },
-    { type: 'message', message: { role: 'toolResult', content: [{ type: 'text', text: '文件内容很长' }] } },
-    entry('assistant', '修好了，要提交吗？'),
-    entry('user', '<subagent-notification>子代理完成</subagent-notification>'),
-    entry('user', '[模型错误恢复 · 自动继续 1/1]\n继续'),
-    { type: 'compaction', summary: '摘要' },
-    entry('user', '提交吧'),
-    entry('assistant', '已提交。')
-  ]
-  const turns = visibleTurns(branch)
-  ok(turns.length === 2 && turns[0] === '[user]\n修一下测试\n\n[assistant]\n我先看看。\n\n修好了，要提交吗？', '只留用户和助手的文字，按轮合并，工具结果不带')
-  ok(!turns.join('').includes('子代理完成') && !turns.join('').includes('模型错误恢复') && !turns.join('').includes('摘要'), '宿主注入的通知、续跑与压缩摘要不算用户发言')
-  const afterSubagent = visibleTurns([
-    entry('user', '派子代理跑一下测试'),
-    entry('assistant', '已派出子代理。'),
-    entry('user', '<subagent-notification id="s1" status="done">\n通过\n</subagent-notification>'),
-    entry('assistant', '子代理跑完了，全部通过，要提交吗？')
-  ])
-  ok(afterSubagent.length === 1 && afterSubagent[0].includes('子代理跑完了，全部通过，要提交吗？') && !afterSubagent[0].includes('subagent-notification'), '主会话收到子代理通知后的助手汇报保留在当前轮，通知本身不拼进用户发言')
-
-  const big = Array.from({ length: 30 }, (_, i) => `t${i}` + 'x'.repeat(9000))
-  const first = evidenceStart(big)
-  const kept = (from) => big.slice(from).reduce((sum, turn) => sum + turn.length, 0)
-  ok(first > 0 && kept(first) <= EVIDENCE_LOW_CHARS, '超过上限时从最早的轮次整段丢，降到下限以内')
-  const grown = [...big, 'y'.repeat(9000), 'z'.repeat(9000)]
-  ok(evidenceStart(grown, first) === first, '之后几轮不再挪起点，前缀不变才能命中缓存')
-  ok(evidenceStart(['a', 'b'], 0) === 0 && EVIDENCE_HIGH_CHARS > EVIDENCE_LOW_CHARS, '没超上限时从头开始')
-
-  const calls = []
-  const statuses = []
-  const luna = { provider: 'openai-codex', id: 'gpt-6-luna', api: 'openai-codex-responses' }
-  const sepRegistry = {
-    find: (provider, id) => (id === 'gpt-6-luna' ? luna : undefined),
-    complete: async () => { throw new Error('同模型路径不该被调用') },
-    streamSimple: (model, context, options) => {
-      calls.push({ model, context, options })
-      return { result: async () => ({ stopReason: 'stop', content: [{ type: 'text', text: '提交吧。 | 60' }] }) }
+  for (const api of ['openai-responses', 'openai-codex-responses']) {
+    const h = harness({ api })
+    const { ctx, suggestion, calls, statuses } = h
+    ctx.model.id = 'gpt-6.3-astra'
+    ctx.modelRegistry.find = () => ({ id: 'gpt-6-luna' })
+    ctx.modelRegistry.streamSimple = () => { throw new Error('不应切换独立模型') }
+    const input = [{ role: 'user', content: '修一下' }, { type: 'function_call_output', call_id: 't', output: '通过' }]
+    const payload = { input, tools: [{ name: 'read' }], prompt_cache_key: 's1', reasoning: { effort: 'medium' } }
+    const run = async (text, usage) => {
+      suggestion.onRequest({ payload }, ctx)
+      await suggestion.onAgentEnd({ messages: [{ ...reply(text), usage }] }, ctx)
+      await settle()
     }
+    await run('已修好。', { input: 500, cacheRead: 30000 })
+    const [call] = calls
+    ok(calls.length === 1 && call.model === ctx.model && call.options.sessionId === 's1' && call.options.disableContinuation, api + '：沿用当前模型和会话，不走 Luna')
+    ok((api === 'openai-codex-responses') === (call.options.transport === 'sse'), api + '：只隔离 Codex WebSocket 续传')
+    ok(call.payload.input[1] === input[1] && call.payload.input.at(-1).content[0].text.includes('<assistant-reply>\n已修好。') && input.length === 2, api + '：保留工具结果并追加最新回复，不改主请求')
+    ok(call.payload.prompt_cache_key === 's1' && call.payload.reasoning.effort === 'low' && call.payload.tool_choice === 'none' && call.payload.tools === payload.tools, api + '：保留缓存键，降低思考，禁止调用工具')
+    ok(statuses.at(-1)?.[1] === '提交吧', api + '：非重复建议正常显示')
+    h.start('提交吧')
+    ctx.sessionManager.getBranch = () => [{ type: 'message', message: { role: 'user', content: '提交吧\u200b。' } }]
+    await run('已提交，工作树干净。')
+    ok(calls.length === 2 && statuses.at(-1)?.[1] === undefined, api + '：已提交后不复读含零宽字符的上一句')
+    await run('已完成。', { input: 10001, cacheRead: 0 })
+    ok(calls.length === 2, api + '：大量未缓存输入不重发')
   }
-  const sepCtx = {
-    model: { provider: 'openai-codex', id: 'gpt-6', api: 'openai-codex-responses' },
-    modelRegistry: sepRegistry,
-    ui: { setStatus: (key, text) => statuses.push([key, text]) },
-    sessionManager: { getSessionId: () => 's9', getBranch: () => branch.slice(0, 4) }
-  }
-  const sep = createPromptSuggestion({ enabled: () => true })
-  sep.onAgentEnd({ messages: [reply('修好了，要提交吗？')] }, sepCtx)
-  await settle()
-  ok(calls.length === 1 && calls[0].model === luna, 'GPT 主会话的预测发给 Luna，不重发主请求')
-  ok(calls[0].context.systemPrompt === SEPARATE_SYSTEM_PROMPT && calls[0].context.messages.length === 1 && calls[0].context.messages[0].role === 'user', '固定说明放系统提示，每轮一条消息，只往后追加')
-  ok(calls[0].options.reasoning === 'low' && calls[0].options.sessionId === 's9:prompt-suggestion' && calls[0].options.maxTokens === 1024, '低思考、独立缓存键、输出有上限')
-  ok(statuses.at(-1)?.[1] === '提交吧。', '独立模型的结果照样推到输入框')
-  sepCtx.sessionManager.getBranch = () => branch
-  sep.onAgentEnd({ messages: [reply('已提交。')] }, sepCtx)
-  await settle()
-  ok(statuses.length === 1, '和用户上一句（提交吧）一样的预测不显示')
 }
 
 {
@@ -381,11 +335,11 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
     const answer = { stopReason: 'stop', content: [{ type: 'text', text: 'NONE' }] }
     const ctx = {
       model, ui: { setStatus: () => {} },
-      modelRegistry: { find: () => ({ provider: 'openai-codex', id: 'gpt-6-luna', api: 'openai-codex-responses' }), complete: async (_m, _c, options) => { calls.push(JSON.stringify(options.onPayload())); return answer }, streamSimple: (_m, context) => { calls.push(context.systemPrompt); return { result: async () => answer } } },
+      modelRegistry: { complete: async (_m, _c, options) => { calls.push(JSON.stringify(options.onPayload())); return answer } },
       sessionManager: { getSessionId: sessionId, getSessionFile: () => 'x', getBranch: () => [{ type: 'message', message: { role: 'user', content: '改一下' } }] }
     }
     for (let i = 0; i < rounds; i += 1) {
-      suggestion.onRequest({ payload: { messages: [{ role: 'user', content: 'hi' }] } }, ctx)
+      suggestion.onRequest({ payload: { [model.api === 'anthropic-messages' ? 'messages' : 'input']: [{ role: 'user', content: 'hi' }] } }, ctx)
       await suggestion.onAgentEnd({ messages: [reply('改好了')] }, ctx)
     }
     return { calls, loads }
@@ -394,10 +348,10 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
   const gpt = { provider: 'openai-codex', id: 'gpt-6', api: 'openai-codex-responses' }
   const same = await run({ model: claude, habitsEnabled: () => true, rounds: 2 })
   ok(same.calls.length === 2 && same.loads === 1 && same.calls[0].includes('- 提交吧 ×7') && same.calls[0].includes('- 修了吧') && !same.calls[0].includes('修了吧 ×'), '常用短句随指令附在末尾，每个会话只读一次')
-  const separate = await run({ model: gpt, habitsEnabled: () => true, rounds: 2 })
-  ok(separate.calls[0].startsWith(SEPARATE_SYSTEM_PROMPT) && separate.calls[0].includes('- 提交吧 ×7') && separate.calls[0] === separate.calls[1], '独立请求放在系统提示末尾，各轮不变')
+  const gptRun = await run({ model: gpt, habitsEnabled: () => true, rounds: 2 })
+  ok(gptRun.loads === 1 && gptRun.calls.length === 2 && gptRun.calls.every(call => call.includes('- 提交吧 ×7')), 'GPT 同模型请求沿用会话短句')
   const off = await run({ model: gpt, habitsEnabled: () => false })
-  ok(off.loads === 0 && off.calls[0] === SEPARATE_SYSTEM_PROMPT, '记忆关掉的会话不读也不带历史短句')
+  ok(off.loads === 0 && !off.calls[0].includes('- 提交吧 ×7'), '记忆关掉的会话不读也不带历史短句')
 }
 
 {
@@ -464,6 +418,8 @@ try {
   ok(ui.PROMPT_SUGGESTION_STATUS_KEY === SUGGESTION_STATUS_KEY, '\u8f93\u5165\u6846\u548c\u6269\u5c55\u7528\u540c\u4e00\u4e2a\u72b6\u6001\u952e')
   const view = { suggestion: '\u63d0\u4ea4\u5427', dismissed: null, enabled: true, running: false, answering: false, value: '', attachmentCount: 0 }
   ok(ui.visibleSuggestion(view) === '\u63d0\u4ea4\u5427', '\u8f93\u5165\u6846\u7a7a\u7740\u65f6\u663e\u793a\u5efa\u8bae')
+  ok(ui.visibleSuggestion({ ...view, lastUser: '提交吧\u200b。' }) === null, '输入框拦截与上句重复的旧灰字')
+  ok(ui.visibleSuggestion({ ...view, lastUser: '修一下' }) === '提交吧', '不误拦不同的下一句')
   ok(ui.visibleSuggestion({ ...view, value: 'a' }) === null && ui.visibleSuggestion({ ...view, attachmentCount: 1 }) === null, '\u6709\u5b57\u6216\u6709\u9644\u4ef6\u65f6\u4e0d\u663e\u793a')
   ok(ui.visibleSuggestion({ ...view, running: true }) === null && ui.visibleSuggestion({ ...view, answering: true }) === null, '\u8fd0\u884c\u4e2d\u6216\u5728\u7b54\u9898\u65f6\u4e0d\u663e\u793a')
   ok(ui.visibleSuggestion({ ...view, suggestion: '!rm -rf build' }) === null && ui.visibleSuggestion({ ...view, suggestion: '/new' }) === null, '\u8f93\u5165\u6846\u4e5f\u4e0d\u663e\u793a ! \u6216 / \u5f00\u5934\u7684\u5efa\u8bae\uff08\u53cc\u91cd\u4fdd\u9669\uff09')

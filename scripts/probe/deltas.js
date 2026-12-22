@@ -86,25 +86,30 @@
 
     out.push('')
     out.push('=== 渲染 ===')
-    const node = document.querySelector('[data-msg-id="dl-text"]')
-    if (!node) {
-      out.push('  ⤺ 跳过渲染断言：外壳当前没有把会话消息挂进 DOM（'
-        + 'views=' + document.querySelectorAll('.v3-msg').length
-        + '），合成消息不在可见视图里')
-    } else {
+    const { messages } = store.getState()
+    try {
+      store.setState({ messages: [{ id: 'dl-user', role: 'user', text: '图片宽度', timestamp: Date.now() }, msg('dl-text')] })
       const renderDeadline = Date.now() + 5000
-      let rendered = false
-      while (Date.now() < renderDeadline) {
-        if (String(node.textContent ?? '').includes('最终全文')) {
-          rendered = true
-          break
-        }
-        await sleep(150)
-      }
-      ok(rendered, '拼接后的文本已渲染到界面')
+      const assistant = () => document.querySelector('.v3-msg.assistant')
+      while (!assistant()?.textContent.includes('最终全文') && Date.now() < renderDeadline) await sleep(100)
+      const node = assistant()
+      if (!ok(node?.textContent.includes('最终全文'), '拼接后的文本已渲染到界面')) return out.join('\n')
+
+      const text = '![图标|80](./icon.png)\n\n![左|48%](./icon.png) ![右|48%](./icon.png)\n\n![原图](./icon.png) ![保留|auto](./icon.png)'
+      push({ ch: 'msg-update', payload: { id: 'dl-text', patch: { text } } })
+      await flushNow()
+      const deadline = Date.now() + 3000
+      while (!node.querySelector('.v3-md-sized') && Date.now() < deadline) await sleep(50)
+      const boxes = [...node.querySelectorAll('.v3-md-sized')]
+      ok(boxes.length === 3 && boxes[0].offsetWidth === 80, '像素宽度生效，原图和无效后缀不加宽度')
+      ok(boxes.slice(1).length === 2 && boxes.slice(1).every(box => Math.abs(box.offsetWidth - box.parentElement.clientWidth * 0.48) < 1)
+        && boxes[1].offsetTop === boxes[2].offsetTop, '两张 48% 的图片在同一行')
+      ok([...node.querySelectorAll('img.v3-md-image')].map(img => img.alt).join(',') === '图标,左,右,原图,保留|auto', '仅有效宽度从图片描述中剥离')
+    } finally {
+      store.setState({ messages })
     }
   } catch (error) {
-    out.push('  探针出错: ' + (error?.message ?? String(error)))
+    out.push('  ✗ 探针出错: ' + (error?.message ?? String(error)))
   }
 
   return out.join('\n')

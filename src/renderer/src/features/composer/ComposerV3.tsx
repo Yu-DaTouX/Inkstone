@@ -436,8 +436,10 @@ export function ComposerV3(): JSX.Element {
   useEffect(() => {
     if (!suggestionStatus) setDismissedSuggestion(null)
   }, [suggestionStatus])
+  const lastUser = useStore((s) => s.statuses[PROMPT_SUGGESTION_STATUS_KEY] ? s.messages.findLast((m) => m.role === 'user')?.text : undefined)
   const suggestion = visibleSuggestion({
     suggestion: suggestionStatus,
+    lastUser,
     dismissed: dismissedSuggestion,
     enabled: suggestionsEnabled && !antigravity,
     running: roundRunning || submitAdapter.isSendBusy,

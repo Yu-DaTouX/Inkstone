@@ -250,7 +250,7 @@ async function respond(res, text, done, requestNo) {
   try {
     if (text.includes('<pending-action>') && text.includes('REVIEWSLOW')) await sleep(Number(/REVIEWSLOW(\d+)/.exec(text)?.[1] ?? 20) * 1000)
     if (text.includes('<pending-action>')) await streamText(text.includes('REVIEWALLOW') ? '{"decision":"allow","reason":"用户明确要求了这个操作"}' : '{"decision":"deny","reason":"用户没有要求删除注册表项"}', 20, 5)
-    else if (text.includes(SUGGESTION_MARKER)) await streamText('继续下一步', 20, 5)
+    else if (text.includes(SUGGESTION_MARKER)) await streamText('继续下一步 | 80', 20, 5)
     else if (text.includes('[砚宿主通知：工作流')) await streamText('工作流的结果收到了。', 20, 10)
     else if (text.includes('<subagent-notification')) await streamText('好的，收到。', 20, 10)
     else if (/WFREPLY<<<[\s\S]*?>>>/.test(text)) {
