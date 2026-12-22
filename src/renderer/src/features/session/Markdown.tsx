@@ -343,9 +343,14 @@ function sizeAttr(value: unknown): string | undefined {
 }
 
 function MarkdownImage(props: { src?: string; alt?: string; width?: unknown }): JSX.Element | null {
-  const width = useContext(MarkdownHtml) ? sizeAttr(props.width) : undefined
-  const image = <MarkdownImageBody src={props.src} alt={props.alt} />
-  return width && image ? <span className="v3-md-sized" style={{ width }}>{image}</span> : image
+  const html = useContext(MarkdownHtml)
+  const alt = props.alt ?? ''
+  const separator = html ? -1 : alt.lastIndexOf('|')
+  const suffix = separator < 0 ? undefined : sizeAttr(alt.slice(separator + 1))
+  const sized = suffix !== undefined && parseFloat(suffix) > 0
+  const width = html ? sizeAttr(props.width) : sized ? suffix : undefined
+  const image = <MarkdownImageBody src={props.src} alt={sized ? alt.slice(0, separator).trimEnd() : alt} />
+  return width ? <span className="v3-md-sized" style={{ width }}>{image}</span> : image
 }
 
 function MarkdownImageBody({ src, alt }: { src?: string; alt?: string }): JSX.Element | null {

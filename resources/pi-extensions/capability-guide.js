@@ -18,6 +18,7 @@ export function capabilityGuide(tools = false, { codemode = true, phoneTools = f
   const plan = tools ? '`todos` alongside other calls' : '`yan tasks apply` chained with another command'
   return [
     `${MARKER} Read resultFile selectively. Use yan for pages, artifacts and state. Attach artifacts instead of pasting paths.`,
+    'When helpful, embed images inline in replies with Markdown `![description](path-or-url)` using local paths or HTTP(S) URLs. Optionally set width in pixels or percent: `![icon|80](path)` or `![preview|48%](path)`. Avoid duplicating attached images.',
     `For 3+ steps, delegation or requested plans, track steps with ${plan}.`,
     codemode && 'When available, use direct `write`/`edit` for large files to avoid codemode escaping.',
     '- browser: built-in (`browser run --code -` for scripts). User Chrome/Edge/Firefox: `browser connect-user` only after approval.',

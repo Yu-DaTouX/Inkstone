@@ -65,6 +65,8 @@ await runSuite(import.meta.url, async (ok, compile) => {
     await run({ action: 'add', items: [{ text: title }] })
     ok(requests[0]?.action === 'set' && requests[0]?.items[0].text === 'A' && requests[1]?.action === 'add' && requests[1]?.items[0].text === title, 'todos：示例可直接执行，80 个 Unicode 字符按原文发送')
   }
+  ok(mod.CAPABILITY_GUIDE.includes('![description](path-or-url)') && mod.CAPABILITY_GUIDE.includes('local paths or HTTP(S) URLs'), '能力说明：告知模型可在回复正文中嵌入本地和网络图片')
+  ok(mod.CAPABILITY_GUIDE.includes('![icon|80](path)') && mod.CAPABILITY_GUIDE.includes('![preview|48%](path)'), '能力说明：正文图片可指定像素或百分比宽度')
   const visual = mod.VISUAL_ANSWER_GUIDE
   const grammarModel = { model: { compat: { supportsOpenAIGrammarTools: true } } }
   {
