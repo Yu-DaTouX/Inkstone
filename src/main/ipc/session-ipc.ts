@@ -4,6 +4,7 @@ import type { ExpectedRuntimeOwner, PeekOptions } from '../../shared/ipc'
 import { requiredSessionActionAgent, sessionActionChanged } from './session-action-target'
 import { net, shell } from 'electron'
 import { createSessionPreview } from '../session-preview'
+import { readSessionSelection } from '../session-selection'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { YAN_DIR } from '../paths'
@@ -95,6 +96,7 @@ export async function selectSessionWithHost(host: SessionHost, target: SelectedS
   }
   if (res.ok && res.id) void host.pushRunnerSnapshot(res.id)
   host.pushRunners()
+  if (res.ok && res.deferred) res.selection = await readSessionSelection(target)
   return res
 }
 

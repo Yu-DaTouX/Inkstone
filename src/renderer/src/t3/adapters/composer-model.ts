@@ -94,7 +94,7 @@ export function useComposerModelAdapter(): ComposerModelAdapter {
   const { discovery: external, discover: discoverAntigravity } = useAntigravityDiscovery(cwd)
   const models = useStore((s) => s.models) ?? EMPTY_MODELS
   const providers = useStore((s) => s.authProviders) ?? EMPTY_PROVIDERS
-  const remembered = useStore((s) => (s.session ? '' : s.sessions.find((item) => item.id === s.peekedSessionId)?.model ?? ''))
+  const remembered = useStore((s) => (s.session ? '' : s.pendingActivation?.selection?.model ?? s.sessions.find((item) => item.id === s.peekedSessionId)?.model ?? ''))
   const split = remembered.indexOf('/')
   const provider = useStore((s) => s.session?.model?.provider ?? '') || (split > 0 ? remembered.slice(0, split) : '')
   const id = useStore((s) => s.session?.model?.id ?? '') || (split > 0 ? remembered.slice(split + 1) : '')

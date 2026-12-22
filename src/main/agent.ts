@@ -143,7 +143,8 @@ import {
   modelKeyOf,
   normalizeModelInfo,
   normalizeThinkingLevels,
-  resolveThinkingLevels
+  resolveThinkingLevels,
+  supportedThinkingLevels
 } from '../shared/model-capabilities'
 import { attachModelPrice } from './models/price'
 import type {
@@ -4269,7 +4270,10 @@ export class AgentController extends EventEmitter {
     const res = await this.rpc.command<{ models?: ModelInfo[] }>('get_available_models')
     if (!res.success) return []
     return (res.data?.models ?? [])
-      .map((raw) => attachModelPrice(normalizeModelInfo(raw), raw))
+      .map((raw): ModelInfo | undefined => {
+        const model = attachModelPrice(normalizeModelInfo(raw), raw)
+        return model && { ...model, thinkingLevels: supportedThinkingLevels(raw) }
+      })
       .filter((model): model is ModelInfo => model !== undefined)
   }
 

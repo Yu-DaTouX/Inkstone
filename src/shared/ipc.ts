@@ -359,6 +359,7 @@ export interface ModelInfo {
   contextWindowAssumed?: boolean
   maxTokens?: number
   maxTokensStatus?: CapabilityStatus
+  thinkingLevels?: string[]
   cost?: { input: number; output: number; cacheRead?: number; cacheWrite?: number }
 }
 
@@ -497,6 +498,13 @@ export interface SessionSummary {
 }
 
 export type SessionScope = 'global' | 'project' | 'pending'
+
+export interface SessionSelection {
+  model?: string
+  thinkingLevel?: string
+  thinkingOptions?: { id: string; name: string }[]
+  thinkingKnown?: boolean
+}
 
 export type SessionQuoteResult =
   | { ok: true; path: string; messages: number }
@@ -1567,6 +1575,7 @@ export interface YanBridge {
     via?: 'hit' | 'reuse' | 'new'
     deferred?: boolean
     deferredReason?: 'cwd-busy' | 'limit' | 'preview'
+    selection?: SessionSelection
     error?: string
   }>
   setVisibleRunnerSessions(sessions: VisibleRunnerSession[]): Promise<boolean>

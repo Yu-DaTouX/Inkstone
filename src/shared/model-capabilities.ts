@@ -1,3 +1,4 @@
+import { THINKING_LEVELS } from './thinking-levels'
 import type {
   CapabilityStatus,
   ModelCapabilitySnapshot,
@@ -80,6 +81,24 @@ export function normalizeModelInfo(raw: unknown): ModelInfo | undefined {
     ...(maxTokens ? { maxTokens } : {}),
     maxTokensStatus: maxTokens ? 'known' : 'unknown'
   }
+}
+
+// 与 pi 的 getSupportedThinkingLevels / clampThinkingLevel 同规则；预览态没有 pi 进程可问，只能按模型表推出。
+export function supportedThinkingLevels(raw: unknown): string[] {
+  const model = (raw && typeof raw === 'object' ? raw : {}) as { reasoning?: unknown; thinkingLevelMap?: Record<string, unknown> | null }
+  if (model.reasoning !== true) return ['off']
+  return THINKING_LEVELS.filter((level) => {
+    const mapped = model.thinkingLevelMap?.[level]
+    return mapped !== null && (mapped !== undefined || (level !== 'xhigh' && level !== 'max'))
+  })
+}
+
+export function clampThinkingLevel(level: string, levels: readonly string[]): string {
+  if (!levels.length || levels.includes(level)) return level
+  const at = THINKING_LEVELS.indexOf(level)
+  if (at < 0) return levels[0]!
+  return THINKING_LEVELS.slice(at).find((item) => levels.includes(item)) ??
+    THINKING_LEVELS.slice(0, at).findLast((item) => levels.includes(item)) ?? levels[0]!
 }
 
 export function normalizeThinkingLevels(

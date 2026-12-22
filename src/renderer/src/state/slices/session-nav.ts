@@ -252,7 +252,7 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
     }
     if (res.deferred) {
       set({
-        pendingActivation: { sessionFile: sum?.path ?? path, sessionId: res.sessionId ?? sum?.id, projectId, scope, cwd },
+        pendingActivation: { sessionFile: sum?.path ?? path, sessionId: res.sessionId ?? sum?.id, projectId, scope, cwd, ...(res.selection ? { selection: res.selection } : {}) },
         peekedPath: path,
         peekedSessionId: res.sessionId ?? sum?.id ?? null,
         ...(res.deferredReason === 'limit' || res.deferredReason === 'preview' ? {} : {
@@ -297,7 +297,8 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
     if (!pending) return true
     if (expected && hasComposerIdentity(expected) && !sameComposerView(get(), expected)) return false
     const gate = nav.gate
-    const res = await piCall(() => window.yan.selectSession(pending))
+    const { selection: _, ...activation } = pending
+    const res = await piCall(() => window.yan.selectSession(activation))
     if (gate !== nav.gate || get().pendingActivation !== pending) return false
     if (expected && hasComposerIdentity(expected) && !sameComposerView(get(), expected)) return false
     if (!res.ok || res.deferred) {

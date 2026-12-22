@@ -15,6 +15,7 @@ import type {
   QueueState,
   RuntimeEnvelope,
   RunnerStatus,
+  SessionSelection,
   SessionState,
   SessionStats,
   SessionSummary,
@@ -212,6 +213,7 @@ export interface Store {
     projectId?: string
     scope?: 'global' | 'project' | 'pending'
     cwd: string
+    selection?: SessionSelection
   } | null
 
   activeRunnerId: string | null
@@ -363,7 +365,12 @@ export type QuotaResumeWait = {
   holdUntil?: number
 }
 
-export function currentThinkingLevels(state: Pick<Store, 'session' | 'thinkingLevels'>): string[] {
+const NO_LEVELS: string[] = []
+
+export function currentThinkingLevels(state: Pick<Store, 'session' | 'thinkingLevels'> & Partial<Pick<Store, 'pendingActivation' | 'models'>>): string[] {
+  const preview = state.session ? undefined : state.pendingActivation?.selection
+  if (preview) return preview.thinkingOptions?.map(({ id }) => id) ??
+    state.models?.find((model) => `${model.provider}/${model.id}` === preview.model)?.thinkingLevels ?? NO_LEVELS
   const own = state.session?.availableThinkingLevels
   if (state.session?.model?.provider === 'antigravity') return own ?? []
   return state.session?.thinkingLevelsStatus === 'known' && Array.isArray(own) ? own : state.thinkingLevels

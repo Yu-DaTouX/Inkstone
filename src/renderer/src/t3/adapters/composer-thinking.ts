@@ -2,6 +2,7 @@ import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useT } from '../../i18n'
 import { currentThinkingLevels, useStore } from '../../state/store'
+import { clampThinkingLevel } from '../../../../shared/model-capabilities'
 import { thinkLevelLabel } from '../../state/think-label'
 import {
   buildLockedReasoningDescriptor,
@@ -40,8 +41,10 @@ function pendingThinkingSnapshot(): PendingThinking {
 }
 
 function thinkingOwner(state: ReturnType<typeof useStore.getState>): string {
-  const { session, activeRunnerId, peekedSessionId } = state
-  return JSON.stringify([peekedSessionId, session?.sessionId, activeRunnerId, session?.model?.provider, session?.model?.id])
+  // 预览会话改档会先激活它，期间运行实例与 session 都会换；身份只看会话和模型，激活时连点的后几次才不会被丢掉
+  const { session, peekedSessionId, pendingActivation } = state
+  const model = session?.model ? `${session.model.provider}/${session.model.id}` : pendingActivation?.selection?.model
+  return JSON.stringify([peekedSessionId ?? session?.sessionId, model])
 }
 
 async function sendThinking(request: ThinkingRequest): Promise<void> {
@@ -63,7 +66,7 @@ async function sendThinking(request: ThinkingRequest): Promise<void> {
 
 export function requestThinkingLevel(sessionId: string, level: string): void {
   const state = useStore.getState()
-  if (state.session?.sessionId !== sessionId || state.peekedSessionId) return
+  if ((state.peekedSessionId ?? state.session?.sessionId) !== sessionId) return
   const request = { sessionId, owner: thinkingOwner(state), level }
   setPendingThinking(request)
   if (sendingThinking) {
@@ -88,16 +91,21 @@ export type ComposerTraitsAdapter = {
   select: (value: string) => void
 }
 
-export function selectComposerThinking({ session }: Pick<ReturnType<typeof useStore.getState>, 'session'>) {
-  const antigravity = session?.model?.provider === 'antigravity'
+type ThinkingView = Pick<ReturnType<typeof useStore.getState>, 'session'> &
+  Partial<Pick<ReturnType<typeof useStore.getState>, 'peekedSessionId' | 'pendingActivation'>>
+
+export function selectComposerThinking({ session, peekedSessionId, pendingActivation }: ThinkingView) {
+  const preview = session ? undefined : pendingActivation?.selection
+  const antigravity = session ? session.model?.provider === 'antigravity' : !!preview?.model?.startsWith('antigravity/')
   return {
     antigravity,
     // 原生 pi 运行中改档由主进程直接交给 pi，从下一次模型请求生效，不需要在这里锁；只有 Antigravity 后端会在回合进行中拒绝。
     busy: antigravity && (!!session?.isStreaming || !!session?.isCompacting || !!session?.isAgentRunning),
-    sessionId: session?.sessionId ?? '',
-    storedLevel: session?.thinkingLevel || 'off',
-    thinkingLevelsStatus: session?.thinkingLevelsStatus,
-    options: antigravity ? session?.antigravity?.thinking?.options : undefined
+    sessionId: peekedSessionId ?? session?.sessionId ?? '',
+    storedLevel: session?.thinkingLevel || preview?.thinkingLevel || 'off',
+    thinkingLevelsStatus: session?.thinkingLevelsStatus ??
+      (antigravity && preview?.thinkingKnown && !preview.thinkingOptions ? 'unsupported' as const : undefined),
+    options: antigravity ? session?.antigravity?.thinking?.options ?? preview?.thinkingOptions : undefined
   }
 }
 
@@ -108,7 +116,8 @@ export function useComposerTraits(): ComposerTraitsAdapter | null {
   const levels = useStore(useShallow(currentThinkingLevels))
   const pending = useSyncExternalStore(subscribePendingThinking, pendingThinkingSnapshot)
 
-  const level = pending?.owner === owner && (!antigravity || levels.includes(pending.level)) ? pending.level : storedLevel
+  const level = pending?.owner === owner && (!antigravity || levels.includes(pending.level)) ? pending.level
+    : antigravity ? storedLevel : clampThinkingLevel(storedLevel, levels)
   const explicitlyUnsupported = antigravity && thinkingLevelsStatus === 'unsupported'
   const unsupportedReason =
     levels.length > 1

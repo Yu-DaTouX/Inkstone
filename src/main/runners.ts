@@ -1,6 +1,6 @@
 import { pick } from '../shared/ui-lang'
 import type { AgentController } from './agent'
-import type { RunnerStatus, RuntimeEnvelope, SessionScope } from '../shared/ipc'
+import type { RunnerStatus, RuntimeEnvelope, SessionScope, SessionSelection } from '../shared/ipc'
 import type { UiAnswerResult } from './ui-requests'
 import type { McpNativeBootWitness } from './mcp/app-native-witness'
 import type { McpServerStatus } from '../shared/mcp'
@@ -119,6 +119,7 @@ export interface SelectResult {
   via?: 'hit' | 'reuse' | 'new'
   deferred?: boolean
   deferredReason?: 'cwd-busy' | 'limit' | 'pending-work' | 'preview'
+  selection?: SessionSelection
   error?: string
 }
 
