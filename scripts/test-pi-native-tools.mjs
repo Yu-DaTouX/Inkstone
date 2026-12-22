@@ -30,6 +30,12 @@ const imageProbe = process.argv.includes('--image')
 const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 assert(!projectPackagePolicy || controllerMode, 'project package policy must exercise AgentController')
 const localTools = process.argv.includes('--no-mcp') || desktopCodemode || imageProbe
+const loadProjector = async () => {
+  const { build } = await import('esbuild')
+  const outfile = resolve('out/test/native-context-projector.mjs')
+  await build({ entryPoints: ['src/main/session-items/projector.ts'], outfile, bundle: true, packages: 'external', platform: 'node', format: 'esm', logLevel: 'silent' })
+  return import(pathToFileURL(outfile))
+}
 const server = createServer((req, res) => {
   let body = ''
   req.on('data', part => { body += part })
@@ -167,7 +173,7 @@ try {
     if (!nativeSearch) {
       const recorded = entries.find(entry => entry.message?.role === 'toolResult' && entry.message.toolCallId === 'native-code')?.message.nestedCalls
       assert(recorded?.calls.some(call => call.name === toolName && call.status === (guardProbe ? 'error' : 'ok')))
-      const { projectHistory } = await import(pathToFileURL(resolve('out/test/pi-compat-projector.mjs')))
+      const { projectHistory } = await loadProjector()
       const history = projectHistory(entries.filter(entry => entry.type === 'message').map(entry => entry.message))
       assert(history.some(message => message.toolCalls?.some(call => call.name === toolName && call.parentToolCallId === 'native-code')))
       if (localTools) assert(entries.some(entry => entry.customType === 'codemode-store'))
@@ -177,7 +183,7 @@ try {
       assert(end?.result?.content?.some(block => block.type === 'image' && block.mimeType === 'image/png' && block.data === PNG_1PX), 'live codemode result carries the image block')
       const stored = entries.find(entry => entry.message?.role === 'toolResult' && entry.message.toolCallId === 'native-code')?.message
       assert(stored?.content?.some(block => block.type === 'image' && block.data === PNG_1PX), 'history keeps the codemode image block')
-      const { projectHistory } = await import(pathToFileURL(resolve('out/test/pi-compat-projector.mjs')))
+      const { projectHistory } = await loadProjector()
       const history = projectHistory(entries.filter(entry => entry.type === 'message').map(entry => entry.message))
       assert(history.some(message => message.toolCalls?.some(call => call.id === 'native-code' && call.images?.length === 1)), 'normalized history attaches the image to the codemode call')
       if (controller) {
