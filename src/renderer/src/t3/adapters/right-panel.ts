@@ -5,7 +5,7 @@ import type { LauncherAction, PanelMode, T3Surface } from '../components/right-p
 import { shortcutKeysText, shortcutOverridesFromSettings } from '../../app/shortcuts'
 import type { WorkspaceOwner } from '../../features/workbench/types'
 import { panelToolLabel, usePanelTexts } from '../../features/workbench/use-panel-actions'
-import { subagentPaneName } from '../../features/session/SubagentTranscriptPane'
+import { subagentPaneName } from '../../features/session/subagent-pane-name'
 import { useTerminalTabTitle } from '../../state/terminal-tabs'
 import { canMoveSurfaceToDock, canSplitSurface, clampPanelWidth, currentPanelEntry, panelGroups, rightGroupCount, useRightPanel, useRightPanelEntry, type PanelToolKind, type RightPanelSurface } from '../../state/right-panel'
 import { reopenLastClosed } from '../../state/right-panel-reopen'

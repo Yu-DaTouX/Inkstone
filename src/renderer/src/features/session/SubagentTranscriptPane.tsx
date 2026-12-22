@@ -25,7 +25,8 @@ import { SubagentReview } from './SubagentReview'
 import { SubagentComposer } from './SubagentComposer'
 import { forwardedText } from './subagent-composer'
 import { foldBrief } from './subagent-brief-fold'
-import { SUBAGENT_CARD_BOT, compactTaskPaths, subagentTitle, useSubagentView } from './SubagentLine'
+import { SUBAGENT_CARD_BOT, useSubagentView } from './SubagentLine'
+import { subagentPaneName } from './subagent-pane-name'
 import { retrySubagent, rowLang, stopSubagentChecked, switchSubagentPane, useSubagentRow } from './subagent-actions'
 import { subagentNeighbor, subagentSessionPeers } from './subagent-list'
 import { useSubagentModelName } from './subagent-model-name'
@@ -75,10 +76,6 @@ function useFullTranscript(run: SubagentRun): SubagentRun {
     return () => { alive = false }
   }, [run.id, run.transcriptOmitted])
   return useMemo(() => (run.transcriptOmitted && loaded ? { ...run, transcript: loaded } : run), [run, loaded])
-}
-
-export function subagentPaneName(run: Pick<SubagentRun, 'task' | 'brief'>): string {
-  return run.brief?.title || compactTaskPaths(subagentTitle(run.task))
 }
 
 const FOCUS_TRIES = 12

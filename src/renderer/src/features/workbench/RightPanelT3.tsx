@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent as ReactKeyboardEvent, type KeyboardEventHandler, type ReactElement, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent as ReactKeyboardEvent, type KeyboardEventHandler, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { PanelToggleIcon } from '../../ui/PanelToggleIcon'
 import { EllipsisVertical, Eye, Minimize2, PanelRight, SquareX, X } from '../../ui/icons'
@@ -11,11 +11,11 @@ import { useI18n } from '../../i18n'
 import { useStore } from '../../state/store'
 import { DOCK_BOTTOM_DEFAULT, DOCK_BOTTOM_MIN, DOCK_LEFT_DEFAULT, DOCK_LEFT_MIN, PANEL_GROUP_MIN_WIDTH, fileSurface, panelFocus, panelGroups, pullRequestSurface, rightGroupCount, toolSurface, useRightPanel, useRightPanelEntry, type PanelEdgeDock, type PanelToolKind, type RightPanelEntry, type RightPanelGroup, type RightPanelSurface } from '../../state/right-panel'
 import { panelLayoutOf, type PanelLayout, type PanelSpace } from '../../state/panel-layout'
-import { WorkflowPane } from '../session/WorkflowPane'
-import { SubagentTranscriptPane } from '../session/SubagentTranscriptPane'
-import { WatchPane } from '../watch/WatchPane'
-import { RemoteControlPane } from '../remote-control/RemoteControlPane'
-import { PullRequestDetail } from '../github/PullRequestDetail'
+const WorkflowPane = lazy(() => import('../session/WorkflowPane').then((m) => ({ default: m.WorkflowPane })))
+const SubagentTranscriptPane = lazy(() => import('../session/SubagentTranscriptPane').then((m) => ({ default: m.SubagentTranscriptPane })))
+const WatchPane = lazy(() => import('../watch/WatchPane').then((m) => ({ default: m.WatchPane })))
+const RemoteControlPane = lazy(() => import('../remote-control/RemoteControlPane').then((m) => ({ default: m.RemoteControlPane })))
+const PullRequestDetail = lazy(() => import('../github/PullRequestDetail').then((m) => ({ default: m.PullRequestDetail })))
 import { PaneChromeContext, paneMenuSignature, type PaneChrome, type PaneMenuItem } from './pane-chrome'
 import { previewPathFor, type PreviewOpenOptions } from './preview-state'
 import { usePreviewBindings } from './preview-bindings'
@@ -845,7 +845,9 @@ function SurfaceView({ surface, panelKey, shown, live, owner, panes, text, panel
         </div>
       ) : null}
       <div className="rp-surface-body">
-        <PaneChromeContext.Provider value={chrome}>{body}</PaneChromeContext.Provider>
+        <PaneChromeContext.Provider value={chrome}>
+          <Suspense fallback={null}>{body}</Suspense>
+        </PaneChromeContext.Provider>
         {blocked ? (
           <div className="rp-block">
             <EmptyState

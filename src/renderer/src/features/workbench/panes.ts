@@ -1,41 +1,39 @@
-import { createElement, Suspense, type JSX } from 'react'
+import { createElement, Suspense, type ComponentType, type JSX } from 'react'
 import { preloadable } from '../../lib/preloadable'
-import { FilesPane } from '../files/FilesPane'
-import { BrowserPane } from '../browser/BrowserPane'
-import { ChangesPane } from '../changes/ChangesPane'
-import { ContextPane } from './ContextPane'
-import { BranchPane } from './BranchPane'
-import { LogsPane } from './LogsPane'
-import { TracePane } from './TracePane'
-import { QuotaPane } from './QuotaPane'
-import { DevicePane } from '../device/DevicePane'
-import { PullRequestsPane } from '../github/PullRequestsPane'
-import type { PreviewPaneProps, TerminalPaneProps, WorkbenchPaneComponents } from './types'
+import type {
+  BranchPaneProps,
+  BrowserPaneProps,
+  ChangesPaneProps,
+  ContextPaneProps,
+  DevicePaneProps,
+  FilesPaneProps,
+  LogsPaneProps,
+  PreviewPaneProps,
+  PullRequestsPaneProps,
+  QuotaPaneProps,
+  TerminalPaneProps,
+  WorkbenchPaneComponents,
+  WorkspaceOwner
+} from './types'
 
-const terminalPane = preloadable<TerminalPaneProps>(() => import('../terminal/TerminalPane').then((mod) => ({ default: mod.TerminalPane })))
-const previewPane = preloadable<PreviewPaneProps>(() => import('../preview/PreviewPane').then((mod) => ({ default: mod.PreviewPane })))
-const LazyTerminalPane = terminalPane.Component
-const LazyPreviewPane = previewPane.Component
-
-function TerminalPane(props: TerminalPaneProps): JSX.Element {
-  return createElement(Suspense, { fallback: null }, createElement(LazyTerminalPane, props))
-}
-
-function PreviewPane(props: PreviewPaneProps): JSX.Element {
-  return createElement(Suspense, { fallback: null }, createElement(LazyPreviewPane, props))
+function lazyPane<P extends object>(load: () => Promise<{ default: ComponentType<P> }>): ComponentType<P> {
+  const entry = preloadable<P>(load)
+  return function LazyPane(props: P): JSX.Element {
+    return createElement(Suspense, { fallback: null }, createElement(entry.Component, props))
+  }
 }
 
 export const WORKBENCH_PANES: WorkbenchPaneComponents = {
-  changes: ChangesPane,
-  terminal: TerminalPane,
-  files: FilesPane,
-  browser: BrowserPane,
-  preview: PreviewPane,
-  context: ContextPane,
-  branch: BranchPane,
-  logs: LogsPane,
-  quota: QuotaPane,
-  device: DevicePane,
-  pullRequests: PullRequestsPane,
-  trace: TracePane
+  changes: lazyPane<ChangesPaneProps>(() => import('../changes/ChangesPane').then((mod) => ({ default: mod.ChangesPane }))),
+  terminal: lazyPane<TerminalPaneProps>(() => import('../terminal/TerminalPane').then((mod) => ({ default: mod.TerminalPane }))),
+  files: lazyPane<FilesPaneProps>(() => import('../files/FilesPane').then((mod) => ({ default: mod.FilesPane }))),
+  browser: lazyPane<BrowserPaneProps>(() => import('../browser/BrowserPane').then((mod) => ({ default: mod.BrowserPane }))),
+  preview: lazyPane<PreviewPaneProps>(() => import('../preview/PreviewPane').then((mod) => ({ default: mod.PreviewPane }))),
+  context: lazyPane<ContextPaneProps>(() => import('./ContextPane').then((mod) => ({ default: mod.ContextPane }))),
+  branch: lazyPane<BranchPaneProps>(() => import('./BranchPane').then((mod) => ({ default: mod.BranchPane }))),
+  logs: lazyPane<LogsPaneProps>(() => import('./LogsPane').then((mod) => ({ default: mod.LogsPane }))),
+  quota: lazyPane<QuotaPaneProps>(() => import('./QuotaPane').then((mod) => ({ default: mod.QuotaPane }))),
+  device: lazyPane<DevicePaneProps>(() => import('../device/DevicePane').then((mod) => ({ default: mod.DevicePane }))),
+  pullRequests: lazyPane<PullRequestsPaneProps>(() => import('../github/PullRequestsPane').then((mod) => ({ default: mod.PullRequestsPane }))),
+  trace: lazyPane<{ owner: WorkspaceOwner; visible?: boolean }>(() => import('./TracePane').then((mod) => ({ default: mod.TracePane })))
 }

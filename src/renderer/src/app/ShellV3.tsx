@@ -56,12 +56,11 @@ import { NativeSessionSurfaces } from '../features/session/native'
 import { PanelErrorBoundary, V3ErrorBoundary } from './ErrorBoundary'
 import { RightPanelT3, requestNewPanelMenu } from '../features/workbench/RightPanelT3'
 import { WORKBENCH_PANES } from '../features/workbench/panes'
-import { filesClaimsQuickOpen } from '../features/files/FilesPane'
+import { filesClaimsQuickOpen } from '../features/files/files-quick-open'
 import { useWorkspaceOwner } from '../features/workbench/use-owner'
 import { useChatFilePreview } from '../features/preview/use-chat-file-preview'
 import { useLiveHtmlFollow } from '../features/preview/live-html'
 import { prefetchRepos } from '../features/workbench/repo-memory'
-import { useWorkspaceHasChanges } from '../features/workbench/use-workspace-branch'
 import { activateWorkspaceOwner, captureActivationTarget } from '../features/workbench/activation'
 import { WORKBENCH_ACTIVE_TABS, WORKBENCH_TABS, type WorkbenchTabId } from '../features/workbench/types'
 import { usePruneSubagentSurfaces } from '../features/workbench/use-subagent-surfaces'
@@ -439,7 +438,6 @@ export default function ShellV3(): ReactElement {
   )
   const activePaneKind = panelOpen ? panelEntry.surfaces.find((item) => item.id === panelEntry.active)?.kind ?? null : null
   const activePane = activePaneKind === 'file' ? 'files' : activePaneKind
-  const changesDirty = useWorkspaceHasChanges(owner.cwd || null, route.name === 'chat')
   const terminalRunning = useTerminalRunning(owner.key || null, route.name === 'chat')
 
   const openWorkspaceTab = useCallback((tab: WorkbenchTabId | PanelToolKind): Promise<boolean> => {
@@ -703,7 +701,6 @@ export default function ShellV3(): ReactElement {
             splitActive={!singlePane}
             openPanes={openPanes}
             activePane={activePane}
-            changesDirty={changesDirty}
             terminalRunning={terminalRunning}
             onTogglePane={togglePaneFromHeader}
           />

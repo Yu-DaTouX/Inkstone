@@ -27,7 +27,6 @@ interface Props {
   splitActive?: boolean
   openPanes: ReadonlySet<WorkbenchTabId>
   activePane?: string | null
-  changesDirty: boolean
   terminalRunning?: boolean
   onTogglePane: (tab: WorkbenchTabId) => void
 }
