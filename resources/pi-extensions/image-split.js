@@ -8,6 +8,9 @@ const PART_HEIGHT = 1500
 const OVERLAP = 100
 const TAIL = 300
 const MAX_PARTS = 6
+/** 超过 MAX_PARTS 段时只给头尾各几段，其余由模型用 read 的 offset 自己取 */
+const EDGE_PARTS = 2
+const READ_PARTS = 4
 const MIN_ASPECT = 2.5
 const MIN_SCALE = 0.5
 const PART_BYTES = 768 * 1024
@@ -44,7 +47,7 @@ export function isTall(size, maxHeight = 2000) {
 }
 
 function tagged(jpeg, text) {
-  const body = Buffer.from(text, 'latin1')
+  const body = Buffer.from(text, 'utf8')
   const head = Buffer.from([0xff, 0xfe, 0, 0])
   head.writeUInt16BE(body.length + 2, 2)
   // 放在 18 字节的 JFIF 段之后，JFIF 要求自己紧跟文件头
@@ -53,23 +56,47 @@ function tagged(jpeg, text) {
 
 export function partInfo(image) {
   if (image?.type !== 'image' || typeof image.data !== 'string') return null
-  const head = Buffer.from(image.data.slice(0, 160), 'base64').toString('latin1')
-  if (head.indexOf(TAG) !== TAG_AT) return null
-  const match = /^(\d+)\/(\d+) (\d+)-(\d+)\/(\d+) (\d+)x(\d+);/.exec(head.slice(TAG_AT + TAG.length))
+  if (Buffer.from(image.data.slice(0, 64), 'base64').indexOf(TAG, 0, 'latin1') !== TAG_AT) return null
+  const length = Buffer.from(image.data.slice(0, 32), 'base64').readUInt16BE(TAG_AT - 2) - 2
+  const text = Buffer.from(image.data.slice(0, Math.ceil((TAG_AT + length) / 3) * 4), 'base64').toString('utf8', TAG_AT + TAG.length, TAG_AT + length)
+  const match = /^(\d+)\/(\d+) (\d+)-(\d+)\/(\d+) (\d+)x(\d+);(.*)$/.exec(text)
   if (!match) return null
-  const [index, count, top, bottom, height, width, shown] = match.slice(1).map(Number)
-  return { index, count, top, bottom, height, width, shown }
+  const [index, count, top, bottom, height, width, shown] = match.slice(1, 8).map(Number)
+  return { index, count, top, bottom, height, width, shown, path: match[8] }
 }
 
-export function partLabel({ index, count, top, bottom, height, width, shown }) {
+const readHint = (path, offset) => path
+  ? ` To see them, call read with path ${JSON.stringify(path)} and offset ${offset} (for a tall image, offset is a pixel row; each call returns up to ${READ_PARTS} parts).`
+  : ''
+
+export function partLabel({ index, count, top, bottom, height, width, shown, path }, before) {
   const scale = shown < width ? `, scaled from ${width} to ${shown} px wide` : ''
-  const repeat = index > 1 ? ` The top ${Math.round(OVERLAP * width / shown)} rows repeat the end of part ${index - 1}; count anything there once.` : ''
-  const rest = index === count && bottom < height ? ` Rows ${bottom}-${height} are only in the overview, not in any part.` : ''
-  return `[Part ${index}/${count} of the tall image above: rows ${top}-${bottom} of ${height}${scale}.${repeat}${rest}]`
+  const end = before?.bottom ?? 0
+  const repeat = end > top ? ` The top ${end - top} rows repeat the end of part ${index - 1}; count anything there once.` : ''
+  const overlap = Math.round(OVERLAP * width / shown)
+  const gap = before && end < top ? ` Rows ${end}-${top} are missing here and unreadable in the overview.${readHint(path, end - overlap)}` : ''
+  const rest = index === count && bottom < height ? ` Rows ${bottom}-${height} follow below this part.${readHint(path, bottom - overlap)}` : ''
+  return `[Part ${index}/${count} of the tall image above: rows ${top}-${bottom} of ${height}${scale}.${repeat}${gap}${rest}]`
+}
+
+function planSpans(height, step, overlap, tail, from) {
+  const all = []
+  const start = from === undefined ? 0 : Math.max(0, Math.min(Math.floor(from), height - step))
+  for (let top = start; ;) {
+    // 剩一小截就并进这一段，不单独占一张
+    const bottom = height - top <= step + tail ? height : top + step
+    all.push([top, bottom])
+    if (bottom === height) break
+    top = bottom - overlap
+  }
+  if (from !== undefined) return all.slice(0, READ_PARTS)
+  if (all.length <= MAX_PARTS) return all
+  const end = Array.from({ length: EDGE_PARTS }, (_, i) => height - i * (step - overlap)).reverse().map((bottom) => [bottom - step, bottom])
+  return [...all.slice(0, EDGE_PARTS), ...end]
 }
 
 /** 太高的图缩进限制后字就糊了，按原宽从上到下切段；不需要切或切不了时返回空数组 */
-export function splitTallImage(bytes, maxHeight) {
+export function splitTallImage(bytes, { maxHeight, path = '', from } = {}) {
   const size = imageSize(bytes)
   if (!isTall(size, maxHeight) || hasTransparentArea(bytes)) return []
   const lib = loadPhoton()
@@ -81,14 +108,7 @@ export function splitTallImage(bytes, maxHeight) {
     const step = Math.round(PART_HEIGHT * width / shown)
     const overlap = Math.round(OVERLAP * width / shown)
     const tail = Math.round(TAIL * width / shown)
-    const spans = []
-    for (let top = 0; spans.length < MAX_PARTS;) {
-      // 剩一小截就并进这一段，不单独占一张
-      const bottom = height - top <= step + tail ? height : top + step
-      spans.push([top, bottom])
-      if (bottom === height) break
-      top = bottom - overlap
-    }
+    const spans = planSpans(height, step, overlap, tail, from)
     return spans.map(([top, bottom], i) => {
       let part = lib.crop(image, 0, top, width, bottom)
       try {
@@ -102,7 +122,7 @@ export function splitTallImage(bytes, maxHeight) {
           jpeg = Buffer.from(part.get_bytes_jpeg(quality))
           if (jpeg.length <= PART_BYTES) break
         }
-        return { type: 'image', mimeType: 'image/jpeg', data: tagged(jpeg, `${TAG}${i + 1}/${spans.length} ${top}-${bottom}/${height} ${width}x${shown};`).toString('base64') }
+        return { type: 'image', mimeType: 'image/jpeg', data: tagged(jpeg, `${TAG}${i + 1}/${spans.length} ${top}-${bottom}/${height} ${width}x${shown};${path}`).toString('base64') }
       } finally {
         part.free()
       }
@@ -121,7 +141,7 @@ export function labelParts(messages) {
     const labels = message.content.map(partInfo)
     if (!labels.some(Boolean)) return message
     changed = true
-    return { ...message, content: message.content.flatMap((part, i) => labels[i] ? [{ type: 'text', text: partLabel(labels[i]) }, part] : [part]) }
+    return { ...message, content: message.content.flatMap((part, i) => labels[i] ? [{ type: 'text', text: partLabel(labels[i], labels[i].index > 1 ? labels[i - 1] : undefined) }, part] : [part]) }
   })
   return changed ? next : null
 }

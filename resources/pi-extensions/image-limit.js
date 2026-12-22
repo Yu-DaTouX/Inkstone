@@ -1,6 +1,8 @@
-import { readFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { hasTransparentArea } from './image-alpha.js'
 import { imageSize, isTall, labelParts, partInfo, splitTallImage } from './image-split.js'
 import { loadPiCore, modelSeesImages } from './pi-core.js'
@@ -42,8 +44,27 @@ function headSize(part) {
   try { return imageSize(Buffer.from(part.data.slice(0, 256 * 1024), 'base64')) } catch { return null }
 }
 
-function split(bytes, ctx) {
-  try { return splitTallImage(bytes, resizeOf(ctx)?.maxHeight) } catch { return [] }
+function split(bytes, ctx, options) {
+  try { return splitTallImage(bytes, { maxHeight: resizeOf(ctx)?.maxHeight, ...options }) } catch { return [] }
+}
+
+const EXTENSIONS = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp' }
+
+/** 模型要回头看原图得有路径。命名和 src/main/sources.ts 的 saveImage 一致：粘贴时多半已经存过，删会话时一起清 */
+async function originalPath(bytes, mimeType, ctx) {
+  try {
+    const session = String(ctx.sessionManager.getSessionId() ?? '').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120)
+    if (!session || /^\.+$/.test(session) || !EXTENSIONS[mimeType]) return ''
+    const dir = join(process.env.YAN_DATA_DIR?.trim() || join(homedir(), '.inkstone', 'yan'), 'sources', session)
+    const file = join(dir, createHash('sha256').update(bytes).digest('hex').slice(0, 32) + EXTENSIONS[mimeType])
+    if (!existsSync(file)) {
+      await mkdir(dir, { recursive: true })
+      await writeFile(file, bytes, { flag: 'wx' })
+    }
+    return file
+  } catch {
+    return ''
+  }
 }
 
 async function fitImages(parts, ctx) {
@@ -57,12 +78,15 @@ async function fitImages(parts, ctx) {
   const next = []
   for (const [i, part] of parts.entries()) {
     next.push(todo[i]?.compact ? await compactImage(part) : part)
-    if (todo[i]?.split) next.push(...split(Buffer.from(part.data, 'base64'), ctx))
+    if (todo[i]?.split) {
+      const bytes = Buffer.from(part.data, 'base64')
+      next.push(...split(bytes, ctx, { path: await originalPath(bytes, part.mimeType, ctx) }))
+    }
   }
   return next.length > parts.length || next.some((part, i) => part !== parts[i]) ? next : null
 }
 
-/** read 交出来的图已经缩过，要回到原文件切 */
+/** read 交出来的图已经缩过，要回到原文件切；offset 对图片本来无效，这里当作起始像素行 */
 async function readParts(event, ctx) {
   const path = event.input?.path
   if (event.toolName !== 'read' || typeof path !== 'string' || !modelSeesImages(ctx?.model)) return []
@@ -70,9 +94,11 @@ async function readParts(event, ctx) {
   const size = note && { width: Number(note[1]), height: Number(note[2]) }
   if (!isTall(size, resizeOf(ctx)?.maxHeight)) return []
   try {
-    const bytes = await readFile(resolve(ctx.cwd, path.replace(/^~(?=[\\/])/, homedir())))
+    const file = resolve(ctx.cwd, path.replace(/^~(?=[\\/])/, homedir()))
+    const bytes = await readFile(file)
+    const from = Number.isFinite(event.input.offset) && event.input.offset > 0 ? event.input.offset : undefined
     const actual = imageSize(bytes)
-    return actual?.width === size.width && actual.height === size.height ? split(bytes, ctx) : []
+    return actual?.width === size.width && actual.height === size.height ? split(bytes, ctx, { path: file, from }) : []
   } catch {
     return []
   }

@@ -1,7 +1,7 @@
 import './lib/test-isolate.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -59,7 +59,7 @@ const imagesIn = (body) => body.messages.flatMap((message) => Array.isArray(mess
   .filter((part) => part.type === 'image_url').map((part) => part.image_url.url.split(',')[1])
 
 const textsIn = (body) => body.messages.flatMap((message) => Array.isArray(message.content) ? message.content : [{ type: 'text', text: message.content }])
-  .filter((part) => part.type === 'text').map((part) => part.text ?? '')
+  .filter((part) => part.type === 'text').flatMap((part) => (part.text ?? '').split('\n'))
 
 await runSuite(import.meta.url, async (ok, compile) => {
   const { imagesOf } = await compile('src/main/normalize.ts')
@@ -118,7 +118,7 @@ export default (pi) => pi.registerTool({ name: 'shot', label: 'shot', descriptio
     const extensions = [shotTool, ...(extension ? [resolve('resources/pi-extensions', extension)] : [])]
     const child = spawn(process.execPath, [cli, '--mode', 'rpc', '--no-session', '--no-extensions', '--no-skills', '--no-context-files', ...extensions.flatMap((path) => ['--extension', path])], {
       cwd: dir,
-      env: { ...process.env, PI_CODING_AGENT_DIR: agentDir, HOME: home, USERPROFILE: home, PI_OFFLINE: '1' },
+      env: { ...process.env, PI_CODING_AGENT_DIR: agentDir, YAN_DATA_DIR: join(home, 'data'), HOME: home, USERPROFILE: home, PI_OFFLINE: '1' },
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true
     })
@@ -203,10 +203,21 @@ export default (pi) => pi.registerTool({ name: 'shot', label: 'shot', descriptio
       const { body } = await turn([tall, small], undefined, '看 @图2\n\n（附图按添加顺序编号：图1、图2）')
       const parts = body.messages.at(-1).content.map((part) => part.type === 'text' ? part.text : 'image')
       ok(parts.filter((text) => /^图\d：$/.test(text)).join() === '图1：,图2：' && parts.indexOf('图2：') === parts.length - 2, '切段不占图片编号', parts.join('|'))
-      const long = imagesIn((await turn([png(1600, 12000, 1)])).body).slice(-7)
-      const last = textsIn(requests.at(-1).body).filter((text) => text.startsWith('[Part ')).at(-1)
-      ok(long.length === 7 && size(long[1]) === '1500x1500' && size(long[6]) === '1500x1500' && last.includes('Part 6/6') && last.includes('scaled from 1600 to 1500') && last.includes('Rows 9065-12000 are only in the overview'),
-        '超长图最多 6 段，并说明哪些行没给', `${describe(long)} ${last}`)
+      const long = png(1600, 14000, 1)
+      const sent = await turn([long])
+      const segments = imagesIn(sent.body).slice(-5)
+      const labels = textsIn(sent.body).filter((text) => text.startsWith('[Part ')).slice(-4)
+      const path = JSON.parse(/path ("(?:[^"\\\\]|\\\\.)*")/.exec(labels[2])?.[1] ?? '""')
+      ok(segments.map(size).join(' ') === '229x2000 1500x1500 1500x1500 1500x1500 1500x1500' &&
+        ['rows 0-1600 of', 'rows 1493-3093 of', 'rows 10907-12507 of', 'rows 12400-14000 of'].every((rows, i) => labels[i].includes(rows)), '超过 6 段时给前 2 段和后 2 段', labels.join('\n'))
+      ok(labels[2].includes('Rows 3093-10907 are missing') && labels[2].includes('offset 2986') && !labels[2].includes('repeat') && !labels[3].includes('follow'), '写明缺哪些行和怎么取', labels[2])
+      ok((await readFile(path)).equals(long), '原图按路径能读到，内容一致', path)
+      const more = await turn(undefined, { name: 'read', args: { path, offset: 2986 } })
+      const fetched = textsIn(more.body).filter((text) => text.startsWith('[Part ')).slice(-4)
+      ok(['rows 2986-4586 of', 'rows 4479-6079 of', 'rows 5972-7572 of', 'rows 7465-9065 of'].every((rows, i) => fetched[i].includes(rows)) && fetched[3].includes('Rows 9065-14000 follow') && fetched[3].includes('offset 8958'),
+        'read 带 offset 从指定行接着给，并提示下一次从哪开始', fetched.join('\n'))
+      const tail = textsIn((await turn(undefined, { name: 'read', args: { path, offset: 99999 } })).body).filter((text) => text.startsWith('[Part ')).at(-1)
+      ok(tail.includes('Part 1/1') && tail.includes('rows 12400-14000 of'), 'offset 超出图高时给最后一段', tail)
     })
     await withPi({ extension: 'image-labels.js', settings: { images: { autoResize: false } } }, async (turn) => {
       ok(imagesIn((await turn([big])).body)[0] === original, '关掉「自动缩小大图」后原样发送')
