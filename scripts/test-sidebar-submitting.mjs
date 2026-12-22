@@ -3,10 +3,10 @@ import { runSuite } from './lib/test-suite.mjs'
 await runSuite(import.meta.url, async (ok, compile) => {
   globalThis.localStorage ??= { getItem: () => null, setItem: () => {}, removeItem: () => {} }
   globalThis.window ??= { localStorage: globalThis.localStorage, addEventListener: () => {}, removeEventListener: () => {} }
-  const { submittingRuns, withUnlistedRuns, buildSidebarSections } = await compile('', {
+  const { activeThreadKeyOf, submittingRuns, withUnlistedRuns, buildSidebarSections } = await compile('', {
     stdin: {
       contents: `
-        export { submittingRuns, withUnlistedRuns } from './src/renderer/src/t3/adapters/sidebar/threads'
+        export { activeThreadKeyOf, submittingRuns, withUnlistedRuns } from './src/renderer/src/t3/adapters/sidebar/threads'
         export { buildSidebarSections } from './src/renderer/src/t3/adapters/sidebar/sections'
       `,
       resolveDir: process.cwd(),
@@ -33,4 +33,9 @@ await runSuite(import.meta.url, async (ok, compile) => {
   ok(submittingRuns([submission], [], [{ ...live, phase: { kind: 'done', at: now + 5, seen: true } }], owners).length === 0, '很快就结束的一轮不会又变回运行中')
   ok(submittingRuns([submission], [{ id: 's1' }], [], owners).length === 0, '已在列表里的会话不重复')
   ok(submittingRuns([submission, submission], [], [], owners).length === 1, '同一会话的多条提交只占一行')
+
+  const keyOf = (peekedSessionId, session) => activeThreadKeyOf({ peekedSessionId, peekedPath: peekedSessionId && `E:/s/${peekedSessionId}.jsonl`, session })
+  ok(keyOf('s1', null) !== null && keyOf('s1', null) === keyOf(null, { sessionId: 's1' }), '只预览、未激活的会话在左栏同样算当前会话')
+  ok(keyOf('s2', { sessionId: 's1' }) === keyOf('s2', null), '预览另一会话时选中跟着预览走')
+  ok(keyOf(null, null) === null, '没有会话时不选中任何一行')
 })

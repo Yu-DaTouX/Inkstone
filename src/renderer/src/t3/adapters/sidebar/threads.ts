@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useRunsV3 } from '../../../state/runs-v3'
+import { displayedSessionOf } from '../../../state/split-view'
 import { useStore } from '../../../state/store'
 import { useTerminalJobs } from '../../../state/terminal-jobs'
 import { isLiveTerminalJob, type TerminalJob } from '../../../../../shared/terminal-jobs'
@@ -237,7 +238,12 @@ export function useSidebarSections(): SidebarSections {
   }, [sessions, startedRuns, submissions, ownerSignature, currentId, currentName, currentCwd, projects, projectNames, titles, manualTitles, now, subagentSignature, jobSignature])
 }
 
-export function useActiveThreadKey(): string | null {
-  const sessionId = useStore((s) => s.session?.sessionId)
+/** 未激活的会话只以预览打开，session 会一直是空的，要先看预览的会话。 */
+export function activeThreadKeyOf(view: Parameters<typeof displayedSessionOf>[0]): string | null {
+  const sessionId = displayedSessionOf(view)?.sessionId
   return sessionId ? scopedKeyOf(sessionId) : null
+}
+
+export function useActiveThreadKey(): string | null {
+  return useStore(activeThreadKeyOf)
 }
