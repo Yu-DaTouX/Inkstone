@@ -1,7 +1,9 @@
 const RESPONSES_APIS = new Set(['openai-responses', 'azure-openai-responses', 'openai-codex-responses'])
 const GOOGLE_APIS = new Set(['google-generative-ai', 'google-vertex'])
+const hasBreakpoint = (message) => Array.isArray(message.content) && message.content.some((block) => block?.cache_control)
 
-export function appendInstruction(api, payload, text, maxTokens) {
+/** keepPrefix：只在缓存断点之后追加，不改 tool_choice（改了会让 Anthropic 的消息缓存失效）；调用方要自己丢弃工具调用 */
+export function appendInstruction(api, payload, text, maxTokens, { keepPrefix = false } = {}) {
   if (!payload || typeof payload !== 'object') return null
   const hasTools = Array.isArray(payload.tools) && payload.tools.length > 0
   if (RESPONSES_APIS.has(api)) {
@@ -17,7 +19,7 @@ export function appendInstruction(api, payload, text, maxTokens) {
     if (!Array.isArray(payload.messages)) return null
     const messages = [...payload.messages]
     let i = messages.length - 1
-    while (i >= 0 && messages[i]?.role === 'system') i--
+    while (i >= 0 && messages[i]?.role === 'system' && !(keepPrefix && hasBreakpoint(messages[i]))) i--
     const last = messages[i]
     if (last?.role === 'user') {
       const content = typeof last.content === 'string' ? [{ type: 'text', text: last.content }] : Array.isArray(last.content) ? last.content : []
@@ -26,7 +28,7 @@ export function appendInstruction(api, payload, text, maxTokens) {
       messages.splice(i + 1, 0, { role: 'user', content: [{ type: 'text', text }] })
     }
     const budget = payload.thinking?.type === 'enabled' ? payload.thinking.budget_tokens ?? 0 : 0
-    return { ...payload, messages, ...(hasTools ? { tool_choice: { type: 'none' } } : {}), max_tokens: maxTokens + budget }
+    return { ...payload, messages, ...(hasTools && !keepPrefix ? { tool_choice: { type: 'none' } } : {}), max_tokens: maxTokens + budget }
   }
   if (api === 'openai-completions') {
     if (!Array.isArray(payload.messages)) return null

@@ -9,10 +9,13 @@ import {
   SUGGESTION_STATUS_KEY,
   cleanSuggestion,
   createPromptSuggestion,
+  parseSuggestion,
+  SUGGESTION_MIN_CHANCE,
   finalReply,
   EVIDENCE_HIGH_CHARS,
   EVIDENCE_LOW_CHARS,
   SEPARATE_SYSTEM_PROMPT,
+  cacheIsCold,
   evidenceStart,
   isCredentialLike,
   lowerReasoning,
@@ -52,7 +55,7 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
     complete: async (model, context, options) => {
       const payload = options.onPayload()
       calls.push({ model, options, payload })
-      return completeImpl ? completeImpl(payload, options) : { stopReason: 'stop', content: [{ type: 'text', text: '\u63d0\u4ea4\u5427' }] }
+      return completeImpl ? completeImpl(payload, options) : { stopReason: 'stop', content: [{ type: 'text', text: '\u63d0\u4ea4\u5427 | 60' }] }
     }
   }
   const model = { provider: 'p', id: 'm', api }
@@ -120,7 +123,7 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
   h.end()
   await settle()
   h.start('\u6211\u81ea\u5df1\u6253\u7684\u5b57')
-  release({ stopReason: 'stop', content: [{ type: 'text', text: '\u665a\u5230\u7684\u5efa\u8bae' }] })
+  release({ stopReason: 'stop', content: [{ type: 'text', text: '\u665a\u5230\u7684\u5efa\u8bae | 60' }] })
   await settle()
   ok(!h.statuses.some(([, text]) => text === '\u665a\u5230\u7684\u5efa\u8bae'), '\u65b0\u4e00\u8f6e\u5f00\u59cb\u540e\u665a\u5230\u7684\u7ed3\u679c\u4e22\u5f03')
   ok(h.calls[0].options.signal.aborted, '\u65b0\u4e00\u8f6e\u5f00\u59cb\u65f6\u4e2d\u6b62\u9884\u6d4b\u8bf7\u6c42')
@@ -133,13 +136,13 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
   h.end()
   await settle()
   h.setSession('s2')
-  release({ stopReason: 'stop', content: [{ type: 'text', text: '\u4e32\u4f1a\u8bdd\u7684\u5efa\u8bae' }] })
+  release({ stopReason: 'stop', content: [{ type: 'text', text: '\u4e32\u4f1a\u8bdd\u7684\u5efa\u8bae | 60' }] })
   await settle()
   ok(!h.statuses.length, '\u540c\u4e00\u8fdb\u7a0b\u5207\u5230\u522b\u7684\u4f1a\u8bdd\u540e\u4e0d\u5199\u5efa\u8bae')
 }
 
 {
-  const h = harness({ completeImpl: (payload) => payload.reasoning?.effort === 'low' ? { stopReason: 'error', errorMessage: 'Unsupported value: reasoning.effort' } : { stopReason: 'stop', content: [{ type: 'text', text: '\u597d' }] } })
+  const h = harness({ completeImpl: (payload) => payload.reasoning?.effort === 'low' ? { stopReason: 'error', errorMessage: 'Unsupported value: reasoning.effort' } : { stopReason: 'stop', content: [{ type: 'text', text: '\u597d | 60' }] } })
   h.request()
   h.end()
   await settle()
@@ -158,7 +161,7 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
   ok(transient.suggestion.state().lowerReasoningWorks && transient.suggestion.state().failures === 1, '\u9650\u6d41\u3001\u65ad\u7f51\u8fd9\u7c7b\u4e34\u65f6\u9519\u8bef\u7b97\u5931\u8d25\uff0c\u4e0d\u5f53\u6210\u964d\u6863\u88ab\u62d2')
 
   let failing = true
-  const h = harness({ completeImpl: () => failing ? { stopReason: 'error', errorMessage: 'HTTP 503' } : { stopReason: 'stop', content: [{ type: 'text', text: '\u597d' }] } })
+  const h = harness({ completeImpl: () => failing ? { stopReason: 'error', errorMessage: 'HTTP 503' } : { stopReason: 'stop', content: [{ type: 'text', text: '\u597d | 60' }] } })
   const round = async () => {
     h.request()
     h.end()
@@ -197,16 +200,35 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
   const asked = '其余升级都没试装。\n\n要不要我先做第一部分，外加 `settings-guard-seal.ts` 的异步改造？这两件改动小。\n\n1. 先跑测试\n2. 直接提交'
   ok(cleanSuggestion('要不要我先做第一部分，外加 settings-guard-seal.ts 的异步改造？', '', asked) === '', '照抄助手的提问不显示，忽略反引号差异')
   ok(cleanSuggestion('要提交吗？', '', '改好了，要提交吗？') === '' && cleanSuggestion('Want me to commit this?', '', 'Done. Want me to commit this?') === '', '抄提问的后半句或英文提问同样不显示')
+  ok(cleanSuggestion('收入留白栏已经做好了，接下来最自然的是让我构建并验证一下，或者先看看 i18n 那个失败项。') === '' && cleanSuggestion('接下来最自然的是构建') === '' && cleanSuggestion('The user will likely ask to commit') === '', '分析下一步而不是替用户说话的预测不显示')
+  ok(cleanSuggestion('改'.repeat(31)) === '' && cleanSuggestion('word '.repeat(31)) === '' && cleanSuggestion('改'.repeat(30)) !== '', '超过 30 个字或词的预测不显示')
+  ok(['构建并验证一下', '先看看 i18n 那个失败项', '好，补上并删掉', '看下 src/renderer/src/features/composer/queue-lane.ts', '让这个按钮更自然一点', 'Yes, commit it and push'].every((text) => cleanSuggestion(text) === text), '正常的短句、路径照常显示')
+  ok(['让我先检查一下', '我来修复这个问题', "I'll run the tests", 'Let me check'].every((text) => cleanSuggestion(text) === '') && ['让我们换个方案', '我已经重启了', "I've logged in"].every((text) => cleanSuggestion(text) === text), '助手口吻不显示，用户自己的「我已经…」照常显示')
+  ok(['谢谢', '看起来不错', '太棒了！', 'Looks good', 'thanks!'].every((text) => cleanSuggestion(text) === ''), '纯评价和道谢不显示')
+  ok(['好', '好的', '好，提交吧', '可以', 'looks good, commit it'].every((text) => cleanSuggestion(text) === text), '应答和带请求的肯定照常显示')
+  ok(['先提交。再推送', 'Commit it. Then push', '提交吧，或者先跑测试'].every((text) => cleanSuggestion(text) === ''), '多句或给备选的不显示')
+  ok(['升级到 1.2.3', '看下 a.ts 里的 x != y', '为什么要异步？'].every((text) => cleanSuggestion(text) === text), '版本号、代码片段和单个问句不误判成多句')
+  const parsed = (raw, text, chance) => { const got = parseSuggestion(raw); return got.text === text && got.chance === chance }
+  ok(parsed('提交吧 | 60', '提交吧', 60) && parsed('提交吧｜60%', '提交吧', 60) && parsed('提交吧\n| 60', '提交吧', 60) && parsed('跑 a | b | 45', '跑 a | b', 45), '拆出消息和把握，消息里的竖线保留')
+  ok(parsed('提交吧', '提交吧', null) && parsed('提交吧 | 999', '提交吧', null) && parsed('NONE', 'NONE', null), '没给或给错把握按没有处理')
+  ok(cleanSuggestion(parseSuggestion('"提交吧 | 60"').text) === '提交吧', '整行带引号也能拆开')
+  for (const [raw, shows] of [[`提交吧 | ${SUGGESTION_MIN_CHANCE}`, true], [`提交吧 | ${SUGGESTION_MIN_CHANCE - 1}`, false], ['提交吧', false], ['NONE', false]]) {
+    const h = harness({ completeImpl: () => ({ stopReason: 'stop', content: [{ type: 'text', text: raw }] }) })
+    h.request()
+    h.end()
+    await settle()
+    ok(h.statuses.some(([, text]) => text === '提交吧') === shows && h.suggestion.state().failures === 0, `「${raw}」${shows ? '显示' : '不显示'}，也不算请求失败`)
+  }
   ok(cleanSuggestion('先跑测试', '', asked) === '先跑测试' && cleanSuggestion('先测试', '', '要提交还是先测试？') === '先测试', '选助手给的选项照常显示')
   ok(cleanSuggestion('先做第一部分', '', asked) === '先做第一部分' && cleanSuggestion('为什么要异步？', '', asked) === '为什么要异步？', '回答提问或自己发问照常显示')
 
   const registry = { find: (provider, id) => ({ provider, id, api: id.startsWith('claude') ? 'anthropic-messages' : 'openai-codex-responses' }), streamSimple: () => ({}) }
   const opus = predictionRoute({ provider: 'anthropic', id: 'claude-opus-5-5', api: 'anthropic-messages' }, registry)
-  ok(opus?.model.id === 'claude-haiku-5-5' && opus.model.provider === 'anthropic' && opus.reasoning === undefined, 'Claude 主会话用同一登录下的 Haiku 5.5，不开思考')
+  ok(opus === null, 'Claude 主会话用同一模型重发主请求，不另派小模型')
   const gpt = predictionRoute({ provider: 'openai-codex', id: 'gpt-6', api: 'openai-codex-responses' }, registry)
   ok(gpt?.model.id === 'gpt-6-luna' && gpt.reasoning === 'low', 'GPT 主会话用 GPT-6 Luna，思考 low')
   ok(predictionRoute({ provider: 'commandcode', id: 'deepseek/deepseek-v4.1-flash', api: 'openai-completions' }, registry) === null, 'DeepSeek 等其他模型仍用同一模型重发主请求')
-  ok(predictionRoute({ provider: 'anthropic', id: 'claude-opus-5-5', api: 'anthropic-messages' }, { find: () => undefined, streamSimple: () => ({}) }) === null, '找不到 Haiku（比如没登录）时退回同模型')
+  ok(predictionRoute({ provider: 'openai-codex', id: 'gpt-6', api: 'openai-codex-responses' }, { find: () => undefined, streamSimple: () => ({}) }) === null, '找不到 Luna（比如没登录）时退回同模型')
 
   const entry = (role, text) => ({ type: 'message', message: { role, content: [{ type: 'text', text }] } })
   const branch = [
@@ -241,17 +263,17 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
 
   const calls = []
   const statuses = []
-  const haiku = { provider: 'anthropic', id: 'claude-haiku-5-5', api: 'anthropic-messages' }
+  const luna = { provider: 'openai-codex', id: 'gpt-6-luna', api: 'openai-codex-responses' }
   const sepRegistry = {
-    find: (provider, id) => (id === 'claude-haiku-5-5' ? haiku : undefined),
+    find: (provider, id) => (id === 'gpt-6-luna' ? luna : undefined),
     complete: async () => { throw new Error('同模型路径不该被调用') },
     streamSimple: (model, context, options) => {
       calls.push({ model, context, options })
-      return { result: async () => ({ stopReason: 'stop', content: [{ type: 'text', text: '提交吧。' }] }) }
+      return { result: async () => ({ stopReason: 'stop', content: [{ type: 'text', text: '提交吧。 | 60' }] }) }
     }
   }
   const sepCtx = {
-    model: { provider: 'anthropic', id: 'claude-opus-5-5', api: 'anthropic-messages' },
+    model: { provider: 'openai-codex', id: 'gpt-6', api: 'openai-codex-responses' },
     modelRegistry: sepRegistry,
     ui: { setStatus: (key, text) => statuses.push([key, text]) },
     sessionManager: { getSessionId: () => 's9', getBranch: () => branch.slice(0, 4) }
@@ -259,14 +281,74 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
   const sep = createPromptSuggestion({ enabled: () => true })
   sep.onAgentEnd({ messages: [reply('修好了，要提交吗？')] }, sepCtx)
   await settle()
-  ok(calls.length === 1 && calls[0].model === haiku, 'Claude 主会话的预测发给 Haiku，不重发主请求')
+  ok(calls.length === 1 && calls[0].model === luna, 'GPT 主会话的预测发给 Luna，不重发主请求')
   ok(calls[0].context.systemPrompt === SEPARATE_SYSTEM_PROMPT && calls[0].context.messages.length === 1 && calls[0].context.messages[0].role === 'user', '固定说明放系统提示，每轮一条消息，只往后追加')
-  ok(calls[0].options.reasoning === undefined && calls[0].options.sessionId === 's9:prompt-suggestion' && calls[0].options.maxTokens === 1024, '不开思考、独立缓存键、输出有上限')
+  ok(calls[0].options.reasoning === 'low' && calls[0].options.sessionId === 's9:prompt-suggestion' && calls[0].options.maxTokens === 1024, '低思考、独立缓存键、输出有上限')
   ok(statuses.at(-1)?.[1] === '提交吧。', '独立模型的结果照样推到输入框')
   sepCtx.sessionManager.getBranch = () => branch
   sep.onAgentEnd({ messages: [reply('已提交。')] }, sepCtx)
   await settle()
   ok(statuses.length === 1, '和用户上一句（提交吧）一样的预测不显示')
+}
+
+{
+  const cached = { type: 'ephemeral' }
+  const mainPayload = () => ({
+    model: 'claude-opus-5-6', max_tokens: 64000, thinking: { type: 'adaptive' }, output_config: { effort: 'low' },
+    system: [{ type: 'text', text: 'sys', cache_control: cached }], tools: [{ name: 'read' }],
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: '修一下' }] },
+      { role: 'system', content: [], output_config: { effort: 'high' } },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 't', name: 'read', input: {} }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: 'ok', cache_control: cached }] },
+      { role: 'system', content: [], output_config: { effort: 'high' } }
+    ]
+  })
+  // 断点及之前的内容；断点之后怎么变都不影响命中
+  const prefix = (payload) => {
+    const flat = [payload.system, payload.tools, payload.thinking, payload.output_config, payload.tool_choice, ...payload.messages.flatMap((message) => message.content.length ? message.content.map((block) => [message.role, block]) : [[message.role, message.output_config]])].map((part) => JSON.stringify(part))
+    return flat.slice(0, flat.findLastIndex((part) => part?.includes('cache_control')) + 1)
+  }
+  const claudeRun = async ({ payload = mainPayload(), usage, at, answer } = {}) => {
+    const calls = []
+    const statuses = []
+    const suggestion = createPromptSuggestion({ enabled: () => true, localEnabled: () => false })
+    const ctx = {
+      model: { provider: 'anthropic', id: 'claude-opus-5-6', api: 'anthropic-messages' },
+      modelRegistry: {
+        find: () => { throw new Error('不该换模型') },
+        streamSimple: () => { throw new Error('不该走独立请求') },
+        complete: async (model, _context, options) => { calls.push({ model, payload: options.onPayload(), options }); return { stopReason: 'stop', content: answer ?? [{ type: 'text', text: '提交吧 | 60' }] } }
+      },
+      ui: { setStatus: (_key, text) => statuses.push(text) },
+      sessionManager: { getSessionId: () => 'c1', getBranch: () => [] }
+    }
+    const now = Date.now
+    if (at) Date.now = () => now() - at
+    try { suggestion.onRequest({ payload }, ctx) } finally { Date.now = now }
+    suggestion.onAgentEnd({ messages: [{ ...reply('修好了。'), usage }] }, ctx)
+    await settle()
+    return { calls, statuses, state: suggestion.state() }
+  }
+  const warm = { input: 3, cacheRead: 90_000, cacheWrite: 20_000, output: 15_000 }
+  const main = mainPayload()
+  const { calls, statuses } = await claudeRun({ payload: main, usage: warm })
+  const sent = calls[0]?.payload
+  ok(calls.length === 1 && calls[0].model.id === 'claude-opus-5-6' && calls[0].options.sessionId === 'c1' && statuses.at(-1) === '提交吧', 'Claude 会话用同款模型和同一会话 ID 预测；刚写入缓存、回复很长都不算冷')
+  ok(JSON.stringify(prefix(sent)) === JSON.stringify(prefix(main)) && prefix(main).length > 5 && !('tool_choice' in sent), '断点及之前逐字节不变，不改工具、思考和 tool_choice')
+  ok(sent.messages.at(-2).content.at(-1).text.includes(SUGGESTION_MARKER) && sent.messages.at(-1).output_config.effort === 'low' && sent.messages[1].output_config.effort === 'high', '指令加在断点之后，只把末尾这次回答的思考档降到 low')
+  ok(sent.max_tokens === 4096 && JSON.stringify(main) === JSON.stringify(mainPayload()), '输出有上限，且不改动捕获的主请求')
+  ok(calls[0].options.disableContinuation === true, '不占用主会话在服务端的续传状态')
+  const systemTail = mainPayload()
+  delete systemTail.messages[3].content[0].cache_control
+  systemTail.messages.splice(4, 1, { role: 'system', content: [{ type: 'text', text: '工具有变化', cache_control: cached }] })
+  const afterSystem = (await claudeRun({ payload: systemTail, usage: warm })).calls[0].payload
+  ok(JSON.stringify(prefix(afterSystem)) === JSON.stringify(prefix(systemTail)) && afterSystem.messages.at(-1).role === 'user', '断点落在末尾 system 消息上时，指令加在它后面')
+  const tool = await claudeRun({ usage: warm, answer: [{ type: 'text', text: '提交吧 | 60' }, { type: 'toolCall', id: 'x', name: 'bash', arguments: {} }] })
+  ok(tool.statuses.length === 0 && tool.state.failures === 0, '模型想调用工具时不执行也不显示')
+  ok((await claudeRun({ usage: { ...warm, input: 10_001 } })).calls.length === 0, '上次请求有大量输入没走缓存时不预测')
+  ok((await claudeRun({ usage: warm, at: 5 * 60_000 })).calls.length === 0 && (await claudeRun({ usage: { ...warm, cacheWrite1h: 20_000 }, at: 5 * 60_000 })).calls.length === 1, '距上次请求超过缓存有效期不预测；一小时缓存按一小时算')
+  ok(cacheIsCold({ cacheWrite1h: 1 }, 0, 60 * 60_000) && !cacheIsCold(undefined, 0, 1000), '一小时缓存也会过期；没有用量时只看时间')
 }
 
 {
@@ -310,7 +392,7 @@ function harness({ completeImpl, enabled = true, api = 'openai-responses', local
     const suggestion = createPromptSuggestion()
     const ctx = {
       model: { provider: 'ninfer', id: 'inkling-2-mini', api: 'openai-responses', baseUrl: 'http://127.0.0.1:8080/v1' },
-      modelRegistry: { complete: async (model, context, options) => { calls.push({ model, payload: options.onPayload() }); return { stopReason: 'stop', content: [{ type: 'text', text: '继续' }] } } },
+      modelRegistry: { complete: async (model, context, options) => { calls.push({ model, payload: options.onPayload() }); return { stopReason: 'stop', content: [{ type: 'text', text: '继续 | 60' }] } } },
       ui: { setStatus: () => {} },
       sessionManager: { getSessionId: () => 'local-1' }
     }

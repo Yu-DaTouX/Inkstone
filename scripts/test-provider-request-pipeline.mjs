@@ -79,28 +79,29 @@ function sse(res, events, named) {
 
 const REPLY = 'Fixture reply.'
 
-function answer(path, res) {
+function answer(path, res, predicting) {
+  const reply = predicting ? `${REPLY} | 60` : REPLY
   if (path.endsWith('/chat/completions')) {
     const chunk = (delta, finish = null, usage) => ({ id: 'chatcmpl_fixture', object: 'chat.completion.chunk', created: 0, model: 'model', choices: [{ index: 0, delta, finish_reason: finish }], ...(usage ? { usage } : {}) })
-    return sse(res, [chunk({ role: 'assistant', content: REPLY }), chunk({}, 'stop', { prompt_tokens: 120, completion_tokens: 4, total_tokens: 124 })], false)
+    return sse(res, [chunk({ role: 'assistant', content: reply }), chunk({}, 'stop', { prompt_tokens: 120, completion_tokens: 4, total_tokens: 124 })], false)
   }
   if (path.endsWith('/messages')) {
     return sse(res, [
       { type: 'message_start', message: { id: 'msg_fixture', type: 'message', role: 'assistant', content: [], model: 'fixture', stop_reason: null, usage: { input_tokens: 120, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } },
       { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: REPLY } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: reply } },
       { type: 'content_block_stop', index: 0 },
       { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 4 } },
       { type: 'message_stop' }
     ], true)
   }
-  const item = { id: 'msg_fixture', type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: REPLY, annotations: [] }] }
+  const item = { id: 'msg_fixture', type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: reply, annotations: [] }] }
   return sse(res, [
     { type: 'response.created', response: { id: 'resp_fixture', status: 'in_progress', output: [] } },
     { type: 'response.output_item.added', output_index: 0, item: { ...item, status: 'in_progress', content: [] } },
     { type: 'response.content_part.added', item_id: item.id, output_index: 0, content_index: 0, part: { type: 'output_text', text: '', annotations: [] } },
-    { type: 'response.output_text.delta', item_id: item.id, output_index: 0, content_index: 0, delta: REPLY },
-    { type: 'response.output_text.done', item_id: item.id, output_index: 0, content_index: 0, text: REPLY },
+    { type: 'response.output_text.delta', item_id: item.id, output_index: 0, content_index: 0, delta: reply },
+    { type: 'response.output_text.done', item_id: item.id, output_index: 0, content_index: 0, text: reply },
     { type: 'response.content_part.done', item_id: item.id, output_index: 0, content_index: 0, part: item.content[0] },
     { type: 'response.output_item.done', output_index: 0, item },
     { type: 'response.completed', response: { id: 'resp_fixture', status: 'completed', output: [item], usage: { input_tokens: 120, output_tokens: 4, total_tokens: 124, input_tokens_details: { cached_tokens: 0 } } } }
@@ -124,7 +125,7 @@ async function startServer() {
         res.end(JSON.stringify(rejected.error))
         return
       }
-      answer((req.url ?? '').split('?')[0], res)
+      answer((req.url ?? '').split('?')[0], res, raw.includes('for how likely their next message is'))
     })
   })
   await new Promise((done) => server.listen(0, '127.0.0.1', done))
