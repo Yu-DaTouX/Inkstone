@@ -30,7 +30,6 @@ import {
   type LandscapeLayerSpec,
   type LandscapeLayout
 } from './usage-landscape-model'
-import './ambient.css'
 
 const LEVELS = 20
 const ALPHA_TOP = 0.92
@@ -750,7 +749,7 @@ export interface UsageLandscapeProps {
 
 export function UsageLandscape({ active, enabled = true }: UsageLandscapeProps): JSX.Element | null {
   const { present: mounted, closing } = usePresence(active && enabled)
-  const stats = useUsageStats('all')
+  const stats = useUsageStats('all', mounted)
   const data = useMemo(() => (stats ? landscapeData(stats.heat) : null), [stats])
   const hostRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)

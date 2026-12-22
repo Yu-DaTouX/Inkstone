@@ -5,23 +5,39 @@ import { cancelClockFrame, requestClockFrame } from '../../lib/frame-clock'
 import type { HomeEffectParams, HomeFlowStyle, HomeImageEffect, HomeInk } from './home-background'
 import { FlowHalftone, FlowImageDither } from './FlowImageDither'
 
-const PIXEL_BUDGET = { minPixelRatio: 1, maxPixelCount: 1920 * 1080 * 2 }
+const WEBGL_LOW_POWER: WebGLContextAttributes = {
+  antialias: false,
+  depth: false,
+  stencil: false,
+  preserveDrawingBuffer: false,
+  powerPreference: 'low-power'
+}
+// 氛围 dither/halftone 不需要 4K 级缓冲；限制像素预算与低功耗上下文可大幅降低 GPU 显存和合成开销
+const PIXEL_BUDGET = { minPixelRatio: 0.75, maxPixelCount: 960 * 540, webGlContextAttributes: WEBGL_LOW_POWER }
+const SHADER_FRAME_MS = 40
+const HIDDEN_RELEASE_MS = 10_000
 const FILL = { position: 'absolute', inset: 0 } as const
 const COLOR_TOKENS = ['--accent', '--bg', '--fg', '--home-print-ink', '--home-print-glow'] as const
 const LIGHT_CONTRAST = 0.55
 const INK: Record<Exclude<HomeInk, 'accent' | 'mono'>, string> = { ember: '#ec6930', cyan: '#22c3d6', gray: '#9a9aa2' }
 
+let colorProbeCtx: CanvasRenderingContext2D | null = null
+
 function resolveColor(token: string): string {
-  const probe = document.createElement('canvas')
-  probe.width = 1
-  probe.height = 1
-  const ctx = probe.getContext('2d')
+  if (!colorProbeCtx) {
+    const probe = document.createElement('canvas')
+    probe.width = 1
+    probe.height = 1
+    colorProbeCtx = probe.getContext('2d', { willReadFrequently: true })
+  }
+  const ctx = colorProbeCtx
   if (!ctx) return '#888888'
   const holder = document.createElement('span')
   holder.style.color = `var(${token}, #888888)`
   document.body.appendChild(holder)
   const value = getComputedStyle(holder).color
   holder.remove()
+  ctx.clearRect(0, 0, 1, 1)
   ctx.fillStyle = value || '#888888'
   ctx.fillRect(0, 0, 1, 1)
   const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data
@@ -77,10 +93,13 @@ function useShaderClock(id: string, speed: number): void {
     let host: PaperHost | null = null
     let raf = 0
     let last = 0
+    let lastDraw = 0
     const tick = (now: number): void => {
       raf = requestClockFrame(tick)
+      if (lastDraw && now - lastDraw < SHADER_FRAME_MS) return
       if (last) frame.current += Math.min(100, now - last) * speed
       last = now
+      lastDraw = now
       if (!host?.isConnected) host = document.querySelector<PaperHost>(selector)
       host?.paperShaderMount?.setFrame(frame.current)
     }
@@ -88,6 +107,7 @@ function useShaderClock(id: string, speed: number): void {
       const active = document.visibilityState !== 'hidden' && document.hasFocus()
       if (active && !raf) {
         last = 0
+        lastDraw = 0
         raf = requestClockFrame(tick)
       } else if (!active && raf) {
         cancelClockFrame(raf)
@@ -107,12 +127,36 @@ function useShaderClock(id: string, speed: number): void {
   }, [id, speed])
 }
 
+function useHiddenSuspend(): boolean {
+  const [suspended, setSuspended] = useState(() => typeof document !== 'undefined' && document.visibilityState === 'hidden')
+  useEffect(() => {
+    let timer = 0
+    const sync = (): void => {
+      window.clearTimeout(timer)
+      if (document.visibilityState === 'hidden') {
+        timer = window.setTimeout(() => setSuspended(true), HIDDEN_RELEASE_MS)
+      } else {
+        setSuspended(false)
+      }
+    }
+    sync()
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', sync)
+    }
+  }, [])
+  return suspended
+}
+
 export default function ShaderBackdrop({ kind, image, effect, flowStyle = 'dither', params, animate }: { kind: 'dither' | 'image'; image?: string | null; effect?: HomeImageEffect; flowStyle?: HomeFlowStyle; params: HomeEffectParams; animate: boolean }): JSX.Element | null {
   const colors = useThemeColors()
   const motion = useMotion()
+  const suspended = useHiddenSuspend()
   const clock = useId()
-  const speed = kind === 'dither' && animate && motion ? params.speed : 0
+  const speed = !suspended && kind === 'dither' && animate && motion ? params.speed : 0
   useShaderClock(clock, speed)
+  if (suspended) return null
   if (kind === 'dither' && image) {
     const place = { scale: params.scale, offsetX: params.offsetX, offsetY: params.offsetY }
     if (flowStyle === 'halftone') {

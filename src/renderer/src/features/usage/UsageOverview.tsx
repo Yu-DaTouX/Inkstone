@@ -38,11 +38,16 @@ export interface UsageStatsState {
   retry: () => void
 }
 
-export function useUsageStatsState(range: UsageRange): UsageStatsState {
-  const [stats, setStats] = useState<UsageStatsResult | null>(() => usageMemory.get(range) ?? null)
+export function useUsageStatsState(range: UsageRange, enabled = true): UsageStatsState {
+  const [stats, setStats] = useState<UsageStatsResult | null>(() => (enabled ? usageMemory.get(range) ?? null : null))
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
+    if (!enabled) {
+      setStats(null)
+      setFailed(false)
+      return undefined
+    }
     let alive = true
     setStats(usageMemory.get(range) ?? null)
     setFailed(false)
@@ -56,11 +61,11 @@ export function useUsageStatsState(range: UsageRange): UsageStatsState {
     return () => {
       alive = false
     }
-  }, [range, attempt])
+  }, [range, attempt, enabled])
   const retry = useCallback(() => setAttempt((n) => n + 1), [])
   return { stats, failed, retry }
 }
 
-export function useUsageStats(range: UsageRange): UsageStatsResult | null {
-  return useUsageStatsState(range).stats
+export function useUsageStats(range: UsageRange, enabled = true): UsageStatsResult | null {
+  return useUsageStatsState(range, enabled).stats
 }

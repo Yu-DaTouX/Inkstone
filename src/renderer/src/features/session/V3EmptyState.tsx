@@ -280,7 +280,7 @@ function HomeTitle({ text, name, bars, fresh, showUsage, onPickProject }: HomeTi
   const running = useStore((s) => !s.peekedSessionId && hasOtherRunningSession(s.session?.cwd ?? s.settings?.cwd ?? '', s.runners, s.activeRunnerId) ? s.activeRunnerId : null)
   const titleRef = useRef<HTMLHeadingElement | null>(null)
   useSingleLineFit(titleRef, name ? `${text.titleBefore}${name}${text.titleAfter}` : text.titleBare)
-  const stats = useUsageStats('all')
+  const stats = useUsageStats('all', showUsage)
   const recent = stats?.heat.slice(-RECENT_DAYS) ?? []
   const values = Array.from({ length: RECENT_DAYS }, (_, i) => recent[i - (RECENT_DAYS - recent.length)]?.tokens ?? 0)
   const total = values.reduce((sum, value) => sum + value, 0)

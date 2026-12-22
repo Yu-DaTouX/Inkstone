@@ -1,9 +1,10 @@
 import { lazy, memo, Suspense, useLayoutEffect, useState, type CSSProperties, type JSX, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { UsageLandscape } from './UsageLandscape'
 import { homeBackgroundMode, homeImageSource, useHomeBackground, type HomeMaskTone } from './home-background'
+import './ambient.css'
 
 const ShaderBackdrop = lazy(() => import('./ShaderBackdrop'))
+const UsageLandscape = lazy(() => import('./UsageLandscape').then((m) => ({ default: m.UsageLandscape })))
 
 const MASK_COLOR: Record<HomeMaskTone, string> = { page: 'var(--bg)', dark: 'black', light: 'white' }
 
@@ -30,12 +31,17 @@ export const HomeBackdrop = memo(function HomeBackdrop({ active, asciiEnabled, l
   const mode = homeBackgroundMode(background, asciiEnabled)
   const flowStyle = !active && background.flowStyle === 'texture' ? 'dither' : background.flowStyle
   const shaded = mode === 'image' && background.image && background.effect !== 'none'
-  const target = useMainLayer(lift && (mode === 'dither' || (mode === 'image' && !!background.image)))
+  const ditherVisible = mode === 'dither' && (active || background.params.sessionStrength > 0)
+  const target = useMainLayer(lift && (ditherVisible || (mode === 'image' && !!background.image)))
   return (
     <>
-      <UsageLandscape active={active} enabled={mode === 'ascii'} />
+      {mode === 'ascii' ? (
+        <Suspense fallback={null}>
+          <UsageLandscape active={active} enabled />
+        </Suspense>
+      ) : null}
       <Lifted target={target}>
-      {mode === 'dither' ? (
+      {ditherVisible ? (
         <div
           className="v3-home-image"
           aria-hidden

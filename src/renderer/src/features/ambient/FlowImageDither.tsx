@@ -107,6 +107,7 @@ interface FlowHalftoneProps extends Placement {
   style?: CSSProperties
   minPixelRatio?: number
   maxPixelCount?: number
+  webGlContextAttributes?: WebGLContextAttributes
 }
 
 export const FlowHalftone = memo(function FlowHalftone({ image, shape, twinkle, breath, dotSize, contrast, grid, scale, offsetX, offsetY, colorFront, ...props }: FlowHalftoneProps): JSX.Element {
@@ -149,6 +150,7 @@ interface FlowImageDitherProps extends Placement {
   style?: CSSProperties
   minPixelRatio?: number
   maxPixelCount?: number
+  webGlContextAttributes?: WebGLContextAttributes
 }
 
 export const FlowImageDither = memo(function FlowImageDither({ image, textureFlow, pixel, colorSteps, originalColors, colorFront, colorBack, colorHighlight, scale, offsetX, offsetY, ...props }: FlowImageDitherProps): JSX.Element {

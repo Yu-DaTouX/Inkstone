@@ -11,7 +11,7 @@
   const original = { session, messages, applyPush, runTail }
   const stamp = Date.now()
   const MARK = `寻址标记${stamp.toString(36)}`
-  // 38 问 38 答 = 76 轮，低于虚拟列表阈值（80 轮 / 200 条），走全量渲染路径
+  // 全量渲染场景须同时低于轮次、消息数和内容权重阈值。
   const PAIRS = 38
   const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()))
   const frames = async (n) => { for (let i = 0; i < n; i++) await frame() }
@@ -66,7 +66,9 @@
   const stream = async (tag, ms) => {
     const id = `ls-${tag}-live`
     push({ ch: 'msg-add', payload: { id, role: 'assistant', text: '', timestamp: Date.now() } })
-    const chunks = ['流式输出的一小段文字，', '带 `行内代码` 和**强调**，', '\n\n- 新的要点\n', '继续补充说明。', '\n\n```ts\nconst x = 1\n```\n\n']
+    // 流式结束时每个代码块会再计 1500 权重；限制频率，避免切换虚拟列表并替换滚动容器。
+    const chunks = ['流式输出的一小段文字，', '带 `行内代码` 和**强调**，', '\n\n- 新的要点\n', '继续补充说明。']
+    const code = '\n\n```ts\nconst x = 1\n```\n\n'
     let idle = 0
     let alive = true
     const idleLoop = (deadline) => { idle += deadline.timeRemaining(); if (alive) requestIdleCallback(idleLoop) }
@@ -78,7 +80,7 @@
     let sent = 0
     const start = performance.now()
     const timer = setInterval(() => {
-      push({ ch: 'msg-update', payload: { id, patch: { textDelta: chunks[sent % chunks.length] } } })
+      push({ ch: 'msg-update', payload: { id, patch: { textDelta: sent % 20 === 19 ? code : chunks[sent % chunks.length] } } })
       sent++
     }, 16)
     await wait(ms)
@@ -109,6 +111,10 @@
     check(turns().length >= PAIRS * 2, `灌入 ${PAIRS * 2} 轮长会话`)
     check(!document.querySelector('.v3-stream-row'), '未进入虚拟列表（走全量渲染路径）')
     await stream('warm', 1000)
+    const backdrop = document.querySelector('.v3-home-image[data-in-session] .v3-home-shader')
+    check(!!backdrop && getComputedStyle(backdrop).pointerEvents === 'none' && Number(getComputedStyle(backdrop).opacity) < 1, '默认会话背景已淡化且不拦截指针')
+    const rect = box().getBoundingClientRect()
+    check(box().contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)), '消息区中心命中滚动容器或其内容')
 
     out.push('', '--- 对照：关闭 content-visibility ---')
     document.head.appendChild(off)
@@ -135,6 +141,7 @@
     // 向上逐屏滚动：新进入视口的历史轮次从占位高度变为真实高度，阅读位置不能跳
     store.setState({ session: { ...probeSession, isAgentRunning: false, isStreaming: false } })
     await frames(10)
+    if (!s.isConnected || !turns().length) throw new Error(`流式结束后全量列表已被替换：${describe()}`)
     let drift = 0
     let steps = 0
     while (s.scrollTop > 0 && steps < 400) {
@@ -150,7 +157,7 @@
       if (ref && before !== undefined) drift = Math.max(drift, Math.abs(ref.getBoundingClientRect().top - (before + moved)))
       steps++
     }
-    check(drift <= 2, '逐屏上滚时阅读位置不跳', `最大偏移 ${drift.toFixed(1)}px，${steps} 步`)
+    check(steps > 0 && drift <= 2, '逐屏上滚时阅读位置不跳', `最大偏移 ${drift.toFixed(1)}px，${steps} 步`)
     await frames(6)
     const first = turns()[0].getBoundingClientRect()
     check(s.scrollTop === 0 && first.top >= s.getBoundingClientRect().top - 1 && first.top < s.getBoundingClientRect().top + 80, '能滚到会话开头，第一轮在顶部')
