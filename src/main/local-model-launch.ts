@@ -905,7 +905,7 @@ export function launcherFromProcess(info: { command?: string | null; parent?: st
 }
 
 export function detectLocalLauncher(provider: string, modelId?: string): Promise<LocalLauncherDetectResult> {
-  return coordinateTarget(provider, modelId,
+  return coordinateTarget<LocalLauncherDetectResult>(provider, modelId,
     () => ({ ok: false, message: pick(`「${provider}」的目标不是本地模型服务`, `The target for "${provider}" is not a local model service`) }),
     (_key, target) => detectTarget(target))
 }

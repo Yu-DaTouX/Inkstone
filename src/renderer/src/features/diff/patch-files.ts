@@ -32,7 +32,7 @@ function compactPartialOffsets(file: FileDiffMetadata): FileDiffMetadata {
 }
 
 function parse(patch: string, scope: string): FileDiffMetadata[] {
-  return parsePatchFiles(patch, `${scope}:${hash(patch)}`).flatMap((parsed) => parsed.files.map(compactPartialOffsets))
+  return parsePatchFiles(patch, { cacheKeyPrefix: `${scope}:${hash(patch)}` }).flatMap((parsed) => parsed.files.map(compactPartialOffsets))
 }
 
 export function patchFiles(patch: string, fallbackName: string, scope = 'diff'): PatchFiles {

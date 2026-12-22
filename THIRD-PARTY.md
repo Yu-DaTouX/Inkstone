@@ -42,7 +42,7 @@
 | [open-design](https://github.com/nexu-io/open-design)（`e03d5c23`） | Apache-2.0（部分改编自 [refero_skill](https://github.com/referodesign/refero_skill)，MIT） | 10 份 craft 原文在 `resources/skills/artifact/official/open-design-craft/`；`src/main/artifact-lint.ts` 参考其检查规则改写 |
 | [Vercel Web Interface Guidelines](https://github.com/vercel-labs/web-interface-guidelines)（`434b7f91`） | MIT | 原文在 `resources/skills/artifact/official/vercel-web-interface-guidelines/` |
 | [three.js](https://threejs.org)（`0.186.1`）与 `helvetiker_bold.typeface.json` | MIT / MgOpen | 打包为 `resources/skills/artifact/vendor/three.min.js`，许可见同目录 `LICENSE-three.txt` 与 `LICENSE-mgopen-fonts.txt` |
-| [ripgrep](https://github.com/BurntSushi/ripgrep)（`rg.exe` 15.2.0）与 [fd](https://github.com/sharkdp/fd)（`fd.exe` 10.5.0） | Unlicense / MIT / Apache-2.0 | 随包搜索二进制，在 `resources/search-tools/` |
+| [ripgrep](https://github.com/BurntSushi/ripgrep)（`rg.exe` 15.2.0）与 [fd](https://github.com/sharkdp/fd)（`fd.exe` 10.5.2） | Unlicense / MIT / Apache-2.0 | 随包搜索二进制，在 `resources/search-tools/` |
 
 ## 移植代码与随包插件
 

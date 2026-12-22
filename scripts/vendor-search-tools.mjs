@@ -19,10 +19,10 @@ export const SEARCH_TOOL_PINS = {
     },
     {
       binary: 'fd.exe',
-      version: '10.5.0',
-      url: 'https://github.com/sharkdp/fd/releases/download/v10.5.0/fd-v10.5.0-x86_64-pc-windows-msvc.zip',
-      size: 1535063,
-      sha256: 'a227701b8551c35a9931d9f6da75503cf86d88e182d71fb849a70864c5d57cd7'
+      version: '10.5.2',
+      url: 'https://github.com/sharkdp/fd/releases/download/v10.5.2/fd-v10.5.2-x86_64-pc-windows-msvc.zip',
+      size: 1564536,
+      sha256: '7edac75ef96b7e9a01ebb251a21ee86ea365a09adcfb865f1ec3346a906153b6'
     }
   ],
   'linux-x64': [
@@ -35,10 +35,10 @@ export const SEARCH_TOOL_PINS = {
     },
     {
       binary: 'fd',
-      version: '10.5.0',
-      url: 'https://github.com/sharkdp/fd/releases/download/v10.5.0/fd-v10.5.0-x86_64-unknown-linux-musl.tar.gz',
-      size: 1573549,
-      sha256: '761c72dc8e120d85b22292063be8a796e2eeb20eb3e4f38b8fa2343ccf3514a7'
+      version: '10.5.2',
+      url: 'https://github.com/sharkdp/fd/releases/download/v10.5.2/fd-v10.5.2-x86_64-unknown-linux-musl.tar.gz',
+      size: 1798931,
+      sha256: '7e2d07fa2b8807642aaec67b7e2972a9fbe4db26fcb340a7372392db42b26694'
     }
   ]
 }
