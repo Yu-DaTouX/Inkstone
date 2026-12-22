@@ -2,8 +2,6 @@ import { createContext, Fragment, useContext, memo, startTransition, useEffect, 
 import ReactMarkdown, { type ExtraProps, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkCjkFriendly from 'remark-cjk-friendly'
-import rehypeRaw from 'rehype-raw'
-import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import { CircleDot, Folder, FolderGit2, GitCommitHorizontal, GitPullRequest, Globe, SquareTerminal, WrapText } from '../../ui/icons'
 import { Button, IconButton } from '../../ui'
 import { FileTypeIcon } from '../../ui/FileTypeIcon'
@@ -33,6 +31,7 @@ import { rehypeKbd } from './markdown-kbd'
 import { rehypeListMarkers } from '../../../../shared/markdown-list-markers'
 import { FRESH_ARRIVAL_MS, useSmoothReveal } from './smooth-reveal'
 import { mathLoadState, mathPlugins, needsMath, requestMath, subscribeMath, type MathPlugins } from './markdown-math'
+import { htmlLoadState, htmlPlugins, requestHtml, subscribeHtml } from './markdown-html'
 import { rehypeTypingCaret } from '../../../../shared/typing-caret'
 import { isLeadParagraph, hastText } from '../../../../shared/markdown-paragraph'
 import { openMessageMenu, type MessageMenuItem } from './message-menu'
@@ -48,16 +47,14 @@ type PluginList = NonNullable<Options['rehypePlugins']>
 const MD_REMARK: NonNullable<Options['remarkPlugins']> = [remarkGfm, remarkCjkAutolinkBoundary, remarkCjkFriendly]
 const MD_REHYPE_PLAIN: PluginList = [rehypeKbd, rehypeListMarkers]
 const MD_REHYPE: PluginList = [...MD_REHYPE_PLAIN, rehypeMarkOversizedCode, rehypeMessageHighlight]
-const MD_HTML_SCHEMA = { ...defaultSchema, tagNames: (defaultSchema.tagNames ?? []).filter((tag) => tag !== 'source') }
-const MD_REHYPE_HTML: PluginList = [rehypeRaw, [rehypeSanitize, MD_HTML_SCHEMA]]
 
 const pluginCache = new Map<string, { remark: NonNullable<Options['remarkPlugins']>; rehype: PluginList }>()
 
-function pluginsFor(highlight: boolean, math: MathPlugins | null, html = false): { remark: NonNullable<Options['remarkPlugins']>; rehype: PluginList } {
+function pluginsFor(highlight: boolean, math: MathPlugins | null, html: PluginList | null = null): { remark: NonNullable<Options['remarkPlugins']>; rehype: PluginList } {
   const key = `${highlight ? 1 : 0}${math ? 1 : 0}${html ? 1 : 0}`
   let hit = pluginCache.get(key)
   if (!hit) {
-    const lead: PluginList = html ? MD_REHYPE_HTML : []
+    const lead: PluginList = html ?? []
     const base = highlight ? MD_REHYPE : MD_REHYPE_PLAIN
     hit = math
       ? { remark: [...MD_REMARK, ...math.remark], rehype: [...lead, ...math.rehype, ...base] }
@@ -77,6 +74,14 @@ function useMathFor(text: string): { needed: boolean; plugins: MathPlugins | nul
   return { needed, plugins: needed && state === 'ready' ? mathPlugins() : null }
 }
 
+function useHtmlFor(allowHtml: boolean): { needed: boolean; plugins: PluginList | null } {
+  const state = useSyncExternalStore(subscribeHtml, htmlLoadState, htmlLoadState)
+  useEffect(() => {
+    if (allowHtml) requestHtml()
+  }, [allowHtml])
+  return { needed: allowHtml, plugins: allowHtml && state === 'ready' ? (htmlPlugins() as PluginList | null) : null }
+}
+
 function copyText(text: string): void {
   void navigator.clipboard.writeText(text).catch(() => undefined)
 }
@@ -87,9 +92,10 @@ const MD_CACHE_ENTRY_CHARS = 200_000
 const mdCache = new Map<string, React.ReactElement>()
 let mdCacheChars = 0
 
-registerMemoryTrimmer(() => {
+registerMemoryTrimmer((reason) => {
   mdCache.clear()
   mdCacheChars = 0
+  if (reason === 'idle') pathStats.clear()
 })
 function mdCacheSet(text: string, element: React.ReactElement): void {
   const previous = mdCache.get(text)
@@ -599,8 +605,8 @@ const FENCE_LINE = /^\s*(```|~~~)/m
 const CLOSED_HIGHLIGHT_CHARS = 4000
 const CROSS_BLOCK_REFERENCE = /^ {0,3}\[[^\]]+\]:\s*\S/m
 
-const LiveMarkdownBlock = memo(function LiveMarkdownBlock({ text, offset, highlight, math, caret }: { text: string; offset: number; highlight: boolean; math: MathPlugins | null; caret: boolean }): JSX.Element {
-  const plugins = pluginsFor(highlight, math, useContext(MarkdownHtml))
+const LiveMarkdownBlock = memo(function LiveMarkdownBlock({ text, offset, highlight, math, html, caret }: { text: string; offset: number; highlight: boolean; math: MathPlugins | null; html: PluginList | null; caret: boolean }): JSX.Element {
+  const plugins = pluginsFor(highlight, math, html)
   const rehype = caret ? [...plugins.rehype, rehypeTypingCaret] as PluginList : plugins.rehype
   const live = useContext(MarkdownLive)
   return (
@@ -612,7 +618,7 @@ const LiveMarkdownBlock = memo(function LiveMarkdownBlock({ text, offset, highli
   )
 })
 
-function LiveMarkdown({ text, settled = false, math = null, caret = false, throttle = false }: { text: string; settled?: boolean; math?: MathPlugins | null; caret?: boolean; throttle?: boolean }): JSX.Element {
+function LiveMarkdown({ text, settled = false, math = null, html = null, caret = false, throttle = false }: { text: string; settled?: boolean; math?: MathPlugins | null; html?: PluginList | null; caret?: boolean; throttle?: boolean }): JSX.Element {
   const blockCache = useMemo(() => ({}), [])
   const split = useMemo(() => splitMarkdownBlocks(text, blockCache), [text, blockCache])
   const hold = useRef<TailHold | null>(null)
@@ -642,6 +648,7 @@ function LiveMarkdown({ text, settled = false, math = null, caret = false, throt
           offset={block.offset}
           highlight={(settled || block.text.length <= CLOSED_HIGHLIGHT_CHARS) && FENCE_LINE.test(block.text) && !hasUnclosedFence(block.text)}
           math={math}
+          html={html}
           caret={caret && index === blocks.length - 1}
         />
       ))}
@@ -658,8 +665,8 @@ function whenIdle(callback: () => void): () => void {
   return () => window.clearTimeout(handle)
 }
 
-function parseMarkdown(text: string, math: MathPlugins | null, allowHtml: boolean, footnotes: NonNullable<Options['remarkRehypeOptions']>): React.ReactElement {
-  const plugins = pluginsFor(true, math, allowHtml)
+function parseMarkdown(text: string, math: MathPlugins | null, html: PluginList | null, footnotes: NonNullable<Options['remarkRehypeOptions']>): React.ReactElement {
+  const plugins = pluginsFor(true, math, html)
   return <div className="v3-prose">{ReactMarkdown({ remarkPlugins: plugins.remark, rehypePlugins: plugins.rehype, components: MD_COMPONENTS, remarkRehypeOptions: footnotes, urlTransform: markdownUrlTransform, children: text })}</div>
 }
 
@@ -699,6 +706,7 @@ export const Markdown = memo(function Markdown({
   const { lang } = useI18n()
   const footnoteOptions = useFootnoteOptions()
   const math = useMathFor(renderedText)
+  const html = useHtmlFor(allowHtml)
   const identity = useMarkdownIdentity(sessionId, messageId)
   const wasLive = useRef(false)
   if (running) wasLive.current = true
@@ -719,7 +727,7 @@ export const Markdown = memo(function Markdown({
         <MessageSourceCwd.Provider value={sourceCwd}>
           <MarkdownLive.Provider value>
             <MarkdownHtml.Provider value={allowHtml}>
-              <LiveMarkdown text={renderedText} math={math.plugins} caret={running} throttle={running} />
+              <LiveMarkdown text={renderedText} math={math.plugins} html={html.plugins} caret={running} throttle={running} />
             </MarkdownHtml.Provider>
           </MarkdownLive.Provider>
         </MessageSourceCwd.Provider>
@@ -733,22 +741,22 @@ export const Markdown = memo(function Markdown({
         <MessageSourceCwd.Provider value={sourceCwd}>
           <MarkdownLive.Provider value={false}>
             <MarkdownHtml.Provider value={allowHtml}>
-              <LiveMarkdown text={renderedText} settled={highlightReady} math={math.plugins} />
+              <LiveMarkdown text={renderedText} settled={highlightReady} math={math.plugins} html={html.plugins} />
             </MarkdownHtml.Provider>
           </MarkdownLive.Provider>
         </MessageSourceCwd.Provider>
       </WidgetIdentityContext.Provider>
     )
   }
-  const cacheKey = (!math.needed || math.plugins) && renderedText.length <= MD_CACHE_ENTRY_CHARS
-    ? markdownCacheKey({ lang, allowHtml, math: !!math.plugins, text: renderedText })
+  const cacheKey = (!math.needed || math.plugins) && (!html.needed || html.plugins) && renderedText.length <= MD_CACHE_ENTRY_CHARS
+    ? markdownCacheKey({ lang, allowHtml: !!html.plugins, math: !!math.plugins, text: renderedText })
     : null
   let element = cacheKey === null ? undefined : mdCache.get(cacheKey)
   if (element && cacheKey !== null) {
     mdCache.delete(cacheKey)
     mdCache.set(cacheKey, element)
   } else {
-    element = parseMarkdown(renderedText, math.plugins, allowHtml, footnoteOptions)
+    element = parseMarkdown(renderedText, math.plugins, html.plugins, footnoteOptions)
     if (cacheKey !== null) mdCacheSet(cacheKey, element)
   }
   return (

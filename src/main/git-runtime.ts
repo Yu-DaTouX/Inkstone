@@ -110,6 +110,9 @@ function withPathLock<T>(run: () => Promise<T>): Promise<T> {
   return next
 }
 
+let cachedBash: { value: boolean; at: number } | null = null
+const BASH_CACHE_TTL_MS = 60_000
+
 export function refreshManagedGit(root = MANAGED_GIT_ROOT): Promise<{ git: boolean; bash: boolean }> {
   return withPathLock(async () => {
     if (process.platform !== 'win32') return { git: true, bash: true }
@@ -126,13 +129,18 @@ export function refreshManagedGit(root = MANAGED_GIT_ROOT): Promise<{ git: boole
         applied = dirs
       }
     }
-    return { git: systemGit || (!!paths && applied.includes(paths.cmdDir)), bash: systemBash || (!!paths && applied.includes(paths.binDir)) }
+    const bash = systemBash || (!!paths && applied.includes(paths.binDir))
+    cachedBash = { value: bash, at: Date.now() }
+    return { git: systemGit || (!!paths && applied.includes(paths.cmdDir)), bash }
   })
 }
 
 export async function hasBash(): Promise<boolean> {
   if (process.platform !== 'win32') return true
-  return !!(await findSystemBash()) || applied.some((dir) => existsSync(join(dir, 'bash.exe')))
+  if (cachedBash && Date.now() - cachedBash.at < BASH_CACHE_TTL_MS) return cachedBash.value
+  const value = !!(await findSystemBash()) || applied.some((dir) => existsSync(join(dir, 'bash.exe')))
+  cachedBash = { value, at: Date.now() }
+  return value
 }
 
 export function gitRuntimeStatus(): Promise<GitRuntimeStatus> {

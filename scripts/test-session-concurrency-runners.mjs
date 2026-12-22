@@ -67,9 +67,13 @@ export async function runSessionConcurrencyConflictTests(ok) {
     busy.calls.switchSession.length = 0
 
     const r = await reg.select({ cwd: 'C:/hist', sessionFile: 'C:/hist/b.jsonl', preview: true })
-    ok(r.ok === true && r.deferred !== true && r.id !== first.id, '只翻历史：同目录忙碌时也直接打开，不再 deferred', JSON.stringify(r))
+    ok(r.ok === true && r.deferred === true && r.deferredReason === 'preview', '只翻历史未命中：先只读预览，不新启实例', JSON.stringify(r))
     ok(busy.calls.switchSession.length === 0 && busy.calls.stop === 0, '预览不动忙碌实例')
-    ok(created.length === 2, '预览在额度内新开实例')
+    ok(created.length === 1, '预览不新开实例')
+
+    const activated = await reg.select({ cwd: 'C:/hist', sessionFile: 'C:/hist/b.jsonl' })
+    ok(activated.ok === true && activated.deferred !== true && activated.id !== first.id, '真正交互激活时在额度内新开实例', JSON.stringify(activated))
+    ok(created.length === 2, '激活时才新开第二个实例')
 
     const hit = await reg.select({ cwd: 'C:/hist', sessionFile: 'C:/hist/a.jsonl', preview: true })
     ok(hit.ok === true && hit.via === 'hit' && hit.id === first.id, '切回正在跑的实例：直接命中', JSON.stringify(hit))

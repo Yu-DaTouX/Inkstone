@@ -3,14 +3,14 @@ import type { Turn } from '../../../../shared/turns'
 import { registerMemoryTrimmer } from '../../lib/memory-trim'
 
 // 单位约等于一个可见字符；代码块、表格行和工具行的排版成本远高于同长度正文。
-export const CONTENT_WEIGHT_LIMIT = 250_000
+export const CONTENT_WEIGHT_LIMIT = 120_000
 const FENCE_WEIGHT = 1_500
 const TABLE_ROW_WEIGHT = 60
 const TOOL_WEIGHT = 800
 
 export function virtualizeSession(wasVirtual: boolean, turns: number, messages: number, weight = 0): boolean {
   const scale = wasVirtual ? 0.8 : 1
-  return turns > 80 * scale || messages > 200 * scale || weight > CONTENT_WEIGHT_LIMIT * scale
+  return turns > 40 * scale || messages > 100 * scale || weight > CONTENT_WEIGHT_LIMIT * scale
 }
 
 function count(text: string, needle: string): number {
@@ -61,8 +61,8 @@ interface Measurements {
 }
 const measurements = new Map<string, Measurements>()
 
-registerMemoryTrimmer(() => {
-  measurements.clear()
+registerMemoryTrimmer((reason) => {
+  if (reason === 'idle') measurements.clear()
 })
 
 export function readVirtualCache(identity: string, readLayout: () => { ids: readonly string[]; width: number }): CacheSnapshot | undefined {

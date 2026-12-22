@@ -29,6 +29,9 @@ export function createMarkdownPathCache<T>(maxEntries = 2_000, maxChars = 512_00
       const entry = { pending }
       entries.set(key, entry)
       return pending
+    },
+    clear(): void {
+      entries.clear()
     }
   }
 }

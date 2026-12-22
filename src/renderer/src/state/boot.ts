@@ -1,7 +1,7 @@
 import { applyAppearanceV3 } from '../lib/appearance-v3'
 import { useStore } from './store'
 import { subscribePush } from './push-subscription'
-import { openRemoteComputer } from '../features/settings/general/ControlComputers'
+import { openRemoteComputer } from './open-remote-computer'
 
 let started = false
 

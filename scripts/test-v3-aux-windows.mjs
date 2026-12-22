@@ -210,6 +210,66 @@ await withTestDir('v3-aux-windows-', async (dir) => {
     assert.deepEqual(win.sent.at(-1), { kind: 'show', submitting: false })
     aux.dispose()
   })
+
+  check('快速提问：隐藏超过空闲阈值自动销毁窗口，再次唤出重建', async () => {
+    const prevSetTimeout = globalThis.setTimeout
+    const prevClearTimeout = globalThis.clearTimeout
+    const timers = new Map()
+    let seq = 0
+    globalThis.setTimeout = (fn) => {
+      const id = ++seq
+      timers.set(id, fn)
+      return { id, unref() {} }
+    }
+    globalThis.clearTimeout = (handle) => {
+      if (handle && typeof handle === 'object') timers.delete(handle.id)
+    }
+    try {
+      const { createAuxWindows } = await importTestBundle({
+        entryPoints: ['src/main/windows/aux-controller.ts'],
+        plugins: [testModulePlugin('aux-electron-idle-stub', {
+          namespace: 'aux-electron-idle',
+          imports: [[/^electron$/, 'electron']],
+          load: () => ({ contents: `
+            export const globalShortcut = {}
+            export class BrowserWindow {
+              events = {}
+              destroyed = 0
+              visible = false
+              webContents = {
+                setZoomFactor() {}, isDestroyed: () => this.destroyed > 0,
+                send() {}
+              }
+              on(name, handler) { this.events[name] = handler }
+              setAlwaysOnTop() {} setBounds() {} focus() {}
+              destroy() { this.destroyed += 1; this.visible = false }
+              isVisible() { return this.visible }
+              show() { this.visible = true }
+              hide() { this.visible = false }
+            }
+          ` })
+        })]
+      })
+      const created = []
+      const aux = createAuxWindows({
+        preloadPath: () => '', loadEntry: (w) => { created.push(w) }, anchorBounds: () => undefined,
+        workArea: () => area, zoomFactor: () => 1,
+        submitQuickAsk: async () => ({ ok: true })
+      })
+      aux.showQuickAsk()
+      assert.equal(created.length, 1)
+      aux.hideQuickAsk()
+      assert.equal(timers.size, 1)
+      for (const fn of [...timers.values()]) fn()
+      assert.equal(created[0].destroyed, 1)
+      aux.showQuickAsk()
+      assert.equal(created.length, 2)
+      aux.dispose()
+    } finally {
+      globalThis.setTimeout = prevSetTimeout
+      globalThis.clearTimeout = prevClearTimeout
+    }
+  })
   await Promise.all(pending)
   console.log(`\nv3 辅助小窗：${passed} 项断言通过`)
 })

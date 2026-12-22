@@ -108,9 +108,23 @@ const CACHE_MAX_CHARS = 1_200_000
 const cache = new Map<string, Root>()
 let cachedChars = 0
 
-registerMemoryTrimmer(() => {
+registerMemoryTrimmer((reason) => {
   cache.clear()
   cachedChars = 0
+  if (reason !== 'idle' || loading.size > 0) return
+  const instance = highlighter
+  if (!instance) return
+  highlighter = null
+  loaded.clear()
+  failed.clear()
+  try {
+    if (resolvedModule && 'disposeHighlighter' in resolvedModule && typeof resolvedModule.disposeHighlighter === 'function') {
+      ;(resolvedModule.disposeHighlighter as () => void)()
+    } else if (!instance.isDisposed) {
+      instance.dispose()
+    }
+  } catch {
+  }
 })
 
 function cacheGet(key: string): Root | undefined {

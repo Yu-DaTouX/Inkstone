@@ -1566,7 +1566,7 @@ export interface YanBridge {
     generation?: number
     via?: 'hit' | 'reuse' | 'new'
     deferred?: boolean
-    deferredReason?: 'cwd-busy' | 'limit'
+    deferredReason?: 'cwd-busy' | 'limit' | 'preview'
     error?: string
   }>
   setVisibleRunnerSessions(sessions: VisibleRunnerSession[]): Promise<boolean>

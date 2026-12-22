@@ -319,7 +319,19 @@ export class PiRpc extends EventEmitter {
       this.probe.cmd === process.execPath &&
       this.probe.args.length > 0 &&
       !this.probe.args.includes('--optimize-for-size')
-    const rpcArgs = [...(optimizeForSize ? ['--optimize-for-size'] : []), ...this.probe.args, '--mode', 'rpc', ...(this.opts.args ?? [])]
+    const nodeOptions = (this.opts.env?.NODE_OPTIONS ?? (this.opts.inheritEnv === false ? '' : process.env.NODE_OPTIONS) ?? '')
+    const capOldSpace =
+      optimizeForSize &&
+      !this.probe.args.some((arg) => arg.startsWith('--max-old-space-size')) &&
+      !/--max-old-space-size(?:=|\s|$)/.test(nodeOptions)
+    const rpcArgs = [
+      ...(optimizeForSize ? ['--optimize-for-size'] : []),
+      ...(capOldSpace ? ['--max-old-space-size=768'] : []),
+      ...this.probe.args,
+      '--mode',
+      'rpc',
+      ...(this.opts.args ?? [])
+    ]
 
     const env: NodeJS.ProcessEnv = {
       ...(this.opts.inheritEnv === false ? {} : process.env),

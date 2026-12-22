@@ -1,4 +1,4 @@
-import { WebSocket } from 'ws'
+import type { WebSocket } from 'ws'
 import { clientSession, fromB64u, generateKeyPair, RELAY_PROTOCOL_VERSION as PROTOCOL_VERSION, toB64u, type KeyPair, type SecureChannel } from './relay-bridge/crypto'
 import { RELAY_KEY_BYTES, RELAY_UPGRADE_CLOSE_CODE, RELAY_UPGRADE_MESSAGE, relayUpgradeText } from '../shared/relay-crypto'
 import { pick } from '../shared/ui-lang'
@@ -76,6 +76,7 @@ export class WatchTunnel {
     if (hostKeyBytes !== RELAY_KEY_BYTES) throw new WatchTunnelError(relayUpgradeText(), 'tunnel-denied')
     const clientStatic: KeyPair = await generateKeyPair()
     const clientEph = await generateKeyPair()
+    const { WebSocket } = await import('ws')
     const ws = new WebSocket(this.config.url, { handshakeTimeout: HANDSHAKE_MS, perMessageDeflate: false, maxPayload: MAX_FRAME_BYTES })
     this.ws = ws
     await new Promise<void>((resolve, reject) => {
@@ -244,7 +245,7 @@ export class WatchTunnel {
     const channel = this.channel
     if (!channel) return
     void channel.seal(frame).then((text) => {
-      if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(text)
+      if (this.ws && this.ws.readyState === this.ws.OPEN) this.ws.send(text)
     }, () => undefined)
   }
 

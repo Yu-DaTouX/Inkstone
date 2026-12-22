@@ -18,7 +18,6 @@ import { resolveImageMime } from '../../shared/image-mime'
 import { getSettings, patchSettings, setGuardSettingsNoticeSink } from '../settings'
 import { isRestoredReadonly, restoredReadonlyMessage } from '../restored-readonly'
 import { executableOpenKind, openBlockedByName } from '../open-guard'
-import { exportHtmlImage } from '../artifact-image-export'
 import { htmlArtifactPreviews } from '../html-artifact-preview'
 import { imageFile, localizeImage } from '../image-store'
 import { peekUiScale, zoomState } from '../zoom'
@@ -191,6 +190,7 @@ export function registerShellIpc(ipc: IpcRegistrar, deps: ShellIpcDeps): void {
     })
     if (r.canceled || !r.filePath) return { ok: true, canceled: true }
     try {
+      const { exportHtmlImage } = await import('../artifact-image-export')
       const result = await exportHtmlImage({ previews: htmlArtifactPreviews, htmlPath, root: dirname(htmlPath), outPath: r.filePath })
       shell.showItemInFolder(result.path)
       return { ok: true, path: result.path }

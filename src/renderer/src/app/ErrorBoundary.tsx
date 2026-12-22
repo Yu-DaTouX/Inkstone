@@ -1,13 +1,14 @@
-import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from 'react'
 import { useI18n } from '../i18n'
 import { Button, IconButton } from '../ui'
 import { Copy, MessageSquareText, RefreshCw, ScrollText } from '../ui/icons'
 import { isStaleChunkError } from '../lib/preload-recovery'
 import { reportRendererError } from '../features/feedback/install'
-import { FeedbackDialog } from '../features/feedback/FeedbackDialog'
-import { openFeedback } from '../features/feedback/feedback-store'
+import { openFeedback, useFeedback } from '../features/feedback/feedback-store'
 import { BUILD_INFO } from '../../../shared/build-info'
 import { pick } from '../../../shared/ui-lang'
+
+const FeedbackDialog = lazy(() => import('../features/feedback/FeedbackDialog').then((m) => ({ default: m.FeedbackDialog })))
 
 interface Props {
   children: ReactNode
@@ -52,6 +53,7 @@ export class V3ErrorBoundary extends Component<Props, State> {
 function V3Fatal({ error, stack }: { error: Error; stack?: string }): ReactNode {
   const { lang } = useI18n()
   const zh = lang !== 'en-US'
+  const feedbackOpen = useFeedback((s) => s.open)
   // 构建产物更新后旧窗口的懒加载会失败：这不是缺陷，说明清楚并让用户重载即可。
   const stale = isStaleChunkError(error.message)
   return (
@@ -83,7 +85,11 @@ function V3Fatal({ error, stack }: { error: Error; stack?: string }): ReactNode 
           </>
         )}
       </div>
-      <FeedbackDialog />
+      {feedbackOpen ? (
+        <Suspense fallback={null}>
+          <FeedbackDialog />
+        </Suspense>
+      ) : null}
     </div>
   )
 }

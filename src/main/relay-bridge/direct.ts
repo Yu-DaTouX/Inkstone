@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
-import { WebSocketServer, type WebSocket } from 'ws'
+import type { WebSocket, WebSocketServer } from 'ws'
 import type { Pipe } from './tunnel'
 
 const MAX_FRAME_BYTES = 16 * 1024 * 1024
@@ -8,31 +8,57 @@ const MAX_SOCKETS = 32
 const PING_MS = 25_000
 
 export class DirectTunnelEndpoint {
-  private readonly wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES, perMessageDeflate: false })
+  private wss: WebSocketServer | null = null
+  private wssLoading: Promise<WebSocketServer> | null = null
+  private disposed = false
   private readonly alive = new WeakMap<WebSocket, boolean>()
   private readonly held = new WeakSet<WebSocket>()
-  private readonly timer: ReturnType<typeof setInterval>
+  private timer: ReturnType<typeof setInterval> | null = null
 
-  constructor(private readonly onPipe: (pipe: Pipe) => void) {
-    this.timer = setInterval(() => {
-      for (const ws of this.wss.clients) {
-        if (this.alive.get(ws) === false && !this.held.has(ws)) {
-          ws.terminate()
-          continue
-        }
-        this.alive.set(ws, false)
-        ws.ping()
+  constructor(private readonly onPipe: (pipe: Pipe) => void) {}
+
+  private ensureServer(): Promise<WebSocketServer> {
+    if (this.wss) return Promise.resolve(this.wss)
+    this.wssLoading ??= import('ws').then(({ WebSocketServer }) => {
+      const server = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES, perMessageDeflate: false })
+      this.wss = server
+      if (this.disposed) {
+        server.close()
+        return server
       }
-    }, PING_MS)
-    this.timer.unref?.()
+      this.timer = setInterval(() => {
+        for (const ws of server.clients) {
+          if (this.alive.get(ws) === false && !this.held.has(ws)) {
+            ws.terminate()
+            continue
+          }
+          this.alive.set(ws, false)
+          ws.ping()
+        }
+      }, PING_MS)
+      this.timer.unref?.()
+      return server
+    })
+    return this.wssLoading
   }
 
   upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
-    if (this.wss.clients.size >= MAX_SOCKETS) {
+    if (this.disposed) {
       socket.destroy()
       return
     }
-    this.wss.handleUpgrade(req, socket, head, (ws) => this.accept(ws))
+    const handle = (wss: WebSocketServer): void => {
+      if (this.disposed || wss.clients.size >= MAX_SOCKETS) {
+        socket.destroy()
+        return
+      }
+      wss.handleUpgrade(req, socket, head, (ws) => this.accept(ws))
+    }
+    if (this.wss) {
+      handle(this.wss)
+      return
+    }
+    void this.ensureServer().then(handle, () => socket.destroy())
   }
 
   private accept(ws: WebSocket): void {
@@ -68,12 +94,17 @@ export class DirectTunnelEndpoint {
   }
 
   stop(): void {
+    if (!this.wss) return
     for (const ws of this.wss.clients) ws.terminate()
   }
 
   dispose(): void {
-    clearInterval(this.timer)
+    this.disposed = true
+    if (this.timer) {
+      clearInterval(this.timer)
+      this.timer = null
+    }
     this.stop()
-    this.wss.close()
+    this.wss?.close()
   }
 }

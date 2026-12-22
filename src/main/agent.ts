@@ -181,6 +181,18 @@ const STOP_ABORT_TIMEOUT_MS = 5_000
 const STOP_ABORT_BASH_TIMEOUT_MS = 2_000
 const STOP_TOTAL_BUDGET_MS = 12_000
 const STARTUP_STDERR_LINES = 200
+const READY_POLL_DELAYS_MS = [20, 40, 60, 100, 150] as const
+const piPackageVersionCache = new Map<string, string | undefined>()
+
+async function readPiPackageVersion(home: string | undefined): Promise<string | undefined> {
+  if (!home) return undefined
+  if (piPackageVersionCache.has(home)) return piPackageVersionCache.get(home)
+  const version = await readFile(join(home, 'package.json'), 'utf8')
+    .then((text) => JSON.parse(text).version as string)
+    .catch(() => undefined)
+  if (version) piPackageVersionCache.set(home, version)
+  return version
+}
 
 async function settleWithin(work: Promise<unknown>, ms: number): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -1113,7 +1125,7 @@ export class AgentController extends EventEmitter {
     this.push({ ch: 'proc', payload: { state, detail } })
   }
 
-  async start(): Promise<{ ok: boolean; error?: string }> {
+  async start(opts?: { sessionFile?: string }): Promise<{ ok: boolean; error?: string; openedSessionFile?: string }> {
     if (this.rpc?.running) return { ok: true }
 
     this.stopping = false
@@ -1124,15 +1136,33 @@ export class AgentController extends EventEmitter {
     this.pendingExtensionSkip = null
     this.extensionSkipState = null
     this.setConn('starting')
+    this.nativeWitness = null
+    this.nativeWitnessPending = null
 
     const probe = resolvePi({ override: this.piBin })
-    const [, userSkillArgs, version, bashAvailable, desktopSettings] = await Promise.all([
+    const initialSessionFile = typeof opts?.sessionFile === 'string' && opts.sessionFile.trim() ? opts.sessionFile.trim() : undefined
+    const [, userSkillArgs, version, bashAvailable, desktopSettings, capture, directSessionFile] = await Promise.all([
       this.ensureCapability(),
       this.userSkills ? this.userSkills().catch(() => [] as string[]) : Promise.resolve([] as string[]),
-      probe.home ? readFile(join(probe.home, 'package.json'), 'utf8').then(text => JSON.parse(text).version as string).catch(() => undefined) : Promise.resolve(undefined),
+      readPiPackageVersion(probe.home),
       hasBash(),
-      getSettings().catch(() => null)
+      getSettings().catch(() => null),
+      captureNativeStartupWitness({
+        agentDir: PI_AGENT_DIR,
+        cwd: this.cwd,
+        bootId: newBootId(),
+        generation: this.capabilityOpts?.runnerGeneration ?? 1,
+        projectId: this.capabilityOpts?.projectId ?? null,
+        ...(this.nativeConfigReader ? { readNativeConfig: this.nativeConfigReader } : {})
+      }),
+      initialSessionFile
+        ? stat(initialSessionFile).then((info) => (info.isFile() ? initialSessionFile : undefined), () => undefined)
+        : Promise.resolve(undefined)
     ])
+    if (this.stopping) {
+      return { ok: false, error: pick('pi 启动在采集归属事实期间被取消', 'pi start was cancelled while collecting ownership facts') }
+    }
+    if (capture.ok) this.nativeWitnessPending = capture.witness ?? null
     const autoCompactTokens = desktopSettings?.autoCompactTokens ?? DEFAULT_AUTO_COMPACT_TOKENS
     const nativeTools = nativePiToolsSupported(version)
     const projectPackageArgs = nativeTools ? [] : await projectPiPackageArgs(this.cwd)
@@ -1140,42 +1170,46 @@ export class AgentController extends EventEmitter {
     const instanceId = randomUUID()
     this.projectRouter = undefined
     const androidEnv = androidAgentEnv()
+    const baseArgs = skipLaunch ? skipLaunch.args : agentOwnedPiArgs([
+      '--no-extensions',
+      ...(this.hostToolTokenExtension ? ['--extension', this.hostToolTokenExtension] : []),
+      ...(nativeTools && this.codemodeExtension ? ['--extension', this.codemodeExtension] : []),
+      ...(this.questionExtension ? ['--extension', this.questionExtension] : []),
+      ...(this.branchSelectionExtension ? ['--extension', this.branchSelectionExtension] : []),
+      ...(this.memory && this.memoryExtension ? ['--extension', this.memoryExtension] : []),
+      ...(this.shellFallbackExtension ? ['--extension', this.shellFallbackExtension] : []),
+      ...(this.responseDetailExtension ? ['--extension', this.responseDetailExtension] : []),
+      ...(this.preambleExtension ? ['--extension', this.preambleExtension] : []),
+      ...(this.languageExtension ? ['--extension', this.languageExtension] : []),
+      ...(this.userAddressExtension ? ['--extension', this.userAddressExtension] : []),
+      ...(this.ultracodeExtension ? ['--extension', this.ultracodeExtension] : []),
+      ...(this.capabilityGuideExtension
+        ? ['--extension', this.capabilityGuideExtension]
+        : []),
+      ...(this.imageLabelsExtension ? ['--extension', this.imageLabelsExtension] : []),
+      ...(this.repeatGuardExtension ? ['--extension', this.repeatGuardExtension] : []),
+      ...(this.phoneToolsExtension ? ['--extension', this.phoneToolsExtension] : []),
+      ...(this.computerToolsExtension ? ['--extension', this.computerToolsExtension] : []),
+      ...(this.dangerGuardExtension ? ['--extension', this.dangerGuardExtension] : []),
+      ...this.providerExtensions.flatMap((path) => ['--extension', path]),
+      ...(this.promptSuggestionExtension ? ['--extension', this.promptSuggestionExtension] : []),
+      ...this.bundledSkills.flatMap((skill) => ['--skill', skill]),
+      ...userSkillArgs.flatMap((skill) => ['--skill', skill]),
+      ...projectPackageArgs,
+      ...(process.env.YAN_PROBE && process.env.YAN_PROBE_SKILL
+        ? ['--skill', process.env.YAN_PROBE_SKILL]
+        : []),
+      ...(process.env.YAN_TEST_MODEL ? ['--model', process.env.YAN_TEST_MODEL] : []),
+      ...(SESSIONS_DIR_IS_OVERRIDE ? ['--session-dir', SESSIONS_DIR] : [])
+    ], nativeTools)
+    const launchArgs = directSessionFile && !baseArgs.includes('--session')
+      ? [...baseArgs, '--session', directSessionFile]
+      : baseArgs
     const rpc = new PiRpc({
       cwd: this.cwd,
       piBin: this.piBin,
       trackTree: true,
-      args: skipLaunch ? skipLaunch.args : agentOwnedPiArgs([
-        '--no-extensions',
-        ...(this.hostToolTokenExtension ? ['--extension', this.hostToolTokenExtension] : []),
-        ...(nativeTools && this.codemodeExtension ? ['--extension', this.codemodeExtension] : []),
-        ...(this.questionExtension ? ['--extension', this.questionExtension] : []),
-        ...(this.branchSelectionExtension ? ['--extension', this.branchSelectionExtension] : []),
-        ...(this.memory && this.memoryExtension ? ['--extension', this.memoryExtension] : []),
-        ...(this.shellFallbackExtension ? ['--extension', this.shellFallbackExtension] : []),
-        ...(this.responseDetailExtension ? ['--extension', this.responseDetailExtension] : []),
-        ...(this.preambleExtension ? ['--extension', this.preambleExtension] : []),
-        ...(this.languageExtension ? ['--extension', this.languageExtension] : []),
-        ...(this.userAddressExtension ? ['--extension', this.userAddressExtension] : []),
-        ...(this.ultracodeExtension ? ['--extension', this.ultracodeExtension] : []),
-        ...(this.capabilityGuideExtension
-          ? ['--extension', this.capabilityGuideExtension]
-          : []),
-        ...(this.imageLabelsExtension ? ['--extension', this.imageLabelsExtension] : []),
-        ...(this.repeatGuardExtension ? ['--extension', this.repeatGuardExtension] : []),
-        ...(this.phoneToolsExtension ? ['--extension', this.phoneToolsExtension] : []),
-        ...(this.computerToolsExtension ? ['--extension', this.computerToolsExtension] : []),
-        ...(this.dangerGuardExtension ? ['--extension', this.dangerGuardExtension] : []),
-        ...this.providerExtensions.flatMap((path) => ['--extension', path]),
-        ...(this.promptSuggestionExtension ? ['--extension', this.promptSuggestionExtension] : []),
-        ...this.bundledSkills.flatMap((skill) => ['--skill', skill]),
-        ...userSkillArgs.flatMap((skill) => ['--skill', skill]),
-        ...projectPackageArgs,
-        ...(process.env.YAN_PROBE && process.env.YAN_PROBE_SKILL
-          ? ['--skill', process.env.YAN_PROBE_SKILL]
-          : []),
-        ...(process.env.YAN_TEST_MODEL ? ['--model', process.env.YAN_TEST_MODEL] : []),
-        ...(SESSIONS_DIR_IS_OVERRIDE ? ['--session-dir', SESSIONS_DIR] : [])
-      ], nativeTools),
+      args: launchArgs,
       env: {
         YAN_DATA_DIR: YAN_DIR,
         PI_CODING_AGENT_DIR: PI_AGENT_DIR,
@@ -1294,35 +1328,18 @@ export class AgentController extends EventEmitter {
       this.handleEvent(evt)
     })
 
-    this.nativeWitness = null
-    this.nativeWitnessPending = null
-    {
-      const capture = await captureNativeStartupWitness({
-        agentDir: PI_AGENT_DIR,
-        cwd: this.cwd,
-        bootId: newBootId(),
-        generation: this.capabilityOpts?.runnerGeneration ?? 1,
-        projectId: this.capabilityOpts?.projectId ?? null,
-        ...(this.nativeConfigReader ? { readNativeConfig: this.nativeConfigReader } : {})
-      })
-      if (this.rpc !== rpc || this.stopping) {
-        return { ok: false, error: pick('pi 启动在采集归属事实期间被取消', 'pi start was cancelled while collecting ownership facts') }
-      }
-      if (capture.ok) this.nativeWitnessPending = capture.witness ?? null
-    }
-
     rpc.spawn()
 
     this.startupReady = false
-    const ok = await this.waitReady(20_000, rpc)
-    if (!ok) {
+    const ready = await this.waitReady(20_000, rpc)
+    if (!ready.ok) {
       if (!this.spawnFailure && !rpc.running && !exited) await Promise.race([new Promise((r) => rpc.once('exit', r)), new Promise((r) => setTimeout(r, 1_500))])
       const retry = !skipLaunch && !this.spawnFailure && !rpc.running && !this.stopping && this.rpc === rpc
         ? await piExtensionSkipLaunch({ stderr: this.startupStderr, args: rpc.launchOptions.args ?? [], userPaths: projectPackageArgs.filter((_, index) => index % 2 === 1), cwd: this.cwd, piBin: this.piBin }).catch(() => null)
         : null
       if (retry && this.rpc === rpc && !this.stopping) {
         this.pendingExtensionSkip = retry
-        return this.start()
+        return this.start(opts)
       }
       const failure = piStartFailureText({ spawnFailure: this.spawnFailure, running: rpc.running, stderr: this.startupStderr })
       const msg = skipLaunch ? piExtensionSkipRetryFailure(skipLaunch.skip, failure) : failure
@@ -1335,37 +1352,48 @@ export class AgentController extends EventEmitter {
 
     this.setConn('ready')
 
-    {
-      const pending = this.nativeWitnessPending
-      this.nativeWitnessPending = null
-      if (pending) {
-        const confirmed = await verifyNativeStartupWitness(pending, {
+    const pendingWitness = this.nativeWitnessPending
+    this.nativeWitnessPending = null
+    const verifyWitness = pendingWitness
+      ? verifyNativeStartupWitness(pendingWitness, {
           ...(this.nativeConfigReader ? { readNativeConfig: this.nativeConfigReader } : {})
+        }).then((confirmed) => {
+          if (this.rpc === rpc && !this.stopping && confirmed.ok) this.nativeWitness = pendingWitness
         })
-        if (this.rpc === rpc && !this.stopping && confirmed.ok) this.nativeWitness = pending
-      }
-    }
+      : Promise.resolve()
+
+    await Promise.all([
+      verifyWitness,
+      this.hydrate(undefined, ready.state)
+    ])
     if (this.rpc !== rpc || this.stopping) {
       return { ok: false, error: pick('pi 启动在复核归属事实期间被取消', 'pi start was cancelled while rechecking ownership facts') }
     }
-
-    await this.hydrate()
     if (this.rpc === rpc && this.state?.thinkingLevelsStatus === 'unknown') void this.listThinkingLevels().catch(() => undefined)
-    return { ok: true }
+    let openedSessionFile: string | undefined
+    if (directSessionFile && this.state?.sessionFile) {
+      if (sameSessionPath(this.state.sessionFile, directSessionFile) || await sameSessionFileIdentity(this.state.sessionFile, directSessionFile)) {
+        openedSessionFile = this.state.sessionFile
+      }
+    }
+    return openedSessionFile ? { ok: true, openedSessionFile } : { ok: true }
   }
 
-  private async waitReady(timeoutMs: number, rpc: PiRpc): Promise<boolean> {
+  private async waitReady(timeoutMs: number, rpc: PiRpc): Promise<{ ok: boolean; state?: Record<string, unknown> }> {
     const deadline = Date.now() + timeoutMs
+    let attempt = 0
     while (Date.now() < deadline) {
-      if (this.spawnFailure || this.rpc !== rpc || !rpc.running) return false
+      if (this.spawnFailure || this.rpc !== rpc || !rpc.running) return { ok: false }
       try {
         const res = await this.requireRpc().command('get_state')
-        if (res.success) return true
+        if (res.success) return { ok: true, state: res.data as Record<string, unknown> | undefined }
       } catch {
       }
-      await new Promise((r) => setTimeout(r, 250))
+      const delay = READY_POLL_DELAYS_MS[Math.min(attempt, READY_POLL_DELAYS_MS.length - 1)]
+      attempt += 1
+      await new Promise((r) => setTimeout(r, delay))
     }
-    return false
+    return { ok: false }
   }
 
   private asyncOwner(): { rpc: PiRpc | null; generation: number | undefined } {
@@ -1376,7 +1404,7 @@ export class AgentController extends EventEmitter {
     return !this.stopping && this.rpc === owner.rpc && this.capabilityOpts?.runnerGeneration === owner.generation
   }
 
-  private async hydrate(expected?: HydrateExpectation): Promise<HydrateResult> {
+  private async hydrate(expected?: HydrateExpectation, prefetchedState?: Record<string, unknown>): Promise<HydrateResult> {
     const syncedBefore = this.messages
     const scopeBefore = { sessionId: this.state?.sessionId, sessionFile: this.state?.sessionFile }
     const editsBefore = this.liveItemEdits
@@ -1398,7 +1426,9 @@ export class AgentController extends EventEmitter {
     const outsideExpected = (): boolean => !!expected && !matchesExpected()
     const rpc = this.requireRpc()
     const owner = this.asyncOwner()
-    const state = await rpc.command('get_state').catch(() => null)
+    const state = prefetchedState !== undefined
+      ? { success: true as const, data: prefetchedState }
+      : await rpc.command('get_state').catch(() => null)
     if (!this.ownerCurrent(owner)) return superseded()
     if (expected && !state?.success) {
       return { ok: false, error: pick('读不到会话状态，没能确认当前会话；请重新打开这个会话', 'Could not read the session state, so the current session is unconfirmed. Reopen this session') }
@@ -1500,12 +1530,16 @@ export class AgentController extends EventEmitter {
     this.pushSessionSync(scopeBefore, syncedBefore)
     this.pushQuestionLog()
     this.pushApprovalLog()
-    const stats = this.acp.connection ? null : await rpc.command('get_session_stats').catch(() => null)
-    if (this.acp.connection && stillOwned()) this.push({ ch: 'stats', payload: this.acp.stats() })
-    if (stats?.success && stillOwned()) {
-      const counted = await this.withCompactedEstimate(this.statsForCurrentModel(stats.data as SessionStats))
-      const withOverhead = await this.withOverheadUsage(counted)
-      if (stillOwned()) this.push({ ch: 'stats', payload: withOverhead })
+    if (this.acp.connection && stillOwned()) {
+      this.push({ ch: 'stats', payload: this.acp.stats() })
+    } else if (!this.acp.connection) {
+      // 统计卡片不阻塞会话就绪/激活返回，后台拉取后异步推送
+      void rpc.command('get_session_stats').catch(() => null).then(async (stats) => {
+        if (!stats?.success || !stillOwned()) return
+        const counted = await this.withCompactedEstimate(this.statsForCurrentModel(stats.data as SessionStats))
+        const withOverhead = await this.withOverheadUsage(counted)
+        if (stillOwned()) this.push({ ch: 'stats', payload: withOverhead })
+      }).catch(() => undefined)
     }
 
     if (!stillOwned()) return superseded()
@@ -3141,7 +3175,9 @@ export class AgentController extends EventEmitter {
       const failedKey = await failedAccount
       const account = failedKey ? await this.switchSpareAccount?.(provider, { refreshFailed: true, failedKey }).catch(() => null) : null
       logModelEvent('account-switch', { provider, reason: 'oauth-refresh', outcome: account ? (account.switched ? 'switched' : 'recent') : 'none', to: accountLogId(account?.key), session: scope.sessionId })
-      if (account?.switched && this.canAutoContinue(scope)) {
+      // 凭证要重新登录才能恢复，没有别的账号可用时续跑只会再报一次同样的错
+      if (!account) return false
+      if (account.switched && this.canAutoContinue(scope)) {
         this.push({ ch: 'notify', payload: { id: `account-switch-${Date.now()}`, method: 'notify', notifyType: 'info',
           message: pick(`当前账号登录已失效，已换到 ${account.label} 继续`, `The current account's sign-in expired; continuing on ${account.label}`) } })
         return this.continueAfterModelError(scope)

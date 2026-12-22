@@ -57,7 +57,7 @@ console.log('--- 实例都在跑时，切会话只读打开，不占运行位 --
   check(after.ok && after.via === 'reuse' && after.id === b.id, '有实例跑完后，发消息复用空出来的实例', JSON.stringify(after))
 }
 
-console.log('--- 同目录有实例拿着执行占位时，其他空闲实例仍可复用 ---')
+console.log('--- 同目录有实例拿着执行占位时，预览只读延后，真要激活时复用空闲实例 ---')
 {
   const { reg } = registry(2)
   const a = await reg.select({ cwd: 'E:/p', sessionFile: 'a.jsonl' })
@@ -65,9 +65,11 @@ console.log('--- 同目录有实例拿着执行占位时，其他空闲实例仍
   check(a.id !== b.id && reg.size === 2, '同目录建出两个实例')
   await reg.select({ cwd: 'E:/p', sessionFile: 'a.jsonl' })
   check(reg.admitExecute(a.id).ok, 'a 拿到执行占位')
-  const next = await reg.select({ cwd: 'E:/r', sessionFile: 'c.jsonl', preview: true })
-  check(next.ok && !next.deferred && next.id === b.id, '复用同目录里空闲的 b，而不是报上限', JSON.stringify(next))
-  const own = await reg.select({ cwd: 'E:/s', sessionFile: 'd.jsonl', preview: true })
+  const preview = await reg.select({ cwd: 'E:/r', sessionFile: 'c.jsonl', preview: true })
+  check(preview.ok && preview.deferred === true && preview.deferredReason === 'preview', '未命中的旧会话先只读预览，不启动或替换实例', JSON.stringify(preview))
+  const next = await reg.select({ cwd: 'E:/r', sessionFile: 'c.jsonl' })
+  check(next.ok && !next.deferred && next.id === b.id, '真正激活时复用空闲的 b，而不是报上限', JSON.stringify(next))
+  const own = await reg.select({ cwd: 'E:/s', sessionFile: 'd.jsonl' })
   check(own.ok && own.id !== a.id, '拿着占位的 a 本身不会被切走', JSON.stringify(own))
 }
 

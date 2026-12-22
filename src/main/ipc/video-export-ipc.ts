@@ -1,7 +1,6 @@
 import { pick } from '../../shared/ui-lang'
 import { randomUUID } from 'node:crypto'
 import { getSettings } from '../settings'
-import { exportVideo, VideoExportError } from '../video-export'
 import {
   VIDEO_EXPORT_CANCEL_CHANNEL,
   VIDEO_EXPORT_PROGRESS_CHANNEL,
@@ -66,8 +65,11 @@ export function registerVideoExportIpc(ipc: IpcRegistrar, deps: VideoExportIpcDe
     const onSenderDestroyed = (): void => controller.abort()
     if (sender.isDestroyed()) controller.abort()
     else sender.once('destroyed', onSenderDestroyed)
+    let VideoExportErrorClass: (typeof import('../video-export'))['VideoExportError'] | null = null
     try {
-      const result = await exportVideo({
+      const mod = await import('../video-export')
+      VideoExportErrorClass = mod.VideoExportError
+      const result = await mod.exportVideo({
         htmlPath: target,
         root: resolved.context.cwd,
         fps: typeof request.fps === 'number' ? request.fps : undefined,
@@ -91,7 +93,7 @@ export function registerVideoExportIpc(ipc: IpcRegistrar, deps: VideoExportIpcDe
         elapsedMs: result.elapsedMs
       }
     } catch (error) {
-      const code = error instanceof VideoExportError ? error.code : 'failed'
+      const code = VideoExportErrorClass && error instanceof VideoExportErrorClass ? error.code : 'failed'
       const detail = error instanceof Error ? error.message : String(error)
       return failure(id, ERROR_CODES.includes(code) ? code : 'failed', detail)
     } finally {

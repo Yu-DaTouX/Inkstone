@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, net } from 'electron'
-import { autoUpdater } from 'electron-updater'
+import type { AppUpdater } from 'electron-updater'
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { compareAppVersions, friendlyUpdateError, installRestartRecord, installRestartsExhausted, normalizeInstallExe, signatureProblemKind, signatureProblemText, startupInstallDue, updateChangedText, type AppUpdateFailedStage, type AppUpdateInstallStage, type InstallRestartRecord, type AppUpdateStatus, type AppUpdateWhatsNew } from '../shared/app-update'
@@ -90,11 +90,23 @@ function messageWindow(): BrowserWindow | null {
   return windows.find((win) => !win.isDestroyed() && (typeof win.isVisible !== 'function' || win.isVisible())) ?? null
 }
 
+let loadedAutoUpdater: AppUpdater | null = null
+let autoUpdaterPromise: Promise<AppUpdater> | null = null
+
+function loadAutoUpdater(): Promise<AppUpdater> {
+  if (loadedAutoUpdater) return Promise.resolve(loadedAutoUpdater)
+  autoUpdaterPromise ??= import('electron-updater').then((mod) => {
+    loadedAutoUpdater = mod.autoUpdater
+    return loadedAutoUpdater
+  })
+  return autoUpdaterPromise
+}
+
 function updateFetch(url: string, init?: RequestInit): Promise<Response> {
   // Reuse electron-updater's dedicated session (system proxy / SOCKS5 capable) for hardcoded GitHub release checks
   // so defaultSession's PinnedProxy does not block update checks behind SOCKS5 system proxies.
   try {
-    const updaterSession = (autoUpdater as unknown as { netSession?: { fetch?: typeof net.fetch } }).netSession
+    const updaterSession = (loadedAutoUpdater as unknown as { netSession?: { fetch?: typeof net.fetch } } | null)?.netSession
     if (typeof updaterSession?.fetch === 'function') return updaterSession.fetch(url, init)
   } catch {
   }
@@ -137,17 +149,6 @@ export function registerAppUpdate(
   const currentExe = normalizeInstallExe(process.execPath)
   const state: AppUpdateStatus = { phase: 'idle', current: app.getVersion(), automatic: !IS_PORTABLE, packaged: app.isPackaged, ...(IS_PORTABLE ? { portable: true } : {}), releaseUrl: RELEASES }
   const preferences = join(app.getPath('userData'), 'update-preferences.json')
-  autoUpdater.autoDownload = false
-  autoUpdater.autoInstallOnAppQuit = false
-  if (app.isPackaged && !IS_PORTABLE && process.platform === 'win32' && process.execPath) {
-    // NSIS /D= requires an unquoted last argument, whereas Node's spawn quotes arguments containing whitespace;
-    // pass installDirectory only when the path has no spaces so custom drive installs update in place safely.
-    const installDir = dirname(process.execPath)
-    if (installDir && !/\s/.test(installDir)) {
-      ;(autoUpdater as unknown as { installDirectory?: string }).installDirectory = installDir
-    }
-  }
-  autoUpdater.setFeedURL({ provider: 'github', owner: 'Yu-DaTouX', repo: 'Inkstone' })
   const logUpdate = (text: string): void => logMainEvent(pick('更新', 'Update'), text)
   const notifyChange = (): void => {
     try { options.onChange?.() } catch {}
@@ -164,12 +165,33 @@ export function registerAppUpdate(
     state.signature = undefined
     notifyChange()
   }
-  autoUpdater.on('error', (error) => {
-    const message = error instanceof Error ? error.message : String(error)
-    logUpdate(`updater-error phase=${state.phase} ${errorDetail(error)}`)
-    fail(state.phase === 'downloading' ? 'download' : state.phase === 'downloaded' ? 'install' : 'check', message)
-  })
-  autoUpdater.on('download-progress', (progress) => { if (downloadVersion) state.percent = progress.percent })
+  let updaterConfigured: Promise<AppUpdater> | null = null
+  const getUpdater = (): Promise<AppUpdater> => {
+    updaterConfigured ??= loadAutoUpdater().then((updater) => {
+      updater.autoDownload = false
+      updater.autoInstallOnAppQuit = false
+      if (app.isPackaged && !IS_PORTABLE && process.platform === 'win32' && process.execPath) {
+        // NSIS /D= requires an unquoted last argument, whereas Node's spawn quotes arguments containing whitespace;
+        // pass installDirectory only when the path has no spaces so custom drive installs update in place safely.
+        const installDir = dirname(process.execPath)
+        if (installDir && !/\s/.test(installDir)) {
+          ;(updater as unknown as { installDirectory?: string }).installDirectory = installDir
+        }
+      }
+      updater.setFeedURL({ provider: 'github', owner: 'Yu-DaTouX', repo: 'Inkstone' })
+      updater.on('error', (error) => {
+        const message = error instanceof Error ? error.message : String(error)
+        logUpdate(`updater-error phase=${state.phase} ${errorDetail(error)}`)
+        fail(state.phase === 'downloading' ? 'download' : state.phase === 'downloaded' ? 'install' : 'check', message)
+      })
+      updater.on('download-progress', (progress) => { if (downloadVersion) state.percent = progress.percent })
+      updater.on('update-downloaded', (info?: { version?: string; downloadedFile?: string; files?: { url?: string }[]; path?: string }) => {
+        onUpdateDownloaded(info)
+      })
+      return updater
+    })
+    return updaterConfigured
+  }
   let prefs: UpdatePreferences = {}
   let installing = false
   const setInstalling = (stage?: AppUpdateInstallStage): void => {
@@ -411,11 +433,13 @@ export function registerAppUpdate(
       void savePrefs()
       logUpdate(`install-on-quit from=${state.current} to=${target} attempt=${readTried(target)?.count ?? '?'} exe=${process.execPath}`)
     }
+    const updater = loadedAutoUpdater
+    if (!updater) return false
     let failed = false
     const onError = (): void => { failed = true }
-    autoUpdater.once('error', onError)
+    updater.once('error', onError)
     try {
-      autoUpdater.quitAndInstall(true, prepared.restart)
+      updater.quitAndInstall(true, prepared.restart)
       if (failed && target && prefs.pending === target) {
         writeTried(earlier)
         void savePrefs()
@@ -430,12 +454,12 @@ export function registerAppUpdate(
       console.warn('[update] could not launch installer', error)
       return false
     } finally {
-      autoUpdater.removeListener('error', onError)
+      updater.removeListener('error', onError)
     }
   }
   // electron-updater 没有公开清缓存的方法；它自己在下载新版本前用同一个 helper 清空 pending 目录
   const clearInstallerCache = async (): Promise<void> => {
-    const updater = autoUpdater as unknown as { getOrCreateDownloadHelper?: () => Promise<{ clear?: () => Promise<void> }> }
+    const updater = (await getUpdater()) as unknown as { getOrCreateDownloadHelper?: () => Promise<{ clear?: () => Promise<void> }> }
     if (typeof updater.getOrCreateDownloadHelper !== 'function') return
     try {
       const helper = await updater.getOrCreateDownloadHelper()
@@ -448,7 +472,7 @@ export function registerAppUpdate(
   }
   const launchedAt = Date.now()
   let launchPending: string | undefined
-  autoUpdater.on('update-downloaded', (info?: { version?: string; downloadedFile?: string; files?: { url?: string }[]; path?: string }) => {
+  const onUpdateDownloaded = (info?: { version?: string; downloadedFile?: string; files?: { url?: string }[]; path?: string }): void => {
     const version = info?.version
     if (!version || version !== downloadVersion || version !== state.latest || version !== feedInfo?.version) {
       versionMismatch(version)
@@ -502,7 +526,7 @@ export function registerAppUpdate(
       if (startupInstallDue({ pending: launchPending, downloaded: version, current: state.current, automatic: state.automatic, approved, busy: busy() || installing, sinceLaunchMs: Date.now() - launchedAt })) void startupInstall(version)
       else if (!approved && !installStalled) void askToInstall(version)
     })()
-  })
+  }
   const askToInstall = async (version: string): Promise<void> => {
     if (askedVersion === version) return
     // 窗口在前台时由界面里的更新提醒来问，不再叠一个系统对话框
@@ -574,7 +598,8 @@ export function registerAppUpdate(
         }
       }
       downloadVersion = version
-      await autoUpdater.downloadUpdate()
+      const updater = await getUpdater()
+      await updater.downloadUpdate()
     })().catch((error) => {
       if (run !== verifyRun) return
       const message = error instanceof Error ? error.message : String(error)
@@ -604,7 +629,8 @@ export function registerAppUpdate(
       const release = await latestRelease()
       const latest = release.tag_name.replace(/^v/i, '')
       if (compareAppVersions(latest, pending) <= 0 || !feedReady(release)) return snapshot()
-      const result = await autoUpdater.checkForUpdates()
+      const updater = await getUpdater()
+      const result = await updater.checkForUpdates()
       const feedVersion = result?.updateInfo?.version
       if (result?.isUpdateAvailable === false || feedVersion !== latest) {
         logUpdate(`recheck-disagrees release=${latest} feed=${feedVersion ?? '?'}`)
@@ -656,7 +682,8 @@ export function registerAppUpdate(
         else if (!feedReady(release)) state.phase = 'manual'
         else {
           let feedMissing = false
-          const result = await autoUpdater.checkForUpdates().catch((error: unknown) => { if (release.assets) throw error; feedMissing = true; return null })
+          const updater = await getUpdater()
+          const result = await updater.checkForUpdates().catch((error: unknown) => { if (release.assets) throw error; feedMissing = true; return null })
           if (feedMissing) state.phase = 'manual'
           else if (!result?.updateInfo || result.updateInfo.version !== state.latest || result.isUpdateAvailable === false) versionMismatch(result?.updateInfo?.version)
           else {
@@ -838,7 +865,11 @@ export function registerAppUpdate(
     installStalled = installRestartsExhausted(tried)
     launchPending = installStalled || !samePendingExe ? undefined : prefs.pending
     state.automatic = IS_PORTABLE ? false : prefs.automatic !== false
-    if (!app.isPackaged) return
+    if (!app.isPackaged) {
+      void getUpdater().catch(() => undefined)
+      return
+    }
+    await getUpdater().catch(() => undefined)
     // 没有待装的版本（已经装上了，或从没下载过）：清掉 electron-updater 缓存里留下的安装包。
     // 要在启动检查之前做完，免得清到这次新下载的文件
     if (!prefs.pending && !IS_PORTABLE) await clearInstallerCache()

@@ -1,16 +1,18 @@
-const trimmers = new Set<() => void>()
+export type MemoryTrimReason = 'idle' | 'switch'
+
+const trimmers = new Set<(reason: MemoryTrimReason) => void>()
 const HIDDEN_TRIM_MS = 15_000
 let installed = false
 
-export function registerMemoryTrimmer(trim: () => void): () => void {
+export function registerMemoryTrimmer(trim: (reason: MemoryTrimReason) => void): () => void {
   trimmers.add(trim)
   return () => { trimmers.delete(trim) }
 }
 
-export function runMemoryTrim(): void {
+export function runMemoryTrim(reason: MemoryTrimReason = 'idle'): void {
   for (const trim of trimmers) {
     try {
-      trim()
+      trim(reason)
     } catch {
     }
   }
@@ -26,7 +28,7 @@ export function installRendererMemoryTrim(): void {
     if (document.visibilityState === 'hidden') {
       timer = window.setTimeout(() => {
         timer = 0
-        if (document.visibilityState === 'hidden') runMemoryTrim()
+        if (document.visibilityState === 'hidden') runMemoryTrim('idle')
       }, HIDDEN_TRIM_MS)
     }
   }

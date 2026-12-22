@@ -19,8 +19,7 @@ import { useUiV3, useV3RouteSync } from '../state/ui-v3'
 import { startRunSync } from '../state/runs-v3'
 import { useCurrentRunsSeen } from '../state/use-current-runs-seen'
 import type { RunSnapshot } from '../../../shared/runs'
-import { AfterUpdate } from '../features/update/AfterUpdate'
-import { FeedbackDialog } from '../features/feedback/FeedbackDialog'
+import { useFeedback } from '../features/feedback/feedback-store'
 import { CloseAskDialog } from '../features/window/CloseAskDialog'
 import { FeedbackCoachmark } from '../features/feedback/FeedbackCoachmark'
 import { Sidebar } from '../features/sidebar/Sidebar'
@@ -52,7 +51,6 @@ import { applyAppearanceV3 } from '../lib/appearance-v3'
 import { ConnBanner } from './ConnBanner'
 import { WindowGradientLayer } from '../features/ambient/WindowGradientLayer'
 import { markOnboarded, shouldAutoWizard } from '../features/onboarding/onboarding-state'
-import { NativeSessionSurfaces } from '../features/session/native'
 import { PanelErrorBoundary, V3ErrorBoundary } from './ErrorBoundary'
 import { RightPanelT3, requestNewPanelMenu } from '../features/workbench/RightPanelT3'
 import { WORKBENCH_PANES } from '../features/workbench/panes'
@@ -86,6 +84,9 @@ const CommandPalette = lazy(() => import('../features/commands/CommandPalette').
 const ShortcutSheet = lazy(() => import('../features/commands/ShortcutSheet').then((m) => ({ default: m.ShortcutSheet })))
 const OnboardingWizard = lazy(() => import('../features/onboarding').then((m) => ({ default: m.OnboardingWizard })))
 const OverviewPane = lazy(() => import('../features/workbench/OverviewPane').then((m) => ({ default: m.OverviewPane })))
+const FeedbackDialog = lazy(() => import('../features/feedback/FeedbackDialog').then((m) => ({ default: m.FeedbackDialog })))
+const NativeSessionSurfaces = lazy(() => import('../features/session/native').then((m) => ({ default: m.NativeSessionSurfaces })))
+const AfterUpdate = lazy(() => import('../features/update/AfterUpdate').then((m) => ({ default: m.AfterUpdate })))
 
 function CurrentRunsSeen(): null {
   useCurrentRunsSeen()
@@ -190,6 +191,7 @@ export default function ShellV3(): ReactElement {
   const peekedPath = useStore((s) => s.peekedPath)
   const startConnWatch = useStore((s) => s.startConnWatch)
   const nativeSessionPanel = useStore((s) => s.nativeSessionPanel)
+  const feedbackOpen = useFeedback((s) => s.open)
 
   const route = useUiV3((s) => s.route)
   const sidebarOpen = useUiV3((s) => s.sidebarOpen)
@@ -261,7 +263,17 @@ export default function ShellV3(): ReactElement {
     }
   }, [])
   const recentCwds = useStore(selectRecentCwds)
-  useEffect(() => (recentCwds ? prefetchRepos(recentCwds.split('|')) : undefined), [recentCwds])
+  useEffect(() => {
+    if (!recentCwds) return
+    let cancelPrefetch: (() => void) | undefined
+    const timer = window.setTimeout(() => {
+      cancelPrefetch = prefetchRepos(recentCwds.split('|'))
+    }, 1500)
+    return () => {
+      window.clearTimeout(timer)
+      cancelPrefetch?.()
+    }
+  }, [recentCwds])
 
   useSystemPreferenceSync()
 
@@ -779,8 +791,14 @@ export default function ShellV3(): ReactElement {
       ) : null}
       <SessionSwitcher control={sessionSwitcher} />
       <LiveAnnouncer />
-      <AfterUpdate suppressed={onboardingOpen} />
-      <FeedbackDialog />
+      <Suspense fallback={null}>
+        <AfterUpdate suppressed={onboardingOpen} />
+      </Suspense>
+      {feedbackOpen ? (
+        <Suspense fallback={null}>
+          <FeedbackDialog />
+        </Suspense>
+      ) : null}
       <CloseAskDialog />
       <FeedbackCoachmark suppressed={onboardingOpen} />
       <SettingsPanelV3 onShowOnboarding={() => setOnboardingOpen(true)} />
@@ -794,7 +812,11 @@ export default function ShellV3(): ReactElement {
           />
         </Suspense>
       ) : null}
-      <NativeSessionSurfaces />
+      {nativeSessionPanel && nativeSessionPanel.mode !== 'tree' ? (
+        <Suspense fallback={null}>
+          <NativeSessionSurfaces />
+        </Suspense>
+      ) : null}
       <SessionDragLayer />
       <SplitDropLayer />
       <NoticeBridge />

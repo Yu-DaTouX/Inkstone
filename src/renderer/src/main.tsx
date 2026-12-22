@@ -73,6 +73,9 @@ installDeepLinkNavigation()
 
 async function mount(): Promise<void> {
   document.documentElement.dataset.ui = 'v3'
+  // 立即预拉 ShellV3 chunk，让模块读取/解析与片头首帧绘制并行，但不阻塞片头动画起笔
+  performance.mark('yan:shell-import-start')
+  const shellPromise = import('./app/ShellV3')
   // 先让片头独占一帧：外壳首次渲染会把主线程占住几百毫秒，片头动画要赶在它之前开始。
   // 窗口完全不可见时 rAF 可能不派发，留个兜底，避免外壳一直不挂载
   await new Promise<void>((painted) => {
@@ -82,8 +85,7 @@ async function mount(): Promise<void> {
       painted()
     }))
   })
-  performance.mark('yan:shell-import-start')
-  const { default: Shell } = await import('./app/ShellV3')
+  const { default: Shell } = await shellPromise
   performance.mark('yan:shell-import-end')
   createRoot(root!).render(
     <StrictMode>

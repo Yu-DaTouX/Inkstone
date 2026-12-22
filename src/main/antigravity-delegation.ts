@@ -1,9 +1,6 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { Server } from '@modelcontextprotocol/sdk/server/index.js'
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { AntigravityMcpServer } from './antigravity'
 import type { CapabilityCommandResult } from './capability-server'
 import { ANTIGRAVITY_PROVIDER } from '../shared/antigravity'
@@ -50,6 +47,11 @@ function validPiModel(value: unknown): boolean {
 
 export async function openAntigravityDelegation(script: string, active: () => DelegationTurn | undefined,
   options: { delegate: boolean; browser?: AntigravityBrowserCommand; services: AntigravityMcpService[]; commandHost: McpCommandHost; owned?: Set<string> }) {
+  const [{ Server }, { StreamableHTTPServerTransport }, { CallToolRequestSchema, ListToolsRequestSchema }] = await Promise.all([
+    import('@modelcontextprotocol/sdk/server/index.js'),
+    import('@modelcontextprotocol/sdk/server/streamableHttp.js'),
+    import('@modelcontextprotocol/sdk/types.js')
+  ])
   const name = 'inkstone-pi'
   const secret = Buffer.from(`Bearer ${randomBytes(32).toString('hex')}`)
   const owned = options.owned ?? new Set<string>()

@@ -173,21 +173,21 @@ try {
 
   const heavy = []
   for (let i = 1; i <= 2; i++) {
-    const file25 = join(dir, `heavy-${i}.jsonl`)
-    await writeFile(file25, head(`heavy${i}`) + msg('a', 'h'.repeat(25 * 1024 * 1024)))
-    heavy.push(file25)
+    const file5 = join(dir, `heavy-${i}.jsonl`)
+    await writeFile(file5, head(`heavy${i}`) + msg('a', 'h'.repeat(5 * 1024 * 1024)))
+    heavy.push(file5)
   }
   assert.equal((await readSessionMessages(heavy[0])).sessionId, 'heavy1')
   const heavyOpens = opens
   assert.equal((await readSessionMessages(heavy[0])).sessionId, 'heavy1')
-  assert.equal(opens, heavyOpens, 'one 25MiB snapshot fits in the 48MiB budget')
+  assert.equal(opens, heavyOpens, 'one 5MiB snapshot fits in the 8MiB budget')
   assert.equal((await readSessionMessages(heavy[1])).sessionId, 'heavy2')
   assert.equal(opens, heavyOpens + 1)
   const heavyHits = opens
   assert.equal((await readSessionMessages(heavy[1])).sessionId, 'heavy2')
   assert.equal(opens, heavyHits, 'newest heavy snapshot is retained')
   assert.equal((await readSessionMessages(heavy[0])).sessionId, 'heavy1')
-  assert.equal(opens, heavyHits + 1, 'two 25MiB snapshots cannot both stay under the 48MiB budget')
+  assert.equal(opens, heavyHits + 1, 'two 5MiB snapshots cannot both stay under the 8MiB budget')
 
   mod.clearSessionReadCache()
   const oversized = join(dir, 'oversized.jsonl')
@@ -223,17 +223,17 @@ try {
 
   mod.clearSessionReadCache()
   const lru = []
-  for (let i = 1; i <= 7; i++) {
+  for (let i = 1; i <= 3; i++) {
     const lruFile = join(dir, `lru-${i}.jsonl`)
     await writeFile(lruFile, head(`lru${i}`) + msg('a', 'l'.repeat(1024 * 1024)))
     lru.push(lruFile)
   }
-  for (const lruFile of lru.slice(0, 6)) await readSessionMessages(lruFile)
+  for (const lruFile of lru.slice(0, 2)) await readSessionMessages(lruFile)
   const lruHits = opens
   assert.equal((await readSessionMessages(lru[0])).sessionId, 'lru1')
   assert.equal(opens, lruHits, 'cache hit does not reopen the file')
-  assert.equal((await readSessionMessages(lru[6])).sessionId, 'lru7')
-  assert.equal(opens, lruHits + 1, 'a seventh snapshot triggers eviction')
+  assert.equal((await readSessionMessages(lru[2])).sessionId, 'lru3')
+  assert.equal(opens, lruHits + 1, 'a third snapshot triggers eviction')
   const afterInsert = opens
   assert.equal((await readSessionMessages(lru[0])).sessionId, 'lru1')
   assert.equal(opens, afterInsert, 'hit refreshes recency so the oldest-touched file survives')

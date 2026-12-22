@@ -35,6 +35,11 @@ export class MessageCache<T> {
     this.chars -= entry.chars
     this.entries.delete(key)
   }
+
+  clear(): void {
+    this.entries.clear()
+    this.chars = 0
+  }
 }
 
 export function createFailedImageCache() {
@@ -50,6 +55,7 @@ export function createRemoteImageCache() {
   const entries = new MessageCache<string>(32, 16_000_000)
   return {
     get: (src: string) => entries.get(src),
-    set: (src: string, dataUrl: string) => entries.set(src, dataUrl, dataUrl.length)
+    set: (src: string, dataUrl: string) => entries.set(src, dataUrl, dataUrl.length),
+    clear: () => entries.clear()
   }
 }

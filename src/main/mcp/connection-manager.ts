@@ -1,8 +1,8 @@
 import { pick } from '../../shared/ui-lang'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StdioTreeClientTransport } from './stdio-tree-transport'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { ToolListChangedNotificationSchema, type ClientCapabilities } from '@modelcontextprotocol/sdk/types.js'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import type { StdioTreeClientTransport } from './stdio-tree-transport'
+import type { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import type { ClientCapabilities } from '@modelcontextprotocol/sdk/types.js'
 import { classifyMcpResult, type McpServerConfig, type McpServerStatus, type McpToolDescriptor } from '../../shared/mcp'
 import { sharedResources, INTERACTIVE_RESOURCE } from '../interactive-resources'
 import { WINDOWS_MCP_SERVER_ID } from '../../shared/mcp-native'
@@ -38,7 +38,9 @@ interface Connection {
 }
 
 function stderrTailOf(transport: unknown): string {
-  return transport instanceof StdioTreeClientTransport ? transport.stderrTail() : ''
+  return transport && typeof transport === 'object' && 'stderrTail' in transport && typeof (transport as { stderrTail?: unknown }).stderrTail === 'function'
+    ? (transport as { stderrTail(): string }).stderrTail()
+    : ''
 }
 
 function withStderr(message: string, tail: string): string {
@@ -395,7 +397,7 @@ export class McpConnectionManager {
     }
   }
 
-  private makeTransport(config: McpServerConfig) {
+  private async makeTransport(config: McpServerConfig): Promise<StdioTreeClientTransport | StreamableHTTPClientTransport> {
     if (config.transport === 'stdio') {
       if (!config.command) throw new Error(pick(`MCP 服务 ${config.id} 缺少 command`, `MCP service ${config.id} is missing command`))
       const allow = [
@@ -421,6 +423,7 @@ export class McpConnectionManager {
         }
         env[key] = value
       }
+      const { StdioTreeClientTransport } = await import('./stdio-tree-transport')
       return new StdioTreeClientTransport({
         command: config.command,
         args: config.args ?? [],
@@ -434,6 +437,7 @@ export class McpConnectionManager {
       })
     }
     if (!config.url) throw new Error(pick(`MCP 服务 ${config.id} 缺少 url`, `MCP service ${config.id} is missing url`))
+    const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js')
     return new StreamableHTTPClientTransport(new URL(config.url), config.headers ? { requestInit: { headers: config.headers, redirect: 'error' } } : undefined)
   }
 
@@ -484,10 +488,22 @@ export class McpConnectionManager {
         if (usesCua(conn.config)) {
           const command = await ensureCuaDriver()
           if (generation !== conn.generation) throw new McpConnectionCancelledError()
-          transport = this.makeTransport({ id: conn.config.id, transport: 'stdio', command, args: ['mcp'],
+          transport = await this.makeTransport({ id: conn.config.id, transport: 'stdio', command, args: ['mcp'],
             env: { ...debugDesktopEnv(), CUA_DRIVER_RS_TELEMETRY_ENABLED: 'false', CUA_DRIVER_DISABLE_RUN_SCRIPT: '1', DO_NOT_TRACK: '1' } })
-        } else transport = this.makeTransport(conn.config)
+        } else transport = await this.makeTransport(conn.config)
+        if (generation !== conn.generation) {
+          await transport.close().catch(() => undefined)
+          throw new McpConnectionCancelledError()
+        }
         conn.transport = transport
+        const [{ Client }, { ToolListChangedNotificationSchema }] = await Promise.all([
+          import('@modelcontextprotocol/sdk/client/index.js'),
+          import('@modelcontextprotocol/sdk/types.js')
+        ])
+        if (generation !== conn.generation) {
+          await transport.close().catch(() => undefined)
+          throw new McpConnectionCancelledError()
+        }
         client = new Client({ name: 'yan', version: '0.2.0' }, { capabilities: this.capabilities })
         client.onerror = (error) => {
           if (conn.client === client) conn.transportError = error

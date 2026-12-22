@@ -1,17 +1,13 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react'
 import { useT } from '../../../i18n'
 import type { RemoteComputerView } from '../../../../../shared/remote-control'
-import { useStore } from '../../../state/store'
 import { subscribePush } from '../../../state/push-subscription'
-import { remoteSurface, useRightPanel } from '../../../state/right-panel'
+import { openRemoteComputer } from '../../../state/open-remote-computer'
 import { Badge, Button, Input, SettingsAlert, SettingsCard, SettingsEmpty, SettingsLine } from '../coss/kit'
 import { useConfirm } from '../capabilities/confirm'
 import { LearnMore } from './LearnMore'
 
-export function openRemoteComputer(computer: Pick<RemoteComputerView, 'id' | 'computerName' | 'nickname'>): void {
-  useRightPanel.getState().open(remoteSurface(computer.id, computer.nickname || computer.computerName))
-  useStore.getState().closeSettings()
-}
+export { openRemoteComputer }
 
 function stateLabel(t: ReturnType<typeof useT>, state: RemoteComputerView['state']): string {
   if (state === 'online') return t('devices.controlOnline')

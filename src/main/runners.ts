@@ -23,6 +23,8 @@ import { workspacePathsOverlap } from './workspace-mutation'
 import { normalizeLayoutPath as canonicalCwd } from '../shared/session-path'
 
 export const RUNNER_LIMIT = 5
+// 并发运行仍允许最多 RUNNER_LIMIT 个；但跨目录切会话时最多保留 1 个后台空闲热备，避免养出一堆常驻 pi 进程
+export const IDLE_RUNNER_KEEP_LIMIT = 1
 
 let lastGeneration = 0
 function nextGeneration(): number {
@@ -116,7 +118,7 @@ export interface SelectResult {
   generation?: number
   via?: 'hit' | 'reuse' | 'new'
   deferred?: boolean
-  deferredReason?: 'cwd-busy' | 'limit' | 'pending-work'
+  deferredReason?: 'cwd-busy' | 'limit' | 'pending-work' | 'preview'
   error?: string
 }
 
@@ -332,6 +334,16 @@ export class RunnerRegistry {
       if (this.reclaimOperation === operation) this.reclaimOperation = undefined
     }).catch(() => undefined)
     return operation
+  }
+
+  async reclaimAllIdle(): Promise<string[]> {
+    const reclaimed: string[] = []
+    for (let i = 0; i < this.limit; i += 1) {
+      const id = await this.reclaimIdle()
+      if (!id) break
+      reclaimed.push(id)
+    }
+    return reclaimed
   }
 
   private serialize<T>(work: () => Promise<T>): Promise<T> {
@@ -582,13 +594,17 @@ export class RunnerRegistry {
     try {
       replacement = this.spawnAgent(idle.id, target.cwd, generation)
       replacement.setRunnerGeneration(generation)
-      const started = await replacement.start()
+      const started = await replacement.start(target.sessionFile ? { sessionFile: target.sessionFile } : undefined)
       if (!started.ok) {
         failure = started.error ?? pick('替代运行实例启动失败', 'Replacement runtime failed to start')
       } else {
-        let prepared = target.sessionFile
-          ? await replacement.switchSession(target.sessionFile)
-          : await replacement.newSession()
+        const alreadyOpened = !!target.sessionFile && !!started.openedSessionFile &&
+          canonicalCwd(started.openedSessionFile) === canonicalCwd(target.sessionFile)
+        let prepared = alreadyOpened
+          ? { ok: true as const }
+          : target.sessionFile
+            ? await replacement.switchSession(target.sessionFile)
+            : await replacement.newSession()
         if (prepared.ok && !target.sessionFile && this.opts.prepareNewSession) {
           prepared = await this.opts.prepareNewSession(replacement)
         }
@@ -662,8 +678,24 @@ export class RunnerRegistry {
           (target.activate !== false || runner.id !== this.activeId)
       )
       .sort((a, b) => a.lastActiveAt - b.lastActiveAt)
+
+    // 纯浏览历史未命中存活实例时只读预览，不为了“瞄一眼”新启或切走 pi 进程；真正交互时再激活
+    if (target.preview) {
+      if (this.runners.size >= this.limit && idleCandidates.length === 0) {
+        return { ok: true, deferred: true, deferredReason: 'limit', sessionId: target.sessionId }
+      }
+      return { ok: true, deferred: true, deferredReason: 'preview', sessionId: target.sessionId }
+    }
+
+    const reusableBackgroundIdle = idleCandidates.find(
+      (runner) => runner.id !== this.activeId && !(this.opts.isSessionVisible?.(runner.agent.getState()) ?? false)
+    )
     const idle = idleCandidates.find((runner) => canonicalCwd(runner.cwd) === canonicalCwd(target.cwd)) ??
-      (this.runners.size < this.limit ? undefined : idleCandidates[0])
+      (this.runners.size >= this.limit
+        ? idleCandidates[0]
+        : this.runners.size >= Math.min(this.limit, IDLE_RUNNER_KEEP_LIMIT + 1)
+          ? reusableBackgroundIdle
+          : undefined)
 
     if (idle) {
       if (canonicalCwd(idle.cwd) !== canonicalCwd(target.cwd) || !agentAlive(idle.agent) || this.launchedWithStaleResources(idle.agent)) {
@@ -771,12 +803,16 @@ export class RunnerRegistry {
     const agent = runner.agent
     let failure: string | undefined
     try {
-      const started = await agent.start()
+      const started = await agent.start(target.sessionFile ? { sessionFile: target.sessionFile } : undefined)
       if (!started.ok) {
         failure = started.error ?? pick('实例启动失败', 'Runtime failed to start')
       } else if (target.sessionFile) {
-        const sw = await agent.switchSession(target.sessionFile)
-        if (!sw.ok) failure = sw.error ?? pick('切换会话失败', 'Failed to switch session')
+        const alreadyOpened = !!started.openedSessionFile &&
+          canonicalCwd(started.openedSessionFile) === canonicalCwd(target.sessionFile)
+        if (!alreadyOpened) {
+          const sw = await agent.switchSession(target.sessionFile)
+          if (!sw.ok) failure = sw.error ?? pick('切换会话失败', 'Failed to switch session')
+        }
       } else {
         if (this.opts.prepareNewSession) {
           const prepared = await this.opts.prepareNewSession(agent)
@@ -931,11 +967,15 @@ export class RunnerRegistry {
 
     let failure: string | undefined
     try {
-      const started = await replacement.start()
+      const started = await replacement.start({ sessionFile })
       if (!started.ok) failure = started.error ?? pick('替代运行实例启动失败', 'Replacement runtime failed to start')
       if (!failure) {
-        const switched = await replacement.switchSession(sessionFile)
-        if (!switched.ok) failure = switched.error ?? pick('替代运行实例载入原会话失败', 'Replacement runtime failed to load the original session')
+        const alreadyOpened = !!started.openedSessionFile &&
+          canonicalCwd(started.openedSessionFile) === canonicalCwd(sessionFile)
+        if (!alreadyOpened) {
+          const switched = await replacement.switchSession(sessionFile)
+          if (!switched.ok) failure = switched.error ?? pick('替代运行实例载入原会话失败', 'Replacement runtime failed to load the original session')
+        }
       }
       if (!failure) {
         const restored = await replacement.restoreQueueSnapshot(queue)

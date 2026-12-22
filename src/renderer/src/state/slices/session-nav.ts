@@ -56,15 +56,15 @@ export type SessionNavSlice = Pick<Store, 'compactCommand' | 'peekedPath' | 'pee
 
 export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSlice {
   let rollbackView: Partial<Store> | undefined
-  const PREVIEW_CACHE_MAX_BYTES = 16 * 1024 * 1024
+  const PREVIEW_CACHE_MAX_BYTES = 8 * 1024 * 1024
   const previews = new Map<string, PeekResult>()
-  registerMemoryTrimmer(() => { previews.clear() })
+  registerMemoryTrimmer((reason) => { if (reason === 'idle') previews.clear() })
   const keepPreview = (path: string, peek: PeekResult | null): void => {
     previews.delete(path)
     if (!peek?.version || !peek.messages.length || peek.bytes > PREVIEW_CACHE_MAX_BYTES) return
     previews.set(path, peek)
     let bytes = [...previews.values()].reduce((sum, value) => sum + value.bytes, 0)
-    while (previews.size > 4 || bytes > PREVIEW_CACHE_MAX_BYTES) {
+    while (previews.size > 2 || bytes > PREVIEW_CACHE_MAX_BYTES) {
       const oldest = previews.keys().next().value!
       bytes -= previews.get(oldest)!.bytes
       previews.delete(oldest)
@@ -136,6 +136,7 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
   },
   switchSession: async (path) => {
     nav.seq += 1
+    runMemoryTrim('switch')
     const continuing = nav.switchInFlight?.gate === nav.gate
     const gate = ++nav.gate
     const finishSwitch = beginSessionSwitch(gate)
@@ -254,7 +255,7 @@ export function createSessionNavSlice({ set, get }: SliceContext): SessionNavSli
         pendingActivation: { sessionFile: sum?.path ?? path, sessionId: res.sessionId ?? sum?.id, projectId, scope, cwd },
         peekedPath: path,
         peekedSessionId: res.sessionId ?? sum?.id ?? null,
-        ...(res.deferredReason === 'limit' ? {} : {
+        ...(res.deferredReason === 'limit' || res.deferredReason === 'preview' ? {} : {
           notices: pushNotice(
             get().notices,
             'info',

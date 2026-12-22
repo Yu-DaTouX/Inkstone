@@ -278,6 +278,22 @@ export async function runRunnerReclaimTests(ok) {
     }
   }
   {
+    const f = await setup({}, 3)
+    f.at(T)
+    const ids = await f.reg.reclaimAllIdle()
+    ok(ids.length === 2 && f.reg.size === 1, 'reclaimAllIdle 一次回收全部到期空闲实例，只留当前活跃实例')
+    await f.reg.stopAll()
+  }
+  {
+    const f = make({ limit: 5 })
+    const a = await f.reg.select({ cwd: 'C:/p0', sessionFile: 'C:/s0.jsonl' })
+    const b = await f.reg.select({ cwd: 'C:/p1', sessionFile: 'C:/s1.jsonl' })
+    ok(a.ok && b.ok && f.reg.size === 2, '跨目录切到第二个项目保留第一个作为热备')
+    const c = await f.reg.select({ cwd: 'C:/p2', sessionFile: 'C:/s2.jsonl' })
+    ok(c.ok && c.via === 'reuse' && c.id === a.id && f.reg.size === 2, '跨目录切到第三个项目复用后台空闲热备，不无限堆积空闲进程')
+    await f.reg.stopAll()
+  }
+  {
     const f = await setup()
     f.at(T)
     const scan = f.reg.reclaimIdle()

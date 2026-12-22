@@ -2,7 +2,7 @@ import { readBoundedStream, responseExceedsLimit } from '../net/response-body'
 import { createHash } from 'node:crypto'
 import { lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
-import * as tar from 'tar'
+import type * as tar from 'tar'
 import { acquisitionRoot } from './acquisition-service'
 
 export const NPM_REGISTRY_ORIGIN = 'https://registry.npmjs.org'
@@ -361,8 +361,9 @@ async function fetchNpmArtifactForOperation(input: {
       return true
     }
 
+    const tarMod = await import('tar')
     // 路径层数上限只在解包时生效（tar 8 的列出选项里没有 maxDepth），由下面的 tar.x 把关
-    await tar.t({
+    await tarMod.t({
       file: tarballPath,
       strict: true,
       maxMetaEntrySize: limits.metaEntryBytes,
@@ -373,7 +374,7 @@ async function fetchNpmArtifactForOperation(input: {
       throw new NpmArtifactError('package-json-missing', 'npm tarball 内缺少 package/package.json')
     }
 
-    await tar.x({
+    await tarMod.x({
       file: tarballPath,
       cwd: operationDir,
       strict: true,

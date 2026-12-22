@@ -638,26 +638,47 @@ export const useStore = create<Store>((rawSet, get) => {
     void timedBoot('piInfo', api.piInfo().catch(() => null)).then((info) => {
       if (info) set({ piInfo: info })
     })
+    const settingsTask = timedBoot('settings', initialSettings ?? api.getSettings())
+    const titlesTask = timedBoot('titles', api.cachedTitles().catch(() => ({}) as Record<string, string>))
+    const manualTitlesTask = timedBoot('manualTitles', api.manualTitles().catch(() => ({}) as Record<string, string>))
+    const browserStateTask = api.browser.getState().catch(() => ({ open: false, url: '', title: '', loading: false, canGoBack: false, canGoForward: false } as BrowserState))
+    const stateTask = timedBoot('getState', api.getState())
+    const messagesTask = timedBoot('getMessages', api.getMessages())
+    const statsTask = timedBoot('getStats', api.getStats().catch(() => null))
+    const todosTask = timedBoot('todos', api.refreshTodos().catch(() => [] as SessionTodo[]))
+
     let loadedSettings: Awaited<ReturnType<typeof api.getSettings>>
-    let session: Awaited<ReturnType<typeof api.getState>>
-    let messages: Awaited<ReturnType<typeof api.getMessages>>
-    let stats: Awaited<ReturnType<typeof api.getStats>>
-    let todos: SessionTodo[]
     let titles: Record<string, string>
     let manualTitles: Record<string, string>
     let browserState: BrowserState
     try {
-      ;[loadedSettings, session, messages, stats, todos, titles, manualTitles, browserState] =
-      await Promise.all([
-        timedBoot('settings', initialSettings ?? api.getSettings()),
-        timedBoot('getState', api.getState()),
-        timedBoot('getMessages', api.getMessages()),
-        timedBoot('getStats', api.getStats()),
-        timedBoot('todos', api.refreshTodos().catch(() => [] as SessionTodo[])),
-        timedBoot('titles', api.cachedTitles().catch(() => ({}) as Record<string, string>)),
-        timedBoot('manualTitles', api.manualTitles().catch(() => ({}) as Record<string, string>)),
-        api.browser.getState().catch(() => ({ open: false, url: '', title: '', loading: false, canGoBack: false, canGoForward: false } as BrowserState))
+      // 本地配置与标题不依赖 pi 启动，先落地让界面外壳和侧栏第一时间可呈现
+      ;[loadedSettings, titles, manualTitles, browserState] = await Promise.all([
+        settingsTask,
+        titlesTask,
+        manualTitlesTask,
+        browserStateTask
       ])
+      set({
+        bootstrapError: null,
+        settings: loadedSettings,
+        titles,
+        manualTitles,
+        browserState
+      })
+      // 旧版本整个应用只记一个「browser」归属，升级后丢掉
+      releaseResource('browser')
+      if (!browserState.open) releaseResource(browserResourceKey(browserState.sessionId))
+    } catch (error) {
+      set({ bootstrapError: error instanceof Error ? error.message : String(error) })
+      settleBoot()
+      return
+    }
+
+    let session: Awaited<ReturnType<typeof api.getState>>
+    let messages: Awaited<ReturnType<typeof api.getMessages>>
+    try {
+      ;[session, messages] = await Promise.all([stateTask, messagesTask])
     } catch (error) {
       set({ bootstrapError: error instanceof Error ? error.message : String(error) })
       settleBoot()
@@ -667,24 +688,20 @@ export const useStore = create<Store>((rawSet, get) => {
     }
 
     performance.mark('yan:bootstrap-fetched')
-    const settings = loadedSettings
     const fetchedIds = new Set(messages.map((item) => item.id))
 
     set({
       bootstrapError: null,
-      settings,
       session: pushed.state ? get().session : session ?? get().session,
-      messages: pushed.messages ? [...messages, ...get().messages.filter((item) => !fetchedIds.has(item.id))] : messages.length ? messages : get().messages,
-      stats: stats ?? get().stats,
-      todos,
-      titles,
-      manualTitles,
-      browserState
+      messages: pushed.messages ? [...messages, ...get().messages.filter((item) => !fetchedIds.has(item.id))] : messages.length ? messages : get().messages
     })
     settleBoot()
-    // 旧版本整个应用只记一个「browser」归属，升级后丢掉
-    releaseResource('browser')
-    if (!browserState.open) releaseResource(browserResourceKey(browserState.sessionId))
+    void statsTask.then((stats) => {
+      if (stats && !get().stats) set({ stats })
+    }).catch(() => undefined)
+    void todosTask.then((todos) => {
+      if (todos.length && !get().todos.length) set({ todos })
+    }).catch(() => undefined)
 
     performance.mark('yan:bootstrap-set')
     void get().reloadModels()

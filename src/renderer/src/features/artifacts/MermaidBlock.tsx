@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type JSX, type ReactNode } from 'react'
-import DOMPurify from 'dompurify'
 import { useT } from '../../i18n'
 import { Notice } from '../../ui'
+import { registerMemoryTrimmer } from '../../lib/memory-trim'
 import { VISUAL_MERMAID_MAX_CHARS } from '../../../../shared/visual-blocks'
 import {
   MERMAID_COLOR_TOKENS,
@@ -16,8 +16,10 @@ import { SaveAsArtifactButton, shortHash } from './SaveAsArtifact'
 import './artifacts.css'
 
 type Pele = typeof import('pele/lazy')
+type DomPurifyMod = typeof import('dompurify')
 
 let pelePromise: Promise<Pele> | null = null
+let purifyPromise: Promise<DomPurifyMod['default']> | null = null
 function loadPele(): Promise<Pele> {
   if (!pelePromise) {
     pelePromise = import('pele/lazy').catch((error: unknown) => {
@@ -28,16 +30,33 @@ function loadPele(): Promise<Pele> {
   return pelePromise
 }
 
+function loadDomPurify(): Promise<DomPurifyMod['default']> {
+  if (!purifyPromise) {
+    purifyPromise = import('dompurify')
+      .then((mod) => mod.default)
+      .catch((error: unknown) => {
+        purifyPromise = null
+        throw error
+      })
+  }
+  return purifyPromise
+}
+
 let seq = 0
 const svgCache = new Map<string, string>()
 const SVG_CACHE_LIMIT = 40
 const themeStyle = mermaidThemeStyle() as CSSProperties
 
+registerMemoryTrimmer((reason) => {
+  if (reason === 'idle') svgCache.clear()
+})
+
 function token(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 }
 
-function sanitizeDiagramSvg(svg: string): string {
+async function sanitizeDiagramSvg(svg: string): Promise<string> {
+  const DOMPurify = await loadDomPurify()
   return DOMPurify.sanitize(svg, {
     FORBID_ATTR: ['href', 'xlink:href', 'src', 'srcset'],
     FORBID_TAGS: ['a', 'image', 'foreignObject', 'style'],
@@ -46,7 +65,7 @@ function sanitizeDiagramSvg(svg: string): string {
 }
 
 async function renderMermaid(source: string): Promise<string> {
-  const pele = await loadPele()
+  const [pele] = await Promise.all([loadPele(), loadDomPurify()])
   const { svg, width } = await pele.renderAsync(source, {
     idPrefix: `v3-mermaid-${++seq}-`,
     fontFamily: token(MERMAID_TEXT_TOKENS['--pele-font']) || 'sans-serif',
@@ -56,7 +75,7 @@ async function renderMermaid(source: string): Promise<string> {
     images: false,
     autoDirection: false
   })
-  return withMinWidth(sanitizeDiagramSvg(svg), width)
+  return withMinWidth(await sanitizeDiagramSvg(svg), width)
 }
 
 function resolvedColor(host: HTMLElement, name: string): string {

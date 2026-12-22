@@ -321,8 +321,8 @@ export function reduceSessionRuntime(
   return { ...map, [key]: { ...next, touchedAt: touch() } }
 }
 
-const COLD_SESSION_LIMIT = 4
-const COLD_HISTORY_BYTES_LIMIT = 8 * 1024 * 1024
+const COLD_SESSION_LIMIT = 2
+const COLD_HISTORY_BYTES_LIMIT = 4 * 1024 * 1024
 const slimDrafts = new WeakSet<SessionRuntimeSnapshot>()
 const messageSizes = new WeakMap<UIMessage[], number>()
 const individualSizes = new WeakMap<UIMessage, number>()

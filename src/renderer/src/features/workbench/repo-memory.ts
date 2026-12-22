@@ -1,7 +1,12 @@
 import type { GitRepoState } from '../../../../shared/git'
+import { registerMemoryTrimmer } from '../../lib/memory-trim'
 
 const REPO_MEMORY_MAX = 24
 const memory = new Map<string, GitRepoState | null>()
+
+registerMemoryTrimmer((reason) => {
+  if (reason === 'idle') memory.clear()
+})
 
 export function knownRepo(cwd: string): GitRepoState | null | undefined {
   return memory.get(cwd)

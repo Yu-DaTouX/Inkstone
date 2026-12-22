@@ -39,10 +39,31 @@ export interface AuxWindows {
   dispose(): void
 }
 
+const QUICK_ASK_IDLE_DISPOSE_MS = 90_000
+
 export function createAuxWindows(host: AuxHost): AuxWindows {
   let quickAskState: QuickAskWindowState = INITIAL_QUICK_ASK_STATE
   let quickAsk: QuickAskWindow | null = null
+  let quickAskIdleTimer: ReturnType<typeof setTimeout> | null = null
   let shortcutRegistered = false
+
+  const clearQuickAskIdleTimer = (): void => {
+    if (!quickAskIdleTimer) return
+    clearTimeout(quickAskIdleTimer)
+    quickAskIdleTimer = null
+  }
+
+  const scheduleQuickAskIdleDispose = (): void => {
+    clearQuickAskIdleTimer()
+    if (!quickAsk || quickAskState.visible || quickAskState.submitting) return
+    quickAskIdleTimer = setTimeout(() => {
+      quickAskIdleTimer = null
+      if (!quickAsk || quickAskState.visible || quickAskState.submitting || quickAsk.isVisible()) return
+      quickAsk.destroy()
+      quickAsk = null
+    }, QUICK_ASK_IDLE_DISPOSE_MS)
+    quickAskIdleTimer.unref?.()
+  }
 
   const quickAskView = async (): Promise<QuickAskStateView> => {
     const [session, projects, models] = await Promise.all([
@@ -76,12 +97,14 @@ export function createAuxWindows(host: AuxHost): AuxWindows {
       zoomFactor: () => host.zoomFactor(),
       onHide: () => {
         quickAskState = quickAskReducer(quickAskState, { type: 'hide' })
+        scheduleQuickAskIdleDispose()
       }
     })
     return quickAsk
   }
 
   const showQuickAsk = (): void => {
+    clearQuickAskIdleTimer()
     quickAskState = quickAskReducer(quickAskState, { type: 'show' })
     ensureQuickAsk().show()
     pushQuickAsk({ kind: 'show', submitting: quickAskState.submitting })
@@ -91,6 +114,7 @@ export function createAuxWindows(host: AuxHost): AuxWindows {
     if (!quickAskState.visible && !quickAskState.submitting) return
     quickAskState = quickAskReducer(quickAskState, { type: 'hide' })
     quickAsk?.hide()
+    scheduleQuickAskIdleDispose()
   }
 
   return {
@@ -103,6 +127,7 @@ export function createAuxWindows(host: AuxHost): AuxWindows {
     quickAskState: quickAskView,
     async submitQuickAsk(payload) {
       if (quickAskState.submitting) return { ok: false, code: 'unavailable' }
+      clearQuickAskIdleTimer()
       quickAskState = quickAskReducer(quickAskState, { type: 'submit-start' })
       pushQuickAsk({ kind: 'submitting' })
       let result: QuickAskResult
@@ -114,6 +139,7 @@ export function createAuxWindows(host: AuxHost): AuxWindows {
       if (result.ok) {
         quickAskState = quickAskReducer(quickAskState, { type: 'submit-ok' })
         quickAsk?.hide()
+        scheduleQuickAskIdleDispose()
         if (result.sessionId || result.sessionPath || payload.expand) {
           host.showMainWindow()
           host.openSession({
@@ -128,6 +154,7 @@ export function createAuxWindows(host: AuxHost): AuxWindows {
           code: result.code ?? 'unavailable',
           ...(result.message ? { message: result.message } : {})
         })
+        if (!quickAskState.visible) scheduleQuickAskIdleDispose()
       }
       pushQuickAsk({ kind: 'result', result })
       return result
@@ -151,6 +178,7 @@ export function createAuxWindows(host: AuxHost): AuxWindows {
       return false
     },
     dispose() {
+      clearQuickAskIdleTimer()
       if (shortcutRegistered) {
         try {
           const accelerator = host.shortcut()

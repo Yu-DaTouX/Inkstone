@@ -55,9 +55,6 @@ import { registerHtmlArtifactProtocol, guardHtmlArtifactFrames, htmlArtifactPrev
 import { attachPinnedNetworkGuard, shutdownPinnedNetworkGuard, systemRoute } from './net/pinned-network'
 import { configurePiSystemProxy } from './net/pi-system-proxy'
 import { pinnedGuardNotice, type PinnedGuardNotice } from './pinned-guard-notice'
-import { captureHtmlPreviewShots } from './artifact-preview-shots'
-import { exportVideo } from './video-export'
-import { exportHtmlImage } from './artifact-image-export'
 import { readRepoState } from './git-service'
 import { configureWriteContext } from './git-actions'
 import { configurePackageContext, installManagedPiPackage, listPackages } from './packages'
@@ -162,7 +159,6 @@ import { activeAccountKey, switchToSpareAccount, type SpareAccountOptions } from
 import { botIconDirs, botIconFile, notificationBotMood, type NotificationBotKind } from './bot-icon'
 import type { ModelRef } from '../shared/model-brand'
 import { APPROVAL_DETAIL_MAX, DANGER_CONFIRM_TIMEOUT_MS, withDenyFeedback, type ApprovalDecision, type ApprovalRequest } from '../shared/approval'
-import { fileOutput, HEADLESS_EXIT_CODES, headlessSpecPath, loadHeadlessSpec, runHeadless } from './headless-run'
 import { configureRemoteHost, remoteSnapshot, remoteHistory, remoteModels, remoteSubagents, remoteInsight, remoteStopSubagent, remoteReviewSubagent, remoteSendSubagent, remoteQueueEdit, remoteSessionKeys, remoteSetSessionFlag, remoteDeleteSession, remoteCompact, remoteBranches, remoteSwitchBranch, remoteSearch, executeRemoteCommand, remoteQuestions, remoteAnswer, remoteHumanApproval, remoteProtectedAnswer, remoteArtifact, remoteMessageImage } from './remote-host'
 import { registerVoiceIpc, voiceTranscriber } from './ipc/voice-ipc'
 import { registerAndroidIpc } from './ipc/android-ipc'
@@ -182,7 +178,6 @@ import { smoothTextEnabledSync } from './early-switches'
 import { DEFAULT_YAN_DIR, DOWNLOADS_DIR, ELECTRON_CRASH_DUMPS_DIR, INKSTONE_ROOT, IS_PORTABLE, LEGACY_PI_AGENT_DIR, PI_AGENT_DIR, YAN_DIR } from './paths'
 import { placeWindow, readWindowState, trackWindowState, WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH } from './window-bounds'
 import { refreshComputerUseEntry } from './computer-use'
-import { fillNativeMcpDescriptions } from './mcp/native-describe'
 import { migrateLegacyMcpServers } from './mcp/legacy-migration'
 import { mcpServersFile } from './mcp/config'
 import { armProbeRun, armProbeShots } from './probe-hooks'
@@ -342,12 +337,15 @@ if (DOWNLOADS_DIR) {
 
 if (app.isPackaged) delete process.env.YAN_DANGER_GUARD
 
-const HEADLESS_SPEC_FILE = headlessSpecPath(process.argv)
+const HEADLESS_ARG_PREFIX = '--yan-run='
+const headlessArgHit = process.argv.find((arg) => arg.startsWith(HEADLESS_ARG_PREFIX))
+const headlessArgVal = headlessArgHit?.slice(HEADLESS_ARG_PREFIX.length).trim()
+const HEADLESS_SPEC_FILE = headlessArgVal ? resolve(headlessArgVal) : undefined
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock()
 if (!hasSingleInstanceLock) {
   if (HEADLESS_SPEC_FILE) console.error('[headless] another Inkstone instance holds this data directory; set YAN_USER_DATA and the YAN_*_DIR overrides to a fresh location')
-  app.exit(HEADLESS_SPEC_FILE ? HEADLESS_EXIT_CODES.error : 0)
+  app.exit(HEADLESS_SPEC_FILE ? 2 : 0)
 } else {
   app.on('second-instance', (_event, commandLine) => {
     const command = decodeControlCommand(commandLine)
@@ -486,9 +484,18 @@ const subagentService: SubagentService = new SubagentService({
     }
     return lookup.runSearchCommand(command.slice('search.'.length), params, signal)
   },
-  previewHtml: (htmlPath, root, options) => captureHtmlPreviewShots({ previews: htmlArtifactPreviews, htmlPath, root, outDir: join(YAN_DIR, 'artifact-previews'), ...(options?.at ? { at: options.at } : {}) }),
-  exportVideo: (htmlPath, root, request) => exportVideo({ htmlPath, root, ...request }),
-  exportImage: (htmlPath, root, request) => exportHtmlImage({ previews: htmlArtifactPreviews, htmlPath, root, ...request }),
+  previewHtml: async (htmlPath, root, options) => {
+    const { captureHtmlPreviewShots } = await import('./artifact-preview-shots')
+    return captureHtmlPreviewShots({ previews: htmlArtifactPreviews, htmlPath, root, outDir: join(YAN_DIR, 'artifact-previews'), ...(options?.at ? { at: options.at } : {}) })
+  },
+  exportVideo: async (htmlPath, root, request) => {
+    const { exportVideo } = await import('./video-export')
+    return exportVideo({ htmlPath, root, ...request })
+  },
+  exportImage: async (htmlPath, root, request) => {
+    const { exportHtmlImage } = await import('./artifact-image-export')
+    return exportHtmlImage({ previews: htmlArtifactPreviews, htmlPath, root, ...request })
+  },
   resolveModelApi: async (label, origin) => {
     if (label.startsWith(`${ANTIGRAVITY_PROVIDER}/`)) return 'antigravity-acp'
     const parent = (origin.runId ? runners?.agentOf(origin.runId) : null) ??
@@ -1444,8 +1451,10 @@ async function startRemoteServer(): Promise<void> {
 
 // Unattended run for benchmarks: drives one session through the same guarded paths the remote client uses, then exits.
 async function runHeadlessMode(specFile: string): Promise<void> {
-  let code: number = HEADLESS_EXIT_CODES.error
+  let code = 2
   try {
+    const { fileOutput, HEADLESS_EXIT_CODES, loadHeadlessSpec, runHeadless } = await import('./headless-run')
+    code = HEADLESS_EXIT_CODES.error
     const spec = await loadHeadlessSpec(specFile)
     const output = await fileOutput(spec.outDir)
     const runnerFor = (sessionId: string): RunnerStatus | null => runners?.statuses().find((item) => item.sessionId === sessionId) ?? null
@@ -2026,12 +2035,18 @@ async function doStartAgent(restore?: { sessionFile?: string }): Promise<{ ok: b
             : {}),
           onBashSettled: () => piPackageActivation.request(),
           trashItem: (path: string) => shell.trashItem(path),
-          previewHtml: (htmlPath: string, root: string, options?: { at?: number[] }) =>
-            captureHtmlPreviewShots({ previews: htmlArtifactPreviews, htmlPath, root, outDir: join(YAN_DIR, 'artifact-previews'), ...(options?.at ? { at: options.at } : {}) }),
-          exportVideo: (htmlPath: string, root: string, request: { fps?: number; scale?: number; outPath?: string; signal?: AbortSignal }) =>
-            exportVideo({ htmlPath, root, ...request }),
-          exportImage: (htmlPath: string, root: string, request: { width?: number; height?: number; scale?: number; selector?: string; outPath?: string }) =>
-            exportHtmlImage({ previews: htmlArtifactPreviews, htmlPath, root, ...request }),
+          previewHtml: async (htmlPath: string, root: string, options?: { at?: number[] }) => {
+            const { captureHtmlPreviewShots } = await import('./artifact-preview-shots')
+            return captureHtmlPreviewShots({ previews: htmlArtifactPreviews, htmlPath, root, outDir: join(YAN_DIR, 'artifact-previews'), ...(options?.at ? { at: options.at } : {}) })
+          },
+          exportVideo: async (htmlPath: string, root: string, request: { fps?: number; scale?: number; outPath?: string; signal?: AbortSignal }) => {
+            const { exportVideo } = await import('./video-export')
+            return exportVideo({ htmlPath, root, ...request })
+          },
+          exportImage: async (htmlPath: string, root: string, request: { width?: number; height?: number; scale?: number; selector?: string; outPath?: string }) => {
+            const { exportHtmlImage } = await import('./artifact-image-export')
+            return exportHtmlImage({ previews: htmlArtifactPreviews, htmlPath, root, ...request })
+          },
           quota: { accounts: accountQuotaReport, provider: (id: string) => providerQuotaWithFallback(id) }
         },
         confirmCapabilityAuthorization: async (
@@ -2589,6 +2604,7 @@ function registerIpc(): ReturnType<typeof registerAgentIpc> {
     reportMainError,
     refreshPackageProjectRoots,
     syncNativeThemeSource,
+    syncWindowMaterial,
     setTrayLanguage: (lang) => { trayLanguage = lang },
     refreshTrayMenu,
     setResponseDetail: (detail) => { agentResponseDetail = detail },
@@ -2815,6 +2831,10 @@ function resolveWindowMaterial(): 'acrylic' | 'mica' | 'none' {
   return windowsBuildNumber() >= WIN11_MATERIAL_MIN_BUILD ? 'acrylic' : 'none'
 }
 
+function glassUsesNativeMaterial(glass: string | undefined): boolean {
+  return glass === 'side' || glass === 'full'
+}
+
 const WINDOW_BACKGROUND = { dark: '#0f0f0f', oled: '#000000', light: '#fafafa' } as const
 
 function syncNativeThemeSource(theme: 'light' | 'dark', darkStyle?: 'gray' | 'oled', followSystem?: boolean): void {
@@ -2823,7 +2843,21 @@ function syncNativeThemeSource(theme: 'light' | 'dark', darkStyle?: 'gray' | 'ol
   else if (win && !win.isDestroyed()) win.setBackgroundColor(WINDOW_BACKGROUND[theme === 'dark' && darkStyle === 'oled' ? 'oled' : theme])
 }
 
-function createWindow(): void {
+function syncWindowMaterial(glass: string | undefined, theme: 'light' | 'dark', darkStyle?: 'gray' | 'oled', followSystem?: boolean): void {
+  const supported = resolveWindowMaterial()
+  const want = supported !== 'none' && glassUsesNativeMaterial(glass)
+  if (win && !win.isDestroyed() && want !== windowMaterialActive) {
+    windowMaterialActive = want
+    try {
+      win.setBackgroundMaterial(want ? supported : 'none')
+    } catch {
+      windowMaterialActive = false
+    }
+  }
+  syncNativeThemeSource(theme, darkStyle, followSystem)
+}
+
+function createWindow(initialSettings?: Awaited<ReturnType<typeof getSettings>>): void {
   const [winW, winH] = (process.env.YAN_WIN ?? '')
     .split("x")
     .map((x) => Number(x))
@@ -2831,8 +2865,11 @@ function createWindow(): void {
   // Debug probes keep the old fixed size so their screenshots stay comparable.
   const fixedSize = sized || !!process.env.YAN_PROBE
   const placed = placeWindow(fixedSize ? null : readWindowState(), screen.getAllDisplays().map((display) => display.workArea), screen.getPrimaryDisplay().workArea)
-  const material = resolveWindowMaterial()
-  windowMaterialActive = material !== 'none'
+  const supportedMaterial = resolveWindowMaterial()
+  windowMaterialActive = supportedMaterial !== 'none' && glassUsesNativeMaterial(initialSettings?.windowGlass)
+  const initialBg = initialSettings
+    ? WINDOW_BACKGROUND[initialSettings.theme === 'dark' && initialSettings.darkStyle === 'oled' ? 'oled' : initialSettings.theme]
+    : WINDOW_BACKGROUND.dark
 
   win = new BrowserWindow({
     icon: trayResources.iconPath(),
@@ -2842,12 +2879,12 @@ function createWindow(): void {
     show: false,
     frame: false,
     roundedCorners: true,
-    backgroundColor: WINDOW_BACKGROUND.dark,
+    backgroundColor: initialBg,
     webPreferences: {
       preload: join(__dirname_, '../preload/index.cjs'),
       additionalArguments: [
         ...(process.env.YAN_PROBE && !app.isPackaged ? ['--yan-isolated-probe'] : []),
-        ...(windowMaterialActive ? [`--yan-window-material=${material}`] : [])
+        ...(supportedMaterial !== 'none' ? [`--yan-window-material=${supportedMaterial}`] : [])
       ],
       sandbox: true,
       nodeIntegration: false,
@@ -2855,7 +2892,7 @@ function createWindow(): void {
       spellcheck: false
     }
   })
-  if (windowMaterialActive) win.setBackgroundMaterial(material)
+  if (windowMaterialActive) win.setBackgroundMaterial(supportedMaterial)
   if (!fixedSize) {
     trackWindowState(win)
     if (placed.maximized) win.once('ready-to-show', () => win?.maximize())
@@ -2919,7 +2956,7 @@ function createWindow(): void {
       if (!win || win.isDestroyed() || (win.isVisible() && !win.isMinimized())) return
       void win.webContents.session.clearCache().catch(() => undefined)
       clearSessionReaderCaches()
-      void runners?.reclaimIdle().catch(() => undefined)
+      void runners?.reclaimAllIdle().catch(() => undefined)
     }, 15_000)
     hiddenTrimTimer.unref?.()
   }
@@ -3208,7 +3245,8 @@ app.whenReady().then(async () => {
     }
     if (!unlocked) { exitReason = 'credential-lock'; app.exit(0); return }
   }
-  refreshPackageProjectRoots(await getSettings())
+  const initialSettings = await getSettings()
+  refreshPackageProjectRoots(initialSettings)
   if (!IS_PORTABLE && !HEADLESS_SPEC_FILE) registerDeepLinkProtocol(app, { isPackaged: app.isPackaged, execPath: process.execPath, appPath: process.argv[1] })
   registerHtmlArtifactProtocol()
   const restoreReady = Promise.all([
@@ -3216,28 +3254,10 @@ app.whenReady().then(async () => {
     restorePreviousSession()
   ])
   restoreReady.catch(() => undefined)
-  const pinnedGuardReady = attachPinnedNetworkGuard(session.defaultSession).then((guard) => {
-    const notice = pinnedGuardNotice(guard)
-    if (notice) {
-      pendingPinnedGuardNotice = notice
-      reportMainError('pinned-network-guard', new Error(notice.message))
-    }
-  }, (error: unknown) => {
-    pendingPinnedGuardNotice = { message: error instanceof Error ? error.message : String(error) }
-    reportMainError('pinned-network-guard', error)
-  })
-  void loadModelPricing()
   watchPowerSource()
   browser = new BrowserController(() => win, push, askProfileSyncApproval, askLargeDownloadApproval)
-  void getSettings().then((settings) => browser?.setDefaultZoom(settings.browserZoom ?? 1)).catch(() => undefined)
+  browser.setDefaultZoom(initialSettings.browserZoom ?? 1)
   const resourcesRoot = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources')
-  void userBrowser.start({
-    dataDir: YAN_DIR,
-    hostSource: join(resourcesRoot, 'browser-bridge-host', 'host.mjs'),
-    extensionSource: join(resourcesRoot, 'browser-cookie-bridge'),
-    execPath: process.execPath,
-    register: !HEADLESS_SPEC_FILE && !isRestoredReadonly() && shouldRegisterBridge(process.env, process.platform, YAN_DIR, DEFAULT_YAN_DIR)
-  }).catch((error) => reportMainError('user-browser', error))
   setUserHandoffRelease((sessionId) => browser?.releaseUserControlFor(sessionId))
   registerSessionBrowserCleanup(() => browser, userBrowser)
   onTerminalJobs((jobs) => push({ ch: 'terminal-jobs', payload: jobs }))
@@ -3263,30 +3283,47 @@ app.whenReady().then(async () => {
     })
   })
   const send = registerIpc()
-  if (!isRestoredReadonly()) {
-    stopMaintenance.push(startSessionPurgeSweep())
-    const timer = setInterval(() => {
-      if (!runners?.statuses().some(r => r.running || r.waiting)) {
-        void projectMemory.tick().catch(() => logMainEvent('memory', 'Memory queue unavailable', 'warn'))
-      }
-    }, 30_000)
-    timer.unref()
-    stopMaintenance.push(() => { clearInterval(timer); projectMemory.stop() })
-  }
   setPersistedNoticeSink((message) => push({ ch: 'notify', payload: { id: `persisted-newer-${Date.now()}`, method: 'notify', notifyType: 'warning', message } }))
   installDefaultSessionPermissions()
   void primeCachedTitles().catch(() => undefined)
-  if (!isRestoredReadonly()) {
-    void getSettings().then((settings) => refreshComputerUseEntry(settings.permissionMode)).catch(() => undefined)
-    void sweepCredentialFiles().catch((error) => reportMainError('credential-vault', error))
-    stopMaintenance.push(startDailyCredentialSweep((error) => reportMainError('credential-vault', error)))
-    void sweepStaleTemps({ dirs: [YAN_DIR, PI_AGENT_DIR] }).catch((error) => reportMainError('stale-temp-sweep', error))
-    void moveLegacyState(YAN_DIR).then((result) => {
-      if (result.moved.length || result.failed.length) logMainEvent(pick('遗留状态', 'Legacy state'), pick(`已移到 ${result.target}（只移不删）：${result.moved.join('、') || '无'}${result.failed.length ? `；未能移动：${result.failed.join('、')}` : ''}`, `Moved to ${result.target} (moved, never deleted): ${result.moved.join(', ') || 'none'}${result.failed.length ? `; could not move: ${result.failed.join(', ')}` : ''}`))
-    }).catch((error) => reportMainError('legacy-state', error))
+
+  // 非首屏后台任务延后到主窗口首帧出现之后启动，避免冷启动阶段争抢 CPU 与磁盘 IO
+  let deferredBootStarted = false
+  const startDeferredBackgroundServices = (): void => {
+    if (deferredBootStarted || shuttingDown) return
+    deferredBootStarted = true
+    void loadModelPricing()
+    void userBrowser.start({
+      dataDir: YAN_DIR,
+      hostSource: join(resourcesRoot, 'browser-bridge-host', 'host.mjs'),
+      extensionSource: join(resourcesRoot, 'browser-cookie-bridge'),
+      execPath: process.execPath,
+      register: !HEADLESS_SPEC_FILE && !isRestoredReadonly() && shouldRegisterBridge(process.env, process.platform, YAN_DIR, DEFAULT_YAN_DIR)
+    }).catch((error) => reportMainError('user-browser', error))
+    if (!isRestoredReadonly()) {
+      stopMaintenance.push(startSessionPurgeSweep())
+      const timer = setInterval(() => {
+        if (!runners?.statuses().some(r => r.running || r.waiting)) {
+          void projectMemory.tick().catch(() => logMainEvent('memory', 'Memory queue unavailable', 'warn'))
+        }
+      }, 30_000)
+      timer.unref()
+      stopMaintenance.push(() => { clearInterval(timer); projectMemory.stop() })
+      void getSettings().then((settings) => refreshComputerUseEntry(settings.permissionMode)).catch(() => undefined)
+      void sweepCredentialFiles().catch((error) => reportMainError('credential-vault', error))
+      stopMaintenance.push(startDailyCredentialSweep((error) => reportMainError('credential-vault', error)))
+      void sweepStaleTemps({ dirs: [YAN_DIR, PI_AGENT_DIR] }).catch((error) => reportMainError('stale-temp-sweep', error))
+      void moveLegacyState(YAN_DIR).then((result) => {
+        if (result.moved.length || result.failed.length) logMainEvent(pick('遗留状态', 'Legacy state'), pick(`已移到 ${result.target}（只移不删）：${result.moved.join('、') || '无'}${result.failed.length ? `；未能移动：${result.failed.join('、')}` : ''}`, `Moved to ${result.target} (moved, never deleted): ${result.moved.join(', ') || 'none'}${result.failed.length ? `; could not move: ${result.failed.join(', ')}` : ''}`))
+      }).catch((error) => reportMainError('legacy-state', error))
+    }
+    void bundledPlugins.startInstalled().catch((error) => reportMainError('plugins-startup', error))
+    void import('./mcp/native-describe')
+      .then(({ fillNativeMcpDescriptions }) => fillNativeMcpDescriptions(join(PI_AGENT_DIR, 'mcp.json'), undefined, { cachePath: join(YAN_DIR, 'native-mcp-describe-cache.json') }))
+      .catch((error) => reportMainError('mcp-describe', error))
+    void startRemoteServer().catch((error) => reportMainError('remote-server', error))
   }
-  void bundledPlugins.startInstalled().catch((error) => reportMainError('plugins-startup', error))
-  void fillNativeMcpDescriptions(join(PI_AGENT_DIR, 'mcp.json'), undefined, { cachePath: join(YAN_DIR, 'native-mcp-describe-cache.json') }).catch((error) => reportMainError('mcp-describe', error))
+
   const agentBoot = (async () => {
     try {
       runsHost = await createRunsHost({ push, onUpsert: noteClaudeRuns })
@@ -3339,10 +3376,7 @@ app.whenReady().then(async () => {
     primaryRestoring = true
     primaryRestoreFile = restore?.sessionFile ?? null
     try {
-      await Promise.all([
-        startAgent(restore ? { sessionFile: restore.sessionFile } : undefined),
-        startRemoteServer()
-      ])
+      await startAgent(restore ? { sessionFile: restore.sessionFile } : undefined)
     } finally {
       primaryRestoring = false
       primaryRestoreFile = null
@@ -3356,16 +3390,25 @@ app.whenReady().then(async () => {
   })()
   agentBoot.catch(() => undefined)
   if (HEADLESS_SPEC_FILE) {
+    startDeferredBackgroundServices()
     await agentBoot
     await runHeadlessMode(HEADLESS_SPEC_FILE)
     return
   }
-  trayLanguage = (await getSettings()).lang
+  trayLanguage = initialSettings.lang
+  await pinnedGuardReady
+  createWindow(initialSettings)
+  disposeUnlockWindow()
+  // 窗口已创建并开始加载渲染端，再初始化托盘与延后的后台服务
   trayResources.ensureAssets()
   attention?.ensureTray()
-  await pinnedGuardReady
-  createWindow()
-  disposeUnlockWindow()
+  const deferredFallback = setTimeout(startDeferredBackgroundServices, 1500)
+  deferredFallback.unref?.()
+  win?.once('ready-to-show', () => {
+    clearTimeout(deferredFallback)
+    const timer = setTimeout(startDeferredBackgroundServices, 600)
+    timer.unref?.()
+  })
 
   auxWindows = createAuxWindows({
     preloadPath: () => join(__dirname_, '../preload/index.cjs'),

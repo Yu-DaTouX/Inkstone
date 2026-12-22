@@ -4,12 +4,17 @@ import { useT } from '../../i18n'
 import { Button } from '../../ui'
 import { MessageImage } from './Image'
 import { createRemoteImageCache } from './message-cache'
+import { registerMemoryTrimmer } from '../../lib/memory-trim'
 import { useTurnSession } from './turn-scope'
 import type { RemoteImageResult } from '../../../../shared/ipc'
 
 type RemoteState = { phase: 'checking' } | { phase: 'idle' } | { phase: 'loading' } | { phase: 'ready'; dataUrl: string } | { phase: 'failed'; code: string }
 
 const loaded = createRemoteImageCache()
+
+registerMemoryTrimmer((reason) => {
+  if (reason === 'idle') loaded.clear()
+})
 
 function remoteImageHost(url: string): string {
   try {

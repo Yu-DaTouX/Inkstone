@@ -288,11 +288,11 @@ const inFlight = new Map<string, Promise<ReadResult | null>>()
 const localizers = new WeakMap<NonNullable<ReadOptions['localizeImage']>, number>()
 let localizerSeq = 0
 
-const MAX_SNAPSHOTS = 4
-const MAX_SNAPSHOT_BYTES = 16 * 1024 * 1024
+const MAX_SNAPSHOTS = 2
+const MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024
 const DEFAULT_SNAPSHOT_TTL_MS = 30_000
 const LARGE_READ_HANDOFF_MS = 5_000
-const LARGE_READ_HANDOFF_BYTES = 16 * 1024 * 1024
+const LARGE_READ_HANDOFF_BYTES = 8 * 1024 * 1024
 
 export function clearSessionReaderCaches(): void {
   for (const key of [...snapshots.keys()]) dropSnapshot(key)
