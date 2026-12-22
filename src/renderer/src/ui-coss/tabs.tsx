@@ -1,5 +1,5 @@
 // 源自 coss ui（https://github.com/cosscom/ui，提交 30e2d2bc，MIT 许可，Copyright (c) 2025 coss.com and Origin UI）。
-// 砚的改动：去掉手形光标；导入路径改为本地；指示条尺寸一次到位，滑动只用 transform（indicator-flip）；下划线指示条用前景色（和砚原来的墨线一致）并改圆头。
+// 砚的改动：去掉手形光标；导入路径改为本地；指示条尺寸一次到位，滑动只用 transform（indicator-flip）；下划线指示条用前景色（和砚原来的墨线一致）并改圆头；标签列表会裁切外溢内容，焦点环画在内侧。
 // 另加 ui/Tabs 用的紧凑尺寸类名（须写在本目录，Tailwind 才会扫到）。
 
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
@@ -106,7 +106,7 @@ export function TabsTab({
   return (
     <TabsPrimitive.Tab
       className={cn(
-        "relative flex shrink-0 grow items-center justify-center whitespace-nowrap rounded-md border border-transparent font-medium outline-none transition-[color,background-color,box-shadow] hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring data-disabled:pointer-events-none data-[orientation=vertical]:w-full data-[orientation=vertical]:justify-start data-active:text-foreground data-disabled:opacity-64 text-sm",
+        "relative flex shrink-0 grow items-center justify-center whitespace-nowrap rounded-md border border-transparent font-medium outline-none transition-[color,background-color,box-shadow] hover:text-muted-foreground focus-visible:shadow-(--ring-focus-inset) forced-colors:focus-visible:outline-2 forced-colors:focus-visible:-outline-offset-2 forced-colors:focus-visible:outline-[Highlight] data-disabled:pointer-events-none data-[orientation=vertical]:w-full data-[orientation=vertical]:justify-start data-active:text-foreground data-disabled:opacity-64 text-sm",
         segmentedControlItemLayoutClassName,
         segmentedControlItemSizeClassNames[resolvedSize],
         className,

@@ -127,7 +127,7 @@ export function CompactionLimitControl({ label, describedBy, value, onSave }: {
             <Slider.Thumb
               aria-label={label}
               aria-describedby={describedBy}
-              className="block size-4 shrink-0 cursor-grab select-none rounded-full border border-(--line-ctl) bg-popover not-dark:bg-clip-padding outline-none transition-[inset-inline-start,scale,box-shadow] duration-(--dur-2) ease-linear has-focus-visible:ring-[3px] has-focus-visible:ring-ring/24 data-dragging:scale-120 data-dragging:cursor-grabbing data-dragging:transition-[scale,box-shadow] dark:border-background dark:bg-(--ink) dark:has-focus-visible:ring-ring/48"
+              className="block size-4 shrink-0 cursor-grab select-none rounded-full border border-(--line-ctl) bg-popover not-dark:bg-clip-padding outline-none transition-[inset-inline-start,scale,box-shadow] duration-(--dur-2) ease-linear has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-offset-1 has-focus-visible:ring-offset-background data-dragging:scale-120 data-dragging:cursor-grabbing data-dragging:transition-[scale,box-shadow] dark:border-background dark:bg-(--ink)"
             />
           </Slider.Track>
         </Slider.Control>

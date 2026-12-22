@@ -49,7 +49,7 @@ export function PrivateText({ value, cover, showLabel, hideLabel, className, tes
   return (
     <button
       type="button"
-      className={cn('group/private inline-grid min-w-0 cursor-pointer items-center border-0 bg-transparent p-0 text-start align-baseline text-inherit outline-none [font:inherit] focus-visible:rounded-xs focus-visible:ring-2 focus-visible:ring-ring', className)}
+      className={cn('group/private inline-grid min-w-0 cursor-pointer items-center border-0 bg-transparent p-0 text-start align-baseline text-inherit outline-none [font:inherit] focus-visible:rounded-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background', className)}
       data-shown={shown || undefined}
       data-testid={testId}
       aria-label={shown ? `${hideLabel}: ${value}` : showLabel}
@@ -71,7 +71,7 @@ export function PrivateBlock({ children, size, showLabel, hideLabel, className, 
   return (
     <button
       type="button"
-      className={cn('group/private relative inline-grid shrink-0 cursor-pointer place-items-center rounded-md border-0 bg-transparent p-0 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}
+      className={cn('group/private relative inline-grid shrink-0 cursor-pointer place-items-center rounded-md border-0 bg-transparent p-0 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background', className)}
       style={{ width: size, height: size }}
       data-shown={shown || undefined}
       data-testid={testId}

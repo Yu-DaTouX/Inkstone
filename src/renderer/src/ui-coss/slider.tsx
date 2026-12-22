@@ -1,5 +1,5 @@
 // 源自 coss ui（https://github.com/cosscom/ui，提交 30e2d2bc，MIT 许可，Copyright (c) 2025 coss.com and Origin UI）。
-// 砚的改动：滑块按钮底色由写死的白色改为 popover；去掉立体边与小阴影，未选轮廓用 --line-ctl；导入路径改为本地；
+// 砚的改动：滑块按钮底色由写死的白色改为 popover；去掉立体边、小阴影与聚焦光晕（换成 1px 间隙 2px 焦点环），未选轮廓用 --line-ctl；导入路径改为本地；
 // 加了 thumbProps（把说明、错误等转给每个滑块）和 data-invalid 时的红色填充与边框；深色下滑块按钮用前景色（同 coss 原版的白），免得看不清。
 
 import { Slider as SliderPrimitive } from "@base-ui/react/slider";
@@ -55,7 +55,7 @@ export function Slider({
           />
           {Array.from({ length: _values.length }, (_, index) => (
             <SliderPrimitive.Thumb
-              className="block shrink-0 select-none rounded-full border border-(--line-ctl) bg-popover not-dark:bg-clip-padding outline-none transition-[box-shadow,scale] has-focus-visible:ring-[3px] has-focus-visible:ring-ring/24 data-dragging:scale-120 size-4 dark:border-background dark:bg-foreground in-data-invalid:border-destructive dark:has-focus-visible:ring-ring/48"
+              className="block shrink-0 select-none rounded-full border border-(--line-ctl) bg-popover not-dark:bg-clip-padding outline-none transition-[box-shadow,scale] has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-offset-1 has-focus-visible:ring-offset-background data-dragging:scale-120 size-4 dark:border-background dark:bg-foreground in-data-invalid:border-destructive"
               data-slot="slider-thumb"
               {...thumbProps}
               getAriaLabel={getAriaLabel}

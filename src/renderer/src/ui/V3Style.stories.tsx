@@ -243,12 +243,12 @@ function MotionPrimitivesDemo() {
   const shuffle = () => setRows((prev) => (prev.length > 3 ? [...prev.slice(1), prev[0]].slice(0, prev.length - 1) : MOTION_ROWS.slice(0, prev.length + 2)))
   return (
     <ThemePair>
-      <Section title="Expand · 高度一次到位，内容淡入">
+      <Section title="Expand · 高度与淡入同步匀速">
         <Button size="sm" variant="secondary" onPress={() => setOpen((value) => !value)}>
           {open ? '收起' : '展开'}
         </Button>
         <Expand open={open}>
-          <p style={{ margin: 0, padding: 'var(--s-8) 0', color: 'var(--fg2)' }}>用户点开时高度一次到位、内容淡入；收起一次到位。运行状态驱动的开合传 glide，高度线性滑过去。</p>
+          <p style={{ margin: 0, padding: 'var(--s-8) 0', color: 'var(--fg2)' }}>展开与收起对称：用户点击 160ms，运行状态驱动的开合传 glide，240ms。</p>
         </Expand>
       </Section>
       <Section title="CondensingHeader · 滚动收缩头部（滞回 + scrollTop 补偿）">

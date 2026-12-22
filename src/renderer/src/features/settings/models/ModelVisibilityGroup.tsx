@@ -110,7 +110,7 @@ export function ModelVisibilityGroup(): ReactElement {
             label={
               <button
                 type="button"
-                className="-m-1 inline-flex items-center gap-1.5 rounded-md p-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="-m-1 inline-flex items-center gap-1.5 rounded-md p-1 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
                 aria-expanded={open}
                 onClick={() => toggleProvider(provider)}
               >

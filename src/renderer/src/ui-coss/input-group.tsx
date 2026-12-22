@@ -1,5 +1,5 @@
 // 源自 coss ui（https://github.com/cosscom/ui，提交 30e2d2bc，MIT 许可，Copyright (c) 2025 coss.com and Origin UI）。
-// 砚的改动：去掉立体边、小阴影与聚焦光晕（聚焦换 accent 边，外壳另画 --ring-focus 键盘焦点环、强制颜色模式用 Highlight 轮廓，错误态边色不变；悬停 --line-ctl 边），圆角 --r-ctl；导入路径改为本地；导出不含颜色的文字附加样式。
+// 砚的改动：去掉立体边、小阴影与聚焦光晕（聚焦换 accent 边，外壳另画 --ring-focus 键盘焦点环、强制颜色模式用 Highlight 轮廓，错误态边色用不透明的 destructive；悬停 --line-ctl 边），圆角 --r-ctl；导入路径改为本地；导出不含颜色的文字附加样式。
 
 import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";

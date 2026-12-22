@@ -331,7 +331,7 @@ export function TextBox({
       spellCheck={false}
       onChange={(event) => onChange(event.target.value)}
       data-testid={testId}
-      className="w-full min-w-0 resize-y rounded-lg border border-input bg-background px-2.5 py-1.5 font-mono text-foreground text-xs shadow-xs/5 outline-none ring-ring/24 transition-shadow placeholder:text-muted-foreground/72 focus-visible:border-ring focus-visible:ring-[3px] disabled:opacity-64 motion-reduce:transition-none dark:bg-input/32"
+      className="w-full min-w-0 resize-y rounded-lg border border-input bg-background px-2.5 py-1.5 font-mono text-foreground text-xs outline-none transition-shadow placeholder:text-muted-foreground/72 focus-visible:border-ring focus-visible:shadow-(--ring-focus) forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-offset-1 forced-colors:focus-visible:outline-[Highlight] disabled:opacity-64 motion-reduce:transition-none dark:bg-input/32"
     />
   )
 }

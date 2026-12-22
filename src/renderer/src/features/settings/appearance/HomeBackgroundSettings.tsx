@@ -20,7 +20,7 @@ function ImageTile({ label, src, selected, busy, onClick, testId, thumbTestId, c
       onClick={onClick}
       data-testid={testId}
       className={cn(
-        'relative flex h-8 w-11 shrink-0 items-center justify-center overflow-hidden rounded-md text-muted-foreground outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60',
+        'relative flex h-8 w-11 shrink-0 items-center justify-center overflow-hidden rounded-md text-muted-foreground outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:opacity-60',
         src ? 'ring-1 ring-border' : 'border border-border border-dashed hover:text-foreground',
         selected && 'ring-2 ring-primary'
       )}
